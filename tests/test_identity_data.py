@@ -4,13 +4,13 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 
 
-class TestLayers12(unittest.TestCase):
-    def test_layers12_units_on_homelab_net_with_boot_ordering(self):
+class TestIdentityData(unittest.TestCase):
+    def test_identity_data_units_on_homelab_net_with_boot_ordering(self):
         for name in ("lldap.container", "authelia.container", "postgres.container", "lavinmq.container"):
             p = next((REPO / "quadlet").rglob(name))
             text = p.read_text()
             self.assertIn("Network=${HOMELAB_NETWORK}", text)
-        authelia = (REPO / "quadlet/layer1/authelia.container").read_text()
+        authelia = (REPO / "quadlet/identity/authelia.container").read_text()
         for dep in ("lldap.service", "postgres.service", "step-ca.service"):
             self.assertIn(dep, authelia)
 

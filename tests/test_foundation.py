@@ -6,23 +6,23 @@ from scripts.lib.render import build_env, render_template
 REPO = Path(__file__).resolve().parent.parent
 
 
-class TestLayer0(unittest.TestCase):
+class TestFoundation(unittest.TestCase):
     def test_network_networkname_homelab_net(self):
         text = (REPO / "quadlet/homelab.network").read_text()
         self.assertIn("NetworkName=${HOMELAB_NETWORK}", text)
 
-    def test_layer0_units_have_image_network_install_and_no_published_ports_except_caddy(self):
+    def test_foundation_units_have_image_network_install_and_no_published_ports_except_caddy(self):
         for name in ("technitium.container", "step-ca.container", "caddy.container"):
-            text = (REPO / "quadlet/layer0" / name).read_text()
+            text = (REPO / "quadlet/foundation" / name).read_text()
             self.assertIn("[Container]", text)
             self.assertIn("Image=", text)
             self.assertIn("Network=${HOMELAB_NETWORK}", text)
             self.assertIn("WantedBy=default.target", text)
-        stepca = (REPO / "quadlet/layer0/step-ca.container").read_text()
+        stepca = (REPO / "quadlet/foundation/step-ca.container").read_text()
         self.assertNotIn("PublishPort=", stepca)
 
     def test_caddy_publishes_configurable_host_ports_only(self):
-        text = (REPO / "quadlet/layer0/caddy.container").read_text()
+        text = (REPO / "quadlet/foundation/caddy.container").read_text()
         self.assertIn("PublishPort=${CADDY_HTTP_PORT}:80", text)
         self.assertIn("PublishPort=${CADDY_HTTPS_PORT}:443", text)
 
@@ -66,13 +66,13 @@ class TestLayer0(unittest.TestCase):
         self.assertNotIn("tls_insecure_skip_verify", caddyfile)
 
     def test_technitium_unit_has_selinux_z_and_dns_port_allowed_only_where_expected(self):
-        text = (REPO / "quadlet/layer0/technitium.container").read_text()
+        text = (REPO / "quadlet/foundation/technitium.container").read_text()
         self.assertIn(":Z", text)
         self.assertIn("PublishPort=${DNS_PORT}:53/udp", text)
 
-    def test_layer0_units_render_with_placeholders_not_secrets(self):
+    def test_foundation_units_render_with_placeholders_not_secrets(self):
         env = build_env(REPO / ".env.example")
-        for p in sorted((REPO / "quadlet/layer0").glob("*.container")):
+        for p in sorted((REPO / "quadlet/foundation").glob("*.container")):
             rendered = render_template(p.read_text(), env)
             self.assertNotIn("${", rendered)
 

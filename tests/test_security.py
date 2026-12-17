@@ -4,9 +4,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 
 
-class TestLayer4(unittest.TestCase):
+class TestSecurity(unittest.TestCase):
     def test_crowdsec_reads_caddy_logs_volume(self):
-        unit = (REPO / "quadlet/layer4/crowdsec.container").read_text()
+        unit = (REPO / "quadlet/security/crowdsec.container").read_text()
         self.assertIn("/config/logs:ro,Z", unit)
         acq = (REPO / "config/crowdsec/acquis.yaml.tpl").read_text()
         self.assertIn("/config/logs/caddy.log", acq)

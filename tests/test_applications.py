@@ -4,7 +4,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 
 
-class TestLayer3(unittest.TestCase):
+class TestApplications(unittest.TestCase):
     UNITS = [
         "forgejo.container", "forgejo-runner.container", "vaultwarden.container",
         "vaultwarden-secrets-api.container", "wg-easy.container", "sync-in.container",
@@ -12,9 +12,9 @@ class TestLayer3(unittest.TestCase):
     ]
 
     def _unit(self, name):
-        return (REPO / "quadlet/layer3" / name).read_text()
+        return (REPO / "quadlet/applications" / name).read_text()
 
-    def test_all_layer3_units_on_homelab_net_and_no_host_publish_except_wg_easy_vpn(self):
+    def test_all_applications_units_on_homelab_net_and_no_host_publish_except_wg_easy_vpn(self):
         for name in self.UNITS:
             text = self._unit(name)
             self.assertIn("Network=${HOMELAB_NETWORK}", text)
@@ -40,7 +40,7 @@ class TestLayer3(unittest.TestCase):
             self.assertIn(admin, caddy)
         self.assertGreaterEqual(caddy.count("import forward_auth"), 8)
 
-    def test_all_layer3_caddy_upstreams_are_https_with_step_ca_trust(self):
+    def test_all_applications_caddy_upstreams_are_https_with_step_ca_trust(self):
         caddy = (REPO / "config/caddy/Caddyfile.tpl").read_text()
         for line in caddy.splitlines():
             if "reverse_proxy" in line:
@@ -48,17 +48,17 @@ class TestLayer3(unittest.TestCase):
         self.assertIn("tls_trust_pool", caddy)
         self.assertIn("tls_server_name", caddy)
 
-    def test_each_layer3_service_has_internal_tls_endpoint(self):
+    def test_each_application_service_has_internal_tls_endpoint(self):
         for name in self.UNITS:
             text = self._unit(name)
             self.assertIn("/etc/arp-homelab/ca/step-ca-root.crt", text, name)
 
-    def test_layer3_internal_tls_endpoints_use_ecdsa_p256_certs_aligned_letsencrypt_and_tls13_hybrid_kex(self):
+    def test_applications_internal_tls_endpoints_use_ecdsa_p256_certs_aligned_letsencrypt_and_tls13_hybrid_kex(self):
         docs = (REPO / "docs/architecture.md").read_text()
         self.assertIn("ECDSA P-256", docs)
         self.assertIn("X25519MLKEM768", docs)
 
-    def test_layer3_postgres_clients_use_sslmode_verify_full_and_trust_bundle(self):
+    def test_applications_postgres_clients_use_sslmode_verify_full_and_trust_bundle(self):
         for rel in (
             "config/vaultwarden/vaultwarden.env.example",
             "config/gotify/gotify.env.example",
@@ -70,7 +70,7 @@ class TestLayer3(unittest.TestCase):
             self.assertIn("step-ca-root.crt", text, rel)
         self.assertIn("SSL_MODE = verify-full", (REPO / "config/forgejo/app.ini.tpl").read_text())
 
-    def test_all_layer3_components_mount_shared_step_ca_trust_bundle(self):
+    def test_all_applications_components_mount_shared_step_ca_trust_bundle(self):
         for name in self.UNITS:
             self.assertIn("step-ca-root.crt", self._unit(name))
 

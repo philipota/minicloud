@@ -398,17 +398,17 @@ arp-homelab/
 │   └── quadletman/            # unité/installation hôte + config exemple
 ├── quadlet/
 │   ├── homelab.network
-│   ├── layer0/
+│   ├── foundation/
 │   │   ├── technitium.container
 │   │   ├── step-ca.container
 │   │   └── caddy.container
-│   ├── layer1/
+│   ├── identity/
 │   │   ├── lldap.container
 │   │   └── authelia.container
-│   ├── layer2/
+│   ├── data/
 │   │   ├── postgres.container
 │   │   └── lavinmq.container
-│   ├── layer3/
+│   ├── applications/
 │   │   ├── forgejo.container
 │   │   ├── forgejo-runner.container
 │   │   ├── vaultwarden.container
@@ -417,7 +417,7 @@ arp-homelab/
 │   │   ├── sync-in.container
 │   │   ├── gotify.container
 │   │   └── static-site.container
-│   └── layer4/
+│   └── security/
 │       └── crowdsec.container
 ├── config/
 │   ├── caddy/
