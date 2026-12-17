@@ -41,7 +41,7 @@ def apply_host_config(repo: Path, env: dict[str, str], dry_run: bool = True) -> 
     host_key = "/etc/ssh/ssh_host_mldsa44_ed25519_key"
     if not Path(host_key).exists():
         run(["sudo", "ssh-keygen", "-t", "mldsa44-ed25519", "-f", host_key, "-N", ""])
-    run(["sudo", "firewall-cmd", "--reload"])
+    run(["bash", str(repo / "host/firewalld/arp-homelab.sh")])
     run(["sudo", "loginctl", "enable-linger", os.environ.get("USER", "app")])
     return actions
 
