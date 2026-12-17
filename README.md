@@ -54,8 +54,8 @@ rollback automatique en cas d'échec de redémarrage. Voir
 ## Contenu
 
 - `quadlet/` : unités Quadlet organisées en blocs ordonnés par ordre de démarrage
-  et utilité fonctionnelle (`00-dns`, `01-security-pki`, `02-ingress`, `03-data`,
-  `04-identity`, `05-messaging`, `06-applications`, `07-security-detection`)
+  et utilité fonctionnelle (`00-dns`, `01-security-pki`, `02-ingress`, `03-security-detection`,
+  `04-data`, `05-identity`, `06-messaging`, `07-applications`)
   sur le réseau `homelab-net`.
 - `config/` : templates de configuration sans secret + exemples.
 - `scripts/` : bootstrap hôte, secrets, rendu, installation, validation,

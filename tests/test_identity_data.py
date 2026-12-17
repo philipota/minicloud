@@ -10,7 +10,7 @@ class TestIdentityData(unittest.TestCase):
             p = next((REPO / "quadlet").rglob(name))
             text = p.read_text()
             self.assertIn("Network=${HOMELAB_NETWORK}", text)
-        authelia = (REPO / "quadlet/04-identity/authelia.container").read_text()
+        authelia = (REPO / "quadlet/05-identity/authelia.container").read_text()
         for dep in ("lldap.service", "postgres.service", "step-ca.service"):
             self.assertIn(dep, authelia)
 

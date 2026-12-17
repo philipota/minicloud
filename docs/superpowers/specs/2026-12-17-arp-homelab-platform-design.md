@@ -404,24 +404,24 @@ arp-homelab/
 │   │   └── step-ca.container
 │   ├── 02-ingress/
 │   │   └── caddy.container
-│   ├── 03-data/
+│   ├── 03-security-detection/
+│   │   └── crowdsec.container
+│   ├── 04-data/
 │   │   └── postgres.container
-│   ├── 04-identity/
+│   ├── 05-identity/
 │   │   ├── lldap.container
 │   │   └── authelia.container
-│   ├── 05-messaging/
+│   ├── 06-messaging/
 │   │   └── lavinmq.container
-│   ├── 06-applications/
-│   │   ├── forgejo.container
-│   │   ├── forgejo-runner.container
-│   │   ├── vaultwarden.container
-│   │   ├── vaultwarden-secrets-api.container
-│   │   ├── wg-easy.container
-│   │   ├── sync-in.container
-│   │   ├── gotify.container
-│   │   └── static-site.container
-│   └── 07-security-detection/
-│       └── crowdsec.container
+│   └── 07-applications/
+│       ├── forgejo.container
+│       ├── forgejo-runner.container
+│       ├── vaultwarden.container
+│       ├── vaultwarden-secrets-api.container
+│       ├── wg-easy.container
+│       ├── sync-in.container
+│       ├── gotify.container
+│       └── static-site.container
 ├── config/
 │   ├── caddy/
 │   ├── authelia/

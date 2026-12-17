@@ -12,7 +12,7 @@ class TestApplications(unittest.TestCase):
     ]
 
     def _unit(self, name):
-        return (REPO / "quadlet/06-applications" / name).read_text()
+        return (REPO / "quadlet/07-applications" / name).read_text()
 
     def test_all_applications_units_on_homelab_net_and_no_host_publish_except_wg_easy_vpn(self):
         for name in self.UNITS:
