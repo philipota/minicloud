@@ -64,10 +64,10 @@ rollback automatique en cas d'échec de redémarrage. Voir
 - `tests/` : tests unitaires + tests d'intégration (installation dans un HOME
   temporaire, mise à jour de configuration, auto-update/rollback de
   l'installateur via un serveur GitHub Releases simulé).
-- `.github/workflows/ci.yml` : CI économe (1 job, pas de matrice, run annulé
-  si obsolète) qui s'exécute dans un conteneur **Fedora 45** (même OS que
-  l'hôte cible) et lance exactement `scripts/ci_local.sh` : syntaxe,
-  shellcheck, compile Python, scan anti-secrets, tests unitaires +
-  intégration, validation, packaging release et dry-run.
-- Validation locale obligatoire avant push : `make ci` (ou
+- `.github/workflows/ci.yml` : CI économe (1 job `ubuntu-latest`, pas de
+  matrice, run annulé si obsolète, timeout 10 min) qui lance le même script
+  `scripts/ci_local.sh` : syntaxe, shellcheck si disponible, compile Python,
+  scan anti-secrets, tests unitaires + intégration, validation, packaging
+  release et dry-run.
+- **CI locale de test sur Fedora** (l'hôte cible) : `make ci` (ou
   `./scripts/ci_local.sh`), hook pre-push activable via `make hooks`.

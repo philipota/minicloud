@@ -17,15 +17,8 @@ concurrency:
 jobs:
   ci:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: CI dans Fedora 45 (même OS que la cible)
-        run: |
-          docker run --rm -v "$PWD:/repo" -w /repo fedora:45 bash -c '
-            set -euo pipefail
-            . /etc/os-release
-            echo "Runner OS: $PRETTY_NAME"
-            dnf install -y --setopt=install_weak_deps=False python3 make shellcheck
-            bash scripts/ci_local.sh
-          '
+      - name: CI (script partagé avec la CI locale Fedora)
+        run: bash scripts/ci_local.sh

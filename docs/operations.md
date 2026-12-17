@@ -104,14 +104,14 @@ make ci         # CI locale complète, identique à GitHub Actions
 make hooks      # active le hook pre-push (lance make ci avant chaque push)
 ```
 
-En local, toujours valider avec `make ci` avant de pousser pour économiser
-les minutes GitHub Actions (compte gratuit). La CI GitHub est volontairement
-minimale : un seul job, déclenché sur `push` vers `main`, `pull_request` et
-`workflow_dispatch`, avec annulation des runs obsolètes (`concurrency`) et
-timeout 15 min. Elle s'exécute dans un conteneur **Fedora 45** (même OS que
-la cible, pas Ubuntu) via `docker run`, installe seulement
-`python3 make shellcheck`, puis lance `scripts/ci_local.sh`. Le workflow
-`release` ne tourne que sur les tags `v*` et utilise aussi Fedora 45.
+En local (Fedora 45, OS cible), toujours valider avec `make ci` avant de
+pousser pour économiser les minutes GitHub Actions (compte gratuit). La CI
+GitHub tourne sur le runner gratuit `ubuntu-latest`, avec un seul job, sans
+matrice ni dépendances ajoutées, déclenché sur `push` vers `main`,
+`pull_request` et `workflow_dispatch`, avec annulation des runs obsolètes
+(`concurrency`) et timeout 10 min. Elle exécute le même
+`scripts/ci_local.sh` que la CI locale Fedora. Le workflow `release` ne
+tourne que sur les tags `v*`.
 
 ## Secrets
 
