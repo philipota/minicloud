@@ -71,7 +71,6 @@ sync.${PUBLIC_DOMAIN} {
 }
 
 vpn.${PUBLIC_DOMAIN} {
-	import forward_auth
 	reverse_proxy https://wg-easy.${INTERNAL_DOMAIN}:443 {
 		import upstream "wg-easy.${INTERNAL_DOMAIN}"
 	}
@@ -95,7 +94,6 @@ technitium.${INTERNAL_DOMAIN} {
 
 wg-easy.${INTERNAL_DOMAIN} {
 	import internal_tls
-	import forward_auth
 	reverse_proxy https://wg-easy.${INTERNAL_DOMAIN}:443 {
 		import upstream "wg-easy.${INTERNAL_DOMAIN}"
 	}

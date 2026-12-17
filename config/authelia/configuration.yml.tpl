@@ -96,9 +96,19 @@ identity_providers:
       - client_id: wg-easy
         client_name: wg-easy VPN
         client_secret: /run/secrets/wg_easy_oidc_client_secret
+        public: false
+        authorization_policy: two_factor
+        require_pkce: true
+        pkce_challenge_method: 'S256'
         redirect_uris:
-          - 'https://${WG_EASY_DOMAIN}/auth/oidc/callback'
+          - 'https://${WG_EASY_DOMAIN}/api/auth/oidc/callback'
+          - 'https://${WG_EASY_DOMAIN}/api/auth/oidc/link'
+          - 'https://wg-easy.${INTERNAL_DOMAIN}/api/auth/oidc/callback'
+          - 'https://wg-easy.${INTERNAL_DOMAIN}/api/auth/oidc/link'
         scopes: [openid, profile, email]
+        response_types: [code]
+        grant_types: [authorization_code]
+        token_endpoint_auth_method: 'client_secret_post'
 
 notifier:
   filesystem:

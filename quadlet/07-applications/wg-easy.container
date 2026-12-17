@@ -12,6 +12,7 @@ NetworkAlias=wg-easy.${INTERNAL_DOMAIN}
 PublishPort=${VPN_PORT}:51820/udp
 Environment=TZ=Europe/Paris
 Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
+Environment=NODE_EXTRA_CA_CERTS=/etc/arp-homelab/ca/step-ca-root.crt
 Environment=WG_HOST=vpn.${PUBLIC_DOMAIN}
 Environment=PORT=${WG_EASY_UI_PORT}
 EnvironmentFile=${HOMELAB_CONFIG_DIR}/wg-easy/wg-easy.env
