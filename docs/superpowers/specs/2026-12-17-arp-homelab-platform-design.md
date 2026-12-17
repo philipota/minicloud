@@ -37,13 +37,13 @@ l'ancien déploiement**.
   - le contrat de déploiement des applications externes (image Podman +
   métadonnées runtime), même si aucune application métier n'est encore incluse.
 - Inclure **tous les composants tiers** de l'architecture cible :
-  - Couche 0 : Technitium DNS, step-ca, Caddy (avec bouncer CrowdSec) ;
+  - Couche 0 : Technitium DNS, Caddy (avec bouncer CrowdSec) ;
   - Couche 1 : LLDAP, Authelia ;
   - Couche 2 : PostgreSQL 18, LavinMQ 2.9+ ;
   - Couche 3 : Forgejo + Forgejo Runner (limité), Vaultwarden,
     vaultwarden-secrets-api, wg-easy, Sync-in, Gotify, site statique Nginx,
     quadletman ;
-  - Couche 4 : CrowdSec ;
+  - Couche 4 (Sécurité) : step-ca (PKI/ACME) et CrowdSec ;
   - Hôte : firewalld + Cockpit, réglages rootless/linger.
 - Uniformiser l'accès : OIDC/OAuth2 via **Authelia** dès que l'application
   le supporte nativement, `forward_auth` Caddy + Authelia sinon.
@@ -255,7 +255,6 @@ Playbooks pour déployer fichiers, Quadlet, secrets et vérifier l'hôte.
 |---|---|---|---|
 | Hôte | firewalld + Cockpit | Pare-feu et administration système | Natif Fedora (réglages dans `host/`) |
 | 0 | Technitium DNS | Résolution `*.home.lab`, UI admin, OIDC v15+ | Quadlet manuel |
-| 0 | step-ca | CA interne, ACME pour Caddy | Quadlet manuel |
 | 0 | Caddy | Reverse proxy, TLS (LE + ACME interne), `forward_auth`, bouncer CrowdSec | Quadlet manuel |
 | 1 | LLDAP | Annuaire utilisateurs + UI admin | Quadlet manuel |
 | 1 | Authelia | Fournisseur OIDC unifié, SSO, MFA, `forward_auth` | Quadlet manuel |
@@ -270,7 +269,8 @@ Playbooks pour déployer fichiers, Quadlet, secrets et vérifier l'hôte.
 | 3 | Sync-in | Synchronisation de fichiers | Quadlet manuel |
 | 3 | Gotify | Notifications push, OIDC | Quadlet manuel |
 | 3 | Site statique Nginx | Fichiers statiques | Quadlet manuel |
-| 4 | CrowdSec | Détection d'intrusion et blocage IP, lit les logs Caddy | Quadlet manuel |
+| 4 (Sécurité) | step-ca | CA interne, ACME pour Caddy et les services | Quadlet manuel |
+| 4 (Sécurité) | CrowdSec | Détection d'intrusion et blocage IP, lit les logs Caddy | Quadlet manuel |
 
 Les briques écartées (Keycloak, UCM, ntfy, ActiveMQ Artemis, OPNsense,
 BunkerWeb, SafeLine, pgAdmin, n8n, Portainer ainsi que OpenBao/SPIRE)
@@ -400,7 +400,6 @@ arp-homelab/
 │   ├── homelab.network
 │   ├── foundation/
 │   │   ├── technitium.container
-│   │   ├── step-ca.container
 │   │   └── caddy.container
 │   ├── identity/
 │   │   ├── lldap.container
@@ -418,6 +417,7 @@ arp-homelab/
 │   │   ├── gotify.container
 │   │   └── static-site.container
 │   └── security/
+│       ├── step-ca.container
 │       └── crowdsec.container
 ├── config/
 │   ├── caddy/

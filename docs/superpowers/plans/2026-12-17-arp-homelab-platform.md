@@ -110,7 +110,7 @@
 **Files:**
 - Create: `quadlet/homelab.network`
 - Create: `quadlet/foundation/technitium.container`
-- Create: `quadlet/foundation/step-ca.container`
+- Create: `quadlet/security/step-ca.container`
 - Create: `quadlet/foundation/caddy.container`
 - Create: `config/technitium/technitium.env.example`
 - Create: `config/step-ca/step-ca.json.tpl`

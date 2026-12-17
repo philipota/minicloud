@@ -12,13 +12,13 @@ class TestFoundation(unittest.TestCase):
         self.assertIn("NetworkName=${HOMELAB_NETWORK}", text)
 
     def test_foundation_units_have_image_network_install_and_no_published_ports_except_caddy(self):
-        for name in ("technitium.container", "step-ca.container", "caddy.container"):
+        for name in ("technitium.container", "caddy.container"):
             text = (REPO / "quadlet/foundation" / name).read_text()
             self.assertIn("[Container]", text)
             self.assertIn("Image=", text)
             self.assertIn("Network=${HOMELAB_NETWORK}", text)
             self.assertIn("WantedBy=default.target", text)
-        stepca = (REPO / "quadlet/foundation/step-ca.container").read_text()
+        stepca = (REPO / "quadlet/security/step-ca.container").read_text()
         self.assertNotIn("PublishPort=", stepca)
 
     def test_caddy_publishes_configurable_host_ports_only(self):

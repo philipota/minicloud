@@ -25,7 +25,6 @@ flowchart TB
 
             subgraph L0["Couche 0 — Fondation"]
                 TECH["Technitium DNS<br/>*.home.lab"]
-                STEP["step-ca<br/>CA interne · ACME"]
             end
 
             subgraph L1["Couche 1 — Identité"]
@@ -50,6 +49,7 @@ flowchart TB
             end
 
             subgraph L4["Couche 4 — Sécurité"]
+                STEP["step-ca<br/>CA interne · ACME"]
                 CROWDSEC["CrowdSec"]
             end
         end
@@ -657,7 +657,7 @@ le contrat documenté dans `docs/external-apps.md`.
 | Composant | Couche | Accès public | Accès interne (HTTPS step-ca) | Port interne | Dépend de |
 |---|---|---|---|---|---|
 | Technitium DNS | 0 | non (LAN/VPN) | `technitium.home.lab` | 5380 UI, 53 DNS | — |
-| step-ca | 0 | non | `step-ca.home.lab` | 9000 ACME | Technitium |
+| step-ca | 4 (Sécurité/PKI) | non | `step-ca.home.lab` | 9000 ACME | Technitium |
 | Caddy | 0 | 80/443 | — | 80/443 | Technitium, step-ca |
 | LLDAP | 1 | non | `lldap.home.lab` | 3890 LDAP, 636 LDAPS, 17170 UI | Technitium |
 | Authelia | 1 | `auth.ar-philipot.fr` | `authelia.home.lab` | 9091 | LLDAP, PostgreSQL, Technitium |
