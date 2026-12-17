@@ -40,10 +40,30 @@ class TestApplications(unittest.TestCase):
             self.assertIn(host, caddy)
         for admin in ("technitium.", "lldap.", "lavinmq.", "quadletman.", "wg-easy."):
             self.assertIn(admin, caddy)
-        self.assertGreaterEqual(caddy.count("import forward_auth"), 9)
-        # accès public Technitium protégé par Authelia
-        block = caddy[caddy.index("${TECHNITIUM_DOMAIN} {"):]
-        self.assertIn("import forward_auth", block[:200])
+        # Les apps avec OIDC natif n'utilisent pas forward_auth ; seules les
+        # briques sans OIDC natif restent derrière forward_auth.
+        self.assertGreaterEqual(caddy.count("import forward_auth"), 5)
+        for header in (
+            "vault.${PUBLIC_DOMAIN} {", "gotify.${PUBLIC_DOMAIN} {", "sync.${PUBLIC_DOMAIN} {",
+            "lavinmq.${INTERNAL_DOMAIN} {", "technitium.${INTERNAL_DOMAIN} {",
+            "${TECHNITIUM_DOMAIN} {", "vpn.${PUBLIC_DOMAIN} {",
+        ):
+            block = caddy[caddy.index(header):]
+            end = block.find("\n}")
+            block = block[:end]
+            self.assertNotIn("import forward_auth", block, header)
+
+    def test_native_oidc_clients_configured_in_authelia_and_apps(self):
+        authelia = (REPO / "config/authelia/configuration.yml.tpl").read_text()
+        for client in ("forgejo", "vaultwarden", "gotify", "sync-in", "lavinmq", "wg-easy", "technitium"):
+            self.assertIn(f"client_id: {client}", authelia)
+        self.assertIn("https://${TECHNITIUM_DOMAIN}/sso/callback", authelia)
+        self.assertIn("SSO_ENABLED=true", (REPO / "config/vaultwarden/vaultwarden.env.example").read_text())
+        self.assertIn("GOTIFY_OIDC_ENABLED=true", (REPO / "config/gotify/gotify.env.example").read_text())
+        self.assertIn("oidc:", (REPO / "config/sync-in/config.tpl").read_text())
+        self.assertIn("DNS_SERVER_SSO_ENABLED=true", (REPO / "config/technitium/technitium.env.example").read_text())
+        self.assertIn("[oidc]", (REPO / "config/lavinmq/lavinmq.tpl").read_text())
+        self.assertIn("OAUTH_PROVIDERS=oidc", (REPO / "config/wg-easy/wg-easy.env.example").read_text())
 
     def test_all_applications_caddy_upstreams_are_https_with_step_ca_trust(self):
         caddy = (REPO / "config/caddy/Caddyfile.tpl").read_text()

@@ -15,6 +15,7 @@ PublishPort=${TECHNITIUM_UI_PORT}:5380
 Environment=TZ=Europe/Paris
 Environment=DNS_SERVER_DOMAIN=${INTERNAL_DOMAIN}
 Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
+Secret=technitium_oidc_client_secret,type=mount,target=/run/secrets/technitium_oidc_client_secret
 Volume=${HOMELAB_DATA_DIR}/technitium:/opt/technitium/dns:Z
 Volume=${HOMELAB_CONFIG_DIR}/technitium:/etc/technitium:ro,Z
 Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z

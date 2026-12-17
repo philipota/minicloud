@@ -43,7 +43,6 @@ auth.${PUBLIC_DOMAIN} {
 }
 
 vault.${PUBLIC_DOMAIN} {
-	import forward_auth
 	reverse_proxy https://vault.${INTERNAL_DOMAIN}:443 {
 		import upstream "vault.${INTERNAL_DOMAIN}"
 	}
@@ -57,14 +56,12 @@ forgejo.${PUBLIC_DOMAIN} {
 }
 
 gotify.${PUBLIC_DOMAIN} {
-	import forward_auth
 	reverse_proxy https://gotify.${INTERNAL_DOMAIN}:443 {
 		import upstream "gotify.${INTERNAL_DOMAIN}"
 	}
 }
 
 sync.${PUBLIC_DOMAIN} {
-	import forward_auth
 	reverse_proxy https://sync-in.${INTERNAL_DOMAIN}:443 {
 		import upstream "sync-in.${INTERNAL_DOMAIN}"
 	}
@@ -77,7 +74,6 @@ vpn.${PUBLIC_DOMAIN} {
 }
 
 ${TECHNITIUM_DOMAIN} {
-	import forward_auth
 	reverse_proxy https://technitium.${INTERNAL_DOMAIN}:443 {
 		import upstream "technitium.${INTERNAL_DOMAIN}"
 	}
@@ -86,7 +82,6 @@ ${TECHNITIUM_DOMAIN} {
 # --- Sites internes / LAN / VPN (certificats step-ca ECDSA) ---
 technitium.${INTERNAL_DOMAIN} {
 	import internal_tls
-	import forward_auth
 	reverse_proxy https://technitium.${INTERNAL_DOMAIN}:443 {
 		import upstream "technitium.${INTERNAL_DOMAIN}"
 	}
@@ -116,7 +111,6 @@ authelia.${INTERNAL_DOMAIN} {
 
 lavinmq.${INTERNAL_DOMAIN} {
 	import internal_tls
-	import forward_auth
 	reverse_proxy https://lavinmq.${INTERNAL_DOMAIN}:443 {
 		import upstream "lavinmq.${INTERNAL_DOMAIN}"
 	}

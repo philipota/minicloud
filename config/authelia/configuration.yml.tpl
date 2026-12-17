@@ -72,15 +72,29 @@ identity_providers:
       - client_id: vaultwarden
         client_name: Vaultwarden
         client_secret: /run/secrets/oidc_client_secret_vaultwarden
+        public: false
+        authorization_policy: two_factor
+        require_pkce: true
+        pkce_challenge_method: 'S256'
         redirect_uris:
           - 'https://${VAULTWARDEN_DOMAIN}/identity/connect/oidc-signin'
         scopes: [openid, profile, email]
+        response_types: [code]
+        grant_types: [authorization_code]
+        token_endpoint_auth_method: 'client_secret_post' 
       - client_id: gotify
         client_name: Gotify
         client_secret: /run/secrets/oidc_client_secret_gotify
+        public: false
+        authorization_policy: two_factor
+        require_pkce: true
+        pkce_challenge_method: 'S256'
         redirect_uris:
           - 'https://${GOTIFY_DOMAIN}/auth/oidc/callback'
         scopes: [openid, profile, email]
+        response_types: [code]
+        grant_types: [authorization_code]
+        token_endpoint_auth_method: 'client_secret_basic' 
       - client_id: sync-in
         client_name: Sync-in
         client_secret: /run/secrets/oidc_client_secret_syncin
@@ -93,6 +107,19 @@ identity_providers:
         redirect_uris:
           - 'https://lavinmq.${INTERNAL_DOMAIN}/auth/oidc/callback'
         scopes: [openid, profile, email]
+      - client_id: technitium
+        client_name: Technitium DNS Server
+        client_secret: /run/secrets/technitium_oidc_client_secret
+        public: false
+        authorization_policy: two_factor
+        require_pkce: false
+        redirect_uris:
+          - 'https://${TECHNITIUM_DOMAIN}/sso/callback'
+          - 'https://technitium.${INTERNAL_DOMAIN}/sso/callback'
+        scopes: [openid, profile, email, groups]
+        response_types: [code]
+        grant_types: [authorization_code]
+        token_endpoint_auth_method: 'client_secret_post' 
       - client_id: wg-easy
         client_name: wg-easy VPN
         client_secret: /run/secrets/wg_easy_oidc_client_secret
