@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validation
-        run: make check
+        run: bash scripts/ci_local.sh
       - name: Build release archive
         run: python3 scripts/package_release.py --version "${GITHUB_REF_NAME#v}" --output-dir dist
       - name: Publish GitHub Release

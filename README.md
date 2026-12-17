@@ -64,5 +64,9 @@ rollback automatique en cas d'échec de redémarrage. Voir
 - `tests/` : tests unitaires + tests d'intégration (installation dans un HOME
   temporaire, mise à jour de configuration, auto-update/rollback de
   l'installateur via un serveur GitHub Releases simulé).
-- `.github/workflows/ci.yml` : CI (syntaxe/shellcheck, compile Python,
-  `make ci`, tests d'intégration, bootstrap dry-run).
+- `.github/workflows/ci.yml` : CI économe (1 job, pas de matrice, run annulé
+  si obsolète) qui exécute exactement `scripts/ci_local.sh` : syntaxe,
+  shellcheck si disponible, compile Python, scan anti-secrets, tests
+  unitaires + intégration, validation, packaging release et dry-run.
+- Validation locale obligatoire avant push : `make ci` (ou
+  `./scripts/ci_local.sh`), hook pre-push activable via `make hooks`.

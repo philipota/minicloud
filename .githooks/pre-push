@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Hook pre-push : valide la CI localement avant tout push.
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+exec bash "$ROOT/scripts/ci_local.sh"

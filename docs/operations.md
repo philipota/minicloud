@@ -100,7 +100,15 @@ régénérés/écrasés et les données ne sont pas touchées.
 
 ```bash
 make check      # scan anti-secrets + tests + validation du dépôt
+make ci         # CI locale complète, identique à GitHub Actions
+make hooks      # active le hook pre-push (lance make ci avant chaque push)
 ```
+
+En local, toujours valider avec `make ci` avant de pousser pour économiser
+les minutes GitHub Actions (compte gratuit). La CI GitHub est volontairement
+minimale : un seul job, déclenché sur `push` vers `main`, `pull_request` et
+`workflow_dispatch`, avec annulation des runs obsolètes (`concurrency`) et
+timeout 10 min. Le workflow `release` ne tourne que sur les tags `v*`.
 
 ## Secrets
 

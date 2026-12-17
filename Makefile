@@ -6,6 +6,8 @@ SHELL := /bin/bash
 help:
 	@echo "arp-homelab — commandes :"
 	@echo "  make check          scan anti-secrets + tests + validation"
+	@echo "  make ci             CI locale complète (identique GitHub Actions)"
+	@echo "  make hooks          active le hook git pre-push (make ci)"
 	@echo "  make install        installe/met à jour la plateforme (une commande)"
 	@echo "  make update         alias idempotent de install"
 	@echo "  make check-updates  affiche les mises à jour d'images disponibles (podman auto-update --dry-run)"
@@ -17,10 +19,11 @@ help:
 check: scan test validate
 
 ci:
-	bash -n install.sh install-release.sh scripts/scan-secrets.sh host/firewalld/arp-homelab.sh host/quadletman/install.sh
-	$(PYTHON) -m compileall -q scripts tests
-	$(MAKE) check
-	$(PYTHON) scripts/package_release.py --output-dir dist
+	./scripts/ci_local.sh
+
+hooks:
+	git config core.hooksPath .githooks
+	@echo "Hook pre-push activé (make ci avant chaque push)"
 
 scan:
 	./scripts/scan-secrets.sh .

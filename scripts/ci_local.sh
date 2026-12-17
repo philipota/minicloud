@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# CI locale identique à GitHub Actions (à lancer avant chaque push).
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+echo "== syntaxe shell =="
+bash -n install.sh install-release.sh scripts/scan-secrets.sh scripts/ci_local.sh \
+  host/firewalld/arp-homelab.sh host/quadletman/install.sh
+
+if command -v shellcheck >/dev/null 2>&1; then
+  echo "== shellcheck (erreurs uniquement) =="
+  shellcheck --severity=error install.sh install-release.sh scripts/scan-secrets.sh scripts/ci_local.sh \
+    host/firewalld/arp-homelab.sh host/quadletman/install.sh
+else
+  echo "== shellcheck absent : ignoré localement =="
+fi
+
+echo "== compile Python =="
+python3 -m compileall -q scripts tests
+
+echo "== scan anti-secrets =="
+./scripts/scan-secrets.sh .
+
+echo "== tests unitaires + intégration =="
+python3 -m unittest discover -s tests
+
+echo "== validation =="
+python3 scripts/validate.py
+
+echo "== packaging release (dossier temporaire) =="
+TMP_DIST="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIST"' EXIT
+python3 scripts/package_release.py --output-dir "$TMP_DIST" >/dev/null
+
+echo "== dry-run installation =="
+./install.sh --dry-run --skip-host --skip-systemd >/dev/null
+
+echo "CI locale: OK"
