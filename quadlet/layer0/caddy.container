@@ -6,6 +6,7 @@ After=homelab-net-network.service technitium.service step-ca.service
 [Container]
 ContainerName=caddy
 Image=${IMAGE_CADDY}
+AutoUpdate=local
 Network=${HOMELAB_NETWORK}
 NetworkAlias=caddy.${INTERNAL_DOMAIN}
 PublishPort=${CADDY_HTTP_PORT}:80

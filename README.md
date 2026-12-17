@@ -13,18 +13,17 @@ construite from scratch dans une approche platform/infra.
 
 ```bash
 cp .env.example .env   # optionnel
-./install.sh           # installer ou mettre à jour (transactionnel + auto-rollback)
+./install.sh           # installer ou mettre à jour (idempotent)
 ./install.sh --dry-run # prévisualiser sans rien modifier
-./rollback.sh          # revenir à la release précédente
-make status            # release courante et historique court
-make history           # historique complet des apply/rollback
+make check-updates     # podman auto-update --dry-run (mises à jour disponibles)
 make check             # validation complète (secrets, tests, Quadlets)
 ```
 
-Chaque mise à jour crée un snapshot versionné (git, images, hashes des
-configs/unités) dans `~/.local/state/arp-homelab/releases/`. En cas d'échec
-de validation ou de healthcheck, l'ancienne release est restaurée
-automatiquement. Voir [`docs/operations.md`](docs/operations.md).
+Pas de gestionnaire de releases maison : **Git** porte l'historique et le
+rollback de configuration (`git checkout <tag> && ./install.sh`), **Podman
+auto-update** (timer systemd natif) gère les mises à jour d'images avec
+rollback automatique en cas d'échec de redémarrage. Voir
+[`docs/operations.md`](docs/operations.md).
 
 ## Contenu
 

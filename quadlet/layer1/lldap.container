@@ -6,6 +6,7 @@ After=homelab-net-network.service postgres.service
 [Container]
 ContainerName=lldap
 Image=${IMAGE_LLDAP}
+AutoUpdate=registry
 Network=${HOMELAB_NETWORK}
 NetworkAlias=lldap.${INTERNAL_DOMAIN}
 Environment=TZ=Europe/Paris

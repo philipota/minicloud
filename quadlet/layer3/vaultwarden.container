@@ -6,6 +6,7 @@ After=homelab-net-network.service postgres.service authelia.service
 [Container]
 ContainerName=vaultwarden
 Image=${IMAGE_VAULTWARDEN}
+AutoUpdate=registry
 Network=${HOMELAB_NETWORK}
 NetworkAlias=vaultwarden.${INTERNAL_DOMAIN}
 NetworkAlias=vault.${INTERNAL_DOMAIN}

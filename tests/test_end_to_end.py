@@ -55,6 +55,16 @@ class TestEndToEnd(unittest.TestCase):
         for p in (REPO / "scripts").glob("*.py"):
             self.assertNotIn("crontab", p.read_text().lower())
 
+    def test_podman_auto_update_used_instead_of_homegrown_lifecycle(self):
+        for p in (REPO / "quadlet").rglob("*.container"):
+            self.assertRegex(p.read_text(), r"AutoUpdate=(local|registry)", p.name)
+        self.assertTrue((REPO / "host/systemd/podman-auto-update.timer.d/override.conf").exists())
+        self.assertFalse((REPO / "scripts/lifecycle.py").exists())
+        self.assertFalse((REPO / "rollback.sh").exists())
+        ops = (REPO / "docs/operations.md").read_text()
+        self.assertIn("podman auto-update", ops)
+        self.assertIn("git checkout", ops)
+
     def test_docs_have_all_required_mermaid_diagrams(self):
         arch = (REPO / "docs/architecture.md").read_text()
         self.assertGreaterEqual(arch.count("```mermaid"), 10)

@@ -6,6 +6,7 @@ After=homelab-net-network.service
 [Container]
 ContainerName=technitium
 Image=${IMAGE_TECHNITIUM}
+AutoUpdate=registry
 Network=${HOMELAB_NETWORK}
 NetworkAlias=technitium.${INTERNAL_DOMAIN}
 PublishPort=${DNS_PORT}:53/udp

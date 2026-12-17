@@ -6,6 +6,7 @@ After=homelab-net-network.service step-ca.service
 [Container]
 ContainerName=static-site
 Image=${IMAGE_NGINX}
+AutoUpdate=registry
 Network=${HOMELAB_NETWORK}
 NetworkAlias=static-site.${INTERNAL_DOMAIN}
 Environment=TZ=Europe/Paris

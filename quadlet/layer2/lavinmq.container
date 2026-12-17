@@ -6,6 +6,7 @@ After=homelab-net-network.service postgres.service authelia.service
 [Container]
 ContainerName=lavinmq
 Image=${IMAGE_LAVINMQ}
+AutoUpdate=registry
 Network=${HOMELAB_NETWORK}
 NetworkAlias=lavinmq.${INTERNAL_DOMAIN}
 Environment=TZ=Europe/Paris

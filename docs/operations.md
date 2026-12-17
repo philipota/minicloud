@@ -20,44 +20,52 @@ La commande est idempotente : relancer `./install.sh` après un `git pull`
 met à jour les configs/Quadlets, ne régénère pas les secrets existants et ne
 supprime rien de l'ancienne stack.
 
-## Mise à jour, rollback et historique
+## Mise à jour, rollback et historique (outils standards)
 
-Chaque application (`./install.sh` / `make install`) est **transactionnelle** :
+On ne réimplémente pas de gestionnaire de releases maison : on s'appuie sur
+les mécanismes natifs **Git + Podman auto-update + systemd**.
 
-1. Snapshot `pre-apply` de l'état courant (configs rendues + Quadlets + unités
-   systemd `arp-homelab-*`, jamais les secrets/certificats/données).
-2. Rendu et installation de la nouvelle version.
-3. Validation du dépôt + healthcheck systemd des services.
-4. En cas de succès : snapshot `applied`, mise à jour du pointeur `current`,
-   événement dans l'historique.
-5. En cas d'échec : **rollback automatique** vers le snapshot `pre-apply`.
-
-Commandes :
+### Configs et unités (Git = source de vérité et historique)
 
 ```bash
-./install.sh                 # installer ou mettre à jour (transactionnel)
-./rollback.sh                # revenir à la release précédente
-./rollback.sh --to <ID>      # revenir à une release précise
-./rollback.sh --dry-run      # prévisualiser un rollback
-make status                  # release courante + 5 dernières
-make history                 # historique JSONL des apply/rollback
-make cleanup-releases KEEP=5 # purger les vieux snapshots
+git pull && ./install.sh      # mettre à jour configs/Quadlets/unités (idempotent)
+git checkout <tag-ou-commit>  # choisir une version
+./install.sh                  # réappliquer cette version
+git log --oneline --decorate  # historique des releases
 ```
 
-Les snapshots sont dans `~/.local/state/arp-homelab/releases/<horodatage>-<git>-<label>/`.
-Les images concrètes et les hashes des fichiers sont dans `manifest.json` ;
-les secrets (`~/.config/arp-homelab/secrets`), certificats (`ca/`, `certs/`) et
-données applicatives ne sont **pas** inclus dans les snapshots et ne sont donc
-jamais écrasés par un rollback de configuration.
+Un tag Git par release (ex. `v2026.12.17`) suffit pour rollbacker :
+`git checkout v... && ./install.sh`. Les secrets existants ne sont pas
+régénérés/écrasés et les données ne sont pas touchées.
 
-### Données et migrations
+### Images de conteneurs (Podman auto-update natif)
+
+- Chaque Quadlet porte `AutoUpdate=registry` (images distantes) ou
+  `AutoUpdate=local` (image Caddy locale).
+- `podman-auto-update.timer` (timer systemd livré par Podman, drop-in
+  `host/systemd/podman-auto-update.timer.d/override.conf` pour l'horaire)
+  exécute `podman auto-update` ; en cas d'échec de redémarrage de l'unité,
+  Podman revient automatiquement à l'image précédente (`--rollback` est le
+  comportement par défaut).
+- `make check-updates` → `podman auto-update --dry-run` pour voir les mises à
+  jour disponibles sans rien appliquer.
+- Pour un rollback d'image manuel : épingler l'ancien tag/digest dans `.env`
+  puis `./install.sh` (ou `podman auto-update` selon le besoin). Pour un
+  rollback fiable, ajouter un `HealthCmd=`/sdnotify et `Notify=healthy` au
+  Quadlet du service concerné.
+- Ne pas purger toutes les images (`podman system prune -a`) : conserver les
+  anciennes images permet le rollback Podman.
+
+### Données et sauvegardes
 
 - Les migrations de base de données doivent suivre le modèle
   **expand/contract** (compatible N et N-1) pour qu'un rollback d'image
   fonctionne sans restauration de base.
-- Les sauvegardes de données (volumes `~/.local/share/arp-homelab/`,
-  `pg_dump`) sont une procédure séparée documentée ; le rollback de stack
-  restaure la configuration et les versions d'unités/images, pas les données.
+- Sauvegardes : utiliser un outil standard (**restic** ou **borgmatic**)
+  pour les volumes/données et `pg_dump` pour PostgreSQL ; ces sauvegardes
+  sont hors du périmètre du dépôt infra et ne sont pas réimplémentées ici.
+- Un rollback de configuration/image ne restaure pas les données : elles
+  relèvent de la sauvegarde.
 
 ## Validation
 

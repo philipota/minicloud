@@ -6,6 +6,7 @@ After=homelab-net-network.service step-ca.service
 [Container]
 ContainerName=postgres
 Image=${IMAGE_POSTGRES}
+AutoUpdate=registry
 Network=${HOMELAB_NETWORK}
 NetworkAlias=postgres.${INTERNAL_DOMAIN}
 Environment=TZ=Europe/Paris

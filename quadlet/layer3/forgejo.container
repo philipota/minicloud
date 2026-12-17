@@ -6,6 +6,7 @@ After=homelab-net-network.service postgres.service authelia.service
 [Container]
 ContainerName=forgejo
 Image=${IMAGE_FORGEJO}
+AutoUpdate=registry
 Network=${HOMELAB_NETWORK}
 NetworkAlias=forgejo.${INTERNAL_DOMAIN}
 Environment=TZ=Europe/Paris

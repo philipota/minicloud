@@ -695,29 +695,40 @@ publié sur l'hôte en dehors de Caddy, DNS, VPN, SSH et Cockpit.
 | Rotation certificats internes Caddy | Caddy ACME step-ca | automatique |
 | Rotation certificats services internes | `cert-renewer` + timer systemd | automatique (seuil/expiration) |
 
-## 13bis. Cycle de vie : update, rollback, historique
+## 13bis. Cycle de vie : update, rollback (outils natifs)
 
 ```mermaid
 flowchart TB
-    START(["./install.sh (update)"]) --> SNAP["Snapshot pre-apply<br/>configs + Quadlets + unités systemd<br/>(sans secrets/certs/données)"]
-    SNAP --> APPLY["Rendu configs<br/>installation Quadlets/unités<br/>reload systemd"]
-    APPLY --> CHECK{"Validation +<br/>healthcheck systemd"}
-    CHECK -->|"OK"| POST["Snapshot applied<br/>manifest: git rev, images, hashes<br/>current = applied"]
-    CHECK -->|"Échec"| RB["Rollback automatique<br/>restaure pre-apply<br/>redémarre les unités"]
-    POST --> DONE([Terminé])
-    RB --> FAILED([Échec signalé])
-    USER(["./rollback.sh [--to ID]"]) --> TARGET["Choisit release précédente<br/>ou ID demandé"]
-    TARGET --> RESTORE["Restaure configs + Quadlets + unités<br/>(secrets/certs/données préservés)"]
-    RESTORE --> RELOAD["systemctl --user daemon-reload<br/>restart ordonné"]
-    RELOAD --> HIST["current + history.jsonl mis à jour"]
+    subgraph CFG["Configs / unités — Git + Quadlet idempotent"]
+        GIT["Git tags/commits<br/>(historique des releases)"] --> INST["./install.sh"]
+        INST --> QUAD["Render configs + Quadlets<br/>systemctl --user daemon-reload"]
+        RBG["Rollback config:<br/>git checkout <tag> && ./install.sh"] --> INST
+    end
+
+    subgraph IMG["Images de conteneurs — Podman auto-update natif"]
+        TIMER["podman-auto-update.timer<br/>(timer systemd Podman + drop-in)"] --> AU["podman auto-update<br/>--rollback (défaut)"]
+        AU -->|"tire nouvelle image"| RESTART["Redémarre l'unité systemd/Quadlet"]
+        RESTART -->|"succès healthcheck/ready"| KEEP["Nouvelle image conservée"]
+        RESTART -->|"échec"| RBIMG["Podman revient à l'image précédente<br/>et redémarre l'unité"]
+    end
+
+    subgraph DATA["Données / sauvegardes — outils standards"]
+        BACKUP["restic / borgmatic + pg_dump<br/>(hors dépôt infra)"]
+        MIG["Migrations DB : expand/contract<br/>(compatible N-1)"]
+    end
+
+    GIT -.-> BACKUP
 ```
 
-- Releases stockées dans `~/.local/state/arp-homelab/releases/<timestamp>-<git>-<label>/`.
-- `manifest.json` : `schema_version`, `git_rev`, images (`IMAGE_*`), hashes SHA-256
-  des fichiers, label (`pre-apply`, `applied`, `manual`).
-- `history.jsonl` : événements `apply`, `rollback`, `auto-rollback`.
-- Les secrets, certificats et données sont exclus des snapshots ; un rollback
-  de configuration ne les écrase jamais.
+- **Pas de gestionnaire de releases maison** : Git (tags/commits) est la
+  source de vérité et l'historique de configuration ; un rollback est
+  `git checkout <tag-ou-commit> && ./install.sh`.
+- **Podman auto-update** (natif) gère les images : `AutoUpdate=registry|local`
+  dans chaque Quadlet, timer systemd `podman-auto-update.timer`, rollback
+  automatique en cas d'échec de redémarrage (`--rollback` par défaut),
+  `make check-updates` = `podman auto-update --dry-run`.
+- **Secrets/certificats/données** ne sont pas versionnés dans Git ; les
+  sauvegardes utilisent restic/borgmatic/`pg_dump` (outils standards).
 - Migrations de données : modèle expand/contract pour rester compatible N-1.
 
 ## 14. Ce que le déploiement ne fait pas

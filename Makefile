@@ -1,16 +1,14 @@
 PYTHON ?= python3
 SHELL := /bin/bash
 
-.PHONY: help check scan test validate render secrets-init deploy-dry-run install update rollback history status cleanup-releases
+.PHONY: help check scan test validate render secrets-init deploy-dry-run install update check-updates
 
 help:
 	@echo "arp-homelab — commandes :"
 	@echo "  make check          scan anti-secrets + tests + validation"
 	@echo "  make install        installe/met à jour la plateforme (une commande)"
 	@echo "  make update         alias idempotent de install"
-	@echo "  make rollback       revient à la release précédente"
-	@echo "  make history        historique des releases/actions"
-	@echo "  make status         release courante et 5 dernières releases"
+	@echo "  make check-updates  affiche les mises à jour d'images disponibles (podman auto-update --dry-run)"
 	@echo "  make deploy-dry-run affiche le plan sans modifier l'hôte"
 	@echo "  make validate       valide les Quadlets/configs/docs"
 	@echo "  make render         rend les configs dans HOMELAB_CONFIG_DIR"
@@ -41,14 +39,5 @@ install:
 
 update: install
 
-rollback:
-	./rollback.sh
-
-history:
-	$(PYTHON) scripts/lifecycle.py history
-
-status:
-	$(PYTHON) scripts/lifecycle.py status
-
-cleanup-releases:
-	$(PYTHON) scripts/lifecycle.py cleanup --keep $${KEEP:-5}
+check-updates:
+	podman auto-update --dry-run

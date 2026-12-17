@@ -6,6 +6,7 @@ After=homelab-net-network.service postgres.service authelia.service
 [Container]
 ContainerName=gotify
 Image=${IMAGE_GOTIFY}
+AutoUpdate=registry
 Network=${HOMELAB_NETWORK}
 NetworkAlias=gotify.${INTERNAL_DOMAIN}
 Environment=TZ=Europe/Paris

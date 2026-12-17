@@ -6,6 +6,7 @@ After=homelab-net-network.service postgres.service authelia.service
 [Container]
 ContainerName=sync-in
 Image=${IMAGE_SYNC_IN}
+AutoUpdate=registry
 Network=${HOMELAB_NETWORK}
 NetworkAlias=sync-in.${INTERNAL_DOMAIN}
 Environment=TZ=Europe/Paris

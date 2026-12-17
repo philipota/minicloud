@@ -6,6 +6,7 @@ After=homelab-net-network.service lldap.service postgres.service step-ca.service
 [Container]
 ContainerName=authelia
 Image=${IMAGE_AUTHELIA}
+AutoUpdate=registry
 Network=${HOMELAB_NETWORK}
 NetworkAlias=authelia.${INTERNAL_DOMAIN}
 Environment=TZ=Europe/Paris

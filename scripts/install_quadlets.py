@@ -56,25 +56,30 @@ def install_quadlets(repo: Path, env: dict[str, str], dry_run: bool = True) -> l
             os.replace(tmp, target)
         installed.append(target)
 
+    # Copie récursive des unités/drop-ins systemd utilisateur (inclut timer.d).
     systemd_src = repo / "host/systemd"
     systemd_dest = Path(env.get("HOMELAB_SYSTEMD_USER_DIR", "~/.config/systemd/user")).expanduser()
-    for src in sorted(systemd_src.glob("*")):
-        target = systemd_dest / src.name
+    for src in sorted(systemd_src.rglob("*")):
+        if src.is_dir():
+            continue
+        rel = src.relative_to(systemd_src)
+        target = systemd_dest / rel
         if dry_run:
-            print(f"[dry-run] systemd: {src.name} -> {target}")
+            print(f"[dry-run] systemd: {rel} -> {target}")
         else:
-            systemd_dest.mkdir(parents=True, exist_ok=True)
+            target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, target)
         installed.append(target)
 
     if dry_run:
-        print("[dry-run] systemctl --user daemon-reload && enable --now (ordre des couches)")
+        print("[dry-run] systemctl --user daemon-reload && enable --now podman-auto-update.timer + unités par couche")
     else:
         subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
         for unit in LAYER_ORDER:
             service = unit[:-len(".container")] + ".service" if unit.endswith(".container") else "homelab-net-network.service"
             subprocess.run(["systemctl", "--user", "enable", "--now", service], check=False)
-        subprocess.run(["systemctl", "--user", "enable", "--now", "arp-homelab-cert-renew.timer"], check=False)
+        # Mise à jour d'images + rollback automatique : mécanisme natif Podman.
+        subprocess.run(["systemctl", "--user", "enable", "--now", "podman-auto-update.timer"], check=False)
     return installed
 
 

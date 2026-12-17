@@ -6,6 +6,7 @@ After=homelab-net-network.service authelia.service
 [Container]
 ContainerName=wg-easy
 Image=${IMAGE_WG_EASY}
+AutoUpdate=registry
 Network=${HOMELAB_NETWORK}
 NetworkAlias=wg-easy.${INTERNAL_DOMAIN}
 PublishPort=${VPN_PORT}:51820/udp
