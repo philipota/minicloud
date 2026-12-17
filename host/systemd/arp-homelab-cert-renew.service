@@ -1,0 +1,12 @@
+[Unit]
+Description=arp-homelab automatic certificate renewal
+After=default.target
+
+[Service]
+Type=oneshot
+Environment=HOMELAB_REPO=%h/github/arp-homelab
+ExecStart=/usr/bin/python3 %h/github/arp-homelab/scripts/cert_renew.py
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

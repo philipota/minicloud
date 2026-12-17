@@ -1,0 +1,27 @@
+[Unit]
+Description=arp-homelab Vaultwarden password manager
+Requires=homelab-net-network.service postgres.service authelia.service
+After=homelab-net-network.service postgres.service authelia.service
+
+[Container]
+ContainerName=vaultwarden
+Image=${IMAGE_VAULTWARDEN}
+Network=${HOMELAB_NETWORK}
+NetworkAlias=vaultwarden.${INTERNAL_DOMAIN}
+NetworkAlias=vault.${INTERNAL_DOMAIN}
+Environment=TZ=Europe/Paris
+Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
+Environment=PGSSLROOTCERT=/etc/arp-homelab/ca/step-ca-root.crt
+Environment=DOMAIN=https://${VAULTWARDEN_DOMAIN}
+Environment=SSO_ENABLED=true
+Environment=SSO_AUTHORITY=https://${AUTHELIA_DOMAIN}
+EnvironmentFile=${HOMELAB_CONFIG_DIR}/vaultwarden/vaultwarden.env
+Volume=${HOMELAB_DATA_DIR}/vaultwarden:/data:Z
+Volume=${HOMELAB_DATA_DIR}/certs/vaultwarden:/certs:Z
+Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

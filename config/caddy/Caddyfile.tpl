@@ -1,0 +1,141 @@
+{
+	email ${ACME_EMAIL}
+	acme_ca https://step-ca.${INTERNAL_DOMAIN}:${STEP_CA_PORT}/acme/acme/directory
+	acme_ca_root /etc/caddy/step-ca-root.crt
+	log {
+		output file /config/logs/caddy.log
+		format json
+	}
+}
+
+(internal_tls) {
+	tls {
+		issuer acme https://step-ca.${INTERNAL_DOMAIN}:${STEP_CA_PORT}/acme/acme/directory
+		trust_pool file /etc/caddy/step-ca-root.crt
+	}
+}
+
+(upstream) {
+	transport http {
+		tls_server_name {args[0]}
+		tls_trust_pool file /etc/caddy/step-ca-root.crt
+	}
+}
+
+(forward_auth) {
+	forward_auth https://authelia.${INTERNAL_DOMAIN}:${AUTHELIA_PORT} {
+		uri /api/authz/forward-auth
+		copy_headers Remote-User Remote-Groups Remote-Email Remote-Name
+	}
+}
+
+# --- Sites publics (Let's Encrypt ECDSA P-256) ---
+${SITE_DOMAIN} {
+	reverse_proxy https://static-site.${INTERNAL_DOMAIN}:443 {
+		import upstream "static-site.${INTERNAL_DOMAIN}"
+	}
+}
+
+auth.${PUBLIC_DOMAIN} {
+	reverse_proxy https://authelia.${INTERNAL_DOMAIN}:443 {
+		import upstream "authelia.${INTERNAL_DOMAIN}"
+	}
+}
+
+vault.${PUBLIC_DOMAIN} {
+	import forward_auth
+	reverse_proxy https://vault.${INTERNAL_DOMAIN}:443 {
+		import upstream "vault.${INTERNAL_DOMAIN}"
+	}
+}
+
+forgejo.${PUBLIC_DOMAIN} {
+	import forward_auth
+	reverse_proxy https://forgejo.${INTERNAL_DOMAIN}:443 {
+		import upstream "forgejo.${INTERNAL_DOMAIN}"
+	}
+}
+
+gotify.${PUBLIC_DOMAIN} {
+	import forward_auth
+	reverse_proxy https://gotify.${INTERNAL_DOMAIN}:443 {
+		import upstream "gotify.${INTERNAL_DOMAIN}"
+	}
+}
+
+sync.${PUBLIC_DOMAIN} {
+	import forward_auth
+	reverse_proxy https://sync-in.${INTERNAL_DOMAIN}:443 {
+		import upstream "sync-in.${INTERNAL_DOMAIN}"
+	}
+}
+
+vpn.${PUBLIC_DOMAIN} {
+	import forward_auth
+	reverse_proxy https://wg-easy.${INTERNAL_DOMAIN}:443 {
+		import upstream "wg-easy.${INTERNAL_DOMAIN}"
+	}
+}
+
+# --- Sites internes / LAN / VPN (certificats step-ca ECDSA) ---
+technitium.${INTERNAL_DOMAIN} {
+	import internal_tls
+	import forward_auth
+	reverse_proxy https://technitium.${INTERNAL_DOMAIN}:443 {
+		import upstream "technitium.${INTERNAL_DOMAIN}"
+	}
+}
+
+lldap.${INTERNAL_DOMAIN} {
+	import internal_tls
+	import forward_auth
+	reverse_proxy https://lldap.${INTERNAL_DOMAIN}:443 {
+		import upstream "lldap.${INTERNAL_DOMAIN}"
+	}
+}
+
+authelia.${INTERNAL_DOMAIN} {
+	import internal_tls
+	reverse_proxy https://authelia.${INTERNAL_DOMAIN}:443 {
+		import upstream "authelia.${INTERNAL_DOMAIN}"
+	}
+}
+
+lavinmq.${INTERNAL_DOMAIN} {
+	import internal_tls
+	import forward_auth
+	reverse_proxy https://lavinmq.${INTERNAL_DOMAIN}:443 {
+		import upstream "lavinmq.${INTERNAL_DOMAIN}"
+	}
+}
+
+quadletman.${INTERNAL_DOMAIN} {
+	import internal_tls
+	import forward_auth
+	reverse_proxy https://host.containers.internal:8443 {
+		import upstream "quadletman.${INTERNAL_DOMAIN}"
+	}
+}
+
+vaultwarden-secrets-api.${INTERNAL_DOMAIN} {
+	import internal_tls
+	import forward_auth
+	reverse_proxy https://vaultwarden-secrets-api.${INTERNAL_DOMAIN}:443 {
+		import upstream "vaultwarden-secrets-api.${INTERNAL_DOMAIN}"
+	}
+}
+
+crowdsec.${INTERNAL_DOMAIN} {
+	import internal_tls
+	import forward_auth
+	reverse_proxy https://crowdsec.${INTERNAL_DOMAIN}:443 {
+		import upstream "crowdsec.${INTERNAL_DOMAIN}"
+	}
+}
+
+step-ca.${INTERNAL_DOMAIN} {
+	import internal_tls
+	reverse_proxy https://step-ca.${INTERNAL_DOMAIN}:${STEP_CA_PORT} {
+		import upstream "step-ca.${INTERNAL_DOMAIN}"
+	}
+}

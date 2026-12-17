@@ -1,0 +1,26 @@
+[Unit]
+Description=arp-homelab Forgejo Git forge
+Requires=homelab-net-network.service postgres.service authelia.service
+After=homelab-net-network.service postgres.service authelia.service
+
+[Container]
+ContainerName=forgejo
+Image=${IMAGE_FORGEJO}
+Network=${HOMELAB_NETWORK}
+NetworkAlias=forgejo.${INTERNAL_DOMAIN}
+Environment=TZ=Europe/Paris
+Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
+Environment=PGSSLROOTCERT=/etc/arp-homelab/ca/step-ca-root.crt
+Environment=FORGEJO__server__ROOT_URL=https://${FORGEJO_DOMAIN}
+Environment=FORGEJO__server__PROTOCOL=https
+EnvironmentFile=${HOMELAB_CONFIG_DIR}/forgejo/forgejo.env
+Volume=${HOMELAB_CONFIG_DIR}/forgejo:/etc/forgejo:ro,Z
+Volume=${HOMELAB_DATA_DIR}/forgejo:/data:Z
+Volume=${HOMELAB_DATA_DIR}/certs/forgejo:/certs:Z
+Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

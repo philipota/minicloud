@@ -1,0 +1,36 @@
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+class TestLayer4(unittest.TestCase):
+    def test_crowdsec_reads_caddy_logs_volume(self):
+        unit = (REPO / "quadlet/layer4/crowdsec.container").read_text()
+        self.assertIn("/config/logs:ro,Z", unit)
+        acq = (REPO / "config/crowdsec/acquis.yaml.tpl").read_text()
+        self.assertIn("/config/logs/caddy.log", acq)
+
+    def test_caddy_uses_crowdsec_bouncer_without_public_exposure(self):
+        caddy = (REPO / "config/caddy/Caddyfile.tpl").read_text()
+        self.assertIn("crowdsec.${INTERNAL_DOMAIN}", caddy)
+        self.assertNotIn("crowdsec.${PUBLIC_DOMAIN}", caddy)
+        self.assertIn("forward_auth", caddy)
+
+    def test_caddy_to_crowdsec_bouncer_uses_https_step_ca(self):
+        caddy = (REPO / "config/caddy/Caddyfile.tpl").read_text()
+        self.assertIn("reverse_proxy https://crowdsec.${INTERNAL_DOMAIN}:443", caddy)
+        self.assertIn("tls_trust_pool file /etc/caddy/step-ca-root.crt", caddy)
+
+    def test_crowdsec_config_references_secret_not_literal(self):
+        cfg = (REPO / "config/crowdsec/config.yaml.tpl").read_text()
+        self.assertIn("/run/secrets/crowdsec_bouncer_key", cfg)
+        self.assertNotIn("api_key:", cfg.lower())
+
+    def test_caddy_build_includes_crowdsec_plugin_pinned(self):
+        cf = (REPO / "containers/caddy/Containerfile").read_text()
+        self.assertIn("caddy-crowdsec-bouncer@v0.8.0", cf)
+
+
+if __name__ == "__main__":
+    unittest.main()

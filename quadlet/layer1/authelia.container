@@ -1,0 +1,23 @@
+[Unit]
+Description=arp-homelab Authelia OIDC provider and MFA
+Requires=homelab-net-network.service lldap.service postgres.service step-ca.service
+After=homelab-net-network.service lldap.service postgres.service step-ca.service
+
+[Container]
+ContainerName=authelia
+Image=${IMAGE_AUTHELIA}
+Network=${HOMELAB_NETWORK}
+NetworkAlias=authelia.${INTERNAL_DOMAIN}
+Environment=TZ=Europe/Paris
+Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
+Environment=X_AUTHELIA_CONFIG_FILTERS=template
+EnvironmentFile=${HOMELAB_CONFIG_DIR}/authelia/authelia.env
+Volume=${HOMELAB_CONFIG_DIR}/authelia:/config:ro,Z
+Volume=${HOMELAB_DATA_DIR}/authelia:/var/lib/authelia:Z
+Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

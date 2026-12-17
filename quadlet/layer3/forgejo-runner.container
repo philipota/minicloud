@@ -1,0 +1,24 @@
+[Unit]
+Description=arp-homelab Forgejo Runner (limited CI)
+Requires=homelab-net-network.service forgejo.service
+After=homelab-net-network.service forgejo.service
+
+[Container]
+ContainerName=forgejo-runner
+Image=${IMAGE_FORGEJO_RUNNER}
+Network=${HOMELAB_NETWORK}
+Environment=TZ=Europe/Paris
+Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
+Environment=PGSSLROOTCERT=/etc/arp-homelab/ca/step-ca-root.crt
+EnvironmentFile=${HOMELAB_CONFIG_DIR}/forgejo-runner/forgejo-runner.env
+Volume=${HOMELAB_CONFIG_DIR}/forgejo-runner:/config:ro,Z
+Volume=${HOMELAB_DATA_DIR}/forgejo-runner:/data:Z
+Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
+MemoryMax=${FORGEJO_RUNNER_MEMORY}
+CPUQuota=${FORGEJO_RUNNER_CPU}
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

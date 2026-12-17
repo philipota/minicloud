@@ -1,0 +1,9 @@
+# Caddy + crowdsec bouncer + modules, build rootless avec Go >= 1.27
+FROM caddy:2.10-builder AS builder
+RUN xcaddy build \
+    --with github.com/hslatman/caddy-crowdsec-bouncer@v0.8.0
+
+FROM caddy:2.10
+COPY --from=builder /usr/bin/caddy /usr/bin/caddy
+# TLS 1.3 + échange hybride ML-KEM (X25519MLKEM768) par défaut avec Go récent.
+# Profil certs interne aligné Let's Encrypt ECDSA P-384/P-256.

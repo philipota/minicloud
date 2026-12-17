@@ -1,0 +1,24 @@
+[Unit]
+Description=arp-homelab Sync-in file sync
+Requires=homelab-net-network.service postgres.service authelia.service
+After=homelab-net-network.service postgres.service authelia.service
+
+[Container]
+ContainerName=sync-in
+Image=${IMAGE_SYNC_IN}
+Network=${HOMELAB_NETWORK}
+NetworkAlias=sync-in.${INTERNAL_DOMAIN}
+Environment=TZ=Europe/Paris
+Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
+Environment=PGSSLROOTCERT=/etc/arp-homelab/ca/step-ca-root.crt
+Environment=SYNCIN_URL=https://${SYNC_DOMAIN}
+EnvironmentFile=${HOMELAB_CONFIG_DIR}/sync-in/sync-in.env
+Volume=${HOMELAB_CONFIG_DIR}/sync-in:/config:ro,Z
+Volume=${HOMELAB_DATA_DIR}/sync-in:/data:Z
+Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

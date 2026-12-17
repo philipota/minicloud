@@ -1,0 +1,29 @@
+[Unit]
+Description=arp-homelab wg-easy WireGuard VPN
+Requires=homelab-net-network.service authelia.service
+After=homelab-net-network.service authelia.service
+
+[Container]
+ContainerName=wg-easy
+Image=${IMAGE_WG_EASY}
+Network=${HOMELAB_NETWORK}
+NetworkAlias=wg-easy.${INTERNAL_DOMAIN}
+PublishPort=${VPN_PORT}:51820/udp
+PublishPort=${WG_EASY_UI_PORT}:51821
+Environment=TZ=Europe/Paris
+Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
+Environment=WG_HOST=vpn.${PUBLIC_DOMAIN}
+Environment=PORT=${WG_EASY_UI_PORT}
+EnvironmentFile=${HOMELAB_CONFIG_DIR}/wg-easy/wg-easy.env
+CapAdd=NET_ADMIN
+CapAdd=SYS_MODULE
+CapAdd=NET_RAW
+Sysctl=net.ipv4.ip_forward=1
+Volume=${HOMELAB_DATA_DIR}/wg-easy:/data:Z
+Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,20 @@
+[Unit]
+Description=arp-homelab static site (Nginx)
+Requires=homelab-net-network.service step-ca.service
+After=homelab-net-network.service step-ca.service
+
+[Container]
+ContainerName=static-site
+Image=${IMAGE_NGINX}
+Network=${HOMELAB_NETWORK}
+NetworkAlias=static-site.${INTERNAL_DOMAIN}
+Environment=TZ=Europe/Paris
+Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
+Volume=${HOMELAB_CONFIG_DIR}/static:/usr/share/nginx/html:ro,Z
+Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

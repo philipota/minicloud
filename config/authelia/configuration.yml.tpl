@@ -1,0 +1,99 @@
+# Authelia — OIDC provider + LDAP/LDAPS + PostgreSQL TLS (placeholders/secret files only)
+theme: auto
+server:
+  address: 'tcp://0.0.0.0:${AUTHELIA_PORT}'
+  # TLS interne via step-ca (cert ECDSA P-256)
+  tls:
+    certificate: /certs/tls.crt
+    key: /certs/tls.key
+
+log:
+  level: info
+
+identity_validation:
+  reset_password:
+    jwt_secret: /run/secrets/authelia_jwt_secret
+
+session:
+  name: authelia_session
+  expiration: 1h
+  inactivity: 5m
+  cookies:
+    - domain: '${PUBLIC_DOMAIN}'
+      authelia_url: 'https://${AUTHELIA_DOMAIN}'
+  redis:
+    host: postgres.${INTERNAL_DOMAIN}
+    port: ${POSTGRES_PORT}
+    tls:
+      certificate_authority: /etc/arp-homelab/ca/step-ca-root.crt
+      server_name: postgres.${INTERNAL_DOMAIN}
+
+storage:
+  encryption_key: /run/secrets/authelia_storage_encryption_key
+  postgres:
+    address: 'tcp://postgres.${INTERNAL_DOMAIN}:${POSTGRES_PORT}'
+    database: authelia
+    username: authelia
+    password: /run/secrets/postgres_authelia_password
+    ssl:
+      mode: verify-full
+      root_certificate: /etc/arp-homelab/ca/step-ca-root.crt
+      server_name: postgres.${INTERNAL_DOMAIN}
+
+authentication_backend:
+  ldap:
+    implementation: lldap
+    address: 'ldaps://lldap.${INTERNAL_DOMAIN}:${LLDAP_LDAPS_PORT}'
+    base_dn: 'dc=home,dc=lab'
+    user: 'uid=admin,ou=people,dc=home,dc=lab'
+    password: /run/secrets/authelia_ldap_password
+    tls:
+      certificate_authority: /etc/arp-homelab/ca/step-ca-root.crt
+      server_name: lldap.${INTERNAL_DOMAIN}
+
+access_control:
+  default_policy: deny
+  rules:
+    - domain: '${PUBLIC_DOMAIN}'
+      policy: one_factor
+
+identity_providers:
+  oidc:
+    hmac_secret: /run/secrets/authelia_oidc_hmac_secret
+    jwks:
+      - key: /run/secrets/authelia_oidc_hmac_secret
+    clients:
+      - client_id: forgejo
+        client_name: Forgejo
+        client_secret: /run/secrets/oidc_client_secret_forgejo
+        redirect_uris:
+          - 'https://${FORGEJO_DOMAIN}/user/oauth2/authelia/callback'
+        scopes: [openid, profile, email, groups]
+      - client_id: vaultwarden
+        client_name: Vaultwarden
+        client_secret: /run/secrets/oidc_client_secret_vaultwarden
+        redirect_uris:
+          - 'https://${VAULTWARDEN_DOMAIN}/identity/connect/oidc-signin'
+        scopes: [openid, profile, email]
+      - client_id: gotify
+        client_name: Gotify
+        client_secret: /run/secrets/oidc_client_secret_gotify
+        redirect_uris:
+          - 'https://${GOTIFY_DOMAIN}/auth/oidc/callback'
+        scopes: [openid, profile, email]
+      - client_id: sync-in
+        client_name: Sync-in
+        client_secret: /run/secrets/oidc_client_secret_syncin
+        redirect_uris:
+          - 'https://${SYNC_DOMAIN}/auth/oidc/callback'
+        scopes: [openid, profile, email]
+      - client_id: lavinmq
+        client_name: LavinMQ
+        client_secret: /run/secrets/oidc_client_secret_lavinmq
+        redirect_uris:
+          - 'https://lavinmq.${INTERNAL_DOMAIN}/auth/oidc/callback'
+        scopes: [openid, profile, email]
+
+notifier:
+  filesystem:
+    filename: /config/notification.txt

@@ -1,0 +1,26 @@
+[Unit]
+Description=arp-homelab PostgreSQL 18 (TLS step-ca only)
+Requires=homelab-net-network.service step-ca.service
+After=homelab-net-network.service step-ca.service
+
+[Container]
+ContainerName=postgres
+Image=${IMAGE_POSTGRES}
+Network=${HOMELAB_NETWORK}
+NetworkAlias=postgres.${INTERNAL_DOMAIN}
+Environment=TZ=Europe/Paris
+Environment=PGDATA=/var/lib/postgresql/data/pgdata
+Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
+Environment=POSTGRES_HOST_AUTH_METHOD=scram-sha-256
+Environment=POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256
+Secret=postgres_admin_password,type=env,target=POSTGRES_PASSWORD
+Volume=${HOMELAB_DATA_DIR}/postgres:/var/lib/postgresql/data:Z
+Volume=${HOMELAB_CONFIG_DIR}/postgres:/etc/postgresql/custom:ro,Z
+Volume=${HOMELAB_DATA_DIR}/certs/postgres:/var/lib/postgresql/certs:Z
+Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target
