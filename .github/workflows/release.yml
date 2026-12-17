@@ -11,12 +11,20 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Validation
-        run: bash scripts/ci_local.sh
-      - name: Build release archive
-        run: python3 scripts/package_release.py --version "${GITHUB_REF_NAME#v}" --output-dir dist
+      - name: Validation + archive de release dans Fedora 45
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo \
+            -e GITHUB_REF_NAME="${GITHUB_REF_NAME}" fedora:45 bash -c '
+            set -euo pipefail
+            . /etc/os-release
+            echo "Runner OS: $PRETTY_NAME"
+            dnf install -y --setopt=install_weak_deps=False python3 make shellcheck
+            bash scripts/ci_local.sh
+            python3 scripts/package_release.py --version "${GITHUB_REF_NAME#v}" --output-dir dist
+          '
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
