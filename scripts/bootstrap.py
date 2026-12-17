@@ -31,6 +31,7 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--env-file", default=".env")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--skip-host", action="store_true")
+    ap.add_argument("--skip-systemd", action="store_true", help="écrire les fichiers sans appeler systemctl (CI/tests)")
     return ap.parse_args()
 
 
@@ -65,7 +66,7 @@ def main() -> int:
     else:
         print(f"[dry-run] trust bundle: {bundle}")
 
-    install_quadlets(repo, env, dry_run=dry_run)
+    install_quadlets(repo, env, dry_run=dry_run, skip_systemd=args.skip_systemd)
 
     errors = verify_repo(repo)
     if errors:

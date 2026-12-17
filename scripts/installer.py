@@ -99,17 +99,22 @@ def github_api_json(url: str, token: str | None = None) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
+def api_base_url() -> str:
+    return os.environ.get("HOMELAB_GITHUB_API_URL", "https://api.github.com").rstrip("/")
+
+
 def get_release(slug: str, tag: str | None = None, token: str | None = None) -> dict:
+    base = api_base_url()
     if tag:
         candidates = [tag] if tag.startswith("v") else [f"v{tag}", tag]
         last_exc: Exception | None = None
         for t in candidates:
             try:
-                return github_api_json(f"https://api.github.com/repos/{slug}/releases/tags/{t}", token)
+                return github_api_json(f"{base}/repos/{slug}/releases/tags/{t}", token)
             except Exception as exc:  # noqa: BLE001
                 last_exc = exc
         raise RuntimeError(f"release introuvable pour {tag}: {last_exc}")
-    return github_api_json(f"https://api.github.com/repos/{slug}/releases/latest", token)
+    return github_api_json(f"{base}/repos/{slug}/releases/latest", token)
 
 
 def select_asset(release: dict, predicate) -> dict:
@@ -273,6 +278,7 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--install-root", default=DEFAULT_INSTALL_ROOT)
     ap.add_argument("--env-file", default=DEFAULT_ENV_FILE)
     ap.add_argument("--no-sudo", action="store_true", help="pour tests locaux uniquement")
+    ap.add_argument("--skip-stack-install", action="store_true", help="gérer seulement l'installateur (CI/tests)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--skip-host", action="store_true")
     return ap.parse_args()
@@ -318,6 +324,8 @@ def main() -> int:
             link_tmp.symlink_to(target)
             os.replace(link_tmp, install_root / "current")
         print(f"installateur rollback -> {target_tag}")
+        if args.skip_stack_install:
+            return 0
         return run_stack_install(target, env_file, dry_run=args.dry_run, skip_host=args.skip_host)
 
     if args.no_self_update:
@@ -342,6 +350,8 @@ def main() -> int:
             shutil.copy2(example, env_file)
             os.chmod(env_file, 0o640)
             print(f"fichier d'environnement créé: {env_file} (à personnaliser)")
+    if args.skip_stack_install:
+        return 0
     return run_stack_install(target, env_file, dry_run=args.dry_run, skip_host=args.skip_host)
 
 

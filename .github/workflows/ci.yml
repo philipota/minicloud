@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - name: Shell syntax and shellcheck
+        run: |
+          bash -n install.sh install-release.sh scripts/scan-secrets.sh host/firewalld/arp-homelab.sh host/quadletman/install.sh
+          shellcheck --severity=error install.sh install-release.sh scripts/scan-secrets.sh host/firewalld/arp-homelab.sh host/quadletman/install.sh
+      - name: Python compile
+        run: python3 -m compileall -q scripts tests
+      - name: make ci (scan secrets + unit/integration tests + validation + package)
+        run: make ci
+
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Installation/configuration/update integration tests
+        run: python3 -m unittest tests.test_install_integration tests.test_installer_integration -v
+      - name: Dry-run bootstrap
+        run: ./install.sh --dry-run --skip-host --skip-systemd

@@ -1,7 +1,7 @@
 PYTHON ?= python3
 SHELL := /bin/bash
 
-.PHONY: help check scan test validate render secrets-init deploy-dry-run install update check-updates
+.PHONY: help check ci scan test validate render secrets-init deploy-dry-run install update check-updates
 
 help:
 	@echo "arp-homelab — commandes :"
@@ -15,6 +15,12 @@ help:
 	@echo "  make secrets-init   génère les secrets locaux manquants (0600)"
 
 check: scan test validate
+
+ci:
+	bash -n install.sh install-release.sh scripts/scan-secrets.sh host/firewalld/arp-homelab.sh host/quadletman/install.sh
+	$(PYTHON) -m compileall -q scripts tests
+	$(MAKE) check
+	$(PYTHON) scripts/package_release.py --output-dir dist
 
 scan:
 	./scripts/scan-secrets.sh .

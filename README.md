@@ -61,4 +61,8 @@ rollback automatique en cas d'échec de redémarrage. Voir
 - `host/` : sysctl, firewalld, Cockpit, SSH hybride PQ, unités systemd,
   installation quadletman.
 - `apps/` : contrat pour les futures applications externes (aucun code métier).
-- `tests/` : tests unitaires (stdlib Python).
+- `tests/` : tests unitaires + tests d'intégration (installation dans un HOME
+  temporaire, mise à jour de configuration, auto-update/rollback de
+  l'installateur via un serveur GitHub Releases simulé).
+- `.github/workflows/ci.yml` : CI (syntaxe/shellcheck, compile Python,
+  `make ci`, tests d'intégration, bootstrap dry-run).

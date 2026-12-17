@@ -40,7 +40,7 @@ def collect_quadlet_sources(repo: Path) -> list[Path]:
     return files
 
 
-def install_quadlets(repo: Path, env: dict[str, str], dry_run: bool = True) -> list[Path]:
+def install_quadlets(repo: Path, env: dict[str, str], dry_run: bool = True, skip_systemd: bool = False) -> list[Path]:
     dest = Path(env.get("HOMELAB_QUADLET_DIR", "~/.config/containers/systemd")).expanduser()
     installed: list[Path] = []
     for src in collect_quadlet_sources(repo):
@@ -73,6 +73,8 @@ def install_quadlets(repo: Path, env: dict[str, str], dry_run: bool = True) -> l
 
     if dry_run:
         print("[dry-run] systemctl --user daemon-reload && enable --now podman-auto-update.timer + unités par couche")
+    elif skip_systemd:
+        print("systemd ignoré (--skip-systemd) : fichiers installés uniquement.")
     else:
         subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
         for unit in LAYER_ORDER:
@@ -88,6 +90,7 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--repo", default=None)
     ap.add_argument("--env-file", default=".env")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--skip-systemd", action="store_true")
     return ap.parse_args()
 
 
@@ -100,7 +103,7 @@ def main() -> int:
     if not env_file.exists():
         env_file = repo / ".env.example"
     env = build_env(env_file)
-    install_quadlets(repo, env, dry_run=args.dry_run)
+    install_quadlets(repo, env, dry_run=args.dry_run, skip_systemd=args.skip_systemd)
     return 0
 
 
