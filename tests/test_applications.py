@@ -53,6 +53,34 @@ class TestApplications(unittest.TestCase):
             block = block[:end]
             self.assertNotIn("import forward_auth", block, header)
 
+    def test_internal_routes_have_same_auth_policy_as_public(self):
+        caddy = (REPO / "config/caddy/Caddyfile.tpl").read_text()
+        def block(header):
+            start = caddy.index(header)
+            end = caddy.find("\n}", start)
+            return caddy[start:end]
+        # OIDC natif : pas de forward_auth sur les deux endpoints
+        for pub, priv in (
+            ("vault.${PUBLIC_DOMAIN} {", "vault.${INTERNAL_DOMAIN} {"),
+            ("gotify.${PUBLIC_DOMAIN} {", "gotify.${INTERNAL_DOMAIN} {"),
+            ("sync.${PUBLIC_DOMAIN} {", "sync.${INTERNAL_DOMAIN} {"),
+            ("vpn.${PUBLIC_DOMAIN} {", "wg-easy.${INTERNAL_DOMAIN} {"),
+        ):
+            self.assertNotIn("import forward_auth", block(pub), pub)
+            self.assertNotIn("import forward_auth", block(priv), priv)
+        # Pas d'OIDC natif : forward_auth des deux côtés
+        for pub, priv in (("forgejo.${PUBLIC_DOMAIN} {", "forgejo.${INTERNAL_DOMAIN} {"),):
+            self.assertIn("import forward_auth", block(pub), pub)
+            self.assertIn("import forward_auth", block(priv), priv)
+        # endpoints internes avec TLS step-ca
+        for header in ("vault.${INTERNAL_DOMAIN} {", "forgejo.${INTERNAL_DOMAIN} {", "gotify.${INTERNAL_DOMAIN} {", "sync.${INTERNAL_DOMAIN} {", "static-site.${INTERNAL_DOMAIN} {"):
+            self.assertIn("import internal_tls", block(header), header)
+
+    def test_technitium_ui_not_exposed_directly_on_lan(self):
+        unit = (REPO / "quadlet/00-dns/technitium.container").read_text()
+        self.assertIn("PublishPort=127.0.0.1:${TECHNITIUM_UI_PORT}:5380", unit)
+        self.assertNotIn("PublishPort=${TECHNITIUM_UI_PORT}:5380", unit)
+
     def test_native_oidc_clients_configured_in_authelia_and_apps(self):
         authelia = (REPO / "config/authelia/configuration.yml.tpl").read_text()
         for client in ("forgejo", "vaultwarden", "gotify", "sync-in", "lavinmq", "wg-easy", "technitium"):

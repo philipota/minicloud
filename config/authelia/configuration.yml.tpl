@@ -78,6 +78,7 @@ identity_providers:
         pkce_challenge_method: 'S256'
         redirect_uris:
           - 'https://${VAULTWARDEN_DOMAIN}/identity/connect/oidc-signin'
+          - 'https://vault.${INTERNAL_DOMAIN}/identity/connect/oidc-signin'
         scopes: [openid, profile, email]
         response_types: [code]
         grant_types: [authorization_code]
@@ -91,6 +92,7 @@ identity_providers:
         pkce_challenge_method: 'S256'
         redirect_uris:
           - 'https://${GOTIFY_DOMAIN}/auth/oidc/callback'
+          - 'https://gotify.${INTERNAL_DOMAIN}/auth/oidc/callback'
         scopes: [openid, profile, email]
         response_types: [code]
         grant_types: [authorization_code]
@@ -100,6 +102,7 @@ identity_providers:
         client_secret: /run/secrets/oidc_client_secret_syncin
         redirect_uris:
           - 'https://${SYNC_DOMAIN}/auth/oidc/callback'
+          - 'https://sync.${INTERNAL_DOMAIN}/auth/oidc/callback'
         scopes: [openid, profile, email]
       - client_id: lavinmq
         client_name: LavinMQ

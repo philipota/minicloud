@@ -146,3 +146,39 @@ step-ca.${INTERNAL_DOMAIN} {
 		import upstream "step-ca.${INTERNAL_DOMAIN}"
 	}
 }
+
+vault.${INTERNAL_DOMAIN} {
+	import internal_tls
+	reverse_proxy https://vault.${INTERNAL_DOMAIN}:443 {
+		import upstream "vault.${INTERNAL_DOMAIN}"
+	}
+}
+
+forgejo.${INTERNAL_DOMAIN} {
+	import internal_tls
+	import forward_auth
+	reverse_proxy https://forgejo.${INTERNAL_DOMAIN}:443 {
+		import upstream "forgejo.${INTERNAL_DOMAIN}"
+	}
+}
+
+gotify.${INTERNAL_DOMAIN} {
+	import internal_tls
+	reverse_proxy https://gotify.${INTERNAL_DOMAIN}:443 {
+		import upstream "gotify.${INTERNAL_DOMAIN}"
+	}
+}
+
+sync.${INTERNAL_DOMAIN} {
+	import internal_tls
+	reverse_proxy https://sync-in.${INTERNAL_DOMAIN}:443 {
+		import upstream "sync-in.${INTERNAL_DOMAIN}"
+	}
+}
+
+static-site.${INTERNAL_DOMAIN} {
+	import internal_tls
+	reverse_proxy https://static-site.${INTERNAL_DOMAIN}:443 {
+		import upstream "static-site.${INTERNAL_DOMAIN}"
+	}
+}

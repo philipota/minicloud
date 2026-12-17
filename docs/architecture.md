@@ -656,7 +656,7 @@ le contrat documenté dans `docs/external-apps.md`.
 
 | Composant | Couche | Accès public | Accès interne (HTTPS step-ca) | Port interne | Dépend de |
 |---|---|---|---|---|---|
-| Technitium DNS | 0 | `technitium.ar-philipot.fr` (Authelia/OIDC) | `technitium.home.lab` | 5380 UI, 53 DNS | — |
+| Technitium DNS | 0 | `technitium.ar-philipot.fr` (OIDC natif/Authelia) | `technitium.home.lab` (TLS step-ca, OIDC natif) | 5380 UI sur 127.0.0.1 uniquement, 53 DNS | — |
 | step-ca | 4 (Sécurité/PKI) | non | `step-ca.home.lab` | 9000 ACME | Technitium |
 | Caddy | 0 | 80/443 | — | 80/443 | Technitium, step-ca |
 | LLDAP | 1 | non | `lldap.home.lab` | 3890 LDAP, 636 LDAPS, 17170 UI | Technitium |
