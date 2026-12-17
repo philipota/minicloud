@@ -1,0 +1,28 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validation
+        run: make check
+      - name: Build release archive
+        run: python3 scripts/package_release.py --version "${GITHUB_REF_NAME#v}" --output-dir dist
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            dist/arp-homelab-*.tar.gz \
+            dist/SHA256SUMS \
+            dist/install-release.sh \
+            --generate-notes

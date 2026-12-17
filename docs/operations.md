@@ -20,6 +20,35 @@ La commande est idempotente : relancer `./install.sh` après un `git pull`
 met à jour les configs/Quadlets, ne régénère pas les secrets existants et ne
 supprime rien de l'ancienne stack.
 
+## Release GitHub et auto-update de l'installateur
+
+Préparation d'une release :
+
+```bash
+git tag v0.1.0 && git push --tags   # déclenche .github/workflows/release.yml
+python3 scripts/package_release.py  # ou en local : dist/arp-homelab-<version>.tar.gz + SHA256SUMS
+```
+
+Installation / mise à jour depuis GitHub Releases :
+
+```bash
+# HOMELAB_GITHUB_REPO=owner/repo dans ~/.config/arp-homelab/install.env
+# ou --github-repo owner/repo
+./install-release.sh --github-repo owner/arp-homelab
+# mises à jour suivantes : même commande, l'installateur se met à jour lui-même
+/opt/arp-homelab/current/install-release.sh
+
+./install-release.sh --rollback            # release précédente
+./install-release.sh --version v0.1.0      # release précise
+./install-release.sh --no-self-update      # mode dépôt local (git pull + install.sh)
+```
+
+Fonctionnement : GitHub Releases + archive `.tar.gz` + `SHA256SUMS` vérifié ;
+installation dans `/opt/arp-homelab/releases/<tag>` et lien symbolique
+`/opt/arp-homelab/current` (sudo requis, `arp` a les droits). La config
+persistante vit dans `~/.config/arp-homelab/install.env` (créée depuis
+`.env.example` si absente ; ne contient aucun secret réel).
+
 ## Mise à jour, rollback et historique (outils standards)
 
 On ne réimplémente pas de gestionnaire de releases maison : on s'appuie sur

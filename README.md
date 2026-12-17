@@ -11,6 +11,8 @@ construite from scratch dans une approche platform/infra.
 
 ## Installation / mise à jour en une commande
 
+### Depuis un dépôt local (développement)
+
 ```bash
 cp .env.example .env   # optionnel
 ./install.sh           # installer ou mettre à jour (idempotent)
@@ -18,6 +20,30 @@ cp .env.example .env   # optionnel
 make check-updates     # podman auto-update --dry-run (mises à jour disponibles)
 make check             # validation complète (secrets, tests, Quadlets)
 ```
+
+### Depuis une release GitHub (installateur auto-mis à jour)
+
+L'archive de release est préparée par `python3 scripts/package_release.py`
+(ou automatiquement par GitHub Actions sur un tag `v*`) :
+`arp-homelab-<version>.tar.gz`, `SHA256SUMS`, `install-release.sh`.
+
+```bash
+# Configure le dépôt GitHub (ou passe --github-repo owner/repo)
+./install-release.sh --github-repo <owner>/arp-homelab
+```
+
+L'installateur :
+1. interroge la dernière GitHub Release (ou `--version vX.Y.Z`) ;
+2. télécharge l'archive + `SHA256SUMS`, vérifie le SHA-256 ;
+3. installe la release dans `/opt/arp-homelab/releases/<tag>` et bascule le
+   lien `current` (nécessite `sudo`, `arp` l'a) ;
+4. exécute `install.sh` de la release (config persistante dans
+   `~/.config/arp-homelab/install.env`).
+
+**Auto-update de l'installateur** : relancer `install-release.sh` (ou
+`/opt/arp-homelab/current/install-release.sh`) vérifie et installe la dernière
+release avant de déployer. Rollback installateur : `--rollback` ou
+`--version vX.Y.Z`. Mode dépôt local sans GitHub : `--no-self-update`.
 
 Pas de gestionnaire de releases maison : **Git** porte l'historique et le
 rollback de configuration (`git checkout <tag> && ./install.sh`), **Podman
