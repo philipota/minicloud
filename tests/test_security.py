@@ -6,10 +6,10 @@ REPO = Path(__file__).resolve().parent.parent
 
 class TestSecurity(unittest.TestCase):
     def test_step_ca_is_in_security_group(self):
-        self.assertTrue((REPO / "quadlet/security/step-ca.container").exists())
+        self.assertTrue((REPO / "quadlet/01-security-pki/step-ca.container").exists())
 
     def test_crowdsec_reads_caddy_logs_volume(self):
-        unit = (REPO / "quadlet/security/crowdsec.container").read_text()
+        unit = (REPO / "quadlet/07-security-detection/crowdsec.container").read_text()
         self.assertIn("/config/logs:ro,Z", unit)
         acq = (REPO / "config/crowdsec/acquis.yaml.tpl").read_text()
         self.assertIn("/config/logs/caddy.log", acq)

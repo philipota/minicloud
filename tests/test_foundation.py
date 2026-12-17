@@ -12,17 +12,17 @@ class TestFoundation(unittest.TestCase):
         self.assertIn("NetworkName=${HOMELAB_NETWORK}", text)
 
     def test_foundation_units_have_image_network_install_and_no_published_ports_except_caddy(self):
-        for name in ("technitium.container", "caddy.container"):
-            text = (REPO / "quadlet/foundation" / name).read_text()
+        for rel in ("quadlet/00-dns/technitium.container", "quadlet/02-ingress/caddy.container"):
+            text = (REPO / rel).read_text()
             self.assertIn("[Container]", text)
             self.assertIn("Image=", text)
             self.assertIn("Network=${HOMELAB_NETWORK}", text)
             self.assertIn("WantedBy=default.target", text)
-        stepca = (REPO / "quadlet/security/step-ca.container").read_text()
+        stepca = (REPO / "quadlet/01-security-pki/step-ca.container").read_text()
         self.assertNotIn("PublishPort=", stepca)
 
     def test_caddy_publishes_configurable_host_ports_only(self):
-        text = (REPO / "quadlet/foundation/caddy.container").read_text()
+        text = (REPO / "quadlet/02-ingress/caddy.container").read_text()
         self.assertIn("PublishPort=${CADDY_HTTP_PORT}:80", text)
         self.assertIn("PublishPort=${CADDY_HTTPS_PORT}:443", text)
 
@@ -66,13 +66,13 @@ class TestFoundation(unittest.TestCase):
         self.assertNotIn("tls_insecure_skip_verify", caddyfile)
 
     def test_technitium_unit_has_selinux_z_and_dns_port_allowed_only_where_expected(self):
-        text = (REPO / "quadlet/foundation/technitium.container").read_text()
+        text = (REPO / "quadlet/00-dns/technitium.container").read_text()
         self.assertIn(":Z", text)
         self.assertIn("PublishPort=${DNS_PORT}:53/udp", text)
 
     def test_foundation_units_render_with_placeholders_not_secrets(self):
         env = build_env(REPO / ".env.example")
-        for p in sorted((REPO / "quadlet/foundation").glob("*.container")):
+        for p in sorted((REPO / "quadlet").rglob("*.container")):
             rendered = render_template(p.read_text(), env)
             self.assertNotIn("${", rendered)
 

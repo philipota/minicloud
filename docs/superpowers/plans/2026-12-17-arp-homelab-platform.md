@@ -109,9 +109,9 @@
 
 **Files:**
 - Create: `quadlet/homelab.network`
-- Create: `quadlet/foundation/technitium.container`
-- Create: `quadlet/security/step-ca.container`
-- Create: `quadlet/foundation/caddy.container`
+- Create: `quadlet/00-dns/technitium.container`
+- Create: `quadlet/01-security-pki/step-ca.container`
+- Create: `quadlet/02-ingress/caddy.container`
 - Create: `config/technitium/technitium.env.example`
 - Create: `config/step-ca/step-ca.json.tpl`
 - Create: `config/step-ca/root_ca.crt.tpl` (public root export placeholder/reference)
@@ -138,7 +138,7 @@
 - Create: `config/ca/README.md`, `config/ca/trust-bundle.mount.tpl`
 - Create: `config/cert-renewer/cert-renewer.yaml.tpl`
 - Create: `host/systemd/arp-homelab-cert-renew.service`, `host/systemd/arp-homelab-cert-renew.timer`
-- Modify: `quadlet/foundation/caddy.container`, `config/caddy/Caddyfile.tpl`, `config/step-ca/step-ca.json.tpl`, `Makefile`
+- Modify: `quadlet/02-ingress/caddy.container`, `config/caddy/Caddyfile.tpl`, `config/step-ca/step-ca.json.tpl`, `Makefile`
 - Test: `tests/test_cert_rotation.py`
 
 **Interfaces:**
@@ -149,13 +149,13 @@
 - [ ] **Step 2: Run tests to verify failure:** `python3 -m unittest tests.test_cert_rotation -v` → FAIL.
 - [ ] **Step 3: Implement** `cert_renew.py` (reads config/TLS volume manifest, checks `notAfter` via `cryptography`-free parser or `openssl x509 -enddate` only, runs `step ca renew` via helper container/CLI, writes temp files + `os.replace`, chmod 600, calls configured reload hook including PostgreSQL `pg_reload_conf()` via `podman exec`, logs redacted, dry-run/check-only modes), `trust_bundle.py` (manages overlap roots and atomic bundle updates, no secret output), `cert-renewer.yaml.tpl`, systemd user service/timer templates, CA docs/mount template, update Caddy/step-ca templates and Makefile targets. Ensure timer/unit and trust mount are installed by `install_quadlets.py`.
 - [ ] **Step 4: Run tests to verify pass:** `python3 -m unittest tests.test_cert_rotation -v` → PASS; `make check` → PASS.
-- [ ] **Step 5: Commit:** `git add scripts/cert_renew.py config/cert-renewer host/systemd quadlet/foundation config/caddy config/step-ca tests/test_cert_rotation.py Makefile && git commit -m "feat: add automatic certificate rotation"`.
+- [ ] **Step 5: Commit:** `git add scripts/cert_renew.py config/cert-renewer host/systemd quadlet/00-dns config/caddy config/step-ca tests/test_cert_rotation.py Makefile && git commit -m "feat: add automatic certificate rotation"`.
 
 ### Task 5: Layer 1 (LLDAP, Authelia) and Layer 2 (PostgreSQL, LavinMQ)
 
 **Files:**
-- Create: `quadlet/identity/lldap.container`, `quadlet/identity/authelia.container`
-- Create: `quadlet/data/postgres.container`, `quadlet/data/lavinmq.container`
+- Create: `quadlet/04-identity/lldap.container`, `quadlet/04-identity/authelia.container`
+- Create: `quadlet/03-data/postgres.container`, `quadlet/05-messaging/lavinmq.container`
 - Create: `config/lldap/lldap.env.example`, `config/authelia/configuration.yml.tpl`, `config/postgres/init-db.sh.tpl`, `config/lavinmq/lavinmq.tpl`
 - Test: `tests/test_identity_data.py`
 
@@ -167,12 +167,12 @@
 - [ ] **Step 2: Run tests to verify failure:** `python3 -m unittest tests.test_identity_data -v` → FAIL.
 - [ ] **Step 3: Implement** four Quadlet units with volumes under `~/.local/share/arp-homelab/<service>` and `:Z`, configs/templates, dependency ordering, OIDC client definitions for later services (placeholders), step-ca-issued cert paths/volumes (`ssl=on` + `hostssl` only for PostgreSQL, LDAPS for LLDAP, HTTPS/TLS-terminator sidecars as needed), trust bundle mount and runtime trust env (`PGSSLROOTCERT`, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, etc.), internal hostnames `<service>.<INTERNAL_DOMAIN>`. Update Makefile `render` to include these templates.
 - [ ] **Step 4: Run tests to verify pass:** `python3 -m unittest tests.test_identity_data -v` → PASS.
-- [ ] **Step 5: Commit:** `git add quadlet/identity quadlet/data config tests/test_identity_data.py Makefile && git commit -m "feat: add identity and data layers"`.
+- [ ] **Step 5: Commit:** `git add quadlet/04-identity quadlet/03-data config tests/test_identity_data.py Makefile && git commit -m "feat: add identity and data layers"`.
 
 ### Task 6: Layer 3 platform applications and Caddy routes
 
 **Files:**
-- Create: `quadlet/applications/forgejo.container`, `forgejo-runner.container`, `vaultwarden.container`, `vaultwarden-secrets-api.container`, `wg-easy.container`, `sync-in.container`, `gotify.container`, `static-site.container`
+- Create: `quadlet/06-applications/forgejo.container`, `forgejo-runner.container`, `vaultwarden.container`, `vaultwarden-secrets-api.container`, `wg-easy.container`, `sync-in.container`, `gotify.container`, `static-site.container`
 - Create: `config/forgejo/app.ini.tpl`, `config/forgejo-runner/config.yml.tpl`, `config/vaultwarden/vaultwarden.env.example`, `config/vaultwarden-secrets-api/config.env.example`, `config/wg-easy/wg-easy.env.example`, `config/sync-in/config.tpl`, `config/gotify/gotify.env.example`, `config/static/index.html`
 - Modify: `config/caddy/Caddyfile.tpl`
 - Test: `tests/test_applications.py`
@@ -185,12 +185,12 @@
 - [ ] **Step 2: Run tests to verify failure:** `python3 -m unittest tests.test_applications -v` → FAIL.
 - [ ] **Step 3: Implement** all eight units (plus sidecar TLS-terminator Quadlet units where native TLS unsupported), templates, step-ca cert mounts/renewal references for `*.home.lab` service names, PostgreSQL TLS `sslmode=verify-full` + `PGSSLROOTCERT` for every DB client, shared trust bundle mount/runtime trust settings in all units, `config/static/index.html` placeholder (no real content), Caddy HTTPS routes; add secrets names to initializer; ensure volumes under `~/.local/share/arp-homelab/<service>` with `:Z`.
 - [ ] **Step 4: Run tests to verify pass:** `python3 -m unittest tests.test_applications -v` → PASS; `make check` → PASS.
-- [ ] **Step 5: Commit:** `git add quadlet/applications config tests/test_applications.py scripts Makefile && git commit -m "feat: add layer 3 platform applications"`.
+- [ ] **Step 5: Commit:** `git add quadlet/06-applications config tests/test_applications.py scripts Makefile && git commit -m "feat: add layer 3 platform applications"`.
 
 ### Task 7: Layer 4 — CrowdSec and Caddy bouncer wiring
 
 **Files:**
-- Create: `quadlet/security/crowdsec.container`
+- Create: `quadlet/07-security-detection/crowdsec.container`
 - Create: `config/crowdsec/config.yaml.tpl`, `config/crowdsec/acquis.yaml.tpl`
 - Modify: `config/caddy/Caddyfile.tpl`, `containers/caddy/Containerfile`
 - Test: `tests/test_security.py`
@@ -203,7 +203,7 @@
 - [ ] **Step 2: Run tests to verify failure:** `python3 -m unittest tests.test_security -v` → FAIL.
 - [ ] **Step 3: Implement** CrowdSec unit/config templates/acquisition, shared log volume on Caddy/CrowdSec, HTTPS step-ca internal endpoint for CrowdSec, bouncer module config in Caddyfile using HTTPS + trust pool, Containerfile pinned plugin build.
 - [ ] **Step 4: Run tests to verify pass:** `python3 -m unittest tests.test_security -v` → PASS.
-- [ ] **Step 5: Commit:** `git add quadlet/security config containers tests/test_security.py && git commit -m "feat: add CrowdSec security layer and Caddy bouncer"`.
+- [ ] **Step 5: Commit:** `git add quadlet/07-security-detection config containers tests/test_security.py && git commit -m "feat: add CrowdSec security layer and Caddy bouncer"`.
 
 ### Task 8: quadletman host service and external-app contract
 

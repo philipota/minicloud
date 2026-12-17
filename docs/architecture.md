@@ -620,7 +620,7 @@ flowchart TB
     subgraph Repo["arp-homelab (dépôt platform/infra)"]
         DOC["docs/architecture.md<br/>docs/operations.md<br/>docs/external-apps.md"]
         HOST["host/<br/>firewalld · sysctl · cockpit · quadletman"]
-        QUAD["quadlet/<br/>foundation · identity · data · applications · security"]
+        QUAD["quadlet/<br/>00-dns · 01-security-pki · 02-ingress · 03-data · 04-identity · 05-messaging · 06-applications · 07-security-detection"]
         CONF["config/<br/>templates par service"]
         APPS["apps/<br/>contrat applications externes<br/>(pas de code métier)"]
         SCRIPTS["scripts/<br/>bootstrap · secrets-init · render · install · validate · scan-secrets"]

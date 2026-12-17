@@ -11,7 +11,7 @@ REPO = Path(__file__).resolve().parent.parent
 
 class TestCertRotation(unittest.TestCase):
     def test_caddy_auto_renews_lets_encrypt_and_internal_acme(self):
-        caddy = (REPO / "quadlet/foundation/caddy.container").read_text()
+        caddy = (REPO / "quadlet/02-ingress/caddy.container").read_text()
         caddyfile = (REPO / "config/caddy/Caddyfile.tpl").read_text()
         self.assertNotIn("tls /etc/caddy/server.crt", caddy)
         self.assertIn("acme_ca", caddyfile)

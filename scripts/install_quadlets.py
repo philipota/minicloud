@@ -13,25 +13,16 @@ try:
 except ImportError:  # exécution directe
     from lib.render import build_env, render_template
 
-LAYER_ORDER = [
-    "homelab.network",
-    "technitium.container",
-    "step-ca.container",
-    "caddy.container",
-    "postgres.container",
-    "lldap.container",
-    "authelia.container",
-    "lavinmq.container",
-    "forgejo.container",
-    "forgejo-runner.container",
-    "vaultwarden.container",
-    "vaultwarden-secrets-api.container",
-    "wg-easy.container",
-    "sync-in.container",
-    "gotify.container",
-    "static-site.container",
-    "crowdsec.container",
-]
+def ordered_unit_services(repo: Path) -> list[str]:
+    """Ordre de démarrage dérivé des blocs numérotés par utilité fonctionnelle."""
+    network = sorted((repo / "quadlet").rglob("*.network"), key=lambda p: str(p.relative_to(repo / "quadlet")))
+    containers = sorted((repo / "quadlet").rglob("*.container"), key=lambda p: str(p.relative_to(repo / "quadlet")))
+    services = []
+    for p in network:
+        services.append("homelab-net-network.service")
+    for p in containers:
+        services.append(p.stem + ".service")
+    return services
 
 
 def collect_quadlet_sources(repo: Path) -> list[Path]:
@@ -77,8 +68,7 @@ def install_quadlets(repo: Path, env: dict[str, str], dry_run: bool = True, skip
         print("systemd ignoré (--skip-systemd) : fichiers installés uniquement.")
     else:
         subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
-        for unit in LAYER_ORDER:
-            service = unit[:-len(".container")] + ".service" if unit.endswith(".container") else "homelab-net-network.service"
+        for service in ordered_unit_services(repo):
             subprocess.run(["systemctl", "--user", "enable", "--now", service], check=False)
         # Mise à jour d'images + rollback automatique : mécanisme natif Podman.
         subprocess.run(["systemctl", "--user", "enable", "--now", "podman-auto-update.timer"], check=False)

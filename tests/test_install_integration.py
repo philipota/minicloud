@@ -104,7 +104,7 @@ class TestInstallIntegration(unittest.TestCase):
             if p.is_file():
                 rendered = render_template(p.read_text(), env)
                 self.assertNotIn("${", rendered, str(p))
-        caddy_unit = render_template((REPO / "quadlet/foundation/caddy.container").read_text(), env)
+        caddy_unit = render_template((REPO / "quadlet/02-ingress/caddy.container").read_text(), env)
         self.assertIn("PublishPort=8080:80", caddy_unit)
         self.assertIn("PublishPort=8443:443", caddy_unit)
 
