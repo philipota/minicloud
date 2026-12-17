@@ -20,7 +20,9 @@ class TestApplications(unittest.TestCase):
             self.assertIn("Network=${HOMELAB_NETWORK}", text)
             if name != "wg-easy.container":
                 self.assertNotIn("PublishPort=", text, name)
-        self.assertIn("PublishPort=${VPN_PORT}:51820/udp", self._unit("wg-easy.container"))
+        wg = self._unit("wg-easy.container")
+        self.assertIn("PublishPort=${VPN_PORT}:51820/udp", wg)
+        self.assertEqual(wg.count("PublishPort="), 1, "l'UI wg-easy ne doit pas être publiée sur l'hôte")
 
     def test_forgejo_runner_limits(self):
         text = self._unit("forgejo-runner.container")
@@ -34,11 +36,14 @@ class TestApplications(unittest.TestCase):
 
     def test_caddy_routes_match_public_hosts_and_protect_admin_uis(self):
         caddy = (REPO / "config/caddy/Caddyfile.tpl").read_text()
-        for host in ("auth.", "vault.", "forgejo.", "gotify.", "sync.", "vpn."):
+        for host in ("auth.", "vault.", "forgejo.", "gotify.", "sync.", "vpn.", "${TECHNITIUM_DOMAIN}"):
             self.assertIn(host, caddy)
-        for admin in ("technitium.", "lldap.", "lavinmq.", "quadletman."):
+        for admin in ("technitium.", "lldap.", "lavinmq.", "quadletman.", "wg-easy."):
             self.assertIn(admin, caddy)
-        self.assertGreaterEqual(caddy.count("import forward_auth"), 8)
+        self.assertGreaterEqual(caddy.count("import forward_auth"), 9)
+        # accès public Technitium protégé par Authelia
+        block = caddy[caddy.index("${TECHNITIUM_DOMAIN} {"):]
+        self.assertIn("import forward_auth", block[:200])
 
     def test_all_applications_caddy_upstreams_are_https_with_step_ca_trust(self):
         caddy = (REPO / "config/caddy/Caddyfile.tpl").read_text()

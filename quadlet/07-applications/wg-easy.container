@@ -10,7 +10,6 @@ AutoUpdate=registry
 Network=${HOMELAB_NETWORK}
 NetworkAlias=wg-easy.${INTERNAL_DOMAIN}
 PublishPort=${VPN_PORT}:51820/udp
-PublishPort=${WG_EASY_UI_PORT}:51821
 Environment=TZ=Europe/Paris
 Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
 Environment=WG_HOST=vpn.${PUBLIC_DOMAIN}

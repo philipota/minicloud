@@ -36,6 +36,7 @@ SECRET_NAMES = [
     "crowdsec_bouncer_key",
     "gotify_admin_password",
     "wg_easy_password_hash",
+    "wg_easy_oidc_client_secret",
 ]
 
 

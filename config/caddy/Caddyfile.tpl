@@ -77,12 +77,27 @@ vpn.${PUBLIC_DOMAIN} {
 	}
 }
 
+${TECHNITIUM_DOMAIN} {
+	import forward_auth
+	reverse_proxy https://technitium.${INTERNAL_DOMAIN}:443 {
+		import upstream "technitium.${INTERNAL_DOMAIN}"
+	}
+}
+
 # --- Sites internes / LAN / VPN (certificats step-ca ECDSA) ---
 technitium.${INTERNAL_DOMAIN} {
 	import internal_tls
 	import forward_auth
 	reverse_proxy https://technitium.${INTERNAL_DOMAIN}:443 {
 		import upstream "technitium.${INTERNAL_DOMAIN}"
+	}
+}
+
+wg-easy.${INTERNAL_DOMAIN} {
+	import internal_tls
+	import forward_auth
+	reverse_proxy https://wg-easy.${INTERNAL_DOMAIN}:443 {
+		import upstream "wg-easy.${INTERNAL_DOMAIN}"
 	}
 }
 

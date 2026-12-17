@@ -656,7 +656,7 @@ le contrat documenté dans `docs/external-apps.md`.
 
 | Composant | Couche | Accès public | Accès interne (HTTPS step-ca) | Port interne | Dépend de |
 |---|---|---|---|---|---|
-| Technitium DNS | 0 | non (LAN/VPN) | `technitium.home.lab` | 5380 UI, 53 DNS | — |
+| Technitium DNS | 0 | `technitium.ar-philipot.fr` (Authelia/OIDC) | `technitium.home.lab` | 5380 UI, 53 DNS | — |
 | step-ca | 4 (Sécurité/PKI) | non | `step-ca.home.lab` | 9000 ACME | Technitium |
 | Caddy | 0 | 80/443 | — | 80/443 | Technitium, step-ca |
 | LLDAP | 1 | non | `lldap.home.lab` | 3890 LDAP, 636 LDAPS, 17170 UI | Technitium |
@@ -684,7 +684,7 @@ publié sur l'hôte en dehors de Caddy, DNS, VPN, SSH et Cockpit.
 |---|---|---|
 | Domaine interne | `INTERNAL_DOMAIN` | `home.lab` |
 | Domaine public | `PUBLIC_DOMAIN` | `ar-philipot.fr` |
-| Sous-domaines publics | `PUBLIC_HOSTS` | `ar-philipot.fr`, `auth`, `vault`, `forgejo`, `gotify`, `sync`, `vpn` |
+| Sous-domaines publics | `PUBLIC_HOSTS` | `ar-philipot.fr`, `auth`, `vault`, `forgejo`, `gotify`, `sync`, `vpn`, `technitium` |
 | Sous-domaines internes | `INTERNAL_HOSTS` | `technitium`, `lldap`, `authelia`, `lavinmq`, `quadletman`, `step-ca`, `cockpit` |
 | Zone LAN | `LAN_CIDR` | à définir selon l'interface (configurable) |
 | Port HTTP Caddy | `CADDY_HTTP_PORT` | `80` (ou `8000` si NAT box inchangé) |

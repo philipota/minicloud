@@ -93,6 +93,12 @@ identity_providers:
         redirect_uris:
           - 'https://lavinmq.${INTERNAL_DOMAIN}/auth/oidc/callback'
         scopes: [openid, profile, email]
+      - client_id: wg-easy
+        client_name: wg-easy VPN
+        client_secret: /run/secrets/wg_easy_oidc_client_secret
+        redirect_uris:
+          - 'https://${WG_EASY_DOMAIN}/auth/oidc/callback'
+        scopes: [openid, profile, email]
 
 notifier:
   filesystem:
