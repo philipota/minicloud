@@ -20,6 +20,45 @@ La commande est idempotente : relancer `./install.sh` après un `git pull`
 met à jour les configs/Quadlets, ne régénère pas les secrets existants et ne
 supprime rien de l'ancienne stack.
 
+## Mise à jour, rollback et historique
+
+Chaque application (`./install.sh` / `make install`) est **transactionnelle** :
+
+1. Snapshot `pre-apply` de l'état courant (configs rendues + Quadlets + unités
+   systemd `arp-homelab-*`, jamais les secrets/certificats/données).
+2. Rendu et installation de la nouvelle version.
+3. Validation du dépôt + healthcheck systemd des services.
+4. En cas de succès : snapshot `applied`, mise à jour du pointeur `current`,
+   événement dans l'historique.
+5. En cas d'échec : **rollback automatique** vers le snapshot `pre-apply`.
+
+Commandes :
+
+```bash
+./install.sh                 # installer ou mettre à jour (transactionnel)
+./rollback.sh                # revenir à la release précédente
+./rollback.sh --to <ID>      # revenir à une release précise
+./rollback.sh --dry-run      # prévisualiser un rollback
+make status                  # release courante + 5 dernières
+make history                 # historique JSONL des apply/rollback
+make cleanup-releases KEEP=5 # purger les vieux snapshots
+```
+
+Les snapshots sont dans `~/.local/state/arp-homelab/releases/<horodatage>-<git>-<label>/`.
+Les images concrètes et les hashes des fichiers sont dans `manifest.json` ;
+les secrets (`~/.config/arp-homelab/secrets`), certificats (`ca/`, `certs/`) et
+données applicatives ne sont **pas** inclus dans les snapshots et ne sont donc
+jamais écrasés par un rollback de configuration.
+
+### Données et migrations
+
+- Les migrations de base de données doivent suivre le modèle
+  **expand/contract** (compatible N et N-1) pour qu'un rollback d'image
+  fonctionne sans restauration de base.
+- Les sauvegardes de données (volumes `~/.local/share/arp-homelab/`,
+  `pg_dump`) sont une procédure séparée documentée ; le rollback de stack
+  restaure la configuration et les versions d'unités/images, pas les données.
+
 ## Validation
 
 ```bash

@@ -695,6 +695,31 @@ publié sur l'hôte en dehors de Caddy, DNS, VPN, SSH et Cockpit.
 | Rotation certificats internes Caddy | Caddy ACME step-ca | automatique |
 | Rotation certificats services internes | `cert-renewer` + timer systemd | automatique (seuil/expiration) |
 
+## 13bis. Cycle de vie : update, rollback, historique
+
+```mermaid
+flowchart TB
+    START(["./install.sh (update)"]) --> SNAP["Snapshot pre-apply<br/>configs + Quadlets + unités systemd<br/>(sans secrets/certs/données)"]
+    SNAP --> APPLY["Rendu configs<br/>installation Quadlets/unités<br/>reload systemd"]
+    APPLY --> CHECK{"Validation +<br/>healthcheck systemd"}
+    CHECK -->|"OK"| POST["Snapshot applied<br/>manifest: git rev, images, hashes<br/>current = applied"]
+    CHECK -->|"Échec"| RB["Rollback automatique<br/>restaure pre-apply<br/>redémarre les unités"]
+    POST --> DONE([Terminé])
+    RB --> FAILED([Échec signalé])
+    USER(["./rollback.sh [--to ID]"]) --> TARGET["Choisit release précédente<br/>ou ID demandé"]
+    TARGET --> RESTORE["Restaure configs + Quadlets + unités<br/>(secrets/certs/données préservés)"]
+    RESTORE --> RELOAD["systemctl --user daemon-reload<br/>restart ordonné"]
+    RELOAD --> HIST["current + history.jsonl mis à jour"]
+```
+
+- Releases stockées dans `~/.local/state/arp-homelab/releases/<timestamp>-<git>-<label>/`.
+- `manifest.json` : `schema_version`, `git_rev`, images (`IMAGE_*`), hashes SHA-256
+  des fichiers, label (`pre-apply`, `applied`, `manual`).
+- `history.jsonl` : événements `apply`, `rollback`, `auto-rollback`.
+- Les secrets, certificats et données sont exclus des snapshots ; un rollback
+  de configuration ne les écrase jamais.
+- Migrations de données : modèle expand/contract pour rester compatible N-1.
+
 ## 14. Ce que le déploiement ne fait pas
 
 - Il ne lit, ne copie et ne modifie aucun fichier de `~/src`, aucun script

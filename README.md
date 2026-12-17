@@ -13,10 +13,18 @@ construite from scratch dans une approche platform/infra.
 
 ```bash
 cp .env.example .env   # optionnel
-./install.sh           # installer ou mettre à jour, idempotent
+./install.sh           # installer ou mettre à jour (transactionnel + auto-rollback)
 ./install.sh --dry-run # prévisualiser sans rien modifier
+./rollback.sh          # revenir à la release précédente
+make status            # release courante et historique court
+make history           # historique complet des apply/rollback
 make check             # validation complète (secrets, tests, Quadlets)
 ```
+
+Chaque mise à jour crée un snapshot versionné (git, images, hashes des
+configs/unités) dans `~/.local/state/arp-homelab/releases/`. En cas d'échec
+de validation ou de healthcheck, l'ancienne release est restaurée
+automatiquement. Voir [`docs/operations.md`](docs/operations.md).
 
 ## Contenu
 
