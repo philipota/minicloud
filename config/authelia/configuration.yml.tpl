@@ -19,6 +19,8 @@ session:
   cookies:
     - domain: '${PUBLIC_DOMAIN}'
       authelia_url: 'https://${AUTHELIA_DOMAIN}'
+    - domain: '${INTERNAL_DOMAIN}'
+      authelia_url: 'https://authelia.${INTERNAL_DOMAIN}'
 
 storage:
   encryption_key: {{ secret "/run/secrets/authelia_storage_encryption_key" }}
@@ -111,6 +113,21 @@ identity_providers:
           - 'https://${SYNC_DOMAIN}/auth/oidc/callback'
           - 'https://sync.${INTERNAL_DOMAIN}/auth/oidc/callback'
         scopes: [openid, profile, email]
+      - client_id: artemis
+        client_name: ActiveMQ Artemis
+        authorization_policy: 'admins'
+        client_secret: {{ secret "/run/secrets/oidc_client_secret_artemis" }}
+        public: false
+        require_pkce: true
+        pkce_challenge_method: 'S256'
+        redirect_uris:
+          - 'https://${ARTEMIS_DOMAIN}/hawtio/oidc/callback'
+          - 'https://artemis.${INTERNAL_DOMAIN}/hawtio/oidc/callback'
+          - 'http://127.0.0.1:8765/callback'
+        scopes: [openid, profile, email, groups]
+        response_types: [code]
+        grant_types: [authorization_code, refresh_token]
+        token_endpoint_auth_method: 'client_secret_post'
       - client_id: technitium
         client_name: Technitium DNS Server
         authorization_policy: 'admins'

@@ -191,9 +191,11 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
   le gateway `internal-tls` termine TLS pour les applications HTTP.
 - Forgejo : créer la source OIDC en base (`forgejo admin auth add-oauth`) puis
   retirer le `forward_auth` Caddy.
-- ActiveMQ Artemis : pas d'OIDC/JWT JAAS MQTT avec l'image officielle 2.44 ;
-  cluster multi-nœuds non testé (bloc de configuration préparé) ; jolokia
-  restreint aux domaines de la console (Caddy/Authelia en amont).
+- ActiveMQ Artemis : cluster multi-nœuds non testé (bloc de configuration
+  préparé) ; obtention d'un JWT Authelia en flux authorization code + MFA non
+  automatisée dans les tests (JWT signé avec la clé JWKS Authelia validé) ;
+  jolokia restreint aux domaines de la console (Caddy/Authelia en amont) ;
+  `iss` non épinglé par OIDCLoginModule 2.57.
 - Authelia émet un avertissement de dépréciation pour les secrets clients OIDC
   en clair (à hasher dans une itération ultérieure).
 - Caddy : le plugin bouncer CrowdSec du Containerfile n'est pas encore câblé
@@ -288,37 +290,59 @@ validée en runtime). `containers/caddy/Containerfile` reste fourni pour un
 build local avec le plugin CrowdSec, mais le bouncer n'est pas encore câblé
 dans le Caddyfile ; CrowdSec consomme les logs Caddy et son UI est interne.
 
-## ActiveMQ Artemis (MQTT5 / TLS / WSS)
+## ActiveMQ Artemis (MQTT5 / TLS / WSS / OIDC)
 
 - Broker MQTT 3.1/3.1.1/5.0 avec QoS 0/1/2, TLS direct `8883`
   (`ARTEMIS_MQTT_PORT`) et MQTT over WebSocket/TLS `8884`
   (`ARTEMIS_WSS_PORT`), ports ouverts uniquement au `LAN_CIDR` via firewalld.
-- Image épinglée et vérifiée : `docker.io/apache/activemq-artemis:2.44.0`
-  (tag Docker Hub disponible ; l'image officielle n'est pas encore publiée en
-  2.54+/2.57). `journal-type NIO` obligatoire en rootless (AIO
-  `io_getevents` interdit par seccomp).
-- L'entrypoint crée l'instance au premier démarrage avec
-  `--http-host 0.0.0.0 --http-port 8161` (la console doit être joignable par
-  Caddy) puis démarre `artemis run`.
-- Authentification MQTT : `PropertiesLoginModule` (domaine JAAS `activemq`)
-  sur comptes locaux générés dans `artemis-users.properties` /
-  `artemis-roles.properties` (rôles `admin`, `amq` pour Hawtio, `mqtt`).
-  L'image 2.44 ne contient pas `OIDCLoginModule` (ajouté upstream en 2.54) :
-  pas de JWT/OIDC JAAS sur MQTT avec cette image. La console Hawtio est
-  protégée en amont par Caddy + Authelia `forward_auth` (groupe `admins`),
-  et écoute uniquement sur `homelab-net` (port 8161 non publié sur l'hôte).
+- Image officielle épinglée : `docker.io/apache/artemis:2.57.0` (namespace
+  `apache/artemis`, entrypoint et layout `/opt/artemis` validés). Le tag
+  historique `apache/activemq-artemis` reste bloqué en 2.44.
+- `journal-type NIO` obligatoire en rootless (AIO `io_getevents` interdit par
+  seccomp). L'entrypoint crée l'instance au premier démarrage avec
+  `--http-host 0.0.0.0 --http-port 8161` puis lance `artemis run`.
+- Authentification MQTT/console (domaine JAAS `activemq`) :
+  - **OIDCLoginModule (Artemis 2.54+)** : le client MQTT place un **JWT
+    Authelia dans le champ password** (le username est ignoré par le module ;
+    mécanisme JAAS `JwtCallback` validé). Options : provider interne
+    `https://authelia.${INTERNAL_DOMAIN}`, `audience="artemis"`,
+    `caCertificate` = racine step-ca, `requiredClaims="aud,iss,sub,exp,preferred_username"`,
+    `identityPaths="preferred_username"`, `rolesPaths="groups"`,
+    `roleMapping="admins=admin,mqtt=mqtt"`. Le module récupère discovery/JWKS
+    via HTTPS interne (certificat step-ca) et vérifie signature, audience,
+    expiration et claims.
+  - **PropertiesLoginModule requis en fallback** : compte `admin` (rôles
+    `admin` + `amq` pour Hawtio) et compte MQTT local `mqtt` (rôle `mqtt`),
+    pour la console et les clients sans JWT.
+  - Client OIDC Authelia `artemis` (`scopes: [openid, profile, email, groups]`,
+    policy `admins`, PKCE, callback console + loopback
+    `http://127.0.0.1:8765/callback`) pour émettre les JWT `aud=artemis`
+    (authorization code + refresh token). La session Authelia possède une
+    entrée cookie interne `${INTERNAL_DOMAIN}` pour que le discovery
+    `https://authelia.${INTERNAL_DOMAIN}` soit émis avec le bon issuer.
+  - Console Hawtio : protégée en amont par Caddy + Authelia `forward_auth`
+    (groupe `admins`), écoute sur `homelab-net` uniquement ; politique Jolokia
+    restreinte aux domaines internes/publics de la console avec
+    `ignore-scheme` (TLS terminé par Caddy). Pas d'OIDC natif Hawtio câblé :
+    login console par compte local admin + forward_auth.
 - Certificats step-ca émis par `cert_bootstrap.sh` (`artemis.home.lab`) et
   convertis en PKCS12 `server.p12` (`artemis_key_password`, 0600). Le
-  renouvellement `cert_renew.py` régénère le PKCS12 après le renouvellement
-  step-cli puis recharge `artemis.service`.
+  renouvellement `cert_renew.py` régénère le PKCS12 après `step ca renew` puis
+  recharge `artemis.service`.
 - Cluster prêt dans `config/artemis/broker.xml.tpl` (bloc
-  `cluster-connections` commenté pour un second nœud, connecteurs statiques à
-  compléter).
-- Validation runtime réelle effectuée sur l'hôte Fedora (Podman) :
-  démarrage broker, certificat chaîne step-ca, MQTT5 QoS 0/1/2 sur 8883/TLS
-  et 8884/WSS, rejet mauvais mot de passe, console HTTP protégée, données
-  possédées par `app:app`, renouvellement step-cli + PKCS12. Ces validations
-  sont automatisées par les tests runtime (ignorés si Podman/images absents).
+  `cluster-connections` commenté pour un second nœud).
+- Validation runtime réelle effectuée (Podman, Fedora) :
+  démarrage Artemis 2.57, MQTT5 QoS 0/1/2 sur 8883/TLS et 8884/WSS avec
+  certificats step-ca ; JWT OIDC signé (mock JWKS puis **vrai Authelia**
+  discovery/JWKS/issuer `https://authelia.home.lab`) accepté en TLS et WSS ;
+  rôles `admins`/`mqtt` mappés ; audience expirée/mauvaise signature rejetées ;
+  fallback Properties et rejet mauvais mot de passe ; Jolokia/console ;
+  données `app:app` ; renouvellement step-cli + PKCS12.
+- **Limite de sécurité constatée upstream** : OIDCLoginModule 2.57 ne rejette
+  pas un JWT dont le claim `iss` diffère de l'URL provider si signature/JWKS,
+  audience, exp et claims requis sont valides. Le provider reste fixé dans
+  `login.config` et l'origine est authentifiée par HTTPS + `caCertificate`
+  step-ca ; à surveiller lors des montées de version Artemis.
 - Alertes : `OnFailure=arp-homelab-notify@%n.service` (Gotify) et healthcheck
   `/bin/bash -c 'exec 3<>/dev/tcp/127.0.0.1/8161'` sur le port console.
 
@@ -343,7 +367,10 @@ dans le Caddyfile ; CrowdSec consomme les logs Caddy et son UI est interne.
 - Authelia : `Entrypoint=/app/authelia` évite le `chown` root de l'entrypoint
   sur `/config` en lecture seule ; notifier fichiers dans le volume inscriptible
   `/var/lib/authelia` ; validation config, connexion PostgreSQL TLS, bind LDAP
-  et endpoint OIDC discovery validés en runtime.
+  et endpoint OIDC discovery validés en runtime. Le cookie interne
+  `${INTERNAL_DOMAIN}` permet l'issuer `https://authelia.${INTERNAL_DOMAIN}`
+  pour Artemis ; un jeton RS256 signé avec la clé JWKS Authelia est accepté
+  par OIDCLoginModule Artemis en TLS et WSS.
 - SELinux : les volumes partagés entre plusieurs conteneurs/scripts
   (racine step-ca, logs Caddy/CrowdSec, volume step-ca, certs directs)
   utilisent `:z`/`:ro,z` (label partagé) ; `:Z` sur un volume partagé

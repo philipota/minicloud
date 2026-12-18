@@ -3,7 +3,7 @@
 set -eu
 INSTANCE_DIR="$ARTEMIS_INSTANCE_DIR"
 if [ -z "$INSTANCE_DIR" ]; then INSTANCE_DIR=/var/lib/artemis-instance; fi
-ARTEMIS_HOME="/opt/activemq-artemis"
+ARTEMIS_HOME="/opt/artemis"
 ADMIN_USER="$ARTEMIS_ADMIN_USER"
 if [ -z "$ADMIN_USER" ]; then ADMIN_USER=admin; fi
 MQTT_USER="$ARTEMIS_MQTT_USER"

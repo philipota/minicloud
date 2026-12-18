@@ -39,7 +39,7 @@ l'ancien déploiement**.
 - Inclure **tous les composants tiers** de l'architecture cible :
   - Couche 0 : Technitium DNS, Caddy (avec bouncer CrowdSec) ;
   - Couche 1 : LLDAP, Authelia ;
-  - Couche 2 : PostgreSQL 18, ActiveMQ Artemis 2.44+ ;
+  - Couche 2 : PostgreSQL 18, ActiveMQ Artemis 2.57+ ;
   - Couche 3 : Forgejo + Forgejo Runner (limité), Vaultwarden,
     vaultwarden-secrets-api, wg-easy, Sync-in, Gotify, site statique Nginx,
     quadletman ;
@@ -259,7 +259,7 @@ Playbooks pour déployer fichiers, Quadlet, secrets et vérifier l'hôte.
 | 1 | LLDAP | Annuaire utilisateurs + UI admin | Quadlet manuel |
 | 1 | Authelia | Fournisseur OIDC unifié, SSO, MFA, `forward_auth` | Quadlet manuel |
 | 2 | PostgreSQL 18 | Base partagée (Authelia, Forgejo, Vaultwarden, Sync-in, etc.) | Quadlet manuel |
-| 2 | ActiveMQ Artemis 2.44+ | Broker MQTT + WebSocket, OIDC, `load_definitions` | Quadlet manuel |
+| 2 | ActiveMQ Artemis 2.57+ | Broker MQTT + WebSocket, OIDC, `load_definitions` | Quadlet manuel |
 | 3 | quadletman | UI/outil de gestion des applications externes en compartiments | Service hôte (exception hors rootless utilisateur) ou Quadlet selon faisabilité ; voir §6.5 |
 | 3 | Forgejo | Forge Git | Quadlet manuel |
 | 3 | Forgejo Runner | CI/CD limité (`MemoryMax=512M`, `CPUQuota=100%`, capacité 1) | Quadlet manuel |

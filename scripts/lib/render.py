@@ -31,6 +31,7 @@ SECRET_NAMES = [
     "oidc_client_secret_vaultwarden",
     "oidc_client_secret_gotify",
     "oidc_client_secret_syncin",
+    "oidc_client_secret_artemis",
     "vaultwarden_admin_token",
     "artemis_admin_password",
     "artemis_key_password",

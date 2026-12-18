@@ -23,7 +23,8 @@
 6. **Validation OIDC/Authelia** : login MFA sur chaque application, admin
    sur technitium/wg-easy et accès console ActiveMQ Artemis via groupe `admins`
    (forward_auth) ; tester les clients MQTT5 QoS2 sur 8883/8884 avec les
-   comptes locaux `artemis.env`.
+   comptes locaux `artemis.env`, puis avec un JWT Authelia (`aud=artemis`,
+   rôle `admins` ou groupe LLDAP `mqtt`) placé dans le champ password MQTT.
 7. **Rollback** : `git checkout <tag> && ./install.sh` (config) ;
    `podman auto-update` gère le rollback d'images (healthchecks requis).
 

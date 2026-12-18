@@ -7,8 +7,10 @@ import ssl
 import struct
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -16,7 +18,7 @@ from pathlib import Path
 from scripts.lib.render import build_env, render_template
 
 REPO = Path(__file__).resolve().parent.parent
-IMAGE = "docker.io/apache/activemq-artemis:2.44.0"
+IMAGE = "docker.io/apache/artemis:2.57.0"
 
 
 def _ready() -> bool:
@@ -311,7 +313,7 @@ class TestRuntimeArtemis(unittest.TestCase):
                 (config / dst).write_text(render_template((REPO / src).read_text(), env))
             os.chmod(config / "entrypoint.sh", 0o750)
 
-            # CA de test + feuille serveur signée (SAN localhost/127.0.0.1)
+            # CA de test + feuilles serveur Artemis et provider OIDC
             subprocess.run([
                 "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
                 "-keyout", str(ca / "ca.key"), "-out", str(ca / "step-ca-root.crt"),
@@ -319,25 +321,31 @@ class TestRuntimeArtemis(unittest.TestCase):
                 "-addext", "basicConstraints=critical,CA:TRUE",
                 "-addext", "keyUsage=critical,keyCertSign,cRLSign",
             ], check=True, capture_output=True)
-            (tmp / "ext.cnf").write_text(
-                "basicConstraints=CA:FALSE\n"
-                "subjectKeyIdentifier=hash\n"
-                "authorityKeyIdentifier=keyid,issuer\n"
-                "keyUsage=digitalSignature,keyEncipherment\n"
-                "extendedKeyUsage=serverAuth\n"
-                "subjectAltName=DNS:localhost,IP:127.0.0.1\n"
-            )
-            subprocess.run([
-                "openssl", "req", "-newkey", "rsa:2048", "-nodes",
-                "-keyout", str(certs / "server.key"), "-out", str(tmp / "server.csr"),
-                "-subj", "/CN=localhost",
-            ], check=True, capture_output=True)
-            subprocess.run([
-                "openssl", "x509", "-req", "-in", str(tmp / "server.csr"),
-                "-CA", str(ca / "step-ca-root.crt"), "-CAkey", str(ca / "ca.key"),
-                "-CAcreateserial", "-out", str(certs / "server.crt"),
-                "-days", "1", "-extfile", str(tmp / "ext.cnf"),
-            ], check=True, capture_output=True)
+
+            def make_cert(name: str, san: str) -> None:
+                ext = tmp / f"{name}.ext"
+                ext.write_text(
+                    "basicConstraints=CA:FALSE\n"
+                    "subjectKeyIdentifier=hash\n"
+                    "authorityKeyIdentifier=keyid,issuer\n"
+                    "keyUsage=digitalSignature,keyEncipherment\n"
+                    "extendedKeyUsage=serverAuth\n"
+                    f"subjectAltName={san}\n"
+                )
+                subprocess.run([
+                    "openssl", "req", "-newkey", "rsa:2048", "-nodes",
+                    "-keyout", str(certs / f"{name}.key"), "-out", str(tmp / f"{name}.csr"),
+                    "-subj", f"/CN={name}",
+                ], check=True, capture_output=True)
+                subprocess.run([
+                    "openssl", "x509", "-req", "-in", str(tmp / f"{name}.csr"),
+                    "-CA", str(ca / "step-ca-root.crt"), "-CAkey", str(ca / "ca.key"),
+                    "-CAcreateserial", "-out", str(certs / f"{name}.crt"),
+                    "-days", "1", "-extfile", str(ext),
+                ], check=True, capture_output=True)
+
+            make_cert("server", "DNS:localhost,IP:127.0.0.1")
+            make_cert("provider", "DNS:host.containers.internal,IP:169.254.1.2")
             keypass = tmp / "keypass"
             keypass.write_text("testkeystorepass")
             os.chmod(keypass, 0o600)
@@ -347,6 +355,85 @@ class TestRuntimeArtemis(unittest.TestCase):
                 "-certfile", str(ca / "step-ca-root.crt"),
                 "-out", str(certs / "server.p12"), "-passout", f"file:{keypass}",
             ], check=True, capture_output=True)
+
+            # Mock provider OIDC HTTPS minimal (discovery + JWKS + JWT RS256)
+            oidc_key = tmp / "oidc.key"
+            subprocess.run([
+                "openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048",
+                "-out", str(oidc_key),
+            ], check=True, capture_output=True)
+            modulus = subprocess.run(
+                ["openssl", "rsa", "-in", str(oidc_key), "-noout", "-modulus"],
+                capture_output=True, text=True, check=True,
+            ).stdout.strip().split("=", 1)[1]
+            modulus_int = int(modulus, 16)
+            modulus_bytes = modulus_int.to_bytes((modulus_int.bit_length() + 7) // 8, "big")
+
+            def b64u(raw: bytes) -> str:
+                return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+            provider_port = _free_port()
+            issuer = f"https://host.containers.internal:{provider_port}"
+            jwks = {"keys": [{
+                "kty": "RSA", "kid": "test-key", "use": "sig", "alg": "RS256",
+                "n": b64u(modulus_bytes), "e": b64u((65537).to_bytes(3, "big")),
+            }]}
+            discovery = {
+                "issuer": issuer,
+                "jwks_uri": f"{issuer}/jwks.json",
+                "authorization_endpoint": f"{issuer}/authorize",
+                "token_endpoint": f"{issuer}/token",
+                "response_types_supported": ["code"],
+                "subject_types_supported": ["public"],
+                "id_token_signing_alg_values_supported": ["RS256"],
+            }
+
+            class OidcHandler(BaseHTTPRequestHandler):
+                def do_GET(self):  # noqa: N802
+                    if self.path == "/.well-known/openid-configuration":
+                        body = json.dumps(discovery).encode()
+                    elif self.path == "/jwks.json":
+                        body = json.dumps(jwks).encode()
+                    else:
+                        self.send_response(404)
+                        self.end_headers()
+                        return
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+                def log_message(self, *args):
+                    pass
+
+            oidc_server = ThreadingHTTPServer(("0.0.0.0", provider_port), OidcHandler)
+            ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ssl_ctx.load_cert_chain(str(certs / "provider.crt"), str(certs / "provider.key"))
+            oidc_server.socket = ssl_ctx.wrap_socket(oidc_server.socket, server_side=True)
+            threading.Thread(target=oidc_server.serve_forever, daemon=True).start()
+
+            login_text = (config / "login.config").read_text()
+            self.assertIn('provider="https://authelia.home.lab"', login_text)
+            (config / "login.config").write_text(
+                login_text.replace("https://authelia.home.lab", issuer)
+            )
+
+            def make_jwt(groups=("mqtt",), username="mqtt-oidc", aud="artemis", exp_delta=3600):
+                now = int(time.time())
+                header = {"alg": "RS256", "typ": "JWT", "kid": "test-key"}
+                payload = {
+                    "iss": issuer, "aud": aud, "sub": "sub-oidc", "azp": "artemis",
+                    "preferred_username": username, "groups": list(groups),
+                    "iat": now, "nbf": now - 5, "exp": now + exp_delta,
+                }
+                h = b64u(json.dumps(header, separators=(",", ":")).encode())
+                p = b64u(json.dumps(payload, separators=(",", ":")).encode())
+                sig = subprocess.run(
+                    ["openssl", "dgst", "-sha256", "-sign", str(oidc_key)],
+                    input=f"{h}.{p}".encode(), capture_output=True, check=True,
+                ).stdout
+                return f"{h}.{p}.{b64u(sig)}"
 
             port_tls, port_wss, port_console = _free_port(), _free_port(), _free_port()
             cmd = [
@@ -369,7 +456,8 @@ class TestRuntimeArtemis(unittest.TestCase):
                 self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
                 log = ""
                 for _ in range(80):
-                    log = subprocess.run(["podman", "logs", name], capture_output=True, text=True).stdout
+                    logs_res = subprocess.run(["podman", "logs", name], capture_output=True, text=True)
+                    log = logs_res.stdout + logs_res.stderr
                     if "Console available" in log:
                         break
                     time.sleep(0.25)
@@ -416,11 +504,12 @@ class TestRuntimeArtemis(unittest.TestCase):
                 cafile = ca / "step-ca-root.crt"
 
                 def exchange(port: int, *, websockets: bool = False, qos: int = 2,
-                             password: str = "testMqttPass123", protocol_ok: bool = True):
+                             username: str = "mqtt", credential: str = "testMqttPass123",
+                             protocol_ok: bool = True):
                     client = _Mqtt5(port, cafile, websockets=websockets)
                     try:
                         cid = f"test-{os.getpid()}-{time.time_ns()}"
-                        reason = client.connect("mqtt", password, cid)
+                        reason = client.connect(username, credential, cid)
                         if not protocol_ok:
                             return reason
                         self.assertEqual(reason, 0)
@@ -438,10 +527,39 @@ class TestRuntimeArtemis(unittest.TestCase):
                 with self.subTest(transport="wss", qos=2):
                     self.assertEqual(exchange(port_wss, websockets=True, qos=2), 0)
                 with self.subTest(auth="bad-password"):
-                    bad = exchange(port_tls, password="wrong", protocol_ok=False)
+                    bad = exchange(port_tls, credential="wrong", protocol_ok=False)
                     self.assertNotEqual(bad, 0)
+
+                # OIDC JAAS : JWT Authelia placé dans le password MQTT (username ignoré)
+                jwt_mqtt = make_jwt(groups=("mqtt",), username="mqtt-oidc")
+                with self.subTest(auth="oidc-mqtt-tls", qos=2):
+                    self.assertEqual(
+                        exchange(port_tls, username="ignored", credential=jwt_mqtt, qos=2), 0
+                    )
+                with self.subTest(auth="oidc-mqtt-wss", qos=2):
+                    self.assertEqual(
+                        exchange(port_wss, websockets=True, username="ignored",
+                                 credential=jwt_mqtt, qos=2), 0
+                    )
+                with self.subTest(auth="oidc-admin-role", qos=1):
+                    jwt_admin = make_jwt(groups=("admins",), username="admin-oidc")
+                    self.assertEqual(
+                        exchange(port_tls, username="ignored", credential=jwt_admin, qos=1), 0
+                    )
+                bad_signature = jwt_mqtt[:-4] + ("BBBB" if jwt_mqtt.endswith("AAAA") else "AAAA")
+                for label, jwt_bad in (
+                    ("oidc-bad-audience", make_jwt(aud="other")),
+                    ("oidc-expired", make_jwt(exp_delta=-60)),
+                    ("oidc-bad-signature", bad_signature),
+                ):
+                    with self.subTest(auth=label):
+                        reason = exchange(port_tls, username="ignored",
+                                          credential=jwt_bad, protocol_ok=False)
+                        self.assertNotEqual(reason, 0)
             finally:
                 subprocess.run(["podman", "rm", "-f", name], capture_output=True)
+                oidc_server.shutdown()
+                oidc_server.server_close()
 
 
 if __name__ == "__main__":
