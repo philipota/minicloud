@@ -36,6 +36,7 @@ SECRET_NAMES = [
     "artemis_admin_password",
     "artemis_key_password",
     "artemis_mqtt_password",
+    "artemis_cluster_password",
     "crowdsec_bouncer_key",
     "gotify_admin_password",
     "wg_easy_oidc_client_secret",
@@ -48,6 +49,13 @@ SECRET_NAMES = [
     "forgejo_runner_registration_token",
     "vwapi_internal_token",
     "syncin_jwt_secret",
+    "oidc_client_secret_forgejo_hash",
+    "oidc_client_secret_vaultwarden_hash",
+    "oidc_client_secret_gotify_hash",
+    "oidc_client_secret_syncin_hash",
+    "oidc_client_secret_artemis_hash",
+    "technitium_oidc_client_secret_hash",
+    "wg_easy_oidc_client_secret_hash",
 ]
 
 

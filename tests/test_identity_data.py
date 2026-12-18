@@ -23,7 +23,7 @@ class TestIdentityData(unittest.TestCase):
         text = (REPO / "config/authelia/configuration.yml.tpl").read_text()
         self.assertIn('{{ secret "/run/secrets/authelia_jwt_secret" }}', text)
         self.assertIn('{{ secret "/run/secrets/postgres_authelia_password" }}', text)
-        self.assertIn('{{ secret "/run/secrets/oidc_client_secret_wg_easy" }}' if False else '{{ secret "/run/secrets/wg_easy_oidc_client_secret" }}', text)
+        self.assertIn('{{ secret "/run/secrets/wg_easy_oidc_client_secret_hash" }}', text)
         self.assertNotIn('password: /run/secrets/', text)
         self.assertNotIn('jwt_secret: /run/secrets/', text)
 
@@ -37,7 +37,7 @@ class TestIdentityData(unittest.TestCase):
         # non plus l'ancien bloc ssl: mode: verify-full.
         self.assertIn("tls:\n      server_name: postgres.${INTERNAL_DOMAIN}", text)
 
-    def test_artemis_mqtt5_qos2_tls_wss_cluster_ready(self):
+    def test_artemis_mqtt5_qos2_tls_wss_oidc_cluster_ready(self):
         env = (REPO / ".env.example").read_text()
         self.assertIn("apache/artemis:2.57.0", env)
         broker = (REPO / "config/artemis/broker.xml.tpl").read_text()
@@ -45,7 +45,12 @@ class TestIdentityData(unittest.TestCase):
         self.assertIn("sslEnabled=true", broker)
         self.assertIn("8883", broker)
         self.assertIn("8884", broker)
-        self.assertIn("cluster-connection", broker)
+        self.assertIn("broker-cluster.xml", broker)
+        cluster = (REPO / "config/artemis/broker-cluster.xml.tpl").read_text()
+        for token in ("cluster-connection", "static-connectors", "protocols=CORE",
+                      "61616", "__ARTEMIS_NODE_NAME__", "__ARTEMIS_NODE_HOST__",
+                      "__ARTEMIS_PEER_HOST__", "__ARTEMIS_CLUSTER_PASSWORD__"):
+            self.assertIn(token, cluster)
         login = (REPO / "config/artemis/login.config.tpl").read_text()
         self.assertIn("activemq {", login)
         self.assertIn("OIDCLoginModule sufficient", login)
@@ -55,16 +60,23 @@ class TestIdentityData(unittest.TestCase):
         self.assertIn('identityPaths="preferred_username"', login)
         self.assertIn('rolesPaths="groups"', login)
         self.assertIn('roleMapping="admins=admin,mqtt=mqtt"', login)
-        self.assertIn("PropertiesLoginModule requisite", login)
+        self.assertIn("PropertiesLoginModule sufficient", login)
         self.assertIn("rebuild_artemis_keystore", (REPO / "scripts/cert_renew.py").read_text())
         entry = (REPO / "config/artemis/entrypoint.sh.tpl").read_text()
-        self.assertIn("--http-host 0.0.0.0", entry)
-        self.assertIn("amq=", entry)
+        for token in ("--http-host 0.0.0.0", "amq=", "jolokia-access.xml", "management.xml",
+                      "ARTEMIS_HAWTIO_ROLES", "ARTEMIS_CLUSTER_ENABLED"):
+            self.assertIn(token, entry)
+        self.assertNotIn("hawtio-oidc.properties", entry)
+        management = (REPO / "config/artemis/management.xml.tpl").read_text()
+        self.assertIn('roles="amq,admin,mqtt"', management)
+        artemis_env = (REPO / "config/artemis/artemis.env.example").read_text()
+        for token in ("ARTEMIS_HAWTIO_ROLES=amq,admin,mqtt", "ARTEMIS_CLUSTER_ENABLED=false",
+                      "ARTEMIS_CLUSTER_PASSWORD=${artemis_cluster_password}"):
+            self.assertIn(token, artemis_env)
         jolokia = (REPO / "config/artemis/jolokia-access.xml.tpl").read_text()
         self.assertIn("artemis.${INTERNAL_DOMAIN}", jolokia)
         self.assertIn("${ARTEMIS_DOMAIN}", jolokia)
         self.assertIn("<ignore-scheme/>", jolokia)
-        self.assertIn("jolokia-access.xml", entry)
 
     def test_postgres_ssl_enabled_with_step_ca_cert_paths(self):
         pgconf = (REPO / "config/postgres/postgresql.conf.tpl").read_text()
@@ -83,13 +95,20 @@ class TestIdentityData(unittest.TestCase):
         self.assertNotIn("LLDAP_USER_DN", lldap)
         authelia = (REPO / "quadlet/05-identity/authelia.container").read_text()
         self.assertIn("Entrypoint=/app/authelia", authelia)
-        self.assertIn("oidc_client_secret_artemis", authelia)
+        self.assertIn("oidc_client_secret_artemis_hash", authelia)
         authelia_cfg = (REPO / "config/authelia/configuration.yml.tpl").read_text()
         self.assertIn("/var/lib/authelia/notification.txt", authelia_cfg)
         self.assertIn("domain: '${INTERNAL_DOMAIN}'", authelia_cfg)
         self.assertIn("authelia_url: 'https://authelia.${INTERNAL_DOMAIN}'", authelia_cfg)
         self.assertIn("client_id: artemis", authelia_cfg)
         self.assertIn("scopes: [openid, profile, email, groups]", authelia_cfg)
+        self.assertIn('secret "/run/secrets/oidc_client_secret_artemis_hash"', authelia_cfg)
+        self.assertNotIn('secret "/run/secrets/oidc_client_secret_artemis"', authelia_cfg)
+        self.assertIn("'https://${ARTEMIS_DOMAIN}/console'", authelia_cfg)
+        self.assertIn("'https://artemis.${INTERNAL_DOMAIN}/console'", authelia_cfg)
+        self.assertIn("claims_policies:", authelia_cfg)
+        self.assertIn("id_token: ['preferred_username', 'name', 'email', 'groups']", authelia_cfg)
+        self.assertIn("claims_policy: 'directory_claims'", authelia_cfg)
         for rel in ("config/caddy/Caddyfile.tpl", "config/internal-tls/Caddyfile.tpl"):
             text = (REPO / rel).read_text()
             self.assertIn("/etc/arp-homelab/ca/step-ca-root.crt", text)

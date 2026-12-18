@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import os
 import secrets
 import subprocess
@@ -12,6 +14,29 @@ try:
     from .lib.render import SECRET_NAMES, build_env
 except ImportError:  # exécution directe
     from lib.render import SECRET_NAMES, build_env
+
+# Secrets OIDC en clair (pour les applications clientes) et leur digest PBKDF2
+# pour Authelia (les secrets clients en clair sont dépréciés par Authelia).
+OIDC_SECRET_HASHES = {
+    "oidc_client_secret_forgejo_hash": "oidc_client_secret_forgejo",
+    "oidc_client_secret_vaultwarden_hash": "oidc_client_secret_vaultwarden",
+    "oidc_client_secret_gotify_hash": "oidc_client_secret_gotify",
+    "oidc_client_secret_syncin_hash": "oidc_client_secret_syncin",
+    "oidc_client_secret_artemis_hash": "oidc_client_secret_artemis",
+    "technitium_oidc_client_secret_hash": "technitium_oidc_client_secret",
+    "wg_easy_oidc_client_secret_hash": "wg_easy_oidc_client_secret",
+}
+
+
+def _b64_authelia(raw: bytes) -> str:
+    return base64.b64encode(raw).decode("ascii").replace("+", ".").rstrip("=")
+
+
+def authelia_password_hash(password: str) -> str:
+    """Format de digest Authelia v4.39 (PBKDF2-SHA512 310000 itérations)."""
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha512", password.encode("utf-8"), salt, 310000, dklen=64)
+    return f"$pbkdf2-sha512$310000${_b64_authelia(salt)}${_b64_authelia(digest)}"
 
 
 def generate_secrets(secrets_dir: Path, dry_run: bool = False, podman: bool = False) -> list[str]:
@@ -37,6 +62,11 @@ def generate_secrets(secrets_dir: Path, dry_run: bool = False, podman: bool = Fa
                 capture_output=True, check=True,
             )
             value = key_proc.stdout.decode("utf-8")
+        elif name in OIDC_SECRET_HASHES:
+            source = secrets_dir / OIDC_SECRET_HASHES[name]
+            if not source.exists():
+                raise FileNotFoundError(source)
+            value = authelia_password_hash(source.read_text(encoding="utf-8").strip())
         else:
             value = secrets.token_urlsafe(64)
         tmp = path.with_name(path.name + ".tmp")

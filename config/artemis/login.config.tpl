@@ -13,7 +13,7 @@ activemq {
         identityPaths="preferred_username"
         rolesPaths="groups"
         roleMapping="admins=admin,mqtt=mqtt";
-    org.apache.activemq.artemis.spi.core.security.jaas.PropertiesLoginModule requisite
+    org.apache.activemq.artemis.spi.core.security.jaas.PropertiesLoginModule sufficient
         org.apache.activemq.jaas.properties.user="artemis-users.properties"
         org.apache.activemq.jaas.properties.role="artemis-roles.properties";
 };

@@ -236,6 +236,62 @@ class _Mqtt5:
         # MQTT 5 : packet id + reason code 0 + properties vides
         self._send_packet(packet_type_flags, struct.pack(">H", packet_id) + b"\x00\x00")
 
+    def publish_only(self, topic: str, payload: bytes, qos: int) -> None:
+        packet_id = self._next_id
+        self._next_id += 1
+        body = _utf8(topic)
+        if qos:
+            body += struct.pack(">H", packet_id)
+        body += b"\x00" + payload
+        self._send_packet(0x30 | (qos << 1), body)
+        if qos == 1:
+            ptype, _, _ = self._read_packet()
+            if ptype != 4:
+                raise ConnectionError(f"PUBACK attendu, reçu {ptype}")
+        elif qos == 2:
+            ptype, _, _ = self._read_packet()
+            if ptype != 5:
+                raise ConnectionError(f"PUBREC attendu, reçu {ptype}")
+            self.stream.send(bytes([0x62]) + _varint(2) + struct.pack(">H", packet_id))
+            ptype, _, _ = self._read_packet()
+            if ptype != 7:
+                raise ConnectionError(f"PUBCOMP attendu, reçu {ptype}")
+
+    def receive_messages(self, timeout: float = 5.0, limit: int = 1) -> list[tuple[str, bytes, int]]:
+        received: list[tuple[str, bytes, int]] = []
+        deadline = time.time() + timeout
+        while time.time() < deadline and len(received) < limit:
+            ptype, flags, body = self._read_packet()
+            if ptype == 6:
+                pid = struct.unpack(">H", body[:2])[0]
+                self._ack(0x70, pid)
+            if ptype != 3:
+                continue
+            qos_recv = (flags >> 1) & 0x03
+            tlen = struct.unpack(">H", body[:2])[0]
+            msg_topic = body[2:2 + tlen].decode("utf-8")
+            idx = 2 + tlen
+            msg_pid = None
+            if qos_recv:
+                msg_pid = struct.unpack(">H", body[idx:idx + 2])[0]
+                idx += 2
+            prop_len = 0
+            shift = 0
+            while True:
+                byte = body[idx]
+                idx += 1
+                prop_len += (byte & 0x7F) << shift
+                if not byte & 0x80:
+                    break
+                shift += 7
+            idx += prop_len
+            received.append((msg_topic, body[idx:], qos_recv))
+            if qos_recv == 1 and msg_pid is not None:
+                self._ack(0x40, msg_pid)
+            elif qos_recv == 2 and msg_pid is not None:
+                self._ack(0x50, msg_pid)
+        return received
+
     def publish_and_receive(self, topic: str, payload: bytes, qos: int) -> list[tuple[str, bytes, int]]:
         packet_id = self._next_id
         self._next_id += 1
@@ -309,6 +365,7 @@ class TestRuntimeArtemis(unittest.TestCase):
                 ("config/artemis/broker.xml.tpl", "broker.xml"),
                 ("config/artemis/login.config.tpl", "login.config"),
                 ("config/artemis/jolokia-access.xml.tpl", "jolokia-access.xml"),
+                ("config/artemis/management.xml.tpl", "management.xml"),
             ]:
                 (config / dst).write_text(render_template((REPO / src).read_text(), env))
             os.chmod(config / "entrypoint.sh", 0o750)
@@ -449,6 +506,7 @@ class TestRuntimeArtemis(unittest.TestCase):
                 "-e", "ARTEMIS_ADMIN_USER=admin", "-e", "ARTEMIS_ADMIN_PASSWORD=testAdminPass123",
                 "-e", "ARTEMIS_KEYSTORE_PASSWORD=testkeystorepass",
                 "-e", "ARTEMIS_MQTT_USER=mqtt", "-e", "ARTEMIS_MQTT_PASSWORD=testMqttPass123",
+                "-e", "ARTEMIS_HAWTIO_ROLES=amq,admin,mqtt",
                 "--entrypoint", "/bin/sh", IMAGE, "/config/entrypoint.sh",
             ]
             try:
@@ -500,6 +558,97 @@ class TestRuntimeArtemis(unittest.TestCase):
                 except urllib.error.HTTPError as exc:
                     bad_body = exc.read().decode("utf-8")
                 self.assertNotIn('"value"', bad_body)
+
+                # Rôles console : admin, mqtt et amq autorisés ; toutes les
+                # fonctions d'administration JMX disponibles pour admin et mqtt.
+                profile = (data / "etc/artemis.profile").read_text()
+                self.assertIn("HAWTIO_ROLES='amq,admin,mqtt'", profile)
+                management = (data / "etc/management.xml").read_text()
+                self.assertIn('roles="amq,admin,mqtt"', management)
+
+                def jolokia(path: str, *, username: str = "admin",
+                            credential: str = "testAdminPass123",
+                            method: str = "GET", payload: dict | None = None):
+                    data_bytes = json.dumps(payload).encode() if payload is not None else None
+                    request = urllib.request.Request(
+                        f"http://127.0.0.1:{port_console}/console/jolokia{path}",
+                        data=data_bytes, method=method,
+                    )
+                    auth_value = base64.b64encode(f"{username}:{credential}".encode()).decode()
+                    request.add_header("Authorization", f"Basic {auth_value}")
+                    request.add_header("Origin", "https://artemis.home.lab")
+                    if data_bytes:
+                        request.add_header("Content-Type", "application/json")
+                    try:
+                        with urllib.request.urlopen(request, timeout=10) as response:
+                            body = response.read().decode()
+                            return response.status, json.loads(body) if body else {}
+                    except urllib.error.HTTPError as exc:
+                        body = exc.read().decode()
+                        exc.close()
+                        return exc.code, json.loads(body) if body else {}
+
+                def exec_broker(op: str, args: list, *, username: str, credential: str):
+                    payload = {
+                        "type": "exec",
+                        "mbean": 'org.apache.activemq.artemis:broker="artemis"',
+                        "operation": op,
+                        "arguments": args,
+                    }
+                    return jolokia("/", username=username, credential=credential,
+                                   method="POST", payload=payload)
+
+                for console_user, console_cred in (
+                    ("admin", "testAdminPass123"),
+                    ("mqtt", "testMqttPass123"),
+                ):
+                    with self.subTest(console_role=console_user):
+                        status, body = jolokia("/version", username=console_user, credential=console_cred)
+                        self.assertEqual(status, 200, body)
+                        status, body = jolokia(
+                            "/search/org.apache.activemq.artemis:*",
+                            username=console_user, credential=console_cred,
+                        )
+                        self.assertEqual(status, 200, body)
+                        address_name = f"ui.{console_user}"
+                        queue_name = f"ui.{console_user}.q"
+                        temp_user = f"ui-{console_user}"
+                        checks = [
+                            ("listAddresses(java.lang.String)", [","]),
+                            ("createAddress(java.lang.String,java.lang.String)", [address_name, "ANYCAST"]),
+                            ("createQueue(java.lang.String,java.lang.String)", [address_name, queue_name]),
+                            ("listQueues(java.lang.String,int,int)", ["", 0, 50]),
+                            ("getQueueNames(java.lang.String)", ["ANYCAST"]),
+                            ("destroyQueue(java.lang.String)", [queue_name]),
+                            ("deleteAddress(java.lang.String)", [address_name]),
+                            ("addUser(java.lang.String,java.lang.String,java.lang.String,boolean)",
+                             [temp_user, "TestPass123!", "mqtt", False]),
+                            ("removeUser(java.lang.String)", [temp_user]),
+                            ("reloadConfigurationFile()", []),
+                        ]
+                        for op, args in checks:
+                            status, body = exec_broker(
+                                op, args, username=console_user, credential=console_cred
+                            )
+                            self.assertEqual(status, 200, f"{op}: {body}")
+                            self.assertEqual(body.get("status"), 200, f"{op}: {body}")
+
+                # Un rôle non autorisé dans HAWTIO_ROLES reste refusé à la console
+                status, body = exec_broker(
+                    "addUser(java.lang.String,java.lang.String,java.lang.String,boolean)",
+                    ["ui-viewer", "TestPass123!", "viewer", False],
+                    username="admin", credential="testAdminPass123",
+                )
+                self.assertEqual(status, 200, body)
+                self.assertEqual(body.get("status"), 200, body)
+                status, _ = jolokia("/version", username="ui-viewer", credential="TestPass123!")
+                self.assertEqual(status, 403)
+                status, body = exec_broker(
+                    "removeUser(java.lang.String)", ["ui-viewer"],
+                    username="admin", credential="testAdminPass123",
+                )
+                self.assertEqual(status, 200, body)
+                self.assertEqual(body.get("status"), 200, body)
 
                 cafile = ca / "step-ca-root.crt"
 
@@ -556,6 +705,7 @@ class TestRuntimeArtemis(unittest.TestCase):
                         reason = exchange(port_tls, username="ignored",
                                           credential=jwt_bad, protocol_ok=False)
                         self.assertNotEqual(reason, 0)
+
             finally:
                 subprocess.run(["podman", "rm", "-f", name], capture_output=True)
                 oidc_server.shutdown()

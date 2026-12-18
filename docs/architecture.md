@@ -657,7 +657,7 @@ le contrat documenté dans `docs/external-apps.md`.
 | LLDAP | 1 | non | `lldap.home.lab` | 3890 LDAP, 636 LDAPS, 17170 UI | Technitium |
 | Authelia | 1 | `auth.ar-philipot.fr` | `authelia.home.lab` | 9091 | LLDAP, PostgreSQL, Technitium |
 | PostgreSQL 18 | 2 | non | `postgres.home.lab` | 5432 TLS | — |
-| ActiveMQ Artemis 2.57+ | 2 (Sécurité/MQTT) | non | `artemis.home.lab` (console) | 8883 MQTTS, 8884 WSS, 8161 UI Interne | Authelia (OIDC JWT MQTT, forward_auth console), comptes locaux de secours |
+| ActiveMQ Artemis 2.57+ | 2 (Sécurité/MQTT) | non | `artemis.home.lab` (console) | 8883 MQTTS, 8884 WSS, 8161 UI Interne, 61616 CORE cluster interne | Authelia (OIDC JWT MQTT + forward_auth console), comptes locaux admin/mqtt |
 | Forgejo | 3 | `forgejo.ar-philipot.fr` | `forgejo.home.lab` | 3000 TLS | PostgreSQL, Authelia |
 | Forgejo Runner | 3 | non | interne | — | Forgejo |
 | Vaultwarden | 3 | `vault.ar-philipot.fr` | `vault.home.lab` | 80 TLS | PostgreSQL, Authelia |

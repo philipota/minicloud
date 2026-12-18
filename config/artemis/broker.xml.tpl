@@ -35,17 +35,8 @@
         <auto-delete-queues>false</auto-delete-queues>
       </address-setting>
     </address-settings>
-    <!-- Cluster prêt à activer (second nœud) :
-    <cluster-connections>
-      <cluster-connection name="artemis-cluster">
-        <connector-ref>artemis-connector</connector-ref>
-        <retry-interval>500</retry-interval>
-        <use-duplicate-detection>true</use-duplicate-detection>
-        <message-load-balancing>ON_DEMAND</message-load-balancing>
-        <max-hops>1</max-hops>
-        <static-connectors><connector-ref>node2</connector-ref></static-connectors>
-      </cluster-connection>
-    </cluster-connections>
-    -->
+    <!-- Cluster 2 nœuds : activer ARTEMIS_CLUSTER_ENABLED=true et utiliser
+         config/artemis/broker-cluster.xml.tpl (accepteur CORE 61616, connecteurs
+         statiques et identifiants cluster). -->
   </core>
 </configuration>

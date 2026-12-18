@@ -43,6 +43,8 @@ class TestRenderAndSecrets(unittest.TestCase):
                 self.assertEqual(stat.S_IMODE(p.stat().st_mode), 0o600)
                 self.assertGreaterEqual(len(p.read_text()), 80)
                 self.assertNotIn(p.read_text(), buf.getvalue())
+                if name.endswith("_hash"):
+                    self.assertTrue(p.read_text().startswith("$pbkdf2-sha512$310000$"))
 
     def test_secrets_init_is_idempotent(self):
         with tempfile.TemporaryDirectory() as d:

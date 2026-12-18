@@ -68,19 +68,24 @@ identity_providers:
         rules:
           - policy: 'two_factor'
             subject: 'group:admins'
+    claims_policies:
+      directory_claims:
+        id_token: ['preferred_username', 'name', 'email', 'groups']
     hmac_secret: {{ secret "/run/secrets/authelia_oidc_hmac_secret" }}
     jwks:
       - key: {{ secret "/run/secrets/authelia_oidc_jwks_key" | mindent 10 "|" | msquote }}
     clients:
       - client_id: forgejo
         client_name: Forgejo
-        client_secret: {{ secret "/run/secrets/oidc_client_secret_forgejo" }}
+        client_secret: {{ secret "/run/secrets/oidc_client_secret_forgejo_hash" }}
+        claims_policy: 'directory_claims'
         redirect_uris:
           - 'https://${FORGEJO_DOMAIN}/user/oauth2/authelia/callback'
         scopes: [openid, profile, email, groups]
       - client_id: vaultwarden
         client_name: Vaultwarden
-        client_secret: {{ secret "/run/secrets/oidc_client_secret_vaultwarden" }}
+        client_secret: {{ secret "/run/secrets/oidc_client_secret_vaultwarden_hash" }}
+        claims_policy: 'directory_claims'
         public: false
         authorization_policy: two_factor
         require_pkce: true
@@ -94,7 +99,8 @@ identity_providers:
         token_endpoint_auth_method: 'client_secret_post' 
       - client_id: gotify
         client_name: Gotify
-        client_secret: {{ secret "/run/secrets/oidc_client_secret_gotify" }}
+        client_secret: {{ secret "/run/secrets/oidc_client_secret_gotify_hash" }}
+        claims_policy: 'directory_claims'
         public: false
         authorization_policy: two_factor
         require_pkce: true
@@ -108,7 +114,8 @@ identity_providers:
         token_endpoint_auth_method: 'client_secret_basic' 
       - client_id: sync-in
         client_name: Sync-in
-        client_secret: {{ secret "/run/secrets/oidc_client_secret_syncin" }}
+        client_secret: {{ secret "/run/secrets/oidc_client_secret_syncin_hash" }}
+        claims_policy: 'directory_claims'
         redirect_uris:
           - 'https://${SYNC_DOMAIN}/auth/oidc/callback'
           - 'https://sync.${INTERNAL_DOMAIN}/auth/oidc/callback'
@@ -116,13 +123,16 @@ identity_providers:
       - client_id: artemis
         client_name: ActiveMQ Artemis
         authorization_policy: 'admins'
-        client_secret: {{ secret "/run/secrets/oidc_client_secret_artemis" }}
+        claims_policy: 'directory_claims'
+        client_secret: {{ secret "/run/secrets/oidc_client_secret_artemis_hash" }}
         public: false
         require_pkce: true
         pkce_challenge_method: 'S256'
         redirect_uris:
-          - 'https://${ARTEMIS_DOMAIN}/hawtio/oidc/callback'
-          - 'https://artemis.${INTERNAL_DOMAIN}/hawtio/oidc/callback'
+          - 'https://${ARTEMIS_DOMAIN}/console'
+          - 'https://${ARTEMIS_DOMAIN}/console/'
+          - 'https://artemis.${INTERNAL_DOMAIN}/console'
+          - 'https://artemis.${INTERNAL_DOMAIN}/console/'
           - 'http://127.0.0.1:8765/callback'
         scopes: [openid, profile, email, groups]
         response_types: [code]
@@ -131,7 +141,8 @@ identity_providers:
       - client_id: technitium
         client_name: Technitium DNS Server
         authorization_policy: 'admins'
-        client_secret: {{ secret "/run/secrets/technitium_oidc_client_secret" }}
+        client_secret: {{ secret "/run/secrets/technitium_oidc_client_secret_hash" }}
+        claims_policy: 'directory_claims'
         public: false
         require_pkce: false
         redirect_uris:
@@ -143,7 +154,8 @@ identity_providers:
         token_endpoint_auth_method: 'client_secret_post' 
       - client_id: wg-easy
         client_name: wg-easy VPN
-        client_secret: {{ secret "/run/secrets/wg_easy_oidc_client_secret" }}
+        client_secret: {{ secret "/run/secrets/wg_easy_oidc_client_secret_hash" }}
+        claims_policy: 'directory_claims'
         public: false
         authorization_policy: two_factor
         require_pkce: true

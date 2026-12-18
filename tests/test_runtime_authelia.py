@@ -6,7 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.lib.render import build_env, render_template
+from scripts.lib.render import SECRET_NAMES, build_env, render_template
+from scripts.secrets_init import OIDC_SECRET_HASHES, authelia_password_hash
 
 REPO = Path(__file__).resolve().parent.parent
 IMAGE = "docker.io/authelia/authelia:4.39"
@@ -44,6 +45,10 @@ class TestRuntimeAutheliaConfig(unittest.TestCase):
             for name in names:
                 (secdir / name).write_text(secrets.token_urlsafe(64))
                 os.chmod(secdir / name, 0o644)
+            for hash_name, plain_name in OIDC_SECRET_HASHES.items():
+                digest = authelia_password_hash((secdir / plain_name).read_text())
+                (secdir / hash_name).write_text(digest)
+                os.chmod(secdir / hash_name, 0o644)
             key = subprocess.run(
                 ["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048"],
                 capture_output=True, check=True,
@@ -61,6 +66,7 @@ class TestRuntimeAutheliaConfig(unittest.TestCase):
             self.assertEqual(res.returncode, 0, output)
             self.assertNotIn("with errors", output)
             self.assertNotIn("not expected", output)
+            self.assertNotIn("plaintext", output)
             self.assertIn("Configuration parsed and loaded", output)
 
 
