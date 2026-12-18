@@ -116,7 +116,9 @@ tourne que sur les tags `v*`.
 ## Secrets
 
 - Générés localement dans `~/.config/arp-homelab/secrets/` (`chmod 600`),
-  jamais dans Git, jamais affichés.
+  jamais dans Git, jamais affichés. Chaque secret fait 64 octets de hasard
+  cryptographique (`secrets.token_urlsafe(64)`, ~86 caractères / 512 bits),
+  généré une seule fois puis conservé tel quel aux mises à jour suivantes.
 - Montés dans les conteneurs via Podman secrets / `/run/secrets/...`.
 - Secrets applicatifs à terme dans Vaultwarden + vaultwarden-secrets-api avec
   clés API à scope par application.

@@ -41,6 +41,7 @@ class TestRenderAndSecrets(unittest.TestCase):
                 p = sdir / name
                 self.assertTrue(p.exists())
                 self.assertEqual(stat.S_IMODE(p.stat().st_mode), 0o600)
+                self.assertGreaterEqual(len(p.read_text()), 80)
                 self.assertNotIn(p.read_text(), buf.getvalue())
 
     def test_secrets_init_is_idempotent(self):
