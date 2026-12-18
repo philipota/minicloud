@@ -739,3 +739,28 @@ flowchart TB
 - Il ne publie pas les ports des applications sur l'hôte.
 - Il ne supprime rien de l'ancien déploiement sans décision explicite de
   bascule.
+
+## 15. Notes d'implémentation (garanties opérationnelles)
+
+- **Secrets** : générés localement une seule fois dans
+  `~/.config/arp-homelab/secrets/` (`0600`) avec `secrets.token_urlsafe(64)`
+  (64 octets CSPRNG = 512 bits, ~86 caractères). Jamais dans Git, jamais
+  affichés, jamais écrasés lors des mises à jour.
+- **Configs rendues vs fichiers persistants** : les templates `.tpl` et
+  `*.env.example` sont régénérés à chaque `./install.sh` (mode `0600` pour les
+  `.env` locaux, secrets substitués depuis les fichiers locaux). Les secrets,
+  `install.env` et les données ne sont créés que s'ils sont absents.
+- **Propriété des données** : `HOMELAB_DATA_DIR` appartient à `app:app`
+  (`0700`), l'install refuse root/sudo, et un contrôle post-install échoue si
+  un fichier sort de `app:app`. Les images non-root reçoivent
+  `UserNS=keep-id:uid=<uid>,gid=<gid>` (auto-détecté ou override
+  `USERNS_<SERVICE>`), les images root utilisent le mapping rootless
+  `conteneur 0 → app`.
+- **Pare-feu** : firewalld ouvre HTTP/HTTPS, ports Caddy et VPN ; DNS et
+  Cockpit sont limités au `LAN_CIDR` par rich rules.
+- **Logs** : tous les conteneurs utilisent `LogDriver=journald` ; Caddy écrit
+  en plus son fichier JSON pour CrowdSec.
+- **Limites connues avant bascule réelle** : initialisation step-ca/émission
+  des certificats services et sidecars TLS, source OIDC Forgejo en base,
+  healthchecks/Notify=healthy pour le rollback Podman, sauvegardes
+  restic/borgmatic + pg_dump, test de bout en bout sur clone/VM.

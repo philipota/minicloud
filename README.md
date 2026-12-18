@@ -73,3 +73,14 @@ rollback automatique en cas d'échec de redémarrage. Voir
   release et dry-run.
 - **CI locale de test sur Fedora** (l'hôte cible) : `make ci` (ou
   `./scripts/ci_local.sh`), hook pre-push activable via `make hooks`.
+
+## Garanties opérationnelles
+
+- Secrets locaux 512 bits (`secrets.token_urlsafe(64)`, ~86 caractères),
+  générés une fois, jamais dans Git.
+- Configs rendues depuis les templates à chaque install ; `.env` locaux
+  générés avec les secrets locaux en mode `0600`.
+- Zone de données contrôlée `app:app` (`0700`), mappings `UserNS=keep-id` pour
+  les images non-root, refus d'install en root/sudo.
+- firewalld restreint DNS/Cockpit au `LAN_CIDR`, logs en `journald`.
+- Limites connues et checklist de bascule : `docs/operations.md`.

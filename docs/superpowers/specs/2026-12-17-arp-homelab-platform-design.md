@@ -559,3 +559,22 @@ jamais de secret dans le dépôt ni dans les logs.
 - Décider si `make deploy` s'exécute réellement sur l'hôte dès le premier
   jet ou reste en dry-run tant que l'ancienne stack occupe encore la
   machine.
+
+## 11. Notes d'implémentation (ajoutées après revue)
+
+- **Génération des secrets** : 64 octets CSPRNG (`secrets.token_urlsafe(64)`,
+  ~86 caractères / 512 bits), créés une seule fois si absents, mode `0600`,
+  jamais affichés ni dans Git.
+- **Génération des configs** : les templates sont re-rendus à chaque
+  installation pour propager les mises à jour ; les fichiers `.env` locaux
+  sont générés à partir des `*.env.example` avec secrets locaux (hors Git,
+  mode `0600`). Seuls les secrets, `install.env` et les données sont créés
+  uniquement s'ils n'existent pas.
+- **Zone de données** : possédée par `app:app` (`0700`) ; install refusée en
+  root/sudo ; contrôle post-install bloquant ; `UserNS=keep-id` pour les images
+  non-root, mapping rootless par défaut pour les images root.
+- **Réseau/logs** : firewalld restreint DNS/Cockpit au `LAN_CIDR` ;
+  `LogDriver=journald` sur tous les conteneurs ; Caddy garde son log JSON pour
+  CrowdSec.
+- **Limites restantes** : voir `docs/operations.md` (step-ca init/certs,
+  sidecars TLS, source OIDC Forgejo, healthchecks, sauvegardes, test réel).
