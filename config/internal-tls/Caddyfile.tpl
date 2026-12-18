@@ -1,7 +1,5 @@
 {
 	email ${ACME_EMAIL}
-	acme_ca https://step-ca.${INTERNAL_DOMAIN}:${STEP_CA_PORT}/acme/acme/directory
-	acme_ca_root /etc/caddy/step-ca-root.crt
 	log {
 		output file /config/logs/internal-tls.log
 		format json
@@ -10,8 +8,8 @@
 
 (tls_step_ca) {
 	tls {
-		issuer acme https://step-ca.${INTERNAL_DOMAIN}:${STEP_CA_PORT}/acme/acme/directory
-		trust_pool file /etc/caddy/step-ca-root.crt
+		ca https://step-ca.${INTERNAL_DOMAIN}:${STEP_CA_PORT}/acme/acme/directory
+		ca_root /etc/caddy/step-ca-root.crt
 	}
 }
 

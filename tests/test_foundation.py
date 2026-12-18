@@ -29,7 +29,7 @@ class TestFoundation(unittest.TestCase):
         self.assertIn("reverse_proxy https://internal-tls.${INTERNAL_DOMAIN}:443", main)
         gw = (REPO / "config/internal-tls/Caddyfile.tpl").read_text()
         self.assertIn("reverse_proxy http://vaultwarden:${VAULTWARDEN_PORT}", gw)
-        self.assertIn("acme_ca https://step-ca.${INTERNAL_DOMAIN}", gw)
+        self.assertIn("ca https://step-ca.${INTERNAL_DOMAIN}", gw)
 
     def test_caddy_publishes_configurable_host_ports_only(self):
         text = (REPO / "quadlet/02-ingress/caddy.container").read_text()
@@ -51,7 +51,7 @@ class TestFoundation(unittest.TestCase):
         text = (REPO / "config/caddy/Caddyfile.tpl").read_text()
         self.assertIn("tls_trust_pool", text)
         self.assertIn("tls_server_name", text)
-        self.assertIn("acme_ca https://step-ca.${INTERNAL_DOMAIN}", text)
+        self.assertIn("ca https://step-ca.${INTERNAL_DOMAIN}", text)
 
     def test_caddyfile_contains_internal_acme_and_public_routes_placeholders(self):
         text = (REPO / "config/caddy/Caddyfile.tpl").read_text()

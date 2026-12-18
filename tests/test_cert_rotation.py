@@ -14,8 +14,8 @@ class TestCertRotation(unittest.TestCase):
         caddy = (REPO / "quadlet/02-ingress/caddy.container").read_text()
         caddyfile = (REPO / "config/caddy/Caddyfile.tpl").read_text()
         self.assertNotIn("tls /etc/caddy/server.crt", caddy)
-        self.assertIn("acme_ca", caddyfile)
-        self.assertIn("issuer acme", caddyfile)
+        self.assertIn("ca https://step-ca.${INTERNAL_DOMAIN}", caddyfile)
+        self.assertIn("ca_root /etc/caddy/step-ca-root.crt", caddyfile)
 
     def test_cert_renew_timer_runs_twice_daily_with_jitter_and_no_cron(self):
         timer = (REPO / "host/systemd/arp-homelab-cert-renew.timer").read_text()
