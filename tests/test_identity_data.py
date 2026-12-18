@@ -14,6 +14,11 @@ class TestIdentityData(unittest.TestCase):
         for dep in ("lldap.service", "postgres.service", "step-ca.service"):
             self.assertIn(dep, authelia)
 
+    def test_admin_access_requires_admins_group_and_mfa(self):
+        text = (REPO / "config/authelia/configuration.yml.tpl").read_text()
+        self.assertIn("subject: 'group:admins'", text)
+        self.assertIn("policy: two_factor", text)
+
     def test_authelia_has_oidc_provider_and_ldap_backend_and_no_insecure_ldap_bind(self):
         text = (REPO / "config/authelia/configuration.yml.tpl").read_text()
         self.assertIn("identity_providers:", text)

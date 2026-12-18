@@ -189,6 +189,22 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
   HTTPS nativement.
 - Forgejo : créer la source OIDC en base (`forgejo admin auth add-oauth`) puis
   retirer le `forward_auth` Caddy.
-- Ajouter `HealthCmd=`/`Notify=healthy` aux Quadlets pour rendre le rollback
-  Podman auto-update fiable sur chaque service.
+- Étendre `HealthCmd=`/`Notify=healthy` aux autres Quadlets (déjà fait pour
+  Caddy, PostgreSQL et le site statique) pour rendre le rollback Podman
+  auto-update fiable sur chaque service.
 - Sauvegardes restic/borgmatic + `pg_dump` à planifier.
+
+## Durcissement sécurité complémentaire
+
+- Les secrets référencés par `/run/secrets/...` (Authelia, Forgejo, LavinMQ,
+  Sync-in, CrowdSec) sont créés en Podman secrets par `./install.sh` et montés
+  en lecture seule dans les conteneurs concernés.
+- Les interfaces d'administration passant par Authelia (`technitium`,
+  `wg-easy`, `lldap`, `quadletman`, `lavinmq`, `crowdsec`,
+  `vaultwarden-secrets-api`) exigent `two_factor` **et** l'appartenance au
+  groupe LLDAP `admins` (à créer dans LLDAP).
+- `HealthCmd=` + `Notify=healthy` ajoutés à Caddy, PostgreSQL et Nginx statique
+  pour un rollback Podman auto-update fiable ; à étendre aux autres images
+  selon leurs outils disponibles.
+- Rétention journald limitée par `host/journald/99-arp-homelab.conf`
+  (`SystemMaxUse=1G`, `MaxRetentionSec=1month`).

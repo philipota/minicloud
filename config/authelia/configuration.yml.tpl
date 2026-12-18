@@ -56,6 +56,19 @@ access_control:
   rules:
     - domain: '${PUBLIC_DOMAIN}'
       policy: one_factor
+    # Interfaces d'administration : MFA + groupe admins (à créer dans LLDAP)
+    - domain:
+        - '${TECHNITIUM_DOMAIN}'
+        - 'technitium.${INTERNAL_DOMAIN}'
+        - '${WG_EASY_DOMAIN}'
+        - 'wg-easy.${INTERNAL_DOMAIN}'
+        - 'lldap.${INTERNAL_DOMAIN}'
+        - 'quadletman.${INTERNAL_DOMAIN}'
+        - 'lavinmq.${INTERNAL_DOMAIN}'
+        - 'crowdsec.${INTERNAL_DOMAIN}'
+        - 'vaultwarden-secrets-api.${INTERNAL_DOMAIN}'
+      policy: two_factor
+      subject: 'group:admins'
 
 identity_providers:
   oidc:

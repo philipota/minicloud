@@ -51,6 +51,18 @@ class TestOwnership(unittest.TestCase):
             return SimpleNamespace(returncode=1, stdout="", stderr="")
         self.assertEqual(resolve_userns("docker.io/example/app:1", "app", {}, runner=app_runner, inspect_images=True), "keep-id:uid=1000,gid=1000")
 
+    def test_podman_secrets_mounted_for_services_using_run_secrets(self):
+        for rel in ("quadlet/05-identity/authelia.container", "quadlet/06-messaging/lavinmq.container",
+                    "quadlet/07-applications/forgejo.container", "quadlet/07-applications/sync-in.container",
+                    "quadlet/03-security-detection/crowdsec.container"):
+            self.assertIn("Secret=", (REPO / rel).read_text(), rel)
+        self.assertIn("podman=not dry_run", (REPO / "scripts/bootstrap.py").read_text())
+
+    def test_healthchecks_present_for_auto_update_rollback(self):
+        self.assertIn("HealthCmd=/usr/bin/pg_isready", (REPO / "quadlet/04-data/postgres.container").read_text())
+        self.assertIn("Notify=healthy", (REPO / "quadlet/04-data/postgres.container").read_text())
+        self.assertTrue((REPO / "host/journald/99-arp-homelab.conf").exists())
+
     def test_bootstrap_refuses_root_and_checks_ownership(self):
         src = (REPO / "scripts/bootstrap.py").read_text()
         self.assertIn("os.geteuid() == 0", src)

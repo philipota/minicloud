@@ -62,7 +62,7 @@ def main() -> int:
         apply_host_config(repo, env, dry_run=dry_run)
 
     secrets_dir = Path(env.get("HOMELAB_SECRETS_DIR", "~/.config/arp-homelab/secrets")).expanduser()
-    generate_secrets(secrets_dir, dry_run=dry_run, podman=False)
+    generate_secrets(secrets_dir, dry_run=dry_run, podman=not dry_run and not args.skip_systemd)
 
     config_dir = Path(env.get("HOMELAB_CONFIG_DIR", "~/.config/arp-homelab")).expanduser()
     render_tree(repo / "config", config_dir, env, dry_run=dry_run, secrets_dir=secrets_dir)

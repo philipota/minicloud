@@ -11,6 +11,7 @@ LogDriver=journald
 Network=${HOMELAB_NETWORK}
 NetworkAlias=lavinmq.${INTERNAL_DOMAIN}
 Environment=TZ=Europe/Paris
+Secret=oidc_client_secret_lavinmq,type=mount,target=/run/secrets/oidc_client_secret_lavinmq,mode=0444
 Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
 Environment=PGSSLROOTCERT=/etc/arp-homelab/ca/step-ca-root.crt
 EnvironmentFile=${HOMELAB_CONFIG_DIR}/lavinmq/lavinmq.env

@@ -36,6 +36,9 @@ def apply_host_config(repo: Path, env: dict[str, str], dry_run: bool = True) -> 
 
     run(["sudo", "install", "-m", "0644", str(repo / "host/sysctl/99-arp-homelab.conf"), "/etc/sysctl.d/99-arp-homelab.conf"])
     run(["sudo", "sysctl", "--system"])
+    run(["sudo", "install", "-d", "/etc/systemd/journald.conf.d"])
+    run(["sudo", "install", "-m", "0644", str(repo / "host/journald/99-arp-homelab.conf"), "/etc/systemd/journald.conf.d/99-arp-homelab.conf"])
+    run(["sudo", "systemctl", "restart", "systemd-journald"])
     run(["sudo", "install", "-d", "/etc/ssh/sshd_config.d"])
     run(["sudo", "install", "-m", "0644", str(repo / "host/ssh/99-arp-homelab-pq.conf"), "/etc/ssh/sshd_config.d/99-arp-homelab-pq.conf"])
     host_key = "/etc/ssh/ssh_host_mldsa44_ed25519_key"
