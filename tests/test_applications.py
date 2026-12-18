@@ -145,7 +145,7 @@ class TestApplications(unittest.TestCase):
     def test_wg_easy_uses_native_oidc_authelia(self):
         env = (REPO / "config/wg-easy/wg-easy.env.example").read_text()
         for needle in ("OAUTH_PROVIDERS=oidc", "OAUTH_OIDC_SERVER=https://${AUTHELIA_DOMAIN}",
-                       "OAUTH_OIDC_CLIENT_ID=wg-easy", "OAUTH_OIDC_CLIENT_SECRET=${WG_EASY_OIDC_CLIENT_SECRET}",
+                       "OAUTH_OIDC_CLIENT_ID=wg-easy", "OAUTH_OIDC_CLIENT_SECRET=${wg_easy_oidc_client_secret}",
                        "OAUTH_AUTO_LAUNCH=oidc", "DISABLE_PASSWORD_AUTH=true"):
             self.assertIn(needle, env)
         authelia = (REPO / "config/authelia/configuration.yml.tpl").read_text()

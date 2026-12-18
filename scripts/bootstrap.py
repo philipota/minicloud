@@ -65,7 +65,7 @@ def main() -> int:
     generate_secrets(secrets_dir, dry_run=dry_run, podman=False)
 
     config_dir = Path(env.get("HOMELAB_CONFIG_DIR", "~/.config/arp-homelab")).expanduser()
-    render_tree(repo / "config", config_dir, env, dry_run=dry_run)
+    render_tree(repo / "config", config_dir, env, dry_run=dry_run, secrets_dir=secrets_dir)
 
     bundle = config_dir / "ca" / "step-ca-root.crt"
     if not dry_run:

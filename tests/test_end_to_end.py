@@ -65,6 +65,14 @@ class TestEndToEnd(unittest.TestCase):
         self.assertIn("podman auto-update", ops)
         self.assertIn("git checkout", ops)
 
+    def test_containers_log_to_journald_and_firewalld_restricts_lan_services(self):
+        for p in (REPO / "quadlet").rglob("*.container"):
+            self.assertIn("LogDriver=journald", p.read_text(), p.name)
+        fw = (REPO / "host/firewalld/arp-homelab.sh").read_text()
+        self.assertIn("stop" if False else "LAN_CIDR", fw)
+        self.assertIn("service name=dns accept", fw)
+        self.assertIn("service name=cockpit accept", fw)
+
     def test_docs_have_all_required_mermaid_diagrams(self):
         arch = (REPO / "docs/architecture.md").read_text()
         self.assertGreaterEqual(arch.count("```mermaid"), 10)

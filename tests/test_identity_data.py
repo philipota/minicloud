@@ -90,7 +90,7 @@ class TestIdentityData(unittest.TestCase):
 
     def test_postgres_init_creates_service_users_without_plaintext_passwords(self):
         text = (REPO / "config/postgres/init-db.sh.tpl").read_text()
-        self.assertIn("/run/secrets/", text)
+        self.assertIn("$POSTGRES_", text)
         self.assertNotIn("PASSWORD 'Sup", text)
 
     def test_no_secret_values_in_templates(self):

@@ -7,6 +7,7 @@ After=homelab-net-network.service forgejo.service
 ContainerName=forgejo-runner
 Image=${IMAGE_FORGEJO_RUNNER}
 AutoUpdate=registry
+LogDriver=journald
 Network=${HOMELAB_NETWORK}
 Environment=TZ=Europe/Paris
 Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt

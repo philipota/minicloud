@@ -12,8 +12,11 @@ class TestHostConfig(unittest.TestCase):
 
     def test_firewalld_opens_only_allowed_services(self):
         text = (REPO / "host/firewalld/arp-homelab.sh").read_text()
-        for svc in ("http", "https", "dns", "cockpit"):
+        for svc in ("http", "https"):
             self.assertIn(f"--add-service={svc}", text)
+        self.assertIn("service name=dns accept", text)
+        self.assertIn("service name=cockpit accept", text)
+        self.assertIn("source address=${LAN_CIDR}", text)
         self.assertIn("${VPN_PORT}/udp", text)
         for forbidden in ("5432", "1883", "3000", "9090"):
             self.assertNotIn(forbidden, text)

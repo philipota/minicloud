@@ -7,6 +7,7 @@ After=homelab-net-network.service technitium.service
 ContainerName=step-ca
 Image=${IMAGE_STEP_CA}
 AutoUpdate=registry
+LogDriver=journald
 Network=${HOMELAB_NETWORK}
 NetworkAlias=step-ca.${INTERNAL_DOMAIN}
 Environment=TZ=Europe/Paris

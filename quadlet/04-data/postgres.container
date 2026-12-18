@@ -7,6 +7,7 @@ After=homelab-net-network.service step-ca.service
 ContainerName=postgres
 Image=${IMAGE_POSTGRES}
 AutoUpdate=registry
+LogDriver=journald
 Network=${HOMELAB_NETWORK}
 NetworkAlias=postgres.${INTERNAL_DOMAIN}
 Environment=TZ=Europe/Paris
@@ -14,7 +15,7 @@ Environment=PGDATA=/var/lib/postgresql/data/pgdata
 Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
 Environment=POSTGRES_HOST_AUTH_METHOD=scram-sha-256
 Environment=POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256
-Secret=postgres_admin_password,type=env,target=POSTGRES_PASSWORD
+EnvironmentFile=${HOMELAB_CONFIG_DIR}/postgres/postgres.env
 Volume=${HOMELAB_DATA_DIR}/postgres:/var/lib/postgresql/data:Z
 Volume=${HOMELAB_CONFIG_DIR}/postgres:/etc/postgresql/custom:ro,Z
 Volume=${HOMELAB_DATA_DIR}/certs/postgres:/var/lib/postgresql/certs:Z

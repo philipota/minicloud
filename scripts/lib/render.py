@@ -38,6 +38,12 @@ SECRET_NAMES = [
     "wg_easy_password_hash",
     "wg_easy_oidc_client_secret",
     "technitium_oidc_client_secret",
+    "technitium_admin_password",
+    "forgejo_jwt_secret",
+    "forgejo_secret_key",
+    "forgejo_runner_registration_token",
+    "vwapi_internal_token",
+    "syncin_jwt_secret",
 ]
 
 
@@ -90,34 +96,69 @@ def render_template(text: str, env: dict[str, str]) -> str:
     return PLACEHOLDER_RE.sub(repl, text)
 
 
-def render_file(src: Path, dst: Path, env: dict[str, str], dry_run: bool = False) -> None:
+def render_env_example(text: str, env: dict[str, str], secrets: dict[str, str]) -> str:
+    """Rend un *.env.example en *.env réel (secret depuis fichiers locaux, mode 600)."""
+    def repl(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name in SECRET_NAMES:
+            if name not in secrets:
+                raise ValueError(f"secret local manquant: {name}")
+            return secrets[name]
+        if name not in env:
+            raise ValueError(f"unresolved template variable: {name}")
+        return env[name]
+    return PLACEHOLDER_RE.sub(repl, text)
+
+
+def load_secrets_dir(secrets_dir: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    if secrets_dir.exists():
+        for p in secrets_dir.iterdir():
+            if p.is_file() and p.name in SECRET_NAMES:
+                out[p.name] = p.read_text(encoding="utf-8").strip()
+    return out
+
+
+def render_file(src: Path, dst: Path, env: dict[str, str], dry_run: bool = False, secrets: dict[str, str] | None = None) -> None:
     text = src.read_text(encoding="utf-8")
-    if src.name.endswith(".tpl"):
-        text = render_template(text, env)
+    is_env = src.name.endswith(".env.example")
     if dry_run:
         print(f"[dry-run] render {src} -> {dst}")
         return
+    if is_env:
+        text = render_env_example(text, env, secrets or {})
+        mode = 0o600
+    elif src.name.endswith(".tpl"):
+        text = render_template(text, env)
+        mode = 0o640
+    else:
+        mode = 0o640
     dst.parent.mkdir(parents=True, exist_ok=True)
-    mode = 0o640
     tmp = dst.with_name(dst.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
     os.chmod(tmp, mode)
     os.replace(tmp, dst)
 
 
-def render_tree(source: Path, dest: Path, env: dict[str, str], dry_run: bool = False) -> list[Path]:
+def render_tree(source: Path, dest: Path, env: dict[str, str], dry_run: bool = False, secrets_dir: Path | None = None) -> list[Path]:
     written: list[Path] = []
     if not source.exists():
         raise FileNotFoundError(source)
+    secrets = load_secrets_dir(secrets_dir) if secrets_dir else {}
     for src in sorted(source.rglob("*")):
         if src.is_dir():
             continue
         rel = src.relative_to(source)
         if src.name == "README.md":
             continue
-        name = rel.name[:-4] if rel.name.endswith(".tpl") else rel.name
+        if rel.name.endswith(".tpl"):
+            name = rel.name[:-4]
+        elif rel.name.endswith(".env.example"):
+            name = rel.name[:-len(".example")]
+        else:
+            name = rel.name
         dst = dest / rel.parent / name
-        render_file(src, dst, env, dry_run=dry_run)
+        render_file(src, dst, env, dry_run=dry_run, secrets=secrets)
         written.append(dst)
     return written
 

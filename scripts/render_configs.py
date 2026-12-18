@@ -28,7 +28,8 @@ def main() -> int:
         env_file = repo / ".env.example"
     env = build_env(env_file)
     dest = Path(args.dest or env.get("HOMELAB_CONFIG_DIR", "~/.config/arp-homelab")).expanduser()
-    written = render_tree(repo / args.source, dest, env, dry_run=args.dry_run)
+    secrets_dir = Path(env.get("HOMELAB_SECRETS_DIR", "~/.config/arp-homelab/secrets")).expanduser()
+    written = render_tree(repo / args.source, dest, env, dry_run=args.dry_run, secrets_dir=secrets_dir)
     print(f"{'[dry-run] ' if args.dry_run else ''}{len(written)} fichiers rendus vers {dest}")
     return 0
 
