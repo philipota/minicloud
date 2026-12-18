@@ -11,7 +11,7 @@ DATA_DIR="$(expand_tilde "${HOMELAB_DATA_DIR:-$HOME/.local/share/arp-homelab}")"
 CONFIG_DIR="$(expand_tilde "${HOMELAB_CONFIG_DIR:-$HOME/.config/arp-homelab}")"
 SECRETS_DIR="$(expand_tilde "${HOMELAB_SECRETS_DIR:-$HOME/.config/arp-homelab/secrets}")"
 CA_URL="https://step-ca.${INTERNAL_DOMAIN:-home.lab}:${STEP_CA_PORT:-9000}"
-IMAGE="${IMAGE_STEP_CLI:-smallstep/step-cli:0.31.0}"
+IMAGE="${IMAGE_STEP_CLI:-docker.io/smallstep/step-cli:0.31.0}"
 
 issue_if_missing() {
   local svc="$1" name="$2"

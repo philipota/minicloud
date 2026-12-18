@@ -3,6 +3,8 @@ Description=arp-homelab Gotify notifications (OIDC)
 Requires=homelab-net-network.service postgres.service authelia.service
 After=homelab-net-network.service postgres.service authelia.service
 
+OnFailure=arp-homelab-notify@%n.service
+
 [Container]
 ContainerName=gotify
 Image=${IMAGE_GOTIFY}

@@ -1,0 +1,6 @@
+[Unit]
+Description=arp-homelab failure notification for %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env bash @REPO_DIR@/scripts/notify_failure.sh %i

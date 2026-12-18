@@ -3,6 +3,8 @@ Description=arp-homelab Forgejo Git forge
 Requires=homelab-net-network.service postgres.service authelia.service
 After=homelab-net-network.service postgres.service authelia.service
 
+OnFailure=arp-homelab-notify@%n.service
+
 [Container]
 ContainerName=forgejo
 Image=${IMAGE_FORGEJO}

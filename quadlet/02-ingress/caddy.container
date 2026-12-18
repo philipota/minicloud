@@ -3,6 +3,8 @@ Description=arp-homelab Caddy TLS ingress and reverse proxy
 Requires=homelab-net-network.service technitium.service step-ca.service internal-tls.service
 After=homelab-net-network.service technitium.service step-ca.service internal-tls.service
 
+OnFailure=arp-homelab-notify@%n.service
+
 [Container]
 ContainerName=caddy
 Image=${IMAGE_CADDY}

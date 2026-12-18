@@ -3,6 +3,8 @@ Description=arp-homelab Vaultwarden password manager
 Requires=homelab-net-network.service postgres.service authelia.service
 After=homelab-net-network.service postgres.service authelia.service
 
+OnFailure=arp-homelab-notify@%n.service
+
 [Container]
 ContainerName=vaultwarden
 Image=${IMAGE_VAULTWARDEN}

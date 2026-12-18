@@ -3,6 +3,8 @@ Description=arp-homelab internal TLS terminator (Caddy ACME step-ca)
 Requires=homelab-net-network.service step-ca.service
 After=homelab-net-network.service step-ca.service
 
+OnFailure=arp-homelab-notify@%n.service
+
 [Container]
 ContainerName=internal-tls
 Image=${IMAGE_CADDY}

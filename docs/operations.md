@@ -256,3 +256,12 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
   automatiquement si `restic` est installé sur l'hôte.
 - Restauration : `restic restore latest --target /` (ou cible dédiée) puis
   `install.sh` pour régénérer les unités.
+
+## Alerting (Gotify)
+
+- Copier `host/notify/notify.env.example` vers `/etc/arp-homelab/notify.env`
+  (`0600`) et y placer l'URL Gotify + le chemin du token (`chmod 600`).
+- Chaque Quadlet déclare `OnFailure=arp-homelab-notify@%n.service` ; en cas
+  d'échec d'unité, `scripts/notify_failure.sh` envoie une notification Gotify.
+- `make backup` lance `scripts/backup.sh` (restic + pg_dumpall) ;
+  `make logs` suit le journal (`journalctl -f`).

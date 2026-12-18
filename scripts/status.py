@@ -45,7 +45,7 @@ def collect_status(repo: Path, env: dict[str, str], runner=subprocess.run) -> di
         services[unit] = out if out else ("active" if rc == 0 else "inactive")
 
     timers = {}
-    for unit in ("podman-auto-update.timer", "arp-homelab-cert-renew.timer"):
+    for unit in ("podman-auto-update.timer", "arp-homelab-cert-renew.timer", "arp-homelab-backup.timer"):
         rc, out, _ = _run(["systemctl", "--user", "is-active", unit], runner)
         timers[unit] = out if out else ("active" if rc == 0 else "inactive")
 

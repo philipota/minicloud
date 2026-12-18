@@ -1,7 +1,7 @@
 PYTHON ?= python3
 SHELL := /bin/bash
 
-.PHONY: help check ci scan test validate render secrets-init deploy-dry-run install update check-updates status doctor logs
+.PHONY: help check ci scan test validate render secrets-init deploy-dry-run install update check-updates status doctor logs backup
 
 help:
 	@echo "arp-homelab — commandes :"
@@ -14,6 +14,7 @@ help:
 	@echo "  make status         état des services, timers, données, certificats"
 	@echo "  make doctor         même chose en JSON (diagnostic)"
 	@echo "  make logs           journal utilisateur en direct"
+	@echo "  make backup         sauvegarde restic + pg_dumpall (config /etc/arp-homelab/backup.env)"
 	@echo "  make deploy-dry-run affiche le plan sans modifier l'hôte"
 	@echo "  make validate       valide les Quadlets/configs/docs"
 	@echo "  make render         rend les configs dans HOMELAB_CONFIG_DIR"
@@ -62,3 +63,6 @@ doctor:
 
 logs:
 	journalctl --user -f
+
+backup:
+	./scripts/backup.sh

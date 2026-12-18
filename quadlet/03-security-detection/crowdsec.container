@@ -3,6 +3,8 @@ Description=arp-homelab CrowdSec intrusion detection
 Requires=homelab-net-network.service caddy.service
 After=homelab-net-network.service caddy.service
 
+OnFailure=arp-homelab-notify@%n.service
+
 [Container]
 ContainerName=crowdsec
 Image=${IMAGE_CROWDSEC}

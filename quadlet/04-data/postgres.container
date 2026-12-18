@@ -3,6 +3,8 @@ Description=arp-homelab PostgreSQL 18 (TLS step-ca only)
 Requires=homelab-net-network.service step-ca.service
 After=homelab-net-network.service step-ca.service
 
+OnFailure=arp-homelab-notify@%n.service
+
 [Container]
 ContainerName=postgres
 Image=${IMAGE_POSTGRES}

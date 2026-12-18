@@ -16,7 +16,7 @@ if [[ -f "$DATA_DIR/step-ca/config/ca.json" ]]; then
   exit 0
 fi
 mkdir -p "$DATA_DIR/step-ca" "$CONFIG_DIR/ca"
-podman run --rm   -v "$DATA_DIR/step-ca:/home/step:Z"   -v "$SECRETS_DIR:/secrets:ro,Z"   -e STEPPATH=/home/step   "${IMAGE_STEP_CLI:-smallstep/step-cli:0.31.0}"   step ca init --deployment-type standalone --name arp-homelab     --dns "step-ca.${INTERNAL_DOMAIN:-home.lab}"     --address "0.0.0.0:${STEP_CA_PORT:-9000}"     --provisioner admin     --password-file /secrets/step_ca_password     --provisioner-password-file /secrets/step_ca_provisioner_password
-podman run --rm   -v "$DATA_DIR/step-ca:/home/step:Z"   -v "$SECRETS_DIR:/secrets:ro,Z"   -e STEPPATH=/home/step   "${IMAGE_STEP_CLI:-smallstep/step-cli:0.31.0}"   step ca provisioner add acme --type ACME     --ca-config /home/step/config/ca.json     --password-file /secrets/step_ca_password
-podman run --rm --entrypoint sh   -v "$DATA_DIR/step-ca:/home/step:Z"   "${IMAGE_STEP_CLI:-smallstep/step-cli:0.31.0}"   -c 'cat /home/step/certs/root_ca.crt' > "$CONFIG_DIR/ca/step-ca-root.crt"
+podman run --rm   -v "$DATA_DIR/step-ca:/home/step:Z"   -v "$SECRETS_DIR:/secrets:ro,Z"   -e STEPPATH=/home/step   "${IMAGE_STEP_CLI:-docker.io/smallstep/step-cli:0.31.0}"   step ca init --deployment-type standalone --name arp-homelab     --dns "step-ca.${INTERNAL_DOMAIN:-home.lab}"     --address "0.0.0.0:${STEP_CA_PORT:-9000}"     --provisioner admin     --password-file /secrets/step_ca_password     --provisioner-password-file /secrets/step_ca_provisioner_password
+podman run --rm   -v "$DATA_DIR/step-ca:/home/step:Z"   -v "$SECRETS_DIR:/secrets:ro,Z"   -e STEPPATH=/home/step   "${IMAGE_STEP_CLI:-docker.io/smallstep/step-cli:0.31.0}"   step ca provisioner add acme --type ACME     --ca-config /home/step/config/ca.json     --password-file /secrets/step_ca_password
+podman run --rm --entrypoint sh   -v "$DATA_DIR/step-ca:/home/step:Z"   "${IMAGE_STEP_CLI:-docker.io/smallstep/step-cli:0.31.0}"   -c 'cat /home/step/certs/root_ca.crt' > "$CONFIG_DIR/ca/step-ca-root.crt"
 chmod 0644 "$CONFIG_DIR/ca/step-ca-root.crt"

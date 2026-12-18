@@ -160,7 +160,7 @@ class TestApplications(unittest.TestCase):
 
     def test_wg_easy_has_minimal_capabilities_and_documented_rootless_validation(self):
         text = self._unit("wg-easy.container")
-        self.assertIn("CapAdd=NET_ADMIN", text)
+        self.assertIn("AddCapability=NET_ADMIN", text)
         self.assertNotIn("privileged", text.lower())
 
 

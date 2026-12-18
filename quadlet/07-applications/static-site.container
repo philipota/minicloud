@@ -3,6 +3,8 @@ Description=arp-homelab static site (Nginx)
 Requires=homelab-net-network.service step-ca.service
 After=homelab-net-network.service step-ca.service
 
+OnFailure=arp-homelab-notify@%n.service
+
 [Container]
 ContainerName=static-site
 Image=${IMAGE_NGINX}

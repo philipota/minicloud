@@ -3,6 +3,8 @@ Description=arp-homelab step-ca internal CA and ACME
 Requires=homelab-net-network.service technitium.service
 After=homelab-net-network.service technitium.service
 
+OnFailure=arp-homelab-notify@%n.service
+
 [Container]
 ContainerName=step-ca
 Image=${IMAGE_STEP_CA}

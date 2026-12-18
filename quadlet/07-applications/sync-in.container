@@ -3,6 +3,8 @@ Description=arp-homelab Sync-in file sync
 Requires=homelab-net-network.service postgres.service authelia.service
 After=homelab-net-network.service postgres.service authelia.service
 
+OnFailure=arp-homelab-notify@%n.service
+
 [Container]
 ContainerName=sync-in
 Image=${IMAGE_SYNC_IN}

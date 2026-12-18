@@ -3,6 +3,8 @@ Description=arp-homelab Forgejo Runner (limited CI)
 Requires=homelab-net-network.service forgejo.service
 After=homelab-net-network.service forgejo.service
 
+OnFailure=arp-homelab-notify@%n.service
+
 [Container]
 ContainerName=forgejo-runner
 Image=${IMAGE_FORGEJO_RUNNER}
@@ -16,11 +18,11 @@ EnvironmentFile=${HOMELAB_CONFIG_DIR}/forgejo-runner/forgejo-runner.env
 Volume=${HOMELAB_CONFIG_DIR}/forgejo-runner:/config:ro,Z
 Volume=${HOMELAB_DATA_DIR}/forgejo-runner:/data:Z
 Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
-MemoryMax=${FORGEJO_RUNNER_MEMORY}
-CPUQuota=${FORGEJO_RUNNER_CPU}
 
 [Service]
 Restart=always
+MemoryMax=${FORGEJO_RUNNER_MEMORY}
+CPUQuota=${FORGEJO_RUNNER_CPU}
 
 [Install]
 WantedBy=default.target

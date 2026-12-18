@@ -3,6 +3,8 @@ Description=arp-homelab LLDAP directory
 Requires=homelab-net-network.service postgres.service
 After=homelab-net-network.service postgres.service
 
+OnFailure=arp-homelab-notify@%n.service
+
 [Container]
 ContainerName=lldap
 Image=${IMAGE_LLDAP}

@@ -112,7 +112,7 @@ def renew_certificate(service: str, dry_run: bool = False, runner=subprocess.run
     env = dict(os.environ)
     config_dir = env.get("HOMELAB_CONFIG_DIR", "~/.config/arp-homelab")
     ca_url = env.get("STEP_CA_URL", "https://step-ca.home.lab:9000")
-    image = env.get("IMAGE_STEP_CLI", "smallstep/step-cli:0.31.0")
+    image = env.get("IMAGE_STEP_CLI", "docker.io/smallstep/step-cli:0.31.0")
     cmd = [
         "podman", "run", "--rm",
         "-v", f"{config_dir}:/certs:Z",

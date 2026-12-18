@@ -3,6 +3,8 @@ Description=arp-homelab LavinMQ 2.9+ MQTT/WebSocket broker (OIDC)
 Requires=homelab-net-network.service postgres.service authelia.service
 After=homelab-net-network.service postgres.service authelia.service
 
+OnFailure=arp-homelab-notify@%n.service
+
 [Container]
 ContainerName=lavinmq
 Image=${IMAGE_LAVINMQ}

@@ -3,6 +3,8 @@ Description=arp-homelab Authelia OIDC provider and MFA
 Requires=homelab-net-network.service lldap.service postgres.service step-ca.service
 After=homelab-net-network.service lldap.service postgres.service step-ca.service
 
+OnFailure=arp-homelab-notify@%n.service
+
 [Container]
 ContainerName=authelia
 Image=${IMAGE_AUTHELIA}
