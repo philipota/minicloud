@@ -87,6 +87,34 @@ class TestInstallIntegration(unittest.TestCase):
             self.assertIn("PublishPort=4443:443", (tmp / "quadlet/caddy.container").read_text())
             self.assertEqual(secret.read_text(), secret_before)
 
+    def test_optional_data_network_segmentation_injection(self):
+        from scripts.install_quadlets import install_quadlets
+        from scripts.lib.render import build_env
+        env = build_env(REPO / ".env.example")
+        env["HOMELAB_ENABLE_DATA_NETWORK"] = "true"
+        env["HOMELAB_DATA_NETWORK"] = "homelab-data"
+        with tempfile.TemporaryDirectory() as d:
+            env["HOMELAB_QUADLET_DIR"] = str(Path(d) / "quadlet")
+            env["HOMELAB_SYSTEMD_USER_DIR"] = str(Path(d) / "systemd")
+            env["HOMELAB_CONFIG_DIR"] = str(Path(d) / "config")
+            env["HOMELAB_DATA_DIR"] = str(Path(d) / "data")
+            install_quadlets(REPO, env, dry_run=False, skip_systemd=True, inspect_images=False)
+            forgejo = (Path(d) / "quadlet/forgejo.container").read_text()
+            self.assertIn("Network=homelab-data", forgejo)
+            self.assertNotIn("Network=homelab-net", forgejo)
+            caddy = (Path(d) / "quadlet/caddy.container").read_text()
+            self.assertIn("Network=homelab-net", caddy)
+            self.assertNotIn("Network=homelab-data", caddy)
+            stepca = (Path(d) / "quadlet/step-ca.container").read_text()
+            self.assertIn("Network=homelab-net", stepca)
+            self.assertIn("Network=homelab-data", stepca)
+            self.assertTrue((Path(d) / "quadlet/homelab-data.network").exists())
+
+    def test_healthchecks_present_for_more_services(self):
+        for rel in ("quadlet/02-ingress/internal-tls.container", "quadlet/05-identity/authelia.container", "quadlet/07-applications/forgejo.container"):
+            self.assertIn("HealthCmd=", (REPO / rel).read_text(), rel)
+            self.assertIn("Notify=healthy", (REPO / rel).read_text(), rel)
+
     def test_all_templates_and_quadlets_render_with_alternate_env(self):
         env = build_env(REPO / ".env.example")
         env.update({

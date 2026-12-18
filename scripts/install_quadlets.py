@@ -56,6 +56,14 @@ def install_quadlets(
                     image = line.split("=", 1)[1].strip()
             userns = resolve_userns(image, name, env, inspect_images=inspect_images)
             rendered = inject_userns(rendered, userns)
+            if env.get("HOMELAB_ENABLE_DATA_NETWORK", "false").lower() == "true":
+                edge = env.get("HOMELAB_NETWORK", "homelab-net")
+                data_net = env.get("HOMELAB_DATA_NETWORK", "homelab-data")
+                if name in {"internal-tls", "step-ca"}:
+                    if f"Network={data_net}" not in rendered:
+                        rendered = rendered.replace(f"Network={edge}", f"Network={edge}\nNetwork={data_net}", 1)
+                elif name != "caddy":
+                    rendered = rendered.replace(f"Network={edge}", f"Network={data_net}", 1)
         target = dest / src.name
         if dry_run:
             print(f"[dry-run] quadlet: {src.relative_to(repo)} -> {target}")

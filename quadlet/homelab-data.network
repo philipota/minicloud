@@ -1,0 +1,4 @@
+[Network]
+NetworkName=${HOMELAB_DATA_NETWORK}
+Driver=bridge
+DisableDNS=false

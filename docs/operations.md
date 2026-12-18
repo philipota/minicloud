@@ -265,3 +265,14 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
   d'échec d'unité, `scripts/notify_failure.sh` envoie une notification Gotify.
 - `make backup` lance `scripts/backup.sh` (restic + pg_dumpall) ;
   `make logs` suit le journal (`journalctl -f`).
+
+## Segmentation réseau optionnelle
+
+- `HOMELAB_ENABLE_DATA_NETWORK=false` par défaut (homelab simple, réseau
+  plat `homelab-net`).
+- Passer à `true` + `HOMELAB_DATA_NETWORK=homelab-data` sépare l'edge (Caddy)
+  du reste : Caddy reste sur `homelab-net`, `internal-tls` et `step-ca` sont
+  dual-homed, et toutes les autres applications/données migrent sur
+  `homelab-data` (réseau créé par `quadlet/homelab-data.network`).
+- `cert_bootstrap.sh` utilise alors automatiquement `homelab-data` pour
+  joindre step-ca.
