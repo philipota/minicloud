@@ -34,7 +34,7 @@ flowchart TB
 
             subgraph L2["Couche 2 — Données"]
                 PG["PostgreSQL 18"]
-                LAVINMQ["ActiveMQ Artemis 2.57+<br/>MQTT · WebSocket"]
+                LAVINMQ["ActiveMQ Artemis 2.44+<br/>MQTT · WebSocket"]
             end
 
             subgraph L3["Couche 3 — Applicatif"]
@@ -119,7 +119,7 @@ flowchart LR
 
     subgraph P2["Phase 2 — Données"]
         P["PostgreSQL 18"]
-        M["ActiveMQ Artemis 2.57+"]
+        M["ActiveMQ Artemis 2.44+"]
     end
 
     subgraph P3["Phase 3 — Applicatif"]
@@ -662,7 +662,7 @@ le contrat documenté dans `docs/external-apps.md`.
 | LLDAP | 1 | non | `lldap.home.lab` | 3890 LDAP, 636 LDAPS, 17170 UI | Technitium |
 | Authelia | 1 | `auth.ar-philipot.fr` | `authelia.home.lab` | 9091 | LLDAP, PostgreSQL, Technitium |
 | PostgreSQL 18 | 2 | non | `postgres.home.lab` | 5432 TLS | — |
-| ActiveMQ Artemis 2.57+ | 2 (Sécurité/MQTT) | non | `artemis.home.lab` (console) | 8883 MQTTS, 8884 WSS, 8161 UI | Authelia (OIDC) |
+| ActiveMQ Artemis 2.44+ | 2 (Sécurité/MQTT) | non | `artemis.home.lab` (console) | 8883 MQTTS, 8884 WSS, 8161 UI | Authelia (OIDC) |
 | Forgejo | 3 | `forgejo.ar-philipot.fr` | `forgejo.home.lab` | 3000 TLS | PostgreSQL, Authelia |
 | Forgejo Runner | 3 | non | interne | — | Forgejo |
 | Vaultwarden | 3 | `vault.ar-philipot.fr` | `vault.home.lab` | 80 TLS | PostgreSQL, Authelia |

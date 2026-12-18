@@ -283,7 +283,11 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
   (`ARTEMIS_MQTT_PORT`) et MQTT over WebSocket/TLS `8884`
   (`ARTEMIS_WSS_PORT`), ports ouverts uniquement au `LAN_CIDR` via firewalld.
 - Certificats step-ca émis par `cert_bootstrap.sh` + conversion PKCS12 pour
-  Artemis ; renouvellement via `cert_renew.py`.
+  Artemis ; renouvellement via `cert_renew.py` (régénère aussi `server.p12`).
+- `journal-type NIO` obligatoire en rootless (AIO `io_getevents` interdit par
+  seccomp) ; image épinglée `apache/activemq-artemis:2.44.0` (tag Docker Hub
+  disponible vérifié) ; test runtime réel `test_runtime_artemis.py` valide le
+  démarrage des accepteurs MQTT 8883/8884 et la propriété `app:app`.
 - Cluster prêt dans `config/artemis/broker.xml.tpl` (bloc `cluster-connections`
   commenté pour un second nœud).
 - Console web Hawtio exposée via Caddy/Authelia (`artemis.ar-philipot.fr` et

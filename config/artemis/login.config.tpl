@@ -1,14 +1,15 @@
-// Authentification Artemis : OIDC/JWT Authelia (OIDCLoginModule 2.54+)
-// Les clients MQTT peuvent présenter un JWT Authelia dans le champ password
-// ou utiliser mTLS (certificats step-ca) ; la console web est protégée par
-// Caddy + Authelia forward_auth.
+// Authentification Artemis :
+// - OIDC/JWT Authelia via OIDCLoginModule (tokens JWT en password MQTT / console)
+// - fallback comptes locaux PropertiesLoginModule (admin + utilisateur MQTT applicatif)
 artemis {
-    org.apache.activemq.artemis.spi.core.security.jaas.OIDCLoginModule required
+    org.apache.activemq.artemis.spi.core.security.jaas.OIDCLoginModule sufficient
         provider="https://${AUTHELIA_DOMAIN}"
         audience="artemis"
         caCertificate="/etc/arp-homelab/ca/step-ca-root.crt"
         identityPaths="preferred_username"
         rolesPaths="groups"
-        roleMapping="admins=admin,dns-admins=admin"
-        ;
+        roleMapping="admins=admin,dns-admins=admin";
+    org.apache.activemq.artemis.spi.core.security.jaas.PropertiesLoginModule requisite
+        org.apache.activemq.jaas.properties.user="artemis-users.properties"
+        org.apache.activemq.jaas.properties.role="artemis-roles.properties";
 };

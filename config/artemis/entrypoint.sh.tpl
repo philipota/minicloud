@@ -13,8 +13,7 @@ if [ ! -f "$INSTANCE_DIR/etc/broker.xml" ]; then
     --name artemis \
     --user "$ADMIN_USER" \
     --password "$ARTEMIS_ADMIN_PASSWORD" \
-    --require-login --no-autotune --no-amqp-acceptor --no-stomp-acceptor --no-hornetq-acceptor \
-    --mqtt-acceptor-host 0.0.0.0 --mqtt-acceptor-port 1883 || true
+    --require-login --no-autotune
   mkdir -p "$INSTANCE_DIR/etc"
   sed "s|__ARTEMIS_KEYSTORE_PASSWORD__|$ARTEMIS_KEYSTORE_PASSWORD|g" /config/broker.xml > "$INSTANCE_DIR/etc/broker.xml"
   cp /config/login.config "$INSTANCE_DIR/etc/login.config"
@@ -25,4 +24,4 @@ if [ ! -f "$INSTANCE_DIR/etc/broker.xml" ]; then
     printf 'mqtt=%s\n' "$MQTT_USER" >> "$INSTANCE_DIR/etc/artemis-roles.properties"
   fi
 fi
-exec "$ARTEMIS_HOME/bin/artemis" run --no-autotune
+exec "$INSTANCE_DIR/bin/artemis" run

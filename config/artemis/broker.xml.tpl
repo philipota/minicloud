@@ -5,11 +5,8 @@
   <core xmlns="urn:activemq:core">
     <name>artemis</name>
     <persistence-enabled>true</persistence-enabled>
+    <journal-type>NIO</journal-type>
     <security-enabled>true</security-enabled>
-    <security-manager>
-      <class-name>org.apache.activemq.artemis.spi.core.security.ActiveMQJAASSecurityManager</class-name>
-      <property key="org.apache.activemq.security.SecurityManagerFactory" value="/var/lib/artemis-instance/etc/login.config"/>
-    </security-manager>
     <mqtt-subscription-persistence-enabled>true</mqtt-subscription-persistence-enabled>
     <!-- MQTT 3.1/3.1.1/5.0 + QoS 0/1/2, TLS direct (8883) et WSS (8884) -->
     <acceptors>

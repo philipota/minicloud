@@ -37,7 +37,7 @@ class TestIdentityData(unittest.TestCase):
 
     def test_artemis_mqtt5_qos2_tls_wss_cluster_ready(self):
         env = (REPO / ".env.example").read_text()
-        self.assertIn("apache/activemq-artemis:2.57", env)
+        self.assertIn("apache/activemq-artemis:2.44", env)
         broker = (REPO / "config/artemis/broker.xml.tpl").read_text()
         self.assertIn("protocols=MQTT", broker)
         self.assertIn("sslEnabled=true", broker)
@@ -46,7 +46,9 @@ class TestIdentityData(unittest.TestCase):
         self.assertIn("cluster-connection", broker)
         login = (REPO / "config/artemis/login.config.tpl").read_text()
         self.assertIn("OIDCLoginModule", login)
+        self.assertIn("PropertiesLoginModule", login)
         self.assertIn("https://${AUTHELIA_DOMAIN}", login)
+        self.assertIn("rebuild_artemis_keystore", (REPO / "scripts/cert_renew.py").read_text())
 
     def test_postgres_ssl_enabled_with_step_ca_cert_paths(self):
         pgconf = (REPO / "config/postgres/postgresql.conf.tpl").read_text()

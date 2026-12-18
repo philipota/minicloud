@@ -125,8 +125,25 @@ def renew_certificate(service: str, dry_run: bool = False, runner=subprocess.run
         print(f"[dry-run] renew {service}: step ca renew ...")
         return cmd
     runner(cmd, check=True)
+    if service == "artemis":
+        rebuild_artemis_keystore(config_dir, runner=runner)
     reload_service(service, dry_run=False, runner=runner)
     return cmd
+
+
+def rebuild_artemis_keystore(config_dir: str, runner=subprocess.run) -> None:
+    base = Path(config_dir).expanduser()
+    secret = Path(os.environ.get("HOMELAB_SECRETS_DIR", "~/.config/arp-homelab/secrets")).expanduser() / "artemis_key_password"
+    if not secret.exists():
+        raise FileNotFoundError(secret)
+    runner([
+        "openssl", "pkcs12", "-export", "-name", "artemis",
+        "-in", str(base / "certs/artemis/server.crt"),
+        "-inkey", str(base / "certs/artemis/server.key"),
+        "-out", str(base / "certs/artemis/server.p12"),
+        "-passout", f"file:{secret}",
+    ], check=True)
+    os.chmod(base / "certs/artemis/server.p12", 0o600)
 
 
 def reload_service(service: str, dry_run: bool = False, runner=subprocess.run) -> list[str]:
