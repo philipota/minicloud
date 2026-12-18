@@ -33,8 +33,19 @@ class TestRuntimeQuadlet(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertNotIn("processing encountered some errors", res.stderr)
             services = {s.name for s in out.glob("*.service")}
-            for expected in ("caddy.service", "internal-tls.service", "step-ca.service", "postgres.service", "forgejo.service"):
+            for expected in (
+                "caddy.service", "internal-tls.service", "step-ca.service",
+                "postgres.service", "forgejo.service",
+                "homelab-net-network.service", "homelab-data-network.service",
+            ):
                 self.assertIn(expected, services)
+            # Toute dépendance Requires= vers une unité locale doit exister.
+            for unit_file in list((REPO / "quadlet").rglob("*.container")) + list((REPO / "quadlet").rglob("*.network")):
+                for line in unit_file.read_text().splitlines():
+                    if line.startswith("Requires="):
+                        for dep in line.split("=", 1)[1].split():
+                            if dep.endswith(".service") and "@" not in dep:
+                                self.assertIn(dep, services, f"{unit_file.name}: {dep}")
             # les unités générées doivent être syntaxiquement valides pour systemd
             verify = subprocess.run(
                 ["systemd-analyze", "--user", "verify", *[str(out / f) for f in sorted(services)]],

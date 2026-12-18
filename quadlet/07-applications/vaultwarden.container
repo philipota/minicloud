@@ -19,8 +19,7 @@ Environment=SSO_ENABLED=true
 Environment=SSO_AUTHORITY=https://${AUTHELIA_DOMAIN}
 EnvironmentFile=${HOMELAB_CONFIG_DIR}/vaultwarden/vaultwarden.env
 Volume=${HOMELAB_DATA_DIR}/vaultwarden:/data:Z
-Volume=${HOMELAB_DATA_DIR}/certs/vaultwarden:/certs:Z
-Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
+Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,z
 
 [Service]
 Restart=always

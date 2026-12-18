@@ -5,6 +5,7 @@ After=default.target
 [Service]
 Type=oneshot
 Environment=HOMELAB_REPO=@REPO_DIR@
+EnvironmentFile=-@REPO_DIR@/.env
 ExecStart=/usr/bin/python3 @REPO_DIR@/scripts/cert_renew.py
 TimeoutStartSec=300
 

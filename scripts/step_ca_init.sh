@@ -12,11 +12,36 @@ expand_tilde() { case "$1" in "~") printf '%s\n' "$HOME" ;; "~"/*) printf '%s\n'
 DATA_DIR="$(expand_tilde "${HOMELAB_DATA_DIR:-$HOME/.local/share/arp-homelab}")"
 CONFIG_DIR="$(expand_tilde "${HOMELAB_CONFIG_DIR:-$HOME/.config/arp-homelab}")"
 SECRETS_DIR="$(expand_tilde "${HOMELAB_SECRETS_DIR:-$HOME/.config/arp-homelab/secrets}")"
+IMAGE="${IMAGE_STEP_CLI:-docker.io/smallstep/step-cli:0.31.0}"
+mkdir -p "$DATA_DIR/step-ca" "$CONFIG_DIR/ca"
 if [[ -f "$DATA_DIR/step-ca/config/ca.json" ]]; then
+  install -m 0600 "$SECRETS_DIR/step_ca_password" "$DATA_DIR/step-ca/secrets/password"
   exit 0
 fi
-mkdir -p "$DATA_DIR/step-ca" "$CONFIG_DIR/ca"
-podman run --rm   -v "$DATA_DIR/step-ca:/home/step:Z"   -v "$SECRETS_DIR:/secrets:ro,Z"   -e STEPPATH=/home/step   "${IMAGE_STEP_CLI:-docker.io/smallstep/step-cli:0.31.0}"   step ca init --deployment-type standalone --name arp-homelab     --dns "step-ca.${INTERNAL_DOMAIN:-home.lab}"     --address "0.0.0.0:${STEP_CA_PORT:-9000}"     --provisioner admin     --password-file /secrets/step_ca_password     --provisioner-password-file /secrets/step_ca_provisioner_password
-podman run --rm   -v "$DATA_DIR/step-ca:/home/step:Z"   -v "$SECRETS_DIR:/secrets:ro,Z"   -e STEPPATH=/home/step   "${IMAGE_STEP_CLI:-docker.io/smallstep/step-cli:0.31.0}"   step ca provisioner add acme --type ACME     --ca-config /home/step/config/ca.json     --password-file /secrets/step_ca_password
-podman run --rm --entrypoint sh   -v "$DATA_DIR/step-ca:/home/step:Z"   "${IMAGE_STEP_CLI:-docker.io/smallstep/step-cli:0.31.0}"   -c 'cat /home/step/certs/root_ca.crt' > "$CONFIG_DIR/ca/step-ca-root.crt"
+podman run --rm --user 0 \
+  -v "$DATA_DIR/step-ca:/home/step:z" \
+  -v "$SECRETS_DIR:/secrets:ro,z" \
+  -e STEPPATH=/home/step \
+  "$IMAGE" \
+  step ca init --deployment-type standalone --name arp-homelab \
+    --dns "step-ca.${INTERNAL_DOMAIN:-home.lab}" \
+    --address "0.0.0.0:${STEP_CA_PORT:-9000}" \
+    --provisioner admin \
+    --password-file /secrets/step_ca_password \
+    --provisioner-password-file /secrets/step_ca_provisioner_password
+podman run --rm --user 0 \
+  -v "$DATA_DIR/step-ca:/home/step:z" \
+  -v "$SECRETS_DIR:/secrets:ro,z" \
+  -e STEPPATH=/home/step \
+  "$IMAGE" \
+  step ca provisioner add acme --type ACME \
+    --ca-config /home/step/config/ca.json
+podman run --rm --user 0 --entrypoint sh \
+  -v "$DATA_DIR/step-ca:/home/step:z" \
+  "$IMAGE" \
+  -c 'cat /home/step/certs/root_ca.crt' > "$CONFIG_DIR/ca/step-ca-root.crt"
 chmod 0644 "$CONFIG_DIR/ca/step-ca-root.crt"
+# L'image officielle step-ca démarre avec
+# `step-ca --password-file /home/step/secrets/password /home/step/config/ca.json` :
+# le mot de passe doit donc être présent dans le volume, en 0600.
+install -m 0600 "$SECRETS_DIR/step_ca_password" "$DATA_DIR/step-ca/secrets/password"

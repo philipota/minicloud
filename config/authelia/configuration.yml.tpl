@@ -12,18 +12,13 @@ identity_validation:
     jwt_secret: {{ secret "/run/secrets/authelia_jwt_secret" }}
 
 session:
+  secret: {{ secret "/run/secrets/authelia_session_secret" }}
   name: authelia_session
   expiration: 1h
   inactivity: 5m
   cookies:
     - domain: '${PUBLIC_DOMAIN}'
       authelia_url: 'https://${AUTHELIA_DOMAIN}'
-  redis:
-    host: postgres.${INTERNAL_DOMAIN}
-    port: ${POSTGRES_PORT}
-    tls:
-      certificate_authority: /etc/arp-homelab/ca/step-ca-root.crt
-      server_name: postgres.${INTERNAL_DOMAIN}
 
 storage:
   encryption_key: {{ secret "/run/secrets/authelia_storage_encryption_key" }}
@@ -32,9 +27,7 @@ storage:
     database: authelia
     username: authelia
     password: {{ secret "/run/secrets/postgres_authelia_password" }}
-    ssl:
-      mode: verify-full
-      root_certificate: /etc/arp-homelab/ca/step-ca-root.crt
+    tls:
       server_name: postgres.${INTERNAL_DOMAIN}
 
 authentication_backend:
@@ -44,9 +37,6 @@ authentication_backend:
     base_dn: 'dc=home,dc=lab'
     user: 'uid=admin,ou=people,dc=home,dc=lab'
     password: {{ secret "/run/secrets/authelia_ldap_password" }}
-    tls:
-      certificate_authority: /etc/arp-homelab/ca/step-ca-root.crt
-      server_name: lldap.${INTERNAL_DOMAIN}
 
 access_control:
   default_policy: deny
@@ -77,6 +67,8 @@ identity_providers:
           - policy: 'two_factor'
             subject: 'group:admins'
     hmac_secret: {{ secret "/run/secrets/authelia_oidc_hmac_secret" }}
+    jwks:
+      - key: {{ secret "/run/secrets/authelia_oidc_jwks_key" | mindent 10 "|" | msquote }}
     clients:
       - client_id: forgejo
         client_name: Forgejo
@@ -119,20 +111,6 @@ identity_providers:
           - 'https://${SYNC_DOMAIN}/auth/oidc/callback'
           - 'https://sync.${INTERNAL_DOMAIN}/auth/oidc/callback'
         scopes: [openid, profile, email]
-      - client_id: artemis
-        client_name: ActiveMQ Artemis
-        authorization_policy: 'admins'
-        client_secret: {{ secret "/run/secrets/oidc_client_secret_artemis" }}
-        public: false
-        require_pkce: true
-        pkce_challenge_method: 'S256'
-        redirect_uris:
-          - 'https://${ARTEMIS_DOMAIN}/hawtio/oidc/callback'
-          - 'https://artemis.${INTERNAL_DOMAIN}/hawtio/oidc/callback'
-        scopes: [openid, profile, email, groups]
-        response_types: [code]
-        grant_types: [authorization_code]
-        token_endpoint_auth_method: 'client_secret_post' 
       - client_id: technitium
         client_name: Technitium DNS Server
         authorization_policy: 'admins'
@@ -165,4 +143,4 @@ identity_providers:
 
 notifier:
   filesystem:
-    filename: /config/notification.txt
+    filename: /var/lib/authelia/notification.txt

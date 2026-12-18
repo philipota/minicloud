@@ -1,8 +1,16 @@
+import base64
+import json
 import os
 import shutil
+import socket
+import ssl
+import struct
 import subprocess
 import tempfile
+import time
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from scripts.lib.render import build_env, render_template
@@ -17,17 +25,279 @@ def _ready() -> bool:
     return subprocess.run(["podman", "image", "exists", IMAGE], capture_output=True).returncode == 0
 
 
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _varint(value: int) -> bytes:
+    out = bytearray()
+    while True:
+        byte = value % 128
+        value //= 128
+        if value:
+            byte |= 0x80
+        out.append(byte)
+        if not value:
+            return bytes(out)
+
+
+def _utf8(value: str) -> bytes:
+    raw = value.encode("utf-8")
+    return struct.pack(">H", len(raw)) + raw
+
+
+class _Stream:
+    def __init__(self, sock: socket.socket):
+        self.sock = sock
+        self.buf = bytearray()
+
+    def send(self, data: bytes) -> None:
+        self.sock.sendall(data)
+
+    def read_exact(self, size: int) -> bytes:
+        while len(self.buf) < size:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise ConnectionError("connexion fermée")
+            self.buf.extend(chunk)
+        out = bytes(self.buf[:size])
+        del self.buf[:size]
+        return out
+
+    def read_until(self, marker: bytes) -> bytes:
+        while marker not in self.buf:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise ConnectionError("connexion fermée")
+            self.buf.extend(chunk)
+        idx = self.buf.index(marker) + len(marker)
+        out = bytes(self.buf[:idx])
+        del self.buf[:idx]
+        return out
+
+
+class _WebSocketStream(_Stream):
+    """Client WebSocket binaire minimal (sans dépendance externe)."""
+
+    def __init__(self, sock: socket.socket):
+        super().__init__(sock)
+        self._raw = bytearray()
+
+    def _raw_exact(self, size: int) -> bytes:
+        while len(self._raw) < size:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise ConnectionError("connexion fermée")
+            self._raw.extend(chunk)
+        out = bytes(self._raw[:size])
+        del self._raw[:size]
+        return out
+
+    def handshake(self, host: str) -> None:
+        key = base64.b64encode(os.urandom(16)).decode("ascii")
+        request = (
+            "GET / HTTP/1.1\r\n"
+            f"Host: {host}\r\n"
+            "Upgrade: websocket\r\n"
+            "Connection: Upgrade\r\n"
+            f"Origin: https://{host}\r\n"
+            f"Sec-WebSocket-Key: {key}\r\n"
+            "Sec-WebSocket-Version: 13\r\n"
+            "Sec-WebSocket-Protocol: mqtt\r\n\r\n"
+        )
+        self.sock.sendall(request.encode("ascii"))
+        response = self.read_until(b"\r\n\r\n")
+        if b" 101 " not in response.split(b"\r\n", 1)[0]:
+            raise ConnectionError(f"handshake WebSocket refusé: {response[:120]!r}")
+
+    def send(self, data: bytes) -> None:
+        mask = os.urandom(4)
+        length = len(data)
+        header = bytearray([0x82])
+        if length < 126:
+            header.append(0x80 | length)
+        elif length <= 0xFFFF:
+            header.append(0x80 | 126)
+            header.extend(struct.pack(">H", length))
+        else:
+            header.append(0x80 | 127)
+            header.extend(struct.pack(">Q", length))
+        header.extend(mask)
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+        self.sock.sendall(bytes(header) + masked)
+
+    def _read_frame(self) -> tuple[int, bytes]:
+        first, second = self._raw_exact(2)
+        opcode = first & 0x0F
+        masked = bool(second & 0x80)
+        length = second & 0x7F
+        if length == 126:
+            length = struct.unpack(">H", self._raw_exact(2))[0]
+        elif length == 127:
+            length = struct.unpack(">Q", self._raw_exact(8))[0]
+        mask = self._raw_exact(4) if masked else b""
+        payload = self._raw_exact(length)
+        if masked:
+            payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        if opcode == 0x9:  # ping -> pong
+            self._send_control(0xA, payload)
+            return self._read_frame()
+        if opcode == 0x8:
+            raise ConnectionError("WebSocket fermé par le serveur")
+        return opcode, payload
+
+    def _send_control(self, opcode: int, payload: bytes) -> None:
+        mask = os.urandom(4)
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        self.sock.sendall(bytes([0x80 | opcode, 0x80 | len(payload)]) + mask + masked)
+
+    def _fill(self) -> None:
+        opcode, payload = self._read_frame()
+        if opcode in (0x0, 0x1, 0x2):
+            self.buf.extend(payload)
+
+    def read_exact(self, size: int) -> bytes:
+        while len(self.buf) < size:
+            self._fill()
+        out = bytes(self.buf[:size])
+        del self.buf[:size]
+        return out
+
+
+class _Mqtt5:
+    def __init__(self, port: int, cafile: Path, websockets: bool = False):
+        raw = socket.create_connection(("127.0.0.1", port), timeout=5)
+        ctx = ssl.create_default_context(cafile=str(cafile))
+        ctx.check_hostname = True
+        ctx.verify_mode = ssl.CERT_REQUIRED
+        tls = ctx.wrap_socket(raw, server_hostname="localhost")
+        self.stream: _Stream = _WebSocketStream(tls) if websockets else _Stream(tls)
+        if websockets:
+            self.stream.handshake(f"127.0.0.1:{port}")
+        self._next_id = 1
+
+    def close(self) -> None:
+        try:
+            self.stream.sock.close()
+        except OSError:
+            pass
+
+    def _send_packet(self, packet_type_flags: int, body: bytes) -> None:
+        self.stream.send(bytes([packet_type_flags]) + _varint(len(body)) + body)
+
+    def _read_packet(self) -> tuple[int, int, bytes]:
+        first = self.stream.read_exact(1)[0]
+        multiplier = 1
+        length = 0
+        for _ in range(4):
+            byte = self.stream.read_exact(1)[0]
+            length += (byte & 0x7F) * multiplier
+            if not byte & 0x80:
+                break
+            multiplier *= 128
+        else:
+            raise ValueError("remaining length MQTT invalide")
+        return first >> 4, first & 0x0F, self.stream.read_exact(length)
+
+    def connect(self, username: str, password: str, client_id: str, keepalive: int = 30) -> int:
+        body = (
+            _utf8("MQTT")
+            + bytes([5])  # niveau MQTT 5
+            + bytes([0xC2])  # clean start + username + password
+            + struct.pack(">H", keepalive)
+            + b"\x00"  # properties vides
+            + _utf8(client_id)
+            + _utf8(username)
+            + _utf8(password)
+        )
+        self._send_packet(0x10, body)
+        ptype, _, payload = self._read_packet()
+        if ptype != 2 or len(payload) < 2:
+            raise ConnectionError(f"CONNACK MQTT5 attendu, reçu type={ptype}")
+        return payload[1]
+
+    def subscribe(self, topic: str, qos: int) -> None:
+        packet_id = self._next_id
+        self._next_id += 1
+        body = struct.pack(">H", packet_id) + b"\x00" + _utf8(topic) + bytes([qos])
+        self._send_packet(0x82, body)
+        ptype, _, payload = self._read_packet()
+        if ptype != 9 or len(payload) < 4:
+            raise ConnectionError(f"SUBACK attendu, reçu type={ptype} payload={payload!r}")
+        granted = payload[-1]
+        if granted > qos:
+            raise ConnectionError(f"QoS accordée {granted} > demandée {qos}")
+
+    def _ack(self, packet_type_flags: int, packet_id: int) -> None:
+        # MQTT 5 : packet id + reason code 0 + properties vides
+        self._send_packet(packet_type_flags, struct.pack(">H", packet_id) + b"\x00\x00")
+
+    def publish_and_receive(self, topic: str, payload: bytes, qos: int) -> list[tuple[str, bytes, int]]:
+        packet_id = self._next_id
+        self._next_id += 1
+        body = _utf8(topic)
+        if qos:
+            body += struct.pack(">H", packet_id)
+        body += b"\x00" + payload
+        self._send_packet(0x30 | (qos << 1), body)
+
+        need_puback = qos == 1
+        need_pubrec = qos == 2
+        need_pubcomp = False
+        received: list[tuple[str, bytes, int]] = []
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            if received and not need_puback and not need_pubcomp:
+                break
+            ptype, flags, body = self._read_packet()
+            if ptype == 3:
+                qos_recv = (flags >> 1) & 0x03
+                tlen = struct.unpack(">H", body[:2])[0]
+                msg_topic = body[2:2 + tlen].decode("utf-8")
+                idx = 2 + tlen
+                msg_pid = None
+                if qos_recv:
+                    msg_pid = struct.unpack(">H", body[idx:idx + 2])[0]
+                    idx += 2
+                prop_len = 0
+                shift = 0
+                while True:
+                    byte = body[idx]
+                    idx += 1
+                    prop_len += (byte & 0x7F) << shift
+                    if not byte & 0x80:
+                        break
+                    shift += 7
+                idx += prop_len
+                received.append((msg_topic, body[idx:], qos_recv))
+                if qos_recv == 1 and msg_pid is not None:
+                    self._ack(0x40, msg_pid)
+                elif qos_recv == 2 and msg_pid is not None:
+                    self._ack(0x50, msg_pid)
+            elif ptype == 4 and need_puback:
+                need_puback = False
+            elif ptype == 5 and need_pubrec:
+                need_pubrec = False
+                self.stream.send(bytes([0x62]) + _varint(2) + struct.pack(">H", packet_id))
+                need_pubcomp = True
+            elif ptype == 7 and need_pubcomp:
+                need_pubcomp = False
+            elif ptype == 6:
+                pid = struct.unpack(">H", body[:2])[0]
+                self._ack(0x70, pid)
+        return received
+
+
 @unittest.skipUnless(_ready(), "Podman/image Artemis/openssl indisponible")
 class TestRuntimeArtemis(unittest.TestCase):
-    def test_artemis_starts_with_mqtt_tls_wss_and_app_owned_data(self):
+    def test_artemis_mqtt5_qos2_tls_wss_console_auth_and_app_owned_data(self):
         base = "/tmp/opencode" if Path("/tmp/opencode").exists() else None
         name = f"arp-artemis-test-{os.getpid()}"
         with tempfile.TemporaryDirectory(dir=base) as d:
             tmp = Path(d)
-            config = tmp / "config"
-            certs = tmp / "certs"
-            data = tmp / "data"
-            ca = tmp / "ca"
+            config, certs, data, ca = tmp / "config", tmp / "certs", tmp / "data", tmp / "ca"
             for p in (config, certs, data, ca):
                 p.mkdir()
                 os.chmod(p, 0o700)
@@ -36,28 +306,58 @@ class TestRuntimeArtemis(unittest.TestCase):
                 ("config/artemis/entrypoint.sh.tpl", "entrypoint.sh"),
                 ("config/artemis/broker.xml.tpl", "broker.xml"),
                 ("config/artemis/login.config.tpl", "login.config"),
+                ("config/artemis/jolokia-access.xml.tpl", "jolokia-access.xml"),
             ]:
                 (config / dst).write_text(render_template((REPO / src).read_text(), env))
             os.chmod(config / "entrypoint.sh", 0o750)
-            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-                            "-keyout", str(certs / "server.key"), "-out", str(certs / "server.crt"),
-                            "-subj", "/CN=artemis.home.lab", "-days", "1"], check=True, capture_output=True)
-            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-                            "-keyout", os.devnull, "-out", str(ca / "step-ca-root.crt"),
-                            "-subj", "/CN=test-ca", "-days", "1"], check=True, capture_output=True)
+
+            # CA de test + feuille serveur signée (SAN localhost/127.0.0.1)
+            subprocess.run([
+                "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                "-keyout", str(ca / "ca.key"), "-out", str(ca / "step-ca-root.crt"),
+                "-subj", "/CN=Test step-ca", "-days", "1",
+                "-addext", "basicConstraints=critical,CA:TRUE",
+                "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+            ], check=True, capture_output=True)
+            (tmp / "ext.cnf").write_text(
+                "basicConstraints=CA:FALSE\n"
+                "subjectKeyIdentifier=hash\n"
+                "authorityKeyIdentifier=keyid,issuer\n"
+                "keyUsage=digitalSignature,keyEncipherment\n"
+                "extendedKeyUsage=serverAuth\n"
+                "subjectAltName=DNS:localhost,IP:127.0.0.1\n"
+            )
+            subprocess.run([
+                "openssl", "req", "-newkey", "rsa:2048", "-nodes",
+                "-keyout", str(certs / "server.key"), "-out", str(tmp / "server.csr"),
+                "-subj", "/CN=localhost",
+            ], check=True, capture_output=True)
+            subprocess.run([
+                "openssl", "x509", "-req", "-in", str(tmp / "server.csr"),
+                "-CA", str(ca / "step-ca-root.crt"), "-CAkey", str(ca / "ca.key"),
+                "-CAcreateserial", "-out", str(certs / "server.crt"),
+                "-days", "1", "-extfile", str(tmp / "ext.cnf"),
+            ], check=True, capture_output=True)
             keypass = tmp / "keypass"
             keypass.write_text("testkeystorepass")
             os.chmod(keypass, 0o600)
-            subprocess.run(["openssl", "pkcs12", "-export", "-name", "artemis",
-                            "-in", str(certs / "server.crt"), "-inkey", str(certs / "server.key"),
-                            "-out", str(certs / "server.p12"), "-passout", f"file:{keypass}"],
-                           check=True, capture_output=True)
+            subprocess.run([
+                "openssl", "pkcs12", "-export", "-name", "artemis",
+                "-in", str(certs / "server.crt"), "-inkey", str(certs / "server.key"),
+                "-certfile", str(ca / "step-ca-root.crt"),
+                "-out", str(certs / "server.p12"), "-passout", f"file:{keypass}",
+            ], check=True, capture_output=True)
+
+            port_tls, port_wss, port_console = _free_port(), _free_port(), _free_port()
             cmd = [
-                "timeout", "18", "podman", "run", "--rm", "--name", name, "--network=none",
+                "podman", "run", "-d", "--name", name,
                 "--userns=keep-id:uid=1001,gid=1001",
+                "-p", f"127.0.0.1:{port_tls}:8883",
+                "-p", f"127.0.0.1:{port_wss}:8884",
+                "-p", f"127.0.0.1:{port_console}:8161",
                 "-v", f"{config}:/config:ro,Z", "-v", f"{certs}:/certs:Z",
                 "-v", f"{data}:/var/lib/artemis-instance:Z",
-                "-v", f"{ca / 'step-ca-root.crt'}:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z",
+                "-v", f"{ca / 'step-ca-root.crt'}:/etc/arp-homelab/ca/step-ca-root.crt:ro,z",
                 "-e", "ARTEMIS_INSTANCE_DIR=/var/lib/artemis-instance",
                 "-e", "ARTEMIS_ADMIN_USER=admin", "-e", "ARTEMIS_ADMIN_PASSWORD=testAdminPass123",
                 "-e", "ARTEMIS_KEYSTORE_PASSWORD=testkeystorepass",
@@ -66,16 +366,82 @@ class TestRuntimeArtemis(unittest.TestCase):
             ]
             try:
                 res = subprocess.run(cmd, capture_output=True, text=True)
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                log = ""
+                for _ in range(80):
+                    log = subprocess.run(["podman", "logs", name], capture_output=True, text=True).stdout
+                    if "Console available" in log:
+                        break
+                    time.sleep(0.25)
+                self.assertIn("Started EPOLL Acceptor at 0.0.0.0:8883 for protocols [MQTT]", log)
+                self.assertIn("Started EPOLL Acceptor at 0.0.0.0:8884 for protocols [MQTT]", log)
+                self.assertIn("Server is now active", log)
+                self.assertIn("HTTP Server started at http://0.0.0.0:8161", log)
+
+                broker = data / "etc" / "broker.xml"
+                self.assertTrue(broker.exists())
+                st = broker.stat()
+                self.assertEqual((st.st_uid, st.st_gid), (os.getuid(), os.getgid()))
+
+                # Healthcheck Quadlet (bash /dev/tcp) opérationnel
+                health = subprocess.run(
+                    ["podman", "exec", name, "/bin/bash", "-c",
+                     "exec 3<>/dev/tcp/127.0.0.1/8161"], capture_output=True, text=True,
+                )
+                self.assertEqual(health.returncode, 0, health.stderr)
+
+                # Console web : auth Jolokia requise, bind 0.0.0.0 (via port publié)
+                url = f"http://127.0.0.1:{port_console}/console/jolokia/version"
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(url, timeout=5)
+                self.assertEqual(ctx.exception.code, 403)
+                ctx.exception.close()
+                req = urllib.request.Request(url)
+                auth_blob = base64.b64encode(b"admin:testAdminPass123").decode("ascii")
+                req.add_header("Authorization", f"Basic {auth_blob}")
+                req.add_header("Origin", "https://artemis.home.lab")
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertIn("agent", json.loads(resp.read().decode("utf-8"))["value"])
+                bad_req = urllib.request.Request(url)
+                bad_req.add_header("Authorization", f"Basic {auth_blob}")
+                bad_req.add_header("Origin", "https://evil.example")
+                try:
+                    with urllib.request.urlopen(bad_req, timeout=5) as resp:
+                        bad_body = resp.read().decode("utf-8")
+                except urllib.error.HTTPError as exc:
+                    bad_body = exc.read().decode("utf-8")
+                self.assertNotIn('"value"', bad_body)
+
+                cafile = ca / "step-ca-root.crt"
+
+                def exchange(port: int, *, websockets: bool = False, qos: int = 2,
+                             password: str = "testMqttPass123", protocol_ok: bool = True):
+                    client = _Mqtt5(port, cafile, websockets=websockets)
+                    try:
+                        cid = f"test-{os.getpid()}-{time.time_ns()}"
+                        reason = client.connect("mqtt", password, cid)
+                        if not protocol_ok:
+                            return reason
+                        self.assertEqual(reason, 0)
+                        topic = f"test/{cid}"
+                        client.subscribe(topic, qos)
+                        msgs = client.publish_and_receive(topic, b"stepca-payload", qos)
+                        self.assertEqual(msgs, [(topic, b"stepca-payload", qos)])
+                        return reason
+                    finally:
+                        client.close()
+
+                for qos in (0, 1, 2):
+                    with self.subTest(transport="mqtts", qos=qos):
+                        self.assertEqual(exchange(port_tls, qos=qos), 0)
+                with self.subTest(transport="wss", qos=2):
+                    self.assertEqual(exchange(port_wss, websockets=True, qos=2), 0)
+                with self.subTest(auth="bad-password"):
+                    bad = exchange(port_tls, password="wrong", protocol_ok=False)
+                    self.assertNotEqual(bad, 0)
             finally:
                 subprocess.run(["podman", "rm", "-f", name], capture_output=True)
-            log = res.stdout + res.stderr
-            self.assertIn("Started EPOLL Acceptor at 0.0.0.0:8883 for protocols [MQTT]", log)
-            self.assertIn("Started EPOLL Acceptor at 0.0.0.0:8884 for protocols [MQTT]", log)
-            self.assertIn("Server is now active", log)
-            broker = data / "etc" / "broker.xml"
-            self.assertTrue(broker.exists())
-            st = broker.stat()
-            self.assertEqual((st.st_uid, st.st_gid), (os.getuid(), os.getgid()))
 
 
 if __name__ == "__main__":

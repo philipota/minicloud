@@ -9,7 +9,7 @@
 (tls_step_ca) {
 	tls {
 		ca https://step-ca.${INTERNAL_DOMAIN}:${STEP_CA_PORT}/acme/acme/directory
-		ca_root /etc/caddy/step-ca-root.crt
+		ca_root /etc/arp-homelab/ca/step-ca-root.crt
 	}
 }
 

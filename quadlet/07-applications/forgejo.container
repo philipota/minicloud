@@ -25,8 +25,7 @@ Environment=FORGEJO__server__PROTOCOL=https
 EnvironmentFile=${HOMELAB_CONFIG_DIR}/forgejo/forgejo.env
 Volume=${HOMELAB_CONFIG_DIR}/forgejo:/etc/forgejo:ro,Z
 Volume=${HOMELAB_DATA_DIR}/forgejo:/data:Z
-Volume=${HOMELAB_DATA_DIR}/certs/forgejo:/certs:Z
-Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
+Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,z
 
 [Service]
 Restart=always

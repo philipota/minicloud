@@ -1,15 +1,11 @@
-// Authentification Artemis :
-// - OIDC/JWT Authelia via OIDCLoginModule (tokens JWT en password MQTT / console)
-// - fallback comptes locaux PropertiesLoginModule (admin + utilisateur MQTT applicatif)
-artemis {
-    org.apache.activemq.artemis.spi.core.security.jaas.OIDCLoginModule sufficient
-        provider="https://${AUTHELIA_DOMAIN}"
-        audience="artemis"
-        caCertificate="/etc/arp-homelab/ca/step-ca-root.crt"
-        identityPaths="preferred_username"
-        rolesPaths="groups"
-        roleMapping="admins=admin,dns-admins=admin";
-    org.apache.activemq.artemis.spi.core.security.jaas.PropertiesLoginModule requisite
+// Authentification Artemis 2.44 (image officielle) :
+// - domaine JAAS "activemq" (référencé par bootstrap.xml et Hawtio)
+// - comptes locaux admin + utilisateur MQTT applicatif (PropertiesLoginModule)
+// - OIDC/JWT JAAS (OIDCLoginModule) n'existe qu'à partir d'Artemis 2.54, non
+//   publié dans l'image Docker officielle apache/activemq-artemis:2.44.0 ;
+//   la console est protégée en amont par Caddy + Authelia forward_auth.
+activemq {
+    org.apache.activemq.artemis.spi.core.security.jaas.PropertiesLoginModule required
         org.apache.activemq.jaas.properties.user="artemis-users.properties"
         org.apache.activemq.jaas.properties.role="artemis-roles.properties";
 };

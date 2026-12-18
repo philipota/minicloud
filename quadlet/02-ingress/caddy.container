@@ -22,9 +22,9 @@ PublishPort=${CADDY_HTTPS_PORT}:443
 Environment=TZ=Europe/Paris
 Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
 Volume=${HOMELAB_CONFIG_DIR}/caddy:/etc/caddy:ro,Z
-Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
+Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,z
 Volume=${HOMELAB_DATA_DIR}/caddy/data:/data:Z
-Volume=${HOMELAB_DATA_DIR}/caddy/logs:/config/logs:Z
+Volume=${HOMELAB_DATA_DIR}/caddy/logs:/config/logs:z
 
 [Service]
 Restart=always

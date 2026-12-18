@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Émet les certificats TLS directs (PostgreSQL, LLDAP) via step-ca si absents.
+# Émet les certificats TLS directs (PostgreSQL, LLDAP, Artemis) via step-ca si absents.
 set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="${1:-$REPO_DIR/.env}"
@@ -19,17 +19,34 @@ issue_if_missing() {
   local crt="$CONFIG_DIR/certs/$svc/server.crt" key="$CONFIG_DIR/certs/$svc/server.key"
   if [[ -f "$crt" && -f "$key" ]]; then return 0; fi
   mkdir -p "$CONFIG_DIR/certs/$svc"
-  podman run --rm --network "$NET"     -v "$DATA_DIR/step-ca:/home/step:Z"     -v "$CONFIG_DIR/ca:/ca:ro,Z"     -v "$CONFIG_DIR/certs:/certs:Z"     -v "$SECRETS_DIR:/secrets:ro,Z"     -e STEPPATH=/home/step "$IMAGE"     step ca certificate "$name" "/certs/$svc/server.crt" "/certs/$svc/server.key"       --provisioner admin       --provisioner-password-file /secrets/step_ca_provisioner_password       --ca-url "$CA_URL" --root /ca/step-ca-root.crt
+  podman run --rm --user 0 --network "$NET" \
+    -v "$DATA_DIR/step-ca:/home/step:z" \
+    -v "$CONFIG_DIR/ca:/ca:ro,z" \
+    -v "$CONFIG_DIR/certs:/certs:z" \
+    -v "$SECRETS_DIR:/secrets:ro,z" \
+    -e STEPPATH=/home/step "$IMAGE" \
+    step ca certificate "$name" "/certs/$svc/server.crt" "/certs/$svc/server.key" \
+      --provisioner admin \
+      --provisioner-password-file /secrets/step_ca_provisioner_password \
+      --ca-url "$CA_URL" --root /ca/step-ca-root.crt
   chmod 0600 "$key"
 }
 
 # Attend que step-ca soit prêt (démarrage systemd)
+ready=false
 for _ in $(seq 1 30); do
-  if podman run --rm --network "$NET"     -v "$CONFIG_DIR/ca:/ca:ro,Z" -e STEPPATH=/home/step "$IMAGE"     step ca health --ca-url "$CA_URL" --root /ca/step-ca-root.crt >/dev/null 2>&1; then
+  if podman run --rm --user 0 --network "$NET" \
+    -v "$CONFIG_DIR/ca:/ca:ro,z" -e STEPPATH=/home/step "$IMAGE" \
+    step ca health --ca-url "$CA_URL" --root /ca/step-ca-root.crt >/dev/null 2>&1; then
+    ready=true
     break
   fi
   sleep 2
 done
+if [[ "$ready" != "true" ]]; then
+  echo "ERREUR: step-ca injoignable sur $CA_URL (vérifier step-ca.service et homelab-net)" >&2
+  exit 1
+fi
 
 issue_if_missing postgres "postgres.${INTERNAL_DOMAIN:-home.lab}"
 issue_if_missing lldap "lldap.${INTERNAL_DOMAIN:-home.lab}"

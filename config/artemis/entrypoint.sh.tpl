@@ -13,12 +13,16 @@ if [ ! -f "$INSTANCE_DIR/etc/broker.xml" ]; then
     --name artemis \
     --user "$ADMIN_USER" \
     --password "$ARTEMIS_ADMIN_PASSWORD" \
-    --require-login --no-autotune
+    --require-login --no-autotune \
+    --http-host 0.0.0.0 --http-port 8161
   mkdir -p "$INSTANCE_DIR/etc"
   sed "s|__ARTEMIS_KEYSTORE_PASSWORD__|$ARTEMIS_KEYSTORE_PASSWORD|g" /config/broker.xml > "$INSTANCE_DIR/etc/broker.xml"
   cp /config/login.config "$INSTANCE_DIR/etc/login.config"
+  cp /config/jolokia-access.xml "$INSTANCE_DIR/etc/jolokia-access.xml"
   printf '%s=%s\n' "$ADMIN_USER" "$ARTEMIS_ADMIN_PASSWORD" > "$INSTANCE_DIR/etc/artemis-users.properties"
   printf 'admin=%s\n' "$ADMIN_USER" > "$INSTANCE_DIR/etc/artemis-roles.properties"
+  # Rôle requis par la console Hawtio embarquée (realm JAAS "activemq")
+  printf 'amq=%s\n' "$ADMIN_USER" >> "$INSTANCE_DIR/etc/artemis-roles.properties"
   if [ -n "$ARTEMIS_MQTT_PASSWORD" ]; then
     printf '%s=%s\n' "$MQTT_USER" "$ARTEMIS_MQTT_PASSWORD" >> "$INSTANCE_DIR/etc/artemis-users.properties"
     printf 'mqtt=%s\n' "$MQTT_USER" >> "$INSTANCE_DIR/etc/artemis-roles.properties"

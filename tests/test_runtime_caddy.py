@@ -8,7 +8,7 @@ from pathlib import Path
 from scripts.lib.render import build_env, render_template
 
 REPO = Path(__file__).resolve().parent.parent
-IMAGE = "docker.io/library/caddy:latest"
+IMAGE = "docker.io/library/caddy:2.10"
 
 
 def _ready() -> bool:
@@ -32,8 +32,10 @@ class TestRuntimeCaddy(unittest.TestCase):
                             "-keyout", os.devnull, "-out", str(root), "-subj", "/CN=test", "-days", "1"],
                            check=True, capture_output=True)
             res = subprocess.run(
-                ["podman", "run", "--rm", "--network=none", "-v", f"{tmp}:/etc/caddy:Z", IMAGE,
-                 "caddy", "validate", "--adapter", "caddyfile", "--config", f"/etc/caddy/{dest_name}"],
+                ["podman", "run", "--rm", "--network=none",
+                 "-v", f"{tmp}:/etc/caddy:Z",
+                 "-v", f"{root}:/etc/arp-homelab/ca/step-ca-root.crt:ro,z",
+                 IMAGE, "caddy", "validate", "--adapter", "caddyfile", "--config", f"/etc/caddy/{dest_name}"],
                 capture_output=True, text=True,
             )
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)

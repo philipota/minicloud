@@ -1,9 +1,12 @@
 import os
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 from scripts.lib.render import build_env, render_template
 
@@ -135,6 +138,52 @@ class TestInstallIntegration(unittest.TestCase):
         caddy_unit = render_template((REPO / "quadlet/02-ingress/caddy.container").read_text(), env)
         self.assertIn("PublishPort=8080:80", caddy_unit)
         self.assertIn("PublishPort=8443:443", caddy_unit)
+
+    def test_bootstrap_starts_step_ca_and_issues_certs_before_other_services(self):
+        from scripts import bootstrap as bootstrap_mod
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            env_file = make_env_file(tmp)
+            calls: list = []
+
+            def fake_run(cmd, **kwargs):
+                calls.append(cmd)
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+            def fake_install(repo, env, **kwargs):
+                calls.append(("install_quadlets", kwargs))
+                return []
+
+            with mock.patch.object(bootstrap_mod, "ensure_data_dirs"), \
+                 mock.patch.object(bootstrap_mod, "apply_host_config"), \
+                 mock.patch.object(bootstrap_mod, "generate_secrets"), \
+                 mock.patch.object(bootstrap_mod, "render_tree"), \
+                 mock.patch.object(bootstrap_mod, "install_quadlets", side_effect=fake_install), \
+                 mock.patch.object(bootstrap_mod, "start_installed_services",
+                                   side_effect=lambda repo: calls.append(["start_installed_services", str(repo)])), \
+                 mock.patch.object(bootstrap_mod, "verify_repo", return_value=[]), \
+                 mock.patch.object(bootstrap_mod, "check_data_ownership", return_value=[]), \
+                 mock.patch.object(bootstrap_mod.subprocess, "run", side_effect=fake_run), \
+                 mock.patch.object(sys, "argv", [
+                     "bootstrap.py", "--repo", str(REPO), "--env-file", str(env_file), "--skip-host",
+                 ]):
+                with __import__("contextlib").redirect_stdout(__import__("io").StringIO()):
+                    rc = bootstrap_mod.main()
+            self.assertEqual(rc, 0)
+            install_index = next(i for i, c in enumerate(calls)
+                                 if isinstance(c, tuple) and c[0] == "install_quadlets")
+            self.assertFalse(calls[install_index][1].get("start_units", True))
+            stepca_index = next(i for i, c in enumerate(calls)
+                                if isinstance(c, list) and c[:4] == ["systemctl", "--user", "enable", "--now"]
+                                and c[4] == "step-ca.service")
+            cert_boot_index = next(i for i, c in enumerate(calls)
+                                   if isinstance(c, list) and len(c) >= 2
+                                   and str(c[0]).endswith("bash") and str(c[1]).endswith("cert_bootstrap.sh"))
+            start_index = next(i for i, c in enumerate(calls)
+                               if isinstance(c, list) and c[0] == "start_installed_services")
+            self.assertLess(install_index, stepca_index)
+            self.assertLess(stepca_index, cert_boot_index)
+            self.assertLess(cert_boot_index, start_index)
 
 
 if __name__ == "__main__":

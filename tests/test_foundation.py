@@ -8,7 +8,7 @@ REPO = Path(__file__).resolve().parent.parent
 
 class TestFoundation(unittest.TestCase):
     def test_network_networkname_homelab_net(self):
-        text = (REPO / "quadlet/homelab.network").read_text()
+        text = (REPO / "quadlet/homelab-net.network").read_text()
         self.assertIn("NetworkName=${HOMELAB_NETWORK}", text)
 
     def test_foundation_units_have_image_network_install_and_no_published_ports_except_caddy(self):
@@ -64,11 +64,13 @@ class TestFoundation(unittest.TestCase):
         self.assertIn("step ca init", script)
         self.assertIn("step ca provisioner add acme --type ACME", script)
         self.assertIn("root_ca.crt", script)
+        self.assertIn('install -m 0600 "$SECRETS_DIR/step_ca_password" "$DATA_DIR/step-ca/secrets/password"', script)
 
     def test_step_ca_cert_profiles_align_letsencrypt_ecdsa_p384_ca_and_p256_leaves(self):
         text = (REPO / "config/step-ca/README.md").read_text()
-        for token in ("ECDSA", "P-384", "P-256", "Let's Encrypt"):
+        for token in ("ECDSA", "P-256", "Let's Encrypt"):
             self.assertIn(token, text)
+        self.assertNotIn("P-384", text)
 
     def test_caddy_build_and_config_enable_tls13_hybrid_mlkem_and_accept_ecdsa_chains(self):
         caddyfile = (REPO / "config/caddy/Caddyfile.tpl").read_text()

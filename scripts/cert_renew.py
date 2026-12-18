@@ -20,43 +20,12 @@ RENEW_BEFORE_DAYS = 30
 
 SERVICES = {
     "postgres": {
-        "cert": "~/.config/arp-homelab/certs/postgres/server.crt",
-        "key": "~/.config/arp-homelab/certs/postgres/server.key",
         "reload": ["podman", "exec", "postgres", "psql", "-U", "postgres", "-c", "SELECT pg_reload_conf();"],
     },
-    "forgejo": {
-        "cert": "~/.config/arp-homelab/certs/forgejo/server.crt",
-        "key": "~/.config/arp-homelab/certs/forgejo/server.key",
-        "reload": ["systemctl", "--user", "try-reload-or-restart", "forgejo.service"],
-    },
-    "vaultwarden": {
-        "cert": "~/.config/arp-homelab/certs/vaultwarden/server.crt",
-        "key": "~/.config/arp-homelab/certs/vaultwarden/server.key",
-        "reload": ["systemctl", "--user", "try-reload-or-restart", "vaultwarden.service"],
-    },
-    "authelia": {
-        "cert": "~/.config/arp-homelab/certs/authelia/server.crt",
-        "key": "~/.config/arp-homelab/certs/authelia/server.key",
-        "reload": ["systemctl", "--user", "try-reload-or-restart", "authelia.service"],
-    },
     "lldap": {
-        "cert": "~/.config/arp-homelab/certs/lldap/server.crt",
-        "key": "~/.config/arp-homelab/certs/lldap/server.key",
         "reload": ["systemctl", "--user", "try-reload-or-restart", "lldap.service"],
     },
-    "gotify": {
-        "cert": "~/.config/arp-homelab/certs/gotify/server.crt",
-        "key": "~/.config/arp-homelab/certs/gotify/server.key",
-        "reload": ["systemctl", "--user", "try-reload-or-restart", "gotify.service"],
-    },
-    "sync-in": {
-        "cert": "~/.config/arp-homelab/certs/sync-in/server.crt",
-        "key": "~/.config/arp-homelab/certs/sync-in/server.key",
-        "reload": ["systemctl", "--user", "try-reload-or-restart", "sync-in.service"],
-    },
     "artemis": {
-        "cert": "~/.config/arp-homelab/certs/artemis/server.crt",
-        "key": "~/.config/arp-homelab/certs/artemis/server.key",
         "reload": ["systemctl", "--user", "try-reload-or-restart", "artemis.service"],
     },
 }
@@ -110,12 +79,19 @@ def cert_expiry_timestamps(path: Path) -> tuple[float, float]:
 
 def renew_certificate(service: str, dry_run: bool = False, runner=subprocess.run) -> list[str]:
     env = dict(os.environ)
-    config_dir = env.get("HOMELAB_CONFIG_DIR", "~/.config/arp-homelab")
-    ca_url = env.get("STEP_CA_URL", "https://step-ca.home.lab:9000")
+    config_dir = str(Path(env.get("HOMELAB_CONFIG_DIR", "~/.config/arp-homelab")).expanduser())
+    ca_url = env.get("STEP_CA_URL") or (
+        f"https://step-ca.{env.get('INTERNAL_DOMAIN', 'home.lab')}:{env.get('STEP_CA_PORT', '9000')}"
+    )
     image = env.get("IMAGE_STEP_CLI", "docker.io/smallstep/step-cli:0.31.0")
+    network = env.get("HOMELAB_NETWORK", "homelab-net")
+    if env.get("HOMELAB_ENABLE_DATA_NETWORK", "false").lower() == "true":
+        network = env.get("HOMELAB_DATA_NETWORK", "homelab-data")
     cmd = [
-        "podman", "run", "--rm",
-        "-v", f"{config_dir}:/certs:Z",
+        "podman", "run", "--rm", "--user", "0",
+        "--network", network,
+        "-v", f"{config_dir}/ca:/certs/ca:ro,z",
+        "-v", f"{config_dir}/certs:/certs/certs:z",
         image, "step", "ca", "renew", "--force",
         "--ca-url", ca_url, "--root", "/certs/ca/step-ca-root.crt",
         f"/certs/certs/{service}/server.crt",
@@ -146,6 +122,11 @@ def rebuild_artemis_keystore(config_dir: str, runner=subprocess.run) -> None:
     os.chmod(base / "certs/artemis/server.p12", 0o600)
 
 
+def cert_path(service: str) -> Path:
+    base = Path(os.environ.get("HOMELAB_CONFIG_DIR", "~/.config/arp-homelab")).expanduser()
+    return base / "certs" / service / "server.crt"
+
+
 def reload_service(service: str, dry_run: bool = False, runner=subprocess.run) -> list[str]:
     if service not in SERVICES:
         raise KeyError(service)
@@ -166,8 +147,8 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    for service, spec in SERVICES.items():
-        cert = Path(spec["cert"]).expanduser()
+    for service in SERVICES:
+        cert = cert_path(service)
         if not cert.exists():
             print(f"{service}: cert absent ({cert}), ignoré")
             continue

@@ -31,7 +31,14 @@ def generate_secrets(secrets_dir: Path, dry_run: bool = False, podman: bool = Fa
             os.chmod(path, 0o600)
             continue
         # 64 octets = 512 bits d'entropie CSPRNG (token_urlsafe produit ~86 caractères)
-        value = secrets.token_urlsafe(64)
+        if name == "authelia_oidc_jwks_key":
+            key_proc = subprocess.run(
+                ["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048"],
+                capture_output=True, check=True,
+            )
+            value = key_proc.stdout.decode("utf-8")
+        else:
+            value = secrets.token_urlsafe(64)
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(value, encoding="utf-8")
         os.chmod(tmp, 0o600)

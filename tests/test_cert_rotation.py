@@ -15,7 +15,7 @@ class TestCertRotation(unittest.TestCase):
         caddyfile = (REPO / "config/caddy/Caddyfile.tpl").read_text()
         self.assertNotIn("tls /etc/caddy/server.crt", caddy)
         self.assertIn("ca https://step-ca.${INTERNAL_DOMAIN}", caddyfile)
-        self.assertIn("ca_root /etc/caddy/step-ca-root.crt", caddyfile)
+        self.assertIn("ca_root /etc/arp-homelab/ca/step-ca-root.crt", caddyfile)
 
     def test_cert_renew_timer_runs_twice_daily_with_jitter_and_no_cron(self):
         timer = (REPO / "host/systemd/arp-homelab-cert-renew.timer").read_text()
@@ -74,6 +74,9 @@ class TestCertRotation(unittest.TestCase):
 
     def test_postgres_cert_renewal_triggers_reload(self):
         self.assertIn("pg_reload_conf", " ".join(cert_renew.SERVICES["postgres"]["reload"]))
+        self.assertEqual(set(cert_renew.SERVICES), {"postgres", "lldap", "artemis"})
+        service = (REPO / "host/systemd/arp-homelab-cert-renew.service").read_text()
+        self.assertIn("EnvironmentFile=-@REPO_DIR@/.env", service)
 
     def test_trust_bundle_contains_old_and_new_root_during_overlap_then_switches_atomically(self):
         root_a = "-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----\n"
@@ -101,6 +104,31 @@ class TestCertRotation(unittest.TestCase):
                 text = p.read_text().lower()
                 for bad in forbidden:
                     self.assertNotIn(bad, text, f"{p}: {bad}")
+
+    def test_shared_selinux_mounts_use_shared_label(self):
+        for p in (REPO / "quadlet").rglob("*.container"):
+            for line in p.read_text().splitlines():
+                if not line.startswith("Volume="):
+                    continue
+                if "/ca/step-ca-root.crt:" in line:
+                    self.assertTrue(line.endswith(":ro,z"), f"{p.name}: {line}")
+                if "/caddy/logs:" in line and p.name in ("caddy.container", "crowdsec.container"):
+                    self.assertTrue(line.endswith((":z", ":ro,z")), f"{p.name}: {line}")
+        self.assertIn(":/home/step:z", (REPO / "quadlet/01-security-pki/step-ca.container").read_text())
+        step_init = (REPO / "scripts/step_ca_init.sh").read_text()
+        self.assertIn(":/home/step:z", step_init)
+        self.assertIn(":/secrets:ro,z", step_init)
+        self.assertNotIn(":/home/step:Z", step_init)
+        boot = (REPO / "scripts/cert_bootstrap.sh").read_text()
+        for token in (":/home/step:z", ":/ca:ro,z", ":/certs:z", ":/secrets:ro,z"):
+            self.assertIn(token, boot)
+        self.assertNotIn(":/home/step:Z", boot)
+        self.assertNotIn(":/ca:ro,Z", boot)
+        self.assertNotIn(":/certs:Z", boot)
+        renew = (REPO / "scripts/cert_renew.py").read_text()
+        self.assertIn("/certs/certs:z", renew)
+        self.assertIn("/certs/ca:ro,z", renew)
+        self.assertNotIn(":/certs:Z", renew)
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@ Environment=DNS_SERVER_DOMAIN=${INTERNAL_DOMAIN}
 Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
 Volume=${HOMELAB_DATA_DIR}/technitium:/opt/technitium/dns:Z
 Volume=${HOMELAB_CONFIG_DIR}/technitium:/etc/technitium:ro,Z
-Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
+Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,z
 
 [Service]
 Restart=always

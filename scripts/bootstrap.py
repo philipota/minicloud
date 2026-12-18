@@ -16,14 +16,14 @@ from pathlib import Path
 
 try:
     from .bootstrap_host import apply_host_config
-    from .install_quadlets import install_quadlets
+    from .install_quadlets import install_quadlets, start_installed_services
     from .lib.render import build_env, render_tree
     from .lib.storage import check_data_ownership, ensure_data_dirs
     from .secrets_init import generate_secrets
     from .validate import verify_repo
 except ImportError:  # exécution directe : scripts/bootstrap.py
     from bootstrap_host import apply_host_config
-    from install_quadlets import install_quadlets
+    from install_quadlets import install_quadlets, start_installed_services
     from lib.render import build_env, render_tree
     from lib.storage import check_data_ownership, ensure_data_dirs
     from secrets_init import generate_secrets
@@ -82,11 +82,19 @@ def main() -> int:
         if step_init.exists():
             subprocess.run(["bash", str(step_init), str(env_file)], check=True)
 
-    install_quadlets(repo, env, dry_run=dry_run, skip_systemd=args.skip_systemd, inspect_images=not dry_run and not args.skip_systemd)
+    install_quadlets(
+        repo, env, dry_run=dry_run, skip_systemd=args.skip_systemd,
+        inspect_images=not dry_run and not args.skip_systemd,
+        start_units=False,
+    )
     if not dry_run and not args.skip_systemd:
+        # Démarrer d'abord le réseau et step-ca pour émettre les certificats
+        # directs (PostgreSQL, LLDAP, Artemis) avant de lancer les applications.
+        subprocess.run(["systemctl", "--user", "enable", "--now", "step-ca.service"], check=False)
         cert_boot = repo / "scripts/cert_bootstrap.sh"
         if cert_boot.exists():
             subprocess.run(["bash", str(cert_boot), str(env_file)], check=True)
+        start_installed_services(repo)
 
     errors = verify_repo(repo)
     if errors:

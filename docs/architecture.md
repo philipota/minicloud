@@ -34,7 +34,7 @@ flowchart TB
 
             subgraph L2["Couche 2 — Données"]
                 PG["PostgreSQL 18"]
-                LAVINMQ["ActiveMQ Artemis 2.44+<br/>MQTT · WebSocket"]
+                ARTEMIS["ActiveMQ Artemis 2.44+<br/>MQTT · WebSocket"]
             end
 
             subgraph L3["Couche 3 — Applicatif"]
@@ -69,7 +69,7 @@ flowchart TB
     CADDY -->|"HTTPS · cert step-ca<br/>gotify.home.lab:443"| GOTIFY
     CADDY -->|"HTTPS · cert step-ca<br/>sync.home.lab:443"| SYNCIN
     CADDY -->|"HTTPS · cert step-ca<br/>site.home.lab:443"| STATIC
-    CADDY -->|"HTTPS · cert step-ca<br/>artemis.home.lab:443"| LAVINMQ
+    CADDY -->|"HTTPS · cert step-ca<br/>artemis.home.lab:443"| ARTEMIS
     CADDY -->|"HTTPS · cert step-ca<br/>vpn.home.lab:443"| WGEASY
     CADDY -->|"HTTPS · cert step-ca<br/>quadletman.home.lab:443"| QM
     CADDY -->|"HTTPS · forward_auth<br/>authelia.home.lab:443"| AUTHELIA
@@ -91,8 +91,7 @@ flowchart TB
     SYNCIN --> AUTHELIA
     GOTIFY --> PG
     GOTIFY --> AUTHELIA
-    LAVINMQ --> PG
-    LAVINMQ --> AUTHELIA
+    ARTEMIS -.->|"console protégée par forward_auth"| AUTHELIA
     WGEASY --> AUTHELIA
     QM --> AUTHELIA
 
@@ -215,7 +214,7 @@ flowchart LR
         TECH["technitium"]
         STEP["step-ca"]
         PG["postgres"]
-        LAVINMQ["artemis"]
+        ARTEMIS["artemis"]
         FORGEJO["forgejo"]
         VAULT["vaultwarden"]
         VWAPI["vaultwarden-secrets-api"]
@@ -232,7 +231,7 @@ flowchart LR
     CADDY -->|"HTTPS<br/>gotify.home.lab:443"| GOTIFY
     CADDY -->|"HTTPS<br/>sync.home.lab:443"| SYNCIN
     CADDY -->|"HTTPS<br/>site.home.lab:443"| STATIC
-    CADDY -->|"HTTPS<br/>artemis.home.lab:443"| LAVINMQ
+    CADDY -->|"HTTPS<br/>artemis.home.lab:443"| ARTEMIS
     CADDY -->|"HTTPS<br/>vpn.home.lab:443"| WGEASY
     CADDY -->|"HTTPS<br/>step-ca.home.lab:443"| STEP
     CADDY -->|"HTTPS<br/>crowdsec.home.lab:443"| CROWDSEC
@@ -243,7 +242,6 @@ flowchart LR
     VWAPI -->|"HTTPS<br/>vault.home.lab:443"| VAULT
     SYNCIN -->|"TLS · cert step-ca<br/>postgres.home.lab:5432"| PG
     GOTIFY -->|"TLS · cert step-ca<br/>postgres.home.lab:5432"| PG
-    LAVINMQ -->|"TLS · cert step-ca<br/>postgres.home.lab:5432"| PG
     CADDY -.->|"logs"| CROWDSEC
 ```
 
@@ -251,18 +249,15 @@ Chaque service est un `.container` Quadlet individuel attaché à
 `homelab-net`. Le nom de conteneur/alias réseau est le nom utilisé par
 Caddy et les autres services. Aucun pod n'est utilisé pour la plateforme.
 
-**TLS interne** : chaque composant expose un endpoint HTTPS nommé
-`<service>.home.lab` avec un certificat signé par step-ca. Les services qui
-supportent TLS nativement (Forgejo, Vaultwarden, PostgreSQL, ActiveMQ Artemis,
-LDAPS, Authelia, Caddy, step-ca, …) utilisent directement un certificat
-step-ca monté et renouvelé. Pour les services HTTP-only (par exemple
-certaines UIs d'administration), un sidecar terminateur TLS léger fait
-partie du même service et expose HTTPS vers Caddy ; il relaie vers
-l'application sur la boucle locale du service. Dans les deux cas, Caddy
+**TLS interne** : chaque endpoint `<service>.home.lab` est servi en HTTPS
+avec un certificat signé par step-ca. Les flux qui parlent TLS nativement
+(PostgreSQL, LLDAP/LDAPS, ActiveMQ Artemis MQTTS/WSS, step-ca, Caddy) utilisent
+directement un certificat step-ca monté et renouvelé. Les applications
+HTTP (Forgejo, Vaultwarden, Gotify, Sync-in, etc.) délèguent la terminaison
+TLS au gateway `internal-tls` qui obtient ses certificats par ACME step-ca
+et relaie en HTTP sur `homelab-net` (choix homelab assumé). Caddy principal
 n'utilise que `https://` avec `tls_trust_pool` pointant sur la racine
-step-ca et `tls_server_name = <service>.home.lab`. Les variables
-`INTERNAL_TLS=true` et les noms internes sont centralisés dans les
-templates.
+step-ca et `tls_server_name = <service>.home.lab`.
 
 ## 5. Flux OIDC
 
@@ -410,9 +405,9 @@ flowchart TB
 ```mermaid
 flowchart TB
     subgraph INT["PKI interne — step-ca — profil aligné Let's Encrypt (ECDSA)"]
-        ROOT["Racine ECDSA P-384"]
-        INTER["Intermédiaire ECDSA P-384"]
-        LEAF["Feuille ECDSA P-256<br/>(Caddy interne, services, PostgreSQL, sidecars)"]
+        ROOT["Racine ECDSA P-256<br/>(défaut step-ca validé)"]
+        INTER["Intermédiaire ECDSA P-256"]
+        LEAF["Feuille ECDSA P-256<br/>(Caddy interne, services, PostgreSQL)"]
         ROOT --> INTER --> LEAF
     end
 
@@ -438,17 +433,18 @@ flowchart TB
 
 | Type de certificat | Algorithme | Signature | Durée de vie | Renouvellement |
 |---|---|---|---|---|
-| Racine step-ca (interne) | **ECDSA P-384** | SHA-384 | 5 ans | Automatique avec chevauchement |
-| Intermédiaire step-ca (interne) | **ECDSA P-384** | SHA-384 | 1 an | Automatique avant seuil |
-| Feuilles internes (Caddy `*.home.lab`, services, PostgreSQL, sidecars) | **ECDSA P-256** | SHA-256 | 90 jours | Auto (< 1/3 ou < 30 jours) |
+| Racine step-ca (interne) | **ECDSA P-256** | SHA-256 | 10 ans (défaut step-ca) | Automatique avec chevauchement |
+| Intermédiaire step-ca (interne) | **ECDSA P-256** | SHA-256 | 10 ans (défaut step-ca) | Automatique avant seuil |
+| Feuilles internes (Caddy `*.home.lab`, services, PostgreSQL) | **ECDSA P-256** | SHA-256 | 24 h (défaut step-ca) | Auto (Caddy ACME + timer cert-renew) |
 | Let's Encrypt public | **ECDSA P-256** | ECDSA/SHA-256 | 90 jours | Auto Caddy |
 | SSH host/user/CA | **ssh-mldsa44-ed25519** (OpenSSH >= 10.6) | Composite ML-DSA-44 + Ed25519 | rotation auto | Auto ; KEX **`mlkem768x25519-sha256`** |
 
 Règles cryptographiques :
 
 - Aujourd'hui, les certificats X.509 internes (CA racine, intermédiaire,
-  feuilles) sont **alignés sur le profil Let's Encrypt actuel** : ECDSA
-  P-384 pour la hiérarchie CA, ECDSA P-256 pour les feuilles.
+  feuilles) suivent le profil par défaut validé de step-ca 0.31 : ECDSA
+  P-256 pour la hiérarchie et les feuilles (aligné sur les feuilles ECDSA
+  Let's Encrypt ; bascule PQ préparée).
 - Échange de clés TLS interne : TLS 1.3 privilégié (TLS 1.2 minimum) +
   groupe hybride ML-KEM (`X25519MLKEM768` ou `SecP256r1MLKEM768`) quand
   les deux pairs le supportent.
@@ -503,7 +499,7 @@ flowchart LR
         VAULT["Vaultwarden"]
         SYNC["Sync-in"]
         GOTIFY["Gotify"]
-        LAVINMQ["ActiveMQ Artemis"]
+        ARTEMIS["ActiveMQ Artemis"]
         VWAPI["vaultwarden-secrets-api"]
     end
 
@@ -520,7 +516,6 @@ flowchart LR
     VAULT -->|"TLS · sslmode=verify-full"| PG
     SYNC -->|"TLS · sslmode=verify-full"| PG
     GOTIFY -->|"TLS · sslmode=verify-full"| PG
-    LAVINMQ -->|"TLS · sslmode=verify-full"| PG
     VWAPI -->|"TLS · sslmode=verify-full"| PG
 
     BUNDLE -->|"PGSSLROOTCERT /<br/>SSL_CERT_FILE / trust store"| CLIENTS
@@ -662,7 +657,7 @@ le contrat documenté dans `docs/external-apps.md`.
 | LLDAP | 1 | non | `lldap.home.lab` | 3890 LDAP, 636 LDAPS, 17170 UI | Technitium |
 | Authelia | 1 | `auth.ar-philipot.fr` | `authelia.home.lab` | 9091 | LLDAP, PostgreSQL, Technitium |
 | PostgreSQL 18 | 2 | non | `postgres.home.lab` | 5432 TLS | — |
-| ActiveMQ Artemis 2.44+ | 2 (Sécurité/MQTT) | non | `artemis.home.lab` (console) | 8883 MQTTS, 8884 WSS, 8161 UI | Authelia (OIDC) |
+| ActiveMQ Artemis 2.44+ | 2 (Sécurité/MQTT) | non | `artemis.home.lab` (console) | 8883 MQTTS, 8884 WSS, 8161 UI Interne | Authelia (forward_auth console), comptes MQTT locaux |
 | Forgejo | 3 | `forgejo.ar-philipot.fr` | `forgejo.home.lab` | 3000 TLS | PostgreSQL, Authelia |
 | Forgejo Runner | 3 | non | interne | — | Forgejo |
 | Vaultwarden | 3 | `vault.ar-philipot.fr` | `vault.home.lab` | 80 TLS | PostgreSQL, Authelia |
@@ -684,7 +679,7 @@ publié sur l'hôte en dehors de Caddy, DNS, VPN, SSH et Cockpit.
 |---|---|---|
 | Domaine interne | `INTERNAL_DOMAIN` | `home.lab` |
 | Domaine public | `PUBLIC_DOMAIN` | `ar-philipot.fr` |
-| Sous-domaines publics | `PUBLIC_HOSTS` | `ar-philipot.fr`, `auth`, `vault`, `forgejo`, `gotify`, `sync`, `vpn`, `technitium` |
+| Sous-domaines publics | `PUBLIC_HOSTS` | `ar-philipot.fr`, `auth`, `vault`, `forgejo`, `gotify`, `sync`, `vpn`, `technitium`, `artemis` |
 | Sous-domaines internes | `INTERNAL_HOSTS` | `technitium`, `lldap`, `authelia`, `artemis`, `quadletman`, `step-ca`, `cockpit` |
 | Zone LAN | `LAN_CIDR` | à définir selon l'interface (configurable) |
 | Port HTTP Caddy | `CADDY_HTTP_PORT` | `80` (ou `8000` si NAT box inchangé) |

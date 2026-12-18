@@ -17,8 +17,8 @@ Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
 EnvironmentFile=${HOMELAB_CONFIG_DIR}/crowdsec/crowdsec.env
 Volume=${HOMELAB_CONFIG_DIR}/crowdsec:/etc/crowdsec:ro,Z
 Volume=${HOMELAB_DATA_DIR}/crowdsec:/var/lib/crowdsec/data:Z
-Volume=${HOMELAB_DATA_DIR}/caddy/logs:/config/logs:ro,Z
-Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
+Volume=${HOMELAB_DATA_DIR}/caddy/logs:/config/logs:ro,z
+Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,z
 
 [Service]
 Restart=always

@@ -19,12 +19,27 @@ def ordered_unit_services(repo: Path) -> list[str]:
     """Ordre de démarrage dérivé des blocs numérotés par utilité fonctionnelle."""
     network = sorted((repo / "quadlet").rglob("*.network"), key=lambda p: str(p.relative_to(repo / "quadlet")))
     containers = sorted((repo / "quadlet").rglob("*.container"), key=lambda p: str(p.relative_to(repo / "quadlet")))
-    services = []
+    services: list[str] = []
     for p in network:
-        services.append("homelab-net-network.service")
+        # Podman Quadlet : <stem>.network -> <stem>-network.service
+        name = f"{p.stem}-network.service"
+        if name not in services:
+            services.append(name)
     for p in containers:
         services.append(p.stem + ".service")
     return services
+
+
+def start_installed_services(repo: Path) -> None:
+    """Active/démarre les unités déjà installées, dans l'ordre des couches."""
+    for service in ordered_unit_services(repo):
+        subprocess.run(["systemctl", "--user", "enable", "--now", service], check=False)
+    # Mise à jour d'images + rollback automatique : mécanisme natif Podman.
+    subprocess.run(["systemctl", "--user", "enable", "--now", "podman-auto-update.timer"], check=False)
+    if shutil.which("restic"):
+        subprocess.run(["systemctl", "--user", "enable", "--now", "arp-homelab-backup.timer"], check=False)
+    else:
+        print("restic absent : timer de sauvegarde non activé (voir host/backup/backup.env.example)")
 
 
 def collect_quadlet_sources(repo: Path) -> list[Path]:
@@ -39,6 +54,7 @@ def install_quadlets(
     dry_run: bool = True,
     skip_systemd: bool = False,
     inspect_images: bool | None = None,
+    start_units: bool = True,
 ) -> list[Path]:
     dest = Path(env.get("HOMELAB_QUADLET_DIR", "~/.config/containers/systemd")).expanduser()
     installed: list[Path] = []
@@ -102,14 +118,8 @@ def install_quadlets(
         print("systemd ignoré (--skip-systemd) : fichiers installés uniquement.")
     else:
         subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
-        for service in ordered_unit_services(repo):
-            subprocess.run(["systemctl", "--user", "enable", "--now", service], check=False)
-        # Mise à jour d'images + rollback automatique : mécanisme natif Podman.
-        subprocess.run(["systemctl", "--user", "enable", "--now", "podman-auto-update.timer"], check=False)
-        if shutil.which("restic"):
-            subprocess.run(["systemctl", "--user", "enable", "--now", "arp-homelab-backup.timer"], check=False)
-        else:
-            print("restic absent : timer de sauvegarde non activé (voir host/backup/backup.env.example)")
+        if start_units:
+            start_installed_services(repo)
     return installed
 
 

@@ -135,7 +135,7 @@ tourne que sur les tags `v*`.
   écriture atomique, reload ciblé ; PostgreSQL via `SELECT pg_reload_conf()`.
 - **Racine/intermédiaires** : rotation avec chevauchement et mise à jour
   atomique du bundle de confiance `~/.config/arp-homelab/ca/step-ca-root.crt`.
-- **Profil actuel** : ECDSA P-384 (CA) / P-256 (feuilles), aligné sur
+- **Profil actuel validé** : ECDSA P-256 (CA et feuilles, défaut step-ca 0.31), aligné sur
   Let's Encrypt ; bascule automatique ML-DSA-87 / hybride quand Let's Encrypt
   activera le post-quantique.
 - **SSH** : OpenSSH >= 10.6, KEX `mlkem768x25519-sha256`, signatures
@@ -186,23 +186,25 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
 
 ## Limites connues (à traiter avant bascule réelle)
 
-- `scripts/step_ca_init.sh` initialise step-ca (racine/intermédiaire/ACME) ;
-  l'émission initiale des certificats par service et les sidecars TLS restent
-  à finaliser/valider sur l'hôte.
-- Sidecars terminateurs TLS à déployer pour les applications qui ne parlent pas
-  HTTPS nativement (blocage principal restant).
+- `scripts/step_ca_init.sh` initialise step-ca (racine/intermédiaire/ACME),
+  `cert_bootstrap.sh` émet les certificats directs PostgreSQL/LLDAP/Artemis ;
+  le gateway `internal-tls` termine TLS pour les applications HTTP.
 - Forgejo : créer la source OIDC en base (`forgejo admin auth add-oauth`) puis
   retirer le `forward_auth` Caddy.
-- Étendre `HealthCmd=`/`Notify=healthy` aux autres Quadlets (déjà fait pour
-  Caddy, PostgreSQL et le site statique) pour rendre le rollback Podman
-  auto-update fiable sur chaque service.
-- Sauvegardes restic/borgmatic + `pg_dump` à planifier.
+- ActiveMQ Artemis : pas d'OIDC/JWT JAAS MQTT avec l'image officielle 2.44 ;
+  cluster multi-nœuds non testé (bloc de configuration préparé) ; jolokia
+  restreint aux domaines de la console (Caddy/Authelia en amont).
+- Authelia émet un avertissement de dépréciation pour les secrets clients OIDC
+  en clair (à hasher dans une itération ultérieure).
+- Caddy : le plugin bouncer CrowdSec du Containerfile n'est pas encore câblé
+  dans le Caddyfile (CrowdSec collecte les logs et son UI est interne).
 
 ## Durcissement sécurité complémentaire
 
-- Les secrets référencés par `/run/secrets/...` (Authelia, Forgejo, ActiveMQ Artemis,
-  Sync-in, CrowdSec) sont créés en Podman secrets par `./install.sh` et montés
-  en lecture seule dans les conteneurs concernés.
+- Les secrets référencés par `/run/secrets/...` (Authelia, Forgejo, Sync-in,
+  CrowdSec) sont créés en Podman secrets par `./install.sh` et montés en
+  lecture seule dans les conteneurs concernés. ActiveMQ Artemis reçoit ses
+  identifiants locaux via `artemis.env` (fichier local `0600` hors Git).
 - Les interfaces d'administration passant par Authelia (`technitium`,
   `wg-easy`, `lldap`, `quadletman`, `artemis`, `crowdsec`,
   `vaultwarden-secrets-api`) exigent `two_factor` **et** l'appartenance au
@@ -227,13 +229,15 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
   `~` corrigée) ; `scripts/cert_renew.py` renouvelle réellement via step-cli.
 - Le timer systemd `arp-homelab-cert-renew` pointe vers le chemin réel du
   dépôt/release (`@REPO_DIR@` rendu à l'installation).
-- `make status` couvre maintenant `internal-tls`.
+- `make status` couvre `internal-tls`.
 
 ### Bootstrap runtime complété
 
-- `scripts/cert_bootstrap.sh` (appelé par `./install.sh` après démarrage des
-  unités) émet les certificats TLS directs **PostgreSQL** et **LLDAP/LDAPS**
-  via `step ca certificate` (provisioner admin, clé locale) si absents.
+- `scripts/cert_bootstrap.sh` (appelé par `./install.sh` après démarrage de
+  step-ca et avant le reste des applications) émet les certificats TLS directs
+  **PostgreSQL**, **LLDAP/LDAPS** et **ActiveMQ Artemis** via
+  `step ca certificate` (provisioner admin, clé locale) si absents, et génère
+  le PKCS12 Artemis.
 - Les alias DNS `<service>.home.lab` des UIs HTTP sont portés par le gateway
   `internal-tls` (plus par les conteneurs applicatifs) afin que les challenges
   ACME HTTP-01/TLS-ALPN de step-ca arrivent bien sur `internal-tls` ; les
@@ -242,7 +246,7 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
   `lldap-ui.home.lab` pour éviter le conflit avec LDAP/LDAPS.
 - L'émission/renouvellement des certificats UIs est entièrement déléguée à
   Caddy ACME (gateway `internal-tls`), et les certificats directs
-  PostgreSQL/LLDAP sont renouvelés par `cert_renew.py`.
+  PostgreSQL/LLDAP/Artemis sont renouvelés par `cert_renew.py`.
 
 ## Sauvegardes (restic standard)
 
@@ -277,20 +281,73 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
 - `cert_bootstrap.sh` utilise alors automatiquement `homelab-data` pour
   joindre step-ca.
 
+## Image Caddy
+
+`IMAGE_CADDY=docker.io/library/caddy:2.10` (image officielle épinglée,
+validée en runtime). `containers/caddy/Containerfile` reste fourni pour un
+build local avec le plugin CrowdSec, mais le bouncer n'est pas encore câblé
+dans le Caddyfile ; CrowdSec consomme les logs Caddy et son UI est interne.
+
 ## ActiveMQ Artemis (MQTT5 / TLS / WSS)
 
 - Broker MQTT 3.1/3.1.1/5.0 avec QoS 0/1/2, TLS direct `8883`
   (`ARTEMIS_MQTT_PORT`) et MQTT over WebSocket/TLS `8884`
   (`ARTEMIS_WSS_PORT`), ports ouverts uniquement au `LAN_CIDR` via firewalld.
-- Certificats step-ca émis par `cert_bootstrap.sh` + conversion PKCS12 pour
-  Artemis ; renouvellement via `cert_renew.py` (régénère aussi `server.p12`).
-- `journal-type NIO` obligatoire en rootless (AIO `io_getevents` interdit par
-  seccomp) ; image épinglée `apache/activemq-artemis:2.44.0` (tag Docker Hub
-  disponible vérifié) ; test runtime réel `test_runtime_artemis.py` valide le
-  démarrage des accepteurs MQTT 8883/8884 et la propriété `app:app`.
-- Cluster prêt dans `config/artemis/broker.xml.tpl` (bloc `cluster-connections`
-  commenté pour un second nœud).
-- Console web Hawtio exposée via Caddy/Authelia (`artemis.ar-philipot.fr` et
-  `artemis.home.lab`) ; module OIDC JAAS configuré dans
-  `config/artemis/login.config.tpl` (JWT Authelia pour les clients, en
-  complément de mTLS step-ca).
+- Image épinglée et vérifiée : `docker.io/apache/activemq-artemis:2.44.0`
+  (tag Docker Hub disponible ; l'image officielle n'est pas encore publiée en
+  2.54+/2.57). `journal-type NIO` obligatoire en rootless (AIO
+  `io_getevents` interdit par seccomp).
+- L'entrypoint crée l'instance au premier démarrage avec
+  `--http-host 0.0.0.0 --http-port 8161` (la console doit être joignable par
+  Caddy) puis démarre `artemis run`.
+- Authentification MQTT : `PropertiesLoginModule` (domaine JAAS `activemq`)
+  sur comptes locaux générés dans `artemis-users.properties` /
+  `artemis-roles.properties` (rôles `admin`, `amq` pour Hawtio, `mqtt`).
+  L'image 2.44 ne contient pas `OIDCLoginModule` (ajouté upstream en 2.54) :
+  pas de JWT/OIDC JAAS sur MQTT avec cette image. La console Hawtio est
+  protégée en amont par Caddy + Authelia `forward_auth` (groupe `admins`),
+  et écoute uniquement sur `homelab-net` (port 8161 non publié sur l'hôte).
+- Certificats step-ca émis par `cert_bootstrap.sh` (`artemis.home.lab`) et
+  convertis en PKCS12 `server.p12` (`artemis_key_password`, 0600). Le
+  renouvellement `cert_renew.py` régénère le PKCS12 après le renouvellement
+  step-cli puis recharge `artemis.service`.
+- Cluster prêt dans `config/artemis/broker.xml.tpl` (bloc
+  `cluster-connections` commenté pour un second nœud, connecteurs statiques à
+  compléter).
+- Validation runtime réelle effectuée sur l'hôte Fedora (Podman) :
+  démarrage broker, certificat chaîne step-ca, MQTT5 QoS 0/1/2 sur 8883/TLS
+  et 8884/WSS, rejet mauvais mot de passe, console HTTP protégée, données
+  possédées par `app:app`, renouvellement step-cli + PKCS12. Ces validations
+  sont automatisées par les tests runtime (ignorés si Podman/images absents).
+- Alertes : `OnFailure=arp-homelab-notify@%n.service` (Gotify) et healthcheck
+  `/bin/bash -c 'exec 3<>/dev/tcp/127.0.0.1/8161'` sur le port console.
+
+## Validation runtime des patterns
+
+- step-ca : `scripts/step_ca_init.sh` copie le mot de passe CA dans
+  `step-ca/secrets/password` (attendu par l'image officielle) ; le service
+  démarre, `/health` répond, l'ACME émet les certificats.
+- `cert_bootstrap.sh` émet PostgreSQL/LLDAP/Artemis avec le certificat root
+  step-ca ; les certificats incluent la chaîne intermédiaire.
+- Caddy (`internal-tls` et principal) utilise
+  `/etc/arp-homelab/ca/step-ca-root.crt` (monté par le Quadlet, et non
+  `/etc/caddy/step-ca-root.crt`), obtention ACME step-ca validée.
+- PostgreSQL : `Exec=postgres -c config_file=/etc/postgresql/custom/postgresql.conf`
+  et montage du script d'init dans `/docker-entrypoint-initdb.d` ; `ssl=on`,
+  `hostssl` uniquement, `sslmode=verify-full` validé avec le bundle step-ca,
+  création des rôles/bases vérifiée.
+- LLDAP : `UID=0`/`GID=0` dans le conteneur rootless (le root du namespace
+  correspond à l'utilisateur hôte `app`) pour rester propriétaire `app:app`,
+  lire `server.key` 0600 et exposer LDAPS sur `LLDAP_LDAPS_PORT=636`
+  (`LLDAP_LDAPS_OPTIONS__PORT`). Bind LDAPS `uid=admin,ou=people,...` validé.
+- Authelia : `Entrypoint=/app/authelia` évite le `chown` root de l'entrypoint
+  sur `/config` en lecture seule ; notifier fichiers dans le volume inscriptible
+  `/var/lib/authelia` ; validation config, connexion PostgreSQL TLS, bind LDAP
+  et endpoint OIDC discovery validés en runtime.
+- SELinux : les volumes partagés entre plusieurs conteneurs/scripts
+  (racine step-ca, logs Caddy/CrowdSec, volume step-ca, certs directs)
+  utilisent `:z`/`:ro,z` (label partagé) ; `:Z` sur un volume partagé
+  relabellise et casse l'accès des autres conteneurs.
+- Unités réseau : `quadlet/homelab-net.network` génère
+  `homelab-net-network.service` (aligné sur les `Requires=` et l'ordre de
+  démarrage) ; `homelab-data.network` génère `homelab-data-network.service`.

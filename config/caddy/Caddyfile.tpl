@@ -9,14 +9,14 @@
 (internal_tls) {
 	tls {
 		ca https://step-ca.${INTERNAL_DOMAIN}:${STEP_CA_PORT}/acme/acme/directory
-		ca_root /etc/caddy/step-ca-root.crt
+		ca_root /etc/arp-homelab/ca/step-ca-root.crt
 	}
 }
 
 (upstream) {
 	transport http {
 		tls_server_name {args[0]}
-		tls_trust_pool file /etc/caddy/step-ca-root.crt
+		tls_trust_pool file /etc/arp-homelab/ca/step-ca-root.crt
 	}
 }
 

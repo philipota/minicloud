@@ -23,7 +23,7 @@ Environment=GOTIFY_OIDC_ISSUER=https://${AUTHELIA_DOMAIN}
 Environment=GOTIFY_OIDC_REDIRECTURL=https://${GOTIFY_DOMAIN}/auth/oidc/callback
 EnvironmentFile=${HOMELAB_CONFIG_DIR}/gotify/gotify.env
 Volume=${HOMELAB_DATA_DIR}/gotify:/data:Z
-Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
+Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,z
 
 [Service]
 Restart=always

@@ -17,7 +17,7 @@ Environment=PGSSLROOTCERT=/etc/arp-homelab/ca/step-ca-root.crt
 EnvironmentFile=${HOMELAB_CONFIG_DIR}/forgejo-runner/forgejo-runner.env
 Volume=${HOMELAB_CONFIG_DIR}/forgejo-runner:/config:ro,Z
 Volume=${HOMELAB_DATA_DIR}/forgejo-runner:/data:Z
-Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
+Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,z
 
 [Service]
 Restart=always

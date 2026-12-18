@@ -14,14 +14,16 @@ Network=${HOMELAB_NETWORK}
 NetworkAlias=lldap.${INTERNAL_DOMAIN}
 Environment=TZ=Europe/Paris
 Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
+Environment=UID=0
+Environment=GID=0
 Environment=LLDAP_LDAP_PORT=${LLDAP_LDAP_PORT}
+Environment=LLDAP_LDAPS_OPTIONS__PORT=${LLDAP_LDAPS_PORT}
 Environment=LLDAP_HTTP_PORT=${LLDAP_UI_PORT}
 Environment=LLDAP_LDAP_BASE_DN=dc=home,dc=lab
-Environment=LLDAP_USER_DN=cn=admin,dc=home,dc=lab
 EnvironmentFile=${HOMELAB_CONFIG_DIR}/lldap/lldap.env
 Volume=${HOMELAB_DATA_DIR}/lldap:/data:Z
-Volume=${HOMELAB_CONFIG_DIR}/certs/lldap:/certs:Z
-Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
+Volume=${HOMELAB_CONFIG_DIR}/certs/lldap:/certs:ro,z
+Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,z
 
 [Service]
 Restart=always

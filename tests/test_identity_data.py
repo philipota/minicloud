@@ -33,7 +33,9 @@ class TestIdentityData(unittest.TestCase):
         self.assertIn("oidc:", text)
         self.assertIn("ldaps://lldap.${INTERNAL_DOMAIN}", text)
         self.assertNotIn("'ldap://", text)
-        self.assertIn("verify-full", text)
+        # Authelia v4.39 utilise storage.postgres.tls (schéma TLS moderne) et
+        # non plus l'ancien bloc ssl: mode: verify-full.
+        self.assertIn("tls:\n      server_name: postgres.${INTERNAL_DOMAIN}", text)
 
     def test_artemis_mqtt5_qos2_tls_wss_cluster_ready(self):
         env = (REPO / ".env.example").read_text()
@@ -45,16 +47,42 @@ class TestIdentityData(unittest.TestCase):
         self.assertIn("8884", broker)
         self.assertIn("cluster-connection", broker)
         login = (REPO / "config/artemis/login.config.tpl").read_text()
-        self.assertIn("OIDCLoginModule", login)
-        self.assertIn("PropertiesLoginModule", login)
-        self.assertIn("https://${AUTHELIA_DOMAIN}", login)
+        self.assertIn("activemq {", login)
+        self.assertIn("PropertiesLoginModule required", login)
+        self.assertNotIn("spi.core.security.jaas.OIDCLoginModule", login)
         self.assertIn("rebuild_artemis_keystore", (REPO / "scripts/cert_renew.py").read_text())
+        entry = (REPO / "config/artemis/entrypoint.sh.tpl").read_text()
+        self.assertIn("--http-host 0.0.0.0", entry)
+        self.assertIn("amq=", entry)
+        jolokia = (REPO / "config/artemis/jolokia-access.xml.tpl").read_text()
+        self.assertIn("artemis.${INTERNAL_DOMAIN}", jolokia)
+        self.assertIn("${ARTEMIS_DOMAIN}", jolokia)
+        self.assertIn("<ignore-scheme/>", jolokia)
+        self.assertIn("jolokia-access.xml", entry)
 
     def test_postgres_ssl_enabled_with_step_ca_cert_paths(self):
         pgconf = (REPO / "config/postgres/postgresql.conf.tpl").read_text()
         self.assertIn("ssl = on", pgconf)
         self.assertIn("ssl_cert_file", pgconf)
         self.assertIn("step-ca-root.crt", pgconf)
+        unit = (REPO / "quadlet/04-data/postgres.container").read_text()
+        self.assertIn("Exec=postgres -c config_file=/etc/postgresql/custom/postgresql.conf", unit)
+        self.assertIn("/docker-entrypoint-initdb.d:ro,z", unit)
+
+    def test_lldap_runtime_env_and_caddy_root_paths(self):
+        lldap = (REPO / "quadlet/05-identity/lldap.container").read_text()
+        self.assertIn("Environment=UID=0", lldap)
+        self.assertIn("Environment=GID=0", lldap)
+        self.assertIn("LLDAP_LDAPS_OPTIONS__PORT=${LLDAP_LDAPS_PORT}", lldap)
+        self.assertNotIn("LLDAP_USER_DN", lldap)
+        authelia = (REPO / "quadlet/05-identity/authelia.container").read_text()
+        self.assertIn("Entrypoint=/app/authelia", authelia)
+        self.assertIn("/var/lib/authelia/notification.txt",
+                      (REPO / "config/authelia/configuration.yml.tpl").read_text())
+        for rel in ("config/caddy/Caddyfile.tpl", "config/internal-tls/Caddyfile.tpl"):
+            text = (REPO / rel).read_text()
+            self.assertIn("/etc/arp-homelab/ca/step-ca-root.crt", text)
+            self.assertNotIn("/etc/caddy/step-ca-root.crt", text)
 
     def test_postgres_pg_hba_allows_hostssl_only(self):
         hba = (REPO / "config/postgres/pg_hba.conf.tpl").read_text()
@@ -72,8 +100,12 @@ class TestIdentityData(unittest.TestCase):
         ]
         for rel in files:
             text = (REPO / rel).read_text()
-            self.assertIn("verify-full", text, rel)
-            self.assertIn("step-ca-root.crt", text, rel)
+            if rel == "config/authelia/configuration.yml.tpl":
+                self.assertIn("server_name: postgres.${INTERNAL_DOMAIN}", text)
+                self.assertIn("SSL_CERT_FILE", (REPO / "quadlet/05-identity/authelia.container").read_text())
+            else:
+                self.assertIn("verify-full", text, rel)
+                self.assertIn("step-ca-root.crt", text, rel)
 
     def test_all_layers12_components_mount_shared_step_ca_trust_bundle(self):
         for name in ("lldap.container", "authelia.container", "postgres.container", "artemis.container"):
@@ -82,14 +114,14 @@ class TestIdentityData(unittest.TestCase):
 
     def test_services_expose_internal_tls_endpoints_signed_by_step_ca(self):
         readme = (REPO / "config/step-ca/README.md").read_text()
-        for token in ("ECDSA", "P-384", "P-256"):
+        for token in ("ECDSA", "P-256"):
             self.assertIn(token, readme)
 
     def test_all_internal_cert_profiles_align_letsencrypt_ecdsa(self):
         readme = (REPO / "config/step-ca/README.md").read_text()
         self.assertIn("ECDSA", readme)
-        self.assertIn("P-384", readme)
         self.assertIn("P-256", readme)
+        self.assertNotIn("P-384", readme)
 
     def test_internal_tls_prefers_tls13_with_hybrid_mlkem_kex(self):
         containerfile = (REPO / "containers/caddy/Containerfile").read_text()

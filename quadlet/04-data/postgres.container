@@ -23,10 +23,12 @@ Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
 Environment=POSTGRES_HOST_AUTH_METHOD=scram-sha-256
 Environment=POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256
 EnvironmentFile=${HOMELAB_CONFIG_DIR}/postgres/postgres.env
+Exec=postgres -c config_file=/etc/postgresql/custom/postgresql.conf
 Volume=${HOMELAB_DATA_DIR}/postgres:/var/lib/postgresql/data:Z
-Volume=${HOMELAB_CONFIG_DIR}/postgres:/etc/postgresql/custom:ro,Z
-Volume=${HOMELAB_CONFIG_DIR}/certs/postgres:/var/lib/postgresql/certs:Z
-Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
+Volume=${HOMELAB_CONFIG_DIR}/postgres:/etc/postgresql/custom:ro,z
+Volume=${HOMELAB_CONFIG_DIR}/postgres:/docker-entrypoint-initdb.d:ro,z
+Volume=${HOMELAB_CONFIG_DIR}/certs/postgres:/var/lib/postgresql/certs:ro,z
+Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,z
 
 [Service]
 Restart=always

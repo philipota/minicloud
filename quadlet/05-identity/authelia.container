@@ -7,6 +7,8 @@ OnFailure=arp-homelab-notify@%n.service
 
 [Container]
 ContainerName=authelia
+# Évite le chown root de l'entrypoint sur /config monté en lecture seule
+Entrypoint=/app/authelia
 Image=${IMAGE_AUTHELIA}
 AutoUpdate=registry
 HealthCmd=wget -q -O /dev/null http://127.0.0.1:${AUTHELIA_PORT}/api/health
@@ -21,12 +23,13 @@ Secret=authelia_jwt_secret,type=mount,target=/run/secrets/authelia_jwt_secret,mo
 Secret=authelia_storage_encryption_key,type=mount,target=/run/secrets/authelia_storage_encryption_key,mode=0444
 Secret=authelia_oidc_hmac_secret,type=mount,target=/run/secrets/authelia_oidc_hmac_secret,mode=0444
 Secret=authelia_ldap_password,type=mount,target=/run/secrets/authelia_ldap_password,mode=0444
+Secret=authelia_session_secret,type=mount,target=/run/secrets/authelia_session_secret,mode=0444
+Secret=authelia_oidc_jwks_key,type=mount,target=/run/secrets/authelia_oidc_jwks_key,mode=0444
 Secret=postgres_authelia_password,type=mount,target=/run/secrets/postgres_authelia_password,mode=0444
 Secret=oidc_client_secret_forgejo,type=mount,target=/run/secrets/oidc_client_secret_forgejo,mode=0444
 Secret=oidc_client_secret_vaultwarden,type=mount,target=/run/secrets/oidc_client_secret_vaultwarden,mode=0444
 Secret=oidc_client_secret_gotify,type=mount,target=/run/secrets/oidc_client_secret_gotify,mode=0444
 Secret=oidc_client_secret_syncin,type=mount,target=/run/secrets/oidc_client_secret_syncin,mode=0444
-Secret=oidc_client_secret_artemis,type=mount,target=/run/secrets/oidc_client_secret_artemis,mode=0444
 Secret=technitium_oidc_client_secret,type=mount,target=/run/secrets/technitium_oidc_client_secret,mode=0444
 Secret=wg_easy_oidc_client_secret,type=mount,target=/run/secrets/wg_easy_oidc_client_secret,mode=0444
 Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
@@ -34,7 +37,7 @@ Environment=X_AUTHELIA_CONFIG_FILTERS=template
 EnvironmentFile=${HOMELAB_CONFIG_DIR}/authelia/authelia.env
 Volume=${HOMELAB_CONFIG_DIR}/authelia:/config:ro,Z
 Volume=${HOMELAB_DATA_DIR}/authelia:/var/lib/authelia:Z
-Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
+Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,z
 
 [Service]
 Restart=always

@@ -14,14 +14,16 @@
    le N100 ; confirmer `https://auth.ar-philipot.fr`, `vpn.ar-philipot.fr`, etc.
 3. **Certificats** : s'assurer que `step_ca_init.sh`/`cert_bootstrap.sh` ont
    généré la racine (`~/.config/arp-homelab/ca/step-ca-root.crt`) et les
-   certificats PostgreSQL/LLDAP (`make status`).
+   certificats PostgreSQL/LLDAP/Artemis (`make status`).
 4. **Coupure de l'ancienne stack** : arrêter les conteneurs/scripts cron
    existants **après** validation de la nouvelle stack (les ports 53/80/443
    et le NAT box `80→8000`/`443→4430` restent compatibles avec Caddy).
 5. **Bascule** : `git tag v<date> && git push` ; `./install.sh` ; vérifier
    `make status`, `make check-health`.
-6. **Validation OIDC** : login MFA sur chaque application, admin sur
-   technitium/wg-easy/ActiveMQ Artemis via groupe `admins`.
+6. **Validation OIDC/Authelia** : login MFA sur chaque application, admin
+   sur technitium/wg-easy et accès console ActiveMQ Artemis via groupe `admins`
+   (forward_auth) ; tester les clients MQTT5 QoS2 sur 8883/8884 avec les
+   comptes locaux `artemis.env`.
 7. **Rollback** : `git checkout <tag> && ./install.sh` (config) ;
    `podman auto-update` gère le rollback d'images (healthchecks requis).
 
