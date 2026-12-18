@@ -6,7 +6,7 @@ construite from scratch dans une approche platform/infra.
 - Architecture et schémas Mermaid : [`docs/architecture.md`](docs/architecture.md)
 - Design : [`docs/superpowers/specs/2026-12-17-arp-homelab-platform-design.md`](docs/superpowers/specs/2026-12-17-arp-homelab-platform-design.md)
 - Plan : [`docs/superpowers/plans/2026-12-17-arp-homelab-platform.md`](docs/superpowers/plans/2026-12-17-arp-homelab-platform.md)
-- Exploitation : [`docs/operations.md`](docs/operations.md)
+- Exploitation : [`docs/operations.md`](docs/operations.md) et [`docs/runbook-cutover.md`](docs/runbook-cutover.md)
 - Applications externes : [`docs/external-apps.md`](docs/external-apps.md)
 
 ## Installation / mise à jour en une commande
