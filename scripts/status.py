@@ -18,7 +18,7 @@ except ImportError:
 
 UNITS = [
     "technitium.service", "step-ca.service", "internal-tls.service", "caddy.service", "crowdsec.service",
-    "postgres.service", "lldap.service", "authelia.service", "lavinmq.service",
+    "postgres.service", "lldap.service", "authelia.service", "artemis.service",
     "forgejo.service", "forgejo-runner.service", "vaultwarden.service",
     "vaultwarden-secrets-api.service", "wg-easy.service", "sync-in.service",
     "gotify.service", "static-site.service",

@@ -39,7 +39,7 @@ l'ancien déploiement**.
 - Inclure **tous les composants tiers** de l'architecture cible :
   - Couche 0 : Technitium DNS, Caddy (avec bouncer CrowdSec) ;
   - Couche 1 : LLDAP, Authelia ;
-  - Couche 2 : PostgreSQL 18, LavinMQ 2.9+ ;
+  - Couche 2 : PostgreSQL 18, ActiveMQ Artemis 2.57+ ;
   - Couche 3 : Forgejo + Forgejo Runner (limité), Vaultwarden,
     vaultwarden-secrets-api, wg-easy, Sync-in, Gotify, site statique Nginx,
     quadletman ;
@@ -146,7 +146,7 @@ l'ancien déploiement**.
   et montés dans les conteneurs concernés ; la racine publique step-ca est
   distribuée à Caddy et aux clients LAN.
 - **PostgreSQL toujours en TLS** : toutes les connexions à PostgreSQL
-  (Authelia, Forgejo, Vaultwarden, Sync-in, Gotify, LavinMQ,
+  (Authelia, Forgejo, Vaultwarden, Sync-in, Gotify, ActiveMQ Artemis,
   vaultwarden-secrets-api et tout futur composant) utilisent TLS avec un
   certificat serveur signé par step-ca, `sslmode=verify-full`, validation
   de l'hôte et de la chaîne avec la racine step-ca montée dans chaque
@@ -259,7 +259,7 @@ Playbooks pour déployer fichiers, Quadlet, secrets et vérifier l'hôte.
 | 1 | LLDAP | Annuaire utilisateurs + UI admin | Quadlet manuel |
 | 1 | Authelia | Fournisseur OIDC unifié, SSO, MFA, `forward_auth` | Quadlet manuel |
 | 2 | PostgreSQL 18 | Base partagée (Authelia, Forgejo, Vaultwarden, Sync-in, etc.) | Quadlet manuel |
-| 2 | LavinMQ 2.9+ | Broker MQTT + WebSocket, OIDC, `load_definitions` | Quadlet manuel |
+| 2 | ActiveMQ Artemis 2.57+ | Broker MQTT + WebSocket, OIDC, `load_definitions` | Quadlet manuel |
 | 3 | quadletman | UI/outil de gestion des applications externes en compartiments | Service hôte (exception hors rootless utilisateur) ou Quadlet selon faisabilité ; voir §6.5 |
 | 3 | Forgejo | Forge Git | Quadlet manuel |
 | 3 | Forgejo Runner | CI/CD limité (`MemoryMax=512M`, `CPUQuota=100%`, capacité 1) | Quadlet manuel |
@@ -290,7 +290,7 @@ ne figurent pas dans la plateforme.
   Authelia → PostgreSQL (sessions).
 - Services → Technitium DNS pour la résolution interne.
 - Services → PostgreSQL (bases dédiées utilisateurs dédiés).
-- Services → LavinMQ (MQTT/WS) et Gotify (notifications).
+- Services → ActiveMQ Artemis (MQTT/WS) et Gotify (notifications).
 - Applications → Vaultwarden / vaultwarden-secrets-api pour les secrets
   applicatifs (clé API à scope par application).
 - Caddy → logs → CrowdSec (détection) → bouncer Caddy (décisions).
@@ -412,7 +412,7 @@ arp-homelab/
 │   │   ├── lldap.container
 │   │   └── authelia.container
 │   ├── 06-messaging/
-│   │   └── lavinmq.container
+│   │   └── artemis.container
 │   └── 07-applications/
 │       ├── forgejo.container
 │       ├── forgejo-runner.container
@@ -429,7 +429,7 @@ arp-homelab/
 │   ├── technitium/
 │   ├── step-ca/
 │   ├── postgres/
-│   ├── lavinmq/
+│   ├── artemis/
 │   ├── forgejo/
 │   ├── forgejo-runner/
 │   ├── vaultwarden/
@@ -505,9 +505,9 @@ jamais de secret dans le dépôt ni dans les logs.
 - Tous les composants montent le bundle de confiance step-ca et valident
   les certificats internes contre cette racine.
 - Authelia fournit OIDC et/ou `forward_auth` aux applications ;
-  Forgejo/Vaultwarden/Gotify/LavinMQ/etc. sont configurés en OIDC ou
+  Forgejo/Vaultwarden/Gotify/ActiveMQ Artemis/etc. sont configurés en OIDC ou
   `forward_auth` selon leurs capacités.
-- PostgreSQL et LavinMQ sont opérationnels avec des bases/identifiants
+- PostgreSQL et ActiveMQ Artemis sont opérationnels avec des bases/identifiants
   dédiés par service ; le runner Forgejo est limité en mémoire/CPU.
 - CrowdSec lit les logs Caddy et le bouncer Caddy est actif.
 - Vaultwarden + vaultwarden-secrets-api sont déployés et documentés pour
@@ -528,7 +528,7 @@ jamais de secret dans le dépôt ni dans les logs.
   règles firewalld générées en conséquence.
 - **Noms publics par défaut** : `ar-philipot.fr`, `auth`, `vault`,
   `forgejo`, `gotify`, `sync`, `vpn` sur `ar-philipot.fr`. Les UIs
-  d'administration (Technitium, LLDAP, Authelia, LavinMQ, quadletman,
+  d'administration (Technitium, LLDAP, Authelia, ActiveMQ Artemis, quadletman,
   Cockpit) restent en LAN/VPN ou derrière Authelia.
 - **Déploiement** : préparation et installation sans arrêter l'ancienne
   stack ; changements hôte autorisés (sysctl, firewalld, Cockpit,
@@ -544,7 +544,7 @@ jamais de secret dans le dépôt ni dans les logs.
 ## 10. Ce qui reste à décider par le builder / au plan
 
 - Choisir les tags/digests exacts des images tierces compatibles avec les
-  fonctions requises (notamment LavinMQ >= 2.9, Gotify >= 3.0, Authelia,
+  fonctions requises (notamment ActiveMQ Artemis >= 2.9, Gotify >= 3.0, Authelia,
   Caddy avec plugin CrowdSec, PostgreSQL 18, Technitium v15+).
 - Détailler le contenu exact des templates de configuration par service
   (variables, fichiers de secrets, ports internes, healthchecks,

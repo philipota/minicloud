@@ -43,9 +43,9 @@ authelia.${INTERNAL_DOMAIN} {
 	import tls_step_ca
 	reverse_proxy http://authelia:${AUTHELIA_PORT}
 }
-lavinmq.${INTERNAL_DOMAIN} {
+artemis.${INTERNAL_DOMAIN} {
 	import tls_step_ca
-	reverse_proxy http://lavinmq:${LAVINMQ_UI_PORT}
+	reverse_proxy http://artemis:${ARTEMIS_CONSOLE_PORT}
 }
 wg-easy.${INTERNAL_DOMAIN} {
 	import tls_step_ca

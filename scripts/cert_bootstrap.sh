@@ -33,3 +33,14 @@ done
 
 issue_if_missing postgres "postgres.${INTERNAL_DOMAIN:-home.lab}"
 issue_if_missing lldap "lldap.${INTERNAL_DOMAIN:-home.lab}"
+issue_if_missing artemis "artemis.${INTERNAL_DOMAIN:-home.lab}"
+# Keystore PKCS12 pour Artemis (MQTTS 8883 + WSS 8884)
+KEY_PASS_FILE="$SECRETS_DIR/artemis_key_password"
+if [[ -f "$CONFIG_DIR/certs/artemis/server.crt" && -f "$KEY_PASS_FILE" && ! -f "$CONFIG_DIR/certs/artemis/server.p12" ]]; then
+  openssl pkcs12 -export -name artemis \
+    -in "$CONFIG_DIR/certs/artemis/server.crt" \
+    -inkey "$CONFIG_DIR/certs/artemis/server.key" \
+    -out "$CONFIG_DIR/certs/artemis/server.p12" \
+    -passout "file:$KEY_PASS_FILE"
+  chmod 0600 "$CONFIG_DIR/certs/artemis/server.p12"
+fi

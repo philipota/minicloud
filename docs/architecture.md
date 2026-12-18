@@ -34,7 +34,7 @@ flowchart TB
 
             subgraph L2["Couche 2 — Données"]
                 PG["PostgreSQL 18"]
-                LAVINMQ["LavinMQ 2.9+<br/>MQTT · WebSocket"]
+                LAVINMQ["ActiveMQ Artemis 2.57+<br/>MQTT · WebSocket"]
             end
 
             subgraph L3["Couche 3 — Applicatif"]
@@ -69,7 +69,7 @@ flowchart TB
     CADDY -->|"HTTPS · cert step-ca<br/>gotify.home.lab:443"| GOTIFY
     CADDY -->|"HTTPS · cert step-ca<br/>sync.home.lab:443"| SYNCIN
     CADDY -->|"HTTPS · cert step-ca<br/>site.home.lab:443"| STATIC
-    CADDY -->|"HTTPS · cert step-ca<br/>lavinmq.home.lab:443"| LAVINMQ
+    CADDY -->|"HTTPS · cert step-ca<br/>artemis.home.lab:443"| LAVINMQ
     CADDY -->|"HTTPS · cert step-ca<br/>vpn.home.lab:443"| WGEASY
     CADDY -->|"HTTPS · cert step-ca<br/>quadletman.home.lab:443"| QM
     CADDY -->|"HTTPS · forward_auth<br/>authelia.home.lab:443"| AUTHELIA
@@ -119,7 +119,7 @@ flowchart LR
 
     subgraph P2["Phase 2 — Données"]
         P["PostgreSQL 18"]
-        M["LavinMQ 2.9+"]
+        M["ActiveMQ Artemis 2.57+"]
     end
 
     subgraph P3["Phase 3 — Applicatif"]
@@ -160,7 +160,7 @@ Ordre de démarrage imposé par les dépendances systemd/Quadlet :
 3. Caddy ;
 4. PostgreSQL, LLDAP ;
 5. Authelia ;
-6. LavinMQ, Forgejo, Vaultwarden, Gotify, Sync-in, wg-easy, site statique, quadletman ;
+6. ActiveMQ Artemis, Forgejo, Vaultwarden, Gotify, Sync-in, wg-easy, site statique, quadletman ;
 7. Forgejo Runner, vaultwarden-secrets-api ;
 8. CrowdSec (peut démarrer tôt mais n'est utile qu'une fois Caddy actif).
 
@@ -215,7 +215,7 @@ flowchart LR
         TECH["technitium"]
         STEP["step-ca"]
         PG["postgres"]
-        LAVINMQ["lavinmq"]
+        LAVINMQ["artemis"]
         FORGEJO["forgejo"]
         VAULT["vaultwarden"]
         VWAPI["vaultwarden-secrets-api"]
@@ -232,7 +232,7 @@ flowchart LR
     CADDY -->|"HTTPS<br/>gotify.home.lab:443"| GOTIFY
     CADDY -->|"HTTPS<br/>sync.home.lab:443"| SYNCIN
     CADDY -->|"HTTPS<br/>site.home.lab:443"| STATIC
-    CADDY -->|"HTTPS<br/>lavinmq.home.lab:443"| LAVINMQ
+    CADDY -->|"HTTPS<br/>artemis.home.lab:443"| LAVINMQ
     CADDY -->|"HTTPS<br/>vpn.home.lab:443"| WGEASY
     CADDY -->|"HTTPS<br/>step-ca.home.lab:443"| STEP
     CADDY -->|"HTTPS<br/>crowdsec.home.lab:443"| CROWDSEC
@@ -253,7 +253,7 @@ Caddy et les autres services. Aucun pod n'est utilisé pour la plateforme.
 
 **TLS interne** : chaque composant expose un endpoint HTTPS nommé
 `<service>.home.lab` avec un certificat signé par step-ca. Les services qui
-supportent TLS nativement (Forgejo, Vaultwarden, PostgreSQL, LavinMQ,
+supportent TLS nativement (Forgejo, Vaultwarden, PostgreSQL, ActiveMQ Artemis,
 LDAPS, Authelia, Caddy, step-ca, …) utilisent directement un certificat
 step-ca monté et renouvelé. Pour les services HTTP-only (par exemple
 certaines UIs d'administration), un sidecar terminateur TLS léger fait
@@ -503,7 +503,7 @@ flowchart LR
         VAULT["Vaultwarden"]
         SYNC["Sync-in"]
         GOTIFY["Gotify"]
-        LAVINMQ["LavinMQ"]
+        LAVINMQ["ActiveMQ Artemis"]
         VWAPI["vaultwarden-secrets-api"]
     end
 
@@ -662,7 +662,7 @@ le contrat documenté dans `docs/external-apps.md`.
 | LLDAP | 1 | non | `lldap.home.lab` | 3890 LDAP, 636 LDAPS, 17170 UI | Technitium |
 | Authelia | 1 | `auth.ar-philipot.fr` | `authelia.home.lab` | 9091 | LLDAP, PostgreSQL, Technitium |
 | PostgreSQL 18 | 2 | non | `postgres.home.lab` | 5432 TLS | — |
-| LavinMQ 2.9+ | 2 | non | `lavinmq.home.lab` (UI) | 1883 MQTT, 15672 UI/WS | PostgreSQL, Authelia |
+| ActiveMQ Artemis 2.57+ | 2 (Sécurité/MQTT) | non | `artemis.home.lab` (console) | 8883 MQTTS, 8884 WSS, 8161 UI | Authelia (OIDC) |
 | Forgejo | 3 | `forgejo.ar-philipot.fr` | `forgejo.home.lab` | 3000 TLS | PostgreSQL, Authelia |
 | Forgejo Runner | 3 | non | interne | — | Forgejo |
 | Vaultwarden | 3 | `vault.ar-philipot.fr` | `vault.home.lab` | 80 TLS | PostgreSQL, Authelia |
@@ -685,7 +685,7 @@ publié sur l'hôte en dehors de Caddy, DNS, VPN, SSH et Cockpit.
 | Domaine interne | `INTERNAL_DOMAIN` | `home.lab` |
 | Domaine public | `PUBLIC_DOMAIN` | `ar-philipot.fr` |
 | Sous-domaines publics | `PUBLIC_HOSTS` | `ar-philipot.fr`, `auth`, `vault`, `forgejo`, `gotify`, `sync`, `vpn`, `technitium` |
-| Sous-domaines internes | `INTERNAL_HOSTS` | `technitium`, `lldap`, `authelia`, `lavinmq`, `quadletman`, `step-ca`, `cockpit` |
+| Sous-domaines internes | `INTERNAL_HOSTS` | `technitium`, `lldap`, `authelia`, `artemis`, `quadletman`, `step-ca`, `cockpit` |
 | Zone LAN | `LAN_CIDR` | à définir selon l'interface (configurable) |
 | Port HTTP Caddy | `CADDY_HTTP_PORT` | `80` (ou `8000` si NAT box inchangé) |
 | Port HTTPS Caddy | `CADDY_HTTPS_PORT` | `443` (ou `4430` si NAT box inchangé) |

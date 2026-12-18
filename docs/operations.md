@@ -200,11 +200,11 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
 
 ## Durcissement sécurité complémentaire
 
-- Les secrets référencés par `/run/secrets/...` (Authelia, Forgejo, LavinMQ,
+- Les secrets référencés par `/run/secrets/...` (Authelia, Forgejo, ActiveMQ Artemis,
   Sync-in, CrowdSec) sont créés en Podman secrets par `./install.sh` et montés
   en lecture seule dans les conteneurs concernés.
 - Les interfaces d'administration passant par Authelia (`technitium`,
-  `wg-easy`, `lldap`, `quadletman`, `lavinmq`, `crowdsec`,
+  `wg-easy`, `lldap`, `quadletman`, `artemis`, `crowdsec`,
   `vaultwarden-secrets-api`) exigent `two_factor` **et** l'appartenance au
   groupe LLDAP `admins` (à créer dans LLDAP).
 - `HealthCmd=` + `Notify=healthy` ajoutés à Caddy, PostgreSQL et Nginx statique
@@ -219,7 +219,7 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
   certificats par ACME step-ca et expose `https://<service>.home.lab:443`.
   Le Caddy principal fait `reverse_proxy https://internal-tls.home.lab:443`
   (validation step-ca) ; `internal-tls` relaie ensuite en HTTP vers les
-  applications sur `homelab-net`. PostgreSQL, LDAP/LDAPS, LavinMQ/TLS et les
+  applications sur `homelab-net`. PostgreSQL, LDAP/LDAPS, ActiveMQ Artemis/TLS et les
   flux de données restent en TLS direct. Ce choix pragmatique homelab évite
   un sidecar par application tout en gardant Caddy→composant en HTTPS signé
   step-ca.
@@ -276,3 +276,17 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
   `homelab-data` (réseau créé par `quadlet/homelab-data.network`).
 - `cert_bootstrap.sh` utilise alors automatiquement `homelab-data` pour
   joindre step-ca.
+
+## ActiveMQ Artemis (MQTT5 / TLS / WSS)
+
+- Broker MQTT 3.1/3.1.1/5.0 avec QoS 0/1/2, TLS direct `8883`
+  (`ARTEMIS_MQTT_PORT`) et MQTT over WebSocket/TLS `8884`
+  (`ARTEMIS_WSS_PORT`), ports ouverts uniquement au `LAN_CIDR` via firewalld.
+- Certificats step-ca émis par `cert_bootstrap.sh` + conversion PKCS12 pour
+  Artemis ; renouvellement via `cert_renew.py`.
+- Cluster prêt dans `config/artemis/broker.xml.tpl` (bloc `cluster-connections`
+  commenté pour un second nœud).
+- Console web Hawtio exposée via Caddy/Authelia (`artemis.ar-philipot.fr` et
+  `artemis.home.lab`) ; module OIDC JAAS configuré dans
+  `config/artemis/login.config.tpl` (JWT Authelia pour les clients, en
+  complément de mTLS step-ca).

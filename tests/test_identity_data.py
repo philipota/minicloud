@@ -6,7 +6,7 @@ REPO = Path(__file__).resolve().parent.parent
 
 class TestIdentityData(unittest.TestCase):
     def test_identity_data_units_on_homelab_net_with_boot_ordering(self):
-        for name in ("lldap.container", "authelia.container", "postgres.container", "lavinmq.container"):
+        for name in ("lldap.container", "authelia.container", "postgres.container", "artemis.container"):
             p = next((REPO / "quadlet").rglob(name))
             text = p.read_text()
             self.assertIn("Network=${HOMELAB_NETWORK}", text)
@@ -35,12 +35,18 @@ class TestIdentityData(unittest.TestCase):
         self.assertNotIn("'ldap://", text)
         self.assertIn("verify-full", text)
 
-    def test_lavinmq_is_2_9_plus_and_has_definitions_placeholder(self):
+    def test_artemis_mqtt5_qos2_tls_wss_cluster_ready(self):
         env = (REPO / ".env.example").read_text()
-        self.assertIn("lavinmq:2.9", env)
-        cfg = (REPO / "config/lavinmq/lavinmq.tpl").read_text()
-        self.assertIn("definitions_file", cfg)
-        self.assertIn("verify-full", cfg)
+        self.assertIn("apache/activemq-artemis:2.57", env)
+        broker = (REPO / "config/artemis/broker.xml.tpl").read_text()
+        self.assertIn("protocols=MQTT", broker)
+        self.assertIn("sslEnabled=true", broker)
+        self.assertIn("8883", broker)
+        self.assertIn("8884", broker)
+        self.assertIn("cluster-connection", broker)
+        login = (REPO / "config/artemis/login.config.tpl").read_text()
+        self.assertIn("OIDCLoginModule", login)
+        self.assertIn("https://${AUTHELIA_DOMAIN}", login)
 
     def test_postgres_ssl_enabled_with_step_ca_cert_paths(self):
         pgconf = (REPO / "config/postgres/postgresql.conf.tpl").read_text()
@@ -56,7 +62,6 @@ class TestIdentityData(unittest.TestCase):
     def test_all_postgres_clients_use_sslmode_verify_full_and_trust_bundle(self):
         files = [
             "config/authelia/configuration.yml.tpl",
-            "config/lavinmq/lavinmq.tpl",
             "config/forgejo/app.ini.tpl",
             "config/sync-in/config.tpl",
             "config/gotify/gotify.env.example",
@@ -69,7 +74,7 @@ class TestIdentityData(unittest.TestCase):
             self.assertIn("step-ca-root.crt", text, rel)
 
     def test_all_layers12_components_mount_shared_step_ca_trust_bundle(self):
-        for name in ("lldap.container", "authelia.container", "postgres.container", "lavinmq.container"):
+        for name in ("lldap.container", "authelia.container", "postgres.container", "artemis.container"):
             p = next((REPO / "quadlet").rglob(name))
             self.assertIn("/etc/arp-homelab/ca/step-ca-root.crt", p.read_text())
 

@@ -9,6 +9,8 @@ if [[ "${1:-}" == "--dry-run" ]]; then DRY_RUN=true; fi
 CADDY_HTTP_PORT="${CADDY_HTTP_PORT:-8000}"
 CADDY_HTTPS_PORT="${CADDY_HTTPS_PORT:-4430}"
 VPN_PORT="${VPN_PORT:-51820}"
+ARTEMIS_MQTT_PORT="${ARTEMIS_MQTT_PORT:-8883}"
+ARTEMIS_WSS_PORT="${ARTEMIS_WSS_PORT:-8884}"
 LAN_CIDR="${LAN_CIDR:-192.168.1.0/24}"
 
 run() {
@@ -31,6 +33,8 @@ run --permanent --remove-service=dns 2>/dev/null || true
 run --permanent --remove-service=cockpit 2>/dev/null || true
 run --permanent --add-rich-rule="rule family=ipv4 source address=${LAN_CIDR} service name=dns accept"
 run --permanent --add-rich-rule="rule family=ipv4 source address=${LAN_CIDR} service name=cockpit accept"
+run --permanent --add-rich-rule="rule family=ipv4 source address=${LAN_CIDR} port port=${ARTEMIS_MQTT_PORT} protocol=tcp accept"
+run --permanent --add-rich-rule="rule family=ipv4 source address=${LAN_CIDR} port port=${ARTEMIS_WSS_PORT} protocol=tcp accept"
 run --reload
 
 echo "firewalld: http, https, ${CADDY_HTTP_PORT}/tcp, ${CADDY_HTTPS_PORT}/tcp, ${VPN_PORT}/udp ; dns+cockpit restreints à ${LAN_CIDR}"

@@ -1,0 +1,36 @@
+[Unit]
+Description=arp-homelab ActiveMQ Artemis MQTT5 broker (TLS/WSS, QoS2)
+Requires=homelab-net-network.service step-ca.service authelia.service
+After=homelab-net-network.service step-ca.service authelia.service
+OnFailure=arp-homelab-notify@%n.service
+
+[Container]
+ContainerName=artemis
+Image=${IMAGE_ARTEMIS}
+AutoUpdate=registry
+LogDriver=journald
+Network=${HOMELAB_NETWORK}
+NetworkAlias=artemis.${INTERNAL_DOMAIN}
+PublishPort=${ARTEMIS_MQTT_PORT}:8883
+PublishPort=${ARTEMIS_WSS_PORT}:8884
+Environment=TZ=Europe/Paris
+Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
+EnvironmentFile=${HOMELAB_CONFIG_DIR}/artemis/artemis.env
+Volume=${HOMELAB_CONFIG_DIR}/artemis:/config:ro,Z
+Volume=${HOMELAB_CONFIG_DIR}/certs/artemis:/certs:Z
+Volume=${HOMELAB_DATA_DIR}/artemis:/var/lib/artemis-instance:Z
+Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
+Entrypoint=/bin/sh
+Exec=/config/entrypoint.sh
+HealthCmd=sh -c 'exec 3<>/dev/tcp/127.0.0.1/8161 || exit 1'
+HealthInterval=30s
+HealthRetries=3
+HealthTimeout=5s
+Notify=healthy
+
+[Service]
+Restart=always
+MemoryMax=768M
+
+[Install]
+WantedBy=default.target

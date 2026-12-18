@@ -52,7 +52,7 @@ class TestOwnership(unittest.TestCase):
         self.assertEqual(resolve_userns("docker.io/example/app:1", "app", {}, runner=app_runner, inspect_images=True), "keep-id:uid=1000,gid=1000")
 
     def test_podman_secrets_mounted_for_services_using_run_secrets(self):
-        for rel in ("quadlet/05-identity/authelia.container", "quadlet/06-messaging/lavinmq.container",
+        for rel in ("quadlet/05-identity/authelia.container",
                     "quadlet/07-applications/forgejo.container", "quadlet/07-applications/sync-in.container",
                     "quadlet/03-security-detection/crowdsec.container"):
             self.assertIn("Secret=", (REPO / rel).read_text(), rel)

@@ -71,6 +71,13 @@ vpn.${PUBLIC_DOMAIN} {
 	}
 }
 
+${ARTEMIS_DOMAIN} {
+	import forward_auth
+	reverse_proxy https://internal-tls.${INTERNAL_DOMAIN}:443 {
+		import upstream "artemis.${INTERNAL_DOMAIN}"
+	}
+}
+
 ${TECHNITIUM_DOMAIN} {
 	reverse_proxy https://internal-tls.${INTERNAL_DOMAIN}:443 {
 		import upstream "technitium.${INTERNAL_DOMAIN}"
@@ -107,10 +114,11 @@ authelia.${INTERNAL_DOMAIN} {
 	}
 }
 
-lavinmq.${INTERNAL_DOMAIN} {
+artemis.${INTERNAL_DOMAIN} {
 	import internal_tls
+	import forward_auth
 	reverse_proxy https://internal-tls.${INTERNAL_DOMAIN}:443 {
-		import upstream "lavinmq.${INTERNAL_DOMAIN}"
+		import upstream "artemis.${INTERNAL_DOMAIN}"
 	}
 }
 

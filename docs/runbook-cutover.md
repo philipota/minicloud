@@ -21,7 +21,7 @@
 5. **Bascule** : `git tag v<date> && git push` ; `./install.sh` ; vérifier
    `make status`, `make check-health`.
 6. **Validation OIDC** : login MFA sur chaque application, admin sur
-   technitium/wg-easy/lavinmq via groupe `admins`.
+   technitium/wg-easy/ActiveMQ Artemis via groupe `admins`.
 7. **Rollback** : `git checkout <tag> && ./install.sh` (config) ;
    `podman auto-update` gère le rollback d'images (healthchecks requis).
 

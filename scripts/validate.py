@@ -19,7 +19,7 @@ SECRET_PATTERNS = [
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
 ]
 
-ALLOWED_PUBLISH = {"caddy.container", "technitium.container", "wg-easy.container"}
+ALLOWED_PUBLISH = {"caddy.container", "technitium.container", "wg-easy.container", "artemis.container"}
 
 
 def contains_secret(text: str) -> bool:
@@ -35,7 +35,7 @@ def verify_repo(repo: Path) -> list[str]:
         errors.append("aucun fichier .container trouvé")
     required_services = {
         "technitium.container", "step-ca.container", "caddy.container",
-        "lldap.container", "authelia.container", "postgres.container", "lavinmq.container",
+        "lldap.container", "authelia.container", "postgres.container", "artemis.container",
         "forgejo.container", "forgejo-runner.container", "vaultwarden.container",
         "vaultwarden-secrets-api.container", "wg-easy.container", "sync-in.container",
         "gotify.container", "static-site.container", "crowdsec.container",
@@ -107,7 +107,6 @@ def verify_repo(repo: Path) -> list[str]:
     # Vérifie que les clients PostgreSQL utilisent verify-full
     pg_clients = [
         "config/authelia/configuration.yml.tpl",
-        "config/lavinmq/lavinmq.tpl",
         "config/forgejo/app.ini.tpl",
         "config/sync-in/config.tpl",
         "config/gotify/gotify.env.example",

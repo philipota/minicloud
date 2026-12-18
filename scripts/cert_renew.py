@@ -54,10 +54,10 @@ SERVICES = {
         "key": "~/.config/arp-homelab/certs/sync-in/server.key",
         "reload": ["systemctl", "--user", "try-reload-or-restart", "sync-in.service"],
     },
-    "lavinmq": {
-        "cert": "~/.config/arp-homelab/certs/lavinmq/server.crt",
-        "key": "~/.config/arp-homelab/certs/lavinmq/server.key",
-        "reload": ["systemctl", "--user", "try-reload-or-restart", "lavinmq.service"],
+    "artemis": {
+        "cert": "~/.config/arp-homelab/certs/artemis/server.crt",
+        "key": "~/.config/arp-homelab/certs/artemis/server.key",
+        "reload": ["systemctl", "--user", "try-reload-or-restart", "artemis.service"],
     },
 }
 

@@ -26,7 +26,7 @@ Secret=oidc_client_secret_forgejo,type=mount,target=/run/secrets/oidc_client_sec
 Secret=oidc_client_secret_vaultwarden,type=mount,target=/run/secrets/oidc_client_secret_vaultwarden,mode=0444
 Secret=oidc_client_secret_gotify,type=mount,target=/run/secrets/oidc_client_secret_gotify,mode=0444
 Secret=oidc_client_secret_syncin,type=mount,target=/run/secrets/oidc_client_secret_syncin,mode=0444
-Secret=oidc_client_secret_lavinmq,type=mount,target=/run/secrets/oidc_client_secret_lavinmq,mode=0444
+Secret=oidc_client_secret_artemis,type=mount,target=/run/secrets/oidc_client_secret_artemis,mode=0444
 Secret=technitium_oidc_client_secret,type=mount,target=/run/secrets/technitium_oidc_client_secret,mode=0444
 Secret=wg_easy_oidc_client_secret,type=mount,target=/run/secrets/wg_easy_oidc_client_secret,mode=0444
 Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt

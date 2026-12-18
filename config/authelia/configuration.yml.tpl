@@ -61,7 +61,8 @@ access_control:
         - 'wg-easy.${INTERNAL_DOMAIN}'
         - 'lldap-ui.${INTERNAL_DOMAIN}'
         - 'quadletman.${INTERNAL_DOMAIN}'
-        - 'lavinmq.${INTERNAL_DOMAIN}'
+        - 'artemis.${INTERNAL_DOMAIN}'
+        - '${ARTEMIS_DOMAIN}'
         - 'crowdsec.${INTERNAL_DOMAIN}'
         - 'vaultwarden-secrets-api.${INTERNAL_DOMAIN}'
       policy: two_factor
@@ -118,18 +119,25 @@ identity_providers:
           - 'https://${SYNC_DOMAIN}/auth/oidc/callback'
           - 'https://sync.${INTERNAL_DOMAIN}/auth/oidc/callback'
         scopes: [openid, profile, email]
-      - client_id: lavinmq
-        client_name: LavinMQ
+      - client_id: artemis
+        client_name: ActiveMQ Artemis
         authorization_policy: 'admins'
-        client_secret: {{ secret "/run/secrets/oidc_client_secret_lavinmq" }}
+        client_secret: {{ secret "/run/secrets/oidc_client_secret_artemis" }}
+        public: false
+        require_pkce: true
+        pkce_challenge_method: 'S256'
         redirect_uris:
-          - 'https://lavinmq.${INTERNAL_DOMAIN}/auth/oidc/callback'
-        scopes: [openid, profile, email]
+          - 'https://${ARTEMIS_DOMAIN}/hawtio/oidc/callback'
+          - 'https://artemis.${INTERNAL_DOMAIN}/hawtio/oidc/callback'
+        scopes: [openid, profile, email, groups]
+        response_types: [code]
+        grant_types: [authorization_code]
+        token_endpoint_auth_method: 'client_secret_post' 
       - client_id: technitium
         client_name: Technitium DNS Server
+        authorization_policy: 'admins'
         client_secret: {{ secret "/run/secrets/technitium_oidc_client_secret" }}
         public: false
-        authorization_policy: two_factor
         require_pkce: false
         redirect_uris:
           - 'https://${TECHNITIUM_DOMAIN}/sso/callback'
