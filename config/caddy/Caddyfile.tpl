@@ -94,11 +94,11 @@ wg-easy.${INTERNAL_DOMAIN} {
 	}
 }
 
-lldap.${INTERNAL_DOMAIN} {
+lldap-ui.${INTERNAL_DOMAIN} {
 	import internal_tls
 	import forward_auth
 	reverse_proxy https://internal-tls.${INTERNAL_DOMAIN}:443 {
-		import upstream "lldap.${INTERNAL_DOMAIN}"
+		import upstream "lldap-ui.${INTERNAL_DOMAIN}"
 	}
 }
 

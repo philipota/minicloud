@@ -59,7 +59,7 @@ access_control:
         - 'technitium.${INTERNAL_DOMAIN}'
         - '${WG_EASY_DOMAIN}'
         - 'wg-easy.${INTERNAL_DOMAIN}'
-        - 'lldap.${INTERNAL_DOMAIN}'
+        - 'lldap-ui.${INTERNAL_DOMAIN}'
         - 'quadletman.${INTERNAL_DOMAIN}'
         - 'lavinmq.${INTERNAL_DOMAIN}'
         - 'crowdsec.${INTERNAL_DOMAIN}'

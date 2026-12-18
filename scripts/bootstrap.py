@@ -83,6 +83,10 @@ def main() -> int:
             subprocess.run(["bash", str(step_init), str(env_file)], check=True)
 
     install_quadlets(repo, env, dry_run=dry_run, skip_systemd=args.skip_systemd, inspect_images=not dry_run and not args.skip_systemd)
+    if not dry_run and not args.skip_systemd:
+        cert_boot = repo / "scripts/cert_bootstrap.sh"
+        if cert_boot.exists():
+            subprocess.run(["bash", str(cert_boot), str(env_file)], check=True)
 
     errors = verify_repo(repo)
     if errors:

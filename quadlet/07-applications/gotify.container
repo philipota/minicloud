@@ -9,7 +9,6 @@ Image=${IMAGE_GOTIFY}
 AutoUpdate=registry
 LogDriver=journald
 Network=${HOMELAB_NETWORK}
-NetworkAlias=gotify.${INTERNAL_DOMAIN}
 Environment=TZ=Europe/Paris
 Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
 Environment=PGSSLROOTCERT=/etc/arp-homelab/ca/step-ca-root.crt

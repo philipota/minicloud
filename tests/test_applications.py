@@ -38,7 +38,7 @@ class TestApplications(unittest.TestCase):
         caddy = (REPO / "config/caddy/Caddyfile.tpl").read_text()
         for host in ("auth.", "vault.", "forgejo.", "gotify.", "sync.", "vpn.", "${TECHNITIUM_DOMAIN}"):
             self.assertIn(host, caddy)
-        for admin in ("technitium.", "lldap.", "lavinmq.", "quadletman.", "wg-easy."):
+        for admin in ("technitium.", "lldap-ui.", "lavinmq.", "quadletman.", "wg-easy."):
             self.assertIn(admin, caddy)
         # Les apps avec OIDC natif n'utilisent pas forward_auth ; seules les
         # briques sans OIDC natif restent derrière forward_auth.

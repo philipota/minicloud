@@ -229,3 +229,17 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
   dépôt/release (`@REPO_DIR@` rendu à l'installation).
 - `make status` couvre maintenant `internal-tls`.
 
+### Bootstrap runtime complété
+
+- `scripts/cert_bootstrap.sh` (appelé par `./install.sh` après démarrage des
+  unités) émet les certificats TLS directs **PostgreSQL** et **LLDAP/LDAPS**
+  via `step ca certificate` (provisioner admin, clé locale) si absents.
+- Les alias DNS `<service>.home.lab` des UIs HTTP sont portés par le gateway
+  `internal-tls` (plus par les conteneurs applicatifs) afin que les challenges
+  ACME HTTP-01/TLS-ALPN de step-ca arrivent bien sur `internal-tls` ; les
+  alias `postgres.home.lab`, `lldap.home.lab` et `step-ca.home.lab` restent
+  portés par leurs services (flux TLS directs). L'UI LLDAP utilise
+  `lldap-ui.home.lab` pour éviter le conflit avec LDAP/LDAPS.
+- L'émission/renouvellement des certificats UIs est entièrement déléguée à
+  Caddy ACME (gateway `internal-tls`), et les certificats directs
+  PostgreSQL/LLDAP sont renouvelés par `cert_renew.py`.

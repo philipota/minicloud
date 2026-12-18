@@ -37,7 +37,7 @@ technitium.${INTERNAL_DOMAIN} {
 	import tls_step_ca
 	reverse_proxy http://technitium:${TECHNITIUM_UI_PORT}
 }
-lldap.${INTERNAL_DOMAIN} {
+lldap-ui.${INTERNAL_DOMAIN} {
 	import tls_step_ca
 	reverse_proxy http://lldap:${LLDAP_UI_PORT}
 }

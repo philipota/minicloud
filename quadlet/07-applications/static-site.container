@@ -14,7 +14,6 @@ HealthTimeout=5s
 Notify=healthy
 LogDriver=journald
 Network=${HOMELAB_NETWORK}
-NetworkAlias=static-site.${INTERNAL_DOMAIN}
 Environment=TZ=Europe/Paris
 Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
 Volume=${HOMELAB_CONFIG_DIR}/static:/usr/share/nginx/html:ro,Z

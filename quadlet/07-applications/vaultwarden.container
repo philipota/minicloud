@@ -9,8 +9,6 @@ Image=${IMAGE_VAULTWARDEN}
 AutoUpdate=registry
 LogDriver=journald
 Network=${HOMELAB_NETWORK}
-NetworkAlias=vaultwarden.${INTERNAL_DOMAIN}
-NetworkAlias=vault.${INTERNAL_DOMAIN}
 Environment=TZ=Europe/Paris
 Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
 Environment=PGSSLROOTCERT=/etc/arp-homelab/ca/step-ca-root.crt

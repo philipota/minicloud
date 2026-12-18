@@ -9,7 +9,6 @@ Image=${IMAGE_AUTHELIA}
 AutoUpdate=registry
 LogDriver=journald
 Network=${HOMELAB_NETWORK}
-NetworkAlias=authelia.${INTERNAL_DOMAIN}
 Environment=TZ=Europe/Paris
 Secret=authelia_jwt_secret,type=mount,target=/run/secrets/authelia_jwt_secret,mode=0444
 Secret=authelia_storage_encryption_key,type=mount,target=/run/secrets/authelia_storage_encryption_key,mode=0444

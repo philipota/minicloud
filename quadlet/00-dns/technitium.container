@@ -9,7 +9,6 @@ Image=${IMAGE_TECHNITIUM}
 AutoUpdate=registry
 LogDriver=journald
 Network=${HOMELAB_NETWORK}
-NetworkAlias=technitium.${INTERNAL_DOMAIN}
 PublishPort=${DNS_PORT}:53/udp
 PublishPort=${DNS_PORT}:53/tcp
 PublishPort=127.0.0.1:${TECHNITIUM_UI_PORT}:5380

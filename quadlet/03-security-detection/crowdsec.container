@@ -9,7 +9,6 @@ Image=${IMAGE_CROWDSEC}
 AutoUpdate=registry
 LogDriver=journald
 Network=${HOMELAB_NETWORK}
-NetworkAlias=crowdsec.${INTERNAL_DOMAIN}
 Environment=TZ=Europe/Paris
 Secret=crowdsec_bouncer_key,type=mount,target=/run/secrets/crowdsec_bouncer_key,mode=0444
 Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt

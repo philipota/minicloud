@@ -9,7 +9,6 @@ Image=${IMAGE_WG_EASY}
 AutoUpdate=registry
 LogDriver=journald
 Network=${HOMELAB_NETWORK}
-NetworkAlias=wg-easy.${INTERNAL_DOMAIN}
 PublishPort=${VPN_PORT}:51820/udp
 Environment=TZ=Europe/Paris
 Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt

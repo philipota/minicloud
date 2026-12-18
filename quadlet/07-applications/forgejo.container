@@ -9,7 +9,6 @@ Image=${IMAGE_FORGEJO}
 AutoUpdate=registry
 LogDriver=journald
 Network=${HOMELAB_NETWORK}
-NetworkAlias=forgejo.${INTERNAL_DOMAIN}
 Environment=TZ=Europe/Paris
 Secret=postgres_forgejo_password,type=mount,target=/run/secrets/postgres_forgejo_password,mode=0444
 Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt

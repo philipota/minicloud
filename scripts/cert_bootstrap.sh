@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Émet les certificats TLS directs (PostgreSQL, LLDAP) via step-ca si absents.
+set -euo pipefail
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ENV_FILE="${1:-$REPO_DIR/.env}"
+if [[ ! -f "$ENV_FILE" ]]; then ENV_FILE="$REPO_DIR/.env.example"; fi
+set -a; # shellcheck disable=SC1090
+. "$ENV_FILE"; set +a
+expand_tilde() { case "$1" in "~") printf '%s\n' "$HOME" ;; "~"/*) printf '%s\n' "$HOME/${1#~/}" ;; *) printf '%s\n' "$1" ;; esac; }
+DATA_DIR="$(expand_tilde "${HOMELAB_DATA_DIR:-$HOME/.local/share/arp-homelab}")"
+CONFIG_DIR="$(expand_tilde "${HOMELAB_CONFIG_DIR:-$HOME/.config/arp-homelab}")"
+SECRETS_DIR="$(expand_tilde "${HOMELAB_SECRETS_DIR:-$HOME/.config/arp-homelab/secrets}")"
+CA_URL="https://step-ca.${INTERNAL_DOMAIN:-home.lab}:${STEP_CA_PORT:-9000}"
+IMAGE="${IMAGE_STEP_CLI:-smallstep/step-cli:0.31.0}"
+
+issue_if_missing() {
+  local svc="$1" name="$2"
+  local crt="$CONFIG_DIR/certs/$svc/server.crt" key="$CONFIG_DIR/certs/$svc/server.key"
+  if [[ -f "$crt" && -f "$key" ]]; then return 0; fi
+  mkdir -p "$CONFIG_DIR/certs/$svc"
+  podman run --rm --network "${HOMELAB_NETWORK:-homelab-net}"     -v "$DATA_DIR/step-ca:/home/step:Z"     -v "$CONFIG_DIR/ca:/ca:ro,Z"     -v "$CONFIG_DIR/certs:/certs:Z"     -v "$SECRETS_DIR:/secrets:ro,Z"     -e STEPPATH=/home/step "$IMAGE"     step ca certificate "$name" "/certs/$svc/server.crt" "/certs/$svc/server.key"       --provisioner admin       --provisioner-password-file /secrets/step_ca_provisioner_password       --ca-url "$CA_URL" --root /ca/step-ca-root.crt
+  chmod 0600 "$key"
+}
+
+# Attend que step-ca soit prêt (démarrage systemd)
+for _ in $(seq 1 30); do
+  if podman run --rm --network "${HOMELAB_NETWORK:-homelab-net}"     -v "$CONFIG_DIR/ca:/ca:ro,Z" -e STEPPATH=/home/step "$IMAGE"     step ca health --ca-url "$CA_URL" --root /ca/step-ca-root.crt >/dev/null 2>&1; then
+    break
+  fi
+  sleep 2
+done
+
+issue_if_missing postgres "postgres.${INTERNAL_DOMAIN:-home.lab}"
+issue_if_missing lldap "lldap.${INTERNAL_DOMAIN:-home.lab}"

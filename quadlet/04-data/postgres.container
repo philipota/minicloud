@@ -23,7 +23,7 @@ Environment=POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256
 EnvironmentFile=${HOMELAB_CONFIG_DIR}/postgres/postgres.env
 Volume=${HOMELAB_DATA_DIR}/postgres:/var/lib/postgresql/data:Z
 Volume=${HOMELAB_CONFIG_DIR}/postgres:/etc/postgresql/custom:ro,Z
-Volume=${HOMELAB_DATA_DIR}/certs/postgres:/var/lib/postgresql/certs:Z
+Volume=${HOMELAB_CONFIG_DIR}/certs/postgres:/var/lib/postgresql/certs:Z
 Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
 
 [Service]
