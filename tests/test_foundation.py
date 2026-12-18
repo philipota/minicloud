@@ -21,6 +21,16 @@ class TestFoundation(unittest.TestCase):
         stepca = (REPO / "quadlet/01-security-pki/step-ca.container").read_text()
         self.assertNotIn("PublishPort=", stepca)
 
+    def test_internal_tls_gateway_exists_and_caddy_uses_it(self):
+        self.assertTrue((REPO / "quadlet/02-ingress/internal-tls.container").exists())
+        caddy = (REPO / "quadlet/02-ingress/caddy.container").read_text()
+        self.assertIn("internal-tls.service", caddy)
+        main = (REPO / "config/caddy/Caddyfile.tpl").read_text()
+        self.assertIn("reverse_proxy https://internal-tls.${INTERNAL_DOMAIN}:443", main)
+        gw = (REPO / "config/internal-tls/Caddyfile.tpl").read_text()
+        self.assertIn("reverse_proxy http://vaultwarden:${VAULTWARDEN_PORT}", gw)
+        self.assertIn("acme_ca https://step-ca.${INTERNAL_DOMAIN}", gw)
+
     def test_caddy_publishes_configurable_host_ports_only(self):
         text = (REPO / "quadlet/02-ingress/caddy.container").read_text()
         self.assertIn("PublishPort=${CADDY_HTTP_PORT}:80", text)

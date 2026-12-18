@@ -8,9 +8,10 @@ if [[ ! -f "$ENV_FILE" ]]; then ENV_FILE="$REPO_DIR/.env.example"; fi
 set -a; # shellcheck disable=SC1090
 . "$ENV_FILE"; set +a
 
-DATA_DIR="${HOMELAB_DATA_DIR:-$HOME/.local/share/arp-homelab}"
-CONFIG_DIR="${HOMELAB_CONFIG_DIR:-$HOME/.config/arp-homelab}"
-SECRETS_DIR="${HOMELAB_SECRETS_DIR:-$HOME/.config/arp-homelab/secrets}"
+expand_tilde() { case "$1" in "~") printf '%s\n' "$HOME" ;; "~"/*) printf '%s\n' "$HOME/${1#~/}" ;; *) printf '%s\n' "$1" ;; esac; }
+DATA_DIR="$(expand_tilde "${HOMELAB_DATA_DIR:-$HOME/.local/share/arp-homelab}")"
+CONFIG_DIR="$(expand_tilde "${HOMELAB_CONFIG_DIR:-$HOME/.config/arp-homelab}")"
+SECRETS_DIR="$(expand_tilde "${HOMELAB_SECRETS_DIR:-$HOME/.config/arp-homelab/secrets}")"
 if [[ -f "$DATA_DIR/step-ca/config/ca.json" ]]; then
   exit 0
 fi

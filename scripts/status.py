@@ -17,7 +17,7 @@ except ImportError:
     from lib.render import SECRET_NAMES, build_env
 
 UNITS = [
-    "technitium.service", "step-ca.service", "caddy.service", "crowdsec.service",
+    "technitium.service", "step-ca.service", "internal-tls.service", "caddy.service", "crowdsec.service",
     "postgres.service", "lldap.service", "authelia.service", "lavinmq.service",
     "forgejo.service", "forgejo-runner.service", "vaultwarden.service",
     "vaultwarden-secrets-api.service", "wg-easy.service", "sync-in.service",

@@ -4,8 +4,8 @@ After=default.target
 
 [Service]
 Type=oneshot
-Environment=HOMELAB_REPO=%h/github/arp-homelab
-ExecStart=/usr/bin/python3 %h/github/arp-homelab/scripts/cert_renew.py
+Environment=HOMELAB_REPO=@REPO_DIR@
+ExecStart=/usr/bin/python3 @REPO_DIR@/scripts/cert_renew.py
 TimeoutStartSec=300
 
 [Install]

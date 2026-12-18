@@ -14,7 +14,7 @@ Environment=TZ=Europe/Paris
 Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
 Environment=PGSSLROOTCERT=/etc/arp-homelab/ca/step-ca-root.crt
 Environment=GOTIFY_SERVER_PORT=${GOTIFY_PORT}
-Environment=GOTIFY_SERVER_SSL_ENABLED=true
+Environment=GOTIFY_SERVER_SSL_ENABLED=false
 Environment=GOTIFY_DATABASE_DIALECT=postgres
 Environment=GOTIFY_DATABASE_CONNECTION=host=postgres.${INTERNAL_DOMAIN} port=${POSTGRES_PORT} user=gotify dbname=gotify sslmode=verify-full sslrootcert=/etc/arp-homelab/ca/step-ca-root.crt
 Environment=GOTIFY_OIDC_ENABLED=true

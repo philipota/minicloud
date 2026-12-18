@@ -1,7 +1,7 @@
 [Unit]
 Description=arp-homelab Caddy TLS ingress and reverse proxy
-Requires=homelab-net-network.service technitium.service step-ca.service
-After=homelab-net-network.service technitium.service step-ca.service
+Requires=homelab-net-network.service technitium.service step-ca.service internal-tls.service
+After=homelab-net-network.service technitium.service step-ca.service internal-tls.service
 
 [Container]
 ContainerName=caddy

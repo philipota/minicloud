@@ -9,7 +9,6 @@ tls_ca = /etc/arp-homelab/ca/step-ca-root.crt
 [listeners]
 mqtt = 0.0.0.0:${LAVINMQ_MQTT_PORT}
 http = 0.0.0.0:${LAVINMQ_UI_PORT}
-https = 0.0.0.0:443
 
 [postgres]
 host = postgres.${INTERNAL_DOMAIN}

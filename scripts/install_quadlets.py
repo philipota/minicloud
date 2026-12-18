@@ -70,6 +70,10 @@ def install_quadlets(
     # Copie récursive des unités/drop-ins systemd utilisateur (inclut timer.d).
     systemd_src = repo / "host/systemd"
     systemd_dest = Path(env.get("HOMELAB_SYSTEMD_USER_DIR", "~/.config/systemd/user")).expanduser()
+    repo_for_units = str(repo)
+    if "/releases/" in repo_for_units and (repo.parent.parent / "current").parent.exists():
+        # installation release (/opt/arp-homelab/releases/<tag>) -> pointe le lien stable
+        repo_for_units = str(repo.parent.parent / "current")
     for src in sorted(systemd_src.rglob("*")):
         if src.is_dir():
             continue
@@ -79,7 +83,9 @@ def install_quadlets(
             print(f"[dry-run] systemd: {rel} -> {target}")
         else:
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, target)
+            content = src.read_text().replace("@REPO_DIR@", repo_for_units)
+            target.write_text(content)
+            os.chmod(target, 0o644)
         installed.append(target)
 
     if dry_run:

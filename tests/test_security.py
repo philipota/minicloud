@@ -22,8 +22,11 @@ class TestSecurity(unittest.TestCase):
 
     def test_caddy_to_crowdsec_bouncer_uses_https_step_ca(self):
         caddy = (REPO / "config/caddy/Caddyfile.tpl").read_text()
-        self.assertIn("reverse_proxy https://crowdsec.${INTERNAL_DOMAIN}:443", caddy)
+        self.assertIn("reverse_proxy https://internal-tls.${INTERNAL_DOMAIN}:443", caddy)
         self.assertIn("tls_trust_pool file /etc/caddy/step-ca-root.crt", caddy)
+        gw = (REPO / "config/internal-tls/Caddyfile.tpl").read_text()
+        self.assertIn("reverse_proxy http://crowdsec:${CROWDSEC_PORT}", gw)
+        self.assertIn("import tls_step_ca", gw)
 
     def test_crowdsec_config_references_secret_not_literal(self):
         cfg = (REPO / "config/crowdsec/config.yaml.tpl").read_text()

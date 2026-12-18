@@ -1,10 +1,7 @@
 # Sync-in — OIDC Authelia + PostgreSQL TLS verify-full
 server:
-  port: 443
-  tls:
-    cert: /certs/tls.crt
-    key: /certs/tls.key
-    ca: /etc/arp-homelab/ca/step-ca-root.crt
+  port: ${SYNC_IN_PORT}
+  # TLS terminé par Caddy/internal-tls (cert step-ca)
 oidc:
   issuerUrl: https://${AUTHELIA_DOMAIN}
   clientId: sync-in

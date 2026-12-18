@@ -212,3 +212,20 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
   selon leurs outils disponibles.
 - Rétention journald limitée par `host/journald/99-arp-homelab.conf`
   (`SystemMaxUse=1G`, `MaxRetentionSec=1month`).
+
+## Runtime : terminaison TLS interne et administration
+
+- **internal-tls** (bloc `02-ingress`) est un Caddy interne qui obtient ses
+  certificats par ACME step-ca et expose `https://<service>.home.lab:443`.
+  Le Caddy principal fait `reverse_proxy https://internal-tls.home.lab:443`
+  (validation step-ca) ; `internal-tls` relaie ensuite en HTTP vers les
+  applications sur `homelab-net`. PostgreSQL, LDAP/LDAPS, LavinMQ/TLS et les
+  flux de données restent en TLS direct. Ce choix pragmatique homelab évite
+  un sidecar par application tout en gardant Caddy→composant en HTTPS signé
+  step-ca.
+- `scripts/step_ca_init.sh` initialise la CA au premier déploiement (expansion
+  `~` corrigée) ; `scripts/cert_renew.py` renouvelle réellement via step-cli.
+- Le timer systemd `arp-homelab-cert-renew` pointe vers le chemin réel du
+  dépôt/release (`@REPO_DIR@` rendu à l'installation).
+- `make status` couvre maintenant `internal-tls`.
+

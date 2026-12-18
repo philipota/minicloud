@@ -1,0 +1,24 @@
+[Unit]
+Description=arp-homelab internal TLS terminator (Caddy ACME step-ca)
+Requires=homelab-net-network.service step-ca.service
+After=homelab-net-network.service step-ca.service
+
+[Container]
+ContainerName=internal-tls
+Image=${IMAGE_CADDY}
+AutoUpdate=local
+LogDriver=journald
+Network=${HOMELAB_NETWORK}
+NetworkAlias=internal-tls.${INTERNAL_DOMAIN}
+Environment=TZ=Europe/Paris
+Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
+Volume=${HOMELAB_CONFIG_DIR}/internal-tls:/etc/caddy:ro,Z
+Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
+Volume=${HOMELAB_DATA_DIR}/internal-tls/data:/data:Z
+Volume=${HOMELAB_DATA_DIR}/internal-tls/logs:/config/logs:Z
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

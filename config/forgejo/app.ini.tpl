@@ -3,13 +3,11 @@ RUN_MODE = prod
 WORK_PATH = /data/gitea
 
 [server]
-PROTOCOL = https
+PROTOCOL = http
 DOMAIN = ${FORGEJO_DOMAIN}
 ROOT_URL = https://${FORGEJO_DOMAIN}/
-HTTP_PORT = 443
-CERT_FILE = /certs/tls.crt
-KEY_FILE = /certs/tls.key
-SSL_MIN_VERSION = TLS1.3
+HTTP_PORT = ${FORGEJO_PORT}
+# TLS terminé en amont par Caddy/internal-tls (cert step-ca)
 
 [database]
 DB_TYPE = postgres

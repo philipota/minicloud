@@ -1,9 +1,6 @@
 # CrowdSec — lecture des logs Caddy + API TLS interne step-ca
 general:
   listen_uri: 0.0.0.0:${CROWDSEC_PORT}
-  tls:
-    cert_file: /certs/tls.crt
-    key_file: /certs/tls.key
   log_media: file
   log_level: info
   log_dir: /var/log/crowdsec
@@ -15,9 +12,6 @@ db_config:
 api:
   server:
     listen_uri: 0.0.0.0:${CROWDSEC_PORT}
-    tls:
-      cert_file: /certs/tls.crt
-      key_file: /certs/tls.key
   client:
     insecure_skip_verify: false
     ca_cert_path: /etc/arp-homelab/ca/step-ca-root.crt

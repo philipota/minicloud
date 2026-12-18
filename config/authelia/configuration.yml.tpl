@@ -2,10 +2,7 @@
 theme: auto
 server:
   address: 'tcp://0.0.0.0:${AUTHELIA_PORT}'
-  # TLS interne via step-ca (cert ECDSA P-256)
-  tls:
-    certificate: /certs/tls.crt
-    key: /certs/tls.key
+  # TLS terminé par le proxy interne Caddy (internal-tls) avec cert step-ca
 
 log:
   level: info
