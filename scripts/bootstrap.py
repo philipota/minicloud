@@ -9,18 +9,22 @@ configuration se fait par `git checkout <tag>` puis `./install.sh`.
 from __future__ import annotations
 
 import argparse
+import os
+import sys
 from pathlib import Path
 
 try:
     from .bootstrap_host import apply_host_config
     from .install_quadlets import install_quadlets
     from .lib.render import build_env, render_tree
+    from .lib.storage import check_data_ownership, ensure_data_dirs
     from .secrets_init import generate_secrets
     from .validate import verify_repo
 except ImportError:  # exécution directe : scripts/bootstrap.py
     from bootstrap_host import apply_host_config
     from install_quadlets import install_quadlets
     from lib.render import build_env, render_tree
+    from lib.storage import check_data_ownership, ensure_data_dirs
     from secrets_init import generate_secrets
     from validate import verify_repo
 
@@ -37,6 +41,9 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
+    if os.geteuid() == 0:
+        print("ERREUR: ne pas lancer install.sh en root/sudo (les données doivent rester à app).", file=sys.stderr)
+        return 1
     repo = Path(args.repo or Path(__file__).resolve().parent.parent).resolve()
     env_file = Path(args.env_file)
     if not env_file.is_absolute():
@@ -47,6 +54,9 @@ def main() -> int:
     dry_run = args.dry_run
 
     print(f"arp-homelab — {'plan (dry-run)' if dry_run else 'installation/mise à jour'}")
+
+    data_root = Path(env.get("HOMELAB_DATA_DIR", "~/.local/share/arp-homelab")).expanduser()
+    ensure_data_dirs(repo, env, dry_run=dry_run, uid=os.getuid(), gid=os.getgid())
 
     if not args.skip_host:
         apply_host_config(repo, env, dry_run=dry_run)
@@ -74,6 +84,12 @@ def main() -> int:
             print(f"ERREUR de validation: {err}")
         return 1
     if not dry_run:
+        violations = check_data_ownership(data_root, os.getuid(), os.getgid())
+        if violations:
+            print("ERREUR: fichiers hors propriétaire app dans la zone de données:", file=sys.stderr)
+            for v in violations[:20]:
+                print(f"  {v}", file=sys.stderr)
+            return 1
         print("Installés/mis à jour. Images : timer `podman-auto-update.timer` (rollback auto Podman).")
         print("Rollback config : `git checkout <tag>` puis `./install.sh`.")
     else:
