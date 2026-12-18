@@ -30,6 +30,27 @@ class TestOwnership(unittest.TestCase):
             self.assertTrue(check_data_ownership(Path(d) / "data", os.getuid() + 1, os.getgid()))
             self.assertTrue(created)
 
+    def test_userns_injection_for_non_root_images(self):
+        from types import SimpleNamespace
+        from scripts.lib.userns import inject_userns, resolve_userns
+        unit = "[Container]\nContainerName=app\nImage=docker.io/example/app:1\n"
+        out = inject_userns(unit, "keep-id:uid=999,gid=999")
+        self.assertIn("UserNS=keep-id:uid=999,gid=999", out)
+        self.assertEqual(inject_userns(out, "keep-id:uid=1,gid=1").count("UserNS="), 1)
+        # override explicite (pas d'appel podman)
+        env = {"USERNS_POSTGRES": "keep-id:uid=999,gid=999"}
+        self.assertEqual(resolve_userns("docker.io/library/postgres:18", "postgres", env, runner=None, inspect_images=False), "keep-id:uid=999,gid=999")
+        # image root => pas de UserNS
+        def root_runner(cmd, **kwargs):
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        self.assertIsNone(resolve_userns("docker.io/example/root:1", "rootapp", {}, runner=root_runner, inspect_images=True))
+        # image non-root numérique => keep-id
+        def app_runner(cmd, **kwargs):
+            if cmd[:3] == ["podman", "image", "inspect"]:
+                return SimpleNamespace(returncode=0, stdout="1000:1000\n", stderr="")
+            return SimpleNamespace(returncode=1, stdout="", stderr="")
+        self.assertEqual(resolve_userns("docker.io/example/app:1", "app", {}, runner=app_runner, inspect_images=True), "keep-id:uid=1000,gid=1000")
+
     def test_bootstrap_refuses_root_and_checks_ownership(self):
         src = (REPO / "scripts/bootstrap.py").read_text()
         self.assertIn("os.geteuid() == 0", src)

@@ -76,7 +76,7 @@ def main() -> int:
     else:
         print(f"[dry-run] trust bundle: {bundle}")
 
-    install_quadlets(repo, env, dry_run=dry_run, skip_systemd=args.skip_systemd)
+    install_quadlets(repo, env, dry_run=dry_run, skip_systemd=args.skip_systemd, inspect_images=not dry_run and not args.skip_systemd)
 
     errors = verify_repo(repo)
     if errors:

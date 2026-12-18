@@ -10,8 +10,10 @@ from pathlib import Path
 
 try:
     from .lib.render import build_env, render_template
+    from .lib.userns import inject_userns, resolve_userns
 except ImportError:  # exécution directe
     from lib.render import build_env, render_template
+    from lib.userns import inject_userns, resolve_userns
 
 def ordered_unit_services(repo: Path) -> list[str]:
     """Ordre de démarrage dérivé des blocs numérotés par utilité fonctionnelle."""
@@ -31,11 +33,29 @@ def collect_quadlet_sources(repo: Path) -> list[Path]:
     return files
 
 
-def install_quadlets(repo: Path, env: dict[str, str], dry_run: bool = True, skip_systemd: bool = False) -> list[Path]:
+def install_quadlets(
+    repo: Path,
+    env: dict[str, str],
+    dry_run: bool = True,
+    skip_systemd: bool = False,
+    inspect_images: bool | None = None,
+) -> list[Path]:
     dest = Path(env.get("HOMELAB_QUADLET_DIR", "~/.config/containers/systemd")).expanduser()
     installed: list[Path] = []
+    if inspect_images is None:
+        inspect_images = not dry_run and not skip_systemd
     for src in collect_quadlet_sources(repo):
         rendered = render_template(src.read_text(encoding="utf-8"), env)
+        if src.suffix == ".container":
+            name = ""
+            image = ""
+            for line in rendered.splitlines():
+                if line.startswith("ContainerName="):
+                    name = line.split("=", 1)[1].strip()
+                elif line.startswith("Image="):
+                    image = line.split("=", 1)[1].strip()
+            userns = resolve_userns(image, name, env, inspect_images=inspect_images)
+            rendered = inject_userns(rendered, userns)
         target = dest / src.name
         if dry_run:
             print(f"[dry-run] quadlet: {src.relative_to(repo)} -> {target}")
@@ -93,7 +113,7 @@ def main() -> int:
     if not env_file.exists():
         env_file = repo / ".env.example"
     env = build_env(env_file)
-    install_quadlets(repo, env, dry_run=args.dry_run, skip_systemd=args.skip_systemd)
+    install_quadlets(repo, env, dry_run=args.dry_run, skip_systemd=args.skip_systemd, inspect_images=False)
     return 0
 
 
