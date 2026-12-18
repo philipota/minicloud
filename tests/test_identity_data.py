@@ -19,6 +19,14 @@ class TestIdentityData(unittest.TestCase):
         self.assertIn("subject: 'group:admins'", text)
         self.assertIn("policy: two_factor", text)
 
+    def test_authelia_secrets_use_template_file_function(self):
+        text = (REPO / "config/authelia/configuration.yml.tpl").read_text()
+        self.assertIn('{{ secret "/run/secrets/authelia_jwt_secret" }}', text)
+        self.assertIn('{{ secret "/run/secrets/postgres_authelia_password" }}', text)
+        self.assertIn('{{ secret "/run/secrets/oidc_client_secret_wg_easy" }}' if False else '{{ secret "/run/secrets/wg_easy_oidc_client_secret" }}', text)
+        self.assertNotIn('password: /run/secrets/', text)
+        self.assertNotIn('jwt_secret: /run/secrets/', text)
+
     def test_authelia_has_oidc_provider_and_ldap_backend_and_no_insecure_ldap_bind(self):
         text = (REPO / "config/authelia/configuration.yml.tpl").read_text()
         self.assertIn("identity_providers:", text)

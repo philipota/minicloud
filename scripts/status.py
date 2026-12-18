@@ -91,6 +91,7 @@ def main() -> int:
     ap.add_argument("--env-file", default=".env")
     ap.add_argument("--repo", default=None)
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--check", action="store_true", help="sortie en échec si problème détecté")
     args = ap.parse_args()
     repo = Path(args.repo or Path(__file__).resolve().parent.parent).resolve()
     env_file = Path(args.env_file)
@@ -121,6 +122,8 @@ def main() -> int:
     print("=== Certificats ===")
     for path, days in status["certs"]:
         print(f"  {path}: {'?' if days is None else str(days) + ' jours'}")
+    if args.check and (status["missing_secrets"] or status["ownership_violations"]):
+        return 1
     return 0
 
 

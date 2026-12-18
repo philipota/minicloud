@@ -9,7 +9,7 @@ log:
 
 identity_validation:
   reset_password:
-    jwt_secret: /run/secrets/authelia_jwt_secret
+    jwt_secret: {{ secret "/run/secrets/authelia_jwt_secret" }}
 
 session:
   name: authelia_session
@@ -26,12 +26,12 @@ session:
       server_name: postgres.${INTERNAL_DOMAIN}
 
 storage:
-  encryption_key: /run/secrets/authelia_storage_encryption_key
+  encryption_key: {{ secret "/run/secrets/authelia_storage_encryption_key" }}
   postgres:
     address: 'tcp://postgres.${INTERNAL_DOMAIN}:${POSTGRES_PORT}'
     database: authelia
     username: authelia
-    password: /run/secrets/postgres_authelia_password
+    password: {{ secret "/run/secrets/postgres_authelia_password" }}
     ssl:
       mode: verify-full
       root_certificate: /etc/arp-homelab/ca/step-ca-root.crt
@@ -43,7 +43,7 @@ authentication_backend:
     address: 'ldaps://lldap.${INTERNAL_DOMAIN}:${LLDAP_LDAPS_PORT}'
     base_dn: 'dc=home,dc=lab'
     user: 'uid=admin,ou=people,dc=home,dc=lab'
-    password: /run/secrets/authelia_ldap_password
+    password: {{ secret "/run/secrets/authelia_ldap_password" }}
     tls:
       certificate_authority: /etc/arp-homelab/ca/step-ca-root.crt
       server_name: lldap.${INTERNAL_DOMAIN}
@@ -75,19 +75,17 @@ identity_providers:
         rules:
           - policy: 'two_factor'
             subject: 'group:admins'
-    hmac_secret: /run/secrets/authelia_oidc_hmac_secret
-    jwks:
-      - key: /run/secrets/authelia_oidc_hmac_secret
+    hmac_secret: {{ secret "/run/secrets/authelia_oidc_hmac_secret" }}
     clients:
       - client_id: forgejo
         client_name: Forgejo
-        client_secret: /run/secrets/oidc_client_secret_forgejo
+        client_secret: {{ secret "/run/secrets/oidc_client_secret_forgejo" }}
         redirect_uris:
           - 'https://${FORGEJO_DOMAIN}/user/oauth2/authelia/callback'
         scopes: [openid, profile, email, groups]
       - client_id: vaultwarden
         client_name: Vaultwarden
-        client_secret: /run/secrets/oidc_client_secret_vaultwarden
+        client_secret: {{ secret "/run/secrets/oidc_client_secret_vaultwarden" }}
         public: false
         authorization_policy: two_factor
         require_pkce: true
@@ -101,7 +99,7 @@ identity_providers:
         token_endpoint_auth_method: 'client_secret_post' 
       - client_id: gotify
         client_name: Gotify
-        client_secret: /run/secrets/oidc_client_secret_gotify
+        client_secret: {{ secret "/run/secrets/oidc_client_secret_gotify" }}
         public: false
         authorization_policy: two_factor
         require_pkce: true
@@ -115,7 +113,7 @@ identity_providers:
         token_endpoint_auth_method: 'client_secret_basic' 
       - client_id: sync-in
         client_name: Sync-in
-        client_secret: /run/secrets/oidc_client_secret_syncin
+        client_secret: {{ secret "/run/secrets/oidc_client_secret_syncin" }}
         redirect_uris:
           - 'https://${SYNC_DOMAIN}/auth/oidc/callback'
           - 'https://sync.${INTERNAL_DOMAIN}/auth/oidc/callback'
@@ -123,13 +121,13 @@ identity_providers:
       - client_id: lavinmq
         client_name: LavinMQ
         authorization_policy: 'admins'
-        client_secret: /run/secrets/oidc_client_secret_lavinmq
+        client_secret: {{ secret "/run/secrets/oidc_client_secret_lavinmq" }}
         redirect_uris:
           - 'https://lavinmq.${INTERNAL_DOMAIN}/auth/oidc/callback'
         scopes: [openid, profile, email]
       - client_id: technitium
         client_name: Technitium DNS Server
-        client_secret: /run/secrets/technitium_oidc_client_secret
+        client_secret: {{ secret "/run/secrets/technitium_oidc_client_secret" }}
         public: false
         authorization_policy: two_factor
         require_pkce: false
@@ -142,7 +140,7 @@ identity_providers:
         token_endpoint_auth_method: 'client_secret_post' 
       - client_id: wg-easy
         client_name: wg-easy VPN
-        client_secret: /run/secrets/wg_easy_oidc_client_secret
+        client_secret: {{ secret "/run/secrets/wg_easy_oidc_client_secret" }}
         public: false
         authorization_policy: two_factor
         require_pkce: true
