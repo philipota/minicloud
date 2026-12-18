@@ -1,7 +1,7 @@
 PYTHON ?= python3
 SHELL := /bin/bash
 
-.PHONY: help check ci scan test validate render secrets-init deploy-dry-run install update check-updates
+.PHONY: help check ci scan test validate render secrets-init deploy-dry-run install update check-updates status doctor logs
 
 help:
 	@echo "arp-homelab — commandes :"
@@ -11,6 +11,9 @@ help:
 	@echo "  make install        installe/met à jour la plateforme (une commande)"
 	@echo "  make update         alias idempotent de install"
 	@echo "  make check-updates  affiche les mises à jour d'images disponibles (podman auto-update --dry-run)"
+	@echo "  make status         état des services, timers, données, certificats"
+	@echo "  make doctor         même chose en JSON (diagnostic)"
+	@echo "  make logs           journal utilisateur en direct"
 	@echo "  make deploy-dry-run affiche le plan sans modifier l'hôte"
 	@echo "  make validate       valide les Quadlets/configs/docs"
 	@echo "  make render         rend les configs dans HOMELAB_CONFIG_DIR"
@@ -50,3 +53,12 @@ update: install
 
 check-updates:
 	podman auto-update --dry-run
+
+status:
+	$(PYTHON) scripts/status.py
+
+doctor:
+	$(PYTHON) scripts/status.py --json
+
+logs:
+	journalctl --user -f

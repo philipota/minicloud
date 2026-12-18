@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import argparse
 import os
+import ssl
 import subprocess
 import tempfile
 import time
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 RENEW_BEFORE_RATIO = 0.33
@@ -99,6 +101,34 @@ def atomic_write_pair(cert_path: Path, key_path: Path, cert_data: bytes, key_dat
         raise
 
 
+def cert_expiry_timestamps(path: Path) -> tuple[float, float]:
+    info = ssl._ssl._test_decode_cert(str(path))  # type: ignore[attr-defined]
+    not_before = parsedate_to_datetime(info["notBefore"]).timestamp()
+    not_after = parsedate_to_datetime(info["notAfter"]).timestamp()
+    return not_before, not_after
+
+
+def renew_certificate(service: str, dry_run: bool = False, runner=subprocess.run) -> list[str]:
+    env = dict(os.environ)
+    config_dir = env.get("HOMELAB_CONFIG_DIR", "~/.config/arp-homelab")
+    ca_url = env.get("STEP_CA_URL", "https://step-ca.home.lab:9000")
+    image = env.get("IMAGE_STEP_CLI", "smallstep/step-cli:0.31.0")
+    cmd = [
+        "podman", "run", "--rm",
+        "-v", f"{config_dir}:/certs:Z",
+        image, "step", "ca", "renew", "--force",
+        "--ca-url", ca_url, "--root", "/certs/ca/step-ca-root.crt",
+        f"/certs/certs/{service}/server.crt",
+        f"/certs/certs/{service}/server.key",
+    ]
+    if dry_run:
+        print(f"[dry-run] renew {service}: step ca renew ...")
+        return cmd
+    runner(cmd, check=True)
+    reload_service(service, dry_run=False, runner=runner)
+    return cmd
+
+
 def reload_service(service: str, dry_run: bool = False, runner=subprocess.run) -> list[str]:
     if service not in SERVICES:
         raise KeyError(service)
@@ -124,9 +154,19 @@ def main() -> int:
         if not cert.exists():
             print(f"{service}: cert absent ({cert}), ignoré")
             continue
-        print(f"{service}: vérification planifiée ({'dry-run' if args.dry_run else 'actif'})")
-        if args.dry_run:
-            reload_service(service, dry_run=True)
+        try:
+            not_before, not_after = cert_expiry_timestamps(cert)
+        except Exception as exc:  # noqa: BLE001
+            print(f"{service}: impossible de lire l'expiration ({exc.__class__.__name__}), ignoré")
+            continue
+        if needs_renewal(not_before, not_after):
+            print(f"{service}: renouvellement nécessaire")
+            try:
+                renew_certificate(service, dry_run=args.dry_run)
+            except Exception as exc:  # noqa: BLE001
+                print(f"{service}: échec renouvellement ({exc.__class__.__name__})")
+        else:
+            print(f"{service}: certificat valide")
     return 0
 
 

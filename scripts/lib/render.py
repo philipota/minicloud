@@ -39,6 +39,8 @@ SECRET_NAMES = [
     "wg_easy_oidc_client_secret",
     "technitium_oidc_client_secret",
     "technitium_admin_password",
+    "step_ca_password",
+    "step_ca_provisioner_password",
     "forgejo_jwt_secret",
     "forgejo_secret_key",
     "forgejo_runner_registration_token",

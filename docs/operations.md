@@ -58,6 +58,9 @@ les mécanismes natifs **Git + Podman auto-update + systemd**.
 
 ```bash
 git pull && ./install.sh      # mettre à jour configs/Quadlets/unités (idempotent)
+make status                   # état services/timers/certificats/disque (lecture seule)
+make doctor                   # même diagnostic en JSON
+make logs                     # journal utilisateur en direct
 git checkout <tag-ou-commit>  # choisir une version
 ./install.sh                  # réappliquer cette version
 git log --oneline --decorate  # historique des releases
@@ -183,10 +186,11 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
 
 ## Limites connues (à traiter avant bascule réelle)
 
-- Initialisation step-ca (racine/intermédiaires/ACME) et émission automatique
-  des certificats de services à finaliser sur l'hôte.
+- `scripts/step_ca_init.sh` initialise step-ca (racine/intermédiaire/ACME) ;
+  l'émission initiale des certificats par service et les sidecars TLS restent
+  à finaliser/valider sur l'hôte.
 - Sidecars terminateurs TLS à déployer pour les applications qui ne parlent pas
-  HTTPS nativement.
+  HTTPS nativement (blocage principal restant).
 - Forgejo : créer la source OIDC en base (`forgejo admin auth add-oauth`) puis
   retirer le `forward_auth` Caddy.
 - Étendre `HealthCmd=`/`Notify=healthy` aux autres Quadlets (déjà fait pour

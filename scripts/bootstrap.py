@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -75,6 +76,11 @@ def main() -> int:
             bundle.chmod(0o644)
     else:
         print(f"[dry-run] trust bundle: {bundle}")
+
+    if not dry_run and not args.skip_systemd:
+        step_init = repo / "scripts/step_ca_init.sh"
+        if step_init.exists():
+            subprocess.run(["bash", str(step_init), str(env_file)], check=True)
 
     install_quadlets(repo, env, dry_run=dry_run, skip_systemd=args.skip_systemd, inspect_images=not dry_run and not args.skip_systemd)
 

@@ -18,6 +18,9 @@ cp .env.example .env   # optionnel
 ./install.sh           # installer ou mettre à jour (idempotent)
 ./install.sh --dry-run # prévisualiser sans rien modifier
 make check-updates     # podman auto-update --dry-run (mises à jour disponibles)
+make status            # état services/timers/certificats/disque
+make doctor            # diagnostic JSON
+make logs              # journal utilisateur en direct
 make check             # validation complète (secrets, tests, Quadlets)
 ```
 
