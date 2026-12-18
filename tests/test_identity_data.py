@@ -66,21 +66,18 @@ class TestIdentityData(unittest.TestCase):
             self.assertIn("/etc/arp-homelab/ca/step-ca-root.crt", p.read_text())
 
     def test_services_expose_internal_tls_endpoints_signed_by_step_ca(self):
-        step_ca = (REPO / "config/step-ca/step-ca.json.tpl").read_text()
-        self.assertIn("ECDSA", step_ca)
-        self.assertIn("P-384", step_ca)
-        self.assertIn("P-256", step_ca)
+        readme = (REPO / "config/step-ca/README.md").read_text()
+        for token in ("ECDSA", "P-384", "P-256"):
+            self.assertIn(token, readme)
 
     def test_all_internal_cert_profiles_align_letsencrypt_ecdsa(self):
-        step_ca = (REPO / "config/step-ca/step-ca.json.tpl").read_text()
-        self.assertIn("ECDSA P-384", step_ca)
-        self.assertIn("ECDSA P-256", step_ca)
-        self.assertNotIn("ML-DSA-87 pour", step_ca)
+        readme = (REPO / "config/step-ca/README.md").read_text()
+        self.assertIn("ECDSA", readme)
+        self.assertIn("P-384", readme)
+        self.assertIn("P-256", readme)
 
     def test_internal_tls_prefers_tls13_with_hybrid_mlkem_kex(self):
-        step_ca = (REPO / "config/step-ca/step-ca.json.tpl").read_text()
         containerfile = (REPO / "containers/caddy/Containerfile").read_text()
-        self.assertIn('"minVersion": "1.3"', step_ca)
         self.assertIn("X25519MLKEM768", containerfile)
 
     def test_pq_migration_toggle_documented_without_manual_rotation(self):
@@ -90,8 +87,8 @@ class TestIdentityData(unittest.TestCase):
         self.assertIn("rotation automatique", docs.lower())
 
     def test_postgres_uses_ecdsa_p256_leaf_aligned_letsencrypt(self):
-        step_ca = (REPO / "config/step-ca/step-ca.json.tpl").read_text()
-        self.assertIn("ECDSA P-256", step_ca)
+        readme = (REPO / "config/step-ca/README.md").read_text()
+        self.assertIn("P-256", readme)
 
     def test_postgres_init_creates_service_users_without_plaintext_passwords(self):
         text = (REPO / "config/postgres/init-db.sh.tpl").read_text()

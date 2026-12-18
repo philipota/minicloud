@@ -243,3 +243,16 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
 - L'émission/renouvellement des certificats UIs est entièrement déléguée à
   Caddy ACME (gateway `internal-tls`), et les certificats directs
   PostgreSQL/LLDAP sont renouvelés par `cert_renew.py`.
+
+## Sauvegardes (restic standard)
+
+- Copier `host/backup/backup.env.example` vers `/etc/arp-homelab/backup.env`
+  (`0600`), définir `RESTIC_REPOSITORY` et `RESTIC_PASSWORD_FILE` (fichier
+  `chmod 600`).
+- `scripts/backup.sh` exécute `pg_dumpall` (via `podman exec postgres`) puis
+  `restic backup` des données + configs, avec rétention
+  `--keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune`.
+- Le timer `arp-homelab-backup.timer` (02:30 + jitter) est activé
+  automatiquement si `restic` est installé sur l'hôte.
+- Restauration : `restic restore latest --target /` (ou cible dédiée) puis
+  `install.sh` pour régénérer les unités.

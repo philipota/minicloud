@@ -14,7 +14,6 @@ Environment=TZ=Europe/Paris
 Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
 Environment=STEPPATH=/home/step
 Volume=${HOMELAB_DATA_DIR}/step-ca:/home/step:Z
-Volume=${HOMELAB_CONFIG_DIR}/step-ca:/config:ro,Z
 Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,Z
 
 [Service]

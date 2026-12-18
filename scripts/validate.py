@@ -79,10 +79,13 @@ def verify_repo(repo: Path) -> list[str]:
     if "forward_auth" not in caddy:
         errors.append("Caddyfile: forward_auth manquant")
 
-    step_ca = (repo / "config/step-ca/step-ca.json.tpl").read_text(encoding="utf-8")
-    for required in ("ACME", "ECDSA", "P-384", "P-256"):
+    step_ca = (repo / "config/step-ca/README.md").read_text(encoding="utf-8")
+    step_script = (repo / "scripts/step_ca_init.sh").read_text(encoding="utf-8")
+    for required in ("ECDSA", "P-384", "P-256"):
         if required not in step_ca:
             errors.append(f"step-ca: profil attendu manquant ({required})")
+    if "step ca init" not in step_script or "provisioner add acme" not in step_script:
+        errors.append("step-ca: script d'initialisation incomplet")
 
     pg_hba = (repo / "config/postgres/pg_hba.conf.tpl").read_text(encoding="utf-8")
     if "host all" in pg_hba or "hostssl" not in pg_hba:

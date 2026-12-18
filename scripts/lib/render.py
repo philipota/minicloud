@@ -35,7 +35,6 @@ SECRET_NAMES = [
     "lavinmq_admin_password",
     "crowdsec_bouncer_key",
     "gotify_admin_password",
-    "wg_easy_password_hash",
     "wg_easy_oidc_client_secret",
     "technitium_oidc_client_secret",
     "technitium_admin_password",

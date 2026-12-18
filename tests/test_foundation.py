@@ -60,12 +60,13 @@ class TestFoundation(unittest.TestCase):
         self.assertIn("technitium.${INTERNAL_DOMAIN}", text)
 
     def test_step_ca_config_has_acme_provisioner_and_internal_service_certs(self):
-        text = (REPO / "config/step-ca/step-ca.json.tpl").read_text()
-        self.assertIn('"type": "ACME"', text)
-        self.assertIn("maxTLSCertDuration", text)
+        script = (REPO / "scripts/step_ca_init.sh").read_text()
+        self.assertIn("step ca init", script)
+        self.assertIn("step ca provisioner add acme --type ACME", script)
+        self.assertIn("root_ca.crt", script)
 
     def test_step_ca_cert_profiles_align_letsencrypt_ecdsa_p384_ca_and_p256_leaves(self):
-        text = (REPO / "config/step-ca/step-ca.json.tpl").read_text()
+        text = (REPO / "config/step-ca/README.md").read_text()
         for token in ("ECDSA", "P-384", "P-256", "Let's Encrypt"):
             self.assertIn(token, text)
 

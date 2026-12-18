@@ -69,6 +69,12 @@ access_control:
 
 identity_providers:
   oidc:
+    authorization_policies:
+      admins:
+        default_policy: 'deny'
+        rules:
+          - policy: 'two_factor'
+            subject: 'group:admins'
     hmac_secret: /run/secrets/authelia_oidc_hmac_secret
     jwks:
       - key: /run/secrets/authelia_oidc_hmac_secret
@@ -116,6 +122,7 @@ identity_providers:
         scopes: [openid, profile, email]
       - client_id: lavinmq
         client_name: LavinMQ
+        authorization_policy: 'admins'
         client_secret: /run/secrets/oidc_client_secret_lavinmq
         redirect_uris:
           - 'https://lavinmq.${INTERNAL_DOMAIN}/auth/oidc/callback'

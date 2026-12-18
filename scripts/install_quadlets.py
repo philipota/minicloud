@@ -98,6 +98,10 @@ def install_quadlets(
             subprocess.run(["systemctl", "--user", "enable", "--now", service], check=False)
         # Mise à jour d'images + rollback automatique : mécanisme natif Podman.
         subprocess.run(["systemctl", "--user", "enable", "--now", "podman-auto-update.timer"], check=False)
+        if shutil.which("restic"):
+            subprocess.run(["systemctl", "--user", "enable", "--now", "arp-homelab-backup.timer"], check=False)
+        else:
+            print("restic absent : timer de sauvegarde non activé (voir host/backup/backup.env.example)")
     return installed
 
 
