@@ -1,0 +1,118 @@
+{{define "content"}}
+<p><a href="/">← Retour au tableau de bord</a></p>
+{{if .Flash}}<div class="alert alert-ok" role="status">{{.Flash}}</div>{{end}}
+{{if .Error}}<div class="alert alert-error" role="alert">{{.Error}}</div>{{end}}
+
+<div class="page-head">
+  <div>
+    {{if .Service.Category}}<span class="badge">{{.Service.Category}}</span>{{end}}
+    <h1>{{.Service.Name}}</h1>
+    <p class="muted">Identifiant : <code>{{.Service.ID}}</code></p>
+  </div>
+  <div class="head-actions">
+    <span class="status status-{{.Service.HealthClass}}" data-health-status="{{.Service.ID}}">{{.Service.HealthLabel}}</span>
+    {{if .User.IsAdmin}}<a href="/services/{{.Service.ID}}/edit" role="button" class="outline secondary">Modifier</a>{{end}}
+  </div>
+</div>
+
+{{if .Service.Description}}<p class="lead">{{.Service.Description}}</p>{{end}}
+
+<section class="detail-grid">
+  <article>
+    <h2>Accès</h2>
+    <dl class="kv">
+      <dt>URL publique</dt>
+      <dd>{{if .Service.URLPublic}}<a href="{{.Service.URLPublic}}" target="_blank" rel="noopener noreferrer">{{.Service.URLPublic}}</a>{{else}}<span class="muted">—</span>{{end}}</dd>
+      <dt>URL interne</dt>
+      <dd>{{if .Service.URLInternal}}<a href="{{.Service.URLInternal}}" target="_blank" rel="noopener noreferrer">{{.Service.URLInternal}}</a>{{else}}<span class="muted">—</span>{{end}}</dd>
+      <dt>Healthcheck</dt>
+      <dd>{{if .Service.HealthURL}}<code>{{.Service.HealthURL}}</code>{{else}}<span class="muted">non configuré</span>{{end}}</dd>
+    </dl>
+    {{if .Service.Tags}}
+    <h3>Tags</h3>
+    <div class="tags">{{range .Service.Tags}}<span class="badge">#{{.}}</span>{{end}}</div>
+    {{end}}
+  </article>
+
+  <article>
+    <h2>Exploitation</h2>
+    <dl class="kv">
+      <dt>Unité systemd</dt>
+      <dd>{{if .Service.Unit}}<code>{{.Service.Unit}}</code>{{else}}<span class="muted">non associée</span>{{end}}</dd>
+      <dt>État systemd</dt>
+      <dd>{{if .Service.Unit}}<span class="unit-state unit-{{.Service.UnitClass}}" data-unit-for="{{.Service.ID}}" data-unit="{{.Service.Unit}}">{{.Service.UnitLabel}}</span>{{else}}—{{end}}</dd>
+      <dt>Santé HTTP</dt>
+      <dd><span class="status status-{{.Service.HealthClass}}" data-health-status="{{.Service.ID}}">{{.Service.HealthLabel}}</span></dd>
+      <dt>Version catalogue</dt>
+      <dd>{{.Service.Version}}</dd>
+      <dt>Mis à jour</dt>
+      <dd>{{.Service.UpdatedAt.Format "02/01/2006 15:04:05 UTC"}}</dd>
+    </dl>
+
+    {{if .User.IsAdmin}}
+      <h3>Opérations</h3>
+      {{if .Service.Unit}}
+        {{if .AgentEnabled}}
+        <div class="actions">
+          <form method="post" action="/services/{{.Service.ID}}/action" class="inline-form">
+            <input type="hidden" name="csrf" value="{{.CSRF}}">
+            <input type="hidden" name="action" value="start">
+            <button type="submit" class="small-btn">Démarrer</button>
+          </form>
+          <form method="post" action="/services/{{.Service.ID}}/action" class="inline-form" data-confirm="Redémarrer {{.Service.Name}} ?">
+            <input type="hidden" name="csrf" value="{{.CSRF}}">
+            <input type="hidden" name="action" value="restart">
+            <button type="submit" class="outline secondary small-btn">Redémarrer</button>
+          </form>
+          <form method="post" action="/services/{{.Service.ID}}/action" class="inline-form">
+            <input type="hidden" name="csrf" value="{{.CSRF}}">
+            <input type="hidden" name="action" value="reload">
+            <button type="submit" class="outline secondary small-btn">Recharger</button>
+          </form>
+          {{if not .Service.UnitProtected}}
+          <form method="post" action="/services/{{.Service.ID}}/action" class="inline-form" data-confirm="Arrêter {{.Service.Name}} ?">
+            <input type="hidden" name="csrf" value="{{.CSRF}}">
+            <input type="hidden" name="action" value="stop">
+            <button type="submit" class="outline danger small-btn">Arrêter</button>
+          </form>
+          {{end}}
+        </div>
+        {{if .Service.UnitProtected}}<p class="muted small">Unité protégée : arrêt interdit depuis le portail.</p>{{end}}
+        {{else}}
+        <p class="alert alert-warn">Agent d'opérations indisponible : actions désactivées.</p>
+        {{end}}
+      {{else}}
+      <p class="muted">Aucune unité systemd associée à ce service.</p>
+      {{end}}
+    {{end}}
+  </article>
+</section>
+
+{{if .User.IsAdmin}}
+<section class="logs-section">
+  <h2>Logs récents</h2>
+  {{if not .Service.Unit}}
+  <p class="muted">Aucune unité systemd associée.</p>
+  {{else if .LogsError}}
+  <div class="alert alert-error">{{.LogsError}}</div>
+  {{else if .Logs}}
+  <pre class="logs">{{range .Logs}}{{.}}
+{{end}}</pre>
+  {{else}}
+  <p class="muted">Aucun log récent.</p>
+  {{end}}
+</section>
+{{end}}
+
+{{if .User.IsAdmin}}
+<section class="danger-zone">
+  <h2>Suppression du catalogue</h2>
+  <p class="muted small">Retire uniquement l'entrée du catalogue, pas le conteneur ni les données.</p>
+  <form method="post" action="/services/{{.Service.ID}}/delete" data-confirm="Supprimer {{.Service.Name}} du catalogue ?">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="version" value="{{.Service.Version}}">
+    <button type="submit" class="outline danger">Supprimer du catalogue</button>
+  </form>
+</section>
+{{end}}
+{{end}}

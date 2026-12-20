@@ -28,6 +28,9 @@
    Pour Silo : vérifier `https://silo.ar-philipot.fr` (OIDC Authelia, compte
    du groupe `admins`), `https://s3.ar-philipot.fr` (SigV4 avec une clé dédiée)
    et `make silo-init` (politique IAM `admins` présente).
+   Pour le portail : vérifier `https://portal.ar-philipot.fr` (OIDC Authelia),
+   le tableau de bord, les logs et une action systemd autorisée via
+   `portal-agent`, et l'absence d'actions/logs pour un compte `users`.
 7. **Rollback** : `git checkout <tag> && ./install.sh` (config) ;
    `podman auto-update` gère le rollback d'images (healthchecks requis).
 

@@ -203,6 +203,50 @@ client. Les domaines publics `ar-philipot.fr` utilisent Let's Encrypt.
   console via Authelia avec un compte du groupe `admins` et test
   d'écriture/lecture S3 avec une clé dédiée.
 
+## Portail mini-cloud (Go SSR + API REST + opérations)
+
+- **Image** : `localhost/arp-portal:0.1.0` (`IMAGE_PORTAL`), construite
+  localement par `scripts/build_portal.sh` à partir de `portal/Containerfile`
+  (multi-stage Go → distroless non-root). `./install.sh` reconstruit l'image
+  avant d'installer les unités. `AutoUpdate=local`, `ReadOnly=true`,
+  `DropCapability=ALL`, `NoNewPrivileges=true`.
+- **Accès** : `https://portal.ar-philipot.fr` (public) et
+  `https://portal.home.lab` (interne), sans `forward_auth` : le portail est un
+  client OIDC natif Authelia (PKCE S256, state, nonce), `authorization_policy:
+  two_factor`, groupes `admins`/`users` lus dans l'ID token validé.
+- **Pages SSR** : tableau de bord (catalogue, filtres, santé HTTP, état
+  systemd), détail d'un service, formulaires d'administration. Formulaires
+  HTML classiques avec CSRF et redirections PRG.
+- **API REST** : `/api/v1/me`, `/api/v1/services` (CRUD avec `ETag`/`If-Match`),
+  `/api/v1/status`, `/api/v1/units`, `/api/v1/units/{unit}/action`,
+  `/api/v1/units/{unit}/logs`, `/api/v1/openapi.yaml`. Session HttpOnly,
+  mutations admin + `X-CSRF-Token`, contrôle d'origine, validation stricte,
+  corps limité à 64 Kio, CSP stricte.
+- **Opérations réelles** : le conteneur n'accède **ni au socket Podman ni à
+  D-Bus**. Il appelle `portal-agent` via le socket Unix
+  `${HOMELAB_DATA_DIR}/portal-agent/agent.sock` monté sur `/run/portal-agent`
+  avec le jeton Podman secret `portal_agent_token`. Agent :
+  `host/systemd/arp-homelab-portal-agent.service` +
+  `scripts/portal_agent.py`, exécuté en `systemd --user`.
+  - actions : `start`, `restart`, `reload` sur les unités autorisées ;
+    `stop` interdit sur les unités protégées (`step-ca`, `caddy`,
+    `internal-tls`, `authelia`, `lldap`, `postgres`, `portal`, agent) ;
+  - logs : `journalctl --user` borné à 500 lignes ;
+  - allowlist par défaut : services du catalogue ; audit JSON dans `journald` ;
+  - socket mode `0600`, répertoire `0700`, jeton vérifié en temps constant.
+- **Données** : `~/.local/share/arp-homelab/portal/portal.json` (catalogue
+  persistant, écriture atomique `0600`, inclus dans restic) ; seed initial
+  rendu depuis `config/portal/catalog.json.tpl` via
+  `~/.config/arp-homelab/portal/catalog.json`.
+- **Santé** : `HealthCmd=/portal healthcheck` ; logs conteneur en `journald`.
+- **Validation** : `./install.sh` puis `make status` ; se connecter à
+  `https://portal.ar-philipot.fr` (compte `admins` + MFA), vérifier le
+  catalogue, ouvrir un service, tester une action non destructive (ex.
+  redémarrer un service applicatif) et consulter les logs ; vérifier qu'un
+  compte `users` ne voit ni les logs ni les actions et que le CSRF/Origine
+  invalides sont refusés. Tests : `cd portal && go test ./...` et
+  `python3 -m unittest tests.test_portal tests.test_portal_agent`.
+
 ## Bascule depuis l'ancienne stack
 
 L'installation ne lit, ne copie et ne modifie aucun fichier de `~/src`, aucun

@@ -81,6 +81,9 @@ def main() -> int:
         step_init = repo / "scripts/step_ca_init.sh"
         if step_init.exists():
             subprocess.run(["bash", str(step_init), str(env_file)], check=True)
+        build_portal = repo / "scripts/build_portal.sh"
+        if build_portal.exists():
+            subprocess.run(["bash", str(build_portal), str(env_file), "false"], check=True)
 
     install_quadlets(
         repo, env, dry_run=dry_run, skip_systemd=args.skip_systemd,

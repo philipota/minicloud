@@ -1,0 +1,41 @@
+[Unit]
+Description=arp-homelab mini-cloud portal (SSR + REST API + OIDC)
+Requires=homelab-net-network.service caddy.service authelia.service
+Wants=arp-homelab-portal-agent.service
+After=homelab-net-network.service caddy.service authelia.service arp-homelab-portal-agent.service
+
+OnFailure=arp-homelab-notify@%n.service
+
+[Container]
+ContainerName=portal
+Image=${IMAGE_PORTAL}
+AutoUpdate=local
+HealthCmd=["CMD","/portal","healthcheck"]
+HealthInterval=30s
+HealthRetries=5
+HealthTimeout=5s
+HealthStartPeriod=10s
+Notify=healthy
+LogDriver=journald
+ReadOnly=true
+DropCapability=ALL
+NoNewPrivileges=true
+Tmpfs=/tmp:rw,noexec,nosuid,size=64m
+Network=${HOMELAB_NETWORK}
+Environment=TZ=Europe/Paris
+Environment=PORTAL_HEALTHCHECK_URL=http://127.0.0.1:${PORTAL_PORT}/healthz
+Secret=oidc_client_secret_portal,type=mount,target=/run/secrets/oidc_client_secret_portal,mode=0444
+Secret=portal_session_secret,type=mount,target=/run/secrets/portal_session_secret,mode=0444
+Secret=portal_agent_token,type=mount,target=/run/secrets/portal_agent_token,mode=0444
+EnvironmentFile=${HOMELAB_CONFIG_DIR}/portal/portal.env
+Volume=${HOMELAB_DATA_DIR}/portal:/data:Z
+Volume=${HOMELAB_DATA_DIR}/portal-agent:/run/portal-agent:z
+Volume=${HOMELAB_CONFIG_DIR}/portal:/config:ro,Z
+Volume=${HOMELAB_CONFIG_DIR}/ca/step-ca-root.crt:/etc/arp-homelab/ca/step-ca-root.crt:ro,z
+
+[Service]
+Restart=always
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

@@ -104,6 +104,12 @@ ${S3_DOMAIN} {
 	}
 }
 
+${PORTAL_DOMAIN} {
+	reverse_proxy https://internal-tls.${INTERNAL_DOMAIN}:443 {
+		import upstream "portal.${INTERNAL_DOMAIN}"
+	}
+}
+
 # --- Sites internes / LAN / VPN (certificats step-ca ECDSA) ---
 technitium.${INTERNAL_DOMAIN} {
 	import internal_tls
@@ -153,6 +159,13 @@ s3.${INTERNAL_DOMAIN} {
 	import internal_tls
 	reverse_proxy https://silo:${SILO_API_PORT} {
 		import silo_upstream "s3.${INTERNAL_DOMAIN}"
+	}
+}
+
+portal.${INTERNAL_DOMAIN} {
+	import internal_tls
+	reverse_proxy https://internal-tls.${INTERNAL_DOMAIN}:443 {
+		import upstream "portal.${INTERNAL_DOMAIN}"
 	}
 }
 

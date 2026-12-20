@@ -22,6 +22,13 @@ python3 -m compileall -q scripts tests
 echo "== scan anti-secrets =="
 ./scripts/scan-secrets.sh .
 
+echo "== tests portail Go =="
+if command -v go >/dev/null 2>&1; then
+  (cd portal && go test ./...)
+else
+  echo "go absent : tests portail ignorés localement"
+fi
+
 echo "== tests unitaires + intégration =="
 python3 -m unittest discover -s tests
 

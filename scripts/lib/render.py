@@ -34,6 +34,9 @@ SECRET_NAMES = [
     "oidc_client_secret_artemis",
     "oidc_client_secret_silo",
     "silo_root_password",
+    "oidc_client_secret_portal",
+    "portal_session_secret",
+    "portal_agent_token",
     "vaultwarden_admin_token",
     "artemis_admin_password",
     "artemis_key_password",
@@ -57,6 +60,7 @@ SECRET_NAMES = [
     "oidc_client_secret_syncin_hash",
     "oidc_client_secret_artemis_hash",
     "oidc_client_secret_silo_hash",
+    "oidc_client_secret_portal_hash",
     "technitium_oidc_client_secret_hash",
     "wg_easy_oidc_client_secret_hash",
 ]

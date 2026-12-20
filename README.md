@@ -61,7 +61,9 @@ rollback automatique en cas d'échec de redémarrage. Voir
   `04-data`, `05-identity`, `06-messaging`, `07-applications` — dont Silo S3)
   sur le réseau `homelab-net`.
 - `config/` : templates de configuration sans secret + exemples (dont
-  `config/silo/` : Silo S3 local, console OIDC Authelia, API `s3.ar-philipot.fr`).
+  `config/silo/` : Silo S3 local et `config/portal/` : portail mini-cloud Go SSR,
+  API REST, OIDC Authelia, catalogue de services et opérations systemd).
+- `portal/` : code Go du portail (SSR + API REST + agent d'opérations hôte).
 - `scripts/` : bootstrap hôte, secrets, rendu, installation, validation,
   renouvellement automatique des certificats, bundle de confiance.
 - `host/` : sysctl, firewalld, Cockpit, SSH hybride PQ, unités systemd,

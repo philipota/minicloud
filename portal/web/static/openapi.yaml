@@ -1,0 +1,204 @@
+openapi: 3.1.0
+info:
+  title: ARP Cloud Portal API
+  version: 0.1.0
+  description: |
+    API REST du portail mini-cloud ARP. Authentification par session OIDC Authelia
+    (cookie HttpOnly) ; les mutations exigent le jeton CSRF fourni par /api/v1/me
+    dans l'en-tête X-CSRF-Token. Les rôles administrateurs viennent du groupe
+    Authelia `admins`.
+servers:
+  - url: https://portal.ar-philipot.fr
+  - url: https://portal.home.lab
+paths:
+  /healthz:
+    get:
+      summary: Liveness probe
+      responses:
+        "200":
+          description: Portail vivant
+  /api/v1/me:
+    get:
+      summary: Identité courante et jeton CSRF
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Utilisateur courant
+        "401":
+          description: Non authentifié
+  /api/v1/services:
+    get:
+      summary: Lister le catalogue
+      security:
+        - cookieAuth: []
+      parameters:
+        - {name: q, in: query, schema: {type: string}}
+        - {name: category, in: query, schema: {type: string}}
+        - {name: tag, in: query, schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 100}}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0, default: 0}}
+      responses:
+        "200":
+          description: Liste paginée
+    post:
+      summary: Créer un service (admin)
+      security:
+        - cookieAuth: []
+        - csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ServiceInput"}
+      responses:
+        "201":
+          description: Service créé
+        "403":
+          description: Admin ou CSRF requis
+        "409":
+          description: Identifiant déjà utilisé
+        "422":
+          description: Validation échouée
+  /api/v1/services/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Lire un service
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Service
+        "404":
+          description: Introuvable
+    put:
+      summary: Remplacer un service (admin)
+      security:
+        - cookieAuth: []
+        - csrfToken: []
+      parameters:
+        - {name: If-Match, in: header, schema: {type: string}, description: '"version" pour le contrôle optimiste'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ServiceInput"}
+      responses:
+        "200":
+          description: Service mis à jour
+        "412":
+          description: Version obsolète
+    patch:
+      summary: Modifier partiellement un service (admin)
+      security:
+        - cookieAuth: []
+        - csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ServicePatch"}
+      responses:
+        "200":
+          description: Service mis à jour
+    delete:
+      summary: Supprimer un service du catalogue (admin)
+      security:
+        - cookieAuth: []
+        - csrfToken: []
+      responses:
+        "204":
+          description: Supprimé
+  /api/v1/status:
+    get:
+      summary: Santé HTTP des services
+      security:
+        - cookieAuth: []
+      parameters:
+        - {name: refresh, in: query, schema: {type: string, enum: ["1", "true"]}}
+      responses:
+        "200":
+          description: Snapshot de santé
+  /api/v1/units:
+    get:
+      summary: État systemd des unités autorisées
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Unités et états
+        "503":
+          description: Agent d'opérations non configuré
+  /api/v1/units/{unit}/action:
+    parameters:
+      - {name: unit, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Exécuter start/stop/restart/reload sur une unité autorisée (admin)
+      security:
+        - cookieAuth: []
+        - csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: {type: string, enum: [start, stop, restart, reload]}
+      responses:
+        "200":
+          description: Action exécutée
+        "403":
+          description: Admin, CSRF ou unité protégée
+        "422":
+          description: Action invalide
+  /api/v1/units/{unit}/logs:
+    parameters:
+      - {name: unit, in: path, required: true, schema: {type: string}}
+      - {name: lines, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 200}}
+    get:
+      summary: Dernières lignes de journal systemd (admin)
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Logs
+        "403":
+          description: Admin requis
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: portal_session
+    csrfToken:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+  schemas:
+    ServiceInput:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string, pattern: "^[a-z][a-z0-9-]{1,47}$"}
+        name: {type: string, maxLength: 120}
+        description: {type: string, maxLength: 1000}
+        category: {type: string, maxLength: 60}
+        url_public: {type: string, format: uri}
+        url_internal: {type: string, format: uri}
+        health_url: {type: string, format: uri}
+        unit: {type: string, pattern: "^[a-z0-9][a-z0-9@._-]{0,63}\\.service$"}
+        tags: {type: array, items: {type: string}}
+    ServicePatch:
+      type: object
+      properties:
+        name: {type: string}
+        description: {type: string}
+        category: {type: string}
+        url_public: {type: string, format: uri}
+        url_internal: {type: string, format: uri}
+        health_url: {type: string, format: uri}
+        unit: {type: string}
+        tags: {type: array, items: {type: string}}

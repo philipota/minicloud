@@ -64,7 +64,7 @@ class TestInstallIntegration(unittest.TestCase):
             self.assertNotIn("${", caddyfile.read_text())
             self.assertIn("home.lab", caddyfile.read_text())
             containers = list((tmp / "quadlet").glob("*.container"))
-            self.assertEqual(len(containers), 18)
+            self.assertEqual(len(containers), 19)
             caddy_unit = (tmp / "quadlet/caddy.container").read_text()
             self.assertIn("PublishPort=4430:443", caddy_unit)
             self.assertIn("AutoUpdate=local", caddy_unit)

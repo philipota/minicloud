@@ -20,5 +20,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: portal/go.mod
+          cache: true
+          cache-dependency-path: portal/go.sum
       - name: CI (script partagé avec la CI locale Fedora)
         run: bash scripts/ci_local.sh

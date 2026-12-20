@@ -46,6 +46,7 @@ flowchart TB
                 WGEASY["wg-easy"]
                 SYNCIN["Sync-in"]
                 GOTIFY["Gotify"]
+                PORTAL["Portail mini-cloud<br/>Go SSR + API REST"]
                 STATIC["Site statique Nginx"]
             end
 
@@ -56,6 +57,8 @@ flowchart TB
         end
 
         QM["quadletman<br/>(service hôte, compartiments apps externes)"]
+        PAGENT["portal-agent<br/>(systemd --user, socket Unix)"]
+        SYS["Services systemd --user<br/>(Caddy, Authelia, Quadlets)"]
     end
 
     Internet --> NAT --> FW
@@ -68,6 +71,7 @@ flowchart TB
     CADDY -->|"HTTPS · cert step-ca<br/>forgejo.home.lab:443"| FORGEJO
     CADDY -->|"HTTPS · cert step-ca<br/>vault.home.lab:443"| VAULT
     CADDY -->|"HTTPS · cert step-ca<br/>gotify.home.lab:443"| GOTIFY
+    CADDY -->|"HTTPS + OIDC natif<br/>portal.home.lab:443"| PORTAL
     CADDY -->|"HTTPS · cert step-ca<br/>sync.home.lab:443"| SYNCIN
     CADDY -->|"HTTPS · cert step-ca<br/>site.home.lab:443"| STATIC
     CADDY -->|"HTTPS · cert step-ca<br/>artemis.home.lab:443"| ARTEMIS
@@ -93,6 +97,9 @@ flowchart TB
     SYNCIN --> AUTHELIA
     GOTIFY --> PG
     GOTIFY --> AUTHELIA
+    PORTAL -->|"OIDC natif"| AUTHELIA
+    PORTAL -.->|"socket Unix + jeton"| PAGENT
+    PAGENT -->|"systemctl/journalctl --user"| SYS
     ARTEMIS -.->|"console protégée par forward_auth"| AUTHELIA
     SILO -->|"OIDC natif (admins + MFA)"| AUTHELIA
     WGEASY --> AUTHELIA
@@ -164,8 +171,8 @@ Ordre de démarrage imposé par les dépendances systemd/Quadlet :
 3. Caddy ;
 4. PostgreSQL, LLDAP ;
 5. Authelia ;
-6. ActiveMQ Artemis, Forgejo, Vaultwarden, Gotify, Sync-in, Silo, wg-easy, site statique, quadletman ;
-7. Forgejo Runner, vaultwarden-secrets-api ;
+6. ActiveMQ Artemis, Forgejo, Vaultwarden, Gotify, Sync-in, Silo, Portail, wg-easy, site statique, quadletman ;
+7. Forgejo Runner, vaultwarden-secrets-api, portal-agent (systemd --user) ;
 8. CrowdSec (peut démarrer tôt mais n'est utile qu'une fois Caddy actif).
 
 ## 3. Flux réseau, NAT et pare-feu
@@ -587,6 +594,23 @@ Règles PostgreSQL :
   `$HOMELAB_DATA_DIR/silo` pour éviter une sauvegarde récursive du dépôt dans
   son propre volume ; copie offsite possible via `rclone crypt` vers pCloud.
 
+### 7.4 Portail mini-cloud : SSR Go, API REST, OIDC et opérations réelles
+
+- **Frontend** : pages HTML rendues côté serveur par `html/template` (Go), CSS
+  Pico vendorisé, JS minimal pour les appels AJAX (`/api/v1/status`,
+  `/api/v1/units`) et les confirmations. Aucun build frontend, aucun Node/Bun.
+- **API REST** : `/api/v1/services` (CRUD, `ETag`/`If-Match`),
+  `/api/v1/status`, `/api/v1/units`, actions/logs d'unités, `/api/v1/me`,
+  OpenAPI statique. Authentification par session OIDC Authelia, CSRF et
+  contrôle d'origine ; mutations réservées au groupe `admins`.
+- **Opérations réelles** : le portail interroge `portal-agent` via un socket
+  Unix local et un jeton Podman secret. L'agent systemd utilisateur expose une
+  API allowlistée (`start`, `stop`, `restart`, `reload`, logs
+  `journalctl --user`) ; l'arrêt des unités critiques (`step-ca`, `caddy`,
+  `internal-tls`, `authelia`, `lldap`, `postgres`, `portal`, agent) est refusé.
+  Le conteneur du portail n'a **jamais** accès au socket Podman ni à D-Bus.
+- **Audit** : actions et échecs journalisés en JSON dans `journald` sans secret.
+
 ## 8. Flux CrowdSec
 
 ```mermaid
@@ -713,6 +737,7 @@ le contrat documenté dans `docs/external-apps.md`.
 | Sync-in | 3 | `sync.ar-philipot.fr` | `sync.home.lab` | 3000 TLS | PostgreSQL, Authelia |
 | Gotify | 3 | `gotify.ar-philipot.fr` | `gotify.home.lab` | 80 TLS | PostgreSQL, Authelia |
 | Site statique Nginx | 3 | `ar-philipot.fr` | `static.home.lab` | 80 TLS | — |
+| Portail mini-cloud | 3 | `portal.ar-philipot.fr` (OIDC natif) | `portal.home.lab` (OIDC natif) | 8080 HTTP derrière `internal-tls` | Authelia (OIDC PKCE + MFA), `portal-agent` (actions systemd) |
 | quadletman | 3 | non (LAN/VPN/Authelia) | `quadletman.home.lab` | 8080 hôte TLS/Authelia | Authelia, Caddy |
 | CrowdSec | 4 | non | `crowdsec.home.lab` | 8080 API TLS | Caddy logs |
 
@@ -726,9 +751,11 @@ publié sur l'hôte en dehors de Caddy, DNS, VPN, SSH et Cockpit.
 |---|---|---|
 | Domaine interne | `INTERNAL_DOMAIN` | `home.lab` |
 | Domaine public | `PUBLIC_DOMAIN` | `ar-philipot.fr` |
-| Sous-domaines publics | `PUBLIC_HOSTS` | `ar-philipot.fr`, `auth`, `vault`, `forgejo`, `gotify`, `sync`, `vpn`, `technitium`, `artemis`, `silo`, `s3` |
-| Sous-domaines internes | `INTERNAL_HOSTS` | `technitium`, `lldap`, `authelia`, `artemis`, `quadletman`, `step-ca`, `cockpit`, `silo`, `s3` |
+| Sous-domaines publics | `PUBLIC_HOSTS` | `ar-philipot.fr`, `auth`, `vault`, `forgejo`, `gotify`, `sync`, `vpn`, `technitium`, `artemis`, `silo`, `s3`, `portal` |
+| Sous-domaines internes | `INTERNAL_HOSTS` | `technitium`, `lldap`, `authelia`, `artemis`, `quadletman`, `step-ca`, `cockpit`, `silo`, `s3`, `portal` |
 | Domaines Silo | `SILO_DOMAIN`, `S3_DOMAIN` | `silo.ar-philipot.fr` (console), `s3.ar-philipot.fr` (API S3) |
+| Domaine Portail | `PORTAL_DOMAIN` | `portal.ar-philipot.fr` (public), `portal.home.lab` (interne) |
+| Port Portail | `PORTAL_PORT` | 8080 (non publié sur l'hôte) |
 | Ports Silo | `SILO_API_PORT`, `SILO_CONSOLE_PORT` | 9000 API S3, 9001 console (non publiés sur l'hôte) |
 | Zone LAN | `LAN_CIDR` | à définir selon l'interface (configurable) |
 | Port HTTP Caddy | `CADDY_HTTP_PORT` | `80` (ou `8000` si NAT box inchangé) |

@@ -154,6 +154,21 @@ identity_providers:
         response_types: [code]
         grant_types: [authorization_code]
         token_endpoint_auth_method: 'client_secret_post' 
+      - client_id: portal
+        client_name: ARP Cloud Portal
+        authorization_policy: two_factor
+        claims_policy: 'directory_claims'
+        client_secret: {{ secret "/run/secrets/oidc_client_secret_portal_hash" }}
+        public: false
+        require_pkce: true
+        pkce_challenge_method: 'S256'
+        redirect_uris:
+          - 'https://${PORTAL_DOMAIN}/auth/callback'
+          - 'https://portal.${INTERNAL_DOMAIN}/auth/callback'
+        scopes: [openid, profile, email, groups]
+        response_types: [code]
+        grant_types: [authorization_code]
+        token_endpoint_auth_method: 'client_secret_basic'
       - client_id: silo
         client_name: Silo S3
         authorization_policy: 'admins'

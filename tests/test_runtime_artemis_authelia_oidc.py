@@ -221,6 +221,7 @@ class TestRuntimeArtemisAutheliaOidc(unittest.TestCase):
                     "oidc_client_secret_syncin": secrets.token_urlsafe(32),
                     "oidc_client_secret_artemis": secrets.token_urlsafe(32),
                     "oidc_client_secret_silo": secrets.token_urlsafe(32),
+                    "oidc_client_secret_portal": secrets.token_urlsafe(32),
                     "technitium_oidc_client_secret": secrets.token_urlsafe(32),
                     "wg_easy_oidc_client_secret": secrets.token_urlsafe(32),
                 }

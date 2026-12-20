@@ -67,3 +67,7 @@ quadletman.${INTERNAL_DOMAIN} {
 	import tls_step_ca
 	reverse_proxy http://host.containers.internal:${QUADLETMAN_PORT}
 }
+portal.${INTERNAL_DOMAIN} {
+	import tls_step_ca
+	reverse_proxy http://portal:${PORTAL_PORT}
+}

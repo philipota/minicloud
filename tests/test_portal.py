@@ -1,0 +1,155 @@
+import json
+import unittest
+from pathlib import Path
+
+from scripts.lib.render import SECRET_NAMES, build_env, render_env_example, render_template
+from scripts.secrets_init import OIDC_SECRET_HASHES
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+class TestPortal(unittest.TestCase):
+    def test_env_example_has_portal_domain_image_and_hosts(self):
+        env = build_env(REPO / ".env.example")
+        self.assertEqual(env["PORTAL_DOMAIN"], "portal.ar-philipot.fr")
+        self.assertEqual(env["PORTAL_PORT"], "8080")
+        self.assertEqual(env["IMAGE_PORTAL"], "localhost/arp-portal:0.1.0")
+        self.assertIn("portal", env["PUBLIC_HOSTS"].split(","))
+        self.assertIn("portal", env["INTERNAL_HOSTS"].split(","))
+
+    def test_portal_quadlet_is_rootless_hardened_and_uses_agent_socket(self):
+        unit = (REPO / "quadlet/07-applications/portal.container").read_text()
+        for needle in (
+            "Image=${IMAGE_PORTAL}",
+            "AutoUpdate=local",
+            'HealthCmd=["CMD","/portal","healthcheck"]',
+            "Notify=healthy",
+            "LogDriver=journald",
+            "ReadOnly=true",
+            "DropCapability=ALL",
+            "NoNewPrivileges=true",
+            "Network=${HOMELAB_NETWORK}",
+            "Wants=arp-homelab-portal-agent.service",
+            "Secret=oidc_client_secret_portal,type=mount,target=/run/secrets/oidc_client_secret_portal,mode=0444",
+            "Secret=portal_session_secret,type=mount,target=/run/secrets/portal_session_secret,mode=0444",
+            "Secret=portal_agent_token,type=mount,target=/run/secrets/portal_agent_token,mode=0444",
+            "EnvironmentFile=${HOMELAB_CONFIG_DIR}/portal/portal.env",
+            "Volume=${HOMELAB_DATA_DIR}/portal:/data:Z",
+            "Volume=${HOMELAB_DATA_DIR}/portal-agent:/run/portal-agent:z",
+            "Volume=${HOMELAB_CONFIG_DIR}/portal:/config:ro,Z",
+            "/etc/arp-homelab/ca/step-ca-root.crt",
+            "Restart=always",
+        ):
+            self.assertIn(needle, unit)
+        self.assertNotIn("PublishPort=", unit)
+        self.assertNotIn("Network=host", unit)
+        self.assertNotIn("podman.sock", unit)
+        self.assertNotIn("/run/user", unit)
+
+    def test_portal_env_uses_public_authelia_issuer_and_agent(self):
+        env = build_env(REPO / ".env.example")
+        rendered = render_env_example(
+            (REPO / "config/portal/portal.env.example").read_text(), env,
+            {"oidc_client_secret_portal": "test-oidc-value", "portal_session_secret": "test-session-value"},
+        )
+        for needle in (
+            "PORTAL_LISTEN_ADDR=0.0.0.0:8080",
+            "PORTAL_PUBLIC_URL=https://portal.ar-philipot.fr",
+            "PORTAL_ALLOWED_ORIGINS=https://portal.ar-philipot.fr,https://portal.home.lab",
+            "PORTAL_OIDC_ISSUER=https://auth.ar-philipot.fr",
+            "PORTAL_OIDC_CLIENT_ID=portal",
+            "PORTAL_OIDC_CLIENT_SECRET_FILE=/run/secrets/oidc_client_secret_portal",
+            "PORTAL_SESSION_SECRET_FILE=/run/secrets/portal_session_secret",
+            "PORTAL_AGENT_SOCKET=/run/portal-agent/agent.sock",
+            "PORTAL_AGENT_TOKEN_FILE=/run/secrets/portal_agent_token",
+            "PORTAL_COOKIE_SECURE=true",
+            "PORTAL_DATA_FILE=/data/portal.json",
+            "PORTAL_SEED_FILE=/config/catalog.json",
+            "PORTAL_CA_FILE=/etc/arp-homelab/ca/step-ca-root.crt",
+        ):
+            self.assertIn(needle, rendered)
+
+    def test_catalog_template_is_valid_json_with_units_and_health_urls(self):
+        env = build_env(REPO / ".env.example")
+        rendered = render_template((REPO / "config/portal/catalog.json.tpl").read_text(), env)
+        data = json.loads(rendered)
+        services = data["services"]
+        self.assertGreaterEqual(len(services), 10)
+        ids = {s["id"] for s in services}
+        for required in ("auth", "passwords", "git", "files", "notify", "vpn", "dns", "broker", "storage", "s3", "directory", "secrets", "security"):
+            self.assertIn(required, ids)
+        for svc in services:
+            if svc.get("unit"):
+                self.assertRegex(svc["unit"], r"^[a-z0-9][a-z0-9@._-]{0,63}\.service$")
+            for key in ("url_public", "url_internal", "health_url"):
+                if svc.get(key):
+                    self.assertTrue(svc[key].startswith("https://"), (svc["id"], key))
+        by_id = {s["id"]: s for s in services}
+        self.assertEqual(by_id["git"]["unit"], "forgejo.service")
+        self.assertEqual(by_id["storage"]["unit"], "silo.service")
+        self.assertEqual(by_id["notify"]["unit"], "gotify.service")
+
+    def test_authelia_has_portal_client_with_pkce_and_mfa(self):
+        cfg = (REPO / "config/authelia/configuration.yml.tpl").read_text()
+        start = cfg.index("      - client_id: portal\n")
+        end = cfg.index("      - client_id: silo\n", start)
+        block = cfg[start:end]
+        for needle in (
+            "authorization_policy: two_factor",
+            "claims_policy: 'directory_claims'",
+            'client_secret: {{ secret "/run/secrets/oidc_client_secret_portal_hash" }}',
+            "public: false",
+            "require_pkce: true",
+            "pkce_challenge_method: 'S256'",
+            "https://${PORTAL_DOMAIN}/auth/callback",
+            "https://portal.${INTERNAL_DOMAIN}/auth/callback",
+            "scopes: [openid, profile, email, groups]",
+            "token_endpoint_auth_method: 'client_secret_basic'",
+        ):
+            self.assertIn(needle, block)
+        authelia_unit = (REPO / "quadlet/05-identity/authelia.container").read_text()
+        self.assertIn("Secret=oidc_client_secret_portal_hash,type=mount,target=/run/secrets/oidc_client_secret_portal_hash,mode=0444", authelia_unit)
+
+    def test_portal_secrets_are_registered_and_hashed(self):
+        for name in ("oidc_client_secret_portal", "oidc_client_secret_portal_hash", "portal_session_secret", "portal_agent_token"):
+            self.assertIn(name, SECRET_NAMES)
+        self.assertEqual(OIDC_SECRET_HASHES["oidc_client_secret_portal_hash"], "oidc_client_secret_portal")
+
+    def test_caddy_routes_portal_public_internal_with_native_oidc(self):
+        caddy = (REPO / "config/caddy/Caddyfile.tpl").read_text()
+        for header in ("${PORTAL_DOMAIN} {", "portal.${INTERNAL_DOMAIN} {"):
+            start = caddy.index(header)
+            end = caddy.find("\n}", start)
+            block = caddy[start:end]
+            self.assertNotIn("import forward_auth", block)
+            self.assertIn("https://internal-tls.${INTERNAL_DOMAIN}:443", block)
+            self.assertIn('import upstream "portal.${INTERNAL_DOMAIN}"', block)
+        internal = (REPO / "config/internal-tls/Caddyfile.tpl").read_text()
+        self.assertIn("portal.${INTERNAL_DOMAIN} {\n\timport tls_step_ca\n\treverse_proxy http://portal:${PORTAL_PORT}\n}", internal)
+        internal_unit = (REPO / "quadlet/02-ingress/internal-tls.container").read_text()
+        self.assertIn("NetworkAlias=portal.${INTERNAL_DOMAIN}", internal_unit)
+        caddy_unit = (REPO / "quadlet/02-ingress/caddy.container").read_text()
+        self.assertIn("NetworkAlias=auth.${PUBLIC_DOMAIN}", caddy_unit)
+
+    def test_agent_host_service_build_script_and_bootstrap_wiring(self):
+        unit = (REPO / "host/systemd/arp-homelab-portal-agent.service").read_text()
+        self.assertIn("scripts/portal_agent.py", unit)
+        self.assertIn("EnvironmentFile=-@REPO_DIR@/.env", unit)
+        self.assertIn("Restart=always", unit)
+        script = (REPO / "scripts/portal_agent.py").read_text()
+        for needle in ("DEFAULT_UNITS", "DEFAULT_PROTECTED", "unit_protected", "journalctl", "socketserver.ThreadingUnixStreamServer", "hmac.compare_digest"):
+            self.assertIn(needle, script)
+        self.assertIn("build_portal.sh", (REPO / "scripts/bootstrap.py").read_text())
+        self.assertIn("arp-homelab-portal-agent.service", (REPO / "scripts/install_quadlets.py").read_text())
+        self.assertIn("portal.service", (REPO / "scripts/status.py").read_text())
+        self.assertTrue((REPO / "portal/Containerfile").exists())
+        containerfile = (REPO / "portal/Containerfile").read_text()
+        self.assertIn("CGO_ENABLED=0", containerfile)
+        self.assertIn("distroless", containerfile)
+        self.assertIn("USER 65532:65532", containerfile)
+        build = (REPO / "scripts/build_portal.sh").read_text()
+        self.assertIn("podman build", build)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -17,6 +17,8 @@ Notify=healthy
 LogDriver=journald
 Network=${HOMELAB_NETWORK}
 NetworkAlias=caddy.${INTERNAL_DOMAIN}
+# Permet au conteneur portail de joindre l'issuer OIDC public depuis homelab-net.
+NetworkAlias=auth.${PUBLIC_DOMAIN}
 PublishPort=${CADDY_HTTP_PORT}:80
 PublishPort=${CADDY_HTTPS_PORT}:443
 Environment=TZ=Europe/Paris

@@ -15,3 +15,6 @@ __pycache__/
 .venv/
 *.rendered
 dist/
+portal/portal
+portal/portal-agent.sock
+portal/coverage.out

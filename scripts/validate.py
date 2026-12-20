@@ -39,7 +39,7 @@ def verify_repo(repo: Path) -> list[str]:
         "forgejo.container", "forgejo-runner.container", "vaultwarden.container",
         "vaultwarden-secrets-api.container", "wg-easy.container", "sync-in.container",
         "gotify.container", "static-site.container", "crowdsec.container",
-        "silo.container",
+        "silo.container", "portal.container",
     }
     found = {c.name for c in containers}
     for missing in sorted(required_services - found):
@@ -127,7 +127,7 @@ def verify_repo(repo: Path) -> list[str]:
     mermaid_blocks = arch.count("```mermaid")
     if mermaid_blocks < 10:
         errors.append(f"docs/architecture.md: {mermaid_blocks} diagrammes Mermaid (<10)")
-    for marker in ("Vue d'ensemble", "Couches et dépendances", "Flux réseau", "Flux OIDC", "forward_auth", "Rotation automatique", "PostgreSQL", "CrowdSec", "secrets", "applications externes", "Silo"):
+    for marker in ("Vue d'ensemble", "Couches et dépendances", "Flux réseau", "Flux OIDC", "forward_auth", "Rotation automatique", "PostgreSQL", "CrowdSec", "secrets", "applications externes", "Silo", "Portail"):
         if marker.lower() not in arch.lower():
             errors.append(f"docs/architecture.md: section/schéma manquant ({marker})")
 

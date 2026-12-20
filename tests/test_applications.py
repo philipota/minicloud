@@ -8,7 +8,7 @@ class TestApplications(unittest.TestCase):
     UNITS = [
         "forgejo.container", "forgejo-runner.container", "vaultwarden.container",
         "vaultwarden-secrets-api.container", "wg-easy.container", "sync-in.container",
-        "gotify.container", "static-site.container", "silo.container",
+        "gotify.container", "static-site.container", "silo.container", "portal.container",
     ]
 
     def _unit(self, name):
@@ -82,7 +82,7 @@ class TestApplications(unittest.TestCase):
 
     def test_native_oidc_clients_configured_in_authelia_and_apps(self):
         authelia = (REPO / "config/authelia/configuration.yml.tpl").read_text()
-        for client in ("forgejo", "vaultwarden", "gotify", "sync-in", "artemis", "wg-easy", "technitium", "silo"):
+        for client in ("forgejo", "vaultwarden", "gotify", "sync-in", "artemis", "wg-easy", "technitium", "silo", "portal"):
             self.assertIn(f"client_id: {client}", authelia)
         self.assertIn("https://${TECHNITIUM_DOMAIN}/sso/callback", authelia)
         self.assertIn("SSO_ENABLED=true", (REPO / "config/vaultwarden/vaultwarden.env.example").read_text())

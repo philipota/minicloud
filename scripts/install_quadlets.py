@@ -32,6 +32,11 @@ def ordered_unit_services(repo: Path) -> list[str]:
 
 def start_installed_services(repo: Path) -> None:
     """Active/démarre les unités déjà installées, dans l'ordre des couches."""
+    # L'agent d'opérations hôte doit être prêt avant le portail.
+    subprocess.run(
+        ["systemctl", "--user", "enable", "--now", "arp-homelab-portal-agent.service"],
+        check=False,
+    )
     for service in ordered_unit_services(repo):
         subprocess.run(["systemctl", "--user", "enable", "--now", service], check=False)
     # Mise à jour d'images + rollback automatique : mécanisme natif Podman.
