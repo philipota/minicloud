@@ -79,6 +79,8 @@ class TestPortal(unittest.TestCase):
         for required in ("auth", "passwords", "git", "files", "notify", "vpn", "dns", "broker", "storage", "s3", "directory", "secrets", "security"):
             self.assertIn(required, ids)
         for svc in services:
+            for tag in svc.get("tags", []):
+                self.assertRegex(tag, r"^[a-z0-9][a-z0-9._-]{0,31}$", (svc["id"], tag))
             if svc.get("unit"):
                 self.assertRegex(svc["unit"], r"^[a-z0-9][a-z0-9@._-]{0,63}\.service$")
             for key in ("url_public", "url_internal", "health_url"):

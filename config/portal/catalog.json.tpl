@@ -71,7 +71,7 @@
       "url_public": "https://${TECHNITIUM_DOMAIN}",
       "url_internal": "https://technitium.${INTERNAL_DOMAIN}",
       "unit": "technitium.service",
-      "tags": ["dns", "réseau"]
+      "tags": ["dns", "reseau"]
     },
     {
       "id": "broker",
@@ -130,7 +130,7 @@
       "category": "Sécurité",
       "url_internal": "https://crowdsec.${INTERNAL_DOMAIN}",
       "unit": "crowdsec.service",
-      "tags": ["sécurité", "crowdsec"]
+      "tags": ["securite", "crowdsec"]
     }
   ]
 }
