@@ -47,6 +47,61 @@
     }
   }
 
+  function humanBytes(value) {
+    if (!Number.isFinite(value)) return "—";
+    const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let n = value;
+    let i = 0;
+    while (n >= 1024 && i < units.length - 1) {
+      n /= 1024;
+      i++;
+    }
+    return `${i === 0 ? Math.round(n) : n.toFixed(2)} ${units[i]}`;
+  }
+
+  function setProgress(selector, percent) {
+    const el = document.querySelector(selector);
+    if (!el) return;
+    const pct = Math.max(0, Math.min(100, Number(percent) || 0));
+    el.value = pct;
+  }
+
+  function applySystem(info) {
+    if (!info) return;
+    const cpu = info.cpu || {};
+    const mem = info.memory || {};
+    const cpuEl = document.querySelector("[data-system-cpu]");
+    if (cpuEl) cpuEl.textContent = `${Number(cpu.percent || 0).toFixed(1)} %`;
+    setProgress(".metric-card progress[value]", cpu.percent);
+    const ramEl = document.querySelector("[data-system-ram]");
+    if (ramEl) ramEl.textContent = `${Number(mem.percent || 0).toFixed(1)} %`;
+    const ramDetail = document.querySelector("[data-system-ram-detail]");
+    if (ramDetail) ramDetail.textContent = `${humanBytes(mem.used_bytes)} / ${humanBytes(mem.total_bytes)} utilisés`;
+    const swapEl = document.querySelector("[data-system-swap]");
+    if (swapEl) swapEl.textContent = `${Number(mem.swap_percent || 0).toFixed(1)} %`;
+    const swapDetail = document.querySelector("[data-system-swap-detail]");
+    if (swapDetail) swapDetail.textContent = `${humanBytes(mem.swap_used_bytes)} / ${humanBytes(mem.swap_total_bytes)}`;
+    const ramCard = document.querySelector("[data-system-ram]")?.closest(".metric-card");
+    if (ramCard) ramCard.querySelector("progress").value = Math.max(0, Math.min(100, Number(mem.percent) || 0));
+    const swapCard = document.querySelector("[data-system-swap]")?.closest(".metric-card");
+    if (swapCard) swapCard.querySelector("progress").value = Math.max(0, Math.min(100, Number(mem.swap_percent) || 0));
+    const cpuCard = document.querySelector("[data-system-cpu]")?.closest(".metric-card");
+    if (cpuCard) cpuCard.querySelector("progress").value = Math.max(0, Math.min(100, Number(cpu.percent) || 0));
+    for (const disk of info.disks || []) {
+      const card = document.querySelector(`[data-disk-mount="${CSS.escape(disk.mount)}"]`);
+      if (!card) continue;
+      const pct = Math.max(0, Math.min(100, Number(disk.percent) || 0));
+      const pctEl = card.querySelector("[data-disk-percent]");
+      if (pctEl) pctEl.textContent = `${pct.toFixed(1)} %`;
+      const bar = card.querySelector("progress");
+      if (bar) bar.value = pct;
+      const usedEl = card.querySelector("[data-disk-used]");
+      if (usedEl) usedEl.textContent = humanBytes(disk.used_bytes);
+      const totalEl = card.querySelector("[data-disk-total-text]");
+      if (totalEl) totalEl.textContent = humanBytes(disk.total_bytes);
+    }
+  }
+
   async function fetchJSON(path) {
     const res = await fetch(path, { credentials: "same-origin", headers: { Accept: "application/json" } });
     if (res.status === 401) {
@@ -78,6 +133,12 @@
             applyUnits(units.units);
           } catch (_) {
             // L'agent d'opérations est optionnel ; les statuts HTTP restent affichés.
+          }
+          try {
+            const info = await fetchJSON("/api/v1/system");
+            applySystem(info);
+          } catch (_) {
+            // Les métriques système sont optionnelles si l'agent est indisponible.
           }
         } catch (err) {
           console.error("refresh failed", err);

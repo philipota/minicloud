@@ -598,16 +598,20 @@ Règles PostgreSQL :
 
 - **Frontend** : pages HTML rendues côté serveur par `html/template` (Go), CSS
   Pico vendorisé, JS minimal pour les appels AJAX (`/api/v1/status`,
-  `/api/v1/units`) et les confirmations. Aucun build frontend, aucun Node/Bun.
-- **API REST** : `/api/v1/services` (CRUD, `ETag`/`If-Match`),
-  `/api/v1/status`, `/api/v1/units`, actions/logs d'unités, `/api/v1/me`,
+  `/api/v1/units`, `/api/v1/system`) et les confirmations. Aucun build
+  frontend, aucun Node/Bun. Le catalogue est en lecture seule ; aucune page de
+  création/modification/suppression de service n'est exposée.
+- **API REST** : `/api/v1/services` (lecture seule), `/api/v1/status`,
+  `/api/v1/system`, `/api/v1/units`, actions/logs d'unités, `/api/v1/me`,
   OpenAPI statique. Authentification par session OIDC Authelia, CSRF et
-  contrôle d'origine ; mutations réservées au groupe `admins`.
+  contrôle d'origine ; actions réservées au groupe `admins`.
 - **Opérations réelles** : le portail interroge `portal-agent` via un socket
   Unix local et un jeton Podman secret. L'agent systemd utilisateur expose une
   API allowlistée (`start`, `stop`, `restart`, `reload`, logs
-  `journalctl --user`) ; l'arrêt des unités critiques (`step-ca`, `caddy`,
-  `internal-tls`, `authelia`, `lldap`, `postgres`, `portal`, agent) est refusé.
+  `journalctl --user`, métriques système CPU/RAM/swap/partitions clés) ;
+  l'arrêt des unités critiques (`step-ca`, `caddy`, `internal-tls`,
+  `authelia`, `lldap`, `postgres`, `portal`, agent) est refusé sauf
+  `force: true` explicite par un administrateur (confirmation et audit).
   Le conteneur du portail n'a **jamais** accès au socket Podman ni à D-Bus.
 - **Audit** : actions et échecs journalisés en JSON dans `journald` sans secret.
 

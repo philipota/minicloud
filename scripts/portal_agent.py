@@ -132,6 +132,159 @@ class Runner:
         return (res.stdout or "").splitlines()
 
 
+class SystemSampler:
+    """Lit /proc et statvfs sans dépendance externe pour les métriques hôte."""
+
+    def __init__(self, key_paths: list[tuple[str, str]] | None = None):
+        self.key_paths = key_paths or [
+            ("Racine /", "/"),
+            ("Boot", "/boot"),
+            ("Home / données", "/home"),
+            ("Var", "/var"),
+        ]
+        self._cpu_lock = threading.Lock()
+        self._cpu_last: tuple[int, int] | None = None
+
+    @staticmethod
+    def _cpu_times() -> tuple[int, int]:
+        try:
+            with open("/proc/stat", encoding="utf-8") as fh:
+                parts = fh.readline().split()
+            values = [int(x) for x in parts[1:]]
+            idle = values[3] + (values[4] if len(values) > 4 else 0)
+            return sum(values), idle
+        except (OSError, ValueError, IndexError):
+            return 0, 0
+
+    def cpu(self) -> dict:
+        with self._cpu_lock:
+            prev = self._cpu_last
+            cur = self._cpu_times()
+            if prev is None:
+                prev = cur
+                time.sleep(0.1)
+                cur = self._cpu_times()
+            self._cpu_last = cur
+        total_delta = cur[0] - prev[0]
+        idle_delta = cur[1] - prev[1]
+        percent = 0.0
+        if total_delta > 0:
+            percent = max(0.0, min(100.0, (total_delta - idle_delta) * 100.0 / total_delta))
+        try:
+            load1, load5, load15 = os.getloadavg()
+        except OSError:
+            load1 = load5 = load15 = 0.0
+        return {
+            "percent": round(percent, 1),
+            "count": os.cpu_count() or 1,
+            "load1": round(load1, 2),
+            "load5": round(load5, 2),
+            "load15": round(load15, 2),
+        }
+
+    @staticmethod
+    def memory() -> dict:
+        values: dict[str, int] = {}
+        try:
+            with open("/proc/meminfo", encoding="utf-8") as fh:
+                for line in fh:
+                    if ":" not in line:
+                        continue
+                    key, raw = line.split(":", 1)
+                    parts = raw.strip().split()
+                    if parts and parts[0].isdigit():
+                        values[key] = int(parts[0]) * 1024
+        except OSError:
+            pass
+        total = values.get("MemTotal", 0)
+        available = values.get("MemAvailable", values.get("MemFree", 0))
+        used = max(total - available, 0)
+        swap_total = values.get("SwapTotal", 0)
+        swap_free = values.get("SwapFree", 0)
+        swap_used = max(swap_total - swap_free, 0)
+        pct = round(used * 100.0 / total, 1) if total else 0.0
+        swap_pct = round(swap_used * 100.0 / swap_total, 1) if swap_total else 0.0
+        return {
+            "total_bytes": total,
+            "used_bytes": used,
+            "available_bytes": available,
+            "percent": pct,
+            "swap_total_bytes": swap_total,
+            "swap_used_bytes": swap_used,
+            "swap_percent": swap_pct,
+        }
+
+    @staticmethod
+    def _mounts() -> dict[str, str]:
+        mounts: dict[str, str] = {}
+        try:
+            with open("/proc/mounts", encoding="utf-8") as fh:
+                for line in fh:
+                    parts = line.split()
+                    if len(parts) < 3:
+                        continue
+                    mount = parts[1].replace("\\040", " ")
+                    mounts[mount] = parts[2]
+        except OSError:
+            pass
+        return mounts
+
+    def disks(self) -> list[dict]:
+        mounts = self._mounts()
+        seen: set[str] = set()
+        result: list[dict] = []
+        for label, raw_path in self.key_paths:
+            path = Path(raw_path).expanduser()
+            try:
+                real = str(path.resolve())
+            except OSError:
+                continue
+            mount = "/"
+            for candidate in mounts:
+                if real == candidate or real.startswith(candidate.rstrip("/") + "/"):
+                    if len(candidate) > len(mount):
+                        mount = candidate
+            if mount in seen:
+                continue
+            seen.add(mount)
+            try:
+                st = os.statvfs(real)
+            except OSError:
+                continue
+            total = st.f_blocks * st.f_frsize
+            free = st.f_bavail * st.f_frsize
+            if total <= 0:
+                continue
+            used = max(total - free, 0)
+            result.append({
+                "label": label,
+                "path": real,
+                "mount": mount,
+                "filesystem": mounts.get(mount, "unknown"),
+                "total_bytes": total,
+                "used_bytes": used,
+                "free_bytes": free,
+                "percent": round(used * 100.0 / total, 1),
+            })
+        return result
+
+    def collect(self) -> dict:
+        uptime = 0.0
+        try:
+            with open("/proc/uptime", encoding="utf-8") as fh:
+                uptime = float(fh.read().split()[0])
+        except (OSError, ValueError, IndexError):
+            pass
+        return {
+            "hostname": socket.gethostname(),
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "uptime_seconds": round(uptime, 1),
+            "cpu": self.cpu(),
+            "memory": self.memory(),
+            "disks": self.disks(),
+        }
+
+
 class Agent:
     def __init__(
         self,
@@ -139,11 +292,13 @@ class Agent:
         allowed_units: list[str],
         protected_units: list[str],
         auth_value: str,
+        sampler: SystemSampler | None = None,
     ):
         self.runner = runner
         self.allowed = set(allowed_units)
         self.protected = set(protected_units)
         self.auth_value = auth_value
+        self.sampler = sampler or SystemSampler()
         self._audit_lock = threading.Lock()
 
     def audit(self, event: str, **fields) -> None:
@@ -161,12 +316,16 @@ class Agent:
             result.append(self.runner.show_unit(unit))
         return result
 
-    def action(self, unit: str, action: str) -> dict:
+    def action(self, unit: str, action: str, force: bool = False) -> dict:
         self.check_unit(unit)
         if action not in ALLOWED_ACTIONS:
             raise AgentError(422, "invalid_action", "action invalide")
-        if action == "stop" and unit in self.protected:
-            raise AgentError(403, "unit_protected", "unité protégée : arrêt interdit")
+        if action == "stop" and unit in self.protected and not force:
+            raise AgentError(403, "unit_protected", "unité protégée : arrêt interdit sans force")
+        if action in ("stop", "restart") and force:
+            result = self.runner.action(unit, action)
+            self.audit("unit_action", unit=unit, action=action, force=True, result=result)
+            return {"unit": unit, "action": action, "force": True, "result": result, "ok": True}
         result = self.runner.action(unit, action)
         self.audit("unit_action", unit=unit, action=action, result=result)
         return {"unit": unit, "action": action, "result": result, "ok": True}
@@ -177,6 +336,9 @@ class Agent:
         result = self.runner.logs(unit, lines)
         self.audit("unit_logs", unit=unit, lines=lines)
         return {"unit": unit, "lines": result}
+
+    def system(self) -> dict:
+        return self.sampler.collect()
 
 
 class UnixHTTPServer(socketserver.ThreadingUnixStreamServer):
@@ -236,6 +398,9 @@ def make_handler(agent: Agent):
                 if parsed.path == "/v1/health":
                     self._send_json(200, {"status": "ok"})
                     return
+                if parsed.path == "/v1/system":
+                    self._send_json(200, agent.system())
+                    return
                 if parsed.path == "/v1/units":
                     self._send_json(200, {"units": agent.units()})
                     return
@@ -266,7 +431,8 @@ def make_handler(agent: Agent):
                 action = body.get("action")
                 if not isinstance(action, str):
                     raise AgentError(422, "invalid_action", "action requise")
-                self._send_json(200, agent.action(unit, action))
+                force = body.get("force") is True
+                self._send_json(200, agent.action(unit, action, force=force))
             except AgentError as err:
                 self._error(err)
 
@@ -304,7 +470,14 @@ def build_agent(env: dict[str, str]) -> Agent:
         if not UNIT_RE.fullmatch(unit):
             raise ValueError(f"unité invalide dans la configuration de l'agent: {unit!r}")
     runner = Runner()
-    return Agent(runner, allowed, protected, auth_value)
+    sampler = SystemSampler([
+        ("Racine /", "/"),
+        ("Boot", "/boot"),
+        ("Home / données", str(expand_tilde(env.get("HOME", "~")))),
+        ("Données applicatives", str(data_dir)),
+        ("Var", "/var"),
+    ])
+    return Agent(runner, allowed, protected, auth_value, sampler=sampler)
 
 
 def socket_path(env: dict[str, str]) -> Path:

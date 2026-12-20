@@ -60,8 +60,19 @@
 .kv { display: grid; grid-template-columns: minmax(8rem, 11rem) 1fr; gap: 0.45rem 0.75rem; margin: 0; }
 .kv dt { font-weight: 600; color: var(--pico-muted-color); }
 .kv dd { margin: 0; overflow-wrap: anywhere; }
-.actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.force-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px dashed var(--portal-border); }
 .inline-form { display: inline; margin: 0; }
+
+.system-panel { margin-bottom: 1.25rem; }
+.section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; flex-wrap: wrap; }
+.system-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.75rem; margin-bottom: 0.75rem; }
+.metric-card, .disk-card { margin: 0; padding: 0.85rem 1rem; border: 1px solid var(--portal-border); border-radius: var(--portal-radius); background: var(--pico-card-background-color); box-shadow: none; }
+.metric-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; margin-bottom: 0.35rem; }
+.metric-head strong { font-size: 1.05rem; }
+.metric-card progress, .disk-card progress { margin-bottom: 0.35rem; height: 0.45rem; }
+.disks-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.75rem; }
+.disk-card code { font-size: 0.78rem; }
 .logs { max-height: 28rem; overflow: auto; font-size: 0.78rem; line-height: 1.45; white-space: pre-wrap; }
 .logs-section, .danger-zone { margin-top: 1rem; }
 .danger-zone { border-top: 1px solid var(--portal-border); padding-top: 1rem; }

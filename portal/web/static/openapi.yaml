@@ -29,7 +29,7 @@ paths:
           description: Non authentifié
   /api/v1/services:
     get:
-      summary: Lister le catalogue
+      summary: Lister le catalogue (lecture seule, alimenté par la configuration)
       security:
         - cookieAuth: []
       parameters:
@@ -41,25 +41,6 @@ paths:
       responses:
         "200":
           description: Liste paginée
-    post:
-      summary: Créer un service (admin)
-      security:
-        - cookieAuth: []
-        - csrfToken: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/ServiceInput"}
-      responses:
-        "201":
-          description: Service créé
-        "403":
-          description: Admin ou CSRF requis
-        "409":
-          description: Identifiant déjà utilisé
-        "422":
-          description: Validation échouée
   /api/v1/services/{id}:
     parameters:
       - {name: id, in: path, required: true, schema: {type: string}}
@@ -72,44 +53,6 @@ paths:
           description: Service
         "404":
           description: Introuvable
-    put:
-      summary: Remplacer un service (admin)
-      security:
-        - cookieAuth: []
-        - csrfToken: []
-      parameters:
-        - {name: If-Match, in: header, schema: {type: string}, description: '"version" pour le contrôle optimiste'}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/ServiceInput"}
-      responses:
-        "200":
-          description: Service mis à jour
-        "412":
-          description: Version obsolète
-    patch:
-      summary: Modifier partiellement un service (admin)
-      security:
-        - cookieAuth: []
-        - csrfToken: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/ServicePatch"}
-      responses:
-        "200":
-          description: Service mis à jour
-    delete:
-      summary: Supprimer un service du catalogue (admin)
-      security:
-        - cookieAuth: []
-        - csrfToken: []
-      responses:
-        "204":
-          description: Supprimé
   /api/v1/status:
     get:
       summary: Santé HTTP des services
@@ -120,6 +63,14 @@ paths:
       responses:
         "200":
           description: Snapshot de santé
+  /api/v1/system:
+    get:
+      summary: Métriques système (CPU, RAM, swap, partitions clés)
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Métriques système
   /api/v1/units:
     get:
       summary: État systemd des unités autorisées
@@ -147,6 +98,7 @@ paths:
               required: [action]
               properties:
                 action: {type: string, enum: [start, stop, restart, reload]}
+                force: {type: boolean, default: false, description: "Autorise explicitement stop/restart sur une unité protégée"}
       responses:
         "200":
           description: Action exécutée
@@ -178,7 +130,7 @@ components:
       in: header
       name: X-CSRF-Token
   schemas:
-    ServiceInput:
+    Service:
       type: object
       required: [id, name]
       properties:

@@ -2,10 +2,10 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"html/template"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -36,19 +36,6 @@ type ServiceView struct {
 	UnitProtected bool
 }
 
-type ServiceForm struct {
-	ID          string
-	Name        string
-	Description string
-	Category    string
-	URLPublic   string
-	URLInternal string
-	HealthURL   string
-	Unit        string
-	Tags        string
-	Version     int64
-}
-
 type PageData struct {
 	Title        string
 	ActiveNav    string
@@ -69,14 +56,29 @@ type PageData struct {
 	DownCount     int
 	UnknownCount  int
 	LastCheckedAt time.Time
+	System        *agent.SystemInfo
+	SystemError   string
 
 	Service   *ServiceView
 	Logs      []string
 	LogsError string
+}
 
-	Form   ServiceForm
-	Errors map[string]string
-	IsNew  bool
+func humanBytes(v uint64) string {
+	const unit = 1024
+	if v < unit {
+		return fmt.Sprintf("%d B", v)
+	}
+	div, exp := uint64(unit), 0
+	for n := v / unit; n >= unit; n /= unit {
+		div *= unit
+		exp++
+	}
+	units := []string{"KiB", "MiB", "GiB", "TiB", "PiB"}
+	if exp >= len(units) {
+		exp = len(units) - 1
+	}
+	return fmt.Sprintf("%.2f %s", float64(v)/float64(div), units[exp])
 }
 
 func (s *Server) basePage(r *http.Request) (PageData, *Session, bool) {
@@ -92,7 +94,8 @@ func (s *Server) basePage(r *http.Request) (PageData, *Session, bool) {
 }
 
 func (s *Server) renderPage(w http.ResponseWriter, status int, page string, data PageData) {
-	tmpl, err := template.New("layout").ParseFS(assets.FS, "templates/layout.html", "templates/"+page)
+	funcs := template.FuncMap{"humanBytes": humanBytes}
+	tmpl, err := template.New("layout").Funcs(funcs).ParseFS(assets.FS, "templates/layout.html", "templates/"+page)
 	if err != nil {
 		s.logger.Error("template parse", "page", page, "error", err)
 		http.Error(w, "erreur interne", http.StatusInternalServerError)
@@ -220,6 +223,21 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	data.LastCheckedAt = snap.CheckedAt
 	units, agentOK := s.agentStatuses(r)
 	data.AgentEnabled = agentOK || s.agent.Enabled()
+	if s.agent.Enabled() {
+		if info, err := s.agentSystem(r); err != nil {
+			var aerr *agent.AgentError
+			if errors.As(err, &aerr) {
+				data.SystemError = aerr.Message
+			} else {
+				data.SystemError = "Informations système indisponibles."
+			}
+		} else {
+			data.System = info
+		}
+	} else {
+		data.SystemError = "Agent d'opérations non configuré."
+	}
+
 	services, total := s.store.List(catalog.ListFilter{Query: data.Query, Category: data.Category})
 	data.Total = total
 	for _, svc := range services {
@@ -237,215 +255,12 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	s.renderPage(w, http.StatusOK, "dashboard.html", data)
 }
 
-func (s *Server) handleNewServicePage(w http.ResponseWriter, r *http.Request) {
-	data, _, ok := s.basePage(r)
-	if !ok {
-		s.redirect(w, r, http.StatusSeeOther, "/auth/login")
-		return
-	}
-	if !data.User.IsAdmin {
-		s.renderErrorPage(w, r, http.StatusForbidden, "Accès refusé", "Cette action requiert le groupe administrateur.")
-		return
-	}
-	data.Title = "Nouveau service"
-	data.ActiveNav = "new"
-	data.IsNew = true
-	s.renderPage(w, http.StatusOK, "service_form.html", data)
-}
-
-func formServiceInput(r *http.Request) (catalog.ServiceInput, ServiceForm) {
-	rawTags := r.PostFormValue("tags")
-	parts := strings.Split(rawTags, ",")
-	tags := make([]string, 0, len(parts))
-	for _, p := range parts {
-		if t := strings.TrimSpace(p); t != "" {
-			tags = append(tags, t)
-		}
-	}
-	version, _ := strconv.ParseInt(r.PostFormValue("version"), 10, 64)
-	input := catalog.ServiceInput{
-		ID:          strings.TrimSpace(r.PostFormValue("id")),
-		Name:        strings.TrimSpace(r.PostFormValue("name")),
-		Description: strings.TrimSpace(r.PostFormValue("description")),
-		Category:    strings.TrimSpace(r.PostFormValue("category")),
-		URLPublic:   strings.TrimSpace(r.PostFormValue("url_public")),
-		URLInternal: strings.TrimSpace(r.PostFormValue("url_internal")),
-		HealthURL:   strings.TrimSpace(r.PostFormValue("health_url")),
-		Unit:        strings.TrimSpace(r.PostFormValue("unit")),
-		Tags:        tags,
-	}
-	form := ServiceForm{
-		ID: input.ID, Name: input.Name, Description: input.Description, Category: input.Category,
-		URLPublic: input.URLPublic, URLInternal: input.URLInternal, HealthURL: input.HealthURL,
-		Unit: input.Unit, Tags: rawTags, Version: version,
-	}
-	return input, form
-}
-
-func validationFields(err error) map[string]string {
-	var ve *catalog.ValidationError
-	if errors.As(err, &ve) {
-		return ve.Fields
-	}
-	return nil
-}
-
-func (s *Server) parseForm(w http.ResponseWriter, r *http.Request) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
-	if err := r.ParseForm(); err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			s.renderErrorPage(w, r, http.StatusRequestEntityTooLarge, "Formulaire trop volumineux", "Le formulaire dépasse la taille autorisée.")
-		} else {
-			s.renderErrorPage(w, r, http.StatusBadRequest, "Formulaire invalide", "Impossible de lire les données du formulaire.")
-		}
-		return false
-	}
-	return true
-}
-
-func (s *Server) handleCreateServiceForm(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.requirePageAdmin(w, r)
-	if !ok {
-		return
-	}
-	if !s.parseForm(w, r) {
-		return
-	}
-	if !s.formCSRFValid(r, sess) {
-		s.renderErrorPage(w, r, http.StatusForbidden, "Requête refusée", "Jeton CSRF invalide.")
-		return
-	}
-	input, form := formServiceInput(r)
-	data, _, _ := s.basePage(r)
-	data.Title = "Nouveau service"
-	data.ActiveNav = "new"
-	data.IsNew = true
-	data.Form = form
-	svc, err := s.store.Create(input, 0)
-	if err != nil {
-		data.Errors = validationFields(err)
-		if data.Errors == nil {
-			if errors.Is(err, catalog.ErrConflict) {
-				data.Errors = map[string]string{"id": "cet identifiant existe déjà"}
-			} else {
-				data.Errors = map[string]string{"form": "impossible d'enregistrer le service"}
-			}
-		}
-		status := http.StatusUnprocessableEntity
-		if errors.Is(err, catalog.ErrConflict) {
-			status = http.StatusConflict
-		}
-		s.renderPage(w, status, "service_form.html", data)
-		return
-	}
-	s.audit("service_create", sess.User.Username, map[string]any{"service": svc.ID})
-	s.redirect(w, r, http.StatusSeeOther, "/services/"+svc.ID)
-}
-
-func (s *Server) handleEditServicePage(w http.ResponseWriter, r *http.Request) {
-	data, _, ok := s.basePage(r)
-	if !ok {
-		s.redirect(w, r, http.StatusSeeOther, "/auth/login")
-		return
-	}
-	if !data.User.IsAdmin {
-		s.renderErrorPage(w, r, http.StatusForbidden, "Accès refusé", "Cette action requiert le groupe administrateur.")
-		return
-	}
-	svc, err := s.store.Get(r.PathValue("id"))
-	if err != nil {
-		s.renderErrorPage(w, r, http.StatusNotFound, "Service introuvable", "Ce service n'existe pas dans le catalogue.")
-		return
-	}
-	data.Title = "Modifier " + svc.Name
-	data.ActiveNav = "dashboard"
-	data.Form = ServiceForm{
-		ID: svc.ID, Name: svc.Name, Description: svc.Description, Category: svc.Category,
-		URLPublic: svc.URLPublic, URLInternal: svc.URLInternal, HealthURL: svc.HealthURL,
-		Unit: svc.Unit, Tags: strings.Join(svc.Tags, ", "), Version: svc.Version,
-	}
-	s.renderPage(w, http.StatusOK, "service_form.html", data)
-}
-
-func (s *Server) handleUpdateServiceForm(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.requirePageAdmin(w, r)
-	if !ok {
-		return
-	}
-	if !s.parseForm(w, r) {
-		return
-	}
-	if !s.formCSRFValid(r, sess) {
-		s.renderErrorPage(w, r, http.StatusForbidden, "Requête refusée", "Jeton CSRF invalide.")
-		return
-	}
-	id := r.PathValue("id")
-	input, form := formServiceInput(r)
-	data, _, _ := s.basePage(r)
-	data.Title = "Modifier " + id
-	data.ActiveNav = "dashboard"
-	data.Form = form
-	svc, err := s.store.Update(id, input, form.Version)
-	if err != nil {
-		data.Errors = validationFields(err)
-		status := http.StatusUnprocessableEntity
-		if errors.Is(err, catalog.ErrVersionMismatch) {
-			data.Errors = map[string]string{"form": "le service a été modifié entre-temps, rechargez la page"}
-			status = http.StatusConflict
-		} else if errors.Is(err, catalog.ErrNotFound) {
-			s.renderErrorPage(w, r, http.StatusNotFound, "Service introuvable", "Ce service n'existe pas dans le catalogue.")
-			return
-		} else if data.Errors == nil {
-			data.Errors = map[string]string{"form": "impossible de mettre à jour le service"}
-		}
-		s.renderPage(w, status, "service_form.html", data)
-		return
-	}
-	s.audit("service_update", sess.User.Username, map[string]any{"service": svc.ID})
-	s.redirect(w, r, http.StatusSeeOther, "/services/"+svc.ID)
-}
-
-func (s *Server) handleDeleteServiceForm(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.requirePageAdmin(w, r)
-	if !ok {
-		return
-	}
-	if !s.parseForm(w, r) {
-		return
-	}
-	if !s.formCSRFValid(r, sess) {
-		s.renderErrorPage(w, r, http.StatusForbidden, "Requête refusée", "Jeton CSRF invalide.")
-		return
-	}
-	id := r.PathValue("id")
-	version, _ := strconv.ParseInt(r.PostFormValue("version"), 10, 64)
-	if err := s.store.Delete(id, version); err != nil {
-		if errors.Is(err, catalog.ErrNotFound) {
-			s.renderErrorPage(w, r, http.StatusNotFound, "Service introuvable", "Ce service n'existe pas dans le catalogue.")
-			return
-		}
-		if errors.Is(err, catalog.ErrVersionMismatch) {
-			s.renderErrorPage(w, r, http.StatusConflict, "Conflit de version", "Le service a été modifié entre-temps, rechargez la page.")
-			return
-		}
-		s.renderErrorPage(w, r, http.StatusInternalServerError, "Erreur", "Impossible de supprimer le service.")
-		return
-	}
-	s.audit("service_delete", sess.User.Username, map[string]any{"service": id})
-	s.redirect(w, r, http.StatusSeeOther, "/")
-}
-
 func (s *Server) flashFromQuery(r *http.Request) (flash, errMsg string) {
 	switch r.URL.Query().Get("flash") {
 	case "action_ok":
 		flash = "Opération demandée avec succès."
 	case "action_failed":
 		errMsg = "L'opération a échoué. Vérifiez les logs et l'état du service."
-	case "created":
-		flash = "Service créé."
-	case "updated":
-		flash = "Service mis à jour."
 	}
 	return flash, errMsg
 }
@@ -490,6 +305,20 @@ func (s *Server) handleServiceDetailPage(w http.ResponseWriter, r *http.Request)
 	s.renderPage(w, http.StatusOK, "service_detail.html", data)
 }
 
+func (s *Server) parseForm(w http.ResponseWriter, r *http.Request) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	if err := r.ParseForm(); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			s.renderErrorPage(w, r, http.StatusRequestEntityTooLarge, "Formulaire trop volumineux", "Le formulaire dépasse la taille autorisée.")
+		} else {
+			s.renderErrorPage(w, r, http.StatusBadRequest, "Formulaire invalide", "Impossible de lire les données du formulaire.")
+		}
+		return false
+	}
+	return true
+}
+
 func (s *Server) handleServiceActionForm(w http.ResponseWriter, r *http.Request) {
 	sess, ok := s.requirePageAdmin(w, r)
 	if !ok {
@@ -519,12 +348,13 @@ func (s *Server) handleServiceActionForm(w http.ResponseWriter, r *http.Request)
 		s.renderErrorPage(w, r, http.StatusUnprocessableEntity, "Action invalide", "Action inconnue.")
 		return
 	}
-	result, err := s.agent.Action(r.Context(), svc.Unit, action)
+	force := r.PostFormValue("force") == "1"
+	result, err := s.agent.Action(r.Context(), svc.Unit, action, force)
 	if err != nil {
-		s.audit("unit_action_failed", sess.User.Username, map[string]any{"unit": svc.Unit, "action": action, "error": err.Error()})
+		s.audit("unit_action_failed", sess.User.Username, map[string]any{"unit": svc.Unit, "action": action, "force": force, "error": err.Error()})
 		s.redirect(w, r, http.StatusSeeOther, "/services/"+id+"?flash=action_failed")
 		return
 	}
-	s.audit("unit_action", sess.User.Username, map[string]any{"unit": svc.Unit, "action": action, "ok": result.OK})
+	s.audit("unit_action", sess.User.Username, map[string]any{"unit": svc.Unit, "action": action, "force": result.Force, "ok": result.OK})
 	s.redirect(w, r, http.StatusSeeOther, "/services/"+id+"?flash=action_ok")
 }

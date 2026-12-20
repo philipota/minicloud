@@ -7,14 +7,14 @@ Aucun build frontend, aucun runtime Node/Bun.
 
 ## Fonctionnalités
 
-- Tableau de bord : catalogue des services, recherche/filtrage SSR, santé HTTP
-  et état systemd.
+- Tableau de bord : catalogue en lecture seule (seed configuré), recherche/filtrage SSR,
+  santé HTTP, état systemd et métriques système (CPU, RAM, swap, partitions clés).
 - Pages service : accès public/interne, healthcheck, unité systemd, logs récents
-  et opérations **démarrer / redémarrer / recharger / arrêter** (unités
-  autorisées, arrêt interdit sur les unités protégées).
-- Administration du catalogue : créer, modifier, supprimer une entrée.
-- API REST `/api/v1` : `services` (CRUD + `ETag`/`If-Match`), `status`, `units`,
-  actions/logs d'unités, `me`, OpenAPI.
+  et opérations **démarrer / redémarrer / recharger / arrêter / forcer**.
+  Un arrêt forcé reste reservé aux administrateurs et tracé dans l'audit.
+- API REST `/api/v1` : `services` (lecture seule), `status`, `system`, `units`,
+  actions/logs d'unités, `me`, OpenAPI. Aucun endpoint de création/modification
+  du catalogue n'est exposé.
 - Sécurité : OIDC Authorization Code + PKCE S256, state/nonce, cookies de
   session `HttpOnly`/`Secure`/`SameSite`, CSRF, contrôle d'origine, CSP stricte,
   validation JSON, limite de taille, logs d'audit sans secret.

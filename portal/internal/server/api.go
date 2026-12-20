@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/philipota/arp-homelab/portal/internal/agent"
 	"github.com/philipota/arp-homelab/portal/internal/catalog"
@@ -34,25 +33,6 @@ func (s *Server) requireAPIAdmin(w http.ResponseWriter, r *http.Request, csrf bo
 		return nil, false
 	}
 	return sess, true
-}
-
-func (s *Server) writeStoreError(w http.ResponseWriter, err error) {
-	var validation *catalog.ValidationError
-	if errors.As(err, &validation) {
-		writeAPIErrorFields(w, http.StatusUnprocessableEntity, "validation_error", "données invalides", validation.Fields)
-		return
-	}
-	switch {
-	case errors.Is(err, catalog.ErrNotFound):
-		writeAPIError(w, http.StatusNotFound, "not_found", "service introuvable")
-	case errors.Is(err, catalog.ErrConflict):
-		writeAPIError(w, http.StatusConflict, "conflict", "un service avec cet id existe déjà")
-	case errors.Is(err, catalog.ErrVersionMismatch):
-		writeAPIError(w, http.StatusPreconditionFailed, "version_mismatch", "la version du service a changé")
-	default:
-		s.logger.Error("store error", "error", err)
-		writeAPIError(w, http.StatusInternalServerError, "internal_error", "erreur interne")
-	}
 }
 
 func (s *Server) writeAgentError(w http.ResponseWriter, err error) {
@@ -111,107 +91,17 @@ func (s *Server) handleAPIListServices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total, "limit": limit, "offset": offset})
 }
 
-func (s *Server) handleAPICreateService(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.requireAPIAdmin(w, r, true)
-	if !ok {
-		return
-	}
-	var in catalog.ServiceInput
-	if status, code, msg, err := decodeJSONBody(w, r, &in); err != nil {
-		writeAPIError(w, status, code, msg)
-		return
-	}
-	svc, err := s.store.Create(in, 0)
-	if err != nil {
-		s.writeStoreError(w, err)
-		return
-	}
-	s.audit("service_create", sess.User.Username, map[string]any{"service": svc.ID})
-	w.Header().Set("Location", "/api/v1/services/"+svc.ID)
-	w.Header().Set("ETag", etag(svc.Version))
-	writeJSON(w, http.StatusCreated, svc)
-}
-
 func (s *Server) handleAPIGetService(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireAPI(w, r); !ok {
 		return
 	}
 	svc, err := s.store.Get(r.PathValue("id"))
 	if err != nil {
-		s.writeStoreError(w, err)
+		writeAPIError(w, http.StatusNotFound, "not_found", "service introuvable")
 		return
 	}
 	w.Header().Set("ETag", etag(svc.Version))
 	writeJSON(w, http.StatusOK, svc)
-}
-
-func (s *Server) handleAPIUpdateService(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.requireAPIAdmin(w, r, true)
-	if !ok {
-		return
-	}
-	ifMatch, _, err := parseIfMatch(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, "invalid_if_match", "en-tête If-Match invalide")
-		return
-	}
-	var in catalog.ServiceInput
-	if status, code, msg, err := decodeJSONBody(w, r, &in); err != nil {
-		writeAPIError(w, status, code, msg)
-		return
-	}
-	svc, err := s.store.Update(r.PathValue("id"), in, ifMatch)
-	if err != nil {
-		s.writeStoreError(w, err)
-		return
-	}
-	s.audit("service_update", sess.User.Username, map[string]any{"service": svc.ID})
-	w.Header().Set("ETag", etag(svc.Version))
-	writeJSON(w, http.StatusOK, svc)
-}
-
-func (s *Server) handleAPIPatchService(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.requireAPIAdmin(w, r, true)
-	if !ok {
-		return
-	}
-	ifMatch, _, err := parseIfMatch(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, "invalid_if_match", "en-tête If-Match invalide")
-		return
-	}
-	var patch catalog.ServicePatch
-	if status, code, msg, err := decodeJSONBody(w, r, &patch); err != nil {
-		writeAPIError(w, status, code, msg)
-		return
-	}
-	svc, err := s.store.Patch(r.PathValue("id"), patch, ifMatch)
-	if err != nil {
-		s.writeStoreError(w, err)
-		return
-	}
-	s.audit("service_patch", sess.User.Username, map[string]any{"service": svc.ID})
-	w.Header().Set("ETag", etag(svc.Version))
-	writeJSON(w, http.StatusOK, svc)
-}
-
-func (s *Server) handleAPIDeleteService(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.requireAPIAdmin(w, r, true)
-	if !ok {
-		return
-	}
-	ifMatch, _, err := parseIfMatch(r)
-	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, "invalid_if_match", "en-tête If-Match invalide")
-		return
-	}
-	id := r.PathValue("id")
-	if err := s.store.Delete(id, ifMatch); err != nil {
-		s.writeStoreError(w, err)
-		return
-	}
-	s.audit("service_delete", sess.User.Username, map[string]any{"service": id})
-	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleAPIStatus(w http.ResponseWriter, r *http.Request) {
@@ -221,6 +111,22 @@ func (s *Server) handleAPIStatus(w http.ResponseWriter, r *http.Request) {
 	refresh := r.URL.Query().Get("refresh") == "1" || strings.EqualFold(r.URL.Query().Get("refresh"), "true")
 	snap := s.status.snapshot(r.Context(), refresh)
 	writeJSON(w, http.StatusOK, map[string]any{"checked_at": snap.CheckedAt, "items": snap.Items})
+}
+
+func (s *Server) handleAPISystem(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAPI(w, r); !ok {
+		return
+	}
+	if !s.agent.Enabled() {
+		writeAPIError(w, http.StatusServiceUnavailable, "agent_disabled", "agent d'opérations non configuré")
+		return
+	}
+	info, err := s.agent.System(r.Context())
+	if err != nil {
+		s.writeAgentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
 }
 
 func (s *Server) handleAPIUnits(w http.ResponseWriter, r *http.Request) {
@@ -246,6 +152,7 @@ func (s *Server) handleAPIUnitAction(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Action string `json:"action"`
+		Force  bool   `json:"force"`
 	}
 	if status, code, msg, err := decodeJSONBody(w, r, &body); err != nil {
 		writeAPIError(w, status, code, msg)
@@ -263,12 +170,12 @@ func (s *Server) handleAPIUnitAction(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_unit", "unité invalide")
 		return
 	}
-	result, err := s.agent.Action(r.Context(), unit, action)
+	result, err := s.agent.Action(r.Context(), unit, action, body.Force)
 	if err != nil {
 		s.writeAgentError(w, err)
 		return
 	}
-	s.audit("unit_action", sess.User.Username, map[string]any{"unit": unit, "action": action, "ok": result.OK})
+	s.audit("unit_action", sess.User.Username, map[string]any{"unit": unit, "action": action, "force": result.Force, "ok": result.OK})
 	writeJSON(w, http.StatusOK, result)
 }
 
@@ -322,4 +229,13 @@ func (s *Server) agentLogs(r *http.Request, unit string, lines int) ([]string, e
 	return result.Lines, nil
 }
 
-func nowUTC() time.Time { return time.Now().UTC() }
+func (s *Server) agentSystem(r *http.Request) (*agent.SystemInfo, error) {
+	if !s.agent.Enabled() {
+		return nil, agent.ErrDisabled
+	}
+	info, err := s.agent.System(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	return &info, nil
+}

@@ -11,7 +11,7 @@
   </div>
   <div class="head-actions">
     <span class="status status-{{.Service.HealthClass}}" data-health-status="{{.Service.ID}}">{{.Service.HealthLabel}}</span>
-    {{if .User.IsAdmin}}<a href="/services/{{.Service.ID}}/edit" role="button" class="outline secondary">Modifier</a>{{end}}
+    <span class="unit-state unit-{{.Service.UnitClass}}" data-unit-for="{{.Service.ID}}" data-unit="{{.Service.Unit}}">{{.Service.UnitLabel}}</span>
   </div>
 </div>
 
@@ -69,15 +69,27 @@
             <input type="hidden" name="action" value="reload">
             <button type="submit" class="outline secondary small-btn">Recharger</button>
           </form>
-          {{if not .Service.UnitProtected}}
           <form method="post" action="/services/{{.Service.ID}}/action" class="inline-form" data-confirm="Arrêter {{.Service.Name}} ?">
             <input type="hidden" name="csrf" value="{{.CSRF}}">
             <input type="hidden" name="action" value="stop">
             <button type="submit" class="outline danger small-btn">Arrêter</button>
           </form>
-          {{end}}
         </div>
-        {{if .Service.UnitProtected}}<p class="muted small">Unité protégée : arrêt interdit depuis le portail.</p>{{end}}
+        <div class="force-actions">
+          <form method="post" action="/services/{{.Service.ID}}/action" class="inline-form" data-confirm="Forcer le redémarrage de {{.Service.Name}} ?">
+            <input type="hidden" name="csrf" value="{{.CSRF}}">
+            <input type="hidden" name="action" value="restart">
+            <input type="hidden" name="force" value="1">
+            <button type="submit" class="outline secondary small-btn">Forcer le redémarrage</button>
+          </form>
+          <form method="post" action="/services/{{.Service.ID}}/action" class="inline-form" data-confirm="Forcer l'arrêt de {{.Service.Name}} ? Cette action est immédiate.">
+            <input type="hidden" name="csrf" value="{{.CSRF}}">
+            <input type="hidden" name="action" value="stop">
+            <input type="hidden" name="force" value="1">
+            <button type="submit" class="outline danger small-btn">Forcer l'arrêt</button>
+          </form>
+        </div>
+        {{if .Service.UnitProtected}}<p class="muted small">Unité protégée : l'arrêt normal est refusé, utilisez « Forcer l'arrêt » en connaissance de cause.</p>{{end}}
         {{else}}
         <p class="alert alert-warn">Agent d'opérations indisponible : actions désactivées.</p>
         {{end}}
@@ -104,15 +116,4 @@
 </section>
 {{end}}
 
-{{if .User.IsAdmin}}
-<section class="danger-zone">
-  <h2>Suppression du catalogue</h2>
-  <p class="muted small">Retire uniquement l'entrée du catalogue, pas le conteneur ni les données.</p>
-  <form method="post" action="/services/{{.Service.ID}}/delete" data-confirm="Supprimer {{.Service.Name}} du catalogue ?">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <input type="hidden" name="version" value="{{.Service.Version}}">
-    <button type="submit" class="outline danger">Supprimer du catalogue</button>
-  </form>
-</section>
-{{end}}
 {{end}}

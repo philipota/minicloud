@@ -214,14 +214,17 @@ client. Les domaines publics `ar-philipot.fr` utilisent Let's Encrypt.
   `https://portal.home.lab` (interne), sans `forward_auth` : le portail est un
   client OIDC natif Authelia (PKCE S256, state, nonce), `authorization_policy:
   two_factor`, groupes `admins`/`users` lus dans l'ID token validé.
-- **Pages SSR** : tableau de bord (catalogue, filtres, santé HTTP, état
-  systemd), détail d'un service, formulaires d'administration. Formulaires
-  HTML classiques avec CSRF et redirections PRG.
-- **API REST** : `/api/v1/me`, `/api/v1/services` (CRUD avec `ETag`/`If-Match`),
-  `/api/v1/status`, `/api/v1/units`, `/api/v1/units/{unit}/action`,
-  `/api/v1/units/{unit}/logs`, `/api/v1/openapi.yaml`. Session HttpOnly,
-  mutations admin + `X-CSRF-Token`, contrôle d'origine, validation stricte,
-  corps limité à 64 Kio, CSP stricte.
+- **Pages SSR** : tableau de bord (catalogue en lecture seule, filtres, santé
+  HTTP, état systemd, métriques système CPU/RAM/swap/partitions), détail d'un
+  service, actions avec confirmation. Le catalogue n'est plus modifiable via
+  l'interface ; il est alimenté par `config/portal/catalog.json.tpl` au premier
+  démarrage puis persisté dans `portal.json`.
+- **API REST** : `/api/v1/me`, `/api/v1/services` (lecture seule),
+  `/api/v1/status`, `/api/v1/system`, `/api/v1/units`,
+  `/api/v1/units/{unit}/action`, `/api/v1/units/{unit}/logs`,
+  `/api/v1/openapi.yaml`. Session HttpOnly, mutations admin +
+  `X-CSRF-Token`, contrôle d'origine, validation stricte, corps limité à
+  64 Kio, CSP stricte. Aucun endpoint de création/modification du catalogue.
 - **Opérations réelles** : le conteneur n'accède **ni au socket Podman ni à
   D-Bus**. Il appelle `portal-agent` via le socket Unix
   `${HOMELAB_DATA_DIR}/portal-agent/agent.sock` monté sur `/run/portal-agent`
@@ -230,7 +233,11 @@ client. Les domaines publics `ar-philipot.fr` utilisent Let's Encrypt.
   `scripts/portal_agent.py`, exécuté en `systemd --user`.
   - actions : `start`, `restart`, `reload` sur les unités autorisées ;
     `stop` interdit sur les unités protégées (`step-ca`, `caddy`,
-    `internal-tls`, `authelia`, `lldap`, `postgres`, `portal`, agent) ;
+    `internal-tls`, `authelia`, `lldap`, `postgres`, `portal`, agent) sauf
+    `force: true` explicite depuis l'interface/API (confirmation admin,
+    audit) ;
+  - métriques système : CPU, load average, RAM, swap, utilisation des
+    partitions clés (`/`, `/boot`, `/home`, données applicatives, `/var`) ;
   - logs : `journalctl --user` borné à 500 lignes ;
   - allowlist par défaut : services du catalogue ; audit JSON dans `journald` ;
   - socket mode `0600`, répertoire `0700`, jeton vérifié en temps constant.

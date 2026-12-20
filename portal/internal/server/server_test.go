@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -153,12 +154,13 @@ func (m *mockOIDC) signIDToken(nonce string) string {
 }
 
 type fakeAgent struct {
-	server  *http.Server
-	mu      sync.Mutex
-	actions []string
-	units   []map[string]any
-	logs    []string
-	failFor string
+	server     *http.Server
+	mu         sync.Mutex
+	actions    []string
+	units      []map[string]any
+	logs       []string
+	systemInfo map[string]any
+	failFor    string
 }
 
 func newFakeAgent(t *testing.T) (*fakeAgent, string) {
@@ -172,8 +174,28 @@ func newFakeAgent(t *testing.T) (*fakeAgent, string) {
 	a := &fakeAgent{
 		units: []map[string]any{{"unit": "forgejo.service", "load_state": "loaded", "active_state": "active", "sub_state": "running", "unit_file_state": "enabled", "main_pid": 123}},
 		logs:  []string{"ligne de log 1", "ligne de log 2"},
+		systemInfo: map[string]any{
+			"hostname": "n100-demo", "timestamp": "2026-12-20T21:00:00Z", "uptime_seconds": 3600.0,
+			"cpu": map[string]any{"percent": 12.5, "count": 4, "load1": 0.42, "load5": 0.35, "load15": 0.28},
+			"memory": map[string]any{
+				"total_bytes": 16 << 30, "used_bytes": 6 << 30, "available_bytes": 10 << 30, "percent": 37.5,
+				"swap_total_bytes": 4 << 30, "swap_used_bytes": 1 << 30, "swap_percent": 25.0,
+			},
+			"disks": []map[string]any{{
+				"label": "Racine /", "path": "/", "mount": "/", "filesystem": "btrfs",
+				"total_bytes": 500 << 30, "used_bytes": 200 << 30, "free_bytes": 300 << 30, "percent": 40.0,
+			}},
+		},
 	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/system", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer agent-token-value" {
+			http.Error(w, `{"error":{"code":"unauthorized","message":"bad token"}}`, http.StatusUnauthorized)
+			return
+		}
+		mux := a.systemInfo
+		_ = json.NewEncoder(w).Encode(mux)
+	})
 	mux.HandleFunc("/v1/units", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer agent-token-value" {
 			http.Error(w, `{"error":{"code":"unauthorized","message":"bad token"}}`, http.StatusUnauthorized)
@@ -196,10 +218,11 @@ func newFakeAgent(t *testing.T) (*fakeAgent, string) {
 		if len(parts) == 2 && parts[1] == "action" && r.Method == http.MethodPost {
 			var body struct {
 				Action string `json:"action"`
+				Force  bool   `json:"force"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			a.mu.Lock()
-			a.actions = append(a.actions, unit+":"+body.Action)
+			a.actions = append(a.actions, unit+":"+body.Action+":"+strconv.FormatBool(body.Force))
 			fail := a.failFor == unit
 			a.mu.Unlock()
 			if fail {
@@ -207,7 +230,7 @@ func newFakeAgent(t *testing.T) (*fakeAgent, string) {
 				_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": "unit_protected", "message": "unité protégée"}})
 				return
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"unit": unit, "action": body.Action, "result": "done", "ok": true})
+			_ = json.NewEncoder(w).Encode(map[string]any{"unit": unit, "action": body.Action, "force": body.Force, "result": "done", "ok": true})
 			return
 		}
 		http.NotFound(w, r)
@@ -410,11 +433,18 @@ func (p *testPortal) adminSession(t *testing.T) (*http.Client, string) {
 	return c, me.CSRFToken
 }
 
-func TestAPICRUDCSRFValidationAndVersioning(t *testing.T) {
+func TestReadOnlyCatalogAndAPIProtection(t *testing.T) {
 	p := newTestPortal(t, []string{"admins"}, "alice")
 	admin, csrf := p.adminSession(t)
 
-	// Viewer session cannot mutate.
+	// Unauthenticated API is rejected.
+	res := mustDo(t, &http.Client{}, "GET", p.ts.URL+"/api/v1/services", nil, nil)
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated services = %d", res.StatusCode)
+	}
+	_ = res.Body.Close()
+
+	// Viewer can read but cannot mutate services or units.
 	viewerSess, viewerToken, err := p.srv.sessions.create(User{Username: "bob", Groups: []string{"users"}})
 	if err != nil {
 		t.Fatal(err)
@@ -422,93 +452,87 @@ func TestAPICRUDCSRFValidationAndVersioning(t *testing.T) {
 	viewer := &http.Client{}
 	req, _ := http.NewRequest("GET", p.ts.URL+"/api/v1/services", nil)
 	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: viewerToken})
-	res := mustDoClient(t, viewer, req)
+	res = mustDoClient(t, viewer, req)
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("viewer list = %d", res.StatusCode)
 	}
 	_ = res.Body.Close()
-	req, _ = http.NewRequest("POST", p.ts.URL+"/api/v1/services", strings.NewReader(`{"id":"files","name":"Fichiers"}`))
+	req, _ = http.NewRequest("POST", p.ts.URL+"/api/v1/units/forgejo.service/action", strings.NewReader(`{"action":"restart"}`))
 	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: viewerToken})
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-CSRF-Token", viewerSess.CSRF)
 	res = mustDoClient(t, viewer, req)
 	if res.StatusCode != http.StatusForbidden {
-		t.Fatalf("viewer create = %d", res.StatusCode)
+		t.Fatalf("viewer action = %d", res.StatusCode)
 	}
 	_ = res.Body.Close()
 
-	payload := `{"id":"files","name":"Fichiers","category":"Collaboration","url_public":"https://files.example.test","unit":"sync-in.service","tags":["sync","files"]}`
-	// Missing CSRF.
-	res = mustDo(t, admin, "POST", p.ts.URL+"/api/v1/services", strings.NewReader(payload), map[string]string{"Content-Type": "application/json"})
-	if res.StatusCode != http.StatusForbidden {
-		t.Fatalf("missing csrf = %d", res.StatusCode)
+	// Catalog is read-only over both UI and API.
+	for _, tc := range []struct {
+		method, path, body string
+	}{
+		{"POST", "/api/v1/services", `{"id":"files","name":"Fichiers"}`},
+		{"PUT", "/api/v1/services/git", `{"id":"git","name":"Git"}`},
+		{"PATCH", "/api/v1/services/git", `{"name":"Git"}`},
+		{"DELETE", "/api/v1/services/git", ""},
+	} {
+		res = mustDo(t, admin, tc.method, p.ts.URL+tc.path, strings.NewReader(tc.body), map[string]string{
+			"Content-Type": "application/json", "X-CSRF-Token": csrf,
+		})
+		if res.StatusCode != http.StatusMethodNotAllowed && res.StatusCode != http.StatusNotFound {
+			t.Fatalf("%s %s = %d (attendu 405/404)", tc.method, tc.path, res.StatusCode)
+		}
+		_ = res.Body.Close()
 	}
-	_ = res.Body.Close()
-	// Bad origin.
-	res = mustDo(t, admin, "POST", p.ts.URL+"/api/v1/services", strings.NewReader(payload), map[string]string{
-		"Content-Type": "application/json", "X-CSRF-Token": csrf, "Origin": "https://evil.example",
-	})
-	if res.StatusCode != http.StatusForbidden {
-		t.Fatalf("bad origin = %d", res.StatusCode)
-	}
-	_ = res.Body.Close()
-	// Invalid JSON / validation.
-	res = mustDo(t, admin, "POST", p.ts.URL+"/api/v1/services", strings.NewReader(`{"id":"BAD","name":""}`), map[string]string{"Content-Type": "application/json", "X-CSRF-Token": csrf})
-	if res.StatusCode != http.StatusUnprocessableEntity {
-		t.Fatalf("validation = %d body=%s", res.StatusCode, readAll(t, res))
-	}
-	_ = res.Body.Close()
-	// Success.
-	res = mustDo(t, admin, "POST", p.ts.URL+"/api/v1/services", strings.NewReader(payload), map[string]string{"Content-Type": "application/json", "X-CSRF-Token": csrf})
-	if res.StatusCode != http.StatusCreated || res.Header.Get("ETag") != `"1"` || res.Header.Get("Location") != "/api/v1/services/files" {
-		t.Fatalf("create = %d etag=%s loc=%s body=%s", res.StatusCode, res.Header.Get("ETag"), res.Header.Get("Location"), readAll(t, res))
-	}
-	_ = res.Body.Close()
-	// Duplicate.
-	res = mustDo(t, admin, "POST", p.ts.URL+"/api/v1/services", strings.NewReader(payload), map[string]string{"Content-Type": "application/json", "X-CSRF-Token": csrf})
-	if res.StatusCode != http.StatusConflict {
-		t.Fatalf("duplicate = %d", res.StatusCode)
-	}
-	_ = res.Body.Close()
-	// PUT stale version.
-	updated := `{"id":"files","name":"Fichiers v2","category":"Collaboration","url_public":"https://files.example.test","unit":"sync-in.service","tags":["sync"]}`
-	res = mustDo(t, admin, "PUT", p.ts.URL+"/api/v1/services/files", strings.NewReader(updated), map[string]string{"Content-Type": "application/json", "X-CSRF-Token": csrf, "If-Match": `"99"`})
-	if res.StatusCode != http.StatusPreconditionFailed {
-		t.Fatalf("stale put = %d", res.StatusCode)
-	}
-	_ = res.Body.Close()
-	res = mustDo(t, admin, "PUT", p.ts.URL+"/api/v1/services/files", strings.NewReader(updated), map[string]string{"Content-Type": "application/json", "X-CSRF-Token": csrf, "If-Match": `"1"`})
-	if res.StatusCode != http.StatusOK || res.Header.Get("ETag") != `"2"` {
-		t.Fatalf("put = %d etag=%s", res.StatusCode, res.Header.Get("ETag"))
-	}
-	_ = res.Body.Close()
-	// PATCH tag only.
-	res = mustDo(t, admin, "PATCH", p.ts.URL+"/api/v1/services/files", strings.NewReader(`{"tags":["files","sync","v2"]}`), map[string]string{"Content-Type": "application/json", "X-CSRF-Token": csrf, "If-Match": `"2"`})
-	if res.StatusCode != http.StatusOK || res.Header.Get("ETag") != `"3"` {
-		t.Fatalf("patch = %d etag=%s body=%s", res.StatusCode, res.Header.Get("ETag"), readAll(t, res))
-	}
-	_ = res.Body.Close()
-	// Oversized body.
-	huge := `{"id":"x","name":"` + strings.Repeat("a", maxBodyBytes+100) + `"}`
-	res = mustDo(t, admin, "POST", p.ts.URL+"/api/v1/services", strings.NewReader(huge), map[string]string{"Content-Type": "application/json", "X-CSRF-Token": csrf})
-	if res.StatusCode != http.StatusRequestEntityTooLarge {
-		t.Fatalf("oversized = %d", res.StatusCode)
-	}
-	_ = res.Body.Close()
-	// DELETE stale then valid.
-	res = mustDo(t, admin, "DELETE", p.ts.URL+"/api/v1/services/files", nil, map[string]string{"X-CSRF-Token": csrf, "If-Match": `"2"`})
-	if res.StatusCode != http.StatusPreconditionFailed {
-		t.Fatalf("stale delete = %d", res.StatusCode)
-	}
-	_ = res.Body.Close()
-	res = mustDo(t, admin, "DELETE", p.ts.URL+"/api/v1/services/files", nil, map[string]string{"X-CSRF-Token": csrf, "If-Match": `"3"`})
-	if res.StatusCode != http.StatusNoContent {
-		t.Fatalf("delete = %d", res.StatusCode)
-	}
-	_ = res.Body.Close()
-	res = mustDo(t, admin, "GET", p.ts.URL+"/api/v1/services/files", nil, nil)
+	res = mustDo(t, admin, "GET", p.ts.URL+"/services/new", nil, nil)
 	if res.StatusCode != http.StatusNotFound {
-		t.Fatalf("get deleted = %d", res.StatusCode)
+		t.Fatalf("GET /services/new = %d (attendu 404)", res.StatusCode)
+	}
+	_ = res.Body.Close()
+	res = mustDo(t, admin, "GET", p.ts.URL+"/services/git/edit", nil, nil)
+	if res.StatusCode != http.StatusNotFound {
+		t.Fatalf("GET /services/git/edit = %d (attendu 404)", res.StatusCode)
+	}
+	_ = res.Body.Close()
+
+	res = mustDo(t, admin, "GET", p.ts.URL+"/api/v1/services/git", nil, nil)
+	if res.StatusCode != http.StatusOK || res.Header.Get("ETag") != `"1"` {
+		t.Fatalf("get service = %d etag=%s", res.StatusCode, res.Header.Get("ETag"))
+	}
+	_ = res.Body.Close()
+	res = mustDo(t, admin, "GET", p.ts.URL+"/api/v1/services?q=git&category=Collaboration", nil, nil)
+	listBody := readAll(t, res)
+	if res.StatusCode != http.StatusOK || !strings.Contains(listBody, `"total":1`) {
+		t.Fatalf("filtered list = %d body=%s", res.StatusCode, listBody)
+	}
+	_ = res.Body.Close()
+
+	// Missing/invalid CSRF, origin, content-type, JSON and oversized body on actions.
+	actionURL := p.ts.URL + "/api/v1/units/forgejo.service/action"
+	res = mustDo(t, admin, "POST", actionURL, strings.NewReader(`{"action":"restart"}`), map[string]string{"Content-Type": "application/json"})
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("action missing csrf = %d", res.StatusCode)
+	}
+	_ = res.Body.Close()
+	res = mustDo(t, admin, "POST", actionURL, strings.NewReader(`{"action":"restart"}`), map[string]string{"Content-Type": "application/json", "X-CSRF-Token": csrf, "Origin": "https://evil.example"})
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("action bad origin = %d", res.StatusCode)
+	}
+	_ = res.Body.Close()
+	res = mustDo(t, admin, "POST", actionURL, strings.NewReader(`{"action":"restart"}`), map[string]string{"Content-Type": "text/plain", "X-CSRF-Token": csrf})
+	if res.StatusCode != http.StatusUnsupportedMediaType {
+		t.Fatalf("action content-type = %d", res.StatusCode)
+	}
+	_ = res.Body.Close()
+	res = mustDo(t, admin, "POST", actionURL, strings.NewReader(`{"action":"eviltest"}`), map[string]string{"Content-Type": "application/json", "X-CSRF-Token": csrf})
+	if res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("action invalid = %d", res.StatusCode)
+	}
+	_ = res.Body.Close()
+	huge := `{"action":"restart","padding":"` + strings.Repeat("a", maxBodyBytes+100) + `"}`
+	res = mustDo(t, admin, "POST", actionURL, strings.NewReader(huge), map[string]string{"Content-Type": "application/json", "X-CSRF-Token": csrf})
+	if res.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("action oversized = %d", res.StatusCode)
 	}
 	_ = res.Body.Close()
 }
@@ -522,49 +546,58 @@ func mustDoClient(t *testing.T, c *http.Client, req *http.Request) *http.Respons
 	return res
 }
 
-func TestStatusAgentOperationsAndSSRPages(t *testing.T) {
-	health := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok"))
-	}))
-	defer health.Close()
+func TestStatusSystemOperationsAndSSRPages(t *testing.T) {
 	p := newTestPortal(t, []string{"admins"}, "alice")
-	// Replace seed service health URL? The seed has unreachable URL; patch via API.
 	admin, csrf := p.adminSession(t)
+
 	res := mustDo(t, admin, "GET", p.ts.URL+"/api/v1/status", nil, nil)
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d", res.StatusCode)
 	}
 	_ = res.Body.Close()
 
-	// Units and action via API.
+	// System metrics API.
+	res = mustDo(t, admin, "GET", p.ts.URL+"/api/v1/system", nil, nil)
+	systemBody := readAll(t, res)
+	if res.StatusCode != http.StatusOK || !strings.Contains(systemBody, "n100-demo") || !strings.Contains(systemBody, `"percent":37.5`) || !strings.Contains(systemBody, "Racine /") {
+		t.Fatalf("system status=%d body=%s", res.StatusCode, systemBody)
+	}
+	_ = res.Body.Close()
+
+	// Units and normal/forced actions via API.
 	res = mustDo(t, admin, "GET", p.ts.URL+"/api/v1/units", nil, nil)
 	unitsBody := readAll(t, res)
 	if res.StatusCode != http.StatusOK || !strings.Contains(unitsBody, "forgejo.service") {
 		t.Fatalf("units status=%d body=%s", res.StatusCode, unitsBody)
 	}
 	_ = res.Body.Close()
-	res = mustDo(t, admin, "POST", p.ts.URL+"/api/v1/units/forgejo.service/action", strings.NewReader(`{"action":"restart"}`), map[string]string{"Content-Type": "application/json", "X-CSRF-Token": csrf})
+	actionURL := p.ts.URL + "/api/v1/units/forgejo.service/action"
+	res = mustDo(t, admin, "POST", actionURL, strings.NewReader(`{"action":"restart"}`), map[string]string{"Content-Type": "application/json", "X-CSRF-Token": csrf})
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("action = %d body=%s", res.StatusCode, readAll(t, res))
+	}
+	_ = res.Body.Close()
+	res = mustDo(t, admin, "POST", actionURL, strings.NewReader(`{"action":"stop","force":true}`), map[string]string{"Content-Type": "application/json", "X-CSRF-Token": csrf})
+	actionBody := readAll(t, res)
+	if res.StatusCode != http.StatusOK || !strings.Contains(actionBody, `"force":true`) {
+		t.Fatalf("forced stop = %d body=%s", res.StatusCode, actionBody)
 	}
 	_ = res.Body.Close()
 	p.agent.mu.Lock()
 	actions := append([]string(nil), p.agent.actions...)
 	p.agent.mu.Unlock()
-	if len(actions) != 1 || actions[0] != "forgejo.service:restart" {
+	if len(actions) != 2 || actions[0] != "forgejo.service:restart:false" || actions[1] != "forgejo.service:stop:true" {
 		t.Fatalf("actions = %v", actions)
 	}
-	// Forbidden action from agent propagates.
 	p.agent.failFor = "forgejo.service"
-	res = mustDo(t, admin, "POST", p.ts.URL+"/api/v1/units/forgejo.service/action", strings.NewReader(`{"action":"stop"}`), map[string]string{"Content-Type": "application/json", "X-CSRF-Token": csrf})
+	res = mustDo(t, admin, "POST", actionURL, strings.NewReader(`{"action":"stop"}`), map[string]string{"Content-Type": "application/json", "X-CSRF-Token": csrf})
 	if res.StatusCode != http.StatusForbidden {
 		t.Fatalf("protected action = %d", res.StatusCode)
 	}
 	_ = res.Body.Close()
 	p.agent.failFor = ""
 
-	// Logs API (admin) and SSR detail page with logs/actions.
+	// Logs API (admin) and detail page with logs/actions/force buttons.
 	res = mustDo(t, admin, "GET", p.ts.URL+"/api/v1/units/forgejo.service/logs?lines=10", nil, nil)
 	logsBody := readAll(t, res)
 	if res.StatusCode != http.StatusOK || !strings.Contains(logsBody, "ligne de log 1") {
@@ -573,41 +606,58 @@ func TestStatusAgentOperationsAndSSRPages(t *testing.T) {
 	_ = res.Body.Close()
 	res = mustDo(t, admin, "GET", p.ts.URL+"/services/git", nil, nil)
 	detail := readAll(t, res)
-	if res.StatusCode != http.StatusOK || !strings.Contains(detail, "ligne de log 1") || !strings.Contains(detail, "Démarrer") || !strings.Contains(detail, "Redémarrer") {
-		t.Fatalf("detail status=%d body=%s", res.StatusCode, detail[:min(len(detail), 800)])
+	for _, needle := range []string{"ligne de log 1", "Redémarrer", "Arrêter", "Forcer le redémarrage", "Forcer l'arrêt", "Actif"} {
+		if !strings.Contains(detail, needle) {
+			t.Fatalf("detail missing %q (status=%d)", needle, res.StatusCode)
+		}
+	}
+	for _, absent := range []string{"Modifier", "Supprimer du catalogue"} {
+		if strings.Contains(detail, absent) {
+			t.Fatalf("detail should not contain %q", absent)
+		}
 	}
 	_ = res.Body.Close()
-	// SSR action form.
-	form := url.Values{"csrf": {csrf}, "action": {"restart"}}
+
+	// SSR action form with force.
+	form := url.Values{"csrf": {csrf}, "action": {"stop"}, "force": {"1"}}
 	res = mustDo(t, admin, "POST", p.ts.URL+"/services/git/action", strings.NewReader(form.Encode()), map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
 	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/services/git?flash=action_ok" {
 		t.Fatalf("action form = %d loc=%s", res.StatusCode, res.Header.Get("Location"))
 	}
 	_ = res.Body.Close()
-	// SSR create/update/delete lifecycle.
-	createForm := url.Values{
-		"csrf": {csrf}, "id": {"notify"}, "name": {"Notify <script>alert(1)</script>"},
-		"category": {"Plateforme"}, "description": {"Notifications"}, "url_public": {"https://notify.example.test"},
-		"unit": {"gotify.service"}, "tags": {"push, alerts"},
+	p.agent.mu.Lock()
+	lastAction := p.agent.actions[len(p.agent.actions)-1]
+	p.agent.mu.Unlock()
+	if lastAction != "forgejo.service:stop:true" {
+		t.Fatalf("last action = %q", lastAction)
 	}
-	res = mustDo(t, admin, "POST", p.ts.URL+"/services", strings.NewReader(createForm.Encode()), map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
-	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/services/notify" {
-		t.Fatalf("create form = %d body=%s", res.StatusCode, readAll(t, res))
+
+	// Dashboard SSR exposes system metrics and no catalog creation controls.
+	res = mustDo(t, admin, "GET", p.ts.URL+"/", nil, nil)
+	dashboard := readAll(t, res)
+	for _, needle := range []string{"Informations système", "CPU", "RAM", "Racine /", "40.0", "Git &amp; CI", "Rafraîchir l'état"} {
+		if !strings.Contains(dashboard, needle) {
+			t.Fatalf("dashboard missing %q (status=%d)", needle, res.StatusCode)
+		}
+	}
+	for _, absent := range []string{"Nouveau service", "Ajouter", "/services/new"} {
+		if strings.Contains(dashboard, absent) {
+			t.Fatalf("dashboard should not contain %q", absent)
+		}
 	}
 	_ = res.Body.Close()
-	res = mustDo(t, admin, "GET", p.ts.URL+"/services/notify", nil, nil)
-	notifyBody := readAll(t, res)
-	if res.StatusCode != http.StatusOK || strings.Contains(notifyBody, "<script>alert(1)</script>") || !strings.Contains(notifyBody, "&lt;script&gt;") {
-		t.Fatalf("escaping/detail failure status=%d", res.StatusCode)
-	}
-	_ = res.Body.Close()
-	// Viewer can read detail but not logs/actions/forms.
+
+	// Viewer sees detail read-only (no logs/actions/force), and logs API is admin-only.
 	_, viewerToken, _ := p.srv.sessions.create(User{Username: "bob", Groups: []string{"users"}})
-	if _, ok := p.srv.sessions.get(viewerToken); !ok {
-		t.Fatal("viewer session should exist")
+	vreq, _ := http.NewRequest("GET", p.ts.URL+"/services/git", nil)
+	vreq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: viewerToken})
+	res = mustDoClient(t, &http.Client{}, vreq)
+	viewerDetail := readAll(t, res)
+	if res.StatusCode != http.StatusOK || strings.Contains(viewerDetail, "ligne de log 1") || strings.Contains(viewerDetail, "Forcer l'arrêt") || !strings.Contains(viewerDetail, "Git &amp; CI") {
+		t.Fatalf("viewer detail bad (status=%d)", res.StatusCode)
 	}
-	// API logs require admin.
-	vreq, _ := http.NewRequest("GET", p.ts.URL+"/api/v1/units/forgejo.service/logs", nil)
+	_ = res.Body.Close()
+	vreq, _ = http.NewRequest("GET", p.ts.URL+"/api/v1/units/forgejo.service/logs", nil)
 	vreq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: viewerToken})
 	res = mustDoClient(t, &http.Client{}, vreq)
 	if res.StatusCode != http.StatusForbidden {

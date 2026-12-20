@@ -30,8 +30,47 @@ type UnitStatus struct {
 type ActionResult struct {
 	Unit   string `json:"unit"`
 	Action string `json:"action"`
+	Force  bool   `json:"force,omitempty"`
 	Result string `json:"result"`
 	OK     bool   `json:"ok"`
+}
+
+type CPUInfo struct {
+	Percent float64 `json:"percent"`
+	Count   int     `json:"count"`
+	Load1   float64 `json:"load1"`
+	Load5   float64 `json:"load5"`
+	Load15  float64 `json:"load15"`
+}
+
+type MemoryInfo struct {
+	TotalBytes     uint64  `json:"total_bytes"`
+	UsedBytes      uint64  `json:"used_bytes"`
+	AvailableBytes uint64  `json:"available_bytes"`
+	Percent        float64 `json:"percent"`
+	SwapTotalBytes uint64  `json:"swap_total_bytes"`
+	SwapUsedBytes  uint64  `json:"swap_used_bytes"`
+	SwapPercent    float64 `json:"swap_percent"`
+}
+
+type DiskInfo struct {
+	Label      string  `json:"label"`
+	Path       string  `json:"path"`
+	Mount      string  `json:"mount"`
+	Filesystem string  `json:"filesystem"`
+	TotalBytes uint64  `json:"total_bytes"`
+	UsedBytes  uint64  `json:"used_bytes"`
+	FreeBytes  uint64  `json:"free_bytes"`
+	Percent    float64 `json:"percent"`
+}
+
+type SystemInfo struct {
+	Hostname      string     `json:"hostname"`
+	Timestamp     time.Time  `json:"timestamp"`
+	UptimeSeconds float64    `json:"uptime_seconds"`
+	CPU           CPUInfo    `json:"cpu"`
+	Memory        MemoryInfo `json:"memory"`
+	Disks         []DiskInfo `json:"disks"`
 }
 
 type LogsResult struct {
@@ -151,11 +190,23 @@ func (c *Client) Status(ctx context.Context) ([]UnitStatus, error) {
 	return out.Units, nil
 }
 
-func (c *Client) Action(ctx context.Context, unit, action string) (ActionResult, error) {
+func (c *Client) Action(ctx context.Context, unit, action string, force bool) (ActionResult, error) {
 	var out ActionResult
 	path := "/v1/units/" + url.PathEscape(unit) + "/action"
-	if err := c.do(ctx, http.MethodPost, path, map[string]string{"action": action}, &out); err != nil {
+	body := map[string]any{"action": action}
+	if force {
+		body["force"] = true
+	}
+	if err := c.do(ctx, http.MethodPost, path, body, &out); err != nil {
 		return ActionResult{}, err
+	}
+	return out, nil
+}
+
+func (c *Client) System(ctx context.Context) (SystemInfo, error) {
+	var out SystemInfo
+	if err := c.do(ctx, http.MethodGet, "/v1/system", nil, &out); err != nil {
+		return SystemInfo{}, err
 	}
 	return out, nil
 }
