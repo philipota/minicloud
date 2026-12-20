@@ -34,6 +34,7 @@ flowchart TB
 
             subgraph L2["Couche 2 — Données"]
                 PG["PostgreSQL 18"]
+                SILO["Silo S3 local<br/>API S3 · console"]
                 ARTEMIS["ActiveMQ Artemis 2.57+<br/>MQTT · WebSocket"]
             end
 
@@ -70,6 +71,7 @@ flowchart TB
     CADDY -->|"HTTPS · cert step-ca<br/>sync.home.lab:443"| SYNCIN
     CADDY -->|"HTTPS · cert step-ca<br/>site.home.lab:443"| STATIC
     CADDY -->|"HTTPS · cert step-ca<br/>artemis.home.lab:443"| ARTEMIS
+    CADDY -->|"HTTPS natif step-ca<br/>silo.home.lab:9001 · s3.home.lab:9000"| SILO
     CADDY -->|"HTTPS · cert step-ca<br/>vpn.home.lab:443"| WGEASY
     CADDY -->|"HTTPS · cert step-ca<br/>quadletman.home.lab:443"| QM
     CADDY -->|"HTTPS · forward_auth<br/>authelia.home.lab:443"| AUTHELIA
@@ -92,6 +94,7 @@ flowchart TB
     GOTIFY --> PG
     GOTIFY --> AUTHELIA
     ARTEMIS -.->|"console protégée par forward_auth"| AUTHELIA
+    SILO -->|"OIDC natif (admins + MFA)"| AUTHELIA
     WGEASY --> AUTHELIA
     QM --> AUTHELIA
 
@@ -127,6 +130,7 @@ flowchart LR
         W["wg-easy"]
         SY["Sync-in"]
         G["Gotify"]
+        S3["Silo S3 + console OIDC"]
         ST["Site statique Nginx"]
         Q["quadletman (hôte)"]
     end
@@ -140,6 +144,7 @@ flowchart LR
     A --> V
     A --> SY
     A --> G
+    A --> S3
     A --> M
     A --> W
     P --> A
@@ -159,7 +164,7 @@ Ordre de démarrage imposé par les dépendances systemd/Quadlet :
 3. Caddy ;
 4. PostgreSQL, LLDAP ;
 5. Authelia ;
-6. ActiveMQ Artemis, Forgejo, Vaultwarden, Gotify, Sync-in, wg-easy, site statique, quadletman ;
+6. ActiveMQ Artemis, Forgejo, Vaultwarden, Gotify, Sync-in, Silo, wg-easy, site statique, quadletman ;
 7. Forgejo Runner, vaultwarden-secrets-api ;
 8. CrowdSec (peut démarrer tôt mais n'est utile qu'une fois Caddy actif).
 
@@ -180,6 +185,7 @@ flowchart TB
     FW -->|"9090"| CP["Cockpit (hôte)"]
 
     CADDY -->|"HTTPS · cert signé step-ca<br/>homelab-net · service.home.lab:443"| APPS["Services applicatifs<br/>(Forgejo, Vaultwarden, Gotify, Sync-in, static, ...)"]
+    CADDY -->|"HTTPS natif step-ca<br/>silo.home.lab:9001 · s3.home.lab:9000"| S3["Silo S3<br/>console + API"]
     CADDY -->|"HTTPS · cert step-ca"| AUTH["Authelia"]
     CADDY -->|"HTTPS · vérification racine"| STEP["step-ca"]
     CADDY -->|"HTTPS · cert step-ca"| CS["CrowdSec"]
@@ -202,6 +208,12 @@ Règles de conception :
   CA interne step-ca (nom interne `<service>.home.lab`). Caddy vérifie la
   chaîne et le SAN avec la racine step-ca ; aucun `http://` inter-conteneur
   ni `tls_insecure_skip_verify` n'est autorisé.
+- **Silo expose deux endpoints publics** : la console `silo.ar-philipot.fr`
+  (OIDC Authelia `admins` + MFA) et l'API S3 `s3.ar-philipot.fr`. Les mêmes
+  services sont disponibles en interne sur `silo.home.lab` et `s3.home.lab`.
+  L'API S3 utilise des signatures SigV4 qui couvrent `Host` : Caddy préserve
+  donc l'en-tête `Host` et parle TLS natif à Silo (certificat step-ca avec
+  SAN `silo.home.lab` et `s3.home.lab`).
 
 ## 4. Réseau Podman et résolution interne
 
@@ -219,6 +231,7 @@ flowchart LR
         VAULT["vaultwarden"]
         VWAPI["vaultwarden-secrets-api"]
         GOTIFY["gotify"]
+        SILO["silo"]
         SYNCIN["sync-in"]
         STATIC["static-site"]
         WGEASY["wg-easy"]
@@ -229,6 +242,8 @@ flowchart LR
     CADDY -->|"HTTPS<br/>forgejo.home.lab:443"| FORGEJO
     CADDY -->|"HTTPS<br/>vault.home.lab:443"| VAULT
     CADDY -->|"HTTPS<br/>gotify.home.lab:443"| GOTIFY
+    CADDY -->|"HTTPS natif step-ca<br/>silo.home.lab:9001 · s3.home.lab:9000"| SILO
+    SILO -->|"OIDC discovery/JWKS<br/>authelia.home.lab:443"| AUTHELIA
     CADDY -->|"HTTPS<br/>sync.home.lab:443"| SYNCIN
     CADDY -->|"HTTPS<br/>site.home.lab:443"| STATIC
     CADDY -->|"HTTPS<br/>artemis.home.lab:443"| ARTEMIS
@@ -251,11 +266,13 @@ Caddy et les autres services. Aucun pod n'est utilisé pour la plateforme.
 
 **TLS interne** : chaque endpoint `<service>.home.lab` est servi en HTTPS
 avec un certificat signé par step-ca. Les flux qui parlent TLS nativement
-(PostgreSQL, LLDAP/LDAPS, ActiveMQ Artemis MQTTS/WSS, step-ca, Caddy) utilisent
-directement un certificat step-ca monté et renouvelé. Les applications
-HTTP (Forgejo, Vaultwarden, Gotify, Sync-in, etc.) délèguent la terminaison
-TLS au gateway `internal-tls` qui obtient ses certificats par ACME step-ca
-et relaie en HTTP sur `homelab-net` (choix homelab assumé). Caddy principal
+(PostgreSQL, LLDAP/LDAPS, ActiveMQ Artemis MQTTS/WSS, Silo S3/console,
+step-ca, Caddy) utilisent directement un certificat step-ca monté et
+renouvelé. Le certificat Silo couvre `silo.home.lab` et `s3.home.lab` ;
+`cert-renewer` le renouvelle puis redémarre Silo. Les applications HTTP
+(Forgejo, Vaultwarden, Gotify, Sync-in, etc.) délèguent la terminaison TLS
+au gateway `internal-tls` qui obtient ses certificats par ACME step-ca et
+relaie en HTTP sur `homelab-net` (choix homelab assumé). Caddy principal
 n'utilise que `https://` avec `tls_trust_pool` pointant sur la racine
 step-ca et `tls_server_name = <service>.home.lab`.
 
@@ -266,7 +283,7 @@ sequenceDiagram
     autonumber
     participant U as Utilisateur
     participant C as Caddy
-    participant APP as Application (Forgejo, Vaultwarden, Gotify, ...)
+    participant APP as Application (Forgejo, Vaultwarden, Gotify, Silo, ...)
     participant A as Authelia (OIDC Provider)
     participant L as LLDAP
     participant P as PostgreSQL
@@ -541,6 +558,35 @@ Règles PostgreSQL :
 - PostgreSQL recharge automatiquement son certificat après renouvellement
   (`SELECT pg_reload_conf()`), sans redémarrage manuel.
 
+### 7.3 Silo S3 local : TLS natif step-ca, console OIDC et API publique
+
+- **Rôle** : stockage objet S3/MinIO-compatible local (images `pgsty/silo`
+  épinglée `RELEASE.2026-12-16T00-00-00Z`, rootless, volume
+  `~/.local/share/arp-homelab/silo` en `app:app 0700`). Utilisable par les
+  applications et comme cible de sauvegarde restic (`s3:https://s3.home.lab/...`).
+- **Endpoints** :
+  - console admin : `https://silo.ar-philipot.fr` (public, Let's Encrypt) et
+    `https://silo.home.lab` (interne, step-ca) ;
+  - API S3 : `https://s3.ar-philipot.fr` (public, Let's Encrypt) et
+    `https://s3.home.lab` (interne, step-ca). Aucun port n'est publié sur l'hôte.
+- **TLS** : Silo parle TLS nativement avec un certificat step-ca dédié
+  (`certs/silo/server.crt`, SAN `silo.home.lab` + `s3.home.lab`, liens
+  `public.crt`/`private.key`), renouvelé par `cert-renewer` puis redémarrage
+  de `silo.service`. Caddy préserve `Host` pour les signatures S3 SigV4 et
+  vérifie le certificat backend avec la racine step-ca.
+- **Authentification** :
+  - console : client OIDC Authelia `silo`, `authorization_policy: admins`
+    (MFA + groupe LLDAP `admins`), claim `groups` ; la politique IAM Silo
+    `admins` (équivalente à `consoleAdmin`) est créée idempotemment par
+    `scripts/silo_init.sh` ; le mot de passe root de secours est un Podman
+    secret 512 bits (`silo_root_password`).
+  - API S3 : clés d'accès/secret par application créées dans la console
+    (ou compte de service), signatures AWS SigV4 ; aucun bucket anonyme par
+    défaut.
+- **Sauvegarde** : si restic cible Silo, `scripts/backup.sh` exclut
+  `$HOMELAB_DATA_DIR/silo` pour éviter une sauvegarde récursive du dépôt dans
+  son propre volume ; copie offsite possible via `rclone crypt` vers pCloud.
+
 ## 8. Flux CrowdSec
 
 ```mermaid
@@ -657,6 +703,7 @@ le contrat documenté dans `docs/external-apps.md`.
 | LLDAP | 1 | non | `lldap.home.lab` | 3890 LDAP, 636 LDAPS, 17170 UI | Technitium |
 | Authelia | 1 | `auth.ar-philipot.fr` | `authelia.home.lab` | 9091 | LLDAP, PostgreSQL, Technitium |
 | PostgreSQL 18 | 2 | non | `postgres.home.lab` | 5432 TLS | — |
+| Silo S3 | 2 (Données) | `silo.ar-philipot.fr` (console OIDC), `s3.ar-philipot.fr` (API S3) | `silo.home.lab` (console), `s3.home.lab` (API S3) | 9000 API TLS, 9001 console TLS | Authelia (OIDC `admins` + MFA), step-ca |
 | ActiveMQ Artemis 2.57+ | 2 (Sécurité/MQTT) | non | `artemis.home.lab` (console) | 8883 MQTTS, 8884 WSS, 8161 UI Interne, 61616 CORE cluster interne | Authelia (OIDC JWT MQTT + forward_auth console), comptes locaux admin/mqtt |
 | Forgejo | 3 | `forgejo.ar-philipot.fr` | `forgejo.home.lab` | 3000 TLS | PostgreSQL, Authelia |
 | Forgejo Runner | 3 | non | interne | — | Forgejo |
@@ -679,8 +726,10 @@ publié sur l'hôte en dehors de Caddy, DNS, VPN, SSH et Cockpit.
 |---|---|---|
 | Domaine interne | `INTERNAL_DOMAIN` | `home.lab` |
 | Domaine public | `PUBLIC_DOMAIN` | `ar-philipot.fr` |
-| Sous-domaines publics | `PUBLIC_HOSTS` | `ar-philipot.fr`, `auth`, `vault`, `forgejo`, `gotify`, `sync`, `vpn`, `technitium`, `artemis` |
-| Sous-domaines internes | `INTERNAL_HOSTS` | `technitium`, `lldap`, `authelia`, `artemis`, `quadletman`, `step-ca`, `cockpit` |
+| Sous-domaines publics | `PUBLIC_HOSTS` | `ar-philipot.fr`, `auth`, `vault`, `forgejo`, `gotify`, `sync`, `vpn`, `technitium`, `artemis`, `silo`, `s3` |
+| Sous-domaines internes | `INTERNAL_HOSTS` | `technitium`, `lldap`, `authelia`, `artemis`, `quadletman`, `step-ca`, `cockpit`, `silo`, `s3` |
+| Domaines Silo | `SILO_DOMAIN`, `S3_DOMAIN` | `silo.ar-philipot.fr` (console), `s3.ar-philipot.fr` (API S3) |
+| Ports Silo | `SILO_API_PORT`, `SILO_CONSOLE_PORT` | 9000 API S3, 9001 console (non publiés sur l'hôte) |
 | Zone LAN | `LAN_CIDR` | à définir selon l'interface (configurable) |
 | Port HTTP Caddy | `CADDY_HTTP_PORT` | `80` (ou `8000` si NAT box inchangé) |
 | Port HTTPS Caddy | `CADDY_HTTPS_PORT` | `443` (ou `4430` si NAT box inchangé) |

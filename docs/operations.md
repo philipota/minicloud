@@ -154,6 +154,55 @@ client. Les domaines publics `ar-philipot.fr` utilisent Let's Encrypt.
 - Tous les clients : `sslmode=verify-full` + bundle step-ca.
 - Aucune connexion en clair tolérée.
 
+## Silo S3 (pgsty/silo)
+
+- **Image** : `docker.io/pgsty/silo:RELEASE.2026-12-16T00-00-00Z`
+  (`IMAGE_SILO`, tag de release épinglé, `AutoUpdate=registry`).
+- **Endpoints** :
+  - console : `https://silo.ar-philipot.fr` (public) et
+    `https://silo.home.lab` (interne). OIDC natif Authelia (`client_id=silo`),
+    politique `admins` = MFA + groupe LLDAP `admins` ; pas de `forward_auth`.
+  - API S3 : `https://s3.ar-philipot.fr` (public) et
+    `https://s3.home.lab` (interne). TLS Let's Encrypt côté public, TLS
+    step-ca natif côté Silo ; les signatures SigV4 utilisent le `Host`
+    d'origine, préservé par Caddy. Aucun port n'est publié sur l'hôte.
+- **TLS** : `scripts/cert_bootstrap.sh` émet `certs/silo/server.crt` avec les
+  SAN `silo.home.lab` et `s3.home.lab`, crée les liens `public.crt` /
+  `private.key` attendus par Silo et le volume `/certs` est monté en
+  lecture seule. `arp-homelab-cert-renew.timer` renouvelle le certificat
+  puis redémarre `silo.service` (écriture atomique + rollback Podman).
+- **Comptes et OIDC** :
+  - utilisateurs admin : groupe LLDAP `admins`, connexion console via
+    Authelia (MFA + consentement) ;
+  - politique IAM Silo `admins` : créée automatiquement par
+    `scripts/silo_init.sh` à l'installation (ou `make silo-init`), elle
+    reprend les droits `consoleAdmin` (S3 + admin + KMS + tables) ;
+  - compte root de secours : `silo-admin` + Podman secret
+    `silo_root_password` (512 bits, monté dans `/run/secrets`, jamais dans Git) ;
+    le secret client OIDC est haché en PBKDF2 dans Authelia et stocké dans
+    `silo.env` local `0600` (limitation upstream : Silo n'accepte pas
+    `*_FILE` pour le secret OIDC).
+- **Utilisation S3** : créer un bucket et une clé d'accès/secret par
+  application dans la console Silo (ne pas utiliser le compte root pour les
+  applications, ne pas rendre de bucket anonyme sans besoin). Exemple de
+  cible restic : `RESTIC_REPOSITORY=s3:https://s3.home.lab/arp-homelab` avec
+  `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION` et
+  `SSL_CERT_FILE=~/.config/arp-homelab/ca/step-ca-root.crt` (voir
+  `host/backup/backup.env.example`).
+- **Données et sauvegarde** : volume `~/.local/share/arp-homelab/silo`
+  (`app:app 0700`, mapping rootless conteneur 0 → `app`). Si restic cible
+  Silo, `scripts/backup.sh` exclut automatiquement `$HOMELAB_DATA_DIR/silo`
+  (sinon le dépôt restic serait sauvegardé dans le volume qui le contient) ;
+  prévoir une copie offsite du bucket/dépôt (ex. `rclone crypt` vers pCloud).
+- **Santé et logs** : healthcheck natif
+  `/usr/bin/silo --certs-dir /certs healthcheck ready` ; logs en `journald`
+  (`LogDriver=journald`), aucune rotation de fichiers propre à Silo.
+- **Validation** : `systemctl --user status silo.service`,
+  `podman logs silo`, `curl --cacert ~/.config/arp-homelab/ca/step-ca-root.crt
+  https://silo.home.lab/api/v1/login`, `make silo-init`, puis connexion
+  console via Authelia avec un compte du groupe `admins` et test
+  d'écriture/lecture S3 avec une clé dédiée.
+
 ## Bascule depuis l'ancienne stack
 
 L'installation ne lit, ne copie et ne modifie aucun fichier de `~/src`, aucun
@@ -187,8 +236,9 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
 ## Limites connues (à traiter avant bascule réelle)
 
 - `scripts/step_ca_init.sh` initialise step-ca (racine/intermédiaire/ACME),
-  `cert_bootstrap.sh` émet les certificats directs PostgreSQL/LLDAP/Artemis ;
-  le gateway `internal-tls` termine TLS pour les applications HTTP.
+  `cert_bootstrap.sh` émet les certificats directs PostgreSQL/LLDAP/Artemis/Silo ;
+  le gateway `internal-tls` termine TLS pour les applications HTTP (Silo utilise
+  TLS natif step-ca).
 - Forgejo : créer la source OIDC en base (`forgejo admin auth add-oauth`) puis
   retirer le `forward_auth` Caddy.
 - ActiveMQ Artemis : OIDC natif Hawtio incompatible avec Authelia 4.39
@@ -208,8 +258,10 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
   identifiants locaux via `artemis.env` (fichier local `0600` hors Git).
 - Les interfaces d'administration passant par Authelia (`technitium`,
   `wg-easy`, `lldap`, `quadletman`, `artemis`, `crowdsec`,
-  `vaultwarden-secrets-api`) exigent `two_factor` **et** l'appartenance au
-  groupe LLDAP `admins` (à créer dans LLDAP).
+  `vaultwarden-secrets-api`, `silo`) exigent `two_factor` **et**
+  l'appartenance au groupe LLDAP `admins` (à créer dans LLDAP). Pour Silo,
+  l'OIDC natif impose la politique Authelia `admins` (MFA + groupe) et le
+  claim `groups` alimente la politique IAM Silo `admins`.
 - `HealthCmd=` + `Notify=healthy` ajoutés à Caddy, PostgreSQL et Nginx statique
   pour un rollback Podman auto-update fiable ; à étendre aux autres images
   selon leurs outils disponibles.
@@ -236,18 +288,23 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
 
 - `scripts/cert_bootstrap.sh` (appelé par `./install.sh` après démarrage de
   step-ca et avant le reste des applications) émet les certificats TLS directs
-  **PostgreSQL**, **LLDAP/LDAPS** et **ActiveMQ Artemis** via
-  `step ca certificate` (provisioner admin, clé locale) si absents, et génère
-  le PKCS12 Artemis.
+  **PostgreSQL**, **LLDAP/LDAPS**, **ActiveMQ Artemis** et **Silo**
+  (`silo.home.lab` + SAN `s3.home.lab`) via `step ca certificate`
+  (provisioner admin, clé locale) si absents, crée les liens Silo
+  `public.crt`/`private.key`, et génère le PKCS12 Artemis.
 - Les alias DNS `<service>.home.lab` des UIs HTTP sont portés par le gateway
   `internal-tls` (plus par les conteneurs applicatifs) afin que les challenges
   ACME HTTP-01/TLS-ALPN de step-ca arrivent bien sur `internal-tls` ; les
   alias `postgres.home.lab`, `lldap.home.lab` et `step-ca.home.lab` restent
-  portés par leurs services (flux TLS directs). L'UI LLDAP utilise
-  `lldap-ui.home.lab` pour éviter le conflit avec LDAP/LDAPS.
+  portés par leurs services (flux TLS directs). Silo est aussi un flux TLS
+  direct : ses certificats couvrent `silo.home.lab` et `s3.home.lab`, et les
+  routes Caddy pointent directement sur `https://silo:<port>` avec
+  `tls_server_name` step-ca (sans `internal-tls`) pour préserver le `Host`
+  des signatures S3. L'UI LLDAP utilise `lldap-ui.home.lab` pour éviter le
+  conflit avec LDAP/LDAPS.
 - L'émission/renouvellement des certificats UIs est entièrement déléguée à
   Caddy ACME (gateway `internal-tls`), et les certificats directs
-  PostgreSQL/LLDAP/Artemis sont renouvelés par `cert_renew.py`.
+  PostgreSQL/LLDAP/Artemis/Silo sont renouvelés par `cert_renew.py`.
 
 ## Sauvegardes (restic standard)
 
@@ -257,6 +314,11 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
 - `scripts/backup.sh` exécute `pg_dumpall` (via `podman exec postgres`) puis
   `restic backup` des données + configs, avec rétention
   `--keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune`.
+- Cible S3 locale Silo possible : `RESTIC_REPOSITORY=s3:https://s3.home.lab/arp-homelab`
+  + clés S3 dédiées + `SSL_CERT_FILE` vers la racine step-ca ; dans ce cas
+  `$HOMELAB_DATA_DIR/silo` est exclu du snapshot pour éviter la récursion.
+  Pour une copie hors site, synchroniser le dépôt/bucket avec `rclone crypt`
+  vers pCloud (pCloud n'est pas S3-compatible).
 - Le timer `arp-homelab-backup.timer` (02:30 + jitter) est activé
   automatiquement si `restic` est installé sur l'hôte.
 - Restauration : `restic restore latest --target /` (ou cible dédiée) puis
@@ -367,8 +429,8 @@ dans le Caddyfile ; CrowdSec consomme les logs Caddy et son UI est interne.
 - step-ca : `scripts/step_ca_init.sh` copie le mot de passe CA dans
   `step-ca/secrets/password` (attendu par l'image officielle) ; le service
   démarre, `/health` répond, l'ACME émet les certificats.
-- `cert_bootstrap.sh` émet PostgreSQL/LLDAP/Artemis avec le certificat root
-  step-ca ; les certificats incluent la chaîne intermédiaire.
+- `cert_bootstrap.sh` émet PostgreSQL/LLDAP/Artemis/Silo avec le certificat
+  root step-ca ; les certificats incluent la chaîne intermédiaire.
 - Caddy (`internal-tls` et principal) utilise
   `/etc/arp-homelab/ca/step-ca-root.crt` (monté par le Quadlet, et non
   `/etc/caddy/step-ca-root.crt`), obtention ACME step-ca validée.

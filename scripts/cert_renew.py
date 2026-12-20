@@ -28,6 +28,9 @@ SERVICES = {
     "artemis": {
         "reload": ["systemctl", "--user", "try-reload-or-restart", "artemis.service"],
     },
+    "silo": {
+        "reload": ["systemctl", "--user", "try-reload-or-restart", "silo.service"],
+    },
 }
 
 

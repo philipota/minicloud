@@ -55,6 +55,8 @@ access_control:
         - 'quadletman.${INTERNAL_DOMAIN}'
         - 'artemis.${INTERNAL_DOMAIN}'
         - '${ARTEMIS_DOMAIN}'
+        - 'silo.${INTERNAL_DOMAIN}'
+        - '${SILO_DOMAIN}'
         - 'crowdsec.${INTERNAL_DOMAIN}'
         - 'vaultwarden-secrets-api.${INTERNAL_DOMAIN}'
       policy: two_factor
@@ -152,6 +154,20 @@ identity_providers:
         response_types: [code]
         grant_types: [authorization_code]
         token_endpoint_auth_method: 'client_secret_post' 
+      - client_id: silo
+        client_name: Silo S3
+        authorization_policy: 'admins'
+        claims_policy: 'directory_claims'
+        client_secret: {{ secret "/run/secrets/oidc_client_secret_silo_hash" }}
+        public: false
+        require_pkce: false
+        redirect_uris:
+          - 'https://${SILO_DOMAIN}/oauth_callback'
+          - 'https://silo.${INTERNAL_DOMAIN}/oauth_callback'
+        scopes: [openid, profile, email, groups]
+        response_types: [code]
+        grant_types: [authorization_code]
+        token_endpoint_auth_method: 'client_secret_basic'
       - client_id: wg-easy
         client_name: wg-easy VPN
         client_secret: {{ secret "/run/secrets/wg_easy_oidc_client_secret_hash" }}

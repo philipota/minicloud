@@ -1,7 +1,7 @@
 PYTHON ?= python3
 SHELL := /bin/bash
 
-.PHONY: help check ci scan test validate render secrets-init deploy-dry-run install update check-updates status doctor logs backup restore check-health
+.PHONY: help check ci scan test validate render secrets-init deploy-dry-run install update check-updates status doctor logs backup restore check-health silo-init
 
 help:
 	@echo "arp-homelab — commandes :"
@@ -21,6 +21,7 @@ help:
 	@echo "  make validate       valide les Quadlets/configs/docs"
 	@echo "  make render         rend les configs dans HOMELAB_CONFIG_DIR"
 	@echo "  make secrets-init   génère les secrets locaux manquants (0600)"
+	@echo "  make silo-init      crée la politique IAM Silo admins (idempotent)"
 
 check: scan test validate
 
@@ -42,6 +43,9 @@ render:
 
 secrets-init:
 	$(PYTHON) scripts/secrets_init.py --env-file .env
+
+silo-init:
+	./scripts/silo_init.sh .env
 
 validate:
 	$(PYTHON) scripts/validate.py

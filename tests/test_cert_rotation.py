@@ -74,7 +74,7 @@ class TestCertRotation(unittest.TestCase):
 
     def test_postgres_cert_renewal_triggers_reload(self):
         self.assertIn("pg_reload_conf", " ".join(cert_renew.SERVICES["postgres"]["reload"]))
-        self.assertEqual(set(cert_renew.SERVICES), {"postgres", "lldap", "artemis"})
+        self.assertEqual(set(cert_renew.SERVICES), {"postgres", "lldap", "artemis", "silo"})
         service = (REPO / "host/systemd/arp-homelab-cert-renew.service").read_text()
         self.assertIn("EnvironmentFile=-@REPO_DIR@/.env", service)
 

@@ -14,7 +14,7 @@
    le N100 ; confirmer `https://auth.ar-philipot.fr`, `vpn.ar-philipot.fr`, etc.
 3. **Certificats** : s'assurer que `step_ca_init.sh`/`cert_bootstrap.sh` ont
    généré la racine (`~/.config/arp-homelab/ca/step-ca-root.crt`) et les
-   certificats PostgreSQL/LLDAP/Artemis (`make status`).
+   certificats PostgreSQL/LLDAP/Artemis/Silo (`make status`).
 4. **Coupure de l'ancienne stack** : arrêter les conteneurs/scripts cron
    existants **après** validation de la nouvelle stack (les ports 53/80/443
    et le NAT box `80→8000`/`443→4430` restent compatibles avec Caddy).
@@ -25,6 +25,9 @@
    (forward_auth) ; tester les clients MQTT5 QoS2 sur 8883/8884 avec les
    comptes locaux `artemis.env`, puis avec un JWT Authelia (`aud=artemis`,
    rôle `admins` ou groupe LLDAP `mqtt`) placé dans le champ password MQTT.
+   Pour Silo : vérifier `https://silo.ar-philipot.fr` (OIDC Authelia, compte
+   du groupe `admins`), `https://s3.ar-philipot.fr` (SigV4 avec une clé dédiée)
+   et `make silo-init` (politique IAM `admins` présente).
 7. **Rollback** : `git checkout <tag> && ./install.sh` (config) ;
    `podman auto-update` gère le rollback d'images (healthchecks requis).
 

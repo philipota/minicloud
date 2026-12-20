@@ -64,7 +64,7 @@ class TestInstallIntegration(unittest.TestCase):
             self.assertNotIn("${", caddyfile.read_text())
             self.assertIn("home.lab", caddyfile.read_text())
             containers = list((tmp / "quadlet").glob("*.container"))
-            self.assertEqual(len(containers), 17)
+            self.assertEqual(len(containers), 18)
             caddy_unit = (tmp / "quadlet/caddy.container").read_text()
             self.assertIn("PublishPort=4430:443", caddy_unit)
             self.assertIn("AutoUpdate=local", caddy_unit)
@@ -114,7 +114,7 @@ class TestInstallIntegration(unittest.TestCase):
             self.assertTrue((Path(d) / "quadlet/homelab-data.network").exists())
 
     def test_healthchecks_present_for_more_services(self):
-        for rel in ("quadlet/02-ingress/internal-tls.container", "quadlet/05-identity/authelia.container", "quadlet/07-applications/forgejo.container"):
+        for rel in ("quadlet/02-ingress/internal-tls.container", "quadlet/05-identity/authelia.container", "quadlet/07-applications/forgejo.container", "quadlet/07-applications/silo.container"):
             self.assertIn("HealthCmd=", (REPO / rel).read_text(), rel)
             self.assertIn("Notify=healthy", (REPO / rel).read_text(), rel)
 

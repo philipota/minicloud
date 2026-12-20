@@ -89,12 +89,15 @@ def main() -> int:
     )
     if not dry_run and not args.skip_systemd:
         # Démarrer d'abord le réseau et step-ca pour émettre les certificats
-        # directs (PostgreSQL, LLDAP, Artemis) avant de lancer les applications.
+        # directs (PostgreSQL, LLDAP, Artemis, Silo) avant de lancer les applications.
         subprocess.run(["systemctl", "--user", "enable", "--now", "step-ca.service"], check=False)
         cert_boot = repo / "scripts/cert_bootstrap.sh"
         if cert_boot.exists():
             subprocess.run(["bash", str(cert_boot), str(env_file)], check=True)
         start_installed_services(repo)
+        silo_init = repo / "scripts/silo_init.sh"
+        if silo_init.exists():
+            subprocess.run(["bash", str(silo_init), str(env_file)], check=True)
 
     errors = verify_repo(repo)
     if errors:

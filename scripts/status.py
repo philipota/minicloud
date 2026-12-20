@@ -21,7 +21,7 @@ UNITS = [
     "postgres.service", "lldap.service", "authelia.service", "artemis.service",
     "forgejo.service", "forgejo-runner.service", "vaultwarden.service",
     "vaultwarden-secrets-api.service", "wg-easy.service", "sync-in.service",
-    "gotify.service", "static-site.service",
+    "gotify.service", "static-site.service", "silo.service",
 ]
 
 

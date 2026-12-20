@@ -39,7 +39,7 @@ class TestRuntimeAutheliaConfig(unittest.TestCase):
                 "postgres_authelia_password", "authelia_ldap_password",
                 "oidc_client_secret_forgejo", "oidc_client_secret_vaultwarden",
                 "oidc_client_secret_gotify", "oidc_client_secret_syncin",
-                "oidc_client_secret_artemis",
+                "oidc_client_secret_artemis", "oidc_client_secret_silo",
                 "technitium_oidc_client_secret", "wg_easy_oidc_client_secret",
             ]
             for name in names:

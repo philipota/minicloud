@@ -27,6 +27,11 @@ if podman container exists postgres >/dev/null 2>&1; then
   chmod 0600 "$DUMP"
 fi
 ARGS=(backup --tag arp-homelab)
+# Si le dépôt restic est hébergé par Silo lui-même, exclure les données Silo
+# pour éviter une sauvegarde récursive du dépôt dans le volume qu'il contient.
+if [[ "${RESTIC_REPOSITORY:-}" == s3:* && "${RESTIC_REPOSITORY:-}" == *"s3.${INTERNAL_DOMAIN:-home.lab}"* ]]; then
+  ARGS+=(--exclude "$DATA_DIR/silo")
+fi
 for p in "$DATA_DIR" "$CONFIG_DIR"; do
   [[ -e "$p" ]] && ARGS+=("$p")
 done

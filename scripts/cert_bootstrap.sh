@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Émet les certificats TLS directs (PostgreSQL, LLDAP, Artemis) via step-ca si absents.
+# Émet les certificats TLS directs (PostgreSQL, LLDAP, Artemis, Silo) via step-ca si absents.
 set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="${1:-$REPO_DIR/.env}"
@@ -16,7 +16,10 @@ if [[ "${HOMELAB_ENABLE_DATA_NETWORK:-false}" == "true" ]]; then NET="${HOMELAB_
 
 issue_if_missing() {
   local svc="$1" name="$2"
+  shift 2
   local crt="$CONFIG_DIR/certs/$svc/server.crt" key="$CONFIG_DIR/certs/$svc/server.key"
+  local extra=(--san "$name") san
+  for san in "$@"; do extra+=(--san "$san"); done
   if [[ -f "$crt" && -f "$key" ]]; then return 0; fi
   mkdir -p "$CONFIG_DIR/certs/$svc"
   podman run --rm --user 0 --network "$NET" \
@@ -26,6 +29,7 @@ issue_if_missing() {
     -v "$SECRETS_DIR:/secrets:ro,z" \
     -e STEPPATH=/home/step "$IMAGE" \
     step ca certificate "$name" "/certs/$svc/server.crt" "/certs/$svc/server.key" \
+      "${extra[@]}" \
       --provisioner admin \
       --provisioner-password-file /secrets/step_ca_provisioner_password \
       --ca-url "$CA_URL" --root /ca/step-ca-root.crt
@@ -51,6 +55,10 @@ fi
 issue_if_missing postgres "postgres.${INTERNAL_DOMAIN:-home.lab}"
 issue_if_missing lldap "lldap.${INTERNAL_DOMAIN:-home.lab}"
 issue_if_missing artemis "artemis.${INTERNAL_DOMAIN:-home.lab}"
+issue_if_missing silo "silo.${INTERNAL_DOMAIN:-home.lab}" "s3.${INTERNAL_DOMAIN:-home.lab}"
+mkdir -p "$CONFIG_DIR/certs/silo/CAs"
+ln -sfn server.crt "$CONFIG_DIR/certs/silo/public.crt"
+ln -sfn server.key "$CONFIG_DIR/certs/silo/private.key"
 # Keystore PKCS12 pour Artemis (MQTTS 8883 + WSS 8884)
 KEY_PASS_FILE="$SECRETS_DIR/artemis_key_password"
 if [[ -f "$CONFIG_DIR/certs/artemis/server.crt" && -f "$KEY_PASS_FILE" && ! -f "$CONFIG_DIR/certs/artemis/server.p12" ]]; then

@@ -14,6 +14,14 @@
 }
 
 (upstream) {
+	header_up Host {args[0]}
+	transport http {
+		tls_server_name {args[0]}
+		tls_trust_pool file /etc/arp-homelab/ca/step-ca-root.crt
+	}
+}
+
+(silo_upstream) {
 	transport http {
 		tls_server_name {args[0]}
 		tls_trust_pool file /etc/arp-homelab/ca/step-ca-root.crt
@@ -84,6 +92,18 @@ ${TECHNITIUM_DOMAIN} {
 	}
 }
 
+${SILO_DOMAIN} {
+	reverse_proxy https://silo:${SILO_CONSOLE_PORT} {
+		import silo_upstream "silo.${INTERNAL_DOMAIN}"
+	}
+}
+
+${S3_DOMAIN} {
+	reverse_proxy https://silo:${SILO_API_PORT} {
+		import silo_upstream "s3.${INTERNAL_DOMAIN}"
+	}
+}
+
 # --- Sites internes / LAN / VPN (certificats step-ca ECDSA) ---
 technitium.${INTERNAL_DOMAIN} {
 	import internal_tls
@@ -119,6 +139,20 @@ artemis.${INTERNAL_DOMAIN} {
 	import forward_auth
 	reverse_proxy https://internal-tls.${INTERNAL_DOMAIN}:443 {
 		import upstream "artemis.${INTERNAL_DOMAIN}"
+	}
+}
+
+silo.${INTERNAL_DOMAIN} {
+	import internal_tls
+	reverse_proxy https://silo:${SILO_CONSOLE_PORT} {
+		import silo_upstream "silo.${INTERNAL_DOMAIN}"
+	}
+}
+
+s3.${INTERNAL_DOMAIN} {
+	import internal_tls
+	reverse_proxy https://silo:${SILO_API_PORT} {
+		import silo_upstream "s3.${INTERNAL_DOMAIN}"
 	}
 }
 

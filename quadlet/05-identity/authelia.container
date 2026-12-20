@@ -31,6 +31,7 @@ Secret=oidc_client_secret_vaultwarden_hash,type=mount,target=/run/secrets/oidc_c
 Secret=oidc_client_secret_gotify_hash,type=mount,target=/run/secrets/oidc_client_secret_gotify_hash,mode=0444
 Secret=oidc_client_secret_syncin_hash,type=mount,target=/run/secrets/oidc_client_secret_syncin_hash,mode=0444
 Secret=oidc_client_secret_artemis_hash,type=mount,target=/run/secrets/oidc_client_secret_artemis_hash,mode=0444
+Secret=oidc_client_secret_silo_hash,type=mount,target=/run/secrets/oidc_client_secret_silo_hash,mode=0444
 Secret=technitium_oidc_client_secret_hash,type=mount,target=/run/secrets/technitium_oidc_client_secret_hash,mode=0444
 Secret=wg_easy_oidc_client_secret_hash,type=mount,target=/run/secrets/wg_easy_oidc_client_secret_hash,mode=0444
 Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt

@@ -8,7 +8,7 @@ class TestApplications(unittest.TestCase):
     UNITS = [
         "forgejo.container", "forgejo-runner.container", "vaultwarden.container",
         "vaultwarden-secrets-api.container", "wg-easy.container", "sync-in.container",
-        "gotify.container", "static-site.container",
+        "gotify.container", "static-site.container", "silo.container",
     ]
 
     def _unit(self, name):
@@ -82,7 +82,7 @@ class TestApplications(unittest.TestCase):
 
     def test_native_oidc_clients_configured_in_authelia_and_apps(self):
         authelia = (REPO / "config/authelia/configuration.yml.tpl").read_text()
-        for client in ("forgejo", "vaultwarden", "gotify", "sync-in", "artemis", "wg-easy", "technitium"):
+        for client in ("forgejo", "vaultwarden", "gotify", "sync-in", "artemis", "wg-easy", "technitium", "silo"):
             self.assertIn(f"client_id: {client}", authelia)
         self.assertIn("https://${TECHNITIUM_DOMAIN}/sso/callback", authelia)
         self.assertIn("SSO_ENABLED=true", (REPO / "config/vaultwarden/vaultwarden.env.example").read_text())
@@ -91,6 +91,8 @@ class TestApplications(unittest.TestCase):
         self.assertIn("DNS_SERVER_SSO_ENABLED=true", (REPO / "config/technitium/technitium.env.example").read_text())
         self.assertIn("OIDCLoginModule", (REPO / "config/artemis/login.config.tpl").read_text())
         self.assertIn("OAUTH_PROVIDERS=oidc", (REPO / "config/wg-easy/wg-easy.env.example").read_text())
+        self.assertIn("MINIO_IDENTITY_OPENID_CONFIG_URL", (REPO / "config/silo/silo.env.example").read_text())
+        self.assertIn("MINIO_IDENTITY_OPENID_CLAIM_NAME=groups", (REPO / "config/silo/silo.env.example").read_text())
 
     def test_all_applications_caddy_upstreams_are_https_with_step_ca_trust(self):
         caddy = (REPO / "config/caddy/Caddyfile.tpl").read_text()

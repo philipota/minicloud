@@ -19,6 +19,7 @@ Une application externe est décrite par :
 | **Ressources** | `MemoryMax`, `CPUQuota` définis |
 | **Certificats** | Montage du bundle `/etc/arp-homelab/ca/step-ca-root.crt` + renouvellement automatique |
 | **PostgreSQL** | Si base : `sslmode=verify-full`, `PGSSLROOTCERT` vers le bundle step-ca, base/utilisateur dédiés |
+| **Stockage objet S3** | Optionnel : API Silo `https://s3.home.lab` (cert step-ca, clé d'accès/secret dédiée créée dans la console `https://silo.ar-philipot.fr`, aucun bucket anonyme par défaut) |
 
 ## Exemple minimal
 
@@ -31,3 +32,6 @@ contenir de secret réel.
 2. Déclaration runtime dans quadletman (compartiment) ou Quadlet généré.
 3. Ajout de la route Caddy + client OIDC Authelia.
 4. Injection des secrets via vaultwarden-secrets-api avec une clé API à scope.
+5. Si l'application a besoin de stockage objet : créer un bucket et une clé S3
+   dédiée dans Silo (`s3.home.lab` en interne, `s3.ar-philipot.fr` en public),
+   monter le bundle step-ca et ne jamais utiliser le compte root Silo.

@@ -23,6 +23,7 @@ OIDC_SECRET_HASHES = {
     "oidc_client_secret_gotify_hash": "oidc_client_secret_gotify",
     "oidc_client_secret_syncin_hash": "oidc_client_secret_syncin",
     "oidc_client_secret_artemis_hash": "oidc_client_secret_artemis",
+    "oidc_client_secret_silo_hash": "oidc_client_secret_silo",
     "technitium_oidc_client_secret_hash": "technitium_oidc_client_secret",
     "wg_easy_oidc_client_secret_hash": "wg_easy_oidc_client_secret",
 }
