@@ -15,6 +15,9 @@ Aucun build frontend, aucun runtime Node/Bun.
 - API REST `/api/v1` : `services` (lecture seule), `status`, `system`, `units`,
   actions/logs d'unités, `me`, OpenAPI. Aucun endpoint de création/modification
   du catalogue n'est exposé.
+- Page `/architecture` : schéma SVG global interactif (accès, edge, identité/PKI,
+  applications, données/hôte), zoom/déplacement, sélection d'un composant avec
+  détail de son rôle, de ses URLs et de son état. Aucune dépendance JS externe.
 - Sécurité : OIDC Authorization Code + PKCE S256, state/nonce, cookies de
   session `HttpOnly`/`Secure`/`SameSite`, CSRF, contrôle d'origine, CSP stricte,
   validation JSON, limite de taille, logs d'audit sans secret.

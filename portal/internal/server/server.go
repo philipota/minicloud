@@ -80,6 +80,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /auth/logout", s.handleLogout)
 
 	s.mux.HandleFunc("GET /{$}", s.handleDashboard)
+	s.mux.HandleFunc("GET /architecture", s.handleArchitecturePage)
 	s.mux.HandleFunc("GET /services/{id}", s.handleServiceDetailPage)
 	s.mux.HandleFunc("POST /services/{id}/action", s.handleServiceActionForm)
 
@@ -190,7 +191,11 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 		contentType = "image/svg+xml"
 	}
 	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Cache-Control", "public, max-age=3600")
+	if name == "app.js" || name == "app.css" {
+		w.Header().Set("Cache-Control", "no-cache")
+	} else {
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(raw)
 }

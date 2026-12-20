@@ -216,7 +216,9 @@ client. Les domaines publics `ar-philipot.fr` utilisent Let's Encrypt.
   two_factor`, groupes `admins`/`users` lus dans l'ID token validé.
 - **Pages SSR** : tableau de bord (catalogue en lecture seule, filtres, santé
   HTTP, état systemd, métriques système CPU/RAM/swap/partitions), détail d'un
-  service, actions avec confirmation. Le catalogue n'est plus modifiable via
+  service, actions avec confirmation, et page `/architecture` (schéma SVG
+  interactif de tout le système : zoom/pan, sélection des composants, détail
+  rôle/URLs/état et flux liés). Le catalogue n'est plus modifiable via
   l'interface ; il est alimenté par `config/portal/catalog.json.tpl` au premier
   démarrage puis persisté dans `portal.json`.
 - **API REST** : `/api/v1/me`, `/api/v1/services` (lecture seule),

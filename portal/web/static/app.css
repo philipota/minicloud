@@ -78,6 +78,52 @@
 .danger-zone { border-top: 1px solid var(--portal-border); padding-top: 1rem; }
 .error-page { padding: 2rem 0; }
 
+.architecture { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: 1rem; align-items: start; }
+.arch-canvas { position: relative; border: 1px solid var(--portal-border); border-radius: var(--portal-radius); background: rgba(8, 13, 26, 0.72); overflow: auto; }
+.arch-toolbar { position: absolute; top: 0.5rem; right: 0.5rem; display: flex; gap: 0.3rem; z-index: 2; }
+.arch-toolbar button { width: auto; margin: 0; padding: 0.25rem 0.55rem; font-size: 0.8rem; }
+#architecture-svg { display: block; width: 100%; min-width: 1080px; height: auto; min-height: 30rem; cursor: grab; touch-action: none; }
+#architecture-svg:active { cursor: grabbing; }
+.arch-layer rect { fill: rgba(18, 28, 50, 0.55); stroke: rgba(86, 110, 150, 0.25); stroke-width: 1; }
+.arch-layer text { fill: var(--pico-muted-color); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.arch-arrow-head { fill: #7f93b5; }
+.arch-edge { fill: none; stroke: #536786; stroke-width: 1.4; opacity: 0.42; transition: opacity 0.15s ease, stroke-width 0.15s ease; }
+.arch-edge-group.edge-kind-auth .arch-edge { stroke: #a78bfa; }
+.arch-edge-group.edge-kind-data .arch-edge { stroke: #34d399; }
+.arch-edge-group.edge-kind-ops .arch-edge { stroke: #fbbf24; }
+.arch-edge-group.edge-kind-pki .arch-edge { stroke: #f472b6; }
+.arch-edge-group.edge-kind-mqtt .arch-edge { stroke: #fb923c; }
+.arch-edge-group.edge-kind-backup .arch-edge { stroke: #60a5fa; }
+.arch-edge-label { fill: #b8c7e0; font-size: 9px; font-weight: 600; opacity: 0; transition: opacity 0.15s ease; paint-order: stroke; stroke: #080d1a; stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
+.arch-edge-group.is-active .arch-edge { opacity: 1; stroke-width: 2.3; }
+.arch-edge-group.is-active .arch-edge-label { opacity: 1; }
+.arch-node rect { fill: #111a2e; stroke: #2b3d5e; stroke-width: 1.4; transition: stroke 0.15s ease, fill 0.15s ease; cursor: pointer; }
+.arch-node:hover rect, .arch-node:focus rect { stroke: var(--pico-primary); fill: #14203a; outline: none; }
+.arch-node:focus-visible rect { stroke-width: 2.4; }
+.arch-node.is-selected rect { stroke: #38bdf8; stroke-width: 2.5; fill: #162744; }
+.arch-node.is-neighbor rect { stroke: #7dd3fc; }
+.arch-node text { pointer-events: none; }
+.arch-node-title { fill: #f1f5f9; font-size: 13px; font-weight: 600; }
+.arch-node-sub { fill: #94a3b8; font-size: 10px; }
+.architecture.has-selection .arch-node:not(.is-selected):not(.is-neighbor) { opacity: 0.32; }
+.architecture.has-selection .arch-edge-group:not(.is-active) { opacity: 0.18; }
+.arch-led { stroke: #080d1a; stroke-width: 1.5; }
+.arch-led.node-ok { fill: #34d399; }
+.arch-led.node-danger { fill: #fb7185; }
+.arch-led.node-warn { fill: #fbbf24; }
+.arch-led.node-muted { fill: #64748b; }
+.arch-details { position: sticky; top: 1rem; min-height: 18rem; }
+.arch-details h2 { margin-bottom: 0.5rem; }
+.arch-details dl { display: grid; grid-template-columns: 1fr; gap: 0.35rem; margin: 0.75rem 0; }
+.arch-details dt { color: var(--pico-muted-color); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700; }
+.arch-details dd { margin: 0 0 0.4rem; overflow-wrap: anywhere; }
+.arch-details .badge { margin-bottom: 0.35rem; }
+
+@media (max-width: 1100px) {
+  .architecture { grid-template-columns: 1fr; }
+  .arch-details { position: static; }
+}
+
 .service-form label { margin-bottom: 0.85rem; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.75rem 1rem; }
 .form-grid label { margin-bottom: 0; }

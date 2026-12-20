@@ -3,6 +3,34 @@
 
   const healthLabels = { up: "En ligne", down: "Hors ligne", unknown: "Non testé" };
   const unitLabels = { active: "Actif", inactive: "Arrêté", failed: "Échec", activating: "Activation", deactivating: "Arrêt", reloading: "Rechargement" };
+  const lastHealth = new Map();
+  const lastUnits = new Map();
+
+  function unitClass(unit) {
+    if (!unit) return "muted";
+    const active = unit.active_state || "";
+    if (active === "active") return "ok";
+    if (active === "failed") return "danger";
+    if (active && !["inactive", "dead"].includes(active)) return "warn";
+    return "muted";
+  }
+
+  function refreshArchLeds() {
+    for (const led of document.querySelectorAll("[data-node-led]")) {
+      const node = led.closest(".arch-node");
+      if (!node) continue;
+      const unitName = node.dataset.unit || "";
+      const healthId = node.dataset.healthId || "";
+      let cls = "";
+      if (unitName && lastUnits.size > 0) {
+        cls = lastUnits.has(unitName) ? `node-${unitClass(lastUnits.get(unitName))}` : "node-muted";
+      } else if (!unitName && healthId && lastHealth.size > 0) {
+        const st = lastHealth.get(healthId) || "unknown";
+        cls = `node-${st === "up" ? "ok" : st === "down" ? "danger" : "muted"}`;
+      }
+      if (cls) led.setAttribute("class", `arch-led ${cls}`);
+    }
+  }
 
   function applyHealth(items) {
     if (!Array.isArray(items)) return;
@@ -10,6 +38,7 @@
     for (const item of items) {
       if (!item || typeof item.id !== "string") continue;
       const status = ["up", "down", "unknown"].includes(item.status) ? item.status : "unknown";
+      lastHealth.set(item.id, status);
       if (status === "up") up++;
       else if (status === "down") down++;
       else unknown++;
@@ -22,11 +51,13 @@
       const el = document.querySelector(`[data-stat="${name}"]`);
       if (el) el.textContent = String(value);
     }
+    refreshArchLeds();
   }
 
   function applyUnits(units) {
     if (!Array.isArray(units)) return;
     const byUnit = new Map(units.map((u) => [u.unit, u]));
+    for (const [name, unit] of byUnit) lastUnits.set(name, unit);
     for (const el of document.querySelectorAll("[data-unit-for]")) {
       const unit = byUnit.get(el.dataset.unit);
       if (!unit) {
@@ -38,13 +69,10 @@
       const label = active === "active" && unit.sub_state && unit.sub_state !== "running"
         ? `Actif (${unit.sub_state})`
         : (unitLabels[active] || active || "Inconnu");
-      let cls = "muted";
-      if (active === "active") cls = "ok";
-      else if (active === "failed") cls = "danger";
-      else if (active && !["inactive", "dead"].includes(active)) cls = "warn";
       el.textContent = label;
-      el.className = `unit-state unit-${cls}`;
+      el.className = `unit-state unit-${unitClass(unit)}`;
     }
+    refreshArchLeds();
   }
 
   function humanBytes(value) {
@@ -102,6 +130,183 @@
     }
   }
 
+  function setupArchitecture() {
+    const root = document.querySelector("[data-architecture]");
+    if (!root) return;
+    const svg = document.getElementById("architecture-svg");
+    const viewport = document.getElementById("arch-viewport");
+    const details = document.getElementById("arch-details");
+    if (!svg || !viewport || !details) return;
+
+    const layerLabels = { acces: "Accès", edge: "Edge & réseau", identity: "Identité & PKI", apps: "Applications", data: "Données & hôte" };
+    let scale = 1, tx = 0, ty = 0;
+    const minScale = 0.55, maxScale = 2.6;
+    const applyTransform = () => viewport.setAttribute("transform", `translate(${tx} ${ty}) scale(${scale})`);
+    const zoomAt = (factor, clientX, clientY) => {
+      const rect = svg.getBoundingClientRect();
+      const vb = svg.viewBox.baseVal;
+      const next = Math.max(minScale, Math.min(maxScale, scale * factor));
+      const x = ((clientX - rect.left) / rect.width) * vb.width;
+      const y = ((clientY - rect.top) / rect.height) * vb.height;
+      tx = x - (x - tx) * (next / scale);
+      ty = y - (y - ty) * (next / scale);
+      scale = next;
+      applyTransform();
+    };
+    const resetView = () => { scale = 1; tx = 0; ty = 0; applyTransform(); };
+
+    for (const btn of root.querySelectorAll("[data-arch-zoom]")) {
+      btn.addEventListener("click", () => {
+        const action = btn.dataset.archZoom;
+        if (action === "in") {
+          const rect = svg.getBoundingClientRect();
+          zoomAt(1.2, rect.left + rect.width / 2, rect.top + rect.height / 2);
+        } else if (action === "out") {
+          const rect = svg.getBoundingClientRect();
+          zoomAt(1 / 1.2, rect.left + rect.width / 2, rect.top + rect.height / 2);
+        } else {
+          resetView();
+        }
+      });
+    }
+    svg.addEventListener("wheel", (event) => {
+      event.preventDefault();
+      zoomAt(event.deltaY < 0 ? 1.12 : 1 / 1.12, event.clientX, event.clientY);
+    }, { passive: false });
+
+    let dragging = false, moved = false;
+    let start = { x: 0, y: 0, tx: 0, ty: 0 };
+    svg.addEventListener("pointerdown", (event) => {
+      if (event.target.closest && event.target.closest(".arch-node")) return;
+      dragging = true;
+      moved = false;
+      start = { x: event.clientX, y: event.clientY, tx, ty };
+      svg.setPointerCapture(event.pointerId);
+    });
+    svg.addEventListener("pointermove", (event) => {
+      if (!dragging) return;
+      const rect = svg.getBoundingClientRect();
+      const vb = svg.viewBox.baseVal;
+      const dx = ((event.clientX - start.x) / rect.width) * vb.width;
+      const dy = ((event.clientY - start.y) / rect.height) * vb.height;
+      if (Math.abs(event.clientX - start.x) > 3 || Math.abs(event.clientY - start.y) > 3) moved = true;
+      tx = start.tx + dx;
+      ty = start.ty + dy;
+      applyTransform();
+    });
+    const endDrag = (event) => {
+      if (!dragging) return;
+      dragging = false;
+      if (svg.hasPointerCapture && svg.hasPointerCapture(event.pointerId)) svg.releasePointerCapture(event.pointerId);
+    };
+    svg.addEventListener("pointerup", endDrag);
+    svg.addEventListener("pointercancel", endDrag);
+
+    const nodes = Array.from(root.querySelectorAll(".arch-node"));
+    const edges = Array.from(root.querySelectorAll(".arch-edge-group"));
+
+    const clearSelection = () => {
+      root.classList.remove("has-selection");
+      for (const n of nodes) n.classList.remove("is-selected", "is-neighbor");
+      for (const e of edges) e.classList.remove("is-active");
+      details.replaceChildren();
+      const h2 = document.createElement("h2");
+      h2.textContent = "Détails";
+      const p = document.createElement("p");
+      p.className = "muted";
+      p.textContent = "Cliquez sur un composant du schéma pour afficher son rôle, ses accès, son unité et son état.";
+      details.append(h2, p);
+    };
+
+    const addField = (dl, label, value, link) => {
+      const dt = document.createElement("dt");
+      dt.textContent = label;
+      const dd = document.createElement("dd");
+      if (link) {
+        const a = document.createElement("a");
+        a.href = link.href;
+        a.textContent = value;
+        if (link.external) { a.target = "_blank"; a.rel = "noopener noreferrer"; }
+        dd.appendChild(a);
+      } else {
+        dd.textContent = value;
+      }
+      dl.append(dt, dd);
+    };
+
+    const safeURL = (value) => {
+      try {
+        const u = new URL(value);
+        return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : "";
+      } catch (_) {
+        return "";
+      }
+    };
+
+    const selectNode = (node) => {
+      const d = node.dataset;
+      root.classList.add("has-selection");
+      for (const n of nodes) n.classList.remove("is-selected", "is-neighbor");
+      for (const e of edges) e.classList.remove("is-active");
+      node.classList.add("is-selected");
+      const neighbors = new Set();
+      for (const edge of edges) {
+        if (edge.dataset.edgeFrom === d.nodeId || edge.dataset.edgeTo === d.nodeId) {
+          edge.classList.add("is-active");
+          neighbors.add(edge.dataset.edgeFrom === d.nodeId ? edge.dataset.edgeTo : edge.dataset.edgeFrom);
+        }
+      }
+      for (const n of nodes) {
+        if (n !== node && neighbors.has(n.dataset.nodeId)) n.classList.add("is-neighbor");
+      }
+      details.replaceChildren();
+      const h2 = document.createElement("h2");
+      h2.textContent = d.label || d.nodeId;
+      const sub = document.createElement("p");
+      sub.className = "muted";
+      sub.textContent = d.subtitle || "";
+      const layer = document.createElement("span");
+      layer.className = "badge";
+      layer.textContent = layerLabels[d.layer] || d.layer || "";
+      const role = document.createElement("p");
+      role.textContent = d.role || "";
+      const dl = document.createElement("dl");
+      if (d.unit) addField(dl, "Unité systemd", d.unit);
+      if (d.unit) addField(dl, "État systemd", d.unitLabel || "Inconnu");
+      if (d.healthId) addField(dl, "Santé HTTP", d.healthLabel || "Non testé");
+      const pub = safeURL(d.urlPublic);
+      if (pub) addField(dl, "URL publique", pub, { href: pub, external: true });
+      const internal = safeURL(d.urlInternal);
+      if (internal) addField(dl, "URL interne", internal, { href: internal, external: true });
+      details.append(h2, sub, layer, role, dl);
+      if (d.serviceExists === "true" && d.serviceId) {
+        const link = document.createElement("a");
+        link.href = `/services/${encodeURIComponent(d.serviceId)}`;
+        link.setAttribute("role", "button");
+        link.textContent = "Voir le service →";
+        details.appendChild(link);
+      }
+    };
+
+    for (const node of nodes) {
+      node.addEventListener("click", (event) => {
+        event.stopPropagation();
+        selectNode(node);
+      });
+      node.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          selectNode(node);
+        }
+      });
+    }
+    svg.addEventListener("click", (event) => {
+      if (moved) { moved = false; return; }
+      if (!(event.target.closest && event.target.closest(".arch-node"))) clearSelection();
+    });
+    resetView();
+  }
+
   async function fetchJSON(path) {
     const res = await fetch(path, { credentials: "same-origin", headers: { Accept: "application/json" } });
     if (res.status === 401) {
@@ -120,6 +325,8 @@
         }
       });
     }
+
+    setupArchitecture();
 
     const refreshButton = document.querySelector("[data-status-refresh]");
     if (refreshButton) {

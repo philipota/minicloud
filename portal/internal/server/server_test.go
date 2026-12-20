@@ -666,6 +666,37 @@ func TestStatusSystemOperationsAndSSRPages(t *testing.T) {
 	_ = res.Body.Close()
 }
 
+func TestArchitecturePageInteractiveDiagram(t *testing.T) {
+	p := newTestPortal(t, []string{"admins"}, "alice")
+	c := p.client(t)
+	res := mustDo(t, c, "GET", p.ts.URL+"/architecture", nil, nil)
+	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/auth/login" {
+		t.Fatalf("unauthenticated architecture = %d", res.StatusCode)
+	}
+	_ = res.Body.Close()
+	p.login(t, c)
+	res = mustDo(t, c, "GET", p.ts.URL+"/architecture", nil, nil)
+	body := readAll(t, res)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("architecture status=%d", res.StatusCode)
+	}
+	for _, needle := range []string{
+		`data-architecture`, `id="architecture-svg"`, `id="arch-viewport"`, `data-arch-zoom="in"`,
+		`data-node-id="caddy"`, `data-node-id="portal"`, `data-node-id="portal_agent"`, `data-node-id="storage"`,
+		`data-edge-from="portal"`, `data-edge-to="portal_agent"`, `data-edge-from="users"`, `data-edge-to="caddy"`,
+		"Portail ARP Cloud", "Silo S3", "Caddy", "Authelia", "step-ca", "PostgreSQL 18", "systemd --user",
+		`href="/architecture"`, `data-service-exists="true"`,
+	} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("architecture missing %q", needle)
+		}
+	}
+	if !strings.Contains(body, `data-node-id="git"`) || !strings.Contains(body, `data-unit-label="Actif"`) {
+		t.Fatal("architecture should include git node unit status")
+	}
+	_ = res.Body.Close()
+}
+
 func TestOIDCBadStateAndNonceRejected(t *testing.T) {
 	p := newTestPortal(t, []string{"admins"}, "alice")
 	c := p.client(t)

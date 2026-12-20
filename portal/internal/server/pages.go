@@ -59,6 +59,8 @@ type PageData struct {
 	System        *agent.SystemInfo
 	SystemError   string
 
+	Architecture ArchitectureData
+
 	Service   *ServiceView
 	Logs      []string
 	LogsError string
