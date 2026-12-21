@@ -46,7 +46,7 @@ flowchart TB
                 WGEASY["wg-easy"]
                 SYNCIN["Sync-in"]
                 GOTIFY["Gotify"]
-                PORTAL["Portail mini-cloud<br/>Go SSR + API REST"]
+                PORTAL["Portail mini-cloud<br/>SvelteKit UI + API REST Go"]
                 STATIC["Site statique Nginx"]
             end
 
@@ -629,13 +629,17 @@ Règles PostgreSQL :
   `$HOMELAB_DATA_DIR/silo` pour éviter une sauvegarde récursive du dépôt dans
   son propre volume ; copie offsite possible via `rclone crypt` vers pCloud.
 
-### 7.4 Portail mini-cloud : SSR Go, API REST, OIDC et opérations réelles
+### 7.4 Portail mini-cloud : frontend SvelteKit, API REST Go, OIDC et opérations réelles
 
-- **Frontend** : pages HTML rendues côté serveur par `html/template` (Go), CSS
-  Pico vendorisé, JS minimal pour les appels AJAX (`/api/v1/status`,
-  `/api/v1/units`, `/api/v1/system`) et les confirmations. Aucun build
-  frontend, aucun Node/Bun. Le catalogue est en lecture seule ; aucune page de
-  création/modification/suppression de service n'est exposée.
+- **Frontend** : SvelteKit + Svelte 5 + TypeScript + Tailwind CSS, compilé en
+  SPA statique (`adapter-static`, `ssr = false`) dans `portal/web/build` puis
+  embarqué dans le binaire Go par `go:embed all:build`. Pages Vue d'ensemble,
+  Services, Fiche service, Architecture et Compte ; thème clair/sombre,
+  recherche globale `Ctrl/Cmd+K`, filtres instantanés, états de chargement/
+  erreur/vide et confirmations d'actions. Node 22/npm ne sont présents que pour
+  le développement, la CI et le stage de build du Containerfile ; le runtime
+  reste une image distroless Go sans Node. Le catalogue est en lecture seule ;
+  aucune page de création/modification/suppression de service n'est exposée.
 - **Page `/architecture`** : schéma SVG global interactif généré côté serveur
   (accès, edge, identité/PKI, applications, données/hôte), zoom/déplacement,
   sélection d'un composant et détail de son rôle/URLs/état, mise en surbrillance
@@ -648,9 +652,12 @@ Règles PostgreSQL :
   SSO, passkeys/WebAuthn, proxys LLDAP 17171 et Artemis 17172, flux OIDC/TLS
   et frontière hôte ; le niveau blocs logiques regroupe les responsabilités.
 - **API REST** : `/api/v1/services` (lecture seule), `/api/v1/status`,
-  `/api/v1/system`, `/api/v1/units`, actions/logs d'unités, `/api/v1/me`,
-  OpenAPI statique. Authentification par session OIDC Authelia, CSRF et
-  contrôle d'origine ; actions réservées au groupe `admins`.
+  `/api/v1/system`, `/api/v1/units`, actions/logs d'unités, `/api/v1/me`
+  (avec `passkeys_url`), `/api/v1/architecture`, OpenAPI statique.
+  Authentification par session OIDC Authelia, CSRF et contrôle d'origine ;
+  actions et logs réservés au groupe `admins`. La CSP stricte du portail
+  autorise `script-src 'self'` plus le hash SHA-256 du script inline de
+  fallback SvelteKit, calculé depuis `build/index.html`.
 - **SSO** : la session OIDC du portail crée le cookie Authelia partagé
   `.ar-philipot.fr` ; les liens « Ouvrir » pointent vers les URLs publiques
   des services (consentement OIDC implicite) pour éviter toute reconnexion

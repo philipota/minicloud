@@ -61,9 +61,10 @@ rollback automatique en cas d'échec de redémarrage. Voir
   `04-data`, `05-identity`, `06-messaging`, `07-applications` — dont Silo S3)
   sur le réseau `homelab-net`.
 - `config/` : templates de configuration sans secret + exemples (dont
-  `config/silo/` : Silo S3 local et `config/portal/` : portail mini-cloud Go SSR,
-  API REST, OIDC Authelia, catalogue de services et opérations systemd).
-- `portal/` : code Go du portail (SSR + API REST + agent d'opérations hôte).
+  `config/silo/` : Silo S3 local et `config/portal/` : portail mini-cloud,
+  API REST Go, OIDC Authelia, catalogue de services et opérations systemd).
+- `portal/` : backend Go (API REST, OIDC, proxys SSO, agent) + frontend
+  SvelteKit/TypeScript/Tailwind compilé et embarqué (`portal/web/build`).
 - `scripts/` : bootstrap hôte, secrets, rendu, installation, validation,
   renouvellement automatique des certificats, bundle de confiance.
 - `host/` : sysctl, firewalld, Cockpit, SSH hybride PQ, unités systemd,
@@ -79,7 +80,10 @@ rollback automatique en cas d'échec de redémarrage. Voir
   + intégration, validation, packaging release et dry-run.
 - **CI locale de test sur Fedora** (l'hôte cible) : `make ci` (ou
   `./scripts/ci_local.sh`), hooks git `pre-commit`/`pre-push` gérés par prek
-  via `make hooks`.
+  via `make hooks`. La CI construit et teste le frontend SvelteKit
+  (`npm run check`, `npm test`, `npm run build`) avant les tests Go ; Node 22
+  et npm sont requis pour développer/construire le portail, mais absents de
+  l'image d'exécution.
 - **Graphify** : graphe de connaissance du code dans `graphify-out/`
   (`graph.json`, `graph.html`, `GRAPH_REPORT.md`) + skill OpenCode projet
   `.opencode/skills/graphify/`, plugin `.opencode/plugins/graphify.js` et

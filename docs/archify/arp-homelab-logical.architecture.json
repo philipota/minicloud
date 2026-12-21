@@ -39,8 +39,8 @@
       "id": "portal",
       "type": "backend",
       "label": "Portail & proxys SSO",
-      "sublabel": "Go SSR/REST · 17171 · 17172",
-      "detail": "Portail OIDC, catalogue lecture seule, métriques/actions et proxys SSO internes : 17171 session admin LLDAP, 17172 login JAAS Hawtio/Artemis."
+      "sublabel": "SvelteKit UI · API Go · 17171 · 17172",
+      "detail": "UI SvelteKit/TypeScript/Tailwind embarquée + API REST Go : OIDC, catalogue lecture seule, métriques/actions et proxys SSO internes 17171 session admin LLDAP, 17172 login JAAS Hawtio/Artemis."
     },
     {
       "id": "collab",

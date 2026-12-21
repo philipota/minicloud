@@ -60,11 +60,14 @@ class TestSSO(unittest.TestCase):
             self.assertIn(needle, block, needle)
 
     def test_portal_exposes_passkey_and_mfa_management_entrypoint(self):
-        layout = (REPO / "portal/web/templates/layout.html").read_text()
-        self.assertIn("Passkeys", layout)
-        self.assertIn("{{.PasskeysURL}}", layout)
-        pages = (REPO / "portal/internal/server/pages.go").read_text()
-        self.assertIn("/settings/two-factor-authentication", pages)
+        account = (REPO / "portal/web/src/routes/account/+page.svelte").read_text()
+        sidebar = (REPO / "portal/web/src/lib/components/AppSidebar.svelte").read_text()
+        self.assertIn("Passkeys", account)
+        self.assertIn("me.passkeys_url", account)
+        self.assertIn("Passkeys", sidebar)
+        self.assertIn("me.passkeys_url", sidebar)
+        api = (REPO / "portal/internal/server/api.go").read_text()
+        self.assertIn("/settings/two-factor-authentication", api)
 
     def test_all_oidc_clients_skip_consent_for_silent_sso(self):
         cfg = (REPO / "config/authelia/configuration.yml.tpl").read_text()

@@ -203,36 +203,41 @@ client. Les domaines publics `ar-philipot.fr` utilisent Let's Encrypt.
   console via Authelia avec un compte du groupe `admins` et test
   d'écriture/lecture S3 avec une clé dédiée.
 
-## Portail mini-cloud (Go SSR + API REST + opérations)
+## Portail mini-cloud (SvelteKit + API REST Go + opérations)
 
 - **Image** : `localhost/arp-portal:0.1.0` (`IMAGE_PORTAL`), construite
   localement par `scripts/build_portal.sh` à partir de `portal/Containerfile`
-  (multi-stage Go → distroless non-root). `./install.sh` reconstruit l'image
-  avant d'installer les unités. `AutoUpdate=local`, `ReadOnly=true`,
-  `DropCapability=ALL`, `NoNewPrivileges=true`.
+  (multi-stage Node 22 build frontend SvelteKit → Go → distroless non-root).
+  `./install.sh` reconstruit l'image avant d'installer les unités.
+  `AutoUpdate=local`, `ReadOnly=true`, `DropCapability=ALL`,
+  `NoNewPrivileges=true`.
 - **Accès** : `https://portal.ar-philipot.fr` (public) et
   `https://portal.home.lab` (interne), sans `forward_auth` : le portail est un
   client OIDC natif Authelia (PKCE S256, state, nonce), `authorization_policy:
   two_factor`, groupes `admins`/`users` lus dans l'ID token validé.
-- **Pages SSR** : tableau de bord (catalogue en lecture seule, filtres, santé
-  HTTP, état systemd, métriques système CPU/RAM/swap/partitions), détail d'un
-  service, actions avec confirmation, et page `/architecture` (schéma SVG
-  interactif de tout le système : zoom/pan, sélection des composants, détail
-  rôle/URLs/état et flux liés, plus la vue Archify interactive multi-niveaux
-  `/architecture/archify` : Contexte, Blocs logiques, Déploiement détaillé et
-  Flux SSO & passkeys, embarquée depuis `docs/archify/arp-homelab-*.json` et
-  `portal/web/static/architecture-archify*.html`). Le catalogue n'est plus modifiable via
-  l'interface ; il est alimenté par `config/portal/catalog.json.tpl` puis
-  persisté dans `portal.json`, et fusionné au démarrage pour propager les URLs
-  publiques SSO et les nouveaux services sans écraser les données existantes.
-  Les boutons « Ouvrir » ciblent l'URL publique (session SSO partagée) ; les
-  URLs internes restent visibles sur la fiche détail.
-- **API REST** : `/api/v1/me`, `/api/v1/services` (lecture seule),
-  `/api/v1/status`, `/api/v1/system`, `/api/v1/units`,
+- **Interface SvelteKit** : frontend Svelte 5/TypeScript/Tailwind compilé
+  statiquement dans `portal/web/build` et embarqué dans le binaire Go. Pages
+  Vue d'ensemble (KPIs, services à surveiller, métriques CPU/RAM/swap/disques),
+  Services (recherche/filtres instantanés, grille/liste), Fiche service
+  (accès, état, logs et opérations admin avec confirmation), Architecture
+  (schéma SVG interactif zoom/pan/sélection + vue Archify multi-niveaux
+  Contexte, Blocs logiques, Déploiement détaillé, Flux SSO & passkeys embarquée
+  depuis `docs/archify/arp-homelab-*.json` et
+  `portal/web/static/architecture-archify*.html`) et Compte (identité,
+  Passkeys & MFA, thème, déconnexion, OpenAPI). Le catalogue n'est plus
+  modifiable via l'interface ; il est alimenté par
+  `config/portal/catalog.json.tpl` puis persisté dans `portal.json`, et fusionné
+  au démarrage pour propager les URLs publiques SSO et les nouveaux services
+  sans écraser les données existantes. Les boutons « Ouvrir » ciblent l'URL
+  publique (session SSO partagée) ; les URLs internes restent visibles sur la
+  fiche détail. Les logs et actions sont réservés aux admins.
+- **API REST** : `/api/v1/me` (avec `passkeys_url`), `/api/v1/services`
+  (lecture seule), `/api/v1/status`, `/api/v1/system`, `/api/v1/units`,
   `/api/v1/units/{unit}/action`, `/api/v1/units/{unit}/logs`,
-  `/api/v1/openapi.yaml`. Session HttpOnly, mutations admin +
-  `X-CSRF-Token`, contrôle d'origine, validation stricte, corps limité à
-  64 Kio, CSP stricte. Aucun endpoint de création/modification du catalogue.
+  `/api/v1/architecture`, `/api/v1/openapi.yaml`. Session HttpOnly, mutations
+  admin + `X-CSRF-Token`, contrôle d'origine, validation stricte, corps limité
+  à 64 Kio, CSP stricte (hash du script inline SvelteKit calculé au démarrage).
+  Aucun endpoint de création/modification du catalogue.
 - **Proxys SSO LLDAP / Artemis** : le même binaire/conteneur ouvre deux
   listeners internes utilisés par `internal-tls` :
   - `17171` pour `lldap-ui` (session admin LLDAP via

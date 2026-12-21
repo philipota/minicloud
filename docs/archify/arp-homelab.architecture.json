@@ -72,8 +72,8 @@
       "id": "portal",
       "type": "backend",
       "label": "Portail ARP Cloud",
-      "sublabel": "Go SSR/REST · proxys SSO 17171/17172",
-      "detail": "Portail Go : OIDC PKCE, catalogue lecture seule, métriques, actions via portal-agent. Héberge aussi le listener LLDAP 17171 et le listener Hawtio/Artemis 17172 qui exigent Remote-User/Remote-Groups (admins) et ouvrent les sessions admin côté serveur."
+      "sublabel": "SvelteKit UI · API REST Go · proxys SSO 17171/17172",
+      "detail": "Frontend SvelteKit/TypeScript/Tailwind embarqué dans le binaire Go : OIDC PKCE, catalogue lecture seule, métriques, actions via portal-agent. Héberge aussi le listener LLDAP 17171 et le listener Hawtio/Artemis 17172 qui exigent Remote-User/Remote-Groups (admins) et ouvrent les sessions admin côté serveur."
     },
     {
       "id": "portal_agent",

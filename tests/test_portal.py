@@ -150,8 +150,81 @@ class TestPortal(unittest.TestCase):
         self.assertIn("CGO_ENABLED=0", containerfile)
         self.assertIn("distroless", containerfile)
         self.assertIn("USER 65532:65532", containerfile)
+        self.assertIn("FROM node:22-bookworm-slim AS frontend", containerfile)
+        self.assertIn("npm ci", containerfile)
+        self.assertIn("npm run build", containerfile)
+        self.assertIn("COPY --from=frontend /src/web/build ./web/build", containerfile)
         build = (REPO / "scripts/build_portal.sh").read_text()
         self.assertIn("podman build", build)
+
+    def test_portal_frontend_is_sveltekit_typescript_tailwind_embedded(self):
+        web = REPO / "portal/web"
+        package = json.loads((web / "package.json").read_text())
+        self.assertTrue((web / "package-lock.json").exists())
+        for dep in ("@sveltejs/kit", "@sveltejs/adapter-static", "svelte", "typescript", "tailwindcss", "@tailwindcss/vite", "vitest"):
+            self.assertIn(dep, package["devDependencies"], dep)
+        for script in ("build", "check", "test"):
+            self.assertIn(script, package["scripts"], script)
+        vite = (web / "vite.config.ts").read_text()
+        self.assertIn("sveltekit", vite)
+        self.assertIn("tailwindcss", vite)
+        self.assertIn("@import \"tailwindcss\"", (web / "src/app.css").read_text())
+        for route in (
+            "src/routes/+layout.svelte", "src/routes/+page.svelte", "src/routes/+error.svelte",
+            "src/routes/services/+page.svelte", "src/routes/services/[id]/+page.svelte",
+            "src/routes/architecture/+page.svelte", "src/routes/account/+page.svelte",
+        ):
+            self.assertTrue((web / route).exists(), route)
+        embed = (web / "embed.go").read_text()
+        self.assertIn("//go:embed all:build error.html", embed)
+        self.assertFalse((web / "templates").exists())
+        for removed in ("app.css", "app.js", "pico.min.css", "PICO-LICENSE.md"):
+            self.assertFalse((web / "static" / removed).exists(), removed)
+        self.assertTrue((web / "static/architecture-archify.html").exists())
+        self.assertTrue((web / "static/error.css").exists())
+        makefile = (REPO / "Makefile").read_text()
+        for target in ("web-install:", "web-check:", "web-test:", "web-build:"):
+            self.assertIn(target, makefile)
+        ci = (REPO / "scripts/ci_local.sh").read_text()
+        self.assertIn("npm ci", ci)
+        self.assertIn("npm run check", ci)
+        self.assertIn("npm test", ci)
+        self.assertIn("npm run build", ci)
+        workflow = (REPO / ".github/workflows/ci.yml").read_text()
+        self.assertIn("actions/setup-node@v4", workflow)
+        self.assertIn("portal/web/package-lock.json", workflow)
+
+    def test_portal_architecture_and_docs_describe_sveltekit_ui(self):
+        arch = (REPO / "portal/internal/server/architecture.go").read_text()
+        self.assertIn("SvelteKit UI", arch)
+        self.assertIn("frontend SvelteKit/TypeScript/Tailwind", arch)
+        docs = (REPO / "docs/architecture.md").read_text()
+        self.assertIn("SvelteKit", docs)
+        self.assertIn("Tailwind", docs)
+        portal_readme = (REPO / "portal/README.md").read_text()
+        self.assertIn("portal/web/build", portal_readme)
+        self.assertIn("portal-mobile.png", portal_readme)
+        self.assertIn("portal-architecture-archify", portal_readme)
+
+    def test_portal_screenshots_are_present_and_not_stale(self):
+        shots = REPO / "docs/screenshots"
+        required = (
+            "portal-overview.png", "portal-services.png", "portal-service-detail.png",
+            "portal-service-detail-logs.png", "portal-service-detail-operations.png",
+            "portal-service-detail-viewer.png", "portal-architecture.png",
+            "portal-account.png", "portal-error.png", "portal-mobile.png",
+            "portal-mobile-services.png", "portal-light.png",
+            "portal-architecture-archify-context.png",
+            "portal-architecture-archify-logical.png",
+            "portal-architecture-archify-deployment.png",
+            "portal-architecture-archify-sso.png",
+        )
+        for name in required:
+            path = shots / name
+            self.assertTrue(path.exists(), name)
+            self.assertGreater(path.stat().st_size, 10_000, name)
+        for stale in ("portal-dashboard.png", "portal-service-form.png", "portal-architecture-levels.png"):
+            self.assertFalse((shots / stale).exists(), stale)
 
 
 if __name__ == "__main__":

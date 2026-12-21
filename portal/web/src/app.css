@@ -549,6 +549,7 @@ button:disabled {
 }
 
 .panel {
+  min-width: 0;
   border: 1px solid var(--portal-border);
   border-radius: var(--portal-radius);
   background: var(--portal-surface);
@@ -952,6 +953,8 @@ button:disabled {
 }
 
 .table-wrap {
+  position: relative;
+  max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--portal-border);
   border-radius: var(--portal-radius);

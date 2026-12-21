@@ -4,6 +4,7 @@ portal/web/static/pico.min.css
 portal/web/node_modules/
 portal/web/.svelte-kit/
 portal/web/build/
+portal/web/static/architecture-archify*.delivery.json
 docs/screenshots/
 docs/archify/*.html
 graphify-out/cache/

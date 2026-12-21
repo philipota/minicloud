@@ -16,9 +16,10 @@ Le portail expose sur `/architecture` :
 | Déploiement détaillé | `/architecture/archify/deployment` (et `/architecture/archify`) | `arp-homelab.architecture.json` | `architecture-archify.html` | 23 composants et flux SSO, passkeys, proxys LLDAP/Artemis, OIDC et TLS |
 | Flux SSO & passkeys | `/architecture/archify/sso` | `arp-homelab-sso.sequence.json` | `architecture-archify-sso.html` | Séquence : passkey UV = 2FA, portail OIDC, LLDAP UI 17171, console Artemis 17172 |
 
-Toutes les sources et artefacts sont versionnés ; les artifacts HTML sont
-embarqués via `//go:embed static/*` et servis avec une CSP dédiée (viewer
-autonome, aucune ressource distante).
+Toutes les sources et artefacts sont versionnés ; les artefacts HTML sont
+copiés dans le build SvelteKit puis embarqués dans le binaire Go via
+`//go:embed all:build` et servis par `/architecture/archify` avec une CSP
+dédiée (viewer autonome, aucune ressource distante).
 
 ## Régénérer les artefacts
 

@@ -1,36 +1,41 @@
 # Portail ARP Cloud
 
-Portail mini-cloud en **Go** : pages HTML rendues côté serveur (SSR) via
-`html/template`, API REST JSON `/api/v1` pour les appels dynamiques,
-authentification **OIDC natif Authelia**, CSS **Pico CSS vendorisé**.
-Aucun build frontend, aucun runtime Node/Bun.
+Portail mini-cloud en **Go** + **SvelteKit / TypeScript / Tailwind CSS** :
+
+- **Backend Go** : API REST JSON `/api/v1`, authentification **OIDC natif
+  Authelia** (PKCE, MFA), sessions/CSRF, opérations `portal-agent`, proxys SSO
+  LLDAP/Artemis et service des artefacts Archify.
+- **Frontend SvelteKit** : SPA compilée statiquement (`adapter-static`,
+  `ssr = false`), embarquée dans le binaire Go via `portal/web/build`.
+  Aucun runtime Node en production ; Node 22/npm ne servent qu'au
+  développement, au build et à la CI.
 
 ## Fonctionnalités
 
-- Tableau de bord : catalogue en lecture seule (seed configuré et fusionné au
-  démarrage), recherche/filtrage SSR, santé HTTP, état systemd et métriques
-  système (CPU, RAM, swap, partitions clés). Les liens « Ouvrir » utilisent
-  les URLs publiques et la session SSO Authelia partagée.
-- Pages service : accès public/interne, healthcheck, unité systemd, logs récents
-  et opérations **démarrer / redémarrer / recharger / arrêter / forcer**.
-  Un arrêt forcé reste reservé aux administrateurs et tracé dans l'audit.
-- API REST `/api/v1` : `services` (lecture seule), `status`, `system`, `units`,
-  actions/logs d'unités, `me`, OpenAPI. Aucun endpoint de création/modification
-  du catalogue n'est exposé.
-- Page `/architecture` : schéma SVG global interactif (accès, edge, identité/PKI,
-  applications, données/hôte), zoom/déplacement, sélection d'un composant avec
-  détail de son rôle, de ses URLs et de son état, et vue Archify multi-niveaux
-  embarquée (`/architecture/archify` : Contexte, Blocs logiques, Déploiement
-  détaillé, Flux SSO & passkeys) couvrant SSO, passkeys et proxys SSO. Aucune
-  dépendance JS externe à l'exécution ; les artefacts Archify sont des HTML
-  autonomes générés hors ligne et versionnés.
-- Sécurité : OIDC Authorization Code + PKCE S256, state/nonce, cookies de
-  session `HttpOnly`/`Secure`/`SameSite`, CSRF, contrôle d'origine, CSP stricte,
-  validation JSON, limite de taille, logs d'audit sans secret. Lien
-  « Passkeys & MFA » vers l'espace Authelia et proxys SSO internes
-  (listeners séparés, en-têtes `Remote-User`/`Remote-Groups` requis) pour
-  ouvrir la console d'annuaire LLDAP et la console Artemis/Hawtio sans login
-  local, tout en conservant l'authentification JAAS du broker.
+- **Vue d'ensemble `/`** : KPIs services (en ligne / hors ligne / non testés),
+  services à surveiller, métriques hôte (CPU, RAM, swap, disques), raccourcis
+  et rafraîchissement automatique (pause onglet caché).
+- **Catalogue `/services`** : recherche instantanée, filtres catégorie/santé,
+  vue grille ou liste, liens « Ouvrir » via la session SSO Authelia partagée.
+- **Fiche service `/services/{id}`** : accès public/interne, healthcheck,
+  santé HTTP, unité systemd, logs récents et opérations admin (démarrer /
+  redémarrer / recharger / arrêter / actions forcées avec confirmation). Les
+  logs et actions restent admin-only ; les lecteurs voient une fiche en lecture
+  seule.
+- **Architecture `/architecture`** : schéma SVG interactif (zoom/déplacement,
+  sélection, inspecteur) et vue Archify multi-niveaux embarquée (Contexte,
+  Blocs logiques, Déploiement détaillé, Flux SSO & passkeys).
+- **Compte `/account`** : identité, groupes/rôles, lien Passkeys & MFA,
+  thème clair/sombre local, déconnexion et documentation API.
+- **API REST `/api/v1`** : `me`, `services` (lecture seule), `status`,
+  `system`, `units`, actions/logs d'unités, `architecture`, OpenAPI. Aucun
+  endpoint de création/modification du catalogue n'est exposé.
+- **Sécurité** : OIDC Authorization Code + PKCE S256, state/nonce, cookies
+  `HttpOnly`/`Secure`/`SameSite`, CSRF, contrôle d'origine, CSP stricte avec
+  hash du script inline SvelteKit, validation JSON, limite de taille, logs
+  d'audit sans secret. Proxys SSO internes LLDAP (17171) et Artemis/Hawtio
+  (17172) avec en-têtes `Remote-User`/`Remote-Groups` requis, sans login local
+  ni désactivation de la sécurité JAAS du broker.
 
 ## Opérations réelles et isolation
 
@@ -46,6 +51,19 @@ l'arrêt des unités critiques (`step-ca`, `caddy`, `internal-tls`, `authelia`,
 
 ## Développement
 
+Prérequis : Node 22 + npm, Go 1.27.
+
+```bash
+cd portal/web
+npm ci
+npm run check   # svelte-check / TypeScript
+npm test        # Vitest
+npm run build   # génère portal/web/build embarqué par go:embed
+```
+
+Depuis la racine : `make web-install`, `make web-check`, `make web-test`,
+`make web-build`, puis :
+
 ```bash
 cd portal
 go test ./...
@@ -53,7 +71,23 @@ go vet ./...
 go build ./...
 ```
 
+Le `Containerfile` construit le frontend dans un stage Node 22, le copie dans
+`portal/web/build`, compile le binaire Go dans un stage golang puis livre une
+image distroless non-root sans Node.
+
 Variables d'environnement principales : voir `config/portal/portal.env.example`.
 Le portail est déployé par `./install.sh` (image locale construite par
 `scripts/build_portal.sh`), routé par Caddy sur `portal.ar-philipot.fr` et
 `portal.home.lab`, avec Authelia comme fournisseur OIDC.
+
+## Captures
+
+Les captures des pages du portail sont dans `docs/screenshots/` :
+
+- `portal-overview.png`, `portal-services.png`, `portal-service-detail.png` ;
+- `portal-service-detail-logs.png`, `portal-service-detail-operations.png`,
+  `portal-service-detail-viewer.png` ;
+- `portal-architecture.png`, `portal-account.png`, `portal-error.png` ;
+- `portal-mobile.png`, `portal-mobile-services.png`, `portal-light.png` ;
+- `portal-architecture-archify-{context,logical,deployment,sso}.png` pour les
+  niveaux Archify.

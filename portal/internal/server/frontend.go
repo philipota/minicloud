@@ -25,9 +25,14 @@ func buildCSP(indexHTML []byte) string {
 		sum := sha256.Sum256(match[2])
 		scriptSources = append(scriptSources, fmt.Sprintf("'sha256-%s'", base64.StdEncoding.EncodeToString(sum[:])))
 	}
+	// SvelteKit's client runtime creates its visually hidden ARIA announcer with a
+	// fixed style attribute. Allow only that exact style attribute by hash; script
+	// and style elements stay self-only.
+	const svelteAnnouncerStyleHash = "'sha256-S8qMpvofolR8Mpjy4kQvEm7m1q8clzU4dfDH0AmvZjo='"
 	return "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src " +
 		strings.Join(scriptSources, " ") +
-		"; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'"
+		"; style-src 'self'; style-src-attr 'unsafe-hashes' " + svelteAnnouncerStyleHash +
+		"; img-src 'self' data:; font-src 'self'; connect-src 'self'"
 }
 
 func loadIndexHTML() ([]byte, error) {
