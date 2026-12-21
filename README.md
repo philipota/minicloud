@@ -92,7 +92,8 @@ rollback automatique en cas d'échec de redémarrage. Voir
 - SSO : une seule connexion Authelia au portail ouvre les applications OIDC
   et `forward_auth` publiques via le cookie partagé `.ar-philipot.fr`
   (consentement implicite) ; Forgejo et LLDAP UI consomment les en-têtes
-  d'identité Authelia via `forward_auth` (proxy SSO pour LLDAP).
+  d'identité Authelia via `forward_auth` (proxys SSO pour LLDAP et la console
+  Artemis/Hawtio, sans désactiver la sécurité du broker).
 - Passkeys : Authelia active WebAuthn/passkey login (vérification
   utilisateur = deux facteurs) et la gestion des passkeys/TOTP depuis
   l'espace utilisateur (« Passkeys & MFA » dans le portail).

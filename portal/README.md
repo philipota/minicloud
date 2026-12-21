@@ -23,9 +23,10 @@ Aucun build frontend, aucun runtime Node/Bun.
 - Sécurité : OIDC Authorization Code + PKCE S256, state/nonce, cookies de
   session `HttpOnly`/`Secure`/`SameSite`, CSRF, contrôle d'origine, CSP stricte,
   validation JSON, limite de taille, logs d'audit sans secret. Lien
-  « Passkeys & MFA » vers l'espace Authelia et proxy SSO LLDAP interne
-  (listener séparé, en-têtes `Remote-User`/`Remote-Groups` requis) pour
-  ouvrir la console d'annuaire sans login local.
+  « Passkeys & MFA » vers l'espace Authelia et proxys SSO internes
+  (listeners séparés, en-têtes `Remote-User`/`Remote-Groups` requis) pour
+  ouvrir la console d'annuaire LLDAP et la console Artemis/Hawtio sans login
+  local, tout en conservant l'authentification JAAS du broker.
 
 ## Opérations réelles et isolation
 

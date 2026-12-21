@@ -296,10 +296,14 @@ supplémentaires (`lldap-ui`, `crowdsec`, `quadletman`,
 `vaultwarden-secrets-api`) sont exposées sur le domaine public derrière
 `forward_auth` + `group:admins` + MFA ; les URLs `*.home.lab` restent
 disponibles en LAN/VPN avec une session distincte (domaine différent).
-Forgejo consomme les en-têtes `Remote-*` (`ENABLE_REVERSE_PROXY_AUTHENTICATION`)
-et LLDAP UI passe par un proxy SSO interne au portail qui transforme les
+Forgejo consomme les en-têtes `Remote-*` (`ENABLE_REVERSE_PROXY_AUTHENTICATION`),
+LLDAP UI passe par un proxy SSO interne au portail qui transforme les
 en-têtes `Remote-User`/`Remote-Groups` en session administrateur LLDAP
-(secret `lldap_admin_password` monté côté serveur, aucun login local).
+(secret `lldap_admin_password` monté côté serveur, aucun login local), et la
+console Artemis/Hawtio passe par un second proxy SSO qui exécute un vrai login
+JAAS admin sur Hawtio avec le secret `artemis_admin_password`. Les rôles et
+l'authentification du broker Artemis (OIDC MQTT + comptes locaux + JAAS) sont
+donc conservés, sans login local dans le navigateur.
 
 **Passkeys / WebAuthn** : Authelia active `enable_passkey_login` et
 `experimental_enable_passkey_uv_two_factors` avec `user_verification: required`
@@ -645,9 +649,10 @@ Règles PostgreSQL :
   des services (consentement OIDC implicite) pour éviter toute reconnexion
   par ressource. Le catalogue est re-fusionné depuis le seed au démarrage
   pour propager ces URLs. Le portail expose aussi « Passkeys & MFA »
-  (espace Authelia) et un listener interne `17171` de proxy SSO LLDAP qui
-  exige `Remote-User`/`Remote-Groups` (`admins`) et injecte une session
-  administrateur LLDAP sans login local.
+  (espace Authelia), un listener interne `17171` de proxy SSO LLDAP et un
+  listener interne `17172` de proxy SSO Artemis/Hawtio ; tous deux exigent
+  `Remote-User`/`Remote-Groups` (`admins`) et ouvrent une session
+  administrateur côté serveur sans login local.
 - **Opérations réelles** : le portail interroge `portal-agent` via un socket
   Unix local et un jeton Podman secret. L'agent systemd utilisateur expose une
   API allowlistée (`start`, `stop`, `restart`, `reload`, logs
@@ -775,7 +780,7 @@ le contrat documenté dans `docs/external-apps.md`.
 | Authelia | 1 | `auth.ar-philipot.fr` (OIDC + passkeys/WebAuthn + MFA) | `authelia.home.lab` | 9091 | LLDAP, PostgreSQL, Technitium |
 | PostgreSQL 18 | 2 | non | `postgres.home.lab` | 5432 TLS | — |
 | Silo S3 | 2 (Données) | `silo.ar-philipot.fr` (console OIDC), `s3.ar-philipot.fr` (API S3) | `silo.home.lab` (console), `s3.home.lab` (API S3) | 9000 API TLS, 9001 console TLS | Authelia (OIDC `admins` + MFA), step-ca |
-| ActiveMQ Artemis 2.57+ | 2 (Sécurité/MQTT) | non | `artemis.home.lab` (console) | 8883 MQTTS, 8884 WSS, 8161 UI Interne, 61616 CORE cluster interne | Authelia (OIDC JWT MQTT + forward_auth console), comptes locaux admin/mqtt |
+| ActiveMQ Artemis 2.57+ | 2 (Sécurité/MQTT) | non | `artemis.home.lab` (console via proxy SSO portail) | 8883 MQTTS, 8884 WSS, 8161 UI Interne, 17172 proxy SSO interne, 61616 CORE cluster interne | Authelia (OIDC JWT MQTT + forward_auth console + proxy SSO), comptes locaux admin/mqtt |
 | Forgejo | 3 | `forgejo.ar-philipot.fr` (forward_auth + trusted headers SSO) | `forgejo.home.lab` | 3000 TLS | PostgreSQL, Authelia |
 | Forgejo Runner | 3 | non | interne | — | Forgejo |
 | Vaultwarden | 3 | `vault.ar-philipot.fr` (OIDC) | `vault.home.lab` | 80 TLS | PostgreSQL, Authelia |
@@ -881,6 +886,7 @@ flowchart TB
 - **Limites connues avant bascule réelle** : initialisation step-ca/émission
   des certificats services et sidecars TLS, healthchecks/Notify=healthy pour
   le rollback Podman, sauvegardes restic/borgmatic + pg_dump, test de bout en
-  bout sur clone/VM. Côté SSO, la console Artemis/Hawtio garde son login JAAS
-  local et les URLs `*.home.lab` gardent une session distincte du domaine
-  public ; LLDAP UI est couverte par le proxy SSO du portail.
+  bout sur clone/VM. Côté SSO, les URLs `*.home.lab` gardent une session
+  distincte du domaine public ; LLDAP UI et la console Artemis/Hawtio sont
+  couvertes par les proxys SSO du portail (sans désactivation de la sécurité
+  de l'annuaire ni du broker).

@@ -27,10 +27,11 @@
    portail `https://portal.ar-philipot.fr`, puis ouvrir depuis le catalogue
    Vaultwarden, Gotify, Sync-in, wg-easy, Technitium, Silo, Forgejo, LLDAP UI
    et les interfaces admin publiques sans nouvelle authentification
-   (consentement OIDC implicite, cookie partagé `.ar-philipot.fr`, proxy SSO
-   LLDAP) ; enregistrer une passkey via « Passkeys & MFA » puis vérifier la
-   connexion sans mot de passe ; vérifier que technitium/wg-easy/Artemis/Silo
-   restent réservés au groupe `admins`.
+   (consentement OIDC implicite, cookie partagé `.ar-philipot.fr`, proxys SSO
+   LLDAP/Artemis) ; vérifier que la console Artemis s'ouvre sans login local
+   tout en conservant les rôles JAAS du broker ; enregistrer une passkey via
+   « Passkeys & MFA » puis vérifier la connexion sans mot de passe ; vérifier
+   que technitium/wg-easy/Artemis/Silo restent réservés au groupe `admins`.
    Pour Silo : vérifier `https://silo.ar-philipot.fr` (OIDC Authelia),
    `https://s3.ar-philipot.fr` (SigV4 avec une clé dédiée) et
    `make silo-init` (politique IAM `admins` présente). Tester les clients

@@ -147,6 +147,30 @@ class TestSSO(unittest.TestCase):
         self.assertIn("LLDAP_SSO_PROXY_PORT=17171", (REPO / ".env.example").read_text())
         self.assertNotIn("lldap-secret", env)
 
+    def test_artemis_console_uses_sso_proxy_preserving_broker_auth(self):
+        gw = (REPO / "config/internal-tls/Caddyfile.tpl").read_text()
+        self.assertIn("reverse_proxy http://portal:${ARTEMIS_SSO_PROXY_PORT}", gw)
+        self.assertNotIn("reverse_proxy http://artemis:${ARTEMIS_CONSOLE_PORT}", gw)
+        unit = (REPO / "quadlet/07-applications/portal.container").read_text()
+        self.assertIn("Secret=artemis_admin_password,type=mount,target=/run/secrets/artemis_admin_password,mode=0444", unit)
+        env = (REPO / "config/portal/portal.env.example").read_text()
+        for needle in (
+            "PORTAL_ARTEMIS_PROXY_LISTEN_ADDR=0.0.0.0:${ARTEMIS_SSO_PROXY_PORT}",
+            "PORTAL_ARTEMIS_UPSTREAM_URL=http://artemis:${ARTEMIS_CONSOLE_PORT}",
+            "PORTAL_ARTEMIS_ADMIN_USER=admin",
+            "PORTAL_ARTEMIS_ADMIN_PASSWORD_FILE=/run/secrets/artemis_admin_password",
+            "PORTAL_ARTEMIS_REQUIRED_GROUP=admins",
+            "PORTAL_ARTEMIS_COOKIE_SECURE=true",
+        ):
+            self.assertIn(needle, env, needle)
+        self.assertIn("ARTEMIS_SSO_PROXY_PORT=17172", (REPO / ".env.example").read_text())
+        # Le broker et Hawtio conservent leur authentification JAAS réelle : le
+        # proxy exécute un login admin, il ne désactive pas la sécurité.
+        self.assertIn("OIDCLoginModule", (REPO / "config/artemis/login.config.tpl").read_text())
+        self.assertIn("PropertiesLoginModule", (REPO / "config/artemis/login.config.tpl").read_text())
+        self.assertNotIn("hawtio.authenticationEnabled=false", (REPO / "config/artemis/entrypoint.sh.tpl").read_text())
+        self.assertIn('roles="amq,admin,mqtt"', (REPO / "config/artemis/management.xml.tpl").read_text())
+
     def test_node_and_public_issuer_clients_trust_internal_step_ca(self):
         sync_in = (REPO / "quadlet/07-applications/sync-in.container").read_text()
         self.assertIn("NODE_EXTRA_CA_CERTS=/etc/arp-homelab/ca/step-ca-root.crt", sync_in)

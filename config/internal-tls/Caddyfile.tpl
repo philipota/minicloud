@@ -53,7 +53,9 @@ auth.${PUBLIC_DOMAIN} {
 }
 artemis.${INTERNAL_DOMAIN} {
 	import tls_step_ca
-	reverse_proxy http://artemis:${ARTEMIS_CONSOLE_PORT}
+	# Proxy SSO console Hawtio : login JAAS réel côté serveur avec le compte
+	# admin Artemis après forward_auth Authelia (aucun login local navigateur).
+	reverse_proxy http://portal:${ARTEMIS_SSO_PROXY_PORT}
 }
 wg-easy.${INTERNAL_DOMAIN} {
 	import tls_step_ca

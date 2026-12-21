@@ -28,6 +28,7 @@ Secret=oidc_client_secret_portal,type=mount,target=/run/secrets/oidc_client_secr
 Secret=portal_session_secret,type=mount,target=/run/secrets/portal_session_secret,mode=0444
 Secret=portal_agent_token,type=mount,target=/run/secrets/portal_agent_token,mode=0444
 Secret=lldap_admin_password,type=mount,target=/run/secrets/lldap_admin_password,mode=0444
+Secret=artemis_admin_password,type=mount,target=/run/secrets/artemis_admin_password,mode=0444
 EnvironmentFile=${HOMELAB_CONFIG_DIR}/portal/portal.env
 Volume=${HOMELAB_DATA_DIR}/portal:/data:Z
 Volume=${HOMELAB_DATA_DIR}/portal-agent:/run/portal-agent:z

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/philipota/arp-homelab/portal/internal/config"
+	"github.com/philipota/arp-homelab/portal/internal/hawtioproxy"
 	"github.com/philipota/arp-homelab/portal/internal/lldapproxy"
 	"github.com/philipota/arp-homelab/portal/internal/server"
 )
@@ -65,12 +66,54 @@ func lldapProxyHealthcheck() int {
 	return 0
 }
 
+func artemisProxyHealthcheck() int {
+	target := strings.TrimSpace(os.Getenv("PORTAL_ARTEMIS_PROXY_HEALTHCHECK_URL"))
+	if target == "" {
+		target = "http://127.0.0.1:17172/healthz"
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get(target)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "artemis-proxy-healthcheck:", err)
+		return 1
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		fmt.Fprintln(os.Stderr, "artemis-proxy-healthcheck: status", resp.StatusCode)
+		return 1
+	}
+	return 0
+}
+
+func runArtemisProxy(env map[string]string) int {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	cfg, err := hawtioproxy.LoadConfig(env)
+	if err != nil {
+		slog.Error("configuration proxy Artemis invalide", "error", err)
+		return 1
+	}
+	proxySrv, err := hawtioproxy.New(cfg, slog.Default())
+	if err != nil {
+		slog.Error("initialisation proxy Artemis", "error", err)
+		return 1
+	}
+	if err := proxySrv.Run(ctx); err != nil {
+		slog.Error("serveur proxy Artemis", "error", err)
+		return 1
+	}
+	return 0
+}
+
 func main() {
 	if len(os.Args) > 1 && (os.Args[1] == "healthcheck" || os.Args[1] == "--healthcheck") {
 		os.Exit(healthcheck())
 	}
 	if len(os.Args) > 1 && os.Args[1] == "lldap-proxy-healthcheck" {
 		os.Exit(lldapProxyHealthcheck())
+	}
+	if len(os.Args) > 1 && os.Args[1] == "artemis-proxy-healthcheck" {
+		os.Exit(artemisProxyHealthcheck())
 	}
 	env := envMap()
 	if len(os.Args) > 1 && os.Args[1] == "lldap-proxy" {
@@ -91,6 +134,9 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "artemis-proxy" {
+		os.Exit(runArtemisProxy(env))
 	}
 	cfg, err := config.Load(env)
 	if err != nil {
@@ -119,6 +165,25 @@ func main() {
 		go func() {
 			if err := lldapSrv.Run(ctx); err != nil {
 				slog.Error("serveur proxy LLDAP", "error", err)
+				stop()
+			}
+		}()
+	}
+	var artemisSrv *hawtioproxy.Server
+	if strings.TrimSpace(env["PORTAL_ARTEMIS_PROXY_LISTEN_ADDR"]) != "" {
+		acfg, err := hawtioproxy.LoadConfig(env)
+		if err != nil {
+			slog.Error("configuration proxy Artemis invalide", "error", err)
+			os.Exit(1)
+		}
+		artemisSrv, err = hawtioproxy.New(acfg, slog.Default())
+		if err != nil {
+			slog.Error("initialisation proxy Artemis", "error", err)
+			os.Exit(1)
+		}
+		go func() {
+			if err := artemisSrv.Run(ctx); err != nil {
+				slog.Error("serveur proxy Artemis", "error", err)
 				stop()
 			}
 		}()

@@ -230,12 +230,15 @@ client. Les domaines publics `ar-philipot.fr` utilisent Let's Encrypt.
   `/api/v1/openapi.yaml`. Session HttpOnly, mutations admin +
   `X-CSRF-Token`, contrôle d'origine, validation stricte, corps limité à
   64 Kio, CSP stricte. Aucun endpoint de création/modification du catalogue.
-- **Proxy SSO LLDAP** : le même binaire/conteneur ouvre un second listener
-  interne (`PORTAL_LLDAP_PROXY_LISTEN_ADDR`, port `17171`) utilisé par
-  `internal-tls` pour `lldap-ui` ; il exige les en-têtes Authelia
-  `Remote-User`/`Remote-Groups` (groupe `admins`) et injecte une session
-  administrateur LLDAP sans login local. Le secret `lldap_admin_password` est
-  monté uniquement dans ce conteneur (`/run/secrets`, `0444`).
+- **Proxys SSO LLDAP / Artemis** : le même binaire/conteneur ouvre deux
+  listeners internes utilisés par `internal-tls` :
+  - `17171` pour `lldap-ui` (session admin LLDAP via
+    `lldap_admin_password`) ;
+  - `17172` pour `artemis.home.lab` (login JAAS Hawtio admin via
+    `artemis_admin_password`, cookie `JSESSIONID` injecté).
+  Les deux exigent `Remote-User`/`Remote-Groups` (groupe `admins`) issus de
+  `forward_auth` ; les deux secrets ne sont montés que dans `portal`
+  (`/run/secrets`, `0444`).
 - **Opérations réelles** : le conteneur n'accède **ni au socket Podman ni à
   D-Bus**. Il appelle `portal-agent` via le socket Unix
   `${HOMELAB_DATA_DIR}/portal-agent/agent.sock` monté sur `/run/portal-agent`
@@ -313,6 +316,15 @@ l'application, sans redemander mot de passe ni MFA.
   (aucun mot de passe LLDAP demandé dans le navigateur). Le conteneur
   `portal` monte ce secret en lecture seule (`0444`) ; le port du proxy reste
   interne à `homelab-net`.
+- **Artemis / console Hawtio** : seconde route SSO intégrée au portail
+  (`PORTAL_ARTEMIS_PROXY_LISTEN_ADDR`, port `ARTEMIS_SSO_PROXY_PORT=17172`).
+  Après `forward_auth` (groupe `admins`), le proxy se connecte réellement à
+  Hawtio via `POST /console/auth/login` avec le compte administrateur Artemis
+  (secret Podman `artemis_admin_password` monté uniquement dans `portal`,
+  `0444`), récupère le cookie de session `JSESSIONID` et l'injecte côté
+  serveur ; le navigateur n'a plus de login local. Les modules JAAS du broker
+  (`OIDCLoginModule` MQTT + `PropertiesLoginModule`, rôles `management.xml`)
+  restent inchangés et actifs, ainsi que les comptes MQTT OIDC/locaux.
 - **Passkeys / WebAuthn** : Authelia active `webauthn.enable_passkey_login`,
   `experimental_enable_passkey_uv_two_factors` (une passkey avec vérification
   utilisateur — PIN/biométrie — satisfait directement `two_factor`),
@@ -334,13 +346,12 @@ l'application, sans redemander mot de passe ni MFA.
   (`/api/firstfactor/passkey`, `rpId=auth.ar-philipot.fr`,
   `userVerification=required`), l'API de gestion des credentials WebAuthn,
   et la transmission de `Remote-User` sur un autre sous-domaine public.
-  Tests unitaires du proxy LLDAP : `cd portal && go test ./internal/lldapproxy`.
-- **Limites applicatives** : la console Artemis/Hawtio garde son login JAAS
-  local (OIDC Hawtio incompatible avec `typ: at+jwt` d'Authelia 4.39) ;
-  CrowdSec et vaultwarden-secrets-api sont des API sans interface web ; les
-  liens `*.home.lab` ont un cookie de domaine distinct (session LAN/VPN
-  séparée). La déconnexion du portail détruit la session portail, pas le
-  cookie SSO Authelia : se déconnecter aussi sur
+  Tests unitaires des proxys SSO :
+  `cd portal && go test ./internal/lldapproxy ./internal/hawtioproxy`.
+- **Limites applicatives** : CrowdSec et vaultwarden-secrets-api sont des API
+  sans interface web ; les liens `*.home.lab` ont un cookie de domaine
+  distinct (session LAN/VPN séparée). La déconnexion du portail détruit la
+  session portail, pas le cookie SSO Authelia : se déconnecter aussi sur
   `https://auth.ar-philipot.fr` pour fermer toutes les sessions.
 
 ## Bascule depuis l'ancienne stack
@@ -384,9 +395,10 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
   nécessaire pour le navigateur. Créer l'admin initial avec le futur nom LLDAP
   si l'instance est neuve (voir section SSO).
 - ActiveMQ Artemis : OIDC natif Hawtio incompatible avec Authelia 4.39
-  (`typ: at+jwt` refusé par Hawtio 4.7/Nimbus) ; console via forward_auth +
-  comptes locaux admin/mqtt (login local supplémentaire). Flux authorization
-  code + PKCE + TOTP MFA réel Authelia automatisé
+  (`typ: at+jwt` refusé par Hawtio 4.7/Nimbus) ; la console est désormais
+  ouverte sans login navigateur par le proxy SSO du portail qui effectue un
+  vrai login JAAS admin côté serveur (sécurité broker/roles conservée). Flux
+  authorization code + PKCE + TOTP MFA réel Authelia automatisé
   (`test_runtime_artemis_authelia_oidc.py`, avec overrides de test policy
   two_factor/sans refresh_token et mapping lldap_admin=admin) ; `iss` non
   épinglé par OIDCLoginModule 2.57.
