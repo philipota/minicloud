@@ -1,14 +1,16 @@
 PYTHON ?= python3
 GRAPHIFY ?= graphify
+PREK ?= prek
 SHELL := /bin/bash
 
-.PHONY: help check ci scan test validate render secrets-init deploy-dry-run install update check-updates status doctor logs backup restore check-health silo-init graphify graphify-update
+.PHONY: help check ci scan test validate render secrets-init deploy-dry-run install update check-updates status doctor logs backup restore check-health silo-init graphify graphify-update hooks prek-run
 
 help:
 	@echo "arp-homelab — commandes :"
 	@echo "  make check          scan anti-secrets + tests + validation"
 	@echo "  make ci             CI locale complète (identique GitHub Actions)"
-	@echo "  make hooks          active le hook git pre-push (make ci)"
+	@echo "  make hooks          active les hooks prek (pre-commit + pre-push)"
+	@echo "  make prek-run       lance les hooks prek rapides sur tous les fichiers"
 	@echo "  make install        installe/met à jour la plateforme (une commande)"
 	@echo "  make update         alias idempotent de install"
 	@echo "  make check-updates  affiche les mises à jour d'images disponibles (podman auto-update --dry-run)"
@@ -32,8 +34,12 @@ ci:
 	./scripts/ci_local.sh
 
 hooks:
-	git config core.hooksPath .githooks
-	@echo "Hook pre-push activé (make ci avant chaque push)"
+	@git config --unset core.hooksPath 2>/dev/null || true
+	$(PREK) install
+	@echo "Hooks prek activés (pre-commit + pre-push)"
+
+prek-run:
+	$(PREK) run --all-files --stage pre-commit
 
 scan:
 	./scripts/scan-secrets.sh .

@@ -73,12 +73,13 @@ rollback automatique en cas d'échec de redémarrage. Voir
   temporaire, mise à jour de configuration, auto-update/rollback de
   l'installateur via un serveur GitHub Releases simulé).
 - `.github/workflows/ci.yml` : CI économe (1 job `ubuntu-latest`, pas de
-  matrice, run annulé si obsolète, timeout 10 min) qui lance le même script
-  `scripts/ci_local.sh` : syntaxe, shellcheck si disponible, compile Python,
-  scan anti-secrets, tests unitaires + intégration, validation, packaging
-  release et dry-run.
+  matrice, run annulé si obsolète, timeout 10 min) qui installe prek, exécute
+  les hooks `prek` puis lance le même script `scripts/ci_local.sh` : syntaxe,
+  shellcheck si disponible, compile Python, scan anti-secrets, tests unitaires
+  + intégration, validation, packaging release et dry-run.
 - **CI locale de test sur Fedora** (l'hôte cible) : `make ci` (ou
-  `./scripts/ci_local.sh`), hook pre-push activable via `make hooks`.
+  `./scripts/ci_local.sh`), hooks git `pre-commit`/`pre-push` gérés par prek
+  via `make hooks`.
 - **Graphify** : graphe de connaissance du code dans `graphify-out/`
   (`graph.json`, `graph.html`, `GRAPH_REPORT.md`) + skill OpenCode projet
   `.opencode/skills/graphify/`, plugin `.opencode/plugins/graphify.js` et
@@ -104,6 +105,24 @@ graphify path "<symbole A>" "<symbole B>"
 - sorties régénérables localement, `cache/` et fichiers internes ignorés par Git.
 - Pour garder le graphe à jour automatiquement sur les événements Git :
   `graphify hook install` (optionnel).
+
+## Hooks Git (prek)
+
+Le projet utilise [prek](https://github.com/j178/prek), configuré dans
+`.pre-commit-config.yaml`, pour gérer les hooks Git et les vérifier en CI.
+
+```bash
+uv tool install prek
+make hooks           # installe les hooks pre-commit + pre-push
+make prek-run        # hooks rapides sur tous les fichiers
+prek run --all-files --stage pre-push  # CI locale complète avant push
+```
+
+- `pre-commit` : scan anti-secrets, syntaxe shell, compilation Python et
+  validation du dépôt.
+- `pre-push` : `./scripts/ci_local.sh` (CI locale complète).
+- La CI GitHub installe prek et exécute `prek run --all-files --stage pre-commit`
+  avant `scripts/ci_local.sh`.
 
 ## Garanties opérationnelles
 

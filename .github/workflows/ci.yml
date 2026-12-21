@@ -25,5 +25,11 @@ jobs:
           go-version-file: portal/go.mod
           cache: true
           cache-dependency-path: portal/go.sum
+      - uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
+        with:
+          install-only: true
+          prek-version: "0.6.2"
+      - name: Hooks prek (tous les fichiers)
+        run: prek run --all-files --stage pre-commit
       - name: CI (script partagé avec la CI locale Fedora)
         run: bash scripts/ci_local.sh
