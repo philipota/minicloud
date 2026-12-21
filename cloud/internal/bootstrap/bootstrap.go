@@ -15,8 +15,10 @@ import (
 	"github.com/philipota/arp-homelab/cloud/internal/auth"
 	"github.com/philipota/arp-homelab/cloud/internal/catalog"
 	"github.com/philipota/arp-homelab/cloud/internal/operations"
+	"github.com/philipota/arp-homelab/cloud/internal/providers"
 	"github.com/philipota/arp-homelab/cloud/internal/quota"
 	"github.com/philipota/arp-homelab/cloud/internal/resources"
+	cloudruntime "github.com/philipota/arp-homelab/cloud/internal/runtime/unix"
 	"github.com/philipota/arp-homelab/cloud/internal/secrets"
 	"github.com/philipota/arp-homelab/cloud/internal/server"
 	"github.com/philipota/arp-homelab/cloud/internal/settings"
@@ -124,9 +126,18 @@ func OpenServer(ctx context.Context, stateDir string) (*server.Server, error) {
 	al := audit.NewLogger(st)
 	ops := operations.NewManager(st, al)
 	cat := catalog.NewRegistry()
-	_ = cat.Register(catalog.ResourceType{Provider: "db", Kind: "postgresql", Name: "PostgreSQL", Plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}}})
+	systemdDir := os.Getenv("MINIAZURE_SYSTEMD_DIR")
+	rtDriver, err := cloudruntime.New(cloudruntime.Config{StateDir: stateDir, SystemdDir: systemdDir})
+	if err != nil {
+		_ = st.Close()
+		return nil, fmt.Errorf("runtime unix: %w", err)
+	}
 	q := quota.NewService(st)
 	rsvc := resources.NewService(st, cat, ops, al, q)
+	if err := providers.RegisterAll(cat, rsvc, rtDriver, secSvc); err != nil {
+		_ = st.Close()
+		return nil, fmt.Errorf("providers: %w", err)
+	}
 	tokSvc := auth.NewTokenService(st)
 	return server.New(server.Config{ListenAddr: cfg.ListenAddr, StateDir: stateDir, PublicURL: cfg.PublicURL}, server.Deps{Store: st, Settings: setSvc, Secrets: secSvc, Audit: al, Auth: &auth.Chain{Tokens: tokSvc}, Tokens: tokSvc, Catalog: cat, Quota: q, Ops: ops, Resources: rsvc, SetupToken: strings.TrimSpace(string(tokenRaw))})
 }

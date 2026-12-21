@@ -14,8 +14,11 @@ et bootstrap local.
   `/api/v1/me`, `/api/v1/settings`, `/api/v1/tenants/.../projects`,
   resource groups, ressources génériques, locks, secrets/reveal, opérations,
   RBAC, service principals, audit.
-- Portail SvelteKit, runtime OCI/providers réels, ingress/TLS, provider
-  OpenTofu et sauvegardes sont les plans suivants.
+- Runtime Unix/OCI (`crun`/`runc`), unités systemd persistantes, bundles OCI et
+  providers réels `db/postgresql`, `db/redis`, `messaging/mqtt`, `storage/s3`
+  sont câblés dans le control plane.
+- Portail SvelteKit, ingress/TLS, actions avancées, provider OpenTofu et
+  sauvegardes sont les plans suivants.
 
 ## Développement
 
