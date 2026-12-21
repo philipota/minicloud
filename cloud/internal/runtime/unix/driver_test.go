@@ -118,3 +118,34 @@ func TestUnpackLayerExtractsAndRejectsTraversal(t *testing.T) {
 		t.Fatal("traversal accepted")
 	}
 }
+
+func TestDriverBackupRestoreDataDir(t *testing.T) {
+	dir := t.TempDir()
+	d, err := New(Config{StateDir: dir, SystemdDir: filepath.Join(dir, "systemd"), RuntimeBin: "crun", Runner: &fakeRunner{out: "active\n"}, Preparer: &fakePreparer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := "11111111-1111-7111-8111-111111111111"
+	spec := cloudruntime.ServiceSpec{ResourceUID: uid, Name: "orders", Image: "docker.io/library/postgres:17", Volumes: []cloudruntime.Volume{{Name: "data", ContainerPath: "/var/lib/postgresql/data"}}, Ports: []cloudruntime.Port{{Name: "p", ContainerPort: 5432}}}
+	if _, err := d.Ensure(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	dataFile := filepath.Join(dir, "resources", uid, "data", "data", "orders.txt")
+	if err := os.WriteFile(dataFile, []byte("before"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	backupPath, err := d.Backup(context.Background(), uid)
+	if err != nil || !strings.HasSuffix(backupPath, ".tar.gz") {
+		t.Fatalf("backup=%q err=%v", backupPath, err)
+	}
+	if err := os.WriteFile(dataFile, []byte("after"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Restore(context.Background(), uid); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(dataFile)
+	if string(raw) != "before" {
+		t.Fatalf("restore=%q", raw)
+	}
+}

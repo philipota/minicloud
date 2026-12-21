@@ -17,7 +17,10 @@ import (
 	"github.com/philipota/arp-homelab/cloud/internal/store"
 )
 
-type fakeRuntime struct{ specs []cloudruntime.ServiceSpec }
+type fakeRuntime struct {
+	specs   []cloudruntime.ServiceSpec
+	backups []string
+}
 
 func (f *fakeRuntime) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (cloudruntime.ObservedState, error) {
 	f.specs = append(f.specs, spec)
@@ -104,6 +107,12 @@ func TestProvidersCatalogSpecsSecretsAndPlan(t *testing.T) {
 		dec, _ = prov.PlanUpdate(r, des)
 		if !dec.Replace {
 			t.Fatalf("storage change should require replace: %+v", dec)
+		}
+		if act, ok := prov.(resources.Actioner); ok && (k[1] == "postgresql" || k[1] == "s3") {
+			st, out, _, err := act.Action(context.Background(), domain.Operation{UID: "op3"}, r, "backup")
+			if err != nil || st.ProvisioningState != domain.ProvisioningSucceeded || out["lastBackup"] == nil {
+				t.Fatalf("backup action %v: %+v %v %v", k, st, out, err)
+			}
 		}
 	}
 	if len(rt.specs) == 0 {

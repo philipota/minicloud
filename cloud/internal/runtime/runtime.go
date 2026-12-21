@@ -42,3 +42,9 @@ type Runtime interface {
 	Delete(ctx context.Context, resourceUID string) error
 	Logs(ctx context.Context, resourceUID string, lines int) ([]string, error)
 }
+
+// BackupManager is an optional runtime capability for resource data backups.
+type BackupManager interface {
+	Backup(ctx context.Context, resourceUID string) (string, error)
+	Restore(ctx context.Context, resourceUID string) error
+}

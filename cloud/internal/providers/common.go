@@ -158,6 +158,37 @@ func (p *simpleProvider) Action(ctx context.Context, op domain.Operation, r doma
 			}
 		}
 		return p.Apply(ctx, op, r)
+	case "backup":
+		bm, ok := p.rt.(cloudruntime.BackupManager)
+		if !ok {
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("backup non supporté par le runtime")
+		}
+		path, err := bm.Backup(ctx, r.UID)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		outputs := map[string]any{}
+		for k, v := range r.Outputs {
+			outputs[k] = v
+		}
+		outputs["lastBackup"] = path
+		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy"}, outputs, r.SecretRefs, nil
+	case "restore":
+		bm, ok := p.rt.(cloudruntime.BackupManager)
+		if !ok {
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("restore non supporté par le runtime")
+		}
+		if err := bm.Restore(ctx, r.UID); err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		status, outputs, refs, err := p.Apply(ctx, op, r)
+		if err != nil {
+			return status, outputs, refs, err
+		}
+		if path, ok := r.Outputs["lastBackup"]; ok {
+			outputs["lastBackup"] = path
+		}
+		return status, outputs, refs, nil
 	default:
 		return domain.ResourceStatus{}, nil, nil, fmt.Errorf("action non supportée pour %s/%s: %s", p.typ.Provider, p.typ.Kind, action)
 	}
