@@ -307,3 +307,20 @@ func (s *Server) handleSecretRotate(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, op)
 }
+
+func (s *Server) handleResourceList(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, proj, rg, ok := s.resolveOrg(w, r, p)
+	if !ok {
+		return
+	}
+	if s.forbid(w, p, rbac.ActionResourcesRead, rbac.Scope{Type: domain.ScopeResourceGroup, TenantUID: ten.UID, ProjectUID: proj.UID, ResourceGroupUID: rg.UID}) {
+		return
+	}
+	list, err := s.deps.Store.ListResources(r.Context(), ten.UID, proj.UID, rg.UID)
+	if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"items": list})
+}

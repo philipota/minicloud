@@ -16,13 +16,13 @@ import (
 )
 
 type Principal struct {
-	UID       string
-	TenantUID string
-	Kind      string
-	Subject   string
-	Email     string
-	Name      string
-	Groups    []string
+	UID       string   `json:"uid"`
+	TenantUID string   `json:"tenantUid"`
+	Kind      string   `json:"kind"`
+	Subject   string   `json:"subject,omitempty"`
+	Email     string   `json:"email,omitempty"`
+	Name      string   `json:"name,omitempty"`
+	Groups    []string `json:"groups,omitempty"`
 }
 
 type Authenticator interface {

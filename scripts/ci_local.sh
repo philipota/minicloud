@@ -44,6 +44,13 @@ else
   echo "go/provider absent : tests provider ignorés localement"
 fi
 
+echo "== build portail cloud =="
+if command -v npm >/dev/null 2>&1 && [ -f cloud/portal/package.json ]; then
+  (cd cloud/portal && npm ci --no-audit --no-fund >/dev/null && npm run check && npm run build >/dev/null)
+else
+  echo "npm/cloud portal absent : build portail cloud ignoré localement"
+fi
+
 echo "== tests cloud Go =="
 if command -v go >/dev/null 2>&1 && [ -f cloud/go.mod ]; then
   (cd cloud && go test ./...)
