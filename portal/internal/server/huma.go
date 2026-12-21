@@ -162,7 +162,7 @@ func (s *Server) apiAgentError(err error) error {
 
 func (s *Server) setupHuma() {
 	config := huma.DefaultConfig("ARP Cloud Portal API", "0.1.0")
-	config.Info.Description = "API REST du portail mini-cloud ARP : lecture seule du catalogue, santé, métriques, opérations systemd admin, architecture et identité. Authentification par session OIDC Authelia ; mutations avec X-CSRF-Token."
+	config.Info.Description = "API REST du portail mini-cloud ARP : lecture seule du catalogue, santé, métriques, opérations systemd admin, architecture, identité et annuaire. Authentification par session OIDC Authelia ; mutations avec X-CSRF-Token. API GraphQL unifiée complémentaire sur POST /api/v1/graphql (mêmes requêtes et mutations d'actions)."
 	config.OpenAPIPath = "/api/v1/openapi"
 	config.DocsPath = ""
 	config.SchemasPath = ""
@@ -293,6 +293,39 @@ func (s *Server) registerHumaOperations(api huma.API) {
 		Security:    readSecurity,
 		Errors:      []int{http.StatusUnauthorized, http.StatusInternalServerError},
 	}, s.humaArchitecture)
+
+	huma.Register(api, huma.Operation{
+		OperationID: "getIdentity",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/identity",
+		Summary:     "Fournisseur d'identité et identité courante (équivalent Entra ID)",
+		Description: "Expose les métadonnées du fournisseur d'identité Authelia (OIDC PKCE, MFA, passkeys), l'utilisateur courant, son rôle, ses groupes et l'état de l'annuaire LLDAP.",
+		Tags:        []string{"Identité"},
+		Security:    readSecurity,
+		Errors:      []int{http.StatusUnauthorized, http.StatusInternalServerError},
+	}, s.humaIdentity)
+
+	huma.Register(api, huma.Operation{
+		OperationID: "listDirectoryUsers",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/directory/users",
+		Summary:     "Lister les utilisateurs de l'annuaire LLDAP (admin)",
+		Description: "Retourne les utilisateurs et leurs groupes depuis l'annuaire LLDAP. Endpoint réservé aux administrateurs, en lecture seule.",
+		Tags:        []string{"Annuaire"},
+		Security:    readSecurity,
+		Errors:      []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusServiceUnavailable},
+	}, s.humaDirectoryUsers)
+
+	huma.Register(api, huma.Operation{
+		OperationID: "listDirectoryGroups",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/directory/groups",
+		Summary:     "Lister les groupes et membres de l'annuaire LLDAP (admin, équivalent AD group)",
+		Description: "Retourne les groupes LLDAP, le marqueur de groupe administrateur du portail et leurs membres. Endpoint réservé aux administrateurs, en lecture seule.",
+		Tags:        []string{"Annuaire"},
+		Security:    readSecurity,
+		Errors:      []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusServiceUnavailable},
+	}, s.humaDirectoryGroups)
 }
 
 type emptyInput struct{}
@@ -524,5 +557,133 @@ func (s *Server) humaArchitecture(ctx context.Context, _ *emptyInput) (*architec
 	}
 	out := &architectureOutput{}
 	out.Body = s.architectureData(req)
+	return out, nil
+}
+
+type IdentityProviderInfo struct {
+	Name        string   `json:"name" example:"Authelia"`
+	Issuer      string   `json:"issuer" format:"uri"`
+	AdminGroup  string   `json:"admin_group" example:"admins"`
+	PasskeysURL string   `json:"passkeys_url" format:"uri"`
+	AuthMethods []string `json:"auth_methods"`
+}
+
+type IdentityDirectoryInfo struct {
+	Provider   string `json:"provider" example:"LLDAP"`
+	Configured bool   `json:"configured"`
+	URL        string `json:"url,omitempty" format:"uri"`
+}
+
+type identityOutput struct {
+	Body struct {
+		Provider  IdentityProviderInfo  `json:"provider"`
+		User      User                  `json:"user"`
+		Role      string                `json:"role" enum:"admin,viewer"`
+		Groups    []string              `json:"groups"`
+		Directory IdentityDirectoryInfo `json:"directory"`
+	}
+}
+
+func (s *Server) directoryServiceURL() string {
+	svc, err := s.store.Get("directory")
+	if err != nil {
+		return ""
+	}
+	if svc.URLPublic != "" {
+		return svc.URLPublic
+	}
+	return svc.URLInternal
+}
+
+func (s *Server) isAdminGroup(name string) bool {
+	return strings.EqualFold(strings.TrimSpace(name), strings.TrimSpace(s.cfg.AdminGroup))
+}
+
+func (s *Server) humaIdentity(ctx context.Context, _ *emptyInput) (*identityOutput, error) {
+	sess := apiSessionFromContext(ctx)
+	if sess == nil {
+		return nil, newAPIError(http.StatusUnauthorized, "unauthorized", "authentification requise", nil)
+	}
+	groups := append([]string{}, sess.User.Groups...)
+	if groups == nil {
+		groups = []string{}
+	}
+	role := "viewer"
+	if sess.User.IsAdmin {
+		role = "admin"
+	}
+	out := &identityOutput{}
+	out.Body.Provider = IdentityProviderInfo{
+		Name: "Authelia", Issuer: s.cfg.OIDCIssuer, AdminGroup: s.cfg.AdminGroup,
+		PasskeysURL: s.passkeysURL(),
+		AuthMethods: []string{"OIDC PKCE", "Passkeys / WebAuthn", "TOTP / MFA"},
+	}
+	out.Body.User = sess.User
+	out.Body.Role = role
+	out.Body.Groups = groups
+	out.Body.Directory = IdentityDirectoryInfo{
+		Provider: "LLDAP", Configured: s.directory != nil, URL: s.directoryServiceURL(),
+	}
+	return out, nil
+}
+
+type directoryUsersOutput struct {
+	Body struct {
+		Items []DirectoryUser `json:"items"`
+		Total int             `json:"total"`
+	}
+}
+
+func (s *Server) humaDirectoryUsers(ctx context.Context, _ *emptyInput) (*directoryUsersOutput, error) {
+	if _, _, err := requireAPIAdminContext(ctx); err != nil {
+		return nil, err
+	}
+	if s.directory == nil {
+		return nil, newAPIError(http.StatusServiceUnavailable, "directory_disabled", "annuaire LLDAP non configuré", nil)
+	}
+	users, err := s.directory.listUsers(ctx)
+	if err != nil {
+		s.logger.Warn("lldap directory unavailable", "error", err.Error())
+		return nil, newAPIError(http.StatusServiceUnavailable, "directory_unavailable", "annuaire LLDAP indisponible", nil)
+	}
+	for i := range users {
+		for _, group := range users[i].Groups {
+			if s.isAdminGroup(group.DisplayName) {
+				users[i].IsAdmin = true
+				break
+			}
+		}
+	}
+	out := &directoryUsersOutput{}
+	out.Body.Items = users
+	out.Body.Total = len(users)
+	return out, nil
+}
+
+type directoryGroupsOutput struct {
+	Body struct {
+		Items []DirectoryGroup `json:"items"`
+		Total int              `json:"total"`
+	}
+}
+
+func (s *Server) humaDirectoryGroups(ctx context.Context, _ *emptyInput) (*directoryGroupsOutput, error) {
+	if _, _, err := requireAPIAdminContext(ctx); err != nil {
+		return nil, err
+	}
+	if s.directory == nil {
+		return nil, newAPIError(http.StatusServiceUnavailable, "directory_disabled", "annuaire LLDAP non configuré", nil)
+	}
+	groups, err := s.directory.listGroups(ctx)
+	if err != nil {
+		s.logger.Warn("lldap directory unavailable", "error", err.Error())
+		return nil, newAPIError(http.StatusServiceUnavailable, "directory_unavailable", "annuaire LLDAP indisponible", nil)
+	}
+	for i := range groups {
+		groups[i].IsAdminGroup = s.isAdminGroup(groups[i].DisplayName)
+	}
+	out := &directoryGroupsOutput{}
+	out.Body.Items = groups
+	out.Body.Total = len(groups)
 	return out, nil
 }

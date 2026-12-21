@@ -52,7 +52,7 @@ func loadErrorTemplate() (*template.Template, error) {
 }
 
 func isSPARoute(path string) bool {
-	if path == "" || path == "services" || path == "services/" || path == "architecture" || path == "account" {
+	if path == "" || path == "services" || path == "services/" || path == "architecture" || path == "account" || path == "identity" {
 		return true
 	}
 	return strings.HasPrefix(path, "services/")

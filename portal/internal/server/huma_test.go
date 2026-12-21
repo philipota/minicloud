@@ -30,9 +30,15 @@ func TestHumaGeneratesOpenAPIAndServesSwaggerUI(t *testing.T) {
 		`"/api/v1/units/{unit}/action"`,
 		`"/api/v1/units/{unit}/logs"`,
 		`"/api/v1/architecture"`,
+		`"/api/v1/identity"`,
+		`"/api/v1/directory/users"`,
+		`"/api/v1/directory/groups"`,
 		`"cookieAuth"`,
 		`"X-CSRF-Token"`,
 		`"operationId":"unitAction"`,
+		`"operationId":"getIdentity"`,
+		`"operationId":"listDirectoryUsers"`,
+		`"operationId":"listDirectoryGroups"`,
 	} {
 		if !strings.Contains(specBody, needle) {
 			t.Fatalf("openapi.json missing %q", needle)

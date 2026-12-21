@@ -223,8 +223,10 @@ client. Les domaines publics `ar-philipot.fr` utilisent Let's Encrypt.
   (schéma SVG interactif zoom/pan/sélection + vue Archify multi-niveaux
   Contexte, Blocs logiques, Déploiement détaillé, Flux SSO & passkeys embarquée
   depuis `docs/archify/arp-homelab-*.json` et
-  `portal/web/static/architecture-archify*.html`) et Compte (identité,
-  Passkeys & MFA, thème, déconnexion, OpenAPI). Le catalogue n'est plus
+  `portal/web/static/architecture-archify*.html`), Identité & groupes
+  (Authelia : fournisseur OIDC, passkeys/MFA, rôle et groupes ; LLDAP :
+  groupes, membres et utilisateurs en lecture seule, admin-only) et Compte
+  (identité, Passkeys & MFA, thème, déconnexion, OpenAPI, GraphQL). Le catalogue n'est plus
   modifiable via l'interface ; il est alimenté par
   `config/portal/catalog.json.tpl` puis persisté dans `portal.json`, et fusionné
   au démarrage pour propager les URLs publiques SSO et les nouveaux services
@@ -234,12 +236,17 @@ client. Les domaines publics `ar-philipot.fr` utilisent Let's Encrypt.
 - **API REST** : `/api/v1/me` (avec `passkeys_url`), `/api/v1/services`
   (lecture seule), `/api/v1/status`, `/api/v1/system`, `/api/v1/units`,
   `/api/v1/units/{unit}/action`, `/api/v1/units/{unit}/logs`,
-  `/api/v1/architecture`, OpenAPI généré par **Huma v2**
+  `/api/v1/architecture`, `/api/v1/identity`, `/api/v1/directory/users`,
+  `/api/v1/directory/groups`, OpenAPI généré par **Huma v2**
   (`/api/v1/openapi.json` / `.yaml`) et Swagger UI locale `/api/docs`
   (`swagger-ui-dist 5.34.0` vendorisé, jeton CSRF injecté pour les essais
-  admin). Session HttpOnly, mutations admin + `X-CSRF-Token`, contrôle
-  d'origine, validation stricte, corps limité à 64 Kio, CSP stricte (hash du
-  script inline SvelteKit calculé au démarrage). Aucun endpoint de
+  admin). **API GraphQL unifiée** : `POST /api/v1/graphql`, avec les requêtes
+  du portail et la mutation `unitAction` (mêmes actions start/stop/restart/
+  reload + force que REST). La page `/identity` expose Authelia (Entra ID) et
+  LLDAP (AD/groupes) en lecture seule ; l'annuaire détaillé est admin-only.
+  Session HttpOnly, mutations admin + `X-CSRF-Token`, contrôle d'origine,
+  validation stricte, corps limité à 64 Kio, CSP stricte (hash du script
+  inline SvelteKit calculé au démarrage). Aucun endpoint de
   création/modification du catalogue.
 - **Proxys SSO LLDAP / Artemis** : le même binaire/conteneur ouvre deux
   listeners internes utilisés par `internal-tls` :

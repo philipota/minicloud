@@ -55,6 +55,9 @@
   </div>
   <div class="nav-group">
     <span class="nav-group-label">Compte & sécurité</span>
+    <a class="nav-link" href="/identity" aria-current={isActive("/identity", true) ? "page" : undefined} onclick={onclose}>
+      <Icon name="users" /> Identité &amp; groupes
+    </a>
     <a class="nav-link" href="/account" aria-current={isActive("/account") ? "page" : undefined} onclick={onclose}>
       <Icon name="account" /> Mon compte
     </a>

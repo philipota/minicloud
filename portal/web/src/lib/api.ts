@@ -161,6 +161,61 @@ export interface ArchitectureData {
   edges: ArchEdge[];
 }
 
+export interface IdentityProviderInfo {
+  name: string;
+  issuer: string;
+  admin_group: string;
+  passkeys_url: string;
+  auth_methods: string[];
+}
+
+export interface IdentityDirectoryInfo {
+  provider: string;
+  configured: boolean;
+  url?: string;
+}
+
+export interface IdentityResponse {
+  provider: IdentityProviderInfo;
+  user: User;
+  role: "admin" | "viewer";
+  groups: string[];
+  directory: IdentityDirectoryInfo;
+}
+
+export interface DirectoryGroupRef {
+  id: number;
+  display_name: string;
+}
+
+export interface DirectoryMember {
+  id: string;
+  email?: string;
+  display_name: string;
+}
+
+export interface DirectoryUser {
+  id: string;
+  email?: string;
+  display_name: string;
+  first_name?: string;
+  last_name?: string;
+  groups: DirectoryGroupRef[];
+  is_admin: boolean;
+}
+
+export interface DirectoryGroup {
+  id: number;
+  display_name: string;
+  members: DirectoryMember[];
+  is_admin_group: boolean;
+}
+
+export interface DirectoryListResponse<T> {
+  items: T[];
+  total: number;
+}
+
 export interface APIErrorEnvelope {
   error?: {
     code?: string;

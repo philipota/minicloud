@@ -14,6 +14,11 @@ Portail mini-cloud en **Go** + **SvelteKit / TypeScript / Tailwind CSS** :
   `swagger-ui-dist 5.34.0` vendorisés localement (aucun CDN). Le jeton CSRF
   est injecté automatiquement dans `X-CSRF-Token` pour les essais « Try it
   out » d'administration.
+- **API GraphQL unifiée** : endpoint `POST /api/v1/graphql` (schéma
+  `graphql-go/graphql`) en complément de REST. Requêtes identité, annuaire,
+  services, santé, système, unités, logs et architecture ; mutation
+  `unitAction(unit, action, force)` avec les mêmes actions et contrôles
+  admin/CSRF que `POST /api/v1/units/{unit}/action`.
 - **Frontend SvelteKit** : SPA compilée statiquement (`adapter-static`,
   `ssr = false`), embarquée dans le binaire Go via `portal/web/build`.
   Aucun runtime Node en production ; Node 22/npm ne servent qu'au
@@ -34,6 +39,12 @@ Portail mini-cloud en **Go** + **SvelteKit / TypeScript / Tailwind CSS** :
 - **Architecture `/architecture`** : schéma SVG interactif (zoom/déplacement,
   sélection, inspecteur) et vue Archify multi-niveaux embarquée (Contexte,
   Blocs logiques, Déploiement détaillé, Flux SSO & passkeys).
+- **Identité & groupes `/identity`** : expose l'équivalent Entra ID
+  (Authelia : OIDC PKCE, passkeys, MFA, rôle, groupes) et l'équivalent AD
+  group (annuaire LLDAP : groupes, membres, utilisateurs) en lecture seule.
+  Les endpoints REST `/api/v1/identity`, `/api/v1/directory/users` et
+  `/api/v1/directory/groups` (admin-only pour l'annuaire) sont aussi exposés
+  dans GraphQL (`identity`, `directoryUsers`, `directoryGroups`).
 - **Compte `/account`** : identité, groupes/rôles, lien Passkeys & MFA,
   thème clair/sombre local, déconnexion et documentation API.
 - **API REST `/api/v1`** : `me`, `services` (lecture seule), `status`,
@@ -97,6 +108,7 @@ Les captures des pages du portail sont dans `docs/screenshots/` :
 - `portal-service-detail-logs.png`, `portal-service-detail-operations.png`,
   `portal-service-detail-viewer.png` ;
 - `portal-architecture.png`, `portal-account.png`, `portal-error.png` ;
+- `portal-identity.png` (page Identité & groupes : Authelia + LLDAP) ;
 - `portal-api-docs.png` (Swagger UI intégrée `/api/docs`) ;
 - `portal-mobile.png`, `portal-mobile-services.png`, `portal-light.png` ;
 - `portal-architecture-archify-{context,logical,deployment,sso}.png` pour les

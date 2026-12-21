@@ -129,6 +129,8 @@
       <div class="panel-header"><h2>API &amp; documentation</h2><span class="meta mono">/api/v1</span></div>
       <div class="panel-pad">
         <dl class="kv">
+          <dt>Identité &amp; groupes</dt>
+          <dd><a href="/identity">/identity</a> · Authelia + LLDAP</dd>
           <dt>Swagger UI</dt>
           <dd><a href="/api/docs">/api/docs</a> · généré par Huma</dd>
           <dt>OpenAPI</dt>
@@ -137,6 +139,8 @@
             <span aria-hidden="true"> · </span>
             <a href="/api/v1/openapi.yaml" target="_blank" rel="noopener noreferrer">YAML</a>
           </dd>
+          <dt>GraphQL</dt>
+          <dd><code class="mono text-xs">POST /api/v1/graphql</code> · actions REST + GraphQL</dd>
           <dt>Session</dt>
           <dd>Cookie HttpOnly · CSRF actif sur les mutations</dd>
           <dt>Portail</dt>

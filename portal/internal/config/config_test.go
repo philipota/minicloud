@@ -50,6 +50,43 @@ func TestLoadFromFiles(t *testing.T) {
 	}
 }
 
+func TestLoadLLDAPDirectoryConfig(t *testing.T) {
+	dir := t.TempDir()
+	lldapSecret := filepath.Join(dir, "lldap")
+	if err := os.WriteFile(lldapSecret, []byte("lldap-admin-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base := map[string]string{
+		"PORTAL_PUBLIC_URL":         "https://portal.example",
+		"PORTAL_OIDC_ISSUER":        "https://auth.example",
+		"PORTAL_OIDC_CLIENT_SECRET": "oidc-secret",
+		"PORTAL_SESSION_SECRET":     "session-secret-value-that-is-long-enough-1234",
+	}
+	env := map[string]string{
+		"PORTAL_LLDAP_UPSTREAM_URL":        "http://lldap:17170/",
+		"PORTAL_LLDAP_ADMIN_USER":          "admin",
+		"PORTAL_LLDAP_ADMIN_PASSWORD_FILE": lldapSecret,
+	}
+	for k, v := range base {
+		env[k] = v
+	}
+	cfg, err := Load(env)
+	if err != nil {
+		t.Fatalf("Load LLDAP: %v", err)
+	}
+	if cfg.LLDAPUpstreamURL != "http://lldap:17170" || cfg.LLDAPAdminUser != "admin" || cfg.LLDAPAdminPassword != "lldap-admin-secret" {
+		t.Fatalf("LLDAP config = %+v", cfg)
+	}
+	missing := map[string]string{}
+	for k, v := range base {
+		missing[k] = v
+	}
+	missing["PORTAL_LLDAP_UPSTREAM_URL"] = "http://lldap:17170"
+	if _, err := Load(missing); err == nil {
+		t.Fatal("LLDAP upstream without password file should fail")
+	}
+}
+
 func TestLoadRequiresIssuerAndSecrets(t *testing.T) {
 	if _, err := Load(map[string]string{"PORTAL_PUBLIC_URL": "https://portal.example"}); err == nil {
 		t.Fatal("expected error for missing issuer")

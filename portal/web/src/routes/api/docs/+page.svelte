@@ -112,6 +112,19 @@
   <div id="swagger-ui" class={`swagger-portal ${status === "ready" ? "" : "hidden"}`}></div>
 </section>
 
+<div class="alert alert-info mt-4">
+  <Icon name="code" />
+  <div>
+    <strong>API GraphQL unifiée</strong>
+    <p class="m-0 mt-0.5 text-sm">
+      Endpoint <code class="mono">POST /api/v1/graphql</code> : mêmes lectures (identité, annuaire, services, santé,
+      métriques, unités, logs, architecture) et même mutation d'action <code class="mono">unitAction</code>
+      (START / STOP / RESTART / RELOAD, <code class="mono">force</code>) que l'API REST, avec les mêmes contrôles
+      session OIDC, rôle admin et CSRF.
+    </p>
+  </div>
+</div>
+
 <p class="meta mt-3">
   Les cookies de session sont envoyés automatiquement en same-origin. Le jeton CSRF est injecté dans l'en-tête
   <code class="mono">X-CSRF-Token</code> pour les opérations d'administration (démarrer, arrêter, redémarrer, recharger).

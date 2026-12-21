@@ -653,14 +653,20 @@ Règles PostgreSQL :
   et frontière hôte ; le niveau blocs logiques regroupe les responsabilités.
 - **API REST + Huma** : `/api/v1/services` (lecture seule), `/api/v1/status`,
   `/api/v1/system`, `/api/v1/units`, actions/logs d'unités, `/api/v1/me`
-  (avec `passkeys_url`), `/api/v1/architecture`, documentés et validés avec
-  **Huma v2** (`humago` sur `http.ServeMux`). OpenAPI 3.1 généré en direct à
-  `/api/v1/openapi.json` et `/api/v1/openapi.yaml` ; Swagger UI intégrée au
+  (avec `passkeys_url`), `/api/v1/architecture`, `/api/v1/identity`,
+  `/api/v1/directory/users`, `/api/v1/directory/groups`, documentés et validés
+  avec **Huma v2** (`humago` sur `http.ServeMux`). OpenAPI 3.1 généré en direct
+  à `/api/v1/openapi.json` et `/api/v1/openapi.yaml` ; Swagger UI intégrée au
   portail à `/api/docs` avec assets `swagger-ui-dist 5.34.0` vendorisés
-  localement. Authentification par session OIDC Authelia, CSRF et contrôle
-  d'origine ; actions et logs réservés au groupe `admins`. La CSP stricte du
-  portail autorise `script-src 'self'` plus le hash SHA-256 du script inline
-  de fallback SvelteKit, calculé depuis `build/index.html`.
+  localement. Une **API GraphQL unifiée** complète REST sur
+  `POST /api/v1/graphql` (identité, annuaire, services, santé, système,
+  unités, logs, architecture et mutation `unitAction` mirrorant les actions
+  REST). La page `/identity` expose Authelia (équivalent Entra ID) et LLDAP
+  (équivalent AD/groupes) en lecture seule avec lien vers LLDAP UI pour
+  l'administration. Authentification par session OIDC Authelia, CSRF et
+  contrôle d'origine ; actions et logs réservés au groupe `admins`. La CSP
+  stricte du portail autorise `script-src 'self'` plus le hash SHA-256 du
+  script inline de fallback SvelteKit, calculé depuis `build/index.html`.
 - **SSO** : la session OIDC du portail crée le cookie Authelia partagé
   `.ar-philipot.fr` ; les liens « Ouvrir » pointent vers les URLs publiques
   des services (consentement OIDC implicite) pour éviter toute reconnexion

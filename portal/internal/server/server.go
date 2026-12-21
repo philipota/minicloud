@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/graphql-go/graphql"
 	"github.com/philipota/arp-homelab/portal/internal/agent"
 	"github.com/philipota/arp-homelab/portal/internal/catalog"
 	"github.com/philipota/arp-homelab/portal/internal/config"
@@ -28,19 +29,21 @@ const (
 )
 
 type Server struct {
-	cfg       config.Config
-	store     *catalog.Store
-	oidc      *oidcManager
-	sessions  *sessionStore
-	flows     *oidcStateStore
-	status    *statusProvider
-	agent     *agent.Client
-	logger    *slog.Logger
-	mux       *http.ServeMux
-	api       huma.API
-	indexHTML []byte
-	csp       string
-	errorTmpl *template.Template
+	cfg           config.Config
+	store         *catalog.Store
+	oidc          *oidcManager
+	sessions      *sessionStore
+	flows         *oidcStateStore
+	status        *statusProvider
+	agent         *agent.Client
+	directory     *directoryClient
+	logger        *slog.Logger
+	mux           *http.ServeMux
+	api           huma.API
+	graphqlSchema *graphql.Schema
+	indexHTML     []byte
+	csp           string
+	errorTmpl     *template.Template
 }
 
 func New(ctx context.Context, cfg config.Config) (*Server, error) {
@@ -69,6 +72,13 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	var directory *directoryClient
+	if strings.TrimSpace(cfg.LLDAPUpstreamURL) != "" {
+		directory, err = newDirectoryClient(cfg.LLDAPUpstreamURL, cfg.LLDAPAdminUser, cfg.LLDAPAdminPassword, cfg.CAFile)
+		if err != nil {
+			return nil, fmt.Errorf("annuaire LLDAP: %w", err)
+		}
+	}
 	s := &Server{
 		cfg:       cfg,
 		store:     store,
@@ -77,6 +87,7 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 		flows:     newOIDCStateStore(),
 		status:    statusProv,
 		agent:     agentClient,
+		directory: directory,
 		logger:    logger,
 		mux:       http.NewServeMux(),
 		indexHTML: indexHTML,
@@ -85,6 +96,9 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 	}
 	s.routes()
 	s.setupHuma()
+	if err := s.setupGraphQL(); err != nil {
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -99,6 +113,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /architecture/archify", s.handleArchifyArchitecture)
 	s.mux.HandleFunc("GET /architecture/archify/{view}", s.handleArchifyArchitecture)
 	s.mux.HandleFunc("POST /services/{id}/action", s.handleServiceActionForm)
+	s.mux.HandleFunc("POST /api/v1/graphql", s.handleGraphQL)
 
 	s.mux.HandleFunc("GET /", s.handleFrontend)
 	s.mux.HandleFunc("/", s.handleNotFound)

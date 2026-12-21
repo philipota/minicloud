@@ -9,28 +9,32 @@ import (
 )
 
 type Config struct {
-	ListenAddr           string
-	PublicURL            string
-	AllowedOrigins       []string
-	OIDCIssuer           string
-	OIDCClientID         string
-	OIDCClientSecretFile string
-	OIDCClientSecret     string
-	SessionSecretFile    string
-	SessionSecret        string
-	CookieSecure         bool
-	SessionTTL           time.Duration
-	SessionIdleTTL       time.Duration
-	AdminGroup           string
-	DataFile             string
-	SeedFile             string
-	CAFile               string
-	HealthcheckURL       string
-	StatusTimeout        time.Duration
-	StatusCacheTTL       time.Duration
-	AgentSocket          string
-	AgentTokenFile       string
-	AgentToken           string
+	ListenAddr             string
+	PublicURL              string
+	AllowedOrigins         []string
+	OIDCIssuer             string
+	OIDCClientID           string
+	OIDCClientSecretFile   string
+	OIDCClientSecret       string
+	SessionSecretFile      string
+	SessionSecret          string
+	CookieSecure           bool
+	SessionTTL             time.Duration
+	SessionIdleTTL         time.Duration
+	AdminGroup             string
+	DataFile               string
+	SeedFile               string
+	CAFile                 string
+	HealthcheckURL         string
+	StatusTimeout          time.Duration
+	StatusCacheTTL         time.Duration
+	AgentSocket            string
+	AgentTokenFile         string
+	AgentToken             string
+	LLDAPUpstreamURL       string
+	LLDAPAdminUser         string
+	LLDAPAdminPasswordFile string
+	LLDAPAdminPassword     string
 }
 
 func getenv(env map[string]string, key, fallback string) string {
@@ -92,19 +96,22 @@ func loadSecret(env map[string]string, valueKey, fileKey string) (string, error)
 
 func Load(env map[string]string) (Config, error) {
 	cfg := Config{
-		ListenAddr:           getenv(env, "PORTAL_LISTEN_ADDR", ":8080"),
-		PublicURL:            strings.TrimRight(getenv(env, "PORTAL_PUBLIC_URL", ""), "/"),
-		OIDCIssuer:           strings.TrimRight(getenv(env, "PORTAL_OIDC_ISSUER", ""), "/"),
-		OIDCClientID:         getenv(env, "PORTAL_OIDC_CLIENT_ID", "portal"),
-		OIDCClientSecretFile: getenv(env, "PORTAL_OIDC_CLIENT_SECRET_FILE", ""),
-		SessionSecretFile:    getenv(env, "PORTAL_SESSION_SECRET_FILE", ""),
-		AdminGroup:           getenv(env, "PORTAL_ADMIN_GROUP", "admins"),
-		DataFile:             getenv(env, "PORTAL_DATA_FILE", "/data/portal.json"),
-		SeedFile:             getenv(env, "PORTAL_SEED_FILE", ""),
-		CAFile:               getenv(env, "PORTAL_CA_FILE", ""),
-		HealthcheckURL:       getenv(env, "PORTAL_HEALTHCHECK_URL", "http://127.0.0.1:8080/healthz"),
-		AgentSocket:          getenv(env, "PORTAL_AGENT_SOCKET", ""),
-		AgentTokenFile:       getenv(env, "PORTAL_AGENT_TOKEN_FILE", ""),
+		ListenAddr:             getenv(env, "PORTAL_LISTEN_ADDR", ":8080"),
+		PublicURL:              strings.TrimRight(getenv(env, "PORTAL_PUBLIC_URL", ""), "/"),
+		OIDCIssuer:             strings.TrimRight(getenv(env, "PORTAL_OIDC_ISSUER", ""), "/"),
+		OIDCClientID:           getenv(env, "PORTAL_OIDC_CLIENT_ID", "portal"),
+		OIDCClientSecretFile:   getenv(env, "PORTAL_OIDC_CLIENT_SECRET_FILE", ""),
+		SessionSecretFile:      getenv(env, "PORTAL_SESSION_SECRET_FILE", ""),
+		AdminGroup:             getenv(env, "PORTAL_ADMIN_GROUP", "admins"),
+		DataFile:               getenv(env, "PORTAL_DATA_FILE", "/data/portal.json"),
+		SeedFile:               getenv(env, "PORTAL_SEED_FILE", ""),
+		CAFile:                 getenv(env, "PORTAL_CA_FILE", ""),
+		HealthcheckURL:         getenv(env, "PORTAL_HEALTHCHECK_URL", "http://127.0.0.1:8080/healthz"),
+		AgentSocket:            getenv(env, "PORTAL_AGENT_SOCKET", ""),
+		AgentTokenFile:         getenv(env, "PORTAL_AGENT_TOKEN_FILE", ""),
+		LLDAPUpstreamURL:       strings.TrimRight(getenv(env, "PORTAL_LLDAP_UPSTREAM_URL", ""), "/"),
+		LLDAPAdminUser:         getenv(env, "PORTAL_LLDAP_ADMIN_USER", "admin"),
+		LLDAPAdminPasswordFile: getenv(env, "PORTAL_LLDAP_ADMIN_PASSWORD_FILE", ""),
 	}
 
 	var err error
@@ -150,6 +157,14 @@ func Load(env map[string]string) (Config, error) {
 		}
 		if cfg.AgentToken, err = readSecretFile(cfg.AgentTokenFile); err != nil {
 			return cfg, fmt.Errorf("secret agent: %w", err)
+		}
+	}
+	if cfg.LLDAPUpstreamURL != "" {
+		if cfg.LLDAPAdminPasswordFile == "" {
+			return cfg, errors.New("PORTAL_LLDAP_ADMIN_PASSWORD_FILE requis avec PORTAL_LLDAP_UPSTREAM_URL")
+		}
+		if cfg.LLDAPAdminPassword, err = readSecretFile(cfg.LLDAPAdminPasswordFile); err != nil {
+			return cfg, fmt.Errorf("secret admin LLDAP: %w", err)
 		}
 	}
 

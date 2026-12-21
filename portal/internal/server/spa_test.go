@@ -13,7 +13,7 @@ func TestSPAServingAuthGuardCSPAndStaticAssets(t *testing.T) {
 	p := newTestPortal(t, []string{"admins"}, "alice")
 	anon := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
-	for _, path := range []string{"/", "/services", "/services/git", "/architecture", "/account"} {
+	for _, path := range []string{"/", "/services", "/services/git", "/architecture", "/account", "/identity"} {
 		res := mustDo(t, anon, "GET", p.ts.URL+path, nil, nil)
 		if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/auth/login" {
 			t.Fatalf("unauth %s = %d loc=%s", path, res.StatusCode, res.Header.Get("Location"))
@@ -55,7 +55,7 @@ func TestSPAServingAuthGuardCSPAndStaticAssets(t *testing.T) {
 	}
 	_ = res.Body.Close()
 
-	for _, path := range []string{"/services", "/services/git", "/architecture", "/account"} {
+	for _, path := range []string{"/services", "/services/git", "/architecture", "/account", "/identity"} {
 		res = mustDo(t, c, "GET", p.ts.URL+path, nil, nil)
 		body = readAll(t, res)
 		if res.StatusCode != http.StatusOK || !strings.Contains(body, `id="app"`) {
