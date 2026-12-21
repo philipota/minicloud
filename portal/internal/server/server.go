@@ -81,6 +81,7 @@ func (s *Server) routes() {
 
 	s.mux.HandleFunc("GET /{$}", s.handleDashboard)
 	s.mux.HandleFunc("GET /architecture", s.handleArchitecturePage)
+	s.mux.HandleFunc("GET /architecture/archify", s.handleArchifyArchitecture)
 	s.mux.HandleFunc("GET /services/{id}", s.handleServiceDetailPage)
 	s.mux.HandleFunc("POST /services/{id}/action", s.handleServiceActionForm)
 

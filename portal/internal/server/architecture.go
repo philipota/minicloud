@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"github.com/philipota/arp-homelab/portal/internal/catalog"
+	assets "github.com/philipota/arp-homelab/portal/web"
 )
 
 type ArchLayer struct {
@@ -92,40 +93,41 @@ func buildArchitecture() ArchitectureData {
 	}
 	specs := []archNodeSpec{
 		// Accès
-		{ID: "users", Label: "Navigateurs", Subtitle: "Utilisateurs & administrateurs", Layer: "acces", Role: "Accès HTTPS public et interne. Les interfaces web passent par Caddy ; l'authentification et le MFA sont délégués à Authelia (OIDC)."},
-		{ID: "mqtt", Label: "Clients MQTT", Subtitle: "MQTT5 · TLS 8883 / WSS 8884", Layer: "acces", Role: "Clients applicatifs et pub/sub. Connexion TLS directe à Artemis via les ports 8883/8884 ouverts au LAN/VPN par firewalld."},
+		{ID: "users", Label: "Navigateurs", Subtitle: "Passkeys · MFA · SSO", Layer: "acces", Role: "Accès HTTPS public et interne. Une seule session Authelia (passkey ou mot de passe + TOTP) est partagée via le cookie .ar-philipot.fr ; le portail ouvre ensuite les applications sans reconnexion."},
+		{ID: "mqtt", Label: "Clients MQTT", Subtitle: "MQTT5 · TLS 8883 / WSS 8884", Layer: "acces", Role: "Clients applicatifs et pub/sub. Connexion TLS directe à Artemis via les ports 8883/8884 ouverts au LAN/VPN par firewalld, JWT OIDC Authelia ou compte local de secours."},
 		// Edge & réseau
 		{ID: "caddy", Label: "Caddy", Subtitle: "Edge TLS · Let's Encrypt / step-ca", Layer: "edge", Unit: "caddy.service", Role: "Point d'entrée web : certificats Let's Encrypt (public) et step-ca (interne), reverse proxy HTTPS, forward_auth Authelia, CSP/HSTS et logs CrowdSec."},
-		{ID: "internal_tls", Label: "internal-tls", Subtitle: "Terminateur TLS interne step-ca", Layer: "edge", Unit: "internal-tls.service", Role: "Terminaison HTTPS des applications HTTP sur homelab-net (Forgejo, Vaultwarden, Gotify, Sync-in, Portail, etc.) avec certificats step-ca."},
-		{ID: "dns", Label: "Technitium DNS", Subtitle: "Résolution *.home.lab", Layer: "edge", ServiceID: "dns", Unit: "technitium.service", Role: "Serveur DNS interne du homelab : résolution des domaines *.home.lab et zones locales."},
+		{ID: "internal_tls", Label: "internal-tls", Subtitle: "Terminateur TLS interne step-ca", Layer: "edge", Unit: "internal-tls.service", Role: "Terminaison HTTPS des applications HTTP sur homelab-net avec certificats step-ca ; sert aussi auth.ar-philipot.fr aux conteneurs et relaie les routes LLDAP/Artemis vers les proxys SSO du portail."},
+		{ID: "dns", Label: "Technitium DNS", Subtitle: "Résolution *.home.lab · OIDC", Layer: "edge", ServiceID: "dns", Unit: "technitium.service", Role: "Serveur DNS interne du homelab : résolution des domaines *.home.lab et zones locales, UI OIDC Authelia."},
 		// Identité & PKI
-		{ID: "auth", Label: "Authelia", Subtitle: "OIDC · MFA · forward_auth", Layer: "identity", ServiceID: "auth", Unit: "authelia.service", Role: "Fournisseur OIDC unique, portail d'authentification, MFA et forward_auth pour les applications sans OIDC natif. Sessions et facteurs dans PostgreSQL."},
-		{ID: "directory", Label: "LLDAP", Subtitle: "Annuaire LDAP / LDAPS", Layer: "identity", ServiceID: "directory", Unit: "lldap.service", Role: "Annuaire des utilisateurs et groupes (dont le groupe admins). Authelia s'y connecte en LDAPS ; le portail et les applications consomment les groupes via l'ID token."},
+		{ID: "auth", Label: "Authelia", Subtitle: "OIDC · Passkeys · forward_auth", Layer: "identity", ServiceID: "auth", Unit: "authelia.service", Role: "Fournisseur OIDC unique, portail d'authentification, passkeys/WebAuthn (login sans mot de passe, UV = two factors), MFA TOTP, consentement OIDC implicite et forward_auth. Gestion des passkeys dans /settings/two-factor-authentication."},
+		{ID: "directory", Label: "LLDAP", Subtitle: "Annuaire LDAP / LDAPS", Layer: "identity", ServiceID: "directory", Unit: "lldap.service", Role: "Annuaire des utilisateurs et groupes (dont admins). Authelia s'y connecte en LDAPS ; la console lldap-ui passe par le proxy SSO du portail (port 17171) qui ouvre une session admin LLDAP sans login local."},
 		{ID: "ca", Label: "step-ca", Subtitle: "PKI interne · ACME", Layer: "identity", Unit: "step-ca.service", Role: "Autorité de certification interne et ACME : certificats TLS pour Caddy interne, internal-tls, PostgreSQL, Silo et les services directs."},
 		// Applications
-		{ID: "portal", Label: "Portail ARP Cloud", Subtitle: "Go SSR + API REST + OIDC", Layer: "apps", Unit: "portal.service", Role: "Portail mini-cloud en Go : pages SSR, API REST JSON, OIDC natif Authelia, catalogue en lecture seule, métriques système, opérations systemd via portal-agent."},
-		{ID: "git", Label: "Git & CI", Subtitle: "Forgejo", Layer: "apps", ServiceID: "git", Unit: "forgejo.service", Role: "Dépôts Git, revues et intégration continue. Données dans PostgreSQL et stockage applicatif dédié."},
-		{ID: "passwords", Label: "Mots de passe", Subtitle: "Vaultwarden", Layer: "apps", ServiceID: "passwords", Unit: "vaultwarden.service", Role: "Coffre-fort de mots de passe et secrets personnels, données dans PostgreSQL."},
-		{ID: "files", Label: "Fichiers", Subtitle: "Sync-in", Layer: "apps", ServiceID: "files", Unit: "sync-in.service", Role: "Synchronisation et partage de fichiers, données dans PostgreSQL et volume dédié."},
-		{ID: "notify", Label: "Notifications", Subtitle: "Gotify", Layer: "apps", ServiceID: "notify", Unit: "gotify.service", Role: "Notifications push et alertes des services, notamment les échecs d'unités systemd."},
-		{ID: "broker", Label: "Messagerie", Subtitle: "ActiveMQ Artemis · MQTT5", Layer: "apps", ServiceID: "broker", Unit: "artemis.service", Role: "Broker MQTT5/QoS2 sur TLS 8883 et WSS 8884. Authentification MQTT par JWT OIDC Authelia ou compte local de secours."},
+		{ID: "portal", Label: "Portail ARP Cloud", Subtitle: "Go SSR/REST · proxys SSO", Layer: "apps", Unit: "portal.service", Role: "Portail mini-cloud en Go : pages SSR, API REST JSON, OIDC PKCE Authelia, catalogue lecture seule, métriques, opérations via portal-agent. Expose le lien Passkeys & MFA et les proxys SSO internes LLDAP (17171) et Artemis/Hawtio (17172)."},
+		{ID: "git", Label: "Git & CI", Subtitle: "Forgejo · headers SSO", Layer: "apps", ServiceID: "git", Unit: "forgejo.service", Role: "Dépôts Git, revues et intégration continue. SSO web par forward_auth et en-têtes Remote-User/Remote-Email/Remote-Name, données dans PostgreSQL."},
+		{ID: "passwords", Label: "Mots de passe", Subtitle: "Vaultwarden · OIDC", Layer: "apps", ServiceID: "passwords", Unit: "vaultwarden.service", Role: "Coffre-fort de mots de passe et secrets personnels, OIDC Authelia, données dans PostgreSQL."},
+		{ID: "files", Label: "Fichiers", Subtitle: "Sync-in · OIDC", Layer: "apps", ServiceID: "files", Unit: "sync-in.service", Role: "Synchronisation et partage de fichiers, OIDC Authelia, données dans PostgreSQL et volume dédié."},
+		{ID: "notify", Label: "Notifications", Subtitle: "Gotify · OIDC", Layer: "apps", ServiceID: "notify", Unit: "gotify.service", Role: "Notifications push et alertes des services, OIDC Authelia, notamment les échecs d'unités systemd."},
+		{ID: "broker", Label: "Messagerie", Subtitle: "ActiveMQ Artemis · MQTT5", Layer: "apps", ServiceID: "broker", Unit: "artemis.service", Role: "Broker MQTT5/QoS2 sur TLS 8883 et WSS 8884. OIDCLoginModule MQTT et comptes locaux conservés ; console Hawtio protégée par Authelia et proxy SSO 17172 avec vrai login JAAS admin."},
 		{ID: "vpn", Label: "VPN", Subtitle: "wg-easy · WireGuard", Layer: "apps", ServiceID: "vpn", Unit: "wg-easy.service", Role: "Accès distant WireGuard et gestion des clients (interface OIDC Authelia)."},
-		{ID: "security", Label: "Sécurité", Subtitle: "CrowdSec", Layer: "apps", ServiceID: "security", Unit: "crowdsec.service", Role: "Détection d'intrusion à partir des logs Caddy et décisions de sécurité ; console interne protégée par Authelia."},
+		{ID: "security", Label: "Sécurité", Subtitle: "CrowdSec · API admin", Layer: "apps", ServiceID: "security", Unit: "crowdsec.service", Role: "Détection d'intrusion à partir des logs Caddy et décisions de sécurité ; API exposée derrière Authelia admins + MFA, sans UI web dédiée."},
+		{ID: "quadletman", Label: "Quadletman", Subtitle: "UI conteneurs · SSO", Layer: "apps", ServiceID: "containers", Role: "Gestion des applications externes et compartiments quadletman ; service hôte exposé derrière Authelia admins + MFA."},
 		// Données & hôte
 		{ID: "postgres", Label: "PostgreSQL 18", Subtitle: "Bases applicatives · TLS", Layer: "data", Unit: "postgres.service", Role: "Base de données relationnelle unique : Authelia, Forgejo, Vaultwarden, Sync-in, Gotify, secrets machines. TLS obligatoire (hostssl, verify-full)."},
-		{ID: "storage", Label: "Silo S3", Subtitle: "Stockage objet · console + API S3", Layer: "data", ServiceID: "storage", Unit: "silo.service", Role: "Stockage objet compatible S3/MinIO : buckets et clés par application, console OIDC admin, APIs s3.home.lab et s3.ar-philipot.fr, cible de sauvegarde restic."},
+		{ID: "storage", Label: "Silo S3", Subtitle: "Stockage objet · console OIDC", Layer: "data", ServiceID: "storage", Unit: "silo.service", Role: "Stockage objet compatible S3/MinIO : buckets et clés par application, console OIDC admins, APIs s3.home.lab et s3.ar-philipot.fr, cible de sauvegarde restic."},
 		{ID: "secrets", Label: "Secrets machines", Subtitle: "vaultwarden-secrets-api", Layer: "data", ServiceID: "secrets", Unit: "vaultwarden-secrets-api.service", Role: "API de secrets à scope par application, adossée à Vaultwarden."},
 		{ID: "portal_agent", Label: "portal-agent", Subtitle: "Socket Unix · allowlist systemd", Layer: "data", Unit: "arp-homelab-portal-agent.service", Role: "Agent hôte du portail : socket Unix protégé par jeton, allowlist d'unités, actions start/stop/restart/reload, logs journalctl --user et métriques /proc."},
 		{ID: "systemd", Label: "systemd --user", Subtitle: "Quadlets · Podman rootless", Layer: "data", Role: "Runtime hôte : services systemd utilisateur, conteneurs Podman rootless, healthchecks, auto-update et redémarrages."},
 		{ID: "backup", Label: "Sauvegardes", Subtitle: "restic · pg_dumpall · pCloud", Layer: "data", Role: "Sauvegardes chiffrées des données et configurations, dump PostgreSQL, rétention et copie offsite via rclone crypt vers pCloud."},
 	}
 	edges := []archEdgeSpec{
-		{"users", "caddy", "HTTPS · OIDC / MFA", "https"},
+		{"users", "caddy", "HTTPS · SSO passkeys/MFA", "https"},
 		{"mqtt", "broker", "MQTT5 TLS 8883 · WSS 8884", "mqtt"},
 		{"caddy", "internal_tls", "HTTPS interne step-ca", "https"},
 		{"caddy", "storage", "HTTPS natif step-ca (Silo)", "https"},
-		{"caddy", "auth", "forward_auth / OIDC", "auth"},
-		{"internal_tls", "portal", "HTTP portail", "https"},
+		{"caddy", "auth", "forward_auth · auth publique", "auth"},
+		{"internal_tls", "portal", "HTTP portail + proxys SSO", "https"},
 		{"internal_tls", "git", "HTTP Forgejo", "https"},
 		{"internal_tls", "passwords", "HTTP Vaultwarden", "https"},
 		{"internal_tls", "files", "HTTP Sync-in", "https"},
@@ -133,14 +135,20 @@ func buildArchitecture() ArchitectureData {
 		{"internal_tls", "vpn", "HTTP wg-easy", "https"},
 		{"internal_tls", "security", "HTTP CrowdSec", "https"},
 		{"internal_tls", "secrets", "HTTP secrets API", "https"},
-		{"portal", "auth", "OIDC + PKCE", "auth"},
-		{"git", "auth", "OIDC / forward_auth", "auth"},
+		{"internal_tls", "quadletman", "HTTP quadletman", "https"},
+		{"portal", "auth", "OIDC PKCE + passkeys", "auth"},
+		{"portal", "directory", "proxy SSO LLDAP · 17171", "auth"},
+		{"portal", "broker", "proxy SSO Hawtio · 17172", "auth"},
+		{"git", "auth", "forward_auth · headers SSO", "auth"},
 		{"passwords", "auth", "OIDC", "auth"},
 		{"files", "auth", "OIDC", "auth"},
 		{"notify", "auth", "OIDC", "auth"},
 		{"vpn", "auth", "OIDC", "auth"},
+		{"dns", "auth", "OIDC", "auth"},
+		{"storage", "auth", "OIDC admins", "auth"},
 		{"broker", "auth", "OIDC JWT MQTT", "auth"},
 		{"security", "auth", "forward_auth", "auth"},
+		{"quadletman", "auth", "forward_auth", "auth"},
 		{"portal", "portal_agent", "socket Unix + jeton", "ops"},
 		{"portal_agent", "systemd", "systemctl/journalctl --user", "ops"},
 		{"systemd", "backup", "timer 02:30", "ops"},
@@ -320,4 +328,24 @@ func (s *Server) handleArchitecturePage(w http.ResponseWriter, r *http.Request) 
 	data.AgentEnabled = agentOK || s.agent.Enabled()
 	data.Architecture = arch
 	s.renderPage(w, http.StatusOK, "architecture.html", data)
+}
+
+func (s *Server) handleArchifyArchitecture(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.currentSession(r); !ok {
+		s.redirect(w, r, http.StatusSeeOther, "/auth/login")
+		return
+	}
+	raw, err := assets.FS.ReadFile("static/architecture-archify.html")
+	if err != nil {
+		s.renderErrorPage(w, r, http.StatusNotFound, "Vue Archify indisponible", "Le diagramme Archify n'est pas embarqué dans cette image du portail.")
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	// L'artefact Archify est autonome (viewer + SVG + JS inline) et ne charge
+	// aucune ressource distante : CSP dédiée tout en restant same-origin.
+	w.Header().Set("Content-Security-Policy", "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self'")
+	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(raw)
 }

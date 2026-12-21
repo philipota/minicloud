@@ -639,7 +639,12 @@ Règles PostgreSQL :
 - **Page `/architecture`** : schéma SVG global interactif généré côté serveur
   (accès, edge, identité/PKI, applications, données/hôte), zoom/déplacement,
   sélection d'un composant et détail de son rôle/URLs/état, mise en surbrillance
-  des flux liés. JS local sans dépendance externe.
+  des flux liés. JS local sans dépendance externe. La page embarque aussi la
+  vue **Archify** complète (`/architecture/archify`, iframe same-origin + lien
+  plein écran) : source typée `docs/archify/arp-homelab.architecture.json`,
+  artefact autonome `portal/web/static/architecture-archify.html`, couvrant
+  SSO, passkeys/WebAuthn, proxys LLDAP 17171 et Artemis 17172, flux OIDC/TLS
+  et frontière hôte.
 - **API REST** : `/api/v1/services` (lecture seule), `/api/v1/status`,
   `/api/v1/system`, `/api/v1/units`, actions/logs d'unités, `/api/v1/me`,
   OpenAPI statique. Authentification par session OIDC Authelia, CSRF et

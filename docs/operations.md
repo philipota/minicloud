@@ -218,7 +218,10 @@ client. Les domaines publics `ar-philipot.fr` utilisent Let's Encrypt.
   HTTP, état systemd, métriques système CPU/RAM/swap/partitions), détail d'un
   service, actions avec confirmation, et page `/architecture` (schéma SVG
   interactif de tout le système : zoom/pan, sélection des composants, détail
-  rôle/URLs/état et flux liés). Le catalogue n'est plus modifiable via
+  rôle/URLs/état et flux liés, plus la vue Archify interactive complète
+  `/architecture/archify` embarquée depuis
+  `docs/archify/arp-homelab.architecture.json` et
+  `portal/web/static/architecture-archify.html`). Le catalogue n'est plus modifiable via
   l'interface ; il est alimenté par `config/portal/catalog.json.tpl` puis
   persisté dans `portal.json`, et fusionné au démarrage pour propager les URLs
   publiques SSO et les nouveaux services sans écraser les données existantes.

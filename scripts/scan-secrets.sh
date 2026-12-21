@@ -22,6 +22,8 @@ EXCLUDES=(
   --exclude-dir=.venv
   --exclude-dir=docs
   --exclude='*.pyc'
+  # Viewer Archify généré (JS/SVG inline, faux positifs sur des noms de variables/API).
+  --exclude='architecture-archify.html'
 )
 
 found=0

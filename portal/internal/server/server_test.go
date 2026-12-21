@@ -683,7 +683,9 @@ func TestArchitecturePageInteractiveDiagram(t *testing.T) {
 	for _, needle := range []string{
 		`data-architecture`, `id="architecture-svg"`, `id="arch-viewport"`, `data-arch-zoom="in"`,
 		`data-node-id="caddy"`, `data-node-id="portal"`, `data-node-id="portal_agent"`, `data-node-id="storage"`,
-		`data-edge-from="portal"`, `data-edge-to="portal_agent"`, `data-edge-from="users"`, `data-edge-to="caddy"`,
+		`data-node-id="quadletman"`, `data-edge-from="portal"`, `data-edge-to="portal_agent"`,
+		`data-edge-from="users"`, `data-edge-to="caddy"`, `data-edge-from="portal"`, `data-edge-to="broker"`,
+		`href="/architecture/archify"`, `Vue Archify`,
 		"Portail ARP Cloud", "Silo S3", "Caddy", "Authelia", "step-ca", "PostgreSQL 18", "systemd --user",
 		`href="/architecture"`, `data-service-exists="true"`,
 	} {
@@ -691,8 +693,31 @@ func TestArchitecturePageInteractiveDiagram(t *testing.T) {
 			t.Fatalf("architecture missing %q", needle)
 		}
 	}
+	if !strings.Contains(body, `src="/architecture/archify"`) {
+		t.Fatal("architecture missing embedded Archify iframe")
+	}
 	if !strings.Contains(body, `data-node-id="git"`) || !strings.Contains(body, `data-unit-label="Actif"`) {
 		t.Fatal("architecture should include git node unit status")
+	}
+	_ = res.Body.Close()
+
+	// Standalone Archify view is authenticated and same-origin frameable.
+	anon := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res = mustDo(t, anon, "GET", p.ts.URL+"/architecture/archify", nil, nil)
+	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/auth/login" {
+		t.Fatalf("unauthenticated archify = %d loc=%s", res.StatusCode, res.Header.Get("Location"))
+	}
+	_ = res.Body.Close()
+	res = mustDo(t, c, "GET", p.ts.URL+"/architecture/archify", nil, nil)
+	archifyBody := readAll(t, res)
+	if res.StatusCode != http.StatusOK || !strings.Contains(archifyBody, "arp-homelab") || !strings.Contains(archifyBody, "Archify") {
+		t.Fatalf("archify view status=%d", res.StatusCode)
+	}
+	if res.Header.Get("X-Frame-Options") != "SAMEORIGIN" {
+		t.Fatalf("archify X-Frame-Options = %q", res.Header.Get("X-Frame-Options"))
+	}
+	if !strings.Contains(res.Header.Get("Content-Security-Policy"), "'unsafe-inline'") {
+		t.Fatalf("archify CSP missing inline allowance: %q", res.Header.Get("Content-Security-Policy"))
 	}
 	_ = res.Body.Close()
 }
