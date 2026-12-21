@@ -1,0 +1,120 @@
+package rbac
+
+import "github.com/philipota/arp-homelab/cloud/internal/domain"
+
+type Action string
+
+const (
+	ActionResourcesRead           Action = "resources/read"
+	ActionResourcesWrite          Action = "resources/write"
+	ActionResourcesDelete         Action = "resources/delete"
+	ActionResourcesAction         Action = "resources/action"
+	ActionSecretsReveal           Action = "secrets/reveal"
+	ActionLocksManage             Action = "locks/manage"
+	ActionRBACManage              Action = "rbac/manage"
+	ActionAuditRead               Action = "audit/read"
+	ActionProjectsManage          Action = "projects/manage"
+	ActionServicePrincipalsManage Action = "serviceprincipals/manage"
+	ActionQuotasRead              Action = "quotas/read"
+	ActionSettingsRead            Action = "settings/read"
+	ActionSettingsManage          Action = "settings/manage"
+	ActionProvidersManage         Action = "providers/manage"
+	ActionBackupsManage           Action = "backups/manage"
+)
+
+var AllActions = []Action{
+	ActionResourcesRead, ActionResourcesWrite, ActionResourcesDelete, ActionResourcesAction,
+	ActionSecretsReveal, ActionLocksManage, ActionRBACManage, ActionAuditRead, ActionProjectsManage,
+	ActionServicePrincipalsManage, ActionQuotasRead, ActionSettingsRead, ActionSettingsManage,
+	ActionProvidersManage, ActionBackupsManage,
+}
+
+var BuiltInRoles = map[string][]Action{
+	"owner":       AllActions,
+	"contributor": {ActionResourcesRead, ActionResourcesWrite, ActionResourcesDelete, ActionResourcesAction, ActionSecretsReveal, ActionLocksManage, ActionAuditRead, ActionQuotasRead, ActionSettingsRead},
+	"operator":    {ActionResourcesRead, ActionResourcesAction, ActionQuotasRead, ActionSettingsRead, ActionBackupsManage},
+	"reader":      {ActionResourcesRead, ActionQuotasRead, ActionSettingsRead, ActionAuditRead},
+}
+
+type Scope struct {
+	Type             domain.ScopeType
+	TenantUID        string
+	ProjectUID       string
+	ResourceGroupUID string
+	ResourceUID      string
+}
+
+func PermissionForAction(action Action) bool {
+	for _, a := range AllActions {
+		if a == action {
+			return true
+		}
+	}
+	return false
+}
+func ValidRole(role string) bool { _, ok := BuiltInRoles[role]; return ok }
+
+func hasPermission(role string, action Action) bool {
+	for _, a := range BuiltInRoles[role] {
+		if a == action {
+			return true
+		}
+	}
+	return false
+}
+
+func InheritedScopes(target Scope) []Scope {
+	out := []Scope{target}
+	switch target.Type {
+	case domain.ScopeResource:
+		out = append(out, Scope{Type: domain.ScopeResourceGroup, TenantUID: target.TenantUID, ProjectUID: target.ProjectUID, ResourceGroupUID: target.ResourceGroupUID})
+		fallthrough
+	case domain.ScopeResourceGroup:
+		out = append(out, Scope{Type: domain.ScopeProject, TenantUID: target.TenantUID, ProjectUID: target.ProjectUID})
+		fallthrough
+	case domain.ScopeProject:
+		out = append(out, Scope{Type: domain.ScopeTenant, TenantUID: target.TenantUID})
+	}
+	return out
+}
+
+func scopeMatches(assignment domain.RoleAssignment, scope Scope) bool {
+	if assignment.ScopeType != string(scope.Type) {
+		return false
+	}
+	switch scope.Type {
+	case domain.ScopeTenant:
+		return assignment.ScopeUID == scope.TenantUID
+	case domain.ScopeProject:
+		return assignment.ScopeUID == scope.ProjectUID && (assignment.TenantUID == "" || assignment.TenantUID == scope.TenantUID)
+	case domain.ScopeResourceGroup:
+		return assignment.ScopeUID == scope.ResourceGroupUID
+	case domain.ScopeResource:
+		return assignment.ScopeUID == scope.ResourceUID
+	}
+	return false
+}
+
+func Authorize(assignments []domain.RoleAssignment, groups []string, action Action, target Scope) bool {
+	scopes := InheritedScopes(target)
+	groupSet := map[string]bool{}
+	for _, g := range groups {
+		groupSet[g] = true
+	}
+	for _, a := range assignments {
+		if a.PrincipalUID == "" {
+			continue
+		}
+		// PrincipalUID is matched by caller; group assignments use a group name.
+		_ = groupSet
+		if !hasPermission(a.Role, action) {
+			continue
+		}
+		for _, s := range scopes {
+			if scopeMatches(a, s) {
+				return true
+			}
+		}
+	}
+	return false
+}
