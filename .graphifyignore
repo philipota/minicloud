@@ -1,6 +1,9 @@
 # Artefacts générés / vendorisés exclus du graphe de code
 portal/web/static/architecture-archify*.html
 portal/web/static/pico.min.css
+portal/web/node_modules/
+portal/web/.svelte-kit/
+portal/web/build/
 docs/screenshots/
 docs/archify/*.html
 graphify-out/cache/

@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --portal-bg: #0b1220;
+  --portal-surface: #111a2e;
+  --portal-surface-raised: #16233d;
+  --portal-border: #26364f;
+  --portal-text: #f1f5f9;
+  --portal-muted: #94a3b8;
+  --portal-accent: #38bdf8;
+  --portal-focus: #7dd3fc;
+  --portal-ok: #34d399;
+  --portal-warn: #fbbf24;
+  --portal-danger: #fb7185;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --portal-bg: #f3f6f5;
+  --portal-surface: #ffffff;
+  --portal-surface-raised: #edf2f1;
+  --portal-border: #d3dcd8;
+  --portal-text: #16211d;
+  --portal-muted: #56635d;
+  --portal-accent: #0b5d52;
+  --portal-focus: #0b63ce;
+  --portal-ok: #176b45;
+  --portal-warn: #8a5300;
+  --portal-danger: #b42318;
+}
+
+html,
+body {
+  min-height: 100%;
+  background: var(--portal-bg);
+  color: var(--portal-text);
+}
+
+body {
+  margin: 0;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-feature-settings: "tnum";
+}
+
+a {
+  color: var(--portal-accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--portal-focus);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

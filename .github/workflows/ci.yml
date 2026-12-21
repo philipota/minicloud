@@ -25,6 +25,11 @@ jobs:
           go-version-file: portal/go.mod
           cache: true
           cache-dependency-path: portal/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: portal/web/package-lock.json
       - uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
         with:
           install-only: true

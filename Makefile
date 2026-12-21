@@ -1,9 +1,11 @@
 PYTHON ?= python3
 GRAPHIFY ?= graphify
 PREK ?= prek
+NPM ?= npm
+WEB_DIR ?= portal/web
 SHELL := /bin/bash
 
-.PHONY: help check ci scan test validate render secrets-init deploy-dry-run install update check-updates status doctor logs backup restore check-health silo-init graphify graphify-update hooks prek-run
+.PHONY: help check ci scan test validate render secrets-init deploy-dry-run install update check-updates status doctor logs backup restore check-health silo-init graphify graphify-update hooks prek-run web-install web-check web-test web-build
 
 help:
 	@echo "arp-homelab — commandes :"
@@ -27,6 +29,10 @@ help:
 	@echo "  make silo-init      crée la politique IAM Silo admins (idempotent)"
 	@echo "  make graphify       construit le graphe de code Graphify (graphify-out/)"
 	@echo "  make graphify-update met à jour le graphe de code (AST-only, sans LLM)"
+	@echo "  make web-install    installe les dépendances SvelteKit (npm ci)"
+	@echo "  make web-check      vérifie les types Svelte/TypeScript"
+	@echo "  make web-test       lance les tests frontend Vitest"
+	@echo "  make web-build      construit le SPA SvelteKit dans portal/web/build"
 
 check: scan test validate
 
@@ -62,6 +68,18 @@ graphify:
 
 graphify-update:
 	$(GRAPHIFY) update .
+
+web-install:
+	cd $(WEB_DIR) && $(NPM) ci --no-audit --no-fund
+
+web-check:
+	cd $(WEB_DIR) && $(NPM) run check
+
+web-test:
+	cd $(WEB_DIR) && $(NPM) test
+
+web-build:
+	cd $(WEB_DIR) && $(NPM) run build
 
 validate:
 	$(PYTHON) scripts/validate.py

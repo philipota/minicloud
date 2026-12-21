@@ -22,6 +22,14 @@ python3 -m compileall -q scripts tests
 echo "== scan anti-secrets =="
 ./scripts/scan-secrets.sh .
 
+echo "== frontend SvelteKit =="
+if command -v npm >/dev/null 2>&1; then
+  (cd portal/web && npm ci --no-audit --no-fund >/dev/null && npm run check && npm test && npm run build)
+else
+  echo "ERREUR: npm absent (Node 22 requis pour le frontend SvelteKit)" >&2
+  exit 1
+fi
+
 echo "== tests portail Go =="
 if command -v go >/dev/null 2>&1; then
   (cd portal && go test ./...)

@@ -18,6 +18,10 @@ dist/
 portal/portal
 portal/portal-agent.sock
 portal/coverage.out
+portal/web/node_modules/
+portal/web/.svelte-kit/
+portal/web/build/*
+!portal/web/build/.gitkeep
 graphify-out/cache/
 graphify-out/.graphify_*
 graphify-out/manifest.json

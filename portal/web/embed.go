@@ -2,7 +2,8 @@ package web
 
 import "embed"
 
-// FS contains the server-rendered HTML templates and the vendored static assets.
+// FS contains the built SvelteKit SPA assets, plus legacy templates/static
+// while the server migration is in progress.
 //
-//go:embed templates/*.html static/*
+//go:embed all:build templates/*.html static/*
 var FS embed.FS

@@ -20,6 +20,9 @@ EXCLUDES=(
   --exclude-dir=.git
   --exclude-dir=__pycache__
   --exclude-dir=.venv
+  --exclude-dir=node_modules
+  --exclude-dir=.svelte-kit
+  --exclude-dir=build
   --exclude-dir=docs
   --exclude='*.pyc'
   # Viewers Archify générés (JS/SVG inline, faux positifs sur des noms de variables/API).
