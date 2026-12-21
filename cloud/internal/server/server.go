@@ -167,6 +167,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PUT /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks/{name}", s.auth(s.handleLockPut))
 	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks/{name}", s.auth(s.handleLockDelete))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/secrets/{secret}/reveal", s.auth(s.handleSecretReveal))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/secrets/{secret}/rotate", s.auth(s.handleSecretRotate))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/actions/{action}", s.auth(s.handleResourceAction))
 	s.mux.HandleFunc("POST /api/v1/operations/{id}/run", s.auth(s.handleOperationRun))
 }
 func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {

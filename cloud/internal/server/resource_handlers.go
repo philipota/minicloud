@@ -253,3 +253,57 @@ func (s *Server) handleSecretReveal(w http.ResponseWriter, r *http.Request) {
 	s.record(r, p, ten.UID, proj.UID, "secrets.reveal", res.UID, "resource", "Succeeded", map[string]any{"secret": r.PathValue("secret")})
 	writeJSON(w, 200, map[string]any{"name": r.PathValue("secret"), "value": string(plain)})
 }
+
+func (s *Server) handleResourceAction(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, proj, rg, ok := s.resolveOrg(w, r, p)
+	if !ok {
+		return
+	}
+	res, ok := s.getResourceForRequest(w, r, p, ten, proj, rg)
+	if !ok {
+		return
+	}
+	if s.forbid(w, p, rbac.ActionResourcesAction, s.resourceScope(r, ten, proj, rg, res.UID)) {
+		return
+	}
+	op, err := s.deps.Resources.Action(r.Context(), p.UID, res, r.PathValue("action"), r.Header.Get("Idempotency-Key"))
+	if errors.Is(err, resources.ErrLocked) {
+		writeErr(w, 409, "locked", "ressource verrouillée", nil)
+		return
+	}
+	if err != nil {
+		writeErr(w, 422, "validation_error", err.Error(), nil)
+		return
+	}
+	writeJSON(w, 200, op)
+}
+
+func (s *Server) handleSecretRotate(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, proj, rg, ok := s.resolveOrg(w, r, p)
+	if !ok {
+		return
+	}
+	res, ok := s.getResourceForRequest(w, r, p, ten, proj, rg)
+	if !ok {
+		return
+	}
+	if s.forbid(w, p, rbac.ActionResourcesAction, s.resourceScope(r, ten, proj, rg, res.UID)) {
+		return
+	}
+	if _, exists := res.SecretRefs[r.PathValue("secret")]; !exists {
+		writeErr(w, 404, "not_found", "secret introuvable", nil)
+		return
+	}
+	op, err := s.deps.Resources.Action(r.Context(), p.UID, res, "rotate-secret", r.Header.Get("Idempotency-Key"))
+	if errors.Is(err, resources.ErrLocked) {
+		writeErr(w, 409, "locked", "ressource verrouillée", nil)
+		return
+	}
+	if err != nil {
+		writeErr(w, 422, "validation_error", err.Error(), nil)
+		return
+	}
+	writeJSON(w, 200, op)
+}

@@ -3,6 +3,7 @@ package resources
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/philipota/arp-homelab/cloud/internal/audit"
@@ -25,6 +26,10 @@ type UpdateDecision struct {
 type Provider interface {
 	PlanUpdate(current, desired domain.Resource) (UpdateDecision, error)
 	Apply(ctx context.Context, op domain.Operation, r domain.Resource) (domain.ResourceStatus, map[string]any, map[string]string, error)
+}
+
+type Actioner interface {
+	Action(ctx context.Context, op domain.Operation, r domain.Resource, action string) (domain.ResourceStatus, map[string]any, map[string]string, error)
 }
 type Service struct {
 	store     *store.Store
@@ -231,4 +236,51 @@ func (s *Service) RunOperation(ctx context.Context, opUID string) error {
 	}
 	_ = s.audit.Record(ctx, domain.AuditEvent{TenantUID: r.TenantUID, ProjectUID: r.ProjectUID, ActorUID: op.Actor, Action: "resources.reconcile", TargetUID: r.UID, TargetKind: "resource", Result: "Succeeded"})
 	return s.ops.Transition(ctx, opUID, domain.OpSucceeded, 100, "")
+}
+
+func (s *Service) Action(ctx context.Context, actor string, r domain.Resource, action, idempotencyKey string) (domain.Operation, error) {
+	if err := s.checkLocks(ctx, r, true); err != nil {
+		return domain.Operation{}, err
+	}
+	action = strings.ToLower(strings.TrimSpace(action))
+	if action == "" {
+		return domain.Operation{}, errors.New("action required")
+	}
+	op, _, err := s.ops.Create(ctx, domain.Operation{TargetUID: r.UID, TargetKind: "resource", TargetID: r.ID, ProjectUID: r.ProjectUID, Kind: "Action:" + action, Status: domain.OpPending, TargetGeneration: r.Generation, Actor: actor, IdempotencyKey: idempotencyKey})
+	if err != nil {
+		return domain.Operation{}, err
+	}
+	_ = s.ops.Transition(ctx, op.UID, domain.OpRunning, 10, "")
+	p, ok := s.providers[r.Provider+"/"+r.Type]
+	if !ok {
+		_ = s.ops.Transition(ctx, op.UID, domain.OpFailed, 10, "provider not registered")
+		return op, errors.New("provider not registered")
+	}
+	actorProv, ok := p.(Actioner)
+	if !ok {
+		_ = s.ops.Transition(ctx, op.UID, domain.OpFailed, 10, "action non supportée")
+		return op, errors.New("action non supportée")
+	}
+	status, outputs, refs, err := actorProv.Action(ctx, op, r, action)
+	if err != nil {
+		_ = s.ops.Transition(ctx, op.UID, domain.OpFailed, 20, err.Error())
+		return op, err
+	}
+	status.ObservedGeneration = r.Generation
+	if status.ProvisioningState == "" {
+		status.ProvisioningState = domain.ProvisioningSucceeded
+	}
+	if status.Health == "" {
+		status.Health = "Healthy"
+	}
+	if _, err := s.store.UpdateResourceObserved(ctx, r.UID, r.Generation, status, outputs, refs); err != nil {
+		_ = s.ops.Transition(ctx, op.UID, domain.OpFailed, 20, err.Error())
+		return op, err
+	}
+	_ = s.audit.Record(ctx, domain.AuditEvent{TenantUID: r.TenantUID, ProjectUID: r.ProjectUID, ActorUID: actor, Action: "resources.action." + action, TargetUID: r.UID, TargetKind: "resource", Result: "Succeeded"})
+	if err := s.ops.Transition(ctx, op.UID, domain.OpSucceeded, 100, ""); err != nil {
+		return op, err
+	}
+	got, _ := s.ops.Get(ctx, op.UID)
+	return got, nil
 }

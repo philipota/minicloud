@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/philipota/arp-homelab/cloud/internal/catalog"
 	"github.com/philipota/arp-homelab/cloud/internal/domain"
@@ -134,4 +135,30 @@ func schema(props map[string]any) json.RawMessage {
 	}
 	raw, _ := json.Marshal(map[string]any{"type": "object", "additionalProperties": false, "properties": props})
 	return raw
+}
+
+func (p *simpleProvider) Action(ctx context.Context, op domain.Operation, r domain.Resource, action string) (domain.ResourceStatus, map[string]any, map[string]string, error) {
+	switch strings.ToLower(action) {
+	case "restart":
+		return p.Apply(ctx, op, r)
+	case "rotate-secret":
+		for secretName := range p.secretEnvNames {
+			val, err := password()
+			if err != nil {
+				return domain.ResourceStatus{}, nil, nil, err
+			}
+			ref := r.SecretRefs[secretName]
+			if ref == "" {
+				ref = "secret://" + r.UID + "/" + secretName
+				if _, err := p.sec.Put(ctx, r.TenantUID, r.UID, ref, []byte(val)); err != nil {
+					return domain.ResourceStatus{}, nil, nil, err
+				}
+			} else if _, err := p.sec.Rotate(ctx, r.TenantUID, ref, []byte(val)); err != nil {
+				return domain.ResourceStatus{}, nil, nil, err
+			}
+		}
+		return p.Apply(ctx, op, r)
+	default:
+		return domain.ResourceStatus{}, nil, nil, fmt.Errorf("action non supportée pour %s/%s: %s", p.typ.Provider, p.typ.Kind, action)
+	}
 }
