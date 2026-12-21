@@ -110,6 +110,7 @@
       "name": "Annuaire",
       "description": "Annuaire LDAP et console d'administration des comptes.",
       "category": "Plateforme",
+      "url_public": "https://lldap-ui.${PUBLIC_DOMAIN}",
       "url_internal": "https://lldap-ui.${INTERNAL_DOMAIN}",
       "unit": "lldap.service",
       "tags": ["ldap", "annuaire"]
@@ -119,6 +120,7 @@
       "name": "Secrets machines",
       "description": "API de secrets à scope pour les applications.",
       "category": "Plateforme",
+      "url_public": "https://vaultwarden-secrets-api.${PUBLIC_DOMAIN}",
       "url_internal": "https://vaultwarden-secrets-api.${INTERNAL_DOMAIN}",
       "unit": "vaultwarden-secrets-api.service",
       "tags": ["secrets", "api"]
@@ -128,9 +130,19 @@
       "name": "Sécurité",
       "description": "Détection d'intrusion et décisions CrowdSec.",
       "category": "Sécurité",
+      "url_public": "https://crowdsec.${PUBLIC_DOMAIN}",
       "url_internal": "https://crowdsec.${INTERNAL_DOMAIN}",
       "unit": "crowdsec.service",
       "tags": ["securite", "crowdsec"]
+    },
+    {
+      "id": "containers",
+      "name": "Conteneurs",
+      "description": "Gestion des applications quadletman et de leurs compartiments.",
+      "category": "Plateforme",
+      "url_public": "https://quadletman.${PUBLIC_DOMAIN}",
+      "url_internal": "https://quadletman.${INTERNAL_DOMAIN}",
+      "tags": ["quadlet", "conteneurs"]
     }
   ]
 }

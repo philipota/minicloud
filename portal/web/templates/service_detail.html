@@ -24,7 +24,7 @@
       <dt>URL publique</dt>
       <dd>{{if .Service.URLPublic}}<a href="{{.Service.URLPublic}}" target="_blank" rel="noopener noreferrer">{{.Service.URLPublic}}</a>{{else}}<span class="muted">—</span>{{end}}</dd>
       <dt>URL interne</dt>
-      <dd>{{if .Service.URLInternal}}<a href="{{.Service.URLInternal}}" target="_blank" rel="noopener noreferrer">{{.Service.URLInternal}}</a>{{else}}<span class="muted">—</span>{{end}}</dd>
+      <dd>{{if .Service.URLInternal}}<a href="{{.Service.URLInternal}}" target="_blank" rel="noopener noreferrer">{{.Service.URLInternal}}</a> <small class="muted">(domaine interne : session séparée)</small>{{else}}<span class="muted">—</span>{{end}}</dd>
       <dt>Healthcheck</dt>
       <dd>{{if .Service.HealthURL}}<code>{{.Service.HealthURL}}</code>{{else}}<span class="muted">non configuré</span>{{end}}</dd>
     </dl>

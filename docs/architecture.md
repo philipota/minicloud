@@ -78,7 +78,7 @@ flowchart TB
     CADDY -->|"HTTPS natif step-ca<br/>silo.home.lab:9001 · s3.home.lab:9000"| SILO
     CADDY -->|"HTTPS · cert step-ca<br/>vpn.home.lab:443"| WGEASY
     CADDY -->|"HTTPS · cert step-ca<br/>quadletman.home.lab:443"| QM
-    CADDY -->|"HTTPS · forward_auth<br/>authelia.home.lab:443"| AUTHELIA
+    CADDY -->|"HTTPS · forward_auth<br/>auth.ar-philipot.fr (internal-tls):443"| AUTHELIA
     CADDY -->|"HTTPS · cert step-ca<br/>crowdsec.home.lab:443"| CROWDSEC
     CADDY -->|"HTTPS · vérification racine step-ca"| STEP
 
@@ -250,7 +250,7 @@ flowchart LR
     CADDY -->|"HTTPS<br/>vault.home.lab:443"| VAULT
     CADDY -->|"HTTPS<br/>gotify.home.lab:443"| GOTIFY
     CADDY -->|"HTTPS natif step-ca<br/>silo.home.lab:9001 · s3.home.lab:9000"| SILO
-    SILO -->|"OIDC discovery/JWKS<br/>authelia.home.lab:443"| AUTHELIA
+    SILO -->|"OIDC discovery/JWKS<br/>auth.ar-philipot.fr (internal-tls):443"| AUTHELIA
     CADDY -->|"HTTPS<br/>sync.home.lab:443"| SYNCIN
     CADDY -->|"HTTPS<br/>site.home.lab:443"| STATIC
     CADDY -->|"HTTPS<br/>artemis.home.lab:443"| ARTEMIS
@@ -283,6 +283,20 @@ relaie en HTTP sur `homelab-net` (choix homelab assumé). Caddy principal
 n'utilise que `https://` avec `tls_trust_pool` pointant sur la racine
 step-ca et `tls_server_name = <service>.home.lab`.
 
+**SSO de bout en bout** : Authelia émet le cookie `authelia_session` sur le
+domaine public `ar-philipot.fr` (12 h, inactivité 1 h), partagé par le portail
+et tous les sous-domaines publics (OIDC et `forward_auth`). Tous les clients
+OIDC utilisent `consent_mode: implicit` : après la première connexion MFA au
+portail, ouvrir une application obtient un code sans écran de consentement ni
+nouvelle authentification. Sur `homelab-net`, `auth.ar-philipot.fr` est un
+alias de `internal-tls` (certificat step-ca) : les conteneurs joignent
+l'issuer public avec leur bundle de confiance existant. Caddy fait son
+`forward_auth` vers ce même endpoint HTTPS. Les interfaces d'administration
+supplémentaires (`lldap-ui`, `crowdsec`, `quadletman`,
+`vaultwarden-secrets-api`) sont exposées sur le domaine public derrière
+`forward_auth` + `group:admins` + MFA ; les URLs `*.home.lab` restent
+disponibles en LAN/VPN avec une session distincte (domaine différent).
+
 ## 5. Flux OIDC
 
 ```mermaid
@@ -290,23 +304,24 @@ sequenceDiagram
     autonumber
     participant U as Utilisateur
     participant C as Caddy
-    participant APP as Application (Forgejo, Vaultwarden, Gotify, Silo, ...)
+    participant APP as Application (Vaultwarden, Gotify, Silo, ...)
     participant A as Authelia (OIDC Provider)
     participant L as LLDAP
     participant P as PostgreSQL
 
-    U->>C: https://forgejo.ar-philipot.fr
-    C->>APP: reverse_proxy forgejo:3000
-    APP-->>U: redirection vers Authelia (client_id=forgejo)
-    U->>A: authentification (mot de passe + MFA)
+    U->>C: https://vault.ar-philipot.fr
+    C->>APP: reverse_proxy vault:80
+    APP-->>U: redirection OIDC (client_id=vaultwarden)
+    U->>A: 1re connexion seulement (mot de passe + MFA)
     A->>L: bind LDAP/LDAPS
     L-->>A: identité + groupes
-    A->>P: session / consentement / facteurs
-    A-->>U: code d'autorisation (redirect_uri)
+    A->>P: session (cookie partagé .ar-philipot.fr) / facteurs
+    A-->>U: code d'autorisation (redirect_uri, consentement implicite)
     U->>APP: callback avec code
     APP->>A: échange code + client_secret (via secret Podman)
     A-->>APP: access_token / id_token / refresh_token
     APP-->>U: session applicative
+    Note over U,A: Pour une autre application du domaine public,<br/>la session Authelia existante est réutilisée sans consentement
 ```
 
 ## 6. Flux forward_auth
@@ -333,9 +348,13 @@ sequenceDiagram
 ```
 
 Les applications avec OIDC natif utilisent le flux §5. Les autres
-(interfaces d'administration, site statique, services sans OIDC) sont
-protégées par `forward_auth`. L'API des clients de notification (Gotify)
-utilise ses tokens applicatifs natifs.
+(interfaces d'administration, Forgejo, site statique, services sans OIDC)
+sont protégées par `forward_auth` ; pour les applications publiques, le cookie
+Authelia `ar-philipot.fr` est reconnu sans nouvelle authentification. Forgejo
+consomme directement les en-têtes `Remote-User` / `Remote-Email` /
+`Remote-Name` (`ENABLE_REVERSE_PROXY_AUTHENTICATION`), avec auto-création du
+compte et sans formulaire de connexion local. L'API des clients de
+notification (Gotify) utilise ses tokens applicatifs natifs.
 
 ## 7. Flux TLS interne (step-ca) et public (Let's Encrypt)
 
@@ -609,6 +628,11 @@ Règles PostgreSQL :
   `/api/v1/system`, `/api/v1/units`, actions/logs d'unités, `/api/v1/me`,
   OpenAPI statique. Authentification par session OIDC Authelia, CSRF et
   contrôle d'origine ; actions réservées au groupe `admins`.
+- **SSO** : la session OIDC du portail crée le cookie Authelia partagé
+  `.ar-philipot.fr` ; les liens « Ouvrir » pointent vers les URLs publiques
+  des services (consentement OIDC implicite) pour éviter toute reconnexion
+  par ressource. Le catalogue est re-fusionné depuis le seed au démarrage
+  pour propager ces URLs.
 - **Opérations réelles** : le portail interroge `portal-agent` via un socket
   Unix local et un jeton Podman secret. L'agent systemd utilisateur expose une
   API allowlistée (`start`, `stop`, `restart`, `reload`, logs
@@ -732,22 +756,22 @@ le contrat documenté dans `docs/external-apps.md`.
 | Technitium DNS | 0 | `technitium.ar-philipot.fr` (OIDC natif/Authelia) | `technitium.home.lab` (TLS step-ca, OIDC natif) | 5380 UI sur 127.0.0.1 uniquement, 53 DNS | — |
 | step-ca | 4 (Sécurité/PKI) | non | `step-ca.home.lab` | 9000 ACME | Technitium |
 | Caddy | 0 | 80/443 | — | 80/443 | Technitium, step-ca |
-| LLDAP | 1 | non | `lldap.home.lab` | 3890 LDAP, 636 LDAPS, 17170 UI | Technitium |
+| LLDAP | 1 | `lldap-ui.ar-philipot.fr` (forward_auth, login LLDAP local) | `lldap.home.lab` (LDAP/LDAPS), `lldap-ui.home.lab` | 3890 LDAP, 636 LDAPS, 17170 UI | Technitium |
 | Authelia | 1 | `auth.ar-philipot.fr` | `authelia.home.lab` | 9091 | LLDAP, PostgreSQL, Technitium |
 | PostgreSQL 18 | 2 | non | `postgres.home.lab` | 5432 TLS | — |
 | Silo S3 | 2 (Données) | `silo.ar-philipot.fr` (console OIDC), `s3.ar-philipot.fr` (API S3) | `silo.home.lab` (console), `s3.home.lab` (API S3) | 9000 API TLS, 9001 console TLS | Authelia (OIDC `admins` + MFA), step-ca |
 | ActiveMQ Artemis 2.57+ | 2 (Sécurité/MQTT) | non | `artemis.home.lab` (console) | 8883 MQTTS, 8884 WSS, 8161 UI Interne, 61616 CORE cluster interne | Authelia (OIDC JWT MQTT + forward_auth console), comptes locaux admin/mqtt |
-| Forgejo | 3 | `forgejo.ar-philipot.fr` | `forgejo.home.lab` | 3000 TLS | PostgreSQL, Authelia |
+| Forgejo | 3 | `forgejo.ar-philipot.fr` (forward_auth + trusted headers SSO) | `forgejo.home.lab` | 3000 TLS | PostgreSQL, Authelia |
 | Forgejo Runner | 3 | non | interne | — | Forgejo |
-| Vaultwarden | 3 | `vault.ar-philipot.fr` | `vault.home.lab` | 80 TLS | PostgreSQL, Authelia |
-| vaultwarden-secrets-api | 3 | non | `vaultwarden-secrets-api.home.lab` | 8080 TLS | Vaultwarden |
+| Vaultwarden | 3 | `vault.ar-philipot.fr` (OIDC) | `vault.home.lab` | 80 TLS | PostgreSQL, Authelia |
+| vaultwarden-secrets-api | 3 | `vaultwarden-secrets-api.ar-philipot.fr` (forward_auth) | `vaultwarden-secrets-api.home.lab` | 8080 TLS | Vaultwarden |
 | wg-easy | 3 | `vpn.ar-philipot.fr` (UI) + 51820/udp | `wg-easy.home.lab` | 51821 UI TLS, 51820/udp | Authelia |
 | Sync-in | 3 | `sync.ar-philipot.fr` | `sync.home.lab` | 3000 TLS | PostgreSQL, Authelia |
 | Gotify | 3 | `gotify.ar-philipot.fr` | `gotify.home.lab` | 80 TLS | PostgreSQL, Authelia |
 | Site statique Nginx | 3 | `ar-philipot.fr` | `static.home.lab` | 80 TLS | — |
 | Portail mini-cloud | 3 | `portal.ar-philipot.fr` (OIDC natif) | `portal.home.lab` (OIDC natif) | 8080 HTTP derrière `internal-tls` | Authelia (OIDC PKCE + MFA), `portal-agent` (actions systemd) |
-| quadletman | 3 | non (LAN/VPN/Authelia) | `quadletman.home.lab` | 8080 hôte TLS/Authelia | Authelia, Caddy |
-| CrowdSec | 4 | non | `crowdsec.home.lab` | 8080 API TLS | Caddy logs |
+| quadletman | 3 | `quadletman.ar-philipot.fr` (forward_auth admins + MFA) | `quadletman.home.lab` | 8080 hôte TLS/Authelia | Authelia, Caddy |
+| CrowdSec | 4 | `crowdsec.ar-philipot.fr` (forward_auth admins + MFA) | `crowdsec.home.lab` | 8080 API TLS | Caddy logs |
 
 Tous les upstreams internes de Caddy sont en HTTPS avec un certificat signé
 par step-ca (natif ou sidecar terminateur TLS). Aucun port applicatif n'est
@@ -759,8 +783,8 @@ publié sur l'hôte en dehors de Caddy, DNS, VPN, SSH et Cockpit.
 |---|---|---|
 | Domaine interne | `INTERNAL_DOMAIN` | `home.lab` |
 | Domaine public | `PUBLIC_DOMAIN` | `ar-philipot.fr` |
-| Sous-domaines publics | `PUBLIC_HOSTS` | `ar-philipot.fr`, `auth`, `vault`, `forgejo`, `gotify`, `sync`, `vpn`, `technitium`, `artemis`, `silo`, `s3`, `portal` |
-| Sous-domaines internes | `INTERNAL_HOSTS` | `technitium`, `lldap`, `authelia`, `artemis`, `quadletman`, `step-ca`, `cockpit`, `silo`, `s3`, `portal` |
+| Sous-domaines publics | `PUBLIC_HOSTS` | `ar-philipot.fr`, `auth`, `vault`, `forgejo`, `gotify`, `sync`, `vpn`, `technitium`, `artemis`, `silo`, `s3`, `portal`, `lldap-ui`, `crowdsec`, `quadletman`, `vaultwarden-secrets-api` |
+| Sous-domaines internes | `INTERNAL_HOSTS` | `technitium`, `lldap`, `lldap-ui`, `authelia`, `artemis`, `quadletman`, `step-ca`, `cockpit`, `silo`, `s3`, `portal`, `crowdsec`, `vaultwarden-secrets-api` |
 | Domaines Silo | `SILO_DOMAIN`, `S3_DOMAIN` | `silo.ar-philipot.fr` (console), `s3.ar-philipot.fr` (API S3) |
 | Domaine Portail | `PORTAL_DOMAIN` | `portal.ar-philipot.fr` (public), `portal.home.lab` (interne) |
 | Port Portail | `PORTAL_PORT` | 8080 (non publié sur l'hôte) |
@@ -840,6 +864,8 @@ flowchart TB
 - **Logs** : tous les conteneurs utilisent `LogDriver=journald` ; Caddy écrit
   en plus son fichier JSON pour CrowdSec.
 - **Limites connues avant bascule réelle** : initialisation step-ca/émission
-  des certificats services et sidecars TLS, source OIDC Forgejo en base,
-  healthchecks/Notify=healthy pour le rollback Podman, sauvegardes
-  restic/borgmatic + pg_dump, test de bout en bout sur clone/VM.
+  des certificats services et sidecars TLS, healthchecks/Notify=healthy pour
+  le rollback Podman, sauvegardes restic/borgmatic + pg_dump, test de bout en
+  bout sur clone/VM. Côté SSO, les applications sans OIDC ni en-tête de
+  confiance gardent leur auth propre (LLDAP UI, console Artemis/Hawtio) et les
+  URLs `*.home.lab` gardent une session distincte du domaine public.

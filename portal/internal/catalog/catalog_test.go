@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -80,6 +81,60 @@ func TestStoreSeedCRUDPersistAndReload(t *testing.T) {
 	}
 	if len(file.Services) != 1 || file.Services[0].ID != "git" {
 		t.Fatalf("persisted file = %+v", file)
+	}
+}
+
+func TestStoreLoadMergesSeedSSOURLsAndNewServices(t *testing.T) {
+	dir := t.TempDir()
+	seed := filepath.Join(dir, "seed.json")
+	data := filepath.Join(dir, "data", "portal.json")
+	if err := os.MkdirAll(filepath.Dir(data), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	persisted := `{"schema_version":1,"services":[` +
+		`{"id":"git","name":"Git","url_public":"https://git.home.lab","url_internal":"https://forgejo.home.lab","version":2,"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"},` +
+		`{"id":"directory","name":"Annuaire","url_internal":"https://lldap-ui.home.lab","version":1,"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"},` +
+		`{"id":"legacy-custom","name":"Service existant","version":1,"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}` +
+		`]}`
+	if err := os.WriteFile(data, []byte(persisted), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	seedRaw := `{"services":[` +
+		`{"id":"git","name":"Git","url_public":"https://forgejo.ar-philipot.fr","url_internal":"https://forgejo.home.lab"},` +
+		`{"id":"directory","name":"Annuaire","url_public":"https://lldap-ui.ar-philipot.fr","url_internal":"https://lldap-ui.home.lab"},` +
+		`{"id":"security","name":"Sécurité","url_public":"https://crowdsec.ar-philipot.fr","url_internal":"https://crowdsec.home.lab"}` +
+		`]}`
+	if err := os.WriteFile(seed, []byte(seedRaw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(data)
+	if err := store.Load(seed); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	git, err := store.Get("git")
+	if err != nil || git.URLPublic != "https://forgejo.ar-philipot.fr" || git.Version != 3 {
+		t.Fatalf("git merge = %+v err=%v", git, err)
+	}
+	directory, err := store.Get("directory")
+	if err != nil || directory.URLPublic != "https://lldap-ui.ar-philipot.fr" || directory.Version != 2 {
+		t.Fatalf("directory merge = %+v err=%v", directory, err)
+	}
+	if _, err := store.Get("security"); err != nil {
+		t.Fatalf("new seed service missing: %v", err)
+	}
+	if _, err := store.Get("legacy-custom"); err != nil {
+		t.Fatalf("existing custom service must be preserved: %v", err)
+	}
+	_, total := store.List(ListFilter{})
+	if total != 4 {
+		t.Fatalf("total = %d, want 4", total)
+	}
+	raw, err := os.ReadFile(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "https://crowdsec.ar-philipot.fr") {
+		t.Fatalf("merged catalog not persisted: %s", raw)
 	}
 }
 

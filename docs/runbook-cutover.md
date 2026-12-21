@@ -10,8 +10,11 @@
 ## Étapes
 
 1. **Préparation** : `./install.sh --dry-run` ; vérifier `make status`.
-2. **DNS/TLS** : pointer `*.ar-philipot.fr` (ou les sous-domaines choisis) vers
-   le N100 ; confirmer `https://auth.ar-philipot.fr`, `vpn.ar-philipot.fr`, etc.
+2. **DNS/TLS** : pointer `*.ar-philipot.fr` (ou les sous-domaines choisis :
+   `auth`, `vault`, `forgejo`, `gotify`, `sync`, `vpn`, `technitium`,
+   `artemis`, `silo`, `s3`, `portal`, `lldap-ui`, `crowdsec`, `quadletman`,
+   `vaultwarden-secrets-api`) vers le N100 ; confirmer
+   `https://auth.ar-philipot.fr`, `vpn.ar-philipot.fr`, etc.
 3. **Certificats** : s'assurer que `step_ca_init.sh`/`cert_bootstrap.sh` ont
    généré la racine (`~/.config/arp-homelab/ca/step-ca-root.crt`) et les
    certificats PostgreSQL/LLDAP/Artemis/Silo (`make status`).
@@ -20,17 +23,22 @@
    et le NAT box `80→8000`/`443→4430` restent compatibles avec Caddy).
 5. **Bascule** : `git tag v<date> && git push` ; `./install.sh` ; vérifier
    `make status`, `make check-health`.
-6. **Validation OIDC/Authelia** : login MFA sur chaque application, admin
-   sur technitium/wg-easy et accès console ActiveMQ Artemis via groupe `admins`
-   (forward_auth) ; tester les clients MQTT5 QoS2 sur 8883/8884 avec les
-   comptes locaux `artemis.env`, puis avec un JWT Authelia (`aud=artemis`,
-   rôle `admins` ou groupe LLDAP `mqtt`) placé dans le champ password MQTT.
-   Pour Silo : vérifier `https://silo.ar-philipot.fr` (OIDC Authelia, compte
-   du groupe `admins`), `https://s3.ar-philipot.fr` (SigV4 avec une clé dédiée)
-   et `make silo-init` (politique IAM `admins` présente).
-   Pour le portail : vérifier `https://portal.ar-philipot.fr` (OIDC Authelia),
-   le tableau de bord, les logs et une action systemd autorisée via
-   `portal-agent`, et l'absence d'actions/logs pour un compte `users`.
+6. **Validation SSO/OIDC/Authelia** : se connecter une seule fois via MFA au
+   portail `https://portal.ar-philipot.fr`, puis ouvrir depuis le catalogue
+   Vaultwarden, Gotify, Sync-in, wg-easy, Technitium, Silo, Forgejo et les
+   interfaces admin publiques sans nouvelle authentification (consentement
+   OIDC implicite, cookie partagé `.ar-philipot.fr`) ; vérifier que
+   technitium/wg-easy/Artemis/Silo restent réservés au groupe `admins`.
+   Pour Silo : vérifier `https://silo.ar-philipot.fr` (OIDC Authelia),
+   `https://s3.ar-philipot.fr` (SigV4 avec une clé dédiée) et
+   `make silo-init` (politique IAM `admins` présente). Tester les clients
+   MQTT5 QoS2 sur 8883/8884 avec les comptes locaux `artemis.env`, puis avec
+   un JWT Authelia (`aud=artemis`, rôle `admins` ou groupe LLDAP `mqtt`) placé
+   dans le champ password MQTT.
+   Pour le portail : vérifier le tableau de bord, les logs et une action
+   systemd autorisée via `portal-agent`, et l'absence d'actions/logs pour un
+   compte `users`. Validation automatisée :
+   `python3 -m unittest tests.test_runtime_sso`.
 7. **Rollback** : `git checkout <tag> && ./install.sh` (config) ;
    `podman auto-update` gère le rollback d'images (healthchecks requis).
 

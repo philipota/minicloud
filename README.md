@@ -89,4 +89,8 @@ rollback automatique en cas d'échec de redémarrage. Voir
 - Zone de données contrôlée `app:app` (`0700`), mappings `UserNS=keep-id` pour
   les images non-root, refus d'install en root/sudo.
 - firewalld restreint DNS/Cockpit au `LAN_CIDR`, logs en `journald`.
+- SSO : une seule connexion Authelia (MFA) au portail ouvre les applications
+  OIDC et `forward_auth` publiques via le cookie partagé `.ar-philipot.fr`
+  (consentement implicite) ; Forgejo consomme les en-têtes d'identité
+  Authelia via `forward_auth`.
 - Limites connues et checklist de bascule : `docs/operations.md`.

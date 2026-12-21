@@ -187,6 +187,84 @@ func NewStore(path string) *Store {
 	}
 }
 
+func loadSeed(seedPath string) ([]ServiceInput, error) {
+	raw, err := os.ReadFile(seedPath)
+	if err != nil {
+		return nil, fmt.Errorf("lecture seed %s: %w", seedPath, err)
+	}
+	var seed SeedFile
+	if err := json.Unmarshal(raw, &seed); err != nil {
+		return nil, fmt.Errorf("seed %s invalide: %w", seedPath, err)
+	}
+	seen := map[string]bool{}
+	out := make([]ServiceInput, 0, len(seed.Services))
+	for _, in := range seed.Services {
+		norm, verr := normalizeInput(in)
+		if verr != nil {
+			return nil, fmt.Errorf("seed %s: %w", seedPath, verr)
+		}
+		if seen[norm.ID] {
+			return nil, fmt.Errorf("seed %s: id dupliqué %q", seedPath, norm.ID)
+		}
+		seen[norm.ID] = true
+		out = append(out, norm)
+	}
+	return out, nil
+}
+
+func (s *Store) mergeSeedLocked(seed []ServiceInput) bool {
+	index := make(map[string]int, len(s.data.Services))
+	for i, svc := range s.data.Services {
+		index[svc.ID] = i
+	}
+	changed := false
+	for _, seedSvc := range seed {
+		if i, ok := index[seedSvc.ID]; ok {
+			prev := s.data.Services[i]
+			next := prev
+			// Le seed est la source de vérité du catalogue en lecture seule :
+			// les URLs/descriptions/tags sont propagés sans recréer le service
+			// ni écraser ses dates de création/version lorsque rien ne change.
+			next.Name = seedSvc.Name
+			next.Description = seedSvc.Description
+			next.Category = seedSvc.Category
+			next.URLPublic = seedSvc.URLPublic
+			next.URLInternal = seedSvc.URLInternal
+			next.HealthURL = seedSvc.HealthURL
+			next.Unit = seedSvc.Unit
+			next.Tags = slices.Clone(seedSvc.Tags)
+			if !serviceEqual(prev, next) {
+				next.Version = prev.Version + 1
+				next.UpdatedAt = s.now()
+				s.data.Services[i] = next
+				changed = true
+			}
+			continue
+		}
+		now := s.now()
+		s.data.Services = append(s.data.Services, Service{
+			ID: seedSvc.ID, Name: seedSvc.Name, Description: seedSvc.Description, Category: seedSvc.Category,
+			URLPublic: seedSvc.URLPublic, URLInternal: seedSvc.URLInternal, HealthURL: seedSvc.HealthURL,
+			Unit: seedSvc.Unit, Tags: slices.Clone(seedSvc.Tags), Version: 1, CreatedAt: now, UpdatedAt: now,
+		})
+		index[seedSvc.ID] = len(s.data.Services) - 1
+		changed = true
+	}
+	return changed
+}
+
+func serviceEqual(a, b Service) bool {
+	return a.ID == b.ID &&
+		a.Name == b.Name &&
+		a.Description == b.Description &&
+		a.Category == b.Category &&
+		a.URLPublic == b.URLPublic &&
+		a.URLInternal == b.URLInternal &&
+		a.HealthURL == b.HealthURL &&
+		a.Unit == b.Unit &&
+		slices.Equal(a.Tags, b.Tags)
+}
+
 func (s *Store) Load(seedPath string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -202,6 +280,15 @@ func (s *Store) Load(seedPath string) error {
 			f.SchemaVersion = 1
 		}
 		s.data = f
+		if seedPath != "" {
+			seed, err := loadSeed(seedPath)
+			if err != nil {
+				return err
+			}
+			if s.mergeSeedLocked(seed) {
+				return s.persistLocked()
+			}
+		}
 		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("lecture catalogue %s: %w", s.path, err)
@@ -209,24 +296,11 @@ func (s *Store) Load(seedPath string) error {
 
 	f := File{SchemaVersion: 1, Services: []Service{}}
 	if seedPath != "" {
-		raw, err := os.ReadFile(seedPath)
+		seed, err := loadSeed(seedPath)
 		if err != nil {
-			return fmt.Errorf("lecture seed %s: %w", seedPath, err)
+			return err
 		}
-		var seed SeedFile
-		if err := json.Unmarshal(raw, &seed); err != nil {
-			return fmt.Errorf("seed %s invalide: %w", seedPath, err)
-		}
-		seen := map[string]bool{}
-		for _, in := range seed.Services {
-			norm, verr := normalizeInput(in)
-			if verr != nil {
-				return fmt.Errorf("seed %s: %w", seedPath, verr)
-			}
-			if seen[norm.ID] {
-				return fmt.Errorf("seed %s: id dupliqué %q", seedPath, norm.ID)
-			}
-			seen[norm.ID] = true
+		for _, norm := range seed {
 			now := s.now()
 			f.Services = append(f.Services, Service{
 				ID: norm.ID, Name: norm.Name, Description: norm.Description, Category: norm.Category,

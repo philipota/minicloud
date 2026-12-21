@@ -1,7 +1,7 @@
 [Unit]
 Description=arp-homelab Silo S3 object storage (OIDC Authelia)
-Requires=homelab-net-network.service step-ca.service authelia.service
-After=homelab-net-network.service step-ca.service authelia.service
+Requires=homelab-net-network.service step-ca.service internal-tls.service authelia.service
+After=homelab-net-network.service step-ca.service internal-tls.service authelia.service
 
 OnFailure=arp-homelab-notify@%n.service
 

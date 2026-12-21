@@ -14,10 +14,13 @@ class TestSecurity(unittest.TestCase):
         acq = (REPO / "config/crowdsec/acquis.yaml.tpl").read_text()
         self.assertIn("/config/logs/caddy.log", acq)
 
-    def test_caddy_uses_crowdsec_bouncer_without_public_exposure(self):
+    def test_caddy_protects_crowdsec_internal_and_public_sso_hosts(self):
         caddy = (REPO / "config/caddy/Caddyfile.tpl").read_text()
-        self.assertIn("crowdsec.${INTERNAL_DOMAIN}", caddy)
-        self.assertNotIn("crowdsec.${PUBLIC_DOMAIN}", caddy)
+        for header in ("crowdsec.${INTERNAL_DOMAIN} {", "crowdsec.${PUBLIC_DOMAIN} {"):
+            self.assertIn(header, caddy)
+            block = caddy[caddy.index(header):]
+            block = block[:block.find("\n}")]
+            self.assertIn("import forward_auth", block)
         self.assertIn("forward_auth", caddy)
 
     def test_caddy_to_crowdsec_bouncer_uses_https_step_ca(self):

@@ -24,6 +24,9 @@ NetworkAlias=sync.${INTERNAL_DOMAIN}
 NetworkAlias=technitium.${INTERNAL_DOMAIN}
 NetworkAlias=lldap-ui.${INTERNAL_DOMAIN}
 NetworkAlias=authelia.${INTERNAL_DOMAIN}
+# Permet aux conteneurs clients OIDC de joindre l'issuer public auth.<domaine>
+# avec un certificat step-ca qu'ils valident déjà.
+NetworkAlias=auth.${PUBLIC_DOMAIN}
 NetworkAlias=artemis.${INTERNAL_DOMAIN}
 NetworkAlias=wg-easy.${INTERNAL_DOMAIN}
 NetworkAlias=static-site.${INTERNAL_DOMAIN}

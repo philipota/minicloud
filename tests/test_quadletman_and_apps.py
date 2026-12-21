@@ -5,14 +5,17 @@ REPO = Path(__file__).resolve().parent.parent
 
 
 class TestQuadletmanAndApps(unittest.TestCase):
-    def test_quadletman_route_requires_auth_and_no_direct_public_exposure(self):
+    def test_quadletman_route_requires_auth_on_internal_and_public_sso_hosts(self):
         caddy = (REPO / "config/caddy/Caddyfile.tpl").read_text()
-        self.assertIn("quadletman.${INTERNAL_DOMAIN}", caddy)
-        self.assertNotIn("quadletman.${PUBLIC_DOMAIN}", caddy)
-        block_start = caddy.index("quadletman.${INTERNAL_DOMAIN}")
-        block = caddy[block_start:block_start + 400]
-        self.assertIn("forward_auth", block)
-        self.assertIn("import internal_tls", block)
+        for header in ("quadletman.${INTERNAL_DOMAIN} {", "quadletman.${PUBLIC_DOMAIN} {"):
+            self.assertIn(header, caddy)
+            block = caddy[caddy.index(header):]
+            block = block[:block.find("\n}")]
+            self.assertIn("import forward_auth", block)
+            self.assertIn("reverse_proxy https://internal-tls.${INTERNAL_DOMAIN}:443", block)
+        internal_block = caddy[caddy.index("quadletman.${INTERNAL_DOMAIN} {"):]
+        internal_block = internal_block[:internal_block.find("\n}")]
+        self.assertIn("import internal_tls", internal_block)
 
     def test_quadletman_env_has_secure_cookies_and_no_test_auth_user(self):
         env = (REPO / "host/quadletman/quadletman.env.example").read_text()

@@ -130,8 +130,9 @@ class TestPortal(unittest.TestCase):
         self.assertIn("portal.${INTERNAL_DOMAIN} {\n\timport tls_step_ca\n\treverse_proxy http://portal:${PORTAL_PORT}\n}", internal)
         internal_unit = (REPO / "quadlet/02-ingress/internal-tls.container").read_text()
         self.assertIn("NetworkAlias=portal.${INTERNAL_DOMAIN}", internal_unit)
+        self.assertIn("NetworkAlias=auth.${PUBLIC_DOMAIN}", internal_unit)
         caddy_unit = (REPO / "quadlet/02-ingress/caddy.container").read_text()
-        self.assertIn("NetworkAlias=auth.${PUBLIC_DOMAIN}", caddy_unit)
+        self.assertNotIn("NetworkAlias=auth.${PUBLIC_DOMAIN}", caddy_unit)
 
     def test_agent_host_service_build_script_and_bootstrap_wiring(self):
         unit = (REPO / "host/systemd/arp-homelab-portal-agent.service").read_text()

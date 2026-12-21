@@ -7,8 +7,10 @@ Aucun build frontend, aucun runtime Node/Bun.
 
 ## Fonctionnalités
 
-- Tableau de bord : catalogue en lecture seule (seed configuré), recherche/filtrage SSR,
-  santé HTTP, état systemd et métriques système (CPU, RAM, swap, partitions clés).
+- Tableau de bord : catalogue en lecture seule (seed configuré et fusionné au
+  démarrage), recherche/filtrage SSR, santé HTTP, état systemd et métriques
+  système (CPU, RAM, swap, partitions clés). Les liens « Ouvrir » utilisent
+  les URLs publiques et la session SSO Authelia partagée.
 - Pages service : accès public/interne, healthcheck, unité systemd, logs récents
   et opérations **démarrer / redémarrer / recharger / arrêter / forcer**.
   Un arrêt forcé reste reservé aux administrateurs et tracé dans l'audit.

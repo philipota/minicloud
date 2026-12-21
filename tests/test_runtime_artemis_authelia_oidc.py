@@ -204,9 +204,10 @@ class TestRuntimeArtemisAutheliaOidc(unittest.TestCase):
                 else:
                     self.fail("LLDAP non prêt")
 
-                # Authelia secrets and config (claims_policy production conservée;
-                # seules policy two_factor/consent implicite/sans refresh_token et
-                # mapping lldap_admin=admin sont adaptés pour le test automatisé)
+                # Authelia secrets and config (claims_policy et consentement
+                # implicite de production conservés ; seules policy two_factor,
+                # sans refresh_token et mapping lldap_admin=admin sont adaptés
+                # pour le test automatisé)
                 sec = base_dir / "secrets"
                 values = {
                     "authelia_jwt_secret": secrets.token_urlsafe(64),
@@ -243,10 +244,6 @@ class TestRuntimeArtemisAutheliaOidc(unittest.TestCase):
                     (REPO / "config/authelia/configuration.yml.tpl").read_text(), env
                 )
                 acfg = acfg.replace("authorization_policy: 'admins'", "authorization_policy: two_factor")
-                acfg = acfg.replace(
-                    "        public: false\n",
-                    "        public: false\n        consent_mode: implicit\n",
-                )
                 acfg = acfg.replace(
                     "        grant_types: [authorization_code, refresh_token]\n",
                     "        grant_types: [authorization_code]\n",

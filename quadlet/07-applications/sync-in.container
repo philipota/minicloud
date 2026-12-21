@@ -15,6 +15,7 @@ Environment=TZ=Europe/Paris
 Secret=postgres_syncin_password,type=mount,target=/run/secrets/postgres_syncin_password,mode=0444
 Secret=oidc_client_secret_syncin,type=mount,target=/run/secrets/oidc_client_secret_syncin,mode=0444
 Environment=SSL_CERT_FILE=/etc/arp-homelab/ca/step-ca-root.crt
+Environment=NODE_EXTRA_CA_CERTS=/etc/arp-homelab/ca/step-ca-root.crt
 Environment=PGSSLROOTCERT=/etc/arp-homelab/ca/step-ca-root.crt
 Environment=SYNCIN_URL=https://${SYNC_DOMAIN}
 EnvironmentFile=${HOMELAB_CONFIG_DIR}/sync-in/sync-in.env

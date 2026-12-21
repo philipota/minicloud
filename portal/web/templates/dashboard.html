@@ -2,7 +2,7 @@
 <div class="page-head">
   <div>
     <h1>Tableau de bord</h1>
-    <p class="muted">Catalogue des services du mini-cloud, santé HTTP et état systemd.</p>
+    <p class="muted">Catalogue des services du mini-cloud, santé HTTP et état systemd. Les liens « Ouvrir » utilisent la session SSO Authelia partagée.</p>
   </div>
   <div class="head-actions">
     <button type="button" class="outline secondary" data-status-refresh>Rafraîchir l'état</button>
@@ -90,8 +90,11 @@
     {{end}}
     <footer class="service-footer">
       <div class="links">
-        {{if .URLPublic}}<a href="{{.URLPublic}}" target="_blank" rel="noopener noreferrer" role="button" class="small-btn">Ouvrir</a>{{end}}
-        {{if .URLInternal}}<a href="{{.URLInternal}}" target="_blank" rel="noopener noreferrer" role="button" class="outline secondary small-btn">Interne</a>{{end}}
+        {{if .URLPublic}}
+        <a href="{{.URLPublic}}" target="_blank" rel="noopener noreferrer" role="button" class="small-btn">Ouvrir</a>
+        {{else if .URLInternal}}
+        <a href="{{.URLInternal}}" target="_blank" rel="noopener noreferrer" role="button" class="small-btn">Ouvrir</a>
+        {{end}}
       </div>
       <div class="service-meta">
         {{if .Unit}}

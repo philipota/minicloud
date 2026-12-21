@@ -173,7 +173,7 @@ client. Les domaines publics `ar-philipot.fr` utilisent Let's Encrypt.
   puis redémarre `silo.service` (écriture atomique + rollback Podman).
 - **Comptes et OIDC** :
   - utilisateurs admin : groupe LLDAP `admins`, connexion console via
-    Authelia (MFA + consentement) ;
+    Authelia (MFA + consentement implicite, issuer public partagé) ;
   - politique IAM Silo `admins` : créée automatiquement par
     `scripts/silo_init.sh` à l'installation (ou `make silo-init`), elle
     reprend les droits `consoleAdmin` (S3 + admin + KMS + tables) ;
@@ -219,8 +219,11 @@ client. Les domaines publics `ar-philipot.fr` utilisent Let's Encrypt.
   service, actions avec confirmation, et page `/architecture` (schéma SVG
   interactif de tout le système : zoom/pan, sélection des composants, détail
   rôle/URLs/état et flux liés). Le catalogue n'est plus modifiable via
-  l'interface ; il est alimenté par `config/portal/catalog.json.tpl` au premier
-  démarrage puis persisté dans `portal.json`.
+  l'interface ; il est alimenté par `config/portal/catalog.json.tpl` puis
+  persisté dans `portal.json`, et fusionné au démarrage pour propager les URLs
+  publiques SSO et les nouveaux services sans écraser les données existantes.
+  Les boutons « Ouvrir » ciblent l'URL publique (session SSO partagée) ; les
+  URLs internes restent visibles sur la fiche détail.
 - **API REST** : `/api/v1/me`, `/api/v1/services` (lecture seule),
   `/api/v1/status`, `/api/v1/system`, `/api/v1/units`,
   `/api/v1/units/{unit}/action`, `/api/v1/units/{unit}/logs`,
@@ -244,9 +247,10 @@ client. Les domaines publics `ar-philipot.fr` utilisent Let's Encrypt.
   - allowlist par défaut : services du catalogue ; audit JSON dans `journald` ;
   - socket mode `0600`, répertoire `0700`, jeton vérifié en temps constant.
 - **Données** : `~/.local/share/arp-homelab/portal/portal.json` (catalogue
-  persistant, écriture atomique `0600`, inclus dans restic) ; seed initial
-  rendu depuis `config/portal/catalog.json.tpl` via
-  `~/.config/arp-homelab/portal/catalog.json`.
+  persistant, écriture atomique `0600`, inclus dans restic) ; seed rendu depuis
+  `config/portal/catalog.json.tpl` via
+  `~/.config/arp-homelab/portal/catalog.json` et re-fusionné au démarrage
+  (URLs, descriptions, tags, nouveaux services du seed).
 - **Santé** : `HealthCmd=/portal healthcheck` ; logs conteneur en `journald`.
 - **Validation** : `./install.sh` puis `make status` ; se connecter à
   `https://portal.ar-philipot.fr` (compte `admins` + MFA), vérifier le
@@ -254,7 +258,59 @@ client. Les domaines publics `ar-philipot.fr` utilisent Let's Encrypt.
   redémarrer un service applicatif) et consulter les logs ; vérifier qu'un
   compte `users` ne voit ni les logs ni les actions et que le CSRF/Origine
   invalides sont refusés. Tests : `cd portal && go test ./...` et
-  `python3 -m unittest tests.test_portal tests.test_portal_agent`.
+  `python3 -m unittest tests.test_portal tests.test_portal_agent
+  tests.test_runtime_sso`.
+
+## SSO de bout en bout (session Authelia partagée)
+
+Objectif : une fois connecté au portail (`portal.ar-philipot.fr`, MFA
+Authelia), cliquer sur « Ouvrir » dans le catalogue amène directement à
+l'application, sans redemander mot de passe ni MFA.
+
+- **Cookie de session partagé** : Authelia configure `authelia_session` sur
+  le domaine `ar-philipot.fr` (12 h, inactivité 1 h). Toutes les applications
+  publiques (`*.ar-philipot.fr`) reçoivent le même cookie.
+- **Consentement implicite** : chaque client OIDC Authelia déclare
+  `consent_mode: implicit`. La session MFA du portail suffit pour obtenir un
+  code d'autorisation dans Vaultwarden, Gotify, Sync-in, wg-easy, Technitium,
+  Silo, Artemis et le portail lui-même.
+- **Issuer public accessible en interne** : `auth.ar-philipot.fr` est un
+  `NetworkAlias` de `internal-tls`, qui sert un certificat step-ca pour ce nom
+  et relaie vers Authelia. Les conteneurs clients joignent donc l'issuer
+  public avec leur bundle de confiance existant (`SSL_CERT_FILE` /
+  `NODE_EXTRA_CA_CERTS` / `PORTAL_CA_FILE`). Le `forward_auth` Caddy cible
+  aussi `https://auth.ar-philipot.fr` via `internal-tls` (et non plus le port
+  interne 9091).
+- **Politique d'accès** : la règle `group:admins` + MFA est évaluée avant la
+  règle publique générale `*.ar-philipot.fr` (elle-même en `two_factor`).
+  Les interfaces admin `lldap-ui.ar-philipot.fr`, `crowdsec.ar-philipot.fr`,
+  `quadletman.ar-philipot.fr` et `vaultwarden-secrets-api.ar-philipot.fr`
+  sont exposées sur le domaine public derrière `forward_auth` ; les routes
+  internes `*.home.lab` restent disponibles.
+- **Forgejo** : `ENABLE_REVERSE_PROXY_AUTHENTICATION=true` avec les en-têtes
+  Authelia `Remote-User` / `Remote-Email` / `Remote-Name`,
+  auto-enregistrement du compte au premier accès et formulaire local désactivé
+  (`ENABLE_INTERNAL_SIGNIN=false`). Pour une installation neuve, créer
+  l'administrateur avec le futur nom LLDAP avant le premier clic :
+  `podman exec forgejo forgejo admin user create --admin --username <user>
+  --email <email> --random-password`.
+- **Silo** : `MINIO_IDENTITY_OPENID_CONFIG_URL` utilise l'issuer public
+  `https://auth.ar-philipot.fr/.well-known/openid-configuration` pour
+  partager le cookie public avec le portail.
+- **Validation runtime** : `python3 -m unittest tests.test_runtime_sso` lance
+  PostgreSQL, LLDAP, Authelia (config de production) et un Caddy
+  `forward_auth` via `internal-tls` ; il vérifie une seule connexion
+  mot de passe + TOTP, l'autorisation silencieuse de plusieurs clients OIDC
+  (`portal`, `vaultwarden`, `silo`) et la transmission de `Remote-User` sur
+  un autre sous-domaine public.
+- **Limites applicatives** : LLDAP UI n'a pas d'OIDC/header SSO upstream
+  (login OPAQUE local après le `forward_auth` Authelia) ; la console
+  Artemis/Hawtio garde son login JAAS local (OIDC Hawtio incompatible avec
+  `typ: at+jwt` d'Authelia 4.39) ; CrowdSec et vaultwarden-secrets-api sont
+  des API sans interface web ; les liens `*.home.lab` ont un cookie de
+  domaine distinct (session LAN/VPN séparée). La déconnexion du portail
+  détruit la session portail, pas le cookie SSO Authelia : se déconnecter
+  aussi sur `https://auth.ar-philipot.fr` pour fermer toutes les sessions.
 
 ## Bascule depuis l'ancienne stack
 
@@ -292,16 +348,23 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
   `cert_bootstrap.sh` émet les certificats directs PostgreSQL/LLDAP/Artemis/Silo ;
   le gateway `internal-tls` termine TLS pour les applications HTTP (Silo utilise
   TLS natif step-ca).
-- Forgejo : créer la source OIDC en base (`forgejo admin auth add-oauth`) puis
-  retirer le `forward_auth` Caddy.
+- Forgejo : SSO web via `forward_auth` + en-têtes de confiance Authelia
+  (`ENABLE_REVERSE_PROXY_AUTHENTICATION`) ; la source OIDC en base n'est plus
+  nécessaire pour le navigateur. Créer l'admin initial avec le futur nom LLDAP
+  si l'instance est neuve (voir section SSO).
 - ActiveMQ Artemis : OIDC natif Hawtio incompatible avec Authelia 4.39
   (`typ: at+jwt` refusé par Hawtio 4.7/Nimbus) ; console via forward_auth +
-  comptes locaux. Flux authorization code + PKCE + TOTP MFA réel Authelia
-  automatisé (`test_runtime_artemis_authelia_oidc.py`, avec overrides de test
-  policy two_factor/consent implicite/sans refresh_token et mapping
-  lldap_admin=admin) ; `iss` non épinglé par OIDCLoginModule 2.57.
+  comptes locaux admin/mqtt (login local supplémentaire). Flux authorization
+  code + PKCE + TOTP MFA réel Authelia automatisé
+  (`test_runtime_artemis_authelia_oidc.py`, avec overrides de test policy
+  two_factor/sans refresh_token et mapping lldap_admin=admin) ; `iss` non
+  épinglé par OIDCLoginModule 2.57.
+- LLDAP UI : pas de support OIDC/trusted-header upstream ; le `forward_auth`
+  Authelia protège l'accès mais la console demande ensuite le mot de passe
+  LLDAP.
 - Caddy : le plugin bouncer CrowdSec du Containerfile n'est pas encore câblé
-  dans le Caddyfile (CrowdSec collecte les logs et son UI est interne).
+  dans le Caddyfile (CrowdSec collecte les logs ; son API/console est exposée
+  derrière Authelia sans UI web dédiée dans cette stack).
 
 ## Durcissement sécurité complémentaire
 
@@ -310,11 +373,13 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
   lecture seule dans les conteneurs concernés. ActiveMQ Artemis reçoit ses
   identifiants locaux via `artemis.env` (fichier local `0600` hors Git).
 - Les interfaces d'administration passant par Authelia (`technitium`,
-  `wg-easy`, `lldap`, `quadletman`, `artemis`, `crowdsec`,
+  `wg-easy`, `lldap-ui`, `quadletman`, `artemis`, `crowdsec`,
   `vaultwarden-secrets-api`, `silo`) exigent `two_factor` **et**
-  l'appartenance au groupe LLDAP `admins` (à créer dans LLDAP). Pour Silo,
-  l'OIDC natif impose la politique Authelia `admins` (MFA + groupe) et le
-  claim `groups` alimente la politique IAM Silo `admins`.
+  l'appartenance au groupe LLDAP `admins` (à créer dans LLDAP), y compris
+  lorsqu'elles sont exposées sur le domaine public ; la règle admin précède la
+  règle générale du domaine public. Pour Silo, l'OIDC natif impose la
+  politique Authelia `admins` (MFA + groupe) et le claim `groups` alimente la
+  politique IAM Silo `admins`.
 - `HealthCmd=` + `Notify=healthy` ajoutés à Caddy, PostgreSQL et Nginx statique
   pour un rollback Podman auto-update fiable ; à étendre aux autres images
   selon leurs outils disponibles.
@@ -500,11 +565,14 @@ dans le Caddyfile ; CrowdSec consomme les logs Caddy et son UI est interne.
   `Entrypoint=/app/authelia` évite le `chown` root de l'entrypoint
   sur `/config` en lecture seule ; notifier fichiers dans le volume inscriptible
   `/var/lib/authelia` ; validation config, connexion PostgreSQL TLS, bind LDAP
-  et endpoint OIDC discovery validés en runtime. Le cookie interne
-  `${INTERNAL_DOMAIN}` permet l'issuer `https://authelia.${INTERNAL_DOMAIN}`
-  pour Artemis ; un jeton RS256 signé avec la clé JWKS Authelia est accepté
-  par OIDCLoginModule Artemis en TLS et WSS ; le flux authorization code + PKCE
-  + TOTP réel Authelia est automatisé et accepté par Artemis MQTT QoS2.
+  et endpoint OIDC discovery validés en runtime. Le cookie public
+  `${PUBLIC_DOMAIN}` (SSO portail/applications) et le cookie interne
+  `${INTERNAL_DOMAIN}` (issuer `https://authelia.${INTERNAL_DOMAIN}` pour
+  Artemis) sont configurés ; un jeton RS256 signé avec la clé JWKS Authelia
+  est accepté par OIDCLoginModule Artemis en TLS et WSS ; le flux authorization
+  code + PKCE + TOTP réel Authelia est automatisé et accepté par Artemis MQTT
+  QoS2. Le flux SSO multi-applications est validé par
+  `tests/test_runtime_sso.py`.
 - SELinux : les volumes partagés entre plusieurs conteneurs/scripts
   (racine step-ca, logs Caddy/CrowdSec, volume step-ca, certs directs)
   utilisent `:z`/`:ro,z` (label partagé) ; `:Z` sur un volume partagé

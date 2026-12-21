@@ -43,6 +43,12 @@ authelia.${INTERNAL_DOMAIN} {
 	import tls_step_ca
 	reverse_proxy http://authelia:${AUTHELIA_PORT}
 }
+# Nom public de l'issuer OIDC résolu sur homelab-net vers internal-tls :
+# les conteneurs clients valident le certificat step-ca (SSL_CERT_FILE).
+auth.${PUBLIC_DOMAIN} {
+	import tls_step_ca
+	reverse_proxy http://authelia:${AUTHELIA_PORT}
+}
 artemis.${INTERNAL_DOMAIN} {
 	import tls_step_ca
 	reverse_proxy http://artemis:${ARTEMIS_CONSOLE_PORT}

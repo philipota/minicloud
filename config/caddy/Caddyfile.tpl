@@ -29,9 +29,17 @@
 }
 
 (forward_auth) {
-	forward_auth https://authelia.${INTERNAL_DOMAIN}:${AUTHELIA_PORT} {
+	# Chemin interne via internal-tls (HTTPS step-ca) : le nom public
+	# auth.<domaine> résout vers internal-tls sur homelab-net, ce qui permet
+	# aux applications de joindre l'issuer public avec le bundle step-ca.
+	forward_auth https://auth.${PUBLIC_DOMAIN} {
 		uri /api/authz/forward-auth
 		copy_headers Remote-User Remote-Groups Remote-Email Remote-Name
+		header_up Host auth.${PUBLIC_DOMAIN}
+		transport http {
+			tls_server_name auth.${PUBLIC_DOMAIN}
+			tls_trust_pool file /etc/arp-homelab/ca/step-ca-root.crt
+		}
 	}
 }
 
@@ -107,6 +115,37 @@ ${S3_DOMAIN} {
 ${PORTAL_DOMAIN} {
 	reverse_proxy https://internal-tls.${INTERNAL_DOMAIN}:443 {
 		import upstream "portal.${INTERNAL_DOMAIN}"
+	}
+}
+
+# Interfaces d'administration exposées elles aussi sur le domaine public
+# (même cookie de session Authelia .${PUBLIC_DOMAIN}) et toujours protégées
+# par forward_auth + groupe admins + MFA côté Authelia.
+lldap-ui.${PUBLIC_DOMAIN} {
+	import forward_auth
+	reverse_proxy https://internal-tls.${INTERNAL_DOMAIN}:443 {
+		import upstream "lldap-ui.${INTERNAL_DOMAIN}"
+	}
+}
+
+crowdsec.${PUBLIC_DOMAIN} {
+	import forward_auth
+	reverse_proxy https://internal-tls.${INTERNAL_DOMAIN}:443 {
+		import upstream "crowdsec.${INTERNAL_DOMAIN}"
+	}
+}
+
+quadletman.${PUBLIC_DOMAIN} {
+	import forward_auth
+	reverse_proxy https://internal-tls.${INTERNAL_DOMAIN}:443 {
+		import upstream "quadletman.${INTERNAL_DOMAIN}"
+	}
+}
+
+vaultwarden-secrets-api.${PUBLIC_DOMAIN} {
+	import forward_auth
+	reverse_proxy https://internal-tls.${INTERNAL_DOMAIN}:443 {
+		import upstream "vaultwarden-secrets-api.${INTERNAL_DOMAIN}"
 	}
 }
 

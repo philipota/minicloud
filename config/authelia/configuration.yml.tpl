@@ -14,8 +14,10 @@ identity_validation:
 session:
   secret: {{ secret "/run/secrets/authelia_session_secret" }}
   name: authelia_session
-  expiration: 1h
-  inactivity: 5m
+  # Session SSO partagée sur tout le domaine public : le portail ouvre les
+  # applications sans redemander mot de passe ni MFA pendant la fenêtre active.
+  expiration: 12h
+  inactivity: 1h
   cookies:
     - domain: '${PUBLIC_DOMAIN}'
       authelia_url: 'https://${AUTHELIA_DOMAIN}'
@@ -43,24 +45,34 @@ authentication_backend:
 access_control:
   default_policy: deny
   rules:
-    - domain: '${PUBLIC_DOMAIN}'
-      policy: one_factor
-    # Interfaces d'administration : MFA + groupe admins (à créer dans LLDAP)
+    # Interfaces d'administration : MFA + groupe admins (créé dans LLDAP).
+    # Cette règle doit précéder la règle publique générale (première règle
+    # correspondante appliquée par Authelia).
     - domain:
         - '${TECHNITIUM_DOMAIN}'
         - 'technitium.${INTERNAL_DOMAIN}'
         - '${WG_EASY_DOMAIN}'
         - 'wg-easy.${INTERNAL_DOMAIN}'
+        - 'lldap-ui.${PUBLIC_DOMAIN}'
         - 'lldap-ui.${INTERNAL_DOMAIN}'
+        - 'quadletman.${PUBLIC_DOMAIN}'
         - 'quadletman.${INTERNAL_DOMAIN}'
         - 'artemis.${INTERNAL_DOMAIN}'
         - '${ARTEMIS_DOMAIN}'
         - 'silo.${INTERNAL_DOMAIN}'
         - '${SILO_DOMAIN}'
+        - 'crowdsec.${PUBLIC_DOMAIN}'
         - 'crowdsec.${INTERNAL_DOMAIN}'
+        - 'vaultwarden-secrets-api.${PUBLIC_DOMAIN}'
         - 'vaultwarden-secrets-api.${INTERNAL_DOMAIN}'
       policy: two_factor
       subject: 'group:admins'
+    # Tout le domaine public (et ses sous-domaines) impose le MFA. La session
+    # MFA du portail est ensuite réutilisée par OIDC et forward_auth.
+    - domain:
+        - '${PUBLIC_DOMAIN}'
+        - '*.${PUBLIC_DOMAIN}'
+      policy: two_factor
 
 identity_providers:
   oidc:
@@ -81,6 +93,9 @@ identity_providers:
         client_name: Forgejo
         client_secret: {{ secret "/run/secrets/oidc_client_secret_forgejo_hash" }}
         claims_policy: 'directory_claims'
+        public: false
+        authorization_policy: two_factor
+        consent_mode: implicit
         redirect_uris:
           - 'https://${FORGEJO_DOMAIN}/user/oauth2/authelia/callback'
         scopes: [openid, profile, email, groups]
@@ -90,6 +105,7 @@ identity_providers:
         claims_policy: 'directory_claims'
         public: false
         authorization_policy: two_factor
+        consent_mode: implicit
         require_pkce: true
         pkce_challenge_method: 'S256'
         redirect_uris:
@@ -105,6 +121,7 @@ identity_providers:
         claims_policy: 'directory_claims'
         public: false
         authorization_policy: two_factor
+        consent_mode: implicit
         require_pkce: true
         pkce_challenge_method: 'S256'
         redirect_uris:
@@ -118,6 +135,9 @@ identity_providers:
         client_name: Sync-in
         client_secret: {{ secret "/run/secrets/oidc_client_secret_syncin_hash" }}
         claims_policy: 'directory_claims'
+        public: false
+        authorization_policy: two_factor
+        consent_mode: implicit
         redirect_uris:
           - 'https://${SYNC_DOMAIN}/auth/oidc/callback'
           - 'https://sync.${INTERNAL_DOMAIN}/auth/oidc/callback'
@@ -128,6 +148,7 @@ identity_providers:
         claims_policy: 'directory_claims'
         client_secret: {{ secret "/run/secrets/oidc_client_secret_artemis_hash" }}
         public: false
+        consent_mode: implicit
         require_pkce: true
         pkce_challenge_method: 'S256'
         redirect_uris:
@@ -146,6 +167,7 @@ identity_providers:
         client_secret: {{ secret "/run/secrets/technitium_oidc_client_secret_hash" }}
         claims_policy: 'directory_claims'
         public: false
+        consent_mode: implicit
         require_pkce: false
         redirect_uris:
           - 'https://${TECHNITIUM_DOMAIN}/sso/callback'
@@ -160,6 +182,7 @@ identity_providers:
         claims_policy: 'directory_claims'
         client_secret: {{ secret "/run/secrets/oidc_client_secret_portal_hash" }}
         public: false
+        consent_mode: implicit
         require_pkce: true
         pkce_challenge_method: 'S256'
         redirect_uris:
@@ -175,6 +198,7 @@ identity_providers:
         claims_policy: 'directory_claims'
         client_secret: {{ secret "/run/secrets/oidc_client_secret_silo_hash" }}
         public: false
+        consent_mode: implicit
         require_pkce: false
         redirect_uris:
           - 'https://${SILO_DOMAIN}/oauth_callback'
@@ -189,6 +213,7 @@ identity_providers:
         claims_policy: 'directory_claims'
         public: false
         authorization_policy: two_factor
+        consent_mode: implicit
         require_pkce: true
         pkce_challenge_method: 'S256'
         redirect_uris:

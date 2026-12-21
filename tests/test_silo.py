@@ -47,7 +47,7 @@ class TestSilo(unittest.TestCase):
         self.assertNotIn("MINIO_ROOT_PASSWORD=", env_text)
         for needle in (
             "MINIO_BROWSER_REDIRECT_URL=https://${SILO_DOMAIN}",
-            "MINIO_IDENTITY_OPENID_CONFIG_URL=https://authelia.${INTERNAL_DOMAIN}/.well-known/openid-configuration",
+            "MINIO_IDENTITY_OPENID_CONFIG_URL=https://${AUTHELIA_DOMAIN}/.well-known/openid-configuration",
             "MINIO_IDENTITY_OPENID_CLIENT_ID=silo",
             "MINIO_IDENTITY_OPENID_CLIENT_SECRET=${oidc_client_secret_silo}",
             "MINIO_IDENTITY_OPENID_CLAIM_NAME=groups",
@@ -58,7 +58,7 @@ class TestSilo(unittest.TestCase):
             env_text, build_env(REPO / ".env.example"), {"oidc_client_secret_silo": "test-only-secret"},
         )
         self.assertIn("https://silo.ar-philipot.fr", rendered)
-        self.assertIn("https://authelia.home.lab/.well-known/openid-configuration", rendered)
+        self.assertIn("https://auth.ar-philipot.fr/.well-known/openid-configuration", rendered)
         self.assertIn("MINIO_IDENTITY_OPENID_CLIENT_SECRET=test-only-secret", rendered)
 
     def test_authelia_has_silo_client_restricted_to_admins_mfa_and_public_callback(self):
