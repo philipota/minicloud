@@ -29,13 +29,18 @@ func main() {
 	if *state == "" {
 		*state = "/var/lib/minicloud"
 	}
-	srv, err := bootstrap.OpenServer(context.Background(), *state)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	srv, err := bootstrap.OpenServer(ctx, *state)
 	if err != nil {
 		log.Fatal(err)
 	}
+	engine, err := bootstrap.OpenController(ctx, *state)
+	if err != nil {
+		log.Fatal(err)
+	}
+	go engine.Run(ctx)
 	httpSrv := &http.Server{Addr: "127.0.0.1:8443", Handler: srv.Handler(), ReadHeaderTimeout: 5 * time.Second}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 	if dnsAddr := os.Getenv("MINICLOUD_DNS_ADDR"); dnsAddr != "" {
 		dnsStore, err := store.Open("file:" + filepath.Join(*state, "state.db"))
 		if err != nil {

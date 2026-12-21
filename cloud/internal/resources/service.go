@@ -35,6 +35,10 @@ type Actioner interface {
 type ParamActioner interface {
 	ActionWithParams(ctx context.Context, op domain.Operation, r domain.Resource, action string, params map[string]any) (domain.ResourceStatus, map[string]any, map[string]string, error)
 }
+
+type Observer interface {
+	Observe(ctx context.Context, r domain.Resource) (domain.ResourceStatus, error)
+}
 type Service struct {
 	store     *store.Store
 	catalog   *catalog.Registry
@@ -255,9 +259,12 @@ func (s *Service) ActionWithParams(ctx context.Context, actor string, r domain.R
 	if action == "" {
 		return domain.Operation{}, errors.New("action required")
 	}
-	op, _, err := s.ops.Create(ctx, domain.Operation{TargetUID: r.UID, TargetKind: "resource", TargetID: r.ID, ProjectUID: r.ProjectUID, Kind: "Action:" + action, Status: domain.OpPending, TargetGeneration: r.Generation, Actor: actor, IdempotencyKey: idempotencyKey})
+	op, created, err := s.ops.Create(ctx, domain.Operation{TargetUID: r.UID, TargetKind: "resource", TargetID: r.ID, ProjectUID: r.ProjectUID, Kind: "Action:" + action, Status: domain.OpPending, TargetGeneration: r.Generation, Actor: actor, IdempotencyKey: idempotencyKey})
 	if err != nil {
 		return domain.Operation{}, err
+	}
+	if !created {
+		return op, nil
 	}
 	_ = s.ops.Transition(ctx, op.UID, domain.OpRunning, 10, "")
 	p, ok := s.providers[r.Provider+"/"+r.Type]
@@ -298,4 +305,63 @@ func (s *Service) ActionWithParams(ctx context.Context, actor string, r domain.R
 	}
 	got, _ := s.ops.Get(ctx, op.UID)
 	return got, nil
+}
+
+type ReconcileReport struct {
+	Checked int `json:"checked"`
+	Healed  int `json:"healed"`
+	Errors  int `json:"errors"`
+}
+
+// ReconcileAll detects unhealthy or out-of-date resources and re-applies them.
+func (s *Service) ReconcileAll(ctx context.Context) (ReconcileReport, error) {
+	resourcesList, err := s.store.ListResources(ctx, "", "", "")
+	if err != nil {
+		return ReconcileReport{}, err
+	}
+	report := ReconcileReport{}
+	for _, r := range resourcesList {
+		report.Checked++
+		needs := r.Status.ObservedGeneration < r.Generation || r.Status.ProvisioningState == domain.ProvisioningFailed || r.Status.ProvisioningState == domain.ProvisioningPending || r.Status.ProvisioningState == ""
+		if p, ok := s.providers[r.Provider+"/"+r.Type]; ok {
+			if obs, ok := p.(Observer); ok {
+				st, err := obs.Observe(ctx, r)
+				if err != nil || st.Health != "Healthy" || st.ProvisioningState != domain.ProvisioningSucceeded {
+					needs = true
+				}
+				if st.Health == "" || st.Health != "Healthy" {
+					needs = true
+				}
+			}
+		}
+		if !needs {
+			continue
+		}
+		// Skip if a reconcile/update operation is already pending/running for this resource.
+		existing, _ := s.ops.List(ctx, r.ProjectUID)
+		busy := false
+		for _, op := range existing {
+			if op.TargetUID == r.UID && (op.Status == domain.OpPending || op.Status == domain.OpRunning) {
+				busy = true
+				break
+			}
+		}
+		if busy {
+			continue
+		}
+		op, created, err := s.ops.Create(ctx, domain.Operation{TargetUID: r.UID, TargetKind: "resource", TargetID: r.ID, ProjectUID: r.ProjectUID, Kind: "Reconcile", Status: domain.OpPending, TargetGeneration: r.Generation, Actor: "system", IdempotencyKey: "reconcile:" + r.UID + ":" + time.Now().UTC().Format("200601021504")})
+		if err != nil {
+			report.Errors++
+			continue
+		}
+		if !created {
+			continue
+		}
+		if err := s.RunOperation(ctx, op.UID); err != nil {
+			report.Errors++
+			continue
+		}
+		report.Healed++
+	}
+	return report, nil
 }

@@ -1,0 +1,152 @@
+package controller
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/philipota/arp-homelab/cloud/internal/audit"
+	"github.com/philipota/arp-homelab/cloud/internal/catalog"
+	"github.com/philipota/arp-homelab/cloud/internal/domain"
+	"github.com/philipota/arp-homelab/cloud/internal/operations"
+	"github.com/philipota/arp-homelab/cloud/internal/resources"
+	"github.com/philipota/arp-homelab/cloud/internal/settings"
+	"github.com/philipota/arp-homelab/cloud/internal/store"
+)
+
+type Deps struct {
+	Store     *store.Store
+	Settings  *settings.Service
+	Audit     *audit.Logger
+	Ops       *operations.Manager
+	Resources *resources.Service
+	Catalog   *catalog.Registry
+}
+
+type Engine struct {
+	deps       Deps
+	mu         sync.Mutex
+	lastBackup time.Time
+}
+
+type autonomy struct {
+	ReconcileIntervalSeconds int  `json:"reconcileIntervalSeconds"`
+	AutoHeal                 bool `json:"autoHeal"`
+	AutoBackup               bool `json:"autoBackup"`
+	BackupIntervalHours      int  `json:"backupIntervalHours"`
+}
+
+type Report struct {
+	PendingProcessed int                       `json:"pendingProcessed"`
+	PendingErrors    int                       `json:"pendingErrors"`
+	Reconcile        resources.ReconcileReport `json:"reconcile"`
+	Backups          int                       `json:"backups"`
+}
+
+func New(deps Deps) *Engine { return &Engine{deps: deps} }
+
+func (e *Engine) autonomyConfig(ctx context.Context) autonomy {
+	cfg := autonomy{ReconcileIntervalSeconds: 30, AutoHeal: true, AutoBackup: true, BackupIntervalHours: 24}
+	if e.deps.Settings == nil {
+		return cfg
+	}
+	st, err := e.deps.Settings.Get(ctx, settings.SectionAutonomy)
+	if err != nil {
+		return cfg
+	}
+	_ = json.Unmarshal(st.Value, &cfg)
+	if cfg.ReconcileIntervalSeconds < 5 {
+		cfg.ReconcileIntervalSeconds = 30
+	}
+	if cfg.BackupIntervalHours < 1 {
+		cfg.BackupIntervalHours = 24
+	}
+	return cfg
+}
+
+func (e *Engine) RunOnce(ctx context.Context, now time.Time) (Report, error) {
+	report := Report{}
+	if e.deps.Store == nil || e.deps.Resources == nil {
+		return report, errors.New("deps manquantes")
+	}
+	pending, err := e.deps.Store.ListPendingOperations(ctx)
+	if err != nil {
+		return report, err
+	}
+	for _, op := range pending {
+		if err := e.deps.Resources.RunOperation(ctx, op.UID); err != nil {
+			report.PendingErrors++
+			continue
+		}
+		report.PendingProcessed++
+	}
+	cfg := e.autonomyConfig(ctx)
+	if cfg.AutoHeal {
+		rec, err := e.deps.Resources.ReconcileAll(ctx)
+		if err != nil {
+			return report, err
+		}
+		report.Reconcile = rec
+	}
+	if cfg.AutoBackup {
+		e.mu.Lock()
+		due := e.lastBackup.IsZero() || now.Sub(e.lastBackup) >= time.Duration(cfg.BackupIntervalHours)*time.Hour
+		if due {
+			e.lastBackup = now
+		}
+		e.mu.Unlock()
+		if due {
+			list, err := e.deps.Store.ListResources(ctx, "", "", "")
+			if err == nil {
+				for _, r := range list {
+					if !e.hasAction(r, "backup") {
+						continue
+					}
+					key := "auto-backup:" + r.UID + ":" + now.UTC().Format("2006-01-02")
+					if _, err := e.deps.Resources.ActionWithParams(ctx, "system", r, "backup", nil, key); err != nil {
+						continue
+					}
+					report.Backups++
+					if e.deps.Audit != nil {
+						_ = e.deps.Audit.Record(ctx, domain.AuditEvent{TenantUID: r.TenantUID, ProjectUID: r.ProjectUID, ActorUID: "system", Action: "autonomy.backup", TargetUID: r.UID, TargetKind: "resource", Result: "Succeeded"})
+					}
+				}
+			}
+		}
+	}
+	return report, nil
+}
+
+func (e *Engine) hasAction(r domain.Resource, wanted string) bool {
+	if e.deps.Catalog == nil {
+		return false
+	}
+	rt, err := e.deps.Catalog.Get(r.Provider, r.Type)
+	if err != nil {
+		return false
+	}
+	for _, a := range rt.Actions {
+		if a == wanted {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *Engine) Run(ctx context.Context) {
+	if _, err := e.RunOnce(ctx, time.Now()); err != nil { /* log via audit if available */
+	}
+	for {
+		cfg := e.autonomyConfig(ctx)
+		timer := time.NewTimer(time.Duration(cfg.ReconcileIntervalSeconds) * time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+			_, _ = e.RunOnce(ctx, time.Now())
+		}
+	}
+}

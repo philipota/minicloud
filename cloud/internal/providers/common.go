@@ -216,3 +216,14 @@ func (p *simpleProvider) Action(ctx context.Context, op domain.Operation, r doma
 		return domain.ResourceStatus{}, nil, nil, fmt.Errorf("action non supportée pour %s/%s: %s", p.typ.Provider, p.typ.Kind, action)
 	}
 }
+
+func (p *simpleProvider) Observe(ctx context.Context, r domain.Resource) (domain.ResourceStatus, error) {
+	obs, err := p.rt.Observe(ctx, r.UID)
+	if err != nil {
+		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningFailed, Health: "Degraded"}, err
+	}
+	if !obs.Running {
+		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningFailed, Health: "Degraded"}, nil
+	}
+	return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, ObservedGeneration: r.Generation, Health: "Healthy"}, nil
+}

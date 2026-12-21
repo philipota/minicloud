@@ -144,3 +144,20 @@ func (s *Store) DeleteLock(ctx context.Context, scopeType, scopeUID, name string
 }
 
 var _ = time.Now
+
+func (s *Store) ListPendingOperations(ctx context.Context) ([]domain.Operation, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+operationColumns+` FROM operations WHERE status='Pending' ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.Operation{}
+	for rows.Next() {
+		op, err := scanOperation(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, op)
+	}
+	return out, rows.Err()
+}

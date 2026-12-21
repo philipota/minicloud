@@ -14,6 +14,7 @@ import (
 	"github.com/philipota/arp-homelab/cloud/internal/audit"
 	"github.com/philipota/arp-homelab/cloud/internal/auth"
 	"github.com/philipota/arp-homelab/cloud/internal/catalog"
+	"github.com/philipota/arp-homelab/cloud/internal/controller"
 	"github.com/philipota/arp-homelab/cloud/internal/operations"
 	"github.com/philipota/arp-homelab/cloud/internal/providers"
 	"github.com/philipota/arp-homelab/cloud/internal/quota"
@@ -140,4 +141,35 @@ func OpenServer(ctx context.Context, stateDir string) (*server.Server, error) {
 	}
 	tokSvc := auth.NewTokenService(st)
 	return server.New(server.Config{ListenAddr: cfg.ListenAddr, StateDir: stateDir, PublicURL: cfg.PublicURL, CAFile: os.Getenv("MINICLOUD_CA_FILE")}, server.Deps{Store: st, Settings: setSvc, Secrets: secSvc, Audit: al, Auth: &auth.Chain{Tokens: tokSvc}, Tokens: tokSvc, Catalog: cat, Quota: q, Ops: ops, Resources: rsvc, SetupToken: strings.TrimSpace(string(tokenRaw))})
+}
+
+// OpenController builds the background auto-administration engine over the
+// same state directory. It is safe to run alongside OpenServer (SQLite WAL).
+func OpenController(ctx context.Context, stateDir string) (*controller.Engine, error) {
+	key, err := secrets.LoadOrCreateKey(filepath.Join(stateDir, "secrets.key"))
+	if err != nil {
+		return nil, err
+	}
+	st, err := store.Open("file:" + filepath.Join(stateDir, "state.db"))
+	if err != nil {
+		return nil, err
+	}
+	if err := st.Migrate(ctx); err != nil {
+		return nil, err
+	}
+	secSvc, _ := secrets.NewService(st, key)
+	setSvc := settings.NewService(st, secSvc)
+	al := audit.NewLogger(st)
+	ops := operations.NewManager(st, al)
+	cat := catalog.NewRegistry()
+	rtDriver, err := cloudruntime.New(cloudruntime.Config{StateDir: stateDir, SystemdDir: os.Getenv("MINICLOUD_SYSTEMD_DIR")})
+	if err != nil {
+		return nil, err
+	}
+	q := quota.NewService(st)
+	rsvc := resources.NewService(st, cat, ops, al, q)
+	if err := providers.RegisterAll(cat, rsvc, rtDriver, secSvc); err != nil {
+		return nil, err
+	}
+	return controller.New(controller.Deps{Store: st, Settings: setSvc, Audit: al, Ops: ops, Resources: rsvc, Catalog: cat}), nil
 }

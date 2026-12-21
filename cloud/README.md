@@ -47,6 +47,11 @@ et bootstrap local.
 - **Sauvegardes/restauration** : `cloudctl backup` / `cloudctl restore` (archive
   age chiffrée, restauration complète ou sélective) et actions provider
   `backup`/`restore`.
+- **Auto-administration** : contrôleur de fond `cloud/internal/controller` lancé
+  par `cloudd` : traitement automatique des opérations en attente, détection de
+  dérive/santé et auto-réparation (`ReconcileAll`), sauvegardes automatiques
+  périodiques ; réglages par section `autonomy` (`reconcileIntervalSeconds`,
+  `autoHeal`, `autoBackup`, `backupIntervalHours`) via API/portail.
 - **Ingress/TLS** : reverse proxy Go avec **certmagic** (ACME Let's Encrypt,
   renouvellement automatique, stockage persistant `certmagic/`, challenges
   HTTP-01/TLS-ALPN-01, ajout dynamique des hostnames publics via `ManageAsync`).

@@ -37,10 +37,10 @@ func setup(t *testing.T) (*Service, *store.Store) {
 func TestSettingsSectionsValidationAndSecrets(t *testing.T) {
 	ctx := context.Background()
 	svc, st := setup(t)
-	if len(Definitions()) != 9 {
+	if len(Definitions()) != 10 {
 		t.Fatalf("defs=%d", len(Definitions()))
 	}
-	if len(svc.Schema()) < 9 {
+	if len(svc.Schema()) < 10 {
 		t.Fatalf("schema=%d", len(svc.Schema()))
 	}
 	if _, err := svc.Get(ctx, Section("nope")); !errors.Is(err, ErrUnknownSection) {
