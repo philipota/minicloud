@@ -1,0 +1,334 @@
+package backup
+
+import (
+	"archive/tar"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"filippo.io/age"
+	"github.com/philipota/arp-homelab/cloud/internal/store"
+)
+
+type Manifest struct {
+	Version int               `json:"version"`
+	Files   map[string]string `json:"files"`
+}
+
+func initStateDB(ctx context.Context, stateDir string) error {
+	st, err := store.Open("file:" + filepath.Join(stateDir, "state.db"))
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	return st.Migrate(ctx)
+}
+
+func readPassphrase(path string) (string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	p := strings.TrimSpace(string(raw))
+	if len(p) < 8 {
+		return "", errors.New("passphrase de sauvegarde trop courte (min 8 caractères)")
+	}
+	return p, nil
+}
+
+func isBackedUpFile(rel string) bool {
+	base := filepath.Base(rel)
+	if strings.HasSuffix(base, ".tmp") || strings.HasSuffix(base, "-wal") || strings.HasSuffix(base, "-shm") || strings.HasSuffix(base, ".lock") {
+		return false
+	}
+	if rel == "state.db" {
+		return false
+	} // snapshot handled separately
+	return true
+}
+
+func Create(ctx context.Context, stateDir, archivePath, passphraseFile string) error {
+	pass, err := readPassphrase(passphraseFile)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(stateDir, "state.db")); err != nil {
+		return fmt.Errorf("state.db introuvable: %w", err)
+	}
+	recipient, err := age.NewScryptRecipient(pass)
+	if err != nil {
+		return err
+	}
+	tmpDir, err := os.MkdirTemp("", "minicloud-backup-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmpDir)
+	snapshot := filepath.Join(tmpDir, "state.db")
+	st, err := store.Open("file:" + filepath.Join(stateDir, "state.db"))
+	if err != nil {
+		return err
+	}
+	if err := st.SnapshotTo(ctx, snapshot); err != nil {
+		_ = st.Close()
+		return err
+	}
+	_ = st.Close()
+	files := []string{"state.db"}
+	err = filepath.Walk(stateDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if path == stateDir {
+			return nil
+		}
+		rel, err := filepath.Rel(stateDir, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if info.IsDir() {
+			if strings.HasPrefix(rel, "backups") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !info.Mode().IsRegular() || !isBackedUpFile(rel) {
+			return nil
+		}
+		files = append(files, rel)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(archivePath), 0o700); err != nil {
+		return err
+	}
+	out, err := os.OpenFile(archivePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	enc, err := age.Encrypt(out, recipient)
+	if err != nil {
+		return err
+	}
+	gz := gzip.NewWriter(enc)
+	tw := tar.NewWriter(gz)
+	manifest := Manifest{Version: 1, Files: map[string]string{}}
+	writeOne := func(rel, src string) error {
+		info, err := os.Stat(src)
+		if err != nil {
+			return err
+		}
+		mode := info.Mode().Perm()
+		if rel == "secrets.key" {
+			mode = 0o600
+		}
+		hdr := &tar.Header{Name: rel, Mode: int64(mode), Size: info.Size(), Typeflag: tar.TypeReg, ModTime: info.ModTime()}
+		if err := tw.WriteHeader(hdr); err != nil {
+			return err
+		}
+		f, err := os.Open(src)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		h := sha256.New()
+		if _, err := io.Copy(tw, io.TeeReader(f, h)); err != nil {
+			return err
+		}
+		manifest.Files[rel] = hex.EncodeToString(h.Sum(nil))
+		return nil
+	}
+	for _, rel := range files {
+		src := filepath.Join(stateDir, filepath.FromSlash(rel))
+		if rel == "state.db" {
+			src = snapshot
+		}
+		if err := writeOne(rel, src); err != nil {
+			return err
+		}
+	}
+	manifestRaw, _ := json.MarshalIndent(manifest, "", "  ")
+	if err := tw.WriteHeader(&tar.Header{Name: "manifest.json", Mode: 0o600, Size: int64(len(manifestRaw)), Typeflag: tar.TypeReg}); err != nil {
+		return err
+	}
+	if _, err := tw.Write(manifestRaw); err != nil {
+		return err
+	}
+	if err := tw.Close(); err != nil {
+		return err
+	}
+	if err := gz.Close(); err != nil {
+		return err
+	}
+	if err := enc.Close(); err != nil {
+		return err
+	}
+	return out.Close()
+}
+
+func safeJoin(root, name string) (string, error) {
+	clean := filepath.Clean(strings.TrimPrefix(filepath.ToSlash(name), "/"))
+	if clean == "." || strings.HasPrefix(clean, "..") || strings.Contains(clean, "../") {
+		return "", fmt.Errorf("chemin interdit dans l'archive: %s", name)
+	}
+	target := filepath.Join(root, filepath.FromSlash(clean))
+	if !strings.HasPrefix(target, filepath.Clean(root)+string(os.PathSeparator)) {
+		return "", fmt.Errorf("chemin interdit dans l'archive: %s", name)
+	}
+	return target, nil
+}
+
+func Restore(ctx context.Context, archivePath, stateDir, passphraseFile, resourceUID string) error {
+	pass, err := readPassphrase(passphraseFile)
+	if err != nil {
+		return err
+	}
+	identity, err := age.NewScryptIdentity(pass)
+	if err != nil {
+		return err
+	}
+	in, err := os.Open(archivePath)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	dec, err := age.Decrypt(in, identity)
+	if err != nil {
+		return fmt.Errorf("déchiffrement sauvegarde: %w", err)
+	}
+	gz, err := gzip.NewReader(dec)
+	if err != nil {
+		return err
+	}
+	defer gz.Close()
+	tmp, err := os.MkdirTemp("", "minicloud-restore-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	tr := tar.NewReader(gz)
+	var manifest *Manifest
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if hdr.Typeflag != tar.TypeReg {
+			continue
+		}
+		target, err := safeJoin(tmp, hdr.Name)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			return err
+		}
+		mode := os.FileMode(hdr.Mode) & 0o777
+		if mode == 0 {
+			mode = 0o600
+		}
+		f, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+		if err != nil {
+			return err
+		}
+		h := sha256.New()
+		if _, err := io.Copy(f, io.TeeReader(io.LimitReader(tr, hdr.Size), h)); err != nil {
+			_ = f.Close()
+			return err
+		}
+		if err := f.Close(); err != nil {
+			return err
+		}
+		if filepath.ToSlash(hdr.Name) == "manifest.json" {
+			raw, _ := os.ReadFile(target)
+			var m Manifest
+			if err := json.Unmarshal(raw, &m); err != nil {
+				return err
+			}
+			manifest = &m
+		} else if hdr.Name != "" {
+			_ = h
+		}
+	}
+	if manifest == nil {
+		return errors.New("manifest absent de la sauvegarde")
+	}
+	for rel, want := range manifest.Files {
+		src := filepath.Join(tmp, filepath.FromSlash(rel))
+		f, err := os.Open(src)
+		if err != nil {
+			return fmt.Errorf("fichier manquant: %s", rel)
+		}
+		h := sha256.New()
+		_, err = io.Copy(h, f)
+		_ = f.Close()
+		if err != nil {
+			return err
+		}
+		if hex.EncodeToString(h.Sum(nil)) != want {
+			return fmt.Errorf("checksum invalide: %s", rel)
+		}
+	}
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		return err
+	}
+	if err := os.Chmod(stateDir, 0o700); err != nil {
+		return err
+	}
+	copyFile := func(src, dst string, mode os.FileMode) error {
+		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+			return err
+		}
+		in, err := os.Open(src)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(out, in)
+		if cerr := out.Close(); err == nil {
+			err = cerr
+		}
+		return err
+	}
+	for rel := range manifest.Files {
+		if resourceUID != "" {
+			prefix := "resources/" + resourceUID + "/"
+			if !strings.HasPrefix(rel, prefix) {
+				continue
+			}
+			// retirer le préfixe resources/<uid>/ pour restaurer le sous-dossier
+			targetRel := strings.TrimPrefix(rel, "resources/"+resourceUID+"/")
+			if err := copyFile(filepath.Join(tmp, filepath.FromSlash(rel)), filepath.Join(stateDir, "resources", resourceUID, filepath.FromSlash(targetRel)), 0o600); err != nil {
+				return err
+			}
+			continue
+		}
+		mode := os.FileMode(0o600)
+		if strings.HasSuffix(rel, ".json") {
+			mode = 0o600
+		}
+		if err := copyFile(filepath.Join(tmp, filepath.FromSlash(rel)), filepath.Join(stateDir, filepath.FromSlash(rel)), mode); err != nil {
+			return err
+		}
+	}
+	return nil
+}

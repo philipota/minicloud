@@ -32,6 +32,14 @@ go run ./cmd/cloudctl bootstrap --state-dir /tmp/minicloud-dev --listen 127.0.0.
 go run ./cmd/cloudd --state-dir /tmp/minicloud-dev
 ```
 
+Sauvegarde/restauration chiffrée (age) :
+
+```bash
+cloudctl backup --state-dir /tmp/minicloud-dev --output /tmp/state.age --passphrase-file /tmp/backup.pass
+cloudctl restore --archive /tmp/state.age --state-dir /tmp/restored --passphrase-file /tmp/backup.pass
+cloudctl restore --archive /tmp/state.age --state-dir /tmp/restored --passphrase-file /tmp/backup.pass --resource <uid>
+```
+
 Le bootstrap affiche un `setupToken` à échanger une seule fois via
 `POST /api/v1/setup` avec `tenant`, `adminSubject`, `adminEmail`. La réponse
 contient un service principal `owner` (secret affiché une fois) utilisable
