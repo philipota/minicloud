@@ -121,6 +121,24 @@ l'ancien déploiement.
   `tenant/projet/resourceGroup/type/nom` ; les noms ne sont uniques que dans
   leur parent. Deux tenants peuvent donc avoir un projet `prod` ; le chemin
   API et l'import OpenTofu sont toujours scopés par le tenant.
+- **Tout est configurable via l'API et le portail, sans exception** :
+  domaines, TLS/ACME, OIDC/IdP, mappings de rôles, providers et leurs
+  paramètres (images, versions, plans, limites, ports, stockage, réseau),
+  quotas par défaut, rétention, sauvegardes et destination, notifications,
+  politiques de sécurité/session, ingress, journalisation, etc. sont des
+  ressources de configuration versionnées en base, exposées par l'API et
+  éditables dans le portail, validées, auditées et appliquées par opération.
+  Seuls les paramètres de démarrage minimaux (adresse d'écoute, répertoire
+  d'état, source de la clé maître) restent locaux au bootstrap ; après le
+  premier démarrage, tout passe par l'API/le portail (assistant de premier
+  démarrage sur l'API locale).
+- **API générique, indépendante d'un outil** : le contrat REST/OpenAPI est
+  un modèle cloud générique (tenants, projets, resource groups, ressources,
+  opérations, RBAC, configuration), sans endpoint ni concept propre à
+  OpenTofu, Kubernetes, systemd, OCI ou à un provider particulier. Le
+  provider OpenTofu, `cloudctl`, le portail et tout futur client sont des
+  clients ordinaires de la même API, avec les mêmes contrôles RBAC/audit ;
+  aucun client ne dispose d'un chemin privilégié ou d'un format spécial.
 - **Portail** : SvelteKit + Svelte 5 + TypeScript + Tailwind, compilé en
   statique et embarqué dans le binaire Go `cloudd`. Node uniquement au
   build ; choix déjà retenu pour le portail.
@@ -169,8 +187,8 @@ l'ancien déploiement.
 - **Pas de k3s, pas de PostgreSQL externe, pas de daemon conteneur externe**
   pour le socle : OCI via `crun`/`runc` piloté par le driver Go ; images
   tirées/décompressées en Go.
-- OIDC configurable par configuration/API ; IdP embarqué optionnel pour une
-  installation autonome.
+- OIDC et tous les réglages sont configurés via l'API/le portail ; IdP
+  embarqué optionnel pour une installation autonome.
 
 ## 6. Concepts clés et modèle de domaine
 
@@ -293,6 +311,7 @@ cloud/
     providers/
       postgresql/ redis/ mqtt/ s3/
     quota/ audit/         # quotas/usage, activity log
+    settings/             # réglages versionnés, schémas, validation, rollback
     fs/                   # arborescence /var/lib/miniazure, permissions
   portal/                 # SvelteKit statique embarqué (build-time Node)
   provider-opentofu/      # module Go, Terraform Plugin Framework
@@ -324,6 +343,12 @@ avec `Location`. Le contrôleur est le seul à modifier l'état observé.
 - Les chemins canoniques sont scopés par le tenant ; les noms sont uniques
   dans leur parent, les `uid` opaques sont acceptés en import/CLI.
 - Toutes les réponses sont filtrées par les permissions du principal.
+- **Configuration de la plateforme** : sections versionnées avec le même
+  modèle (`ETag`/`If-Match`, validation JSON Schema, dry-run, opération,
+  audit) ; les secrets sont en écriture seule et ne sont jamais relus.
+- **API auto-descriptive** : `/api/v1/catalog` et `/api/v1/settings/schema`
+  exposent les schémas JSON des types et réglages ; aucun client n'a besoin
+  d'une connaissance figée de la plateforme.
 
 ### Endpoints principaux
 
@@ -331,6 +356,11 @@ avec `Location`. Le contrôleur est le seul à modifier l'état observé.
 GET    /api/v1/me                         # identité, tenant(s), permissions, CSRF
 GET    /api/v1/catalog                    # providers/types/plans utilisables
 GET    /api/v1/providers/{provider}/types/{type}
+GET    /api/v1/settings                   # sections de configuration + schémas
+GET/PUT/PATCH /api/v1/settings/{section}  # ex. identity, tls, ingress, backup, retention, quotas, notifications, runtime
+POST   /api/v1/settings/{section}/plan    # dry-run / validation avant application
+GET/PUT/PATCH /api/v1/providers/{provider}/config
+GET/PUT/PATCH /api/v1/providers/{provider}/types/{type}/plans/{plan}
 
 GET    /api/v1/tenants
 GET    /api/v1/tenants/{tenant}/projects
@@ -403,7 +433,9 @@ seul l'endpoint `reveal` autorisé le retourne.
 - Permissions par action (`resources/read`, `resources/write`,
   `resources/delete`, `resources/action`, `secrets/reveal`,
   `locks/manage`, `rbac/manage`, `audit/read`, `projects/manage`,
-  `serviceprincipals/manage`, `quotas/read`).
+  `serviceprincipals/manage`, `quotas/read`, `settings/read`,
+  `settings/manage`, `providers/manage`, `backups/manage`). Les réglages
+  plateforme sont réservés aux rôles de scope tenant (`Owner` par défaut).
 - `RoleAssignment` : principal + rôle + scope (`tenant`, `project`,
   `resourceGroup`, `resource`), héritage descendant, deny by default.
 - Évaluation centralisée dans le control plane ; le portail n'a aucun
@@ -533,9 +565,11 @@ schéma, plans, sorties, secrets, actions, health et logs :
 
 Extensions prévues par le même contrat : MySQL/MariaDB, RabbitMQ/NATS,
 applications conteneurisées/static sites, bases managées avec réplication
-ultérieure. Les images et processus exacts sont encapsulés par chaque
-provider ; le choix initial (PostgreSQL officiel, Redis/Valkey, Mosquitto
-ou EMQX, MinIO/Silo) est un détail d'implémentation à valider par provider.
+ultérieure. Les images, versions, plans, limites, ports, stockage et
+paramètres réseau par défaut de chaque provider sont des réglages exposés
+par l'API/le portail (valeurs par défaut intégrées au provider, modifiables
+et auditées) ; les choix initiaux (PostgreSQL officiel, Redis/Valkey,
+Mosquitto ou EMQX, MinIO/Silo) ne sont que des valeurs par défaut.
 
 ## 12. Portail Azure-like
 
@@ -554,6 +588,12 @@ ou EMQX, MinIO/Silo) est un détail d'implémentation à valider par provider.
     (édition spec), connexions/secrets (révéler/rotation), logs/métriques,
     opérations, actions, RBAC, verrou, suppression avec confirmation ;
   - Identité & accès : rôles, assignments, service principals, jetons ;
+  - Réglages de la plateforme : identité/OIDC, domaines/TLS/ACME, ingress,
+    providers/types/plans, quotas par défaut, rétention/suppression,
+    sauvegardes et destinations, notifications, politiques de sécurité,
+    journalisation, mises à jour — formulaires générés depuis les schémas
+    API, prévisualisation/validation, confirmation, secrets en écriture
+    seule et historique d'audit ;
   - Audit/Activity Log et quotas/usage.
 - **UX** : composants réutilisés du portail existant (SvelteKit 5,
   TypeScript, Tailwind), formulaires dynamiques accessibles, états
@@ -595,14 +635,24 @@ ou EMQX, MinIO/Silo) est un détail d'implémentation à valider par provider.
   l'arborescence `/var/lib/miniazure` (`0700`) et le répertoire systemd des
   unités de ressources, génère la clé de chiffrement (`0600`), installe
   l'unité système `miniazure.service` (exécution root, durcie), démarre
-  `cloudd`, initialise le premier tenant/admin et affiche l'URL du portail.
-  Aucun script métier Python ; un wrapper shell minimal peut
-  télécharger/exécuter `cloudctl`.
-- Configuration générique : domaine public, email ACME ou certificats
-  fournis, issuer OIDC/client, profil IdP embarqué optionnel, stockage,
-  limites par défaut.
+  `cloudd` avec les seuls paramètres de démarrage locaux (écoute, état, clé
+  maître). Le premier démarrage expose un assistant local sur l'API/le
+  portail pour créer le tenant/admin initial et configurer le domaine, TLS,
+  OIDC/IdP, providers, backups et quotas ; **tous les réglages ultérieurs
+  sont faits via l'API ou le portail**, sans édition de fichiers ni
+  commande spécifique. Aucun script métier Python ; un wrapper shell minimal
+  peut télécharger/exécuter `cloudctl`.
+- Configuration universelle via API/portail : chaque section (`identity`,
+  `tls`, `ingress`, `backup`, `retention`, `quotas`, `notifications`,
+  `security`, `runtime`, providers/types/plans) est versionnée en base,
+  validée par schéma, prévisualisable (`plan`), auditée et appliquée par
+  opération ; les changements sensibles (domaine/TLS/OIDC) sont appliqués
+  avec vérification de santé et conservation de l'ancienne configuration en
+  cas d'échec. Les secrets sont en écriture seule.
 - Mises à jour : migrations Go forward, redémarrage gracieux systemd,
-  compatibilité N-1 du modèle, `cloudctl backup` avant upgrade.
+  compatibilité N-1 du modèle, `cloudctl backup` avant upgrade ; la
+  fréquence/canal de mise à jour et les sauvegardes planifiées sont des
+  réglages API/portail.
 - Sécurité : tests d'isolation cross-tenant, RBAC matrix, fuzzing/validation
   des schémas, rate limiting/quotas API, protection CSRF/sessions OIDC,
   scopes de jetons, chiffrement des secrets, audit, scan anti-secrets CI.
@@ -624,11 +674,21 @@ ou EMQX, MinIO/Silo) est un détail d'implémentation à valider par provider.
   drift, authentification service principal, exemples exécutés.
 - **Sécurité** : aucun secret dans logs/API non autorisée, cross-tenant
   refusé, verrous respectés, audit complet, permissions Unix vérifiées.
+- **Configuration universelle** : chaque réglage listé au §14 est modifiable
+  via API et via portail, avec validation/dry-run, audit et persistance ;
+  aucun réglage fonctionnel n'exige l'édition d'un fichier ou une commande
+  locale.
+- **API générique** : tests vérifiant qu'aucune route ni aucun champ public
+  n'est spécifique à OpenTofu, Kubernetes, systemd ou un provider ; ajouter
+  un type de ressource au catalogue le rend immédiatement visible/gérable
+  via l'API générique, le portail et `miniazure_resource`.
 - **Critère de démo finale** : sur une installation neuve, `cloudctl
-  bootstrap`, création d'un projet et d'un resource group via portail/API,
-  déploiement PostgreSQL + MQTT + S3 via OpenTofu, connexion et utilisation,
-  attribution d'un rôle Reader à un autre utilisateur, révélation/rotation
-  de secret, consultation logs/audit, puis `tofu destroy`.
+  bootstrap`, configuration initiale via l'assistant API/portail (domaine,
+  TLS, OIDC, providers, quotas, backups), création d'un projet et d'un
+  resource group via portail/API, déploiement PostgreSQL + MQTT + S3 via
+  OpenTofu, connexion et utilisation, attribution d'un rôle Reader à un
+  autre utilisateur, révélation/rotation de secret, consultation
+  logs/audit, puis `tofu destroy`.
 
 ## 16. Découpage proposé
 
@@ -666,16 +726,22 @@ ou EMQX, MinIO/Silo) est un détail d'implémentation à valider par provider.
   tenant ; noms uniques dans leur parent.
 - **Backup** : archive chiffrée `age` autonome, clé de sauvegarde externe,
   restauration complète ou sélective.
+- **Configuration** : après le bootstrap minimal (écoute/état/clé maître),
+  toute la configuration de la plateforme et des providers passe par l'API
+  et le portail, jamais par un fichier ou une commande spécifique.
+- **API générique** : contrat cloud générique indépendant des outils
+  (OpenTofu, runtime, providers) ; tous les clients passent par les mêmes
+  routes, le même RBAC et le même audit.
 
 ## 18. Ce qui reste au builder au moment du plan
 
 - Nom définitif/branding du produit et chemin de module Go.
-- Choix exacts des briques par provider (image MQTT, implémentation S3)
-  et détail du réseau local/ports/namespaces par ressource — sans impact
-  sur le contrat.
-- Politique de rétention/suppression des volumes par défaut et détail des
-  sauvegardes par provider.
-- Périmètre exact du premier profil IdP embarqué (Authelia/LLDAP ou autre)
-  et variables de configuration OIDC externe.
+- Valeurs par défaut des briques par provider (image/version MQTT,
+  implémentation S3, plans) et détail du réseau local/ports/namespaces par
+  ressource — toutes surchargeables via l'API/le portail.
+- Défauts de rétention/suppression des volumes et de sauvegarde par
+  provider (surchargeables via l'API/le portail).
+- Premier profil IdP embarqué (Authelia/LLDAP ou autre) fourni par défaut,
+  tout le paramétrage OIDC/IdP étant ensuite dans l'API/le portail.
 - Stratégie de publication du provider OpenTofu (registry public vs
   distribution locale/entreprise).
