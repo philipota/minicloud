@@ -17,6 +17,9 @@ func TestPortalRouteServesHTMLAndKeepsAPIJSON404(t *testing.T) {
 	if res.StatusCode != 200 || !strings.Contains(res.Header.Get("Content-Type"), "text/html") {
 		t.Fatalf("portal=%d ct=%q", res.StatusCode, res.Header.Get("Content-Type"))
 	}
+	if res.Header.Get("Content-Security-Policy") == "" || res.Header.Get("X-Frame-Options") != "DENY" {
+		t.Fatalf("missing security headers: csp=%q xfo=%q", res.Header.Get("Content-Security-Policy"), res.Header.Get("X-Frame-Options"))
+	}
 	req, _ := http.NewRequest("GET", e.ts.URL+"/api/v1/unknown", nil)
 	res2, err := http.DefaultClient.Do(req)
 	if err != nil {

@@ -28,8 +28,12 @@ et bootstrap local.
 - **Sauvegardes/restauration** : `cloudctl backup` / `cloudctl restore` (archive
   age chiffrée, restauration complète ou sélective) et actions provider
   `backup`/`restore`.
-- Prochains chantiers : captures/E2E visuels du portail, tests d'acceptance
-  OpenTofu réels, industrialisation continue.
+- **Captures/E2E visuels** : captures du portail dans `docs/screenshots/minicloud-*.png`
+  (login, vue d'ensemble, ressources, marketplace, réglages, identité, activité,
+  mobile) ; parcours Playwright vérifié sans erreur console ni débordement.
+- **Tests d'acceptance OpenTofu** : `cloud/provider-opentofu/acceptance_test.go`
+  exécute un vrai binaire `tofu` (`apply`, `plan` sans drift, `destroy`) contre
+  le control plane si `tofu` est dans le `PATH`, sinon le test est ignoré.
 
 ## Développement
 

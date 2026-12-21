@@ -1,9 +1,12 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"io/fs"
 	"net/http"
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/philipota/arp-homelab/cloud/portal"
@@ -74,4 +77,20 @@ func (s *Server) handlePortal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.servePortalIndex(w)
+}
+
+var inlineScriptRE = regexp.MustCompile(`(?s)<script([^>]*)>(.*?)</script>`)
+
+func buildPortalCSP() string {
+	sources := []string{"'self'"}
+	if raw, err := fs.ReadFile(portal.Build, "build/index.html"); err == nil {
+		for _, match := range inlineScriptRE.FindAllSubmatch(raw, -1) {
+			if strings.Contains(strings.ToLower(string(match[1])), "src=") {
+				continue
+			}
+			sum := sha256.Sum256(match[2])
+			sources = append(sources, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'")
+		}
+	}
+	return "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src " + strings.Join(sources, " ") + "; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'"
 }

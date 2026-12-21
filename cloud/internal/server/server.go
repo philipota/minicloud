@@ -52,6 +52,7 @@ type Server struct {
 	oidcMu      sync.Mutex
 	oidcMgr     *auth.OIDCManager
 	oidcKey     string
+	portalCSP   string
 }
 type ctxKey string
 
@@ -59,7 +60,7 @@ const principalKey ctxKey = "principal"
 const webSessionKey ctxKey = "webSession"
 
 func New(cfg Config, deps Deps) (*Server, error) {
-	s := &Server{cfg: cfg, deps: deps, mux: http.NewServeMux(), webSessions: auth.NewSessionStore(12 * time.Hour)}
+	s := &Server{cfg: cfg, deps: deps, mux: http.NewServeMux(), webSessions: auth.NewSessionStore(12 * time.Hour), portalCSP: buildPortalCSP()}
 	s.routes()
 	return s, nil
 }
@@ -67,7 +68,20 @@ func (s *Server) Handler() http.Handler { return s.security(s.mux) }
 func (s *Server) security(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		if s.portalCSP != "" {
+			w.Header().Set("Content-Security-Policy", s.portalCSP)
+		}
+		if strings.HasPrefix(s.cfg.PublicURL, "https://") {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" {
+			w.Header().Set("Cache-Control", "no-store")
+		}
 		next.ServeHTTP(w, r)
 	})
 }
