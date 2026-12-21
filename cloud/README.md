@@ -36,7 +36,7 @@ et bootstrap local.
   une seule fois), assignable aux rôles RBAC, supprimée avec la ressource.
 - **Verticales de service** : MiniCloud SQL (`sql/postgresql`, `sql/mysql`),
   MiniCloud S3 (`storage/s3`), MiniCloud EventBroker (`messaging/eventbroker`,
-  NATS JetStream), MiniCloud Drive (`storage/drive`, Nextcloud — équivalent
+  NATS JetStream), MiniCloud Drive (`storage/drive`, Sync-in — équivalent
   Google Drive/OneDrive), MiniCloud Container App (`compute/container-app`),
   MiniCloud DNS (`network/dns-zone`, enregistrements A/AAAA/CNAME/TXT/MX/NS/SRV) ;
   serveur DNS autoritaire Go activable via `MINICLOUD_DNS_ADDR` (`:53` par défaut

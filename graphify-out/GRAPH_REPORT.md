@@ -1,7 +1,7 @@
 # Graph Report - arp-homelab  (2026-12-21)
 
 ## Corpus Check
-- 244 files · ~160,838 words
+- 244 files · ~160,839 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 60 file(s) not represented in the graph (top: .example 20, .container 19, (none) 9)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `8fd1c81f`
+- Built from commit: `68fee041`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -131,16 +131,16 @@
 10. `Operation` - 28 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `newTestPortal()` --calls--> `New()`  [INFERRED]
+  portal/internal/server/server_test.go → cloud/internal/dnsserver/server.go
 - `newTestServer()` --calls--> `New()`  [INFERRED]
   portal/internal/hawtioproxy/proxy_test.go → cloud/internal/dnsserver/server.go
 - `newTestServer()` --calls--> `New()`  [INFERRED]
   portal/internal/lldapproxy/proxy_test.go → cloud/internal/dnsserver/server.go
-- `newTestPortal()` --calls--> `New()`  [INFERRED]
-  portal/internal/server/server_test.go → cloud/internal/dnsserver/server.go
-- `TestManagedSystemIdentityLifecycleAndToken()` --calls--> `newEnv()`  [INFERRED]
-  cloud/internal/server/identity_test.go → cloud/internal/server/server_test.go
-- `TestPortalOIDCLoginSessionCSRFAndAPI()` --calls--> `newEnv()`  [INFERRED]
-  cloud/internal/server/oidc_test.go → cloud/internal/server/server_test.go
+- `RegisterAll()` --calls--> `schema()`  [INFERRED]
+  cloud/internal/providers/catalog.go → cloud/internal/providers/common.go
+- `setup()` --calls--> `RegisterAll()`  [INFERRED]
+  cloud/internal/providers/providers_test.go → cloud/internal/providers/catalog.go
 
 ## Import Cycles
 - None detected.
@@ -457,7 +457,7 @@ Cohesion: 0.15
 Nodes (8): gqlBool(), gqlIdentity(), gqlInt(), gqlService(), gqlString(), gqlUser(), apiSessionFromContext(), Server
 
 ## Knowledge Gaps
-- **5 isolated node(s):** `github.com/philipota/arp-homelab/cloud`, `github.com/philipota/arp-homelab/portal`, `$app/tsconfig`, `github.com/philipota/arp-homelab/cloud/provider-opentofu`, `$app/tsconfig`
+- **5 isolated node(s):** `github.com/philipota/arp-homelab/portal`, `$app/tsconfig`, `github.com/philipota/arp-homelab/cloud`, `github.com/philipota/arp-homelab/cloud/provider-opentofu`, `$app/tsconfig`
   These have ≤1 connection - possible missing edges. (Counts symbols only; 637 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **36 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -465,16 +465,16 @@ Nodes (8): gqlBool(), gqlIdentity(), gqlInt(), gqlService(), gqlString(), gqlUse
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Server` connect `Server` to `Server`, `portal/internal/catalog/catalog.go`, `Server`, `huma.go`, `Client`, `Load`, `Client`, `.apiAuthMiddleware`, `.architectureData`, `bootstrap.go`, `server/session.go`, `requireAPIAdminContext`, `directoryClient`, `net/http.Client`, `statusProvider`?**
-  _High betweenness centrality (0.015) - this node is a cross-community bridge._
-- **What connects `github.com/philipota/arp-homelab/cloud`, `github.com/philipota/arp-homelab/portal`, `$app/tsconfig` to the rest of the system?**
+  _High betweenness centrality (0.016) - this node is a cross-community bridge._
+- **What connects `github.com/philipota/arp-homelab/portal`, `$app/tsconfig`, `github.com/philipota/arp-homelab/cloud` to the rest of the system?**
   _5 weakly-connected nodes found - possible missing edges._
 - **Should `Server` be split into smaller, more focused modules?**
   _Cohesion score 0.07021276595744681 - nodes in this community are weakly interconnected._
-- **Why does `build_env()` connect `build_env` to `os`, `_Mqtt5`, `test_runtime_artemis_authelia_oidc.py`, `pathlib`, `os`, `render.py`, `argparse`, `TestRuntimePKI`, `validate.py`, `status.py`, `.test_one_authelia_login_sso_across_public_subdomains_oidc_and_forward_auth`, `TestInstallIntegration`?**
+- **Why does `Server` connect `Server` to `Server`, `Store`, `bootstrap.go`, `SessionStore`, `net/http.Client`, `Server`?**
   _High betweenness centrality (0.012) - this node is a cross-community bridge._
 - **Should `portal_agent.py` be split into smaller, more focused modules?**
   _Cohesion score 0.05858585858585859 - nodes in this community are weakly interconnected._
-- **Why does `Server` connect `Server` to `Server`, `Store`, `bootstrap.go`, `SessionStore`, `net/http.Client`, `Server`?**
-  _High betweenness centrality (0.010) - this node is a cross-community bridge._
 - **Should `installer.py` be split into smaller, more focused modules?**
   _Cohesion score 0.13636363636363635 - nodes in this community are weakly interconnected._
+- **Should `ci.yml` be split into smaller, more focused modules?**
+  _Cohesion score 0.043478260869565216 - nodes in this community are weakly interconnected._
