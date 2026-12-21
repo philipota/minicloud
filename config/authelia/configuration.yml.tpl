@@ -7,6 +7,26 @@ server:
 log:
   level: info
 
+# Passkeys / WebAuthn : login sans mot de passe et gestion des passkeys dans
+# l'espace utilisateur Authelia (/settings/two-factor-authentication). Une
+# passkey avec vérification utilisateur (PIN/biométrie) satisfait la politique
+# two_factor via l'option expérimentale supportée par Authelia 4.39.
+webauthn:
+  disable: false
+  enable_passkey_login: true
+  experimental_enable_passkey_uv_two_factors: true
+  display_name: 'ARP Cloud'
+  attestation_conveyance_preference: 'indirect'
+  timeout: '60 seconds'
+  filtering:
+    prohibit_backup_eligibility: false
+  selection_criteria:
+    attachment: ''
+    discoverability: 'preferred'
+    user_verification: 'required'
+  metadata:
+    enabled: false
+
 identity_validation:
   reset_password:
     jwt_secret: {{ secret "/run/secrets/authelia_jwt_secret" }}

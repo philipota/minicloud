@@ -354,6 +354,19 @@ class TestRuntimeSSO(unittest.TestCase):
                     status, _, redirect = res.stdout.partition(" ")
                     return int(status or 0), body_file.read_text(), header_file.read_text(), redirect
 
+                # Passkey/login sans mot de passe : le challenge WebAuthn est
+                # exposé sur le domaine public auth.ar-philipot.fr.
+                anon_jar = base_dir / "passkey-anon.txt"
+                status, body, _, _ = curl(
+                    "auth.ar-philipot.fr", "GET", "/api/firstfactor/passkey", jar=anon_jar
+                )
+                self.assertEqual(status, 200, body)
+                challenge = json.loads(body)
+                public_key = challenge.get("data", {}).get("publicKey", challenge.get("publicKey", {}))
+                self.assertEqual(public_key.get("rpId"), "auth.ar-philipot.fr", body)
+                self.assertTrue(public_key.get("challenge"), body)
+                self.assertEqual(public_key.get("userVerification"), "required", body)
+
                 # Authentification unique au portail via Authelia public (mot de passe + TOTP).
                 status, body, _, _ = curl(
                     "auth.ar-philipot.fr", "POST", "/api/firstfactor",
@@ -415,6 +428,20 @@ class TestRuntimeSSO(unittest.TestCase):
                     "silo", "https://silo.ar-philipot.fr/oauth_callback",
                     "openid profile email groups",
                 )
+
+                # Gestion des passkeys/TOTP : l'API WebAuthn de gestion des
+                # credentials est disponible avec la session authentifiée.
+                status, body, _, _ = curl(
+                    "auth.ar-philipot.fr", "GET", "/api/secondfactor/webauthn/credentials"
+                )
+                self.assertEqual(status, 200, body)
+                creds = json.loads(body) if body.strip() else {}
+                self.assertEqual(creds.get("status"), "OK", body)
+                self.assertIsInstance(creds.get("data"), (list, type(None)), body)
+                status, body, headers, _ = curl(
+                    "auth.ar-philipot.fr", "GET", "/settings/two-factor-authentication"
+                )
+                self.assertEqual(status, 200, body + headers)
 
                 # Le cookie de session public .ar-philipot.fr est accepté par une
                 # autre sous-domaine via forward_auth et transmet l'identité.

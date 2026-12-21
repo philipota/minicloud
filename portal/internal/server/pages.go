@@ -42,6 +42,7 @@ type PageData struct {
 	User         *User
 	CSRF         string
 	AgentEnabled bool
+	PasskeysURL  string
 	Flash        string
 	Error        string
 	ErrorTitle   string
@@ -92,6 +93,7 @@ func (s *Server) basePage(r *http.Request) (PageData, *Session, bool) {
 		User:         &sess.User,
 		CSRF:         sess.CSRF,
 		AgentEnabled: s.agent.Enabled(),
+		PasskeysURL:  strings.TrimRight(s.cfg.OIDCIssuer, "/") + "/settings/two-factor-authentication",
 	}, sess, true
 }
 

@@ -697,6 +697,22 @@ func TestArchitecturePageInteractiveDiagram(t *testing.T) {
 	_ = res.Body.Close()
 }
 
+func TestDashboardExposesPasskeyManagementLink(t *testing.T) {
+	p := newTestPortal(t, []string{"admins"}, "alice")
+	c := p.client(t)
+	p.login(t, c)
+	res := mustDo(t, c, "GET", p.ts.URL+"/", nil, nil)
+	body := readAll(t, res)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("dashboard = %d", res.StatusCode)
+	}
+	want := p.oidc.server.URL + "/settings/two-factor-authentication"
+	if !strings.Contains(body, want) || !strings.Contains(body, "Passkeys") {
+		t.Fatalf("dashboard missing passkey management link %q", want)
+	}
+	_ = res.Body.Close()
+}
+
 func TestOIDCBadStateAndNonceRejected(t *testing.T) {
 	p := newTestPortal(t, []string{"admins"}, "alice")
 	c := p.client(t)

@@ -37,7 +37,9 @@ technitium.${INTERNAL_DOMAIN} {
 }
 lldap-ui.${INTERNAL_DOMAIN} {
 	import tls_step_ca
-	reverse_proxy http://lldap:${LLDAP_UI_PORT}
+	# Proxy SSO : reçoit Remote-User/Remote-Groups de forward_auth et ouvre
+	# une session administrateur LLDAP côté serveur (aucun login local).
+	reverse_proxy http://portal:${LLDAP_SSO_PROXY_PORT}
 }
 authelia.${INTERNAL_DOMAIN} {
 	import tls_step_ca

@@ -25,10 +25,12 @@
    `make status`, `make check-health`.
 6. **Validation SSO/OIDC/Authelia** : se connecter une seule fois via MFA au
    portail `https://portal.ar-philipot.fr`, puis ouvrir depuis le catalogue
-   Vaultwarden, Gotify, Sync-in, wg-easy, Technitium, Silo, Forgejo et les
-   interfaces admin publiques sans nouvelle authentification (consentement
-   OIDC implicite, cookie partagé `.ar-philipot.fr`) ; vérifier que
-   technitium/wg-easy/Artemis/Silo restent réservés au groupe `admins`.
+   Vaultwarden, Gotify, Sync-in, wg-easy, Technitium, Silo, Forgejo, LLDAP UI
+   et les interfaces admin publiques sans nouvelle authentification
+   (consentement OIDC implicite, cookie partagé `.ar-philipot.fr`, proxy SSO
+   LLDAP) ; enregistrer une passkey via « Passkeys & MFA » puis vérifier la
+   connexion sans mot de passe ; vérifier que technitium/wg-easy/Artemis/Silo
+   restent réservés au groupe `admins`.
    Pour Silo : vérifier `https://silo.ar-philipot.fr` (OIDC Authelia),
    `https://s3.ar-philipot.fr` (SigV4 avec une clé dédiée) et
    `make silo-init` (politique IAM `admins` présente). Tester les clients

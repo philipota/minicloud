@@ -230,6 +230,12 @@ client. Les domaines publics `ar-philipot.fr` utilisent Let's Encrypt.
   `/api/v1/openapi.yaml`. Session HttpOnly, mutations admin +
   `X-CSRF-Token`, contrôle d'origine, validation stricte, corps limité à
   64 Kio, CSP stricte. Aucun endpoint de création/modification du catalogue.
+- **Proxy SSO LLDAP** : le même binaire/conteneur ouvre un second listener
+  interne (`PORTAL_LLDAP_PROXY_LISTEN_ADDR`, port `17171`) utilisé par
+  `internal-tls` pour `lldap-ui` ; il exige les en-têtes Authelia
+  `Remote-User`/`Remote-Groups` (groupe `admins`) et injecte une session
+  administrateur LLDAP sans login local. Le secret `lldap_admin_password` est
+  monté uniquement dans ce conteneur (`/run/secrets`, `0444`).
 - **Opérations réelles** : le conteneur n'accède **ni au socket Podman ni à
   D-Bus**. Il appelle `portal-agent` via le socket Unix
   `${HOMELAB_DATA_DIR}/portal-agent/agent.sock` monté sur `/run/portal-agent`
@@ -253,11 +259,13 @@ client. Les domaines publics `ar-philipot.fr` utilisent Let's Encrypt.
   (URLs, descriptions, tags, nouveaux services du seed).
 - **Santé** : `HealthCmd=/portal healthcheck` ; logs conteneur en `journald`.
 - **Validation** : `./install.sh` puis `make status` ; se connecter à
-  `https://portal.ar-philipot.fr` (compte `admins` + MFA), vérifier le
-  catalogue, ouvrir un service, tester une action non destructive (ex.
-  redémarrer un service applicatif) et consulter les logs ; vérifier qu'un
-  compte `users` ne voit ni les logs ni les actions et que le CSRF/Origine
-  invalides sont refusés. Tests : `cd portal && go test ./...` et
+  `https://portal.ar-philipot.fr` (compte `admins` + MFA), enregistrer une
+  passkey depuis « Passkeys & MFA » puis tester une connexion sans mot de
+  passe ; vérifier que les apps du catalogue s'ouvrent sans nouvelle
+  authentification (dont LLDAP UI via le proxy SSO), tester une action non
+  destructive (ex. redémarrer un service applicatif) et consulter les logs ;
+  vérifier qu'un compte `users` ne voit ni les logs ni les actions et que le
+  CSRF/Origine invalides sont refusés. Tests : `cd portal && go test ./...` et
   `python3 -m unittest tests.test_portal tests.test_portal_agent
   tests.test_runtime_sso`.
 
@@ -297,20 +305,43 @@ l'application, sans redemander mot de passe ni MFA.
 - **Silo** : `MINIO_IDENTITY_OPENID_CONFIG_URL` utilise l'issuer public
   `https://auth.ar-philipot.fr/.well-known/openid-configuration` pour
   partager le cookie public avec le portail.
+- **LLDAP UI** : la route passe par un proxy SSO intégré au portail
+  (`PORTAL_LLDAP_PROXY_LISTEN_ADDR`, port `LLDAP_SSO_PROXY_PORT=17171`).
+  Caddy transmet `Remote-User` / `Remote-Groups` après `forward_auth` ; le
+  proxy vérifie le groupe `admins`, ouvre une session administrateur LLDAP
+  avec le secret Podman `lldap_admin_password` et l'injecte côté serveur
+  (aucun mot de passe LLDAP demandé dans le navigateur). Le conteneur
+  `portal` monte ce secret en lecture seule (`0444`) ; le port du proxy reste
+  interne à `homelab-net`.
+- **Passkeys / WebAuthn** : Authelia active `webauthn.enable_passkey_login`,
+  `experimental_enable_passkey_uv_two_factors` (une passkey avec vérification
+  utilisateur — PIN/biométrie — satisfait directement `two_factor`),
+  `display_name: 'ARP Cloud'` et `user_verification: required`. L'entrée
+  « Passkeys & MFA » du portail ouvre
+  `https://auth.ar-philipot.fr/settings/two-factor-authentication` pour
+  enregistrer, renommer ou supprimer passkeys et TOTP. Le RP WebAuthn est
+  `auth.ar-philipot.fr` : privilégier l'URL publique pour enregistrer et
+  utiliser les passkeys (le nom interne `authelia.home.lab` a une autre
+  origine WebAuthn). La connexion sans mot de passe se fait sur la page de
+  login Authelia via le bouton passkey ; garder au moins un TOTP/passkey de
+  secours. La gestion administrateur en CLI reste possible via
+  `authelia storage user webauthn list|delete` dans l'image Authelia.
 - **Validation runtime** : `python3 -m unittest tests.test_runtime_sso` lance
   PostgreSQL, LLDAP, Authelia (config de production) et un Caddy
   `forward_auth` via `internal-tls` ; il vérifie une seule connexion
   mot de passe + TOTP, l'autorisation silencieuse de plusieurs clients OIDC
-  (`portal`, `vaultwarden`, `silo`) et la transmission de `Remote-User` sur
-  un autre sous-domaine public.
-- **Limites applicatives** : LLDAP UI n'a pas d'OIDC/header SSO upstream
-  (login OPAQUE local après le `forward_auth` Authelia) ; la console
-  Artemis/Hawtio garde son login JAAS local (OIDC Hawtio incompatible avec
-  `typ: at+jwt` d'Authelia 4.39) ; CrowdSec et vaultwarden-secrets-api sont
-  des API sans interface web ; les liens `*.home.lab` ont un cookie de
-  domaine distinct (session LAN/VPN séparée). La déconnexion du portail
-  détruit la session portail, pas le cookie SSO Authelia : se déconnecter
-  aussi sur `https://auth.ar-philipot.fr` pour fermer toutes les sessions.
+  (`portal`, `vaultwarden`, `silo`), l'exposition du challenge passkey
+  (`/api/firstfactor/passkey`, `rpId=auth.ar-philipot.fr`,
+  `userVerification=required`), l'API de gestion des credentials WebAuthn,
+  et la transmission de `Remote-User` sur un autre sous-domaine public.
+  Tests unitaires du proxy LLDAP : `cd portal && go test ./internal/lldapproxy`.
+- **Limites applicatives** : la console Artemis/Hawtio garde son login JAAS
+  local (OIDC Hawtio incompatible avec `typ: at+jwt` d'Authelia 4.39) ;
+  CrowdSec et vaultwarden-secrets-api sont des API sans interface web ; les
+  liens `*.home.lab` ont un cookie de domaine distinct (session LAN/VPN
+  séparée). La déconnexion du portail détruit la session portail, pas le
+  cookie SSO Authelia : se déconnecter aussi sur
+  `https://auth.ar-philipot.fr` pour fermer toutes les sessions.
 
 ## Bascule depuis l'ancienne stack
 
@@ -359,9 +390,9 @@ reprise des ports 53/80/443) reste une décision manuelle explicite.
   (`test_runtime_artemis_authelia_oidc.py`, avec overrides de test policy
   two_factor/sans refresh_token et mapping lldap_admin=admin) ; `iss` non
   épinglé par OIDCLoginModule 2.57.
-- LLDAP UI : pas de support OIDC/trusted-header upstream ; le `forward_auth`
-  Authelia protège l'accès mais la console demande ensuite le mot de passe
-  LLDAP.
+- LLDAP UI : SSO via le proxy intégré au portail (voir section SSO) ; le
+  conteneur `portal` porte le secret `lldap_admin_password` pour ouvrir la
+  session administrateur LLDAP côté serveur.
 - Caddy : le plugin bouncer CrowdSec du Containerfile n'est pas encore câblé
   dans le Caddyfile (CrowdSec collecte les logs ; son API/console est exposée
   derrière Authelia sans UI web dédiée dans cette stack).

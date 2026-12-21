@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/philipota/arp-homelab/portal/internal/config"
+	"github.com/philipota/arp-homelab/portal/internal/lldapproxy"
 	"github.com/philipota/arp-homelab/portal/internal/server"
 )
 
@@ -45,11 +46,53 @@ func healthcheck() int {
 	return 0
 }
 
+func lldapProxyHealthcheck() int {
+	target := strings.TrimSpace(os.Getenv("PORTAL_LLDAP_PROXY_HEALTHCHECK_URL"))
+	if target == "" {
+		target = "http://127.0.0.1:17171/healthz"
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get(target)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "lldap-proxy-healthcheck:", err)
+		return 1
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		fmt.Fprintln(os.Stderr, "lldap-proxy-healthcheck: status", resp.StatusCode)
+		return 1
+	}
+	return 0
+}
+
 func main() {
 	if len(os.Args) > 1 && (os.Args[1] == "healthcheck" || os.Args[1] == "--healthcheck") {
 		os.Exit(healthcheck())
 	}
-	cfg, err := config.Load(envMap())
+	if len(os.Args) > 1 && os.Args[1] == "lldap-proxy-healthcheck" {
+		os.Exit(lldapProxyHealthcheck())
+	}
+	env := envMap()
+	if len(os.Args) > 1 && os.Args[1] == "lldap-proxy" {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		lcfg, err := lldapproxy.LoadConfig(env)
+		if err != nil {
+			slog.Error("configuration proxy LLDAP invalide", "error", err)
+			os.Exit(1)
+		}
+		proxySrv, err := lldapproxy.New(lcfg, slog.Default())
+		if err != nil {
+			slog.Error("initialisation proxy LLDAP", "error", err)
+			os.Exit(1)
+		}
+		if err := proxySrv.Run(ctx); err != nil {
+			slog.Error("serveur proxy LLDAP", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+	cfg, err := config.Load(env)
 	if err != nil {
 		slog.Error("configuration invalide", "error", err)
 		os.Exit(1)
@@ -60,6 +103,25 @@ func main() {
 	if err != nil {
 		slog.Error("initialisation portail", "error", err)
 		os.Exit(1)
+	}
+	var lldapSrv *lldapproxy.Server
+	if strings.TrimSpace(env["PORTAL_LLDAP_PROXY_LISTEN_ADDR"]) != "" {
+		lcfg, err := lldapproxy.LoadConfig(env)
+		if err != nil {
+			slog.Error("configuration proxy LLDAP invalide", "error", err)
+			os.Exit(1)
+		}
+		lldapSrv, err = lldapproxy.New(lcfg, slog.Default())
+		if err != nil {
+			slog.Error("initialisation proxy LLDAP", "error", err)
+			os.Exit(1)
+		}
+		go func() {
+			if err := lldapSrv.Run(ctx); err != nil {
+				slog.Error("serveur proxy LLDAP", "error", err)
+				stop()
+			}
+		}()
 	}
 	httpSrv := &http.Server{
 		Addr:              cfg.ListenAddr,

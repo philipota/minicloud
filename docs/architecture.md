@@ -296,6 +296,18 @@ supplémentaires (`lldap-ui`, `crowdsec`, `quadletman`,
 `vaultwarden-secrets-api`) sont exposées sur le domaine public derrière
 `forward_auth` + `group:admins` + MFA ; les URLs `*.home.lab` restent
 disponibles en LAN/VPN avec une session distincte (domaine différent).
+Forgejo consomme les en-têtes `Remote-*` (`ENABLE_REVERSE_PROXY_AUTHENTICATION`)
+et LLDAP UI passe par un proxy SSO interne au portail qui transforme les
+en-têtes `Remote-User`/`Remote-Groups` en session administrateur LLDAP
+(secret `lldap_admin_password` monté côté serveur, aucun login local).
+
+**Passkeys / WebAuthn** : Authelia active `enable_passkey_login` et
+`experimental_enable_passkey_uv_two_factors` avec `user_verification: required`
+(le RP est `auth.ar-philipot.fr`). Une passkey avec PIN/biométrie vaut donc
+`two_factor` et ouvre la même session SSO ; les utilisateurs gèrent leurs
+passkeys/TOTP via l'espace Authelia
+(`/settings/two-factor-authentication`, lien « Passkeys & MFA » du portail).
+Le mot de passe LLDAP + TOTP reste disponible comme facteur de secours.
 
 ## 5. Flux OIDC
 
@@ -632,7 +644,10 @@ Règles PostgreSQL :
   `.ar-philipot.fr` ; les liens « Ouvrir » pointent vers les URLs publiques
   des services (consentement OIDC implicite) pour éviter toute reconnexion
   par ressource. Le catalogue est re-fusionné depuis le seed au démarrage
-  pour propager ces URLs.
+  pour propager ces URLs. Le portail expose aussi « Passkeys & MFA »
+  (espace Authelia) et un listener interne `17171` de proxy SSO LLDAP qui
+  exige `Remote-User`/`Remote-Groups` (`admins`) et injecte une session
+  administrateur LLDAP sans login local.
 - **Opérations réelles** : le portail interroge `portal-agent` via un socket
   Unix local et un jeton Podman secret. L'agent systemd utilisateur expose une
   API allowlistée (`start`, `stop`, `restart`, `reload`, logs
@@ -756,8 +771,8 @@ le contrat documenté dans `docs/external-apps.md`.
 | Technitium DNS | 0 | `technitium.ar-philipot.fr` (OIDC natif/Authelia) | `technitium.home.lab` (TLS step-ca, OIDC natif) | 5380 UI sur 127.0.0.1 uniquement, 53 DNS | — |
 | step-ca | 4 (Sécurité/PKI) | non | `step-ca.home.lab` | 9000 ACME | Technitium |
 | Caddy | 0 | 80/443 | — | 80/443 | Technitium, step-ca |
-| LLDAP | 1 | `lldap-ui.ar-philipot.fr` (forward_auth, login LLDAP local) | `lldap.home.lab` (LDAP/LDAPS), `lldap-ui.home.lab` | 3890 LDAP, 636 LDAPS, 17170 UI | Technitium |
-| Authelia | 1 | `auth.ar-philipot.fr` | `authelia.home.lab` | 9091 | LLDAP, PostgreSQL, Technitium |
+| LLDAP | 1 | `lldap-ui.ar-philipot.fr` (forward_auth + proxy SSO portail, aucun login local) | `lldap.home.lab` (LDAP/LDAPS), `lldap-ui.home.lab` | 3890 LDAP, 636 LDAPS, 17170 UI, 17171 proxy SSO interne | Technitium |
+| Authelia | 1 | `auth.ar-philipot.fr` (OIDC + passkeys/WebAuthn + MFA) | `authelia.home.lab` | 9091 | LLDAP, PostgreSQL, Technitium |
 | PostgreSQL 18 | 2 | non | `postgres.home.lab` | 5432 TLS | — |
 | Silo S3 | 2 (Données) | `silo.ar-philipot.fr` (console OIDC), `s3.ar-philipot.fr` (API S3) | `silo.home.lab` (console), `s3.home.lab` (API S3) | 9000 API TLS, 9001 console TLS | Authelia (OIDC `admins` + MFA), step-ca |
 | ActiveMQ Artemis 2.57+ | 2 (Sécurité/MQTT) | non | `artemis.home.lab` (console) | 8883 MQTTS, 8884 WSS, 8161 UI Interne, 61616 CORE cluster interne | Authelia (OIDC JWT MQTT + forward_auth console), comptes locaux admin/mqtt |
@@ -866,6 +881,6 @@ flowchart TB
 - **Limites connues avant bascule réelle** : initialisation step-ca/émission
   des certificats services et sidecars TLS, healthchecks/Notify=healthy pour
   le rollback Podman, sauvegardes restic/borgmatic + pg_dump, test de bout en
-  bout sur clone/VM. Côté SSO, les applications sans OIDC ni en-tête de
-  confiance gardent leur auth propre (LLDAP UI, console Artemis/Hawtio) et les
-  URLs `*.home.lab` gardent une session distincte du domaine public.
+  bout sur clone/VM. Côté SSO, la console Artemis/Hawtio garde son login JAAS
+  local et les URLs `*.home.lab` gardent une session distincte du domaine
+  public ; LLDAP UI est couverte par le proxy SSO du portail.

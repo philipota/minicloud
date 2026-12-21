@@ -19,6 +19,7 @@
         {{if .User}}
         <li><a href="/" {{if eq .ActiveNav "dashboard"}}aria-current="page"{{end}}>Services</a></li>
         <li><a href="/architecture" {{if eq .ActiveNav "architecture"}}aria-current="page"{{end}}>Architecture</a></li>
+        {{if .PasskeysURL}}<li><a href="{{.PasskeysURL}}" target="_blank" rel="noopener noreferrer" title="Gérer les passkeys, TOTP et la sécurité du compte">Passkeys &amp; MFA</a></li>{{end}}
         <li class="user-chip"><span>{{if .User.Name}}{{.User.Name}}{{else}}{{.User.Username}}{{end}}</span>{{if .User.IsAdmin}} <small>admin</small>{{end}}</li>
         <li>
           <form method="post" action="/auth/logout" class="logout-form">

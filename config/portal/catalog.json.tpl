@@ -3,7 +3,7 @@
     {
       "id": "auth",
       "name": "Identité",
-      "description": "Authentification unique, MFA et fournisseur OIDC Authelia.",
+      "description": "Authentification unique, passkeys/WebAuthn, MFA et fournisseur OIDC Authelia.",
       "category": "Plateforme",
       "url_public": "https://${AUTHELIA_DOMAIN}",
       "url_internal": "https://authelia.${INTERNAL_DOMAIN}",
@@ -108,7 +108,7 @@
     {
       "id": "directory",
       "name": "Annuaire",
-      "description": "Annuaire LDAP et console d'administration des comptes.",
+      "description": "Annuaire LDAP et console d'administration des comptes (SSO Authelia).",
       "category": "Plateforme",
       "url_public": "https://lldap-ui.${PUBLIC_DOMAIN}",
       "url_internal": "https://lldap-ui.${INTERNAL_DOMAIN}",

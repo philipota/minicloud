@@ -41,6 +41,31 @@ class TestSSO(unittest.TestCase):
         self.assertIn("domain: '${PUBLIC_DOMAIN}'", session)
         self.assertIn("authelia_url: 'https://${AUTHELIA_DOMAIN}'", session)
 
+    def test_authelia_passkey_login_and_management_are_enabled(self):
+        cfg = render_template(
+            (REPO / "config/authelia/configuration.yml.tpl").read_text(),
+            build_env(REPO / ".env.example"),
+        )
+        self.assertIn("\nwebauthn:\n", cfg)
+        block = cfg[cfg.index("\nwebauthn:\n"):cfg.index("\nauthentication_backend:")] if "\nauthentication_backend:" in cfg else cfg[cfg.index("\nwebauthn:\n"):]
+        for needle in (
+            "disable: false",
+            "enable_passkey_login: true",
+            "experimental_enable_passkey_uv_two_factors: true",
+            "display_name: 'ARP Cloud'",
+            "prohibit_backup_eligibility: false",
+            "user_verification: 'required'",
+            "discoverability: 'preferred'",
+        ):
+            self.assertIn(needle, block, needle)
+
+    def test_portal_exposes_passkey_and_mfa_management_entrypoint(self):
+        layout = (REPO / "portal/web/templates/layout.html").read_text()
+        self.assertIn("Passkeys", layout)
+        self.assertIn("{{.PasskeysURL}}", layout)
+        pages = (REPO / "portal/internal/server/pages.go").read_text()
+        self.assertIn("/settings/two-factor-authentication", pages)
+
     def test_all_oidc_clients_skip_consent_for_silent_sso(self):
         cfg = (REPO / "config/authelia/configuration.yml.tpl").read_text()
         for client in OIDC_CLIENTS:
@@ -102,6 +127,25 @@ class TestSSO(unittest.TestCase):
         caddy_unit = (REPO / "quadlet/02-ingress/caddy.container").read_text()
         self.assertIn("NetworkAlias=auth.${PUBLIC_DOMAIN}", internal_unit)
         self.assertNotIn("NetworkAlias=auth.${PUBLIC_DOMAIN}", caddy_unit)
+
+    def test_lldap_ui_uses_sso_proxy_without_local_login(self):
+        gw = (REPO / "config/internal-tls/Caddyfile.tpl").read_text()
+        self.assertIn("reverse_proxy http://portal:${LLDAP_SSO_PROXY_PORT}", gw)
+        self.assertNotIn("reverse_proxy http://lldap:${LLDAP_UI_PORT}", gw)
+        unit = (REPO / "quadlet/07-applications/portal.container").read_text()
+        self.assertIn("Secret=lldap_admin_password,type=mount,target=/run/secrets/lldap_admin_password,mode=0444", unit)
+        env = (REPO / "config/portal/portal.env.example").read_text()
+        for needle in (
+            "PORTAL_LLDAP_PROXY_LISTEN_ADDR=0.0.0.0:${LLDAP_SSO_PROXY_PORT}",
+            "PORTAL_LLDAP_UPSTREAM_URL=http://lldap:${LLDAP_UI_PORT}",
+            "PORTAL_LLDAP_ADMIN_USER=admin",
+            "PORTAL_LLDAP_ADMIN_PASSWORD_FILE=/run/secrets/lldap_admin_password",
+            "PORTAL_LLDAP_REQUIRED_GROUP=admins",
+            "PORTAL_LLDAP_COOKIE_SECURE=true",
+        ):
+            self.assertIn(needle, env, needle)
+        self.assertIn("LLDAP_SSO_PROXY_PORT=17171", (REPO / ".env.example").read_text())
+        self.assertNotIn("lldap-secret", env)
 
     def test_node_and_public_issuer_clients_trust_internal_step_ca(self):
         sync_in = (REPO / "quadlet/07-applications/sync-in.container").read_text()
