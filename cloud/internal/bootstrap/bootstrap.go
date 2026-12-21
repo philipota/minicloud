@@ -1,0 +1,132 @@
+package bootstrap
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/philipota/arp-homelab/cloud/internal/audit"
+	"github.com/philipota/arp-homelab/cloud/internal/auth"
+	"github.com/philipota/arp-homelab/cloud/internal/catalog"
+	"github.com/philipota/arp-homelab/cloud/internal/operations"
+	"github.com/philipota/arp-homelab/cloud/internal/quota"
+	"github.com/philipota/arp-homelab/cloud/internal/resources"
+	"github.com/philipota/arp-homelab/cloud/internal/secrets"
+	"github.com/philipota/arp-homelab/cloud/internal/server"
+	"github.com/philipota/arp-homelab/cloud/internal/settings"
+	"github.com/philipota/arp-homelab/cloud/internal/store"
+)
+
+type Options struct {
+	StateDir, ListenAddr, PublicURL, AdminEmail string
+	Systemd                                     bool
+}
+type Result struct {
+	StateDir, SetupToken, ListenAddr, PublicURL, SystemdUnitPath string
+}
+type bootConfig struct {
+	ListenAddr string `json:"listenAddr"`
+	StateDir   string `json:"stateDir"`
+	PublicURL  string `json:"publicUrl"`
+}
+
+func dirs(stateDir string) error { return os.MkdirAll(filepath.Join(stateDir, "resources"), 0o700) }
+
+func Bootstrap(ctx context.Context, opts Options) (Result, error) {
+	if strings.TrimSpace(opts.StateDir) == "" {
+		return Result{}, errors.New("state dir required")
+	}
+	if opts.ListenAddr == "" {
+		opts.ListenAddr = "127.0.0.1:8443"
+	}
+	if opts.PublicURL == "" {
+		opts.PublicURL = "https://localhost"
+	}
+	if err := dirs(opts.StateDir); err != nil {
+		return Result{}, err
+	}
+	if err := os.Chmod(opts.StateDir, 0o700); err != nil {
+		return Result{}, err
+	}
+	if _, err := secrets.LoadOrCreateKey(filepath.Join(opts.StateDir, "secrets.key")); err != nil {
+		return Result{}, err
+	}
+	st, err := store.Open("file:" + filepath.Join(opts.StateDir, "state.db"))
+	if err != nil {
+		return Result{}, err
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		return Result{}, err
+	}
+	cfg := bootConfig{ListenAddr: opts.ListenAddr, StateDir: opts.StateDir, PublicURL: opts.PublicURL}
+	raw, _ := json.MarshalIndent(cfg, "", "  ")
+	if err := os.WriteFile(filepath.Join(opts.StateDir, "bootstrap.json"), raw, 0o600); err != nil {
+		return Result{}, err
+	}
+	tokenPath := filepath.Join(opts.StateDir, "setup.token")
+	tokenRaw, err := os.ReadFile(tokenPath)
+	if err != nil {
+		buf := make([]byte, 32)
+		if _, err := rand.Read(buf); err != nil {
+			return Result{}, err
+		}
+		tokenRaw = []byte(base64.RawURLEncoding.EncodeToString(buf))
+		if err := os.WriteFile(tokenPath, tokenRaw, 0o600); err != nil {
+			return Result{}, err
+		}
+	}
+	res := Result{StateDir: opts.StateDir, SetupToken: string(tokenRaw), ListenAddr: opts.ListenAddr, PublicURL: opts.PublicURL}
+	if opts.Systemd {
+		path := "/etc/systemd/system/miniazure.service"
+		content := fmt.Sprintf("[Unit]\nDescription=Mini Cloud control plane\nAfter=network.target\n[Service]\nExecStart=/usr/local/bin/cloudd --state-dir %s\nRestart=always\n[Install]\nWantedBy=multi-user.target\n", opts.StateDir)
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			return Result{}, err
+		}
+		res.SystemdUnitPath = path
+	}
+	return res, nil
+}
+
+func OpenServer(ctx context.Context, stateDir string) (*server.Server, error) {
+	raw, err := os.ReadFile(filepath.Join(stateDir, "bootstrap.json"))
+	if err != nil {
+		return nil, err
+	}
+	var cfg bootConfig
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return nil, err
+	}
+	tokenRaw, err := os.ReadFile(filepath.Join(stateDir, "setup.token"))
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	key, err := secrets.LoadOrCreateKey(filepath.Join(stateDir, "secrets.key"))
+	if err != nil {
+		return nil, err
+	}
+	st, err := store.Open("file:" + filepath.Join(stateDir, "state.db"))
+	if err != nil {
+		return nil, err
+	}
+	if err := st.Migrate(ctx); err != nil {
+		_ = st.Close()
+		return nil, err
+	}
+	secSvc, _ := secrets.NewService(st, key)
+	setSvc := settings.NewService(st, secSvc)
+	al := audit.NewLogger(st)
+	ops := operations.NewManager(st, al)
+	cat := catalog.NewRegistry()
+	_ = cat.Register(catalog.ResourceType{Provider: "db", Kind: "postgresql", Name: "PostgreSQL", Plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}}})
+	q := quota.NewService(st)
+	rsvc := resources.NewService(st, cat, ops, al, q)
+	tokSvc := auth.NewTokenService(st)
+	return server.New(server.Config{ListenAddr: cfg.ListenAddr, StateDir: stateDir, PublicURL: cfg.PublicURL}, server.Deps{Store: st, Settings: setSvc, Secrets: secSvc, Audit: al, Auth: &auth.Chain{Tokens: tokSvc}, Tokens: tokSvc, Catalog: cat, Quota: q, Ops: ops, Resources: rsvc, SetupToken: strings.TrimSpace(string(tokenRaw))})
+}
