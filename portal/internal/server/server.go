@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/philipota/arp-homelab/portal/internal/agent"
 	"github.com/philipota/arp-homelab/portal/internal/catalog"
 	"github.com/philipota/arp-homelab/portal/internal/config"
-	assets "github.com/philipota/arp-homelab/portal/web"
 )
 
 const (
@@ -37,6 +37,7 @@ type Server struct {
 	agent     *agent.Client
 	logger    *slog.Logger
 	mux       *http.ServeMux
+	api       huma.API
 	indexHTML []byte
 	csp       string
 	errorTmpl *template.Template
@@ -83,6 +84,7 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 		errorTmpl: errorTmpl,
 	}
 	s.routes()
+	s.setupHuma()
 	return s, nil
 }
 
@@ -98,16 +100,6 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /architecture/archify/{view}", s.handleArchifyArchitecture)
 	s.mux.HandleFunc("POST /services/{id}/action", s.handleServiceActionForm)
 
-	s.mux.HandleFunc("GET /api/v1/me", s.handleAPIMe)
-	s.mux.HandleFunc("GET /api/v1/services", s.handleAPIListServices)
-	s.mux.HandleFunc("GET /api/v1/services/{id}", s.handleAPIGetService)
-	s.mux.HandleFunc("GET /api/v1/status", s.handleAPIStatus)
-	s.mux.HandleFunc("GET /api/v1/system", s.handleAPISystem)
-	s.mux.HandleFunc("GET /api/v1/units", s.handleAPIUnits)
-	s.mux.HandleFunc("POST /api/v1/units/{unit}/action", s.handleAPIUnitAction)
-	s.mux.HandleFunc("GET /api/v1/units/{unit}/logs", s.handleAPIUnitLogs)
-	s.mux.HandleFunc("GET /api/v1/architecture", s.handleAPIArchitecture)
-	s.mux.HandleFunc("GET /api/v1/openapi.yaml", s.handleOpenAPI)
 	s.mux.HandleFunc("GET /", s.handleFrontend)
 	s.mux.HandleFunc("/", s.handleNotFound)
 }
@@ -184,17 +176,6 @@ func (s *Server) handleNotFound(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.renderErrorPage(w, r, http.StatusNotFound, "Page introuvable", "La ressource demandée n'existe pas.")
-}
-
-func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
-	raw, err := assets.FS.ReadFile("build/openapi.yaml")
-	if err != nil {
-		writeAPIError(w, http.StatusNotFound, "not_found", "openapi indisponible")
-		return
-	}
-	w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(raw)
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

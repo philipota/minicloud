@@ -12,6 +12,7 @@
     if (path.startsWith("/services/")) return "Fiche service";
     if (path.startsWith("/architecture")) return "Architecture";
     if (path.startsWith("/account")) return "Mon compte";
+    if (path === "/api/docs") return "Documentation API";
     return "Erreur";
   });
 </script>

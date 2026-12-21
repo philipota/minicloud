@@ -5,6 +5,7 @@ portal/web/node_modules/
 portal/web/.svelte-kit/
 portal/web/build/
 portal/web/static/architecture-archify*.delivery.json
+portal/web/static/swagger-ui/
 docs/screenshots/
 docs/archify/*.html
 graphify-out/cache/

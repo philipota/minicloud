@@ -204,7 +204,40 @@ class TestPortal(unittest.TestCase):
         portal_readme = (REPO / "portal/README.md").read_text()
         self.assertIn("portal/web/build", portal_readme)
         self.assertIn("portal-mobile.png", portal_readme)
+        self.assertIn("portal-api-docs.png", portal_readme)
         self.assertIn("portal-architecture-archify", portal_readme)
+        self.assertIn("Huma", portal_readme)
+        self.assertIn("/api/docs", portal_readme)
+
+    def test_portal_api_uses_huma_and_local_swagger_ui(self):
+        gomod = (REPO / "portal/go.mod").read_text()
+        self.assertIn("github.com/danielgtaylor/huma/v2 v2.41.0", gomod)
+        huma = (REPO / "portal/internal/server/huma.go").read_text()
+        for needle in (
+            "huma.DefaultConfig", "humago.New", '"/api/v1/openapi"',
+            "unitAction", "cookieAuth", "X-CSRF-Token", "apiEnvelopeError",
+        ):
+            self.assertIn(needle, huma, needle)
+        frontend = (REPO / "portal/internal/server/frontend.go").read_text()
+        self.assertIn('path == "api/docs"', frontend)
+        swagger_page = (REPO / "portal/web/src/routes/api/docs/+page.svelte").read_text()
+        for needle in ("SwaggerUIBundle", "/api/v1/openapi.json", "X-CSRF-Token", "/swagger-ui/swagger-ui-bundle.js"):
+            self.assertIn(needle, swagger_page, needle)
+        sidebar = (REPO / "portal/web/src/lib/components/AppSidebar.svelte").read_text()
+        self.assertIn('href="/api/docs"', sidebar)
+        self.assertIn("API &amp; Swagger", sidebar)
+        account = (REPO / "portal/web/src/routes/account/+page.svelte").read_text()
+        self.assertIn('href="/api/docs"', account)
+        layout = (REPO / "portal/web/src/routes/+layout.svelte").read_text()
+        self.assertIn('href="/api/docs"', layout)
+        swagger_dir = REPO / "portal/web/static/swagger-ui"
+        for asset in ("swagger-ui-bundle.js", "swagger-ui.css", "swagger-portal.css", "LICENSE", "VERSION"):
+            path = swagger_dir / asset
+            self.assertTrue(path.exists(), asset)
+            self.assertGreater(path.stat().st_size, 50, asset)
+        self.assertIn("5.34.0", (swagger_dir / "VERSION").read_text())
+        self.assertIn("Apache License", (swagger_dir / "LICENSE").read_text())
+        self.assertFalse((REPO / "portal/web/static/openapi.yaml").exists())
 
     def test_portal_screenshots_are_present_and_not_stale(self):
         shots = REPO / "docs/screenshots"
@@ -212,7 +245,7 @@ class TestPortal(unittest.TestCase):
             "portal-overview.png", "portal-services.png", "portal-service-detail.png",
             "portal-service-detail-logs.png", "portal-service-detail-operations.png",
             "portal-service-detail-viewer.png", "portal-architecture.png",
-            "portal-account.png", "portal-error.png", "portal-mobile.png",
+            "portal-account.png", "portal-api-docs.png", "portal-error.png", "portal-mobile.png",
             "portal-mobile-services.png", "portal-light.png",
             "portal-architecture-archify-context.png",
             "portal-architecture-archify-logical.png",

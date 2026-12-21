@@ -2,9 +2,18 @@
 
 Portail mini-cloud en **Go** + **SvelteKit / TypeScript / Tailwind CSS** :
 
-- **Backend Go** : API REST JSON `/api/v1`, authentification **OIDC natif
-  Authelia** (PKCE, MFA), sessions/CSRF, opérations `portal-agent`, proxys SSO
-  LLDAP/Artemis et service des artefacts Archify.
+- **Backend Go + Huma** : API REST JSON `/api/v1` déclarée avec
+  [Huma v2](https://huma.rocks/) sur `http.ServeMux` (`humago`), OpenAPI 3.1
+  généré automatiquement (`/api/v1/openapi.json` et `.yaml`), validation,
+  limites de corps et erreurs normalisées dans l'enveloppe historique du
+  portail. Authentification **OIDC natif Authelia** (PKCE, MFA), sessions/CSRF,
+  opérations `portal-agent`, proxys SSO LLDAP/Artemis et service des artefacts
+  Archify.
+- **Documentation Swagger UI** : page intégrée `/api/docs` (lien sidebar
+  « API & Swagger », compte et pied de page), servie avec les assets
+  `swagger-ui-dist 5.34.0` vendorisés localement (aucun CDN). Le jeton CSRF
+  est injecté automatiquement dans `X-CSRF-Token` pour les essais « Try it
+  out » d'administration.
 - **Frontend SvelteKit** : SPA compilée statiquement (`adapter-static`,
   `ssr = false`), embarquée dans le binaire Go via `portal/web/build`.
   Aucun runtime Node en production ; Node 22/npm ne servent qu'au
@@ -28,8 +37,8 @@ Portail mini-cloud en **Go** + **SvelteKit / TypeScript / Tailwind CSS** :
 - **Compte `/account`** : identité, groupes/rôles, lien Passkeys & MFA,
   thème clair/sombre local, déconnexion et documentation API.
 - **API REST `/api/v1`** : `me`, `services` (lecture seule), `status`,
-  `system`, `units`, actions/logs d'unités, `architecture`, OpenAPI. Aucun
-  endpoint de création/modification du catalogue n'est exposé.
+  `system`, `units`, actions/logs d'unités, `architecture`, OpenAPI généré
+  par Huma. Aucun endpoint de création/modification du catalogue n'est exposé.
 - **Sécurité** : OIDC Authorization Code + PKCE S256, state/nonce, cookies
   `HttpOnly`/`Secure`/`SameSite`, CSRF, contrôle d'origine, CSP stricte avec
   hash du script inline SvelteKit, validation JSON, limite de taille, logs
@@ -88,6 +97,7 @@ Les captures des pages du portail sont dans `docs/screenshots/` :
 - `portal-service-detail-logs.png`, `portal-service-detail-operations.png`,
   `portal-service-detail-viewer.png` ;
 - `portal-architecture.png`, `portal-account.png`, `portal-error.png` ;
+- `portal-api-docs.png` (Swagger UI intégrée `/api/docs`) ;
 - `portal-mobile.png`, `portal-mobile-services.png`, `portal-light.png` ;
 - `portal-architecture-archify-{context,logical,deployment,sso}.png` pour les
   niveaux Archify.

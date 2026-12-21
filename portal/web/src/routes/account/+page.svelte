@@ -96,8 +96,11 @@
               <Icon name="shield" /> Passkeys &amp; MFA <Icon name="external" size={13} />
             </a>
           {/if}
+          <a class="btn btn-secondary btn-sm" href="/api/docs">
+            <Icon name="code" /> Swagger API
+          </a>
           <a class="btn btn-secondary btn-sm" href="/api/v1/openapi.yaml" target="_blank" rel="noopener noreferrer">
-            API OpenAPI <Icon name="external" size={13} />
+            OpenAPI YAML <Icon name="external" size={13} />
           </a>
           <button type="button" class="btn btn-danger btn-sm" onclick={() => (logoutOpen = true)}>
             <Icon name="logout" /> Déconnexion
@@ -126,8 +129,14 @@
       <div class="panel-header"><h2>API &amp; documentation</h2><span class="meta mono">/api/v1</span></div>
       <div class="panel-pad">
         <dl class="kv">
+          <dt>Swagger UI</dt>
+          <dd><a href="/api/docs">/api/docs</a> · généré par Huma</dd>
           <dt>OpenAPI</dt>
-          <dd><a href="/api/v1/openapi.yaml" target="_blank" rel="noopener noreferrer">/api/v1/openapi.yaml</a></dd>
+          <dd>
+            <a href="/api/v1/openapi.json" target="_blank" rel="noopener noreferrer">JSON</a>
+            <span aria-hidden="true"> · </span>
+            <a href="/api/v1/openapi.yaml" target="_blank" rel="noopener noreferrer">YAML</a>
+          </dd>
           <dt>Session</dt>
           <dd>Cookie HttpOnly · CSRF actif sur les mutations</dd>
           <dt>Portail</dt>

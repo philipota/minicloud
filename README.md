@@ -63,8 +63,9 @@ rollback automatique en cas d'échec de redémarrage. Voir
 - `config/` : templates de configuration sans secret + exemples (dont
   `config/silo/` : Silo S3 local et `config/portal/` : portail mini-cloud,
   API REST Go, OIDC Authelia, catalogue de services et opérations systemd).
-- `portal/` : backend Go (API REST, OIDC, proxys SSO, agent) + frontend
-  SvelteKit/TypeScript/Tailwind compilé et embarqué (`portal/web/build`).
+- `portal/` : backend Go + Huma (API REST/OpenAPI, OIDC, proxys SSO, agent),
+  Swagger UI locale `/api/docs` + frontend SvelteKit/TypeScript/Tailwind
+  compilé et embarqué (`portal/web/build`).
 - `scripts/` : bootstrap hôte, secrets, rendu, installation, validation,
   renouvellement automatique des certificats, bundle de confiance.
 - `host/` : sysctl, firewalld, Cockpit, SSH hybride PQ, unités systemd,

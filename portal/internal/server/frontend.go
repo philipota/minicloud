@@ -96,6 +96,14 @@ func (s *Server) serveSPA(w http.ResponseWriter, r *http.Request, status int) {
 
 func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/")
+	if path == "api/docs" {
+		if _, ok := s.currentSession(r); !ok {
+			s.redirect(w, r, http.StatusSeeOther, "/auth/login")
+			return
+		}
+		s.serveSPA(w, r, http.StatusOK)
+		return
+	}
 	if strings.HasPrefix(path, "api/") || path == "api" {
 		writeAPIError(w, http.StatusNotFound, "not_found", "route inconnue")
 		return

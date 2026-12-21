@@ -234,10 +234,13 @@ client. Les domaines publics `ar-philipot.fr` utilisent Let's Encrypt.
 - **API REST** : `/api/v1/me` (avec `passkeys_url`), `/api/v1/services`
   (lecture seule), `/api/v1/status`, `/api/v1/system`, `/api/v1/units`,
   `/api/v1/units/{unit}/action`, `/api/v1/units/{unit}/logs`,
-  `/api/v1/architecture`, `/api/v1/openapi.yaml`. Session HttpOnly, mutations
-  admin + `X-CSRF-Token`, contrôle d'origine, validation stricte, corps limité
-  à 64 Kio, CSP stricte (hash du script inline SvelteKit calculé au démarrage).
-  Aucun endpoint de création/modification du catalogue.
+  `/api/v1/architecture`, OpenAPI généré par **Huma v2**
+  (`/api/v1/openapi.json` / `.yaml`) et Swagger UI locale `/api/docs`
+  (`swagger-ui-dist 5.34.0` vendorisé, jeton CSRF injecté pour les essais
+  admin). Session HttpOnly, mutations admin + `X-CSRF-Token`, contrôle
+  d'origine, validation stricte, corps limité à 64 Kio, CSP stricte (hash du
+  script inline SvelteKit calculé au démarrage). Aucun endpoint de
+  création/modification du catalogue.
 - **Proxys SSO LLDAP / Artemis** : le même binaire/conteneur ouvre deux
   listeners internes utilisés par `internal-tls` :
   - `17171` pour `lldap-ui` (session admin LLDAP via

@@ -49,6 +49,9 @@
     <a class="nav-link" href="/architecture" aria-current={isActive("/architecture") ? "page" : undefined} onclick={onclose}>
       <Icon name="architecture" /> Architecture
     </a>
+    <a class="nav-link" href="/api/docs" aria-current={isActive("/api/docs", true) ? "page" : undefined} onclick={onclose}>
+      <Icon name="code" /> API &amp; Swagger
+    </a>
   </div>
   <div class="nav-group">
     <span class="nav-group-label">Compte & sécurité</span>

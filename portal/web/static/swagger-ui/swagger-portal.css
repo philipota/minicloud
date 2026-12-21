@@ -1,0 +1,149 @@
+/* Thème Swagger UI aligné sur la console ARP Cloud (chargé après swagger-ui.css). */
+.swagger-portal {
+  background: var(--portal-surface);
+}
+
+.swagger-portal .swagger-ui {
+  color: var(--portal-text);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.swagger-portal .swagger-ui .topbar {
+  display: none;
+}
+
+.swagger-portal .swagger-ui .info {
+  margin: 1rem 0;
+}
+
+.swagger-portal .swagger-ui .info .title,
+.swagger-portal .swagger-ui .opblock-tag,
+.swagger-portal .swagger-ui .model-title,
+.swagger-portal .swagger-ui .model,
+.swagger-portal .swagger-ui .tab li button,
+.swagger-portal .swagger-ui .btn,
+.swagger-portal .swagger-ui label,
+.swagger-portal .swagger-ui .parameter__name,
+.swagger-portal .swagger-ui .responses-inner h4,
+.swagger-portal .swagger-ui .responses-inner h5 {
+  color: var(--portal-text);
+}
+
+.swagger-portal .swagger-ui .info .title small,
+.swagger-portal .swagger-ui .info p,
+.swagger-portal .swagger-ui .info li,
+.swagger-portal .swagger-ui .opblock-tag small,
+.swagger-portal .swagger-ui .parameter__type,
+.swagger-portal .swagger-ui .parameter__in,
+.swagger-portal .swagger-ui .response-col_status,
+.swagger-portal .swagger-ui .response-col_description,
+.swagger-portal .swagger-ui .model-example,
+.swagger-portal .swagger-ui .prop-type {
+  color: var(--portal-muted);
+}
+
+.swagger-portal .swagger-ui .scheme-container,
+.swagger-portal .swagger-ui .opblock .opblock-section-header,
+.swagger-portal .swagger-ui .opblock .opblock-summary,
+.swagger-portal .swagger-ui .models {
+  background: transparent;
+  box-shadow: none;
+}
+
+.swagger-portal .swagger-ui .opblock {
+  border-color: var(--portal-border);
+  background: var(--portal-surface-raised);
+  box-shadow: none;
+  border-radius: 0.55rem;
+}
+
+.swagger-portal .swagger-ui .opblock .opblock-summary {
+  border-color: transparent;
+}
+
+.swagger-portal .swagger-ui .opblock .opblock-summary-path,
+.swagger-portal .swagger-ui .opblock .opblock-summary-path__deprecated,
+.swagger-portal .swagger-ui .opblock .opblock-summary-description,
+.swagger-portal .swagger-ui .opblock .opblock-summary-description a,
+.swagger-portal .swagger-ui .opblock .opblock-summary-link {
+  color: var(--portal-text);
+}
+
+.swagger-portal .swagger-ui .opblock .opblock-summary-description {
+  color: var(--portal-muted);
+}
+
+.swagger-portal .swagger-ui .opblock .opblock-summary-method {
+  color: #ffffff;
+}
+
+.swagger-portal .swagger-ui .opblock.opblock-get {
+  border-color: color-mix(in srgb, var(--portal-info) 45%, var(--portal-border));
+  background: color-mix(in srgb, var(--portal-info) 8%, var(--portal-surface-raised));
+}
+
+.swagger-portal .swagger-ui .opblock.opblock-post {
+  border-color: color-mix(in srgb, var(--portal-ok) 45%, var(--portal-border));
+  background: color-mix(in srgb, var(--portal-ok) 8%, var(--portal-surface-raised));
+}
+
+.swagger-portal .swagger-ui .opblock .opblock-summary-method {
+  border-radius: 0.4rem;
+}
+
+.swagger-portal .swagger-ui .opblock-tag {
+  border-bottom-color: var(--portal-border);
+  font-family: inherit;
+  font-weight: 700;
+}
+
+.swagger-portal .swagger-ui .model-box,
+.swagger-portal .swagger-ui .model-container {
+  background: var(--portal-bg-soft);
+  border-color: var(--portal-border);
+}
+
+.swagger-portal .swagger-ui .btn {
+  border-color: var(--portal-border-strong);
+  background: var(--portal-surface);
+  color: var(--portal-text);
+  box-shadow: none;
+}
+
+.swagger-portal .swagger-ui .btn.execute {
+  border-color: var(--portal-accent);
+  background: var(--portal-accent);
+  color: var(--portal-accent-ink);
+}
+
+.swagger-portal .swagger-ui input[type="text"],
+.swagger-portal .swagger-ui input[type="email"],
+.swagger-portal .swagger-ui input[type="password"],
+.swagger-portal .swagger-ui select,
+.swagger-portal .swagger-ui textarea {
+  border-color: var(--portal-border);
+  background: var(--portal-surface);
+  color: var(--portal-text);
+}
+
+.swagger-portal .swagger-ui .highlight-code,
+.swagger-portal .swagger-ui .microlight {
+  background: #0b1220;
+  color: #dbeafe;
+}
+
+.swagger-portal .swagger-ui .dialog-ux .backdrop-ux {
+  background: rgb(3 8 18 / 0.7);
+}
+
+.swagger-portal .swagger-ui .dialog-ux .modal-ux {
+  border-color: var(--portal-border-strong);
+  background: var(--portal-surface);
+}
+
+.swagger-portal .swagger-ui .dialog-ux .modal-ux-header h3,
+.swagger-portal .swagger-ui .dialog-ux .modal-ux-content h4,
+.swagger-portal .swagger-ui .dialog-ux .modal-ux-content p,
+.swagger-portal .swagger-ui .dialog-ux .modal-ux-content label {
+  color: var(--portal-text);
+}

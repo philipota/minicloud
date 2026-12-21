@@ -21,6 +21,7 @@
     if (path.startsWith("/services/")) return "Fiche service";
     if (path.startsWith("/architecture")) return "Architecture";
     if (path.startsWith("/account")) return "Mon compte";
+    if (path === "/api/docs") return "Documentation API";
     return "Portail";
   });
 
@@ -89,7 +90,9 @@
       <footer class="app-footer">
         <span>ARP Cloud · portail mini-cloud · SvelteKit + Go</span>
         <span>
-          <a href="/api/v1/openapi.yaml" target="_blank" rel="noopener noreferrer">API OpenAPI</a>
+          <a href="/api/docs">Swagger API</a>
+          <span aria-hidden="true"> · </span>
+          <a href="/api/v1/openapi.yaml" target="_blank" rel="noopener noreferrer">OpenAPI</a>
           <span aria-hidden="true"> · </span>
           <a href="/account">Mon compte</a>
         </span>
