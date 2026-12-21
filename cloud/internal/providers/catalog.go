@@ -76,6 +76,108 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			return p
 		}},
 	}
+	newDefs = append(newDefs,
+		struct {
+			provider, kind, name, image string
+			command                     []string
+			port                        cloudruntime.Port
+			volume                      cloudruntime.Volume
+			plans                       []catalog.Plan
+			secrets                     map[string]string
+			env                         func(r domain.Resource) map[string]string
+			extra                       func(r domain.Resource) map[string]any
+			actions                     []string
+			specProps                   map[string]any
+			imageFn                     func(r domain.Resource) string
+			portFn                      func(r domain.Resource) cloudruntime.Port
+		}{
+			provider: "dev", kind: "git", name: "MiniCloud Git (Forgejo)", image: "codeberg.org/forgejo/forgejo:13",
+			port: cloudruntime.Port{Name: "http", ContainerPort: 3000, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"},
+			plans:   []catalog.Plan{{Name: "small", CPUMillicores: 500, MemoryMB: 512, StorageGB: 20}, {Name: "medium", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}, {Name: "large", CPUMillicores: 2000, MemoryMB: 2048, StorageGB: 500}},
+			secrets: map[string]string{"secretKey": "FORGEJO__security__SECRET_KEY"},
+			env: func(r domain.Resource) map[string]string {
+				return map[string]string{"FORGEJO__server__HTTP_PORT": "3000", "FORGEJO__database__DB_TYPE": "sqlite3", "FORGEJO__security__INSTALL_LOCK": "true", "FORGEJO__server__ROOT_URL": "http://127.0.0.1:3000/"}
+			},
+			extra: func(r domain.Resource) map[string]any {
+				return map[string]any{"engine": "forgejo", "docsUrl": "/", "gitUrl": "/"}
+			},
+			actions:   []string{"backup", "restore", "rotate-secret", "restart"},
+			specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}},
+		},
+		struct {
+			provider, kind, name, image string
+			command                     []string
+			port                        cloudruntime.Port
+			volume                      cloudruntime.Volume
+			plans                       []catalog.Plan
+			secrets                     map[string]string
+			env                         func(r domain.Resource) map[string]string
+			extra                       func(r domain.Resource) map[string]any
+			actions                     []string
+			specProps                   map[string]any
+			imageFn                     func(r domain.Resource) string
+			portFn                      func(r domain.Resource) cloudruntime.Port
+		}{
+			provider: "notify", kind: "gotify", name: "MiniCloud Notify (Gotify)", image: "docker.io/gotify/server:3.0",
+			port: cloudruntime.Port{Name: "http", ContainerPort: 8080, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/app/data"},
+			plans:   []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 128, StorageGB: 2}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}},
+			secrets: map[string]string{"password": "GOTIFY_DEFAULTUSER_PASS"},
+			env: func(r domain.Resource) map[string]string {
+				return map[string]string{"GOTIFY_DEFAULTUSER_NAME": "admin"}
+			},
+			extra: func(r domain.Resource) map[string]any {
+				return map[string]any{"engine": "gotify", "docsUrl": "/", "apiUrl": "/message"}
+			},
+			actions:   []string{"backup", "restore", "rotate-secret", "restart"},
+			specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}},
+		},
+		struct {
+			provider, kind, name, image string
+			command                     []string
+			port                        cloudruntime.Port
+			volume                      cloudruntime.Volume
+			plans                       []catalog.Plan
+			secrets                     map[string]string
+			env                         func(r domain.Resource) map[string]string
+			extra                       func(r domain.Resource) map[string]any
+			actions                     []string
+			specProps                   map[string]any
+			imageFn                     func(r domain.Resource) string
+			portFn                      func(r domain.Resource) cloudruntime.Port
+		}{
+			provider: "web", kind: "static", name: "MiniCloud Web Static", image: "docker.io/library/nginx:1.29-alpine",
+			port: cloudruntime.Port{Name: "http", ContainerPort: 80, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/usr/share/nginx/html"},
+			plans:   []catalog.Plan{{Name: "small", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}, {Name: "medium", CPUMillicores: 100, MemoryMB: 128, StorageGB: 5}},
+			secrets: map[string]string{}, env: nil,
+			extra: func(r domain.Resource) map[string]any {
+				return map[string]any{"engine": "nginx-static", "docsUrl": "/"}
+			},
+			actions:   []string{"backup", "restore", "restart"},
+			specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}},
+		},
+		struct {
+			provider, kind, name, image string
+			command                     []string
+			port                        cloudruntime.Port
+			volume                      cloudruntime.Volume
+			plans                       []catalog.Plan
+			secrets                     map[string]string
+			env                         func(r domain.Resource) map[string]string
+			extra                       func(r domain.Resource) map[string]any
+			actions                     []string
+			specProps                   map[string]any
+			imageFn                     func(r domain.Resource) string
+			portFn                      func(r domain.Resource) cloudruntime.Port
+		}{
+			provider: "network", kind: "vpn", name: "MiniCloud VPN (wg-easy)", image: "ghcr.io/wg-easy/wg-easy:15",
+			port: cloudruntime.Port{Name: "http", ContainerPort: 51821, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/etc/wireguard"},
+			plans:     []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 128, StorageGB: 1}, {Name: "medium", CPUMillicores: 250, MemoryMB: 256, StorageGB: 5}},
+			secrets:   map[string]string{"password": "PASSWORD"},
+			extra:     func(r domain.Resource) map[string]any { return map[string]any{"engine": "wg-easy", "docsUrl": "/"} },
+			actions:   []string{"backup", "restore", "rotate-secret", "restart"},
+			specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}},
+		},
+	)
 	for _, d := range newDefs {
 		sp := &simpleProvider{rt: rt, sec: sec, image: d.image, command: d.command, port: d.port, volume: d.volume, plans: d.plans, secretEnvNames: d.secrets, env: d.env, extra: d.extra, imageFn: d.imageFn, portFn: d.portFn}
 		secretNames := make([]string, 0, len(d.secrets))

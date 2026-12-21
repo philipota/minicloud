@@ -412,7 +412,7 @@
                     <td>
                       <div class="row">
                         <button class="btn btn-sm" onclick={() => actionResource(r, "restart")}>Restart</button>
-                        {#if ["db", "storage", "sql", "messaging", "compute"].includes(r.provider)}<button class="btn btn-sm" onclick={() => actionResource(r, "backup")}>Backup</button><button class="btn btn-sm" onclick={() => actionResource(r, "restore")}>Restore</button>{/if}
+                        {#if r.provider !== "security" && r.type !== "dns-zone"}<button class="btn btn-sm" onclick={() => actionResource(r, "backup")}>Backup</button><button class="btn btn-sm" onclick={() => actionResource(r, "restore")}>Restore</button>{/if}
                         {#if r.provider === "security"}
                           <button class="btn btn-sm" onclick={() => putVaultSecret(r)}>Ajouter secret</button>
                         {/if}

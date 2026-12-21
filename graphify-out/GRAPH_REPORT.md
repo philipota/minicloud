@@ -1,7 +1,7 @@
 # Graph Report - arp-homelab  (2026-12-21)
 
 ## Corpus Check
-- 244 files · ~161,012 words
+- 244 files · ~161,478 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 60 file(s) not represented in the graph (top: .example 20, .container 19, (none) 9)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `3cc7550c`
+- Built from commit: `f5d569bf`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -133,8 +133,8 @@
   portal/internal/lldapproxy/proxy_test.go → cloud/internal/dnsserver/server.go
 - `New()` --calls--> `buildPortalCSP()`  [INFERRED]
   cloud/internal/server/server.go → cloud/internal/server/portal.go
-- `TestValidName()` --calls--> `ValidName()`  [INFERRED]
-  cloud/internal/domain/id_test.go → cloud/internal/domain/id.go
+- `RegisterAll()` --calls--> `schema()`  [INFERRED]
+  cloud/internal/providers/catalog.go → cloud/internal/providers/common.go
 
 ## Import Cycles
 - None detected.
@@ -439,24 +439,24 @@ Cohesion: 0.17
 Nodes (6): gqlBool(), gqlInt(), gqlService(), gqlString(), Server, csrfMatches()
 
 ## Knowledge Gaps
-- **5 isolated node(s):** `github.com/philipota/arp-homelab/cloud`, `github.com/philipota/arp-homelab/portal`, `$app/tsconfig`, `github.com/philipota/arp-homelab/cloud/provider-opentofu`, `$app/tsconfig`
+- **5 isolated node(s):** `github.com/philipota/arp-homelab/portal`, `$app/tsconfig`, `github.com/philipota/arp-homelab/cloud`, `github.com/philipota/arp-homelab/cloud/provider-opentofu`, `$app/tsconfig`
   These have ≤1 connection - possible missing edges. (Counts symbols only; 638 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **32 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Server` connect `Server` to `portal/internal/catalog/catalog.go`, `Server`, `Store`, `bootstrap.go`, `directoryClient`, `Server`?**
-  _High betweenness centrality (0.021) - this node is a cross-community bridge._
-- **What connects `github.com/philipota/arp-homelab/cloud`, `github.com/philipota/arp-homelab/portal`, `$app/tsconfig` to the rest of the system?**
+- **Why does `Server` connect `Server` to `Server`, `portal/internal/catalog/catalog.go`, `huma.go`, `Client`, `New`, `Client`, `Server`, `oidcStateStore`, `bootstrap.go`, `architecture.go`, `SystemInfo`, `Session`, `requireAPIAdminContext`, `directoryClient`?**
+  _High betweenness centrality (0.020) - this node is a cross-community bridge._
+- **What connects `github.com/philipota/arp-homelab/portal`, `$app/tsconfig`, `github.com/philipota/arp-homelab/cloud` to the rest of the system?**
   _5 weakly-connected nodes found - possible missing edges._
 - **Should `Server` be split into smaller, more focused modules?**
   _Cohesion score 0.07962419260129183 - nodes in this community are weakly interconnected._
-- **Why does `Server` connect `Server` to `Server`, `portal/internal/catalog/catalog.go`, `huma.go`, `Client`, `New`, `Client`, `Server`, `oidcStateStore`, `bootstrap.go`, `architecture.go`, `SystemInfo`, `Session`, `requireAPIAdminContext`, `directoryClient`?**
-  _High betweenness centrality (0.016) - this node is a cross-community bridge._
+- **Why does `build_env()` connect `build_env` to `_Mqtt5`, `test_runtime_artemis_authelia_oidc.py`, `pathlib`, `os`, `validate.py`, `render.py`, `argparse`, `TestSilo`, `subprocess`, `status.py`, `.test_one_authelia_login_sso_across_public_subdomains_oidc_and_forward_auth`?**
+  _High betweenness centrality (0.012) - this node is a cross-community bridge._
 - **Should `portal_agent.py` be split into smaller, more focused modules?**
   _Cohesion score 0.053410893707033315 - nodes in this community are weakly interconnected._
-- **Why does `Resource` connect `Resource` to `Server`, `TestResourceStoreLifecycleAndStaleGeneration`, `NewUID`, `time.Time`, `.Apply`, `New`, `bootstrap.go`, `Service`?**
-  _High betweenness centrality (0.009) - this node is a cross-community bridge._
+- **Why does `TestApplications` connect `TestApplications` to `pathlib`?**
+  _High betweenness centrality (0.008) - this node is a cross-community bridge._
 - **Should `installer.py` be split into smaller, more focused modules?**
   _Cohesion score 0.10520487264673312 - nodes in this community are weakly interconnected._
