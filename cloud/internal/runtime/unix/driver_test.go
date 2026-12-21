@@ -1,0 +1,120 @@
+package unix
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	cloudruntime "github.com/philipota/arp-homelab/cloud/internal/runtime"
+)
+
+type fakeRunner struct {
+	calls []string
+	out   string
+}
+
+func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	f.calls = append(f.calls, name+" "+strings.Join(args, " "))
+	return []byte(f.out), nil
+}
+
+type fakePreparer struct{ prepared []string }
+
+func (f *fakePreparer) Prepare(ctx context.Context, image, rootfs string) error {
+	f.prepared = append(f.prepared, image+"->"+rootfs)
+	return os.MkdirAll(rootfs, 0o755)
+}
+
+func TestDriverEnsureObserveDeleteIsolation(t *testing.T) {
+	dir := t.TempDir()
+	runner := &fakeRunner{out: "active\n"}
+	prep := &fakePreparer{}
+	d, err := New(Config{StateDir: dir, SystemdDir: filepath.Join(dir, "systemd"), RuntimeBin: "crun", Runner: runner, Preparer: prep})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := cloudruntime.ServiceSpec{ResourceUID: "0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d", Name: "orders", Image: "docker.io/library/postgres:17", Env: map[string]string{"POSTGRES_DB": "orders"}, SecretEnv: map[string]string{"POSTGRES_PASSWORD": "s3cret"}, Ports: []cloudruntime.Port{{Name: "postgres", ContainerPort: 5432, Protocol: "tcp"}}, Volumes: []cloudruntime.Volume{{Name: "data", ContainerPath: "/var/lib/postgresql/data"}}, CPUMillicores: 250, MemoryMB: 256}
+	obs, err := d.Ensure(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !obs.Running || obs.HostPorts["postgres"] < 15000 || obs.Unit == "" {
+		t.Fatalf("obs=%+v", obs)
+	}
+	unitRaw, _ := os.ReadFile(obs.Unit)
+	if strings.Contains(string(unitRaw), "s3cret") {
+		t.Fatalf("secret leaked in unit: %s", unitRaw)
+	}
+	if !strings.Contains(string(unitRaw), "ExecStart=crun run --bundle") || !strings.Contains(string(unitRaw), "Slice=miniazure.slice") {
+		t.Fatalf("unit bad: %s", unitRaw)
+	}
+	cfgPath := filepath.Join(dir, "resources", spec.ResourceUID, "bundle", "config.json")
+	st, _ := os.Stat(cfgPath)
+	if st.Mode().Perm() != 0o600 {
+		t.Fatalf("config perm=%o", st.Mode().Perm())
+	}
+	cfgRaw, _ := os.ReadFile(cfgPath)
+	if !strings.Contains(string(cfgRaw), "s3cret") {
+		t.Fatal("secret env missing from bundle config")
+	}
+	secretFile := filepath.Join(dir, "resources", spec.ResourceUID, "secrets", "POSTGRES_PASSWORD")
+	st, err = os.Stat(secretFile)
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("secret file err=%v mode=%v", err, st)
+	}
+	obs2, err := d.Observe(context.Background(), spec.ResourceUID)
+	if err != nil || !obs2.Running {
+		t.Fatalf("observe=%+v err=%v", obs2, err)
+	}
+	if err := d.Delete(context.Background(), spec.ResourceUID); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Delete(context.Background(), spec.ResourceUID); err != nil {
+		t.Fatalf("second delete: %v", err)
+	}
+	if _, err := os.Stat(obs.Unit); !os.IsNotExist(err) {
+		t.Fatalf("unit not removed: %v", err)
+	}
+}
+
+func TestDriverPortStabilityAndDistinctResources(t *testing.T) {
+	dir := t.TempDir()
+	mk := func() *Driver {
+		d, err := New(Config{StateDir: dir, SystemdDir: filepath.Join(dir, "systemd"), RuntimeBin: "crun", Runner: &fakeRunner{out: "active\n"}, Preparer: &fakePreparer{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	d := mk()
+	base := cloudruntime.ServiceSpec{Image: "docker.io/library/postgres:17", Ports: []cloudruntime.Port{{Name: "p", ContainerPort: 5432}}}
+	a := base
+	a.ResourceUID = "11111111-1111-7111-8111-111111111111"
+	b := base
+	b.ResourceUID = "22222222-2222-7222-8222-222222222222"
+	oa, _ := d.Ensure(context.Background(), a)
+	ob, _ := d.Ensure(context.Background(), b)
+	if oa.HostPorts["p"] == ob.HostPorts["p"] {
+		t.Fatalf("port collision: %+v %+v", oa, ob)
+	}
+	oa2, _ := mk().Ensure(context.Background(), a)
+	if oa2.HostPorts["p"] != oa.HostPorts["p"] {
+		t.Fatalf("port not stable: %d vs %d", oa.HostPorts["p"], oa2.HostPorts["p"])
+	}
+}
+
+func TestUnpackLayerExtractsAndRejectsTraversal(t *testing.T) {
+	root := t.TempDir()
+	if err := UnpackTar(tarWithFile("etc/app.conf", "hello"), root); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, "etc/app.conf"))
+	if err != nil || string(raw) != "hello" {
+		t.Fatalf("file=%q err=%v", raw, err)
+	}
+	if err := UnpackTar(tarWithFile("../escape", "bad"), root); err == nil {
+		t.Fatal("traversal accepted")
+	}
+}
