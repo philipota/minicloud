@@ -25,6 +25,14 @@ et bootstrap local.
   **OIDC navigateur** (`/auth/login`, `/auth/callback`, session HttpOnly,
   CSRF sur les mutations, `/auth/logout`). L'OIDC se configure via
   `PUT /api/v1/settings/identity` (`issuer`, `clientId`, `clientSecret`).
+- **Managed System Identity** : `PUT/GET/DELETE .../identity` attache une identité
+  système à une ressource (principal `managed_identity`, `principalId`, `clientId`,
+  `tenantId`), sans secret utilisateur ; jetons courts via
+  `POST /api/v1/identity/token` (`resourceUid` + clé de bootstrap locale émise
+  une seule fois), assignable aux rôles RBAC, supprimée avec la ressource.
+- **MiniCloud KeyVault** (`security/keyvault`, natif sans conteneur) : coffre
+  chiffré AES-GCM, actions `put-secret`/`rotate-secret` (nom + valeur), secrets
+  versionnés consultables via `secrets/{nom}/reveal`, `vaultUri`/`secretCount`.
 - **Sauvegardes/restauration** : `cloudctl backup` / `cloudctl restore` (archive
   age chiffrée, restauration complète ou sélective) et actions provider
   `backup`/`restore`.

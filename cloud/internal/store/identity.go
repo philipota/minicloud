@@ -242,3 +242,82 @@ func (s *Store) DeletePrincipal(ctx context.Context, uid string) error {
 func (s *Store) FindUserBySubject(ctx context.Context, subject string) (domain.Principal, error) {
 	return scanPrincipal(s.db.QueryRowContext(ctx, `SELECT `+principalCols+` FROM principals WHERE kind='user' AND subject=? ORDER BY created_at LIMIT 1`, subject))
 }
+
+func (s *Store) CreateManagedIdentity(ctx context.Context, tenantUID, resourceUID, resourceName, keyHash string) (domain.ManagedIdentity, domain.Principal, error) {
+	principalUID, err := domain.NewUID()
+	if err != nil {
+		return domain.ManagedIdentity{}, domain.Principal{}, err
+	}
+	clientID, err := domain.NewUID()
+	if err != nil {
+		return domain.ManagedIdentity{}, domain.Principal{}, err
+	}
+	now := nowUTC()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.ManagedIdentity{}, domain.Principal{}, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO principals(uid,kind,tenant_uid,subject,email,name,groups,secret_hash,disabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,0,?,?)`,
+		principalUID, "managed_identity", tenantUID, "resource:"+resourceUID, "", resourceName+"-identity", "[]", "", ts(now), ts(now)); err != nil {
+		if isUnique(err) {
+			return domain.ManagedIdentity{}, domain.Principal{}, ErrConflict
+		}
+		return domain.ManagedIdentity{}, domain.Principal{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO managed_identities(principal_uid,tenant_uid,resource_uid,client_id,key_hash,created_at) VALUES (?,?,?,?,?,?)`,
+		principalUID, tenantUID, resourceUID, clientID, keyHash, ts(now)); err != nil {
+		if isUnique(err) {
+			return domain.ManagedIdentity{}, domain.Principal{}, ErrConflict
+		}
+		return domain.ManagedIdentity{}, domain.Principal{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.ManagedIdentity{}, domain.Principal{}, err
+	}
+	mi := domain.ManagedIdentity{PrincipalUID: principalUID, TenantUID: tenantUID, ResourceUID: resourceUID, ClientID: clientID, Type: "SystemAssigned", CreatedAt: now}
+	p, err := s.GetPrincipal(ctx, principalUID)
+	return mi, p, err
+}
+
+func (s *Store) GetManagedIdentityByResource(ctx context.Context, resourceUID string) (domain.ManagedIdentity, error) {
+	var mi domain.ManagedIdentity
+	var created string
+	err := s.db.QueryRowContext(ctx, `SELECT principal_uid,tenant_uid,resource_uid,client_id,created_at FROM managed_identities WHERE resource_uid=?`, resourceUID).Scan(&mi.PrincipalUID, &mi.TenantUID, &mi.ResourceUID, &mi.ClientID, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ManagedIdentity{}, ErrNotFound
+	}
+	if err != nil {
+		return domain.ManagedIdentity{}, err
+	}
+	mi.Type = "SystemAssigned"
+	mi.CreatedAt = parseTS(created)
+	return mi, nil
+}
+
+func (s *Store) GetManagedIdentityAuth(ctx context.Context, resourceUID string) (domain.ManagedIdentity, string, domain.Principal, error) {
+	var mi domain.ManagedIdentity
+	var keyHash, created string
+	err := s.db.QueryRowContext(ctx, `SELECT principal_uid,tenant_uid,resource_uid,client_id,key_hash,created_at FROM managed_identities WHERE resource_uid=?`, resourceUID).Scan(&mi.PrincipalUID, &mi.TenantUID, &mi.ResourceUID, &mi.ClientID, &keyHash, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ManagedIdentity{}, "", domain.Principal{}, ErrNotFound
+	}
+	if err != nil {
+		return domain.ManagedIdentity{}, "", domain.Principal{}, err
+	}
+	mi.Type = "SystemAssigned"
+	mi.CreatedAt = parseTS(created)
+	p, err := s.GetPrincipal(ctx, mi.PrincipalUID)
+	return mi, keyHash, p, err
+}
+
+func (s *Store) DeleteManagedIdentityByResource(ctx context.Context, resourceUID string) error {
+	mi, err := s.GetManagedIdentityByResource(ctx, resourceUID)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return s.DeletePrincipal(ctx, mi.PrincipalUID)
+}

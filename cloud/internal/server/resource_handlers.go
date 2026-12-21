@@ -267,7 +267,16 @@ func (s *Server) handleResourceAction(w http.ResponseWriter, r *http.Request) {
 	if s.forbid(w, p, rbac.ActionResourcesAction, s.resourceScope(r, ten, proj, rg, res.UID)) {
 		return
 	}
-	op, err := s.deps.Resources.Action(r.Context(), p.UID, res, r.PathValue("action"), r.Header.Get("Idempotency-Key"))
+	var params map[string]any
+	if r.Body != nil && r.ContentLength != 0 {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeErr(w, 400, "invalid_json", "JSON invalide", nil)
+			return
+		}
+		params = body
+	}
+	op, err := s.deps.Resources.ActionWithParams(r.Context(), p.UID, res, r.PathValue("action"), params, r.Header.Get("Idempotency-Key"))
 	if errors.Is(err, resources.ErrLocked) {
 		writeErr(w, 409, "locked", "ressource verrouillée", nil)
 		return

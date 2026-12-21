@@ -29,6 +29,12 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		{"messaging", "mqtt", "MQTT", []string{"rotate-secret", "restart"}},
 		{"storage", "s3", "S3", []string{"rotate-secret"}},
 	}
+	kv := &keyVaultProvider{sec: sec}
+	kvType := catalog.ResourceType{Provider: "security", Kind: "keyvault", Name: "KeyVault", Versions: []string{"v1"}, SpecSchema: schema(map[string]any{"tier": map[string]any{"type": "string"}}), Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}}, Actions: []string{"put-secret", "rotate-secret"}}
+	if err := cat.Register(kvType); err != nil {
+		return err
+	}
+	res.RegisterProvider("security", "keyvault", kv)
 	for i, p := range defs {
 		m := meta[i]
 		secretNames := make([]string, 0, len(p.secretEnvNames))

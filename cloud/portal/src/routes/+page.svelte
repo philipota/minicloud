@@ -34,6 +34,7 @@
   let newGroup = $state("");
   let newSP = $state("");
   let createdSecret = $state<any>(null);
+  let identityNotice = $state<any>(null);
   let newAssign = $state({ principalUid: "", role: "reader", scopeType: "tenant", scopeUid: "" });
   let resForm = $state({ provider: "db", type: "postgresql", name: "", plan: "small", spec: '{"storageGb":10}' });
   let reveal = $state<Record<string, string>>({});
@@ -155,9 +156,23 @@
       resForm.name = ""; await loadGroup(); await loadProject();
     } catch (e: any) { error = e.message; } finally { busy = false; }
   }
-  async function actionResource(r: any, action: string) {
+  async function actionResource(r: any, action: string, params?: any) {
     busy = true; error = ""; notice = "";
-    try { await api(resourcePath(r) + `/actions/${action}`, { method: "POST" }); notice = `${action} exécuté sur ${r.name}`; await loadGroup(); }
+    try { await api(resourcePath(r) + `/actions/${action}`, { method: "POST", body: params ? JSON.stringify(params) : undefined }); notice = `${action} exécuté sur ${r.name}`; await loadGroup(); }
+    catch (e: any) { error = e.message; } finally { busy = false; }
+  }
+  async function putVaultSecret(r: any) {
+    const name = prompt("Nom du secret"); if (!name) return;
+    const value = prompt("Valeur du secret"); if (!value) return;
+    await actionResource(r, "put-secret", { name, value });
+  }
+  async function rotateVaultSecret(r: any, secret: string) {
+    const value = prompt(`Nouvelle valeur pour ${secret}`); if (!value) return;
+    await actionResource(r, "rotate-secret", { name: secret, value });
+  }
+  async function enableIdentity(r: any) {
+    busy = true; error = ""; notice = ""; identityNotice = null;
+    try { const out = await api(resourcePath(r) + "/identity", { method: "PUT" }); identityNotice = out; notice = `Identité managée système active pour ${r.name}`; }
     catch (e: any) { error = e.message; } finally { busy = false; }
   }
   async function rotateSecret(r: any, secret: string) {
@@ -266,6 +281,12 @@
       </div>
       {#if error}<div class="alert alert-error" role="alert" style="margin-bottom:1rem">{error}</div>{/if}
       {#if notice}<div class="alert alert-ok" role="status" style="margin-bottom:1rem">{notice}</div>{/if}
+      {#if identityNotice}
+        <div class="alert alert-ok small" style="margin-bottom:1rem">
+          <strong>Identité managée système</strong> · principalId <code class="mono">{identityNotice.principalId}</code> · clientId <code class="mono">{identityNotice.clientId}</code>
+          {#if identityNotice.identityKey}<div>Clé de bootstrap locale (affichée une seule fois) : <code class="mono">{identityNotice.identityKey}</code> · endpoint <code class="mono">POST /api/v1/identity/token</code></div>{/if}
+        </div>
+      {/if}
 
       {#if view === "overview"}
         <div class="grid cols-3">
@@ -341,7 +362,11 @@
                       {#each Object.keys(r.secretRefs || {}) as secret}
                         <div class="row" style="margin-top:.25rem">
                           {#if reveal[r.uid + ":" + secret]}<code>{reveal[r.uid + ":" + secret]}</code>{:else}<button class="btn btn-sm" onclick={() => revealSecret(r, secret)}>Révéler {secret}</button>{/if}
-                          <button class="btn btn-sm" onclick={() => rotateSecret(r, secret)}>Rotation</button>
+                          {#if r.provider === "security"}
+                            <button class="btn btn-sm" onclick={() => rotateVaultSecret(r, secret)}>Rotation</button>
+                          {:else}
+                            <button class="btn btn-sm" onclick={() => rotateSecret(r, secret)}>Rotation</button>
+                          {/if}
                         </div>
                       {/each}
                     </td>
@@ -349,6 +374,10 @@
                       <div class="row">
                         <button class="btn btn-sm" onclick={() => actionResource(r, "restart")}>Restart</button>
                         {#if ["db", "storage"].includes(r.provider)}<button class="btn btn-sm" onclick={() => actionResource(r, "backup")}>Backup</button><button class="btn btn-sm" onclick={() => actionResource(r, "restore")}>Restore</button>{/if}
+                        {#if r.provider === "security"}
+                          <button class="btn btn-sm" onclick={() => putVaultSecret(r)}>Ajouter secret</button>
+                        {/if}
+                        <button class="btn btn-sm" onclick={() => enableIdentity(r)}>MSI</button>
                         <button class="btn btn-danger btn-sm" onclick={() => deleteResource(r)}>Supprimer</button>
                       </div>
                     </td>

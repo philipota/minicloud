@@ -51,6 +51,8 @@ func rtFor(provider, kind string) (catalog.ResourceType, error) { // simple buil
 		return catalog.ResourceType{Provider: "messaging", Kind: "mqtt", Name: "MQTT", Plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 128, StorageGB: 2}}}, nil
 	case "storage/s3":
 		return catalog.ResourceType{Provider: "storage", Kind: "s3", Name: "S3", Plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 128, StorageGB: 50}}}, nil
+	case "security/keyvault":
+		return catalog.ResourceType{Provider: "security", Kind: "keyvault", Name: "KeyVault", Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}}}, nil
 	}
 	return catalog.ResourceType{}, errors.New("unknown type")
 }

@@ -146,6 +146,15 @@ type Principal struct {
 	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
+type ManagedIdentity struct {
+	PrincipalUID string    `json:"principalId"`
+	TenantUID    string    `json:"tenantId"`
+	ResourceUID  string    `json:"resourceUid"`
+	ClientID     string    `json:"clientId"`
+	Type         string    `json:"type"`
+	CreatedAt    time.Time `json:"createdAt"`
+}
+
 type Token struct {
 	UID          string     `json:"uid"`
 	PrincipalUID string     `json:"principalUid"`

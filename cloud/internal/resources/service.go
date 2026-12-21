@@ -31,6 +31,10 @@ type Provider interface {
 type Actioner interface {
 	Action(ctx context.Context, op domain.Operation, r domain.Resource, action string) (domain.ResourceStatus, map[string]any, map[string]string, error)
 }
+
+type ParamActioner interface {
+	ActionWithParams(ctx context.Context, op domain.Operation, r domain.Resource, action string, params map[string]any) (domain.ResourceStatus, map[string]any, map[string]string, error)
+}
 type Service struct {
 	store     *store.Store
 	catalog   *catalog.Registry
@@ -205,6 +209,7 @@ func (s *Service) RunOperation(ctx context.Context, opUID string) error {
 			_ = s.ops.Transition(ctx, opUID, domain.OpFailed, 10, err.Error())
 			return err
 		}
+		_ = s.store.DeleteManagedIdentityByResource(ctx, r.UID)
 		return s.ops.Transition(ctx, opUID, domain.OpSucceeded, 100, "")
 	}
 	if op.TargetGeneration != r.Generation {
@@ -239,6 +244,10 @@ func (s *Service) RunOperation(ctx context.Context, opUID string) error {
 }
 
 func (s *Service) Action(ctx context.Context, actor string, r domain.Resource, action, idempotencyKey string) (domain.Operation, error) {
+	return s.ActionWithParams(ctx, actor, r, action, nil, idempotencyKey)
+}
+
+func (s *Service) ActionWithParams(ctx context.Context, actor string, r domain.Resource, action string, params map[string]any, idempotencyKey string) (domain.Operation, error) {
 	if err := s.checkLocks(ctx, r, true); err != nil {
 		return domain.Operation{}, err
 	}
@@ -256,15 +265,21 @@ func (s *Service) Action(ctx context.Context, actor string, r domain.Resource, a
 		_ = s.ops.Transition(ctx, op.UID, domain.OpFailed, 10, "provider not registered")
 		return op, errors.New("provider not registered")
 	}
-	actorProv, ok := p.(Actioner)
-	if !ok {
+	var status domain.ResourceStatus
+	var outputs map[string]any
+	var refs map[string]string
+	var actionErr error
+	if pa, ok := p.(ParamActioner); ok {
+		status, outputs, refs, actionErr = pa.ActionWithParams(ctx, op, r, action, params)
+	} else if actorProv, ok := p.(Actioner); ok {
+		status, outputs, refs, actionErr = actorProv.Action(ctx, op, r, action)
+	} else {
 		_ = s.ops.Transition(ctx, op.UID, domain.OpFailed, 10, "action non supportée")
 		return op, errors.New("action non supportée")
 	}
-	status, outputs, refs, err := actorProv.Action(ctx, op, r, action)
-	if err != nil {
-		_ = s.ops.Transition(ctx, op.UID, domain.OpFailed, 20, err.Error())
-		return op, err
+	if actionErr != nil {
+		_ = s.ops.Transition(ctx, op.UID, domain.OpFailed, 20, actionErr.Error())
+		return op, actionErr
 	}
 	status.ObservedGeneration = r.Generation
 	if status.ProvisioningState == "" {

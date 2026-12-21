@@ -63,6 +63,12 @@ l'ancien déploiement.
 - **Extensibilité** : ajouter un nouveau type de ressource (DB, messaging,
   storage, app…) sans modifier le modèle central, le portail ou le provider
   générique.
+- **Managed System Identity (MSI)** : identité système attachée à une ressource
+  (`managed_identity`), sans secret utilisateur, token court via endpoint
+  d'attestation local, assignable au RBAC et supprimée avec la ressource ;
+  modèle cohérent avec les identités managées des clouds publics.
+- **MiniCloud KeyVault** : coffre natif du control plane (AES-GCM, versions,
+  rotation, reveal audité) comme première verticale de service managé.
 - **Installation générique** : serveur Linux systemd, domaines et IdP
   configurables, premier démarrage guidé, sans référence à un domaine ou une
   organisation particulière.

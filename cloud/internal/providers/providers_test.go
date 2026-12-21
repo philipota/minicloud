@@ -119,6 +119,45 @@ func TestProvidersCatalogSpecsSecretsAndPlan(t *testing.T) {
 			}
 		}
 	}
+	// KeyVault is control-plane native: no runtime container, secrets managed by actions.
+	kvType, err := cat.Get("security", "keyvault")
+	if err != nil || len(kvType.Plans) == 0 {
+		t.Fatalf("keyvault catalog=%+v err=%v", kvType, err)
+	}
+	kvProv, ok := rsvc.Provider("security", "keyvault")
+	if !ok {
+		t.Fatal("keyvault provider missing")
+	}
+	kvUID, _ := domain.NewUID()
+	vault := domain.Resource{UID: kvUID, Name: "main", Provider: "security", Type: "keyvault", TenantUID: "t1", Plan: "standard", Spec: json.RawMessage(`{"tier":"standard"}`)}
+	st, out, refs, err := kvProv.Apply(context.Background(), domain.Operation{UID: "op-kv"}, vault)
+	if err != nil || st.ProvisioningState != domain.ProvisioningSucceeded || out["vaultUri"] == nil {
+		t.Fatalf("keyvault apply=%+v %v err=%v", st, out, err)
+	}
+	pa, ok := kvProv.(resources.ParamActioner)
+	if !ok {
+		t.Fatal("keyvault not param actioner")
+	}
+	vault.Outputs = out
+	vault.SecretRefs = refs
+	st, out2, refs2, err := pa.ActionWithParams(context.Background(), domain.Operation{UID: "op-kv2"}, vault, "put-secret", map[string]any{"name": "db-password", "value": "vault-secret"})
+	if err != nil || st.ProvisioningState != domain.ProvisioningSucceeded || refs2["db-password"] == "" {
+		t.Fatalf("put-secret=%+v refs=%v err=%v", st, refs2, err)
+	}
+	plain, err := sec.Reveal(context.Background(), "t1", refs2["db-password"])
+	if err != nil || string(plain) != "vault-secret" {
+		t.Fatalf("reveal=%q err=%v", plain, err)
+	}
+	vault.SecretRefs = refs2
+	vault.Outputs = out2
+	_, _, refs3, err := pa.ActionWithParams(context.Background(), domain.Operation{UID: "op-kv3"}, vault, "rotate-secret", map[string]any{"name": "db-password", "value": "new-vault-secret"})
+	if err != nil || refs3["db-password"] != refs2["db-password"] {
+		t.Fatalf("rotate refs=%v err=%v", refs3, err)
+	}
+	plain, _ = sec.Reveal(context.Background(), "t1", refs3["db-password"])
+	if string(plain) != "new-vault-secret" {
+		t.Fatalf("after rotate=%q", plain)
+	}
 	if len(rt.specs) == 0 {
 		t.Fatal("runtime not used")
 	}
