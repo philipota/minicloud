@@ -318,6 +318,12 @@ button:disabled {
   text-transform: uppercase;
 }
 
+.avatar-lg {
+  width: 3rem;
+  height: 3rem;
+  font-size: 1rem;
+}
+
 .sidebar-user-name {
   min-width: 0;
   font-size: 0.82rem;

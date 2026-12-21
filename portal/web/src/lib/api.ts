@@ -21,6 +21,7 @@ export interface Service {
   url_internal?: string;
   health_url?: string;
   unit?: string;
+  protected?: boolean;
   tags?: string[];
   version?: number;
   created_at?: string;

@@ -10,6 +10,7 @@
     cancelLabel = "Annuler",
     tone = "primary",
     busy = false,
+    error,
     onconfirm,
     oncancel,
   }: {
@@ -17,6 +18,7 @@
     title: string;
     message: string;
     warning?: string;
+    error?: string;
     confirmLabel?: string;
     cancelLabel?: string;
     tone?: "primary" | "danger";
@@ -55,6 +57,12 @@
           <div class="alert alert-warn">
             <Icon name="alert-triangle" />
             <span>{warning}</span>
+          </div>
+        {/if}
+        {#if error}
+          <div class="alert alert-danger mt-2" role="alert">
+            <Icon name="alert-circle" />
+            <span>{error}</span>
           </div>
         {/if}
       </div>
