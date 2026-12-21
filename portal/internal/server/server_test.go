@@ -685,7 +685,9 @@ func TestArchitecturePageInteractiveDiagram(t *testing.T) {
 		`data-node-id="caddy"`, `data-node-id="portal"`, `data-node-id="portal_agent"`, `data-node-id="storage"`,
 		`data-node-id="quadletman"`, `data-edge-from="portal"`, `data-edge-to="portal_agent"`,
 		`data-edge-from="users"`, `data-edge-to="caddy"`, `data-edge-from="portal"`, `data-edge-to="broker"`,
-		`href="/architecture/archify"`, `Vue Archify`,
+		`href="/architecture/archify"`, `Vue Archify`, `data-archify-view="context"`,
+		`data-archify-view="logical"`, `data-archify-view="deployment"`, `data-archify-view="sso"`,
+		"Contexte", "Blocs logiques", "Flux SSO",
 		"Portail ARP Cloud", "Silo S3", "Caddy", "Authelia", "step-ca", "PostgreSQL 18", "systemd --user",
 		`href="/architecture"`, `data-service-exists="true"`,
 	} {
@@ -718,6 +720,25 @@ func TestArchitecturePageInteractiveDiagram(t *testing.T) {
 	}
 	if !strings.Contains(res.Header.Get("Content-Security-Policy"), "'unsafe-inline'") {
 		t.Fatalf("archify CSP missing inline allowance: %q", res.Header.Get("Content-Security-Policy"))
+	}
+	_ = res.Body.Close()
+
+	for view, marker := range map[string]string{
+		"context":    "contexte et blocs logiques",
+		"logical":    "blocs logiques détaillés",
+		"deployment": "architecture SSO, passkeys et proxys",
+		"sso":        "parcours SSO passkey et proxys",
+	} {
+		res = mustDo(t, c, "GET", p.ts.URL+"/architecture/archify/"+view, nil, nil)
+		viewBody := readAll(t, res)
+		if res.StatusCode != http.StatusOK || !strings.Contains(viewBody, marker) {
+			t.Fatalf("archify view %s status=%d", view, res.StatusCode)
+		}
+		_ = res.Body.Close()
+	}
+	res = mustDo(t, c, "GET", p.ts.URL+"/architecture/archify/unknown", nil, nil)
+	if res.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown archify view = %d", res.StatusCode)
 	}
 	_ = res.Body.Close()
 }

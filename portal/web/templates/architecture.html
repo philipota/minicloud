@@ -70,11 +70,20 @@
   </aside>
 </div>
 
-<section class="archify-section" aria-label="Architecture interactive Archify">
+<section class="archify-section" data-archify-section aria-label="Architecture interactive Archify">
   <div class="section-head">
-    <h2>Vue Archify complète</h2>
-    <small class="muted">Diagramme interactif généré avec Archify : SSO, passkeys, proxys LLDAP/Artemis, flux OIDC et TLS. <a href="/architecture/archify" target="_blank" rel="noopener noreferrer">Ouvrir en plein écran ↗</a></small>
+    <div>
+      <h2>Vue Archify complète</h2>
+      <small class="muted" data-archify-caption>Déploiement détaillé : SSO, passkeys, proxys LLDAP/Artemis, flux OIDC et TLS. Choisissez un niveau d'abstraction.</small>
+    </div>
+    <a href="/architecture/archify/deployment" target="_blank" rel="noopener noreferrer" data-archify-full>Ouvrir en plein écran ↗</a>
   </div>
+  <nav class="archify-levels" aria-label="Niveaux d'abstraction de l'architecture">
+    <button type="button" class="outline secondary small-btn" data-archify-view="context" data-src="/architecture/archify/context" data-caption="Contexte et frontières : acteurs, blocs Edge, Identité & PKI, Applications, Données et Exploitation.">Contexte</button>
+    <button type="button" class="outline secondary small-btn" data-archify-view="logical" data-src="/architecture/archify/logical" data-caption="Blocs logiques détaillés : Edge & TLS, Identité & SSO, Portail & proxys, Applications, Données, Messagerie et Exploitation.">Blocs logiques</button>
+    <button type="button" class="secondary small-btn" data-archify-view="deployment" data-src="/architecture/archify/deployment" data-caption="Déploiement détaillé : SSO, passkeys, proxys LLDAP/Artemis, flux OIDC et TLS, composants et unités." aria-pressed="true">Déploiement détaillé</button>
+    <button type="button" class="outline secondary small-btn" data-archify-view="sso" data-src="/architecture/archify/sso" data-caption="Séquence SSO : connexion passkey (UV = 2 facteurs), session portail OIDC, puis LLDAP UI et console Artemis via les proxys SSO.">Flux SSO &amp; passkeys</button>
+  </nav>
   <iframe class="archify-frame" src="/architecture/archify" title="Architecture interactive Archify" loading="lazy"></iframe>
 </section>
 {{end}}

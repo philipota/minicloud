@@ -1,35 +1,38 @@
 # Architecture Archify du portail
 
-Le portail expose deux vues complémentaires sur `/architecture` :
+Le portail expose sur `/architecture` :
 
 - le schéma SVG natif **vue globale** (interactif, statuts et unités systemd en direct) ;
-- la vue **Archify** complète (`/architecture/archify`), générée avec
+- la vue **Archify** à plusieurs niveaux d'abstraction, générée avec
   [Archify](https://github.com/tt-a1i/archify) v3.4.0 et embarquée dans l'image
-  Go du portail (iframe same-origin + ouverture plein écran).
+  Go du portail (iframe same-origin + sélecteur de niveau + plein écran).
 
-## Source et artefact
+## Niveaux d'architecture
 
-- Source typée : `docs/archify/arp-homelab.architecture.json` (composants,
-  flux, frontières, cartes SSO/passkeys/proxys).
-- Artefact HTML autonome : `portal/web/static/architecture-archify.html`
-  (embarqué via `//go:embed static/*`).
-- Le diagramme couvre : accès navigateurs/passkeys, Caddy, internal-tls,
-  Authelia (OIDC + WebAuthn + forward_auth), LLDAP et son proxy SSO 17171,
-  le portail et ses proxys SSO 17172, PostgreSQL, step-ca, les applications
-  OIDC/headers (Forgejo, Vaultwarden, Sync-in, Gotify, wg-easy, Technitium,
-  Silo), Artemis (MQTT + console SSO JAAS), CrowdSec, secrets machines,
-  quadletman, portal-agent/systemd et sauvegardes.
+| Niveau | Route | Source | Artefact | Contenu |
+|---|---|---|---|---|
+| Contexte | `/architecture/archify/context` | `arp-homelab-context.architecture.json` | `architecture-archify-context.html` | Acteurs et blocs logiques : Edge, Identité & PKI, Applications, Données, Exploitation, hors-site |
+| Blocs logiques | `/architecture/archify/logical` | `arp-homelab-logical.architecture.json` | `architecture-archify-logical.html` | Blocs logiques détaillés : Edge & TLS, Identité & SSO, Annuaire & PKI, Portail & proxys, Applications, Données/S3, Messagerie, Exploitation |
+| Déploiement détaillé | `/architecture/archify/deployment` (et `/architecture/archify`) | `arp-homelab.architecture.json` | `architecture-archify.html` | 23 composants et flux SSO, passkeys, proxys LLDAP/Artemis, OIDC et TLS |
+| Flux SSO & passkeys | `/architecture/archify/sso` | `arp-homelab-sso.sequence.json` | `architecture-archify-sso.html` | Séquence : passkey UV = 2FA, portail OIDC, LLDAP UI 17171, console Artemis 17172 |
 
-## Régénérer l'artefact
+Toutes les sources et artefacts sont versionnés ; les artifacts HTML sont
+embarqués via `//go:embed static/*` et servis avec une CSP dédiée (viewer
+autonome, aucune ressource distante).
+
+## Régénérer les artefacts
 
 Avec Node.js >= 18 et le CLI Archify (skill v3.4.0) :
 
 ```bash
-node archify/bin/archify.mjs validate architecture docs/archify/arp-homelab.architecture.json --quality showcase --json
+node archify/bin/archify.mjs validate architecture docs/archify/arp-homelab-context.architecture.json --quality showcase --json
+node archify/bin/archify.mjs deliver architecture docs/archify/arp-homelab-context.architecture.json portal/web/static/architecture-archify-context.html --quality showcase --json
+node archify/bin/archify.mjs deliver architecture docs/archify/arp-homelab-logical.architecture.json portal/web/static/architecture-archify-logical.html --quality showcase --json
 node archify/bin/archify.mjs deliver architecture docs/archify/arp-homelab.architecture.json portal/web/static/architecture-archify.html --quality showcase --json
+node archify/bin/archify.mjs deliver sequence docs/archify/arp-homelab-sso.sequence.json portal/web/static/architecture-archify-sso.html --quality showcase --json
 ```
 
 `deliver` exécute la validation de schéma/layout, la livraison atomique et le
 contrôle du HTML. `finalize` ajoute le `browser-check` Chrome/Chromium quand un
-navigateur headless est disponible. Le source et l'artefact sont versionnés :
-aucune installation Node n'est requise sur l'hôte pour servir le portail.
+navigateur headless est disponible. Aucune installation Node n'est requise sur
+l'hôte pour servir le portail.

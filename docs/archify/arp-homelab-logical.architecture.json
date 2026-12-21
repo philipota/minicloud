@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "arp-homelab — blocs logiques détaillés",
+    "locale": "en",
+    "output": "portal/web/static/architecture-archify-logical.html",
+    "quality_profile": "showcase",
+    "feedback_links": false
+  },
+  "layout": { "mode": "auto" },
+  "components": [
+    { "id": "users", "type": "external", "label": "Navigateurs", "sublabel": "Passkeys · MFA · SSO" },
+    { "id": "mqtt", "type": "external", "label": "Clients MQTT", "sublabel": "MQTT5 · TLS / WSS" },
+    {
+      "id": "edge",
+      "type": "cloud",
+      "icon": "gateway",
+      "label": "Edge & TLS",
+      "sublabel": "Caddy · internal-tls",
+      "detail": "Caddy termine le TLS public/interne, fait le reverse proxy HTTPS et forward_auth ; internal-tls fournit les certificats step-ca et sert auth.ar-philipot.fr sur homelab-net."
+    },
+    {
+      "id": "sso",
+      "type": "security",
+      "label": "Identité & SSO",
+      "sublabel": "Authelia · passkeys · OIDC",
+      "detail": "Authelia : login passkey/WebAuthn + TOTP, MFA, consentement implicite, OIDC PKCE et forward_auth. Passkeys gérées dans /settings/two-factor-authentication."
+    },
+    {
+      "id": "directory",
+      "type": "backend",
+      "icon": "key",
+      "label": "Annuaire & PKI",
+      "sublabel": "LLDAP · step-ca",
+      "detail": "LLDAP fournit utilisateurs/groupes en LDAPS ; step-ca émet les certificats internes ACME et directs."
+    },
+    {
+      "id": "portal",
+      "type": "backend",
+      "label": "Portail & proxys SSO",
+      "sublabel": "Go SSR/REST · 17171 · 17172",
+      "detail": "Portail OIDC, catalogue lecture seule, métriques/actions et proxys SSO internes : 17171 session admin LLDAP, 17172 login JAAS Hawtio/Artemis."
+    },
+    {
+      "id": "collab",
+      "type": "backend",
+      "label": "Applications collaboration",
+      "sublabel": "Forgejo · Vaultwarden · Sync-in · Gotify",
+      "detail": "Forgejo en en-têtes de confiance ; Vaultwarden, Sync-in et Gotify en OIDC ; wg-easy, Technitium et Silo en OIDC."
+    },
+    {
+      "id": "storage",
+      "type": "database",
+      "label": "Données & S3",
+      "sublabel": "PostgreSQL 18 · Silo S3",
+      "detail": "PostgreSQL TLS (bases dédiées par application) et Silo S3 pour les objets et sauvegardes restic."
+    },
+    {
+      "id": "broker",
+      "type": "messagebus",
+      "label": "Messagerie MQTT5",
+      "sublabel": "Artemis · console SSO",
+      "detail": "Artemis MQTT5/QoS2 TLS/WSS, OIDCLoginModule + comptes locaux ; console Hawtio protégée par proxy SSO 17172."
+    },
+    {
+      "id": "security_ops",
+      "type": "security",
+      "label": "Sécurité & exploitation",
+      "sublabel": "CrowdSec · portal-agent · restic",
+      "detail": "CrowdSec analyse les logs Caddy ; portal-agent expose une allowlist systemd/ métriques ; restic et pg_dumpall sauvegardent."
+    },
+    {
+      "id": "backup",
+      "type": "external",
+      "label": "Sauvegarde hors site",
+      "sublabel": "pCloud · rclone crypt",
+      "detail": "Copie chiffrée des sauvegardes hors du N100."
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "N100 · Podman rootless · homelab-net",
+      "wraps": ["edge", "sso", "directory", "portal", "collab", "storage", "broker", "security_ops"]
+    }
+  ],
+  "connections": [
+    { "id": "web", "from": "users", "to": "edge", "label": "HTTPS · cookie .ar-philipot.fr", "variant": "emphasis" },
+    { "id": "mqtt", "from": "mqtt", "to": "broker", "label": "MQTT5 TLS 8883 / WSS 8884" },
+    { "id": "edge-sso", "from": "edge", "to": "sso", "label": "forward_auth · OIDC", "variant": "security" },
+    { "id": "edge-collab", "from": "edge", "to": "collab", "label": "reverse proxy HTTPS", "variant": "emphasis" },
+    { "id": "edge-portal", "from": "edge", "to": "portal", "label": "reverse proxy portail", "variant": "emphasis" },
+    { "id": "edge-broker", "from": "edge", "to": "broker", "label": "proxy console SSO", "variant": "security" },
+    { "id": "sso-directory", "from": "sso", "to": "directory", "label": "LDAPS 636", "variant": "security" },
+    { "id": "sso-storage", "from": "sso", "to": "storage", "label": "sessions · facteurs TLS", "variant": "security" },
+    { "id": "sso-collab", "from": "sso", "to": "collab", "label": "OIDC · headers SSO", "variant": "security" },
+    { "id": "portal-sso", "from": "portal", "to": "sso", "label": "OIDC PKCE + passkeys", "variant": "security" },
+    { "id": "portal-lldap", "from": "portal", "to": "directory", "label": "proxy SSO LLDAP 17171", "variant": "security" },
+    { "id": "portal-broker", "from": "portal", "to": "broker", "label": "proxy SSO Hawtio 17172", "variant": "security" },
+    { "id": "portal-ops", "from": "portal", "to": "security_ops", "label": "socket agent · logs · métriques", "variant": "emphasis" },
+    { "id": "broker-sso", "from": "broker", "to": "sso", "label": "OIDC JWT MQTT", "variant": "security" },
+    { "id": "collab-sso", "from": "collab", "to": "sso", "label": "OIDC / forward_auth" },
+    { "id": "collab-storage", "from": "collab", "to": "storage", "label": "TLS verify-full · API S3" },
+    { "id": "ops-storage", "from": "security_ops", "to": "storage", "label": "dump · métriques" },
+    { "id": "ops-backup", "from": "security_ops", "to": "backup", "label": "rclone crypt", "variant": "dashed" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Blocs logiques",
+      "items": [
+        "Chaque bloc regroupe des responsabilités, pas des conteneurs : Edge/TLS, Identité/SSO, Applications, Données, Exploitation.",
+        "Le portail est à la fois client OIDC et hôte des proxys SSO LLDAP/Artemis."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Sécurité des flux",
+      "items": [
+        "Les flèches de sécurité montrent OIDC, LDAPS, forward_auth, cookies de session et proxys administrateur.",
+        "Aucun secret n'est exposé au navigateur : les proxys lisent les secrets Podman côté conteneur portal."
+      ]
+    }
+  ]
+}

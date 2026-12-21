@@ -19,10 +19,11 @@ Aucun build frontend, aucun runtime Node/Bun.
   du catalogue n'est exposé.
 - Page `/architecture` : schéma SVG global interactif (accès, edge, identité/PKI,
   applications, données/hôte), zoom/déplacement, sélection d'un composant avec
-  détail de son rôle, de ses URLs et de son état, et vue Archify complète
-  embarquée (`/architecture/archify`) couvrant SSO, passkeys et proxys SSO.
-  Aucune dépendance JS externe à l'exécution ; l'artefact Archify est un HTML
-  autonome généré hors ligne et versionné.
+  détail de son rôle, de ses URLs et de son état, et vue Archify multi-niveaux
+  embarquée (`/architecture/archify` : Contexte, Blocs logiques, Déploiement
+  détaillé, Flux SSO & passkeys) couvrant SSO, passkeys et proxys SSO. Aucune
+  dépendance JS externe à l'exécution ; les artefacts Archify sont des HTML
+  autonomes générés hors ligne et versionnés.
 - Sécurité : OIDC Authorization Code + PKCE S256, state/nonce, cookies de
   session `HttpOnly`/`Secure`/`SameSite`, CSRF, contrôle d'origine, CSP stricte,
   validation JSON, limite de taille, logs d'audit sans secret. Lien

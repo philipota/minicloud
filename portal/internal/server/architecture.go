@@ -330,12 +330,29 @@ func (s *Server) handleArchitecturePage(w http.ResponseWriter, r *http.Request) 
 	s.renderPage(w, http.StatusOK, "architecture.html", data)
 }
 
+var archifyViewFiles = map[string]string{
+	"":            "static/architecture-archify.html",
+	"deployment":  "static/architecture-archify.html",
+	"deploiement": "static/architecture-archify.html",
+	"context":     "static/architecture-archify-context.html",
+	"contexte":    "static/architecture-archify-context.html",
+	"logical":     "static/architecture-archify-logical.html",
+	"logique":     "static/architecture-archify-logical.html",
+	"sso":         "static/architecture-archify-sso.html",
+}
+
 func (s *Server) handleArchifyArchitecture(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.currentSession(r); !ok {
 		s.redirect(w, r, http.StatusSeeOther, "/auth/login")
 		return
 	}
-	raw, err := assets.FS.ReadFile("static/architecture-archify.html")
+	view := r.PathValue("view")
+	file, known := archifyViewFiles[view]
+	if !known {
+		s.renderErrorPage(w, r, http.StatusNotFound, "Niveau d'architecture inconnu", "Ce niveau d'abstraction Archify n'existe pas.")
+		return
+	}
+	raw, err := assets.FS.ReadFile(file)
 	if err != nil {
 		s.renderErrorPage(w, r, http.StatusNotFound, "Vue Archify indisponible", "Le diagramme Archify n'est pas embarqué dans cette image du portail.")
 		return

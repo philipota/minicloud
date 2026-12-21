@@ -84,6 +84,9 @@
 .arch-toolbar button { width: auto; margin: 0; padding: 0.25rem 0.55rem; font-size: 0.8rem; }
 #architecture-svg { display: block; width: 100%; min-width: 1080px; height: auto; min-height: 30rem; cursor: grab; touch-action: none; }
 .archify-section { margin-top: 1.5rem; }
+.archify-levels { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.75rem 0; }
+.archify-levels button { margin: 0; padding: 0.35rem 0.7rem; font-size: 0.82rem; }
+.archify-levels button[aria-pressed="true"] { outline: 2px solid var(--pico-primary); outline-offset: 1px; }
 .archify-frame { display: block; width: 100%; height: 78vh; min-height: 640px; border: 1px solid var(--pico-card-border-color, #334155); border-radius: 12px; background: #0b1220; }
 #architecture-svg:active { cursor: grabbing; }
 .arch-layer rect { fill: rgba(18, 28, 50, 0.55); stroke: rgba(86, 110, 150, 0.25); stroke-width: 1; }

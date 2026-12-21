@@ -307,6 +307,30 @@
     resetView();
   }
 
+  function setupArchifyLevels() {
+    const section = document.querySelector("[data-archify-section]");
+    if (!section) return;
+    const frame = section.querySelector("iframe.archify-frame");
+    const full = section.querySelector("[data-archify-full]");
+    const caption = section.querySelector("[data-archify-caption]");
+    const buttons = Array.from(section.querySelectorAll("[data-archify-view]"));
+    if (!frame || buttons.length === 0) return;
+    const select = (button) => {
+      for (const other of buttons) {
+        const active = other === button;
+        other.setAttribute("aria-pressed", active ? "true" : "false");
+        other.classList.toggle("secondary", active);
+        other.classList.toggle("outline", !active);
+      }
+      frame.src = button.dataset.src;
+      if (full) full.href = button.dataset.src;
+      if (caption && button.dataset.caption) caption.textContent = button.dataset.caption;
+    };
+    for (const button of buttons) {
+      button.addEventListener("click", () => select(button));
+    }
+  }
+
   async function fetchJSON(path) {
     const res = await fetch(path, { credentials: "same-origin", headers: { Accept: "application/json" } });
     if (res.status === 401) {
@@ -327,6 +351,7 @@
     }
 
     setupArchitecture();
+    setupArchifyLevels();
 
     const refreshButton = document.querySelector("[data-status-refresh]");
     if (refreshButton) {

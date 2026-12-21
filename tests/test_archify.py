@@ -44,6 +44,45 @@ class TestArchifyArchitecture(unittest.TestCase):
         self.assertIn("proxy SSO Hawtio", html)
         self.assertIn("data-node-id", html)
 
+    def test_archify_levels_and_sequence_candidates_are_validated_and_embedded(self):
+        levels = {
+            "arp-homelab-context.architecture.json": "architecture-archify-context.html",
+            "arp-homelab-logical.architecture.json": "architecture-archify-logical.html",
+            "arp-homelab-sso.sequence.json": "architecture-archify-sso.html",
+        }
+        for source_name, html_name in levels.items():
+            source = json.loads((REPO / "docs/archify" / source_name).read_text())
+            self.assertEqual(source["schema_version"], 1)
+            html_path = REPO / "portal/web/static" / html_name
+            self.assertTrue(html_path.exists(), html_name)
+            self.assertGreater(html_path.stat().st_size, 500_000)
+            html = html_path.read_text(errors="ignore")
+            self.assertIn("archify-diagram-title", html)
+        context = json.loads((REPO / "docs/archify/arp-homelab-context.architecture.json").read_text())
+        self.assertEqual(context["diagram_type"], "architecture")
+        ids = {c["id"] for c in context["components"]}
+        for expected in ("edge", "identity", "apps", "data", "ops", "pcloud"):
+            self.assertIn(expected, ids)
+        logical = json.loads((REPO / "docs/archify/arp-homelab-logical.architecture.json").read_text())
+        self.assertEqual(logical["diagram_type"], "architecture")
+        logical_ids = {c["id"] for c in logical["components"]}
+        for expected in ("edge", "sso", "directory", "portal", "collab", "storage", "broker", "security_ops"):
+            self.assertIn(expected, logical_ids)
+        sso = json.loads((REPO / "docs/archify/arp-homelab-sso.sequence.json").read_text())
+        self.assertEqual(sso["diagram_type"], "sequence")
+        labels = " ".join(
+            [m["label"] for m in sso["messages"]]
+            + [p.get("label", "") + " " + p.get("sublabel", "") for p in sso["participants"]]
+        ).lower()
+        for needle in ("passkey", "webauthn", "lldap", "hawtio", "jaas", "oidc"):
+            self.assertIn(needle, labels, needle)
+        self.assertIn("arp-homelab — contexte et blocs logiques",
+                      (REPO / "portal/web/static/architecture-archify-context.html").read_text(errors="ignore"))
+        self.assertIn("arp-homelab — blocs logiques détaillés",
+                      (REPO / "portal/web/static/architecture-archify-logical.html").read_text(errors="ignore"))
+        self.assertIn("arp-homelab — parcours SSO passkey et proxys",
+                      (REPO / "portal/web/static/architecture-archify-sso.html").read_text(errors="ignore"))
+
 
 if __name__ == "__main__":
     unittest.main()
