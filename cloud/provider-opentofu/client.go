@@ -1,0 +1,293 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+)
+
+var ErrNotFound = errors.New("not found")
+
+type APIError struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+func (e *APIError) Error() string { return fmt.Sprintf("API %d %s: %s", e.Status, e.Code, e.Message) }
+
+type Client struct {
+	endpoint, token, clientID, clientSecret string
+	http                                    *http.Client
+	mu                                      sync.Mutex
+	cached                                  string
+	expires                                 time.Time
+}
+
+func NewClient(endpoint, token, clientID, clientSecret string) (*Client, error) {
+	endpoint = strings.TrimRight(strings.TrimSpace(endpoint), "/")
+	if endpoint == "" {
+		return nil, errors.New("endpoint requis")
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, errors.New("endpoint invalide")
+	}
+	if token == "" && (clientID == "" || clientSecret == "") {
+		return nil, errors.New("token ou client_id/client_secret requis")
+	}
+	return &Client{endpoint: endpoint, token: token, clientID: clientID, clientSecret: clientSecret, http: &http.Client{Timeout: 30 * time.Second}}, nil
+}
+
+func (c *Client) accessToken(ctx context.Context) (string, error) {
+	if c.token != "" {
+		return c.token, nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.cached != "" && time.Now().Before(c.expires) {
+		return c.cached, nil
+	}
+	body, _ := json.Marshal(map[string]string{"clientId": c.clientID, "clientSecret": c.clientSecret})
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint+"/api/v1/auth/token", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != 200 {
+		return "", errors.New("échange token échoué")
+	}
+	var out struct {
+		AccessToken string `json:"access_token"`
+		ExpiresIn   int    `json:"expires_in"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil || out.AccessToken == "" {
+		return "", errors.New("réponse token invalide")
+	}
+	if out.ExpiresIn <= 0 {
+		out.ExpiresIn = 3600
+	}
+	c.cached = out.AccessToken
+	c.expires = time.Now().Add(time.Duration(out.ExpiresIn-30) * time.Second)
+	return c.cached, nil
+}
+
+func (c *Client) do(ctx context.Context, method, path string, body any, headers map[string]string, out any) (int, http.Header, error) {
+	tok, err := c.accessToken(ctx)
+	if err != nil {
+		return 0, nil, err
+	}
+	var rd io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return 0, nil, err
+		}
+		rd = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.endpoint+path, rd)
+	if err != nil {
+		return 0, nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if resp.StatusCode >= 400 {
+		var env struct {
+			Error struct{ Code, Message string } `json:"error"`
+		}
+		_ = json.Unmarshal(raw, &env)
+		msg := env.Error.Message
+		if msg == "" {
+			msg = http.StatusText(resp.StatusCode)
+		}
+		if resp.StatusCode == 404 {
+			return resp.StatusCode, resp.Header, ErrNotFound
+		}
+		return resp.StatusCode, resp.Header, &APIError{Status: resp.StatusCode, Code: env.Error.Code, Message: msg}
+	}
+	if out != nil && len(raw) > 0 {
+		if err := json.Unmarshal(raw, out); err != nil {
+			return resp.StatusCode, resp.Header, err
+		}
+	}
+	return resp.StatusCode, resp.Header, nil
+}
+
+type Project struct {
+	UID       string `json:"uid"`
+	Name      string `json:"name"`
+	TenantUID string `json:"tenantUid,omitempty"`
+}
+type ResourceGroup struct {
+	UID        string `json:"uid"`
+	Name       string `json:"name"`
+	ProjectUID string `json:"projectUid,omitempty"`
+}
+type Operation struct {
+	UID    string `json:"uid"`
+	Status string `json:"status"`
+	Error  string `json:"error"`
+}
+type Resource struct {
+	UID        string            `json:"uid"`
+	ID         string            `json:"id"`
+	Name       string            `json:"name"`
+	Provider   string            `json:"provider"`
+	Type       string            `json:"type"`
+	Plan       string            `json:"plan"`
+	ETag       string            `json:"etag"`
+	Spec       json.RawMessage   `json:"spec"`
+	Outputs    map[string]any    `json:"outputs"`
+	SecretRefs map[string]string `json:"secretRefs"`
+	Status     struct {
+		ProvisioningState string `json:"provisioningState"`
+		Health            string `json:"health"`
+	} `json:"status"`
+}
+type RoleAssignment struct {
+	UID          string `json:"uid"`
+	PrincipalUID string `json:"principalUid"`
+	Role         string `json:"role"`
+	ScopeType    string `json:"scopeType"`
+	ScopeUID     string `json:"scopeUid"`
+	TenantUID    string `json:"tenantUid,omitempty"`
+}
+type ServicePrincipal struct {
+	UID  string `json:"uid"`
+	Name string `json:"name"`
+}
+type ServicePrincipalCreated struct {
+	UID          string `json:"uid"`
+	Name         string `json:"name"`
+	ClientID     string `json:"clientId"`
+	ClientSecret string `json:"clientSecret"`
+}
+
+func (c *Client) CreateProject(ctx context.Context, tenant, name string) (Project, error) {
+	var out Project
+	_, _, err := c.do(ctx, http.MethodPost, "/api/v1/tenants/"+url.PathEscape(tenant)+"/projects", map[string]string{"name": name}, nil, &out)
+	return out, err
+}
+func (c *Client) ListProjects(ctx context.Context, tenant string) ([]Project, error) {
+	var out struct {
+		Items []Project `json:"items"`
+	}
+	_, _, err := c.do(ctx, http.MethodGet, "/api/v1/tenants/"+url.PathEscape(tenant)+"/projects", nil, nil, &out)
+	return out.Items, err
+}
+func (c *Client) DeleteProject(ctx context.Context, tenant, ref string) error {
+	_, _, err := c.do(ctx, http.MethodDelete, "/api/v1/tenants/"+url.PathEscape(tenant)+"/projects/"+url.PathEscape(ref), nil, nil, nil)
+	return err
+}
+func (c *Client) CreateResourceGroup(ctx context.Context, tenant, project, name string) (ResourceGroup, error) {
+	var out ResourceGroup
+	_, _, err := c.do(ctx, http.MethodPost, "/api/v1/tenants/"+url.PathEscape(tenant)+"/projects/"+url.PathEscape(project)+"/resourceGroups", map[string]string{"name": name}, nil, &out)
+	return out, err
+}
+func (c *Client) ListResourceGroups(ctx context.Context, tenant, project string) ([]ResourceGroup, error) {
+	var out struct {
+		Items []ResourceGroup `json:"items"`
+	}
+	_, _, err := c.do(ctx, http.MethodGet, "/api/v1/tenants/"+url.PathEscape(tenant)+"/projects/"+url.PathEscape(project)+"/resourceGroups", nil, nil, &out)
+	return out.Items, err
+}
+func (c *Client) DeleteResourceGroup(ctx context.Context, tenant, project, ref string) error {
+	_, _, err := c.do(ctx, http.MethodDelete, "/api/v1/tenants/"+url.PathEscape(tenant)+"/projects/"+url.PathEscape(project)+"/resourceGroups/"+url.PathEscape(ref), nil, nil, nil)
+	return err
+}
+
+func resourcePath(tenant, project, group, provider, typ, name string) string {
+	return "/api/v1/tenants/" + url.PathEscape(tenant) + "/projects/" + url.PathEscape(project) + "/resourceGroups/" + url.PathEscape(group) + "/providers/" + url.PathEscape(provider) + "/" + url.PathEscape(typ) + "/" + url.PathEscape(name)
+}
+func (c *Client) PutResource(ctx context.Context, tenant, project, group, provider, typ, name string, payload map[string]any, etag string, replace bool) (Resource, Operation, error) {
+	path := resourcePath(tenant, project, group, provider, typ, name)
+	if replace {
+		path += "?replace=true"
+	}
+	headers := map[string]string{}
+	if etag != "" {
+		headers["If-Match"] = `"` + strings.Trim(etag, `"`) + `"`
+	}
+	var out struct {
+		Resource  Resource  `json:"resource"`
+		Operation Operation `json:"operation"`
+	}
+	_, _, err := c.do(ctx, http.MethodPut, path, payload, headers, &out)
+	return out.Resource, out.Operation, err
+}
+func (c *Client) GetResource(ctx context.Context, tenant, project, group, provider, typ, name string) (Resource, error) {
+	var out Resource
+	_, _, err := c.do(ctx, http.MethodGet, resourcePath(tenant, project, group, provider, typ, name), nil, nil, &out)
+	return out, err
+}
+func (c *Client) DeleteResource(ctx context.Context, tenant, project, group, provider, typ, name, etag string) (Operation, error) {
+	headers := map[string]string{}
+	if etag != "" {
+		headers["If-Match"] = `"` + strings.Trim(etag, `"`) + `"`
+	}
+	var out Operation
+	_, _, err := c.do(ctx, http.MethodDelete, resourcePath(tenant, project, group, provider, typ, name), nil, headers, &out)
+	return out, err
+}
+func (c *Client) RunOperation(ctx context.Context, uid string) (Operation, error) {
+	var out Operation
+	_, _, err := c.do(ctx, http.MethodPost, "/api/v1/operations/"+url.PathEscape(uid)+"/run", nil, nil, &out)
+	return out, err
+}
+func (c *Client) CreateRoleAssignment(ctx context.Context, tenant, principalUID, role, scopeType, scopeUID string) (RoleAssignment, error) {
+	var out RoleAssignment
+	_, _, err := c.do(ctx, http.MethodPost, "/api/v1/tenants/"+url.PathEscape(tenant)+"/roleAssignments", map[string]string{"principalUid": principalUID, "role": role, "scopeType": scopeType, "scopeUid": scopeUID}, nil, &out)
+	return out, err
+}
+func (c *Client) ListRoleAssignments(ctx context.Context, tenant string) ([]RoleAssignment, error) {
+	var out struct {
+		Items []RoleAssignment `json:"items"`
+	}
+	_, _, err := c.do(ctx, http.MethodGet, "/api/v1/tenants/"+url.PathEscape(tenant)+"/roleAssignments", nil, nil, &out)
+	return out.Items, err
+}
+func (c *Client) DeleteRoleAssignment(ctx context.Context, tenant, uid string) error {
+	_, _, err := c.do(ctx, http.MethodDelete, "/api/v1/tenants/"+url.PathEscape(tenant)+"/roleAssignments/"+url.PathEscape(uid), nil, nil, nil)
+	return err
+}
+func (c *Client) CreateServicePrincipal(ctx context.Context, tenant, name string) (ServicePrincipalCreated, error) {
+	var out ServicePrincipalCreated
+	_, _, err := c.do(ctx, http.MethodPost, "/api/v1/tenants/"+url.PathEscape(tenant)+"/servicePrincipals", map[string]string{"name": name}, nil, &out)
+	if err == nil && out.UID == "" {
+		out.UID = out.ClientID
+	}
+	return out, err
+}
+func (c *Client) ListServicePrincipals(ctx context.Context, tenant string) ([]ServicePrincipal, error) {
+	var out struct {
+		Items []ServicePrincipal `json:"items"`
+	}
+	_, _, err := c.do(ctx, http.MethodGet, "/api/v1/tenants/"+url.PathEscape(tenant)+"/servicePrincipals", nil, nil, &out)
+	return out.Items, err
+}
+func (c *Client) DeleteServicePrincipal(ctx context.Context, tenant, uid string) error {
+	_, _, err := c.do(ctx, http.MethodDelete, "/api/v1/tenants/"+url.PathEscape(tenant)+"/servicePrincipals/"+url.PathEscape(uid), nil, nil, nil)
+	return err
+}

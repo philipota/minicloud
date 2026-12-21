@@ -17,8 +17,11 @@ et bootstrap local.
 - Runtime Unix/OCI (`crun`/`runc`), unités systemd persistantes, bundles OCI et
   providers réels `db/postgresql`, `db/redis`, `messaging/mqtt`, `storage/s3`
   sont câblés dans le control plane.
-- Portail SvelteKit, ingress/TLS, actions avancées, provider OpenTofu et
-  sauvegardes sont les plans suivants.
+- Provider OpenTofu (`cloud/provider-opentofu`) : ressources `minicloud_project`,
+  `minicloud_resource_group`, `minicloud_resource` (générique), `minicloud_role_assignment`
+  et `minicloud_service_principal`, authentification token ou service principal.
+- Portail SvelteKit, sauvegardes et actions avancées (backup/restore) sont les
+  prochains chantiers.
 
 ## Développement
 

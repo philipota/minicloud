@@ -37,6 +37,13 @@ else
   echo "go absent : tests portail ignorés localement"
 fi
 
+echo "== tests cloud OpenTofu provider =="
+if command -v go >/dev/null 2>&1 && [ -f cloud/provider-opentofu/go.mod ]; then
+  (cd cloud/provider-opentofu && go test ./...)
+else
+  echo "go/provider absent : tests provider ignorés localement"
+fi
+
 echo "== tests cloud Go =="
 if command -v go >/dev/null 2>&1 && [ -f cloud/go.mod ]; then
   (cd cloud && go test ./...)
