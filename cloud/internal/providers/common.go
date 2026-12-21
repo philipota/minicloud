@@ -1,0 +1,137 @@
+package providers
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+
+	"github.com/philipota/arp-homelab/cloud/internal/catalog"
+	"github.com/philipota/arp-homelab/cloud/internal/domain"
+	"github.com/philipota/arp-homelab/cloud/internal/resources"
+	cloudruntime "github.com/philipota/arp-homelab/cloud/internal/runtime"
+	"github.com/philipota/arp-homelab/cloud/internal/secrets"
+)
+
+type simpleProvider struct {
+	rt             cloudruntime.Runtime
+	sec            *secrets.Service
+	typ            catalog.ResourceType
+	image          string
+	command        []string
+	args           []string
+	port           cloudruntime.Port
+	volume         cloudruntime.Volume
+	env            func(r domain.Resource) map[string]string
+	extra          func(r domain.Resource) map[string]any
+	secretEnvNames map[string]string
+	plans          []catalog.Plan
+}
+
+func password() (string, error) {
+	buf := make([]byte, 24)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
+func (p *simpleProvider) plan(name string) (catalog.Plan, bool) {
+	for _, pl := range p.plans {
+		if pl.Name == name {
+			return pl, true
+		}
+	}
+	return catalog.Plan{}, false
+}
+
+func (p *simpleProvider) resolveSecret(ctx context.Context, r domain.Resource, name string) (ref, value string, err error) {
+	if existing := r.SecretRefs[name]; existing != "" {
+		plain, err := p.sec.Reveal(ctx, r.TenantUID, existing)
+		if err != nil {
+			return "", "", err
+		}
+		return existing, string(plain), nil
+	}
+	ref = "secret://" + r.UID + "/" + name
+	val, err := password()
+	if err != nil {
+		return "", "", err
+	}
+	if _, err := p.sec.Put(ctx, r.TenantUID, r.UID, ref, []byte(val)); err != nil {
+		if err == nil {
+			return ref, val, nil
+		}
+		// concurrent create: reveal existing
+		if plain, rerr := p.sec.Reveal(ctx, r.TenantUID, ref); rerr == nil {
+			return ref, string(plain), nil
+		}
+		return "", "", err
+	}
+	return ref, val, nil
+}
+
+func (p *simpleProvider) PlanUpdate(current, desired domain.Resource) (resources.UpdateDecision, error) {
+	var cur, des map[string]any
+	_ = json.Unmarshal(current.Spec, &cur)
+	_ = json.Unmarshal(desired.Spec, &des)
+	if jsonDiff(cur["version"], des["version"]) || jsonDiff(cur["storageGb"], des["storageGb"]) {
+		return resources.UpdateDecision{Replace: true, Reason: "version or storage change"}, nil
+	}
+	if current.Plan != desired.Plan {
+		return resources.UpdateDecision{InPlace: true, Restart: true, Reason: "plan change"}, nil
+	}
+	return resources.UpdateDecision{InPlace: true}, nil
+}
+func jsonDiff(a, b any) bool {
+	x, _ := json.Marshal(a)
+	y, _ := json.Marshal(b)
+	return string(x) != string(y)
+}
+
+func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domain.Resource) (domain.ResourceStatus, map[string]any, map[string]string, error) {
+	plan, ok := p.plan(r.Plan)
+	if !ok {
+		return domain.ResourceStatus{}, nil, nil, fmt.Errorf("plan inconnu: %s", r.Plan)
+	}
+	secretEnv := map[string]string{}
+	refs := map[string]string{}
+	for secretName, envName := range p.secretEnvNames {
+		ref, val, err := p.resolveSecret(ctx, r, secretName)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		refs[secretName] = ref
+		secretEnv[envName] = val
+	}
+	env := map[string]string{}
+	if p.env != nil {
+		for k, v := range p.env(r) {
+			env[k] = v
+		}
+	}
+	portSpec := p.port
+	portSpec.Name = p.port.Name
+	spec := cloudruntime.ServiceSpec{ResourceUID: r.UID, Name: r.Name, Image: p.image, Command: p.command, Args: p.args, Env: env, SecretEnv: secretEnv, Ports: []cloudruntime.Port{portSpec}, Volumes: []cloudruntime.Volume{p.volume}, CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB}
+	obs, err := p.rt.Ensure(ctx, spec)
+	if err != nil {
+		return domain.ResourceStatus{}, nil, nil, err
+	}
+	outputs := map[string]any{"host": "127.0.0.1", "port": obs.HostPorts[p.port.Name]}
+	if p.extra != nil {
+		for k, v := range p.extra(r) {
+			outputs[k] = v
+		}
+	}
+	status := domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy", Usage: map[string]float64{"cpuMillicores": float64(plan.CPUMillicores), "memoryMb": float64(plan.MemoryMB), "storageGb": float64(plan.StorageGB)}}
+	return status, outputs, refs, nil
+}
+
+func schema(props map[string]any) json.RawMessage {
+	if props == nil {
+		props = map[string]any{}
+	}
+	raw, _ := json.Marshal(map[string]any{"type": "object", "additionalProperties": false, "properties": props})
+	return raw
+}

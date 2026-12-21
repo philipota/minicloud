@@ -1,0 +1,112 @@
+package providers
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"testing"
+
+	"github.com/philipota/arp-homelab/cloud/internal/audit"
+	"github.com/philipota/arp-homelab/cloud/internal/catalog"
+	"github.com/philipota/arp-homelab/cloud/internal/domain"
+	"github.com/philipota/arp-homelab/cloud/internal/operations"
+	"github.com/philipota/arp-homelab/cloud/internal/quota"
+	"github.com/philipota/arp-homelab/cloud/internal/resources"
+	cloudruntime "github.com/philipota/arp-homelab/cloud/internal/runtime"
+	"github.com/philipota/arp-homelab/cloud/internal/secrets"
+	"github.com/philipota/arp-homelab/cloud/internal/store"
+)
+
+type fakeRuntime struct{ specs []cloudruntime.ServiceSpec }
+
+func (f *fakeRuntime) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (cloudruntime.ObservedState, error) {
+	f.specs = append(f.specs, spec)
+	ports := map[string]int{}
+	for i, p := range spec.Ports {
+		ports[p.Name] = 16000 + i
+	}
+	return cloudruntime.ObservedState{Running: true, HostPorts: ports}, nil
+}
+func (f *fakeRuntime) Observe(ctx context.Context, uid string) (cloudruntime.ObservedState, error) {
+	return cloudruntime.ObservedState{}, nil
+}
+func (f *fakeRuntime) Delete(ctx context.Context, uid string) error                  { return nil }
+func (f *fakeRuntime) Logs(ctx context.Context, uid string, n int) ([]string, error) { return nil, nil }
+
+func setup(t *testing.T) (*catalog.Registry, *resources.Service, *secrets.Service, *fakeRuntime, *store.Store) {
+	t.Helper()
+	dir := t.TempDir()
+	st, err := store.Open("file:" + filepath.Join(dir, "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	ctx := context.Background()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	key, _ := secrets.LoadOrCreateKey(filepath.Join(dir, "k.key"))
+	sec, _ := secrets.NewService(st, key)
+	rt := &fakeRuntime{}
+	cat := catalog.NewRegistry()
+	rsvc := resources.NewService(st, cat, operations.NewManager(st, audit.NewLogger(st)), audit.NewLogger(st), quota.NewService(st))
+	if err := RegisterAll(cat, rsvc, rt, sec); err != nil {
+		t.Fatal(err)
+	}
+	tu, _ := domain.NewUID()
+	pu, _ := domain.NewUID()
+	gu, _ := domain.NewUID()
+	_ = st.CreateTenant(ctx, domain.Tenant{UID: tu, Name: "acme"})
+	_ = st.CreateProject(ctx, domain.Project{UID: pu, TenantUID: tu, Name: "prod"})
+	_ = st.CreateResourceGroup(ctx, domain.ResourceGroup{UID: gu, ProjectUID: pu, Name: "data"})
+	return cat, rsvc, sec, rt, st
+}
+
+func TestProvidersCatalogSpecsSecretsAndPlan(t *testing.T) {
+	cat, rsvc, sec, rt, _ := setup(t)
+	for _, k := range [][2]string{{"db", "postgresql"}, {"db", "redis"}, {"messaging", "mqtt"}, {"storage", "s3"}} {
+		rtType, err := cat.Get(k[0], k[1])
+		if err != nil {
+			t.Fatalf("catalog %v: %v", k, err)
+		}
+		if len(rtType.Plans) == 0 || len(rtType.SecretNames) == 0 {
+			t.Fatalf("metadata incomplete %+v", rtType)
+		}
+		uid, _ := domain.NewUID()
+		r := domain.Resource{UID: uid, Name: "demo", Provider: rtType.Provider, Type: rtType.Kind, TenantUID: "t1", Plan: rtType.Plans[0].Name, Spec: json.RawMessage(`{"storageGb":10}`)}
+		prov, ok := rsvc.Provider(r.Provider, r.Type)
+		if !ok {
+			t.Fatalf("provider missing %v", k)
+		}
+		status, outputs, refs, err := prov.Apply(context.Background(), domain.Operation{UID: "op"}, r)
+		if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded || len(refs) == 0 || outputs["port"] == nil {
+			t.Fatalf("apply %v status=%+v outputs=%v refs=%v err=%v", k, status, outputs, refs, err)
+		}
+		firstSecret, _ := sec.Reveal(context.Background(), r.TenantUID, refs[rtType.SecretNames[0]])
+		// reuse existing refs
+		r.SecretRefs = refs
+		_, _, refs2, err := prov.Apply(context.Background(), domain.Operation{UID: "op2"}, r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		secondSecret, _ := sec.Reveal(context.Background(), r.TenantUID, refs2[rtType.SecretNames[0]])
+		if string(firstSecret) != string(secondSecret) {
+			t.Fatal("secret regenerated on re-apply")
+		}
+		des := r
+		des.Plan = rtType.Plans[len(rtType.Plans)-1].Name
+		dec, _ := prov.PlanUpdate(r, des)
+		if !dec.Restart && !dec.Replace && !dec.InPlace {
+			t.Fatalf("empty plan decision %+v", dec)
+		}
+		des.Spec = json.RawMessage(`{"storageGb":99,"version":"99"}`)
+		des.Plan = r.Plan
+		dec, _ = prov.PlanUpdate(r, des)
+		if !dec.Replace {
+			t.Fatalf("storage change should require replace: %+v", dec)
+		}
+	}
+	if len(rt.specs) == 0 {
+		t.Fatal("runtime not used")
+	}
+}
