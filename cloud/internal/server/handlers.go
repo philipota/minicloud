@@ -17,15 +17,12 @@ import (
 )
 
 func (s *Server) handleAuthToken(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		ClientID, ClientSecret string `json:"clientId"`
-	}
-	// tolerant decode for client_secret
 	var raw map[string]string
 	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
 		writeErr(w, 400, "invalid_json", "JSON invalide", nil)
 		return
 	}
+	req := struct{ ClientID, ClientSecret string }{}
 	req.ClientID = raw["clientId"]
 	if req.ClientID == "" {
 		req.ClientID = raw["client_id"]
@@ -400,14 +397,12 @@ func (s *Server) handleRoleAssignCreate(w http.ResponseWriter, r *http.Request) 
 	if s.forbid(w, p, rbac.ActionRBACManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
 		return
 	}
-	var req struct {
-		PrincipalUID, Role, ScopeType, ScopeUID string `json:"principalUid"`
-	}
 	var raw map[string]string
 	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
 		writeErr(w, 400, "invalid_json", "JSON invalide", nil)
 		return
 	}
+	req := struct{ PrincipalUID, Role, ScopeType, ScopeUID string }{}
 	req.PrincipalUID = raw["principalUid"]
 	if req.PrincipalUID == "" {
 		req.PrincipalUID = raw["principal_uid"]

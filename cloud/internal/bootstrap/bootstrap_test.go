@@ -44,7 +44,10 @@ func TestBootstrapAndFirstRunSetup(t *testing.T) {
 	if resp.StatusCode != 201 {
 		t.Fatalf("setup=%d", resp.StatusCode)
 	}
-	resp2, _ := http.Post(ts.URL+"/api/v1/setup", "application/json", strings.NewReader(string(payload)))
+	resp2, err := http.Post(ts.URL+"/api/v1/setup", "application/json", strings.NewReader(string(payload)))
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer resp2.Body.Close()
 	if resp2.StatusCode == 201 {
 		t.Fatal("setup replay allowed")

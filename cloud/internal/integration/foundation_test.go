@@ -59,7 +59,10 @@ func TestFoundationEndToEnd(t *testing.T) {
 		t.Fatalf("project=%d %v", status, proj)
 	}
 	status, openapi := func() (int, map[string]any) {
-		res, _ := http.Get(ts.URL + "/api/v1/openapi.json")
+		res, err := http.Get(ts.URL + "/api/v1/openapi.json")
+		if err != nil {
+			t.Fatal(err)
+		}
 		defer res.Body.Close()
 		var m map[string]any
 		_ = json.NewDecoder(res.Body).Decode(&m)

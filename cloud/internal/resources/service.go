@@ -42,6 +42,11 @@ func (s *Service) RegisterProvider(provider, kind string, p Provider) {
 	s.providers[provider+"/"+kind] = p
 }
 
+func (s *Service) Provider(provider, kind string) (Provider, bool) {
+	p, ok := s.providers[provider+"/"+kind]
+	return p, ok
+}
+
 func (s *Service) checkLocks(ctx context.Context, r domain.Resource, write bool) error {
 	for _, scope := range [][2]string{{string(domain.ScopeResource), r.UID}, {string(domain.ScopeResourceGroup), r.GroupUID}} {
 		locks, err := s.store.ListLocksFor(ctx, scope[0], scope[1])
