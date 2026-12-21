@@ -245,3 +245,38 @@ func (s *Service) Apply(ctx context.Context, section Section, raw json.RawMessag
 	_ = strings.TrimSpace
 	return out, nil
 }
+
+// ResolveSecret returns the plaintext value of a write-only setting field for
+// server-side consumers (e.g. OIDC client credentials). It never appears in Get/Plan.
+func (s *Service) ResolveSecret(ctx context.Context, section Section, field string) (string, error) {
+	def, ok := Find(section)
+	if !ok {
+		return "", ErrUnknownSection
+	}
+	if !def.SecretFields[field] {
+		return "", errors.New("champ non secret")
+	}
+	raw, err := s.store.GetSetting(ctx, string(section))
+	if errors.Is(err, store.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	val, err := decodeMap(raw.Value)
+	if err != nil {
+		return "", err
+	}
+	ref, _ := val[field].(string)
+	if ref == "" {
+		return "", nil
+	}
+	if s.secrets == nil {
+		return "", errors.New("service secrets indisponible")
+	}
+	plain, err := s.secrets.Reveal(ctx, "", ref)
+	if err != nil {
+		return "", err
+	}
+	return string(plain), nil
+}

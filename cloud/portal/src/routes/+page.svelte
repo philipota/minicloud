@@ -3,6 +3,8 @@
 
   type View = "overview" | "shell" | "catalog" | "settings" | "identity" | "activity";
   let bearer = $state("");
+  let csrf = $state("");
+  let loginNote = $state("");
   let clientId = $state("");
   let clientSecret = $state("");
   let loginError = $state("");
@@ -42,6 +44,8 @@
   async function api(path: string, init: RequestInit = {}) {
     const headers = new Headers(init.headers || {});
     if (bearer) headers.set("Authorization", `Bearer ${bearer}`);
+    const method = (init.method || "GET").toUpperCase();
+    if (csrf && method !== "GET" && method !== "HEAD") headers.set("X-CSRF-Token", csrf);
     if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
     const response = await fetch(path, { ...init, headers });
     if (response.status === 401) { logout(); throw new Error("Session expirée"); }
@@ -66,14 +70,22 @@
     finally { busy = false; }
   }
 
-  function logout() {
-    bearer = ""; me = null; sessionStorage.removeItem("minicloud_token"); view = "overview";
+  async function logout() {
+    if (!bearer && csrf) {
+      try { await fetch("/auth/logout", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ csrf }).toString() }); } catch { /* ignore */ }
+    }
+    bearer = ""; csrf = ""; me = null; sessionStorage.removeItem("minicloud_token"); view = "overview";
   }
 
   async function refreshAll() {
     loading = true; error = "";
     try {
-      me = await api("/api/v1/me");
+      const meHeaders: Record<string, string> = {};
+      if (bearer) meHeaders.Authorization = `Bearer ${bearer}`;
+      const meResponse = await fetch("/api/v1/me", { headers: meHeaders });
+      if (!meResponse.ok) { if (bearer) { bearer = ""; sessionStorage.removeItem("minicloud_token"); } throw new Error("authentification requise"); }
+      me = await meResponse.json();
+      csrf = me.csrfToken || "";
       const tenants = await api("/api/v1/tenants");
       tenant = (tenants.items || []).find((t: any) => t.uid === me.tenantUid) || tenants.items?.[0] || null;
       if (!tenant) throw new Error("Aucun tenant disponible");
@@ -199,14 +211,16 @@
 
   onMount(() => {
     bearer = sessionStorage.getItem("minicloud_token") || "";
-    if (bearer) void refreshAll(); else loading = false;
+    if (new URLSearchParams(window.location.search).get("auth") === "unconfigured") loginNote = "OIDC n'est pas encore configuré via l'API/les réglages. Utilisez un service principal ou Configurez la section identity.";
+    if (bearer) { void refreshAll(); return; }
+    fetch("/api/v1/me").then(async (res) => { if (res.ok) { await refreshAll(); } else { loading = false; } }).catch(() => { loading = false; });
   });
   $effect(() => {
     if (project) void loadProject().catch((e: any) => { error = e.message; });
   });
 </script>
 
-{#if !bearer}
+{#if !bearer && !me}
   <main class="login-shell">
     <section class="login-card grid">
       <div class="brand"><span class="brand-dot">MC</span><span>Mini Cloud</span></div>
@@ -215,7 +229,10 @@
         <h1>Connexion administrateur</h1>
         <p class="muted small">Connectez-vous avec un service principal <span class="mono">owner</span> issu du bootstrap ou créé par l'API.</p>
       </div>
+      {#if loginNote}<div class="alert">{loginNote}</div>{/if}
       {#if loginError}<div class="alert alert-error">{loginError}</div>{/if}
+      <a class="btn btn-primary" href="/auth/login">Se connecter avec OIDC</a>
+      <div class="muted small" style="text-align:center">— ou service principal —</div>
       <div class="field"><label for="cid">Client ID</label><input id="cid" class="input mono" bind:value={clientId} placeholder="0193f4c2-..." autocomplete="username" /></div>
       <div class="field"><label for="csec">Client secret</label><input id="csec" class="input mono" type="password" bind:value={clientSecret} autocomplete="current-password" /></div>
       <button class="btn btn-primary" onclick={login} disabled={busy || !clientId || !clientSecret}>{busy ? "Connexion…" : "Se connecter"}</button>
@@ -236,7 +253,7 @@
       <div class="panel small" style="margin-top:auto">
         <div class="mono" style="overflow-wrap:anywhere">{me?.name || me?.email || me?.uid || "administrateur"}</div>
         <div class="muted">{tenant?.name || "…"} · owner</div>
-        <button class="btn btn-sm" style="margin-top:.6rem" onclick={logout}>Déconnexion</button>
+        <button class="btn btn-sm" style="margin-top:.6rem" onclick={() => logout()}>Déconnexion</button>
       </div>
     </aside>
     <main class="main">

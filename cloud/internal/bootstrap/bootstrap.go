@@ -139,5 +139,5 @@ func OpenServer(ctx context.Context, stateDir string) (*server.Server, error) {
 		return nil, fmt.Errorf("providers: %w", err)
 	}
 	tokSvc := auth.NewTokenService(st)
-	return server.New(server.Config{ListenAddr: cfg.ListenAddr, StateDir: stateDir, PublicURL: cfg.PublicURL}, server.Deps{Store: st, Settings: setSvc, Secrets: secSvc, Audit: al, Auth: &auth.Chain{Tokens: tokSvc}, Tokens: tokSvc, Catalog: cat, Quota: q, Ops: ops, Resources: rsvc, SetupToken: strings.TrimSpace(string(tokenRaw))})
+	return server.New(server.Config{ListenAddr: cfg.ListenAddr, StateDir: stateDir, PublicURL: cfg.PublicURL, CAFile: os.Getenv("MINICLOUD_CA_FILE")}, server.Deps{Store: st, Settings: setSvc, Secrets: secSvc, Audit: al, Auth: &auth.Chain{Tokens: tokSvc}, Tokens: tokSvc, Catalog: cat, Quota: q, Ops: ops, Resources: rsvc, SetupToken: strings.TrimSpace(string(tokenRaw))})
 }

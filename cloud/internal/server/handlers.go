@@ -91,7 +91,14 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.principal(r)
-	writeJSON(w, 200, p)
+	out := struct {
+		auth.Principal
+		CSRFToken string `json:"csrfToken,omitempty"`
+	}{Principal: p}
+	if sess, ok := r.Context().Value(webSessionKey).(*auth.WebSession); ok {
+		out.CSRFToken = sess.CSRFToken
+	}
+	writeJSON(w, 200, out)
 }
 func (s *Server) handleSettingsList(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.principal(r)

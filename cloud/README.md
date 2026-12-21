@@ -20,8 +20,16 @@ et bootstrap local.
 - Provider OpenTofu (`cloud/provider-opentofu`) : ressources `minicloud_project`,
   `minicloud_resource_group`, `minicloud_resource` (générique), `minicloud_role_assignment`
   et `minicloud_service_principal`, authentification token ou service principal.
-- Portail SvelteKit, sauvegardes et actions avancées (backup/restore) sont les
-  prochains chantiers.
+- **Portail SvelteKit** embarqué (`cloud/portal`) : console cloud, ressources,
+  marketplace, réglages, RBAC, audit, actions et connexion service principal ou
+  **OIDC navigateur** (`/auth/login`, `/auth/callback`, session HttpOnly,
+  CSRF sur les mutations, `/auth/logout`). L'OIDC se configure via
+  `PUT /api/v1/settings/identity` (`issuer`, `clientId`, `clientSecret`).
+- **Sauvegardes/restauration** : `cloudctl backup` / `cloudctl restore` (archive
+  age chiffrée, restauration complète ou sélective) et actions provider
+  `backup`/`restore`.
+- Prochains chantiers : captures/E2E visuels du portail, tests d'acceptance
+  OpenTofu réels, industrialisation continue.
 
 ## Développement
 

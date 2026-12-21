@@ -35,6 +35,10 @@ func (f *fakeRuntime) Observe(ctx context.Context, uid string) (cloudruntime.Obs
 }
 func (f *fakeRuntime) Delete(ctx context.Context, uid string) error                  { return nil }
 func (f *fakeRuntime) Logs(ctx context.Context, uid string, n int) ([]string, error) { return nil, nil }
+func (f *fakeRuntime) Backup(ctx context.Context, uid string) (string, error) {
+	return "/backups/" + uid + ".tar.gz", nil
+}
+func (f *fakeRuntime) Restore(ctx context.Context, uid string) error { return nil }
 
 func setup(t *testing.T) (*catalog.Registry, *resources.Service, *secrets.Service, *fakeRuntime, *store.Store) {
 	t.Helper()

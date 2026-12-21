@@ -2,11 +2,14 @@ package server
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/philipota/arp-homelab/cloud/internal/audit"
 	"github.com/philipota/arp-homelab/cloud/internal/auth"
@@ -25,6 +28,7 @@ type Config struct {
 	ListenAddr string
 	StateDir   string
 	PublicURL  string
+	CAFile     string
 }
 type Deps struct {
 	Store      *store.Store
@@ -44,13 +48,18 @@ type Server struct {
 	deps        Deps
 	mux         *http.ServeMux
 	initialized bool
+	webSessions *auth.SessionStore
+	oidcMu      sync.Mutex
+	oidcMgr     *auth.OIDCManager
+	oidcKey     string
 }
 type ctxKey string
 
 const principalKey ctxKey = "principal"
+const webSessionKey ctxKey = "webSession"
 
 func New(cfg Config, deps Deps) (*Server, error) {
-	s := &Server{cfg: cfg, deps: deps, mux: http.NewServeMux()}
+	s := &Server{cfg: cfg, deps: deps, mux: http.NewServeMux(), webSessions: auth.NewSessionStore(12 * time.Hour)}
 	s.routes()
 	return s, nil
 }
@@ -95,16 +104,27 @@ func (s *Server) principal(r *http.Request) (auth.Principal, bool) {
 }
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if s.deps.Auth == nil {
-			writeErr(w, 401, "unauthenticated", "authentification requise", nil)
-			return
+		if strings.HasPrefix(strings.ToLower(r.Header.Get("Authorization")), "bearer ") && s.deps.Auth != nil {
+			if p, err := s.deps.Auth.Authenticate(r.Context(), r); err == nil {
+				next(w, r.WithContext(context.WithValue(r.Context(), principalKey, p)))
+				return
+			}
 		}
-		p, err := s.deps.Auth.Authenticate(r.Context(), r)
-		if err != nil {
-			writeErr(w, 401, "unauthenticated", "authentification requise", nil)
-			return
+		if cookie, err := r.Cookie("minicloud_session"); err == nil {
+			if sess, ok := s.webSessions.Get(cookie.Value); ok {
+				if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+					if sess.CSRFToken == "" || subtle.ConstantTimeCompare([]byte(sess.CSRFToken), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
+						writeErr(w, 403, "csrf_failed", "jeton CSRF invalide", nil)
+						return
+					}
+				}
+				ctx := context.WithValue(r.Context(), principalKey, sess.Principal)
+				ctx = context.WithValue(ctx, webSessionKey, sess)
+				next(w, r.WithContext(ctx))
+				return
+			}
 		}
-		next(w, r.WithContext(context.WithValue(r.Context(), principalKey, p)))
+		writeErr(w, 401, "unauthenticated", "authentification requise", nil)
 	}
 }
 func (s *Server) allowed(p auth.Principal, action rbac.Action, scope rbac.Scope) bool {
@@ -139,6 +159,9 @@ func (s *Server) record(r *http.Request, p auth.Principal, tenantUID, projectUID
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
+	s.mux.HandleFunc("GET /auth/login", s.handleAuthLogin)
+	s.mux.HandleFunc("GET /auth/callback", s.handleAuthCallback)
+	s.mux.HandleFunc("POST /auth/logout", s.handleAuthLogout)
 	s.mux.HandleFunc("GET /api/v1/openapi.json", s.handleOpenAPI)
 	s.mux.HandleFunc("POST /api/v1/auth/token", s.handleAuthToken)
 	s.mux.HandleFunc("POST /api/v1/setup", s.handleSetup)

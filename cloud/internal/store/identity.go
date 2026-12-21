@@ -238,3 +238,7 @@ func (s *Store) DeletePrincipal(ctx context.Context, uid string) error {
 	}
 	return tx.Commit()
 }
+
+func (s *Store) FindUserBySubject(ctx context.Context, subject string) (domain.Principal, error) {
+	return scanPrincipal(s.db.QueryRowContext(ctx, `SELECT `+principalCols+` FROM principals WHERE kind='user' AND subject=? ORDER BY created_at LIMIT 1`, subject))
+}
