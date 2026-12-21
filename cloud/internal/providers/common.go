@@ -28,6 +28,10 @@ type simpleProvider struct {
 	extra          func(r domain.Resource) map[string]any
 	secretEnvNames map[string]string
 	plans          []catalog.Plan
+	imageFn        func(r domain.Resource) string
+	commandFn      func(r domain.Resource) []string
+	argsFn         func(r domain.Resource) []string
+	portFn         func(r domain.Resource) cloudruntime.Port
 }
 
 func password() (string, error) {
@@ -112,14 +116,33 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 			env[k] = v
 		}
 	}
+	image := p.image
+	if p.imageFn != nil {
+		image = p.imageFn(r)
+	}
+	command, args := p.command, p.args
+	if p.commandFn != nil {
+		command = p.commandFn(r)
+	}
+	if p.argsFn != nil {
+		args = p.argsFn(r)
+	}
 	portSpec := p.port
-	portSpec.Name = p.port.Name
-	spec := cloudruntime.ServiceSpec{ResourceUID: r.UID, Name: r.Name, Image: p.image, Command: p.command, Args: p.args, Env: env, SecretEnv: secretEnv, Ports: []cloudruntime.Port{portSpec}, Volumes: []cloudruntime.Volume{p.volume}, CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB}
+	if p.portFn != nil {
+		portSpec = p.portFn(r)
+	}
+	if image == "" {
+		return domain.ResourceStatus{}, nil, nil, fmt.Errorf("image requise dans la spec")
+	}
+	if portSpec.Name == "" {
+		portSpec.Name = "service"
+	}
+	spec := cloudruntime.ServiceSpec{ResourceUID: r.UID, Name: r.Name, Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Ports: []cloudruntime.Port{portSpec}, Volumes: []cloudruntime.Volume{p.volume}, CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB}
 	obs, err := p.rt.Ensure(ctx, spec)
 	if err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
 	}
-	outputs := map[string]any{"host": "127.0.0.1", "port": obs.HostPorts[p.port.Name]}
+	outputs := map[string]any{"host": "127.0.0.1", "port": obs.HostPorts[portSpec.Name]}
 	if p.extra != nil {
 		for k, v := range p.extra(r) {
 			outputs[k] = v

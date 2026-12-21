@@ -175,6 +175,12 @@
     const value = prompt(`Nouvelle valeur pour ${secret}`); if (!value) return;
     await actionResource(r, "rotate-secret", { name: secret, value });
   }
+  async function putDNSRecord(r: any) {
+    const name = prompt("Nom (ex: www ou @)"); if (!name) return;
+    const type = prompt("Type (A, AAAA, CNAME, TXT, MX, NS, SRV)", "A"); if (!type) return;
+    const value = prompt("Valeur"); if (!value) return;
+    await actionResource(r, "put-record", { name, type, value });
+  }
   async function enableIdentity(r: any) {
     busy = true; error = ""; notice = ""; identityNotice = null;
     try { const out = await api(resourcePath(r) + "/identity", { method: "PUT" }); identityNotice = out; notice = `Identité managée système active pour ${r.name}`; }
@@ -406,9 +412,12 @@
                     <td>
                       <div class="row">
                         <button class="btn btn-sm" onclick={() => actionResource(r, "restart")}>Restart</button>
-                        {#if ["db", "storage"].includes(r.provider)}<button class="btn btn-sm" onclick={() => actionResource(r, "backup")}>Backup</button><button class="btn btn-sm" onclick={() => actionResource(r, "restore")}>Restore</button>{/if}
+                        {#if ["db", "storage", "sql", "messaging", "compute"].includes(r.provider)}<button class="btn btn-sm" onclick={() => actionResource(r, "backup")}>Backup</button><button class="btn btn-sm" onclick={() => actionResource(r, "restore")}>Restore</button>{/if}
                         {#if r.provider === "security"}
                           <button class="btn btn-sm" onclick={() => putVaultSecret(r)}>Ajouter secret</button>
+                        {/if}
+                        {#if r.provider === "network"}
+                          <button class="btn btn-sm" onclick={() => putDNSRecord(r)}>Ajouter enregistrement</button>
                         {/if}
                         <button class="btn btn-sm" onclick={() => enableIdentity(r)}>MSI</button>
                         <button class="btn btn-danger btn-sm" onclick={() => deleteResource(r)}>Supprimer</button>

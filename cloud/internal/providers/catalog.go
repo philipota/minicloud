@@ -29,6 +29,72 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		{"messaging", "mqtt", "MQTT", []string{"rotate-secret", "restart"}},
 		{"storage", "s3", "S3", []string{"rotate-secret"}},
 	}
+	// Service verticals: SQL, S3 (existing storage), EventBroker, Drive, Container App, DNS.
+	newDefs := []struct {
+		provider, kind, name, image string
+		command                     []string
+		port                        cloudruntime.Port
+		volume                      cloudruntime.Volume
+		plans                       []catalog.Plan
+		secrets                     map[string]string
+		env                         func(r domain.Resource) map[string]string
+		extra                       func(r domain.Resource) map[string]any
+		actions                     []string
+		specProps                   map[string]any
+		imageFn                     func(r domain.Resource) string
+		portFn                      func(r domain.Resource) cloudruntime.Port
+	}{
+		{provider: "sql", kind: "postgresql", name: "MiniCloud SQL PostgreSQL", image: "docker.io/library/postgres:17", port: cloudruntime.Port{Name: "postgres", ContainerPort: 5432, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/postgresql/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secrets: map[string]string{"password": "POSTGRES_PASSWORD"}, env: func(r domain.Resource) map[string]string {
+			return map[string]string{"POSTGRES_DB": r.Name, "POSTGRES_USER": "app"}
+		}, extra: func(r domain.Resource) map[string]any {
+			return map[string]any{"engine": "postgresql", "database": r.Name, "username": "app"}
+		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"version": map[string]any{"type": "string"}, "storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}}},
+		{provider: "sql", kind: "mysql", name: "MiniCloud SQL MySQL", image: "docker.io/library/mysql:8.4", port: cloudruntime.Port{Name: "mysql", ContainerPort: 3306, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/mysql"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secrets: map[string]string{"password": "MYSQL_ROOT_PASSWORD"}, env: func(r domain.Resource) map[string]string { return map[string]string{"MYSQL_DATABASE": r.Name} }, extra: func(r domain.Resource) map[string]any {
+			return map[string]any{"engine": "mysql", "database": r.Name, "username": "root"}
+		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"version": map[string]any{"type": "string"}, "storageGb": map[string]any{"type": "integer"}}},
+		{provider: "messaging", kind: "eventbroker", name: "MiniCloud EventBroker (NATS JetStream)", image: "docker.io/library/nats:2.11", command: []string{"/bin/sh", "-c", "exec nats-server -js -sd /data --auth \"$NATS_TOKEN\""}, port: cloudruntime.Port{Name: "nats", ContainerPort: 4222, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 128, StorageGB: 2}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}, {Name: "large", CPUMillicores: 500, MemoryMB: 1024, StorageGB: 50}}, secrets: map[string]string{"token": "NATS_TOKEN"}, extra: func(r domain.Resource) map[string]any {
+			return map[string]any{"engine": "nats-jetstream", "namespace": r.Name, "protocol": "nats"}
+		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "retention": map[string]any{"type": "string"}, "exposure": map[string]any{"type": "string"}}},
+		{provider: "storage", kind: "drive", name: "MiniCloud Drive (Google Drive / OneDrive)", image: "docker.io/library/nextcloud:apache", port: cloudruntime.Port{Name: "http", ContainerPort: 80, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/www/html"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 500, MemoryMB: 512, StorageGB: 20}, {Name: "medium", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}, {Name: "large", CPUMillicores: 2000, MemoryMB: 2048, StorageGB: 500}}, secrets: map[string]string{"password": "NEXTCLOUD_ADMIN_PASSWORD"}, env: func(r domain.Resource) map[string]string {
+			return map[string]string{"NEXTCLOUD_ADMIN_USER": "admin", "SQLITE_DATABASE": "nextcloud", "NEXTCLOUD_TRUSTED_DOMAINS": "*"}
+		}, extra: func(r domain.Resource) map[string]any {
+			return map[string]any{"engine": "nextcloud", "docsUrl": "/apps/files", "webdavUrl": "/remote.php/dav/files/admin", "adminUser": "admin"}
+		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}}},
+		{provider: "compute", kind: "container-app", name: "MiniCloud Container App", image: "", port: cloudruntime.Port{Name: "http", ContainerPort: 8080, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 1}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 5}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 20}}, secrets: map[string]string{}, extra: func(r domain.Resource) map[string]any {
+			return map[string]any{"engine": "container-app", "image": specString(r, "image"), "appUrl": "/"}
+		}, actions: []string{"onDemand", "restart", "backup", "restore"}, specProps: map[string]any{"image": map[string]any{"type": "string"}, "port": map[string]any{"type": "integer"}, "env": map[string]any{"type": "object"}, "command": map[string]any{"type": "array"}, "exposure": map[string]any{"type": "string"}}, imageFn: func(r domain.Resource) string { return specString(r, "image") }, portFn: func(r domain.Resource) cloudruntime.Port {
+			p := cloudruntime.Port{Name: "http", ContainerPort: 8080, Protocol: "tcp"}
+			if v, ok := r.Spec, true; ok {
+				var s struct {
+					Port int `json:"port"`
+				}
+				_ = json.Unmarshal(v, &s)
+				if s.Port > 0 {
+					p.ContainerPort = s.Port
+				}
+			}
+			return p
+		}},
+	}
+	for _, d := range newDefs {
+		sp := &simpleProvider{rt: rt, sec: sec, image: d.image, command: d.command, port: d.port, volume: d.volume, plans: d.plans, secretEnvNames: d.secrets, env: d.env, extra: d.extra, imageFn: d.imageFn, portFn: d.portFn}
+		secretNames := make([]string, 0, len(d.secrets))
+		for n := range d.secrets {
+			secretNames = append(secretNames, n)
+		}
+		rtType := catalog.ResourceType{Provider: d.provider, Kind: d.kind, Name: d.name, Versions: []string{"v1"}, SpecSchema: schema(d.specProps), Plans: d.plans, SecretNames: secretNames, Actions: d.actions}
+		if err := cat.Register(rtType); err != nil {
+			return err
+		}
+		sp.typ = rtType
+		res.RegisterProvider(d.provider, d.kind, sp)
+	}
+	dnsZone := &dnsZoneProvider{}
+	if err := cat.Register(catalog.ResourceType{Provider: "network", Kind: "dns-zone", Name: "MiniCloud DNS Zone", Versions: []string{"v1"}, SpecSchema: schema(map[string]any{"domain": map[string]any{"type": "string"}}), Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 0, MemoryMB: 0, StorageGB: 0}}, Actions: []string{"put-record", "delete-record"}}); err != nil {
+		return err
+	}
+	res.RegisterProvider("network", "dns-zone", dnsZone)
+
 	kv := &keyVaultProvider{sec: sec}
 	kvType := catalog.ResourceType{Provider: "security", Kind: "keyvault", Name: "KeyVault", Versions: []string{"v1"}, SpecSchema: schema(map[string]any{"tier": map[string]any{"type": "string"}}), Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}}, Actions: []string{"put-secret", "rotate-secret"}}
 	if err := cat.Register(kvType); err != nil {
@@ -52,3 +118,12 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 }
 
 var _ = json.RawMessage{}
+
+func specString(r domain.Resource, key string) string {
+	var m map[string]any
+	_ = json.Unmarshal(r.Spec, &m)
+	if v, ok := m[key].(string); ok {
+		return v
+	}
+	return ""
+}

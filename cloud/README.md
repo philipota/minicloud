@@ -34,6 +34,11 @@ et bootstrap local.
   `tenantId`), sans secret utilisateur ; jetons courts via
   `POST /api/v1/identity/token` (`resourceUid` + clé de bootstrap locale émise
   une seule fois), assignable aux rôles RBAC, supprimée avec la ressource.
+- **Verticales de service** : MiniCloud SQL (`sql/postgresql`, `sql/mysql`),
+  MiniCloud S3 (`storage/s3`), MiniCloud EventBroker (`messaging/eventbroker`,
+  NATS JetStream), MiniCloud Drive (`storage/drive`, Nextcloud — équivalent
+  Google Drive/OneDrive), MiniCloud Container App (`compute/container-app`),
+  MiniCloud DNS Zone (`network/dns-zone`, enregistrements A/AAAA/CNAME/TXT/MX/NS/SRV).
 - **MiniCloud KeyVault** (`security/keyvault`, natif sans conteneur) : coffre
   chiffré AES-GCM, actions `put-secret`/`rotate-secret` (nom + valeur), secrets
   versionnés consultables via `secrets/{nom}/reveal`, `vaultUri`/`secretCount`.

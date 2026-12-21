@@ -162,3 +162,57 @@ func TestProvidersCatalogSpecsSecretsAndPlan(t *testing.T) {
 		t.Fatal("runtime not used")
 	}
 }
+
+func TestServiceVerticalsCatalogAndDNS(t *testing.T) {
+	cat, rsvc, _, rt, _ := setup(t)
+	verticals := [][2]string{{"sql", "postgresql"}, {"sql", "mysql"}, {"messaging", "eventbroker"}, {"storage", "drive"}, {"compute", "container-app"}, {"network", "dns-zone"}, {"security", "keyvault"}}
+	for _, k := range verticals {
+		rtType, err := cat.Get(k[0], k[1])
+		if err != nil {
+			t.Fatalf("missing %v: %v", k, err)
+		}
+		prov, ok := rsvc.Provider(k[0], k[1])
+		if !ok {
+			t.Fatalf("provider missing %v", k)
+		}
+		if k[1] == "dns-zone" || k[1] == "keyvault" {
+			continue
+		}
+		uid, _ := domain.NewUID()
+		spec := json.RawMessage(`{"storageGb":10}`)
+		if k[1] == "container-app" {
+			spec = json.RawMessage(`{"image":"docker.io/library/nginx:1.29","port":8080}`)
+		}
+		r := domain.Resource{UID: uid, Name: "svc", Provider: k[0], Type: k[1], TenantUID: "t1", Plan: rtType.Plans[0].Name, Spec: spec}
+		st, out, refs, err := prov.Apply(context.Background(), domain.Operation{UID: "op"}, r)
+		if err != nil || st.ProvisioningState != domain.ProvisioningSucceeded || out["port"] == nil {
+			t.Fatalf("apply %v status=%+v out=%v refs=%v err=%v", k, st, out, refs, err)
+		}
+	}
+	// DNS zone: put/delete records.
+	uid, _ := domain.NewUID()
+	zone := domain.Resource{UID: uid, Name: "example", Provider: "network", Type: "dns-zone", TenantUID: "t1", Plan: "standard", Spec: json.RawMessage(`{"domain":"example.com"}`)}
+	prov, _ := rsvc.Provider("network", "dns-zone")
+	st, out, _, err := prov.Apply(context.Background(), domain.Operation{UID: "op"}, zone)
+	if err != nil || st.ProvisioningState != domain.ProvisioningSucceeded || out["zone"] != "example.com" {
+		t.Fatalf("dns apply=%+v %v err=%v", st, out, err)
+	}
+	pa := prov.(resources.ParamActioner)
+	zone.Outputs = out
+	st, out, _, err = pa.ActionWithParams(context.Background(), domain.Operation{UID: "op2"}, zone, "put-record", map[string]any{"name": "www", "type": "A", "value": "192.0.2.10", "ttl": float64(60)})
+	if err != nil || st.ProvisioningState != domain.ProvisioningSucceeded {
+		t.Fatalf("put-record=%+v err=%v", st, err)
+	}
+	recs := out["records"].(map[string]any)
+	if len(recs) != 1 || recs["www/A"] == nil {
+		t.Fatalf("records=%v", recs)
+	}
+	zone.Outputs = out
+	_, out, _, err = pa.ActionWithParams(context.Background(), domain.Operation{UID: "op3"}, zone, "delete-record", map[string]any{"name": "www", "type": "A"})
+	if err != nil || len(out["records"].(map[string]any)) != 0 {
+		t.Fatalf("delete-record err=%v out=%v", err, out)
+	}
+	if len(rt.specs) < 5 {
+		t.Fatalf("runtime specs=%d", len(rt.specs))
+	}
+}
