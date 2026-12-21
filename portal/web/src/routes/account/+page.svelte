@@ -1,6 +1,6 @@
 <script lang="ts">
   import { errorMessage, logout } from "#lib/api";
-  import { session } from "#lib/stores/session.svelte";
+  import { clearSession, session } from "#lib/stores/session.svelte";
   import { setTheme, theme } from "#lib/stores/theme.svelte";
   import { pushToast } from "#lib/stores/toasts.svelte";
   import ConfirmDialog from "#lib/components/ConfirmDialog.svelte";
@@ -20,6 +20,8 @@
     logoutError = "";
     try {
       await logout(me.csrf_token);
+      clearSession();
+      window.location.assign("/");
     } catch (err) {
       logoutError = errorMessage(err, "Déconnexion impossible.");
       pushToast(logoutError, "error");

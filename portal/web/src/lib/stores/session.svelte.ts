@@ -17,3 +17,9 @@ export async function loadSession(): Promise<void> {
     session.loading = false;
   }
 }
+
+export function clearSession(): void {
+  session.me = null;
+  session.error = "";
+  session.loading = false;
+}

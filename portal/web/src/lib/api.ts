@@ -252,15 +252,16 @@ export async function logout(csrf: string): Promise<void> {
   const response = await fetch("/auth/logout", {
     method: "POST",
     credentials: "same-origin",
+    redirect: "manual",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ csrf }).toString(),
   });
-  if (!response.ok && response.type !== "opaqueredirect") {
-    throw new ApiError(response.status, "logout_failed", "Impossible de se déconnecter");
+  // A manual redirect returns an opaque redirect (status 0) in the browser or
+  // a 303 response in tests/mocks. Both mean the server accepted the logout.
+  if (response.type === "opaqueredirect" || response.status < 400) {
+    return;
   }
-  if (typeof window !== "undefined") {
-    window.location.assign("/");
-  }
+  throw new ApiError(response.status, "logout_failed", "Impossible de se déconnecter");
 }
 
 export function errorMessage(error: unknown, fallback = "Une erreur est survenue."): string {

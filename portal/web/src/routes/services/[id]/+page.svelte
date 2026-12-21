@@ -14,7 +14,7 @@
     type UnitList,
     type UnitStatus,
   } from "#lib/api";
-  import { session } from "#lib/stores/session.svelte";
+  import { loadSession, session } from "#lib/stores/session.svelte";
   import { pushToast } from "#lib/stores/toasts.svelte";
   import { startPolling } from "#lib/poll";
   import {
@@ -45,7 +45,6 @@
     tone: "primary" | "danger";
   }
 
-  const initialTab = page.url.searchParams.get("tab");
   const id = $derived(page.params.id || "");
   const isAdmin = $derived(Boolean(session.me?.user.is_admin));
 
@@ -70,6 +69,7 @@
   let pending = $state<PendingOperation | null>(null);
   let actionBusy = $state(false);
   let actionError = $state("");
+  let lastLoadedId = "";
 
   const healthResult = $derived<StatusResult | undefined>(snapshot?.items.find((item) => item.id === id));
   const unit = $derived<UnitStatus | undefined>(service?.unit ? units[service.unit] : undefined);
@@ -99,6 +99,28 @@
     if (tab === "logs" && !logsLoaded) void loadLogs();
   }
 
+  function clearLogs() {
+    logs = [];
+    logsLoaded = false;
+    logsLoading = false;
+    logsError = "";
+    logsLoadedAt = null;
+  }
+
+  async function handleForbidden(err: unknown): Promise<boolean> {
+    if (!(err instanceof ApiError) || err.status !== 403) return false;
+    clearLogs();
+    activeTab = "access";
+    pending = null;
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("tab");
+      window.history.replaceState(null, "", url.pathname + url.search);
+    }
+    await loadSession();
+    return true;
+  }
+
   async function loadLogs() {
     if (!isAdmin || !service?.unit || logsLoading) return;
     logsLoading = true;
@@ -109,6 +131,7 @@
       logsLoaded = true;
       logsLoadedAt = new Date();
     } catch (err) {
+      if (await handleForbidden(err)) return;
       logsError = errorMessage(err, "Logs indisponibles.");
     } finally {
       logsLoading = false;
@@ -175,7 +198,8 @@
       await load(true);
       if (activeTab === "logs" && isAdmin) await loadLogs();
     } catch (err) {
-      actionError = errorMessage(err, "Action impossible.");
+      const forbidden = await handleForbidden(err);
+      actionError = forbidden ? "Accès refusé : vos droits administrateur ne sont plus valides." : errorMessage(err, "Action impossible.");
       if (!pending) pushToast(actionError, "error");
     } finally {
       actionBusy = false;
@@ -247,15 +271,29 @@
     }
   }
 
-  onMount(() => {
-    if ((initialTab === "logs" || initialTab === "operations") && isAdmin) {
-      activeTab = initialTab;
-    }
+  $effect(() => {
+    const currentId = id;
+    if (!currentId || currentId === lastLoadedId) return;
+    lastLoadedId = currentId;
+    service = null;
+    loading = true;
+    notFound = false;
+    loadError = "";
+    statusError = "";
+    unitsError = "";
+    unitsAvailable = true;
+    clearLogs();
+    pending = null;
+    actionBusy = false;
+    actionError = "";
+    const urlTab = page.url.searchParams.get("tab");
+    activeTab = (urlTab === "logs" || urlTab === "operations") && session.me?.user.is_admin ? urlTab : "access";
     void load(false).then(() => {
-      if (activeTab === "logs" && isAdmin) void loadLogs();
+      if (activeTab === "logs" && session.me?.user.is_admin) void loadLogs();
     });
-    return startPolling(() => load(false), 30_000);
   });
+
+  onMount(() => startPolling(() => load(false), 30_000));
 </script>
 
 <div class="breadcrumb">

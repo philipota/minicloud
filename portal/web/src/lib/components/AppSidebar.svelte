@@ -1,6 +1,7 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { logout, errorMessage, type MeResponse } from "#lib/api";
+  import { clearSession } from "#lib/stores/session.svelte";
   import { pushToast } from "#lib/stores/toasts.svelte";
   import Icon from "./Icon.svelte";
 
@@ -17,6 +18,8 @@
     loggingOut = true;
     try {
       await logout(me.csrf_token);
+      clearSession();
+      window.location.assign("/");
     } catch (err) {
       pushToast(errorMessage(err, "Déconnexion impossible."), "error");
       loggingOut = false;
