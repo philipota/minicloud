@@ -1,7 +1,7 @@
 # Graph Report - arp-homelab  (2026-12-21)
 
 ## Corpus Check
-- 249 files · ~165,654 words
+- 251 files · ~166,766 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 60 file(s) not represented in the graph (top: .example 20, .container 19, (none) 9)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `b268efdc`
+- Built from commit: `7b98457e`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -131,12 +131,12 @@
   portal/internal/server/server.go → portal/internal/server/frontend.go
 - `New()` --calls--> `loadIndexHTML()`  [INFERRED]
   portal/internal/server/server.go → portal/internal/server/frontend.go
-- `New()` --calls--> `buildPortalCSP()`  [INFERRED]
-  cloud/internal/server/server.go → cloud/internal/server/portal.go
-- `scanOperation()` --calls--> `parseTS()`  [INFERRED]
-  cloud/internal/store/operations.go → cloud/internal/store/store.go
-- `TestProviderSchemaAndClientLifecycle()` --calls--> `Provider()`  [INFERRED]
-  cloud/provider-opentofu/provider_test.go → cloud/provider-opentofu/main.go
+- `TestValidateScope()` --calls--> `ValidateScope()`  [INFERRED]
+  cloud/internal/domain/id_test.go → cloud/internal/domain/id.go
+- `TestValidName()` --calls--> `ValidName()`  [INFERRED]
+  cloud/internal/domain/id_test.go → cloud/internal/domain/id.go
+- `TestPortalRouteServesHTMLAndKeepsAPIJSON404()` --calls--> `newEnv()`  [INFERRED]
+  cloud/internal/server/portal_test.go → cloud/internal/server/server_test.go
 
 ## Import Cycles
 - None detected.
@@ -440,17 +440,17 @@ Nodes (3): TestUnpackLayerExtractsAndRejectsTraversal(), UnpackTar(), tarWithFil
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Resource` connect `Resource` to `Server`, `NewUID`, `Engine`, `.Apply`, `scanOperation`, `bootstrap.go`, `Store`, `server/session.go`?**
-  _High betweenness centrality (0.015) - this node is a cross-community bridge._
+- **Why does `Server` connect `Server` to `portal/internal/catalog/catalog.go`, `Server`, `huma.go`, `Client`, `requireAPIAdminContext`, `net/http.Client`, `bootstrap.go`, `.humaGetService`, `.humaStatus`, `server/session.go`, `time.Duration`, `config.go`, `directoryClient`?**
+  _High betweenness centrality (0.016) - this node is a cross-community bridge._
 - **What connects `github.com/philipota/arp-homelab/portal`, `$app/tsconfig`, `github.com/philipota/arp-homelab/cloud` to the rest of the system?**
   _5 weakly-connected nodes found - possible missing edges._
 - **Should `Server` be split into smaller, more focused modules?**
   _Cohesion score 0.05107427869858809 - nodes in this community are weakly interconnected._
-- **Why does `Server` connect `Server` to `portal/internal/catalog/catalog.go`, `Server`, `huma.go`, `Client`, `requireAPIAdminContext`, `net/http.Client`, `bootstrap.go`, `.humaGetService`, `.humaStatus`, `server/session.go`, `time.Duration`, `config.go`, `directoryClient`?**
-  _High betweenness centrality (0.015) - this node is a cross-community bridge._
+- **Why does `Server` connect `Server` to `NewUID`, `net/http.Client`, `bootstrap.go`, `mockOIDC`, `SessionStore`?**
+  _High betweenness centrality (0.012) - this node is a cross-community bridge._
 - **Should `portal_agent.py` be split into smaller, more focused modules?**
   _Cohesion score 0.0990990990990991 - nodes in this community are weakly interconnected._
+- **Why does `Resource` connect `Resource` to `Server`, `NewUID`, `Engine`, `.Apply`, `scanOperation`, `bootstrap.go`, `Store`, `server/session.go`?**
+  _High betweenness centrality (0.009) - this node is a cross-community bridge._
 - **Should `installer.py` be split into smaller, more focused modules?**
   _Cohesion score 0.10569105691056911 - nodes in this community are weakly interconnected._
-- **Should `ci.yml` be split into smaller, more focused modules?**
-  _Cohesion score 0.043478260869565216 - nodes in this community are weakly interconnected._

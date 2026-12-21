@@ -47,6 +47,9 @@ et bootstrap local.
 - **Sauvegardes/restauration** : `cloudctl backup` / `cloudctl restore` (archive
   age chiffrée, restauration complète ou sélective) et actions provider
   `backup`/`restore`.
+- **Blueprint homelab** : `cloud/blueprints/homelab/` (HCL OpenTofu complet
+  de référence pour déployer le homelab dans un tenant MiniCloud).
+- **Captures portail** : `docs/screenshots/minicloud-*.png`.
 - **Export Terraform/OpenTofu** : `GET /api/v1/tenants/{tenant}/terraform`,
   `.../projects/{project}/terraform`, `.../resourceGroups/{group}/terraform` et
   `.../providers/{provider}/{type}/{name}/terraform` génèrent un fichier HCL
