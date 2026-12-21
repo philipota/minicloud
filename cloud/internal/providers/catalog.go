@@ -16,7 +16,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		{rt: rt, sec: sec, image: "docker.io/library/postgres:17", port: cloudruntime.Port{Name: "postgres", ContainerPort: 5432, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/postgresql/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secretEnvNames: map[string]string{"password": "POSTGRES_PASSWORD"}, env: func(r domain.Resource) map[string]string {
 			return map[string]string{"POSTGRES_DB": r.Name, "POSTGRES_USER": "app"}
 		}, extra: func(r domain.Resource) map[string]any { return map[string]any{"database": r.Name, "username": "app"} }},
-		{rt: rt, sec: sec, image: "docker.io/library/redis:7", command: []string{"/bin/sh", "-c", "exec redis-server --requirepass \"$REDIS_PASSWORD\" --appendonly yes"}, port: cloudruntime.Port{Name: "redis", ContainerPort: 6379, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 128, StorageGB: 2}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}}, secretEnvNames: map[string]string{"password": "REDIS_PASSWORD"}},
+		{rt: rt, sec: sec, image: "docker.io/valkey/valkey:8", command: []string{"/bin/sh", "-c", "exec valkey-server --requirepass \"$REDIS_PASSWORD\" --appendonly yes"}, port: cloudruntime.Port{Name: "redis", ContainerPort: 6379, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 128, StorageGB: 2}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}}, secretEnvNames: map[string]string{"password": "REDIS_PASSWORD"}},
 		{rt: rt, sec: sec, image: "docker.io/library/eclipse-mosquitto:2", port: cloudruntime.Port{Name: "mqtt", ContainerPort: 1883, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/mosquitto/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 128, StorageGB: 2}, {Name: "medium", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}}, secretEnvNames: map[string]string{"password": "MQTT_PASSWORD"}},
 		{rt: rt, sec: sec, image: "docker.io/minio/minio:RELEASE.2025-09-07T16-13-09Z", command: []string{"minio", "server", "/data", "--console-address", ":9001"}, port: cloudruntime.Port{Name: "s3", ContainerPort: 9000, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 256, StorageGB: 50}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 250}}, secretEnvNames: map[string]string{"password": "MINIO_ROOT_PASSWORD"}, env: func(r domain.Resource) map[string]string { return map[string]string{"MINIO_ROOT_USER": "app"} }, extra: func(r domain.Resource) map[string]any { return map[string]any{"accessKey": "app"} }},
 	}
@@ -25,8 +25,8 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		actions              []string
 	}{
 		{"db", "postgresql", "PostgreSQL", []string{"backup", "restore", "rotate-secret", "restart"}},
-		{"db", "redis", "Redis", []string{"flush", "rotate-secret", "restart"}},
-		{"messaging", "mqtt", "MQTT", []string{"rotate-secret", "restart"}},
+		{"db", "redis", "MiniCloud Redis (Valkey)", []string{"flush", "rotate-secret", "restart"}},
+		{"messaging", "mqtt", "MiniCloud MQTT (Mosquitto prototype)", []string{"rotate-secret", "restart"}},
 		{"storage", "s3", "S3", []string{"rotate-secret"}},
 	}
 	// Service verticals: SQL, S3 (existing storage), EventBroker, Drive, Container App, DNS.
@@ -154,6 +154,33 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			},
 			actions:   []string{"backup", "restore", "restart"},
 			specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}},
+		},
+		struct {
+			provider, kind, name, image string
+			command                     []string
+			port                        cloudruntime.Port
+			volume                      cloudruntime.Volume
+			plans                       []catalog.Plan
+			secrets                     map[string]string
+			env                         func(r domain.Resource) map[string]string
+			extra                       func(r domain.Resource) map[string]any
+			actions                     []string
+			specProps                   map[string]any
+			imageFn                     func(r domain.Resource) string
+			portFn                      func(r domain.Resource) cloudruntime.Port
+		}{
+			provider: "messaging", kind: "artemis", name: "MiniCloud MQTT / EventBroker (ActiveMQ Artemis)", image: "docker.io/apache/artemis:2.57.0",
+			port: cloudruntime.Port{Name: "mqtt", ContainerPort: 1883, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/artemis-instance"},
+			plans:   []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 1024, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 2048, StorageGB: 100}},
+			secrets: map[string]string{"password": "ARTEMIS_PASSWORD"},
+			env: func(r domain.Resource) map[string]string {
+				return map[string]string{"ARTEMIS_USER": "admin", "ARTEMIS_ANONYMOUS_LOGIN": "false"}
+			},
+			extra: func(r domain.Resource) map[string]any {
+				return map[string]any{"engine": "activemq-artemis", "protocols": "mqtt5,amqp,core", "consoleUrl": "/console"}
+			},
+			actions:   []string{"backup", "restore", "rotate-secret", "restart"},
+			specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}, "tls": map[string]any{"type": "boolean"}},
 		},
 		struct {
 			provider, kind, name, image string
