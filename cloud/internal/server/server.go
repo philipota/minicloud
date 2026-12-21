@@ -142,21 +142,54 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 func (s *Server) allowed(p auth.Principal, action rbac.Action, scope rbac.Scope) bool {
-	assignments, err := s.deps.Store.ListRoleAssignmentsFor(context.Background(), p.UID)
+	ctx := context.Background()
+	assignments, err := s.deps.Store.ListRoleAssignmentsFor(ctx, p.UID)
 	if err != nil {
 		return false
 	}
-	if len(p.Groups) > 0 {
-		all, _ := s.deps.Store.ListRoleAssignments(context.Background(), "")
-		for _, a := range all {
-			for _, g := range p.Groups {
-				if a.PrincipalUID == g {
+	seen := map[string]bool{}
+	for _, a := range assignments {
+		seen[a.UID] = true
+	}
+	addAssignments := func(uid string) {
+		list, _ := s.deps.Store.ListRoleAssignmentsFor(ctx, uid)
+		for _, a := range list {
+			if !seen[a.UID] {
+				assignments = append(assignments, a)
+				seen[a.UID] = true
+			}
+		}
+	}
+	if groups, err := s.deps.Store.ListGroupsForPrincipal(ctx, p.UID); err == nil {
+		for _, g := range groups {
+			addAssignments(g.UID)
+		}
+	}
+	for _, g := range p.Groups {
+		if local, err := s.deps.Store.GetGroupByName(ctx, p.TenantUID, g); err == nil {
+			addAssignments(local.UID)
+		}
+		// Compatibilité avec les assignments historiques stockés par nom de groupe.
+		if all, err := s.deps.Store.ListRoleAssignments(ctx, p.TenantUID); err == nil {
+			for _, a := range all {
+				if a.PrincipalUID == g && !seen[a.UID] {
 					assignments = append(assignments, a)
+					seen[a.UID] = true
 				}
 			}
 		}
 	}
-	return rbac.Authorize(assignments, p.Groups, action, scope)
+	customRoles := map[string][]rbac.Action{}
+	if defs, err := s.deps.Store.ListRoleDefinitions(ctx); err == nil {
+		for _, d := range defs {
+			perms := make([]rbac.Action, 0, len(d.Permissions))
+			for _, perm := range d.Permissions {
+				perms = append(perms, rbac.Action(perm))
+			}
+			customRoles[d.Name] = perms
+		}
+	}
+	return rbac.AuthorizeWithRoles(assignments, p.Groups, action, scope, customRoles)
 }
 func (s *Server) forbid(w http.ResponseWriter, p auth.Principal, action rbac.Action, scope rbac.Scope) bool {
 	if s.allowed(p, action, scope) {
@@ -194,6 +227,14 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/catalog", s.auth(s.handleCatalog))
 	s.mux.HandleFunc("GET /api/v1/providers/{provider}/types/{type}", s.auth(s.handleCatalogType))
 	s.mux.HandleFunc("GET /api/v1/roles", s.auth(s.handleRoles))
+	s.mux.HandleFunc("POST /api/v1/roles", s.auth(s.handleRoleCreate))
+	s.mux.HandleFunc("DELETE /api/v1/roles/{name}", s.auth(s.handleRoleDelete))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/groups", s.auth(s.handlePrincipalGroupsList))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/groups", s.auth(s.handlePrincipalGroupCreate))
+	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/groups/{uid}", s.auth(s.handlePrincipalGroupDelete))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/groups/{uid}/members", s.auth(s.handleGroupMembersList))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/groups/{uid}/members", s.auth(s.handleGroupMemberAdd))
+	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/groups/{uid}/members/{principalUid}", s.auth(s.handleGroupMemberRemove))
 	s.mux.HandleFunc("GET /api/v1/operations/{id}", s.auth(s.handleOperationGet))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/operations", s.auth(s.handleOperationsList))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/audit", s.auth(s.handleAuditList))

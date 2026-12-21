@@ -25,6 +25,10 @@ et bootstrap local.
   **OIDC navigateur** (`/auth/login`, `/auth/callback`, session HttpOnly,
   CSRF sur les mutations, `/auth/logout`). L'OIDC se configure via
   `PUT /api/v1/settings/identity` (`issuer`, `clientId`, `clientSecret`).
+- **Groupes et rôles de première classe** : groupes persistés (`POST/GET/DELETE
+  /tenants/{tenant}/groups`, membres), rôles personnalisés (`POST/GET/DELETE
+  /api/v1/roles` avec permissions validées), héritage par appartenance de groupe
+  et mapping des claims OIDC `groups` vers les groupes locaux.
 - **Managed System Identity** : `PUT/GET/DELETE .../identity` attache une identité
   système à une ressource (principal `managed_identity`, `principalId`, `clientId`,
   `tenantId`), sans secret utilisateur ; jetons courts via

@@ -96,18 +96,30 @@ func scopeMatches(assignment domain.RoleAssignment, scope Scope) bool {
 }
 
 func Authorize(assignments []domain.RoleAssignment, groups []string, action Action, target Scope) bool {
+	return AuthorizeWithRoles(assignments, groups, action, target, nil)
+}
+
+func AuthorizeWithRoles(assignments []domain.RoleAssignment, groups []string, action Action, target Scope, custom map[string][]Action) bool {
 	scopes := InheritedScopes(target)
-	groupSet := map[string]bool{}
-	for _, g := range groups {
-		groupSet[g] = true
-	}
 	for _, a := range assignments {
 		if a.PrincipalUID == "" {
 			continue
 		}
-		// PrincipalUID is matched by caller; group assignments use a group name.
-		_ = groupSet
-		if !hasPermission(a.Role, action) {
+		perms, ok := BuiltInRoles[a.Role]
+		if !ok && custom != nil {
+			perms, ok = custom[a.Role]
+		}
+		if !ok {
+			continue
+		}
+		allowed := false
+		for _, p := range perms {
+			if p == action {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
 			continue
 		}
 		for _, s := range scopes {

@@ -321,3 +321,166 @@ func (s *Store) DeleteManagedIdentityByResource(ctx context.Context, resourceUID
 	}
 	return s.DeletePrincipal(ctx, mi.PrincipalUID)
 }
+
+func (s *Store) CreateGroup(ctx context.Context, tenantUID, name string) (domain.Principal, error) {
+	uid, err := domain.NewUID()
+	if err != nil {
+		return domain.Principal{}, err
+	}
+	now := ts(nowUTC())
+	_, err = s.db.ExecContext(ctx, `INSERT INTO principals(uid,kind,tenant_uid,subject,email,name,groups,secret_hash,disabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,0,?,?)`,
+		uid, "group", tenantUID, "group:"+name, "", name, "[]", "", now, now)
+	if isUnique(err) {
+		return domain.Principal{}, ErrConflict
+	}
+	if err != nil {
+		return domain.Principal{}, err
+	}
+	return s.GetPrincipal(ctx, uid)
+}
+
+func (s *Store) ListGroups(ctx context.Context, tenantUID string) ([]domain.Principal, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+principalCols+` FROM principals WHERE tenant_uid=? AND kind='group' ORDER BY name`, tenantUID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.Principal{}
+	for rows.Next() {
+		p, err := scanPrincipal(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetGroupByName(ctx context.Context, tenantUID, name string) (domain.Principal, error) {
+	return scanPrincipal(s.db.QueryRowContext(ctx, `SELECT `+principalCols+` FROM principals WHERE tenant_uid=? AND kind='group' AND (uid=? OR name=?)`, tenantUID, name, name))
+}
+
+func (s *Store) AddGroupMember(ctx context.Context, groupUID, principalUID string) error {
+	var kind string
+	err := s.db.QueryRowContext(ctx, `SELECT kind FROM principals WHERE uid=?`, groupUID).Scan(&kind)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if kind != "group" {
+		return errors.New("le principal cible n'est pas un groupe")
+	}
+	var exists int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM principals WHERE uid=?`, principalUID).Scan(&exists); err != nil {
+		return err
+	}
+	if exists == 0 {
+		return ErrNotFound
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO group_members(group_uid,principal_uid,created_at) VALUES (?,?,?)`, groupUID, principalUID, ts(nowUTC()))
+	if isUnique(err) {
+		return ErrConflict
+	}
+	return err
+}
+
+func (s *Store) RemoveGroupMember(ctx context.Context, groupUID, principalUID string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM group_members WHERE group_uid=? AND principal_uid=?`, groupUID, principalUID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) ListGroupMembers(ctx context.Context, groupUID string) ([]domain.Principal, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT p.uid,p.kind,p.tenant_uid,p.subject,p.email,p.name,p.groups,p.secret_hash,p.disabled,p.created_at,p.updated_at FROM principals p JOIN group_members m ON m.principal_uid=p.uid WHERE m.group_uid=? ORDER BY p.name`, groupUID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.Principal{}
+	for rows.Next() {
+		p, err := scanPrincipal(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ListGroupsForPrincipal(ctx context.Context, principalUID string) ([]domain.Principal, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT p.uid,p.kind,p.tenant_uid,p.subject,p.email,p.name,p.groups,p.secret_hash,p.disabled,p.created_at,p.updated_at FROM principals p JOIN group_members m ON m.group_uid=p.uid WHERE m.principal_uid=? ORDER BY p.name`, principalUID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.Principal{}
+	for rows.Next() {
+		p, err := scanPrincipal(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) CreateRoleDefinition(ctx context.Context, def domain.RoleDefinition) error {
+	raw, _ := json.Marshal(def.Permissions)
+	now := ts(nowUTC())
+	_, err := s.db.ExecContext(ctx, `INSERT INTO role_definitions(name,permissions,created_at,updated_at) VALUES (?,?,?,?)`, def.Name, string(raw), now, now)
+	if isUnique(err) {
+		return ErrConflict
+	}
+	return err
+}
+
+func (s *Store) ListRoleDefinitions(ctx context.Context) ([]domain.RoleDefinition, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT name,permissions FROM role_definitions ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.RoleDefinition{}
+	for rows.Next() {
+		var d domain.RoleDefinition
+		var raw string
+		if err := rows.Scan(&d.Name, &raw); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal([]byte(raw), &d.Permissions)
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetRoleDefinition(ctx context.Context, name string) (domain.RoleDefinition, error) {
+	var d domain.RoleDefinition
+	var raw string
+	err := s.db.QueryRowContext(ctx, `SELECT name,permissions FROM role_definitions WHERE name=?`, name).Scan(&d.Name, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.RoleDefinition{}, ErrNotFound
+	}
+	if err != nil {
+		return domain.RoleDefinition{}, err
+	}
+	_ = json.Unmarshal([]byte(raw), &d.Permissions)
+	return d, nil
+}
+
+func (s *Store) DeleteRoleDefinition(ctx context.Context, name string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM role_definitions WHERE name=?`, name)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

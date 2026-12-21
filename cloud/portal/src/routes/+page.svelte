@@ -26,6 +26,10 @@
   let sectionDoc = $state<any>(null);
   let sectionText = $state("{}");
   let servicePrincipals = $state<any[]>([]);
+  let principalGroups = $state<any[]>([]);
+  let newGroupName = $state("");
+  let newRoleName = $state("");
+  let newRolePerms = $state("resources/read");
   let assignments = $state<any[]>([]);
   let roles = $state<any[]>([]);
   let operations = $state<any[]>([]);
@@ -95,6 +99,7 @@
       settings = (await api("/api/v1/settings")).sections || {};
       roles = (await api("/api/v1/roles")).items || [];
       servicePrincipals = (await api(`/api/v1/tenants/${tenant.name}/servicePrincipals`)).items || [];
+      principalGroups = (await api(`/api/v1/tenants/${tenant.name}/groups`)).items || [];
       assignments = (await api(`/api/v1/tenants/${tenant.name}/roleAssignments`)).items || [];
       if (!project && projects.length) project = projects[0].name;
       await loadProject();
@@ -210,6 +215,34 @@
   async function deleteSP(uid: string) {
     if (!confirm("Supprimer ce service principal ?")) return;
     try { await api(`/api/v1/tenants/${tenant.name}/servicePrincipals/${uid}`, { method: "DELETE" }); servicePrincipals = (await api(`/api/v1/tenants/${tenant.name}/servicePrincipals`)).items || []; }
+    catch (e: any) { error = e.message; }
+  }
+  async function createPrincipalGroup() {
+    if (!newGroupName.trim()) return; busy = true; error = "";
+    try { await api(`/api/v1/tenants/${tenant.name}/groups`, { method: "POST", body: JSON.stringify({ name: newGroupName.trim() }) }); newGroupName = ""; principalGroups = (await api(`/api/v1/tenants/${tenant.name}/groups`)).items || []; }
+    catch (e: any) { error = e.message; } finally { busy = false; }
+  }
+  async function deletePrincipalGroup(uid: string) {
+    if (!confirm("Supprimer ce groupe ?")) return;
+    try { await api(`/api/v1/tenants/${tenant.name}/groups/${uid}`, { method: "DELETE" }); principalGroups = (await api(`/api/v1/tenants/${tenant.name}/groups`)).items || []; }
+    catch (e: any) { error = e.message; }
+  }
+  async function addGroupMember(uid: string) {
+    const principalUid = prompt("UID du principal (utilisateur, service principal, identité managée)"); if (!principalUid) return;
+    try { await api(`/api/v1/tenants/${tenant.name}/groups/${uid}/members`, { method: "POST", body: JSON.stringify({ principalUid }) }); principalGroups = (await api(`/api/v1/tenants/${tenant.name}/groups`)).items || []; }
+    catch (e: any) { error = e.message; }
+  }
+  async function createCustomRole() {
+    if (!newRoleName.trim()) return; busy = true; error = "";
+    try {
+      const permissions = newRolePerms.split(",").map((v) => v.trim()).filter(Boolean);
+      await api("/api/v1/roles", { method: "POST", body: JSON.stringify({ name: newRoleName.trim(), permissions }) });
+      newRoleName = ""; roles = (await api("/api/v1/roles")).items || []; notice = "Rôle personnalisé créé";
+    } catch (e: any) { error = e.message; } finally { busy = false; }
+  }
+  async function deleteCustomRole(name: string) {
+    if (!confirm(`Supprimer le rôle ${name} ?`)) return;
+    try { await api(`/api/v1/roles/${name}`, { method: "DELETE" }); roles = (await api("/api/v1/roles")).items || []; }
     catch (e: any) { error = e.message; }
   }
   async function createAssignment() {
@@ -443,6 +476,31 @@
 
       {#if view === "identity"}
         <div class="grid cols-2">
+          <section class="panel panel-pad">
+            <h2>Groupes</h2>
+            <div class="row" style="margin-bottom:.75rem"><input class="input" style="max-width:220px" placeholder="devs" bind:value={newGroupName} /><button class="btn btn-primary btn-sm" onclick={createPrincipalGroup} disabled={busy || !newGroupName}>Créer</button></div>
+            {#if !principalGroups.length}<div class="empty">Aucun groupe.</div>{:else}
+              <table class="table"><tbody>
+                {#each principalGroups as g}
+                  <tr><td><strong>{g.name}</strong><div class="mono small muted">{g.uid}</div><div class="small muted">Membres : {(g.members || []).map((m: any) => m.name || m.uid).join(", ") || "—"}</div></td><td style="text-align:right"><div class="row"><button class="btn btn-sm" onclick={() => addGroupMember(g.uid)}>Ajouter membre</button><button class="btn btn-danger btn-sm" onclick={() => deletePrincipalGroup(g.uid)}>Supprimer</button></div></td></tr>
+                {/each}
+              </tbody></table>
+            {/if}
+          </section>
+          <section class="panel panel-pad">
+            <h2>Rôles</h2>
+            <p class="muted small">Rôles intégrés + rôles personnalisés (permissions séparées par des virgules).</p>
+            <div class="row" style="margin-bottom:.75rem">
+              <input class="input" style="max-width:170px" placeholder="mon-role" bind:value={newRoleName} />
+              <input class="input" style="flex:1;min-width:180px" placeholder="resources/read,quotas/read" bind:value={newRolePerms} />
+              <button class="btn btn-primary btn-sm" onclick={createCustomRole} disabled={busy || !newRoleName}>Créer</button>
+            </div>
+            <table class="table"><tbody>
+              {#each roles as r}<tr><td><strong>{r.name}</strong> <span class="tag">{r.builtIn ? "intégré" : "personnalisé"}</span><div class="mono small muted">{(r.permissions || []).join(", ")}</div></td><td style="text-align:right">{#if !r.builtIn}<button class="btn btn-danger btn-sm" onclick={() => deleteCustomRole(r.name)}>Supprimer</button>{/if}</td></tr>{/each}
+            </tbody></table>
+          </section>
+        </div>
+        <div class="grid cols-2" style="margin-top:1rem">
           <section class="panel panel-pad">
             <h2>Service principals</h2>
             <div class="row" style="margin-bottom:.75rem"><input class="input" style="max-width:220px" placeholder="ci-runner" bind:value={newSP} /><button class="btn btn-primary btn-sm" onclick={createSP} disabled={busy || !newSP}>Créer</button></div>

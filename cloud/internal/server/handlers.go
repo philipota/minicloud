@@ -315,11 +315,21 @@ func (s *Server) handleCatalogType(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, rt)
 }
 func (s *Server) handleRoles(w http.ResponseWriter, r *http.Request) {
-	_, _ = s.principal(r)
-	out := []map[string]any{}
+	p, _ := s.principal(r)
+	out := []aiRole{}
 	for name, perms := range rbac.BuiltInRoles {
-		out = append(out, map[string]any{"name": name, "permissions": perms, "builtIn": true})
+		names := make([]string, 0, len(perms))
+		for _, perm := range perms {
+			names = append(names, string(perm))
+		}
+		out = append(out, aiRole{Name: name, Permissions: names, BuiltIn: true})
 	}
+	if defs, err := s.deps.Store.ListRoleDefinitions(r.Context()); err == nil {
+		for _, d := range defs {
+			out = append(out, aiRole{Name: d.Name, Permissions: d.Permissions, BuiltIn: false})
+		}
+	}
+	_ = p
 	writeJSON(w, 200, map[string]any{"items": out})
 }
 func (s *Server) handleOperationGet(w http.ResponseWriter, r *http.Request) {
@@ -423,7 +433,13 @@ func (s *Server) handleRoleAssignCreate(w http.ResponseWriter, r *http.Request) 
 	if req.ScopeUID == "" {
 		req.ScopeUID = raw["scope_uid"]
 	}
-	if !rbac.ValidRole(req.Role) || domain.ValidateScope(domain.ScopeType(req.ScopeType), req.ScopeUID) != nil {
+	roleOK := rbac.ValidRole(req.Role)
+	if !roleOK {
+		if _, err := s.deps.Store.GetRoleDefinition(r.Context(), req.Role); err == nil {
+			roleOK = true
+		}
+	}
+	if !roleOK || domain.ValidateScope(domain.ScopeType(req.ScopeType), req.ScopeUID) != nil {
 		writeErr(w, 422, "validation_error", "role ou scope invalide", nil)
 		return
 	}
@@ -581,4 +597,10 @@ func (s *Server) handleRoleAssignDelete(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, 204, nil)
+}
+
+type aiRole struct {
+	Name        string   `json:"name"`
+	Permissions []string `json:"permissions"`
+	BuiltIn     bool     `json:"builtIn"`
 }
