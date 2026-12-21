@@ -86,7 +86,7 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 	}
 	res := Result{StateDir: opts.StateDir, SetupToken: string(tokenRaw), ListenAddr: opts.ListenAddr, PublicURL: opts.PublicURL}
 	if opts.Systemd {
-		path := "/etc/systemd/system/miniazure.service"
+		path := "/etc/systemd/system/minicloud.service"
 		content := fmt.Sprintf("[Unit]\nDescription=Mini Cloud control plane\nAfter=network.target\n[Service]\nExecStart=/usr/local/bin/cloudd --state-dir %s\nRestart=always\n[Install]\nWantedBy=multi-user.target\n", opts.StateDir)
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			return Result{}, err
@@ -126,7 +126,7 @@ func OpenServer(ctx context.Context, stateDir string) (*server.Server, error) {
 	al := audit.NewLogger(st)
 	ops := operations.NewManager(st, al)
 	cat := catalog.NewRegistry()
-	systemdDir := os.Getenv("MINIAZURE_SYSTEMD_DIR")
+	systemdDir := os.Getenv("MINICLOUD_SYSTEMD_DIR")
 	rtDriver, err := cloudruntime.New(cloudruntime.Config{StateDir: stateDir, SystemdDir: systemdDir})
 	if err != nil {
 		_ = st.Close()

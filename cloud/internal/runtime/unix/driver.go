@@ -174,7 +174,7 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		"linux": map[string]any{
 			"namespaces":  []map[string]string{{"type": "pid"}, {"type": "ipc"}, {"type": "uts"}, {"type": "mount"}, {"type": "network"}},
 			"resources":   map[string]any{"memory": map[string]any{"limit": spec.MemoryMB * 1024 * 1024}, "cpu": map[string]any{"quota": int64(spec.CPUMillicores) * 1000, "period": 100000}},
-			"cgroupsPath": "miniazure/" + spec.ResourceUID,
+			"cgroupsPath": "minicloud/" + spec.ResourceUID,
 		},
 	}
 	cfgRaw, _ := json.MarshalIndent(config, "", "  ")
@@ -182,14 +182,14 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	if err := writeFileMode(cfgPath, cfgRaw, 0o600); err != nil {
 		return cloudruntime.ObservedState{}, err
 	}
-	unitPath := filepath.Join(d.cfg.SystemdDir, "miniazure-"+spec.ResourceUID+".service")
+	unitPath := filepath.Join(d.cfg.SystemdDir, "minicloud-"+spec.ResourceUID+".service")
 	unit := fmt.Sprintf(`[Unit]
 Description=Mini Cloud resource %s (%s)
 After=network.target
 
 [Service]
 ExecStart=%s run --bundle %s %s
-Slice=miniazure.slice
+Slice=minicloud.slice
 Restart=always
 KillMode=mixed
 

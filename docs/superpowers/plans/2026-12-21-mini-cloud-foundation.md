@@ -16,7 +16,7 @@
 - Module path: `github.com/philipota/arp-homelab/cloud`; project root `cloud/`.
 - Go 1.27; tests run with `cd cloud && go test ./...`.
 - No external daemon required for control plane: SQLite WAL + embedded migrations (`go:embed`), single-node Unix layout.
-- State layout: `/var/lib/miniazure/{state.db,secrets.key,resources/,backups/}` with state/master key `0600`, dirs `0700`; paths configurable only for bootstrap/tests.
+- State layout: `/var/lib/minicloud/{state.db,secrets.key,resources/,backups/}` with state/master key `0600`, dirs `0700`; paths configurable only for bootstrap/tests.
 - API base `/api/v1`, OpenAPI 3.1, error envelope `{"error":{"code","message","fields","requestId"}}`, ETag/If-Match optimistic concurrency, async mutations return `202` + `Location: /api/v1/operations/{id}`.
 - Everything functional is configurable via API/portal; no feature config file after bootstrap.
 - Generic API: no tool/provider-specific endpoints or fields; all clients use same routes/RBAC/audit.
@@ -624,7 +624,7 @@ type Result struct { StateDir string; SetupToken string; ListenAddr string; Syst
 func Bootstrap(ctx context.Context, opts Options) (Result, error)
 func (s *Server) FirstRun(ctx context.Context, setupToken string, req FirstRunRequest) (FirstRunResponse, error) // creates initial tenant, Owner principal, project? tenant only; returns service principal secret once? first-run token generated local and printed by cloudctl; exchange via POST /api/v1/setup with token to create admin/service principal; after that setup disabled
 ```
-- `cloudctl bootstrap` creates dirs (`0700`), master key file (`0600`), opens/migrates `state.db`, writes minimal `bootstrap.json` (`listen`, `state_dir`, `public_url` only) or passes flags, installs `deploy/miniazure.service` template if `Systemd` (file only, no systemctl unless explicitly requested), prints setup URL/token. `cloudd` reads bootstrap config + env overrides; `POST /api/v1/setup` accepts setup token only until initialized and creates first tenant/admin service principal or user according to request; setup token single-use/expiry and logged; after initialized endpoint 404/403.
+- `cloudctl bootstrap` creates dirs (`0700`), master key file (`0600`), opens/migrates `state.db`, writes minimal `bootstrap.json` (`listen`, `state_dir`, `public_url` only) or passes flags, installs `deploy/minicloud.service` template if `Systemd` (file only, no systemctl unless explicitly requested), prints setup URL/token. `cloudd` reads bootstrap config + env overrides; `POST /api/v1/setup` accepts setup token only until initialized and creates first tenant/admin service principal or user according to request; setup token single-use/expiry and logged; after initialized endpoint 404/403.
 - Tests: bootstrap temp dir permissions/state/key creation/idempotent? (existing DB preserved); setup token exchange creates tenant + owner role assignment, second exchange fails; API requires auth afterward; service principal token works; no plaintext secret in logs/state; bootstrap config file only boot fields.
 
 - [ ] **Step 1: Write failing bootstrap/setup tests**
@@ -662,6 +662,6 @@ git add cloud Makefile scripts/ci_local.sh && git commit -m "test(cloud): add fo
 
 ## Self-review notes
 
-- Spec coverage Phase 1: domain/Azure concepts (T2–T5), RBAC/identity/service principals (T5–T6, T9–T10), generic settings API/portal backend foundation (T8, T12), secrets/audit/operations/resources/catalog/quota/fake provider (T7, T9, T11), API/OpenAPI (T12–T13), bootstrap (T14), integration/CI (T15). Runtime OCI/ingress/providers/portal/OpenTofu are separate plans per roadmap.
+- Spec coverage Phase 1: domain/cloud concepts (T2–T5), RBAC/identity/service principals (T5–T6, T9–T10), generic settings API/portal backend foundation (T8, T12), secrets/audit/operations/resources/catalog/quota/fake provider (T7, T9, T11), API/OpenAPI (T12–T13), bootstrap (T14), integration/CI (T15). Runtime OCI/ingress/providers/portal/OpenTofu are separate plans per roadmap.
 - Review Focus tests are pinned: tenant isolation (T3/T4/T11/T12/T13/T15), locks (T11/T13/T15), stale generations (T4/T11), secrets non-leakage (T7/T8/T9/T13/T15), ETag/idempotency (T9/T11/T12/T13).
 - Type consistency: `domain.*` names used across T2–T15; provider interface defined in T11 and used in T12–T15; auth `Principal` defined T10 and used by server; settings sections/roles/actions lists shared constants.

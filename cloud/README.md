@@ -1,6 +1,6 @@
 # Mini Cloud — socle (Phase 1)
 
-Control plane générique en Go pour un mini-cloud type Azure : tenants, projets,
+Control plane générique en Go pour un mini-cloud générique : tenants, projets,
 resource groups, ressources génériques, opérations asynchrones, RBAC
 hiérarchique, secrets AES-GCM, réglages versionnés/validés, audit, API REST/OpenAPI
 et bootstrap local.
@@ -25,8 +25,8 @@ et bootstrap local.
 ```bash
 cd cloud
 go test ./...
-go run ./cmd/cloudctl bootstrap --state-dir /tmp/miniazure-dev --listen 127.0.0.1:8443
-go run ./cmd/cloudd --state-dir /tmp/miniazure-dev
+go run ./cmd/cloudctl bootstrap --state-dir /tmp/minicloud-dev --listen 127.0.0.1:8443
+go run ./cmd/cloudd --state-dir /tmp/minicloud-dev
 ```
 
 Le bootstrap affiche un `setupToken` à échanger une seule fois via

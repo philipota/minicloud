@@ -47,7 +47,7 @@ func TestDriverEnsureObserveDeleteIsolation(t *testing.T) {
 	if strings.Contains(string(unitRaw), "s3cret") {
 		t.Fatalf("secret leaked in unit: %s", unitRaw)
 	}
-	if !strings.Contains(string(unitRaw), "ExecStart=crun run --bundle") || !strings.Contains(string(unitRaw), "Slice=miniazure.slice") {
+	if !strings.Contains(string(unitRaw), "ExecStart=crun run --bundle") || !strings.Contains(string(unitRaw), "Slice=minicloud.slice") {
 		t.Fatalf("unit bad: %s", unitRaw)
 	}
 	cfgPath := filepath.Join(dir, "resources", spec.ResourceUID, "bundle", "config.json")

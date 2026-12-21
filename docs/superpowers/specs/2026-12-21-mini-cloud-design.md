@@ -1,4 +1,4 @@
-# Mini Azure — plateforme mini-cloud générique (design)
+# Mini Cloud — plateforme mini-cloud générique (design)
 
 Date : 2026-12-21
 Statut : à approuver
@@ -10,7 +10,7 @@ personne ou petite équipe qui veut exploiter des ressources cloud sans être
 liée à un fournisseur public : bases de données, messagerie, stockage objet,
 applications et futurs services.
 
-Le produit reprend les **concepts clés d'Azure** — tenant, projet
+Le produit reprend les **concepts clés d'un cloud public** — tenant, projet
 (équivalent subscription), resource group, providers/types de ressources,
 catalogue, opérations asynchrones, RBAC, secrets, quotas, verrous, audit,
 portail et IaC — avec une expérience de console cloud.
@@ -24,8 +24,8 @@ Principes directeurs explicitement demandés :
   explicites, pas de grappe distribuée ni d'orchestrateur lourd en v1 ;
 - **API centralisée** de provisionnement et de configuration ;
 - **identité et permissions centralisées** ;
-- **portail** pour créer, configurer et gérer les ressources comme sur
-  Azure ;
+- **portail** pour créer, configurer et gérer les ressources comme dans une
+  console cloud ;
 - **tout gérer avec OpenTofu** via un **provider custom** ;
 - aucune attache à une brique particulière (Quadlet, Kubernetes, etc.) :
   le modèle et l'API sont indépendants du driver d'exécution.
@@ -40,7 +40,7 @@ l'ancien déploiement.
 - **Control plane API-first** : API REST/OpenAPI centrale, source de vérité
   du désiré, modèle déclaratif typé, opérations asynchrones, idempotence,
   concurrence optimiste, audit.
-- **Concepts Azure complets** pour un mini-cloud :
+- **Concepts cloud complets** pour un mini-cloud :
   - Tenant (organisation), Project (subscription), Resource Group, Resource ;
   - Provider, ResourceType, Version, Plan/SKU, Location ;
   - Operation (long-running), Actions (`backup`, `rotate-secret`, `restart`…),
@@ -55,7 +55,7 @@ l'ancien déploiement.
 - **Exécution réconciliée sur un nœud Linux** : contrôleurs qui convergent
   l'état observé vers l'état désiré, driver local basé sur les primitives
   Linux/Unix, driver interchangeable pour un futur mode cluster.
-- **Portail web Azure-like** : navigation Tenant > Project > Resource Group >
+- **Portail web cloud** : navigation Tenant > Project > Resource Group >
   Resource, marketplace, assistants de création générés depuis les schémas,
   exploitation, logs, secrets, RBAC, quotas, audit, thème clair/sombre.
 - **OpenTofu custom provider** : créer, lire, modifier, importer et détruire
@@ -73,7 +73,7 @@ l'ancien déploiement.
 
 - Cluster multi-nœuds, haute disponibilité du control plane, consensus
   distribué, multi-région, SLA.
-- Compatibilité API Azure ARM réelle, templates ARM/Bicep.
+- Compatibilité avec les API ou formats propriétaires d'autres fournisseurs cloud.
 - Facturation/paiement ; les plans exposent des limites et des quotas, pas
   de coûts réels.
 - Machines virtuelles complètes, Kubernetes-as-a-Service multi-tenant,
@@ -102,7 +102,7 @@ l'ancien déploiement.
   runtime. La CI et les migrations sont en Go.
 - **Philosophie unitaire Linux/Unix** :
   - un seul nœud = une unité de déploiement complète ;
-  - état local dans `/var/lib/miniazure/` (ou équivalent rootless) :
+  - état local dans `/var/lib/minicloud/` (ou équivalent rootless) :
     base SQLite (WAL), clé de chiffrement, répertoires de ressources,
     sauvegardes ; permissions `0700`/`0600` ;
   - un daemon unique `cloudd` (API + portail embarqué + contrôleur +
@@ -161,7 +161,7 @@ l'ancien déploiement.
 1. **Étendre le homelab Quadlet avec un catalogue modulaire**
    - Simple et léger, réutilise l'existant.
    - Refusé comme cible : pas de vrai control plane, pas de réconciliation
-     multi-tenant, pas de scheduler ni de modèle Azure-like.
+     multi-tenant, pas de scheduler ni de modèle cloud.
 
 2. **Control plane + Kubernetes/k3s**
    - Fournit réconciliation, RBAC, stockage et écosystème, mais ajoute un
@@ -192,7 +192,7 @@ l'ancien déploiement.
 
 ## 6. Concepts clés et modèle de domaine
 
-| Concept Azure | Modèle Mini Azure | Rôle |
+| Concept cloud | Modèle Mini Cloud | Rôle |
 |---|---|---|
 | Tenant | `Tenant` | Frontière d'organisation et d'identité ; possède les projets |
 | Subscription | `Project` | Frontière de quotas, facturation/usage et RBAC principal |
@@ -280,7 +280,7 @@ partir de ce contrat.
                          └──────┬───────────────┬──────┘
                                 │               │
                   SQLite WAL + secrets.key   OCI runtime + systemd slices
-                  /var/lib/miniazure/         (crun/runc, cgroups, netns)
+                  /var/lib/minicloud/         (crun/runc, cgroups, netns)
                                 │               │
                          ┌──────▼──────┐  ┌─────▼───────────────────┐
                          │ état local  │  │ ressources : Postgres,  │
@@ -312,7 +312,7 @@ cloud/
       postgresql/ redis/ mqtt/ s3/
     quota/ audit/         # quotas/usage, activity log
     settings/             # réglages versionnés, schémas, validation, rollback
-    fs/                   # arborescence /var/lib/miniazure, permissions
+    fs/                   # arborescence /var/lib/minicloud, permissions
   portal/                 # SvelteKit statique embarqué (build-time Node)
   provider-opentofu/      # module Go, Terraform Plugin Framework
   deploy/                 # unité systemd, templates, manifests
@@ -490,7 +490,7 @@ seul l'endpoint `reveal` autorisé le retourne.
    réconcilie les écarts ; suppression avec finalizers et politique de
    rétention des données (par défaut supprimer après confirmation).
 7. **Persistance des workloads** : chaque ressource a une unité systemd
-   persistante (générée sous `/etc/systemd/system/miniazure-*.service` avec
+   persistante (générée sous `/etc/systemd/system/minicloud-*.service` avec
    slice dédiée) et démarre au boot indépendamment de `cloudd`. Un
    redémarrage/mise à jour de `cloudd` ne coupe pas les bases, brokers ni
    volumes ; `cloudd` réconcilie l'état au redémarrage.
@@ -512,7 +512,7 @@ type Runtime interface {
 - **Driver `unix` v1** : génère une spec OCI et lance les workloads via
   `crun`/`runc` sous un scope systemd/cgroup dédié ; images OCI tirées et
   décompressées en Go (`go-containerregistry` ou équivalent) ; volumes et
-  config dans `/var/lib/miniazure/resources/<id>/` ; réseau local par
+  config dans `/var/lib/minicloud/resources/<id>/` ; réseau local par
   namespaces/veth ou ports loopback dédiés avec allocation dynamique ;
   redémarrage/healthchecks pilotés par `cloudd` + systemd.
 - **Exposition** : `internal` par défaut (loopback/port interne ou socket) ;
@@ -571,7 +571,7 @@ par l'API/le portail (valeurs par défaut intégrées au provider, modifiables
 et auditées) ; les choix initiaux (PostgreSQL officiel, Redis/Valkey,
 Mosquitto ou EMQX, MinIO/Silo) ne sont que des valeurs par défaut.
 
-## 12. Portail Azure-like
+## 12. Portail cloud
 
 - **Navigation** : sélecteur Tenant/Project, breadcrumb
   `Projet > Resource Group > Ressource`, recherche globale, centre
@@ -605,19 +605,19 @@ Mosquitto ou EMQX, MinIO/Silo) ne sont que des valeurs par défaut.
 - Module Go séparé `provider-opentofu/` basé sur Terraform Plugin Framework.
 - Configuration provider : `endpoint`, `client_id`, `client_secret` (ou
   `token`), éventuellement `tenant`/`project` par défaut.
-- Ressources typées v1 : `miniazure_project`, `miniazure_resource_group`,
-  `miniazure_postgresql`, `miniazure_redis`, `miniazure_mqtt`,
-  `miniazure_s3`, `miniazure_role_assignment`, `miniazure_service_principal`.
+- Ressources typées v1 : `minicloud_project`, `minicloud_resource_group`,
+  `minicloud_postgresql`, `minicloud_redis`, `minicloud_mqtt`,
+  `minicloud_s3`, `minicloud_role_assignment`, `minicloud_service_principal`.
 - **Types futurs/génériques** : le schéma d'un provider OpenTofu étant
-  statique, `miniazure_resource` expose un contrat fixe (`provider`, `type`,
+  statique, `minicloud_resource` expose un contrat fixe (`provider`, `type`,
   `name`, `project`, `resource_group`, `plan`, `spec` sous forme de chaîne
   JSON/HCL `jsonencode(...)`, `tags`, `etag`, sorties et secrets) et appelle
   l'API générique. Le catalogue/API/portail découvrent les nouveaux types
   automatiquement ; des ressources typées supplémentaires peuvent être
   générées par codegen (schéma OpenAPI/JSON Schema → HCL) mais ne sont pas
   requises pour qu'un type soit gérable.
-- Data sources : `miniazure_catalog`, `miniazure_resource`,
-  `miniazure_project`, `miniazure_roles`.
+- Data sources : `minicloud_catalog`, `minicloud_resource`,
+  `minicloud_project`, `minicloud_roles`.
 - Comportements : CRUD idempotents, `Import` par ID, lecture d'état/drift,
   attente des opérations longues avec timeouts, gestion des `secretRefs`
   sensibles, erreurs API exploitables.
@@ -632,9 +632,9 @@ Mosquitto ou EMQX, MinIO/Silo) ne sont que des valeurs par défaut.
 - `cloudctl bootstrap` (Go) : détecte Linux/systemd, vérifie ou installe le
   runtime OCI (`crun`/`runc`), vérifie les prérequis cgroups v2/user
   namespaces et le support éventuel de project quotas filesystem, crée
-  l'arborescence `/var/lib/miniazure` (`0700`) et le répertoire systemd des
+  l'arborescence `/var/lib/minicloud` (`0700`) et le répertoire systemd des
   unités de ressources, génère la clé de chiffrement (`0600`), installe
-  l'unité système `miniazure.service` (exécution root, durcie), démarre
+  l'unité système `minicloud.service` (exécution root, durcie), démarre
   `cloudd` avec les seuls paramètres de démarrage locaux (écoute, état, clé
   maître). Le premier démarrage expose un assistant local sur l'API/le
   portail pour créer le tenant/admin initial et configurer le domaine, TLS,
@@ -681,7 +681,7 @@ Mosquitto ou EMQX, MinIO/Silo) ne sont que des valeurs par défaut.
 - **API générique** : tests vérifiant qu'aucune route ni aucun champ public
   n'est spécifique à OpenTofu, Kubernetes, systemd ou un provider ; ajouter
   un type de ressource au catalogue le rend immédiatement visible/gérable
-  via l'API générique, le portail et `miniazure_resource`.
+  via l'API générique, le portail et `minicloud_resource`.
 - **Critère de démo finale** : sur une installation neuve, `cloudctl
   bootstrap`, configuration initiale via l'assistant API/portail (domaine,
   TLS, OIDC, providers, quotas, backups), création d'un projet et d'un
@@ -694,10 +694,10 @@ Mosquitto ou EMQX, MinIO/Silo) ne sont que des valeurs par défaut.
 
 1. **Socle Unix** : domaine, SQLite/migrations, auth OIDC/service principals,
    RBAC, audit, OpenAPI, opérations, quotas, catalog, filesystem
-   `/var/lib/miniazure`, `cloudd`/`cloudctl` squelette et unité systemd.
+   `/var/lib/minicloud`, `cloudd`/`cloudctl` squelette et unité systemd.
 2. **Exécution** : contrôleur/réconcilieur, driver OCI/systemd, ingress/TLS,
    secrets, providers PostgreSQL/Redis/MQTT/S3, tests d'intégration réels.
-3. **Portail** : SPA Azure-like complète, formulaires dynamiques, RBAC,
+3. **Portail** : SPA cloud complète, formulaires dynamiques, RBAC,
    secrets/actions, captures et e2e.
 4. **OpenTofu** : provider Go, ressources/data sources, import/drift,
    acceptance tests, exemples et distribution.
@@ -711,7 +711,7 @@ Mosquitto ou EMQX, MinIO/Silo) ne sont que des valeurs par défaut.
 - **Identité** : OIDC unique par déploiement, provisioning automatique de
   l'utilisateur à la première connexion, appartenance à un tenant explicite
   (invitation/ajout admin, mapping groupes OIDC) ; pas de sync annuaire v1.
-- **OpenTofu** : ressources typées pour les services v1 + `miniazure_resource`
+- **OpenTofu** : ressources typées pour les services v1 + `minicloud_resource`
   générique à `spec` JSON ; les nouveaux types passent par le générique
   (codegen typé optionnel).
 - **Mises à jour** : politique `inPlace`/`restart`/`replace` déclarée par

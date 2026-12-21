@@ -68,7 +68,7 @@ func Definitions() []Definition {
 		{Name: SectionQuotas, Title: "Quotas", Schema: schemaObj(map[string]any{"maxResources": map[string]any{"type": "integer"}, "maxCPUMillicores": map[string]any{"type": "integer"}, "maxMemoryMB": map[string]any{"type": "integer"}, "maxStorageGB": map[string]any{"type": "integer"}}), Defaults: defaultsObj(map[string]any{"maxResources": 100, "maxCPUMillicores": 4000, "maxMemoryMB": 8192, "maxStorageGB": 500})},
 		{Name: SectionNotifications, Title: "Notifications", Schema: schemaObj(map[string]any{"url": map[string]any{"type": "string"}, "enabled": map[string]any{"type": "boolean"}}), Defaults: defaultsObj(map[string]any{"url": "", "enabled": false})},
 		{Name: SectionSecurity, Title: "Sécurité", Schema: schemaObj(map[string]any{"sessionTTLMinutes": map[string]any{"type": "integer", "minimum": 1}}), Defaults: defaultsObj(map[string]any{"sessionTTLMinutes": 720})},
-		{Name: SectionRuntime, Title: "Runtime", Schema: schemaObj(map[string]any{"dataDir": map[string]any{"type": "string"}, "defaultStorageClass": map[string]any{"type": "string"}}), Defaults: defaultsObj(map[string]any{"dataDir": "/var/lib/miniazure", "defaultStorageClass": "local"})},
+		{Name: SectionRuntime, Title: "Runtime", Schema: schemaObj(map[string]any{"dataDir": map[string]any{"type": "string"}, "defaultStorageClass": map[string]any{"type": "string"}}), Defaults: defaultsObj(map[string]any{"dataDir": "/var/lib/minicloud", "defaultStorageClass": "local"})},
 	}
 }
 

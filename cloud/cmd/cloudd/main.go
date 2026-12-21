@@ -21,10 +21,10 @@ func main() {
 		return
 	}
 	fs := flag.NewFlagSet("cloudd", flag.ExitOnError)
-	state := fs.String("state-dir", os.Getenv("MINIAZURE_STATE_DIR"), "state directory")
+	state := fs.String("state-dir", os.Getenv("MINICLOUD_STATE_DIR"), "state directory")
 	_ = fs.Parse(os.Args[1:])
 	if *state == "" {
-		*state = "/var/lib/miniazure"
+		*state = "/var/lib/minicloud"
 	}
 	srv, err := bootstrap.OpenServer(context.Background(), *state)
 	if err != nil {

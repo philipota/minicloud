@@ -21,7 +21,7 @@ func main() {
 		os.Exit(2)
 	}
 	fs := flag.NewFlagSet("bootstrap", flag.ExitOnError)
-	state := fs.String("state-dir", "/var/lib/miniazure", "state directory")
+	state := fs.String("state-dir", "/var/lib/minicloud", "state directory")
 	listen := fs.String("listen", "127.0.0.1:8443", "listen address")
 	public := fs.String("public-url", "https://localhost", "public URL")
 	email := fs.String("admin-email", "", "admin email")
