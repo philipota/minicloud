@@ -673,16 +673,18 @@ Règles PostgreSQL :
   par ressource. Le catalogue est re-fusionné depuis le seed au démarrage
   pour propager ces URLs. Le portail expose aussi « Passkeys & MFA »
   (espace Authelia), un listener interne `17171` de proxy SSO LLDAP et un
-  listener interne `17172` de proxy SSO Artemis/Hawtio ; tous deux exigent
+  listener interne `17172` de proxy SSO Artemis/Hawtio ; tous deux acceptent
+  uniquement les requêtes de `internal-tls`, exigent
   `Remote-User`/`Remote-Groups` (`admins`) et ouvrent une session
   administrateur côté serveur sans login local.
 - **Opérations réelles** : le portail interroge `portal-agent` via un socket
   Unix local et un jeton Podman secret. L'agent systemd utilisateur expose une
   API allowlistée (`start`, `stop`, `restart`, `reload`, logs
   `journalctl --user`, métriques système CPU/RAM/swap/partitions clés) ;
-  l'arrêt des unités critiques (`step-ca`, `caddy`, `internal-tls`,
-  `authelia`, `lldap`, `postgres`, `portal`, agent) est refusé sauf
-  `force: true` explicite par un administrateur (confirmation et audit).
+  l'arrêt et le redémarrage des unités critiques (`step-ca`, `caddy`,
+  `internal-tls`, `authelia`, `lldap`, `postgres`, `portal`, agent) sont
+  refusés sauf `force: true` explicite par un administrateur (confirmation et
+  audit).
   Le conteneur du portail n'a **jamais** accès au socket Podman ni à D-Bus.
 - **Audit** : actions et échecs journalisés en JSON dans `journald` sans secret.
 

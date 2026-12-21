@@ -85,6 +85,15 @@ func TestGraphQLUnifiedAPIAndActionsOnBothAPIs(t *testing.T) {
 	}
 	_ = res.Body.Close()
 
+	// GraphQL query depth is bounded before execution.
+	deep := "{ " + strings.Repeat("a { ", 12) + "id" + strings.Repeat(" }", 12) + " }"
+	res, decoded, body = doGraphQL(t, admin, p.ts.URL, "", deep, nil)
+	if res.StatusCode != http.StatusBadRequest || len(decoded.Errors) == 0 ||
+		decoded.Errors[0].Extensions["code"] != "invalid_query" || !strings.Contains(decoded.Errors[0].Message, "profondeur") {
+		t.Fatalf("GraphQL deep query = %d body=%s", res.StatusCode, body)
+	}
+	_ = res.Body.Close()
+
 	// Mutation without CSRF is rejected before execution.
 	res, decoded, body = doGraphQL(t, admin, p.ts.URL, "", `
 		mutation { unitAction(unit: "forgejo.service", action: RESTART) { unit action result ok } }`, nil)

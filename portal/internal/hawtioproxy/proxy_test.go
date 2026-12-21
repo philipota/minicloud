@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/philipota/arp-homelab/portal/internal/proxyguard"
 )
 
 func newTestServer(t *testing.T, requiredGroup string) (*Server, *int32, *string) {
@@ -93,6 +95,35 @@ func TestProxyRequiresAutheliaHeadersAndAdminGroup(t *testing.T) {
 	}
 }
 
+func TestProxyRestrictsSourceToInternalTLSGateway(t *testing.T) {
+	srv, logins, _ := newTestServer(t, "admins")
+	srv.sources = proxyguard.New("127.0.0.1")
+	h := srv.Handler()
+
+	req := httptest.NewRequest("GET", "http://artemis.ar-philipot.fr/console/user", nil)
+	req.RemoteAddr = "192.0.2.10:4242"
+	req.Header.Set("Remote-User", "alice")
+	req.Header.Set("Remote-Groups", "admins")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("untrusted source = %d body=%q", rec.Code, rec.Body.String())
+	}
+	if atomic.LoadInt32(logins) != 0 {
+		t.Fatal("untrusted source must not trigger admin login")
+	}
+
+	req = httptest.NewRequest("GET", "http://artemis.ar-philipot.fr/console/user", nil)
+	req.RemoteAddr = "127.0.0.1:4242"
+	req.Header.Set("Remote-User", "alice")
+	req.Header.Set("Remote-Groups", "admins")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("trusted source = %d body=%q", rec.Code, rec.Body.String())
+	}
+}
+
 func TestProxyCachesHawtioLoginAndInterceptsAuthRoutes(t *testing.T) {
 	srv, logins, lastCookie := newTestServer(t, "admins")
 	h := srv.Handler()
@@ -143,6 +174,13 @@ func TestProxyHealthAndConfig(t *testing.T) {
 	}
 	if cfg.HealthcheckURL != "http://127.0.0.1:17172/healthz" {
 		t.Fatalf("healthcheck = %q", cfg.HealthcheckURL)
+	}
+	cfg, err = LoadConfig(map[string]string{
+		"PORTAL_ARTEMIS_PROXY_LISTEN_ADDR":    "0.0.0.0:17172",
+		"PORTAL_ARTEMIS_PROXY_ALLOWED_SOURCE": "internal-tls.home.lab",
+	})
+	if err != nil || cfg.AllowedSource != "internal-tls.home.lab" {
+		t.Fatalf("allowed source config = %+v err=%v", cfg, err)
 	}
 	if _, err := LoadConfig(map[string]string{}); err == nil {
 		t.Fatal("listen addr should be required")

@@ -242,7 +242,7 @@ client. Les domaines publics `ar-philipot.fr` utilisent Let's Encrypt.
   (`swagger-ui-dist 5.34.0` vendorisé, jeton CSRF injecté pour les essais
   admin). **API GraphQL unifiée** : `POST /api/v1/graphql`, avec les requêtes
   du portail et la mutation `unitAction` (mêmes actions start/stop/restart/
-  reload + force que REST). La page `/identity` expose Authelia (Entra ID) et
+  reload + force que REST, profondeur de requête limitée à 10). La page `/identity` expose Authelia (Entra ID) et
   LLDAP (AD/groupes) en lecture seule ; l'annuaire détaillé est admin-only.
   Session HttpOnly, mutations admin + `X-CSRF-Token`, contrôle d'origine,
   validation stricte, corps limité à 64 Kio, CSP stricte (hash du script
@@ -264,7 +264,7 @@ client. Les domaines publics `ar-philipot.fr` utilisent Let's Encrypt.
   `host/systemd/arp-homelab-portal-agent.service` +
   `scripts/portal_agent.py`, exécuté en `systemd --user`.
   - actions : `start`, `restart`, `reload` sur les unités autorisées ;
-    `stop` interdit sur les unités protégées (`step-ca`, `caddy`,
+    `stop` et `restart` interdits sur les unités protégées (`step-ca`, `caddy`,
     `internal-tls`, `authelia`, `lldap`, `postgres`, `portal`, agent) sauf
     `force: true` explicite depuis l'interface/API (confirmation admin,
     audit) ;
@@ -329,14 +329,17 @@ l'application, sans redemander mot de passe ni MFA.
 - **LLDAP UI** : la route passe par un proxy SSO intégré au portail
   (`PORTAL_LLDAP_PROXY_LISTEN_ADDR`, port `LLDAP_SSO_PROXY_PORT=17171`).
   Caddy transmet `Remote-User` / `Remote-Groups` après `forward_auth` ; le
-  proxy vérifie le groupe `admins`, ouvre une session administrateur LLDAP
+  proxy n'accepte que les requêtes de `internal-tls` (`PORTAL_LLDAP_PROXY_ALLOWED_SOURCE`),
+  vérifie le groupe `admins`, ouvre une session administrateur LLDAP
   avec le secret Podman `lldap_admin_password` et l'injecte côté serveur
   (aucun mot de passe LLDAP demandé dans le navigateur). Le conteneur
   `portal` monte ce secret en lecture seule (`0444`) ; le port du proxy reste
   interne à `homelab-net`.
 - **Artemis / console Hawtio** : seconde route SSO intégrée au portail
   (`PORTAL_ARTEMIS_PROXY_LISTEN_ADDR`, port `ARTEMIS_SSO_PROXY_PORT=17172`).
-  Après `forward_auth` (groupe `admins`), le proxy se connecte réellement à
+  Le proxy n'accepte que les requêtes de `internal-tls`
+  (`PORTAL_ARTEMIS_PROXY_ALLOWED_SOURCE`). Après `forward_auth` (groupe
+  `admins`), le proxy se connecte réellement à
   Hawtio via `POST /console/auth/login` avec le compte administrateur Artemis
   (secret Podman `artemis_admin_password` monté uniquement dans `portal`,
   `0444`), récupère le cookie de session `JSESSIONID` et l'injecte côté

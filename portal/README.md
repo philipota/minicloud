@@ -66,8 +66,11 @@ utilisateur, script `scripts/portal_agent.py`) qui expose un socket Unix local
 Podman secret et une allowlist d'unités.
 
 Le portail et l'agent sont rootless ; l'agent vérifie l'allowlist, interdit
-l'arrêt des unités critiques (`step-ca`, `caddy`, `internal-tls`, `authelia`,
-`lldap`, `postgres`, `portal`, agent), limite les logs et journalise les actions.
+l'arrêt et le redémarrage des unités critiques (`step-ca`, `caddy`,
+`internal-tls`, `authelia`, `lldap`, `postgres`, `portal`, agent) sans
+`force`, limite les logs et journalise les actions. Les proxys SSO internes
+n'acceptent que les requêtes de `internal-tls` (`*_PROXY_ALLOWED_SOURCE`) ;
+l'API GraphQL limite la profondeur des requêtes à 10.
 
 ## Développement
 

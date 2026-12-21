@@ -99,6 +99,16 @@ class TestPortalAgent(unittest.TestCase):
         self.assertEqual(data["error"]["code"], "unit_protected")
         self.assertEqual(len(self.runner.actions), 1)
 
+        status, data = self.request("POST", "/v1/units/authelia.service/action", {"action": "restart"})
+        self.assertEqual(status, 403)
+        self.assertEqual(data["error"]["code"], "unit_protected")
+        self.assertEqual(len(self.runner.actions), 1)
+
+        status, data = self.request("POST", "/v1/units/authelia.service/action", {"action": "restart", "force": True})
+        self.assertEqual(status, 200, data)
+        self.assertTrue(data["force"])
+        self.assertEqual(self.runner.actions[-1], ("authelia.service", "restart"))
+
         status, data = self.request("POST", "/v1/units/authelia.service/action", {"action": "stop", "force": True})
         self.assertEqual(status, 200, data)
         self.assertTrue(data["force"])

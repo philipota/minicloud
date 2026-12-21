@@ -227,7 +227,7 @@ class TestPortal(unittest.TestCase):
         for needle in (
             "graphql.NewSchema", "resolveGraphQLUnitAction",
             "unitAction", "directoryUsers", "directoryGroups", "identity",
-            "apiCSRFValid", "graphQLOperationType",
+            "apiCSRFValid", "graphQLOperationType", "graphQLMaxDepth",
         ):
             self.assertIn(needle, graphql, needle)
         server_go = (REPO / "portal/internal/server/server.go").read_text()

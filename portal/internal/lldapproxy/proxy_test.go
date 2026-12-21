@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/philipota/arp-homelab/portal/internal/proxyguard"
 )
 
 func fakeJWT(exp int64) string {
@@ -99,6 +101,35 @@ func TestProxyRequiresAutheliaHeadersAndAdminGroup(t *testing.T) {
 	}
 }
 
+func TestProxyRestrictsSourceToInternalTLSGateway(t *testing.T) {
+	srv, _, logins, _ := newTestServer(t, "admins")
+	srv.sources = proxyguard.New("127.0.0.1")
+	h := srv.Handler()
+
+	req := httptest.NewRequest("GET", "http://lldap-ui.ar-philipot.fr/api/graphql", nil)
+	req.RemoteAddr = "192.0.2.10:4242"
+	req.Header.Set("Remote-User", "alice")
+	req.Header.Set("Remote-Groups", "admins")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("untrusted source = %d body=%q", rec.Code, rec.Body.String())
+	}
+	if atomic.LoadInt32(logins) != 0 {
+		t.Fatal("untrusted source must not trigger admin login")
+	}
+
+	req = httptest.NewRequest("GET", "http://lldap-ui.ar-philipot.fr/api/graphql", nil)
+	req.RemoteAddr = "127.0.0.1:4242"
+	req.Header.Set("Remote-User", "alice")
+	req.Header.Set("Remote-Groups", "admins")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("trusted source = %d body=%q", rec.Code, rec.Body.String())
+	}
+}
+
 func TestProxyInjectsAdminSessionAndCachesLogin(t *testing.T) {
 	srv, _, logins, lastCookie := newTestServer(t, "admins")
 	handler := srv.Handler()
@@ -154,6 +185,13 @@ func TestLoadConfigDefaultsAndValidation(t *testing.T) {
 	}
 	if cfg.HealthcheckURL != "http://127.0.0.1:17171/healthz" {
 		t.Fatalf("healthcheck = %q", cfg.HealthcheckURL)
+	}
+	cfg, err = LoadConfig(map[string]string{
+		"PORTAL_LLDAP_PROXY_LISTEN_ADDR":    "0.0.0.0:17171",
+		"PORTAL_LLDAP_PROXY_ALLOWED_SOURCE": "internal-tls.home.lab",
+	})
+	if err != nil || cfg.AllowedSource != "internal-tls.home.lab" {
+		t.Fatalf("allowed source config = %+v err=%v", cfg, err)
 	}
 	if _, err := LoadConfig(map[string]string{}); err == nil {
 		t.Fatal("listen addr should be required")

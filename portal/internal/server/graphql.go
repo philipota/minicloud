@@ -22,6 +22,8 @@ type graphQLRequest struct {
 	Variables     map[string]any `json:"variables"`
 }
 
+const graphQLMaxDepth = 10
+
 func writeGraphQLError(w http.ResponseWriter, status int, code, message string) {
 	writeJSON(w, status, map[string]any{
 		"errors": []map[string]any{{
@@ -68,6 +70,70 @@ func graphQLOperationType(query, operationName string) (string, error) {
 	return first, nil
 }
 
+func graphQLSelectionDepth(set *ast.SelectionSet, fragments map[string]*ast.FragmentDefinition, active map[string]bool, depth int) int {
+	if set == nil {
+		return depth
+	}
+	max := depth
+	for _, selection := range set.Selections {
+		switch node := selection.(type) {
+		case *ast.Field:
+			d := depth + 1
+			if node.SelectionSet != nil {
+				d = graphQLSelectionDepth(node.SelectionSet, fragments, active, d)
+			}
+			if d > max {
+				max = d
+			}
+		case *ast.InlineFragment:
+			if node.SelectionSet != nil {
+				if d := graphQLSelectionDepth(node.SelectionSet, fragments, active, depth); d > max {
+					max = d
+				}
+			}
+		case *ast.FragmentSpread:
+			if node.Name == nil || active[node.Name.Value] {
+				continue
+			}
+			fragment, ok := fragments[node.Name.Value]
+			if !ok || fragment.SelectionSet == nil {
+				continue
+			}
+			active[node.Name.Value] = true
+			d := graphQLSelectionDepth(fragment.SelectionSet, fragments, active, depth)
+			delete(active, node.Name.Value)
+			if d > max {
+				max = d
+			}
+		}
+	}
+	return max
+}
+
+func graphQLQueryDepth(query string) (int, error) {
+	doc, err := parser.Parse(parser.ParseParams{Source: query})
+	if err != nil {
+		return 0, err
+	}
+	fragments := make(map[string]*ast.FragmentDefinition)
+	for _, def := range doc.Definitions {
+		if fragment, ok := def.(*ast.FragmentDefinition); ok && fragment.Name != nil {
+			fragments[fragment.Name.Value] = fragment
+		}
+	}
+	max := 0
+	for _, def := range doc.Definitions {
+		op, ok := def.(*ast.OperationDefinition)
+		if !ok || op.SelectionSet == nil {
+			continue
+		}
+		if depth := graphQLSelectionDepth(op.SelectionSet, fragments, map[string]bool{}, 0); depth > max {
+			max = depth
+		}
+	}
+	return max, nil
+}
+
 func (s *Server) handleGraphQL(w http.ResponseWriter, r *http.Request) {
 	if ct := strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"), ";")[0]); ct != "" && !strings.EqualFold(ct, "application/json") {
 		writeGraphQLError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type application/json requis")
@@ -101,6 +167,15 @@ func (s *Server) handleGraphQL(w http.ResponseWriter, r *http.Request) {
 	}
 	if opType == ast.OperationTypeMutation && !s.apiCSRFValid(r, sess) {
 		writeGraphQLError(w, http.StatusForbidden, "csrf_failed", "jeton CSRF invalide")
+		return
+	}
+	depth, err := graphQLQueryDepth(req.Query)
+	if err != nil {
+		writeGraphQLError(w, http.StatusBadRequest, "invalid_query", err.Error())
+		return
+	}
+	if depth > graphQLMaxDepth {
+		writeGraphQLError(w, http.StatusBadRequest, "invalid_query", fmt.Sprintf("profondeur GraphQL maximale dépassée (%d)", graphQLMaxDepth))
 		return
 	}
 	if s.graphqlSchema == nil {

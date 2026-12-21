@@ -144,6 +144,7 @@ class TestSSO(unittest.TestCase):
             "PORTAL_LLDAP_ADMIN_USER=admin",
             "PORTAL_LLDAP_ADMIN_PASSWORD_FILE=/run/secrets/lldap_admin_password",
             "PORTAL_LLDAP_REQUIRED_GROUP=admins",
+            "PORTAL_LLDAP_PROXY_ALLOWED_SOURCE=internal-tls.${INTERNAL_DOMAIN}",
             "PORTAL_LLDAP_COOKIE_SECURE=true",
         ):
             self.assertIn(needle, env, needle)
@@ -163,6 +164,7 @@ class TestSSO(unittest.TestCase):
             "PORTAL_ARTEMIS_ADMIN_USER=admin",
             "PORTAL_ARTEMIS_ADMIN_PASSWORD_FILE=/run/secrets/artemis_admin_password",
             "PORTAL_ARTEMIS_REQUIRED_GROUP=admins",
+            "PORTAL_ARTEMIS_PROXY_ALLOWED_SOURCE=internal-tls.${INTERNAL_DOMAIN}",
             "PORTAL_ARTEMIS_COOKIE_SECURE=true",
         ):
             self.assertIn(needle, env, needle)

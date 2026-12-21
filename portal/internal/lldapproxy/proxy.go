@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/philipota/arp-homelab/portal/internal/proxyguard"
 )
 
 const (
@@ -30,6 +32,7 @@ type Config struct {
 	AdminPasswordFile string
 	RequiredGroup     string
 	CookieSecure      bool
+	AllowedSource     string
 }
 
 type session struct {
@@ -47,6 +50,7 @@ type Server struct {
 
 	mu      sync.Mutex
 	session session
+	sources *proxyguard.Allowlist
 }
 
 func envOr(env map[string]string, key, fallback string) string {
@@ -77,6 +81,7 @@ func LoadConfig(env map[string]string) (Config, error) {
 		AdminUser:         envOr(env, "PORTAL_LLDAP_ADMIN_USER", "admin"),
 		AdminPasswordFile: envOr(env, "PORTAL_LLDAP_ADMIN_PASSWORD_FILE", "/run/secrets/lldap_admin_password"),
 		RequiredGroup:     envOr(env, "PORTAL_LLDAP_REQUIRED_GROUP", "admins"),
+		AllowedSource:     envOr(env, "PORTAL_LLDAP_PROXY_ALLOWED_SOURCE", ""),
 	}
 	if cfg.ListenAddr == "" {
 		return cfg, errors.New("PORTAL_LLDAP_PROXY_LISTEN_ADDR requis")
@@ -130,6 +135,7 @@ func New(cfg Config, logger *slog.Logger) (*Server, error) {
 		client:     &http.Client{Timeout: 10 * time.Second},
 		proxy:      rp,
 		logger:     logger,
+		sources:    proxyguard.New(cfg.AllowedSource),
 	}
 	return s, nil
 }
@@ -274,6 +280,10 @@ func (s *Server) Handler() http.Handler {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(`{"status":"ok"}`))
+			return
+		}
+		if !s.sources.Allow(r) {
+			http.Error(w, "source non autorisée", http.StatusForbidden)
 			return
 		}
 		if r.URL.Path == "/auth/logout" {

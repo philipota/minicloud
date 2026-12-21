@@ -320,8 +320,8 @@ class Agent:
         self.check_unit(unit)
         if action not in ALLOWED_ACTIONS:
             raise AgentError(422, "invalid_action", "action invalide")
-        if action == "stop" and unit in self.protected and not force:
-            raise AgentError(403, "unit_protected", "unité protégée : arrêt interdit sans force")
+        if action in ("stop", "restart") and unit in self.protected and not force:
+            raise AgentError(403, "unit_protected", "unité protégée : arrêt ou redémarrage interdit sans force")
         if action in ("stop", "restart") and force:
             result = self.runner.action(unit, action)
             self.audit("unit_action", unit=unit, action=action, force=True, result=result)
