@@ -1,0 +1,229 @@
+package resources
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/philipota/arp-homelab/cloud/internal/audit"
+	"github.com/philipota/arp-homelab/cloud/internal/catalog"
+	"github.com/philipota/arp-homelab/cloud/internal/domain"
+	"github.com/philipota/arp-homelab/cloud/internal/operations"
+	"github.com/philipota/arp-homelab/cloud/internal/quota"
+	"github.com/philipota/arp-homelab/cloud/internal/store"
+)
+
+var ErrReplacementRequired = errors.New("replacement required")
+var ErrLocked = errors.New("resource locked")
+var ErrPreconditionFailed = errors.New("precondition failed")
+var ErrPermissionDenied = errors.New("permission denied")
+
+type UpdateDecision struct {
+	InPlace, Restart, Replace bool
+	Reason                    string
+}
+type Provider interface {
+	PlanUpdate(current, desired domain.Resource) (UpdateDecision, error)
+	Apply(ctx context.Context, op domain.Operation, r domain.Resource) (domain.ResourceStatus, map[string]any, map[string]string, error)
+}
+type Service struct {
+	store     *store.Store
+	catalog   *catalog.Registry
+	ops       *operations.Manager
+	audit     *audit.Logger
+	quota     *quota.Service
+	providers map[string]Provider
+}
+
+func NewService(st *store.Store, cat *catalog.Registry, ops *operations.Manager, al *audit.Logger, q *quota.Service) *Service {
+	return &Service{store: st, catalog: cat, ops: ops, audit: al, quota: q, providers: map[string]Provider{}}
+}
+func (s *Service) RegisterProvider(provider, kind string, p Provider) {
+	s.providers[provider+"/"+kind] = p
+}
+
+func (s *Service) checkLocks(ctx context.Context, r domain.Resource, write bool) error {
+	for _, scope := range [][2]string{{string(domain.ScopeResource), r.UID}, {string(domain.ScopeResourceGroup), r.GroupUID}} {
+		locks, err := s.store.ListLocksFor(ctx, scope[0], scope[1])
+		if err != nil {
+			return err
+		}
+		for _, l := range locks {
+			if l.Kind == "CanNotDelete" || (write && l.Kind == "ReadOnly") {
+				return ErrLocked
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Service) Create(ctx context.Context, actor, tenant, project, group string, desired domain.Resource, idempotencyKey string) (domain.Resource, domain.Operation, error) {
+	rt, err := s.catalog.Get(desired.Provider, desired.Type)
+	if err != nil {
+		return domain.Resource{}, domain.Operation{}, err
+	}
+	if desired.Plan == "" {
+		desired.Plan = "small"
+	}
+	if _, ok := rt.Plan(desired.Plan); !ok {
+		return domain.Resource{}, domain.Operation{}, errors.New("unknown plan")
+	}
+	if s.quota != nil {
+		if err := s.quota.CheckResource(ctx, desired.ProjectUID, desired.Provider, desired.Type, desired.Plan, rt); err != nil {
+			return domain.Resource{}, domain.Operation{}, err
+		}
+	}
+	if desired.UID == "" {
+		uid, err := domain.NewUID("res")
+		if err != nil {
+			return domain.Resource{}, domain.Operation{}, err
+		}
+		desired.UID = uid
+	}
+	if desired.ID == "" {
+		desired.ID = domain.CanonicalResourceID(tenant, project, group, desired.Provider, desired.Type, desired.Name)
+	}
+	desired.Tenant, desired.Project, desired.ResourceGroup = tenant, project, group
+	desired.Generation = 1
+	desired.ETag = "1"
+	desired.APIVersion = "v1"
+	if desired.Location == "" {
+		desired.Location = "local"
+	}
+	if desired.Status.ProvisioningState == "" {
+		desired.Status = domain.ResourceStatus{ProvisioningState: domain.ProvisioningCreating}
+	}
+	if err := s.store.CreateResource(ctx, desired); err != nil {
+		return domain.Resource{}, domain.Operation{}, err
+	}
+	op, _, err := s.ops.Create(ctx, domain.Operation{TargetUID: desired.UID, TargetKind: "resource", TargetID: desired.ID, ProjectUID: desired.ProjectUID, Kind: "Create", Status: domain.OpPending, TargetGeneration: desired.Generation, Actor: actor, IdempotencyKey: idempotencyKey})
+	if err != nil {
+		return domain.Resource{}, domain.Operation{}, err
+	}
+	_ = s.audit.Record(ctx, domain.AuditEvent{TenantUID: desired.TenantUID, ProjectUID: desired.ProjectUID, ActorUID: actor, Action: "resources.create", TargetUID: desired.UID, TargetKind: "resource", Result: "Accepted"})
+	return desired, op, nil
+}
+
+func (s *Service) Plan(ctx context.Context, current, desired domain.Resource) (UpdateDecision, error) {
+	rt, err := s.catalog.Get(desired.Provider, desired.Type)
+	if err != nil {
+		return UpdateDecision{}, err
+	}
+	if p, ok := s.providers[desired.Provider+"/"+desired.Type]; ok {
+		return p.PlanUpdate(current, desired)
+	}
+	policy := rt.UpdatePolicy
+	if policy == nil {
+		policy = map[string]string{}
+	}
+	for field, pol := range policy {
+		_ = field
+		if pol == "replace" {
+			return UpdateDecision{Replace: true, Reason: "policy requires replacement"}, nil
+		}
+		if pol == "restart" {
+			return UpdateDecision{InPlace: true, Restart: true}, nil
+		}
+	}
+	if current.Plan != desired.Plan {
+		return UpdateDecision{InPlace: true}, nil
+	}
+	return UpdateDecision{InPlace: true}, nil
+}
+
+func (s *Service) Update(ctx context.Context, actor string, current, desired domain.Resource, replace bool, idempotencyKey string) (domain.Resource, domain.Operation, error) {
+	if err := s.checkLocks(ctx, current, true); err != nil {
+		return domain.Resource{}, domain.Operation{}, err
+	}
+	if desired.Provider == "" {
+		desired.Provider = current.Provider
+	}
+	if desired.Type == "" {
+		desired.Type = current.Type
+	}
+	if desired.Plan == "" {
+		desired.Plan = current.Plan
+	}
+	decision, err := s.Plan(ctx, current, desired)
+	if err != nil {
+		return domain.Resource{}, domain.Operation{}, err
+	}
+	if decision.Replace && !replace {
+		return domain.Resource{}, domain.Operation{}, ErrReplacementRequired
+	}
+	updated, err := s.store.UpdateResourceDesired(ctx, current.UID, desired.Spec, desired.Plan, desired.Tags, current.Generation)
+	if err != nil {
+		return domain.Resource{}, domain.Operation{}, err
+	}
+	op, _, err := s.ops.Create(ctx, domain.Operation{TargetUID: updated.UID, TargetKind: "resource", TargetID: updated.ID, ProjectUID: updated.ProjectUID, Kind: "Update", Status: domain.OpPending, TargetGeneration: updated.Generation, Actor: actor, IdempotencyKey: idempotencyKey})
+	if err != nil {
+		return domain.Resource{}, domain.Operation{}, err
+	}
+	_ = s.audit.Record(ctx, domain.AuditEvent{TenantUID: updated.TenantUID, ProjectUID: updated.ProjectUID, ActorUID: actor, Action: "resources.update", TargetUID: updated.UID, TargetKind: "resource", Result: "Accepted"})
+	return updated, op, nil
+}
+
+func (s *Service) Delete(ctx context.Context, actor string, r domain.Resource, idempotencyKey string) (domain.Operation, error) {
+	if err := s.checkLocks(ctx, r, false); err != nil {
+		return domain.Operation{}, err
+	}
+	op, _, err := s.ops.Create(ctx, domain.Operation{TargetUID: r.UID, TargetKind: "resource", TargetID: r.ID, ProjectUID: r.ProjectUID, Kind: "Delete", Status: domain.OpPending, TargetGeneration: r.Generation, Actor: actor, IdempotencyKey: idempotencyKey})
+	if err != nil {
+		return domain.Operation{}, err
+	}
+	_ = s.audit.Record(ctx, domain.AuditEvent{TenantUID: r.TenantUID, ProjectUID: r.ProjectUID, ActorUID: actor, Action: "resources.delete", TargetUID: r.UID, TargetKind: "resource", Result: "Accepted"})
+	return op, nil
+}
+
+func (s *Service) RunOperation(ctx context.Context, opUID string) error {
+	op, err := s.ops.Get(ctx, opUID)
+	if err != nil {
+		return err
+	}
+	_ = s.ops.Transition(ctx, opUID, domain.OpRunning, 10, "")
+	r, err := s.store.GetResource(ctx, op.TargetUID)
+	if err != nil {
+		_ = s.ops.Transition(ctx, opUID, domain.OpFailed, 10, err.Error())
+		return err
+	}
+	if op.Kind == "Delete" {
+		if err := s.checkLocks(ctx, r, false); err != nil {
+			_ = s.ops.Transition(ctx, opUID, domain.OpFailed, 10, err.Error())
+			return err
+		}
+		if err := s.store.DeleteResource(ctx, r.UID); err != nil {
+			_ = s.ops.Transition(ctx, opUID, domain.OpFailed, 10, err.Error())
+			return err
+		}
+		return s.ops.Transition(ctx, opUID, domain.OpSucceeded, 100, "")
+	}
+	if op.TargetGeneration != r.Generation {
+		_ = s.ops.Transition(ctx, opUID, domain.OpCanceled, 0, "stale generation")
+		return nil
+	}
+	p, ok := s.providers[r.Provider+"/"+r.Type]
+	if !ok {
+		err := errors.New("provider not registered")
+		_ = s.ops.Transition(ctx, opUID, domain.OpFailed, 10, err.Error())
+		return err
+	}
+	status, outputs, refs, err := p.Apply(ctx, op, r)
+	if err != nil {
+		_, _ = s.store.UpdateResourceObserved(ctx, r.UID, r.Generation, domain.ResourceStatus{ProvisioningState: domain.ProvisioningFailed, Health: "Degraded", Conditions: []domain.Condition{{Type: "Ready", Status: "False", Message: err.Error(), LastTransition: time.Now().UTC()}}}, nil, nil)
+		_ = s.ops.Transition(ctx, opUID, domain.OpFailed, 20, err.Error())
+		return err
+	}
+	status.ObservedGeneration = r.Generation
+	if status.ProvisioningState == "" {
+		status.ProvisioningState = domain.ProvisioningSucceeded
+	}
+	if status.Health == "" {
+		status.Health = "Healthy"
+	}
+	if _, err := s.store.UpdateResourceObserved(ctx, r.UID, r.Generation, status, outputs, refs); err != nil {
+		_ = s.ops.Transition(ctx, opUID, domain.OpFailed, 20, err.Error())
+		return err
+	}
+	_ = s.audit.Record(ctx, domain.AuditEvent{TenantUID: r.TenantUID, ProjectUID: r.ProjectUID, ActorUID: op.Actor, Action: "resources.reconcile", TargetUID: r.UID, TargetKind: "resource", Result: "Succeeded"})
+	return s.ops.Transition(ctx, opUID, domain.OpSucceeded, 100, "")
+}
