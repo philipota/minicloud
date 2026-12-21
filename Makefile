@@ -1,7 +1,8 @@
 PYTHON ?= python3
+GRAPHIFY ?= graphify
 SHELL := /bin/bash
 
-.PHONY: help check ci scan test validate render secrets-init deploy-dry-run install update check-updates status doctor logs backup restore check-health silo-init
+.PHONY: help check ci scan test validate render secrets-init deploy-dry-run install update check-updates status doctor logs backup restore check-health silo-init graphify graphify-update
 
 help:
 	@echo "arp-homelab — commandes :"
@@ -22,6 +23,8 @@ help:
 	@echo "  make render         rend les configs dans HOMELAB_CONFIG_DIR"
 	@echo "  make secrets-init   génère les secrets locaux manquants (0600)"
 	@echo "  make silo-init      crée la politique IAM Silo admins (idempotent)"
+	@echo "  make graphify       construit le graphe de code Graphify (graphify-out/)"
+	@echo "  make graphify-update met à jour le graphe de code (AST-only, sans LLM)"
 
 check: scan test validate
 
@@ -46,6 +49,13 @@ secrets-init:
 
 silo-init:
 	./scripts/silo_init.sh .env
+
+graphify:
+	$(GRAPHIFY) extract . --code-only
+	$(GRAPHIFY) cluster-only . --no-label
+
+graphify-update:
+	$(GRAPHIFY) update .
 
 validate:
 	$(PYTHON) scripts/validate.py

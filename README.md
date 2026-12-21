@@ -79,6 +79,31 @@ rollback automatique en cas d'échec de redémarrage. Voir
   release et dry-run.
 - **CI locale de test sur Fedora** (l'hôte cible) : `make ci` (ou
   `./scripts/ci_local.sh`), hook pre-push activable via `make hooks`.
+- **Graphify** : graphe de connaissance du code dans `graphify-out/`
+  (`graph.json`, `graph.html`, `GRAPH_REPORT.md`) + skill OpenCode projet
+  `.opencode/skills/graphify/`, plugin `.opencode/plugins/graphify.js` et
+  consignes `AGENTS.md` ; sources filtrées par `.graphifyignore`.
+
+## Graphe de code (Graphify)
+
+Le projet utilise [Graphify CLI](https://github.com/Graphify-Labs/graphify)
+(paquet `graphifyy`, commande `graphify`) pour interroger le code par graphe
+plutôt que par recherche brute.
+
+```bash
+uv tool install --python 3.13 graphifyy   # Python 3.11.5–3.14 requis
+make graphify        # extraction AST locale sans LLM + rapport + graph.html
+make graphify-update # mise à jour incrémentale après modification du code
+graphify query "comment fonctionne le proxy SSO Artemis ?"
+graphify path "<symbole A>" "<symbole B>"
+```
+
+- `graphify-out/graph.json` : nœuds, arêtes et communautés interrogeables ;
+- `graphify-out/graph.html` : vue interactive ;
+- `graphify-out/GRAPH_REPORT.md` : hubs, connexions et synthèse ;
+- sorties régénérables localement, `cache/` et fichiers internes ignorés par Git.
+- Pour garder le graphe à jour automatiquement sur les événements Git :
+  `graphify hook install` (optionnel).
 
 ## Garanties opérationnelles
 
