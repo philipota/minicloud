@@ -224,3 +224,17 @@ func (s *Store) TouchToken(ctx context.Context, uid string) error {
 }
 
 var _ = time.Now
+
+func (s *Store) DeletePrincipal(ctx context.Context, uid string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{`DELETE FROM tokens WHERE principal_uid=?`, `DELETE FROM role_assignments WHERE principal_uid=?`, `DELETE FROM principals WHERE uid=?`} {
+		if _, err := tx.ExecContext(ctx, q, uid); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

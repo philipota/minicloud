@@ -456,3 +456,122 @@ func (s *Server) handleOperationRun(w http.ResponseWriter, r *http.Request) {
 
 func itoa(v int64) string     { return strconv.FormatInt(v, 10) }
 func parseInt(s string) int64 { v, _ := strconv.ParseInt(s, 10, 64); return v }
+
+func (s *Server) handleProjectDelete(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, proj, _, ok := s.resolveOrg(w, r, p)
+	if !ok {
+		return
+	}
+	if s.forbid(w, p, rbac.ActionProjectsManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
+		return
+	}
+	if err := s.deps.Store.DeleteProject(r.Context(), proj.UID); errors.Is(err, store.ErrNotFound) {
+		writeErr(w, 404, "not_found", "projet introuvable", nil)
+		return
+	} else if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	s.record(r, p, ten.UID, proj.UID, "projects.delete", proj.UID, "project", "Succeeded", nil)
+	writeJSON(w, 204, nil)
+}
+func (s *Server) handleGroupDelete(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, proj, rg, ok := s.resolveOrg(w, r, p)
+	if !ok {
+		return
+	}
+	if s.forbid(w, p, rbac.ActionResourcesDelete, rbac.Scope{Type: domain.ScopeProject, TenantUID: ten.UID, ProjectUID: proj.UID}) {
+		return
+	}
+	if err := s.deps.Store.DeleteResourceGroup(r.Context(), rg.UID); errors.Is(err, store.ErrNotFound) {
+		writeErr(w, 404, "not_found", "resource group introuvable", nil)
+		return
+	} else if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	s.record(r, p, ten.UID, proj.UID, "resourcegroups.delete", rg.UID, "resource_group", "Succeeded", nil)
+	writeJSON(w, 204, nil)
+}
+func (s *Server) handleSPList(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
+	if err != nil || ten.UID != p.TenantUID {
+		writeErr(w, 404, "not_found", "tenant introuvable", nil)
+		return
+	}
+	if s.forbid(w, p, rbac.ActionServicePrincipalsManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
+		return
+	}
+	all, _ := s.deps.Store.ListPrincipals(r.Context(), ten.UID)
+	out := []domain.Principal{}
+	for _, pr := range all {
+		if pr.Kind == "service_principal" {
+			out = append(out, pr)
+		}
+	}
+	writeJSON(w, 200, map[string]any{"items": out})
+}
+func (s *Server) handleSPDelete(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
+	if err != nil || ten.UID != p.TenantUID {
+		writeErr(w, 404, "not_found", "tenant introuvable", nil)
+		return
+	}
+	if s.forbid(w, p, rbac.ActionServicePrincipalsManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
+		return
+	}
+	target, err := s.deps.Store.GetPrincipal(r.Context(), r.PathValue("uid"))
+	if err != nil || target.TenantUID != ten.UID || target.Kind != "service_principal" {
+		writeErr(w, 404, "not_found", "service principal introuvable", nil)
+		return
+	}
+	if err := s.deps.Store.DeletePrincipal(r.Context(), target.UID); err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	writeJSON(w, 204, nil)
+}
+func (s *Server) handleRoleAssignList(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
+	if err != nil || ten.UID != p.TenantUID {
+		writeErr(w, 404, "not_found", "tenant introuvable", nil)
+		return
+	}
+	if s.forbid(w, p, rbac.ActionRBACManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
+		return
+	}
+	list, _ := s.deps.Store.ListRoleAssignments(r.Context(), ten.UID)
+	writeJSON(w, 200, map[string]any{"items": list})
+}
+func (s *Server) handleRoleAssignDelete(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
+	if err != nil || ten.UID != p.TenantUID {
+		writeErr(w, 404, "not_found", "tenant introuvable", nil)
+		return
+	}
+	if s.forbid(w, p, rbac.ActionRBACManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
+		return
+	}
+	list, _ := s.deps.Store.ListRoleAssignments(r.Context(), ten.UID)
+	found := false
+	for _, a := range list {
+		if a.UID == r.PathValue("uid") && (a.TenantUID == "" || a.TenantUID == ten.UID) {
+			found = true
+		}
+	}
+	if !found {
+		writeErr(w, 404, "not_found", "assignment introuvable", nil)
+		return
+	}
+	if err := s.deps.Store.DeleteRoleAssignment(r.Context(), r.PathValue("uid")); err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	writeJSON(w, 204, nil)
+}

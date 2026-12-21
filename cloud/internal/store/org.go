@@ -163,3 +163,25 @@ func (s *Store) ListResourceGroups(ctx context.Context, projectUID string) ([]do
 }
 
 var _ = time.Now
+
+func (s *Store) DeleteProject(ctx context.Context, uid string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM projects WHERE uid=?`, uid)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) DeleteResourceGroup(ctx context.Context, uid string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM resource_groups WHERE uid=?`, uid)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
