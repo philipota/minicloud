@@ -1,0 +1,463 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/philipota/arp-homelab/cloud/internal/auth"
+	"github.com/philipota/arp-homelab/cloud/internal/domain"
+	"github.com/philipota/arp-homelab/cloud/internal/rbac"
+	"github.com/philipota/arp-homelab/cloud/internal/resources"
+	"github.com/philipota/arp-homelab/cloud/internal/settings"
+	"github.com/philipota/arp-homelab/cloud/internal/store"
+)
+
+func (s *Server) handleAuthToken(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ClientID, ClientSecret string `json:"clientId"`
+	}
+	// tolerant decode for client_secret
+	var raw map[string]string
+	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+		writeErr(w, 400, "invalid_json", "JSON invalide", nil)
+		return
+	}
+	req.ClientID = raw["clientId"]
+	if req.ClientID == "" {
+		req.ClientID = raw["client_id"]
+	}
+	req.ClientSecret = raw["clientSecret"]
+	if req.ClientSecret == "" {
+		req.ClientSecret = raw["client_secret"]
+	}
+	p, err := auth.AuthenticateServicePrincipal(r.Context(), s.deps.Store, req.ClientID, req.ClientSecret)
+	if err != nil {
+		writeErr(w, 401, "invalid_client", "identifiants invalides", nil)
+		return
+	}
+	if s.deps.Tokens == nil {
+		writeErr(w, 503, "unavailable", "jetons indisponibles", nil)
+		return
+	}
+	token, tok, err := s.deps.Tokens.Generate(r.Context(), p.UID, time.Hour)
+	if err != nil {
+		writeErr(w, 500, "internal_error", "émission impossible", nil)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"access_token": token, "token_type": "Bearer", "expires_in": 3600, "token_uid": tok.UID})
+}
+
+func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
+	if s.initialized || s.deps.SetupToken == "" {
+		writeErr(w, 404, "not_found", "setup indisponible", nil)
+		return
+	}
+	var req struct {
+		Token, Tenant, AdminSubject, AdminEmail string
+		AdminGroups                             []string
+	}
+	if err := decodeJSON(r, &req); err != nil || req.Token == "" || req.Token != s.deps.SetupToken || req.Tenant == "" || req.AdminSubject == "" {
+		writeErr(w, 400, "invalid_request", "demande de setup invalide", nil)
+		return
+	}
+	tu, _ := domain.NewUID("tnt")
+	if err := s.deps.Store.CreateTenant(r.Context(), domain.Tenant{UID: tu, Name: req.Tenant}); err != nil {
+		writeErr(w, 409, "conflict", "tenant invalide", nil)
+		return
+	}
+	u, err := s.deps.Store.UpsertUserBySubject(r.Context(), tu, req.AdminSubject, req.AdminEmail, req.AdminSubject, req.AdminGroups)
+	if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	ra, _ := domain.NewUID("ra")
+	_ = s.deps.Store.CreateRoleAssignment(r.Context(), domain.RoleAssignment{UID: ra, PrincipalUID: u.UID, Role: "owner", ScopeType: "tenant", ScopeUID: tu, TenantUID: tu})
+	clientID, secret, hash, err := auth.NewServicePrincipalSecret()
+	if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	sp := domain.Principal{UID: clientID, Kind: "service_principal", TenantUID: tu, Name: "bootstrap-admin", SecretHash: hash}
+	if err := s.deps.Store.CreateServicePrincipal(r.Context(), sp); err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	ra2, _ := domain.NewUID("ra")
+	_ = s.deps.Store.CreateRoleAssignment(r.Context(), domain.RoleAssignment{UID: ra2, PrincipalUID: clientID, Role: "owner", ScopeType: "tenant", ScopeUID: tu, TenantUID: tu})
+	s.initialized = true
+	writeJSON(w, 201, map[string]any{"tenant": map[string]any{"uid": tu, "name": req.Tenant}, "ownerPrincipalUid": u.UID, "servicePrincipal": map[string]any{"clientId": clientID, "clientSecret": secret, "role": "owner"}})
+}
+
+func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	writeJSON(w, 200, p)
+}
+func (s *Server) handleSettingsList(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	if s.forbid(w, p, rbac.ActionSettingsRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}) {
+		return
+	}
+	writeJSON(w, 200, map[string]any{"sections": s.deps.Settings.Schema()})
+}
+func (s *Server) sectionScope(r *http.Request, p auth.Principal) rbac.Scope {
+	return rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}
+}
+func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	if s.forbid(w, p, rbac.ActionSettingsRead, s.sectionScope(r, p)) {
+		return
+	}
+	st, err := s.deps.Settings.Get(r.Context(), settings.Section(r.PathValue("section")))
+	if errors.Is(err, settings.ErrUnknownSection) {
+		writeErr(w, 404, "not_found", "section inconnue", nil)
+		return
+	}
+	if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	w.Header().Set("ETag", `"`+itoa(st.Version)+`"`)
+	writeJSON(w, 200, st)
+}
+func (s *Server) handleSettingsPlan(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	if s.forbid(w, p, rbac.ActionSettingsManage, s.sectionScope(r, p)) {
+		return
+	}
+	var raw json.RawMessage
+	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+		writeErr(w, 400, "invalid_json", "JSON invalide", nil)
+		return
+	}
+	res, err := s.deps.Settings.Plan(r.Context(), settings.Section(r.PathValue("section")), raw)
+	if errors.Is(err, settings.ErrUnknownSection) {
+		writeErr(w, 404, "not_found", "section inconnue", nil)
+		return
+	}
+	if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	writeJSON(w, 200, res)
+}
+func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	if s.forbid(w, p, rbac.ActionSettingsManage, s.sectionScope(r, p)) {
+		return
+	}
+	var raw json.RawMessage
+	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+		writeErr(w, 400, "invalid_json", "JSON invalide", nil)
+		return
+	}
+	expect := int64(0)
+	if tag := strings.Trim(r.Header.Get("If-Match"), `"`); tag != "" {
+		expect = parseInt(tag)
+	}
+	st, err := s.deps.Settings.Apply(r.Context(), settings.Section(r.PathValue("section")), raw, expect, p.UID)
+	if errors.Is(err, settings.ErrVersionConflict) {
+		writeErr(w, 409, "conflict", "version obsolète", nil)
+		return
+	}
+	if errors.Is(err, settings.ErrUnknownSection) {
+		writeErr(w, 404, "not_found", "section inconnue", nil)
+		return
+	}
+	if err != nil {
+		writeErr(w, 422, "validation_error", err.Error(), nil)
+		return
+	}
+	s.record(r, p, p.TenantUID, "", "settings.update", string(st.Section), "setting", "Succeeded", nil)
+	w.Header().Set("ETag", `"`+itoa(st.Version)+`"`)
+	writeJSON(w, 200, st)
+}
+func (s *Server) handleTenantsList(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	list, err := s.deps.Store.ListTenants(r.Context())
+	if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	out := []domain.Tenant{}
+	for _, t := range list {
+		if t.UID == p.TenantUID || s.allowed(p, rbac.ActionSettingsManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: t.UID}) {
+			out = append(out, t)
+		}
+	}
+	writeJSON(w, 200, map[string]any{"items": out})
+}
+func (s *Server) resolveOrg(w http.ResponseWriter, r *http.Request, p auth.Principal) (domain.Tenant, domain.Project, domain.ResourceGroup, bool) {
+	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
+	if err != nil || ten.UID != p.TenantUID {
+		writeErr(w, 404, "not_found", "tenant introuvable", nil)
+		return domain.Tenant{}, domain.Project{}, domain.ResourceGroup{}, false
+	}
+	proj, err := s.deps.Store.GetProject(r.Context(), ten.UID, r.PathValue("project"))
+	if err != nil {
+		writeErr(w, 404, "not_found", "projet introuvable", nil)
+		return ten, domain.Project{}, domain.ResourceGroup{}, false
+	}
+	var rg domain.ResourceGroup
+	if g := r.PathValue("group"); g != "" {
+		rg, err = s.deps.Store.GetResourceGroup(r.Context(), proj.UID, g)
+		if err != nil {
+			writeErr(w, 404, "not_found", "resource group introuvable", nil)
+			return ten, proj, rg, false
+		}
+	}
+	return ten, proj, rg, true
+}
+func (s *Server) handleProjectsList(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
+	if err != nil {
+		writeErr(w, 404, "not_found", "tenant introuvable", nil)
+		return
+	}
+	if ten.UID != p.TenantUID && s.forbid(w, p, rbac.ActionSettingsRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
+		return
+	}
+	list, _ := s.deps.Store.ListProjects(r.Context(), ten.UID)
+	writeJSON(w, 200, map[string]any{"items": list})
+}
+func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
+	if err != nil || ten.UID != p.TenantUID {
+		writeErr(w, 404, "not_found", "tenant introuvable", nil)
+		return
+	}
+	if s.forbid(w, p, rbac.ActionProjectsManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := decodeJSON(r, &req); err != nil || !domain.ValidName(req.Name) {
+		writeErr(w, 422, "validation_error", "nom invalide", nil)
+		return
+	}
+	uid, _ := domain.NewUID("prj")
+	item := domain.Project{UID: uid, TenantUID: ten.UID, Name: req.Name}
+	if err := s.deps.Store.CreateProject(r.Context(), item); errors.Is(err, store.ErrConflict) {
+		writeErr(w, 409, "conflict", "projet existant", nil)
+		return
+	} else if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	s.record(r, p, ten.UID, uid, "projects.create", uid, "project", "Succeeded", nil)
+	writeJSON(w, 201, item)
+}
+func (s *Server) handleGroupsList(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, proj, _, ok := s.resolveOrg(w, r, p)
+	if !ok {
+		return
+	}
+	_ = ten
+	list, _ := s.deps.Store.ListResourceGroups(r.Context(), proj.UID)
+	writeJSON(w, 200, map[string]any{"items": list})
+}
+func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, proj, _, ok := s.resolveOrg(w, r, p)
+	if !ok {
+		return
+	}
+	if s.forbid(w, p, rbac.ActionResourcesWrite, rbac.Scope{Type: domain.ScopeProject, TenantUID: ten.UID, ProjectUID: proj.UID}) {
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := decodeJSON(r, &req); err != nil || !domain.ValidName(req.Name) {
+		writeErr(w, 422, "validation_error", "nom invalide", nil)
+		return
+	}
+	uid, _ := domain.NewUID("rg")
+	item := domain.ResourceGroup{UID: uid, ProjectUID: proj.UID, Name: req.Name}
+	if err := s.deps.Store.CreateResourceGroup(r.Context(), item); errors.Is(err, store.ErrConflict) {
+		writeErr(w, 409, "conflict", "resource group existant", nil)
+		return
+	} else if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	s.record(r, p, ten.UID, proj.UID, "resourcegroups.create", uid, "resource_group", "Succeeded", nil)
+	writeJSON(w, 201, item)
+}
+func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	if s.forbid(w, p, rbac.ActionResourcesRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}) {
+		return
+	}
+	writeJSON(w, 200, map[string]any{"items": s.deps.Catalog.List()})
+}
+func (s *Server) handleCatalogType(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	if s.forbid(w, p, rbac.ActionResourcesRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}) {
+		return
+	}
+	rt, err := s.deps.Catalog.Get(r.PathValue("provider"), r.PathValue("type"))
+	if err != nil {
+		writeErr(w, 404, "not_found", "type inconnu", nil)
+		return
+	}
+	writeJSON(w, 200, rt)
+}
+func (s *Server) handleRoles(w http.ResponseWriter, r *http.Request) {
+	_, _ = s.principal(r)
+	out := []map[string]any{}
+	for name, perms := range rbac.BuiltInRoles {
+		out = append(out, map[string]any{"name": name, "permissions": perms, "builtIn": true})
+	}
+	writeJSON(w, 200, map[string]any{"items": out})
+}
+func (s *Server) handleOperationGet(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	op, err := s.deps.Ops.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, 404, "not_found", "opération introuvable", nil)
+		return
+	}
+	if op.ProjectUID != "" {
+		proj, err := s.deps.Store.GetProject(r.Context(), p.TenantUID, op.ProjectUID)
+		if err != nil {
+			_ = proj
+			writeErr(w, 404, "not_found", "opération introuvable", nil)
+			return
+		}
+	}
+	writeJSON(w, 200, op)
+}
+func (s *Server) handleOperationsList(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, proj, _, ok := s.resolveOrg(w, r, p)
+	if !ok {
+		return
+	}
+	_ = ten
+	list, _ := s.deps.Ops.List(r.Context(), proj.UID)
+	writeJSON(w, 200, map[string]any{"items": list})
+}
+func (s *Server) handleAuditList(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, proj, _, ok := s.resolveOrg(w, r, p)
+	if !ok {
+		return
+	}
+	if s.forbid(w, p, rbac.ActionAuditRead, rbac.Scope{Type: domain.ScopeProject, TenantUID: ten.UID, ProjectUID: proj.UID}) {
+		return
+	}
+	list, _ := s.deps.Audit.List(r.Context(), ten.UID, proj.UID, 100)
+	writeJSON(w, 200, map[string]any{"items": list})
+}
+func (s *Server) handleSPCreate(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
+	if err != nil || ten.UID != p.TenantUID {
+		writeErr(w, 404, "not_found", "tenant introuvable", nil)
+		return
+	}
+	if s.forbid(w, p, rbac.ActionServicePrincipalsManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := decodeJSON(r, &req); err != nil || !domain.ValidName(req.Name) {
+		writeErr(w, 422, "validation_error", "nom invalide", nil)
+		return
+	}
+	clientID, secret, hash, err := auth.NewServicePrincipalSecret()
+	if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	sp := domain.Principal{UID: clientID, Kind: "service_principal", TenantUID: ten.UID, Name: req.Name, SecretHash: hash}
+	if err := s.deps.Store.CreateServicePrincipal(r.Context(), sp); errors.Is(err, store.ErrConflict) {
+		writeErr(w, 409, "conflict", "service principal existant", nil)
+		return
+	} else if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	s.record(r, p, ten.UID, "", "serviceprincipals.create", clientID, "service_principal", "Succeeded", nil)
+	writeJSON(w, 201, map[string]any{"uid": clientID, "name": req.Name, "clientId": clientID, "clientSecret": secret})
+}
+func (s *Server) handleRoleAssignCreate(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
+	if err != nil || ten.UID != p.TenantUID {
+		writeErr(w, 404, "not_found", "tenant introuvable", nil)
+		return
+	}
+	if s.forbid(w, p, rbac.ActionRBACManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
+		return
+	}
+	var req struct {
+		PrincipalUID, Role, ScopeType, ScopeUID string `json:"principalUid"`
+	}
+	var raw map[string]string
+	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+		writeErr(w, 400, "invalid_json", "JSON invalide", nil)
+		return
+	}
+	req.PrincipalUID = raw["principalUid"]
+	if req.PrincipalUID == "" {
+		req.PrincipalUID = raw["principal_uid"]
+	}
+	req.Role = raw["role"]
+	req.ScopeType = raw["scopeType"]
+	if req.ScopeType == "" {
+		req.ScopeType = raw["scope_type"]
+	}
+	req.ScopeUID = raw["scopeUid"]
+	if req.ScopeUID == "" {
+		req.ScopeUID = raw["scope_uid"]
+	}
+	if !rbac.ValidRole(req.Role) || domain.ValidateScope(domain.ScopeType(req.ScopeType), req.ScopeUID) != nil {
+		writeErr(w, 422, "validation_error", "role ou scope invalide", nil)
+		return
+	}
+	uid, _ := domain.NewUID("ra")
+	a := domain.RoleAssignment{UID: uid, PrincipalUID: req.PrincipalUID, Role: req.Role, ScopeType: req.ScopeType, ScopeUID: req.ScopeUID, TenantUID: ten.UID}
+	if err := s.deps.Store.CreateRoleAssignment(r.Context(), a); errors.Is(err, store.ErrConflict) {
+		writeErr(w, 409, "conflict", "assignment existant", nil)
+		return
+	} else if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	writeJSON(w, 201, a)
+}
+func (s *Server) handleOperationRun(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	op, err := s.deps.Ops.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, 404, "not_found", "opération introuvable", nil)
+		return
+	}
+	proj, err := s.deps.Store.GetProject(r.Context(), p.TenantUID, op.ProjectUID)
+	if err != nil {
+		writeErr(w, 404, "not_found", "opération introuvable", nil)
+		return
+	}
+	if s.forbid(w, p, rbac.ActionResourcesAction, rbac.Scope{Type: domain.ScopeProject, TenantUID: p.TenantUID, ProjectUID: proj.UID}) {
+		return
+	}
+	if err := s.deps.Resources.RunOperation(r.Context(), op.UID); err != nil && !errors.Is(err, resources.ErrReplacementRequired) {
+		writeErr(w, 500, "operation_failed", err.Error(), nil)
+		return
+	}
+	got, _ := s.deps.Ops.Get(r.Context(), op.UID)
+	writeJSON(w, 200, got)
+}
+
+func itoa(v int64) string     { return strconv.FormatInt(v, 10) }
+func parseInt(s string) int64 { v, _ := strconv.ParseInt(s, 10, 64); return v }

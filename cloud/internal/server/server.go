@@ -1,0 +1,178 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/philipota/arp-homelab/cloud/internal/audit"
+	"github.com/philipota/arp-homelab/cloud/internal/auth"
+	"github.com/philipota/arp-homelab/cloud/internal/catalog"
+	"github.com/philipota/arp-homelab/cloud/internal/domain"
+	"github.com/philipota/arp-homelab/cloud/internal/operations"
+	"github.com/philipota/arp-homelab/cloud/internal/quota"
+	"github.com/philipota/arp-homelab/cloud/internal/rbac"
+	"github.com/philipota/arp-homelab/cloud/internal/resources"
+	"github.com/philipota/arp-homelab/cloud/internal/secrets"
+	"github.com/philipota/arp-homelab/cloud/internal/settings"
+	"github.com/philipota/arp-homelab/cloud/internal/store"
+)
+
+type Config struct {
+	ListenAddr string
+	StateDir   string
+	PublicURL  string
+}
+type Deps struct {
+	Store      *store.Store
+	Settings   *settings.Service
+	Secrets    *secrets.Service
+	Audit      *audit.Logger
+	Auth       auth.Authenticator
+	Tokens     *auth.TokenService
+	Catalog    *catalog.Registry
+	Quota      *quota.Service
+	Ops        *operations.Manager
+	Resources  *resources.Service
+	SetupToken string
+}
+type Server struct {
+	cfg         Config
+	deps        Deps
+	mux         *http.ServeMux
+	initialized bool
+}
+type ctxKey string
+
+const principalKey ctxKey = "principal"
+
+func New(cfg Config, deps Deps) (*Server, error) {
+	s := &Server{cfg: cfg, deps: deps, mux: http.NewServeMux()}
+	s.routes()
+	return s, nil
+}
+func (s *Server) Handler() http.Handler { return s.security(s.mux) }
+func (s *Server) security(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+func writeErr(w http.ResponseWriter, status int, code, msg string, fields map[string]string) {
+	writeJSON(w, status, map[string]any{"error": map[string]any{"code": code, "message": msg, "fields": fields, "requestId": ""}})
+}
+func decodeJSON(r *http.Request, dst any) error {
+	if ct := r.Header.Get("Content-Type"); ct != "" && !strings.HasPrefix(strings.ToLower(ct), "application/json") {
+		return errors.New("application/json requis")
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+	if err != nil {
+		return err
+	}
+	dec := json.NewDecoder(strings.NewReader(string(body)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	if dec.Decode(&struct{}{}) != io.EOF {
+		return errors.New("données excédentaires")
+	}
+	return nil
+}
+func (s *Server) principal(r *http.Request) (auth.Principal, bool) {
+	p, ok := r.Context().Value(principalKey).(auth.Principal)
+	return p, ok
+}
+func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.deps.Auth == nil {
+			writeErr(w, 401, "unauthenticated", "authentification requise", nil)
+			return
+		}
+		p, err := s.deps.Auth.Authenticate(r.Context(), r)
+		if err != nil {
+			writeErr(w, 401, "unauthenticated", "authentification requise", nil)
+			return
+		}
+		next(w, r.WithContext(context.WithValue(r.Context(), principalKey, p)))
+	}
+}
+func (s *Server) allowed(p auth.Principal, action rbac.Action, scope rbac.Scope) bool {
+	assignments, err := s.deps.Store.ListRoleAssignmentsFor(context.Background(), p.UID)
+	if err != nil {
+		return false
+	}
+	if len(p.Groups) > 0 {
+		all, _ := s.deps.Store.ListRoleAssignments(context.Background(), "")
+		for _, a := range all {
+			for _, g := range p.Groups {
+				if a.PrincipalUID == g {
+					assignments = append(assignments, a)
+				}
+			}
+		}
+	}
+	return rbac.Authorize(assignments, p.Groups, action, scope)
+}
+func (s *Server) forbid(w http.ResponseWriter, p auth.Principal, action rbac.Action, scope rbac.Scope) bool {
+	if s.allowed(p, action, scope) {
+		return false
+	}
+	writeErr(w, 403, "forbidden", "permission refusée", nil)
+	return true
+}
+func (s *Server) record(r *http.Request, p auth.Principal, tenantUID, projectUID, action, targetUID, targetKind, result string, details map[string]any) {
+	if s.deps.Audit != nil {
+		_ = s.deps.Audit.Record(r.Context(), domain.AuditEvent{TenantUID: tenantUID, ProjectUID: projectUID, ActorUID: p.UID, Action: action, TargetUID: targetUID, TargetKind: targetKind, Result: result, Details: details})
+	}
+}
+
+func (s *Server) routes() {
+	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
+	s.mux.HandleFunc("GET /api/v1/openapi.json", s.handleOpenAPI)
+	s.mux.HandleFunc("POST /api/v1/auth/token", s.handleAuthToken)
+	s.mux.HandleFunc("POST /api/v1/setup", s.handleSetup)
+	s.mux.HandleFunc("GET /api/v1/me", s.auth(s.handleMe))
+	s.mux.HandleFunc("GET /api/v1/settings", s.auth(s.handleSettingsList))
+	s.mux.HandleFunc("GET /api/v1/settings/{section}", s.auth(s.handleSettingsGet))
+	s.mux.HandleFunc("PUT /api/v1/settings/{section}", s.auth(s.handleSettingsPut))
+	s.mux.HandleFunc("POST /api/v1/settings/{section}/plan", s.auth(s.handleSettingsPlan))
+	s.mux.HandleFunc("GET /api/v1/tenants", s.auth(s.handleTenantsList))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects", s.auth(s.handleProjectsList))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/projects", s.auth(s.handleProjectCreate))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/resourceGroups", s.auth(s.handleGroupsList))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/projects/{project}/resourceGroups", s.auth(s.handleGroupCreate))
+	s.mux.HandleFunc("GET /api/v1/catalog", s.auth(s.handleCatalog))
+	s.mux.HandleFunc("GET /api/v1/providers/{provider}/types/{type}", s.auth(s.handleCatalogType))
+	s.mux.HandleFunc("GET /api/v1/roles", s.auth(s.handleRoles))
+	s.mux.HandleFunc("GET /api/v1/operations/{id}", s.auth(s.handleOperationGet))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/operations", s.auth(s.handleOperationsList))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/audit", s.auth(s.handleAuditList))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/servicePrincipals", s.auth(s.handleSPCreate))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/roleAssignments", s.auth(s.handleRoleAssignCreate))
+	s.mux.HandleFunc("PUT /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}", s.auth(s.handleResourcePut))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}", s.auth(s.handleResourceGet))
+	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}", s.auth(s.handleResourceDelete))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/plan", s.auth(s.handleResourcePlan))
+	s.mux.HandleFunc("PUT /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks/{name}", s.auth(s.handleLockPut))
+	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks/{name}", s.auth(s.handleLockDelete))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/secrets/{secret}/reveal", s.auth(s.handleSecretReveal))
+	s.mux.HandleFunc("POST /api/v1/operations/{id}/run", s.auth(s.handleOperationRun))
+}
+func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
+	paths := map[string]any{}
+	for _, x := range []string{"/healthz", "/api/v1/auth/token", "/api/v1/setup", "/api/v1/me", "/api/v1/settings", "/api/v1/settings/{section}", "/api/v1/tenants", "/api/v1/tenants/{tenant}/projects", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups", "/api/v1/catalog", "/api/v1/roles", "/api/v1/operations/{id}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks/{name}"} {
+		paths[x] = map[string]any{"get": map[string]any{"responses": map[string]any{"200": map[string]any{"description": "ok"}}}}
+	}
+	writeJSON(w, 200, map[string]any{"openapi": "3.1.0", "info": map[string]any{"title": "Mini Cloud API", "version": "0.1.0"}, "paths": paths})
+}
