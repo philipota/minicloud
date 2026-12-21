@@ -109,7 +109,18 @@ l'ancien déploiement.
     ingress/TLS) intégré à systemd, plus `cloudctl` et le provider OpenTofu ;
   - primitives Linux : systemd, cgroups v2, namespaces, runtime OCI
     (`crun`/`runc`), sockets Unix, signaux, fichiers de config ;
-  - pas de dépendance à etcd/Kubernetes/Podman daemon/Serf en v1.
+  - pas de dépendance à etcd/Kubernetes/Podman daemon/Serf en v1 ;
+- **Privilèges et isolation** : `cloudd` tourne comme service système
+  systemd (root) pour gérer les ports 80/443, cgroups, namespaces et unités
+  systemd ; chaque ressource s'exécute sous un UID système dédié non-root,
+  dans sa propre unité et son slice cgroup, avec user namespace/namespaces
+  Linux quand disponibles. Une installation 100 % rootless pourra être un
+  mode ultérieur, mais n'est pas le modèle de sécurité v1.
+- **Identité des objets** : chaque entité possède un identifiant opaque
+  immuable (`uid` de type ULID) et un chemin canonique lisible
+  `tenant/projet/resourceGroup/type/nom` ; les noms ne sont uniques que dans
+  leur parent. Deux tenants peuvent donc avoir un projet `prod` ; le chemin
+  API et l'import OpenTofu sont toujours scopés par le tenant.
 - **Portail** : SvelteKit + Svelte 5 + TypeScript + Tailwind, compilé en
   statique et embarqué dans le binaire Go `cloudd`. Node uniquement au
   build ; choix déjà retenu pour le portail.
@@ -189,7 +200,8 @@ Les scopes RBAC sont tous les niveaux, avec héritage descendant.
 
 ```json
 {
-  "id": "proj-prod/rg-data/db/postgresql/orders",
+  "uid": "res_01J9Z6Y8K7M2Q4R6S8T0V2W4X6",
+  "id": "acme/prod/data/db/postgresql/orders",
   "name": "orders",
   "type": "db/postgresql",
   "apiVersion": "v1",
@@ -309,6 +321,8 @@ avec `Location`. Le contrôleur est le seul à modifier l'état observé.
   ressource expose `status.provisioningState` ; `Retry-After` supporté.
 - `Idempotency-Key` accepté sur les mutations.
 - Pagination `limit`/`cursor` ; filtres `type`, `tag`, `health`.
+- Les chemins canoniques sont scopés par le tenant ; les noms sont uniques
+  dans leur parent, les `uid` opaques sont acceptés en import/CLI.
 - Toutes les réponses sont filtrées par les permissions du principal.
 
 ### Endpoints principaux
@@ -321,32 +335,34 @@ GET    /api/v1/providers/{provider}/types/{type}
 GET    /api/v1/tenants
 GET    /api/v1/tenants/{tenant}/projects
 POST   /api/v1/tenants/{tenant}/projects
-GET/PATCH/DELETE /api/v1/projects/{project}
+GET/PATCH/DELETE /api/v1/tenants/{tenant}/projects/{project}
 
-GET    /api/v1/projects/{project}/resourceGroups
-PUT    /api/v1/projects/{project}/resourceGroups/{group}
-GET/PATCH/DELETE /api/v1/projects/{project}/resourceGroups/{group}
+GET    /api/v1/tenants/{tenant}/projects/{project}/resourceGroups
+PUT    /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}
+GET/PATCH/DELETE /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}
 
-GET    /api/v1/projects/{project}/resourceGroups/{group}/resources
-PUT    /api/v1/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}
+GET    /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/resources
+PUT    /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}
 GET/PATCH/DELETE .../providers/{provider}/{type}/{name}
 POST   .../providers/{provider}/{type}/{name}/actions/{action}
 GET    .../providers/{provider}/{type}/{name}/logs
 POST   .../providers/{provider}/{type}/{name}/secrets/{secret}/reveal
 POST   .../providers/{provider}/{type}/{name}/secrets/{secret}/rotate
 PUT/DELETE .../locks/{lockName}
+POST   .../plan                         # dry-run : diff, remplacement requis, quota
 
 GET    /api/v1/operations/{id}
-GET    /api/v1/projects/{project}/operations
+GET    /api/v1/tenants/{tenant}/projects/{project}/operations
 
 GET/POST/DELETE /api/v1/.../roleAssignments
 GET    /api/v1/roles
 GET/POST/PATCH/DELETE /api/v1/tenants/{tenant}/servicePrincipals
 POST   /api/v1/tenants/{tenant}/servicePrincipals/{id}/tokens
+POST   /api/v1/tenants/{tenant}/members          # provisioning/invitation explicite
 POST   /api/v1/auth/token               # client_id/client_secret -> bearer court
-GET    /api/v1/projects/{project}/quotas
-GET    /api/v1/projects/{project}/usage
-GET    /api/v1/projects/{project}/audit
+GET    /api/v1/tenants/{tenant}/projects/{project}/quotas
+GET    /api/v1/tenants/{tenant}/projects/{project}/usage
+GET    /api/v1/tenants/{tenant}/projects/{project}/audit
 ```
 
 Actions et secrets sont soumis aux permissions spécifiques et toujours
@@ -355,14 +371,23 @@ seul l'endpoint `reveal` autorisé le retourne.
 
 ## 9. Identité, permissions et multi-tenant
 
-### Utilisateurs
+### Utilisateurs et appartenance aux tenants
 
+- **Un issuer OIDC par déploiement** (configurable) ; le multi-IdP par
+  tenant n'est pas au périmètre v1.
 - OIDC Authorization Code + PKCE pour le portail (session HttpOnly, CSRF,
   CSP stricte, cookies sécurisés).
 - Validation des jetons OIDC (issuer, audience, JWKS, expiry) pour les appels
   API bearer ; mapping `sub`/`email`/`groups` vers les principals.
+- À la première connexion OIDC valide, l'utilisateur est provisionné dans le
+  répertoire local du control plane (`User`), sans auto-appartenance à un
+  tenant. L'appartenance et le rôle sont explicites : un `Owner` ajoute un
+  membre par API/portail (email ou subject OIDC), ou des groupes OIDC sont
+  mappés vers des assignments de rôle. Pas de synchronisation d'annuaire en
+  v1 ; invitations/ajout admin via `/tenants/{tenant}/members` et
+  `roleAssignments`.
 - Annuaire/IdP externe configurable ; profil IdP embarqué optionnel pour une
-  installation autonome.
+  installation autonome (utilisateurs et groupes lus depuis les claims).
 
 ### Service principals et automatisation
 
@@ -388,29 +413,56 @@ seul l'endpoint `reveal` autorisé le retourne.
 
 - Base : toutes les requêtes sont scopées par tenant/projet, tests dédiés
   cross-tenant.
-- Runtime : répertoire dédié par ressource/projet (`0700`), utilisateur
-  système/unix ou user namespace dédié, slice/systemd scope avec limites
-  cgroups v2 (CPU/RAM), répertoires de données séparés, namespaces réseau
-  et politiques de ports internes ; secrets dans des fichiers `0600` ou
-  variables d'environnement éphémères, jamais dans les logs.
-- Quotas : vérifiés à l'admission et au reconcile ; consommation suivie par
-  projet/type (cgroups + comptabilité des volumes).
+- Runtime : répertoire dédié par ressource/projet (`0700`), UID système
+  dédié non-root par ressource, user namespace et namespaces réseau quand
+  supportés, unité systemd et slice cgroup v2 avec limites CPU/RAM,
+  répertoires de données séparés et allocation de ports internes ; secrets
+  dans des fichiers `0600` ou variables d'environnement éphémères, jamais
+  dans les logs.
+- Quotas : **réservation dure à l'admission** pour les ressources
+  dénombrables et les capacités déclarées (nombre de ressources, CPU/RAM
+  via cgroups v2, stockage alloué comptabilisé par ressource). L'usage
+  disque **réel** au-delà du volume réservé est surveillé et signalé ; une
+  enforcement par project quotas filesystem est activée si le système de
+  fichiers le supporte (vérifié au bootstrap), sinon le stockage alloué est
+  la limite contractuelle. Une baisse de quota sous l'usage courant est
+  refusée à l'admission ou laisse les ressources existantes en état
+  `Degraded` sans suppression automatique.
 
 ## 10. Réconciliation, secrets et driver d'exécution
 
-### Cycle de vie
+### Cycle de vie, mises à jour et persistance
 
 1. L'API valide la requête (schéma JSON, plan, quota, permissions, verrous)
-   et persiste le désiré + une `Operation`.
+   et persiste le désiré + une `Operation` liée à une génération.
 2. Le contrôleur réclame l'opération, appelle le provider, qui produit des
    primitives runtime ; l'état observé/conditions/usage/sorties sont mis à
-   jour.
-3. En cas d'échec : retries avec backoff, condition `Degraded`/`Failed`,
+   jour uniquement si la génération correspond encore.
+3. **Politique de mise à jour** : chaque `ResourceType` déclare pour chaque
+   champ/transition de plan une politique `inPlace`, `restart` (rolling ou
+   court) ou `replace` ; le provider expose `PlanUpdate(current, desired)`
+   utilisé par `POST .../plan`, le portail et le provider OpenTofu. Un
+   remplacement (`replace`) exige une confirmation explicite
+   (`?replace=true`/`Replace: true` ou `RequiresReplace` OpenTofu), sauvegarde
+   les données si le type le supporte, puis crée/détruit selon la stratégie
+   déclarée. Un changement de plan/version sans politique compatible est
+   refusé ou passe par `replace`.
+4. **Désiré modifié pendant une opération** : la nouvelle génération est
+   persistée ; l'opération en cours termine sur sa génération (sans écraser
+   l'état désiré), puis une nouvelle opération est planifiée pour la dernière
+   génération. Les opérations obsolètes sont annulées/coalescées selon le
+   type ; une suppression en attente bloque les mises à jour suivantes.
+5. En cas d'échec : retries avec backoff, condition `Degraded`/`Failed`,
    opération en erreur lisible, pas de perte du désiré.
-4. Drift : boucle périodique `Observe` compare runtime et désiré, signale/
+6. Drift : boucle périodique `Observe` compare runtime et désiré, signale/
    réconcilie les écarts ; suppression avec finalizers et politique de
    rétention des données (par défaut supprimer après confirmation).
-5. Actions : opérations dédiées (`backup`, `restore`, `rotate-secret`,
+7. **Persistance des workloads** : chaque ressource a une unité systemd
+   persistante (générée sous `/etc/systemd/system/miniazure-*.service` avec
+   slice dédiée) et démarre au boot indépendamment de `cloudd`. Un
+   redémarrage/mise à jour de `cloudd` ne coupe pas les bases, brokers ni
+   volumes ; `cloudd` réconcilie l'état au redémarrage.
+8. Actions : opérations dédiées (`backup`, `restore`, `rotate-secret`,
    `restart`, `start`/`stop` pour les types qui les supportent).
 
 ### Interface runtime
@@ -451,10 +503,18 @@ type Runtime interface {
 
 ### Backups et exploitation
 
-- Sauvegarde de l'état : `cloudctl backup` (SQLite online backup + archive
-  des répertoires de données + manifestes + clé de chiffrement exportée de
-  façon sécurisée) vers un fichier/dossier ou stockage S3 configuré ;
-  restauration `cloudctl restore` testée.
+- `cloudctl backup` produit une **archive chiffrée autonome** (format
+  standard type `age`, chiffrement en Go) contenant : backup SQLite online,
+  manifestes, données/volumes des ressources et clé maître **emballée par
+  une clé de sauvegarde externe** (fichier/identité `age` ou clé fournie
+  via variable d'environnement, jamais stockée dans la même archive). La
+  clé de sauvegarde est conservée séparément par l'exploitant.
+- Destination : fichier local ou S3 (credentials S3 fournis par
+  configuration/environnement au CLI, pas dans la base de contrôle) ;
+  checksums et vérification d'intégrité.
+- Restauration : `cloudctl restore` restaure l'état complet, avec option de
+  restauration sélective d'une ressource ; procédure testée sur installation
+  neuve, restauration du control DB, des unités et des volumes.
 - Santé : `/healthz`, `/readyz`, métriques Prometheus, logs structurés JSON
   + journald, audit append-only ; alertes minimales sur opérations en échec
   et ressources unhealthy.
@@ -507,8 +567,15 @@ ou EMQX, MinIO/Silo) est un détail d'implémentation à valider par provider.
   `token`), éventuellement `tenant`/`project` par défaut.
 - Ressources typées v1 : `miniazure_project`, `miniazure_resource_group`,
   `miniazure_postgresql`, `miniazure_redis`, `miniazure_mqtt`,
-  `miniazure_s3`, `miniazure_role_assignment`, `miniazure_service_principal`,
-  plus un `miniazure_resource` générique pour les types futurs.
+  `miniazure_s3`, `miniazure_role_assignment`, `miniazure_service_principal`.
+- **Types futurs/génériques** : le schéma d'un provider OpenTofu étant
+  statique, `miniazure_resource` expose un contrat fixe (`provider`, `type`,
+  `name`, `project`, `resource_group`, `plan`, `spec` sous forme de chaîne
+  JSON/HCL `jsonencode(...)`, `tags`, `etag`, sorties et secrets) et appelle
+  l'API générique. Le catalogue/API/portail découvrent les nouveaux types
+  automatiquement ; des ressources typées supplémentaires peuvent être
+  générées par codegen (schéma OpenAPI/JSON Schema → HCL) mais ne sont pas
+  requises pour qu'un type soit gérable.
 - Data sources : `miniazure_catalog`, `miniazure_resource`,
   `miniazure_project`, `miniazure_roles`.
 - Comportements : CRUD idempotents, `Import` par ID, lecture d'état/drift,
@@ -523,10 +590,13 @@ ou EMQX, MinIO/Silo) est un détail d'implémentation à valider par provider.
 ## 14. Installation, exploitation et sécurité
 
 - `cloudctl bootstrap` (Go) : détecte Linux/systemd, vérifie ou installe le
-  runtime OCI (`crun`/`runc`), crée l'arborescence `/var/lib/miniazure`
-  (`0700`), la clé de chiffrement (`0600`), l'unité systemd `miniazure.service`,
-  démarre `cloudd`, initialise le premier tenant/admin et affiche l'URL du
-  portail. Aucun script métier Python ; un wrapper shell minimal peut
+  runtime OCI (`crun`/`runc`), vérifie les prérequis cgroups v2/user
+  namespaces et le support éventuel de project quotas filesystem, crée
+  l'arborescence `/var/lib/miniazure` (`0700`) et le répertoire systemd des
+  unités de ressources, génère la clé de chiffrement (`0600`), installe
+  l'unité système `miniazure.service` (exécution root, durcie), démarre
+  `cloudd`, initialise le premier tenant/admin et affiche l'URL du portail.
+  Aucun script métier Python ; un wrapper shell minimal peut
   télécharger/exécuter `cloudctl`.
 - Configuration générique : domaine public, email ACME ou certificats
   fournis, issuer OIDC/client, profil IdP embarqué optionnel, stockage,
@@ -574,7 +644,30 @@ ou EMQX, MinIO/Silo) est un détail d'implémentation à valider par provider.
 5. **Industrialisation** : `cloudctl bootstrap` générique, backups/
    restauration, métriques/alertes, documentation, démo de bout en bout.
 
-## 17. Ce qui reste à préciser au moment du plan
+## 17. Décisions de cadrage issues de la revue builder
+
+- **Privilèges** : `cloudd` root systemd durci, ressources sous UID dédiés
+  non-root + cgroups/namespaces ; rootless reporté.
+- **Identité** : OIDC unique par déploiement, provisioning automatique de
+  l'utilisateur à la première connexion, appartenance à un tenant explicite
+  (invitation/ajout admin, mapping groupes OIDC) ; pas de sync annuaire v1.
+- **OpenTofu** : ressources typées pour les services v1 + `miniazure_resource`
+  générique à `spec` JSON ; les nouveaux types passent par le générique
+  (codegen typé optionnel).
+- **Mises à jour** : politique `inPlace`/`restart`/`replace` déclarée par
+  type, plan dry-run obligatoire pour les remplacements, générations pour
+  gérer les changements pendant une opération.
+- **Quotas** : réservation dure à l'admission (CPU/RAM/storage alloué),
+  enforcement cgroups ; usage disque réel surveillé, project quotas si
+  supportés.
+- **Persistance** : unités systemd persistantes par ressource, indépendantes
+  du cycle de vie de `cloudd`.
+- **Identifiants** : `uid` opaques immuables + chemins canoniques scopés
+  tenant ; noms uniques dans leur parent.
+- **Backup** : archive chiffrée `age` autonome, clé de sauvegarde externe,
+  restauration complète ou sélective.
+
+## 18. Ce qui reste au builder au moment du plan
 
 - Nom définitif/branding du produit et chemin de module Go.
 - Choix exacts des briques par provider (image MQTT, implémentation S3)
