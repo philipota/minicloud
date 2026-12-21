@@ -1,11 +1,11 @@
 package domain
 
 import (
-	"crypto/rand"
 	"errors"
 	"regexp"
 	"strings"
-	"time"
+
+	"github.com/google/uuid"
 )
 
 type ScopeType string
@@ -35,38 +35,15 @@ func ValidateScope(scopeType ScopeType, uid string) error {
 	}
 }
 
-const crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-
+// NewUID returns a typed identifier whose suffix is always a UUIDv7
+// (RFC 9562), e.g. tnt_0193f4c2-.... The prefix preserves object kind
+// readability while the UUIDv7 provides globally unique, time-ordered IDs.
 func NewUID(prefix string) (string, error) {
-	raw := make([]byte, 16)
-	now := uint64(time.Now().UnixMilli())
-	raw[0] = byte(now >> 40)
-	raw[1] = byte(now >> 32)
-	raw[2] = byte(now >> 24)
-	raw[3] = byte(now >> 16)
-	raw[4] = byte(now >> 8)
-	raw[5] = byte(now)
-	if _, err := rand.Read(raw[6:]); err != nil {
+	id, err := uuid.NewV7()
+	if err != nil {
 		return "", err
 	}
-	out := make([]byte, 26)
-	// Encode the 128-bit value as 26 Crockford base32 characters (bitstream,
-	// two leading zero bits to fill 130 bits).
-	bitPos := 0
-	for i := 0; i < 26; i++ {
-		var v byte
-		for b := 0; b < 5; b++ {
-			v <<= 1
-			if bitPos < len(raw)*8 {
-				byteIndex := bitPos / 8
-				bitOffset := 7 - (bitPos % 8)
-				v |= (raw[byteIndex] >> bitOffset) & 1
-			}
-			bitPos++
-		}
-		out[i] = crockford[v]
-	}
-	return prefix + "_" + string(out), nil
+	return prefix + "_" + id.String(), nil
 }
 
 func CanonicalResourceID(tenant, project, group, provider, typ, name string) string {

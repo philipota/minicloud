@@ -117,7 +117,7 @@ l'ancien déploiement.
   Linux quand disponibles. Une installation 100 % rootless pourra être un
   mode ultérieur, mais n'est pas le modèle de sécurité v1.
 - **Identité des objets** : chaque entité possède un identifiant opaque
-  immuable (`uid` de type ULID) et un chemin canonique lisible
+  immuable (`uid` préfixé par type, suffixe **UUIDv7 RFC 9562**) et un chemin canonique lisible
   `tenant/projet/resourceGroup/type/nom` ; les noms ne sont uniques que dans
   leur parent. Deux tenants peuvent donc avoir un projet `prod` ; le chemin
   API et l'import OpenTofu sont toujours scopés par le tenant.
@@ -218,7 +218,7 @@ Les scopes RBAC sont tous les niveaux, avec héritage descendant.
 
 ```json
 {
-  "uid": "res_01J9Z6Y8K7M2Q4R6S8T0V2W4X6",
+  "uid": "res_0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d",
   "id": "acme/prod/data/db/postgresql/orders",
   "name": "orders",
   "type": "db/postgresql",
@@ -722,7 +722,7 @@ Mosquitto ou EMQX, MinIO/Silo) ne sont que des valeurs par défaut.
   supportés.
 - **Persistance** : unités systemd persistantes par ressource, indépendantes
   du cycle de vie de `cloudd`.
-- **Identifiants** : `uid` opaques immuables + chemins canoniques scopés
+- **Identifiants** : `uid` opaques immuables générés en UUIDv7 (suffixe RFC 9562) + chemins canoniques scopés
   tenant ; noms uniques dans leur parent.
 - **Backup** : archive chiffrée `age` autonome, clé de sauvegarde externe,
   restauration complète ou sélective.
