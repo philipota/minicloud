@@ -173,3 +173,20 @@ func (s *Store) DeleteResource(ctx context.Context, uid string) error {
 }
 
 var _ = time.Now
+
+func (s *Store) ListResourcesByProviderType(ctx context.Context, provider, typ string) ([]domain.Resource, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+resourceColumns+` FROM resources WHERE provider=? AND type=? ORDER BY name`, provider, typ)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.Resource{}
+	for rows.Next() {
+		r, err := scanResource(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

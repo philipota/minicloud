@@ -8,10 +8,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/philipota/arp-homelab/cloud/internal/bootstrap"
+	"github.com/philipota/arp-homelab/cloud/internal/dnsserver"
+	"github.com/philipota/arp-homelab/cloud/internal/store"
 	"github.com/philipota/arp-homelab/cloud/internal/version"
 )
 
@@ -33,6 +36,18 @@ func main() {
 	httpSrv := &http.Server{Addr: "127.0.0.1:8443", Handler: srv.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	if dnsAddr := os.Getenv("MINICLOUD_DNS_ADDR"); dnsAddr != "" {
+		dnsStore, err := store.Open("file:" + filepath.Join(*state, "state.db"))
+		if err != nil {
+			log.Fatal(err)
+		}
+		go func() {
+			if err := dnsserver.New(dnsStore).Run(ctx, dnsAddr); err != nil {
+				log.Printf("dns server: %v", err)
+			}
+		}()
+		log.Printf("MiniCloud DNS listening (%s)", dnsAddr)
+	}
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

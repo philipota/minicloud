@@ -38,7 +38,9 @@ et bootstrap local.
   MiniCloud S3 (`storage/s3`), MiniCloud EventBroker (`messaging/eventbroker`,
   NATS JetStream), MiniCloud Drive (`storage/drive`, Nextcloud — équivalent
   Google Drive/OneDrive), MiniCloud Container App (`compute/container-app`),
-  MiniCloud DNS Zone (`network/dns-zone`, enregistrements A/AAAA/CNAME/TXT/MX/NS/SRV).
+  MiniCloud DNS (`network/dns-zone`, enregistrements A/AAAA/CNAME/TXT/MX/NS/SRV) ;
+  serveur DNS autoritaire Go activable via `MINICLOUD_DNS_ADDR` (`:53` par défaut
+  si défini) qui sert les zones/enregistrements stockés dans le control plane.
 - **MiniCloud KeyVault** (`security/keyvault`, natif sans conteneur) : coffre
   chiffré AES-GCM, actions `put-secret`/`rotate-secret` (nom + valeur), secrets
   versionnés consultables via `secrets/{nom}/reveal`, `vaultUri`/`secretCount`.
