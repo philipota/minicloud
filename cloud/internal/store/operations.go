@@ -161,3 +161,12 @@ func (s *Store) ListPendingOperations(ctx context.Context) ([]domain.Operation, 
 	}
 	return out, rows.Err()
 }
+
+func (s *Store) PurgeFinishedOperations(ctx context.Context, before time.Time) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM operations WHERE status IN ('Succeeded','Failed','Canceled') AND finished_at <> '' AND finished_at < ?`, ts(before))
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}

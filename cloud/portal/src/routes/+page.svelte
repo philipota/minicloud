@@ -181,6 +181,19 @@
     const value = prompt("Valeur"); if (!value) return;
     await actionResource(r, "put-record", { name, type, value });
   }
+  async function downloadTerraform(path: string, filename: string) {
+    error = "";
+    try {
+      const headers: Record<string, string> = {};
+      if (bearer) headers.Authorization = `Bearer ${bearer}`;
+      const response = await fetch(path, { headers });
+      if (!response.ok) throw new Error(`Export Terraform impossible (HTTP ${response.status})`);
+      const blob = new Blob([await response.text()], { type: "text/plain" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a"); link.href = url; link.download = filename; link.click(); URL.revokeObjectURL(url);
+      notice = `Export Terraform ${filename}`;
+    } catch (e: any) { error = e.message; }
+  }
   async function enableIdentity(r: any) {
     busy = true; error = ""; notice = ""; identityNotice = null;
     try { const out = await api(resourcePath(r) + "/identity", { method: "PUT" }); identityNotice = out; notice = `Identité managée système active pour ${r.name}`; }
@@ -316,7 +329,10 @@
           <p class="eyebrow">Console cloud</p>
           <h1>{view === "overview" ? "Vue d'ensemble" : view === "shell" ? "Ressources" : view === "catalog" ? "Marketplace" : view === "settings" ? "Réglages de la plateforme" : view === "identity" ? "Identité & accès" : "Activité & opérations"}</h1>
         </div>
-        <button class="btn" onclick={() => refreshAll()} disabled={busy || loading}>Rafraîchir</button>
+        <div class="row">
+          <button class="btn" onclick={() => downloadTerraform(`/api/v1/tenants/${tenant.name}/terraform`, `minicloud-tenant-${tenant.name}.tf`)}>Terraform tenant</button>
+          <button class="btn" onclick={() => refreshAll()} disabled={busy || loading}>Rafraîchir</button>
+        </div>
       </div>
       {#if error}<div class="alert alert-error" role="alert" style="margin-bottom:1rem">{error}</div>{/if}
       {#if notice}<div class="alert alert-ok" role="status" style="margin-bottom:1rem">{notice}</div>{/if}
@@ -385,7 +401,10 @@
           </section>
         </div>
         <section class="panel panel-pad" style="margin-top:1rem">
-          <h2>Ressources · {project || "—"} / {group || "—"}</h2>
+          <div class="row" style="justify-content:space-between">
+            <h2>Ressources · {project || "—"} / {group || "—"}</h2>
+            {#if project && group}<button class="btn btn-sm" onclick={() => downloadTerraform(`/api/v1/tenants/${tenant.name}/projects/${project}/resourceGroups/${group}/terraform`, `minicloud-rg-${project}-${group}.tf`)}>Terraform resource group</button>{/if}
+          </div>
           {#if !resources.length}<div class="empty">Aucune ressource dans ce resource group.</div>{:else}
             <table class="table">
               <thead><tr><th>Nom</th><th>Type</th><th>Plan</th><th>État</th><th>Sorties</th><th></th></tr></thead>
@@ -419,6 +438,7 @@
                         {#if r.provider === "network"}
                           <button class="btn btn-sm" onclick={() => putDNSRecord(r)}>Ajouter enregistrement</button>
                         {/if}
+                        <button class="btn btn-sm" onclick={() => downloadTerraform(resourcePath(r) + "/terraform", `${r.name}.tf`)}>TF</button>
                         <button class="btn btn-sm" onclick={() => enableIdentity(r)}>MSI</button>
                         <button class="btn btn-danger btn-sm" onclick={() => deleteResource(r)}>Supprimer</button>
                       </div>

@@ -36,6 +36,7 @@ type autonomy struct {
 	AutoHeal                 bool `json:"autoHeal"`
 	AutoBackup               bool `json:"autoBackup"`
 	BackupIntervalHours      int  `json:"backupIntervalHours"`
+	OperationRetentionDays   int  `json:"operationRetentionDays"`
 }
 
 type Report struct {
@@ -43,12 +44,13 @@ type Report struct {
 	PendingErrors    int                       `json:"pendingErrors"`
 	Reconcile        resources.ReconcileReport `json:"reconcile"`
 	Backups          int                       `json:"backups"`
+	PurgedOperations int64                     `json:"purgedOperations"`
 }
 
 func New(deps Deps) *Engine { return &Engine{deps: deps} }
 
 func (e *Engine) autonomyConfig(ctx context.Context) autonomy {
-	cfg := autonomy{ReconcileIntervalSeconds: 30, AutoHeal: true, AutoBackup: true, BackupIntervalHours: 24}
+	cfg := autonomy{ReconcileIntervalSeconds: 30, AutoHeal: true, AutoBackup: true, BackupIntervalHours: 24, OperationRetentionDays: 30}
 	if e.deps.Settings == nil {
 		return cfg
 	}
@@ -63,6 +65,9 @@ func (e *Engine) autonomyConfig(ctx context.Context) autonomy {
 	if cfg.BackupIntervalHours < 1 {
 		cfg.BackupIntervalHours = 24
 	}
+	if cfg.OperationRetentionDays < 1 {
+		cfg.OperationRetentionDays = 30
+	}
 	return cfg
 }
 
@@ -70,6 +75,10 @@ func (e *Engine) RunOnce(ctx context.Context, now time.Time) (Report, error) {
 	report := Report{}
 	if e.deps.Store == nil || e.deps.Resources == nil {
 		return report, errors.New("deps manquantes")
+	}
+	cfg := e.autonomyConfig(ctx)
+	if purged, err := e.deps.Store.PurgeFinishedOperations(ctx, now.Add(-time.Duration(cfg.OperationRetentionDays)*24*time.Hour)); err == nil {
+		report.PurgedOperations = purged
 	}
 	pending, err := e.deps.Store.ListPendingOperations(ctx)
 	if err != nil {
@@ -82,7 +91,6 @@ func (e *Engine) RunOnce(ctx context.Context, now time.Time) (Report, error) {
 		}
 		report.PendingProcessed++
 	}
-	cfg := e.autonomyConfig(ctx)
 	if cfg.AutoHeal {
 		rec, err := e.deps.Resources.ReconcileAll(ctx)
 		if err != nil {

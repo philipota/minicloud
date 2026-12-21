@@ -25,6 +25,8 @@ func Provider() *schema.Provider {
 			"minicloud_resource":          resourceGeneric(),
 			"minicloud_role_assignment":   resourceRoleAssignment(),
 			"minicloud_service_principal": resourceServicePrincipal(),
+			"minicloud_group":             resourceGroupPrincipal(),
+			"minicloud_role":              resourceRole(),
 		},
 	}
 }

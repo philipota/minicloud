@@ -355,3 +355,104 @@ func resourceServicePrincipal() *schema.Resource {
 		},
 	}
 }
+
+func resourceGroupPrincipal() *schema.Resource {
+	return &schema.Resource{
+		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			g, err := m.client.CreateGroup(ctx, tenantOf(d, m), d.Get("name").(string))
+			if err != nil {
+				return diag.FromErr(err)
+			}
+			d.SetId(g.UID)
+			_ = d.Set("uid", g.UID)
+			return nil
+		},
+		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			list, err := m.client.ListGroups(ctx, tenantOf(d, m))
+			if errors.Is(err, ErrNotFound) {
+				d.SetId("")
+				return nil
+			}
+			if err != nil {
+				return diag.FromErr(err)
+			}
+			for _, g := range list {
+				if g.UID == d.Id() || g.Name == d.Get("name").(string) {
+					d.SetId(g.UID)
+					_ = d.Set("uid", g.UID)
+					_ = d.Set("name", g.Name)
+					return nil
+				}
+			}
+			d.SetId("")
+			return nil
+		},
+		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			if err := m.client.DeleteGroup(ctx, tenantOf(d, m), d.Id()); err != nil && !errors.Is(err, ErrNotFound) {
+				return diag.FromErr(err)
+			}
+			return nil
+		},
+		Importer: &schema.ResourceImporter{StateContext: importPassthrough},
+		Schema: map[string]*schema.Schema{
+			"tenant": {Type: schema.TypeString, Optional: true, ForceNew: true},
+			"name":   {Type: schema.TypeString, Required: true, ForceNew: true},
+			"uid":    {Type: schema.TypeString, Computed: true},
+		},
+	}
+}
+
+func resourceRole() *schema.Resource {
+	return &schema.Resource{
+		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			var perms []string
+			for _, v := range d.Get("permissions").([]any) {
+				perms = append(perms, v.(string))
+			}
+			r, err := m.client.CreateRole(ctx, d.Get("name").(string), perms)
+			if err != nil {
+				return diag.FromErr(err)
+			}
+			d.SetId(r.Name)
+			return nil
+		},
+		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			list, err := m.client.ListRoles(ctx)
+			if errors.Is(err, ErrNotFound) {
+				d.SetId("")
+				return nil
+			}
+			if err != nil {
+				return diag.FromErr(err)
+			}
+			for _, r := range list {
+				if r.Name == d.Id() {
+					_ = d.Set("name", r.Name)
+					_ = d.Set("permissions", r.Permissions)
+					_ = d.Set("builtin", r.BuiltIn)
+					return nil
+				}
+			}
+			d.SetId("")
+			return nil
+		},
+		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			if err := m.client.DeleteRole(ctx, d.Id()); err != nil && !errors.Is(err, ErrNotFound) {
+				return diag.FromErr(err)
+			}
+			return nil
+		},
+		Importer: &schema.ResourceImporter{StateContext: importPassthrough},
+		Schema: map[string]*schema.Schema{
+			"name":        {Type: schema.TypeString, Required: true, ForceNew: true},
+			"permissions": {Type: schema.TypeList, Required: true, ForceNew: true, Elem: &schema.Schema{Type: schema.TypeString}},
+			"builtin":     {Type: schema.TypeBool, Computed: true},
+		},
+	}
+}

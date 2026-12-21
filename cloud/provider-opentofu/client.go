@@ -291,3 +291,46 @@ func (c *Client) DeleteServicePrincipal(ctx context.Context, tenant, uid string)
 	_, _, err := c.do(ctx, http.MethodDelete, "/api/v1/tenants/"+url.PathEscape(tenant)+"/servicePrincipals/"+url.PathEscape(uid), nil, nil, nil)
 	return err
 }
+
+type Group struct {
+	UID  string `json:"uid"`
+	Name string `json:"name"`
+}
+type RoleDef struct {
+	Name        string   `json:"name"`
+	Permissions []string `json:"permissions"`
+	BuiltIn     bool     `json:"builtIn"`
+}
+
+func (c *Client) CreateGroup(ctx context.Context, tenant, name string) (Group, error) {
+	var out Group
+	_, _, err := c.do(ctx, http.MethodPost, "/api/v1/tenants/"+url.PathEscape(tenant)+"/groups", map[string]string{"name": name}, nil, &out)
+	return out, err
+}
+func (c *Client) ListGroups(ctx context.Context, tenant string) ([]Group, error) {
+	var out struct {
+		Items []Group `json:"items"`
+	}
+	_, _, err := c.do(ctx, http.MethodGet, "/api/v1/tenants/"+url.PathEscape(tenant)+"/groups", nil, nil, &out)
+	return out.Items, err
+}
+func (c *Client) DeleteGroup(ctx context.Context, tenant, uid string) error {
+	_, _, err := c.do(ctx, http.MethodDelete, "/api/v1/tenants/"+url.PathEscape(tenant)+"/groups/"+url.PathEscape(uid), nil, nil, nil)
+	return err
+}
+func (c *Client) CreateRole(ctx context.Context, name string, permissions []string) (RoleDef, error) {
+	var out RoleDef
+	_, _, err := c.do(ctx, http.MethodPost, "/api/v1/roles", map[string]any{"name": name, "permissions": permissions}, nil, &out)
+	return out, err
+}
+func (c *Client) ListRoles(ctx context.Context) ([]RoleDef, error) {
+	var out struct {
+		Items []RoleDef `json:"items"`
+	}
+	_, _, err := c.do(ctx, http.MethodGet, "/api/v1/roles", nil, nil, &out)
+	return out.Items, err
+}
+func (c *Client) DeleteRole(ctx context.Context, name string) error {
+	_, _, err := c.do(ctx, http.MethodDelete, "/api/v1/roles/"+url.PathEscape(name), nil, nil, nil)
+	return err
+}

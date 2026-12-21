@@ -47,11 +47,18 @@ et bootstrap local.
 - **Sauvegardes/restauration** : `cloudctl backup` / `cloudctl restore` (archive
   age chiffrée, restauration complète ou sélective) et actions provider
   `backup`/`restore`.
+- **Export Terraform/OpenTofu** : `GET /api/v1/tenants/{tenant}/terraform`,
+  `.../projects/{project}/terraform`, `.../resourceGroups/{group}/terraform` et
+  `.../providers/{provider}/{type}/{name}/terraform` génèrent un fichier HCL
+  complet (projets, resource groups, ressources, rôles, groupes, SP, assignments)
+  sans aucun secret ; boutons d'export dans le portail.
 - **Auto-administration** : contrôleur de fond `cloud/internal/controller` lancé
   par `cloudd` : traitement automatique des opérations en attente, détection de
   dérive/santé et auto-réparation (`ReconcileAll`), sauvegardes automatiques
-  périodiques ; réglages par section `autonomy` (`reconcileIntervalSeconds`,
-  `autoHeal`, `autoBackup`, `backupIntervalHours`) via API/portail.
+  périodiques ; purge des opérations terminées au-delà de la rétention ;
+  réglages par section `autonomy` (`reconcileIntervalSeconds`,
+  `autoHeal`, `autoBackup`, `backupIntervalHours`, `operationRetentionDays`)
+  via API/portail.
 - **Ingress/TLS** : reverse proxy Go avec **certmagic** (ACME Let's Encrypt,
   renouvellement automatique, stockage persistant `certmagic/`, challenges
   HTTP-01/TLS-ALPN-01, ajout dynamique des hostnames publics via `ManageAsync`).

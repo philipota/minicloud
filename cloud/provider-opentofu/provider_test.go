@@ -15,7 +15,7 @@ func TestProviderSchemaAndClientLifecycle(t *testing.T) {
 	if err := p.InternalValidate(); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"minicloud_project", "minicloud_resource_group", "minicloud_resource", "minicloud_role_assignment", "minicloud_service_principal"} {
+	for _, name := range []string{"minicloud_project", "minicloud_resource_group", "minicloud_resource", "minicloud_role_assignment", "minicloud_service_principal", "minicloud_group", "minicloud_role"} {
 		if p.ResourcesMap[name] == nil {
 			t.Fatalf("missing resource %s", name)
 		}
