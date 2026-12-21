@@ -43,7 +43,7 @@ func (s *Store) UpsertUserBySubject(ctx context.Context, tenantUID, subject, ema
 	if !errors.Is(err, ErrNotFound) {
 		return domain.Principal{}, err
 	}
-	uid, uerr := domain.NewUID("usr")
+	uid, uerr := domain.NewUID()
 	if uerr != nil {
 		return domain.Principal{}, uerr
 	}

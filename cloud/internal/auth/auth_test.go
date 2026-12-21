@@ -31,7 +31,7 @@ func TestHashAndTokensAndServicePrincipal(t *testing.T) {
 	if err != nil || !VerifySecret(hash, "s3cret") || VerifySecret(hash, "wrong") {
 		t.Fatalf("hash=%q err=%v", hash, err)
 	}
-	tu, _ := domain.NewUID("tnt")
+	tu, _ := domain.NewUID()
 	_ = st.CreateTenant(ctx, domain.Tenant{UID: tu, Name: "acme"})
 	clientID, secret, spHash, err := NewServicePrincipalSecret()
 	if err != nil || !VerifySecret(spHash, secret) {

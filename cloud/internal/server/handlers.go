@@ -64,7 +64,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "invalid_request", "demande de setup invalide", nil)
 		return
 	}
-	tu, _ := domain.NewUID("tnt")
+	tu, _ := domain.NewUID()
 	if err := s.deps.Store.CreateTenant(r.Context(), domain.Tenant{UID: tu, Name: req.Tenant}); err != nil {
 		writeErr(w, 409, "conflict", "tenant invalide", nil)
 		return
@@ -74,7 +74,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
-	ra, _ := domain.NewUID("ra")
+	ra, _ := domain.NewUID()
 	_ = s.deps.Store.CreateRoleAssignment(r.Context(), domain.RoleAssignment{UID: ra, PrincipalUID: u.UID, Role: "owner", ScopeType: "tenant", ScopeUID: tu, TenantUID: tu})
 	clientID, secret, hash, err := auth.NewServicePrincipalSecret()
 	if err != nil {
@@ -86,7 +86,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
-	ra2, _ := domain.NewUID("ra")
+	ra2, _ := domain.NewUID()
 	_ = s.deps.Store.CreateRoleAssignment(r.Context(), domain.RoleAssignment{UID: ra2, PrincipalUID: clientID, Role: "owner", ScopeType: "tenant", ScopeUID: tu, TenantUID: tu})
 	s.initialized = true
 	writeJSON(w, 201, map[string]any{"tenant": map[string]any{"uid": tu, "name": req.Tenant}, "ownerPrincipalUid": u.UID, "servicePrincipal": map[string]any{"clientId": clientID, "clientSecret": secret, "role": "owner"}})
@@ -241,7 +241,7 @@ func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 422, "validation_error", "nom invalide", nil)
 		return
 	}
-	uid, _ := domain.NewUID("prj")
+	uid, _ := domain.NewUID()
 	item := domain.Project{UID: uid, TenantUID: ten.UID, Name: req.Name}
 	if err := s.deps.Store.CreateProject(r.Context(), item); errors.Is(err, store.ErrConflict) {
 		writeErr(w, 409, "conflict", "projet existant", nil)
@@ -279,7 +279,7 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 422, "validation_error", "nom invalide", nil)
 		return
 	}
-	uid, _ := domain.NewUID("rg")
+	uid, _ := domain.NewUID()
 	item := domain.ResourceGroup{UID: uid, ProjectUID: proj.UID, Name: req.Name}
 	if err := s.deps.Store.CreateResourceGroup(r.Context(), item); errors.Is(err, store.ErrConflict) {
 		writeErr(w, 409, "conflict", "resource group existant", nil)
@@ -425,7 +425,7 @@ func (s *Server) handleRoleAssignCreate(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, 422, "validation_error", "role ou scope invalide", nil)
 		return
 	}
-	uid, _ := domain.NewUID("ra")
+	uid, _ := domain.NewUID()
 	a := domain.RoleAssignment{UID: uid, PrincipalUID: req.PrincipalUID, Role: req.Role, ScopeType: req.ScopeType, ScopeUID: req.ScopeUID, TenantUID: ten.UID}
 	if err := s.deps.Store.CreateRoleAssignment(r.Context(), a); errors.Is(err, store.ErrConflict) {
 		writeErr(w, 409, "conflict", "assignment existant", nil)

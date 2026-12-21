@@ -26,7 +26,7 @@ func (m *Manager) Create(ctx context.Context, op domain.Operation) (domain.Opera
 		}
 	}
 	if op.UID == "" {
-		uid, err := domain.NewUID("op")
+		uid, err := domain.NewUID()
 		if err != nil {
 			return domain.Operation{}, false, err
 		}

@@ -38,7 +38,7 @@ func redact(v any) any {
 
 func (l *Logger) Record(ctx context.Context, e domain.AuditEvent) error {
 	if e.UID == "" {
-		uid, err := domain.NewUID("aud")
+		uid, err := domain.NewUID()
 		if err != nil {
 			return err
 		}

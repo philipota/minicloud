@@ -197,7 +197,7 @@ func (s *Server) handleLockPut(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 422, "validation_error", "kind invalide", nil)
 		return
 	}
-	uid, _ := domain.NewUID("lck")
+	uid, _ := domain.NewUID()
 	lock := domain.ResourceLock{UID: uid, ScopeType: string(domain.ScopeResourceGroup), ScopeUID: rg.UID, Name: r.PathValue("name"), Kind: body.Kind, CreatedBy: p.UID}
 	if err := s.deps.Store.CreateLock(r.Context(), lock); errors.Is(err, store.ErrConflict) {
 		writeErr(w, 409, "conflict", "verrou existant", nil)

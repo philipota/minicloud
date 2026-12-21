@@ -12,9 +12,9 @@ import (
 func seedOrg(t *testing.T, st *Store) (domain.Tenant, domain.Project, domain.ResourceGroup) {
 	t.Helper()
 	ctx := context.Background()
-	tu, _ := domain.NewUID("tnt")
-	pu, _ := domain.NewUID("prj")
-	gu, _ := domain.NewUID("rg")
+	tu, _ := domain.NewUID()
+	pu, _ := domain.NewUID()
+	gu, _ := domain.NewUID()
 	ten := domain.Tenant{UID: tu, Name: "acme"}
 	proj := domain.Project{UID: pu, TenantUID: tu, Name: "prod"}
 	rg := domain.ResourceGroup{UID: gu, ProjectUID: pu, Name: "data"}
@@ -31,7 +31,7 @@ func seedOrg(t *testing.T, st *Store) (domain.Tenant, domain.Project, domain.Res
 }
 
 func mkRes(t *testing.T, ten domain.Tenant, proj domain.Project, rg domain.ResourceGroup, name string) domain.Resource {
-	uid, _ := domain.NewUID("res")
+	uid, _ := domain.NewUID()
 	return domain.Resource{
 		UID: uid, ID: domain.CanonicalResourceID(ten.Name, proj.Name, rg.Name, "db", "postgresql", name), Name: name,
 		Provider: "db", Type: "postgresql", APIVersion: "v1", Tenant: ten.Name, TenantUID: ten.UID,
@@ -86,9 +86,9 @@ func TestTwoTenantsSameResourceNamesAndScopedList(t *testing.T) {
 	st := openTest(t)
 	t1, p1, g1 := seedOrg(t, st)
 	// second tenant
-	tu, _ := domain.NewUID("tnt")
-	pu, _ := domain.NewUID("prj")
-	gu, _ := domain.NewUID("rg")
+	tu, _ := domain.NewUID()
+	pu, _ := domain.NewUID()
+	gu, _ := domain.NewUID()
 	t2 := domain.Tenant{UID: tu, Name: "globex"}
 	p2 := domain.Project{UID: pu, TenantUID: tu, Name: "prod"}
 	g2 := domain.ResourceGroup{UID: gu, ProjectUID: pu, Name: "data"}
@@ -111,7 +111,7 @@ func TestOperationsLocksAndAudit(t *testing.T) {
 	ctx := context.Background()
 	st := openTest(t)
 	ten, proj, _ := seedOrg(t, st)
-	opUid, _ := domain.NewUID("op")
+	opUid, _ := domain.NewUID()
 	op := domain.Operation{UID: opUid, TargetUID: "res_x", TargetKind: "resource", ProjectUID: proj.UID, Kind: "Create", Status: domain.OpPending, Actor: "u1", IdempotencyKey: "k1"}
 	if err := st.CreateOperation(ctx, op); err != nil {
 		t.Fatal(err)
@@ -130,7 +130,7 @@ func TestOperationsLocksAndAudit(t *testing.T) {
 	if err != nil || len(ops) != 1 {
 		t.Fatalf("ops=%+v err=%v", ops, err)
 	}
-	lockUid, _ := domain.NewUID("lck")
+	lockUid, _ := domain.NewUID()
 	lock := domain.ResourceLock{UID: lockUid, ScopeType: string(domain.ScopeResource), ScopeUID: "res_x", Name: "keep", Kind: "CanNotDelete"}
 	if err := st.CreateLock(ctx, lock); err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func TestOperationsLocksAndAudit(t *testing.T) {
 	if err := st.DeleteLock(ctx, string(domain.ScopeResource), "res_x", "keep"); err != nil {
 		t.Fatal(err)
 	}
-	auditUid, _ := domain.NewUID("aud")
+	auditUid, _ := domain.NewUID()
 	if err := st.AppendAudit(ctx, domain.AuditEvent{UID: auditUid, TenantUID: ten.UID, ProjectUID: proj.UID, ActorUID: "u1", Action: "resources.write", TargetUID: "res_x", Result: "ok", Details: map[string]any{"note": "no-secret"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestOperationsLocksAndAudit(t *testing.T) {
 }
 
 func mustUID(t *testing.T, prefix string) string {
-	u, err := domain.NewUID(prefix)
+	u, err := domain.NewUID()
 	if err != nil {
 		t.Fatal(err)
 	}

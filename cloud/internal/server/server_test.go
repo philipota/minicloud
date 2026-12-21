@@ -72,16 +72,16 @@ func newEnv(t *testing.T) *testEnv {
 	}
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
-	tu, _ := domain.NewUID("tnt")
+	tu, _ := domain.NewUID()
 	ten := domain.Tenant{UID: tu, Name: "acme"}
 	if err := st.CreateTenant(ctx, ten); err != nil {
 		t.Fatal(err)
 	}
 	owner, _ := st.UpsertUserBySubject(ctx, tu, "owner", "o@example.test", "Owner", nil)
 	reader, _ := st.UpsertUserBySubject(ctx, tu, "reader", "r@example.test", "Reader", nil)
-	ra1, _ := domain.NewUID("ra")
+	ra1, _ := domain.NewUID()
 	_ = st.CreateRoleAssignment(ctx, domain.RoleAssignment{UID: ra1, PrincipalUID: owner.UID, Role: "owner", ScopeType: "tenant", ScopeUID: tu, TenantUID: tu})
-	ra2, _ := domain.NewUID("ra")
+	ra2, _ := domain.NewUID()
 	_ = st.CreateRoleAssignment(ctx, domain.RoleAssignment{UID: ra2, PrincipalUID: reader.UID, Role: "reader", ScopeType: "tenant", ScopeUID: tu, TenantUID: tu})
 	ot, _, _ := tokSvc.Generate(ctx, owner.UID, time.Hour)
 	rt, _, _ := tokSvc.Generate(ctx, reader.UID, time.Hour)

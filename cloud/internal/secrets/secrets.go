@@ -101,7 +101,7 @@ func (s *Service) open(ciphertext, nonce []byte) ([]byte, error) {
 }
 
 func (s *Service) Put(ctx context.Context, tenantUID, scopeUID, ref string, plaintext []byte) (domain.Secret, error) {
-	uid, err := domain.NewUID("sec")
+	uid, err := domain.NewUID()
 	if err != nil {
 		return domain.Secret{}, err
 	}

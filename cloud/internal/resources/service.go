@@ -74,7 +74,7 @@ func (s *Service) Create(ctx context.Context, actor, tenant, project, group stri
 		}
 	}
 	if desired.UID == "" {
-		uid, err := domain.NewUID("res")
+		uid, err := domain.NewUID()
 		if err != nil {
 			return domain.Resource{}, domain.Operation{}, err
 		}

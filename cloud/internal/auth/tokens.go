@@ -49,7 +49,7 @@ func (s *TokenService) Generate(ctx context.Context, principalUID string, ttl ti
 		return "", domain.Token{}, err
 	}
 	raw := base64.RawURLEncoding.EncodeToString(buf)
-	uid, err := domain.NewUID("tok")
+	uid, err := domain.NewUID()
 	if err != nil {
 		return "", domain.Token{}, err
 	}
@@ -92,7 +92,7 @@ func bearerToken(r *http.Request) string {
 }
 
 func NewServicePrincipalSecret() (clientID, clientSecret, hash string, err error) {
-	clientID, err = domain.NewUID("sp")
+	clientID, err = domain.NewUID()
 	if err != nil {
 		return "", "", "", err
 	}

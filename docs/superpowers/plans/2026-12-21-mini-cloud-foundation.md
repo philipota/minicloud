@@ -21,7 +21,7 @@
 - Everything functional is configurable via API/portal; no feature config file after bootstrap.
 - Generic API: no tool/provider-specific endpoints or fields; all clients use same routes/RBAC/audit.
 - Secret values are write-only: never in list/get responses, logs, operations or audit; reveal requires `secrets/reveal` and is audited without value.
-- Tenant-scoped canonical paths; opaque immutable typed UUIDv7 IDs; names unique only within parent.
+- Tenant-scoped canonical paths; opaque immutable UUIDv7 IDs; names unique only within parent.
 - Built-in roles: `owner`, `contributor`, `operator`, `reader`; scopes: `tenant`, `project`, `resource_group`, `resource`; deny by default.
 - Settings sections: `identity`, `tls`, `ingress`, `backup`, `retention`, `quotas`, `notifications`, `security`, `runtime`.
 - No secret material in Git; `scripts/scan-secrets.sh .` must pass.
@@ -107,7 +107,7 @@ git add cloud && git commit -m "chore(cloud): scaffold Go module and binaries"
 type ScopeType string // "tenant", "project", "resource_group", "resource"
 const ScopeTenant ScopeType = "tenant" // etc.
 type UID string
-func NewUID(prefix string) (string, error) // prefix + "_" + canonical UUIDv7 (RFC 9562)
+func NewUID() (string, error) // canonical UUIDv7 (RFC 9562), no prefix
 func ValidName(s string) bool // ^[a-z0-9][a-z0-9-]{1,62}$ (lowercase, 2..63, no trailing '-')
 func CanonicalResourceID(tenant, project, group, provider, typ, name string) string // "t/p/g/provider/type/name"
 type Tenant struct{ UID, Name string; CreatedAt, UpdatedAt time.Time }

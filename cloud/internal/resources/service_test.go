@@ -41,9 +41,9 @@ func setup(t *testing.T) (*Service, *store.Store) {
 	if err := st.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	tu, _ := domain.NewUID("tnt")
-	pu, _ := domain.NewUID("prj")
-	gu, _ := domain.NewUID("rg")
+	tu, _ := domain.NewUID()
+	pu, _ := domain.NewUID()
+	gu, _ := domain.NewUID()
 	_ = st.CreateTenant(ctx, domain.Tenant{UID: tu, Name: "acme"})
 	_ = st.CreateProject(ctx, domain.Project{UID: pu, TenantUID: tu, Name: "prod"})
 	_ = st.CreateResourceGroup(ctx, domain.ResourceGroup{UID: gu, ProjectUID: pu, Name: "data"})
@@ -89,7 +89,7 @@ func TestResourceLifecycleLocksReplaceAndStale(t *testing.T) {
 		t.Fatalf("upd=%+v op=%+v err=%v", upd, op2, err)
 	}
 	// lock blocks update/delete
-	lu, _ := domain.NewUID("lck")
+	lu, _ := domain.NewUID()
 	_ = st.CreateLock(ctx, domain.ResourceLock{UID: lu, ScopeType: "resource", ScopeUID: r.UID, Name: "keep", Kind: "CanNotDelete"})
 	if _, err := svc.Delete(ctx, "u1", upd, "del1"); !errors.Is(err, ErrLocked) {
 		t.Fatalf("delete lock err=%v", err)

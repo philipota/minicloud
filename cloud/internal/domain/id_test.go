@@ -1,28 +1,23 @@
 package domain
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 )
 
 func TestNewUIDFormatAndUniqueness(t *testing.T) {
-	a, err := NewUID("tnt")
+	a, err := NewUID()
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := NewUID("tnt")
+	b, err := NewUID()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(a, "tnt_") {
-		t.Fatalf("bad uid prefix %q", a)
-	}
-	raw := strings.TrimPrefix(a, "tnt_")
-	parsed, err := uuid.Parse(raw)
-	if err != nil || parsed.Version() != 7 {
-		t.Fatalf("uid %q is not UUIDv7: %v version=%v", a, err, parsed.Version())
+	parsed, err := uuid.Parse(a)
+	if err != nil || parsed.Version() != 7 || len(a) != 36 {
+		t.Fatalf("uid %q is not a pure UUIDv7: %v version=%v", a, err, parsed.Version())
 	}
 	if a == b {
 		t.Fatal("uids must differ")
