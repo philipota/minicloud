@@ -37,6 +37,13 @@ else
   echo "go absent : tests portail ignorés localement"
 fi
 
+echo "== tests cloud Go =="
+if command -v go >/dev/null 2>&1 && [ -f cloud/go.mod ]; then
+  (cd cloud && go test ./...)
+else
+  echo "go/cloud absent : tests cloud ignorés localement"
+fi
+
 echo "== tests unitaires + intégration =="
 python3 -m unittest discover -s tests
 
