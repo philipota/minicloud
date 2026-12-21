@@ -47,6 +47,9 @@ et bootstrap local.
 - **Sauvegardes/restauration** : `cloudctl backup` / `cloudctl restore` (archive
   age chiffrée, restauration complète ou sélective) et actions provider
   `backup`/`restore`.
+- **Ingress/TLS** : reverse proxy Go avec **certmagic** (ACME Let's Encrypt,
+  renouvellement automatique, stockage persistant `certmagic/`, challenges
+  HTTP-01/TLS-ALPN-01, ajout dynamique des hostnames publics via `ManageAsync`).
 - **Captures/E2E visuels** : captures du portail dans `docs/screenshots/minicloud-*.png`
   (login, vue d'ensemble, ressources, marketplace, réglages, identité, activité,
   mobile) ; parcours Playwright vérifié sans erreur console ni débordement.

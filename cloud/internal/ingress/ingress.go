@@ -8,12 +8,13 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
 
-	"golang.org/x/crypto/acme/autocert"
+	"github.com/caddyserver/certmagic"
 )
 
 type route struct {
@@ -24,6 +25,8 @@ type route struct {
 type Server struct {
 	mu     sync.RWMutex
 	routes map[string]*httputil.ReverseProxy
+	cm     *certmagic.Config
+	ctx    context.Context
 }
 
 type Config struct {
@@ -58,7 +61,16 @@ func (s *Server) AddRoute(host, target string) error {
 	}
 	s.mu.Lock()
 	s.routes[host] = proxy
+	cm, ctx := s.cm, s.ctx
 	s.mu.Unlock()
+	if cm != nil {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		if err := cm.ManageAsync(ctx, []string{host}); err != nil {
+			return fmt.Errorf("gestion certificat ACME: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -109,14 +121,33 @@ func (s *Server) Run(ctx context.Context, cfg Config) error {
 		return nil
 	}
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	s.mu.Lock()
+	s.ctx = ctx
+	s.mu.Unlock()
 	if len(cfg.ACMEHosts) > 0 {
-		m := &autocert.Manager{Prompt: autocert.AcceptTOS, HostPolicy: autocert.HostWhitelist(cfg.ACMEHosts...), Cache: autocert.DirCache(cfg.StateDir)}
-		if cfg.ACMEEmail != "" {
-			m.Email = cfg.ACMEEmail
+		if strings.TrimSpace(cfg.StateDir) == "" {
+			return errors.New("StateDir requis pour ACME/certmagic")
 		}
-		tlsCfg.GetCertificate = m.GetCertificate
+		storage := &certmagic.FileStorage{Path: filepath.Join(cfg.StateDir, "certmagic")}
+		issuer := &certmagic.ACMEIssuer{CA: certmagic.LetsEncryptProductionCA, Email: cfg.ACMEEmail, Agreed: true}
+		var cm *certmagic.Config
+		cache := certmagic.NewCache(certmagic.CacheOptions{GetConfigForCert: func(certmagic.Certificate) (*certmagic.Config, error) { return cm, nil }})
+		cm = certmagic.New(cache, certmagic.Config{Storage: storage, Issuers: []certmagic.Issuer{issuer}})
+		if err := cm.ManageSync(ctx, cfg.ACMEHosts); err != nil {
+			cache.Stop()
+			return fmt.Errorf("certmagicManage %v: %w", cfg.ACMEHosts, err)
+		}
+		tlsCfg = cm.TLSConfig()
+		tlsCfg.MinVersion = tls.VersionTLS12
+		tlsCfg.NextProtos = append([]string{"h2", "http/1.1"}, tlsCfg.NextProtos...)
+		s.mu.Lock()
+		s.cm = cm
+		s.mu.Unlock()
 		if cfg.HTTPAddr != "" {
-			go func() { _ = http.ListenAndServe(cfg.HTTPAddr, m.HTTPHandler(nil)) }()
+			httpHandler := issuer.HTTPChallengeHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusMovedPermanently)
+			}))
+			go func() { _ = http.ListenAndServe(cfg.HTTPAddr, httpHandler) }()
 		}
 	} else if cfg.CertFile != "" && cfg.KeyFile != "" {
 		cert, err := tls.LoadX509KeyPair(cfg.CertFile, cfg.KeyFile)
