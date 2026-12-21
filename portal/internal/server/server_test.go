@@ -380,10 +380,10 @@ func TestOIDCLoginDashboardStaticAndLogout(t *testing.T) {
 	}
 	res = mustDo(t, c, "GET", p.ts.URL+"/", nil, nil)
 	body := readAll(t, res)
-	if res.StatusCode != http.StatusOK || !strings.Contains(body, "Tableau de bord") || !strings.Contains(body, "Git &amp; CI") || !strings.Contains(body, "Alice") {
-		t.Fatalf("dashboard status=%d body=%s", res.StatusCode, body[:min(len(body), 500)])
+	if res.StatusCode != http.StatusOK || !strings.Contains(body, `id="app"`) || !strings.Contains(body, `/_app/`) {
+		t.Fatalf("SPA shell status=%d body=%s", res.StatusCode, body[:min(len(body), 500)])
 	}
-	if !strings.Contains(res.Header.Get("Content-Security-Policy"), "script-src 'self'") {
+	if !strings.Contains(res.Header.Get("Content-Security-Policy"), "script-src 'self'") || !strings.Contains(res.Header.Get("Content-Security-Policy"), "'sha256-") {
 		t.Fatalf("CSP missing: %q", res.Header.Get("Content-Security-Policy"))
 	}
 	_ = res.Body.Close()
@@ -399,9 +399,9 @@ func TestOIDCLoginDashboardStaticAndLogout(t *testing.T) {
 	}
 	_ = res.Body.Close()
 
-	res = mustDo(t, c, "GET", p.ts.URL+"/static/pico.min.css", nil, nil)
-	if res.StatusCode != http.StatusOK || !strings.Contains(readAll(t, res), "Pico CSS") {
-		t.Fatalf("pico css not served")
+	res = mustDo(t, c, "GET", p.ts.URL+"/favicon.svg", nil, nil)
+	if res.StatusCode != http.StatusOK || !strings.Contains(res.Header.Get("Content-Type"), "image/svg+xml") {
+		t.Fatalf("favicon not served: %d %s", res.StatusCode, res.Header.Get("Content-Type"))
 	}
 	_ = res.Body.Close()
 
@@ -484,16 +484,15 @@ func TestReadOnlyCatalogAndAPIProtection(t *testing.T) {
 		}
 		_ = res.Body.Close()
 	}
-	res = mustDo(t, admin, "GET", p.ts.URL+"/services/new", nil, nil)
-	if res.StatusCode != http.StatusNotFound {
-		t.Fatalf("GET /services/new = %d (attendu 404)", res.StatusCode)
+	// The UI is a SPA shell; no catalog creation/editing route or API exists.
+	for _, path := range []string{"/services/new", "/services/git/edit"} {
+		res = mustDo(t, admin, "GET", p.ts.URL+path, nil, nil)
+		body := readAll(t, res)
+		if res.StatusCode != http.StatusOK || !strings.Contains(body, `id="app"`) {
+			t.Fatalf("GET %s = %d", path, res.StatusCode)
+		}
+		_ = res.Body.Close()
 	}
-	_ = res.Body.Close()
-	res = mustDo(t, admin, "GET", p.ts.URL+"/services/git/edit", nil, nil)
-	if res.StatusCode != http.StatusNotFound {
-		t.Fatalf("GET /services/git/edit = %d (attendu 404)", res.StatusCode)
-	}
-	_ = res.Body.Close()
 
 	res = mustDo(t, admin, "GET", p.ts.URL+"/api/v1/services/git", nil, nil)
 	if res.StatusCode != http.StatusOK || res.Header.Get("ETag") != `"1"` {
@@ -597,7 +596,7 @@ func TestStatusSystemOperationsAndSSRPages(t *testing.T) {
 	_ = res.Body.Close()
 	p.agent.failFor = ""
 
-	// Logs API (admin) and detail page with logs/actions/force buttons.
+	// Logs API (admin); the SPA detail shell carries no SSR payload.
 	res = mustDo(t, admin, "GET", p.ts.URL+"/api/v1/units/forgejo.service/logs?lines=10", nil, nil)
 	logsBody := readAll(t, res)
 	if res.StatusCode != http.StatusOK || !strings.Contains(logsBody, "ligne de log 1") {
@@ -606,19 +605,12 @@ func TestStatusSystemOperationsAndSSRPages(t *testing.T) {
 	_ = res.Body.Close()
 	res = mustDo(t, admin, "GET", p.ts.URL+"/services/git", nil, nil)
 	detail := readAll(t, res)
-	for _, needle := range []string{"ligne de log 1", "Redémarrer", "Arrêter", "Forcer le redémarrage", "Forcer l'arrêt", "Actif"} {
-		if !strings.Contains(detail, needle) {
-			t.Fatalf("detail missing %q (status=%d)", needle, res.StatusCode)
-		}
-	}
-	for _, absent := range []string{"Modifier", "Supprimer du catalogue"} {
-		if strings.Contains(detail, absent) {
-			t.Fatalf("detail should not contain %q", absent)
-		}
+	if res.StatusCode != http.StatusOK || !strings.Contains(detail, `id="app"`) {
+		t.Fatalf("detail shell status=%d", res.StatusCode)
 	}
 	_ = res.Body.Close()
 
-	// SSR action form with force.
+	// Legacy action form with force remains compatible.
 	form := url.Values{"csrf": {csrf}, "action": {"stop"}, "force": {"1"}}
 	res = mustDo(t, admin, "POST", p.ts.URL+"/services/git/action", strings.NewReader(form.Encode()), map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
 	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/services/git?flash=action_ok" {
@@ -632,29 +624,17 @@ func TestStatusSystemOperationsAndSSRPages(t *testing.T) {
 		t.Fatalf("last action = %q", lastAction)
 	}
 
-	// Dashboard SSR exposes system metrics and no catalog creation controls.
-	res = mustDo(t, admin, "GET", p.ts.URL+"/", nil, nil)
-	dashboard := readAll(t, res)
-	for _, needle := range []string{"Informations système", "CPU", "RAM", "Racine /", "40.0", "Git &amp; CI", "Rafraîchir l'état"} {
-		if !strings.Contains(dashboard, needle) {
-			t.Fatalf("dashboard missing %q (status=%d)", needle, res.StatusCode)
-		}
+	// Viewer sees the SPA shell but logs API remains admin-only.
+	_, viewerToken, err := p.srv.sessions.create(User{Username: "bob", Groups: []string{"users"}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, absent := range []string{"Nouveau service", "Ajouter", "/services/new"} {
-		if strings.Contains(dashboard, absent) {
-			t.Fatalf("dashboard should not contain %q", absent)
-		}
-	}
-	_ = res.Body.Close()
-
-	// Viewer sees detail read-only (no logs/actions/force), and logs API is admin-only.
-	_, viewerToken, _ := p.srv.sessions.create(User{Username: "bob", Groups: []string{"users"}})
 	vreq, _ := http.NewRequest("GET", p.ts.URL+"/services/git", nil)
 	vreq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: viewerToken})
 	res = mustDoClient(t, &http.Client{}, vreq)
 	viewerDetail := readAll(t, res)
-	if res.StatusCode != http.StatusOK || strings.Contains(viewerDetail, "ligne de log 1") || strings.Contains(viewerDetail, "Forcer l'arrêt") || !strings.Contains(viewerDetail, "Git &amp; CI") {
-		t.Fatalf("viewer detail bad (status=%d)", res.StatusCode)
+	if res.StatusCode != http.StatusOK || !strings.Contains(viewerDetail, `id="app"`) {
+		t.Fatalf("viewer detail shell bad (status=%d)", res.StatusCode)
 	}
 	_ = res.Body.Close()
 	vreq, _ = http.NewRequest("GET", p.ts.URL+"/api/v1/units/forgejo.service/logs", nil)
@@ -664,9 +644,14 @@ func TestStatusSystemOperationsAndSSRPages(t *testing.T) {
 		t.Fatalf("viewer logs = %d", res.StatusCode)
 	}
 	_ = res.Body.Close()
+	res = mustDo(t, admin, "GET", p.ts.URL+"/", nil, nil)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("dashboard shell = %d", res.StatusCode)
+	}
+	_ = res.Body.Close()
 }
 
-func TestArchitecturePageInteractiveDiagram(t *testing.T) {
+func TestArchitectureSPAAndArchifyViews(t *testing.T) {
 	p := newTestPortal(t, []string{"admins"}, "alice")
 	c := p.client(t)
 	res := mustDo(t, c, "GET", p.ts.URL+"/architecture", nil, nil)
@@ -677,29 +662,8 @@ func TestArchitecturePageInteractiveDiagram(t *testing.T) {
 	p.login(t, c)
 	res = mustDo(t, c, "GET", p.ts.URL+"/architecture", nil, nil)
 	body := readAll(t, res)
-	if res.StatusCode != http.StatusOK {
-		t.Fatalf("architecture status=%d", res.StatusCode)
-	}
-	for _, needle := range []string{
-		`data-architecture`, `id="architecture-svg"`, `id="arch-viewport"`, `data-arch-zoom="in"`,
-		`data-node-id="caddy"`, `data-node-id="portal"`, `data-node-id="portal_agent"`, `data-node-id="storage"`,
-		`data-node-id="quadletman"`, `data-edge-from="portal"`, `data-edge-to="portal_agent"`,
-		`data-edge-from="users"`, `data-edge-to="caddy"`, `data-edge-from="portal"`, `data-edge-to="broker"`,
-		`href="/architecture/archify"`, `Vue Archify`, `data-archify-view="context"`,
-		`data-archify-view="logical"`, `data-archify-view="deployment"`, `data-archify-view="sso"`,
-		"Contexte", "Blocs logiques", "Flux SSO",
-		"Portail ARP Cloud", "Silo S3", "Caddy", "Authelia", "step-ca", "PostgreSQL 18", "systemd --user",
-		`href="/architecture"`, `data-service-exists="true"`,
-	} {
-		if !strings.Contains(body, needle) {
-			t.Fatalf("architecture missing %q", needle)
-		}
-	}
-	if !strings.Contains(body, `src="/architecture/archify"`) {
-		t.Fatal("architecture missing embedded Archify iframe")
-	}
-	if !strings.Contains(body, `data-node-id="git"`) || !strings.Contains(body, `data-unit-label="Actif"`) {
-		t.Fatal("architecture should include git node unit status")
+	if res.StatusCode != http.StatusOK || !strings.Contains(body, `id="app"`) {
+		t.Fatalf("architecture shell status=%d", res.StatusCode)
 	}
 	_ = res.Body.Close()
 
@@ -743,18 +707,18 @@ func TestArchitecturePageInteractiveDiagram(t *testing.T) {
 	_ = res.Body.Close()
 }
 
-func TestDashboardExposesPasskeyManagementLink(t *testing.T) {
+func TestAPIMeExposesPasskeyManagementURL(t *testing.T) {
 	p := newTestPortal(t, []string{"admins"}, "alice")
 	c := p.client(t)
 	p.login(t, c)
-	res := mustDo(t, c, "GET", p.ts.URL+"/", nil, nil)
+	res := mustDo(t, c, "GET", p.ts.URL+"/api/v1/me", nil, nil)
 	body := readAll(t, res)
 	if res.StatusCode != http.StatusOK {
-		t.Fatalf("dashboard = %d", res.StatusCode)
+		t.Fatalf("me = %d", res.StatusCode)
 	}
 	want := p.oidc.server.URL + "/settings/two-factor-authentication"
-	if !strings.Contains(body, want) || !strings.Contains(body, "Passkeys") {
-		t.Fatalf("dashboard missing passkey management link %q", want)
+	if !strings.Contains(body, `"passkeys_url"`) || !strings.Contains(body, want) {
+		t.Fatalf("me missing passkeys_url %q: %s", want, body)
 	}
 	_ = res.Body.Close()
 }

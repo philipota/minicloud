@@ -2,8 +2,7 @@ package web
 
 import "embed"
 
-// FS contains the built SvelteKit SPA assets, plus legacy templates/static
-// while the server migration is in progress.
+// FS contains the built SvelteKit SPA assets and the minimal Go error page.
 //
-//go:embed all:build templates/*.html static/*
+//go:embed all:build error.html
 var FS embed.FS

@@ -10,54 +10,54 @@ import (
 )
 
 type ArchLayer struct {
-	ID    string
-	Label string
-	X     int
-	Y     int
-	W     int
-	H     int
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	X     int    `json:"x"`
+	Y     int    `json:"y"`
+	W     int    `json:"w"`
+	H     int    `json:"h"`
 }
 
 type ArchNode struct {
-	ID            string
-	Label         string
-	Subtitle      string
-	Layer         string
-	Role          string
-	URLPublic     string
-	URLInternal   string
-	Unit          string
-	ServiceID     string
-	ServiceExists bool
-	HealthID      string
-	HealthLabel   string
-	HealthClass   string
-	UnitLabel     string
-	UnitClass     string
-	UnitActive    bool
-	X             int
-	Y             int
-	W             int
-	H             int
+	ID            string `json:"id"`
+	Label         string `json:"label"`
+	Subtitle      string `json:"subtitle"`
+	Layer         string `json:"layer"`
+	Role          string `json:"role"`
+	URLPublic     string `json:"url_public"`
+	URLInternal   string `json:"url_internal"`
+	Unit          string `json:"unit"`
+	ServiceID     string `json:"service_id"`
+	ServiceExists bool   `json:"service_exists"`
+	HealthID      string `json:"health_id"`
+	HealthLabel   string `json:"health_label"`
+	HealthClass   string `json:"health_class"`
+	UnitLabel     string `json:"unit_label"`
+	UnitClass     string `json:"unit_class"`
+	UnitActive    bool   `json:"unit_active"`
+	X             int    `json:"x"`
+	Y             int    `json:"y"`
+	W             int    `json:"w"`
+	H             int    `json:"h"`
 }
 
 type ArchEdge struct {
-	From  string
-	To    string
-	Label string
-	Kind  string
-	Path  string
-	MidX  int
-	MidY  int
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Label string `json:"label"`
+	Kind  string `json:"kind"`
+	Path  string `json:"path"`
+	MidX  int    `json:"mid_x"`
+	MidY  int    `json:"mid_y"`
 }
 
 type ArchitectureData struct {
-	Width   int
-	Height  int
-	Layers  []ArchLayer
-	Nodes   []ArchNode
-	Edges   []ArchEdge
-	NodeMap map[string]ArchNode
+	Width   int                 `json:"width"`
+	Height  int                 `json:"height"`
+	Layers  []ArchLayer         `json:"layers"`
+	Nodes   []ArchNode          `json:"nodes"`
+	Edges   []ArchEdge          `json:"edges"`
+	NodeMap map[string]ArchNode `json:"-"`
 }
 
 type archNodeSpec struct {
@@ -104,7 +104,7 @@ func buildArchitecture() ArchitectureData {
 		{ID: "directory", Label: "LLDAP", Subtitle: "Annuaire LDAP / LDAPS", Layer: "identity", ServiceID: "directory", Unit: "lldap.service", Role: "Annuaire des utilisateurs et groupes (dont admins). Authelia s'y connecte en LDAPS ; la console lldap-ui passe par le proxy SSO du portail (port 17171) qui ouvre une session admin LLDAP sans login local."},
 		{ID: "ca", Label: "step-ca", Subtitle: "PKI interne · ACME", Layer: "identity", Unit: "step-ca.service", Role: "Autorité de certification interne et ACME : certificats TLS pour Caddy interne, internal-tls, PostgreSQL, Silo et les services directs."},
 		// Applications
-		{ID: "portal", Label: "Portail ARP Cloud", Subtitle: "Go SSR/REST · proxys SSO", Layer: "apps", Unit: "portal.service", Role: "Portail mini-cloud en Go : pages SSR, API REST JSON, OIDC PKCE Authelia, catalogue lecture seule, métriques, opérations via portal-agent. Expose le lien Passkeys & MFA et les proxys SSO internes LLDAP (17171) et Artemis/Hawtio (17172)."},
+		{ID: "portal", Label: "Portail ARP Cloud", Subtitle: "SvelteKit UI · API REST Go · proxys SSO", Layer: "apps", Unit: "portal.service", Role: "Portail mini-cloud : frontend SvelteKit/TypeScript/Tailwind embarqué dans le binaire Go, API REST JSON, OIDC PKCE Authelia, catalogue lecture seule, métriques, opérations via portal-agent. Expose le lien Passkeys & MFA et les proxys SSO internes LLDAP (17171) et Artemis/Hawtio (17172)."},
 		{ID: "git", Label: "Git & CI", Subtitle: "Forgejo · headers SSO", Layer: "apps", ServiceID: "git", Unit: "forgejo.service", Role: "Dépôts Git, revues et intégration continue. SSO web par forward_auth et en-têtes Remote-User/Remote-Email/Remote-Name, données dans PostgreSQL."},
 		{ID: "passwords", Label: "Mots de passe", Subtitle: "Vaultwarden · OIDC", Layer: "apps", ServiceID: "passwords", Unit: "vaultwarden.service", Role: "Coffre-fort de mots de passe et secrets personnels, OIDC Authelia, données dans PostgreSQL."},
 		{ID: "files", Label: "Fichiers", Subtitle: "Sync-in · OIDC", Layer: "apps", ServiceID: "files", Unit: "sync-in.service", Role: "Synchronisation et partage de fichiers, OIDC Authelia, données dans PostgreSQL et volume dédié."},
@@ -274,12 +274,7 @@ func archEdgeGeometry(a, b ArchNode) (string, int, int) {
 	return path, (x1 + x2) / 2, (y1 + y2) / 2
 }
 
-func (s *Server) handleArchitecturePage(w http.ResponseWriter, r *http.Request) {
-	data, _, ok := s.basePage(r)
-	if !ok {
-		s.redirect(w, r, http.StatusSeeOther, "/auth/login")
-		return
-	}
+func (s *Server) architectureData(r *http.Request) ArchitectureData {
 	arch := buildArchitecture()
 	services, _ := s.store.List(catalog.ListFilter{})
 	svcMap := make(map[string]catalog.Service, len(services))
@@ -323,22 +318,18 @@ func (s *Server) handleArchitecturePage(w http.ResponseWriter, r *http.Request) 
 		}
 		arch.NodeMap[n.ID] = *n
 	}
-	data.Title = "Architecture"
-	data.ActiveNav = "architecture"
-	data.AgentEnabled = agentOK || s.agent.Enabled()
-	data.Architecture = arch
-	s.renderPage(w, http.StatusOK, "architecture.html", data)
+	return arch
 }
 
 var archifyViewFiles = map[string]string{
-	"":            "static/architecture-archify.html",
-	"deployment":  "static/architecture-archify.html",
-	"deploiement": "static/architecture-archify.html",
-	"context":     "static/architecture-archify-context.html",
-	"contexte":    "static/architecture-archify-context.html",
-	"logical":     "static/architecture-archify-logical.html",
-	"logique":     "static/architecture-archify-logical.html",
-	"sso":         "static/architecture-archify-sso.html",
+	"":            "build/architecture-archify.html",
+	"deployment":  "build/architecture-archify.html",
+	"deploiement": "build/architecture-archify.html",
+	"context":     "build/architecture-archify-context.html",
+	"contexte":    "build/architecture-archify-context.html",
+	"logical":     "build/architecture-archify-logical.html",
+	"logique":     "build/architecture-archify-logical.html",
+	"sso":         "build/architecture-archify-sso.html",
 }
 
 func (s *Server) handleArchifyArchitecture(w http.ResponseWriter, r *http.Request) {

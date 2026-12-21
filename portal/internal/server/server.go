@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"io"
 	"log/slog"
 	"net/http"
@@ -27,15 +28,18 @@ const (
 )
 
 type Server struct {
-	cfg      config.Config
-	store    *catalog.Store
-	oidc     *oidcManager
-	sessions *sessionStore
-	flows    *oidcStateStore
-	status   *statusProvider
-	agent    *agent.Client
-	logger   *slog.Logger
-	mux      *http.ServeMux
+	cfg       config.Config
+	store     *catalog.Store
+	oidc      *oidcManager
+	sessions  *sessionStore
+	flows     *oidcStateStore
+	status    *statusProvider
+	agent     *agent.Client
+	logger    *slog.Logger
+	mux       *http.ServeMux
+	indexHTML []byte
+	csp       string
+	errorTmpl *template.Template
 }
 
 func New(ctx context.Context, cfg config.Config) (*Server, error) {
@@ -56,16 +60,27 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 		return nil, err
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	indexHTML, err := loadIndexHTML()
+	if err != nil {
+		return nil, err
+	}
+	errorTmpl, err := loadErrorTemplate()
+	if err != nil {
+		return nil, err
+	}
 	s := &Server{
-		cfg:      cfg,
-		store:    store,
-		oidc:     oidcMgr,
-		sessions: newSessionStore(cfg.SessionSecret, cfg.SessionTTL, cfg.SessionIdleTTL),
-		flows:    newOIDCStateStore(),
-		status:   statusProv,
-		agent:    agentClient,
-		logger:   logger,
-		mux:      http.NewServeMux(),
+		cfg:       cfg,
+		store:     store,
+		oidc:      oidcMgr,
+		sessions:  newSessionStore(cfg.SessionSecret, cfg.SessionTTL, cfg.SessionIdleTTL),
+		flows:     newOIDCStateStore(),
+		status:    statusProv,
+		agent:     agentClient,
+		logger:    logger,
+		mux:       http.NewServeMux(),
+		indexHTML: indexHTML,
+		csp:       buildCSP(indexHTML),
+		errorTmpl: errorTmpl,
 	}
 	s.routes()
 	return s, nil
@@ -79,11 +94,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /auth/callback", s.handleCallback)
 	s.mux.HandleFunc("POST /auth/logout", s.handleLogout)
 
-	s.mux.HandleFunc("GET /{$}", s.handleDashboard)
-	s.mux.HandleFunc("GET /architecture", s.handleArchitecturePage)
 	s.mux.HandleFunc("GET /architecture/archify", s.handleArchifyArchitecture)
 	s.mux.HandleFunc("GET /architecture/archify/{view}", s.handleArchifyArchitecture)
-	s.mux.HandleFunc("GET /services/{id}", s.handleServiceDetailPage)
 	s.mux.HandleFunc("POST /services/{id}/action", s.handleServiceActionForm)
 
 	s.mux.HandleFunc("GET /api/v1/me", s.handleAPIMe)
@@ -94,8 +106,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/units", s.handleAPIUnits)
 	s.mux.HandleFunc("POST /api/v1/units/{unit}/action", s.handleAPIUnitAction)
 	s.mux.HandleFunc("GET /api/v1/units/{unit}/logs", s.handleAPIUnitLogs)
+	s.mux.HandleFunc("GET /api/v1/architecture", s.handleAPIArchitecture)
 	s.mux.HandleFunc("GET /api/v1/openapi.yaml", s.handleOpenAPI)
-	s.mux.HandleFunc("GET /static/{name}", s.handleStatic)
+	s.mux.HandleFunc("GET /", s.handleFrontend)
 	s.mux.HandleFunc("/", s.handleNotFound)
 }
 
@@ -145,7 +158,10 @@ func (r *statusRecorder) Write(p []byte) (int, error) {
 }
 
 func (s *Server) setSecurityHeaders(h http.Header) {
-	csp := "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'"
+	csp := s.csp
+	if csp == "" {
+		csp = "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'"
+	}
 	h.Set("Content-Security-Policy", csp)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Frame-Options", "DENY")
@@ -170,40 +186,8 @@ func (s *Server) handleNotFound(w http.ResponseWriter, r *http.Request) {
 	s.renderErrorPage(w, r, http.StatusNotFound, "Page introuvable", "La ressource demandée n'existe pas.")
 }
 
-func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	if name == "" || strings.Contains(name, "/") || strings.Contains(name, "..") {
-		http.NotFound(w, r)
-		return
-	}
-	raw, err := assets.FS.ReadFile("static/" + name)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	contentType := "application/octet-stream"
-	switch {
-	case strings.HasSuffix(name, ".css"):
-		contentType = "text/css; charset=utf-8"
-	case strings.HasSuffix(name, ".js"):
-		contentType = "text/javascript; charset=utf-8"
-	case strings.HasSuffix(name, ".yaml"):
-		contentType = "application/yaml; charset=utf-8"
-	case strings.HasSuffix(name, ".svg"):
-		contentType = "image/svg+xml"
-	}
-	w.Header().Set("Content-Type", contentType)
-	if name == "app.js" || name == "app.css" {
-		w.Header().Set("Cache-Control", "no-cache")
-	} else {
-		w.Header().Set("Cache-Control", "public, max-age=86400")
-	}
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(raw)
-}
-
 func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
-	raw, err := assets.FS.ReadFile("static/openapi.yaml")
+	raw, err := assets.FS.ReadFile("build/openapi.yaml")
 	if err != nil {
 		writeAPIError(w, http.StatusNotFound, "not_found", "openapi indisponible")
 		return

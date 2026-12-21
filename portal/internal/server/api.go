@@ -57,14 +57,19 @@ func (s *Server) writeAgentError(w http.ResponseWriter, err error) {
 	writeAPIError(w, http.StatusBadGateway, "agent_unavailable", "agent d'opérations indisponible")
 }
 
+func (s *Server) passkeysURL() string {
+	return strings.TrimRight(s.cfg.OIDCIssuer, "/") + "/settings/two-factor-authentication"
+}
+
 func (s *Server) handleAPIMe(w http.ResponseWriter, r *http.Request) {
 	sess, ok := s.requireAPI(w, r)
 	if !ok {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"user":       sess.User,
-		"csrf_token": sess.CSRF,
+		"user":         sess.User,
+		"csrf_token":   sess.CSRF,
+		"passkeys_url": s.passkeysURL(),
 	})
 }
 
@@ -101,7 +106,10 @@ func (s *Server) handleAPIGetService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("ETag", etag(svc.Version))
-	writeJSON(w, http.StatusOK, svc)
+	writeJSON(w, http.StatusOK, struct {
+		catalog.Service
+		Protected bool `json:"protected"`
+	}{Service: svc, Protected: protectedUnits[svc.Unit]})
 }
 
 func (s *Server) handleAPIStatus(w http.ResponseWriter, r *http.Request) {
@@ -143,6 +151,13 @@ func (s *Server) handleAPIUnits(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"units": units})
+}
+
+func (s *Server) handleAPIArchitecture(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAPI(w, r); !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, s.architectureData(r))
 }
 
 func (s *Server) handleAPIUnitAction(w http.ResponseWriter, r *http.Request) {
