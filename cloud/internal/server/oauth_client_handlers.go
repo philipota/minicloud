@@ -34,6 +34,7 @@ func (s *Server) handleApplicationsList(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	_, _ = s.deps.Store.EnsurePortalClient(r.Context(), ten.UID)
+	_, _ = s.deps.Store.EnsureCLIClient(r.Context(), ten.UID)
 	items, err := s.deps.Store.ListOAuthClients(r.Context(), ten.UID)
 	if err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
@@ -54,6 +55,9 @@ func (s *Server) handleApplicationGet(w http.ResponseWriter, r *http.Request) {
 	clientID := strings.TrimSpace(r.PathValue("clientId"))
 	if clientID == "minicloud-portal" {
 		_, _ = s.deps.Store.EnsurePortalClient(r.Context(), ten.UID)
+	}
+	if clientID == "minicloud-cli" {
+		_, _ = s.deps.Store.EnsureCLIClient(r.Context(), ten.UID)
 	}
 	client, err := s.deps.Store.GetOAuthClient(r.Context(), ten.UID, clientID)
 	if err != nil {

@@ -32,8 +32,8 @@ func platformServices() []platformServiceInfo {
 			ID: "identity", Name: "MiniCloud Identity", Category: "Identité & accès",
 			Description: "Point d'entrée d'identité central : OIDC, connexion locale, sessions SSO, rôles, groupes, applications clientes, service principals et identités managées.",
 			Scope:       "platform", Shared: true, AlwaysOn: true,
-			Capabilities: []string{"openid-connect", "authorization-code", "client-credentials", "refresh-token", "pkce", "consent", "revocation", "introspection", "userinfo", "jwks", "sso", "scoped-access", "rbac", "service-principals", "managed-identity", "managed-identity-groups", "groups", "directory-crud", "group-role-mapping"},
-			Endpoints:    []string{"/identity/{tenant}/v1/.well-known/openid-configuration", "/identity/{tenant}/v1/authorize", "/identity/{tenant}/v1/token", "/identity/{tenant}/v1/userinfo", "/identity/{tenant}/v1/jwks", "/identity/{tenant}/v1/revoke", "/identity/{tenant}/v1/introspect", "/auth/login"},
+			Capabilities: []string{"openid-connect", "authorization-code", "client-credentials", "refresh-token", "pkce", "consent", "revocation", "introspection", "userinfo", "jwks", "sso", "scoped-access", "rbac", "service-principals", "managed-identity", "managed-identity-groups", "groups", "directory-crud", "group-role-mapping", "app-roles"},
+			Endpoints:    []string{"/identity/{tenant}/v1/.well-known/openid-configuration", "/identity/{tenant}/v1/authorize", "/identity/{tenant}/v1/token", "/identity/{tenant}/v1/userinfo", "/identity/{tenant}/v1/jwks", "/identity/{tenant}/v1/revoke", "/identity/{tenant}/v1/introspect", "/auth/login", "/api/v1/tenants/{tenant}/applications", "/api/v1/tenants/{tenant}/applications/{clientId}/roles", "/api/v1/tenants/{tenant}/applications/{clientId}/roleMappings"},
 		},
 		{
 			ID: "ingress", Name: "Ingress TLS partagé", Category: "Réseau & edge",

@@ -129,7 +129,7 @@ func (p *IdentityProvider) ConsumeCode(code, tenantUID, clientID, redirectURI, v
 	return item, nil
 }
 
-func (p *IdentityProvider) SignIDToken(issuer, clientID string, principal Principal, nonce string, ttl time.Duration) (string, error) {
+func (p *IdentityProvider) SignIDToken(issuer, clientID string, principal Principal, nonce string, roles []string, ttl time.Duration) (string, error) {
 	if ttl <= 0 {
 		ttl = time.Hour
 	}
@@ -145,6 +145,9 @@ func (p *IdentityProvider) SignIDToken(issuer, clientID string, principal Princi
 	}
 	if nonce != "" {
 		claims["nonce"] = nonce
+	}
+	if len(roles) > 0 {
+		claims["roles"] = roles
 	}
 	headerRaw, _ := json.Marshal(map[string]any{"alg": "RS256", "typ": "JWT", "kid": p.kid})
 	payloadRaw, _ := json.Marshal(claims)

@@ -116,12 +116,36 @@ func (s *Server) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "aucun tenant configuré", http.StatusServiceUnavailable)
 				return
 			}
-			p, err = s.deps.Store.UpsertUserBySubject(ctx, tenants[0].UID, ident.Subject, ident.Email, ident.Name, ident.Groups)
+			tenUID := tenants[0].UID
+			if blocked, _ := s.deps.Store.IsUserBlocked(ctx, tenUID, ident.Subject, ident.Email); blocked {
+				http.Error(w, "accès refusé", http.StatusForbidden)
+				return
+			}
+			if existing, ferr := s.deps.Store.FindUserByEmail(ctx, tenUID, ident.Email); ferr == nil {
+				if existing.Disabled {
+					http.Error(w, "accès refusé", http.StatusForbidden)
+					return
+				}
+				p, err = s.deps.Store.SyncFederatedUserGroups(ctx, existing.TenantUID, existing.Subject, ident.Groups)
+			} else if ferr != nil && !errors.Is(ferr, store.ErrNotFound) {
+				http.Error(w, "provisionnement utilisateur impossible", http.StatusInternalServerError)
+				return
+			} else {
+				p, err = s.deps.Store.UpsertUserBySubject(ctx, tenUID, ident.Subject, ident.Email, ident.Name, ident.Groups)
+			}
 		} else if err == nil {
-			p, err = s.deps.Store.UpsertUserBySubject(ctx, p.TenantUID, ident.Subject, ident.Email, ident.Name, ident.Groups)
+			if blocked, _ := s.deps.Store.IsUserBlocked(ctx, p.TenantUID, ident.Subject, ident.Email); blocked || p.Disabled {
+				http.Error(w, "accès refusé", http.StatusForbidden)
+				return
+			}
+			p, err = s.deps.Store.SyncFederatedUserGroups(ctx, p.TenantUID, p.Subject, ident.Groups)
 		}
 		if err != nil {
 			http.Error(w, "provisionnement utilisateur impossible", http.StatusInternalServerError)
+			return
+		}
+		if p.Disabled {
+			http.Error(w, "accès refusé", http.StatusForbidden)
 			return
 		}
 		principal = auth.Principal{UID: p.UID, TenantUID: p.TenantUID, Kind: p.Kind, Subject: p.Subject, Email: p.Email, Name: p.Name, Groups: p.Groups}

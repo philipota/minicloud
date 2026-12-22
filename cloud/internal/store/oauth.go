@@ -59,6 +59,33 @@ func (s *Store) EnsurePortalClient(ctx context.Context, tenantUID string) (domai
 	return c, nil
 }
 
+func (s *Store) EnsureCLIClient(ctx context.Context, tenantUID string) (domain.OAuthClient, error) {
+	if c, err := s.GetOAuthClient(ctx, tenantUID, "minicloud-cli"); err == nil {
+		return c, nil
+	} else if !errors.Is(err, ErrNotFound) {
+		return domain.OAuthClient{}, err
+	}
+	now := nowUTC()
+	c := domain.OAuthClient{
+		TenantUID: tenantUID, ClientID: "minicloud-cli", Name: "MiniCloud CLI", Public: true, Trusted: true,
+		RedirectURIs: []string{"http://127.0.0.1:53682/callback"},
+		Scopes:       []string{"openid", "profile", "email", "groups", "offline_access", "api://minicloud/all", "api://minicloud/.default"},
+		CreatedAt:    now, UpdatedAt: now,
+	}
+	uris, _ := json.Marshal(c.RedirectURIs)
+	scopes, _ := json.Marshal(c.Scopes)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO oauth_clients(tenant_uid,client_id,name,public,secret_hash,redirect_uris,scopes,trusted,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+		c.TenantUID, c.ClientID, c.Name, boolInt(c.Public), c.SecretHash, string(uris), string(scopes), boolInt(c.Trusted), ts(now), ts(now))
+	if isUnique(err) {
+		return s.GetOAuthClient(ctx, tenantUID, "minicloud-cli")
+	}
+	if err != nil {
+		return domain.OAuthClient{}, err
+	}
+	c.SecretHash = ""
+	return c, nil
+}
+
 func boolInt(v bool) int {
 	if v {
 		return 1
@@ -107,7 +134,7 @@ func (s *Store) ListOAuthClients(ctx context.Context, tenantUID string) ([]domai
 }
 
 func (s *Store) DeleteOAuthClient(ctx context.Context, tenantUID, clientID string) error {
-	if clientID == "minicloud-portal" {
+	if clientID == "minicloud-portal" || clientID == "minicloud-cli" {
 		return ErrConflict
 	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM oauth_clients WHERE tenant_uid=? AND client_id=?`, tenantUID, clientID)

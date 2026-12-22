@@ -110,6 +110,9 @@ func (s *Server) lookupOAuthClient(r *http.Request, ten domain.Tenant, clientID 
 	if clientID == "minicloud-portal" {
 		return s.deps.Store.EnsurePortalClient(r.Context(), ten.UID)
 	}
+	if clientID == "minicloud-cli" {
+		return s.deps.Store.EnsureCLIClient(r.Context(), ten.UID)
+	}
 	return s.deps.Store.GetOAuthClient(r.Context(), ten.UID, clientID)
 }
 
@@ -517,12 +520,16 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		scopes := auth.NormalizeScopes(item.Scope)
+		if groups, gerr := s.deps.Store.EffectiveGroups(r.Context(), ten.UID, item.Principal.UID); gerr == nil {
+			item.Principal.Groups = groups
+		}
+		roles, _ := s.appRolesFor(r.Context(), ten.UID, clientID, item.Principal.UID)
 		accessToken, _, err := s.deps.Tokens.GenerateScoped(r.Context(), item.Principal.UID, clientID, scopes, time.Hour)
 		if err != nil {
 			writeErr(w, 500, "server_error", "jeton indisponible", nil)
 			return
 		}
-		idToken, err := s.idp.SignIDToken(issuer, clientID, item.Principal, item.Nonce, time.Hour)
+		idToken, err := s.idp.SignIDToken(issuer, clientID, item.Principal, item.Nonce, roles, time.Hour)
 		if err != nil {
 			writeErr(w, 500, "server_error", "id_token indisponible", nil)
 			return
@@ -595,7 +602,11 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 		}
 		if containsScope(rt.Scopes, "openid") {
 			p := auth.Principal{UID: principal.UID, TenantUID: principal.TenantUID, Kind: principal.Kind, Subject: principal.Subject, Email: principal.Email, Name: principal.Name, Groups: principal.Groups}
-			if idToken, err := s.idp.SignIDToken(issuer, clientID, p, "", time.Hour); err == nil {
+			if groups, gerr := s.deps.Store.EffectiveGroups(r.Context(), ten.UID, principal.UID); gerr == nil {
+				p.Groups = groups
+			}
+			roles, _ := s.appRolesFor(r.Context(), ten.UID, clientID, principal.UID)
+			if idToken, err := s.idp.SignIDToken(issuer, clientID, p, "", roles, time.Hour); err == nil {
 				resp["id_token"] = idToken
 			}
 		}
@@ -660,11 +671,15 @@ func (s *Server) handleIdentityUserinfo(w http.ResponseWriter, r *http.Request) 
 	if sub == "" {
 		sub = p.UID
 	}
-	writeJSON(w, 200, map[string]any{
+	resp := map[string]any{
 		"sub": sub, "uid": p.UID, "tid": p.TenantUID, "name": p.Name,
 		"preferred_username": firstNonEmpty(p.Name, p.Email, p.Subject),
 		"email":              p.Email, "groups": p.Groups,
-	})
+	}
+	if roles, err := s.appRolesFor(r.Context(), ten.UID, p.ClientID, p.UID); err == nil && len(roles) > 0 {
+		resp["roles"] = roles
+	}
+	writeJSON(w, 200, resp)
 }
 
 func (s *Server) handleIdentityRevoke(w http.ResponseWriter, r *http.Request) {
@@ -694,18 +709,32 @@ func (s *Server) handleIdentityIntrospect(w http.ResponseWriter, r *http.Request
 		if sub == "" {
 			sub = p.UID
 		}
-		writeJSON(w, 200, map[string]any{
+		resp := map[string]any{
 			"active": true, "token_type": "Bearer", "sub": sub, "uid": p.UID, "tid": p.TenantUID,
 			"client_id": tok.ClientID, "scope": strings.Join(tok.Scopes, " "),
 			"exp": tok.ExpiresAt.Unix(), "iat": tok.CreatedAt.Unix(),
-		})
+		}
+		if groups, err := s.deps.Store.EffectiveGroups(r.Context(), ten.UID, p.UID); err == nil && len(groups) > 0 {
+			resp["groups"] = groups
+		}
+		if roles, err := s.appRolesFor(r.Context(), ten.UID, tok.ClientID, p.UID); err == nil && len(roles) > 0 {
+			resp["roles"] = roles
+		}
+		writeJSON(w, 200, resp)
 		return
 	}
 	if rt, err := s.deps.Store.GetOAuthRefreshToken(r.Context(), auth.HashOpaqueToken(raw)); err == nil && rt.TenantUID == ten.UID && rt.RevokedAt == nil && time.Now().UTC().Before(rt.ExpiresAt) {
-		writeJSON(w, 200, map[string]any{
+		resp := map[string]any{
 			"active": true, "token_type": "refresh_token", "uid": rt.PrincipalUID, "tid": rt.TenantUID,
 			"client_id": rt.ClientID, "scope": strings.Join(rt.Scopes, " "), "exp": rt.ExpiresAt.Unix(), "iat": rt.CreatedAt.Unix(),
-		})
+		}
+		if groups, err := s.deps.Store.EffectiveGroups(r.Context(), ten.UID, rt.PrincipalUID); err == nil && len(groups) > 0 {
+			resp["groups"] = groups
+		}
+		if roles, err := s.appRolesFor(r.Context(), ten.UID, rt.ClientID, rt.PrincipalUID); err == nil && len(roles) > 0 {
+			resp["roles"] = roles
+		}
+		writeJSON(w, 200, resp)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"active": false})
