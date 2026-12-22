@@ -23,6 +23,8 @@ type Principal struct {
 	Email     string   `json:"email,omitempty"`
 	Name      string   `json:"name,omitempty"`
 	Groups    []string `json:"groups,omitempty"`
+	ClientID  string   `json:"clientId,omitempty"`
+	Scopes    []string `json:"scopes,omitempty"`
 }
 
 type Authenticator interface {
@@ -41,6 +43,10 @@ func hashToken(raw string) string {
 }
 
 func (s *TokenService) Generate(ctx context.Context, principalUID string, ttl time.Duration) (string, domain.Token, error) {
+	return s.GenerateScoped(ctx, principalUID, "", nil, ttl)
+}
+
+func (s *TokenService) GenerateScoped(ctx context.Context, principalUID, clientID string, scopes []string, ttl time.Duration) (string, domain.Token, error) {
 	if ttl <= 0 {
 		ttl = time.Hour
 	}
@@ -53,7 +59,7 @@ func (s *TokenService) Generate(ctx context.Context, principalUID string, ttl ti
 	if err != nil {
 		return "", domain.Token{}, err
 	}
-	tok := domain.Token{UID: uid, PrincipalUID: principalUID, TokenHash: hashToken(raw), ExpiresAt: time.Now().UTC().Add(ttl), CreatedAt: time.Now().UTC()}
+	tok := domain.Token{UID: uid, PrincipalUID: principalUID, TokenHash: hashToken(raw), ClientID: clientID, Scopes: append([]string{}, scopes...), ExpiresAt: time.Now().UTC().Add(ttl), CreatedAt: time.Now().UTC()}
 	if err := s.store.CreateToken(ctx, tok); err != nil {
 		return "", domain.Token{}, err
 	}
@@ -65,23 +71,51 @@ func (s *TokenService) Revoke(ctx context.Context, uid string) error {
 }
 
 func (s *TokenService) Authenticate(ctx context.Context, raw string) (Principal, error) {
-	if raw == "" {
-		return Principal{}, ErrUnauthenticated
-	}
-	tok, err := s.store.GetTokenByHash(ctx, hashToken(raw))
-	if err != nil {
-		return Principal{}, ErrUnauthenticated
-	}
-	if tok.RevokedAt != nil || !time.Now().UTC().Before(tok.ExpiresAt) {
-		return Principal{}, ErrUnauthenticated
-	}
-	p, err := s.store.GetPrincipal(ctx, tok.PrincipalUID)
-	if err != nil || p.Disabled {
+	tok, p, ok := s.Inspect(ctx, raw)
+	if !ok {
 		return Principal{}, ErrUnauthenticated
 	}
 	_ = s.store.TouchToken(ctx, tok.UID)
-	return Principal{UID: p.UID, TenantUID: p.TenantUID, Kind: p.Kind, Subject: p.Subject, Email: p.Email, Name: p.Name, Groups: p.Groups}, nil
+	return principalFromToken(tok, p), nil
 }
+
+func principalFromToken(tok domain.Token, p domain.Principal) Principal {
+	return Principal{UID: p.UID, TenantUID: p.TenantUID, Kind: p.Kind, Subject: p.Subject, Email: p.Email, Name: p.Name, Groups: p.Groups, ClientID: tok.ClientID, Scopes: tok.Scopes}
+}
+
+func (s *TokenService) Inspect(ctx context.Context, raw string) (domain.Token, domain.Principal, bool) {
+	if raw == "" {
+		return domain.Token{}, domain.Principal{}, false
+	}
+	tok, err := s.store.GetTokenByHash(ctx, hashToken(raw))
+	if err != nil {
+		return domain.Token{}, domain.Principal{}, false
+	}
+	if tok.RevokedAt != nil || !time.Now().UTC().Before(tok.ExpiresAt) {
+		return domain.Token{}, domain.Principal{}, false
+	}
+	p, err := s.store.GetPrincipal(ctx, tok.PrincipalUID)
+	if err != nil || p.Disabled {
+		return domain.Token{}, domain.Principal{}, false
+	}
+	return tok, p, true
+}
+
+func (s *TokenService) RevokeRaw(ctx context.Context, raw string) error {
+	if raw == "" {
+		return nil
+	}
+	tok, err := s.store.GetTokenByHash(ctx, hashToken(raw))
+	if err != nil {
+		return err
+	}
+	if tok.RevokedAt != nil {
+		return nil
+	}
+	return s.store.RevokeToken(ctx, tok.UID)
+}
+
+func HashOpaqueToken(raw string) string { return hashToken(raw) }
 
 func bearerToken(r *http.Request) string {
 	h := strings.TrimSpace(r.Header.Get("Authorization"))

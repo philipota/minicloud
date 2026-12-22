@@ -67,12 +67,56 @@ func (s *Server) identityRedirectAllowed(r *http.Request, raw string) bool {
 	return loopback
 }
 
+func validRegisteredRedirect(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.Fragment != "" || u.User != nil {
+		return false
+	}
+	if u.Scheme == "https" {
+		return true
+	}
+	host := strings.ToLower(u.Hostname())
+	return u.Scheme == "http" && (host == "localhost" || host == "127.0.0.1" || host == "::1")
+}
+
+func (s *Server) clientAllowsRedirect(client domain.OAuthClient, r *http.Request, raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	for _, allowed := range client.RedirectURIs {
+		allowed = strings.TrimSpace(allowed)
+		if allowed == "" {
+			continue
+		}
+		if strings.HasPrefix(allowed, "/") {
+			if u.Path == allowed && u.Fragment == "" && s.identityRedirectAllowed(r, raw) {
+				return true
+			}
+			continue
+		}
+		if allowed == raw && validRegisteredRedirect(raw) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) lookupOAuthClient(r *http.Request, ten domain.Tenant, clientID string) (domain.OAuthClient, error) {
+	clientID = strings.TrimSpace(clientID)
+	if clientID == "" {
+		return domain.OAuthClient{}, errors.New("client_id requis")
+	}
+	if clientID == "minicloud-portal" {
+		return s.deps.Store.EnsurePortalClient(r.Context(), ten.UID)
+	}
+	return s.deps.Store.GetOAuthClient(r.Context(), ten.UID, clientID)
+}
+
 func (s *Server) handleIdentityDiscovery(w http.ResponseWriter, r *http.Request) {
-	ten, ok := s.identityTenant(w, r)
-	if !ok {
+	if _, ok := s.identityTenant(w, r); !ok {
 		return
 	}
-	_ = ten
 	issuer := s.identityIssuer(r, r.PathValue("tenant"))
 	base := issuer
 	writeJSON(w, 200, map[string]any{
@@ -82,12 +126,14 @@ func (s *Server) handleIdentityDiscovery(w http.ResponseWriter, r *http.Request)
 		"userinfo_endpoint":                     base + "/userinfo",
 		"jwks_uri":                              base + "/jwks",
 		"end_session_endpoint":                  base + "/logout",
+		"revocation_endpoint":                   base + "/revoke",
+		"introspection_endpoint":                base + "/introspect",
 		"response_types_supported":              []string{"code"},
 		"response_modes_supported":              []string{"query"},
-		"grant_types_supported":                 []string{"authorization_code", "client_credentials"},
+		"grant_types_supported":                 []string{"authorization_code", "client_credentials", "refresh_token"},
 		"subject_types_supported":               []string{"public"},
 		"id_token_signing_alg_values_supported": []string{"RS256"},
-		"scopes_supported":                      []string{"openid", "profile", "email", "groups"},
+		"scopes_supported":                      []string{"openid", "profile", "email", "groups", "offline_access", "api://minicloud/all", "api://minicloud/.default"},
 		"token_endpoint_auth_methods_supported": []string{"client_secret_basic", "client_secret_post", "none"},
 		"code_challenge_methods_supported":      []string{"S256"},
 	})
@@ -112,16 +158,7 @@ func (s *Server) identitySessionFromRequest(r *http.Request) (*auth.WebSession, 
 }
 
 type identityLoginData struct {
-	TenantName    string
-	TenantUID     string
-	ClientID      string
-	RedirectURI   string
-	State         string
-	Nonce         string
-	Scope         string
-	CodeChallenge string
-	Prompt        string
-	Error         string
+	TenantName, TenantUID, ClientID, RedirectURI, State, Nonce, Scope, CodeChallenge, Prompt, Error string
 }
 
 var identityLoginTemplate = template.Must(template.New("mini-cloud-identity-login").Parse(`<!doctype html>
@@ -147,6 +184,7 @@ input { width: 100%; background: #0a1426; border: 1px solid #243859; color: #eef
 input:focus-visible, button:focus-visible { outline: 2px solid #5eead4; outline-offset: 2px; }
 button { background: #5eead4; color: #062b28; border: 0; border-radius: 9px; padding: .65rem .85rem; font: inherit; font-weight: 800; cursor: pointer; }
 button:hover { background: #2dd4bf; }
+button.secondary { background: #162645; color: #eef4ff; border: 1px solid #243859; }
 .alert { border: 1px solid #7f2d3d; background: #3a1722; color: #ffd0d7; border-radius: 10px; padding: .65rem .75rem; font-size: .84rem; }
 .tenant { border: 1px solid #243859; background: #0a1426; border-radius: 10px; padding: .6rem .7rem; font-size: .82rem; }
 .tenant strong { color: #5eead4; }
@@ -170,6 +208,7 @@ footer { color: #6f84a4; font-size: .72rem; text-align: center; }
     <input type="hidden" name="nonce" value="{{.Nonce}}">
     <input type="hidden" name="scope" value="{{.Scope}}">
     <input type="hidden" name="code_challenge" value="{{.CodeChallenge}}">
+    <input type="hidden" name="code_challenge_method" value="S256">
     <input type="hidden" name="prompt" value="{{.Prompt}}">
     <input type="hidden" name="response_type" value="code">
     <div class="field"><label for="identifier">Adresse e-mail ou identifiant</label><input id="identifier" name="identifier" type="text" autocomplete="username" required autofocus placeholder="alice@exemple.test"></div>
@@ -186,6 +225,85 @@ func renderIdentityLogin(w http.ResponseWriter, status int, data identityLoginDa
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = identityLoginTemplate.Execute(w, data)
+}
+
+type templateField struct{ Name, Value string }
+
+type identityConsentData struct {
+	TenantName string
+	ClientID   string
+	ClientName string
+	Scopes     []consentScopeView
+	Fields     []templateField
+}
+
+var identityConsentTemplate = template.Must(template.New("mini-cloud-identity-consent").Parse(`<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MiniCloud Identity — Autorisation</title>
+<link rel="icon" href="/favicon.svg">
+<style>
+:root { color-scheme: dark; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: radial-gradient(circle at top, #12334a, #08101f 60%); color: #eef4ff; padding: 1.5rem; }
+.card { width: min(480px, 100%); background: #101c33; border: 1px solid #243859; border-radius: 18px; padding: 2rem; box-shadow: 0 24px 80px rgb(0 0 0 / .35); display: grid; gap: 1rem; }
+.brand { display: flex; align-items: center; gap: .7rem; font-weight: 700; font-size: 1.12rem; }
+.logo { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, #5eead4, #38bdf8); display: grid; place-items: center; color: #062b28; font-weight: 900; }
+.eyebrow { margin: 0; text-transform: uppercase; letter-spacing: .12em; font-size: .7rem; color: #5eead4; font-weight: 700; }
+h1 { margin: .2rem 0 .35rem; font-size: 1.4rem; letter-spacing: -.02em; }
+.muted { color: #94a6c5; font-size: .84rem; margin: 0; }
+.scopes { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; }
+.scopes li { border: 1px solid #243859; background: #0a1426; border-radius: 9px; padding: .55rem .65rem; font-size: .83rem; display: grid; gap: .15rem; }
+code { color: #5eead4; font-size: .72rem; }
+.actions { display: flex; gap: .6rem; flex-wrap: wrap; }
+button { flex: 1; background: #5eead4; color: #062b28; border: 0; border-radius: 9px; padding: .65rem .85rem; font: inherit; font-weight: 800; cursor: pointer; }
+button:hover { background: #2dd4bf; }
+button.secondary { background: #162645; color: #eef4ff; border: 1px solid #243859; }
+button:focus-visible { outline: 2px solid #5eead4; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="brand"><span class="logo">MC</span><span>MiniCloud Identity</span></div>
+  <div>
+    <p class="eyebrow">Consentement · {{.TenantName}}</p>
+    <h1>Autoriser {{.ClientName}}</h1>
+    <p class="muted">Cette application demande l'accès à votre identité et aux ressources MiniCloud selon les permissions suivantes. Les droits effectifs restent limités par votre RBAC MiniCloud.</p>
+  </div>
+  <ul class="scopes">
+    {{range .Scopes}}<li><strong>{{.Label}}</strong><code>{{.Scope}}</code></li>{{end}}
+  </ul>
+  <form method="post" action="" class="actions">
+    {{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+    <button type="submit" name="consent_action" value="allow">Autoriser</button>
+    <button type="submit" name="consent_action" value="deny" class="secondary">Refuser</button>
+  </form>
+</body>
+</html>`))
+
+type consentScopeView struct{ Label, Scope string }
+
+func (s *Server) renderConsent(w http.ResponseWriter, status int, ten domain.Tenant, client domain.OAuthClient, r *http.Request, scopes []string) {
+	fields := []templateField{}
+	for _, name := range []string{"client_id", "redirect_uri", "state", "nonce", "scope", "code_challenge", "code_challenge_method", "prompt", "response_type"} {
+		if v := r.FormValue(name); v != "" {
+			fields = append(fields, templateField{Name: name, Value: v})
+		}
+	}
+	data := identityConsentData{TenantName: ten.Name, ClientID: client.ClientID, ClientName: client.Name, Fields: fields}
+	for _, scope := range scopes {
+		data.Scopes = append(data.Scopes, consentScopeView{Label: auth.ScopeLabel(scope), Scope: scope})
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	wTemplate := identityConsentTemplate
+	_ = wTemplate.Execute(w, map[string]any{
+		"TenantName": data.TenantName, "ClientID": data.ClientID, "ClientName": data.ClientName,
+		"Scopes": data.Scopes, "Fields": data.Fields,
+	})
 }
 
 func firstNonEmpty(values ...string) string {
@@ -211,16 +329,26 @@ func redirectWithCode(redirectURI, code, state string) (string, error) {
 	return u.String(), nil
 }
 
+func redirectWithOAuthError(redirectURI, code, state string) (string, error) {
+	u, err := url.Parse(redirectURI)
+	if err != nil {
+		return "", err
+	}
+	q := u.Query()
+	q.Set("error", code)
+	if state != "" {
+		q.Set("state", state)
+	}
+	u.RawQuery = q.Encode()
+	return u.String(), nil
+}
+
 func (s *Server) handleIdentityAuthorize(w http.ResponseWriter, r *http.Request) {
 	ten, ok := s.identityTenant(w, r)
 	if !ok {
 		return
 	}
-	if r.Method == http.MethodPost {
-		_ = r.ParseForm()
-	} else {
-		_ = r.ParseForm()
-	}
+	_ = r.ParseForm()
 	clientID := firstNonEmpty(r.FormValue("client_id"))
 	redirectURI := firstNonEmpty(r.FormValue("redirect_uri"))
 	state := r.FormValue("state")
@@ -242,26 +370,56 @@ func (s *Server) handleIdentityAuthorize(w http.ResponseWriter, r *http.Request)
 		errorPage(400, "Demande d'autorisation invalide : client_id, redirect_uri et response_type=code requis.")
 		return
 	}
-	if !s.identityRedirectAllowed(r, redirectURI) {
-		errorPage(400, "redirect_uri non autorisée pour ce service.")
+	client, err := s.lookupOAuthClient(r, ten, clientID)
+	if err != nil {
+		errorPage(400, "Application cliente inconnue ou non enregistrée.")
+		return
+	}
+	if !s.clientAllowsRedirect(client, r, redirectURI) {
+		errorPage(400, "redirect_uri non autorisée pour cette application.")
 		return
 	}
 	if !auth.ScopeAllowed(scope) {
 		errorPage(400, "scope OIDC non supporté.")
 		return
 	}
-	confidential := false
-	if sp, err := s.deps.Store.GetServicePrincipalByName(r.Context(), ten.UID, clientID); err == nil && sp.Kind == "service_principal" {
-		confidential = true
+	scopes := auth.NormalizeScopes(scope)
+	if !auth.HasAllScopes(client.Scopes, scopes) {
+		errorPage(400, "scope demandé non autorisé pour cette application.")
+		return
 	}
-	if !confidential {
+	if client.Public {
 		if codeChallenge == "" || codeChallengeMethod != "S256" {
 			errorPage(400, "PKCE S256 requis pour un client public.")
 			return
 		}
+	} else if codeChallenge != "" && codeChallengeMethod != "S256" {
+		errorPage(400, "code_challenge_method doit être S256.")
+		return
 	}
-	issue := func(principal auth.Principal) {
-		code, err := s.idp.IssueCode(ten.UID, ten.Name, clientID, redirectURI, codeChallenge, principal, nonce, scope, confidential, 5*time.Minute)
+	confidential := !client.Public
+	issueOrConsent := func(principal auth.Principal) {
+		consentAction := strings.TrimSpace(r.FormValue("consent_action"))
+		if consentAction == "deny" {
+			loc, err := redirectWithOAuthError(redirectURI, "access_denied", state)
+			if err != nil {
+				http.Error(w, "redirect_uri invalide", http.StatusBadRequest)
+				return
+			}
+			http.Redirect(w, r, loc, http.StatusFound)
+			return
+		}
+		if !client.Trusted && consentAction != "allow" {
+			granted, _ := s.deps.Store.GetOAuthConsent(r.Context(), ten.UID, principal.UID, client.ClientID)
+			if !auth.HasAllScopes(granted, scopes) {
+				s.renderConsent(w, 200, ten, client, r, scopes)
+				return
+			}
+		}
+		if consentAction == "allow" {
+			_ = s.deps.Store.SaveOAuthConsent(r.Context(), ten.UID, principal.UID, client.ClientID, scopes)
+		}
+		code, err := s.idp.IssueCode(ten.UID, ten.Name, client.ClientID, redirectURI, codeChallenge, principal, nonce, scope, confidential, 5*time.Minute)
 		if err != nil {
 			http.Error(w, "émission du code impossible", http.StatusInternalServerError)
 			return
@@ -275,12 +433,21 @@ func (s *Server) handleIdentityAuthorize(w http.ResponseWriter, r *http.Request)
 	}
 	if r.Method == http.MethodGet && prompt != "login" {
 		if sess, ok := s.identitySessionFromRequest(r); ok && sess.Principal.TenantUID == ten.UID && sess.Principal.Kind == "user" {
-			issue(sess.Principal)
+			issueOrConsent(sess.Principal)
 			return
 		}
 	}
 	if r.Method == http.MethodGet {
 		renderIdentityLogin(w, 200, data)
+		return
+	}
+	if strings.TrimSpace(r.FormValue("consent_action")) != "" {
+		sess, ok := s.identitySessionFromRequest(r)
+		if !ok || sess.Principal.TenantUID != ten.UID || sess.Principal.Kind != "user" {
+			errorPage(401, "Session expirée, reconnectez-vous.")
+			return
+		}
+		issueOrConsent(sess.Principal)
 		return
 	}
 	identifier := r.FormValue("identifier")
@@ -298,8 +465,8 @@ func (s *Server) handleIdentityAuthorize(w http.ResponseWriter, r *http.Request)
 	}
 	s.setWebCookie(w, r, "minicloud_identity_session", rawSession, "/", int((12 * time.Hour).Seconds()), http.SameSiteLaxMode)
 	s.setWebCookie(w, r, "minicloud_session", rawSession, "/", int((12 * time.Hour).Seconds()), http.SameSiteStrictMode)
-	s.record(r, principal, ten.UID, "", "identity.login", principal.UID, "user", "Succeeded", map[string]any{"clientId": clientID, "provider": "minicloud-identity"})
-	issue(principal)
+	s.record(r, principal, ten.UID, "", "identity.login", principal.UID, "user", "Succeeded", map[string]any{"clientId": client.ClientID, "provider": "minicloud-identity"})
+	issueOrConsent(principal)
 }
 
 func formClientCredentials(r *http.Request) (string, string) {
@@ -330,6 +497,11 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 	issuer := s.identityIssuer(r, r.PathValue("tenant"))
 	switch grantType {
 	case "authorization_code":
+		client, err := s.lookupOAuthClient(r, ten, clientID)
+		if err != nil {
+			writeErr(w, 401, "invalid_client", "application cliente inconnue", nil)
+			return
+		}
 		code := strings.TrimSpace(r.FormValue("code"))
 		redirectURI := strings.TrimSpace(r.FormValue("redirect_uri"))
 		verifier := strings.TrimSpace(r.FormValue("code_verifier"))
@@ -338,14 +510,14 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "invalid_grant", err.Error(), nil)
 			return
 		}
-		if item.Confidential {
-			p, err := auth.AuthenticateServicePrincipal(r.Context(), s.deps.Store, clientID, clientSecret)
-			if err != nil || p.TenantUID != ten.UID {
+		if !client.Public {
+			if client.SecretHash == "" || !auth.VerifySecret(client.SecretHash, clientSecret) {
 				writeErr(w, 401, "invalid_client", "authentification client requise", nil)
 				return
 			}
 		}
-		accessToken, _, err := s.deps.Tokens.Generate(r.Context(), item.Principal.UID, time.Hour)
+		scopes := auth.NormalizeScopes(item.Scope)
+		accessToken, _, err := s.deps.Tokens.GenerateScoped(r.Context(), item.Principal.UID, clientID, scopes, time.Hour)
 		if err != nil {
 			writeErr(w, 500, "server_error", "jeton indisponible", nil)
 			return
@@ -355,28 +527,110 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, "server_error", "id_token indisponible", nil)
 			return
 		}
-		writeJSON(w, 200, map[string]any{
+		resp := map[string]any{
 			"access_token": accessToken, "token_type": "Bearer", "expires_in": 3600,
 			"id_token": idToken, "scope": item.Scope,
-		})
+		}
+		if containsScope(scopes, "offline_access") {
+			rawRefresh, err := auth.NewRandomToken(32)
+			if err != nil {
+				writeErr(w, 500, "server_error", "refresh token indisponible", nil)
+				return
+			}
+			rt := domain.OAuthRefreshToken{
+				TokenHash: auth.HashOpaqueToken(rawRefresh), TenantUID: ten.UID, PrincipalUID: item.Principal.UID,
+				ClientID: clientID, Scopes: scopes, ExpiresAt: time.Now().UTC().Add(30 * 24 * time.Hour), CreatedAt: time.Now().UTC(),
+			}
+			if err := s.deps.Store.CreateOAuthRefreshToken(r.Context(), rt); err != nil {
+				writeErr(w, 500, "server_error", "refresh token indisponible", nil)
+				return
+			}
+			resp["refresh_token"] = rawRefresh
+		}
+		writeJSON(w, 200, resp)
+	case "refresh_token":
+		client, err := s.lookupOAuthClient(r, ten, clientID)
+		if err != nil {
+			writeErr(w, 401, "invalid_client", "application cliente inconnue", nil)
+			return
+		}
+		if !client.Public && (client.SecretHash == "" || !auth.VerifySecret(client.SecretHash, clientSecret)) {
+			writeErr(w, 401, "invalid_client", "authentification client requise", nil)
+			return
+		}
+		rawRefresh := strings.TrimSpace(r.FormValue("refresh_token"))
+		hash := auth.HashOpaqueToken(rawRefresh)
+		rt, err := s.deps.Store.GetOAuthRefreshToken(r.Context(), hash)
+		if err != nil || rt.TenantUID != ten.UID || rt.ClientID != clientID || rt.RevokedAt != nil || !time.Now().UTC().Before(rt.ExpiresAt) {
+			writeErr(w, 400, "invalid_grant", "refresh token invalide ou expiré", nil)
+			return
+		}
+		principal, err := s.deps.Store.GetPrincipal(r.Context(), rt.PrincipalUID)
+		if err != nil || principal.Disabled {
+			writeErr(w, 400, "invalid_grant", "principal désactivé", nil)
+			return
+		}
+		_ = s.deps.Store.RevokeOAuthRefreshToken(r.Context(), hash)
+		rawNew, err := auth.NewRandomToken(32)
+		if err != nil {
+			writeErr(w, 500, "server_error", "refresh token indisponible", nil)
+			return
+		}
+		newRT := domain.OAuthRefreshToken{
+			TokenHash: auth.HashOpaqueToken(rawNew), TenantUID: ten.UID, PrincipalUID: rt.PrincipalUID,
+			ClientID: clientID, Scopes: rt.Scopes, ExpiresAt: time.Now().UTC().Add(30 * 24 * time.Hour), CreatedAt: time.Now().UTC(),
+		}
+		if err := s.deps.Store.CreateOAuthRefreshToken(r.Context(), newRT); err != nil {
+			writeErr(w, 500, "server_error", "refresh token indisponible", nil)
+			return
+		}
+		accessToken, _, err := s.deps.Tokens.GenerateScoped(r.Context(), rt.PrincipalUID, clientID, rt.Scopes, time.Hour)
+		if err != nil {
+			writeErr(w, 500, "server_error", "jeton indisponible", nil)
+			return
+		}
+		resp := map[string]any{
+			"access_token": accessToken, "token_type": "Bearer", "expires_in": 3600,
+			"refresh_token": rawNew, "scope": strings.Join(rt.Scopes, " "),
+		}
+		if containsScope(rt.Scopes, "openid") {
+			p := auth.Principal{UID: principal.UID, TenantUID: principal.TenantUID, Kind: principal.Kind, Subject: principal.Subject, Email: principal.Email, Name: principal.Name, Groups: principal.Groups}
+			if idToken, err := s.idp.SignIDToken(issuer, clientID, p, "", time.Hour); err == nil {
+				resp["id_token"] = idToken
+			}
+		}
+		writeJSON(w, 200, resp)
 	case "client_credentials":
 		p, err := auth.AuthenticateServicePrincipal(r.Context(), s.deps.Store, clientID, clientSecret)
 		if err != nil || p.TenantUID != ten.UID {
 			writeErr(w, 401, "invalid_client", "identifiants client invalides", nil)
 			return
 		}
-		accessToken, _, err := s.deps.Tokens.Generate(r.Context(), p.UID, time.Hour)
+		scopes := auth.NormalizeScopes(firstNonEmpty(r.FormValue("scope"), "api://minicloud/all"))
+		if !auth.ScopeAllowed(strings.Join(scopes, " ")) {
+			writeErr(w, 400, "invalid_scope", "scope non supporté", nil)
+			return
+		}
+		accessToken, _, err := s.deps.Tokens.GenerateScoped(r.Context(), p.UID, clientID, scopes, time.Hour)
 		if err != nil {
 			writeErr(w, 500, "server_error", "jeton indisponible", nil)
 			return
 		}
 		writeJSON(w, 200, map[string]any{
-			"access_token": accessToken, "token_type": "Bearer", "expires_in": 3600,
-			"scope": firstNonEmpty(r.FormValue("scope"), "api"),
+			"access_token": accessToken, "token_type": "Bearer", "expires_in": 3600, "scope": strings.Join(scopes, " "),
 		})
 	default:
 		writeErr(w, 400, "unsupported_grant_type", "grant_type non supporté", nil)
 	}
+}
+
+func containsScope(scopes []string, wanted string) bool {
+	for _, s := range scopes {
+		if s == wanted {
+			return true
+		}
+	}
+	return false
 }
 
 func serverBearerToken(r *http.Request) string {
@@ -413,6 +667,50 @@ func (s *Server) handleIdentityUserinfo(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
+func (s *Server) handleIdentityRevoke(w http.ResponseWriter, r *http.Request) {
+	ten, ok := s.identityTenant(w, r)
+	if !ok {
+		return
+	}
+	_ = r.ParseForm()
+	raw := firstNonEmpty(r.FormValue("token"))
+	if raw != "" {
+		_ = s.deps.Tokens.RevokeRaw(r.Context(), raw)
+		_ = s.deps.Store.RevokeOAuthRefreshToken(r.Context(), auth.HashOpaqueToken(raw))
+	}
+	_ = ten
+	writeJSON(w, 200, map[string]any{"revoked": true})
+}
+
+func (s *Server) handleIdentityIntrospect(w http.ResponseWriter, r *http.Request) {
+	ten, ok := s.identityTenant(w, r)
+	if !ok {
+		return
+	}
+	_ = r.ParseForm()
+	raw := firstNonEmpty(r.FormValue("token"))
+	if tok, p, ok := s.deps.Tokens.Inspect(r.Context(), raw); ok && p.TenantUID == ten.UID {
+		sub := p.Subject
+		if sub == "" {
+			sub = p.UID
+		}
+		writeJSON(w, 200, map[string]any{
+			"active": true, "token_type": "Bearer", "sub": sub, "uid": p.UID, "tid": p.TenantUID,
+			"client_id": tok.ClientID, "scope": strings.Join(tok.Scopes, " "),
+			"exp": tok.ExpiresAt.Unix(), "iat": tok.CreatedAt.Unix(),
+		})
+		return
+	}
+	if rt, err := s.deps.Store.GetOAuthRefreshToken(r.Context(), auth.HashOpaqueToken(raw)); err == nil && rt.TenantUID == ten.UID && rt.RevokedAt == nil && time.Now().UTC().Before(rt.ExpiresAt) {
+		writeJSON(w, 200, map[string]any{
+			"active": true, "token_type": "refresh_token", "uid": rt.PrincipalUID, "tid": rt.TenantUID,
+			"client_id": rt.ClientID, "scope": strings.Join(rt.Scopes, " "), "exp": rt.ExpiresAt.Unix(), "iat": rt.CreatedAt.Unix(),
+		})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"active": false})
+}
+
 func (s *Server) handleIdentityLogout(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.identityTenant(w, r); !ok {
 		return
@@ -427,8 +725,7 @@ func (s *Server) handleIdentityLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) startBuiltinPortalFlow(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	tenants, err := s.deps.Store.ListTenants(ctx)
+	tenants, err := s.deps.Store.ListTenants(r.Context())
 	if err != nil || len(tenants) == 0 {
 		http.Redirect(w, r, "/?auth=unconfigured", http.StatusFound)
 		return
@@ -442,6 +739,7 @@ func (s *Server) startBuiltinPortalFlow(w http.ResponseWriter, r *http.Request) 
 			}
 		}
 	}
+	_, _ = s.deps.Store.EnsurePortalClient(r.Context(), ten.UID)
 	state, err := auth.NewRandomToken(32)
 	if err != nil {
 		http.Error(w, "connexion impossible", http.StatusServiceUnavailable)

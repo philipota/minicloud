@@ -30,10 +30,10 @@ func platformServices() []platformServiceInfo {
 		},
 		{
 			ID: "identity", Name: "MiniCloud Identity", Category: "Identité & accès",
-			Description: "Authentification OIDC, sessions navigateur, service principals, groupes, rôles et identités managées.",
+			Description: "Point d'entrée d'identité central : OIDC, connexion locale, sessions SSO, rôles, groupes, applications clientes, service principals et identités managées.",
 			Scope:       "platform", Shared: true, AlwaysOn: true,
-			Capabilities: []string{"oidc", "rbac", "service-principals", "managed-identity", "groups"},
-			Endpoints:    []string{"/auth/login", "/api/v1/me", "/api/v1/identity/token"},
+			Capabilities: []string{"openid-connect", "authorization-code", "client-credentials", "refresh-token", "pkce", "consent", "revocation", "introspection", "userinfo", "jwks", "sso", "scoped-access", "rbac", "service-principals", "managed-identity", "groups"},
+			Endpoints:    []string{"/identity/{tenant}/v1/.well-known/openid-configuration", "/identity/{tenant}/v1/authorize", "/identity/{tenant}/v1/token", "/identity/{tenant}/v1/userinfo", "/identity/{tenant}/v1/jwks", "/identity/{tenant}/v1/revoke", "/identity/{tenant}/v1/introspect", "/auth/login"},
 		},
 		{
 			ID: "ingress", Name: "Ingress TLS partagé", Category: "Réseau & edge",

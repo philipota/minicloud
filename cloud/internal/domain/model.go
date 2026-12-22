@@ -174,9 +174,35 @@ type Token struct {
 	PrincipalUID string     `json:"principalUid"`
 	TokenHash    string     `json:"-"`
 	Name         string     `json:"name,omitempty"`
+	ClientID     string     `json:"clientId,omitempty"`
+	Scopes       []string   `json:"scopes,omitempty"`
 	ExpiresAt    time.Time  `json:"expiresAt"`
 	RevokedAt    *time.Time `json:"revokedAt,omitempty"`
 	LastUsedAt   *time.Time `json:"lastUsedAt,omitempty"`
+	CreatedAt    time.Time  `json:"createdAt"`
+}
+
+type OAuthClient struct {
+	TenantUID    string    `json:"tenantUid"`
+	ClientID     string    `json:"clientId"`
+	Name         string    `json:"name"`
+	Public       bool      `json:"public"`
+	SecretHash   string    `json:"-"`
+	RedirectURIs []string  `json:"redirectUris"`
+	Scopes       []string  `json:"scopes"`
+	Trusted      bool      `json:"trusted"`
+	CreatedAt    time.Time `json:"createdAt"`
+	UpdatedAt    time.Time `json:"updatedAt"`
+}
+
+type OAuthRefreshToken struct {
+	TokenHash    string     `json:"-"`
+	TenantUID    string     `json:"tenantUid"`
+	PrincipalUID string     `json:"principalUid"`
+	ClientID     string     `json:"clientId"`
+	Scopes       []string   `json:"scopes"`
+	ExpiresAt    time.Time  `json:"expiresAt"`
+	RevokedAt    *time.Time `json:"revokedAt,omitempty"`
 	CreatedAt    time.Time  `json:"createdAt"`
 }
 

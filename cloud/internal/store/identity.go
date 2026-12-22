@@ -173,8 +173,9 @@ func (s *Store) CreateToken(ctx context.Context, t domain.Token) error {
 	if t.LastUsedAt != nil {
 		used = ts(*t.LastUsedAt)
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO tokens(uid,principal_uid,token_hash,name,expires_at,revoked_at,last_used_at,created_at) VALUES (?,?,?,?,?,?,?,?)`,
-		t.UID, t.PrincipalUID, t.TokenHash, t.Name, ts(t.ExpiresAt), revoked, used, ts(t.CreatedAt))
+	scopesRaw, _ := json.Marshal(t.Scopes)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO tokens(uid,principal_uid,token_hash,name,expires_at,revoked_at,last_used_at,created_at,client_id,scopes) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+		t.UID, t.PrincipalUID, t.TokenHash, t.Name, ts(t.ExpiresAt), revoked, used, ts(t.CreatedAt), t.ClientID, string(scopesRaw))
 	if isUnique(err) {
 		return ErrConflict
 	}
@@ -183,13 +184,14 @@ func (s *Store) CreateToken(ctx context.Context, t domain.Token) error {
 
 func scanToken(row rowScanner) (domain.Token, error) {
 	var t domain.Token
-	var expires, revoked, used, created string
-	if err := row.Scan(&t.UID, &t.PrincipalUID, &t.TokenHash, &t.Name, &expires, &revoked, &used, &created); err != nil {
+	var expires, revoked, used, created, scopes string
+	if err := row.Scan(&t.UID, &t.PrincipalUID, &t.TokenHash, &t.Name, &expires, &revoked, &used, &created, &t.ClientID, &scopes); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return domain.Token{}, ErrNotFound
 		}
 		return domain.Token{}, err
 	}
+	_ = json.Unmarshal([]byte(scopes), &t.Scopes)
 	t.ExpiresAt = parseTS(expires)
 	t.CreatedAt = parseTS(created)
 	if revoked != "" {
@@ -204,7 +206,7 @@ func scanToken(row rowScanner) (domain.Token, error) {
 }
 
 func (s *Store) GetTokenByHash(ctx context.Context, hash string) (domain.Token, error) {
-	return scanToken(s.db.QueryRowContext(ctx, `SELECT uid,principal_uid,token_hash,name,expires_at,revoked_at,last_used_at,created_at FROM tokens WHERE token_hash=?`, hash))
+	return scanToken(s.db.QueryRowContext(ctx, `SELECT uid,principal_uid,token_hash,name,expires_at,revoked_at,last_used_at,created_at,client_id,scopes FROM tokens WHERE token_hash=?`, hash))
 }
 
 func (s *Store) RevokeToken(ctx context.Context, uid string) error {

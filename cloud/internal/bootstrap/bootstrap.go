@@ -125,6 +125,7 @@ func OpenServer(ctx context.Context, stateDir string) (*server.Server, error) {
 	if tenants, err := st.ListTenants(ctx); err == nil {
 		for _, t := range tenants {
 			_, _ = st.EnsureDefaultSubscription(ctx, t.UID)
+			_, _ = st.EnsurePortalClient(ctx, t.UID)
 		}
 	}
 	secSvc, _ := secrets.NewService(st, key)

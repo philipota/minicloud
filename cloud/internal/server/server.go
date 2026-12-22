@@ -157,6 +157,9 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 func (s *Server) allowed(p auth.Principal, action rbac.Action, scope rbac.Scope) bool {
+	if p.ClientID != "" && !auth.ScopeAllowsAction(p.Scopes, string(action)) {
+		return false
+	}
 	ctx := context.Background()
 	assignments, err := s.deps.Store.ListRoleAssignmentsFor(ctx, p.UID)
 	if err != nil {
@@ -232,9 +235,16 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /identity/{tenant}/v1/userinfo", s.handleIdentityUserinfo)
 	s.mux.HandleFunc("POST /identity/{tenant}/v1/userinfo", s.handleIdentityUserinfo)
 	s.mux.HandleFunc("GET /identity/{tenant}/v1/logout", s.handleIdentityLogout)
+	s.mux.HandleFunc("POST /identity/{tenant}/v1/revoke", s.handleIdentityRevoke)
+	s.mux.HandleFunc("POST /identity/{tenant}/v1/introspect", s.handleIdentityIntrospect)
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/directory/users", s.auth(s.handleDirectoryUsersList))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/directory/users", s.auth(s.handleDirectoryUserCreate))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/directory/users/{uid}/password", s.auth(s.handleDirectoryUserPassword))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/applications", s.auth(s.handleApplicationsList))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/applications", s.auth(s.handleApplicationCreate))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/applications/{clientId}", s.auth(s.handleApplicationGet))
+	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/applications/{clientId}", s.auth(s.handleApplicationDelete))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/applications/{clientId}/secret", s.auth(s.handleApplicationRotateSecret))
 	s.mux.HandleFunc("GET /api/v1/openapi.json", s.handleOpenAPI)
 	s.mux.HandleFunc("POST /api/v1/auth/token", s.handleAuthToken)
 	s.mux.HandleFunc("POST /api/v1/setup", s.handleSetup)
@@ -307,7 +317,7 @@ func (s *Server) routes() {
 }
 func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
 	paths := map[string]any{}
-	for _, x := range []string{"/healthz", "/api/v1/auth/token", "/api/v1/setup", "/api/v1/me", "/api/v1/settings", "/api/v1/settings/{section}", "/api/v1/tenants", "/api/v1/tenants/{tenant}/projects", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups", "/api/v1/catalog", "/api/v1/roles", "/api/v1/operations/{id}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks/{name}", "/api/v1/tenants/{tenant}/resources", "/api/v1/tenants/{tenant}/resources/{uid}", "/api/v1/tenants/{tenant}/resources/{uid}/activity", "/api/v1/tenants/{tenant}/architecture", "/api/v1/services", "/api/v1/platform/services", "/api/v1/notify/{uid}/messages", "/identity/{tenant}/v1/.well-known/openid-configuration", "/identity/{tenant}/v1/jwks", "/identity/{tenant}/v1/authorize", "/identity/{tenant}/v1/token", "/identity/{tenant}/v1/userinfo", "/api/v1/tenants/{tenant}/directory/users", "/api/v1/tenants/{tenant}/subscriptions", "/api/v1/tenants/{tenant}/subscriptions/{subscription}", "/api/v1/tenants/{tenant}/subscriptions/{subscription}/projects"} {
+	for _, x := range []string{"/healthz", "/api/v1/auth/token", "/api/v1/setup", "/api/v1/me", "/api/v1/settings", "/api/v1/settings/{section}", "/api/v1/tenants", "/api/v1/tenants/{tenant}/projects", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups", "/api/v1/catalog", "/api/v1/roles", "/api/v1/operations/{id}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks/{name}", "/api/v1/tenants/{tenant}/resources", "/api/v1/tenants/{tenant}/resources/{uid}", "/api/v1/tenants/{tenant}/resources/{uid}/activity", "/api/v1/tenants/{tenant}/architecture", "/api/v1/services", "/api/v1/platform/services", "/api/v1/notify/{uid}/messages", "/identity/{tenant}/v1/.well-known/openid-configuration", "/identity/{tenant}/v1/jwks", "/identity/{tenant}/v1/authorize", "/identity/{tenant}/v1/token", "/identity/{tenant}/v1/userinfo", "/identity/{tenant}/v1/revoke", "/identity/{tenant}/v1/introspect", "/api/v1/tenants/{tenant}/directory/users", "/api/v1/tenants/{tenant}/applications", "/api/v1/tenants/{tenant}/applications/{clientId}", "/api/v1/tenants/{tenant}/subscriptions", "/api/v1/tenants/{tenant}/subscriptions/{subscription}", "/api/v1/tenants/{tenant}/subscriptions/{subscription}/projects"} {
 		paths[x] = map[string]any{"get": map[string]any{"responses": map[string]any{"200": map[string]any{"description": "ok"}}}}
 	}
 	writeJSON(w, 200, map[string]any{"openapi": "3.1.0", "info": map[string]any{"title": "Mini Cloud API", "version": "0.1.0"}, "paths": paths})

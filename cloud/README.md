@@ -85,15 +85,31 @@ et bootstrap local.
 - **MiniCloud Identity (point d'entrée central)** : fournisseur OIDC intégré par
   tenant, avec découverte `GET /identity/{tenant}/v1/.well-known/openid-configuration`,
   `GET /identity/{tenant}/v1/jwks`, `GET/POST /identity/{tenant}/v1/authorize`
-  (page de connexion MiniCloud Identity, SSO par session), `POST /identity/{tenant}/v1/token`
-  (`authorization_code` + PKCE et `client_credentials` pour les service
-  principals), `GET/POST /identity/{tenant}/v1/userinfo` et
-  `GET /identity/{tenant}/v1/logout`. Les jetons d'identité sont signés RS256
-  avec une clé persistée en `0600` dans le répertoire d'état. Les utilisateurs
-  locaux se gèrent via `GET/POST /api/v1/tenants/{tenant}/directory/users` et
+  (page de connexion MiniCloud Identity, SSO par session, consentement),
+  `POST /identity/{tenant}/v1/token` (`authorization_code` + PKCE,
+  `refresh_token` rotatif avec `offline_access` et `client_credentials` pour
+  les service principals), `GET/POST /identity/{tenant}/v1/userinfo`,
+  `POST /identity/{tenant}/v1/revoke`, `POST /identity/{tenant}/v1/introspect`
+  et `GET /identity/{tenant}/v1/logout`. Les jetons d'identité sont signés
+  RS256 avec une clé persistée en `0600` dans le répertoire d'état. Les
+  utilisateurs locaux se gèrent via `GET/POST
+  /api/v1/tenants/{tenant}/directory/users` et
   `POST .../directory/users/{uid}/password` ; le portail utilise ce service
   d'identité par défaut (`/auth/login`) et conserve la fédération OIDC externe
   lorsqu'elle est configurée dans `settings/identity`.
+- **Applications clientes & scopes délégués** : registre d'applications
+  (`GET/POST /api/v1/tenants/{tenant}/applications`,
+  `GET/DELETE .../applications/{clientId}`, `POST .../{clientId}/secret`) avec
+  client public (PKCE) ou confidentiel, redirect URIs déclarées, scopes
+  autorisés, consentement utilisateur persistant, rotation de secret, refresh
+  tokens rotatifs, révocation et introspection. Les scopes standards
+  (`openid`, `profile`, `email`, `groups`, `offline_access`) et les scopes API
+  délégués (`api://minicloud/resources.read`, `api://minicloud/all`,
+  `api://minicloud/.default`, …) sont vérifiés en plus du RBAC MiniCloud.
+- **SDK d'authentification** : client Go `cloud/sdk/go/minicloudauth`
+  (découverte, PKCE, échange de code, refresh, client credentials, userinfo,
+  révocation, introspection) et client TypeScript
+  `cloud/portal/src/lib/minicloudAuth.ts`.
 - **Plateforme commune vs souscription** : `GET /api/v1/platform/services`
   expose les services communs purement MiniCloud, partagés et hors
   souscription (Control Plane, Identity OIDC/RBAC, Ingress TLS partagé,

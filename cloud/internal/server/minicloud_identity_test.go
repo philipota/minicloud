@@ -60,7 +60,7 @@ func TestMiniCloudIdentityOIDCFlowDirectoryUsersAndSSO(t *testing.T) {
 	// Authorization code flow with PKCE and a local user.
 	verifier, _ := auth.NewRandomToken(32)
 	challenge := auth.PKCEChallenge(verifier)
-	redirectURI := "http://127.0.0.1:19999/callback"
+	redirectURI := "http://127.0.0.1:19999/auth/callback"
 	q := url.Values{
 		"client_id": {"minicloud-portal"}, "redirect_uri": {redirectURI}, "response_type": {"code"},
 		"scope": {"openid profile email groups"}, "state": {"state-1"}, "nonce": {"nonce-1"},

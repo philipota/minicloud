@@ -53,7 +53,10 @@
   let sectionText = $state("{}");
   let servicePrincipals = $state<any[]>([]);
   let localUsers = $state<any[]>([]);
+  let applications = $state<any[]>([]);
   let newLocalUser = $state({ name: "", email: "", password: "" });
+  let newApplication = $state({ name: "", public: true, redirectUris: "", scopes: "openid profile email groups offline_access api://minicloud/resources.read" });
+  let createdApplication = $state<any>(null);
   let principalGroups = $state<any[]>([]);
   let newGroupName = $state("");
   let newRoleName = $state("");
@@ -241,6 +244,7 @@
       roles = (await api("/api/v1/roles")).items || [];
       servicePrincipals = (await api(`/api/v1/tenants/${tenant.name}/servicePrincipals`)).items || [];
       localUsers = (await api(`/api/v1/tenants/${tenant.name}/directory/users`)).items || [];
+      applications = (await api(`/api/v1/tenants/${tenant.name}/applications`)).items || [];
       principalGroups = (await api(`/api/v1/tenants/${tenant.name}/groups`)).items || [];
       assignments = (await api(`/api/v1/tenants/${tenant.name}/roleAssignments`)).items || [];
       if (!project && projects.length) project = projects[0].name;
@@ -805,6 +809,7 @@
       }) });
       newLocalUser = { name: "", email: "", password: "" };
       localUsers = (await api(`/api/v1/tenants/${tenant.name}/directory/users`)).items || [];
+      applications = (await api(`/api/v1/tenants/${tenant.name}/applications`)).items || [];
       notice = "Utilisateur local MiniCloud Identity créé";
     } catch (e: any) { error = e.message; } finally { busy = false; }
   }
@@ -816,6 +821,42 @@
     try {
       await api(`/api/v1/tenants/${tenant.name}/directory/users/${user.uid}/password`, { method: "POST", body: JSON.stringify({ password }) });
       notice = `Mot de passe mis à jour pour ${user.email || user.name}`;
+    } catch (e: any) { error = e.message; } finally { busy = false; }
+  }
+
+  async function createApplication() {
+    if (!newApplication.name.trim() || !newApplication.redirectUris.trim()) return;
+    busy = true; error = ""; notice = ""; createdApplication = null;
+    try {
+      const created = await api(`/api/v1/tenants/${tenant.name}/applications`, { method: "POST", body: JSON.stringify({
+        name: newApplication.name.trim(), public: newApplication.public,
+        redirectUris: newApplication.redirectUris.split(/[,\n]/).map((v) => v.trim()).filter(Boolean),
+        scopes: newApplication.scopes.split(/[,\s]+/).map((v) => v.trim()).filter(Boolean),
+      }) });
+      createdApplication = { ...created.application, clientSecret: created.clientSecret || "" };
+      newApplication = { name: "", public: true, redirectUris: "", scopes: "openid profile email groups offline_access api://minicloud/resources.read" };
+      applications = (await api(`/api/v1/tenants/${tenant.name}/applications`)).items || [];
+      notice = `Application ${createdApplication.name} enregistrée`;
+    } catch (e: any) { error = e.message; } finally { busy = false; }
+  }
+
+  async function deleteApplication(client: any) {
+    if (!confirm(`Supprimer l'application ${client.name} ?`)) return;
+    busy = true; error = ""; notice = "";
+    try {
+      await api(`/api/v1/tenants/${tenant.name}/applications/${encodeURIComponent(client.clientId)}`, { method: "DELETE" });
+      applications = (await api(`/api/v1/tenants/${tenant.name}/applications`)).items || [];
+      notice = `Application ${client.name} supprimée`;
+    } catch (e: any) { error = e.message; } finally { busy = false; }
+  }
+
+  async function rotateApplicationSecret(client: any) {
+    if (!confirm(`Générer un nouveau secret pour ${client.name} ? L'ancien secret ne fonctionnera plus.`)) return;
+    busy = true; error = ""; notice = "";
+    try {
+      const out = await api(`/api/v1/tenants/${tenant.name}/applications/${encodeURIComponent(client.clientId)}/secret`, { method: "POST" });
+      createdApplication = { ...client, clientSecret: out.clientSecret };
+      notice = `Nouveau secret généré pour ${client.name}`;
     } catch (e: any) { error = e.message; } finally { busy = false; }
   }
 
@@ -1596,6 +1637,47 @@
                   <td>{(user.groups || []).join(", ") || "—"}</td>
                   <td>{#if user.hasPassword}<span class="tag ok">Configuré</span>{:else}<span class="tag">Fédéré / sans mot de passe local</span>{/if}</td>
                   <td style="text-align:right"><button class="btn btn-sm" onclick={() => resetLocalUserPassword(user)}>Mot de passe</button></td>
+                </tr>
+              {/each}
+            </tbody></table></div>
+          {/if}
+        </section>
+        <section class="panel panel-pad" style="margin-bottom:1rem">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow">Applications clientes · OIDC / OAuth2</p>
+              <h2>Applications enregistrées</h2>
+              <p class="muted small" style="margin:0">Applications autorisées à utiliser MiniCloud Identity avec PKCE, consentement, refresh tokens, révocation et introspection.</p>
+            </div>
+            <span class="tag">{applications.length} application{applications.length === 1 ? "" : "s"}</span>
+          </div>
+          <div class="grid cols-2" style="margin-bottom:.85rem">
+            <div class="field"><label for="app-name">Nom</label><input id="app-name" class="input" placeholder="mon-application" bind:value={newApplication.name} /></div>
+            <div class="field"><label for="app-redirects">Redirect URIs (séparées par des virgules)</label><input id="app-redirects" class="input mono" placeholder="https://app.exemple.test/callback" bind:value={newApplication.redirectUris} /></div>
+            <div class="field" style="grid-column: span 2"><label for="app-scopes">Scopes autorisés</label><input id="app-scopes" class="input mono" bind:value={newApplication.scopes} /></div>
+            <label class="row small muted" style="gap:.45rem"><input type="checkbox" bind:checked={newApplication.public} /> Client public (PKCE obligatoire, sans secret)</label>
+            <div class="row" style="justify-content:flex-end"><button class="btn btn-primary btn-sm" onclick={createApplication} disabled={busy || !newApplication.name.trim() || !newApplication.redirectUris.trim()}>Enregistrer l'application</button></div>
+          </div>
+          {#if createdApplication}
+            <div class="alert alert-ok small" style="margin-bottom:.75rem">
+              <strong>{createdApplication.name}</strong> · clientId <code class="mono">{createdApplication.clientId}</code>
+              {#if createdApplication.clientSecret}<div>Secret client affiché une seule fois : <code class="mono">{createdApplication.clientSecret}</code></div>{/if}
+            </div>
+          {/if}
+          {#if !applications.length}<div class="empty">Aucune application enregistrée.</div>{:else}
+            <div class="table-wrap"><table class="table"><thead><tr><th>Application</th><th>Type</th><th>Redirect URIs</th><th>Scopes</th><th></th></tr></thead><tbody>
+              {#each applications as app}
+                <tr>
+                  <td><strong>{app.name}</strong><div class="mono small muted">{app.clientId}</div></td>
+                  <td><span class="tag">{app.public ? "Public · PKCE" : "Confidentiel"}</span>{#if app.trusted}<span class="tag ok">Interne</span>{/if}</td>
+                  <td class="mono small">{(app.redirectUris || []).join(", ")}</td>
+                  <td class="small">{(app.scopes || []).join(" ")}</td>
+                  <td style="text-align:right">
+                    <div class="row" style="justify-content:flex-end">
+                      {#if !app.public}<button class="btn btn-sm" onclick={() => rotateApplicationSecret(app)}>Nouveau secret</button>{/if}
+                      {#if app.clientId !== "minicloud-portal"}<button class="btn btn-danger btn-sm" onclick={() => deleteApplication(app)}>Supprimer</button>{/if}
+                    </div>
+                  </td>
                 </tr>
               {/each}
             </tbody></table></div>

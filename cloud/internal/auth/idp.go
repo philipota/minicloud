@@ -180,11 +180,79 @@ func splitScope(scope string) []string {
 	return out
 }
 
+func NormalizeScopes(scope string) []string {
+	return splitScope(scope)
+}
+
+func ScopeLabel(scope string) string {
+	switch scope {
+	case "openid":
+		return "Profil de base"
+	case "profile":
+		return "Nom et informations de profil"
+	case "email":
+		return "Adresse e-mail"
+	case "groups":
+		return "Groupes et rôles"
+	case "offline_access":
+		return "Accès hors ligne (refresh token)"
+	case "api://minicloud/all", "api://minicloud/.default":
+		return "Accès API MiniCloud (selon vos rôles RBAC)"
+	default:
+		return scope
+	}
+}
+
+var knownAPIActions = map[string]bool{
+	"resources.read": true, "resources.write": true, "resources.delete": true, "resources.action": true,
+	"secrets.reveal": true, "locks.manage": true, "rbac.manage": true, "audit.read": true,
+	"projects.manage": true, "serviceprincipals.manage": true, "quotas.read": true,
+	"settings.read": true, "settings.manage": true, "providers.manage": true, "backups.manage": true,
+	"all": true, ".default": true,
+}
+
+func IsKnownScope(scope string) bool {
+	scope = strings.TrimSpace(scope)
+	switch scope {
+	case "openid", "profile", "email", "groups", "offline_access":
+		return true
+	}
+	if strings.HasPrefix(scope, "api://minicloud/") {
+		return knownAPIActions[strings.TrimPrefix(scope, "api://minicloud/")]
+	}
+	return false
+}
+
 func ScopeAllowed(scope string) bool {
 	for _, s := range splitScope(scope) {
-		switch s {
-		case "openid", "profile", "email", "groups":
-		default:
+		if !IsKnownScope(s) {
+			return false
+		}
+	}
+	return true
+}
+
+func ScopeAllowsAction(scopes []string, action string) bool {
+	if len(scopes) == 0 {
+		return false
+	}
+	needed := "api://minicloud/" + strings.ReplaceAll(action, "/", ".")
+	for _, scope := range scopes {
+		switch strings.TrimSpace(scope) {
+		case needed, "api://minicloud/all", "api://minicloud/.default":
+			return true
+		}
+	}
+	return false
+}
+
+func HasAllScopes(granted, requested []string) bool {
+	set := map[string]bool{}
+	for _, s := range granted {
+		set[strings.TrimSpace(s)] = true
+	}
+	for _, req := range requested {
+		if !set[strings.TrimSpace(req)] {
 			return false
 		}
 	}
