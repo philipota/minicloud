@@ -186,7 +186,7 @@ func (opts InstallOptions) configFrom(existing *InstallConfig) InstallConfig {
 	cfg.PublicIP = firstNonEmpty(opts.PublicIP, cfg.PublicIP)
 	cfg.DatabaseMode = firstNonEmpty(opts.DatabaseMode, cfg.DatabaseMode, database.ModeSQLite)
 	if strings.TrimSpace(cfg.DatabaseMode) != database.ModeSQLite && strings.TrimSpace(cfg.DatabaseDSNFile) == "" {
-		cfg.DatabaseDSNFile = database.DSNPath(cfg.StateDir)
+		cfg.DatabaseDSNFile = filepath.Base(database.DSNPath(cfg.StateDir))
 	}
 	if opts.NoSystemd {
 		cfg.NoSystemd = true
@@ -242,12 +242,16 @@ func (m *Manager) prepareDatabase(ctx context.Context, cfg InstallConfig, opts I
 		}
 	}
 	if dsn == "" && cfg.DatabaseDSNFile != "" {
-		if raw, err := os.ReadFile(cfg.DatabaseDSNFile); err == nil {
+		dsnPath := cfg.DatabaseDSNFile
+		if !filepath.IsAbs(dsnPath) {
+			dsnPath = filepath.Join(cfg.StateDir, dsnPath)
+		}
+		if raw, err := os.ReadFile(dsnPath); err == nil {
 			dsn = strings.TrimSpace(string(raw))
 		}
 	}
 	if dsn == "" {
-		return "", fmt.Errorf("le mode %s nécessite un DSN (--database-dsn, --database-dsn-file ou MINICLOUD_DATABASE_URL)", parsed.Requested)
+		return "", fmt.Errorf("le mode %s nécessite un DSN (--database-dsn-file ou MINICLOUD_DATABASE_URL)", parsed.Requested)
 	}
 	if err := database.WriteDSN(database.DSNPath(cfg.StateDir), dsn); err != nil {
 		return "", err
@@ -331,6 +335,9 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 	stateExisted := fileExists(filepath.Join(cfg.StateDir, "state.db")) || fileExists(filepath.Join(cfg.StateDir, "bootstrap.json"))
 	keyExisted := fileExists(filepath.Join(cfg.StateDir, "secrets.key"))
 	tokenExisted := fileExists(filepath.Join(cfg.StateDir, "setup.token"))
+	dsnExisted := fileExists(filepath.Join(cfg.StateDir, "database.dsn"))
+	credExisted := fileExists(filepath.Join(cfg.StateDir, "database.credentials.json"))
+	dbConfigExisted := fileExists(filepath.Join(cfg.StateDir, "database.json"))
 	installRaw, installErr := os.ReadFile(filepath.Join(prefix, "install.json"))
 	bootstrapRaw, bootstrapErr := os.ReadFile(filepath.Join(cfg.StateDir, "bootstrap.json"))
 	unitPath := filepath.Join(cfg.SystemdDir, "minicloud.service")
@@ -376,6 +383,15 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 			}
 			if !tokenExisted {
 				_ = os.Remove(filepath.Join(cfg.StateDir, "setup.token"))
+			}
+			if !dsnExisted {
+				_ = os.Remove(filepath.Join(cfg.StateDir, "database.dsn"))
+			}
+			if !credExisted {
+				_ = os.Remove(filepath.Join(cfg.StateDir, "database.credentials.json"))
+			}
+			if !dbConfigExisted {
+				_ = os.Remove(filepath.Join(cfg.StateDir, "database.json"))
 			}
 		}
 		_ = restoreUnitFile(unitPath, unitRaw, unitErr)
@@ -452,6 +468,15 @@ func (m *Manager) Status(ctx context.Context, prefix string) (Status, error) {
 	cur, _ := currentVersionLink(prefix, "current")
 	prev, _ := currentVersionLink(prefix, "previous")
 	st := Status{Prefix: prefix, Current: cur, Previous: prev, Config: cfg, HealthURL: HealthURL(cfg.Listen), Backups: ListSnapshots(cfg.StateDir)}
+	if database.IsManagedLocalMode(cfg.DatabaseMode) && !cfg.NoSystemd {
+		if running, err := database.ObserveManaged(ctx, m.managedRuntimeOptions(cfg), cfg.DatabaseMode); err == nil {
+			if running {
+				st.DatabaseState = "running"
+			} else {
+				st.DatabaseState = "stopped"
+			}
+		}
+	}
 	if !cfg.NoSystemd {
 		if raw, err := m.runner().Run(ctx, "systemctl", "is-active", "minicloud.service"); err == nil {
 			st.ServiceState = strings.TrimSpace(string(raw))

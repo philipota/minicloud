@@ -72,12 +72,45 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if dbHasTokens {
-		ok, err := s.deps.Store.ConsumeSetupToken(r.Context(), req.Token, time.Now().UTC())
-		if err != nil || !ok {
+		tu, err := domain.NewUID()
+		if err != nil {
+			writeErr(w, 500, "internal_error", err.Error(), nil)
+			return
+		}
+		adminUID, err := domain.NewUID()
+		if err != nil {
+			writeErr(w, 500, "internal_error", err.Error(), nil)
+			return
+		}
+		clientID, secret, hash, err := auth.NewServicePrincipalSecret()
+		if err != nil {
+			writeErr(w, 500, "internal_error", err.Error(), nil)
+			return
+		}
+		sub, err := s.deps.Store.CompleteSetup(r.Context(), store.CompleteSetupInput{
+			Token:            req.Token,
+			Tenant:           domain.Tenant{UID: tu, Name: req.Tenant},
+			Admin:            domain.Principal{UID: adminUID, Kind: "user", TenantUID: tu, Subject: req.AdminSubject, Email: req.AdminEmail, Name: req.AdminSubject, Groups: req.AdminGroups},
+			ServicePrincipal: domain.Principal{UID: clientID, Kind: "service_principal", TenantUID: tu, Name: "bootstrap-admin", SecretHash: hash},
+			Now:              time.Now().UTC(),
+		})
+		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, 400, "invalid_request", "demande de setup invalide", nil)
 			return
 		}
-	} else if req.Token != s.deps.SetupToken {
+		if errors.Is(err, store.ErrConflict) {
+			writeErr(w, 409, "conflict", "installation déjà initialisée", nil)
+			return
+		}
+		if err != nil {
+			writeErr(w, 500, "internal_error", err.Error(), nil)
+			return
+		}
+		s.initialized = true
+		writeJSON(w, 201, map[string]any{"tenant": map[string]any{"uid": tu, "name": req.Tenant}, "subscription": sub, "ownerPrincipalUid": adminUID, "servicePrincipal": map[string]any{"clientId": clientID, "clientSecret": secret, "role": "owner"}})
+		return
+	}
+	if req.Token != s.deps.SetupToken {
 		writeErr(w, 400, "invalid_request", "demande de setup invalide", nil)
 		return
 	}

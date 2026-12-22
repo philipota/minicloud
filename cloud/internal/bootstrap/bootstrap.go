@@ -104,6 +104,8 @@ func resolveDSN(stateDir, override, dsnFile string) (string, error) {
 	path := strings.TrimSpace(dsnFile)
 	if path == "" {
 		path = database.DSNPath(stateDir)
+	} else if !filepath.IsAbs(path) {
+		path = filepath.Join(stateDir, path)
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -221,17 +223,24 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 	dsnOverride := strings.TrimSpace(opts.DatabaseDSN)
 	dsnFile := strings.TrimSpace(opts.DatabaseDSNFile)
 	configDSNFile := ""
+	configDSNRel := ""
 	if parsed.Info.Driver != "sqlite" {
 		if dsnOverride == "" && dsnFile != "" {
-			if raw, readErr := os.ReadFile(dsnFile); readErr == nil {
-				dsnOverride = strings.TrimSpace(string(raw))
+			raw, readErr := os.ReadFile(dsnFile)
+			if readErr != nil {
+				return Result{}, fmt.Errorf("lecture DSN %s: %w", dsnFile, readErr)
 			}
+			dsnOverride = strings.TrimSpace(string(raw))
 		}
 		dsn, resolveErr := resolveDSN(opts.StateDir, dsnOverride, "")
 		if resolveErr != nil || dsn == "" {
-			return Result{}, fmt.Errorf("mode %s: DSN requis (option, fichier ou MINICLOUD_DATABASE_URL)", parsed.Requested)
+			if parsed.Info.Managed {
+				return Result{}, fmt.Errorf("mode %s managé localement: utiliser minicloud system install (ou fournir un DSN explicite)", parsed.Requested)
+			}
+			return Result{}, fmt.Errorf("mode %s: DSN requis (fichier ou MINICLOUD_DATABASE_URL)", parsed.Requested)
 		}
 		configDSNFile = database.DSNPath(opts.StateDir)
+		configDSNRel = filepath.Base(configDSNFile)
 		if err := database.WriteDSN(configDSNFile, dsn); err != nil {
 			return Result{}, err
 		}
@@ -249,7 +258,7 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 		ListenAddr: opts.ListenAddr, StateDir: opts.StateDir, PublicURL: opts.PublicURL,
 		DNSListen: opts.DNSListen, IngressHTTPListen: opts.IngressHTTPListen, IngressHTTPSListen: opts.IngressHTTPSListen,
 		ACMEEmail: opts.ACMEEmail, TLSCertFile: opts.TLSCertFile, TLSKeyFile: opts.TLSKeyFile, PublicIP: opts.PublicIP,
-		DatabaseMode: parsed.Requested, DatabaseDSNFile: configDSNFile,
+		DatabaseMode: parsed.Requested, DatabaseDSNFile: configDSNRel,
 	}
 	raw, _ := json.MarshalIndent(cfg, "", "  ")
 	if err := os.WriteFile(filepath.Join(opts.StateDir, "bootstrap.json"), raw, 0o600); err != nil {
@@ -257,6 +266,9 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 	}
 	tokenPath := filepath.Join(opts.StateDir, "setup.token")
 	tokenRaw, tokenErr := os.ReadFile(tokenPath)
+	if tokenErr != nil && !os.IsNotExist(tokenErr) {
+		return Result{}, tokenErr
+	}
 	hasAny, err := st.HasAnySetupToken(ctx)
 	if err != nil {
 		return Result{}, err
@@ -268,13 +280,46 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 			if _, err := rand.Read(buf); err != nil {
 				return Result{}, err
 			}
-			setupToken = base64.RawURLEncoding.EncodeToString(buf)
-			if err := os.WriteFile(tokenPath, []byte(setupToken), 0o600); err != nil {
-				return Result{}, err
+			candidate := base64.RawURLEncoding.EncodeToString(buf)
+			f, openErr := os.OpenFile(tokenPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+			if openErr == nil {
+				_, writeErr := f.WriteString(candidate)
+				closeErr := f.Close()
+				if writeErr != nil {
+					return Result{}, writeErr
+				}
+				if closeErr != nil {
+					return Result{}, closeErr
+				}
+				setupToken = candidate
+			} else if os.IsExist(openErr) {
+				raw, readErr := os.ReadFile(tokenPath)
+				if readErr != nil {
+					return Result{}, readErr
+				}
+				setupToken = strings.TrimSpace(string(raw))
+				if setupToken == "" {
+					return Result{}, errors.New("setup.token vide")
+				}
+			} else {
+				return Result{}, openErr
 			}
 		}
 		if err := st.EnsureSetupToken(ctx, setupToken, time.Now().UTC()); err != nil {
 			return Result{}, err
+		}
+		if _, active, matches, statusErr := st.SetupTokenStatus(ctx, setupToken); statusErr != nil {
+			return Result{}, statusErr
+		} else if !active || !matches {
+			setupToken = ""
+		}
+	} else {
+		_, active, matches, statusErr := st.SetupTokenStatus(ctx, setupToken)
+		if statusErr != nil {
+			return Result{}, statusErr
+		}
+		if !active || !matches {
+			setupToken = ""
 		}
 	}
 	res := Result{StateDir: opts.StateDir, SetupToken: setupToken, ListenAddr: opts.ListenAddr, PublicURL: opts.PublicURL, DatabaseMode: parsed.Requested}

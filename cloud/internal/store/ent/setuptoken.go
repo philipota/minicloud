@@ -17,6 +17,8 @@ type SetupToken struct {
 	config `json:"-"`
 	// ID of the ent.
 	ID int `json:"id,omitempty"`
+	// Slot holds the value of the "slot" field.
+	Slot string `json:"slot,omitempty"`
 	// TokenHash holds the value of the "token_hash" field.
 	TokenHash string `json:"token_hash,omitempty"`
 	// ConsumedAt holds the value of the "consumed_at" field.
@@ -33,7 +35,7 @@ func (*SetupToken) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case setuptoken.FieldID:
 			values[i] = new(sql.NullInt64)
-		case setuptoken.FieldTokenHash:
+		case setuptoken.FieldSlot, setuptoken.FieldTokenHash:
 			values[i] = new(sql.NullString)
 		case setuptoken.FieldConsumedAt, setuptoken.FieldCreatedAt:
 			values[i] = new(sql.NullTime)
@@ -58,6 +60,12 @@ func (_m *SetupToken) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field id", value)
 			}
 			_m.ID = int(value.Int64)
+		case setuptoken.FieldSlot:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field slot", values[i])
+			} else if value.Valid {
+				_m.Slot = value.String
+			}
 		case setuptoken.FieldTokenHash:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field token_hash", values[i])
@@ -113,6 +121,9 @@ func (_m *SetupToken) String() string {
 	var builder strings.Builder
 	builder.WriteString("SetupToken(")
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.ID))
+	builder.WriteString("slot=")
+	builder.WriteString(_m.Slot)
+	builder.WriteString(", ")
 	builder.WriteString("token_hash=")
 	builder.WriteString(_m.TokenHash)
 	builder.WriteString(", ")

@@ -26,7 +26,7 @@ func TestBootstrapExternalPostgres(t *testing.T) {
 		t.Fatalf("bootstrap.json leaks DSN: %s", cfgRaw)
 	}
 	cfg, err := LoadConfig(dir)
-	if err != nil || cfg.DatabaseMode != "postgresql-external" || cfg.DatabaseDSNFile == "" {
+	if err != nil || cfg.DatabaseMode != "postgresql-external" || cfg.DatabaseDSNFile != "database.dsn" {
 		t.Fatalf("config=%+v err=%v", cfg, err)
 	}
 	info, err := os.Stat(filepath.Join(dir, "database.dsn"))

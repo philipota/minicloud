@@ -111,6 +111,8 @@ type Operation struct {
 	StartedAt        *time.Time `json:"startedAt,omitempty"`
 	FinishedAt       *time.Time `json:"finishedAt,omitempty"`
 	CreatedAt        time.Time  `json:"createdAt"`
+	LeaseOwner       string     `json:"-"`
+	LeaseExpiresAt   *time.Time `json:"-"`
 }
 
 const (

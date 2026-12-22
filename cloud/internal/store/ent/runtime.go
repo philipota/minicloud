@@ -648,8 +648,12 @@ func init() {
 	setting.UpdatedByValidator = settingDescUpdatedBy.Validators[0].(func(string) error)
 	setuptokenFields := schema.SetupToken{}.Fields()
 	_ = setuptokenFields
+	// setuptokenDescSlot is the schema descriptor for slot field.
+	setuptokenDescSlot := setuptokenFields[0].Descriptor()
+	// setuptoken.SlotValidator is a validator for the "slot" field. It is called by the builders before save.
+	setuptoken.SlotValidator = setuptokenDescSlot.Validators[0].(func(string) error)
 	// setuptokenDescTokenHash is the schema descriptor for token_hash field.
-	setuptokenDescTokenHash := setuptokenFields[0].Descriptor()
+	setuptokenDescTokenHash := setuptokenFields[1].Descriptor()
 	// setuptoken.TokenHashValidator is a validator for the "token_hash" field. It is called by the builders before save.
 	setuptoken.TokenHashValidator = setuptokenDescTokenHash.Validators[0].(func(string) error)
 	subscriptionFields := schema.Subscription{}.Fields()

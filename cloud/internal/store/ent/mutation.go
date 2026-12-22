@@ -17918,6 +17918,7 @@ type SetupTokenMutation struct {
 	op            Op
 	typ           string
 	id            *int
+	slot          *string
 	token_hash    *string
 	consumed_at   *time.Time
 	created_at    *time.Time
@@ -18023,6 +18024,42 @@ func (m *SetupTokenMutation) IDs(ctx context.Context) ([]int, error) {
 	default:
 		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
 	}
+}
+
+// SetSlot sets the "slot" field.
+func (m *SetupTokenMutation) SetSlot(s string) {
+	m.slot = &s
+}
+
+// Slot returns the value of the "slot" field in the mutation.
+func (m *SetupTokenMutation) Slot() (r string, exists bool) {
+	v := m.slot
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSlot returns the old "slot" field's value of the SetupToken entity.
+// If the SetupToken object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SetupTokenMutation) OldSlot(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSlot is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSlot requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSlot: %w", err)
+	}
+	return oldValue.Slot, nil
+}
+
+// ResetSlot resets all changes to the "slot" field.
+func (m *SetupTokenMutation) ResetSlot() {
+	m.slot = nil
 }
 
 // SetTokenHash sets the "token_hash" field.
@@ -18180,7 +18217,10 @@ func (m *SetupTokenMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SetupTokenMutation) Fields() []string {
-	fields := make([]string, 0, 3)
+	fields := make([]string, 0, 4)
+	if m.slot != nil {
+		fields = append(fields, setuptoken.FieldSlot)
+	}
 	if m.token_hash != nil {
 		fields = append(fields, setuptoken.FieldTokenHash)
 	}
@@ -18198,6 +18238,8 @@ func (m *SetupTokenMutation) Fields() []string {
 // schema.
 func (m *SetupTokenMutation) Field(name string) (ent.Value, bool) {
 	switch name {
+	case setuptoken.FieldSlot:
+		return m.Slot()
 	case setuptoken.FieldTokenHash:
 		return m.TokenHash()
 	case setuptoken.FieldConsumedAt:
@@ -18213,6 +18255,8 @@ func (m *SetupTokenMutation) Field(name string) (ent.Value, bool) {
 // database failed.
 func (m *SetupTokenMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
 	switch name {
+	case setuptoken.FieldSlot:
+		return m.OldSlot(ctx)
 	case setuptoken.FieldTokenHash:
 		return m.OldTokenHash(ctx)
 	case setuptoken.FieldConsumedAt:
@@ -18228,6 +18272,13 @@ func (m *SetupTokenMutation) OldField(ctx context.Context, name string) (ent.Val
 // type.
 func (m *SetupTokenMutation) SetField(name string, value ent.Value) error {
 	switch name {
+	case setuptoken.FieldSlot:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSlot(v)
+		return nil
 	case setuptoken.FieldTokenHash:
 		v, ok := value.(string)
 		if !ok {
@@ -18307,6 +18358,9 @@ func (m *SetupTokenMutation) ClearField(name string) error {
 // It returns an error if the field is not defined in the schema.
 func (m *SetupTokenMutation) ResetField(name string) error {
 	switch name {
+	case setuptoken.FieldSlot:
+		m.ResetSlot()
+		return nil
 	case setuptoken.FieldTokenHash:
 		m.ResetTokenHash()
 		return nil

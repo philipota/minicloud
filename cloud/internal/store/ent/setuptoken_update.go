@@ -28,6 +28,20 @@ func (_u *SetupTokenUpdate) Where(ps ...predicate.SetupToken) *SetupTokenUpdate 
 	return _u
 }
 
+// SetSlot sets the "slot" field.
+func (_u *SetupTokenUpdate) SetSlot(v string) *SetupTokenUpdate {
+	_u.mutation.SetSlot(v)
+	return _u
+}
+
+// SetNillableSlot sets the "slot" field if the given value is not nil.
+func (_u *SetupTokenUpdate) SetNillableSlot(v *string) *SetupTokenUpdate {
+	if v != nil {
+		_u.SetSlot(*v)
+	}
+	return _u
+}
+
 // SetTokenHash sets the "token_hash" field.
 func (_u *SetupTokenUpdate) SetTokenHash(v string) *SetupTokenUpdate {
 	_u.mutation.SetTokenHash(v)
@@ -110,6 +124,11 @@ func (_u *SetupTokenUpdate) ExecX(ctx context.Context) {
 
 // check runs all checks and user-defined validators on the builder.
 func (_u *SetupTokenUpdate) check() error {
+	if v, ok := _u.mutation.Slot(); ok {
+		if err := setuptoken.SlotValidator(v); err != nil {
+			return &ValidationError{Name: "slot", err: fmt.Errorf(`ent: validator failed for field "SetupToken.slot": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.TokenHash(); ok {
 		if err := setuptoken.TokenHashValidator(v); err != nil {
 			return &ValidationError{Name: "token_hash", err: fmt.Errorf(`ent: validator failed for field "SetupToken.token_hash": %w`, err)}
@@ -129,6 +148,9 @@ func (_u *SetupTokenUpdate) sqlSave(ctx context.Context) (_node int, err error) 
 				ps[i](selector)
 			}
 		}
+	}
+	if value, ok := _u.mutation.Slot(); ok {
+		_spec.SetField(setuptoken.FieldSlot, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.TokenHash(); ok {
 		_spec.SetField(setuptoken.FieldTokenHash, field.TypeString, value)
@@ -160,6 +182,20 @@ type SetupTokenUpdateOne struct {
 	fields   []string
 	hooks    []Hook
 	mutation *SetupTokenMutation
+}
+
+// SetSlot sets the "slot" field.
+func (_u *SetupTokenUpdateOne) SetSlot(v string) *SetupTokenUpdateOne {
+	_u.mutation.SetSlot(v)
+	return _u
+}
+
+// SetNillableSlot sets the "slot" field if the given value is not nil.
+func (_u *SetupTokenUpdateOne) SetNillableSlot(v *string) *SetupTokenUpdateOne {
+	if v != nil {
+		_u.SetSlot(*v)
+	}
+	return _u
 }
 
 // SetTokenHash sets the "token_hash" field.
@@ -257,6 +293,11 @@ func (_u *SetupTokenUpdateOne) ExecX(ctx context.Context) {
 
 // check runs all checks and user-defined validators on the builder.
 func (_u *SetupTokenUpdateOne) check() error {
+	if v, ok := _u.mutation.Slot(); ok {
+		if err := setuptoken.SlotValidator(v); err != nil {
+			return &ValidationError{Name: "slot", err: fmt.Errorf(`ent: validator failed for field "SetupToken.slot": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.TokenHash(); ok {
 		if err := setuptoken.TokenHashValidator(v); err != nil {
 			return &ValidationError{Name: "token_hash", err: fmt.Errorf(`ent: validator failed for field "SetupToken.token_hash": %w`, err)}
@@ -293,6 +334,9 @@ func (_u *SetupTokenUpdateOne) sqlSave(ctx context.Context) (_node *SetupToken, 
 				ps[i](selector)
 			}
 		}
+	}
+	if value, ok := _u.mutation.Slot(); ok {
+		_spec.SetField(setuptoken.FieldSlot, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.TokenHash(); ok {
 		_spec.SetField(setuptoken.FieldTokenHash, field.TypeString, value)

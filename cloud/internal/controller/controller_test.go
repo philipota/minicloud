@@ -148,3 +148,49 @@ func TestEngineOnlyLeaderProcessesWork(t *testing.T) {
 		t.Fatalf("follower takeover ok=%v err=%v", ok, err)
 	}
 }
+
+func TestEngineRecoversExpiredRunningOperation(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	st, err := store.Open("file:" + filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	key, _ := secrets.LoadOrCreateKey(filepath.Join(dir, "key"))
+	sec, _ := secrets.NewService(st, key)
+	setSvc := settings.NewService(st, sec)
+	al := audit.NewLogger(st)
+	ops := operations.NewManager(st, al)
+	cat := catalog.NewRegistry()
+	_ = cat.Register(catalog.ResourceType{Provider: "db", Kind: "postgresql", Name: "PG", Plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 64, StorageGB: 1}}})
+	rt := &testProvider{healthy: false}
+	rsvc := resources.NewService(st, cat, ops, al, quota.NewService(st))
+	rsvc.RegisterProvider("db", "postgresql", rt)
+	tu, _ := domain.NewUID()
+	pu, _ := domain.NewUID()
+	gu, _ := domain.NewUID()
+	_ = st.CreateTenant(ctx, domain.Tenant{UID: tu, Name: "acme"})
+	_ = st.CreateProject(ctx, domain.Project{UID: pu, TenantUID: tu, Name: "prod"})
+	_ = st.CreateResourceGroup(ctx, domain.ResourceGroup{UID: gu, ProjectUID: pu, Name: "data"})
+	_, op, err := rsvc.Create(ctx, "u1", "acme", "prod", "data", domain.Resource{Name: "orders", Provider: "db", Type: "postgresql", TenantUID: tu, ProjectUID: pu, GroupUID: gu, Plan: "small", Spec: json.RawMessage(`{"storageGb":1}`)}, "create-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	expired := now.Add(-time.Minute)
+	if err := st.CreateOperation(ctx, domain.Operation{UID: "crashed", TargetUID: op.TargetUID, TargetKind: "resource", TargetID: op.TargetID, ProjectUID: pu, Kind: "Reconcile", Status: domain.OpRunning, LeaseOwner: "dead-node", LeaseExpiresAt: &expired, CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	eng := New(Deps{Store: st, Settings: setSvc, Audit: al, Ops: ops, Resources: rsvc, Catalog: cat})
+	report, err := eng.RunOnce(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.PendingProcessed != 2 || rt.applyCount < 1 {
+		t.Fatalf("report=%+v apply=%d", report, rt.applyCount)
+	}
+}

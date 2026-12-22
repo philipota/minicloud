@@ -55,8 +55,21 @@ func TestLogicalBackupExternalPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	dst := filepath.Join(t.TempDir(), "restored")
+	if err := os.MkdirAll(dst, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dst, "bootstrap.json"), []byte(`{"stateDir":"target","listenAddr":"127.0.0.1:19999","databaseMode":"postgresql-external","databaseDsnFile":"database.dsn"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dst, "database.dsn"), []byte(dsn), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := Restore(ctx, archive, dst, pass, ""); err != nil {
 		t.Fatal(err)
+	}
+	cfgRaw, _ := os.ReadFile(filepath.Join(dst, "bootstrap.json"))
+	if !strings.Contains(string(cfgRaw), `"listenAddr":"127.0.0.1:19999"`) {
+		t.Fatalf("target bootstrap config overwritten: %s", cfgRaw)
 	}
 	raw, err := os.ReadFile(filepath.Join(dst, "resources", "res-1", "data", "file.txt"))
 	if err != nil || string(raw) != "orders" {

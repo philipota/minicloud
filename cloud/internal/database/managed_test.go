@@ -161,3 +161,19 @@ func TestStateConfigDefaultsSQLite(t *testing.T) {
 		t.Fatalf("parsed=%+v err=%v", p, err)
 	}
 }
+
+func TestManagedSpecGrantsRequiredCapabilities(t *testing.T) {
+	for _, mode := range []string{"postgresql", "mariadb"} {
+		parsed, _ := Parse(mode)
+		spec, err := BuildManagedSpec(t.TempDir(), parsed, 25432, managedCredentials{App: "a", Root: "r"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		joined := strings.Join(spec.Capabilities, ",")
+		for _, want := range []string{"CAP_CHOWN", "CAP_SETUID", "CAP_SETGID"} {
+			if !strings.Contains(joined, want) {
+				t.Fatalf("%s missing %s in %v", mode, want, spec.Capabilities)
+			}
+		}
+	}
+}

@@ -61,6 +61,28 @@ type stateSource struct {
 	src string
 }
 
+func isProtectedTargetConfig(rel string) bool {
+	switch rel {
+	case "bootstrap.json", "database.dsn", "database.json", "database.credentials.json":
+		return true
+	default:
+		return false
+	}
+}
+
+func ensureRestoredDatabaseReady(ctx context.Context, stateDir string) error {
+	parsed, _, err := database.StateConfig(stateDir)
+	if err != nil {
+		return err
+	}
+	if parsed.Info.Managed && parsed.Info.Driver != "sqlite" {
+		if _, err := database.EnsureManaged(ctx, database.RuntimeOptions{StateDir: stateDir, SystemdDir: os.Getenv("MINICLOUD_SYSTEMD_DIR")}, parsed.Requested); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func collectStateSources(ctx context.Context, stateDir string) ([]stateSource, func(), error) {
 	parsed, _, parseErr := database.StateConfig(stateDir)
 	if parseErr != nil {
@@ -381,12 +403,19 @@ func Restore(ctx context.Context, archivePath, stateDir, passphraseFile, resourc
 		if strings.HasSuffix(rel, ".json") {
 			mode = 0o600
 		}
-		if err := copyFile(filepath.Join(tmp, filepath.FromSlash(rel)), filepath.Join(stateDir, filepath.FromSlash(rel)), mode); err != nil {
+		dst := filepath.Join(stateDir, filepath.FromSlash(rel))
+		if isProtectedTargetConfig(rel) && fileExistsPath(dst) {
+			continue
+		}
+		if err := copyFile(filepath.Join(tmp, filepath.FromSlash(rel)), dst, mode); err != nil {
 			return err
 		}
 	}
 	if resourceUID == "" {
 		if _, ok := manifest.Files["state.logical.json"]; ok {
+			if err := ensureRestoredDatabaseReady(ctx, stateDir); err != nil {
+				return err
+			}
 			st, _, err := database.OpenStateStore(ctx, stateDir)
 			if err != nil {
 				return err
@@ -399,4 +428,9 @@ func Restore(ctx context.Context, archivePath, stateDir, passphraseFile, resourc
 		}
 	}
 	return nil
+}
+
+func fileExistsPath(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }

@@ -182,6 +182,7 @@ func BuildManagedSpec(stateDir string, parsed ParsedMode, port int, creds manage
 		Name:          "MiniCloud " + parsed.Info.Engine + " control plane database",
 		Image:         img,
 		HostNetwork:   true,
+		Capabilities:  []string{"CAP_CHOWN", "CAP_SETUID", "CAP_SETGID", "CAP_DAC_OVERRIDE", "CAP_FOWNER"},
 		CPUMillicores: 500,
 		MemoryMB:      512,
 		Ports:         []cloudruntime.Port{{Name: "db", ContainerPort: ManagedPort(parsed.Info.Engine), HostPort: port, Protocol: "tcp"}},
@@ -305,12 +306,19 @@ func EnsureManaged(ctx context.Context, opts RuntimeOptions, rawMode string) (st
 }
 
 func RemoveManaged(ctx context.Context, opts RuntimeOptions, rawMode string) error {
+	parsed, err := Parse(rawMode)
+	if err != nil {
+		return err
+	}
 	state, err := LoadManagedState(opts.StateDir)
 	if os.IsNotExist(err) {
 		return nil
 	}
 	if err != nil {
 		return err
+	}
+	if state.Mode != "" && state.Mode != parsed.Info.Engine {
+		return fmt.Errorf("service de base managée %s incompatible avec le mode demandé %s", state.Mode, rawMode)
 	}
 	driver, err := unix.New(unix.Config{
 		StateDir: opts.StateDir, SystemdDir: opts.SystemdDir, RuntimeBin: opts.RuntimeBin,
@@ -325,4 +333,27 @@ func RemoveManaged(ctx context.Context, opts RuntimeOptions, rawMode string) err
 	_ = os.Remove(ConfigPath(opts.StateDir))
 	_ = os.Remove(credentialsPath(opts.StateDir))
 	return nil
+}
+
+// ObserveManaged indique si le service de base managée est actif.
+func ObserveManaged(ctx context.Context, opts RuntimeOptions, rawMode string) (bool, error) {
+	state, err := LoadManagedState(opts.StateDir)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	driver, err := unix.New(unix.Config{
+		StateDir: opts.StateDir, SystemdDir: opts.SystemdDir, RuntimeBin: opts.RuntimeBin,
+		Runner: opts.Runner, Preparer: opts.Preparer,
+	})
+	if err != nil {
+		return false, err
+	}
+	obs, err := driver.Observe(ctx, state.UID)
+	if err != nil {
+		return false, err
+	}
+	return obs.Running, nil
 }

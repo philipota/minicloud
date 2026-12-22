@@ -33,7 +33,16 @@ func (s *Store) PutAuthFlow(ctx context.Context, kind, rawKey string, payload []
 	if string(payload) == "" {
 		payload = []byte("{}")
 	}
-	_, err := s.client.AuthFlow.Create().
+	now := nowUTC()
+	_, _ = s.client.AuthFlow.Delete().Where(authflow.ExpiresAtLT(now)).Exec(ctx)
+	count, err := s.client.AuthFlow.Query().Where(authflow.KindEQ(kind), authflow.ExpiresAtGT(now)).Count(ctx)
+	if err != nil {
+		return err
+	}
+	if count >= 10000 {
+		return ErrConflict
+	}
+	_, err = s.client.AuthFlow.Create().
 		SetFlowKey(hashStoredKey(kind, rawKey)).
 		SetKind(kind).
 		SetPayload(payload).
@@ -144,17 +153,19 @@ func (s *Store) GetWebSession(ctx context.Context, tokenHash string) (WebSession
 		return WebSessionRecord{}, mapNotFound(err)
 	}
 	now := nowUTC()
-	if !row.ExpiresAt.After(now) {
+	if !row.ExpiresAt.After(now) || now.Sub(row.LastSeen) > 2*time.Hour {
 		_, _ = s.client.WebSession.Delete().Where(websession.ID(row.ID)).Exec(ctx)
 		return WebSessionRecord{}, ErrNotFound
 	}
-	_, _ = s.client.WebSession.Update().Where(websession.ID(row.ID)).SetLastSeen(now).Save(ctx)
+	if now.Sub(row.LastSeen) >= time.Minute {
+		_, _ = s.client.WebSession.Update().Where(websession.ID(row.ID)).SetLastSeen(now).Save(ctx)
+	}
 	return WebSessionRecord{
 		PrincipalPayload: append([]byte(nil), row.PrincipalPayload...),
 		CSRFToken:        row.CsrfToken,
 		SecurityStamp:    row.SecurityStamp,
 		ExpiresAt:        row.ExpiresAt,
-		LastSeen:         now,
+		LastSeen:         row.LastSeen,
 		CreatedAt:        row.CreatedAt,
 	}, nil
 }
@@ -257,16 +268,25 @@ func (s *Store) RecordRateLimitFailure(ctx context.Context, scope, key string, n
 				return RateLimitState{}, err
 			}
 		} else {
-			update := tx.RateLimitBucket.UpdateOneID(row.ID).
-				SetFirstAt(first).SetFailures(failures).SetUpdatedAt(now)
+			update := tx.RateLimitBucket.Update().Where(
+				ratelimitbucket.ID(row.ID),
+				ratelimitbucket.FailuresEQ(row.Failures),
+				ratelimitbucket.FirstAtEQ(row.FirstAt),
+				ratelimitbucket.UpdatedAtEQ(row.UpdatedAt),
+			).SetFirstAt(first).SetFailures(failures).SetUpdatedAt(now)
 			if blocked != nil {
 				update.SetBlockedUntil(*blocked)
 			} else {
 				update.ClearBlockedUntil()
 			}
-			if _, err := update.Save(ctx); err != nil {
+			n, err := update.Save(ctx)
+			if err != nil {
 				_ = tx.Rollback()
 				return RateLimitState{}, err
+			}
+			if n == 0 {
+				_ = tx.Rollback()
+				continue
 			}
 		}
 		if err := tx.Commit(); err != nil {
@@ -279,6 +299,25 @@ func (s *Store) RecordRateLimitFailure(ctx context.Context, scope, key string, n
 
 func (s *Store) ResetRateLimit(ctx context.Context, scope, key string) error {
 	_, err := s.client.RateLimitBucket.Delete().Where(ratelimitbucket.BucketKeyEQ(hashRateLimitKey(scope, key))).Exec(ctx)
+	return err
+}
+
+func (s *Store) PruneEphemeral(ctx context.Context, now time.Time) error {
+	if now.IsZero() {
+		now = nowUTC()
+	}
+	if _, err := s.client.AuthFlow.Delete().Where(authflow.ExpiresAtLT(now)).Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := s.client.WebSession.Delete().Where(websession.ExpiresAtLT(now)).Exec(ctx); err != nil {
+		return err
+	}
+	_, err := s.client.RateLimitBucket.Delete().Where(
+		ratelimitbucket.Or(
+			ratelimitbucket.BlockedUntilLT(now),
+			ratelimitbucket.UpdatedAtLT(now.Add(-24*time.Hour)),
+		),
+	).Exec(ctx)
 	return err
 }
 
@@ -348,15 +387,11 @@ func (s *Store) EnsureSetupToken(ctx context.Context, raw string, now time.Time)
 	if raw == "" {
 		return errors.New("token de setup vide")
 	}
-	count, err := s.client.SetupToken.Query().Count(ctx)
-	if err != nil {
-		return err
+	if now.IsZero() {
+		now = nowUTC()
 	}
-	if count > 0 {
-		return nil
-	}
-	_, err = s.client.SetupToken.Create().
-		SetTokenHash(hashSetupToken(raw)).SetCreatedAt(now).Save(ctx)
+	_, err := s.client.SetupToken.Create().
+		SetSlot("primary").SetTokenHash(hashSetupToken(raw)).SetCreatedAt(now).Save(ctx)
 	if err != nil && ent.IsConstraintError(err) {
 		return nil
 	}
@@ -368,11 +403,23 @@ func (s *Store) HasActiveSetupToken(ctx context.Context) (bool, error) {
 	return count > 0, err
 }
 
+func (s *Store) SetupTokenStatus(ctx context.Context, raw string) (exists, active, matches bool, err error) {
+	row, qerr := s.client.SetupToken.Query().Where(setuptoken.SlotEQ("primary")).Only(ctx)
+	if entIsNotFound(qerr) {
+		return false, false, false, nil
+	}
+	if qerr != nil {
+		return false, false, false, qerr
+	}
+	return true, row.ConsumedAt == nil, raw != "" && row.TokenHash == hashSetupToken(raw), nil
+}
+
 func (s *Store) ConsumeSetupToken(ctx context.Context, raw string, now time.Time) (bool, error) {
 	if raw == "" {
 		return false, nil
 	}
 	n, err := s.client.SetupToken.Update().Where(
+		setuptoken.SlotEQ("primary"),
 		setuptoken.TokenHashEQ(hashSetupToken(raw)), setuptoken.ConsumedAtIsNil(),
 	).SetConsumedAt(now).Save(ctx)
 	if err != nil {

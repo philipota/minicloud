@@ -66,7 +66,6 @@ func lifecycleFlags(env *Env, name string, args []string, opts *lifecycle.Instal
 	fs.StringVar(&opts.TLSKeyFile, "tls-key", "", "static TLS private key file")
 	fs.StringVar(&opts.PublicIP, "public-ip", "", "public IP used by dynamic DNS answers")
 	fs.StringVar(&opts.DatabaseMode, "database", "", "control-plane database: sqlite|mariadb|postgresql|mariadb-external|postgresql-external|tidb-external")
-	fs.StringVar(&opts.DatabaseDSN, "database-dsn", "", "external database DSN (prefer --database-dsn-file or MINICLOUD_DATABASE_URL)")
 	fs.StringVar(&opts.DatabaseDSNFile, "database-dsn-file", "", "file containing external database DSN")
 	fs.StringVar(&opts.Archive, "archive", "", "release archive path or URL")
 	fs.StringVar(&opts.SHA256, "sha256", "", "expected archive SHA-256")
@@ -188,6 +187,9 @@ func printStatus(env Env, st lifecycle.Status, asJSON bool) {
 	}
 	if st.ServiceState != "" {
 		fmt.Fprintf(env.Stdout, "service: %s\n", st.ServiceState)
+	}
+	if st.DatabaseState != "" {
+		fmt.Fprintf(env.Stdout, "databaseState: %s\n", st.DatabaseState)
 	}
 	if st.Healthy != nil {
 		fmt.Fprintf(env.Stdout, "healthy: %v\n", *st.Healthy)

@@ -44,7 +44,7 @@ func (m *Manager) Create(ctx context.Context, op domain.Operation) (domain.Opera
 		return domain.Operation{}, false, err
 	}
 	if m.audit != nil {
-		_ = m.audit.Record(ctx, domain.AuditEvent{TenantUID: "", ProjectUID: op.ProjectUID, ActorUID: op.Actor, Action: "operation." + op.Kind, TargetUID: op.TargetUID, TargetKind: op.TargetKind, Result: "Pending", RequestID: op.RequestID})
+		_ = m.audit.Record(ctx, domain.AuditEvent{TenantUID: "", ProjectUID: op.ProjectUID, ActorUID: op.Actor, Action: "operation." + op.Kind, TargetUID: op.TargetUID, TargetKind: op.TargetKind, Result: op.Status, RequestID: op.RequestID})
 	}
 	return op, true, nil
 }
@@ -66,6 +66,22 @@ func (m *Manager) Transition(ctx context.Context, uid, status string, progress i
 		_ = m.audit.Record(ctx, domain.AuditEvent{ProjectUID: op.ProjectUID, ActorUID: op.Actor, Action: "operation." + op.Kind, TargetUID: op.TargetUID, TargetKind: op.TargetKind, Result: status, RequestID: op.RequestID})
 	}
 	return nil
+}
+func (m *Manager) TransitionOwned(ctx context.Context, uid, owner, status string, progress int, errText string) error {
+	op, err := m.store.GetOperation(ctx, uid)
+	if err != nil {
+		return err
+	}
+	if err := m.store.UpdateOperationStatusForOwner(ctx, uid, owner, status, progress, errText, time.Now().UTC()); err != nil {
+		return err
+	}
+	if m.audit != nil {
+		_ = m.audit.Record(ctx, domain.AuditEvent{ProjectUID: op.ProjectUID, ActorUID: op.Actor, Action: "operation." + op.Kind, TargetUID: op.TargetUID, TargetKind: op.TargetKind, Result: status, RequestID: op.RequestID})
+	}
+	return nil
+}
+func (m *Manager) RenewLease(ctx context.Context, uid, owner string, ttl time.Duration) (bool, error) {
+	return m.store.RenewOperationLease(ctx, uid, owner, ttl, time.Now().UTC())
 }
 func (m *Manager) List(ctx context.Context, projectUID string) ([]domain.Operation, error) {
 	return m.store.ListOperations(ctx, projectUID)

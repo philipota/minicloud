@@ -678,12 +678,18 @@ func RestoreSnapshot(ctx context.Context, repoDir, passphraseFile, snapshotID, s
 			dst = filepath.Join(stateDir, "resources", resourceUID, filepath.FromSlash(targetRel))
 		} else {
 			dst = filepath.Join(stateDir, filepath.FromSlash(file.Path))
+			if isProtectedTargetConfig(file.Path) && fileExistsPath(dst) {
+				continue
+			}
 		}
 		if err := copyStaged(src, dst); err != nil {
 			return err
 		}
 	}
 	if hasLogical {
+		if err := ensureRestoredDatabaseReady(ctx, stateDir); err != nil {
+			return err
+		}
 		st, _, err := database.OpenStateStore(ctx, stateDir)
 		if err != nil {
 			return err

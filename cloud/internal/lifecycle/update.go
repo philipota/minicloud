@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/philipota/arp-homelab/cloud/internal/database"
 )
 
 func restoreReleaseLinks(prefix, current, previous string) error {
@@ -105,8 +107,15 @@ func (m *Manager) Update(ctx context.Context, opts InstallOptions) (Status, erro
 		if err := restoreUnitFile(unitPath, oldUnitRaw, oldUnitErr); err != nil {
 			problems = append(problems, "unité: "+err.Error())
 		}
-		if err := RestoreSnapshot(cfg.StateDir, snapshot); err != nil {
-			problems = append(problems, "état: "+err.Error())
+		if !database.IsExternalMode(cfg.DatabaseMode) {
+			if database.IsManagedLocalMode(cfg.DatabaseMode) && !cfg.NoSystemd {
+				if _, err := database.EnsureManaged(ctx, m.managedRuntimeOptions(cfg), cfg.DatabaseMode); err != nil {
+					problems = append(problems, "base managée: "+err.Error())
+				}
+			}
+			if err := RestoreSnapshot(cfg.StateDir, snapshot); err != nil {
+				problems = append(problems, "état: "+err.Error())
+			}
 		}
 		if serviceActive {
 			if err := m.startService(ctx, oldCfg, false); err != nil {
@@ -134,6 +143,11 @@ func (m *Manager) Update(ctx context.Context, opts InstallOptions) (Status, erro
 	cfg.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	if err := SaveInstallConfig(cfg); err != nil {
 		return Status{}, rollback(err)
+	}
+	if database.IsManagedLocalMode(cfg.DatabaseMode) && !cfg.NoSystemd {
+		if _, err := database.EnsureManaged(ctx, m.managedRuntimeOptions(cfg), cfg.DatabaseMode); err != nil {
+			return Status{}, rollback(err)
+		}
 	}
 	if !cfg.NoSystemd {
 		if _, err := WriteSystemdUnitWithDatabase(cfg.SystemdDir, prefix, cfg.StateDir, cfg.DatabaseMode); err != nil {
@@ -248,6 +262,11 @@ func (m *Manager) Rollback(ctx context.Context, opts InstallOptions) (Status, er
 		return Status{}, rollbackErr(err)
 	}
 	if opts.RestoreState {
+		if database.IsManagedLocalMode(cfg.DatabaseMode) && !cfg.NoSystemd {
+			if _, err := database.EnsureManaged(ctx, m.managedRuntimeOptions(cfg), cfg.DatabaseMode); err != nil {
+				return Status{}, rollbackErr(err)
+			}
+		}
 		if err := RestoreSnapshot(cfg.StateDir, snapshot); err != nil {
 			return Status{}, rollbackErr(err)
 		}

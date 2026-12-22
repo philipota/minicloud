@@ -20,6 +20,12 @@ type SetupTokenCreate struct {
 	hooks    []Hook
 }
 
+// SetSlot sets the "slot" field.
+func (_c *SetupTokenCreate) SetSlot(v string) *SetupTokenCreate {
+	_c.mutation.SetSlot(v)
+	return _c
+}
+
 // SetTokenHash sets the "token_hash" field.
 func (_c *SetupTokenCreate) SetTokenHash(v string) *SetupTokenCreate {
 	_c.mutation.SetTokenHash(v)
@@ -80,6 +86,14 @@ func (_c *SetupTokenCreate) ExecX(ctx context.Context) {
 
 // check runs all checks and user-defined validators on the builder.
 func (_c *SetupTokenCreate) check() error {
+	if _, ok := _c.mutation.Slot(); !ok {
+		return &ValidationError{Name: "slot", err: errors.New(`ent: missing required field "SetupToken.slot"`)}
+	}
+	if v, ok := _c.mutation.Slot(); ok {
+		if err := setuptoken.SlotValidator(v); err != nil {
+			return &ValidationError{Name: "slot", err: fmt.Errorf(`ent: validator failed for field "SetupToken.slot": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.TokenHash(); !ok {
 		return &ValidationError{Name: "token_hash", err: errors.New(`ent: missing required field "SetupToken.token_hash"`)}
 	}
@@ -117,6 +131,10 @@ func (_c *SetupTokenCreate) createSpec() (*SetupToken, *sqlgraph.CreateSpec) {
 		_node = &SetupToken{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(setuptoken.Table, sqlgraph.NewFieldSpec(setuptoken.FieldID, field.TypeInt))
 	)
+	if value, ok := _c.mutation.Slot(); ok {
+		_spec.SetField(setuptoken.FieldSlot, field.TypeString, value)
+		_node.Slot = value
+	}
 	if value, ok := _c.mutation.TokenHash(); ok {
 		_spec.SetField(setuptoken.FieldTokenHash, field.TypeString, value)
 		_node.TokenHash = value

@@ -15,6 +15,7 @@ func (SetupToken) Annotations() []schema.Annotation {
 
 func (SetupToken) Fields() []ent.Field {
 	return []ent.Field{
+		field.String("slot").MaxLen(32).Unique(),
 		field.String("token_hash").MaxLen(128).Unique(),
 		field.Time("consumed_at").Optional().Nillable(),
 		field.Time("created_at"),

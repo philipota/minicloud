@@ -596,6 +596,7 @@ var (
 	// SetupTokensColumns holds the columns for the "setup_tokens" table.
 	SetupTokensColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "slot", Type: field.TypeString, Unique: true, Size: 32},
 		{Name: "token_hash", Type: field.TypeString, Unique: true, Size: 128},
 		{Name: "consumed_at", Type: field.TypeTime, Nullable: true},
 		{Name: "created_at", Type: field.TypeTime},

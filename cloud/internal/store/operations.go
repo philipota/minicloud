@@ -20,6 +20,7 @@ func operationFromEnt(e *ent.Operation) domain.Operation {
 		ProjectUID: e.ProjectUID, Kind: e.Kind, Status: e.Status, TargetGeneration: e.TargetGeneration,
 		Progress: e.Progress, Error: e.Error, Actor: e.Actor, RequestID: e.RequestID,
 		IdempotencyKey: e.IdempotencyKey, StartedAt: e.StartedAt, FinishedAt: e.FinishedAt, CreatedAt: e.CreatedAt,
+		LeaseOwner: e.LeaseOwner, LeaseExpiresAt: e.LeaseExpiresAt,
 	}
 }
 
@@ -58,6 +59,12 @@ func (s *Store) CreateOperation(ctx context.Context, op domain.Operation) error 
 		if op.FinishedAt != nil {
 			create.SetFinishedAt(*op.FinishedAt)
 		}
+		if op.LeaseOwner != "" {
+			create.SetLeaseOwner(op.LeaseOwner)
+		}
+		if op.LeaseExpiresAt != nil {
+			create.SetLeaseExpiresAt(*op.LeaseExpiresAt)
+		}
 		if _, err := create.Save(ctx); err != nil {
 			return mapConstraint(err)
 		}
@@ -81,6 +88,12 @@ func (s *Store) CreateOperation(ctx context.Context, op domain.Operation) error 
 	}
 	if op.FinishedAt != nil {
 		create.SetFinishedAt(*op.FinishedAt)
+	}
+	if op.LeaseOwner != "" {
+		create.SetLeaseOwner(op.LeaseOwner)
+	}
+	if op.LeaseExpiresAt != nil {
+		create.SetLeaseExpiresAt(*op.LeaseExpiresAt)
 	}
 	_, err := create.Save(ctx)
 	return mapConstraint(err)
@@ -122,46 +135,148 @@ func (s *Store) ListOperations(ctx context.Context, projectUID string) ([]domain
 }
 
 func (s *Store) UpdateOperationStatus(ctx context.Context, uid, status string, progress int, errText string) error {
-	switch status {
-	case domain.OpPending, domain.OpRunning, domain.OpSucceeded, domain.OpFailed, domain.OpCanceled:
-	default:
-		return errors.New("invalid operation status")
+	if err := validateOperationStatus(status); err != nil {
+		return err
 	}
 	op, err := s.client.Operation.Query().Where(operation.UIDEQ(uid)).Only(ctx)
 	if err != nil {
 		return mapNotFound(err)
 	}
+	if isTerminalOperation(op.Status) {
+		return ErrConflict
+	}
 	now := nowUTC()
-	update := op.Update().SetStatus(status).SetProgress(progress).SetError(errText)
+	update := s.client.Operation.Update().Where(
+		operation.UIDEQ(uid),
+		operation.StatusNotIn(domain.OpSucceeded, domain.OpFailed, domain.OpCanceled),
+	).SetStatus(status).SetProgress(progress).SetError(errText)
 	if op.StartedAt == nil && status != domain.OpPending {
 		update.SetStartedAt(now)
 	}
-	switch status {
-	case domain.OpSucceeded, domain.OpFailed, domain.OpCanceled:
+	if isTerminalOperation(status) {
 		update.SetFinishedAt(now).SetLeaseOwner("").ClearLeaseExpiresAt()
 	}
-	_, err = update.Save(ctx)
-	return err
+	n, err := update.Save(ctx)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrConflict
+	}
+	return nil
 }
 
-// ClaimOperation réserve atomiquement une opération en attente (ou dont le
-// bail a expiré) pour le nœud courant.
+func validateOperationStatus(status string) error {
+	switch status {
+	case domain.OpPending, domain.OpRunning, domain.OpSucceeded, domain.OpFailed, domain.OpCanceled:
+		return nil
+	default:
+		return errors.New("invalid operation status")
+	}
+}
+
+func isTerminalOperation(status string) bool {
+	return status == domain.OpSucceeded || status == domain.OpFailed || status == domain.OpCanceled
+}
+
+// UpdateOperationStatusForOwner applique une transition uniquement si le bail
+// appartient encore à owner et que l'opération n'est pas terminale.
+func (s *Store) UpdateOperationStatusForOwner(ctx context.Context, uid, owner, status string, progress int, errText string, now time.Time) error {
+	if err := validateOperationStatus(status); err != nil {
+		return err
+	}
+	if owner == "" {
+		return ErrConflict
+	}
+	if now.IsZero() {
+		now = nowUTC()
+	}
+	update := s.client.Operation.Update().Where(
+		operation.UIDEQ(uid),
+		operation.LeaseOwnerEQ(owner),
+		operation.StatusNotIn(domain.OpSucceeded, domain.OpFailed, domain.OpCanceled),
+	).SetStatus(status).SetProgress(progress).SetError(errText)
+	if isTerminalOperation(status) {
+		update.SetFinishedAt(now).SetLeaseOwner("").ClearLeaseExpiresAt()
+	}
+	n, err := update.Save(ctx)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrConflict
+	}
+	return nil
+}
+
+// ClaimOperation réserve atomiquement une opération en attente, ou une
+// opération Running dont le bail est expiré/absent.
 func (s *Store) ClaimOperation(ctx context.Context, uid, owner string, ttl time.Duration, now time.Time) (bool, error) {
+	if owner == "" {
+		return false, ErrConflict
+	}
 	if ttl <= 0 {
 		ttl = 15 * time.Minute
+	}
+	if now.IsZero() {
+		now = nowUTC()
 	}
 	expires := now.Add(ttl)
 	n, err := s.client.Operation.Update().Where(
 		operation.UIDEQ(uid),
 		operation.Or(
 			operation.StatusEQ(domain.OpPending),
-			operation.And(operation.StatusEQ(domain.OpRunning), operation.LeaseExpiresAtLT(now)),
+			operation.And(
+				operation.StatusEQ(domain.OpRunning),
+				operation.Or(operation.LeaseExpiresAtIsNil(), operation.LeaseExpiresAtLT(now)),
+			),
 		),
-	).SetStatus(domain.OpRunning).SetLeaseOwner(owner).SetLeaseExpiresAt(expires).Save(ctx)
+	).SetStatus(domain.OpRunning).SetLeaseOwner(owner).SetLeaseExpiresAt(expires).SetStartedAt(now).Save(ctx)
 	if err != nil {
 		return false, err
 	}
 	return n > 0, nil
+}
+
+func (s *Store) RenewOperationLease(ctx context.Context, uid, owner string, ttl time.Duration, now time.Time) (bool, error) {
+	if owner == "" || ttl <= 0 {
+		return false, nil
+	}
+	if now.IsZero() {
+		now = nowUTC()
+	}
+	n, err := s.client.Operation.Update().Where(
+		operation.UIDEQ(uid), operation.LeaseOwnerEQ(owner), operation.StatusEQ(domain.OpRunning),
+	).SetLeaseExpiresAt(now.Add(ttl)).Save(ctx)
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+// ListClaimableOperations retourne les opérations en attente ainsi que les
+// opérations Running dont le bail est expiré ou absent.
+func (s *Store) ListClaimableOperations(ctx context.Context, now time.Time) ([]domain.Operation, error) {
+	if now.IsZero() {
+		now = nowUTC()
+	}
+	rows, err := s.client.Operation.Query().Where(
+		operation.Or(
+			operation.StatusEQ(domain.OpPending),
+			operation.And(
+				operation.StatusEQ(domain.OpRunning),
+				operation.Or(operation.LeaseExpiresAtIsNil(), operation.LeaseExpiresAtLT(now)),
+			),
+		),
+	).Order(operation.ByCreatedAt()).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.Operation, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, operationFromEnt(row))
+	}
+	return out, nil
 }
 
 func lockFromEnt(e *ent.ResourceLock) domain.ResourceLock {
@@ -232,12 +347,23 @@ func (s *Store) PurgeFinishedOperations(ctx context.Context, before time.Time) (
 	for _, r := range rows {
 		uids = append(uids, r.UID)
 	}
-	if _, err := s.client.OperationIdempotency.Delete().Where(operationidempotency.OperationUIDIn(uids...)).Exec(ctx); err != nil {
+	tx, err := s.client.Tx(ctx)
+	if err != nil {
 		return 0, err
 	}
-	n, err := s.client.Operation.Delete().Where(
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.OperationIdempotency.Delete().Where(operationidempotency.OperationUIDIn(uids...)).Exec(ctx); err != nil {
+		return 0, err
+	}
+	n, err := tx.Operation.Delete().Where(
 		operation.StatusIn(domain.OpSucceeded, domain.OpFailed, domain.OpCanceled),
 		operation.FinishedAtNotNil(), operation.FinishedAtLT(before),
 	).Exec(ctx)
-	return int64(n), err
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return int64(n), nil
 }

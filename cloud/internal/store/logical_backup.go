@@ -88,108 +88,115 @@ type LogicalBackup struct {
 }
 
 func (s *Store) ExportLogical(ctx context.Context) (*LogicalBackup, error) {
+	tx, err := s.client.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
 	b := &LogicalBackup{Version: 1, CreatedAt: nowUTC()}
-	var err error
-	if b.Tenants, err = s.client.Tenant.Query().All(ctx); err != nil {
+	if b.Tenants, err = tx.Tenant.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.Subscriptions, err = s.client.Subscription.Query().All(ctx); err != nil {
+	if b.Subscriptions, err = tx.Subscription.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.Projects, err = s.client.Project.Query().All(ctx); err != nil {
+	if b.Projects, err = tx.Project.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.ResourceGroups, err = s.client.ResourceGroup.Query().All(ctx); err != nil {
+	if b.ResourceGroups, err = tx.ResourceGroup.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.Resources, err = s.client.Resource.Query().All(ctx); err != nil {
+	if b.Resources, err = tx.Resource.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.ResourceLocks, err = s.client.ResourceLock.Query().All(ctx); err != nil {
+	if b.ResourceLocks, err = tx.ResourceLock.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.Principals, err = s.client.Principal.Query().All(ctx); err != nil {
+	if b.Principals, err = tx.Principal.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.RoleAssignments, err = s.client.RoleAssignment.Query().All(ctx); err != nil {
+	if b.RoleAssignments, err = tx.RoleAssignment.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.RoleDefinitions, err = s.client.RoleDefinition.Query().All(ctx); err != nil {
+	if b.RoleDefinitions, err = tx.RoleDefinition.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.Tokens, err = s.client.Token.Query().All(ctx); err != nil {
+	if b.Tokens, err = tx.Token.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.PrincipalMFAs, err = s.client.PrincipalMFA.Query().All(ctx); err != nil {
+	if b.PrincipalMFAs, err = tx.PrincipalMFA.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.ManagedIdentities, err = s.client.ManagedIdentity.Query().All(ctx); err != nil {
+	if b.ManagedIdentities, err = tx.ManagedIdentity.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.GroupMembers, err = s.client.GroupMember.Query().All(ctx); err != nil {
+	if b.GroupMembers, err = tx.GroupMember.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.DirectoryBlocks, err = s.client.DirectoryBlock.Query().All(ctx); err != nil {
+	if b.DirectoryBlocks, err = tx.DirectoryBlock.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.OAuthClients, err = s.client.OAuthClient.Query().All(ctx); err != nil {
+	if b.OAuthClients, err = tx.OAuthClient.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.OAuthConsents, err = s.client.OAuthConsent.Query().All(ctx); err != nil {
+	if b.OAuthConsents, err = tx.OAuthConsent.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.OAuthRefreshTokens, err = s.client.OAuthRefreshToken.Query().All(ctx); err != nil {
+	if b.OAuthRefreshTokens, err = tx.OAuthRefreshToken.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.OAuthAppRoles, err = s.client.OAuthAppRole.Query().All(ctx); err != nil {
+	if b.OAuthAppRoles, err = tx.OAuthAppRole.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.OAuthRoleMappings, err = s.client.OAuthAppRoleMapping.Query().All(ctx); err != nil {
+	if b.OAuthRoleMappings, err = tx.OAuthAppRoleMapping.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.Settings, err = s.client.Setting.Query().All(ctx); err != nil {
+	if b.Settings, err = tx.Setting.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.Secrets, err = s.client.Secret.Query().All(ctx); err != nil {
+	if b.Secrets, err = tx.Secret.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.AuditEvents, err = s.client.AuditEvent.Query().All(ctx); err != nil {
+	if b.AuditEvents, err = tx.AuditEvent.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.Operations, err = s.client.Operation.Query().All(ctx); err != nil {
+	if b.Operations, err = tx.Operation.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.OperationIdempotencies, err = s.client.OperationIdempotency.Query().All(ctx); err != nil {
+	if b.OperationIdempotencies, err = tx.OperationIdempotency.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.VaultSets, err = s.client.VaultSet.Query().All(ctx); err != nil {
+	if b.VaultSets, err = tx.VaultSet.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.VaultVersions, err = s.client.VaultSetVersion.Query().All(ctx); err != nil {
+	if b.VaultVersions, err = tx.VaultSetVersion.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.TransitKeys, err = s.client.TransitKey.Query().All(ctx); err != nil {
+	if b.TransitKeys, err = tx.TransitKey.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.TransitVersions, err = s.client.TransitKeyVersion.Query().All(ctx); err != nil {
+	if b.TransitVersions, err = tx.TransitKeyVersion.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.WebSessions, err = s.client.WebSession.Query().All(ctx); err != nil {
+	if b.WebSessions, err = tx.WebSession.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.AuthFlows, err = s.client.AuthFlow.Query().All(ctx); err != nil {
+	if b.AuthFlows, err = tx.AuthFlow.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.RateLimitBuckets, err = s.client.RateLimitBucket.Query().All(ctx); err != nil {
+	if b.RateLimitBuckets, err = tx.RateLimitBucket.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.LeaderLeases, err = s.client.LeaderLease.Query().All(ctx); err != nil {
+	if b.LeaderLeases, err = tx.LeaderLease.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.SetupTokens, err = s.client.SetupToken.Query().All(ctx); err != nil {
+	if b.SetupTokens, err = tx.SetupToken.Query().All(ctx); err != nil {
 		return nil, err
 	}
-	if b.ControlKeys, err = s.client.ControlKey.Query().All(ctx); err != nil {
+	if b.ControlKeys, err = tx.ControlKey.Query().All(ctx); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return b, nil
@@ -466,7 +473,11 @@ func (s *Store) ImportLogical(ctx context.Context, b *LogicalBackup) error {
 		}
 	}
 	for _, e := range b.SetupTokens {
-		c := tx.SetupToken.Create().SetTokenHash(e.TokenHash).SetCreatedAt(e.CreatedAt)
+		slot := e.Slot
+		if slot == "" {
+			slot = "primary"
+		}
+		c := tx.SetupToken.Create().SetSlot(slot).SetTokenHash(e.TokenHash).SetCreatedAt(e.CreatedAt)
 		if e.ConsumedAt != nil {
 			c.SetConsumedAt(*e.ConsumedAt)
 		}

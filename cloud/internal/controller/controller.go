@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/philipota/arp-homelab/cloud/internal/audit"
@@ -88,6 +89,8 @@ func (e *Engine) RunOnce(ctx context.Context, now time.Time) (Report, error) {
 		return report, errors.New("deps manquantes")
 	}
 	cfg := e.autonomyConfig(ctx)
+	workCtx := ctx
+	var leaseLost atomic.Bool
 	if e.deps.Store != nil {
 		ttl := time.Duration(cfg.ReconcileIntervalSeconds*2) * time.Second
 		if ttl < time.Minute {
@@ -100,24 +103,70 @@ func (e *Engine) RunOnce(ctx context.Context, now time.Time) (Report, error) {
 		if !leader {
 			return report, nil
 		}
+		var cancel context.CancelFunc
+		workCtx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		done := make(chan struct{})
+		defer func() {
+			cancel()
+			<-done
+		}()
+		go func() {
+			defer close(done)
+			interval := ttl / 3
+			if interval < time.Second {
+				interval = time.Second
+			}
+			ticker := time.NewTicker(interval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-workCtx.Done():
+					return
+				case <-ticker.C:
+					ok, renewErr := e.deps.Store.RenewLease(context.Background(), e.leaseName, e.holder, ttl, time.Now().UTC())
+					if renewErr != nil || !ok {
+						leaseLost.Store(true)
+						cancel()
+						return
+					}
+				}
+			}
+		}()
 	}
-	if purged, err := e.deps.Store.PurgeFinishedOperations(ctx, now.Add(-time.Duration(cfg.OperationRetentionDays)*24*time.Hour)); err == nil {
+	if purged, err := e.deps.Store.PurgeFinishedOperations(workCtx, now.Add(-time.Duration(cfg.OperationRetentionDays)*24*time.Hour)); err == nil {
 		report.PurgedOperations = purged
 	}
-	pending, err := e.deps.Store.ListPendingOperations(ctx)
+	_ = e.deps.Store.PruneEphemeral(workCtx, now)
+	if leaseLost.Load() {
+		return report, nil
+	}
+	pending, err := e.deps.Store.ListClaimableOperations(workCtx, now)
 	if err != nil {
+		if leaseLost.Load() {
+			return report, nil
+		}
 		return report, err
 	}
 	for _, op := range pending {
-		if err := e.deps.Resources.RunOperation(ctx, op.UID); err != nil {
+		if leaseLost.Load() {
+			return report, nil
+		}
+		if err := e.deps.Resources.RunOperation(workCtx, op.UID); err != nil {
 			report.PendingErrors++
 			continue
 		}
 		report.PendingProcessed++
 	}
+	if leaseLost.Load() {
+		return report, nil
+	}
 	if cfg.AutoHeal {
-		rec, err := e.deps.Resources.ReconcileAll(ctx)
+		rec, err := e.deps.Resources.ReconcileAll(workCtx)
 		if err != nil {
+			if leaseLost.Load() {
+				return report, nil
+			}
 			return report, err
 		}
 		report.Reconcile = rec
@@ -130,14 +179,17 @@ func (e *Engine) RunOnce(ctx context.Context, now time.Time) (Report, error) {
 		}
 		e.mu.Unlock()
 		if due {
-			list, err := e.deps.Store.ListResources(ctx, "", "", "")
+			list, err := e.deps.Store.ListResources(workCtx, "", "", "")
 			if err == nil {
 				for _, r := range list {
+					if leaseLost.Load() {
+						return report, nil
+					}
 					if !e.hasAction(r, "backup") {
 						continue
 					}
 					key := "auto-backup:" + r.UID + ":" + now.UTC().Format("2006-01-02")
-					if _, err := e.deps.Resources.ActionWithParams(ctx, "system", r, "backup", nil, key); err != nil {
+					if _, err := e.deps.Resources.ActionWithParams(workCtx, "system", r, "backup", nil, key); err != nil {
 						continue
 					}
 					report.Backups++

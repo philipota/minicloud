@@ -11,6 +11,8 @@ const (
 	Label = "setup_token"
 	// FieldID holds the string denoting the id field in the database.
 	FieldID = "id"
+	// FieldSlot holds the string denoting the slot field in the database.
+	FieldSlot = "slot"
 	// FieldTokenHash holds the string denoting the token_hash field in the database.
 	FieldTokenHash = "token_hash"
 	// FieldConsumedAt holds the string denoting the consumed_at field in the database.
@@ -24,6 +26,7 @@ const (
 // Columns holds all SQL columns for setuptoken fields.
 var Columns = []string{
 	FieldID,
+	FieldSlot,
 	FieldTokenHash,
 	FieldConsumedAt,
 	FieldCreatedAt,
@@ -40,6 +43,8 @@ func ValidColumn(column string) bool {
 }
 
 var (
+	// SlotValidator is a validator for the "slot" field. It is called by the builders before save.
+	SlotValidator func(string) error
 	// TokenHashValidator is a validator for the "token_hash" field. It is called by the builders before save.
 	TokenHashValidator func(string) error
 )
@@ -50,6 +55,11 @@ type OrderOption func(*sql.Selector)
 // ByID orders the results by the id field.
 func ByID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldID, opts...).ToFunc()
+}
+
+// BySlot orders the results by the slot field.
+func BySlot(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSlot, opts...).ToFunc()
 }
 
 // ByTokenHash orders the results by the token_hash field.

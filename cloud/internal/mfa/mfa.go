@@ -224,10 +224,6 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, tenantUID, princi
 		}
 		return nil, ErrInvalidCode
 	}
-	rec, err := s.store.GetPrincipalMFA(ctx, principalUID)
-	if err != nil {
-		return nil, err
-	}
 	recovery, err := auth.GenerateRecoveryCodes(10)
 	if err != nil {
 		return nil, err
@@ -236,15 +232,25 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, tenantUID, princi
 	for _, c := range recovery {
 		hashes = append(hashes, auth.HashRecoveryCode(c))
 	}
-	rec.RecoveryHashes = hashes
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
-	rec.UpdatedAt = now
-	if err := s.store.SavePrincipalMFA(ctx, rec); err != nil {
-		return nil, err
+	for attempt := 0; attempt < 3; attempt++ {
+		rec, gerr := s.store.GetPrincipalMFA(ctx, principalUID)
+		if gerr != nil {
+			return nil, gerr
+		}
+		rec.RecoveryHashes = hashes
+		rec.UpdatedAt = now
+		uerr := s.store.UpdatePrincipalMFAIfRevision(ctx, rec, rec.Revision)
+		if uerr == nil {
+			return recovery, nil
+		}
+		if !errors.Is(uerr, store.ErrStaleGeneration) {
+			return nil, uerr
+		}
 	}
-	return recovery, nil
+	return nil, store.ErrConflict
 }
 
 func (s *Service) Disable(ctx context.Context, tenantUID, principalUID string) error {

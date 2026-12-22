@@ -37,6 +37,7 @@ type ServiceSpec struct {
 	CPUMillicores int               `json:"cpuMillicores,omitempty"`
 	MemoryMB      int               `json:"memoryMb,omitempty"`
 	HostNetwork   bool              `json:"hostNetwork,omitempty"`
+	Capabilities  []string          `json:"capabilities,omitempty"`
 }
 
 type ObservedState struct {

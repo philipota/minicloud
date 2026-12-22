@@ -262,12 +262,12 @@ func (_q *SetupTokenQuery) Clone() *SetupTokenQuery {
 // Example:
 //
 //	var v []struct {
-//		TokenHash string `json:"token_hash,omitempty"`
+//		Slot string `json:"slot,omitempty"`
 //		Count int `json:"count,omitempty"`
 //	}
 //
 //	client.SetupToken.Query().
-//		GroupBy(setuptoken.FieldTokenHash).
+//		GroupBy(setuptoken.FieldSlot).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *SetupTokenQuery) GroupBy(field string, fields ...string) *SetupTokenGroupBy {
@@ -285,11 +285,11 @@ func (_q *SetupTokenQuery) GroupBy(field string, fields ...string) *SetupTokenGr
 // Example:
 //
 //	var v []struct {
-//		TokenHash string `json:"token_hash,omitempty"`
+//		Slot string `json:"slot,omitempty"`
 //	}
 //
 //	client.SetupToken.Query().
-//		Select(setuptoken.FieldTokenHash).
+//		Select(setuptoken.FieldSlot).
 //		Scan(ctx, &v)
 func (_q *SetupTokenQuery) Select(fields ...string) *SetupTokenSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)

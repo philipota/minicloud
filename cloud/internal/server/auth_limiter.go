@@ -26,7 +26,7 @@ func (s *Server) loginLocked(key string) bool {
 	if s.deps.Store != nil {
 		state, err := s.deps.Store.GetRateLimitState(context.Background(), "login", key, now, loginFailureWindow)
 		if err != nil {
-			return false
+			return true
 		}
 		return state.Blocked(now)
 	}

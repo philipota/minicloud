@@ -36,8 +36,13 @@ func StateConfig(stateDir string) (ParsedMode, string, error) {
 		return ParsedMode{}, "", err
 	}
 	dsnFile := strings.TrimSpace(cfg.DatabaseDSNFile)
-	if parsed.Info.Driver != "sqlite" && dsnFile == "" {
+	if parsed.Info.Driver == "sqlite" {
+		return parsed, "", nil
+	}
+	if dsnFile == "" {
 		dsnFile = DSNPath(stateDir)
+	} else if !filepath.IsAbs(dsnFile) {
+		dsnFile = filepath.Join(stateDir, dsnFile)
 	}
 	return parsed, dsnFile, nil
 }

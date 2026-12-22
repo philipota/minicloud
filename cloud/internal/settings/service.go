@@ -217,6 +217,7 @@ func (s *Service) Apply(ctx context.Context, section Section, raw json.RawMessag
 		return domain.Setting{}, err
 	}
 	stored := map[string]any{}
+	secretWrites := map[string]string{}
 	for k, v := range merged {
 		if def.SecretFields[k] {
 			text, _ := v.(string)
@@ -227,18 +228,30 @@ func (s *Service) Apply(ctx context.Context, section Section, raw json.RawMessag
 				return domain.Setting{}, errors.New("secret service unavailable")
 			}
 			ref := "secret://settings/" + string(section) + "/" + k
-			if _, err := s.secrets.Put(ctx, "", "settings/"+string(section), ref, []byte(text)); err != nil {
-				return domain.Setting{}, err
-			}
 			stored[k] = ref
+			secretWrites[ref] = text
 			continue
 		}
 		stored[k] = v
 	}
 	rawStored, _ := json.Marshal(stored)
 	set := domain.Setting{Section: string(section), Value: rawStored, UpdatedBy: actor}
-	if err := s.store.SaveSetting(ctx, set); err != nil {
+	if err := s.store.UpdateSettingIfVersion(ctx, set, expectVersion); err != nil {
+		if errors.Is(err, store.ErrStaleGeneration) || errors.Is(err, store.ErrConflict) {
+			return domain.Setting{}, ErrVersionConflict
+		}
 		return domain.Setting{}, err
+	}
+	for ref, text := range secretWrites {
+		if _, err := s.secrets.Put(ctx, "", "settings/"+string(section), ref, []byte(text)); err != nil {
+			if errors.Is(err, store.ErrConflict) {
+				if _, rerr := s.secrets.Rotate(ctx, "", ref, []byte(text)); rerr != nil {
+					return domain.Setting{}, rerr
+				}
+			} else {
+				return domain.Setting{}, err
+			}
+		}
 	}
 	out, err := s.Get(ctx, section)
 	if err != nil {

@@ -43,15 +43,16 @@ type InstallConfig struct {
 }
 
 type Status struct {
-	Prefix       string        `json:"prefix"`
-	Current      string        `json:"current,omitempty"`
-	Previous     string        `json:"previous,omitempty"`
-	Config       InstallConfig `json:"config"`
-	ServiceState string        `json:"serviceState,omitempty"`
-	Healthy      *bool         `json:"healthy,omitempty"`
-	HealthURL    string        `json:"healthUrl,omitempty"`
-	Backups      []string      `json:"backups,omitempty"`
-	SetupToken   string        `json:"setupToken,omitempty"`
+	Prefix        string        `json:"prefix"`
+	Current       string        `json:"current,omitempty"`
+	Previous      string        `json:"previous,omitempty"`
+	Config        InstallConfig `json:"config"`
+	ServiceState  string        `json:"serviceState,omitempty"`
+	DatabaseState string        `json:"databaseState,omitempty"`
+	Healthy       *bool         `json:"healthy,omitempty"`
+	HealthURL     string        `json:"healthUrl,omitempty"`
+	Backups       []string      `json:"backups,omitempty"`
+	SetupToken    string        `json:"setupToken,omitempty"`
 }
 
 func LoadInstallConfig(prefix string) (InstallConfig, error) {

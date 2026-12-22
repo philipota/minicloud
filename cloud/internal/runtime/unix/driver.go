@@ -209,12 +209,16 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	if !spec.HostNetwork {
 		namespaces = append(namespaces, map[string]string{"type": "network"})
 	}
+	caps := append([]string{}, spec.Capabilities...)
+	if caps == nil {
+		caps = []string{}
+	}
 	config := map[string]any{
 		"ociVersion": "1.0.2",
 		"process": map[string]any{
 			"terminal": false, "user": map[string]any{"uid": uid, "gid": gid},
 			"args": ociCommand(spec), "env": sortedEnv(spec.Env, spec.SecretEnv), "cwd": cwd,
-			"capabilities": map[string]any{"bounding": []string{}, "effective": []string{}, "inheritable": []string{}, "permitted": []string{}, "ambient": []string{}},
+			"capabilities": map[string]any{"bounding": caps, "effective": caps, "inheritable": caps, "permitted": caps, "ambient": caps},
 		},
 		"root":     map[string]any{"path": "rootfs", "readonly": false},
 		"hostname": spec.Name,

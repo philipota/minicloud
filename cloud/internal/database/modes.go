@@ -41,9 +41,9 @@ func ParseMode(raw string) (ModeInfo, error) {
 	case ModePostgreSQL:
 		return ModeInfo{Mode: mode, Driver: "postgresql", Managed: true, Engine: "postgresql"}, nil
 	case ModeMariaDBExternal:
-		return ModeInfo{Mode: ModeMariaDB, Driver: "mysql", External: true, Engine: "mariadb"}, nil
+		return ModeInfo{Mode: ModeMariaDBExternal, Driver: "mysql", External: true, Engine: "mariadb"}, nil
 	case ModePostgreSQLExternal:
-		return ModeInfo{Mode: ModePostgreSQL, Driver: "postgresql", External: true, Engine: "postgresql"}, nil
+		return ModeInfo{Mode: ModePostgreSQLExternal, Driver: "postgresql", External: true, Engine: "postgresql"}, nil
 	case ModeTiDBExternal:
 		return ModeInfo{Mode: ModeTiDBExternal, Driver: "mysql", External: true, Engine: "tidb"}, nil
 	default:
@@ -145,4 +145,14 @@ func ManagedUID(engine string) string {
 
 func ManagedUnitName(engine string) string {
 	return "minicloud-" + ManagedUID(engine) + ".service"
+}
+
+func IsExternalMode(raw string) bool {
+	p, err := Parse(raw)
+	return err == nil && p.Info.External
+}
+
+func IsManagedLocalMode(raw string) bool {
+	p, err := Parse(raw)
+	return err == nil && p.Info.Managed && p.Info.Driver != "sqlite"
 }

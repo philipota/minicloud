@@ -214,7 +214,11 @@ sudo /opt/minicloud/current/bin/minicloud system rollback --restore-state --yes 
 `rollback` échange `current` et `previous` et revérifie le service. L'option
 `--restore-state` restaure le snapshot pré-update (SQLite ou logique) qui correspond à la
 transition `previous → current` (par exemple `1.0 → 2.0` lors d'un retour de
-`2.0` vers `1.0`) et exige `--yes`. Un snapshot de sécurité de l'état courant
+`2.0` vers `1.0`) et exige `--yes`.
+Sur une base externe partagée en HA, arrêtez les autres nœuds `cloudd` avant
+toute restauration destructive (`system restore`, `backup-repo restore` ou
+`system rollback --restore-state`) : le rollback automatique d'une mise à jour
+ne restaure jamais une base externe partagée. Un snapshot de sécurité de l'état courant
 est pris dans `<state-dir>/backups/safety/` après l'arrêt du service, avant
 l'écrasement ; il n'apparaît pas dans la liste des snapshots pré-update et un
 échec de démarrage restaure l'état précédent.

@@ -233,7 +233,8 @@ func mapNotFound(err error) error {
 
 func nowUTC() time.Time { return time.Now().UTC() }
 
-func entIsNotFound(err error) bool { return ent.IsNotFound(err) }
+func entIsNotFound(err error) bool        { return ent.IsNotFound(err) }
+func entIsConstraintError(err error) bool { return ent.IsConstraintError(err) }
 
 func mapConstraint(err error) error {
 	if err == nil {

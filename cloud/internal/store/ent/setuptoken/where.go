@@ -54,6 +54,11 @@ func IDLTE(id int) predicate.SetupToken {
 	return predicate.SetupToken(sql.FieldLTE(FieldID, id))
 }
 
+// Slot applies equality check predicate on the "slot" field. It's identical to SlotEQ.
+func Slot(v string) predicate.SetupToken {
+	return predicate.SetupToken(sql.FieldEQ(FieldSlot, v))
+}
+
 // TokenHash applies equality check predicate on the "token_hash" field. It's identical to TokenHashEQ.
 func TokenHash(v string) predicate.SetupToken {
 	return predicate.SetupToken(sql.FieldEQ(FieldTokenHash, v))
@@ -67,6 +72,71 @@ func ConsumedAt(v time.Time) predicate.SetupToken {
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
 func CreatedAt(v time.Time) predicate.SetupToken {
 	return predicate.SetupToken(sql.FieldEQ(FieldCreatedAt, v))
+}
+
+// SlotEQ applies the EQ predicate on the "slot" field.
+func SlotEQ(v string) predicate.SetupToken {
+	return predicate.SetupToken(sql.FieldEQ(FieldSlot, v))
+}
+
+// SlotNEQ applies the NEQ predicate on the "slot" field.
+func SlotNEQ(v string) predicate.SetupToken {
+	return predicate.SetupToken(sql.FieldNEQ(FieldSlot, v))
+}
+
+// SlotIn applies the In predicate on the "slot" field.
+func SlotIn(vs ...string) predicate.SetupToken {
+	return predicate.SetupToken(sql.FieldIn(FieldSlot, vs...))
+}
+
+// SlotNotIn applies the NotIn predicate on the "slot" field.
+func SlotNotIn(vs ...string) predicate.SetupToken {
+	return predicate.SetupToken(sql.FieldNotIn(FieldSlot, vs...))
+}
+
+// SlotGT applies the GT predicate on the "slot" field.
+func SlotGT(v string) predicate.SetupToken {
+	return predicate.SetupToken(sql.FieldGT(FieldSlot, v))
+}
+
+// SlotGTE applies the GTE predicate on the "slot" field.
+func SlotGTE(v string) predicate.SetupToken {
+	return predicate.SetupToken(sql.FieldGTE(FieldSlot, v))
+}
+
+// SlotLT applies the LT predicate on the "slot" field.
+func SlotLT(v string) predicate.SetupToken {
+	return predicate.SetupToken(sql.FieldLT(FieldSlot, v))
+}
+
+// SlotLTE applies the LTE predicate on the "slot" field.
+func SlotLTE(v string) predicate.SetupToken {
+	return predicate.SetupToken(sql.FieldLTE(FieldSlot, v))
+}
+
+// SlotContains applies the Contains predicate on the "slot" field.
+func SlotContains(v string) predicate.SetupToken {
+	return predicate.SetupToken(sql.FieldContains(FieldSlot, v))
+}
+
+// SlotHasPrefix applies the HasPrefix predicate on the "slot" field.
+func SlotHasPrefix(v string) predicate.SetupToken {
+	return predicate.SetupToken(sql.FieldHasPrefix(FieldSlot, v))
+}
+
+// SlotHasSuffix applies the HasSuffix predicate on the "slot" field.
+func SlotHasSuffix(v string) predicate.SetupToken {
+	return predicate.SetupToken(sql.FieldHasSuffix(FieldSlot, v))
+}
+
+// SlotEqualFold applies the EqualFold predicate on the "slot" field.
+func SlotEqualFold(v string) predicate.SetupToken {
+	return predicate.SetupToken(sql.FieldEqualFold(FieldSlot, v))
+}
+
+// SlotContainsFold applies the ContainsFold predicate on the "slot" field.
+func SlotContainsFold(v string) predicate.SetupToken {
+	return predicate.SetupToken(sql.FieldContainsFold(FieldSlot, v))
 }
 
 // TokenHashEQ applies the EQ predicate on the "token_hash" field.

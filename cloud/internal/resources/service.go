@@ -47,10 +47,51 @@ type Service struct {
 	audit     *audit.Logger
 	quota     *quota.Service
 	providers map[string]Provider
+	owner     string
+	leaseTTL  time.Duration
 }
 
 func NewService(st *store.Store, cat *catalog.Registry, ops *operations.Manager, al *audit.Logger, q *quota.Service) *Service {
-	return &Service{store: st, catalog: cat, ops: ops, audit: al, quota: q, providers: map[string]Provider{}}
+	id, _ := domain.NewUID()
+	return &Service{store: st, catalog: cat, ops: ops, audit: al, quota: q, providers: map[string]Provider{}, owner: "resources-" + id, leaseTTL: 15 * time.Minute}
+}
+
+func (s *Service) leaseDuration() time.Duration {
+	if s.leaseTTL <= 0 {
+		return 15 * time.Minute
+	}
+	return s.leaseTTL
+}
+
+func (s *Service) leaseContext(parent context.Context, opUID string) (context.Context, func()) {
+	ttl := s.leaseDuration()
+	ctx, cancel := context.WithCancel(parent)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		interval := ttl / 3
+		if interval < time.Second {
+			interval = time.Second
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				ok, err := s.store.RenewOperationLease(context.Background(), opUID, s.owner, ttl, time.Now().UTC())
+				if err != nil || !ok {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	return ctx, func() {
+		cancel()
+		<-done
+	}
 }
 func (s *Service) RegisterProvider(provider, kind string, p Provider) {
 	s.providers[provider+"/"+kind] = p
@@ -205,46 +246,47 @@ func (s *Service) RunOperation(ctx context.Context, opUID string) error {
 	if err != nil {
 		return err
 	}
-	claimed, err := s.store.ClaimOperation(ctx, opUID, "controller", 15*time.Minute, time.Now().UTC())
+	claimed, err := s.store.ClaimOperation(ctx, opUID, s.owner, s.leaseDuration(), time.Now().UTC())
 	if err != nil {
 		return err
 	}
 	if !claimed {
 		return nil
 	}
-	_ = s.ops.Transition(ctx, opUID, domain.OpRunning, 10, "")
-	r, err := s.store.GetResource(ctx, op.TargetUID)
-	if err != nil {
-		_ = s.ops.Transition(ctx, opUID, domain.OpFailed, 10, err.Error())
+	leaseCtx, stopLease := s.leaseContext(ctx, opUID)
+	defer stopLease()
+	if err := s.ops.TransitionOwned(leaseCtx, opUID, s.owner, domain.OpRunning, 10, ""); err != nil {
 		return err
 	}
+	fail := func(progress int, cause error) error {
+		_ = s.ops.TransitionOwned(leaseCtx, opUID, s.owner, domain.OpFailed, progress, cause.Error())
+		return cause
+	}
+	r, err := s.store.GetResource(leaseCtx, op.TargetUID)
+	if err != nil {
+		return fail(10, err)
+	}
 	if op.Kind == "Delete" {
-		if err := s.checkLocks(ctx, r, false); err != nil {
-			_ = s.ops.Transition(ctx, opUID, domain.OpFailed, 10, err.Error())
-			return err
+		if err := s.checkLocks(leaseCtx, r, false); err != nil {
+			return fail(10, err)
 		}
-		if err := s.store.DeleteResource(ctx, r.UID); err != nil {
-			_ = s.ops.Transition(ctx, opUID, domain.OpFailed, 10, err.Error())
-			return err
+		if err := s.store.DeleteResource(leaseCtx, r.UID); err != nil {
+			return fail(10, err)
 		}
-		_ = s.store.DeleteManagedIdentityByResource(ctx, r.UID)
-		return s.ops.Transition(ctx, opUID, domain.OpSucceeded, 100, "")
+		_ = s.store.DeleteManagedIdentityByResource(leaseCtx, r.UID)
+		return s.ops.TransitionOwned(leaseCtx, opUID, s.owner, domain.OpSucceeded, 100, "")
 	}
 	if op.TargetGeneration != r.Generation {
-		_ = s.ops.Transition(ctx, opUID, domain.OpCanceled, 0, "stale generation")
-		return nil
+		return s.ops.TransitionOwned(leaseCtx, opUID, s.owner, domain.OpCanceled, 0, "stale generation")
 	}
 	p, ok := s.providers[r.Provider+"/"+r.Type]
 	if !ok {
-		err := errors.New("provider not registered")
-		_ = s.ops.Transition(ctx, opUID, domain.OpFailed, 10, err.Error())
-		return err
+		return fail(10, errors.New("provider not registered"))
 	}
-	status, outputs, refs, err := p.Apply(ctx, op, r)
+	status, outputs, refs, err := p.Apply(leaseCtx, op, r)
 	if err != nil {
-		_, _ = s.store.UpdateResourceObserved(ctx, r.UID, r.Generation, domain.ResourceStatus{ProvisioningState: domain.ProvisioningFailed, Health: "Degraded", Conditions: []domain.Condition{{Type: "Ready", Status: "False", Message: err.Error(), LastTransition: time.Now().UTC()}}}, nil, nil)
-		_ = s.ops.Transition(ctx, opUID, domain.OpFailed, 20, err.Error())
-		return err
+		_, _ = s.store.UpdateResourceObserved(leaseCtx, r.UID, r.Generation, domain.ResourceStatus{ProvisioningState: domain.ProvisioningFailed, Health: "Degraded", Conditions: []domain.Condition{{Type: "Ready", Status: "False", Message: err.Error(), LastTransition: time.Now().UTC()}}}, nil, nil)
+		return fail(20, err)
 	}
 	status.ObservedGeneration = r.Generation
 	if status.ProvisioningState == "" {
@@ -253,12 +295,11 @@ func (s *Service) RunOperation(ctx context.Context, opUID string) error {
 	if status.Health == "" {
 		status.Health = "Healthy"
 	}
-	if _, err := s.store.UpdateResourceObserved(ctx, r.UID, r.Generation, status, outputs, refs); err != nil {
-		_ = s.ops.Transition(ctx, opUID, domain.OpFailed, 20, err.Error())
-		return err
+	if _, err := s.store.UpdateResourceObserved(leaseCtx, r.UID, r.Generation, status, outputs, refs); err != nil {
+		return fail(20, err)
 	}
-	_ = s.audit.Record(ctx, domain.AuditEvent{TenantUID: r.TenantUID, ProjectUID: r.ProjectUID, ActorUID: op.Actor, Action: "resources.reconcile", TargetUID: r.UID, TargetKind: "resource", Result: "Succeeded"})
-	return s.ops.Transition(ctx, opUID, domain.OpSucceeded, 100, "")
+	_ = s.audit.Record(leaseCtx, domain.AuditEvent{TenantUID: r.TenantUID, ProjectUID: r.ProjectUID, ActorUID: op.Actor, Action: "resources.reconcile", TargetUID: r.UID, TargetKind: "resource", Result: "Succeeded"})
+	return s.ops.TransitionOwned(leaseCtx, opUID, s.owner, domain.OpSucceeded, 100, "")
 }
 
 func (s *Service) Action(ctx context.Context, actor string, r domain.Resource, action, idempotencyKey string) (domain.Operation, error) {
@@ -276,34 +317,46 @@ func (s *Service) ActionWithParams(ctx context.Context, actor string, r domain.R
 	if action == "" {
 		return domain.Operation{}, errors.New("action required")
 	}
-	op, created, err := s.ops.Create(ctx, domain.Operation{TargetUID: r.UID, TargetKind: "resource", TargetID: r.ID, ProjectUID: r.ProjectUID, Kind: "Action:" + action, Status: domain.OpPending, TargetGeneration: r.Generation, Actor: actor, IdempotencyKey: idempotencyKey})
+	now := time.Now().UTC()
+	expires := now.Add(s.leaseDuration())
+	op, created, err := s.ops.Create(ctx, domain.Operation{
+		TargetUID: r.UID, TargetKind: "resource", TargetID: r.ID, ProjectUID: r.ProjectUID,
+		Kind: "Action:" + action, Status: domain.OpRunning, TargetGeneration: r.Generation,
+		Actor: actor, IdempotencyKey: idempotencyKey, StartedAt: &now,
+		LeaseOwner: s.owner, LeaseExpiresAt: &expires,
+	})
 	if err != nil {
 		return domain.Operation{}, err
 	}
 	if !created {
 		return op, nil
 	}
-	_ = s.ops.Transition(ctx, op.UID, domain.OpRunning, 10, "")
+	leaseCtx, stopLease := s.leaseContext(ctx, op.UID)
+	defer stopLease()
+	if err := s.ops.TransitionOwned(leaseCtx, op.UID, s.owner, domain.OpRunning, 10, ""); err != nil {
+		return op, err
+	}
+	fail := func(progress int, cause error) (domain.Operation, error) {
+		_ = s.ops.TransitionOwned(leaseCtx, op.UID, s.owner, domain.OpFailed, progress, cause.Error())
+		return op, cause
+	}
 	p, ok := s.providers[r.Provider+"/"+r.Type]
 	if !ok {
-		_ = s.ops.Transition(ctx, op.UID, domain.OpFailed, 10, "provider not registered")
-		return op, errors.New("provider not registered")
+		return fail(10, errors.New("provider not registered"))
 	}
 	var status domain.ResourceStatus
 	var outputs map[string]any
 	var refs map[string]string
 	var actionErr error
 	if pa, ok := p.(ParamActioner); ok {
-		status, outputs, refs, actionErr = pa.ActionWithParams(ctx, op, r, action, params)
+		status, outputs, refs, actionErr = pa.ActionWithParams(leaseCtx, op, r, action, params)
 	} else if actorProv, ok := p.(Actioner); ok {
-		status, outputs, refs, actionErr = actorProv.Action(ctx, op, r, action)
+		status, outputs, refs, actionErr = actorProv.Action(leaseCtx, op, r, action)
 	} else {
-		_ = s.ops.Transition(ctx, op.UID, domain.OpFailed, 10, "action non supportée")
-		return op, errors.New("action non supportée")
+		return fail(10, errors.New("action non supportée"))
 	}
 	if actionErr != nil {
-		_ = s.ops.Transition(ctx, op.UID, domain.OpFailed, 20, actionErr.Error())
-		return op, actionErr
+		return fail(20, actionErr)
 	}
 	status.ObservedGeneration = r.Generation
 	if status.ProvisioningState == "" {
@@ -312,12 +365,11 @@ func (s *Service) ActionWithParams(ctx context.Context, actor string, r domain.R
 	if status.Health == "" {
 		status.Health = "Healthy"
 	}
-	if _, err := s.store.UpdateResourceObserved(ctx, r.UID, r.Generation, status, outputs, refs); err != nil {
-		_ = s.ops.Transition(ctx, op.UID, domain.OpFailed, 20, err.Error())
-		return op, err
+	if _, err := s.store.UpdateResourceObserved(leaseCtx, r.UID, r.Generation, status, outputs, refs); err != nil {
+		return fail(20, err)
 	}
-	_ = s.audit.Record(ctx, domain.AuditEvent{TenantUID: r.TenantUID, ProjectUID: r.ProjectUID, ActorUID: actor, Action: "resources.action." + action, TargetUID: r.UID, TargetKind: "resource", Result: "Succeeded"})
-	if err := s.ops.Transition(ctx, op.UID, domain.OpSucceeded, 100, ""); err != nil {
+	_ = s.audit.Record(leaseCtx, domain.AuditEvent{TenantUID: r.TenantUID, ProjectUID: r.ProjectUID, ActorUID: actor, Action: "resources.action." + action, TargetUID: r.UID, TargetKind: "resource", Result: "Succeeded"})
+	if err := s.ops.TransitionOwned(leaseCtx, op.UID, s.owner, domain.OpSucceeded, 100, ""); err != nil {
 		return op, err
 	}
 	if r.Provider == "security" && r.Type == "keyvault" && (action == "put-secret" || action == "rotate-secret") {
