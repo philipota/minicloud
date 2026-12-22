@@ -7,8 +7,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/philipota/arp-homelab/cloud/internal/account"
 	"github.com/philipota/arp-homelab/cloud/internal/lifecycle"
 )
+
+func TestMain(m *testing.M) {
+	if cur, err := account.Current(); err == nil {
+		_ = os.Setenv("MINICLOUD_APP_USER", cur.User)
+		_ = os.Setenv("MINICLOUD_APP_GROUP", cur.Group)
+	}
+	os.Exit(m.Run())
+}
 
 func lifecycleWriteArchive(dir, version string) (string, string, error) {
 	return lifecycle.WriteArchive(dir, version, "linux", "amd64", map[string][]byte{

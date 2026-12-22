@@ -14,7 +14,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/philipota/arp-homelab/cloud/internal/account"
 )
+
+func TestMain(m *testing.M) {
+	if cur, err := account.Current(); err == nil {
+		_ = os.Setenv("MINICLOUD_APP_USER", cur.User)
+		_ = os.Setenv("MINICLOUD_APP_GROUP", cur.Group)
+	}
+	os.Exit(m.Run())
+}
 
 type fakeRunner struct{ cmds []string }
 
