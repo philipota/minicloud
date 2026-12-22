@@ -13,8 +13,8 @@ provider OpenTofu `minicloud/minicloud`.
 - applications/services : Git, Drive, Notify natif, EventBroker/MQTT, VPN, site
   Web statique, Vaultwarden (Container App avec secret KeyVault) ;
 - secrets KeyVault déclarés par Terraform (sensibles dans le state) ;
-- aucun Authelia, LLDAP ou portail legacy : le cœur identité/portail est géré
-  par MiniCloud.
+- identité et portail 100 % natifs MiniCloud (groupes, rôles, applications
+  OIDC, secrets KeyVault).
 
 ## Prérequis
 
