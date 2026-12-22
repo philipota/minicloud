@@ -1,0 +1,530 @@
+package local
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/philipota/arp-homelab/cloud/internal/account"
+	cloudruntime "github.com/philipota/arp-homelab/cloud/internal/runtime"
+)
+
+var (
+	_ cloudruntime.Runtime       = (*Driver)(nil)
+	_ cloudruntime.BackupManager = (*Driver)(nil)
+)
+
+type fakeRunner struct {
+	calls            []string
+	active           bool
+	secrets          map[string]string
+	failSecretCreate bool
+	lastSecretTemp   string
+}
+
+func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	f.calls = append(f.calls, name+" "+strings.Join(args, " "))
+	base := filepath.Base(name)
+	if base == "systemctl" {
+		for _, a := range args {
+			if a == "is-active" {
+				if f.active {
+					return []byte("active\n"), nil
+				}
+				return []byte("inactive\n"), nil
+			}
+		}
+		return nil, nil
+	}
+	if base == "podman" {
+		if len(args) >= 2 && args[0] == "secret" {
+			switch args[1] {
+			case "create":
+				if f.failSecretCreate {
+					return nil, errors.New("secret create failed")
+				}
+				if f.secrets == nil {
+					f.secrets = map[string]string{}
+				}
+				tmpPath := args[len(args)-1]
+				secret := args[len(args)-2]
+				raw, err := os.ReadFile(tmpPath)
+				if err != nil {
+					return nil, err
+				}
+				f.lastSecretTemp = tmpPath
+				f.secrets[secret] = string(raw)
+				return nil, nil
+			case "ls":
+				names := make([]string, 0, len(f.secrets))
+				for n := range f.secrets {
+					names = append(names, n)
+				}
+				sort.Strings(names)
+				if len(names) == 0 {
+					return nil, nil
+				}
+				return []byte(strings.Join(names, "\n") + "\n"), nil
+			case "rm":
+				for _, n := range args[2:] {
+					delete(f.secrets, n)
+				}
+				return nil, nil
+			}
+		}
+	}
+	return []byte(strings.TrimSpace(f.out())), nil
+}
+
+func (f *fakeRunner) out() string {
+	if f.active {
+		return "active\n"
+	}
+	return "inactive\n"
+}
+
+func (f *fakeRunner) hasCall(want string) bool {
+	for _, c := range f.calls {
+		if c == want {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *fakeRunner) joined() string { return strings.Join(f.calls, "\n") }
+
+func rootlessNow() bool { return os.Geteuid() != 0 }
+
+func systemctlLine(parts ...string) string {
+	if rootlessNow() {
+		parts = append([]string{"--user"}, parts...)
+	}
+	return "systemctl " + strings.Join(parts, " ")
+}
+
+func newTestDriver(t *testing.T, ownerUser, ownerGroup string, runner *fakeRunner) (*Driver, string) {
+	t.Helper()
+	dir := t.TempDir()
+	d, err := New(Config{
+		StateDir: dir, SystemdDir: filepath.Join(dir, "systemd"), RuntimeBin: "/usr/bin/podman",
+		OwnerUser: ownerUser, OwnerGroup: ownerGroup, Runner: runner,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d, dir
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func TestDriverEnsureObserveDeleteIsolation(t *testing.T) {
+	runner := &fakeRunner{}
+	d, dir := newTestDriver(t, "", "", runner)
+	uid := "0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d"
+	spec := cloudruntime.ServiceSpec{
+		ResourceUID: uid, Name: "orders", Image: "docker.io/library/postgres:17",
+		Command: []string{"/usr/local/bin/docker-entrypoint.sh"},
+		Args:    []string{"postgres", "-p", "15432"},
+		Env:     map[string]string{"POSTGRES_DB": "orders"}, SecretEnv: map[string]string{"POSTGRES_PASSWORD": "s3cret"},
+		Ports:         []cloudruntime.Port{{Name: "postgres", ContainerPort: 5432, Protocol: "tcp"}},
+		Volumes:       []cloudruntime.Volume{{Name: "data", ContainerPath: "/var/lib/postgresql/data"}},
+		CPUMillicores: 250, MemoryMB: 256,
+	}
+	obs, err := d.Ensure(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantUnit := filepath.Join(dir, "systemd", "minicloud-"+uid+".service")
+	if !obs.Running || obs.HostPorts["postgres"] < 15000 || obs.Unit != wantUnit {
+		t.Fatalf("obs=%+v wantUnit=%s", obs, wantUnit)
+	}
+	unit := readFile(t, obs.Unit)
+	for _, want := range []string{
+		"Type=simple",
+		"ExecStart=/usr/bin/podman run",
+		"ExecStop=-/usr/bin/podman stop --time 10 minicloud-" + uid,
+		"ExecStopPost=-/usr/bin/podman rm -f minicloud-" + uid,
+		"Restart=always",
+		"--secret minicloud-" + uid + "-env-POSTGRES_PASSWORD,type=env,target=POSTGRES_PASSWORD",
+		"--memory 256m",
+		"--cpus 0.250",
+		"--publish 127.0.0.1:" + strconv.Itoa(obs.HostPorts["postgres"]) + ":5432/tcp",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("unit missing %q:\n%s", want, unit)
+		}
+	}
+	if strings.Contains(unit, "s3cret") {
+		t.Fatalf("secret leaked in unit:\n%s", unit)
+	}
+	secretKey := "minicloud-" + uid + "-env-POSTGRES_PASSWORD"
+	if runner.secrets[secretKey] != "s3cret" {
+		t.Fatalf("secret captured=%q", runner.secrets[secretKey])
+	}
+	if _, err := os.Stat(runner.lastSecretTemp); !os.IsNotExist(err) {
+		t.Fatalf("temp secret file remains: %s", runner.lastSecretTemp)
+	}
+	secretsDir := filepath.Join(dir, "resources", uid, "secrets")
+	if entries, err := os.ReadDir(secretsDir); err != nil || len(entries) != 0 {
+		t.Fatalf("secrets dir must not keep plaintext files: entries=%v err=%v", entries, err)
+	}
+	envPath := filepath.Join(dir, "resources", uid, "env")
+	st, err := os.Stat(envPath)
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("env mode err=%v st=%v", err, st)
+	}
+	envRaw := readFile(t, envPath)
+	if !strings.Contains(envRaw, "POSTGRES_DB=orders") || strings.Contains(envRaw, "POSTGRES_PASSWORD") || strings.Contains(envRaw, "s3cret") {
+		t.Fatalf("env content unexpected: %q", envRaw)
+	}
+	if !runner.hasCall(systemctlLine("daemon-reload")) ||
+		!runner.hasCall(systemctlLine("is-active", "minicloud-"+uid+".service")) ||
+		!runner.hasCall(systemctlLine("enable", "--now", "minicloud-"+uid+".service")) {
+		t.Fatalf("runner calls missing start path:\n%s", runner.joined())
+	}
+	runner.active = true
+	if _, err := d.Ensure(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	if !runner.hasCall(systemctlLine("restart", "minicloud-"+uid+".service")) {
+		t.Fatalf("runner calls missing restart:\n%s", runner.joined())
+	}
+	obs2, err := d.Observe(context.Background(), uid)
+	if err != nil || !obs2.Running {
+		t.Fatalf("observe=%+v err=%v", obs2, err)
+	}
+	if err := d.Delete(context.Background(), uid); err != nil {
+		t.Fatal(err)
+	}
+	if !runner.hasCall(systemctlLine("disable", "--now", "minicloud-"+uid+".service")) {
+		t.Fatalf("delete did not disable unit:\n%s", runner.joined())
+	}
+	for _, want := range []string{
+		"/usr/bin/podman rm -f minicloud-" + uid,
+		"/usr/bin/podman secret rm " + secretKey,
+	} {
+		if !runner.hasCall(want) {
+			t.Fatalf("delete missing %q:\n%s", want, runner.joined())
+		}
+	}
+	if _, err := os.Stat(obs.Unit); !os.IsNotExist(err) {
+		t.Fatalf("unit not removed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "resources", uid)); !os.IsNotExist(err) {
+		t.Fatalf("resource dir not removed: %v", err)
+	}
+	if _, ok := d.ports.load().Ports[uid+"/postgres"]; ok {
+		t.Fatal("port not released")
+	}
+	if err := d.Delete(context.Background(), uid); err != nil {
+		t.Fatalf("second delete: %v", err)
+	}
+}
+
+func TestDriverPortStabilityAndDistinctResources(t *testing.T) {
+	dir := t.TempDir()
+	mk := func() *Driver {
+		d, err := New(Config{StateDir: dir, SystemdDir: filepath.Join(dir, "systemd"), RuntimeBin: "/usr/bin/podman", Runner: &fakeRunner{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	d := mk()
+	base := cloudruntime.ServiceSpec{Image: "docker.io/library/postgres:17", Ports: []cloudruntime.Port{{Name: "p", ContainerPort: 5432}}}
+	a := base
+	a.ResourceUID = "11111111-1111-7111-8111-111111111111"
+	b := base
+	b.ResourceUID = "22222222-2222-7222-8222-222222222222"
+	oa, err := d.Ensure(context.Background(), a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ob, err := d.Ensure(context.Background(), b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if oa.HostPorts["p"] == ob.HostPorts["p"] {
+		t.Fatalf("port collision: %+v %+v", oa, ob)
+	}
+	oa2, err := mk().Ensure(context.Background(), a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if oa2.HostPorts["p"] != oa.HostPorts["p"] {
+		t.Fatalf("port not stable: %d vs %d", oa2.HostPorts["p"], oa.HostPorts["p"])
+	}
+}
+
+func TestDriverMountsFilesAndSecretFiles(t *testing.T) {
+	cur, err := account.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &fakeRunner{}
+	d, dir := newTestDriver(t, cur.User, cur.Group, runner)
+	uid := "11111111-1111-7111-8111-111111111111"
+	spec := cloudruntime.ServiceSpec{
+		ResourceUID: uid, Name: "app", Image: "docker.io/library/nginx:1.29", User: "1000:2000", WorkingDir: "/app",
+		Files: []cloudruntime.FileMount{
+			{Path: "/etc/app/config.txt", Content: "mode=prod", Mode: 0o644},
+			{Path: "/run/secrets/token", Content: "top-secret", Secret: true},
+		},
+	}
+	obs, err := d.Ensure(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := readFile(t, obs.Unit)
+	resDir := filepath.Join(dir, "resources", uid)
+	for _, want := range []string{
+		"--user 1000:2000",
+		"--workdir /app",
+		"--volume " + filepath.Join(resDir, "files", "0") + ":/etc/app/config.txt:ro",
+		"--secret minicloud-" + uid + "-file-1,type=mount,target=/run/secrets/token,uid=1000,gid=2000,mode=0600",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("unit missing %q:\n%s", want, unit)
+		}
+	}
+	if strings.Contains(unit, "top-secret") {
+		t.Fatalf("secret leaked in unit:\n%s", unit)
+	}
+	normalPath := filepath.Join(resDir, "files", "0")
+	st, err := os.Stat(normalPath)
+	if err != nil || st.Mode().Perm() != 0o644 || !account.Owns(normalPath, cur) {
+		t.Fatalf("normal file st=%v err=%v", st, err)
+	}
+	if _, err := os.Stat(filepath.Join(resDir, "files", "1")); !os.IsNotExist(err) {
+		t.Fatalf("secret file must not be persisted: %v", err)
+	}
+	secretKey := "minicloud-" + uid + "-file-1"
+	if runner.secrets[secretKey] != "top-secret" {
+		t.Fatalf("secret captured=%q", runner.secrets[secretKey])
+	}
+}
+
+func TestDriverSecretFilePreservesContentVerbatim(t *testing.T) {
+	runner := &fakeRunner{}
+	d, dir := newTestDriver(t, "", "", runner)
+	uid := "11111111-1111-7111-8111-111111111111"
+	content := "line1\nline2\n%n $HOME \"quoted\""
+	spec := cloudruntime.ServiceSpec{
+		ResourceUID: uid, Name: "app", Image: "docker.io/library/nginx:1.29",
+		Files: []cloudruntime.FileMount{{Path: "/run/secrets/token", Content: content, Secret: true}},
+	}
+	obs, err := d.Ensure(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := readFile(t, obs.Unit)
+	if strings.Contains(unit, "line1") || strings.Contains(unit, "%n") {
+		t.Fatalf("secret content leaked in unit:\n%s", unit)
+	}
+	if got := runner.secrets["minicloud-"+uid+"-file-0"]; got != content {
+		t.Fatalf("secret content altered: %q", got)
+	}
+	_ = dir
+}
+
+func TestEnsureReplacesAndPrunesSecrets(t *testing.T) {
+	runner := &fakeRunner{}
+	d, dir := newTestDriver(t, "", "", runner)
+	uid := "11111111-1111-7111-8111-111111111111"
+	spec := cloudruntime.ServiceSpec{ResourceUID: uid, Name: "app", Image: "docker.io/library/nginx:1.29",
+		SecretEnv: map[string]string{"A": "one", "B": "two"}}
+	if _, err := d.Ensure(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	spec.SecretEnv = map[string]string{"A": "one-new", "C": "three"}
+	if _, err := d.Ensure(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	nameA := "minicloud-" + uid + "-env-A"
+	nameB := "minicloud-" + uid + "-env-B"
+	nameC := "minicloud-" + uid + "-env-C"
+	if runner.secrets[nameA] != "one-new" || runner.secrets[nameC] != "three" {
+		t.Fatalf("secrets=%v", runner.secrets)
+	}
+	if _, ok := runner.secrets[nameB]; ok {
+		t.Fatalf("stale secret B still present: %v", runner.secrets)
+	}
+	if !runner.hasCall("/usr/bin/podman secret rm " + nameB) {
+		t.Fatalf("stale secret not removed:\n%s", runner.joined())
+	}
+	var meta resourceMeta
+	raw, err := os.ReadFile(filepath.Join(dir, "resources", uid, "resource.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		t.Fatal(err)
+	}
+	gotNames := append([]string{}, meta.SecretNames...)
+	sort.Strings(gotNames)
+	wantNames := []string{nameA, nameC}
+	sort.Strings(wantNames)
+	if strings.Join(gotNames, ",") != strings.Join(wantNames, ",") {
+		t.Fatalf("meta secretNames=%v want=%v", gotNames, wantNames)
+	}
+	if entries, err := os.ReadDir(filepath.Join(dir, "resources", uid, "secrets")); err != nil || len(entries) != 0 {
+		t.Fatalf("temp secrets remain: entries=%v err=%v", entries, err)
+	}
+}
+
+func TestEnsureSecretCreateFailureRemovesTempFile(t *testing.T) {
+	cur, err := account.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &fakeRunner{failSecretCreate: true}
+	d, dir := newTestDriver(t, cur.User, cur.Group, runner)
+	uid := "11111111-1111-7111-8111-111111111111"
+	spec := cloudruntime.ServiceSpec{ResourceUID: uid, Name: "app", Image: "docker.io/library/nginx:1.29",
+		SecretEnv: map[string]string{"TOKEN": "s3cret"}}
+	if _, err := d.Ensure(context.Background(), spec); err == nil {
+		t.Fatal("expected secret create failure")
+	}
+	secretsDir := filepath.Join(dir, "resources", uid, "secrets")
+	if entries, err := os.ReadDir(secretsDir); err != nil || len(entries) != 0 {
+		t.Fatalf("temp secret remains after failure: entries=%v err=%v", entries, err)
+	}
+	if err := filepath.Walk(filepath.Join(dir, "resources", uid), func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return err
+		}
+		raw, rerr := os.ReadFile(path)
+		if rerr == nil && strings.Contains(string(raw), "s3cret") {
+			t.Fatalf("plaintext secret persisted in %s", path)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDeleteCleansLabelOrphans(t *testing.T) {
+	runner := &fakeRunner{}
+	d, dir := newTestDriver(t, "", "", runner)
+	uid := "11111111-1111-7111-8111-111111111111"
+	spec := cloudruntime.ServiceSpec{ResourceUID: uid, Name: "app", Image: "docker.io/library/nginx:1.29",
+		SecretEnv: map[string]string{"A": "one"}}
+	if _, err := d.Ensure(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	nameA := "minicloud-" + uid + "-env-A"
+	orphan := "minicloud-" + uid + "-env-ORPHAN"
+	runner.secrets[orphan] = "orphan"
+	if err := d.Delete(context.Background(), uid); err != nil {
+		t.Fatal(err)
+	}
+	if !runner.hasCall("/usr/bin/podman secret rm "+nameA) || !runner.hasCall("/usr/bin/podman secret rm "+orphan) {
+		t.Fatalf("orphan secret not removed:\n%s\nremaining=%v", runner.joined(), runner.secrets)
+	}
+	_ = dir
+}
+
+func TestDriverHostNetworkCapabilitiesConfig(t *testing.T) {
+	runner := &fakeRunner{}
+	d, _ := newTestDriver(t, "", "", runner)
+	spec := cloudruntime.ServiceSpec{
+		ResourceUID: "control-plane-db-test", Name: "db", Image: "docker.io/library/postgres:17",
+		HostNetwork: true, Capabilities: []string{"CAP_CHOWN", "CAP_SETUID", "CAP_SETGID"},
+		Ports: []cloudruntime.Port{{Name: "db", ContainerPort: 5432, HostPort: 25433}},
+	}
+	obs, err := d.Ensure(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := readFile(t, obs.Unit)
+	for _, want := range []string{"--network host", "--cap-add CHOWN", "--cap-add SETUID", "--cap-add SETGID"} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("unit missing %q:\n%s", want, unit)
+		}
+	}
+	if strings.Contains(unit, "--publish") {
+		t.Fatalf("host network must not publish ports:\n%s", unit)
+	}
+}
+
+func TestDriverDefaultsContainerProcessAndFilesToOwner(t *testing.T) {
+	cur, err := account.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &fakeRunner{}
+	d, dir := newTestDriver(t, cur.User, cur.Group, runner)
+	spec := cloudruntime.ServiceSpec{
+		ResourceUID: "owner-test", Name: "app", Image: "docker.io/library/nginx:1.29",
+		Env:     map[string]string{"APP_MODE": "prod"},
+		Volumes: []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},
+		Files:   []cloudruntime.FileMount{{Path: "/etc/app.conf", Content: "ok", Mode: 0o600}},
+	}
+	obs, err := d.Ensure(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resDir := filepath.Join(dir, "resources", spec.ResourceUID)
+	unit := readFile(t, obs.Unit)
+	wantUser := strconv.Itoa(cur.UID) + ":" + strconv.Itoa(cur.GID)
+	if !strings.Contains(unit, "--user "+wantUser) {
+		t.Fatalf("unit should use owner %s:\n%s", wantUser, unit)
+	}
+	for _, path := range []string{
+		resDir,
+		filepath.Join(resDir, "data", "data"),
+		filepath.Join(resDir, "files"),
+		filepath.Join(resDir, "files", "0"),
+		filepath.Join(resDir, "env"),
+	} {
+		if !account.Owns(path, cur) {
+			t.Fatalf("%s is not owned by %s (%d:%d)", path, cur.User, cur.UID, cur.GID)
+		}
+	}
+}
+
+func TestDriverBackupRestoreDataDir(t *testing.T) {
+	d, dir := newTestDriver(t, "", "", &fakeRunner{})
+	uid := "11111111-1111-7111-8111-111111111111"
+	spec := cloudruntime.ServiceSpec{ResourceUID: uid, Name: "orders", Image: "docker.io/library/postgres:17",
+		Volumes: []cloudruntime.Volume{{Name: "data", ContainerPath: "/var/lib/postgresql/data"}},
+		Ports:   []cloudruntime.Port{{Name: "p", ContainerPort: 5432}}}
+	if _, err := d.Ensure(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	dataDir := filepath.Join(dir, "resources", uid, "data", "data")
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dataFile := filepath.Join(dataDir, "orders.txt")
+	if err := os.WriteFile(dataFile, []byte("before"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	backupPath, err := d.Backup(context.Background(), uid)
+	if err != nil || !strings.HasSuffix(backupPath, ".tar.gz") {
+		t.Fatalf("backup=%q err=%v", backupPath, err)
+	}
+	if err := os.WriteFile(dataFile, []byte("after"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Restore(context.Background(), uid); err != nil {
+		t.Fatal(err)
+	}
+	if raw := readFile(t, dataFile); raw != "before" {
+		t.Fatalf("restore=%q", raw)
+	}
+}
