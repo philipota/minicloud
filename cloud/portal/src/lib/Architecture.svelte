@@ -9,6 +9,8 @@
     provider?: string;
     type?: string;
     plan?: string;
+    location?: string;
+    exposure?: string;
     provisioningState?: string;
     health?: string;
     project?: string;
@@ -31,6 +33,8 @@
     graph = null,
     loading = false,
     selectedId = "",
+    mode = "logical",
+    onModeChange,
     onSelect,
     onOpenResource,
     onOpenType,
@@ -40,6 +44,8 @@
     graph?: ArchGraph | null;
     loading?: boolean;
     selectedId?: string;
+    mode?: "logical" | "cloud";
+    onModeChange: (mode: "logical" | "cloud") => void;
     onSelect: (id: string) => void;
     onOpenResource: (uid: string) => void;
     onOpenType: (provider: string, kind: string) => void;
@@ -132,6 +138,79 @@
   });
   const selectedOutputs = $derived(Object.entries(selectedNode?.outputs || {}).slice(0, 8));
   const selectedTags = $derived(Object.entries(selectedNode?.tags || {}));
+  const cloudProjects = $derived.by(() => buildCloudProjects(graph, projectFilter));
+  const cloudFlow = $derived.by(() => {
+    const all = cloudProjects.flatMap((p: any) => [...p.publicResources, ...p.privateResources]);
+    return {
+      edge: all.filter((n: ArchNode) => resourceZone(n) === "public").length,
+      private: all.filter((n: ArchNode) => resourceZone(n) === "private").length,
+    };
+  });
+  const cloudRegion = $derived.by(() => {
+    const locations = [...new Set((graph?.nodes ?? []).filter((n) => n.kind === "resource").map((n) => n.location).filter(Boolean))] as string[];
+    return locations.length ? locations.join(" / ") : "local";
+  });
+
+  function iconKind(provider = "", type = "") {
+    if (provider === "cloud") return "cloud";
+    if (provider === "compute") return "compute";
+    if (provider === "sql" || provider === "db") return "database";
+    if (provider === "storage") return "storage";
+    if (provider === "security") return "security";
+    if (provider === "messaging") return "messaging";
+    if (provider === "network") return type === "vpn" ? "vpn" : "network";
+    if (provider === "dev") return "git";
+    if (provider === "notify") return "notify";
+    if (provider === "web") return "web";
+    return "service";
+  }
+  function iconPath(provider = "", type = "") {
+    switch (iconKind(provider, type)) {
+      case "compute": return "M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M8 20h8 M12 17v3";
+      case "database": return "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3z M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6 M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6";
+      case "storage": return "M4 7h16l-1.5 13h-13L4 7z M4 7l3-4h10l3 4 M9 12h6";
+      case "security": return "M12 3l8 3v6c0 5-3.4 8.1-8 9-4.6-.9-8-4-8-9V6l8-3z M9.5 12l1.8 1.8 3.6-3.8";
+      case "messaging": return "M4 6h16v12H4z M4 7l8 6 8-6";
+      case "network": return "M12 3a9 9 0 100 18 9 9 0 000-18z M3 12h18 M12 3c3 3 3 15 0 18 M12 3c-3 3-3 15 0 18";
+      case "vpn": return "M6 11h12v9H6z M8 11V8a4 4 0 018 0v3";
+      case "git": return "M6 7a2 2 0 100-4 2 2 0 000 4z M6 21a2 2 0 100-4 2 2 0 000 4z M18 10a2 2 0 100-4 2 2 0 000 4z M6 7v10 M6 12c0-3 4-3 10-3";
+      case "notify": return "M18 9a6 6 0 10-12 0c0 6-2 7-2 7h16s-2-1-2-7 M10 20a2 2 0 004 0";
+      case "web": return "M4 5h16v14H4z M4 9h16 M7 7h.01 M10 7h.01";
+      case "cloud": return "M7 18h10a4 4 0 000-8 6 6 0 00-11.5 2.5A3 3 0 006 18z";
+      default: return "M7 18h10a4 4 0 000-8 6 6 0 00-11.5 2.5A3 3 0 006 18z";
+    }
+  }
+  function resourceZone(node: ArchNode) {
+    const exposure = String(node.exposure || "").toLowerCase();
+    if (exposure === "public") return "public";
+    if (exposure === "private") return "private";
+    const key = `${node.provider || ""}/${node.type || ""}`;
+    if (["compute/container-app", "web/static", "network/dns-zone", "network/vpn"].includes(key)) return "public";
+    return "private";
+  }
+  function buildCloudProjects(g: ArchGraph | null, filterProject: string) {
+    if (!g) return [];
+    const byId = new Map(g.nodes.map((n) => [n.id, n]));
+    const allProjects = g.nodes.filter((n) => n.kind === "project").sort((a, b) => a.name.localeCompare(b.name, "fr"));
+    const selected = filterProject === "all" ? allProjects : allProjects.filter((p) => p.uid === filterProject || p.name === filterProject);
+    return selected.map((project) => {
+      const resources = g.nodes
+        .filter((n) => n.kind === "resource" && n.projectUid === project.uid)
+        .sort((a, b) => a.name.localeCompare(b.name, "fr"));
+      const relations = (g.edges || [])
+        .filter((e) => e.kind !== "contains")
+        .map((edge) => ({ edge, source: byId.get(edge.from), target: byId.get(edge.to) }))
+        .filter((r) => r.source && r.target && r.source.projectUid === project.uid && r.target.projectUid === project.uid);
+      const groupCount = new Set(resources.map((r) => r.groupUid).filter(Boolean)).size;
+      return {
+        node: project,
+        publicResources: resources.filter((r) => resourceZone(r) === "public"),
+        privateResources: resources.filter((r) => resourceZone(r) === "private"),
+        relations,
+        groupCount,
+      };
+    });
+  }
 
   function buildLayout(g: ArchGraph | null, filterProject: string) {
     const result: any = { width: 520, height: 220, tenant: null, projects: [], nodesById: {} };
@@ -381,6 +460,10 @@
   }
 </script>
 
+{#snippet cloudIcon(provider: string, type: string)}
+  <svg class="cloud-icon" viewBox="0 0 24 24" aria-hidden="true"><path d={iconPath(provider || "", type || "")} /></svg>
+{/snippet}
+
 {#if loading && !graph}
   <div class="arch-layout">
     <div class="panel panel-pad"><div class="empty">Chargement de l'architecture…</div></div>
@@ -392,6 +475,13 @@
 {:else}
   <div class="arch-layout {selectedNode ? 'has-selection' : ''}" data-architecture>
     <section class="arch-panel panel" aria-label="Schéma interactif de l'architecture">
+      <div class="arch-mode-bar">
+        <div class="arch-mode-switch" role="group" aria-label="Style de représentation">
+          <button class={mode === "logical" ? "active" : ""} aria-pressed={mode === "logical"} onclick={() => onModeChange("logical")}>Plan logique</button>
+          <button class={mode === "cloud" ? "active" : ""} aria-pressed={mode === "cloud"} onclick={() => onModeChange("cloud")}>Vue cloud AWS/Azure</button>
+        </div>
+        <span class="muted small">{mode === "cloud" ? "Représentation type AWS / Azure : région, VPC/VNet, sous-réseaux public/privé et flux." : "Vue topologique interactive : zoom, déplacement, dépendances et inspection."}</span>
+      </div>
       <div class="arch-toolbar">
         <div class="arch-toolbar-main">
           <div class="field arch-search-field">
@@ -409,20 +499,25 @@
         </div>
         <div class="arch-toolbar-actions">
           {#if onRefresh}<button class="btn btn-sm" onclick={() => onRefresh()} disabled={loading}>{loading ? "Chargement…" : "Rafraîchir"}</button>{/if}
-          <div class="arch-zoom" role="group" aria-label="Contrôles de zoom">
-            <button class="btn btn-sm" aria-label="Zoom arrière" title="Zoom arrière" onclick={() => zoomCenter(1 / 1.2)}>−</button>
-            <button class="btn btn-sm arch-zoom-label" title="Réinitialiser le zoom" onclick={resetView}>{Math.round(scale * 100)} %</button>
-            <button class="btn btn-sm" aria-label="Zoom avant" title="Zoom avant" onclick={() => zoomCenter(1.2)}>+</button>
-          </div>
+          {#if mode === "logical"}
+            <div class="arch-zoom" role="group" aria-label="Contrôles de zoom">
+              <button class="btn btn-sm" aria-label="Zoom arrière" title="Zoom arrière" onclick={() => zoomCenter(1 / 1.2)}>−</button>
+              <button class="btn btn-sm arch-zoom-label" title="Réinitialiser le zoom" onclick={resetView}>{Math.round(scale * 100)} %</button>
+              <button class="btn btn-sm" aria-label="Zoom avant" title="Zoom avant" onclick={() => zoomCenter(1.2)}>+</button>
+            </div>
+          {/if}
         </div>
       </div>
-      <div class="arch-legend" aria-label="Légende">
-        <span><i class="arch-legend-dot tone-ok"></i>Sain</span>
-        <span><i class="arch-legend-dot tone-warn"></i>En cours / à vérifier</span>
-        <span><i class="arch-legend-dot tone-danger"></i>Échec / dégradé</span>
-        <span><i class="arch-legend-line"></i>Dépendance / secret</span>
-        <span class="muted arch-legend-hint">Molette pour zoomer · glisser le fond pour déplacer · cliquer un composant</span>
-      </div>
+      {#if mode === "logical"}
+        <div class="arch-legend" aria-label="Légende">
+          <span><i class="arch-legend-dot tone-ok"></i>Sain</span>
+          <span><i class="arch-legend-dot tone-warn"></i>En cours / à vérifier</span>
+          <span><i class="arch-legend-dot tone-danger"></i>Échec / dégradé</span>
+          <span><i class="arch-legend-line"></i>Dépendance / secret</span>
+          <span class="muted arch-legend-hint">Molette pour zoomer · glisser le fond pour déplacer · cliquer un composant</span>
+        </div>
+      {/if}
+      {#if mode === "logical"}
       <div class="arch-canvas-wrap">
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <svg
@@ -562,6 +657,110 @@
           </g>
         </svg>
       </div>
+      {:else}
+        <div class="cloud-board-wrap">
+          <div class="cloud-flow" aria-label="Flux d'accès type cloud">
+            <div class="cloud-flow-node external"><span class="cloud-flow-icon">{@render cloudIcon("cloud", "")}</span><div><strong>Internet / Utilisateurs</strong><span>Accès externe</span></div></div>
+            <span class="cloud-flow-arrow">HTTPS/TLS →</span>
+            <div class="cloud-flow-node ingress"><span class="cloud-flow-icon">{@render cloudIcon("network", "")}</span><div><strong>Ingress TLS partagé</strong><span>Routage & certificats</span></div></div>
+            <span class="cloud-flow-arrow">Routage →</span>
+            <div class="cloud-flow-node edge"><span class="cloud-flow-icon">{@render cloudIcon("compute", "")}</span><div><strong>Applications & Edge</strong><span>{cloudFlow.edge} composant{cloudFlow.edge === 1 ? "" : "s"}</span></div></div>
+            <span class="cloud-flow-arrow">Privé →</span>
+            <div class="cloud-flow-node data"><span class="cloud-flow-icon">{@render cloudIcon("sql", "")}</span><div><strong>Données & Services</strong><span>{cloudFlow.private} composant{cloudFlow.private === 1 ? "" : "s"}</span></div></div>
+          </div>
+
+          <div class="cloud-region">
+            <div class="cloud-region-head">
+              <div class="row" style="gap:.6rem;align-items:center">
+                <span class="cloud-region-icon">{@render cloudIcon("cloud", "")}</span>
+                <div>
+                  <div class="cloud-boundary-title">MiniCloud · Région · {cloudRegion}</div>
+                  <div class="cloud-boundary-sub">Tenant {graph.tenant} · {graph.summary.projects} projet{graph.summary.projects === 1 ? "" : "s"} · {graph.summary.resources} composant{graph.summary.resources === 1 ? "" : "s"}</div>
+                </div>
+              </div>
+              <span class="cloud-zone-badge">Zone · {cloudRegion}</span>
+            </div>
+
+            <div class="cloud-projects">
+              {#each cloudProjects as project (project.node.id)}
+                <section class={`cloud-vpc ${selectedId === project.node.id || selectedNode?.projectUid === project.node.uid ? "is-active" : ""}`} aria-label={`VPC ${project.node.name}`}>
+                  <header class="cloud-vpc-head">
+                    <div>
+                      <div class="cloud-boundary-title cloud-vpc-title"><span class="cloud-vpc-icon">{@render cloudIcon("cloud", "")}</span>VPC / VNet · {project.node.name}</div>
+                      <div class="cloud-boundary-sub">Projet MiniCloud · {project.publicResources.length + project.privateResources.length} composant{project.publicResources.length + project.privateResources.length === 1 ? "" : "s"} · {project.groupCount} resource group{project.groupCount === 1 ? "" : "s"}</div>
+                    </div>
+                    <button class="cloud-inspect-btn" onclick={() => selectNode(project.node)}>Inspecter</button>
+                  </header>
+
+                  <div class="cloud-subnets">
+                    <div class="cloud-subnet public">
+                      <div class="cloud-subnet-head">
+                        <span class="cloud-subnet-dot"></span>
+                        <div><strong>Sous-réseau public · Edge</strong><span>{project.publicResources.length} composant{project.publicResources.length === 1 ? "" : "s"} exposé{project.publicResources.length === 1 ? "" : "s"}</span></div>
+                      </div>
+                      <div class="cloud-cards">
+                        {#each project.publicResources as node (node.id)}
+                          <button
+                            class={`cloud-card kind-${iconKind(node.provider || "", node.type || "")} tone-${toneFor(node)} ${selectedId === node.id ? "is-selected" : ""} ${neighborIds.has(node.id) ? "is-neighbor" : ""} ${isSearchDim(node.id) ? "is-dim" : ""} ${searchMatches.has(node.id) ? "is-match" : ""}`}
+                            onclick={() => selectNode(node)}
+                            aria-label={`${node.name} — ${node.label || node.subtitle || ""} — ${node.provisioningState || "Pending"}`}
+                          >
+                            <span class="cloud-card-icon">{@render cloudIcon(node.provider || "", node.type || "")}</span>
+                            <span class="cloud-card-body">
+                              <strong class="cloud-card-name">{truncate(node.name, 26)}</strong>
+                              <span class="cloud-card-type">{node.label || node.subtitle || ""}</span>
+                              <span class="cloud-card-meta"><i class="cloud-status-dot"></i>{node.resourceGroup || ""} · {node.plan || "—"} · {node.provisioningState || "Pending"}</span>
+                            </span>
+                          </button>
+                        {/each}
+                        {#if !project.publicResources.length}<div class="cloud-subnet-empty">Aucun composant exposé dans ce projet.</div>{/if}
+                      </div>
+                    </div>
+
+                    <div class="cloud-subnet private">
+                      <div class="cloud-subnet-head">
+                        <span class="cloud-subnet-dot"></span>
+                        <div><strong>Sous-réseau privé · Services</strong><span>{project.privateResources.length} composant{project.privateResources.length === 1 ? "" : "s"} interne{project.privateResources.length === 1 ? "" : "s"}</span></div>
+                      </div>
+                      <div class="cloud-cards">
+                        {#each project.privateResources as node (node.id)}
+                          <button
+                            class={`cloud-card kind-${iconKind(node.provider || "", node.type || "")} tone-${toneFor(node)} ${selectedId === node.id ? "is-selected" : ""} ${neighborIds.has(node.id) ? "is-neighbor" : ""} ${isSearchDim(node.id) ? "is-dim" : ""} ${searchMatches.has(node.id) ? "is-match" : ""}`}
+                            onclick={() => selectNode(node)}
+                            aria-label={`${node.name} — ${node.label || node.subtitle || ""} — ${node.provisioningState || "Pending"}`}
+                          >
+                            <span class="cloud-card-icon">{@render cloudIcon(node.provider || "", node.type || "")}</span>
+                            <span class="cloud-card-body">
+                              <strong class="cloud-card-name">{truncate(node.name, 26)}</strong>
+                              <span class="cloud-card-type">{node.label || node.subtitle || ""}</span>
+                              <span class="cloud-card-meta"><i class="cloud-status-dot"></i>{node.resourceGroup || ""} · {node.plan || "—"} · {node.provisioningState || "Pending"}</span>
+                            </span>
+                          </button>
+                        {/each}
+                        {#if !project.privateResources.length}<div class="cloud-subnet-empty">Aucun service privé dans ce projet.</div>{/if}
+                      </div>
+                    </div>
+                  </div>
+
+                  {#if project.relations.length}
+                    <div class="cloud-relations">
+                      <span class="cloud-relations-label">Dépendances explicites</span>
+                      {#each project.relations as rel (rel.edge.id)}
+                        <button class="cloud-relation-chip" onclick={() => rel.target && selectNode(rel.target)} title={rel.edge.label || ""}>
+                          {truncate(rel.source?.name || "", 16)} → {truncate(rel.target?.name || "", 16)} · {rel.edge.label || rel.edge.kind}
+                        </button>
+                      {/each}
+                    </div>
+                  {/if}
+                </section>
+              {/each}
+              {#if !cloudProjects.length}
+                <div class="cloud-empty">Aucun projet dans le tenant.</div>
+              {/if}
+            </div>
+          </div>
+        </div>
+      {/if}
     </section>
 
     <aside class="panel panel-pad arch-inspector" id="arch-details" aria-live="polite">

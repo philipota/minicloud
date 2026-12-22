@@ -21,6 +21,8 @@ type architectureNode struct {
 	Provider      string            `json:"provider,omitempty"`
 	Type          string            `json:"type,omitempty"`
 	Plan          string            `json:"plan,omitempty"`
+	Location      string            `json:"location,omitempty"`
+	Exposure      string            `json:"exposure,omitempty"`
 	Provisioning  string            `json:"provisioningState,omitempty"`
 	Health        string            `json:"health,omitempty"`
 	Project       string            `json:"project,omitempty"`
@@ -205,10 +207,17 @@ func (s *Server) handleTenantArchitecture(w http.ResponseWriter, r *http.Request
 						typeLabel = rt.Name
 					}
 				}
+				exposure := ""
+				var spec map[string]any
+				if json.Unmarshal(res.Spec, &spec) == nil {
+					if v, ok := spec["exposure"].(string); ok {
+						exposure = v
+					}
+				}
 				nodes = append(nodes, architectureNode{
 					ID: resID, Kind: "resource", UID: res.UID, Name: res.Name, Label: typeLabel,
 					Subtitle: res.Provider + "/" + res.Type, Provider: res.Provider, Type: res.Type,
-					Plan: res.Plan, Provisioning: res.Status.ProvisioningState, Health: res.Status.Health,
+					Plan: res.Plan, Location: res.Location, Exposure: exposure, Provisioning: res.Status.ProvisioningState, Health: res.Status.Health,
 					Project: res.Project, ResourceGroup: res.ResourceGroup, ProjectUID: res.ProjectUID,
 					GroupUID: res.GroupUID, Tags: res.Tags, Outputs: res.Outputs,
 				})

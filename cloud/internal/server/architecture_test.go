@@ -31,7 +31,7 @@ func TestTenantArchitectureGraphRelationshipsAndRBAC(t *testing.T) {
 			t.Fatalf("put %s=%d %v", path, st, body)
 		}
 	}
-	put("/api/v1/tenants/acme/projects/prod/resourceGroups/data/providers/db/postgresql/orders", "small", map[string]any{"storageGb": 10})
+	put("/api/v1/tenants/acme/projects/prod/resourceGroups/data/providers/db/postgresql/orders", "small", map[string]any{"storageGb": 10, "exposure": "private"})
 	put("/api/v1/tenants/acme/projects/prod/resourceGroups/security/providers/security/keyvault/secrets", "standard", map[string]any{"tier": "standard"})
 	put("/api/v1/tenants/acme/projects/prod/resourceGroups/apps/providers/compute/container-app/portal", "small", map[string]any{
 		"image": "nginx:1.29", "vault": "secrets", "secrets": []map[string]any{{"name": "api-token", "env": "API_TOKEN"}},
@@ -45,10 +45,17 @@ func TestTenantArchitectureGraphRelationshipsAndRBAC(t *testing.T) {
 	edges := graph["edges"].([]any)
 	kindsByName := map[string]string{}
 	ids := map[string]bool{}
+	exposures := map[string]string{}
 	for _, raw := range nodes {
 		n := raw.(map[string]any)
 		ids[n["id"].(string)] = true
 		kindsByName[n["name"].(string)] = n["kind"].(string)
+		if v, ok := n["exposure"].(string); ok {
+			exposures[n["name"].(string)] = v
+		}
+	}
+	if exposures["orders"] != "private" {
+		t.Fatalf("resource exposure missing in architecture node: %v", exposures)
 	}
 	if kindsByName["acme"] != "tenant" || kindsByName["prod"] != "project" || kindsByName["apps"] != "resource_group" || kindsByName["orders"] != "resource" {
 		t.Fatalf("unexpected architecture nodes: %v", kindsByName)

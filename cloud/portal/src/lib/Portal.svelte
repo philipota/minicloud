@@ -31,6 +31,7 @@
   let architecture = $state<any>(null);
   let architectureLoading = $state(false);
   let architectureSelectedId = $state("");
+  let architectureMode = $state<"logical" | "cloud">("logical");
   let typeResources = $state<any[]>([]);
   let typeQuery = $state("");
   let selectedTypeKey = $state("");
@@ -329,10 +330,22 @@
     finally { architectureLoading = false; }
   }
 
+  function architecturePath(select = architectureSelectedId, mode = architectureMode) {
+    const params = new URLSearchParams();
+    if (mode === "cloud") params.set("view", "cloud");
+    if (select) params.set("select", select);
+    const query = params.toString();
+    return query ? `/architecture?${query}` : "/architecture";
+  }
+
   function selectArchitectureNode(id: string) {
     architectureSelectedId = id;
-    const path = id ? `/architecture?select=${encodeURIComponent(id)}` : "/architecture";
-    setURL(path, true);
+    setURL(architecturePath(id, architectureMode), true);
+  }
+
+  function setArchitectureMode(mode: "logical" | "cloud") {
+    architectureMode = mode;
+    setURL(architecturePath(architectureSelectedId, mode), true);
   }
 
   function setURL(path: string, replace = false) {
@@ -392,6 +405,7 @@
   function navigate(v: View) {
     if (v === "architecture") {
       architectureSelectedId = "";
+      architectureMode = "logical";
       view = "architecture";
       setURL("/architecture");
       void loadArchitecture();
@@ -457,7 +471,7 @@
       const rest = path.slice("/types/".length).split("/").filter(Boolean).map((p) => decodeURIComponent(p));
       if (rest.length >= 2) return { view: "type" as View, provider: rest[0], kind: rest[1] };
     }
-    if (path === "/architecture") return { view: "architecture" as View, select: params.get("select") || "" };
+    if (path === "/architecture") return { view: "architecture" as View, select: params.get("select") || "", mode: params.get("view") === "cloud" ? "cloud" : "logical" };
     if (path === "/projects") return { view: "shell" as View };
     if (path === "/catalog") return { view: "catalog" as View };
     if (path === "/settings") return { view: "settings" as View };
@@ -471,6 +485,7 @@
     if (loc.view === "architecture") {
       view = "architecture";
       architectureSelectedId = loc.select || "";
+      architectureMode = loc.mode === "cloud" ? "cloud" : "logical";
       await loadArchitecture();
       return;
     }
@@ -861,6 +876,8 @@
           graph={architecture}
           loading={architectureLoading}
           selectedId={architectureSelectedId}
+          mode={architectureMode}
+          onModeChange={setArchitectureMode}
           onSelect={selectArchitectureNode}
           onOpenResource={openResource}
           onOpenType={openType}
