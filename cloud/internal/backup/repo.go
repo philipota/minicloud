@@ -25,12 +25,10 @@ import (
 )
 
 const (
-	RepoFormat         = "minicloud-backup-repo"
-	RepoVersion        = 1
-	DefaultChunkSize   = 1 << 20
-	MaxChunkSize       = 64 << 20
-	ObjectIDSHA256     = "sha256"
-	ObjectIDHMACSHA256 = "hmac-sha256"
+	RepoFormat       = "minicloud-backup-repo"
+	RepoVersion      = 2
+	DefaultChunkSize = 1 << 20
+	MaxChunkSize     = 64 << 20
 )
 
 type RepoConfig struct {
@@ -40,7 +38,6 @@ type RepoConfig struct {
 	ChunkSize int       `json:"chunkSize"`
 	PublicKey string    `json:"publicKey"`
 	Cipher    string    `json:"cipher"`
-	ObjectID  string    `json:"objectId,omitempty"`
 }
 
 type SnapshotFile struct {
@@ -106,7 +103,7 @@ type repo struct {
 func newRepoConfig(chunkSize int, publicKey string, now time.Time) RepoConfig {
 	return RepoConfig{
 		Format: RepoFormat, Version: RepoVersion, CreatedAt: now.UTC(),
-		ChunkSize: chunkSize, PublicKey: publicKey, Cipher: "age-x25519-scrypt-key", ObjectID: ObjectIDHMACSHA256,
+		ChunkSize: chunkSize, PublicKey: publicKey, Cipher: "age-x25519-scrypt-key",
 	}
 }
 
@@ -188,12 +185,6 @@ func openRepo(repoDir, passphraseFile string) (*repo, error) {
 	}
 	if cfg.ChunkSize <= 0 || cfg.ChunkSize > MaxChunkSize {
 		return nil, errors.New("taille de chunk invalide dans la configuration")
-	}
-	if cfg.ObjectID == "" {
-		cfg.ObjectID = ObjectIDSHA256
-	}
-	if cfg.ObjectID != ObjectIDSHA256 && cfg.ObjectID != ObjectIDHMACSHA256 {
-		return nil, fmt.Errorf("mode d'identification des objets non supporté: %s", cfg.ObjectID)
 	}
 	rawKey, err := os.ReadFile(filepath.Join(repoDir, "key.age"))
 	if err != nil {
@@ -322,13 +313,9 @@ func (r *repo) unseal(data []byte) ([]byte, error) {
 }
 
 func (r *repo) objectID(plaintext []byte) string {
-	if r.config.ObjectID == ObjectIDHMACSHA256 {
-		mac := hmac.New(sha256.New, r.objectIDKey[:])
-		_, _ = mac.Write(plaintext)
-		return hex.EncodeToString(mac.Sum(nil))
-	}
-	sum := sha256.Sum256(plaintext)
-	return hex.EncodeToString(sum[:])
+	mac := hmac.New(sha256.New, r.objectIDKey[:])
+	_, _ = mac.Write(plaintext)
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
 func (r *repo) putObject(plaintext []byte) (string, bool, error) {

@@ -76,8 +76,8 @@ externe :
   chemin JSON (échappé en pointeur), le chemin hiérarchique YAML (indentation +
   clés + index de liste) ou la clé dotenv avec son occurrence, ce qui empêche de
   déplacer un champ chiffré vers un autre, y compris entre deux parents
-  homonymes ou deux clés dupliquées. Les fichiers version `1` (anciens chemins
-  plats) restent déchiffrables via leurs anciennes AAD.
+  homonymes ou deux clés dupliquées. Les métadonnées d'une autre version sont
+  refusées.
 - `encrypt`, `decrypt`, `rotate` ; `--in-place` ou `--output`, écriture
   atomique `0600`, format auto-détecté ou explicite.
 - Aucune expiration sur la clé de données ou les valeurs.

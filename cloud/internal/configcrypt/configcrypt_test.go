@@ -228,30 +228,3 @@ func TestYAMLAndDotenvAADPathBindingRejectsSwaps(t *testing.T) {
 		t.Fatal("swapped duplicate dotenv values accepted")
 	}
 }
-
-func TestLegacyV1YAMLStillDecryptsWithOldAADPaths(t *testing.T) {
-	meta := metadata{Format: FormatName, Kind: "yaml", Version: LegacyFormatVer, Cipher: CipherName}
-	encodedKey, err := encryptDataKey(testPassphrase)
-	if err != nil {
-		t.Fatal(err)
-	}
-	meta.Key = encodedKey
-	key, err := decryptDataKey(testPassphrase, meta.Key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer clear(key)
-	header, err := encodeMetaLine(meta)
-	if err != nil {
-		t.Fatal(err)
-	}
-	marker, err := sealField(key, []byte("legacy-value"), "yaml:host:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	input := []byte(header + "\nserver:\n  host: " + marker + "\n")
-	plain, err := Decrypt(input, testPassphrase, "yaml")
-	if err != nil || string(plain) != "server:\n  host: legacy-value\n" {
-		t.Fatalf("legacy decrypt=%q err=%v", plain, err)
-	}
-}

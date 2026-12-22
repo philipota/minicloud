@@ -548,10 +548,8 @@ sudo /opt/minicloud/current/bin/minicloud system backup-repo prune ... --yes
 
 - Le dépôt contient `config.json` (format/version/clé publique), `key.age`
   (identité X25519 dérivée du mot de passe via scrypt, jamais stockée en clair),
-  `objects/<préfixe>/<id>.age` (chunks gzip+age identifiés par
-  HMAC-SHA256 clé-dérivée du contenu clair dans les nouveaux dépôts ; les dépôts
-  existants sans champ `objectId` conservent l'identification SHA-256 pour
-  compatibilité) et `snapshots/<id>.age` (manifeste chiffré).
+  `objects/<préfixe>/<id>.age` (chunks gzip+age identifiés par HMAC-SHA256
+  clé-dérivée du contenu clair) et `snapshots/<id>.age` (manifeste chiffré).
 - Les chunks identiques ne sont stockés qu'une fois ; les snapshots ne
   contiennent ni chemins ni noms de fichiers en clair.
 - `check` déchiffre chaque chunk référencé et vérifie les hash de chunk et de

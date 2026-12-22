@@ -17,15 +17,14 @@ import (
 )
 
 const (
-	MetadataKey     = "_minicloud_config"
-	FormatName      = "minicloud-config"
-	LegacyFormatVer = 1
-	FormatVer       = 2
-	PathBindingV2   = "hierarchical-v1"
-	CipherName      = "aes-256-gcm"
-	markerStart     = "ENC[MC1,"
-	markerEnd       = "]"
-	headerLine      = "# minicloud-config: "
+	MetadataKey = "_minicloud_config"
+	FormatName  = "minicloud-config"
+	FormatVer   = 2
+	PathBinding = "hierarchical-v1"
+	CipherName  = "aes-256-gcm"
+	markerStart = "ENC[MC1,"
+	markerEnd   = "]"
+	headerLine  = "# minicloud-config: "
 )
 
 type metadata struct {
@@ -311,15 +310,12 @@ func metadataEnvelope(passphrase, kind string) (metadata, error) {
 	if err != nil {
 		return metadata{}, err
 	}
-	return metadata{Format: FormatName, Kind: kind, Version: FormatVer, PathBinding: PathBindingV2, Cipher: CipherName, Key: key}, nil
+	return metadata{Format: FormatName, Kind: kind, Version: FormatVer, PathBinding: PathBinding, Cipher: CipherName, Key: key}, nil
 }
 
 func validateMetadata(meta metadata) error {
-	if meta.Format != FormatName || (meta.Version != LegacyFormatVer && meta.Version != FormatVer) || meta.Cipher != CipherName || meta.Key == "" {
+	if meta.Format != FormatName || meta.Version != FormatVer || meta.PathBinding != PathBinding || meta.Cipher != CipherName || meta.Key == "" {
 		return errors.New("métadonnées de configuration invalides")
-	}
-	if meta.Version == FormatVer && meta.PathBinding != PathBindingV2 {
-		return errors.New("liaison de chemin de configuration invalide")
 	}
 	return nil
 }
@@ -524,9 +520,6 @@ func decryptDotenv(data []byte, passphrase string) ([]byte, error) {
 		index := counts[match[2]]
 		counts[match[2]] = index + 1
 		pathValue := fmt.Sprintf("dotenv:%s#%d", match[2], index)
-		if meta.Version == LegacyFormatVer {
-			pathValue = "dotenv:" + match[2]
-		}
 		plain, err := openField(key, match[3], pathValue)
 		if err != nil {
 			return nil, err
@@ -662,11 +655,7 @@ func decryptYAML(data []byte, passphrase string) ([]byte, error) {
 			if !isMarker(match[3]) {
 				return nil, fmt.Errorf("valeur non chiffrée pour %s", match[2])
 			}
-			aadPath := "yaml:" + pathValue
-			if meta.Version == LegacyFormatVer {
-				aadPath = "yaml:" + strings.TrimSpace(match[1])
-			}
-			plain, err := openField(key, match[3], aadPath)
+			plain, err := openField(key, match[3], "yaml:"+pathValue)
 			if err != nil {
 				return nil, err
 			}
@@ -678,11 +667,7 @@ func decryptYAML(data []byte, passphrase string) ([]byte, error) {
 			if !isMarker(match[2]) {
 				return nil, errors.New("valeur YAML non chiffrée")
 			}
-			aadPath := "yaml:" + pathValue
-			if meta.Version == LegacyFormatVer {
-				aadPath = "yaml:list:" + strings.TrimSpace(match[1])
-			}
-			plain, err := openField(key, match[2], aadPath)
+			plain, err := openField(key, match[2], "yaml:"+pathValue)
 			if err != nil {
 				return nil, err
 			}
