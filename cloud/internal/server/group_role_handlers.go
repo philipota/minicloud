@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/philipota/arp-homelab/cloud/internal/domain"
 	"github.com/philipota/arp-homelab/cloud/internal/rbac"
@@ -83,11 +84,27 @@ func (s *Server) handlePrincipalGroupsList(w http.ResponseWriter, r *http.Reques
 	type groupView struct {
 		domain.Principal
 		Members []domain.Principal `json:"members"`
+		Source  string             `json:"source"`
+	}
+	claimGroups := map[string]bool{}
+	if principals, err := s.deps.Store.ListPrincipals(r.Context(), ten.UID); err == nil {
+		for _, principal := range principals {
+			if principal.Kind == "group" {
+				continue
+			}
+			for _, name := range principal.Groups {
+				claimGroups[strings.TrimSpace(name)] = true
+			}
+		}
 	}
 	out := make([]groupView, 0, len(groups))
 	for _, g := range groups {
 		members, _ := s.deps.Store.ListGroupMembers(r.Context(), g.UID)
-		out = append(out, groupView{Principal: g, Members: members})
+		source := "local"
+		if claimGroups[g.Name] {
+			source = "mixed"
+		}
+		out = append(out, groupView{Principal: g, Members: members, Source: source})
 	}
 	writeJSON(w, 200, map[string]any{"items": out})
 }
@@ -105,7 +122,12 @@ func (s *Server) handlePrincipalGroupCreate(w http.ResponseWriter, r *http.Reque
 	var req struct {
 		Name string `json:"name"`
 	}
-	if err := decodeJSON(r, &req); err != nil || !domain.ValidName(req.Name) {
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, 422, "validation_error", "nom invalide", nil)
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	if !domain.ValidGroupName(req.Name) {
 		writeErr(w, 422, "validation_error", "nom invalide", nil)
 		return
 	}
@@ -201,6 +223,9 @@ func (s *Server) handleGroupMemberAdd(w http.ResponseWriter, r *http.Request) {
 	if err := s.deps.Store.AddGroupMember(r.Context(), g.UID, member.UID); errors.Is(err, store.ErrConflict) {
 		writeErr(w, 409, "conflict", "membre déjà présent", nil)
 		return
+	} else if errors.Is(err, store.ErrCycle) {
+		writeErr(w, 422, "validation_error", "cycle de groupes interdit", nil)
+		return
 	} else if err != nil {
 		writeErr(w, 422, "validation_error", err.Error(), nil)
 		return
@@ -231,5 +256,6 @@ func (s *Server) handleGroupMemberRemove(w http.ResponseWriter, r *http.Request)
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
+	s.record(r, p, ten.UID, "", "groups.member.remove", g.UID, "group", "Succeeded", map[string]any{"principalUid": r.PathValue("principalUid")})
 	writeJSON(w, 204, nil)
 }

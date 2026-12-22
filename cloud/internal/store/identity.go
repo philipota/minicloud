@@ -657,3 +657,23 @@ func (s *Store) FindLocalUserByIdentifier(ctx context.Context, tenantUID, identi
 		`SELECT `+principalCols+` FROM principals WHERE tenant_uid=? AND kind='user' AND disabled=0 AND (lower(email)=? OR lower(subject)=? OR lower(name)=?) ORDER BY created_at LIMIT 1`,
 		tenantUID, ref, ref, ref))
 }
+
+func (s *Store) ListManagedIdentities(ctx context.Context, tenantUID string) ([]domain.ManagedIdentity, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT principal_uid,tenant_uid,resource_uid,client_id,created_at FROM managed_identities WHERE tenant_uid=? ORDER BY created_at`, tenantUID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.ManagedIdentity{}
+	for rows.Next() {
+		var mi domain.ManagedIdentity
+		var created string
+		if err := rows.Scan(&mi.PrincipalUID, &mi.TenantUID, &mi.ResourceUID, &mi.ClientID, &created); err != nil {
+			return nil, err
+		}
+		mi.Type = "SystemAssigned"
+		mi.CreatedAt = parseTS(created)
+		out = append(out, mi)
+	}
+	return out, rows.Err()
+}

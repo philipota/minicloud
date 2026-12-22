@@ -486,6 +486,43 @@ func (s *Server) handleRoleAssignCreate(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, 422, "validation_error", "role ou scope invalide", nil)
 		return
 	}
+	target, err := s.deps.Store.GetPrincipal(r.Context(), req.PrincipalUID)
+	if err != nil || target.TenantUID != ten.UID {
+		writeErr(w, 422, "validation_error", "principal invalide", nil)
+		return
+	}
+	switch domain.ScopeType(req.ScopeType) {
+	case domain.ScopeTenant:
+		if req.ScopeUID != ten.UID {
+			writeErr(w, 422, "validation_error", "scope tenant invalide", nil)
+			return
+		}
+	case domain.ScopeProject:
+		if _, err := s.deps.Store.GetProject(r.Context(), ten.UID, req.ScopeUID); err != nil {
+			writeErr(w, 422, "validation_error", "scope projet invalide", nil)
+			return
+		}
+	case domain.ScopeResourceGroup:
+		found := false
+		if projects, err := s.deps.Store.ListProjects(r.Context(), ten.UID); err == nil {
+			for _, project := range projects {
+				if _, err := s.deps.Store.GetResourceGroup(r.Context(), project.UID, req.ScopeUID); err == nil {
+					found = true
+					break
+				}
+			}
+		}
+		if !found {
+			writeErr(w, 422, "validation_error", "scope groupe de ressources invalide", nil)
+			return
+		}
+	case domain.ScopeResource:
+		res, err := s.deps.Store.GetResource(r.Context(), req.ScopeUID)
+		if err != nil || res.TenantUID != ten.UID {
+			writeErr(w, 422, "validation_error", "scope ressource invalide", nil)
+			return
+		}
+	}
 	uid, _ := domain.NewUID()
 	a := domain.RoleAssignment{UID: uid, PrincipalUID: req.PrincipalUID, Role: req.Role, ScopeType: req.ScopeType, ScopeUID: req.ScopeUID, TenantUID: ten.UID}
 	if err := s.deps.Store.CreateRoleAssignment(r.Context(), a); errors.Is(err, store.ErrConflict) {
