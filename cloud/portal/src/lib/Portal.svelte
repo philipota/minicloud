@@ -3,7 +3,7 @@
   import { pushState, replaceState } from "$app/navigation";
   import Architecture from "./Architecture.svelte";
 
-  type View = "overview" | "architecture" | "resources" | "type" | "resource" | "shell" | "catalog" | "settings" | "identity" | "activity";
+  type View = "overview" | "architecture" | "resources" | "type" | "resource" | "shell" | "catalog" | "platform" | "settings" | "identity" | "activity";
   let bearer = $state("");
   let csrf = $state("");
   let loginNote = $state("");
@@ -17,6 +17,10 @@
   let view = $state<View>("overview");
   let me = $state<any>(null);
   let tenant = $state<any>(null);
+  let subscriptions = $state<any[]>([]);
+  let subscription = $state<any>(null);
+  let platformServices = $state<any[]>([]);
+  let newSubscription = $state("");
   let projects = $state<any[]>([]);
   let project = $state("");
   let groups = $state<any[]>([]);
@@ -123,6 +127,7 @@
       case "resource": return "Détail du composant";
       case "shell": return "Projets & groupes";
       case "catalog": return "Marketplace";
+      case "platform": return "Services MiniCloud";
       case "settings": return "Réglages de la plateforme";
       case "identity": return "Identité & accès";
       case "activity": return "Activité & opérations";
@@ -214,7 +219,16 @@
       const tenants = await api("/api/v1/tenants");
       tenant = (tenants.items || []).find((t: any) => t.uid === me.tenantUid) || tenants.items?.[0] || null;
       if (!tenant) throw new Error("Aucun tenant disponible");
-      projects = (await api(`/api/v1/tenants/${tenant.name}/projects`)).items || [];
+      subscriptions = (await api(`/api/v1/tenants/${tenant.name}/subscriptions`)).items || [];
+      if (!subscription || !subscriptions.some((sub: any) => sub.uid === subscription.uid)) {
+        subscription = subscriptions.find((sub: any) => sub.name === "default") || subscriptions[0] || null;
+      }
+      platformServices = (await api("/api/v1/platform/services")).items || [];
+      if (subscription) {
+        projects = (await api(`/api/v1/tenants/${tenant.name}/subscriptions/${encodeURIComponent(subscription.uid)}/projects`)).items || [];
+      } else {
+        projects = [];
+      }
       catalog = (await api("/api/v1/catalog")).items || [];
       if (catalog.length && !catalog.some((rt: any) => rt.provider === resForm.provider && rt.kind === resForm.type)) {
         resForm.provider = catalog[0].provider;
@@ -264,7 +278,10 @@
   async function loadTenantResources() {
     if (!tenant) { tenantResources = []; resourceResults = []; return; }
     try {
-      const out = await api(`/api/v1/tenants/${tenant.name}/resources`);
+      const params = new URLSearchParams();
+      if (subscription) params.set("subscription", subscription.uid);
+      const qs = params.toString();
+      const out = await api(`/api/v1/tenants/${tenant.name}/resources${qs ? "?" + qs : ""}`);
       tenantResources = out.items || [];
       if (!resourceQuery.trim()) resourceResults = tenantResources;
     } catch (e: any) { error = e.message || String(e); }
@@ -282,7 +299,9 @@
     const seq = ++resourceSeq;
     resourcesLoading = true;
     try {
-      const out = await api(`/api/v1/tenants/${tenant.name}/resources?q=${encodeURIComponent(trimmed)}`);
+      const params = new URLSearchParams({ q: trimmed });
+      if (subscription) params.set("subscription", subscription.uid);
+      const out = await api(`/api/v1/tenants/${tenant.name}/resources?${params.toString()}`);
       if (seq === resourceSeq) resourceResults = out.items || [];
     } catch (e: any) {
       if (seq === resourceSeq) error = e.message || String(e);
@@ -298,6 +317,7 @@
     try {
       const params = new URLSearchParams({ type: selectedTypeKey });
       if (typeQuery.trim()) params.set("q", typeQuery.trim());
+      if (subscription) params.set("subscription", subscription.uid);
       const out = await api(`/api/v1/tenants/${tenant.name}/resources?${params.toString()}`);
       if (seq === typeSeq) typeResources = out.items || [];
     } catch (e: any) {
@@ -337,7 +357,10 @@
     if (!tenant) { architecture = null; return; }
     architectureLoading = true;
     try {
-      architecture = await api(`/api/v1/tenants/${tenant.name}/architecture`);
+      const params = new URLSearchParams();
+      if (subscription) params.set("subscription", subscription.uid);
+      const qs = params.toString();
+      architecture = await api(`/api/v1/tenants/${tenant.name}/architecture${qs ? "?" + qs : ""}`);
     } catch (e: any) { error = e.message || String(e); architecture = null; }
     finally { architectureLoading = false; }
   }
@@ -428,7 +451,8 @@
     if (v === "shell") { openShell(); return; }
     if (v === "resource") return;
     view = v;
-    const paths: Record<string, string> = { overview: "/", shell: "/projects", catalog: "/catalog", settings: "/settings", identity: "/identity", activity: "/activity" };
+    if (v === "platform") { void refreshPlatformServices(); }
+    const paths: Record<string, string> = { overview: "/", shell: "/projects", catalog: "/catalog", platform: "/platform", settings: "/settings", identity: "/identity", activity: "/activity" };
     setURL(paths[v] || "/");
   }
 
@@ -487,6 +511,7 @@
     if (path === "/architecture") return { view: "architecture" as View, select: params.get("select") || "", mode: params.get("view") === "cloud" ? "cloud" : "logical" };
     if (path === "/projects") return { view: "shell" as View };
     if (path === "/catalog") return { view: "catalog" as View };
+    if (path === "/platform") return { view: "platform" as View };
     if (path === "/settings") return { view: "settings" as View };
     if (path === "/identity") return { view: "identity" as View };
     if (path === "/activity") return { view: "activity" as View };
@@ -538,14 +563,53 @@
     if (view === "resource" && selectedResourceUid) await loadResourceDetail(selectedResourceUid);
   }
 
-  async function createProject() {
-    if (!newProject.trim()) return; busy = true; error = "";
+  async function refreshPlatformServices() {
+    try { platformServices = (await api("/api/v1/platform/services")).items || []; }
+    catch (e: any) { error = e.message || String(e); }
+  }
+
+  async function switchSubscription(uid: string) {
+    const next = subscriptions.find((sub: any) => sub.uid === uid);
+    if (!next || subscription?.uid === uid) return;
+    subscription = next;
+    project = ""; group = ""; resourceQuery = ""; globalQuery = "";
+    view = "overview";
+    setURL("/");
+    await refreshAll();
+  }
+
+  async function createSubscription() {
+    if (!newSubscription.trim()) return;
+    busy = true; error = ""; notice = "";
     try {
-      await api(`/api/v1/tenants/${tenant.name}/projects`, { method: "POST", body: JSON.stringify({ name: newProject.trim() }) });
+      const created = await api(`/api/v1/tenants/${tenant.name}/subscriptions`, { method: "POST", body: JSON.stringify({ name: newSubscription.trim() }) });
+      newSubscription = "";
+      subscriptions = (await api(`/api/v1/tenants/${tenant.name}/subscriptions`)).items || [];
+      await switchSubscription(created.uid);
+      notice = `Souscription ${created.name} créée`;
+    } catch (e: any) { error = e.message; } finally { busy = false; }
+  }
+
+  async function deleteSubscription(sub: any) {
+    if (!confirm(`Supprimer la souscription ${sub.name} ?`)) return;
+    busy = true; error = ""; notice = "";
+    try {
+      await api(`/api/v1/tenants/${tenant.name}/subscriptions/${encodeURIComponent(sub.uid)}`, { method: "DELETE" });
+      subscriptions = (await api(`/api/v1/tenants/${tenant.name}/subscriptions`)).items || [];
+      if (subscription?.uid === sub.uid) subscription = subscriptions.find((s: any) => s.name === "default") || subscriptions[0] || null;
+      notice = `Souscription ${sub.name} supprimée`;
+      await refreshAll();
+    } catch (e: any) { error = e.message; } finally { busy = false; }
+  }
+
+  async function createProject() {
+    if (!newProject.trim() || !subscription) return; busy = true; error = "";
+    try {
+      await api(`/api/v1/tenants/${tenant.name}/subscriptions/${encodeURIComponent(subscription.uid)}/projects`, { method: "POST", body: JSON.stringify({ name: newProject.trim() }) });
       newProject = "";
-      projects = (await api(`/api/v1/tenants/${tenant.name}/projects`)).items || [];
+      projects = (await api(`/api/v1/tenants/${tenant.name}/subscriptions/${encodeURIComponent(subscription.uid)}/projects`)).items || [];
       project = projects[projects.length - 1]?.name || project;
-      await Promise.all([loadProject(), loadAllGroups()]);
+      await Promise.all([loadProject(), loadAllGroups(), loadTenantResources()]);
     } catch (e: any) { error = e.message; } finally { busy = false; }
   }
 
@@ -553,7 +617,7 @@
     if (!confirm(`Supprimer le projet ${name} ?`)) return; busy = true; error = "";
     try {
       await api(`/api/v1/tenants/${tenant.name}/projects/${name}`, { method: "DELETE" });
-      projects = (await api(`/api/v1/tenants/${tenant.name}/projects`)).items || [];
+      projects = subscription ? (await api(`/api/v1/tenants/${tenant.name}/subscriptions/${encodeURIComponent(subscription.uid)}/projects`)).items || [] : [];
       if (project === name) project = projects[0]?.name || "";
       await Promise.all([loadProject(), loadAllGroups(), loadTenantResources()]);
       if (!resourceQuery.trim()) resourceResults = tenantResources;
@@ -823,13 +887,15 @@
         <button class={view === "architecture" ? "active" : ""} aria-current={view === "architecture" ? "page" : undefined} onclick={() => navigate("architecture")}>Architecture</button>
         <button class={view === "shell" ? "active" : ""} aria-current={view === "shell" ? "page" : undefined} onclick={() => navigate("shell")}>Projets & groupes</button>
         <button class={view === "catalog" ? "active" : ""} aria-current={view === "catalog" ? "page" : undefined} onclick={() => navigate("catalog")}>Marketplace</button>
+        <button class={view === "platform" ? "active" : ""} aria-current={view === "platform" ? "page" : undefined} onclick={() => navigate("platform")}>Services MiniCloud</button>
         <button class={view === "settings" ? "active" : ""} aria-current={view === "settings" ? "page" : undefined} onclick={() => navigate("settings")}>Réglages</button>
         <button class={view === "identity" ? "active" : ""} aria-current={view === "identity" ? "page" : undefined} onclick={() => navigate("identity")}>Identité & accès</button>
         <button class={view === "activity" ? "active" : ""} aria-current={view === "activity" ? "page" : undefined} onclick={() => navigate("activity")}>Activité</button>
       </nav>
       <div class="panel small" style="margin-top:auto">
         <div class="mono" style="overflow-wrap:anywhere">{me?.name || me?.email || me?.uid || "administrateur"}</div>
-        <div class="muted">{tenant?.name || "…"} · owner</div>
+        <div class="muted small">Tenant · {tenant?.name || "…"}</div>
+        <div class="muted small">Souscription · {subscription?.name || "…"}</div>
         <button class="btn btn-sm" style="margin-top:.6rem" onclick={() => logout()}>Déconnexion</button>
       </div>
     </aside>
@@ -849,6 +915,21 @@
           <button class="btn" onclick={() => refreshAll()} disabled={busy || loading}>Rafraîchir</button>
         </div>
       </div>
+      <div class="scope-bar" aria-label="Périmètre courant">
+        <div class="scope-crumb">
+          <span class="eyebrow">Tenant</span>
+          <strong>{tenant?.name || "—"}</strong>
+        </div>
+        <span class="scope-sep" aria-hidden="true">›</span>
+        <div class="scope-crumb scope-sub">
+          <label class="eyebrow" for="subscription-select">Souscription</label>
+          <select id="subscription-select" class="scope-select" value={subscription?.uid || ""} onchange={(e) => switchSubscription((e.currentTarget as HTMLSelectElement).value)}>
+            {#each subscriptions as sub}<option value={sub.uid}>{sub.name} · {sub.uid}</option>{/each}
+          </select>
+        </div>
+        <span class="muted small scope-meta">{projects.length} projet{projects.length === 1 ? "" : "s"} · {tenantResources.length} ressource{tenantResources.length === 1 ? "" : "s"} dans cette souscription</span>
+        <button class="btn btn-sm" onclick={() => navigate("platform")}>Services communs MiniCloud</button>
+      </div>
       {#if error}<div class="alert alert-error" role="alert" style="margin-bottom:1rem">{error}</div>{/if}
       {#if notice}<div class="alert alert-ok" role="status" style="margin-bottom:1rem">{notice}</div>{/if}
       {#if identityNotice}
@@ -860,14 +941,24 @@
 
       {#if view === "overview"}
         <div class="grid cols-3">
-          <div class="panel"><div class="eyebrow">Tenant</div><div class="stat">{tenant?.name || "—"}</div><div class="muted small">Projets, ressources et quotas centralisés</div></div>
-          <div class="panel"><div class="eyebrow">Projets</div><div class="stat">{projects.length}</div><div class="muted small">Groupes: {allGroups.length} · Ressources: {tenantResources.length}</div></div>
-          <div class="panel"><div class="eyebrow">Catalogue</div><div class="stat">{catalog.length}</div><div class="muted small">Services provisionnables via API, portail et OpenTofu</div></div>
+          <div class="panel">
+            <div class="eyebrow">Tenant</div><div class="stat">{tenant?.name || "—"}</div>
+            <div class="muted small">Annuaire et frontière d'identité · {subscriptions.length} souscription{subscriptions.length === 1 ? "" : "s"}</div>
+          </div>
+          <div class="panel">
+            <div class="eyebrow">Souscription active</div><div class="stat">{subscription?.name || "—"}</div>
+            <div class="muted small">{projects.length} projet{projects.length === 1 ? "" : "s"} · {allGroups.length} groupe{allGroups.length === 1 ? "" : "s"} · {tenantResources.length} ressource{tenantResources.length === 1 ? "" : "s"}</div>
+          </div>
+          <div class="panel">
+            <div class="eyebrow">Plateforme commune</div><div class="stat">{platformServices.length}</div>
+            <div class="muted small">Services MiniCloud partagés, hors souscription</div>
+            <button class="btn btn-sm" style="margin-top:.55rem" onclick={() => navigate("platform")}>Voir les services communs</button>
+          </div>
         </div>
         <div class="grid cols-2" style="margin-top:1rem">
           <section class="panel panel-pad">
-            <div class="section-head"><h2>Ressources récentes</h2><button class="btn btn-sm" onclick={() => openResourceList("")}>Tout voir</button></div>
-            {#if !tenantResources.length}<div class="empty">Aucune ressource dans le tenant.</div>{:else}
+            <div class="section-head"><h2>Ressources de la souscription</h2><button class="btn btn-sm" onclick={() => openResourceList("")}>Tout voir</button></div>
+            {#if !tenantResources.length}<div class="empty">Aucune ressource dans cette souscription.</div>{:else}
               <div class="table-wrap"><table class="table"><thead><tr><th>Nom</th><th>Type</th><th>État</th></tr></thead><tbody>
                 {#each tenantResources.slice(0, 6) as r}
                   <tr>
@@ -922,7 +1013,7 @@
             <button class="btn btn-primary" onclick={() => prepareCreate()}>Créer une ressource</button>
           </div>
           <p class="muted small" style="margin:.65rem 0 0" aria-live="polite">
-            {#if resourcesLoading}Chargement des ressources…{:else}{resourceResults.length} ressource{resourceResults.length === 1 ? "" : "s"}{resourceQuery.trim() ? ` pour « ${resourceQuery.trim()} »` : " dans le tenant"} · {typeIndex.length} type{typeIndex.length === 1 ? "" : "s"} de composant{/if}
+            {#if resourcesLoading}Chargement des ressources…{:else}{resourceResults.length} ressource{resourceResults.length === 1 ? "" : "s"}{resourceQuery.trim() ? ` pour « ${resourceQuery.trim()} »` : ` dans la souscription ${subscription?.name || ""}`} · {typeIndex.length} type{typeIndex.length === 1 ? "" : "s"} de composant{/if}
           </p>
         </section>
 
@@ -1112,6 +1203,7 @@
                   <dt>Nom</dt><dd>{activeResource.name}</dd>
                   <dt>UUID</dt><dd class="mono">{activeResource.uid}</dd>
                   <dt>ID canonique</dt><dd class="mono">{activeResource.id}</dd>
+                  <dt>Souscription</dt><dd>{activeResource.subscription || subscription?.name || "—"}</dd>
                   <dt>Projet</dt><dd><button class="link-btn" onclick={() => openShell(activeResource.project, activeResource.resourceGroup)}>{activeResource.project}</button></dd>
                   <dt>Resource group</dt><dd><button class="link-btn" onclick={() => openShell(activeResource.project, activeResource.resourceGroup)}>{activeResource.resourceGroup}</button></dd>
                   <dt>Localisation</dt><dd>{activeResource.location || "—"}</dd>
@@ -1273,12 +1365,38 @@
       {/if}
 
       {#if view === "shell"}
+        <section class="panel panel-pad" style="margin-bottom:1rem">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow">Tenant · {tenant?.name || "—"}</p>
+              <h2>Souscriptions</h2>
+              <p class="muted small" style="margin:0">Une souscription est la frontière de vos projets et ressources. Les services communs MiniCloud restent hors souscription.</p>
+            </div>
+            <div class="row">
+              <input class="input" style="max-width:220px" placeholder="nouvelle-souscription" bind:value={newSubscription} />
+              <button class="btn btn-primary btn-sm" onclick={createSubscription} disabled={busy || !newSubscription.trim()}>Créer</button>
+            </div>
+          </div>
+          <div class="subscription-grid">
+            {#each subscriptions as sub}
+              <div class={`subscription-card ${subscription?.uid === sub.uid ? "active" : ""}`}>
+                <button class="link-btn" onclick={() => switchSubscription(sub.uid)}><strong>{sub.name}</strong></button>
+                <div class="mono small muted">{sub.uid}</div>
+                <div class="row">
+                  {#if subscription?.uid === sub.uid}<span class="tag ok">Souscription active</span>{/if}
+                  <span class="tag">{sub.plan || "standard"}</span>
+                  {#if sub.name !== "default"}<button class="btn btn-danger btn-sm" onclick={() => deleteSubscription(sub)}>Supprimer</button>{/if}
+                </div>
+              </div>
+            {/each}
+          </div>
+        </section>
         <div class="grid cols-2">
           <section class="panel panel-pad">
-            <h2>Projets</h2>
+            <h2>Projets · {subscription?.name || "—"}</h2>
             <div class="row" style="margin-bottom:.75rem">
               <input class="input" style="max-width:220px" placeholder="nouveau-projet" bind:value={newProject} />
-              <button class="btn btn-primary btn-sm" onclick={createProject} disabled={busy || !newProject}>Créer</button>
+              <button class="btn btn-primary btn-sm" onclick={createProject} disabled={busy || !newProject || !subscription}>Créer</button>
             </div>
             {#if !projects.length}<div class="empty">Aucun projet.</div>{:else}
               <div class="table-wrap"><table class="table"><tbody>
@@ -1332,6 +1450,16 @@
       {/if}
 
       {#if view === "catalog"}
+        <section class="panel panel-pad" style="margin-bottom:1rem;background:var(--panel2)">
+          <div class="row" style="justify-content:space-between;align-items:flex-start">
+            <div>
+              <p class="eyebrow">Souscription · {subscription?.name || "—"}</p>
+              <h2>Services provisionnables dans votre souscription</h2>
+              <p class="muted small" style="margin:0">Ces services créent des ressources dans les projets de cette souscription. Les services communs MiniCloud (identité, ingress TLS, KeyVault/DNS/Notify partagés, control plane) sont gérés par la plateforme et restent hors souscription.</p>
+            </div>
+            <button class="btn btn-sm" onclick={() => navigate("platform")}>Voir les services communs</button>
+          </div>
+        </section>
         <div class="grid cols-2">
           {#each catalog as rt}
             <article class="panel panel-pad">
@@ -1352,6 +1480,50 @@
             </article>
           {/each}
         </div>
+      {/if}
+
+      {#if view === "platform"}
+        <nav class="crumbs" aria-label="Fil d'Ariane">
+          <button class="crumb" onclick={() => navigate("overview")}>Accueil</button><span aria-hidden="true">/</span><span>Services MiniCloud</span>
+        </nav>
+        <section class="panel panel-pad">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow">Hors souscription</p>
+              <h2>Services communs MiniCloud</h2>
+              <p class="muted small" style="margin:0">Ces services sont fournis et exploités par la plateforme MiniCloud, partagés entre les souscriptions et toujours actifs. Ils ne consomment pas de quota de souscription.</p>
+            </div>
+            <span class="tag ok">{platformServices.length} services partagés</span>
+          </div>
+          <div class="grid cols-2">
+            {#each platformServices as svc}
+              <article class="panel panel-pad platform-card">
+                <div class="row" style="justify-content:space-between"><span class="eyebrow">{svc.category}</span><span class="tag ok">Commun · partagé</span></div>
+                <h2>{svc.name}</h2>
+                <p class="muted small" style="margin:.15rem 0 .5rem">{svc.description}</p>
+                <div class="row" style="margin-bottom:.5rem">
+                  {#each svc.capabilities || [] as cap}<span class="tag">{cap}</span>{/each}
+                </div>
+                {#if svc.endpoints?.length}
+                  <div class="row">{#each svc.endpoints as ep}<code class="platform-endpoint">{ep}</code>{/each}</div>
+                {/if}
+              </article>
+            {/each}
+          </div>
+        </section>
+        <section class="panel panel-pad" style="margin-top:1rem">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow">Souscription · {subscription?.name || "—"}</p>
+              <h2>Services de votre souscription</h2>
+              <p class="muted small" style="margin:0">Ces services du catalogue MiniCloud créent des ressources dans vos projets et consomment les quotas de la souscription active.</p>
+            </div>
+            <button class="btn btn-primary btn-sm" onclick={() => navigate("catalog")}>Ouvrir le Marketplace</button>
+          </div>
+          <div class="row">
+            {#each catalog as rt}<button class="btn btn-sm" onclick={() => openType(rt.provider, rt.kind)}>{rt.name} <span class="muted">· v{rt.serviceVersion || "2026.1"}</span></button>{/each}
+          </div>
+        </section>
       {/if}
 
       {#if view === "settings"}

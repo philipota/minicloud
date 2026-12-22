@@ -218,6 +218,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PUT /api/v1/settings/{section}", s.auth(s.handleSettingsPut))
 	s.mux.HandleFunc("POST /api/v1/settings/{section}/plan", s.auth(s.handleSettingsPlan))
 	s.mux.HandleFunc("GET /api/v1/tenants", s.auth(s.handleTenantsList))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/subscriptions", s.auth(s.handleSubscriptionsList))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/subscriptions", s.auth(s.handleSubscriptionCreate))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/subscriptions/{subscription}", s.auth(s.handleSubscriptionGet))
+	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/subscriptions/{subscription}", s.auth(s.handleSubscriptionDelete))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/subscriptions/{subscription}/projects", s.auth(s.handleSubscriptionProjectsList))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/subscriptions/{subscription}/projects", s.auth(s.handleSubscriptionProjectCreate))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects", s.auth(s.handleProjectsList))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/projects", s.auth(s.handleProjectCreate))
 	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/projects/{project}", s.auth(s.handleProjectDelete))
@@ -226,6 +232,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}", s.auth(s.handleGroupDelete))
 	s.mux.HandleFunc("GET /api/v1/catalog", s.auth(s.handleCatalog))
 	s.mux.HandleFunc("GET /api/v1/services", s.auth(s.handleServices))
+	s.mux.HandleFunc("GET /api/v1/platform/services", s.auth(s.handlePlatformServices))
 	s.mux.HandleFunc("GET /api/v1/providers/{provider}/types/{type}", s.auth(s.handleCatalogType))
 	s.mux.HandleFunc("GET /api/v1/roles", s.auth(s.handleRoles))
 	s.mux.HandleFunc("POST /api/v1/roles", s.auth(s.handleRoleCreate))
@@ -274,7 +281,7 @@ func (s *Server) routes() {
 }
 func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
 	paths := map[string]any{}
-	for _, x := range []string{"/healthz", "/api/v1/auth/token", "/api/v1/setup", "/api/v1/me", "/api/v1/settings", "/api/v1/settings/{section}", "/api/v1/tenants", "/api/v1/tenants/{tenant}/projects", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups", "/api/v1/catalog", "/api/v1/roles", "/api/v1/operations/{id}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks/{name}", "/api/v1/tenants/{tenant}/resources", "/api/v1/tenants/{tenant}/resources/{uid}", "/api/v1/tenants/{tenant}/resources/{uid}/activity", "/api/v1/tenants/{tenant}/architecture", "/api/v1/services", "/api/v1/notify/{uid}/messages"} {
+	for _, x := range []string{"/healthz", "/api/v1/auth/token", "/api/v1/setup", "/api/v1/me", "/api/v1/settings", "/api/v1/settings/{section}", "/api/v1/tenants", "/api/v1/tenants/{tenant}/projects", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups", "/api/v1/catalog", "/api/v1/roles", "/api/v1/operations/{id}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks/{name}", "/api/v1/tenants/{tenant}/resources", "/api/v1/tenants/{tenant}/resources/{uid}", "/api/v1/tenants/{tenant}/resources/{uid}/activity", "/api/v1/tenants/{tenant}/architecture", "/api/v1/services", "/api/v1/platform/services", "/api/v1/notify/{uid}/messages", "/api/v1/tenants/{tenant}/subscriptions", "/api/v1/tenants/{tenant}/subscriptions/{subscription}", "/api/v1/tenants/{tenant}/subscriptions/{subscription}/projects"} {
 		paths[x] = map[string]any{"get": map[string]any{"responses": map[string]any{"200": map[string]any{"description": "ok"}}}}
 	}
 	writeJSON(w, 200, map[string]any{"openapi": "3.1.0", "info": map[string]any{"title": "Mini Cloud API", "version": "0.1.0"}, "paths": paths})

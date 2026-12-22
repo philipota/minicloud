@@ -348,3 +348,18 @@ html, body { max-width: 100%; }
 .ep-pill.private { background: #1b2b57; color: #c7d7ff; border: 1px solid #3b5b9e; }
 .tone-public-text { color: #86efac; }
 .tone-private-text { color: #a5b4fc; }
+
+/* Tenant / Subscription scope and common MiniCloud services */
+.scope-bar { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; padding: .65rem .85rem; margin-bottom: 1rem; border: 1px solid var(--line); border-radius: 12px; background: linear-gradient(135deg, #0e1d36 0%, #102a3d 100%); }
+.scope-crumb { display: flex; flex-direction: column; gap: .1rem; min-width: 0; }
+.scope-crumb .eyebrow { margin: 0; }
+.scope-sub { flex-direction: row; align-items: center; gap: .5rem; }
+.scope-select { background: var(--field); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: .35rem .55rem; min-width: 180px; max-width: 320px; }
+.scope-sep { color: var(--muted); font-size: 1.2rem; }
+.scope-meta { margin-left: auto; }
+.subscription-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .65rem; margin-top: .75rem; }
+.subscription-card { border: 1px solid var(--line); border-radius: 11px; padding: .65rem .75rem; background: var(--panel2); display: grid; gap: .3rem; }
+.subscription-card.active { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.platform-card { background: linear-gradient(160deg, #10233f 0%, #0f1a2e 100%); }
+.platform-endpoint { display: inline-block; background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: .15rem .4rem; font-size: .72rem; color: var(--accent); }
+@media (max-width: 860px) { .scope-bar { align-items: flex-start; } .scope-meta { margin-left: 0; width: 100%; } .scope-select { min-width: 0; width: 100%; max-width: none; } .scope-sub { flex: 1; min-width: 200px; } .scope-sub .scope-select { flex: 1; } }

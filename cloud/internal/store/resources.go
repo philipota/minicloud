@@ -11,14 +11,14 @@ import (
 	"github.com/philipota/arp-homelab/cloud/internal/domain"
 )
 
-const resourceColumns = `uid,id,name,provider,type,api_version,tenant_uid,project_uid,group_uid,tenant_name,project_name,group_name,location,plan,tags,spec,generation,status,outputs,secret_refs,etag,created_at,updated_at`
+const resourceColumns = `uid,id,name,provider,type,api_version,tenant_uid,project_uid,group_uid,tenant_name,project_name,group_name,location,plan,tags,spec,generation,status,outputs,secret_refs,etag,created_at,updated_at,subscription_uid,subscription_name`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
 func scanResource(row rowScanner) (domain.Resource, error) {
 	var r domain.Resource
 	var tags, spec, status, outputs, refs, created, updated string
-	if err := row.Scan(&r.UID, &r.ID, &r.Name, &r.Provider, &r.Type, &r.APIVersion, &r.TenantUID, &r.ProjectUID, &r.GroupUID, &r.Tenant, &r.Project, &r.ResourceGroup, &r.Location, &r.Plan, &tags, &spec, &r.Generation, &status, &outputs, &refs, &r.ETag, &created, &updated); err != nil {
+	if err := row.Scan(&r.UID, &r.ID, &r.Name, &r.Provider, &r.Type, &r.APIVersion, &r.TenantUID, &r.ProjectUID, &r.GroupUID, &r.Tenant, &r.Project, &r.ResourceGroup, &r.Location, &r.Plan, &tags, &spec, &r.Generation, &status, &outputs, &refs, &r.ETag, &created, &updated, &r.SubscriptionUID, &r.Subscription); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return domain.Resource{}, ErrNotFound
 		}
@@ -59,9 +59,9 @@ func (s *Store) CreateResource(ctx context.Context, r domain.Resource) error {
 	if spec == "" {
 		spec = "{}"
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO resources(`+resourceColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	_, err := s.db.ExecContext(ctx, `INSERT INTO resources(`+resourceColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.UID, r.ID, r.Name, r.Provider, r.Type, r.APIVersion, r.TenantUID, r.ProjectUID, r.GroupUID, r.Tenant, r.Project, r.ResourceGroup,
-		r.Location, r.Plan, string(tags), spec, r.Generation, string(status), string(outputs), string(refs), r.ETag, ts(r.CreatedAt), ts(r.UpdatedAt))
+		r.Location, r.Plan, string(tags), spec, r.Generation, string(status), string(outputs), string(refs), r.ETag, ts(r.CreatedAt), ts(r.UpdatedAt), r.SubscriptionUID, r.Subscription)
 	if isUnique(err) {
 		return ErrConflict
 	}

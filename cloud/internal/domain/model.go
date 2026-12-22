@@ -12,12 +12,24 @@ type Tenant struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-type Project struct {
+type Subscription struct {
 	UID       string    `json:"uid"`
 	TenantUID string    `json:"tenantUid"`
 	Name      string    `json:"name"`
+	Plan      string    `json:"plan,omitempty"`
+	State     string    `json:"state,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+type Project struct {
+	UID             string    `json:"uid"`
+	TenantUID       string    `json:"tenantUid"`
+	SubscriptionUID string    `json:"subscriptionUid,omitempty"`
+	Subscription    string    `json:"subscription,omitempty"`
+	Name            string    `json:"name"`
+	CreatedAt       time.Time `json:"createdAt"`
+	UpdatedAt       time.Time `json:"updatedAt"`
 }
 
 type ResourceGroup struct {
@@ -29,29 +41,31 @@ type ResourceGroup struct {
 }
 
 type Resource struct {
-	UID           string            `json:"uid"`
-	ID            string            `json:"id"`
-	Name          string            `json:"name"`
-	Provider      string            `json:"provider"`
-	Type          string            `json:"type"`
-	APIVersion    string            `json:"apiVersion"`
-	Tenant        string            `json:"tenant"`
-	TenantUID     string            `json:"tenantUid,omitempty"`
-	Project       string            `json:"project"`
-	ProjectUID    string            `json:"projectUid,omitempty"`
-	ResourceGroup string            `json:"resourceGroup"`
-	GroupUID      string            `json:"groupUid,omitempty"`
-	Location      string            `json:"location"`
-	Plan          string            `json:"plan"`
-	Tags          map[string]string `json:"tags,omitempty"`
-	Spec          json.RawMessage   `json:"spec"`
-	Generation    int64             `json:"generation"`
-	Status        ResourceStatus    `json:"status"`
-	Outputs       map[string]any    `json:"outputs,omitempty"`
-	SecretRefs    map[string]string `json:"secretRefs,omitempty"`
-	ETag          string            `json:"etag"`
-	CreatedAt     time.Time         `json:"createdAt"`
-	UpdatedAt     time.Time         `json:"updatedAt"`
+	UID             string            `json:"uid"`
+	ID              string            `json:"id"`
+	Name            string            `json:"name"`
+	Provider        string            `json:"provider"`
+	Type            string            `json:"type"`
+	APIVersion      string            `json:"apiVersion"`
+	Tenant          string            `json:"tenant"`
+	TenantUID       string            `json:"tenantUid,omitempty"`
+	Subscription    string            `json:"subscription,omitempty"`
+	SubscriptionUID string            `json:"subscriptionUid,omitempty"`
+	Project         string            `json:"project"`
+	ProjectUID      string            `json:"projectUid,omitempty"`
+	ResourceGroup   string            `json:"resourceGroup"`
+	GroupUID        string            `json:"groupUid,omitempty"`
+	Location        string            `json:"location"`
+	Plan            string            `json:"plan"`
+	Tags            map[string]string `json:"tags,omitempty"`
+	Spec            json.RawMessage   `json:"spec"`
+	Generation      int64             `json:"generation"`
+	Status          ResourceStatus    `json:"status"`
+	Outputs         map[string]any    `json:"outputs,omitempty"`
+	SecretRefs      map[string]string `json:"secretRefs,omitempty"`
+	ETag            string            `json:"etag"`
+	CreatedAt       time.Time         `json:"createdAt"`
+	UpdatedAt       time.Time         `json:"updatedAt"`
 }
 
 type ResourceStatus struct {

@@ -103,6 +103,12 @@ func (s *Service) Create(ctx context.Context, actor, tenant, project, group stri
 		desired.ID = domain.CanonicalResourceID(tenant, project, group, desired.Provider, desired.Type, desired.Name)
 	}
 	desired.Tenant, desired.Project, desired.ResourceGroup = tenant, project, group
+	if desired.SubscriptionUID == "" && s.store != nil {
+		if proj, err := s.store.GetProject(ctx, desired.TenantUID, desired.ProjectUID); err == nil {
+			desired.SubscriptionUID = proj.SubscriptionUID
+			desired.Subscription = proj.Subscription
+		}
+	}
 	desired.Generation = 1
 	desired.ETag = "1"
 	desired.APIVersion = "v1"

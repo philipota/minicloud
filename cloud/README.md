@@ -11,8 +11,9 @@ et bootstrap local.
 - État local Unix : `state.db` (SQLite WAL), `secrets.key`, `bootstrap.json`,
   `setup.token`, répertoires `resources/` (permissions `0700`/`0600`).
 - API : `/healthz`, `/api/v1/openapi.json`, `/api/v1/setup`, `/api/v1/auth/token`,
-  `/api/v1/me`, `/api/v1/settings`, `/api/v1/services`, `/api/v1/catalog`,
-  `/api/v1/notify/{uid}/messages`, `/api/v1/tenants/.../projects`,
+  `/api/v1/me`, `/api/v1/settings`, `/api/v1/services`,
+  `/api/v1/platform/services`, `/api/v1/catalog`, `/api/v1/notify/{uid}/messages`,
+  `/api/v1/tenants/.../subscriptions`, `/api/v1/tenants/.../projects`,
   resource groups, ressources génériques, locks, secrets/reveal, opérations,
   RBAC, service principals, audit.
 - Runtime Unix/OCI (`crun`/`runc`), unités systemd persistantes, bundles OCI et
@@ -71,6 +72,24 @@ et bootstrap local.
   `tenantId`), sans secret utilisateur ; jetons courts via
   `POST /api/v1/identity/token` (`resourceUid` + clé de bootstrap locale émise
   une seule fois), assignable aux rôles RBAC, supprimée avec la ressource.
+- **Tenant & Souscription** : hiérarchie Azure-like
+  `Tenant → Souscription → Projet → Resource group → Ressource`. Une
+  souscription `default` est créée automatiquement (et backfillée pour les
+  installations existantes) afin de rester compatible avec les routes
+  historiques. API `GET/POST /api/v1/tenants/{tenant}/subscriptions`,
+  `GET/DELETE .../subscriptions/{subscription}`,
+  `GET/POST .../subscriptions/{subscription}/projects` ; les projets et
+  ressources portent `subscription` / `subscriptionUid`. Les endpoints
+  `/resources` et `/architecture` acceptent `?subscription=` ; le portail
+  propose un sélecteur Tenant › Souscription, une page **Projets & groupes**
+  avec gestion des souscriptions et une vue d'ensemble scopée.
+- **Plateforme commune vs souscription** : `GET /api/v1/platform/services`
+  expose les services communs purement MiniCloud, partagés et hors
+  souscription (Control Plane, Identity OIDC/RBAC, Ingress TLS partagé,
+  KeyVault/DNS/Notify partagés). `GET /api/v1/services` et le Marketplace
+  exposent uniquement les services de la souscription (`scope: subscription`).
+  Le portail ajoute la page **Services MiniCloud** qui sépare explicitement les
+  deux périmètres.
 - **Contrats de service MiniCloud** : le catalogue public expose des services
   versionnés (`service`, `serviceVersion`, `description`, `capabilities`) et
   masque les backends internes/images (`Backend`, `BackendVersion`, `Hidden`
@@ -125,8 +144,8 @@ et bootstrap local.
 - **Captures/E2E visuels** : captures du portail dans `docs/screenshots/minicloud-*.png`
   (login, vue d'ensemble, explorateur, recherche UUID, type de composant, détail
   composant, secrets, architecture logique, architecture cloud AWS/Azure,
-  sélections, notify natif, projets, marketplace générique, réglages,
-  identité, activité, mobile) ;
+  sélections, notify natif, plateforme commune, souscriptions, projets,
+  marketplace générique, réglages, identité, activité, mobile) ;
   parcours Playwright vérifié sans erreur console ni débordement, y compris
   deep links (`?select`, `?view=cloud`) et navigation arrière.
 - **Tests d'acceptance OpenTofu** : `cloud/provider-opentofu/acceptance_test.go`

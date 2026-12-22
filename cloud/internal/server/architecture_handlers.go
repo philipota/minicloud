@@ -13,26 +13,28 @@ import (
 )
 
 type architectureNode struct {
-	ID            string                 `json:"id"`
-	Kind          string                 `json:"kind"`
-	UID           string                 `json:"uid,omitempty"`
-	Name          string                 `json:"name"`
-	Label         string                 `json:"label,omitempty"`
-	Subtitle      string                 `json:"subtitle,omitempty"`
-	Provider      string                 `json:"provider,omitempty"`
-	Type          string                 `json:"type,omitempty"`
-	Plan          string                 `json:"plan,omitempty"`
-	Location      string                 `json:"location,omitempty"`
-	Exposure      string                 `json:"exposure,omitempty"`
-	Provisioning  string                 `json:"provisioningState,omitempty"`
-	Health        string                 `json:"health,omitempty"`
-	Project       string                 `json:"project,omitempty"`
-	ResourceGroup string                 `json:"resourceGroup,omitempty"`
-	ProjectUID    string                 `json:"projectUid,omitempty"`
-	GroupUID      string                 `json:"groupUid,omitempty"`
-	Tags          map[string]string      `json:"tags,omitempty"`
-	Outputs       map[string]any         `json:"outputs,omitempty"`
-	Endpoints     []architectureEndpoint `json:"endpoints,omitempty"`
+	ID              string                 `json:"id"`
+	Kind            string                 `json:"kind"`
+	UID             string                 `json:"uid,omitempty"`
+	Name            string                 `json:"name"`
+	Label           string                 `json:"label,omitempty"`
+	Subtitle        string                 `json:"subtitle,omitempty"`
+	Provider        string                 `json:"provider,omitempty"`
+	Type            string                 `json:"type,omitempty"`
+	Plan            string                 `json:"plan,omitempty"`
+	Location        string                 `json:"location,omitempty"`
+	Exposure        string                 `json:"exposure,omitempty"`
+	Provisioning    string                 `json:"provisioningState,omitempty"`
+	Health          string                 `json:"health,omitempty"`
+	Subscription    string                 `json:"subscription,omitempty"`
+	SubscriptionUID string                 `json:"subscriptionUid,omitempty"`
+	Project         string                 `json:"project,omitempty"`
+	ResourceGroup   string                 `json:"resourceGroup,omitempty"`
+	ProjectUID      string                 `json:"projectUid,omitempty"`
+	GroupUID        string                 `json:"groupUid,omitempty"`
+	Tags            map[string]string      `json:"tags,omitempty"`
+	Outputs         map[string]any         `json:"outputs,omitempty"`
+	Endpoints       []architectureEndpoint `json:"endpoints,omitempty"`
 }
 
 type architectureEndpoint struct {
@@ -303,20 +305,54 @@ func (s *Server) handleTenantArchitecture(w http.ResponseWriter, r *http.Request
 		writeErr(w, 404, "not_found", "tenant introuvable", nil)
 		return
 	}
+	_, _ = s.deps.Store.EnsureDefaultSubscription(r.Context(), ten.UID)
+	allSubs, err := s.deps.Store.ListSubscriptions(r.Context(), ten.UID)
+	if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	subByUID := map[string]domain.Subscription{}
+	for _, sub := range allSubs {
+		subByUID[sub.UID] = sub
+	}
+	var filterSub *domain.Subscription
+	if ref := strings.TrimSpace(r.URL.Query().Get("subscription")); ref != "" {
+		sub, err := s.deps.Store.GetSubscription(r.Context(), ten.UID, ref)
+		if err != nil {
+			writeErr(w, 404, "not_found", "souscription introuvable", nil)
+			return
+		}
+		filterSub = &sub
+		subByUID = map[string]domain.Subscription{sub.UID: sub}
+	}
 	projects, err := s.deps.Store.ListProjects(r.Context(), ten.UID)
 	if err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
+	}
+	if filterSub != nil {
+		projects, err = s.deps.Store.ListProjectsBySubscription(r.Context(), ten.UID, filterSub.UID)
+		if err != nil {
+			writeErr(w, 500, "internal_error", err.Error(), nil)
+			return
+		}
 	}
 	allResources, err := s.deps.Store.ListResources(r.Context(), ten.UID, "", "")
 	if err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
+	projectSet := map[string]bool{}
+	for _, proj := range projects {
+		projectSet[proj.UID] = true
+	}
 	visibleResources := make([]domain.Resource, 0, len(allResources))
 	visibleProject := map[string]bool{}
 	visibleGroup := map[string]bool{}
 	for _, res := range allResources {
+		if filterSub != nil && !projectSet[res.ProjectUID] {
+			continue
+		}
 		if !s.allowed(p, rbac.ActionResourcesRead, resourceRBACScope(res)) {
 			continue
 		}
@@ -328,17 +364,12 @@ func (s *Server) handleTenantArchitecture(w http.ResponseWriter, r *http.Request
 	nodes := []architectureNode{}
 	edges := []architectureEdge{}
 	summary := map[string]int{
-		"resources":        len(visibleResources),
-		"projects":         0,
-		"groups":           0,
-		"healthy":          0,
-		"attention":        0,
-		"relations":        0,
-		"publicEndpoints":  0,
-		"privateEndpoints": 0,
+		"resources": len(visibleResources), "projects": 0, "groups": 0, "subscriptions": 0,
+		"healthy": 0, "attention": 0, "relations": 0, "publicEndpoints": 0, "privateEndpoints": 0,
 	}
 	tenantID := architectureNodeID("tenant", ten.UID)
 	nodes = append(nodes, architectureNode{ID: tenantID, Kind: "tenant", UID: ten.UID, Name: ten.Name, Label: "Tenant", Subtitle: ten.Name})
+	addedSubs := map[string]bool{}
 
 	for _, proj := range projects {
 		projScope := rbac.Scope{Type: domain.ScopeProject, TenantUID: ten.UID, ProjectUID: proj.UID}
@@ -358,13 +389,36 @@ func (s *Server) handleTenantArchitecture(w http.ResponseWriter, r *http.Request
 		if !projectAllowed && !visibleProject[proj.UID] && !projHasVisibleGroup {
 			continue
 		}
+		sub, hasSub := subByUID[proj.SubscriptionUID]
+		if !hasSub {
+			for _, candidate := range subByUID {
+				sub = candidate
+				hasSub = true
+				break
+			}
+		}
+		if hasSub && !addedSubs[sub.UID] {
+			addedSubs[sub.UID] = true
+			summary["subscriptions"]++
+			subID := architectureNodeID("subscription", sub.UID)
+			nodes = append(nodes, architectureNode{
+				ID: subID, Kind: "subscription", UID: sub.UID, Name: sub.Name, Label: "Souscription",
+				Subtitle: sub.Name, Subscription: sub.Name, SubscriptionUID: sub.UID,
+			})
+			edges = append(edges, architectureEdge{ID: "contains:" + tenantID + "->" + subID, From: tenantID, To: subID, Kind: "contains", Label: "souscription"})
+		}
 		summary["projects"]++
 		projID := architectureNodeID("project", proj.UID)
+		parentID := tenantID
+		if hasSub {
+			parentID = architectureNodeID("subscription", sub.UID)
+		}
 		nodes = append(nodes, architectureNode{
 			ID: projID, Kind: "project", UID: proj.UID, Name: proj.Name, Label: "Projet",
-			Subtitle: proj.Name, Project: proj.Name, ProjectUID: proj.UID,
+			Subtitle: proj.Name, Subscription: sub.Name, SubscriptionUID: sub.UID,
+			Project: proj.Name, ProjectUID: proj.UID,
 		})
-		edges = append(edges, architectureEdge{ID: "contains:" + tenantID + "->" + projID, From: tenantID, To: projID, Kind: "contains", Label: "projet"})
+		edges = append(edges, architectureEdge{ID: "contains:" + parentID + "->" + projID, From: parentID, To: projID, Kind: "contains", Label: "projet"})
 
 		for _, g := range groups {
 			groupScope := rbac.Scope{Type: domain.ScopeResourceGroup, TenantUID: ten.UID, ProjectUID: proj.UID, ResourceGroupUID: g.UID}
@@ -376,8 +430,8 @@ func (s *Server) handleTenantArchitecture(w http.ResponseWriter, r *http.Request
 			groupID := architectureNodeID("resource_group", g.UID)
 			nodes = append(nodes, architectureNode{
 				ID: groupID, Kind: "resource_group", UID: g.UID, Name: g.Name, Label: "Resource group",
-				Subtitle: proj.Name + " / " + g.Name, Project: proj.Name, ResourceGroup: g.Name,
-				ProjectUID: proj.UID, GroupUID: g.UID,
+				Subtitle: proj.Name + " / " + g.Name, Subscription: sub.Name, SubscriptionUID: sub.UID,
+				Project: proj.Name, ResourceGroup: g.Name, ProjectUID: proj.UID, GroupUID: g.UID,
 			})
 			edges = append(edges, architectureEdge{ID: "contains:" + projID + "->" + groupID, From: projID, To: groupID, Kind: "contains", Label: "resource group"})
 			for _, res := range visibleResources {
@@ -411,8 +465,8 @@ func (s *Server) handleTenantArchitecture(w http.ResponseWriter, r *http.Request
 					ID: resID, Kind: "resource", UID: res.UID, Name: res.Name, Label: typeLabel,
 					Subtitle: serviceSubtitle, Provider: res.Provider, Type: res.Type,
 					Plan: res.Plan, Location: res.Location, Exposure: exposure, Provisioning: res.Status.ProvisioningState, Health: res.Status.Health,
-					Project: res.Project, ResourceGroup: res.ResourceGroup, ProjectUID: res.ProjectUID,
-					GroupUID: res.GroupUID, Tags: res.Tags, Outputs: res.Outputs, Endpoints: endpoints,
+					Subscription: sub.Name, SubscriptionUID: sub.UID, Project: res.Project, ResourceGroup: res.ResourceGroup,
+					ProjectUID: res.ProjectUID, GroupUID: res.GroupUID, Tags: res.Tags, Outputs: res.Outputs, Endpoints: endpoints,
 				})
 				edges = append(edges, architectureEdge{ID: "contains:" + groupID + "->" + resID, From: groupID, To: resID, Kind: "contains", Label: typeLabel})
 				if strings.EqualFold(res.Status.Health, "healthy") && strings.EqualFold(res.Status.ProvisioningState, "succeeded") {

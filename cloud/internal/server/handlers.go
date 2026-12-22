@@ -66,6 +66,11 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, "conflict", "tenant invalide", nil)
 		return
 	}
+	sub, err := s.deps.Store.EnsureDefaultSubscription(r.Context(), tu)
+	if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
 	u, err := s.deps.Store.UpsertUserBySubject(r.Context(), tu, req.AdminSubject, req.AdminEmail, req.AdminSubject, req.AdminGroups)
 	if err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
@@ -86,7 +91,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	ra2, _ := domain.NewUID()
 	_ = s.deps.Store.CreateRoleAssignment(r.Context(), domain.RoleAssignment{UID: ra2, PrincipalUID: clientID, Role: "owner", ScopeType: "tenant", ScopeUID: tu, TenantUID: tu})
 	s.initialized = true
-	writeJSON(w, 201, map[string]any{"tenant": map[string]any{"uid": tu, "name": req.Tenant}, "ownerPrincipalUid": u.UID, "servicePrincipal": map[string]any{"clientId": clientID, "clientSecret": secret, "role": "owner"}})
+	writeJSON(w, 201, map[string]any{"tenant": map[string]any{"uid": tu, "name": req.Tenant}, "subscription": sub, "ownerPrincipalUid": u.UID, "servicePrincipal": map[string]any{"clientId": clientID, "clientSecret": secret, "role": "owner"}})
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
@@ -225,6 +230,17 @@ func (s *Server) handleProjectsList(w http.ResponseWriter, r *http.Request) {
 	if ten.UID != p.TenantUID && s.forbid(w, p, rbac.ActionSettingsRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
 		return
 	}
+	if subRef := strings.TrimSpace(r.URL.Query().Get("subscription")); subRef != "" {
+		sub, err := s.deps.Store.GetSubscription(r.Context(), ten.UID, subRef)
+		if err != nil {
+			writeErr(w, 404, "not_found", "souscription introuvable", nil)
+			return
+		}
+		list, _ := s.deps.Store.ListProjectsBySubscription(r.Context(), ten.UID, sub.UID)
+		writeJSON(w, 200, map[string]any{"items": list, "subscription": sub})
+		return
+	}
+	_, _ = s.deps.Store.EnsureDefaultSubscription(r.Context(), ten.UID)
 	list, _ := s.deps.Store.ListProjects(r.Context(), ten.UID)
 	writeJSON(w, 200, map[string]any{"items": list})
 }
@@ -239,14 +255,29 @@ func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name string `json:"name"`
+		Name         string `json:"name"`
+		Subscription string `json:"subscription"`
 	}
 	if err := decodeJSON(r, &req); err != nil || !domain.ValidName(req.Name) {
 		writeErr(w, 422, "validation_error", "nom invalide", nil)
 		return
 	}
+	var sub domain.Subscription
+	if req.Subscription != "" {
+		sub, err = s.deps.Store.GetSubscription(r.Context(), ten.UID, req.Subscription)
+		if err != nil {
+			writeErr(w, 404, "not_found", "souscription introuvable", nil)
+			return
+		}
+	} else {
+		sub, err = s.deps.Store.EnsureDefaultSubscription(r.Context(), ten.UID)
+		if err != nil {
+			writeErr(w, 500, "internal_error", err.Error(), nil)
+			return
+		}
+	}
 	uid, _ := domain.NewUID()
-	item := domain.Project{UID: uid, TenantUID: ten.UID, Name: req.Name}
+	item := domain.Project{UID: uid, TenantUID: ten.UID, SubscriptionUID: sub.UID, Subscription: sub.Name, Name: req.Name}
 	if err := s.deps.Store.CreateProject(r.Context(), item); errors.Is(err, store.ErrConflict) {
 		writeErr(w, 409, "conflict", "projet existant", nil)
 		return

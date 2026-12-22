@@ -98,7 +98,7 @@ func TestTenantArchitectureGraphRelationshipsAndRBAC(t *testing.T) {
 	if len(endpointsByName["secrets"]) != 1 || endpointsByName["secrets"][0].(map[string]any)["visibility"] != "private" || endpointsByName["secrets"][0].(map[string]any)["protocol"] != "https" {
 		t.Fatalf("keyvault endpoints unexpected: %v", endpointsByName["secrets"])
 	}
-	if kindsByName["acme"] != "tenant" || kindsByName["prod"] != "project" || kindsByName["apps"] != "resource_group" || kindsByName["orders"] != "resource" {
+	if kindsByName["acme"] != "tenant" || kindsByName["default"] != "subscription" || kindsByName["prod"] != "project" || kindsByName["apps"] != "resource_group" || kindsByName["orders"] != "resource" {
 		t.Fatalf("unexpected architecture nodes: %v", kindsByName)
 	}
 	if kindsByName["staging"] != "project" {
@@ -124,14 +124,14 @@ func TestTenantArchitectureGraphRelationshipsAndRBAC(t *testing.T) {
 			}
 		}
 	}
-	if containsEdges != 8 {
-		t.Fatalf("contains edges=%d want 8 (2 tenant/project + 3 project/group + 3 group/resource)", containsEdges)
+	if containsEdges != 9 {
+		t.Fatalf("contains edges=%d want 9 (1 tenant/subscription + 2 subscription/project + 3 project/group + 3 group/resource)", containsEdges)
 	}
 	if !secretEdgeFound {
 		t.Fatalf("container-app -> keyvault edge missing: %v", edges)
 	}
 	summary := graph["summary"].(map[string]any)
-	if summary["resources"].(float64) != 3 || summary["projects"].(float64) != 2 || summary["relations"].(float64) != 1 || summary["publicEndpoints"].(float64) != 1 || summary["privateEndpoints"].(float64) != 3 {
+	if summary["resources"].(float64) != 3 || summary["projects"].(float64) != 2 || summary["subscriptions"].(float64) != 1 || summary["relations"].(float64) != 1 || summary["publicEndpoints"].(float64) != 1 || summary["privateEndpoints"].(float64) != 3 {
 		t.Fatalf("unexpected summary: %v", summary)
 	}
 

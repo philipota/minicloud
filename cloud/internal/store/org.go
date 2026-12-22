@@ -68,7 +68,20 @@ func (s *Store) CreateProject(ctx context.Context, p domain.Project) error {
 	if p.UpdatedAt.IsZero() {
 		p.UpdatedAt = now
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO projects(uid,tenant_uid,name,created_at,updated_at) VALUES (?,?,?,?,?)`, p.UID, p.TenantUID, p.Name, ts(p.CreatedAt), ts(p.UpdatedAt))
+	if p.SubscriptionUID == "" {
+		sub, err := s.EnsureDefaultSubscription(ctx, p.TenantUID)
+		if err != nil {
+			return err
+		}
+		p.SubscriptionUID = sub.UID
+		p.Subscription = sub.Name
+	} else if p.Subscription == "" {
+		if sub, err := s.GetSubscription(ctx, p.TenantUID, p.SubscriptionUID); err == nil {
+			p.Subscription = sub.Name
+		}
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO projects(uid,tenant_uid,subscription_uid,subscription_name,name,created_at,updated_at) VALUES (?,?,?,?,?,?,?)`,
+		p.UID, p.TenantUID, p.SubscriptionUID, p.Subscription, p.Name, ts(p.CreatedAt), ts(p.UpdatedAt))
 	if isUnique(err) {
 		return ErrConflict
 	}
@@ -76,10 +89,10 @@ func (s *Store) CreateProject(ctx context.Context, p domain.Project) error {
 }
 
 func (s *Store) GetProject(ctx context.Context, tenantUID, ref string) (domain.Project, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT uid,tenant_uid,name,created_at,updated_at FROM projects WHERE tenant_uid=? AND (uid=? OR name=?)`, tenantUID, ref, ref)
+	row := s.db.QueryRowContext(ctx, `SELECT uid,tenant_uid,subscription_uid,subscription_name,name,created_at,updated_at FROM projects WHERE tenant_uid=? AND (uid=? OR name=?)`, tenantUID, ref, ref)
 	var p domain.Project
 	var created, updated string
-	err := row.Scan(&p.UID, &p.TenantUID, &p.Name, &created, &updated)
+	err := row.Scan(&p.UID, &p.TenantUID, &p.SubscriptionUID, &p.Subscription, &p.Name, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Project{}, ErrNotFound
 	}
@@ -92,7 +105,7 @@ func (s *Store) GetProject(ctx context.Context, tenantUID, ref string) (domain.P
 }
 
 func (s *Store) ListProjects(ctx context.Context, tenantUID string) ([]domain.Project, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT uid,tenant_uid,name,created_at,updated_at FROM projects WHERE tenant_uid=? ORDER BY name`, tenantUID)
+	rows, err := s.db.QueryContext(ctx, `SELECT uid,tenant_uid,subscription_uid,subscription_name,name,created_at,updated_at FROM projects WHERE tenant_uid=? ORDER BY name`, tenantUID)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +114,27 @@ func (s *Store) ListProjects(ctx context.Context, tenantUID string) ([]domain.Pr
 	for rows.Next() {
 		var p domain.Project
 		var created, updated string
-		if err := rows.Scan(&p.UID, &p.TenantUID, &p.Name, &created, &updated); err != nil {
+		if err := rows.Scan(&p.UID, &p.TenantUID, &p.SubscriptionUID, &p.Subscription, &p.Name, &created, &updated); err != nil {
+			return nil, err
+		}
+		p.CreatedAt = parseTS(created)
+		p.UpdatedAt = parseTS(updated)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ListProjectsBySubscription(ctx context.Context, tenantUID, subscriptionUID string) ([]domain.Project, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT uid,tenant_uid,subscription_uid,subscription_name,name,created_at,updated_at FROM projects WHERE tenant_uid=? AND subscription_uid=? ORDER BY name`, tenantUID, subscriptionUID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.Project{}
+	for rows.Next() {
+		var p domain.Project
+		var created, updated string
+		if err := rows.Scan(&p.UID, &p.TenantUID, &p.SubscriptionUID, &p.Subscription, &p.Name, &created, &updated); err != nil {
 			return nil, err
 		}
 		p.CreatedAt = parseTS(created)

@@ -37,6 +37,7 @@ type ResourceType struct {
 type Service struct {
 	Service        string         `json:"service"`
 	ServiceVersion string         `json:"serviceVersion"`
+	Scope          string         `json:"scope"`
 	Description    string         `json:"description,omitempty"`
 	Capabilities   []string       `json:"capabilities,omitempty"`
 	Variants       []ResourceType `json:"variants"`
@@ -105,7 +106,7 @@ func (r *Registry) Services() []Service {
 		k := service + "@" + version
 		svc := grouped[k]
 		if svc == nil {
-			svc = &Service{Service: service, ServiceVersion: version}
+			svc = &Service{Service: service, ServiceVersion: version, Scope: "subscription"}
 			grouped[k] = svc
 		}
 		if svc.Description == "" && item.Description != "" {

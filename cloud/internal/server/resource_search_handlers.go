@@ -37,10 +37,28 @@ func (s *Server) handleTenantResourcesList(w http.ResponseWriter, r *http.Reques
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
+	subRef := strings.TrimSpace(r.URL.Query().Get("subscription"))
+	var sub *domain.Subscription
+	projectSet := map[string]bool{}
+	if subRef != "" {
+		found, err := s.deps.Store.GetSubscription(r.Context(), ten.UID, subRef)
+		if err != nil {
+			writeErr(w, 404, "not_found", "souscription introuvable", nil)
+			return
+		}
+		sub = &found
+		projects, _ := s.deps.Store.ListProjectsBySubscription(r.Context(), ten.UID, found.UID)
+		for _, proj := range projects {
+			projectSet[proj.UID] = true
+		}
+	}
 	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
 	typeFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("type")))
 	out := make([]domain.Resource, 0, len(items))
 	for _, res := range items {
+		if sub != nil && !projectSet[res.ProjectUID] && res.SubscriptionUID != sub.UID {
+			continue
+		}
 		if typeFilter != "" && strings.ToLower(res.Provider+"/"+res.Type) != typeFilter {
 			continue
 		}
@@ -52,7 +70,11 @@ func (s *Server) handleTenantResourcesList(w http.ResponseWriter, r *http.Reques
 		}
 		out = append(out, res)
 	}
-	writeJSON(w, 200, map[string]any{"items": out, "total": len(out)})
+	resp := map[string]any{"items": out, "total": len(out)}
+	if sub != nil {
+		resp["subscription"] = sub
+	}
+	writeJSON(w, 200, resp)
 }
 
 func (s *Server) tenantResource(w http.ResponseWriter, r *http.Request) (domain.Resource, bool) {

@@ -122,6 +122,11 @@ func OpenServer(ctx context.Context, stateDir string) (*server.Server, error) {
 		_ = st.Close()
 		return nil, err
 	}
+	if tenants, err := st.ListTenants(ctx); err == nil {
+		for _, t := range tenants {
+			_, _ = st.EnsureDefaultSubscription(ctx, t.UID)
+		}
+	}
 	secSvc, _ := secrets.NewService(st, key)
 	setSvc := settings.NewService(st, secSvc)
 	al := audit.NewLogger(st)

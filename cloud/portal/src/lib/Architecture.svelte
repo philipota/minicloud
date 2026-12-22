@@ -13,6 +13,8 @@
     exposure?: string;
     provisioningState?: string;
     health?: string;
+    subscription?: string;
+    subscriptionUid?: string;
     project?: string;
     resourceGroup?: string;
     projectUid?: string;
@@ -81,6 +83,7 @@
   const MARGIN = 24;
 
   const projects = $derived((graph?.nodes ?? []).filter((n) => n.kind === "project").sort((a, b) => a.name.localeCompare(b.name, "fr")));
+  const subscriptionName = $derived((graph?.nodes ?? []).find((n) => n.kind === "subscription")?.name || "default");
   const visibleEdges = $derived((graph?.edges ?? []).filter((e) => e.kind !== "contains"));
   const selectedNode = $derived.by(() => {
     if (!graph || !selectedId) return undefined;
@@ -621,7 +624,7 @@
                   onkeydown={(event) => onNodeKeydown(event, p.node)}
                 >
                   <text x={p.x + 18} y={p.y + 25} class="arch-frame-title">Projet · {truncate(p.node.name, 34)}</text>
-                  <text x={p.x + 18} y={p.y + 41} class="arch-frame-sub">{projectResourceCount(p.node)} composant{projectResourceCount(p.node) === 1 ? "" : "s"} · {p.groups.length} groupe{p.groups.length === 1 ? "" : "s"}</text>
+                  <text x={p.x + 18} y={p.y + 41} class="arch-frame-sub">Souscription {p.node.subscription || subscriptionName} · {projectResourceCount(p.node)} composant{projectResourceCount(p.node) === 1 ? "" : "s"} · {p.groups.length} groupe{p.groups.length === 1 ? "" : "s"}</text>
                 </g>
                 {#each p.groups as g (g.node.id)}
                   <g
@@ -723,7 +726,7 @@
               <div class="row" style="gap:.6rem;align-items:center">
                 <span class="cloud-region-icon">{@render cloudIcon("cloud", "")}</span>
                 <div>
-                  <div class="cloud-boundary-title">MiniCloud · Région · {cloudRegion}</div>
+                  <div class="cloud-boundary-title">Souscription {subscriptionName} · Région · {cloudRegion}</div>
                   <div class="cloud-boundary-sub">Tenant {graph.tenant} · {graph.summary.projects} projet{graph.summary.projects === 1 ? "" : "s"} · {graph.summary.resources} composant{graph.summary.resources === 1 ? "" : "s"}</div>
                 </div>
               </div>
@@ -858,12 +861,15 @@
           {#if selectedNode.uid}<dt>UUID</dt><dd class="mono">{selectedNode.uid}</dd>{/if}
           {#if selectedNode.kind === "resource"}
             <dt>Type</dt><dd><button class="link-btn mono small" onclick={() => onOpenType(selectedNode!.provider || "", selectedNode!.type || "")}>{selectedNode.provider}/{selectedNode.type}</button></dd>
+            <dt>Souscription</dt><dd>{selectedNode.subscription || subscriptionName}</dd>
             <dt>Projet / groupe</dt><dd>{selectedNode.project} / {selectedNode.resourceGroup}</dd>
             <dt>Plan</dt><dd>{selectedNode.plan || "—"}</dd>
           {:else if selectedNode.kind === "project"}
+            <dt>Souscription</dt><dd>{selectedNode.subscription || subscriptionName}</dd>
             <dt>Resource groups</dt><dd>{selectedChildren.length}</dd>
             <dt>Composants</dt><dd>{projectResourceCount(selectedNode)}</dd>
           {:else if selectedNode.kind === "resource_group"}
+            <dt>Souscription</dt><dd>{selectedNode.subscription || subscriptionName}</dd>
             <dt>Projet</dt><dd>{selectedNode.project || "—"}</dd>
             <dt>Composants</dt><dd>{groupResourceCount(selectedNode)}</dd>
           {:else if selectedNode.kind === "tenant"}
