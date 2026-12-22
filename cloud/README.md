@@ -44,8 +44,14 @@ et bootstrap local.
   des ressources (fallback par type), icônes de services, cartes cliquables et
   chips de dépendances. Le graphe est fourni par
   `GET /api/v1/tenants/{tenant}/architecture` (nœuds tenant/projet/groupe/
-  ressource avec `location` et `exposure`, arêtes `contains` et `secret`,
-  filtrés par RBAC).
+  ressource avec `location`, `exposure` et `endpoints`, arêtes `contains` et
+  `secret`, filtrés par RBAC). Chaque ressource expose ses **endpoints publics
+  et privés** normalisés (`name`, `address`, `protocol`, `visibility`, `tls`,
+  `source`), dérivés des sorties réelles (`host`/`port`, `vaultUri`, `zone`,
+  URLs) et de `spec.exposure` : badges `PUBLIC` / `PRIVÉ` dans les nœuds du
+  plan logique, chips dans les cartes de la vue cloud, détail dans
+  l’inspecteur et compteurs dans le résumé ; une ressource publique avec
+  `host`/`port` expose les deux jambes (publique TLS et privée interne).
 - **Groupes et rôles de première classe** : groupes persistés (`POST/GET/DELETE
   /tenants/{tenant}/groups`, membres), rôles personnalisés (`POST/GET/DELETE
   /api/v1/roles` avec permissions validées), héritage par appartenance de groupe

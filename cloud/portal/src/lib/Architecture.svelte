@@ -19,7 +19,9 @@
     groupUid?: string;
     tags?: Record<string, string>;
     outputs?: Record<string, any>;
+    endpoints?: ArchEndpoint[];
   };
+  type ArchEndpoint = { name: string; address: string; protocol?: string; visibility: string; tls?: boolean; source?: string };
   type ArchEdge = { id: string; from: string; to: string; kind: string; label?: string };
   type ArchGraph = {
     tenantUid: string;
@@ -64,7 +66,7 @@
   let dragStart = { x: 0, y: 0, tx: 0, ty: 0 };
 
   const NODE_W = 224;
-  const NODE_H = 68;
+  const NODE_H = 88;
   const NODE_GAP = 12;
   const GROUP_W = 256;
   const GROUP_HEADER = 44;
@@ -179,6 +181,35 @@
       case "cloud": return "M7 18h10a4 4 0 000-8 6 6 0 00-11.5 2.5A3 3 0 006 18z";
       default: return "M7 18h10a4 4 0 000-8 6 6 0 00-11.5 2.5A3 3 0 006 18z";
     }
+  }
+  function hasEndpointVisibility(node: ArchNode, visibility: string) {
+    return (node.endpoints || []).some((ep) => ep.visibility === visibility);
+  }
+  function endpointCount(node: ArchNode, visibility: string) {
+    return (node.endpoints || []).filter((ep) => ep.visibility === visibility).length;
+  }
+  function endpointBadgeText(node: ArchNode, visibility: string) {
+    const count = endpointCount(node, visibility);
+    if (!count) return "";
+    const label = visibility === "public" ? "PUBLIC" : "PRIVÉ";
+    return count > 1 ? `${label} ×${count}` : label;
+  }
+  function endpointBadgeWidth(node: ArchNode, visibility: string) {
+    return endpointBadgeText(node, visibility).length > 7 ? 62 : 52;
+  }
+  function endpointBadgeX(node: ArchNode, visibility: string, baseX: number) {
+    if (visibility === "private" && hasEndpointVisibility(node, "public")) {
+      return baseX + endpointBadgeWidth(node, "public") + 5;
+    }
+    return baseX;
+  }
+  function endpointCenterX(node: ArchNode, visibility: string, baseX: number) {
+    return endpointBadgeX(node, visibility, baseX) + endpointBadgeWidth(node, visibility) / 2;
+  }
+  function endpointSummary(node: ArchNode) {
+    const pub = endpointCount(node, "public");
+    const priv = endpointCount(node, "private");
+    return [pub ? `${pub} public${pub > 1 ? "s" : ""}` : "", priv ? `${priv} privé${priv > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ");
   }
   function resourceZone(node: ArchNode) {
     const exposure = String(node.exposure || "").toLowerCase();
@@ -620,16 +651,34 @@
                       data-node-id={item.node.id}
                       role="button"
                       tabindex="0"
-                      aria-label={`${item.node.name} — ${item.node.label || item.node.subtitle || ""} — ${item.node.provisioningState || ""} ${item.node.health || ""}`}
+                      aria-label={`${item.node.name} — ${item.node.label || item.node.subtitle || ""} — ${item.node.provisioningState || ""} ${item.node.health || ""}${endpointSummary(item.node) ? " — endpoints " + endpointSummary(item.node) : ""}`}
                       onclick={(event) => { event.stopPropagation(); selectNode(item.node); }}
                       onkeydown={(event) => onNodeKeydown(event, item.node)}
                     >
                       <rect x={item.x} y={item.y} width={item.w} height={item.h} rx="11" class="arch-node-card"></rect>
                       <rect x={item.x + 12} y={item.y + 14} width="4" height={item.h - 28} rx="2" class="arch-node-bar"></rect>
-                      <text x={item.x + 25} y={item.y + 23} class="arch-node-name">{truncate(item.node.name, 23)}</text>
-                      <text x={item.x + 25} y={item.y + 40} class="arch-node-type">{truncate(item.node.subtitle || item.node.label || "", 29)}</text>
-                      <text x={item.x + 25} y={item.y + 57} class="arch-node-meta">{item.node.plan || "—"} · {item.node.provisioningState || "Pending"}{item.node.health ? ` · ${item.node.health}` : ""}</text>
-                      <circle cx={item.x + item.w - 16} cy={item.y + 17} r="5" class="arch-led"></circle>
+                      <text x={item.x + 25} y={item.y + 21} class="arch-node-name">{truncate(item.node.name, 23)}</text>
+                      <text x={item.x + 25} y={item.y + 37} class="arch-node-type">{truncate(item.node.subtitle || item.node.label || "", 29)}</text>
+                      <text x={item.x + 25} y={item.y + 52} class="arch-node-meta">{item.node.plan || "—"} · {item.node.provisioningState || "Pending"}{item.node.health ? ` · ${item.node.health}` : ""}</text>
+                      <circle cx={item.x + item.w - 16} cy={item.y + 16} r="5" class="arch-led"></circle>
+                      {#if hasEndpointVisibility(item.node, "public") || hasEndpointVisibility(item.node, "private")}
+                        <g class="arch-node-endpoints">
+                          {#if hasEndpointVisibility(item.node, "public")}
+                            <g class="arch-ep-badge public">
+                              <title>{endpointSummary(item.node)}</title>
+                              <rect x={endpointBadgeX(item.node, "public", item.x + 24)} y={item.y + 62} width={endpointBadgeWidth(item.node, "public")} height="16" rx="8"></rect>
+                              <text x={endpointCenterX(item.node, "public", item.x + 24)} y={item.y + 73.5} text-anchor="middle">{endpointBadgeText(item.node, "public")}</text>
+                            </g>
+                          {/if}
+                          {#if hasEndpointVisibility(item.node, "private")}
+                            <g class="arch-ep-badge private">
+                              <title>{endpointSummary(item.node)}</title>
+                              <rect x={endpointBadgeX(item.node, "private", item.x + 24)} y={item.y + 62} width={endpointBadgeWidth(item.node, "private")} height="16" rx="8"></rect>
+                              <text x={endpointCenterX(item.node, "private", item.x + 24)} y={item.y + 73.5} text-anchor="middle">{endpointBadgeText(item.node, "private")}</text>
+                            </g>
+                          {/if}
+                        </g>
+                      {/if}
                     </g>
                   {/each}
                 {/each}
@@ -710,6 +759,13 @@
                               <strong class="cloud-card-name">{truncate(node.name, 26)}</strong>
                               <span class="cloud-card-type">{node.label || node.subtitle || ""}</span>
                               <span class="cloud-card-meta"><i class="cloud-status-dot"></i>{node.resourceGroup || ""} · {node.plan || "—"} · {node.provisioningState || "Pending"}</span>
+                              {#if node.endpoints?.length}
+                                <span class="cloud-card-endpoints">
+                                  {#each node.endpoints as ep (ep.visibility + ":" + ep.name + ":" + ep.address)}
+                                    <span class={`cloud-endpoint ${ep.visibility}`} title={`${ep.name}${ep.protocol ? " · " + ep.protocol : ""}${ep.tls ? " · TLS" : ""} · ${ep.address}`}>{ep.visibility === "public" ? "PUBLIC" : "PRIVÉ"}{#if ep.tls} · TLS{/if} · {truncate(ep.name, 12)}</span>
+                                  {/each}
+                                </span>
+                              {/if}
                             </span>
                           </button>
                         {/each}
@@ -734,6 +790,13 @@
                               <strong class="cloud-card-name">{truncate(node.name, 26)}</strong>
                               <span class="cloud-card-type">{node.label || node.subtitle || ""}</span>
                               <span class="cloud-card-meta"><i class="cloud-status-dot"></i>{node.resourceGroup || ""} · {node.plan || "—"} · {node.provisioningState || "Pending"}</span>
+                              {#if node.endpoints?.length}
+                                <span class="cloud-card-endpoints">
+                                  {#each node.endpoints as ep (ep.visibility + ":" + ep.name + ":" + ep.address)}
+                                    <span class={`cloud-endpoint ${ep.visibility}`} title={`${ep.name}${ep.protocol ? " · " + ep.protocol : ""}${ep.tls ? " · TLS" : ""} · ${ep.address}`}>{ep.visibility === "public" ? "PUBLIC" : "PRIVÉ"}{#if ep.tls} · TLS{/if} · {truncate(ep.name, 12)}</span>
+                                  {/each}
+                                </span>
+                              {/if}
                             </span>
                           </button>
                         {/each}
@@ -774,6 +837,22 @@
             <span class="tag">{selectedNode.health || "santé inconnue"}</span>
             {#if selectedNode.plan}<span class="tag">{selectedNode.plan}</span>{/if}
           </div>
+          {#if selectedNode.endpoints?.length}
+            <h3 class="arch-inspector-title">Endpoints</h3>
+            <div class="endpoint-list">
+              {#each selectedNode.endpoints as ep (ep.visibility + ":" + ep.name + ":" + ep.address)}
+                <div class="endpoint-row">
+                  <div class="row">
+                    <span class={`ep-pill ${ep.visibility}`}>{ep.visibility === "public" ? "PUBLIC" : "PRIVÉ"}</span>
+                    {#if ep.tls}<span class="tag">TLS</span>{/if}
+                    <strong>{ep.name}</strong>
+                    {#if ep.protocol && ep.protocol !== ep.name}<span class="small muted">{ep.protocol}</span>{/if}
+                  </div>
+                  <code class="endpoint-address">{ep.address}</code>
+                </div>
+              {/each}
+            </div>
+          {/if}
         {/if}
         <dl class="kv arch-kv">
           {#if selectedNode.uid}<dt>UUID</dt><dd class="mono">{selectedNode.uid}</dd>{/if}
@@ -852,6 +931,8 @@
           <div><span class="arch-stat-value tone-ok-text">{graph.summary.healthy}</span><span class="muted small">sains</span></div>
           <div><span class="arch-stat-value tone-warn-text">{graph.summary.attention}</span><span class="muted small">à vérifier</span></div>
           <div><span class="arch-stat-value">{graph.summary.relations}</span><span class="muted small">dépendances</span></div>
+          <div><span class="arch-stat-value tone-public-text">{graph.summary.publicEndpoints ?? 0}</span><span class="muted small">endpoints publics</span></div>
+          <div><span class="arch-stat-value tone-private-text">{graph.summary.privateEndpoints ?? 0}</span><span class="muted small">endpoints privés</span></div>
         </div>
       {/if}
     </aside>

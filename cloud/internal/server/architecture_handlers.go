@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/philipota/arp-homelab/cloud/internal/domain"
@@ -12,25 +13,35 @@ import (
 )
 
 type architectureNode struct {
-	ID            string            `json:"id"`
-	Kind          string            `json:"kind"`
-	UID           string            `json:"uid,omitempty"`
-	Name          string            `json:"name"`
-	Label         string            `json:"label,omitempty"`
-	Subtitle      string            `json:"subtitle,omitempty"`
-	Provider      string            `json:"provider,omitempty"`
-	Type          string            `json:"type,omitempty"`
-	Plan          string            `json:"plan,omitempty"`
-	Location      string            `json:"location,omitempty"`
-	Exposure      string            `json:"exposure,omitempty"`
-	Provisioning  string            `json:"provisioningState,omitempty"`
-	Health        string            `json:"health,omitempty"`
-	Project       string            `json:"project,omitempty"`
-	ResourceGroup string            `json:"resourceGroup,omitempty"`
-	ProjectUID    string            `json:"projectUid,omitempty"`
-	GroupUID      string            `json:"groupUid,omitempty"`
-	Tags          map[string]string `json:"tags,omitempty"`
-	Outputs       map[string]any    `json:"outputs,omitempty"`
+	ID            string                 `json:"id"`
+	Kind          string                 `json:"kind"`
+	UID           string                 `json:"uid,omitempty"`
+	Name          string                 `json:"name"`
+	Label         string                 `json:"label,omitempty"`
+	Subtitle      string                 `json:"subtitle,omitempty"`
+	Provider      string                 `json:"provider,omitempty"`
+	Type          string                 `json:"type,omitempty"`
+	Plan          string                 `json:"plan,omitempty"`
+	Location      string                 `json:"location,omitempty"`
+	Exposure      string                 `json:"exposure,omitempty"`
+	Provisioning  string                 `json:"provisioningState,omitempty"`
+	Health        string                 `json:"health,omitempty"`
+	Project       string                 `json:"project,omitempty"`
+	ResourceGroup string                 `json:"resourceGroup,omitempty"`
+	ProjectUID    string                 `json:"projectUid,omitempty"`
+	GroupUID      string                 `json:"groupUid,omitempty"`
+	Tags          map[string]string      `json:"tags,omitempty"`
+	Outputs       map[string]any         `json:"outputs,omitempty"`
+	Endpoints     []architectureEndpoint `json:"endpoints,omitempty"`
+}
+
+type architectureEndpoint struct {
+	Name       string `json:"name"`
+	Address    string `json:"address"`
+	Protocol   string `json:"protocol,omitempty"`
+	Visibility string `json:"visibility"`
+	TLS        bool   `json:"tls,omitempty"`
+	Source     string `json:"source,omitempty"`
 }
 
 type architectureEdge struct {
@@ -57,6 +68,177 @@ type containerAppSpecRef struct {
 }
 
 func architectureNodeID(kind, uid string) string { return kind + ":" + uid }
+
+func architecturePort(value any) string {
+	switch v := value.(type) {
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	case int:
+		return strconv.Itoa(v)
+	case string:
+		return strings.TrimSpace(v)
+	case nil:
+		return ""
+	default:
+		return strings.TrimSpace(fmt.Sprint(v))
+	}
+}
+
+func architectureSpecMap(res domain.Resource) map[string]any {
+	var spec map[string]any
+	_ = json.Unmarshal(res.Spec, &spec)
+	if spec == nil {
+		spec = map[string]any{}
+	}
+	return spec
+}
+
+// architectureEffectiveExposure normalizes spec.exposure and keeps the same
+// fallback classification used by the portal's cloud view.
+func architectureEffectiveExposure(res domain.Resource) string {
+	spec := architectureSpecMap(res)
+	exposure := strings.ToLower(strings.TrimSpace(fmt.Sprint(spec["exposure"])))
+	if exposure == "public" {
+		return "public"
+	}
+	if exposure == "private" || exposure == "internal" {
+		return "private"
+	}
+	switch res.Provider + "/" + res.Type {
+	case "compute/container-app", "web/static", "network/dns-zone", "network/vpn":
+		return "public"
+	default:
+		return "private"
+	}
+}
+
+func architectureEndpointProtocol(provider, typ string) string {
+	switch provider {
+	case "sql", "db":
+		return typ
+	case "storage":
+		if typ == "s3" {
+			return "s3"
+		}
+		return "http"
+	case "messaging":
+		switch typ {
+		case "artemis", "mqtt":
+			return "mqtt"
+		case "eventbroker":
+			return "nats"
+		}
+		return typ
+	case "network":
+		switch typ {
+		case "dns-zone":
+			return "dns"
+		case "vpn":
+			return "wireguard"
+		}
+		return "tcp"
+	case "security":
+		return "https"
+	case "compute", "web", "dev", "notify":
+		return "http"
+	}
+	return "tcp"
+}
+
+func architectureRelativePath(outputs map[string]any) string {
+	for _, key := range []string{"appUrl", "docsUrl", "webdavUrl", "gitUrl", "apiUrl", "consoleUrl"} {
+		if value, ok := outputs[key].(string); ok {
+			value = strings.TrimSpace(value)
+			if strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "//") {
+				return value
+			}
+		}
+	}
+	return ""
+}
+
+// architectureEndpoints derives the public and private endpoints exposed by a
+// resource from its actual outputs and spec.exposure. It never fabricates a
+// hostname: missing outputs yield no endpoint.
+func architectureEndpoints(res domain.Resource) []architectureEndpoint {
+	spec := architectureSpecMap(res)
+	outputs := res.Outputs
+	if outputs == nil {
+		outputs = map[string]any{}
+	}
+	exposure := architectureEffectiveExposure(res)
+	endpoints := []architectureEndpoint{}
+	seen := map[string]bool{}
+	add := func(ep architectureEndpoint) {
+		if ep.Address == "" || ep.Visibility == "" {
+			return
+		}
+		key := ep.Visibility + "|" + ep.Name + "|" + ep.Protocol + "|" + ep.Address
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		endpoints = append(endpoints, ep)
+	}
+
+	host, _ := outputs["host"].(string)
+	host = strings.TrimSpace(host)
+	port := architecturePort(outputs["port"])
+	hasHostPort := host != "" && port != ""
+	if hasHostPort {
+		address := host + ":" + port
+		proto := architectureEndpointProtocol(res.Provider, res.Type)
+		specTLS, _ := spec["tls"].(bool)
+		if proto == "http" {
+			path := architectureRelativePath(outputs)
+			privTLS := specTLS
+			privScheme := "http"
+			if privTLS {
+				privScheme = "https"
+			}
+			add(architectureEndpoint{Name: "http", Address: privScheme + "://" + address + path, Protocol: privScheme, Visibility: "private", TLS: privTLS, Source: "outputs.host"})
+			if exposure == "public" {
+				add(architectureEndpoint{Name: "https", Address: "https://" + address + path, Protocol: "https", Visibility: "public", TLS: true, Source: "exposure"})
+			}
+		} else {
+			add(architectureEndpoint{Name: proto, Address: address, Protocol: proto, Visibility: "private", TLS: specTLS, Source: "outputs.host"})
+			if exposure == "public" {
+				add(architectureEndpoint{Name: proto, Address: address, Protocol: proto, Visibility: "public", TLS: true, Source: "exposure"})
+			}
+		}
+	}
+
+	if vaultURI, ok := outputs["vaultUri"].(string); ok && strings.TrimSpace(vaultURI) != "" {
+		add(architectureEndpoint{Name: "vault", Address: strings.TrimSpace(vaultURI), Protocol: "https", Visibility: exposure, TLS: true, Source: "outputs.vaultUri"})
+	}
+	if res.Provider == "network" && res.Type == "dns-zone" {
+		if zone, ok := outputs["zone"].(string); ok && strings.TrimSpace(zone) != "" {
+			add(architectureEndpoint{Name: "dns-zone", Address: strings.TrimSpace(zone), Protocol: "dns", Visibility: "public", Source: "outputs.zone"})
+		}
+	}
+	if !hasHostPort {
+		for _, key := range []string{"appUrl", "docsUrl", "webdavUrl", "gitUrl", "apiUrl", "consoleUrl"} {
+			value, ok := outputs[key].(string)
+			if !ok || !(strings.HasPrefix(value, "http://") || strings.HasPrefix(value, "https://")) {
+				continue
+			}
+			proto := "http"
+			tls := false
+			if strings.HasPrefix(value, "https://") {
+				proto = "https"
+				tls = true
+			}
+			add(architectureEndpoint{Name: strings.TrimSuffix(key, "Url"), Address: value, Protocol: proto, Visibility: exposure, TLS: tls, Source: "outputs." + key})
+		}
+	}
+	sort.SliceStable(endpoints, func(i, j int) bool {
+		if endpoints[i].Visibility != endpoints[j].Visibility {
+			return endpoints[i].Visibility == "public"
+		}
+		return endpoints[i].Name < endpoints[j].Name
+	})
+	return endpoints
+}
 
 // architectureDependencies derives known relationships between resources from
 // their declared specs. It is intentionally conservative: only explicit
@@ -146,12 +328,14 @@ func (s *Server) handleTenantArchitecture(w http.ResponseWriter, r *http.Request
 	nodes := []architectureNode{}
 	edges := []architectureEdge{}
 	summary := map[string]int{
-		"resources": len(visibleResources),
-		"projects":  0,
-		"groups":    0,
-		"healthy":   0,
-		"attention": 0,
-		"relations": 0,
+		"resources":        len(visibleResources),
+		"projects":         0,
+		"groups":           0,
+		"healthy":          0,
+		"attention":        0,
+		"relations":        0,
+		"publicEndpoints":  0,
+		"privateEndpoints": 0,
 	}
 	tenantID := architectureNodeID("tenant", ten.UID)
 	nodes = append(nodes, architectureNode{ID: tenantID, Kind: "tenant", UID: ten.UID, Name: ten.Name, Label: "Tenant", Subtitle: ten.Name})
@@ -207,11 +391,13 @@ func (s *Server) handleTenantArchitecture(w http.ResponseWriter, r *http.Request
 						typeLabel = rt.Name
 					}
 				}
-				exposure := ""
-				var spec map[string]any
-				if json.Unmarshal(res.Spec, &spec) == nil {
-					if v, ok := spec["exposure"].(string); ok {
-						exposure = v
+				exposure := architectureEffectiveExposure(res)
+				endpoints := architectureEndpoints(res)
+				for _, ep := range endpoints {
+					if ep.Visibility == "public" {
+						summary["publicEndpoints"]++
+					} else {
+						summary["privateEndpoints"]++
 					}
 				}
 				nodes = append(nodes, architectureNode{
@@ -219,7 +405,7 @@ func (s *Server) handleTenantArchitecture(w http.ResponseWriter, r *http.Request
 					Subtitle: res.Provider + "/" + res.Type, Provider: res.Provider, Type: res.Type,
 					Plan: res.Plan, Location: res.Location, Exposure: exposure, Provisioning: res.Status.ProvisioningState, Health: res.Status.Health,
 					Project: res.Project, ResourceGroup: res.ResourceGroup, ProjectUID: res.ProjectUID,
-					GroupUID: res.GroupUID, Tags: res.Tags, Outputs: res.Outputs,
+					GroupUID: res.GroupUID, Tags: res.Tags, Outputs: res.Outputs, Endpoints: endpoints,
 				})
 				edges = append(edges, architectureEdge{ID: "contains:" + groupID + "->" + resID, From: groupID, To: resID, Kind: "contains", Label: typeLabel})
 				if strings.EqualFold(res.Status.Health, "healthy") && strings.EqualFold(res.Status.ProvisioningState, "succeeded") {

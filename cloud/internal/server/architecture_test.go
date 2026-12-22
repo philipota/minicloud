@@ -36,6 +36,20 @@ func TestTenantArchitectureGraphRelationshipsAndRBAC(t *testing.T) {
 	put("/api/v1/tenants/acme/projects/prod/resourceGroups/apps/providers/compute/container-app/portal", "small", map[string]any{
 		"image": "nginx:1.29", "vault": "secrets", "secrets": []map[string]any{{"name": "api-token", "env": "API_TOKEN"}},
 	})
+	ctx := context.Background()
+	observe := func(group, provider, typ, name string, outputs map[string]any) {
+		t.Helper()
+		res, err := e.st.GetResourceByPath(ctx, "acme", "prod", group, provider, typ, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.st.UpdateResourceObserved(ctx, res.UID, res.Generation, domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy"}, outputs, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	observe("data", "db", "postgresql", "orders", map[string]any{"host": "127.0.0.1", "port": 5432.0})
+	observe("security", "security", "keyvault", "secrets", map[string]any{"vaultUri": "https://secrets.vault.minicloud.local"})
+	observe("apps", "compute", "container-app", "portal", map[string]any{"host": "127.0.0.1", "port": 8088.0, "appUrl": "/"})
 
 	status, graph, _ := e.do("GET", "/api/v1/tenants/acme/architecture", e.ownerToken, nil, nil)
 	if status != 200 {
@@ -46,6 +60,7 @@ func TestTenantArchitectureGraphRelationshipsAndRBAC(t *testing.T) {
 	kindsByName := map[string]string{}
 	ids := map[string]bool{}
 	exposures := map[string]string{}
+	endpointsByName := map[string][]any{}
 	for _, raw := range nodes {
 		n := raw.(map[string]any)
 		ids[n["id"].(string)] = true
@@ -53,9 +68,35 @@ func TestTenantArchitectureGraphRelationshipsAndRBAC(t *testing.T) {
 		if v, ok := n["exposure"].(string); ok {
 			exposures[n["name"].(string)] = v
 		}
+		if eps, ok := n["endpoints"].([]any); ok {
+			endpointsByName[n["name"].(string)] = eps
+		}
 	}
 	if exposures["orders"] != "private" {
 		t.Fatalf("resource exposure missing in architecture node: %v", exposures)
+	}
+	if len(endpointsByName["orders"]) != 1 || endpointsByName["orders"][0].(map[string]any)["visibility"] != "private" || endpointsByName["orders"][0].(map[string]any)["protocol"] != "postgresql" {
+		t.Fatalf("orders endpoints unexpected: %v", endpointsByName["orders"])
+	}
+	if len(endpointsByName["portal"]) != 2 {
+		t.Fatalf("portal should expose both public and private endpoints: %v", endpointsByName["portal"])
+	}
+	publicEndpoint := false
+	privateEndpoint := false
+	for _, raw := range endpointsByName["portal"] {
+		ep := raw.(map[string]any)
+		if ep["visibility"] == "public" {
+			publicEndpoint = ep["protocol"] == "https" && ep["tls"] == true && strings.HasPrefix(ep["address"].(string), "https://127.0.0.1:8088")
+		}
+		if ep["visibility"] == "private" {
+			privateEndpoint = ep["protocol"] == "http" && strings.HasPrefix(ep["address"].(string), "http://127.0.0.1:8088")
+		}
+	}
+	if !publicEndpoint || !privateEndpoint {
+		t.Fatalf("portal endpoints unexpected: %v", endpointsByName["portal"])
+	}
+	if len(endpointsByName["secrets"]) != 1 || endpointsByName["secrets"][0].(map[string]any)["visibility"] != "private" || endpointsByName["secrets"][0].(map[string]any)["protocol"] != "https" {
+		t.Fatalf("keyvault endpoints unexpected: %v", endpointsByName["secrets"])
 	}
 	if kindsByName["acme"] != "tenant" || kindsByName["prod"] != "project" || kindsByName["apps"] != "resource_group" || kindsByName["orders"] != "resource" {
 		t.Fatalf("unexpected architecture nodes: %v", kindsByName)
@@ -90,7 +131,7 @@ func TestTenantArchitectureGraphRelationshipsAndRBAC(t *testing.T) {
 		t.Fatalf("container-app -> keyvault edge missing: %v", edges)
 	}
 	summary := graph["summary"].(map[string]any)
-	if summary["resources"].(float64) != 3 || summary["projects"].(float64) != 2 || summary["relations"].(float64) != 1 {
+	if summary["resources"].(float64) != 3 || summary["projects"].(float64) != 2 || summary["relations"].(float64) != 1 || summary["publicEndpoints"].(float64) != 1 || summary["privateEndpoints"].(float64) != 3 {
 		t.Fatalf("unexpected summary: %v", summary)
 	}
 
@@ -115,7 +156,6 @@ func TestTenantArchitectureGraphRelationshipsAndRBAC(t *testing.T) {
 	if prodUID == "" || dataGroupUID == "" {
 		t.Fatalf("missing prod/data identifiers: %v %v", projectsBody, groupsBody)
 	}
-	ctx := context.Background()
 	scoped, err := e.st.UpsertUserBySubject(ctx, e.ten.UID, "scoped-reader", "s@example.test", "Scoped Reader", nil)
 	if err != nil {
 		t.Fatal(err)
