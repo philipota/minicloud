@@ -15,6 +15,12 @@
   import OrganizationSubscriptionsScreen from "./screens/OrganizationSubscriptionsScreen.svelte";
   import OrganizationProjectsScreen from "./screens/OrganizationProjectsScreen.svelte";
   import OrganizationProjectScreen from "./screens/OrganizationProjectScreen.svelte";
+  import IdentityUsersScreen from "./screens/IdentityUsersScreen.svelte";
+  import IdentityGroupsScreen from "./screens/IdentityGroupsScreen.svelte";
+  import IdentityApplicationsScreen from "./screens/IdentityApplicationsScreen.svelte";
+  import IdentityApplicationScreen from "./screens/IdentityApplicationScreen.svelte";
+  import IdentityRolesScreen from "./screens/IdentityRolesScreen.svelte";
+  import IdentityManagedIdentitiesScreen from "./screens/IdentityManagedIdentitiesScreen.svelte";
 
   let app = $state<any>({
     bearer: "", csrf: "", me: null, tenant: null,
@@ -32,6 +38,7 @@
     selectedResource: null, selectedResourceUid: "", resourceLoading: false, resourceTab: "overview",
     resourceActivity: { operations: [], audit: [] }, activityLoading: false, reveal: {}, resourceIdentity: null, identityNotice: null,
     architecture: null, architectureLoading: false, architectureSelectedId: "", architectureMode: "logical",
+    selectedApplication: null, applicationRoles: [], applicationMappings: [], createdApplication: null,
   });
   let confirmState = $state<any>({ open: false, title: "", message: "", confirmLabel: "Supprimer" });
   let confirmCallback: (() => Promise<void> | void) | null = null;
@@ -51,7 +58,7 @@
 
   function navigatePath(path: string) {
     setURL(path);
-    void actions.applyLocation();
+    void actions.applyLocation(path);
   }
 
   function resourcePath(r: any) {
@@ -59,6 +66,28 @@
   }
 
   function projectRef(p: any) { return p?.uid || p?.name || p; }
+
+  async function reloadUsers() {
+    const t = encodeURIComponent(app.tenant.name);
+    app.localUsers = (await api.get(`/api/v1/tenants/${t}/directory/users`)).items || [];
+    app.principals = (await api.get(`/api/v1/tenants/${t}/directory/principals`)).items || [];
+  }
+  async function reloadGroups() {
+    const t = encodeURIComponent(app.tenant.name);
+    app.principalGroups = (await api.get(`/api/v1/tenants/${t}/groups`)).items || [];
+    app.principals = (await api.get(`/api/v1/tenants/${t}/directory/principals`)).items || [];
+    app.managedIdentities = (await api.get(`/api/v1/tenants/${t}/managedIdentities`)).items || [];
+    app.assignments = (await api.get(`/api/v1/tenants/${t}/roleAssignments`)).items || [];
+  }
+  async function reloadApplications() {
+    const t = encodeURIComponent(app.tenant.name);
+    app.applications = (await api.get(`/api/v1/tenants/${t}/applications`)).items || [];
+  }
+  async function reloadAssignments() {
+    const t = encodeURIComponent(app.tenant.name);
+    app.assignments = (await api.get(`/api/v1/tenants/${t}/roleAssignments`)).items || [];
+    app.managedIdentities = (await api.get(`/api/v1/tenants/${t}/managedIdentities`)).items || [];
+  }
 
   const actions = {
     navigate(path: string) { navigatePath(path); },
@@ -139,16 +168,20 @@
       }));
       app.operations = operationLists.flat().sort((a: any, b: any) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
     },
-    async applyLocation() {
-      if (typeof window === "undefined") return;
-      const redirect = legacyRedirect(window.location.pathname, window.location.search);
+    async applyLocation(overridePath?: string) {
+      if (typeof window === "undefined" && !overridePath) return;
+      const rawTarget = overridePath || (window.location.pathname + window.location.search);
+      const qIndex = rawTarget.indexOf("?");
+      let pathname = qIndex >= 0 ? rawTarget.slice(0, qIndex) : rawTarget;
+      let search = qIndex >= 0 ? rawTarget.slice(qIndex) : "";
+      const redirect = legacyRedirect(pathname, search);
       if (redirect) {
         replaceState(redirect, {});
-        const [pathname, query] = redirect.split("?");
-        app.route = parseLocation(pathname, query ? `?${query}` : "");
-      } else {
-        app.route = parseLocation(window.location.pathname, window.location.search);
+        const [newPath, query] = redirect.split("?");
+        pathname = newPath;
+        search = query ? `?${query}` : "";
       }
+      app.route = parseLocation(pathname, search);
       if (app.route.name === "resources") {
         app.resourceQuery = app.route.q || "";
         app.resourceTypeFilter = app.route.type || "";
@@ -160,6 +193,9 @@
         app.architectureSelectedId = app.route.select || "";
         app.architectureMode = app.route.mode || "logical";
         await actions.loadArchitecture();
+      } else if (app.route.name === "identityApplication" && app.route.clientId) {
+        app.selectedApplication = null;
+        await actions.loadApplication(app.route.clientId);
       }
     },
     async switchSubscription(uid: string) {
@@ -427,6 +463,245 @@
       app.resourceGroupFilter = group;
       navigatePath("/resources");
     },
+    canManage() {
+      if (!app.me) return false;
+      const roles = ["owner", "contributor", "operator"];
+      if ((app.assignments || []).some((a: any) => a.principalUid === app.me.uid && roles.includes(a.role))) return true;
+      const groupNames = app.me.groups || [];
+      if ((app.assignments || []).some((a: any) => groupNames.includes(a.principalUid) && roles.includes(a.role))) return true;
+      return false;
+    },
+    dismissCreatedApplication() { app.createdApplication = null; },
+    async createUser(user: any) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        await api.post(`${base()}/directory/users`, user);
+        await reloadUsers();
+        app.notice = `Utilisateur ${user.name} créé`;
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    async updateUser(uid: string, patch: any) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        await api.patch(`${base()}/directory/users/${encodeURIComponent(uid)}`, patch);
+        await reloadUsers();
+        app.notice = "Utilisateur mis à jour";
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    async setUserPassword(uid: string, password: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        await api.post(`${base()}/directory/users/${encodeURIComponent(uid)}/password`, { password });
+        app.notice = "Mot de passe mis à jour";
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    confirmDeleteUser(user: any, onDone?: () => void) {
+      actions.askConfirm("Supprimer l'utilisateur", `Supprimer ${user.name || user.email || user.uid} ?`, async () => {
+        app.error = ""; app.notice = "";
+        try {
+          await api.del(`${base()}/directory/users/${encodeURIComponent(user.uid)}`);
+          await reloadUsers();
+          app.notice = `Utilisateur ${user.name || user.email} supprimé`;
+          onDone?.();
+        } catch (e: any) { app.error = e.message || String(e); }
+      });
+    },
+    async createGroup(name: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        await api.post(`${base()}/groups`, { name });
+        await reloadGroups();
+        app.notice = `Groupe ${name} créé`;
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    confirmDeleteGroup(group: any, onDone?: () => void) {
+      actions.askConfirm("Supprimer le groupe", `Supprimer le groupe ${group.name} ?`, async () => {
+        app.error = ""; app.notice = "";
+        try {
+          await api.del(`${base()}/groups/${encodeURIComponent(group.uid)}`);
+          await reloadGroups();
+          app.notice = `Groupe ${group.name} supprimé`;
+          onDone?.();
+        } catch (e: any) { app.error = e.message || String(e); }
+      });
+    },
+    async addGroupMember(groupUid: string, principalUid: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        await api.post(`${base()}/groups/${encodeURIComponent(groupUid)}/members`, { principalUid });
+        await reloadGroups();
+        app.notice = "Membre ajouté au groupe";
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    async removeGroupMember(groupUid: string, principalUid: string) {
+      app.error = ""; app.notice = "";
+      try {
+        await api.del(`${base()}/groups/${encodeURIComponent(groupUid)}/members/${encodeURIComponent(principalUid)}`);
+        await reloadGroups();
+        app.notice = "Membre retiré du groupe";
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+    },
+    async createApplication(data: any) {
+      app.busy = true; app.error = ""; app.notice = ""; app.createdApplication = null;
+      try {
+        const out = await api.post(`${base()}/applications`, data);
+        app.createdApplication = { ...out.application, clientSecret: out.clientSecret || "" };
+        await reloadApplications();
+        app.notice = `Application ${out.application.name} enregistrée`;
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    confirmDeleteApplication(client: any, onDone?: () => void) {
+      actions.askConfirm("Supprimer l'application", `Supprimer l'application ${client.name} ?`, async () => {
+        app.error = ""; app.notice = "";
+        try {
+          await api.del(`${base()}/applications/${encodeURIComponent(client.clientId)}`);
+          await reloadApplications();
+          app.createdApplication = null;
+          app.notice = `Application ${client.name} supprimée`;
+          if (app.route.name === "identityApplication") navigatePath("/identity/applications");
+          onDone?.();
+        } catch (e: any) { app.error = e.message || String(e); }
+      });
+    },
+    async rotateApplicationSecret(client: any) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const out = await api.post(`${base()}/applications/${encodeURIComponent(client.clientId)}/secret`);
+        app.createdApplication = { ...client, clientSecret: out.clientSecret };
+        app.notice = `Nouveau secret généré pour ${client.name}`;
+        if (app.selectedApplication) await actions.loadApplication(client.clientId);
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    openApplication(clientId: string) { navigatePath(`/identity/applications/${encodeURIComponent(clientId)}`); },
+    async loadApplication(clientId: string) {
+      app.error = "";
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const cid = encodeURIComponent(clientId);
+        const [client, roles, mappings] = await Promise.all([
+          api.get(`${base()}/applications/${cid}`),
+          api.get(`${base()}/applications/${cid}/roles`),
+          api.get(`${base()}/applications/${cid}/roleMappings`),
+        ]);
+        app.selectedApplication = client;
+        app.applicationRoles = roles.items || [];
+        app.applicationMappings = mappings.items || [];
+        return true;
+      } catch (e: any) { app.selectedApplication = null; app.error = e.message || String(e); return false; }
+    },
+    async addApplicationRole(clientId: string, role: string, description: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        await api.post(`${base()}/applications/${encodeURIComponent(clientId)}/roles`, { role, description });
+        await actions.loadApplication(clientId);
+        app.notice = `Rôle ${role} ajouté`;
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    async deleteApplicationRole(clientId: string, role: string) {
+      app.error = ""; app.notice = "";
+      try {
+        await api.del(`${base()}/applications/${encodeURIComponent(clientId)}/roles/${encodeURIComponent(role)}`);
+        await actions.loadApplication(clientId);
+        app.notice = `Rôle ${role} supprimé`;
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+    },
+    async addApplicationMapping(clientId: string, group: string, role: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        await api.post(`${base()}/applications/${encodeURIComponent(clientId)}/roleMappings`, { group, role });
+        await actions.loadApplication(clientId);
+        app.notice = `Mapping ${group} → ${role} ajouté`;
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    async deleteApplicationMapping(clientId: string, group: string, role: string) {
+      app.error = ""; app.notice = "";
+      try {
+        await api.del(`${base()}/applications/${encodeURIComponent(clientId)}/roleMappings/${encodeURIComponent(group)}/${encodeURIComponent(role)}`);
+        await actions.loadApplication(clientId);
+        app.notice = "Mapping supprimé";
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+    },
+    async createCustomRole(name: string, permissions: string[]) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        await api.post("/api/v1/roles", { name, permissions });
+        app.roles = (await api.get("/api/v1/roles")).items || [];
+        app.notice = `Rôle ${name} créé`;
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    confirmDeleteRole(role: any) {
+      actions.askConfirm("Supprimer le rôle", `Supprimer le rôle personnalisé ${role.name} ?`, async () => {
+        app.error = ""; app.notice = "";
+        try {
+          await api.del(`/api/v1/roles/${encodeURIComponent(role.name)}`);
+          app.roles = (await api.get("/api/v1/roles")).items || [];
+          app.notice = `Rôle ${role.name} supprimé`;
+        } catch (e: any) { app.error = e.message || String(e); }
+      });
+    },
+    async createAssignment(assign: any) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const out = await api.post(`${base()}/roleAssignments`, assign);
+        await reloadAssignments();
+        app.notice = `Rôle ${out.role} attribué`;
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    confirmDeleteAssignment(a: any) {
+      actions.askConfirm("Retirer l'attribution", `Retirer le rôle ${a.role} sur ${a.scopeType}:${a.scopeUid} ?`, async () => {
+        app.error = ""; app.notice = "";
+        try {
+          await api.del(`${base()}/roleAssignments/${encodeURIComponent(a.uid)}`);
+          await reloadAssignments();
+          app.notice = "Attribution retirée";
+        } catch (e: any) { app.error = e.message || String(e); }
+      });
+    },
+    async addManagedIdentityToGroup(principalId: string, groupUid: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        await api.post(`${base()}/groups/${encodeURIComponent(groupUid)}/members`, { principalUid: principalId });
+        await reloadGroups();
+        app.notice = "Identité managée ajoutée au groupe";
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    async addManagedIdentityRole(principalId: string, role: string, scopeType: string, scopeUid: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        await api.post(`${base()}/roleAssignments`, { principalUid: principalId, role, scopeType, scopeUid });
+        await reloadAssignments();
+        app.notice = `Rôle ${role} attribué à l'identité managée`;
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
   };
   const ctrl = { app, actions, api };
 
@@ -492,6 +767,18 @@
         <OrganizationProjectsScreen {ctrl} />
       {:else if app.route.name === "project"}
         <OrganizationProjectScreen {ctrl} />
+      {:else if app.route.name === "identityUsers"}
+        <IdentityUsersScreen {ctrl} />
+      {:else if app.route.name === "identityGroups"}
+        <IdentityGroupsScreen {ctrl} />
+      {:else if app.route.name === "identityApplications"}
+        <IdentityApplicationsScreen {ctrl} />
+      {:else if app.route.name === "identityApplication"}
+        <IdentityApplicationScreen {ctrl} />
+      {:else if app.route.name === "identityRoles"}
+        <IdentityRolesScreen {ctrl} />
+      {:else if app.route.name === "identityManagedIdentities"}
+        <IdentityManagedIdentitiesScreen {ctrl} />
       {:else}
         <PlaceholderScreen title={routeTitle(app.route.name)} description={`Écran ${routeToPath(app.route)} en cours de migration.`} />
       {/if}

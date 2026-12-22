@@ -1,0 +1,101 @@
+<script lang="ts">
+  import Drawer from "../components/Drawer.svelte";
+  import ScreenHeader from "../components/ScreenHeader.svelte";
+  import Tabs from "../components/Tabs.svelte";
+  let { ctrl }: { ctrl: any } = $props();
+  const app = $derived(ctrl.app);
+  const actions = $derived(ctrl.actions);
+  let tab = $state("assignments");
+  let assignOpen = $state(false);
+  let roleOpen = $state(false);
+  let assign = $state({ principalUid: "", role: "reader", scopeType: "tenant", scopeUid: "" });
+  let roleDraft = $state({ name: "", permissions: "resources/read" });
+  const tabs = [{ id: "assignments", label: "Attributions" }, { id: "roles", label: "Rôles" }];
+  const scopeOptions = $derived.by(() => {
+    if (assign.scopeType === "tenant") return [{ value: app.tenant?.uid || "", label: app.tenant?.name || "Tenant" }];
+    if (assign.scopeType === "project") return (app.projects || []).map((p: any) => ({ value: p.uid, label: p.name }));
+    if (assign.scopeType === "resource_group") return (app.allGroups || []).map((g: any) => ({ value: g.uid, label: `${g.project} / ${g.name}` }));
+    if (assign.scopeType === "resource") return (app.tenantResources || []).map((r: any) => ({ value: r.uid, label: `${r.project} / ${r.name}` }));
+    return [];
+  });
+  $effect(() => {
+    if (assignOpen && (!assign.scopeUid || !scopeOptions.some((o: any) => o.value === assign.scopeUid))) {
+      assign.scopeUid = scopeOptions[0]?.value || "";
+    }
+  });
+  function openAssign() {
+    assign = { principalUid: app.principals?.[0]?.uid || "", role: app.roles?.[0]?.name || "reader", scopeType: "tenant", scopeUid: app.tenant?.uid || "" };
+    assignOpen = true;
+  }
+  function principalLabel(uid: string) {
+    const found = (app.principals || []).find((p: any) => p.uid === uid);
+    return found ? `${found.name || found.uid} · ${found.kind}` : uid;
+  }
+  async function submitAssign() {
+    if (!assign.principalUid || !assign.role || !assign.scopeUid) return;
+    const ok = await actions.createAssignment(assign);
+    if (ok) assignOpen = false;
+  }
+  async function submitRole() {
+    if (!roleDraft.name.trim()) return;
+    const permissions = roleDraft.permissions.split(",").map((p) => p.trim()).filter(Boolean);
+    const ok = await actions.createCustomRole(roleDraft.name.trim(), permissions);
+    if (ok) { roleDraft = { name: "", permissions: "resources/read" }; roleOpen = false; }
+  }
+</script>
+
+<ScreenHeader eyebrow="Identité & accès" title="Rôles & attributions" description="Droits RBAC MiniCloud et rôles personnalisés." actionLabel={tab === "assignments" ? "Attribuer un rôle" : "Créer un rôle personnalisé"} onaction={() => (tab === "assignments" ? openAssign() : (roleOpen = true))} />
+
+<Tabs {tabs} active={tab} onselect={(id) => (tab = id)} />
+
+{#if tab === "assignments"}
+  <section class="panel panel-pad">
+    {#if !app.assignments.length}<div class="empty">Aucune attribution RBAC.</div>
+    {:else}
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Bénéficiaire</th><th>Rôle</th><th>Portée</th><th></th></tr></thead>
+        <tbody>
+          {#each app.assignments as a}
+            <tr>
+              <td>{principalLabel(a.principalUid)}</td>
+              <td><span class="tag">{a.role}</span></td>
+              <td class="small">{a.scopeType} · <span class="mono">{a.scopeUid}</span></td>
+              <td style="text-align:right"><button class="btn btn-danger btn-sm" onclick={() => actions.confirmDeleteAssignment(a)} disabled={!actions.canManage()}>Retirer</button></td>
+            </tr>
+          {/each}
+        </tbody>
+      </table></div>
+    {/if}
+  </section>
+{:else}
+  <section class="panel panel-pad">
+    <div class="section-head"><h2>Rôles disponibles</h2><button class="btn btn-sm" onclick={() => (roleOpen = true)}>Créer un rôle personnalisé</button></div>
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Nom</th><th>Type</th><th>Permissions</th><th></th></tr></thead>
+      <tbody>
+        {#each app.roles as role}
+          <tr>
+            <td><strong>{role.name}</strong></td>
+            <td><span class="tag">{role.builtIn ? "Intégré" : "Personnalisé"}</span></td>
+            <td class="mono small">{(role.permissions || []).join(", ")}</td>
+            <td style="text-align:right">{#if !role.builtIn}<button class="btn btn-danger btn-sm" onclick={() => actions.confirmDeleteRole(role)} disabled={!actions.canManage()}>Supprimer</button>{/if}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table></div>
+  </section>
+{/if}
+
+<Drawer open={assignOpen} title="Attribuer un rôle" onclose={() => (assignOpen = false)}>
+  <div class="field"><label for="assign-principal">Bénéficiaire</label><select id="assign-principal" class="input" bind:value={assign.principalUid}>{#each app.principals || [] as p}<option value={p.uid}>{p.name || p.uid} · {p.kind}</option>{/each}</select></div>
+  <div class="field"><label for="assign-role">Rôle</label><select id="assign-role" class="input" bind:value={assign.role}>{#each app.roles || [] as role}<option value={role.name}>{role.name}</option>{/each}</select></div>
+  <div class="field"><label for="assign-scope-type">Type de portée</label><select id="assign-scope-type" class="input" bind:value={assign.scopeType}><option value="tenant">Tenant</option><option value="project">Projet</option><option value="resource_group">Groupe de ressources</option><option value="resource">Ressource</option></select></div>
+  <div class="field"><label for="assign-scope-uid">Portée</label><select id="assign-scope-uid" class="input" bind:value={assign.scopeUid}>{#each scopeOptions as opt}<option value={opt.value}>{opt.label}</option>{/each}</select></div>
+  <div class="row"><button class="btn btn-primary" onclick={submitAssign} disabled={app.busy || !assign.principalUid || !assign.scopeUid}>Attribuer</button><button class="btn" onclick={() => (assignOpen = false)}>Annuler</button></div>
+</Drawer>
+
+<Drawer open={roleOpen} title="Créer un rôle personnalisé" onclose={() => (roleOpen = false)}>
+  <div class="field"><label for="custom-role-name">Nom</label><input id="custom-role-name" class="input mono" bind:value={roleDraft.name} placeholder="catalog-reader" /></div>
+  <div class="field"><label for="custom-role-perms">Permissions (séparées par des virgules)</label><input id="custom-role-perms" class="input mono" bind:value={roleDraft.permissions} placeholder="resources/read,quotas/read" /></div>
+  <div class="row"><button class="btn btn-primary" onclick={submitRole} disabled={app.busy || !roleDraft.name.trim()}>Créer</button><button class="btn" onclick={() => (roleOpen = false)}>Annuler</button></div>
+</Drawer>

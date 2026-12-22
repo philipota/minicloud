@@ -1,0 +1,91 @@
+<script lang="ts">
+  import Drawer from "../components/Drawer.svelte";
+  import ScreenHeader from "../components/ScreenHeader.svelte";
+  import EmptyState from "../components/EmptyState.svelte";
+  let { ctrl }: { ctrl: any } = $props();
+  const app = $derived(ctrl.app);
+  const actions = $derived(ctrl.actions);
+  let createOpen = $state(false);
+  let newGroup = $state("");
+  let selectedGroup = $state<any>(null);
+  let principalToAdd = $state("");
+  const selectedMembers = $derived(selectedGroup ? (app.principalGroups.find((g: any) => g.uid === selectedGroup.uid)?.members || selectedGroup.members || []) : []);
+  async function create() {
+    if (!newGroup.trim()) return;
+    const ok = await actions.createGroup(newGroup.trim());
+    if (ok) { newGroup = ""; createOpen = false; }
+  }
+  async function addMember() {
+    if (!selectedGroup || !principalToAdd) return;
+    const ok = await actions.addGroupMember(selectedGroup.uid, principalToAdd);
+    if (ok) principalToAdd = "";
+  }
+  async function removeMember(principalUid: string) {
+    if (!selectedGroup) return;
+    await actions.removeGroupMember(selectedGroup.uid, principalUid);
+  }
+  function deleteGroup() {
+    if (!selectedGroup) return;
+    const uid = selectedGroup.uid;
+    actions.confirmDeleteGroup(selectedGroup, () => { if (selectedGroup?.uid === uid) selectedGroup = null; });
+  }
+</script>
+
+<ScreenHeader eyebrow="Identité & accès" title="Groupes" description="Groupes locaux MiniCloud et groupes de claims OIDC." actionLabel="Créer un groupe" onaction={() => (createOpen = true)} />
+
+<section class="panel panel-pad">
+  {#if !app.principalGroups.length}
+    <EmptyState title="Aucun groupe" description="Créez un groupe local pour regrouper utilisateurs, services et identités managées."><button class="btn btn-primary" onclick={() => (createOpen = true)}>Créer un groupe</button></EmptyState>
+  {:else}
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Nom</th><th>Membres</th><th>Source</th><th></th></tr></thead>
+      <tbody>
+        {#each app.principalGroups as group}
+          <tr>
+            <td><strong>{group.name}</strong><div class="mono small muted">{group.uid}</div></td>
+            <td>{(group.members || []).length}</td>
+            <td><span class="tag">{group.source === "mixed" ? "Local + claims" : "Local"}</span></td>
+            <td style="text-align:right"><button class="btn btn-sm" onclick={() => { selectedGroup = { ...group }; principalToAdd = ""; }}>Gérer</button></td>
+          </tr>
+        {/each}
+      </tbody>
+    </table></div>
+  {/if}
+</section>
+
+<Drawer open={createOpen} title="Créer un groupe" onclose={() => (createOpen = false)}>
+  <div class="field"><label for="group-name">Nom</label><input id="group-name" class="input mono" bind:value={newGroup} placeholder="Platform Admins" /></div>
+  <p class="muted small">Le nom peut reprendre un nom de groupe LDAP/OIDC (lettres, chiffres, espaces, . _ @ -).</p>
+  <div class="row"><button class="btn btn-primary" onclick={create} disabled={app.busy || !newGroup.trim()}>Créer</button><button class="btn" onclick={() => (createOpen = false)}>Annuler</button></div>
+</Drawer>
+
+<Drawer open={!!selectedGroup} title={`Groupe · ${selectedGroup?.name || ""}`} onclose={() => (selectedGroup = null)}>
+  {#if selectedGroup}
+    <p class="small muted">UID : <code class="mono">{selectedGroup.uid}</code></p>
+    <h3>Membres</h3>
+    {#if !selectedMembers.length}<p class="muted small">Aucun membre.</p>
+    {:else}
+      <div class="stack">
+        {#each selectedMembers as member}
+          <div class="row" style="justify-content:space-between;border-bottom:1px solid var(--border);padding-bottom:6px">
+            <div><strong>{member.name || member.uid}</strong> <span class="tag">{member.kind}</span></div>
+            <button class="btn btn-danger btn-sm" onclick={() => removeMember(member.uid)} disabled={!actions.canManage()}>Retirer</button>
+          </div>
+        {/each}
+      </div>
+    {/if}
+    <h3>Ajouter un membre</h3>
+    <div class="field">
+      <label for="group-member">Principal (utilisateur, groupe, service principal, identité managée)</label>
+      <select id="group-member" class="input" bind:value={principalToAdd}>
+        <option value="">Sélectionner…</option>
+        {#each app.principals || [] as principal}
+          <option value={principal.uid}>{principal.name || principal.uid} · {principal.kind}</option>
+        {/each}
+      </select>
+    </div>
+    <div class="row"><button class="btn btn-primary" onclick={addMember} disabled={app.busy || !principalToAdd || !actions.canManage()}>Ajouter</button></div>
+    <hr style="border:0;border-top:1px solid var(--border);width:100%" />
+    <div class="row"><button class="btn btn-danger" onclick={deleteGroup} disabled={!actions.canManage()}>Supprimer le groupe</button></div>
+  {/if}
+</Drawer>

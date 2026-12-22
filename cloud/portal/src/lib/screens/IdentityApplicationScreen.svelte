@@ -1,0 +1,116 @@
+<script lang="ts">
+  import Drawer from "../components/Drawer.svelte";
+  import ScreenHeader from "../components/ScreenHeader.svelte";
+  let { ctrl }: { ctrl: any } = $props();
+  const app = $derived(ctrl.app);
+  const actions = $derived(ctrl.actions);
+  let accessOpen = $state(false);
+  let accessKind = $state("role");
+  let roleName = $state("");
+  let roleDescription = $state("");
+  let mappingGroup = $state("");
+  let mappingRole = $state("");
+  const client = $derived(app.selectedApplication);
+  const groupOptions = $derived.by(() => {
+    const names = new Set<string>();
+    for (const g of app.principalGroups || []) names.add(g.name);
+    for (const u of app.localUsers || []) for (const g of u.groups || []) names.add(g);
+    return Array.from(names).sort();
+  });
+  function openAccess(kind = "role") { accessKind = kind; roleName = ""; roleDescription = ""; mappingGroup = ""; mappingRole = app.applicationRoles?.[0]?.role || ""; accessOpen = true; }
+  async function addAccess() {
+    if (!client) return;
+    let ok = false;
+    if (accessKind === "role") {
+      if (!roleName.trim()) return;
+      ok = await actions.addApplicationRole(client.clientId, roleName.trim(), roleDescription.trim());
+      if (ok) { roleName = ""; roleDescription = ""; accessOpen = false; }
+    } else {
+      if (!mappingGroup.trim() || !mappingRole) return;
+      ok = await actions.addApplicationMapping(client.clientId, mappingGroup.trim(), mappingRole);
+      if (ok) { mappingGroup = ""; accessOpen = false; }
+    }
+  }
+  function deleteApp() {
+    if (!client) return;
+    actions.confirmDeleteApplication(client);
+  }
+</script>
+
+<div class="crumbs"><button class="crumb" onclick={() => actions.navigate("/identity/applications")}>Identité & accès</button><span aria-hidden="true">/</span><span>{client?.name || app.route.clientId}</span></div>
+{#if !client}
+  <div class="panel panel-pad">Chargement de l'application…</div>
+{:else}
+  <ScreenHeader eyebrow="Application OIDC" title={client.name} description={`clientId ${client.clientId} · ${client.public ? "public (PKCE)" : "confidentiel"}`} actionLabel="Ajouter un rôle ou un mapping" onaction={() => openAccess("role")} />
+  {#if app.createdApplication?.clientId === client.clientId && app.createdApplication?.clientSecret}
+    <div class="alert alert-ok small" role="status" style="margin-bottom:1rem">Secret client affiché une seule fois : <code class="mono">{app.createdApplication.clientSecret}</code></div>
+  {/if}
+
+  <div class="grid cols-2">
+    <section class="panel panel-pad">
+      <div class="section-head"><h2>Rôles applicatifs</h2><button class="btn btn-sm" onclick={() => openAccess("role")}>Ajouter un rôle</button></div>
+      {#if !app.applicationRoles?.length}<div class="empty">Aucun rôle applicatif déclaré.</div>
+      {:else}
+        <div class="stack">
+          {#each app.applicationRoles as role}
+            <div class="row" style="justify-content:space-between;border-bottom:1px solid var(--border);padding-bottom:6px">
+              <div><strong class="mono">{role.role}</strong>{#if role.description}<div class="small muted">{role.description}</div>{/if}</div>
+              <button class="btn btn-danger btn-sm" onclick={() => actions.deleteApplicationRole(client.clientId, role.role)} disabled={!actions.canManage()}>Supprimer</button>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </section>
+    <section class="panel panel-pad">
+      <div class="section-head"><h2>Mapping groupes → rôles</h2><button class="btn btn-sm" onclick={() => openAccess("mapping")}>Ajouter un mapping</button></div>
+      {#if !app.applicationMappings?.length}<div class="empty">Aucun mapping groupe → rôle.</div>
+      {:else}
+        <div class="stack">
+          {#each app.applicationMappings as mapping}
+            <div class="row" style="justify-content:space-between;border-bottom:1px solid var(--border);padding-bottom:6px">
+              <div><strong>{mapping.group}</strong> <span class="muted">→</span> <code class="mono">{mapping.role}</code></div>
+              <button class="btn btn-danger btn-sm" onclick={() => actions.deleteApplicationMapping(client.clientId, mapping.group, mapping.role)} disabled={!actions.canManage()}>Supprimer</button>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </section>
+  </div>
+
+  <section class="panel panel-pad" style="margin-top:1rem">
+    <details>
+      <summary class="small muted">Configuration de l'application</summary>
+      <div class="form-grid" style="margin-top:1rem">
+        <dl class="kv">
+          <dt>Client ID</dt><dd class="mono">{client.clientId}</dd>
+          <dt>Type</dt><dd>{client.public ? "Public · PKCE" : "Confidentiel"}</dd>
+          <dt>Trusted</dt><dd>{client.trusted ? "Oui" : "Non"}</dd>
+          <dt>Redirect URIs</dt><dd class="mono">{(client.redirectUris || []).join(", ") || "—"}</dd>
+          <dt>Scopes</dt><dd class="mono">{(client.scopes || []).join(" ")}</dd>
+        </dl>
+        <div class="row">
+          {#if !client.public}<button class="btn" onclick={() => actions.rotateApplicationSecret(client)} disabled={!actions.canManage()}>Nouveau secret</button>{/if}
+          {#if client.clientId !== "minicloud-portal" && client.clientId !== "minicloud-cli"}<button class="btn btn-danger" onclick={deleteApp} disabled={!actions.canManage()}>Supprimer l'application</button>{/if}
+        </div>
+      </div>
+    </details>
+  </section>
+{/if}
+
+<Drawer open={accessOpen} title="Ajouter un rôle ou un mapping" onclose={() => (accessOpen = false)}>
+  <div class="field">
+    <label for="access-kind">Type</label>
+    <select id="access-kind" class="input" bind:value={accessKind}>
+      <option value="role">Rôle applicatif</option>
+      <option value="mapping">Mapping groupe → rôle</option>
+    </select>
+  </div>
+  {#if accessKind === "role"}
+    <div class="field"><label for="role-name">Rôle</label><input id="role-name" class="input mono" bind:value={roleName} placeholder="admin" /></div>
+    <div class="field"><label for="role-description">Description</label><input id="role-description" class="input" bind:value={roleDescription} /></div>
+  {:else}
+    <div class="field"><label for="mapping-group">Groupe (local ou claim OIDC)</label><input id="mapping-group" class="input mono" list="mapping-groups" bind:value={mappingGroup} /><datalist id="mapping-groups">{#each groupOptions as group}<option value={group}></option>{/each}</datalist></div>
+    <div class="field"><label for="mapping-role">Rôle</label><select id="mapping-role" class="input" bind:value={mappingRole}>{#each app.applicationRoles || [] as role}<option value={role.role}>{role.role}</option>{/each}</select></div>
+  {/if}
+  <div class="row"><button class="btn btn-primary" onclick={addAccess} disabled={app.busy || !client}>Ajouter</button><button class="btn" onclick={() => (accessOpen = false)}>Annuler</button></div>
+</Drawer>
