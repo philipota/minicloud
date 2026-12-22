@@ -5,5 +5,5 @@ useDefault = true
 description = "Fake credentials deliberately used by unit/integration test fixtures"
 ruleIDs = ["generic-api-key"]
 paths = [
-  '''^internal/auth/totp_test\.go$''',
+  '''(^|/)internal/auth/totp_test\.go$''',
 ]
