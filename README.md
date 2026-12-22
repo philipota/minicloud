@@ -139,6 +139,16 @@ Commandes historiques (non MiniCloud) : `./install.sh`, `./install-release.sh`,
 `make status`, `make doctor`, `make check`. Les secrets locaux legacy restent
 hors Git ; ne les mélangez pas avec l'état MiniCloud (`/var/lib/minicloud`).
 
+## Développement et hooks prek
+
+Le dépôt utilise **prek** pour les hooks Git (pre-commit rapides et CI locale complète en pre-push) :
+
+```bash
+make hooks                 # active les hooks pre-commit + pre-push
+prek run --all-files       # hooks rapides sur tous les fichiers
+./scripts/ci_local.sh      # CI locale complète (identique GitHub Actions)
+```
+
 ## Graphe de code (Graphify)
 
 Le dépôt utilise Graphify pour interroger le code par graphe
