@@ -1,17 +1,17 @@
 # Graph Report - arp-homelab  (2026-12-22)
 
 ## Corpus Check
-- 685 files · ~766,122 words
+- 685 files · ~766,165 words
 - Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 62 file(s) not represented in the graph (top: .example 21, .container 19, (none) 10)
+- Unclassified: 61 file(s) not represented in the graph (top: .example 21, .container 19, (none) 9)
 
 ## Summary
-- 16117 nodes · 50680 edges · 458 communities (225 shown, 233 thin omitted)
+- 16117 nodes · 50679 edges · 458 communities (225 shown, 233 thin omitted)
 - Extraction: 80% EXTRACTED · 20% INFERRED · 0% AMBIGUOUS · INFERRED: 10217 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `5faed1c9`
+- Built from commit: `6defceed`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -466,10 +466,10 @@
   portal/internal/hawtioproxy/proxy_test.go → cloud/internal/bootstrap/bootstrap.go
 - `ConfigPath()` --calls--> `getenv()`  [INFERRED]
   cloud/internal/cli/config.go → portal/internal/config/config.go
-- `TestLoadConfigDefaultsAndValidation()` --calls--> `LoadConfig()`  [INFERRED]
-  portal/internal/lldapproxy/proxy_test.go → cloud/internal/bootstrap/bootstrap.go
 - `Service` --references--> `ResourceType`  [EXTRACTED]
   portal/internal/catalog/catalog.go → cloud/internal/catalog/catalog.go
+- `TestLoadConfigDefaultsAndValidation()` --calls--> `LoadConfig()`  [INFERRED]
+  portal/internal/lldapproxy/proxy_test.go → cloud/internal/bootstrap/bootstrap.go
 - `choose()` --calls--> `goto()`  [INFERRED]
   portal/web/src/lib/components/CommandPalette.svelte → cloud/portal/src/lib/components/Sidebar.svelte
 
@@ -1379,7 +1379,7 @@ Cohesion: 0.33
 Nodes (5): ByCreatedAt(), ByID(), ByKeyHash(), ByOperationUID(), OrderOption
 
 ## Knowledge Gaps
-- **5 isolated node(s):** `github.com/philipota/arp-homelab/cloud`, `github.com/philipota/arp-homelab/cloud/provider-opentofu`, `github.com/philipota/arp-homelab/portal`, `$app/tsconfig`, `$app/tsconfig`
+- **5 isolated node(s):** `github.com/philipota/arp-homelab/portal`, `$app/tsconfig`, `github.com/philipota/arp-homelab/cloud`, `github.com/philipota/arp-homelab/cloud/provider-opentofu`, `$app/tsconfig`
   These have ≤1 connection - possible missing edges. (Counts symbols only; 1746 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **233 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -1387,16 +1387,16 @@ Nodes (5): ByCreatedAt(), ByID(), ByKeyHash(), ByOperationUID(), OrderOption
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `config` connect `config` to `identity.go`, `entgo.io/ent.Value`, `entgo.io/ent.Value`, `TokenCreate`, `WebSessionMutation`, `SetupTokenMutation`, `TenantMutation`, `DirectoryBlockMutation`, `RateLimitBucketMutation`, `OAuthAppRoleMappingMutation`, `ControlKeyQuery`, `LeaderLeaseQuery`, `AuthFlowQuery`, `ResourceCreate`, `ResourceMutation`, `OperationCreate`, `OperationIdempotencyQuery`, `RateLimitBucketQuery`, `SecretUpdate`, `OperationMutation`, `AuditEventMutation`, `OAuthAppRoleMappingClient`, `ManagedIdentityClient`, `AuditEventCreate`, `scanWithInterceptors`, `ResourceUpdateOne`, `RoleAssignmentMutation`, `mutation.go`, `VaultSetVersionCreate`, `PrincipalMutation`, `ResourceUpdate`, `VaultSetCreate`, `PrincipalCreate`, `SecretMutation`, `VaultSetMutation`, `setContextOp`, `AggregateFunc`, `TransitKeyMutation`, `AuditEventQuery`, `IsNotFound`, `OperationUpdate`, `SubscriptionCreate`, `OAuthAppRoleMutation`, `OAuthClientMutation`, `VaultSetVersionMutation`, `GroupMemberQuery`, `ManagedIdentityQuery`, `OAuthClientQuery`, `OAuthConsentQuery`, `OAuthRefreshTokenQuery`, `OperationQuery`, `OperationUpdateOne`, `PrincipalQuery`, `PrincipalMFAQuery`, `ProjectQuery`, `ResourceQuery`, `ResourceGroupQuery`, `entgo.io/ent/dialect/sql.Selector`, `RoleAssignmentQuery`, `RoleDefinitionQuery`, `SecretQuery`, `SettingQuery`, `SubscriptionQuery`, `TenantQuery`, `TokenQuery`, `TransitKeyQuery`, `VaultSetQuery`, `VaultSetVersionQuery`, `TransitKeyVersionMutation`, `TransitKeyCreate`, `ProjectMutation`, `SettingMutation`, `AuditEventClient`, `OAuthConsentMutation`, `PrincipalMFAMutation`, `VaultSetVersionUpdate`, `OAuthRefreshTokenMutation`, `SubscriptionMutation`, `RoleAssignmentClient`, `TokenClient`, `ManagedIdentityMutation`, `ResourceLockMutation`, `TransitKeyVersionUpdate`, `OAuthRefreshTokenUpdate`, `RoleDefinitionMutation`, `VaultSetVersionClient`, `PrincipalMFACreate`, `ResourceGroupMutation`, `AuditEventUpdateOne`, `PrincipalUpdate`, `ResourceLockCreate`, `ProjectUpdate`, `OperationClient`, `ManagedIdentityUpdate`, `OAuthClientClient`, `VaultSetClient`, `RoleAssignmentCreate`, `GroupMemberMutation`, `VaultSetUpdate`, `Hook`, `OAuthAppRoleCreate`, `OAuthConsentUpdateOne`, `VaultSetUpdateOne`, `PrincipalClient`, `AuditEventUpdate`, `TransitKeyClient`, `PrincipalUpdateOne`, `TransitKeyUpdate`, `ResourceGroupUpdate`, `SettingCreate`, `TransitKeyUpdateOne`, `VaultSetVersionUpdateOne`, `OAuthAppRoleClient`, `OAuthConsentClient`, `ResourceLockClient`, `SubscriptionClient`, `OAuthClientCreate`, `OAuthClientUpdateOne`, `ResourceGroupCreate`, `SetupTokenQuery`, `GroupMemberClient`, `PrincipalMFAClient`, `ResourceGroupClient`, `RoleDefinitionClient`, `WebSessionQuery`, `OAuthClientUpdate`, `OAuthRefreshTokenClient`, `ProjectUpdateOne`, `Tx`, `TransitKeyVersionClient`, `PrincipalMFAUpdateOne`, `ResourceLockUpdateOne`, `SettingClient`, `ManagedIdentityUpdateOne`, `ResourceLockUpdate`, `RoleAssignmentUpdateOne`, `SecretCreate`, `SubscriptionUpdateOne`, `ProjectClient`, `ProjectCreate`, `TransitKeyVersionUpdateOne`, `PrincipalMFAUpdate`, `SubscriptionUpdate`, `OAuthRefreshTokenUpdateOne`, `ResourceGroupUpdateOne`, `OAuthAppRoleUpdateOne`, `OAuthConsentUpdate`, `RoleAssignmentUpdate`, `OAuthAppRoleUpdate`, `TokenMutation`, `AuthFlowMutation`, `WebSessionClient`, `withHooks`, `ControlKeyMutation`, `.mutate`, `SettingUpdate`, `SettingUpdateOne`, `LeaderLeaseMutation`, `ManagedIdentityCreate`, `OAuthConsentCreate`, `OAuthRefreshTokenCreate`, `RateLimitBucketClient`, `encoding/json/jsontext.Value`, `TenantClient`, `ManagedIdentityDelete`, `OAuthAppRoleDelete`, `OAuthConsentDelete`, `PrincipalMFADelete`, `ProjectDelete`, `ResourceLockDelete`, `SecretDelete`, `SubscriptionDelete`, `TransitKeyVersionDelete`, `DirectoryBlockCreate`, `AuthFlowClient`, `.mutate`, `AuthFlowUpdate`, `TokenUpdateOne`, `ControlKeyUpdate`, `TokenUpdate`, `DirectoryBlockClient`, `LeaderLeaseUpdateOne`, `ControlKeyClient`, `LeaderLeaseClient`, `AuthFlowCreate`, `TransitKeyVersion`, `RoleAssignmentDelete`, `TransitKeyDelete`, `LeaderLeaseUpdate`, `OAuthAppRoleMappingUpdateOne`, `SecretUpdateOne`, `OAuthAppRoleMappingUpdate`, `TransitKeyVersionUpdate`, `AuthFlowUpdateOne`, `ControlKeyCreate`, `ControlKeyUpdateOne`, `DirectoryBlockUpdateOne`, `LeaderLeaseCreate`, `OAuthAppRoleMappingCreate`, `AuthFlowDelete`, `DirectoryBlockDelete`, `LeaderLeaseDelete`, `OAuthAppRoleMappingDelete`, `OAuthClientDelete`, `DirectoryBlockUpdate`, `.mutate`, `ControlKey`, `DirectoryBlock`, `OAuthAppRole`, `ResourceGroup`?**
-  _High betweenness centrality (0.103) - this node is a cross-community bridge._
+  _High betweenness centrality (0.110) - this node is a cross-community bridge._
 - **Are the 340 inferred relationships involving `setContextOp()` (e.g. with `.Scan()` and `.All()`) actually correct?**
   _`setContextOp()` has 340 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `github.com/philipota/arp-homelab/cloud`, `github.com/philipota/arp-homelab/cloud/provider-opentofu`, `github.com/philipota/arp-homelab/portal` to the rest of the system?**
+- **What connects `github.com/philipota/arp-homelab/portal`, `$app/tsconfig`, `github.com/philipota/arp-homelab/cloud` to the rest of the system?**
   _5 weakly-connected nodes found - possible missing edges._
 - **Should `.routes` be split into smaller, more focused modules?**
   _Cohesion score 0.09380060143418922 - nodes in this community are weakly interconnected._
-- **Why does `WebSessionMutation` connect `WebSessionMutation` to `identity.go`, `context.Context`, `config`, `websession/where.go`, `time.Time`, `Tx`, `WebSessionClient`, `Op`?**
-  _High betweenness centrality (0.024) - this node is a cross-community bridge._
+- **Why does `ResourceMutation` connect `ResourceMutation` to `resource/where.go`, `identity.go`, `Resource`, `context.Context`, `config`, `time.Time`, `ResourceCreate`, `ResourceUpdateOne`, `mutation.go`, `ResourceUpdate`, `.sqlSave`, `Tx`, `encoding/json/jsontext.Value`, `Op`, `.Where`?**
+  _High betweenness centrality (0.036) - this node is a cross-community bridge._
 - **Should `portal_agent.py` be split into smaller, more focused modules?**
   _Cohesion score 0.053994732221246705 - nodes in this community are weakly interconnected._
-- **Why does `ResourceMutation` connect `ResourceMutation` to `resource/where.go`, `identity.go`, `Resource`, `context.Context`, `config`, `time.Time`, `ResourceCreate`, `ResourceUpdateOne`, `mutation.go`, `ResourceUpdate`, `.sqlSave`, `Tx`, `encoding/json/jsontext.Value`, `Op`, `.Where`?**
-  _High betweenness centrality (0.020) - this node is a cross-community bridge._
+- **Why does `AuditEventCreate` connect `AuditEventCreate` to `identity.go`, `config`, `AuditEventMutation`, `AuditEventClient`, `.sqlSave`?**
+  _High betweenness centrality (0.021) - this node is a cross-community bridge._

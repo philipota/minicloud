@@ -90,6 +90,8 @@ Les workloads restent liés à leur hôte (runtime systemd/OCI local) et les
 états DNS/ingress/ACME ne sont pas répliqués automatiquement entre nœuds : la
 HA ci-dessus couvre le control plane.
 
+![MiniCloud — modes de base du control plane et statut PostgreSQL externe](../screenshots/minicloud-database-modes.png)
+
 ## 2. Construire une release
 
 Le packaging est en Go (`minicloud release build`) et produit :

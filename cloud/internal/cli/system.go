@@ -18,11 +18,12 @@ func versionString() string { return version.Version }
 
 const systemUsage = `usage:
   minicloud system install [--archive PATH|URL | --github-repo OWNER/REPO --version latest|VERSION] [options]
+    options incluent --database sqlite|mariadb|postgresql|mariadb-external|postgresql-external|tidb-external
   minicloud system update [--archive PATH|URL | --github-repo OWNER/REPO --version latest|VERSION] [options]
   minicloud system rollback [--restore-state --yes] [--prefix DIR]
   minicloud system status [--prefix DIR] [--json]
   minicloud system provider install [--prefix DIR] [--from-version VERSION] [--to DIR] [--tfrc FILE]
-  minicloud system bootstrap --state-dir DIR [--listen ADDR] [--public-url URL] [--admin-email EMAIL] [--systemd]
+  minicloud system bootstrap --state-dir DIR [--listen ADDR] [--public-url URL] [--admin-email EMAIL] [--database MODE] [--systemd]
   minicloud system backup --state-dir DIR --output FILE --passphrase-file FILE
   minicloud system restore --archive FILE --state-dir DIR --passphrase-file FILE [--resource UID]
   minicloud system backup-repo init|snapshot|list|restore|check|prune [options]
