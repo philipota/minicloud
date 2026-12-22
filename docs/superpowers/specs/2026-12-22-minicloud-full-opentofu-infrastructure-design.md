@@ -41,7 +41,9 @@ manuelles obligatoires après l'installation du provider).
   - identité : utilisateurs locaux, groupes, membres, rôles, attributions,
     applications OIDC et rôles applicatifs/mappings ;
   - services : DNS (enregistrements), Notify (canaux), images/versions et
-    configuration initiale typée des services managés ;
+    totalité des éléments de configuration/provisionnement des services
+    managés (comptes, bases, buckets, files/topics, peers VPN, contenu Web),
+    de façon typée et réconciliée ;
   - plateforme : réglages versionnés, coffre natif et clés transit.
 - Rendre `examples/homelab/` entièrement déclaratif, en deux couches
   OpenTofu documentées (amorçage de l'hôte puis plateforme), sans étape
@@ -55,6 +57,12 @@ manuelles obligatoires après l'installation du provider).
   systemd/Podman eux-mêmes : le provider vérifie leur présence et renvoie une
   erreur claire s'ils manquent. La machine Linux avec systemd et Podman reste
   un prérequis d'hébergement.
+- Ne pas gérer les données produites à l'exécution par les applications
+  (lignes SQL créées par une app, commits/issues, messages publiés, événements
+  MQTT consommés). En revanche, tous les objets d'infrastructure et de
+  provisionnement des services — bases et comptes SQL, buckets, comptes
+  d'administration, files/topics MQTT, peers VPN, fichiers d'un site Web
+  statique, routes DNS, canaux, secrets, sauvegardes — sont déclaratifs.
 - Ne pas exposer d'actions génériques arbitraires (`exec`, commandes shell,
   scripts utilisateur) dans le HCL.
 - Ne pas utiliser de provisioners OpenTofu, de `null_resource`, de scripts
@@ -372,7 +380,13 @@ d'administration officielle dans le conteneur), elle est implémentée dans le
 code Go du provider derrière un contrat runtime `Exec` optionnel, avec
 arguments typés, secrets fournis par Podman secrets/stdin et tests dédiés.
 
-Champs minimaux à couvrir dans ce lot :
+Tous les éléments d'infrastructure et de provisionnement des services sont
+déclaratifs dans les contrats. Le contenu produit à l'exécution par les
+applications (issues, commits, lignes métier, messages publiés) reste hors
+HCL ; tout ce qui se provisionne — images, comptes, bases, buckets, files,
+peers, fichiers statiques, routes, sauvegardes — est couvert.
+
+Matrice minimale à couvrir dans ce lot :
 
 - **Git/Forgejo (`dev/git`)** :
   - image/version ;
@@ -380,24 +394,64 @@ Champs minimaux à couvrir dans ce lot :
     KeyVault, jamais dans la spec en clair) ;
   - source d'authentification OIDC MiniCloud (nom, issuer, client id, secret
     référencé dans KeyVault, scopes) ;
-  - la création/mise à jour est idempotente et vérifiée par lecture de l'état
-    backend ;
-- **S3 (`storage/s3`)** : image/version et buckets initiaux déclarés
-  (`spec.buckets`) créés/supprimés via l'API compatible S3/MinIO depuis le
-  provider Go ;
-- **Drive (`storage/drive`)**, **Container Apps (`compute/container-app`)**,
-  **SQL**, **Messaging**, **VPN**, **Web** : image/version et paramètres
-  existants validés ; pour chaque capacité de configuration initiale
-  nécessaire (comptes, réglages, images), ajouter le champ typé correspondant
-  plutôt qu'une étape manuelle. Un service dont une capacité n'est pas encore
-  déclarative ne doit pas être documenté comme nécessitant une manipulation
-  manuelle : soit la capacité est couverte par le contrat, soit elle est
-  explicitement hors périmètre fonctionnel.
+  - comptes/organisations déclarés si nécessaires au homelab, via le contrat
+    Git et l'API Forgejo ; la création/mise à jour est idempotente et vérifiée
+    par lecture de l'état backend ;
+- **SQL (`sql/postgresql`, `sql/mysql`)** :
+  - image/version, stockage, exposition ;
+  - bases initiales (`spec.databases` : nom, propriétaire, encodage/collation
+    selon moteur) et comptes applicatifs (`spec.users` : nom, base(s), rôle,
+    mot de passe référencé KeyVault ou généré et exposé via secretRefs) ;
+  - réconciliation idempotente via l'interface d'administration du backend ;
+- **S3 (`storage/s3`)** :
+  - image/version ;
+  - buckets initiaux (`spec.buckets` : nom, versioning, quota si supporté),
+    créés/supprimés via l'API compatible S3/MinIO depuis le provider Go ;
+  - credentials générés exposés via secrets refs/data source ;
+- **Drive (`storage/drive`)** :
+  - image/version, stockage, exposition ;
+  - configuration initiale du service (compte administrateur/OIDC MiniCloud,
+    quota/stockage, nom du drive) typée et réconciliée ;
+  - les fichiers/dossiers utilisateurs restent des données d'exécution ;
+- **Messaging (`messaging/broker`, `messaging/eventbroker`)** :
+  - image/version, stockage, TLS/exposition ;
+  - comptes (`spec.users`/`spec.clients`), files/topics/queues et permissions
+    (`spec.addresses`/`spec.queues`/`spec.topics`) typés, avec secrets
+    référencés/générés et réconciliation idempotente ;
+- **VPN (`network/vpn`)** :
+  - image/version, exposition/host ;
+  - configuration serveur (port, réseau, DNS) et peers (`spec.peers` : nom,
+    adresses, enabled) ; clés générées et exposées en attributs sensibles,
+    réconciliées via l'API/backend VPN ;
+- **Web (`web/static`)** :
+  - image/version, exposition/host ;
+  - contenu statique déclaré (`spec.files` : chemin relatif → contenu ou
+    source locale/URL) réconcilié dans le volume du site, avec suppression des
+    fichiers retirés du HCL ; c'est un artefact d'infrastructure, pas une
+    donnée d'exécution ;
+- **Container Apps (`compute/container-app`)** :
+  - image, port, command/args, env, workingDir, user, vault/secrets, probes,
+    stockage, exposition/host déjà supportés : les compléter par les fichiers
+    de configuration non secrets (`spec.files`) si nécessaire et valider le
+    schéma ;
+- **KeyVault (`security/keyvault`)** : secrets via `minicloud_vault_secret`
+  et actions existantes ;
+- **DNS (`network/dns-zone`)** : zone + `minicloud_dns_record` ;
+- **Notify (`notify/notify`)** : canaux via `minicloud_notify_channel` ; les
+  messages publiés sont des données d'exécution ;
 - **Sauvegardes** : les actions existantes `backup`/`restore` deviennent des
   objets API durables exposés par `minicloud_resource_backup` et
   `minicloud_resource_restore` ; la politique automatique reste dans la
   section `autonomy`/`backup` des réglages, elle aussi gérable par
   `minicloud_setting`.
+
+Chaque service qui gère des secrets dans sa configuration initiale utilise
+des références KeyVault (`vault` + nom du secret), jamais une valeur secrète
+en clair dans `spec`. La lecture de la valeur se fait côté serveur/provider ;
+OpenTofu ne stocke que la référence et, si le secret est lui-même un
+`minicloud_vault_secret`, sa valeur sensible dans le state. Une rotation du
+secret KeyVault déclenche la réconciliation des ressources dépendantes
+(Forgejo et autres services) via le mécanisme existant étendu.
 
 ### 6. Exemple homelab entièrement déclaratif
 
@@ -432,12 +486,49 @@ utilisé.
 - Mettre à jour captures/schémas uniquement si l'interface ou le CLI change
   visuellement ; ne pas régénérer de captures sans nécessité.
 
+## Décisions issues de la revue de conception
+
+- **Périmètre des services** : tous les éléments d'infrastructure et de
+  provisionnement des services sont déclaratifs (matrice § 5), sans champ
+  « configuration initiale manuelle ». Seules les données produites à
+  l'exécution restent hors HCL.
+- **Privilèges transport hôte** : `local` exige un processus provider
+  root-capable ; `ssh` exige un utilisateur distant root. Pas de `sudo`
+  implicite ni d'escalade interactive ; le provider vérifie les permissions et
+  échoue clairement.
+- **`systemd = false`** : mode fichiers/tests uniquement, sans supervision de
+  processus ; `service_state = "running"` est refusé sans systemd. En
+  production, systemd est requis ; les tests de cycle de vie utilisent des
+  préfixes temporaires et `--no-start` équivalent.
+- **Handoff bootstrap → plateforme** : chemin par défaut `host` +
+  `provider-credentials.json` (`0600`) écrit par `minicloud_host_setup` et lu
+  par le provider via le transport hôte (endpoint loopback dialé à travers le
+  transport). Aucune copie manuelle de credentials. Les credentials explicites
+  restent supportés pour les usages avancés.
+- **Secrets Forgejo** : références KeyVault par nom ; rotation propagée par
+  réconciliation des dépendants. Les valeurs ne sont jamais dans `spec` ni en
+  clair hors state sensible.
+- **Mutabilité de l'hôte** : `version`, options d'écoute/exposition/DNS/ACME/
+  TLS/IP et `service_state` sont modifiables en place avec redémarrage
+  transactionnel et rollback ; `prefix`, `state_dir`, `database_mode`,
+  `database_dsn_file` et `runtime_backend` sont `ForceNew`/non migrés
+  automatiquement.
+- **Cycle de vie des sauvegardes hôte** : la suppression d'un snapshot ou d'un
+  dépôt conserve les artefacts sur disque par défaut ; `delete_on_destroy` /
+  `remove_on_destroy` permettent une suppression explicite. Les garanties de
+  rétention restent gérées par la politique du dépôt.
+- **Validation des specs** : les schémas du catalogue sont complétés pour tous
+  les champs existants puis la validation JSON Schema stricte s'applique à la
+  création/mise à jour ; les ressources existantes restent lisibles et
+  supprimables (pas de rejet au Read), et une mise à jour avec un champ legacy
+  inconnu renvoie une erreur explicite invitant à nettoyer la spec.
+
 ## Décisions et appels laissés au builder
 
 - Les noms exacts de certains champs provider (`host` schema, attributs
-  `triggers`, `rotation_token`, `remove_state_on_destroy`) peuvent être ajustés
-  pour suivre les conventions Terraform SDK v2, sans changer les garanties
-  ci-dessus.
+  `triggers`, `rotation_token`, `remove_state_on_destroy`,
+  `delete_on_destroy`) peuvent être ajustés pour suivre les conventions
+  Terraform SDK v2, sans changer les garanties ci-dessus.
 - Le format exact de `provider-credentials.json` est interne au produit
   (`0600`), versionné pour compatibilité future.
 - Le découpage en tâches d'implémentation (transport hôte, lifecycle,
