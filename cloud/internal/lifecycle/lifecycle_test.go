@@ -46,6 +46,20 @@ func TestArchiveWriteExtractChecksumAndTraversal(t *testing.T) {
 	if err := VerifyChecksum(archive, sum); err != nil {
 		t.Fatal(err)
 	}
+	// A second architecture merges into the same checksum file.
+	archive2, sumsPath2, err := WriteArchive(dir, "1.2.3", "linux", "arm64", map[string][]byte{
+		"bin/minicloud": []byte("#!/bin/sh\n"), "bin/cloudd": []byte("#!/bin/sh\n"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sums2, _ := os.ReadFile(sumsPath2)
+	if _, err := ChecksumFor(string(sums2), filepath.Base(archive)); err != nil {
+		t.Fatalf("amd64 checksum lost: %v (%s)", err, sums2)
+	}
+	if _, err := ChecksumFor(string(sums2), filepath.Base(archive2)); err != nil {
+		t.Fatalf("arm64 checksum missing: %v (%s)", err, sums2)
+	}
 	if err := VerifyChecksum(archive, strings.Repeat("0", 64)); err == nil {
 		t.Fatal("bad checksum accepted")
 	}
@@ -89,6 +103,12 @@ func TestInstallStatusIdempotentAndProviderInstall(t *testing.T) {
 	if st.Current != "1.2.3" || st.Config.StateDir != state || st.Config.DNSListen != "127.0.0.1:15353" {
 		t.Fatalf("status=%+v", st)
 	}
+	if st.SetupToken == "" {
+		t.Fatal("initial install must return the one-time setup token")
+	}
+	if statusAgain, err := mgr.Status(context.Background(), prefix); err != nil || statusAgain.SetupToken != "" {
+		t.Fatalf("status must not reprint setup token: %+v err=%v", statusAgain, err)
+	}
 	fi, _ := os.Stat(filepath.Join(prefix, "install.json"))
 	if fi.Mode().Perm() != 0o600 {
 		t.Fatalf("install.json mode=%o", fi.Mode().Perm())
@@ -115,10 +135,14 @@ func TestInstallStatusIdempotentAndProviderInstall(t *testing.T) {
 	if !strings.Contains(string(rc), "filesystem_mirror") {
 		t.Fatalf("tfrc=%s", rc)
 	}
-	// Dry-run creates nothing.
+	// Dry-run creates nothing and still reports the archive version.
 	dryPrefix := filepath.Join(dir, "dry")
-	if _, err := mgr.Install(context.Background(), InstallOptions{Prefix: dryPrefix, Archive: archive, DryRun: true}); err != nil {
+	dryStatus, err := mgr.Install(context.Background(), InstallOptions{Prefix: dryPrefix, Archive: archive, DryRun: true})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if dryStatus.Current != "1.2.3" || dryStatus.Config.Version != "1.2.3" || dryStatus.HealthURL == "" || dryStatus.SetupToken != "" {
+		t.Fatalf("dry-run status=%+v", dryStatus)
 	}
 	if _, err := os.Stat(dryPrefix); !os.IsNotExist(err) {
 		t.Fatal("dry-run modified prefix")
@@ -215,5 +239,31 @@ func TestResolveGitHubReleaseLatestFilterAndChecksum(t *testing.T) {
 	defer fetched.Cleanup()
 	if fetched.Version != "2.3.4" {
 		t.Fatalf("version=%s", fetched.Version)
+	}
+}
+
+func TestUpdateNoSystemdSkipsHealthcheck(t *testing.T) {
+	dir := t.TempDir()
+	a1 := makeRelease(t, filepath.Join(dir, "r1"), "1.0.0")
+	a2 := makeRelease(t, filepath.Join(dir, "r2"), "2.0.0")
+	prefix := filepath.Join(dir, "opt")
+	state := filepath.Join(dir, "state")
+	called := false
+	mgr := &Manager{Runner: &fakeRunner{}, HealthCheck: func(ctx context.Context, listen string) error {
+		called = true
+		return errors.New("healthcheck should not run")
+	}}
+	if _, err := mgr.Install(context.Background(), InstallOptions{Prefix: prefix, StateDir: state, Archive: a1, NoSystemd: true, Listen: "127.0.0.1:19443"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Update(context.Background(), InstallOptions{Prefix: prefix, Archive: a2}); err != nil {
+		t.Fatal(err)
+	}
+	if called {
+		t.Fatal("healthcheck called for --no-systemd install")
+	}
+	cur, _ := currentVersionLink(prefix, "current")
+	if cur != "2.0.0" {
+		t.Fatalf("current=%s", cur)
 	}
 }

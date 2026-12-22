@@ -243,10 +243,15 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 	}
 	if opts.DryRun {
 		version := fetched.Version
-		if version == "" {
-			version = strings.TrimPrefix(opts.Version, "v")
+		if version == "" || strings.EqualFold(version, "latest") {
+			if peeked, peekErr := PeekArchiveVersion(fetched.Path); peekErr == nil {
+				version = peeked
+			} else if version == "" {
+				version = strings.TrimPrefix(opts.Version, "v")
+			}
 		}
-		return Status{Prefix: prefix, Current: version, Config: cfg}, nil
+		cfg.Version = version
+		return Status{Prefix: prefix, Current: version, Config: cfg, HealthURL: HealthURL(cfg.Listen)}, nil
 	}
 	oldCurrent, _ := currentVersionLink(prefix, "current")
 	oldPrevious, _ := currentVersionLink(prefix, "previous")

@@ -103,8 +103,26 @@ func WriteArchive(outputDir, version, goos, goarch string, files map[string][]by
 		return "", "", err
 	}
 	sumsPath := filepath.Join(outputDir, ChecksumsName())
-	line := sum + "  " + filepath.Base(archivePath) + "\n"
-	if err := os.WriteFile(sumsPath, []byte(line), 0o644); err != nil {
+	entries := map[string]string{}
+	if existing, err := os.ReadFile(sumsPath); err == nil {
+		for _, line := range strings.Split(string(existing), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) == 2 {
+				entries[strings.TrimPrefix(fields[1], "*")] = fields[0]
+			}
+		}
+	}
+	entries[filepath.Base(archivePath)] = sum
+	names = names[:0]
+	for name := range entries {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var sums strings.Builder
+	for _, name := range names {
+		sums.WriteString(entries[name] + "  " + name + "\n")
+	}
+	if err := os.WriteFile(sumsPath, []byte(sums.String()), 0o644); err != nil {
 		return "", "", err
 	}
 	return archivePath, sumsPath, nil
@@ -271,7 +289,46 @@ func BuildRelease(ctx context.Context, runner Runner, sourceDir, version, goos, 
 	files["bin/minicloud"] = minicloudData
 	files["bin/cloudd"] = clouddData
 	files["bin/terraform-provider-minicloud"] = providerData
+	if readme, err := os.ReadFile(filepath.Join(sourceDir, "README.md")); err == nil {
+		files["README.md"] = readme
+	}
 	return WriteArchive(outputDir, version, goos, goarch, files)
+}
+
+// PeekArchiveVersion reads VERSION from a release archive without extracting it.
+func PeekArchiveVersion(archivePath string) (string, error) {
+	f, err := os.Open(archivePath)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	gr, err := gzip.NewReader(f)
+	if err != nil {
+		return "", err
+	}
+	defer gr.Close()
+	tr := tar.NewReader(gr)
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return "", errors.New("VERSION absent de l'archive")
+		}
+		if err != nil {
+			return "", err
+		}
+		if filepath.ToSlash(strings.TrimPrefix(hdr.Name, "./")) != "VERSION" {
+			continue
+		}
+		data, err := io.ReadAll(io.LimitReader(tr, 256))
+		if err != nil {
+			return "", err
+		}
+		version := strings.TrimSpace(string(data))
+		if !versionRE.MatchString(version) {
+			return "", errors.New("version invalide dans l'archive")
+		}
+		return version, nil
+	}
 }
 
 var _ = exec.Command

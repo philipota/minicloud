@@ -6,7 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 )
 
 func TestProviderExtendedResourcesSchemaAndClient(t *testing.T) {
@@ -29,6 +32,8 @@ func TestProviderExtendedResourcesSchemaAndClient(t *testing.T) {
 		t.Fatal("missing minicloud_tenant data source")
 	}
 	mux := http.NewServeMux()
+	var secretMu sync.Mutex
+	secretRefs := map[string]any{"db": "secret://vault-1/db"}
 	tenant := "/api/v1/tenants/acme"
 	mux.HandleFunc("/api/v1/tenants", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{{"uid": "ten-1", "name": "acme"}}})
@@ -65,17 +70,33 @@ func TestProviderExtendedResourcesSchemaAndClient(t *testing.T) {
 	mux.HandleFunc(tenant+"/applications/app-1/roleMappings/admins/admin", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	vaultPath := tenant + "/projects/prod/resourceGroups/data/providers/security/keyvault/main"
 	mux.HandleFunc(vaultPath, func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"uid": "vault-1", "name": "main", "etag": "1", "secretRefs": map[string]any{"db": "secret://vault-1/db"}, "status": map[string]any{"provisioningState": "Succeeded"}})
+		secretMu.Lock()
+		refs := map[string]any{}
+		for k, v := range secretRefs {
+			refs[k] = v
+		}
+		secretMu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"uid": "vault-1", "name": "main", "etag": "1", "secretRefs": refs, "status": map[string]any{"provisioningState": "Succeeded"}})
 	})
-	mux.HandleFunc(vaultPath+"/actions/put-secret", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"uid": "op1", "status": "Succeeded"})
-	})
-	mux.HandleFunc(vaultPath+"/actions/rotate-secret", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"uid": "op2", "status": "Succeeded"})
-	})
-	mux.HandleFunc(vaultPath+"/actions/delete-secret", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"uid": "op3", "status": "Succeeded"})
-	})
+	secretAction := func(op string, remove bool) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Name string `json:"name"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			secretMu.Lock()
+			if remove {
+				delete(secretRefs, body.Name)
+			} else if body.Name != "" {
+				secretRefs[body.Name] = "secret://vault-1/" + body.Name
+			}
+			secretMu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{"uid": op, "status": "Succeeded"})
+		}
+	}
+	mux.HandleFunc(vaultPath+"/actions/put-secret", secretAction("op1", false))
+	mux.HandleFunc(vaultPath+"/actions/rotate-secret", secretAction("op2", false))
+	mux.HandleFunc(vaultPath+"/actions/delete-secret", secretAction("op3", true))
 	ts := httptest.NewServer(mux)
 	defer ts.Close()
 	c, err := NewClient(ts.URL, "static", "", "")
@@ -130,6 +151,62 @@ func TestProviderExtendedResourcesSchemaAndClient(t *testing.T) {
 	}
 	if _, err := c.GetResource(ctx, "acme", "prod", "data", "security", "keyvault", "main"); err != nil || !strings.Contains(mustJSONRes(c, ctx, ts), "vault-1") {
 		t.Fatalf("get resource err=%v", err)
+	}
+	meta := &providerMeta{client: c, tenant: "acme"}
+	// Application resource callbacks.
+	appRes := p.ResourcesMap["minicloud_application"]
+	appData := schema.TestResourceDataRaw(t, appRes.Schema, map[string]any{"name": "demo", "redirect_uris": []any{"https://demo.example.test/cb"}, "scopes": []any{"openid"}})
+	if diags := appRes.CreateContext(ctx, appData, meta); diags.HasError() || appData.Id() != "app-1" || appData.Get("client_secret") != "sec-1" {
+		t.Fatalf("app create id=%q secret=%q diags=%v", appData.Id(), appData.Get("client_secret"), diags)
+	}
+	if diags := appRes.ReadContext(ctx, appData, meta); diags.HasError() || appData.Id() != "app-1" {
+		t.Fatalf("app read id=%q diags=%v", appData.Id(), diags)
+	}
+	if diags := appRes.DeleteContext(ctx, appData, meta); diags.HasError() {
+		t.Fatalf("app delete diags=%v", diags)
+	}
+	// Application role callbacks.
+	roleRes := p.ResourcesMap["minicloud_application_role"]
+	roleData := schema.TestResourceDataRaw(t, roleRes.Schema, map[string]any{"client_id": "app-1", "role": "admin", "description": "Admin"})
+	if diags := roleRes.CreateContext(ctx, roleData, meta); diags.HasError() || roleData.Id() != "app-1:admin" {
+		t.Fatalf("role create id=%q diags=%v", roleData.Id(), diags)
+	}
+	if diags := roleRes.ReadContext(ctx, roleData, meta); diags.HasError() || roleData.Id() == "" {
+		t.Fatalf("role read id=%q diags=%v", roleData.Id(), diags)
+	}
+	if diags := roleRes.DeleteContext(ctx, roleData, meta); diags.HasError() {
+		t.Fatalf("role delete diags=%v", diags)
+	}
+	// Mapping callbacks.
+	mapRes := p.ResourcesMap["minicloud_application_role_mapping"]
+	mapData := schema.TestResourceDataRaw(t, mapRes.Schema, map[string]any{"client_id": "app-1", "group": "admins", "role": "admin"})
+	if diags := mapRes.CreateContext(ctx, mapData, meta); diags.HasError() || mapData.Id() != "app-1:admins:admin" {
+		t.Fatalf("mapping create id=%q diags=%v", mapData.Id(), diags)
+	}
+	if diags := mapRes.ReadContext(ctx, mapData, meta); diags.HasError() || mapData.Id() == "" {
+		t.Fatalf("mapping read id=%q diags=%v", mapData.Id(), diags)
+	}
+	if diags := mapRes.DeleteContext(ctx, mapData, meta); diags.HasError() {
+		t.Fatalf("mapping delete diags=%v", diags)
+	}
+	// Vault secret callbacks: create, read, rotate/update, delete, then read clears ID.
+	secretRes := p.ResourcesMap["minicloud_vault_secret"]
+	secretData := schema.TestResourceDataRaw(t, secretRes.Schema, map[string]any{"project": "prod", "resource_group": "data", "vault": "main", "name": "ui-token", "value": "one"})
+	if diags := secretRes.CreateContext(ctx, secretData, meta); diags.HasError() || secretData.Id() != "prod/data/main/ui-token" {
+		t.Fatalf("secret create id=%q diags=%v", secretData.Id(), diags)
+	}
+	if diags := secretRes.ReadContext(ctx, secretData, meta); diags.HasError() || secretData.Id() == "" {
+		t.Fatalf("secret read id=%q diags=%v", secretData.Id(), diags)
+	}
+	_ = secretData.Set("value", "two")
+	if diags := secretRes.UpdateContext(ctx, secretData, meta); diags.HasError() {
+		t.Fatalf("secret update diags=%v", diags)
+	}
+	if diags := secretRes.DeleteContext(ctx, secretData, meta); diags.HasError() {
+		t.Fatalf("secret delete diags=%v", diags)
+	}
+	if diags := secretRes.ReadContext(ctx, secretData, meta); diags.HasError() || secretData.Id() != "" {
+		t.Fatalf("secret after delete id=%q diags=%v", secretData.Id(), diags)
 	}
 }
 

@@ -25,7 +25,8 @@ const systemUsage = `usage:
   minicloud system bootstrap --state-dir DIR [--listen ADDR] [--public-url URL] [--admin-email EMAIL] [--systemd]
   minicloud system backup --state-dir DIR --output FILE --passphrase-file FILE
   minicloud system restore --archive FILE --state-dir DIR --passphrase-file FILE [--resource UID]
-  cloudctl bootstrap|backup|restore ... (alias de compatibilité)`
+  cloudctl bootstrap|backup|restore ... (alias de compatibilité)
+  minicloud release build --version VERSION --output DIR [--os linux] [--arch amd64]`
 
 func systemEnv(env Env) (io.Writer, io.Writer, *time.Time) {
 	out, errOut := env.Stdout, env.Stderr

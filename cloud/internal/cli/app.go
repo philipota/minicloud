@@ -38,7 +38,8 @@ var cliUsage = `usage:
   minicloud login [options]
   minicloud logout [--profile NAME]
   minicloud version
-  minicloud system <bootstrap|backup|restore> [options]
+  minicloud system <install|update|rollback|status|provider|bootstrap|backup|restore> [options]
+  minicloud release build --version VERSION --output DIR [--os linux] [--arch amd64]
   minicloud resource|resource-group|project|subscription|identity|platform|catalog|settings|audit|operations ...
 
 Run "minicloud system --help" for local infrastructure commands.`
