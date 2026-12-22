@@ -167,15 +167,27 @@ func (c *APIClient) EnsureToken(ctx context.Context) error {
 	return nil
 }
 
-func (c *APIClient) Do(ctx context.Context, method, path string, body any, out any) error {
-	if err := c.EnsureToken(ctx); err != nil {
-		return err
+func parseAPIError(status int, raw []byte) *APIError {
+	apiErr := &APIError{Status: status, Message: strings.TrimSpace(string(raw))}
+	var envelope struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
 	}
+	if json.Unmarshal(raw, &envelope) == nil && envelope.Error.Message != "" {
+		apiErr.Code = envelope.Error.Code
+		apiErr.Message = envelope.Error.Message
+	}
+	return apiErr
+}
+
+func (c *APIClient) newRequest(ctx context.Context, method, path string, body any, headers map[string]string) (*http.Request, error) {
 	var reader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		reader = bytes.NewReader(raw)
 	}
@@ -185,7 +197,7 @@ func (c *APIClient) Do(ctx context.Context, method, path string, body any, out a
 	}
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, reader)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -194,6 +206,20 @@ func (c *APIClient) Do(ctx context.Context, method, path string, body any, out a
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	return req, nil
+}
+
+func (c *APIClient) DoWithHeaders(ctx context.Context, method, path string, body any, headers map[string]string, out any) error {
+	if err := c.EnsureToken(ctx); err != nil {
+		return err
+	}
+	req, err := c.newRequest(ctx, method, path, body, headers)
+	if err != nil {
+		return err
+	}
 	res, err := c.HTTP.Do(req)
 	if err != nil {
 		return err
@@ -201,18 +227,7 @@ func (c *APIClient) Do(ctx context.Context, method, path string, body any, out a
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		apiErr := &APIError{Status: res.StatusCode, Message: strings.TrimSpace(string(raw))}
-		var envelope struct {
-			Error struct {
-				Code    string `json:"code"`
-				Message string `json:"message"`
-			} `json:"error"`
-		}
-		if json.Unmarshal(raw, &envelope) == nil && envelope.Error.Message != "" {
-			apiErr.Code = envelope.Error.Code
-			apiErr.Message = envelope.Error.Message
-		}
-		return apiErr
+		return parseAPIError(res.StatusCode, raw)
 	}
 	if out != nil && len(bytes.TrimSpace(raw)) > 0 {
 		if err := json.Unmarshal(raw, out); err != nil {
@@ -220,6 +235,31 @@ func (c *APIClient) Do(ctx context.Context, method, path string, body any, out a
 		}
 	}
 	return nil
+}
+
+func (c *APIClient) Do(ctx context.Context, method, path string, body any, out any) error {
+	return c.DoWithHeaders(ctx, method, path, body, nil, out)
+}
+
+func (c *APIClient) DoRaw(ctx context.Context, method, path string) ([]byte, error) {
+	if err := c.EnsureToken(ctx); err != nil {
+		return nil, err
+	}
+	req, err := c.newRequest(ctx, method, path, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "*/*")
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return nil, parseAPIError(res.StatusCode, raw)
+	}
+	return raw, nil
 }
 
 func (c *APIClient) TenantPath(format string, args ...any) string {

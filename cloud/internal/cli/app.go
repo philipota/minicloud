@@ -146,6 +146,8 @@ func Run(args []string, env Env) int {
 			return 1
 		}
 		return 0
+	case "subscription", "project", "resource-group", "resource", "terraform", "notify", "platform", "catalog", "settings", "audit", "operations", "role":
+		return runCore(context.Background(), &env, globals, rest)
 	default:
 		fmt.Fprintln(env.Stderr, cliUsage)
 		return 2
