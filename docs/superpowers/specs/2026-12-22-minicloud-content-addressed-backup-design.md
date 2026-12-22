@@ -32,7 +32,7 @@ pur, dédupliqué, chiffré et vérifiable (`minicloud system backup-repo`).
 - `init --repo DIR --passphrase-file FILE` : création atomique du dépôt et de
   la clé chiffrée, refus si un dépôt existe déjà.
 - `snapshot --repo DIR --state-dir DIR --passphrase-file FILE` : snapshot
-  SQLite cohérent (`VACUUM INTO`), parcours des fichiers d'état hors
+  SQLite cohérent via l'API de sauvegarde en ligne (`NewBackup`), parcours des fichiers d'état hors
   `backups/`, exclusion des fichiers temporaires/WAL/SHM/locks existants,
   chunking fixe, déduplication et écriture atomique des objets/manifeste.
 - `list [--json]` : snapshots triés du plus récent au plus ancien.

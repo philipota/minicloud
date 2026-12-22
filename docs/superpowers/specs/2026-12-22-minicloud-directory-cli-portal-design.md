@@ -81,8 +81,7 @@ clients de la même API.
 
 ## Contraintes
 
-- Backend Go, SQLite WAL, migrations SQL versionnées ; schéma existant
-  `0007_oauth.sql` comme dernière migration.
+- Backend Go, SQLite WAL, schémas Ent typés (`cloud/internal/store/ent/schema`).
 - Portail SvelteKit/Svelte 5/TypeScript/Tailwind embarqué dans `cloudd`, build
   statique, CSP stricte, aucune ressource externe.
 - Toute mutation API passe par le RBAC et produit un événement d'audit sans

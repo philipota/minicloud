@@ -2,12 +2,26 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"errors"
-	"time"
 
 	"github.com/philipota/arp-homelab/cloud/internal/domain"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/project"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/resource"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/resourcegroup"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/tenant"
 )
+
+func tenantFromEnt(e *ent.Tenant) domain.Tenant {
+	return domain.Tenant{UID: e.UID, Name: e.Name, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt}
+}
+
+func projectFromEnt(e *ent.Project) domain.Project {
+	return domain.Project{UID: e.UID, TenantUID: e.TenantUID, SubscriptionUID: e.SubscriptionUID, Subscription: e.SubscriptionName, Name: e.Name, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt}
+}
+
+func resourceGroupFromEnt(e *ent.ResourceGroup) domain.ResourceGroup {
+	return domain.ResourceGroup{UID: e.UID, ProjectUID: e.ProjectUID, Name: e.Name, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt}
+}
 
 func (s *Store) CreateTenant(ctx context.Context, t domain.Tenant) error {
 	now := nowUTC()
@@ -17,47 +31,29 @@ func (s *Store) CreateTenant(ctx context.Context, t domain.Tenant) error {
 	if t.UpdatedAt.IsZero() {
 		t.UpdatedAt = now
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO tenants(uid,name,created_at,updated_at) VALUES (?,?,?,?)`, t.UID, t.Name, ts(t.CreatedAt), ts(t.UpdatedAt))
-	if isUnique(err) {
-		return ErrConflict
-	}
-	return err
+	_, err := s.client.Tenant.Create().
+		SetUID(t.UID).SetName(t.Name).SetCreatedAt(t.CreatedAt).SetUpdatedAt(t.UpdatedAt).Save(ctx)
+	return mapConstraint(err)
 }
 
 func (s *Store) GetTenant(ctx context.Context, ref string) (domain.Tenant, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT uid,name,created_at,updated_at FROM tenants WHERE uid=? OR name=?`, ref, ref)
-	var t domain.Tenant
-	var created, updated string
-	err := row.Scan(&t.UID, &t.Name, &created, &updated)
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.Tenant{}, ErrNotFound
-	}
+	t, err := s.client.Tenant.Query().Where(tenant.Or(tenant.UIDEQ(ref), tenant.NameEQ(ref))).Only(ctx)
 	if err != nil {
-		return domain.Tenant{}, err
+		return domain.Tenant{}, mapNotFound(err)
 	}
-	t.CreatedAt = parseTS(created)
-	t.UpdatedAt = parseTS(updated)
-	return t, nil
+	return tenantFromEnt(t), nil
 }
 
 func (s *Store) ListTenants(ctx context.Context) ([]domain.Tenant, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT uid,name,created_at,updated_at FROM tenants ORDER BY name`)
+	rows, err := s.client.Tenant.Query().Order(tenant.ByName()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []domain.Tenant{}
-	for rows.Next() {
-		var t domain.Tenant
-		var created, updated string
-		if err := rows.Scan(&t.UID, &t.Name, &created, &updated); err != nil {
-			return nil, err
-		}
-		t.CreatedAt = parseTS(created)
-		t.UpdatedAt = parseTS(updated)
-		out = append(out, t)
+	out := make([]domain.Tenant, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, tenantFromEnt(row))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *Store) CreateProject(ctx context.Context, p domain.Project) error {
@@ -67,6 +63,9 @@ func (s *Store) CreateProject(ctx context.Context, p domain.Project) error {
 	}
 	if p.UpdatedAt.IsZero() {
 		p.UpdatedAt = now
+	}
+	if _, err := s.client.Tenant.Query().Where(tenant.UIDEQ(p.TenantUID)).Only(ctx); err != nil {
+		return mapNotFound(err)
 	}
 	if p.SubscriptionUID == "" {
 		sub, err := s.EnsureDefaultSubscription(ctx, p.TenantUID)
@@ -80,68 +79,43 @@ func (s *Store) CreateProject(ctx context.Context, p domain.Project) error {
 			p.Subscription = sub.Name
 		}
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO projects(uid,tenant_uid,subscription_uid,subscription_name,name,created_at,updated_at) VALUES (?,?,?,?,?,?,?)`,
-		p.UID, p.TenantUID, p.SubscriptionUID, p.Subscription, p.Name, ts(p.CreatedAt), ts(p.UpdatedAt))
-	if isUnique(err) {
-		return ErrConflict
-	}
-	return err
+	_, err := s.client.Project.Create().
+		SetUID(p.UID).SetTenantUID(p.TenantUID).SetSubscriptionUID(p.SubscriptionUID).
+		SetSubscriptionName(p.Subscription).SetName(p.Name).
+		SetCreatedAt(p.CreatedAt).SetUpdatedAt(p.UpdatedAt).Save(ctx)
+	return mapConstraint(err)
 }
 
 func (s *Store) GetProject(ctx context.Context, tenantUID, ref string) (domain.Project, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT uid,tenant_uid,subscription_uid,subscription_name,name,created_at,updated_at FROM projects WHERE tenant_uid=? AND (uid=? OR name=?)`, tenantUID, ref, ref)
-	var p domain.Project
-	var created, updated string
-	err := row.Scan(&p.UID, &p.TenantUID, &p.SubscriptionUID, &p.Subscription, &p.Name, &created, &updated)
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.Project{}, ErrNotFound
-	}
+	p, err := s.client.Project.Query().Where(project.TenantUIDEQ(tenantUID), project.Or(project.UIDEQ(ref), project.NameEQ(ref))).Only(ctx)
 	if err != nil {
-		return domain.Project{}, err
+		return domain.Project{}, mapNotFound(err)
 	}
-	p.CreatedAt = parseTS(created)
-	p.UpdatedAt = parseTS(updated)
-	return p, nil
+	return projectFromEnt(p), nil
 }
 
 func (s *Store) ListProjects(ctx context.Context, tenantUID string) ([]domain.Project, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT uid,tenant_uid,subscription_uid,subscription_name,name,created_at,updated_at FROM projects WHERE tenant_uid=? ORDER BY name`, tenantUID)
+	rows, err := s.client.Project.Query().Where(project.TenantUIDEQ(tenantUID)).Order(project.ByName()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []domain.Project{}
-	for rows.Next() {
-		var p domain.Project
-		var created, updated string
-		if err := rows.Scan(&p.UID, &p.TenantUID, &p.SubscriptionUID, &p.Subscription, &p.Name, &created, &updated); err != nil {
-			return nil, err
-		}
-		p.CreatedAt = parseTS(created)
-		p.UpdatedAt = parseTS(updated)
-		out = append(out, p)
+	out := make([]domain.Project, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, projectFromEnt(row))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *Store) ListProjectsBySubscription(ctx context.Context, tenantUID, subscriptionUID string) ([]domain.Project, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT uid,tenant_uid,subscription_uid,subscription_name,name,created_at,updated_at FROM projects WHERE tenant_uid=? AND subscription_uid=? ORDER BY name`, tenantUID, subscriptionUID)
+	rows, err := s.client.Project.Query().Where(project.TenantUIDEQ(tenantUID), project.SubscriptionUIDEQ(subscriptionUID)).Order(project.ByName()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []domain.Project{}
-	for rows.Next() {
-		var p domain.Project
-		var created, updated string
-		if err := rows.Scan(&p.UID, &p.TenantUID, &p.SubscriptionUID, &p.Subscription, &p.Name, &created, &updated); err != nil {
-			return nil, err
-		}
-		p.CreatedAt = parseTS(created)
-		p.UpdatedAt = parseTS(updated)
-		out = append(out, p)
+	out := make([]domain.Project, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, projectFromEnt(row))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *Store) CreateResourceGroup(ctx context.Context, g domain.ResourceGroup) error {
@@ -152,69 +126,72 @@ func (s *Store) CreateResourceGroup(ctx context.Context, g domain.ResourceGroup)
 	if g.UpdatedAt.IsZero() {
 		g.UpdatedAt = now
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO resource_groups(uid,project_uid,name,created_at,updated_at) VALUES (?,?,?,?,?)`, g.UID, g.ProjectUID, g.Name, ts(g.CreatedAt), ts(g.UpdatedAt))
-	if isUnique(err) {
-		return ErrConflict
+	if _, err := s.client.Project.Query().Where(project.UIDEQ(g.ProjectUID)).Only(ctx); err != nil {
+		return mapNotFound(err)
 	}
-	return err
+	_, err := s.client.ResourceGroup.Create().
+		SetUID(g.UID).SetProjectUID(g.ProjectUID).SetName(g.Name).
+		SetCreatedAt(g.CreatedAt).SetUpdatedAt(g.UpdatedAt).Save(ctx)
+	return mapConstraint(err)
 }
 
 func (s *Store) GetResourceGroup(ctx context.Context, projectUID, ref string) (domain.ResourceGroup, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT uid,project_uid,name,created_at,updated_at FROM resource_groups WHERE project_uid=? AND (uid=? OR name=?)`, projectUID, ref, ref)
-	var g domain.ResourceGroup
-	var created, updated string
-	err := row.Scan(&g.UID, &g.ProjectUID, &g.Name, &created, &updated)
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.ResourceGroup{}, ErrNotFound
-	}
+	g, err := s.client.ResourceGroup.Query().Where(resourcegroup.ProjectUIDEQ(projectUID), resourcegroup.Or(resourcegroup.UIDEQ(ref), resourcegroup.NameEQ(ref))).Only(ctx)
 	if err != nil {
-		return domain.ResourceGroup{}, err
+		return domain.ResourceGroup{}, mapNotFound(err)
 	}
-	g.CreatedAt = parseTS(created)
-	g.UpdatedAt = parseTS(updated)
-	return g, nil
+	return resourceGroupFromEnt(g), nil
 }
 
 func (s *Store) ListResourceGroups(ctx context.Context, projectUID string) ([]domain.ResourceGroup, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT uid,project_uid,name,created_at,updated_at FROM resource_groups WHERE project_uid=? ORDER BY name`, projectUID)
+	rows, err := s.client.ResourceGroup.Query().Where(resourcegroup.ProjectUIDEQ(projectUID)).Order(resourcegroup.ByName()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []domain.ResourceGroup{}
-	for rows.Next() {
-		var g domain.ResourceGroup
-		var created, updated string
-		if err := rows.Scan(&g.UID, &g.ProjectUID, &g.Name, &created, &updated); err != nil {
-			return nil, err
-		}
-		g.CreatedAt = parseTS(created)
-		g.UpdatedAt = parseTS(updated)
-		out = append(out, g)
+	out := make([]domain.ResourceGroup, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, resourceGroupFromEnt(row))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
-var _ = time.Now
-
 func (s *Store) DeleteProject(ctx context.Context, uid string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM projects WHERE uid=?`, uid)
+	tx, err := s.client.Tx(ctx)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Resource.Delete().Where(resource.ProjectUIDEQ(uid)).Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.ResourceGroup.Delete().Where(resourcegroup.ProjectUIDEQ(uid)).Exec(ctx); err != nil {
+		return err
+	}
+	n, err := tx.Project.Delete().Where(project.UIDEQ(uid)).Exec(ctx)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	return tx.Commit()
 }
 
 func (s *Store) DeleteResourceGroup(ctx context.Context, uid string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM resource_groups WHERE uid=?`, uid)
+	tx, err := s.client.Tx(ctx)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Resource.Delete().Where(resource.GroupUIDEQ(uid)).Exec(ctx); err != nil {
+		return err
+	}
+	n, err := tx.ResourceGroup.Delete().Where(resourcegroup.UIDEQ(uid)).Exec(ctx)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	return tx.Commit()
 }

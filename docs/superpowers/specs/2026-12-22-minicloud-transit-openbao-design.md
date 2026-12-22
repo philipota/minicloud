@@ -41,7 +41,7 @@ hors du dépôt produit ; aucune ligne de code externe n'a été copiée.
 ## Décisions MiniCloud retenues
 
 - Nouveau service Go pur `cloud/internal/transit`, migration additive
-  `0011_transit.sql` (`transit_keys`, `transit_key_versions`).
+  schémas Ent `TransitKey` et `TransitKeyVersion`.
 - Clé de version aléatoire (16/32 octets selon le type) stockée chiffrée
   AES-GCM sous la clé maître MiniCloud avec clé d'enveloppe
   HKDF-SHA3-256(master, `key/<tenant>/<uid>/v<version>`) et AAD liant tenant,

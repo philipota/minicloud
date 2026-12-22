@@ -2,36 +2,27 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
+	"encoding/json/jsontext"
 	"strconv"
-	"time"
 
 	"github.com/philipota/arp-homelab/cloud/internal/domain"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/project"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/resource"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/resourcegroup"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/tenant"
 )
 
-const resourceColumns = `uid,id,name,provider,type,api_version,tenant_uid,project_uid,group_uid,tenant_name,project_name,group_name,location,plan,tags,spec,generation,status,outputs,secret_refs,etag,created_at,updated_at,subscription_uid,subscription_name`
-
-type rowScanner interface{ Scan(dest ...any) error }
-
-func scanResource(row rowScanner) (domain.Resource, error) {
-	var r domain.Resource
-	var tags, spec, status, outputs, refs, created, updated string
-	if err := row.Scan(&r.UID, &r.ID, &r.Name, &r.Provider, &r.Type, &r.APIVersion, &r.TenantUID, &r.ProjectUID, &r.GroupUID, &r.Tenant, &r.Project, &r.ResourceGroup, &r.Location, &r.Plan, &tags, &spec, &r.Generation, &status, &outputs, &refs, &r.ETag, &created, &updated, &r.SubscriptionUID, &r.Subscription); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return domain.Resource{}, ErrNotFound
-		}
-		return domain.Resource{}, err
+func resourceFromEnt(e *ent.Resource) domain.Resource {
+	return domain.Resource{
+		UID: e.UID, ID: e.ResourceID, Name: e.Name, Provider: e.Provider, Type: e.Type, APIVersion: e.APIVersion,
+		Tenant: e.TenantName, TenantUID: e.TenantUID, Subscription: e.SubscriptionName, SubscriptionUID: e.SubscriptionUID,
+		Project: e.ProjectName, ProjectUID: e.ProjectUID, ResourceGroup: e.GroupName, GroupUID: e.GroupUID,
+		Location: e.Location, Plan: e.Plan, Tags: e.Tags, Spec: json.RawMessage(e.Spec),
+		Generation: e.Generation, Status: e.Status, Outputs: e.Outputs, SecretRefs: e.SecretRefs,
+		ETag: e.Etag, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
 	}
-	_ = json.Unmarshal([]byte(tags), &r.Tags)
-	r.Spec = json.RawMessage(spec)
-	_ = json.Unmarshal([]byte(status), &r.Status)
-	_ = json.Unmarshal([]byte(outputs), &r.Outputs)
-	_ = json.Unmarshal([]byte(refs), &r.SecretRefs)
-	r.CreatedAt = parseTS(created)
-	r.UpdatedAt = parseTS(updated)
-	return r, nil
 }
 
 func (s *Store) CreateResource(ctx context.Context, r domain.Resource) error {
@@ -51,142 +42,157 @@ func (s *Store) CreateResource(ctx context.Context, r domain.Resource) error {
 	if r.Status.ProvisioningState == "" {
 		r.Status.ProvisioningState = domain.ProvisioningPending
 	}
-	tags, _ := json.Marshal(r.Tags)
-	status, _ := json.Marshal(r.Status)
-	outputs, _ := json.Marshal(r.Outputs)
-	refs, _ := json.Marshal(r.SecretRefs)
-	spec := string(r.Spec)
-	if spec == "" {
-		spec = "{}"
+	if r.Tags == nil {
+		r.Tags = map[string]string{}
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO resources(`+resourceColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		r.UID, r.ID, r.Name, r.Provider, r.Type, r.APIVersion, r.TenantUID, r.ProjectUID, r.GroupUID, r.Tenant, r.Project, r.ResourceGroup,
-		r.Location, r.Plan, string(tags), spec, r.Generation, string(status), string(outputs), string(refs), r.ETag, ts(r.CreatedAt), ts(r.UpdatedAt), r.SubscriptionUID, r.Subscription)
-	if isUnique(err) {
-		return ErrConflict
+	if len(r.Spec) == 0 {
+		r.Spec = json.RawMessage(`{}`)
 	}
-	return err
+	if r.Outputs == nil {
+		r.Outputs = map[string]any{}
+	}
+	if r.SecretRefs == nil {
+		r.SecretRefs = map[string]string{}
+	}
+	// Preserve referential integrity without exposing SQL foreign keys.
+	if _, err := s.client.Tenant.Query().Where(tenant.UIDEQ(r.TenantUID)).Only(ctx); err != nil {
+		return mapNotFound(err)
+	}
+	if _, err := s.client.Project.Query().Where(project.UIDEQ(r.ProjectUID)).Only(ctx); err != nil {
+		return mapNotFound(err)
+	}
+	if _, err := s.client.ResourceGroup.Query().Where(resourcegroup.UIDEQ(r.GroupUID)).Only(ctx); err != nil {
+		return mapNotFound(err)
+	}
+	_, err := s.client.Resource.Create().
+		SetUID(r.UID).SetResourceID(r.ID).SetName(r.Name).SetProvider(r.Provider).SetType(r.Type).
+		SetAPIVersion(r.APIVersion).SetTenantUID(r.TenantUID).SetProjectUID(r.ProjectUID).SetGroupUID(r.GroupUID).
+		SetTenantName(r.Tenant).SetProjectName(r.Project).SetGroupName(r.ResourceGroup).
+		SetLocation(r.Location).SetPlan(r.Plan).SetTags(r.Tags).SetSpec(jsontext.Value(r.Spec)).
+		SetGeneration(r.Generation).SetStatus(r.Status).SetOutputs(r.Outputs).SetSecretRefs(r.SecretRefs).
+		SetEtag(r.ETag).SetSubscriptionUID(r.SubscriptionUID).SetSubscriptionName(r.Subscription).
+		SetCreatedAt(r.CreatedAt).SetUpdatedAt(r.UpdatedAt).Save(ctx)
+	return mapConstraint(err)
 }
 
 func (s *Store) GetResource(ctx context.Context, uid string) (domain.Resource, error) {
-	return scanResource(s.db.QueryRowContext(ctx, `SELECT `+resourceColumns+` FROM resources WHERE uid=?`, uid))
+	r, err := s.client.Resource.Query().Where(resource.UIDEQ(uid)).Only(ctx)
+	if err != nil {
+		return domain.Resource{}, mapNotFound(err)
+	}
+	return resourceFromEnt(r), nil
 }
 
-func (s *Store) GetResourceByPath(ctx context.Context, tenant, project, group, provider, typ, name string) (domain.Resource, error) {
-	return scanResource(s.db.QueryRowContext(ctx, `SELECT `+resourceColumns+` FROM resources WHERE tenant_name=? AND project_name=? AND group_name=? AND provider=? AND type=? AND name=?`,
-		tenant, project, group, provider, typ, name))
+func (s *Store) GetResourceByPath(ctx context.Context, tenantName, projectName, groupName, provider, typ, name string) (domain.Resource, error) {
+	r, err := s.client.Resource.Query().Where(
+		resource.TenantNameEQ(tenantName), resource.ProjectNameEQ(projectName), resource.GroupNameEQ(groupName),
+		resource.ProviderEQ(provider), resource.TypeEQ(typ), resource.NameEQ(name),
+	).Only(ctx)
+	if err != nil {
+		return domain.Resource{}, mapNotFound(err)
+	}
+	return resourceFromEnt(r), nil
 }
 
 func (s *Store) ListResources(ctx context.Context, tenantUID, projectUID, groupUID string) ([]domain.Resource, error) {
-	q := `SELECT ` + resourceColumns + ` FROM resources WHERE 1=1`
-	args := []any{}
+	query := s.client.Resource.Query()
 	if tenantUID != "" {
-		q += ` AND tenant_uid=?`
-		args = append(args, tenantUID)
+		query = query.Where(resource.TenantUIDEQ(tenantUID))
 	}
 	if projectUID != "" {
-		q += ` AND project_uid=?`
-		args = append(args, projectUID)
+		query = query.Where(resource.ProjectUIDEQ(projectUID))
 	}
 	if groupUID != "" {
-		q += ` AND group_uid=?`
-		args = append(args, groupUID)
+		query = query.Where(resource.GroupUIDEQ(groupUID))
 	}
-	q += ` ORDER BY name`
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := query.Order(resource.ByName()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []domain.Resource{}
-	for rows.Next() {
-		r, err := scanResource(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
+	out := make([]domain.Resource, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, resourceFromEnt(row))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *Store) UpdateResourceDesired(ctx context.Context, uid string, spec json.RawMessage, plan string, tags map[string]string, expectGeneration int64) (domain.Resource, error) {
-	r, err := s.GetResource(ctx, uid)
+	current, err := s.GetResource(ctx, uid)
 	if err != nil {
 		return domain.Resource{}, err
 	}
-	if expectGeneration != 0 && r.Generation != expectGeneration {
+	if expectGeneration != 0 && current.Generation != expectGeneration {
 		return domain.Resource{}, ErrStaleGeneration
 	}
 	if len(spec) == 0 {
-		spec = r.Spec
+		spec = current.Spec
 	}
 	if plan == "" {
-		plan = r.Plan
+		plan = current.Plan
 	}
 	if tags == nil {
-		tags = r.Tags
+		tags = current.Tags
 	}
-	tagsRaw, _ := json.Marshal(tags)
-	next := r.Generation + 1
-	etag := strconv.FormatInt(next, 10)
-	now := nowUTC()
-	res, err := s.db.ExecContext(ctx, `UPDATE resources SET spec=?, plan=?, tags=?, generation=?, etag=?, updated_at=? WHERE uid=? AND generation=?`,
-		string(spec), plan, string(tagsRaw), next, etag, ts(now), uid, r.Generation)
+	next := current.Generation + 1
+	n, err := s.client.Resource.Update().
+		Where(resource.UIDEQ(uid), resource.GenerationEQ(current.Generation)).
+		SetSpec(jsontext.Value(spec)).SetPlan(plan).SetTags(tags).SetGeneration(next).
+		SetEtag(strconv.FormatInt(next, 10)).SetUpdatedAt(nowUTC()).Save(ctx)
 	if err != nil {
 		return domain.Resource{}, err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	if n == 0 {
 		return domain.Resource{}, ErrStaleGeneration
 	}
 	return s.GetResource(ctx, uid)
 }
 
 func (s *Store) UpdateResourceObserved(ctx context.Context, uid string, generation int64, status domain.ResourceStatus, outputs map[string]any, secretRefs map[string]string) (domain.Resource, error) {
-	r, err := s.GetResource(ctx, uid)
+	current, err := s.GetResource(ctx, uid)
 	if err != nil {
 		return domain.Resource{}, err
 	}
-	if generation != r.Generation {
+	if generation != current.Generation {
 		return domain.Resource{}, ErrStaleGeneration
 	}
 	status.ObservedGeneration = generation
-	statusRaw, _ := json.Marshal(status)
-	outputsRaw, _ := json.Marshal(outputs)
-	refsRaw, _ := json.Marshal(secretRefs)
-	_, err = s.db.ExecContext(ctx, `UPDATE resources SET status=?, outputs=?, secret_refs=?, updated_at=? WHERE uid=? AND generation=?`,
-		string(statusRaw), string(outputsRaw), string(refsRaw), ts(nowUTC()), uid, generation)
+	if outputs == nil {
+		outputs = map[string]any{}
+	}
+	if secretRefs == nil {
+		secretRefs = map[string]string{}
+	}
+	n, err := s.client.Resource.Update().
+		Where(resource.UIDEQ(uid), resource.GenerationEQ(generation)).
+		SetStatus(status).SetOutputs(outputs).SetSecretRefs(secretRefs).SetUpdatedAt(nowUTC()).Save(ctx)
 	if err != nil {
 		return domain.Resource{}, err
+	}
+	if n == 0 {
+		return domain.Resource{}, ErrStaleGeneration
 	}
 	return s.GetResource(ctx, uid)
 }
 
 func (s *Store) DeleteResource(ctx context.Context, uid string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM resources WHERE uid=?`, uid)
+	n, err := s.client.Resource.Delete().Where(resource.UIDEQ(uid)).Exec(ctx)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	if n == 0 {
 		return ErrNotFound
 	}
 	return nil
 }
 
-var _ = time.Now
-
 func (s *Store) ListResourcesByProviderType(ctx context.Context, provider, typ string) ([]domain.Resource, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+resourceColumns+` FROM resources WHERE provider=? AND type=? ORDER BY name`, provider, typ)
+	rows, err := s.client.Resource.Query().Where(resource.ProviderEQ(provider), resource.TypeEQ(typ)).Order(resource.ByName()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []domain.Resource{}
-	for rows.Next() {
-		r, err := scanResource(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
+	out := make([]domain.Resource, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, resourceFromEnt(row))
 	}
-	return out, rows.Err()
+	return out, nil
 }

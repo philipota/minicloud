@@ -16,7 +16,7 @@ sessions et permissions), restic/rclone/Caddy (exploitation et robustesse).
 ## Décisions retenues
 
 - Nouveau service Go `cloud/internal/vault`.
-- Tables additives `vault_sets` et `vault_set_versions` (migration `0009_vault.sql`).
+- Tables additives `vault_sets` et `vault_set_versions` (schémas Ent `VaultSet` et `VaultSetVersion`).
 - Un coffre est un **secret set** `clé → valeur` stocké en JSON chiffré.
   Plusieurs coffres peuvent partager le même nom : l’identité est l’UID.
 - Chiffrement AES-256-GCM. Clé dérivée de la clé maître MiniCloud via

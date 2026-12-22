@@ -23,19 +23,20 @@ diagnostic de MiniCloud.
 ### Base de données du control plane
 
 MiniCloud utilise **SQLite** (pilote Go pur `modernc.org/sqlite`, mode WAL,
-connexion unique, PRAGMAs par connexion, migrations transactionnelles) dans
-`<state-dir>/state.db`. Aucun conteneur MariaDB/PostgreSQL n'est requis pour le
-control plane : il est mono-hôte/mono-actif et ses sauvegardes, snapshots
-pré-update et rollbacks s'appuient sur le fichier `state.db` cohérent
-(`VACUUM INTO`). Les moteurs MariaDB/PostgreSQL restent disponibles comme
-services de données pour les ressources applicatives (`db/postgresql`,
+connexion unique, PRAGMAs par connexion) accédé via l'ORM typé **Ent**
+(`cloud/internal/store/ent`, schémas Go versionnés, requêtes et prédicats
+typés, migration `Schema.Create`). Aucun SQL brut n'est écrit dans le code
+applicatif. Les snapshots cohérents utilisent l'API de sauvegarde en ligne de
+SQLite. Aucun conteneur MariaDB/PostgreSQL n'est requis pour le control plane :
+il est mono-hôte/mono-actif. Les moteurs MariaDB/PostgreSQL restent disponibles
+comme services de données pour les ressources applicatives (`db/postgresql`,
 `db/mysql`).
 
 Une migration du control plane vers PostgreSQL/MariaDB ne se justifierait que
 pour un besoin réel de multi-instances HA, de très forte concurrence ou de
-PITR/réplicas externes ; elle exigerait une couche dialectale, l'externalisation
-des sessions/verrous et une nouvelle chaîne de sauvegarde. Décision et
-prérequis détaillés :
+PITR/réplicas externes ; Ent fournit déjà une partie de l'abstraction, mais il
+faudrait encore externaliser sessions/verrous et adapter la chaîne de
+sauvegarde. Décision et prérequis détaillés :
 [`docs/superpowers/specs/2026-12-22-minicloud-control-plane-database-design.md`](../superpowers/specs/2026-12-22-minicloud-control-plane-database-design.md).
 
 ## 2. Construire une release

@@ -23,26 +23,25 @@ réelle, pas par une préférence générique.
   l'idempotence de réconciliation sont en mémoire ou liés au processus. Un
   serveur SQL externe ne donnerait pas de haute disponibilité sans externaliser
   ces états et ajouter un verrou de leader pour le contrôleur.
-- Le stockage est **SQLite-first** dans les faits :
-  - migrations `0001` à `0011` avec syntaxe SQLite (`ON CONFLICT ... DO UPDATE`,
-    `ALTER TABLE`, types SQLite, index) ;
-  - placeholders `?` dans des centaines de requêtes ;
-  - `PRAGMA foreign_keys`, `journal_mode = WAL`, `busy_timeout` ;
-  - snapshots cohérents par `PRAGMA wal_checkpoint(TRUNCATE)` +
-    `VACUUM INTO` utilisés par `backup`, `backup-repo`, les snapshots
-    pré-update et le rollback ;
-  - les archives `system backup|restore` et les tests lifecycle supposent
-    `state.db` dans le répertoire d'état.
-- Les migrations n'utilisaient pas de transaction : une erreur au milieu d'une
-  migration pouvait laisser un schéma partiel. C'est corrigé.
-- MariaDB ne supporte pas `ON CONFLICT ... DO UPDATE` (syntaxe
-  `ON DUPLICATE KEY UPDATE`) ; PostgreSQL exige `$1`/`$2` (ou rebinding) et des
-  types/DDL spécifiques. Un support réel imposerait donc une couche dialectale
-  et des migrations par moteur.
+- La couche de persistance applicative utilise l'ORM typé **Ent**
+  (`cloud/internal/store/ent`, schémas Go, requêtes/prédicats générés,
+  migration `Schema.Create`). Aucun SQL brut n'est écrit dans le code
+  applicatif ; les migrations SQL manuelles `0001`–`0011` ont été supprimées
+  (projet jamais publié, compatibilité non requise).
+- `modernc.org/sqlite` reste le driver **100 % Go, sans CGO** ; les PRAGMAs
+  (`foreign_keys`, `journal_mode=WAL`, `busy_timeout`) sont passés par le DSN à
+  chaque connexion et la sauvegarde en ligne utilise l'API `NewBackup` du
+  driver (pas de `VACUUM INTO`/SQL manuel).
+- Les archives `system backup|restore`, snapshots pré-update, `backup-repo` et
+  rollbacks supposent `state.db` dans le répertoire d'état.
+- MariaDB/PostgreSQL restent possibles via les dialectes Ent, mais exigeraient
+  encore une passe de parité des schémas/index, l'externalisation des
+  sessions/défis/limiteurs/verrous du contrôleur et une chaîne de sauvegarde
+  serveur distincte.
 - Un conteneur MariaDB/PostgreSQL ajoute un runtime, un secret de connexion, un
   réseau/TLS, un cycle de vie et une sauvegarde distincte de l'état MiniCloud,
-  alors que `modernc.org/sqlite` reste **100 % Go, sans CGO**, et que
-  l'installation MiniCloud n'a pas besoin d'un second service pour démarrer.
+  alors que l'installation MiniCloud n'a pas besoin d'un second service pour
+  démarrer.
 - La charge typique du control plane (tenants, ressources, opérations, audit,
   réglages) est modérée et indexée ; SQLite WAL avec une seule connexion
   écrite sérialisée suffit largement pour l'usage mono-hôte actuel.
@@ -55,16 +54,19 @@ tant que les déclencheurs ci-dessous ne sont pas présents. Ils restent
 disponibles comme **services workload** (`db/postgresql`, `db/mysql`) pour les
 applications utilisateur, ce qui est un besoin distinct.
 
-### Durcissements SQLite retenus
+### Durcissements SQLite/Ent retenus
 
 - PRAGMAs appliqués **à chaque nouvelle connexion** via le DSN
-  (`foreign_keys(1)`, `busy_timeout(5000)`, `journal_mode(WAL)`) et non plus
-  seulement à la première connexion du pool ; pool limité à une connexion
-  (`SetMaxOpenConns(1)`, `SetMaxIdleConns(1)`).
-- Migrations exécutées **dans une transaction** avec insertion dans
-  `schema_migrations` dans la même transaction (échec = rollback complet).
-- Test de non-régression sur la réapplication des PRAGMAs après fermeture des
-  connexions idle et sur la ré-entrance de `Migrate`.
+  (`_foreign_keys=on`, `_busy_timeout=5000`, `_journal_mode=WAL`) ; pool limité
+  à une connexion (`SetMaxOpenConns(1)`, `SetMaxIdleConns(1)`).
+- Schémas Ent typés pour les 27 entités ; contraintes d'unicité/index déclarées
+  dans les schémas, migration idempotente par `client.Schema.Create`.
+- Messages d'erreur Ent (`IsNotFound`, `IsConstraintError`) mappés sur
+  `ErrNotFound`/`ErrConflict` ; transactions Ent pour les opérations
+  multi-tables (vault, transit, identité, OAuth, suppression de projet/groupe).
+- Snapshots cohérents via l'API de backup en ligne SQLite (`NewBackup`) sans
+  SQL manuel.
+- Tests de non-régression sur les migrations répétées et la copie de snapshot.
 
 ## Déclencheurs d'une migration future vers PostgreSQL/MariaDB
 
@@ -80,10 +82,10 @@ réel :
 
 ### Prérequis d'une telle migration
 
-1. Couche d'abstraction ou interface de stockage avec dialectes SQL, rebinding
-   des paramètres, types dates/blob/JSON et helpers de conflit.
-2. Migrations séparées SQLite/PostgreSQL/MariaDB ou moteur de migration
-   multi-dialecte ; tests de parité sur les trois moteurs.
+1. Parité des schémas Ent/indices et des types JSON/bytes entre SQLite,
+   PostgreSQL et MariaDB (Ent gère déjà les dialectes et les placeholders).
+2. Tests de parité sur les trois moteurs et migration des données existantes
+   éventuelles.
 3. Externalisation des sessions, défis MFA, codes OIDC, limiteurs et verrous
    d'idempotence/contrôleur (sinon le multi-nœuds reste incorrect).
 4. Sauvegarde/restauration adaptée (dump logique ou snapshot cohérent du

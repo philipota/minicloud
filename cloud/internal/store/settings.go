@@ -2,41 +2,43 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"errors"
+	"encoding/json/jsontext"
 
 	"github.com/philipota/arp-homelab/cloud/internal/domain"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/setting"
 )
 
+func settingFromEnt(e *ent.Setting) domain.Setting {
+	return domain.Setting{Section: e.Section, Version: e.Version, Value: []byte(e.Value), UpdatedBy: e.UpdatedBy, UpdatedAt: e.UpdatedAt}
+}
+
 func (s *Store) GetSetting(ctx context.Context, section string) (domain.Setting, error) {
-	var st domain.Setting
-	var value, updated string
-	err := s.db.QueryRowContext(ctx, `SELECT section,version,value,updated_by,updated_at FROM settings WHERE section=?`, section).Scan(&st.Section, &st.Version, &value, &st.UpdatedBy, &updated)
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.Setting{}, ErrNotFound
-	}
+	st, err := s.client.Setting.Query().Where(setting.SectionEQ(section)).Only(ctx)
 	if err != nil {
-		return domain.Setting{}, err
+		return domain.Setting{}, mapNotFound(err)
 	}
-	st.Value = []byte(value)
-	st.UpdatedAt = parseTS(updated)
-	return st, nil
+	return settingFromEnt(st), nil
 }
 
 func (s *Store) SaveSetting(ctx context.Context, st domain.Setting) error {
-	existing, err := s.GetSetting(ctx, st.Section)
-	version := int64(1)
-	if err == nil {
-		version = existing.Version + 1
-	} else if !errors.Is(err, ErrNotFound) {
-		return err
-	}
 	now := nowUTC()
 	if st.UpdatedAt.IsZero() {
 		st.UpdatedAt = now
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO settings(section,version,value,updated_by,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(section) DO UPDATE SET version=excluded.version,value=excluded.value,updated_by=excluded.updated_by,updated_at=excluded.updated_at`,
-		st.Section, version, string(st.Value), st.UpdatedBy, ts(st.UpdatedAt))
+	existing, err := s.client.Setting.Query().Where(setting.SectionEQ(st.Section)).Only(ctx)
+	if err != nil && !entIsNotFound(err) {
+		return err
+	}
+	if existing == nil {
+		_, err = s.client.Setting.Create().
+			SetSection(st.Section).SetVersion(1).SetValue(jsontext.Value(st.Value)).
+			SetUpdatedBy(st.UpdatedBy).SetUpdatedAt(st.UpdatedAt).Save(ctx)
+		return mapConstraint(err)
+	}
+	_, err = existing.Update().
+		SetVersion(existing.Version + 1).SetValue(jsontext.Value(st.Value)).
+		SetUpdatedBy(st.UpdatedBy).SetUpdatedAt(st.UpdatedAt).Save(ctx)
 	return err
 }
 

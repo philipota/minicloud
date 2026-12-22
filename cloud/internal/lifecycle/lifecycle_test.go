@@ -4,9 +4,10 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/philipota/arp-homelab/cloud/internal/domain"
+	"github.com/philipota/arp-homelab/cloud/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -371,31 +372,30 @@ func TestProviderInstallWithoutInstallConfigAndFromVersion(t *testing.T) {
 
 func setLifecycleMarker(t *testing.T, stateDir, marker string) {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(stateDir, "state.db"))
+	st, err := store.Open("file:" + filepath.Join(stateDir, "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS lifecycle_test_marker(v TEXT)`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`DELETE FROM lifecycle_test_marker`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`INSERT INTO lifecycle_test_marker(v) VALUES (?)`, marker); err != nil {
+	defer st.Close()
+	value, _ := json.Marshal(marker)
+	if err := st.SaveSetting(context.Background(), domain.Setting{Section: "lifecycle-test-marker", Value: value}); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func readLifecycleMarker(t *testing.T, stateDir string) string {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(stateDir, "state.db"))
+	st, err := store.Open("file:" + filepath.Join(stateDir, "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer st.Close()
+	setting, err := st.GetSetting(context.Background(), "lifecycle-test-marker")
+	if err != nil {
+		t.Fatal(err)
+	}
 	var marker string
-	if err := db.QueryRow(`SELECT v FROM lifecycle_test_marker`).Scan(&marker); err != nil {
+	if err := json.Unmarshal(setting.Value, &marker); err != nil {
 		t.Fatal(err)
 	}
 	return marker

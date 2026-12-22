@@ -2,11 +2,19 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 
 	"github.com/philipota/arp-homelab/cloud/internal/domain"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/project"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/resource"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/subscription"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/tenant"
 )
+
+func subscriptionFromEnt(e *ent.Subscription) domain.Subscription {
+	return domain.Subscription{UID: e.UID, TenantUID: e.TenantUID, Name: e.Name, Plan: e.Plan, State: e.State, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt}
+}
 
 func (s *Store) EnsureDefaultSubscription(ctx context.Context, tenantUID string) (domain.Subscription, error) {
 	if sub, err := s.GetSubscription(ctx, tenantUID, "default"); err == nil {
@@ -45,10 +53,12 @@ func (s *Store) EnsureDefaultSubscription(ctx context.Context, tenantUID string)
 }
 
 func (s *Store) backfillSubscription(ctx context.Context, tenantUID string, sub domain.Subscription) error {
-	if _, err := s.db.ExecContext(ctx, `UPDATE projects SET subscription_uid=?, subscription_name=? WHERE tenant_uid=? AND subscription_uid=''`, sub.UID, sub.Name, tenantUID); err != nil {
+	if _, err := s.client.Project.Update().Where(project.TenantUIDEQ(tenantUID), project.SubscriptionUIDEQ("")).
+		SetSubscriptionUID(sub.UID).SetSubscriptionName(sub.Name).Save(ctx); err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE resources SET subscription_uid=?, subscription_name=? WHERE tenant_uid=? AND subscription_uid=''`, sub.UID, sub.Name, tenantUID); err != nil {
+	if _, err := s.client.Resource.Update().Where(resource.TenantUIDEQ(tenantUID), resource.SubscriptionUIDEQ("")).
+		SetSubscriptionUID(sub.UID).SetSubscriptionName(sub.Name).Save(ctx); err != nil {
 		return err
 	}
 	return nil
@@ -68,63 +78,48 @@ func (s *Store) CreateSubscription(ctx context.Context, sub domain.Subscription)
 	if sub.UpdatedAt.IsZero() {
 		sub.UpdatedAt = now
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO subscriptions(uid,tenant_uid,name,plan,state,created_at,updated_at) VALUES (?,?,?,?,?,?,?)`,
-		sub.UID, sub.TenantUID, sub.Name, sub.Plan, sub.State, ts(sub.CreatedAt), ts(sub.UpdatedAt))
-	if isUnique(err) {
-		return ErrConflict
+	if _, err := s.client.Tenant.Query().Where(tenant.UIDEQ(sub.TenantUID)).Only(ctx); err != nil {
+		return mapNotFound(err)
 	}
-	return err
+	_, err := s.client.Subscription.Create().
+		SetUID(sub.UID).SetTenantUID(sub.TenantUID).SetName(sub.Name).SetPlan(sub.Plan).SetState(sub.State).
+		SetCreatedAt(sub.CreatedAt).SetUpdatedAt(sub.UpdatedAt).Save(ctx)
+	return mapConstraint(err)
 }
 
 func (s *Store) GetSubscription(ctx context.Context, tenantUID, ref string) (domain.Subscription, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT uid,tenant_uid,name,plan,state,created_at,updated_at FROM subscriptions WHERE tenant_uid=? AND (uid=? OR name=?)`, tenantUID, ref, ref)
-	var sub domain.Subscription
-	var created, updated string
-	err := row.Scan(&sub.UID, &sub.TenantUID, &sub.Name, &sub.Plan, &sub.State, &created, &updated)
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.Subscription{}, ErrNotFound
-	}
+	sub, err := s.client.Subscription.Query().Where(subscription.TenantUIDEQ(tenantUID), subscription.Or(subscription.UIDEQ(ref), subscription.NameEQ(ref))).Only(ctx)
 	if err != nil {
-		return domain.Subscription{}, err
+		return domain.Subscription{}, mapNotFound(err)
 	}
-	sub.CreatedAt = parseTS(created)
-	sub.UpdatedAt = parseTS(updated)
-	return sub, nil
+	return subscriptionFromEnt(sub), nil
 }
 
 func (s *Store) ListSubscriptions(ctx context.Context, tenantUID string) ([]domain.Subscription, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT uid,tenant_uid,name,plan,state,created_at,updated_at FROM subscriptions WHERE tenant_uid=? ORDER BY name`, tenantUID)
+	rows, err := s.client.Subscription.Query().Where(subscription.TenantUIDEQ(tenantUID)).Order(subscription.ByName()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []domain.Subscription{}
-	for rows.Next() {
-		var sub domain.Subscription
-		var created, updated string
-		if err := rows.Scan(&sub.UID, &sub.TenantUID, &sub.Name, &sub.Plan, &sub.State, &created, &updated); err != nil {
-			return nil, err
-		}
-		sub.CreatedAt = parseTS(created)
-		sub.UpdatedAt = parseTS(updated)
-		out = append(out, sub)
+	out := make([]domain.Subscription, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, subscriptionFromEnt(row))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *Store) DeleteSubscription(ctx context.Context, uid string) error {
-	var count int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM projects WHERE subscription_uid=?`, uid).Scan(&count); err != nil {
+	count, err := s.client.Project.Query().Where(project.SubscriptionUIDEQ(uid)).Count(ctx)
+	if err != nil {
 		return err
 	}
 	if count > 0 {
 		return ErrConflict
 	}
-	res, err := s.db.ExecContext(ctx, `DELETE FROM subscriptions WHERE uid=?`, uid)
+	n, err := s.client.Subscription.Delete().Where(subscription.UIDEQ(uid)).Exec(ctx)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	if n == 0 {
 		return ErrNotFound
 	}
 	return nil

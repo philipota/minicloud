@@ -149,7 +149,7 @@ l'ancien déploiement.
   statique et embarqué dans le binaire Go `cloudd`. Node uniquement au
   build ; choix déjà retenu pour le portail.
 - **Base du control plane** : SQLite embarqué en pur Go
-  (`modernc.org/sqlite`, WAL, migrations Go embarquées). Un mode externe
+  (`modernc.org/sqlite`, WAL, ORM Ent typé et schémas Go). Un mode externe
   PostgreSQL pourra être ajouté plus tard sans changer le domaine.
 - **Identité** : OIDC externe configurable ; profil IdP embarqué optionnel
   pour installation clé en main. Service principals et jetons gérés par le
@@ -303,7 +303,7 @@ cloud/
     cloudctl/             # bootstrap, admin, CLI, migrations, backup/restore
   internal/
     domain/               # entités, états, invariants
-    store/                # SQLite pur Go, migrations go:embed
+    store/                # SQLite pur Go, ORM Ent typé (schémas Go)
     api/                  # handlers OpenAPI, validation, filtres
     auth/                 # OIDC, service principals, tokens, sessions
     rbac/                 # rôles, scopes, évaluateur, tests

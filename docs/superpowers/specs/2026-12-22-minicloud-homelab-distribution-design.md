@@ -94,7 +94,7 @@ future du KeyVault natif Go, sans dépendance externe.
 - Homelab en HCL OpenTofu uniquement, séparé de `cloud/`.
 - Secrets : aucune valeur dans Git, les réponses d'erreur, les logs ou les
   captures ; fichiers d'état `0600`, répertoires `0700`.
-- SQLite WAL et migrations additives ; un rollback de binaire ne doit pas
+- SQLite WAL et schémas Ent additifs ; un rollback de binaire ne doit pas
   corrompre l'état (snapshot avant update, restauration automatique en cas
   d'échec de mise à jour).
 - `minicloud system install|update|rollback` doit être testable sans root ni

@@ -2,34 +2,22 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"time"
 
 	"github.com/philipota/arp-homelab/cloud/internal/domain"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/operation"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/resourcelock"
 )
 
-const operationColumns = `uid,target_uid,target_kind,target_id,project_uid,kind,status,target_generation,progress,error,actor,request_id,idempotency_key,started_at,finished_at,created_at`
-
-func scanOperation(row rowScanner) (domain.Operation, error) {
-	var op domain.Operation
-	var started, finished, created string
-	if err := row.Scan(&op.UID, &op.TargetUID, &op.TargetKind, &op.TargetID, &op.ProjectUID, &op.Kind, &op.Status, &op.TargetGeneration, &op.Progress, &op.Error, &op.Actor, &op.RequestID, &op.IdempotencyKey, &started, &finished, &created); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return domain.Operation{}, ErrNotFound
-		}
-		return domain.Operation{}, err
+func operationFromEnt(e *ent.Operation) domain.Operation {
+	return domain.Operation{
+		UID: e.UID, TargetUID: e.TargetUID, TargetKind: e.TargetKind, TargetID: e.TargetID,
+		ProjectUID: e.ProjectUID, Kind: e.Kind, Status: e.Status, TargetGeneration: e.TargetGeneration,
+		Progress: e.Progress, Error: e.Error, Actor: e.Actor, RequestID: e.RequestID,
+		IdempotencyKey: e.IdempotencyKey, StartedAt: e.StartedAt, FinishedAt: e.FinishedAt, CreatedAt: e.CreatedAt,
 	}
-	if started != "" {
-		t := parseTS(started)
-		op.StartedAt = &t
-	}
-	if finished != "" {
-		t := parseTS(finished)
-		op.FinishedAt = &t
-	}
-	op.CreatedAt = parseTS(created)
-	return op, nil
 }
 
 func (s *Store) CreateOperation(ctx context.Context, op domain.Operation) error {
@@ -37,51 +25,67 @@ func (s *Store) CreateOperation(ctx context.Context, op domain.Operation) error 
 	if op.CreatedAt.IsZero() {
 		op.CreatedAt = now
 	}
-	started, finished := "", ""
+	if op.IdempotencyKey != "" {
+		count, err := s.client.Operation.Query().Where(
+			operation.ActorEQ(op.Actor), operation.TargetUIDEQ(op.TargetUID),
+			operation.KindEQ(op.Kind), operation.IdempotencyKeyEQ(op.IdempotencyKey),
+		).Count(ctx)
+		if err != nil {
+			return err
+		}
+		if count > 0 {
+			return ErrConflict
+		}
+	}
+	create := s.client.Operation.Create().
+		SetUID(op.UID).SetTargetUID(op.TargetUID).SetTargetKind(op.TargetKind).SetTargetID(op.TargetID).
+		SetProjectUID(op.ProjectUID).SetKind(op.Kind).SetStatus(op.Status).
+		SetTargetGeneration(op.TargetGeneration).SetProgress(op.Progress).SetError(op.Error).
+		SetActor(op.Actor).SetRequestID(op.RequestID).SetIdempotencyKey(op.IdempotencyKey).
+		SetCreatedAt(op.CreatedAt)
 	if op.StartedAt != nil {
-		started = ts(*op.StartedAt)
+		create.SetStartedAt(*op.StartedAt)
 	}
 	if op.FinishedAt != nil {
-		finished = ts(*op.FinishedAt)
+		create.SetFinishedAt(*op.FinishedAt)
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO operations(`+operationColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		op.UID, op.TargetUID, op.TargetKind, op.TargetID, op.ProjectUID, op.Kind, op.Status, op.TargetGeneration, op.Progress, op.Error, op.Actor, op.RequestID, op.IdempotencyKey, started, finished, ts(op.CreatedAt))
-	if isUnique(err) {
-		return ErrConflict
-	}
-	return err
+	_, err := create.Save(ctx)
+	return mapConstraint(err)
 }
 
 func (s *Store) GetOperation(ctx context.Context, uid string) (domain.Operation, error) {
-	return scanOperation(s.db.QueryRowContext(ctx, `SELECT `+operationColumns+` FROM operations WHERE uid=?`, uid))
+	op, err := s.client.Operation.Query().Where(operation.UIDEQ(uid)).Only(ctx)
+	if err != nil {
+		return domain.Operation{}, mapNotFound(err)
+	}
+	return operationFromEnt(op), nil
 }
 
 func (s *Store) GetOperationByIdempotency(ctx context.Context, actor, targetUID, kind, key string) (domain.Operation, error) {
-	return scanOperation(s.db.QueryRowContext(ctx, `SELECT `+operationColumns+` FROM operations WHERE actor=? AND target_uid=? AND kind=? AND idempotency_key=?`, actor, targetUID, kind, key))
+	op, err := s.client.Operation.Query().Where(
+		operation.ActorEQ(actor), operation.TargetUIDEQ(targetUID),
+		operation.KindEQ(kind), operation.IdempotencyKeyEQ(key),
+	).Only(ctx)
+	if err != nil {
+		return domain.Operation{}, mapNotFound(err)
+	}
+	return operationFromEnt(op), nil
 }
 
 func (s *Store) ListOperations(ctx context.Context, projectUID string) ([]domain.Operation, error) {
-	q := `SELECT ` + operationColumns + ` FROM operations`
-	args := []any{}
+	query := s.client.Operation.Query()
 	if projectUID != "" {
-		q += ` WHERE project_uid=?`
-		args = append(args, projectUID)
+		query = query.Where(operation.ProjectUIDEQ(projectUID))
 	}
-	q += ` ORDER BY created_at DESC`
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := query.Order(ent.Desc(operation.FieldCreatedAt)).All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []domain.Operation{}
-	for rows.Next() {
-		op, err := scanOperation(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, op)
+	out := make([]domain.Operation, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, operationFromEnt(row))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *Store) UpdateOperationStatus(ctx context.Context, uid, status string, progress int, errText string) error {
@@ -90,83 +94,80 @@ func (s *Store) UpdateOperationStatus(ctx context.Context, uid, status string, p
 	default:
 		return errors.New("invalid operation status")
 	}
-	now := ts(nowUTC())
-	res, err := s.db.ExecContext(ctx, `UPDATE operations SET status=?, progress=?, error=?, started_at=CASE WHEN started_at='' AND ?<>'Pending' THEN ? ELSE started_at END, finished_at=CASE WHEN ? IN ('Succeeded','Failed','Canceled') THEN ? ELSE finished_at END WHERE uid=?`,
-		status, progress, errText, status, now, status, now, uid)
+	op, err := s.client.Operation.Query().Where(operation.UIDEQ(uid)).Only(ctx)
 	if err != nil {
-		return err
+		return mapNotFound(err)
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
+	now := nowUTC()
+	update := op.Update().SetStatus(status).SetProgress(progress).SetError(errText)
+	if op.StartedAt == nil && status != domain.OpPending {
+		update.SetStartedAt(now)
 	}
-	return nil
+	switch status {
+	case domain.OpSucceeded, domain.OpFailed, domain.OpCanceled:
+		update.SetFinishedAt(now)
+	}
+	_, err = update.Save(ctx)
+	return err
+}
+
+func lockFromEnt(e *ent.ResourceLock) domain.ResourceLock {
+	return domain.ResourceLock{UID: e.UID, ScopeType: e.ScopeType, ScopeUID: e.ScopeUID, Name: e.Name, Kind: e.Kind, CreatedBy: e.CreatedBy, CreatedAt: e.CreatedAt}
 }
 
 func (s *Store) CreateLock(ctx context.Context, l domain.ResourceLock) error {
 	if l.CreatedAt.IsZero() {
 		l.CreatedAt = nowUTC()
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO resource_locks(uid,scope_type,scope_uid,name,kind,created_by,created_at) VALUES (?,?,?,?,?,?,?)`, l.UID, l.ScopeType, l.ScopeUID, l.Name, l.Kind, l.CreatedBy, ts(l.CreatedAt))
-	if isUnique(err) {
-		return ErrConflict
-	}
-	return err
+	_, err := s.client.ResourceLock.Create().
+		SetUID(l.UID).SetScopeType(l.ScopeType).SetScopeUID(l.ScopeUID).SetName(l.Name).
+		SetKind(l.Kind).SetCreatedBy(l.CreatedBy).SetCreatedAt(l.CreatedAt).Save(ctx)
+	return mapConstraint(err)
 }
 
 func (s *Store) ListLocksFor(ctx context.Context, scopeType, scopeUID string) ([]domain.ResourceLock, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT uid,scope_type,scope_uid,name,kind,created_by,created_at FROM resource_locks WHERE scope_type=? AND scope_uid=? ORDER BY name`, scopeType, scopeUID)
+	rows, err := s.client.ResourceLock.Query().Where(
+		resourcelock.ScopeTypeEQ(scopeType), resourcelock.ScopeUIDEQ(scopeUID),
+	).Order(resourcelock.ByName()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []domain.ResourceLock{}
-	for rows.Next() {
-		var l domain.ResourceLock
-		var created string
-		if err := rows.Scan(&l.UID, &l.ScopeType, &l.ScopeUID, &l.Name, &l.Kind, &l.CreatedBy, &created); err != nil {
-			return nil, err
-		}
-		l.CreatedAt = parseTS(created)
-		out = append(out, l)
+	out := make([]domain.ResourceLock, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, lockFromEnt(row))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *Store) DeleteLock(ctx context.Context, scopeType, scopeUID, name string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM resource_locks WHERE scope_type=? AND scope_uid=? AND name=?`, scopeType, scopeUID, name)
+	n, err := s.client.ResourceLock.Delete().Where(
+		resourcelock.ScopeTypeEQ(scopeType), resourcelock.ScopeUIDEQ(scopeUID), resourcelock.NameEQ(name),
+	).Exec(ctx)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	if n == 0 {
 		return ErrNotFound
 	}
 	return nil
 }
 
-var _ = time.Now
-
 func (s *Store) ListPendingOperations(ctx context.Context) ([]domain.Operation, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+operationColumns+` FROM operations WHERE status='Pending' ORDER BY created_at`)
+	rows, err := s.client.Operation.Query().Where(operation.StatusEQ(domain.OpPending)).Order(operation.ByCreatedAt()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []domain.Operation{}
-	for rows.Next() {
-		op, err := scanOperation(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, op)
+	out := make([]domain.Operation, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, operationFromEnt(row))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *Store) PurgeFinishedOperations(ctx context.Context, before time.Time) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM operations WHERE status IN ('Succeeded','Failed','Canceled') AND finished_at <> '' AND finished_at < ?`, ts(before))
-	if err != nil {
-		return 0, err
-	}
-	n, _ := res.RowsAffected()
-	return n, nil
+	n, err := s.client.Operation.Delete().Where(
+		operation.StatusIn(domain.OpSucceeded, domain.OpFailed, domain.OpCanceled),
+		operation.FinishedAtNotNil(), operation.FinishedAtLT(before),
+	).Exec(ctx)
+	return int64(n), err
 }

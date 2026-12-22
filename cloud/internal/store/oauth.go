@@ -2,35 +2,34 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"errors"
+	"sort"
 	"strings"
-	"time"
 
 	"github.com/philipota/arp-homelab/cloud/internal/domain"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/oauthapprole"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/oauthapprolemapping"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/oauthclient"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/oauthconsent"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/oauthrefreshtoken"
 )
 
-func scanOAuthClient(row rowScanner) (domain.OAuthClient, error) {
-	var c domain.OAuthClient
-	var public, trusted int
-	var uris, scopes, created, updated string
-	if err := row.Scan(&c.TenantUID, &c.ClientID, &c.Name, &public, &c.SecretHash, &uris, &scopes, &trusted, &created, &updated); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return domain.OAuthClient{}, ErrNotFound
-		}
-		return domain.OAuthClient{}, err
+func oauthClientFromEnt(e *ent.OAuthClient) domain.OAuthClient {
+	return domain.OAuthClient{
+		TenantUID: e.TenantUID, ClientID: e.ClientID, Name: e.Name, Public: e.Public,
+		SecretHash: e.SecretHash, RedirectURIs: e.RedirectUris, Scopes: e.Scopes,
+		Trusted: e.Trusted, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
 	}
-	c.Public = public != 0
-	c.Trusted = trusted != 0
-	_ = json.Unmarshal([]byte(uris), &c.RedirectURIs)
-	_ = json.Unmarshal([]byte(scopes), &c.Scopes)
-	c.CreatedAt = parseTS(created)
-	c.UpdatedAt = parseTS(updated)
-	return c, nil
 }
 
-const oauthClientCols = `tenant_uid,client_id,name,public,secret_hash,redirect_uris,scopes,trusted,created_at,updated_at`
+func oauthRefreshFromEnt(e *ent.OAuthRefreshToken) domain.OAuthRefreshToken {
+	return domain.OAuthRefreshToken{
+		TokenHash: e.TokenHash, TenantUID: e.TenantUID, PrincipalUID: e.PrincipalUID,
+		ClientID: e.ClientID, Scopes: e.Scopes, ExpiresAt: e.ExpiresAt,
+		RevokedAt: e.RevokedAt, CreatedAt: e.CreatedAt,
+	}
+}
 
 func (s *Store) EnsurePortalClient(ctx context.Context, tenantUID string) (domain.OAuthClient, error) {
 	if c, err := s.GetOAuthClient(ctx, tenantUID, "minicloud-portal"); err == nil {
@@ -45,11 +44,11 @@ func (s *Store) EnsurePortalClient(ctx context.Context, tenantUID string) (domai
 		Scopes:       []string{"openid", "profile", "email", "groups", "offline_access", "api://minicloud/all", "api://minicloud/.default"},
 		CreatedAt:    now, UpdatedAt: now,
 	}
-	uris, _ := json.Marshal(c.RedirectURIs)
-	scopes, _ := json.Marshal(c.Scopes)
-	_, err := s.db.ExecContext(ctx, `INSERT INTO oauth_clients(tenant_uid,client_id,name,public,secret_hash,redirect_uris,scopes,trusted,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-		c.TenantUID, c.ClientID, c.Name, boolInt(c.Public), c.SecretHash, string(uris), string(scopes), boolInt(c.Trusted), ts(now), ts(now))
-	if isUnique(err) {
+	_, err := s.client.OAuthClient.Create().
+		SetTenantUID(c.TenantUID).SetClientID(c.ClientID).SetName(c.Name).SetPublic(c.Public).
+		SetSecretHash(c.SecretHash).SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).
+		SetTrusted(c.Trusted).SetCreatedAt(now).SetUpdatedAt(now).Save(ctx)
+	if entIsConstraint(err) {
 		return s.GetOAuthClient(ctx, tenantUID, "minicloud-portal")
 	}
 	if err != nil {
@@ -72,11 +71,11 @@ func (s *Store) EnsureCLIClient(ctx context.Context, tenantUID string) (domain.O
 		Scopes:       []string{"openid", "profile", "email", "groups", "offline_access", "api://minicloud/all", "api://minicloud/.default"},
 		CreatedAt:    now, UpdatedAt: now,
 	}
-	uris, _ := json.Marshal(c.RedirectURIs)
-	scopes, _ := json.Marshal(c.Scopes)
-	_, err := s.db.ExecContext(ctx, `INSERT INTO oauth_clients(tenant_uid,client_id,name,public,secret_hash,redirect_uris,scopes,trusted,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-		c.TenantUID, c.ClientID, c.Name, boolInt(c.Public), c.SecretHash, string(uris), string(scopes), boolInt(c.Trusted), ts(now), ts(now))
-	if isUnique(err) {
+	_, err := s.client.OAuthClient.Create().
+		SetTenantUID(c.TenantUID).SetClientID(c.ClientID).SetName(c.Name).SetPublic(c.Public).
+		SetSecretHash(c.SecretHash).SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).
+		SetTrusted(c.Trusted).SetCreatedAt(now).SetUpdatedAt(now).Save(ctx)
+	if entIsConstraint(err) {
 		return s.GetOAuthClient(ctx, tenantUID, "minicloud-cli")
 	}
 	if err != nil {
@@ -86,11 +85,8 @@ func (s *Store) EnsureCLIClient(ctx context.Context, tenantUID string) (domain.O
 	return c, nil
 }
 
-func boolInt(v bool) int {
-	if v {
-		return 1
-	}
-	return 0
+func entIsConstraint(err error) bool {
+	return ent.IsConstraintError(err)
 }
 
 func (s *Store) CreateOAuthClient(ctx context.Context, c domain.OAuthClient) error {
@@ -101,259 +97,268 @@ func (s *Store) CreateOAuthClient(ctx context.Context, c domain.OAuthClient) err
 	if c.UpdatedAt.IsZero() {
 		c.UpdatedAt = now
 	}
-	uris, _ := json.Marshal(c.RedirectURIs)
-	scopes, _ := json.Marshal(c.Scopes)
-	_, err := s.db.ExecContext(ctx, `INSERT INTO oauth_clients(tenant_uid,client_id,name,public,secret_hash,redirect_uris,scopes,trusted,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-		c.TenantUID, c.ClientID, c.Name, boolInt(c.Public), c.SecretHash, string(uris), string(scopes), boolInt(c.Trusted), ts(c.CreatedAt), ts(c.UpdatedAt))
-	if isUnique(err) {
-		return ErrConflict
-	}
-	return err
+	_, err := s.client.OAuthClient.Create().
+		SetTenantUID(c.TenantUID).SetClientID(c.ClientID).SetName(c.Name).SetPublic(c.Public).
+		SetSecretHash(c.SecretHash).SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).
+		SetTrusted(c.Trusted).SetCreatedAt(c.CreatedAt).SetUpdatedAt(c.UpdatedAt).Save(ctx)
+	return mapConstraint(err)
 }
 
 func (s *Store) GetOAuthClient(ctx context.Context, tenantUID, clientID string) (domain.OAuthClient, error) {
-	return scanOAuthClient(s.db.QueryRowContext(ctx, `SELECT `+oauthClientCols+` FROM oauth_clients WHERE tenant_uid=? AND client_id=?`, tenantUID, clientID))
+	c, err := s.client.OAuthClient.Query().Where(oauthclient.TenantUIDEQ(tenantUID), oauthclient.ClientIDEQ(clientID)).Only(ctx)
+	if err != nil {
+		return domain.OAuthClient{}, mapNotFound(err)
+	}
+	return oauthClientFromEnt(c), nil
 }
 
 func (s *Store) ListOAuthClients(ctx context.Context, tenantUID string) ([]domain.OAuthClient, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+oauthClientCols+` FROM oauth_clients WHERE tenant_uid=? ORDER BY name`, tenantUID)
+	rows, err := s.client.OAuthClient.Query().Where(oauthclient.TenantUIDEQ(tenantUID)).Order(oauthclient.ByName()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []domain.OAuthClient{}
-	for rows.Next() {
-		c, err := scanOAuthClient(rows)
-		if err != nil {
-			return nil, err
-		}
+	out := make([]domain.OAuthClient, 0, len(rows))
+	for _, row := range rows {
+		c := oauthClientFromEnt(row)
 		c.SecretHash = ""
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *Store) DeleteOAuthClient(ctx context.Context, tenantUID, clientID string) error {
 	if clientID == "minicloud-portal" || clientID == "minicloud-cli" {
 		return ErrConflict
 	}
-	res, err := s.db.ExecContext(ctx, `DELETE FROM oauth_clients WHERE tenant_uid=? AND client_id=?`, tenantUID, clientID)
+	tx, err := s.client.Tx(ctx)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
+	defer func() { _ = tx.Rollback() }()
+	client, err := tx.OAuthClient.Query().Where(oauthclient.TenantUIDEQ(tenantUID), oauthclient.ClientIDEQ(clientID)).Only(ctx)
+	if err != nil {
+		return mapNotFound(err)
 	}
-	_, _ = s.db.ExecContext(ctx, `DELETE FROM oauth_consents WHERE tenant_uid=? AND client_id=?`, tenantUID, clientID)
-	_, _ = s.db.ExecContext(ctx, `DELETE FROM oauth_refresh_tokens WHERE tenant_uid=? AND client_id=?`, tenantUID, clientID)
-	return nil
+	if _, err := tx.OAuthAppRoleMapping.Delete().Where(
+		oauthapprolemapping.TenantUIDEQ(tenantUID), oauthapprolemapping.ClientIDEQ(clientID),
+	).Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.OAuthAppRole.Delete().Where(
+		oauthapprole.TenantUIDEQ(tenantUID), oauthapprole.ClientIDEQ(clientID),
+	).Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.OAuthConsent.Delete().Where(
+		oauthconsent.TenantUIDEQ(tenantUID), oauthconsent.ClientIDEQ(clientID),
+	).Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.OAuthRefreshToken.Delete().Where(
+		oauthrefreshtoken.TenantUIDEQ(tenantUID), oauthrefreshtoken.ClientIDEQ(clientID),
+	).Exec(ctx); err != nil {
+		return err
+	}
+	if err := tx.OAuthClient.DeleteOneID(client.ID).Exec(ctx); err != nil {
+		return mapNotFound(err)
+	}
+	return tx.Commit()
 }
 
 func (s *Store) UpdateOAuthClientSecret(ctx context.Context, tenantUID, clientID, hash string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE oauth_clients SET secret_hash=?, updated_at=? WHERE tenant_uid=? AND client_id=?`, hash, ts(nowUTC()), tenantUID, clientID)
+	n, err := s.client.OAuthClient.Update().Where(oauthclient.TenantUIDEQ(tenantUID), oauthclient.ClientIDEQ(clientID)).
+		SetSecretHash(hash).SetUpdatedAt(nowUTC()).Save(ctx)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	if n == 0 {
 		return ErrNotFound
 	}
 	return nil
 }
 
 func (s *Store) GetOAuthConsent(ctx context.Context, tenantUID, principalUID, clientID string) ([]string, error) {
-	var raw string
-	err := s.db.QueryRowContext(ctx, `SELECT scopes FROM oauth_consents WHERE tenant_uid=? AND principal_uid=? AND client_id=?`, tenantUID, principalUID, clientID).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
+	c, err := s.client.OAuthConsent.Query().Where(
+		oauthconsent.TenantUIDEQ(tenantUID), oauthconsent.PrincipalUIDEQ(principalUID), oauthconsent.ClientIDEQ(clientID),
+	).Only(ctx)
 	if err != nil {
-		return nil, err
+		return nil, mapNotFound(err)
 	}
-	var scopes []string
-	_ = json.Unmarshal([]byte(raw), &scopes)
-	return scopes, nil
+	return c.Scopes, nil
 }
 
 func (s *Store) SaveOAuthConsent(ctx context.Context, tenantUID, principalUID, clientID string, scopes []string) error {
-	raw, _ := json.Marshal(scopes)
-	now := ts(nowUTC())
-	_, err := s.db.ExecContext(ctx, `INSERT INTO oauth_consents(tenant_uid,principal_uid,client_id,scopes,created_at,updated_at) VALUES (?,?,?,?,?,?)
-		ON CONFLICT(tenant_uid,principal_uid,client_id) DO UPDATE SET scopes=excluded.scopes, updated_at=excluded.updated_at`,
-		tenantUID, principalUID, clientID, string(raw), now, now)
+	now := nowUTC()
+	existing, err := s.client.OAuthConsent.Query().Where(
+		oauthconsent.TenantUIDEQ(tenantUID), oauthconsent.PrincipalUIDEQ(principalUID), oauthconsent.ClientIDEQ(clientID),
+	).Only(ctx)
+	if err != nil && !entIsNotFound(err) {
+		return err
+	}
+	if existing == nil {
+		_, err = s.client.OAuthConsent.Create().
+			SetTenantUID(tenantUID).SetPrincipalUID(principalUID).SetClientID(clientID).
+			SetScopes(scopes).SetCreatedAt(now).SetUpdatedAt(now).Save(ctx)
+		return mapConstraint(err)
+	}
+	_, err = existing.Update().SetScopes(scopes).SetUpdatedAt(now).Save(ctx)
 	return err
 }
 
 func (s *Store) CreateOAuthRefreshToken(ctx context.Context, token domain.OAuthRefreshToken) error {
-	raw, _ := json.Marshal(token.Scopes)
-	now := nowUTC()
 	if token.CreatedAt.IsZero() {
-		token.CreatedAt = now
+		token.CreatedAt = nowUTC()
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO oauth_refresh_tokens(token_hash,tenant_uid,principal_uid,client_id,scopes,expires_at,revoked_at,created_at) VALUES (?,?,?,?,?,?,'',?)`,
-		token.TokenHash, token.TenantUID, token.PrincipalUID, token.ClientID, string(raw), ts(token.ExpiresAt), ts(token.CreatedAt))
-	return err
+	create := s.client.OAuthRefreshToken.Create().
+		SetTokenHash(token.TokenHash).SetTenantUID(token.TenantUID).SetPrincipalUID(token.PrincipalUID).
+		SetClientID(token.ClientID).SetScopes(token.Scopes).SetExpiresAt(token.ExpiresAt).SetCreatedAt(token.CreatedAt)
+	if token.RevokedAt != nil {
+		create.SetRevokedAt(*token.RevokedAt)
+	}
+	_, err := create.Save(ctx)
+	return mapConstraint(err)
 }
 
 func (s *Store) GetOAuthRefreshToken(ctx context.Context, tokenHash string) (domain.OAuthRefreshToken, error) {
-	var t domain.OAuthRefreshToken
-	var scopes, expires, revoked, created string
-	err := s.db.QueryRowContext(ctx, `SELECT token_hash,tenant_uid,principal_uid,client_id,scopes,expires_at,revoked_at,created_at FROM oauth_refresh_tokens WHERE token_hash=?`, tokenHash).
-		Scan(&t.TokenHash, &t.TenantUID, &t.PrincipalUID, &t.ClientID, &scopes, &expires, &revoked, &created)
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.OAuthRefreshToken{}, ErrNotFound
-	}
+	t, err := s.client.OAuthRefreshToken.Query().Where(oauthrefreshtoken.TokenHashEQ(tokenHash)).Only(ctx)
 	if err != nil {
-		return domain.OAuthRefreshToken{}, err
+		return domain.OAuthRefreshToken{}, mapNotFound(err)
 	}
-	_ = json.Unmarshal([]byte(scopes), &t.Scopes)
-	t.ExpiresAt = parseTS(expires)
-	t.CreatedAt = parseTS(created)
-	if revoked != "" {
-		v := parseTS(revoked)
-		t.RevokedAt = &v
-	}
-	return t, nil
+	return oauthRefreshFromEnt(t), nil
 }
 
 func (s *Store) RevokeOAuthRefreshToken(ctx context.Context, tokenHash string) error {
-	now := ts(nowUTC())
-	_, err := s.db.ExecContext(ctx, `UPDATE oauth_refresh_tokens SET revoked_at=CASE WHEN revoked_at='' THEN ? ELSE revoked_at END WHERE token_hash=?`, now, tokenHash)
+	_, err := s.client.OAuthRefreshToken.Update().
+		Where(oauthrefreshtoken.TokenHashEQ(tokenHash), oauthrefreshtoken.RevokedAtIsNil()).
+		SetRevokedAt(nowUTC()).Save(ctx)
 	return err
 }
 
 func (s *Store) RevokeAllRefreshTokensForClient(ctx context.Context, tenantUID, principalUID, clientID string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE oauth_refresh_tokens SET revoked_at=? WHERE tenant_uid=? AND principal_uid=? AND client_id=? AND revoked_at=''`, ts(nowUTC()), tenantUID, principalUID, clientID)
+	_, err := s.client.OAuthRefreshToken.Update().Where(
+		oauthrefreshtoken.TenantUIDEQ(tenantUID), oauthrefreshtoken.PrincipalUIDEQ(principalUID),
+		oauthrefreshtoken.ClientIDEQ(clientID), oauthrefreshtoken.RevokedAtIsNil(),
+	).SetRevokedAt(nowUTC()).Save(ctx)
 	return err
 }
-
-func hasAllScopes(granted, requested []string) bool {
-	set := map[string]bool{}
-	for _, s := range granted {
-		set[strings.TrimSpace(s)] = true
-	}
-	for _, req := range requested {
-		if !set[strings.TrimSpace(req)] {
-			return false
-		}
-	}
-	return true
-}
-
-var _ = time.Second
 
 func (s *Store) CreateAppRole(ctx context.Context, tenantUID, clientID, role, description string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO oauth_app_roles(tenant_uid,client_id,role,description,created_at) VALUES (?,?,?,?,?)`,
-		tenantUID, clientID, role, description, ts(nowUTC()))
-	if isUnique(err) {
-		return ErrConflict
-	}
-	return err
+	_, err := s.client.OAuthAppRole.Create().
+		SetTenantUID(tenantUID).SetClientID(clientID).SetRole(role).SetDescription(description).
+		SetCreatedAt(nowUTC()).Save(ctx)
+	return mapConstraint(err)
 }
 
 func (s *Store) ListAppRoles(ctx context.Context, tenantUID, clientID string) ([]domain.AppRole, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT role,description FROM oauth_app_roles WHERE tenant_uid=? AND client_id=? ORDER BY role`, tenantUID, clientID)
+	rows, err := s.client.OAuthAppRole.Query().Where(
+		oauthapprole.TenantUIDEQ(tenantUID), oauthapprole.ClientIDEQ(clientID),
+	).Order(oauthapprole.ByRole()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []domain.AppRole{}
-	for rows.Next() {
-		var r domain.AppRole
-		if err := rows.Scan(&r.Role, &r.Description); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
+	out := make([]domain.AppRole, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, domain.AppRole{Role: row.Role, Description: row.Description})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *Store) DeleteAppRole(ctx context.Context, tenantUID, clientID, role string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM oauth_app_roles WHERE tenant_uid=? AND client_id=? AND role=?`, tenantUID, clientID, role)
+	tx, err := s.client.Tx(ctx)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	defer func() { _ = tx.Rollback() }()
+	n, err := tx.OAuthAppRole.Delete().Where(
+		oauthapprole.TenantUIDEQ(tenantUID), oauthapprole.ClientIDEQ(clientID), oauthapprole.RoleEQ(role),
+	).Exec(ctx)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	if _, err := tx.OAuthAppRoleMapping.Delete().Where(
+		oauthapprolemapping.TenantUIDEQ(tenantUID), oauthapprolemapping.ClientIDEQ(clientID), oauthapprolemapping.RoleEQ(role),
+	).Exec(ctx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) CreateAppRoleMapping(ctx context.Context, tenantUID, clientID, group, role string) error {
-	var exists int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM oauth_app_roles WHERE tenant_uid=? AND client_id=? AND role=?`, tenantUID, clientID, role).Scan(&exists); err != nil {
+	count, err := s.client.OAuthAppRole.Query().Where(
+		oauthapprole.TenantUIDEQ(tenantUID), oauthapprole.ClientIDEQ(clientID), oauthapprole.RoleEQ(role),
+	).Count(ctx)
+	if err != nil {
 		return err
 	}
-	if exists == 0 {
+	if count == 0 {
 		return ErrNotFound
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO oauth_app_role_mappings(tenant_uid,client_id,group_name,role,created_at) VALUES (?,?,?,?,?)`,
-		tenantUID, clientID, group, role, ts(nowUTC()))
-	if isUnique(err) {
-		return ErrConflict
-	}
-	return err
+	_, err = s.client.OAuthAppRoleMapping.Create().
+		SetTenantUID(tenantUID).SetClientID(clientID).SetGroupName(group).SetRole(role).
+		SetCreatedAt(nowUTC()).Save(ctx)
+	return mapConstraint(err)
 }
 
 func (s *Store) ListAppRoleMappings(ctx context.Context, tenantUID, clientID string) ([]domain.AppRoleMapping, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT group_name,role FROM oauth_app_role_mappings WHERE tenant_uid=? AND client_id=? ORDER BY group_name,role`, tenantUID, clientID)
+	rows, err := s.client.OAuthAppRoleMapping.Query().Where(
+		oauthapprolemapping.TenantUIDEQ(tenantUID), oauthapprolemapping.ClientIDEQ(clientID),
+	).Order(oauthapprolemapping.ByGroupName(), oauthapprolemapping.ByRole()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []domain.AppRoleMapping{}
-	for rows.Next() {
-		var m domain.AppRoleMapping
-		if err := rows.Scan(&m.Group, &m.Role); err != nil {
-			return nil, err
-		}
-		out = append(out, m)
+	out := make([]domain.AppRoleMapping, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, domain.AppRoleMapping{Group: row.GroupName, Role: row.Role})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *Store) DeleteAppRoleMapping(ctx context.Context, tenantUID, clientID, group, role string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM oauth_app_role_mappings WHERE tenant_uid=? AND client_id=? AND group_name=? AND role=?`, tenantUID, clientID, group, role)
+	n, err := s.client.OAuthAppRoleMapping.Delete().Where(
+		oauthapprolemapping.TenantUIDEQ(tenantUID), oauthapprolemapping.ClientIDEQ(clientID),
+		oauthapprolemapping.GroupNameEQ(group), oauthapprolemapping.RoleEQ(role),
+	).Exec(ctx)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	if n == 0 {
 		return ErrNotFound
 	}
 	return nil
 }
 
 func (s *Store) AppRolesForGroups(ctx context.Context, tenantUID, clientID string, groups []string) ([]string, error) {
-	if len(groups) == 0 {
-		return []string{}, nil
-	}
-	groupSet := map[string]bool{}
-	placeholders := make([]string, 0, len(groups))
-	args := []any{tenantUID, clientID}
+	set := map[string]bool{}
+	clean := make([]string, 0, len(groups))
 	for _, raw := range groups {
 		g := strings.TrimSpace(raw)
-		if g == "" || groupSet[g] {
+		if g == "" || set[g] {
 			continue
 		}
-		groupSet[g] = true
-		placeholders = append(placeholders, "?")
-		args = append(args, g)
+		set[g] = true
+		clean = append(clean, g)
 	}
-	if len(placeholders) == 0 {
+	if len(clean) == 0 {
 		return []string{}, nil
 	}
-	query := `SELECT DISTINCT role FROM oauth_app_role_mappings WHERE tenant_uid=? AND client_id=? AND group_name IN (` + strings.Join(placeholders, ",") + `) ORDER BY role`
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.client.OAuthAppRoleMapping.Query().Where(
+		oauthapprolemapping.TenantUIDEQ(tenantUID), oauthapprolemapping.ClientIDEQ(clientID),
+		oauthapprolemapping.GroupNameIn(clean...),
+	).All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []string{}
-	for rows.Next() {
-		var role string
-		if err := rows.Scan(&role); err != nil {
-			return nil, err
-		}
+	roles := map[string]bool{}
+	for _, row := range rows {
+		roles[row.Role] = true
+	}
+	out := make([]string, 0, len(roles))
+	for role := range roles {
 		out = append(out, role)
 	}
-	return out, rows.Err()
+	sort.Strings(out)
+	return out, nil
 }

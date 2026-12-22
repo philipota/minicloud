@@ -3,13 +3,16 @@ package vault
 import (
 	"context"
 	"database/sql"
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
 	"errors"
+	"github.com/philipota/arp-homelab/cloud/internal/domain"
+	"github.com/philipota/arp-homelab/cloud/internal/store"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/vaultset"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/philipota/arp-homelab/cloud/internal/domain"
-	"github.com/philipota/arp-homelab/cloud/internal/store"
 )
 
 func newTestService(t *testing.T) (*Service, *store.Store) {
@@ -155,10 +158,12 @@ func TestVaultAADBindingTenantIsolationAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := raw.Exec(`UPDATE vault_sets SET name='Tampered' WHERE uid=?`, a.UID); err != nil {
+	client := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.SQLite, raw)))
+	if _, err := client.VaultSet.Update().Where(vaultset.UIDEQ(a.UID)).SetName("Tampered").Save(ctx); err != nil {
+		_ = client.Close()
 		t.Fatal(err)
 	}
-	_ = raw.Close()
+	_ = client.Close()
 	if _, err := svc.Reveal(ctx, "tenant-1", a.UID); err == nil {
 		t.Fatal("AAD tamper was not detected")
 	}

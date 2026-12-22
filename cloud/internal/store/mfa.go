@@ -3,35 +3,32 @@ package store
 import (
 	"context"
 	"crypto/rand"
-	"database/sql"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
 
 	"github.com/philipota/arp-homelab/cloud/internal/domain"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/principal"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/principalmfa"
 )
 
+func principalMFAFromEnt(e *ent.PrincipalMFA) domain.PrincipalMFA {
+	hashes := e.RecoveryHashes
+	if hashes == nil {
+		hashes = []string{}
+	}
+	return domain.PrincipalMFA{
+		PrincipalUID: e.PrincipalUID, TotpRef: e.TotpRef, Confirmed: e.Confirmed,
+		RecoveryHashes: hashes, RecoveryCodesRemaining: len(hashes),
+		LastUsedStep: e.LastUsedStep, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
+	}
+}
+
 func (s *Store) GetPrincipalMFA(ctx context.Context, principalUID string) (domain.PrincipalMFA, error) {
-	var m domain.PrincipalMFA
-	var confirmed int
-	var hashes, created, updated string
-	err := s.db.QueryRowContext(ctx, `SELECT principal_uid,totp_ref,confirmed,recovery_hashes,last_used_step,created_at,updated_at FROM principal_mfa WHERE principal_uid=?`, principalUID).
-		Scan(&m.PrincipalUID, &m.TotpRef, &confirmed, &hashes, &m.LastUsedStep, &created, &updated)
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.PrincipalMFA{}, ErrNotFound
-	}
+	m, err := s.client.PrincipalMFA.Query().Where(principalmfa.PrincipalUIDEQ(principalUID)).Only(ctx)
 	if err != nil {
-		return domain.PrincipalMFA{}, err
+		return domain.PrincipalMFA{}, mapNotFound(err)
 	}
-	m.Confirmed = confirmed != 0
-	_ = json.Unmarshal([]byte(hashes), &m.RecoveryHashes)
-	if m.RecoveryHashes == nil {
-		m.RecoveryHashes = []string{}
-	}
-	m.RecoveryCodesRemaining = len(m.RecoveryHashes)
-	m.CreatedAt = parseTS(created)
-	m.UpdatedAt = parseTS(updated)
-	return m, nil
+	return principalMFAFromEnt(m), nil
 }
 
 func (s *Store) SavePrincipalMFA(ctx context.Context, m domain.PrincipalMFA) error {
@@ -42,18 +39,29 @@ func (s *Store) SavePrincipalMFA(ctx context.Context, m domain.PrincipalMFA) err
 	if m.UpdatedAt.IsZero() {
 		m.UpdatedAt = now
 	}
-	hashes, _ := json.Marshal(m.RecoveryHashes)
-	if m.RecoveryHashes == nil {
-		hashes = []byte("[]")
+	hashes := m.RecoveryHashes
+	if hashes == nil {
+		hashes = []string{}
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO principal_mfa(principal_uid,totp_ref,confirmed,recovery_hashes,last_used_step,created_at,updated_at) VALUES (?,?,?,?,?,?,?)
-		ON CONFLICT(principal_uid) DO UPDATE SET totp_ref=excluded.totp_ref, confirmed=excluded.confirmed, recovery_hashes=excluded.recovery_hashes, last_used_step=excluded.last_used_step, updated_at=excluded.updated_at`,
-		m.PrincipalUID, m.TotpRef, boolInt(m.Confirmed), string(hashes), m.LastUsedStep, ts(m.CreatedAt), ts(m.UpdatedAt))
+	existing, err := s.client.PrincipalMFA.Query().Where(principalmfa.PrincipalUIDEQ(m.PrincipalUID)).Only(ctx)
+	if err != nil && !entIsNotFound(err) {
+		return err
+	}
+	if existing == nil {
+		_, err = s.client.PrincipalMFA.Create().
+			SetPrincipalUID(m.PrincipalUID).SetTotpRef(m.TotpRef).SetConfirmed(m.Confirmed).
+			SetRecoveryHashes(hashes).SetLastUsedStep(m.LastUsedStep).
+			SetCreatedAt(m.CreatedAt).SetUpdatedAt(m.UpdatedAt).Save(ctx)
+		return mapConstraint(err)
+	}
+	_, err = existing.Update().
+		SetTotpRef(m.TotpRef).SetConfirmed(m.Confirmed).SetRecoveryHashes(hashes).
+		SetLastUsedStep(m.LastUsedStep).SetUpdatedAt(m.UpdatedAt).Save(ctx)
 	return err
 }
 
 func (s *Store) DeletePrincipalMFA(ctx context.Context, principalUID string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM principal_mfa WHERE principal_uid=?`, principalUID)
+	_, err := s.client.PrincipalMFA.Delete().Where(principalmfa.PrincipalUIDEQ(principalUID)).Exec(ctx)
 	return err
 }
 
@@ -63,11 +71,12 @@ func (s *Store) RotateSecurityStamp(ctx context.Context, principalUID string) (s
 		return "", err
 	}
 	stamp := hex.EncodeToString(buf)
-	res, err := s.db.ExecContext(ctx, `UPDATE principals SET security_stamp=?, updated_at=? WHERE uid=?`, stamp, ts(nowUTC()), principalUID)
+	n, err := s.client.Principal.Update().Where(principal.UIDEQ(principalUID)).
+		SetSecurityStamp(stamp).SetUpdatedAt(nowUTC()).Save(ctx)
 	if err != nil {
 		return "", err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	if n == 0 {
 		return "", ErrNotFound
 	}
 	return stamp, nil
