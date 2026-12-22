@@ -15,6 +15,21 @@ import (
 type stateBootstrapConfig struct {
 	DatabaseMode    string `json:"databaseMode"`
 	DatabaseDSNFile string `json:"databaseDsnFile"`
+	AppUser         string `json:"appUser"`
+	AppGroup        string `json:"appGroup"`
+}
+
+// StateAppOwner retourne le compte propriétaire configuré dans bootstrap.json.
+func StateAppOwner(stateDir string) (userName, groupName string) {
+	raw, err := os.ReadFile(filepath.Join(stateDir, "bootstrap.json"))
+	if err != nil {
+		return "", ""
+	}
+	var cfg stateBootstrapConfig
+	if json.Unmarshal(raw, &cfg) != nil {
+		return "", ""
+	}
+	return strings.TrimSpace(cfg.AppUser), strings.TrimSpace(cfg.AppGroup)
 }
 
 // StateConfig retourne le mode et le fichier DSN configurés dans un state-dir.

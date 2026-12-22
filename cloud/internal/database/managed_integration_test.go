@@ -7,10 +7,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/philipota/arp-homelab/cloud/internal/account"
 	"github.com/philipota/arp-homelab/cloud/internal/store"
 )
 
@@ -47,7 +49,13 @@ func TestManagedDatabaseContainersWithPodman(t *testing.T) {
 				_ = exec.Command("podman", "unshare", "rm", "-rf", dataDir).Run()
 			})
 			name := "minicloud-it-" + mode
-			args := []string{"run", "--rm", "-d", "--name", name, "--network", "host"}
+			owner, err := account.Current()
+			if err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"run", "--rm", "-d", "--name", name, "--network", "host",
+				"--userns=keep-id:uid=" + strconv.Itoa(owner.UID) + ",gid=" + strconv.Itoa(owner.GID),
+				"--user", strconv.Itoa(owner.UID) + ":" + strconv.Itoa(owner.GID)}
 			for _, cap := range spec.Capabilities {
 				args = append(args, "--cap-add", strings.TrimPrefix(cap, "CAP_"))
 			}
@@ -79,6 +87,15 @@ func TestManagedDatabaseContainersWithPodman(t *testing.T) {
 					lastErr = st.Ping(ctx)
 					_ = st.Close()
 					if lastErr == nil {
+						entries, rerr := os.ReadDir(dataDir)
+						if rerr != nil || len(entries) == 0 {
+							lastErr = fmt.Errorf("volume managé vide: %w", rerr)
+							continue
+						}
+						if !account.Owns(dataDir, owner) || !account.Owns(filepath.Join(dataDir, entries[0].Name()), owner) {
+							lastErr = fmt.Errorf("fichiers générés non possédés par %d:%d", owner.UID, owner.GID)
+							continue
+						}
 						return
 					}
 				} else {

@@ -76,7 +76,8 @@ func ensureRestoredDatabaseReady(ctx context.Context, stateDir string) error {
 		return err
 	}
 	if parsed.Info.Managed && parsed.Info.Driver != "sqlite" {
-		if _, err := database.EnsureManaged(ctx, database.RuntimeOptions{StateDir: stateDir, SystemdDir: os.Getenv("MINICLOUD_SYSTEMD_DIR")}, parsed.Requested); err != nil {
+		ownerUser, ownerGroup := database.StateAppOwner(stateDir)
+		if _, err := database.EnsureManaged(ctx, database.RuntimeOptions{StateDir: stateDir, SystemdDir: os.Getenv("MINICLOUD_SYSTEMD_DIR"), OwnerUser: ownerUser, OwnerGroup: ownerGroup}, parsed.Requested); err != nil {
 			return err
 		}
 	}

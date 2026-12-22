@@ -41,6 +41,12 @@ l'installation, sans SQL brut dans le code applicatif (Ent uniquement) :
   dédiée (`CURRENT_TIMESTAMP`) afin d'éviter les dérives d'horloge.
 - La clé de signature IdP est chiffrée dans la base avec `secrets.key` ; en
   mode local mono-hôte la clé maîtresse reste dans le state-dir (`0600`).
+- Les fichiers générés par les conteneurs (volumes, secrets montés, bases
+  managées, sauvegardes/restaurations) appartiennent au compte Unix configurable
+  `app` (`--app-user`/`--app-group`). Les processus conteneur sont exécutés
+  avec cet UID/GID par défaut, aligné avec le POC Podman rootless
+  (`--userns=keep-id`), afin d'éviter les fichiers possédés par root ou des UID
+  subordonnés.
 - Les sauvegardes/restaurations des bases externes ou managées utilisent un
   export logique portable via Ent ; SQLite conserve son snapshot en ligne.
   Les bases managées sont reprovisionnées avant import ; les sauvegardes

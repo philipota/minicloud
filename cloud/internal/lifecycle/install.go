@@ -41,6 +41,8 @@ type InstallOptions struct {
 	DatabaseMode       string
 	DatabaseDSN        string
 	DatabaseDSNFile    string
+	AppUser            string
+	AppGroup           string
 }
 
 type Manager struct {
@@ -184,6 +186,8 @@ func (opts InstallOptions) configFrom(existing *InstallConfig) InstallConfig {
 	cfg.TLSCertFile = firstNonEmpty(opts.TLSCertFile, cfg.TLSCertFile)
 	cfg.TLSKeyFile = firstNonEmpty(opts.TLSKeyFile, cfg.TLSKeyFile)
 	cfg.PublicIP = firstNonEmpty(opts.PublicIP, cfg.PublicIP)
+	cfg.AppUser = firstNonEmpty(opts.AppUser, cfg.AppUser, os.Getenv("MINICLOUD_APP_USER"), "app")
+	cfg.AppGroup = firstNonEmpty(opts.AppGroup, cfg.AppGroup, os.Getenv("MINICLOUD_APP_GROUP"))
 	cfg.DatabaseMode = firstNonEmpty(opts.DatabaseMode, cfg.DatabaseMode, database.ModeSQLite)
 	if strings.TrimSpace(cfg.DatabaseMode) != database.ModeSQLite && strings.TrimSpace(cfg.DatabaseDSNFile) == "" {
 		cfg.DatabaseDSNFile = filepath.Base(database.DSNPath(cfg.StateDir))
@@ -211,6 +215,7 @@ func firstNonEmpty(values ...string) string {
 func (m *Manager) managedRuntimeOptions(cfg InstallConfig) database.RuntimeOptions {
 	return database.RuntimeOptions{
 		StateDir: cfg.StateDir, SystemdDir: cfg.SystemdDir, Runner: m.runner(),
+		OwnerUser: cfg.AppUser, OwnerGroup: cfg.AppGroup,
 	}
 }
 
@@ -265,6 +270,7 @@ func (m *Manager) bootstrapState(ctx context.Context, cfg InstallConfig, dsnOver
 		DNSListen: cfg.DNSListen, IngressHTTPListen: cfg.IngressHTTPListen, IngressHTTPSListen: cfg.IngressHTTPSListen,
 		ACMEEmail: cfg.ACMEEmail, TLSCertFile: cfg.TLSCertFile, TLSKeyFile: cfg.TLSKeyFile, PublicIP: cfg.PublicIP,
 		DatabaseMode: cfg.DatabaseMode, DatabaseDSN: dsnOverride,
+		AppUser: cfg.AppUser, AppGroup: cfg.AppGroup,
 	})
 }
 

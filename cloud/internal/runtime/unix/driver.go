@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/philipota/arp-homelab/cloud/internal/account"
 	cloudruntime "github.com/philipota/arp-homelab/cloud/internal/runtime"
 )
 
@@ -30,12 +31,15 @@ type Config struct {
 	StateDir   string
 	SystemdDir string
 	RuntimeBin string
+	OwnerUser  string
+	OwnerGroup string
 	Runner     Runner
 	Preparer   ImagePreparer
 }
 
 type Driver struct {
 	cfg   Config
+	owner account.Owner
 	ports *PortAllocator
 }
 
@@ -66,10 +70,14 @@ func New(cfg Config) (*Driver, error) {
 	if cfg.SystemdDir == "" {
 		cfg.SystemdDir = "/etc/systemd/system"
 	}
+	owner, err := account.Resolve(cfg.OwnerUser, cfg.OwnerGroup)
+	if err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(filepath.Join(cfg.StateDir, "resources"), 0o700); err != nil {
 		return nil, err
 	}
-	return &Driver{cfg: cfg, ports: NewPortAllocator(filepath.Join(cfg.StateDir, "ports.json"))}, nil
+	return &Driver{cfg: cfg, owner: owner, ports: NewPortAllocator(filepath.Join(cfg.StateDir, "ports.json"))}, nil
 }
 
 func (d *Driver) resourceDir(uid string) (string, error) {
@@ -127,6 +135,14 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 			return cloudruntime.ObservedState{}, err
 		}
 	}
+	// Les fichiers créés par les conteneurs appartiennent au compte
+	// configuré. resDir doit rester traversable par ce compte ; le rootfs
+	// reste root-owned (lecture seule pour le processus conteneur).
+	for _, dir := range []string{resDir, secretDir, dataDir} {
+		if err := os.Chown(dir, d.owner.UID, d.owner.GID); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+	}
 	if _, err := os.Stat(rootfs); os.IsNotExist(err) {
 		if err := d.cfg.Preparer.Prepare(ctx, spec.Image, rootfs); err != nil {
 			return cloudruntime.ObservedState{}, fmt.Errorf("préparation image: %w", err)
@@ -138,6 +154,9 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 			return cloudruntime.ObservedState{}, err
 		}
 		_ = os.Chmod(p, 0o600)
+		if err := os.Chown(p, d.owner.UID, d.owner.GID); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
 	}
 	hostPorts := map[string]int{}
 	for _, p := range spec.Ports {
@@ -155,6 +174,9 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	_ = os.RemoveAll(filesDir)
 	if len(spec.Files) > 0 {
 		if err := os.MkdirAll(filesDir, 0o700); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		if err := os.Chown(filesDir, d.owner.UID, d.owner.GID); err != nil {
 			return cloudruntime.ObservedState{}, err
 		}
 	}
@@ -178,6 +200,9 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		if err := writeFileMode(src, []byte(f.Content), mode); err != nil {
 			return cloudruntime.ObservedState{}, err
 		}
+		if err := os.Chown(src, d.owner.UID, d.owner.GID); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
 		mounts = append(mounts, map[string]any{"destination": f.Path, "type": "bind", "source": src, "options": []string{"rbind", "ro"}})
 	}
 	for _, v := range spec.Volumes {
@@ -185,9 +210,12 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		if err := os.MkdirAll(src, 0o700); err != nil {
 			return cloudruntime.ObservedState{}, err
 		}
+		if err := account.EnsureOwned(src, d.owner); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
 		mounts = append(mounts, map[string]any{"destination": v.ContainerPath, "type": "bind", "source": src, "options": []string{"rbind", "rw"}})
 	}
-	uid, gid := 0, 0
+	uid, gid := d.owner.UID, d.owner.GID
 	if spec.User != "" {
 		parts := strings.SplitN(spec.User, ":", 2)
 		if v, err := strconv.Atoi(parts[0]); err == nil {

@@ -18,7 +18,7 @@ func versionString() string { return version.Version }
 
 const systemUsage = `usage:
   minicloud system install [--archive PATH|URL | --github-repo OWNER/REPO --version latest|VERSION] [options]
-    options incluent --database sqlite|mariadb|postgresql|mariadb-external|postgresql-external|tidb-external
+    options incluent --database sqlite|mariadb|postgresql|mariadb-external|postgresql-external|tidb-external et --app-user
   minicloud system update [--archive PATH|URL | --github-repo OWNER/REPO --version latest|VERSION] [options]
   minicloud system rollback [--restore-state --yes] [--prefix DIR]
   minicloud system status [--prefix DIR] [--json]
@@ -66,10 +66,12 @@ func RunSystem(args []string, env Env) int {
 		systemd := fs.Bool("systemd", false, "install systemd unit")
 		dbMode := fs.String("database", "", "control-plane database mode")
 		dbDSNFile := fs.String("database-dsn-file", "", "file containing external database DSN")
+		appUser := fs.String("app-user", "", "Unix account owning container-generated files")
+		appGroup := fs.String("app-group", "", "Unix group owning container-generated files")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
 		}
-		res, err := bootstrap.Bootstrap(context.Background(), bootstrap.Options{StateDir: *state, ListenAddr: *listen, PublicURL: *public, AdminEmail: *email, Systemd: *systemd, DatabaseMode: *dbMode, DatabaseDSNFile: *dbDSNFile})
+		res, err := bootstrap.Bootstrap(context.Background(), bootstrap.Options{StateDir: *state, ListenAddr: *listen, PublicURL: *public, AdminEmail: *email, Systemd: *systemd, DatabaseMode: *dbMode, DatabaseDSNFile: *dbDSNFile, AppUser: *appUser, AppGroup: *appGroup})
 		if err != nil {
 			fmt.Fprintln(errOut, err)
 			return 1

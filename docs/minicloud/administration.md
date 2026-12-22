@@ -11,6 +11,9 @@ diagnostic de MiniCloud.
 - Le service tourne en **root** car il pilote systemd et les conteneurs. Les
   répertoires d'état sont en `0700`, les fichiers sensibles (`secrets.key`,
   `bootstrap.json`, `setup.token`, `install.json`, clés TLS privées) en `0600`.
+- Les fichiers générés par les conteneurs (volumes de données, fichiers montés,
+  données des bases managées, sauvegardes/restaurations) appartiennent au compte
+  Unix configurable **`app`** par défaut (`--app-user`/`--app-group`).
 - Ports typiques : API `127.0.0.1:8443` (derrière un reverse proxy ou exposée
   volontairement), DNS `53/udp`, ingress `80/tcp` et `443/tcp`.
 - Pour ACME : ports `80` et `443` joignables depuis Internet et enregistrements
@@ -66,6 +69,36 @@ ordonnée avant `minicloud.service`.
 > et rollbacks. Une vraie HA multi-nœuds nécessiterait un orchestrateur
 > distribué (k3s/Kubernetes ou équivalent), du placement de workloads et un
 > stockage partagé, ce qui est hors scope actuellement.
+
+### Propriétaire des fichiers générés par les conteneurs
+
+MiniCloud exécute les processus conteneur avec l'UID/GID du compte Unix
+configuré (`--app-user`, `--app-group`, variables `MINICLOUD_APP_USER` /
+`MINICLOUD_APP_GROUP`, champs `appUser`/`appGroup` de `bootstrap.json`). Par
+défaut, à l'installation, ce compte est **`app`** (son groupe primaire si
+`--app-group` est omis). Le compte est résolu au démarrage ; une erreur claire
+est retournée s'il n'existe pas.
+
+Cette règle couvre :
+- les répertoires `resources/<uid>/data`, les volumes montés, les fichiers
+  montés en lecture seule et les secrets de conteneur, qui sont `chown`és vers
+  le compte configuré avant le démarrage ;
+- les bases managées MariaDB/PostgreSQL : le processus de base tourne avec ce
+  compte et le volume `<state-dir>/resources/control-plane-db-*/data` lui
+  appartient ;
+- les archives de sauvegarde Runtime et la restauration des volumes, qui
+  réappliquent ce propriétaire.
+
+Cela reprend le modèle du POC Podman rootless : dans `podman --userns=keep-id`
+le compte `app` est propriétaire des fichiers du volume côté hôte et les
+fichiers créés par le conteneur ne restent pas possédés par `root` ou des
+UID subordonnés. MiniCloud, lancé en root par systemd pour piloter crun, fixe
+donc explicitement l'UID/GID du processus conteneur et normalise les volumes
+côté hôte. Un `spec.User` explicite dans une `container-app` reste prioritaire
+pour ce conteneur et peut produire des fichiers possédés par cet UID.
+
+Le compte n'est jamais écrit dans les secrets ; seuls les noms de compte sont
+stockés dans `bootstrap.json` et `install.json`.
 
 ### Continuité et résilience mono-nœud
 
@@ -156,6 +189,7 @@ Options importantes :
 | `--acme-email EMAIL` | Active ACME/certmagic si un ingress HTTPS est configuré |
 | `--tls-cert FILE`, `--tls-key FILE` | Certificat statique (prioritaire sur ACME si les deux sont fournis) |
 | `--systemd-dir DIR` | Répertoire de l'unité (défaut `/etc/systemd/system`) |
+| `--app-user USER`, `--app-group GROUP` | Compte Unix propriétaire des fichiers générés par les conteneurs (défaut `app`, groupe primaire par défaut) |
 | `--no-systemd`, `--no-start`, `--dry-run` | Mode local/sans service, sans démarrage, ou simulation sans écriture |
 
 Comportement transactionnel :
@@ -249,7 +283,9 @@ et n'utilise plus de port codé en dur :
   "tlsKeyFile": "",
   "publicIp": "203.0.113.10",
   "databaseMode": "sqlite",
-  "databaseDsnFile": ""
+  "databaseDsnFile": "",
+  "appUser": "app",
+  "appGroup": "app"
 }
 ```
 
@@ -257,7 +293,8 @@ Ici aussi `bootstrap.json` est en `0600` et ne contient aucun secret. Les
 overrides d'environnement documentés restent disponibles :
 `MINICLOUD_DNS_ADDR` (prioritaire sur `dnsListen`), `MINICLOUD_STATE_DIR`,
 `MINICLOUD_SYSTEMD_DIR`, `MINICLOUD_CA_FILE`, `MINICLOUD_DATABASE_URL`
-(externe) et `MINICLOUD_MASTER_KEY_FILE`.
+(externe), `MINICLOUD_MASTER_KEY_FILE`, `MINICLOUD_APP_USER` et
+`MINICLOUD_APP_GROUP`.
 
 Au démarrage, `cloudd` lance :
 

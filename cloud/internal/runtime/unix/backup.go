@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/philipota/arp-homelab/cloud/internal/account"
 )
 
 func (d *Driver) Backup(ctx context.Context, resourceUID string) (string, error) {
@@ -74,6 +76,10 @@ func (d *Driver) Backup(ctx context.Context, resourceUID string) (string, error)
 		return "", closeErr
 	}
 	_ = os.Chmod(path, 0o600)
+	if d.owner.UID >= 0 {
+		_ = os.Chown(path, d.owner.UID, d.owner.GID)
+		_ = os.Chown(backupDir, d.owner.UID, d.owner.GID)
+	}
 	return path, nil
 }
 
@@ -144,8 +150,9 @@ func (d *Driver) Restore(ctx context.Context, resourceUID string) error {
 			err = cerr
 		}
 		if err != nil {
+			_ = account.ChownTree(dataDir, d.owner)
 			return err
 		}
 	}
-	return nil
+	return account.ChownTree(dataDir, d.owner)
 }

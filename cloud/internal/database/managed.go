@@ -38,6 +38,8 @@ type RuntimeOptions struct {
 	StateDir    string
 	SystemdDir  string
 	RuntimeBin  string
+	OwnerUser   string
+	OwnerGroup  string
 	Runner      unix.Runner
 	Preparer    unix.ImagePreparer
 	WaitTimeout time.Duration
@@ -288,6 +290,7 @@ func EnsureManaged(ctx context.Context, opts RuntimeOptions, rawMode string) (st
 	}
 	driver, err := unix.New(unix.Config{
 		StateDir: opts.StateDir, SystemdDir: opts.SystemdDir, RuntimeBin: opts.RuntimeBin,
+		OwnerUser: opts.OwnerUser, OwnerGroup: opts.OwnerGroup,
 		Runner: opts.Runner, Preparer: opts.Preparer,
 	})
 	if err != nil {
@@ -322,6 +325,7 @@ func RemoveManaged(ctx context.Context, opts RuntimeOptions, rawMode string) err
 	}
 	driver, err := unix.New(unix.Config{
 		StateDir: opts.StateDir, SystemdDir: opts.SystemdDir, RuntimeBin: opts.RuntimeBin,
+		OwnerUser: opts.OwnerUser, OwnerGroup: opts.OwnerGroup,
 		Runner: opts.Runner, Preparer: opts.Preparer,
 	})
 	if err != nil {
@@ -346,6 +350,7 @@ func ObserveManaged(ctx context.Context, opts RuntimeOptions, rawMode string) (b
 	}
 	driver, err := unix.New(unix.Config{
 		StateDir: opts.StateDir, SystemdDir: opts.SystemdDir, RuntimeBin: opts.RuntimeBin,
+		OwnerUser: opts.OwnerUser, OwnerGroup: opts.OwnerGroup,
 		Runner: opts.Runner, Preparer: opts.Preparer,
 	})
 	if err != nil {

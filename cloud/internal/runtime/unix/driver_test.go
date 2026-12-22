@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/philipota/arp-homelab/cloud/internal/account"
+
 	cloudruntime "github.com/philipota/arp-homelab/cloud/internal/runtime"
 )
 
@@ -222,6 +224,57 @@ func TestDriverHostNetworkCapabilitiesConfig(t *testing.T) {
 	for _, ns := range cfg.Linux.Namespaces {
 		if ns.Type == "network" {
 			t.Fatalf("host network spec must not create network namespace: %s", raw)
+		}
+	}
+}
+
+func TestDriverDefaultsContainerProcessAndFilesToOwner(t *testing.T) {
+	cur, err := account.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	runner := &fakeRunner{out: "active\n"}
+	prep := &fakePreparer{}
+	d, err := New(Config{StateDir: dir, SystemdDir: filepath.Join(dir, "systemd"), RuntimeBin: "crun", OwnerUser: cur.User, OwnerGroup: cur.Group, Runner: runner, Preparer: prep})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := cloudruntime.ServiceSpec{
+		ResourceUID: "owner-test", Name: "app", Image: "docker.io/library/nginx:1.29",
+		Volumes: []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},
+		Files:   []cloudruntime.FileMount{{Path: "/etc/app.conf", Content: "ok", Mode: 0o600, Secret: true}},
+	}
+	if _, err := d.Ensure(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	resDir := filepath.Join(dir, "resources", spec.ResourceUID)
+	raw, err := os.ReadFile(filepath.Join(resDir, "bundle", "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Process struct {
+			User struct {
+				UID int `json:"uid"`
+				GID int `json:"gid"`
+			} `json:"user"`
+		} `json:"process"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Process.User.UID != cur.UID || cfg.Process.User.GID != cur.GID {
+		t.Fatalf("process user=%+v want %d:%d", cfg.Process.User, cur.UID, cur.GID)
+	}
+	for _, path := range []string{
+		resDir,
+		filepath.Join(resDir, "data", "data"),
+		filepath.Join(resDir, "files"),
+		filepath.Join(resDir, "files", "0"),
+	} {
+		if !account.Owns(path, cur) {
+			t.Fatalf("%s is not owned by %s (%d:%d)", path, cur.User, cur.UID, cur.GID)
 		}
 	}
 }

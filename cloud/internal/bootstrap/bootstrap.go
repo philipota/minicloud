@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/philipota/arp-homelab/cloud/internal/account"
 	"github.com/philipota/arp-homelab/cloud/internal/audit"
 	"github.com/philipota/arp-homelab/cloud/internal/auth"
 	"github.com/philipota/arp-homelab/cloud/internal/catalog"
@@ -40,6 +41,8 @@ type Options struct {
 	DatabaseMode                                     string
 	DatabaseDSN                                      string
 	DatabaseDSNFile                                  string
+	AppUser                                          string
+	AppGroup                                         string
 }
 type Result struct {
 	StateDir, SetupToken, ListenAddr, PublicURL, SystemdUnitPath string
@@ -58,6 +61,8 @@ type Config struct {
 	PublicIP           string `json:"publicIp,omitempty"`
 	DatabaseMode       string `json:"databaseMode,omitempty"`
 	DatabaseDSNFile    string `json:"databaseDsnFile,omitempty"`
+	AppUser            string `json:"appUser,omitempty"`
+	AppGroup           string `json:"appGroup,omitempty"`
 }
 
 func LoadConfig(stateDir string) (Config, error) {
@@ -78,7 +83,31 @@ func LoadConfig(stateDir string) (Config, error) {
 	if strings.TrimSpace(cfg.DatabaseMode) == "" {
 		cfg.DatabaseMode = database.ModeSQLite
 	}
+	if strings.TrimSpace(cfg.AppUser) == "" {
+		if envUser := strings.TrimSpace(os.Getenv("MINICLOUD_APP_USER")); envUser != "" {
+			cfg.AppUser = envUser
+		} else if cur, err := account.Current(); err == nil {
+			cfg.AppUser = cur.User
+			if stringFieldEmpty(cfg.AppGroup) {
+				cfg.AppGroup = cur.Group
+			}
+		}
+	}
+	if strings.TrimSpace(cfg.AppGroup) == "" {
+		cfg.AppGroup = strings.TrimSpace(os.Getenv("MINICLOUD_APP_GROUP"))
+	}
 	return cfg, nil
+}
+
+func stringFieldEmpty(v string) bool { return strings.TrimSpace(v) == "" }
+
+func firstNonEmptyString(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }
 
 func dirs(stateDir string) error { return os.MkdirAll(filepath.Join(stateDir, "resources"), 0o700) }
@@ -216,6 +245,10 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 	if err := os.Chmod(opts.StateDir, 0o700); err != nil {
 		return Result{}, err
 	}
+	owner, err := account.Resolve(firstNonEmptyString(opts.AppUser, os.Getenv("MINICLOUD_APP_USER")), firstNonEmptyString(opts.AppGroup, os.Getenv("MINICLOUD_APP_GROUP")))
+	if err != nil {
+		return Result{}, fmt.Errorf("compte propriétaire des conteneurs: %w", err)
+	}
 	masterKey, err := loadOrCreateMasterKey(opts.StateDir)
 	if err != nil {
 		return Result{}, err
@@ -259,6 +292,7 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 		DNSListen: opts.DNSListen, IngressHTTPListen: opts.IngressHTTPListen, IngressHTTPSListen: opts.IngressHTTPSListen,
 		ACMEEmail: opts.ACMEEmail, TLSCertFile: opts.TLSCertFile, TLSKeyFile: opts.TLSKeyFile, PublicIP: opts.PublicIP,
 		DatabaseMode: parsed.Requested, DatabaseDSNFile: configDSNRel,
+		AppUser: owner.User, AppGroup: owner.Group,
 	}
 	raw, _ := json.MarshalIndent(cfg, "", "  ")
 	if err := os.WriteFile(filepath.Join(opts.StateDir, "bootstrap.json"), raw, 0o600); err != nil {
@@ -380,7 +414,7 @@ func OpenServer(ctx context.Context, stateDir string) (*server.Server, error) {
 	ops := operations.NewManager(st, al)
 	cat := catalog.NewRegistry()
 	systemdDir := os.Getenv("MINICLOUD_SYSTEMD_DIR")
-	rtDriver, err := cloudruntime.New(cloudruntime.Config{StateDir: stateDir, SystemdDir: systemdDir})
+	rtDriver, err := cloudruntime.New(cloudruntime.Config{StateDir: stateDir, SystemdDir: systemdDir, OwnerUser: cfg.AppUser, OwnerGroup: cfg.AppGroup})
 	if err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("runtime unix: %w", err)
@@ -415,7 +449,7 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 	al := audit.NewLogger(st)
 	ops := operations.NewManager(st, al)
 	cat := catalog.NewRegistry()
-	rtDriver, err := cloudruntime.New(cloudruntime.Config{StateDir: stateDir, SystemdDir: os.Getenv("MINICLOUD_SYSTEMD_DIR")})
+	rtDriver, err := cloudruntime.New(cloudruntime.Config{StateDir: stateDir, SystemdDir: os.Getenv("MINICLOUD_SYSTEMD_DIR"), OwnerUser: cfg.AppUser, OwnerGroup: cfg.AppGroup})
 	if err != nil {
 		return nil, err
 	}
