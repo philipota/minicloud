@@ -180,19 +180,19 @@ Le packaging est en Go (`minicloud release build`) et produit :
 ```bash
 # Depuis la racine du dépôt
 (cd portal && npm ci && npm run check && npm run build)
-(cd cloud && go test ./... && go vet ./...)
+go test ./... && go vet ./...
 (cd provider-opentofu && go test ./... && go vet ./...)
-go build -C cloud -o /tmp/minicloud ./cmd/minicloud
-/tmp/minicloud release build --version 0.1.0 --output dist --source-dir cloud
+go build -o /tmp/minicloud ./cmd/minicloud
+/tmp/minicloud release build --version 0.1.0 --output dist --source-dir .
 # Optionnel : deuxième architecture
-/tmp/minicloud release build --version 0.1.0 --output dist --source-dir cloud \
+/tmp/minicloud release build --version 0.1.0 --output dist --source-dir . \
   --os linux --arch arm64
 cat dist/minicloud-SHA256SUMS
 ```
 
 Les releases publiées utilisent le workflow GitHub
 `.github/workflows/minicloud-release.yml` et le préfixe de tag
-`minicloud-v<version>` (jamais `v*`, réservé à l'ancienne plateforme legacy).
+`minicloud-v<version>` (les anciens tags `v*` relèvent uniquement de l'archive legacy historique).
 Les assets sont `minicloud-<version>-linux-<arch>.tar.gz` et
 `minicloud-SHA256SUMS`.
 

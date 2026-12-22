@@ -254,9 +254,9 @@ minicloud identity role-assignment create --principal <managedIdentityPrincipalI
   directes). La suppression d'un utilisateur fédéré enregistre un blocage
   `directory_blocks` qui refuse son prochain login OIDC jusqu'à recréation
   avec le même email ; aucun client LDAP/LLDAP n'est utilisé.
-- **Exemple homelab séparé** : `homelab/` à la racine du dépôt (projet OpenTofu
-  spécifique au homelab, servant d'exemple officiel ; voir
-  `examples/homelab.md`).
+- **Exemple homelab séparé** : `examples/homelab/` (projet OpenTofu servant
+  d'exemple officiel d'utilisation du provider ; voir
+  [`docs/examples/homelab.md`](examples/homelab.md)).
 - **Captures portail** : `docs/screenshots/minicloud-*.png`.
 - **Export Terraform/OpenTofu** : `GET /api/v1/tenants/{tenant}/terraform`,
   `.../projects/{project}/terraform`, `.../resourceGroups/{group}/terraform` et
@@ -294,11 +294,11 @@ minicloud identity role-assignment create --principal <managedIdentityPrincipalI
 ```bash
 # Construire une release (portail déjà construit dans portal/build)
 go build -o /tmp/minicloud ./cmd/minicloud
-/tmp/minicloud release build --version 0.1.0 --output ../dist --source-dir .
-/tmp/minicloud system install --archive ../dist/minicloud-0.1.0-linux-amd64.tar.gz \
+/tmp/minicloud release build --version 0.1.0 --output dist --source-dir .
+/tmp/minicloud system install --archive dist/minicloud-0.1.0-linux-amd64.tar.gz \
   --state-dir /var/lib/minicloud --listen 127.0.0.1:8443 --public-url https://cloud.example.test
 /tmp/minicloud system status --json
-/tmp/minicloud system update --archive ../dist/minicloud-0.2.0-linux-amd64.tar.gz
+/tmp/minicloud system update --archive dist/minicloud-0.2.0-linux-amd64.tar.gz
 /tmp/minicloud system rollback --restore-state --yes
 /tmp/minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
 ```
@@ -317,7 +317,6 @@ autoritaire + ingress dynamique selon la configuration.
 ## Développement
 
 ```bash
-cd cloud
 go test ./...
 go run ./cmd/minicloud system bootstrap --state-dir /tmp/minicloud-dev --listen 127.0.0.1:8443
 go run ./cmd/cloudd --state-dir /tmp/minicloud-dev

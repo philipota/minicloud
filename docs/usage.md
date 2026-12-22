@@ -79,20 +79,20 @@ Galerie :
 
 | Écran | Capture |
 | --- | --- |
-| Vue d'ensemble | `docs/screenshots/minicloud-overview.png` |
-| Explorateur de ressources | `docs/screenshots/minicloud-resources.png` |
-| Création de ressource | `docs/screenshots/minicloud-resource-create.png` |
-| Fiche ressource | `docs/screenshots/minicloud-resource.png` |
-| Architecture logique / vue cloud | `docs/screenshots/minicloud-architecture.png`, `docs/screenshots/minicloud-architecture-cloud.png` |
-| Organisation (projets) | `docs/screenshots/minicloud-organization.png` |
-| Souscriptions | `docs/screenshots/minicloud-subscriptions.png` |
-| Identité (utilisateurs, groupes, applications, rôles & mappings, rôles, identités managées) | `docs/screenshots/minicloud-identity-*.png` |
-| Connexion MiniCloud Identity | `docs/screenshots/minicloud-identity-login.png` |
-| Services et réglages | `docs/screenshots/minicloud-platform-services.png`, `docs/screenshots/minicloud-settings.png` |
-| Coffre natif | `docs/screenshots/minicloud-vault.png` |
-| Activité | `docs/screenshots/minicloud-activity.png` |
-| Mobile | `docs/screenshots/minicloud-mobile.png` |
-| Bases de données du control plane (6 modes) | `docs/screenshots/minicloud-database-modes.png` |
+| Vue d'ensemble | `screenshots/minicloud-overview.png` |
+| Explorateur de ressources | `screenshots/minicloud-resources.png` |
+| Création de ressource | `screenshots/minicloud-resource-create.png` |
+| Fiche ressource | `screenshots/minicloud-resource.png` |
+| Architecture logique / vue cloud | `screenshots/minicloud-architecture.png`, `screenshots/minicloud-architecture-cloud.png` |
+| Organisation (projets) | `screenshots/minicloud-organization.png` |
+| Souscriptions | `screenshots/minicloud-subscriptions.png` |
+| Identité (utilisateurs, groupes, applications, rôles & mappings, rôles, identités managées) | `screenshots/minicloud-identity-*.png` |
+| Connexion MiniCloud Identity | `screenshots/minicloud-identity-login.png` |
+| Services et réglages | `screenshots/minicloud-platform-services.png`, `screenshots/minicloud-settings.png` |
+| Coffre natif | `screenshots/minicloud-vault.png` |
+| Activité | `screenshots/minicloud-activity.png` |
+| Mobile | `screenshots/minicloud-mobile.png` |
+| Bases de données du control plane (6 modes) | `screenshots/minicloud-database-modes.png` |
 
 ## 3. CLI par domaine
 

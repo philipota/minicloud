@@ -97,5 +97,11 @@ go test ./... && go vet ./...
 graphify update .
 ```
 
+La CI GitHub (`.github/workflows/ci.yml`) exécute `prek` puis
+`scripts/ci_local.sh`. Le pipeline de sécurité
+(`.github/workflows/security.yml`) lance Gitleaks, Semgrep (OWASP Top 10,
+secrets, Go/Python/JS/TS), `govulncheck`, `npm audit`, `actionlint`,
+ShellCheck et Trivy filesystem/misconfig.
+
 Les captures du portail et du CLI sont regroupées dans
 [`screenshots/`](screenshots/) et intégrées dans les guides.

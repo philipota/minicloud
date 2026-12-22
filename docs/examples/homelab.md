@@ -1,7 +1,7 @@
 # Implémentation du homelab dans MiniCloud
 
 L'exemple homelab est un projet **OpenTofu séparé** dans [`examples/homelab/`](../../examples/homelab/README.md).
-Il n'utilise plus Authelia, LLDAP ni le portail legacy : identité, groupes,
+Il est indépendant de l'ancienne plateforme legacy archivée : identité, groupes,
 rôles, attributions, applications OIDC et secrets sont fournis par MiniCloud.
 Aucun code Java/Node/Python n'est déployé par ce projet.
 
@@ -173,8 +173,8 @@ Le provider gère les cycles de vie :
 ## 6. Mise à jour, adoption et migration
 
 - Ce projet est **greenfield** : il ne migre pas automatiquement l'ancienne
-  plateforme Podman/Quadlet. L'ancienne plateforme racine reste legacy et peut
-  continuer à tourner séparément.
+  plateforme Podman/Quadlet, archivée hors `main` sur la branche
+  `legacy/arp-homelab-platform` et le tag `legacy-archive-2026-12`.
 - Pour adopter une ressource MiniCloud existante, utilisez `tofu import` avec
   l'adresse de la ressource (voir la documentation du provider et
   `tofu state list`), puis alignez la configuration HCL avant `tofu plan`.

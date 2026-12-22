@@ -123,6 +123,11 @@ go test ./... && go vet ./...
 ./scripts/ci_local.sh
 ```
 
+La CI GitHub (`.github/workflows/ci.yml`) exécute `prek` et
+`scripts/ci_local.sh`. Le pipeline de sécurité (`.github/workflows/security.yml`)
+couvre Gitleaks, Semgrep OWASP/secrets/Go/Python/JS/TS, `govulncheck`,
+`npm audit`, `actionlint`, ShellCheck et Trivy.
+
 Le dépôt utilise **prek** pour les hooks Git (pre-commit rapides et CI locale
 complète en pre-push) :
 
