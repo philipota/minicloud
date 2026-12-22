@@ -17,7 +17,9 @@
 - Aucun nom de fournisseur cloud commercial dans le code, l'UI, les docs, les tests ou les captures.
 - Aucun secret dans Git, les logs, stdout/stderr du CLI, les réponses d'erreur ou les captures ; `scripts/scan-secrets.sh .` doit passer.
 - Backend Go source de vérité ; une seule migration SQLite `0008_directory_app_roles.sql` ; les tests existants doivent continuer à passer.
-- CLI Go sans nouvelle dépendance externe ; réutiliser `cloud/sdk/go/minicloudauth` ; profil config `0700` répertoire / `0600` fichier ; nom du binaire `minicloud`.
+- CLI Go sans nouvelle dépendance externe ; réutiliser `cloud/sdk/go/minicloudauth` ; profil config `0700` répertoire / `0600` fichier ; nom du binaire canonique `minicloud`.
+- CLI unifié : `minicloud` porte aussi les opérations locales `system bootstrap|backup|restore` ; `cloudctl` reste un shim de compatibilité qui délègue au même code, sans duplication.
+- API unifiée et composants externes cachés : toute opération cloud passe par `/api/v1` ; aucun nom/endpoint/identifiant de composant externe ou de backend n'apparaît dans les contrats publics, le CLI, le portail ou les sorties de ressources ; les adaptateurs externes restent remplaçables par une implémentation interne derrière les contrats MiniCloud.
 - Portail : pas de runtime Node en production, pas de CDN/police externe, CSP inchangée ; textes UI en français ; les 5 entrées de navigation sont exactement `Accueil`, `Ressources`, `Organisation`, `Identité & accès`, `Plateforme`.
 - Chaque écran respecte `interface-epuree` : une action principale, états chargement/vide/erreur/succès, mobile 360–390 px, navigation clavier, confirmation destructive nommant la cible.
 - Commandes de vérification de base : `cd cloud && go test ./... && go vet ./...`, `cd cloud/provider-opentofu && PATH=/tmp/opencode/tools/tofu-bin:$PATH go test ./...`, `cd cloud/portal && PATH=/tmp/opencode/tools/node-v22.20.0-linux-x64/bin:$PATH npm run check && npm run build`, `./scripts/scan-secrets.sh .`, `graphify update .`.
@@ -226,6 +228,7 @@ git commit -m "feat(directory): add complete directory API and managed identity 
   - créer un utilisateur local dans le groupe `admins`, obtenir un code authorization_code + PKCE (aider avec un helper local de test réutilisant `auth.NewRandomToken`/`auth.PKCEChallenge`), échanger : décoder l'ID token (helper `jwtPayload`), vérifier `claims["roles"] == ["admin"]` et `groups` contient `admins` ; appeler userinfo/introspect et vérifier `roles`/`groups` ;
   - supprimer le mapping ou retirer l'utilisateur du groupe, utiliser le refresh token : le nouvel ID token ne contient plus `roles` (ou rôle retiré) ;
   - `GET /applications` contient `minicloud-cli`, `DELETE` dessus → 409, authorize avec redirect loopback CLI → 200 page de connexion/SSO ;
+  - contrat public : les réponses `GET /directory/users`, `GET /groups`, `GET /managedIdentities`, `GET /applications` et scopes/mappings ne contiennent aucun champ/détail de composant externe (`ldap`, `lldap`, nom de fournisseur OIDC, `backend`, `image`, URL amont) ; les champs restent les concepts MiniCloud (`authSource` générique, `groups`, `roles`, `clientId`, `scopes`) ;
   - utilisateur existant désactivé (`disabled=true`) : le callback OIDC fédéré simulé refuse la connexion (403) et ne réactive pas l'utilisateur ; un login fédéré réussi resynchronise uniquement les groupes claims sans écraser nom/email édités localement (via `SyncFederatedUserGroups`) ; un utilisateur fédéré supprimé est bloqué : le callback OIDC avec son subject retourne 403 jusqu'à recréation d'un utilisateur avec le même email.
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -263,15 +266,17 @@ git commit -m "feat(identity): issue application roles from group mappings and a
 
 **Files:**
 - Create: `cloud/cmd/minicloud/main.go`
-- Create: `cloud/internal/cli/config.go`, `cloud/internal/cli/output.go`, `cloud/internal/cli/app.go`
-- Create: `cloud/internal/cli/config_test.go`, `cloud/internal/cli/output_test.go`
+- Create: `cloud/internal/cli/config.go`, `cloud/internal/cli/output.go`, `cloud/internal/cli/app.go`, `cloud/internal/cli/system.go`
+- Create: `cloud/internal/cli/config_test.go`, `cloud/internal/cli/output_test.go`, `cloud/internal/cli/system_test.go`
+- Modify: `cloud/cmd/cloudctl/main.go` (shim vers `cli.RunSystem`)
 - Modify: `cloud/README.md` (section CLI à compléter au Task 8)
 
 **Interfaces:**
-- Consumes: `github.com/philipota/arp-homelab/cloud/internal/version`.
+- Consumes: `github.com/philipota/arp-homelab/cloud/internal/version`, `internal/bootstrap`, `internal/backup`.
 - Produces:
   - `type Env struct { Stdin io.Reader; Stdout, Stderr io.Writer; HTTPClient *http.Client; OpenBrowser func(string) error; Getenv func(string) string; Now func() time.Time; ListenAddr string; RedirectURI string; ConfigPath string }`
   - `func Run(args []string, env Env) int` et `main()` qui appelle `os.Exit(cli.Run(os.Args[1:], cli.DefaultEnv()))`.
+  - `func RunSystem(args []string, env Env) int` : implémente `bootstrap|backup|restore` avec les packages internes ; `cloud/cmd/cloudctl/main.go` délègue à `cli.RunSystem(os.Args[1:], cli.DefaultEnv())` ; `minicloud system <cmd>` appelle la même fonction.
   - `type Profile struct { Server, Tenant, Subscription, ClientID, ClientSecret, AccessToken, RefreshToken, AuthMethod string; ExpiresAt time.Time }`
   - `type Config struct { CurrentProfile string; Profiles map[string]Profile }`
   - `func ConfigPath(getenv func(string) string) string`, `func LoadConfig(path string) (Config, error)`, `func SaveConfig(path string, cfg Config) error`.
@@ -280,8 +285,9 @@ git commit -m "feat(identity): issue application roles from group mappings and a
 
 - [ ] **Step 1: Write failing tests** :
   - `TestConfigSavePermissionsAndResolution` : `SaveConfig` crée répertoire `0700`/fichier `0600` (vérifier `os.Stat`), `LoadConfig` relit, profil courant résolu, config absente retourne config vide sans erreur.
-  - `TestOutputJSONTableTSV` : `WriteOutput(io.Discard? utiliser bytes.Buffer)` pour `json` contient `"uid": "u1"` indenté ; `table` aligne colonnes ; `tsv` contient `"UID\tNAME\nu1\tAlice\n"`.
+  - `TestOutputJSONTableTSV` : `WriteOutput` dans un `bytes.Buffer` pour `json` contient `"uid": "u1"` indenté ; `table` aligne colonnes ; `tsv` contient `"UID\tNAME\nu1\tAlice\n"`.
   - `TestGlobalFlagsAndVersion` : `ExtractGlobals([]string{"resource","list","--output","table","--profile","dev"})` retourne `Output=table`, `Profile=dev`, `rest=["resource","list"]` ; `Run([]string{"version"}, env)` écrit `version.Version` et retourne 0 ; commande inconnue écrit usage sur stderr et retourne 2.
+  - `TestSystemCommandsExposedInUnifiedCLI` : `Run([]string{"system","--help"}, env)` liste `bootstrap`, `backup`, `restore` et retourne 0 ; `Run([]string{"system","bootstrap","--state-dir",dir,"--listen","127.0.0.1:0","--public-url","http://127.0.0.1:8443"}, env)` crée l'état bootstrap (`setup.token`/DB) et retourne 0 ; `RunSystem([]string{"--version"}, env)` écrit `version.Version` ; les args inconnus retournent 2 ; le code de `cloud/cmd/cloudctl` n'a plus de logique bootstrap/backup/restore dupliquée.
 - [ ] **Step 2: Run tests to verify they fail**
 
 ```bash
@@ -290,14 +296,16 @@ cd cloud && go test ./internal/cli -v
 
 Expected: FAIL (package absent).
 
-- [ ] **Step 3: Implement scaffold**
+- [ ] **Step 3: Implement scaffold and unified system commands**
   - `config.go` : résolution `MINICLOUD_CONFIG` (via `Getenv`), `XDG_CONFIG_HOME`, `HOME` ; écriture atomique via fichier temporaire dans le répertoire puis `Chmod(0600)`/`Rename` ; jamais de log de contenu.
   - `output.go` : `encoding/json` indenté ; `text/tabwriter` pour table ; tsv avec en-tête ; format inconnu retourne erreur.
-  - `app.go` : `DefaultEnv`, arbre de commandes simple (helpers `command`/`leaf`), help/usage, dispatch, `version`, code de sortie 2 pour usage, 1 pour erreur d'exécution, 0 succès.
+  - `app.go` : `DefaultEnv`, arbre de commandes simple (helpers `command`/`leaf`), help/usage, dispatch, `version`, `system` (délègue à `RunSystem`), code de sortie 2 pour usage, 1 pour erreur d'exécution, 0 succès.
+  - `system.go` : reprendre exactement les implémentations existantes de `cloud/cmd/cloudctl/main.go` (`bootstrap`, `backup`, `restore`, `--version`), en écrivant sur `env.Stdout`/`env.Stderr` ; `cloud/cmd/cloudctl/main.go` devient uniquement `os.Exit(cli.RunSystem(os.Args[1:], cli.DefaultEnv()))`.
+  - Sortie bootstrap/restauration : conserver le JSON indenté/les messages actuels ; aucune logique métier dupliquée entre les deux binaires.
 - [ ] **Step 4: Run tests to verify they pass**
 
 ```bash
-cd cloud && go test ./internal/cli -v
+cd cloud && go test ./internal/cli -v && go test ./internal/bootstrap ./internal/backup
 ```
 
 Expected: PASS.
@@ -305,8 +313,8 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add cloud/cmd/minicloud cloud/internal/cli
-git commit -m "feat(cli): scaffold minicloud config, output and command dispatch"
+git add cloud/cmd/minicloud cloud/cmd/cloudctl cloud/internal/cli
+git commit -m "feat(cli): unify minicloud cloud and system commands"
 ```
 
 ---
@@ -447,7 +455,7 @@ Expected: FAIL.
 
 - [ ] **Step 3: Implement identity commands and README**
   - flags/liaisons exactes ; tableaux stables (`user list`: `UID`,`NAME`,`EMAIL`,`GROUPS`,`TYPE` ; `group list`: `UID`,`NAME`,`MEMBERS` ; applications: `CLIENTID`,`NAME`,`TYPE` ; roles: `ROLE`,`DESCRIPTION` ; mappings: `GROUP`,`ROLE` ; managed identities: `PRINCIPALID`,`RESOURCE`,`NAME`).
-  - README : build `go build ./cmd/minicloud`, `minicloud login --server ... --tenant ...`, mode service principal, exemples mapping `group -> role`, profils/config `0600`, sorties.
+  - README : build `go build ./cmd/minicloud`, `minicloud login --server ... --tenant ...`, mode service principal, exemples mapping `group -> role`, profils/config `0600`, sorties, opérations locales `minicloud system bootstrap|backup|restore` et mention que `cloudctl` est un alias de compatibilité ; rappeler que le CLI ne parle qu'à l'API MiniCloud et jamais à un composant externe.
 - [ ] **Step 4: Run tests to verify they pass**
 
 ```bash
@@ -621,7 +629,7 @@ git commit -m "refactor(portal): simplify platform screens and identity login te
 - Consumes: tout le travail Tasks 1–12.
 - Produces : documentation API/CLI/portail à jour, captures finales, vérification complète et commit final.
 
-- [ ] **Step 1: Update documentation** : README cloud (API annuaire, identités managées, rôles applicatifs/mapping, CLI `minicloud`, navigation 5 espaces + redirections, captures) ; vérifier absence de noms de fournisseurs cloud commerciaux dans les nouveaux textes ; mettre à jour la liste des captures référencées (supprimer ou remplacer les références obsolètes).
+- [ ] **Step 1: Update documentation** : README cloud (API annuaire, identités managées, rôles applicatifs/mapping, CLI unifié `minicloud` incluant `system bootstrap|backup|restore` et shim `cloudctl`, navigation 5 espaces + redirections, captures, contrats de service et composants externes cachés) ; vérifier absence de noms de fournisseurs cloud commerciaux ou de détails de backends externes dans les textes utilisateur ; mettre à jour la liste des captures référencées (supprimer ou remplacer les références obsolètes).
 - [ ] **Step 2: Refresh screenshots** via serveur `cloudd`/environnement de test et Playwright : seeder tenant, utilisateur local, groupes, application avec rôles/mapping, identité managée, ressources, souscription ; capturer desktop 1440×1000 et mobile 390×844 au minimum :
   `minicloud-overview.png`, `minicloud-resources.png`, `minicloud-resource.png`, `minicloud-architecture.png`, `minicloud-organization.png`, `minicloud-identity-users.png`, `minicloud-identity-groups.png`, `minicloud-identity-applications.png`, `minicloud-identity-application-roles.png`, `minicloud-identity-roles.png`, `minicloud-identity-managed-identities.png`, `minicloud-platform-services.png`, `minicloud-settings.png`, `minicloud-activity.png`, `minicloud-identity-login.png`, `minicloud-mobile.png` (adapter les scripts locaux `/tmp/opencode/tools/shot/` ou créer un script jetable hors dépôt). Vérifier chaque image visuellement (aucun texte tronqué/undefined/NaN, pas de débordement, aucun nom interdit) et vérifier dans le navigateur l'absence d'erreurs console/CSP/HTTP inattendues.
 - [ ] **Step 3: Run full verification** :
@@ -635,7 +643,12 @@ cd /home/app/github/arp-homelab && ./scripts/scan-secrets.sh . && graphify updat
 
 Expected: toutes les commandes réussissent ; `git status --short` ne contient aucun fichier généré indésirable/secret.
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 4: Verify unified CLI/API and hidden external components** :
+  - `go run ./cmd/minicloud system --help` et `go run ./cmd/cloudctl --version` fonctionnent ; aucun code métier bootstrap/backup/restore ne reste hors de `cloud/internal/cli/system.go` (vérifier `cloud/cmd/cloudctl/main.go`).
+  - `go test ./internal/providers -v` (contrats/conformance) passe ; les tests serveur Task 4 vérifient l'absence de détails de composants externes dans les réponses publiques ; `rg` ciblé sur les réponses/fixtures/docs utilisateur ne trouve pas de nom de backend externe ajouté.
+  - `git diff --check` propre ; `graphify update .` exécuté.
+
+- [ ] **Step 5: Commit**
 
 ```bash
 git add cloud docs/screenshots cloud/README.md graphify-out

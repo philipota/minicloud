@@ -43,9 +43,15 @@ clients de la même API.
 - Rôles propres à une application OAuth : l'application déclare ses rôles et
   mappe des noms de groupes vers ces rôles ; les rôles résolus sont émis dans
   l'ID token (`roles`), userinfo et l'introspection.
-- CLI Go `minicloud` : connexion PKCE ou service principal, profils,
+- CLI Go unique `minicloud` : connexion PKCE ou service principal, profils,
   commandes par domaine, sorties `json|table|tsv`, rafraîchissement des jetons,
-  couverture des opérations existantes et nouvelles.
+  couverture des opérations cloud **et** des opérations d'infrastructure
+  locale historiquement portées par `cloudctl` (`system bootstrap|backup|restore`).
+- API unifiée : toutes les opérations cloud passent par `/api/v1` avec la même
+  authentification, le même RBAC, le même audit et la même enveloppe d'erreur ;
+  les composants externes utilisés par un service MiniCloud sont des adaptateurs
+  internes cachés derrière le contrat MiniCloud et remplaçables sans changement
+  d'API, de CLI ni de portail.
 - Portail allégé selon le skill `interface-epuree` : navigation à 5 entrées,
   un écran = une question ou une action, listes puis détail, panneaux latéraux
   pour les actions courtes, états chargement/vide/erreur/succès/mobile/clavier.
@@ -64,8 +70,14 @@ clients de la même API.
   les docs ou les captures. Les commandes reprennent le vocabulaire MiniCloud
   (`tenant`, `subscription`, `project`, `resource`, `identity`).
 - Ne pas casser les contrats d'API existants sans compatibilité testée.
-- Ne pas déplacer les opérations d'infrastructure locale de `cloudctl` dans
-  `minicloud`.
+- Ne pas exposer les détails d'un composant externe (nom du fournisseur,
+  endpoint amont, identifiants internes, schéma de stockage, technologies)
+  dans les contrats publics MiniCloud, la documentation utilisateur, le CLI ou
+  le portail. Un composant externe doit rester remplaçable par une
+  implémentation interne derrière le même contrat de service.
+- Ne pas maintenir deux implémentations CLI divergentes : `minicloud` est le
+  CLI canonique ; `cloudctl` ne subsiste que comme alias de compatibilité qui
+  délègue au même code que `minicloud system …`.
 
 ## Contraintes
 
@@ -113,11 +125,14 @@ clients de la même API.
 
 ### CLI
 
-1. **Nouveau binaire `minicloud` au-dessus de l'API (retenu)** : séparation
-   claire entre exploitation locale (`cloudctl`) et usage cloud quotidien ;
-   réutilisation de `cloud/sdk/go/minicloudauth` et de l'API REST.
-2. **Étendre `cloudctl`** : rejeté, mélange deux publics et deux modèles
-   d'authentification (état local vs API distante).
+1. **Un seul binaire `minicloud` regroupant usage cloud et exploitation
+   locale (retenu)** : les commandes cloud utilisent l'API REST via les
+   profils et `cloud/sdk/go/minicloudauth` ; les opérations locales sont sous
+   `minicloud system bootstrap|backup|restore` et réutilisent les packages
+   internes existants (`internal/bootstrap`, `internal/backup`). `cloudctl`
+   devient un shim de compatibilité qui appelle les mêmes fonctions système.
+2. **Deux binaires séparés `cloudctl` et `minicloud`** : rejeté, contraire à
+   la demande de CLI unifié et source de duplication.
 3. **Scripts shell** : rejetés, pas de typage, pas de profils, sorties
    fragiles.
 
@@ -342,10 +357,57 @@ Résolution à l'émission :
 - Une révocation de mapping ou un retrait de groupe prend effet au prochain
   jeton (pas de révocation rétroactive des access tokens existants).
 
-### 3. CLI `minicloud`
+### 3. Contrats de service et composants externes remplaçables
 
-Nouveau binaire `cloud/cmd/minicloud`, package interne
-`cloud/internal/cli`, réutilisant `cloud/sdk/go/minicloudauth`.
+MiniCloud expose **un contrat de service** par capacité produit, indépendant
+de l'implémentation qui le fournit :
+
+- L'API REST, les ressources, les actions, les sorties, les erreurs, les
+  événements d'audit, le CLI et le portail n'utilisent que le vocabulaire et
+  les champs MiniCloud (`service`, `serviceVersion`, `resource`, `action`,
+  `outputs`). Les noms/URLs/identifiants d'un composant amont ne sont jamais
+  des champs publics.
+- Si une capacité s'appuie sur un composant externe (par exemple une
+  fédération OIDC/annuaire externe pour les groupes, ou un moteur de stockage
+  ou de messagerie), l'intégration vit dans un **adaptateur interne** derrière
+  l'interface de contrat MiniCloud (`internal/providers/contracts.go` ou son
+  équivalent pour l'identité). Les réglages de l'adaptateur restent des
+  paramètres d'administration internes, pas des contrats de ressource.
+- Identité : les groupes OIDC fédérés sont un adaptateur de source de groupes
+  derrière MiniCloud Identity. L'annuaire, les rôles applicatifs, les mappings
+  groupe → rôle, les claims `groups`/`roles`, le CLI et le portail manipulent
+  uniquement des groupes et principaux MiniCloud (`local`/`federated` comme
+  origine générique, jamais le nom du fournisseur). Remplacer plus tard la
+  source de claims par une implémentation interne ne change ni les endpoints
+  `/directory/*`, ni les applications, ni les rôles, ni le CLI.
+- Les tests de contrat/conformance vérifient qu'aucun détail de backend
+  (`Backend`, `BackendVersion`, image, endpoint amont, nom de technologie)
+  n'est sérialisé dans les réponses publiques ; les tests de l'API identité
+  vérifient qu'aucun champ propre à un IdP/LDAP externe n'apparaît dans les
+  utilisateurs, groupes, applications, rôles ou mappings.
+- Un service peut être remplacé par une implémentation interne sans modifier
+  les clients : le contrat et ses tests de conformance restent la référence,
+  seul l'adaptateur enregistré change.
+
+### 4. CLI `minicloud` unifié
+
+Binaire canonique `cloud/cmd/minicloud`, package interne `cloud/internal/cli`,
+réutilisant `cloud/sdk/go/minicloudauth` et les packages internes existants
+pour les opérations locales. `cloud/cmd/cloudctl` reste un shim de
+compatibilité qui appelle la même implémentation système.
+
+#### Opérations d'infrastructure locale
+
+- `minicloud system bootstrap --state-dir DIR [--listen ADDR] [--public-url URL] [--admin-email EMAIL] [--systemd]`
+- `minicloud system backup --state-dir DIR --output FILE --passphrase-file FILE`
+- `minicloud system restore --archive FILE --state-dir DIR --passphrase-file FILE [--resource UID]`
+- `cloudctl bootstrap|backup|restore` conserve sa syntaxe historique mais
+  délègue exactement aux mêmes fonctions ; aucune logique dupliquée.
+- Ces opérations locales n'exigent pas de profil API (le serveur peut ne pas
+  être démarré) ; elles conservent la sortie JSON/texte existante et les
+  codes de sortie actuels.
+- Toutes les opérations cloud passent par l'API `/api/v1` unifiée ; aucune
+  commande CLI n'appelle un composant externe ou une API amont directement.
 
 #### Configuration et authentification
 
@@ -409,12 +471,14 @@ mode non interactif et confirment sinon.
 - `identity principal list` (sélecteur unifié)
 - `platform service list`, `catalog list`
 - `settings list|get|set|plan`, `audit list`, `operations list|show|run`
+- `system bootstrap|backup|restore` (opérations locales, sans profil API)
 - `version`, `login`, `logout`
 
 Ces commandes couvrent l'ensemble des opérations API exposées par MiniCloud
 (identités managées de ressources, secrets, verrous, Notify, export Terraform
-inclus). Les commandes qui ciblent une ressource par UID résolvent d'abord
-ses coordonnées via `GET /api/v1/tenants/{tenant}/resources/{uid}`.
+inclus) ainsi que les opérations locales héritées de `cloudctl`. Les commandes
+qui ciblent une ressource par UID résolvent d'abord ses coordonnées via
+`GET /api/v1/tenants/{tenant}/resources/{uid}`.
 
 Le CLI utilise les chemins REST existants ; les noms de tenants/ressources
 peuvent être résolus par l'API là où elle le permet déjà (`{tenant}` accepte
@@ -423,7 +487,7 @@ des en-têtes et colonnes alignées ; `tsv` sépare par tabulation avec une
 ligne d'en-tête. Les erreurs API sont écrites sur stderr avec le code HTTP et
 le message de l'enveloppe, sans secret ni jeton.
 
-### 4. Portail épuré
+### 5. Portail épuré
 
 #### Navigation et routes
 
@@ -521,6 +585,13 @@ sont dans un menu contextuel.
 - **Store** : migration 0008, rôles/mappings, effective groups (union claims
   + locaux + imbrication + cycle), suppression d'un groupe, cycle rejeté,
   memberships d'une identité managée.
+- **Contrats de service** : vérifier que les réponses publiques et le CLI
+  n'exposent aucun détail de composant externe/backend et que les tests de
+  conformance des providers restent verts, y compris pour la source de groupes
+  OIDC derrière MiniCloud Identity.
+- **CLI unifié** : `minicloud system bootstrap|backup|restore` et le shim
+  `cloudctl` produisent le même comportement ; aucune commande cloud n'appelle
+  un composant externe directement.
 - **Serveur Go** : CRUD utilisateurs/groupes/membres/principals/managed
   identities ; ajout d'une identité managée à un groupe et attribution RBAC
   directe puis autorisation effective via jeton ; mapping groupe→rôle et
@@ -561,8 +632,15 @@ sont dans un menu contextuel.
   vers `group_members` par un backfill idempotent après `0008`.
 - **Validation des scopes RBAC** : `POST /roleAssignments` vérifie l'existence
   et l'appartenance au tenant du scope référencé.
-- **Périmètre CLI** : le CLI couvre toutes les opérations API existantes
-  (secrets, verrous, Notify, Terraform, identités managées de ressources).
+- **CLI unifié** : `minicloud` est le seul CLI canonique et couvre toutes les
+  opérations API existantes (secrets, verrous, Notify, Terraform, identités
+  managées de ressources) ainsi que les opérations locales
+  `minicloud system bootstrap|backup|restore` ; `cloudctl` devient un shim de
+  compatibilité déléguant au même code.
+- **API et services unifiés** : toutes les opérations cloud passent par
+  `/api/v1` ; tout composant externe est un adaptateur interne derrière le
+  contrat de service MiniCloud et n'apparaît jamais dans les contrats publics
+  (API, CLI, portail, sorties de ressources).
 - **Interface épurée** : le skill `interface-epuree` fourni par l'utilisateur
   n'est pas présent dans le dépôt ; ses règles sont reprises intégralement
   dans la section « Écrans et révélation progressive » et constituent le
