@@ -149,9 +149,42 @@ et bootstrap local.
   `vaultUri`/`secretCount`. Le contrat `VaultBackend` est testé par la suite
   de conformité et peut recevoir un backend alternatif (ex. OpenBao) sans
   changer les ressources utilisateur.
-- **Sauvegardes/restauration** : `cloudctl backup` / `cloudctl restore` (archive
-  age chiffrée, restauration complète ou sélective) et actions provider
-  `backup`/`restore`.
+- **Sauvegardes/restauration** : `minicloud system bootstrap|backup|restore`
+  (archive age chiffrée, restauration complète ou sélective ; `cloudctl` reste
+  un alias de compatibilité) et actions provider `backup`/`restore`.
+- **CLI unifié `minicloud`** : binaire canonique Go (`go build ./cmd/minicloud`)
+  pour l'API cloud et les opérations locales. `minicloud login --server URL
+  --tenant NAME` ouvre un flux OIDC PKCE (client public intégré
+  `minicloud-cli`), `--service-principal --client-id ID` utilise
+  `client_credentials`. Les profils sont stockés dans
+  `$MINICLOUD_CONFIG` / `$XDG_CONFIG_HOME/minicloud/config.json` / `~/.config/minicloud/config.json`
+  (répertoire `0700`, fichier `0600`), avec rafraîchissement automatique des
+  jetons. Sorties `--output json|table|tsv` (défaut JSON). Domaines couverts :
+  `resource`, `resource-group`, `project`, `subscription`, `identity`
+  (`user`, `group`, `application`, `role`, `role-assignment`,
+  `service-principal`, `managed-identity`), `terraform`, `notify`, `platform`,
+  `catalog`, `settings`, `audit`, `operations`, `role`. Le CLI ne parle qu'à
+  l'API MiniCloud et jamais directement à un composant externe.
+- **Rôles applicatifs OIDC** : une application déclare ses rôles
+  (`/api/v1/tenants/{tenant}/applications/{clientId}/roles`) et mappe des noms
+  de groupes locaux ou issus de claims OIDC vers ces rôles
+  (`.../roleMappings`). Les rôles résolus sont émis dans le claim `roles` de
+  l'ID token, userinfo et l'introspection. Exemple CLI :
+
+```bash
+minicloud identity application role add <clientId> admin --description "Administrateur"
+minicloud identity application mapping add <clientId> --group admins --role admin
+minicloud identity group members add <groupUid> --principal <managedIdentityPrincipalId>
+minicloud identity role-assignment create --principal <managedIdentityPrincipalId> --role reader --scope-type tenant --scope-uid <tenantUid>
+```
+
+- **Annuaire MiniCloud** : CRUD utilisateurs/groupes par API
+  (`/api/v1/tenants/{tenant}/directory/users`, `/groups`,
+  `/directory/principals`, `/managedIdentities`) ; les identités managées sont
+  des principals de premier plan (membres de groupes, attributions RBAC
+  directes). La suppression d'un utilisateur fédéré enregistre un blocage
+  `directory_blocks` qui refuse son prochain login OIDC jusqu'à recréation
+  avec le même email ; aucun client LDAP/LLDAP n'est utilisé.
 - **Blueprint homelab** : `cloud/blueprints/homelab/` (HCL OpenTofu complet
   de référence pour déployer le homelab dans un tenant MiniCloud).
 - **Captures portail** : `docs/screenshots/minicloud-*.png`.
@@ -191,12 +224,12 @@ go run ./cmd/cloudctl bootstrap --state-dir /tmp/minicloud-dev --listen 127.0.0.
 go run ./cmd/cloudd --state-dir /tmp/minicloud-dev
 ```
 
-Sauvegarde/restauration chiffrée (age) :
+Sauvegarde/restauration chiffrée (age) via le CLI unifié (alias `cloudctl` conservé) :
 
 ```bash
-cloudctl backup --state-dir /tmp/minicloud-dev --output /tmp/state.age --passphrase-file /tmp/backup.pass
-cloudctl restore --archive /tmp/state.age --state-dir /tmp/restored --passphrase-file /tmp/backup.pass
-cloudctl restore --archive /tmp/state.age --state-dir /tmp/restored --passphrase-file /tmp/backup.pass --resource <uid>
+minicloud system backup --state-dir /tmp/minicloud-dev --output /tmp/state.age --passphrase-file /tmp/backup.pass
+minicloud system restore --archive /tmp/state.age --state-dir /tmp/restored --passphrase-file /tmp/backup.pass
+minicloud system restore --archive /tmp/state.age --state-dir /tmp/restored --passphrase-file /tmp/backup.pass --resource <uid>
 ```
 
 Le bootstrap affiche un `setupToken` à échanger une seule fois via
