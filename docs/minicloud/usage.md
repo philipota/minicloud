@@ -267,6 +267,21 @@ Imports : `tofu import minicloud_application.x <client_id>`,
 `tofu import minicloud_application_role_mapping.x <client_id>/<group>/<role>`
 (le groupe ne doit pas contenir `/`).
 
+MFA utilisateur :
+
+```bash
+minicloud identity mfa status
+minicloud identity mfa setup
+minicloud identity mfa confirm <code>
+minicloud identity mfa recovery regenerate --code <code>
+minicloud identity mfa disable --password-stdin
+```
+
+Le secret TOTP et les codes de récupération n'expirent pas ; les codes de
+récupération sont à usage unique. Un administrateur peut réinitialiser la MFA
+d'un utilisateur avec `minicloud identity mfa reset <uid> --yes`, ce qui
+invalide ses sessions web.
+
 Le secret KeyVault n'est jamais relu en clair par le provider : seule la valeur
 portée par le state Terraform est sensible. Protégez le state (backend
 chiffré ou fichier `0600`), ne l'exposez pas dans les logs et faites tourner les

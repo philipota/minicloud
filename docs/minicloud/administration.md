@@ -292,6 +292,44 @@ sont stockés dans `$MINICLOUD_CONFIG` ou `~/.config/minicloud/config.json`
   ressource et reçoit des jetons courts sans secret utilisateur.
 - **Portail** : espace utilisateur, ressources, organisation, identité,
   services et activité sur `/`. Captures : `docs/screenshots/minicloud-*.png`.
+### MFA TOTP, codes de récupération et révocation des sessions
+
+MiniCloud Identity prend en charge la MFA TOTP pour les utilisateurs locaux :
+
+```bash
+# En tant qu'utilisateur connecté
+minicloud identity mfa status
+minicloud identity mfa setup                 # secret + otpauth:// (chiffré en base)
+minicloud identity mfa confirm 123456        # active MFA, affiche les codes de récupération une fois
+minicloud identity mfa recovery regenerate --code 654321
+minicloud identity mfa disable --password-stdin
+# Réinitialisation par un administrateur
+minicloud identity mfa reset <uid> --yes
+```
+
+- Le secret TOTP est chiffré dans le stockage de secrets MiniCloud et n'a
+  **aucune date d'expiration**. Les codes de récupération (10, à usage unique)
+  sont hachés et n'expirent pas non plus.
+- Chaque code TOTP est lié à un pas de temps et ne peut pas être rejoué ; les
+  codes de récupération sont consommés à l'usage.
+- La connexion MiniCloud Identity passe par une seconde étape (`mfa_challenge`)
+  après le mot de passe ; le portail et les applications OIDC utilisent ce même
+  flux.
+- Un changement de mot de passe, une désactivation ou une réinitialisation MFA
+  fait tourner le `security_stamp` du principal : les sessions web existantes
+  sont immédiatement invalidées. Une limitation anti-bruteforce (5 échecs par
+  identifiant et par fenêtre de 5 minutes, remise à zéro après succès) protège
+  le login mot de passe ; le défi MFA est limité à 5 tentatives.
+- Le portail affiche `MFA` / `MFA en attente` dans **Identité > Utilisateurs**
+  et permet à un administrateur de réinitialiser la MFA depuis la fiche
+  utilisateur.
+
+Les jetons de session/accès gardent leur durée de vie normale (sessions web,
+access tokens, refresh tokens) ; les **secrets stockés** (coffre natif,
+KeyVault, secret TOTP, codes de récupération, secrets de service principal)
+n'ont pas d'expiration forcée.
+
+
 
 ### Secrets KeyVault
 

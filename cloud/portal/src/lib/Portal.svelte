@@ -506,6 +506,17 @@
       } catch (e: any) { app.error = e.message || String(e); return false; }
       finally { app.busy = false; }
     },
+    confirmResetUserMFA(user: any, onDone?: () => void) {
+      actions.askConfirm("Réinitialiser la MFA", `Supprimer la MFA de ${user.name || user.email} et invalider ses sessions ?`, async () => {
+        app.error = ""; app.notice = "";
+        try {
+          await api.post(`${base()}/directory/users/${encodeURIComponent(user.uid)}/mfa/reset`);
+          await reloadUsers();
+          app.notice = `MFA réinitialisée pour ${user.name || user.email}`;
+          onDone?.();
+        } catch (e: any) { app.error = e.message || String(e); }
+      }, "Réinitialiser");
+    },
     async setUserPassword(uid: string, password: string) {
       app.busy = true; app.error = ""; app.notice = "";
       try {

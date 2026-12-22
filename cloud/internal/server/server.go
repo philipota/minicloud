@@ -16,6 +16,7 @@ import (
 	"github.com/philipota/arp-homelab/cloud/internal/auth"
 	"github.com/philipota/arp-homelab/cloud/internal/catalog"
 	"github.com/philipota/arp-homelab/cloud/internal/domain"
+	"github.com/philipota/arp-homelab/cloud/internal/mfa"
 	"github.com/philipota/arp-homelab/cloud/internal/operations"
 	"github.com/philipota/arp-homelab/cloud/internal/quota"
 	"github.com/philipota/arp-homelab/cloud/internal/rbac"
@@ -37,6 +38,7 @@ type Deps struct {
 	Settings   *settings.Service
 	Secrets    *secrets.Service
 	Vault      *vault.Service
+	MFA        *mfa.Service
 	Audit      *audit.Logger
 	Auth       auth.Authenticator
 	Tokens     *auth.TokenService
@@ -47,18 +49,22 @@ type Deps struct {
 	SetupToken string
 }
 type Server struct {
-	cfg          Config
-	deps         Deps
-	mux          *http.ServeMux
-	initialized  bool
-	webSessions  *auth.SessionStore
-	oidcMu       sync.Mutex
-	oidcMgr      *auth.OIDCManager
-	oidcKey      string
-	idp          *auth.IdentityProvider
-	builtinMu    sync.Mutex
-	builtinFlows map[string]builtinFlow
-	portalCSP    string
+	cfg           Config
+	deps          Deps
+	mux           *http.ServeMux
+	initialized   bool
+	webSessions   *auth.SessionStore
+	oidcMu        sync.Mutex
+	oidcMgr       *auth.OIDCManager
+	oidcKey       string
+	idp           *auth.IdentityProvider
+	builtinMu     sync.Mutex
+	builtinFlows  map[string]builtinFlow
+	mfaMu         sync.Mutex
+	mfaFlows      map[string]mfaFlow
+	loginMu       sync.Mutex
+	loginAttempts map[string]loginAttempt
+	portalCSP     string
 }
 type ctxKey string
 
@@ -76,7 +82,7 @@ func New(cfg Config, deps Deps) (*Server, error) {
 	}
 	s := &Server{
 		cfg: cfg, deps: deps, mux: http.NewServeMux(), webSessions: auth.NewSessionStore(12 * time.Hour),
-		idp: auth.NewIdentityProvider(signingKey), builtinFlows: map[string]builtinFlow{}, portalCSP: buildPortalCSP(),
+		idp: auth.NewIdentityProvider(signingKey), builtinFlows: map[string]builtinFlow{}, mfaFlows: map[string]mfaFlow{}, loginAttempts: map[string]loginAttempt{}, portalCSP: buildPortalCSP(),
 	}
 	s.routes()
 	return s, nil
@@ -144,12 +150,12 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 		if cookie, err := r.Cookie("minicloud_session"); err == nil {
 			if sess, ok := s.webSessions.Get(cookie.Value); ok {
 				principal, perr := s.deps.Store.GetPrincipal(r.Context(), sess.Principal.UID)
-				if perr != nil || principal.Disabled {
+				if perr != nil || principal.Disabled || sess.SecurityStamp != principal.SecurityStamp {
 					s.webSessions.Delete(cookie.Value)
 					writeErr(w, 401, "unauthenticated", "authentification requise", nil)
 					return
 				}
-				sess.Principal = auth.Principal{UID: principal.UID, TenantUID: principal.TenantUID, Kind: principal.Kind, Subject: principal.Subject, Email: principal.Email, Name: principal.Name, Groups: principal.Groups}
+				sess.Principal = auth.Principal{UID: principal.UID, TenantUID: principal.TenantUID, Kind: principal.Kind, Subject: principal.Subject, Email: principal.Email, Name: principal.Name, Groups: principal.Groups, SecurityStamp: principal.SecurityStamp}
 				if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
 					if sess.CSRFToken == "" || subtle.ConstantTimeCompare([]byte(sess.CSRFToken), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
 						writeErr(w, 403, "csrf_failed", "jeton CSRF invalide", nil)
@@ -253,6 +259,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PATCH /api/v1/tenants/{tenant}/directory/users/{uid}", s.auth(s.handleDirectoryUserUpdate))
 	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/directory/users/{uid}", s.auth(s.handleDirectoryUserDelete))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/directory/users/{uid}/password", s.auth(s.handleDirectoryUserPassword))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/directory/users/{uid}/mfa/reset", s.auth(s.handleUserMFAReset))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/directory/principals", s.auth(s.handleDirectoryPrincipalsList))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/managedIdentities", s.auth(s.handleManagedIdentitiesList))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/applications", s.auth(s.handleApplicationsList))
@@ -278,6 +285,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/auth/token", s.handleAuthToken)
 	s.mux.HandleFunc("POST /api/v1/setup", s.handleSetup)
 	s.mux.HandleFunc("GET /api/v1/me", s.auth(s.handleMe))
+	s.mux.HandleFunc("GET /api/v1/me/mfa", s.auth(s.handleMFAStatus))
+	s.mux.HandleFunc("POST /api/v1/me/mfa/totp/setup", s.auth(s.handleMFASetup))
+	s.mux.HandleFunc("POST /api/v1/me/mfa/totp/confirm", s.auth(s.handleMFAConfirm))
+	s.mux.HandleFunc("POST /api/v1/me/mfa/totp/disable", s.auth(s.handleMFADisable))
+	s.mux.HandleFunc("POST /api/v1/me/mfa/recovery-codes/regenerate", s.auth(s.handleMFARegenerateRecovery))
 	s.mux.HandleFunc("GET /api/v1/settings", s.auth(s.handleSettingsList))
 	s.mux.HandleFunc("GET /api/v1/settings/{section}", s.auth(s.handleSettingsGet))
 	s.mux.HandleFunc("PUT /api/v1/settings/{section}", s.auth(s.handleSettingsPut))

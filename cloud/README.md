@@ -63,6 +63,14 @@ Documentation complète : [`docs/minicloud/`](../docs/minicloud/README.md)
   plan logique, chips dans les cartes de la vue cloud, détail dans
   l’inspecteur et compteurs dans le résumé ; une ressource publique avec
   `host`/`port` expose les deux jambes (publique TLS et privée interne).
+- **MFA TOTP et sessions durcies** : enrôlement TOTP par utilisateur local
+  (`/api/v1/me/mfa`), secret TOTP chiffré séparément du hash de mot de passe,
+  codes de récupération à usage unique hachés et sans expiration, vérification
+  anti-rejeu par pas de temps, défi MFA en deux étapes sur MiniCloud Identity,
+  rotation de `security_stamp` à la réinitialisation du mot de passe / MFA /
+  désactivation pour invalider les sessions web, réinitialisation MFA par un
+  administrateur (`directory/users/{uid}/mfa/reset`) et CLI
+  `minicloud identity mfa status|setup|confirm|disable|recovery|reset`.
 - **Groupes et rôles de première classe** : groupes persistés (`POST/GET/DELETE
   /tenants/{tenant}/groups`, membres), rôles personnalisés (`POST/GET/DELETE
   /api/v1/roles` avec permissions validées), héritage par appartenance de groupe

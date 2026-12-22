@@ -148,7 +148,7 @@ func (s *Server) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "accès refusé", http.StatusForbidden)
 			return
 		}
-		principal = auth.Principal{UID: p.UID, TenantUID: p.TenantUID, Kind: p.Kind, Subject: p.Subject, Email: p.Email, Name: p.Name, Groups: p.Groups}
+		principal = auth.Principal{UID: p.UID, TenantUID: p.TenantUID, Kind: p.Kind, Subject: p.Subject, Email: p.Email, Name: p.Name, Groups: p.Groups, SecurityStamp: p.SecurityStamp}
 	}
 	raw, sess, err := s.webSessions.Create(principal)
 	if err != nil {

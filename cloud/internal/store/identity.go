@@ -16,7 +16,7 @@ func scanPrincipal(row rowScanner) (domain.Principal, error) {
 	var p domain.Principal
 	var groups, created, updated string
 	var disabled int
-	if err := row.Scan(&p.UID, &p.Kind, &p.TenantUID, &p.Subject, &p.Email, &p.Name, &groups, &p.SecretHash, &disabled, &created, &updated); err != nil {
+	if err := row.Scan(&p.UID, &p.Kind, &p.TenantUID, &p.Subject, &p.Email, &p.Name, &groups, &p.SecretHash, &p.SecurityStamp, &disabled, &created, &updated); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return domain.Principal{}, ErrNotFound
 		}
@@ -29,7 +29,7 @@ func scanPrincipal(row rowScanner) (domain.Principal, error) {
 	return p, nil
 }
 
-const principalCols = `uid,kind,tenant_uid,subject,email,name,groups,secret_hash,disabled,created_at,updated_at`
+const principalCols = `uid,kind,tenant_uid,subject,email,name,groups,secret_hash,security_stamp,disabled,created_at,updated_at`
 
 func (s *Store) UpsertUserBySubject(ctx context.Context, tenantUID, subject, email, name string, groups []string) (domain.Principal, error) {
 	existing, err := s.GetPrincipalBySubject(ctx, tenantUID, subject)
@@ -567,7 +567,7 @@ func (s *Store) RemoveGroupMember(ctx context.Context, groupUID, principalUID st
 }
 
 func (s *Store) ListGroupMembers(ctx context.Context, groupUID string) ([]domain.Principal, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT p.uid,p.kind,p.tenant_uid,p.subject,p.email,p.name,p.groups,p.secret_hash,p.disabled,p.created_at,p.updated_at FROM principals p JOIN group_members m ON m.principal_uid=p.uid WHERE m.group_uid=? ORDER BY p.name`, groupUID)
+	rows, err := s.db.QueryContext(ctx, `SELECT p.uid,p.kind,p.tenant_uid,p.subject,p.email,p.name,p.groups,p.secret_hash,p.security_stamp,p.disabled,p.created_at,p.updated_at FROM principals p JOIN group_members m ON m.principal_uid=p.uid WHERE m.group_uid=? ORDER BY p.name`, groupUID)
 	if err != nil {
 		return nil, err
 	}
@@ -584,7 +584,7 @@ func (s *Store) ListGroupMembers(ctx context.Context, groupUID string) ([]domain
 }
 
 func (s *Store) ListGroupsForPrincipal(ctx context.Context, principalUID string) ([]domain.Principal, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT p.uid,p.kind,p.tenant_uid,p.subject,p.email,p.name,p.groups,p.secret_hash,p.disabled,p.created_at,p.updated_at FROM principals p JOIN group_members m ON m.group_uid=p.uid WHERE m.principal_uid=? ORDER BY p.name`, principalUID)
+	rows, err := s.db.QueryContext(ctx, `SELECT p.uid,p.kind,p.tenant_uid,p.subject,p.email,p.name,p.groups,p.secret_hash,p.security_stamp,p.disabled,p.created_at,p.updated_at FROM principals p JOIN group_members m ON m.group_uid=p.uid WHERE m.principal_uid=? ORDER BY p.name`, principalUID)
 	if err != nil {
 		return nil, err
 	}

@@ -593,7 +593,7 @@ func runRoleAssignment(ctx context.Context, client *APIClient, env *Env, globals
 
 func runIdentity(ctx context.Context, env *Env, globals Globals, rest []string) int {
 	if len(rest) < 2 {
-		fmt.Fprintln(env.Stderr, "usage: identity user|group|application|principal|service-principal|managed-identity|role|role-assignment ...")
+		fmt.Fprintln(env.Stderr, "usage: identity user|group|mfa|application|principal|service-principal|managed-identity|role|role-assignment ...")
 		return 2
 	}
 	client, err := newCoreClient(env, globals)
@@ -631,6 +631,8 @@ func runIdentity(ctx context.Context, env *Env, globals Globals, rest []string) 
 			rows = append(rows, []string{strField(item, "uid"), strField(item, "kind"), strField(item, "name"), strField(item, "email")})
 		}
 		runErr = writeCommandOutput(env, globals, out, &Table{Columns: []string{"UID", "KIND", "NAME", "EMAIL"}, Rows: rows})
+	case "mfa":
+		runErr = runIdentityMFA(ctx, client, env, globals, rest[2:])
 	case "managed-identity":
 		if len(rest) < 3 || rest[2] != "list" {
 			runErr = errors.New("usage: identity managed-identity list")

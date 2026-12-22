@@ -147,17 +147,18 @@ type RoleAssignment struct {
 }
 
 type Principal struct {
-	UID        string    `json:"uid"`
-	Kind       string    `json:"kind"` // user | group | service_principal
-	TenantUID  string    `json:"tenantUid"`
-	Subject    string    `json:"subject,omitempty"`
-	Email      string    `json:"email,omitempty"`
-	Name       string    `json:"name,omitempty"`
-	Groups     []string  `json:"groups,omitempty"`
-	SecretHash string    `json:"-"`
-	Disabled   bool      `json:"disabled,omitempty"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	UID           string    `json:"uid"`
+	Kind          string    `json:"kind"` // user | group | service_principal
+	TenantUID     string    `json:"tenantUid"`
+	Subject       string    `json:"subject,omitempty"`
+	Email         string    `json:"email,omitempty"`
+	Name          string    `json:"name,omitempty"`
+	Groups        []string  `json:"groups,omitempty"`
+	SecretHash    string    `json:"-"`
+	SecurityStamp string    `json:"-"`
+	Disabled      bool      `json:"disabled,omitempty"`
+	CreatedAt     time.Time `json:"createdAt"`
+	UpdatedAt     time.Time `json:"updatedAt"`
 }
 
 type ManagedIdentity struct {
@@ -248,4 +249,15 @@ type Secret struct {
 	Ciphertext []byte    `json:"-"`
 	Nonce      []byte    `json:"-"`
 	CreatedAt  time.Time `json:"createdAt"`
+}
+
+type PrincipalMFA struct {
+	PrincipalUID           string    `json:"principalUid"`
+	TotpRef                string    `json:"-"`
+	Confirmed              bool      `json:"confirmed"`
+	RecoveryHashes         []string  `json:"-"`
+	RecoveryCodesRemaining int       `json:"recoveryCodesRemaining"`
+	LastUsedStep           int64     `json:"-"`
+	CreatedAt              time.Time `json:"createdAt"`
+	UpdatedAt              time.Time `json:"updatedAt"`
 }

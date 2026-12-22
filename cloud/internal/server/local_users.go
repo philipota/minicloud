@@ -13,17 +13,20 @@ import (
 )
 
 type localUserView struct {
-	UID         string   `json:"uid"`
-	TenantUID   string   `json:"tenantUid"`
-	Kind        string   `json:"kind"`
-	Subject     string   `json:"subject"`
-	Name        string   `json:"name"`
-	Email       string   `json:"email"`
-	AuthSource  string   `json:"authSource"`
-	Groups      []string `json:"groups"`
-	LocalGroups []string `json:"localGroups"`
-	Disabled    bool     `json:"disabled"`
-	HasPassword bool     `json:"hasPassword"`
+	UID                    string   `json:"uid"`
+	TenantUID              string   `json:"tenantUid"`
+	Kind                   string   `json:"kind"`
+	Subject                string   `json:"subject"`
+	Name                   string   `json:"name"`
+	Email                  string   `json:"email"`
+	AuthSource             string   `json:"authSource"`
+	Groups                 []string `json:"groups"`
+	LocalGroups            []string `json:"localGroups"`
+	Disabled               bool     `json:"disabled"`
+	HasPassword            bool     `json:"hasPassword"`
+	MFAEnabled             bool     `json:"mfaEnabled"`
+	MFAPending             bool     `json:"mfaPending"`
+	RecoveryCodesRemaining int      `json:"recoveryCodesRemaining"`
 }
 
 func (s *Server) localUserView(ctx context.Context, p domain.Principal) localUserView {
@@ -41,10 +44,16 @@ func (s *Server) localUserView(ctx context.Context, p domain.Principal) localUse
 	if p.SecretHash != "" {
 		authSource = "local"
 	}
-	return localUserView{
+	view := localUserView{
 		UID: p.UID, TenantUID: p.TenantUID, Kind: p.Kind, Subject: p.Subject, Name: p.Name, Email: p.Email,
 		AuthSource: authSource, Groups: groups, LocalGroups: localGroups, Disabled: p.Disabled, HasPassword: p.SecretHash != "",
 	}
+	if rec, err := s.deps.Store.GetPrincipalMFA(ctx, p.UID); err == nil {
+		view.MFAEnabled = rec.Confirmed
+		view.MFAPending = rec.TotpRef != "" && !rec.Confirmed
+		view.RecoveryCodesRemaining = rec.RecoveryCodesRemaining
+	}
+	return view
 }
 
 func (s *Server) ensureLocalGroup(ctx context.Context, tenantUID, name string) (domain.Principal, bool, error) {
@@ -230,6 +239,9 @@ func (s *Server) handleDirectoryUserUpdate(w http.ResponseWriter, r *http.Reques
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
+	if req.Disabled != nil && disabled != user.Disabled {
+		_, _ = s.deps.Store.RotateSecurityStamp(r.Context(), user.UID)
+	}
 	updated, _ := s.deps.Store.GetPrincipal(r.Context(), user.UID)
 	s.record(r, p, ten.UID, "", "directory.users.update", user.UID, "user", "Succeeded", map[string]any{"name": updated.Name, "email": updated.Email, "disabled": updated.Disabled})
 	writeJSON(w, 200, s.localUserView(r.Context(), updated))
@@ -259,6 +271,9 @@ func (s *Server) handleDirectoryUserDelete(w http.ResponseWriter, r *http.Reques
 			writeErr(w, 500, "internal_error", err.Error(), nil)
 			return
 		}
+	}
+	if rec, mfaErr := s.deps.Store.GetPrincipalMFA(r.Context(), user.UID); mfaErr == nil && rec.TotpRef != "" && s.deps.Secrets != nil {
+		_ = s.deps.Secrets.Delete(r.Context(), ten.UID, rec.TotpRef)
 	}
 	if err := s.deps.Store.DeletePrincipal(r.Context(), user.UID); err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
@@ -299,6 +314,7 @@ func (s *Server) handleDirectoryUserPassword(w http.ResponseWriter, r *http.Requ
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
+	_, _ = s.deps.Store.RotateSecurityStamp(r.Context(), user.UID)
 	s.record(r, p, ten.UID, "", "directory.users.password", user.UID, "user", "Succeeded", nil)
 	writeJSON(w, 200, map[string]any{"uid": user.UID, "updated": true})
 }

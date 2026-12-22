@@ -10,10 +10,11 @@ import (
 )
 
 type WebSession struct {
-	Principal Principal
-	CSRFToken string
-	ExpiresAt time.Time
-	LastSeen  time.Time
+	Principal     Principal
+	SecurityStamp string
+	CSRFToken     string
+	ExpiresAt     time.Time
+	LastSeen      time.Time
 }
 
 type SessionStore struct {
@@ -52,7 +53,7 @@ func (s *SessionStore) Create(p Principal) (string, *WebSession, error) {
 		return "", nil, err
 	}
 	now := time.Now().UTC()
-	sess := &WebSession{Principal: p, CSRFToken: csrf, ExpiresAt: now.Add(s.ttl), LastSeen: now}
+	sess := &WebSession{Principal: p, SecurityStamp: p.SecurityStamp, CSRFToken: csrf, ExpiresAt: now.Add(s.ttl), LastSeen: now}
 	s.mu.Lock()
 	for k, v := range s.sessions {
 		if now.After(v.ExpiresAt) || now.Sub(v.LastSeen) > 2*time.Hour {

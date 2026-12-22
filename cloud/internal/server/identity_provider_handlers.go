@@ -10,6 +10,7 @@ import (
 
 	"github.com/philipota/arp-homelab/cloud/internal/auth"
 	"github.com/philipota/arp-homelab/cloud/internal/domain"
+	"github.com/philipota/arp-homelab/cloud/internal/store"
 )
 
 type builtinFlow struct {
@@ -18,6 +19,13 @@ type builtinFlow struct {
 	Nonce      string
 	Verifier   string
 	Expires    time.Time
+}
+
+type mfaFlow struct {
+	TenantUID    string
+	PrincipalUID string
+	Expires      time.Time
+	Attempts     int
 }
 
 func (s *Server) publicBaseURL(r *http.Request) string {
@@ -154,11 +162,11 @@ func (s *Server) identitySessionFromRequest(r *http.Request) (*auth.WebSession, 
 		if c, err := r.Cookie(name); err == nil {
 			if sess, ok := s.webSessions.Get(c.Value); ok {
 				principal, perr := s.deps.Store.GetPrincipal(r.Context(), sess.Principal.UID)
-				if perr != nil || principal.Disabled {
+				if perr != nil || principal.Disabled || sess.SecurityStamp != principal.SecurityStamp {
 					s.webSessions.Delete(c.Value)
 					return nil, false
 				}
-				sess.Principal = auth.Principal{UID: principal.UID, TenantUID: principal.TenantUID, Kind: principal.Kind, Subject: principal.Subject, Email: principal.Email, Name: principal.Name, Groups: principal.Groups}
+				sess.Principal = auth.Principal{UID: principal.UID, TenantUID: principal.TenantUID, Kind: principal.Kind, Subject: principal.Subject, Email: principal.Email, Name: principal.Name, Groups: principal.Groups, SecurityStamp: principal.SecurityStamp}
 				return sess, true
 			}
 		}
@@ -168,6 +176,8 @@ func (s *Server) identitySessionFromRequest(r *http.Request) (*auth.WebSession, 
 
 type identityLoginData struct {
 	TenantName, TenantUID, ClientID, RedirectURI, State, Nonce, Scope, CodeChallenge, Prompt, Error string
+	MFARequired                                                                                     bool
+	MFAChallenge                                                                                    string
 }
 
 var identityLoginTemplate = template.Must(template.New("mini-cloud-identity-login").Parse(`<!doctype html>
@@ -220,9 +230,16 @@ footer { color: #6f84a4; font-size: .72rem; text-align: center; }
     <input type="hidden" name="code_challenge_method" value="S256">
     <input type="hidden" name="prompt" value="{{.Prompt}}">
     <input type="hidden" name="response_type" value="code">
+    {{if .MFARequired}}
+    <input type="hidden" name="mfa_challenge" value="{{.MFAChallenge}}">
+    <p class="muted">Saisissez le code à 6 chiffres de votre application d'authentification ou un code de récupération.</p>
+    <div class="field"><label for="totp">Code d'authentification</label><input id="totp" name="totp" type="text" inputmode="numeric" autocomplete="one-time-code" required autofocus placeholder="123456"></div>
+    <button type="submit">Valider le code</button>
+    {{else}}
     <div class="field"><label for="identifier">Adresse e-mail ou identifiant</label><input id="identifier" name="identifier" type="text" autocomplete="username" required autofocus placeholder="alice@exemple.test"></div>
     <div class="field"><label for="password">Mot de passe</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
     <button type="submit">Se connecter</button>
+    {{end}}
   </form>
   <footer>MiniCloud Identity · service d'identité partagé de la plateforme MiniCloud</footer>
 </main>
@@ -450,6 +467,48 @@ func (s *Server) handleIdentityAuthorize(w http.ResponseWriter, r *http.Request)
 		renderIdentityLogin(w, 200, data)
 		return
 	}
+	if challenge := strings.TrimSpace(r.FormValue("mfa_challenge")); challenge != "" {
+		flow, ok := s.validateMFAChallenge(r, challenge)
+		if !ok || flow.TenantUID != ten.UID {
+			errorPage(401, "Défi MFA expiré, reconnectez-vous.")
+			return
+		}
+		code := strings.TrimSpace(r.FormValue("totp"))
+		verified := false
+		totpErr := errors.New("MFA indisponible")
+		if s.deps.MFA != nil {
+			verified, totpErr = s.deps.MFA.Verify(r.Context(), ten.UID, flow.PrincipalUID, code, time.Now().UTC())
+		}
+		if totpErr != nil || !verified {
+			attempts, locked := s.recordMFAFailure(challenge)
+			data.MFARequired = true
+			data.MFAChallenge = challenge
+			if locked || attempts >= 5 {
+				s.clearMFAChallenge(w, r, challenge)
+				errorPage(429, "Trop de tentatives MFA. Recommencez la connexion.")
+				return
+			}
+			errorPage(401, "Code MFA invalide.")
+			return
+		}
+		s.clearMFAChallenge(w, r, challenge)
+		user, err := s.deps.Store.GetPrincipal(r.Context(), flow.PrincipalUID)
+		if err != nil || user.Disabled || user.TenantUID != ten.UID {
+			errorPage(401, "Compte indisponible.")
+			return
+		}
+		principal := auth.Principal{UID: user.UID, TenantUID: user.TenantUID, Kind: user.Kind, Subject: user.Subject, Email: user.Email, Name: user.Name, Groups: user.Groups, SecurityStamp: user.SecurityStamp}
+		rawSession, _, err := s.webSessions.Create(principal)
+		if err != nil {
+			http.Error(w, "session impossible", http.StatusInternalServerError)
+			return
+		}
+		s.setWebCookie(w, r, "minicloud_identity_session", rawSession, "/", int((12 * time.Hour).Seconds()), http.SameSiteLaxMode)
+		s.setWebCookie(w, r, "minicloud_session", rawSession, "/", int((12 * time.Hour).Seconds()), http.SameSiteStrictMode)
+		s.record(r, principal, ten.UID, "", "identity.login", principal.UID, "user", "Succeeded", map[string]any{"clientId": client.ClientID, "provider": "minicloud-identity-mfa"})
+		issueOrConsent(principal)
+		return
+	}
 	if strings.TrimSpace(r.FormValue("consent_action")) != "" {
 		sess, ok := s.identitySessionFromRequest(r)
 		if !ok || sess.Principal.TenantUID != ten.UID || sess.Principal.Kind != "user" {
@@ -461,12 +520,39 @@ func (s *Server) handleIdentityAuthorize(w http.ResponseWriter, r *http.Request)
 	}
 	identifier := r.FormValue("identifier")
 	password := r.FormValue("password")
+	loginKey := s.loginAttemptKey(ten.UID, identifier)
+	if s.loginLocked(loginKey) {
+		errorPage(429, "Trop de tentatives de connexion. Réessayez plus tard.")
+		return
+	}
 	user, err := s.deps.Store.FindLocalUserByIdentifier(r.Context(), ten.UID, identifier)
 	if err != nil || user.SecretHash == "" || !auth.VerifySecret(user.SecretHash, password) {
+		s.recordLoginFailure(loginKey)
 		errorPage(401, "Identifiants invalides.")
 		return
 	}
-	principal := auth.Principal{UID: user.UID, TenantUID: user.TenantUID, Kind: user.Kind, Subject: user.Subject, Email: user.Email, Name: user.Name, Groups: user.Groups}
+	s.resetLoginAttempts(loginKey)
+	rec, mfaErr := s.deps.Store.GetPrincipalMFA(r.Context(), user.UID)
+	if mfaErr != nil && !errors.Is(mfaErr, store.ErrNotFound) {
+		errorPage(500, "État MFA indisponible.")
+		return
+	}
+	if mfaErr == nil && rec.Confirmed {
+		if s.deps.MFA == nil {
+			errorPage(503, "MFA indisponible.")
+			return
+		}
+		challenge, cErr := s.createMFAChallenge(w, r, ten.UID, user.UID)
+		if cErr != nil {
+			http.Error(w, "défi MFA impossible", http.StatusInternalServerError)
+			return
+		}
+		data.MFARequired = true
+		data.MFAChallenge = challenge
+		renderIdentityLogin(w, 200, data)
+		return
+	}
+	principal := auth.Principal{UID: user.UID, TenantUID: user.TenantUID, Kind: user.Kind, Subject: user.Subject, Email: user.Email, Name: user.Name, Groups: user.Groups, SecurityStamp: user.SecurityStamp}
 	rawSession, _, err := s.webSessions.Create(principal)
 	if err != nil {
 		http.Error(w, "session impossible", http.StatusInternalServerError)
@@ -607,7 +693,7 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			"refresh_token": rawNew, "scope": strings.Join(rt.Scopes, " "),
 		}
 		if containsScope(rt.Scopes, "openid") {
-			p := auth.Principal{UID: principal.UID, TenantUID: principal.TenantUID, Kind: principal.Kind, Subject: principal.Subject, Email: principal.Email, Name: principal.Name, Groups: principal.Groups}
+			p := auth.Principal{UID: principal.UID, TenantUID: principal.TenantUID, Kind: principal.Kind, Subject: principal.Subject, Email: principal.Email, Name: principal.Name, Groups: principal.Groups, SecurityStamp: principal.SecurityStamp}
 			if groups, gerr := s.deps.Store.EffectiveGroups(r.Context(), ten.UID, principal.UID); gerr == nil {
 				p.Groups = groups
 			}

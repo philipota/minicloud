@@ -37,6 +37,10 @@
     if (!selectedUser) return;
     actions.confirmDeleteUser(selectedUser, () => { selectedUser = null; });
   }
+  function resetMFA() {
+    if (!selectedUser) return;
+    actions.confirmResetUserMFA(selectedUser, () => { selectedUser = app.localUsers.find((u: any) => u.uid === selectedUser.uid) || selectedUser; });
+  }
 </script>
 
 <ScreenHeader eyebrow="Identité & accès" title="Utilisateurs" description="Comptes locaux et fédérés de MiniCloud Identity." actionLabel={canManage ? "Créer un utilisateur" : ""} onaction={canManage ? () => (createOpen = true) : undefined} />
@@ -52,7 +56,7 @@
           <tr>
             <td><strong>{user.name}</strong><div class="small muted">{user.email}</div></td>
             <td class="small">{(user.groups || []).join(", ") || "—"}</td>
-            <td><span class="tag">{user.authSource === "local" ? "Local" : "Fédéré"}</span>{#if user.disabled}<span class="tag danger">Désactivé</span>{/if}</td>
+            <td><span class="tag">{user.authSource === "local" ? "Local" : "Fédéré"}</span>{#if user.mfaEnabled}<span class="tag">MFA</span>{:else if user.mfaPending}<span class="tag">MFA en attente</span>{/if}{#if user.disabled}<span class="tag danger">Désactivé</span>{/if}</td>
             <td style="text-align:right"><button class="btn btn-sm" onclick={() => openUser(user)}>Gérer</button></td>
           </tr>
         {/each}
@@ -80,6 +84,9 @@
     <h3>Groupes</h3>
     <p class="small">{(selectedUser.groups || []).join(", ") || "Aucun groupe"} {#if selectedUser.localGroups?.length}<span class="muted">(locaux : {selectedUser.localGroups.join(", ")})</span>{/if}</p>
     {#if canManage}
+      {#if selectedUser.mfaEnabled || selectedUser.mfaPending}<h3>Authentification multifacteur</h3>
+      <p class="small">MFA active · {selectedUser.recoveryCodesRemaining || 0} code(s) de récupération restant(s).</p>
+      <div class="row"><button class="btn btn-danger" onclick={resetMFA}>Réinitialiser la MFA</button></div>{/if}
       <h3>Réinitialiser le mot de passe</h3>
       <div class="field"><label for="reset-user-password">Nouveau mot de passe</label><input id="reset-user-password" class="input" type="password" bind:value={resetPassword} autocomplete="new-password" /></div>
       <div class="row"><button class="btn" onclick={savePassword} disabled={app.busy || resetPassword.length < 8}>Mettre à jour le mot de passe</button></div>

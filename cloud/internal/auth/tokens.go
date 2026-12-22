@@ -16,15 +16,16 @@ import (
 )
 
 type Principal struct {
-	UID       string   `json:"uid"`
-	TenantUID string   `json:"tenantUid"`
-	Kind      string   `json:"kind"`
-	Subject   string   `json:"subject,omitempty"`
-	Email     string   `json:"email,omitempty"`
-	Name      string   `json:"name,omitempty"`
-	Groups    []string `json:"groups,omitempty"`
-	ClientID  string   `json:"clientId,omitempty"`
-	Scopes    []string `json:"scopes,omitempty"`
+	UID           string   `json:"uid"`
+	TenantUID     string   `json:"tenantUid"`
+	Kind          string   `json:"kind"`
+	Subject       string   `json:"subject,omitempty"`
+	Email         string   `json:"email,omitempty"`
+	Name          string   `json:"name,omitempty"`
+	Groups        []string `json:"groups,omitempty"`
+	SecurityStamp string   `json:"-"`
+	ClientID      string   `json:"clientId,omitempty"`
+	Scopes        []string `json:"scopes,omitempty"`
 }
 
 type Authenticator interface {
@@ -83,7 +84,7 @@ func (s *TokenService) Authenticate(ctx context.Context, raw string) (Principal,
 }
 
 func principalFromToken(tok domain.Token, p domain.Principal) Principal {
-	return Principal{UID: p.UID, TenantUID: p.TenantUID, Kind: p.Kind, Subject: p.Subject, Email: p.Email, Name: p.Name, Groups: p.Groups, ClientID: tok.ClientID, Scopes: tok.Scopes}
+	return Principal{UID: p.UID, TenantUID: p.TenantUID, Kind: p.Kind, Subject: p.Subject, Email: p.Email, Name: p.Name, Groups: p.Groups, SecurityStamp: p.SecurityStamp, ClientID: tok.ClientID, Scopes: tok.Scopes}
 }
 
 func (s *TokenService) Inspect(ctx context.Context, raw string) (domain.Token, domain.Principal, bool) {
