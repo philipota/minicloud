@@ -46,8 +46,8 @@ func platformServices() []platformServiceInfo {
 			ID: "vault-pool", Name: "MiniCloud KeyVault & Coffre", Category: "Sécurité",
 			Description: "Pool natif de secrets chiffrés AES-GCM et coffre de secret sets utilisateur avec AAD contextuelle, rotation de clé et historique.",
 			Scope:       "platform", Shared: true, AlwaysOn: true,
-			Capabilities: []string{"secrets", "secret-sets", "versions", "rotation", "aes-gcm", "hkdf-sha3", "aad", "audit"},
-			Endpoints:    []string{"minicloud://vault", "/api/v1/tenants/{tenant}/vault/sets"},
+			Capabilities: []string{"secrets", "secret-sets", "versions", "rotation", "aes-gcm", "chacha20-poly1305", "hkdf-sha3", "hkdf-sha256", "aad", "transit-encryption", "derived-keys", "convergent-encryption", "audit"},
+			Endpoints:    []string{"minicloud://vault", "/api/v1/tenants/{tenant}/vault/sets", "/api/v1/tenants/{tenant}/transit/keys", "/api/v1/tenants/{tenant}/transit/encrypt", "/api/v1/tenants/{tenant}/transit/decrypt"},
 		},
 		{
 			ID: "dns-pool", Name: "MiniCloud DNS partagé", Category: "Réseau & edge",

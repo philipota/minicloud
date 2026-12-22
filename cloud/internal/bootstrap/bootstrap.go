@@ -25,6 +25,7 @@ import (
 	"github.com/philipota/arp-homelab/cloud/internal/server"
 	"github.com/philipota/arp-homelab/cloud/internal/settings"
 	"github.com/philipota/arp-homelab/cloud/internal/store"
+	"github.com/philipota/arp-homelab/cloud/internal/transit"
 	"github.com/philipota/arp-homelab/cloud/internal/vault"
 )
 
@@ -164,6 +165,11 @@ func OpenServer(ctx context.Context, stateDir string) (*server.Server, error) {
 		_ = st.Close()
 		return nil, err
 	}
+	transitSvc, err := transit.NewService(st, key)
+	if err != nil {
+		_ = st.Close()
+		return nil, err
+	}
 	mfaSvc := mfa.NewService(st, secSvc)
 	setSvc := settings.NewService(st, secSvc)
 	al := audit.NewLogger(st)
@@ -182,7 +188,7 @@ func OpenServer(ctx context.Context, stateDir string) (*server.Server, error) {
 		return nil, fmt.Errorf("providers: %w", err)
 	}
 	tokSvc := auth.NewTokenService(st)
-	return server.New(server.Config{ListenAddr: cfg.ListenAddr, StateDir: stateDir, PublicURL: cfg.PublicURL, CAFile: os.Getenv("MINICLOUD_CA_FILE")}, server.Deps{Store: st, Settings: setSvc, Secrets: secSvc, Vault: vaultSvc, MFA: mfaSvc, Audit: al, Auth: &auth.Chain{Tokens: tokSvc}, Tokens: tokSvc, Catalog: cat, Quota: q, Ops: ops, Resources: rsvc, SetupToken: strings.TrimSpace(string(tokenRaw))})
+	return server.New(server.Config{ListenAddr: cfg.ListenAddr, StateDir: stateDir, PublicURL: cfg.PublicURL, CAFile: os.Getenv("MINICLOUD_CA_FILE")}, server.Deps{Store: st, Settings: setSvc, Secrets: secSvc, Vault: vaultSvc, Transit: transitSvc, MFA: mfaSvc, Audit: al, Auth: &auth.Chain{Tokens: tokSvc}, Tokens: tokSvc, Catalog: cat, Quota: q, Ops: ops, Resources: rsvc, SetupToken: strings.TrimSpace(string(tokenRaw))})
 }
 
 // OpenController builds the background auto-administration engine over the

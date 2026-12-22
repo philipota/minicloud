@@ -23,6 +23,10 @@ const (
 	ActionVaultRead               Action = "vault/read"
 	ActionVaultWrite              Action = "vault/write"
 	ActionVaultReveal             Action = "vault/reveal"
+	ActionTransitRead             Action = "transit/read"
+	ActionTransitWrite            Action = "transit/write"
+	ActionTransitEncrypt          Action = "transit/encrypt"
+	ActionTransitDecrypt          Action = "transit/decrypt"
 )
 
 var AllActions = []Action{
@@ -30,13 +34,14 @@ var AllActions = []Action{
 	ActionSecretsReveal, ActionLocksManage, ActionRBACManage, ActionAuditRead, ActionProjectsManage,
 	ActionServicePrincipalsManage, ActionQuotasRead, ActionSettingsRead, ActionSettingsManage,
 	ActionProvidersManage, ActionBackupsManage, ActionVaultRead, ActionVaultWrite, ActionVaultReveal,
+	ActionTransitRead, ActionTransitWrite, ActionTransitEncrypt, ActionTransitDecrypt,
 }
 
 var BuiltInRoles = map[string][]Action{
 	"owner":       AllActions,
-	"contributor": {ActionResourcesRead, ActionResourcesWrite, ActionResourcesDelete, ActionResourcesAction, ActionSecretsReveal, ActionLocksManage, ActionAuditRead, ActionQuotasRead, ActionSettingsRead, ActionVaultRead, ActionVaultWrite, ActionVaultReveal},
-	"operator":    {ActionResourcesRead, ActionResourcesAction, ActionQuotasRead, ActionSettingsRead, ActionBackupsManage, ActionVaultRead},
-	"reader":      {ActionResourcesRead, ActionQuotasRead, ActionSettingsRead, ActionAuditRead, ActionVaultRead},
+	"contributor": {ActionResourcesRead, ActionResourcesWrite, ActionResourcesDelete, ActionResourcesAction, ActionSecretsReveal, ActionLocksManage, ActionAuditRead, ActionQuotasRead, ActionSettingsRead, ActionVaultRead, ActionVaultWrite, ActionVaultReveal, ActionTransitRead, ActionTransitWrite, ActionTransitEncrypt, ActionTransitDecrypt},
+	"operator":    {ActionResourcesRead, ActionResourcesAction, ActionQuotasRead, ActionSettingsRead, ActionBackupsManage, ActionVaultRead, ActionTransitRead},
+	"reader":      {ActionResourcesRead, ActionQuotasRead, ActionSettingsRead, ActionAuditRead, ActionVaultRead, ActionTransitRead},
 }
 
 type Scope struct {

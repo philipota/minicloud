@@ -143,6 +143,10 @@ Le provider gère les cycles de vie :
   chiffrées AES-256-GCM avec AAD liée au tenant, au coffre et à la version de
   clé. La rotation de clé (`minicloud vault rotate`) rechiffre le coffre tout en
   conservant l'historique.
+- **Transit chiffré** : `minicloud transit keys create|list|get|rotate|delete`
+  et `encrypt|decrypt|rewrap` pour des clés applicatives versionnées
+  (AES-GCM/ChaCha20, clés dérivées par contexte, convergent, rotation et
+  rewrap) avec RBAC et audit dédiés.
 - **DNS/ingress** : les hôtes publics passent par l'ingress MiniCloud. En
   environnement local, configurez le DNS client ou `/etc/hosts` vers l'adresse
   de l'ingress, ou activez `--dns-listen`/`--public-ip` et pointez le
@@ -158,6 +162,10 @@ Le provider gère les cycles de vie :
 - `/opt/minicloud/current/bin/minicloud system update` prend un snapshot SQLite avant toute mise à jour et
   revient automatiquement en arrière si le healthcheck échoue.
 - `sudo /opt/minicloud/current/bin/minicloud system rollback --restore-state --yes` restaure binaire et état.
+- `minicloud storage` fournit un volume virtuel chiffré pour les fichiers de
+  configuration/données sensibles ; `minicloud config encrypt|decrypt|rotate`
+  chiffre les champs des configurations versionnées (voir
+  [Administration](administration.md#stockage-virtuel-chiffré)).
 
 ## 6. Mise à jour, adoption et migration
 

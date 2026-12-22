@@ -180,6 +180,24 @@ Documentation complète : [`docs/minicloud/`](../docs/minicloud/README.md)
   chiffré des versions, audit sans valeurs et permissions RBAC dédiées
   (`vault/read`, `vault/write`, `vault/reveal`). CLI :
   `minicloud vault list|create|show|update|reveal|rotate|history|delete`.
+- **Stockage virtuel chiffré** (`minicloud storage`) : volumes virtuels Go purs
+  avec chemins virtuels POSIX, chunks AES-256-GCM dérivés HKDF-SHA3-256,
+  identifiants de chunks HMAC, index chiffré, déduplication, synchronisation
+  de répertoire (`sync --delete`), export, `check`, `gc` et rotation de mot de
+  passe. Aucun secret stocké n'a de date d'expiration.
+- **Chiffrement de configuration** (`minicloud config encrypt|decrypt|rotate`) :
+  chiffrement par champs JSON, valeurs dotenv et scalaires YAML avec marqueurs
+  `ENC[MC1,...]`, clé de données 256 bits chiffrée age scrypt, AAD liée au
+  chemin de chaque champ et rotation de mot de passe.
+- **Transit chiffré natif** (`/api/v1/tenants/{tenant}/transit/...`, inspiré
+  des algorithmes OpenBao) : clés nommées versionnées (`aes128-gcm96`,
+  `aes256-gcm96`, `chacha20-poly1305`) stockées chiffrées sous la clé maître,
+  ciphertext préfixé `mc:v<version>:`, AAD liée à la clé/version, clés dérivées
+  HKDF-SHA256 par contexte, chiffrement convergent à nonce HMAC-SHA256,
+  rotation de version, `minEncryptionVersion`, `rewrap`, RBAC dédié
+  (`transit/read|write|encrypt|decrypt`) et audit sans charge utile. CLI :
+  `minicloud transit keys create|list|get|rotate|delete` et
+  `minicloud transit encrypt|decrypt|rewrap`.
 - **CLI unifié `minicloud`** : binaire canonique Go (`go build ./cmd/minicloud`)
   pour l'API cloud et les opérations locales. `minicloud login --server URL
   --tenant NAME` ouvre un flux OIDC PKCE (client public intégré
@@ -296,6 +314,26 @@ minicloud system backup-repo list --repo /tmp/backup-repo --passphrase-file /tmp
 minicloud system backup-repo check --repo /tmp/backup-repo --passphrase-file /tmp/backup.pass
 minicloud system backup-repo restore --repo /tmp/backup-repo --snapshot latest --state-dir /tmp/restored --passphrase-file /tmp/backup.pass
 minicloud system backup-repo prune --repo /tmp/backup-repo --passphrase-file /tmp/backup.pass --keep-last 7 --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --dry-run
+
+# Stockage virtuel chiffré
+minicloud storage init --volume /tmp/virtual-volume --passphrase-file /tmp/backup.pass
+minicloud storage sync --volume /tmp/virtual-volume --source ./config --path /etc --passphrase-file /tmp/backup.pass
+minicloud storage list --volume /tmp/virtual-volume --passphrase-file /tmp/backup.pass --json
+minicloud storage export --volume /tmp/virtual-volume --path /etc --output /tmp/export --passphrase-file /tmp/backup.pass
+minicloud storage check --volume /tmp/virtual-volume --passphrase-file /tmp/backup.pass
+
+# Transit chiffré (clés versionnées, chiffrement/déchiffrement applicatif)
+minicloud transit keys create orders --derived
+minicloud transit keys list --output table
+minicloud transit encrypt orders --plaintext-file /tmp/secret.bin --context tenant-a --associated-data orders
+minicloud transit decrypt orders --ciphertext 'mc:v1:...' --context tenant-a --associated-data orders --raw
+minicloud transit keys rotate orders --version 1
+minicloud transit rewrap orders --ciphertext 'mc:v1:...' --context tenant-a --associated-data orders
+
+# Chiffrement de configuration par champs
+minicloud config encrypt --file config.json --output config.enc.json --passphrase-file /tmp/backup.pass
+minicloud config decrypt --file config.enc.json --output config.dec.json --passphrase-file /tmp/backup.pass
+minicloud config rotate --file config.enc.json --output config.rot.json --passphrase-file /tmp/backup.pass --new-passphrase-file /tmp/new.pass
 ```
 
 Le bootstrap affiche un `setupToken` à échanger une seule fois via

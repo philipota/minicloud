@@ -378,6 +378,58 @@ minicloud vault delete <uid> --version 3 --yes
 
 Le portail expose le même coffre dans l'espace **Coffre** (`/vault`).
 
+### Transit chiffré natif (inspiré d'OpenBao)
+
+Le moteur Transit fournit des clés de chiffrement nommées et versionnées pour
+les applications, sans exposer les clés à leur code :
+
+```bash
+minicloud transit keys create orders --type aes256-gcm96 --derived
+# Chiffrement convergent déterministe (même contexte + clair + AAD = même ciphertext)
+minicloud transit keys create dedup --derived --convergent
+minicloud transit keys list --output table
+minicloud transit keys get orders
+
+minicloud transit encrypt orders --plaintext-file /run/secrets/payload.bin \
+  --context tenant-a --associated-data orders-v1
+minicloud transit decrypt orders --ciphertext 'mc:v1:...' \
+  --context tenant-a --associated-data orders-v1 --raw > /run/secrets/payload.out
+
+# Rotation : les anciens ciphertexts restent déchiffrables
+minicloud transit keys rotate orders --version 1
+# Forcer le chiffrement à partir de la version 2 (les versions 1 restent lisibles)
+minicloud transit keys rotate orders --min-encryption-version 2
+minicloud transit rewrap orders --ciphertext 'mc:v1:...' --context tenant-a --associated-data orders-v1
+minicloud transit keys delete orders --yes
+```
+
+- Types : `aes256-gcm96` (défaut), `aes128-gcm96`, `chacha20-poly1305`.
+- La clé de chaque version est aléatoire sur 256 bits (ou 128 bits pour
+  AES-128) et stockée chiffrée AES-GCM sous la clé maître MiniCloud via
+  HKDF-SHA3-256, avec AAD liant tenant, UID, version, type et empreinte.
+- Le ciphertext est préfixé `mc:v<version>:` et base64 ; l'AAD AEAD lie le
+  tenant, l'identifiant/nom de clé, la version, le type, les options
+  derived/convergent et les `associatedData` fournis. Une altération du préfixe,
+  de la clé ou des données associées échoue à l'authentification.
+- Clé `derived` : la clé de chiffrement est dérivée par HKDF-SHA256 à partir de
+  la matière de version et du `context` fourni à chaque requête ; un contexte
+  différent donne un ciphertext illisible avec un autre contexte.
+- Clé `convergent` (nécessite `--derived`) : le nonce GCM est
+  `HMAC-SHA256(clé HMAC dérivée, plaintext)` tronqué à 12 octets, ce qui rend le
+  chiffrement déterministe pour un même contexte et un même clair. À réserver
+  aux usages de déduplication où les nonces uniques par contexte sont maîtrisés.
+- API REST : `GET/POST /api/v1/tenants/{tenant}/transit/keys`,
+  `GET/DELETE .../transit/keys/{name}`, `POST .../transit/keys/{name}/rotate`,
+  `POST .../transit/encrypt|decrypt|rewrap`. Les champs `plaintext`, `context`
+  et `associatedData` de l'API sont encodés en base64 standard.
+- RBAC : `transit/read` (lister/lire les métadonnées), `transit/write`
+  (créer/rotationner/supprimer), `transit/encrypt`, `transit/decrypt`
+  (déchiffrer/rewrap). `owner` et `contributor` ont les quatre ; `operator` et
+  `reader` ont `transit/read`. L'audit enregistre l'action, le nom et la
+  version, jamais le clair ni le ciphertext.
+- Aucune date d'expiration n'est associée aux clés, versions ou ciphertexts ;
+  les anciennes versions restent déchiffrables jusqu'à suppression de la clé.
+
 ## 6. Sauvegardes et restauration
 
 Sauvegarde chiffrée (age) de l'état complet ou sélective d'une ressource :
@@ -443,6 +495,75 @@ Le contrôleur de fond peut aussi réaliser des sauvegardes automatiques selon
 les réglages `autonomy` (`autoBackup`, `backupIntervalHours`, …). Les snapshots
 de mise à jour (`backups/pre-update-*.db`) sont distincts des archives age et
 du dépôt `backup-repo`.
+
+### Stockage virtuel chiffré
+
+Le CLI expose un volume de stockage virtuel local en Go pur, sans FUSE ni
+binaire externe :
+
+```bash
+sudo /opt/minicloud/current/bin/minicloud storage init \
+  --volume /var/lib/minicloud/virtual-volume --passphrase-file /run/secrets/minicloud-storage-pass
+
+# Importer un fichier ou synchroniser une arborescence
+sudo /opt/minicloud/current/bin/minicloud storage import \
+  --volume /var/lib/minicloud/virtual-volume --source ./secret.txt \
+  --path /docs/secret.txt --passphrase-file /run/secrets/minicloud-storage-pass
+sudo /opt/minicloud/current/bin/minicloud storage sync \
+  --volume /var/lib/minicloud/virtual-volume --source ./config \
+  --path /etc --passphrase-file /run/secrets/minicloud-storage-pass --delete
+
+sudo /opt/minicloud/current/bin/minicloud storage list \
+  --volume /var/lib/minicloud/virtual-volume --passphrase-file /run/secrets/minicloud-storage-pass --json
+sudo /opt/minicloud/current/bin/minicloud storage export \
+  --volume /var/lib/minicloud/virtual-volume --path /etc \
+  --output /tmp/export --passphrase-file /run/secrets/minicloud-storage-pass
+sudo /opt/minicloud/current/bin/minicloud storage check \
+  --volume /var/lib/minicloud/virtual-volume --passphrase-file /run/secrets/minicloud-storage-pass
+```
+
+- Structure : `volume.json` (format/version/taille de chunk), `key.age`
+  (clé maîtresse 256 bits chiffrée age scrypt), `chunks/<préfixe>/<id>` et
+  `index.enc` (index des chemins virtuels chiffré AES-GCM).
+- Les chunks sont adressés par HMAC-SHA-256 (clé dérivée HKDF-SHA3-256) pour
+  dédupliquer sans exposer le SHA-256 du contenu clair ; chaque chunk est
+  chiffré AES-256-GCM avec clé dérivée par `HKDF(master, "chunk/<id>")` et AAD
+  liée à l'identifiant.
+- `sync` compare les SHA-256 et ne réécrit pas les chunks inchangés ; `--delete`
+  retire les entrées absentes de la source. `remove --recursive --yes` supprime
+  des entrées, `gc --yes` supprime les chunks orphelins, `check` vérifie tous
+  les hash et signale les orphelins.
+- `rotate-passphrase` change le mot de passe du volume sans rechiffrer les
+  chunks ; l'ancien mot de passe est immédiatement refusé. Les métadonnées et
+  les clés n'ont pas de date d'expiration.
+
+### Chiffrement de configuration par champs
+
+Pour versionner des configurations sans exposer leurs valeurs, le CLI chiffre
+les champs en conservant les clés et la structure :
+
+```bash
+minicloud config encrypt --file config.json --output config.enc.json \
+  --passphrase-file /run/secrets/minicloud-config-pass
+minicloud config decrypt --file config.enc.json --output config.dec.json \
+  --passphrase-file /run/secrets/minicloud-config-pass
+minicloud config rotate --file config.enc.json --output config.rot.json \
+  --passphrase-file /run/secrets/minicloud-config-pass \
+  --new-passphrase-file /run/secrets/minicloud-config-pass-new
+```
+
+- Formats supportés : JSON (récursif, types conservés), dotenv
+  (`KEY=VALUE`, `export`, commentaires conservés) et YAML à scalaires simples
+  (paires `clé: valeur`, listes scalaires, commentaires conservés ; les blocs
+  `|`/`>` et collections inline sont refusés explicitement).
+- Chaque valeur est remplacée par `ENC[MC1,...]` ; l'en-tête
+  `_minicloud_config` (JSON) ou `# minicloud-config:` (dotenv/YAML) contient
+  une clé de données AES-256-GCM aléatoire chiffrée avec age scrypt à partir du
+  mot de passe. L'AAD lie chaque champ à son chemin/clé, donc déplacer une
+  valeur chiffrée d'un champ à un autre échoue.
+- `--in-place` remplace le fichier source après écriture atomique `0600` ;
+  sinon `--output` est requis. Aucune expiration n'est imposée à la clé de
+  données ou aux secrets chiffrés.
 
 ## 7. Diagnostic et exploitation
 

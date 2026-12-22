@@ -41,6 +41,9 @@ var cliUsage = `usage:
   minicloud system <install|update|rollback|status|provider|bootstrap|backup|backup-repo|restore> [options]
   minicloud release build --version VERSION --output DIR [--os linux] [--arch amd64]
   minicloud vault list|show|create|update|reveal|rotate|delete|history
+  minicloud transit keys create|list|get|rotate|delete | encrypt|decrypt|rewrap [options]
+  minicloud storage init|import|sync|list|stat|export|remove|check|gc|rotate-passphrase [options]
+  minicloud config encrypt|decrypt|rotate --file FILE ... [options]
   minicloud resource|resource-group|project|subscription|identity|platform|catalog|settings|audit|operations ...
 
 Run "minicloud system --help" for local infrastructure commands.`
@@ -124,6 +127,18 @@ func Run(args []string, env Env) int {
 	if env.Getenv == nil {
 		env.Getenv = func(string) string { return "" }
 	}
+	// Local infrastructure/storage/config commands own their flags (including
+	// --output), so dispatch them before global API flag extraction.
+	if len(args) > 0 {
+		switch args[0] {
+		case "system":
+			return RunSystem(args[1:], env)
+		case "storage":
+			return runStorage(context.Background(), &env, Globals{}, args[1:])
+		case "config":
+			return runConfigCrypto(&env, Globals{}, args[1:])
+		}
+	}
 	globals, rest, err := ExtractGlobals(args)
 	if err != nil {
 		fmt.Fprintln(env.Stderr, err)
@@ -162,6 +177,8 @@ func Run(args []string, env Env) int {
 		return runIdentity(context.Background(), &env, globals, rest)
 	case "vault":
 		return runVault(context.Background(), &env, globals, rest)
+	case "transit":
+		return runTransit(context.Background(), &env, globals, rest[1:])
 	default:
 		fmt.Fprintln(env.Stderr, cliUsage)
 		return 2

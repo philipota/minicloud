@@ -141,6 +141,17 @@ version optimiste (`--version` / `If-Match`) et historique chiffré des versions
 Les valeurs ne sont jamais renvoyées par `list`, `show`, `create`, `update` ni
 dans l'audit ; seul `reveal` les déchiffre.
 
+### Transit chiffré (`minicloud transit`)
+
+```bash
+minicloud transit keys create orders --derived
+minicloud transit keys list --output table
+minicloud transit encrypt orders --plaintext-file ./payload.bin --context ctx --associated-data aad
+minicloud transit decrypt orders --ciphertext 'mc:v1:...' --context ctx --associated-data aad --raw
+minicloud transit keys rotate orders --version 1
+minicloud transit rewrap orders --ciphertext 'mc:v1:...' --context ctx --associated-data aad
+```
+
 ### Identité et RBAC
 
 ```bash
@@ -287,6 +298,24 @@ Sauvegardes locales : en plus des archives age ponctuelles
 `minicloud system backup-repo init|snapshot|list|restore|check|prune` stocke
 les chunks dédupliqués, vérifiables et chiffrés (détails dans
 [Administration](administration.md#dépôt-de-sauvegardes-content-addressed-natif)).
+
+Stockage virtuel et configuration chiffrée :
+
+```bash
+minicloud storage init --volume /tmp/virtual-volume --passphrase-file /run/secrets/storage-pass
+minicloud storage sync --volume /tmp/virtual-volume --source ./config --path /etc --passphrase-file /run/secrets/storage-pass
+minicloud storage list --volume /tmp/virtual-volume --passphrase-file /run/secrets/storage-pass --json
+minicloud storage export --volume /tmp/virtual-volume --path /etc --output /tmp/export --passphrase-file /run/secrets/storage-pass
+
+minicloud config encrypt --file config.json --output config.enc.json --passphrase-file /run/secrets/config-pass
+minicloud config decrypt --file config.enc.json --output config.dec.json --passphrase-file /run/secrets/config-pass
+minicloud config rotate --file config.enc.json --output config.rot.json --passphrase-file /run/secrets/config-pass --new-passphrase-file /run/secrets/config-pass-new
+```
+
+Le chiffrement de configuration conserve les clés JSON/dotenv/YAML et remplace
+les valeurs par des marqueurs `ENC[MC1,...]` liés à leur chemin ; le stockage
+virtuel chiffre chunks et index et permet sync/export/check/gc/rotation de mot
+de passe (détails dans [Administration](administration.md#stockage-virtuel-chiffré)).
 
 Le secret KeyVault n'est jamais relu en clair par le provider : seule la valeur
 portée par le state Terraform est sensible. Protégez le state (backend

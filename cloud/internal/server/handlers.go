@@ -124,6 +124,10 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		"vaultRead":               s.allowed(p, rbac.ActionVaultRead, scope),
 		"vaultWrite":              s.allowed(p, rbac.ActionVaultWrite, scope),
 		"vaultReveal":             s.allowed(p, rbac.ActionVaultReveal, scope),
+		"transitRead":             s.allowed(p, rbac.ActionTransitRead, scope),
+		"transitWrite":            s.allowed(p, rbac.ActionTransitWrite, scope),
+		"transitEncrypt":          s.allowed(p, rbac.ActionTransitEncrypt, scope),
+		"transitDecrypt":          s.allowed(p, rbac.ActionTransitDecrypt, scope),
 	}
 	out := struct {
 		auth.Principal
