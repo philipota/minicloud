@@ -25,6 +25,13 @@ et bootstrap local.
   **OIDC navigateur** (`/auth/login`, `/auth/callback`, session HttpOnly,
   CSRF sur les mutations, `/auth/logout`). L'OIDC se configure via
   `PUT /api/v1/settings/identity` (`issuer`, `clientId`, `clientSecret`).
+  L'explorateur de ressources (`/resources`) liste les composants par type
+  (`/types/{provider}/{kind}`), ouvre une page dédiée par composant
+  (`/resources/{uid}`) avec onglets Vue d'ensemble, Sorties & secrets,
+  Configuration et Activité, et permet de rechercher par nom, UUID, type,
+  projet, groupe ou tag via `GET /api/v1/tenants/{tenant}/resources?q=...&type=...`
+  (détail `GET /api/v1/tenants/{tenant}/resources/{uid}` et activité
+  `.../resources/{uid}/activity`, filtrés par RBAC).
 - **Groupes et rôles de première classe** : groupes persistés (`POST/GET/DELETE
   /tenants/{tenant}/groups`, membres), rôles personnalisés (`POST/GET/DELETE
   /api/v1/roles` avec permissions validées), héritage par appartenance de groupe
@@ -75,8 +82,10 @@ et bootstrap local.
   renouvellement automatique, stockage persistant `certmagic/`, challenges
   HTTP-01/TLS-ALPN-01, ajout dynamique des hostnames publics via `ManageAsync`).
 - **Captures/E2E visuels** : captures du portail dans `docs/screenshots/minicloud-*.png`
-  (login, vue d'ensemble, ressources, marketplace, réglages, identité, activité,
-  mobile) ; parcours Playwright vérifié sans erreur console ni débordement.
+  (login, vue d'ensemble, explorateur, recherche UUID, type de composant, détail
+  composant, secrets, activité, projets, marketplace, réglages, identité,
+  activité, mobile) ; parcours Playwright vérifié sans erreur console ni
+  débordement, y compris deep links et navigation arrière.
 - **Tests d'acceptance OpenTofu** : `cloud/provider-opentofu/acceptance_test.go`
   exécute un vrai binaire `tofu` (`apply`, `plan` sans drift, `destroy`) contre
   le control plane si `tofu` est dans le `PATH`, sinon le test est ignoré.
