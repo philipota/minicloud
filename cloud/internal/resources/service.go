@@ -2,6 +2,7 @@ package resources
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -252,6 +253,9 @@ func (s *Service) Action(ctx context.Context, actor string, r domain.Resource, a
 }
 
 func (s *Service) ActionWithParams(ctx context.Context, actor string, r domain.Resource, action string, params map[string]any, idempotencyKey string) (domain.Operation, error) {
+	if current, err := s.store.GetResource(ctx, r.UID); err == nil {
+		r = current
+	}
 	if err := s.checkLocks(ctx, r, true); err != nil {
 		return domain.Operation{}, err
 	}
@@ -303,8 +307,49 @@ func (s *Service) ActionWithParams(ctx context.Context, actor string, r domain.R
 	if err := s.ops.Transition(ctx, op.UID, domain.OpSucceeded, 100, ""); err != nil {
 		return op, err
 	}
+	if r.Provider == "security" && r.Type == "keyvault" && (action == "put-secret" || action == "rotate-secret") {
+		secretName, _ := params["name"].(string)
+		s.reconcileVaultDependents(ctx, r, secretName)
+	}
 	got, _ := s.ops.Get(ctx, op.UID)
 	return got, nil
+}
+
+// reconcileVaultDependents re-applies Container Apps referencing a KeyVault
+// secret after the vault value changes, so workloads pick up the new value.
+func (s *Service) reconcileVaultDependents(ctx context.Context, vault domain.Resource, secretName string) {
+	list, err := s.store.ListResources(ctx, vault.TenantUID, vault.ProjectUID, "")
+	if err != nil {
+		return
+	}
+	for _, app := range list {
+		if app.Provider != "compute" || app.Type != "container-app" {
+			continue
+		}
+		var spec struct {
+			Vault   string `json:"vault"`
+			Secrets []struct {
+				Name string `json:"name"`
+			} `json:"secrets"`
+		}
+		_ = json.Unmarshal(app.Spec, &spec)
+		if spec.Vault != "" && spec.Vault != vault.Name {
+			continue
+		}
+		matches := false
+		for _, ref := range spec.Secrets {
+			if secretName == "" || ref.Name == secretName {
+				matches = true
+				break
+			}
+		}
+		if !matches {
+			continue
+		}
+		if _, err := s.ActionWithParams(ctx, "system", app, "rotate-secret", nil, ""); err != nil {
+			_ = s.audit.Record(ctx, domain.AuditEvent{TenantUID: app.TenantUID, ProjectUID: app.ProjectUID, ActorUID: "system", Action: "vault.sync_failed", TargetUID: app.UID, TargetKind: "resource", Result: "Failed", Details: map[string]any{"error": err.Error(), "secret": secretName}})
+		}
+	}
 }
 
 type ReconcileReport struct {

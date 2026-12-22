@@ -280,3 +280,40 @@ func TestContainerAppSecretsEnvAndFileMounts(t *testing.T) {
 	}
 	_ = cat
 }
+
+func TestKeyVaultUpdatePropagatesToContainerApp(t *testing.T) {
+	cat, rsvc, sec, rt, st := setup(t)
+	_ = cat
+	ctx := context.Background()
+	tenants, _ := st.ListTenants(ctx)
+	ten := tenants[0]
+	projects, _ := st.ListProjects(ctx, ten.UID)
+	proj := projects[0]
+	groups, _ := st.ListResourceGroups(ctx, proj.UID)
+	grp := groups[0]
+	// Vault resource + initial secret.
+	vaultUID, _ := domain.NewUID()
+	if _, err := sec.Put(ctx, ten.UID, vaultUID, "secret://"+vaultUID+"/db-password", []byte("old-secret")); err != nil {
+		t.Fatal(err)
+	}
+	vault := domain.Resource{UID: vaultUID, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "security", "keyvault", "secrets"), Name: "secrets", Provider: "security", Type: "keyvault", APIVersion: "v1", Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID, Location: "local", Plan: "standard", Spec: json.RawMessage(`{"tier":"standard"}`), SecretRefs: map[string]string{"db-password": "secret://" + vaultUID + "/db-password"}}
+	if err := st.CreateResource(ctx, vault); err != nil {
+		t.Fatal(err)
+	}
+	// Container app referencing the vault secret.
+	appUID, _ := domain.NewUID()
+	appSpec, _ := json.Marshal(map[string]any{"image": "nginx:1.29", "vault": "secrets", "secrets": []map[string]any{{"name": "db-password", "env": "DB_PASSWORD"}}})
+	app := domain.Resource{UID: appUID, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "compute", "container-app", "web"), Name: "web", Provider: "compute", Type: "container-app", APIVersion: "v1", Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID, Location: "local", Plan: "small", Spec: appSpec}
+	if err := st.CreateResource(ctx, app); err != nil {
+		t.Fatal(err)
+	}
+	// Update vault secret via action; dependent container app must be re-applied with new value.
+	op, err := rsvc.ActionWithParams(ctx, "owner", vault, "put-secret", map[string]any{"name": "db-password", "value": "new-secret"}, "kv-update-1")
+	if err != nil || op.Status != domain.OpSucceeded {
+		t.Fatalf("vault action=%+v err=%v", op, err)
+	}
+	last := rt.specs[len(rt.specs)-1]
+	if last.SecretEnv["DB_PASSWORD"] != "new-secret" {
+		t.Fatalf("container app not reconciled with new secret: %+v specs=%d", last.SecretEnv, len(rt.specs))
+	}
+}

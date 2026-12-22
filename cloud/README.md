@@ -35,6 +35,9 @@ et bootstrap local.
   **KeyVault** montés en variables d'environnement (`env`) ou en fichiers (`path`,
   `mode`, écrits en `0600` et montés en lecture seule) via
   `spec.vault` + `spec.secrets`, sans jamais exposer la valeur dans les sorties.
+  Une mise à jour/rotation d'un secret KeyVault réconcilie automatiquement les
+  Container Apps du projet qui référencent ce secret et redémarre leur unité
+  systemd active pour charger la nouvelle valeur.
 - **Managed System Identity** : `PUT/GET/DELETE .../identity` attache une identité
   système à une ressource (principal `managed_identity`, `principalId`, `clientId`,
   `tenantId`), sans secret utilisateur ; jetons courts via

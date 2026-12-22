@@ -257,7 +257,13 @@ WantedBy=multi-user.target
 	if _, err := d.cfg.Runner.Run(ctx, "systemctl", "daemon-reload"); err != nil {
 		return cloudruntime.ObservedState{}, fmt.Errorf("systemctl daemon-reload: %w", err)
 	}
-	if _, err := d.cfg.Runner.Run(ctx, "systemctl", "enable", "--now", filepath.Base(unitPath)); err != nil {
+	unitName := filepath.Base(unitPath)
+	activeOut, _ := d.cfg.Runner.Run(ctx, "systemctl", "is-active", unitName)
+	if strings.TrimSpace(string(activeOut)) == "active" {
+		if _, err := d.cfg.Runner.Run(ctx, "systemctl", "restart", unitName); err != nil {
+			return cloudruntime.ObservedState{}, fmt.Errorf("systemctl restart: %w", err)
+		}
+	} else if _, err := d.cfg.Runner.Run(ctx, "systemctl", "enable", "--now", unitName); err != nil {
 		return cloudruntime.ObservedState{}, fmt.Errorf("systemctl enable: %w", err)
 	}
 	return cloudruntime.ObservedState{Running: true, HostPorts: hostPorts, Unit: unitPath, RootFS: rootfs}, nil
