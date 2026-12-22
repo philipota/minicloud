@@ -216,6 +216,56 @@ func TestUpdateAndAutomaticRollbackAndRollback(t *testing.T) {
 	}
 }
 
+func TestReconfigureOptionsRollbackOnHealthFailure(t *testing.T) {
+	dir := t.TempDir()
+	a1 := makeRelease(t, filepath.Join(dir, "r1"), "1.0.0")
+	prefix := filepath.Join(dir, "opt")
+	state := filepath.Join(dir, "state")
+	unitDir := filepath.Join(dir, "systemd")
+	runner := &fakeRunner{}
+	healthy := true
+	mgr := &Manager{Runner: runner, HealthCheck: func(ctx context.Context, listen string) error {
+		if !healthy {
+			return errors.New("health down")
+		}
+		return nil
+	}, HealthTries: 1, HealthDelay: 1}
+	base := InstallOptions{
+		Prefix: prefix, StateDir: state, SystemdDir: unitDir, Archive: a1,
+		Listen: "127.0.0.1:19443", PublicURL: "http://127.0.0.1:19443", IngressHTTPListen: "127.0.0.1:18080",
+	}
+	if _, err := mgr.Install(context.Background(), base); err != nil {
+		t.Fatal(err)
+	}
+	// Reconfigure listen/public-url/ingress with a failing healthcheck.
+	healthy = false
+	reconf := base
+	reconf.Listen = "127.0.0.1:19444"
+	reconf.PublicURL = "http://127.0.0.1:19444"
+	reconf.IngressHTTPListen = "127.0.0.1:18081"
+	if _, err := mgr.Install(context.Background(), reconf); err == nil {
+		t.Fatal("expected reconfigure failure")
+	}
+	cfg, err := LoadInstallConfig(prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Listen != "127.0.0.1:19443" || cfg.PublicURL != "http://127.0.0.1:19443" || cfg.IngressHTTPListen != "127.0.0.1:18080" {
+		t.Fatalf("install.json not rolled back: %+v", cfg)
+	}
+	bootRaw, _ := os.ReadFile(filepath.Join(state, "bootstrap.json"))
+	if !strings.Contains(string(bootRaw), "127.0.0.1:19443") || strings.Contains(string(bootRaw), "127.0.0.1:19444") {
+		t.Fatalf("bootstrap.json not rolled back: %s", bootRaw)
+	}
+	cur, _ := currentVersionLink(prefix, "current")
+	if cur != "1.0.0" {
+		t.Fatalf("current=%s", cur)
+	}
+	if !strings.Contains(strings.Join(runner.cmds, ","), "restart minicloud.service") {
+		t.Fatalf("old service was not restarted after rollback: %v", runner.cmds)
+	}
+}
+
 func TestResolveGitHubReleaseLatestFilterAndChecksum(t *testing.T) {
 	dir := t.TempDir()
 	archive := makeRelease(t, dir, "2.3.4")
