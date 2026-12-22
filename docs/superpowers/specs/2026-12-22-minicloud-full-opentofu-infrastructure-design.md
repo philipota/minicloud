@@ -178,12 +178,14 @@ Introduire un contrat Go `host.Transport` couvrant :
   passphrase temporaires `0600` supprimés après usage).
 
 Deux implémentations : `local` (système de fichiers et `os/exec` locaux) et
-`ssh` (`golang.org/x/crypto/ssh`, clé/agent, `known_hosts` strict). Le moteur
-`internal/lifecycle` et `internal/backup` est refactoré pour utiliser une
-interface de fichiers/commandes au lieu d'accès `os` directs, afin que le CLI
-et le provider exécutent exactement le même code. Les opérations locales du
-CLI utilisent le transport local ; les tests utilisent un transport en
-mémoire/fake.
+`ssh` (`golang.org/x/crypto/ssh` + SFTP, clé/agent, `known_hosts` strict).
+Le provider ne réimplémente pas le cycle de vie : il valide l'archive de
+release, la transfère sur l'hôte, extrait le binaire officiel `minicloud` puis
+l'exécute avec des arguments contrôlés via le transport (`system
+install/update/rollback/status`, `backup-repo ...`). Le CLI et le provider
+exécutent donc exactement le même moteur Go, sur l'hôte cible. Les tests du
+provider utilisent un transport fake ; le transport local est testé de bout en
+bout dans des préfixes temporaires.
 
 Le transport hôte ne doit exposer que les opérations nécessaires aux
 ressources `minicloud_host_*` ; il n'existe pas de ressource permettant
