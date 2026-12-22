@@ -17,6 +17,12 @@ import (
 	"github.com/philipota/minicloud/internal/lifecycle"
 )
 
+// hostStagingBaseDir is the absolute base directory on the target host where
+// release archives and binaries are staged before install/update. It is a
+// package variable (not the provider's os.TempDir()) so tests can point it at
+// a hermetic temp dir and never pollute the host's real /tmp.
+var hostStagingBaseDir = "/tmp"
+
 // resourceHostInstallation manages a MiniCloud control-plane installation on
 // the target host by delegating lifecycle operations to the official
 // `minicloud` binary extracted from the resolved release archive. It never
@@ -149,12 +155,23 @@ func resourceHostInstallationRead(ctx context.Context, d *schema.ResourceData, m
 	}
 	prefix := hostInstallationAttr(d, "prefix", defaultHostPrefix)
 	bin := filepath.Join(prefix, "current", "bin", "minicloud")
-	out, err := t.Run(ctx, bin, "system", "status", "--prefix", prefix, "--json")
+
+	// Distinguish "no installation" from transport/execution errors. Only a
+	// genuinely absent installation (the status binary is missing) clears the
+	// ID; a transient SSH failure, permission error, or broken status output
+	// must surface as a diagnostic so Terraform does not destroy/recreate.
+	installed, err := t.Exists(ctx, bin)
 	if err != nil {
-		// The installation is missing (binary or install.json absent); clear
-		// the ID so Terraform can recreate it.
+		return diag.FromErr(fmt.Errorf("check installation at %s: %w", prefix, err))
+	}
+	if !installed {
 		d.SetId("")
 		return nil
+	}
+
+	out, err := t.Run(ctx, bin, "system", "status", "--prefix", prefix, "--json")
+	if err != nil {
+		return diag.FromErr(fmt.Errorf("read system status: %w", err))
 	}
 	return hostInstallationApplyStatus(d, out)
 }
@@ -251,7 +268,7 @@ func hostStageArchive(ctx context.Context, t host.Transport, fetched *lifecycle.
 		return nil, fmt.Errorf("read release archive: %w", err)
 	}
 
-	hostTmp := filepath.Join(os.TempDir(), "minicloud-provider-"+randHex(8))
+	hostTmp := filepath.Join(hostStagingBaseDir, "minicloud-provider-"+randHex(8))
 	if err := t.MkdirAll(ctx, hostTmp, 0o755); err != nil {
 		_ = os.RemoveAll(extractDir)
 		return nil, err

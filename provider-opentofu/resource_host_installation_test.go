@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -20,14 +21,15 @@ import (
 // binary.
 type fakeTransport struct {
 	host.Transport
-	mu       sync.Mutex
-	runs     []fakeRun
-	files    map[string][]byte
-	removed  []string
-	existing map[string]bool
-	status   []byte
-	install  []byte
-	update   []byte
+	mu        sync.Mutex
+	runs      []fakeRun
+	files     map[string][]byte
+	removed   []string
+	existing  map[string]bool
+	status    []byte
+	statusErr error
+	install   []byte
+	update    []byte
 }
 
 type fakeRun struct {
@@ -50,6 +52,9 @@ func (f *fakeTransport) Run(_ context.Context, name string, args ...string) ([]b
 		case "update":
 			return f.update, nil
 		case "status":
+			if f.statusErr != nil {
+				return nil, f.statusErr
+			}
 			return f.status, nil
 		}
 	}
@@ -332,6 +337,35 @@ func TestHostInstallationDestroyPreservesStateByDefault(t *testing.T) {
 	}
 }
 
+func TestHostInstallationReadClearsIDWhenAbsent(t *testing.T) {
+	prefix := "/opt/minicloud"
+	ft := newFakeTransport() // Exists returns false for every path
+	d := installationData(t, map[string]any{"prefix": prefix, "systemd": false})
+	d.SetId(prefix)
+	if diags := resourceHostInstallation().ReadContext(context.Background(), d, &providerMeta{host: ft}); diags.HasError() {
+		t.Fatalf("read diags = %v, want none", diags)
+	}
+	if d.Id() != "" {
+		t.Fatalf("id = %q, want cleared", d.Id())
+	}
+}
+
+func TestHostInstallationReadErrorsOnStatusFailure(t *testing.T) {
+	prefix := "/opt/minicloud"
+	bin := filepath.Join(prefix, "current", "bin", "minicloud")
+	ft := newFakeTransport()
+	ft.existing[bin] = true
+	ft.statusErr = errors.New("ssh: connection refused")
+	d := installationData(t, map[string]any{"prefix": prefix, "systemd": false})
+	d.SetId(prefix)
+	if diags := resourceHostInstallation().ReadContext(context.Background(), d, &providerMeta{host: ft}); !diags.HasError() {
+		t.Fatal("expected read to return an error on status failure")
+	}
+	if d.Id() == "" {
+		t.Fatal("id must not be cleared on a transient status failure")
+	}
+}
+
 const fakeMinicloudScript = `#!/bin/sh
 set -e
 shift               # discard the "system" subcommand group
@@ -413,6 +447,14 @@ func TestHostInstallationLocalTempPrefixNoSystemd(t *testing.T) {
 	meta := &providerMeta{host: host.NewLocal()}
 	t.Cleanup(func() { _ = meta.host.Close() })
 
+	// Stage under a hermetic base dir so the test never touches real /tmp.
+	oldBase := hostStagingBaseDir
+	hostStagingBaseDir = filepath.Join(t.TempDir(), "staging")
+	t.Cleanup(func() { hostStagingBaseDir = oldBase })
+	if err := os.MkdirAll(hostStagingBaseDir, 0o755); err != nil {
+		t.Fatalf("mkdir staging base: %v", err)
+	}
+
 	res := resourceHostInstallation()
 	d := installationData(t, map[string]any{
 		"prefix":        prefix,
@@ -439,6 +481,11 @@ func TestHostInstallationLocalTempPrefixNoSystemd(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(prefix, "current", "bin", "minicloud")); err != nil {
 		t.Fatalf("installed binary missing: %v", err)
+	}
+	if entries, err := os.ReadDir(hostStagingBaseDir); err != nil {
+		t.Fatalf("read staging base: %v", err)
+	} else if len(entries) != 0 {
+		t.Fatalf("staging base not cleaned up: %v", entries)
 	}
 
 	if diags := res.ReadContext(ctx, d, meta); diags.HasError() {
