@@ -32,6 +32,14 @@ et bootstrap local.
   projet, groupe ou tag via `GET /api/v1/tenants/{tenant}/resources?q=...&type=...`
   (détail `GET /api/v1/tenants/{tenant}/resources/{uid}` et activité
   `.../resources/{uid}/activity`, filtrés par RBAC).
+  La page **Architecture** (`/architecture`) affiche un schéma SVG interactif
+  de tout le tenant : cadres par projet et resource group, composants colorés
+  par santé, dépendances explicites (Container App → KeyVault), recherche par
+  nom/UUID/type/tag, filtre projet, zoom/glisser, inspecteur latéral avec
+  sorties, tags et connexions, deep link `?select=...` et accès direct à la
+  fiche composant. Le graphe est fourni par
+  `GET /api/v1/tenants/{tenant}/architecture` (nœuds tenant/projet/groupe/
+  ressource, arêtes `contains` et `secret`, filtrés par RBAC).
 - **Groupes et rôles de première classe** : groupes persistés (`POST/GET/DELETE
   /tenants/{tenant}/groups`, membres), rôles personnalisés (`POST/GET/DELETE
   /api/v1/roles` avec permissions validées), héritage par appartenance de groupe
@@ -83,9 +91,10 @@ et bootstrap local.
   HTTP-01/TLS-ALPN-01, ajout dynamique des hostnames publics via `ManageAsync`).
 - **Captures/E2E visuels** : captures du portail dans `docs/screenshots/minicloud-*.png`
   (login, vue d'ensemble, explorateur, recherche UUID, type de composant, détail
-  composant, secrets, activité, projets, marketplace, réglages, identité,
-  activité, mobile) ; parcours Playwright vérifié sans erreur console ni
-  débordement, y compris deep links et navigation arrière.
+  composant, secrets, architecture et architecture sélectionnée, projets,
+  marketplace, réglages, identité, activité, mobile) ; parcours Playwright
+  vérifié sans erreur console ni débordement, y compris deep links et
+  navigation arrière.
 - **Tests d'acceptance OpenTofu** : `cloud/provider-opentofu/acceptance_test.go`
   exécute un vrai binaire `tofu` (`apply`, `plan` sans drift, `destroy`) contre
   le control plane si `tofu` est dans le `PATH`, sinon le test est ignoré.

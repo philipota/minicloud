@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { pushState, replaceState } from "$app/navigation";
+  import Architecture from "./Architecture.svelte";
 
-  type View = "overview" | "resources" | "type" | "resource" | "shell" | "catalog" | "settings" | "identity" | "activity";
+  type View = "overview" | "architecture" | "resources" | "type" | "resource" | "shell" | "catalog" | "settings" | "identity" | "activity";
   let bearer = $state("");
   let csrf = $state("");
   let loginNote = $state("");
@@ -27,6 +28,9 @@
   let resourceQuery = $state("");
   let globalQuery = $state("");
   let resourcesLoading = $state(false);
+  let architecture = $state<any>(null);
+  let architectureLoading = $state(false);
+  let architectureSelectedId = $state("");
   let typeResources = $state<any[]>([]);
   let typeQuery = $state("");
   let selectedTypeKey = $state("");
@@ -111,6 +115,7 @@
   function pageTitle() {
     switch (view) {
       case "overview": return "Vue d'ensemble";
+      case "architecture": return "Architecture";
       case "resources": return "Explorateur de ressources";
       case "type": return "Ressources par type";
       case "resource": return "Détail du composant";
@@ -315,6 +320,21 @@
     finally { activityLoading = false; }
   }
 
+  async function loadArchitecture() {
+    if (!tenant) { architecture = null; return; }
+    architectureLoading = true;
+    try {
+      architecture = await api(`/api/v1/tenants/${tenant.name}/architecture`);
+    } catch (e: any) { error = e.message || String(e); architecture = null; }
+    finally { architectureLoading = false; }
+  }
+
+  function selectArchitectureNode(id: string) {
+    architectureSelectedId = id;
+    const path = id ? `/architecture?select=${encodeURIComponent(id)}` : "/architecture";
+    setURL(path, true);
+  }
+
   function setURL(path: string, replace = false) {
     if (typeof window === "undefined") return;
     if (window.location.pathname + window.location.search === path) return;
@@ -370,6 +390,13 @@
   }
 
   function navigate(v: View) {
+    if (v === "architecture") {
+      architectureSelectedId = "";
+      view = "architecture";
+      setURL("/architecture");
+      void loadArchitecture();
+      return;
+    }
     if (v === "resources") { openResourceList(resourceQuery); return; }
     if (v === "shell") { openShell(); return; }
     if (v === "resource") return;
@@ -430,6 +457,7 @@
       const rest = path.slice("/types/".length).split("/").filter(Boolean).map((p) => decodeURIComponent(p));
       if (rest.length >= 2) return { view: "type" as View, provider: rest[0], kind: rest[1] };
     }
+    if (path === "/architecture") return { view: "architecture" as View, select: params.get("select") || "" };
     if (path === "/projects") return { view: "shell" as View };
     if (path === "/catalog") return { view: "catalog" as View };
     if (path === "/settings") return { view: "settings" as View };
@@ -440,6 +468,12 @@
 
   async function applyLocation() {
     const loc = parseLocation();
+    if (loc.view === "architecture") {
+      view = "architecture";
+      architectureSelectedId = loc.select || "";
+      await loadArchitecture();
+      return;
+    }
     if (loc.view === "resource" && loc.uid) {
       selectedResourceUid = loc.uid;
       selectedResource = null;
@@ -469,6 +503,7 @@
     const tasks: Promise<any>[] = [loadTenantResources()];
     if (project && group) tasks.push(loadGroup());
     if (view === "type" && selectedTypeKey) tasks.push(loadTypeResources());
+    if (view === "architecture") tasks.push(loadArchitecture());
     await Promise.allSettled(tasks);
     if (!resourceQuery.trim()) resourceResults = tenantResources;
     else if (view === "resources") await loadResourceSearch(resourceQuery);
@@ -748,6 +783,7 @@
       <nav class="nav" aria-label="Navigation principale">
         <button class={view === "overview" ? "active" : ""} aria-current={view === "overview" ? "page" : undefined} onclick={() => navigate("overview")}>Vue d'ensemble</button>
         <button class={isResourcesSection() ? "active" : ""} aria-current={isResourcesSection() ? "page" : undefined} onclick={() => navigate("resources")}>Ressources</button>
+        <button class={view === "architecture" ? "active" : ""} aria-current={view === "architecture" ? "page" : undefined} onclick={() => navigate("architecture")}>Architecture</button>
         <button class={view === "shell" ? "active" : ""} aria-current={view === "shell" ? "page" : undefined} onclick={() => navigate("shell")}>Projets & groupes</button>
         <button class={view === "catalog" ? "active" : ""} aria-current={view === "catalog" ? "page" : undefined} onclick={() => navigate("catalog")}>Marketplace</button>
         <button class={view === "settings" ? "active" : ""} aria-current={view === "settings" ? "page" : undefined} onclick={() => navigate("settings")}>Réglages</button>
@@ -815,6 +851,22 @@
             {/if}
           </section>
         </div>
+      {/if}
+
+      {#if view === "architecture"}
+        <nav class="crumbs" aria-label="Fil d'Ariane">
+          <button class="crumb" onclick={() => navigate("overview")}>Accueil</button><span aria-hidden="true">/</span><span>Architecture</span>
+        </nav>
+        <Architecture
+          graph={architecture}
+          loading={architectureLoading}
+          selectedId={architectureSelectedId}
+          onSelect={selectArchitectureNode}
+          onOpenResource={openResource}
+          onOpenType={openType}
+          onOpenGroup={(project: string, group: string) => openShell(project, group)}
+          onRefresh={() => void loadArchitecture()}
+        />
       {/if}
 
       {#if view === "resources"}

@@ -232,6 +232,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/resources", s.auth(s.handleTenantResourcesList))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/resources/{uid}", s.auth(s.handleTenantResourceGet))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/resources/{uid}/activity", s.auth(s.handleTenantResourceActivity))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/architecture", s.auth(s.handleTenantArchitecture))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/terraform", s.auth(s.handleTerraformTenant))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/terraform", s.auth(s.handleTerraformProject))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/terraform", s.auth(s.handleTerraformGroup))
@@ -270,7 +271,7 @@ func (s *Server) routes() {
 }
 func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
 	paths := map[string]any{}
-	for _, x := range []string{"/healthz", "/api/v1/auth/token", "/api/v1/setup", "/api/v1/me", "/api/v1/settings", "/api/v1/settings/{section}", "/api/v1/tenants", "/api/v1/tenants/{tenant}/projects", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups", "/api/v1/catalog", "/api/v1/roles", "/api/v1/operations/{id}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks/{name}", "/api/v1/tenants/{tenant}/resources", "/api/v1/tenants/{tenant}/resources/{uid}", "/api/v1/tenants/{tenant}/resources/{uid}/activity"} {
+	for _, x := range []string{"/healthz", "/api/v1/auth/token", "/api/v1/setup", "/api/v1/me", "/api/v1/settings", "/api/v1/settings/{section}", "/api/v1/tenants", "/api/v1/tenants/{tenant}/projects", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups", "/api/v1/catalog", "/api/v1/roles", "/api/v1/operations/{id}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks/{name}", "/api/v1/tenants/{tenant}/resources", "/api/v1/tenants/{tenant}/resources/{uid}", "/api/v1/tenants/{tenant}/resources/{uid}/activity", "/api/v1/tenants/{tenant}/architecture"} {
 		paths[x] = map[string]any{"get": map[string]any{"responses": map[string]any{"200": map[string]any{"description": "ok"}}}}
 	}
 	writeJSON(w, 200, map[string]any{"openapi": "3.1.0", "info": map[string]any{"title": "Mini Cloud API", "version": "0.1.0"}, "paths": paths})
