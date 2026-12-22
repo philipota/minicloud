@@ -5,6 +5,7 @@
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
+  const canManage = $derived(actions.can("rbacManage"));
   let tab = $state("assignments");
   let assignOpen = $state(false);
   let roleOpen = $state(false);
@@ -44,7 +45,7 @@
   }
 </script>
 
-<ScreenHeader eyebrow="Identité & accès" title="Rôles & attributions" description="Droits RBAC MiniCloud et rôles personnalisés." actionLabel={tab === "assignments" ? "Attribuer un rôle" : "Créer un rôle personnalisé"} onaction={() => (tab === "assignments" ? openAssign() : (roleOpen = true))} />
+<ScreenHeader eyebrow="Identité & accès" title="Rôles & attributions" description="Droits RBAC MiniCloud et rôles personnalisés." actionLabel={canManage ? (tab === "assignments" ? "Attribuer un rôle" : "Créer un rôle personnalisé") : ""} onaction={canManage ? () => (tab === "assignments" ? openAssign() : (roleOpen = true)) : undefined} />
 
 <Tabs {tabs} active={tab} onselect={(id) => (tab = id)} />
 
@@ -60,7 +61,7 @@
               <td>{principalLabel(a.principalUid)}</td>
               <td><span class="tag">{a.role}</span></td>
               <td class="small">{a.scopeType} · <span class="mono">{a.scopeUid}</span></td>
-              <td style="text-align:right"><button class="btn btn-danger btn-sm" onclick={() => actions.confirmDeleteAssignment(a)} disabled={!actions.canManage()}>Retirer</button></td>
+              <td style="text-align:right">{#if canManage}<button class="btn btn-danger btn-sm" onclick={() => actions.confirmDeleteAssignment(a)}>Retirer</button>{/if}</td>
             </tr>
           {/each}
         </tbody>
@@ -69,7 +70,7 @@
   </section>
 {:else}
   <section class="panel panel-pad">
-    <div class="section-head"><h2>Rôles disponibles</h2><button class="btn btn-sm" onclick={() => (roleOpen = true)}>Créer un rôle personnalisé</button></div>
+    <div class="section-head"><h2>Rôles disponibles</h2>{#if canManage}<button class="btn btn-sm" onclick={() => (roleOpen = true)}>Créer un rôle personnalisé</button>{/if}</div>
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Nom</th><th>Type</th><th>Permissions</th><th></th></tr></thead>
       <tbody>
@@ -78,7 +79,7 @@
             <td><strong>{role.name}</strong></td>
             <td><span class="tag">{role.builtIn ? "Intégré" : "Personnalisé"}</span></td>
             <td class="mono small">{(role.permissions || []).join(", ")}</td>
-            <td style="text-align:right">{#if !role.builtIn}<button class="btn btn-danger btn-sm" onclick={() => actions.confirmDeleteRole(role)} disabled={!actions.canManage()}>Supprimer</button>{/if}</td>
+            <td style="text-align:right">{#if !role.builtIn && canManage}<button class="btn btn-danger btn-sm" onclick={() => actions.confirmDeleteRole(role)}>Supprimer</button>{/if}</td>
           </tr>
         {/each}
       </tbody>

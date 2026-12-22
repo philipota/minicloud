@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -62,11 +63,24 @@ func readJSONFile(path string) (any, error) {
 	return value, nil
 }
 
-func requireYes(yes bool) error {
-	if !yes {
-		return errors.New("--yes requis pour cette suppression")
+func requireYes(env *Env, yes bool) error {
+	if yes {
+		return nil
 	}
-	return nil
+	if env != nil && env.Stdin != nil {
+		if file, ok := env.Stdin.(*os.File); ok {
+			if info, err := file.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
+				fmt.Fprint(env.Stderr, "Confirmer la suppression ? [y/N] ")
+				line, _ := bufio.NewReader(file).ReadString('\n')
+				answer := strings.ToLower(strings.TrimSpace(line))
+				if answer == "y" || answer == "yes" || answer == "o" || answer == "oui" {
+					return nil
+				}
+				return errors.New("suppression annulée")
+			}
+		}
+	}
+	return errors.New("--yes requis pour cette suppression")
 }
 
 func asObject(v any) map[string]any {
@@ -208,7 +222,7 @@ func runSubscriptions(ctx context.Context, client *APIClient, env *Env, globals 
 		if err != nil {
 			return err
 		}
-		if err := requireYes(yes); err != nil {
+		if err := requireYes(env, yes); err != nil {
 			return err
 		}
 		if len(rest) < 1 {
@@ -273,7 +287,7 @@ func runProjects(ctx context.Context, client *APIClient, env *Env, globals Globa
 		if err != nil {
 			return err
 		}
-		if err := requireYes(yes); err != nil {
+		if err := requireYes(env, yes); err != nil {
 			return err
 		}
 		if len(rest) < 1 {
@@ -337,7 +351,7 @@ func runResourceGroups(ctx context.Context, client *APIClient, env *Env, globals
 		}); err != nil {
 			return err
 		}
-		if err := requireYes(yes); err != nil {
+		if err := requireYes(env, yes); err != nil {
 			return err
 		}
 		if project == "" || name == "" {
@@ -445,7 +459,7 @@ func runResources(ctx context.Context, client *APIClient, env *Env, globals Glob
 		if err != nil {
 			return err
 		}
-		if err := requireYes(yes); err != nil {
+		if err := requireYes(env, yes); err != nil {
 			return err
 		}
 		if len(rest) < 1 {
@@ -519,11 +533,13 @@ func runResources(ctx context.Context, client *APIClient, env *Env, globals Glob
 		}
 		action := args[1]
 		var project, group, name, kind string
+		var yes bool
 		if _, err := parseFlags(env, "resource lock", args[2:], func(fs *flag.FlagSet) {
 			fs.StringVar(&project, "project", "", "project")
 			fs.StringVar(&group, "group", "", "resource group")
 			fs.StringVar(&name, "name", "", "lock name")
 			fs.StringVar(&kind, "kind", "CanNotDelete", "lock kind")
+			fs.BoolVar(&yes, "yes", false, "confirm deletion")
 		}); err != nil {
 			return err
 		}
@@ -539,9 +555,9 @@ func runResources(ctx context.Context, client *APIClient, env *Env, globals Glob
 			}
 			return writeCommandOutput(env, globals, out, nil)
 		case "delete":
-			var yes bool
-			// --yes may be passed; lock delete still follows the same explicit confirmation rule.
-			_ = yes
+			if err := requireYes(env, yes); err != nil {
+				return err
+			}
 			if err := client.Do(ctx, http.MethodDelete, path, nil, nil); err != nil {
 				return err
 			}
@@ -555,12 +571,14 @@ func runResources(ctx context.Context, client *APIClient, env *Env, globals Glob
 		}
 		action := args[1]
 		var project, group, provider, typ, name string
+		var yes bool
 		if _, err := parseFlags(env, "resource identity", args[2:], func(fs *flag.FlagSet) {
 			fs.StringVar(&project, "project", "", "project")
 			fs.StringVar(&group, "group", "", "resource group")
 			fs.StringVar(&provider, "provider", "", "provider")
 			fs.StringVar(&typ, "type", "", "type")
 			fs.StringVar(&name, "name", "", "name")
+			fs.BoolVar(&yes, "yes", false, "confirm deletion")
 		}); err != nil {
 			return err
 		}
@@ -576,8 +594,10 @@ func runResources(ctx context.Context, client *APIClient, env *Env, globals Glob
 		case "enable":
 			err = client.Do(ctx, http.MethodPut, path, nil, &out)
 		case "delete":
-			err = client.Do(ctx, http.MethodDelete, path, nil, nil)
-			out = map[string]any{"deleted": name}
+			if err = requireYes(env, yes); err == nil {
+				err = client.Do(ctx, http.MethodDelete, path, nil, nil)
+				out = map[string]any{"deleted": name}
+			}
 		default:
 			return errors.New("sous-commande identity inconnue")
 		}
@@ -928,7 +948,7 @@ func runRoles(ctx context.Context, client *APIClient, env *Env, globals Globals,
 		if err != nil {
 			return err
 		}
-		if err := requireYes(yes); err != nil {
+		if err := requireYes(env, yes); err != nil {
 			return err
 		}
 		if len(rest) < 1 {

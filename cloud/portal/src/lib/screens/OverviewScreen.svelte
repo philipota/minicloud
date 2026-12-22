@@ -3,6 +3,7 @@
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
+  const canWrite = $derived(actions.can("resourcesWrite"));
   const recentResources = $derived((app.tenantResources || []).slice(0, 6));
   const recentOps = $derived((app.operations || []).slice(0, 6));
   const failedOps = $derived((app.operations || []).filter((o: any) => ["Failed", "Canceled"].includes(String(o.status))).slice(0, 3));
@@ -16,7 +17,7 @@
   }
 </script>
 
-<ScreenHeader eyebrow="Accueil" title={`Bonjour ${app.me?.name || app.me?.email || ""}`} description="Vue d'ensemble de la souscription active." actionLabel="Créer une ressource" onaction={() => actions.navigate("/resources/new")} />
+<ScreenHeader eyebrow="Accueil" title={`Bonjour ${app.me?.name || app.me?.email || ""}`} description="Vue d'ensemble de la souscription active." actionLabel={canWrite ? "Créer une ressource" : ""} onaction={canWrite ? () => actions.navigate("/resources/new") : undefined} />
 
 <div class="panel panel-pad" style="margin-bottom:1rem">
   <div class="section-head">

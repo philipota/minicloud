@@ -21,7 +21,8 @@
   });
 
   function keydown(e: KeyboardEvent) {
-    if (!open || !panel) return;
+    if (!open || !panel || e.defaultPrevented) return;
+    if (typeof document !== "undefined" && document.querySelector("[role='alertdialog']")) return;
     if (e.key === "Escape") { e.preventDefault(); onclose(); return; }
     if (e.key !== "Tab") return;
     const nodes = Array.from(panel.querySelectorAll<HTMLElement>("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")).filter((el) => !el.hasAttribute("disabled"));

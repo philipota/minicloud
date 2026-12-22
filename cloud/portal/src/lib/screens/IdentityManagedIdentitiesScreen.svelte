@@ -5,6 +5,7 @@
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
+  const canManage = $derived(actions.can("rbacManage"));
   let accessOpen = $state(false);
   let accessKind = $state("group");
   let managedId = $state("");
@@ -50,7 +51,7 @@
   }
 </script>
 
-<ScreenHeader eyebrow="Identité & accès" title="Identités managées" description="Identités système des ressources, leurs groupes et droits directs." actionLabel="Ajouter un accès" onaction={() => openAccess()} actionDisabled={!app.managedIdentities?.length} />
+<ScreenHeader eyebrow="Identité & accès" title="Identités managées" description="Identités système des ressources, leurs groupes et droits directs." actionLabel={canManage ? "Ajouter un accès" : ""} onaction={canManage ? () => openAccess() : undefined} actionDisabled={!app.managedIdentities?.length} />
 
 <section class="panel panel-pad">
   {#if !app.managedIdentities?.length}
@@ -82,5 +83,5 @@
     <div class="field"><label for="mi-scope-type">Type de portée</label><select id="mi-scope-type" class="input" bind:value={scopeType}><option value="tenant">Tenant</option><option value="project">Projet</option><option value="resource_group">Groupe de ressources</option><option value="resource">Ressource</option></select></div>
     <div class="field"><label for="mi-scope-uid">Portée</label><select id="mi-scope-uid" class="input" bind:value={scopeUid}>{#each scopeOptions as opt}<option value={opt.value}>{opt.label}</option>{/each}</select></div>
   {/if}
-  <div class="row"><button class="btn btn-primary" onclick={addAccess} disabled={app.busy || !managedId || !actions.canManage()}>Ajouter l'accès</button><button class="btn" onclick={() => (accessOpen = false)}>Annuler</button></div>
+  <div class="row">{#if canManage}<button class="btn btn-primary" onclick={addAccess} disabled={app.busy || !managedId}>Ajouter l'accès</button>{/if}<button class="btn" onclick={() => (accessOpen = false)}>Annuler</button></div>
 </Drawer>

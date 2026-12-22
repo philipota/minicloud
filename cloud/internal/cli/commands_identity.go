@@ -145,7 +145,7 @@ func runIdentityUser(ctx context.Context, client *APIClient, env *Env, globals G
 		if err != nil {
 			return err
 		}
-		if err := requireYes(yes); err != nil {
+		if err := requireYes(env, yes); err != nil {
 			return err
 		}
 		if len(rest) < 1 {
@@ -229,7 +229,7 @@ func runIdentityGroup(ctx context.Context, client *APIClient, env *Env, globals 
 		if err != nil {
 			return err
 		}
-		if err := requireYes(yes); err != nil {
+		if err := requireYes(env, yes); err != nil {
 			return err
 		}
 		if len(rest) < 1 {
@@ -273,13 +273,21 @@ func runIdentityGroup(ctx context.Context, client *APIClient, env *Env, globals 
 			}
 			return writeCommandOutput(env, globals, out, nil)
 		case "remove":
-			if len(args) < 4 {
-				return errors.New("groupUid et principalUid requis")
-			}
-			if err := client.Do(ctx, http.MethodDelete, base+"/"+esc(args[2])+"/members/"+esc(args[3]), nil, nil); err != nil {
+			var yes bool
+			rest, err := parseFlags(env, "identity group members remove", args[2:], func(fs *flag.FlagSet) { fs.BoolVar(&yes, "yes", false, "confirm deletion") })
+			if err != nil {
 				return err
 			}
-			return writeCommandOutput(env, globals, map[string]any{"removed": args[3], "groupUid": args[2]}, nil)
+			if len(rest) < 2 {
+				return errors.New("groupUid et principalUid requis")
+			}
+			if err := requireYes(env, yes); err != nil {
+				return err
+			}
+			if err := client.Do(ctx, http.MethodDelete, base+"/"+esc(rest[0])+"/members/"+esc(rest[1]), nil, nil); err != nil {
+				return err
+			}
+			return writeCommandOutput(env, globals, map[string]any{"removed": rest[1], "groupUid": rest[0]}, nil)
 		default:
 			return errors.New("sous-commande identity group members inconnue")
 		}
@@ -349,7 +357,7 @@ func runIdentityApplication(ctx context.Context, client *APIClient, env *Env, gl
 		if err != nil {
 			return err
 		}
-		if err := requireYes(yes); err != nil {
+		if err := requireYes(env, yes); err != nil {
 			return err
 		}
 		if len(rest) < 1 {
@@ -402,13 +410,21 @@ func runIdentityApplication(ctx context.Context, client *APIClient, env *Env, gl
 			}
 			return writeCommandOutput(env, globals, out, nil)
 		case "delete":
-			if len(args) < 4 {
-				return errors.New("clientId et rôle requis")
-			}
-			if err := client.Do(ctx, http.MethodDelete, base+"/"+esc(args[2])+"/roles/"+esc(args[3]), nil, nil); err != nil {
+			var yes bool
+			rest, err := parseFlags(env, "identity application role delete", args[2:], func(fs *flag.FlagSet) { fs.BoolVar(&yes, "yes", false, "confirm deletion") })
+			if err != nil {
 				return err
 			}
-			return writeCommandOutput(env, globals, map[string]any{"deleted": args[3]}, nil)
+			if len(rest) < 2 {
+				return errors.New("clientId et rôle requis")
+			}
+			if err := requireYes(env, yes); err != nil {
+				return err
+			}
+			if err := client.Do(ctx, http.MethodDelete, base+"/"+esc(rest[0])+"/roles/"+esc(rest[1]), nil, nil); err != nil {
+				return err
+			}
+			return writeCommandOutput(env, globals, map[string]any{"deleted": rest[1]}, nil)
 		default:
 			return errors.New("sous-commande identity application role inconnue")
 		}
@@ -433,9 +449,11 @@ func runIdentityApplication(ctx context.Context, client *APIClient, env *Env, gl
 			return writeCommandOutput(env, globals, out, &Table{Columns: []string{"GROUP", "ROLE"}, Rows: rows})
 		case "add", "delete":
 			var group, role string
+			var yes bool
 			rest, err := parseFlags(env, "identity application mapping "+args[1], args[2:], func(fs *flag.FlagSet) {
 				fs.StringVar(&group, "group", "", "group name")
 				fs.StringVar(&role, "role", "", "role")
+				fs.BoolVar(&yes, "yes", false, "confirm deletion")
 			})
 			if err != nil {
 				return err
@@ -450,6 +468,9 @@ func runIdentityApplication(ctx context.Context, client *APIClient, env *Env, gl
 					return err
 				}
 				return writeCommandOutput(env, globals, out, nil)
+			}
+			if err := requireYes(env, yes); err != nil {
+				return err
 			}
 			if err := client.Do(ctx, http.MethodDelete, base+"/"+esc(clientID)+"/roleMappings/"+esc(group)+"/"+esc(role), nil, nil); err != nil {
 				return err
@@ -499,7 +520,7 @@ func runServicePrincipal(ctx context.Context, client *APIClient, env *Env, globa
 		if err != nil {
 			return err
 		}
-		if err := requireYes(yes); err != nil {
+		if err := requireYes(env, yes); err != nil {
 			return err
 		}
 		if len(rest) < 1 {
@@ -555,7 +576,7 @@ func runRoleAssignment(ctx context.Context, client *APIClient, env *Env, globals
 		if err != nil {
 			return err
 		}
-		if err := requireYes(yes); err != nil {
+		if err := requireYes(env, yes); err != nil {
 			return err
 		}
 		if len(rest) < 1 {
@@ -572,7 +593,7 @@ func runRoleAssignment(ctx context.Context, client *APIClient, env *Env, globals
 
 func runIdentity(ctx context.Context, env *Env, globals Globals, rest []string) int {
 	if len(rest) < 2 {
-		fmt.Fprintln(env.Stderr, "usage: identity user|group|application|principal|service-principal|managed-identity|role-assignment ...")
+		fmt.Fprintln(env.Stderr, "usage: identity user|group|application|principal|service-principal|managed-identity|role|role-assignment ...")
 		return 2
 	}
 	client, err := newCoreClient(env, globals)
@@ -592,6 +613,8 @@ func runIdentity(ctx context.Context, env *Env, globals Globals, rest []string) 
 		runErr = runServicePrincipal(ctx, client, env, globals, rest[2:])
 	case "role-assignment":
 		runErr = runRoleAssignment(ctx, client, env, globals, rest[2:])
+	case "role":
+		runErr = runRoles(ctx, client, env, globals, rest[2:])
 	case "principal":
 		if len(rest) < 3 || rest[2] != "list" {
 			runErr = errors.New("usage: identity principal list")

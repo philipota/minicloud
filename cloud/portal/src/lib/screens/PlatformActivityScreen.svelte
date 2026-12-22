@@ -5,6 +5,7 @@
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
+  const canAction = $derived(actions.can("resourcesAction"));
   let filter = $state("");
   const tabs = [{ id: "operations", label: "Opérations" }, { id: "audit", label: "Audit" }];
   const operations = $derived((app.activityOperations || []).filter((op: any) => !filter.trim() || `${op.kind} ${op.status} ${op.targetId || op.targetUid || ""}`.toLowerCase().includes(filter.trim().toLowerCase())));
@@ -12,7 +13,7 @@
   const selectedFailed = $derived(app.selectedOperation && String(app.selectedOperation.status).toLowerCase() === "failed");
 </script>
 
-<ScreenHeader eyebrow="Plateforme" title="Activité" description="Opérations et journal d'audit du projet sélectionné." actionLabel="Relancer l'opération en échec" onaction={() => selectedFailed && actions.runFailedOperation(app.selectedOperation)} actionDisabled={!selectedFailed || app.busy} />
+<ScreenHeader eyebrow="Plateforme" title="Activité" description="Opérations et journal d'audit du projet sélectionné." actionLabel={canAction ? "Relancer l'opération en échec" : ""} onaction={canAction ? () => selectedFailed && actions.runFailedOperation(app.selectedOperation) : undefined} actionDisabled={!selectedFailed || app.busy} />
 
 <section class="panel panel-pad">
   <div class="row" style="margin-bottom:1rem">
@@ -65,6 +66,6 @@
       <dt>Cible</dt><dd class="mono">{app.selectedOperation.targetId || app.selectedOperation.targetUid || "—"}</dd>
       {#if app.selectedOperation.error}<dt>Erreur</dt><dd>{app.selectedOperation.error}</dd>{/if}
     </dl>
-    {#if selectedFailed}<div class="row"><button class="btn btn-primary" onclick={() => actions.runFailedOperation(app.selectedOperation)} disabled={app.busy}>Relancer l'opération</button></div>{/if}
+    {#if selectedFailed && canAction}<div class="row"><button class="btn btn-primary" onclick={() => actions.runFailedOperation(app.selectedOperation)} disabled={app.busy}>Relancer l'opération</button></div>{/if}
   {/if}
 </Drawer>

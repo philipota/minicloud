@@ -5,6 +5,7 @@
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
+  const canManage = $derived(actions.can("rbacManage"));
   let createOpen = $state(false);
   let newGroup = $state("");
   let selectedGroup = $state<any>(null);
@@ -31,11 +32,11 @@
   }
 </script>
 
-<ScreenHeader eyebrow="Identité & accès" title="Groupes" description="Groupes locaux MiniCloud et groupes de claims OIDC." actionLabel="Créer un groupe" onaction={() => (createOpen = true)} />
+<ScreenHeader eyebrow="Identité & accès" title="Groupes" description="Groupes locaux MiniCloud et groupes de claims OIDC." actionLabel={canManage ? "Créer un groupe" : ""} onaction={canManage ? () => (createOpen = true) : undefined} />
 
 <section class="panel panel-pad">
   {#if !app.principalGroups.length}
-    <EmptyState title="Aucun groupe" description="Créez un groupe local pour regrouper utilisateurs, services et identités managées."><button class="btn btn-primary" onclick={() => (createOpen = true)}>Créer un groupe</button></EmptyState>
+    <EmptyState title="Aucun groupe" description="Créez un groupe local pour regrouper utilisateurs, services et identités managées.">{#if canManage}<button class="btn btn-primary" onclick={() => (createOpen = true)}>Créer un groupe</button>{/if}</EmptyState>
   {:else}
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Nom</th><th>Membres</th><th>Source</th><th></th></tr></thead>
@@ -45,7 +46,7 @@
             <td><strong>{group.name}</strong><div class="mono small muted">{group.uid}</div></td>
             <td>{(group.members || []).length}</td>
             <td><span class="tag">{group.source === "mixed" ? "Local + claims" : "Local"}</span></td>
-            <td style="text-align:right"><button class="btn btn-sm" onclick={() => { selectedGroup = { ...group }; principalToAdd = ""; }}>Gérer</button></td>
+            <td style="text-align:right"><button class="btn btn-sm" onclick={() => { selectedGroup = { ...group }; principalToAdd = ""; }}>{canManage ? "Gérer" : "Voir"}</button></td>
           </tr>
         {/each}
       </tbody>
@@ -69,23 +70,25 @@
         {#each selectedMembers as member}
           <div class="row" style="justify-content:space-between;border-bottom:1px solid var(--border);padding-bottom:6px">
             <div><strong>{member.name || member.uid}</strong> <span class="tag">{member.kind}</span></div>
-            <button class="btn btn-danger btn-sm" onclick={() => removeMember(member.uid)} disabled={!actions.canManage()}>Retirer</button>
+            {#if canManage}<button class="btn btn-danger btn-sm" onclick={() => removeMember(member.uid)}>Retirer</button>{/if}
           </div>
         {/each}
       </div>
     {/if}
-    <h3>Ajouter un membre</h3>
-    <div class="field">
-      <label for="group-member">Principal (utilisateur, groupe, service principal, identité managée)</label>
-      <select id="group-member" class="input" bind:value={principalToAdd}>
-        <option value="">Sélectionner…</option>
-        {#each app.principals || [] as principal}
-          <option value={principal.uid}>{principal.name || principal.uid} · {principal.kind}</option>
-        {/each}
-      </select>
-    </div>
-    <div class="row"><button class="btn btn-primary" onclick={addMember} disabled={app.busy || !principalToAdd || !actions.canManage()}>Ajouter</button></div>
-    <hr style="border:0;border-top:1px solid var(--border);width:100%" />
-    <div class="row"><button class="btn btn-danger" onclick={deleteGroup} disabled={!actions.canManage()}>Supprimer le groupe</button></div>
+    {#if canManage}
+      <h3>Ajouter un membre</h3>
+      <div class="field">
+        <label for="group-member">Principal (utilisateur, groupe, service principal, identité managée)</label>
+        <select id="group-member" class="input" bind:value={principalToAdd}>
+          <option value="">Sélectionner…</option>
+          {#each app.principals || [] as principal}
+            <option value={principal.uid}>{principal.name || principal.uid} · {principal.kind}</option>
+          {/each}
+        </select>
+      </div>
+      <div class="row"><button class="btn btn-primary" onclick={addMember} disabled={app.busy || !principalToAdd}>Ajouter</button></div>
+      <hr style="border:0;border-top:1px solid var(--border);width:100%" />
+      <div class="row"><button class="btn btn-danger" onclick={deleteGroup}>Supprimer le groupe</button></div>
+    {/if}
   {/if}
 </Drawer>

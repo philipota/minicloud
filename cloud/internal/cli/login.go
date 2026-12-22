@@ -59,7 +59,7 @@ func profileDisplayName(me map[string]any) string {
 func runLogin(ctx context.Context, env *Env, globals Globals, args []string) error {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
 	fs.SetOutput(env.Stderr)
-	server := fs.String("server", "", "MiniCloud server URL")
+	server := fs.String("server", strings.TrimSpace(globals.Server), "MiniCloud server URL")
 	tenant := fs.String("tenant", strings.TrimSpace(globals.Tenant), "tenant name or UID")
 	profileFlag := fs.String("profile", strings.TrimSpace(globals.Profile), "profile name")
 	noBrowser := fs.Bool("no-browser", false, "print authorization URL instead of opening a browser")

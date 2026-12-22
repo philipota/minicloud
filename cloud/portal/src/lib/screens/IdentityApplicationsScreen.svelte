@@ -5,6 +5,7 @@
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
+  const canManage = $derived(actions.can("rbacManage"));
   let createOpen = $state(false);
   let newApp = $state({ name: "", public: true, redirects: "", scopes: "openid profile email groups offline_access api://minicloud/resources.read" });
   async function create() {
@@ -19,7 +20,7 @@
   }
 </script>
 
-<ScreenHeader eyebrow="Identité & accès" title="Applications" description="Applications OIDC autorisées par MiniCloud Identity." actionLabel="Enregistrer une application" onaction={() => (createOpen = true)} />
+<ScreenHeader eyebrow="Identité & accès" title="Applications" description="Applications OIDC autorisées par MiniCloud Identity." actionLabel={canManage ? "Enregistrer une application" : ""} onaction={canManage ? () => (createOpen = true) : undefined} />
 
 {#if app.createdApplication}
   <div class="alert alert-ok small" role="status" style="margin-bottom:1rem">
@@ -31,7 +32,7 @@
 
 <section class="panel panel-pad">
   {#if !app.applications.length}
-    <EmptyState title="Aucune application" description="Enregistrez une application pour utiliser MiniCloud Identity."><button class="btn btn-primary" onclick={() => (createOpen = true)}>Enregistrer une application</button></EmptyState>
+    <EmptyState title="Aucune application" description="Enregistrez une application pour utiliser MiniCloud Identity.">{#if canManage}<button class="btn btn-primary" onclick={() => (createOpen = true)}>Enregistrer une application</button>{/if}</EmptyState>
   {:else}
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Application</th><th>Type</th><th>Redirect URIs</th><th>Scopes</th></tr></thead>

@@ -137,17 +137,20 @@
           app.subscription = app.subscriptions.find((s: any) => s.name === "default") || app.subscriptions[0] || null;
         }
         app.projects = app.subscription ? (await api.get(`/api/v1/tenants/${t}/subscriptions/${encodeURIComponent(app.subscription.uid)}/projects`)).items || [] : [];
-        app.platformServices = (await api.get("/api/v1/platform/services")).items || [];
-        app.catalog = (await api.get("/api/v1/catalog")).items || [];
-        app.settings = (await api.get("/api/v1/settings")).sections || {};
-        app.roles = (await api.get("/api/v1/roles")).items || [];
-        app.servicePrincipals = (await api.get(`/api/v1/tenants/${t}/servicePrincipals`)).items || [];
-        app.localUsers = (await api.get(`/api/v1/tenants/${t}/directory/users`)).items || [];
-        app.applications = (await api.get(`/api/v1/tenants/${t}/applications`)).items || [];
-        app.principalGroups = (await api.get(`/api/v1/tenants/${t}/groups`)).items || [];
-        app.principals = (await api.get(`/api/v1/tenants/${t}/directory/principals`)).items || [];
-        app.managedIdentities = (await api.get(`/api/v1/tenants/${t}/managedIdentities`)).items || [];
-        app.assignments = (await api.get(`/api/v1/tenants/${t}/roleAssignments`)).items || [];
+        const safeItems = async (path: string) => {
+          try { const out = await api.get(path); return out?.items || []; } catch { return []; }
+        };
+        app.platformServices = await safeItems("/api/v1/platform/services");
+        app.catalog = await safeItems("/api/v1/catalog");
+        try { app.settings = (await api.get("/api/v1/settings")).sections || {}; } catch { app.settings = {}; }
+        app.roles = await safeItems("/api/v1/roles");
+        app.servicePrincipals = await safeItems(`/api/v1/tenants/${t}/servicePrincipals`);
+        app.localUsers = await safeItems(`/api/v1/tenants/${t}/directory/users`);
+        app.applications = await safeItems(`/api/v1/tenants/${t}/applications`);
+        app.principalGroups = await safeItems(`/api/v1/tenants/${t}/groups`);
+        app.principals = await safeItems(`/api/v1/tenants/${t}/directory/principals`);
+        app.managedIdentities = await safeItems(`/api/v1/tenants/${t}/managedIdentities`);
+        app.assignments = await safeItems(`/api/v1/tenants/${t}/roleAssignments`);
         await actions.refreshCollections();
         await actions.applyLocation();
       } catch (e: any) { app.error = e.message || String(e); }
@@ -158,7 +161,7 @@
       const t = encodeURIComponent(app.tenant.name);
       const params = new URLSearchParams();
       if (app.subscription) params.set("subscription", app.subscription.uid);
-      app.tenantResources = (await api.get(`/api/v1/tenants/${t}/resources${params.toString() ? `?${params}` : ""}`)).items || [];
+      try { app.tenantResources = (await api.get(`/api/v1/tenants/${t}/resources${params.toString() ? `?${params}` : ""}`)).items || []; } catch { app.tenantResources = []; }
       app.allGroups = (await Promise.all((app.projects || []).map(async (p: any) => {
         try {
           const out = await api.get(`/api/v1/tenants/${t}/projects/${encodeURIComponent(projectRef(p))}/resourceGroups`);
@@ -347,6 +350,9 @@
       } catch (e: any) { app.error = e.message || String(e); }
       finally { app.busy = false; }
     },
+    confirmDisableResourceIdentity(r: any) {
+      actions.askConfirm("Désactiver l'identité managée", `Supprimer l'identité managée de ${r.name} (${r.uid}) et ses jetons ?`, async () => { await actions.disableResourceIdentity(r); });
+    },
     async downloadTerraform(path: string, filename: string) {
       app.error = "";
       try {
@@ -473,14 +479,10 @@
       app.resourceGroupFilter = group;
       navigatePath("/resources");
     },
-    canManage() {
-      if (!app.me) return false;
-      const roles = ["owner", "contributor", "operator"];
-      if ((app.assignments || []).some((a: any) => a.principalUid === app.me.uid && roles.includes(a.role))) return true;
-      const groupNames = app.me.groups || [];
-      if ((app.assignments || []).some((a: any) => groupNames.includes(a.principalUid) && roles.includes(a.role))) return true;
-      return false;
+    can(permission: string) {
+      return !!(app.me?.permissions && app.me.permissions[permission]);
     },
+    canManage() { return actions.can("rbacManage"); },
     dismissCreatedApplication() { app.createdApplication = null; },
     async createUser(user: any) {
       app.busy = true; app.error = ""; app.notice = "";
@@ -633,6 +635,9 @@
         return true;
       } catch (e: any) { app.error = e.message || String(e); return false; }
     },
+    confirmDeleteApplicationRole(clientId: string, role: string) {
+      actions.askConfirm("Supprimer le rôle applicatif", `Supprimer le rôle ${role} et tous ses mappings ?`, async () => { await actions.deleteApplicationRole(clientId, role); });
+    },
     async addApplicationMapping(clientId: string, group: string, role: string) {
       app.busy = true; app.error = ""; app.notice = "";
       try {
@@ -651,6 +656,9 @@
         app.notice = "Mapping supprimé";
         return true;
       } catch (e: any) { app.error = e.message || String(e); return false; }
+    },
+    confirmDeleteApplicationMapping(clientId: string, group: string, role: string) {
+      actions.askConfirm("Supprimer le mapping", `Supprimer le mapping ${group} → ${role} ?`, async () => { await actions.deleteApplicationMapping(clientId, group, role); });
     },
     async createCustomRole(name: string, permissions: string[]) {
       app.busy = true; app.error = ""; app.notice = "";

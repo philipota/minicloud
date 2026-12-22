@@ -5,6 +5,8 @@
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
+  const canWrite = $derived(actions.can("resourcesWrite"));
+  const canDelete = $derived(actions.can("resourcesDelete"));
   let createOpen = $state(false);
   let newName = $state("");
   const project = $derived((app.projects || []).find((p: any) => p.uid === app.route.project || p.name === app.route.project));
@@ -20,13 +22,13 @@
 </script>
 
 <div class="crumbs"><button class="crumb" onclick={() => actions.navigate("/organization/projects")}>Organisation</button><span aria-hidden="true">/</span><span>{project?.name || app.route.project}</span></div>
-<ScreenHeader eyebrow="Projet" title={project?.name || "Projet introuvable"} description={`${groups.length} groupe${groups.length === 1 ? "" : "s"} de ressources`} actionLabel="Créer un groupe de ressources" onaction={() => (createOpen = true)} actionDisabled={!project} />
+<ScreenHeader eyebrow="Projet" title={project?.name || "Projet introuvable"} description={`${groups.length} groupe${groups.length === 1 ? "" : "s"} de ressources`} actionLabel={canWrite ? "Créer un groupe de ressources" : ""} onaction={canWrite ? () => (createOpen = true) : undefined} actionDisabled={!project} />
 
 <section class="panel panel-pad">
   {#if !project}
     <EmptyState title="Projet introuvable" description="Revenez à la liste des projets."><button class="btn" onclick={() => actions.navigate("/organization/projects")}>Retour</button></EmptyState>
   {:else if !groups.length}
-    <EmptyState title="Aucun groupe de ressources" description="Créez un groupe pour accueillir des ressources."><button class="btn btn-primary" onclick={() => (createOpen = true)}>Créer un groupe de ressources</button></EmptyState>
+    <EmptyState title="Aucun groupe de ressources" description="Créez un groupe pour accueillir des ressources.">{#if canWrite}<button class="btn btn-primary" onclick={() => (createOpen = true)}>Créer un groupe de ressources</button>{/if}</EmptyState>
   {:else}
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Nom</th><th>Ressources</th><th></th></tr></thead>
@@ -35,7 +37,7 @@
           <tr>
             <td><strong>{group.name}</strong><div class="mono small muted">{group.uid}</div></td>
             <td>{resourcesFor(group)}</td>
-            <td style="text-align:right"><div class="actions-row" style="justify-content:flex-end"><button class="btn btn-sm" onclick={() => actions.openResourcesFiltered(project.name, group.name)}>Voir les ressources</button><button class="btn btn-danger btn-sm" onclick={() => actions.confirmDeleteResourceGroup(project, group)}>Supprimer</button></div></td>
+            <td style="text-align:right"><div class="actions-row" style="justify-content:flex-end"><button class="btn btn-sm" onclick={() => actions.openResourcesFiltered(project.name, group.name)}>Voir les ressources</button>{#if canDelete}<button class="btn btn-danger btn-sm" onclick={() => actions.confirmDeleteResourceGroup(project, group)}>Supprimer</button>{/if}</div></td>
           </tr>
         {/each}
       </tbody>

@@ -4,6 +4,7 @@
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
+  const canManage = $derived(actions.can("rbacManage"));
   let accessOpen = $state(false);
   let accessKind = $state("role");
   let roleName = $state("");
@@ -41,35 +42,35 @@
 {#if !client}
   <div class="panel panel-pad">Chargement de l'application…</div>
 {:else}
-  <ScreenHeader eyebrow="Application OIDC" title={client.name} description={`clientId ${client.clientId} · ${client.public ? "public (PKCE)" : "confidentiel"}`} actionLabel="Ajouter un rôle ou un mapping" onaction={() => openAccess("role")} />
+  <ScreenHeader eyebrow="Application OIDC" title={client.name} description={`clientId ${client.clientId} · ${client.public ? "public (PKCE)" : "confidentiel"}`} actionLabel={canManage ? "Ajouter un rôle ou un mapping" : ""} onaction={canManage ? () => openAccess("role") : undefined} />
   {#if app.createdApplication?.clientId === client.clientId && app.createdApplication?.clientSecret}
     <div class="alert alert-ok small" role="status" style="margin-bottom:1rem">Secret client affiché une seule fois : <code class="mono">{app.createdApplication.clientSecret}</code></div>
   {/if}
 
   <div class="grid cols-2">
     <section class="panel panel-pad">
-      <div class="section-head"><h2>Rôles applicatifs</h2><button class="btn btn-sm" onclick={() => openAccess("role")}>Ajouter un rôle</button></div>
+      <div class="section-head"><h2>Rôles applicatifs</h2>{#if canManage}<button class="btn btn-sm" onclick={() => openAccess("role")}>Ajouter un rôle</button>{/if}</div>
       {#if !app.applicationRoles?.length}<div class="empty">Aucun rôle applicatif déclaré.</div>
       {:else}
         <div class="stack">
           {#each app.applicationRoles as role}
             <div class="row" style="justify-content:space-between;border-bottom:1px solid var(--border);padding-bottom:6px">
               <div><strong class="mono">{role.role}</strong>{#if role.description}<div class="small muted">{role.description}</div>{/if}</div>
-              <button class="btn btn-danger btn-sm" onclick={() => actions.deleteApplicationRole(client.clientId, role.role)} disabled={!actions.canManage()}>Supprimer</button>
+              {#if canManage}<button class="btn btn-danger btn-sm" onclick={() => actions.confirmDeleteApplicationRole(client.clientId, role.role)}>Supprimer</button>{/if}
             </div>
           {/each}
         </div>
       {/if}
     </section>
     <section class="panel panel-pad">
-      <div class="section-head"><h2>Mapping groupes → rôles</h2><button class="btn btn-sm" onclick={() => openAccess("mapping")}>Ajouter un mapping</button></div>
+      <div class="section-head"><h2>Mapping groupes → rôles</h2>{#if canManage}<button class="btn btn-sm" onclick={() => openAccess("mapping")}>Ajouter un mapping</button>{/if}</div>
       {#if !app.applicationMappings?.length}<div class="empty">Aucun mapping groupe → rôle.</div>
       {:else}
         <div class="stack">
           {#each app.applicationMappings as mapping}
             <div class="row" style="justify-content:space-between;border-bottom:1px solid var(--border);padding-bottom:6px">
               <div><strong>{mapping.group}</strong> <span class="muted">→</span> <code class="mono">{mapping.role}</code></div>
-              <button class="btn btn-danger btn-sm" onclick={() => actions.deleteApplicationMapping(client.clientId, mapping.group, mapping.role)} disabled={!actions.canManage()}>Supprimer</button>
+              {#if canManage}<button class="btn btn-danger btn-sm" onclick={() => actions.confirmDeleteApplicationMapping(client.clientId, mapping.group, mapping.role)}>Supprimer</button>{/if}
             </div>
           {/each}
         </div>
@@ -88,10 +89,12 @@
           <dt>Redirect URIs</dt><dd class="mono">{(client.redirectUris || []).join(", ") || "—"}</dd>
           <dt>Scopes</dt><dd class="mono">{(client.scopes || []).join(" ")}</dd>
         </dl>
-        <div class="row">
-          {#if !client.public}<button class="btn" onclick={() => actions.rotateApplicationSecret(client)} disabled={!actions.canManage()}>Nouveau secret</button>{/if}
-          {#if client.clientId !== "minicloud-portal" && client.clientId !== "minicloud-cli"}<button class="btn btn-danger" onclick={deleteApp} disabled={!actions.canManage()}>Supprimer l'application</button>{/if}
-        </div>
+        {#if canManage}
+          <div class="row">
+            {#if !client.public}<button class="btn" onclick={() => actions.rotateApplicationSecret(client)}>Nouveau secret</button>{/if}
+            {#if client.clientId !== "minicloud-portal" && client.clientId !== "minicloud-cli"}<button class="btn btn-danger" onclick={deleteApp}>Supprimer l'application</button>{/if}
+          </div>
+        {/if}
       </div>
     </details>
   </section>

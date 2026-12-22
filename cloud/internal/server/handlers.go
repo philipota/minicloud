@@ -104,10 +104,29 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.principal(r)
+	scope := rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}
+	permissions := map[string]bool{
+		"resourcesRead":           s.allowed(p, rbac.ActionResourcesRead, scope),
+		"resourcesWrite":          s.allowed(p, rbac.ActionResourcesWrite, scope),
+		"resourcesDelete":         s.allowed(p, rbac.ActionResourcesDelete, scope),
+		"resourcesAction":         s.allowed(p, rbac.ActionResourcesAction, scope),
+		"secretsReveal":           s.allowed(p, rbac.ActionSecretsReveal, scope),
+		"locksManage":             s.allowed(p, rbac.ActionLocksManage, scope),
+		"rbacManage":              s.allowed(p, rbac.ActionRBACManage, scope),
+		"auditRead":               s.allowed(p, rbac.ActionAuditRead, scope),
+		"projectsManage":          s.allowed(p, rbac.ActionProjectsManage, scope),
+		"servicePrincipalsManage": s.allowed(p, rbac.ActionServicePrincipalsManage, scope),
+		"quotasRead":              s.allowed(p, rbac.ActionQuotasRead, scope),
+		"settingsRead":            s.allowed(p, rbac.ActionSettingsRead, scope),
+		"settingsManage":          s.allowed(p, rbac.ActionSettingsManage, scope),
+		"providersManage":         s.allowed(p, rbac.ActionProvidersManage, scope),
+		"backupsManage":           s.allowed(p, rbac.ActionBackupsManage, scope),
+	}
 	out := struct {
 		auth.Principal
-		CSRFToken string `json:"csrfToken,omitempty"`
-	}{Principal: p}
+		CSRFToken   string          `json:"csrfToken,omitempty"`
+		Permissions map[string]bool `json:"permissions"`
+	}{Principal: p, Permissions: permissions}
 	if sess, ok := r.Context().Value(webSessionKey).(*auth.WebSession); ok {
 		out.CSRFToken = sess.CSRFToken
 	}
@@ -495,6 +514,7 @@ func (s *Server) handleRoleAssignCreate(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, 422, "validation_error", "principal invalide", nil)
 		return
 	}
+	scopeUID := req.ScopeUID
 	switch domain.ScopeType(req.ScopeType) {
 	case domain.ScopeTenant:
 		if req.ScopeUID != ten.UID {
@@ -502,16 +522,19 @@ func (s *Server) handleRoleAssignCreate(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	case domain.ScopeProject:
-		if _, err := s.deps.Store.GetProject(r.Context(), ten.UID, req.ScopeUID); err != nil {
+		project, err := s.deps.Store.GetProject(r.Context(), ten.UID, req.ScopeUID)
+		if err != nil {
 			writeErr(w, 422, "validation_error", "scope projet invalide", nil)
 			return
 		}
+		scopeUID = project.UID
 	case domain.ScopeResourceGroup:
 		found := false
 		if projects, err := s.deps.Store.ListProjects(r.Context(), ten.UID); err == nil {
 			for _, project := range projects {
-				if _, err := s.deps.Store.GetResourceGroup(r.Context(), project.UID, req.ScopeUID); err == nil {
+				if group, err := s.deps.Store.GetResourceGroup(r.Context(), project.UID, req.ScopeUID); err == nil {
 					found = true
+					scopeUID = group.UID
 					break
 				}
 			}
@@ -526,9 +549,10 @@ func (s *Server) handleRoleAssignCreate(w http.ResponseWriter, r *http.Request) 
 			writeErr(w, 422, "validation_error", "scope ressource invalide", nil)
 			return
 		}
+		scopeUID = res.UID
 	}
 	uid, _ := domain.NewUID()
-	a := domain.RoleAssignment{UID: uid, PrincipalUID: req.PrincipalUID, Role: req.Role, ScopeType: req.ScopeType, ScopeUID: req.ScopeUID, TenantUID: ten.UID}
+	a := domain.RoleAssignment{UID: uid, PrincipalUID: req.PrincipalUID, Role: req.Role, ScopeType: req.ScopeType, ScopeUID: scopeUID, TenantUID: ten.UID}
 	if err := s.deps.Store.CreateRoleAssignment(r.Context(), a); errors.Is(err, store.ErrConflict) {
 		writeErr(w, 409, "conflict", "assignment existant", nil)
 		return
@@ -536,6 +560,7 @@ func (s *Server) handleRoleAssignCreate(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
+	s.record(r, p, ten.UID, "", "roleAssignments.create", uid, "role_assignment", "Succeeded", map[string]any{"principalUid": req.PrincipalUID, "role": req.Role, "scopeType": req.ScopeType, "scopeUid": scopeUID})
 	writeJSON(w, 201, a)
 }
 func (s *Server) handleOperationRun(w http.ResponseWriter, r *http.Request) {
@@ -676,10 +701,12 @@ func (s *Server) handleRoleAssignDelete(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, 404, "not_found", "assignment introuvable", nil)
 		return
 	}
-	if err := s.deps.Store.DeleteRoleAssignment(r.Context(), r.PathValue("uid")); err != nil {
+	targetUID := r.PathValue("uid")
+	if err := s.deps.Store.DeleteRoleAssignment(r.Context(), targetUID); err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
+	s.record(r, p, ten.UID, "", "roleAssignments.delete", targetUID, "role_assignment", "Succeeded", nil)
 	writeJSON(w, 204, nil)
 }
 

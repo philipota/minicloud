@@ -5,6 +5,10 @@
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
+  const canAction = $derived(actions.can("resourcesAction"));
+  const canDelete = $derived(actions.can("resourcesDelete"));
+  const canWrite = $derived(actions.can("resourcesWrite"));
+  const canReveal = $derived(actions.can("secretsReveal"));
   let actionOpen = $state(false);
   let actionName = $state("");
   let actionParams = $state("{}");
@@ -53,13 +57,13 @@
 {:else if !r}
   <div class="empty"><p><strong>Ressource introuvable.</strong></p><button class="btn" onclick={() => actions.navigate("/resources")}>Retour aux ressources</button></div>
 {:else}
-  <ScreenHeader eyebrow={`${r.provider}/${r.type}`} title={r.name} description={`${service?.name || r.provider} · ${r.project} / ${r.resourceGroup}`} actionLabel="Exécuter une action" onaction={() => openAction()}>
+  <ScreenHeader eyebrow={`${r.provider}/${r.type}`} title={r.name} description={`${service?.name || r.provider} · ${r.project} / ${r.resourceGroup}`} actionLabel={canAction ? "Exécuter une action" : ""} onaction={canAction ? () => openAction() : undefined}>
     <span class={`tag ${stateClass()}`}>{r.status?.provisioningState || "Pending"}</span>
     <details class="detail-menu">
       <summary class="btn btn-sm" aria-label="Actions secondaires">Plus</summary>
       <div class="menu-panel" role="menu">
         <button class="btn btn-sm" role="menuitem" onclick={() => actions.downloadTerraform(actions.resourcePath(r) + "/terraform", `minicloud-${r.name}.tf`)}>Télécharger Terraform</button>
-        <button class="btn btn-danger btn-sm" role="menuitem" onclick={() => actions.confirmDeleteResource(r)}>Supprimer la ressource</button>
+        {#if canDelete}<button class="btn btn-danger btn-sm" role="menuitem" onclick={() => actions.confirmDeleteResource(r)}>Supprimer la ressource</button>{/if}
       </div>
     </details>
   </ScreenHeader>
@@ -98,14 +102,14 @@
     </div>
   {:else if app.resourceTab === "actions"}
     <section class="panel panel-pad">
-      <div class="section-head"><h2>Actions disponibles</h2><button class="btn btn-primary btn-sm" onclick={() => openAction()}>Exécuter une action</button></div>
+      <div class="section-head"><h2>Actions disponibles</h2>{#if canAction}<button class="btn btn-primary btn-sm" onclick={() => openAction()}>Exécuter une action</button>{/if}</div>
       {#if !actionList().length}<div class="empty">Aucune action déclarée pour ce type de ressource.</div>
       {:else}
         <div class="stack">
           {#each actionList() as action}
             <div class="row" style="justify-content:space-between;border-bottom:1px solid var(--border);padding-bottom:8px">
               <span class="mono small">{action}</span>
-              <button class="btn btn-sm" onclick={() => openAction(action)}>Configurer</button>
+              {#if canAction}<button class="btn btn-sm" onclick={() => openAction(action)}>Configurer</button>{/if}
             </div>
           {/each}
         </div>
@@ -121,8 +125,8 @@
             <div class="row" style="justify-content:space-between;border-bottom:1px solid var(--border);padding-bottom:8px">
               <div><strong class="mono">{secret}</strong>{#if app.reveal[r.uid + ":" + secret] !== undefined}<div class="row" style="margin-top:6px"><code class="mono inline-code">{app.reveal[r.uid + ":" + secret]}</code><button class="btn btn-sm" onclick={() => actions.hideSecret(r.uid + ":" + secret)}>Masquer</button></div>{/if}</div>
               <div class="actions-row">
-                <button class="btn btn-sm" onclick={() => actions.revealSecret(r, secret)}>Révéler</button>
-                <button class="btn btn-sm" onclick={() => actions.rotateSecret(r, secret)}>Rotation</button>
+                {#if canReveal}<button class="btn btn-sm" onclick={() => actions.revealSecret(r, secret)}>Révéler</button>{/if}
+                {#if canAction}<button class="btn btn-sm" onclick={() => actions.rotateSecret(r, secret)}>Rotation</button>{/if}
               </div>
             </div>
           {/each}
@@ -139,10 +143,10 @@
           <dt>Type</dt><dd>{app.resourceIdentity.type || "SystemAssigned"}</dd>
           <dt>Ressource</dt><dd>{r.resourceGroup} / {r.name}</dd>
         </dl>
-        <div class="row" style="margin-top:1rem"><button class="btn btn-danger btn-sm" onclick={() => actions.disableResourceIdentity(r)}>Désactiver l'identité</button></div>
+        {#if canDelete}<div class="row" style="margin-top:1rem"><button class="btn btn-danger btn-sm" onclick={() => actions.confirmDisableResourceIdentity(r)}>Désactiver l'identité</button></div>{/if}
       {:else}
         <p class="muted small">Aucune identité managée n'est associée à cette ressource.</p>
-        <button class="btn btn-primary" onclick={() => actions.enableResourceIdentity(r)} disabled={app.busy}>Activer l'identité managée système</button>
+        {#if canWrite}<button class="btn btn-primary" onclick={() => actions.enableResourceIdentity(r)} disabled={app.busy}>Activer l'identité managée système</button>{/if}
       {/if}
     </section>
   {:else if app.resourceTab === "activity"}
@@ -171,5 +175,5 @@
     <textarea id="action-params" class="input mono" style="min-height:140px" bind:value={actionParams} spellcheck="false"></textarea>
   </div>
   {#if actionError}<div class="alert alert-error" role="alert">{actionError}</div>{/if}
-  <div class="row"><button class="btn btn-primary" onclick={runAction} disabled={app.busy || !actionName}>Exécuter</button><button class="btn" onclick={() => (actionOpen = false)}>Annuler</button></div>
+  <div class="row">{#if canAction}<button class="btn btn-primary" onclick={runAction} disabled={app.busy || !actionName}>Exécuter</button>{/if}<button class="btn" onclick={() => (actionOpen = false)}>Annuler</button></div>
 </Drawer>

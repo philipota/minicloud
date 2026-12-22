@@ -81,7 +81,7 @@ func ExtractGlobals(args []string) (Globals, []string, error) {
 			name, value, hasValue = arg[:idx], arg[idx+1:], true
 		}
 		switch name {
-		case "--profile", "--tenant", "--subscription", "--output", "-o":
+		case "--profile", "--tenant", "--subscription", "--output", "-o", "--server":
 			if !hasValue {
 				if i+1 >= len(args) {
 					return Globals{}, nil, fmt.Errorf("valeur manquante pour %s", name)
@@ -98,6 +98,8 @@ func ExtractGlobals(args []string) (Globals, []string, error) {
 				g.Subscription = value
 			case "--output", "-o":
 				g.Output = value
+			case "--server":
+				g.Server = value
 			}
 		default:
 			rest = append(rest, arg)

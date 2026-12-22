@@ -230,6 +230,7 @@ func (s *Store) TouchToken(ctx context.Context, uid string) error {
 var _ = time.Now
 
 func (s *Store) DeletePrincipal(ctx context.Context, uid string) error {
+	principal, perr := s.GetPrincipal(ctx, uid)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -237,6 +238,11 @@ func (s *Store) DeletePrincipal(ctx context.Context, uid string) error {
 	defer tx.Rollback()
 	for _, q := range []string{`DELETE FROM tokens WHERE principal_uid=?`, `DELETE FROM oauth_refresh_tokens WHERE principal_uid=?`, `DELETE FROM role_assignments WHERE principal_uid=?`, `DELETE FROM principals WHERE uid=?`} {
 		if _, err := tx.ExecContext(ctx, q, uid); err != nil {
+			return err
+		}
+	}
+	if perr == nil && principal.Kind == "group" {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM role_assignments WHERE tenant_uid=? AND principal_uid=?`, principal.TenantUID, principal.Name); err != nil {
 			return err
 		}
 	}

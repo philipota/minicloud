@@ -153,6 +153,12 @@ func (s *Server) identitySessionFromRequest(r *http.Request) (*auth.WebSession, 
 	for _, name := range []string{"minicloud_identity_session", "minicloud_session"} {
 		if c, err := r.Cookie(name); err == nil {
 			if sess, ok := s.webSessions.Get(c.Value); ok {
+				principal, perr := s.deps.Store.GetPrincipal(r.Context(), sess.Principal.UID)
+				if perr != nil || principal.Disabled {
+					s.webSessions.Delete(c.Value)
+					return nil, false
+				}
+				sess.Principal = auth.Principal{UID: principal.UID, TenantUID: principal.TenantUID, Kind: principal.Kind, Subject: principal.Subject, Email: principal.Email, Name: principal.Name, Groups: principal.Groups}
 				return sess, true
 			}
 		}

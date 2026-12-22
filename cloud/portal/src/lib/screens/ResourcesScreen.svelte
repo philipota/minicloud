@@ -3,6 +3,7 @@
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
+  const canWrite = $derived(actions.can("resourcesWrite"));
   let query = $state("");
   $effect(() => { query = app.resourceQuery || ""; });
   const types = $derived.by(() => {
@@ -30,7 +31,7 @@
   function runSearch() { void actions.searchResources(query, app.resourceTypeFilter); }
 </script>
 
-<ScreenHeader eyebrow="Ressources" title="Explorateur" description="Rechercher, filtrer et ouvrir une ressource." actionLabel="Créer une ressource" onaction={() => actions.navigate("/resources/new")} />
+<ScreenHeader eyebrow="Ressources" title="Explorateur" description="Rechercher, filtrer et ouvrir une ressource." actionLabel={canWrite ? "Créer une ressource" : ""} onaction={canWrite ? () => actions.navigate("/resources/new") : undefined} />
 
 <section class="panel panel-pad">
   <div class="row" style="margin-bottom:1rem">
@@ -63,7 +64,7 @@
     <div class="empty">
       <p><strong>Aucune ressource trouvée.</strong></p>
       <p class="muted small">Modifiez la recherche ou créez une nouvelle ressource.</p>
-      <button class="btn btn-primary" onclick={() => actions.navigate("/resources/new")}>Créer une ressource</button>
+      {#if canWrite}<button class="btn btn-primary" onclick={() => actions.navigate("/resources/new")}>Créer une ressource</button>{/if}
     </div>
   {:else}
     <div class="table-wrap"><table class="table">

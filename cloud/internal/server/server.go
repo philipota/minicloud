@@ -141,6 +141,13 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 		}
 		if cookie, err := r.Cookie("minicloud_session"); err == nil {
 			if sess, ok := s.webSessions.Get(cookie.Value); ok {
+				principal, perr := s.deps.Store.GetPrincipal(r.Context(), sess.Principal.UID)
+				if perr != nil || principal.Disabled {
+					s.webSessions.Delete(cookie.Value)
+					writeErr(w, 401, "unauthenticated", "authentification requise", nil)
+					return
+				}
+				sess.Principal = auth.Principal{UID: principal.UID, TenantUID: principal.TenantUID, Kind: principal.Kind, Subject: principal.Subject, Email: principal.Email, Name: principal.Name, Groups: principal.Groups}
 				if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
 					if sess.CSRFToken == "" || subtle.ConstantTimeCompare([]byte(sess.CSRFToken), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
 						writeErr(w, 403, "csrf_failed", "jeton CSRF invalide", nil)
@@ -161,6 +168,9 @@ func (s *Server) allowed(p auth.Principal, action rbac.Action, scope rbac.Scope)
 		return false
 	}
 	ctx := context.Background()
+	if pr, err := s.deps.Store.GetPrincipal(ctx, p.UID); err != nil || pr.Disabled {
+		return false
+	}
 	assignments, err := s.deps.Store.ListRoleAssignmentsFor(ctx, p.UID)
 	if err != nil {
 		return false

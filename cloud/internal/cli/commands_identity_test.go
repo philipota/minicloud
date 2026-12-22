@@ -163,7 +163,7 @@ func TestIdentityCommandsRequestBodiesAndRedaction(t *testing.T) {
 	}
 
 	env, _, errOut = cliEnvForServer(t, srv.ts)
-	if code := Run([]string{"identity", "application", "mapping", "delete", "app1", "--group", "Platform Admins", "--role", "admin"}, env); code != 0 {
+	if code := Run([]string{"identity", "application", "mapping", "delete", "app1", "--group", "Platform Admins", "--role", "admin", "--yes"}, env); code != 0 {
 		t.Fatalf("mapping delete code=%d err=%s", code, errOut.String())
 	}
 	last = srv.last()

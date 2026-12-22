@@ -5,6 +5,7 @@
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
+  const canManage = $derived(actions.can("rbacManage"));
   let createOpen = $state(false);
   let newUser = $state({ name: "", email: "", password: "", groups: "" });
   let selectedUser = $state<any>(null);
@@ -38,11 +39,11 @@
   }
 </script>
 
-<ScreenHeader eyebrow="Identité & accès" title="Utilisateurs" description="Comptes locaux et fédérés de MiniCloud Identity." actionLabel="Créer un utilisateur" onaction={() => (createOpen = true)} />
+<ScreenHeader eyebrow="Identité & accès" title="Utilisateurs" description="Comptes locaux et fédérés de MiniCloud Identity." actionLabel={canManage ? "Créer un utilisateur" : ""} onaction={canManage ? () => (createOpen = true) : undefined} />
 
 <section class="panel panel-pad">
   {#if !app.localUsers.length}
-    <EmptyState title="Aucun utilisateur" description="Créez un compte local ou connectez un fournisseur OIDC fédéré."><button class="btn btn-primary" onclick={() => (createOpen = true)}>Créer un utilisateur</button></EmptyState>
+    <EmptyState title="Aucun utilisateur" description="Créez un compte local ou connectez un fournisseur OIDC fédéré.">{#if canManage}<button class="btn btn-primary" onclick={() => (createOpen = true)}>Créer un utilisateur</button>{/if}</EmptyState>
   {:else}
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Utilisateur</th><th>Groupes</th><th>Type</th><th></th></tr></thead>
@@ -74,14 +75,16 @@
     <div class="field"><label for="edit-user-email">Email</label><input id="edit-user-email" class="input" type="email" bind:value={editUser.email} /></div>
     <label class="row small"><input type="checkbox" bind:checked={editUser.disabled} /> Compte désactivé</label>
     <div class="small muted">Subject / sub OIDC : <code class="mono">{selectedUser.subject || "—"}</code></div>
-    <div class="row"><button class="btn btn-primary" onclick={saveUser} disabled={app.busy}>Enregistrer</button></div>
+    {#if canManage}<div class="row"><button class="btn btn-primary" onclick={saveUser} disabled={app.busy}>Enregistrer</button></div>{/if}
     <hr style="border:0;border-top:1px solid var(--border);width:100%" />
     <h3>Groupes</h3>
     <p class="small">{(selectedUser.groups || []).join(", ") || "Aucun groupe"} {#if selectedUser.localGroups?.length}<span class="muted">(locaux : {selectedUser.localGroups.join(", ")})</span>{/if}</p>
-    <h3>Réinitialiser le mot de passe</h3>
-    <div class="field"><label for="reset-user-password">Nouveau mot de passe</label><input id="reset-user-password" class="input" type="password" bind:value={resetPassword} autocomplete="new-password" /></div>
-    <div class="row"><button class="btn" onclick={savePassword} disabled={app.busy || resetPassword.length < 8}>Mettre à jour le mot de passe</button></div>
-    <hr style="border:0;border-top:1px solid var(--border);width:100%" />
-    <div class="row"><button class="btn btn-danger" onclick={deleteUser} disabled={!actions.canManage()}>Supprimer l'utilisateur</button></div>
+    {#if canManage}
+      <h3>Réinitialiser le mot de passe</h3>
+      <div class="field"><label for="reset-user-password">Nouveau mot de passe</label><input id="reset-user-password" class="input" type="password" bind:value={resetPassword} autocomplete="new-password" /></div>
+      <div class="row"><button class="btn" onclick={savePassword} disabled={app.busy || resetPassword.length < 8}>Mettre à jour le mot de passe</button></div>
+      <hr style="border:0;border-top:1px solid var(--border);width:100%" />
+      <div class="row"><button class="btn btn-danger" onclick={deleteUser}>Supprimer l'utilisateur</button></div>
+    {/if}
   {/if}
 </Drawer>

@@ -3,6 +3,7 @@
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
+  const canWrite = $derived(actions.can("resourcesWrite"));
   let project = $state("");
   let group = $state("");
   let provider = $state("");
@@ -42,6 +43,9 @@
 
 <ScreenHeader eyebrow="Ressources" title="Créer une ressource" description="Choisissez un type, configurez l'essentiel puis créez la ressource." />
 
+{#if !canWrite}
+  <div class="alert">Permission insuffisante pour créer une ressource.</div>
+{:else}
 <form class="panel panel-pad form-grid" onsubmit={submit} style="max-width:760px">
   <div class="field">
     <label for="res-type">Type de ressource</label>
@@ -66,3 +70,4 @@
   {/if}
   <div class="row"><button class="btn btn-primary" type="submit" disabled={app.busy || !name.trim() || !type || !project || !group}>Créer la ressource</button><button class="btn" type="button" onclick={() => actions.navigate("/resources")}>Annuler</button></div>
 </form>
+{/if}

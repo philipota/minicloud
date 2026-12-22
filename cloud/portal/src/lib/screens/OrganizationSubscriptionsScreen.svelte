@@ -5,6 +5,7 @@
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
+  const canManage = $derived(actions.can("projectsManage"));
   let createOpen = $state(false);
   let newName = $state("");
   async function create() {
@@ -14,11 +15,11 @@
   }
 </script>
 
-<ScreenHeader eyebrow="Organisation" title="Souscriptions" description="Souscriptions du tenant et périmètre actif." actionLabel="Créer une souscription" onaction={() => (createOpen = true)} />
+<ScreenHeader eyebrow="Organisation" title="Souscriptions" description="Souscriptions du tenant et périmètre actif." actionLabel={canManage ? "Créer une souscription" : ""} onaction={canManage ? () => (createOpen = true) : undefined} />
 
 <section class="panel panel-pad">
   {#if !app.subscriptions.length}
-    <EmptyState title="Aucune souscription" description="Créez une souscription pour organiser les projets."><button class="btn btn-primary" onclick={() => (createOpen = true)}>Créer une souscription</button></EmptyState>
+    <EmptyState title="Aucune souscription" description="Créez une souscription pour organiser les projets.">{#if canManage}<button class="btn btn-primary" onclick={() => (createOpen = true)}>Créer une souscription</button>{/if}</EmptyState>
   {:else}
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Nom</th><th>Plan</th><th>État</th><th></th></tr></thead>
@@ -31,7 +32,7 @@
             <td style="text-align:right">
               <div class="actions-row" style="justify-content:flex-end">
                 {#if app.subscription?.uid !== sub.uid}<button class="btn btn-sm" onclick={() => actions.switchSubscription(sub.uid)}>Activer</button>{/if}
-                {#if sub.name !== "default"}<button class="btn btn-danger btn-sm" onclick={() => actions.confirmDeleteSubscription(sub)}>Supprimer</button>{/if}
+                {#if canManage && sub.name !== "default"}<button class="btn btn-danger btn-sm" onclick={() => actions.confirmDeleteSubscription(sub)}>Supprimer</button>{/if}
               </div>
             </td>
           </tr>

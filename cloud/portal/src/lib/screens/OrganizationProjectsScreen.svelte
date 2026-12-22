@@ -5,6 +5,7 @@
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
+  const canManage = $derived(actions.can("projectsManage"));
   let createOpen = $state(false);
   let newName = $state("");
   function groupsFor(project: any) { return (app.allGroups || []).filter((g: any) => g.projectUid === project.uid || g.project === project.name).length; }
@@ -16,11 +17,11 @@
   }
 </script>
 
-<ScreenHeader eyebrow={`Organisation · ${app.subscription?.name || ""}`} title="Projets" description="Projets de la souscription active." actionLabel="Créer un projet" onaction={() => (createOpen = true)} />
+<ScreenHeader eyebrow={`Organisation · ${app.subscription?.name || ""}`} title="Projets" description="Projets de la souscription active." actionLabel={canManage ? "Créer un projet" : ""} onaction={canManage ? () => (createOpen = true) : undefined} />
 
 <section class="panel panel-pad">
   {#if !app.projects.length}
-    <EmptyState title="Aucun projet" description="Créez un projet pour regrouper les ressources."><button class="btn btn-primary" onclick={() => (createOpen = true)}>Créer un projet</button></EmptyState>
+    <EmptyState title="Aucun projet" description="Créez un projet pour regrouper les ressources.">{#if canManage}<button class="btn btn-primary" onclick={() => (createOpen = true)}>Créer un projet</button>{/if}</EmptyState>
   {:else}
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Nom</th><th>Groupes</th><th>Ressources</th><th></th></tr></thead>
@@ -30,7 +31,7 @@
             <td><button class="clickable-link" onclick={() => actions.openProject(p)}>{p.name}</button><div class="mono small muted">{p.uid}</div></td>
             <td>{groupsFor(p)}</td>
             <td>{resourcesFor(p)}</td>
-            <td style="text-align:right"><button class="btn btn-danger btn-sm" onclick={() => actions.confirmDeleteProject(p)}>Supprimer</button></td>
+            <td style="text-align:right">{#if canManage}<button class="btn btn-danger btn-sm" onclick={() => actions.confirmDeleteProject(p)}>Supprimer</button>{/if}</td>
           </tr>
         {/each}
       </tbody>

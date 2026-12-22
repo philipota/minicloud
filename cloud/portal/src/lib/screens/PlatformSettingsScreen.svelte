@@ -3,6 +3,7 @@
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
+  const canManage = $derived(actions.can("settingsManage"));
   let draft = $state<Record<string, any>>({});
   let advancedJson = $state("{}");
   let advancedError = $state("");
@@ -42,7 +43,7 @@
   function setDraft(name: string, value: any) { draft = { ...draft, [name]: value }; }
 </script>
 
-<ScreenHeader eyebrow="Plateforme" title="Réglages" description="Configuration par section ; les champs secrets sont en écriture seule." actionLabel="Enregistrer les modifications" onaction={save} actionDisabled={app.busy || !app.settingsDoc} />
+<ScreenHeader eyebrow="Plateforme" title="Réglages" description="Configuration par section ; les champs secrets sont en écriture seule." actionLabel={canManage ? "Enregistrer les modifications" : ""} onaction={canManage ? save : undefined} actionDisabled={app.busy || !app.settingsDoc} />
 
 <div class="grid cols-2">
   <section class="panel panel-pad">
@@ -60,6 +61,7 @@
     {#if !app.settingsDoc}
       <p class="muted">Chargement de la section…</p>
     {:else}
+      {#if !canManage}<div class="alert small" style="margin-bottom:.75rem">Lecture seule : permission de gestion des réglages requise.</div>{/if}
       <div class="form-grid">
         {#each Object.entries(properties) as [name]}
           {#if typeOf(name) === "boolean"}
