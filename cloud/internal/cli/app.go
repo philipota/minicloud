@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -29,6 +30,7 @@ type Globals struct {
 	Tenant       string
 	Subscription string
 	Output       string
+	Server       string
 }
 
 var cliUsage = `usage:
@@ -119,7 +121,6 @@ func Run(args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, err)
 		return 2
 	}
-	_ = globals
 	if len(rest) == 0 {
 		fmt.Fprintln(env.Stderr, cliUsage)
 		return 2
@@ -133,6 +134,18 @@ func Run(args []string, env Env) int {
 		return 0
 	case "system":
 		return RunSystem(rest[1:], env)
+	case "login":
+		if err := runLogin(context.Background(), &env, globals, rest[1:]); err != nil {
+			fmt.Fprintln(env.Stderr, err)
+			return 1
+		}
+		return 0
+	case "logout":
+		if err := runLogout(&env, globals, rest[1:]); err != nil {
+			fmt.Fprintln(env.Stderr, err)
+			return 1
+		}
+		return 0
 	default:
 		fmt.Fprintln(env.Stderr, cliUsage)
 		return 2
