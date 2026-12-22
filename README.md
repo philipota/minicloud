@@ -1,149 +1,136 @@
 # arp-homelab
 
-Plateforme homelab déclarative sur Fedora (N100, Podman rootless + Quadlet),
-construite from scratch dans une approche platform/infra.
+Ce dépôt contient trois ensembles clairement séparés :
 
-- Architecture et schémas Mermaid : [`docs/architecture.md`](docs/architecture.md)
-- Design : [`docs/superpowers/specs/2026-12-17-arp-homelab-platform-design.md`](docs/superpowers/specs/2026-12-17-arp-homelab-platform-design.md)
-- Plan : [`docs/superpowers/plans/2026-12-17-arp-homelab-platform.md`](docs/superpowers/plans/2026-12-17-arp-homelab-platform.md)
-- Exploitation : [`docs/operations.md`](docs/operations.md) et [`docs/runbook-cutover.md`](docs/runbook-cutover.md)
-- Applications externes : [`docs/external-apps.md`](docs/external-apps.md)
+1. **MiniCloud** (`cloud/`, `docs/minicloud/`) : produit Go générique de
+   control plane homelab (API, portail embarqué, CLI `minicloud`, provider
+   OpenTofu, ingress/DNS/TLS/ACME, identité, secrets, releases et cycle de vie
+   install/update/rollback).
+2. **Homelab** (`homelab/`) : projet OpenTofu spécifique au homelab, séparé du
+   produit et servant d'exemple officiel d'utilisation de MiniCloud.
+3. **Legacy** (racine historique : `portal/`, `scripts/`, `config/`,
+   `quadlet/`, `host/`, `apps/`, `install*.sh`, workflows `v*`) : ancienne
+   plateforme Podman/Quadlet conservée pour l'historique, non utilisée par
+   MiniCloud/homelab et documentée uniquement comme legacy.
 
-## Installation / mise à jour en une commande
+## MiniCloud
 
-### Depuis un dépôt local (développement)
+Documentation complète :
 
-```bash
-cp .env.example .env   # optionnel
-./install.sh           # installer ou mettre à jour (idempotent)
-./install.sh --dry-run # prévisualiser sans rien modifier
-make check-updates     # podman auto-update --dry-run (mises à jour disponibles)
-make status            # état services/timers/certificats/disque
-make doctor            # diagnostic JSON
-make logs              # journal utilisateur en direct
-make check             # validation complète (secrets, tests, Quadlets)
-```
+- [Index MiniCloud](docs/minicloud/README.md)
+- [Guide d'administration](docs/minicloud/administration.md) : installation,
+  releases, update/rollback, DNS/ingress/ACME, identité/RBAC, KeyVault,
+  sauvegardes, diagnostic
+- [Guide d'utilisation](docs/minicloud/usage.md) : CLI, portail, API, provider
+  OpenTofu
+- [Implémentation du homelab](docs/minicloud/homelab.md)
 
-### Depuis une release GitHub (installateur auto-mis à jour)
-
-L'archive de release est préparée par `python3 scripts/package_release.py`
-(ou automatiquement par GitHub Actions sur un tag `v*`) :
-`arp-homelab-<version>.tar.gz`, `SHA256SUMS`, `install-release.sh`.
+Démarrage rapide :
 
 ```bash
-# Configure le dépôt GitHub (ou passe --github-repo owner/repo)
-./install-release.sh --github-repo <owner>/arp-homelab
+# Portail embarqué + tests + release Go
+cd cloud/portal && npm ci && npm run check && npm run build && cd ..
+cd cloud && go test ./... && go vet ./... && cd ..
+cd cloud/provider-opentofu && go test ./... && cd ../..
+go build -C cloud -o /tmp/minicloud ./cmd/minicloud
+/tmp/minicloud release build --version 0.1.0 --output dist --source-dir cloud
+
+# Installation système (root/systemd) ou locale
+sudo /tmp/minicloud system install \
+  --archive dist/minicloud-0.1.0-linux-amd64.tar.gz \
+  --state-dir /var/lib/minicloud --listen 127.0.0.1:8443 \
+  --public-url https://cloud.example.test
+sudo minicloud system status
+minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
 ```
 
-L'installateur :
-1. interroge la dernière GitHub Release (ou `--version vX.Y.Z`) ;
-2. télécharge l'archive + `SHA256SUMS`, vérifie le SHA-256 ;
-3. installe la release dans `/opt/arp-homelab/releases/<tag>` et bascule le
-   lien `current` (nécessite `sudo`, `arp` l'a) ;
-4. exécute `install.sh` de la release (config persistante dans
-   `~/.config/arp-homelab/install.env`).
+Le premier démarrage affiche un `setupToken` à échanger une seule fois via
+`POST /api/v1/setup` ; voir [Administration](docs/minicloud/administration.md#premier-démarrage).
 
-**Auto-update de l'installateur** : relancer `install-release.sh` (ou
-`/opt/arp-homelab/current/install-release.sh`) vérifie et installe la dernière
-release avant de déployer. Rollback installateur : `--rollback` ou
-`--version vX.Y.Z`. Mode dépôt local sans GitHub : `--no-self-update`.
+### Releases
 
-Pas de gestionnaire de releases maison : **Git** porte l'historique et le
-rollback de configuration (`git checkout <tag> && ./install.sh`), **Podman
-auto-update** (timer systemd natif) gère les mises à jour d'images avec
-rollback automatique en cas d'échec de redémarrage. Voir
-[`docs/operations.md`](docs/operations.md).
+- Tags **MiniCloud** : `minicloud-v<version>` (workflow
+  `.github/workflows/minicloud-release.yml`).
+- Assets : `minicloud-<version>-linux-<arch>.tar.gz` et
+  `minicloud-SHA256SUMS`.
+- Les tags `v*` restent réservés aux releases de l'ancienne plateforme legacy.
 
-## Contenu
+### Portail et captures
 
-- `quadlet/` : unités Quadlet organisées en blocs ordonnés par ordre de démarrage
-  et utilité fonctionnelle (`00-dns`, `01-security-pki`, `02-ingress`, `03-security-detection`,
-  `04-data`, `05-identity`, `06-messaging`, `07-applications` — dont Silo S3)
-  sur le réseau `homelab-net`.
-- `config/` : templates de configuration sans secret + exemples (dont
-  `config/silo/` : Silo S3 local et `config/portal/` : portail mini-cloud,
-  API REST Go, OIDC Authelia, catalogue de services et opérations systemd).
-- `portal/` : backend Go + Huma (API REST/OpenAPI, OIDC, proxys SSO, agent),
-  Swagger UI locale `/api/docs` + frontend SvelteKit/TypeScript/Tailwind
-  compilé et embarqué (`portal/web/build`).
-- `scripts/` : bootstrap hôte, secrets, rendu, installation, validation,
-  renouvellement automatique des certificats, bundle de confiance.
-- `host/` : sysctl, firewalld, Cockpit, SSH hybride PQ, unités systemd,
-  installation quadletman.
-- `apps/` : contrat pour les futures applications externes (aucun code métier).
-- `tests/` : tests unitaires + tests d'intégration (installation dans un HOME
-  temporaire, mise à jour de configuration, auto-update/rollback de
-  l'installateur via un serveur GitHub Releases simulé).
-- `.github/workflows/ci.yml` : CI économe (1 job `ubuntu-latest`, pas de
-  matrice, run annulé si obsolète, timeout 10 min) qui installe prek, exécute
-  les hooks `prek` puis lance le même script `scripts/ci_local.sh` : syntaxe,
-  shellcheck si disponible, compile Python, scan anti-secrets, tests unitaires
-  + intégration, validation, packaging release et dry-run.
-- **CI locale de test sur Fedora** (l'hôte cible) : `make ci` (ou
-  `./scripts/ci_local.sh`), hooks git `pre-commit`/`pre-push` gérés par prek
-  via `make hooks`. La CI construit et teste le frontend SvelteKit
-  (`npm run check`, `npm test`, `npm run build`) avant les tests Go ; Node 22
-  et npm sont requis pour développer/construire le portail, mais absents de
-  l'image d'exécution.
-- **Graphify** : graphe de connaissance du code dans `graphify-out/`
-  (`graph.json`, `graph.html`, `GRAPH_REPORT.md`) + skill OpenCode projet
-  `.opencode/skills/graphify/`, plugin `.opencode/plugins/graphify.js` et
-  consignes `AGENTS.md` ; sources filtrées par `.graphifyignore`.
+Le portail SvelteKit est compilé au build et embarqué dans `cloudd` (aucun
+runtime Node en production). Captures réelles du portail et du CLI :
+`docs/screenshots/minicloud-*.png`.
+
+### Principes techniques
+
+- Go pur pour le backend, le CLI, l'installateur/metteur à jour, le packaging,
+  le provider OpenTofu et le client GitHub Releases.
+- Exceptions actées : portail SvelteKit embarqué au build et HCL OpenTofu pour
+  le homelab.
+- `minicloud system install|update|rollback|status|provider install` :
+  archives vérifiées SHA-256, `releases/<version>`, liens `current`/`previous`,
+  `install.json` `0600`, unité systemd root, snapshot SQLite avant update,
+  healthcheck `/healthz`, rollback automatique en cas d'échec.
+- `cloudd` lit `bootstrap.json` (`listenAddr`, DNS, ingress, ACME/TLS,
+  `publicIP`), démarre le DNS autoritaire et l'ingress dynamique, et résout les
+  `spec.host` publics.
+- `cloudctl` reste un shim de compatibilité pour
+  `bootstrap`/`backup`/`restore`.
+
+## Homelab (projet OpenTofu séparé)
+
+Le projet [`homelab/`](homelab/README.md) déploie dans MiniCloud :
+
+- données : SQL PostgreSQL, S3, KeyVault, DNS interne ;
+- applications/services : Git (Forgejo), Drive, Notify natif,
+  EventBroker/MQTT, VPN, Web statique, Vaultwarden ;
+- identité 100 % MiniCloud : groupes `admins`/`users`, rôle `homelab-reader`,
+  attributions RBAC, application OIDC `forgejo`, rôle applicatif et mapping
+  groupe → rôle ;
+- secrets KeyVault déclarés par Terraform (`minicloud_vault_secret`).
+
+Aucun Authelia, LLDAP ou portail legacy n'est déployé par le homelab.
+
+```bash
+minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
+export TF_CLI_CONFIG_FILE=~/.config/opentofu/minicloud.tfrc
+cd homelab
+cp terraform.tfvars.example terraform.tfvars   # renseigner localement, ne pas commiter
+tofu init && tofu validate && tofu plan
+tofu apply
+```
+
+Guide pas-à-pas, identité, exploitation, limites et suppression :
+[docs/minicloud/homelab.md](docs/minicloud/homelab.md).
+
+## Legacy — ancienne plateforme Python/Podman/Quadlet
+
+> **Legacy uniquement.** Cette section décrit l'ancienne plateforme racine
+> conservée pour l'historique. Elle n'est pas utilisée par MiniCloud ni par le
+> projet `homelab/` et n'est pas requise pour les déployer. Ne pas confondre
+> ses tags/releases `v*`, son portail `portal/` ou ses documentations avec
+> MiniCloud.
+
+- Dossiers historiques : `quadlet/`, `config/`, `portal/`, `scripts/`, `host/`,
+  `apps/`, `tests/`, `install.sh`, `install-release.sh`.
+- Documentation legacy : [`docs/architecture.md`](docs/architecture.md),
+  [`docs/operations.md`](docs/operations.md),
+  [`docs/runbook-cutover.md`](docs/runbook-cutover.md),
+  [`docs/external-apps.md`](docs/external-apps.md),
+  [`docs/archify/README.md`](docs/archify/README.md).
+- Workflow legacy : `.github/workflows/ci.yml` et
+  `.github/workflows/release.yml` (tags `v*`, archive
+  `arp-homelab-<version>.tar.gz`).
+- Captures legacy : `docs/screenshots/portal-*.png` (les captures MiniCloud
+  sont `docs/screenshots/minicloud-*.png`).
+
+Commandes historiques (non MiniCloud) : `./install.sh`, `./install-release.sh`,
+`make status`, `make doctor`, `make check`. Les secrets locaux legacy restent
+hors Git ; ne les mélangez pas avec l'état MiniCloud (`/var/lib/minicloud`).
 
 ## Graphe de code (Graphify)
 
-Le projet utilise [Graphify CLI](https://github.com/Graphify-Labs/graphify)
-(paquet `graphifyy`, commande `graphify`) pour interroger le code par graphe
-plutôt que par recherche brute.
-
-```bash
-uv tool install --python 3.13 graphifyy   # Python 3.11.5–3.14 requis
-make graphify        # extraction AST locale sans LLM + rapport + graph.html
-make graphify-update # mise à jour incrémentale après modification du code
-graphify query "comment fonctionne le proxy SSO Artemis ?"
-graphify path "<symbole A>" "<symbole B>"
-```
-
-- `graphify-out/graph.json` : nœuds, arêtes et communautés interrogeables ;
-- `graphify-out/graph.html` : vue interactive ;
-- `graphify-out/GRAPH_REPORT.md` : hubs, connexions et synthèse ;
-- sorties régénérables localement, `cache/` et fichiers internes ignorés par Git.
-- Pour garder le graphe à jour automatiquement sur les événements Git :
-  `graphify hook install` (optionnel).
-
-## Hooks Git (prek)
-
-Le projet utilise [prek](https://github.com/j178/prek), configuré dans
-`.pre-commit-config.yaml`, pour gérer les hooks Git et les vérifier en CI.
-
-```bash
-uv tool install prek
-make hooks           # installe les hooks pre-commit + pre-push
-make prek-run        # hooks rapides sur tous les fichiers
-prek run --all-files --stage pre-push  # CI locale complète avant push
-```
-
-- `pre-commit` : scan anti-secrets, syntaxe shell, compilation Python et
-  validation du dépôt.
-- `pre-push` : `./scripts/ci_local.sh` (CI locale complète).
-- La CI GitHub installe prek et exécute `prek run --all-files --stage pre-commit`
-  avant `scripts/ci_local.sh`.
-
-## Garanties opérationnelles
-
-- Secrets locaux 512 bits (`secrets.token_urlsafe(64)`, ~86 caractères),
-  générés une fois, jamais dans Git.
-- Configs rendues depuis les templates à chaque install ; `.env` locaux
-  générés avec les secrets locaux en mode `0600`.
-- Zone de données contrôlée `app:app` (`0700`), mappings `UserNS=keep-id` pour
-  les images non-root, refus d'install en root/sudo.
-- firewalld restreint DNS/Cockpit au `LAN_CIDR`, logs en `journald`.
-- SSO : une seule connexion Authelia au portail ouvre les applications OIDC
-  et `forward_auth` publiques via le cookie partagé `.ar-philipot.fr`
-  (consentement implicite) ; Forgejo et LLDAP UI consomment les en-têtes
-  d'identité Authelia via `forward_auth` (proxys SSO pour LLDAP et la console
-  Artemis/Hawtio, sans désactiver la sécurité du broker).
-- Passkeys : Authelia active WebAuthn/passkey login (vérification
-  utilisateur = deux facteurs) et la gestion des passkeys/TOTP depuis
-  l'espace utilisateur (« Passkeys & MFA » dans le portail).
-- Limites connues et checklist de bascule : `docs/operations.md`.
+Le dépôt utilise Graphify pour interroger le code par graphe
+(`graphify-out/`). Voir les commandes `make graphify` / `graphify update .`
+dans les sections historiques et `AGENTS.md` ; le graphe couvre MiniCloud, le
+homelab et le legacy.

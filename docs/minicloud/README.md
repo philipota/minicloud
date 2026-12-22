@@ -1,0 +1,95 @@
+# MiniCloud — documentation
+
+MiniCloud est un control plane homelab générique écrit en **Go**, livré avec :
+
+- un serveur unique `cloudd` (API REST, portail web embarqué, contrôleur de
+  réconciliation, DNS autoritaire et ingress TLS/ACME optionnels) ;
+- un CLI unifié `minicloud` pour l'API, l'identité, les secrets, les releases
+  et le cycle de vie local (installation, mise à jour, rollback) ;
+- un provider OpenTofu `minicloud/minicloud` en Go ;
+- un projet OpenTofu séparé [`homelab/`](../../homelab/README.md) servant à la
+  fois de déploiement réel et d'exemple officiel.
+
+## Guides
+
+| Guide | Contenu |
+| --- | --- |
+| [Administration](administration.md) | Installation, releases, update/rollback, systemd, DNS/ingress/ACME, identité/RBAC, secrets, sauvegardes, diagnostic |
+| [Utilisation](usage.md) | Connexion CLI, portail, API, provider OpenTofu, secrets et exemples de commandes |
+| [Homelab](homelab.md) | Déploiement pas-à-pas du projet `homelab/`, identité native, exploitation, limites et suppression |
+
+## Carte du dépôt
+
+| Chemin | Rôle |
+| --- | --- |
+| `cloud/` | Produit MiniCloud : `cmd/{cloudd,minicloud,cloudctl}`, `internal/`, `portal/`, `provider-opentofu/`, SDK, tests |
+| `homelab/` | Projet OpenTofu spécifique au homelab, exemple officiel d'utilisation du provider |
+| `docs/minicloud/` | Documentation produit et homelab |
+| `docs/screenshots/minicloud-*.png` | Captures réelles du portail et du CLI |
+| Racine historique (`quadlet/`, `scripts/`, `portal/`, `config/`, `host/`, `apps/`, `install*.sh`) | Ancienne plateforme Podman/Quadlet **legacy**, conservée pour l'historique et hors périmètre MiniCloud |
+
+## Démarrage rapide
+
+Prérequis : Go 1.27 pour compiler depuis les sources, Node 22 uniquement pour
+construire les assets du portail (aucun runtime Node en production), Linux avec
+systemd pour le service géré (les flags `--no-systemd --no-start` permettent une
+installation locale sans root).
+
+```bash
+# 1. Construire le portail (assets embarqués) puis le CLI
+cd cloud/portal && npm ci && npm run check && npm run build && cd ..
+go build -o /tmp/minicloud ./cmd/minicloud
+
+# 2. Construire une release versionnée et ses checksums
+cd /home/app/github/arp-homelab
+/tmp/minicloud release build --version 0.1.0 --output dist --source-dir cloud
+
+# 3. Installer mini-cloud dans /opt/minicloud avec état /var/lib/minicloud
+sudo /tmp/minicloud system install \
+  --archive dist/minicloud-0.1.0-linux-amd64.tar.gz \
+  --state-dir /var/lib/minicloud --listen 127.0.0.1:8443 \
+  --public-url https://cloud.example.test
+sudo minicloud system status
+
+# 4. Installer le provider OpenTofu dans un miroir local
+minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
+export TF_CLI_CONFIG_FILE=~/.config/opentofu/minicloud.tfrc
+```
+
+La première installation initialise `state.db`, la clé maîtresse et
+`setup.token`, puis affiche le `setupToken` **une seule fois**. Échangez-le via
+`POST /api/v1/setup` pour créer le tenant, l'administrateur et le service
+principal `owner` (voir [Administration](administration.md#premier-démarrage)).
+Les installations suivantes ne réimpriment pas le jeton et ne détruisent jamais
+l'état existant.
+
+## Principes
+
+- **Go pur** : backend, CLI, installateur/metteur à jour, provider, packaging
+  d'archive et client GitHub sont en Go. Le portail SvelteKit est compilé au
+  build et embarqué dans `cloudd` ; le homelab reste du HCL OpenTofu.
+- **Sécurité par défaut** : état et sauvegardes `0700`, fichiers de secrets et
+  configuration `0600`, sessions HttpOnly, CSRF, confirmation/`--yes` pour les
+  suppressions destructrices, secrets KeyVault chiffrés AES-GCM et jamais
+  réexposés dans les sorties.
+- **Contrats stables** : l'API est versionnée sous `/api/v1`, `cloudctl` reste
+  un shim de compatibilité pour `minicloud system bootstrap|backup|restore`, et
+  les anciens types de ressources restent résolus comme alias.
+- **Aucun fournisseur cloud commercial imposé** : le vocabulaire, l'API, le
+  portail et cette documentation décrivent uniquement MiniCloud et ses
+  contrats.
+
+## Vérifications de développement
+
+```bash
+cd cloud && go test ./... && go vet ./...
+cd provider-opentofu && go test ./... && go vet ./...
+cd ../portal && npm run check && npm run build
+cd ../..
+cd homelab && tofu fmt -check -diff && tofu validate
+./scripts/scan-secrets.sh .
+graphify update .
+```
+
+Les captures du portail et du CLI sont regroupées dans
+[`docs/screenshots/`](../screenshots/) et intégrées dans les guides.

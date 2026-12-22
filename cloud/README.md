@@ -1,11 +1,16 @@
-# Mini Cloud — socle (Phase 1)
+# MiniCloud
 
-Control plane générique en Go pour un mini-cloud générique : tenants, projets,
+Control plane générique en Go pour un mini-cloud homelab : tenants, projets,
 resource groups, ressources génériques, opérations asynchrones, RBAC
-hiérarchique, secrets AES-GCM, réglages versionnés/validés, audit, API REST/OpenAPI
-et bootstrap local.
+hiérarchique, secrets AES-GCM, réglages versionnés/validés, audit, API REST/OpenAPI,
+portail embarqué, DNS/ingress TLS/ACME et cycle de vie install/update/rollback.
 
-## État actuel (Phase 1)
+Documentation complète : [`docs/minicloud/`](../docs/minicloud/README.md)
+([administration](../docs/minicloud/administration.md),
+[utilisation](../docs/minicloud/usage.md),
+[homelab](../docs/minicloud/homelab.md)).
+
+## État actuel
 
 - Module Go : `github.com/philipota/arp-homelab/cloud`
 - État local Unix : `state.db` (SQLite WAL), `secrets.key`, `bootstrap.json`,
@@ -19,9 +24,14 @@ et bootstrap local.
 - Runtime Unix/OCI (`crun`/`runc`), unités systemd persistantes, bundles OCI et
   providers réels `db/postgresql`, `db/redis`, `messaging/mqtt`, `storage/s3`
   sont câblés dans le control plane.
-- Provider OpenTofu (`cloud/provider-opentofu`) : ressources `minicloud_project`,
-  `minicloud_resource_group`, `minicloud_resource` (générique), `minicloud_role_assignment`
-  et `minicloud_service_principal`, authentification token ou service principal.
+- Provider OpenTofu (`cloud/provider-opentofu`) : source `minicloud_tenant`,
+  ressources `minicloud_project`, `minicloud_resource_group`,
+  `minicloud_resource` (générique), `minicloud_group`, `minicloud_role`,
+  `minicloud_role_assignment`, `minicloud_service_principal`,
+  `minicloud_vault_secret` (valeur sensible, rotation/suppression via actions
+  KeyVault), `minicloud_application`, `minicloud_application_role` et
+  `minicloud_application_role_mapping` ; authentification token ou service
+  principal (`client_id`/`client_secret`).
 - **Portail SvelteKit** embarqué (`cloud/portal`) : console cloud, ressources,
   marketplace, réglages, RBAC, audit, actions et connexion service principal ou
   **OIDC navigateur** (`/auth/login`, `/auth/callback`, session HttpOnly,
@@ -220,12 +230,37 @@ minicloud identity role-assignment create --principal <managedIdentityPrincipalI
   exécute un vrai binaire `tofu` (`apply`, `plan` sans drift, `destroy`) contre
   le control plane si `tofu` est dans le `PATH`, sinon le test est ignoré.
 
+## Installation, releases et cycle de vie
+
+```bash
+# Construire une release (portail déjà construit dans portal/build)
+go build -o /tmp/minicloud ./cmd/minicloud
+/tmp/minicloud release build --version 0.1.0 --output ../dist --source-dir .
+/tmp/minicloud system install --archive ../dist/minicloud-0.1.0-linux-amd64.tar.gz \
+  --state-dir /var/lib/minicloud --listen 127.0.0.1:8443 --public-url https://cloud.example.test
+/tmp/minicloud system status --json
+/tmp/minicloud system update --archive ../dist/minicloud-0.2.0-linux-amd64.tar.gz
+/tmp/minicloud system rollback --restore-state --yes
+/tmp/minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
+```
+
+Options utiles : `--dns-listen`, `--ingress-http`, `--ingress-https`,
+`--acme-email`, `--tls-cert`, `--tls-key`, `--public-ip`, `--no-systemd`,
+`--no-start`, `--dry-run`. Les releases GitHub utilisent le tag
+`minicloud-v<version>` et le workflow
+`.github/workflows/minicloud-release.yml` (assets
+`minicloud-<version>-linux-<arch>.tar.gz` + `minicloud-SHA256SUMS`).
+
+`cloudd` lit `bootstrap.json` (`listenAddr`, `publicUrl`, `dnsListen`,
+listeners ingress, ACME/TLS, `publicIp`) et démarre API + contrôleur + DNS
+autoritaire + ingress dynamique selon la configuration.
+
 ## Développement
 
 ```bash
 cd cloud
 go test ./...
-go run ./cmd/cloudctl bootstrap --state-dir /tmp/minicloud-dev --listen 127.0.0.1:8443
+go run ./cmd/minicloud system bootstrap --state-dir /tmp/minicloud-dev --listen 127.0.0.1:8443
 go run ./cmd/cloudd --state-dir /tmp/minicloud-dev
 ```
 

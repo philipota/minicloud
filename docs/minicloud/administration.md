@@ -1,0 +1,360 @@
+# Administration MiniCloud
+
+Ce guide couvre l'installation, le cycle de vie, l'exposition réseau
+(DNS/ingress/TLS/ACME), l'identité, les secrets, les sauvegardes et le
+diagnostic de MiniCloud.
+
+## 1. Prérequis et permissions
+
+- Linux avec systemd pour le service `minicloud.service` ; `systemd` gère aussi
+  le runtime Unix/OCI (`crun`/`runc`) des charges.
+- Le service tourne en **root** car il pilote systemd et les conteneurs. Les
+  répertoires d'état sont en `0700`, les fichiers sensibles (`secrets.key`,
+  `bootstrap.json`, `setup.token`, `install.json`, clés TLS privées) en `0600`.
+- Ports typiques : API `127.0.0.1:8443` (derrière un reverse proxy ou exposée
+  volontairement), DNS `53/udp`, ingress `80/tcp` et `443/tcp`.
+- Pour ACME : ports `80` et `443` joignables depuis Internet et enregistrements
+  DNS publics pointant vers le serveur. Sinon, utilisez un certificat statique
+  (`--tls-cert`/`--tls-key`) ou un terminateur TLS devant l'API.
+- Ne placez jamais de secret dans Git, un fichier `terraform.tfvars.example`,
+  une capture ou un ticket. Utilisez des variables d'environnement ou des
+  fichiers `0600` hors dépôt.
+
+## 2. Construire une release
+
+Le packaging est en Go (`minicloud release build`) et produit :
+
+- `minicloud-<version>-linux-amd64.tar.gz` (ou `arm64`) contenant
+  `bin/minicloud`, `bin/cloudd`, `bin/terraform-provider-minicloud`,
+  `README.md` et `VERSION` ;
+- `minicloud-SHA256SUMS` (plusieurs architectures fusionnées dans le même
+  fichier).
+
+```bash
+cd cloud/portal && npm ci && npm run check && npm run build && cd ../..
+cd cloud && go test ./... && go vet ./... && cd ..
+cd cloud/provider-opentofu && go test ./... && go vet ./... && cd ../..
+go build -C cloud -o /tmp/minicloud ./cmd/minicloud
+/tmp/minicloud release build --version 0.1.0 --output dist --source-dir cloud
+# Optionnel : deuxième architecture
+/tmp/minicloud release build --version 0.1.0 --output dist --source-dir cloud \
+  --os linux --arch arm64
+cat dist/minicloud-SHA256SUMS
+```
+
+Les releases publiées utilisent le workflow GitHub
+`.github/workflows/minicloud-release.yml` et le préfixe de tag
+`minicloud-v<version>` (jamais `v*`, réservé à l'ancienne plateforme legacy).
+Les assets sont `minicloud-<version>-linux-<arch>.tar.gz` et
+`minicloud-SHA256SUMS`.
+
+![minicloud release build](../screenshots/minicloud-cli-release-build.png)
+
+## 3. Installer, mettre à jour et restaurer
+
+### Installation
+
+Deux sources possibles :
+
+- GitHub Releases : `--github-repo owner/repo --version latest|VERSION` ;
+- archive locale ou URL : `--archive PATH|URL` avec `--sha256 HEX` obligatoire
+  pour une URL distante.
+
+```bash
+sudo minicloud system install \
+  --github-repo philipota/arp-homelab --version latest \
+  --prefix /opt/minicloud --state-dir /var/lib/minicloud \
+  --listen 127.0.0.1:8443 --public-url https://cloud.example.test \
+  --admin-email admin@example.test \
+  --dns-listen 0.0.0.0:53 \
+  --ingress-http 0.0.0.0:80 --ingress-https 0.0.0.0:443 \
+  --acme-email admin@example.test --public-ip 203.0.113.10
+```
+
+Options importantes :
+
+| Option | Effet |
+| --- | --- |
+| `--archive PATH\|URL`, `--sha256 HEX` | Source explicite ; SHA-256 vérifié avant extraction |
+| `--github-repo OWNER/REPO`, `--version latest\|VERSION` | Sélection d'une release taguée `minicloud-v*` et vérification de `minicloud-SHA256SUMS` |
+| `--prefix DIR` | Préfixe d'installation (défaut `/opt/minicloud`) |
+| `--state-dir DIR` | État persistant (défaut `/var/lib/minicloud`) |
+| `--listen ADDR`, `--public-url URL` | Adresse API et URL publique portail/API |
+| `--dns-listen ADDR`, `--public-ip IP` | Serveur DNS autoritaire et IP publique des réponses dynamiques |
+| `--ingress-http ADDR`, `--ingress-https ADDR` | Écoute de l'ingress HTTP/HTTPS |
+| `--acme-email EMAIL` | Active ACME/certmagic si un ingress HTTPS est configuré |
+| `--tls-cert FILE`, `--tls-key FILE` | Certificat statique (prioritaire sur ACME si les deux sont fournis) |
+| `--systemd-dir DIR` | Répertoire de l'unité (défaut `/etc/systemd/system`) |
+| `--no-systemd`, `--no-start`, `--dry-run` | Mode local/sans service, sans démarrage, ou simulation sans écriture |
+
+Comportement transactionnel :
+
+1. vérification du SHA-256 et extraction sécurisée (refus des chemins `..`,
+   chemins absolus et liens symboliques) dans un répertoire temporaire ;
+2. bascule atomique dans `releases/<version>` puis mise à jour des liens
+   `current`/`previous` ;
+3. bootstrap idempotent de l'état (`secrets.key`, `state.db`, `bootstrap.json`,
+   `setup.token`) sans écraser les données existantes ;
+4. écriture de `install.json` (`0600`), de l'unité systemd et démarrage ;
+5. healthcheck `GET /healthz` ; en cas d'échec, retour à l'installation
+   précédente (liens, configuration, unité, redémarrage) et erreur non nulle.
+
+Le premier bootstrap affiche `setupToken` et `setupUrl` (jamais stockés dans
+`install.json` ni réaffichés par `status`).
+
+![minicloud system status](../screenshots/minicloud-cli-system-status.png)
+
+### Statut, mise à jour et rollback
+
+```bash
+sudo minicloud system status
+sudo minicloud system status --json
+
+sudo minicloud system update --github-repo philipota/arp-homelab --version latest
+sudo minicloud system update --archive /tmp/minicloud-0.2.0-linux-amd64.tar.gz
+
+sudo minicloud system rollback                 # échange current/previous
+sudo minicloud system rollback --restore-state --yes  # restaure aussi le dernier snapshot d'état
+```
+
+`update` :
+
+- refuse de réinstaller la version courante ;
+- arrête le service (sauf `--no-start` ou installation `--no-systemd`) ;
+- crée un snapshot SQLite cohérent dans
+  `<state-dir>/backups/pre-update-<horodatage>-<ancienne>-<nouvelle>.db`
+  (`0700`/`0600`) ;
+- bascule `current`/`previous`, écrit `install.json`, redémarre et vérifie
+  `/healthz` ;
+- en cas d'échec du démarrage ou du healthcheck : arrête la candidate, remet
+  les liens, `install.json` et l'état depuis le snapshot, redémarre l'ancienne
+  version et retourne une erreur non nulle ;
+- conserve les 5 derniers snapshots.
+
+`rollback` échange `current` et `previous` et revérifie le service. L'option
+`--restore-state` restaure le dernier snapshot d'état mais exige `--yes` ; un
+snapshot de sécurité de l'état courant est pris avant l'écrasement, et un échec
+de démarrage restaure l'état précédent.
+
+### Installer le provider OpenTofu
+
+```bash
+minicloud system provider install \
+  --prefix /opt/minicloud \
+  --to ~/.local/share/opentofu/plugins \
+  --tfrc ~/.config/opentofu/minicloud.tfrc
+export TF_CLI_CONFIG_FILE=~/.config/opentofu/minicloud.tfrc
+```
+
+La commande copie `terraform-provider-minicloud` depuis la release courante
+dans l'arborescence miroir
+`registry.opentofu.org/minicloud/minicloud/<version>/<os>_<arch>/` et génère un
+`tfrc` `filesystem_mirror` limité à ce provider.
+
+## 4. Configuration de `cloudd`
+
+`cloudd --state-dir DIR` lit `DIR/bootstrap.json` (écrit par bootstrap/install)
+et n'utilise plus de port codé en dur :
+
+```json
+{
+  "listenAddr": "127.0.0.1:8443",
+  "stateDir": "/var/lib/minicloud",
+  "publicUrl": "https://cloud.example.test",
+  "dnsListen": "0.0.0.0:53",
+  "ingressHttpListen": "0.0.0.0:80",
+  "ingressHttpsListen": "0.0.0.0:443",
+  "acmeEmail": "admin@example.test",
+  "tlsCertFile": "",
+  "tlsKeyFile": "",
+  "publicIp": "203.0.113.10"
+}
+```
+
+Ici aussi `bootstrap.json` est en `0600` et ne contient aucun secret. Les
+overrides d'environnement documentés restent disponibles :
+`MINICLOUD_DNS_ADDR` (prioritaire sur `dnsListen`), `MINICLOUD_STATE_DIR`,
+`MINICLOUD_SYSTEMD_DIR`, `MINICLOUD_CA_FILE`.
+
+Au démarrage, `cloudd` lance :
+
+- l'API et le portail sur `listenAddr` ;
+- le contrôleur d'auto-administration en arrière-plan ;
+- le DNS autoritaire si `dnsListen` est défini ;
+- l'ingress HTTP/HTTPS si l'un des deux listeners est défini, avec
+  synchronisation des routes toutes les 10 secondes et au démarrage.
+
+### DNS autoritaire et résolution dynamique
+
+- Les zones sont des ressources `network/dns-zone` (champ `spec.domain`). Les
+  enregistrements explicites stockés dans les sorties `records` restent
+  **prioritaires**.
+- Pour une requête `A`/`AAAA` sans enregistrement explicite, le serveur répond
+  avec `publicIp` si un hôte public (`spec.exposure: "public"`, `spec.host`
+  FQDN) d'une ressource correspond exactement au nom demandé dans une zone
+  gérée.
+- Un nom hors des zones gérées reçoit `NXDOMAIN` ; un nom dans une zone mais
+  sans enregistrement ni hôte public ne reçoit pas de réponse dynamique.
+- Le serveur écoute en UDP sur `dnsListen` (`:53` par défaut si vide).
+
+### Ingress, TLS et ACME
+
+- Un reverse proxy Go expose les ressources publiques qui déclarent
+  `spec.exposure: "public"`, un `spec.host` valide et une sortie `port`
+  (l'hôte cible par défaut est `127.0.0.1`, surchargeable par la sortie
+  `host`). Les routes critiques sont ajoutées, remplacées ou supprimées à
+  chaque synchronisation.
+- Si `ingressHttpsListen` et `acmeEmail` sont définis **sans** certificat
+  statique, certmagic gère ACME (Let's Encrypt, renouvellement automatique,
+  stockage persistant dans `<state-dir>/certmagic/`, challenges HTTP-01 et
+  TLS-ALPN-01). Les nouveaux hôtes sont ajoutés dynamiquement via
+  `ManageAsync`, y compris quand aucun hôte n'était connu au démarrage.
+- Si `tlsCertFile` et `tlsKeyFile` sont fournis, le certificat statique est
+  utilisé et ACME est désactivé.
+- Si `ingressHttpsListen` est défini sans ACME ni certificat statique,
+  l'ingress refuse de démarrer avec une erreur explicite.
+- Le handler `/healthz` de l'ingress répond toujours `{"status":"ok"}` et ne
+  proxifie pas.
+- Pour un déploiement public, ouvrez les ports nécessaires au niveau du
+  pare-feu et assurez-vous que les hôtes des ressources publiques sont résolus
+  (DNS MiniCloud ou zone externe) vers `publicIp`/l'ingress.
+
+## 5. Premier démarrage et administration
+
+L'installation initiale affiche `setupToken`. Échangez-le une seule fois :
+
+```bash
+curl -sS -X POST http://127.0.0.1:8443/api/v1/setup \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "token": "<setupToken>",
+    "tenant": "acme",
+    "adminSubject": "admin",
+    "adminEmail": "admin@example.test"
+  }'
+```
+
+La réponse crée le tenant, sa souscription `default`, les clients système
+`minicloud-portal`/`minicloud-cli`, l'utilisateur administrateur `owner` et un
+service principal `bootstrap-admin` `owner`. Le `clientSecret` du service
+principal n'est affiché qu'à cette occasion : conservez-le dans un gestionnaire
+de secrets ou un fichier `0600` hors dépôt. Le endpoint `/api/v1/setup` est
+ensuite désactivé.
+
+Ensuite :
+
+```bash
+minicloud login --server https://cloud.example.test --tenant acme \
+  --service-principal --client-id <clientId> --profile admin
+# Le secret peut être fourni via MINICLOUD_CLIENT_SECRET pour éviter l'historique shell.
+export MINICLOUD_CLIENT_SECRET='<clientSecret>'
+minicloud login --server https://cloud.example.test --tenant acme \
+  --service-principal --client-id <clientId> --profile admin
+```
+
+Le login navigateur PKCE est également disponible sans
+`--service-principal` (client public intégré `minicloud-cli`). Les profils
+sont stockés dans `$MINICLOUD_CONFIG` ou `~/.config/minicloud/config.json`
+(`0700`/`0600`).
+
+### Identité, groupes, rôles et applications
+
+- **Utilisateurs** : `minicloud identity user list|create|password|update|delete`.
+- **Groupes** : `identity group create/list/delete`, `identity group members
+  add/list/remove`.
+- **Rôles personnalisés** : `minicloud role list|create|delete` avec des
+  permissions validées (`resources/read`, `resources/write`,
+  `resources/action`, `secrets/reveal`, `rbac/manage`, `audit/read`, …).
+- **Attributions RBAC** : `minicloud identity role-assignment
+  list|create|delete` sur les portées `tenant`, `project`, `resource_group`,
+  `resource` ; les groupes héritent les attributions de leurs membres et les
+  claims OIDC `groups` alimentent les groupes locaux.
+- **Applications OIDC/OAuth** : `identity application create/list/show/delete/
+  rotate-secret`, rôles applicatifs via `identity application role
+  list|add|delete`, mappings groupe → rôle via `identity application mapping
+  list|add|delete`. Les scopes sont validés et les rôles résolus sont émis dans
+  le claim `roles`.
+- **Service principals et identités managées** : `identity service-principal`
+  et `identity managed-identity list` ; une identité managée s'attache à une
+  ressource et reçoit des jetons courts sans secret utilisateur.
+- **Portail** : espace utilisateur, ressources, organisation, identité,
+  services et activité sur `/`. Captures : `docs/screenshots/minicloud-*.png`.
+
+### Secrets KeyVault
+
+KeyVault (`security/keyvault`) est chiffré AES-GCM dans l'état local. Les
+actions `put-secret`, `rotate-secret` et `delete-secret` passent par l'API ou le
+provider OpenTofu ; le secret n'est jamais réexposé dans les sorties de
+ressource ni dans les logs.
+
+```bash
+minicloud resource action <vaultUid> put-secret \
+  --params '{"name":"vaultwarden-admin-token","value":"<valeur>"}'
+minicloud resource secret reveal <vaultUid> vaultwarden-admin-token
+minicloud resource action <vaultUid> delete-secret \
+  --params '{"name":"vaultwarden-admin-token"}'
+```
+
+`reveal` exige la permission `secrets/reveal` et est audité. Privilégiez les
+secrets montés dans les Container Apps (`spec.vault` + `spec.secrets`) au lieu
+de manipuler les valeurs en clair sur la ligne de commande.
+
+## 6. Sauvegardes et restauration
+
+Sauvegarde chiffrée (age) de l'état complet ou sélective d'une ressource :
+
+```bash
+minicloud system backup --state-dir /var/lib/minicloud \
+  --output /var/backups/minicloud/state-$(date +%F).age \
+  --passphrase-file /run/secrets/minicloud-backup-pass
+
+minicloud system restore --archive /var/backups/minicloud/state-2026-12-22.age \
+  --state-dir /var/lib/minicloud --passphrase-file /run/secrets/minicloud-backup-pass
+# Restauration d'une seule ressource :
+minicloud system restore --archive ... --state-dir ... --passphrase-file ... --resource <uid>
+```
+
+Le contrôleur de fond peut aussi réaliser des sauvegardes automatiques selon
+les réglages `autonomy` (`autoBackup`, `backupIntervalHours`, …). Les snapshots
+de mise à jour (`backups/pre-update-*.db`) sont distincts des archives age.
+
+## 7. Diagnostic et exploitation
+
+```bash
+minicloud system status --json
+systemctl status minicloud.service
+journalctl -u minicloud.service -n 200 --no-pager
+curl -fsS http://127.0.0.1:8443/healthz
+curl -fsS http://127.0.0.1:8443/api/v1/openapi.json | head
+```
+
+- **Service faux/inactif** : vérifier `install.json` (`listen`), l'unité
+  `minicloud.service`, `journalctl`, puis `curl /healthz` sur l'adresse réellement
+  configurée. `system status` affiche `serviceState`, `healthy` et `healthUrl`.
+- **DNS** : vérifier `--dns-listen`, `--public-ip`, la zone `network/dns-zone`
+  et `spec.host` des ressources publiques ; tester avec `dig @127.0.0.1 ...`.
+- **Ingress** : vérifier qu'une ressource a bien `spec.exposure: "public"`,
+  `spec.host` et une sortie `port`, que le port cible écoute, et consulter les
+  logs `ingress:` de `cloudd`. Pour ACME, vérifier l'email, les ports 80/443 et
+  le stockage `certmagic/`.
+- **Ports occupés** : `ss -lntup` ; ajuster `--listen`, `--dns-listen`,
+  `--ingress-http`/`--ingress-https`.
+- **Premier démarrage bloqué** : le `setupToken` n'est affiché qu'à la création
+  initiale de l'état ; il reste lisible dans
+  `<state-dir>/setup.token` (`0600`) tant que `/api/v1/setup` n'a pas été
+  consommé et n'est jamais réaffiché par `status`.
+- **Rollback** : `system rollback --restore-state --yes` restaure le dernier
+  snapshot pris avant update ; en cas de doute, faire une sauvegarde age avant
+  toute intervention.
+
+## 8. Limites connues
+
+- Le DNS autoritaire écoute en UDP ; pour un déploiement TCP ou TSIG, placer un
+  répartiteur devant ou étendre le serveur.
+- ACME suppose une exposition publique réelle ; en environnement fermé,
+  utilisez un certificat statique ou un terminateur TLS externe.
+- Le runtime des Container Apps dépend des unités systemd/crun de l'hôte et
+  nécessite donc root et systemd.
+- Le homelab fournit un exemple fonctionnel de déclaration, mais certaines
+  images applicatives (Forgejo, Vaultwarden, etc.) demandent encore une
+  configuration initiale manuelle ; voir [Homelab](homelab.md#limites).
