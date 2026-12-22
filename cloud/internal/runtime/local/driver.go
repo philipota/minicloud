@@ -177,6 +177,16 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	} else if !errors.Is(loadErr, os.ErrNotExist) {
 		return cloudruntime.ObservedState{}, loadErr
 	}
+	unitPath := filepath.Join(d.cfg.SystemdDir, unitServiceName(spec.ResourceUID))
+	if loadErr == nil && oldMeta.Runtime != runtimeBackendName {
+		_, _ = d.systemctl(ctx, "disable", "--now", unitServiceName(spec.ResourceUID))
+		if oldMeta.Unit != "" && oldMeta.Unit != unitPath && filepath.Base(oldMeta.Unit) == unitServiceName(spec.ResourceUID) {
+			_ = os.Remove(oldMeta.Unit)
+		}
+		for _, rel := range []string{"bundle", "rootfs", "run.sh"} {
+			_ = os.RemoveAll(filepath.Join(resDir, filepath.FromSlash(rel)))
+		}
+	}
 	secretDir := filepath.Join(resDir, "secrets")
 	filesDir := filepath.Join(resDir, "files")
 	dataDir := filepath.Join(resDir, "data")
@@ -266,7 +276,6 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		hostPorts[p.Name] = port
 	}
 	uid, gid := parseUserSpec(spec.User, d.owner.UID, d.owner.GID)
-	unitPath := filepath.Join(d.cfg.SystemdDir, unitServiceName(spec.ResourceUID))
 	unitContent, err := renderUnit(unitConfig{
 		PodmanBin: d.cfg.RuntimeBin, Spec: spec, Rootless: d.rootless, SELinux: selinuxEnabled(),
 		UID: uid, GID: gid, HostPorts: hostPorts,
