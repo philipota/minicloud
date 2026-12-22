@@ -104,19 +104,20 @@ func runSystemLifecycle(ctx context.Context, env Env, args []string) int {
 	sub := args[0]
 	if sub == "provider" {
 		if len(args) < 2 || args[1] != "install" {
-			fmt.Fprintln(env.Stderr, "usage: minicloud system provider install [--prefix DIR] [--to DIR] [--tfrc FILE]")
+			fmt.Fprintln(env.Stderr, "usage: minicloud system provider install [--prefix DIR] [--from-version VERSION] [--to DIR] [--tfrc FILE]")
 			return 2
 		}
-		var to string
+		var to, fromVersion string
 		fs := flag.NewFlagSet("system provider install", flag.ContinueOnError)
 		fs.SetOutput(env.Stderr)
 		fs.StringVar(&opts.Prefix, "prefix", "/opt/minicloud", "installation prefix")
+		fs.StringVar(&fromVersion, "from-version", "", "release version to copy (default: current symlink)")
 		fs.StringVar(&to, "to", "", "OpenTofu filesystem mirror directory")
 		fs.StringVar(&tfrc, "tfrc", "", "write OpenTofu CLI config file")
 		if err := fs.Parse(args[2:]); err != nil {
 			return 2
 		}
-		path, err := mgr.ProviderInstall(ctx, opts.Prefix, to, tfrc)
+		path, err := mgr.ProviderInstall(ctx, opts.Prefix, fromVersion, to, tfrc)
 		if err != nil {
 			fmt.Fprintln(env.Stderr, err)
 			return 1

@@ -125,8 +125,8 @@ func resourceApplication() *schema.Resource {
 			"name":          {Type: schema.TypeString, Required: true, ForceNew: true},
 			"public":        {Type: schema.TypeBool, Optional: true, Default: false, ForceNew: true},
 			"trusted":       {Type: schema.TypeBool, Optional: true, Default: false, ForceNew: true},
-			"redirect_uris": {Type: schema.TypeList, Optional: true, ForceNew: true, Elem: &schema.Schema{Type: schema.TypeString}},
-			"scopes":        {Type: schema.TypeList, Optional: true, ForceNew: true, Elem: &schema.Schema{Type: schema.TypeString}},
+			"redirect_uris": {Type: schema.TypeList, Required: true, MinItems: 1, ForceNew: true, Elem: &schema.Schema{Type: schema.TypeString}},
+			"scopes":        {Type: schema.TypeList, Optional: true, Computed: true, ForceNew: true, Elem: &schema.Schema{Type: schema.TypeString}},
 			"client_id":     {Type: schema.TypeString, Computed: true},
 			"client_secret": {Type: schema.TypeString, Computed: true, Sensitive: true},
 		},
@@ -170,6 +170,7 @@ func resourceApplicationRole() *schema.Resource {
 			}
 			return nil
 		},
+		Importer: &schema.ResourceImporter{StateContext: importApplicationRoleState},
 		Schema: map[string]*schema.Schema{
 			"tenant":      {Type: schema.TypeString, Optional: true, ForceNew: true},
 			"client_id":   {Type: schema.TypeString, Required: true, ForceNew: true},
@@ -214,6 +215,7 @@ func resourceApplicationRoleMapping() *schema.Resource {
 			}
 			return nil
 		},
+		Importer: &schema.ResourceImporter{StateContext: importApplicationRoleMappingState},
 		Schema: map[string]*schema.Schema{
 			"tenant":    {Type: schema.TypeString, Optional: true, ForceNew: true},
 			"client_id": {Type: schema.TypeString, Required: true, ForceNew: true},
@@ -221,6 +223,31 @@ func resourceApplicationRoleMapping() *schema.Resource {
 			"role":      {Type: schema.TypeString, Required: true, ForceNew: true},
 		},
 	}
+}
+
+func importApplicationRoleState(ctx context.Context, d *schema.ResourceData, meta any) ([]*schema.ResourceData, error) {
+	parts := strings.Split(strings.TrimSpace(d.Id()), "/")
+	if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {
+		return nil, fmt.Errorf("format d'import attendu: client_id/role")
+	}
+	clientID, role := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+	_ = d.Set("client_id", clientID)
+	_ = d.Set("role", role)
+	d.SetId(clientID + ":" + role)
+	return []*schema.ResourceData{d}, nil
+}
+
+func importApplicationRoleMappingState(ctx context.Context, d *schema.ResourceData, meta any) ([]*schema.ResourceData, error) {
+	parts := strings.Split(strings.TrimSpace(d.Id()), "/")
+	if len(parts) != 3 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" || strings.TrimSpace(parts[2]) == "" {
+		return nil, fmt.Errorf("format d'import attendu: client_id/group/role")
+	}
+	clientID, group, role := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]), strings.TrimSpace(parts[2])
+	_ = d.Set("client_id", clientID)
+	_ = d.Set("group", group)
+	_ = d.Set("role", role)
+	d.SetId(strings.Join([]string{clientID, group, role}, ":"))
+	return []*schema.ResourceData{d}, nil
 }
 
 func dataSourceTenant() *schema.Resource {

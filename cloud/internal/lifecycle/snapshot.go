@@ -15,17 +15,20 @@ import (
 
 func SnapshotDir(stateDir string) string { return filepath.Join(stateDir, "backups") }
 
-func SnapshotState(ctx context.Context, stateDir, fromVersion, toVersion string) (string, error) {
+func SafetySnapshotDir(stateDir string) string { return filepath.Join(SnapshotDir(stateDir), "safety") }
+
+func writeSnapshot(ctx context.Context, stateDir, dir, name string) (string, error) {
 	dbPath := filepath.Join(stateDir, "state.db")
 	if _, err := os.Stat(dbPath); err != nil {
 		return "", fmt.Errorf("base d'état absente: %w", err)
 	}
-	if err := os.MkdirAll(SnapshotDir(stateDir), 0o700); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	_ = os.Chmod(SnapshotDir(stateDir), 0o700)
-	name := fmt.Sprintf("pre-update-%s-%s-to-%s.db", time.Now().UTC().Format("20060102T150405.000000000Z"), safeVersion(fromVersion), safeVersion(toVersion))
-	dest := filepath.Join(SnapshotDir(stateDir), name)
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return "", err
+	}
+	dest := filepath.Join(dir, name)
 	st, err := store.Open("file:" + dbPath)
 	if err != nil {
 		return "", err
@@ -35,6 +38,16 @@ func SnapshotState(ctx context.Context, stateDir, fromVersion, toVersion string)
 		return "", err
 	}
 	return dest, nil
+}
+
+func SnapshotState(ctx context.Context, stateDir, fromVersion, toVersion string) (string, error) {
+	name := fmt.Sprintf("pre-update-%s-%s-to-%s.db", time.Now().UTC().Format("20060102T150405.000000000Z"), safeVersion(fromVersion), safeVersion(toVersion))
+	return writeSnapshot(ctx, stateDir, SnapshotDir(stateDir), name)
+}
+
+func SnapshotSafety(ctx context.Context, stateDir, fromVersion, reason string) (string, error) {
+	name := fmt.Sprintf("safety-%s-%s-%s.db", time.Now().UTC().Format("20060102T150405.000000000Z"), safeVersion(fromVersion), safeVersion(reason))
+	return writeSnapshot(ctx, stateDir, SafetySnapshotDir(stateDir), name)
 }
 
 func safeVersion(v string) string {
@@ -104,4 +117,14 @@ func LatestSnapshot(stateDir string) (string, error) {
 		return "", fmt.Errorf("aucun snapshot d'état disponible")
 	}
 	return list[0], nil
+}
+
+func LatestSnapshotFor(stateDir, fromVersion, toVersion string) (string, error) {
+	suffix := fmt.Sprintf("-%s-to-%s.db", safeVersion(fromVersion), safeVersion(toVersion))
+	for _, path := range ListSnapshots(stateDir) {
+		if strings.HasPrefix(filepath.Base(path), "pre-update-") && strings.HasSuffix(filepath.Base(path), suffix) {
+			return path, nil
+		}
+	}
+	return "", fmt.Errorf("aucun snapshot pré-update pour %s → %s", fromVersion, toVersion)
 }

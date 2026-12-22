@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net"
 	"strings"
 	"time"
@@ -78,7 +79,9 @@ func SyncLoop(ctx context.Context, st *store.Store, srv *Server, interval time.D
 	if interval <= 0 {
 		interval = 10 * time.Second
 	}
-	_ = SyncOnce(ctx, st, srv)
+	if err := SyncOnce(ctx, st, srv); err != nil {
+		log.Printf("ingress: synchronisation des routes: %v", err)
+	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -86,7 +89,9 @@ func SyncLoop(ctx context.Context, st *store.Store, srv *Server, interval time.D
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			_ = SyncOnce(ctx, st, srv)
+			if err := SyncOnce(ctx, st, srv); err != nil {
+				log.Printf("ingress: synchronisation des routes: %v", err)
+			}
 		}
 	}
 }

@@ -36,25 +36,28 @@ systemd pour le service géré (les flags `--no-systemd --no-start` permettent u
 installation locale sans root).
 
 ```bash
+# Depuis la racine du dépôt
 # 1. Construire le portail (assets embarqués) puis le CLI
-cd cloud/portal && npm ci && npm run check && npm run build && cd ..
-go build -o /tmp/minicloud ./cmd/minicloud
+(cd cloud/portal && npm ci && npm run check && npm run build)
+go build -C cloud -o /tmp/minicloud ./cmd/minicloud
 
 # 2. Construire une release versionnée et ses checksums
-cd /home/app/github/arp-homelab
 /tmp/minicloud release build --version 0.1.0 --output dist --source-dir cloud
 
-# 3. Installer mini-cloud dans /opt/minicloud avec état /var/lib/minicloud
+# 3. Installer MiniCloud dans /opt/minicloud avec état /var/lib/minicloud
 sudo /tmp/minicloud system install \
   --archive dist/minicloud-0.1.0-linux-amd64.tar.gz \
   --state-dir /var/lib/minicloud --listen 127.0.0.1:8443 \
   --public-url https://cloud.example.test
-sudo minicloud system status
+sudo /opt/minicloud/current/bin/minicloud system status
 
 # 4. Installer le provider OpenTofu dans un miroir local
-minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
+/opt/minicloud/current/bin/minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
 export TF_CLI_CONFIG_FILE=~/.config/opentofu/minicloud.tfrc
 ```
+
+Le CLI installé est `/opt/minicloud/current/bin/minicloud` (ajoutez ce répertoire
+au `PATH` pour utiliser `minicloud` ; sous `sudo`, utilisez le chemin complet).
 
 La première installation initialise `state.db`, la clé maîtresse et
 `setup.token`, puis affiche le `setupToken` **une seule fois**. Échangez-le via

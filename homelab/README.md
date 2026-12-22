@@ -21,14 +21,15 @@ provider OpenTofu `minicloud/minicloud`.
 1. Installer MiniCloud et le provider OpenTofu (Go pur) :
 
 ```bash
-minicloud system install --github-repo philipota/arp-homelab --version latest \
+# Depuis la racine du dépôt après construction (/tmp/minicloud)
+sudo /tmp/minicloud system install --github-repo philipota/arp-homelab --version latest \
   --state-dir /var/lib/minicloud --listen 127.0.0.1:8443 \
   --public-url https://cloud.example.test \
   --dns-listen 0.0.0.0:53 \
   --ingress-http 0.0.0.0:80 --ingress-https 0.0.0.0:443 \
   --acme-email admin@example.test --public-ip 203.0.113.10
-minicloud system status
-minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
+sudo /opt/minicloud/current/bin/minicloud system status
+/opt/minicloud/current/bin/minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
 export TF_CLI_CONFIG_FILE=~/.config/opentofu/minicloud.tfrc
 ```
 

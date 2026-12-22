@@ -79,11 +79,23 @@ func downloadToTemp(ctx context.Context, client *http.Client, rawURL, version, g
 	return &FetchedArchive{Path: path, Version: version, Cleanup: func() { _ = os.RemoveAll(tmp) }}, nil
 }
 
-// ResolveGitHubRelease finds a release tagged minicloud-v* and verified assets.
-func ResolveGitHubRelease(ctx context.Context, client *http.Client, repo, version string) (*FetchedArchive, error) {
+func githubRepoPath(repo string) (string, error) {
 	repo = strings.TrimSpace(repo)
 	if repo == "" {
-		return nil, errors.New("dépôt GitHub requis")
+		return "", errors.New("dépôt GitHub requis")
+	}
+	parts := strings.Split(repo, "/")
+	if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {
+		return "", fmt.Errorf("dépôt GitHub invalide (owner/repo attendu): %q", repo)
+	}
+	return url.PathEscape(strings.TrimSpace(parts[0])) + "/" + url.PathEscape(strings.TrimSpace(parts[1])), nil
+}
+
+// ResolveGitHubRelease finds a release tagged minicloud-v* and verified assets.
+func ResolveGitHubRelease(ctx context.Context, client *http.Client, repo, version string) (*FetchedArchive, error) {
+	repoPath, err := githubRepoPath(repo)
+	if err != nil {
+		return nil, err
 	}
 	if client == nil {
 		client = defaultHTTP()
@@ -91,7 +103,7 @@ func ResolveGitHubRelease(ctx context.Context, client *http.Client, repo, versio
 	base := githubAPIBase()
 	var release GitHubRelease
 	if version == "" || strings.EqualFold(version, "latest") {
-		raw, err := fetchBytes(ctx, client, base+"/repos/"+url.PathEscape(repo)+"/releases?per_page=50")
+		raw, err := fetchBytes(ctx, client, base+"/repos/"+repoPath+"/releases?per_page=50")
 		if err != nil {
 			return nil, err
 		}
@@ -115,7 +127,7 @@ func ResolveGitHubRelease(ctx context.Context, client *http.Client, repo, versio
 		if !strings.HasPrefix(tag, "minicloud-v") {
 			tag = "minicloud-v" + strings.TrimPrefix(tag, "v")
 		}
-		raw, err := fetchBytes(ctx, client, base+"/repos/"+url.PathEscape(repo)+"/releases/tags/"+url.PathEscape(tag))
+		raw, err := fetchBytes(ctx, client, base+"/repos/"+repoPath+"/releases/tags/"+url.PathEscape(tag))
 		if err != nil {
 			return nil, err
 		}
@@ -206,6 +218,28 @@ func ResolveArchive(ctx context.Context, client *http.Client, archive, sha, repo
 		}
 	}
 	return &FetchedArchive{Path: archive, Version: strings.TrimPrefix(version, "v"), Sum: sha, Cleanup: func() {}}, nil
+}
+
+func archiveVersion(fetched *FetchedArchive, requested string) (string, error) {
+	version := ""
+	if fetched != nil {
+		version = strings.TrimSpace(fetched.Version)
+	}
+	if version == "" || strings.EqualFold(version, "latest") {
+		peeked, err := PeekArchiveVersion(fetched.Path)
+		if err != nil {
+			return "", fmt.Errorf("lecture de la version de l'archive: %w", err)
+		}
+		version = peeked
+	}
+	version = strings.TrimPrefix(version, "v")
+	if version == "" || strings.EqualFold(version, "latest") {
+		version = strings.TrimPrefix(strings.TrimSpace(requested), "v")
+	}
+	if !versionRE.MatchString(version) {
+		return "", fmt.Errorf("version invalide: %q", version)
+	}
+	return version, nil
 }
 
 func runtimeGOOS() string   { return runtime.GOOS }

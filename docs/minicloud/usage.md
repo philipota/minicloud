@@ -238,6 +238,11 @@ Ressources et source de données disponibles :
 | `minicloud_application_role`, `minicloud_application_role_mapping` | Rôles applicatifs et mappings groupe → rôle |
 | `minicloud_vault_secret` | Secret KeyVault (`value` sensible ; update = rotation via `rotate-secret`, delete via `delete-secret`) |
 
+Imports : `tofu import minicloud_application.x <client_id>`,
+`tofu import minicloud_application_role.x <client_id>/<role>` et
+`tofu import minicloud_application_role_mapping.x <client_id>/<group>/<role>`
+(le groupe ne doit pas contenir `/`).
+
 Le secret KeyVault n'est jamais relu en clair par le provider : seule la valeur
 portée par le state Terraform est sensible. Protégez le state (backend
 chiffré ou fichier `0600`), ne l'exposez pas dans les logs et faites tourner les

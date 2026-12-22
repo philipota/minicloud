@@ -28,10 +28,10 @@ Documentation complète :
 Démarrage rapide :
 
 ```bash
-# Portail embarqué + tests + release Go
-cd cloud/portal && npm ci && npm run check && npm run build && cd ..
-cd cloud && go test ./... && go vet ./... && cd ..
-cd cloud/provider-opentofu && go test ./... && cd ../..
+# Depuis la racine du dépôt : portail embarqué + tests + release Go
+(cd cloud/portal && npm ci && npm run check && npm run build)
+(cd cloud && go test ./... && go vet ./...)
+(cd cloud/provider-opentofu && go test ./... && go vet ./...)
 go build -C cloud -o /tmp/minicloud ./cmd/minicloud
 /tmp/minicloud release build --version 0.1.0 --output dist --source-dir cloud
 
@@ -40,9 +40,14 @@ sudo /tmp/minicloud system install \
   --archive dist/minicloud-0.1.0-linux-amd64.tar.gz \
   --state-dir /var/lib/minicloud --listen 127.0.0.1:8443 \
   --public-url https://cloud.example.test
-sudo minicloud system status
-minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
+
+# Le CLI installé vit sous /opt/minicloud/current/bin/minicloud
+sudo /opt/minicloud/current/bin/minicloud system status
+/opt/minicloud/current/bin/minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
 ```
+
+Ajoutez `/opt/minicloud/current/bin` au `PATH` si vous préférez appeler
+`minicloud` directement (`sudo` n'hérite généralement pas de votre `PATH`).
 
 Le premier démarrage affiche un `setupToken` à échanger une seule fois via
 `POST /api/v1/setup` ; voir [Administration](docs/minicloud/administration.md#premier-démarrage).
@@ -92,7 +97,7 @@ Le projet [`homelab/`](homelab/README.md) déploie dans MiniCloud :
 Aucun Authelia, LLDAP ou portail legacy n'est déployé par le homelab.
 
 ```bash
-minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
+/opt/minicloud/current/bin/minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
 export TF_CLI_CONFIG_FILE=~/.config/opentofu/minicloud.tfrc
 cd homelab
 cp terraform.tfvars.example terraform.tfvars   # renseigner localement, ne pas commiter

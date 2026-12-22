@@ -133,8 +133,28 @@ resource "minicloud_role_assignment" "reader" {
   scope_type = "tenant"
   scope_uid = "` + tu + `"
 }
+resource "minicloud_group" "admins" {
+  name = "tf-admins"
+}
+resource "minicloud_application" "demo" {
+  name = "tf-demo"
+  redirect_uris = ["https://demo.example.test/cb"]
+}
+resource "minicloud_application_role" "demo_admin" {
+  client_id = minicloud_application.demo.client_id
+  role = "admin"
+  description = "Admin"
+}
+resource "minicloud_application_role_mapping" "admins_demo" {
+  client_id = minicloud_application.demo.client_id
+  group = minicloud_group.admins.name
+  role = minicloud_application_role.demo_admin.role
+}
 output "project_uid" {
   value = minicloud_project.p.uid
+}
+output "app_client_id" {
+  value = minicloud_application.demo.client_id
 }
 output "resource_uid" {
   value = minicloud_resource.orders.uid

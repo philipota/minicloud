@@ -31,9 +31,10 @@ Le packaging est en Go (`minicloud release build`) et produit :
   fichier).
 
 ```bash
-cd cloud/portal && npm ci && npm run check && npm run build && cd ../..
-cd cloud && go test ./... && go vet ./... && cd ..
-cd cloud/provider-opentofu && go test ./... && go vet ./... && cd ../..
+# Depuis la racine du dépôt
+(cd cloud/portal && npm ci && npm run check && npm run build)
+(cd cloud && go test ./... && go vet ./...)
+(cd cloud/provider-opentofu && go test ./... && go vet ./...)
 go build -C cloud -o /tmp/minicloud ./cmd/minicloud
 /tmp/minicloud release build --version 0.1.0 --output dist --source-dir cloud
 # Optionnel : deuxième architecture
@@ -52,6 +53,13 @@ Les assets sont `minicloud-<version>-linux-<arch>.tar.gz` et
 
 ## 3. Installer, mettre à jour et restaurer
 
+Le CLI est installé sous `/opt/minicloud/current/bin/minicloud`. Les commandes
+d'administration système ci-dessous utilisent `sudo /opt/minicloud/current/bin/minicloud` ;
+vous pouvez aussi exporter `PATH="/opt/minicloud/current/bin:$PATH"` pour les
+commandes utilisateur. `system provider install` n'a pas besoin de root sur une
+installation par défaut (il lit le lien `current` et la release) ; sous `sudo`,
+pensez à passer `--to` pour cibler le miroir de votre utilisateur.
+
 ### Installation
 
 Deux sources possibles :
@@ -61,7 +69,7 @@ Deux sources possibles :
   pour une URL distante.
 
 ```bash
-sudo minicloud system install \
+sudo /tmp/minicloud system install \
   --github-repo philipota/arp-homelab --version latest \
   --prefix /opt/minicloud --state-dir /var/lib/minicloud \
   --listen 127.0.0.1:8443 --public-url https://cloud.example.test \
@@ -107,14 +115,14 @@ Le premier bootstrap affiche `setupToken` et `setupUrl` (jamais stockés dans
 ### Statut, mise à jour et rollback
 
 ```bash
-sudo minicloud system status
-sudo minicloud system status --json
+sudo /opt/minicloud/current/bin/minicloud system status
+sudo /opt/minicloud/current/bin/minicloud system status --json
 
-sudo minicloud system update --github-repo philipota/arp-homelab --version latest
-sudo minicloud system update --archive /tmp/minicloud-0.2.0-linux-amd64.tar.gz
+sudo /opt/minicloud/current/bin/minicloud system update --github-repo philipota/arp-homelab --version latest
+sudo /opt/minicloud/current/bin/minicloud system update --archive /tmp/minicloud-0.2.0-linux-amd64.tar.gz
 
-sudo minicloud system rollback                 # échange current/previous
-sudo minicloud system rollback --restore-state --yes  # restaure aussi le dernier snapshot d'état
+sudo /opt/minicloud/current/bin/minicloud system rollback                 # échange current/previous
+sudo /opt/minicloud/current/bin/minicloud system rollback --restore-state --yes  # restaure le snapshot pré-update correspondant
 ```
 
 `update` :
@@ -132,22 +140,27 @@ sudo minicloud system rollback --restore-state --yes  # restaure aussi le dernie
 - conserve les 5 derniers snapshots.
 
 `rollback` échange `current` et `previous` et revérifie le service. L'option
-`--restore-state` restaure le dernier snapshot d'état mais exige `--yes` ; un
-snapshot de sécurité de l'état courant est pris avant l'écrasement, et un échec
-de démarrage restaure l'état précédent.
+`--restore-state` restaure le snapshot SQLite pré-update qui correspond à la
+transition `previous → current` (par exemple `1.0 → 2.0` lors d'un retour de
+`2.0` vers `1.0`) et exige `--yes`. Un snapshot de sécurité de l'état courant
+est pris dans `<state-dir>/backups/safety/` après l'arrêt du service, avant
+l'écrasement ; il n'apparaît pas dans la liste des snapshots pré-update et un
+échec de démarrage restaure l'état précédent.
 
 ### Installer le provider OpenTofu
 
 ```bash
-minicloud system provider install \
+/opt/minicloud/current/bin/minicloud system provider install \
   --prefix /opt/minicloud \
   --to ~/.local/share/opentofu/plugins \
   --tfrc ~/.config/opentofu/minicloud.tfrc
+# Variante explicite : --from-version 0.2.0
 export TF_CLI_CONFIG_FILE=~/.config/opentofu/minicloud.tfrc
 ```
 
 La commande copie `terraform-provider-minicloud` depuis la release courante
-dans l'arborescence miroir
+(résolue par le lien `current`, ou depuis `--from-version VERSION`) sans lire
+`install.json`, dans l'arborescence miroir
 `registry.opentofu.org/minicloud/minicloud/<version>/<os>_<arch>/` et génère un
 `tfrc` `filesystem_mirror` limité à ce provider.
 
@@ -304,14 +317,14 @@ de manipuler les valeurs en clair sur la ligne de commande.
 Sauvegarde chiffrée (age) de l'état complet ou sélective d'une ressource :
 
 ```bash
-minicloud system backup --state-dir /var/lib/minicloud \
+sudo /opt/minicloud/current/bin/minicloud system backup --state-dir /var/lib/minicloud \
   --output /var/backups/minicloud/state-$(date +%F).age \
   --passphrase-file /run/secrets/minicloud-backup-pass
 
-minicloud system restore --archive /var/backups/minicloud/state-2026-12-22.age \
+sudo /opt/minicloud/current/bin/minicloud system restore --archive /var/backups/minicloud/state-2026-12-22.age \
   --state-dir /var/lib/minicloud --passphrase-file /run/secrets/minicloud-backup-pass
 # Restauration d'une seule ressource :
-minicloud system restore --archive ... --state-dir ... --passphrase-file ... --resource <uid>
+sudo /opt/minicloud/current/bin/minicloud system restore --archive ... --state-dir ... --passphrase-file ... --resource <uid>
 ```
 
 Le contrôleur de fond peut aussi réaliser des sauvegardes automatiques selon
@@ -321,7 +334,7 @@ de mise à jour (`backups/pre-update-*.db`) sont distincts des archives age.
 ## 7. Diagnostic et exploitation
 
 ```bash
-minicloud system status --json
+sudo /opt/minicloud/current/bin/minicloud system status --json
 systemctl status minicloud.service
 journalctl -u minicloud.service -n 200 --no-pager
 curl -fsS http://127.0.0.1:8443/healthz

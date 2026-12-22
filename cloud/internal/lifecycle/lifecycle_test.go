@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -124,7 +125,7 @@ func TestInstallStatusIdempotentAndProviderInstall(t *testing.T) {
 		t.Fatalf("systemd cmds=%v", runner.cmds)
 	}
 	// Provider install.
-	dest, err := mgr.ProviderInstall(context.Background(), prefix, filepath.Join(dir, "mirror"), filepath.Join(dir, "minicloud.tfrc"))
+	dest, err := mgr.ProviderInstall(context.Background(), prefix, "", filepath.Join(dir, "mirror"), filepath.Join(dir, "minicloud.tfrc"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,6 +212,10 @@ func TestResolveGitHubReleaseLatestFilterAndChecksum(t *testing.T) {
 	sums, _ := os.ReadFile(filepath.Join(dir, ChecksumsName()))
 	var ts *httptest.Server
 	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(strings.ToLower(r.RequestURI), "%2f") {
+			http.Error(w, "encoded slash not accepted by GitHub", http.StatusNotFound)
+			return
+		}
 		switch r.URL.Path {
 		case "/repos/acme/minicloud/releases":
 			_ = json.NewEncoder(w).Encode([]map[string]any{
@@ -265,5 +270,228 @@ func TestUpdateNoSystemdSkipsHealthcheck(t *testing.T) {
 	cur, _ := currentVersionLink(prefix, "current")
 	if cur != "2.0.0" {
 		t.Fatalf("current=%s", cur)
+	}
+}
+
+func TestUpdateSameLocalArchiveRefused(t *testing.T) {
+	dir := t.TempDir()
+	a1 := makeRelease(t, filepath.Join(dir, "r1"), "1.0.0")
+	prefix := filepath.Join(dir, "opt")
+	state := filepath.Join(dir, "state")
+	mgr := &Manager{Runner: &fakeRunner{}}
+	if _, err := mgr.Install(context.Background(), InstallOptions{Prefix: prefix, StateDir: state, Archive: a1, NoSystemd: true, Listen: "127.0.0.1:19443"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Update(context.Background(), InstallOptions{Prefix: prefix, Archive: a1}); err == nil {
+		t.Fatal("same version local archive accepted")
+	}
+	cur, _ := currentVersionLink(prefix, "current")
+	prev, _ := currentVersionLink(prefix, "previous")
+	if cur != "1.0.0" || prev != "" {
+		t.Fatalf("same version corrupted links cur=%s prev=%s", cur, prev)
+	}
+}
+
+func TestFailedFirstInstallCleansStateAndRetryPrintsSetupToken(t *testing.T) {
+	dir := t.TempDir()
+	archive := makeRelease(t, filepath.Join(dir, "release"), "1.0.0")
+	prefix := filepath.Join(dir, "opt")
+	state := filepath.Join(dir, "state")
+	unitDir := filepath.Join(dir, "systemd")
+	healthy := false
+	runner := &fakeRunner{}
+	mgr := &Manager{Runner: runner, HealthCheck: func(ctx context.Context, listen string) error {
+		if !healthy {
+			return errors.New("health down")
+		}
+		return nil
+	}}
+	opts := InstallOptions{Prefix: prefix, StateDir: state, SystemdDir: unitDir, Archive: archive, Listen: "127.0.0.1:19443"}
+	if _, err := mgr.Install(context.Background(), opts); err == nil {
+		t.Fatal("expected first install failure")
+	}
+	if _, err := os.Stat(state); !os.IsNotExist(err) {
+		t.Fatalf("failed first install left state dir: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(prefix, "install.json")); !os.IsNotExist(err) {
+		t.Fatalf("failed first install left install.json: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(unitDir, "minicloud.service")); !os.IsNotExist(err) {
+		t.Fatalf("failed first install left unit: %v", err)
+	}
+	if !strings.Contains(strings.Join(runner.cmds, ","), "disable minicloud.service") {
+		t.Fatalf("failed first install did not disable unit: %v", runner.cmds)
+	}
+	healthy = true
+	st, err := mgr.Install(context.Background(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.SetupToken == "" {
+		t.Fatal("retry after failed first install did not print setup token")
+	}
+	if _, err := os.Stat(filepath.Join(state, "state.db")); err != nil {
+		t.Fatalf("retry state missing: %v", err)
+	}
+}
+
+func TestProviderInstallWithoutInstallConfigAndFromVersion(t *testing.T) {
+	dir := t.TempDir()
+	archive := makeRelease(t, filepath.Join(dir, "release"), "1.2.3")
+	prefix := filepath.Join(dir, "opt")
+	state := filepath.Join(dir, "state")
+	mgr := &Manager{Runner: &fakeRunner{}}
+	if _, err := mgr.Install(context.Background(), InstallOptions{Prefix: prefix, StateDir: state, Archive: archive, NoSystemd: true, Listen: "127.0.0.1:19443"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(prefix, "install.json")); err != nil {
+		t.Fatal(err)
+	}
+	mirror := filepath.Join(dir, "mirror")
+	// Resolution via the readable current symlink must not require install.json.
+	dest, err := mgr.ProviderInstall(context.Background(), prefix, "", mirror, filepath.Join(dir, "minicloud.tfrc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dest); err != nil {
+		t.Fatal(err)
+	}
+	// Explicit --from-version works even without current symlink.
+	if err := os.Remove(filepath.Join(prefix, "current")); err != nil {
+		t.Fatal(err)
+	}
+	dest2, err := mgr.ProviderInstall(context.Background(), prefix, "1.2.3", filepath.Join(dir, "mirror-explicit"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dest2); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func setLifecycleMarker(t *testing.T, stateDir, marker string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(stateDir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS lifecycle_test_marker(v TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`DELETE FROM lifecycle_test_marker`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO lifecycle_test_marker(v) VALUES (?)`, marker); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readLifecycleMarker(t *testing.T, stateDir string) string {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(stateDir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var marker string
+	if err := db.QueryRow(`SELECT v FROM lifecycle_test_marker`).Scan(&marker); err != nil {
+		t.Fatal(err)
+	}
+	return marker
+}
+
+func TestRollbackRestoreStateSelectsMatchingSnapshotAndIgnoresSafety(t *testing.T) {
+	dir := t.TempDir()
+	a1 := makeRelease(t, filepath.Join(dir, "r1"), "1.0.0")
+	a2 := makeRelease(t, filepath.Join(dir, "r2"), "2.0.0")
+	a3 := makeRelease(t, filepath.Join(dir, "r3"), "3.0.0")
+	prefix := filepath.Join(dir, "opt")
+	state := filepath.Join(dir, "state")
+	mgr := &Manager{Runner: &fakeRunner{}, HealthTries: 1, HealthDelay: 1}
+	if _, err := mgr.Install(context.Background(), InstallOptions{Prefix: prefix, StateDir: state, Archive: a1, NoSystemd: true, Listen: "127.0.0.1:19443"}); err != nil {
+		t.Fatal(err)
+	}
+	setLifecycleMarker(t, state, "v1")
+	if _, err := mgr.Update(context.Background(), InstallOptions{Prefix: prefix, Archive: a2}); err != nil {
+		t.Fatal(err)
+	}
+	setLifecycleMarker(t, state, "v2")
+	if _, err := mgr.Update(context.Background(), InstallOptions{Prefix: prefix, Archive: a3}); err != nil {
+		t.Fatal(err)
+	}
+	setLifecycleMarker(t, state, "v3")
+	// A newer snapshot for another transition must not be picked for 2.0.0 → 3.0.0.
+	if _, err := SnapshotState(context.Background(), state, "9.0.0", "9.1.0"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Rollback(context.Background(), InstallOptions{Prefix: prefix, RestoreState: true, Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	cur, _ := currentVersionLink(prefix, "current")
+	if cur != "2.0.0" {
+		t.Fatalf("current=%s", cur)
+	}
+	if got := readLifecycleMarker(t, state); got != "v2" {
+		t.Fatalf("restored marker=%q want v2", got)
+	}
+	for _, snap := range ListSnapshots(state) {
+		if strings.Contains(snap, "safety") {
+			t.Fatalf("safety snapshot leaked into pre-update list: %s", snap)
+		}
+	}
+	entries, err := os.ReadDir(SafetySnapshotDir(state))
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("safety snapshot dir entries=%v err=%v", entries, err)
+	}
+}
+
+func TestUpdatePreStartFailureRollsBackAndRestartsOld(t *testing.T) {
+	dir := t.TempDir()
+	a1 := makeRelease(t, filepath.Join(dir, "r1"), "1.0.0")
+	a2 := makeRelease(t, filepath.Join(dir, "r2"), "2.0.0")
+	prefix := filepath.Join(dir, "opt")
+	state := filepath.Join(dir, "state")
+	unitDir := filepath.Join(dir, "systemd")
+	runner := &fakeRunner{}
+	healthy := true
+	mgr := &Manager{Runner: runner, HealthCheck: func(ctx context.Context, listen string) error {
+		if !healthy {
+			return errors.New("health down")
+		}
+		return nil
+	}}
+	if _, err := mgr.Install(context.Background(), InstallOptions{Prefix: prefix, StateDir: state, SystemdDir: unitDir, Archive: a1, NoStart: true, Listen: "127.0.0.1:19443"}); err != nil {
+		t.Fatal(err)
+	}
+	blocked := filepath.Join(dir, "blocked")
+	if err := os.WriteFile(blocked, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := LoadInstallConfig(prefix)
+	cfg.SystemdDir = blocked
+	if err := SaveInstallConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Update(context.Background(), InstallOptions{Prefix: prefix, Archive: a2}); err == nil {
+		t.Fatal("expected update failure")
+	}
+	cur, _ := currentVersionLink(prefix, "current")
+	cfgAfter, _ := LoadInstallConfig(prefix)
+	if cur != "1.0.0" || cfgAfter.Version != "1.0.0" {
+		t.Fatalf("after failed update cur=%s cfg=%s", cur, cfgAfter.Version)
+	}
+	if !strings.Contains(strings.Join(runner.cmds, ","), "restart minicloud.service") {
+		t.Fatalf("old service was not restarted: %v", runner.cmds)
+	}
+	// A restart/healthcheck failure of the restored old release must be reported.
+	cfgAfter.SystemdDir = unitDir
+	if err := SaveInstallConfig(cfgAfter); err != nil {
+		t.Fatal(err)
+	}
+	healthy = false
+	_, err := mgr.Update(context.Background(), InstallOptions{Prefix: prefix, Archive: a2})
+	if err == nil || !strings.Contains(err.Error(), "rollback incomplet") {
+		t.Fatalf("expected incomplete rollback error, got %v", err)
 	}
 }

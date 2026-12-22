@@ -186,6 +186,11 @@ func (opts InstallOptions) configFrom(existing *InstallConfig) InstallConfig {
 	return cfg
 }
 
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
 func firstNonEmpty(values ...string) string {
 	for _, v := range values {
 		if strings.TrimSpace(v) != "" {
@@ -255,14 +260,20 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 	}
 	oldCurrent, _ := currentVersionLink(prefix, "current")
 	oldPrevious, _ := currentVersionLink(prefix, "previous")
-	_, stateExistedErr := os.Stat(filepath.Join(cfg.StateDir, "state.db"))
-	stateExisted := stateExistedErr == nil
+	_, stateDirStatErr := os.Stat(cfg.StateDir)
+	stateDirExisted := stateDirStatErr == nil
+	stateExisted := fileExists(filepath.Join(cfg.StateDir, "state.db"))
+	keyExisted := fileExists(filepath.Join(cfg.StateDir, "secrets.key"))
+	tokenExisted := fileExists(filepath.Join(cfg.StateDir, "setup.token"))
 	installRaw, installErr := os.ReadFile(filepath.Join(prefix, "install.json"))
 	bootstrapRaw, bootstrapErr := os.ReadFile(filepath.Join(cfg.StateDir, "bootstrap.json"))
 	unitPath := filepath.Join(cfg.SystemdDir, "minicloud.service")
 	unitRaw, unitErr := os.ReadFile(unitPath)
 	rollback := func() {
 		m.stopService(ctx, cfg)
+		if existing == nil && !cfg.NoSystemd && unitErr != nil {
+			_ = systemctl(ctx, m.runner(), "disable", "minicloud.service")
+		}
 		if oldCurrent != "" {
 			_ = setLink(prefix, "current", oldCurrent)
 		} else {
@@ -278,14 +289,27 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 		} else {
 			_ = os.Remove(filepath.Join(prefix, "install.json"))
 		}
-		if bootstrapErr == nil {
-			_ = os.WriteFile(filepath.Join(cfg.StateDir, "bootstrap.json"), bootstrapRaw, 0o600)
-		}
-		if unitErr == nil {
-			_ = os.WriteFile(unitPath, unitRaw, 0o644)
+		if !stateDirExisted {
+			_ = os.RemoveAll(cfg.StateDir)
 		} else {
-			_ = os.Remove(unitPath)
+			if bootstrapErr == nil {
+				_ = os.WriteFile(filepath.Join(cfg.StateDir, "bootstrap.json"), bootstrapRaw, 0o600)
+			} else {
+				_ = os.Remove(filepath.Join(cfg.StateDir, "bootstrap.json"))
+			}
+			if !stateExisted {
+				for _, suffix := range []string{"", "-wal", "-shm"} {
+					_ = os.Remove(filepath.Join(cfg.StateDir, "state.db"+suffix))
+				}
+			}
+			if !keyExisted {
+				_ = os.Remove(filepath.Join(cfg.StateDir, "secrets.key"))
+			}
+			if !tokenExisted {
+				_ = os.Remove(filepath.Join(cfg.StateDir, "setup.token"))
+			}
 		}
+		_ = restoreUnitFile(unitPath, unitRaw, unitErr)
 		if existing != nil && !existing.NoSystemd && !opts.NoStart {
 			_ = m.startService(ctx, *existing, false)
 		}
@@ -304,6 +328,7 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 		_ = setLink(prefix, "previous", oldCurrent)
 	}
 	if err := setLink(prefix, "current", version); err != nil {
+		rollback()
 		return Status{}, err
 	}
 	bootRes, err := m.bootstrapState(ctx, cfg)
@@ -362,22 +387,26 @@ func (m *Manager) Status(ctx context.Context, prefix string) (Status, error) {
 	return st, nil
 }
 
-func (m *Manager) ProviderInstall(ctx context.Context, prefix, to, tfrc string) (string, error) {
+func (m *Manager) ProviderInstall(ctx context.Context, prefix, fromVersion, to, tfrc string) (string, error) {
 	prefix = defaultPrefix(prefix)
-	cfg, err := LoadInstallConfig(prefix)
-	if err != nil {
-		return "", err
-	}
-	version := cfg.Version
+	version := strings.TrimPrefix(strings.TrimSpace(fromVersion), "v")
 	if version == "" {
+		var err error
 		version, err = currentVersionLink(prefix, "current")
 		if err != nil {
-			return "", err
+			cfg, cfgErr := LoadInstallConfig(prefix)
+			if cfgErr != nil {
+				return "", fmt.Errorf("release courante introuvable: %w", err)
+			}
+			version = cfg.Version
 		}
 	}
-	src := filepath.Join(prefix, "current", "bin", "terraform-provider-minicloud")
+	if !validVersion(version) {
+		return "", fmt.Errorf("version de release invalide: %q", version)
+	}
+	src := filepath.Join(prefix, "releases", version, "bin", "terraform-provider-minicloud")
 	if _, err := os.Stat(src); err != nil {
-		return "", fmt.Errorf("provider absent de la release courante: %w", err)
+		return "", fmt.Errorf("provider absent de la release %s: %w", version, err)
 	}
 	if strings.TrimSpace(to) == "" {
 		home, err := os.UserHomeDir()

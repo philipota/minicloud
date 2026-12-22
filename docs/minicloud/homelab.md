@@ -29,7 +29,7 @@ ingress TLS/ACME.
 - Provider OpenTofu installé :
 
 ```bash
-minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
+/opt/minicloud/current/bin/minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
 export TF_CLI_CONFIG_FILE=~/.config/opentofu/minicloud.tfrc
 ```
 
@@ -149,11 +149,11 @@ Le provider gère les cycles de vie :
 
 ### Sauvegardes et rollback
 
-- `minicloud system backup` sauvegarde l'état complet (ressources, secrets
+- `/opt/minicloud/current/bin/minicloud system backup` sauvegarde l'état complet (ressources, secrets
   chiffrés, identité, applications).
-- `minicloud system update` prend un snapshot SQLite avant toute mise à jour et
+- `/opt/minicloud/current/bin/minicloud system update` prend un snapshot SQLite avant toute mise à jour et
   revient automatiquement en arrière si le healthcheck échoue.
-- `minicloud system rollback --restore-state --yes` restaure binaire et état.
+- `sudo /opt/minicloud/current/bin/minicloud system rollback --restore-state --yes` restaure binaire et état.
 
 ## 6. Mise à jour, adoption et migration
 

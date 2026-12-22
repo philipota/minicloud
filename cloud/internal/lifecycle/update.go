@@ -9,6 +9,40 @@ import (
 	"time"
 )
 
+func restoreReleaseLinks(prefix, current, previous string) error {
+	var firstErr error
+	if current != "" {
+		if err := setLink(prefix, "current", current); err != nil {
+			firstErr = err
+		}
+	} else {
+		_ = os.Remove(linkPath(prefix, "current"))
+	}
+	if previous != "" {
+		if err := setLink(prefix, "previous", previous); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	} else {
+		_ = os.Remove(linkPath(prefix, "previous"))
+	}
+	return firstErr
+}
+
+func restoreUnitFile(unitPath string, raw []byte, readErr error) error {
+	if readErr == nil {
+		if err := os.WriteFile(unitPath, raw, 0o644); err != nil {
+			return err
+		}
+		return nil
+	}
+	if _, statErr := os.Stat(unitPath); statErr == nil {
+		if err := os.Remove(unitPath); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
+}
+
 func (m *Manager) Update(ctx context.Context, opts InstallOptions) (Status, error) {
 	prefix := defaultPrefix(opts.Prefix)
 	cfg, err := LoadInstallConfig(prefix)
@@ -27,81 +61,92 @@ func (m *Manager) Update(ctx context.Context, opts InstallOptions) (Status, erro
 	if fetched.Cleanup != nil {
 		defer fetched.Cleanup()
 	}
-	version := fetched.Version
-	if version == "" {
-		version = strings.TrimPrefix(opts.Version, "v")
+	version, err := archiveVersion(fetched, opts.Version)
+	if err != nil {
+		return Status{}, err
 	}
 	if opts.DryRun {
-		return Status{Prefix: prefix, Current: oldCurrent, Previous: oldPrevious, Config: cfg}, nil
+		cfg.Version = oldCurrent
+		return Status{Prefix: prefix, Current: oldCurrent, Previous: oldPrevious, Config: cfg, HealthURL: HealthURL(cfg.Listen)}, nil
 	}
 	if version == oldCurrent {
 		return Status{}, fmt.Errorf("la version %s est déjà installée", version)
 	}
 	serviceActive := !cfg.NoSystemd && !opts.NoStart
-	// Stop the running service before taking a consistent state snapshot.
+	oldCfg := cfg
+	unitPath := filepath.Join(cfg.SystemdDir, "minicloud.service")
+	oldUnitRaw, oldUnitErr := os.ReadFile(unitPath)
 	if serviceActive {
 		m.stopService(ctx, cfg)
 	}
 	snapshot, err := SnapshotState(ctx, cfg.StateDir, oldCurrent, version)
 	if err != nil {
 		if serviceActive {
-			_ = m.startService(ctx, cfg, false)
+			if startErr := m.startService(ctx, oldCfg, false); startErr != nil {
+				return Status{}, fmt.Errorf("snapshot: %w; redémarrage: %v", err, startErr)
+			}
+			if healthErr := m.checkHealth(ctx, oldCfg.Listen); healthErr != nil {
+				return Status{}, fmt.Errorf("snapshot: %w; healthcheck: %v", err, healthErr)
+			}
 		}
 		return Status{}, err
+	}
+	rollback := func(cause error) error {
+		if serviceActive {
+			m.stopService(ctx, cfg)
+		}
+		var problems []string
+		if err := restoreReleaseLinks(prefix, oldCurrent, oldPrevious); err != nil {
+			problems = append(problems, "liens: "+err.Error())
+		}
+		if err := SaveInstallConfig(oldCfg); err != nil {
+			problems = append(problems, "install.json: "+err.Error())
+		}
+		if err := restoreUnitFile(unitPath, oldUnitRaw, oldUnitErr); err != nil {
+			problems = append(problems, "unité: "+err.Error())
+		}
+		if err := RestoreSnapshot(cfg.StateDir, snapshot); err != nil {
+			problems = append(problems, "état: "+err.Error())
+		}
+		if serviceActive {
+			if err := m.startService(ctx, oldCfg, false); err != nil {
+				problems = append(problems, "redémarrage: "+err.Error())
+			} else if err := m.checkHealth(ctx, oldCfg.Listen); err != nil {
+				problems = append(problems, "healthcheck: "+err.Error())
+			}
+		}
+		if len(problems) > 0 {
+			return fmt.Errorf("mise à jour échouée (%v) et rollback incomplet: %s", cause, strings.Join(problems, "; "))
+		}
+		return fmt.Errorf("mise à jour échouée, rollback automatique effectué: %w", cause)
 	}
 	installedVersion, err := installReleaseTree(prefix, fetched.Path, version)
 	if err != nil {
-		if serviceActive {
-			_ = m.startService(ctx, cfg, false)
-		}
-		return Status{}, err
+		return Status{}, rollback(err)
 	}
 	if err := setLink(prefix, "previous", oldCurrent); err != nil {
-		return Status{}, err
+		return Status{}, rollback(err)
 	}
 	if err := setLink(prefix, "current", installedVersion); err != nil {
-		return Status{}, err
+		return Status{}, rollback(err)
 	}
 	cfg.Version = installedVersion
 	cfg.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	if err := SaveInstallConfig(cfg); err != nil {
-		return Status{}, err
+		return Status{}, rollback(err)
 	}
 	if !cfg.NoSystemd {
 		if _, err := WriteSystemdUnit(cfg.SystemdDir, prefix, cfg.StateDir); err != nil {
-			return Status{}, err
+			return Status{}, rollback(err)
 		}
 	}
-	// Start the candidate and verify it.
-	var startErr error
 	if serviceActive {
-		startErr = m.startService(ctx, cfg, false)
-		if startErr == nil {
-			startErr = m.checkHealth(ctx, cfg.Listen)
+		if err := m.startService(ctx, cfg, false); err != nil {
+			return Status{}, rollback(err)
 		}
-	}
-	if startErr != nil {
-		// Automatic rollback: stop candidate, restore links/state/config, restart previous.
-		m.stopService(ctx, cfg)
-		_ = setLink(prefix, "current", oldCurrent)
-		if oldPrevious != "" {
-			_ = setLink(prefix, "previous", oldPrevious)
-		} else {
-			_ = os.Remove(linkPath(prefix, "previous"))
+		if err := m.checkHealth(ctx, cfg.Listen); err != nil {
+			return Status{}, rollback(err)
 		}
-		restoreErr := RestoreSnapshot(cfg.StateDir, snapshot)
-		cfg.Version = oldCurrent
-		_ = SaveInstallConfig(cfg)
-		if _, werr := WriteSystemdUnit(cfg.SystemdDir, prefix, cfg.StateDir); werr != nil && restoreErr == nil {
-			restoreErr = werr
-		}
-		if serviceActive {
-			_ = m.startService(ctx, cfg, false)
-		}
-		if restoreErr != nil {
-			return Status{}, fmt.Errorf("mise à jour échouée (%v) et rollback incomplet: %w", startErr, restoreErr)
-		}
-		return Status{}, fmt.Errorf("mise à jour échouée, rollback automatique effectué: %w", startErr)
 	}
 	m.pruneSnapshots(cfg.StateDir, 5)
 	return m.Status(ctx, prefix)
@@ -135,62 +180,90 @@ func (m *Manager) Rollback(ctx context.Context, opts InstallOptions) (Status, er
 		return Status{}, fmt.Errorf("--yes requis pour restaurer l'état avec le rollback")
 	}
 	var snapshot string
-	var safetySnapshot string
 	if opts.RestoreState {
-		snapshot, err = LatestSnapshot(cfg.StateDir)
+		snapshot, err = LatestSnapshotFor(cfg.StateDir, prev, cur)
 		if err != nil {
-			return Status{}, err
-		}
-		// Keep a last-chance snapshot of current state before overwriting it.
-		if safetySnapshot, err = SnapshotState(ctx, cfg.StateDir, cur, "rollback-"+prev); err != nil {
 			return Status{}, err
 		}
 	}
 	serviceActive := !cfg.NoSystemd && !opts.NoStart
+	oldCfg := cfg
+	unitPath := filepath.Join(cfg.SystemdDir, "minicloud.service")
+	oldUnitRaw, oldUnitErr := os.ReadFile(unitPath)
 	if serviceActive {
 		m.stopService(ctx, cfg)
 	}
+	var safetySnapshot string
+	if opts.RestoreState {
+		safetySnapshot, err = SnapshotSafety(ctx, cfg.StateDir, cur, "rollback-"+prev)
+		if err != nil {
+			if serviceActive {
+				if startErr := m.startService(ctx, oldCfg, false); startErr != nil {
+					return Status{}, fmt.Errorf("snapshot de sécurité: %w; redémarrage: %v", err, startErr)
+				}
+			}
+			return Status{}, err
+		}
+	}
+	rollbackErr := func(cause error) error {
+		if serviceActive {
+			m.stopService(ctx, cfg)
+		}
+		var problems []string
+		if err := restoreReleaseLinks(prefix, cur, prev); err != nil {
+			problems = append(problems, "liens: "+err.Error())
+		}
+		if err := SaveInstallConfig(oldCfg); err != nil {
+			problems = append(problems, "install.json: "+err.Error())
+		}
+		if err := restoreUnitFile(unitPath, oldUnitRaw, oldUnitErr); err != nil {
+			problems = append(problems, "unité: "+err.Error())
+		}
+		if opts.RestoreState && safetySnapshot != "" {
+			if err := RestoreSnapshot(cfg.StateDir, safetySnapshot); err != nil {
+				problems = append(problems, "état: "+err.Error())
+			}
+		}
+		if serviceActive {
+			if err := m.startService(ctx, oldCfg, false); err != nil {
+				problems = append(problems, "redémarrage: "+err.Error())
+			} else if err := m.checkHealth(ctx, oldCfg.Listen); err != nil {
+				problems = append(problems, "healthcheck: "+err.Error())
+			}
+		}
+		if len(problems) > 0 {
+			return fmt.Errorf("rollback échoué (%v) et état précédent incomplet: %s", cause, strings.Join(problems, "; "))
+		}
+		return fmt.Errorf("rollback échoué, état précédent conservé: %w", cause)
+	}
 	if err := setLink(prefix, "current", prev); err != nil {
-		return Status{}, err
+		return Status{}, rollbackErr(err)
 	}
 	if err := setLink(prefix, "previous", cur); err != nil {
-		return Status{}, err
+		return Status{}, rollbackErr(err)
 	}
 	cfg.Version = prev
 	cfg.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	if err := SaveInstallConfig(cfg); err != nil {
-		return Status{}, err
+		return Status{}, rollbackErr(err)
 	}
-	var startErr error
 	if opts.RestoreState {
-		startErr = RestoreSnapshot(cfg.StateDir, snapshot)
+		if err := RestoreSnapshot(cfg.StateDir, snapshot); err != nil {
+			return Status{}, rollbackErr(err)
+		}
 	}
-	if startErr == nil && !cfg.NoSystemd {
+	if !cfg.NoSystemd {
 		if _, err := WriteSystemdUnit(cfg.SystemdDir, prefix, cfg.StateDir); err != nil {
-			startErr = err
+			return Status{}, rollbackErr(err)
 		}
 	}
-	if startErr == nil && serviceActive {
-		startErr = m.startService(ctx, cfg, false)
-		if startErr == nil {
-			startErr = m.checkHealth(ctx, cfg.Listen)
+	if serviceActive {
+		if err := m.startService(ctx, cfg, false); err != nil {
+			return Status{}, rollbackErr(err)
 		}
-	}
-	if startErr != nil {
-		m.stopService(ctx, cfg)
-		_ = setLink(prefix, "current", cur)
-		_ = setLink(prefix, "previous", prev)
-		cfg.Version = cur
-		_ = SaveInstallConfig(cfg)
-		if opts.RestoreState && safetySnapshot != "" {
-			_ = RestoreSnapshot(cfg.StateDir, safetySnapshot)
+		if err := m.checkHealth(ctx, cfg.Listen); err != nil {
+			return Status{}, rollbackErr(err)
 		}
-		if serviceActive {
-			_ = m.startService(ctx, cfg, false)
-		}
-		return Status{}, fmt.Errorf("rollback échoué, état précédent conservé: %w", startErr)
 	}
 	return m.Status(ctx, prefix)
 }
-
-var _ = filepath.Base

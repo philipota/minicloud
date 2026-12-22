@@ -208,6 +208,38 @@ func TestProviderExtendedResourcesSchemaAndClient(t *testing.T) {
 	if diags := secretRes.ReadContext(ctx, secretData, meta); diags.HasError() || secretData.Id() != "" {
 		t.Fatalf("secret after delete id=%q diags=%v", secretData.Id(), diags)
 	}
+	// Schema stability for server defaults and required redirect URIs.
+	if sc := appRes.Schema["scopes"]; !sc.Optional || !sc.Computed {
+		t.Fatalf("scopes must be Optional+Computed to avoid ForceNew drift: %+v", sc)
+	}
+	if ru := appRes.Schema["redirect_uris"]; !ru.Required || ru.MinItems != 1 {
+		t.Fatalf("redirect_uris must be Required with MinItems=1: %+v", ru)
+	}
+	// Importer tests for roles and mappings.
+	roleImport := schema.TestResourceDataRaw(t, roleRes.Schema, map[string]any{})
+	roleImport.SetId("app-1/admin")
+	imported, err := roleRes.Importer.StateContext(ctx, roleImport, meta)
+	if err != nil || len(imported) != 1 {
+		t.Fatalf("role import err=%v len=%d", err, len(imported))
+	}
+	if imported[0].Get("client_id") != "app-1" || imported[0].Get("role") != "admin" {
+		t.Fatalf("role imported client=%v role=%v", imported[0].Get("client_id"), imported[0].Get("role"))
+	}
+	if diags := roleRes.ReadContext(ctx, imported[0], meta); diags.HasError() || imported[0].Get("description") != "Admin" {
+		t.Fatalf("imported role read id=%q desc=%v diags=%v", imported[0].Id(), imported[0].Get("description"), diags)
+	}
+	mappingImport := schema.TestResourceDataRaw(t, mapRes.Schema, map[string]any{})
+	mappingImport.SetId("app-1/admins/admin")
+	importedMap, err := mapRes.Importer.StateContext(ctx, mappingImport, meta)
+	if err != nil || len(importedMap) != 1 {
+		t.Fatalf("mapping import err=%v len=%d", err, len(importedMap))
+	}
+	if importedMap[0].Get("client_id") != "app-1" || importedMap[0].Get("group") != "admins" || importedMap[0].Get("role") != "admin" {
+		t.Fatalf("mapping imported client=%v group=%v role=%v", importedMap[0].Get("client_id"), importedMap[0].Get("group"), importedMap[0].Get("role"))
+	}
+	if diags := mapRes.ReadContext(ctx, importedMap[0], meta); diags.HasError() || importedMap[0].Id() == "" {
+		t.Fatalf("imported mapping read id=%q diags=%v", importedMap[0].Id(), diags)
+	}
 }
 
 func mustJSONRes(c *Client, ctx context.Context, ts *httptest.Server) string {

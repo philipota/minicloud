@@ -54,6 +54,11 @@ func TestSystemInstallStatusUpdateRollbackProviderCLI(t *testing.T) {
 	if !strings.Contains(out.String(), "TF_CLI_CONFIG_FILE") {
 		t.Fatalf("provider out=%s", out.String())
 	}
+	// Explicit --from-version selection.
+	env, out, errOut = testEnv()
+	if code := Run([]string{"system", "provider", "install", "--prefix", prefix, "--from-version", "1.5.0", "--to", filepath.Join(dir, "mirror-from")}, env); code != 0 {
+		t.Fatalf("provider from-version code=%d out=%s err=%s", code, out.String(), errOut.String())
+	}
 	// update to 2.0.0 without systemd/start
 	archive2, _, err := lifecycleWriteArchive(filepath.Join(dir, "r2"), "2.0.0")
 	if err != nil {
