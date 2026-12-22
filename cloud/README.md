@@ -13,7 +13,9 @@ Documentation complète : [`docs/minicloud/`](../docs/minicloud/README.md)
 ## État actuel
 
 - Module Go : `github.com/philipota/arp-homelab/cloud`
-- État local Unix : `state.db` (SQLite WAL), `secrets.key`, `bootstrap.json`,
+- État local Unix : `state.db` (SQLite WAL Go pur, PRAGMAs par connexion et
+  migrations transactionnelles ; MariaDB/PostgreSQL ne sont pas requis pour le
+  control plane), `secrets.key`, `bootstrap.json`,
   `setup.token`, répertoires `resources/` (permissions `0700`/`0600`).
 - API : `/healthz`, `/api/v1/openapi.json`, `/api/v1/setup`, `/api/v1/auth/token`,
   `/api/v1/me`, `/api/v1/settings`, `/api/v1/services`,

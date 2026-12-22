@@ -72,3 +72,27 @@ func TestOrgHierarchyTenantScoped(t *testing.T) {
 		t.Fatal("expected FK failure")
 	}
 }
+
+func TestSQLitePragmasApplyToNewConnections(t *testing.T) {
+	st, err := Open("file:" + filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	// Drop idle connections so subsequent queries must open a fresh connection.
+	st.db.SetMaxIdleConns(0)
+	var fk, busy int
+	var mode string
+	if err := st.db.QueryRow("PRAGMA foreign_keys").Scan(&fk); err != nil || fk != 1 {
+		t.Fatalf("foreign_keys=%d err=%v", fk, err)
+	}
+	if err := st.db.QueryRow("PRAGMA busy_timeout").Scan(&busy); err != nil || busy != 5000 {
+		t.Fatalf("busy_timeout=%d err=%v", busy, err)
+	}
+	if err := st.db.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
+		t.Fatalf("journal_mode=%q err=%v", mode, err)
+	}
+	if err := st.Migrate(context.Background()); err != nil {
+		t.Fatalf("migrate after reconnect: %v", err)
+	}
+}

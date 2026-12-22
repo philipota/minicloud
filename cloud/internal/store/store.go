@@ -27,22 +27,23 @@ type Store struct {
 //go:embed migrations/*.sql
 var migrationFS embed.FS
 
+func sqliteDSNWithPragmas(dsn string) string {
+	separator := "?"
+	if strings.Contains(dsn, "?") {
+		separator = "&"
+	}
+	// Connection-scoped state must be set for every physical connection, not
+	// only the first one borrowed from database/sql.
+	return dsn + separator + "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+}
+
 func Open(dsn string) (*Store, error) {
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sql.Open("sqlite", sqliteDSNWithPragmas(dsn))
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	for _, pragma := range []string{
-		"PRAGMA foreign_keys = ON",
-		"PRAGMA journal_mode = WAL",
-		"PRAGMA busy_timeout = 5000",
-	} {
-		if _, err := db.Exec(pragma); err != nil {
-			_ = db.Close()
-			return nil, fmt.Errorf("pragma: %w", err)
-		}
-	}
+	db.SetMaxIdleConns(1)
 	return &Store{db: db}, nil
 }
 
@@ -72,16 +73,27 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		for _, stmt := range strings.Split(string(raw), ";") {
-			if strings.TrimSpace(stmt) == "" {
-				continue
+		applyMigration := func() error {
+			tx, err := s.db.BeginTx(ctx, nil)
+			if err != nil {
+				return err
 			}
-			if _, err := s.db.ExecContext(ctx, stmt); err != nil {
-				return fmt.Errorf("migration %s: %w", entry.Name(), err)
+			defer func() { _ = tx.Rollback() }()
+			for _, stmt := range strings.Split(string(raw), ";") {
+				if strings.TrimSpace(stmt) == "" {
+					continue
+				}
+				if _, err := tx.ExecContext(ctx, stmt); err != nil {
+					return err
+				}
 			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations(name, applied_at) VALUES (?, ?)`, entry.Name(), ts(time.Now())); err != nil {
+				return err
+			}
+			return tx.Commit()
 		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations(name, applied_at) VALUES (?, ?)`, entry.Name(), ts(time.Now())); err != nil {
-			return err
+		if err := applyMigration(); err != nil {
+			return fmt.Errorf("migration %s: %w", entry.Name(), err)
 		}
 	}
 	if err := s.backfillLocalUserGroups(ctx); err != nil {
