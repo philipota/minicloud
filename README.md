@@ -1,4 +1,4 @@
-# arp-homelab
+# minicloud
 
 Ce dépôt contient trois ensembles clairement séparés :
 
@@ -131,7 +131,7 @@ Guide pas-à-pas, identité, exploitation, limites et suppression :
   [`docs/archify/README.md`](docs/archify/README.md).
 - Workflow legacy : `.github/workflows/ci.yml` et
   `.github/workflows/release.yml` (tags `v*`, archive
-  `arp-homelab-<version>.tar.gz`).
+  `minicloud-<version>.tar.gz`).
 - Captures legacy : `docs/screenshots/portal-*.png` (les captures MiniCloud
   sont `docs/screenshots/minicloud-*.png`).
 

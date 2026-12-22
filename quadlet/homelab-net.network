@@ -1,4 +1,0 @@
-[Network]
-NetworkName=${HOMELAB_NETWORK}
-Driver=bridge
-DisableDNS=false

@@ -1,0 +1,160 @@
+package local
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+
+	cloudruntime "github.com/philipota/minicloud/internal/runtime"
+)
+
+const (
+	runtimeBackendName = "local-systemd-podman"
+	maxSecretNameLen   = 200
+)
+
+var (
+	uidRE        = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
+	volumeNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	secretNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+)
+
+type plannedSecret struct {
+	Name   string
+	Kind   string
+	ID     string
+	Value  string
+	Target string
+	Mode   os.FileMode
+}
+
+func containerName(uid string) string   { return "minicloud-" + uid }
+func unitServiceName(uid string) string { return "minicloud-" + uid + ".service" }
+
+func secretName(uid, kind, id string) string {
+	candidate := "minicloud-" + uid + "-" + kind + "-" + id
+	if len(candidate) <= maxSecretNameLen && secretNameRE.MatchString(candidate) {
+		return candidate
+	}
+	sum := sha256.Sum256([]byte(uid + "\x00" + kind + "\x00" + id))
+	return "minicloud-" + hex.EncodeToString(sum[:8])
+}
+
+func parseUserSpec(spec string, defaultUID, defaultGID int) (int, int) {
+	uid, gid := defaultUID, defaultGID
+	if strings.TrimSpace(spec) == "" {
+		return uid, gid
+	}
+	parts := strings.SplitN(spec, ":", 2)
+	if v, err := strconv.Atoi(parts[0]); err == nil && v >= 0 {
+		uid = v
+	}
+	if len(parts) == 2 {
+		if v, err := strconv.Atoi(parts[1]); err == nil && v >= 0 {
+			gid = v
+		}
+	} else {
+		gid = uid
+	}
+	return uid, gid
+}
+
+func validateAbsolutePath(field, path string) error {
+	if !strings.HasPrefix(path, "/") {
+		return fmt.Errorf("%s doit être un chemin absolu: %q", field, path)
+	}
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("%s contient ..: %q", field, path)
+	}
+	if strings.ContainsAny(path, "\r\n\x00") {
+		return fmt.Errorf("%s contient un caractère interdit: %q", field, path)
+	}
+	return nil
+}
+
+func validateMountTarget(field, path string) error {
+	if err := validateAbsolutePath(field, path); err != nil {
+		return err
+	}
+	if strings.ContainsAny(path, ":,") {
+		return fmt.Errorf("%s contient un séparateur interdit (':' ou ','): %q", field, path)
+	}
+	return nil
+}
+
+func validateLocalSpec(spec cloudruntime.ServiceSpec) error {
+	if err := cloudruntime.ValidateServiceSpec(spec); err != nil {
+		return err
+	}
+	if !uidRE.MatchString(spec.ResourceUID) {
+		return fmt.Errorf("resource uid invalide: %q", spec.ResourceUID)
+	}
+	if spec.WorkingDir != "" {
+		if err := validateAbsolutePath("working dir", spec.WorkingDir); err != nil {
+			return err
+		}
+	}
+	for _, f := range spec.Files {
+		if err := validateMountTarget("chemin de fichier", f.Path); err != nil {
+			return err
+		}
+	}
+	for _, v := range spec.Volumes {
+		if !volumeNameRE.MatchString(v.Name) || v.Name == "." || v.Name == ".." {
+			return fmt.Errorf("nom de volume invalide: %q", v.Name)
+		}
+		if err := validateMountTarget("chemin de volume", v.ContainerPath); err != nil {
+			return err
+		}
+	}
+	for _, p := range spec.Ports {
+		if p.ContainerPort <= 0 {
+			return fmt.Errorf("port conteneur invalide: %d", p.ContainerPort)
+		}
+		proto := strings.ToLower(strings.TrimSpace(p.Protocol))
+		if proto != "" && proto != "tcp" && proto != "udp" && proto != "sctp" {
+			return fmt.Errorf("protocole invalide: %q", p.Protocol)
+		}
+	}
+	for _, cap := range spec.Capabilities {
+		if strings.TrimSpace(cap) == "" || strings.ContainsAny(cap, " \t\r\n\x00") {
+			return fmt.Errorf("capacité invalide: %q", cap)
+		}
+	}
+	return nil
+}
+
+func buildSecretPlan(uid string, spec cloudruntime.ServiceSpec) []plannedSecret {
+	keys := make([]string, 0, len(spec.SecretEnv))
+	for key := range spec.SecretEnv {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	plan := make([]plannedSecret, 0, len(keys)+len(spec.Files))
+	for _, key := range keys {
+		plan = append(plan, plannedSecret{
+			Name: secretName(uid, "env", key), Kind: "env", ID: key,
+			Value: spec.SecretEnv[key], Target: key,
+		})
+	}
+	for i, f := range spec.Files {
+		if !f.Secret {
+			continue
+		}
+		mode := os.FileMode(f.Mode)
+		if mode == 0 {
+			mode = 0o600
+		}
+		id := strconv.Itoa(i)
+		plan = append(plan, plannedSecret{
+			Name: secretName(uid, "file", id), Kind: "file", ID: id,
+			Value: f.Content, Target: f.Path, Mode: mode,
+		})
+	}
+	return plan
+}

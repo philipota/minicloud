@@ -1,0 +1,56 @@
+package local
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+
+	cloudruntime "github.com/philipota/minicloud/internal/runtime"
+)
+
+func TestSecretNameUsesDescriptiveFormAndHashedFallback(t *testing.T) {
+	if got := secretName("uid-1", "env", "POSTGRES_PASSWORD"); got != "minicloud-uid-1-env-POSTGRES_PASSWORD" {
+		t.Fatalf("got=%q", got)
+	}
+	long := strings.Repeat("A", 300)
+	a := secretName("uid-1", "env", long)
+	b := secretName("uid-1", "env", long)
+	c := secretName("uid-1", "env", long+"B")
+	if a != b || a == c || len(a) > 200 || !regexp.MustCompile(`^minicloud-[0-9a-f]{16}$`).MatchString(a) {
+		t.Fatalf("a=%q c=%q", a, c)
+	}
+}
+
+func TestBuildSecretPlanIsDeterministicAndTargetsSecrets(t *testing.T) {
+	spec := cloudruntime.ServiceSpec{SecretEnv: map[string]string{"B": "2", "A": "1"}, Files: []cloudruntime.FileMount{
+		{Path: "/etc/app.conf", Content: "public"},
+		{Path: "/run/secrets/token", Content: "top-secret", Secret: true},
+		{Path: "/run/secrets/key", Content: "pem", Mode: 0o400, Secret: true},
+	}}
+	plan := buildSecretPlan("uid-1", spec)
+	if len(plan) != 4 || plan[0].Target != "A" || plan[1].Target != "B" || plan[2].Target != "/run/secrets/token" || plan[3].Target != "/run/secrets/key" {
+		t.Fatalf("plan=%+v", plan)
+	}
+	if plan[0].Kind != "env" || plan[2].Kind != "file" || plan[2].Mode != 0o600 || plan[2].Name != "minicloud-uid-1-file-1" || plan[3].Mode != 0o400 || plan[3].Name != "minicloud-uid-1-file-2" {
+		t.Fatalf("plan=%+v", plan)
+	}
+}
+
+func TestValidateLocalSpecRejectsUnsafePathsAndVolumeNames(t *testing.T) {
+	base := cloudruntime.ServiceSpec{ResourceUID: "r", Image: "img"}
+	cases := []cloudruntime.ServiceSpec{
+		{ResourceUID: "r", Image: "img", Files: []cloudruntime.FileMount{{Path: "relative", Content: "x"}}},
+		{ResourceUID: "r", Image: "img", Files: []cloudruntime.FileMount{{Path: "/etc/x:y", Content: "x"}}},
+		{ResourceUID: "r", Image: "img", Volumes: []cloudruntime.Volume{{Name: "../escape", ContainerPath: "/data"}}},
+		{ResourceUID: "r", Image: "img", Volumes: []cloudruntime.Volume{{Name: "data", ContainerPath: "/data,bad"}}},
+		{ResourceUID: "r", Image: "img", WorkingDir: "relative"},
+	}
+	for i, spec := range cases {
+		if err := validateLocalSpec(spec); err == nil {
+			t.Fatalf("case %d accepted", i)
+		}
+	}
+	if err := validateLocalSpec(base); err != nil {
+		t.Fatal(err)
+	}
+}

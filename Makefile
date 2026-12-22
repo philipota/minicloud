@@ -8,7 +8,7 @@ SHELL := /bin/bash
 .PHONY: help check ci scan test validate render secrets-init deploy-dry-run install update check-updates status doctor logs backup restore check-health silo-init graphify graphify-update hooks prek-run web-install web-check web-test web-build
 
 help:
-	@echo "arp-homelab — commandes :"
+	@echo "minicloud — commandes :"
 	@echo "  make check          scan anti-secrets + tests + validation"
 	@echo "  make ci             CI locale complète (identique GitHub Actions)"
 	@echo "  make hooks          active les hooks prek (pre-commit + pre-push)"
@@ -19,7 +19,7 @@ help:
 	@echo "  make status         état des services, timers, données, certificats"
 	@echo "  make doctor         même chose en JSON (diagnostic)"
 	@echo "  make logs           journal utilisateur en direct"
-	@echo "  make backup         sauvegarde restic + pg_dumpall (config /etc/arp-homelab/backup.env)"
+	@echo "  make backup         sauvegarde restic + pg_dumpall (config /etc/minicloud/backup.env)"
 	@echo "  make restore SNAP=latest TARGET=/  restauration restic puis ./install.sh"
 	@echo "  make check-health   status --check (échec si problème)"
 	@echo "  make deploy-dry-run affiche le plan sans modifier l'hôte"
@@ -54,7 +54,7 @@ test:
 	$(PYTHON) -m unittest discover -s tests -v
 
 render:
-	$(PYTHON) scripts/render_configs.py --source config --dest "$${HOMELAB_CONFIG_DIR:-$$HOME/.config/arp-homelab}" --env-file .env
+	$(PYTHON) scripts/render_configs.py --source config --dest "$${HOMELAB_CONFIG_DIR:-$$HOME/.config/minicloud}" --env-file .env
 
 secrets-init:
 	$(PYTHON) scripts/secrets_init.py --env-file .env

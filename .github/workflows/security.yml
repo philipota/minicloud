@@ -116,7 +116,7 @@ jobs:
           docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable
           --severity=error
           scripts/scan-secrets.sh scripts/ci_local.sh install.sh
-          install-release.sh host/firewalld/arp-homelab.sh
+          install-release.sh host/firewalld/minicloud.sh
           host/quadletman/install.sh
 
   trivy:
