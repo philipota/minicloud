@@ -12,6 +12,7 @@ import (
 
 	"github.com/philipota/arp-homelab/cloud/internal/bootstrap"
 	"github.com/philipota/arp-homelab/cloud/internal/database"
+	cloudruntime "github.com/philipota/arp-homelab/cloud/internal/runtime"
 	"github.com/philipota/arp-homelab/cloud/internal/runtime/backends"
 )
 
@@ -214,11 +215,19 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-func (m *Manager) managedRuntimeOptions(cfg InstallConfig) database.RuntimeOptions {
-	return database.RuntimeOptions{
-		StateDir: cfg.StateDir, SystemdDir: cfg.SystemdDir, Runner: m.runner(),
-		OwnerUser: cfg.AppUser, OwnerGroup: cfg.AppGroup,
+func (m *Manager) runtimeFor(cfg InstallConfig) (cloudruntime.Runtime, error) {
+	return backends.Open(backends.Options{
+		Name: cfg.RuntimeBackend, StateDir: cfg.StateDir, AppUser: cfg.AppUser, AppGroup: cfg.AppGroup,
+		SystemdDir: cfg.SystemdDir, Runner: m.runner(),
+	})
+}
+
+func (m *Manager) managedRuntimeOptions(cfg InstallConfig) (database.RuntimeOptions, error) {
+	rt, err := m.runtimeFor(cfg)
+	if err != nil {
+		return database.RuntimeOptions{}, err
 	}
+	return database.RuntimeOptions{StateDir: cfg.StateDir, Runtime: rt}, nil
 }
 
 func (m *Manager) prepareDatabase(ctx context.Context, cfg InstallConfig, opts InstallOptions) (string, error) {
@@ -233,7 +242,11 @@ func (m *Manager) prepareDatabase(ctx context.Context, cfg InstallConfig, opts I
 		if cfg.NoSystemd {
 			return "", fmt.Errorf("le mode %s nécessite systemd pour gérer la base locale", parsed.Requested)
 		}
-		return database.EnsureManaged(ctx, m.managedRuntimeOptions(cfg), parsed.Requested)
+		ropts, err := m.managedRuntimeOptions(cfg)
+		if err != nil {
+			return "", err
+		}
+		return database.EnsureManaged(ctx, ropts, parsed.Requested)
 	}
 	dsn := strings.TrimSpace(opts.DatabaseDSN)
 	if dsn == "" && strings.TrimSpace(opts.DatabaseDSNFile) != "" {
@@ -376,7 +389,9 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 			_ = os.Remove(filepath.Join(prefix, "install.json"))
 		}
 		if existing == nil && database.ManagedUnitForMode(cfg.DatabaseMode) != "" {
-			_ = database.RemoveManaged(ctx, m.managedRuntimeOptions(cfg), cfg.DatabaseMode)
+			if ropts, rerr := m.managedRuntimeOptions(cfg); rerr == nil {
+				_ = database.RemoveManaged(ctx, ropts, cfg.DatabaseMode)
+			}
 		}
 		if !stateDirExisted {
 			_ = os.RemoveAll(cfg.StateDir)
@@ -437,7 +452,9 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 	bootRes, err := m.bootstrapState(ctx, cfg, dsnOverride)
 	if err != nil {
 		if database.ManagedUnitForMode(cfg.DatabaseMode) != "" && existing == nil {
-			_ = database.RemoveManaged(ctx, m.managedRuntimeOptions(cfg), cfg.DatabaseMode)
+			if ropts, rerr := m.managedRuntimeOptions(cfg); rerr == nil {
+				_ = database.RemoveManaged(ctx, ropts, cfg.DatabaseMode)
+			}
 		}
 		rollback()
 		return Status{}, err
@@ -482,11 +499,13 @@ func (m *Manager) Status(ctx context.Context, prefix string) (Status, error) {
 	prev, _ := currentVersionLink(prefix, "previous")
 	st := Status{Prefix: prefix, Current: cur, Previous: prev, Config: cfg, HealthURL: HealthURL(cfg.Listen), Backups: ListSnapshots(cfg.StateDir)}
 	if database.IsManagedLocalMode(cfg.DatabaseMode) && !cfg.NoSystemd {
-		if running, err := database.ObserveManaged(ctx, m.managedRuntimeOptions(cfg), cfg.DatabaseMode); err == nil {
-			if running {
-				st.DatabaseState = "running"
-			} else {
-				st.DatabaseState = "stopped"
+		if ropts, rerr := m.managedRuntimeOptions(cfg); rerr == nil {
+			if running, err := database.ObserveManaged(ctx, ropts, cfg.DatabaseMode); err == nil {
+				if running {
+					st.DatabaseState = "running"
+				} else {
+					st.DatabaseState = "stopped"
+				}
 			}
 		}
 	}

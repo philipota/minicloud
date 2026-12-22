@@ -60,28 +60,37 @@ func TestBuildManagedSpecAndDSN(t *testing.T) {
 	}
 }
 
-type fakeRunner struct{ cmds []string }
-
-func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
-	f.cmds = append(f.cmds, strings.Join(append([]string{name}, args...), " "))
-	for _, a := range args {
-		if a == "is-active" {
-			return []byte("active\n"), nil
-		}
-	}
-	return nil, nil
+type fakeRuntime struct {
+	ensured  []cloudruntime.ServiceSpec
+	deleted  []string
+	observed []string
+	calls    int
 }
 
-type fakePreparer struct{}
-
-func (fakePreparer) Prepare(ctx context.Context, image, rootfs string) error {
-	return os.MkdirAll(rootfs, 0o755)
+func (f *fakeRuntime) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (cloudruntime.ObservedState, error) {
+	f.calls++
+	f.ensured = append(f.ensured, spec)
+	return cloudruntime.ObservedState{Running: true}, nil
+}
+func (f *fakeRuntime) Observe(ctx context.Context, uid string) (cloudruntime.ObservedState, error) {
+	f.calls++
+	f.observed = append(f.observed, uid)
+	return cloudruntime.ObservedState{Running: true}, nil
+}
+func (f *fakeRuntime) Delete(ctx context.Context, uid string) error {
+	f.calls++
+	f.deleted = append(f.deleted, uid)
+	return nil
+}
+func (f *fakeRuntime) Logs(ctx context.Context, uid string, lines int) ([]string, error) {
+	f.calls++
+	return nil, nil
 }
 
 func TestEnsureManagedUsesManagedStateAndCredentials(t *testing.T) {
 	dir := t.TempDir()
-	runner := &fakeRunner{}
-	dsn1, err := EnsureManaged(context.Background(), RuntimeOptions{StateDir: dir, SystemdDir: filepath.Join(dir, "systemd"), Runner: runner, Preparer: fakePreparer{}, SkipWait: true}, "postgresql")
+	rt := &fakeRuntime{}
+	dsn1, err := EnsureManaged(context.Background(), RuntimeOptions{StateDir: dir, Runtime: rt, SkipWait: true}, "postgresql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,39 +101,50 @@ func TestEnsureManagedUsesManagedStateAndCredentials(t *testing.T) {
 	if err != nil || state.Engine != "postgresql" || state.Port <= 0 {
 		t.Fatalf("state=%+v err=%v", state, err)
 	}
-	dsn2, err := EnsureManaged(context.Background(), RuntimeOptions{StateDir: dir, SystemdDir: filepath.Join(dir, "systemd"), Runner: runner, Preparer: fakePreparer{}, SkipWait: true}, "postgresql")
-	if err != nil || dsn2 != dsn1 {
-		t.Fatalf("second dsn=%s want=%s err=%v", dsn2, dsn1, err)
+	if len(rt.ensured) != 1 || rt.ensured[0].ResourceUID != ManagedUID("postgresql") || rt.ensured[0].SecretEnv["POSTGRES_PASSWORD"] == "" {
+		t.Fatalf("ensured=%+v", rt.ensured)
 	}
-	unit := filepath.Join(dir, "systemd", "minicloud-control-plane-db-postgresql.service")
-	if _, err := os.Stat(unit); err != nil {
-		t.Fatalf("unit missing: %v", err)
+	dsn2, err := EnsureManaged(context.Background(), RuntimeOptions{StateDir: dir, Runtime: rt, SkipWait: true}, "postgresql")
+	if err != nil || dsn2 != dsn1 || len(rt.ensured) != 2 {
+		t.Fatalf("second dsn=%s want=%s err=%v ensured=%d", dsn2, dsn1, err, len(rt.ensured))
 	}
-	if _, err := EnsureManaged(context.Background(), RuntimeOptions{StateDir: dir, SystemdDir: filepath.Join(dir, "systemd"), Runner: runner, Preparer: fakePreparer{}, SkipWait: true}, "mariadb"); err == nil {
+	if _, err := EnsureManaged(context.Background(), RuntimeOptions{StateDir: dir, Runtime: rt, SkipWait: true}, "mariadb"); err == nil {
 		t.Fatal("mode switch accepted")
 	}
-	if err := RemoveManaged(context.Background(), RuntimeOptions{StateDir: dir, SystemdDir: filepath.Join(dir, "systemd"), Runner: runner, Preparer: fakePreparer{}}, "postgresql"); err != nil {
+	if running, err := ObserveManaged(context.Background(), RuntimeOptions{StateDir: dir, Runtime: rt}, "postgresql"); err != nil || !running || len(rt.observed) != 1 || rt.observed[0] != state.UID {
+		t.Fatalf("observe running=%v err=%v observed=%v", running, err, rt.observed)
+	}
+	if err := RemoveManaged(context.Background(), RuntimeOptions{StateDir: dir, Runtime: rt}, "postgresql"); err != nil {
 		t.Fatal(err)
+	}
+	if len(rt.deleted) != 1 || rt.deleted[0] != ManagedUID("postgresql") {
+		t.Fatalf("deleted=%v", rt.deleted)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "database.json")); !os.IsNotExist(err) {
 		t.Fatal("managed state not removed")
 	}
 }
 
-type fakeRuntime struct {
-	ensured []cloudruntime.ServiceSpec
-}
-
-func (f *fakeRuntime) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (cloudruntime.ObservedState, error) {
-	f.ensured = append(f.ensured, spec)
-	return cloudruntime.ObservedState{Running: true}, nil
-}
-func (f *fakeRuntime) Observe(ctx context.Context, uid string) (cloudruntime.ObservedState, error) {
-	return cloudruntime.ObservedState{Running: true}, nil
-}
-func (f *fakeRuntime) Delete(ctx context.Context, uid string) error { return nil }
-func (f *fakeRuntime) Logs(ctx context.Context, uid string, lines int) ([]string, error) {
-	return nil, nil
+func TestEnsureManagedRequiresRuntimeAndRejectsExternalModes(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := EnsureManaged(context.Background(), RuntimeOptions{StateDir: dir, SkipWait: true}, "postgresql"); err == nil || !strings.Contains(err.Error(), "runtime") {
+		t.Fatalf("missing runtime accepted: %v", err)
+	}
+	for _, mode := range []string{"sqlite", "postgresql-external", "mariadb-external", "tidb-external"} {
+		rt := &fakeRuntime{}
+		if _, err := EnsureManaged(context.Background(), RuntimeOptions{StateDir: dir, Runtime: rt, SkipWait: true}, mode); err == nil || !strings.Contains(err.Error(), "non managé localement") {
+			t.Fatalf("%s EnsureManaged err=%v", mode, err)
+		}
+		if err := RemoveManaged(context.Background(), RuntimeOptions{StateDir: dir, Runtime: rt}, mode); err == nil || !strings.Contains(err.Error(), "non managé localement") {
+			t.Fatalf("%s RemoveManaged err=%v", mode, err)
+		}
+		if running, err := ObserveManaged(context.Background(), RuntimeOptions{StateDir: dir, Runtime: rt}, mode); err == nil || running || !strings.Contains(err.Error(), "non managé localement") {
+			t.Fatalf("%s ObserveManaged running=%v err=%v", mode, running, err)
+		}
+		if rt.calls != 0 {
+			t.Fatalf("%s called runtime %d times", mode, rt.calls)
+		}
+	}
 }
 
 func TestManagedStateAndCredentials(t *testing.T) {

@@ -115,7 +115,9 @@ func (m *Manager) Update(ctx context.Context, opts InstallOptions) (Status, erro
 		}
 		if !database.IsExternalMode(cfg.DatabaseMode) {
 			if database.IsManagedLocalMode(cfg.DatabaseMode) && !cfg.NoSystemd {
-				if _, err := database.EnsureManaged(ctx, m.managedRuntimeOptions(cfg), cfg.DatabaseMode); err != nil {
+				if ropts, rerr := m.managedRuntimeOptions(cfg); rerr != nil {
+					problems = append(problems, "base managée: "+rerr.Error())
+				} else if _, err := database.EnsureManaged(ctx, ropts, cfg.DatabaseMode); err != nil {
 					problems = append(problems, "base managée: "+err.Error())
 				}
 			}
@@ -151,7 +153,11 @@ func (m *Manager) Update(ctx context.Context, opts InstallOptions) (Status, erro
 		return Status{}, rollback(err)
 	}
 	if database.IsManagedLocalMode(cfg.DatabaseMode) && !cfg.NoSystemd {
-		if _, err := database.EnsureManaged(ctx, m.managedRuntimeOptions(cfg), cfg.DatabaseMode); err != nil {
+		ropts, err := m.managedRuntimeOptions(cfg)
+		if err != nil {
+			return Status{}, rollback(err)
+		}
+		if _, err := database.EnsureManaged(ctx, ropts, cfg.DatabaseMode); err != nil {
 			return Status{}, rollback(err)
 		}
 	}
@@ -274,7 +280,11 @@ func (m *Manager) Rollback(ctx context.Context, opts InstallOptions) (Status, er
 	}
 	if opts.RestoreState {
 		if database.IsManagedLocalMode(cfg.DatabaseMode) && !cfg.NoSystemd {
-			if _, err := database.EnsureManaged(ctx, m.managedRuntimeOptions(cfg), cfg.DatabaseMode); err != nil {
+			ropts, err := m.managedRuntimeOptions(cfg)
+			if err != nil {
+				return Status{}, rollbackErr(err)
+			}
+			if _, err := database.EnsureManaged(ctx, ropts, cfg.DatabaseMode); err != nil {
 				return Status{}, rollbackErr(err)
 			}
 		}

@@ -16,6 +16,7 @@ import (
 
 	"filippo.io/age"
 	"github.com/philipota/arp-homelab/cloud/internal/database"
+	"github.com/philipota/arp-homelab/cloud/internal/runtime/backends"
 	"github.com/philipota/arp-homelab/cloud/internal/store"
 )
 
@@ -77,7 +78,18 @@ func ensureRestoredDatabaseReady(ctx context.Context, stateDir string) error {
 	}
 	if parsed.Info.Managed && parsed.Info.Driver != "sqlite" {
 		ownerUser, ownerGroup := database.StateAppOwner(stateDir)
-		if _, err := database.EnsureManaged(ctx, database.RuntimeOptions{StateDir: stateDir, SystemdDir: os.Getenv("MINICLOUD_SYSTEMD_DIR"), OwnerUser: ownerUser, OwnerGroup: ownerGroup}, parsed.Requested); err != nil {
+		backendName, err := backends.Resolve("", database.StateRuntimeBackend(stateDir))
+		if err != nil {
+			return err
+		}
+		rt, err := backends.Open(backends.Options{
+			Name: backendName, StateDir: stateDir, AppUser: ownerUser, AppGroup: ownerGroup,
+			SystemdDir: os.Getenv("MINICLOUD_SYSTEMD_DIR"),
+		})
+		if err != nil {
+			return err
+		}
+		if _, err := database.EnsureManaged(ctx, database.RuntimeOptions{StateDir: stateDir, Runtime: rt}, parsed.Requested); err != nil {
 			return err
 		}
 	}

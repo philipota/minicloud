@@ -16,7 +16,6 @@ import (
 	"time"
 
 	cloudruntime "github.com/philipota/arp-homelab/cloud/internal/runtime"
-	"github.com/philipota/arp-homelab/cloud/internal/runtime/unix"
 	"github.com/philipota/arp-homelab/cloud/internal/store"
 )
 
@@ -36,12 +35,7 @@ type managedCredentials struct {
 
 type RuntimeOptions struct {
 	StateDir    string
-	SystemdDir  string
-	RuntimeBin  string
-	OwnerUser   string
-	OwnerGroup  string
-	Runner      unix.Runner
-	Preparer    unix.ImagePreparer
+	Runtime     cloudruntime.Runtime
 	WaitTimeout time.Duration
 	SkipWait    bool
 }
@@ -172,7 +166,7 @@ func ManagedDSNForState(stateDir string) (string, error) {
 	return ManagedDSN(st.Engine, st.Port, creds.App), nil
 }
 
-// BuildManagedSpec construit la spec OCI/systemd du service de base local.
+// BuildManagedSpec construit la spec de workload du service de base local.
 func BuildManagedSpec(stateDir string, parsed ParsedMode, port int, creds managedCredentials) (cloudruntime.ServiceSpec, error) {
 	img := ManagedImage(parsed.Info.Engine)
 	if img == "" {
@@ -238,7 +232,7 @@ func waitStoreReady(ctx context.Context, driver, dsn string, timeout time.Durati
 }
 
 // EnsureManaged provisionne et démarre MariaDB/PostgreSQL localement via le
-// runtime OCI/systemd de MiniCloud et retourne le DSN du control plane.
+// runtime d'exécution injecté et retourne le DSN du control plane.
 func EnsureManaged(ctx context.Context, opts RuntimeOptions, rawMode string) (string, error) {
 	parsed, err := Parse(rawMode)
 	if err != nil {
@@ -249,6 +243,9 @@ func EnsureManaged(ctx context.Context, opts RuntimeOptions, rawMode string) (st
 	}
 	if strings.TrimSpace(opts.StateDir) == "" {
 		return "", errors.New("state dir requis pour la base managée")
+	}
+	if opts.Runtime == nil {
+		return "", errors.New("runtime requis pour la base managée")
 	}
 	state, stateErr := LoadManagedState(opts.StateDir)
 	exists := stateErr == nil
@@ -288,15 +285,7 @@ func EnsureManaged(ctx context.Context, opts RuntimeOptions, rawMode string) (st
 	if err != nil {
 		return "", err
 	}
-	driver, err := unix.New(unix.Config{
-		StateDir: opts.StateDir, SystemdDir: opts.SystemdDir, RuntimeBin: opts.RuntimeBin,
-		OwnerUser: opts.OwnerUser, OwnerGroup: opts.OwnerGroup,
-		Runner: opts.Runner, Preparer: opts.Preparer,
-	})
-	if err != nil {
-		return "", err
-	}
-	if _, err := driver.Ensure(ctx, spec); err != nil {
+	if _, err := opts.Runtime.Ensure(ctx, spec); err != nil {
 		return "", fmt.Errorf("démarrage base managée %s: %w", parsed.Info.Engine, err)
 	}
 	dsn := ManagedDSN(parsed.Info.Engine, state.Port, creds.App)
@@ -313,6 +302,12 @@ func RemoveManaged(ctx context.Context, opts RuntimeOptions, rawMode string) err
 	if err != nil {
 		return err
 	}
+	if !parsed.Info.Managed || parsed.Info.Driver == "sqlite" {
+		return fmt.Errorf("mode %s non managé localement", rawMode)
+	}
+	if opts.Runtime == nil {
+		return errors.New("runtime requis pour la base managée")
+	}
 	state, err := LoadManagedState(opts.StateDir)
 	if os.IsNotExist(err) {
 		return nil
@@ -323,15 +318,7 @@ func RemoveManaged(ctx context.Context, opts RuntimeOptions, rawMode string) err
 	if state.Mode != "" && state.Mode != parsed.Info.Engine {
 		return fmt.Errorf("service de base managée %s incompatible avec le mode demandé %s", state.Mode, rawMode)
 	}
-	driver, err := unix.New(unix.Config{
-		StateDir: opts.StateDir, SystemdDir: opts.SystemdDir, RuntimeBin: opts.RuntimeBin,
-		OwnerUser: opts.OwnerUser, OwnerGroup: opts.OwnerGroup,
-		Runner: opts.Runner, Preparer: opts.Preparer,
-	})
-	if err != nil {
-		return err
-	}
-	if err := driver.Delete(ctx, state.UID); err != nil {
+	if err := opts.Runtime.Delete(ctx, state.UID); err != nil {
 		return err
 	}
 	_ = os.Remove(ConfigPath(opts.StateDir))
@@ -341,6 +328,16 @@ func RemoveManaged(ctx context.Context, opts RuntimeOptions, rawMode string) err
 
 // ObserveManaged indique si le service de base managée est actif.
 func ObserveManaged(ctx context.Context, opts RuntimeOptions, rawMode string) (bool, error) {
+	parsed, err := Parse(rawMode)
+	if err != nil {
+		return false, err
+	}
+	if !parsed.Info.Managed || parsed.Info.Driver == "sqlite" {
+		return false, fmt.Errorf("mode %s non managé localement", rawMode)
+	}
+	if opts.Runtime == nil {
+		return false, errors.New("runtime requis pour la base managée")
+	}
 	state, err := LoadManagedState(opts.StateDir)
 	if os.IsNotExist(err) {
 		return false, nil
@@ -348,15 +345,7 @@ func ObserveManaged(ctx context.Context, opts RuntimeOptions, rawMode string) (b
 	if err != nil {
 		return false, err
 	}
-	driver, err := unix.New(unix.Config{
-		StateDir: opts.StateDir, SystemdDir: opts.SystemdDir, RuntimeBin: opts.RuntimeBin,
-		OwnerUser: opts.OwnerUser, OwnerGroup: opts.OwnerGroup,
-		Runner: opts.Runner, Preparer: opts.Preparer,
-	})
-	if err != nil {
-		return false, err
-	}
-	obs, err := driver.Observe(ctx, state.UID)
+	obs, err := opts.Runtime.Observe(ctx, state.UID)
 	if err != nil {
 		return false, err
 	}

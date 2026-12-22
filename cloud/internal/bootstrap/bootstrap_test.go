@@ -96,3 +96,17 @@ func TestBootstrapPersistsRuntimeBackendAndLoadDoesNotOverrideFromEnv(t *testing
 		t.Fatalf("k3s accepted: %v", err)
 	}
 }
+
+func TestOpenServerRejectsPersistedK3sBackend(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	raw := `{"listenAddr":"127.0.0.1:0","stateDir":"` + dir + `","publicUrl":"https://cloud.example","databaseMode":"sqlite","runtimeBackend":"k3s"}`
+	if err := os.WriteFile(filepath.Join(dir, "bootstrap.json"), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenServer(context.Background(), dir); err == nil || !strings.Contains(err.Error(), "non implémenté") {
+		t.Fatalf("k3s OpenServer err=%v", err)
+	}
+}

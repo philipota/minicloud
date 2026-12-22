@@ -25,7 +25,6 @@ import (
 	"github.com/philipota/arp-homelab/cloud/internal/quota"
 	"github.com/philipota/arp-homelab/cloud/internal/resources"
 	"github.com/philipota/arp-homelab/cloud/internal/runtime/backends"
-	cloudruntime "github.com/philipota/arp-homelab/cloud/internal/runtime/unix"
 	"github.com/philipota/arp-homelab/cloud/internal/secrets"
 	"github.com/philipota/arp-homelab/cloud/internal/server"
 	"github.com/philipota/arp-homelab/cloud/internal/settings"
@@ -439,11 +438,13 @@ func OpenServer(ctx context.Context, stateDir string) (*server.Server, error) {
 	al := audit.NewLogger(st)
 	ops := operations.NewManager(st, al)
 	cat := catalog.NewRegistry()
-	systemdDir := os.Getenv("MINICLOUD_SYSTEMD_DIR")
-	rtDriver, err := cloudruntime.New(cloudruntime.Config{StateDir: stateDir, SystemdDir: systemdDir, OwnerUser: cfg.AppUser, OwnerGroup: cfg.AppGroup})
+	rtDriver, err := backends.Open(backends.Options{
+		Name: cfg.RuntimeBackend, StateDir: stateDir, AppUser: cfg.AppUser, AppGroup: cfg.AppGroup,
+		SystemdDir: os.Getenv("MINICLOUD_SYSTEMD_DIR"),
+	})
 	if err != nil {
 		_ = st.Close()
-		return nil, fmt.Errorf("runtime unix: %w", err)
+		return nil, fmt.Errorf("runtime %s: %w", cfg.RuntimeBackend, err)
 	}
 	q := quota.NewService(st)
 	rsvc := resources.NewService(st, cat, ops, al, q)
@@ -475,9 +476,13 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 	al := audit.NewLogger(st)
 	ops := operations.NewManager(st, al)
 	cat := catalog.NewRegistry()
-	rtDriver, err := cloudruntime.New(cloudruntime.Config{StateDir: stateDir, SystemdDir: os.Getenv("MINICLOUD_SYSTEMD_DIR"), OwnerUser: cfg.AppUser, OwnerGroup: cfg.AppGroup})
+	rtDriver, err := backends.Open(backends.Options{
+		Name: cfg.RuntimeBackend, StateDir: stateDir, AppUser: cfg.AppUser, AppGroup: cfg.AppGroup,
+		SystemdDir: os.Getenv("MINICLOUD_SYSTEMD_DIR"),
+	})
 	if err != nil {
-		return nil, err
+		_ = st.Close()
+		return nil, fmt.Errorf("runtime %s: %w", cfg.RuntimeBackend, err)
 	}
 	q := quota.NewService(st)
 	rsvc := resources.NewService(st, cat, ops, al, q)
