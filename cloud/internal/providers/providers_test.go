@@ -317,3 +317,31 @@ func TestKeyVaultUpdatePropagatesToContainerApp(t *testing.T) {
 		t.Fatalf("container app not reconciled with new secret: %+v specs=%d", last.SecretEnv, len(rt.specs))
 	}
 }
+
+func TestKeyVaultDeleteSecretAction(t *testing.T) {
+	cat, rsvc, sec, _, _ := setup(t)
+	if _, err := cat.Get("security", "keyvault"); err != nil {
+		t.Fatal(err)
+	}
+	prov, _ := rsvc.Provider("security", "keyvault")
+	pa := prov.(resources.ParamActioner)
+	vault := domain.Resource{UID: "vault-1", Name: "main", Provider: "security", Type: "keyvault", TenantUID: "t1", Plan: "standard", Spec: json.RawMessage(`{"tier":"standard"}`)}
+	_, out, refs, err := prov.Apply(context.Background(), domain.Operation{UID: "op"}, vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vault.Outputs = out
+	_, out, refs, err = pa.ActionWithParams(context.Background(), domain.Operation{UID: "op2"}, vault, "put-secret", map[string]any{"name": "api-token", "value": "s3cret"})
+	if err != nil || refs["api-token"] == "" {
+		t.Fatalf("put refs=%v err=%v", refs, err)
+	}
+	vault.Outputs = out
+	vault.SecretRefs = refs
+	_, out, refs, err = pa.ActionWithParams(context.Background(), domain.Operation{UID: "op3"}, vault, "delete-secret", map[string]any{"name": "api-token"})
+	if err != nil || refs["api-token"] != "" || out["secretCount"].(float64) != 0 {
+		t.Fatalf("delete refs=%v out=%v err=%v", refs, out, err)
+	}
+	if _, err := sec.Reveal(context.Background(), "t1", "secret://vault-1/api-token"); err == nil {
+		t.Fatal("deleted secret still revealed")
+	}
+}

@@ -19,14 +19,21 @@ func Provider() *schema.Provider {
 			"tenant":        {Type: schema.TypeString, Optional: true},
 		},
 		ConfigureContextFunc: configureProvider,
+		DataSourcesMap: map[string]*schema.Resource{
+			"minicloud_tenant": dataSourceTenant(),
+		},
 		ResourcesMap: map[string]*schema.Resource{
-			"minicloud_project":           resourceProject(),
-			"minicloud_resource_group":    resourceResourceGroup(),
-			"minicloud_resource":          resourceGeneric(),
-			"minicloud_role_assignment":   resourceRoleAssignment(),
-			"minicloud_service_principal": resourceServicePrincipal(),
-			"minicloud_group":             resourceGroupPrincipal(),
-			"minicloud_role":              resourceRole(),
+			"minicloud_project":                  resourceProject(),
+			"minicloud_resource_group":           resourceResourceGroup(),
+			"minicloud_resource":                 resourceGeneric(),
+			"minicloud_role_assignment":          resourceRoleAssignment(),
+			"minicloud_service_principal":        resourceServicePrincipal(),
+			"minicloud_group":                    resourceGroupPrincipal(),
+			"minicloud_role":                     resourceRole(),
+			"minicloud_vault_secret":             resourceVaultSecret(),
+			"minicloud_application":              resourceApplication(),
+			"minicloud_application_role":         resourceApplicationRole(),
+			"minicloud_application_role_mapping": resourceApplicationRoleMapping(),
 		},
 	}
 }

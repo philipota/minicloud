@@ -66,3 +66,14 @@ func (s *Store) RotateSecretForTenant(ctx context.Context, tenantUID, ref string
 	}
 	return s.GetSecretForTenant(ctx, tenantUID, ref)
 }
+
+func (s *Store) DeleteSecretForTenant(ctx context.Context, tenantUID, ref string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM secrets WHERE tenant_uid=? AND ref=?`, tenantUID, ref)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

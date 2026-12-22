@@ -334,3 +334,128 @@ func (c *Client) DeleteRole(ctx context.Context, name string) error {
 	_, _, err := c.do(ctx, http.MethodDelete, "/api/v1/roles/"+url.PathEscape(name), nil, nil, nil)
 	return err
 }
+
+type Application struct {
+	ClientID     string   `json:"clientId"`
+	Name         string   `json:"name"`
+	Public       bool     `json:"public"`
+	Trusted      bool     `json:"trusted,omitempty"`
+	RedirectURIs []string `json:"redirectUris"`
+	Scopes       []string `json:"scopes"`
+}
+
+type ApplicationCreated struct {
+	Application  Application `json:"application"`
+	ClientSecret string      `json:"clientSecret"`
+}
+
+type ApplicationRole struct {
+	Role        string `json:"role"`
+	Description string `json:"description,omitempty"`
+}
+
+type ApplicationRoleMapping struct {
+	Group string `json:"group"`
+	Role  string `json:"role"`
+}
+
+func (c *Client) CreateApplication(ctx context.Context, tenant string, app Application) (ApplicationCreated, error) {
+	var out ApplicationCreated
+	body := map[string]any{"name": app.Name, "public": app.Public, "trusted": app.Trusted, "redirectUris": app.RedirectURIs, "scopes": app.Scopes}
+	_, _, err := c.do(ctx, http.MethodPost, "/api/v1/tenants/"+url.PathEscape(tenant)+"/applications", body, nil, &out)
+	return out, err
+}
+
+func (c *Client) GetApplication(ctx context.Context, tenant, clientID string) (Application, error) {
+	var out Application
+	_, _, err := c.do(ctx, http.MethodGet, "/api/v1/tenants/"+url.PathEscape(tenant)+"/applications/"+url.PathEscape(clientID), nil, nil, &out)
+	return out, err
+}
+
+func (c *Client) ListApplications(ctx context.Context, tenant string) ([]Application, error) {
+	var out struct {
+		Items []Application `json:"items"`
+	}
+	_, _, err := c.do(ctx, http.MethodGet, "/api/v1/tenants/"+url.PathEscape(tenant)+"/applications", nil, nil, &out)
+	return out.Items, err
+}
+
+func (c *Client) DeleteApplication(ctx context.Context, tenant, clientID string) error {
+	_, _, err := c.do(ctx, http.MethodDelete, "/api/v1/tenants/"+url.PathEscape(tenant)+"/applications/"+url.PathEscape(clientID), nil, nil, nil)
+	return err
+}
+
+func (c *Client) CreateApplicationRole(ctx context.Context, tenant, clientID, role, description string) (ApplicationRole, error) {
+	var out ApplicationRole
+	_, _, err := c.do(ctx, http.MethodPost, "/api/v1/tenants/"+url.PathEscape(tenant)+"/applications/"+url.PathEscape(clientID)+"/roles", map[string]any{"role": role, "description": description}, nil, &out)
+	return out, err
+}
+
+func (c *Client) ListApplicationRoles(ctx context.Context, tenant, clientID string) ([]ApplicationRole, error) {
+	var out struct {
+		Items []ApplicationRole `json:"items"`
+	}
+	_, _, err := c.do(ctx, http.MethodGet, "/api/v1/tenants/"+url.PathEscape(tenant)+"/applications/"+url.PathEscape(clientID)+"/roles", nil, nil, &out)
+	return out.Items, err
+}
+
+func (c *Client) DeleteApplicationRole(ctx context.Context, tenant, clientID, role string) error {
+	_, _, err := c.do(ctx, http.MethodDelete, "/api/v1/tenants/"+url.PathEscape(tenant)+"/applications/"+url.PathEscape(clientID)+"/roles/"+url.PathEscape(role), nil, nil, nil)
+	return err
+}
+
+func (c *Client) CreateApplicationRoleMapping(ctx context.Context, tenant, clientID, group, role string) (ApplicationRoleMapping, error) {
+	var out ApplicationRoleMapping
+	_, _, err := c.do(ctx, http.MethodPost, "/api/v1/tenants/"+url.PathEscape(tenant)+"/applications/"+url.PathEscape(clientID)+"/roleMappings", map[string]any{"group": group, "role": role}, nil, &out)
+	return out, err
+}
+
+func (c *Client) ListApplicationRoleMappings(ctx context.Context, tenant, clientID string) ([]ApplicationRoleMapping, error) {
+	var out struct {
+		Items []ApplicationRoleMapping `json:"items"`
+	}
+	_, _, err := c.do(ctx, http.MethodGet, "/api/v1/tenants/"+url.PathEscape(tenant)+"/applications/"+url.PathEscape(clientID)+"/roleMappings", nil, nil, &out)
+	return out.Items, err
+}
+
+func (c *Client) DeleteApplicationRoleMapping(ctx context.Context, tenant, clientID, group, role string) error {
+	_, _, err := c.do(ctx, http.MethodDelete, "/api/v1/tenants/"+url.PathEscape(tenant)+"/applications/"+url.PathEscape(clientID)+"/roleMappings/"+url.PathEscape(group)+"/"+url.PathEscape(role), nil, nil, nil)
+	return err
+}
+
+func (c *Client) ResourceAction(ctx context.Context, tenant, project, group, provider, typ, name, action string, params map[string]any) error {
+	var op Operation
+	_, _, err := c.do(ctx, http.MethodPost, resourcePath(tenant, project, group, provider, typ, name)+"/actions/"+url.PathEscape(action), params, nil, &op)
+	if err != nil {
+		return err
+	}
+	if op.Status == "Failed" {
+		return fmt.Errorf("action %s échouée: %s", action, op.Error)
+	}
+	return nil
+}
+
+func (c *Client) PutVaultSecret(ctx context.Context, tenant, project, resourceGroup, vault, name, value string, rotate bool) error {
+	action := "put-secret"
+	if rotate {
+		action = "rotate-secret"
+	}
+	return c.ResourceAction(ctx, tenant, project, resourceGroup, "security", "keyvault", vault, action, map[string]any{"name": name, "value": value})
+}
+
+func (c *Client) DeleteVaultSecret(ctx context.Context, tenant, project, resourceGroup, vault, name string) error {
+	return c.ResourceAction(ctx, tenant, project, resourceGroup, "security", "keyvault", vault, "delete-secret", map[string]any{"name": name})
+}
+
+type Tenant struct {
+	UID  string `json:"uid"`
+	Name string `json:"name"`
+}
+
+func (c *Client) ListTenants(ctx context.Context) ([]Tenant, error) {
+	var out struct {
+		Items []Tenant `json:"items"`
+	}
+	_, _, err := c.do(ctx, http.MethodGet, "/api/v1/tenants", nil, nil, &out)
+	return out.Items, err
+}

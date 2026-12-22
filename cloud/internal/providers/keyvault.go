@@ -62,6 +62,29 @@ func (p *keyVaultProvider) ActionWithParams(ctx context.Context, op domain.Opera
 		outputs["vaultId"] = r.UID
 		outputs["secretCount"] = float64(len(refs))
 		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy"}, outputs, refs, nil
+	case "delete-secret":
+		name, _ := params["name"].(string)
+		if !vaultSecretNameRE.MatchString(name) {
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("nom de secret invalide")
+		}
+		refs := map[string]string{}
+		for k, v := range r.SecretRefs {
+			refs[k] = v
+		}
+		if ref := refs[name]; ref != "" {
+			if err := p.sec.Delete(ctx, r.TenantUID, ref); err != nil {
+				return domain.ResourceStatus{}, nil, nil, err
+			}
+			delete(refs, name)
+		}
+		outputs := map[string]any{}
+		for k, v := range r.Outputs {
+			outputs[k] = v
+		}
+		outputs["vaultUri"] = "https://" + r.Name + ".vault.minicloud.local"
+		outputs["vaultId"] = r.UID
+		outputs["secretCount"] = float64(len(refs))
+		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy"}, outputs, refs, nil
 	default:
 		return domain.ResourceStatus{}, nil, nil, fmt.Errorf("action non supportée pour KeyVault: %s", action)
 	}

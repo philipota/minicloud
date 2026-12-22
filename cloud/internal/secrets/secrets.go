@@ -135,3 +135,10 @@ func (s *Service) Rotate(ctx context.Context, tenantUID, ref string, plaintext [
 	}
 	return sec, nil
 }
+
+func (s *Service) Delete(ctx context.Context, tenantUID, ref string) error {
+	if err := s.store.DeleteSecretForTenant(ctx, tenantUID, ref); err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	return nil
+}
