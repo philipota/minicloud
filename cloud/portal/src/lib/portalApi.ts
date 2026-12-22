@@ -61,6 +61,7 @@ export class PortalApi {
   post<T = any>(path: string, body?: any): Promise<T> { return this.request<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) }); }
   put<T = any>(path: string, body?: any): Promise<T> { return this.request<T>(path, { method: "PUT", body: body === undefined ? undefined : JSON.stringify(body) }); }
   patch<T = any>(path: string, body?: any): Promise<T> { return this.request<T>(path, { method: "PATCH", body: body === undefined ? undefined : JSON.stringify(body) }); }
+  putHeaders<T = any>(path: string, body: any, headers: Record<string, string>): Promise<T> { return this.request<T>(path, { method: "PUT", body: JSON.stringify(body), headers }); }
   del<T = any>(path: string): Promise<T> { return this.request<T>(path, { method: "DELETE" }); }
   async text(path: string): Promise<string> {
     const headers = new Headers();

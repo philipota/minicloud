@@ -21,6 +21,9 @@
   import IdentityApplicationScreen from "./screens/IdentityApplicationScreen.svelte";
   import IdentityRolesScreen from "./screens/IdentityRolesScreen.svelte";
   import IdentityManagedIdentitiesScreen from "./screens/IdentityManagedIdentitiesScreen.svelte";
+  import PlatformServicesScreen from "./screens/PlatformServicesScreen.svelte";
+  import PlatformSettingsScreen from "./screens/PlatformSettingsScreen.svelte";
+  import PlatformActivityScreen from "./screens/PlatformActivityScreen.svelte";
 
   let app = $state<any>({
     bearer: "", csrf: "", me: null, tenant: null,
@@ -39,6 +42,8 @@
     resourceActivity: { operations: [], audit: [] }, activityLoading: false, reveal: {}, resourceIdentity: null, identityNotice: null,
     architecture: null, architectureLoading: false, architectureSelectedId: "", architectureMode: "logical",
     selectedApplication: null, applicationRoles: [], applicationMappings: [], createdApplication: null,
+    settingsSection: "identity", settingsDoc: null,
+    activityProject: "", activityTab: "operations", activityOperations: [], activityAudit: [], selectedOperation: null,
   });
   let confirmState = $state<any>({ open: false, title: "", message: "", confirmLabel: "Supprimer" });
   let confirmCallback: (() => Promise<void> | void) | null = null;
@@ -196,6 +201,11 @@
       } else if (app.route.name === "identityApplication" && app.route.clientId) {
         app.selectedApplication = null;
         await actions.loadApplication(app.route.clientId);
+      } else if (app.route.name === "platformActivity") {
+        if (!app.activityProject || !(app.projects || []).some((p: any) => p.name === app.activityProject)) {
+          app.activityProject = app.projects?.[0]?.name || "";
+        }
+        if (app.activityProject) await actions.loadActivity(app.activityProject);
       }
     },
     async switchSubscription(uid: string) {
@@ -702,6 +712,60 @@
       } catch (e: any) { app.error = e.message || String(e); return false; }
       finally { app.busy = false; }
     },
+    async loadSettingsSection(section: string) {
+      app.settingsSection = section;
+      app.error = "";
+      try {
+        app.settingsDoc = await api.get(`/api/v1/settings/${encodeURIComponent(section)}`);
+      } catch (e: any) { app.settingsDoc = null; app.error = e.message || String(e); }
+    },
+    async saveSettingsSection(section: string, value: Record<string, any>, version: number) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const meta = app.settings?.[section] || {};
+        const payload: Record<string, any> = {};
+        for (const [key, val] of Object.entries(value || {})) {
+          if (meta.secretFields?.[key] && (val === "" || val === null || val === undefined)) continue;
+          payload[key] = val;
+        }
+        const doc = await api.putHeaders(`/api/v1/settings/${encodeURIComponent(section)}`, payload, { "If-Match": `"${version}"` });
+        app.settingsDoc = doc;
+        app.notice = `Section ${section} enregistrée (v${doc.version})`;
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    async loadActivity(project = app.activityProject) {
+      if (!project) return;
+      app.activityLoading = true;
+      try {
+        const [ops, audit] = await Promise.all([
+          api.get(`${base()}/projects/${encodeURIComponent(project)}/operations`),
+          api.get(`${base()}/projects/${encodeURIComponent(project)}/audit`).catch(() => ({ items: [] })),
+        ]);
+        app.activityOperations = ops.items || [];
+        app.activityAudit = audit.items || [];
+      } catch (e: any) { app.error = e.message || String(e); }
+      finally { app.activityLoading = false; }
+    },
+    async setActivityProject(project: string) {
+      app.activityProject = project;
+      app.selectedOperation = null;
+      await actions.loadActivity(project);
+    },
+    setActivityTab(tab: string) { app.activityTab = tab; },
+    selectOperation(op: any) { app.selectedOperation = op; },
+    async runFailedOperation(op: any) {
+      if (!op?.uid) return;
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        await api.post(`/api/v1/operations/${encodeURIComponent(op.uid)}/run`);
+        app.notice = `Opération ${op.uid} relancée`;
+        await actions.loadActivity();
+        app.selectedOperation = null;
+      } catch (e: any) { app.error = e.message || String(e); }
+      finally { app.busy = false; }
+    },
   };
   const ctrl = { app, actions, api };
 
@@ -779,6 +843,12 @@
         <IdentityRolesScreen {ctrl} />
       {:else if app.route.name === "identityManagedIdentities"}
         <IdentityManagedIdentitiesScreen {ctrl} />
+      {:else if app.route.name === "platformServices"}
+        <PlatformServicesScreen {ctrl} />
+      {:else if app.route.name === "platformSettings"}
+        <PlatformSettingsScreen {ctrl} />
+      {:else if app.route.name === "platformActivity"}
+        <PlatformActivityScreen {ctrl} />
       {:else}
         <PlaceholderScreen title={routeTitle(app.route.name)} description={`Écran ${routeToPath(app.route)} en cours de migration.`} />
       {/if}

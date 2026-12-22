@@ -364,3 +364,6 @@ pre.log { background: #07101d; border: 1px solid var(--border); border-radius: 1
 .form-grid { display: grid; gap: var(--space-2); }
 .form-grid .field { gap: 4px; }
 .inline-code { overflow-wrap: anywhere; }
+
+.btn.wrap, .result-row { white-space: normal; overflow-wrap: anywhere; }
+.result-row { width: 100%; justify-content: space-between; text-align: left; }

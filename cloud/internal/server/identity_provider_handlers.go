@@ -174,23 +174,23 @@ var identityLoginTemplate = template.Must(template.New("mini-cloud-identity-logi
 <style>
 :root { color-scheme: dark; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
 * { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: radial-gradient(circle at top, #12334a, #08101f 60%); color: #eef4ff; padding: 1.5rem; }
-.card { width: min(430px, 100%); background: #101c33; border: 1px solid #243859; border-radius: 18px; padding: 2rem; box-shadow: 0 24px 80px rgb(0 0 0 / .35); display: grid; gap: 1rem; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0b1220; color: #e8eef8; padding: 16px; }
+.card { width: min(430px, 100%); background: #111a2b; border: 1px solid #26344d; border-radius: 12px; padding: 24px; display: grid; gap: 16px; }
 .brand { display: flex; align-items: center; gap: .7rem; font-weight: 700; font-size: 1.12rem; }
-.logo { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, #5eead4, #38bdf8); display: grid; place-items: center; color: #062b28; font-weight: 900; }
-.eyebrow { margin: 0; text-transform: uppercase; letter-spacing: .12em; font-size: .7rem; color: #5eead4; font-weight: 700; }
+.logo { width: 32px; height: 32px; border-radius: 8px; background: #2dd4bf; display: grid; place-items: center; color: #042f2a; font-weight: 900; }
+.eyebrow { margin: 0; text-transform: uppercase; letter-spacing: .12em; font-size: .7rem; color: #2dd4bf; font-weight: 700; }
 h1 { margin: .2rem 0 .35rem; font-size: 1.45rem; letter-spacing: -.02em; }
-.muted { color: #94a6c5; font-size: .84rem; margin: 0; }
+.muted { color: #93a4bd; font-size: .84rem; margin: 0; }
 .field { display: grid; gap: .3rem; }
-label { font-size: .78rem; color: #94a6c5; }
-input { width: 100%; background: #0a1426; border: 1px solid #243859; color: #eef4ff; border-radius: 9px; padding: .62rem .7rem; font: inherit; }
-input:focus-visible, button:focus-visible { outline: 2px solid #5eead4; outline-offset: 2px; }
-button { background: #5eead4; color: #062b28; border: 0; border-radius: 9px; padding: .65rem .85rem; font: inherit; font-weight: 800; cursor: pointer; }
+label { font-size: .78rem; color: #93a4bd; }
+input { width: 100%; background: #162238; border: 1px solid #26344d; color: #e8eef8; border-radius: 8px; padding: 10px 12px; font: inherit; }
+input:focus-visible, button:focus-visible { outline: 2px solid #2dd4bf; outline-offset: 2px; }
+button { background: #2dd4bf; color: #042f2a; border: 0; border-radius: 8px; padding: .65rem .85rem; font: inherit; font-weight: 800; cursor: pointer; }
 button:hover { background: #2dd4bf; }
-button.secondary { background: #162645; color: #eef4ff; border: 1px solid #243859; }
+button.secondary { background: #162645; color: #e8eef8; border: 1px solid #26344d; }
 .alert { border: 1px solid #7f2d3d; background: #3a1722; color: #ffd0d7; border-radius: 10px; padding: .65rem .75rem; font-size: .84rem; }
-.tenant { border: 1px solid #243859; background: #0a1426; border-radius: 10px; padding: .6rem .7rem; font-size: .82rem; }
-.tenant strong { color: #5eead4; }
+.tenant { border: 1px solid #26344d; background: #162238; border-radius: 10px; padding: .6rem .7rem; font-size: .82rem; }
+.tenant strong { color: #2dd4bf; }
 footer { color: #6f84a4; font-size: .72rem; text-align: center; }
 </style>
 </head>
@@ -250,21 +250,21 @@ var identityConsentTemplate = template.Must(template.New("mini-cloud-identity-co
 <style>
 :root { color-scheme: dark; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
 * { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: radial-gradient(circle at top, #12334a, #08101f 60%); color: #eef4ff; padding: 1.5rem; }
-.card { width: min(480px, 100%); background: #101c33; border: 1px solid #243859; border-radius: 18px; padding: 2rem; box-shadow: 0 24px 80px rgb(0 0 0 / .35); display: grid; gap: 1rem; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0b1220; color: #e8eef8; padding: 16px; }
+.card { width: min(480px, 100%); background: #111a2b; border: 1px solid #26344d; border-radius: 12px; padding: 24px; display: grid; gap: 16px; }
 .brand { display: flex; align-items: center; gap: .7rem; font-weight: 700; font-size: 1.12rem; }
-.logo { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, #5eead4, #38bdf8); display: grid; place-items: center; color: #062b28; font-weight: 900; }
-.eyebrow { margin: 0; text-transform: uppercase; letter-spacing: .12em; font-size: .7rem; color: #5eead4; font-weight: 700; }
+.logo { width: 32px; height: 32px; border-radius: 8px; background: #2dd4bf; display: grid; place-items: center; color: #042f2a; font-weight: 900; }
+.eyebrow { margin: 0; text-transform: uppercase; letter-spacing: .12em; font-size: .7rem; color: #2dd4bf; font-weight: 700; }
 h1 { margin: .2rem 0 .35rem; font-size: 1.4rem; letter-spacing: -.02em; }
-.muted { color: #94a6c5; font-size: .84rem; margin: 0; }
+.muted { color: #93a4bd; font-size: .84rem; margin: 0; }
 .scopes { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; }
-.scopes li { border: 1px solid #243859; background: #0a1426; border-radius: 9px; padding: .55rem .65rem; font-size: .83rem; display: grid; gap: .15rem; }
-code { color: #5eead4; font-size: .72rem; }
+.scopes li { border: 1px solid #26344d; background: #162238; border-radius: 8px; padding: .55rem .65rem; font-size: .83rem; display: grid; gap: .15rem; }
+code { color: #2dd4bf; font-size: .72rem; }
 .actions { display: flex; gap: .6rem; flex-wrap: wrap; }
-button { flex: 1; background: #5eead4; color: #062b28; border: 0; border-radius: 9px; padding: .65rem .85rem; font: inherit; font-weight: 800; cursor: pointer; }
+button { flex: 1; background: #2dd4bf; color: #042f2a; border: 0; border-radius: 8px; padding: .65rem .85rem; font: inherit; font-weight: 800; cursor: pointer; }
 button:hover { background: #2dd4bf; }
-button.secondary { background: #162645; color: #eef4ff; border: 1px solid #243859; }
-button:focus-visible { outline: 2px solid #5eead4; outline-offset: 2px; }
+button.secondary { background: #162645; color: #e8eef8; border: 1px solid #26344d; }
+button:focus-visible { outline: 2px solid #2dd4bf; outline-offset: 2px; }
 </style>
 </head>
 <body>
