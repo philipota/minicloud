@@ -34,22 +34,26 @@ type Config struct {
 	OwnerUser  string
 	OwnerGroup string
 	Runner     Runner
-	Preparer   ImagePreparer
+	// Preparer est conservé pour compatibilité API ; avec Podman, les images
+	// sont tirées et gérées par Podman lui-même.
+	Preparer ImagePreparer
 }
 
 type Driver struct {
-	cfg   Config
-	owner account.Owner
-	ports *PortAllocator
+	cfg      Config
+	owner    account.Owner
+	ports    *PortAllocator
+	rootless bool
 }
 
 type resourceMeta struct {
-	UID    string         `json:"uid"`
-	Name   string         `json:"name"`
-	Image  string         `json:"image"`
-	Unit   string         `json:"unit"`
-	Ports  map[string]int `json:"ports"`
-	RootFS string         `json:"rootfs"`
+	UID           string         `json:"uid"`
+	Name          string         `json:"name"`
+	Image         string         `json:"image"`
+	Unit          string         `json:"unit"`
+	Ports         map[string]int `json:"ports"`
+	ContainerName string         `json:"containerName,omitempty"`
+	RootFS        string         `json:"rootfs,omitempty"`
 }
 
 var uidRE = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
@@ -59,13 +63,10 @@ func New(cfg Config) (*Driver, error) {
 		return nil, errors.New("state dir required")
 	}
 	if cfg.RuntimeBin == "" {
-		cfg.RuntimeBin = "crun"
+		cfg.RuntimeBin = "podman"
 	}
 	if cfg.Runner == nil {
 		cfg.Runner = OSRunner{}
-	}
-	if cfg.Preparer == nil {
-		cfg.Preparer = RegistryPreparer{}
 	}
 	if cfg.SystemdDir == "" {
 		cfg.SystemdDir = "/etc/systemd/system"
@@ -74,10 +75,14 @@ func New(cfg Config) (*Driver, error) {
 	if err != nil {
 		return nil, err
 	}
+	rootless := os.Geteuid() != 0
+	if rootless && owner.UID != os.Geteuid() {
+		return nil, fmt.Errorf("podman rootless exige que --app-user corresponde au compte courant (%d), reçu %d", os.Geteuid(), owner.UID)
+	}
 	if err := os.MkdirAll(filepath.Join(cfg.StateDir, "resources"), 0o700); err != nil {
 		return nil, err
 	}
-	return &Driver{cfg: cfg, owner: owner, ports: NewPortAllocator(filepath.Join(cfg.StateDir, "ports.json"))}, nil
+	return &Driver{cfg: cfg, owner: owner, ports: NewPortAllocator(filepath.Join(cfg.StateDir, "ports.json")), rootless: rootless}, nil
 }
 
 func (d *Driver) resourceDir(uid string) (string, error) {
@@ -106,16 +111,119 @@ func sortedEnv(maps ...map[string]string) []string {
 	return out
 }
 
-func ociCommand(spec cloudruntime.ServiceSpec) []string {
-	if len(spec.Command) > 0 {
-		args := append([]string{spec.Command[0]}, spec.Command[1:]...)
-		args = append(args, spec.Args...)
-		return args
+func selinuxEnabled() bool {
+	_, err := os.Stat("/sys/fs/selinux/enforce")
+	return err == nil
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
+}
+
+func parseUserSpec(spec string, defaultUID, defaultGID int) (int, int) {
+	uid, gid := defaultUID, defaultGID
+	if strings.TrimSpace(spec) == "" {
+		return uid, gid
 	}
-	if len(spec.Args) > 0 {
-		return spec.Args
+	parts := strings.SplitN(spec, ":", 2)
+	if v, err := strconv.Atoi(parts[0]); err == nil {
+		uid = v
 	}
-	return []string{"/bin/sh"}
+	if len(parts) == 2 {
+		if v, err := strconv.Atoi(parts[1]); err == nil {
+			gid = v
+		}
+	} else {
+		gid = uid
+	}
+	return uid, gid
+}
+
+func podmanMountOption(containerPath string, readOnly bool) string {
+	opt := "rw"
+	if readOnly {
+		opt = "ro"
+	}
+	if selinuxEnabled() {
+		opt += ",Z"
+	}
+	return opt
+}
+
+func (d *Driver) podmanRunArgs(spec cloudruntime.ServiceSpec, resDir, dataDir, envFile string, hostPorts map[string]int, uid, gid int) ([]string, error) {
+	containerName := "minicloud-" + spec.ResourceUID
+	args := []string{"run", "--rm", "--replace", "--name", containerName,
+		"--label", "minicloud.resource=" + spec.ResourceUID, "--pull=missing", "--cap-drop=ALL"}
+	args = append(args, "--user", fmt.Sprintf("%d:%d", uid, gid))
+	if d.rootless {
+		args = append(args, "--userns=keep-id:uid="+strconv.Itoa(uid)+",gid="+strconv.Itoa(gid))
+	}
+	if len(spec.Capabilities) > 0 {
+		for _, cap := range spec.Capabilities {
+			args = append(args, "--cap-add", strings.TrimPrefix(cap, "CAP_"))
+		}
+	}
+	if spec.MemoryMB > 0 {
+		args = append(args, "--memory", strconv.Itoa(spec.MemoryMB)+"m")
+	}
+	if spec.CPUMillicores > 0 {
+		args = append(args, "--cpus", strconv.FormatFloat(float64(spec.CPUMillicores)/1000, 'f', 3, 64))
+	}
+	if spec.HostNetwork {
+		args = append(args, "--network", "host")
+	} else {
+		for _, p := range spec.Ports {
+			hostPort := hostPorts[p.Name]
+			if hostPort <= 0 || p.ContainerPort <= 0 {
+				continue
+			}
+			proto := strings.ToLower(strings.TrimSpace(p.Protocol))
+			if proto == "" {
+				proto = "tcp"
+			}
+			args = append(args, "--publish", fmt.Sprintf("127.0.0.1:%d:%d/%s", hostPort, p.ContainerPort, proto))
+		}
+	}
+	if len(spec.Env) > 0 || len(spec.SecretEnv) > 0 {
+		args = append(args, "--env-file", envFile)
+	}
+	if spec.WorkingDir != "" {
+		args = append(args, "--workdir", spec.WorkingDir)
+	}
+	for _, v := range spec.Volumes {
+		src := filepath.Join(dataDir, v.Name)
+		args = append(args, "--volume", src+":"+v.ContainerPath+":"+podmanMountOption(v.ContainerPath, false))
+	}
+	return args, nil
+}
+
+func (d *Driver) buildPodmanArgs(spec cloudruntime.ServiceSpec, resDir, dataDir, envFile string, hostPorts map[string]int, uid, gid int) ([]string, error) {
+	args, err := d.podmanRunArgs(spec, resDir, dataDir, envFile, hostPorts, uid, gid)
+	if err != nil {
+		return nil, err
+	}
+	// Fichiers montés en lecture seule.
+	filesDir := filepath.Join(resDir, "files")
+	for i, f := range spec.Files {
+		if !strings.HasPrefix(f.Path, "/") || strings.Contains(f.Path, "..") {
+			return nil, fmt.Errorf("chemin de fichier invalide: %q", f.Path)
+		}
+		src := filepath.Join(filesDir, strconv.Itoa(i))
+		args = append(args, "--volume", src+":"+f.Path+":"+podmanMountOption(f.Path, true))
+	}
+	command := []string{}
+	switch {
+	case len(spec.Command) > 0:
+		args = append(args, "--entrypoint", spec.Command[0])
+		command = append(command, spec.Command[1:]...)
+		command = append(command, spec.Args...)
+	case len(spec.Args) > 0:
+		args = append(args, "--entrypoint", spec.Args[0])
+		command = append(command, spec.Args[1:]...)
+	}
+	args = append(args, spec.Image)
+	args = append(args, command...)
+	return args, nil
 }
 
 func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (cloudruntime.ObservedState, error) {
@@ -123,11 +231,10 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	if err != nil {
 		return cloudruntime.ObservedState{}, err
 	}
-	bundle := filepath.Join(resDir, "bundle")
-	rootfs := filepath.Join(resDir, "rootfs")
 	secretDir := filepath.Join(resDir, "secrets")
+	filesDir := filepath.Join(resDir, "files")
 	dataDir := filepath.Join(resDir, "data")
-	for _, dir := range []string{resDir, bundle, secretDir, dataDir} {
+	for _, dir := range []string{resDir, secretDir, filesDir, dataDir} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return cloudruntime.ObservedState{}, err
 		}
@@ -135,17 +242,9 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 			return cloudruntime.ObservedState{}, err
 		}
 	}
-	// Les fichiers créés par les conteneurs appartiennent au compte
-	// configuré. resDir doit rester traversable par ce compte ; le rootfs
-	// reste root-owned (lecture seule pour le processus conteneur).
 	for _, dir := range []string{resDir, secretDir, dataDir} {
 		if err := os.Chown(dir, d.owner.UID, d.owner.GID); err != nil {
 			return cloudruntime.ObservedState{}, err
-		}
-	}
-	if _, err := os.Stat(rootfs); os.IsNotExist(err) {
-		if err := d.cfg.Preparer.Prepare(ctx, spec.Image, rootfs); err != nil {
-			return cloudruntime.ObservedState{}, fmt.Errorf("préparation image: %w", err)
 		}
 	}
 	for name, value := range spec.SecretEnv {
@@ -155,6 +254,18 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		}
 		_ = os.Chmod(p, 0o600)
 		if err := os.Chown(p, d.owner.UID, d.owner.GID); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+	}
+	envFile := filepath.Join(resDir, "env")
+	envLines := sortedEnv(spec.Env, spec.SecretEnv)
+	if len(envLines) == 0 {
+		_ = os.Remove(envFile)
+	} else {
+		if err := writeFileMode(envFile, []byte(strings.Join(envLines, "\n")+"\n"), 0o600); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		if err := os.Chown(envFile, d.owner.UID, d.owner.GID); err != nil {
 			return cloudruntime.ObservedState{}, err
 		}
 	}
@@ -170,17 +281,15 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		}
 		hostPorts[p.Name] = port
 	}
-	filesDir := filepath.Join(resDir, "files")
-	_ = os.RemoveAll(filesDir)
-	if len(spec.Files) > 0 {
-		if err := os.MkdirAll(filesDir, 0o700); err != nil {
-			return cloudruntime.ObservedState{}, err
-		}
-		if err := os.Chown(filesDir, d.owner.UID, d.owner.GID); err != nil {
-			return cloudruntime.ObservedState{}, err
-		}
+	if err := os.RemoveAll(filesDir); err != nil {
+		return cloudruntime.ObservedState{}, err
 	}
-	mounts := []map[string]any{}
+	if err := os.MkdirAll(filesDir, 0o700); err != nil {
+		return cloudruntime.ObservedState{}, err
+	}
+	if err := os.Chown(filesDir, d.owner.UID, d.owner.GID); err != nil {
+		return cloudruntime.ObservedState{}, err
+	}
 	for i, f := range spec.Files {
 		if !strings.HasPrefix(f.Path, "/") || strings.Contains(f.Path, "..") {
 			return cloudruntime.ObservedState{}, fmt.Errorf("chemin de fichier invalide: %q", f.Path)
@@ -196,14 +305,13 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		if f.Secret {
 			mode = 0o600
 		}
-		src := filepath.Join(filesDir, fmt.Sprintf("%d", i))
+		src := filepath.Join(filesDir, strconv.Itoa(i))
 		if err := writeFileMode(src, []byte(f.Content), mode); err != nil {
 			return cloudruntime.ObservedState{}, err
 		}
 		if err := os.Chown(src, d.owner.UID, d.owner.GID); err != nil {
 			return cloudruntime.ObservedState{}, err
 		}
-		mounts = append(mounts, map[string]any{"destination": f.Path, "type": "bind", "source": src, "options": []string{"rbind", "ro"}})
 	}
 	for _, v := range spec.Volumes {
 		src := filepath.Join(dataDir, v.Name)
@@ -213,79 +321,45 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		if err := account.EnsureOwned(src, d.owner); err != nil {
 			return cloudruntime.ObservedState{}, err
 		}
-		mounts = append(mounts, map[string]any{"destination": v.ContainerPath, "type": "bind", "source": src, "options": []string{"rbind", "rw"}})
 	}
-	uid, gid := d.owner.UID, d.owner.GID
-	if spec.User != "" {
-		parts := strings.SplitN(spec.User, ":", 2)
-		if v, err := strconv.Atoi(parts[0]); err == nil {
-			uid = v
-		}
-		if len(parts) == 2 {
-			if v, err := strconv.Atoi(parts[1]); err == nil {
-				gid = v
-			}
-		} else {
-			gid = uid
-		}
+	uid, gid := parseUserSpec(spec.User, d.owner.UID, d.owner.GID)
+	args, err := d.buildPodmanArgs(spec, resDir, dataDir, envFile, hostPorts, uid, gid)
+	if err != nil {
+		return cloudruntime.ObservedState{}, err
 	}
-	cwd := spec.WorkingDir
-	if cwd == "" {
-		cwd = "/"
+	scriptPath := filepath.Join(resDir, "run.sh")
+	script := "#!/bin/sh\nexec " + shellQuote(d.cfg.RuntimeBin)
+	for _, arg := range args {
+		script += " " + shellQuote(arg)
 	}
-	namespaces := []map[string]string{{"type": "pid"}, {"type": "ipc"}, {"type": "uts"}, {"type": "mount"}}
-	if !spec.HostNetwork {
-		namespaces = append(namespaces, map[string]string{"type": "network"})
+	script += "\n"
+	if err := writeFileMode(scriptPath, []byte(script), 0o700); err != nil {
+		return cloudruntime.ObservedState{}, err
 	}
-	caps := append([]string{}, spec.Capabilities...)
-	if caps == nil {
-		caps = []string{}
-	}
-	config := map[string]any{
-		"ociVersion": "1.0.2",
-		"process": map[string]any{
-			"terminal": false, "user": map[string]any{"uid": uid, "gid": gid},
-			"args": ociCommand(spec), "env": sortedEnv(spec.Env, spec.SecretEnv), "cwd": cwd,
-			"capabilities": map[string]any{"bounding": caps, "effective": caps, "inheritable": caps, "permitted": caps, "ambient": caps},
-		},
-		"root":     map[string]any{"path": "rootfs", "readonly": false},
-		"hostname": spec.Name,
-		"mounts": append([]map[string]any{
-			{"destination": "/proc", "type": "proc", "source": "proc"},
-			{"destination": "/dev", "type": "tmpfs", "source": "tmpfs", "options": []string{"nosuid", "strictatime", "mode=755"}},
-		}, mounts...),
-		"linux": map[string]any{
-			"namespaces":  namespaces,
-			"resources":   map[string]any{"memory": map[string]any{"limit": spec.MemoryMB * 1024 * 1024}, "cpu": map[string]any{"quota": int64(spec.CPUMillicores) * 1000, "period": 100000}},
-			"cgroupsPath": "minicloud/" + spec.ResourceUID,
-		},
-	}
-	cfgRaw, _ := json.MarshalIndent(config, "", "  ")
-	cfgPath := filepath.Join(bundle, "config.json")
-	if err := writeFileMode(cfgPath, cfgRaw, 0o600); err != nil {
+	if err := os.Chown(scriptPath, d.owner.UID, d.owner.GID); err != nil {
 		return cloudruntime.ObservedState{}, err
 	}
 	unitPath := filepath.Join(d.cfg.SystemdDir, "minicloud-"+spec.ResourceUID+".service")
 	unit := fmt.Sprintf(`[Unit]
-Description=Mini Cloud resource %s (%s)
+Description=Mini Cloud container %s (%s)
 After=network.target
 
 [Service]
-ExecStart=%s run --bundle %s %s
+ExecStart=/bin/sh %s
 Slice=minicloud.slice
 Restart=always
 KillMode=mixed
 
 [Install]
 WantedBy=multi-user.target
-`, spec.Name, spec.ResourceUID, d.cfg.RuntimeBin, bundle, spec.ResourceUID)
+`, spec.Name, spec.ResourceUID, scriptPath)
 	if err := os.MkdirAll(d.cfg.SystemdDir, 0o755); err != nil {
 		return cloudruntime.ObservedState{}, err
 	}
 	if err := writeFileMode(unitPath, []byte(unit), 0o644); err != nil {
 		return cloudruntime.ObservedState{}, err
 	}
-	meta := resourceMeta{UID: spec.ResourceUID, Name: spec.Name, Image: spec.Image, Unit: unitPath, Ports: hostPorts, RootFS: rootfs}
+	meta := resourceMeta{UID: spec.ResourceUID, Name: spec.Name, Image: spec.Image, Unit: unitPath, Ports: hostPorts, ContainerName: "minicloud-" + spec.ResourceUID}
 	metaRaw, _ := json.MarshalIndent(meta, "", "  ")
 	if err := writeFileMode(filepath.Join(resDir, "resource.json"), metaRaw, 0o600); err != nil {
 		return cloudruntime.ObservedState{}, err
@@ -302,7 +376,7 @@ WantedBy=multi-user.target
 	} else if _, err := d.cfg.Runner.Run(ctx, "systemctl", "enable", "--now", unitName); err != nil {
 		return cloudruntime.ObservedState{}, fmt.Errorf("systemctl enable: %w", err)
 	}
-	return cloudruntime.ObservedState{Running: true, HostPorts: hostPorts, Unit: unitPath, RootFS: rootfs}, nil
+	return cloudruntime.ObservedState{Running: true, HostPorts: hostPorts, Unit: unitPath}, nil
 }
 
 func writeFileMode(path string, data []byte, mode os.FileMode) error {
@@ -329,11 +403,14 @@ func (d *Driver) loadMeta(uid string) (resourceMeta, string, error) {
 	if err := json.Unmarshal(raw, &meta); err != nil {
 		return resourceMeta{}, resDir, err
 	}
+	if meta.ContainerName == "" {
+		meta.ContainerName = "minicloud-" + uid
+	}
 	return meta, resDir, nil
 }
 
 func (d *Driver) Observe(ctx context.Context, resourceUID string) (cloudruntime.ObservedState, error) {
-	meta, resDir, err := d.loadMeta(resourceUID)
+	meta, _, err := d.loadMeta(resourceUID)
 	if errors.Is(err, os.ErrNotExist) {
 		return cloudruntime.ObservedState{Running: false}, nil
 	}
@@ -342,7 +419,7 @@ func (d *Driver) Observe(ctx context.Context, resourceUID string) (cloudruntime.
 	}
 	out, _ := d.cfg.Runner.Run(ctx, "systemctl", "is-active", filepath.Base(meta.Unit))
 	active := strings.TrimSpace(string(out)) == "active"
-	return cloudruntime.ObservedState{Running: active, HostPorts: meta.Ports, Unit: meta.Unit, RootFS: filepath.Join(resDir, "rootfs")}, nil
+	return cloudruntime.ObservedState{Running: active, HostPorts: meta.Ports, Unit: meta.Unit}, nil
 }
 
 func (d *Driver) Delete(ctx context.Context, resourceUID string) error {
@@ -360,6 +437,9 @@ func (d *Driver) Delete(ctx context.Context, resourceUID string) error {
 		}
 		_, _ = d.cfg.Runner.Run(ctx, "systemctl", "daemon-reload")
 	}
+	if meta.ContainerName != "" {
+		_, _ = d.cfg.Runner.Run(ctx, "podman", "rm", "-f", meta.ContainerName)
+	}
 	_ = d.ports.Release(resourceUID)
 	return os.RemoveAll(resDir)
 }
@@ -372,13 +452,9 @@ func (d *Driver) Logs(ctx context.Context, resourceUID string, lines int) ([]str
 	if lines <= 0 {
 		lines = 100
 	}
-	out, err := d.cfg.Runner.Run(ctx, "journalctl", "-u", filepath.Base(meta.Unit), "-n", fmt.Sprint(lines), "--no-pager", "-o", "short-iso")
+	out, err := d.cfg.Runner.Run(ctx, "podman", "logs", "--tail", strconv.Itoa(lines), meta.ContainerName)
 	if err != nil {
 		return nil, err
 	}
-	text := strings.TrimSpace(string(out))
-	if text == "" {
-		return []string{}, nil
-	}
-	return strings.Split(text, "\n"), nil
+	return strings.Split(strings.TrimRight(string(out), "\n"), "\n"), nil
 }

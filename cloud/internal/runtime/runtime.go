@@ -44,7 +44,6 @@ type ObservedState struct {
 	Running   bool           `json:"running"`
 	HostPorts map[string]int `json:"hostPorts,omitempty"`
 	Unit      string         `json:"unit,omitempty"`
-	RootFS    string         `json:"rootfs,omitempty"`
 	Message   string         `json:"message,omitempty"`
 }
 
