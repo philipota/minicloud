@@ -177,3 +177,16 @@ func TestManagedSpecGrantsRequiredCapabilities(t *testing.T) {
 		}
 	}
 }
+
+func TestStateRuntimeBackend(t *testing.T) {
+	dir := t.TempDir()
+	if got := StateRuntimeBackend(dir); got != "" {
+		t.Fatalf("missing config got=%q", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bootstrap.json"), []byte(`{"runtimeBackend":"local-systemd-podman"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := StateRuntimeBackend(dir); got != "local-systemd-podman" {
+		t.Fatalf("got=%q", got)
+	}
+}

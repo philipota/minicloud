@@ -12,6 +12,7 @@ import (
 
 	"github.com/philipota/arp-homelab/cloud/internal/bootstrap"
 	"github.com/philipota/arp-homelab/cloud/internal/database"
+	"github.com/philipota/arp-homelab/cloud/internal/runtime/backends"
 )
 
 type InstallOptions struct {
@@ -43,6 +44,7 @@ type InstallOptions struct {
 	DatabaseDSNFile    string
 	AppUser            string
 	AppGroup           string
+	RuntimeBackend     string
 }
 
 type Manager struct {
@@ -270,7 +272,7 @@ func (m *Manager) bootstrapState(ctx context.Context, cfg InstallConfig, dsnOver
 		DNSListen: cfg.DNSListen, IngressHTTPListen: cfg.IngressHTTPListen, IngressHTTPSListen: cfg.IngressHTTPSListen,
 		ACMEEmail: cfg.ACMEEmail, TLSCertFile: cfg.TLSCertFile, TLSKeyFile: cfg.TLSKeyFile, PublicIP: cfg.PublicIP,
 		DatabaseMode: cfg.DatabaseMode, DatabaseDSN: dsnOverride,
-		AppUser: cfg.AppUser, AppGroup: cfg.AppGroup,
+		AppUser: cfg.AppUser, AppGroup: cfg.AppGroup, RuntimeBackend: cfg.RuntimeBackend,
 	})
 }
 
@@ -311,6 +313,11 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 		}
 	}
 	cfg := opts.configFrom(existing)
+	backendName, err := backends.Resolve(opts.RuntimeBackend, cfg.RuntimeBackend)
+	if err != nil {
+		return Status{}, err
+	}
+	cfg.RuntimeBackend = backendName
 	if _, err := database.Parse(cfg.DatabaseMode); err != nil {
 		return Status{}, err
 	}

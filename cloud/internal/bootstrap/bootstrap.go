@@ -24,6 +24,7 @@ import (
 	"github.com/philipota/arp-homelab/cloud/internal/providers"
 	"github.com/philipota/arp-homelab/cloud/internal/quota"
 	"github.com/philipota/arp-homelab/cloud/internal/resources"
+	"github.com/philipota/arp-homelab/cloud/internal/runtime/backends"
 	cloudruntime "github.com/philipota/arp-homelab/cloud/internal/runtime/unix"
 	"github.com/philipota/arp-homelab/cloud/internal/secrets"
 	"github.com/philipota/arp-homelab/cloud/internal/server"
@@ -43,6 +44,7 @@ type Options struct {
 	DatabaseDSNFile                                  string
 	AppUser                                          string
 	AppGroup                                         string
+	RuntimeBackend                                   string
 }
 type Result struct {
 	StateDir, SetupToken, ListenAddr, PublicURL, SystemdUnitPath string
@@ -63,6 +65,7 @@ type Config struct {
 	DatabaseDSNFile    string `json:"databaseDsnFile,omitempty"`
 	AppUser            string `json:"appUser,omitempty"`
 	AppGroup           string `json:"appGroup,omitempty"`
+	RuntimeBackend     string `json:"runtimeBackend,omitempty"`
 }
 
 func LoadConfig(stateDir string) (Config, error) {
@@ -96,7 +99,26 @@ func LoadConfig(stateDir string) (Config, error) {
 	if strings.TrimSpace(cfg.AppGroup) == "" {
 		cfg.AppGroup = strings.TrimSpace(os.Getenv("MINICLOUD_APP_GROUP"))
 	}
+	if strings.TrimSpace(cfg.RuntimeBackend) == "" {
+		cfg.RuntimeBackend = backends.ResolveName("", "")
+	} else {
+		cfg.RuntimeBackend = strings.TrimSpace(cfg.RuntimeBackend)
+	}
 	return cfg, nil
+}
+
+func loadPersistedRuntimeBackend(stateDir string) string {
+	raw, err := os.ReadFile(filepath.Join(stateDir, "bootstrap.json"))
+	if err != nil {
+		return ""
+	}
+	var cfg struct {
+		RuntimeBackend string `json:"runtimeBackend"`
+	}
+	if json.Unmarshal(raw, &cfg) != nil {
+		return ""
+	}
+	return strings.TrimSpace(cfg.RuntimeBackend)
 }
 
 func stringFieldEmpty(v string) bool { return strings.TrimSpace(v) == "" }
@@ -239,6 +261,10 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	backendName, err := backends.Resolve(opts.RuntimeBackend, loadPersistedRuntimeBackend(opts.StateDir))
+	if err != nil {
+		return Result{}, err
+	}
 	if err := dirs(opts.StateDir); err != nil {
 		return Result{}, err
 	}
@@ -292,7 +318,7 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 		DNSListen: opts.DNSListen, IngressHTTPListen: opts.IngressHTTPListen, IngressHTTPSListen: opts.IngressHTTPSListen,
 		ACMEEmail: opts.ACMEEmail, TLSCertFile: opts.TLSCertFile, TLSKeyFile: opts.TLSKeyFile, PublicIP: opts.PublicIP,
 		DatabaseMode: parsed.Requested, DatabaseDSNFile: configDSNRel,
-		AppUser: owner.User, AppGroup: owner.Group,
+		AppUser: owner.User, AppGroup: owner.Group, RuntimeBackend: backendName,
 	}
 	raw, _ := json.MarshalIndent(cfg, "", "  ")
 	if err := os.WriteFile(filepath.Join(opts.StateDir, "bootstrap.json"), raw, 0o600); err != nil {

@@ -69,6 +69,7 @@ func lifecycleFlags(env *Env, name string, args []string, opts *lifecycle.Instal
 	fs.StringVar(&opts.DatabaseDSNFile, "database-dsn-file", "", "file containing external database DSN")
 	fs.StringVar(&opts.AppUser, "app-user", "", "Unix account owning container-generated files (default app)")
 	fs.StringVar(&opts.AppGroup, "app-group", "", "Unix group owning container-generated files (default primary group)")
+	fs.StringVar(&opts.RuntimeBackend, "runtime-backend", "", "execution platform: local-systemd-podman|k3s")
 	fs.StringVar(&opts.Archive, "archive", "", "release archive path or URL")
 	fs.StringVar(&opts.SHA256, "sha256", "", "expected archive SHA-256")
 	fs.StringVar(repo, "github-repo", "", "GitHub repository owner/repo")

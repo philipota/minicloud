@@ -39,6 +39,7 @@ type InstallConfig struct {
 	DatabaseDSNFile    string `json:"databaseDsnFile,omitempty"`
 	AppUser            string `json:"appUser,omitempty"`
 	AppGroup           string `json:"appGroup,omitempty"`
+	RuntimeBackend     string `json:"runtimeBackend,omitempty"`
 	Version            string `json:"version"`
 	InstalledAt        string `json:"installedAt,omitempty"`
 	UpdatedAt          string `json:"updatedAt,omitempty"`

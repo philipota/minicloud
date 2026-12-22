@@ -495,3 +495,38 @@ func TestUpdatePreStartFailureRollsBackAndRestartsOld(t *testing.T) {
 		t.Fatalf("expected incomplete rollback error, got %v", err)
 	}
 }
+
+func TestInstallPersistsRuntimeBackendAndRejectsChange(t *testing.T) {
+	dir := t.TempDir()
+	archive := makeRelease(t, filepath.Join(dir, "release"), "1.0.0")
+	archive2 := makeRelease(t, filepath.Join(dir, "release2"), "2.0.0")
+	prefix := filepath.Join(dir, "opt")
+	state := filepath.Join(dir, "state")
+	unitDir := filepath.Join(dir, "systemd")
+	t.Setenv("MINICLOUD_RUNTIME_BACKEND", "")
+	mgr := &Manager{Runner: &fakeRunner{}}
+	st, err := mgr.Install(context.Background(), InstallOptions{Prefix: prefix, StateDir: state, SystemdDir: unitDir, Archive: archive, NoStart: true, Listen: "127.0.0.1:19443"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Config.RuntimeBackend != "local-systemd-podman" {
+		t.Fatalf("runtimeBackend=%q", st.Config.RuntimeBackend)
+	}
+	installRaw, _ := os.ReadFile(filepath.Join(prefix, "install.json"))
+	if !strings.Contains(string(installRaw), `"runtimeBackend": "local-systemd-podman"`) {
+		t.Fatalf("install.json missing runtimeBackend: %s", installRaw)
+	}
+	bootRaw, _ := os.ReadFile(filepath.Join(state, "bootstrap.json"))
+	if !strings.Contains(string(bootRaw), `"runtimeBackend": "local-systemd-podman"`) {
+		t.Fatalf("bootstrap.json missing runtimeBackend: %s", bootRaw)
+	}
+	if _, err := mgr.Install(context.Background(), InstallOptions{Prefix: filepath.Join(dir, "opt2"), StateDir: filepath.Join(dir, "state2"), SystemdDir: unitDir, Archive: archive, NoStart: true, Listen: "127.0.0.1:19444", RuntimeBackend: "k3s"}); err == nil || !strings.Contains(err.Error(), "non implémenté") {
+		t.Fatalf("k3s install accepted: %v", err)
+	}
+	if _, err := mgr.Install(context.Background(), InstallOptions{Prefix: prefix, Archive: archive, RuntimeBackend: "k3s"}); err == nil || !strings.Contains(err.Error(), "changement") {
+		t.Fatalf("backend change accepted on install: %v", err)
+	}
+	if _, err := mgr.Update(context.Background(), InstallOptions{Prefix: prefix, Archive: archive2, RuntimeBackend: "k3s"}); err == nil || !strings.Contains(err.Error(), "changement") {
+		t.Fatalf("backend change accepted on update: %v", err)
+	}
+}

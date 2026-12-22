@@ -72,3 +72,27 @@ func TestBootstrapExposesIngressDNSConfig(t *testing.T) {
 		t.Fatalf("config=%+v", cfg)
 	}
 }
+
+func TestBootstrapPersistsRuntimeBackendAndLoadDoesNotOverrideFromEnv(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	t.Setenv("MINICLOUD_RUNTIME_BACKEND", "")
+	if _, err := Bootstrap(context.Background(), Options{StateDir: dir, ListenAddr: "127.0.0.1:0", PublicURL: "https://cloud.example"}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(dir)
+	if err != nil || cfg.RuntimeBackend != "local-systemd-podman" {
+		t.Fatalf("cfg=%+v err=%v", cfg, err)
+	}
+	t.Setenv("MINICLOUD_RUNTIME_BACKEND", "k3s")
+	cfg, err = LoadConfig(dir)
+	if err != nil || cfg.RuntimeBackend != "local-systemd-podman" {
+		t.Fatalf("persisted backend overridden by env: %+v err=%v", cfg, err)
+	}
+	if _, err := Bootstrap(context.Background(), Options{StateDir: dir, ListenAddr: "127.0.0.1:0", PublicURL: "https://cloud.example"}); err == nil || !strings.Contains(err.Error(), "changement") {
+		t.Fatalf("backend change accepted: %v", err)
+	}
+	dir2 := filepath.Join(t.TempDir(), "state2")
+	if _, err := Bootstrap(context.Background(), Options{StateDir: dir2, ListenAddr: "127.0.0.1:0", PublicURL: "https://cloud.example", RuntimeBackend: "k3s"}); err == nil || !strings.Contains(err.Error(), "non implémenté") {
+		t.Fatalf("k3s accepted: %v", err)
+	}
+}

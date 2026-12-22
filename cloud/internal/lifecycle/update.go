@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/philipota/arp-homelab/cloud/internal/database"
+	"github.com/philipota/arp-homelab/cloud/internal/runtime/backends"
 )
 
 func restoreReleaseLinks(prefix, current, previous string) error {
@@ -51,6 +52,11 @@ func (m *Manager) Update(ctx context.Context, opts InstallOptions) (Status, erro
 	if err != nil {
 		return Status{}, fmt.Errorf("MiniCloud n'est pas installé dans %s: %w", prefix, err)
 	}
+	backendName, err := backends.Resolve(opts.RuntimeBackend, cfg.RuntimeBackend)
+	if err != nil {
+		return Status{}, err
+	}
+	cfg.RuntimeBackend = backendName
 	oldCurrent, _ := currentVersionLink(prefix, "current")
 	if oldCurrent == "" {
 		oldCurrent = cfg.Version
@@ -182,6 +188,11 @@ func (m *Manager) Rollback(ctx context.Context, opts InstallOptions) (Status, er
 	if err != nil {
 		return Status{}, err
 	}
+	backendName, err := backends.Resolve(opts.RuntimeBackend, cfg.RuntimeBackend)
+	if err != nil {
+		return Status{}, err
+	}
+	cfg.RuntimeBackend = backendName
 	cur, err := currentVersionLink(prefix, "current")
 	if err != nil {
 		return Status{}, err
