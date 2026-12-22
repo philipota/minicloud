@@ -1,5 +1,0 @@
-dist/
-*.db
-*.db-wal
-*.db-shm
-*.key

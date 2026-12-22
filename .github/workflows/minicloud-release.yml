@@ -25,36 +25,34 @@ jobs:
           go-version: "1.27.5"
           cache: true
           cache-dependency-path: |
-            cloud/go.sum
-            cloud/provider-opentofu/go.sum
+            go.sum
+            provider-opentofu/go.sum
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: cloud/portal/package-lock.json
+          cache-dependency-path: portal/package-lock.json
 
       - name: Build and check portal
-        working-directory: cloud/portal
+        working-directory: portal
         run: |
           npm ci
           npm run check
           npm run build
 
       - name: Test MiniCloud control plane
-        working-directory: cloud
         run: |
           go test ./...
           go vet ./...
 
       - name: Test OpenTofu provider
-        working-directory: cloud/provider-opentofu
+        working-directory: provider-opentofu
         run: |
           go test ./...
           go vet ./...
 
       - name: Build release CLI
-        working-directory: cloud
         run: go build -o /tmp/minicloud ./cmd/minicloud
 
       - name: Determine version
@@ -72,8 +70,8 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.value }}
         run: |
-          /tmp/minicloud release build --version "${VERSION}" --output dist --source-dir cloud --os linux --arch amd64
-          /tmp/minicloud release build --version "${VERSION}" --output dist --source-dir cloud --os linux --arch arm64
+          /tmp/minicloud release build --version "${VERSION}" --output dist --source-dir . --os linux --arch amd64
+          /tmp/minicloud release build --version "${VERSION}" --output dist --source-dir . --os linux --arch arm64
           cat dist/minicloud-SHA256SUMS
 
       - name: Publish GitHub Release

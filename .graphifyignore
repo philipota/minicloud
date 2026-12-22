@@ -1,11 +1,12 @@
-# Artefacts générés / vendorisés exclus du graphe de code
-portal/web/static/architecture-archify*.html
-portal/web/static/pico.min.css
-portal/web/node_modules/
-portal/web/.svelte-kit/
-portal/web/build/
-portal/web/static/architecture-archify*.delivery.json
-portal/web/static/swagger-ui/
+# Artefacts générés / dépendances exclus du graphe de code
+portal/node_modules/
+portal/.svelte-kit/
+portal/build/
 docs/screenshots/
-docs/archify/*.html
 graphify-out/cache/
+dist/
+*.db
+*.db-wal
+*.db-shm
+*.key
+examples/homelab/terraform.tfvars

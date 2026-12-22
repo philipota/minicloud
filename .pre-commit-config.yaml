@@ -17,19 +17,6 @@ repos:
         language: system
         types: [shell]
 
-      - id: python-compile
-        name: Compile Python
-        entry: python3 -m py_compile
-        language: system
-        types: [python]
-
-      - id: validate
-        name: Validation du dépôt
-        entry: python3 scripts/validate.py
-        language: system
-        pass_filenames: false
-        always_run: true
-
       - id: local-ci
         name: CI locale complète
         entry: ./scripts/ci_local.sh

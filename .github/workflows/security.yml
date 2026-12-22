@@ -81,27 +81,22 @@ jobs:
           go-version: "1.27.5"
           cache: true
           cache-dependency-path: |
-            cloud/go.sum
-            portal/go.sum
-            cloud/provider-opentofu/go.sum
+            go.sum
+            provider-opentofu/go.sum
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: |
-            portal/web/package-lock.json
-            cloud/portal/package-lock.json
+          cache-dependency-path: portal/package-lock.json
       - name: Install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@latest
       - name: Go vulnerability check
         run: |
-          for dir in cloud portal cloud/provider-opentofu; do
-            (cd "$dir" && govulncheck ./...)
-          done
+          govulncheck ./...
+          (cd provider-opentofu && govulncheck ./...)
       - name: npm audit
         run: |
-          (cd portal/web && npm audit --audit-level=high)
-          (cd cloud/portal && npm audit --audit-level=high)
+          (cd portal && npm audit --audit-level=high)
 
   lint:
     name: security / workflow, container, and shell lint
@@ -115,9 +110,7 @@ jobs:
         run: >-
           docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable
           --severity=error
-          scripts/scan-secrets.sh scripts/ci_local.sh install.sh
-          install-release.sh host/firewalld/minicloud.sh
-          host/quadletman/install.sh
+          scripts/scan-secrets.sh scripts/ci_local.sh
 
   trivy:
     name: security / trivy

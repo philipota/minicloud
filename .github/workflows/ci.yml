@@ -24,12 +24,14 @@ jobs:
         with:
           go-version: "1.27.5"
           cache: true
-          cache-dependency-path: portal/go.sum
+          cache-dependency-path: |
+            go.sum
+            provider-opentofu/go.sum
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: portal/web/package-lock.json
+          cache-dependency-path: portal/package-lock.json
       - uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
         with:
           install-only: true

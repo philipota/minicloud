@@ -1,40 +1,51 @@
-PYTHON ?= python3
-GRAPHIFY ?= graphify
-PREK ?= prek
+GO ?= go
 NPM ?= npm
-WEB_DIR ?= portal/web
+PREK ?= prek
+GRAPHIFY ?= graphify
 SHELL := /bin/bash
 
-.PHONY: help check ci scan test validate render secrets-init deploy-dry-run install update check-updates status doctor logs backup restore check-health silo-init graphify graphify-update hooks prek-run web-install web-check web-test web-build
+.PHONY: help build test vet provider-test portal-install portal-check portal-build ci scan hooks prek-run graphify-update example-format example-validate
 
 help:
-	@echo "minicloud — commandes :"
-	@echo "  make check          scan anti-secrets + tests + validation"
-	@echo "  make ci             CI locale complète (identique GitHub Actions)"
-	@echo "  make hooks          active les hooks prek (pre-commit + pre-push)"
-	@echo "  make prek-run       lance les hooks prek rapides sur tous les fichiers"
-	@echo "  make install        installe/met à jour la plateforme (une commande)"
-	@echo "  make update         alias idempotent de install"
-	@echo "  make check-updates  affiche les mises à jour d'images disponibles (podman auto-update --dry-run)"
-	@echo "  make status         état des services, timers, données, certificats"
-	@echo "  make doctor         même chose en JSON (diagnostic)"
-	@echo "  make logs           journal utilisateur en direct"
-	@echo "  make backup         sauvegarde restic + pg_dumpall (config /etc/minicloud/backup.env)"
-	@echo "  make restore SNAP=latest TARGET=/  restauration restic puis ./install.sh"
-	@echo "  make check-health   status --check (échec si problème)"
-	@echo "  make deploy-dry-run affiche le plan sans modifier l'hôte"
-	@echo "  make validate       valide les Quadlets/configs/docs"
-	@echo "  make render         rend les configs dans HOMELAB_CONFIG_DIR"
-	@echo "  make secrets-init   génère les secrets locaux manquants (0600)"
-	@echo "  make silo-init      crée la politique IAM Silo admins (idempotent)"
-	@echo "  make graphify       construit le graphe de code Graphify (graphify-out/)"
-	@echo "  make graphify-update met à jour le graphe de code (AST-only, sans LLM)"
-	@echo "  make web-install    installe les dépendances SvelteKit (npm ci)"
-	@echo "  make web-check      vérifie les types Svelte/TypeScript"
-	@echo "  make web-test       lance les tests frontend Vitest"
-	@echo "  make web-build      construit le SPA SvelteKit dans portal/web/build"
+	@echo "MiniCloud — commandes :"
+	@echo "  make build            compile le CLI /tmp/minicloud"
+	@echo "  make test             tests Go MiniCloud"
+	@echo "  make vet              go vet MiniCloud"
+	@echo "  make provider-test    tests + vet du provider OpenTofu"
+	@echo "  make portal-install   installe les dépendances du portail SvelteKit"
+	@echo "  make portal-check     vérifie les types Svelte/TypeScript"
+	@echo "  make portal-build     construit le portail embarqué"
+	@echo "  make ci               CI locale complète"
+	@echo "  make scan             scan anti-secrets local"
+	@echo "  make hooks            active les hooks prek (pre-commit + pre-push)"
+	@echo "  make prek-run         lance les hooks prek rapides"
+	@echo "  make graphify-update  met à jour le graphe de code"
+	@echo "  make example-format   vérifie le format de examples/homelab"
+	@echo "  make example-validate valide examples/homelab (tofu requis)"
 
-check: scan test validate
+build:
+	$(GO) build -o /tmp/minicloud ./cmd/minicloud
+
+test:
+	$(GO) test ./...
+
+vet:
+	$(GO) vet ./...
+
+provider-test:
+	cd provider-opentofu && $(GO) test ./... && $(GO) vet ./...
+
+portal-install:
+	cd portal && $(NPM) ci --no-audit --no-fund
+
+portal-check:
+	cd portal && $(NPM) run check
+
+portal-build:
+	cd portal && $(NPM) run build
+
+scan:
+	./scripts/scan-secrets.sh .
 
 ci:
 	./scripts/ci_local.sh
@@ -47,68 +58,11 @@ hooks:
 prek-run:
 	$(PREK) run --all-files --stage pre-commit
 
-scan:
-	./scripts/scan-secrets.sh .
-
-test:
-	$(PYTHON) -m unittest discover -s tests -v
-
-render:
-	$(PYTHON) scripts/render_configs.py --source config --dest "$${HOMELAB_CONFIG_DIR:-$$HOME/.config/minicloud}" --env-file .env
-
-secrets-init:
-	$(PYTHON) scripts/secrets_init.py --env-file .env
-
-silo-init:
-	./scripts/silo_init.sh .env
-
-graphify:
-	$(GRAPHIFY) extract . --code-only
-	$(GRAPHIFY) cluster-only . --no-label
-
 graphify-update:
 	$(GRAPHIFY) update .
 
-web-install:
-	cd $(WEB_DIR) && $(NPM) ci --no-audit --no-fund
+example-format:
+	cd examples/homelab && tofu fmt -check -diff
 
-web-check:
-	cd $(WEB_DIR) && $(NPM) run check
-
-web-test:
-	cd $(WEB_DIR) && $(NPM) test
-
-web-build:
-	cd $(WEB_DIR) && $(NPM) run build
-
-validate:
-	$(PYTHON) scripts/validate.py
-
-deploy-dry-run:
-	./install.sh --dry-run
-
-install:
-	./install.sh
-
-update: install
-
-check-updates:
-	podman auto-update --dry-run
-
-status:
-	$(PYTHON) scripts/status.py
-
-doctor:
-	$(PYTHON) scripts/status.py --json
-
-logs:
-	journalctl --user -f
-
-backup:
-	./scripts/backup.sh
-
-restore:
-	./scripts/restore.sh $${SNAP:-latest} $${TARGET:-/}
-
-check-health:
-	$(PYTHON) scripts/status.py --check
+example-validate:
+	cd examples/homelab && tofu fmt -check -diff && tofu validate
