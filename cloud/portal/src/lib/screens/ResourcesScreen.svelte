@@ -1,0 +1,83 @@
+<script lang="ts">
+  import ScreenHeader from "../components/ScreenHeader.svelte";
+  let { ctrl }: { ctrl: any } = $props();
+  const app = $derived(ctrl.app);
+  const actions = $derived(ctrl.actions);
+  let query = $state("");
+  $effect(() => { query = app.resourceQuery || ""; });
+  const types = $derived.by(() => {
+    const map = new Map<string, { value: string; label: string }>();
+    for (const rt of app.catalog || []) {
+      const value = `${rt.provider}/${rt.kind}`;
+      map.set(value, { value, label: rt.name || value });
+    }
+    return Array.from(map.values());
+  });
+  const rows = $derived((app.resourceResults || []).filter((r: any) => {
+    if (app.resourceStateFilter && String(r.status?.provisioningState || "").toLowerCase() !== app.resourceStateFilter) return false;
+    if (app.resourceProjectFilter && r.project !== app.resourceProjectFilter && r.projectUid !== app.resourceProjectFilter) return false;
+    if (app.resourceGroupFilter && r.resourceGroup !== app.resourceGroupFilter && r.groupUid !== app.resourceGroupFilter) return false;
+    return true;
+  }));
+  function typeLabel(item: any) {
+    const found = (app.catalog || []).find((rt: any) => rt.provider === item.provider && rt.kind === item.type);
+    return found?.name || `${item.provider}/${item.type}`;
+  }
+  function stateClass(item: any) {
+    const s = String(item?.status?.provisioningState || "").toLowerCase();
+    return s === "succeeded" ? "ok" : s === "failed" ? "danger" : "warn";
+  }
+  function runSearch() { void actions.searchResources(query, app.resourceTypeFilter); }
+</script>
+
+<ScreenHeader eyebrow="Ressources" title="Explorateur" description="Rechercher, filtrer et ouvrir une ressource." actionLabel="Créer une ressource" onaction={() => actions.navigate("/resources/new")} />
+
+<section class="panel panel-pad">
+  <div class="row" style="margin-bottom:1rem">
+    <input class="input" style="max-width:320px" placeholder="Rechercher par nom ou UUID…" bind:value={query} oninput={runSearch} aria-label="Rechercher une ressource" />
+    <select class="input" style="max-width:220px" aria-label="Filtrer par type" value={app.resourceTypeFilter} onchange={(e) => actions.searchResources(query, (e.currentTarget as HTMLSelectElement).value)}>
+      <option value="">Tous les types</option>
+      {#each types as t}<option value={t.value}>{t.label}</option>{/each}
+    </select>
+    <select class="input" style="max-width:190px" aria-label="Filtrer par état" bind:value={app.resourceStateFilter}>
+      <option value="">Tous les états</option>
+      <option value="succeeded">Succeeded</option>
+      <option value="failed">Failed</option>
+      <option value="pending">Pending</option>
+      <option value="updating">Updating</option>
+    </select>
+    {#if app.resourceTypeFilter || app.resourceStateFilter || app.resourceProjectFilter || app.resourceGroupFilter || query}
+      <button class="btn btn-sm" onclick={() => actions.clearResourceFilters()}>Réinitialiser</button>
+    {/if}
+  </div>
+  <details style="margin-bottom:1rem">
+    <summary class="small muted">Filtres avancés</summary>
+    <div class="row" style="margin-top:.75rem">
+      <input class="input" style="max-width:240px" placeholder="Projet" bind:value={app.resourceProjectFilter} aria-label="Filtrer par projet" />
+      <input class="input" style="max-width:240px" placeholder="Groupe de ressources" bind:value={app.resourceGroupFilter} aria-label="Filtrer par groupe" />
+    </div>
+  </details>
+  {#if app.resourcesLoading}
+    <div class="panel panel-pad">Chargement des ressources…</div>
+  {:else if !rows.length}
+    <div class="empty">
+      <p><strong>Aucune ressource trouvée.</strong></p>
+      <p class="muted small">Modifiez la recherche ou créez une nouvelle ressource.</p>
+      <button class="btn btn-primary" onclick={() => actions.navigate("/resources/new")}>Créer une ressource</button>
+    </div>
+  {:else}
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Nom</th><th>Type</th><th>État</th><th>Groupe</th></tr></thead>
+      <tbody>
+        {#each rows as r}
+          <tr>
+            <td><button class="clickable-link" onclick={() => actions.openResource(r.uid)}>{r.name}</button><div class="mono small muted">{r.uid}</div></td>
+            <td>{typeLabel(r)}</td>
+            <td><span class={`tag ${stateClass(r)}`}>{r.status?.provisioningState || "Pending"}</span></td>
+            <td class="small">{r.project} / {r.resourceGroup}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table></div>
+  {/if}
+</section>
