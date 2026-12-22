@@ -18,9 +18,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: cloud/go.mod
           cache: true
@@ -28,7 +28,7 @@ jobs:
             cloud/go.sum
             cloud/provider-opentofu/go.sum
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -59,16 +59,19 @@ jobs:
 
       - name: Determine version
         id: version
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             echo "value=${GITHUB_REF_NAME#minicloud-v}" >> "$GITHUB_OUTPUT"
           else
-            echo "value=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+            echo "value=${INPUT_VERSION}" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Package MiniCloud releases (amd64 + arm64)
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
         run: |
-          VERSION="${{ steps.version.outputs.value }}"
           /tmp/minicloud release build --version "${VERSION}" --output dist --source-dir cloud --os linux --arch amd64
           /tmp/minicloud release build --version "${VERSION}" --output dist --source-dir cloud --os linux --arch arm64
           cat dist/minicloud-SHA256SUMS

@@ -37,6 +37,7 @@ def ensure_data_dirs(
             print(f"[dry-run] data dir (app:app 0700): {target}")
             continue
         target.mkdir(parents=True, exist_ok=True, mode=0o700)
+        # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
         os.chmod(target, 0o700)
         st = target.stat()
         if st.st_uid != uid or st.st_gid != gid:

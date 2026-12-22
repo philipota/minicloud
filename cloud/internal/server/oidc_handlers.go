@@ -18,6 +18,9 @@ import (
 
 func (s *Server) setWebCookie(w http.ResponseWriter, r *http.Request, name, value, path string, maxAge int, sameSite http.SameSite) {
 	secure := strings.HasPrefix(s.cfg.PublicURL, "https://") || r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	// Secure suit PublicURL/TLS/X-Forwarded-Proto ; false n'est autorisé que
+	// pour un déploiement HTTP local explicite (tests/POC).
+	// nosemgrep: go.lang.security.audit.net.cookie-missing-secure.cookie-missing-secure
 	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: path, MaxAge: maxAge, HttpOnly: true, Secure: secure, SameSite: sameSite})
 }
 

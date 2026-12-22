@@ -231,13 +231,15 @@ func (s *Server) redirect(w http.ResponseWriter, r *http.Request, status int, lo
 	w.WriteHeader(status)
 }
 
-func (s *Server) setCookie(w http.ResponseWriter, name, value, path string, maxAge int, sameSite http.SameSite, httpOnly bool) {
+func (s *Server) setCookie(w http.ResponseWriter, name, value, path string, maxAge int, sameSite http.SameSite) {
+	// CookieSecure vaut true par défaut ; false est réservé au développement local HTTP/tests.
+	// nosemgrep: go.lang.security.audit.net.cookie-missing-secure.cookie-missing-secure
 	c := &http.Cookie{
 		Name:     name,
 		Value:    value,
 		Path:     path,
 		MaxAge:   maxAge,
-		HttpOnly: httpOnly,
+		HttpOnly: true,
 		Secure:   s.cfg.CookieSecure,
 		SameSite: sameSite,
 	}
@@ -245,6 +247,8 @@ func (s *Server) setCookie(w http.ResponseWriter, name, value, path string, maxA
 }
 
 func (s *Server) clearCookie(w http.ResponseWriter, name, path string, sameSite http.SameSite) {
+	// CookieSecure vaut true par défaut ; false est réservé au développement local HTTP/tests.
+	// nosemgrep: go.lang.security.audit.net.cookie-missing-secure.cookie-missing-secure
 	c := &http.Cookie{
 		Name:     name,
 		Value:    "",

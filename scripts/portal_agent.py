@@ -441,6 +441,7 @@ def make_handler(agent: Agent):
 
 def make_server(socket_path: Path, agent: Agent) -> UnixHTTPServer:
     socket_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
     os.chmod(socket_path.parent, 0o700)
     try:
         socket_path.unlink()

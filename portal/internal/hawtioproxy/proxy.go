@@ -192,6 +192,8 @@ func (s *Server) requestCookie(sess session) string {
 func (s *Server) responseCookies(sess session) []*http.Cookie {
 	out := make([]*http.Cookie, 0, len(sess.cookies))
 	for _, cookie := range sess.cookies {
+		// CookieSecure vaut true par défaut ; false est réservé au développement local HTTP/tests.
+		// nosemgrep: go.lang.security.audit.net.cookie-missing-secure.cookie-missing-secure
 		cp := &http.Cookie{
 			Name: cookie.Name, Value: cookie.Value, Path: cookie.Path,
 			MaxAge: cookie.MaxAge, HttpOnly: true, Secure: s.cfg.CookieSecure,

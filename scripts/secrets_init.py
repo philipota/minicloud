@@ -51,6 +51,7 @@ def generate_secrets(secrets_dir: Path, dry_run: bool = False, podman: bool = Fa
         return created
 
     secrets_dir.mkdir(parents=True, exist_ok=True)
+    # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
     os.chmod(secrets_dir, 0o700)
     for name in SECRET_NAMES:
         path = secrets_dir / name

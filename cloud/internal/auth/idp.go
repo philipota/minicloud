@@ -48,7 +48,7 @@ func LoadOrCreateSigningKey(path string) (*rsa.PrivateKey, error) {
 	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	key, err := rsa.GenerateKey(rand.Reader, 3072)
 	if err != nil {
 		return nil, err
 	}

@@ -229,11 +229,14 @@ func (s *Server) requestCookie(sess session) string {
 }
 
 func (s *Server) responseCookies(sess session) []*http.Cookie {
+	// CookieSecure vaut true par défaut ; false est réservé au développement local HTTP/tests.
+	// nosemgrep: go.lang.security.audit.net.cookie-missing-secure.cookie-missing-secure
 	cookies := []*http.Cookie{{
 		Name: tokenCookieName, Value: sess.Token, Path: "/", MaxAge: 86400,
 		HttpOnly: true, Secure: s.cfg.CookieSecure, SameSite: http.SameSiteStrictMode,
 	}}
 	if sess.RefreshToken != "" {
+		// nosemgrep: go.lang.security.audit.net.cookie-missing-secure.cookie-missing-secure
 		cookies = append(cookies, &http.Cookie{
 			Name: refreshCookieName, Value: sess.RefreshToken, Path: "/auth", MaxAge: 30 * 86400,
 			HttpOnly: true, Secure: s.cfg.CookieSecure, SameSite: http.SameSiteStrictMode,

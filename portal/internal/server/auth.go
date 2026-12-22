@@ -26,7 +26,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.renderErrorPage(w, r, http.StatusServiceUnavailable, "Connexion indisponible", "Trop de connexions en attente, réessayez dans quelques instants.")
 		return
 	}
-	s.setCookie(w, oidcStateCookie, state, "/auth", 600, http.SameSiteLaxMode, true)
+	s.setCookie(w, oidcStateCookie, state, "/auth", 600, http.SameSiteLaxMode)
 	authURL := s.oidc.config.AuthCodeURL(
 		state,
 		oauth2.SetAuthURLParam("nonce", nonce),
@@ -72,7 +72,7 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		s.renderErrorPage(w, r, http.StatusInternalServerError, "Session impossible", "Impossible de créer la session.")
 		return
 	}
-	s.setCookie(w, sessionCookieName, token, "/", int(s.cfg.SessionTTL.Seconds()), http.SameSiteStrictMode, true)
+	s.setCookie(w, sessionCookieName, token, "/", int(s.cfg.SessionTTL.Seconds()), http.SameSiteStrictMode)
 	s.audit("login", user.Username, map[string]any{"is_admin": user.IsAdmin})
 	s.redirect(w, r, http.StatusSeeOther, "/")
 }

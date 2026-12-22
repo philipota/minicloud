@@ -41,7 +41,7 @@ func NewOIDCVerifier(ctx context.Context, issuer, clientID, caFile string) (*OID
 		if !pool.AppendCertsFromPEM(pem) {
 			return nil, errors.New("invalid CA PEM")
 		}
-		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}
+		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}
 	}
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
