@@ -1,6 +1,2 @@
+// Package main implements the MiniCloud OpenTofu provider.
 package main
-
-type providerMeta struct {
-	client *Client
-	tenant string
-}
