@@ -1,0 +1,140 @@
+package cli
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"time"
+)
+
+type Env struct {
+	Stdin       io.Reader
+	Stdout      io.Writer
+	Stderr      io.Writer
+	HTTPClient  *http.Client
+	OpenBrowser func(string) error
+	Getenv      func(string) string
+	Now         func() time.Time
+	ListenAddr  string
+	RedirectURI string
+	ConfigPath  string
+}
+
+type Globals struct {
+	Profile      string
+	Tenant       string
+	Subscription string
+	Output       string
+}
+
+var cliUsage = `usage:
+  minicloud login [options]
+  minicloud logout [--profile NAME]
+  minicloud version
+  minicloud system <bootstrap|backup|restore> [options]
+  minicloud resource|resource-group|project|subscription|identity|platform|catalog|settings|audit|operations ...
+
+Run "minicloud system --help" for local infrastructure commands.`
+
+func DefaultEnv() Env {
+	cfgPath := ConfigPath(os.Getenv)
+	return Env{
+		Stdin:       os.Stdin,
+		Stdout:      os.Stdout,
+		Stderr:      os.Stderr,
+		HTTPClient:  &http.Client{Timeout: 30 * time.Second},
+		OpenBrowser: openBrowserDefault,
+		Getenv:      os.Getenv,
+		Now:         time.Now,
+		ConfigPath:  cfgPath,
+	}
+}
+
+func openBrowserDefault(target string) error {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", target)
+	default:
+		cmd = exec.Command("xdg-open", target)
+	}
+	if err := cmd.Start(); err != nil {
+		// Best effort: the caller prints the URL when the browser cannot be opened.
+		return err
+	}
+	return nil
+}
+
+func ExtractGlobals(args []string) (Globals, []string, error) {
+	g := Globals{}
+	rest := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		name, value, hasValue := arg, "", false
+		if idx := strings.Index(arg, "="); idx > 0 && strings.HasPrefix(arg, "-") {
+			name, value, hasValue = arg[:idx], arg[idx+1:], true
+		}
+		switch name {
+		case "--profile", "--tenant", "--subscription", "--output", "-o":
+			if !hasValue {
+				if i+1 >= len(args) {
+					return Globals{}, nil, fmt.Errorf("valeur manquante pour %s", name)
+				}
+				i++
+				value = args[i]
+			}
+			switch name {
+			case "--profile":
+				g.Profile = value
+			case "--tenant":
+				g.Tenant = value
+			case "--subscription":
+				g.Subscription = value
+			case "--output", "-o":
+				g.Output = value
+			}
+		default:
+			rest = append(rest, arg)
+		}
+	}
+	return g, rest, nil
+}
+
+func Run(args []string, env Env) int {
+	if env.Stdout == nil {
+		env.Stdout = io.Discard
+	}
+	if env.Stderr == nil {
+		env.Stderr = io.Discard
+	}
+	if env.Getenv == nil {
+		env.Getenv = func(string) string { return "" }
+	}
+	globals, rest, err := ExtractGlobals(args)
+	if err != nil {
+		fmt.Fprintln(env.Stderr, err)
+		return 2
+	}
+	_ = globals
+	if len(rest) == 0 {
+		fmt.Fprintln(env.Stderr, cliUsage)
+		return 2
+	}
+	switch rest[0] {
+	case "version", "--version":
+		fmt.Fprintln(env.Stdout, versionString())
+		return 0
+	case "help", "--help", "-h":
+		fmt.Fprintln(env.Stdout, cliUsage)
+		return 0
+	case "system":
+		return RunSystem(rest[1:], env)
+	default:
+		fmt.Fprintln(env.Stderr, cliUsage)
+		return 2
+	}
+}
