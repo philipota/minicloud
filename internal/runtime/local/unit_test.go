@@ -1,0 +1,160 @@
+package local
+
+import (
+	"strings"
+	"testing"
+
+	cloudruntime "github.com/philipota/minicloud/internal/runtime"
+)
+
+func fullUnitSpec() cloudruntime.ServiceSpec {
+	return cloudruntime.ServiceSpec{
+		ResourceUID: "0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d",
+		Name:        "orders",
+		Image:       "docker.io/library/postgres:17",
+		Command:     []string{"/bin/sh"},
+		Args:        []string{"-c", "postgres"},
+		Env:         map[string]string{"POSTGRES_DB": "orders"},
+		SecretEnv:   map[string]string{"POSTGRES_PASSWORD": "s3cret"},
+		Files: []cloudruntime.FileMount{
+			{Path: "/etc/app.conf", Content: "mode=prod", Mode: 0o644},
+			{Path: "/run/secrets/token", Content: "top-secret", Mode: 0o600, Secret: true},
+		},
+		Ports:         []cloudruntime.Port{{Name: "postgres", ContainerPort: 5432, Protocol: "tcp"}},
+		Volumes:       []cloudruntime.Volume{{Name: "data", ContainerPath: "/var/lib/postgresql/data"}},
+		CPUMillicores: 250,
+		MemoryMB:      256,
+		Capabilities:  []string{"CAP_CHOWN"},
+		User:          "1001:1001",
+		WorkingDir:    "/app",
+	}
+}
+
+func renderTestUnit(t *testing.T, spec cloudruntime.ServiceSpec, rootless, selinux bool) string {
+	t.Helper()
+	unit, err := renderUnit(unitConfig{
+		PodmanBin: "/usr/bin/podman",
+		Spec:      spec,
+		Rootless:  rootless,
+		SELinux:   selinux,
+		UID:       1001,
+		GID:       1001,
+		HostPorts: map[string]int{"postgres": 15000},
+		EnvFile:   "/state/env",
+		FilesDir:  "/state/files",
+		DataDir:   "/state/data",
+		Secrets:   buildSecretPlan(spec.ResourceUID, spec),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return unit
+}
+
+func assertOrdered(t *testing.T, content string, parts []string) {
+	t.Helper()
+	pos := 0
+	for _, part := range parts {
+		idx := strings.Index(content[pos:], part)
+		if idx < 0 {
+			t.Fatalf("missing or out of order %q in:\n%s", part, content)
+		}
+		pos += idx + len(part)
+	}
+}
+
+func TestRenderUnitMapsAllFieldsInOrder(t *testing.T) {
+	uid := fullUnitSpec().ResourceUID
+	unit := renderTestUnit(t, fullUnitSpec(), false, false)
+	assertOrdered(t, unit, []string{
+		"ExecStart=", "/usr/bin/podman", "run", "--rm", "--replace", "--name", "minicloud-" + uid,
+		"--label", "minicloud.resource=" + uid, "--pull=missing", "--cap-drop=ALL", "--cap-add", "CHOWN",
+		"--user", "1001:1001", "--memory", "256m", "--cpus", "0.250",
+		"--publish", "127.0.0.1:15000:5432/tcp", "--env-file", "/state/env",
+		"--secret", "minicloud-" + uid + "-env-POSTGRES_PASSWORD,type=env,target=POSTGRES_PASSWORD",
+		"--secret", "minicloud-" + uid + "-file-1,type=mount,target=/run/secrets/token,uid=1001,gid=1001,mode=0600",
+		"--workdir", "/app",
+		"--volume", "/state/files/0:/etc/app.conf:ro",
+		"--volume", "/state/data/data:/var/lib/postgresql/data:rw",
+		"--entrypoint", "/bin/sh", "docker.io/library/postgres:17", "-c", "postgres",
+	})
+	for _, want := range []string{
+		"After=network-online.target",
+		"Wants=network-online.target",
+		"Type=simple",
+		"ExecStop=-/usr/bin/podman stop --time 10 minicloud-" + uid,
+		"ExecStopPost=-/usr/bin/podman rm -f minicloud-" + uid,
+		"Restart=always",
+		"RestartSec=2s",
+		"KillMode=mixed",
+		"TimeoutStopSec=30",
+		"WantedBy=multi-user.target",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("unit missing %q:\n%s", want, unit)
+		}
+	}
+	if strings.Contains(unit, "--userns") {
+		t.Fatalf("rootful unit must not use userns:\n%s", unit)
+	}
+	for _, secret := range []string{"s3cret", "top-secret"} {
+		if strings.Contains(unit, secret) {
+			t.Fatalf("secret %q leaked in unit:\n%s", secret, unit)
+		}
+	}
+}
+
+func TestRenderUnitRootlessSELinuxHostNetworkAndEscaping(t *testing.T) {
+	spec := fullUnitSpec()
+	spec.HostNetwork = true
+	unit := renderTestUnit(t, spec, true, true)
+	for _, want := range []string{
+		"--userns=keep-id:uid=1001,gid=1001",
+		"--network host",
+		"/state/files/0:/etc/app.conf:ro,Z",
+		"/state/data/data:/var/lib/postgresql/data:rw,Z",
+		"WantedBy=default.target",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("unit missing %q:\n%s", want, unit)
+		}
+	}
+	if strings.Contains(unit, "--publish") {
+		t.Fatalf("host network must not publish ports:\n%s", unit)
+	}
+
+	escaped := fullUnitSpec()
+	escaped.Command = []string{"/bin/sh"}
+	escaped.Args = []string{"-c", `echo "100%" $HOME`}
+	unit = renderTestUnit(t, escaped, false, false)
+	if !strings.Contains(unit, `"echo \"100%%\" $$HOME"`) {
+		t.Fatalf("escaped arg missing:\n%s", unit)
+	}
+	if got, err := systemdArg("100% $HOME"); err != nil || got != `"100%% $$HOME"` {
+		t.Fatalf("systemdArg=%q err=%v", got, err)
+	}
+	if got, err := systemdArg("plain"); err != nil || got != "plain" {
+		t.Fatalf("systemdArg plain=%q err=%v", got, err)
+	}
+
+	bad := fullUnitSpec()
+	bad.Args = []string{"line1\nline2"}
+	if _, err := renderUnit(unitConfig{PodmanBin: "/usr/bin/podman", Spec: bad, UID: 1, GID: 1, HostPorts: unitHostPorts(), EnvFile: "/state/env", FilesDir: "/state/files", DataDir: "/state/data", Secrets: buildSecretPlan(bad.ResourceUID, bad)}); err == nil {
+		t.Fatal("newline in argument accepted")
+	}
+
+	named := fullUnitSpec()
+	named.Name = "bad\nname %x"
+	unit = renderTestUnit(t, named, false, false)
+	line := ""
+	for _, l := range strings.Split(unit, "\n") {
+		if strings.HasPrefix(l, "Description=") {
+			line = l
+		}
+	}
+	if line == "" || strings.Contains(line, "\n") || !strings.Contains(line, "bad name") || !strings.Contains(line, "%%x") {
+		t.Fatalf("description not sanitized: %q", line)
+	}
+}
+
+func unitHostPorts() map[string]int { return map[string]int{"postgres": 15000} }

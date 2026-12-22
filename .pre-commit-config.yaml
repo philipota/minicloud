@@ -1,0 +1,26 @@
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+
+repos:
+  - repo: local
+    hooks:
+      - id: scan-secrets
+        name: Scan anti-secrets
+        entry: ./scripts/scan-secrets.sh .
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: shell-syntax
+        name: Syntaxe shell
+        entry: bash -n
+        language: system
+        types: [shell]
+
+      - id: local-ci
+        name: CI locale complète
+        entry: ./scripts/ci_local.sh
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

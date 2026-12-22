@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Scan anti-secrets : n'affiche jamais la valeur détectée, seulement fichier:ligne.
+# Scan anti-secrets MiniCloud : n'affiche jamais la valeur détectée, seulement fichier:ligne.
 set -uo pipefail
 
 if [ "$#" -eq 0 ]; then
@@ -18,10 +18,18 @@ PATTERNS=(
 
 EXCLUDES=(
   --exclude-dir=.git
+  --exclude-dir=.superpowers
   --exclude-dir=__pycache__
   --exclude-dir=.venv
+  --exclude-dir=node_modules
+  --exclude-dir=.svelte-kit
+  --exclude-dir=build
+  --exclude-dir=graphify-out
   --exclude-dir=docs
   --exclude='*.pyc'
+  --exclude='*.png'
+  --exclude='*.jpg'
+  --exclude='*.webp'
 )
 
 found=0

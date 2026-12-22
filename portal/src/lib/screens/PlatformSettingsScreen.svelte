@@ -1,0 +1,94 @@
+<script lang="ts">
+  import ScreenHeader from "../components/ScreenHeader.svelte";
+  let { ctrl }: { ctrl: any } = $props();
+  const app = $derived(ctrl.app);
+  const actions = $derived(ctrl.actions);
+  const canManage = $derived(actions.can("settingsManage"));
+  let draft = $state<Record<string, any>>({});
+  let advancedJson = $state("{}");
+  let advancedError = $state("");
+  const sectionNames = $derived(Object.keys(app.settings || {}));
+  const meta = $derived(app.settings?.[app.settingsSection] || {});
+  const properties = $derived(meta?.schema?.properties || {});
+  const secretFields = $derived(meta?.secretFields || {});
+  $effect(() => {
+    if (app.settingsDoc) {
+      draft = { ...(app.settingsDoc.value || {}) };
+      advancedJson = JSON.stringify(app.settingsDoc.value || {}, null, 2);
+      advancedError = "";
+    }
+  });
+  $effect(() => {
+    if (!app.settingsSection || !app.settings?.[app.settingsSection]) {
+      const first = sectionNames.includes("identity") ? "identity" : sectionNames[0];
+      if (first && app.settingsDoc?.section !== first) void actions.loadSettingsSection(first);
+    } else if (!app.settingsDoc) {
+      void actions.loadSettingsSection(app.settingsSection);
+    }
+  });
+  function applyAdvanced() {
+    advancedError = "";
+    try {
+      const parsed = JSON.parse(advancedJson);
+      if (!parsed || Array.isArray(parsed) || typeof parsed !== "object") throw new Error("objet JSON requis");
+      draft = parsed;
+    } catch (e: any) { advancedError = e.message || "JSON invalide"; }
+  }
+  async function save() {
+    await actions.saveSettingsSection(app.settingsSection, draft, app.settingsDoc?.version ?? 0);
+  }
+  function typeOf(name: string) {
+    return properties?.[name]?.type || "string";
+  }
+  function setDraft(name: string, value: any) { draft = { ...draft, [name]: value }; }
+</script>
+
+<ScreenHeader eyebrow="Plateforme" title="Réglages" description="Configuration par section ; les champs secrets sont en écriture seule." actionLabel={canManage ? "Enregistrer les modifications" : ""} onaction={canManage ? save : undefined} actionDisabled={app.busy || !app.settingsDoc} />
+
+<div class="grid cols-2">
+  <section class="panel panel-pad">
+    <h2>Sections</h2>
+    <div class="nav">
+      {#each sectionNames as name}
+        <button class={app.settingsSection === name ? "active" : ""} aria-current={app.settingsSection === name ? "page" : undefined} onclick={() => actions.loadSettingsSection(name)}>
+          <strong>{name}</strong><div class="small muted">{app.settings[name]?.title || ""}</div>
+        </button>
+      {/each}
+    </div>
+  </section>
+  <section class="panel panel-pad">
+    <div class="row" style="justify-content:space-between"><h2>{app.settingsSection}</h2><span class="tag">v{app.settingsDoc?.version ?? 0}</span></div>
+    {#if !app.settingsDoc}
+      <p class="muted">Chargement de la section…</p>
+    {:else}
+      {#if !canManage}<div class="alert small" style="margin-bottom:.75rem">Lecture seule : permission de gestion des réglages requise.</div>{/if}
+      <div class="form-grid">
+        {#each Object.entries(properties) as [name]}
+          {#if typeOf(name) === "boolean"}
+            <label class="row small"><input type="checkbox" checked={!!draft[name]} onchange={(e) => setDraft(name, (e.currentTarget as HTMLInputElement).checked)} /> {name}</label>
+          {:else if secretFields[name]}
+            <div class="field"><label for={`setting-${name}`}>{name} (secret en écriture seule)</label><input id={`setting-${name}`} class="input" type="password" placeholder="Laisser vide pour ne pas modifier" oninput={(e) => setDraft(name, (e.currentTarget as HTMLInputElement).value)} /></div>
+          {:else}
+            <div class="field">
+              <label for={`setting-${name}`}>{name}</label>
+              {#if typeOf(name) === "integer"}
+                <input id={`setting-${name}`} class="input" type="number" value={draft[name] ?? ""} oninput={(e) => setDraft(name, Number((e.currentTarget as HTMLInputElement).value))} />
+              {:else}
+                <input id={`setting-${name}`} class="input mono" value={draft[name] ?? ""} oninput={(e) => setDraft(name, (e.currentTarget as HTMLInputElement).value)} />
+              {/if}
+              {#if properties[name]?.description}<p class="small muted">{properties[name].description}</p>{/if}
+            </div>
+          {/if}
+        {/each}
+      </div>
+      <details style="margin-top:1rem">
+        <summary class="small muted">JSON avancé</summary>
+        <div class="form-grid" style="margin-top:.75rem">
+          <textarea class="input mono" style="min-height:180px" bind:value={advancedJson} spellcheck="false" aria-label="JSON avancé"></textarea>
+          {#if advancedError}<div class="alert alert-error" role="alert">{advancedError}</div>{/if}
+          <div><button class="btn btn-sm" type="button" onclick={applyAdvanced}>Utiliser ce JSON</button></div>
+        </div>
+      </details>
+    {/if}
+  </section>
+</div>

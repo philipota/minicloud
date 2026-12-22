@@ -1,7 +1,0 @@
-[Unit]
-Description=arp-homelab backup (restic + pg_dumpall)
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/env bash @REPO_DIR@/scripts/backup.sh
-TimeoutStartSec=3600

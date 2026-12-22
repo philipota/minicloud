@@ -1,0 +1,91 @@
+name: minicloud-release
+
+on:
+  push:
+    tags:
+      - 'minicloud-v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to package (without tag prefix, e.g. 0.1.0)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.27.5"
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            provider-opentofu/go.sum
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: portal/package-lock.json
+
+      - name: Build and check portal
+        working-directory: portal
+        run: |
+          npm ci
+          npm run check
+          npm run build
+
+      - name: Test MiniCloud control plane
+        run: |
+          go test ./...
+          go vet ./...
+
+      - name: Test OpenTofu provider
+        working-directory: provider-opentofu
+        run: |
+          go test ./...
+          go vet ./...
+
+      - name: Build release CLI
+        run: go build -o /tmp/minicloud ./cmd/minicloud
+
+      - name: Determine version
+        id: version
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "value=${GITHUB_REF_NAME#minicloud-v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=${INPUT_VERSION}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package MiniCloud releases (amd64 + arm64)
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          /tmp/minicloud release build --version "${VERSION}" --output dist --source-dir . --os linux --arch amd64
+          /tmp/minicloud release build --version "${VERSION}" --output dist --source-dir . --os linux --arch arm64
+          cat dist/minicloud-SHA256SUMS
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            gh release upload "${tag}" dist/minicloud-*.tar.gz dist/minicloud-SHA256SUMS --clobber
+          else
+            gh release create "${tag}" \
+              dist/minicloud-*.tar.gz \
+              dist/minicloud-SHA256SUMS \
+              --title "MiniCloud ${GITHUB_REF_NAME#minicloud-v}" \
+              --generate-notes
+          fi

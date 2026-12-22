@@ -1,0 +1,61 @@
+package runtime
+
+import "context"
+
+type Port struct {
+	Name          string `json:"name"`
+	ContainerPort int    `json:"containerPort"`
+	HostPort      int    `json:"hostPort,omitempty"`
+	Protocol      string `json:"protocol,omitempty"`
+}
+
+type Volume struct {
+	Name          string `json:"name"`
+	ContainerPath string `json:"containerPath"`
+}
+
+type FileMount struct {
+	Path    string `json:"path"`
+	Content string `json:"-"`
+	Mode    uint32 `json:"mode,omitempty"`
+	Secret  bool   `json:"secret,omitempty"`
+}
+
+type ServiceSpec struct {
+	ResourceUID   string            `json:"resourceUid"`
+	Name          string            `json:"name"`
+	Image         string            `json:"image"`
+	Command       []string          `json:"command,omitempty"`
+	Args          []string          `json:"args,omitempty"`
+	Env           map[string]string `json:"env,omitempty"`
+	SecretEnv     map[string]string `json:"-"`
+	Files         []FileMount       `json:"-"`
+	WorkingDir    string            `json:"workingDir,omitempty"`
+	User          string            `json:"user,omitempty"`
+	Ports         []Port            `json:"ports,omitempty"`
+	Volumes       []Volume          `json:"volumes,omitempty"`
+	CPUMillicores int               `json:"cpuMillicores,omitempty"`
+	MemoryMB      int               `json:"memoryMb,omitempty"`
+	HostNetwork   bool              `json:"hostNetwork,omitempty"`
+	Capabilities  []string          `json:"capabilities,omitempty"`
+}
+
+type ObservedState struct {
+	Running   bool           `json:"running"`
+	HostPorts map[string]int `json:"hostPorts,omitempty"`
+	Unit      string         `json:"unit,omitempty"`
+	Message   string         `json:"message,omitempty"`
+}
+
+type Runtime interface {
+	Ensure(ctx context.Context, spec ServiceSpec) (ObservedState, error)
+	Observe(ctx context.Context, resourceUID string) (ObservedState, error)
+	Delete(ctx context.Context, resourceUID string) error
+	Logs(ctx context.Context, resourceUID string, lines int) ([]string, error)
+}
+
+// BackupManager is an optional runtime capability for resource data backups.
+type BackupManager interface {
+	Backup(ctx context.Context, resourceUID string) (string, error)
+	Restore(ctx context.Context, resourceUID string) error
+}

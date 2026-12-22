@@ -1,0 +1,12 @@
+# Artefacts générés / dépendances exclus du graphe de code
+portal/node_modules/
+portal/.svelte-kit/
+portal/build/
+docs/screenshots/
+graphify-out/cache/
+dist/
+*.db
+*.db-wal
+*.db-shm
+*.key
+examples/homelab/terraform.tfvars
