@@ -52,6 +52,8 @@
   let sectionDoc = $state<any>(null);
   let sectionText = $state("{}");
   let servicePrincipals = $state<any[]>([]);
+  let localUsers = $state<any[]>([]);
+  let newLocalUser = $state({ name: "", email: "", password: "" });
   let principalGroups = $state<any[]>([]);
   let newGroupName = $state("");
   let newRoleName = $state("");
@@ -238,6 +240,7 @@
       settings = (await api("/api/v1/settings")).sections || {};
       roles = (await api("/api/v1/roles")).items || [];
       servicePrincipals = (await api(`/api/v1/tenants/${tenant.name}/servicePrincipals`)).items || [];
+      localUsers = (await api(`/api/v1/tenants/${tenant.name}/directory/users`)).items || [];
       principalGroups = (await api(`/api/v1/tenants/${tenant.name}/groups`)).items || [];
       assignments = (await api(`/api/v1/tenants/${tenant.name}/roleAssignments`)).items || [];
       if (!project && projects.length) project = projects[0].name;
@@ -792,6 +795,30 @@
       sectionText = JSON.stringify(sectionDoc.value, null, 2); notice = `Section ${section} enregistrée (v${sectionDoc.version})`;
     } catch (e: any) { error = e.message; } finally { busy = false; }
   }
+  async function createLocalUser() {
+    if (!newLocalUser.name.trim() || !newLocalUser.email.trim() || !newLocalUser.password) return;
+    busy = true; error = ""; notice = "";
+    try {
+      const { password } = newLocalUser;
+      await api(`/api/v1/tenants/${tenant.name}/directory/users`, { method: "POST", body: JSON.stringify({
+        name: newLocalUser.name.trim(), email: newLocalUser.email.trim(), password,
+      }) });
+      newLocalUser = { name: "", email: "", password: "" };
+      localUsers = (await api(`/api/v1/tenants/${tenant.name}/directory/users`)).items || [];
+      notice = "Utilisateur local MiniCloud Identity créé";
+    } catch (e: any) { error = e.message; } finally { busy = false; }
+  }
+
+  async function resetLocalUserPassword(user: any) {
+    const password = prompt(`Nouveau mot de passe pour ${user.email || user.name} (8 caractères minimum)`);
+    if (!password) return;
+    busy = true; error = ""; notice = "";
+    try {
+      await api(`/api/v1/tenants/${tenant.name}/directory/users/${user.uid}/password`, { method: "POST", body: JSON.stringify({ password }) });
+      notice = `Mot de passe mis à jour pour ${user.email || user.name}`;
+    } catch (e: any) { error = e.message; } finally { busy = false; }
+  }
+
   async function createSP() {
     if (!newSP.trim()) return; busy = true; error = ""; createdSecret = null;
     try { createdSecret = await api(`/api/v1/tenants/${tenant.name}/servicePrincipals`, { method: "POST", body: JSON.stringify({ name: newSP.trim() }) }); newSP = ""; servicePrincipals = (await api(`/api/v1/tenants/${tenant.name}/servicePrincipals`)).items || []; }
@@ -844,7 +871,7 @@
 
   onMount(() => {
     bearer = sessionStorage.getItem("minicloud_token") || "";
-    if (new URLSearchParams(window.location.search).get("auth") === "unconfigured") loginNote = "OIDC n'est pas encore configuré via l'API/les réglages. Utilisez un service principal ou Configurez la section identity.";
+    if (new URLSearchParams(window.location.search).get("auth") === "unconfigured") loginNote = "Aucun tenant n'est encore initialisé. Utilisez le bootstrap ou configurez un fournisseur d'identité.";
     const onPop = () => {
       if (!me) return;
       void applyLocation().catch((e: any) => { error = e.message || String(e); });
@@ -866,11 +893,11 @@
       <div>
         <p class="eyebrow">Control plane</p>
         <h1>Connexion administrateur</h1>
-        <p class="muted small">Connectez-vous avec un service principal <span class="mono">owner</span> issu du bootstrap ou créé par l'API.</p>
+        <p class="muted small">Connectez-vous avec votre compte local <strong>MiniCloud Identity</strong>, un fournisseur OIDC fédéré ou un service principal.</p>
       </div>
       {#if loginNote}<div class="alert">{loginNote}</div>{/if}
       {#if loginError}<div class="alert alert-error">{loginError}</div>{/if}
-      <a class="btn btn-primary" href="/auth/login">Se connecter avec OIDC</a>
+      <a class="btn btn-primary" href="/auth/login" data-sveltekit-reload>Se connecter avec MiniCloud Identity</a>
       <div class="muted small" style="text-align:center">— ou service principal —</div>
       <div class="field"><label for="cid">Client ID</label><input id="cid" class="input mono" bind:value={clientId} placeholder="0193f4c2-..." autocomplete="username" /></div>
       <div class="field"><label for="csec">Client secret</label><input id="csec" class="input mono" type="password" bind:value={clientSecret} autocomplete="current-password" /></div>
@@ -1546,6 +1573,34 @@
       {/if}
 
       {#if view === "identity"}
+        <section class="panel panel-pad" style="margin-bottom:1rem">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow">Service commun MiniCloud · hors souscription</p>
+              <h2>MiniCloud Identity · utilisateurs locaux</h2>
+              <p class="muted small" style="margin:0">Point d'entrée central de connexion pour le portail et les applications. Découverte OIDC : <code class="mono">/identity/{tenant?.name || "{tenant}"}/v1/.well-known/openid-configuration</code></p>
+            </div>
+            <span class="tag ok">Connexion centralisée</span>
+          </div>
+          <div class="row" style="margin-bottom:.75rem">
+            <input class="input" style="max-width:200px" placeholder="Nom complet" bind:value={newLocalUser.name} />
+            <input class="input" style="max-width:240px" placeholder="alice@exemple.test" type="email" bind:value={newLocalUser.email} />
+            <input class="input" style="max-width:220px" placeholder="Mot de passe (8+ caractères)" type="password" bind:value={newLocalUser.password} autocomplete="new-password" />
+            <button class="btn btn-primary btn-sm" onclick={createLocalUser} disabled={busy || !newLocalUser.name.trim() || !newLocalUser.email.trim() || newLocalUser.password.length < 8}>Créer un utilisateur local</button>
+          </div>
+          {#if !localUsers.length}<div class="empty">Aucun utilisateur local. Les utilisateurs OIDC fédérés apparaissent après leur première connexion.</div>{:else}
+            <div class="table-wrap"><table class="table"><thead><tr><th>Utilisateur</th><th>Groupes</th><th>Mot de passe local</th><th></th></tr></thead><tbody>
+              {#each localUsers as user}
+                <tr>
+                  <td><strong>{user.name}</strong><div class="small muted">{user.email}</div><div class="mono small muted">{user.uid}</div></td>
+                  <td>{(user.groups || []).join(", ") || "—"}</td>
+                  <td>{#if user.hasPassword}<span class="tag ok">Configuré</span>{:else}<span class="tag">Fédéré / sans mot de passe local</span>{/if}</td>
+                  <td style="text-align:right"><button class="btn btn-sm" onclick={() => resetLocalUserPassword(user)}>Mot de passe</button></td>
+                </tr>
+              {/each}
+            </tbody></table></div>
+          {/if}
+        </section>
         <div class="grid cols-2">
           <section class="panel panel-pad">
             <h2>Groupes</h2>

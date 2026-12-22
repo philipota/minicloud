@@ -251,7 +251,7 @@ class TestPortal(unittest.TestCase):
         layout = (REPO / "portal/web/src/routes/+layout.svelte").read_text()
         self.assertIn('href="/api/docs"', layout)
         identity_page = (REPO / "portal/web/src/routes/identity/+page.svelte").read_text()
-        for needle in ("/api/v1/identity", "/api/v1/directory/users", "/api/v1/directory/groups", "Équivalent Entra ID", "Équivalent AD group", "Passkeys &amp; MFA"):
+        for needle in ("/api/v1/identity", "/api/v1/directory/users", "/api/v1/directory/groups", "Identité centralisée", "Équivalent AD group", "Passkeys &amp; MFA"):
             self.assertIn(needle, identity_page, needle)
         swagger_dir = REPO / "portal/web/static/swagger-ui"
         for asset in ("swagger-ui-bundle.js", "swagger-ui.css", "swagger-portal.css", "LICENSE", "VERSION"):

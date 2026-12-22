@@ -1,0 +1,192 @@
+package auth
+
+import (
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"math/big"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+type IdentityProvider struct {
+	key   *rsa.PrivateKey
+	kid   string
+	mu    sync.Mutex
+	codes map[string]authorizationCode
+}
+
+type authorizationCode struct {
+	TenantUID     string
+	TenantName    string
+	ClientID      string
+	RedirectURI   string
+	CodeChallenge string
+	Principal     Principal
+	Nonce         string
+	Scope         string
+	Confidential  bool
+	Expires       time.Time
+}
+
+func LoadOrCreateSigningKey(path string) (*rsa.PrivateKey, error) {
+	if raw, err := os.ReadFile(path); err == nil {
+		block, _ := pem.Decode(raw)
+		if block == nil {
+			return nil, errors.New("clé de signature invalide")
+		}
+		if key, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
+			return key, nil
+		}
+		if keyAny, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
+			if key, ok := keyAny.(*rsa.PrivateKey); ok {
+				return key, nil
+			}
+		}
+		return nil, errors.New("clé de signature RSA invalide")
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	raw := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		return nil, err
+	}
+	return key, nil
+}
+
+func keyIDFor(key *rsa.PublicKey) string {
+	sum := sha256.Sum256(key.N.Bytes())
+	return base64.RawURLEncoding.EncodeToString(sum[:8])
+}
+
+func NewIdentityProvider(key *rsa.PrivateKey) *IdentityProvider {
+	return &IdentityProvider{key: key, kid: keyIDFor(&key.PublicKey), codes: map[string]authorizationCode{}}
+}
+
+func NewRandomToken(n int) (string, error) { return randomB64(n) }
+func PKCEChallenge(verifier string) string { return pkce(verifier) }
+
+func (p *IdentityProvider) IssueCode(tenantUID, tenantName, clientID, redirectURI, codeChallenge string, principal Principal, nonce, scope string, confidential bool, ttl time.Duration) (string, error) {
+	raw, err := randomB64(32)
+	if err != nil {
+		return "", err
+	}
+	if ttl <= 0 {
+		ttl = 5 * time.Minute
+	}
+	now := time.Now().UTC()
+	p.mu.Lock()
+	for k, c := range p.codes {
+		if now.After(c.Expires) {
+			delete(p.codes, k)
+		}
+	}
+	p.codes[raw] = authorizationCode{
+		TenantUID: tenantUID, TenantName: tenantName, ClientID: clientID, RedirectURI: redirectURI,
+		CodeChallenge: codeChallenge, Principal: principal, Nonce: nonce, Scope: scope,
+		Confidential: confidential, Expires: now.Add(ttl),
+	}
+	p.mu.Unlock()
+	return raw, nil
+}
+
+func (p *IdentityProvider) ConsumeCode(code, tenantUID, clientID, redirectURI, verifier string) (authorizationCode, error) {
+	p.mu.Lock()
+	item, ok := p.codes[code]
+	if ok {
+		delete(p.codes, code)
+	}
+	p.mu.Unlock()
+	if !ok || time.Now().UTC().After(item.Expires) {
+		return authorizationCode{}, errors.New("code d'autorisation invalide ou expiré")
+	}
+	if item.TenantUID != tenantUID || item.ClientID != clientID || item.RedirectURI != redirectURI {
+		return authorizationCode{}, errors.New("code d'autorisation ne correspond pas au client")
+	}
+	if item.CodeChallenge != "" {
+		if verifier == "" || pkce(verifier) != item.CodeChallenge {
+			return authorizationCode{}, errors.New("code_verifier PKCE invalide")
+		}
+	} else if !item.Confidential {
+		return authorizationCode{}, errors.New("PKCE requis pour un client public")
+	}
+	return item, nil
+}
+
+func (p *IdentityProvider) SignIDToken(issuer, clientID string, principal Principal, nonce string, ttl time.Duration) (string, error) {
+	if ttl <= 0 {
+		ttl = time.Hour
+	}
+	now := time.Now().UTC()
+	sub := principal.Subject
+	if sub == "" {
+		sub = principal.UID
+	}
+	claims := map[string]any{
+		"iss": issuer, "sub": sub, "aud": clientID, "iat": now.Unix(), "exp": now.Add(ttl).Unix(),
+		"tid": principal.TenantUID, "uid": principal.UID, "name": principal.Name,
+		"preferred_username": principal.Name, "email": principal.Email, "groups": principal.Groups,
+	}
+	if nonce != "" {
+		claims["nonce"] = nonce
+	}
+	headerRaw, _ := json.Marshal(map[string]any{"alg": "RS256", "typ": "JWT", "kid": p.kid})
+	payloadRaw, _ := json.Marshal(claims)
+	enc := base64.RawURLEncoding.EncodeToString
+	signing := enc(headerRaw) + "." + enc(payloadRaw)
+	sum := sha256.Sum256([]byte(signing))
+	sig, err := rsa.SignPKCS1v15(rand.Reader, p.key, crypto.SHA256, sum[:])
+	if err != nil {
+		return "", err
+	}
+	return signing + "." + enc(sig), nil
+}
+
+func (p *IdentityProvider) JWKS() map[string]any {
+	pub := &p.key.PublicKey
+	e := big.NewInt(int64(pub.E)).Bytes()
+	enc := base64.RawURLEncoding.EncodeToString
+	return map[string]any{"keys": []map[string]any{{
+		"kty": "RSA", "kid": p.kid, "use": "sig", "alg": "RS256",
+		"n": enc(pub.N.Bytes()), "e": enc(e),
+	}}}
+}
+
+func (p *IdentityProvider) KeyID() string { return p.kid }
+
+func splitScope(scope string) []string {
+	out := []string{}
+	for _, s := range strings.Fields(scope) {
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func ScopeAllowed(scope string) bool {
+	for _, s := range splitScope(scope) {
+		switch s {
+		case "openid", "profile", "email", "groups":
+		default:
+			return false
+		}
+	}
+	return true
+}

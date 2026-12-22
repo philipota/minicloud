@@ -237,7 +237,7 @@ html, body { max-width: 100%; }
   .arch-kv { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* AWS/Azure-style cloud representation mode */
+/* Cloud topology representation mode */
 .arch-mode-bar { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; padding: .65rem 1rem; border-bottom: 1px solid var(--line); background: #0c1a31; }
 .arch-mode-switch { display: inline-flex; gap: .25rem; padding: .2rem; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
 .arch-mode-switch button { border: 0; background: transparent; color: var(--muted); padding: .42rem .7rem; border-radius: 7px; cursor: pointer; font-size: .8rem; font-weight: 600; }

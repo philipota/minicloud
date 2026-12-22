@@ -298,7 +298,7 @@ func (s *Server) registerHumaOperations(api huma.API) {
 		OperationID: "getIdentity",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/identity",
-		Summary:     "Fournisseur d'identité et identité courante (équivalent Entra ID)",
+		Summary:     "Fournisseur d'identité et identité courante",
 		Description: "Expose les métadonnées du fournisseur d'identité Authelia (OIDC PKCE, MFA, passkeys), l'utilisateur courant, son rôle, ses groupes et l'état de l'annuaire LLDAP.",
 		Tags:        []string{"Identité"},
 		Security:    readSecurity,

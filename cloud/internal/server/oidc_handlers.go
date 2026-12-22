@@ -68,11 +68,7 @@ func (s *Server) oidcFromSettings(r *http.Request) (*auth.OIDCManager, error) {
 func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	mgr, err := s.oidcFromSettings(r)
 	if err != nil {
-		if errors.Is(err, settings.ErrUnknownSection) {
-			http.Redirect(w, r, "/?auth=unconfigured", http.StatusFound)
-			return
-		}
-		http.Redirect(w, r, "/?auth=unconfigured", http.StatusFound)
+		s.startBuiltinPortalFlow(w, r)
 		return
 	}
 	authURL, state, err := mgr.Start()
@@ -97,40 +93,46 @@ func (s *Server) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "réponse OIDC invalide", http.StatusBadRequest)
 		return
 	}
-	mgr, err := s.oidcFromSettings(r)
-	if err != nil {
-		http.Error(w, "OIDC indisponible", http.StatusBadGateway)
-		return
-	}
-	ident, err := mgr.Exchange(r.Context(), state, code)
-	if err != nil {
-		http.Error(w, "authentification échouée", http.StatusUnauthorized)
-		return
-	}
 	ctx := r.Context()
-	p, err := s.deps.Store.FindUserBySubject(ctx, ident.Subject)
-	if errors.Is(err, store.ErrNotFound) {
-		tenants, terr := s.deps.Store.ListTenants(ctx)
-		if terr != nil || len(tenants) == 0 {
-			http.Error(w, "aucun tenant configuré", http.StatusServiceUnavailable)
+	var principal auth.Principal
+	if p, err := s.consumeBuiltinPortalFlow(r, state, code); err == nil {
+		principal = p
+		s.record(r, principal, principal.TenantUID, "", "auth.login", principal.UID, "user", "Succeeded", map[string]any{"provider": "minicloud-identity"})
+	} else {
+		mgr, err := s.oidcFromSettings(r)
+		if err != nil {
+			http.Error(w, "OIDC indisponible", http.StatusBadGateway)
 			return
 		}
-		p, err = s.deps.Store.UpsertUserBySubject(ctx, tenants[0].UID, ident.Subject, ident.Email, ident.Name, ident.Groups)
-	} else if err == nil {
-		p, err = s.deps.Store.UpsertUserBySubject(ctx, p.TenantUID, ident.Subject, ident.Email, ident.Name, ident.Groups)
+		ident, err := mgr.Exchange(r.Context(), state, code)
+		if err != nil {
+			http.Error(w, "authentification échouée", http.StatusUnauthorized)
+			return
+		}
+		p, err := s.deps.Store.FindUserBySubject(ctx, ident.Subject)
+		if errors.Is(err, store.ErrNotFound) {
+			tenants, terr := s.deps.Store.ListTenants(ctx)
+			if terr != nil || len(tenants) == 0 {
+				http.Error(w, "aucun tenant configuré", http.StatusServiceUnavailable)
+				return
+			}
+			p, err = s.deps.Store.UpsertUserBySubject(ctx, tenants[0].UID, ident.Subject, ident.Email, ident.Name, ident.Groups)
+		} else if err == nil {
+			p, err = s.deps.Store.UpsertUserBySubject(ctx, p.TenantUID, ident.Subject, ident.Email, ident.Name, ident.Groups)
+		}
+		if err != nil {
+			http.Error(w, "provisionnement utilisateur impossible", http.StatusInternalServerError)
+			return
+		}
+		principal = auth.Principal{UID: p.UID, TenantUID: p.TenantUID, Kind: p.Kind, Subject: p.Subject, Email: p.Email, Name: p.Name, Groups: p.Groups}
 	}
-	if err != nil {
-		http.Error(w, "provisionnement utilisateur impossible", http.StatusInternalServerError)
-		return
-	}
-	principal := auth.Principal{UID: p.UID, TenantUID: p.TenantUID, Kind: p.Kind, Subject: p.Subject, Email: p.Email, Name: p.Name, Groups: p.Groups}
 	raw, sess, err := s.webSessions.Create(principal)
 	if err != nil {
 		http.Error(w, "session impossible", http.StatusInternalServerError)
 		return
 	}
 	s.setWebCookie(w, r, "minicloud_session", raw, "/", int((12 * time.Hour).Seconds()), http.SameSiteStrictMode)
-	s.record(r, principal, p.TenantUID, "", "auth.login", p.UID, "user", "Succeeded", map[string]any{"kind": p.Kind})
+	s.record(r, principal, principal.TenantUID, "", "auth.login", principal.UID, "user", "Succeeded", map[string]any{"kind": principal.Kind})
 	_ = sess
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
@@ -152,6 +154,7 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.setWebCookie(w, r, "minicloud_session", "", "/", -1, http.SameSiteStrictMode)
+	s.setWebCookie(w, r, "minicloud_identity_session", "", "/", -1, http.SameSiteLaxMode)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 

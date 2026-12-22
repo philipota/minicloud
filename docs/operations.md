@@ -242,7 +242,7 @@ client. Les domaines publics `ar-philipot.fr` utilisent Let's Encrypt.
   (`swagger-ui-dist 5.34.0` vendorisé, jeton CSRF injecté pour les essais
   admin). **API GraphQL unifiée** : `POST /api/v1/graphql`, avec les requêtes
   du portail et la mutation `unitAction` (mêmes actions start/stop/restart/
-  reload + force que REST, profondeur de requête limitée à 10). La page `/identity` expose Authelia (Entra ID) et
+  reload + force que REST, profondeur de requête limitée à 10). La page `/identity` expose Authelia (identité centralisée) et
   LLDAP (AD/groupes) en lecture seule ; l'annuaire détaillé est admin-only.
   Session HttpOnly, mutations admin + `X-CSRF-Token`, contrôle d'origine,
   validation stricte, corps limité à 64 Kio, CSP stricte (hash du script

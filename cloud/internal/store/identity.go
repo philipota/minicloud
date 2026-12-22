@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/philipota/arp-homelab/cloud/internal/domain"
@@ -483,4 +484,14 @@ func (s *Store) DeleteRoleDefinition(ctx context.Context, name string) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+func (s *Store) FindLocalUserByIdentifier(ctx context.Context, tenantUID, identifier string) (domain.Principal, error) {
+	ref := strings.TrimSpace(strings.ToLower(identifier))
+	if ref == "" {
+		return domain.Principal{}, ErrNotFound
+	}
+	return scanPrincipal(s.db.QueryRowContext(ctx,
+		`SELECT `+principalCols+` FROM principals WHERE tenant_uid=? AND kind='user' AND disabled=0 AND (lower(email)=? OR lower(subject)=? OR lower(name)=?) ORDER BY created_at LIMIT 1`,
+		tenantUID, ref, ref, ref))
 }

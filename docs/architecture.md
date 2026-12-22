@@ -623,7 +623,7 @@ Règles PostgreSQL :
     `scripts/silo_init.sh` ; le mot de passe root de secours est un Podman
     secret 512 bits (`silo_root_password`).
   - API S3 : clés d'accès/secret par application créées dans la console
-    (ou compte de service), signatures AWS SigV4 ; aucun bucket anonyme par
+    (ou compte de service), signatures S3 compatibles ; aucun bucket anonyme par
     défaut.
 - **Sauvegarde** : si restic cible Silo, `scripts/backup.sh` exclut
   `$HOMELAB_DATA_DIR/silo` pour éviter une sauvegarde récursive du dépôt dans
@@ -661,7 +661,7 @@ Règles PostgreSQL :
   localement. Une **API GraphQL unifiée** complète REST sur
   `POST /api/v1/graphql` (identité, annuaire, services, santé, système,
   unités, logs, architecture et mutation `unitAction` mirrorant les actions
-  REST). La page `/identity` expose Authelia (équivalent Entra ID) et LLDAP
+  REST). La page `/identity` expose Authelia (identité centralisée) et LLDAP
   (équivalent AD/groupes) en lecture seule avec lien vers LLDAP UI pour
   l'administration. Authentification par session OIDC Authelia, CSRF et
   contrôle d'origine ; actions et logs réservés au groupe `admins`. La CSP

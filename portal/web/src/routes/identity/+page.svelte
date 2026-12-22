@@ -89,7 +89,7 @@
     <p class="eyebrow">Identité &amp; annuaire</p>
     <h1>Identité &amp; groupes</h1>
     <p class="muted">
-      Équivalents Entra ID et AD group du mini-cloud : <strong>Authelia</strong> pour l'identité, le SSO, les passkeys et le MFA,
+      Équivalents identité centralisée et groupes du mini-cloud : <strong>Authelia</strong> pour l'identité, le SSO, les passkeys et le MFA,
       <strong>LLDAP</strong> pour l'annuaire LDAP et les groupes. Exposés en lecture seule via l'API Huma standardisée.
     </p>
   </div>
@@ -115,7 +115,7 @@
       <div class="panel-header">
         <div class="flex flex-wrap items-center gap-2">
           <h2>Fournisseur d'identité</h2>
-          <span class="badge badge-accent">Équivalent Entra ID</span>
+          <span class="badge badge-accent">Identité centralisée</span>
         </div>
         <span class="meta mono">{identity.provider.name}</span>
       </div>

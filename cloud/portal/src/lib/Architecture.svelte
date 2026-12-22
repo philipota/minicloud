@@ -512,9 +512,9 @@
       <div class="arch-mode-bar">
         <div class="arch-mode-switch" role="group" aria-label="Style de représentation">
           <button class={mode === "logical" ? "active" : ""} aria-pressed={mode === "logical"} onclick={() => onModeChange("logical")}>Plan logique</button>
-          <button class={mode === "cloud" ? "active" : ""} aria-pressed={mode === "cloud"} onclick={() => onModeChange("cloud")}>Vue cloud AWS/Azure</button>
+          <button class={mode === "cloud" ? "active" : ""} aria-pressed={mode === "cloud"} onclick={() => onModeChange("cloud")}>Vue cloud</button>
         </div>
-        <span class="muted small">{mode === "cloud" ? "Représentation type AWS / Azure : région, VPC/VNet, sous-réseaux public/privé et flux." : "Vue topologique interactive : zoom, déplacement, dépendances et inspection."}</span>
+        <span class="muted small">{mode === "cloud" ? "Représentation cloud : région, VPC/VNet, sous-réseaux public/privé et flux." : "Vue topologique interactive : zoom, déplacement, dépendances et inspection."}</span>
       </div>
       <div class="arch-toolbar">
         <div class="arch-toolbar-main">

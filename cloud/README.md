@@ -39,8 +39,7 @@ et bootstrap local.
   et resource group, composants colorés par santé, dépendances explicites
   Container App → KeyVault, recherche nom/UUID/type/tag, filtre projet,
   zoom/glisser, inspecteur latéral avec sorties, tags et connexions, deep link
-  `?select=...` et accès direct à la fiche composant) ; et **Vue cloud
-  AWS/Azure** (`?view=cloud`), représentation type cloud avec flux Internet →
+  `?select=...` et accès direct à la fiche composant) ; et **Vue cloud** (`?view=cloud`), représentation type cloud avec flux Internet →
   Ingress TLS → Applications & Edge → Données & Services, cadres Région /
   VPC-VNet par projet, sous-réseaux public/privé déduits du champ `exposure`
   des ressources (fallback par type), icônes de services, cartes cliquables et
@@ -72,7 +71,7 @@ et bootstrap local.
   `tenantId`), sans secret utilisateur ; jetons courts via
   `POST /api/v1/identity/token` (`resourceUid` + clé de bootstrap locale émise
   une seule fois), assignable aux rôles RBAC, supprimée avec la ressource.
-- **Tenant & Souscription** : hiérarchie Azure-like
+- **Tenant & Souscription** : hiérarchie multi-niveau
   `Tenant → Souscription → Projet → Resource group → Ressource`. Une
   souscription `default` est créée automatiquement (et backfillée pour les
   installations existantes) afin de rester compatible avec les routes
@@ -83,13 +82,27 @@ et bootstrap local.
   `/resources` et `/architecture` acceptent `?subscription=` ; le portail
   propose un sélecteur Tenant › Souscription, une page **Projets & groupes**
   avec gestion des souscriptions et une vue d'ensemble scopée.
+- **MiniCloud Identity (point d'entrée central)** : fournisseur OIDC intégré par
+  tenant, avec découverte `GET /identity/{tenant}/v1/.well-known/openid-configuration`,
+  `GET /identity/{tenant}/v1/jwks`, `GET/POST /identity/{tenant}/v1/authorize`
+  (page de connexion MiniCloud Identity, SSO par session), `POST /identity/{tenant}/v1/token`
+  (`authorization_code` + PKCE et `client_credentials` pour les service
+  principals), `GET/POST /identity/{tenant}/v1/userinfo` et
+  `GET /identity/{tenant}/v1/logout`. Les jetons d'identité sont signés RS256
+  avec une clé persistée en `0600` dans le répertoire d'état. Les utilisateurs
+  locaux se gèrent via `GET/POST /api/v1/tenants/{tenant}/directory/users` et
+  `POST .../directory/users/{uid}/password` ; le portail utilise ce service
+  d'identité par défaut (`/auth/login`) et conserve la fédération OIDC externe
+  lorsqu'elle est configurée dans `settings/identity`.
 - **Plateforme commune vs souscription** : `GET /api/v1/platform/services`
   expose les services communs purement MiniCloud, partagés et hors
   souscription (Control Plane, Identity OIDC/RBAC, Ingress TLS partagé,
   KeyVault/DNS/Notify partagés). `GET /api/v1/services` et le Marketplace
   exposent uniquement les services de la souscription (`scope: subscription`).
   Le portail ajoute la page **Services MiniCloud** qui sépare explicitement les
-  deux périmètres.
+  deux périmètres. Le vocabulaire produit reste neutre : aucun nom de
+  fournisseur cloud commercial n'est utilisé dans l'interface, l'API ou la
+  documentation MiniCloud.
 - **Contrats de service MiniCloud** : le catalogue public expose des services
   versionnés (`service`, `serviceVersion`, `description`, `capabilities`) et
   masque les backends internes/images (`Backend`, `BackendVersion`, `Hidden`
@@ -143,9 +156,10 @@ et bootstrap local.
   HTTP-01/TLS-ALPN-01, ajout dynamique des hostnames publics via `ManageAsync`).
 - **Captures/E2E visuels** : captures du portail dans `docs/screenshots/minicloud-*.png`
   (login, vue d'ensemble, explorateur, recherche UUID, type de composant, détail
-  composant, secrets, architecture logique, architecture cloud AWS/Azure,
+  composant, secrets, architecture logique, architecture cloud,
   sélections, notify natif, plateforme commune, souscriptions, projets,
-  marketplace générique, réglages, identité, activité, mobile) ;
+  marketplace générique, réglages, identité et connexion MiniCloud Identity
+  (`minicloud-identity-login.png`), activité, mobile) ;
   parcours Playwright vérifié sans erreur console ni débordement, y compris
   deep links (`?select`, `?view=cloud`) et navigation arrière.
 - **Tests d'acceptance OpenTofu** : `cloud/provider-opentofu/acceptance_test.go`

@@ -39,7 +39,7 @@ Portail mini-cloud en **Go** + **SvelteKit / TypeScript / Tailwind CSS** :
 - **Architecture `/architecture`** : schéma SVG interactif (zoom/déplacement,
   sélection, inspecteur) et vue Archify multi-niveaux embarquée (Contexte,
   Blocs logiques, Déploiement détaillé, Flux SSO & passkeys).
-- **Identité & groupes `/identity`** : expose l'équivalent Entra ID
+- **Identité & groupes `/identity`** : expose le service d'identité central MiniCloud
   (Authelia : OIDC PKCE, passkeys, MFA, rôle, groupes) et l'équivalent AD
   group (annuaire LLDAP : groupes, membres, utilisateurs) en lecture seule.
   Les endpoints REST `/api/v1/identity`, `/api/v1/directory/users` et

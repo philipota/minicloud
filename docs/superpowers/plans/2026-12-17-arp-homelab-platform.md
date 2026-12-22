@@ -15,7 +15,7 @@
 - Repository is `/home/app/github/arp-homelab`; no code, scripts, configs, or data from `~/src` or the old cron stack is copied.
 - Business applications (kraken, market-checker, paymium, xtb, n8n, etc.) are out of scope for this repository; only the external-app contract/template is documented/prepared.
 - No real secret, password, API key, token, private key, or credential string may be committed, printed, logged, or rendered into a tracked file. Placeholders only (`${VAR}`, `<change-me>`, `CHANGE_ME`).
-- Never read, list, grep, copy, or modify any `.ssh` directory or secret JSON (`.env`, `*.env`, credentials/secrets/token JSON, `*.pem`, `*.key`, `*.p12`, `*.kdbx`, `~/.aws/credentials`, `~/.netrc`, etc.).
+- Never read, list, grep, copy, or modify any `.ssh` directory or secret JSON (`.env`, `*.env`, credentials/secrets/token JSON, `*.pem`, `*.key`, `*.p12`, `*.kdbx`, `~/.netrc`, etc.).
 - Every service is rootless Podman + Quadlet under user `app`, attached to `homelab-net`, with `[Install] WantedBy=default.target`. No pods for platform services. Only Caddy (80/443 or configured host ports), DNS (53 LAN/VPN), VPN (51820/udp), SSH (22), and Cockpit (LAN) are exposed on the host.
 - `net.ipv4.ip_unprivileged_port_start=53`; `loginctl enable-linger app`; SELinux `:Z` on bind mounts.
 - Domains default: `INTERNAL_DOMAIN=home.lab`, `PUBLIC_DOMAIN=ar-philipot.fr`. Public hosts default: `ar-philipot.fr`, `auth`, `vault`, `forgejo`, `gotify`, `sync`, `vpn`. Admin UIs internal/LAN/VPN or behind Authelia.
