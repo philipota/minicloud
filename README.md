@@ -1,56 +1,67 @@
-# minicloud
+# MiniCloud
 
-Ce dépôt contient trois ensembles clairement séparés :
+MiniCloud est un control plane homelab générique écrit en **Go** : tenants,
+projets, resource groups, ressources génériques, opérations asynchrones, RBAC
+hiérarchique, secrets chiffrés, réglages versionnés, audit, API REST/OpenAPI,
+portail web embarqué, DNS/ingress TLS/ACME et cycle de vie
+`install`/`update`/`rollback`.
 
-1. **MiniCloud** (`cloud/`, `docs/minicloud/`) : produit Go générique de
-   control plane homelab (API, portail embarqué, CLI `minicloud`, provider
-   OpenTofu, ingress/DNS/TLS/ACME, identité, secrets, releases et cycle de vie
-   install/update/rollback).
-2. **Homelab** (`homelab/`) : projet OpenTofu spécifique au homelab, séparé du
-   produit et servant d'exemple officiel d'utilisation de MiniCloud.
-3. **Legacy** (racine historique : `portal/`, `scripts/`, `config/`,
-   `quadlet/`, `host/`, `apps/`, `install*.sh`, workflows `v*`) : ancienne
-   plateforme Podman/Quadlet conservée pour l'historique, non utilisée par
-   MiniCloud/homelab et documentée uniquement comme legacy.
+Le dépôt contient :
 
-## MiniCloud
+- **MiniCloud** (`cmd/`, `internal/`, `portal/`, `provider-opentofu/`, `sdk/`) :
+  le produit, son CLI `minicloud`, son serveur `cloudd`, son portail SvelteKit
+  embarqué et le provider OpenTofu `minicloud/minicloud` ;
+- **`examples/homelab/`** : un exemple d'utilisation OpenTofu (déploiement d'un
+  tenant homelab dans MiniCloud), à adapter pour votre propre usage ;
+- **`docs/`** : documentation produit et guides.
 
-Documentation complète :
+## Documentation
 
-- [Index MiniCloud](docs/minicloud/README.md)
-- [Guide d'administration](docs/minicloud/administration.md) : installation,
-  releases, update/rollback, DNS/ingress/ACME, identité/RBAC, KeyVault,
+- [Index de la documentation](docs/README.md)
+- [Administration](docs/administration.md) : installation, releases,
+  update/rollback, systemd, DNS/ingress/ACME, identité/RBAC, secrets,
   sauvegardes, diagnostic
-- [Guide d'utilisation](docs/minicloud/usage.md) : CLI, portail, API, provider
-  OpenTofu
-- [Implémentation du homelab](docs/minicloud/homelab.md)
+- [Utilisation](docs/usage.md) : CLI, portail, API, provider OpenTofu, secrets
+- [Exemple homelab](docs/examples/homelab.md) : guide pas-à-pas d'utilisation du
+  projet [`examples/homelab/`](examples/homelab/README.md)
+- [Architecture technique](docs/architecture.md)
 
-Démarrage rapide :
+## Démarrage rapide
+
+Prérequis : Go 1.27+ pour compiler depuis les sources, Node 22 uniquement pour
+construire les assets du portail (aucun runtime Node en production), Linux avec
+systemd et Podman (sans dépendance Quadlet ; Podman secrets) pour le service
+géré et les conteneurs (les flags `--no-systemd --no-start` permettent une
+installation locale sans root).
 
 ```bash
-# Depuis la racine du dépôt : portail embarqué + tests + release Go
-(cd cloud/portal && npm ci && npm run check && npm run build)
-(cd cloud && go test ./... && go vet ./...)
-(cd cloud/provider-opentofu && go test ./... && go vet ./...)
-go build -C cloud -o /tmp/minicloud ./cmd/minicloud
-/tmp/minicloud release build --version 0.1.0 --output dist --source-dir cloud
+# Portail embarqué + CLI
+(cd portal && npm ci && npm run check && npm run build)
+go build -o /tmp/minicloud ./cmd/minicloud
 
-# Installation système (root/systemd) ou locale
+# Release versionnée (archive + checksums)
+/tmp/minicloud release build --version 0.1.0 --output dist --source-dir .
+
+# Installation système dans /opt/minicloud avec état /var/lib/minicloud
 sudo /tmp/minicloud system install \
   --archive dist/minicloud-0.1.0-linux-amd64.tar.gz \
   --state-dir /var/lib/minicloud --listen 127.0.0.1:8443 \
   --public-url https://cloud.example.test
-
-# Le CLI installé vit sous /opt/minicloud/current/bin/minicloud
 sudo /opt/minicloud/current/bin/minicloud system status
-/opt/minicloud/current/bin/minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
+
+# Provider OpenTofu dans un miroir local
+/opt/minicloud/current/bin/minicloud system provider install \
+  --tfrc ~/.config/opentofu/minicloud.tfrc
+export TF_CLI_CONFIG_FILE=~/.config/opentofu/minicloud.tfrc
 ```
 
 Ajoutez `/opt/minicloud/current/bin` au `PATH` si vous préférez appeler
 `minicloud` directement (`sudo` n'hérite généralement pas de votre `PATH`).
 
 Le premier démarrage affiche un `setupToken` à échanger une seule fois via
-`POST /api/v1/setup` ; voir [Administration](docs/minicloud/administration.md#premier-démarrage).
+`POST /api/v1/setup` pour créer le tenant, l'administrateur et le service
+principal `owner` ; voir
+[Administration](docs/administration.md#premier-démarrage).
 
 ### Releases
 
@@ -58,90 +69,62 @@ Le premier démarrage affiche un `setupToken` à échanger une seule fois via
   `.github/workflows/minicloud-release.yml`).
 - Assets : `minicloud-<version>-linux-<arch>.tar.gz` et
   `minicloud-SHA256SUMS`.
-- Les tags `v*` restent réservés aux releases de l'ancienne plateforme legacy.
+- Installation/mise à jour/rollback : `minicloud system install|update|rollback|status`.
 
 ### Portail et captures
 
 Le portail SvelteKit est compilé au build et embarqué dans `cloudd` (aucun
 runtime Node en production). Captures réelles du portail et du CLI :
-`docs/screenshots/minicloud-*.png`.
+[`docs/screenshots/minicloud-*.png`](docs/screenshots/).
 
 ### Principes techniques
 
-- Go pur pour le backend, le CLI, l'installateur/metteur à jour, le packaging,
-  le provider OpenTofu et le client GitHub Releases.
-- Exceptions actées : portail SvelteKit embarqué au build et HCL OpenTofu pour
-  le homelab.
-- `minicloud system install|update|rollback|status|provider install` :
-  archives vérifiées SHA-256, `releases/<version>`, liens `current`/`previous`,
-  `install.json` `0600`, unité systemd root, snapshot cohérent avant update,
-  healthcheck `/healthz`, rollback automatique en cas d'échec.
-- `cloudd` lit `bootstrap.json` (`listenAddr`, DNS, ingress, ACME/TLS,
-  `publicIP`), démarre le DNS autoritaire et l'ingress dynamique, et résout les
-  `spec.host` publics.
+- **Go pur** : backend, CLI, installateur/metteur à jour, provider, packaging
+  d'archive et client GitHub Releases ; exceptions : portail SvelteKit embarqué
+  au build et HCL OpenTofu pour l'exemple.
+- **Runtime conteneur Podman** : unités systemd générées par MiniCloud avec
+  `podman run` en avant-plan et Podman secrets natifs ; plateformes d'exécution
+  `local-systemd-podman` (implémentée) et `k3s` (prévue).
+- **Bases du control plane** : SQLite local multi-processus, MariaDB/PostgreSQL
+  managés locaux ou bases externes MariaDB/PostgreSQL/TiDB, via l'ORM typé Ent.
 - **Coffre natif** : secret sets utilisateur chiffrés AES-256-GCM avec clé
   HKDF-SHA3-256, AAD contextuelle, rotation de clé, historique, audit sans
-  valeurs et RBAC dédié (`vault/read|write|reveal`), accessible via `/vault`,
-  l'API et `minicloud vault`.
+  valeurs et RBAC dédié (`/vault`, API `minicloud vault`).
 - `cloudctl` reste un shim de compatibilité pour
   `bootstrap`/`backup`/`restore`.
 
-## Homelab (projet OpenTofu séparé)
+## Exemple homelab
 
-Le projet [`homelab/`](homelab/README.md) déploie dans MiniCloud :
-
-- données : SQL PostgreSQL, S3, KeyVault, DNS interne ;
-- applications/services : Git (Forgejo), Drive, Notify natif,
-  EventBroker/MQTT, VPN, Web statique ;
-- coffre natif MiniCloud pour les secret sets utilisateur (`/vault`,
-  `minicloud vault`) avec chiffrement AEAD, rotation de clé et historique ;
-- identité 100 % MiniCloud : groupes `admins`/`users`, rôle `homelab-reader`,
-  attributions RBAC, application OIDC `forgejo`, rôle applicatif et mapping
-  groupe → rôle ;
-- secrets KeyVault déclarés par Terraform (`minicloud_vault_secret`).
-
-Aucun Authelia, LLDAP ou portail legacy n'est déployé par le homelab.
+Le projet [`examples/homelab/`](examples/homelab/README.md) est un **exemple
+officiel** d'utilisation du provider `minicloud/minicloud` : il déploie un
+tenant homelab (identité, groupes, rôles, applications OIDC, secrets KeyVault,
+PostgreSQL, S3, DNS, messagerie, VPN, site web) dans une instance MiniCloud.
+Adaptez `main.tf`, `variables.tf` et `terraform.tfvars` à votre propre
+déploiement.
 
 ```bash
-/opt/minicloud/current/bin/minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
+/opt/minicloud/current/bin/minicloud system provider install \
+  --tfrc ~/.config/opentofu/minicloud.tfrc
 export TF_CLI_CONFIG_FILE=~/.config/opentofu/minicloud.tfrc
-cd homelab
+cd examples/homelab
 cp terraform.tfvars.example terraform.tfvars   # renseigner localement, ne pas commiter
-tofu init && tofu validate && tofu plan
-tofu apply
+tofu init && tofu fmt -check && tofu validate && tofu plan && tofu apply
 ```
 
-Guide pas-à-pas, identité, exploitation, limites et suppression :
-[docs/minicloud/homelab.md](docs/minicloud/homelab.md).
+Guide complet : [docs/examples/homelab.md](docs/examples/homelab.md).
 
-## Legacy — ancienne plateforme Python/Podman/Quadlet
+## Développement
 
-> **Legacy uniquement.** Cette section décrit l'ancienne plateforme racine
-> conservée pour l'historique. Elle n'est pas utilisée par MiniCloud ni par le
-> projet `homelab/` et n'est pas requise pour les déployer. Ne pas confondre
-> ses tags/releases `v*`, son portail `portal/` ou ses documentations avec
-> MiniCloud.
+```bash
+cd portal && npm ci && npm run check && npm run build && cd ..
+go build -o /tmp/minicloud ./cmd/minicloud
+go test ./... && go vet ./...
+(cd provider-opentofu && go test ./... && go vet ./...)
+./scripts/ci_local.sh
+```
 
-- Dossiers historiques : `quadlet/`, `config/`, `portal/`, `scripts/`, `host/`,
-  `apps/`, `tests/`, `install.sh`, `install-release.sh`.
-- Documentation legacy : [`docs/architecture.md`](docs/architecture.md),
-  [`docs/operations.md`](docs/operations.md),
-  [`docs/runbook-cutover.md`](docs/runbook-cutover.md),
-  [`docs/external-apps.md`](docs/external-apps.md),
-  [`docs/archify/README.md`](docs/archify/README.md).
-- Workflow legacy : `.github/workflows/ci.yml` et
-  `.github/workflows/release.yml` (tags `v*`, archive
-  `minicloud-<version>.tar.gz`).
-- Captures legacy : `docs/screenshots/portal-*.png` (les captures MiniCloud
-  sont `docs/screenshots/minicloud-*.png`).
-
-Commandes historiques (non MiniCloud) : `./install.sh`, `./install-release.sh`,
-`make status`, `make doctor`, `make check`. Les secrets locaux legacy restent
-hors Git ; ne les mélangez pas avec l'état MiniCloud (`/var/lib/minicloud`).
-
-## Développement et hooks prek
-
-Le dépôt utilise **prek** pour les hooks Git (pre-commit rapides et CI locale complète en pre-push) :
+Le dépôt utilise **prek** pour les hooks Git (pre-commit rapides et CI locale
+complète en pre-push) :
 
 ```bash
 make hooks                 # active les hooks pre-commit + pre-push
@@ -149,9 +132,5 @@ prek run --all-files       # hooks rapides sur tous les fichiers
 ./scripts/ci_local.sh      # CI locale complète (identique GitHub Actions)
 ```
 
-## Graphe de code (Graphify)
-
-Le dépôt utilise Graphify pour interroger le code par graphe
-(`graphify-out/`). Voir les commandes `make graphify` / `graphify update .`
-dans les sections historiques et `AGENTS.md` ; le graphe couvre MiniCloud, le
-homelab et le legacy.
+Le graphe de code Graphify est maintenu dans `graphify-out/` (`make graphify-update`
+ou `graphify update .`). Voir `AGENTS.md` pour les règles d'utilisation.

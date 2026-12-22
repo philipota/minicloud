@@ -1,6 +1,6 @@
 # Implémentation du homelab dans MiniCloud
 
-Le homelab est un projet **OpenTofu séparé** dans [`homelab/`](../../homelab/README.md).
+L'exemple homelab est un projet **OpenTofu séparé** dans [`examples/homelab/`](../../examples/homelab/README.md).
 Il n'utilise plus Authelia, LLDAP ni le portail legacy : identité, groupes,
 rôles, attributions, applications OIDC et secrets sont fournis par MiniCloud.
 Aucun code Java/Node/Python n'est déployé par ce projet.
@@ -24,7 +24,7 @@ ingress TLS/ACME.
 
 ## 2. Prérequis
 
-- MiniCloud installé (voir [Administration](administration.md)) avec au minimum
+- MiniCloud installé (voir [Administration](../administration.md)) avec au minimum
   l'API, un tenant et un service principal `owner`.
 - Provider OpenTofu installé :
 
@@ -80,7 +80,7 @@ export TF_VAR_domain="home.lab"
 ## 4. Déployer
 
 ```bash
-cd homelab
+cd examples/homelab
 cp terraform.tfvars.example terraform.tfvars
 # Renseigner les valeurs non secrètes (ou utiliser TF_VAR_* pour tout).
 chmod 600 terraform.tfvars
@@ -114,10 +114,10 @@ Dans le portail MiniCloud :
 
 ### Mettre à jour l'infrastructure
 
-Modifier `homelab/main.tf` ou les variables, puis :
+Modifier `examples/homelab/main.tf` ou les variables, puis :
 
 ```bash
-cd homelab
+cd examples/homelab
 tofu plan
 tofu apply
 ```
@@ -161,14 +161,14 @@ Le provider gère les cycles de vie :
   chiffrés, identité, applications) en archive age ; `minicloud system
   backup-repo init|snapshot|check|restore|prune` fournit un dépôt natif
   content-addressed avec déduplication et rétention (voir
-  [Administration](administration.md#dépôt-de-sauvegardes-content-addressed-natif)).
+  [Administration](../administration.md#dépôt-de-sauvegardes-content-addressed-natif)).
 - `/opt/minicloud/current/bin/minicloud system update` prend un snapshot cohérent (SQLite ou export logique selon la base) avant toute mise à jour et
   revient automatiquement en arrière si le healthcheck échoue.
 - `sudo /opt/minicloud/current/bin/minicloud system rollback --restore-state --yes` restaure binaire et état.
 - `minicloud storage` fournit un volume virtuel chiffré pour les fichiers de
   configuration/données sensibles ; `minicloud config encrypt|decrypt|rotate`
   chiffre les champs des configurations versionnées (voir
-  [Administration](administration.md#stockage-virtuel-chiffré)).
+  [Administration](../administration.md#stockage-virtuel-chiffré)).
 
 ## 6. Mise à jour, adoption et migration
 
@@ -185,7 +185,7 @@ Le provider gère les cycles de vie :
 ## 7. Suppression
 
 ```bash
-cd homelab
+cd examples/homelab
 tofu plan -destroy
 tofu destroy
 ```

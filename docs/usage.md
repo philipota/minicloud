@@ -47,11 +47,11 @@ n'est pas implémenté).
 
 Captures CLI réelles :
 
-![minicloud system --help](../screenshots/minicloud-cli-system-help.png)
+![minicloud system --help](screenshots/minicloud-cli-system-help.png)
 
-![minicloud system status](../screenshots/minicloud-cli-system-status.png)
+![minicloud system status](screenshots/minicloud-cli-system-status.png)
 
-![minicloud system install --dry-run](../screenshots/minicloud-cli-install-dry-run.png)
+![minicloud system install --dry-run](screenshots/minicloud-cli-install-dry-run.png)
 
 ## 2. Portail web
 
@@ -348,5 +348,5 @@ chiffré ou fichier `0600`), ne l'exposez pas dans les logs et faites tourner le
 secrets via le CLI/API. Les sorties sensibles doivent rester marquées
 `sensitive = true`.
 
-Le projet complet d'exemple est dans [`homelab/`](../../homelab/README.md) et
-son guide pas-à-pas dans [Homelab](homelab.md).
+Le projet complet d'exemple est dans [`examples/homelab/`](../examples/homelab/README.md) et
+son guide pas-à-pas dans [Exemple homelab](examples/homelab.md).

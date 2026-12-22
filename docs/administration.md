@@ -179,9 +179,9 @@ Le packaging est en Go (`minicloud release build`) et produit :
 
 ```bash
 # Depuis la racine du dépôt
-(cd cloud/portal && npm ci && npm run check && npm run build)
+(cd portal && npm ci && npm run check && npm run build)
 (cd cloud && go test ./... && go vet ./...)
-(cd cloud/provider-opentofu && go test ./... && go vet ./...)
+(cd provider-opentofu && go test ./... && go vet ./...)
 go build -C cloud -o /tmp/minicloud ./cmd/minicloud
 /tmp/minicloud release build --version 0.1.0 --output dist --source-dir cloud
 # Optionnel : deuxième architecture
@@ -196,7 +196,7 @@ Les releases publiées utilisent le workflow GitHub
 Les assets sont `minicloud-<version>-linux-<arch>.tar.gz` et
 `minicloud-SHA256SUMS`.
 
-![minicloud release build](../screenshots/minicloud-cli-release-build.png)
+![minicloud release build](screenshots/minicloud-cli-release-build.png)
 
 ## 3. Installer, mettre à jour et restaurer
 
@@ -259,7 +259,7 @@ Comportement transactionnel :
 Le premier bootstrap affiche `setupToken` et `setupUrl` (jamais stockés dans
 `install.json` ni réaffichés par `status`).
 
-![minicloud system status](../screenshots/minicloud-cli-system-status.png)
+![minicloud system status](screenshots/minicloud-cli-system-status.png)
 
 ### Statut, mise à jour et rollback
 
@@ -819,4 +819,4 @@ curl -fsS http://127.0.0.1:8443/api/v1/openapi.json | head
   `k3s` est prévu pour couvrir ce cas dans le futur.
 - Le homelab fournit un exemple fonctionnel de déclaration, mais certaines
   images applicatives (Forgejo, etc.) demandent encore une configuration
-  initiale manuelle ; voir [Homelab](homelab.md#limites).
+  initiale manuelle ; voir [Exemple homelab](examples/homelab.md#limites).

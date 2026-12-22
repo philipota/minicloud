@@ -1,8 +1,8 @@
 # Homelab MiniCloud (exemple OpenTofu)
 
 Ce dossier est le projet **spécifique au homelab** à déployer dans MiniCloud.
-Il est séparé du produit (`cloud/`) et sert d'exemple officiel d'utilisation du
-provider OpenTofu `minicloud/minicloud`.
+Il est séparé du produit (racine du dépôt) et sert d'exemple officiel
+d'utilisation du provider OpenTofu `minicloud/minicloud`.
 
 ## Ce que déploie ce projet
 
@@ -45,7 +45,7 @@ export TF_CLI_CONFIG_FILE=~/.config/opentofu/minicloud.tfrc
 ## Déployer
 
 ```bash
-cd homelab
+cd examples/homelab
 cp terraform.tfvars.example terraform.tfvars   # renseigner les secrets localement, ne pas commiter
 tofu init
 tofu fmt -check
@@ -66,4 +66,4 @@ tofu destroy
 ```
 
 Le guide complet (installation, update/rollback MiniCloud, exploitation,
-sécurité, limites) est dans [`../docs/minicloud/homelab.md`](../docs/minicloud/homelab.md).
+sécurité, limites) est dans [`../../docs/examples/homelab.md`](../../docs/examples/homelab.md).

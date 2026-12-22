@@ -5,10 +5,10 @@ resource groups, ressources génériques, opérations asynchrones, RBAC
 hiérarchique, secrets AES-GCM, réglages versionnés/validés, audit, API REST/OpenAPI,
 portail embarqué, DNS/ingress TLS/ACME et cycle de vie install/update/rollback.
 
-Documentation complète : [`docs/minicloud/`](../docs/minicloud/README.md)
-([administration](../docs/minicloud/administration.md),
-[utilisation](../docs/minicloud/usage.md),
-[homelab](../docs/minicloud/homelab.md)).
+Documentation complète : [docs/](README.md)
+([administration](administration.md),
+[utilisation](usage.md),
+[exemple homelab](examples/homelab.md)).
 
 ## État actuel
 
@@ -37,7 +37,7 @@ Documentation complète : [`docs/minicloud/`](../docs/minicloud/README.md)
   externes restent de simples DSN hors gestion. Providers réels
   `db/postgresql`, `db/redis`, `messaging/mqtt`, `storage/s3` câblés dans le
   control plane.
-- Provider OpenTofu (`cloud/provider-opentofu`) : source `minicloud_tenant`,
+- Provider OpenTofu (`provider-opentofu`) : source `minicloud_tenant`,
   ressources `minicloud_project`, `minicloud_resource_group`,
   `minicloud_resource` (générique), `minicloud_group`, `minicloud_role`,
   `minicloud_role_assignment`, `minicloud_service_principal`,
@@ -45,7 +45,7 @@ Documentation complète : [`docs/minicloud/`](../docs/minicloud/README.md)
   KeyVault), `minicloud_application`, `minicloud_application_role` et
   `minicloud_application_role_mapping` ; authentification token ou service
   principal (`client_id`/`client_secret`).
-- **Portail SvelteKit** embarqué (`cloud/portal`) : console cloud, ressources,
+- **Portail SvelteKit** embarqué (`portal`) : console cloud, ressources,
   marketplace, réglages, RBAC, audit, actions et connexion service principal ou
   **OIDC navigateur** (`/auth/login`, `/auth/callback`, session HttpOnly,
   CSRF sur les mutations, `/auth/logout`). L'OIDC se configure via
@@ -137,10 +137,10 @@ Documentation complète : [`docs/minicloud/`](../docs/minicloud/README.md)
   (`openid`, `profile`, `email`, `groups`, `offline_access`) et les scopes API
   délégués (`api://minicloud/resources.read`, `api://minicloud/all`,
   `api://minicloud/.default`, …) sont vérifiés en plus du RBAC MiniCloud.
-- **SDK d'authentification** : client Go `cloud/sdk/go/minicloudauth`
+- **SDK d'authentification** : client Go `sdk/go/minicloudauth`
   (découverte, PKCE, échange de code, refresh, client credentials, userinfo,
   révocation, introspection) et client TypeScript
-  `cloud/portal/src/lib/minicloudAuth.ts`.
+  `portal/src/lib/minicloudAuth.ts`.
 - **Plateforme commune vs souscription** : `GET /api/v1/platform/services`
   expose les services communs purement MiniCloud, partagés et hors
   souscription (Control Plane, Identity OIDC/RBAC, Ingress TLS partagé,
@@ -256,14 +256,14 @@ minicloud identity role-assignment create --principal <managedIdentityPrincipalI
   avec le même email ; aucun client LDAP/LLDAP n'est utilisé.
 - **Exemple homelab séparé** : `homelab/` à la racine du dépôt (projet OpenTofu
   spécifique au homelab, servant d'exemple officiel ; voir
-  `docs/minicloud/homelab.md`).
+  `examples/homelab.md`).
 - **Captures portail** : `docs/screenshots/minicloud-*.png`.
 - **Export Terraform/OpenTofu** : `GET /api/v1/tenants/{tenant}/terraform`,
   `.../projects/{project}/terraform`, `.../resourceGroups/{group}/terraform` et
   `.../providers/{provider}/{type}/{name}/terraform` génèrent un fichier HCL
   complet (projets, resource groups, ressources, rôles, groupes, SP, assignments)
   sans aucun secret ; boutons d'export dans le portail.
-- **Auto-administration** : contrôleur de fond `cloud/internal/controller` lancé
+- **Auto-administration** : contrôleur de fond `internal/controller` lancé
   par `cloudd` : traitement automatique des opérations en attente, détection de
   dérive/santé et auto-réparation (`ReconcileAll`), sauvegardes automatiques
   périodiques ; purge des opérations terminées au-delà de la rétention ;
@@ -285,7 +285,7 @@ minicloud identity role-assignment create --principal <managedIdentityPrincipalI
   `minicloud-mobile.png`) ; parcours Playwright vérifié sans erreur console
   ni débordement, y compris redirections des anciennes URLs et navigation
   arrière.
-- **Tests d'acceptance OpenTofu** : `cloud/provider-opentofu/acceptance_test.go`
+- **Tests d'acceptance OpenTofu** : `provider-opentofu/acceptance_test.go`
   exécute un vrai binaire `tofu` (`apply`, `plan` sans drift, `destroy`) contre
   le control plane si `tofu` est dans le `PATH`, sinon le test est ignoré.
 
