@@ -204,13 +204,17 @@ minicloud identity role-assignment create --principal <managedIdentityPrincipalI
   renouvellement automatique, stockage persistant `certmagic/`, challenges
   HTTP-01/TLS-ALPN-01, ajout dynamique des hostnames publics via `ManageAsync`).
 - **Captures/E2E visuels** : captures du portail dans `docs/screenshots/minicloud-*.png`
-  (login, vue d'ensemble, explorateur, recherche UUID, type de composant, détail
-  composant, secrets, architecture logique, architecture cloud,
-  sélections, notify natif, plateforme commune, souscriptions, projets,
-  marketplace générique, réglages, identité et connexion MiniCloud Identity
-  (`minicloud-identity-login.png`), activité, mobile) ;
-  parcours Playwright vérifié sans erreur console ni débordement, y compris
-  deep links (`?select`, `?view=cloud`) et navigation arrière.
+  (accueil `minicloud-overview.png`, explorateur `minicloud-resources.png`,
+  fiche `minicloud-resource.png`, architecture logique/cloud
+  `minicloud-architecture*.png`, organisation `minicloud-organization.png`,
+  identité (utilisateurs, groupes, applications, rôles & mappings
+  `minicloud-identity-application-roles.png`, rôles, identités managées),
+  services `minicloud-platform-services.png`, réglages
+  `minicloud-settings.png`, activité `minicloud-activity.png`, connexion
+  MiniCloud Identity `minicloud-identity-login.png`, mobile
+  `minicloud-mobile.png`) ; parcours Playwright vérifié sans erreur console
+  ni débordement, y compris redirections des anciennes URLs et navigation
+  arrière.
 - **Tests d'acceptance OpenTofu** : `cloud/provider-opentofu/acceptance_test.go`
   exécute un vrai binaire `tofu` (`apply`, `plan` sans drift, `destroy`) contre
   le control plane si `tofu` est dans le `PATH`, sinon le test est ignoré.
