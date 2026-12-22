@@ -1,0 +1,376 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
+	"github.com/philipota/minicloud/internal/host"
+	"github.com/philipota/minicloud/internal/lifecycle"
+)
+
+// resourceHostInstallation manages a MiniCloud control-plane installation on
+// the target host by delegating lifecycle operations to the official
+// `minicloud` binary extracted from the resolved release archive. It never
+// re-implements install/update logic; it stages the archive and binary on the
+// host via the transport and executes `minicloud system install|update|status`
+// with a controlled argv.
+func resourceHostInstallation() *schema.Resource {
+	return &schema.Resource{
+		CreateContext: resourceHostInstallationCreate,
+		ReadContext:   resourceHostInstallationRead,
+		UpdateContext: resourceHostInstallationUpdate,
+		DeleteContext: resourceHostInstallationDelete,
+		Schema: map[string]*schema.Schema{
+			"prefix":      {Type: schema.TypeString, Optional: true, ForceNew: true, Default: defaultHostPrefix, Description: "Installation prefix on the host"},
+			"state_dir":   {Type: schema.TypeString, Optional: true, ForceNew: true, Default: defaultHostStateDir, Description: "State directory on the host"},
+			"systemd_dir": {Type: schema.TypeString, Optional: true, Default: defaultHostSystemdDir, Description: "systemd unit directory on the host"},
+
+			"version":     {Type: schema.TypeString, Optional: true, Default: "latest", Description: "Release version to install (or `latest`)"},
+			"archive":     {Type: schema.TypeString, Optional: true, Description: "Release archive path or URL"},
+			"sha256":      {Type: schema.TypeString, Optional: true, Description: "Expected archive SHA-256 (required for remote archives)"},
+			"github_repo": {Type: schema.TypeString, Optional: true, Description: "GitHub repository `owner/repo` for release discovery"},
+
+			"listen":       {Type: schema.TypeString, Optional: true, Default: "127.0.0.1:8443", Description: "HTTP listen address"},
+			"public_url":   {Type: schema.TypeString, Optional: true, Default: "https://localhost", Description: "Public URL"},
+			"systemd":      {Type: schema.TypeBool, Optional: true, Default: true, Description: "Install and control a systemd unit"},
+			"dns_listen":   {Type: schema.TypeString, Optional: true, Description: "DNS listen address"},
+			"ingress_http": {Type: schema.TypeString, Optional: true, Description: "Ingress HTTP listen address"},
+			"ingress_https": {
+				Type:        schema.TypeString,
+				Optional:    true,
+				Description: "Ingress HTTPS listen address",
+			},
+			"acme_email":    {Type: schema.TypeString, Optional: true, Description: "ACME account email"},
+			"tls_cert_file": {Type: schema.TypeString, Optional: true, Description: "Static TLS certificate file"},
+			"tls_key_file":  {Type: schema.TypeString, Optional: true, Description: "Static TLS private key file"},
+			"public_ip":     {Type: schema.TypeString, Optional: true, Description: "Public IP for dynamic DNS answers"},
+
+			"database_mode":     {Type: schema.TypeString, Optional: true, ForceNew: true, Description: "Control-plane database mode"},
+			"database_dsn_file": {Type: schema.TypeString, Optional: true, ForceNew: true, Description: "File containing the external database DSN"},
+			"app_user":          {Type: schema.TypeString, Optional: true, Description: "Unix account owning container-generated files"},
+			"app_group":         {Type: schema.TypeString, Optional: true, Description: "Unix group owning container-generated files"},
+			"runtime_backend":   {Type: schema.TypeString, Optional: true, ForceNew: true, Description: "Execution platform backend"},
+
+			"service_state": {
+				Type:         schema.TypeString,
+				Optional:     true,
+				Default:      "running",
+				ValidateFunc: validation.StringInSlice([]string{"running", "stopped"}, false),
+				Description:  "Desired service state: `running` or `stopped`",
+			},
+			"remove_state_on_destroy": {Type: schema.TypeBool, Optional: true, Default: false, Description: "Remove the state directory on destroy"},
+
+			"current_version":  {Type: schema.TypeString, Computed: true},
+			"previous_version": {Type: schema.TypeString, Computed: true},
+			"healthy":          {Type: schema.TypeBool, Computed: true},
+			"api_endpoint":     {Type: schema.TypeString, Computed: true},
+		},
+	}
+}
+
+func resourceHostInstallationCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+	m := metaOf(meta)
+	if diags := hostInstallationValidate(d); diags.HasError() {
+		return diags
+	}
+	t, err := m.hostTransport()
+	if err != nil {
+		return diag.FromErr(err)
+	}
+	return hostInstallationApply(ctx, d, t, "install")
+}
+
+func resourceHostInstallationUpdate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+	m := metaOf(meta)
+	if diags := hostInstallationValidate(d); diags.HasError() {
+		return diags
+	}
+	t, err := m.hostTransport()
+	if err != nil {
+		return diag.FromErr(err)
+	}
+	return hostInstallationApply(ctx, d, t, "update")
+}
+
+// hostInstallationApply resolves the archive locally, stages the archive and
+// extracted `bin/minicloud` on the host, then runs `minicloud system
+// install|update` with a controlled argv. For `update`, a version change runs
+// `system update`; a config-only change falls back to `system install`
+// (reconfigure), which the lifecycle manager handles transactionally.
+func hostInstallationApply(ctx context.Context, d *schema.ResourceData, t host.Transport, verb string) diag.Diagnostics {
+	fetched, version, diags := hostInstallationResolve(ctx, d)
+	if diags.HasError() {
+		return diags
+	}
+	if fetched.Cleanup != nil {
+		defer fetched.Cleanup()
+	}
+
+	staged, err := hostStageArchive(ctx, t, fetched, version)
+	if err != nil {
+		return diag.FromErr(err)
+	}
+	defer staged.cleanup()
+
+	sub := verb
+	if verb == "update" {
+		// A version change uses the transactional update path; a config-only
+		// change reconfigures via install (same archive, same version).
+		current := strings.TrimSpace(d.Get("current_version").(string))
+		if current != "" && current != staged.version {
+			sub = "update"
+		} else {
+			sub = "install"
+		}
+	}
+
+	args := hostInstallationArgs(d, staged.archivePath, staged.version, fetched.Sum)
+	out, err := t.Run(ctx, staged.binPath, append([]string{"system", sub}, args...)...)
+	if err != nil {
+		return diag.FromErr(fmt.Errorf("minicloud system %s: %w", sub, err))
+	}
+	return hostInstallationApplyStatus(d, out)
+}
+
+func resourceHostInstallationRead(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+	m := metaOf(meta)
+	t, err := m.hostTransport()
+	if err != nil {
+		return diag.FromErr(err)
+	}
+	prefix := hostInstallationAttr(d, "prefix", defaultHostPrefix)
+	bin := filepath.Join(prefix, "current", "bin", "minicloud")
+	out, err := t.Run(ctx, bin, "system", "status", "--prefix", prefix, "--json")
+	if err != nil {
+		// The installation is missing (binary or install.json absent); clear
+		// the ID so Terraform can recreate it.
+		d.SetId("")
+		return nil
+	}
+	return hostInstallationApplyStatus(d, out)
+}
+
+func resourceHostInstallationDelete(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+	m := metaOf(meta)
+	t, err := m.hostTransport()
+	if err != nil {
+		return diag.FromErr(err)
+	}
+	removeState := d.Get("remove_state_on_destroy").(bool)
+	systemd := d.Get("systemd").(bool)
+	if err := hostInstallationDelete(ctx, t,
+		hostInstallationAttr(d, "prefix", defaultHostPrefix),
+		hostInstallationAttr(d, "state_dir", defaultHostStateDir),
+		hostInstallationAttr(d, "systemd_dir", defaultHostSystemdDir),
+		systemd, removeState); err != nil {
+		return diag.FromErr(err)
+	}
+	d.SetId("")
+	return nil
+}
+
+// hostInstallationValidate enforces the systemd/service_state contract.
+func hostInstallationValidate(d *schema.ResourceData) diag.Diagnostics {
+	if !d.Get("systemd").(bool) && d.Get("service_state").(string) == "running" {
+		return diag.Errorf(`service_state = "running" requires systemd = true`)
+	}
+	return nil
+}
+
+func hostInstallationAttr(d *schema.ResourceData, key, def string) string {
+	if v := strings.TrimSpace(d.Get(key).(string)); v != "" {
+		return v
+	}
+	return def
+}
+
+// hostInstallationResolve resolves the archive locally and peeks its concrete
+// version. Checksum validation happens inside lifecycle.ResolveArchive.
+func hostInstallationResolve(ctx context.Context, d *schema.ResourceData) (*lifecycle.FetchedArchive, string, diag.Diagnostics) {
+	archive := strings.TrimSpace(d.Get("archive").(string))
+	sha := strings.TrimSpace(d.Get("sha256").(string))
+	repo := strings.TrimSpace(d.Get("github_repo").(string))
+	version := strings.TrimSpace(d.Get("version").(string))
+
+	fetched, err := lifecycle.ResolveArchive(ctx, nil, archive, sha, repo, version)
+	if err != nil {
+		return nil, "", diag.FromErr(err)
+	}
+	peeked, err := lifecycle.PeekArchiveVersion(fetched.Path)
+	if err != nil {
+		fetched.Cleanup()
+		return nil, "", diag.FromErr(fmt.Errorf("peek archive version: %w", err))
+	}
+	return fetched, peeked, nil
+}
+
+// hostStage is the on-host staging result for a release archive.
+type hostStage struct {
+	binPath     string // extracted minicloud binary on the host
+	archivePath string // release archive on the host
+	version     string // concrete release version
+	cleanup     func()
+}
+
+// hostStageArchive extracts `bin/minicloud` locally (validating the archive via
+// lifecycle.ExtractArchive), uploads the binary and the archive to a host temp
+// dir, and returns the staged paths plus a cleanup function. Local temp files
+// and the host staging dir are removed on every path via the returned cleanup.
+func hostStageArchive(ctx context.Context, t host.Transport, fetched *lifecycle.FetchedArchive, expectedVersion string) (*hostStage, error) {
+	extractDir, err := os.MkdirTemp("", "minicloud-provider-extract-*")
+	if err != nil {
+		return nil, err
+	}
+	extractedVersion, err := lifecycle.ExtractArchive(fetched.Path, extractDir)
+	if err != nil {
+		_ = os.RemoveAll(extractDir)
+		return nil, fmt.Errorf("extract release archive: %w", err)
+	}
+	if !strings.EqualFold(extractedVersion, expectedVersion) {
+		_ = os.RemoveAll(extractDir)
+		return nil, fmt.Errorf("archive version %q differs from expected %q", extractedVersion, expectedVersion)
+	}
+
+	binData, err := os.ReadFile(filepath.Join(extractDir, "bin", "minicloud"))
+	if err != nil {
+		_ = os.RemoveAll(extractDir)
+		return nil, fmt.Errorf("read extracted minicloud: %w", err)
+	}
+	archiveData, err := os.ReadFile(fetched.Path)
+	if err != nil {
+		_ = os.RemoveAll(extractDir)
+		return nil, fmt.Errorf("read release archive: %w", err)
+	}
+
+	hostTmp := filepath.Join(os.TempDir(), "minicloud-provider-"+randHex(8))
+	if err := t.MkdirAll(ctx, hostTmp, 0o755); err != nil {
+		_ = os.RemoveAll(extractDir)
+		return nil, err
+	}
+	cleanup := func() {
+		_ = t.RemoveAll(context.Background(), hostTmp)
+		_ = os.RemoveAll(extractDir)
+	}
+
+	binPath := filepath.Join(hostTmp, "minicloud")
+	if err := t.WriteFile(ctx, binPath, binData, 0o755); err != nil {
+		cleanup()
+		return nil, fmt.Errorf("stage minicloud binary: %w", err)
+	}
+	archivePath := filepath.Join(hostTmp, filepath.Base(fetched.Path))
+	if err := t.WriteFile(ctx, archivePath, archiveData, 0o644); err != nil {
+		cleanup()
+		return nil, fmt.Errorf("stage release archive: %w", err)
+	}
+
+	return &hostStage{binPath: binPath, archivePath: archivePath, version: extractedVersion, cleanup: cleanup}, nil
+}
+
+// hostInstallationArgs builds the controlled argv for `minicloud system
+// install|update`, mapping resource attributes to lifecycle flags. Secrets are
+// never placed in argv; only paths and non-sensitive values are passed.
+func hostInstallationArgs(d *schema.ResourceData, archivePath, version, sha string) []string {
+	args := []string{
+		"--prefix", hostInstallationAttr(d, "prefix", defaultHostPrefix),
+		"--state-dir", hostInstallationAttr(d, "state_dir", defaultHostStateDir),
+		"--systemd-dir", hostInstallationAttr(d, "systemd_dir", defaultHostSystemdDir),
+		"--listen", hostInstallationAttr(d, "listen", "127.0.0.1:8443"),
+		"--public-url", hostInstallationAttr(d, "public_url", "https://localhost"),
+	}
+	add := func(flag string, v any) {
+		if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
+			args = append(args, flag, s)
+		}
+	}
+	add("--dns-listen", d.Get("dns_listen"))
+	add("--ingress-http", d.Get("ingress_http"))
+	add("--ingress-https", d.Get("ingress_https"))
+	add("--acme-email", d.Get("acme_email"))
+	add("--tls-cert", d.Get("tls_cert_file"))
+	add("--tls-key", d.Get("tls_key_file"))
+	add("--public-ip", d.Get("public_ip"))
+	add("--database", d.Get("database_mode"))
+	add("--database-dsn-file", d.Get("database_dsn_file"))
+	add("--app-user", d.Get("app_user"))
+	add("--app-group", d.Get("app_group"))
+	add("--runtime-backend", d.Get("runtime_backend"))
+	add("--archive", archivePath)
+	add("--sha256", sha)
+	add("--version", version)
+
+	if !d.Get("systemd").(bool) {
+		args = append(args, "--no-systemd")
+	} else if d.Get("service_state").(string) == "stopped" {
+		args = append(args, "--no-start")
+	}
+	args = append(args, "--json")
+	return args
+}
+
+// hostInstallationApplyStatus parses `minicloud system ... --json` output and
+// maps it onto the resource state.
+func hostInstallationApplyStatus(d *schema.ResourceData, out []byte) diag.Diagnostics {
+	var st lifecycle.Status
+	if err := json.Unmarshal(out, &st); err != nil {
+		return diag.FromErr(fmt.Errorf("parse `minicloud system` status: %w", err))
+	}
+	prefix := strings.TrimSpace(st.Prefix)
+	if prefix == "" {
+		prefix = hostInstallationAttr(d, "prefix", defaultHostPrefix)
+	}
+	d.SetId(prefix)
+
+	current := strings.TrimSpace(st.Current)
+	if current == "" {
+		current = strings.TrimSpace(st.Config.Version)
+	}
+	_ = d.Set("current_version", current)
+	_ = d.Set("previous_version", strings.TrimSpace(st.Previous))
+	if st.Healthy != nil {
+		_ = d.Set("healthy", *st.Healthy)
+	} else {
+		_ = d.Set("healthy", false)
+	}
+	_ = d.Set("api_endpoint", strings.TrimRight(strings.TrimSpace(st.Config.PublicURL), "/"))
+	return nil
+}
+
+// hostInstallationDelete stops/disables the service and removes the release
+// links, unit, and prefix; the state directory is removed only when requested.
+func hostInstallationDelete(ctx context.Context, t host.Transport, prefix, stateDir, systemdDir string, systemd bool, removeState bool) error {
+	if systemd {
+		_, _ = t.Run(ctx, "systemctl", "stop", "minicloud.service")
+		_, _ = t.Run(ctx, "systemctl", "disable", "minicloud.service")
+		if err := t.RemoveAll(ctx, filepath.Join(systemdDir, "minicloud.service")); err != nil {
+			return err
+		}
+	}
+	_ = t.RemoveAll(ctx, filepath.Join(prefix, "current"))
+	_ = t.RemoveAll(ctx, filepath.Join(prefix, "previous"))
+	if err := t.RemoveAll(ctx, prefix); err != nil {
+		return err
+	}
+	if removeState {
+		if err := t.RemoveAll(ctx, stateDir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func randHex(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return hex.EncodeToString([]byte(fmt.Sprintf("%d", os.Getpid())))
+	}
+	return hex.EncodeToString(b)
+}

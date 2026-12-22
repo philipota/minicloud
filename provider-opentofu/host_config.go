@@ -100,26 +100,34 @@ func configureProvider(ctx context.Context, d *schema.ResourceData) (any, diag.D
 	var client *Client
 	var transport host.Transport
 	var hostPrefix, hostStateDir, hostSystemdDir string
+	var hc *hostConfig
+
+	if hostConfigured {
+		var err error
+		hc, err = hostConfigFromData(d)
+		if err != nil {
+			return nil, diag.FromErr(err)
+		}
+	}
 
 	switch {
 	case endpoint != "":
 		// Explicit API configuration: reach the endpoint directly. The host
 		// transport is not created here, so endpoint-only resource usage never
 		// depends on SSH reachability, even when a `host` block is also present.
+		// `hc` is retained in the meta so host resources can construct the
+		// transport lazily on demand.
 		c, err := NewClient(endpoint, token, clientID, clientSecret)
 		if err != nil {
 			return nil, diag.FromErr(err)
 		}
 		client = c
 	case hostConfigured:
-		hc, err := hostConfigFromData(d)
+		t, err := newHostTransport(hc)
 		if err != nil {
 			return nil, diag.FromErr(err)
 		}
-		transport, err = newHostTransport(hc)
-		if err != nil {
-			return nil, diag.FromErr(err)
-		}
+		transport = t
 		hostPrefix = hc.prefix
 		hostStateDir = hc.stateDir
 		hostSystemdDir = hc.systemdDir
@@ -149,6 +157,7 @@ func configureProvider(ctx context.Context, d *schema.ResourceData) (any, diag.D
 		client:         client,
 		tenant:         tenant,
 		host:           transport,
+		hostConfig:     hc,
 		hostPrefix:     hostPrefix,
 		hostStateDir:   hostStateDir,
 		hostSystemdDir: hostSystemdDir,
