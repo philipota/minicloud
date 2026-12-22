@@ -152,6 +152,22 @@ minicloud transit keys rotate orders --version 1
 minicloud transit rewrap orders --ciphertext 'mc:v1:...' --context ctx --associated-data aad
 ```
 
+### Enveloppe post-quantique (`minicloud pq`)
+
+```bash
+minicloud pq keygen --private-key alice.priv.json --public-key alice.pub.json
+minicloud pq seal --recipient alice.pub.json --input data.bin --output data.mcenv --associated-data ctx
+minicloud pq inspect --file data.mcenv
+minicloud pq open --identity alice.priv.json --input data.mcenv --output data.out --associated-data ctx
+minicloud pq sign --identity alice.priv.json --input data.bin --signature data.sig
+minicloud pq verify --public-key alice.pub.json --input data.bin --signature data.sig
+```
+
+Enveloppe multi-destinataires hybride X25519 + ML-KEM-768 (Go standard),
+chunks AEAD, padding par blocs et signatures ML-DSA-65 ; `--recipient` est
+répétable, `--pad-bucket 0` désactive le padding. Détails dans
+[Administration](administration.md#enveloppe-post-quantique-minicloud-pq).
+
 ### Identité et RBAC
 
 ```bash

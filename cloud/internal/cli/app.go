@@ -44,6 +44,7 @@ var cliUsage = `usage:
   minicloud transit keys create|list|get|rotate|delete | encrypt|decrypt|rewrap [options]
   minicloud storage init|import|sync|list|stat|export|remove|check|gc|rotate-passphrase [options]
   minicloud config encrypt|decrypt|rotate --file FILE ... [options]
+  minicloud pq keygen|seal|open|inspect|sign|verify [options]
   minicloud resource|resource-group|project|subscription|identity|platform|catalog|settings|audit|operations ...
 
 Run "minicloud system --help" for local infrastructure commands.`
@@ -137,6 +138,8 @@ func Run(args []string, env Env) int {
 			return runStorage(context.Background(), &env, Globals{}, args[1:])
 		case "config":
 			return runConfigCrypto(&env, Globals{}, args[1:])
+		case "pq":
+			return runPQ(&env, Globals{}, args[1:])
 		}
 	}
 	globals, rest, err := ExtractGlobals(args)

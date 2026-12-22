@@ -198,6 +198,14 @@ Documentation complète : [`docs/minicloud/`](../docs/minicloud/README.md)
   (`transit/read|write|encrypt|decrypt`) et audit sans charge utile. CLI :
   `minicloud transit keys create|list|get|rotate|delete` et
   `minicloud transit encrypt|decrypt|rewrap`.
+- **Enveloppe post-quantique native** (`minicloud pq`) : identité hybride
+  X25519 + ML-KEM-768 + ML-DSA-65 (Go standard `crypto/mlkem`, `crypto/mldsa`),
+  chiffrement de fichiers par chunks ChaCha20-Poly1305/AES-256-GCM, enveloppe
+  multi-destinataires anonyme inspirée d'age, clé de fichier encapsulée par KEM
+  hybride avec transcript/combinateur, en-tête authentifié HMAC, AAD liée à
+  l'enveloppe et padding par blocs (inspiré Signal/SimpleX/Threema). CLI :
+  `minicloud pq keygen|seal|open|inspect|sign|verify`. Clés et signatures sans
+  expiration.
 - **CLI unifié `minicloud`** : binaire canonique Go (`go build ./cmd/minicloud`)
   pour l'API cloud et les opérations locales. `minicloud login --server URL
   --tenant NAME` ouvre un flux OIDC PKCE (client public intégré
@@ -329,6 +337,14 @@ minicloud transit encrypt orders --plaintext-file /tmp/secret.bin --context tena
 minicloud transit decrypt orders --ciphertext 'mc:v1:...' --context tenant-a --associated-data orders --raw
 minicloud transit keys rotate orders --version 1
 minicloud transit rewrap orders --ciphertext 'mc:v1:...' --context tenant-a --associated-data orders
+
+# Enveloppe post-quantique multi-destinataires et signatures ML-DSA
+minicloud pq keygen --private-key /tmp/alice.priv.json --public-key /tmp/alice.pub.json
+minicloud pq seal --recipient /tmp/alice.pub.json --input ./secret.bin --output /tmp/secret.mcenv --associated-data config-v1
+minicloud pq open --identity /tmp/alice.priv.json --input /tmp/secret.mcenv --output /tmp/secret.out --associated-data config-v1
+minicloud pq inspect --file /tmp/secret.mcenv
+minicloud pq sign --identity /tmp/alice.priv.json --input ./artifact --signature /tmp/artifact.sig
+minicloud pq verify --public-key /tmp/alice.pub.json --input ./artifact --signature /tmp/artifact.sig
 
 # Chiffrement de configuration par champs
 minicloud config encrypt --file config.json --output config.enc.json --passphrase-file /tmp/backup.pass

@@ -430,6 +430,53 @@ minicloud transit keys delete orders --yes
 - Aucune date d'expiration n'est associée aux clés, versions ou ciphertexts ;
   les anciennes versions restent déchiffrables jusqu'à suppression de la clé.
 
+### Enveloppe post-quantique (`minicloud pq`)
+
+Pour chiffrer des fichiers de configuration, secrets ou artefacts vers une ou
+plusieurs identités sans les exposer en clair :
+
+```bash
+# Génère une identité hybride (X25519 + ML-KEM-768 + ML-DSA-65), fichiers 0600
+minicloud pq keygen --private-key /etc/minicloud/keys/alice.priv.json \
+  --public-key /etc/minicloud/keys/alice.pub.json
+
+# Chiffrement multi-destinataires (répéter --recipient), avec AAD et padding
+minicloud pq seal --recipient /etc/minicloud/keys/alice.pub.json \
+  --recipient /etc/minicloud/keys/bob.pub.json \
+  --input ./config.json --output ./config.mcenv --associated-data config-v1
+
+minicloud pq inspect --file ./config.mcenv
+minicloud pq open --identity /etc/minicloud/keys/alice.priv.json \
+  --input ./config.mcenv --output ./config.json --associated-data config-v1
+
+# Signatures détachées ML-DSA-65
+minicloud pq sign --identity /etc/minicloud/keys/alice.priv.json \
+  --input ./release.tar.gz --signature ./release.tar.gz.sig
+minicloud pq verify --public-key /etc/minicloud/keys/alice.pub.json \
+  --input ./release.tar.gz --signature ./release.tar.gz.sig
+```
+
+- **KEM hybride** : X25519 (ECDH) + ML-KEM-768 (FIPS 203) réalisés par Go
+  standard ; les deux secrets partagés et le transcript (clés publiques,
+  ciphertext KEM) sont combinés par SHA3-256 puis HKDF-SHA3-256 pour dériver la
+  clé d'enveloppement AES-256-GCM de la clé de fichier.
+- **Multi-destinataires anonymes** : chaque destinataire reçoit un bloc
+  `x25519-mlkem768` sans identifiant en clair ; `open` essaie les blocs avec
+  l'identité locale et rejette implicitement les mauvais (pas de fuite de la
+  liste des destinataires). Une enveloppe ne peut pas mélanger des destinataires
+  non post-quantiques puisque seuls les destinataires hybrides sont acceptés.
+- **Charge utile** : chiffrement par chunks de 64 Kio par défaut avec
+  ChaCha20-Poly1305 ou AES-256-GCM, nonces dérivés du sel + compteur, AAD liée
+  à l'en-tête, au compteur et au drapeau final ; en-tête JSON authentifié par
+  HMAC-SHA256 dérivé de la clé de fichier. Le préfixe de taille est chiffré et
+  la charge utile est complétée par blocs (4 Kio par défaut, `--pad-bucket 0`
+  pour désactiver) afin de limiter les fuites de taille ; un plaintext est
+  limité à 64 Mio.
+- **Signatures** : ML-DSA-65 (FIPS 204) détachées et déterministes ; clés
+  privées et publiques au format JSON versionné, empreinte SHA3-256, permissions
+  `0600`.
+- Aucune clé, enveloppe ou signature ne porte de date d'expiration.
+
 ## 6. Sauvegardes et restauration
 
 Sauvegarde chiffrée (age) de l'état complet ou sélective d'une ressource :

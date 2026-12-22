@@ -147,6 +147,9 @@ Le provider gère les cycles de vie :
   et `encrypt|decrypt|rewrap` pour des clés applicatives versionnées
   (AES-GCM/ChaCha20, clés dérivées par contexte, convergent, rotation et
   rewrap) avec RBAC et audit dédiés.
+- **Enveloppe post-quantique** : `minicloud pq keygen|seal|open|inspect|sign|verify`
+  pour chiffrer des fichiers vers plusieurs destinataires hybrides
+  X25519 + ML-KEM-768 et signer/vérifier en ML-DSA-65, avec padding par blocs.
 - **DNS/ingress** : les hôtes publics passent par l'ingress MiniCloud. En
   environnement local, configurez le DNS client ou `/etc/hosts` vers l'adresse
   de l'ingress, ou activez `--dns-listen`/`--public-ip` et pointez le
