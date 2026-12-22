@@ -304,6 +304,8 @@ func (s *Server) Run(ctx context.Context, cfg Config) error {
 		var httpSrv *http.Server
 		if cfg.HTTPAddr != "" {
 			httpHandler := issuer.HTTPChallengeHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				// Redirection HTTPS vers le même Host reçu sur l'ingress public, sans cible arbitraire.
+				// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 				http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusMovedPermanently)
 			}))
 			httpSrv = &http.Server{Addr: cfg.HTTPAddr, Handler: httpHandler, ReadHeaderTimeout: 5 * time.Second}

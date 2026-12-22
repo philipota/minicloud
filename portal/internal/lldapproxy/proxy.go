@@ -123,11 +123,11 @@ func New(cfg Config, logger *slog.Logger) (*Server, error) {
 	if err != nil || target.Scheme == "" || target.Host == "" {
 		return nil, fmt.Errorf("upstream LLDAP invalide: %q", cfg.Upstream)
 	}
-	rp := httputil.NewSingleHostReverseProxy(target)
-	director := rp.Director
-	rp.Director = func(req *http.Request) {
-		director(req)
-		req.Host = target.Host
+	rp := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(target)
+			pr.Out.Host = target.Host
+		},
 	}
 	s := &Server{
 		cfg:        cfg,

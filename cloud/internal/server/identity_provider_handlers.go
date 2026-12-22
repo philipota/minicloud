@@ -434,6 +434,8 @@ func (s *Server) handleIdentityAuthorize(w http.ResponseWriter, r *http.Request)
 				http.Error(w, "redirect_uri invalide", http.StatusBadRequest)
 				return
 			}
+			// loc est construit par redirectWithOAuthError sur le redirect_uri validé du client.
+			// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 			http.Redirect(w, r, loc, http.StatusFound)
 			return
 		}
@@ -457,6 +459,8 @@ func (s *Server) handleIdentityAuthorize(w http.ResponseWriter, r *http.Request)
 			http.Error(w, "redirect_uri invalide", http.StatusBadRequest)
 			return
 		}
+		// loc est construit par redirectWithCode sur le redirect_uri validé du client.
+		// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 		http.Redirect(w, r, loc, http.StatusFound)
 	}
 	if r.Method == http.MethodGet && prompt != "login" {
@@ -844,6 +848,8 @@ func (s *Server) handleIdentityLogout(w http.ResponseWriter, r *http.Request) {
 	if target != "/" && !s.identityRedirectAllowed(r, target) {
 		target = "/"
 	}
+	// target a été validé par identityRedirectAllowed (ou replié sur "/").
+	// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 

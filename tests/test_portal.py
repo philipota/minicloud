@@ -191,7 +191,7 @@ class TestPortal(unittest.TestCase):
         self.assertIn("npm test", ci)
         self.assertIn("npm run build", ci)
         workflow = (REPO / ".github/workflows/ci.yml").read_text()
-        self.assertRegex(workflow, r"actions/setup-node@[0-9a-f]{40} # v4")
+        self.assertRegex(workflow, r"actions/setup-node@[0-9a-f]{40} # v7")
         self.assertIn("portal/web/package-lock.json", workflow)
 
     def test_portal_architecture_and_docs_describe_sveltekit_ui(self):

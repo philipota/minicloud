@@ -1,0 +1,11 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake credentials deliberately used by unit/integration test fixtures"
+ruleIDs = ["generic-api-key"]
+paths = [
+  '''^cloud/internal/auth/totp_test\.go$''',
+  '''^tests/test_runtime_artemis_authelia_oidc\.py$''',
+  '''^tests/test_runtime_sso\.py$''',
+]
