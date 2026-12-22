@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"sort"
 	"strings"
 	"time"
 
@@ -234,12 +235,160 @@ func (s *Store) DeletePrincipal(ctx context.Context, uid string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, q := range []string{`DELETE FROM tokens WHERE principal_uid=?`, `DELETE FROM role_assignments WHERE principal_uid=?`, `DELETE FROM principals WHERE uid=?`} {
+	for _, q := range []string{`DELETE FROM tokens WHERE principal_uid=?`, `DELETE FROM oauth_refresh_tokens WHERE principal_uid=?`, `DELETE FROM role_assignments WHERE principal_uid=?`, `DELETE FROM principals WHERE uid=?`} {
 		if _, err := tx.ExecContext(ctx, q, uid); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
+}
+
+func (s *Store) UpdateUserProfile(ctx context.Context, uid, name, email string, disabled bool) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE principals SET name=?, email=?, disabled=?, updated_at=? WHERE uid=? AND kind='user'`,
+		name, strings.ToLower(strings.TrimSpace(email)), boolInt(disabled), ts(nowUTC()), uid)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) FindUserByEmail(ctx context.Context, tenantUID, email string) (domain.Principal, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	if email == "" {
+		return domain.Principal{}, ErrNotFound
+	}
+	return scanPrincipal(s.db.QueryRowContext(ctx, `SELECT `+principalCols+` FROM principals WHERE tenant_uid=? AND kind='user' AND lower(email)=? ORDER BY created_at LIMIT 1`, tenantUID, email))
+}
+
+func (s *Store) SyncFederatedUserGroups(ctx context.Context, tenantUID, subject string, groups []string) (domain.Principal, error) {
+	existing, err := s.GetPrincipalBySubject(ctx, tenantUID, subject)
+	if err != nil {
+		return domain.Principal{}, err
+	}
+	groupsRaw, _ := json.Marshal(groups)
+	if _, err := s.db.ExecContext(ctx, `UPDATE principals SET groups=?, updated_at=? WHERE uid=?`, string(groupsRaw), ts(nowUTC()), existing.UID); err != nil {
+		return domain.Principal{}, err
+	}
+	return s.GetPrincipal(ctx, existing.UID)
+}
+
+func (s *Store) EffectiveGroups(ctx context.Context, tenantUID, principalUID string) ([]string, error) {
+	p, err := s.GetPrincipal(ctx, principalUID)
+	if err != nil {
+		return nil, err
+	}
+	set := map[string]bool{}
+	for _, g := range p.Groups {
+		g = strings.TrimSpace(g)
+		if g != "" {
+			set[g] = true
+		}
+	}
+	rows, err := s.db.QueryContext(ctx, `WITH RECURSIVE grp(uid) AS (
+		SELECT group_uid FROM group_members WHERE principal_uid=?
+		UNION
+		SELECT m.group_uid FROM group_members m JOIN grp g ON m.principal_uid=g.uid
+	) SELECT p.name FROM principals p JOIN grp g ON g.uid=p.uid WHERE p.kind='group' AND p.tenant_uid=?`, principalUID, tenantUID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		if name = strings.TrimSpace(name); name != "" {
+			set[name] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(set))
+	for name := range set {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func (s *Store) BlockFederatedUser(ctx context.Context, tenantUID, subject, email string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO directory_blocks(tenant_uid,subject,email,blocked_at) VALUES (?,?,?,?)
+		ON CONFLICT(tenant_uid,subject) DO UPDATE SET email=excluded.email, blocked_at=excluded.blocked_at`,
+		tenantUID, subject, strings.ToLower(strings.TrimSpace(email)), ts(nowUTC()))
+	return err
+}
+
+func (s *Store) IsUserBlocked(ctx context.Context, tenantUID, subject, email string) (bool, error) {
+	if strings.TrimSpace(subject) == "" && strings.TrimSpace(email) == "" {
+		return false, nil
+	}
+	var count int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM directory_blocks WHERE tenant_uid=? AND (subject=? OR lower(email)=?)`,
+		tenantUID, subject, strings.ToLower(strings.TrimSpace(email))).Scan(&count)
+	return count > 0, err
+}
+
+func (s *Store) UnblockUserByEmail(ctx context.Context, tenantUID, email string) error {
+	email = strings.ToLower(strings.TrimSpace(email))
+	if email == "" {
+		return nil
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM directory_blocks WHERE tenant_uid=? AND lower(email)=?`, tenantUID, email)
+	return err
+}
+
+func (s *Store) backfillLocalUserGroups(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT uid, tenant_uid, groups FROM principals WHERE kind='user' AND secret_hash <> '' AND groups <> '' AND groups <> '[]'`)
+	if err != nil {
+		return err
+	}
+	type legacyUser struct{ uid, tenantUID, groups string }
+	users := []legacyUser{}
+	for rows.Next() {
+		var u legacyUser
+		if err := rows.Scan(&u.uid, &u.tenantUID, &u.groups); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		users = append(users, u)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, u := range users {
+		var names []string
+		if err := json.Unmarshal([]byte(u.groups), &names); err != nil {
+			continue
+		}
+		for _, raw := range names {
+			name := strings.TrimSpace(raw)
+			if !domain.ValidGroupName(name) {
+				continue
+			}
+			group, err := s.GetGroupByName(ctx, u.tenantUID, name)
+			if errors.Is(err, ErrNotFound) {
+				group, err = s.CreateGroup(ctx, u.tenantUID, name)
+			}
+			if err != nil {
+				return err
+			}
+			if _, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO group_members(group_uid,principal_uid,created_at) VALUES (?,?,?)`, group.UID, u.uid, ts(nowUTC())); err != nil {
+				return err
+			}
+		}
+		if _, err := s.db.ExecContext(ctx, `UPDATE principals SET groups='[]', updated_at=? WHERE uid=?`, ts(nowUTC()), u.uid); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) FindUserBySubject(ctx context.Context, subject string) (domain.Principal, error) {
@@ -381,6 +530,17 @@ func (s *Store) AddGroupMember(ctx context.Context, groupUID, principalUID strin
 	}
 	if exists == 0 {
 		return ErrNotFound
+	}
+	var descendant int
+	if err := s.db.QueryRowContext(ctx, `WITH RECURSIVE d(uid) AS (
+		SELECT ?
+		UNION
+		SELECT m.principal_uid FROM group_members m JOIN d ON m.group_uid=d.uid
+	) SELECT COUNT(1) FROM d WHERE uid=?`, principalUID, groupUID).Scan(&descendant); err != nil {
+		return err
+	}
+	if descendant > 0 {
+		return ErrCycle
 	}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO group_members(group_uid,principal_uid,created_at) VALUES (?,?,?)`, groupUID, principalUID, ts(nowUTC()))
 	if isUnique(err) {

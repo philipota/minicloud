@@ -76,6 +76,9 @@ func (s *TokenService) Authenticate(ctx context.Context, raw string) (Principal,
 		return Principal{}, ErrUnauthenticated
 	}
 	_ = s.store.TouchToken(ctx, tok.UID)
+	if groups, err := s.store.EffectiveGroups(ctx, p.TenantUID, p.UID); err == nil {
+		p.Groups = groups
+	}
 	return principalFromToken(tok, p), nil
 }
 
@@ -146,6 +149,9 @@ func AuthenticateServicePrincipal(ctx context.Context, st *store.Store, clientID
 	}
 	if !VerifySecret(p.SecretHash, secret) {
 		return Principal{}, ErrUnauthenticated
+	}
+	if groups, err := st.EffectiveGroups(ctx, p.TenantUID, p.UID); err == nil {
+		p.Groups = groups
 	}
 	return Principal{UID: p.UID, TenantUID: p.TenantUID, Kind: p.Kind, Email: p.Email, Name: p.Name, Groups: p.Groups}, nil
 }

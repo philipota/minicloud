@@ -55,3 +55,20 @@ func TestValidateScope(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestValidGroupName(t *testing.T) {
+	for _, ok := range []string{"admins", "Platform Admins", "Team_A", "ops@prod", "a"} {
+		if !ValidGroupName(ok) {
+			t.Fatalf("expected valid group name %q", ok)
+		}
+	}
+	long := "a"
+	for len(long) < 129 {
+		long += "b"
+	}
+	for _, bad := range []string{"", " devs", "devs ", "a/b", long} {
+		if ValidGroupName(bad) {
+			t.Fatalf("expected invalid group name %q", bad)
+		}
+	}
+}

@@ -18,9 +18,14 @@ const (
 )
 
 var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,62}$`)
+var groupNameRE = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N}._ @-]{0,127}$`)
 
 func ValidName(s string) bool {
 	return nameRE.MatchString(s) && !strings.HasSuffix(s, "-")
+}
+
+func ValidGroupName(s string) bool {
+	return strings.TrimSpace(s) == s && groupNameRE.MatchString(s)
 }
 
 func ValidateScope(scopeType ScopeType, uid string) error {

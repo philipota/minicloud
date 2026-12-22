@@ -18,6 +18,7 @@ import (
 var ErrNotFound = errors.New("not found")
 var ErrConflict = errors.New("conflict")
 var ErrStaleGeneration = errors.New("stale generation")
+var ErrCycle = errors.New("group cycle")
 
 type Store struct {
 	db *sql.DB
@@ -82,6 +83,9 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations(name, applied_at) VALUES (?, ?)`, entry.Name(), ts(time.Now())); err != nil {
 			return err
 		}
+	}
+	if err := s.backfillLocalUserGroups(ctx); err != nil {
+		return fmt.Errorf("backfill local user groups: %w", err)
 	}
 	return nil
 }
