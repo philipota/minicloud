@@ -2,6 +2,7 @@ package local
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -83,12 +84,27 @@ func (d *Driver) applySecrets(ctx context.Context, resDir, uid string, plan []pl
 }
 
 func (d *Driver) listLabeledSecrets(ctx context.Context, uid string) ([]string, error) {
-	out, err := d.cfg.Runner.Run(ctx, d.cfg.RuntimeBin, "secret", "ls",
-		"--filter", "label=minicloud.resource="+uid, "--format", "{{.Name}}")
+	out, err := d.cfg.Runner.Run(ctx, d.cfg.RuntimeBin, "secret", "ls", "--format", "{{.Name}}")
 	if err != nil {
 		return nil, fmt.Errorf("podman secret ls: %w: %s", err, strings.TrimSpace(string(out)))
 	}
-	return parseSecretNames(string(out)), nil
+	names := parseSecretNames(string(out))
+	matched := make([]string, 0, len(names))
+	for _, name := range names {
+		raw, ierr := d.cfg.Runner.Run(ctx, d.cfg.RuntimeBin, "secret", "inspect", name, "--format", "{{json .Spec.Labels}}")
+		if ierr != nil {
+			continue
+		}
+		var labels map[string]string
+		if json.Unmarshal(raw, &labels) != nil {
+			continue
+		}
+		if labels["minicloud.resource"] == uid {
+			matched = append(matched, name)
+		}
+	}
+	sort.Strings(matched)
+	return matched, nil
 }
 
 func parseSecretNames(raw string) []string {

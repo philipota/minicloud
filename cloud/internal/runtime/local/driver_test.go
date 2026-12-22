@@ -24,6 +24,7 @@ type fakeRunner struct {
 	calls            []string
 	active           bool
 	secrets          map[string]string
+	labels           map[string]string
 	failSecretCreate bool
 	lastSecretTemp   string
 }
@@ -52,6 +53,9 @@ func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) ([]by
 				if f.secrets == nil {
 					f.secrets = map[string]string{}
 				}
+				if f.labels == nil {
+					f.labels = map[string]string{}
+				}
 				tmpPath := args[len(args)-1]
 				secret := args[len(args)-2]
 				raw, err := os.ReadFile(tmpPath)
@@ -60,8 +64,18 @@ func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) ([]by
 				}
 				f.lastSecretTemp = tmpPath
 				f.secrets[secret] = string(raw)
+				for i, a := range args {
+					if a == "--label" && i+1 < len(args) {
+						f.labels[secret] = strings.TrimPrefix(args[i+1], "minicloud.resource=")
+					}
+				}
 				return nil, nil
 			case "ls":
+				for _, a := range args {
+					if strings.HasPrefix(a, "label=") || strings.Contains(a, "label=") {
+						return nil, errors.New("invalid filter label")
+					}
+				}
 				names := make([]string, 0, len(f.secrets))
 				for n := range f.secrets {
 					names = append(names, n)
@@ -71,9 +85,18 @@ func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) ([]by
 					return nil, nil
 				}
 				return []byte(strings.Join(names, "\n") + "\n"), nil
+			case "inspect":
+				name := ""
+				if len(args) > 2 {
+					name = args[2]
+				}
+				label := f.labels[name]
+				raw, _ := json.Marshal(map[string]string{"minicloud.resource": label})
+				return raw, nil
 			case "rm":
 				for _, n := range args[2:] {
 					delete(f.secrets, n)
+					delete(f.labels, n)
 				}
 				return nil, nil
 			}
@@ -429,6 +452,10 @@ func TestDeleteCleansLabelOrphans(t *testing.T) {
 	nameA := "minicloud-" + uid + "-env-A"
 	orphan := "minicloud-" + uid + "-env-ORPHAN"
 	runner.secrets[orphan] = "orphan"
+	if runner.labels == nil {
+		runner.labels = map[string]string{}
+	}
+	runner.labels[orphan] = uid
 	if err := d.Delete(context.Background(), uid); err != nil {
 		t.Fatal(err)
 	}

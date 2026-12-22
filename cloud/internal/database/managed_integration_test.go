@@ -53,17 +53,54 @@ func TestManagedDatabaseContainersWithPodman(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			args := []string{"run", "--rm", "-d", "--name", name, "--network", "host",
-				"--userns=keep-id:uid=" + strconv.Itoa(owner.UID) + ",gid=" + strconv.Itoa(owner.GID),
-				"--user", strconv.Itoa(owner.UID) + ":" + strconv.Itoa(owner.GID)}
-			for _, cap := range spec.Capabilities {
-				args = append(args, "--cap-add", strings.TrimPrefix(cap, "CAP_"))
+			rootless := os.Geteuid() != 0
+
+			secretNames := []string{}
+			for key, value := range spec.SecretEnv {
+				secretName := "minicloud-it-" + mode + "-env-" + key
+				tmp, err := os.CreateTemp(t.TempDir(), "secret-*")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := tmp.Chmod(0o600); err != nil {
+					_ = tmp.Close()
+					t.Fatal(err)
+				}
+				if _, err := tmp.WriteString(value); err != nil {
+					_ = tmp.Close()
+					t.Fatal(err)
+				}
+				if err := tmp.Close(); err != nil {
+					t.Fatal(err)
+				}
+				_ = exec.Command("podman", "secret", "rm", secretName).Run()
+				if out, err := exec.Command("podman", "secret", "create", "--replace", "--label", "minicloud.test="+name, secretName, tmp.Name()).CombinedOutput(); err != nil {
+					t.Fatalf("podman secret create: %v: %s", err, out)
+				}
+				secretNames = append(secretNames, secretName)
+				t.Cleanup(func() {
+					_ = exec.Command("podman", "secret", "rm", secretName).Run()
+				})
 			}
+			defer func() {
+				for _, n := range secretNames {
+					_ = exec.Command("podman", "secret", "rm", n).Run()
+				}
+			}()
+
+			args := []string{"run", "--rm", "-d", "--name", name, "--network", "host", "--pull=missing", "--cap-drop=ALL"}
+			for _, capability := range spec.Capabilities {
+				args = append(args, "--cap-add", strings.TrimPrefix(capability, "CAP_"))
+			}
+			if rootless {
+				args = append(args, "--userns=keep-id:uid="+strconv.Itoa(owner.UID)+",gid="+strconv.Itoa(owner.GID))
+			}
+			args = append(args, "--user", strconv.Itoa(owner.UID)+":"+strconv.Itoa(owner.GID))
 			for k, v := range spec.Env {
 				args = append(args, "-e", k+"="+v)
 			}
-			for k, v := range spec.SecretEnv {
-				args = append(args, "-e", k+"="+v)
+			for key := range spec.SecretEnv {
+				args = append(args, "--secret", "minicloud-it-"+mode+"-env-"+key+",type=env,target="+key)
 			}
 			for _, vol := range spec.Volumes {
 				args = append(args, "-v", dataDir+":"+vol.ContainerPath+":Z")
@@ -73,6 +110,13 @@ func TestManagedDatabaseContainersWithPodman(t *testing.T) {
 			}
 			args = append(args, spec.Image)
 			args = append(args, spec.Args...)
+			for _, secret := range spec.SecretEnv {
+				for _, a := range args {
+					if strings.Contains(a, secret) {
+						t.Fatalf("secret value leaked in podman argv: %v", args)
+					}
+				}
+			}
 			_ = exec.Command("podman", "rm", "-f", name).Run()
 			if out, err := exec.Command("podman", args...).CombinedOutput(); err != nil {
 				t.Fatalf("podman run: %v: %s", err, out)
