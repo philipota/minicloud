@@ -123,7 +123,7 @@ func architectureEndpointProtocol(provider, typ string) string {
 		return "http"
 	case "messaging":
 		switch typ {
-		case "artemis", "mqtt":
+		case "broker", "artemis", "mqtt":
 			return "mqtt"
 		case "eventbroker":
 			return "nats"
@@ -386,9 +386,16 @@ func (s *Server) handleTenantArchitecture(w http.ResponseWriter, r *http.Request
 				}
 				resID := architectureNodeID("resource", res.UID)
 				typeLabel := res.Provider + "/" + res.Type
+				serviceSubtitle := res.Provider + "/" + res.Type
 				if s.deps.Catalog != nil {
 					if rt, err := s.deps.Catalog.Get(res.Provider, res.Type); err == nil {
 						typeLabel = rt.Name
+						if rt.Service != "" {
+							serviceSubtitle = rt.Service
+							if rt.ServiceVersion != "" {
+								serviceSubtitle += " · " + rt.ServiceVersion
+							}
+						}
 					}
 				}
 				exposure := architectureEffectiveExposure(res)
@@ -402,7 +409,7 @@ func (s *Server) handleTenantArchitecture(w http.ResponseWriter, r *http.Request
 				}
 				nodes = append(nodes, architectureNode{
 					ID: resID, Kind: "resource", UID: res.UID, Name: res.Name, Label: typeLabel,
-					Subtitle: res.Provider + "/" + res.Type, Provider: res.Provider, Type: res.Type,
+					Subtitle: serviceSubtitle, Provider: res.Provider, Type: res.Type,
 					Plan: res.Plan, Location: res.Location, Exposure: exposure, Provisioning: res.Status.ProvisioningState, Health: res.Status.Health,
 					Project: res.Project, ResourceGroup: res.ResourceGroup, ProjectUID: res.ProjectUID,
 					GroupUID: res.GroupUID, Tags: res.Tags, Outputs: res.Outputs, Endpoints: endpoints,

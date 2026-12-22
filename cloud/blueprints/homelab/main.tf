@@ -80,7 +80,7 @@ resource "minicloud_resource" "sql" {
     storageGb = 20
     exposure  = "private"
   })
-  tags = { role = "database", engine = "postgresql" }
+  tags = { role = "database" }
 }
 
 resource "minicloud_resource" "s3" {
@@ -94,7 +94,7 @@ resource "minicloud_resource" "s3" {
     storageGb = 50
     exposure  = "private"
   })
-  tags = { role = "object-storage", engine = "minio" }
+  tags = { role = "object-storage" }
 }
 
 resource "minicloud_resource" "keyvault" {
@@ -133,7 +133,7 @@ resource "minicloud_resource" "forgejo" {
     storageGb = 20
     exposure  = "private"
   })
-  tags = { role = "git", engine = "forgejo" }
+  tags = { role = "git" }
 }
 
 resource "minicloud_resource" "drive" {
@@ -147,28 +147,28 @@ resource "minicloud_resource" "drive" {
     storageGb = 20
     exposure  = "private"
   })
-  tags = { role = "drive", engine = "sync-in" }
+  tags = { role = "drive" }
 }
 
-resource "minicloud_resource" "gotify" {
+resource "minicloud_resource" "notify" {
   project        = minicloud_project.homelab.name
   resource_group = minicloud_resource_group.apps.name
   provider_type  = "notify"
-  type           = "gotify"
+  type           = "notify"
   name           = "notify"
   plan           = "small"
   spec = jsonencode({
     storageGb = 2
     exposure  = "private"
   })
-  tags = { role = "notifications", engine = "gotify" }
+  tags = { role = "notifications", service = "notify" }
 }
 
-resource "minicloud_resource" "artemis" {
+resource "minicloud_resource" "broker" {
   project        = minicloud_project.homelab.name
   resource_group = minicloud_resource_group.apps.name
   provider_type  = "messaging"
-  type           = "artemis"
+  type           = "broker"
   name           = "broker"
   plan           = "small"
   spec = jsonencode({
@@ -176,7 +176,7 @@ resource "minicloud_resource" "artemis" {
     exposure  = "private"
     tls       = true
   })
-  tags = { role = "messaging", engine = "activemq-artemis" }
+  tags = { role = "messaging", service = "messaging" }
 }
 
 resource "minicloud_resource" "vpn" {
@@ -190,7 +190,7 @@ resource "minicloud_resource" "vpn" {
     storageGb = 1
     exposure  = "public"
   })
-  tags = { role = "vpn", engine = "wg-easy" }
+  tags = { role = "vpn" }
 }
 
 resource "minicloud_resource" "web" {
@@ -204,7 +204,7 @@ resource "minicloud_resource" "web" {
     storageGb = 1
     exposure  = "public"
   })
-  tags = { role = "website", engine = "nginx" }
+  tags = { role = "website" }
 }
 
 resource "minicloud_resource" "vaultwarden" {
@@ -219,7 +219,7 @@ resource "minicloud_resource" "vaultwarden" {
     port     = 80
     exposure = "private"
   })
-  tags = { role = "passwords", engine = "vaultwarden" }
+  tags = { role = "passwords" }
 }
 
 resource "minicloud_resource" "portal" {
@@ -267,8 +267,8 @@ output "resource_uids" {
     dns         = minicloud_resource.dns.uid
     forgejo     = minicloud_resource.forgejo.uid
     drive       = minicloud_resource.drive.uid
-    gotify      = minicloud_resource.gotify.uid
-    artemis     = minicloud_resource.artemis.uid
+    notify      = minicloud_resource.notify.uid
+    broker      = minicloud_resource.broker.uid
     vpn         = minicloud_resource.vpn.uid
     web         = minicloud_resource.web.uid
     vaultwarden = minicloud_resource.vaultwarden.uid

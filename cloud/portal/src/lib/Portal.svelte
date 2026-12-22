@@ -62,11 +62,12 @@
   let createdSecret = $state<any>(null);
   let identityNotice = $state<any>(null);
   let newAssign = $state({ principalUid: "", role: "reader", scopeType: "tenant", scopeUid: "" });
-  let resForm = $state({ provider: "db", type: "postgresql", name: "", plan: "small", spec: '{"storageGb":10}' });
+  let resForm = $state({ provider: "sql", type: "postgresql", name: "", plan: "small", spec: '{"storageGb":10}' });
   let reveal = $state<Record<string, string>>({});
   let rotateDrafts = $state<Record<string, string>>({});
   let secretDraft = $state({ name: "", value: "" });
   let dnsDraft = $state({ name: "", type: "A", value: "" });
+  let notifyDraft = $state({ title: "", channel: "", message: "" });
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let typeSearchTimer: ReturnType<typeof setTimeout> | undefined;
   let resourceSeq = 0;
@@ -91,7 +92,7 @@
     for (const r of tenantResources) {
       const key = `${r.provider}/${r.type}`;
       if (!map.has(key)) {
-        map.set(key, { key, provider: r.provider, kind: r.type, name: `${r.provider} / ${r.type}`, plans: [], versions: [], actions: [], total: 0, healthy: 0, degraded: 0 });
+        map.set(key, { key, provider: r.provider, kind: r.type, service: r.provider, serviceVersion: "2026.1", name: `${r.provider} / ${r.type}`, description: "", capabilities: [], plans: [], versions: [], actions: [], total: 0, healthy: 0, degraded: 0 });
       }
       const entry = map.get(key);
       entry.total += 1;
@@ -137,6 +138,12 @@
   function typeName(r: any) {
     const kind = r.type ?? r.kind;
     return catalog.find((rt) => rt.provider === r.provider && rt.kind === kind)?.name || `${r.provider}/${kind}`;
+  }
+  function serviceLabelFor(r: any) {
+    const kind = r.type ?? r.kind;
+    const rt = catalog.find((item) => item.provider === r.provider && item.kind === kind);
+    if (!rt) return `${r.provider}/${kind}`;
+    return `${rt.service || rt.provider} · v${rt.serviceVersion || "2026.1"}`;
   }
   function resourceActions(r: any) {
     return catalog.find((rt) => rt.provider === r.provider && rt.kind === r.type)?.actions || [];
@@ -209,6 +216,11 @@
       if (!tenant) throw new Error("Aucun tenant disponible");
       projects = (await api(`/api/v1/tenants/${tenant.name}/projects`)).items || [];
       catalog = (await api("/api/v1/catalog")).items || [];
+      if (catalog.length && !catalog.some((rt: any) => rt.provider === resForm.provider && rt.kind === resForm.type)) {
+        resForm.provider = catalog[0].provider;
+        resForm.type = catalog[0].kind;
+        resForm.plan = catalog[0].plans?.[0]?.name || "small";
+      }
       settings = (await api("/api/v1/settings")).sections || {};
       roles = (await api("/api/v1/roles")).items || [];
       servicePrincipals = (await api(`/api/v1/tenants/${tenant.name}/servicePrincipals`)).items || [];
@@ -381,6 +393,7 @@
     rotateDrafts = {};
     secretDraft = { name: "", value: "" };
     dnsDraft = { name: "", type: "A", value: "" };
+    notifyDraft = { title: "", channel: "", message: "" };
     view = "resource";
     setURL(`/resources/${encodeURIComponent(uid)}`);
     void loadResourceDetail(uid);
@@ -624,6 +637,15 @@
     if (ok) dnsDraft = { name: "", type: "A", value: "" };
   }
 
+  async function publishNotify(r: any) {
+    if (!notifyDraft.message.trim()) return;
+    const payload: any = { message: notifyDraft.message.trim() };
+    if (notifyDraft.title.trim()) payload.title = notifyDraft.title.trim();
+    if (notifyDraft.channel.trim()) payload.channel = notifyDraft.channel.trim();
+    const ok = await actionResource(r, "publish", payload);
+    if (ok) notifyDraft = { title: "", channel: "", message: "" };
+  }
+
   async function downloadTerraform(path: string, filename: string) {
     error = "";
     try {
@@ -850,7 +872,7 @@
                 {#each tenantResources.slice(0, 6) as r}
                   <tr>
                     <td><button class="link-btn" onclick={() => openResource(r.uid)}>{r.name}</button><div class="mono small muted">{r.uid}</div></td>
-                    <td><button class="link-btn mono small" onclick={() => openType(r.provider, r.type)}>{r.provider}/{r.type}</button></td>
+                    <td><button class="link-btn small" onclick={() => openType(r.provider, r.type)}>{typeName(r)}</button></td>
                     <td><span class={`tag ${provClass(r)}`}>{r.status?.provisioningState || "Pending"}</span></td>
                   </tr>
                 {/each}
@@ -932,9 +954,9 @@
             <div class="type-grid">
               {#each typeIndex as t}
                 <button class="type-card" onclick={() => openType(t.provider, t.kind)} aria-label={`Voir les ressources de type ${t.name}`}>
-                  <div class="row" style="justify-content:space-between"><span class="eyebrow">{t.provider}</span><span class="type-count">{t.total}</span></div>
+                  <div class="row" style="justify-content:space-between"><span class="eyebrow">{t.service || t.provider}</span><span class="type-count">{t.total}</span></div>
                   <strong class="type-name">{t.name}</strong>
-                  <div class="mono small muted">{t.kind}</div>
+                  <div class="small muted">v{t.serviceVersion || "2026.1"}</div>
                   <div class="row" style="margin-top:auto;padding-top:.5rem">
                     {#if t.total === 0}<span class="tag">Aucune ressource</span>
                     {:else}<span class="tag ok">{t.healthy} saine{t.healthy === 1 ? "" : "s"}</span>{#if t.degraded > 0}<span class="tag warn">{t.degraded} à vérifier</span>{/if}{/if}
@@ -965,7 +987,7 @@
                   {#each resourceResults as r}
                     <tr>
                       <td><button class="link-btn" onclick={() => openResource(r.uid)}>{r.name}</button><div class="mono small muted">{r.uid}</div></td>
-                      <td class="col-type"><button class="link-btn mono small" onclick={() => openType(r.provider, r.type)}>{r.provider}/{r.type}</button></td>
+                      <td class="col-type"><button class="link-btn small" onclick={() => openType(r.provider, r.type)}>{typeName(r)}</button></td>
                       <td class="col-location">{r.project} / {r.resourceGroup}<div class="small muted mono">{r.id}</div></td>
                       <td class="col-plan nowrap">{r.plan}</td>
                       <td><span class={`tag ${provClass(r)}`}>{r.status?.provisioningState || "Pending"}</span> <span class={`tag ${healthClass(r)}`}>{r.status?.health || "n/a"}</span></td>
@@ -988,15 +1010,16 @@
         <section class="panel panel-pad">
           <div class="row" style="justify-content:space-between;align-items:flex-start">
             <div style="min-width:0">
-              <p class="eyebrow">{selectedTypeParts.provider} · {selectedTypeParts.kind}</p>
+              <p class="eyebrow">{selectedTypeMeta?.service || selectedTypeParts.provider} · v{selectedTypeMeta?.serviceVersion || "2026.1"}</p>
               <h2 class="detail-title">{selectedTypeMeta?.name || selectedTypeKey}</h2>
-              <p class="muted small">Ressources de ce type dans tous les projets du tenant.</p>
+              {#if selectedTypeMeta?.description}<p class="muted small" style="margin:.25rem 0">{selectedTypeMeta.description}</p>{/if}
+              <p class="muted small">Ressources de ce service dans tous les projets du tenant.</p>
             </div>
             <button class="btn btn-primary btn-sm" onclick={() => prepareCreate(selectedTypeMeta)}>Créer ce type</button>
           </div>
           <div class="row" style="margin-top:.75rem">
             <span class="tag">{selectedTypeEntry?.total ?? typeResources.length} ressource{(selectedTypeEntry?.total ?? typeResources.length) === 1 ? "" : "s"}</span>
-            {#if selectedTypeMeta?.versions?.length}<span class="tag">Versions {selectedTypeMeta.versions.join(", ")}</span>{/if}
+            {#if selectedTypeMeta?.versions?.length}<span class="tag">API {selectedTypeMeta.versions.join(", ")}</span>{/if}
             {#if selectedTypeMeta?.actions?.length}<span class="tag">Actions {selectedTypeMeta.actions.join(", ")}</span>{/if}
           </div>
           {#if selectedTypeMeta?.plans?.length}
@@ -1054,7 +1077,7 @@
           <section class="panel panel-pad resource-hero">
             <div class="row" style="justify-content:space-between;align-items:flex-start">
               <div style="min-width:0">
-                <p class="eyebrow">{typeName(activeResource)} · {activeResource.provider}/{activeResource.type}</p>
+                <p class="eyebrow">{typeName(activeResource)} · {serviceLabelFor(activeResource)}</p>
                 <h2 class="detail-title">{activeResource.name}</h2>
                 <div class="row" style="margin-top:.5rem">
                   <span class={`tag ${provClass(activeResource)}`}>{activeResource.status?.provisioningState || "Pending"}</span>
@@ -1085,7 +1108,7 @@
               <section class="panel panel-pad">
                 <h2>Vue d'ensemble</h2>
                 <dl class="kv">
-                  <dt>Type</dt><dd><button class="link-btn" onclick={() => openType(activeResource.provider, activeResource.type)}>{activeResource.provider}/{activeResource.type}</button></dd>
+                  <dt>Type</dt><dd><button class="link-btn" onclick={() => openType(activeResource.provider, activeResource.type)}>{typeName(activeResource)}</button></dd>
                   <dt>Nom</dt><dd>{activeResource.name}</dd>
                   <dt>UUID</dt><dd class="mono">{activeResource.uid}</dd>
                   <dt>ID canonique</dt><dd class="mono">{activeResource.id}</dd>
@@ -1124,6 +1147,16 @@
                         <div class="field"><label for="dns-value">Valeur</label><input id="dns-value" class="input" placeholder="203.0.113.10" bind:value={dnsDraft.value} /></div>
                       </div>
                       <button class="btn btn-primary btn-sm" type="submit" disabled={busy || !dnsDraft.name.trim() || !dnsDraft.value.trim()}>Ajouter l'enregistrement</button>
+                    </form>
+                  {:else if activeResource.provider === "notify"}
+                    <form class="inline-form" onsubmit={(e) => { e.preventDefault(); void publishNotify(activeResource); }}>
+                      <h3>Publier une notification</h3>
+                      <div class="grid cols-3">
+                        <div class="field"><label for="notify-title">Titre</label><input id="notify-title" class="input" placeholder="Alerte" bind:value={notifyDraft.title} /></div>
+                        <div class="field"><label for="notify-channel">Canal (optionnel)</label><input id="notify-channel" class="input" placeholder="ops" bind:value={notifyDraft.channel} /></div>
+                        <div class="field"><label for="notify-message">Message</label><input id="notify-message" class="input" placeholder="Message de test" bind:value={notifyDraft.message} /></div>
+                      </div>
+                      <button class="btn btn-primary btn-sm" type="submit" disabled={busy || !notifyDraft.message.trim()}>Publier</button>
                     </form>
                   {/if}
                 </section>
@@ -1286,7 +1319,7 @@
               {#each [...new Set(catalog.map((rt) => rt.provider))] as provider}<option value={provider}>{provider}</option>{/each}
             </select></div>
             <div class="field"><label for="rkind">Service</label><select id="rkind" class="input" bind:value={resForm.type}>
-              {#each catalog.filter((rt) => rt.provider === resForm.provider) as rt}<option value={rt.kind}>{rt.name} ({rt.kind})</option>{/each}
+              {#each catalog.filter((rt) => rt.provider === resForm.provider) as rt}<option value={rt.kind}>{rt.name}</option>{/each}
             </select></div>
             <div class="field"><label for="rplan">Plan</label><select id="rplan" class="input" bind:value={resForm.plan}>
               {#each selectedPlans as p}<option value={p.name}>{p.name} · {p.cpuMillicores}m CPU / {p.memoryMB} Mo / {p.storageGB} Go</option>{/each}
@@ -1302,9 +1335,13 @@
         <div class="grid cols-2">
           {#each catalog as rt}
             <article class="panel panel-pad">
-              <div class="row" style="justify-content:space-between"><span class="eyebrow">{rt.provider}</span><span class="tag">{rt.kind}</span></div>
+              <div class="row" style="justify-content:space-between"><span class="eyebrow">{rt.service || rt.provider}</span><span class="tag">v{rt.serviceVersion || "2026.1"}</span></div>
               <h2>{rt.name}</h2>
-              <p class="muted small">Versions: {(rt.versions || []).join(", ")} · Actions: {(rt.actions || []).join(", ") || "—"}</p>
+              {#if rt.description}<p class="muted small" style="margin:.15rem 0 .45rem">{rt.description}</p>{/if}
+              <div class="row" style="margin-bottom:.45rem">
+                {#each rt.capabilities || [] as cap}<span class="tag">{cap}</span>{/each}
+              </div>
+              <p class="muted small">Actions: {(rt.actions || []).join(", ") || "—"}</p>
               <div class="row">
                 {#each rt.plans || [] as p}<span class="tag">{p.name}: {p.cpuMillicores}m / {p.memoryMB} Mo / {p.storageGB} Go</span>{/each}
               </div>

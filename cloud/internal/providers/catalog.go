@@ -12,6 +12,9 @@ import (
 )
 
 func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.Runtime, sec *secrets.Service, st *store.Store) error {
+	registerType := func(rt catalog.ResourceType) error {
+		return cat.Register(applyServiceMetadata(rt))
+	}
 	spec := schema(map[string]any{"version": map[string]any{"type": "string"}, "storageGb": map[string]any{"type": "integer", "minimum": 1}, "exposure": map[string]any{"type": "string"}})
 	defs := []*simpleProvider{
 		{rt: rt, sec: sec, image: "docker.io/library/postgres:17", port: cloudruntime.Port{Name: "postgres", ContainerPort: 5432, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/postgresql/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secretEnvNames: map[string]string{"password": "POSTGRES_PASSWORD"}, env: func(r domain.Resource) map[string]string {
@@ -104,33 +107,6 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			imageFn                     func(r domain.Resource) string
 			portFn                      func(r domain.Resource) cloudruntime.Port
 		}{
-			provider: "notify", kind: "gotify", name: "MiniCloud Notify (Gotify)", image: "docker.io/gotify/server:3.0",
-			port: cloudruntime.Port{Name: "http", ContainerPort: 8080, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/app/data"},
-			plans:   []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 128, StorageGB: 2}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}},
-			secrets: map[string]string{"password": "GOTIFY_DEFAULTUSER_PASS"},
-			env: func(r domain.Resource) map[string]string {
-				return map[string]string{"GOTIFY_DEFAULTUSER_NAME": "admin"}
-			},
-			extra: func(r domain.Resource) map[string]any {
-				return map[string]any{"engine": "gotify", "docsUrl": "/", "apiUrl": "/message"}
-			},
-			actions:   []string{"backup", "restore", "rotate-secret", "restart"},
-			specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}},
-		},
-		struct {
-			provider, kind, name, image string
-			command                     []string
-			port                        cloudruntime.Port
-			volume                      cloudruntime.Volume
-			plans                       []catalog.Plan
-			secrets                     map[string]string
-			env                         func(r domain.Resource) map[string]string
-			extra                       func(r domain.Resource) map[string]any
-			actions                     []string
-			specProps                   map[string]any
-			imageFn                     func(r domain.Resource) string
-			portFn                      func(r domain.Resource) cloudruntime.Port
-		}{
 			provider: "web", kind: "static", name: "MiniCloud Web Static", image: "docker.io/library/nginx:1.29-alpine",
 			port: cloudruntime.Port{Name: "http", ContainerPort: 80, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/usr/share/nginx/html"},
 			plans:   []catalog.Plan{{Name: "small", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}, {Name: "medium", CPUMillicores: 100, MemoryMB: 128, StorageGB: 5}},
@@ -155,7 +131,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			imageFn                     func(r domain.Resource) string
 			portFn                      func(r domain.Resource) cloudruntime.Port
 		}{
-			provider: "messaging", kind: "artemis", name: "MiniCloud MQTT / EventBroker (ActiveMQ Artemis)", image: "docker.io/apache/artemis:2.57.0",
+			provider: "messaging", kind: "broker", name: "MiniCloud MQTT / EventBroker (ActiveMQ Artemis)", image: "docker.io/apache/artemis:2.57.0",
 			port: cloudruntime.Port{Name: "mqtt", ContainerPort: 1883, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/artemis-instance"},
 			plans:   []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 1024, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 2048, StorageGB: 100}},
 			secrets: map[string]string{"password": "ARTEMIS_PASSWORD"},
@@ -197,15 +173,25 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		for n := range d.secrets {
 			secretNames = append(secretNames, n)
 		}
-		rtType := catalog.ResourceType{Provider: d.provider, Kind: d.kind, Name: d.name, Versions: []string{"v1"}, SpecSchema: schema(d.specProps), Plans: d.plans, SecretNames: secretNames, Actions: d.actions}
+		rtType := applyServiceMetadata(catalog.ResourceType{Provider: d.provider, Kind: d.kind, Name: d.name, Versions: []string{"v1"}, SpecSchema: schema(d.specProps), Plans: d.plans, SecretNames: secretNames, Actions: d.actions})
 		if err := cat.Register(rtType); err != nil {
 			return err
 		}
 		sp.typ = rtType
 		res.RegisterProvider(d.provider, d.kind, sp)
+		if d.provider == "messaging" && d.kind == "broker" {
+			legacy := rtType
+			legacy.Kind = "artemis"
+			legacy.Name = "MiniCloud Messaging (legacy)"
+			legacy = applyServiceMetadata(legacy)
+			if err := cat.Register(legacy); err != nil {
+				return err
+			}
+			res.RegisterProvider("messaging", "artemis", sp)
+		}
 	}
 	dnsZone := &dnsZoneProvider{}
-	if err := cat.Register(catalog.ResourceType{Provider: "network", Kind: "dns-zone", Name: "MiniCloud DNS Zone", Versions: []string{"v1"}, SpecSchema: schema(map[string]any{"domain": map[string]any{"type": "string"}}), Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 0, MemoryMB: 0, StorageGB: 0}}, Actions: []string{"put-record", "delete-record"}}); err != nil {
+	if err := registerType(catalog.ResourceType{Provider: "network", Kind: "dns-zone", Name: "MiniCloud DNS Zone", Versions: []string{"v1"}, SpecSchema: schema(map[string]any{"domain": map[string]any{"type": "string"}}), Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 0, MemoryMB: 0, StorageGB: 0}}, Actions: []string{"put-record", "delete-record"}}); err != nil {
 		return err
 	}
 	res.RegisterProvider("network", "dns-zone", dnsZone)
@@ -229,24 +215,45 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		Plans:   []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 1}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 5}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 20}},
 		Actions: []string{"restart", "backup", "restore", "rotate-secret"},
 	}
-	if err := cat.Register(caType); err != nil {
+	if err := registerType(caType); err != nil {
 		return err
 	}
 	res.RegisterProvider("compute", "container-app", ca)
 
 	kv := &keyVaultProvider{sec: sec}
 	kvType := catalog.ResourceType{Provider: "security", Kind: "keyvault", Name: "KeyVault", Versions: []string{"v1"}, SpecSchema: schema(map[string]any{"tier": map[string]any{"type": "string"}}), Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}}, Actions: []string{"put-secret", "rotate-secret"}}
-	if err := cat.Register(kvType); err != nil {
+	if err := registerType(kvType); err != nil {
 		return err
 	}
 	res.RegisterProvider("security", "keyvault", kv)
+
+	notifyProv := &notifyProvider{}
+	notifyType := applyServiceMetadata(catalog.ResourceType{
+		Provider: "notify", Kind: "notify", Name: "MiniCloud Notify", Versions: []string{"v1"},
+		SpecSchema: schema(map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}}),
+		Plans:      []catalog.Plan{{Name: "small", CPUMillicores: 0, MemoryMB: 0, StorageGB: 1}, {Name: "medium", CPUMillicores: 0, MemoryMB: 0, StorageGB: 10}},
+		Actions:    []string{"put-channel", "delete-channel", "publish", "clear-messages", "restart"},
+	})
+	if err := cat.Register(notifyType); err != nil {
+		return err
+	}
+	res.RegisterProvider("notify", "notify", notifyProv)
+	legacyNotify := notifyType
+	legacyNotify.Kind = "gotify"
+	legacyNotify.Name = "MiniCloud Notify (legacy)"
+	legacyNotify = applyServiceMetadata(legacyNotify)
+	if err := cat.Register(legacyNotify); err != nil {
+		return err
+	}
+	res.RegisterProvider("notify", "gotify", notifyProv)
+
 	for i, p := range defs {
 		m := meta[i]
 		secretNames := make([]string, 0, len(p.secretEnvNames))
 		for n := range p.secretEnvNames {
 			secretNames = append(secretNames, n)
 		}
-		rtType := catalog.ResourceType{Provider: m.provider, Kind: m.kind, Name: m.name, Versions: []string{"v1"}, SpecSchema: spec, Plans: p.plans, SecretNames: secretNames, Actions: m.actions}
+		rtType := applyServiceMetadata(catalog.ResourceType{Provider: m.provider, Kind: m.kind, Name: m.name, Versions: []string{"v1"}, SpecSchema: spec, Plans: p.plans, SecretNames: secretNames, Actions: m.actions})
 		if err := cat.Register(rtType); err != nil {
 			return err
 		}

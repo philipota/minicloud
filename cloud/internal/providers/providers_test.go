@@ -166,7 +166,7 @@ func TestProvidersCatalogSpecsSecretsAndPlan(t *testing.T) {
 
 func TestServiceVerticalsCatalogAndDNS(t *testing.T) {
 	cat, rsvc, _, rt, _ := setup(t)
-	verticals := [][2]string{{"sql", "postgresql"}, {"sql", "mysql"}, {"messaging", "eventbroker"}, {"storage", "drive"}, {"compute", "container-app"}, {"network", "dns-zone"}, {"security", "keyvault"}, {"dev", "git"}, {"notify", "gotify"}, {"web", "static"}, {"network", "vpn"}, {"messaging", "artemis"}}
+	verticals := [][2]string{{"sql", "postgresql"}, {"sql", "mysql"}, {"storage", "s3"}, {"storage", "drive"}, {"compute", "container-app"}, {"network", "dns-zone"}, {"security", "keyvault"}, {"dev", "git"}, {"notify", "notify"}, {"web", "static"}, {"network", "vpn"}, {"messaging", "broker"}, {"db", "redis"}}
 	for _, k := range verticals {
 		rtType, err := cat.Get(k[0], k[1])
 		if err != nil {
@@ -176,7 +176,7 @@ func TestServiceVerticalsCatalogAndDNS(t *testing.T) {
 		if !ok {
 			t.Fatalf("provider missing %v", k)
 		}
-		if k[1] == "dns-zone" || k[1] == "keyvault" {
+		if k[1] == "dns-zone" || k[1] == "keyvault" || (k[0] == "notify" && k[1] == "notify") {
 			continue
 		}
 		uid, _ := domain.NewUID()

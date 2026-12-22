@@ -295,6 +295,14 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 	s.record(r, p, ten.UID, proj.UID, "resourcegroups.create", uid, "resource_group", "Succeeded", nil)
 	writeJSON(w, 201, item)
 }
+func (s *Server) handleServices(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	if s.forbid(w, p, rbac.ActionResourcesRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}) {
+		return
+	}
+	writeJSON(w, 200, map[string]any{"items": s.deps.Catalog.Services()})
+}
+
 func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.principal(r)
 	if s.forbid(w, p, rbac.ActionResourcesRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}) {

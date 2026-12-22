@@ -11,7 +11,8 @@ et bootstrap local.
 - État local Unix : `state.db` (SQLite WAL), `secrets.key`, `bootstrap.json`,
   `setup.token`, répertoires `resources/` (permissions `0700`/`0600`).
 - API : `/healthz`, `/api/v1/openapi.json`, `/api/v1/setup`, `/api/v1/auth/token`,
-  `/api/v1/me`, `/api/v1/settings`, `/api/v1/tenants/.../projects`,
+  `/api/v1/me`, `/api/v1/settings`, `/api/v1/services`, `/api/v1/catalog`,
+  `/api/v1/notify/{uid}/messages`, `/api/v1/tenants/.../projects`,
   resource groups, ressources génériques, locks, secrets/reveal, opérations,
   RBAC, service principals, audit.
 - Runtime Unix/OCI (`crun`/`runc`), unités systemd persistantes, bundles OCI et
@@ -70,16 +71,36 @@ et bootstrap local.
   `tenantId`), sans secret utilisateur ; jetons courts via
   `POST /api/v1/identity/token` (`resourceUid` + clé de bootstrap locale émise
   une seule fois), assignable aux rôles RBAC, supprimée avec la ressource.
+- **Contrats de service MiniCloud** : le catalogue public expose des services
+  versionnés (`service`, `serviceVersion`, `description`, `capabilities`) et
+  masque les backends internes/images (`Backend`, `BackendVersion`, `Hidden`
+  ne sont jamais sérialisés). `GET /api/v1/services` regroupe les services par
+  version (`2026.1`), tandis que `GET /api/v1/catalog` ne renvoie que les
+  variantes canoniques visibles. Les anciens types (`db/postgresql`,
+  `messaging/artemis`, `messaging/eventbroker`, `messaging/mqtt`,
+  `notify/gotify`) restent résolus comme alias cachés pour compatibilité.
 - **Verticales de service** : MiniCloud SQL (`sql/postgresql`, `sql/mysql`),
-  MiniCloud S3 (`storage/s3`), MiniCloud EventBroker (`messaging/eventbroker`,
-  NATS JetStream), MiniCloud Drive (`storage/drive`, Sync-in — équivalent
-  Google Drive/OneDrive), MiniCloud Container App (`compute/container-app`),
-  MiniCloud DNS (`network/dns-zone`, enregistrements A/AAAA/CNAME/TXT/MX/NS/SRV) ;
-  serveur DNS autoritaire Go activable via `MINICLOUD_DNS_ADDR` (`:53` par défaut
-  si défini) qui sert les zones/enregistrements stockés dans le control plane.
-- **MiniCloud KeyVault** (`security/keyvault`, natif sans conteneur) : coffre
-  chiffré AES-GCM, actions `put-secret`/`rotate-secret` (nom + valeur), secrets
-  versionnés consultables via `secrets/{nom}/reveal`, `vaultUri`/`secretCount`.
+  MiniCloud S3 (`storage/s3`), MiniCloud Messaging (`messaging/broker`, backend
+  ActiveMQ Artemis), MiniCloud Drive (`storage/drive`, backend Sync-in),
+  MiniCloud Git (`dev/git`, backend Forgejo), MiniCloud Container App
+  (`compute/container-app`), MiniCloud DNS (`network/dns-zone`, natif sans
+  conteneur, enregistrements A/AAAA/CNAME/TXT/MX/NS/SRV) ; serveur DNS
+  autoritaire Go activable via `MINICLOUD_DNS_ADDR` (`:53` par défaut si défini)
+  qui sert les zones/enregistrements stockés dans le control plane. Les
+  backends éprouvés SQL/S3/Messaging/Drive/Git restent derrière les contrats
+  de service, couverts par les tests de conformité (`providers/contracts.go`,
+  `providers/conformance_test.go`).
+- **MiniCloud Notify natif** (`notify/notify`, sans conteneur) : canaux et
+  messages gérés par le control plane (stockés dans les outputs de la
+  ressource), actions `put-channel`, `delete-channel`, `publish`,
+  `clear-messages`, API `GET/POST /api/v1/notify/{uid}/messages` avec RBAC et
+  audit. L'ancien alias `notify/gotify` résout vers ce même backend natif.
+- **MiniCloud KeyVault** (`security/keyvault`, backend natif sans conteneur) :
+  coffre chiffré AES-GCM, actions `put-secret`/`rotate-secret` (nom + valeur),
+  secrets versionnés consultables via `secrets/{nom}/reveal`,
+  `vaultUri`/`secretCount`. Le contrat `VaultBackend` est testé par la suite
+  de conformité et peut recevoir un backend alternatif (ex. OpenBao) sans
+  changer les ressources utilisateur.
 - **Sauvegardes/restauration** : `cloudctl backup` / `cloudctl restore` (archive
   age chiffrée, restauration complète ou sélective) et actions provider
   `backup`/`restore`.
@@ -104,7 +125,8 @@ et bootstrap local.
 - **Captures/E2E visuels** : captures du portail dans `docs/screenshots/minicloud-*.png`
   (login, vue d'ensemble, explorateur, recherche UUID, type de composant, détail
   composant, secrets, architecture logique, architecture cloud AWS/Azure,
-  sélections, projets, marketplace, réglages, identité, activité, mobile) ;
+  sélections, notify natif, projets, marketplace générique, réglages,
+  identité, activité, mobile) ;
   parcours Playwright vérifié sans erreur console ni débordement, y compris
   deep links (`?select`, `?view=cloud`) et navigation arrière.
 - **Tests d'acceptance OpenTofu** : `cloud/provider-opentofu/acceptance_test.go`
