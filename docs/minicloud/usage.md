@@ -282,6 +282,12 @@ récupération sont à usage unique. Un administrateur peut réinitialiser la MF
 d'un utilisateur avec `minicloud identity mfa reset <uid> --yes`, ce qui
 invalide ses sessions web.
 
+Sauvegardes locales : en plus des archives age ponctuelles
+(`minicloud system backup|restore`), le dépôt content-addressed
+`minicloud system backup-repo init|snapshot|list|restore|check|prune` stocke
+les chunks dédupliqués, vérifiables et chiffrés (détails dans
+[Administration](administration.md#dépôt-de-sauvegardes-content-addressed-natif)).
+
 Le secret KeyVault n'est jamais relu en clair par le provider : seule la valeur
 portée par le state Terraform est sensible. Protégez le state (backend
 chiffré ou fichier `0600`), ne l'exposez pas dans les logs et faites tourner les

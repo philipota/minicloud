@@ -25,6 +25,7 @@ const systemUsage = `usage:
   minicloud system bootstrap --state-dir DIR [--listen ADDR] [--public-url URL] [--admin-email EMAIL] [--systemd]
   minicloud system backup --state-dir DIR --output FILE --passphrase-file FILE
   minicloud system restore --archive FILE --state-dir DIR --passphrase-file FILE [--resource UID]
+  minicloud system backup-repo init|snapshot|list|restore|check|prune [options]
   cloudctl bootstrap|backup|restore ... (alias de compatibilité)
   minicloud release build --version VERSION --output DIR [--os linux] [--arch amd64]`
 
@@ -73,6 +74,8 @@ func RunSystem(args []string, env Env) int {
 		raw, _ := json.MarshalIndent(res, "", "  ")
 		fmt.Fprintln(out, string(raw))
 		return 0
+	case "backup-repo":
+		return runSystemBackupRepo(context.Background(), args[1:], out, errOut)
 	case "backup":
 		fs := flag.NewFlagSet("backup", flag.ContinueOnError)
 		fs.SetOutput(errOut)

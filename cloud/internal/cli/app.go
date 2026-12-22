@@ -38,7 +38,7 @@ var cliUsage = `usage:
   minicloud login [options]
   minicloud logout [--profile NAME]
   minicloud version
-  minicloud system <install|update|rollback|status|provider|bootstrap|backup|restore> [options]
+  minicloud system <install|update|rollback|status|provider|bootstrap|backup|backup-repo|restore> [options]
   minicloud release build --version VERSION --output DIR [--os linux] [--arch amd64]
   minicloud vault list|show|create|update|reveal|rotate|delete|history
   minicloud resource|resource-group|project|subscription|identity|platform|catalog|settings|audit|operations ...

@@ -55,34 +55,33 @@ func isBackedUpFile(rel string) bool {
 	return true
 }
 
-func Create(ctx context.Context, stateDir, archivePath, passphraseFile string) error {
-	pass, err := readPassphrase(passphraseFile)
-	if err != nil {
-		return err
-	}
+type stateSource struct {
+	rel string
+	src string
+}
+
+func collectStateSources(ctx context.Context, stateDir string) ([]stateSource, func(), error) {
 	if _, err := os.Stat(filepath.Join(stateDir, "state.db")); err != nil {
-		return fmt.Errorf("state.db introuvable: %w", err)
-	}
-	recipient, err := age.NewScryptRecipient(pass)
-	if err != nil {
-		return err
+		return nil, nil, fmt.Errorf("state.db introuvable: %w", err)
 	}
 	tmpDir, err := os.MkdirTemp("", "minicloud-backup-*")
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	defer os.RemoveAll(tmpDir)
+	cleanup := func() { _ = os.RemoveAll(tmpDir) }
 	snapshot := filepath.Join(tmpDir, "state.db")
 	st, err := store.Open("file:" + filepath.Join(stateDir, "state.db"))
 	if err != nil {
-		return err
+		cleanup()
+		return nil, nil, err
 	}
 	if err := st.SnapshotTo(ctx, snapshot); err != nil {
 		_ = st.Close()
-		return err
+		cleanup()
+		return nil, nil, err
 	}
 	_ = st.Close()
-	files := []string{"state.db"}
+	sources := []stateSource{{rel: "state.db", src: snapshot}}
 	err = filepath.Walk(stateDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -104,12 +103,30 @@ func Create(ctx context.Context, stateDir, archivePath, passphraseFile string) e
 		if !info.Mode().IsRegular() || !isBackedUpFile(rel) {
 			return nil
 		}
-		files = append(files, rel)
+		sources = append(sources, stateSource{rel: rel, src: path})
 		return nil
 	})
 	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	return sources, cleanup, nil
+}
+
+func Create(ctx context.Context, stateDir, archivePath, passphraseFile string) error {
+	pass, err := readPassphrase(passphraseFile)
+	if err != nil {
 		return err
 	}
+	recipient, err := age.NewScryptRecipient(pass)
+	if err != nil {
+		return err
+	}
+	sources, cleanup, err := collectStateSources(ctx, stateDir)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
 	if err := os.MkdirAll(filepath.Dir(archivePath), 0o700); err != nil {
 		return err
 	}
@@ -150,12 +167,8 @@ func Create(ctx context.Context, stateDir, archivePath, passphraseFile string) e
 		manifest.Files[rel] = hex.EncodeToString(h.Sum(nil))
 		return nil
 	}
-	for _, rel := range files {
-		src := filepath.Join(stateDir, filepath.FromSlash(rel))
-		if rel == "state.db" {
-			src = snapshot
-		}
-		if err := writeOne(rel, src); err != nil {
+	for _, source := range sources {
+		if err := writeOne(source.rel, source.src); err != nil {
 			return err
 		}
 	}
@@ -178,6 +191,19 @@ func Create(ctx context.Context, stateDir, archivePath, passphraseFile string) e
 	return out.Close()
 }
 
+func validResourceUID(uid string) bool {
+	if uid == "" {
+		return true
+	}
+	for _, c := range uid {
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
 func safeJoin(root, name string) (string, error) {
 	clean := filepath.Clean(strings.TrimPrefix(filepath.ToSlash(name), "/"))
 	if clean == "." || strings.HasPrefix(clean, "..") || strings.Contains(clean, "../") {
@@ -191,6 +217,9 @@ func safeJoin(root, name string) (string, error) {
 }
 
 func Restore(ctx context.Context, archivePath, stateDir, passphraseFile, resourceUID string) error {
+	if !validResourceUID(resourceUID) {
+		return fmt.Errorf("identifiant de ressource invalide: %q", resourceUID)
+	}
 	pass, err := readPassphrase(passphraseFile)
 	if err != nil {
 		return err

@@ -393,9 +393,56 @@ sudo /opt/minicloud/current/bin/minicloud system restore --archive /var/backups/
 sudo /opt/minicloud/current/bin/minicloud system restore --archive ... --state-dir ... --passphrase-file ... --resource <uid>
 ```
 
+### Dépôt de sauvegardes content-addressed natif
+
+Pour des sauvegardes répétées avec déduplication, snapshots vérifiables et
+rétention, utilisez le dépôt natif Go (aucun binaire externe requis) :
+
+```bash
+sudo /opt/minicloud/current/bin/minicloud system backup-repo init \
+  --repo /var/backups/minicloud/repo --passphrase-file /run/secrets/minicloud-backup-pass
+
+sudo /opt/minicloud/current/bin/minicloud system backup-repo snapshot \
+  --repo /var/backups/minicloud/repo --state-dir /var/lib/minicloud \
+  --passphrase-file /run/secrets/minicloud-backup-pass
+
+sudo /opt/minicloud/current/bin/minicloud system backup-repo list \
+  --repo /var/backups/minicloud/repo --passphrase-file /run/secrets/minicloud-backup-pass
+
+# Vérifier l'intégrité de tous les snapshots (ou --snapshot <id>|latest)
+sudo /opt/minicloud/current/bin/minicloud system backup-repo check \
+  --repo /var/backups/minicloud/repo --passphrase-file /run/secrets/minicloud-backup-pass
+
+sudo /opt/minicloud/current/bin/minicloud system backup-repo restore \
+  --repo /var/backups/minicloud/repo --snapshot latest \
+  --state-dir /var/lib/minicloud --passphrase-file /run/secrets/minicloud-backup-pass
+
+# Rétention : dry-run puis suppression confirmée
+sudo /opt/minicloud/current/bin/minicloud system backup-repo prune \
+  --repo /var/backups/minicloud/repo --passphrase-file /run/secrets/minicloud-backup-pass \
+  --keep-last 7 --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --dry-run
+sudo /opt/minicloud/current/bin/minicloud system backup-repo prune ... --yes
+```
+
+- Le dépôt contient `config.json` (format/version/clé publique), `key.age`
+  (identité X25519 dérivée du mot de passe via scrypt, jamais stockée en clair),
+  `objects/<préfixe>/<hash>.age` (chunks gzip+age adressés par SHA-256 du
+  contenu clair) et `snapshots/<id>.age` (manifeste chiffré).
+- Les chunks identiques ne sont stockés qu'une fois ; les snapshots ne
+  contiennent ni chemins ni noms de fichiers en clair.
+- `check` déchiffre chaque chunk référencé et vérifie les hash de chunk et de
+  fichier ; `restore` vérifie l'intégrité avant d'écrire et accepte
+  `--resource <uid>` pour une ressource isolée.
+- La politique de rétention ne concerne que les snapshots de sauvegarde ; les
+  secrets persistants (coffre, KeyVault, MFA, etc.) n'ont pas d'expiration.
+- Le dépôt peut être stocké sur un volume local ou un montage réseau/S3
+  compatible POSIX ; l'archive `.age` mono-fichier reste disponible pour les
+  sauvegardes ponctuelles.
+
 Le contrôleur de fond peut aussi réaliser des sauvegardes automatiques selon
 les réglages `autonomy` (`autoBackup`, `backupIntervalHours`, …). Les snapshots
-de mise à jour (`backups/pre-update-*.db`) sont distincts des archives age.
+de mise à jour (`backups/pre-update-*.db`) sont distincts des archives age et
+du dépôt `backup-repo`.
 
 ## 7. Diagnostic et exploitation
 

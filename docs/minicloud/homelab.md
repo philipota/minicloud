@@ -151,7 +151,10 @@ Le provider gère les cycles de vie :
 ### Sauvegardes et rollback
 
 - `/opt/minicloud/current/bin/minicloud system backup` sauvegarde l'état complet (ressources, secrets
-  chiffrés, identité, applications).
+  chiffrés, identité, applications) en archive age ; `minicloud system
+  backup-repo init|snapshot|check|restore|prune` fournit un dépôt natif
+  content-addressed avec déduplication et rétention (voir
+  [Administration](administration.md#dépôt-de-sauvegardes-content-addressed-natif)).
 - `/opt/minicloud/current/bin/minicloud system update` prend un snapshot SQLite avant toute mise à jour et
   revient automatiquement en arrière si le healthcheck échoue.
 - `sudo /opt/minicloud/current/bin/minicloud system rollback --restore-state --yes` restaure binaire et état.

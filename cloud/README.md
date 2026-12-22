@@ -169,7 +169,10 @@ Documentation complète : [`docs/minicloud/`](../docs/minicloud/README.md)
   changer les ressources utilisateur.
 - **Sauvegardes/restauration** : `minicloud system bootstrap|backup|restore`
   (archive age chiffrée, restauration complète ou sélective ; `cloudctl` reste
-  un alias de compatibilité) et actions provider `backup`/`restore`.
+  un alias de compatibilité), dépôt content-addressed natif
+  `minicloud system backup-repo init|snapshot|list|restore|check|prune`
+  (chunks chiffrés age X25519, déduplication, snapshots vérifiables, rétention
+  keep-last/daily/weekly/monthly) et actions provider `backup`/`restore`.
 - **Coffre natif MiniCloud** (`/api/v1/tenants/{tenant}/vault/sets` et espace
   portail **Coffre**) : secret sets structurés chiffrés AES-256-GCM avec clé
   dérivée HKDF-SHA3-256, AAD liant tenant/coffre/nom/version de clé/empreinte,
@@ -285,6 +288,14 @@ Sauvegarde/restauration chiffrée (age) via le CLI unifié (alias `cloudctl` con
 minicloud system backup --state-dir /tmp/minicloud-dev --output /tmp/state.age --passphrase-file /tmp/backup.pass
 minicloud system restore --archive /tmp/state.age --state-dir /tmp/restored --passphrase-file /tmp/backup.pass
 minicloud system restore --archive /tmp/state.age --state-dir /tmp/restored --passphrase-file /tmp/backup.pass --resource <uid>
+
+# Dépôt content-addressed natif (dédupliqué, chiffré, snapshots vérifiables)
+minicloud system backup-repo init --repo /tmp/backup-repo --passphrase-file /tmp/backup.pass
+minicloud system backup-repo snapshot --repo /tmp/backup-repo --state-dir /tmp/minicloud-dev --passphrase-file /tmp/backup.pass
+minicloud system backup-repo list --repo /tmp/backup-repo --passphrase-file /tmp/backup.pass --json
+minicloud system backup-repo check --repo /tmp/backup-repo --passphrase-file /tmp/backup.pass
+minicloud system backup-repo restore --repo /tmp/backup-repo --snapshot latest --state-dir /tmp/restored --passphrase-file /tmp/backup.pass
+minicloud system backup-repo prune --repo /tmp/backup-repo --passphrase-file /tmp/backup.pass --keep-last 7 --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --dry-run
 ```
 
 Le bootstrap affiche un `setupToken` à échanger une seule fois via

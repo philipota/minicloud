@@ -45,7 +45,7 @@ func TestSystemCommandsExposedInUnifiedCLI(t *testing.T) {
 		t.Fatalf("system help code=%d err=%s", code, errBuf.String())
 	}
 	help := out.String()
-	for _, want := range []string{"bootstrap", "backup", "restore"} {
+	for _, want := range []string{"bootstrap", "backup", "backup-repo", "restore"} {
 		if !strings.Contains(help, want) {
 			t.Fatalf("system help missing %s: %s", want, help)
 		}
