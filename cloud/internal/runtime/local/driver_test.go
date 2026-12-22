@@ -517,6 +517,7 @@ func TestDriverDefaultsContainerProcessAndFilesToOwner(t *testing.T) {
 		filepath.Join(resDir, "files"),
 		filepath.Join(resDir, "files", "0"),
 		filepath.Join(resDir, "env"),
+		filepath.Join(resDir, "resource.json"),
 	} {
 		if !account.Owns(path, cur) {
 			t.Fatalf("%s is not owned by %s (%d:%d)", path, cur.User, cur.UID, cur.GID)

@@ -302,7 +302,11 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		Runtime: runtimeBackendName,
 	}
 	metaRaw, _ := json.MarshalIndent(meta, "", "  ")
-	if err := writeFileMode(filepath.Join(resDir, "resource.json"), metaRaw, 0o600); err != nil {
+	metaPath := filepath.Join(resDir, "resource.json")
+	if err := writeFileMode(metaPath, metaRaw, 0o600); err != nil {
+		return cloudruntime.ObservedState{}, err
+	}
+	if err := os.Chown(metaPath, d.owner.UID, d.owner.GID); err != nil {
 		return cloudruntime.ObservedState{}, err
 	}
 	if out, err := d.systemctl(ctx, "daemon-reload"); err != nil {
