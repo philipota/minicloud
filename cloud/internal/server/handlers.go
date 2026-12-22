@@ -121,6 +121,9 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		"settingsManage":          s.allowed(p, rbac.ActionSettingsManage, scope),
 		"providersManage":         s.allowed(p, rbac.ActionProvidersManage, scope),
 		"backupsManage":           s.allowed(p, rbac.ActionBackupsManage, scope),
+		"vaultRead":               s.allowed(p, rbac.ActionVaultRead, scope),
+		"vaultWrite":              s.allowed(p, rbac.ActionVaultWrite, scope),
+		"vaultReveal":             s.allowed(p, rbac.ActionVaultReveal, scope),
 	}
 	out := struct {
 		auth.Principal

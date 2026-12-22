@@ -162,6 +162,13 @@ Documentation complète : [`docs/minicloud/`](../docs/minicloud/README.md)
 - **Sauvegardes/restauration** : `minicloud system bootstrap|backup|restore`
   (archive age chiffrée, restauration complète ou sélective ; `cloudctl` reste
   un alias de compatibilité) et actions provider `backup`/`restore`.
+- **Coffre natif MiniCloud** (`/api/v1/tenants/{tenant}/vault/sets` et espace
+  portail **Coffre**) : secret sets structurés chiffrés AES-256-GCM avec clé
+  dérivée HKDF-SHA3-256, AAD liant tenant/coffre/nom/version de clé/empreinte,
+  contrôle de version optimiste, rotation de clé (`keyVersion`), historique
+  chiffré des versions, audit sans valeurs et permissions RBAC dédiées
+  (`vault/read`, `vault/write`, `vault/reveal`). CLI :
+  `minicloud vault list|create|show|update|reveal|rotate|history|delete`.
 - **CLI unifié `minicloud`** : binaire canonique Go (`go build ./cmd/minicloud`)
   pour l'API cloud et les opérations locales. `minicloud login --server URL
   --tenant NAME` ouvre un flux OIDC PKCE (client public intégré
@@ -220,8 +227,8 @@ minicloud identity role-assignment create --principal <managedIdentityPrincipalI
   `minicloud-architecture*.png`, organisation `minicloud-organization.png`,
   identité (utilisateurs, groupes, applications, rôles & mappings
   `minicloud-identity-application-roles.png`, rôles, identités managées),
-  services `minicloud-platform-services.png`, réglages
-  `minicloud-settings.png`, activité `minicloud-activity.png`, connexion
+  services `minicloud-platform-services.png`, coffre `minicloud-vault.png`,
+  réglages `minicloud-settings.png`, activité `minicloud-activity.png`, connexion
   MiniCloud Identity `minicloud-identity-login.png`, mobile
   `minicloud-mobile.png`) ; parcours Playwright vérifié sans erreur console
   ni débordement, y compris redirections des anciennes URLs et navigation

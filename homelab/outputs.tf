@@ -8,17 +8,16 @@ output "project_uid" {
 
 output "resource_uids" {
   value = {
-    sql         = minicloud_resource.sql.uid
-    s3          = minicloud_resource.s3.uid
-    keyvault    = minicloud_resource.keyvault.uid
-    dns         = minicloud_resource.dns.uid
-    forgejo     = minicloud_resource.forgejo.uid
-    drive       = minicloud_resource.drive.uid
-    notify      = minicloud_resource.notify.uid
-    broker      = minicloud_resource.broker.uid
-    vpn         = minicloud_resource.vpn.uid
-    web         = minicloud_resource.web.uid
-    vaultwarden = minicloud_resource.vaultwarden.uid
+    sql      = minicloud_resource.sql.uid
+    s3       = minicloud_resource.s3.uid
+    keyvault = minicloud_resource.keyvault.uid
+    dns      = minicloud_resource.dns.uid
+    forgejo  = minicloud_resource.forgejo.uid
+    drive    = minicloud_resource.drive.uid
+    notify   = minicloud_resource.notify.uid
+    broker   = minicloud_resource.broker.uid
+    vpn      = minicloud_resource.vpn.uid
+    web      = minicloud_resource.web.uid
   }
 }
 
@@ -40,7 +39,6 @@ output "public_hostnames" {
     files = "files.${var.domain}"
     vpn   = "vpn.${var.domain}"
     web   = var.domain
-    vault = "vault.${var.domain}"
   }
 }
 

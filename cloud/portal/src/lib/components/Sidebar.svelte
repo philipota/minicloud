@@ -11,6 +11,7 @@
     { key: "resources", label: "Ressources", path: "/resources" },
     { key: "organization", label: "Organisation", path: "/organization/projects" },
     { key: "identity", label: "Identité & accès", path: "/identity/users" },
+    { key: "vault", label: "Coffre", path: "/vault" },
     { key: "platform", label: "Plateforme", path: "/platform/services" },
   ];
   function goto(path: string) {

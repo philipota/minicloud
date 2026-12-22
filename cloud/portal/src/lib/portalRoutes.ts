@@ -13,6 +13,7 @@ export type RouteName =
   | "identityApplication"
   | "identityRoles"
   | "identityManagedIdentities"
+  | "vault"
   | "platformServices"
   | "platformSettings"
   | "platformActivity";
@@ -49,6 +50,7 @@ export function parseLocation(pathname: string, search = ""): Route {
   if (path.startsWith("/identity/applications/")) return { name: "identityApplication", clientId: safeDecode(path.slice("/identity/applications/".length).split("/")[0] || "") };
   if (path === "/identity/roles") return { name: "identityRoles" };
   if (path === "/identity/managed-identities") return { name: "identityManagedIdentities" };
+  if (path === "/vault" || path === "/vault/sets") return { name: "vault" };
   if (path === "/platform/services") return { name: "platformServices" };
   if (path === "/platform/settings") return { name: "platformSettings" };
   if (path === "/platform/activity") return { name: "platformActivity" };
@@ -78,6 +80,7 @@ export function routeToPath(route: Route): string {
     case "identityApplication": return `/identity/applications/${encodeURIComponent(route.clientId || "")}`;
     case "identityRoles": return "/identity/roles";
     case "identityManagedIdentities": return "/identity/managed-identities";
+    case "vault": return "/vault";
     case "platformServices": return "/platform/services";
     case "platformSettings": return "/platform/settings";
     case "platformActivity": return "/platform/activity";
@@ -117,6 +120,7 @@ export function sectionForRoute(name: RouteName): string {
     case "identityApplication":
     case "identityRoles":
     case "identityManagedIdentities": return "identity";
+    case "vault": return "vault";
     default: return "platform";
   }
 }
@@ -137,6 +141,7 @@ export function routeTitle(name: RouteName): string {
     identityApplication: "Application",
     identityRoles: "Rôles & attributions",
     identityManagedIdentities: "Identités managées",
+    vault: "Coffre",
     platformServices: "Services MiniCloud",
     platformSettings: "Réglages",
     platformActivity: "Activité",

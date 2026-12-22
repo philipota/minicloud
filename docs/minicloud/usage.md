@@ -54,7 +54,7 @@ Le portail SvelteKit est compilé et embarqué dans `cloudd` ; il est servi sur
 l'URL publique (`publicUrl`) et utilise MiniCloud Identity (connexion locale,
 sessions HttpOnly, CSRF sur les mutations).
 
-Cinq espaces principaux :
+Six espaces principaux :
 
 1. **Vue d'ensemble** : périmètre actif, santé, ressources, activité récente.
 2. **Ressources** : explorateur par type (`/resources`), fiche ressource
@@ -65,7 +65,9 @@ Cinq espaces principaux :
    (`/organization/projects`).
 4. **Identité** : utilisateurs, groupes, applications OIDC, rôles
    applicatifs/mappings, rôles & attributions, identités managées.
-5. **Plateforme** : services communs vs services de la souscription, réglages
+5. **Coffre** : secret sets utilisateur (`/vault`) avec création/édition,
+   révélation, rotation de clé et historique.
+6. **Plateforme** : services communs vs services de la souscription, réglages
    versionnés, audit et opérations.
 
 Galerie :
@@ -80,6 +82,7 @@ Galerie :
 | Identité (utilisateurs, groupes, applications, rôles & mappings, rôles, identités managées) | `docs/screenshots/minicloud-identity-*.png` |
 | Connexion MiniCloud Identity | `docs/screenshots/minicloud-identity-login.png` |
 | Services et réglages | `docs/screenshots/minicloud-platform-services.png`, `docs/screenshots/minicloud-settings.png` |
+| Coffre natif | `docs/screenshots/minicloud-vault.png` |
 | Activité | `docs/screenshots/minicloud-activity.png` |
 | Mobile | `docs/screenshots/minicloud-mobile.png` |
 
@@ -116,6 +119,27 @@ minicloud resource secret reveal <vaultUid> demo-api
 `resource secret reveal` nécessite `secrets/reveal` ; toutes les actions sont
 auditées. Les valeurs de secrets ne sont jamais incluses dans les sorties de
 ressources.
+
+### Coffre natif (`minicloud vault`)
+
+```bash
+minicloud vault list --output table
+minicloud vault create --name "GitHub" \
+  --entry username=alice --entry "password=<valeur>"
+minicloud vault show <uid>
+minicloud vault update <uid> --name "GitHub Pro" \
+  --entry "password=<nouvelle>" --version 1
+minicloud vault reveal <uid>                  # exige vault/reveal
+minicloud vault rotate <uid> --version 2
+minicloud vault history <uid> --output table
+minicloud vault delete <uid> --version 3 --yes
+```
+
+Le coffre utilise AES-256-GCM avec clé dérivée par HKDF-SHA3-256 depuis la clé
+maître MiniCloud, AAD liée au coffre et empreinte de clé stockée, contrôle de
+version optimiste (`--version` / `If-Match`) et historique chiffré des versions.
+Les valeurs ne sont jamais renvoyées par `list`, `show`, `create`, `update` ni
+dans l'audit ; seul `reveal` les déchiffre.
 
 ### Identité et RBAC
 

@@ -11,13 +11,13 @@ Aucun code Java/Node/Python n'est déployé par ce projet.
 | --- | --- | --- |
 | Organisation | `minicloud_project.homelab`, `minicloud_resource_group.{data,apps}` | Projet homelab et groupes de ressources |
 | Données | `minicloud_resource.{sql,s3,keyvault,dns}` | PostgreSQL, S3, KeyVault, zone DNS interne (`spec.domain`) |
-| Applications/services | `minicloud_resource.{forgejo,drive,notify,broker,vpn,web,vaultwarden}` | Git, Drive, Notify natif, EventBroker/MQTT, VPN, site Web statique, Vaultwarden en Container App |
+| Applications/services | `minicloud_resource.{forgejo,drive,notify,broker,vpn,web}` | Git, Drive, Notify natif, EventBroker/MQTT, VPN, site Web statique |
 | Identité | `minicloud_group.{admins,users}`, `minicloud_role.homelab_reader`, `minicloud_role_assignment.*` | Groupes, rôle personnalisé `homelab-reader`, attributions RBAC |
 | Application OIDC exemple | `minicloud_application.forgejo`, `minicloud_application_role.forgejo_admin`, `minicloud_application_role_mapping.admins_forgejo_admin` | Forgejo comme client OIDC confidentiel et mapping groupe `admins` → rôle `admin` |
-| Secrets | `minicloud_vault_secret.{vaultwarden_admin_token,forgejo_client_secret}` | Valeurs sensibles injectées via variables ou secrets générés (secret client Forgejo) |
+| Secrets | `minicloud_vault_secret.forgejo_client_secret` + coffre natif `/vault` | Secret client Forgejo injecté via variable/secret généré ; identifiants utilisateur dans le coffre natif MiniCloud |
 
 Les hôtes publics (`git.<domain>`, `files.<domain>`, `vpn.<domain>`, domaine
-racine, `vault.<domain>`) sont déclarés via `spec.host` et
+racine) sont déclarés via `spec.host` et
 `spec.exposure: "public"`. `cloudd` les publie automatiquement dans son DNS
 autoritaire (si `--public-ip` et une zone gérée sont configurés) et dans son
 ingress TLS/ACME.
@@ -74,7 +74,6 @@ limiter les risques, préférez passer le secret par variable d'environnement :
 ```bash
 export TF_VAR_minicloud_client_id="<clientId>"
 export TF_VAR_minicloud_client_secret="<clientSecret>"
-export TF_VAR_vaultwarden_admin_token="<jeton-admin-vaultwarden>"
 export TF_VAR_domain="home.lab"
 ```
 
@@ -104,7 +103,8 @@ curl -fsS http://127.0.0.1:8443/healthz
 Dans le portail MiniCloud :
 
 - `/organization/projects` : projet `homelab` et groupes `data`/`apps` ;
-- `/resources` : ressources SQL/S3/KeyVault/DNS/Git/Drive/Notify/Broker/VPN/Web/Vaultwarden ;
+- `/resources` : ressources SQL/S3/KeyVault/DNS/Git/Drive/Notify/Broker/VPN/Web ;
+- `/vault` : coffre de secrets natif MiniCloud (secret sets, révélation, rotation, historique) ;
 - `/identity/users`, `/identity/groups`, `/identity/applications` : groupes
   `admins`/`users`, application `forgejo`, rôle `admin` et mapping groupe → rôle ;
 - `/resources/architecture` : endpoints publics calculés depuis `spec.host` et
@@ -138,10 +138,11 @@ Le provider gère les cycles de vie :
   `https://<publicUrl>/identity/acme/v1`, le `client_id` et le secret stocké
   dans KeyVault ; le callback déclaré est
   `https://git.<domain>/user/oauth2/minicloud/callback`.
-- **Vaultwarden** : le Container App reçoit le secret
-  `vaultwarden-admin-token` depuis KeyVault (variable d'environnement
-  `ADMIN_TOKEN`) ; changer la valeur via `minicloud resource action ...` ou le
-  provider déclenche la réconciliation de la Container App.
+- **Coffre natif** : ouvrir `/vault` dans le portail ou utiliser
+  `minicloud vault list|create|reveal|rotate|history` ; les valeurs sont
+  chiffrées AES-256-GCM avec AAD liée au tenant, au coffre et à la version de
+  clé. La rotation de clé (`minicloud vault rotate`) rechiffre le coffre tout en
+  conservant l'historique.
 - **DNS/ingress** : les hôtes publics passent par l'ingress MiniCloud. En
   environnement local, configurez le DNS client ou `/etc/hosts` vers l'adresse
   de l'ingress, ou activez `--dns-listen`/`--public-ip` et pointez le
@@ -185,9 +186,9 @@ répertoire d'état selon votre procédure d'exploitation.
 ## 8. Limites
 
 - Le homelab suppose un hôte Linux avec systemd/crun pour les Container Apps et
-  les services réels ; certains backends (Forgejo, Vaultwarden, stockages) sont
-  des contrats de service et nécessitent une configuration applicative initiale
-  (comptes, images, sauvegardes) hors HCL.
+  les services réels ; certains backends (Forgejo, stockages) sont des contrats
+  de service et nécessitent une configuration applicative initiale (comptes,
+  images, sauvegardes) hors HCL.
 - ACME nécessite une exposition publique réelle ; pour un homelab fermé,
   utilisez un certificat statique ou un terminateur TLS local.
 - Les images et versions applicatives sont paramétrables via `variables.tf` ;

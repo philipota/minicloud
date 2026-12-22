@@ -11,10 +11,10 @@ provider OpenTofu `minicloud/minicloud`.
   groupe → rôle ;
 - données : SQL PostgreSQL, S3, KeyVault, zone DNS interne ;
 - applications/services : Git, Drive, Notify natif, EventBroker/MQTT, VPN, site
-  Web statique, Vaultwarden (Container App avec secret KeyVault) ;
+  Web statique ;
 - secrets KeyVault déclarés par Terraform (sensibles dans le state) ;
-- identité et portail 100 % natifs MiniCloud (groupes, rôles, applications
-  OIDC, secrets KeyVault).
+- identité, portail et coffre de secrets 100 % natifs MiniCloud (groupes,
+  rôles, applications OIDC, secret sets chiffrés avec rotation et historique).
 
 ## Prérequis
 
@@ -38,7 +38,9 @@ export TF_CLI_CONFIG_FILE=~/.config/opentofu/minicloud.tfrc
    (le `clientId` et le `clientSecret` ne sont affichés qu'une fois). Définir
    ensuite `TF_VAR_minicloud_client_id`, `TF_VAR_minicloud_client_secret`
    (ou `TF_VAR_minicloud_token` si un jeton court est utilisé),
-   `TF_VAR_vaultwarden_admin_token` et éventuellement `TF_VAR_domain`.
+   et éventuellement `TF_VAR_domain`. Les mots de passe et secrets
+   utilisateur sont gérés dans le coffre natif du portail (`/vault`) ou via
+   `minicloud vault`.
 
 ## Déployer
 
@@ -52,7 +54,7 @@ tofu plan
 tofu apply
 ```
 
-Vérifier ensuite le portail MiniCloud et les hotnames publics (DNS/ingress
+Vérifier ensuite le portail MiniCloud, le coffre natif (`/vault`) et les hostnames publics (DNS/ingress
 gérés par `cloudd` à partir des `spec.host` et de `--public-ip`).
 
 ## Mettre à jour / supprimer

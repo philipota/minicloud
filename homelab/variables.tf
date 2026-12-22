@@ -35,15 +35,3 @@ variable "domain" {
   default     = "home.lab"
   description = "Internal/public DNS domain for MiniCloud ingress hostnames"
 }
-
-variable "vaultwarden_image" {
-  type        = string
-  default     = "docker.io/vaultwarden/server:1.35"
-  description = "Vaultwarden container image"
-}
-
-variable "vaultwarden_admin_token" {
-  type        = string
-  sensitive   = true
-  description = "Vaultwarden admin token stored in MiniCloud KeyVault"
-}

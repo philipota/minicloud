@@ -302,15 +302,43 @@ ressource ni dans les logs.
 
 ```bash
 minicloud resource action <vaultUid> put-secret \
-  --params '{"name":"vaultwarden-admin-token","value":"<valeur>"}'
-minicloud resource secret reveal <vaultUid> vaultwarden-admin-token
+  --params '{"name":"demo-api-token","value":"<valeur>"}'
+minicloud resource secret reveal <vaultUid> demo-api-token
 minicloud resource action <vaultUid> delete-secret \
-  --params '{"name":"vaultwarden-admin-token"}'
+  --params '{"name":"demo-api-token"}'
 ```
 
 `reveal` exige la permission `secrets/reveal` et est audité. Privilégiez les
 secrets montés dans les Container Apps (`spec.vault` + `spec.secrets`) au lieu
 de manipuler les valeurs en clair sur la ligne de commande.
+
+### Coffre natif MiniCloud (`/vault`)
+
+MiniCloud fournit un coffre de secret sets natif, distinct du pool KeyVault des
+ressources : il stocke des identifiants ou notes structurés (`clé → valeur`)
+dans un blob JSON chiffré AES-256-GCM. L'AAD lie le chiffrement au tenant, à
+l'identifiant du coffre, à son nom, à la version de clé et à l'empreinte de clé ;
+déplacer ou renommer une ligne en base sans la rechiffrer invalide
+l'authentification. Chaque écriture crée une entrée d'historique, et la rotation
+de clé (`vault rotate`) incrémente `keyVersion` tout en conservant l'historique.
+
+Permissions RBAC : `vault/read` (métadonnées/liste), `vault/reveal` (déchiffrer
+les entrées) et `vault/write` (créer/modifier/supprimer/rotationner). Les rôles
+intégrés `owner` et `contributor` ont les trois, `operator` et `reader` ont
+`vault/read`.
+
+```bash
+minicloud vault create --name "GitHub" \
+  --entry username=alice --entry "password=<valeur>"
+minicloud vault list --output table
+minicloud vault reveal <uid>
+minicloud vault update <uid> --name "GitHub Pro" --entry "password=<nouvelle>" --version 1
+minicloud vault rotate <uid> --version 2
+minicloud vault history <uid> --output table
+minicloud vault delete <uid> --version 3 --yes
+```
+
+Le portail expose le même coffre dans l'espace **Coffre** (`/vault`).
 
 ## 6. Sauvegardes et restauration
 
@@ -369,5 +397,5 @@ curl -fsS http://127.0.0.1:8443/api/v1/openapi.json | head
 - Le runtime des Container Apps dépend des unités systemd/crun de l'hôte et
   nécessite donc root et systemd.
 - Le homelab fournit un exemple fonctionnel de déclaration, mais certaines
-  images applicatives (Forgejo, Vaultwarden, etc.) demandent encore une
-  configuration initiale manuelle ; voir [Homelab](homelab.md#limites).
+  images applicatives (Forgejo, etc.) demandent encore une configuration
+  initiale manuelle ; voir [Homelab](homelab.md#limites).

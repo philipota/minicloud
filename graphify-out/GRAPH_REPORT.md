@@ -1,17 +1,17 @@
 # Graph Report - arp-homelab  (2026-12-22)
 
 ## Corpus Check
-- 355 files · ~266,840 words
+- 365 files · ~274,957 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 61 file(s) not represented in the graph (top: .example 21, .container 19, (none) 9)
 
 ## Summary
-- 3306 nodes · 10769 edges · 151 communities (102 shown, 49 thin omitted)
-- Extraction: 83% EXTRACTED · 17% INFERRED · 0% AMBIGUOUS · INFERRED: 1791 edges (avg confidence: 0.84)
+- 3401 nodes · 11187 edges · 154 communities (103 shown, 51 thin omitted)
+- Extraction: 83% EXTRACTED · 17% INFERRED · 0% AMBIGUOUS · INFERRED: 1875 edges (avg confidence: 0.84)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `9e6497ba`
+- Built from commit: `d5e70c34`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -38,15 +38,15 @@
 - context.Context
 - [id]/+page.svelte
 - architecture/+page.svelte
-- NewUID
+- setup
 - hooks
 - package.json
 - TestFoundation
 - os
-- NewUID
+- Service
 - validate.py
 - Resource
-- portal_agent.py
+- test_runtime_artemis.py
 - .Install
 - errorMessage
 - api.ts
@@ -81,7 +81,7 @@
 - restore.sh
 - scan-secrets.sh
 - github.com/philipota/arp-homelab/portal
-- runtime.go
+- VaultSet
 - account/+page.svelte
 - identity/+page.svelte
 - TestRuntimePKI
@@ -97,11 +97,11 @@
 - PortalApi
 - IdentityApplicationScreen.svelte
 - Env
-- status.py
+- argparse
 - IdentityManagedIdentitiesScreen.svelte
 - MiniCloudAuthClient
 - github.com/philipota/arp-homelab/cloud
-- .handleGraphQL
+- graphQLSelectionDepth
 - TestQuadletmanAndApps
 - IdentityRolesScreen.svelte
 - apiEnvelopeError
@@ -115,7 +115,7 @@
 - portal/src/routes/+layout.svelte
 - portal/src/routes/+layout.ts
 - newACMEConfig
-- test_runtime_artemis_authelia_oidc.py
+- secrets_init.py
 - architecture.go
 - clientToSvg
 - PlatformSettingsScreen.svelte
@@ -132,77 +132,80 @@
 - IdentityGroupsScreen.svelte
 - PlatformActivityScreen.svelte
 - ResourcesScreen.svelte
-- Registry
+- VaultScreen.svelte
 - OrganizationProjectsScreen.svelte
 - OverviewScreen.svelte
 - PlatformServicesScreen.svelte
-- .Put
+- IdentityProvider
 - New
 - newTestServer
 - .architectureData
 - ArchitectureScreen.svelte
 - TestRepoHygiene
-- server/session.go
-- architectureEndpoints
+- Session
+- architecture_handlers.go
 - TestArchifyArchitecture
 - TestPrekProject
 - TestRuntimePodman
 - DataTable.svelte
 - ErrorState.svelte
-- TestUnpackLayerExtractsAndRejectsTraversal
-- .Exchange
+- .test_artemis_mqtt5_qos2_tls_wss_console_auth_and_app_owned_data
+- time.Duration
 - .Run
 - New
+- TestPortalAgent
+- mockOIDC
+- ValidationError
 - SessionStore
 - Handler
 - config/config.go
 - testWriter
 - Server
+- cookieWriter
 - Server
-- Engine
 - Allowlist
 - ref_svelte
 - cookieWriter
 
 ## God Nodes (most connected - your core abstractions)
-1. `Store` - 148 edges
-2. `Server` - 146 edges
-3. `writeJSON()` - 91 edges
-4. `writeErr()` - 88 edges
+1. `Store` - 157 edges
+2. `Server` - 155 edges
+3. `writeJSON()` - 98 edges
+4. `writeErr()` - 94 edges
 5. `Server` - 76 edges
 6. `Resource` - 72 edges
 7. `build_env()` - 58 edges
-8. `Env` - 49 edges
-9. `NewUID()` - 44 edges
-10. `Client` - 43 edges
+8. `Env` - 51 edges
+9. `NewUID()` - 46 edges
+10. `ts()` - 45 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `TestProxyHealthAndConfig()` --calls--> `LoadConfig()`  [INFERRED]
+  portal/internal/hawtioproxy/proxy_test.go → cloud/internal/bootstrap/bootstrap.go
 - `ConfigPath()` --calls--> `getenv()`  [INFERRED]
   cloud/internal/cli/config.go → portal/internal/config/config.go
-- `Service` --references--> `ResourceType`  [EXTRACTED]
-  portal/internal/catalog/catalog.go → cloud/internal/catalog/catalog.go
+- `TestLoadConfigDefaultsAndValidation()` --calls--> `LoadConfig()`  [INFERRED]
+  portal/internal/lldapproxy/proxy_test.go → cloud/internal/bootstrap/bootstrap.go
 - `choose()` --calls--> `goto()`  [INFERRED]
   portal/web/src/lib/components/CommandPalette.svelte → cloud/portal/src/lib/components/Sidebar.svelte
-- `pkcePair()` --calls--> `randomToken()`  [INFERRED]
-  portal/internal/server/oidc.go → cloud/internal/cli/login.go
-- `Run()` --calls--> `versionString()`  [INFERRED]
-  cloud/internal/cli/app.go → cloud/internal/cli/system.go
+- `Service` --references--> `ResourceType`  [EXTRACTED]
+  portal/internal/catalog/catalog.go → cloud/internal/catalog/catalog.go
 
 ## Import Cycles
 - None detected.
 
-## Communities (151 total, 49 thin omitted)
+## Communities (154 total, 51 thin omitted)
 
 ### Community 0 - "net/http.Request"
 Cohesion: 0.06
-Nodes (58): Principal, HasAllScopes(), IsKnownScope(), NewRandomToken(), NormalizeScopes(), ScopeAllowed(), ScopeAllowsAction(), ScopeLabel() (+50 more)
+Nodes (52): Principal, IsKnownScope(), NewRandomToken(), NormalizeScopes(), ScopeAllowed(), splitScope(), VerifyManagedIdentityKey(), HashSecret() (+44 more)
 
 ### Community 1 - "portal_agent.py"
 Cohesion: 0.10
 Nodes (11): Agent, AgentError, make_handler(), _authorized(), _body_json(), do_GET(), do_POST(), _error() (+3 more)
 
 ### Community 2 - "installer.py"
-Cohesion: 0.11
+Cohesion: 0.10
 Nodes (26): api_base_url(), checksum_for(), current_release(), download_file(), get_release(), github_api_json(), install_latest(), install_release_archive() (+18 more)
 
 ### Community 3 - "ci.yml"
@@ -210,24 +213,24 @@ Cohesion: 0.04
 Nodes (43): runs-on, steps, timeout-minutes, concurrency, cancel-in-progress, group, jobs, ci (+35 more)
 
 ### Community 4 - "net/http.ResponseWriter"
-Cohesion: 0.14
-Nodes (6): contentTypeFor(), isBlockedStatic(), isSPARoute(), Server, writeAPIError(), writeAPIErrorFields()
+Cohesion: 0.12
+Nodes (12): randomToken(), contentTypeFor(), isBlockedStatic(), isSPARoute(), graphQLOperationType(), writeGraphQLError(), pkcePair(), Server (+4 more)
 
 ### Community 5 - "Store"
-Cohesion: 0.13
-Nodes (21): File, ListFilter, SeedFile, Service, ServiceInput, ServicePatch, Store, ValidationError (+13 more)
+Cohesion: 0.18
+Nodes (16): File, ListFilter, SeedFile, Service, ServiceInput, ServicePatch, Store, cloneService() (+8 more)
 
 ### Community 6 - "cert_renew.py"
 Cohesion: 0.08
 Nodes (14): atomic_write_pair(), cert_expiry_timestamps(), cert_path(), main(), needs_renewal(), parse_args(), rebuild_artemis_keystore(), reload_service() (+6 more)
 
 ### Community 7 - "main"
-Cohesion: 0.12
-Nodes (21): Config, Config, artemisProxyHealthcheck(), envMap(), healthcheck(), lldapProxyHealthcheck(), main(), runArtemisProxy() (+13 more)
+Cohesion: 0.21
+Nodes (12): Config, artemisProxyHealthcheck(), envMap(), healthcheck(), lldapProxyHealthcheck(), main(), runArtemisProxy(), ensurePort() (+4 more)
 
 ### Community 8 - "Portal.svelte"
 Cohesion: 0.07
-Nodes (23): { title, description = "Écran en cours de migration." }, { active = "overview", open = false, onnavigate, onclose }, items, menuOpen, { title, query = "", tenantName = "", subscriptions = [], subscriptionUid = "", me, onsearch, onsubscription, onlogout, onmenu }, value, actions, api (+15 more)
+Nodes (27): { title, description = "Écran en cours de migration." }, { active = "overview", open = false, onnavigate, onclose }, items, menuOpen, { title, query = "", tenantName = "", subscriptions = [], subscriptionUid = "", me, onsearch, onsubscription, onlogout, onmenu }, value, actions, api (+19 more)
 
 ### Community 10 - "ScreenHeader.svelte"
 Cohesion: 0.06
@@ -255,16 +258,16 @@ Cohesion: 0.15
 Nodes (10): ActionResult, Client, CPUInfo, DiskInfo, LogsResult, MemoryInfo, SystemInfo, systemOutput (+2 more)
 
 ### Community 15 - "build_env"
-Cohesion: 0.04
-Nodes (15): build_env(), load_env_file(), load_secrets_dir(), render_file(), render_template(), render_tree(), main(), parse_args() (+7 more)
+Cohesion: 0.05
+Nodes (12): build_env(), render_env_example(), render_template(), TestPortal, curl_api(), make_cert(), run(), TestRuntimeAutheliaConfig (+4 more)
 
 ### Community 18 - "testing.T"
-Cohesion: 0.23
-Nodes (22): newDirectoryClient(), newFakeLLDAP(), TestHumaIdentityAndDirectoryEndpoints(), doGraphQL(), TestGraphQLUnifiedAPIAndActionsOnBothAPIs(), TestHumaGeneratesOpenAPIAndServesSwaggerUI(), TestHumaValidationUsesPortalErrorEnvelope(), newHTTPClient() (+14 more)
+Cohesion: 0.24
+Nodes (21): newDirectoryClient(), newFakeLLDAP(), TestHumaIdentityAndDirectoryEndpoints(), doGraphQL(), TestGraphQLUnifiedAPIAndActionsOnBothAPIs(), TestHumaGeneratesOpenAPIAndServesSwaggerUI(), TestHumaValidationUsesPortalErrorEnvelope(), mustDo() (+13 more)
 
 ### Community 19 - "context.Context"
-Cohesion: 0.08
-Nodes (19): TestAppRolesAndMappingsCRUD(), TestBackfillLocalUserGroupsMigratesLegacyGroups(), TestDirectoryBlocks(), TestEffectiveGroupsNestedClaimsAndCycles(), TestUpdateUserProfileAndDeletePrincipalCleanup(), scanPrincipal(), TestIdentityTokensSettingsSecrets(), boolInt() (+11 more)
+Cohesion: 0.06
+Nodes (22): AuthenticateServicePrincipal(), TestAppRolesAndMappingsCRUD(), TestBackfillLocalUserGroupsMigratesLegacyGroups(), TestEffectiveGroupsNestedClaimsAndCycles(), TestUpdateUserProfileAndDeletePrincipalCleanup(), scanPrincipal(), TestIdentityTokensSettingsSecrets(), boolInt() (+14 more)
 
 ### Community 20 - "[id]/+page.svelte"
 Cohesion: 0.05
@@ -274,9 +277,9 @@ Nodes (46): actionBusy, actionError, ActionKind, activeState, activeTab, canRelo
 Cohesion: 0.07
 Nodes (32): ArchEdge, ArchNode, edgeTouches(), neighborIds(), edges, activeEdges, activeView, applyTransform() (+24 more)
 
-### Community 22 - "NewUID"
-Cohesion: 0.18
-Nodes (24): main(), NewLogger(), OpenController(), OpenServer(), NewRegistry(), TestEngineAutoProcessesOpsHealsDriftAndBacksUp(), NewManager(), setup() (+16 more)
+### Community 22 - "setup"
+Cohesion: 0.09
+Nodes (45): Logger, Registry, ResourceType, main(), NewLogger(), TestAuditRedactionAndFilter(), setup(), NewTokenService() (+37 more)
 
 ### Community 23 - "hooks"
 Cohesion: 0.14
@@ -287,24 +290,24 @@ Cohesion: 0.07
 Nodes (37): devDependencies, svelte@5.63.0, svelte-check@4.8.1, @sveltejs/adapter-static@4.0.1, @sveltejs/kit@3.5.3, @sveltejs/ts-content-mapper@^0.2.1, @sveltejs/vite-plugin-svelte@7.3.3, tailwindcss@4.3.5 (+29 more)
 
 ### Community 26 - "os"
-Cohesion: 0.08
-Nodes (20): apply_host_config(), main(), parse_args(), planned_actions(), main(), parse_args(), collect_quadlet_sources(), install_quadlets() (+12 more)
+Cohesion: 0.10
+Nodes (16): main(), parse_args(), collect_quadlet_sources(), install_quadlets(), main(), ordered_unit_services(), parse_args(), start_installed_services() (+8 more)
 
-### Community 27 - "NewUID"
-Cohesion: 0.13
-Nodes (11): redact(), TestAuditRedactionAndFilter(), setup(), initStateDB(), NewUID(), openTest(), TestOrgHierarchyTenantScoped(), mustUID() (+3 more)
+### Community 27 - "Service"
+Cohesion: 0.12
+Nodes (9): redact(), scanToken(), scanOperation(), scanResource(), TestResourceStoreLifecycleAndStaleGeneration(), Report, ReconcileReport, Service (+1 more)
 
 ### Community 28 - "validate.py"
 Cohesion: 0.12
 Nodes (5): contains_secret(), main(), parse_args(), verify_repo(), TestEndToEnd
 
 ### Community 29 - "Resource"
-Cohesion: 0.08
-Nodes (23): key(), specString(), jsonDiff(), password(), zoneDomain(), notifyMaps(), notifyOutputs(), matchesResourceQuery() (+15 more)
+Cohesion: 0.09
+Nodes (25): Plan, specString(), jsonDiff(), password(), caPlan(), zoneDomain(), notifyMaps(), notifyOutputs() (+17 more)
 
-### Community 30 - "portal_agent.py"
-Cohesion: 0.10
-Nodes (9): build_agent(), expand_tilde(), main(), make_server(), socket_path(), UnixHTTPServer, FakeRunner, TestPortalAgent (+1 more)
+### Community 30 - "test_runtime_artemis.py"
+Cohesion: 0.09
+Nodes (17): build_agent(), expand_tilde(), main(), make_server(), socket_path(), UnixHTTPServer, FakeRunner, TestRuntimeArtemisAutheliaOidc (+9 more)
 
 ### Community 31 - ".Install"
 Cohesion: 0.06
@@ -324,19 +327,19 @@ Nodes (21): NewClient(), resourcePath(), mustJSONRes(), TestProviderExtendedReso
 
 ### Community 36 - "Server"
 Cohesion: 0.29
-Nodes (7): New(), newRoute(), TestRoutesProxyByHostAndRemove(), TestUpdateRoutesCertRetryAndRemoval(), TestUpdateRoutesDiffAndProxy(), route, Server
+Nodes (8): New(), newRoute(), normalizeHost(), TestRoutesProxyByHostAndRemove(), TestUpdateRoutesCertRetryAndRemoval(), TestUpdateRoutesDiffAndProxy(), route, Server
 
 ### Community 37 - "sync.Mutex"
-Cohesion: 0.12
-Nodes (18): cliTestServer, identityRecorded, identityServer, recordedRequest, reviewCLIServer, cliEnvForServer(), newCLITestServer(), TestCoreCommandsRequestMappingAndOutput() (+10 more)
+Cohesion: 0.10
+Nodes (22): cliTestServer, identityRecorded, identityServer, recordedRequest, reviewCLIServer, vaultRecorded, cliEnvForServer(), newCLITestServer() (+14 more)
 
 ### Community 38 - "OIDCManager"
 Cohesion: 0.15
-Nodes (9): oidcFlow, OIDCManager, OIDCVerifier, newOIDCHTTPClient(), NewOIDCManager(), pkce(), NewOIDCVerifier(), newOIDCManager() (+1 more)
+Nodes (9): oidcFlow, OIDCIdentity, OIDCManager, OIDCVerifier, newOIDCHTTPClient(), NewOIDCManager(), parseGroups(), NewOIDCVerifier() (+1 more)
 
 ### Community 39 - "encoding/json.RawMessage"
-Cohesion: 0.23
-Nodes (15): oidcFlowClaims, compile(), decodeMap(), defaultsObj(), Definitions(), Find(), mergeDefaults(), schemaObj() (+7 more)
+Cohesion: 0.20
+Nodes (16): oidcFlowClaims, schema(), compile(), decodeMap(), defaultsObj(), Definitions(), Find(), mergeDefaults() (+8 more)
 
 ### Community 40 - "requireAPIAdminContext"
 Cohesion: 0.21
@@ -344,7 +347,7 @@ Nodes (7): gqlIdentity(), gqlUser(), apiRequestFromContext(), apiSessionFromCont
 
 ### Community 41 - "time.Time"
 Cohesion: 0.07
-Nodes (20): scanAssignments(), scanToken(), scanOAuthClient(), scanOperation(), scanResource(), mkRes(), parseTS(), Export() (+12 more)
+Nodes (31): CanonicalResourceID(), NewUID(), TestCanonicalResourceID(), TestContainerAppSecretsEnvAndFileMounts(), TestKeyVaultUpdatePropagatesToContainerApp(), TestProvidersCatalogSpecsSecretsAndPlan(), TestServiceVerticalsCatalogAndDNS(), TestResourceLifecycleLocksReplaceAndStale() (+23 more)
 
 ### Community 46 - "provider-opentofu/resources.go"
 Cohesion: 0.14
@@ -375,7 +378,7 @@ Nodes (32): devDependencies, svelte@5.63.0, svelte-check@4.8.1, @sveltejs/adapte
 
 ### Community 51 - "bootstrap.go"
 Cohesion: 0.05
-Nodes (36): AgentError, oidcClaims, tlsConfig, Manifest, architectureDependencies(), architectureNodeID(), platformServices(), GitHubRelease (+28 more)
+Nodes (34): AgentError, oidcClaims, tlsConfig, Manifest, HasAllScopes(), ScopeAllowsAction(), ScopeLabel(), platformServices() (+26 more)
 
 ### Community 56 - "ResourceCreateScreen.svelte"
 Cohesion: 0.11
@@ -391,9 +394,9 @@ Nodes (28): StatusSnapshot, SystemInfo, {
     icon = "activity",
   }, meterTone, pct, startPolling(), onVisibility(), tick() (+20 more)
 
-### Community 68 - "runtime.go"
-Cohesion: 0.16
-Nodes (8): fakeRuntime, BackupManager, FileMount, ObservedState, Port, Runtime, ServiceSpec, Volume
+### Community 68 - "VaultSet"
+Cohesion: 0.15
+Nodes (16): scanVaultSet(), deriveSetKey(), keyFingerprint(), NewService(), normalizeEntries(), nowUTC(), setAAD(), newTestService() (+8 more)
 
 ### Community 69 - "account/+page.svelte"
 Cohesion: 0.07
@@ -426,8 +429,8 @@ Cohesion: 0.27
 Nodes (3): _cert_serial(), _p12_serial(), TestRuntimePKI
 
 ### Community 72 - "TestHashAndTokensAndServicePrincipal"
-Cohesion: 0.17
-Nodes (11): Authenticator, Chain, TokenService, TestHashAndTokensAndServicePrincipal(), VerifySecret(), AuthenticateServicePrincipal(), bearerToken(), hashToken() (+3 more)
+Cohesion: 0.18
+Nodes (9): Authenticator, Chain, TokenService, TestHashAndTokensAndServicePrincipal(), VerifySecret(), bearerToken(), hashToken(), principalFromToken() (+1 more)
 
 ### Community 73 - "tsconfig.json"
 Cohesion: 0.22
@@ -437,24 +440,28 @@ Nodes (8): compilerOptions, paths, contentMappers, exclude, extends, include, $a
 Cohesion: 0.22
 Nodes (4): gqlBool(), gqlInt(), gqlService(), gqlString()
 
+### Community 76 - "directoryClient"
+Cohesion: 0.29
+Nodes (5): directoryClient, DirectoryGroup, DirectoryGroupRef, DirectoryMember, DirectoryUser
+
 ### Community 77 - "ResourceDetailScreen.svelte"
 Cohesion: 0.10
 Nodes (16): actionError, actionName, actionOpen, actionParams, actions, app, canAction, canDelete (+8 more)
 
 ### Community 78 - "RoutesFromStore"
-Cohesion: 0.33
-Nodes (6): normalizeHost(), outputPort(), RoutesFromStore(), SyncLoop(), SyncOnce(), TestRoutesFromStoreOnlyPublicHostResourcesWithPorts()
+Cohesion: 0.40
+Nodes (5): outputPort(), RoutesFromStore(), SyncLoop(), SyncOnce(), TestRoutesFromStoreOnlyPublicHostResourcesWithPorts()
 
 ### Community 79 - "Provider"
 Cohesion: 0.23
 Nodes (13): mustProvider(), TestServiceCatalogHidesBackendsAndGroupsVersions(), NewNotifyProvider(), BrokerBackend, DNSBackend, DriveBackend, GitBackend, NotifyBackend (+5 more)
 
 ### Community 80 - "testing.T"
-Cohesion: 0.08
-Nodes (50): PKCEChallenge(), CanonicalResourceID(), TestCanonicalResourceID(), TestNewUIDFormatAndUniqueness(), TestValidateScope(), TestValidGroupName(), TestValidName(), TestResourceJSONContract() (+42 more)
+Cohesion: 0.09
+Nodes (48): PKCEChallenge(), TestOutputJSONTableTSV(), TestNewUIDFormatAndUniqueness(), TestValidateScope(), TestValidGroupName(), TestValidName(), TestResourceJSONContract(), mustUID() (+40 more)
 
 ### Community 81 - "PortalApi"
-Cohesion: 0.18
+Cohesion: 0.17
 Nodes (3): ApiError, PortalApi, PortalApiOptions
 
 ### Community 82 - "IdentityApplicationScreen.svelte"
@@ -462,12 +469,12 @@ Cohesion: 0.12
 Nodes (12): accessKind, accessOpen, actions, app, canManage, client, { ctrl }, groupOptions (+4 more)
 
 ### Community 83 - "Env"
-Cohesion: 0.06
-Nodes (95): APIClient, APIError, commandRun, Config, Env, Globals, Profile, stringListFlag (+87 more)
+Cohesion: 0.07
+Nodes (85): APIClient, APIError, commandRun, Config, Env, Globals, Profile, stringListFlag (+77 more)
 
-### Community 84 - "status.py"
-Cohesion: 0.20
-Nodes (4): collect_status(), main(), _run(), TestStatus
+### Community 84 - "argparse"
+Cohesion: 0.08
+Nodes (14): apply_host_config(), main(), parse_args(), planned_actions(), load_env_file(), load_secrets_dir(), render_file(), render_tree() (+6 more)
 
 ### Community 85 - "IdentityManagedIdentitiesScreen.svelte"
 Cohesion: 0.12
@@ -476,10 +483,6 @@ Nodes (12): accessKind, accessOpen, actions, app, assignRole, canManage, { ctrl 
 ### Community 86 - "MiniCloudAuthClient"
 Cohesion: 0.22
 Nodes (6): base64Url(), createPkcePair(), MiniCloudAuthClient, MiniCloudAuthConfig, MiniCloudDiscovery, MiniCloudTokens
-
-### Community 88 - ".handleGraphQL"
-Cohesion: 0.29
-Nodes (5): graphQLOperationType(), graphQLQueryDepth(), graphQLSelectionDepth(), writeGraphQLError(), writeJSON()
 
 ### Community 90 - "IdentityRolesScreen.svelte"
 Cohesion: 0.12
@@ -498,20 +501,20 @@ Cohesion: 0.29
 Nodes (6): compilerOptions, paths, contentMappers, extends, include, $app/tsconfig
 
 ### Community 97 - "fakeRuntime"
-Cohesion: 0.10
-Nodes (19): mustWrite(), New(), ociCommand(), sortedEnv(), TestDriverBackupRestoreDataDir(), TestDriverEnsureObserveDeleteIsolation(), TestDriverMountsFilesAndSecretFiles(), TestDriverPortStabilityAndDistinctResources() (+11 more)
+Cohesion: 0.06
+Nodes (30): mustWrite(), New(), ociCommand(), sortedEnv(), TestDriverBackupRestoreDataDir(), TestDriverEnsureObserveDeleteIsolation(), TestDriverMountsFilesAndSecretFiles(), TestDriverPortStabilityAndDistinctResources() (+22 more)
 
 ### Community 98 - "_Mqtt5"
-Cohesion: 0.10
-Nodes (16): TestRuntimeArtemisAutheliaOidc, curl_api(), make_cert(), run(), TestRuntimeArtemisCluster, cross_node(), _free_port(), _Mqtt5 (+8 more)
+Cohesion: 0.28
+Nodes (5): TestRuntimeArtemisCluster, cross_node(), _Mqtt5, _utf8(), _varint()
 
 ### Community 102 - "newACMEConfig"
 Cohesion: 0.17
 Nodes (6): newACMEConfig(), TestACMESetupInitializesIssuer(), certmagicRuntime, certManager, Config, fakeCertManager
 
-### Community 103 - "test_runtime_artemis_authelia_oidc.py"
-Cohesion: 0.12
-Nodes (14): render_env_example(), authelia_password_hash(), _b64_authelia(), generate_secrets(), main(), parse_args(), _totp(), _free_port() (+6 more)
+### Community 103 - "secrets_init.py"
+Cohesion: 0.14
+Nodes (6): authelia_password_hash(), _b64_authelia(), generate_secrets(), main(), parse_args(), TestRenderAndSecrets
 
 ### Community 104 - "architecture.go"
 Cohesion: 0.23
@@ -526,8 +529,8 @@ Cohesion: 0.12
 Nodes (11): actions, advancedError, advancedJson, app, canManage, { ctrl }, draft, meta (+3 more)
 
 ### Community 108 - "Bootstrap"
-Cohesion: 0.18
-Nodes (10): Config, Options, Result, Bootstrap(), dirs(), LoadConfig(), TestBootstrapAndFirstRunSetup(), TestBootstrapExposesIngressDNSConfig() (+2 more)
+Cohesion: 0.12
+Nodes (15): Config, Options, Result, Bootstrap(), dirs(), LoadConfig(), TestBootstrapAndFirstRunSetup(), TestBootstrapExposesIngressDNSConfig() (+7 more)
 
 ### Community 109 - "_MockOidc"
 Cohesion: 0.18
@@ -561,9 +564,9 @@ Nodes (10): { tabs, active, onselect }, actions, app, audit, canAction, { ctrl }
 Cohesion: 0.18
 Nodes (7): actions, app, canWrite, { ctrl }, query, rows, types
 
-### Community 120 - "Registry"
-Cohesion: 0.22
-Nodes (15): Logger, Plan, Registry, ResourceType, RegisterAll(), schema(), caPlan(), applyServiceMetadata() (+7 more)
+### Community 120 - "VaultScreen.svelte"
+Cohesion: 0.08
+Nodes (23): actions, app, canReveal, canWrite, createEntries, createName, createOpen, createSet() (+15 more)
 
 ### Community 121 - "OrganizationProjectsScreen.svelte"
 Cohesion: 0.20
@@ -577,13 +580,17 @@ Nodes (7): actions, app, canWrite, { ctrl }, failedOps, recentOps, recentResourc
 Cohesion: 0.22
 Nodes (7): actions, app, categories, { ctrl }, selected, selectedEndpoint, selectedId
 
+### Community 124 - "IdentityProvider"
+Cohesion: 0.23
+Nodes (5): authorizationCode, IdentityProvider, NewManagedIdentityKey(), pkce(), randomB64()
+
 ### Community 125 - "New"
-Cohesion: 0.29
-Nodes (5): New(), buildCSP(), loadErrorTemplate(), loadIndexHTML(), New()
+Cohesion: 0.14
+Nodes (9): New(), buildCSP(), loadErrorTemplate(), loadIndexHTML(), New(), newOIDCStateStore(), newSessionStore(), oidcFlowState (+1 more)
 
 ### Community 126 - "newTestServer"
-Cohesion: 0.33
-Nodes (6): fakeJWT(), newTestServer(), TestProxyHealthAndLogoutInterception(), TestProxyInjectsAdminSessionAndCachesLogin(), TestProxyRequiresAutheliaHeadersAndAdminGroup(), TestProxyRestrictsSourceToInternalTLSGateway()
+Cohesion: 0.29
+Nodes (7): fakeJWT(), newTestServer(), TestProxyHealthAndLogoutInterception(), TestProxyInjectsAdminSessionAndCachesLogin(), TestProxyRequiresAutheliaHeadersAndAdminGroup(), TestProxyRestrictsSourceToInternalTLSGateway(), New()
 
 ### Community 127 - ".architectureData"
 Cohesion: 0.33
@@ -593,49 +600,49 @@ Nodes (4): UnitStatus, healthPresentation(), unitPresentation(), listUnitsOutput
 Cohesion: 0.40
 Nodes (4): actions, app, { ctrl }, selectedNode
 
-### Community 130 - "server/session.go"
-Cohesion: 0.19
-Nodes (8): csrfMatches(), newOIDCStateStore(), randomToken(), oidcFlowState, oidcStateStore, Session, sessionStore, User
+### Community 130 - "Session"
+Cohesion: 0.36
+Nodes (4): randomToken(), Session, sessionStore, User
 
-### Community 131 - "architectureEndpoints"
-Cohesion: 0.33
-Nodes (7): architectureEffectiveExposure(), architectureEndpointProtocol(), architectureEndpoints(), architecturePort(), architectureRelativePath(), architectureSpecMap(), TestArchitecturePublicEndpointUsesSpecHost()
+### Community 131 - "architecture_handlers.go"
+Cohesion: 0.25
+Nodes (14): architectureDependencies(), architectureEffectiveExposure(), architectureEndpointProtocol(), architectureEndpoints(), architectureNodeID(), architecturePort(), architectureRelativePath(), architectureSpecMap() (+6 more)
 
-### Community 137 - "TestUnpackLayerExtractsAndRejectsTraversal"
-Cohesion: 0.67
-Nodes (3): TestUnpackLayerExtractsAndRejectsTraversal(), UnpackTar(), tarWithFile()
+### Community 137 - ".test_artemis_mqtt5_qos2_tls_wss_console_auth_and_app_owned_data"
+Cohesion: 0.22
+Nodes (6): TestRuntimeArtemis, b64u(), exchange(), exec_broker(), jolokia(), make_jwt()
+
+### Community 138 - "time.Duration"
+Cohesion: 0.36
+Nodes (6): newHTTPClient(), newOIDCManager(), newStatusProvider(), statusProvider, StatusResult, statusSnapshot
 
 ### Community 139 - ".Run"
-Cohesion: 0.21
+Cohesion: 0.20
 Nodes (6): commandRunner, fakeRunner, OSRunner, Runner, fakeRunner, OSRunner
 
 ### Community 140 - "New"
-Cohesion: 0.18
-Nodes (10): keyIDFor(), LoadOrCreateSigningKey(), NewIdentityProvider(), NewSessionStore(), buildPortalCSP(), New(), newMockOIDC(), Config (+2 more)
+Cohesion: 0.25
+Nodes (7): keyIDFor(), LoadOrCreateSigningKey(), NewIdentityProvider(), NewSessionStore(), buildPortalCSP(), New(), Config
+
+### Community 142 - "mockOIDC"
+Cohesion: 0.40
+Nodes (4): cloneValues(), newMockOIDC(), mockCode, mockOIDC
 
 ### Community 144 - "SessionStore"
 Cohesion: 0.52
 Nodes (3): SessionStore, WebSession, sessionHash()
 
 ### Community 145 - "Handler"
-Cohesion: 0.20
+Cohesion: 0.22
 Nodes (8): TestDynamicPublicHostResolution(), jsonUnmarshal(), New(), NewWithOptions(), normalizeName(), TestDNSServerServesAZoneRecords(), Handler, Options
 
 ### Community 146 - "config/config.go"
-Cohesion: 0.15
-Nodes (13): authorizationCode, IdentityProvider, Config, getenv(), Load(), loadSecret(), parseBool(), parseDuration() (+5 more)
-
-### Community 148 - "Server"
-Cohesion: 0.32
-Nodes (3): cookieWriter, Server, session
+Cohesion: 0.31
+Nodes (10): Config, getenv(), Load(), loadSecret(), parseBool(), parseDuration(), readSecretFile(), TestLoadFromFiles() (+2 more)
 
 ### Community 150 - "Server"
-Cohesion: 0.38
-Nodes (3): Server, session, jwtExpiry()
-
-### Community 152 - "Engine"
-Cohesion: 0.33
-Nodes (5): New(), autonomy, Engine, Report, ReconcileReport
+Cohesion: 0.28
+Nodes (5): Config, Server, session, jwtExpiry(), New()
 
 ### Community 154 - "Allowlist"
 Cohesion: 0.53
@@ -643,23 +650,23 @@ Nodes (3): remoteIP(), Allowlist, cacheEntry
 
 ## Knowledge Gaps
 - **5 isolated node(s):** `github.com/philipota/arp-homelab/portal`, `$app/tsconfig`, `github.com/philipota/arp-homelab/cloud`, `github.com/philipota/arp-homelab/cloud/provider-opentofu`, `$app/tsconfig`
-  These have ≤1 connection - possible missing edges. (Counts symbols only; 929 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **49 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges. (Counts symbols only; 950 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **51 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Server` connect `net/http.Request` to `net/http.ResponseWriter`, `NewUID`, `Client`, `sync.Mutex`, `OIDCManager`, `time.Time`, `bootstrap.go`, `Bootstrap`, `Registry`, `New`, `SessionStore`, `config/config.go`?**
-  _High betweenness centrality (0.017) - this node is a cross-community bridge._
+- **Why does `Store` connect `context.Context` to `setup`, `Service`, `Resource`, `sync.Mutex`, `encoding/json.RawMessage`, `time.Time`, `bootstrap.go`, `VaultSet`, `TestHashAndTokensAndServicePrincipal`, `RoutesFromStore`, `Handler`?**
+  _High betweenness centrality (0.009) - this node is a cross-community bridge._
 - **What connects `github.com/philipota/arp-homelab/portal`, `$app/tsconfig`, `github.com/philipota/arp-homelab/cloud` to the rest of the system?**
   _5 weakly-connected nodes found - possible missing edges._
 - **Should `net/http.Request` be split into smaller, more focused modules?**
-  _Cohesion score 0.05794343113930743 - nodes in this community are weakly interconnected._
-- **Why does `Resource` connect `Resource` to `net/http.Request`, `context.Context`, `NewUID`, `encoding/json.RawMessage`, `time.Time`, `bootstrap.go`, `architectureEndpoints`, `Handler`, `Engine`?**
-  _High betweenness centrality (0.010) - this node is a cross-community bridge._
+  _Cohesion score 0.06004204481361842 - nodes in this community are weakly interconnected._
+- **Why does `Server` connect `net/http.Request` to `net/http.ResponseWriter`, `context.Context`, `setup`, `sync.Mutex`, `OIDCManager`, `time.Time`, `bootstrap.go`, `Bootstrap`, `IdentityProvider`, `New`, `SessionStore`?**
+  _High betweenness centrality (0.009) - this node is a cross-community bridge._
 - **Should `portal_agent.py` be split into smaller, more focused modules?**
   _Cohesion score 0.0990990990990991 - nodes in this community are weakly interconnected._
-- **Why does `vitest` connect `api.ts` to `routes/+page.svelte`, `architecture/+page.svelte`, `package.json`?**
+- **Why does `Server` connect `net/http.ResponseWriter` to `Store`, `huma.go`, `Client`, `OIDCManager`, `requireAPIAdminContext`, `bootstrap.go`, `graphql.go`, `directoryClient`, `New`, `.architectureData`, `Session`, `time.Duration`, `config/config.go`, `Server`?**
   _High betweenness centrality (0.008) - this node is a cross-community bridge._
 - **Should `installer.py` be split into smaller, more focused modules?**
-  _Cohesion score 0.10569105691056911 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.1014799154334038 - nodes in this community are weakly interconnected._

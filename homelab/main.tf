@@ -82,7 +82,7 @@ resource "minicloud_resource" "dns" {
 }
 
 # ---------------------------------------------------------------------------
-# Applications et services : Git, Drive, Notify, EventBroker/MQTT, VPN, Web, Vaultwarden
+# Applications et services : Git, Drive, Notify, EventBroker/MQTT, VPN, Web
 # ---------------------------------------------------------------------------
 resource "minicloud_resource" "forgejo" {
   project        = minicloud_project.homelab.name
@@ -173,25 +173,6 @@ resource "minicloud_resource" "web" {
   tags = { role = "website" }
 }
 
-resource "minicloud_resource" "vaultwarden" {
-  project        = minicloud_project.homelab.name
-  resource_group = minicloud_resource_group.apps.name
-  provider_type  = "compute"
-  type           = "container-app"
-  name           = "passwords"
-  plan           = "small"
-  spec = jsonencode({
-    image    = var.vaultwarden_image
-    port     = 80
-    exposure = "public"
-    host     = "vault.${var.domain}"
-    vault    = minicloud_resource.keyvault.name
-    secrets  = [{ name = "vaultwarden-admin-token", env = "ADMIN_TOKEN" }]
-  })
-  tags       = { role = "passwords" }
-  depends_on = [minicloud_vault_secret.vaultwarden_admin_token]
-}
-
 # ---------------------------------------------------------------------------
 # MiniCloud Identity : groupes, rôle, attributions, application OIDC exemple
 # ---------------------------------------------------------------------------
@@ -205,7 +186,7 @@ resource "minicloud_group" "users" {
 
 resource "minicloud_role" "homelab_reader" {
   name        = "homelab-reader"
-  permissions = ["resources/read", "quotas/read", "audit/read"]
+  permissions = ["resources/read", "quotas/read", "audit/read", "vault/read"]
 }
 
 resource "minicloud_role_assignment" "admins_owner" {
@@ -240,15 +221,6 @@ resource "minicloud_application_role_mapping" "admins_forgejo_admin" {
   client_id = minicloud_application.forgejo.client_id
   group     = minicloud_group.admins.name
   role      = minicloud_application_role.forgejo_admin.role
-}
-
-# Secret KeyVault déclaré par Terraform : sensible dans le state, rotation via CLI/API.
-resource "minicloud_vault_secret" "vaultwarden_admin_token" {
-  project        = minicloud_project.homelab.name
-  resource_group = minicloud_resource_group.data.name
-  vault          = minicloud_resource.keyvault.name
-  name           = "vaultwarden-admin-token"
-  value          = var.vaultwarden_admin_token
 }
 
 resource "minicloud_vault_secret" "forgejo_client_secret" {

@@ -4,8 +4,8 @@ MiniCloud est un control plane homelab générique écrit en **Go**, livré avec
 
 - un serveur unique `cloudd` (API REST, portail web embarqué, contrôleur de
   réconciliation, DNS autoritaire et ingress TLS/ACME optionnels) ;
-- un CLI unifié `minicloud` pour l'API, l'identité, les secrets, les releases
-  et le cycle de vie local (installation, mise à jour, rollback) ;
+- un CLI unifié `minicloud` pour l'API, l'identité, les secrets, le coffre
+  natif, les releases et le cycle de vie local ;
 - un provider OpenTofu `minicloud/minicloud` en Go ;
 - un projet OpenTofu séparé [`homelab/`](../../homelab/README.md) servant à la
   fois de déploiement réel et d'exemple officiel.

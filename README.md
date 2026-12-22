@@ -79,6 +79,10 @@ runtime Node en production). Captures réelles du portail et du CLI :
 - `cloudd` lit `bootstrap.json` (`listenAddr`, DNS, ingress, ACME/TLS,
   `publicIP`), démarre le DNS autoritaire et l'ingress dynamique, et résout les
   `spec.host` publics.
+- **Coffre natif** : secret sets utilisateur chiffrés AES-256-GCM avec clé
+  HKDF-SHA3-256, AAD contextuelle, rotation de clé, historique, audit sans
+  valeurs et RBAC dédié (`vault/read|write|reveal`), accessible via `/vault`,
+  l'API et `minicloud vault`.
 - `cloudctl` reste un shim de compatibilité pour
   `bootstrap`/`backup`/`restore`.
 
@@ -88,7 +92,9 @@ Le projet [`homelab/`](homelab/README.md) déploie dans MiniCloud :
 
 - données : SQL PostgreSQL, S3, KeyVault, DNS interne ;
 - applications/services : Git (Forgejo), Drive, Notify natif,
-  EventBroker/MQTT, VPN, Web statique, Vaultwarden ;
+  EventBroker/MQTT, VPN, Web statique ;
+- coffre natif MiniCloud pour les secret sets utilisateur (`/vault`,
+  `minicloud vault`) avec chiffrement AEAD, rotation de clé et historique ;
 - identité 100 % MiniCloud : groupes `admins`/`users`, rôle `homelab-reader`,
   attributions RBAC, application OIDC `forgejo`, rôle applicatif et mapping
   groupe → rôle ;

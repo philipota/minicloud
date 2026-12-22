@@ -20,20 +20,23 @@ const (
 	ActionSettingsManage          Action = "settings/manage"
 	ActionProvidersManage         Action = "providers/manage"
 	ActionBackupsManage           Action = "backups/manage"
+	ActionVaultRead               Action = "vault/read"
+	ActionVaultWrite              Action = "vault/write"
+	ActionVaultReveal             Action = "vault/reveal"
 )
 
 var AllActions = []Action{
 	ActionResourcesRead, ActionResourcesWrite, ActionResourcesDelete, ActionResourcesAction,
 	ActionSecretsReveal, ActionLocksManage, ActionRBACManage, ActionAuditRead, ActionProjectsManage,
 	ActionServicePrincipalsManage, ActionQuotasRead, ActionSettingsRead, ActionSettingsManage,
-	ActionProvidersManage, ActionBackupsManage,
+	ActionProvidersManage, ActionBackupsManage, ActionVaultRead, ActionVaultWrite, ActionVaultReveal,
 }
 
 var BuiltInRoles = map[string][]Action{
 	"owner":       AllActions,
-	"contributor": {ActionResourcesRead, ActionResourcesWrite, ActionResourcesDelete, ActionResourcesAction, ActionSecretsReveal, ActionLocksManage, ActionAuditRead, ActionQuotasRead, ActionSettingsRead},
-	"operator":    {ActionResourcesRead, ActionResourcesAction, ActionQuotasRead, ActionSettingsRead, ActionBackupsManage},
-	"reader":      {ActionResourcesRead, ActionQuotasRead, ActionSettingsRead, ActionAuditRead},
+	"contributor": {ActionResourcesRead, ActionResourcesWrite, ActionResourcesDelete, ActionResourcesAction, ActionSecretsReveal, ActionLocksManage, ActionAuditRead, ActionQuotasRead, ActionSettingsRead, ActionVaultRead, ActionVaultWrite, ActionVaultReveal},
+	"operator":    {ActionResourcesRead, ActionResourcesAction, ActionQuotasRead, ActionSettingsRead, ActionBackupsManage, ActionVaultRead},
+	"reader":      {ActionResourcesRead, ActionQuotasRead, ActionSettingsRead, ActionAuditRead, ActionVaultRead},
 }
 
 type Scope struct {

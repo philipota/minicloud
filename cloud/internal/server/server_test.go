@@ -22,6 +22,7 @@ import (
 	"github.com/philipota/arp-homelab/cloud/internal/secrets"
 	"github.com/philipota/arp-homelab/cloud/internal/settings"
 	"github.com/philipota/arp-homelab/cloud/internal/store"
+	"github.com/philipota/arp-homelab/cloud/internal/vault"
 )
 
 type testEnv struct {
@@ -61,6 +62,7 @@ func newEnv(t *testing.T) *testEnv {
 	}
 	key, _ := secrets.LoadOrCreateKey(filepath.Join(dir, "k.key"))
 	secSvc, _ := secrets.NewService(st, key)
+	vaultSvc, _ := vault.NewService(st, key)
 	setSvc := settings.NewService(st, secSvc)
 	al := audit.NewLogger(st)
 	ops := operations.NewManager(st, al)
@@ -69,7 +71,7 @@ func newEnv(t *testing.T) *testEnv {
 	rsvc := resources.NewService(st, cat, ops, al, quota.NewService(st))
 	rsvc.RegisterProvider("db", "postgresql", testProvider{})
 	tokSvc := auth.NewTokenService(st)
-	srv, err := New(Config{StateDir: dir}, Deps{Store: st, Settings: setSvc, Secrets: secSvc, Audit: al, Auth: &auth.Chain{Tokens: tokSvc}, Tokens: tokSvc, Catalog: cat, Quota: quota.NewService(st), Ops: ops, Resources: rsvc})
+	srv, err := New(Config{StateDir: dir}, Deps{Store: st, Settings: setSvc, Secrets: secSvc, Vault: vaultSvc, Audit: al, Auth: &auth.Chain{Tokens: tokSvc}, Tokens: tokSvc, Catalog: cat, Quota: quota.NewService(st), Ops: ops, Resources: rsvc})
 	if err != nil {
 		t.Fatal(err)
 	}

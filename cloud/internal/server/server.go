@@ -23,6 +23,7 @@ import (
 	"github.com/philipota/arp-homelab/cloud/internal/secrets"
 	"github.com/philipota/arp-homelab/cloud/internal/settings"
 	"github.com/philipota/arp-homelab/cloud/internal/store"
+	"github.com/philipota/arp-homelab/cloud/internal/vault"
 )
 
 type Config struct {
@@ -35,6 +36,7 @@ type Deps struct {
 	Store      *store.Store
 	Settings   *settings.Service
 	Secrets    *secrets.Service
+	Vault      *vault.Service
 	Audit      *audit.Logger
 	Auth       auth.Authenticator
 	Tokens     *auth.TokenService
@@ -264,6 +266,14 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/applications/{clientId}/roleMappings", s.auth(s.handleApplicationMappingsList))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/applications/{clientId}/roleMappings", s.auth(s.handleApplicationMappingCreate))
 	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/applications/{clientId}/roleMappings/{group}/{role}", s.auth(s.handleApplicationMappingDelete))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/vault/sets", s.auth(s.handleVaultList))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/vault/sets", s.auth(s.handleVaultCreate))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/vault/sets/{uid}", s.auth(s.handleVaultGet))
+	s.mux.HandleFunc("PUT /api/v1/tenants/{tenant}/vault/sets/{uid}", s.auth(s.handleVaultUpdate))
+	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/vault/sets/{uid}", s.auth(s.handleVaultDelete))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/vault/sets/{uid}/reveal", s.auth(s.handleVaultReveal))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/vault/sets/{uid}/rotate", s.auth(s.handleVaultRotate))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/vault/sets/{uid}/versions", s.auth(s.handleVaultVersions))
 	s.mux.HandleFunc("GET /api/v1/openapi.json", s.handleOpenAPI)
 	s.mux.HandleFunc("POST /api/v1/auth/token", s.handleAuthToken)
 	s.mux.HandleFunc("POST /api/v1/setup", s.handleSetup)
@@ -336,7 +346,7 @@ func (s *Server) routes() {
 }
 func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
 	paths := map[string]any{}
-	for _, x := range []string{"/healthz", "/api/v1/auth/token", "/api/v1/setup", "/api/v1/me", "/api/v1/settings", "/api/v1/settings/{section}", "/api/v1/tenants", "/api/v1/tenants/{tenant}/projects", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups", "/api/v1/catalog", "/api/v1/roles", "/api/v1/operations/{id}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks/{name}", "/api/v1/tenants/{tenant}/resources", "/api/v1/tenants/{tenant}/resources/{uid}", "/api/v1/tenants/{tenant}/resources/{uid}/activity", "/api/v1/tenants/{tenant}/architecture", "/api/v1/services", "/api/v1/platform/services", "/api/v1/notify/{uid}/messages", "/identity/{tenant}/v1/.well-known/openid-configuration", "/identity/{tenant}/v1/jwks", "/identity/{tenant}/v1/authorize", "/identity/{tenant}/v1/token", "/identity/{tenant}/v1/userinfo", "/identity/{tenant}/v1/revoke", "/identity/{tenant}/v1/introspect", "/api/v1/tenants/{tenant}/directory/users", "/api/v1/tenants/{tenant}/directory/users/{uid}", "/api/v1/tenants/{tenant}/directory/principals", "/api/v1/tenants/{tenant}/managedIdentities", "/api/v1/tenants/{tenant}/applications", "/api/v1/tenants/{tenant}/applications/{clientId}", "/api/v1/tenants/{tenant}/applications/{clientId}/roles", "/api/v1/tenants/{tenant}/applications/{clientId}/roleMappings", "/api/v1/tenants/{tenant}/subscriptions", "/api/v1/tenants/{tenant}/subscriptions/{subscription}", "/api/v1/tenants/{tenant}/subscriptions/{subscription}/projects"} {
+	for _, x := range []string{"/healthz", "/api/v1/auth/token", "/api/v1/setup", "/api/v1/me", "/api/v1/settings", "/api/v1/settings/{section}", "/api/v1/tenants", "/api/v1/tenants/{tenant}/projects", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups", "/api/v1/catalog", "/api/v1/roles", "/api/v1/operations/{id}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks/{name}", "/api/v1/tenants/{tenant}/resources", "/api/v1/tenants/{tenant}/resources/{uid}", "/api/v1/tenants/{tenant}/resources/{uid}/activity", "/api/v1/tenants/{tenant}/architecture", "/api/v1/services", "/api/v1/platform/services", "/api/v1/notify/{uid}/messages", "/identity/{tenant}/v1/.well-known/openid-configuration", "/identity/{tenant}/v1/jwks", "/identity/{tenant}/v1/authorize", "/identity/{tenant}/v1/token", "/identity/{tenant}/v1/userinfo", "/identity/{tenant}/v1/revoke", "/identity/{tenant}/v1/introspect", "/api/v1/tenants/{tenant}/directory/users", "/api/v1/tenants/{tenant}/directory/users/{uid}", "/api/v1/tenants/{tenant}/directory/principals", "/api/v1/tenants/{tenant}/managedIdentities", "/api/v1/tenants/{tenant}/applications", "/api/v1/tenants/{tenant}/applications/{clientId}", "/api/v1/tenants/{tenant}/applications/{clientId}/roles", "/api/v1/tenants/{tenant}/applications/{clientId}/roleMappings", "/api/v1/tenants/{tenant}/vault/sets", "/api/v1/tenants/{tenant}/vault/sets/{uid}", "/api/v1/tenants/{tenant}/vault/sets/{uid}/versions", "/api/v1/tenants/{tenant}/subscriptions", "/api/v1/tenants/{tenant}/subscriptions/{subscription}", "/api/v1/tenants/{tenant}/subscriptions/{subscription}/projects"} {
 		paths[x] = map[string]any{"get": map[string]any{"responses": map[string]any{"200": map[string]any{"description": "ok"}}}}
 	}
 	writeJSON(w, 200, map[string]any{"openapi": "3.1.0", "info": map[string]any{"title": "Mini Cloud API", "version": "0.1.0"}, "paths": paths})

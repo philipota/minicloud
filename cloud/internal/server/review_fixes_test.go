@@ -145,7 +145,7 @@ func TestMeExposesPermissions(t *testing.T) {
 		t.Fatalf("owner me=%d", st)
 	}
 	ownerPerms, ok := me["permissions"].(map[string]any)
-	if !ok || ownerPerms["rbacManage"] != true || ownerPerms["settingsManage"] != true || ownerPerms["resourcesWrite"] != true {
+	if !ok || ownerPerms["rbacManage"] != true || ownerPerms["settingsManage"] != true || ownerPerms["resourcesWrite"] != true || ownerPerms["vaultRead"] != true || ownerPerms["vaultWrite"] != true || ownerPerms["vaultReveal"] != true {
 		t.Fatalf("owner permissions=%v", me["permissions"])
 	}
 	st, readerMe, _ := e.do("GET", "/api/v1/me", e.readerToken, nil, nil)
@@ -153,7 +153,7 @@ func TestMeExposesPermissions(t *testing.T) {
 		t.Fatalf("reader me=%d", st)
 	}
 	readerPerms, ok := readerMe["permissions"].(map[string]any)
-	if !ok || readerPerms["rbacManage"] != false || readerPerms["resourcesWrite"] != false || readerPerms["resourcesRead"] != true {
+	if !ok || readerPerms["rbacManage"] != false || readerPerms["resourcesWrite"] != false || readerPerms["resourcesRead"] != true || readerPerms["vaultRead"] != true || readerPerms["vaultWrite"] != false || readerPerms["vaultReveal"] != false {
 		t.Fatalf("reader permissions=%v", readerMe["permissions"])
 	}
 	_ = strings.TrimSpace

@@ -21,6 +21,7 @@
   import IdentityApplicationScreen from "./screens/IdentityApplicationScreen.svelte";
   import IdentityRolesScreen from "./screens/IdentityRolesScreen.svelte";
   import IdentityManagedIdentitiesScreen from "./screens/IdentityManagedIdentitiesScreen.svelte";
+  import VaultScreen from "./screens/VaultScreen.svelte";
   import PlatformServicesScreen from "./screens/PlatformServicesScreen.svelte";
   import PlatformSettingsScreen from "./screens/PlatformSettingsScreen.svelte";
   import PlatformActivityScreen from "./screens/PlatformActivityScreen.svelte";
@@ -30,7 +31,7 @@
     subscriptions: [], subscription: null, projects: [],
     catalog: [], platformServices: [], settings: {}, roles: [],
     servicePrincipals: [], localUsers: [], applications: [], principalGroups: [],
-    principals: [], managedIdentities: [], assignments: [],
+    principals: [], managedIdentities: [], assignments: [], vaultSets: [],
     tenantResources: [], allGroups: [], operations: [],
     loading: true, busy: false, error: "", notice: "", loginError: "", loginNote: "",
     clientId: "", clientSecret: "",
@@ -151,6 +152,7 @@
         app.principals = await safeItems(`/api/v1/tenants/${t}/directory/principals`);
         app.managedIdentities = await safeItems(`/api/v1/tenants/${t}/managedIdentities`);
         app.assignments = await safeItems(`/api/v1/tenants/${t}/roleAssignments`);
+        app.vaultSets = await safeItems(`/api/v1/tenants/${t}/vault/sets`);
         await actions.refreshCollections();
         await actions.applyLocation();
       } catch (e: any) { app.error = e.message || String(e); }
@@ -600,6 +602,66 @@
       finally { app.busy = false; }
     },
     openApplication(clientId: string) { navigatePath(`/identity/applications/${encodeURIComponent(clientId)}`); },
+    async reloadVault() {
+      const t = encodeURIComponent(app.tenant.name);
+      app.vaultSets = (await api.get(`/api/v1/tenants/${t}/vault/sets`)).items || [];
+    },
+    async createVaultSet(data: any) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const out = await api.post(`${base()}/vault/sets`, data);
+        await actions.reloadVault();
+        app.notice = `Coffre ${out.name} créé`;
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    async updateVaultSet(uid: string, data: any, version: number) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const out = await api.putHeaders(`${base()}/vault/sets/${encodeURIComponent(uid)}`, data, { "If-Match": `"${version}"` });
+        await actions.reloadVault();
+        app.notice = `Coffre ${out.name} mis à jour`;
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    async revealVaultSet(uid: string) {
+      app.error = "";
+      try {
+        return await api.post(`${base()}/vault/sets/${encodeURIComponent(uid)}/reveal`);
+      } catch (e: any) { app.error = e.message || String(e); return null; }
+    },
+    async rotateVaultSet(uid: string, version: number) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const out = await api.postHeaders(`${base()}/vault/sets/${encodeURIComponent(uid)}/rotate`, null, { "If-Match": `"${version}"` });
+        await actions.reloadVault();
+        app.notice = `Clé du coffre ${out.name} rotationnée (v${out.keyVersion})`;
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    confirmRotateVaultSet(v: any) {
+      actions.askConfirm("Rotationner la clé du coffre", `Rechiffrer ${v.name} avec une nouvelle version de clé ? L'historique est conservé.`, async () => { await actions.rotateVaultSet(v.uid, v.version); }, "Rotationner");
+    },
+    async vaultHistory(uid: string) {
+      app.error = "";
+      try { return (await api.get(`${base()}/vault/sets/${encodeURIComponent(uid)}/versions`)).items || []; }
+      catch (e: any) { app.error = e.message || String(e); return []; }
+    },
+    confirmDeleteVaultSet(v: any, onDone?: () => void) {
+      actions.askConfirm("Supprimer le coffre", `Supprimer définitivement le coffre ${v.name} et son historique ?`, async () => {
+        app.busy = true; app.error = ""; app.notice = "";
+        try {
+          await api.delHeaders(`${base()}/vault/sets/${encodeURIComponent(v.uid)}`, { "If-Match": `"${v.version}"` });
+          await actions.reloadVault();
+          app.notice = `Coffre ${v.name} supprimé`;
+          onDone?.();
+        } catch (e: any) { app.error = e.message || String(e); }
+        finally { app.busy = false; }
+      });
+    },
     async loadApplication(clientId: string) {
       app.error = "";
       try {
@@ -851,6 +913,8 @@
         <IdentityRolesScreen {ctrl} />
       {:else if app.route.name === "identityManagedIdentities"}
         <IdentityManagedIdentitiesScreen {ctrl} />
+      {:else if app.route.name === "vault"}
+        <VaultScreen {ctrl} />
       {:else if app.route.name === "platformServices"}
         <PlatformServicesScreen {ctrl} />
       {:else if app.route.name === "platformSettings"}

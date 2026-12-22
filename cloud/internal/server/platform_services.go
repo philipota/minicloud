@@ -43,11 +43,11 @@ func platformServices() []platformServiceInfo {
 			Endpoints:    []string{"minicloud://ingress"},
 		},
 		{
-			ID: "vault-pool", Name: "MiniCloud KeyVault partagé", Category: "Sécurité",
-			Description: "Pool natif de coffres et secrets chiffrés AES-GCM utilisé par les ressources KeyVault de la souscription.",
+			ID: "vault-pool", Name: "MiniCloud KeyVault & Coffre", Category: "Sécurité",
+			Description: "Pool natif de secrets chiffrés AES-GCM et coffre de secret sets utilisateur avec AAD contextuelle, rotation de clé et historique.",
 			Scope:       "platform", Shared: true, AlwaysOn: true,
-			Capabilities: []string{"secrets", "versions", "rotation", "aes-gcm", "audit"},
-			Endpoints:    []string{"minicloud://vault"},
+			Capabilities: []string{"secrets", "secret-sets", "versions", "rotation", "aes-gcm", "hkdf-sha3", "aad", "audit"},
+			Endpoints:    []string{"minicloud://vault", "/api/v1/tenants/{tenant}/vault/sets"},
 		},
 		{
 			ID: "dns-pool", Name: "MiniCloud DNS partagé", Category: "Réseau & edge",

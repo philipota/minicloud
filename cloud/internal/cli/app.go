@@ -40,6 +40,7 @@ var cliUsage = `usage:
   minicloud version
   minicloud system <install|update|rollback|status|provider|bootstrap|backup|restore> [options]
   minicloud release build --version VERSION --output DIR [--os linux] [--arch amd64]
+  minicloud vault list|show|create|update|reveal|rotate|delete|history
   minicloud resource|resource-group|project|subscription|identity|platform|catalog|settings|audit|operations ...
 
 Run "minicloud system --help" for local infrastructure commands.`
@@ -159,6 +160,8 @@ func Run(args []string, env Env) int {
 		return runCore(context.Background(), &env, globals, rest)
 	case "identity":
 		return runIdentity(context.Background(), &env, globals, rest)
+	case "vault":
+		return runVault(context.Background(), &env, globals, rest)
 	default:
 		fmt.Fprintln(env.Stderr, cliUsage)
 		return 2
