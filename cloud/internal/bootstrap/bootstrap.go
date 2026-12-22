@@ -27,16 +27,43 @@ import (
 )
 
 type Options struct {
-	StateDir, ListenAddr, PublicURL, AdminEmail string
-	Systemd                                     bool
+	StateDir, ListenAddr, PublicURL, AdminEmail      string
+	Systemd                                          bool
+	DNSListen, IngressHTTPListen, IngressHTTPSListen string
+	ACMEEmail, TLSCertFile, TLSKeyFile, PublicIP     string
 }
 type Result struct {
 	StateDir, SetupToken, ListenAddr, PublicURL, SystemdUnitPath string
 }
-type bootConfig struct {
-	ListenAddr string `json:"listenAddr"`
-	StateDir   string `json:"stateDir"`
-	PublicURL  string `json:"publicUrl"`
+type Config struct {
+	ListenAddr         string `json:"listenAddr"`
+	StateDir           string `json:"stateDir"`
+	PublicURL          string `json:"publicUrl"`
+	DNSListen          string `json:"dnsListen,omitempty"`
+	IngressHTTPListen  string `json:"ingressHttpListen,omitempty"`
+	IngressHTTPSListen string `json:"ingressHttpsListen,omitempty"`
+	ACMEEmail          string `json:"acmeEmail,omitempty"`
+	TLSCertFile        string `json:"tlsCertFile,omitempty"`
+	TLSKeyFile         string `json:"tlsKeyFile,omitempty"`
+	PublicIP           string `json:"publicIp,omitempty"`
+}
+
+func LoadConfig(stateDir string) (Config, error) {
+	raw, err := os.ReadFile(filepath.Join(stateDir, "bootstrap.json"))
+	if err != nil {
+		return Config{}, err
+	}
+	var cfg Config
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return Config{}, err
+	}
+	if strings.TrimSpace(cfg.ListenAddr) == "" {
+		cfg.ListenAddr = "127.0.0.1:8443"
+	}
+	if strings.TrimSpace(cfg.StateDir) == "" {
+		cfg.StateDir = stateDir
+	}
+	return cfg, nil
 }
 
 func dirs(stateDir string) error { return os.MkdirAll(filepath.Join(stateDir, "resources"), 0o700) }
@@ -68,7 +95,11 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 	if err := st.Migrate(ctx); err != nil {
 		return Result{}, err
 	}
-	cfg := bootConfig{ListenAddr: opts.ListenAddr, StateDir: opts.StateDir, PublicURL: opts.PublicURL}
+	cfg := Config{
+		ListenAddr: opts.ListenAddr, StateDir: opts.StateDir, PublicURL: opts.PublicURL,
+		DNSListen: opts.DNSListen, IngressHTTPListen: opts.IngressHTTPListen, IngressHTTPSListen: opts.IngressHTTPSListen,
+		ACMEEmail: opts.ACMEEmail, TLSCertFile: opts.TLSCertFile, TLSKeyFile: opts.TLSKeyFile, PublicIP: opts.PublicIP,
+	}
 	raw, _ := json.MarshalIndent(cfg, "", "  ")
 	if err := os.WriteFile(filepath.Join(opts.StateDir, "bootstrap.json"), raw, 0o600); err != nil {
 		return Result{}, err
@@ -98,12 +129,8 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 }
 
 func OpenServer(ctx context.Context, stateDir string) (*server.Server, error) {
-	raw, err := os.ReadFile(filepath.Join(stateDir, "bootstrap.json"))
+	cfg, err := LoadConfig(stateDir)
 	if err != nil {
-		return nil, err
-	}
-	var cfg bootConfig
-	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return nil, err
 	}
 	tokenRaw, err := os.ReadFile(filepath.Join(stateDir, "setup.token"))

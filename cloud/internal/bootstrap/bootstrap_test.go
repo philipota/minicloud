@@ -53,3 +53,22 @@ func TestBootstrapAndFirstRunSetup(t *testing.T) {
 		t.Fatal("setup replay allowed")
 	}
 }
+
+func TestBootstrapExposesIngressDNSConfig(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	res, err := Bootstrap(context.Background(), Options{
+		StateDir: dir, ListenAddr: "127.0.0.1:9443", PublicURL: "https://cloud.example",
+		DNSListen: "127.0.0.1:15353", IngressHTTPListen: "127.0.0.1:18080", IngressHTTPSListen: "127.0.0.1:18443",
+		ACMEEmail: "admin@example.test", TLSCertFile: "/etc/minicloud/cert.pem", TLSKeyFile: "/etc/minicloud/key.pem", PublicIP: "203.0.113.10",
+	})
+	if err != nil || res.ListenAddr != "127.0.0.1:9443" {
+		t.Fatalf("bootstrap=%+v err=%v", res, err)
+	}
+	cfg, err := LoadConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ListenAddr != "127.0.0.1:9443" || cfg.DNSListen != "127.0.0.1:15353" || cfg.IngressHTTPListen != "127.0.0.1:18080" || cfg.IngressHTTPSListen != "127.0.0.1:18443" || cfg.ACMEEmail != "admin@example.test" || cfg.PublicIP != "203.0.113.10" {
+		t.Fatalf("config=%+v", cfg)
+	}
+}

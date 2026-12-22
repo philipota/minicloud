@@ -12,13 +12,29 @@ import (
 	"github.com/philipota/arp-homelab/cloud/internal/store"
 )
 
-type Handler struct {
-	store *store.Store
+type Options struct {
+	PublicIP string
 }
 
-func New(st *store.Store) *Handler { return &Handler{store: st} }
+type Handler struct {
+	store    *store.Store
+	publicIP net.IP
+}
+
+func New(st *store.Store) *Handler { return NewWithOptions(st, Options{}) }
+
+func NewWithOptions(st *store.Store, opts Options) *Handler {
+	h := &Handler{store: st}
+	if ip := net.ParseIP(strings.TrimSpace(opts.PublicIP)); ip != nil {
+		h.publicIP = ip
+	}
+	return h
+}
 
 func (h *Handler) zones(ctx context.Context) []domain.Resource {
+	if h.store == nil {
+		return nil
+	}
 	zones, err := h.store.ListResourcesByProviderType(ctx, "network", "dns-zone")
 	if err != nil {
 		return nil
@@ -87,6 +103,11 @@ func (h *Handler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 		if rr, err := dns.NewRR(fmt.Sprintf("%s %d IN %s %s", fqdn, ttl, strings.ToUpper(rtype), value)); err == nil {
 			msg.Answer = append(msg.Answer, rr)
 		}
+	} else if h.publicIP != nil && (qtype == "A" || qtype == "AAAA") && h.dynamicHost(context.Background(), qname, qtype) {
+		fqdn := qname + "."
+		if rr, err := dns.NewRR(fmt.Sprintf("%s 300 IN %s %s", fqdn, qtype, h.publicIP.String())); err == nil {
+			msg.Answer = append(msg.Answer, rr)
+		}
 	} else if qtype == "NS" && rel == "@" {
 		nsRaw, _ := match.Outputs["nameServers"].([]any)
 		for _, v := range nsRaw {
@@ -98,6 +119,36 @@ func (h *Handler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 		}
 	}
 	_ = w.WriteMsg(msg)
+}
+
+func (h *Handler) dynamicHost(ctx context.Context, qname, qtype string) bool {
+	if h.store == nil || h.publicIP == nil {
+		return false
+	}
+	if qtype == "A" && h.publicIP.To4() == nil {
+		return false
+	}
+	if qtype == "AAAA" && h.publicIP.To4() != nil {
+		return false
+	}
+	resources, err := h.store.ListResources(ctx, "", "", "")
+	if err != nil {
+		return false
+	}
+	for _, r := range resources {
+		var spec struct {
+			Exposure string `json:"exposure"`
+			Host     string `json:"host"`
+		}
+		_ = json.Unmarshal(r.Spec, &spec)
+		if !strings.EqualFold(strings.TrimSpace(spec.Exposure), "public") {
+			continue
+		}
+		if normalizeName(spec.Host) == qname {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *Handler) Run(ctx context.Context, addr string) error {

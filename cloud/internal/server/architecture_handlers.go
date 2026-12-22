@@ -200,7 +200,11 @@ func architectureEndpoints(res domain.Resource) []architectureEndpoint {
 			}
 			add(architectureEndpoint{Name: "http", Address: privScheme + "://" + address + path, Protocol: privScheme, Visibility: "private", TLS: privTLS, Source: "outputs.host"})
 			if exposure == "public" {
-				add(architectureEndpoint{Name: "https", Address: "https://" + address + path, Protocol: "https", Visibility: "public", TLS: true, Source: "exposure"})
+				publicAddress := "https://" + address + path
+				if publicHost := strings.TrimSpace(fmt.Sprint(spec["host"])); publicHost != "" && publicHost != "<nil>" && !strings.Contains(publicHost, "://") && !strings.ContainsAny(publicHost, " /") {
+					publicAddress = "https://" + publicHost + path
+				}
+				add(architectureEndpoint{Name: "https", Address: publicAddress, Protocol: "https", Visibility: "public", TLS: true, Source: "exposure"})
 			}
 		} else {
 			add(architectureEndpoint{Name: proto, Address: address, Protocol: proto, Visibility: "private", TLS: specTLS, Source: "outputs.host"})
