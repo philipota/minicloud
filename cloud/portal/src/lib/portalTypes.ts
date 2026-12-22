@@ -1,0 +1,13 @@
+export type User = { uid: string; tenantUid: string; kind: string; subject?: string; name?: string; email?: string; authSource?: string; groups?: string[]; localGroups?: string[]; disabled?: boolean; hasPassword?: boolean };
+export type Group = { uid: string; name: string; source?: string; members?: any[] };
+export type Application = { clientId: string; name: string; public: boolean; trusted?: boolean; redirectUris?: string[]; scopes?: string[] };
+export type AppRole = { role: string; description?: string };
+export type AppRoleMapping = { group: string; role: string };
+export type PrincipalSummary = { uid: string; kind: string; name?: string; email?: string; description?: string };
+export type ManagedIdentity = { principalId: string; tenantId: string; resourceUid: string; resourceName?: string; clientId: string; name?: string; groups?: string[]; roleAssignments?: any[] };
+export type RoleDef = { name: string; permissions: string[]; builtIn?: boolean };
+export type RoleAssignment = { uid: string; principalUid: string; role: string; scopeType: string; scopeUid: string };
+export type Resource = any;
+export type Subscription = any;
+export type Project = any;
+export type PlatformService = any;
