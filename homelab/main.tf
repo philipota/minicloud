@@ -1,5 +1,9 @@
 provider "minicloud" {
-  endpoint = var.minicloud_endpoint
+  endpoint  = var.minicloud_endpoint
+  client_id = var.minicloud_client_id
+  client_secret = (
+    var.minicloud_client_secret
+  )
   token = (
     var.minicloud_token
   )

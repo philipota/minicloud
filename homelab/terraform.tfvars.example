@@ -1,6 +1,8 @@
 # Copier vers terraform.tfvars (jamais commité) ou passer par variables d'environnement TF_VAR_*.
 minicloud_endpoint      = "http://127.0.0.1:8443"
-minicloud_token         = "<jeton-service-principal-owner>"
+minicloud_token         = ""
+minicloud_client_id     = "<client-id-bootstrap-admin>"
+minicloud_client_secret = "<client-secret-bootstrap-admin>"
 tenant                  = "acme"
 domain                  = "home.lab"
 vaultwarden_image       = "docker.io/vaultwarden/server:1.35"

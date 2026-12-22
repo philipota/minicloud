@@ -32,8 +32,11 @@ minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
 export TF_CLI_CONFIG_FILE=~/.config/opentofu/minicloud.tfrc
 ```
 
-2. Créer un tenant et un service principal `owner` (ou utiliser un token
-   existant), puis définir les variables `TF_VAR_minicloud_token`,
+2. Échanger le `setupToken` affiché au premier `system install` via
+   `POST /api/v1/setup` pour créer le tenant et le service principal `owner`
+   (le `clientId` et le `clientSecret` ne sont affichés qu'une fois). Définir
+   ensuite `TF_VAR_minicloud_client_id`, `TF_VAR_minicloud_client_secret`
+   (ou `TF_VAR_minicloud_token` si un jeton court est utilisé),
    `TF_VAR_vaultwarden_admin_token` et éventuellement `TF_VAR_domain`.
 
 ## Déployer

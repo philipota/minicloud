@@ -7,7 +7,21 @@ variable "minicloud_endpoint" {
 variable "minicloud_token" {
   type        = string
   sensitive   = true
-  description = "Bearer token or service principal token with Owner role on the tenant"
+  default     = ""
+  description = "Optional short-lived bearer token with Owner role on the tenant"
+}
+
+variable "minicloud_client_id" {
+  type        = string
+  default     = ""
+  description = "Service principal client ID with Owner role on the tenant (preferred over bearer token)"
+}
+
+variable "minicloud_client_secret" {
+  type        = string
+  sensitive   = true
+  default     = ""
+  description = "Service principal client secret (prefer TF_VAR_minicloud_client_secret over a file)"
 }
 
 variable "tenant" {
