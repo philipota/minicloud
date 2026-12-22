@@ -199,8 +199,8 @@ répertoire d'état selon votre procédure d'exploitation.
 
 ## 8. Limites
 
-- Le homelab suppose un hôte Linux avec systemd/crun pour les Container Apps et
-  les services réels ; certains backends (Forgejo, stockages) sont des contrats
+- Le homelab suppose un hôte Linux avec systemd et Podman (sans Quadlet) pour
+  les Container Apps et les services réels ; certains backends (Forgejo, stockages) sont des contrats
   de service et nécessitent une configuration applicative initiale (comptes,
   images, sauvegardes) hors HCL.
 - ACME nécessite une exposition publique réelle ; pour un homelab fermé,

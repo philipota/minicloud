@@ -6,8 +6,15 @@ diagnostic de MiniCloud.
 
 ## 1. Prérequis et permissions
 
-- Linux avec systemd pour le service `minicloud.service` ; `systemd` gère aussi
-  le runtime Unix/OCI (`crun`/`runc`) des charges.
+- Linux avec **systemd** et **Podman** (`podman` dans le `PATH`, sans
+  dépendance Quadlet ; version testée 6.2.1, mode rootful pour le service
+  `minicloud.service`) ; tous les conteneurs (charges et bases managées
+  locales) sont démarrés de la même façon par des unités systemd classiques
+  écrites par MiniCloud qui exécutent `podman run` en avant-plan et utilisent
+  les **Podman secrets** (`podman secret`). En mode rootless de
+  développement/POC, les unités sont des unités utilisateur (`systemctl --user`)
+  et `loginctl enable-linger <compte>` est nécessaire pour un démarrage au boot
+  (non automatisé par MiniCloud).
 - Le service tourne en **root** car il pilote systemd et les conteneurs. Les
   répertoires d'état sont en `0700`, les fichiers sensibles (`secrets.key`,
   `bootstrap.json`, `setup.token`, `install.json`, clés TLS privées) en `0600`.
@@ -33,9 +40,9 @@ ou `tidb-external`. Tous les modes utilisent l'ORM typé **Ent** (schémas Go,
 | Mode | Fonctionnement | Portée |
 | --- | --- | --- |
 | `sqlite` | SQLite WAL local, partageable entre plusieurs processus MiniCloud du même hôte | mono-hôte, multi-processus local |
-| `mariadb` / `postgresql` | base locale entièrement gérée par MiniCloud via le runtime OCI/systemd (image épinglée, volume sous `state-dir`, port loopback dédié, identifiants générés, healthcheck) | mono-hôte |
-| `mariadb-external` / `postgresql-external` | connexion à un serveur ou cluster existant par DSN | base externe ; `cloudd` reste mono-nœud |
-| `tidb-external` | connexion à un cluster TiDB existant via le protocole MySQL | base externe ; `cloudd` reste mono-nœud |
+| `mariadb` / `postgresql` | base de travail locale entièrement gérée par le backend d'exécution (`local-systemd-podman` : unité systemd dédiée + Podman secrets, image épinglée, volume sous `state-dir`, port loopback dédié, identifiants générés, healthcheck) | mono-hôte |
+| `mariadb-external` / `postgresql-external` | connexion à un serveur ou cluster existant par DSN ; **hors gestion** MiniCloud (aucun conteneur démarré/observé/supprimé) | base externe ; `cloudd` reste mono-nœud |
+| `tidb-external` | connexion à un cluster TiDB existant via le protocole MySQL ; **hors gestion** MiniCloud | base externe ; `cloudd` reste mono-nœud |
 
 Exemples :
 
@@ -60,10 +67,32 @@ MiniCloud le conserve dans `<state-dir>/database.dsn` (`0600`) ou utilise
 `MINICLOUD_DATABASE_URL`. Les bases locales managées utilisent
 `<state-dir>/database.json` et des identifiants générés dans
 `<state-dir>/database.credentials.json` (`0600`) ; leur unité systemd est
-ordonnée avant `minicloud.service`.
+ordonnée avant `minicloud.service`. La base de travail locale est gérée par le
+backend d'exécution sélectionné (et le sera de la même façon dans le futur
+backend `k3s`) ; les modes `*-external` restent de simples DSN hors gestion,
+jamais migrés lors d'un changement de plateforme.
 
-> **Périmètre HA : mono-nœud.** MiniCloud exécute les workloads via systemd/OCI
-> sur l'hôte local et son control plane est prévu pour un déploiement
+### Plateforme d'exécution
+
+La plateforme d'exécution est choisie à l'installation avec
+`--runtime-backend` (ou `MINICLOUD_RUNTIME_BACKEND`) et persistée dans
+`install.json` et `bootstrap.json` (`runtimeBackend`) :
+
+- `local-systemd-podman` (défaut et seule implémentée) : unités systemd
+  classiques générées par MiniCloud, `podman run` en avant-plan, Podman
+  secrets, volumes hôtes sous `<state-dir>/resources/<uid>/data` ;
+- `k3s` : plateforme prévue pour une évolution future, non implémentée dans
+  cette version (sélection refusée avec une erreur explicite).
+
+La valeur résolue est écrite dans les deux fichiers de configuration ; au
+démarrage, `cloudd` lit la valeur persistée (la variable d'environnement ne
+sert qu'à l'installation ou en repli si le champ est absent). Changer de
+plateforme sur une installation existante est refusé pour éviter un état
+incohérent. `MINICLOUD_SYSTEMD_DIR` surcharge le répertoire des unités
+générées pour les tests ou environnements particuliers.
+
+> **Périmètre HA : mono-nœud.** MiniCloud exécute les workloads via systemd et
+> Podman sur l'hôte local et son control plane est prévu pour un déploiement
 > mono-nœud. Une panne de la machine arrête le control plane et ses workloads ;
 > la continuité repose sur les redémarrages systemd, les sauvegardes, snapshots
 > et rollbacks. Une vraie HA multi-nœuds nécessiterait un orchestrateur
@@ -89,13 +118,35 @@ Cette règle couvre :
 - les archives de sauvegarde Runtime et la restauration des volumes, qui
   réappliquent ce propriétaire.
 
-Cela reprend le modèle du POC Podman rootless : dans `podman --userns=keep-id`
-le compte `app` est propriétaire des fichiers du volume côté hôte et les
-fichiers créés par le conteneur ne restent pas possédés par `root` ou des
-UID subordonnés. MiniCloud, lancé en root par systemd pour piloter crun, fixe
-donc explicitement l'UID/GID du processus conteneur et normalise les volumes
-côté hôte. Un `spec.User` explicite dans une `container-app` reste prioritaire
-pour ce conteneur et peut produire des fichiers possédés par cet UID.
+Tous les conteneurs passent par **Podman** : chaque ressource et chaque base
+managée possède une unité systemd classique `minicloud-<uid>.service` écrite
+par MiniCloud (sans Quadlet ni script wrapper). L'unité exécute directement
+`podman run --rm --replace --name minicloud-<uid>` en avant-plan, avec
+`ExecStop=-podman stop --time 10 minicloud-<uid>`,
+`ExecStopPost=-podman rm -f minicloud-<uid>`, `Restart=always` et
+`KillMode=mixed`. Les volumes sont montés depuis
+`<state-dir>/resources/<uid>/data` (option SELinux `,Z` si active), et les
+ports sont publiés sur `127.0.0.1`.
+
+Les variables non secrètes sont écrites dans
+`<state-dir>/resources/<uid>/env` (`0600`) et transmises par `--env-file`.
+Les valeurs secrètes (`SecretEnv` et fichiers `FileMount.Secret`) ne sont
+jamais écrites dans l'unité, les arguments, les logs ou le fichier `env` :
+elles sont stockées via `podman secret create --replace` (fichier temporaire
+`0600` supprimé après création) puis montées par
+`--secret <nom>,type=env,target=<VAR>` ou
+`--secret <nom>,type=mount,target=<chemin>,uid=...,gid=...,mode=...`. Les
+secrets Podman sont recréés au prochain `Ensure` et ne sont pas inclus dans
+les sauvegardes de volumes MiniCloud. Podman est lancé en rootful par le
+service systemd ; le processus conteneur reçoit `--user <appUid>:<appGid>` et
+les volumes/fichiers sont `chown`és vers le compte configuré. Si MiniCloud est
+lancé en rootless (POC), le driver ajoute
+`--userns=keep-id:uid=<uid>,gid=<gid>` pour que les fichiers du volume restent
+possédés par le compte `app` et non par `root` ou des UID subordonnés ; les
+unités sont alors dans `~/.config/systemd/user` et pilotées par
+`systemctl --user`. Un `spec.User` explicite dans une `container-app` reste
+prioritaire pour ce conteneur et peut produire des fichiers possédés par cet
+UID.
 
 Le compte n'est jamais écrit dans les secrets ; seuls les noms de compte sont
 stockés dans `bootstrap.json` et `install.json`.
@@ -190,6 +241,7 @@ Options importantes :
 | `--tls-cert FILE`, `--tls-key FILE` | Certificat statique (prioritaire sur ACME si les deux sont fournis) |
 | `--systemd-dir DIR` | Répertoire de l'unité (défaut `/etc/systemd/system`) |
 | `--app-user USER`, `--app-group GROUP` | Compte Unix propriétaire des fichiers générés par les conteneurs (défaut `app`, groupe primaire par défaut) |
+| `--runtime-backend NAME` | Plateforme d'exécution : `local-systemd-podman` (défaut) ou `k3s` (future, non implémentée) |
 | `--no-systemd`, `--no-start`, `--dry-run` | Mode local/sans service, sans démarrage, ou simulation sans écriture |
 
 Comportement transactionnel :
@@ -285,16 +337,17 @@ et n'utilise plus de port codé en dur :
   "databaseMode": "sqlite",
   "databaseDsnFile": "",
   "appUser": "app",
-  "appGroup": "app"
+  "appGroup": "app",
+  "runtimeBackend": "local-systemd-podman"
 }
 ```
 
 Ici aussi `bootstrap.json` est en `0600` et ne contient aucun secret. Les
 overrides d'environnement documentés restent disponibles :
 `MINICLOUD_DNS_ADDR` (prioritaire sur `dnsListen`), `MINICLOUD_STATE_DIR`,
-`MINICLOUD_SYSTEMD_DIR`, `MINICLOUD_CA_FILE`, `MINICLOUD_DATABASE_URL`
-(externe), `MINICLOUD_MASTER_KEY_FILE`, `MINICLOUD_APP_USER` et
-`MINICLOUD_APP_GROUP`.
+`MINICLOUD_SYSTEMD_DIR`, `MINICLOUD_RUNTIME_BACKEND`, `MINICLOUD_CA_FILE`,
+`MINICLOUD_DATABASE_URL` (externe), `MINICLOUD_MASTER_KEY_FILE`,
+`MINICLOUD_APP_USER` et `MINICLOUD_APP_GROUP`.
 
 Au démarrage, `cloudd` lance :
 
@@ -759,8 +812,11 @@ curl -fsS http://127.0.0.1:8443/api/v1/openapi.json | head
   répartiteur devant ou étendre le serveur.
 - ACME suppose une exposition publique réelle ; en environnement fermé,
   utilisez un certificat statique ou un terminateur TLS externe.
-- Le runtime des Container Apps dépend des unités systemd/crun de l'hôte et
-  nécessite donc root et systemd.
+- Le runtime des Container Apps dépend des unités systemd/Podman de l'hôte et
+  nécessite donc root et systemd. La plateforme `local-systemd-podman` reste
+  mono-nœud : Podman n'est pas un orchestrateur et ne fournit pas de
+  `StatefulSet` multi-réplicas ni de rolling update Kubernetes ; le backend
+  `k3s` est prévu pour couvrir ce cas dans le futur.
 - Le homelab fournit un exemple fonctionnel de déclaration, mais certaines
   images applicatives (Forgejo, etc.) demandent encore une configuration
   initiale manuelle ; voir [Homelab](homelab.md#limites).

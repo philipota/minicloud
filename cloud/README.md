@@ -27,9 +27,16 @@ Documentation complète : [`docs/minicloud/`](../docs/minicloud/README.md)
   `/api/v1/tenants/.../subscriptions`, `/api/v1/tenants/.../projects`,
   resource groups, ressources génériques, locks, secrets/reveal, opérations,
   RBAC, service principals, audit.
-- Runtime Unix/OCI (`crun`/`runc`), unités systemd persistantes, bundles OCI et
-  providers réels `db/postgresql`, `db/redis`, `messaging/mqtt`, `storage/s3`
-  sont câblés dans le control plane.
+- Runtime conteneur **Podman** pour tous les conteneurs (workloads et bases
+  managées locales) : unités systemd classiques générées par MiniCloud avec
+  `ExecStart=podman run` en avant-plan et **Podman secrets** natifs (`--secret`),
+  sans Quadlet ni script wrapper. Le moteur est modulaire via le contrat
+  `internal/runtime` et la sélection `--runtime-backend` :
+  `local-systemd-podman` (implémenté) et `k3s` (future, non implémenté). La base
+  de travail locale du control plane est gérée par le backend ; les bases
+  externes restent de simples DSN hors gestion. Providers réels
+  `db/postgresql`, `db/redis`, `messaging/mqtt`, `storage/s3` câblés dans le
+  control plane.
 - Provider OpenTofu (`cloud/provider-opentofu`) : source `minicloud_tenant`,
   ressources `minicloud_project`, `minicloud_resource_group`,
   `minicloud_resource` (générique), `minicloud_group`, `minicloud_role`,

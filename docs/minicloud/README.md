@@ -32,7 +32,8 @@ MiniCloud est un control plane homelab générique écrit en **Go**, livré avec
 
 Prérequis : Go 1.27 pour compiler depuis les sources, Node 22 uniquement pour
 construire les assets du portail (aucun runtime Node en production), Linux avec
-systemd pour le service géré (les flags `--no-systemd --no-start` permettent une
+systemd et Podman (sans dépendance Quadlet ; Podman secrets) pour le service
+géré et les conteneurs (les flags `--no-systemd --no-start` permettent une
 installation locale sans root).
 
 ```bash

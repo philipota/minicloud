@@ -40,6 +40,11 @@ minicloud identity application list --output table
 minicloud platform service list --output table
 ```
 
+Le choix de plateforme d'exécution se fait à l'installation via
+`--runtime-backend local-systemd-podman|k3s` (défaut
+`local-systemd-podman` ; `k3s` est prévu pour le futur et refusé tant qu'il
+n'est pas implémenté).
+
 Captures CLI réelles :
 
 ![minicloud system --help](../screenshots/minicloud-cli-system-help.png)

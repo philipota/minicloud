@@ -19,19 +19,23 @@ l'installation, sans SQL brut dans le code applicatif (Ent uniquement) :
 ## Décisions
 
 - **MiniCloud est un control plane mono-nœud.** Les workloads sont exécutés
-  localement via systemd/OCI et leurs volumes restent sur l'hôte. Une vraie HA
+  localement via systemd et Podman et leurs volumes restent sur l'hôte. Une vraie HA
   multi-nœuds nécessiterait un orchestrateur distribué (k3s/Kubernetes ou
   équivalent), du placement de workloads et un stockage partagé : hors scope.
 - La « HA » MiniCloud désigne la **continuité et résilience mono-nœud** :
   redémarrage systemd, healthchecks, ordre de démarrage, snapshots, sauvegardes,
   rollbacks, isolation des opérations et non-rejeu des actions.
 - Les modes `mariadb` et `postgresql` sont entièrement gérés par MiniCloud en
-  local : service OCI/systemd dédié, volume sous le répertoire d'état, port
-  loopback dédié, identifiants générés, healthcheck et cycle de vie
-  install/update/rollback/status.
+  local via le backend d'exécution sélectionné (`local-systemd-podman` :
+  unité systemd classique + Podman secrets ; futur backend `k3s` : workload
+  Kubernetes) : volume sous le répertoire d'état, port loopback dédié,
+  identifiants générés, healthcheck et cycle de vie
+  install/update/rollback/status. La base de travail locale fait partie du
+  périmètre de la plateforme d'exécution.
 - Les modes externes sont supportés pour connecter MiniCloud à une base
   exploitée séparément (durabilité, performance, infrastructure existante),
-  sans promesse de déploiement multi-instances `cloudd`.
+  sans promesse de déploiement multi-instances `cloudd` ; ils restent hors
+  gestion MiniCloud (simple DSN, aucun conteneur géré).
 - Les états partagés sont persistés via Ent (sessions web, flux OIDC/PKCE,
   flux intégrés, codes d'autorisation IdP, défis MFA, limiteurs, verrous/leases
   de leader, jetons setup à usage unique, idempotence des opérations). Ils
@@ -41,6 +45,16 @@ l'installation, sans SQL brut dans le code applicatif (Ent uniquement) :
   dédiée (`CURRENT_TIMESTAMP`) afin d'éviter les dérives d'horloge.
 - La clé de signature IdP est chiffrée dans la base avec `secrets.key` ; en
   mode local mono-hôte la clé maîtresse reste dans le state-dir (`0600`).
+- Tous les conteneurs sont lancés de la même façon via **Podman** (`podman run`
+  en avant-plan dans une unité systemd classique générée par MiniCloud, sans
+  Quadlet), y compris les bases managées et les workloads ; les secrets passent
+  par les **Podman secrets** natifs (`--secret`, jamais dans l'unité, les
+  arguments, les logs ou le fichier `env`).
+- La plateforme d'exécution est sélectionnée à l'installation
+  (`--runtime-backend` / `runtimeBackend`) : `local-systemd-podman`
+  (implémentée) ou `k3s` (prévue pour le futur, non implémentée). Les
+  contrats `internal/runtime` et l'injection dans `database` permettent
+  d'ajouter `k3s` sans refonte des providers ni du modèle de ressources.
 - Les fichiers générés par les conteneurs (volumes, secrets montés, bases
   managées, sauvegardes/restaurations) appartiennent au compte Unix configurable
   `app` (`--app-user`/`--app-group`). Les processus conteneur sont exécutés
