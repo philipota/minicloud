@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	cloudruntime "github.com/philipota/arp-homelab/cloud/internal/runtime"
@@ -150,7 +151,35 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		}
 		hostPorts[p.Name] = port
 	}
+	filesDir := filepath.Join(resDir, "files")
+	_ = os.RemoveAll(filesDir)
+	if len(spec.Files) > 0 {
+		if err := os.MkdirAll(filesDir, 0o700); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+	}
 	mounts := []map[string]any{}
+	for i, f := range spec.Files {
+		if !strings.HasPrefix(f.Path, "/") || strings.Contains(f.Path, "..") {
+			return cloudruntime.ObservedState{}, fmt.Errorf("chemin de fichier invalide: %q", f.Path)
+		}
+		mode := os.FileMode(f.Mode)
+		if mode == 0 {
+			if f.Secret {
+				mode = 0o600
+			} else {
+				mode = 0o644
+			}
+		}
+		if f.Secret {
+			mode = 0o600
+		}
+		src := filepath.Join(filesDir, fmt.Sprintf("%d", i))
+		if err := writeFileMode(src, []byte(f.Content), mode); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		mounts = append(mounts, map[string]any{"destination": f.Path, "type": "bind", "source": src, "options": []string{"rbind", "ro"}})
+	}
 	for _, v := range spec.Volumes {
 		src := filepath.Join(dataDir, v.Name)
 		if err := os.MkdirAll(src, 0o700); err != nil {
@@ -158,11 +187,29 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		}
 		mounts = append(mounts, map[string]any{"destination": v.ContainerPath, "type": "bind", "source": src, "options": []string{"rbind", "rw"}})
 	}
+	uid, gid := 0, 0
+	if spec.User != "" {
+		parts := strings.SplitN(spec.User, ":", 2)
+		if v, err := strconv.Atoi(parts[0]); err == nil {
+			uid = v
+		}
+		if len(parts) == 2 {
+			if v, err := strconv.Atoi(parts[1]); err == nil {
+				gid = v
+			}
+		} else {
+			gid = uid
+		}
+	}
+	cwd := spec.WorkingDir
+	if cwd == "" {
+		cwd = "/"
+	}
 	config := map[string]any{
 		"ociVersion": "1.0.2",
 		"process": map[string]any{
-			"terminal": false, "user": map[string]any{"uid": 0, "gid": 0},
-			"args": ociCommand(spec), "env": sortedEnv(spec.Env, spec.SecretEnv), "cwd": "/",
+			"terminal": false, "user": map[string]any{"uid": uid, "gid": gid},
+			"args": ociCommand(spec), "env": sortedEnv(spec.Env, spec.SecretEnv), "cwd": cwd,
 			"capabilities": map[string]any{"bounding": []string{}, "effective": []string{}, "inheritable": []string{}, "permitted": []string{}, "ambient": []string{}},
 		},
 		"root":     map[string]any{"path": "rootfs", "readonly": false},

@@ -135,7 +135,7 @@ func OpenServer(ctx context.Context, stateDir string) (*server.Server, error) {
 	}
 	q := quota.NewService(st)
 	rsvc := resources.NewService(st, cat, ops, al, q)
-	if err := providers.RegisterAll(cat, rsvc, rtDriver, secSvc); err != nil {
+	if err := providers.RegisterAll(cat, rsvc, rtDriver, secSvc, st); err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("providers: %w", err)
 	}
@@ -168,7 +168,7 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 	}
 	q := quota.NewService(st)
 	rsvc := resources.NewService(st, cat, ops, al, q)
-	if err := providers.RegisterAll(cat, rsvc, rtDriver, secSvc); err != nil {
+	if err := providers.RegisterAll(cat, rsvc, rtDriver, secSvc, st); err != nil {
 		return nil, err
 	}
 	return controller.New(controller.Deps{Store: st, Settings: setSvc, Audit: al, Ops: ops, Resources: rsvc, Catalog: cat}), nil

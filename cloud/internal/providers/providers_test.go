@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/philipota/arp-homelab/cloud/internal/audit"
@@ -57,7 +58,7 @@ func setup(t *testing.T) (*catalog.Registry, *resources.Service, *secrets.Servic
 	rt := &fakeRuntime{}
 	cat := catalog.NewRegistry()
 	rsvc := resources.NewService(st, cat, operations.NewManager(st, audit.NewLogger(st)), audit.NewLogger(st), quota.NewService(st))
-	if err := RegisterAll(cat, rsvc, rt, sec); err != nil {
+	if err := RegisterAll(cat, rsvc, rt, sec, st); err != nil {
 		t.Fatal(err)
 	}
 	tu, _ := domain.NewUID()
@@ -215,4 +216,67 @@ func TestServiceVerticalsCatalogAndDNS(t *testing.T) {
 	if len(rt.specs) < 5 {
 		t.Fatalf("runtime specs=%d", len(rt.specs))
 	}
+}
+
+func TestContainerAppSecretsEnvAndFileMounts(t *testing.T) {
+	cat, rsvc, sec, rt, st := setup(t)
+	ctx := context.Background()
+	tenants, _ := st.ListTenants(ctx)
+	ten := tenants[0]
+	projects, _ := st.ListProjects(ctx, ten.UID)
+	proj := projects[0]
+	groups, _ := st.ListResourceGroups(ctx, proj.UID)
+	grp := groups[0]
+	vaultUID, _ := domain.NewUID()
+	vault := domain.Resource{UID: vaultUID, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "security", "keyvault", "secrets"), Name: "secrets", Provider: "security", Type: "keyvault", APIVersion: "v1", Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID, Location: "local", Plan: "standard", Spec: json.RawMessage(`{"tier":"standard"}`), SecretRefs: map[string]string{"db-password": "secret://vault/db-password", "cert": "secret://vault/cert"}}
+	if _, err := sec.Put(ctx, ten.UID, vaultUID, "secret://vault/db-password", []byte("db-secret-value")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sec.Put(ctx, ten.UID, vaultUID, "secret://vault/cert", []byte("CERT-PEM-VALUE")); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateResource(ctx, vault); err != nil {
+		t.Fatal(err)
+	}
+	appUID, _ := domain.NewUID()
+	spec := map[string]any{
+		"image": "docker.io/library/nginx:1.29", "port": 8080, "command": []string{"/bin/sh"}, "args": []string{"-c", "nginx -g 'daemon off;'"},
+		"env": map[string]string{"APP_ENV": "prod"}, "workingDir": "/app", "user": "1000:1000", "vault": "secrets",
+		"secrets": []map[string]any{{"name": "db-password", "env": "DB_PASSWORD"}, {"name": "cert", "path": "/etc/app/cert.pem", "mode": 384}},
+		"probes":  map[string]any{"path": "/healthz"},
+	}
+	raw, _ := json.Marshal(spec)
+	app := domain.Resource{UID: appUID, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "compute", "container-app", "web"), Name: "web", Provider: "compute", Type: "container-app", APIVersion: "v1", Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID, Location: "local", Plan: "small", Spec: raw}
+	prov, ok := rsvc.Provider("compute", "container-app")
+	if !ok {
+		t.Fatal("container-app provider missing")
+	}
+	status, outputs, _, err := prov.Apply(ctx, domain.Operation{UID: "op"}, app)
+	if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded {
+		t.Fatalf("apply=%+v %v err=%v", status, outputs, err)
+	}
+	if outputs["port"] == nil || outputs["engine"] != "container-app" {
+		t.Fatalf("outputs=%v", outputs)
+	}
+	last := rt.specs[len(rt.specs)-1]
+	if last.Image != "docker.io/library/nginx:1.29" || last.WorkingDir != "/app" || last.User != "1000:1000" {
+		t.Fatalf("spec=%+v", last)
+	}
+	if last.Env["APP_ENV"] != "prod" || last.SecretEnv["DB_PASSWORD"] != "db-secret-value" {
+		t.Fatalf("env=%v secrets=%v", last.Env, last.SecretEnv)
+	}
+	if len(last.Files) != 1 || last.Files[0].Path != "/etc/app/cert.pem" || !last.Files[0].Secret || last.Files[0].Content != "CERT-PEM-VALUE" || last.Files[0].Mode != 384 {
+		t.Fatalf("files=%+v", last.Files)
+	}
+	if rawOut, _ := json.Marshal(outputs); strings.Contains(string(rawOut), "db-secret-value") || strings.Contains(string(rawOut), "CERT-PEM-VALUE") {
+		t.Fatalf("secret leaked in outputs: %s", rawOut)
+	}
+	// A secret referencing an unknown KeyVault secret must fail cleanly.
+	badSpec := map[string]any{"image": "nginx:1.29", "vault": "secrets", "secrets": []map[string]any{{"name": "missing", "env": "X"}}}
+	badRaw, _ := json.Marshal(badSpec)
+	app.Spec = badRaw
+	if _, _, _, err := prov.Apply(ctx, domain.Operation{UID: "op2"}, app); err == nil {
+		t.Fatal("missing secret accepted")
+	}
+	_ = cat
 }

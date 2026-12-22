@@ -149,3 +149,34 @@ func TestDriverBackupRestoreDataDir(t *testing.T) {
 		t.Fatalf("restore=%q", raw)
 	}
 }
+
+func TestDriverMountsFilesAndSecretFiles(t *testing.T) {
+	dir := t.TempDir()
+	d, err := New(Config{StateDir: dir, SystemdDir: filepath.Join(dir, "systemd"), RuntimeBin: "crun", Runner: &fakeRunner{out: "active\n"}, Preparer: &fakePreparer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := "11111111-1111-7111-8111-111111111111"
+	spec := cloudruntime.ServiceSpec{ResourceUID: uid, Name: "app", Image: "docker.io/library/nginx:1.29", User: "1000:2000", WorkingDir: "/app", Files: []cloudruntime.FileMount{
+		{Path: "/etc/app/config.txt", Content: "mode=prod", Mode: 0o644},
+		{Path: "/run/secrets/token", Content: "top-secret", Secret: true},
+	}}
+	if _, err := d.Ensure(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	cfgRaw, _ := os.ReadFile(filepath.Join(dir, "resources", uid, "bundle", "config.json"))
+	cfg := string(cfgRaw)
+	if !strings.Contains(cfg, `"/etc/app/config.txt"`) || !strings.Contains(cfg, `"/run/secrets/token"`) || !strings.Contains(cfg, `"cwd": "/app"`) || !strings.Contains(cfg, `"uid": 1000`) || !strings.Contains(cfg, `"gid": 2000`) {
+		t.Fatalf("config incomplete: %s", cfg)
+	}
+	secretPath := filepath.Join(dir, "resources", uid, "files", "1")
+	st, err := os.Stat(secretPath)
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("secret file err=%v mode=%v", err, st)
+	}
+	normalPath := filepath.Join(dir, "resources", uid, "files", "0")
+	st, _ = os.Stat(normalPath)
+	if st.Mode().Perm() != 0o644 {
+		t.Fatalf("normal file mode=%o", st.Mode().Perm())
+	}
+}

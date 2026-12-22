@@ -8,9 +8,10 @@ import (
 	"github.com/philipota/arp-homelab/cloud/internal/resources"
 	cloudruntime "github.com/philipota/arp-homelab/cloud/internal/runtime"
 	"github.com/philipota/arp-homelab/cloud/internal/secrets"
+	"github.com/philipota/arp-homelab/cloud/internal/store"
 )
 
-func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.Runtime, sec *secrets.Service) error {
+func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.Runtime, sec *secrets.Service, st *store.Store) error {
 	spec := schema(map[string]any{"version": map[string]any{"type": "string"}, "storageGb": map[string]any{"type": "integer", "minimum": 1}, "exposure": map[string]any{"type": "string"}})
 	defs := []*simpleProvider{
 		{rt: rt, sec: sec, image: "docker.io/library/postgres:17", port: cloudruntime.Port{Name: "postgres", ContainerPort: 5432, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/postgresql/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secretEnvNames: map[string]string{"password": "POSTGRES_PASSWORD"}, env: func(r domain.Resource) map[string]string {
@@ -60,21 +61,6 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		}, extra: func(r domain.Resource) map[string]any {
 			return map[string]any{"engine": "sync-in", "docsUrl": "/", "webdavUrl": "/dav", "driveName": r.Name}
 		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}}},
-		{provider: "compute", kind: "container-app", name: "MiniCloud Container App", image: "", port: cloudruntime.Port{Name: "http", ContainerPort: 8080, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 1}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 5}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 20}}, secrets: map[string]string{}, extra: func(r domain.Resource) map[string]any {
-			return map[string]any{"engine": "container-app", "image": specString(r, "image"), "appUrl": "/"}
-		}, actions: []string{"onDemand", "restart", "backup", "restore"}, specProps: map[string]any{"image": map[string]any{"type": "string"}, "port": map[string]any{"type": "integer"}, "env": map[string]any{"type": "object"}, "command": map[string]any{"type": "array"}, "exposure": map[string]any{"type": "string"}}, imageFn: func(r domain.Resource) string { return specString(r, "image") }, portFn: func(r domain.Resource) cloudruntime.Port {
-			p := cloudruntime.Port{Name: "http", ContainerPort: 8080, Protocol: "tcp"}
-			if v, ok := r.Spec, true; ok {
-				var s struct {
-					Port int `json:"port"`
-				}
-				_ = json.Unmarshal(v, &s)
-				if s.Port > 0 {
-					p.ContainerPort = s.Port
-				}
-			}
-			return p
-		}},
 	}
 	newDefs = append(newDefs,
 		struct {
@@ -223,6 +209,30 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		return err
 	}
 	res.RegisterProvider("network", "dns-zone", dnsZone)
+
+	ca := &containerAppProvider{rt: rt, sec: sec, st: st}
+	caType := catalog.ResourceType{Provider: "compute", Kind: "container-app", Name: "MiniCloud Container App", Versions: []string{"v1"},
+		SpecSchema: schema(map[string]any{
+			"image":      map[string]any{"type": "string"},
+			"port":       map[string]any{"type": "integer"},
+			"command":    map[string]any{"type": "array"},
+			"args":       map[string]any{"type": "array"},
+			"env":        map[string]any{"type": "object"},
+			"workingDir": map[string]any{"type": "string"},
+			"user":       map[string]any{"type": "string"},
+			"vault":      map[string]any{"type": "string"},
+			"secrets":    map[string]any{"type": "array", "items": map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string"}, "env": map[string]any{"type": "string"}, "path": map[string]any{"type": "string"}, "mode": map[string]any{"type": "integer"}}}},
+			"probes":     map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string"}}},
+			"storageGb":  map[string]any{"type": "integer"},
+			"exposure":   map[string]any{"type": "string"},
+		}),
+		Plans:   []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 1}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 5}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 20}},
+		Actions: []string{"restart", "backup", "restore", "rotate-secret"},
+	}
+	if err := cat.Register(caType); err != nil {
+		return err
+	}
+	res.RegisterProvider("compute", "container-app", ca)
 
 	kv := &keyVaultProvider{sec: sec}
 	kvType := catalog.ResourceType{Provider: "security", Kind: "keyvault", Name: "KeyVault", Versions: []string{"v1"}, SpecSchema: schema(map[string]any{"tier": map[string]any{"type": "string"}}), Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}}, Actions: []string{"put-secret", "rotate-secret"}}

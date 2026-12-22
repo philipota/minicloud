@@ -14,6 +14,13 @@ type Volume struct {
 	ContainerPath string `json:"containerPath"`
 }
 
+type FileMount struct {
+	Path    string `json:"path"`
+	Content string `json:"-"`
+	Mode    uint32 `json:"mode,omitempty"`
+	Secret  bool   `json:"secret,omitempty"`
+}
+
 type ServiceSpec struct {
 	ResourceUID   string            `json:"resourceUid"`
 	Name          string            `json:"name"`
@@ -22,6 +29,9 @@ type ServiceSpec struct {
 	Args          []string          `json:"args,omitempty"`
 	Env           map[string]string `json:"env,omitempty"`
 	SecretEnv     map[string]string `json:"-"`
+	Files         []FileMount       `json:"-"`
+	WorkingDir    string            `json:"workingDir,omitempty"`
+	User          string            `json:"user,omitempty"`
 	Ports         []Port            `json:"ports,omitempty"`
 	Volumes       []Volume          `json:"volumes,omitempty"`
 	CPUMillicores int               `json:"cpuMillicores,omitempty"`

@@ -1,0 +1,236 @@
+package providers
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/philipota/arp-homelab/cloud/internal/catalog"
+	"github.com/philipota/arp-homelab/cloud/internal/domain"
+	"github.com/philipota/arp-homelab/cloud/internal/resources"
+	cloudruntime "github.com/philipota/arp-homelab/cloud/internal/runtime"
+	"github.com/philipota/arp-homelab/cloud/internal/secrets"
+	"github.com/philipota/arp-homelab/cloud/internal/store"
+)
+
+type containerAppProvider struct {
+	rt  cloudruntime.Runtime
+	sec *secrets.Service
+	st  *store.Store
+}
+
+type containerSecretSpec struct {
+	Name string `json:"name"`
+	Env  string `json:"env"`
+	Path string `json:"path"`
+	Mode uint32 `json:"mode"`
+}
+type containerProbesSpec struct {
+	Path string `json:"path"`
+	Port int    `json:"port"`
+}
+type containerAppSpec struct {
+	Image      string                `json:"image"`
+	Port       int                   `json:"port"`
+	Command    []string              `json:"command"`
+	Args       []string              `json:"args"`
+	Env        map[string]string     `json:"env"`
+	WorkingDir string                `json:"workingDir"`
+	User       string                `json:"user"`
+	Vault      string                `json:"vault"`
+	Secrets    []containerSecretSpec `json:"secrets"`
+	Probes     containerProbesSpec   `json:"probes"`
+}
+
+var containerAppPlans = []catalog.Plan{
+	{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 1},
+	{Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 5},
+	{Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 20},
+}
+
+func caPlan(name string) (catalog.Plan, bool) {
+	for _, p := range containerAppPlans {
+		if p.Name == name {
+			return p, true
+		}
+	}
+	return catalog.Plan{}, false
+}
+
+func (p *containerAppProvider) parse(r domain.Resource) (containerAppSpec, error) {
+	var spec containerAppSpec
+	if err := json.Unmarshal(r.Spec, &spec); err != nil {
+		return spec, fmt.Errorf("spec container-app invalide: %w", err)
+	}
+	if strings.TrimSpace(spec.Image) == "" {
+		return spec, errors.New("image requise pour container-app")
+	}
+	if spec.Port <= 0 {
+		spec.Port = 8080
+	}
+	return spec, nil
+}
+
+func (p *containerAppProvider) findVault(ctx context.Context, r domain.Resource, name string) (domain.Resource, error) {
+	if p.st == nil {
+		return domain.Resource{}, errors.New("store indisponible")
+	}
+	list, err := p.st.ListResources(ctx, r.TenantUID, r.ProjectUID, "")
+	if err != nil {
+		return domain.Resource{}, err
+	}
+	var matches []domain.Resource
+	for _, x := range list {
+		if x.Provider == "security" && x.Type == "keyvault" {
+			if name == "" || x.Name == name {
+				matches = append(matches, x)
+			}
+		}
+	}
+	if len(matches) == 0 {
+		return domain.Resource{}, fmt.Errorf("KeyVault introuvable: %s", name)
+	}
+	if name == "" && len(matches) > 1 {
+		return domain.Resource{}, errors.New("plusieurs KeyVault dans le projet : préciser spec.vault")
+	}
+	return matches[0], nil
+}
+
+func (p *containerAppProvider) PlanUpdate(current, desired domain.Resource) (resources.UpdateDecision, error) {
+	return resources.UpdateDecision{InPlace: true, Restart: true, Reason: "container-app spec/plan update"}, nil
+}
+
+func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r domain.Resource) (domain.ResourceStatus, map[string]any, map[string]string, error) {
+	spec, err := p.parse(r)
+	if err != nil {
+		return domain.ResourceStatus{}, nil, nil, err
+	}
+	plan, ok := caPlan(r.Plan)
+	if !ok {
+		return domain.ResourceStatus{}, nil, nil, fmt.Errorf("plan inconnu: %s", r.Plan)
+	}
+	secretEnv := map[string]string{}
+	var files []cloudruntime.FileMount
+	if len(spec.Secrets) > 0 {
+		vault, err := p.findVault(ctx, r, spec.Vault)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		for _, s := range spec.Secrets {
+			if !vaultSecretNameRE.MatchString(s.Name) {
+				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("nom de secret invalide: %s", s.Name)
+			}
+			ref := vault.SecretRefs[s.Name]
+			if ref == "" {
+				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("secret %q introuvable dans le KeyVault %q", s.Name, vault.Name)
+			}
+			plain, err := p.sec.Reveal(ctx, r.TenantUID, ref)
+			if err != nil {
+				return domain.ResourceStatus{}, nil, nil, err
+			}
+			if s.Env != "" {
+				secretEnv[s.Env] = string(plain)
+			}
+			if s.Path != "" {
+				if !strings.HasPrefix(s.Path, "/") || strings.Contains(s.Path, "..") {
+					return domain.ResourceStatus{}, nil, nil, fmt.Errorf("chemin de secret invalide: %s", s.Path)
+				}
+				files = append(files, cloudruntime.FileMount{Path: s.Path, Content: string(plain), Mode: s.Mode, Secret: true})
+			}
+			if s.Env == "" && s.Path == "" {
+				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("secret %s: env ou path requis", s.Name)
+			}
+		}
+	}
+	env := map[string]string{}
+	for k, v := range spec.Env {
+		env[k] = v
+	}
+	svcSpec := cloudruntime.ServiceSpec{
+		ResourceUID: r.UID, Name: r.Name, Image: spec.Image, Command: spec.Command, Args: spec.Args,
+		Env: env, SecretEnv: secretEnv, Files: files, WorkingDir: spec.WorkingDir, User: spec.User,
+		Ports:         []cloudruntime.Port{{Name: "http", ContainerPort: spec.Port, Protocol: "tcp"}},
+		Volumes:       []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},
+		CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB,
+	}
+	obs, err := p.rt.Ensure(ctx, svcSpec)
+	if err != nil {
+		return domain.ResourceStatus{}, nil, nil, err
+	}
+	outputs := map[string]any{"host": "127.0.0.1", "port": obs.HostPorts["http"], "engine": "container-app", "image": spec.Image, "appUrl": "/"}
+	status := domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy", Usage: map[string]float64{"cpuMillicores": float64(plan.CPUMillicores), "memoryMb": float64(plan.MemoryMB), "storageGb": float64(plan.StorageGB)}}
+	return status, outputs, map[string]string{}, nil
+}
+
+func (p *containerAppProvider) Observe(ctx context.Context, r domain.Resource) (domain.ResourceStatus, error) {
+	obs, err := p.rt.Observe(ctx, r.UID)
+	if err != nil {
+		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningFailed, Health: "Degraded"}, err
+	}
+	if !obs.Running {
+		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningFailed, Health: "Degraded"}, nil
+	}
+	spec, err := p.parse(r)
+	if err == nil && spec.Probes.Path != "" {
+		port := 0
+		if v, ok := r.Outputs["port"].(float64); ok {
+			port = int(v)
+		}
+		if port > 0 {
+			client := &http.Client{Timeout: 2 * time.Second}
+			resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d%s", port, spec.Probes.Path))
+			if err != nil {
+				return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Degraded"}, nil
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode >= 400 {
+				return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Degraded"}, nil
+			}
+		}
+	}
+	return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, ObservedGeneration: r.Generation, Health: "Healthy"}, nil
+}
+
+func (p *containerAppProvider) ActionWithParams(ctx context.Context, op domain.Operation, r domain.Resource, action string, params map[string]any) (domain.ResourceStatus, map[string]any, map[string]string, error) {
+	switch strings.ToLower(action) {
+	case "restart", "rotate-secret":
+		return p.Apply(ctx, op, r)
+	case "backup":
+		bm, ok := p.rt.(cloudruntime.BackupManager)
+		if !ok {
+			return domain.ResourceStatus{}, nil, nil, errors.New("backup non supporté")
+		}
+		path, err := bm.Backup(ctx, r.UID)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		outputs := map[string]any{}
+		for k, v := range r.Outputs {
+			outputs[k] = v
+		}
+		outputs["lastBackup"] = path
+		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy"}, outputs, r.SecretRefs, nil
+	case "restore":
+		bm, ok := p.rt.(cloudruntime.BackupManager)
+		if !ok {
+			return domain.ResourceStatus{}, nil, nil, errors.New("restore non supporté")
+		}
+		if err := bm.Restore(ctx, r.UID); err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		st, outputs, refs, err := p.Apply(ctx, op, r)
+		if err != nil {
+			return st, outputs, refs, err
+		}
+		if v, ok := r.Outputs["lastBackup"]; ok {
+			outputs["lastBackup"] = v
+		}
+		return st, outputs, refs, nil
+	default:
+		return domain.ResourceStatus{}, nil, nil, fmt.Errorf("action non supportée pour container-app: %s", action)
+	}
+}

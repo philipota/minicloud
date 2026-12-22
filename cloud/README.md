@@ -29,6 +29,12 @@ et bootstrap local.
   /tenants/{tenant}/groups`, membres), rôles personnalisés (`POST/GET/DELETE
   /api/v1/roles` avec permissions validées), héritage par appartenance de groupe
   et mapping des claims OIDC `groups` vers les groupes locaux.
+- **Container App** (`compute/container-app`) : image, port, command/args,
+  variables d'environnement, workingDir/user, volumes `/data`, sondes HTTP pour
+  la réconciliation, actions restart/backup/restore/rotate-secret, secrets
+  **KeyVault** montés en variables d'environnement (`env`) ou en fichiers (`path`,
+  `mode`, écrits en `0600` et montés en lecture seule) via
+  `spec.vault` + `spec.secrets`, sans jamais exposer la valeur dans les sorties.
 - **Managed System Identity** : `PUT/GET/DELETE .../identity` attache une identité
   système à une ressource (principal `managed_identity`, `principalId`, `clientId`,
   `tenantId`), sans secret utilisateur ; jetons courts via
