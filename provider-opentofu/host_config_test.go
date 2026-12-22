@@ -94,6 +94,39 @@ func TestConfigureDiscoversHostCredentials(t *testing.T) {
 	_ = m.host.Close()
 }
 
+func TestConfigureEndpointDoesNotEagerlyDialHost(t *testing.T) {
+	knownHosts := filepath.Join(t.TempDir(), "known_hosts")
+	if err := os.WriteFile(knownHosts, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := Provider()
+	d := schema.TestResourceDataRaw(t, p.Schema, map[string]any{
+		"endpoint": "http://127.0.0.1:1",
+		"token":    "static",
+		// A host block whose SSH transport would fail to dial (loopback port 1
+		// is closed). Configure must not create it, since the explicit endpoint
+		// path does not use the host transport.
+		"host": []any{map[string]any{
+			"transport":        "ssh",
+			"address":          "127.0.0.1",
+			"port":             1,
+			"user":             "root",
+			"known_hosts_file": knownHosts,
+		}},
+	})
+	metaI, diags := p.ConfigureContextFunc(context.Background(), d)
+	if diags.HasError() {
+		t.Fatalf("configure diags=%v", diags)
+	}
+	m := metaI.(*providerMeta)
+	if m.client == nil {
+		t.Fatal("expected API client for explicit endpoint")
+	}
+	if m.host != nil {
+		t.Fatal("endpoint config must not create a host transport (no eager dial)")
+	}
+}
+
 func TestConfigureRejectsMissingTransport(t *testing.T) {
 	p := Provider()
 	d := schema.TestResourceDataRaw(t, p.Schema, map[string]any{})

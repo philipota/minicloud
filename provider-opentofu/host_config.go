@@ -97,9 +97,21 @@ func configureProvider(ctx context.Context, d *schema.ResourceData) (any, diag.D
 
 	hostConfigured := hostBlockConfigured(d)
 
+	var client *Client
 	var transport host.Transport
 	var hostPrefix, hostStateDir, hostSystemdDir string
-	if hostConfigured {
+
+	switch {
+	case endpoint != "":
+		// Explicit API configuration: reach the endpoint directly. The host
+		// transport is not created here, so endpoint-only resource usage never
+		// depends on SSH reachability, even when a `host` block is also present.
+		c, err := NewClient(endpoint, token, clientID, clientSecret)
+		if err != nil {
+			return nil, diag.FromErr(err)
+		}
+		client = c
+	case hostConfigured:
 		hc, err := hostConfigFromData(d)
 		if err != nil {
 			return nil, diag.FromErr(err)
@@ -111,19 +123,7 @@ func configureProvider(ctx context.Context, d *schema.ResourceData) (any, diag.D
 		hostPrefix = hc.prefix
 		hostStateDir = hc.stateDir
 		hostSystemdDir = hc.systemdDir
-	}
 
-	var client *Client
-	switch {
-	case endpoint != "":
-		// Explicit API configuration: preserve existing behavior and reach the
-		// endpoint directly (no host dialing), even if a host block is also set.
-		c, err := NewClient(endpoint, token, clientID, clientSecret)
-		if err != nil {
-			return nil, diag.FromErr(err)
-		}
-		client = c
-	case hostConfigured:
 		// Discovery is best-effort: a missing credentials file means a
 		// host-only (bootstrap) configuration; a present but invalid file is an
 		// error, so a broken handoff fails clearly at configure.
