@@ -31,6 +31,7 @@ const (
 	VolumeFormat       = "minicloud-vfs-volume"
 	VolumeVersion      = 1
 	DefaultChunkSize   = 1 << 20
+	MaxChunkSize       = 64 << 20
 	encryptedChunkName = "aes-256-gcm-hkdf-sha3"
 )
 
@@ -120,7 +121,7 @@ func InitVolume(volumeDir, passphraseFile string) error {
 }
 
 func initVolumeWithChunkSize(volumeDir, passphraseFile string, chunkSize int) error {
-	if chunkSize <= 0 {
+	if chunkSize <= 0 || chunkSize > MaxChunkSize {
 		return errors.New("taille de chunk invalide")
 	}
 	pass, err := readPassphrase(passphraseFile)
@@ -192,7 +193,7 @@ func openVolume(volumeDir, passphraseFile string) (*volume, error) {
 	if err := json.Unmarshal(rawCfg, &cfg); err != nil {
 		return nil, fmt.Errorf("configuration du volume invalide: %w", err)
 	}
-	if cfg.Format != VolumeFormat || cfg.Version != VolumeVersion || cfg.ChunkSize <= 0 {
+	if cfg.Format != VolumeFormat || cfg.Version != VolumeVersion || cfg.Cipher != encryptedChunkName || cfg.ChunkSize <= 0 || cfg.ChunkSize > MaxChunkSize {
 		return nil, errors.New("format de volume non supporté")
 	}
 	rawKey, err := os.ReadFile(filepath.Join(volumeDir, "key.age"))

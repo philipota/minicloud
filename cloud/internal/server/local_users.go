@@ -240,7 +240,10 @@ func (s *Server) handleDirectoryUserUpdate(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if req.Disabled != nil && disabled != user.Disabled {
-		_, _ = s.deps.Store.RotateSecurityStamp(r.Context(), user.UID)
+		if _, err := s.deps.Store.RotateSecurityStamp(r.Context(), user.UID); err != nil {
+			writeErr(w, 500, "internal_error", "rotation de la session impossible", nil)
+			return
+		}
 	}
 	updated, _ := s.deps.Store.GetPrincipal(r.Context(), user.UID)
 	s.record(r, p, ten.UID, "", "directory.users.update", user.UID, "user", "Succeeded", map[string]any{"name": updated.Name, "email": updated.Email, "disabled": updated.Disabled})
@@ -314,7 +317,10 @@ func (s *Server) handleDirectoryUserPassword(w http.ResponseWriter, r *http.Requ
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
-	_, _ = s.deps.Store.RotateSecurityStamp(r.Context(), user.UID)
+	if _, err := s.deps.Store.RotateSecurityStamp(r.Context(), user.UID); err != nil {
+		writeErr(w, 500, "internal_error", "rotation de la session impossible", nil)
+		return
+	}
 	s.record(r, p, ten.UID, "", "directory.users.password", user.UID, "user", "Succeeded", nil)
 	writeJSON(w, 200, map[string]any{"uid": user.UID, "updated": true})
 }

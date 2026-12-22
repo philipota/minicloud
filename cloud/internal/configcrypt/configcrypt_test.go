@@ -150,3 +150,108 @@ func jsonEqual(a, b any) bool {
 	rb, _ := json.Marshal(b)
 	return string(ra) == string(rb)
 }
+
+func TestYAMLAndDotenvAADPathBindingRejectsSwaps(t *testing.T) {
+	yaml := []byte("services:\n  api:\n    password: first\n  worker:\n    password: second\n")
+	enc, err := Encrypt(yaml, testPassphrase, "yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec, err := Decrypt(enc, testPassphrase, "yaml")
+	if err != nil || string(dec) != string(yaml) {
+		t.Fatalf("yaml roundtrip=%q err=%v", dec, err)
+	}
+	lines := strings.Split(string(enc), "\n")
+	var first, second int = -1, -1
+	for i, line := range lines {
+		if strings.Contains(line, "password: ENC[MC1,") {
+			if first < 0 {
+				first = i
+			} else {
+				second = i
+			}
+		}
+	}
+	if first < 0 || second < 0 {
+		t.Fatalf("yaml markers missing: %s", enc)
+	}
+	lines[first], lines[second] = lines[second], lines[first]
+	if _, err := Decrypt([]byte(strings.Join(lines, "\n")), testPassphrase, "yaml"); err == nil {
+		t.Fatal("swapped nested YAML password fields accepted")
+	}
+	// List item positions are part of the AAD path.
+	listYAML := []byte("items:\n  - value: one\n  - value: two\n")
+	encList, err := Encrypt(listYAML, testPassphrase, "yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listLines := strings.Split(string(encList), "\n")
+	var l1, l2 int = -1, -1
+	for i, line := range listLines {
+		if strings.Contains(line, "- value: ENC[MC1,") {
+			if l1 < 0 {
+				l1 = i
+			} else {
+				l2 = i
+			}
+		}
+	}
+	if l1 < 0 || l2 < 0 {
+		t.Fatalf("yaml list markers missing: %s", encList)
+	}
+	listLines[l1], listLines[l2] = listLines[l2], listLines[l1]
+	if _, err := Decrypt([]byte(strings.Join(listLines, "\n")), testPassphrase, "yaml"); err == nil {
+		t.Fatal("swapped YAML list values accepted")
+	}
+	// Duplicate dotenv keys are disambiguated by occurrence.
+	dupEnv := []byte("TOKEN=one\nTOKEN=two\n")
+	encEnv, err := Encrypt(dupEnv, testPassphrase, "dotenv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	envLines := strings.Split(string(encEnv), "\n")
+	var e1, e2 int = -1, -1
+	for i, line := range envLines {
+		if strings.HasPrefix(line, "TOKEN=ENC[MC1,") {
+			if e1 < 0 {
+				e1 = i
+			} else {
+				e2 = i
+			}
+		}
+	}
+	if e1 < 0 || e2 < 0 {
+		t.Fatalf("dotenv duplicate markers missing: %s", encEnv)
+	}
+	envLines[e1], envLines[e2] = envLines[e2], envLines[e1]
+	if _, err := Decrypt([]byte(strings.Join(envLines, "\n")), testPassphrase, "dotenv"); err == nil {
+		t.Fatal("swapped duplicate dotenv values accepted")
+	}
+}
+
+func TestLegacyV1YAMLStillDecryptsWithOldAADPaths(t *testing.T) {
+	meta := metadata{Format: FormatName, Kind: "yaml", Version: LegacyFormatVer, Cipher: CipherName}
+	encodedKey, err := encryptDataKey(testPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta.Key = encodedKey
+	key, err := decryptDataKey(testPassphrase, meta.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(key)
+	header, err := encodeMetaLine(meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker, err := sealField(key, []byte("legacy-value"), "yaml:host:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := []byte(header + "\nserver:\n  host: " + marker + "\n")
+	plain, err := Decrypt(input, testPassphrase, "yaml")
+	if err != nil || string(plain) != "server:\n  host: legacy-value\n" {
+		t.Fatalf("legacy decrypt=%q err=%v", plain, err)
+	}
+}

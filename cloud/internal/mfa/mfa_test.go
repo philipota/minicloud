@@ -125,3 +125,50 @@ func TestTOTPEnrollmentVerifyRecoveryRotateAndDisable(t *testing.T) {
 func totpCodeForTest(secret string, at time.Time) (string, int64, error) {
 	return auth.TOTPCodeAt(secret, at, 6, 30, 1)
 }
+
+func TestMFARateLimiterBlocksBruteForceAndResets(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, uid := newMFATest(t)
+	secret, _, err := svc.SetupTOTP(ctx, "t1", uid, "alice@example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Unix(600, 0).UTC()
+	code, _, _ := totpCodeForTest(secret, base)
+	if _, err := svc.ConfirmTOTP(ctx, "t1", uid, code, base); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < maxMFAAttempts; i++ {
+		if ok, err := svc.Verify(ctx, "t1", uid, "000000", base); ok || !errors.Is(err, ErrInvalidCode) {
+			t.Fatalf("attempt %d ok=%v err=%v", i, ok, err)
+		}
+	}
+	nextCode, _, _ := totpCodeForTest(secret, base.Add(30*time.Second))
+	if ok, err := svc.Verify(ctx, "t1", uid, nextCode, base.Add(30*time.Second)); ok || !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("locked valid code ok=%v err=%v", ok, err)
+	}
+	// After the window, a fresh valid code works again.
+	later := base.Add(mfaAttemptWindow + 31*time.Second)
+	laterCode, _, _ := totpCodeForTest(secret, later)
+	if ok, err := svc.Verify(ctx, "t1", uid, laterCode, later); err != nil || !ok {
+		t.Fatalf("after window ok=%v err=%v", ok, err)
+	}
+	// Confirm attempts are also rate limited independently.
+	uid2, err := svc.store.UpsertUserBySubject(ctx, "t1", "bob", "bob@example.test", "Bob", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret2, _, err := svc.SetupTOTP(ctx, "t1", uid2.UID, "bob@example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < maxMFAAttempts; i++ {
+		if _, err := svc.ConfirmTOTP(ctx, "t1", uid2.UID, "000000", base); !errors.Is(err, ErrInvalidCode) {
+			t.Fatalf("confirm attempt %d err=%v", i, err)
+		}
+	}
+	code2, _, _ := totpCodeForTest(secret2, base)
+	if _, err := svc.ConfirmTOTP(ctx, "t1", uid2.UID, code2, base); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("confirm locked err=%v", err)
+	}
+}

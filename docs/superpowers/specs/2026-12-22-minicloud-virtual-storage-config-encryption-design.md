@@ -72,8 +72,12 @@ externe :
   elle est elle-même chiffrée avec age scrypt à partir du mot de passe et
   stockée dans les métadonnées (`_minicloud_config` en JSON, en-tête
   `# minicloud-config:` en dotenv/YAML).
-- L'AAD inclut le chemin JSON (échappé en pointeur) ou le préfixe/clé de ligne,
-  ce qui empêche de déplacer un champ chiffré vers un autre.
+- Version de métadonnées `2` (`pathBinding: hierarchical-v1`) : l'AAD inclut le
+  chemin JSON (échappé en pointeur), le chemin hiérarchique YAML (indentation +
+  clés + index de liste) ou la clé dotenv avec son occurrence, ce qui empêche de
+  déplacer un champ chiffré vers un autre, y compris entre deux parents
+  homonymes ou deux clés dupliquées. Les fichiers version `1` (anciens chemins
+  plats) restent déchiffrables via leurs anciennes AAD.
 - `encrypt`, `decrypt`, `rotate` ; `--in-place` ou `--output`, écriture
   atomique `0600`, format auto-détecté ou explicite.
 - Aucune expiration sur la clé de données ou les valeurs.

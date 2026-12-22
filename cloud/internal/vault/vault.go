@@ -303,7 +303,11 @@ func (s *Service) Update(ctx context.Context, tenantUID, actor, uid, name string
 	next.UpdatedBy = actor
 	next.UpdatedAt = nowUTC()
 	next.ETag = fmt.Sprintf("%d", next.Version)
-	if err := s.store.UpdateVaultSet(ctx, expectedVersion, next, versionRecord(next, "update")); err != nil {
+	storeExpected := expectedVersion
+	if storeExpected <= 0 {
+		storeExpected = current.Version
+	}
+	if err := s.store.UpdateVaultSet(ctx, storeExpected, next, versionRecord(next, "update")); err != nil {
 		return domain.VaultSet{}, err
 	}
 	next.Ciphertext, next.Nonce = nil, nil
@@ -336,7 +340,11 @@ func (s *Service) Rotate(ctx context.Context, tenantUID, actor, uid string, expe
 	next.UpdatedBy = actor
 	next.UpdatedAt = nowUTC()
 	next.ETag = fmt.Sprintf("%d", next.Version)
-	if err := s.store.UpdateVaultSet(ctx, expectedVersion, next, versionRecord(next, "rotate")); err != nil {
+	storeExpected := expectedVersion
+	if storeExpected <= 0 {
+		storeExpected = current.Version
+	}
+	if err := s.store.UpdateVaultSet(ctx, storeExpected, next, versionRecord(next, "rotate")); err != nil {
 		return domain.VaultSet{}, err
 	}
 	next.Ciphertext, next.Nonce = nil, nil
@@ -344,6 +352,13 @@ func (s *Service) Rotate(ctx context.Context, tenantUID, actor, uid string, expe
 }
 
 func (s *Service) Delete(ctx context.Context, tenantUID, uid string, expectedVersion int) error {
+	if expectedVersion <= 0 {
+		current, err := s.store.GetVaultSet(ctx, tenantUID, uid)
+		if err != nil {
+			return err
+		}
+		expectedVersion = current.Version
+	}
 	return s.store.DeleteVaultSet(ctx, tenantUID, uid, expectedVersion)
 }
 

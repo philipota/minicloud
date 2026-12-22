@@ -10,6 +10,7 @@ import (
 
 	"github.com/philipota/arp-homelab/cloud/internal/auth"
 	"github.com/philipota/arp-homelab/cloud/internal/domain"
+	"github.com/philipota/arp-homelab/cloud/internal/mfa"
 	"github.com/philipota/arp-homelab/cloud/internal/store"
 )
 
@@ -483,7 +484,7 @@ func (s *Server) handleIdentityAuthorize(w http.ResponseWriter, r *http.Request)
 			attempts, locked := s.recordMFAFailure(challenge)
 			data.MFARequired = true
 			data.MFAChallenge = challenge
-			if locked || attempts >= 5 {
+			if locked || attempts >= 5 || errors.Is(totpErr, mfa.ErrRateLimited) {
 				s.clearMFAChallenge(w, r, challenge)
 				errorPage(429, "Trop de tentatives MFA. Recommencez la connexion.")
 				return

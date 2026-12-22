@@ -319,7 +319,10 @@ minicloud identity mfa reset <uid> --yes
   fait tourner le `security_stamp` du principal : les sessions web existantes
   sont immédiatement invalidées. Une limitation anti-bruteforce (5 échecs par
   identifiant et par fenêtre de 5 minutes, remise à zéro après succès) protège
-  le login mot de passe ; le défi MFA est limité à 5 tentatives.
+  le login mot de passe ; le défi MFA est limité à 5 tentatives. Le service
+  MFA limite aussi à 5 échecs par principal et par fenêtre de 5 minutes les
+  vérifications de code (connexion, confirmation d'enrôlement, régénération de
+  codes de secours), avec remise à zéro après succès.
 - Le portail affiche `MFA` / `MFA en attente` dans **Identité > Utilisateurs**
   et permet à un administrateur de réinitialiser la MFA depuis la fiche
   utilisateur.
@@ -415,9 +418,11 @@ minicloud transit keys delete orders --yes
   la matière de version et du `context` fourni à chaque requête ; un contexte
   différent donne un ciphertext illisible avec un autre contexte.
 - Clé `convergent` (nécessite `--derived`) : le nonce GCM est
-  `HMAC-SHA256(clé HMAC dérivée, plaintext)` tronqué à 12 octets, ce qui rend le
-  chiffrement déterministe pour un même contexte et un même clair. À réserver
-  aux usages de déduplication où les nonces uniques par contexte sont maîtrisés.
+  `HMAC-SHA256(clé HMAC dérivée, plaintext || AAD)` tronqué à 12 octets. L'AAD
+  inclut le nom/la version de clé et les données associées de l'appelant, ce qui
+  rend le chiffrement déterministe pour un même contexte, un même clair et des
+  mêmes données associées, tout en évitant de réutiliser un couple clé/nonce
+  entre deux domaines d'AAD différents.
 - API REST : `GET/POST /api/v1/tenants/{tenant}/transit/keys`,
   `GET/DELETE .../transit/keys/{name}`, `POST .../transit/keys/{name}/rotate`,
   `POST .../transit/encrypt|decrypt|rewrap`. Les champs `plaintext`, `context`
@@ -525,8 +530,10 @@ sudo /opt/minicloud/current/bin/minicloud system backup-repo prune ... --yes
 
 - Le dépôt contient `config.json` (format/version/clé publique), `key.age`
   (identité X25519 dérivée du mot de passe via scrypt, jamais stockée en clair),
-  `objects/<préfixe>/<hash>.age` (chunks gzip+age adressés par SHA-256 du
-  contenu clair) et `snapshots/<id>.age` (manifeste chiffré).
+  `objects/<préfixe>/<id>.age` (chunks gzip+age identifiés par
+  HMAC-SHA256 clé-dérivée du contenu clair dans les nouveaux dépôts ; les dépôts
+  existants sans champ `objectId` conservent l'identification SHA-256 pour
+  compatibilité) et `snapshots/<id>.age` (manifeste chiffré).
 - Les chunks identiques ne sont stockés qu'une fois ; les snapshots ne
   contiennent ni chemins ni noms de fichiers en clair.
 - `check` déchiffre chaque chunk référencé et vérifie les hash de chunk et de

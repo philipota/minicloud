@@ -192,6 +192,15 @@ func TestTransitDerivedAndConvergentEncryption(t *testing.T) {
 	if dec, err := svc.Decrypt(ctx, ten.UID, "owner", DecryptRequest{Name: "convergent", Ciphertext: c1.Ciphertext, Context: []byte("ctx"), AssociatedData: []byte("aad")}); err != nil || string(dec.Plaintext) != "same" {
 		t.Fatalf("convergent decrypt=%+v err=%v", dec, err)
 	}
+	// Same plaintext/context with different AAD must derive a different nonce,
+	// avoiding GCM key+nonce reuse across AAD domains.
+	cAAD, err := svc.Encrypt(ctx, ten.UID, "owner", EncryptRequest{Name: "convergent", Plaintext: []byte("same"), Context: []byte("ctx"), AssociatedData: []byte("other-aad")})
+	if err != nil || cAAD.Ciphertext == c1.Ciphertext {
+		t.Fatalf("convergent AAD change reused ciphertext=%+v err=%v", cAAD, err)
+	}
+	if dec, err := svc.Decrypt(ctx, ten.UID, "owner", DecryptRequest{Name: "convergent", Ciphertext: cAAD.Ciphertext, Context: []byte("ctx"), AssociatedData: []byte("other-aad")}); err != nil || string(dec.Plaintext) != "same" {
+		t.Fatalf("convergent other AAD decrypt=%+v err=%v", dec, err)
+	}
 	// ChaCha20-Poly1305 key type from OpenBao's symmetric options.
 	if _, err := svc.CreateKey(ctx, ten.UID, "owner", "stream", CreateKeyOptions{Type: TypeChaCha20Poly1305}); err != nil {
 		t.Fatal(err)

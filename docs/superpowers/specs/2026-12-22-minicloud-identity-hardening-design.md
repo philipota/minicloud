@@ -25,6 +25,13 @@ login, sans imposer de date d’expiration aux secrets stockés.
 - Login mot de passe : 5 échecs par identifiant et fenêtre de 5 minutes,
   compteur remis à zéro après succès ; le défi MFA vérifie aussi le tenant
   émetteur et échoue fermé si le service MFA est indisponible.
+- Service MFA : 5 échecs maximum par principal et fenêtre de 5 minutes pour la
+  confirmation d'enrôlement et la vérification TOTP/code de secours (donc aussi
+  la régénération de codes et `disable --code`), remise à zéro après succès ;
+  erreur `ErrRateLimited` / HTTP 429.
+- Vault : les mises à jour/rotations/suppressions sans `If-Match` utilisent
+  quand même la version lue comme contrôle optimiste pour éviter les mises à
+  jour perdues concurrentes.
 - Les vérifications et consommations de facteurs MFA sont sérialisées par un
   mutex pour empêcher le rejeu concurrent d'un même pas TOTP ou code de secours.
 - API self-service : `GET /api/v1/me/mfa`,

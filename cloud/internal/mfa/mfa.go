@@ -17,16 +17,63 @@ var (
 	ErrNotEnabled     = errors.New("MFA non activée")
 	ErrAlreadyEnabled = errors.New("MFA déjà activée")
 	ErrInvalidCode    = errors.New("code MFA invalide")
+	ErrRateLimited    = errors.New("trop de tentatives MFA")
 )
 
+const (
+	maxMFAAttempts   = 5
+	mfaAttemptWindow = 5 * time.Minute
+)
+
+type mfaAttempt struct {
+	First        time.Time
+	Failures     int
+	BlockedUntil time.Time
+}
+
 type Service struct {
-	store *store.Store
-	sec   *secrets.Service
-	mu    sync.Mutex
+	store    *store.Store
+	sec      *secrets.Service
+	mu       sync.Mutex
+	attempts map[string]mfaAttempt
 }
 
 func NewService(st *store.Store, sec *secrets.Service) *Service {
-	return &Service{store: st, sec: sec}
+	return &Service{store: st, sec: sec, attempts: map[string]mfaAttempt{}}
+}
+
+func (s *Service) attemptKeyLocked(scope, principalUID string, now time.Time) (string, bool) {
+	key := scope + ":" + principalUID
+	entry, ok := s.attempts[key]
+	if !ok {
+		return key, false
+	}
+	if now.Before(entry.BlockedUntil) {
+		return key, true
+	}
+	if !entry.BlockedUntil.IsZero() || now.Sub(entry.First) > mfaAttemptWindow {
+		delete(s.attempts, key)
+	}
+	return key, false
+}
+
+func (s *Service) recordFailureLocked(key string, now time.Time) {
+	if s.attempts == nil {
+		s.attempts = map[string]mfaAttempt{}
+	}
+	entry, ok := s.attempts[key]
+	if !ok || now.Sub(entry.First) > mfaAttemptWindow || (!entry.BlockedUntil.IsZero() && !now.Before(entry.BlockedUntil)) {
+		entry = mfaAttempt{First: now}
+	}
+	entry.Failures++
+	if entry.Failures >= maxMFAAttempts {
+		entry.BlockedUntil = now.Add(mfaAttemptWindow)
+	}
+	s.attempts[key] = entry
+}
+
+func (s *Service) resetAttemptsLocked(key string) {
+	delete(s.attempts, key)
 }
 
 func secretRef(uid string) string { return "mfa://" + uid + "/totp" }
@@ -42,6 +89,8 @@ func (s *Service) Status(ctx context.Context, tenantUID, principalUID string) (d
 func (s *Service) SetupTOTP(ctx context.Context, tenantUID, principalUID, account string) (string, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.attempts, "confirm:"+principalUID)
+	delete(s.attempts, "verify:"+principalUID)
 	existing, err := s.store.GetPrincipalMFA(ctx, principalUID)
 	if err == nil && existing.Confirmed {
 		return "", "", ErrAlreadyEnabled
@@ -84,17 +133,23 @@ func (s *Service) ConfirmTOTP(ctx context.Context, tenantUID, principalUID, code
 	if err != nil {
 		return nil, err
 	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	attemptKey, blocked := s.attemptKeyLocked("confirm", principalUID, now)
+	if blocked {
+		return nil, ErrRateLimited
+	}
 	secret, err := s.sec.Reveal(ctx, tenantUID, rec.TotpRef)
 	if err != nil {
 		return nil, err
 	}
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
 	step, ok := auth.VerifyTOTP(string(secret), code, now, 30, 1, 0)
 	if !ok {
+		s.recordFailureLocked(attemptKey, now)
 		return nil, ErrInvalidCode
 	}
+	s.resetAttemptsLocked(attemptKey)
 	recovery, err := auth.GenerateRecoveryCodes(10)
 	if err != nil {
 		return nil, err
@@ -129,12 +184,16 @@ func (s *Service) verifyLocked(ctx context.Context, tenantUID, principalUID, cod
 	if err != nil {
 		return false, err
 	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	attemptKey, blocked := s.attemptKeyLocked("verify", principalUID, now)
+	if blocked {
+		return false, ErrRateLimited
+	}
 	secret, err := s.sec.Reveal(ctx, tenantUID, rec.TotpRef)
 	if err != nil {
 		return false, err
-	}
-	if now.IsZero() {
-		now = time.Now().UTC()
 	}
 	if step, ok := auth.VerifyTOTP(string(secret), code, now, 30, 1, rec.LastUsedStep); ok {
 		rec.LastUsedStep = step
@@ -142,6 +201,7 @@ func (s *Service) verifyLocked(ctx context.Context, tenantUID, principalUID, cod
 		if err := s.store.SavePrincipalMFA(ctx, rec); err != nil {
 			return false, err
 		}
+		s.resetAttemptsLocked(attemptKey)
 		return true, nil
 	}
 	if remaining, ok := auth.ConsumeRecoveryHash(rec.RecoveryHashes, code); ok {
@@ -150,8 +210,10 @@ func (s *Service) verifyLocked(ctx context.Context, tenantUID, principalUID, cod
 		if err := s.store.SavePrincipalMFA(ctx, rec); err != nil {
 			return false, err
 		}
+		s.resetAttemptsLocked(attemptKey)
 		return true, nil
 	}
+	s.recordFailureLocked(attemptKey, now)
 	return false, ErrInvalidCode
 }
 
@@ -197,6 +259,10 @@ func (s *Service) Disable(ctx context.Context, tenantUID, principalUID string) e
 	if err := s.store.DeletePrincipalMFA(ctx, principalUID); err != nil {
 		return err
 	}
-	_, _ = s.store.RotateSecurityStamp(ctx, principalUID)
+	delete(s.attempts, "confirm:"+principalUID)
+	delete(s.attempts, "verify:"+principalUID)
+	if _, err := s.store.RotateSecurityStamp(ctx, principalUID); err != nil {
+		return err
+	}
 	return nil
 }

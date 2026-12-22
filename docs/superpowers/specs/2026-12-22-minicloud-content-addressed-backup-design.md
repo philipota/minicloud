@@ -17,9 +17,12 @@ pur, dédupliqué, chiffré et vérifiable (`minicloud system backup-repo`).
 - `key.age` : identité privée X25519 chiffrée avec age scrypt à partir du
   mot de passe de sauvegarde. Le mot de passe et l'identité privée ne sont
   jamais écrits en clair.
-- `objects/<2 hex>/<sha256>.age` : chunk gzip compressé puis chiffré age
-  X25519, adressé par SHA-256 du contenu clair. Un chunk identique n'est
-  écrit qu'une fois (déduplication).
+- `objects/<2 hex>/<id>.age` : chunk gzip compressé puis chiffré age X25519.
+  Dans les nouveaux dépôts (`objectId: "hmac-sha256"`), l'identifiant est un
+  HMAC-SHA256 clé-dérivée de l'identité du dépôt, vérifié en déchiffrant :
+  les noms d'objets n'exposent pas le SHA-256 du clair. Les dépôts existants
+  sans `objectId` utilisent l'ancien SHA-256 du clair pour compatibilité. Un
+  chunk identique n'est écrit qu'une fois (déduplication).
 - `snapshots/<id>.age` : manifeste JSON chiffré (chemins, modes, tailles,
   dates de modification, SHA-256 de fichier, liste ordonnée des hashes de
   chunks). L'identifiant est horodaté UTC + suffixe aléatoire triable.

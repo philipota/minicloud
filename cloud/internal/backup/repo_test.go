@@ -2,6 +2,8 @@ package backup
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -305,5 +307,53 @@ func TestRepoPruneRetentionAndGarbageCollection(t *testing.T) {
 	}
 	if len(weekly.Kept) != 1 || weekly.Kept[0] != extra.ID {
 		t.Fatalf("weekly prune=%+v", weekly)
+	}
+}
+
+func TestRepoObjectIDsAreKeyedAndNotPlaintextHashes(t *testing.T) {
+	ctx := context.Background()
+	state := seedRepoState(t)
+	expectedSHA := func(content string) string {
+		sum := sha256.Sum256([]byte(content))
+		return hex.EncodeToString(sum[:])
+	}
+	marker := "orders-data-0123456789"
+	plainHash := expectedSHA(marker)
+	collectIDs := func(repo string) map[string]bool {
+		ids := map[string]bool{}
+		_ = filepath.Walk(filepath.Join(repo, "objects"), func(path string, info os.FileInfo, err error) error {
+			if err == nil && !info.IsDir() && strings.HasSuffix(path, ".age") {
+				ids[strings.TrimSuffix(filepath.Base(path), ".age")] = true
+			}
+			return nil
+		})
+		return ids
+	}
+	pass := repoPassFile(t)
+	repo1 := filepath.Join(t.TempDir(), "repo1")
+	if err := initRepoWithChunkSize(repo1, pass, 64); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CreateSnapshot(ctx, repo1, state, pass); err != nil {
+		t.Fatal(err)
+	}
+	ids1 := collectIDs(repo1)
+	if ids1[plainHash] {
+		t.Fatalf("object id exposes plaintext SHA-256: %s", plainHash)
+	}
+	// A second repository with a different random identity must not produce
+	// the same object identifiers for identical plaintext.
+	repo2 := filepath.Join(t.TempDir(), "repo2")
+	if err := initRepoWithChunkSize(repo2, pass, 64); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CreateSnapshot(ctx, repo2, state, pass); err != nil {
+		t.Fatal(err)
+	}
+	ids2 := collectIDs(repo2)
+	for id := range ids1 {
+		if ids2[id] {
+			t.Fatalf("object id %s identical across repositories", id)
+		}
 	}
 }

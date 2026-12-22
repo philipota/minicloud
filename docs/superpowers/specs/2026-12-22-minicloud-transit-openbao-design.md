@@ -54,8 +54,10 @@ hors du dépôt produit ; aucune ligne de code externe n'a été copiée.
 - Clés `derived` : matière dérivée par HKDF-SHA256(material, nil, context),
   32/16 octets (ou 32+32 pour convergent), contexte obligatoire.
 - Clés `convergent` : exigent `derived` ; nonce = 12 premiers octets de
-  `HMAC-SHA256(clé HMAC dérivée, plaintext)` — choix aligné sur la version 3
-  d'OpenBao, avec la limite documentée sur l'unicité des nonces par contexte.
+  `HMAC-SHA256(clé HMAC dérivée, plaintext || AAD)`. Divergence volontaire par
+  rapport à OpenBao v3 : inclure l'AAD (nom/version de clé + données associées)
+  évite la réutilisation clé/nonce GCM quand un même clair est chiffré sous des
+  données associées différentes.
 - Rotation : nouvelle version aléatoire, `latestVersion` incrémenté avec
   contrôle optimiste `If-Match`, `minEncryptionVersion` contrôlant les
   nouveaux chiffrements sans empêcher le déchiffrement des anciennes versions.

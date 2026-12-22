@@ -17,21 +17,24 @@ import (
 )
 
 const (
-	MetadataKey = "_minicloud_config"
-	FormatName  = "minicloud-config"
-	FormatVer   = 1
-	CipherName  = "aes-256-gcm"
-	markerStart = "ENC[MC1,"
-	markerEnd   = "]"
-	headerLine  = "# minicloud-config: "
+	MetadataKey     = "_minicloud_config"
+	FormatName      = "minicloud-config"
+	LegacyFormatVer = 1
+	FormatVer       = 2
+	PathBindingV2   = "hierarchical-v1"
+	CipherName      = "aes-256-gcm"
+	markerStart     = "ENC[MC1,"
+	markerEnd       = "]"
+	headerLine      = "# minicloud-config: "
 )
 
 type metadata struct {
-	Format  string `json:"format"`
-	Kind    string `json:"kind"`
-	Version int    `json:"version"`
-	Cipher  string `json:"cipher"`
-	Key     string `json:"key"`
+	Format      string `json:"format"`
+	Kind        string `json:"kind"`
+	Version     int    `json:"version"`
+	PathBinding string `json:"pathBinding,omitempty"`
+	Cipher      string `json:"cipher"`
+	Key         string `json:"key"`
 }
 
 var (
@@ -39,6 +42,84 @@ var (
 	yamlKV       = regexp.MustCompile(`^(\s*(?:-\s+)?([A-Za-z0-9_.-]+)\s*:\s*)(.*)$`)
 	yamlListItem = regexp.MustCompile(`^(\s*-\s+)(.+)$`)
 )
+
+type yamlPathFrame struct {
+	indent int
+	path   string
+}
+
+type yamlPathState struct {
+	stack        []yamlPathFrame
+	listCounters map[string]int
+}
+
+func newYAMLPathState() *yamlPathState {
+	return &yamlPathState{listCounters: map[string]int{}}
+}
+
+func (s *yamlPathState) reset() {
+	s.stack = nil
+	s.listCounters = map[string]int{}
+}
+
+func (s *yamlPathState) parent(indent int) string {
+	for len(s.stack) > 0 && s.stack[len(s.stack)-1].indent >= indent {
+		s.stack = s.stack[:len(s.stack)-1]
+	}
+	if len(s.stack) == 0 {
+		return ""
+	}
+	return s.stack[len(s.stack)-1].path
+}
+
+func yamlJoin(parent, child string) string {
+	if parent == "" {
+		return child
+	}
+	return parent + "/" + child
+}
+
+func yamlListPath(parent string, index int) string {
+	if parent == "" {
+		return fmt.Sprintf("[%d]", index)
+	}
+	return fmt.Sprintf("%s[%d]", parent, index)
+}
+
+func (s *yamlPathState) nextListIndex(parent string) int {
+	index := s.listCounters[parent]
+	s.listCounters[parent] = index + 1
+	return index
+}
+
+func (s *yamlPathState) keyPath(line string, match []string) (string, bool) {
+	indent := len(line) - len(strings.TrimLeft(line, " "))
+	parent := s.parent(indent)
+	key := match[2]
+	value := match[3]
+	container := strings.TrimSpace(value) == ""
+	if strings.HasPrefix(strings.TrimLeft(line, " "), "- ") {
+		itemPath := yamlListPath(parent, s.nextListIndex(parent))
+		pathValue := yamlJoin(itemPath, key)
+		framePath := itemPath
+		if container {
+			framePath = pathValue
+		}
+		s.stack = append(s.stack, yamlPathFrame{indent: indent, path: framePath})
+		return pathValue, container
+	}
+	pathValue := yamlJoin(parent, key)
+	if container {
+		s.stack = append(s.stack, yamlPathFrame{indent: indent, path: pathValue})
+	}
+	return pathValue, container
+}
+
+func (s *yamlPathState) listScalarPath(line string) string {
+	indent := len(line) - len(strings.TrimLeft(line, " "))
+	parent := s.parent(indent)
+	return yamlListPath(parent, s.nextListIndex(parent))
+}
 
 func encryptDataKey(passphrase string) (string, error) {
 	recipient, err := age.NewScryptRecipient(passphrase)
@@ -230,12 +311,15 @@ func metadataEnvelope(passphrase, kind string) (metadata, error) {
 	if err != nil {
 		return metadata{}, err
 	}
-	return metadata{Format: FormatName, Kind: kind, Version: FormatVer, Cipher: CipherName, Key: key}, nil
+	return metadata{Format: FormatName, Kind: kind, Version: FormatVer, PathBinding: PathBindingV2, Cipher: CipherName, Key: key}, nil
 }
 
 func validateMetadata(meta metadata) error {
-	if meta.Format != FormatName || meta.Version != FormatVer || meta.Cipher != CipherName || meta.Key == "" {
+	if meta.Format != FormatName || (meta.Version != LegacyFormatVer && meta.Version != FormatVer) || meta.Cipher != CipherName || meta.Key == "" {
 		return errors.New("métadonnées de configuration invalides")
+	}
+	if meta.Version == FormatVer && meta.PathBinding != PathBindingV2 {
+		return errors.New("liaison de chemin de configuration invalide")
 	}
 	return nil
 }
@@ -369,6 +453,7 @@ func encryptDotenv(data []byte, passphrase string) ([]byte, error) {
 	defer clear(key)
 	lines, trailing := splitLines(data)
 	out := []string{header}
+	counts := map[string]int{}
 	for _, line := range lines {
 		if strings.HasPrefix(line, headerLine) {
 			return nil, errors.New("configuration déjà chiffrée")
@@ -382,7 +467,9 @@ func encryptDotenv(data []byte, passphrase string) ([]byte, error) {
 		if match == nil {
 			return nil, fmt.Errorf("ligne dotenv non supportée: %s", line)
 		}
-		marker, err := sealField(key, []byte(match[3]), "dotenv:"+match[2])
+		index := counts[match[2]]
+		counts[match[2]] = index + 1
+		marker, err := sealField(key, []byte(match[3]), fmt.Sprintf("dotenv:%s#%d", match[2], index))
 		if err != nil {
 			return nil, err
 		}
@@ -420,6 +507,7 @@ func decryptDotenv(data []byte, passphrase string) ([]byte, error) {
 	}
 	defer clear(key)
 	out := make([]string, 0, len(body))
+	counts := map[string]int{}
 	for _, line := range body {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
@@ -433,7 +521,13 @@ func decryptDotenv(data []byte, passphrase string) ([]byte, error) {
 		if !isMarker(match[3]) {
 			return nil, fmt.Errorf("valeur non chiffrée pour %s", match[2])
 		}
-		plain, err := openField(key, match[3], "dotenv:"+match[2])
+		index := counts[match[2]]
+		counts[match[2]] = index + 1
+		pathValue := fmt.Sprintf("dotenv:%s#%d", match[2], index)
+		if meta.Version == LegacyFormatVer {
+			pathValue = "dotenv:" + match[2]
+		}
+		plain, err := openField(key, match[3], pathValue)
 		if err != nil {
 			return nil, err
 		}
@@ -469,25 +563,32 @@ func encryptYAML(data []byte, passphrase string) ([]byte, error) {
 	defer clear(key)
 	lines, trailing := splitLines(data)
 	out := []string{header}
+	state := newYAMLPathState()
 	for _, line := range lines {
 		if strings.HasPrefix(line, headerLine) {
 			return nil, errors.New("configuration déjà chiffrée")
 		}
 		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") || trimmed == "---" || trimmed == "..." {
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			out = append(out, line)
+			continue
+		}
+		if trimmed == "---" || trimmed == "..." {
+			state.reset()
 			out = append(out, line)
 			continue
 		}
 		if match := yamlKV.FindStringSubmatch(line); match != nil {
-			value := match[3]
-			if strings.TrimSpace(value) == "" {
+			pathValue, container := state.keyPath(line, match)
+			if container {
 				out = append(out, line)
 				continue
 			}
+			value := match[3]
 			if !yamlValueSupported(value) {
 				return nil, fmt.Errorf("valeur YAML non supportée pour %s", match[2])
 			}
-			marker, err := sealField(key, []byte(value), "yaml:"+strings.TrimSpace(match[1]))
+			marker, err := sealField(key, []byte(value), "yaml:"+pathValue)
 			if err != nil {
 				return nil, err
 			}
@@ -495,10 +596,11 @@ func encryptYAML(data []byte, passphrase string) ([]byte, error) {
 			continue
 		}
 		if match := yamlListItem.FindStringSubmatch(line); match != nil {
+			pathValue := state.listScalarPath(line)
 			if !yamlValueSupported(match[2]) {
 				return nil, errors.New("valeur YAML non supportée")
 			}
-			marker, err := sealField(key, []byte(match[2]), "yaml:list:"+strings.TrimSpace(match[1]))
+			marker, err := sealField(key, []byte(match[2]), "yaml:"+pathValue)
 			if err != nil {
 				return nil, err
 			}
@@ -539,22 +641,32 @@ func decryptYAML(data []byte, passphrase string) ([]byte, error) {
 	}
 	defer clear(key)
 	out := make([]string, 0, len(body))
+	state := newYAMLPathState()
 	for _, line := range body {
 		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") || trimmed == "---" || trimmed == "..." {
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			out = append(out, line)
+			continue
+		}
+		if trimmed == "---" || trimmed == "..." {
+			state.reset()
 			out = append(out, line)
 			continue
 		}
 		if match := yamlKV.FindStringSubmatch(line); match != nil {
-			value := match[3]
-			if strings.TrimSpace(value) == "" {
+			pathValue, container := state.keyPath(line, match)
+			if container {
 				out = append(out, line)
 				continue
 			}
-			if !isMarker(value) {
+			if !isMarker(match[3]) {
 				return nil, fmt.Errorf("valeur non chiffrée pour %s", match[2])
 			}
-			plain, err := openField(key, value, "yaml:"+strings.TrimSpace(match[1]))
+			aadPath := "yaml:" + pathValue
+			if meta.Version == LegacyFormatVer {
+				aadPath = "yaml:" + strings.TrimSpace(match[1])
+			}
+			plain, err := openField(key, match[3], aadPath)
 			if err != nil {
 				return nil, err
 			}
@@ -562,10 +674,15 @@ func decryptYAML(data []byte, passphrase string) ([]byte, error) {
 			continue
 		}
 		if match := yamlListItem.FindStringSubmatch(line); match != nil {
+			pathValue := state.listScalarPath(line)
 			if !isMarker(match[2]) {
 				return nil, errors.New("valeur YAML non chiffrée")
 			}
-			plain, err := openField(key, match[2], "yaml:list:"+strings.TrimSpace(match[1]))
+			aadPath := "yaml:" + pathValue
+			if meta.Version == LegacyFormatVer {
+				aadPath = "yaml:list:" + strings.TrimSpace(match[1])
+			}
+			plain, err := openField(key, match[2], aadPath)
 			if err != nil {
 				return nil, err
 			}

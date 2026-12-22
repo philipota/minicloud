@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/hkdf"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/sha3"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -21,9 +25,12 @@ import (
 )
 
 const (
-	RepoFormat       = "minicloud-backup-repo"
-	RepoVersion      = 1
-	DefaultChunkSize = 1 << 20
+	RepoFormat         = "minicloud-backup-repo"
+	RepoVersion        = 1
+	DefaultChunkSize   = 1 << 20
+	MaxChunkSize       = 64 << 20
+	ObjectIDSHA256     = "sha256"
+	ObjectIDHMACSHA256 = "hmac-sha256"
 )
 
 type RepoConfig struct {
@@ -33,6 +40,7 @@ type RepoConfig struct {
 	ChunkSize int       `json:"chunkSize"`
 	PublicKey string    `json:"publicKey"`
 	Cipher    string    `json:"cipher"`
+	ObjectID  string    `json:"objectId,omitempty"`
 }
 
 type SnapshotFile struct {
@@ -88,16 +96,17 @@ type PruneReport struct {
 }
 
 type repo struct {
-	dir       string
-	config    RepoConfig
-	identity  *age.X25519Identity
-	recipient age.Recipient
+	dir         string
+	config      RepoConfig
+	identity    *age.X25519Identity
+	recipient   age.Recipient
+	objectIDKey [32]byte
 }
 
 func newRepoConfig(chunkSize int, publicKey string, now time.Time) RepoConfig {
 	return RepoConfig{
 		Format: RepoFormat, Version: RepoVersion, CreatedAt: now.UTC(),
-		ChunkSize: chunkSize, PublicKey: publicKey, Cipher: "age-x25519-scrypt-key",
+		ChunkSize: chunkSize, PublicKey: publicKey, Cipher: "age-x25519-scrypt-key", ObjectID: ObjectIDHMACSHA256,
 	}
 }
 
@@ -106,7 +115,7 @@ func InitRepo(repoDir, passphraseFile string) error {
 }
 
 func initRepoWithChunkSize(repoDir, passphraseFile string, chunkSize int) error {
-	if chunkSize <= 0 {
+	if chunkSize <= 0 || chunkSize > MaxChunkSize {
 		return errors.New("taille de chunk invalide")
 	}
 	pass, err := readPassphrase(passphraseFile)
@@ -177,8 +186,14 @@ func openRepo(repoDir, passphraseFile string) (*repo, error) {
 	if cfg.Format != RepoFormat || cfg.Version != RepoVersion {
 		return nil, fmt.Errorf("format de dépôt non supporté: %s v%d", cfg.Format, cfg.Version)
 	}
-	if cfg.ChunkSize <= 0 {
+	if cfg.ChunkSize <= 0 || cfg.ChunkSize > MaxChunkSize {
 		return nil, errors.New("taille de chunk invalide dans la configuration")
+	}
+	if cfg.ObjectID == "" {
+		cfg.ObjectID = ObjectIDSHA256
+	}
+	if cfg.ObjectID != ObjectIDSHA256 && cfg.ObjectID != ObjectIDHMACSHA256 {
+		return nil, fmt.Errorf("mode d'identification des objets non supporté: %s", cfg.ObjectID)
 	}
 	rawKey, err := os.ReadFile(filepath.Join(repoDir, "key.age"))
 	if err != nil {
@@ -203,7 +218,14 @@ func openRepo(repoDir, passphraseFile string) (*repo, error) {
 	if identity.Recipient().String() != cfg.PublicKey {
 		return nil, errors.New("la clé du dépôt ne correspond pas à la configuration")
 	}
-	return &repo{dir: repoDir, config: cfg, identity: identity, recipient: identity.Recipient()}, nil
+	idKey, err := hkdf.Key(sha3.New256, []byte(identity.String()), nil, "minicloud-backup-repo/v1/object-ids", 32)
+	if err != nil {
+		return nil, err
+	}
+	r := &repo{dir: repoDir, config: cfg, identity: identity, recipient: identity.Recipient()}
+	copy(r.objectIDKey[:], idKey)
+	clear(idKey)
+	return r, nil
 }
 
 func atomicWriteFile(path string, data []byte, mode os.FileMode) error {
@@ -299,17 +321,28 @@ func (r *repo) unseal(data []byte) ([]byte, error) {
 	return io.ReadAll(rd)
 }
 
-func (r *repo) putObject(hash string, plaintext []byte) (bool, error) {
+func (r *repo) objectID(plaintext []byte) string {
+	if r.config.ObjectID == ObjectIDHMACSHA256 {
+		mac := hmac.New(sha256.New, r.objectIDKey[:])
+		_, _ = mac.Write(plaintext)
+		return hex.EncodeToString(mac.Sum(nil))
+	}
+	sum := sha256.Sum256(plaintext)
+	return hex.EncodeToString(sum[:])
+}
+
+func (r *repo) putObject(plaintext []byte) (string, bool, error) {
+	hash := r.objectID(plaintext)
 	if !validHexID(hash, 64) {
-		return false, fmt.Errorf("hash d'objet invalide: %q", hash)
+		return "", false, fmt.Errorf("hash d'objet invalide: %q", hash)
 	}
 	path := r.objectPath(hash)
 	if st, err := os.Stat(path); err == nil {
 		if st.Size() > 0 {
-			return false, nil
+			return hash, false, nil
 		}
 	} else if !os.IsNotExist(err) {
-		return false, err
+		return "", false, err
 	}
 	var compressed bytes.Buffer
 	gz := gzip.NewWriter(&compressed)
@@ -317,19 +350,19 @@ func (r *repo) putObject(hash string, plaintext []byte) (bool, error) {
 	gz.ModTime = time.Time{}
 	if _, err := gz.Write(plaintext); err != nil {
 		_ = gz.Close()
-		return false, err
+		return "", false, err
 	}
 	if err := gz.Close(); err != nil {
-		return false, err
+		return "", false, err
 	}
 	sealed, err := r.seal(compressed.Bytes())
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	if err := atomicWriteFile(path, sealed, 0o600); err != nil {
-		return false, err
+		return "", false, err
 	}
-	return true, nil
+	return hash, true, nil
 }
 
 func (r *repo) getObject(hash string) ([]byte, error) {
@@ -359,8 +392,8 @@ func (r *repo) getObject(hash string) ([]byte, error) {
 	if closeErr != nil {
 		return nil, fmt.Errorf("objet de sauvegarde corrompu %s: %w", hash, closeErr)
 	}
-	sum := sha256.Sum256(data)
-	if hex.EncodeToString(sum[:]) != hash {
+	expected := r.objectID(data)
+	if subtle.ConstantTimeCompare([]byte(expected), []byte(hash)) != 1 {
 		return nil, fmt.Errorf("checksum d'objet invalide: %s", hash)
 	}
 	return data, nil
@@ -426,9 +459,8 @@ func snapshotFileFor(ctx context.Context, r *repo, rel, src string, chunkSize in
 		if n > 0 {
 			_, _ = full.Write(buf[:n])
 			total += int64(n)
-			sum := sha256.Sum256(buf[:n])
-			hash := hex.EncodeToString(sum[:])
-			if _, err := r.putObject(hash, buf[:n]); err != nil {
+			hash, _, err := r.putObject(buf[:n])
+			if err != nil {
 				return SnapshotFile{}, err
 			}
 			chunks = append(chunks, hash)

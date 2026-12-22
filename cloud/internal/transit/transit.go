@@ -458,6 +458,7 @@ func (s *Service) Encrypt(ctx context.Context, tenantUID, actor string, req Encr
 		}
 		mac := hmac.New(sha256.New, hmacKey)
 		_, _ = mac.Write(req.Plaintext)
+		_, _ = mac.Write(transitAAD(key, version, req.AssociatedData))
 		copy(nonce, mac.Sum(nil)[:len(nonce)])
 	} else if _, err := rand.Read(nonce); err != nil {
 		return EncryptResult{}, err

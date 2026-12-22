@@ -171,8 +171,10 @@ Documentation complète : [`docs/minicloud/`](../docs/minicloud/README.md)
   (archive age chiffrée, restauration complète ou sélective ; `cloudctl` reste
   un alias de compatibilité), dépôt content-addressed natif
   `minicloud system backup-repo init|snapshot|list|restore|check|prune`
-  (chunks chiffrés age X25519, déduplication, snapshots vérifiables, rétention
-  keep-last/daily/weekly/monthly) et actions provider `backup`/`restore`.
+  (chunks chiffrés age X25519, déduplication, identifiants d'objets HMAC
+  clé-dérivée pour ne pas exposer les SHA-256 des contenus clairs, snapshots
+  vérifiables, rétention keep-last/daily/weekly/monthly) et actions provider
+  `backup`/`restore`.
 - **Coffre natif MiniCloud** (`/api/v1/tenants/{tenant}/vault/sets` et espace
   portail **Coffre**) : secret sets structurés chiffrés AES-256-GCM avec clé
   dérivée HKDF-SHA3-256, AAD liant tenant/coffre/nom/version de clé/empreinte,

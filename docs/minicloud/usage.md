@@ -329,7 +329,9 @@ minicloud config rotate --file config.enc.json --output config.rot.json --passph
 ```
 
 Le chiffrement de configuration conserve les clés JSON/dotenv/YAML et remplace
-les valeurs par des marqueurs `ENC[MC1,...]` liés à leur chemin ; le stockage
+les valeurs par des marqueurs `ENC[MC1,...]` liés à leur chemin (version 2 :
+chemins YAML hiérarchiques/indexés et clés dotenv avec occurrence ; les fichiers
+v1 restent déchiffrables) ; le stockage
 virtuel chiffre chunks et index et permet sync/export/check/gc/rotation de mot
 de passe (détails dans [Administration](administration.md#stockage-virtuel-chiffré)).
 
