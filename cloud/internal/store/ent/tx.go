@@ -16,6 +16,8 @@ type Tx struct {
 	AuditEvent *AuditEventClient
 	// AuthFlow is the client for interacting with the AuthFlow builders.
 	AuthFlow *AuthFlowClient
+	// ClockTick is the client for interacting with the ClockTick builders.
+	ClockTick *ClockTickClient
 	// ControlKey is the client for interacting with the ControlKey builders.
 	ControlKey *ControlKeyClient
 	// DirectoryBlock is the client for interacting with the DirectoryBlock builders.
@@ -213,6 +215,7 @@ func (tx *Tx) Client() *Client {
 func (tx *Tx) init() {
 	tx.AuditEvent = NewAuditEventClient(tx.config)
 	tx.AuthFlow = NewAuthFlowClient(tx.config)
+	tx.ClockTick = NewClockTickClient(tx.config)
 	tx.ControlKey = NewControlKeyClient(tx.config)
 	tx.DirectoryBlock = NewDirectoryBlockClient(tx.config)
 	tx.GroupMember = NewGroupMemberClient(tx.config)

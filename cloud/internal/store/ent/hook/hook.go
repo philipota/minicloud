@@ -33,6 +33,18 @@ func (f AuthFlowFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, er
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AuthFlowMutation", m)
 }
 
+// The ClockTickFunc type is an adapter to allow the use of ordinary
+// function as ClockTick mutator.
+type ClockTickFunc func(context.Context, *ent.ClockTickMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ClockTickFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ClockTickMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ClockTickMutation", m)
+}
+
 // The ControlKeyFunc type is an adapter to allow the use of ordinary
 // function as ControlKey mutator.
 type ControlKeyFunc func(context.Context, *ent.ControlKeyMutation) (ent.Value, error)

@@ -80,7 +80,7 @@ func (s *Service) leaseContext(parent context.Context, opUID string) (context.Co
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				ok, err := s.store.RenewOperationLease(context.Background(), opUID, s.owner, ttl, time.Now().UTC())
+				ok, err := s.store.RenewOperationLease(context.Background(), opUID, s.owner, ttl, time.Time{})
 				if err != nil || !ok {
 					cancel()
 					return
@@ -246,7 +246,7 @@ func (s *Service) RunOperation(ctx context.Context, opUID string) error {
 	if err != nil {
 		return err
 	}
-	claimed, err := s.store.ClaimOperation(ctx, opUID, s.owner, s.leaseDuration(), time.Now().UTC())
+	claimed, err := s.store.ClaimOperation(ctx, opUID, s.owner, s.leaseDuration(), time.Time{})
 	if err != nil {
 		return err
 	}
@@ -317,7 +317,10 @@ func (s *Service) ActionWithParams(ctx context.Context, actor string, r domain.R
 	if action == "" {
 		return domain.Operation{}, errors.New("action required")
 	}
-	now := time.Now().UTC()
+	now, err := s.store.DatabaseNow(ctx)
+	if err != nil {
+		return domain.Operation{}, err
+	}
 	expires := now.Add(s.leaseDuration())
 	op, created, err := s.ops.Create(ctx, domain.Operation{
 		TargetUID: r.UID, TargetKind: "resource", TargetID: r.ID, ProjectUID: r.ProjectUID,

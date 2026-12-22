@@ -14,6 +14,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/auditevent"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/authflow"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/clocktick"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/controlkey"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/directoryblock"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/groupmember"
@@ -108,6 +109,7 @@ func checkColumn(t, c string) error {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
 			auditevent.Table:           auditevent.ValidColumn,
 			authflow.Table:             authflow.ValidColumn,
+			clocktick.Table:            clocktick.ValidColumn,
 			controlkey.Table:           controlkey.ValidColumn,
 			directoryblock.Table:       directoryblock.ValidColumn,
 			groupmember.Table:          groupmember.ValidColumn,

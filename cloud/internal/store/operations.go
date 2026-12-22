@@ -188,8 +188,10 @@ func (s *Store) UpdateOperationStatusForOwner(ctx context.Context, uid, owner, s
 	if owner == "" {
 		return ErrConflict
 	}
-	if now.IsZero() {
-		now = nowUTC()
+	var err error
+	now, err = s.effectiveNow(ctx, now)
+	if err != nil {
+		return err
 	}
 	update := s.client.Operation.Update().Where(
 		operation.UIDEQ(uid),
@@ -218,8 +220,10 @@ func (s *Store) ClaimOperation(ctx context.Context, uid, owner string, ttl time.
 	if ttl <= 0 {
 		ttl = 15 * time.Minute
 	}
-	if now.IsZero() {
-		now = nowUTC()
+	var err error
+	now, err = s.effectiveNow(ctx, now)
+	if err != nil {
+		return false, err
 	}
 	expires := now.Add(ttl)
 	n, err := s.client.Operation.Update().Where(
@@ -242,8 +246,10 @@ func (s *Store) RenewOperationLease(ctx context.Context, uid, owner string, ttl 
 	if owner == "" || ttl <= 0 {
 		return false, nil
 	}
-	if now.IsZero() {
-		now = nowUTC()
+	var err error
+	now, err = s.effectiveNow(ctx, now)
+	if err != nil {
+		return false, err
 	}
 	n, err := s.client.Operation.Update().Where(
 		operation.UIDEQ(uid), operation.LeaseOwnerEQ(owner), operation.StatusEQ(domain.OpRunning),
@@ -257,8 +263,10 @@ func (s *Store) RenewOperationLease(ctx context.Context, uid, owner string, ttl 
 // ListClaimableOperations retourne les opérations en attente ainsi que les
 // opérations Running dont le bail est expiré ou absent.
 func (s *Store) ListClaimableOperations(ctx context.Context, now time.Time) ([]domain.Operation, error) {
-	if now.IsZero() {
-		now = nowUTC()
+	var err error
+	now, err = s.effectiveNow(ctx, now)
+	if err != nil {
+		return nil, err
 	}
 	rows, err := s.client.Operation.Query().Where(
 		operation.Or(

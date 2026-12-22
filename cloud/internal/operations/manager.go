@@ -72,7 +72,7 @@ func (m *Manager) TransitionOwned(ctx context.Context, uid, owner, status string
 	if err != nil {
 		return err
 	}
-	if err := m.store.UpdateOperationStatusForOwner(ctx, uid, owner, status, progress, errText, time.Now().UTC()); err != nil {
+	if err := m.store.UpdateOperationStatusForOwner(ctx, uid, owner, status, progress, errText, time.Time{}); err != nil {
 		return err
 	}
 	if m.audit != nil {
@@ -81,7 +81,7 @@ func (m *Manager) TransitionOwned(ctx context.Context, uid, owner, status string
 	return nil
 }
 func (m *Manager) RenewLease(ctx context.Context, uid, owner string, ttl time.Duration) (bool, error) {
-	return m.store.RenewOperationLease(ctx, uid, owner, ttl, time.Now().UTC())
+	return m.store.RenewOperationLease(ctx, uid, owner, ttl, time.Time{})
 }
 func (m *Manager) List(ctx context.Context, projectUID string) ([]domain.Operation, error) {
 	return m.store.ListOperations(ctx, projectUID)

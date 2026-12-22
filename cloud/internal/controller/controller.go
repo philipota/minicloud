@@ -88,6 +88,10 @@ func (e *Engine) RunOnce(ctx context.Context, now time.Time) (Report, error) {
 	if e.deps.Store == nil || e.deps.Resources == nil {
 		return report, errors.New("deps manquantes")
 	}
+	leaseNow := now
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
 	cfg := e.autonomyConfig(ctx)
 	workCtx := ctx
 	var leaseLost atomic.Bool
@@ -96,7 +100,7 @@ func (e *Engine) RunOnce(ctx context.Context, now time.Time) (Report, error) {
 		if ttl < time.Minute {
 			ttl = time.Minute
 		}
-		leader, err := e.deps.Store.AcquireLease(ctx, e.leaseName, e.holder, ttl, now)
+		leader, err := e.deps.Store.AcquireLease(ctx, e.leaseName, e.holder, ttl, leaseNow)
 		if err != nil {
 			return report, err
 		}
@@ -124,7 +128,7 @@ func (e *Engine) RunOnce(ctx context.Context, now time.Time) (Report, error) {
 				case <-workCtx.Done():
 					return
 				case <-ticker.C:
-					ok, renewErr := e.deps.Store.RenewLease(context.Background(), e.leaseName, e.holder, ttl, time.Now().UTC())
+					ok, renewErr := e.deps.Store.RenewLease(context.Background(), e.leaseName, e.holder, ttl, time.Time{})
 					if renewErr != nil || !ok {
 						leaseLost.Store(true)
 						cancel()
@@ -141,7 +145,7 @@ func (e *Engine) RunOnce(ctx context.Context, now time.Time) (Report, error) {
 	if leaseLost.Load() {
 		return report, nil
 	}
-	pending, err := e.deps.Store.ListClaimableOperations(workCtx, now)
+	pending, err := e.deps.Store.ListClaimableOperations(workCtx, leaseNow)
 	if err != nil {
 		if leaseLost.Load() {
 			return report, nil
@@ -220,7 +224,7 @@ func (e *Engine) hasAction(r domain.Resource, wanted string) bool {
 }
 
 func (e *Engine) Run(ctx context.Context) {
-	if _, err := e.RunOnce(ctx, time.Now()); err != nil { /* log via audit if available */
+	if _, err := e.RunOnce(ctx, time.Time{}); err != nil { /* log via audit if available */
 	}
 	for {
 		cfg := e.autonomyConfig(ctx)
@@ -230,7 +234,7 @@ func (e *Engine) Run(ctx context.Context) {
 			timer.Stop()
 			return
 		case <-timer.C:
-			_, _ = e.RunOnce(ctx, time.Now())
+			_, _ = e.RunOnce(ctx, time.Time{})
 		}
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/auditevent"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/authflow"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/clocktick"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/controlkey"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/directoryblock"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/groupmember"
@@ -59,6 +60,8 @@ type Client struct {
 	AuditEvent *AuditEventClient
 	// AuthFlow is the client for interacting with the AuthFlow builders.
 	AuthFlow *AuthFlowClient
+	// ClockTick is the client for interacting with the ClockTick builders.
+	ClockTick *ClockTickClient
 	// ControlKey is the client for interacting with the ControlKey builders.
 	ControlKey *ControlKeyClient
 	// DirectoryBlock is the client for interacting with the DirectoryBlock builders.
@@ -136,6 +139,7 @@ func (c *Client) init() {
 	c.Schema = migrate.NewSchema(c.driver)
 	c.AuditEvent = NewAuditEventClient(c.config)
 	c.AuthFlow = NewAuthFlowClient(c.config)
+	c.ClockTick = NewClockTickClient(c.config)
 	c.ControlKey = NewControlKeyClient(c.config)
 	c.DirectoryBlock = NewDirectoryBlockClient(c.config)
 	c.GroupMember = NewGroupMemberClient(c.config)
@@ -262,6 +266,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		config:               cfg,
 		AuditEvent:           NewAuditEventClient(cfg),
 		AuthFlow:             NewAuthFlowClient(cfg),
+		ClockTick:            NewClockTickClient(cfg),
 		ControlKey:           NewControlKeyClient(cfg),
 		DirectoryBlock:       NewDirectoryBlockClient(cfg),
 		GroupMember:          NewGroupMemberClient(cfg),
@@ -315,6 +320,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		config:               cfg,
 		AuditEvent:           NewAuditEventClient(cfg),
 		AuthFlow:             NewAuthFlowClient(cfg),
+		ClockTick:            NewClockTickClient(cfg),
 		ControlKey:           NewControlKeyClient(cfg),
 		DirectoryBlock:       NewDirectoryBlockClient(cfg),
 		GroupMember:          NewGroupMemberClient(cfg),
@@ -376,10 +382,10 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
-		c.AuditEvent, c.AuthFlow, c.ControlKey, c.DirectoryBlock, c.GroupMember,
-		c.LeaderLease, c.ManagedIdentity, c.OAuthAppRole, c.OAuthAppRoleMapping,
-		c.OAuthClient, c.OAuthConsent, c.OAuthRefreshToken, c.Operation,
-		c.OperationIdempotency, c.Principal, c.PrincipalMFA, c.Project,
+		c.AuditEvent, c.AuthFlow, c.ClockTick, c.ControlKey, c.DirectoryBlock,
+		c.GroupMember, c.LeaderLease, c.ManagedIdentity, c.OAuthAppRole,
+		c.OAuthAppRoleMapping, c.OAuthClient, c.OAuthConsent, c.OAuthRefreshToken,
+		c.Operation, c.OperationIdempotency, c.Principal, c.PrincipalMFA, c.Project,
 		c.RateLimitBucket, c.Resource, c.ResourceGroup, c.ResourceLock,
 		c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting, c.SetupToken,
 		c.Subscription, c.Tenant, c.Token, c.TransitKey, c.TransitKeyVersion,
@@ -393,10 +399,10 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
-		c.AuditEvent, c.AuthFlow, c.ControlKey, c.DirectoryBlock, c.GroupMember,
-		c.LeaderLease, c.ManagedIdentity, c.OAuthAppRole, c.OAuthAppRoleMapping,
-		c.OAuthClient, c.OAuthConsent, c.OAuthRefreshToken, c.Operation,
-		c.OperationIdempotency, c.Principal, c.PrincipalMFA, c.Project,
+		c.AuditEvent, c.AuthFlow, c.ClockTick, c.ControlKey, c.DirectoryBlock,
+		c.GroupMember, c.LeaderLease, c.ManagedIdentity, c.OAuthAppRole,
+		c.OAuthAppRoleMapping, c.OAuthClient, c.OAuthConsent, c.OAuthRefreshToken,
+		c.Operation, c.OperationIdempotency, c.Principal, c.PrincipalMFA, c.Project,
 		c.RateLimitBucket, c.Resource, c.ResourceGroup, c.ResourceLock,
 		c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting, c.SetupToken,
 		c.Subscription, c.Tenant, c.Token, c.TransitKey, c.TransitKeyVersion,
@@ -413,6 +419,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.AuditEvent.mutate(ctx, m)
 	case *AuthFlowMutation:
 		return c.AuthFlow.mutate(ctx, m)
+	case *ClockTickMutation:
+		return c.ClockTick.mutate(ctx, m)
 	case *ControlKeyMutation:
 		return c.ControlKey.mutate(ctx, m)
 	case *DirectoryBlockMutation:
@@ -745,6 +753,139 @@ func (c *AuthFlowClient) mutate(ctx context.Context, m *AuthFlowMutation) (Value
 		return (&AuthFlowDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown AuthFlow mutation op: %q", m.Op())
+	}
+}
+
+// ClockTickClient is a client for the ClockTick schema.
+type ClockTickClient struct {
+	config
+}
+
+// NewClockTickClient returns a client for the ClockTick from the given config.
+func NewClockTickClient(c config) *ClockTickClient {
+	return &ClockTickClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `clocktick.Hooks(f(g(h())))`.
+func (c *ClockTickClient) Use(hooks ...Hook) {
+	c.hooks.ClockTick = append(c.hooks.ClockTick, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `clocktick.Intercept(f(g(h())))`.
+func (c *ClockTickClient) Intercept(interceptors ...Interceptor) {
+	c.inters.ClockTick = append(c.inters.ClockTick, interceptors...)
+}
+
+// Create returns a builder for creating a ClockTick entity.
+func (c *ClockTickClient) Create() *ClockTickCreate {
+	mutation := newClockTickMutation(c.config, OpCreate)
+	return &ClockTickCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of ClockTick entities.
+func (c *ClockTickClient) CreateBulk(builders ...*ClockTickCreate) *ClockTickCreateBulk {
+	return &ClockTickCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ClockTickClient) MapCreateBulk(slice any, setFunc func(*ClockTickCreate, int)) *ClockTickCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ClockTickCreateBulk{err: fmt.Errorf("calling to ClockTickClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ClockTickCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ClockTickCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for ClockTick.
+func (c *ClockTickClient) Update() *ClockTickUpdate {
+	mutation := newClockTickMutation(c.config, OpUpdate)
+	return &ClockTickUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ClockTickClient) UpdateOne(_m *ClockTick) *ClockTickUpdateOne {
+	mutation := newClockTickMutation(c.config, OpUpdateOne, withClockTick(_m))
+	return &ClockTickUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ClockTickClient) UpdateOneID(id int) *ClockTickUpdateOne {
+	mutation := newClockTickMutation(c.config, OpUpdateOne, withClockTickID(id))
+	return &ClockTickUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for ClockTick.
+func (c *ClockTickClient) Delete() *ClockTickDelete {
+	mutation := newClockTickMutation(c.config, OpDelete)
+	return &ClockTickDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ClockTickClient) DeleteOne(_m *ClockTick) *ClockTickDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ClockTickClient) DeleteOneID(id int) *ClockTickDeleteOne {
+	builder := c.Delete().Where(clocktick.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ClockTickDeleteOne{builder}
+}
+
+// Query returns a query builder for ClockTick.
+func (c *ClockTickClient) Query() *ClockTickQuery {
+	return &ClockTickQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeClockTick},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a ClockTick entity by its id.
+func (c *ClockTickClient) Get(ctx context.Context, id int) (*ClockTick, error) {
+	return c.Query().Where(clocktick.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ClockTickClient) GetX(ctx context.Context, id int) *ClockTick {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *ClockTickClient) Hooks() []Hook {
+	return c.hooks.ClockTick
+}
+
+// Interceptors returns the client interceptors.
+func (c *ClockTickClient) Interceptors() []Interceptor {
+	return c.inters.ClockTick
+}
+
+func (c *ClockTickClient) mutate(ctx context.Context, m *ClockTickMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ClockTickCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ClockTickUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ClockTickUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ClockTickDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown ClockTick mutation op: %q", m.Op())
 	}
 }
 
@@ -5007,19 +5148,19 @@ func (c *WebSessionClient) mutate(ctx context.Context, m *WebSessionMutation) (V
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		AuditEvent, AuthFlow, ControlKey, DirectoryBlock, GroupMember, LeaderLease,
-		ManagedIdentity, OAuthAppRole, OAuthAppRoleMapping, OAuthClient, OAuthConsent,
-		OAuthRefreshToken, Operation, OperationIdempotency, Principal, PrincipalMFA,
-		Project, RateLimitBucket, Resource, ResourceGroup, ResourceLock,
+		AuditEvent, AuthFlow, ClockTick, ControlKey, DirectoryBlock, GroupMember,
+		LeaderLease, ManagedIdentity, OAuthAppRole, OAuthAppRoleMapping, OAuthClient,
+		OAuthConsent, OAuthRefreshToken, Operation, OperationIdempotency, Principal,
+		PrincipalMFA, Project, RateLimitBucket, Resource, ResourceGroup, ResourceLock,
 		RoleAssignment, RoleDefinition, Secret, Setting, SetupToken, Subscription,
 		Tenant, Token, TransitKey, TransitKeyVersion, VaultSet, VaultSetVersion,
 		WebSession []ent.Hook
 	}
 	inters struct {
-		AuditEvent, AuthFlow, ControlKey, DirectoryBlock, GroupMember, LeaderLease,
-		ManagedIdentity, OAuthAppRole, OAuthAppRoleMapping, OAuthClient, OAuthConsent,
-		OAuthRefreshToken, Operation, OperationIdempotency, Principal, PrincipalMFA,
-		Project, RateLimitBucket, Resource, ResourceGroup, ResourceLock,
+		AuditEvent, AuthFlow, ClockTick, ControlKey, DirectoryBlock, GroupMember,
+		LeaderLease, ManagedIdentity, OAuthAppRole, OAuthAppRoleMapping, OAuthClient,
+		OAuthConsent, OAuthRefreshToken, Operation, OperationIdempotency, Principal,
+		PrincipalMFA, Project, RateLimitBucket, Resource, ResourceGroup, ResourceLock,
 		RoleAssignment, RoleDefinition, Secret, Setting, SetupToken, Subscription,
 		Tenant, Token, TransitKey, TransitKeyVersion, VaultSet, VaultSetVersion,
 		WebSession []ent.Interceptor

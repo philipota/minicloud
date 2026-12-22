@@ -12,6 +12,9 @@ type AuditEvent func(*sql.Selector)
 // AuthFlow is the predicate function for authflow builders.
 type AuthFlow func(*sql.Selector)
 
+// ClockTick is the predicate function for clocktick builders.
+type ClockTick func(*sql.Selector)
+
 // ControlKey is the predicate function for controlkey builders.
 type ControlKey func(*sql.Selector)
 

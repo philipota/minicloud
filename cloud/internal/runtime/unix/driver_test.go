@@ -2,6 +2,7 @@ package unix
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -178,5 +179,49 @@ func TestDriverMountsFilesAndSecretFiles(t *testing.T) {
 	st, _ = os.Stat(normalPath)
 	if st.Mode().Perm() != 0o644 {
 		t.Fatalf("normal file mode=%o", st.Mode().Perm())
+	}
+}
+
+func TestDriverHostNetworkCapabilitiesConfig(t *testing.T) {
+	dir := t.TempDir()
+	d, err := New(Config{StateDir: dir, SystemdDir: filepath.Join(dir, "systemd"), RuntimeBin: "crun", Runner: &fakeRunner{out: "active\n"}, Preparer: &fakePreparer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := cloudruntime.ServiceSpec{
+		ResourceUID: "control-plane-db-test", Name: "db", Image: "docker.io/library/postgres:17",
+		HostNetwork: true, Capabilities: []string{"CAP_CHOWN", "CAP_SETUID", "CAP_SETGID"},
+		Ports: []cloudruntime.Port{{Name: "db", ContainerPort: 5432, HostPort: 25433}},
+	}
+	if _, err := d.Ensure(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "resources", spec.ResourceUID, "bundle", "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Linux struct {
+			Namespaces []struct{ Type string } `json:"namespaces"`
+			Resources  struct {
+				Capabilities map[string][]string `json:"capabilities,omitempty"`
+			} `json:"resources"`
+		} `json:"linux"`
+		Process struct {
+			Capabilities map[string][]string `json:"capabilities"`
+		} `json:"process"`
+	}
+	// The OCI runtime config places capabilities under process.
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(cfg.Process.Capabilities["effective"], ",")
+	if !strings.Contains(joined, "CAP_CHOWN") || !strings.Contains(joined, "CAP_SETUID") {
+		t.Fatalf("capabilities missing: %s", raw)
+	}
+	for _, ns := range cfg.Linux.Namespaces {
+		if ns.Type == "network" {
+			t.Fatalf("host network spec must not create network namespace: %s", raw)
+		}
 	}
 }

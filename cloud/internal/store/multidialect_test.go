@@ -155,6 +155,17 @@ func TestExternalDialectConformance(t *testing.T) {
 			if _, err := st.GetTenant(ctx, uid); err != nil {
 				t.Fatalf("tenant after logical import: %v", err)
 			}
+			dbNow, err := st.DatabaseNow(ctx)
+			if err != nil || dbNow.IsZero() {
+				t.Fatalf("database now=%v err=%v", dbNow, err)
+			}
+			op2, _ := domain.NewUID()
+			if err := st.CreateOperation(ctx, domain.Operation{UID: op2, Kind: "Create", Status: domain.OpPending, Actor: "it", CreatedAt: now}); err != nil {
+				t.Fatal(err)
+			}
+			if ok, err := st.ClaimOperation(ctx, op2, "dbclock-"+suffix, time.Minute, time.Time{}); err != nil || !ok {
+				t.Fatalf("claim with db clock ok=%v err=%v", ok, err)
+			}
 		})
 	}
 }

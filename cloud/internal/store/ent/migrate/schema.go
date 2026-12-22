@@ -61,6 +61,24 @@ var (
 			},
 		},
 	}
+	// ClockTicksColumns holds the columns for the "clock_ticks" table.
+	ClockTicksColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "sampled_at", Type: field.TypeTime, Default: schema.Expr("CURRENT_TIMESTAMP")},
+	}
+	// ClockTicksTable holds the schema information for the "clock_ticks" table.
+	ClockTicksTable = &schema.Table{
+		Name:       "clock_ticks",
+		Columns:    ClockTicksColumns,
+		PrimaryKey: []*schema.Column{ClockTicksColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "clocktick_sampled_at",
+				Unique:  false,
+				Columns: []*schema.Column{ClockTicksColumns[1]},
+			},
+		},
+	}
 	// ControlKeysColumns holds the columns for the "control_keys" table.
 	ControlKeysColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -805,6 +823,7 @@ var (
 	Tables = []*schema.Table{
 		AuditEventsTable,
 		AuthFlowsTable,
+		ClockTicksTable,
 		ControlKeysTable,
 		DirectoryBlocksTable,
 		GroupMembersTable,
@@ -846,6 +865,9 @@ func init() {
 	}
 	AuthFlowsTable.Annotation = &entsql.Annotation{
 		Table: "auth_flows",
+	}
+	ClockTicksTable.Annotation = &entsql.Annotation{
+		Table: "clock_ticks",
 	}
 	ControlKeysTable.Annotation = &entsql.Annotation{
 		Table: "control_keys",

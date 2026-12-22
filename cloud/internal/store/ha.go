@@ -9,12 +9,41 @@ import (
 
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/authflow"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/clocktick"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/controlkey"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/leaderlease"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/ratelimitbucket"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/setuptoken"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/websession"
 )
+
+// DatabaseNow lit l'heure du serveur de base via une ligne dont la colonne
+// sampled_at a une valeur par défaut SQL (CURRENT_TIMESTAMP) définie dans le
+// schéma Ent. Cela évite de dépendre des horloges des nœuds pour les baux.
+func (s *Store) DatabaseNow(ctx context.Context) (time.Time, error) {
+	created, err := s.client.ClockTick.Create().Save(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	row, err := s.client.ClockTick.Get(ctx, created.ID)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if created.ID > 1000 {
+		_, _ = s.client.ClockTick.Delete().Where(clocktick.IDLT(created.ID - 1000)).Exec(ctx)
+	}
+	if row.SampledAt.IsZero() {
+		return time.Time{}, errors.New("horodatage serveur indisponible")
+	}
+	return row.SampledAt.UTC(), nil
+}
+
+func (s *Store) effectiveNow(ctx context.Context, now time.Time) (time.Time, error) {
+	if !now.IsZero() {
+		return now, nil
+	}
+	return s.DatabaseNow(ctx)
+}
 
 func hashStoredKey(kind, raw string) string {
 	sum := sha256.Sum256([]byte(kind + "\x00" + raw))
@@ -325,6 +354,11 @@ func (s *Store) AcquireLease(ctx context.Context, name, holder string, ttl time.
 	if ttl <= 0 {
 		ttl = 15 * time.Second
 	}
+	var err error
+	now, err = s.effectiveNow(ctx, now)
+	if err != nil {
+		return false, err
+	}
 	expires := now.Add(ttl)
 	n, err := s.client.LeaderLease.Update().Where(
 		leaderlease.NameEQ(name),
@@ -361,6 +395,11 @@ func (s *Store) AcquireLease(ctx context.Context, name, holder string, ttl time.
 func (s *Store) RenewLease(ctx context.Context, name, holder string, ttl time.Duration, now time.Time) (bool, error) {
 	if ttl <= 0 {
 		ttl = 15 * time.Second
+	}
+	var err error
+	now, err = s.effectiveNow(ctx, now)
+	if err != nil {
+		return false, err
 	}
 	n, err := s.client.LeaderLease.Update().Where(
 		leaderlease.NameEQ(name), leaderlease.HolderEQ(holder),
