@@ -1,0 +1,7 @@
+# Copier vers terraform.tfvars (jamais commité) ou passer par variables d'environnement TF_VAR_*.
+minicloud_endpoint      = "http://127.0.0.1:8443"
+minicloud_token         = "<jeton-service-principal-owner>"
+tenant                  = "acme"
+domain                  = "home.lab"
+vaultwarden_image       = "docker.io/vaultwarden/server:1.35"
+vaultwarden_admin_token = "<jeton-admin-vaultwarden>"

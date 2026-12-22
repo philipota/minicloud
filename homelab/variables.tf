@@ -1,6 +1,7 @@
 variable "minicloud_endpoint" {
   type        = string
   description = "MiniCloud API endpoint"
+  default     = "http://127.0.0.1:8443"
 }
 
 variable "minicloud_token" {
@@ -18,5 +19,17 @@ variable "tenant" {
 variable "domain" {
   type        = string
   default     = "home.lab"
-  description = "Internal domain for DNS and application hostnames"
+  description = "Internal/public DNS domain for MiniCloud ingress hostnames"
+}
+
+variable "vaultwarden_image" {
+  type        = string
+  default     = "docker.io/vaultwarden/server:1.35"
+  description = "Vaultwarden container image"
+}
+
+variable "vaultwarden_admin_token" {
+  type        = string
+  sensitive   = true
+  description = "Vaultwarden admin token stored in MiniCloud KeyVault"
 }

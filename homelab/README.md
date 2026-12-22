@@ -1,37 +1,63 @@
-# Blueprint MiniCloud — homelab actuel
+# Homelab MiniCloud (exemple OpenTofu)
 
-Ce blueprint déploie l'équivalent du homelab dans un tenant MiniCloud via le
+Ce dossier est le projet **spécifique au homelab** à déployer dans MiniCloud.
+Il est séparé du produit (`cloud/`) et sert d'exemple officiel d'utilisation du
 provider OpenTofu `minicloud/minicloud`.
 
-## Utilisation
+## Ce que déploie ce projet
+
+- MiniCloud Identity : groupes `admins`/`users`, rôle `homelab-reader`,
+  attributions RBAC, application OIDC `forgejo` avec rôle applicatif et mapping
+  groupe → rôle ;
+- données : SQL PostgreSQL, S3, KeyVault, zone DNS interne ;
+- applications/services : Git, Drive, Notify natif, EventBroker/MQTT, VPN, site
+  Web statique, Vaultwarden (Container App avec secret KeyVault) ;
+- secrets KeyVault déclarés par Terraform (sensibles dans le state) ;
+- aucun Authelia, LLDAP ou portail legacy : le cœur identité/portail est géré
+  par MiniCloud.
+
+## Prérequis
+
+1. Installer MiniCloud et le provider OpenTofu (Go pur) :
 
 ```bash
-cd cloud/blueprints/homelab
-tofu init   # avec le provider minicloud installé dans votre registry/miroir
-# Définir les variables d'environnement TF_VAR_minicloud_endpoint et TF_VAR_minicloud_token
-tofu plan -var tenant=acme
-tofu apply -var tenant=acme
+minicloud system install --github-repo philipota/arp-homelab --version latest \
+  --state-dir /var/lib/minicloud --listen 127.0.0.1:8443 \
+  --public-url https://cloud.example.test \
+  --dns-listen 0.0.0.0:53 \
+  --ingress-http 0.0.0.0:80 --ingress-https 0.0.0.0:443 \
+  --acme-email admin@example.test --public-ip 203.0.113.10
+minicloud system status
+minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
+export TF_CLI_CONFIG_FILE=~/.config/opentofu/minicloud.tfrc
 ```
 
-Le token doit avoir le rôle `owner` sur le tenant (ou les permissions
-`projects/manage`, `resources/write`, `rbac/manage`).
+2. Créer un tenant et un service principal `owner` (ou utiliser un token
+   existant), puis définir les variables `TF_VAR_minicloud_token`,
+   `TF_VAR_vaultwarden_admin_token` et éventuellement `TF_VAR_domain`.
 
-## Périmètre
+## Déployer
 
-- **identity** : Authelia, LLDAP en Container Apps.
-- **data** : MiniCloud SQL PostgreSQL, MiniCloud S3, KeyVault, DNS interne.
-- **apps** : Forgejo (Git), Sync-in (Drive), Gotify (Notify), ActiveMQ Artemis
-  (MQTT/EventBroker), wg-easy (VPN), Nginx statique, Vaultwarden et portail.
-- **RBAC** : groupes `admins`/`users`, rôle personnalisé `homelab-reader`.
+```bash
+cd homelab
+cp terraform.tfvars.example terraform.tfvars   # renseigner les secrets localement, ne pas commiter
+tofu init
+tofu fmt -check
+tofu validate
+tofu plan
+tofu apply
+```
 
-## Limites actuelles du prototype
+Vérifier ensuite le portail MiniCloud et les hotnames publics (DNS/ingress
+gérés par `cloudd` à partir des `spec.host` et de `--public-ip`).
 
-- Les images réelles nécessitent encore l'injection des fichiers de
-  configuration (Authelia, Artemis, Vaultwarden, Sync-in/PostgreSQL/OIDC) et
-  des secrets via KeyVault/volumes : le provider `minicloud_resource` générique
-  porte le modèle, l'exécution complète de certaines images demande les
-  prochaines briques de configuration montée.
-- Les pattes publiques/privées, TLS obligatoire public, pools partagés et
-  noms de hostnames seront activés par la couche ingress/exposure à venir.
-- Les volumes/données existants du homelab sont à migrer via sauvegardes
-  (`cloudctl backup` / dumps PostgreSQL / Sync-in / buckets S3).
+## Mettre à jour / supprimer
+
+```bash
+tofu plan
+tofu apply
+tofu destroy
+```
+
+Le guide complet (installation, update/rollback MiniCloud, exploitation,
+sécurité, limites) est dans [`../docs/minicloud/homelab.md`](../docs/minicloud/homelab.md).

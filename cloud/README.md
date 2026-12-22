@@ -185,8 +185,9 @@ minicloud identity role-assignment create --principal <managedIdentityPrincipalI
   directes). La suppression d'un utilisateur fédéré enregistre un blocage
   `directory_blocks` qui refuse son prochain login OIDC jusqu'à recréation
   avec le même email ; aucun client LDAP/LLDAP n'est utilisé.
-- **Blueprint homelab** : `cloud/blueprints/homelab/` (HCL OpenTofu complet
-  de référence pour déployer le homelab dans un tenant MiniCloud).
+- **Exemple homelab séparé** : `homelab/` à la racine du dépôt (projet OpenTofu
+  spécifique au homelab, servant d'exemple officiel ; voir
+  `docs/minicloud/homelab.md`).
 - **Captures portail** : `docs/screenshots/minicloud-*.png`.
 - **Export Terraform/OpenTofu** : `GET /api/v1/tenants/{tenant}/terraform`,
   `.../projects/{project}/terraform`, `.../resourceGroups/{group}/terraform` et
