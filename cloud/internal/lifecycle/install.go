@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/philipota/arp-homelab/cloud/internal/bootstrap"
+	"github.com/philipota/arp-homelab/cloud/internal/database"
 )
 
 type InstallOptions struct {
@@ -37,6 +38,9 @@ type InstallOptions struct {
 	Update             bool
 	RestoreState       bool
 	Yes                bool
+	DatabaseMode       string
+	DatabaseDSN        string
+	DatabaseDSNFile    string
 }
 
 type Manager struct {
@@ -180,6 +184,10 @@ func (opts InstallOptions) configFrom(existing *InstallConfig) InstallConfig {
 	cfg.TLSCertFile = firstNonEmpty(opts.TLSCertFile, cfg.TLSCertFile)
 	cfg.TLSKeyFile = firstNonEmpty(opts.TLSKeyFile, cfg.TLSKeyFile)
 	cfg.PublicIP = firstNonEmpty(opts.PublicIP, cfg.PublicIP)
+	cfg.DatabaseMode = firstNonEmpty(opts.DatabaseMode, cfg.DatabaseMode, database.ModeSQLite)
+	if strings.TrimSpace(cfg.DatabaseMode) != database.ModeSQLite && strings.TrimSpace(cfg.DatabaseDSNFile) == "" {
+		cfg.DatabaseDSNFile = database.DSNPath(cfg.StateDir)
+	}
 	if opts.NoSystemd {
 		cfg.NoSystemd = true
 	}
@@ -200,11 +208,59 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-func (m *Manager) bootstrapState(ctx context.Context, cfg InstallConfig) (bootstrap.Result, error) {
+func (m *Manager) managedRuntimeOptions(cfg InstallConfig) database.RuntimeOptions {
+	return database.RuntimeOptions{
+		StateDir: cfg.StateDir, SystemdDir: cfg.SystemdDir, Runner: m.runner(),
+	}
+}
+
+func (m *Manager) prepareDatabase(ctx context.Context, cfg InstallConfig, opts InstallOptions) (string, error) {
+	parsed, err := database.Parse(cfg.DatabaseMode)
+	if err != nil {
+		return "", err
+	}
+	if parsed.Info.Driver == "sqlite" {
+		return "", nil
+	}
+	if parsed.Info.Managed {
+		if cfg.NoSystemd {
+			return "", fmt.Errorf("le mode %s nécessite systemd pour gérer la base locale", parsed.Requested)
+		}
+		return database.EnsureManaged(ctx, m.managedRuntimeOptions(cfg), parsed.Requested)
+	}
+	dsn := strings.TrimSpace(opts.DatabaseDSN)
+	if dsn == "" && strings.TrimSpace(opts.DatabaseDSNFile) != "" {
+		raw, err := os.ReadFile(opts.DatabaseDSNFile)
+		if err != nil {
+			return "", err
+		}
+		dsn = strings.TrimSpace(string(raw))
+	}
+	if dsn == "" {
+		if env := strings.TrimSpace(os.Getenv("MINICLOUD_DATABASE_URL")); env != "" {
+			dsn = env
+		}
+	}
+	if dsn == "" && cfg.DatabaseDSNFile != "" {
+		if raw, err := os.ReadFile(cfg.DatabaseDSNFile); err == nil {
+			dsn = strings.TrimSpace(string(raw))
+		}
+	}
+	if dsn == "" {
+		return "", fmt.Errorf("le mode %s nécessite un DSN (--database-dsn, --database-dsn-file ou MINICLOUD_DATABASE_URL)", parsed.Requested)
+	}
+	if err := database.WriteDSN(database.DSNPath(cfg.StateDir), dsn); err != nil {
+		return "", err
+	}
+	return dsn, nil
+}
+
+func (m *Manager) bootstrapState(ctx context.Context, cfg InstallConfig, dsnOverride string) (bootstrap.Result, error) {
 	return bootstrap.Bootstrap(ctx, bootstrap.Options{
 		StateDir: cfg.StateDir, ListenAddr: cfg.Listen, PublicURL: cfg.PublicURL, AdminEmail: cfg.AdminEmail, Systemd: false,
 		DNSListen: cfg.DNSListen, IngressHTTPListen: cfg.IngressHTTPListen, IngressHTTPSListen: cfg.IngressHTTPSListen,
 		ACMEEmail: cfg.ACMEEmail, TLSCertFile: cfg.TLSCertFile, TLSKeyFile: cfg.TLSKeyFile, PublicIP: cfg.PublicIP,
+		DatabaseMode: cfg.DatabaseMode, DatabaseDSN: dsnOverride,
 	})
 }
 
@@ -237,7 +293,17 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 	if cfg, err := LoadInstallConfig(prefix); err == nil {
 		existing = &cfg
 	}
+	if existing != nil && strings.TrimSpace(opts.DatabaseMode) != "" {
+		oldParsed, _ := database.Parse(existing.DatabaseMode)
+		newParsed, err := database.Parse(opts.DatabaseMode)
+		if err == nil && oldParsed.Requested != newParsed.Requested {
+			return Status{}, fmt.Errorf("changement de mode de base non supporté: %s -> %s", oldParsed.Requested, newParsed.Requested)
+		}
+	}
 	cfg := opts.configFrom(existing)
+	if _, err := database.Parse(cfg.DatabaseMode); err != nil {
+		return Status{}, err
+	}
 	prefix = cfg.Prefix
 	fetched, err := ResolveArchive(ctx, m.httpClient(), opts.Archive, opts.SHA256, opts.GitHubRepo, opts.Version)
 	if err != nil {
@@ -262,7 +328,7 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 	oldPrevious, _ := currentVersionLink(prefix, "previous")
 	_, stateDirStatErr := os.Stat(cfg.StateDir)
 	stateDirExisted := stateDirStatErr == nil
-	stateExisted := fileExists(filepath.Join(cfg.StateDir, "state.db"))
+	stateExisted := fileExists(filepath.Join(cfg.StateDir, "state.db")) || fileExists(filepath.Join(cfg.StateDir, "bootstrap.json"))
 	keyExisted := fileExists(filepath.Join(cfg.StateDir, "secrets.key"))
 	tokenExisted := fileExists(filepath.Join(cfg.StateDir, "setup.token"))
 	installRaw, installErr := os.ReadFile(filepath.Join(prefix, "install.json"))
@@ -288,6 +354,9 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 			_ = os.WriteFile(filepath.Join(prefix, "install.json"), installRaw, 0o600)
 		} else {
 			_ = os.Remove(filepath.Join(prefix, "install.json"))
+		}
+		if existing == nil && database.ManagedUnitForMode(cfg.DatabaseMode) != "" {
+			_ = database.RemoveManaged(ctx, m.managedRuntimeOptions(cfg), cfg.DatabaseMode)
 		}
 		if !stateDirExisted {
 			_ = os.RemoveAll(cfg.StateDir)
@@ -331,8 +400,16 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 		rollback()
 		return Status{}, err
 	}
-	bootRes, err := m.bootstrapState(ctx, cfg)
+	dsnOverride, err := m.prepareDatabase(ctx, cfg, opts)
 	if err != nil {
+		rollback()
+		return Status{}, err
+	}
+	bootRes, err := m.bootstrapState(ctx, cfg, dsnOverride)
+	if err != nil {
+		if database.ManagedUnitForMode(cfg.DatabaseMode) != "" && existing == nil {
+			_ = database.RemoveManaged(ctx, m.managedRuntimeOptions(cfg), cfg.DatabaseMode)
+		}
 		rollback()
 		return Status{}, err
 	}
@@ -341,7 +418,7 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 		return Status{}, err
 	}
 	if !cfg.NoSystemd {
-		if _, err := WriteSystemdUnit(cfg.SystemdDir, prefix, cfg.StateDir); err != nil {
+		if _, err := WriteSystemdUnitWithDatabase(cfg.SystemdDir, prefix, cfg.StateDir, cfg.DatabaseMode); err != nil {
 			rollback()
 			return Status{}, err
 		}

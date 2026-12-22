@@ -17,10 +17,10 @@ func (OAuthAppRoleMapping) Annotations() []schema.Annotation {
 
 func (OAuthAppRoleMapping) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("tenant_uid"),
-		field.String("client_id"),
-		field.String("group_name"),
-		field.String("role"),
+		field.String("tenant_uid").MaxLen(64),
+		field.String("client_id").MaxLen(64),
+		field.String("group_name").MaxLen(128),
+		field.String("role").MaxLen(128),
 		field.Time("created_at"),
 	}
 }

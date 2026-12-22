@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -16,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/philipota/arp-homelab/cloud/internal/store"
 )
 
 type IdentityProvider struct {
@@ -23,6 +26,7 @@ type IdentityProvider struct {
 	kid   string
 	mu    sync.Mutex
 	codes map[string]authorizationCode
+	st    *store.Store
 }
 
 type authorizationCode struct {
@@ -40,19 +44,7 @@ type authorizationCode struct {
 
 func LoadOrCreateSigningKey(path string) (*rsa.PrivateKey, error) {
 	if raw, err := os.ReadFile(path); err == nil {
-		block, _ := pem.Decode(raw)
-		if block == nil {
-			return nil, errors.New("clé de signature invalide")
-		}
-		if key, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
-			return key, nil
-		}
-		if keyAny, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
-			if key, ok := keyAny.(*rsa.PrivateKey); ok {
-				return key, nil
-			}
-		}
-		return nil, errors.New("clé de signature RSA invalide")
+		return ParseSigningKeyPEM(raw)
 	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
@@ -63,7 +55,7 @@ func LoadOrCreateSigningKey(path string) (*rsa.PrivateKey, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	raw := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	raw := EncodeSigningKeyPEM(key)
 	if err := os.WriteFile(path, raw, 0o600); err != nil {
 		return nil, err
 	}
@@ -79,6 +71,36 @@ func NewIdentityProvider(key *rsa.PrivateKey) *IdentityProvider {
 	return &IdentityProvider{key: key, kid: keyIDFor(&key.PublicKey), codes: map[string]authorizationCode{}}
 }
 
+// NewIdentityProviderWithStore persiste les codes d'autorisation dans la base
+// pour permettre leur consommation par n'importe quelle instance cloudd.
+func NewIdentityProviderWithStore(key *rsa.PrivateKey, st *store.Store) *IdentityProvider {
+	p := NewIdentityProvider(key)
+	p.st = st
+	return p
+}
+
+// ParseSigningKeyPEM décode une clé privée RSA PEM (PKCS#1 ou PKCS#8).
+func ParseSigningKeyPEM(raw []byte) (*rsa.PrivateKey, error) {
+	block, _ := pem.Decode(raw)
+	if block == nil {
+		return nil, errors.New("clé de signature invalide")
+	}
+	if key, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
+		return key, nil
+	}
+	if keyAny, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
+		if key, ok := keyAny.(*rsa.PrivateKey); ok {
+			return key, nil
+		}
+	}
+	return nil, errors.New("clé de signature RSA invalide")
+}
+
+// EncodeSigningKeyPEM encode une clé privée RSA au format PEM PKCS#1.
+func EncodeSigningKeyPEM(key *rsa.PrivateKey) []byte {
+	return pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+}
+
 func NewRandomToken(n int) (string, error) { return randomB64(n) }
 func PKCEChallenge(verifier string) string { return pkce(verifier) }
 
@@ -91,29 +113,55 @@ func (p *IdentityProvider) IssueCode(tenantUID, tenantName, clientID, redirectUR
 		ttl = 5 * time.Minute
 	}
 	now := time.Now().UTC()
+	item := authorizationCode{
+		TenantUID: tenantUID, TenantName: tenantName, ClientID: clientID, RedirectURI: redirectURI,
+		CodeChallenge: codeChallenge, Principal: principal, Nonce: nonce, Scope: scope,
+		Confidential: confidential, Expires: now.Add(ttl),
+	}
+	if p.st != nil {
+		payload, err := json.Marshal(item)
+		if err != nil {
+			return "", err
+		}
+		if err := p.st.PutAuthFlow(context.Background(), "idp-code", raw, payload, item.Expires); err != nil {
+			return "", err
+		}
+		return raw, nil
+	}
 	p.mu.Lock()
 	for k, c := range p.codes {
 		if now.After(c.Expires) {
 			delete(p.codes, k)
 		}
 	}
-	p.codes[raw] = authorizationCode{
-		TenantUID: tenantUID, TenantName: tenantName, ClientID: clientID, RedirectURI: redirectURI,
-		CodeChallenge: codeChallenge, Principal: principal, Nonce: nonce, Scope: scope,
-		Confidential: confidential, Expires: now.Add(ttl),
-	}
+	p.codes[raw] = item
 	p.mu.Unlock()
 	return raw, nil
 }
 
 func (p *IdentityProvider) ConsumeCode(code, tenantUID, clientID, redirectURI, verifier string) (authorizationCode, error) {
-	p.mu.Lock()
-	item, ok := p.codes[code]
-	if ok {
-		delete(p.codes, code)
+	var item authorizationCode
+	if p.st != nil {
+		flow, err := p.st.ConsumeAuthFlow(context.Background(), "idp-code", code)
+		if err != nil {
+			return authorizationCode{}, errors.New("code d'autorisation invalide ou expiré")
+		}
+		if err := json.Unmarshal(flow.Payload, &item); err != nil {
+			return authorizationCode{}, errors.New("code d'autorisation invalide ou expiré")
+		}
+	} else {
+		p.mu.Lock()
+		var ok bool
+		item, ok = p.codes[code]
+		if ok {
+			delete(p.codes, code)
+		}
+		p.mu.Unlock()
+		if !ok {
+			return authorizationCode{}, errors.New("code d'autorisation invalide ou expiré")
+		}
 	}
-	p.mu.Unlock()
-	if !ok || time.Now().UTC().After(item.Expires) {
+	if time.Now().UTC().After(item.Expires) {
 		return authorizationCode{}, errors.New("code d'autorisation invalide ou expiré")
 	}
 	if item.TenantUID != tenantUID || item.ClientID != clientID || item.RedirectURI != redirectURI {

@@ -162,17 +162,42 @@ func (_c *TokenCreate) check() error {
 	if _, ok := _c.mutation.UID(); !ok {
 		return &ValidationError{Name: "uid", err: errors.New(`ent: missing required field "Token.uid"`)}
 	}
+	if v, ok := _c.mutation.UID(); ok {
+		if err := token.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "Token.uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.PrincipalUID(); !ok {
 		return &ValidationError{Name: "principal_uid", err: errors.New(`ent: missing required field "Token.principal_uid"`)}
+	}
+	if v, ok := _c.mutation.PrincipalUID(); ok {
+		if err := token.PrincipalUIDValidator(v); err != nil {
+			return &ValidationError{Name: "principal_uid", err: fmt.Errorf(`ent: validator failed for field "Token.principal_uid": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.TokenHash(); !ok {
 		return &ValidationError{Name: "token_hash", err: errors.New(`ent: missing required field "Token.token_hash"`)}
 	}
+	if v, ok := _c.mutation.TokenHash(); ok {
+		if err := token.TokenHashValidator(v); err != nil {
+			return &ValidationError{Name: "token_hash", err: fmt.Errorf(`ent: validator failed for field "Token.token_hash": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.Name(); !ok {
 		return &ValidationError{Name: "name", err: errors.New(`ent: missing required field "Token.name"`)}
 	}
+	if v, ok := _c.mutation.Name(); ok {
+		if err := token.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "Token.name": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.ClientID(); !ok {
 		return &ValidationError{Name: "client_id", err: errors.New(`ent: missing required field "Token.client_id"`)}
+	}
+	if v, ok := _c.mutation.ClientID(); ok {
+		if err := token.ClientIDValidator(v); err != nil {
+			return &ValidationError{Name: "client_id", err: fmt.Errorf(`ent: validator failed for field "Token.client_id": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.ExpiresAt(); !ok {
 		return &ValidationError{Name: "expires_at", err: errors.New(`ent: missing required field "Token.expires_at"`)}

@@ -106,12 +106,44 @@ func ValidColumn(column string) bool {
 }
 
 var (
+	// UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	UIDValidator func(string) error
+	// ResourceIDValidator is a validator for the "resource_id" field. It is called by the builders before save.
+	ResourceIDValidator func(string) error
+	// NameValidator is a validator for the "name" field. It is called by the builders before save.
+	NameValidator func(string) error
+	// ProviderValidator is a validator for the "provider" field. It is called by the builders before save.
+	ProviderValidator func(string) error
+	// TypeValidator is a validator for the "type" field. It is called by the builders before save.
+	TypeValidator func(string) error
+	// APIVersionValidator is a validator for the "api_version" field. It is called by the builders before save.
+	APIVersionValidator func(string) error
+	// TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	TenantUIDValidator func(string) error
+	// ProjectUIDValidator is a validator for the "project_uid" field. It is called by the builders before save.
+	ProjectUIDValidator func(string) error
+	// GroupUIDValidator is a validator for the "group_uid" field. It is called by the builders before save.
+	GroupUIDValidator func(string) error
+	// TenantNameValidator is a validator for the "tenant_name" field. It is called by the builders before save.
+	TenantNameValidator func(string) error
+	// ProjectNameValidator is a validator for the "project_name" field. It is called by the builders before save.
+	ProjectNameValidator func(string) error
+	// GroupNameValidator is a validator for the "group_name" field. It is called by the builders before save.
+	GroupNameValidator func(string) error
+	// LocationValidator is a validator for the "location" field. It is called by the builders before save.
+	LocationValidator func(string) error
+	// PlanValidator is a validator for the "plan" field. It is called by the builders before save.
+	PlanValidator func(string) error
 	// DefaultGeneration holds the default value on creation for the "generation" field.
 	DefaultGeneration int64
 	// DefaultEtag holds the default value on creation for the "etag" field.
 	DefaultEtag string
+	// EtagValidator is a validator for the "etag" field. It is called by the builders before save.
+	EtagValidator func(string) error
 	// DefaultSubscriptionUID holds the default value on creation for the "subscription_uid" field.
 	DefaultSubscriptionUID string
+	// SubscriptionUIDValidator is a validator for the "subscription_uid" field. It is called by the builders before save.
+	SubscriptionUIDValidator func(string) error
 	// DefaultSubscriptionName holds the default value on creation for the "subscription_name" field.
 	DefaultSubscriptionName string
 )

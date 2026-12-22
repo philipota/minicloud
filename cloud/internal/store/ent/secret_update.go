@@ -163,7 +163,35 @@ func (_u *SecretUpdate) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *SecretUpdate) check() error {
+	if v, ok := _u.mutation.UID(); ok {
+		if err := secret.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "Secret.uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := secret.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "Secret.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ScopeUID(); ok {
+		if err := secret.ScopeUIDValidator(v); err != nil {
+			return &ValidationError{Name: "scope_uid", err: fmt.Errorf(`ent: validator failed for field "Secret.scope_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Ref(); ok {
+		if err := secret.RefValidator(v); err != nil {
+			return &ValidationError{Name: "ref", err: fmt.Errorf(`ent: validator failed for field "Secret.ref": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *SecretUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(secret.Table, secret.Columns, sqlgraph.NewFieldSpec(secret.FieldID, field.TypeInt))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -367,7 +395,35 @@ func (_u *SecretUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *SecretUpdateOne) check() error {
+	if v, ok := _u.mutation.UID(); ok {
+		if err := secret.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "Secret.uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := secret.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "Secret.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ScopeUID(); ok {
+		if err := secret.ScopeUIDValidator(v); err != nil {
+			return &ValidationError{Name: "scope_uid", err: fmt.Errorf(`ent: validator failed for field "Secret.scope_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Ref(); ok {
+		if err := secret.RefValidator(v); err != nil {
+			return &ValidationError{Name: "ref", err: fmt.Errorf(`ent: validator failed for field "Secret.ref": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *SecretUpdateOne) sqlSave(ctx context.Context) (_node *Secret, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(secret.Table, secret.Columns, sqlgraph.NewFieldSpec(secret.FieldID, field.TypeInt))
 	id, ok := _u.mutation.ID()
 	if !ok {

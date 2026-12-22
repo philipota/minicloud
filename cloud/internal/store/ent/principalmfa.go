@@ -28,6 +28,8 @@ type PrincipalMFA struct {
 	RecoveryHashes []string `json:"recovery_hashes,omitempty"`
 	// LastUsedStep holds the value of the "last_used_step" field.
 	LastUsedStep int64 `json:"last_used_step,omitempty"`
+	// Revision holds the value of the "revision" field.
+	Revision int64 `json:"revision,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// UpdatedAt holds the value of the "updated_at" field.
@@ -44,7 +46,7 @@ func (*PrincipalMFA) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case principalmfa.FieldConfirmed:
 			values[i] = new(sql.NullBool)
-		case principalmfa.FieldID, principalmfa.FieldLastUsedStep:
+		case principalmfa.FieldID, principalmfa.FieldLastUsedStep, principalmfa.FieldRevision:
 			values[i] = new(sql.NullInt64)
 		case principalmfa.FieldPrincipalUID, principalmfa.FieldTotpRef:
 			values[i] = new(sql.NullString)
@@ -102,6 +104,12 @@ func (_m *PrincipalMFA) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field last_used_step", values[i])
 			} else if value.Valid {
 				_m.LastUsedStep = value.Int64
+			}
+		case principalmfa.FieldRevision:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field revision", values[i])
+			} else if value.Valid {
+				_m.Revision = value.Int64
 			}
 		case principalmfa.FieldCreatedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -165,6 +173,9 @@ func (_m *PrincipalMFA) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("last_used_step=")
 	builder.WriteString(fmt.Sprintf("%v", _m.LastUsedStep))
+	builder.WriteString(", ")
+	builder.WriteString("revision=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Revision))
 	builder.WriteString(", ")
 	builder.WriteString("created_at=")
 	builder.WriteString(_m.CreatedAt.Format(time.ANSIC))

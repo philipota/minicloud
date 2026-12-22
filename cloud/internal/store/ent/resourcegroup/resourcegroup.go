@@ -45,6 +45,15 @@ func ValidColumn(column string) bool {
 	return false
 }
 
+var (
+	// UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	UIDValidator func(string) error
+	// ProjectUIDValidator is a validator for the "project_uid" field. It is called by the builders before save.
+	ProjectUIDValidator func(string) error
+	// NameValidator is a validator for the "name" field. It is called by the builders before save.
+	NameValidator func(string) error
+)
+
 // OrderOption defines the ordering options for the ResourceGroup queries.
 type OrderOption func(*sql.Selector)
 

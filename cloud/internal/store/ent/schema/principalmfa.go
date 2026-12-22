@@ -16,11 +16,12 @@ func (PrincipalMFA) Annotations() []schema.Annotation {
 
 func (PrincipalMFA) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("principal_uid").Unique(),
-		field.String("totp_ref"),
+		field.String("principal_uid").MaxLen(64).Unique(),
+		field.String("totp_ref").MaxLen(255),
 		field.Bool("confirmed").Default(false),
 		field.JSON("recovery_hashes", []string{}).Optional(),
 		field.Int64("last_used_step").Default(0),
+		field.Int64("revision").Default(0),
 		field.Time("created_at"),
 		field.Time("updated_at"),
 	}

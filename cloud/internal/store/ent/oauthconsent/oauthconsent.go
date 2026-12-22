@@ -48,6 +48,15 @@ func ValidColumn(column string) bool {
 	return false
 }
 
+var (
+	// TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	TenantUIDValidator func(string) error
+	// PrincipalUIDValidator is a validator for the "principal_uid" field. It is called by the builders before save.
+	PrincipalUIDValidator func(string) error
+	// ClientIDValidator is a validator for the "client_id" field. It is called by the builders before save.
+	ClientIDValidator func(string) error
+)
+
 // OrderOption defines the ordering options for the OAuthConsent queries.
 type OrderOption func(*sql.Selector)
 

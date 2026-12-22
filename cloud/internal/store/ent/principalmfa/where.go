@@ -74,6 +74,11 @@ func LastUsedStep(v int64) predicate.PrincipalMFA {
 	return predicate.PrincipalMFA(sql.FieldEQ(FieldLastUsedStep, v))
 }
 
+// Revision applies equality check predicate on the "revision" field. It's identical to RevisionEQ.
+func Revision(v int64) predicate.PrincipalMFA {
+	return predicate.PrincipalMFA(sql.FieldEQ(FieldRevision, v))
+}
+
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
 func CreatedAt(v time.Time) predicate.PrincipalMFA {
 	return predicate.PrincipalMFA(sql.FieldEQ(FieldCreatedAt, v))
@@ -272,6 +277,46 @@ func LastUsedStepLT(v int64) predicate.PrincipalMFA {
 // LastUsedStepLTE applies the LTE predicate on the "last_used_step" field.
 func LastUsedStepLTE(v int64) predicate.PrincipalMFA {
 	return predicate.PrincipalMFA(sql.FieldLTE(FieldLastUsedStep, v))
+}
+
+// RevisionEQ applies the EQ predicate on the "revision" field.
+func RevisionEQ(v int64) predicate.PrincipalMFA {
+	return predicate.PrincipalMFA(sql.FieldEQ(FieldRevision, v))
+}
+
+// RevisionNEQ applies the NEQ predicate on the "revision" field.
+func RevisionNEQ(v int64) predicate.PrincipalMFA {
+	return predicate.PrincipalMFA(sql.FieldNEQ(FieldRevision, v))
+}
+
+// RevisionIn applies the In predicate on the "revision" field.
+func RevisionIn(vs ...int64) predicate.PrincipalMFA {
+	return predicate.PrincipalMFA(sql.FieldIn(FieldRevision, vs...))
+}
+
+// RevisionNotIn applies the NotIn predicate on the "revision" field.
+func RevisionNotIn(vs ...int64) predicate.PrincipalMFA {
+	return predicate.PrincipalMFA(sql.FieldNotIn(FieldRevision, vs...))
+}
+
+// RevisionGT applies the GT predicate on the "revision" field.
+func RevisionGT(v int64) predicate.PrincipalMFA {
+	return predicate.PrincipalMFA(sql.FieldGT(FieldRevision, v))
+}
+
+// RevisionGTE applies the GTE predicate on the "revision" field.
+func RevisionGTE(v int64) predicate.PrincipalMFA {
+	return predicate.PrincipalMFA(sql.FieldGTE(FieldRevision, v))
+}
+
+// RevisionLT applies the LT predicate on the "revision" field.
+func RevisionLT(v int64) predicate.PrincipalMFA {
+	return predicate.PrincipalMFA(sql.FieldLT(FieldRevision, v))
+}
+
+// RevisionLTE applies the LTE predicate on the "revision" field.
+func RevisionLTE(v int64) predicate.PrincipalMFA {
+	return predicate.PrincipalMFA(sql.FieldLTE(FieldRevision, v))
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.

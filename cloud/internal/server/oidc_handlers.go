@@ -57,7 +57,7 @@ func (s *Server) oidcFromSettings(r *http.Request) (*auth.OIDCManager, error) {
 	if s.oidcMgr != nil && s.oidcKey == key {
 		return s.oidcMgr, nil
 	}
-	mgr, err := auth.NewOIDCManager(ctx, issuer, clientID, clientSecret, s.redirectURI(r), s.cfg.CAFile)
+	mgr, err := auth.NewOIDCManagerWithStore(ctx, issuer, clientID, clientSecret, s.redirectURI(r), s.cfg.CAFile, s.deps.Store)
 	if err != nil {
 		return nil, err
 	}

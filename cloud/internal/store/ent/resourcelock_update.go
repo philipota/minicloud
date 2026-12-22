@@ -158,7 +158,45 @@ func (_u *ResourceLockUpdate) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *ResourceLockUpdate) check() error {
+	if v, ok := _u.mutation.UID(); ok {
+		if err := resourcelock.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "ResourceLock.uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ScopeType(); ok {
+		if err := resourcelock.ScopeTypeValidator(v); err != nil {
+			return &ValidationError{Name: "scope_type", err: fmt.Errorf(`ent: validator failed for field "ResourceLock.scope_type": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ScopeUID(); ok {
+		if err := resourcelock.ScopeUIDValidator(v); err != nil {
+			return &ValidationError{Name: "scope_uid", err: fmt.Errorf(`ent: validator failed for field "ResourceLock.scope_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Name(); ok {
+		if err := resourcelock.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "ResourceLock.name": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Kind(); ok {
+		if err := resourcelock.KindValidator(v); err != nil {
+			return &ValidationError{Name: "kind", err: fmt.Errorf(`ent: validator failed for field "ResourceLock.kind": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.CreatedBy(); ok {
+		if err := resourcelock.CreatedByValidator(v); err != nil {
+			return &ValidationError{Name: "created_by", err: fmt.Errorf(`ent: validator failed for field "ResourceLock.created_by": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *ResourceLockUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(resourcelock.Table, resourcelock.Columns, sqlgraph.NewFieldSpec(resourcelock.FieldID, field.TypeInt))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -351,7 +389,45 @@ func (_u *ResourceLockUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *ResourceLockUpdateOne) check() error {
+	if v, ok := _u.mutation.UID(); ok {
+		if err := resourcelock.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "ResourceLock.uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ScopeType(); ok {
+		if err := resourcelock.ScopeTypeValidator(v); err != nil {
+			return &ValidationError{Name: "scope_type", err: fmt.Errorf(`ent: validator failed for field "ResourceLock.scope_type": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ScopeUID(); ok {
+		if err := resourcelock.ScopeUIDValidator(v); err != nil {
+			return &ValidationError{Name: "scope_uid", err: fmt.Errorf(`ent: validator failed for field "ResourceLock.scope_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Name(); ok {
+		if err := resourcelock.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "ResourceLock.name": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Kind(); ok {
+		if err := resourcelock.KindValidator(v); err != nil {
+			return &ValidationError{Name: "kind", err: fmt.Errorf(`ent: validator failed for field "ResourceLock.kind": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.CreatedBy(); ok {
+		if err := resourcelock.CreatedByValidator(v); err != nil {
+			return &ValidationError{Name: "created_by", err: fmt.Errorf(`ent: validator failed for field "ResourceLock.created_by": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *ResourceLockUpdateOne) sqlSave(ctx context.Context) (_node *ResourceLock, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(resourcelock.Table, resourcelock.Columns, sqlgraph.NewFieldSpec(resourcelock.FieldID, field.TypeInt))
 	id, ok := _u.mutation.ID()
 	if !ok {

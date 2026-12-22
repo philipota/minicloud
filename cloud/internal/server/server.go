@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/rsa"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -49,6 +50,7 @@ type Deps struct {
 	Ops        *operations.Manager
 	Resources  *resources.Service
 	SetupToken string
+	SigningKey *rsa.PrivateKey
 }
 type Server struct {
 	cfg           Config
@@ -74,17 +76,27 @@ const principalKey ctxKey = "principal"
 const webSessionKey ctxKey = "webSession"
 
 func New(cfg Config, deps Deps) (*Server, error) {
-	keyPath := "identity_signing_key.pem"
-	if strings.TrimSpace(cfg.StateDir) != "" {
-		keyPath = filepath.Join(cfg.StateDir, keyPath)
+	signingKey := deps.SigningKey
+	if signingKey == nil {
+		keyPath := "identity_signing_key.pem"
+		if strings.TrimSpace(cfg.StateDir) != "" {
+			keyPath = filepath.Join(cfg.StateDir, keyPath)
+		}
+		var err error
+		signingKey, err = auth.LoadOrCreateSigningKey(keyPath)
+		if err != nil {
+			return nil, err
+		}
 	}
-	signingKey, err := auth.LoadOrCreateSigningKey(keyPath)
-	if err != nil {
-		return nil, err
+	webSessions := auth.NewSessionStore(12 * time.Hour)
+	idp := auth.NewIdentityProvider(signingKey)
+	if deps.Store != nil {
+		webSessions = auth.NewSessionStoreWithStore(deps.Store, 12*time.Hour)
+		idp = auth.NewIdentityProviderWithStore(signingKey, deps.Store)
 	}
 	s := &Server{
-		cfg: cfg, deps: deps, mux: http.NewServeMux(), webSessions: auth.NewSessionStore(12 * time.Hour),
-		idp: auth.NewIdentityProvider(signingKey), builtinFlows: map[string]builtinFlow{}, mfaFlows: map[string]mfaFlow{}, loginAttempts: map[string]loginAttempt{}, portalCSP: buildPortalCSP(),
+		cfg: cfg, deps: deps, mux: http.NewServeMux(), webSessions: webSessions,
+		idp: idp, builtinFlows: map[string]builtinFlow{}, mfaFlows: map[string]mfaFlow{}, loginAttempts: map[string]loginAttempt{}, portalCSP: buildPortalCSP(),
 	}
 	s.routes()
 	return s, nil

@@ -61,10 +61,18 @@ func ValidColumn(column string) bool {
 }
 
 var (
+	// TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	TenantUIDValidator func(string) error
+	// ClientIDValidator is a validator for the "client_id" field. It is called by the builders before save.
+	ClientIDValidator func(string) error
+	// NameValidator is a validator for the "name" field. It is called by the builders before save.
+	NameValidator func(string) error
 	// DefaultPublic holds the default value on creation for the "public" field.
 	DefaultPublic bool
 	// DefaultSecretHash holds the default value on creation for the "secret_hash" field.
 	DefaultSecretHash string
+	// SecretHashValidator is a validator for the "secret_hash" field. It is called by the builders before save.
+	SecretHashValidator func(string) error
 	// DefaultTrusted holds the default value on creation for the "trusted" field.
 	DefaultTrusted bool
 )

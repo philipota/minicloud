@@ -51,6 +51,15 @@ func ValidColumn(column string) bool {
 	return false
 }
 
+var (
+	// TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	TenantUIDValidator func(string) error
+	// KeyUIDValidator is a validator for the "key_uid" field. It is called by the builders before save.
+	KeyUIDValidator func(string) error
+	// KeyFingerprintValidator is a validator for the "key_fingerprint" field. It is called by the builders before save.
+	KeyFingerprintValidator func(string) error
+)
+
 // OrderOption defines the ordering options for the TransitKeyVersion queries.
 type OrderOption func(*sql.Selector)
 

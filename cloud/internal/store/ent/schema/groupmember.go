@@ -17,8 +17,8 @@ func (GroupMember) Annotations() []schema.Annotation {
 
 func (GroupMember) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("group_uid"),
-		field.String("principal_uid"),
+		field.String("group_uid").MaxLen(64),
+		field.String("principal_uid").MaxLen(64),
 		field.Time("created_at"),
 	}
 }

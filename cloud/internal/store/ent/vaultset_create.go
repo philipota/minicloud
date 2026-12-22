@@ -200,17 +200,37 @@ func (_c *VaultSetCreate) check() error {
 	if _, ok := _c.mutation.UID(); !ok {
 		return &ValidationError{Name: "uid", err: errors.New(`ent: missing required field "VaultSet.uid"`)}
 	}
+	if v, ok := _c.mutation.UID(); ok {
+		if err := vaultset.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "VaultSet.uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.TenantUID(); !ok {
 		return &ValidationError{Name: "tenant_uid", err: errors.New(`ent: missing required field "VaultSet.tenant_uid"`)}
 	}
+	if v, ok := _c.mutation.TenantUID(); ok {
+		if err := vaultset.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "VaultSet.tenant_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.Name(); !ok {
 		return &ValidationError{Name: "name", err: errors.New(`ent: missing required field "VaultSet.name"`)}
+	}
+	if v, ok := _c.mutation.Name(); ok {
+		if err := vaultset.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "VaultSet.name": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.KeyVersion(); !ok {
 		return &ValidationError{Name: "key_version", err: errors.New(`ent: missing required field "VaultSet.key_version"`)}
 	}
 	if _, ok := _c.mutation.KeyFingerprint(); !ok {
 		return &ValidationError{Name: "key_fingerprint", err: errors.New(`ent: missing required field "VaultSet.key_fingerprint"`)}
+	}
+	if v, ok := _c.mutation.KeyFingerprint(); ok {
+		if err := vaultset.KeyFingerprintValidator(v); err != nil {
+			return &ValidationError{Name: "key_fingerprint", err: fmt.Errorf(`ent: validator failed for field "VaultSet.key_fingerprint": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.Version(); !ok {
 		return &ValidationError{Name: "version", err: errors.New(`ent: missing required field "VaultSet.version"`)}
@@ -227,8 +247,18 @@ func (_c *VaultSetCreate) check() error {
 	if _, ok := _c.mutation.CreatedBy(); !ok {
 		return &ValidationError{Name: "created_by", err: errors.New(`ent: missing required field "VaultSet.created_by"`)}
 	}
+	if v, ok := _c.mutation.CreatedBy(); ok {
+		if err := vaultset.CreatedByValidator(v); err != nil {
+			return &ValidationError{Name: "created_by", err: fmt.Errorf(`ent: validator failed for field "VaultSet.created_by": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.UpdatedBy(); !ok {
 		return &ValidationError{Name: "updated_by", err: errors.New(`ent: missing required field "VaultSet.updated_by"`)}
+	}
+	if v, ok := _c.mutation.UpdatedBy(); ok {
+		if err := vaultset.UpdatedByValidator(v); err != nil {
+			return &ValidationError{Name: "updated_by", err: fmt.Errorf(`ent: validator failed for field "VaultSet.updated_by": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "VaultSet.created_at"`)}

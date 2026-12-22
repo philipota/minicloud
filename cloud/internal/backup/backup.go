@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"filippo.io/age"
+	"github.com/philipota/arp-homelab/cloud/internal/database"
 	"github.com/philipota/arp-homelab/cloud/internal/store"
 )
 
@@ -61,27 +62,49 @@ type stateSource struct {
 }
 
 func collectStateSources(ctx context.Context, stateDir string) ([]stateSource, func(), error) {
-	if _, err := os.Stat(filepath.Join(stateDir, "state.db")); err != nil {
-		return nil, nil, fmt.Errorf("state.db introuvable: %w", err)
+	parsed, _, parseErr := database.StateConfig(stateDir)
+	if parseErr != nil {
+		return nil, nil, parseErr
 	}
 	tmpDir, err := os.MkdirTemp("", "minicloud-backup-*")
 	if err != nil {
 		return nil, nil, err
 	}
 	cleanup := func() { _ = os.RemoveAll(tmpDir) }
-	snapshot := filepath.Join(tmpDir, "state.db")
-	st, err := store.Open("file:" + filepath.Join(stateDir, "state.db"))
-	if err != nil {
-		cleanup()
-		return nil, nil, err
-	}
-	if err := st.SnapshotTo(ctx, snapshot); err != nil {
+	sources := []stateSource{}
+	if parsed.Info.Driver == "sqlite" {
+		if _, err := os.Stat(filepath.Join(stateDir, "state.db")); err != nil {
+			cleanup()
+			return nil, nil, fmt.Errorf("state.db introuvable: %w", err)
+		}
+		snapshot := filepath.Join(tmpDir, "state.db")
+		st, err := store.Open("file:" + filepath.Join(stateDir, "state.db"))
+		if err != nil {
+			cleanup()
+			return nil, nil, err
+		}
+		if err := st.SnapshotTo(ctx, snapshot); err != nil {
+			_ = st.Close()
+			cleanup()
+			return nil, nil, err
+		}
 		_ = st.Close()
-		cleanup()
-		return nil, nil, err
+		sources = append(sources, stateSource{rel: "state.db", src: snapshot})
+	} else {
+		st, _, err := database.OpenStateStore(ctx, stateDir)
+		if err != nil {
+			cleanup()
+			return nil, nil, err
+		}
+		logical := filepath.Join(tmpDir, "state.logical.json")
+		exportErr := st.ExportLogicalFile(ctx, logical)
+		_ = st.Close()
+		if exportErr != nil {
+			cleanup()
+			return nil, nil, exportErr
+		}
+		sources = append(sources, stateSource{rel: "state.logical.json", src: logical})
 	}
-	_ = st.Close()
-	sources := []stateSource{{rel: "state.db", src: snapshot}}
 	err = filepath.Walk(stateDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -95,7 +118,7 @@ func collectStateSources(ctx context.Context, stateDir string) ([]stateSource, f
 		}
 		rel = filepath.ToSlash(rel)
 		if info.IsDir() {
-			if strings.HasPrefix(rel, "backups") {
+			if strings.HasPrefix(rel, "backups") || strings.HasPrefix(rel, "resources/control-plane-db-") {
 				return filepath.SkipDir
 			}
 			return nil
@@ -339,6 +362,9 @@ func Restore(ctx context.Context, archivePath, stateDir, passphraseFile, resourc
 		return err
 	}
 	for rel := range manifest.Files {
+		if rel == "state.logical.json" {
+			continue
+		}
 		if resourceUID != "" {
 			prefix := "resources/" + resourceUID + "/"
 			if !strings.HasPrefix(rel, prefix) {
@@ -357,6 +383,19 @@ func Restore(ctx context.Context, archivePath, stateDir, passphraseFile, resourc
 		}
 		if err := copyFile(filepath.Join(tmp, filepath.FromSlash(rel)), filepath.Join(stateDir, filepath.FromSlash(rel)), mode); err != nil {
 			return err
+		}
+	}
+	if resourceUID == "" {
+		if _, ok := manifest.Files["state.logical.json"]; ok {
+			st, _, err := database.OpenStateStore(ctx, stateDir)
+			if err != nil {
+				return err
+			}
+			importErr := st.ImportLogicalFile(ctx, filepath.Join(tmp, "state.logical.json"))
+			_ = st.Close()
+			if importErr != nil {
+				return importErr
+			}
 		}
 	}
 	return nil

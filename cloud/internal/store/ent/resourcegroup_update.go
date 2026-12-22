@@ -130,7 +130,30 @@ func (_u *ResourceGroupUpdate) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *ResourceGroupUpdate) check() error {
+	if v, ok := _u.mutation.UID(); ok {
+		if err := resourcegroup.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "ResourceGroup.uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ProjectUID(); ok {
+		if err := resourcegroup.ProjectUIDValidator(v); err != nil {
+			return &ValidationError{Name: "project_uid", err: fmt.Errorf(`ent: validator failed for field "ResourceGroup.project_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Name(); ok {
+		if err := resourcegroup.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "ResourceGroup.name": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *ResourceGroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(resourcegroup.Table, resourcegroup.Columns, sqlgraph.NewFieldSpec(resourcegroup.FieldID, field.TypeInt))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -289,7 +312,30 @@ func (_u *ResourceGroupUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *ResourceGroupUpdateOne) check() error {
+	if v, ok := _u.mutation.UID(); ok {
+		if err := resourcegroup.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "ResourceGroup.uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ProjectUID(); ok {
+		if err := resourcegroup.ProjectUIDValidator(v); err != nil {
+			return &ValidationError{Name: "project_uid", err: fmt.Errorf(`ent: validator failed for field "ResourceGroup.project_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Name(); ok {
+		if err := resourcegroup.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "ResourceGroup.name": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *ResourceGroupUpdateOne) sqlSave(ctx context.Context) (_node *ResourceGroup, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(resourcegroup.Table, resourcegroup.Columns, sqlgraph.NewFieldSpec(resourcegroup.FieldID, field.TypeInt))
 	id, ok := _u.mutation.ID()
 	if !ok {

@@ -106,3 +106,45 @@ func TestEngineAutoProcessesOpsHealsDriftAndBacksUp(t *testing.T) {
 		t.Fatalf("next day backup=%d report=%+v", rt.backupCount, report)
 	}
 }
+
+func TestEngineOnlyLeaderProcessesWork(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	path := "file:" + filepath.Join(dir, "state.db")
+	stA, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stA.Close()
+	stB, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stB.Close()
+	if err := stA.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := stB.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	engA := New(Deps{Store: stA})
+	engB := New(Deps{Store: stB})
+	// Empty deps but lease acquisition happens before work; verify B is follower.
+	if _, err := engA.deps.Store.AcquireLease(ctx, engA.leaseName, engA.holder, time.Minute, now); err != nil {
+		t.Fatal(err)
+	}
+	if engA.leaseName != engB.leaseName || engA.holder == engB.holder {
+		t.Fatalf("engine identity invalid: %+v %+v", engA, engB)
+	}
+	// B cannot steal A's live lease.
+	ok, err := stB.AcquireLease(ctx, "minicloud-controller", engB.holder, time.Minute, now)
+	if err != nil || ok {
+		t.Fatalf("follower acquired lease ok=%v err=%v", ok, err)
+	}
+	// B takes over after expiry.
+	ok, err = stB.AcquireLease(ctx, "minicloud-controller", engB.holder, time.Minute, now.Add(2*time.Minute))
+	if err != nil || !ok {
+		t.Fatalf("follower takeover ok=%v err=%v", ok, err)
+	}
+}

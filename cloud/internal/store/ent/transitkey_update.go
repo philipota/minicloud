@@ -228,7 +228,40 @@ func (_u *TransitKeyUpdate) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *TransitKeyUpdate) check() error {
+	if v, ok := _u.mutation.UID(); ok {
+		if err := transitkey.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "TransitKey.uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := transitkey.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "TransitKey.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Name(); ok {
+		if err := transitkey.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "TransitKey.name": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.GetType(); ok {
+		if err := transitkey.TypeValidator(v); err != nil {
+			return &ValidationError{Name: "type", err: fmt.Errorf(`ent: validator failed for field "TransitKey.type": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.CreatedBy(); ok {
+		if err := transitkey.CreatedByValidator(v); err != nil {
+			return &ValidationError{Name: "created_by", err: fmt.Errorf(`ent: validator failed for field "TransitKey.created_by": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *TransitKeyUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(transitkey.Table, transitkey.Columns, sqlgraph.NewFieldSpec(transitkey.FieldID, field.TypeInt))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -509,7 +542,40 @@ func (_u *TransitKeyUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *TransitKeyUpdateOne) check() error {
+	if v, ok := _u.mutation.UID(); ok {
+		if err := transitkey.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "TransitKey.uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := transitkey.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "TransitKey.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Name(); ok {
+		if err := transitkey.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "TransitKey.name": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.GetType(); ok {
+		if err := transitkey.TypeValidator(v); err != nil {
+			return &ValidationError{Name: "type", err: fmt.Errorf(`ent: validator failed for field "TransitKey.type": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.CreatedBy(); ok {
+		if err := transitkey.CreatedByValidator(v); err != nil {
+			return &ValidationError{Name: "created_by", err: fmt.Errorf(`ent: validator failed for field "TransitKey.created_by": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *TransitKeyUpdateOne) sqlSave(ctx context.Context) (_node *TransitKey, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(transitkey.Table, transitkey.Columns, sqlgraph.NewFieldSpec(transitkey.FieldID, field.TypeInt))
 	id, ok := _u.mutation.ID()
 	if !ok {

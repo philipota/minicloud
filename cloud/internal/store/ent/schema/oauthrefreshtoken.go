@@ -16,10 +16,10 @@ func (OAuthRefreshToken) Annotations() []schema.Annotation {
 
 func (OAuthRefreshToken) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("token_hash").Unique(),
-		field.String("tenant_uid"),
-		field.String("principal_uid"),
-		field.String("client_id"),
+		field.String("token_hash").MaxLen(128).Unique(),
+		field.String("tenant_uid").MaxLen(64),
+		field.String("principal_uid").MaxLen(64),
+		field.String("client_id").MaxLen(64),
 		field.JSON("scopes", []string{}).Optional(),
 		field.Time("expires_at"),
 		field.Time("revoked_at").Optional().Nillable(),

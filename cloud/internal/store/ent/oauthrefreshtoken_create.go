@@ -113,14 +113,34 @@ func (_c *OAuthRefreshTokenCreate) check() error {
 	if _, ok := _c.mutation.TokenHash(); !ok {
 		return &ValidationError{Name: "token_hash", err: errors.New(`ent: missing required field "OAuthRefreshToken.token_hash"`)}
 	}
+	if v, ok := _c.mutation.TokenHash(); ok {
+		if err := oauthrefreshtoken.TokenHashValidator(v); err != nil {
+			return &ValidationError{Name: "token_hash", err: fmt.Errorf(`ent: validator failed for field "OAuthRefreshToken.token_hash": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.TenantUID(); !ok {
 		return &ValidationError{Name: "tenant_uid", err: errors.New(`ent: missing required field "OAuthRefreshToken.tenant_uid"`)}
+	}
+	if v, ok := _c.mutation.TenantUID(); ok {
+		if err := oauthrefreshtoken.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "OAuthRefreshToken.tenant_uid": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.PrincipalUID(); !ok {
 		return &ValidationError{Name: "principal_uid", err: errors.New(`ent: missing required field "OAuthRefreshToken.principal_uid"`)}
 	}
+	if v, ok := _c.mutation.PrincipalUID(); ok {
+		if err := oauthrefreshtoken.PrincipalUIDValidator(v); err != nil {
+			return &ValidationError{Name: "principal_uid", err: fmt.Errorf(`ent: validator failed for field "OAuthRefreshToken.principal_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.ClientID(); !ok {
 		return &ValidationError{Name: "client_id", err: errors.New(`ent: missing required field "OAuthRefreshToken.client_id"`)}
+	}
+	if v, ok := _c.mutation.ClientID(); ok {
+		if err := oauthrefreshtoken.ClientIDValidator(v); err != nil {
+			return &ValidationError{Name: "client_id", err: fmt.Errorf(`ent: validator failed for field "OAuthRefreshToken.client_id": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.ExpiresAt(); !ok {
 		return &ValidationError{Name: "expires_at", err: errors.New(`ent: missing required field "OAuthRefreshToken.expires_at"`)}

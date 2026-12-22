@@ -81,6 +81,11 @@ func (_c *RoleDefinitionCreate) check() error {
 	if _, ok := _c.mutation.Name(); !ok {
 		return &ValidationError{Name: "name", err: errors.New(`ent: missing required field "RoleDefinition.name"`)}
 	}
+	if v, ok := _c.mutation.Name(); ok {
+		if err := roledefinition.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "RoleDefinition.name": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "RoleDefinition.created_at"`)}
 	}

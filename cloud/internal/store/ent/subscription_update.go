@@ -158,7 +158,40 @@ func (_u *SubscriptionUpdate) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *SubscriptionUpdate) check() error {
+	if v, ok := _u.mutation.UID(); ok {
+		if err := subscription.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "Subscription.uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := subscription.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "Subscription.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Name(); ok {
+		if err := subscription.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "Subscription.name": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Plan(); ok {
+		if err := subscription.PlanValidator(v); err != nil {
+			return &ValidationError{Name: "plan", err: fmt.Errorf(`ent: validator failed for field "Subscription.plan": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.State(); ok {
+		if err := subscription.StateValidator(v); err != nil {
+			return &ValidationError{Name: "state", err: fmt.Errorf(`ent: validator failed for field "Subscription.state": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *SubscriptionUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(subscription.Table, subscription.Columns, sqlgraph.NewFieldSpec(subscription.FieldID, field.TypeInt))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -351,7 +384,40 @@ func (_u *SubscriptionUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *SubscriptionUpdateOne) check() error {
+	if v, ok := _u.mutation.UID(); ok {
+		if err := subscription.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "Subscription.uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := subscription.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "Subscription.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Name(); ok {
+		if err := subscription.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "Subscription.name": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Plan(); ok {
+		if err := subscription.PlanValidator(v); err != nil {
+			return &ValidationError{Name: "plan", err: fmt.Errorf(`ent: validator failed for field "Subscription.plan": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.State(); ok {
+		if err := subscription.StateValidator(v); err != nil {
+			return &ValidationError{Name: "state", err: fmt.Errorf(`ent: validator failed for field "Subscription.state": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *SubscriptionUpdateOne) sqlSave(ctx context.Context) (_node *Subscription, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(subscription.Table, subscription.Columns, sqlgraph.NewFieldSpec(subscription.FieldID, field.TypeInt))
 	id, ok := _u.mutation.ID()
 	if !ok {

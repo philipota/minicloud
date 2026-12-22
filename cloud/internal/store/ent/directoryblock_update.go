@@ -116,7 +116,30 @@ func (_u *DirectoryBlockUpdate) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *DirectoryBlockUpdate) check() error {
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := directoryblock.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "DirectoryBlock.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Subject(); ok {
+		if err := directoryblock.SubjectValidator(v); err != nil {
+			return &ValidationError{Name: "subject", err: fmt.Errorf(`ent: validator failed for field "DirectoryBlock.subject": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Email(); ok {
+		if err := directoryblock.EmailValidator(v); err != nil {
+			return &ValidationError{Name: "email", err: fmt.Errorf(`ent: validator failed for field "DirectoryBlock.email": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *DirectoryBlockUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(directoryblock.Table, directoryblock.Columns, sqlgraph.NewFieldSpec(directoryblock.FieldID, field.TypeInt))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -258,7 +281,30 @@ func (_u *DirectoryBlockUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *DirectoryBlockUpdateOne) check() error {
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := directoryblock.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "DirectoryBlock.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Subject(); ok {
+		if err := directoryblock.SubjectValidator(v); err != nil {
+			return &ValidationError{Name: "subject", err: fmt.Errorf(`ent: validator failed for field "DirectoryBlock.subject": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Email(); ok {
+		if err := directoryblock.EmailValidator(v); err != nil {
+			return &ValidationError{Name: "email", err: fmt.Errorf(`ent: validator failed for field "DirectoryBlock.email": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *DirectoryBlockUpdateOne) sqlSave(ctx context.Context) (_node *DirectoryBlock, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(directoryblock.Table, directoryblock.Columns, sqlgraph.NewFieldSpec(directoryblock.FieldID, field.TypeInt))
 	id, ok := _u.mutation.ID()
 	if !ok {

@@ -226,7 +226,65 @@ func (_u *AuditEventUpdate) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *AuditEventUpdate) check() error {
+	if v, ok := _u.mutation.UID(); ok {
+		if err := auditevent.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := auditevent.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ProjectUID(); ok {
+		if err := auditevent.ProjectUIDValidator(v); err != nil {
+			return &ValidationError{Name: "project_uid", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.project_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ActorUID(); ok {
+		if err := auditevent.ActorUIDValidator(v); err != nil {
+			return &ValidationError{Name: "actor_uid", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.actor_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Action(); ok {
+		if err := auditevent.ActionValidator(v); err != nil {
+			return &ValidationError{Name: "action", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.action": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TargetUID(); ok {
+		if err := auditevent.TargetUIDValidator(v); err != nil {
+			return &ValidationError{Name: "target_uid", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.target_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TargetKind(); ok {
+		if err := auditevent.TargetKindValidator(v); err != nil {
+			return &ValidationError{Name: "target_kind", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.target_kind": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Result(); ok {
+		if err := auditevent.ResultValidator(v); err != nil {
+			return &ValidationError{Name: "result", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.result": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.RequestID(); ok {
+		if err := auditevent.RequestIDValidator(v); err != nil {
+			return &ValidationError{Name: "request_id", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.request_id": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.SourceIP(); ok {
+		if err := auditevent.SourceIPValidator(v); err != nil {
+			return &ValidationError{Name: "source_ip", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.source_ip": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *AuditEventUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(auditevent.Table, auditevent.Columns, sqlgraph.NewFieldSpec(auditevent.FieldID, field.TypeInt))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -505,7 +563,65 @@ func (_u *AuditEventUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *AuditEventUpdateOne) check() error {
+	if v, ok := _u.mutation.UID(); ok {
+		if err := auditevent.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := auditevent.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ProjectUID(); ok {
+		if err := auditevent.ProjectUIDValidator(v); err != nil {
+			return &ValidationError{Name: "project_uid", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.project_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ActorUID(); ok {
+		if err := auditevent.ActorUIDValidator(v); err != nil {
+			return &ValidationError{Name: "actor_uid", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.actor_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Action(); ok {
+		if err := auditevent.ActionValidator(v); err != nil {
+			return &ValidationError{Name: "action", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.action": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TargetUID(); ok {
+		if err := auditevent.TargetUIDValidator(v); err != nil {
+			return &ValidationError{Name: "target_uid", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.target_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TargetKind(); ok {
+		if err := auditevent.TargetKindValidator(v); err != nil {
+			return &ValidationError{Name: "target_kind", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.target_kind": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Result(); ok {
+		if err := auditevent.ResultValidator(v); err != nil {
+			return &ValidationError{Name: "result", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.result": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.RequestID(); ok {
+		if err := auditevent.RequestIDValidator(v); err != nil {
+			return &ValidationError{Name: "request_id", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.request_id": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.SourceIP(); ok {
+		if err := auditevent.SourceIPValidator(v); err != nil {
+			return &ValidationError{Name: "source_ip", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.source_ip": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *AuditEventUpdateOne) sqlSave(ctx context.Context) (_node *AuditEvent, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(auditevent.Table, auditevent.Columns, sqlgraph.NewFieldSpec(auditevent.FieldID, field.TypeInt))
 	id, ok := _u.mutation.ID()
 	if !ok {

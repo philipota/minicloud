@@ -67,20 +67,40 @@ func ValidColumn(column string) bool {
 }
 
 var (
+	// UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	UIDValidator func(string) error
 	// DefaultTenantUID holds the default value on creation for the "tenant_uid" field.
 	DefaultTenantUID string
+	// TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	TenantUIDValidator func(string) error
 	// DefaultProjectUID holds the default value on creation for the "project_uid" field.
 	DefaultProjectUID string
+	// ProjectUIDValidator is a validator for the "project_uid" field. It is called by the builders before save.
+	ProjectUIDValidator func(string) error
 	// DefaultActorUID holds the default value on creation for the "actor_uid" field.
 	DefaultActorUID string
+	// ActorUIDValidator is a validator for the "actor_uid" field. It is called by the builders before save.
+	ActorUIDValidator func(string) error
+	// ActionValidator is a validator for the "action" field. It is called by the builders before save.
+	ActionValidator func(string) error
 	// DefaultTargetUID holds the default value on creation for the "target_uid" field.
 	DefaultTargetUID string
+	// TargetUIDValidator is a validator for the "target_uid" field. It is called by the builders before save.
+	TargetUIDValidator func(string) error
 	// DefaultTargetKind holds the default value on creation for the "target_kind" field.
 	DefaultTargetKind string
+	// TargetKindValidator is a validator for the "target_kind" field. It is called by the builders before save.
+	TargetKindValidator func(string) error
+	// ResultValidator is a validator for the "result" field. It is called by the builders before save.
+	ResultValidator func(string) error
 	// DefaultRequestID holds the default value on creation for the "request_id" field.
 	DefaultRequestID string
+	// RequestIDValidator is a validator for the "request_id" field. It is called by the builders before save.
+	RequestIDValidator func(string) error
 	// DefaultSourceIP holds the default value on creation for the "source_ip" field.
 	DefaultSourceIP string
+	// SourceIPValidator is a validator for the "source_ip" field. It is called by the builders before save.
+	SourceIPValidator func(string) error
 )
 
 // OrderOption defines the ordering options for the AuditEvent queries.

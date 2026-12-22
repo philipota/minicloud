@@ -149,7 +149,30 @@ func (_u *TransitKeyVersionUpdate) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *TransitKeyVersionUpdate) check() error {
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := transitkeyversion.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "TransitKeyVersion.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.KeyUID(); ok {
+		if err := transitkeyversion.KeyUIDValidator(v); err != nil {
+			return &ValidationError{Name: "key_uid", err: fmt.Errorf(`ent: validator failed for field "TransitKeyVersion.key_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.KeyFingerprint(); ok {
+		if err := transitkeyversion.KeyFingerprintValidator(v); err != nil {
+			return &ValidationError{Name: "key_fingerprint", err: fmt.Errorf(`ent: validator failed for field "TransitKeyVersion.key_fingerprint": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *TransitKeyVersionUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(transitkeyversion.Table, transitkeyversion.Columns, sqlgraph.NewFieldSpec(transitkeyversion.FieldID, field.TypeInt))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -336,7 +359,30 @@ func (_u *TransitKeyVersionUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *TransitKeyVersionUpdateOne) check() error {
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := transitkeyversion.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "TransitKeyVersion.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.KeyUID(); ok {
+		if err := transitkeyversion.KeyUIDValidator(v); err != nil {
+			return &ValidationError{Name: "key_uid", err: fmt.Errorf(`ent: validator failed for field "TransitKeyVersion.key_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.KeyFingerprint(); ok {
+		if err := transitkeyversion.KeyFingerprintValidator(v); err != nil {
+			return &ValidationError{Name: "key_fingerprint", err: fmt.Errorf(`ent: validator failed for field "TransitKeyVersion.key_fingerprint": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *TransitKeyVersionUpdateOne) sqlSave(ctx context.Context) (_node *TransitKeyVersion, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(transitkeyversion.Table, transitkeyversion.Columns, sqlgraph.NewFieldSpec(transitkeyversion.FieldID, field.TypeInt))
 	id, ok := _u.mutation.ID()
 	if !ok {

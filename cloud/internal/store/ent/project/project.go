@@ -52,10 +52,18 @@ func ValidColumn(column string) bool {
 }
 
 var (
+	// UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	UIDValidator func(string) error
+	// TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	TenantUIDValidator func(string) error
 	// DefaultSubscriptionUID holds the default value on creation for the "subscription_uid" field.
 	DefaultSubscriptionUID string
+	// SubscriptionUIDValidator is a validator for the "subscription_uid" field. It is called by the builders before save.
+	SubscriptionUIDValidator func(string) error
 	// DefaultSubscriptionName holds the default value on creation for the "subscription_name" field.
 	DefaultSubscriptionName string
+	// NameValidator is a validator for the "name" field. It is called by the builders before save.
+	NameValidator func(string) error
 )
 
 // OrderOption defines the ordering options for the Project queries.

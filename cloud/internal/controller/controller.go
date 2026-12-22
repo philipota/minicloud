@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
 	"sync"
 	"time"
 
@@ -29,6 +31,8 @@ type Engine struct {
 	deps       Deps
 	mu         sync.Mutex
 	lastBackup time.Time
+	leaseName  string
+	holder     string
 }
 
 type autonomy struct {
@@ -47,7 +51,14 @@ type Report struct {
 	PurgedOperations int64                     `json:"purgedOperations"`
 }
 
-func New(deps Deps) *Engine { return &Engine{deps: deps} }
+func New(deps Deps) *Engine {
+	host, _ := os.Hostname()
+	if host == "" {
+		host = "minicloud"
+	}
+	id, _ := domain.NewUID()
+	return &Engine{deps: deps, leaseName: "minicloud-controller", holder: fmt.Sprintf("%s-%d-%s", host, os.Getpid(), id)}
+}
 
 func (e *Engine) autonomyConfig(ctx context.Context) autonomy {
 	cfg := autonomy{ReconcileIntervalSeconds: 30, AutoHeal: true, AutoBackup: true, BackupIntervalHours: 24, OperationRetentionDays: 30}
@@ -77,6 +88,19 @@ func (e *Engine) RunOnce(ctx context.Context, now time.Time) (Report, error) {
 		return report, errors.New("deps manquantes")
 	}
 	cfg := e.autonomyConfig(ctx)
+	if e.deps.Store != nil {
+		ttl := time.Duration(cfg.ReconcileIntervalSeconds*2) * time.Second
+		if ttl < time.Minute {
+			ttl = time.Minute
+		}
+		leader, err := e.deps.Store.AcquireLease(ctx, e.leaseName, e.holder, ttl, now)
+		if err != nil {
+			return report, err
+		}
+		if !leader {
+			return report, nil
+		}
+	}
 	if purged, err := e.deps.Store.PurgeFinishedOperations(ctx, now.Add(-time.Duration(cfg.OperationRetentionDays)*24*time.Hour)); err == nil {
 		report.PurgedOperations = purged
 	}

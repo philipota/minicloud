@@ -17,18 +17,18 @@ func (VaultSetVersion) Annotations() []schema.Annotation {
 
 func (VaultSetVersion) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("uid").Unique(),
-		field.String("tenant_uid"),
-		field.String("vault_set_uid"),
+		field.String("uid").MaxLen(64).Unique(),
+		field.String("tenant_uid").MaxLen(64),
+		field.String("vault_set_uid").MaxLen(64),
 		field.Int("version"),
-		field.String("reason").Default(""),
-		field.String("name"),
+		field.String("reason").MaxLen(128).Default(""),
+		field.String("name").MaxLen(128),
 		field.Int("key_version"),
-		field.String("key_fingerprint"),
+		field.String("key_fingerprint").MaxLen(128),
 		field.Int("entry_count").Default(0),
 		field.Bytes("ciphertext"),
 		field.Bytes("nonce"),
-		field.String("created_by").Default(""),
+		field.String("created_by").MaxLen(64).Default(""),
 		field.Time("created_at"),
 	}
 }

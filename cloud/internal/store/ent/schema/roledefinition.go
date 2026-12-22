@@ -16,7 +16,7 @@ func (RoleDefinition) Annotations() []schema.Annotation {
 
 func (RoleDefinition) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("name").Unique(),
+		field.String("name").MaxLen(128).Unique(),
 		field.JSON("permissions", []string{}).Optional(),
 		field.Time("created_at"),
 		field.Time("updated_at"),

@@ -109,20 +109,50 @@ func (_c *RoleAssignmentCreate) check() error {
 	if _, ok := _c.mutation.UID(); !ok {
 		return &ValidationError{Name: "uid", err: errors.New(`ent: missing required field "RoleAssignment.uid"`)}
 	}
+	if v, ok := _c.mutation.UID(); ok {
+		if err := roleassignment.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "RoleAssignment.uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.PrincipalUID(); !ok {
 		return &ValidationError{Name: "principal_uid", err: errors.New(`ent: missing required field "RoleAssignment.principal_uid"`)}
+	}
+	if v, ok := _c.mutation.PrincipalUID(); ok {
+		if err := roleassignment.PrincipalUIDValidator(v); err != nil {
+			return &ValidationError{Name: "principal_uid", err: fmt.Errorf(`ent: validator failed for field "RoleAssignment.principal_uid": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.Role(); !ok {
 		return &ValidationError{Name: "role", err: errors.New(`ent: missing required field "RoleAssignment.role"`)}
 	}
+	if v, ok := _c.mutation.Role(); ok {
+		if err := roleassignment.RoleValidator(v); err != nil {
+			return &ValidationError{Name: "role", err: fmt.Errorf(`ent: validator failed for field "RoleAssignment.role": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.ScopeType(); !ok {
 		return &ValidationError{Name: "scope_type", err: errors.New(`ent: missing required field "RoleAssignment.scope_type"`)}
+	}
+	if v, ok := _c.mutation.ScopeType(); ok {
+		if err := roleassignment.ScopeTypeValidator(v); err != nil {
+			return &ValidationError{Name: "scope_type", err: fmt.Errorf(`ent: validator failed for field "RoleAssignment.scope_type": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.ScopeUID(); !ok {
 		return &ValidationError{Name: "scope_uid", err: errors.New(`ent: missing required field "RoleAssignment.scope_uid"`)}
 	}
+	if v, ok := _c.mutation.ScopeUID(); ok {
+		if err := roleassignment.ScopeUIDValidator(v); err != nil {
+			return &ValidationError{Name: "scope_uid", err: fmt.Errorf(`ent: validator failed for field "RoleAssignment.scope_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.TenantUID(); !ok {
 		return &ValidationError{Name: "tenant_uid", err: errors.New(`ent: missing required field "RoleAssignment.tenant_uid"`)}
+	}
+	if v, ok := _c.mutation.TenantUID(); ok {
+		if err := roleassignment.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "RoleAssignment.tenant_uid": %w`, err)}
+		}
 	}
 	return nil
 }

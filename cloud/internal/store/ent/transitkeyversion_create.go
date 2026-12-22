@@ -99,14 +99,29 @@ func (_c *TransitKeyVersionCreate) check() error {
 	if _, ok := _c.mutation.TenantUID(); !ok {
 		return &ValidationError{Name: "tenant_uid", err: errors.New(`ent: missing required field "TransitKeyVersion.tenant_uid"`)}
 	}
+	if v, ok := _c.mutation.TenantUID(); ok {
+		if err := transitkeyversion.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "TransitKeyVersion.tenant_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.KeyUID(); !ok {
 		return &ValidationError{Name: "key_uid", err: errors.New(`ent: missing required field "TransitKeyVersion.key_uid"`)}
+	}
+	if v, ok := _c.mutation.KeyUID(); ok {
+		if err := transitkeyversion.KeyUIDValidator(v); err != nil {
+			return &ValidationError{Name: "key_uid", err: fmt.Errorf(`ent: validator failed for field "TransitKeyVersion.key_uid": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.Version(); !ok {
 		return &ValidationError{Name: "version", err: errors.New(`ent: missing required field "TransitKeyVersion.version"`)}
 	}
 	if _, ok := _c.mutation.KeyFingerprint(); !ok {
 		return &ValidationError{Name: "key_fingerprint", err: errors.New(`ent: missing required field "TransitKeyVersion.key_fingerprint"`)}
+	}
+	if v, ok := _c.mutation.KeyFingerprint(); ok {
+		if err := transitkeyversion.KeyFingerprintValidator(v); err != nil {
+			return &ValidationError{Name: "key_fingerprint", err: fmt.Errorf(`ent: validator failed for field "TransitKeyVersion.key_fingerprint": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.Ciphertext(); !ok {
 		return &ValidationError{Name: "ciphertext", err: errors.New(`ent: missing required field "TransitKeyVersion.ciphertext"`)}

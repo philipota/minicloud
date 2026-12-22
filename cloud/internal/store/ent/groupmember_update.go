@@ -102,7 +102,25 @@ func (_u *GroupMemberUpdate) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *GroupMemberUpdate) check() error {
+	if v, ok := _u.mutation.GroupUID(); ok {
+		if err := groupmember.GroupUIDValidator(v); err != nil {
+			return &ValidationError{Name: "group_uid", err: fmt.Errorf(`ent: validator failed for field "GroupMember.group_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.PrincipalUID(); ok {
+		if err := groupmember.PrincipalUIDValidator(v); err != nil {
+			return &ValidationError{Name: "principal_uid", err: fmt.Errorf(`ent: validator failed for field "GroupMember.principal_uid": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *GroupMemberUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(groupmember.Table, groupmember.Columns, sqlgraph.NewFieldSpec(groupmember.FieldID, field.TypeInt))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -227,7 +245,25 @@ func (_u *GroupMemberUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *GroupMemberUpdateOne) check() error {
+	if v, ok := _u.mutation.GroupUID(); ok {
+		if err := groupmember.GroupUIDValidator(v); err != nil {
+			return &ValidationError{Name: "group_uid", err: fmt.Errorf(`ent: validator failed for field "GroupMember.group_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.PrincipalUID(); ok {
+		if err := groupmember.PrincipalUIDValidator(v); err != nil {
+			return &ValidationError{Name: "principal_uid", err: fmt.Errorf(`ent: validator failed for field "GroupMember.principal_uid": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *GroupMemberUpdateOne) sqlSave(ctx context.Context) (_node *GroupMember, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(groupmember.Table, groupmember.Columns, sqlgraph.NewFieldSpec(groupmember.FieldID, field.TypeInt))
 	id, ok := _u.mutation.ID()
 	if !ok {

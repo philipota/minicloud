@@ -143,7 +143,45 @@ func (_u *RoleAssignmentUpdate) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *RoleAssignmentUpdate) check() error {
+	if v, ok := _u.mutation.UID(); ok {
+		if err := roleassignment.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "RoleAssignment.uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.PrincipalUID(); ok {
+		if err := roleassignment.PrincipalUIDValidator(v); err != nil {
+			return &ValidationError{Name: "principal_uid", err: fmt.Errorf(`ent: validator failed for field "RoleAssignment.principal_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Role(); ok {
+		if err := roleassignment.RoleValidator(v); err != nil {
+			return &ValidationError{Name: "role", err: fmt.Errorf(`ent: validator failed for field "RoleAssignment.role": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ScopeType(); ok {
+		if err := roleassignment.ScopeTypeValidator(v); err != nil {
+			return &ValidationError{Name: "scope_type", err: fmt.Errorf(`ent: validator failed for field "RoleAssignment.scope_type": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ScopeUID(); ok {
+		if err := roleassignment.ScopeUIDValidator(v); err != nil {
+			return &ValidationError{Name: "scope_uid", err: fmt.Errorf(`ent: validator failed for field "RoleAssignment.scope_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := roleassignment.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "RoleAssignment.tenant_uid": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *RoleAssignmentUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(roleassignment.Table, roleassignment.Columns, sqlgraph.NewFieldSpec(roleassignment.FieldID, field.TypeInt))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -319,7 +357,45 @@ func (_u *RoleAssignmentUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *RoleAssignmentUpdateOne) check() error {
+	if v, ok := _u.mutation.UID(); ok {
+		if err := roleassignment.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "RoleAssignment.uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.PrincipalUID(); ok {
+		if err := roleassignment.PrincipalUIDValidator(v); err != nil {
+			return &ValidationError{Name: "principal_uid", err: fmt.Errorf(`ent: validator failed for field "RoleAssignment.principal_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Role(); ok {
+		if err := roleassignment.RoleValidator(v); err != nil {
+			return &ValidationError{Name: "role", err: fmt.Errorf(`ent: validator failed for field "RoleAssignment.role": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ScopeType(); ok {
+		if err := roleassignment.ScopeTypeValidator(v); err != nil {
+			return &ValidationError{Name: "scope_type", err: fmt.Errorf(`ent: validator failed for field "RoleAssignment.scope_type": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ScopeUID(); ok {
+		if err := roleassignment.ScopeUIDValidator(v); err != nil {
+			return &ValidationError{Name: "scope_uid", err: fmt.Errorf(`ent: validator failed for field "RoleAssignment.scope_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := roleassignment.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "RoleAssignment.tenant_uid": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *RoleAssignmentUpdateOne) sqlSave(ctx context.Context) (_node *RoleAssignment, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(roleassignment.Table, roleassignment.Columns, sqlgraph.NewFieldSpec(roleassignment.FieldID, field.TypeInt))
 	id, ok := _u.mutation.ID()
 	if !ok {

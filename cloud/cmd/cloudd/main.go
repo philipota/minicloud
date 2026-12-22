@@ -8,11 +8,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/philipota/arp-homelab/cloud/internal/bootstrap"
+	"github.com/philipota/arp-homelab/cloud/internal/database"
 	"github.com/philipota/arp-homelab/cloud/internal/dnsserver"
 	"github.com/philipota/arp-homelab/cloud/internal/ingress"
 	"github.com/philipota/arp-homelab/cloud/internal/store"
@@ -53,7 +53,7 @@ func main() {
 	useIngress := cfg.IngressHTTPListen != "" || cfg.IngressHTTPSListen != ""
 	var sharedStore *store.Store
 	if dnsAddr != "" || useIngress {
-		st, err := store.Open("file:" + filepath.Join(*state, "state.db"))
+		st, _, err := database.OpenStateStore(ctx, *state)
 		if err != nil {
 			log.Fatal(err)
 		}

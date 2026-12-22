@@ -176,11 +176,26 @@ func (_c *VaultSetVersionCreate) check() error {
 	if _, ok := _c.mutation.UID(); !ok {
 		return &ValidationError{Name: "uid", err: errors.New(`ent: missing required field "VaultSetVersion.uid"`)}
 	}
+	if v, ok := _c.mutation.UID(); ok {
+		if err := vaultsetversion.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "VaultSetVersion.uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.TenantUID(); !ok {
 		return &ValidationError{Name: "tenant_uid", err: errors.New(`ent: missing required field "VaultSetVersion.tenant_uid"`)}
 	}
+	if v, ok := _c.mutation.TenantUID(); ok {
+		if err := vaultsetversion.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "VaultSetVersion.tenant_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.VaultSetUID(); !ok {
 		return &ValidationError{Name: "vault_set_uid", err: errors.New(`ent: missing required field "VaultSetVersion.vault_set_uid"`)}
+	}
+	if v, ok := _c.mutation.VaultSetUID(); ok {
+		if err := vaultsetversion.VaultSetUIDValidator(v); err != nil {
+			return &ValidationError{Name: "vault_set_uid", err: fmt.Errorf(`ent: validator failed for field "VaultSetVersion.vault_set_uid": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.Version(); !ok {
 		return &ValidationError{Name: "version", err: errors.New(`ent: missing required field "VaultSetVersion.version"`)}
@@ -188,14 +203,29 @@ func (_c *VaultSetVersionCreate) check() error {
 	if _, ok := _c.mutation.Reason(); !ok {
 		return &ValidationError{Name: "reason", err: errors.New(`ent: missing required field "VaultSetVersion.reason"`)}
 	}
+	if v, ok := _c.mutation.Reason(); ok {
+		if err := vaultsetversion.ReasonValidator(v); err != nil {
+			return &ValidationError{Name: "reason", err: fmt.Errorf(`ent: validator failed for field "VaultSetVersion.reason": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.Name(); !ok {
 		return &ValidationError{Name: "name", err: errors.New(`ent: missing required field "VaultSetVersion.name"`)}
+	}
+	if v, ok := _c.mutation.Name(); ok {
+		if err := vaultsetversion.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "VaultSetVersion.name": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.KeyVersion(); !ok {
 		return &ValidationError{Name: "key_version", err: errors.New(`ent: missing required field "VaultSetVersion.key_version"`)}
 	}
 	if _, ok := _c.mutation.KeyFingerprint(); !ok {
 		return &ValidationError{Name: "key_fingerprint", err: errors.New(`ent: missing required field "VaultSetVersion.key_fingerprint"`)}
+	}
+	if v, ok := _c.mutation.KeyFingerprint(); ok {
+		if err := vaultsetversion.KeyFingerprintValidator(v); err != nil {
+			return &ValidationError{Name: "key_fingerprint", err: fmt.Errorf(`ent: validator failed for field "VaultSetVersion.key_fingerprint": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.EntryCount(); !ok {
 		return &ValidationError{Name: "entry_count", err: errors.New(`ent: missing required field "VaultSetVersion.entry_count"`)}
@@ -208,6 +238,11 @@ func (_c *VaultSetVersionCreate) check() error {
 	}
 	if _, ok := _c.mutation.CreatedBy(); !ok {
 		return &ValidationError{Name: "created_by", err: errors.New(`ent: missing required field "VaultSetVersion.created_by"`)}
+	}
+	if v, ok := _c.mutation.CreatedBy(); ok {
+		if err := vaultsetversion.CreatedByValidator(v); err != nil {
+			return &ValidationError{Name: "created_by", err: fmt.Errorf(`ent: validator failed for field "VaultSetVersion.created_by": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "VaultSetVersion.created_at"`)}

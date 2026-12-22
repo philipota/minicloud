@@ -13,11 +13,14 @@ Documentation complète : [`docs/minicloud/`](../docs/minicloud/README.md)
 ## État actuel
 
 - Module Go : `github.com/philipota/arp-homelab/cloud`
-- État local Unix : `state.db` (SQLite WAL Go pur, accès via l'ORM typé **Ent**
-  avec schémas Go et migration `Schema.Create`, PRAGMAs par connexion ;
-  MariaDB/PostgreSQL ne sont pas requis pour le control plane), `secrets.key`,
-  `bootstrap.json`,
-  `setup.token`, répertoires `resources/` (permissions `0700`/`0600`).
+- État local Unix : base du control plane au choix à l'installation via
+  `--database` (`sqlite` multi-processus local, `mariadb`/`postgresql` managés
+  localement, `mariadb-external`/`postgresql-external`/`tidb-external` pour la
+  HA) ; accès via l'ORM typé **Ent** avec schémas Go et migration
+  `Schema.Create` ; `secrets.key`, `bootstrap.json`, `setup.token`,
+  `database.dsn`/`database.json` (`0600`), répertoires `resources/`
+  (permissions `0700`/`0600`). Sessions, flux OIDC/IdP/MFA, rate limits et
+  bail de leader sont persistés en base pour le multi-processus/multi-nœuds.
 - API : `/healthz`, `/api/v1/openapi.json`, `/api/v1/setup`, `/api/v1/auth/token`,
   `/api/v1/me`, `/api/v1/settings`, `/api/v1/services`,
   `/api/v1/platform/services`, `/api/v1/catalog`, `/api/v1/notify/{uid}/messages`,

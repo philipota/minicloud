@@ -43,6 +43,10 @@ type Operation struct {
 	RequestID string `json:"request_id,omitempty"`
 	// IdempotencyKey holds the value of the "idempotency_key" field.
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
+	// LeaseOwner holds the value of the "lease_owner" field.
+	LeaseOwner string `json:"lease_owner,omitempty"`
+	// LeaseExpiresAt holds the value of the "lease_expires_at" field.
+	LeaseExpiresAt *time.Time `json:"lease_expires_at,omitempty"`
 	// StartedAt holds the value of the "started_at" field.
 	StartedAt *time.Time `json:"started_at,omitempty"`
 	// FinishedAt holds the value of the "finished_at" field.
@@ -59,9 +63,9 @@ func (*Operation) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case operation.FieldID, operation.FieldTargetGeneration, operation.FieldProgress:
 			values[i] = new(sql.NullInt64)
-		case operation.FieldUID, operation.FieldTargetUID, operation.FieldTargetKind, operation.FieldTargetID, operation.FieldProjectUID, operation.FieldKind, operation.FieldStatus, operation.FieldError, operation.FieldActor, operation.FieldRequestID, operation.FieldIdempotencyKey:
+		case operation.FieldUID, operation.FieldTargetUID, operation.FieldTargetKind, operation.FieldTargetID, operation.FieldProjectUID, operation.FieldKind, operation.FieldStatus, operation.FieldError, operation.FieldActor, operation.FieldRequestID, operation.FieldIdempotencyKey, operation.FieldLeaseOwner:
 			values[i] = new(sql.NullString)
-		case operation.FieldStartedAt, operation.FieldFinishedAt, operation.FieldCreatedAt:
+		case operation.FieldLeaseExpiresAt, operation.FieldStartedAt, operation.FieldFinishedAt, operation.FieldCreatedAt:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -162,6 +166,19 @@ func (_m *Operation) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.IdempotencyKey = value.String
 			}
+		case operation.FieldLeaseOwner:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field lease_owner", values[i])
+			} else if value.Valid {
+				_m.LeaseOwner = value.String
+			}
+		case operation.FieldLeaseExpiresAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field lease_expires_at", values[i])
+			} else if value.Valid {
+				_m.LeaseExpiresAt = new(time.Time)
+				*_m.LeaseExpiresAt = value.Time
+			}
 		case operation.FieldStartedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field started_at", values[i])
@@ -256,6 +273,14 @@ func (_m *Operation) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("idempotency_key=")
 	builder.WriteString(_m.IdempotencyKey)
+	builder.WriteString(", ")
+	builder.WriteString("lease_owner=")
+	builder.WriteString(_m.LeaseOwner)
+	builder.WriteString(", ")
+	if v := _m.LeaseExpiresAt; v != nil {
+		builder.WriteString("lease_expires_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
 	builder.WriteString(", ")
 	if v := _m.StartedAt; v != nil {
 		builder.WriteString("started_at=")

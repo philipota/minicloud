@@ -70,12 +70,26 @@ func ValidColumn(column string) bool {
 }
 
 var (
+	// UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	UIDValidator func(string) error
+	// TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	TenantUIDValidator func(string) error
+	// VaultSetUIDValidator is a validator for the "vault_set_uid" field. It is called by the builders before save.
+	VaultSetUIDValidator func(string) error
 	// DefaultReason holds the default value on creation for the "reason" field.
 	DefaultReason string
+	// ReasonValidator is a validator for the "reason" field. It is called by the builders before save.
+	ReasonValidator func(string) error
+	// NameValidator is a validator for the "name" field. It is called by the builders before save.
+	NameValidator func(string) error
+	// KeyFingerprintValidator is a validator for the "key_fingerprint" field. It is called by the builders before save.
+	KeyFingerprintValidator func(string) error
 	// DefaultEntryCount holds the default value on creation for the "entry_count" field.
 	DefaultEntryCount int
 	// DefaultCreatedBy holds the default value on creation for the "created_by" field.
 	DefaultCreatedBy string
+	// CreatedByValidator is a validator for the "created_by" field. It is called by the builders before save.
+	CreatedByValidator func(string) error
 )
 
 // OrderOption defines the ordering options for the VaultSetVersion queries.

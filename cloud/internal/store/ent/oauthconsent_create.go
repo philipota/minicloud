@@ -93,11 +93,26 @@ func (_c *OAuthConsentCreate) check() error {
 	if _, ok := _c.mutation.TenantUID(); !ok {
 		return &ValidationError{Name: "tenant_uid", err: errors.New(`ent: missing required field "OAuthConsent.tenant_uid"`)}
 	}
+	if v, ok := _c.mutation.TenantUID(); ok {
+		if err := oauthconsent.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "OAuthConsent.tenant_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.PrincipalUID(); !ok {
 		return &ValidationError{Name: "principal_uid", err: errors.New(`ent: missing required field "OAuthConsent.principal_uid"`)}
 	}
+	if v, ok := _c.mutation.PrincipalUID(); ok {
+		if err := oauthconsent.PrincipalUIDValidator(v); err != nil {
+			return &ValidationError{Name: "principal_uid", err: fmt.Errorf(`ent: validator failed for field "OAuthConsent.principal_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.ClientID(); !ok {
 		return &ValidationError{Name: "client_id", err: errors.New(`ent: missing required field "OAuthConsent.client_id"`)}
+	}
+	if v, ok := _c.mutation.ClientID(); ok {
+		if err := oauthconsent.ClientIDValidator(v); err != nil {
+			return &ValidationError{Name: "client_id", err: fmt.Errorf(`ent: validator failed for field "OAuthConsent.client_id": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "OAuthConsent.created_at"`)}

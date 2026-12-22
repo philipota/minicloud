@@ -218,32 +218,82 @@ func (_c *AuditEventCreate) check() error {
 	if _, ok := _c.mutation.UID(); !ok {
 		return &ValidationError{Name: "uid", err: errors.New(`ent: missing required field "AuditEvent.uid"`)}
 	}
+	if v, ok := _c.mutation.UID(); ok {
+		if err := auditevent.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.TenantUID(); !ok {
 		return &ValidationError{Name: "tenant_uid", err: errors.New(`ent: missing required field "AuditEvent.tenant_uid"`)}
+	}
+	if v, ok := _c.mutation.TenantUID(); ok {
+		if err := auditevent.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.tenant_uid": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.ProjectUID(); !ok {
 		return &ValidationError{Name: "project_uid", err: errors.New(`ent: missing required field "AuditEvent.project_uid"`)}
 	}
+	if v, ok := _c.mutation.ProjectUID(); ok {
+		if err := auditevent.ProjectUIDValidator(v); err != nil {
+			return &ValidationError{Name: "project_uid", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.project_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.ActorUID(); !ok {
 		return &ValidationError{Name: "actor_uid", err: errors.New(`ent: missing required field "AuditEvent.actor_uid"`)}
+	}
+	if v, ok := _c.mutation.ActorUID(); ok {
+		if err := auditevent.ActorUIDValidator(v); err != nil {
+			return &ValidationError{Name: "actor_uid", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.actor_uid": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.Action(); !ok {
 		return &ValidationError{Name: "action", err: errors.New(`ent: missing required field "AuditEvent.action"`)}
 	}
+	if v, ok := _c.mutation.Action(); ok {
+		if err := auditevent.ActionValidator(v); err != nil {
+			return &ValidationError{Name: "action", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.action": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.TargetUID(); !ok {
 		return &ValidationError{Name: "target_uid", err: errors.New(`ent: missing required field "AuditEvent.target_uid"`)}
+	}
+	if v, ok := _c.mutation.TargetUID(); ok {
+		if err := auditevent.TargetUIDValidator(v); err != nil {
+			return &ValidationError{Name: "target_uid", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.target_uid": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.TargetKind(); !ok {
 		return &ValidationError{Name: "target_kind", err: errors.New(`ent: missing required field "AuditEvent.target_kind"`)}
 	}
+	if v, ok := _c.mutation.TargetKind(); ok {
+		if err := auditevent.TargetKindValidator(v); err != nil {
+			return &ValidationError{Name: "target_kind", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.target_kind": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.Result(); !ok {
 		return &ValidationError{Name: "result", err: errors.New(`ent: missing required field "AuditEvent.result"`)}
+	}
+	if v, ok := _c.mutation.Result(); ok {
+		if err := auditevent.ResultValidator(v); err != nil {
+			return &ValidationError{Name: "result", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.result": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.RequestID(); !ok {
 		return &ValidationError{Name: "request_id", err: errors.New(`ent: missing required field "AuditEvent.request_id"`)}
 	}
+	if v, ok := _c.mutation.RequestID(); ok {
+		if err := auditevent.RequestIDValidator(v); err != nil {
+			return &ValidationError{Name: "request_id", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.request_id": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.SourceIP(); !ok {
 		return &ValidationError{Name: "source_ip", err: errors.New(`ent: missing required field "AuditEvent.source_ip"`)}
+	}
+	if v, ok := _c.mutation.SourceIP(); ok {
+		if err := auditevent.SourceIPValidator(v); err != nil {
+			return &ValidationError{Name: "source_ip", err: fmt.Errorf(`ent: validator failed for field "AuditEvent.source_ip": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "AuditEvent.created_at"`)}

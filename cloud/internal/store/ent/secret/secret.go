@@ -55,8 +55,16 @@ func ValidColumn(column string) bool {
 }
 
 var (
+	// UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	UIDValidator func(string) error
+	// TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	TenantUIDValidator func(string) error
 	// DefaultScopeUID holds the default value on creation for the "scope_uid" field.
 	DefaultScopeUID string
+	// ScopeUIDValidator is a validator for the "scope_uid" field. It is called by the builders before save.
+	ScopeUIDValidator func(string) error
+	// RefValidator is a validator for the "ref" field. It is called by the builders before save.
+	RefValidator func(string) error
 	// DefaultVersion holds the default value on creation for the "version" field.
 	DefaultVersion int
 )

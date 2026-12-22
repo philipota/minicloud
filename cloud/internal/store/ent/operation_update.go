@@ -224,6 +224,40 @@ func (_u *OperationUpdate) SetNillableIdempotencyKey(v *string) *OperationUpdate
 	return _u
 }
 
+// SetLeaseOwner sets the "lease_owner" field.
+func (_u *OperationUpdate) SetLeaseOwner(v string) *OperationUpdate {
+	_u.mutation.SetLeaseOwner(v)
+	return _u
+}
+
+// SetNillableLeaseOwner sets the "lease_owner" field if the given value is not nil.
+func (_u *OperationUpdate) SetNillableLeaseOwner(v *string) *OperationUpdate {
+	if v != nil {
+		_u.SetLeaseOwner(*v)
+	}
+	return _u
+}
+
+// SetLeaseExpiresAt sets the "lease_expires_at" field.
+func (_u *OperationUpdate) SetLeaseExpiresAt(v time.Time) *OperationUpdate {
+	_u.mutation.SetLeaseExpiresAt(v)
+	return _u
+}
+
+// SetNillableLeaseExpiresAt sets the "lease_expires_at" field if the given value is not nil.
+func (_u *OperationUpdate) SetNillableLeaseExpiresAt(v *time.Time) *OperationUpdate {
+	if v != nil {
+		_u.SetLeaseExpiresAt(*v)
+	}
+	return _u
+}
+
+// ClearLeaseExpiresAt clears the value of the "lease_expires_at" field.
+func (_u *OperationUpdate) ClearLeaseExpiresAt() *OperationUpdate {
+	_u.mutation.ClearLeaseExpiresAt()
+	return _u
+}
+
 // SetStartedAt sets the "started_at" field.
 func (_u *OperationUpdate) SetStartedAt(v time.Time) *OperationUpdate {
 	_u.mutation.SetStartedAt(v)
@@ -310,7 +344,55 @@ func (_u *OperationUpdate) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *OperationUpdate) check() error {
+	if v, ok := _u.mutation.UID(); ok {
+		if err := operation.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "Operation.uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TargetUID(); ok {
+		if err := operation.TargetUIDValidator(v); err != nil {
+			return &ValidationError{Name: "target_uid", err: fmt.Errorf(`ent: validator failed for field "Operation.target_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TargetKind(); ok {
+		if err := operation.TargetKindValidator(v); err != nil {
+			return &ValidationError{Name: "target_kind", err: fmt.Errorf(`ent: validator failed for field "Operation.target_kind": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ProjectUID(); ok {
+		if err := operation.ProjectUIDValidator(v); err != nil {
+			return &ValidationError{Name: "project_uid", err: fmt.Errorf(`ent: validator failed for field "Operation.project_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Kind(); ok {
+		if err := operation.KindValidator(v); err != nil {
+			return &ValidationError{Name: "kind", err: fmt.Errorf(`ent: validator failed for field "Operation.kind": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.RequestID(); ok {
+		if err := operation.RequestIDValidator(v); err != nil {
+			return &ValidationError{Name: "request_id", err: fmt.Errorf(`ent: validator failed for field "Operation.request_id": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.IdempotencyKey(); ok {
+		if err := operation.IdempotencyKeyValidator(v); err != nil {
+			return &ValidationError{Name: "idempotency_key", err: fmt.Errorf(`ent: validator failed for field "Operation.idempotency_key": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.LeaseOwner(); ok {
+		if err := operation.LeaseOwnerValidator(v); err != nil {
+			return &ValidationError{Name: "lease_owner", err: fmt.Errorf(`ent: validator failed for field "Operation.lease_owner": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *OperationUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(operation.Table, operation.Columns, sqlgraph.NewFieldSpec(operation.FieldID, field.TypeInt))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -363,6 +445,15 @@ func (_u *OperationUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.IdempotencyKey(); ok {
 		_spec.SetField(operation.FieldIdempotencyKey, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.LeaseOwner(); ok {
+		_spec.SetField(operation.FieldLeaseOwner, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.LeaseExpiresAt(); ok {
+		_spec.SetField(operation.FieldLeaseExpiresAt, field.TypeTime, value)
+	}
+	if _u.mutation.LeaseExpiresAtCleared() {
+		_spec.ClearField(operation.FieldLeaseExpiresAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.StartedAt(); ok {
 		_spec.SetField(operation.FieldStartedAt, field.TypeTime, value)
@@ -595,6 +686,40 @@ func (_u *OperationUpdateOne) SetNillableIdempotencyKey(v *string) *OperationUpd
 	return _u
 }
 
+// SetLeaseOwner sets the "lease_owner" field.
+func (_u *OperationUpdateOne) SetLeaseOwner(v string) *OperationUpdateOne {
+	_u.mutation.SetLeaseOwner(v)
+	return _u
+}
+
+// SetNillableLeaseOwner sets the "lease_owner" field if the given value is not nil.
+func (_u *OperationUpdateOne) SetNillableLeaseOwner(v *string) *OperationUpdateOne {
+	if v != nil {
+		_u.SetLeaseOwner(*v)
+	}
+	return _u
+}
+
+// SetLeaseExpiresAt sets the "lease_expires_at" field.
+func (_u *OperationUpdateOne) SetLeaseExpiresAt(v time.Time) *OperationUpdateOne {
+	_u.mutation.SetLeaseExpiresAt(v)
+	return _u
+}
+
+// SetNillableLeaseExpiresAt sets the "lease_expires_at" field if the given value is not nil.
+func (_u *OperationUpdateOne) SetNillableLeaseExpiresAt(v *time.Time) *OperationUpdateOne {
+	if v != nil {
+		_u.SetLeaseExpiresAt(*v)
+	}
+	return _u
+}
+
+// ClearLeaseExpiresAt clears the value of the "lease_expires_at" field.
+func (_u *OperationUpdateOne) ClearLeaseExpiresAt() *OperationUpdateOne {
+	_u.mutation.ClearLeaseExpiresAt()
+	return _u
+}
+
 // SetStartedAt sets the "started_at" field.
 func (_u *OperationUpdateOne) SetStartedAt(v time.Time) *OperationUpdateOne {
 	_u.mutation.SetStartedAt(v)
@@ -694,7 +819,55 @@ func (_u *OperationUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *OperationUpdateOne) check() error {
+	if v, ok := _u.mutation.UID(); ok {
+		if err := operation.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "Operation.uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TargetUID(); ok {
+		if err := operation.TargetUIDValidator(v); err != nil {
+			return &ValidationError{Name: "target_uid", err: fmt.Errorf(`ent: validator failed for field "Operation.target_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TargetKind(); ok {
+		if err := operation.TargetKindValidator(v); err != nil {
+			return &ValidationError{Name: "target_kind", err: fmt.Errorf(`ent: validator failed for field "Operation.target_kind": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ProjectUID(); ok {
+		if err := operation.ProjectUIDValidator(v); err != nil {
+			return &ValidationError{Name: "project_uid", err: fmt.Errorf(`ent: validator failed for field "Operation.project_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Kind(); ok {
+		if err := operation.KindValidator(v); err != nil {
+			return &ValidationError{Name: "kind", err: fmt.Errorf(`ent: validator failed for field "Operation.kind": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.RequestID(); ok {
+		if err := operation.RequestIDValidator(v); err != nil {
+			return &ValidationError{Name: "request_id", err: fmt.Errorf(`ent: validator failed for field "Operation.request_id": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.IdempotencyKey(); ok {
+		if err := operation.IdempotencyKeyValidator(v); err != nil {
+			return &ValidationError{Name: "idempotency_key", err: fmt.Errorf(`ent: validator failed for field "Operation.idempotency_key": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.LeaseOwner(); ok {
+		if err := operation.LeaseOwnerValidator(v); err != nil {
+			return &ValidationError{Name: "lease_owner", err: fmt.Errorf(`ent: validator failed for field "Operation.lease_owner": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *OperationUpdateOne) sqlSave(ctx context.Context) (_node *Operation, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(operation.Table, operation.Columns, sqlgraph.NewFieldSpec(operation.FieldID, field.TypeInt))
 	id, ok := _u.mutation.ID()
 	if !ok {
@@ -764,6 +937,15 @@ func (_u *OperationUpdateOne) sqlSave(ctx context.Context) (_node *Operation, er
 	}
 	if value, ok := _u.mutation.IdempotencyKey(); ok {
 		_spec.SetField(operation.FieldIdempotencyKey, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.LeaseOwner(); ok {
+		_spec.SetField(operation.FieldLeaseOwner, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.LeaseExpiresAt(); ok {
+		_spec.SetField(operation.FieldLeaseExpiresAt, field.TypeTime, value)
+	}
+	if _u.mutation.LeaseExpiresAtCleared() {
+		_spec.ClearField(operation.FieldLeaseExpiresAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.StartedAt(); ok {
 		_spec.SetField(operation.FieldStartedAt, field.TypeTime, value)

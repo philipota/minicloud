@@ -247,7 +247,50 @@ func (_u *VaultSetVersionUpdate) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *VaultSetVersionUpdate) check() error {
+	if v, ok := _u.mutation.UID(); ok {
+		if err := vaultsetversion.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "VaultSetVersion.uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := vaultsetversion.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "VaultSetVersion.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.VaultSetUID(); ok {
+		if err := vaultsetversion.VaultSetUIDValidator(v); err != nil {
+			return &ValidationError{Name: "vault_set_uid", err: fmt.Errorf(`ent: validator failed for field "VaultSetVersion.vault_set_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Reason(); ok {
+		if err := vaultsetversion.ReasonValidator(v); err != nil {
+			return &ValidationError{Name: "reason", err: fmt.Errorf(`ent: validator failed for field "VaultSetVersion.reason": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Name(); ok {
+		if err := vaultsetversion.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "VaultSetVersion.name": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.KeyFingerprint(); ok {
+		if err := vaultsetversion.KeyFingerprintValidator(v); err != nil {
+			return &ValidationError{Name: "key_fingerprint", err: fmt.Errorf(`ent: validator failed for field "VaultSetVersion.key_fingerprint": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.CreatedBy(); ok {
+		if err := vaultsetversion.CreatedByValidator(v); err != nil {
+			return &ValidationError{Name: "created_by", err: fmt.Errorf(`ent: validator failed for field "VaultSetVersion.created_by": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *VaultSetVersionUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(vaultsetversion.Table, vaultsetversion.Columns, sqlgraph.NewFieldSpec(vaultsetversion.FieldID, field.TypeInt))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -556,7 +599,50 @@ func (_u *VaultSetVersionUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *VaultSetVersionUpdateOne) check() error {
+	if v, ok := _u.mutation.UID(); ok {
+		if err := vaultsetversion.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "VaultSetVersion.uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := vaultsetversion.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "VaultSetVersion.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.VaultSetUID(); ok {
+		if err := vaultsetversion.VaultSetUIDValidator(v); err != nil {
+			return &ValidationError{Name: "vault_set_uid", err: fmt.Errorf(`ent: validator failed for field "VaultSetVersion.vault_set_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Reason(); ok {
+		if err := vaultsetversion.ReasonValidator(v); err != nil {
+			return &ValidationError{Name: "reason", err: fmt.Errorf(`ent: validator failed for field "VaultSetVersion.reason": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Name(); ok {
+		if err := vaultsetversion.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "VaultSetVersion.name": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.KeyFingerprint(); ok {
+		if err := vaultsetversion.KeyFingerprintValidator(v); err != nil {
+			return &ValidationError{Name: "key_fingerprint", err: fmt.Errorf(`ent: validator failed for field "VaultSetVersion.key_fingerprint": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.CreatedBy(); ok {
+		if err := vaultsetversion.CreatedByValidator(v); err != nil {
+			return &ValidationError{Name: "created_by", err: fmt.Errorf(`ent: validator failed for field "VaultSetVersion.created_by": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *VaultSetVersionUpdateOne) sqlSave(ctx context.Context) (_node *VaultSetVersion, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(vaultsetversion.Table, vaultsetversion.Columns, sqlgraph.NewFieldSpec(vaultsetversion.FieldID, field.TypeInt))
 	id, ok := _u.mutation.ID()
 	if !ok {

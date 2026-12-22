@@ -206,26 +206,66 @@ func (_c *PrincipalCreate) check() error {
 	if _, ok := _c.mutation.UID(); !ok {
 		return &ValidationError{Name: "uid", err: errors.New(`ent: missing required field "Principal.uid"`)}
 	}
+	if v, ok := _c.mutation.UID(); ok {
+		if err := principal.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "Principal.uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.Kind(); !ok {
 		return &ValidationError{Name: "kind", err: errors.New(`ent: missing required field "Principal.kind"`)}
+	}
+	if v, ok := _c.mutation.Kind(); ok {
+		if err := principal.KindValidator(v); err != nil {
+			return &ValidationError{Name: "kind", err: fmt.Errorf(`ent: validator failed for field "Principal.kind": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.TenantUID(); !ok {
 		return &ValidationError{Name: "tenant_uid", err: errors.New(`ent: missing required field "Principal.tenant_uid"`)}
 	}
+	if v, ok := _c.mutation.TenantUID(); ok {
+		if err := principal.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "Principal.tenant_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.Subject(); !ok {
 		return &ValidationError{Name: "subject", err: errors.New(`ent: missing required field "Principal.subject"`)}
+	}
+	if v, ok := _c.mutation.Subject(); ok {
+		if err := principal.SubjectValidator(v); err != nil {
+			return &ValidationError{Name: "subject", err: fmt.Errorf(`ent: validator failed for field "Principal.subject": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.Email(); !ok {
 		return &ValidationError{Name: "email", err: errors.New(`ent: missing required field "Principal.email"`)}
 	}
+	if v, ok := _c.mutation.Email(); ok {
+		if err := principal.EmailValidator(v); err != nil {
+			return &ValidationError{Name: "email", err: fmt.Errorf(`ent: validator failed for field "Principal.email": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.Name(); !ok {
 		return &ValidationError{Name: "name", err: errors.New(`ent: missing required field "Principal.name"`)}
+	}
+	if v, ok := _c.mutation.Name(); ok {
+		if err := principal.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "Principal.name": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.SecretHash(); !ok {
 		return &ValidationError{Name: "secret_hash", err: errors.New(`ent: missing required field "Principal.secret_hash"`)}
 	}
+	if v, ok := _c.mutation.SecretHash(); ok {
+		if err := principal.SecretHashValidator(v); err != nil {
+			return &ValidationError{Name: "secret_hash", err: fmt.Errorf(`ent: validator failed for field "Principal.secret_hash": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.SecurityStamp(); !ok {
 		return &ValidationError{Name: "security_stamp", err: errors.New(`ent: missing required field "Principal.security_stamp"`)}
+	}
+	if v, ok := _c.mutation.SecurityStamp(); ok {
+		if err := principal.SecurityStampValidator(v); err != nil {
+			return &ValidationError{Name: "security_stamp", err: fmt.Errorf(`ent: validator failed for field "Principal.security_stamp": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.Disabled(); !ok {
 		return &ValidationError{Name: "disabled", err: errors.New(`ent: missing required field "Principal.disabled"`)}

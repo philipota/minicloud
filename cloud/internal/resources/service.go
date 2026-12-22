@@ -205,6 +205,13 @@ func (s *Service) RunOperation(ctx context.Context, opUID string) error {
 	if err != nil {
 		return err
 	}
+	claimed, err := s.store.ClaimOperation(ctx, opUID, "controller", 15*time.Minute, time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	if !claimed {
+		return nil
+	}
 	_ = s.ops.Transition(ctx, opUID, domain.OpRunning, 10, "")
 	r, err := s.store.GetResource(ctx, op.TargetUID)
 	if err != nil {

@@ -17,10 +17,10 @@ func (Secret) Annotations() []schema.Annotation {
 
 func (Secret) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("uid").Unique(),
-		field.String("tenant_uid"),
-		field.String("scope_uid").Default(""),
-		field.String("ref"),
+		field.String("uid").MaxLen(64).Unique(),
+		field.String("tenant_uid").MaxLen(64),
+		field.String("scope_uid").MaxLen(64).Default(""),
+		field.String("ref").MaxLen(255),
 		field.Int("version").Default(1),
 		field.Bytes("ciphertext"),
 		field.Bytes("nonce"),

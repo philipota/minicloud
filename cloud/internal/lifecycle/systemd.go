@@ -7,14 +7,23 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/philipota/arp-homelab/cloud/internal/database"
 )
 
 func RenderSystemdUnit(prefix, stateDir string) string {
+	return RenderSystemdUnitWithDatabase(prefix, stateDir, "")
+}
+
+func RenderSystemdUnitWithDatabase(prefix, stateDir, databaseMode string) string {
 	bin := filepath.Join(prefix, "current", "bin", "cloudd")
+	deps := "After=network.target\n"
+	if unit := database.ManagedUnitForMode(databaseMode); unit != "" {
+		deps = "After=network.target " + unit + "\nRequires=" + unit + "\n"
+	}
 	return fmt.Sprintf(`[Unit]
 Description=MiniCloud control plane
-After=network.target
-
+%s
 [Service]
 ExecStart=%s --state-dir %s
 Restart=always
@@ -22,10 +31,14 @@ KillMode=mixed
 
 [Install]
 WantedBy=multi-user.target
-`, bin, stateDir)
+`, deps, bin, stateDir)
 }
 
 func WriteSystemdUnit(dir, prefix, stateDir string) (string, error) {
+	return WriteSystemdUnitWithDatabase(dir, prefix, stateDir, "")
+}
+
+func WriteSystemdUnitWithDatabase(dir, prefix, stateDir, databaseMode string) (string, error) {
 	if dir == "" {
 		dir = "/etc/systemd/system"
 	}
@@ -33,7 +46,7 @@ func WriteSystemdUnit(dir, prefix, stateDir string) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(dir, "minicloud.service")
-	if err := os.WriteFile(path, []byte(RenderSystemdUnit(prefix, stateDir)), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(RenderSystemdUnitWithDatabase(prefix, stateDir, databaseMode)), 0o644); err != nil {
 		return "", err
 	}
 	return path, nil

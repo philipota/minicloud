@@ -1,6 +1,8 @@
 package server
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -17,18 +19,29 @@ func (s *Server) createMFAChallenge(w http.ResponseWriter, r *http.Request, tena
 	if err != nil {
 		return "", err
 	}
-	s.mfaMu.Lock()
-	if s.mfaFlows == nil {
-		s.mfaFlows = map[string]mfaFlow{}
-	}
 	now := time.Now().UTC()
-	for key, flow := range s.mfaFlows {
-		if now.After(flow.Expires) {
-			delete(s.mfaFlows, key)
+	flow := mfaFlow{TenantUID: tenantUID, PrincipalUID: principalUID, Expires: now.Add(5 * time.Minute)}
+	if s.deps.Store != nil {
+		payload, err := json.Marshal(flow)
+		if err != nil {
+			return "", err
 		}
+		if err := s.deps.Store.PutAuthFlow(r.Context(), "mfa-challenge", token, payload, flow.Expires); err != nil {
+			return "", err
+		}
+	} else {
+		s.mfaMu.Lock()
+		if s.mfaFlows == nil {
+			s.mfaFlows = map[string]mfaFlow{}
+		}
+		for key, f := range s.mfaFlows {
+			if now.After(f.Expires) {
+				delete(s.mfaFlows, key)
+			}
+		}
+		s.mfaFlows[token] = flow
+		s.mfaMu.Unlock()
 	}
-	s.mfaFlows[token] = mfaFlow{TenantUID: tenantUID, PrincipalUID: principalUID, Expires: now.Add(5 * time.Minute)}
-	s.mfaMu.Unlock()
 	s.setWebCookie(w, r, "minicloud_mfa_challenge", token, "/", 300, http.SameSiteLaxMode)
 	return token, nil
 }
@@ -37,6 +50,22 @@ func (s *Server) validateMFAChallenge(r *http.Request, token string) (mfaFlow, b
 	cookie, err := r.Cookie("minicloud_mfa_challenge")
 	if err != nil || cookie.Value == "" || cookie.Value != token {
 		return mfaFlow{}, false
+	}
+	if s.deps.Store != nil {
+		rec, err := s.deps.Store.GetAuthFlow(r.Context(), "mfa-challenge", token)
+		if err != nil {
+			return mfaFlow{}, false
+		}
+		var flow mfaFlow
+		if err := json.Unmarshal(rec.Payload, &flow); err != nil {
+			return mfaFlow{}, false
+		}
+		flow.Attempts = rec.Attempts
+		if time.Now().UTC().After(flow.Expires) {
+			_ = s.deps.Store.DeleteAuthFlow(r.Context(), "mfa-challenge", token)
+			return mfaFlow{}, false
+		}
+		return flow, true
 	}
 	s.mfaMu.Lock()
 	defer s.mfaMu.Unlock()
@@ -49,6 +78,17 @@ func (s *Server) validateMFAChallenge(r *http.Request, token string) (mfaFlow, b
 }
 
 func (s *Server) recordMFAFailure(token string) (int, bool) {
+	if s.deps.Store != nil {
+		rec, err := s.deps.Store.IncrementAuthFlowAttempts(context.Background(), "mfa-challenge", token)
+		if err != nil {
+			return 0, true
+		}
+		if rec.Attempts >= 5 {
+			_ = s.deps.Store.DeleteAuthFlow(context.Background(), "mfa-challenge", token)
+			return rec.Attempts, true
+		}
+		return rec.Attempts, false
+	}
 	s.mfaMu.Lock()
 	defer s.mfaMu.Unlock()
 	flow, ok := s.mfaFlows[token]
@@ -65,9 +105,13 @@ func (s *Server) recordMFAFailure(token string) (int, bool) {
 }
 
 func (s *Server) clearMFAChallenge(w http.ResponseWriter, r *http.Request, token string) {
-	s.mfaMu.Lock()
-	delete(s.mfaFlows, token)
-	s.mfaMu.Unlock()
+	if s.deps.Store != nil {
+		_ = s.deps.Store.DeleteAuthFlow(r.Context(), "mfa-challenge", token)
+	} else {
+		s.mfaMu.Lock()
+		delete(s.mfaFlows, token)
+		s.mfaMu.Unlock()
+	}
 	s.setWebCookie(w, r, "minicloud_mfa_challenge", "", "/", -1, http.SameSiteLaxMode)
 }
 

@@ -424,7 +424,95 @@ func (_u *ResourceUpdate) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *ResourceUpdate) check() error {
+	if v, ok := _u.mutation.UID(); ok {
+		if err := resource.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "Resource.uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ResourceID(); ok {
+		if err := resource.ResourceIDValidator(v); err != nil {
+			return &ValidationError{Name: "resource_id", err: fmt.Errorf(`ent: validator failed for field "Resource.resource_id": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Name(); ok {
+		if err := resource.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "Resource.name": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Provider(); ok {
+		if err := resource.ProviderValidator(v); err != nil {
+			return &ValidationError{Name: "provider", err: fmt.Errorf(`ent: validator failed for field "Resource.provider": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.GetType(); ok {
+		if err := resource.TypeValidator(v); err != nil {
+			return &ValidationError{Name: "type", err: fmt.Errorf(`ent: validator failed for field "Resource.type": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.APIVersion(); ok {
+		if err := resource.APIVersionValidator(v); err != nil {
+			return &ValidationError{Name: "api_version", err: fmt.Errorf(`ent: validator failed for field "Resource.api_version": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := resource.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "Resource.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ProjectUID(); ok {
+		if err := resource.ProjectUIDValidator(v); err != nil {
+			return &ValidationError{Name: "project_uid", err: fmt.Errorf(`ent: validator failed for field "Resource.project_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.GroupUID(); ok {
+		if err := resource.GroupUIDValidator(v); err != nil {
+			return &ValidationError{Name: "group_uid", err: fmt.Errorf(`ent: validator failed for field "Resource.group_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TenantName(); ok {
+		if err := resource.TenantNameValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_name", err: fmt.Errorf(`ent: validator failed for field "Resource.tenant_name": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ProjectName(); ok {
+		if err := resource.ProjectNameValidator(v); err != nil {
+			return &ValidationError{Name: "project_name", err: fmt.Errorf(`ent: validator failed for field "Resource.project_name": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.GroupName(); ok {
+		if err := resource.GroupNameValidator(v); err != nil {
+			return &ValidationError{Name: "group_name", err: fmt.Errorf(`ent: validator failed for field "Resource.group_name": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Location(); ok {
+		if err := resource.LocationValidator(v); err != nil {
+			return &ValidationError{Name: "location", err: fmt.Errorf(`ent: validator failed for field "Resource.location": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Plan(); ok {
+		if err := resource.PlanValidator(v); err != nil {
+			return &ValidationError{Name: "plan", err: fmt.Errorf(`ent: validator failed for field "Resource.plan": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Etag(); ok {
+		if err := resource.EtagValidator(v); err != nil {
+			return &ValidationError{Name: "etag", err: fmt.Errorf(`ent: validator failed for field "Resource.etag": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.SubscriptionUID(); ok {
+		if err := resource.SubscriptionUIDValidator(v); err != nil {
+			return &ValidationError{Name: "subscription_uid", err: fmt.Errorf(`ent: validator failed for field "Resource.subscription_uid": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *ResourceUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(resource.Table, resource.Columns, sqlgraph.NewFieldSpec(resource.FieldID, field.TypeInt))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -957,7 +1045,95 @@ func (_u *ResourceUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *ResourceUpdateOne) check() error {
+	if v, ok := _u.mutation.UID(); ok {
+		if err := resource.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "Resource.uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ResourceID(); ok {
+		if err := resource.ResourceIDValidator(v); err != nil {
+			return &ValidationError{Name: "resource_id", err: fmt.Errorf(`ent: validator failed for field "Resource.resource_id": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Name(); ok {
+		if err := resource.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "Resource.name": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Provider(); ok {
+		if err := resource.ProviderValidator(v); err != nil {
+			return &ValidationError{Name: "provider", err: fmt.Errorf(`ent: validator failed for field "Resource.provider": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.GetType(); ok {
+		if err := resource.TypeValidator(v); err != nil {
+			return &ValidationError{Name: "type", err: fmt.Errorf(`ent: validator failed for field "Resource.type": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.APIVersion(); ok {
+		if err := resource.APIVersionValidator(v); err != nil {
+			return &ValidationError{Name: "api_version", err: fmt.Errorf(`ent: validator failed for field "Resource.api_version": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := resource.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "Resource.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ProjectUID(); ok {
+		if err := resource.ProjectUIDValidator(v); err != nil {
+			return &ValidationError{Name: "project_uid", err: fmt.Errorf(`ent: validator failed for field "Resource.project_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.GroupUID(); ok {
+		if err := resource.GroupUIDValidator(v); err != nil {
+			return &ValidationError{Name: "group_uid", err: fmt.Errorf(`ent: validator failed for field "Resource.group_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TenantName(); ok {
+		if err := resource.TenantNameValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_name", err: fmt.Errorf(`ent: validator failed for field "Resource.tenant_name": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ProjectName(); ok {
+		if err := resource.ProjectNameValidator(v); err != nil {
+			return &ValidationError{Name: "project_name", err: fmt.Errorf(`ent: validator failed for field "Resource.project_name": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.GroupName(); ok {
+		if err := resource.GroupNameValidator(v); err != nil {
+			return &ValidationError{Name: "group_name", err: fmt.Errorf(`ent: validator failed for field "Resource.group_name": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Location(); ok {
+		if err := resource.LocationValidator(v); err != nil {
+			return &ValidationError{Name: "location", err: fmt.Errorf(`ent: validator failed for field "Resource.location": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Plan(); ok {
+		if err := resource.PlanValidator(v); err != nil {
+			return &ValidationError{Name: "plan", err: fmt.Errorf(`ent: validator failed for field "Resource.plan": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Etag(); ok {
+		if err := resource.EtagValidator(v); err != nil {
+			return &ValidationError{Name: "etag", err: fmt.Errorf(`ent: validator failed for field "Resource.etag": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.SubscriptionUID(); ok {
+		if err := resource.SubscriptionUIDValidator(v); err != nil {
+			return &ValidationError{Name: "subscription_uid", err: fmt.Errorf(`ent: validator failed for field "Resource.subscription_uid": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *ResourceUpdateOne) sqlSave(ctx context.Context) (_node *Resource, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(resource.Table, resource.Columns, sqlgraph.NewFieldSpec(resource.FieldID, field.TypeInt))
 	id, ok := _u.mutation.ID()
 	if !ok {

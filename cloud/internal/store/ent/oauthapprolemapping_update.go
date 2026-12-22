@@ -130,7 +130,35 @@ func (_u *OAuthAppRoleMappingUpdate) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *OAuthAppRoleMappingUpdate) check() error {
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := oauthapprolemapping.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "OAuthAppRoleMapping.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ClientID(); ok {
+		if err := oauthapprolemapping.ClientIDValidator(v); err != nil {
+			return &ValidationError{Name: "client_id", err: fmt.Errorf(`ent: validator failed for field "OAuthAppRoleMapping.client_id": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.GroupName(); ok {
+		if err := oauthapprolemapping.GroupNameValidator(v); err != nil {
+			return &ValidationError{Name: "group_name", err: fmt.Errorf(`ent: validator failed for field "OAuthAppRoleMapping.group_name": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Role(); ok {
+		if err := oauthapprolemapping.RoleValidator(v); err != nil {
+			return &ValidationError{Name: "role", err: fmt.Errorf(`ent: validator failed for field "OAuthAppRoleMapping.role": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *OAuthAppRoleMappingUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(oauthapprolemapping.Table, oauthapprolemapping.Columns, sqlgraph.NewFieldSpec(oauthapprolemapping.FieldID, field.TypeInt))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -289,7 +317,35 @@ func (_u *OAuthAppRoleMappingUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *OAuthAppRoleMappingUpdateOne) check() error {
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := oauthapprolemapping.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "OAuthAppRoleMapping.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ClientID(); ok {
+		if err := oauthapprolemapping.ClientIDValidator(v); err != nil {
+			return &ValidationError{Name: "client_id", err: fmt.Errorf(`ent: validator failed for field "OAuthAppRoleMapping.client_id": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.GroupName(); ok {
+		if err := oauthapprolemapping.GroupNameValidator(v); err != nil {
+			return &ValidationError{Name: "group_name", err: fmt.Errorf(`ent: validator failed for field "OAuthAppRoleMapping.group_name": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Role(); ok {
+		if err := oauthapprolemapping.RoleValidator(v); err != nil {
+			return &ValidationError{Name: "role", err: fmt.Errorf(`ent: validator failed for field "OAuthAppRoleMapping.role": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *OAuthAppRoleMappingUpdateOne) sqlSave(ctx context.Context) (_node *OAuthAppRoleMapping, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(oauthapprolemapping.Table, oauthapprolemapping.Columns, sqlgraph.NewFieldSpec(oauthapprolemapping.FieldID, field.TypeInt))
 	id, ok := _u.mutation.ID()
 	if !ok {

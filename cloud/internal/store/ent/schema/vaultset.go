@@ -17,17 +17,17 @@ func (VaultSet) Annotations() []schema.Annotation {
 
 func (VaultSet) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("uid").Unique(),
-		field.String("tenant_uid"),
-		field.String("name"),
+		field.String("uid").MaxLen(64).Unique(),
+		field.String("tenant_uid").MaxLen(64),
+		field.String("name").MaxLen(128),
 		field.Int("key_version").Default(1),
-		field.String("key_fingerprint"),
+		field.String("key_fingerprint").MaxLen(128),
 		field.Int("version").Default(1),
 		field.Int("entry_count").Default(0),
 		field.Bytes("ciphertext"),
 		field.Bytes("nonce"),
-		field.String("created_by").Default(""),
-		field.String("updated_by").Default(""),
+		field.String("created_by").MaxLen(64).Default(""),
+		field.String("updated_by").MaxLen(64).Default(""),
 		field.Time("created_at"),
 		field.Time("updated_at"),
 	}

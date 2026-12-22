@@ -19,7 +19,7 @@ func principalMFAFromEnt(e *ent.PrincipalMFA) domain.PrincipalMFA {
 	return domain.PrincipalMFA{
 		PrincipalUID: e.PrincipalUID, TotpRef: e.TotpRef, Confirmed: e.Confirmed,
 		RecoveryHashes: hashes, RecoveryCodesRemaining: len(hashes),
-		LastUsedStep: e.LastUsedStep, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
+		LastUsedStep: e.LastUsedStep, Revision: e.Revision, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
 	}
 }
 
@@ -50,14 +50,40 @@ func (s *Store) SavePrincipalMFA(ctx context.Context, m domain.PrincipalMFA) err
 	if existing == nil {
 		_, err = s.client.PrincipalMFA.Create().
 			SetPrincipalUID(m.PrincipalUID).SetTotpRef(m.TotpRef).SetConfirmed(m.Confirmed).
-			SetRecoveryHashes(hashes).SetLastUsedStep(m.LastUsedStep).
+			SetRecoveryHashes(hashes).SetLastUsedStep(m.LastUsedStep).SetRevision(1).
 			SetCreatedAt(m.CreatedAt).SetUpdatedAt(m.UpdatedAt).Save(ctx)
 		return mapConstraint(err)
 	}
 	_, err = existing.Update().
 		SetTotpRef(m.TotpRef).SetConfirmed(m.Confirmed).SetRecoveryHashes(hashes).
-		SetLastUsedStep(m.LastUsedStep).SetUpdatedAt(m.UpdatedAt).Save(ctx)
+		SetLastUsedStep(m.LastUsedStep).SetRevision(existing.Revision + 1).
+		SetUpdatedAt(m.UpdatedAt).Save(ctx)
 	return err
+}
+
+// UpdatePrincipalMFAIfRevision met à jour MFA uniquement si la révision n'a
+// pas changé (protection multi-instances contre le rejeu TOTP/recovery).
+func (s *Store) UpdatePrincipalMFAIfRevision(ctx context.Context, m domain.PrincipalMFA, expectedRevision int64) error {
+	hashes := m.RecoveryHashes
+	if hashes == nil {
+		hashes = []string{}
+	}
+	now := m.UpdatedAt
+	if now.IsZero() {
+		now = nowUTC()
+	}
+	n, err := s.client.PrincipalMFA.Update().Where(
+		principalmfa.PrincipalUIDEQ(m.PrincipalUID), principalmfa.RevisionEQ(expectedRevision),
+	).SetTotpRef(m.TotpRef).SetConfirmed(m.Confirmed).SetRecoveryHashes(hashes).
+		SetLastUsedStep(m.LastUsedStep).SetRevision(expectedRevision + 1).
+		SetUpdatedAt(now).Save(ctx)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrStaleGeneration
+	}
+	return nil
 }
 
 func (s *Store) DeletePrincipalMFA(ctx context.Context, principalUID string) error {

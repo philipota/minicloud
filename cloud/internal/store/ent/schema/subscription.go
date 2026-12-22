@@ -17,11 +17,11 @@ func (Subscription) Annotations() []schema.Annotation {
 
 func (Subscription) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("uid").Unique(),
-		field.String("tenant_uid"),
-		field.String("name"),
-		field.String("plan").Default("standard"),
-		field.String("state").Default("Active"),
+		field.String("uid").MaxLen(64).Unique(),
+		field.String("tenant_uid").MaxLen(64),
+		field.String("name").MaxLen(128),
+		field.String("plan").MaxLen(64).Default("standard"),
+		field.String("state").MaxLen(32).Default("Active"),
 		field.Time("created_at"),
 		field.Time("updated_at"),
 	}

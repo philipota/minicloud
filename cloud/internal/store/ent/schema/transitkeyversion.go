@@ -17,10 +17,10 @@ func (TransitKeyVersion) Annotations() []schema.Annotation {
 
 func (TransitKeyVersion) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("tenant_uid"),
-		field.String("key_uid"),
+		field.String("tenant_uid").MaxLen(64),
+		field.String("key_uid").MaxLen(64),
 		field.Int("version"),
-		field.String("key_fingerprint"),
+		field.String("key_fingerprint").MaxLen(128),
 		field.Bytes("ciphertext"),
 		field.Bytes("nonce"),
 		field.Time("created_at"),

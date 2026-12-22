@@ -9,11 +9,20 @@ import (
 // AuditEvent is the predicate function for auditevent builders.
 type AuditEvent func(*sql.Selector)
 
+// AuthFlow is the predicate function for authflow builders.
+type AuthFlow func(*sql.Selector)
+
+// ControlKey is the predicate function for controlkey builders.
+type ControlKey func(*sql.Selector)
+
 // DirectoryBlock is the predicate function for directoryblock builders.
 type DirectoryBlock func(*sql.Selector)
 
 // GroupMember is the predicate function for groupmember builders.
 type GroupMember func(*sql.Selector)
+
+// LeaderLease is the predicate function for leaderlease builders.
+type LeaderLease func(*sql.Selector)
 
 // ManagedIdentity is the predicate function for managedidentity builders.
 type ManagedIdentity func(*sql.Selector)
@@ -36,6 +45,9 @@ type OAuthRefreshToken func(*sql.Selector)
 // Operation is the predicate function for operation builders.
 type Operation func(*sql.Selector)
 
+// OperationIdempotency is the predicate function for operationidempotency builders.
+type OperationIdempotency func(*sql.Selector)
+
 // Principal is the predicate function for principal builders.
 type Principal func(*sql.Selector)
 
@@ -44,6 +56,9 @@ type PrincipalMFA func(*sql.Selector)
 
 // Project is the predicate function for project builders.
 type Project func(*sql.Selector)
+
+// RateLimitBucket is the predicate function for ratelimitbucket builders.
+type RateLimitBucket func(*sql.Selector)
 
 // Resource is the predicate function for resource builders.
 type Resource func(*sql.Selector)
@@ -66,6 +81,9 @@ type Secret func(*sql.Selector)
 // Setting is the predicate function for setting builders.
 type Setting func(*sql.Selector)
 
+// SetupToken is the predicate function for setuptoken builders.
+type SetupToken func(*sql.Selector)
+
 // Subscription is the predicate function for subscription builders.
 type Subscription func(*sql.Selector)
 
@@ -86,3 +104,6 @@ type VaultSet func(*sql.Selector)
 
 // VaultSetVersion is the predicate function for vaultsetversion builders.
 type VaultSetVersion func(*sql.Selector)
+
+// WebSession is the predicate function for websession builders.
+type WebSession func(*sql.Selector)

@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+
+	"github.com/philipota/arp-homelab/cloud/internal/store"
 	"golang.org/x/oauth2"
 )
 
@@ -38,6 +40,7 @@ type OIDCManager struct {
 	http     *http.Client
 	mu       sync.Mutex
 	flows    map[string]oidcFlow
+	st       *store.Store
 }
 
 func newOIDCHTTPClient(caFile string) (*http.Client, error) {
@@ -60,6 +63,10 @@ func newOIDCHTTPClient(caFile string) (*http.Client, error) {
 }
 
 func NewOIDCManager(ctx context.Context, issuer, clientID, clientSecret, redirectURL, caFile string) (*OIDCManager, error) {
+	return NewOIDCManagerWithStore(ctx, issuer, clientID, clientSecret, redirectURL, caFile, nil)
+}
+
+func NewOIDCManagerWithStore(ctx context.Context, issuer, clientID, clientSecret, redirectURL, caFile string, st *store.Store) (*OIDCManager, error) {
 	client, err := newOIDCHTTPClient(caFile)
 	if err != nil {
 		return nil, err
@@ -74,7 +81,7 @@ func NewOIDCManager(ctx context.Context, issuer, clientID, clientSecret, redirec
 		provider: provider,
 		config:   oauth2.Config{ClientID: clientID, ClientSecret: clientSecret, Endpoint: provider.Endpoint(), RedirectURL: redirectURL, Scopes: []string{oidc.ScopeOpenID, "profile", "email", "groups"}},
 		verifier: provider.Verifier(&oidc.Config{ClientID: clientID}),
-		http:     client, flows: map[string]oidcFlow{},
+		http:     client, flows: map[string]oidcFlow{}, st: st,
 	}, nil
 }
 
@@ -97,18 +104,29 @@ func (m *OIDCManager) Start() (string, string, error) {
 		return "", "", err
 	}
 	now := time.Now().UTC()
-	m.mu.Lock()
-	for k, f := range m.flows {
-		if now.After(f.Expires) {
-			delete(m.flows, k)
+	flow := oidcFlow{Nonce: nonce, Verifier: verifier, Expires: now.Add(10 * time.Minute)}
+	if m.st != nil {
+		payload, err := json.Marshal(flow)
+		if err != nil {
+			return "", "", err
 		}
-	}
-	if len(m.flows) > 1000 {
+		if err := m.st.PutAuthFlow(context.Background(), "oidc-flow", state, payload, flow.Expires); err != nil {
+			return "", "", err
+		}
+	} else {
+		m.mu.Lock()
+		for k, f := range m.flows {
+			if now.After(f.Expires) {
+				delete(m.flows, k)
+			}
+		}
+		if len(m.flows) > 1000 {
+			m.mu.Unlock()
+			return "", "", errors.New("trop de connexions en attente")
+		}
+		m.flows[state] = flow
 		m.mu.Unlock()
-		return "", "", errors.New("trop de connexions en attente")
 	}
-	m.flows[state] = oidcFlow{Nonce: nonce, Verifier: verifier, Expires: now.Add(10 * time.Minute)}
-	m.mu.Unlock()
 	url := m.config.AuthCodeURL(state, oauth2.SetAuthURLParam("nonce", nonce), oauth2.SetAuthURLParam("code_challenge", pkce(verifier)), oauth2.SetAuthURLParam("code_challenge_method", "S256"))
 	return url, state, nil
 }
@@ -142,13 +160,28 @@ func parseGroups(raw json.RawMessage) []string {
 }
 
 func (m *OIDCManager) Exchange(ctx context.Context, state, code string) (OIDCIdentity, error) {
-	m.mu.Lock()
-	flow, ok := m.flows[state]
-	if ok {
-		delete(m.flows, state)
+	var flow oidcFlow
+	if m.st != nil {
+		rec, err := m.st.ConsumeAuthFlow(ctx, "oidc-flow", state)
+		if err != nil {
+			return OIDCIdentity{}, errors.New("state OIDC expiré ou inconnu")
+		}
+		if err := json.Unmarshal(rec.Payload, &flow); err != nil {
+			return OIDCIdentity{}, errors.New("state OIDC expiré ou inconnu")
+		}
+	} else {
+		m.mu.Lock()
+		var ok bool
+		flow, ok = m.flows[state]
+		if ok {
+			delete(m.flows, state)
+		}
+		m.mu.Unlock()
+		if !ok {
+			return OIDCIdentity{}, errors.New("state OIDC expiré ou inconnu")
+		}
 	}
-	m.mu.Unlock()
-	if !ok || time.Now().UTC().After(flow.Expires) {
+	if time.Now().UTC().After(flow.Expires) {
 		return OIDCIdentity{}, errors.New("state OIDC expiré ou inconnu")
 	}
 	octx := oidc.ClientContext(ctx, m.http)

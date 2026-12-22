@@ -14,10 +14,16 @@ type Tx struct {
 	config
 	// AuditEvent is the client for interacting with the AuditEvent builders.
 	AuditEvent *AuditEventClient
+	// AuthFlow is the client for interacting with the AuthFlow builders.
+	AuthFlow *AuthFlowClient
+	// ControlKey is the client for interacting with the ControlKey builders.
+	ControlKey *ControlKeyClient
 	// DirectoryBlock is the client for interacting with the DirectoryBlock builders.
 	DirectoryBlock *DirectoryBlockClient
 	// GroupMember is the client for interacting with the GroupMember builders.
 	GroupMember *GroupMemberClient
+	// LeaderLease is the client for interacting with the LeaderLease builders.
+	LeaderLease *LeaderLeaseClient
 	// ManagedIdentity is the client for interacting with the ManagedIdentity builders.
 	ManagedIdentity *ManagedIdentityClient
 	// OAuthAppRole is the client for interacting with the OAuthAppRole builders.
@@ -32,12 +38,16 @@ type Tx struct {
 	OAuthRefreshToken *OAuthRefreshTokenClient
 	// Operation is the client for interacting with the Operation builders.
 	Operation *OperationClient
+	// OperationIdempotency is the client for interacting with the OperationIdempotency builders.
+	OperationIdempotency *OperationIdempotencyClient
 	// Principal is the client for interacting with the Principal builders.
 	Principal *PrincipalClient
 	// PrincipalMFA is the client for interacting with the PrincipalMFA builders.
 	PrincipalMFA *PrincipalMFAClient
 	// Project is the client for interacting with the Project builders.
 	Project *ProjectClient
+	// RateLimitBucket is the client for interacting with the RateLimitBucket builders.
+	RateLimitBucket *RateLimitBucketClient
 	// Resource is the client for interacting with the Resource builders.
 	Resource *ResourceClient
 	// ResourceGroup is the client for interacting with the ResourceGroup builders.
@@ -52,6 +62,8 @@ type Tx struct {
 	Secret *SecretClient
 	// Setting is the client for interacting with the Setting builders.
 	Setting *SettingClient
+	// SetupToken is the client for interacting with the SetupToken builders.
+	SetupToken *SetupTokenClient
 	// Subscription is the client for interacting with the Subscription builders.
 	Subscription *SubscriptionClient
 	// Tenant is the client for interacting with the Tenant builders.
@@ -66,6 +78,8 @@ type Tx struct {
 	VaultSet *VaultSetClient
 	// VaultSetVersion is the client for interacting with the VaultSetVersion builders.
 	VaultSetVersion *VaultSetVersionClient
+	// WebSession is the client for interacting with the WebSession builders.
+	WebSession *WebSessionClient
 
 	// lazily loaded.
 	client     *Client
@@ -198,8 +212,11 @@ func (tx *Tx) Client() *Client {
 
 func (tx *Tx) init() {
 	tx.AuditEvent = NewAuditEventClient(tx.config)
+	tx.AuthFlow = NewAuthFlowClient(tx.config)
+	tx.ControlKey = NewControlKeyClient(tx.config)
 	tx.DirectoryBlock = NewDirectoryBlockClient(tx.config)
 	tx.GroupMember = NewGroupMemberClient(tx.config)
+	tx.LeaderLease = NewLeaderLeaseClient(tx.config)
 	tx.ManagedIdentity = NewManagedIdentityClient(tx.config)
 	tx.OAuthAppRole = NewOAuthAppRoleClient(tx.config)
 	tx.OAuthAppRoleMapping = NewOAuthAppRoleMappingClient(tx.config)
@@ -207,9 +224,11 @@ func (tx *Tx) init() {
 	tx.OAuthConsent = NewOAuthConsentClient(tx.config)
 	tx.OAuthRefreshToken = NewOAuthRefreshTokenClient(tx.config)
 	tx.Operation = NewOperationClient(tx.config)
+	tx.OperationIdempotency = NewOperationIdempotencyClient(tx.config)
 	tx.Principal = NewPrincipalClient(tx.config)
 	tx.PrincipalMFA = NewPrincipalMFAClient(tx.config)
 	tx.Project = NewProjectClient(tx.config)
+	tx.RateLimitBucket = NewRateLimitBucketClient(tx.config)
 	tx.Resource = NewResourceClient(tx.config)
 	tx.ResourceGroup = NewResourceGroupClient(tx.config)
 	tx.ResourceLock = NewResourceLockClient(tx.config)
@@ -217,6 +236,7 @@ func (tx *Tx) init() {
 	tx.RoleDefinition = NewRoleDefinitionClient(tx.config)
 	tx.Secret = NewSecretClient(tx.config)
 	tx.Setting = NewSettingClient(tx.config)
+	tx.SetupToken = NewSetupTokenClient(tx.config)
 	tx.Subscription = NewSubscriptionClient(tx.config)
 	tx.Tenant = NewTenantClient(tx.config)
 	tx.Token = NewTokenClient(tx.config)
@@ -224,6 +244,7 @@ func (tx *Tx) init() {
 	tx.TransitKeyVersion = NewTransitKeyVersionClient(tx.config)
 	tx.VaultSet = NewVaultSetClient(tx.config)
 	tx.VaultSetVersion = NewVaultSetVersionClient(tx.config)
+	tx.WebSession = NewWebSessionClient(tx.config)
 }
 
 // txDriver wraps the given dialect.Tx with a nop dialect.Driver implementation.

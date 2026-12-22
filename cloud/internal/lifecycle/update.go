@@ -136,7 +136,7 @@ func (m *Manager) Update(ctx context.Context, opts InstallOptions) (Status, erro
 		return Status{}, rollback(err)
 	}
 	if !cfg.NoSystemd {
-		if _, err := WriteSystemdUnit(cfg.SystemdDir, prefix, cfg.StateDir); err != nil {
+		if _, err := WriteSystemdUnitWithDatabase(cfg.SystemdDir, prefix, cfg.StateDir, cfg.DatabaseMode); err != nil {
 			return Status{}, rollback(err)
 		}
 	}
@@ -253,7 +253,7 @@ func (m *Manager) Rollback(ctx context.Context, opts InstallOptions) (Status, er
 		}
 	}
 	if !cfg.NoSystemd {
-		if _, err := WriteSystemdUnit(cfg.SystemdDir, prefix, cfg.StateDir); err != nil {
+		if _, err := WriteSystemdUnitWithDatabase(cfg.SystemdDir, prefix, cfg.StateDir, cfg.DatabaseMode); err != nil {
 			return Status{}, rollbackErr(err)
 		}
 	}

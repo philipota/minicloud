@@ -45,6 +45,17 @@ func ValidColumn(column string) bool {
 	return false
 }
 
+var (
+	// TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	TenantUIDValidator func(string) error
+	// ClientIDValidator is a validator for the "client_id" field. It is called by the builders before save.
+	ClientIDValidator func(string) error
+	// GroupNameValidator is a validator for the "group_name" field. It is called by the builders before save.
+	GroupNameValidator func(string) error
+	// RoleValidator is a validator for the "role" field. It is called by the builders before save.
+	RoleValidator func(string) error
+)
+
 // OrderOption defines the ordering options for the OAuthAppRoleMapping queries.
 type OrderOption func(*sql.Selector)
 

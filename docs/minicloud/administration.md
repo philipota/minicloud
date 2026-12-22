@@ -22,22 +22,73 @@ diagnostic de MiniCloud.
 
 ### Base de données du control plane
 
-MiniCloud utilise **SQLite** (pilote Go pur `modernc.org/sqlite`, mode WAL,
-connexion unique, PRAGMAs par connexion) accédé via l'ORM typé **Ent**
-(`cloud/internal/store/ent`, schémas Go versionnés, requêtes et prédicats
-typés, migration `Schema.Create`). Aucun SQL brut n'est écrit dans le code
-applicatif. Les snapshots cohérents utilisent l'API de sauvegarde en ligne de
-SQLite. Aucun conteneur MariaDB/PostgreSQL n'est requis pour le control plane :
-il est mono-hôte/mono-actif. Les moteurs MariaDB/PostgreSQL restent disponibles
-comme services de données pour les ressources applicatives (`db/postgresql`,
-`db/mysql`).
+La base du control plane est choisie à l'installation (`--database`) :
+`sqlite`, `mariadb`, `postgresql`, `mariadb-external`, `postgresql-external`
+ou `tidb-external`. Tous les modes utilisent l'ORM typé **Ent** (schémas Go,
+`Schema.Create`) : aucun SQL brut n'est écrit dans le code applicatif.
 
-Une migration du control plane vers PostgreSQL/MariaDB ne se justifierait que
-pour un besoin réel de multi-instances HA, de très forte concurrence ou de
-PITR/réplicas externes ; Ent fournit déjà une partie de l'abstraction, mais il
-faudrait encore externaliser sessions/verrous et adapter la chaîne de
-sauvegarde. Décision et prérequis détaillés :
-[`docs/superpowers/specs/2026-12-22-minicloud-control-plane-database-design.md`](../superpowers/specs/2026-12-22-minicloud-control-plane-database-design.md).
+| Mode | Fonctionnement | HA |
+| --- | --- | --- |
+| `sqlite` | SQLite WAL local, partageable entre plusieurs processus MiniCloud du même hôte | processus seulement, pas de bascule machine |
+| `mariadb` / `postgresql` | base locale entièrement gérée par MiniCloud via le runtime OCI/systemd (image épinglée, volume sous `state-dir`, port loopback dédié, identifiants générés, healthcheck) | mono-hôte |
+| `mariadb-external` / `postgresql-external` | connexion à un serveur ou cluster HA existant par DSN | HA multi-hôtes possible |
+| `tidb-external` | connexion à un cluster TiDB existant via le protocole MySQL | HA multi-hôtes possible |
+
+Exemples :
+
+```bash
+# SQLite local multi-processus (défaut)
+sudo minicloud system install --archive ... --database sqlite
+
+# PostgreSQL managé localement par MiniCloud
+sudo minicloud system install --archive ... --database postgresql
+
+# PostgreSQL externe HA (DSN dans un fichier 0600)
+sudo minicloud system install --archive ... --database postgresql-external \
+  --database-dsn-file /etc/minicloud/postgres.dsn
+
+# TiDB externe
+sudo minicloud system install --archive ... --database tidb-external \
+  --database-dsn-file /etc/minicloud/tidb.dsn
+```
+
+Le DSN externe n'est jamais écrit dans `bootstrap.json` ou `install.json` :
+MiniCloud le conserve dans `<state-dir>/database.dsn` (`0600`) ou utilise
+`MINICLOUD_DATABASE_URL`. Les bases locales managées utilisent
+`<state-dir>/database.json` et des identifiants générés dans
+`<state-dir>/database.credentials.json` (`0600`) ; leur unité systemd est
+ordonnée avant `minicloud.service`.
+
+> Les modes locaux (`sqlite`, `mariadb`, `postgresql`) sont **mono-hôte** :
+> une panne de la machine arrête le control plane et sa base. La vraie HA
+> multi-hôtes nécessite un cluster externe HA.
+
+### HA du control plane
+
+En mode externe HA, plusieurs instances `cloudd` sans état persistant obligatoire
+partagent la même base derrière un load balancer. Sont persistés en base :
+sessions web, flux OIDC/PKCE, flux de connexion intégrée, codes d'autorisation
+IdP, défis MFA, limiteurs de tentatives, jetons de setup à usage unique et
+baux de leader. Un seul `cloudd` élu exécute le contrôleur et les opérations
+automatiques ; les autres servent l'API, le portail et l'identité, puis prennent
+le relais après expiration du bail. Les opérations sont réclamées atomiquement
+pour éviter une double exécution.
+
+La clé `secrets.key` doit être identique sur tous les nœuds (fichier secret
+monté ou variable `MINICLOUD_MASTER_KEY_FILE`) ; la clé de signature IdP est
+partagée via la base, chiffrée avec cette clé maîtresse. Pour la HA de la base
+elle-même, utilisez un cluster PostgreSQL HA (Patroni/quorum ou service
+équivalent), MariaDB HA (Galera/MaxScale ou équivalent) ou TiDB. PostgreSQL
+externe est la référence recommandée.
+
+Les sauvegardes MiniCloud (`system backup`, `backup-repo`, snapshots
+pré-update) utilisent le snapshot SQLite natif en mode SQLite, et un export
+logique portable via Ent dans les modes MariaDB/PostgreSQL/TiDB. Pour la HA et
+le PITR, complétez par les sauvegardes natives du cluster externe.
+
+Les workloads restent liés à leur hôte (runtime systemd/OCI local) et les
+états DNS/ingress/ACME ne sont pas répliqués automatiquement entre nœuds : la
+HA ci-dessus couvre le control plane.
 
 ## 2. Construire une release
 
@@ -120,8 +171,8 @@ Comportement transactionnel :
    chemins absolus et liens symboliques) dans un répertoire temporaire ;
 2. bascule atomique dans `releases/<version>` puis mise à jour des liens
    `current`/`previous` ;
-3. bootstrap idempotent de l'état (`secrets.key`, `state.db`, `bootstrap.json`,
-   `setup.token`) sans écraser les données existantes ;
+3. bootstrap idempotent de l'état (`secrets.key`, base configurée par `--database`,
+   `bootstrap.json`, `setup.token`) sans écraser les données existantes ;
 4. écriture de `install.json` (`0600`), de l'unité systemd et démarrage ;
 5. healthcheck `GET /healthz` ; en cas d'échec, retour à l'installation
    précédente (liens, configuration, unité, redémarrage) et erreur non nulle.
@@ -148,9 +199,9 @@ sudo /opt/minicloud/current/bin/minicloud system rollback --restore-state --yes 
 
 - refuse de réinstaller la version courante ;
 - arrête le service (sauf `--no-start` ou installation `--no-systemd`) ;
-- crée un snapshot SQLite cohérent dans
+- crée un snapshot cohérent dans
   `<state-dir>/backups/pre-update-<horodatage>-<ancienne>-<nouvelle>.db`
-  (`0700`/`0600`) ;
+  (SQLite) ou `.json` (export logique des autres bases), en `0700`/`0600` ;
 - bascule `current`/`previous`, écrit `install.json`, redémarre et vérifie
   `/healthz` ;
 - en cas d'échec du démarrage ou du healthcheck : arrête la candidate, remet
@@ -159,7 +210,7 @@ sudo /opt/minicloud/current/bin/minicloud system rollback --restore-state --yes 
 - conserve les 5 derniers snapshots.
 
 `rollback` échange `current` et `previous` et revérifie le service. L'option
-`--restore-state` restaure le snapshot SQLite pré-update qui correspond à la
+`--restore-state` restaure le snapshot pré-update (SQLite ou logique) qui correspond à la
 transition `previous → current` (par exemple `1.0 → 2.0` lors d'un retour de
 `2.0` vers `1.0`) et exige `--yes`. Un snapshot de sécurité de l'état courant
 est pris dans `<state-dir>/backups/safety/` après l'arrêt du service, avant
@@ -199,14 +250,17 @@ et n'utilise plus de port codé en dur :
   "acmeEmail": "admin@example.test",
   "tlsCertFile": "",
   "tlsKeyFile": "",
-  "publicIp": "203.0.113.10"
+  "publicIp": "203.0.113.10",
+  "databaseMode": "sqlite",
+  "databaseDsnFile": ""
 }
 ```
 
 Ici aussi `bootstrap.json` est en `0600` et ne contient aucun secret. Les
 overrides d'environnement documentés restent disponibles :
 `MINICLOUD_DNS_ADDR` (prioritaire sur `dnsListen`), `MINICLOUD_STATE_DIR`,
-`MINICLOUD_SYSTEMD_DIR`, `MINICLOUD_CA_FILE`.
+`MINICLOUD_SYSTEMD_DIR`, `MINICLOUD_CA_FILE`, `MINICLOUD_DATABASE_URL`
+(externe) et `MINICLOUD_MASTER_KEY_FILE`.
 
 Au démarrage, `cloudd` lance :
 

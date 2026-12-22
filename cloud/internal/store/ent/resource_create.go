@@ -270,44 +270,114 @@ func (_c *ResourceCreate) check() error {
 	if _, ok := _c.mutation.UID(); !ok {
 		return &ValidationError{Name: "uid", err: errors.New(`ent: missing required field "Resource.uid"`)}
 	}
+	if v, ok := _c.mutation.UID(); ok {
+		if err := resource.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "Resource.uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.ResourceID(); !ok {
 		return &ValidationError{Name: "resource_id", err: errors.New(`ent: missing required field "Resource.resource_id"`)}
+	}
+	if v, ok := _c.mutation.ResourceID(); ok {
+		if err := resource.ResourceIDValidator(v); err != nil {
+			return &ValidationError{Name: "resource_id", err: fmt.Errorf(`ent: validator failed for field "Resource.resource_id": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.Name(); !ok {
 		return &ValidationError{Name: "name", err: errors.New(`ent: missing required field "Resource.name"`)}
 	}
+	if v, ok := _c.mutation.Name(); ok {
+		if err := resource.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "Resource.name": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.Provider(); !ok {
 		return &ValidationError{Name: "provider", err: errors.New(`ent: missing required field "Resource.provider"`)}
+	}
+	if v, ok := _c.mutation.Provider(); ok {
+		if err := resource.ProviderValidator(v); err != nil {
+			return &ValidationError{Name: "provider", err: fmt.Errorf(`ent: validator failed for field "Resource.provider": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.GetType(); !ok {
 		return &ValidationError{Name: "type", err: errors.New(`ent: missing required field "Resource.type"`)}
 	}
+	if v, ok := _c.mutation.GetType(); ok {
+		if err := resource.TypeValidator(v); err != nil {
+			return &ValidationError{Name: "type", err: fmt.Errorf(`ent: validator failed for field "Resource.type": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.APIVersion(); !ok {
 		return &ValidationError{Name: "api_version", err: errors.New(`ent: missing required field "Resource.api_version"`)}
+	}
+	if v, ok := _c.mutation.APIVersion(); ok {
+		if err := resource.APIVersionValidator(v); err != nil {
+			return &ValidationError{Name: "api_version", err: fmt.Errorf(`ent: validator failed for field "Resource.api_version": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.TenantUID(); !ok {
 		return &ValidationError{Name: "tenant_uid", err: errors.New(`ent: missing required field "Resource.tenant_uid"`)}
 	}
+	if v, ok := _c.mutation.TenantUID(); ok {
+		if err := resource.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "Resource.tenant_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.ProjectUID(); !ok {
 		return &ValidationError{Name: "project_uid", err: errors.New(`ent: missing required field "Resource.project_uid"`)}
+	}
+	if v, ok := _c.mutation.ProjectUID(); ok {
+		if err := resource.ProjectUIDValidator(v); err != nil {
+			return &ValidationError{Name: "project_uid", err: fmt.Errorf(`ent: validator failed for field "Resource.project_uid": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.GroupUID(); !ok {
 		return &ValidationError{Name: "group_uid", err: errors.New(`ent: missing required field "Resource.group_uid"`)}
 	}
+	if v, ok := _c.mutation.GroupUID(); ok {
+		if err := resource.GroupUIDValidator(v); err != nil {
+			return &ValidationError{Name: "group_uid", err: fmt.Errorf(`ent: validator failed for field "Resource.group_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.TenantName(); !ok {
 		return &ValidationError{Name: "tenant_name", err: errors.New(`ent: missing required field "Resource.tenant_name"`)}
+	}
+	if v, ok := _c.mutation.TenantName(); ok {
+		if err := resource.TenantNameValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_name", err: fmt.Errorf(`ent: validator failed for field "Resource.tenant_name": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.ProjectName(); !ok {
 		return &ValidationError{Name: "project_name", err: errors.New(`ent: missing required field "Resource.project_name"`)}
 	}
+	if v, ok := _c.mutation.ProjectName(); ok {
+		if err := resource.ProjectNameValidator(v); err != nil {
+			return &ValidationError{Name: "project_name", err: fmt.Errorf(`ent: validator failed for field "Resource.project_name": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.GroupName(); !ok {
 		return &ValidationError{Name: "group_name", err: errors.New(`ent: missing required field "Resource.group_name"`)}
+	}
+	if v, ok := _c.mutation.GroupName(); ok {
+		if err := resource.GroupNameValidator(v); err != nil {
+			return &ValidationError{Name: "group_name", err: fmt.Errorf(`ent: validator failed for field "Resource.group_name": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.Location(); !ok {
 		return &ValidationError{Name: "location", err: errors.New(`ent: missing required field "Resource.location"`)}
 	}
+	if v, ok := _c.mutation.Location(); ok {
+		if err := resource.LocationValidator(v); err != nil {
+			return &ValidationError{Name: "location", err: fmt.Errorf(`ent: validator failed for field "Resource.location": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.Plan(); !ok {
 		return &ValidationError{Name: "plan", err: errors.New(`ent: missing required field "Resource.plan"`)}
+	}
+	if v, ok := _c.mutation.Plan(); ok {
+		if err := resource.PlanValidator(v); err != nil {
+			return &ValidationError{Name: "plan", err: fmt.Errorf(`ent: validator failed for field "Resource.plan": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.Generation(); !ok {
 		return &ValidationError{Name: "generation", err: errors.New(`ent: missing required field "Resource.generation"`)}
@@ -315,8 +385,18 @@ func (_c *ResourceCreate) check() error {
 	if _, ok := _c.mutation.Etag(); !ok {
 		return &ValidationError{Name: "etag", err: errors.New(`ent: missing required field "Resource.etag"`)}
 	}
+	if v, ok := _c.mutation.Etag(); ok {
+		if err := resource.EtagValidator(v); err != nil {
+			return &ValidationError{Name: "etag", err: fmt.Errorf(`ent: validator failed for field "Resource.etag": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.SubscriptionUID(); !ok {
 		return &ValidationError{Name: "subscription_uid", err: errors.New(`ent: missing required field "Resource.subscription_uid"`)}
+	}
+	if v, ok := _c.mutation.SubscriptionUID(); ok {
+		if err := resource.SubscriptionUIDValidator(v); err != nil {
+			return &ValidationError{Name: "subscription_uid", err: fmt.Errorf(`ent: validator failed for field "Resource.subscription_uid": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.SubscriptionName(); !ok {
 		return &ValidationError{Name: "subscription_name", err: errors.New(`ent: missing required field "Resource.subscription_name"`)}

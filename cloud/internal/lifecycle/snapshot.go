@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/philipota/arp-homelab/cloud/internal/database"
 	"github.com/philipota/arp-homelab/cloud/internal/store"
 )
 
@@ -18,35 +19,58 @@ func SnapshotDir(stateDir string) string { return filepath.Join(stateDir, "backu
 func SafetySnapshotDir(stateDir string) string { return filepath.Join(SnapshotDir(stateDir), "safety") }
 
 func writeSnapshot(ctx context.Context, stateDir, dir, name string) (string, error) {
-	dbPath := filepath.Join(stateDir, "state.db")
-	if _, err := os.Stat(dbPath); err != nil {
-		return "", fmt.Errorf("base d'état absente: %w", err)
-	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	if err := os.Chmod(dir, 0o700); err != nil {
 		return "", err
 	}
+	parsed, _, err := database.StateConfig(stateDir)
+	if err != nil {
+		return "", err
+	}
 	dest := filepath.Join(dir, name)
-	st, err := store.Open("file:" + dbPath)
+	if parsed.Info.Driver == "sqlite" {
+		dbPath := filepath.Join(stateDir, "state.db")
+		if _, err := os.Stat(dbPath); err != nil {
+			return "", fmt.Errorf("base d'état absente: %w", err)
+		}
+		st, err := store.Open("file:" + dbPath)
+		if err != nil {
+			return "", err
+		}
+		defer st.Close()
+		if err := st.SnapshotTo(ctx, dest); err != nil {
+			return "", err
+		}
+		return dest, nil
+	}
+	st, _, err := database.OpenStateStore(ctx, stateDir)
 	if err != nil {
 		return "", err
 	}
 	defer st.Close()
-	if err := st.SnapshotTo(ctx, dest); err != nil {
+	if err := st.ExportLogicalFile(ctx, dest); err != nil {
 		return "", err
 	}
 	return dest, nil
 }
 
+func snapshotExt(stateDir string) string {
+	parsed, _, err := database.StateConfig(stateDir)
+	if err == nil && parsed.Info.Driver != "sqlite" {
+		return ".json"
+	}
+	return ".db"
+}
+
 func SnapshotState(ctx context.Context, stateDir, fromVersion, toVersion string) (string, error) {
-	name := fmt.Sprintf("pre-update-%s-%s-to-%s.db", time.Now().UTC().Format("20060102T150405.000000000Z"), safeVersion(fromVersion), safeVersion(toVersion))
+	name := fmt.Sprintf("pre-update-%s-%s-to-%s%s", time.Now().UTC().Format("20060102T150405.000000000Z"), safeVersion(fromVersion), safeVersion(toVersion), snapshotExt(stateDir))
 	return writeSnapshot(ctx, stateDir, SnapshotDir(stateDir), name)
 }
 
 func SnapshotSafety(ctx context.Context, stateDir, fromVersion, reason string) (string, error) {
-	name := fmt.Sprintf("safety-%s-%s-%s.db", time.Now().UTC().Format("20060102T150405.000000000Z"), safeVersion(fromVersion), safeVersion(reason))
+	name := fmt.Sprintf("safety-%s-%s-%s%s", time.Now().UTC().Format("20060102T150405.000000000Z"), safeVersion(fromVersion), safeVersion(reason), snapshotExt(stateDir))
 	return writeSnapshot(ctx, stateDir, SafetySnapshotDir(stateDir), name)
 }
 
@@ -69,6 +93,15 @@ func safeVersion(v string) string {
 func RestoreSnapshot(stateDir, snapshotPath string) error {
 	if _, err := os.Stat(snapshotPath); err != nil {
 		return err
+	}
+	if strings.HasSuffix(snapshotPath, ".json") {
+		st, _, err := database.OpenStateStore(context.Background(), stateDir)
+		if err != nil {
+			return err
+		}
+		importErr := st.ImportLogicalFile(context.Background(), snapshotPath)
+		_ = st.Close()
+		return importErr
 	}
 	for _, suffix := range []string{"-wal", "-shm"} {
 		_ = os.Remove(filepath.Join(stateDir, "state.db"+suffix))
@@ -103,7 +136,7 @@ func ListSnapshots(stateDir string) []string {
 	}
 	out := []string{}
 	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".db") {
+		if !e.IsDir() && (strings.HasSuffix(e.Name(), ".db") || strings.HasSuffix(e.Name(), ".json")) {
 			out = append(out, filepath.Join(SnapshotDir(stateDir), e.Name()))
 		}
 	}
@@ -120,9 +153,10 @@ func LatestSnapshot(stateDir string) (string, error) {
 }
 
 func LatestSnapshotFor(stateDir, fromVersion, toVersion string) (string, error) {
-	suffix := fmt.Sprintf("-%s-to-%s.db", safeVersion(fromVersion), safeVersion(toVersion))
+	suffix := fmt.Sprintf("-%s-to-%s", safeVersion(fromVersion), safeVersion(toVersion))
 	for _, path := range ListSnapshots(stateDir) {
-		if strings.HasPrefix(filepath.Base(path), "pre-update-") && strings.HasSuffix(filepath.Base(path), suffix) {
+		base := filepath.Base(path)
+		if strings.HasPrefix(base, "pre-update-") && (strings.HasSuffix(base, suffix+".db") || strings.HasSuffix(base, suffix+".json")) {
 			return path, nil
 		}
 	}

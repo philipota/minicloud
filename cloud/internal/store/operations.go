@@ -2,12 +2,15 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"time"
 
 	"github.com/philipota/arp-homelab/cloud/internal/domain"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/operation"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/operationidempotency"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/resourcelock"
 )
 
@@ -36,6 +39,36 @@ func (s *Store) CreateOperation(ctx context.Context, op domain.Operation) error 
 		if count > 0 {
 			return ErrConflict
 		}
+	}
+	if op.IdempotencyKey != "" {
+		tx, err := s.client.Tx(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		create := tx.Operation.Create().
+			SetUID(op.UID).SetTargetUID(op.TargetUID).SetTargetKind(op.TargetKind).SetTargetID(op.TargetID).
+			SetProjectUID(op.ProjectUID).SetKind(op.Kind).SetStatus(op.Status).
+			SetTargetGeneration(op.TargetGeneration).SetProgress(op.Progress).SetError(op.Error).
+			SetActor(op.Actor).SetRequestID(op.RequestID).SetIdempotencyKey(op.IdempotencyKey).
+			SetCreatedAt(op.CreatedAt)
+		if op.StartedAt != nil {
+			create.SetStartedAt(*op.StartedAt)
+		}
+		if op.FinishedAt != nil {
+			create.SetFinishedAt(*op.FinishedAt)
+		}
+		if _, err := create.Save(ctx); err != nil {
+			return mapConstraint(err)
+		}
+		sum := sha256.Sum256([]byte(op.Actor + "\x00" + op.TargetUID + "\x00" + op.Kind + "\x00" + op.IdempotencyKey))
+		if _, err := tx.OperationIdempotency.Create().SetKeyHash(hex.EncodeToString(sum[:])).SetOperationUID(op.UID).SetCreatedAt(now).Save(ctx); err != nil {
+			if ent.IsConstraintError(err) {
+				return ErrConflict
+			}
+			return err
+		}
+		return tx.Commit()
 	}
 	create := s.client.Operation.Create().
 		SetUID(op.UID).SetTargetUID(op.TargetUID).SetTargetKind(op.TargetKind).SetTargetID(op.TargetID).
@@ -105,10 +138,30 @@ func (s *Store) UpdateOperationStatus(ctx context.Context, uid, status string, p
 	}
 	switch status {
 	case domain.OpSucceeded, domain.OpFailed, domain.OpCanceled:
-		update.SetFinishedAt(now)
+		update.SetFinishedAt(now).SetLeaseOwner("").ClearLeaseExpiresAt()
 	}
 	_, err = update.Save(ctx)
 	return err
+}
+
+// ClaimOperation réserve atomiquement une opération en attente (ou dont le
+// bail a expiré) pour le nœud courant.
+func (s *Store) ClaimOperation(ctx context.Context, uid, owner string, ttl time.Duration, now time.Time) (bool, error) {
+	if ttl <= 0 {
+		ttl = 15 * time.Minute
+	}
+	expires := now.Add(ttl)
+	n, err := s.client.Operation.Update().Where(
+		operation.UIDEQ(uid),
+		operation.Or(
+			operation.StatusEQ(domain.OpPending),
+			operation.And(operation.StatusEQ(domain.OpRunning), operation.LeaseExpiresAtLT(now)),
+		),
+	).SetStatus(domain.OpRunning).SetLeaseOwner(owner).SetLeaseExpiresAt(expires).Save(ctx)
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
 }
 
 func lockFromEnt(e *ent.ResourceLock) domain.ResourceLock {
@@ -165,6 +218,23 @@ func (s *Store) ListPendingOperations(ctx context.Context) ([]domain.Operation, 
 }
 
 func (s *Store) PurgeFinishedOperations(ctx context.Context, before time.Time) (int64, error) {
+	rows, err := s.client.Operation.Query().Where(
+		operation.StatusIn(domain.OpSucceeded, domain.OpFailed, domain.OpCanceled),
+		operation.FinishedAtNotNil(), operation.FinishedAtLT(before),
+	).All(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if len(rows) == 0 {
+		return 0, nil
+	}
+	uids := make([]string, 0, len(rows))
+	for _, r := range rows {
+		uids = append(uids, r.UID)
+	}
+	if _, err := s.client.OperationIdempotency.Delete().Where(operationidempotency.OperationUIDIn(uids...)).Exec(ctx); err != nil {
+		return 0, err
+	}
 	n, err := s.client.Operation.Delete().Where(
 		operation.StatusIn(domain.OpSucceeded, domain.OpFailed, domain.OpCanceled),
 		operation.FinishedAtNotNil(), operation.FinishedAtLT(before),

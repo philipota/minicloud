@@ -205,6 +205,10 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	if cwd == "" {
 		cwd = "/"
 	}
+	namespaces := []map[string]string{{"type": "pid"}, {"type": "ipc"}, {"type": "uts"}, {"type": "mount"}}
+	if !spec.HostNetwork {
+		namespaces = append(namespaces, map[string]string{"type": "network"})
+	}
 	config := map[string]any{
 		"ociVersion": "1.0.2",
 		"process": map[string]any{
@@ -219,7 +223,7 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 			{"destination": "/dev", "type": "tmpfs", "source": "tmpfs", "options": []string{"nosuid", "strictatime", "mode=755"}},
 		}, mounts...),
 		"linux": map[string]any{
-			"namespaces":  []map[string]string{{"type": "pid"}, {"type": "ipc"}, {"type": "uts"}, {"type": "mount"}, {"type": "network"}},
+			"namespaces":  namespaces,
 			"resources":   map[string]any{"memory": map[string]any{"limit": spec.MemoryMB * 1024 * 1024}, "cpu": map[string]any{"quota": int64(spec.CPUMillicores) * 1000, "period": 100000}},
 			"cgroupsPath": "minicloud/" + spec.ResourceUID,
 		},

@@ -21,6 +21,8 @@ const (
 	FieldRecoveryHashes = "recovery_hashes"
 	// FieldLastUsedStep holds the string denoting the last_used_step field in the database.
 	FieldLastUsedStep = "last_used_step"
+	// FieldRevision holds the string denoting the revision field in the database.
+	FieldRevision = "revision"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// FieldUpdatedAt holds the string denoting the updated_at field in the database.
@@ -37,6 +39,7 @@ var Columns = []string{
 	FieldConfirmed,
 	FieldRecoveryHashes,
 	FieldLastUsedStep,
+	FieldRevision,
 	FieldCreatedAt,
 	FieldUpdatedAt,
 }
@@ -52,10 +55,16 @@ func ValidColumn(column string) bool {
 }
 
 var (
+	// PrincipalUIDValidator is a validator for the "principal_uid" field. It is called by the builders before save.
+	PrincipalUIDValidator func(string) error
+	// TotpRefValidator is a validator for the "totp_ref" field. It is called by the builders before save.
+	TotpRefValidator func(string) error
 	// DefaultConfirmed holds the default value on creation for the "confirmed" field.
 	DefaultConfirmed bool
 	// DefaultLastUsedStep holds the default value on creation for the "last_used_step" field.
 	DefaultLastUsedStep int64
+	// DefaultRevision holds the default value on creation for the "revision" field.
+	DefaultRevision int64
 )
 
 // OrderOption defines the ordering options for the PrincipalMFA queries.
@@ -84,6 +93,11 @@ func ByConfirmed(opts ...sql.OrderTermOption) OrderOption {
 // ByLastUsedStep orders the results by the last_used_step field.
 func ByLastUsedStep(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldLastUsedStep, opts...).ToFunc()
+}
+
+// ByRevision orders the results by the revision field.
+func ByRevision(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRevision, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.

@@ -142,3 +142,25 @@ func (s *Service) Delete(ctx context.Context, tenantUID, ref string) error {
 	}
 	return nil
 }
+
+// Seal chiffre des données arbitraires avec la clé maîtresse (AES-256-GCM).
+func Seal(masterKey, plaintext []byte) (ciphertext, nonce []byte, err error) {
+	if len(masterKey) != 32 {
+		return nil, nil, errors.New("master key must be 32 bytes")
+	}
+	var key [32]byte
+	copy(key[:], masterKey)
+	svc := &Service{key: key}
+	return svc.seal(plaintext)
+}
+
+// Open déchiffre des données scellées par Seal.
+func Open(masterKey, ciphertext, nonce []byte) ([]byte, error) {
+	if len(masterKey) != 32 {
+		return nil, errors.New("master key must be 32 bytes")
+	}
+	var key [32]byte
+	copy(key[:], masterKey)
+	svc := &Service{key: key}
+	return svc.open(ciphertext, nonce)
+}

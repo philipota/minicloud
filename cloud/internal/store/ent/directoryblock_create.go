@@ -98,11 +98,26 @@ func (_c *DirectoryBlockCreate) check() error {
 	if _, ok := _c.mutation.TenantUID(); !ok {
 		return &ValidationError{Name: "tenant_uid", err: errors.New(`ent: missing required field "DirectoryBlock.tenant_uid"`)}
 	}
+	if v, ok := _c.mutation.TenantUID(); ok {
+		if err := directoryblock.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "DirectoryBlock.tenant_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.Subject(); !ok {
 		return &ValidationError{Name: "subject", err: errors.New(`ent: missing required field "DirectoryBlock.subject"`)}
 	}
+	if v, ok := _c.mutation.Subject(); ok {
+		if err := directoryblock.SubjectValidator(v); err != nil {
+			return &ValidationError{Name: "subject", err: fmt.Errorf(`ent: validator failed for field "DirectoryBlock.subject": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.Email(); !ok {
 		return &ValidationError{Name: "email", err: errors.New(`ent: missing required field "DirectoryBlock.email"`)}
+	}
+	if v, ok := _c.mutation.Email(); ok {
+		if err := directoryblock.EmailValidator(v); err != nil {
+			return &ValidationError{Name: "email", err: fmt.Errorf(`ent: validator failed for field "DirectoryBlock.email": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.BlockedAt(); !ok {
 		return &ValidationError{Name: "blocked_at", err: errors.New(`ent: missing required field "DirectoryBlock.blocked_at"`)}

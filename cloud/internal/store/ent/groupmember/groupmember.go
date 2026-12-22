@@ -39,6 +39,13 @@ func ValidColumn(column string) bool {
 	return false
 }
 
+var (
+	// GroupUIDValidator is a validator for the "group_uid" field. It is called by the builders before save.
+	GroupUIDValidator func(string) error
+	// PrincipalUIDValidator is a validator for the "principal_uid" field. It is called by the builders before save.
+	PrincipalUIDValidator func(string) error
+)
+
 // OrderOption defines the ordering options for the GroupMember queries.
 type OrderOption func(*sql.Selector)
 

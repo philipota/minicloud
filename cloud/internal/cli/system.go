@@ -63,10 +63,13 @@ func RunSystem(args []string, env Env) int {
 		public := fs.String("public-url", "https://localhost", "public URL")
 		email := fs.String("admin-email", "", "admin email")
 		systemd := fs.Bool("systemd", false, "install systemd unit")
+		dbMode := fs.String("database", "", "control-plane database mode")
+		dbDSN := fs.String("database-dsn", "", "external database DSN")
+		dbDSNFile := fs.String("database-dsn-file", "", "file containing external database DSN")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
 		}
-		res, err := bootstrap.Bootstrap(context.Background(), bootstrap.Options{StateDir: *state, ListenAddr: *listen, PublicURL: *public, AdminEmail: *email, Systemd: *systemd})
+		res, err := bootstrap.Bootstrap(context.Background(), bootstrap.Options{StateDir: *state, ListenAddr: *listen, PublicURL: *public, AdminEmail: *email, Systemd: *systemd, DatabaseMode: *dbMode, DatabaseDSN: *dbDSN, DatabaseDSNFile: *dbDSNFile})
 		if err != nil {
 			fmt.Fprintln(errOut, err)
 			return 1

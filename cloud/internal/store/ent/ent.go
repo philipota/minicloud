@@ -13,8 +13,11 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/auditevent"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/authflow"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/controlkey"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/directoryblock"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/groupmember"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/leaderlease"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/managedidentity"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/oauthapprole"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/oauthapprolemapping"
@@ -22,9 +25,11 @@ import (
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/oauthconsent"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/oauthrefreshtoken"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/operation"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/operationidempotency"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/principal"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/principalmfa"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/project"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/ratelimitbucket"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/resource"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/resourcegroup"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/resourcelock"
@@ -32,6 +37,7 @@ import (
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/roledefinition"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/secret"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/setting"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/setuptoken"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/subscription"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/tenant"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/token"
@@ -39,6 +45,7 @@ import (
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/transitkeyversion"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/vaultset"
 	"github.com/philipota/arp-homelab/cloud/internal/store/ent/vaultsetversion"
+	"github.com/philipota/arp-homelab/cloud/internal/store/ent/websession"
 )
 
 // ent aliases to avoid import conflicts in user's code.
@@ -99,33 +106,40 @@ var (
 func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
-			auditevent.Table:          auditevent.ValidColumn,
-			directoryblock.Table:      directoryblock.ValidColumn,
-			groupmember.Table:         groupmember.ValidColumn,
-			managedidentity.Table:     managedidentity.ValidColumn,
-			oauthapprole.Table:        oauthapprole.ValidColumn,
-			oauthapprolemapping.Table: oauthapprolemapping.ValidColumn,
-			oauthclient.Table:         oauthclient.ValidColumn,
-			oauthconsent.Table:        oauthconsent.ValidColumn,
-			oauthrefreshtoken.Table:   oauthrefreshtoken.ValidColumn,
-			operation.Table:           operation.ValidColumn,
-			principal.Table:           principal.ValidColumn,
-			principalmfa.Table:        principalmfa.ValidColumn,
-			project.Table:             project.ValidColumn,
-			resource.Table:            resource.ValidColumn,
-			resourcegroup.Table:       resourcegroup.ValidColumn,
-			resourcelock.Table:        resourcelock.ValidColumn,
-			roleassignment.Table:      roleassignment.ValidColumn,
-			roledefinition.Table:      roledefinition.ValidColumn,
-			secret.Table:              secret.ValidColumn,
-			setting.Table:             setting.ValidColumn,
-			subscription.Table:        subscription.ValidColumn,
-			tenant.Table:              tenant.ValidColumn,
-			token.Table:               token.ValidColumn,
-			transitkey.Table:          transitkey.ValidColumn,
-			transitkeyversion.Table:   transitkeyversion.ValidColumn,
-			vaultset.Table:            vaultset.ValidColumn,
-			vaultsetversion.Table:     vaultsetversion.ValidColumn,
+			auditevent.Table:           auditevent.ValidColumn,
+			authflow.Table:             authflow.ValidColumn,
+			controlkey.Table:           controlkey.ValidColumn,
+			directoryblock.Table:       directoryblock.ValidColumn,
+			groupmember.Table:          groupmember.ValidColumn,
+			leaderlease.Table:          leaderlease.ValidColumn,
+			managedidentity.Table:      managedidentity.ValidColumn,
+			oauthapprole.Table:         oauthapprole.ValidColumn,
+			oauthapprolemapping.Table:  oauthapprolemapping.ValidColumn,
+			oauthclient.Table:          oauthclient.ValidColumn,
+			oauthconsent.Table:         oauthconsent.ValidColumn,
+			oauthrefreshtoken.Table:    oauthrefreshtoken.ValidColumn,
+			operation.Table:            operation.ValidColumn,
+			operationidempotency.Table: operationidempotency.ValidColumn,
+			principal.Table:            principal.ValidColumn,
+			principalmfa.Table:         principalmfa.ValidColumn,
+			project.Table:              project.ValidColumn,
+			ratelimitbucket.Table:      ratelimitbucket.ValidColumn,
+			resource.Table:             resource.ValidColumn,
+			resourcegroup.Table:        resourcegroup.ValidColumn,
+			resourcelock.Table:         resourcelock.ValidColumn,
+			roleassignment.Table:       roleassignment.ValidColumn,
+			roledefinition.Table:       roledefinition.ValidColumn,
+			secret.Table:               secret.ValidColumn,
+			setting.Table:              setting.ValidColumn,
+			setuptoken.Table:           setuptoken.ValidColumn,
+			subscription.Table:         subscription.ValidColumn,
+			tenant.Table:               tenant.ValidColumn,
+			token.Table:                token.ValidColumn,
+			transitkey.Table:           transitkey.ValidColumn,
+			transitkeyversion.Table:    transitkeyversion.ValidColumn,
+			vaultset.Table:             vaultset.ValidColumn,
+			vaultsetversion.Table:      vaultsetversion.ValidColumn,
+			websession.Table:           websession.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)

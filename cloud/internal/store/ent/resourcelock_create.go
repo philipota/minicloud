@@ -116,20 +116,50 @@ func (_c *ResourceLockCreate) check() error {
 	if _, ok := _c.mutation.UID(); !ok {
 		return &ValidationError{Name: "uid", err: errors.New(`ent: missing required field "ResourceLock.uid"`)}
 	}
+	if v, ok := _c.mutation.UID(); ok {
+		if err := resourcelock.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "ResourceLock.uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.ScopeType(); !ok {
 		return &ValidationError{Name: "scope_type", err: errors.New(`ent: missing required field "ResourceLock.scope_type"`)}
+	}
+	if v, ok := _c.mutation.ScopeType(); ok {
+		if err := resourcelock.ScopeTypeValidator(v); err != nil {
+			return &ValidationError{Name: "scope_type", err: fmt.Errorf(`ent: validator failed for field "ResourceLock.scope_type": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.ScopeUID(); !ok {
 		return &ValidationError{Name: "scope_uid", err: errors.New(`ent: missing required field "ResourceLock.scope_uid"`)}
 	}
+	if v, ok := _c.mutation.ScopeUID(); ok {
+		if err := resourcelock.ScopeUIDValidator(v); err != nil {
+			return &ValidationError{Name: "scope_uid", err: fmt.Errorf(`ent: validator failed for field "ResourceLock.scope_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.Name(); !ok {
 		return &ValidationError{Name: "name", err: errors.New(`ent: missing required field "ResourceLock.name"`)}
+	}
+	if v, ok := _c.mutation.Name(); ok {
+		if err := resourcelock.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "ResourceLock.name": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.Kind(); !ok {
 		return &ValidationError{Name: "kind", err: errors.New(`ent: missing required field "ResourceLock.kind"`)}
 	}
+	if v, ok := _c.mutation.Kind(); ok {
+		if err := resourcelock.KindValidator(v); err != nil {
+			return &ValidationError{Name: "kind", err: fmt.Errorf(`ent: validator failed for field "ResourceLock.kind": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.CreatedBy(); !ok {
 		return &ValidationError{Name: "created_by", err: errors.New(`ent: missing required field "ResourceLock.created_by"`)}
+	}
+	if v, ok := _c.mutation.CreatedBy(); ok {
+		if err := resourcelock.CreatedByValidator(v); err != nil {
+			return &ValidationError{Name: "created_by", err: fmt.Errorf(`ent: validator failed for field "ResourceLock.created_by": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "ResourceLock.created_at"`)}

@@ -17,9 +17,9 @@ func (DirectoryBlock) Annotations() []schema.Annotation {
 
 func (DirectoryBlock) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("tenant_uid"),
-		field.String("subject"),
-		field.String("email").Default(""),
+		field.String("tenant_uid").MaxLen(64),
+		field.String("subject").MaxLen(191),
+		field.String("email").MaxLen(320).Default(""),
 		field.Time("blocked_at"),
 	}
 }

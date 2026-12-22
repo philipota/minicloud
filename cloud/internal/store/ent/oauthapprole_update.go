@@ -130,7 +130,35 @@ func (_u *OAuthAppRoleUpdate) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *OAuthAppRoleUpdate) check() error {
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := oauthapprole.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "OAuthAppRole.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ClientID(); ok {
+		if err := oauthapprole.ClientIDValidator(v); err != nil {
+			return &ValidationError{Name: "client_id", err: fmt.Errorf(`ent: validator failed for field "OAuthAppRole.client_id": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Role(); ok {
+		if err := oauthapprole.RoleValidator(v); err != nil {
+			return &ValidationError{Name: "role", err: fmt.Errorf(`ent: validator failed for field "OAuthAppRole.role": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Description(); ok {
+		if err := oauthapprole.DescriptionValidator(v); err != nil {
+			return &ValidationError{Name: "description", err: fmt.Errorf(`ent: validator failed for field "OAuthAppRole.description": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *OAuthAppRoleUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(oauthapprole.Table, oauthapprole.Columns, sqlgraph.NewFieldSpec(oauthapprole.FieldID, field.TypeInt))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -289,7 +317,35 @@ func (_u *OAuthAppRoleUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *OAuthAppRoleUpdateOne) check() error {
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := oauthapprole.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "OAuthAppRole.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ClientID(); ok {
+		if err := oauthapprole.ClientIDValidator(v); err != nil {
+			return &ValidationError{Name: "client_id", err: fmt.Errorf(`ent: validator failed for field "OAuthAppRole.client_id": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Role(); ok {
+		if err := oauthapprole.RoleValidator(v); err != nil {
+			return &ValidationError{Name: "role", err: fmt.Errorf(`ent: validator failed for field "OAuthAppRole.role": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Description(); ok {
+		if err := oauthapprole.DescriptionValidator(v); err != nil {
+			return &ValidationError{Name: "description", err: fmt.Errorf(`ent: validator failed for field "OAuthAppRole.description": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *OAuthAppRoleUpdateOne) sqlSave(ctx context.Context) (_node *OAuthAppRole, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(oauthapprole.Table, oauthapprole.Columns, sqlgraph.NewFieldSpec(oauthapprole.FieldID, field.TypeInt))
 	id, ok := _u.mutation.ID()
 	if !ok {

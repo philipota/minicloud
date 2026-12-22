@@ -178,6 +178,34 @@ func (_c *OperationCreate) SetNillableIdempotencyKey(v *string) *OperationCreate
 	return _c
 }
 
+// SetLeaseOwner sets the "lease_owner" field.
+func (_c *OperationCreate) SetLeaseOwner(v string) *OperationCreate {
+	_c.mutation.SetLeaseOwner(v)
+	return _c
+}
+
+// SetNillableLeaseOwner sets the "lease_owner" field if the given value is not nil.
+func (_c *OperationCreate) SetNillableLeaseOwner(v *string) *OperationCreate {
+	if v != nil {
+		_c.SetLeaseOwner(*v)
+	}
+	return _c
+}
+
+// SetLeaseExpiresAt sets the "lease_expires_at" field.
+func (_c *OperationCreate) SetLeaseExpiresAt(v time.Time) *OperationCreate {
+	_c.mutation.SetLeaseExpiresAt(v)
+	return _c
+}
+
+// SetNillableLeaseExpiresAt sets the "lease_expires_at" field if the given value is not nil.
+func (_c *OperationCreate) SetNillableLeaseExpiresAt(v *time.Time) *OperationCreate {
+	if v != nil {
+		_c.SetLeaseExpiresAt(*v)
+	}
+	return _c
+}
+
 // SetStartedAt sets the "started_at" field.
 func (_c *OperationCreate) SetStartedAt(v time.Time) *OperationCreate {
 	_c.mutation.SetStartedAt(v)
@@ -287,6 +315,10 @@ func (_c *OperationCreate) defaults() {
 		v := operation.DefaultIdempotencyKey
 		_c.mutation.SetIdempotencyKey(v)
 	}
+	if _, ok := _c.mutation.LeaseOwner(); !ok {
+		v := operation.DefaultLeaseOwner
+		_c.mutation.SetLeaseOwner(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -294,11 +326,26 @@ func (_c *OperationCreate) check() error {
 	if _, ok := _c.mutation.UID(); !ok {
 		return &ValidationError{Name: "uid", err: errors.New(`ent: missing required field "Operation.uid"`)}
 	}
+	if v, ok := _c.mutation.UID(); ok {
+		if err := operation.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "Operation.uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.TargetUID(); !ok {
 		return &ValidationError{Name: "target_uid", err: errors.New(`ent: missing required field "Operation.target_uid"`)}
 	}
+	if v, ok := _c.mutation.TargetUID(); ok {
+		if err := operation.TargetUIDValidator(v); err != nil {
+			return &ValidationError{Name: "target_uid", err: fmt.Errorf(`ent: validator failed for field "Operation.target_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.TargetKind(); !ok {
 		return &ValidationError{Name: "target_kind", err: errors.New(`ent: missing required field "Operation.target_kind"`)}
+	}
+	if v, ok := _c.mutation.TargetKind(); ok {
+		if err := operation.TargetKindValidator(v); err != nil {
+			return &ValidationError{Name: "target_kind", err: fmt.Errorf(`ent: validator failed for field "Operation.target_kind": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.TargetID(); !ok {
 		return &ValidationError{Name: "target_id", err: errors.New(`ent: missing required field "Operation.target_id"`)}
@@ -306,8 +353,18 @@ func (_c *OperationCreate) check() error {
 	if _, ok := _c.mutation.ProjectUID(); !ok {
 		return &ValidationError{Name: "project_uid", err: errors.New(`ent: missing required field "Operation.project_uid"`)}
 	}
+	if v, ok := _c.mutation.ProjectUID(); ok {
+		if err := operation.ProjectUIDValidator(v); err != nil {
+			return &ValidationError{Name: "project_uid", err: fmt.Errorf(`ent: validator failed for field "Operation.project_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.Kind(); !ok {
 		return &ValidationError{Name: "kind", err: errors.New(`ent: missing required field "Operation.kind"`)}
+	}
+	if v, ok := _c.mutation.Kind(); ok {
+		if err := operation.KindValidator(v); err != nil {
+			return &ValidationError{Name: "kind", err: fmt.Errorf(`ent: validator failed for field "Operation.kind": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.Status(); !ok {
 		return &ValidationError{Name: "status", err: errors.New(`ent: missing required field "Operation.status"`)}
@@ -327,8 +384,26 @@ func (_c *OperationCreate) check() error {
 	if _, ok := _c.mutation.RequestID(); !ok {
 		return &ValidationError{Name: "request_id", err: errors.New(`ent: missing required field "Operation.request_id"`)}
 	}
+	if v, ok := _c.mutation.RequestID(); ok {
+		if err := operation.RequestIDValidator(v); err != nil {
+			return &ValidationError{Name: "request_id", err: fmt.Errorf(`ent: validator failed for field "Operation.request_id": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.IdempotencyKey(); !ok {
 		return &ValidationError{Name: "idempotency_key", err: errors.New(`ent: missing required field "Operation.idempotency_key"`)}
+	}
+	if v, ok := _c.mutation.IdempotencyKey(); ok {
+		if err := operation.IdempotencyKeyValidator(v); err != nil {
+			return &ValidationError{Name: "idempotency_key", err: fmt.Errorf(`ent: validator failed for field "Operation.idempotency_key": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.LeaseOwner(); !ok {
+		return &ValidationError{Name: "lease_owner", err: errors.New(`ent: missing required field "Operation.lease_owner"`)}
+	}
+	if v, ok := _c.mutation.LeaseOwner(); ok {
+		if err := operation.LeaseOwnerValidator(v); err != nil {
+			return &ValidationError{Name: "lease_owner", err: fmt.Errorf(`ent: validator failed for field "Operation.lease_owner": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "Operation.created_at"`)}
@@ -410,6 +485,14 @@ func (_c *OperationCreate) createSpec() (*Operation, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.IdempotencyKey(); ok {
 		_spec.SetField(operation.FieldIdempotencyKey, field.TypeString, value)
 		_node.IdempotencyKey = value
+	}
+	if value, ok := _c.mutation.LeaseOwner(); ok {
+		_spec.SetField(operation.FieldLeaseOwner, field.TypeString, value)
+		_node.LeaseOwner = value
+	}
+	if value, ok := _c.mutation.LeaseExpiresAt(); ok {
+		_spec.SetField(operation.FieldLeaseExpiresAt, field.TypeTime, value)
+		_node.LeaseExpiresAt = &value
 	}
 	if value, ok := _c.mutation.StartedAt(); ok {
 		_spec.SetField(operation.FieldStartedAt, field.TypeTime, value)

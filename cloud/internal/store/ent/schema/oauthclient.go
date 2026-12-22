@@ -17,11 +17,11 @@ func (OAuthClient) Annotations() []schema.Annotation {
 
 func (OAuthClient) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("tenant_uid"),
-		field.String("client_id"),
-		field.String("name"),
+		field.String("tenant_uid").MaxLen(64),
+		field.String("client_id").MaxLen(64),
+		field.String("name").MaxLen(128),
 		field.Bool("public").Default(false),
-		field.String("secret_hash").Default(""),
+		field.String("secret_hash").MaxLen(128).Default(""),
 		field.JSON("redirect_uris", []string{}).Optional(),
 		field.JSON("scopes", []string{}).Optional(),
 		field.Bool("trusted").Default(false),

@@ -49,8 +49,20 @@ func ValidColumn(column string) bool {
 }
 
 var (
+	// UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	UIDValidator func(string) error
+	// PrincipalUIDValidator is a validator for the "principal_uid" field. It is called by the builders before save.
+	PrincipalUIDValidator func(string) error
+	// RoleValidator is a validator for the "role" field. It is called by the builders before save.
+	RoleValidator func(string) error
+	// ScopeTypeValidator is a validator for the "scope_type" field. It is called by the builders before save.
+	ScopeTypeValidator func(string) error
+	// ScopeUIDValidator is a validator for the "scope_uid" field. It is called by the builders before save.
+	ScopeUIDValidator func(string) error
 	// DefaultTenantUID holds the default value on creation for the "tenant_uid" field.
 	DefaultTenantUID string
+	// TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	TenantUIDValidator func(string) error
 )
 
 // OrderOption defines the ordering options for the RoleAssignment queries.

@@ -37,6 +37,10 @@ const (
 	FieldRequestID = "request_id"
 	// FieldIdempotencyKey holds the string denoting the idempotency_key field in the database.
 	FieldIdempotencyKey = "idempotency_key"
+	// FieldLeaseOwner holds the string denoting the lease_owner field in the database.
+	FieldLeaseOwner = "lease_owner"
+	// FieldLeaseExpiresAt holds the string denoting the lease_expires_at field in the database.
+	FieldLeaseExpiresAt = "lease_expires_at"
 	// FieldStartedAt holds the string denoting the started_at field in the database.
 	FieldStartedAt = "started_at"
 	// FieldFinishedAt holds the string denoting the finished_at field in the database.
@@ -63,6 +67,8 @@ var Columns = []string{
 	FieldActor,
 	FieldRequestID,
 	FieldIdempotencyKey,
+	FieldLeaseOwner,
+	FieldLeaseExpiresAt,
 	FieldStartedAt,
 	FieldFinishedAt,
 	FieldCreatedAt,
@@ -79,14 +85,24 @@ func ValidColumn(column string) bool {
 }
 
 var (
+	// UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	UIDValidator func(string) error
 	// DefaultTargetUID holds the default value on creation for the "target_uid" field.
 	DefaultTargetUID string
+	// TargetUIDValidator is a validator for the "target_uid" field. It is called by the builders before save.
+	TargetUIDValidator func(string) error
 	// DefaultTargetKind holds the default value on creation for the "target_kind" field.
 	DefaultTargetKind string
+	// TargetKindValidator is a validator for the "target_kind" field. It is called by the builders before save.
+	TargetKindValidator func(string) error
 	// DefaultTargetID holds the default value on creation for the "target_id" field.
 	DefaultTargetID string
 	// DefaultProjectUID holds the default value on creation for the "project_uid" field.
 	DefaultProjectUID string
+	// ProjectUIDValidator is a validator for the "project_uid" field. It is called by the builders before save.
+	ProjectUIDValidator func(string) error
+	// KindValidator is a validator for the "kind" field. It is called by the builders before save.
+	KindValidator func(string) error
 	// DefaultTargetGeneration holds the default value on creation for the "target_generation" field.
 	DefaultTargetGeneration int64
 	// DefaultProgress holds the default value on creation for the "progress" field.
@@ -97,8 +113,16 @@ var (
 	DefaultActor string
 	// DefaultRequestID holds the default value on creation for the "request_id" field.
 	DefaultRequestID string
+	// RequestIDValidator is a validator for the "request_id" field. It is called by the builders before save.
+	RequestIDValidator func(string) error
 	// DefaultIdempotencyKey holds the default value on creation for the "idempotency_key" field.
 	DefaultIdempotencyKey string
+	// IdempotencyKeyValidator is a validator for the "idempotency_key" field. It is called by the builders before save.
+	IdempotencyKeyValidator func(string) error
+	// DefaultLeaseOwner holds the default value on creation for the "lease_owner" field.
+	DefaultLeaseOwner string
+	// LeaseOwnerValidator is a validator for the "lease_owner" field. It is called by the builders before save.
+	LeaseOwnerValidator func(string) error
 )
 
 // OrderOption defines the ordering options for the Operation queries.
@@ -172,6 +196,16 @@ func ByRequestID(opts ...sql.OrderTermOption) OrderOption {
 // ByIdempotencyKey orders the results by the idempotency_key field.
 func ByIdempotencyKey(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldIdempotencyKey, opts...).ToFunc()
+}
+
+// ByLeaseOwner orders the results by the lease_owner field.
+func ByLeaseOwner(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldLeaseOwner, opts...).ToFunc()
+}
+
+// ByLeaseExpiresAt orders the results by the lease_expires_at field.
+func ByLeaseExpiresAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldLeaseExpiresAt, opts...).ToFunc()
 }
 
 // ByStartedAt orders the results by the started_at field.

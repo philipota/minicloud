@@ -16,10 +16,10 @@ func (ManagedIdentity) Annotations() []schema.Annotation {
 
 func (ManagedIdentity) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("principal_uid").Unique(),
-		field.String("tenant_uid"),
-		field.String("resource_uid").Unique(),
-		field.String("client_id").Unique(),
+		field.String("principal_uid").MaxLen(64).Unique(),
+		field.String("tenant_uid").MaxLen(64),
+		field.String("resource_uid").MaxLen(64).Unique(),
+		field.String("client_id").MaxLen(64).Unique(),
 		field.String("key_hash"),
 		field.Time("created_at"),
 	}

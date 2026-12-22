@@ -16,11 +16,11 @@ func (Token) Annotations() []schema.Annotation {
 
 func (Token) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("uid").Unique(),
-		field.String("principal_uid"),
-		field.String("token_hash").Unique(),
-		field.String("name").Default(""),
-		field.String("client_id").Default(""),
+		field.String("uid").MaxLen(64).Unique(),
+		field.String("principal_uid").MaxLen(64),
+		field.String("token_hash").MaxLen(128).Unique(),
+		field.String("name").MaxLen(128).Default(""),
+		field.String("client_id").MaxLen(64).Default(""),
 		field.JSON("scopes", []string{}).Optional(),
 		field.Time("expires_at"),
 		field.Time("revoked_at").Optional().Nillable(),

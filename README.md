@@ -74,7 +74,7 @@ runtime Node en production). Captures réelles du portail et du CLI :
   le homelab.
 - `minicloud system install|update|rollback|status|provider install` :
   archives vérifiées SHA-256, `releases/<version>`, liens `current`/`previous`,
-  `install.json` `0600`, unité systemd root, snapshot SQLite avant update,
+  `install.json` `0600`, unité systemd root, snapshot cohérent avant update,
   healthcheck `/healthz`, rollback automatique en cas d'échec.
 - `cloudd` lit `bootstrap.json` (`listenAddr`, DNS, ingress, ACME/TLS,
   `publicIP`), démarre le DNS autoritaire et l'ingress dynamique, et résout les

@@ -17,10 +17,10 @@ func (OAuthAppRole) Annotations() []schema.Annotation {
 
 func (OAuthAppRole) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("tenant_uid"),
-		field.String("client_id"),
-		field.String("role"),
-		field.String("description").Default(""),
+		field.String("tenant_uid").MaxLen(64),
+		field.String("client_id").MaxLen(64),
+		field.String("role").MaxLen(128),
+		field.String("description").MaxLen(255).Default(""),
 		field.Time("created_at"),
 	}
 }

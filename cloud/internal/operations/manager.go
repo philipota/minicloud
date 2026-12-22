@@ -36,6 +36,11 @@ func (m *Manager) Create(ctx context.Context, op domain.Operation) (domain.Opera
 		op.Status = domain.OpPending
 	}
 	if err := m.store.CreateOperation(ctx, op); err != nil {
+		if errors.Is(err, store.ErrConflict) && op.IdempotencyKey != "" {
+			if existing, getErr := m.store.GetOperationByIdempotency(ctx, op.Actor, op.TargetUID, op.Kind, op.IdempotencyKey); getErr == nil {
+				return existing, false, nil
+			}
+		}
 		return domain.Operation{}, false, err
 	}
 	if m.audit != nil {

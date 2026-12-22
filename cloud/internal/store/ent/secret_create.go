@@ -134,14 +134,34 @@ func (_c *SecretCreate) check() error {
 	if _, ok := _c.mutation.UID(); !ok {
 		return &ValidationError{Name: "uid", err: errors.New(`ent: missing required field "Secret.uid"`)}
 	}
+	if v, ok := _c.mutation.UID(); ok {
+		if err := secret.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "Secret.uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.TenantUID(); !ok {
 		return &ValidationError{Name: "tenant_uid", err: errors.New(`ent: missing required field "Secret.tenant_uid"`)}
+	}
+	if v, ok := _c.mutation.TenantUID(); ok {
+		if err := secret.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "Secret.tenant_uid": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.ScopeUID(); !ok {
 		return &ValidationError{Name: "scope_uid", err: errors.New(`ent: missing required field "Secret.scope_uid"`)}
 	}
+	if v, ok := _c.mutation.ScopeUID(); ok {
+		if err := secret.ScopeUIDValidator(v); err != nil {
+			return &ValidationError{Name: "scope_uid", err: fmt.Errorf(`ent: validator failed for field "Secret.scope_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.Ref(); !ok {
 		return &ValidationError{Name: "ref", err: errors.New(`ent: missing required field "Secret.ref"`)}
+	}
+	if v, ok := _c.mutation.Ref(); ok {
+		if err := secret.RefValidator(v); err != nil {
+			return &ValidationError{Name: "ref", err: fmt.Errorf(`ent: validator failed for field "Secret.ref": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.Version(); !ok {
 		return &ValidationError{Name: "version", err: errors.New(`ent: missing required field "Secret.version"`)}

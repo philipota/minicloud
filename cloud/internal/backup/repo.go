@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/philipota/arp-homelab/cloud/internal/database"
 	"io"
 	"os"
 	"path/filepath"
@@ -664,7 +665,12 @@ func RestoreSnapshot(ctx context.Context, repoDir, passphraseFile, snapshotID, s
 		}
 		return closeErr
 	}
+	hasLogical := false
 	for _, file := range selected {
+		if file.Path == "state.logical.json" {
+			hasLogical = resourceUID == ""
+			continue
+		}
 		src := filepath.Join(stage, filepath.FromSlash(file.Path))
 		var dst string
 		if resourceUID != "" {
@@ -675,6 +681,17 @@ func RestoreSnapshot(ctx context.Context, repoDir, passphraseFile, snapshotID, s
 		}
 		if err := copyStaged(src, dst); err != nil {
 			return err
+		}
+	}
+	if hasLogical {
+		st, _, err := database.OpenStateStore(ctx, stateDir)
+		if err != nil {
+			return err
+		}
+		importErr := st.ImportLogicalFile(ctx, filepath.Join(stage, "state.logical.json"))
+		_ = st.Close()
+		if importErr != nil {
+			return importErr
 		}
 	}
 	return nil

@@ -18,10 +18,10 @@ func (Setting) Annotations() []schema.Annotation {
 
 func (Setting) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("section").Unique(),
+		field.String("section").MaxLen(128).Unique(),
 		field.Int64("version"),
 		field.JSON("value", json.RawMessage{}).Optional(),
-		field.String("updated_by").Default(""),
+		field.String("updated_by").MaxLen(64).Default(""),
 		field.Time("updated_at"),
 	}
 }

@@ -93,14 +93,34 @@ func (_c *ManagedIdentityCreate) check() error {
 	if _, ok := _c.mutation.PrincipalUID(); !ok {
 		return &ValidationError{Name: "principal_uid", err: errors.New(`ent: missing required field "ManagedIdentity.principal_uid"`)}
 	}
+	if v, ok := _c.mutation.PrincipalUID(); ok {
+		if err := managedidentity.PrincipalUIDValidator(v); err != nil {
+			return &ValidationError{Name: "principal_uid", err: fmt.Errorf(`ent: validator failed for field "ManagedIdentity.principal_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.TenantUID(); !ok {
 		return &ValidationError{Name: "tenant_uid", err: errors.New(`ent: missing required field "ManagedIdentity.tenant_uid"`)}
+	}
+	if v, ok := _c.mutation.TenantUID(); ok {
+		if err := managedidentity.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "ManagedIdentity.tenant_uid": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.ResourceUID(); !ok {
 		return &ValidationError{Name: "resource_uid", err: errors.New(`ent: missing required field "ManagedIdentity.resource_uid"`)}
 	}
+	if v, ok := _c.mutation.ResourceUID(); ok {
+		if err := managedidentity.ResourceUIDValidator(v); err != nil {
+			return &ValidationError{Name: "resource_uid", err: fmt.Errorf(`ent: validator failed for field "ManagedIdentity.resource_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.ClientID(); !ok {
 		return &ValidationError{Name: "client_id", err: errors.New(`ent: missing required field "ManagedIdentity.client_id"`)}
+	}
+	if v, ok := _c.mutation.ClientID(); ok {
+		if err := managedidentity.ClientIDValidator(v); err != nil {
+			return &ValidationError{Name: "client_id", err: fmt.Errorf(`ent: validator failed for field "ManagedIdentity.client_id": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.KeyHash(); !ok {
 		return &ValidationError{Name: "key_hash", err: errors.New(`ent: missing required field "ManagedIdentity.key_hash"`)}

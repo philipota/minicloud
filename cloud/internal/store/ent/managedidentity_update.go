@@ -144,7 +144,35 @@ func (_u *ManagedIdentityUpdate) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *ManagedIdentityUpdate) check() error {
+	if v, ok := _u.mutation.PrincipalUID(); ok {
+		if err := managedidentity.PrincipalUIDValidator(v); err != nil {
+			return &ValidationError{Name: "principal_uid", err: fmt.Errorf(`ent: validator failed for field "ManagedIdentity.principal_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := managedidentity.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "ManagedIdentity.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ResourceUID(); ok {
+		if err := managedidentity.ResourceUIDValidator(v); err != nil {
+			return &ValidationError{Name: "resource_uid", err: fmt.Errorf(`ent: validator failed for field "ManagedIdentity.resource_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ClientID(); ok {
+		if err := managedidentity.ClientIDValidator(v); err != nil {
+			return &ValidationError{Name: "client_id", err: fmt.Errorf(`ent: validator failed for field "ManagedIdentity.client_id": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *ManagedIdentityUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(managedidentity.Table, managedidentity.Columns, sqlgraph.NewFieldSpec(managedidentity.FieldID, field.TypeInt))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -320,7 +348,35 @@ func (_u *ManagedIdentityUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *ManagedIdentityUpdateOne) check() error {
+	if v, ok := _u.mutation.PrincipalUID(); ok {
+		if err := managedidentity.PrincipalUIDValidator(v); err != nil {
+			return &ValidationError{Name: "principal_uid", err: fmt.Errorf(`ent: validator failed for field "ManagedIdentity.principal_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := managedidentity.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "ManagedIdentity.tenant_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ResourceUID(); ok {
+		if err := managedidentity.ResourceUIDValidator(v); err != nil {
+			return &ValidationError{Name: "resource_uid", err: fmt.Errorf(`ent: validator failed for field "ManagedIdentity.resource_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ClientID(); ok {
+		if err := managedidentity.ClientIDValidator(v); err != nil {
+			return &ValidationError{Name: "client_id", err: fmt.Errorf(`ent: validator failed for field "ManagedIdentity.client_id": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *ManagedIdentityUpdateOne) sqlSave(ctx context.Context) (_node *ManagedIdentity, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(managedidentity.Table, managedidentity.Columns, sqlgraph.NewFieldSpec(managedidentity.FieldID, field.TypeInt))
 	id, ok := _u.mutation.ID()
 	if !ok {

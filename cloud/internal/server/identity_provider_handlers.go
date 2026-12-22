@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"html/template"
 	"net/http"
@@ -877,18 +878,31 @@ func (s *Server) startBuiltinPortalFlow(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "connexion impossible", http.StatusServiceUnavailable)
 		return
 	}
-	s.builtinMu.Lock()
-	if s.builtinFlows == nil {
-		s.builtinFlows = map[string]builtinFlow{}
-	}
 	now := time.Now().UTC()
-	for key, flow := range s.builtinFlows {
-		if now.After(flow.Expires) {
-			delete(s.builtinFlows, key)
+	flow := builtinFlow{TenantName: ten.Name, TenantUID: ten.UID, Nonce: nonce, Verifier: verifier, Expires: now.Add(10 * time.Minute)}
+	if s.deps.Store != nil {
+		payload, err := json.Marshal(flow)
+		if err != nil {
+			http.Error(w, "connexion impossible", http.StatusServiceUnavailable)
+			return
 		}
+		if err := s.deps.Store.PutAuthFlow(r.Context(), "builtin-flow", state, payload, flow.Expires); err != nil {
+			http.Error(w, "connexion impossible", http.StatusServiceUnavailable)
+			return
+		}
+	} else {
+		s.builtinMu.Lock()
+		if s.builtinFlows == nil {
+			s.builtinFlows = map[string]builtinFlow{}
+		}
+		for key, f := range s.builtinFlows {
+			if now.After(f.Expires) {
+				delete(s.builtinFlows, key)
+			}
+		}
+		s.builtinFlows[state] = flow
+		s.builtinMu.Unlock()
 	}
-	s.builtinFlows[state] = builtinFlow{TenantName: ten.Name, TenantUID: ten.UID, Nonce: nonce, Verifier: verifier, Expires: now.Add(10 * time.Minute)}
-	s.builtinMu.Unlock()
 	s.setWebCookie(w, r, "minicloud_oidc_state", state, "/auth", 600, http.SameSiteLaxMode)
 	q := url.Values{}
 	q.Set("client_id", "minicloud-portal")
@@ -903,13 +917,28 @@ func (s *Server) startBuiltinPortalFlow(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) consumeBuiltinPortalFlow(r *http.Request, state, code string) (auth.Principal, error) {
-	s.builtinMu.Lock()
-	flow, ok := s.builtinFlows[state]
-	if ok {
-		delete(s.builtinFlows, state)
+	var flow builtinFlow
+	if s.deps.Store != nil {
+		rec, err := s.deps.Store.ConsumeAuthFlow(r.Context(), "builtin-flow", state)
+		if err != nil {
+			return auth.Principal{}, errors.New("state MiniCloud Identity inconnu")
+		}
+		if err := json.Unmarshal(rec.Payload, &flow); err != nil {
+			return auth.Principal{}, errors.New("state MiniCloud Identity inconnu")
+		}
+	} else {
+		s.builtinMu.Lock()
+		var ok bool
+		flow, ok = s.builtinFlows[state]
+		if ok {
+			delete(s.builtinFlows, state)
+		}
+		s.builtinMu.Unlock()
+		if !ok {
+			return auth.Principal{}, errors.New("state MiniCloud Identity inconnu")
+		}
 	}
-	s.builtinMu.Unlock()
-	if !ok || time.Now().UTC().After(flow.Expires) {
+	if time.Now().UTC().After(flow.Expires) {
 		return auth.Principal{}, errors.New("state MiniCloud Identity inconnu")
 	}
 	item, err := s.idp.ConsumeCode(code, flow.TenantUID, "minicloud-portal", s.redirectURI(r), flow.Verifier)

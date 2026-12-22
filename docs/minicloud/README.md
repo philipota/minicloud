@@ -59,8 +59,10 @@ export TF_CLI_CONFIG_FILE=~/.config/opentofu/minicloud.tfrc
 Le CLI installé est `/opt/minicloud/current/bin/minicloud` (ajoutez ce répertoire
 au `PATH` pour utiliser `minicloud` ; sous `sudo`, utilisez le chemin complet).
 
-La première installation initialise `state.db`, la clé maîtresse et
-`setup.token`, puis affiche le `setupToken` **une seule fois**. Échangez-le via
+La première installation initialise la base du control plane choisie via
+`--database` (SQLite par défaut, MariaDB/PostgreSQL managés locaux ou bases
+externes MariaDB/PostgreSQL/TiDB), la clé maîtresse et `setup.token`, puis
+affiche le `setupToken` **une seule fois**. Échangez-le via
 `POST /api/v1/setup` pour créer le tenant, l'administrateur et le service
 principal `owner` (voir [Administration](administration.md#premier-démarrage)).
 Les installations suivantes ne réimpriment pas le jeton et ne détruisent jamais

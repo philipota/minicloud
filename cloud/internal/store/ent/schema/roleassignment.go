@@ -17,12 +17,12 @@ func (RoleAssignment) Annotations() []schema.Annotation {
 
 func (RoleAssignment) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("uid").Unique(),
-		field.String("principal_uid"),
-		field.String("role"),
-		field.String("scope_type"),
-		field.String("scope_uid"),
-		field.String("tenant_uid").Default(""),
+		field.String("uid").MaxLen(64).Unique(),
+		field.String("principal_uid").MaxLen(64),
+		field.String("role").MaxLen(128),
+		field.String("scope_type").MaxLen(32),
+		field.String("scope_uid").MaxLen(64),
+		field.String("tenant_uid").MaxLen(64).Default(""),
 	}
 }
 

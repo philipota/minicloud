@@ -66,6 +66,20 @@ func (_c *PrincipalMFACreate) SetNillableLastUsedStep(v *int64) *PrincipalMFACre
 	return _c
 }
 
+// SetRevision sets the "revision" field.
+func (_c *PrincipalMFACreate) SetRevision(v int64) *PrincipalMFACreate {
+	_c.mutation.SetRevision(v)
+	return _c
+}
+
+// SetNillableRevision sets the "revision" field if the given value is not nil.
+func (_c *PrincipalMFACreate) SetNillableRevision(v *int64) *PrincipalMFACreate {
+	if v != nil {
+		_c.SetRevision(*v)
+	}
+	return _c
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_c *PrincipalMFACreate) SetCreatedAt(v time.Time) *PrincipalMFACreate {
 	_c.mutation.SetCreatedAt(v)
@@ -121,6 +135,10 @@ func (_c *PrincipalMFACreate) defaults() {
 		v := principalmfa.DefaultLastUsedStep
 		_c.mutation.SetLastUsedStep(v)
 	}
+	if _, ok := _c.mutation.Revision(); !ok {
+		v := principalmfa.DefaultRevision
+		_c.mutation.SetRevision(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -128,14 +146,27 @@ func (_c *PrincipalMFACreate) check() error {
 	if _, ok := _c.mutation.PrincipalUID(); !ok {
 		return &ValidationError{Name: "principal_uid", err: errors.New(`ent: missing required field "PrincipalMFA.principal_uid"`)}
 	}
+	if v, ok := _c.mutation.PrincipalUID(); ok {
+		if err := principalmfa.PrincipalUIDValidator(v); err != nil {
+			return &ValidationError{Name: "principal_uid", err: fmt.Errorf(`ent: validator failed for field "PrincipalMFA.principal_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.TotpRef(); !ok {
 		return &ValidationError{Name: "totp_ref", err: errors.New(`ent: missing required field "PrincipalMFA.totp_ref"`)}
+	}
+	if v, ok := _c.mutation.TotpRef(); ok {
+		if err := principalmfa.TotpRefValidator(v); err != nil {
+			return &ValidationError{Name: "totp_ref", err: fmt.Errorf(`ent: validator failed for field "PrincipalMFA.totp_ref": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.Confirmed(); !ok {
 		return &ValidationError{Name: "confirmed", err: errors.New(`ent: missing required field "PrincipalMFA.confirmed"`)}
 	}
 	if _, ok := _c.mutation.LastUsedStep(); !ok {
 		return &ValidationError{Name: "last_used_step", err: errors.New(`ent: missing required field "PrincipalMFA.last_used_step"`)}
+	}
+	if _, ok := _c.mutation.Revision(); !ok {
+		return &ValidationError{Name: "revision", err: errors.New(`ent: missing required field "PrincipalMFA.revision"`)}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "PrincipalMFA.created_at"`)}
@@ -188,6 +219,10 @@ func (_c *PrincipalMFACreate) createSpec() (*PrincipalMFA, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.LastUsedStep(); ok {
 		_spec.SetField(principalmfa.FieldLastUsedStep, field.TypeInt64, value)
 		_node.LastUsedStep = value
+	}
+	if value, ok := _c.mutation.Revision(); ok {
+		_spec.SetField(principalmfa.FieldRevision, field.TypeInt64, value)
+		_node.Revision = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(principalmfa.FieldCreatedAt, field.TypeTime, value)

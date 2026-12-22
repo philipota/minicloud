@@ -110,6 +110,27 @@ func (_u *PrincipalMFAUpdate) AddLastUsedStep(v int64) *PrincipalMFAUpdate {
 	return _u
 }
 
+// SetRevision sets the "revision" field.
+func (_u *PrincipalMFAUpdate) SetRevision(v int64) *PrincipalMFAUpdate {
+	_u.mutation.ResetRevision()
+	_u.mutation.SetRevision(v)
+	return _u
+}
+
+// SetNillableRevision sets the "revision" field if the given value is not nil.
+func (_u *PrincipalMFAUpdate) SetNillableRevision(v *int64) *PrincipalMFAUpdate {
+	if v != nil {
+		_u.SetRevision(*v)
+	}
+	return _u
+}
+
+// AddRevision adds value to the "revision" field.
+func (_u *PrincipalMFAUpdate) AddRevision(v int64) *PrincipalMFAUpdate {
+	_u.mutation.AddRevision(v)
+	return _u
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_u *PrincipalMFAUpdate) SetCreatedAt(v time.Time) *PrincipalMFAUpdate {
 	_u.mutation.SetCreatedAt(v)
@@ -170,7 +191,25 @@ func (_u *PrincipalMFAUpdate) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *PrincipalMFAUpdate) check() error {
+	if v, ok := _u.mutation.PrincipalUID(); ok {
+		if err := principalmfa.PrincipalUIDValidator(v); err != nil {
+			return &ValidationError{Name: "principal_uid", err: fmt.Errorf(`ent: validator failed for field "PrincipalMFA.principal_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TotpRef(); ok {
+		if err := principalmfa.TotpRefValidator(v); err != nil {
+			return &ValidationError{Name: "totp_ref", err: fmt.Errorf(`ent: validator failed for field "PrincipalMFA.totp_ref": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *PrincipalMFAUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(principalmfa.Table, principalmfa.Columns, sqlgraph.NewFieldSpec(principalmfa.FieldID, field.TypeInt))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -204,6 +243,12 @@ func (_u *PrincipalMFAUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if value, ok := _u.mutation.AddedLastUsedStep(); ok {
 		_spec.AddField(principalmfa.FieldLastUsedStep, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.Revision(); ok {
+		_spec.SetField(principalmfa.FieldRevision, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedRevision(); ok {
+		_spec.AddField(principalmfa.FieldRevision, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(principalmfa.FieldCreatedAt, field.TypeTime, value)
@@ -312,6 +357,27 @@ func (_u *PrincipalMFAUpdateOne) AddLastUsedStep(v int64) *PrincipalMFAUpdateOne
 	return _u
 }
 
+// SetRevision sets the "revision" field.
+func (_u *PrincipalMFAUpdateOne) SetRevision(v int64) *PrincipalMFAUpdateOne {
+	_u.mutation.ResetRevision()
+	_u.mutation.SetRevision(v)
+	return _u
+}
+
+// SetNillableRevision sets the "revision" field if the given value is not nil.
+func (_u *PrincipalMFAUpdateOne) SetNillableRevision(v *int64) *PrincipalMFAUpdateOne {
+	if v != nil {
+		_u.SetRevision(*v)
+	}
+	return _u
+}
+
+// AddRevision adds value to the "revision" field.
+func (_u *PrincipalMFAUpdateOne) AddRevision(v int64) *PrincipalMFAUpdateOne {
+	_u.mutation.AddRevision(v)
+	return _u
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_u *PrincipalMFAUpdateOne) SetCreatedAt(v time.Time) *PrincipalMFAUpdateOne {
 	_u.mutation.SetCreatedAt(v)
@@ -385,7 +451,25 @@ func (_u *PrincipalMFAUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *PrincipalMFAUpdateOne) check() error {
+	if v, ok := _u.mutation.PrincipalUID(); ok {
+		if err := principalmfa.PrincipalUIDValidator(v); err != nil {
+			return &ValidationError{Name: "principal_uid", err: fmt.Errorf(`ent: validator failed for field "PrincipalMFA.principal_uid": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TotpRef(); ok {
+		if err := principalmfa.TotpRefValidator(v); err != nil {
+			return &ValidationError{Name: "totp_ref", err: fmt.Errorf(`ent: validator failed for field "PrincipalMFA.totp_ref": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *PrincipalMFAUpdateOne) sqlSave(ctx context.Context) (_node *PrincipalMFA, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(principalmfa.Table, principalmfa.Columns, sqlgraph.NewFieldSpec(principalmfa.FieldID, field.TypeInt))
 	id, ok := _u.mutation.ID()
 	if !ok {
@@ -436,6 +520,12 @@ func (_u *PrincipalMFAUpdateOne) sqlSave(ctx context.Context) (_node *PrincipalM
 	}
 	if value, ok := _u.mutation.AddedLastUsedStep(); ok {
 		_spec.AddField(principalmfa.FieldLastUsedStep, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.Revision(); ok {
+		_spec.SetField(principalmfa.FieldRevision, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedRevision(); ok {
+		_spec.AddField(principalmfa.FieldRevision, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(principalmfa.FieldCreatedAt, field.TypeTime, value)

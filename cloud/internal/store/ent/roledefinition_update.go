@@ -121,7 +121,20 @@ func (_u *RoleDefinitionUpdate) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *RoleDefinitionUpdate) check() error {
+	if v, ok := _u.mutation.Name(); ok {
+		if err := roledefinition.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "RoleDefinition.name": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *RoleDefinitionUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(roledefinition.Table, roledefinition.Columns, sqlgraph.NewFieldSpec(roledefinition.FieldID, field.TypeInt))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -275,7 +288,20 @@ func (_u *RoleDefinitionUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *RoleDefinitionUpdateOne) check() error {
+	if v, ok := _u.mutation.Name(); ok {
+		if err := roledefinition.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "RoleDefinition.name": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *RoleDefinitionUpdateOne) sqlSave(ctx context.Context) (_node *RoleDefinition, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(roledefinition.Table, roledefinition.Columns, sqlgraph.NewFieldSpec(roledefinition.FieldID, field.TypeInt))
 	id, ok := _u.mutation.ID()
 	if !ok {

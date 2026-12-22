@@ -17,15 +17,15 @@ func (TransitKey) Annotations() []schema.Annotation {
 
 func (TransitKey) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("uid").Unique(),
-		field.String("tenant_uid"),
-		field.String("name"),
-		field.String("type"),
+		field.String("uid").MaxLen(64).Unique(),
+		field.String("tenant_uid").MaxLen(64),
+		field.String("name").MaxLen(128),
+		field.String("type").MaxLen(64),
 		field.Bool("derived").Default(false),
 		field.Bool("convergent").Default(false),
 		field.Int("latest_version").Default(1),
 		field.Int("min_encryption_version").Default(1),
-		field.String("created_by").Default(""),
+		field.String("created_by").MaxLen(64).Default(""),
 		field.Time("created_at"),
 		field.Time("updated_at"),
 	}

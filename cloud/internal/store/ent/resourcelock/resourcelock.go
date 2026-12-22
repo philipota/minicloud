@@ -52,8 +52,20 @@ func ValidColumn(column string) bool {
 }
 
 var (
+	// UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	UIDValidator func(string) error
+	// ScopeTypeValidator is a validator for the "scope_type" field. It is called by the builders before save.
+	ScopeTypeValidator func(string) error
+	// ScopeUIDValidator is a validator for the "scope_uid" field. It is called by the builders before save.
+	ScopeUIDValidator func(string) error
+	// NameValidator is a validator for the "name" field. It is called by the builders before save.
+	NameValidator func(string) error
+	// KindValidator is a validator for the "kind" field. It is called by the builders before save.
+	KindValidator func(string) error
 	// DefaultCreatedBy holds the default value on creation for the "created_by" field.
 	DefaultCreatedBy string
+	// CreatedByValidator is a validator for the "created_by" field. It is called by the builders before save.
+	CreatedByValidator func(string) error
 )
 
 // OrderOption defines the ordering options for the ResourceLock queries.

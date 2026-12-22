@@ -46,8 +46,12 @@ func ValidColumn(column string) bool {
 }
 
 var (
+	// SectionValidator is a validator for the "section" field. It is called by the builders before save.
+	SectionValidator func(string) error
 	// DefaultUpdatedBy holds the default value on creation for the "updated_by" field.
 	DefaultUpdatedBy string
+	// UpdatedByValidator is a validator for the "updated_by" field. It is called by the builders before save.
+	UpdatedByValidator func(string) error
 )
 
 // OrderOption defines the ordering options for the Setting queries.

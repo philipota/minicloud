@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"strings"
 	"time"
 )
@@ -22,6 +23,13 @@ func (s *Server) loginAttemptKey(tenantUID, identifier string) string {
 
 func (s *Server) loginLocked(key string) bool {
 	now := time.Now().UTC()
+	if s.deps.Store != nil {
+		state, err := s.deps.Store.GetRateLimitState(context.Background(), "login", key, now, loginFailureWindow)
+		if err != nil {
+			return false
+		}
+		return state.Blocked(now)
+	}
 	s.loginMu.Lock()
 	defer s.loginMu.Unlock()
 	entry, ok := s.loginAttempts[key]
@@ -39,6 +47,10 @@ func (s *Server) loginLocked(key string) bool {
 
 func (s *Server) recordLoginFailure(key string) {
 	now := time.Now().UTC()
+	if s.deps.Store != nil {
+		_, _ = s.deps.Store.RecordRateLimitFailure(context.Background(), "login", key, now, loginFailureWindow, loginMaxFailures)
+		return
+	}
 	s.loginMu.Lock()
 	defer s.loginMu.Unlock()
 	if s.loginAttempts == nil {
@@ -61,6 +73,10 @@ func (s *Server) recordLoginFailure(key string) {
 }
 
 func (s *Server) resetLoginAttempts(key string) {
+	if s.deps.Store != nil {
+		_ = s.deps.Store.ResetRateLimit(context.Background(), "login", key)
+		return
+	}
 	s.loginMu.Lock()
 	delete(s.loginAttempts, key)
 	s.loginMu.Unlock()

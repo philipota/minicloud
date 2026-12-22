@@ -87,11 +87,26 @@ func (_c *ResourceGroupCreate) check() error {
 	if _, ok := _c.mutation.UID(); !ok {
 		return &ValidationError{Name: "uid", err: errors.New(`ent: missing required field "ResourceGroup.uid"`)}
 	}
+	if v, ok := _c.mutation.UID(); ok {
+		if err := resourcegroup.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "ResourceGroup.uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.ProjectUID(); !ok {
 		return &ValidationError{Name: "project_uid", err: errors.New(`ent: missing required field "ResourceGroup.project_uid"`)}
 	}
+	if v, ok := _c.mutation.ProjectUID(); ok {
+		if err := resourcegroup.ProjectUIDValidator(v); err != nil {
+			return &ValidationError{Name: "project_uid", err: fmt.Errorf(`ent: validator failed for field "ResourceGroup.project_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.Name(); !ok {
 		return &ValidationError{Name: "name", err: errors.New(`ent: missing required field "ResourceGroup.name"`)}
+	}
+	if v, ok := _c.mutation.Name(); ok {
+		if err := resourcegroup.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "ResourceGroup.name": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "ResourceGroup.created_at"`)}

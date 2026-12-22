@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"context"
 	"crypto/rand"
+	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -10,11 +11,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/philipota/arp-homelab/cloud/internal/audit"
 	"github.com/philipota/arp-homelab/cloud/internal/auth"
 	"github.com/philipota/arp-homelab/cloud/internal/catalog"
 	"github.com/philipota/arp-homelab/cloud/internal/controller"
+	"github.com/philipota/arp-homelab/cloud/internal/database"
 	"github.com/philipota/arp-homelab/cloud/internal/mfa"
 	"github.com/philipota/arp-homelab/cloud/internal/operations"
 	"github.com/philipota/arp-homelab/cloud/internal/providers"
@@ -34,9 +37,13 @@ type Options struct {
 	Systemd                                          bool
 	DNSListen, IngressHTTPListen, IngressHTTPSListen string
 	ACMEEmail, TLSCertFile, TLSKeyFile, PublicIP     string
+	DatabaseMode                                     string
+	DatabaseDSN                                      string
+	DatabaseDSNFile                                  string
 }
 type Result struct {
 	StateDir, SetupToken, ListenAddr, PublicURL, SystemdUnitPath string
+	DatabaseMode                                                 string
 }
 type Config struct {
 	ListenAddr         string `json:"listenAddr"`
@@ -49,6 +56,8 @@ type Config struct {
 	TLSCertFile        string `json:"tlsCertFile,omitempty"`
 	TLSKeyFile         string `json:"tlsKeyFile,omitempty"`
 	PublicIP           string `json:"publicIp,omitempty"`
+	DatabaseMode       string `json:"databaseMode,omitempty"`
+	DatabaseDSNFile    string `json:"databaseDsnFile,omitempty"`
 }
 
 func LoadConfig(stateDir string) (Config, error) {
@@ -66,10 +75,124 @@ func LoadConfig(stateDir string) (Config, error) {
 	if strings.TrimSpace(cfg.StateDir) == "" {
 		cfg.StateDir = stateDir
 	}
+	if strings.TrimSpace(cfg.DatabaseMode) == "" {
+		cfg.DatabaseMode = database.ModeSQLite
+	}
 	return cfg, nil
 }
 
 func dirs(stateDir string) error { return os.MkdirAll(filepath.Join(stateDir, "resources"), 0o700) }
+
+func masterKeyPath(stateDir string) string {
+	if p := strings.TrimSpace(os.Getenv("MINICLOUD_MASTER_KEY_FILE")); p != "" {
+		return p
+	}
+	return filepath.Join(stateDir, "secrets.key")
+}
+
+func loadOrCreateMasterKey(stateDir string) ([]byte, error) {
+	return secrets.LoadOrCreateKey(masterKeyPath(stateDir))
+}
+
+func resolveDSN(stateDir, override, dsnFile string) (string, error) {
+	if strings.TrimSpace(override) != "" {
+		return strings.TrimSpace(override), nil
+	}
+	if env := strings.TrimSpace(os.Getenv("MINICLOUD_DATABASE_URL")); env != "" {
+		return env, nil
+	}
+	path := strings.TrimSpace(dsnFile)
+	if path == "" {
+		path = database.DSNPath(stateDir)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(raw)), nil
+}
+
+func openControlStore(ctx context.Context, stateDir, modeRaw, dsnOverride, dsnFile string) (*store.Store, database.ParsedMode, error) {
+	parsed, err := database.Parse(modeRaw)
+	if err != nil {
+		return nil, parsed, err
+	}
+	if parsed.Info.Driver == "sqlite" {
+		dsn := strings.TrimSpace(dsnOverride)
+		if dsn == "" {
+			dsn = "file:" + filepath.Join(stateDir, "state.db")
+		}
+		st, err := store.Open(dsn)
+		if err != nil {
+			return nil, parsed, err
+		}
+		if err := st.Migrate(ctx); err != nil {
+			_ = st.Close()
+			return nil, parsed, err
+		}
+		return st, parsed, nil
+	}
+	dsn, err := resolveDSN(stateDir, dsnOverride, dsnFile)
+	if err != nil || dsn == "" {
+		if err == nil {
+			err = errors.New("DSN vide")
+		}
+		return nil, parsed, fmt.Errorf("base %s: %w", parsed.Requested, err)
+	}
+	st, err := store.OpenConfig(store.Config{Driver: parsed.Info.Driver, DSN: dsn})
+	if err != nil {
+		return nil, parsed, err
+	}
+	if err := st.Ping(ctx); err != nil {
+		_ = st.Close()
+		return nil, parsed, fmt.Errorf("connexion base %s: %w", parsed.Requested, err)
+	}
+	if err := st.Migrate(ctx); err != nil {
+		_ = st.Close()
+		return nil, parsed, err
+	}
+	return st, parsed, nil
+}
+
+func loadOrCreateSigningKey(ctx context.Context, st *store.Store, masterKey []byte, stateDir string) (*rsa.PrivateKey, error) {
+	if st != nil {
+		cipher, nonce, err := st.GetControlKey(ctx, "identity-signing-key")
+		if err == nil {
+			raw, err := secrets.Open(masterKey, cipher, nonce)
+			if err != nil {
+				return nil, fmt.Errorf("clé de signature: %w", err)
+			}
+			return auth.ParseSigningKeyPEM(raw)
+		}
+		if !errors.Is(err, store.ErrNotFound) {
+			return nil, err
+		}
+	}
+	path := filepath.Join(stateDir, "identity_signing_key.pem")
+	key, err := auth.LoadOrCreateSigningKey(path)
+	if err != nil {
+		return nil, err
+	}
+	if st != nil {
+		cipher, nonce, err := secrets.Seal(masterKey, auth.EncodeSigningKeyPEM(key))
+		if err != nil {
+			return nil, err
+		}
+		if err := st.PutControlKeyIfAbsent(ctx, "identity-signing-key", cipher, nonce); err != nil {
+			return nil, err
+		}
+		cipher, nonce, err = st.GetControlKey(ctx, "identity-signing-key")
+		if err != nil {
+			return nil, err
+		}
+		raw, err := secrets.Open(masterKey, cipher, nonce)
+		if err != nil {
+			return nil, err
+		}
+		return auth.ParseSigningKeyPEM(raw)
+	}
+	return key, nil
+}
 
 func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 	if strings.TrimSpace(opts.StateDir) == "" {
@@ -81,45 +204,80 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 	if opts.PublicURL == "" {
 		opts.PublicURL = "https://localhost"
 	}
+	parsed, err := database.Parse(opts.DatabaseMode)
+	if err != nil {
+		return Result{}, err
+	}
 	if err := dirs(opts.StateDir); err != nil {
 		return Result{}, err
 	}
 	if err := os.Chmod(opts.StateDir, 0o700); err != nil {
 		return Result{}, err
 	}
-	if _, err := secrets.LoadOrCreateKey(filepath.Join(opts.StateDir, "secrets.key")); err != nil {
+	masterKey, err := loadOrCreateMasterKey(opts.StateDir)
+	if err != nil {
 		return Result{}, err
 	}
-	st, err := store.Open("file:" + filepath.Join(opts.StateDir, "state.db"))
+	dsnOverride := strings.TrimSpace(opts.DatabaseDSN)
+	dsnFile := strings.TrimSpace(opts.DatabaseDSNFile)
+	configDSNFile := ""
+	if parsed.Info.Driver != "sqlite" {
+		if dsnOverride == "" && dsnFile != "" {
+			if raw, readErr := os.ReadFile(dsnFile); readErr == nil {
+				dsnOverride = strings.TrimSpace(string(raw))
+			}
+		}
+		dsn, resolveErr := resolveDSN(opts.StateDir, dsnOverride, "")
+		if resolveErr != nil || dsn == "" {
+			return Result{}, fmt.Errorf("mode %s: DSN requis (option, fichier ou MINICLOUD_DATABASE_URL)", parsed.Requested)
+		}
+		configDSNFile = database.DSNPath(opts.StateDir)
+		if err := database.WriteDSN(configDSNFile, dsn); err != nil {
+			return Result{}, err
+		}
+		dsnOverride = dsn
+	}
+	st, _, err := openControlStore(ctx, opts.StateDir, opts.DatabaseMode, dsnOverride, configDSNFile)
 	if err != nil {
 		return Result{}, err
 	}
 	defer st.Close()
-	if err := st.Migrate(ctx); err != nil {
+	if _, err := loadOrCreateSigningKey(ctx, st, masterKey, opts.StateDir); err != nil {
 		return Result{}, err
 	}
 	cfg := Config{
 		ListenAddr: opts.ListenAddr, StateDir: opts.StateDir, PublicURL: opts.PublicURL,
 		DNSListen: opts.DNSListen, IngressHTTPListen: opts.IngressHTTPListen, IngressHTTPSListen: opts.IngressHTTPSListen,
 		ACMEEmail: opts.ACMEEmail, TLSCertFile: opts.TLSCertFile, TLSKeyFile: opts.TLSKeyFile, PublicIP: opts.PublicIP,
+		DatabaseMode: parsed.Requested, DatabaseDSNFile: configDSNFile,
 	}
 	raw, _ := json.MarshalIndent(cfg, "", "  ")
 	if err := os.WriteFile(filepath.Join(opts.StateDir, "bootstrap.json"), raw, 0o600); err != nil {
 		return Result{}, err
 	}
 	tokenPath := filepath.Join(opts.StateDir, "setup.token")
-	tokenRaw, err := os.ReadFile(tokenPath)
+	tokenRaw, tokenErr := os.ReadFile(tokenPath)
+	hasAny, err := st.HasAnySetupToken(ctx)
 	if err != nil {
-		buf := make([]byte, 32)
-		if _, err := rand.Read(buf); err != nil {
-			return Result{}, err
+		return Result{}, err
+	}
+	setupToken := strings.TrimSpace(string(tokenRaw))
+	if !hasAny {
+		if tokenErr != nil {
+			buf := make([]byte, 32)
+			if _, err := rand.Read(buf); err != nil {
+				return Result{}, err
+			}
+			setupToken = base64.RawURLEncoding.EncodeToString(buf)
+			if err := os.WriteFile(tokenPath, []byte(setupToken), 0o600); err != nil {
+				return Result{}, err
+			}
 		}
-		tokenRaw = []byte(base64.RawURLEncoding.EncodeToString(buf))
-		if err := os.WriteFile(tokenPath, tokenRaw, 0o600); err != nil {
+		if err := st.EnsureSetupToken(ctx, setupToken, time.Now().UTC()); err != nil {
 			return Result{}, err
 		}
 	}
-	res := Result{StateDir: opts.StateDir, SetupToken: string(tokenRaw), ListenAddr: opts.ListenAddr, PublicURL: opts.PublicURL}
+	res := Result{StateDir: opts.StateDir, SetupToken: setupToken, ListenAddr: opts.ListenAddr, PublicURL: opts.PublicURL, DatabaseMode: parsed.Requested}
 	if opts.Systemd {
 		path := "/etc/systemd/system/minicloud.service"
 		content := fmt.Sprintf("[Unit]\nDescription=Mini Cloud control plane\nAfter=network.target\n[Service]\nExecStart=/usr/local/bin/cloudd --state-dir %s\nRestart=always\n[Install]\nWantedBy=multi-user.target\n", opts.StateDir)
@@ -140,16 +298,12 @@ func OpenServer(ctx context.Context, stateDir string) (*server.Server, error) {
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
-	key, err := secrets.LoadOrCreateKey(filepath.Join(stateDir, "secrets.key"))
+	key, err := loadOrCreateMasterKey(stateDir)
 	if err != nil {
 		return nil, err
 	}
-	st, err := store.Open("file:" + filepath.Join(stateDir, "state.db"))
+	st, _, err := openControlStore(ctx, stateDir, cfg.DatabaseMode, "", cfg.DatabaseDSNFile)
 	if err != nil {
-		return nil, err
-	}
-	if err := st.Migrate(ctx); err != nil {
-		_ = st.Close()
 		return nil, err
 	}
 	if tenants, err := st.ListTenants(ctx); err == nil {
@@ -158,6 +312,11 @@ func OpenServer(ctx context.Context, stateDir string) (*server.Server, error) {
 			_, _ = st.EnsurePortalClient(ctx, t.UID)
 			_, _ = st.EnsureCLIClient(ctx, t.UID)
 		}
+	}
+	signingKey, err := loadOrCreateSigningKey(ctx, st, key, stateDir)
+	if err != nil {
+		_ = st.Close()
+		return nil, err
 	}
 	secSvc, _ := secrets.NewService(st, key)
 	vaultSvc, err := vault.NewService(st, key)
@@ -188,21 +347,22 @@ func OpenServer(ctx context.Context, stateDir string) (*server.Server, error) {
 		return nil, fmt.Errorf("providers: %w", err)
 	}
 	tokSvc := auth.NewTokenService(st)
-	return server.New(server.Config{ListenAddr: cfg.ListenAddr, StateDir: stateDir, PublicURL: cfg.PublicURL, CAFile: os.Getenv("MINICLOUD_CA_FILE")}, server.Deps{Store: st, Settings: setSvc, Secrets: secSvc, Vault: vaultSvc, Transit: transitSvc, MFA: mfaSvc, Audit: al, Auth: &auth.Chain{Tokens: tokSvc}, Tokens: tokSvc, Catalog: cat, Quota: q, Ops: ops, Resources: rsvc, SetupToken: strings.TrimSpace(string(tokenRaw))})
+	return server.New(server.Config{ListenAddr: cfg.ListenAddr, StateDir: stateDir, PublicURL: cfg.PublicURL, CAFile: os.Getenv("MINICLOUD_CA_FILE")}, server.Deps{Store: st, Settings: setSvc, Secrets: secSvc, Vault: vaultSvc, Transit: transitSvc, MFA: mfaSvc, Audit: al, Auth: &auth.Chain{Tokens: tokSvc}, Tokens: tokSvc, Catalog: cat, Quota: q, Ops: ops, Resources: rsvc, SetupToken: strings.TrimSpace(string(tokenRaw)), SigningKey: signingKey})
 }
 
 // OpenController builds the background auto-administration engine over the
-// same state directory. It is safe to run alongside OpenServer (SQLite WAL).
+// shared control-plane database.
 func OpenController(ctx context.Context, stateDir string) (*controller.Engine, error) {
-	key, err := secrets.LoadOrCreateKey(filepath.Join(stateDir, "secrets.key"))
+	cfg, err := LoadConfig(stateDir)
 	if err != nil {
 		return nil, err
 	}
-	st, err := store.Open("file:" + filepath.Join(stateDir, "state.db"))
+	key, err := loadOrCreateMasterKey(stateDir)
 	if err != nil {
 		return nil, err
 	}
-	if err := st.Migrate(ctx); err != nil {
+	st, _, err := openControlStore(ctx, stateDir, cfg.DatabaseMode, "", cfg.DatabaseDSNFile)
+	if err != nil {
 		return nil, err
 	}
 	secSvc, _ := secrets.NewService(st, key)

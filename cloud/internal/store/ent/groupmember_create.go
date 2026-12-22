@@ -75,8 +75,18 @@ func (_c *GroupMemberCreate) check() error {
 	if _, ok := _c.mutation.GroupUID(); !ok {
 		return &ValidationError{Name: "group_uid", err: errors.New(`ent: missing required field "GroupMember.group_uid"`)}
 	}
+	if v, ok := _c.mutation.GroupUID(); ok {
+		if err := groupmember.GroupUIDValidator(v); err != nil {
+			return &ValidationError{Name: "group_uid", err: fmt.Errorf(`ent: validator failed for field "GroupMember.group_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.PrincipalUID(); !ok {
 		return &ValidationError{Name: "principal_uid", err: errors.New(`ent: missing required field "GroupMember.principal_uid"`)}
+	}
+	if v, ok := _c.mutation.PrincipalUID(); ok {
+		if err := groupmember.PrincipalUIDValidator(v); err != nil {
+			return &ValidationError{Name: "principal_uid", err: fmt.Errorf(`ent: validator failed for field "GroupMember.principal_uid": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "GroupMember.created_at"`)}

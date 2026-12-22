@@ -1,3 +1,10 @@
+> **Mise à jour 2026-12-22 :** cette décision mono-SQLite est remplacée par
+> le design multi-bases/HA `2026-12-22-minicloud-multi-database-ha-design.md` :
+> MiniCloud supporte à l'installation `sqlite`, `mariadb`, `postgresql`,
+> `mariadb-external`, `postgresql-external` et `tidb-external`, avec états
+> partagés et leader élu en base. Les modes locaux restent mono-hôte ; la vraie
+> HA multi-hôtes passe par les bases externes HA.
+
 # MiniCloud — base de données du control plane : SQLite vs MariaDB/PostgreSQL
 
 Date : 2026-12-22

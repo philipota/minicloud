@@ -128,17 +128,37 @@ func (_c *ProjectCreate) check() error {
 	if _, ok := _c.mutation.UID(); !ok {
 		return &ValidationError{Name: "uid", err: errors.New(`ent: missing required field "Project.uid"`)}
 	}
+	if v, ok := _c.mutation.UID(); ok {
+		if err := project.UIDValidator(v); err != nil {
+			return &ValidationError{Name: "uid", err: fmt.Errorf(`ent: validator failed for field "Project.uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.TenantUID(); !ok {
 		return &ValidationError{Name: "tenant_uid", err: errors.New(`ent: missing required field "Project.tenant_uid"`)}
 	}
+	if v, ok := _c.mutation.TenantUID(); ok {
+		if err := project.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "Project.tenant_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.SubscriptionUID(); !ok {
 		return &ValidationError{Name: "subscription_uid", err: errors.New(`ent: missing required field "Project.subscription_uid"`)}
+	}
+	if v, ok := _c.mutation.SubscriptionUID(); ok {
+		if err := project.SubscriptionUIDValidator(v); err != nil {
+			return &ValidationError{Name: "subscription_uid", err: fmt.Errorf(`ent: validator failed for field "Project.subscription_uid": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.SubscriptionName(); !ok {
 		return &ValidationError{Name: "subscription_name", err: errors.New(`ent: missing required field "Project.subscription_name"`)}
 	}
 	if _, ok := _c.mutation.Name(); !ok {
 		return &ValidationError{Name: "name", err: errors.New(`ent: missing required field "Project.name"`)}
+	}
+	if v, ok := _c.mutation.Name(); ok {
+		if err := project.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "Project.name": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "Project.created_at"`)}

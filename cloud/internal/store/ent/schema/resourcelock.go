@@ -17,12 +17,12 @@ func (ResourceLock) Annotations() []schema.Annotation {
 
 func (ResourceLock) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("uid").Unique(),
-		field.String("scope_type"),
-		field.String("scope_uid"),
-		field.String("name"),
-		field.String("kind"),
-		field.String("created_by").Default(""),
+		field.String("uid").MaxLen(64).Unique(),
+		field.String("scope_type").MaxLen(32),
+		field.String("scope_uid").MaxLen(64),
+		field.String("name").MaxLen(128),
+		field.String("kind").MaxLen(32),
+		field.String("created_by").MaxLen(64).Default(""),
 		field.Time("created_at"),
 	}
 }

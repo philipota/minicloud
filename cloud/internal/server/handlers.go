@@ -49,7 +49,17 @@ func (s *Server) handleAuthToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
-	if s.initialized || s.deps.SetupToken == "" {
+	dbTokenActive := false
+	dbHasTokens := false
+	if s.deps.Store != nil {
+		if active, err := s.deps.Store.HasActiveSetupToken(r.Context()); err == nil {
+			dbTokenActive = active
+		}
+		if has, err := s.deps.Store.HasAnySetupToken(r.Context()); err == nil {
+			dbHasTokens = has
+		}
+	}
+	if s.initialized || (!dbTokenActive && (dbHasTokens || s.deps.SetupToken == "")) {
 		writeErr(w, 404, "not_found", "setup indisponible", nil)
 		return
 	}
@@ -57,7 +67,17 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		Token, Tenant, AdminSubject, AdminEmail string
 		AdminGroups                             []string
 	}
-	if err := decodeJSON(r, &req); err != nil || req.Token == "" || req.Token != s.deps.SetupToken || req.Tenant == "" || req.AdminSubject == "" {
+	if err := decodeJSON(r, &req); err != nil || req.Token == "" || req.Tenant == "" || req.AdminSubject == "" {
+		writeErr(w, 400, "invalid_request", "demande de setup invalide", nil)
+		return
+	}
+	if dbHasTokens {
+		ok, err := s.deps.Store.ConsumeSetupToken(r.Context(), req.Token, time.Now().UTC())
+		if err != nil || !ok {
+			writeErr(w, 400, "invalid_request", "demande de setup invalide", nil)
+			return
+		}
+	} else if req.Token != s.deps.SetupToken {
 		writeErr(w, 400, "invalid_request", "demande de setup invalide", nil)
 		return
 	}

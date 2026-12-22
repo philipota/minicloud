@@ -16,8 +16,8 @@ func (Tenant) Annotations() []schema.Annotation {
 
 func (Tenant) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("uid").Unique(),
-		field.String("name").Unique(),
+		field.String("uid").MaxLen(64).Unique(),
+		field.String("name").MaxLen(128).Unique(),
 		field.Time("created_at"),
 		field.Time("updated_at"),
 	}

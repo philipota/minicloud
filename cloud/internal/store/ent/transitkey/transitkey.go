@@ -64,6 +64,14 @@ func ValidColumn(column string) bool {
 }
 
 var (
+	// UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	UIDValidator func(string) error
+	// TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	TenantUIDValidator func(string) error
+	// NameValidator is a validator for the "name" field. It is called by the builders before save.
+	NameValidator func(string) error
+	// TypeValidator is a validator for the "type" field. It is called by the builders before save.
+	TypeValidator func(string) error
 	// DefaultDerived holds the default value on creation for the "derived" field.
 	DefaultDerived bool
 	// DefaultConvergent holds the default value on creation for the "convergent" field.
@@ -74,6 +82,8 @@ var (
 	DefaultMinEncryptionVersion int
 	// DefaultCreatedBy holds the default value on creation for the "created_by" field.
 	DefaultCreatedBy string
+	// CreatedByValidator is a validator for the "created_by" field. It is called by the builders before save.
+	CreatedByValidator func(string) error
 )
 
 // OrderOption defines the ordering options for the TransitKey queries.

@@ -162,7 +162,7 @@ Le provider gère les cycles de vie :
   backup-repo init|snapshot|check|restore|prune` fournit un dépôt natif
   content-addressed avec déduplication et rétention (voir
   [Administration](administration.md#dépôt-de-sauvegardes-content-addressed-natif)).
-- `/opt/minicloud/current/bin/minicloud system update` prend un snapshot SQLite avant toute mise à jour et
+- `/opt/minicloud/current/bin/minicloud system update` prend un snapshot cohérent (SQLite ou export logique selon la base) avant toute mise à jour et
   revient automatiquement en arrière si le healthcheck échoue.
 - `sudo /opt/minicloud/current/bin/minicloud system rollback --restore-state --yes` restaure binaire et état.
 - `minicloud storage` fournit un volume virtuel chiffré pour les fichiers de
