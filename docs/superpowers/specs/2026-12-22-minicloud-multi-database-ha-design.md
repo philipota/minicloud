@@ -1,6 +1,6 @@
-# MiniCloud — bases du control plane multi-moteurs et HA
+# MiniCloud — bases du control plane multi-moteurs et continuité mono-nœud
 
-Date : 2026-12-22
+Date : 2026-12-22 (périmètre HA précisé : mono-nœud)
 
 ## Objectif
 
@@ -8,45 +8,51 @@ Rendre le control plane MiniCloud compatible avec six modes choisis à
 l'installation, sans SQL brut dans le code applicatif (Ent uniquement) :
 
 1. `sqlite` — SQLite WAL local partagé par plusieurs processus MiniCloud sur
-   le même hôte (pas de stockage réseau).
+   le même hôte.
 2. `mariadb-external` — serveur/cluster MariaDB existant.
 3. `postgresql-external` — serveur/cluster PostgreSQL existant.
 4. `tidb-external` — cluster TiDB existant (protocole MySQL, dialecte Ent
-   MySQL, sans particularités SQLite/PostgreSQL).
+   MySQL).
 5. `mariadb` — MariaDB managé localement par MiniCloud.
 6. `postgresql` — PostgreSQL managé localement par MiniCloud.
 
 ## Décisions
 
-- Les modes locaux (`sqlite`, `mariadb`, `postgresql`) sont mono-hôte.
-  MiniCloud gère entièrement les modes `mariadb` et `postgresql` : service
-  OCI/systemd dédié, volume sous le répertoire d'état, port loopback dédié,
-  identifiants générés, healthcheck, sauvegarde/restauration et cycle de vie
+- **MiniCloud est un control plane mono-nœud.** Les workloads sont exécutés
+  localement via systemd/OCI et leurs volumes restent sur l'hôte. Une vraie HA
+  multi-nœuds nécessiterait un orchestrateur distribué (k3s/Kubernetes ou
+  équivalent), du placement de workloads et un stockage partagé : hors scope.
+- La « HA » MiniCloud désigne la **continuité et résilience mono-nœud** :
+  redémarrage systemd, healthchecks, ordre de démarrage, snapshots, sauvegardes,
+  rollbacks, isolation des opérations et non-rejeu des actions.
+- Les modes `mariadb` et `postgresql` sont entièrement gérés par MiniCloud en
+  local : service OCI/systemd dédié, volume sous le répertoire d'état, port
+  loopback dédié, identifiants générés, healthcheck et cycle de vie
   install/update/rollback/status.
-- La vraie HA multi-hôtes est portée par les modes externes : plusieurs
-  instances `cloudd` partagent la base externe HA ; PostgreSQL externe est la
-  référence, MariaDB externe (Galera/MaxScale ou équivalent) et TiDB externe
-  sont supportés.
-- Tous les états nécessaires au multi-nœuds sont persistés via Ent :
-  sessions web, flux OIDC/PKCE, flux de connexion intégrée, codes
-  d'autorisation IdP, défis MFA, limiteurs de tentatives, verrous/leases de
-  leader et jetons de setup à usage unique.
-- Le contrôleur et le traitement des opérations utilisent un bail de leader
-  en base (lease renouvelé, reprise après expiration). Les opérations sont
-  réclamées atomiquement avant exécution.
-- Les clés de signature IdP sont partagées via la base (chiffrées avec la clé
-  maîtresse). En multi-hôtes, `secrets.key` doit être injecté de façon
-  identique sur chaque nœud (fichier secret monté ou gestionnaire de secrets).
-- Les sauvegardes/restauration des bases externes ou managées utilisent un
-  export logique portable via Ent (et s'appuient sur les sauvegardes/PITR
-  natifs du cluster externe pour la HA). SQLite conserve son snapshot en ligne.
+- Les modes externes sont supportés pour connecter MiniCloud à une base
+  exploitée séparément (durabilité, performance, infrastructure existante),
+  sans promesse de déploiement multi-instances `cloudd`.
+- Les états partagés sont persistés via Ent (sessions web, flux OIDC/PKCE,
+  flux intégrés, codes d'autorisation IdP, défis MFA, limiteurs, verrous/leases
+  de leader, jetons setup à usage unique, idempotence des opérations). Ils
+  permettent le multi-processus local SQLite, fiabilisent les opérations et
+  restent compatibles avec une future évolution multi-nœuds.
+- Les baux/leases utilisent l'horloge du serveur de base via une entité Ent
+  dédiée (`CURRENT_TIMESTAMP`) afin d'éviter les dérives d'horloge.
+- La clé de signature IdP est chiffrée dans la base avec `secrets.key` ; en
+  mode local mono-hôte la clé maîtresse reste dans le state-dir (`0600`).
+- Les sauvegardes/restaurations des bases externes ou managées utilisent un
+  export logique portable via Ent ; SQLite conserve son snapshot en ligne.
+  Les bases managées sont reprovisionnées avant import ; les sauvegardes
+  natives du serveur externe restent recommandées pour la durabilité.
 - TiDB externe utilise le driver MySQL et le dialecte MySQL d'Ent ; les
   schémas évitent les clés étrangères, triggers et procédures stockées, avec
   des index compatibles MySQL/MariaDB/TiDB.
 
 ## Limites assumées
 
-- Une base managée locale ne survit pas à la panne de l'hôte.
-- La HA du control plane ne déplace pas automatiquement les workloads locaux
-  ni les certificats/états ACME propres à un nœud ; DNS/ingress/ACME restent
-  configurables par nœud.
+- Une base managée locale ou SQLite ne survit pas à la panne de l'hôte.
+- La continuité après sinistre passe par `system backup`/`restore`,
+  `backup-repo` et les sauvegardes natives éventuelles de la base externe.
+- Les workloads, DNS/ingress/ACME et volumes locaux ne sont pas répliqués
+  automatiquement entre machines.

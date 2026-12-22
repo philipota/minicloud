@@ -20,7 +20,7 @@ Documentation complète : [`docs/minicloud/`](../docs/minicloud/README.md)
   `Schema.Create` ; `secrets.key`, `bootstrap.json`, `setup.token`,
   `database.dsn`/`database.json` (`0600`), répertoires `resources/`
   (permissions `0700`/`0600`). Sessions, flux OIDC/IdP/MFA, rate limits et
-  bail de leader sont persistés en base pour le multi-processus/multi-nœuds.
+  bail de leader sont persistés en base pour le multi-processus local.
 - API : `/healthz`, `/api/v1/openapi.json`, `/api/v1/setup`, `/api/v1/auth/token`,
   `/api/v1/me`, `/api/v1/settings`, `/api/v1/services`,
   `/api/v1/platform/services`, `/api/v1/catalog`, `/api/v1/notify/{uid}/messages`,

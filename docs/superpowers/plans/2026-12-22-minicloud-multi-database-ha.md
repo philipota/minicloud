@@ -1,3 +1,8 @@
+> **Périmètre mis à jour :** l'ambition HA est **mono-nœud** (redémarrage
+> systemd, états partagés multi-processus, sauvegardes/rollbacks). Les modes
+> externes restent supportés comme choix de base, sans déploiement multi-nœuds
+> de `cloudd` (k3s/Kubernetes et stockage distribué hors scope).
+
 # MiniCloud Multi-Database + HA Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.

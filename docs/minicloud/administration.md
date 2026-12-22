@@ -27,12 +27,12 @@ La base du control plane est choisie à l'installation (`--database`) :
 ou `tidb-external`. Tous les modes utilisent l'ORM typé **Ent** (schémas Go,
 `Schema.Create`) : aucun SQL brut n'est écrit dans le code applicatif.
 
-| Mode | Fonctionnement | HA |
+| Mode | Fonctionnement | Portée |
 | --- | --- | --- |
-| `sqlite` | SQLite WAL local, partageable entre plusieurs processus MiniCloud du même hôte | processus seulement, pas de bascule machine |
+| `sqlite` | SQLite WAL local, partageable entre plusieurs processus MiniCloud du même hôte | mono-hôte, multi-processus local |
 | `mariadb` / `postgresql` | base locale entièrement gérée par MiniCloud via le runtime OCI/systemd (image épinglée, volume sous `state-dir`, port loopback dédié, identifiants générés, healthcheck) | mono-hôte |
-| `mariadb-external` / `postgresql-external` | connexion à un serveur ou cluster HA existant par DSN | HA multi-hôtes possible |
-| `tidb-external` | connexion à un cluster TiDB existant via le protocole MySQL | HA multi-hôtes possible |
+| `mariadb-external` / `postgresql-external` | connexion à un serveur ou cluster existant par DSN | base externe ; `cloudd` reste mono-nœud |
+| `tidb-external` | connexion à un cluster TiDB existant via le protocole MySQL | base externe ; `cloudd` reste mono-nœud |
 
 Exemples :
 
@@ -43,7 +43,7 @@ sudo minicloud system install --archive ... --database sqlite
 # PostgreSQL managé localement par MiniCloud
 sudo minicloud system install --archive ... --database postgresql
 
-# PostgreSQL externe HA (DSN dans un fichier 0600)
+# PostgreSQL externe (DSN dans un fichier 0600)
 sudo minicloud system install --archive ... --database postgresql-external \
   --database-dsn-file /etc/minicloud/postgres.dsn
 
@@ -59,38 +59,29 @@ MiniCloud le conserve dans `<state-dir>/database.dsn` (`0600`) ou utilise
 `<state-dir>/database.credentials.json` (`0600`) ; leur unité systemd est
 ordonnée avant `minicloud.service`.
 
-> Les modes locaux (`sqlite`, `mariadb`, `postgresql`) sont **mono-hôte** :
-> une panne de la machine arrête le control plane et sa base. La vraie HA
-> multi-hôtes nécessite un cluster externe HA.
+> **Périmètre HA : mono-nœud.** MiniCloud exécute les workloads via systemd/OCI
+> sur l'hôte local et son control plane est prévu pour un déploiement
+> mono-nœud. Une panne de la machine arrête le control plane et ses workloads ;
+> la continuité repose sur les redémarrages systemd, les sauvegardes, snapshots
+> et rollbacks. Une vraie HA multi-nœuds nécessiterait un orchestrateur
+> distribué (k3s/Kubernetes ou équivalent), du placement de workloads et un
+> stockage partagé, ce qui est hors scope actuellement.
 
-### HA du control plane
+### Continuité et résilience mono-nœud
 
-En mode externe HA, plusieurs instances `cloudd` sans état persistant obligatoire
-partagent la même base derrière un load balancer. Sont persistés en base :
-sessions web, flux OIDC/PKCE, flux de connexion intégrée, codes d'autorisation
-IdP, défis MFA, limiteurs de tentatives, jetons de setup à usage unique et
-baux de leader. Un seul `cloudd` élu exécute le contrôleur et les opérations
-automatiques ; les autres servent l'API, le portail et l'identité, puis prennent
-le relais après expiration du bail. Les opérations sont réclamées atomiquement
-pour éviter une double exécution.
-
-La clé `secrets.key` doit être identique sur tous les nœuds (fichier secret
-monté ou variable `MINICLOUD_MASTER_KEY_FILE`) ; la clé de signature IdP est
-partagée via la base, chiffrée avec cette clé maîtresse. Pour la HA de la base
-elle-même, utilisez un cluster PostgreSQL HA (Patroni/quorum ou service
-équivalent), MariaDB HA (Galera/MaxScale ou équivalent) ou TiDB. PostgreSQL
-externe est la référence recommandée.
-
-Les sauvegardes MiniCloud (`system backup`, `backup-repo`, snapshots
-pré-update) utilisent le snapshot SQLite natif en mode SQLite, et un export
-logique portable via Ent dans les modes MariaDB/PostgreSQL/TiDB. Pour la HA et
-le PITR, complétez par les sauvegardes natives du cluster externe.
-
-Les workloads restent liés à leur hôte (runtime systemd/OCI local) et les
-états DNS/ingress/ACME ne sont pas répliqués automatiquement entre nœuds : la
-HA ci-dessus couvre le control plane.
-
-![MiniCloud — modes de base du control plane et statut PostgreSQL externe](../screenshots/minicloud-database-modes.png)
+- Les unités systemd `minicloud.service` et la base managée utilisent
+  `Restart=always` et des contrôles de santé ; la base managée est démarrée et
+  ordonnée avant `cloudd`.
+- En mode `sqlite`, le WAL local et les états partagés en base (sessions, flux
+  OIDC/MFA, limiteurs, setup à usage unique, bail de leader) permettent à
+  plusieurs processus MiniCloud du même hôte de coexister sans se marcher
+  dessus ; un seul leader exécute le contrôleur.
+- Les sauvegardes (`system backup`, `backup-repo`), snapshots pré-update et
+  rollbacks utilisent le snapshot SQLite natif ou un export logique portable
+  Ent pour les modes MariaDB/PostgreSQL/TiDB.
+- Les bases externes peuvent apporter de la durabilité ou de la performance
+  côté base, mais ne transforment pas MiniCloud en control plane multi-nœuds :
+  les workloads, volumes locaux, DNS/ingress/ACME restent liés à l'hôte.
 
 ## 2. Construire une release
 
@@ -215,10 +206,10 @@ sudo /opt/minicloud/current/bin/minicloud system rollback --restore-state --yes 
 `--restore-state` restaure le snapshot pré-update (SQLite ou logique) qui correspond à la
 transition `previous → current` (par exemple `1.0 → 2.0` lors d'un retour de
 `2.0` vers `1.0`) et exige `--yes`.
-Sur une base externe partagée en HA, arrêtez les autres nœuds `cloudd` avant
-toute restauration destructive (`system restore`, `backup-repo restore` ou
-`system rollback --restore-state`) : le rollback automatique d'une mise à jour
-ne restaure jamais une base externe partagée. Un snapshot de sécurité de l'état courant
+Sur une base externe, une restauration destructive (`system restore`,
+`backup-repo restore`, `system rollback --restore-state`) doit être planifiée
+comme une opération de maintenance ; le rollback automatique d'une mise à jour
+ne restaure jamais une base externe. Un snapshot de sécurité de l'état courant
 est pris dans `<state-dir>/backups/safety/` après l'arrêt du service, avant
 l'écrasement ; il n'apparaît pas dans la liste des snapshots pré-update et un
 échec de démarrage restaure l'état précédent.
