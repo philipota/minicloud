@@ -213,3 +213,120 @@ func hasAllScopes(granted, requested []string) bool {
 }
 
 var _ = time.Second
+
+func (s *Store) CreateAppRole(ctx context.Context, tenantUID, clientID, role, description string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO oauth_app_roles(tenant_uid,client_id,role,description,created_at) VALUES (?,?,?,?,?)`,
+		tenantUID, clientID, role, description, ts(nowUTC()))
+	if isUnique(err) {
+		return ErrConflict
+	}
+	return err
+}
+
+func (s *Store) ListAppRoles(ctx context.Context, tenantUID, clientID string) ([]domain.AppRole, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT role,description FROM oauth_app_roles WHERE tenant_uid=? AND client_id=? ORDER BY role`, tenantUID, clientID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.AppRole{}
+	for rows.Next() {
+		var r domain.AppRole
+		if err := rows.Scan(&r.Role, &r.Description); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DeleteAppRole(ctx context.Context, tenantUID, clientID, role string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM oauth_app_roles WHERE tenant_uid=? AND client_id=? AND role=?`, tenantUID, clientID, role)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) CreateAppRoleMapping(ctx context.Context, tenantUID, clientID, group, role string) error {
+	var exists int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM oauth_app_roles WHERE tenant_uid=? AND client_id=? AND role=?`, tenantUID, clientID, role).Scan(&exists); err != nil {
+		return err
+	}
+	if exists == 0 {
+		return ErrNotFound
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO oauth_app_role_mappings(tenant_uid,client_id,group_name,role,created_at) VALUES (?,?,?,?,?)`,
+		tenantUID, clientID, group, role, ts(nowUTC()))
+	if isUnique(err) {
+		return ErrConflict
+	}
+	return err
+}
+
+func (s *Store) ListAppRoleMappings(ctx context.Context, tenantUID, clientID string) ([]domain.AppRoleMapping, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT group_name,role FROM oauth_app_role_mappings WHERE tenant_uid=? AND client_id=? ORDER BY group_name,role`, tenantUID, clientID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.AppRoleMapping{}
+	for rows.Next() {
+		var m domain.AppRoleMapping
+		if err := rows.Scan(&m.Group, &m.Role); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DeleteAppRoleMapping(ctx context.Context, tenantUID, clientID, group, role string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM oauth_app_role_mappings WHERE tenant_uid=? AND client_id=? AND group_name=? AND role=?`, tenantUID, clientID, group, role)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) AppRolesForGroups(ctx context.Context, tenantUID, clientID string, groups []string) ([]string, error) {
+	if len(groups) == 0 {
+		return []string{}, nil
+	}
+	groupSet := map[string]bool{}
+	placeholders := make([]string, 0, len(groups))
+	args := []any{tenantUID, clientID}
+	for _, raw := range groups {
+		g := strings.TrimSpace(raw)
+		if g == "" || groupSet[g] {
+			continue
+		}
+		groupSet[g] = true
+		placeholders = append(placeholders, "?")
+		args = append(args, g)
+	}
+	if len(placeholders) == 0 {
+		return []string{}, nil
+	}
+	query := `SELECT DISTINCT role FROM oauth_app_role_mappings WHERE tenant_uid=? AND client_id=? AND group_name IN (` + strings.Join(placeholders, ",") + `) ORDER BY role`
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var role string
+		if err := rows.Scan(&role); err != nil {
+			return nil, err
+		}
+		out = append(out, role)
+	}
+	return out, rows.Err()
+}

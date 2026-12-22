@@ -195,6 +195,16 @@ type OAuthClient struct {
 	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
+type AppRole struct {
+	Role        string `json:"role"`
+	Description string `json:"description"`
+}
+
+type AppRoleMapping struct {
+	Group string `json:"group"`
+	Role  string `json:"role"`
+}
+
 type OAuthRefreshToken struct {
 	TokenHash    string     `json:"-"`
 	TenantUID    string     `json:"tenantUid"`
