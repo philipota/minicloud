@@ -23,6 +23,7 @@ type Env struct {
 	ListenAddr  string
 	RedirectURI string
 	ConfigPath  string
+	RunCommand  func(ctx context.Context, name string, args ...string) ([]byte, error)
 }
 
 type Globals struct {
@@ -53,6 +54,9 @@ func DefaultEnv() Env {
 		Getenv:      os.Getenv,
 		Now:         time.Now,
 		ConfigPath:  cfgPath,
+		RunCommand: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			return exec.CommandContext(ctx, name, args...).CombinedOutput()
+		},
 	}
 }
 
@@ -136,6 +140,8 @@ func Run(args []string, env Env) int {
 		return 0
 	case "system":
 		return RunSystem(rest[1:], env)
+	case "release":
+		return runReleaseCommand(context.Background(), &env, globals, rest[1:])
 	case "login":
 		if err := runLogin(context.Background(), &env, globals, rest[1:]); err != nil {
 			fmt.Fprintln(env.Stderr, err)

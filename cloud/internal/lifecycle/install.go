@@ -1,0 +1,407 @@
+package lifecycle
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/philipota/arp-homelab/cloud/internal/bootstrap"
+)
+
+type InstallOptions struct {
+	Prefix             string
+	StateDir           string
+	Listen             string
+	PublicURL          string
+	AdminEmail         string
+	SystemdDir         string
+	DNSListen          string
+	IngressHTTPListen  string
+	IngressHTTPSListen string
+	ACMEEmail          string
+	TLSCertFile        string
+	TLSKeyFile         string
+	PublicIP           string
+	Archive            string
+	SHA256             string
+	GitHubRepo         string
+	Version            string
+	NoSystemd          bool
+	NoStart            bool
+	DryRun             bool
+	Update             bool
+	RestoreState       bool
+	Yes                bool
+}
+
+type Manager struct {
+	Runner      Runner
+	HTTP        *http.Client
+	HealthCheck func(ctx context.Context, listen string) error
+	Now         func() time.Time
+	Out         io.Writer
+	HealthTries int
+	HealthDelay time.Duration
+}
+
+func NewManager() *Manager {
+	return &Manager{Runner: OSRunner{}, HTTP: defaultHTTP(), Out: io.Discard, Now: time.Now}
+}
+
+func (m *Manager) runner() Runner {
+	if m != nil && m.Runner != nil {
+		return m.Runner
+	}
+	return OSRunner{}
+}
+
+func (m *Manager) httpClient() *http.Client {
+	if m != nil && m.HTTP != nil {
+		return m.HTTP
+	}
+	return defaultHTTP()
+}
+
+func (m *Manager) checkHealth(ctx context.Context, listen string) error {
+	if m != nil && m.HealthCheck != nil {
+		return m.HealthCheck(ctx, listen)
+	}
+	tries := 20
+	delay := 250 * time.Millisecond
+	if m != nil && m.HealthTries > 0 {
+		tries = m.HealthTries
+	}
+	if m != nil && m.HealthDelay > 0 {
+		delay = m.HealthDelay
+	}
+	return CheckHealth(ctx, m.httpClient(), listen, tries, delay)
+}
+
+func defaultPrefix(prefix string) string {
+	if strings.TrimSpace(prefix) == "" {
+		return "/opt/minicloud"
+	}
+	return filepath.Clean(prefix)
+}
+
+func linkPath(prefix, name string) string { return filepath.Join(prefix, name) }
+
+func currentVersionLink(prefix, name string) (string, error) {
+	target, err := os.Readlink(linkPath(prefix, name))
+	if err != nil {
+		return "", err
+	}
+	return filepath.Base(strings.TrimRight(target, "/")), nil
+}
+
+func setLink(prefix, name, version string) error {
+	if err := os.MkdirAll(prefix, 0o755); err != nil {
+		return err
+	}
+	link := linkPath(prefix, name)
+	tmp := link + ".tmp"
+	_ = os.Remove(tmp)
+	if version == "" {
+		_ = os.Remove(link)
+		return nil
+	}
+	if err := os.Symlink(filepath.Join("releases", version), tmp); err != nil {
+		return err
+	}
+	return os.Rename(tmp, link)
+}
+
+func validVersion(version string) bool { return versionRE.MatchString(version) }
+
+func installReleaseTree(prefix, archivePath, requestedVersion string) (string, error) {
+	if err := os.MkdirAll(filepath.Join(prefix, "releases"), 0o755); err != nil {
+		return "", err
+	}
+	staging, err := os.MkdirTemp(filepath.Join(prefix, "releases"), ".staging-*")
+	if err != nil {
+		return "", err
+	}
+	keepStaging := false
+	defer func() {
+		if !keepStaging {
+			_ = os.RemoveAll(staging)
+		}
+	}()
+	version, err := ExtractArchive(archivePath, staging)
+	if err != nil {
+		return "", err
+	}
+	if requestedVersion != "" && !strings.EqualFold(requestedVersion, "latest") {
+		req := strings.TrimPrefix(requestedVersion, "v")
+		if req != version {
+			return "", fmt.Errorf("version de l'archive %s différente de %s", version, req)
+		}
+	}
+	dest := filepath.Join(prefix, "releases", version)
+	if _, err := os.Stat(dest); err == nil {
+		old := dest + ".old-" + fmt.Sprintf("%d", time.Now().UnixNano())
+		if err := os.Rename(dest, old); err != nil {
+			return "", err
+		}
+		if err := os.Rename(staging, dest); err != nil {
+			_ = os.Rename(old, dest)
+			return "", err
+		}
+		_ = os.RemoveAll(old)
+	} else {
+		if err := os.Rename(staging, dest); err != nil {
+			return "", err
+		}
+	}
+	keepStaging = true
+	return version, nil
+}
+
+func (opts InstallOptions) configFrom(existing *InstallConfig) InstallConfig {
+	cfg := InstallConfig{}
+	if existing != nil {
+		cfg = *existing
+	}
+	cfg.Prefix = defaultPrefix(firstNonEmpty(opts.Prefix, cfg.Prefix))
+	cfg.StateDir = firstNonEmpty(opts.StateDir, cfg.StateDir, "/var/lib/minicloud")
+	cfg.Listen = firstNonEmpty(opts.Listen, cfg.Listen, "127.0.0.1:8443")
+	cfg.PublicURL = firstNonEmpty(opts.PublicURL, cfg.PublicURL, "https://localhost")
+	cfg.AdminEmail = firstNonEmpty(opts.AdminEmail, cfg.AdminEmail)
+	cfg.SystemdDir = firstNonEmpty(opts.SystemdDir, cfg.SystemdDir, "/etc/systemd/system")
+	cfg.DNSListen = firstNonEmpty(opts.DNSListen, cfg.DNSListen)
+	cfg.IngressHTTPListen = firstNonEmpty(opts.IngressHTTPListen, cfg.IngressHTTPListen)
+	cfg.IngressHTTPSListen = firstNonEmpty(opts.IngressHTTPSListen, cfg.IngressHTTPSListen)
+	cfg.ACMEEmail = firstNonEmpty(opts.ACMEEmail, cfg.ACMEEmail)
+	cfg.TLSCertFile = firstNonEmpty(opts.TLSCertFile, cfg.TLSCertFile)
+	cfg.TLSKeyFile = firstNonEmpty(opts.TLSKeyFile, cfg.TLSKeyFile)
+	cfg.PublicIP = firstNonEmpty(opts.PublicIP, cfg.PublicIP)
+	if opts.NoSystemd {
+		cfg.NoSystemd = true
+	}
+	return cfg
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+func (m *Manager) bootstrapState(ctx context.Context, cfg InstallConfig) (bootstrap.Result, error) {
+	return bootstrap.Bootstrap(ctx, bootstrap.Options{
+		StateDir: cfg.StateDir, ListenAddr: cfg.Listen, PublicURL: cfg.PublicURL, AdminEmail: cfg.AdminEmail, Systemd: false,
+		DNSListen: cfg.DNSListen, IngressHTTPListen: cfg.IngressHTTPListen, IngressHTTPSListen: cfg.IngressHTTPSListen,
+		ACMEEmail: cfg.ACMEEmail, TLSCertFile: cfg.TLSCertFile, TLSKeyFile: cfg.TLSKeyFile, PublicIP: cfg.PublicIP,
+	})
+}
+
+func (m *Manager) startService(ctx context.Context, cfg InstallConfig, noStart bool) error {
+	if cfg.NoSystemd {
+		return nil
+	}
+	if err := systemctl(ctx, m.runner(), "daemon-reload"); err != nil {
+		return err
+	}
+	if err := systemctl(ctx, m.runner(), "enable", "minicloud.service"); err != nil {
+		return err
+	}
+	if noStart {
+		return nil
+	}
+	return systemctl(ctx, m.runner(), "restart", "minicloud.service")
+}
+
+func (m *Manager) stopService(ctx context.Context, cfg InstallConfig) {
+	if cfg.NoSystemd {
+		return
+	}
+	_ = systemctl(ctx, m.runner(), "stop", "minicloud.service")
+}
+
+func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, error) {
+	var existing *InstallConfig
+	prefix := defaultPrefix(opts.Prefix)
+	if cfg, err := LoadInstallConfig(prefix); err == nil {
+		existing = &cfg
+	}
+	cfg := opts.configFrom(existing)
+	prefix = cfg.Prefix
+	fetched, err := ResolveArchive(ctx, m.httpClient(), opts.Archive, opts.SHA256, opts.GitHubRepo, opts.Version)
+	if err != nil {
+		return Status{}, err
+	}
+	if fetched.Cleanup != nil {
+		defer fetched.Cleanup()
+	}
+	if opts.DryRun {
+		version := fetched.Version
+		if version == "" {
+			version = strings.TrimPrefix(opts.Version, "v")
+		}
+		return Status{Prefix: prefix, Current: version, Config: cfg}, nil
+	}
+	oldCurrent, _ := currentVersionLink(prefix, "current")
+	oldPrevious, _ := currentVersionLink(prefix, "previous")
+	_, stateExistedErr := os.Stat(filepath.Join(cfg.StateDir, "state.db"))
+	stateExisted := stateExistedErr == nil
+	installRaw, installErr := os.ReadFile(filepath.Join(prefix, "install.json"))
+	bootstrapRaw, bootstrapErr := os.ReadFile(filepath.Join(cfg.StateDir, "bootstrap.json"))
+	unitPath := filepath.Join(cfg.SystemdDir, "minicloud.service")
+	unitRaw, unitErr := os.ReadFile(unitPath)
+	rollback := func() {
+		m.stopService(ctx, cfg)
+		if oldCurrent != "" {
+			_ = setLink(prefix, "current", oldCurrent)
+		} else {
+			_ = os.Remove(linkPath(prefix, "current"))
+		}
+		if oldPrevious != "" {
+			_ = setLink(prefix, "previous", oldPrevious)
+		} else {
+			_ = os.Remove(linkPath(prefix, "previous"))
+		}
+		if installErr == nil {
+			_ = os.WriteFile(filepath.Join(prefix, "install.json"), installRaw, 0o600)
+		} else {
+			_ = os.Remove(filepath.Join(prefix, "install.json"))
+		}
+		if bootstrapErr == nil {
+			_ = os.WriteFile(filepath.Join(cfg.StateDir, "bootstrap.json"), bootstrapRaw, 0o600)
+		}
+		if unitErr == nil {
+			_ = os.WriteFile(unitPath, unitRaw, 0o644)
+		} else {
+			_ = os.Remove(unitPath)
+		}
+		if existing != nil && !existing.NoSystemd && !opts.NoStart {
+			_ = m.startService(ctx, *existing, false)
+		}
+	}
+	version, err := installReleaseTree(prefix, fetched.Path, fetched.Version)
+	if err != nil {
+		return Status{}, err
+	}
+	cfg.Version = version
+	cfg.InstalledAt = time.Now().UTC().Format(time.RFC3339)
+	if existing != nil && existing.InstalledAt != "" {
+		cfg.InstalledAt = existing.InstalledAt
+		cfg.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	}
+	if oldCurrent != "" && oldCurrent != version {
+		_ = setLink(prefix, "previous", oldCurrent)
+	}
+	if err := setLink(prefix, "current", version); err != nil {
+		return Status{}, err
+	}
+	bootRes, err := m.bootstrapState(ctx, cfg)
+	if err != nil {
+		rollback()
+		return Status{}, err
+	}
+	if err := SaveInstallConfig(cfg); err != nil {
+		rollback()
+		return Status{}, err
+	}
+	if !cfg.NoSystemd {
+		if _, err := WriteSystemdUnit(cfg.SystemdDir, prefix, cfg.StateDir); err != nil {
+			rollback()
+			return Status{}, err
+		}
+		if err := m.startService(ctx, cfg, opts.NoStart); err != nil {
+			rollback()
+			return Status{}, err
+		}
+		if !opts.NoStart {
+			if err := m.checkHealth(ctx, cfg.Listen); err != nil {
+				rollback()
+				return Status{}, err
+			}
+		}
+	}
+	st, err := m.Status(ctx, prefix)
+	if err != nil {
+		return Status{}, err
+	}
+	if !stateExisted {
+		st.SetupToken = bootRes.SetupToken
+	}
+	return st, nil
+}
+
+func (m *Manager) Status(ctx context.Context, prefix string) (Status, error) {
+	prefix = defaultPrefix(prefix)
+	cfg, err := LoadInstallConfig(prefix)
+	if err != nil {
+		return Status{}, err
+	}
+	cur, _ := currentVersionLink(prefix, "current")
+	prev, _ := currentVersionLink(prefix, "previous")
+	st := Status{Prefix: prefix, Current: cur, Previous: prev, Config: cfg, HealthURL: HealthURL(cfg.Listen), Backups: ListSnapshots(cfg.StateDir)}
+	if !cfg.NoSystemd {
+		if raw, err := m.runner().Run(ctx, "systemctl", "is-active", "minicloud.service"); err == nil {
+			st.ServiceState = strings.TrimSpace(string(raw))
+		} else {
+			st.ServiceState = "inactive"
+		}
+		healthy := m.checkHealth(ctx, cfg.Listen) == nil
+		st.Healthy = &healthy
+	}
+	return st, nil
+}
+
+func (m *Manager) ProviderInstall(ctx context.Context, prefix, to, tfrc string) (string, error) {
+	prefix = defaultPrefix(prefix)
+	cfg, err := LoadInstallConfig(prefix)
+	if err != nil {
+		return "", err
+	}
+	version := cfg.Version
+	if version == "" {
+		version, err = currentVersionLink(prefix, "current")
+		if err != nil {
+			return "", err
+		}
+	}
+	src := filepath.Join(prefix, "current", "bin", "terraform-provider-minicloud")
+	if _, err := os.Stat(src); err != nil {
+		return "", fmt.Errorf("provider absent de la release courante: %w", err)
+	}
+	if strings.TrimSpace(to) == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		to = filepath.Join(home, ".local", "share", "opentofu", "plugins")
+	}
+	osName, arch := runtimeGOOS(), runtimeGOARCH()
+	dir := filepath.Join(to, "registry.opentofu.org", "minicloud", "minicloud", version, osName+"_"+arch)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	dest := filepath.Join(dir, "terraform-provider-minicloud_v"+version)
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(dest, data, 0o755); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(tfrc) != "" {
+		if err := os.MkdirAll(filepath.Dir(tfrc), 0o755); err != nil {
+			return "", err
+		}
+		conf := fmt.Sprintf("provider_installation {\n  filesystem_mirror {\n    path = %q\n    include = [\"registry.opentofu.org/minicloud/minicloud\"]\n  }\n  direct {\n    exclude = [\"registry.opentofu.org/minicloud/minicloud\"]\n  }\n}\n", to)
+		if err := os.WriteFile(tfrc, []byte(conf), 0o644); err != nil {
+			return "", err
+		}
+	}
+	return dest, nil
+}

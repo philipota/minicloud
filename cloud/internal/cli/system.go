@@ -17,6 +17,11 @@ import (
 func versionString() string { return version.Version }
 
 const systemUsage = `usage:
+  minicloud system install [--archive PATH|URL | --github-repo OWNER/REPO --version latest|VERSION] [options]
+  minicloud system update [--archive PATH|URL | --github-repo OWNER/REPO --version latest|VERSION] [options]
+  minicloud system rollback [--restore-state --yes] [--prefix DIR]
+  minicloud system status [--prefix DIR] [--json]
+  minicloud system provider install [--prefix DIR] [--to DIR] [--tfrc FILE]
   minicloud system bootstrap --state-dir DIR [--listen ADDR] [--public-url URL] [--admin-email EMAIL] [--systemd]
   minicloud system backup --state-dir DIR --output FILE --passphrase-file FILE
   minicloud system restore --archive FILE --state-dir DIR --passphrase-file FILE [--resource UID]
@@ -46,6 +51,8 @@ func RunSystem(args []string, env Env) int {
 	case "--help", "-h", "help":
 		fmt.Fprintln(out, systemUsage)
 		return 0
+	case "install", "update", "rollback", "status", "provider":
+		return runSystemLifecycle(context.Background(), env, args)
 	case "bootstrap":
 		fs := flag.NewFlagSet("bootstrap", flag.ContinueOnError)
 		fs.SetOutput(errOut)
