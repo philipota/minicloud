@@ -14,11 +14,20 @@ import (
 	"github.com/philipota/minicloud/internal/resources"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/secrets"
+	"github.com/philipota/minicloud/internal/store"
 )
+
+type simpleCommonSpec struct {
+	Image   string                `json:"image"`
+	Version *string               `json:"version"`
+	Vault   string                `json:"vault"`
+	Secrets []containerSecretSpec `json:"secrets"`
+}
 
 type simpleProvider struct {
 	rt             cloudruntime.Runtime
 	sec            *secrets.Service
+	st             *store.Store
 	typ            catalog.ResourceType
 	image          string
 	command        []string
@@ -63,6 +72,31 @@ func (p *simpleProvider) execInResource(ctx context.Context, r domain.Resource, 
 		return nil, errors.New("commande requise")
 	}
 	return ex.Exec(ctx, r.UID, command, env, stdin)
+}
+
+func (p *simpleProvider) findVaultResource(ctx context.Context, r domain.Resource, name string) (domain.Resource, error) {
+	if p.st == nil {
+		return domain.Resource{}, errors.New("store indisponible")
+	}
+	list, err := p.st.ListResources(ctx, r.TenantUID, r.ProjectUID, "")
+	if err != nil {
+		return domain.Resource{}, err
+	}
+	var matches []domain.Resource
+	for _, x := range list {
+		if x.Provider == "security" && x.Type == "keyvault" {
+			if name == "" || x.Name == name {
+				matches = append(matches, x)
+			}
+		}
+	}
+	if len(matches) == 0 {
+		return domain.Resource{}, fmt.Errorf("KeyVault introuvable: %s", name)
+	}
+	if name == "" && len(matches) > 1 {
+		return domain.Resource{}, errors.New("plusieurs KeyVault dans le projet : préciser spec.vault")
+	}
+	return matches[0], nil
 }
 
 func (p *simpleProvider) resolveSecret(ctx context.Context, r domain.Resource, name string) (ref, value string, err error) {
@@ -114,6 +148,15 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 	if !ok {
 		return domain.ResourceStatus{}, nil, nil, fmt.Errorf("plan inconnu: %s", r.Plan)
 	}
+	var common simpleCommonSpec
+	if len(r.Spec) > 0 {
+		if err := json.Unmarshal(r.Spec, &common); err != nil {
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("spec invalide: %w", err)
+		}
+	}
+	if common.Version != nil && strings.TrimSpace(*common.Version) == "" {
+		return domain.ResourceStatus{}, nil, nil, errors.New("version ne peut pas être vide")
+	}
 	secretEnv := map[string]string{}
 	refs := map[string]string{}
 	for secretName, envName := range p.secretEnvNames {
@@ -124,15 +167,50 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 		refs[secretName] = ref
 		secretEnv[envName] = val
 	}
+	var files []cloudruntime.FileMount
+	if len(common.Secrets) > 0 {
+		vault, err := p.findVaultResource(ctx, r, common.Vault)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		for _, s := range common.Secrets {
+			if !vaultSecretNameRE.MatchString(s.Name) {
+				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("nom de secret invalide: %s", s.Name)
+			}
+			ref := vault.SecretRefs[s.Name]
+			if ref == "" {
+				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("secret %q introuvable dans le KeyVault %q", s.Name, vault.Name)
+			}
+			plain, err := p.sec.Reveal(ctx, r.TenantUID, ref)
+			if err != nil {
+				return domain.ResourceStatus{}, nil, nil, err
+			}
+			if s.Env != "" {
+				secretEnv[s.Env] = string(plain)
+			}
+			if s.Path != "" {
+				if !strings.HasPrefix(s.Path, "/") || strings.Contains(s.Path, "..") {
+					return domain.ResourceStatus{}, nil, nil, fmt.Errorf("chemin de secret invalide: %s", s.Path)
+				}
+				files = append(files, cloudruntime.FileMount{Path: s.Path, Content: string(plain), Mode: s.Mode, Secret: true})
+			}
+			if s.Env == "" && s.Path == "" {
+				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("secret %s: env ou path requis", s.Name)
+			}
+		}
+	}
 	env := map[string]string{}
 	if p.env != nil {
 		for k, v := range p.env(r) {
 			env[k] = v
 		}
 	}
-	image := p.image
-	if p.imageFn != nil {
+	image := common.Image
+	if image == "" && p.imageFn != nil {
 		image = p.imageFn(r)
+	}
+	if image == "" {
+		image = p.image
 	}
 	command, args := p.command, p.args
 	if p.commandFn != nil {
@@ -151,7 +229,7 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 	if portSpec.Name == "" {
 		portSpec.Name = "service"
 	}
-	spec := cloudruntime.ServiceSpec{ResourceUID: r.UID, Name: r.Name, Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Ports: []cloudruntime.Port{portSpec}, Volumes: []cloudruntime.Volume{p.volume}, CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB}
+	spec := cloudruntime.ServiceSpec{ResourceUID: r.UID, Name: r.Name, Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files, Ports: []cloudruntime.Port{portSpec}, Volumes: []cloudruntime.Volume{p.volume}, CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB}
 	obs, err := p.rt.Ensure(ctx, spec)
 	if err != nil {
 		return domain.ResourceStatus{}, nil, nil, err

@@ -444,15 +444,16 @@ func (s *Service) DeleteBackup(ctx context.Context, actor string, r domain.Resou
 	return s.store.DeleteResourceBackup(ctx, backupUID)
 }
 
-// reconcileVaultDependents re-applies Container Apps referencing a KeyVault
-// secret after the vault value changes, so workloads pick up the new value.
+// reconcileVaultDependents re-applies any resource whose spec references a
+// KeyVault secret after the vault value changes, so dependent services pick up
+// the new value.
 func (s *Service) reconcileVaultDependents(ctx context.Context, vault domain.Resource, secretName string) {
 	list, err := s.store.ListResources(ctx, vault.TenantUID, vault.ProjectUID, "")
 	if err != nil {
 		return
 	}
 	for _, app := range list {
-		if app.Provider != "compute" || app.Type != "container-app" {
+		if app.UID == vault.UID {
 			continue
 		}
 		var spec struct {
@@ -462,6 +463,9 @@ func (s *Service) reconcileVaultDependents(ctx context.Context, vault domain.Res
 			} `json:"secrets"`
 		}
 		_ = json.Unmarshal(app.Spec, &spec)
+		if len(spec.Secrets) == 0 {
+			continue
+		}
 		if spec.Vault != "" && spec.Vault != vault.Name {
 			continue
 		}

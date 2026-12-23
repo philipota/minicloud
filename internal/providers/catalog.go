@@ -406,7 +406,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		},
 	)
 	for _, d := range newDefs {
-		sp := &simpleProvider{rt: rt, sec: sec, image: d.image, command: d.command, port: d.port, volume: d.volume, plans: d.plans, secretEnvNames: d.secrets, env: d.env, extra: d.extra, imageFn: d.imageFn, portFn: d.portFn}
+		sp := &simpleProvider{rt: rt, sec: sec, st: st, image: d.image, command: d.command, port: d.port, volume: d.volume, plans: d.plans, secretEnvNames: d.secrets, env: d.env, extra: d.extra, imageFn: d.imageFn, portFn: d.portFn}
 		secretNames := make([]string, 0, len(d.secrets))
 		for n := range d.secrets {
 			secretNames = append(secretNames, n)
@@ -474,6 +474,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 
 	for i, p := range defs {
 		m := meta[i]
+		p.st = st
 		secretNames := make([]string, 0, len(p.secretEnvNames))
 		for n := range p.secretEnvNames {
 			secretNames = append(secretNames, n)

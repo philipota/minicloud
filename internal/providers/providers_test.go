@@ -338,6 +338,148 @@ func TestKeyVaultUpdatePropagatesToContainerApp(t *testing.T) {
 	}
 }
 
+func TestImageOverrideVersionValidation(t *testing.T) {
+	cat, rsvc, _, rt, _ := setup(t)
+	rtType, err := cat.Get("sql", "postgresql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prov, _ := rsvc.Provider("sql", "postgresql")
+	uid, _ := domain.NewUID()
+	r := domain.Resource{
+		UID: uid, Name: "db", Provider: "sql", Type: "postgresql", TenantUID: "t1", Plan: "small",
+		Spec: json.RawMessage(`{"image":"registry.example/postgres:16","version":"16","storageGb":10}`),
+	}
+	if _, _, _, err := prov.Apply(context.Background(), domain.Operation{UID: "op-img"}, r); err != nil {
+		t.Fatalf("apply override image: %v", err)
+	}
+	if got := rt.specs[len(rt.specs)-1].Image; got != "registry.example/postgres:16" {
+		t.Fatalf("override image=%q", got)
+	}
+	r.Spec = json.RawMessage(`{"version":"17","storageGb":10}`)
+	if _, _, _, err := prov.Apply(context.Background(), domain.Operation{UID: "op-default"}, r); err != nil {
+		t.Fatalf("apply default image: %v", err)
+	}
+	if got := rt.specs[len(rt.specs)-1].Image; got != "docker.io/library/postgres:17" {
+		t.Fatalf("default image=%q", got)
+	}
+	r.Spec = json.RawMessage(`{"version":"","storageGb":10}`)
+	if _, _, _, err := prov.Apply(context.Background(), domain.Operation{UID: "op-bad"}, r); err == nil {
+		t.Fatal("empty version accepted")
+	}
+	dec, err := prov.PlanUpdate(r, domain.Resource{Plan: "small", Spec: json.RawMessage(`{"version":"18","storageGb":10}`)})
+	if err != nil || !dec.Replace {
+		t.Fatalf("version change decision=%+v err=%v", dec, err)
+	}
+	_ = rtType
+}
+
+func TestSimpleServiceSecretInjection(t *testing.T) {
+	_, rsvc, sec, rt, st := setup(t)
+	ctx := context.Background()
+	tenants, _ := st.ListTenants(ctx)
+	ten := tenants[0]
+	projects, _ := st.ListProjects(ctx, ten.UID)
+	proj := projects[0]
+	groups, _ := st.ListResourceGroups(ctx, proj.UID)
+	grp := groups[0]
+	vaultUID, _ := domain.NewUID()
+	if _, err := sec.Put(ctx, ten.UID, vaultUID, "secret://"+vaultUID+"/db-password", []byte("top-secret")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sec.Put(ctx, ten.UID, vaultUID, "secret://"+vaultUID+"/cert", []byte("CERT-DATA")); err != nil {
+		t.Fatal(err)
+	}
+	vault := domain.Resource{
+		UID: vaultUID, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "security", "keyvault", "secrets"),
+		Name: "secrets", Provider: "security", Type: "keyvault", APIVersion: "v1",
+		Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID,
+		Location: "local", Plan: "standard", Spec: json.RawMessage(`{"tier":"standard"}`),
+		SecretRefs: map[string]string{"db-password": "secret://" + vaultUID + "/db-password", "cert": "secret://" + vaultUID + "/cert"},
+	}
+	if err := st.CreateResource(ctx, vault); err != nil {
+		t.Fatal(err)
+	}
+	prov, _ := rsvc.Provider("sql", "postgresql")
+	uid, _ := domain.NewUID()
+	r := domain.Resource{
+		UID: uid, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "sql", "postgresql", "orders"),
+		Name: "orders", Provider: "sql", Type: "postgresql", APIVersion: "v1",
+		Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID,
+		Location: "local", Plan: "small",
+		Spec: json.RawMessage(`{"storageGb":10,"vault":"secrets","secrets":[{"name":"db-password","env":"DB_PASSWORD"},{"name":"cert","path":"/etc/db/cert.pem","mode":384}]}`),
+	}
+	status, out, _, err := prov.Apply(ctx, domain.Operation{UID: "op-secret"}, r)
+	if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded {
+		t.Fatalf("apply status=%+v err=%v", status, err)
+	}
+	last := rt.specs[len(rt.specs)-1]
+	if last.SecretEnv["DB_PASSWORD"] != "top-secret" {
+		t.Fatalf("secret env=%v", last.SecretEnv)
+	}
+	foundFile := false
+	for _, f := range last.Files {
+		if f.Path == "/etc/db/cert.pem" {
+			foundFile = f.Secret && f.Content == "CERT-DATA" && f.Mode == 384
+		}
+	}
+	if !foundFile {
+		t.Fatalf("secret file missing: %+v", last.Files)
+	}
+	rawOut, _ := json.Marshal(out)
+	if strings.Contains(string(rawOut), "top-secret") || strings.Contains(string(rawOut), "CERT-DATA") {
+		t.Fatalf("secret leaked in outputs: %s", rawOut)
+	}
+	r.Spec = json.RawMessage(`{"storageGb":10,"vault":"secrets","secrets":[{"name":"missing","env":"MISSING_SECRET"}]}`)
+	if _, _, _, err := prov.Apply(ctx, domain.Operation{UID: "op-missing"}, r); err == nil || !strings.Contains(strings.ToLower(err.Error()), "missing") {
+		t.Fatalf("missing secret error=%v", err)
+	}
+}
+
+func TestVaultDependentSimpleServiceReconciles(t *testing.T) {
+	_, rsvc, sec, rt, st := setup(t)
+	ctx := context.Background()
+	tenants, _ := st.ListTenants(ctx)
+	ten := tenants[0]
+	projects, _ := st.ListProjects(ctx, ten.UID)
+	proj := projects[0]
+	groups, _ := st.ListResourceGroups(ctx, proj.UID)
+	grp := groups[0]
+	vaultUID, _ := domain.NewUID()
+	if _, err := sec.Put(ctx, ten.UID, vaultUID, "secret://"+vaultUID+"/db-password", []byte("old-secret")); err != nil {
+		t.Fatal(err)
+	}
+	vault := domain.Resource{
+		UID: vaultUID, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "security", "keyvault", "secrets"),
+		Name: "secrets", Provider: "security", Type: "keyvault", APIVersion: "v1",
+		Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID,
+		Location: "local", Plan: "standard", Spec: json.RawMessage(`{"tier":"standard"}`),
+		SecretRefs: map[string]string{"db-password": "secret://" + vaultUID + "/db-password"},
+	}
+	if err := st.CreateResource(ctx, vault); err != nil {
+		t.Fatal(err)
+	}
+	svcUID, _ := domain.NewUID()
+	svc := domain.Resource{
+		UID: svcUID, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "sql", "postgresql", "orders"),
+		Name: "orders", Provider: "sql", Type: "postgresql", APIVersion: "v1",
+		Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID,
+		Location: "local", Plan: "small",
+		Spec: json.RawMessage(`{"storageGb":10,"vault":"secrets","secrets":[{"name":"db-password","env":"DB_PASSWORD"}]}`),
+	}
+	if err := st.CreateResource(ctx, svc); err != nil {
+		t.Fatal(err)
+	}
+	op, err := rsvc.ActionWithParams(ctx, "owner", vault, "put-secret", map[string]any{"name": "db-password", "value": "new-secret"}, "kv-simple-1")
+	if err != nil || op.Status != domain.OpSucceeded {
+		t.Fatalf("vault action=%+v err=%v", op, err)
+	}
+	last := rt.specs[len(rt.specs)-1]
+	if last.SecretEnv["DB_PASSWORD"] != "new-secret" {
+		t.Fatalf("dependent simple service not reconciled: %+v", last.SecretEnv)
+	}
+}
+
 func TestBackupArtifactProviderActions(t *testing.T) {
 	cat, rsvc, _, rt, _ := setup(t)
 	_ = cat
