@@ -10,8 +10,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/philipota/minicloud/internal/account"
+	"github.com/philipota/minicloud/internal/pki"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 )
 
@@ -659,5 +661,53 @@ func TestBackupArtifactManagerPathValidation(t *testing.T) {
 	// The out-of-scope file must remain untouched.
 	if _, err := os.Stat(outside); err != nil {
 		t.Fatalf("outside file should remain: %v", err)
+	}
+}
+
+func TestDriverInternalAliasAndNativeTLSLiveMount(t *testing.T) {
+	runner := &fakeRunner{}
+	d, dir := newTestDriver(t, "", "", runner)
+	uid := "uid-local-tls-1"
+	req := pki.ServerLeafRequest(uid, "home.lab")
+	if _, _, _, err := d.pki.EnsureLeaf("tls-"+uid, req, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	leafDir, err := d.pki.LeafPath("tls-" + uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := cloudruntime.ServiceSpec{
+		ResourceUID: uid, Name: "orders", Image: "docker.io/library/postgres:17", NativeTLS: true,
+		Env: map[string]string{"MINICLOUD_INTERNAL_HOST": "orders.prod.acme.home.lab"},
+		Files: []cloudruntime.FileMount{
+			{Path: "/etc/minicloud/pg/tls/fullchain.pem", Content: "old-cert", Mode: 0o644},
+			{Path: "/etc/minicloud/pg/tls/key.pem", Content: "old-key", Mode: 0o600, Secret: true},
+			{Path: "/etc/minicloud/pg/tls/ca.crt", Content: "old-ca", Mode: 0o644},
+			{Path: "/etc/minicloud/pg/pg_hba.conf", Content: "hostssl all all all all", Mode: 0o644},
+		},
+		Ports: []cloudruntime.Port{{Name: "postgres", ContainerPort: 5432, Protocol: "tcp"}},
+	}
+	obs, err := d.Ensure(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := readFile(t, obs.Unit)
+	for _, want := range []string{
+		"--add-host orders.prod.acme.home.lab:host-gateway",
+		"--volume " + leafDir + ":/etc/minicloud/pg/tls:ro",
+		"/etc/minicloud/pg/pg_hba.conf:ro",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("unit missing %q:\n%s", want, unit)
+		}
+	}
+	if strings.Contains(unit, "old-key") || strings.Contains(unit, "old-cert") {
+		t.Fatalf("static native TLS material leaked in unit:\n%s", unit)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "resources", uid, "files", "0")); !os.IsNotExist(err) {
+		t.Fatalf("static native TLS file should not be written: %v", err)
+	}
+	if _, exists := runner.secrets["minicloud-"+uid+"-file-1"]; exists {
+		t.Fatalf("native TLS key must be mounted live, not copied into a podman secret: %v", runner.secrets)
 	}
 }

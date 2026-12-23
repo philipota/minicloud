@@ -34,6 +34,8 @@ type unitConfig struct {
 	TLSCertDir    string
 	TLSBinary     string
 	TLSName       string
+	LiveTLSDir    string
+	LiveTLSDirIn  string
 	Secrets       []plannedSecret
 }
 
@@ -131,6 +133,9 @@ func renderUnit(cfg unitConfig) (string, error) {
 		"pod", "create", "--replace", "--name", pod,
 		"--label", "minicloud.resource=" + cfg.Spec.ResourceUID,
 		"--label", "minicloud.role=pod",
+	}
+	for _, host := range internalHostAliases(cfg.Spec) {
+		podArgs = append(podArgs, "--add-host", host+":host-gateway")
 	}
 	if cfg.Rootless {
 		podArgs = append(podArgs, "--userns=keep-id:uid="+strconv.Itoa(cfg.UID)+",gid="+strconv.Itoa(cfg.GID))
@@ -274,7 +279,7 @@ func renderUnit(cfg unitConfig) (string, error) {
 		args = append(args, "--volume", trust+":/etc/minicloud/ca/trust-bundle.pem:"+opt)
 	}
 	for i, f := range cfg.Spec.Files {
-		if f.Secret {
+		if f.Secret || isLiveTLSFile(cfg.LiveTLSDirIn, f.Path) {
 			continue
 		}
 		opt := "ro"
@@ -283,6 +288,19 @@ func renderUnit(cfg unitConfig) (string, error) {
 		}
 		src := filepath.Join(cfg.FilesDir, strconv.Itoa(i))
 		args = append(args, "--volume", src+":"+f.Path+":"+opt)
+	}
+	if strings.TrimSpace(cfg.LiveTLSDir) != "" && strings.TrimSpace(cfg.LiveTLSDirIn) != "" {
+		if err := validateAbsolutePath("certificats TLS natifs", cfg.LiveTLSDir); err != nil {
+			return "", err
+		}
+		if err := validateMountTarget("certificats TLS natifs", cfg.LiveTLSDirIn); err != nil {
+			return "", err
+		}
+		opt := "ro"
+		if cfg.SELinux {
+			opt += ",Z"
+		}
+		args = append(args, "--volume", cfg.LiveTLSDir+":"+cfg.LiveTLSDirIn+":"+opt)
 	}
 	for _, v := range cfg.Spec.Volumes {
 		opt := "rw"

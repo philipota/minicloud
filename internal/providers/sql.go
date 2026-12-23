@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	mysqlDriver "github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5"
@@ -62,6 +63,10 @@ type sqlAdmin interface {
 type sqlLister interface {
 	ListDatabases(ctx context.Context) ([]string, error)
 	ListUsers(ctx context.Context) ([]string, error)
+}
+
+type sqlTLSReloader interface {
+	ReloadTLS(ctx context.Context) error
 }
 
 type sqlAdminFactory func(ctx context.Context, engine, addr, user, password string) (sqlAdmin, error)
@@ -410,6 +415,9 @@ func (p *sqlProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 	if err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
 	}
+	if p.simpleProvider != nil && p.simpleProvider.stateDir != "" && (p.typ.Kind == "postgresql" || p.typ.Kind == "mysql" || p.typ.Kind == "mariadb") {
+		startNativeTLSReload(p.stateDir, r, p.sec, p.typ.Kind, outputs, mergedRefs, p.adminFactory)
+	}
 	return status, outputs, mergedRefs, nil
 }
 
@@ -506,6 +514,35 @@ func (p *sqlProvider) ActionWithParams(ctx context.Context, op domain.Operation,
 	return p.simpleProvider.ActionWithParams(ctx, op, r, action, params)
 }
 
+const (
+	postgresReloadSQL = "SELECT pg_reload_conf()"
+	mysqlReloadSQL    = "FLUSH SSL"
+	mysqlFallbackSQL  = "RELOAD"
+)
+
+func reloadNativeSQLTLS(ctx context.Context, factory sqlAdminFactory, engine, addr, user, password, rootCert string) error {
+	if factory == nil {
+		root := rootCert
+		factory = func(ctx context.Context, engine, addr, user, password string) (sqlAdmin, error) {
+			return openSQLAdminWithRoot(ctx, engine, addr, user, password, root)
+		}
+	}
+	admin, err := factory(ctx, engine, addr, user, password)
+	if err != nil {
+		return err
+	}
+	if closer, ok := admin.(io.Closer); ok {
+		defer closer.Close()
+	}
+	reloader, ok := admin.(sqlTLSReloader)
+	if !ok {
+		return fmt.Errorf("rechargement TLS non supporté pour %s", engine)
+	}
+	reloadCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return reloader.ReloadTLS(reloadCtx)
+}
+
 func openSQLAdmin(ctx context.Context, engine, addr, user, password string) (sqlAdmin, error) {
 	return openSQLAdminWithRoot(ctx, engine, addr, user, password, "")
 }
@@ -564,6 +601,14 @@ func (a *postgresAdmin) connectDatabase(ctx context.Context, database string) (*
 }
 
 func (a *postgresAdmin) Close() error { return a.conn.Close(context.Background()) }
+
+func (a *postgresAdmin) ReloadTLS(ctx context.Context) error {
+	if a == nil || a.conn == nil {
+		return errors.New("connexion PostgreSQL indisponible")
+	}
+	_, err := a.conn.Exec(ctx, postgresReloadSQL)
+	return err
+}
 
 func (a *postgresAdmin) EnsureDatabase(ctx context.Context, db sqlDatabaseDecl) error {
 	if err := validateSQLIdentifier("nom de base", db.Name); err != nil {
@@ -759,6 +804,17 @@ func newMySQLAdmin(ctx context.Context, addr, user, password, rootCert string) (
 }
 
 func (a *mysqlAdmin) Close() error { return a.db.Close() }
+
+func (a *mysqlAdmin) ReloadTLS(ctx context.Context) error {
+	if a == nil || a.db == nil {
+		return errors.New("connexion MariaDB indisponible")
+	}
+	if _, err := a.db.ExecContext(ctx, mysqlReloadSQL); err == nil {
+		return nil
+	}
+	_, err := a.db.ExecContext(ctx, mysqlFallbackSQL)
+	return err
+}
 
 func quoteMySQLIdent(name string) string {
 	return "`" + strings.ReplaceAll(name, "`", "``") + "`"

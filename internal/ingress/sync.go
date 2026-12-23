@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/url"
 	"strings"
 	"time"
 
@@ -32,8 +33,10 @@ func outputPort(value any) int {
 	}
 }
 
-// RoutesFromStore builds ingress routes from public MiniCloud resources that
-// declare spec.host and expose a local host/port output.
+// RoutesFromStore builds ingress routes from MiniCloud resources. Public
+// resources declaring spec.host keep their host-based route; every resource
+// publishing an internalHost/internalPort/internalUrl endpoint also gets a
+// private route resolved through the internal ingress certificate authority.
 func RoutesFromStore(ctx context.Context, st *store.Store) (map[string]string, error) {
 	items, err := st.ListResources(ctx, "", "", "")
 	if err != nil {
@@ -46,25 +49,55 @@ func RoutesFromStore(ctx context.Context, st *store.Store) (map[string]string, e
 			Host     string `json:"host"`
 		}
 		_ = json.Unmarshal(r.Spec, &spec)
-		if !strings.EqualFold(strings.TrimSpace(spec.Exposure), "public") {
-			continue
-		}
-		host, err := normalizeHost(spec.Host)
-		if err != nil {
-			continue
-		}
-		port := outputPort(r.Outputs["port"])
-		if port <= 0 {
-			continue
-		}
 		targetHost := "127.0.0.1"
 		if value, ok := r.Outputs["host"].(string); ok && strings.TrimSpace(value) != "" {
 			targetHost = strings.TrimSpace(value)
 		}
-		target := net.JoinHostPort(targetHost, fmt.Sprintf("%d", port))
-		routes[host] = target
+		if strings.EqualFold(strings.TrimSpace(spec.Exposure), "public") {
+			if host, herr := normalizeHost(spec.Host); herr == nil {
+				if port := outputPort(r.Outputs["port"]); port > 0 {
+					routes[host] = net.JoinHostPort(targetHost, fmt.Sprintf("%d", port))
+				}
+			}
+		}
+		if host, target, ok := internalRoute(r.Outputs, targetHost); ok {
+			routes[host] = target
+		}
 	}
 	return routes, nil
+}
+
+// internalRoute derives the private route from the additive endpoint outputs
+// published by providers. internalPort is preferred; internalUrl is used as a
+// fallback to recover a missing port while keeping the loopback target.
+func internalRoute(outputs map[string]any, fallbackHost string) (string, string, bool) {
+	rawHost, _ := outputs["internalHost"].(string)
+	host, err := normalizeHost(rawHost)
+	if err != nil {
+		return "", "", false
+	}
+	port := outputPort(outputs["internalPort"])
+	if port <= 0 {
+		if rawURL, ok := outputs["internalUrl"].(string); ok {
+			if u, perr := url.Parse(strings.TrimSpace(rawURL)); perr == nil {
+				if p := outputPort(u.Port()); p > 0 {
+					port = p
+				} else if u.Scheme == "https" {
+					port = 443
+				} else if u.Scheme == "http" {
+					port = 80
+				}
+			}
+		}
+	}
+	if port <= 0 {
+		return "", "", false
+	}
+	targetHost := fallbackHost
+	if targetHost == "" {
+		targetHost = "127.0.0.1"
+	}
+	return host, net.JoinHostPort(targetHost, fmt.Sprintf("%d", port)), true
 }
 
 func SyncOnce(ctx context.Context, st *store.Store, srv *Server) error {

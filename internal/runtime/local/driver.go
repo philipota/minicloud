@@ -313,6 +313,7 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	var tlsCertDir, tlsConfigPath string
 	if tlsEnabled {
 		req := pki.ServerLeafRequest(spec.ResourceUID, d.internalDomain)
+		req.DNSNames = append(req.DNSNames, internalHostAliases(spec)...)
 		if _, _, files, err := d.pki.EnsureLeaf("tls-"+spec.ResourceUID, req, time.Time{}); err != nil {
 			return cloudruntime.ObservedState{}, err
 		} else {
@@ -393,8 +394,20 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	if err := os.Chown(filesDir, d.owner.UID, d.owner.GID); err != nil {
 		return cloudruntime.ObservedState{}, err
 	}
+	liveTLSContainerDir := ""
+	liveTLSDir := ""
+	if spec.NativeTLS && d.pki != nil {
+		if dir, pathErr := d.pki.LeafPath("tls-" + spec.ResourceUID); pathErr == nil {
+			if st, statErr := os.Stat(dir); statErr == nil && st.IsDir() {
+				if cd := nativeTLSContainerDir(spec); cd != "" {
+					liveTLSDir = dir
+					liveTLSContainerDir = cd
+				}
+			}
+		}
+	}
 	for i, f := range spec.Files {
-		if f.Secret {
+		if f.Secret || isLiveTLSFile(liveTLSContainerDir, f.Path) {
 			continue
 		}
 		mode := os.FileMode(f.Mode)
@@ -446,6 +459,7 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		PodName: podName(spec.ResourceUID), SidecarName: sidecarName(spec.ResourceUID), Secrets: plan,
 		TLSEnabled: tlsEnabled, TLSConfigPath: tlsConfigPath, TLSCertDir: tlsCertDir,
 		TLSBinary: tlsBinary, TLSName: tlsSidecarName(spec.ResourceUID),
+		LiveTLSDir: liveTLSDir, LiveTLSDirIn: liveTLSContainerDir,
 	})
 	if err != nil {
 		return cloudruntime.ObservedState{}, err

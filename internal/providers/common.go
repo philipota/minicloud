@@ -9,13 +9,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/philipota/minicloud/internal/catalog"
+	"github.com/philipota/minicloud/internal/certreload"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/pki"
 	"github.com/philipota/minicloud/internal/resources"
@@ -284,6 +289,19 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 			env[k] = v
 		}
 	}
+	tenantRef := r.Tenant
+	if tenantRef == "" {
+		tenantRef = r.TenantUID
+	}
+	projectRef := r.Project
+	if projectRef == "" {
+		projectRef = r.ProjectUID
+	}
+	internalDomain := providerInternalDomain(p.stateDir)
+	if strings.TrimSpace(env["MINICLOUD_INTERNAL_HOST"]) == "" {
+		epHost := serviceendpoint.Build(tenantRef, projectRef, r.Name, internalDomain, 0, 0, "127.0.0.1")
+		env["MINICLOUD_INTERNAL_HOST"] = epHost.InternalHost
+	}
 	image := common.Image
 	if image == "" && p.imageFn != nil {
 		image = p.imageFn(r)
@@ -314,9 +332,9 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 		var tlsArgs []string
 		var tlsErr error
 		if p.typ.Kind == "postgresql" {
-			tlsMounts, tlsArgs, tlsErr = postgresProviderTLS(p.stateDir, r.UID)
+			tlsMounts, tlsArgs, tlsErr = postgresProviderTLS(p.stateDir, r.UID, env["MINICLOUD_INTERNAL_HOST"])
 		} else {
-			tlsMounts, tlsArgs, tlsErr = mysqlProviderTLS(p.stateDir, r.UID)
+			tlsMounts, tlsArgs, tlsErr = mysqlProviderTLS(p.stateDir, r.UID, env["MINICLOUD_INTERNAL_HOST"])
 		}
 		if tlsErr != nil {
 			return domain.ResourceStatus{}, nil, nil, tlsErr
@@ -332,15 +350,7 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 	}
 	hostPort := obs.HostPorts[portSpec.Name]
 	outputs := map[string]any{"host": "127.0.0.1", "port": hostPort}
-	tenantRef := r.Tenant
-	if tenantRef == "" {
-		tenantRef = r.TenantUID
-	}
-	projectRef := r.Project
-	if projectRef == "" {
-		projectRef = r.ProjectUID
-	}
-	ep := serviceendpoint.Build(tenantRef, projectRef, r.Name, providerInternalDomain(p.stateDir), hostPort, hostPort, "127.0.0.1")
+	ep := serviceendpoint.Build(tenantRef, projectRef, r.Name, internalDomain, hostPort, hostPort, "127.0.0.1")
 	outputs["internalHost"] = ep.InternalHost
 	outputs["internalPort"] = ep.InternalPort
 	outputs["internalUrl"] = ep.InternalURL
@@ -348,6 +358,9 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 		for k, v := range p.extra(r) {
 			outputs[k] = v
 		}
+	}
+	if nativeTLS && p.typ.Provider != "sql" {
+		startNativeTLSReload(p.stateDir, r, p.sec, p.typ.Kind, outputs, refs, nil)
 	}
 	status := domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy", Usage: map[string]float64{"cpuMillicores": float64(plan.CPUMillicores), "memoryMb": float64(plan.MemoryMB), "storageGb": float64(plan.StorageGB)}}
 	return status, outputs, refs, nil
@@ -474,7 +487,7 @@ func providerInternalDomain(stateDir string) string {
 	return domain
 }
 
-func providerTLSMaterial(stateDir, resourceUID string) (issued pki.IssuedCertificate, caRaw []byte, trustPath string, err error) {
+func providerTLSMaterial(stateDir, resourceUID string, extraHosts ...string) (issued pki.IssuedCertificate, caRaw []byte, trustPath string, err error) {
 	m, err := pki.NewManager(stateDir)
 	if err != nil {
 		return issued, nil, "", err
@@ -483,6 +496,22 @@ func providerTLSMaterial(stateDir, resourceUID string) (issued pki.IssuedCertifi
 		return issued, nil, "", err
 	}
 	req := pki.ServerLeafRequest(resourceUID, providerInternalDomain(stateDir))
+	for _, raw := range extraHosts {
+		host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(raw)), ".")
+		if host == "" {
+			continue
+		}
+		seen := false
+		for _, existing := range req.DNSNames {
+			if strings.EqualFold(existing, host) {
+				seen = true
+				break
+			}
+		}
+		if !seen {
+			req.DNSNames = append(req.DNSNames, host)
+		}
+	}
 	issued, _, _, err = m.EnsureLeaf("tls-"+resourceUID, req, time.Time{})
 	if err != nil {
 		return issued, nil, "", err
@@ -507,8 +536,8 @@ func providerHTTPClient(stateDir string, timeout time.Duration) *http.Client {
 	return &http.Client{Timeout: timeout, Transport: transport}
 }
 
-func postgresProviderTLS(stateDir, resourceUID string) ([]cloudruntime.FileMount, []string, error) {
-	issued, caRaw, _, err := providerTLSMaterial(stateDir, resourceUID)
+func postgresProviderTLS(stateDir, resourceUID string, extraHosts ...string) ([]cloudruntime.FileMount, []string, error) {
+	issued, caRaw, _, err := providerTLSMaterial(stateDir, resourceUID, extraHosts...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -518,36 +547,172 @@ func postgresProviderTLS(stateDir, resourceUID string) ([]cloudruntime.FileMount
 		"hostssl all all ::1/128 scram-sha-256\n" +
 		"hostnossl all all all reject\n"
 	mounts := []cloudruntime.FileMount{
-		{Path: "/etc/minicloud/pg/server.crt", Content: string(issued.FullChainPEM), Mode: 0o644},
-		{Path: "/etc/minicloud/pg/server.key", Content: string(issued.PrivateKeyPEM), Mode: 0o600, Secret: true},
-		{Path: "/etc/minicloud/pg/ca.crt", Content: string(caRaw), Mode: 0o644},
+		{Path: "/etc/minicloud/pg/tls/fullchain.pem", Content: string(issued.FullChainPEM), Mode: 0o644},
+		{Path: "/etc/minicloud/pg/tls/key.pem", Content: string(issued.PrivateKeyPEM), Mode: 0o600, Secret: true},
+		{Path: "/etc/minicloud/pg/tls/ca.crt", Content: string(caRaw), Mode: 0o644},
 		{Path: "/etc/minicloud/pg/pg_hba.conf", Content: hba, Mode: 0o644},
 	}
 	args := []string{
 		"-c", "ssl=on",
-		"-c", "ssl_cert_file=/etc/minicloud/pg/server.crt",
-		"-c", "ssl_key_file=/etc/minicloud/pg/server.key",
-		"-c", "ssl_ca_file=/etc/minicloud/pg/ca.crt",
+		"-c", "ssl_cert_file=/etc/minicloud/pg/tls/fullchain.pem",
+		"-c", "ssl_key_file=/etc/minicloud/pg/tls/key.pem",
+		"-c", "ssl_ca_file=/etc/minicloud/pg/tls/ca.crt",
 		"-c", "hba_file=/etc/minicloud/pg/pg_hba.conf",
 	}
 	return mounts, args, nil
 }
 
-func mysqlProviderTLS(stateDir, resourceUID string) ([]cloudruntime.FileMount, []string, error) {
-	issued, caRaw, _, err := providerTLSMaterial(stateDir, resourceUID)
+func mysqlProviderTLS(stateDir, resourceUID string, extraHosts ...string) ([]cloudruntime.FileMount, []string, error) {
+	issued, caRaw, _, err := providerTLSMaterial(stateDir, resourceUID, extraHosts...)
 	if err != nil {
 		return nil, nil, err
 	}
 	mounts := []cloudruntime.FileMount{
-		{Path: "/etc/minicloud/mysql/server.crt", Content: string(issued.FullChainPEM), Mode: 0o644},
-		{Path: "/etc/minicloud/mysql/server.key", Content: string(issued.PrivateKeyPEM), Mode: 0o600, Secret: true},
-		{Path: "/etc/minicloud/mysql/ca.crt", Content: string(caRaw), Mode: 0o644},
+		{Path: "/etc/minicloud/mysql/tls/fullchain.pem", Content: string(issued.FullChainPEM), Mode: 0o644},
+		{Path: "/etc/minicloud/mysql/tls/key.pem", Content: string(issued.PrivateKeyPEM), Mode: 0o600, Secret: true},
+		{Path: "/etc/minicloud/mysql/tls/ca.crt", Content: string(caRaw), Mode: 0o644},
 	}
 	args := []string{
-		"--ssl-ca=/etc/minicloud/mysql/ca.crt",
-		"--ssl-cert=/etc/minicloud/mysql/server.crt",
-		"--ssl-key=/etc/minicloud/mysql/server.key",
+		"--ssl-ca=/etc/minicloud/mysql/tls/ca.crt",
+		"--ssl-cert=/etc/minicloud/mysql/tls/fullchain.pem",
+		"--ssl-key=/etc/minicloud/mysql/tls/key.pem",
 		"--require-secure-transport=ON",
 	}
 	return mounts, args, nil
+}
+
+var (
+	nativeTLSReloadInterval = 2 * time.Second
+	nativeTLSReloadMu       sync.Mutex
+	nativeTLSReloadCancel   = map[string]context.CancelFunc{}
+)
+
+func nativeTLSLeafPaths(stateDir, resourceUID string) ([]string, error) {
+	m, err := pki.NewManager(stateDir)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := m.LeafPath("tls-" + resourceUID)
+	if err != nil {
+		return nil, err
+	}
+	paths := []string{
+		filepath.Join(dir, "fullchain.pem"),
+		filepath.Join(dir, "key.pem"),
+		filepath.Join(dir, "ca.crt"),
+	}
+	if _, err := os.Stat(filepath.Join(dir, "meta.json")); err == nil {
+		paths = append(paths, filepath.Join(dir, "meta.json"))
+	}
+	return paths, nil
+}
+
+func pollNativeTLSReload(ctx context.Context, rl *certreload.Reloader, paths []string, reload func(context.Context) error) ([]string, error) {
+	changed, err := rl.Poll(ctx, paths, nil)
+	if err != nil || len(changed) == 0 {
+		return changed, err
+	}
+	if reload != nil {
+		if err := reload(ctx); err != nil {
+			return changed, err
+		}
+	}
+	return changed, nil
+}
+
+func stopNativeTLSReload(stateDir, resourceUID string) {
+	key := stateDir + "\x00" + resourceUID
+	nativeTLSReloadMu.Lock()
+	cancel := nativeTLSReloadCancel[key]
+	delete(nativeTLSReloadCancel, key)
+	nativeTLSReloadMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func stopAllNativeTLSReloads() {
+	nativeTLSReloadMu.Lock()
+	cancels := make([]context.CancelFunc, 0, len(nativeTLSReloadCancel))
+	for k, c := range nativeTLSReloadCancel {
+		delete(nativeTLSReloadCancel, k)
+		cancels = append(cancels, c)
+	}
+	nativeTLSReloadMu.Unlock()
+	for _, c := range cancels {
+		c()
+	}
+}
+
+func startNativeTLSReload(stateDir string, r domain.Resource, sec *secrets.Service, engine string, outputs map[string]any, refs map[string]string, factory sqlAdminFactory) {
+	if strings.TrimSpace(stateDir) == "" || sec == nil {
+		return
+	}
+	paths, err := nativeTLSLeafPaths(stateDir, r.UID)
+	if err != nil || len(paths) == 0 {
+		return
+	}
+	hostPort := sqlPort(outputs["port"])
+	adminRef := refs["password"]
+	if hostPort <= 0 || adminRef == "" || r.UID == "" {
+		return
+	}
+	adminUser, _ := outputs["username"].(string)
+	if adminUser == "" {
+		if engine == "mysql" || engine == "mariadb" {
+			adminUser = "root"
+		} else {
+			adminUser = "app"
+		}
+	}
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(hostPort))
+	rootCert := filepath.Join(stateDir, "pki", "trust-bundle.pem")
+	if factory == nil {
+		root := rootCert
+		factory = func(ctx context.Context, engine, addr, user, password string) (sqlAdmin, error) {
+			return openSQLAdminWithRoot(ctx, engine, addr, user, password, root)
+		}
+	}
+	tenantUID := r.TenantUID
+	reload := func(ctx context.Context) error {
+		password, err := sec.Reveal(ctx, tenantUID, adminRef)
+		if err != nil {
+			return fmt.Errorf("secret administrateur SQL introuvable: %w", err)
+		}
+		return reloadNativeSQLTLS(ctx, factory, engine, addr, adminUser, string(password), rootCert)
+	}
+	key := stateDir + "\x00" + r.UID
+	nativeTLSReloadMu.Lock()
+	if old := nativeTLSReloadCancel[key]; old != nil {
+		old()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	nativeTLSReloadCancel[key] = cancel
+	nativeTLSReloadMu.Unlock()
+	rl := certreload.New()
+	_, _ = rl.Poll(ctx, paths, nil)
+	go func() {
+		interval := nativeTLSReloadInterval
+		if interval <= 0 {
+			interval = 2 * time.Second
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				changed, err := pollNativeTLSReload(ctx, rl, paths, reload)
+				if err != nil {
+					if errors.Is(err, os.ErrNotExist) {
+						return
+					}
+					log.Printf("certreload: %s (%s): %v", r.UID, engine, err)
+				} else if len(changed) > 0 {
+					log.Printf("certreload: %s (%s): certificats rechargés", r.UID, engine)
+				}
+			}
+		}
+	}()
 }

@@ -45,3 +45,52 @@ func TestRoutesFromStoreOnlyPublicHostResourcesWithPorts(t *testing.T) {
 		t.Fatalf("routes=%v", routes)
 	}
 }
+
+func TestRoutesFromStoreAddsInternalRoutesWithoutBreakingPublic(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open("file:" + t.TempDir() + "/s.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ten, proj, grp := "t1", "p1", "g1"
+	_ = st.CreateTenant(ctx, domain.Tenant{UID: ten, Name: "acme"})
+	_ = st.CreateProject(ctx, domain.Project{UID: proj, TenantUID: ten, Name: "prod"})
+	_ = st.CreateResourceGroup(ctx, domain.ResourceGroup{UID: grp, ProjectUID: proj, Name: "apps"})
+	add := func(name, spec, outputs string) {
+		uid := "u-" + name
+		res := domain.Resource{UID: uid, ID: "acme/prod/apps/sql/postgresql/" + name, Name: name, Provider: "sql", Type: "postgresql", APIVersion: "v1", Tenant: "acme", TenantUID: ten, Project: "prod", ProjectUID: proj, ResourceGroup: "apps", GroupUID: grp, Location: "local", Plan: "small", Spec: json.RawMessage(spec)}
+		_ = json.Unmarshal([]byte(outputs), &res.Outputs)
+		if err := st.CreateResource(ctx, res); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("orders", `{"storageGb":10,"exposure":"private"}`, `{"host":"127.0.0.1","port":16000,"internalHost":"orders.prod.acme.home.lab","internalPort":16000,"internalUrl":"https://orders.prod.acme.home.lab:16000"}`)
+	add("portal", `{"exposure":"public","host":"portal.example.test"}`, `{"host":"127.0.0.1","port":8080,"internalHost":"portal.prod.acme.home.lab","internalPort":8080,"internalUrl":"https://portal.prod.acme.home.lab:8080"}`)
+	add("fallback", `{"exposure":"private"}`, `{"host":"10.0.0.5","port":16002,"internalHost":"fallback.prod.acme.home.lab","internalUrl":"https://fallback.prod.acme.home.lab:16003"}`)
+	add("invalid", `{"exposure":"private"}`, `{"internalHost":"bad host","internalPort":16004}`)
+	routes, err := RoutesFromStore(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"portal.example.test":         "127.0.0.1:8080",
+		"orders.prod.acme.home.lab":   "127.0.0.1:16000",
+		"portal.prod.acme.home.lab":   "127.0.0.1:8080",
+		"fallback.prod.acme.home.lab": "10.0.0.5:16003",
+	}
+	if len(routes) != len(want) {
+		t.Fatalf("routes=%v want=%v", routes, want)
+	}
+	for host, target := range want {
+		if routes[host] != target {
+			t.Fatalf("route %s=%q want %q (all=%v)", host, routes[host], target, routes)
+		}
+	}
+	if _, exists := routes["bad host"]; exists {
+		t.Fatalf("invalid internal host accepted: %v", routes)
+	}
+}
