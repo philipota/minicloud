@@ -324,6 +324,50 @@ func (s *Server) handleResourceLockDelete(w http.ResponseWriter, r *http.Request
 	s.record(r, p, ten.UID, proj.UID, "locks.delete", res.UID, "lock", "Succeeded", map[string]any{"scope": "resource"})
 	writeJSON(w, 204, nil)
 }
+
+func (s *Server) handleResourceLocksList(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, proj, rg, ok := s.resolveOrg(w, r, p)
+	if !ok {
+		return
+	}
+	res, ok := s.resourceForLock(w, r, rg)
+	if !ok {
+		return
+	}
+	scope := rbac.Scope{Type: domain.ScopeResource, TenantUID: ten.UID, ProjectUID: proj.UID, ResourceGroupUID: rg.UID, ResourceUID: res.UID}
+	if s.forbid(w, p, rbac.ActionResourcesRead, scope) {
+		return
+	}
+	locks, err := s.deps.Store.ListLocksFor(r.Context(), string(domain.ScopeResource), res.UID)
+	if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"items": locks})
+}
+
+func (s *Server) handleResourceLockGet(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, proj, rg, ok := s.resolveOrg(w, r, p)
+	if !ok {
+		return
+	}
+	res, ok := s.resourceForLock(w, r, rg)
+	if !ok {
+		return
+	}
+	scope := rbac.Scope{Type: domain.ScopeResource, TenantUID: ten.UID, ProjectUID: proj.UID, ResourceGroupUID: rg.UID, ResourceUID: res.UID}
+	if s.forbid(w, p, rbac.ActionResourcesRead, scope) {
+		return
+	}
+	lock, err := s.deps.Store.GetLock(r.Context(), string(domain.ScopeResource), res.UID, r.PathValue("name"))
+	if err != nil {
+		writeErr(w, 404, "not_found", "verrou introuvable", nil)
+		return
+	}
+	writeJSON(w, 200, lock)
+}
 func (s *Server) handleSecretReveal(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.principal(r)
 	ten, proj, rg, ok := s.resolveOrg(w, r, p)

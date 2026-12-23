@@ -74,6 +74,18 @@ func TestSubscriptionsScopedProjectsResourcesAndArchitecture(t *testing.T) {
 	}
 }
 
+func TestSubscriptionProjectCreateEnsuresDefaultSubscription(t *testing.T) {
+	e := newEnv(t)
+	st, body, _ := e.do("POST", "/api/v1/tenants/acme/subscriptions/default/projects", e.ownerToken, map[string]string{"name": "prod"}, nil)
+	if st != 201 || body["subscription"] != "default" || body["subscriptionUid"] == "" {
+		t.Fatalf("default subscription project create=%d %v", st, body)
+	}
+	st, list, _ := e.do("GET", "/api/v1/tenants/acme/projects", e.ownerToken, nil, nil)
+	if st != 200 || len(list["items"].([]any)) != 1 {
+		t.Fatalf("projects list=%d %v", st, list)
+	}
+}
+
 func TestPlatformServicesAreSeparateFromSubscriptionServices(t *testing.T) {
 	e := newEnv(t)
 	st, body, _ := e.do("GET", "/api/v1/platform/services", e.readerToken, nil, nil)

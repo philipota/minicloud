@@ -136,9 +136,11 @@ func (c *Client) do(ctx context.Context, method, path string, body any, headers 
 }
 
 type Project struct {
-	UID       string `json:"uid"`
-	Name      string `json:"name"`
-	TenantUID string `json:"tenantUid,omitempty"`
+	UID             string `json:"uid"`
+	Name            string `json:"name"`
+	TenantUID       string `json:"tenantUid,omitempty"`
+	SubscriptionUID string `json:"subscriptionUid,omitempty"`
+	Subscription    string `json:"subscription,omitempty"`
 }
 type ResourceGroup struct {
 	UID        string `json:"uid"`

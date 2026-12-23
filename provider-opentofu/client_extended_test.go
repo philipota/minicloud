@@ -168,6 +168,8 @@ func TestClientExtendedLocks(t *testing.T) {
 		switch r.Method {
 		case http.MethodPut:
 			writeJSON(t, w, 201, resLock)
+		case http.MethodGet:
+			writeJSON(t, w, 200, resLock)
 		case http.MethodDelete:
 			w.WriteHeader(http.StatusNoContent)
 		}
@@ -184,7 +186,7 @@ func TestClientExtendedLocks(t *testing.T) {
 		t.Fatalf("create lock request=%+v", req)
 	}
 
-	got, err := c.GetLock(ctx, "acme", "prod", "data", "my-lock")
+	got, err := c.GetLock(ctx, "acme", "prod", "data", "my-lock", "")
 	if err != nil || got.UID != "lock-1" {
 		t.Fatalf("get lock=%+v err=%v", got, err)
 	}
@@ -201,6 +203,14 @@ func TestClientExtendedLocks(t *testing.T) {
 	}
 	if req := rec.last(); req.Path != "/api/v1/tenants/acme/projects/prod/resourceGroups/data/resources/res-1/locks/my-lock" {
 		t.Fatalf("resource lock path=%q", req.Path)
+	}
+
+	rgot, err := c.GetLock(ctx, "acme", "prod", "data", "my-lock", "res-1")
+	if err != nil || rgot.UID != "lock-2" || rgot.ScopeType != "resource" {
+		t.Fatalf("get resource lock=%+v err=%v", rgot, err)
+	}
+	if req := rec.last(); req.Method != http.MethodGet || req.Path != "/api/v1/tenants/acme/projects/prod/resourceGroups/data/resources/res-1/locks/my-lock" {
+		t.Fatalf("get resource lock request=%+v", req)
 	}
 
 	if err := c.DeleteLock(ctx, "acme", "prod", "data", "my-lock", "res-1"); err != nil {
@@ -674,6 +684,60 @@ func TestClientExtendedErrorMapping(t *testing.T) {
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.Status != 409 || apiErr.Code != "conflict" {
 		t.Fatalf("expected APIError 409 conflict, got %v", err)
+	}
+}
+
+func TestClientExtendedResourceLookupsAndResourceLocks(t *testing.T) {
+	mux := http.NewServeMux()
+	rec := &recordingServer{}
+	res := map[string]any{
+		"uid": "res-1", "id": "acme/prod/data/db/postgresql/orders", "name": "orders",
+		"provider": "db", "type": "postgresql", "plan": "small", "etag": "3",
+		"spec": map[string]any{"storageGb": 10}, "outputs": map[string]any{"port": 5432},
+		"secretRefs": map[string]any{"password": "secret://orders/password"},
+		"status":     map[string]any{"provisioningState": "Succeeded", "health": "Healthy"},
+	}
+	mux.HandleFunc("/api/v1/tenants/acme/resources/res-1", func(w http.ResponseWriter, r *http.Request) {
+		rec.record(r)
+		writeJSON(t, w, 200, res)
+	})
+	mux.HandleFunc("/api/v1/catalog", func(w http.ResponseWriter, r *http.Request) {
+		rec.record(r)
+		writeJSON(t, w, 200, map[string]any{"items": []any{
+			map[string]any{"provider": "db", "kind": "postgresql", "name": "PostgreSQL", "description": "Managed PostgreSQL"},
+		}})
+	})
+	lock := map[string]any{"uid": "lock-2", "scopeType": "resource", "scopeUid": "res-1", "name": "freeze", "kind": "ReadOnly"}
+	mux.HandleFunc("/api/v1/tenants/acme/projects/prod/resourceGroups/data/resources/res-1/locks", func(w http.ResponseWriter, r *http.Request) {
+		rec.record(r)
+		writeJSON(t, w, 200, map[string]any{"items": []any{lock}})
+	})
+
+	c := newClient(t, mux)
+	ctx := context.Background()
+
+	got, err := c.GetResourceByUID(ctx, "acme", "res-1")
+	if err != nil || got.UID != "res-1" || got.ETag != "3" || got.Status.Health != "Healthy" {
+		t.Fatalf("get resource by uid=%+v err=%v", got, err)
+	}
+	if req := rec.last(); req.Method != http.MethodGet || req.Path != "/api/v1/tenants/acme/resources/res-1" {
+		t.Fatalf("get resource by uid request=%+v", req)
+	}
+
+	catalog, err := c.ListCatalog(ctx)
+	if err != nil || len(catalog) != 1 || catalog[0].Provider != "db" || catalog[0].Kind != "postgresql" {
+		t.Fatalf("catalog=%+v err=%v", catalog, err)
+	}
+	if req := rec.last(); req.Method != http.MethodGet || req.Path != "/api/v1/catalog" {
+		t.Fatalf("catalog request=%+v", req)
+	}
+
+	locks, err := c.ListResourceLocks(ctx, "acme", "prod", "data", "res-1")
+	if err != nil || len(locks) != 1 || locks[0].ScopeType != "resource" || locks[0].Name != "freeze" {
+		t.Fatalf("list resource locks=%+v err=%v", locks, err)
+	}
+	if req := rec.last(); req.Method != http.MethodGet || req.Path != "/api/v1/tenants/acme/projects/prod/resourceGroups/data/resources/res-1/locks" {
+		t.Fatalf("list resource locks request=%+v", req)
 	}
 }
 

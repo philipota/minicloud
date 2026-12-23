@@ -17,7 +17,10 @@ func Provider() *schema.Provider {
 		},
 		ConfigureContextFunc: configureProvider,
 		DataSourcesMap: map[string]*schema.Resource{
-			"minicloud_tenant": dataSourceTenant(),
+			"minicloud_tenant":          dataSourceTenant(),
+			"minicloud_resource":        dataSourceResource(),
+			"minicloud_resource_secret": dataSourceResourceSecret(),
+			"minicloud_catalog":         dataSourceCatalog(),
 		},
 		ResourcesMap: map[string]*schema.Resource{
 			"minicloud_project":                  resourceProject(),
@@ -36,6 +39,9 @@ func Provider() *schema.Provider {
 			"minicloud_host_backup_repo":         resourceHostBackupRepo(),
 			"minicloud_host_backup_snapshot":     resourceHostBackupSnapshot(),
 			"minicloud_host_restore":             resourceHostRestore(),
+			"minicloud_subscription":             resourceSubscription(),
+			"minicloud_resource_lock":            resourceResourceLock(),
+			"minicloud_resource_identity":        resourceResourceIdentity(),
 		},
 	}
 }

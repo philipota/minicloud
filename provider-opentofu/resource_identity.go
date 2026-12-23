@@ -1,0 +1,99 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+)
+
+// resourceResourceIdentity enables and manages the managed identity of a
+// resource. The identity_key is returned only once at creation and is stored
+// sensitive; Read never returns it again, so the value persists in state only.
+func resourceResourceIdentity() *schema.Resource {
+	return &schema.Resource{
+		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
+			mi, err := m.client.EnableManagedIdentity(ctx, tenantOf(d, m), d.Get("project").(string), d.Get("resource_group").(string), d.Get("provider_type").(string), d.Get("type").(string), d.Get("name").(string))
+			if err != nil {
+				return diag.FromErr(err)
+			}
+			d.SetId(identityID(d.Get("project").(string), d.Get("resource_group").(string), d.Get("provider_type").(string), d.Get("type").(string), d.Get("name").(string)))
+			_ = d.Set("principal_id", mi.PrincipalUID)
+			_ = d.Set("client_id", mi.ClientID)
+			if mi.IdentityKey != "" {
+				_ = d.Set("identity_key", mi.IdentityKey)
+			}
+			return nil
+		},
+		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
+			mi, err := m.client.GetManagedIdentity(ctx, tenantOf(d, m), d.Get("project").(string), d.Get("resource_group").(string), d.Get("provider_type").(string), d.Get("type").(string), d.Get("name").(string))
+			if errors.Is(err, ErrNotFound) {
+				d.SetId("")
+				return nil
+			}
+			if err != nil {
+				return diag.FromErr(err)
+			}
+			_ = d.Set("principal_id", mi.PrincipalUID)
+			_ = d.Set("client_id", mi.ClientID)
+			return nil
+		},
+		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
+			if err := m.client.DeleteManagedIdentity(ctx, tenantOf(d, m), d.Get("project").(string), d.Get("resource_group").(string), d.Get("provider_type").(string), d.Get("type").(string), d.Get("name").(string)); err != nil && !errors.Is(err, ErrNotFound) {
+				return diag.FromErr(err)
+			}
+			return nil
+		},
+		Importer: &schema.ResourceImporter{StateContext: importResourceIdentityState},
+		Schema: map[string]*schema.Schema{
+			"tenant":         {Type: schema.TypeString, Optional: true, ForceNew: true},
+			"project":        {Type: schema.TypeString, Required: true, ForceNew: true},
+			"resource_group": {Type: schema.TypeString, Required: true, ForceNew: true},
+			"provider_type":  {Type: schema.TypeString, Required: true, ForceNew: true},
+			"type":           {Type: schema.TypeString, Required: true, ForceNew: true},
+			"name":           {Type: schema.TypeString, Required: true, ForceNew: true},
+			"principal_id":   {Type: schema.TypeString, Computed: true},
+			"client_id":      {Type: schema.TypeString, Computed: true},
+			"identity_key":   {Type: schema.TypeString, Computed: true, Sensitive: true},
+		},
+	}
+}
+
+func identityID(project, group, provider, typ, name string) string {
+	return strings.Join([]string{project, group, provider, typ, name}, "/")
+}
+
+func importResourceIdentityState(ctx context.Context, d *schema.ResourceData, meta any) ([]*schema.ResourceData, error) {
+	parts := strings.Split(strings.TrimSpace(d.Id()), "/")
+	if len(parts) != 5 {
+		return nil, fmt.Errorf("format d'import attendu: project/group/provider/type/name")
+	}
+	for i := range parts {
+		parts[i] = strings.TrimSpace(parts[i])
+		if parts[i] == "" {
+			return nil, fmt.Errorf("format d'import attendu: project/group/provider/type/name")
+		}
+	}
+	_ = d.Set("project", parts[0])
+	_ = d.Set("resource_group", parts[1])
+	_ = d.Set("provider_type", parts[2])
+	_ = d.Set("type", parts[3])
+	_ = d.Set("name", parts[4])
+	d.SetId(identityID(parts[0], parts[1], parts[2], parts[3], parts[4]))
+	return []*schema.ResourceData{d}, nil
+}

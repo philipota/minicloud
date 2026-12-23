@@ -78,9 +78,9 @@ func (c *Client) CreateLock(ctx context.Context, tenant, project, group, name, k
 	return out, err
 }
 
-func (c *Client) GetLock(ctx context.Context, tenant, project, group, name string) (ResourceLock, error) {
+func (c *Client) GetLock(ctx context.Context, tenant, project, group, name, resourceUID string) (ResourceLock, error) {
 	var out ResourceLock
-	_, _, err := c.do(ctx, http.MethodGet, lockPath(tenant, project, group, name, ""), nil, nil, &out)
+	_, _, err := c.do(ctx, http.MethodGet, lockPath(tenant, project, group, name, resourceUID), nil, nil, &out)
 	return out, err
 }
 
@@ -89,6 +89,16 @@ func (c *Client) ListLocks(ctx context.Context, tenant, project, group string) (
 		Items []ResourceLock `json:"items"`
 	}
 	path := "/api/v1/tenants/" + url.PathEscape(tenant) + "/projects/" + url.PathEscape(project) + "/resourceGroups/" + url.PathEscape(group) + "/locks"
+	_, _, err := c.do(ctx, http.MethodGet, path, nil, nil, &out)
+	return out.Items, err
+}
+
+// ListResourceLocks lists locks scoped to a single resource.
+func (c *Client) ListResourceLocks(ctx context.Context, tenant, project, group, resourceUID string) ([]ResourceLock, error) {
+	var out struct {
+		Items []ResourceLock `json:"items"`
+	}
+	path := "/api/v1/tenants/" + url.PathEscape(tenant) + "/projects/" + url.PathEscape(project) + "/resourceGroups/" + url.PathEscape(group) + "/resources/" + url.PathEscape(resourceUID) + "/locks"
 	_, _, err := c.do(ctx, http.MethodGet, path, nil, nil, &out)
 	return out.Items, err
 }
@@ -479,6 +489,33 @@ func (c *Client) GetResourceUID(ctx context.Context, tenant, project, group, pro
 		return "", err
 	}
 	return res.UID, nil
+}
+
+// GetResourceByUID fetches a resource by its UID via the tenant-wide resource
+// lookup endpoint. Used by the minicloud_resource data source when a UID is
+// supplied instead of coordinates.
+func (c *Client) GetResourceByUID(ctx context.Context, tenant, uid string) (Resource, error) {
+	var out Resource
+	_, _, err := c.do(ctx, http.MethodGet, "/api/v1/tenants/"+url.PathEscape(tenant)+"/resources/"+url.PathEscape(uid), nil, nil, &out)
+	return out, err
+}
+
+// CatalogType is the public catalog descriptor returned by the platform
+// catalog endpoint.
+type CatalogType struct {
+	Provider    string `json:"provider"`
+	Kind        string `json:"kind"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
+// ListCatalog returns the platform catalog of resource types.
+func (c *Client) ListCatalog(ctx context.Context) ([]CatalogType, error) {
+	var out struct {
+		Items []CatalogType `json:"items"`
+	}
+	_, _, err := c.do(ctx, http.MethodGet, "/api/v1/catalog", nil, nil, &out)
+	return out.Items, err
 }
 
 // GetOperation fetches an operation by UID for status polling.

@@ -33,7 +33,7 @@ func resourceProject() *schema.Resource {
 			if diags := m.requireAPIClient(); diags.HasError() {
 				return diags
 			}
-			p, err := m.client.CreateProject(ctx, tenantOf(d, m), d.Get("name").(string))
+			p, err := m.client.CreateProjectInSubscription(ctx, tenantOf(d, m), d.Get("subscription").(string), d.Get("name").(string))
 			if err != nil {
 				return diag.FromErr(err)
 			}
@@ -59,6 +59,9 @@ func resourceProject() *schema.Resource {
 					d.SetId(p.UID)
 					_ = d.Set("uid", p.UID)
 					_ = d.Set("name", p.Name)
+					if p.Subscription != "" {
+						_ = d.Set("subscription", p.Subscription)
+					}
 					return nil
 				}
 			}
@@ -77,9 +80,10 @@ func resourceProject() *schema.Resource {
 		},
 		Importer: &schema.ResourceImporter{StateContext: importPassthrough},
 		Schema: map[string]*schema.Schema{
-			"tenant": {Type: schema.TypeString, Optional: true, ForceNew: true},
-			"name":   {Type: schema.TypeString, Required: true, ForceNew: true},
-			"uid":    {Type: schema.TypeString, Computed: true},
+			"tenant":       {Type: schema.TypeString, Optional: true, ForceNew: true},
+			"name":         {Type: schema.TypeString, Required: true, ForceNew: true},
+			"subscription": {Type: schema.TypeString, Optional: true, ForceNew: true, Default: "default"},
+			"uid":          {Type: schema.TypeString, Computed: true},
 		},
 	}
 }
