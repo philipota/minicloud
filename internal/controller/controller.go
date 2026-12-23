@@ -21,21 +21,23 @@ import (
 )
 
 type Deps struct {
-	Store       *store.Store
-	Settings    *settings.Service
-	Audit       *audit.Logger
-	Ops         *operations.Manager
-	Resources   *resources.Service
-	Catalog     *catalog.Registry
-	Credentials CredentialLeaseCleaner
+	Store          *store.Store
+	Settings       *settings.Service
+	Audit          *audit.Logger
+	Ops            *operations.Manager
+	Resources      *resources.Service
+	Catalog        *catalog.Registry
+	Credentials    CredentialLeaseCleaner
+	SharedServices SharedServiceRuntime
 }
 
 type Engine struct {
-	deps       Deps
-	mu         sync.Mutex
-	lastBackup time.Time
-	leaseName  string
-	holder     string
+	deps         Deps
+	mu           sync.Mutex
+	lastBackup   time.Time
+	sharedCursor int
+	leaseName    string
+	holder       string
 }
 
 // controllerCredentialSecrets is the cleanup-only secret seam used when the
@@ -72,6 +74,7 @@ type Report struct {
 	Backups            int                       `json:"backups"`
 	PurgedOperations   int64                     `json:"purgedOperations"`
 	CredentialsCleaned int                       `json:"credentialsCleaned"`
+	SharedServices     SharedServicesReport      `json:"sharedServices"`
 }
 
 func New(deps Deps) *Engine {
@@ -175,6 +178,13 @@ func (e *Engine) RunOnce(ctx context.Context, now time.Time) (Report, error) {
 		if cleaned, err := CleanupExpiredCredentials(workCtx, credentialCleaner, now); err == nil {
 			report.CredentialsCleaned += cleaned
 		}
+	}
+	if leaseLost.Load() {
+		return report, nil
+	}
+	report.SharedServices = e.reconcileSharedServices(workCtx)
+	if leaseLost.Load() {
+		return report, nil
 	}
 	pending, err := e.deps.Store.ListClaimableOperations(workCtx, leaseNow)
 	if err != nil {
