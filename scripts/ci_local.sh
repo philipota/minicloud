@@ -46,7 +46,11 @@ fi
 
 echo "== exemple OpenTofu (format si tofu disponible) =="
 if command -v tofu >/dev/null 2>&1; then
-  (cd examples/homelab && tofu fmt -check -diff)
+  for example_dir in examples/homelab/bootstrap examples/homelab/platform; do
+    if [ -d "$example_dir" ]; then
+      (cd "$example_dir" && tofu fmt -check -diff)
+    fi
+  done
 else
   echo "tofu absent : format exemple ignoré localement"
 fi

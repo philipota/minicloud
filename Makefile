@@ -62,7 +62,11 @@ graphify-update:
 	$(GRAPHIFY) update .
 
 example-format:
-	cd examples/homelab && tofu fmt -check -diff
+	@for dir in examples/homelab/bootstrap examples/homelab/platform; do \
+		if [ -d "$$dir" ]; then (cd "$$dir" && tofu fmt -check -diff) || exit 1; fi; \
+	done
 
 example-validate:
-	cd examples/homelab && tofu fmt -check -diff && tofu validate
+	@for dir in examples/homelab/bootstrap examples/homelab/platform; do \
+		if [ -d "$$dir" ]; then (cd "$$dir" && tofu fmt -check -diff && tofu validate) || exit 1; fi; \
+	done
