@@ -130,6 +130,70 @@ func resourceApplication() *schema.Resource {
 			_ = d.Set("client_id", app.ClientID)
 			return nil
 		},
+		UpdateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
+			var patch ApplicationUpdate
+			changed := false
+			if d.HasChange("name") {
+				v := d.Get("name").(string)
+				patch.Name = &v
+				changed = true
+			}
+			if d.HasChange("public") {
+				v := d.Get("public").(bool)
+				patch.Public = &v
+				changed = true
+			}
+			if d.HasChange("trusted") {
+				v := d.Get("trusted").(bool)
+				patch.Trusted = &v
+				changed = true
+			}
+			if d.HasChange("redirect_uris") {
+				patch.RedirectURIs = stringList(d.Get("redirect_uris"))
+				changed = true
+			}
+			if d.HasChange("scopes") {
+				patch.Scopes = stringList(d.Get("scopes"))
+				changed = true
+			}
+			if changed {
+				updated, err := m.client.UpdateApplication(ctx, tenantOf(d, m), d.Id(), patch)
+				if err != nil {
+					return diag.FromErr(err)
+				}
+				app := updated.Application
+				if app.ClientID != "" {
+					d.SetId(app.ClientID)
+					_ = d.Set("client_id", app.ClientID)
+				}
+				if app.Name != "" {
+					_ = d.Set("name", app.Name)
+				}
+				_ = d.Set("public", app.Public)
+				_ = d.Set("trusted", app.Trusted)
+				if app.RedirectURIs != nil {
+					_ = d.Set("redirect_uris", app.RedirectURIs)
+				}
+				if app.Scopes != nil {
+					_ = d.Set("scopes", app.Scopes)
+				}
+				if updated.ClientSecret != "" {
+					_ = d.Set("client_secret", updated.ClientSecret)
+				}
+			}
+			if d.HasChange("rotation_token") {
+				secret, err := m.client.RotateApplicationSecret(ctx, tenantOf(d, m), d.Id())
+				if err != nil {
+					return diag.FromErr(err)
+				}
+				_ = d.Set("client_secret", secret)
+			}
+			return nil
+		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
 			if diags := m.requireAPIClient(); diags.HasError() {
@@ -142,14 +206,15 @@ func resourceApplication() *schema.Resource {
 		},
 		Importer: &schema.ResourceImporter{StateContext: importPassthrough},
 		Schema: map[string]*schema.Schema{
-			"tenant":        {Type: schema.TypeString, Optional: true, ForceNew: true},
-			"name":          {Type: schema.TypeString, Required: true, ForceNew: true},
-			"public":        {Type: schema.TypeBool, Optional: true, Default: false, ForceNew: true},
-			"trusted":       {Type: schema.TypeBool, Optional: true, Default: false, ForceNew: true},
-			"redirect_uris": {Type: schema.TypeList, Required: true, MinItems: 1, ForceNew: true, Elem: &schema.Schema{Type: schema.TypeString}},
-			"scopes":        {Type: schema.TypeList, Optional: true, Computed: true, ForceNew: true, Elem: &schema.Schema{Type: schema.TypeString}},
-			"client_id":     {Type: schema.TypeString, Computed: true},
-			"client_secret": {Type: schema.TypeString, Computed: true, Sensitive: true},
+			"tenant":         {Type: schema.TypeString, Optional: true, ForceNew: true},
+			"name":           {Type: schema.TypeString, Required: true},
+			"public":         {Type: schema.TypeBool, Optional: true, Default: false},
+			"trusted":        {Type: schema.TypeBool, Optional: true, Default: false},
+			"redirect_uris":  {Type: schema.TypeList, Required: true, MinItems: 1, Elem: &schema.Schema{Type: schema.TypeString}},
+			"scopes":         {Type: schema.TypeList, Optional: true, Computed: true, Elem: &schema.Schema{Type: schema.TypeString}},
+			"rotation_token": {Type: schema.TypeString, Optional: true, Description: "Arbitrary value; changing it rotates the application client secret"},
+			"client_id":      {Type: schema.TypeString, Computed: true},
+			"client_secret":  {Type: schema.TypeString, Computed: true, Sensitive: true},
 		},
 	}
 }
