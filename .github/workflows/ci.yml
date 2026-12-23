@@ -38,6 +38,10 @@ jobs:
           prek-version: "0.6.2"
       - name: Installer MSAL Python (test E2E réel du sidecar MSI)
         run: python3 -m pip install --quiet 'msal>=1.29,<2' requests
+      - name: Installer les dépendances de documentation
+        run: python3 -m pip install --quiet -r requirements-docs.txt
+      - name: Construire la documentation (strict)
+        run: mkdocs build --strict
       - name: Hooks prek (tous les fichiers)
         run: prek run --all-files --stage pre-commit
       - name: CI (script partagé avec la CI locale Fedora)

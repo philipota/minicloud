@@ -94,9 +94,9 @@ l'ancien déploiement**.
 - **Accès Internet et routeur** : le N100 est joignable depuis Internet via
   la box. Configuration NAT actuelle (relevée sur le site d'architecture) :
   `443 -> 4430`, `80 -> 8000`, `51820 -> 51820` (VPN) et `22 -> 22` (SSH).
-  Les hôtes publics existants sont `ar-philipot.fr`, `auth.`, `lldap.`,
+  Les hôtes publics existants sont `example.test`, `auth.`, `lldap.`,
   `pgadmin.`, `portainer.`, `ntfy.`, `cockpit.`, `jenkins.`, `artemis.` et
-  `vpn.` sur `ar-philipot.fr`. La nouvelle plateforme ne reprend pas ces
+  `vpn.` sur `example.test`. La nouvelle plateforme ne reprend pas ces
   mappings tels quels : Caddy écoute directement sur 80/443 (rootless,
   `net.ipv4.ip_unprivileged_port_start` <= 53) et le routeur devra être
   mis à jour vers `80 -> 80` et `443 -> 443` (ou, à défaut, un redirect
@@ -106,7 +106,7 @@ l'ancien déploiement**.
   pour les domaines publics (pas de token DNS-01 nécessaire par défaut).
 - **Domaines** : domaines configurables via variables. Valeurs par défaut :
   `INTERNAL_DOMAIN=home.lab` pour les services internes et
-  `PUBLIC_DOMAIN=ar-philipot.fr` pour l'existant public. Caddy utilise
+  `PUBLIC_DOMAIN=example.test` pour l'existant public. Caddy utilise
   Let's Encrypt pour les domaines publics et l'ACME interne step-ca pour
   `*.home.lab`. Seuls les services destinés au public sont exposés en
   direct via Caddy ; les UIs d'administration (Technitium, LLDAP, Cockpit,
@@ -526,8 +526,8 @@ jamais de secret dans le dépôt ni dans les logs.
   `CADDY_HTTP_PORT` / `CADDY_HTTPS_PORT` (8000/4430, ou 80/443 si le NAT
   est mis à jour). Les deux modes sont supportés par variables et des
   règles firewalld générées en conséquence.
-- **Noms publics par défaut** : `ar-philipot.fr`, `auth`, `vault`,
-  `forgejo`, `gotify`, `sync`, `vpn` sur `ar-philipot.fr`. Les UIs
+- **Noms publics par défaut** : `example.test`, `auth`, `vault`,
+  `forgejo`, `gotify`, `sync`, `vpn` sur `example.test`. Les UIs
   d'administration (Technitium, LLDAP, Authelia, ActiveMQ Artemis, quadletman,
   Cockpit) restent en LAN/VPN ou derrière Authelia.
 - **Déploiement** : préparation et installation sans arrêter l'ancienne

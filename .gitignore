@@ -15,8 +15,12 @@ __pycache__/
 .venv/
 *.rendered
 dist/
+node_modules/
 portal/node_modules/
 portal/.svelte-kit/
+examples/clients/java/target/
+examples/clients/csharp/bin/
+examples/clients/csharp/obj/
 portal/build/*
 !portal/build/.gitkeep
 graphify-out/cache/
@@ -25,3 +29,5 @@ graphify-out/manifest.json
 *.db
 *.db-wal
 *.db-shm
+
+site/
