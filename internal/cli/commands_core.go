@@ -713,8 +713,66 @@ func runPlatformCatalog(ctx context.Context, client *APIClient, env *Env, global
 	}
 	switch args[0] {
 	case "platform":
+		if len(args) >= 2 && args[1] == "shared-accounts" {
+			fs := flag.NewFlagSet("platform shared-accounts", flag.ContinueOnError)
+			service := fs.String("service", "chat", "shared service id")
+			if _, err := parseFlags(env, "platform shared-accounts", args[2:], func(f *flag.FlagSet) { service = f.String("service", "chat", "shared service id") }); err != nil {
+				return err
+			}
+			var out map[string]any
+			if err := client.Do(ctx, http.MethodGet, client.TenantPath("/shared-services/%s/accounts", esc(*service)), nil, &out); err != nil {
+				return err
+			}
+			rows := [][]string{}
+			for _, raw := range asItems(out) {
+				item := asObject(raw)
+				rows = append(rows, []string{strField(item, "serviceId"), strField(item, "externalId"), strField(item, "status")})
+			}
+			return writeCommandOutput(env, globals, out, &Table{Columns: []string{"SERVICE", "EXTERNAL ID", "STATUS"}, Rows: rows})
+		}
+		if len(args) >= 2 && args[1] == "meet" {
+			if len(args) < 3 {
+				return errors.New("usage: platform meet create|list")
+			}
+			switch args[2] {
+			case "list":
+				var out map[string]any
+				if err := client.Do(ctx, http.MethodGet, client.TenantPath("/shared-services/meet/meetings"), nil, &out); err != nil {
+					return err
+				}
+				rows := [][]string{}
+				for _, raw := range asItems(out) {
+					item := asObject(raw)
+					rows = append(rows, []string{strField(item, "room"), strField(item, "joinUrl"), strField(item, "title")})
+				}
+				return writeCommandOutput(env, globals, out, &Table{Columns: []string{"ROOM", "JOIN URL", "TITLE"}, Rows: rows})
+			case "create":
+				var title, password string
+				var lobby = true
+				var minutes = 60
+				if _, err := parseFlags(env, "platform meet create", args[3:], func(f *flag.FlagSet) {
+					f.StringVar(&title, "title", "", "meeting title")
+					f.BoolVar(&lobby, "lobby", true, "enable lobby")
+					f.StringVar(&password, "password", "", "optional meeting password")
+					f.IntVar(&minutes, "minutes", 60, "expiration in minutes")
+				}); err != nil {
+					return err
+				}
+				body := map[string]any{"title": title, "lobby": lobby, "expiresInMinutes": minutes}
+				if password != "" {
+					body["password"] = password
+				}
+				var out map[string]any
+				if err := client.Do(ctx, http.MethodPost, client.TenantPath("/shared-services/meet/meetings"), body, &out); err != nil {
+					return err
+				}
+				return writeCommandOutput(env, globals, out, &Table{Columns: []string{"ROOM", "JOIN URL", "TITLE"}, Rows: [][]string{{strField(out, "room"), strField(out, "joinUrl"), strField(out, "title")}}})
+			default:
+				return errors.New("sous-commande meet inconnue")
+			}
+		}
 		if len(args) < 3 || args[1] != "service" || args[2] != "list" {
-			return errors.New("usage: platform service list")
+			return errors.New("usage: platform service list | shared-accounts | meet create|list")
 		}
 		var out map[string]any
 		if err := client.Do(ctx, http.MethodGet, "/api/v1/platform/services", nil, &out); err != nil {
@@ -995,6 +1053,8 @@ func runCore(ctx context.Context, env *Env, globals Globals, rest []string) int 
 		runErr = runAuditOperations(ctx, client, env, globals, rest[1:])
 	case "role":
 		runErr = runRoles(ctx, client, env, globals, rest[1:])
+	case "pki":
+		runErr = runPKI(ctx, client, env, globals, rest[1:])
 	default:
 		fmt.Fprintln(env.Stderr, cliUsage)
 		return 2
