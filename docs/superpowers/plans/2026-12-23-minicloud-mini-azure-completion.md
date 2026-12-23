@@ -23,7 +23,9 @@
 - Managed Identity sans secret utilisateur longue durée : sidecar local par pod, certificat court, jeton court, variables d’environnement standard `IDENTITY_ENDPOINT`/`IDENTITY_HEADER`/`MSI_ENDPOINT`/`MSI_SECRET`/`AZURE_POD_IDENTITY_AUTHORITY_HOST`, aucun `identity_key` dans le state/API.
 - OpenTofu décrit toute l’infrastructure et toute la configuration des services ; aucun `null_resource`, provisioner, script shell arbitraire ou étape manuelle après amorçage.
 - Compatibilité API/CLI/portail/provider : ajouts additifs ; les alias/legacy restent résolus ; les champs existants ne sont pas cassés sans période de compatibilité.
-- Le dépôt reste agnostique des fournisseurs cloud commerciaux dans les contrats publics/UI/docs ; les intégrations DNS/DDNS sont exposées sous des noms de providers neutres, sauf la compatibilité d’API explicitement demandée (Key Vault aligné sur l’API Azure pour les SDK).
+- **Compatibilité Azure généralisée** : chaque composant exposé à un utilisateur ou à un SDK doit avoir une surface Azure-compatible ou une surface standard équivalente explicitement documentée (ARM-like management API, Key Vault data plane, Storage Blob/Queue, protocoles SQL/messaging/cache, OIDC/MSAL, IMDS/MSI), avec des noms d’endpoints stables, `api-version`, erreurs JSON Azure, `x-ms-request-id`, pagination `nextLink`, ETag/If-Match et LRO (`Location`, `Retry-After`, `Azure-AsyncOperation`) quand applicables. Les APIs MiniCloud historiques restent compatibles ; les surfaces Azure sont additives ou routées par nom d’hôte/préfixe.
+- **MSI ou Service Principal partout** : tout endpoint management/data plane accepte un jeton court émis par MiniCloud Identity, que le principal soit une managed identity (système ou user-assigned), un service principal ou une application liée à un service principal, via le même middleware d’authentification, les mêmes scopes/audiences par service et le même RBAC scopé. Les pods peuvent recevoir plusieurs MSI et/ou des credentials SPN sans exposer les secrets au conteneur applicatif (sidecar/échange de jeton).
+- Le dépôt reste agnostique des fournisseurs cloud commerciaux dans les contrats publics/UI/docs ; les intégrations DNS/DDNS sont exposées sous des noms de providers neutres, sauf la compatibilité d’API explicitement demandée (Key Vault/ARM/storage/messaging alignés sur les SDK Azure).
 - **Aucune dépendance Vaultwarden / vaultwarden-secrets-api** : le KeyVault, les coffres natifs (`/vault/sets`) et Transit MiniCloud sont la solution interne unique de secrets. Les références actives à Vaultwarden sont retirées des exemples, docs, catalogues, templates et déploiements ; les specs historiques sont marquées superseded.
 - Runtime par défaut mono-nœud `local-systemd-podman` ; k3s reste une cible mono-nœud/Deployment, pas une promesse HA multi-nœuds.
 - `scripts/ci_local.sh`, `prek`, Gitleaks, Semgrep, Trivy, govulncheck et Graphify doivent rester verts ; chaque lot a ses tests Go et ses mises à jour de docs/exemples.
@@ -37,9 +39,10 @@ Ces points sont les plus susceptibles de casser l’expérience utilisateur ou l
 3. **`ManagedIdentityCredential` Python/Node/Go doit réellement obtenir un jeton du sidecar** avec les variables injectées, y compris avec `client_id` pour plusieurs identités, sans que le conteneur applicatif ne voie le certificat privé (Tâche 2).
 4. **MariaDB managée** doit fonctionner en TLS, être déclarable en OpenTofu et permettre un accès applicatif pratique par MSI sans exposer de mot de passe longue durée dans le state ou les logs (Tâches 5/6).
 5. **La rotation d’un certificat natif PostgreSQL/MariaDB** ne doit pas exiger un redémarrage manuel ni laisser un service en clair (Tâche 4).
-6. **Un secret révélé via l’API ou utilisé par un pod** ne doit jamais apparaître dans l’audit, les logs, les variables de processus ou les manifests non protégés ; le RBAC `secrets/reveal`/`credentials/issue` est strictement scopé (Tâches 6/8/13).
-7. **Un port de sidecar (MSI/TLS) ou une route privée** ne doit jamais être publié sur Internet ou accessible hors du pod/VPN (Tâches 3/4/11).
-8. **Les exemples OpenTofu, Python et CLI doivent être exécutables** avec une base MariaDB/PostgreSQL, un conteneur applicatif MSI, et des identités réellement attribuées (Tâche 14).
+6. **Un secret révélé via l’API ou utilisé par un pod** ne doit jamais apparaître dans l’audit, les logs, les variables de processus ou les manifests non protégés ; le RBAC `secrets/reveal`/`credentials/issue` est strictement scopé (Tâches 6/8/15).
+7. **Un port de sidecar (MSI/TLS) ou une route privée** ne doit jamais être publié sur Internet ou accessible hors du pod/VPN (Tâches 3/4/14).
+8. **Les exemples OpenTofu, Python et CLI doivent être exécutables** avec une base MariaDB/PostgreSQL, un conteneur applicatif MSI, et des identités réellement attribuées (Tâches 9/10/11/17).
+9. **Un même service doit accepter indifféremment un jeton MSI ou SPN** avec le même résultat RBAC, le même audit et le même refus quand l’identité est supprimée/désactivée ; les scopes/audiences Azure demandés par les SDK (`https://vault.azure.net/.default`, `https://storage.azure.com/.default`, `https://ossrdbms-aad.database.windows.net/.default`, etc.) sont acceptés et mappés au service concerné (Tâches 9/10/11).
 
 ## Cible produit et inventaire complet des ressources
 
@@ -74,6 +77,26 @@ Un utilisateur doit pouvoir :
 | Notifications | `notify/notify`, channels/messages | existe | UI/CLI/OpenTofu, delivery failure/health metrics, intégration alertes |
 | Sauvegardes | `minicloud_resource_backup`, restore, host backup repo/snapshots | existe | couverture par service, planification/politique, tests de restauration réels |
 | Exploitation | audit, opérations, réglages, hôte, runtime local/k3s | existe | observabilité, santé TLS/DB/DNS, portail/CLI complets, docs ops |
+
+### Matrice de compatibilité Azure par composant
+
+| Composant MiniCloud | Surface/Azure-compatible cible | SDK/outils cibles | Authentification |
+|---|---|---|---|
+| Control plane / ressources | Management-plane ARM-like `/subscriptions/{sub}/resourceGroups/{rg}/providers/{namespace}/{type}/{name}?api-version=...`, IDs ARM, LRO/pagination/erreurs | `azure-mgmt-*`, `az` CLI via cloud custom, SDK HTTP | MSI/SPN Bearer, OAuth scopes |
+| Identity / OIDC | OIDC/OAuth v2, `/identity/{tenant}/v1` et `/v2.0`, découverte/JWKS, client_credentials applications/service principals, private_key_jwt, refresh, PKCE | MSAL Python/Node/Go/Java/C#, `azure-identity` (`ClientSecretCredential`, `ClientCertificateCredential`, `ManagedIdentityCredential`) | MSI/SPN/user/group |
+| PKI / certificats | Key Vault Certificates API + CA interne, trust bundle | `azure-keyvault-certificates`, clients TLS standard | MSI/SPN + RBAC |
+| Key Vault | Data plane Azure Key Vault Secrets/Keys/Certificates + CLI/SDK | `azure-keyvault-secrets/keys/certificates` | MSI/SPN + RBAC |
+| Stockage objet | Azure Blob Storage REST (containers/blobs, SAS/Bearer, snapshots/versioning) + API S3 conservée | `azure-storage-blob`, MinIO/S3 SDKs, CLI | MSI/SPN, clé de compte/SAS optionnelle |
+| Stockage fichiers | Drive HTTP/WebDAV avec endpoints stables + management/ARM | clients HTTP/WebDAV, navigateur | OIDC/MSI/SPN selon route |
+| SQL PostgreSQL/MariaDB | Protocoles wire standards + `<server>.<internalDomain>` TLS, auth password ET token MSI/SPN (token comme credential via gateway), DSN/outputs Azure-like | `psql`, `mariadb`, `psycopg`, `PyMySQL`, SQLAlchemy, drivers Go/JDBC | MSI/SPN token ou password court |
+| Cache Valkey/Memcached | Endpoints `<service>.<internalDomain>` TLS, ACL/AUTH token, stats/health ; auth MSI/SPN via gateway/proxy | clients Valkey/Redis/Memcached standards, `azure-identity` pour obtenir le token | MSI/SPN token, ACL/password |
+| Messagerie | AMQP 1.0 + CBS/JWT (Service Bus/Event Hubs comme cible), MQTT 5/TLS, NATS ; management/ARM | `azure-servicebus`, `azure-eventhub`, clients AMQP/MQTT/NATS | MSI/SPN token/CBS, users/clients |
+| DNS | Azure DNS REST management API + records, RFC2136/TSIG, DDNS providers, ACME | `azure-mgmt-dns`, DNS/HTTP clients | MSI/SPN + RBAC |
+| Web/Container Apps | Endpoints identiques par service (ingress TLS public/interne), logs/health/management ARM-like | HTTP/HTTPS, `azure-*` management si applicable | OIDC/MSI/SPN |
+| VPN | WireGuard standard + management/ARM, peers/secrets | clients WireGuard, CLI/API | MSI/SPN pour l’API, clés peers |
+| Notify/Audit/Monitor | API HTTP notify + audit export/metrics OpenTelemetry/Prometheus, management ARM-like | clients HTTP, OpenTelemetry/Prometheus, SDK Azure Monitor si compatible | MSI/SPN + RBAC |
+
+Toute incompatibilité mineure (opération SDK non supportée, algorithme non disponible, fonctionnalité ARM absente) est listée dans `docs/compatibility/azure-sdk-matrix.md` avec un statut explicite et un test qui vérifie le refus propre, jamais un succès silencieux ou une fuite de secret.
 
 ### Services et contrats à compléter en priorité
 
@@ -272,7 +295,65 @@ Un utilisateur doit pouvoir :
 - [ ] **Step 5:** purger Vaultwarden et vaultwarden-secrets-api des exemples/docs/catalogues/templates actifs ; mettre à jour les specs et exécuter `grep -R "Vaultwarden\|vaultwarden"` pour ne garder que les notes historiques explicites.
 - [ ] **Step 6:** lancer les tests, `scripts/ci_local.sh`, Graphify, commit `feat(keyvault): expose Azure-compatible Key Vault API and retire Vaultwarden`.
 
-### Task 9: Gestion API/UI des providers DNS/ACME et de la PKI
+### Task 9: Socle transverse de compatibilité Azure (auth universelle MSI/SPN, ARM-like, protocole)
+
+**Files:**
+- Create: `internal/azurecompat/middleware.go`, `internal/azurecompat/errors.go`, `internal/azurecompat/arm.go`, `internal/azurecompat/arm_test.go`, `internal/azurecompat/sdk_matrix_test.go`
+- Modify: `internal/server/server.go`, `internal/server/identity_provider_handlers.go`, `internal/auth/tokens.go`, `internal/auth/idp.go`, `internal/msi/agent.go`, `internal/msi/msi_test.go`, `internal/rbac/rbac.go`, `internal/audit/audit.go`
+- Create: `docs/compatibility/azure-sdk-matrix.md`
+
+**Interfaces:**
+- `azurecompat` fournit :
+  - `AuthenticateAzureRequest(r, requiredService, requiredPermission) (Principal, error)` acceptant tout Bearer JWT MSI/SPN/user, vérifiant signature JWKS, expiration, `tid`, `aud`/`scp`/`roles` et appliquant le RBAC/service policy ; les scopes Azure par service (`https://vault.azure.net/.default`, `https://storage.azure.com/.default`, `https://ossrdbms-aad.database.windows.net/.default`, `https://servicebus.azure.net/.default`, `https://management.azure.com/.default`, etc.) sont acceptés et mappés au service local ; un jeton SPN et un jeton MSI du même principal ont le même résultat.
+  - `WriteAzureError(w, status, code, message, requestID)` avec format `{"error":{"code","message","innererror","requestId"}}`, `x-ms-request-id`, `x-ms-version`, `api-version` validation/tolérance.
+  - `WriteAzurePage` / `ParseIfMatch` / LRO helpers `202 + Location + Azure-AsyncOperation + Retry-After` pour le management plane.
+  - Management-plane ARM-like router `/subscriptions/{subscription}/resourceGroups/{resourceGroup}/providers/{namespace}/{type}/{name}` (et listes) mappé vers le même modèle/store/opérations/RBAC/audit que l’API MiniCloud ; les IDs/opérations sont stables et documentés. Les routes MiniCloud existantes restent inchangées.
+- `docs/compatibility/azure-sdk-matrix.md` : tableau service × SDK × endpoints/opérations supportés × auth MSI/SPN × limites.
+- Toutes les ressources et tous les endpoints data-plane futurs consomment ce middleware au lieu de dupliquer l’auth ou les formats d’erreur.
+
+- [ ] **Step 1:** tests rouges : un même appel ARM-like/data-plane avec MSI système, MSI user-assigned, SPN secret et SPN certificat produit le même statut/RBAC/audit ; jeton expiré/mauvais tenant/mauvais scope/principal supprimé = 401/403 ; formats d’erreur, `nextLink`, LRO, ETag/If-Match et `x-ms-request-id` conformes.
+- [ ] **Step 2:** implémenter `azurecompat`, brancher le middleware sur les routes existantes (KeyVault, storage, SQL/cache, messaging, DNS, web/container, notify, audit) sans casser les réponses MiniCloud existantes.
+- [ ] **Step 3:** implémenter le routeur ARM-like pour les ressources et opérations, avec mapping subscription/project/resourceGroup et tests de parité avec `/api/v1/...`.
+- [ ] **Step 4:** ajouter les tests de compatibilité SDK (Go d’abord, puis Python/Node en harnais CI conditionnel) et la matrice de limites.
+- [ ] **Step 5:** commit `feat(azurecompat): add universal MSI/SPN auth and ARM-like API layer`.
+
+### Task 10: Data-plane Azure-compatible — SQL, cache et stockage
+
+**Files:**
+- Create: `internal/azurecompat/storage_blob.go`, `internal/azurecompat/storage_blob_test.go`, `internal/azurecompat/sql_token_gateway.go`, `internal/azurecompat/sql_token_gateway_test.go`, `internal/azurecompat/cache_gateway.go`, `internal/azurecompat/cache_gateway_test.go`
+- Modify: `internal/providers/storage.go`, `internal/providers/sql.go`, `internal/providers/mariadb.go`, `internal/providers/valkey.go`, `internal/providers/memcached.go`, `internal/providers/common.go`, `internal/server/server.go`
+- Modify: `examples/homelab/platform/main.tf`, `docs/usage.md`, `docs/architecture.md`
+
+**Interfaces:**
+- **Storage** : exposer une surface Azure Blob REST compatible (`https://<account>.blob.<internalDomain>` ou route dédiée) : containers/blobs GET/PUT/HEAD/DELETE, list avec `nextLink`, metadata/tags, content-type, ETag/If-Match, `x-ms-version`, authentification MSI/SPN + éventuellement clé/SAS ; conserver l’API S3 existante. Tester avec `azure-storage-blob` (Python/Node/Go) si disponible et tests wire-level Go sinon.
+- **SQL** : chaque ressource MariaDB/PostgreSQL expose un hostname interne stable et accepte soit un mot de passe court, soit un jeton MSI/SPN présenté comme credential via gateway TLS (validation JWKS/audience `https://ossrdbms-aad.database.windows.net` ou scope local, mapping utilisateur DB/RBAC, expiration/rotation) ; aucun mot de passe longue durée dans l’app. Tester avec `psycopg`/`mariadb`/`psql`/`mariadb` CLI et `azure-identity`.
+- **Cache** : Valkey/Memcached exposés sur hostnames internes TLS ; Valkey accepte ACL/password ou jeton MSI/SPN via proxy d’auth (username/object_id + token comme password, scope/cache service mapping) ; Memcached TLS via sidecar + auth/SASL si disponible, sinon accès privé documenté et testé ; health/stats et refus propre des credentials invalides.
+- Chaque service accepte MSI et SPN avec le même résultat ; les erreurs/audittrails ne contiennent jamais le token/secret.
+
+- [ ] **Step 1:** tests rouges wire-level et tests SDK conditionnels : Blob PUT/GET/list/range/HEAD/ETag/erreurs Azure ; SQL token login MSI/SPN/expiration/rotation ; Valkey/Memcached TLS + auth token/ACL + refus clair.
+- [ ] **Step 2:** implémenter les gateways/adaptateurs et brancher les providers sur les endpoints internes ; conserver S3 et les DSN standards.
+- [ ] **Step 3:** ajouter les exemples Python/Node/Go `azure-storage-blob`, `psycopg`/`mariadb` + `ManagedIdentityCredential`, Valkey/Memcached TLS avec MSI/SPN.
+- [ ] **Step 4:** tests de rotation/expiration/révocation et de non-fuite dans logs/audit ; mise à jour de la matrice SDK.
+- [ ] **Step 5:** commit `feat(azurecompat): add Azure-compatible storage, SQL token auth and cache gateways`.
+
+### Task 11: Data-plane Azure-compatible — messagerie, DNS, edge et observabilité
+
+**Files:**
+- Create: `internal/azurecompat/servicebus.go`, `internal/azurecompat/servicebus_test.go`, `internal/azurecompat/dns_azure.go`, `internal/azurecompat/dns_azure_test.go`, `internal/azurecompat/http_endpoint.go`, `internal/azurecompat/http_endpoint_test.go`
+- Modify: `internal/providers/messaging.go`, `internal/providers/dnszone.go`, `internal/providers/vpn.go`, `internal/providers/web.go`, `internal/providers/containerapp.go`, `internal/ingress/ingress.go`, `internal/observability/health.go`
+
+**Interfaces:**
+- **Messagerie** : exposer au minimum une passerelle/service compatible AMQP 1.0 avec CBS/JWT pour les patterns Azure Service Bus/Event Hubs (en plus d’Artemis/NATS/MQTT standards), avec management/ARM-like pour queues/topics/subscriptions et auth MSI/SPN ; documenter les opérations SDK supportées et refuser proprement le reste.
+- **DNS** : management-plane Azure DNS-like (`/subscriptions/.../dnsZones/{zone}/...` ou ARM-like `/providers/Microsoft.Network/dnsZones/...`) mappé aux zones/records MiniCloud + RFC2136/DDNS/ACME existants ; tester `azure-mgmt-dns`/wire-level.
+- **Edge/Web/Container** : endpoints HTTP(S) internes/publics identiques par service, `internalHost`/`internalUrl`, health/management API; pas de différence de comportement MSI/SPN ; VPN expose management/ARM-like et clés peers via secrets.
+- **Observabilité** : `/metrics` Prometheus/OpenTelemetry et endpoints d’audit/health acceptant MSI/SPN, sans secrets ; compatible avec les patterns Azure Monitor/Log Analytics à documenter (ou limites explicites).
+
+- [ ] **Step 1:** tests rouges wire-level/SDK pour Service Bus/Event Hubs AMQP/CBS (au moins un scénario send/receive + refus), DNS Azure management + records, endpoint HTTP interne/public, métriques/health avec MSI/SPN.
+- [ ] **Step 2:** implémenter les gateways/adaptateurs et le mapping RBAC/ARM ; maintenir les protocoles standards existants.
+- [ ] **Step 3:** ajouter tests de non-régression TLS/MSI/SPN et exemples SDK ; documenter la matrice des opérations supportées/non supportées.
+- [ ] **Step 4:** commit `feat(azurecompat): add Azure-compatible messaging, DNS and edge surfaces`.
+
+### Task 12: Gestion API/UI des providers DNS/ACME et de la PKI
 
 **Files:**
 - Modify: `internal/settings/service.go`, `internal/server/dns_providers.go`, `internal/ddns/provider.go`, `cmd/cloudd/main.go`, `internal/ingress/ingress.go`
@@ -289,7 +370,7 @@ Un utilisateur doit pouvoir :
 - [ ] **Step 4:** test d’échec provider (DNS-01 challenge) : statut visible, pas de secret dans l’erreur, route non supprimée.
 - [ ] **Step 5:** commit `feat(dns): manage DNS/ACME providers through versioned settings`.
 
-### Task 10: Couverture DNS/ACME/DDNS et durcissement production
+### Task 13: Couverture DNS/ACME/DDNS et durcissement production
 
 **Files:**
 - Modify: `internal/ddns/provider.go`, `internal/ddns/providers_api.go`, `internal/ddns/providers_rfc2136.go`, `internal/ingress/dns01_ovh.go`, `internal/ddns/ddns_test.go`
@@ -309,7 +390,7 @@ Un utilisateur doit pouvoir :
 
 ## Phase 5 — Runtime, praticité, exploitation et sécurité
 
-### Task 11: k3s production-ready et parité locale
+### Task 14: k3s production-ready et parité locale
 
 **Files:**
 - Modify: `internal/runtime/k3s/driver.go`, `internal/runtime/k3s/driver_test.go`
@@ -325,7 +406,7 @@ Un utilisateur doit pouvoir :
 - [ ] **Step 3:** test de cycle de vie : Ensure/Observe/Exec/Logs/Delete + recréation après suppression ; test des Pods avec sidecars MSI/TLS joints.
 - [ ] **Step 4:** commit `feat(runtime): harden k3s and local pod parity`.
 
-### Task 12: Observabilité, santé, sauvegardes et durcissement sécurité
+### Task 15: Observabilité, santé, sauvegardes et durcissement sécurité
 
 **Files:**
 - Create: `internal/observability/health.go`, `internal/observability/health_test.go`
@@ -347,7 +428,7 @@ Un utilisateur doit pouvoir :
 
 ## Phase 6 — OpenTofu, CLI, portail, documentation et exemples
 
-### Task 13: Complétude OpenTofu/CLI/portail pour toutes les ressources
+### Task 16: Complétude OpenTofu/CLI/portail pour toutes les ressources
 
 **Files:**
 - Modify: `provider-opentofu/main.go`, `provider-opentofu/*.go`
@@ -366,7 +447,7 @@ Un utilisateur doit pouvoir :
 - [ ] **Step 4:** étendre `examples/homelab/platform/main.tf` : **MariaDB uniquement** (aucun exemple MySQL), MSI système + UAI, fédération, credentials DB courts, DNS providers, TLS interne, sauvegardes, réglages ; ajouter `examples/homelab/bootstrap` variables correspondantes.
 - [ ] **Step 5:** commit `feat(iac): complete OpenTofu/CLI/portal coverage for all resources`.
 
-### Task 14: Documentation de compatibilité, exemples et critères d’acceptation
+### Task 17: Documentation de compatibilité, exemples et critères d’acceptation
 
 **Files:**
 - Create: `docs/compatibility/msal-azure-identity.md`, `docs/operations/mariadb-msi.md`, `docs/operations/dns-certificates.md`
@@ -387,8 +468,8 @@ Un utilisateur doit pouvoir :
 ## Ordre d’exécution recommandé et dépendances
 
 1. **Lot A (bloquant l’ambition « pratique »)** : Tâche 0 → Tâche 1 (MSAL application) → Tâche 2 (MSI SDK) → Tâche 3 (service discovery) → Tâche 5 (MariaDB) → Tâche 6 (credentials courts).
-2. **Lot B (sécurité et exploitation)** : Tâche 4 (reload TLS natif) → Tâche 8 (API Key Vault Azure + suppression Vaultwarden) → Tâche 9 (DNS/ACME settings) → Tâche 10 (providers/ACME hardening) → Tâche 12 (santé/backups/sécurité).
-3. **Lot C (couverture produit)** : Tâche 7 (services restants) → Tâche 11 (k3s/local parity) → Tâche 13 (OpenTofu/CLI/portail) → Tâche 14 (docs/exemples/acceptation).
+2. **Lot B (sécurité et exploitation)** : Tâche 4 (reload TLS natif) → Tâche 8 (API Key Vault Azure + suppression Vaultwarden) → Tâches 9/10/11 (socle Azure-compatible, data plane SQL/cache/storage, messagerie/DNS/edge) → Tâche 12 (DNS/ACME settings) → Tâche 13 (providers/ACME hardening) → Tâche 15 (santé/backups/sécurité).
+3. **Lot C (couverture produit)** : Tâche 7 (services restants) → Tâche 14 (k3s/local parity) → Tâche 16 (OpenTofu/CLI/portail) → Tâche 17 (docs/exemples/acceptation).
 
 Chaque tâche est livrable indépendamment avec son test et son commit ; les lots peuvent être exécutés par des sous-agents parallèles uniquement après la livraison des interfaces partagées des tâches 3, 4 et 6 (service discovery, TLS mount/reload, credential leases).
 
@@ -398,6 +479,7 @@ Chaque tâche est livrable indépendamment avec son test et son commit ; les lot
 - `ManagedIdentityCredential` (Python/azure-identity) et les clients MSAL pour l’autorité MiniCloud (`/identity/<tenant>/v1` et `/v2.0`) fonctionnent sur les flux documentés ; les limites non supportées sont explicites et testées comme refusées.
 - Chaque type du catalogue est dans la matrice de conformité et passe les tests TLS, RBAC, secrets, backup/action, OpenTofu et portal/CLI ; le catalogue public expose **Valkey et Memcached**, jamais Redis/MySQL.
 - Azure Key Vault SDK (`azure-keyvault-secrets/keys/certificates` avec `ManagedIdentityCredential`) peut consommer le vault MiniCloud sur son URL interne TLS ; Vaultwarden/vaultwarden-secrets-api ne sont plus requis ni référencés dans les déploiements et exemples actifs.
+- La matrice `docs/compatibility/azure-sdk-matrix.md` est exécutée par des tests de conformité pour chaque surface supportée ; MSI système/user-assigned, service principal secret et service principal certificat sont interchangeables sur toutes les ressources et data planes, avec RBAC/audit/refus homogènes.
 - PKI/ACME/DNS/DDNS : providers configurables par API/UI, rotation CA/feuilles, reload sans redémarrage manuel, trust bundle vérifié, aucun mode TLS dégradé.
 - Runtime local et k3s : endpoints privés internes fonctionnels, ports de sidecar non exposés, manifests testés, suppression/recréation idempotente.
 - `scripts/ci_local.sh`, sécurité, Graphify et documentation sont verts ; aucune promesse infondée dans README/docs.
