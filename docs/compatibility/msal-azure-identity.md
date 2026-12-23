@@ -45,9 +45,16 @@ absente renvoie une erreur propre sans exposer de secret.
   `https://ossrdbms-aad.database.windows.net/.default`, etc.) ; `internal/azurecompat`
   mappe le scope vers le service MiniCloud et les permissions RBAC, sans remplacer le
   RBAC.
-- Aujourd'hui, seul le data plane Key Vault est monté par défaut sous
-  `/api/v1/keyvault/{vault}/secrets|keys|certificates` (base URL MiniCloud, pas de
-  hostname public `*.vault.azure.net`), avec persistance chiffrée locale par vault.
-- Les handlers Azure Blob REST, ARM-like et gateways de jetons SQL/cache existent et
-  sont testés mais ne sont pas montés dans `internal/server/server.go` ; voir
-  `docs/compatibility/azure-sdk-matrix.md` pour les limites exactes.
+- Sont montés dans `internal/server/server.go` : le data plane Key Vault
+  (`/api/v1/keyvault/{vault}/secrets|keys|certificates`, persistance chiffrée locale
+  par vault, routage hostname `*.vault.*`), Blob REST (`/api/v1/azure/blob/...`,
+  backend MinIO ou injecté), ARM-like en lecture `GET/HEAD`, les endpoints de
+  validation de jeton SQL/cache (`POST /api/v1/azure/sql/token` et
+  `/api/v1/azure/cache/token`), Service Bus/Event Hubs HTTP
+  (`/api/v1/azure/servicebus/...`) et Azure DNS management (`/api/v1/azure/dns/...`).
+- Service Bus, DNS et Blob exigent des adaptateurs injectés ou configurés (broker/admin
+  Service Bus, `DNSBackend`, backend MinIO/objet) ; sans eux, les routes répondent
+  `503 ServiceUnavailable`. Il n'y a pas de listener AMQP 1.0/CBS wire ni de listener
+  proxy réseau SQL/cache monté par défaut. Voir
+  `docs/compatibility/azure-sdk-matrix.md` et
+  `docs/operations/azure-compat-surfaces.md` pour les limites exactes.

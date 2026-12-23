@@ -76,6 +76,16 @@ jamais relu par le provider. Tous les champs d'identité/TTL sont `ForceNew` : c
 l'utilisateur ou le TTL recrée un lease. La destruction révoque le lease (idempotent).
 La data source n'expose jamais de mot de passe.
 
+## Tests et adaptateurs
+
+Le test d'intégration `TestDatabaseCredentialLeasesWithFakeDBIntegration`
+(`internal/integration/surfaces_test.go`) utilise un provider DB et un
+`credentials.DatabaseAdmin` factices pour vérifier l'émission, l'application du mot de
+passe, l'absence de fuite dans la liste/l'audit et la révocation. En exploitation,
+`CredentialDatabaseAdmin` est résolu depuis le provider de la ressource
+(`postgresql`/`mariadb`) ; une erreur d'adaptateur ou de connexion renvoie une erreur
+sanitisée sans mot de passe.
+
 ## Limites connues
 
 - Seuls les moteurs `postgresql` et `mariadb` disposent d'un adaptateur d'application

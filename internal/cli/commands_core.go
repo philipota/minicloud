@@ -931,10 +931,13 @@ func runPlatformCatalog(ctx context.Context, client *APIClient, env *Env, global
 		}
 		if len(args) >= 2 && args[1] == "meet" {
 			if len(args) < 3 {
-				return errors.New("usage: platform meet create|list")
+				return errors.New("usage: platform meet create|list|show|delete")
 			}
 			switch args[2] {
 			case "list":
+				if len(args) != 3 {
+					return errors.New("usage: platform meet list")
+				}
 				var out map[string]any
 				if err := client.Do(ctx, http.MethodGet, client.TenantPath("/shared-services/meet/meetings"), nil, &out); err != nil {
 					return err
@@ -942,18 +945,20 @@ func runPlatformCatalog(ctx context.Context, client *APIClient, env *Env, global
 				rows := [][]string{}
 				for _, raw := range asItems(out) {
 					item := asObject(raw)
-					rows = append(rows, []string{strField(item, "room"), strField(item, "joinUrl"), strField(item, "title"), strField(item, "expiresAt")})
+					rows = append(rows, []string{strField(item, "uid"), strField(item, "room"), strField(item, "joinUrl"), strField(item, "title"), strField(item, "expiresAt")})
 				}
-				return writeCommandOutput(env, globals, out, &Table{Columns: []string{"ROOM", "JOIN URL", "TITLE", "EXPIRES AT"}, Rows: rows})
+				return writeCommandOutput(env, globals, out, &Table{Columns: []string{"UID", "ROOM", "JOIN URL", "TITLE", "EXPIRES AT"}, Rows: rows})
 			case "create":
 				var title, password string
 				var lobby = true
 				var minutes = 60
+				var maxParticipants int
 				if _, err := parseFlags(env, "platform meet create", args[3:], func(f *flag.FlagSet) {
 					f.StringVar(&title, "title", "", "meeting title")
 					f.BoolVar(&lobby, "lobby", true, "enable lobby")
 					f.StringVar(&password, "password", "", "optional meeting password")
 					f.IntVar(&minutes, "minutes", 60, "expiration in minutes")
+					f.IntVar(&maxParticipants, "max-participants", 0, "optional participant limit")
 				}); err != nil {
 					return err
 				}
@@ -965,17 +970,64 @@ func runPlatformCatalog(ctx context.Context, client *APIClient, env *Env, global
 				if password != "" {
 					body["password"] = password
 				}
+				if maxParticipants > 0 {
+					body["maxParticipants"] = maxParticipants
+				}
 				var out map[string]any
 				if err := client.Do(ctx, http.MethodPost, client.TenantPath("/shared-services/meet/meetings"), body, &out); err != nil {
 					return err
 				}
-				return writeCommandOutput(env, globals, out, &Table{Columns: []string{"ROOM", "JOIN URL", "TITLE"}, Rows: [][]string{{strField(out, "room"), strField(out, "joinUrl"), strField(out, "title")}}})
+				return writeCommandOutput(env, globals, out, &Table{Columns: []string{"UID", "ROOM", "JOIN URL", "TITLE"}, Rows: [][]string{{strField(out, "uid"), strField(out, "room"), strField(out, "joinUrl"), strField(out, "title")}}})
+			case "show", "get":
+				rest, err := parseFlags(env, "platform meet show", args[3:], nil)
+				if err != nil {
+					return err
+				}
+				if len(rest) != 1 || strings.TrimSpace(rest[0]) == "" {
+					return errors.New("UID de réunion requis")
+				}
+				uid := strings.TrimSpace(rest[0])
+				var out map[string]any
+				if err := client.Do(ctx, http.MethodGet, client.TenantPath("/shared-services/meet/meetings/%s", esc(uid)), nil, &out); err != nil {
+					return err
+				}
+				if strings.Contains(mustJSONString(out), "passwordHash") {
+					// defensive: server must never return password hashes
+					delete(out, "passwordHash")
+				}
+				rows := [][]string{{strField(out, "uid"), strField(out, "room"), strField(out, "joinUrl"), strField(out, "title"), strField(out, "expiresAt")}}
+				return writeCommandOutput(env, globals, out, &Table{Columns: []string{"UID", "ROOM", "JOIN URL", "TITLE", "EXPIRES AT"}, Rows: rows})
+			case "delete", "revoke":
+				var yes bool
+				rest, err := parseFlags(env, "platform meet delete", args[3:], func(f *flag.FlagSet) {
+					f.BoolVar(&yes, "yes", false, "confirm meeting revocation")
+				})
+				if err != nil {
+					return err
+				}
+				if len(rest) != 1 || strings.TrimSpace(rest[0]) == "" {
+					return errors.New("UID de réunion requis")
+				}
+				if err := requireYes(env, yes); err != nil {
+					return err
+				}
+				uid := strings.TrimSpace(rest[0])
+				if err := client.Do(ctx, http.MethodDelete, client.TenantPath("/shared-services/meet/meetings/%s", esc(uid)), nil, nil); err != nil {
+					return err
+				}
+				return writeCommandOutput(env, globals, map[string]any{"revoked": uid}, nil)
 			default:
 				return errors.New("sous-commande meet inconnue")
 			}
 		}
+		if len(args) >= 2 && args[1] == "config" {
+			return runPlatformSharedConfig(ctx, client, env, globals, args[2:])
+		}
+		if len(args) >= 2 && args[1] == "resync" {
+			return runPlatformSharedResync(ctx, client, env, globals, args[2:])
+		}
 		if len(args) < 3 || args[1] != "service" || args[2] != "list" {
-			return errors.New("usage: platform service list | access | shared-accounts | meet create|list | health | vpn status|peers list|create|config|revoke")
+			return errors.New("usage: platform service list | access | shared-accounts | config list|get|set | resync | meet create|list|show|delete | health | vpn status|peers list|create|config|revoke")
 		}
 		var out map[string]any
 		if err := client.Do(ctx, http.MethodGet, "/api/v1/platform/services", nil, &out); err != nil {
@@ -1260,6 +1312,8 @@ func runCore(ctx context.Context, env *Env, globals Globals, rest []string) int 
 		runErr = runPKI(ctx, client, env, globals, rest[1:])
 	case "db":
 		runErr = runDB(ctx, client, env, globals, rest[1:])
+	case "azure":
+		runErr = runAzure(ctx, client, env, globals, rest[1:])
 	default:
 		fmt.Fprintln(env.Stderr, cliUsage)
 		return 2

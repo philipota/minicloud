@@ -119,6 +119,9 @@ Le branchement HTTP existe dans `internal/server/health.go` :
 - Portail : section **Santé de la plateforme** et **PKI interne** dans **Plateforme →
   Services MiniCloud** ; seules les métadonnées publiques sont affichées.
 - Terraform/OpenTofu : data sources `minicloud_health` et `minicloud_pki_status`.
+- Tests d'intégration : `TestBootstrapKeyVaultPersistentAndBlobInjectableBackend` et
+  `TestAdminSurfaceMatrixCoversConvergenceCapabilitiesAndOpenAPI` vérifient le parcours
+  bootstrap et la présence des surfaces santé/PKI dans la matrice et l'OpenAPI.
 - `GET /healthz` reste une sonde de liveness minimale non authentifiée (`{"status":
   "ok"}`) sans détail de composants.
 

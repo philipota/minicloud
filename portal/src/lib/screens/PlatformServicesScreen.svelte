@@ -7,6 +7,32 @@
   let selectedId = $state("");
   let selectedEndpoint = $state("");
   let meetingTitle = $state("");
+  const selectedConfig = $derived((app.sharedConfigs && selectedId ? app.sharedConfigs[selectedId] : null) || null);
+  let configEnabled = $state(true);
+  let configAutoProvision = $state(true);
+  let configMaxParticipants = $state(0);
+  let configDefaultQuota = $state(0);
+  let configEndpoint = $state("");
+  $effect(() => {
+    const cfg = selectedConfig;
+    if (!cfg) return;
+    configEnabled = cfg.enabled ?? true;
+    configAutoProvision = cfg.autoProvision ?? true;
+    configMaxParticipants = cfg.maxParticipants ?? 0;
+    configDefaultQuota = cfg.defaultQuota ?? 0;
+    configEndpoint = cfg.endpoint || "";
+  });
+  async function saveConfig() {
+    if (!selectedId) return;
+    const payload: Record<string, any> = {
+      enabled: configEnabled,
+      autoProvision: configAutoProvision,
+      maxParticipants: Number(configMaxParticipants) || 0,
+      defaultQuota: Number(configDefaultQuota) || 0,
+    };
+    if (configEndpoint.trim()) payload.endpoint = configEndpoint.trim();
+    await actions.saveSharedServiceConfig(selectedId, payload);
+  }
   const categories = $derived.by(() => {
     const map = new Map<string, any[]>();
     for (const svc of app.platformServices || []) {
@@ -87,6 +113,10 @@
 </script>
 
 <ScreenHeader eyebrow="Plateforme" title="Services MiniCloud" description="Services communs partagés hors souscription, comptes, réunions et accès effectifs." actionLabel="Copier l'endpoint sélectionné" onaction={() => selectedEndpoint && actions.copy(selectedEndpoint, "Endpoint")} actionDisabled={!selectedEndpoint} />
+
+<div class="row" style="margin-bottom:1rem">
+  <button class="btn" onclick={() => actions.navigate("/platform/azure")}>Azure — Service Bus &amp; DNS</button>
+</div>
 
 <div class="grid cols-2">
   <section class="panel panel-pad">
@@ -225,9 +255,60 @@
                       <button class="btn btn-sm" onclick={() => actions.copy(meeting.joinUrl, "Lien de réunion")}>Copier</button>
                     </div>
                   {/if}
+                  <div class="actions-row" style="margin-top:.5rem">
+                    <button class="btn btn-sm" onclick={() => actions.loadSharedMeeting(meeting.uid)}>Détails</button>
+                    <button class="btn btn-danger btn-sm" onclick={() => actions.confirmRevokeSharedMeeting(meeting)}>Révoquer</button>
+                  </div>
                 </div>
               {/each}
             </div>
+          {/if}
+          {#if app.selectedMeeting}
+            <div class="panel panel-pad" style="margin-top:.75rem">
+              <div class="section-head">
+                <div><strong>Détail réunion {app.selectedMeeting.title || app.selectedMeeting.room}</strong><div class="small muted">UID <span class="mono">{app.selectedMeeting.uid}</span></div></div>
+                <button class="btn btn-sm" onclick={() => actions.clearSelectedMeeting()}>Masquer</button>
+              </div>
+              <dl class="kv">
+                <dt>Salle</dt><dd class="mono">{app.selectedMeeting.room}</dd>
+                <dt>Lien invité</dt><dd class="mono small break">{app.selectedMeeting.joinUrl || "—"}</dd>
+                <dt>Lobby</dt><dd>{app.selectedMeeting.lobby ? "Activé" : "Désactivé"}</dd>
+                <dt>Mot de passe</dt><dd>{app.selectedMeeting.hasPassword ? "Défini (jamais réaffiché)" : "Aucun"}</dd>
+                <dt>Expire</dt><dd>{formatDate(app.selectedMeeting.expiresAt)}</dd>
+              </dl>
+              <p class="small muted">La révocation appelle DELETE par uid. Le JWT modérateur n'est renvoyé qu'à la création et n'est jamais listé ici.</p>
+            </div>
+          {/if}
+        </div>
+      {/if}
+
+      {#if isSharedService}
+        <div class="panel panel-pad" style="margin-top:1rem">
+          <div class="section-head">
+            <div><p class="eyebrow">Configuration persistée</p><h3>Paramètres {selected.name}</h3></div>
+            {#if selectedConfig}<span class="tag">v{selectedConfig.version ?? 0}</span>{/if}
+          </div>
+          {#if !selectedConfig}
+            <div class="empty">Configuration indisponible (permission settings/read requise).</div>
+          {:else}
+            <div class="grid cols-2">
+              <label class="row" style="gap:6px"><input type="checkbox" bind:checked={configEnabled} /> Activer le service</label>
+              <label class="row" style="gap:6px"><input type="checkbox" bind:checked={configAutoProvision} /> Provisionnement automatique</label>
+              <div class="field"><label for="cfg-max">Participants max (Meet)</label><input id="cfg-max" class="input" type="number" min="0" bind:value={configMaxParticipants} /></div>
+              <div class="field"><label for="cfg-quota">Quota par défaut</label><input id="cfg-quota" class="input" type="number" min="0" bind:value={configDefaultQuota} /></div>
+            </div>
+            <div class="field"><label for="cfg-endpoint">Endpoint public</label><input id="cfg-endpoint" class="input mono" bind:value={configEndpoint} placeholder="https://…" /></div>
+            <div class="row">
+              <button class="btn btn-primary" disabled={app.busy} onclick={saveConfig}>Enregistrer la configuration</button>
+              <button class="btn" disabled={app.busy} onclick={() => actions.resyncSharedService(selectedId)}>Resynchroniser les comptes</button>
+              <button class="btn" disabled={app.busy} onclick={() => actions.resyncSharedService("all")}>Resynchroniser tous</button>
+            </div>
+            <dl class="kv" style="margin-top:.5rem">
+              <dt>Adaptateur backend</dt><dd>{selectedConfig.adapterConfigured ? "configuré" : "non configuré"}</dd>
+              <dt>Runtime</dt><dd>{selectedConfig.runtimeConfigured ? "configuré" : "non configuré"}</dd>
+              {#if app.resyncResult}<dt>Dernier resync</dt><dd class="small">{app.resyncResult.status || "—"} · {app.resyncResult.synced ?? 0} synchronisé(s) · {app.resyncResult.failed ?? 0} échec(s)</dd>{/if}
+            </dl>
+            <p class="small muted">Les champs de configuration sensibles (secrets, jetons, clés privées) sont refusés par le serveur. La suppression Terraform d'une configuration ne l'efface pas côté backend (aucune route DELETE) ; seule une mise à jour la modifie.</p>
           {/if}
         </div>
       {/if}

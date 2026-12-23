@@ -408,3 +408,67 @@ func dataSourceVPNPeers() *schema.Resource {
 		},
 	}
 }
+
+// dataSourceSharedServiceConfigs lists the persisted non-secret configuration
+// of every shared service for the tenant.
+func dataSourceSharedServiceConfigs() *schema.Resource {
+	return &schema.Resource{
+		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
+			tenant := tenantOf(d, m)
+			items := make([]any, 0, 4)
+			for _, service := range []string{"chat", "meet", "drive", "vpn"} {
+				view, err := m.client.GetSharedServiceConfig(ctx, tenant, service)
+				if err != nil {
+					return diag.FromErr(err)
+				}
+				items = append(items, map[string]any{
+					"service":            service,
+					"enabled":            view.Enabled,
+					"auto_provision":     view.AutoProvision,
+					"max_participants":   view.MaxParticipants,
+					"default_quota":      view.DefaultQuota,
+					"endpoint":           view.Endpoint,
+					"version":            int(view.Version),
+					"adapter_configured": view.AdapterConfigured,
+					"runtime_configured": view.RuntimeConfigured,
+				})
+			}
+			if err := d.Set("services", items); err != nil {
+				return diag.FromErr(err)
+			}
+			_ = d.Set("tenant", tenant)
+			id := strings.Trim(tenant, "/")
+			if id == "" {
+				id = "shared-service-configs"
+			} else {
+				id += "/shared-service-configs"
+			}
+			d.SetId(id)
+			return nil
+		},
+		Schema: map[string]*schema.Schema{
+			"tenant": {Type: schema.TypeString, Optional: true},
+			"services": {
+				Type:     schema.TypeList,
+				Computed: true,
+				Elem: &schema.Resource{
+					Schema: map[string]*schema.Schema{
+						"service":            {Type: schema.TypeString, Computed: true},
+						"enabled":            {Type: schema.TypeBool, Computed: true},
+						"auto_provision":     {Type: schema.TypeBool, Computed: true},
+						"max_participants":   {Type: schema.TypeInt, Computed: true},
+						"default_quota":      {Type: schema.TypeInt, Computed: true},
+						"endpoint":           {Type: schema.TypeString, Computed: true},
+						"version":            {Type: schema.TypeInt, Computed: true},
+						"adapter_configured": {Type: schema.TypeBool, Computed: true},
+						"runtime_configured": {Type: schema.TypeBool, Computed: true},
+					},
+				},
+			},
+		},
+	}
+}

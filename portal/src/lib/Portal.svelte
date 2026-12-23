@@ -23,13 +23,16 @@
   import IdentityManagedIdentitiesScreen from "./screens/IdentityManagedIdentitiesScreen.svelte";
   import VaultScreen from "./screens/VaultScreen.svelte";
   import PlatformServicesScreen from "./screens/PlatformServicesScreen.svelte";
+  import AzureManagementScreen from "./screens/AzureManagementScreen.svelte";
   import PlatformSettingsScreen from "./screens/PlatformSettingsScreen.svelte";
   import PlatformActivityScreen from "./screens/PlatformActivityScreen.svelte";
 
   let app = $state<any>({
     bearer: "", csrf: "", me: null, tenant: null,
     subscriptions: [], subscription: null, projects: [],
-    catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], sharedAccounts: {}, sharedPrincipalUid: "", createdMeeting: null, settings: {}, roles: [],
+    catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], sharedAccounts: {}, sharedConfigs: {}, sharedPrincipalUid: "", createdMeeting: null, selectedMeeting: null, resyncResult: null, settings: {}, roles: [],
+    azureServiceBusNamespace: "default", azureServiceBusQueues: [], azureServiceBusTopics: [], azureServiceBusSubscriptions: [], azureServiceBusMessages: [],
+    azureDNSSubscription: "default", azureDNSGroup: "default", azureDNSZone: "", azureDNSZones: [], azureDNSRecords: [],
     platformHealth: null, pkiStatus: null, vpnPeers: [], vpnPeerConfig: null,
     resourceCredentials: [], issuedCredential: null,
     servicePrincipals: [], localUsers: [], applications: [], principalGroups: [],
@@ -161,6 +164,7 @@
         } catch { app.sharedAccess = []; app.sharedPrincipalUid = ""; }
         app.sharedMeetings = await safeItems(`/api/v1/tenants/${t}/shared-services/meet/meetings`);
         app.sharedAccounts = await loadSharedAccounts(t);
+        await actions.loadSharedConfigs();
         app.platformHealth = await api.get("/api/v1/health").catch(() => null);
         app.pkiStatus = await api.get("/api/v1/pki/status").catch(() => null);
         app.vpnPeers = [];
@@ -193,6 +197,7 @@
       } catch { app.sharedAccess = []; app.sharedPrincipalUid = ""; }
       try { app.sharedMeetings = (await api.get(`/api/v1/tenants/${t}/shared-services/meet/meetings`)).items || []; } catch { app.sharedMeetings = []; }
       app.sharedAccounts = await loadSharedAccounts(t);
+      await actions.loadSharedConfigs();
       if ((app.sharedAccess || []).some((a: any) => a.serviceId === "vpn" && a.canConnect)) {
         try { app.vpnPeers = (await api.get(`/api/v1/tenants/${t}/shared-services/vpn/peers`)).items || []; } catch { app.vpnPeers = []; }
       } else {
@@ -259,6 +264,223 @@
         await actions.refreshSharedServices();
         return meeting;
       } catch (e: any) { app.error = e.message || String(e); return null; }
+      finally { app.busy = false; }
+    },
+    async loadSharedMeeting(uid: string) {
+      if (!app.tenant || !uid) return null;
+      app.error = "";
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const meeting = await api.get(`/api/v1/tenants/${t}/shared-services/meet/meetings/${encodeURIComponent(uid)}`);
+        app.selectedMeeting = meeting;
+        return meeting;
+      } catch (e: any) { app.selectedMeeting = null; app.error = e.message || String(e); return null; }
+    },
+    async revokeSharedMeeting(uid: string) {
+      if (!app.tenant || !uid) return;
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        await api.del(`/api/v1/tenants/${t}/shared-services/meet/meetings/${encodeURIComponent(uid)}`);
+        if (app.selectedMeeting?.uid === uid) app.selectedMeeting = null;
+        if (app.createdMeeting?.uid === uid) app.createdMeeting = null;
+        app.notice = `Réunion ${uid} révoquée`;
+        await actions.refreshSharedServices();
+      } catch (e: any) { app.error = e.message || String(e); }
+      finally { app.busy = false; }
+    },
+    clearSelectedMeeting() { app.selectedMeeting = null; },
+    confirmRevokeSharedMeeting(meeting: any) {
+      const label = meeting?.title ? `${meeting.title} (${meeting.uid})` : meeting?.uid;
+      actions.askConfirm("Révoquer la réunion", `Révoquer la réunion Meet ${label} ? Le lien invité et le JWT modérateur ne seront plus valides.`, async () => { await actions.revokeSharedMeeting(meeting?.uid); }, "Révoquer");
+    },
+    async loadSharedConfigs() {
+      if (!app.tenant) return;
+      const t = encodeURIComponent(app.tenant.name);
+      try {
+        const out = await api.get(`/api/v1/tenants/${t}/shared-services/config`);
+        const configs: Record<string, any> = {};
+        for (const item of out?.items || []) {
+          if (item?.service) configs[item.service] = item;
+        }
+        for (const [serviceId, value] of Object.entries(out?.services || {})) {
+          if (!configs[serviceId]) {
+            configs[serviceId] = { service: serviceId, config: value, version: out?.version || 0, ...(value as any) };
+          }
+        }
+        app.sharedConfigs = configs;
+      } catch { app.sharedConfigs = {}; }
+    },
+    async saveSharedServiceConfig(service: string, payload: Record<string, any>) {
+      if (!app.tenant || !service) return false;
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const version = app.sharedConfigs?.[service]?.version || 0;
+        const headers: Record<string, string> = version > 0 ? { "If-Match": `"${version}"` } : {};
+        const out = await api.putHeaders(`/api/v1/tenants/${t}/shared-services/${encodeURIComponent(service)}/config`, payload, headers);
+        app.sharedConfigs = { ...app.sharedConfigs, [service]: out };
+        app.notice = `Configuration ${service} enregistrée (v${out.version})`;
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    async resyncSharedService(service: string) {
+      if (!app.tenant) return null;
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const path = service === "all"
+          ? `/api/v1/tenants/${t}/shared-services/resync`
+          : `/api/v1/tenants/${t}/shared-services/${encodeURIComponent(service)}/accounts/resync`;
+        const out = await api.post(path, {});
+        app.resyncResult = out;
+        app.notice = `Resynchronisation ${service} : ${out.status || "terminée"}`;
+        await actions.refreshSharedServices();
+        return out;
+      } catch (e: any) { app.error = e.message || String(e); return null; }
+      finally { app.busy = false; }
+    },
+    async loadAzureServiceBus(service: "queues" | "topics") {
+      app.error = "";
+      try {
+        const ns = encodeURIComponent(app.azureServiceBusNamespace || "default");
+        const out = await api.get(`/api/v1/azure/servicebus/${ns}/${service}`);
+        if (service === "queues") app.azureServiceBusQueues = out?.value || [];
+        else app.azureServiceBusTopics = out?.value || [];
+      } catch (e: any) { app.error = e.message || String(e); }
+    },
+    async loadAzureServiceBusSubscriptions(topic: string) {
+      app.error = "";
+      try {
+        const ns = encodeURIComponent(app.azureServiceBusNamespace || "default");
+        const out = await api.get(`/api/v1/azure/servicebus/${ns}/topics/${encodeURIComponent(topic)}/subscriptions`);
+        app.azureServiceBusSubscriptions = out?.value || [];
+      } catch (e: any) { app.error = e.message || String(e); }
+    },
+    async createAzureServiceBusQueue(name: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const ns = encodeURIComponent(app.azureServiceBusNamespace || "default");
+        await api.put(`/api/v1/azure/servicebus/${ns}/queues/${encodeURIComponent(name)}`, { status: "Active" });
+        app.notice = `File Service Bus ${name} enregistrée`;
+        await actions.loadAzureServiceBus("queues");
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    async deleteAzureServiceBusQueue(name: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const ns = encodeURIComponent(app.azureServiceBusNamespace || "default");
+        await api.del(`/api/v1/azure/servicebus/${ns}/queues/${encodeURIComponent(name)}`);
+        app.notice = `File Service Bus ${name} supprimée`;
+        await actions.loadAzureServiceBus("queues");
+      } catch (e: any) { app.error = e.message || String(e); }
+      finally { app.busy = false; }
+    },
+    async createAzureServiceBusTopic(name: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const ns = encodeURIComponent(app.azureServiceBusNamespace || "default");
+        await api.put(`/api/v1/azure/servicebus/${ns}/topics/${encodeURIComponent(name)}`, { status: "Active" });
+        app.notice = `Topic Service Bus ${name} enregistré`;
+        await actions.loadAzureServiceBus("topics");
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    async deleteAzureServiceBusTopic(name: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const ns = encodeURIComponent(app.azureServiceBusNamespace || "default");
+        await api.del(`/api/v1/azure/servicebus/${ns}/topics/${encodeURIComponent(name)}`);
+        app.notice = `Topic Service Bus ${name} supprimé`;
+        await actions.loadAzureServiceBus("topics");
+      } catch (e: any) { app.error = e.message || String(e); }
+      finally { app.busy = false; }
+    },
+    async createAzureServiceBusSubscription(topic: string, name: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const ns = encodeURIComponent(app.azureServiceBusNamespace || "default");
+        await api.put(`/api/v1/azure/servicebus/${ns}/topics/${encodeURIComponent(topic)}/subscriptions/${encodeURIComponent(name)}`, { status: "Active" });
+        app.notice = `Subscription ${name} enregistrée`;
+        await actions.loadAzureServiceBusSubscriptions(topic);
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    async loadAzureDNSZones() {
+      app.error = "";
+      try {
+        const sub = encodeURIComponent(app.azureDNSSubscription || "default");
+        const grp = encodeURIComponent(app.azureDNSGroup || "default");
+        const out = await api.get(`/api/v1/azure/dns/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones?api-version=2023-07-01`);
+        app.azureDNSZones = out?.value || [];
+      } catch (e: any) { app.error = e.message || String(e); }
+    },
+    async createAzureDNSZone(name: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const sub = encodeURIComponent(app.azureDNSSubscription || "default");
+        const grp = encodeURIComponent(app.azureDNSGroup || "default");
+        await api.put(`/api/v1/azure/dns/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(name)}?api-version=2023-07-01`, { location: "global" });
+        app.azureDNSZone = name;
+        app.notice = `Zone DNS Azure ${name} enregistrée`;
+        await actions.loadAzureDNSZones();
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    async deleteAzureDNSZone(name: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const sub = encodeURIComponent(app.azureDNSSubscription || "default");
+        const grp = encodeURIComponent(app.azureDNSGroup || "default");
+        await api.del(`/api/v1/azure/dns/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(name)}?api-version=2023-07-01`);
+        app.notice = `Zone DNS Azure ${name} supprimée`;
+        await actions.loadAzureDNSZones();
+      } catch (e: any) { app.error = e.message || String(e); }
+      finally { app.busy = false; }
+    },
+    async loadAzureDNSRecords(zone = app.azureDNSZone) {
+      if (!zone) return;
+      app.error = "";
+      try {
+        const sub = encodeURIComponent(app.azureDNSSubscription || "default");
+        const grp = encodeURIComponent(app.azureDNSGroup || "default");
+        const out = await api.get(`/api/v1/azure/dns/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(zone)}/recordsets?api-version=2023-07-01`);
+        app.azureDNSRecords = out?.value || [];
+        app.azureDNSZone = zone;
+      } catch (e: any) { app.error = e.message || String(e); }
+    },
+    async putAzureDNSRecord(zone: string, name: string, type: string, ttl: number, value: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const sub = encodeURIComponent(app.azureDNSSubscription || "default");
+        const grp = encodeURIComponent(app.azureDNSGroup || "default");
+        const props: Record<string, any> = { TTL: ttl };
+        if (type.toUpperCase() === "A") props.ARecords = [{ ipv4Address: value }];
+        else if (type.toUpperCase() === "AAAA") props.AAAARecords = [{ ipv6Address: value }];
+        else if (type.toUpperCase() === "CNAME") props.CNAMERecord = { cname: value };
+        else if (type.toUpperCase() === "TXT") props.TXTRecords = [{ value: [value] }];
+        await api.put(`/api/v1/azure/dns/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(zone)}/${encodeURIComponent(type.toUpperCase())}/${encodeURIComponent(name)}?api-version=2023-07-01`, { properties: props });
+        app.notice = `Enregistrement ${name} (${type}) enregistré`;
+        await actions.loadAzureDNSRecords(zone);
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    async deleteAzureDNSRecord(zone: string, name: string, type: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const sub = encodeURIComponent(app.azureDNSSubscription || "default");
+        const grp = encodeURIComponent(app.azureDNSGroup || "default");
+        await api.del(`/api/v1/azure/dns/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(zone)}/${encodeURIComponent(type.toUpperCase())}/${encodeURIComponent(name)}?api-version=2023-07-01`);
+        app.notice = `Enregistrement ${name} supprimé`;
+        await actions.loadAzureDNSRecords(zone);
+      } catch (e: any) { app.error = e.message || String(e); }
       finally { app.busy = false; }
     },
     async refreshCollections() {
@@ -1068,6 +1290,8 @@
         <VaultScreen {ctrl} />
       {:else if app.route.name === "platformServices"}
         <PlatformServicesScreen {ctrl} />
+      {:else if app.route.name === "platformAzure"}
+        <AzureManagementScreen {ctrl} />
       {:else if app.route.name === "platformSettings"}
         <PlatformSettingsScreen {ctrl} />
       {:else if app.route.name === "platformActivity"}

@@ -84,3 +84,42 @@ test("Portal surfaces expose VPN self-service, DB credentials, health and PKI", 
     assert.ok(detail.includes(marker), `ResourceDetailScreen missing ${marker}`);
   }
 });
+
+test("Portal exposes Meet detail/revoke, shared-service config/resync and Azure management", () => {
+  const portal = readFileSync(new URL("./Portal.svelte", import.meta.url), "utf8");
+  const services = readFileSync(new URL("./screens/PlatformServicesScreen.svelte", import.meta.url), "utf8");
+  const azure = readFileSync(new URL("./screens/AzureManagementScreen.svelte", import.meta.url), "utf8");
+  const routes = readFileSync(new URL("./portalRoutes.ts", import.meta.url), "utf8");
+  for (const marker of [
+    "/shared-services/meet/meetings/${encodeURIComponent(uid)}",
+    "/shared-services/config",
+    "/shared-services/${encodeURIComponent(service)}/config",
+    "/shared-services/${encodeURIComponent(service)}/accounts/resync",
+    "/shared-services/resync",
+    "/api/v1/azure/servicebus/",
+    "/api/v1/azure/dns/subscriptions/",
+  ]) {
+    assert.ok(portal.includes(marker), `Portal.svelte missing ${marker}`);
+  }
+  for (const marker of [
+    "Détails",
+    "Révoquer",
+    "Configuration persistée",
+    "Resynchroniser les comptes",
+    "Resynchroniser tous",
+    "Les champs de configuration sensibles",
+  ]) {
+    assert.ok(services.includes(marker), `PlatformServicesScreen missing ${marker}`);
+  }
+  for (const marker of [
+    "Service Bus",
+    "DNS",
+    "Files et topics",
+    "Zones et enregistrements",
+    "AMQP 1.0/CBS wire",
+    "backend injecté",
+  ]) {
+    assert.ok(azure.includes(marker), `AzureManagementScreen missing ${marker}`);
+  }
+  assert.ok(routes.includes('"platformAzure"') && routes.includes('"/platform/azure"'), "portalRoutes missing Azure route");
+});

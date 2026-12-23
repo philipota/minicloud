@@ -28,6 +28,7 @@ func Provider() *schema.Provider {
 			"minicloud_shared_service_access":   dataSourceSharedServiceAccess(),
 			"minicloud_database_credentials":    dataSourceDatabaseCredentials(),
 			"minicloud_vpn_peers":               dataSourceVPNPeers(),
+			"minicloud_shared_service_configs":  dataSourceSharedServiceConfigs(),
 		},
 		ResourcesMap: map[string]*schema.Resource{
 			"minicloud_project":                       resourceProject(),
@@ -62,6 +63,14 @@ func Provider() *schema.Provider {
 			"minicloud_resource_restore":              resourceResourceRestore(),
 			"minicloud_database_credential":           resourceDatabaseCredential(),
 			"minicloud_vpn_peer":                      resourceVPNPeer(),
+			"minicloud_shared_service":                resourceSharedService(),
+			"minicloud_shared_service_resync":         resourceSharedServiceResync(),
+			"minicloud_meet_meeting":                  resourceMeetMeeting(),
+			"minicloud_azure_servicebus_queue":        resourceAzureServiceBusQueue(),
+			"minicloud_azure_servicebus_topic":        resourceAzureServiceBusTopic(),
+			"minicloud_azure_servicebus_subscription": resourceAzureServiceBusSubscription(),
+			"minicloud_azure_dns_zone":                resourceAzureDNSZone(),
+			"minicloud_azure_dns_record_set":          resourceAzureDNSRecordSet(),
 		},
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -62,18 +64,38 @@ func (c *Client) ListSharedMeetings(ctx context.Context, tenant string) ([]Share
 	return out.Items, err
 }
 
+// SharedMeetingCreateOptions carries the supported create-meeting fields.
+type SharedMeetingCreateOptions struct {
+	Title            string
+	Lobby            bool
+	Password         string
+	ExpiresInMinutes int
+	MaxParticipants  int
+}
+
 // CreateSharedMeeting creates a meeting for the authenticated active user. An
 // empty password disables password protection; expiresInMinutes defaults to
 // the server value when zero.
 func (c *Client) CreateSharedMeeting(ctx context.Context, tenant, title string, lobby bool, password string, expiresInMinutes int) (SharedMeeting, error) {
+	return c.CreateSharedMeetingWithOptions(ctx, tenant, SharedMeetingCreateOptions{
+		Title: title, Lobby: lobby, Password: password, ExpiresInMinutes: expiresInMinutes,
+	})
+}
+
+// CreateSharedMeetingWithOptions creates a meeting with the full request
+// options supported by the MiniCloud Meet API.
+func (c *Client) CreateSharedMeetingWithOptions(ctx context.Context, tenant string, opts SharedMeetingCreateOptions) (SharedMeeting, error) {
 	var out SharedMeeting
 	body := map[string]any{
-		"title":            title,
-		"lobby":            lobby,
-		"expiresInMinutes": expiresInMinutes,
+		"title":            opts.Title,
+		"lobby":            opts.Lobby,
+		"expiresInMinutes": opts.ExpiresInMinutes,
 	}
-	if password != "" {
-		body["password"] = password
+	if opts.Password != "" {
+		body["password"] = opts.Password
+	}
+	if opts.MaxParticipants > 0 {
+		body["maxParticipants"] = opts.MaxParticipants
 	}
 	_, _, err := c.do(ctx, http.MethodPost, sharedMeetMeetingsPath(tenant), body, nil, &out)
 	return out, err
@@ -130,5 +152,108 @@ type HealthReport struct {
 func (c *Client) GetHealth(ctx context.Context) (HealthReport, error) {
 	var out HealthReport
 	_, _, err := c.do(ctx, http.MethodGet, "/api/v1/health", nil, nil, &out)
+	return out, err
+}
+
+// GetSharedMeeting reads one meeting detail by UID.
+func (c *Client) GetSharedMeeting(ctx context.Context, tenant, uid string) (SharedMeeting, error) {
+	var out SharedMeeting
+	path := sharedMeetMeetingsPath(tenant) + "/" + url.PathEscape(uid)
+	_, _, err := c.do(ctx, http.MethodGet, path, nil, nil, &out)
+	return out, err
+}
+
+// DeleteSharedMeeting revokes one meeting by UID.
+func (c *Client) DeleteSharedMeeting(ctx context.Context, tenant, uid string) error {
+	path := sharedMeetMeetingsPath(tenant) + "/" + url.PathEscape(uid)
+	_, _, err := c.do(ctx, http.MethodDelete, path, nil, nil, nil)
+	return err
+}
+
+// SharedServiceConfig is the persisted configuration view of one shared
+// service. Config contains the non-secret service settings accepted by the
+// server; Version is used for optimistic concurrency.
+type SharedServiceConfig struct {
+	Service           string         `json:"service"`
+	Version           int64          `json:"version"`
+	Enabled           bool           `json:"enabled"`
+	AutoProvision     bool           `json:"autoProvision"`
+	Lobby             *bool          `json:"lobby,omitempty"`
+	MaxParticipants   int            `json:"maxParticipants,omitempty"`
+	DefaultQuota      int            `json:"defaultQuota,omitempty"`
+	Endpoint          string         `json:"endpoint,omitempty"`
+	Config            map[string]any `json:"config,omitempty"`
+	AdapterConfigured bool           `json:"adapterConfigured"`
+	RuntimeConfigured bool           `json:"runtimeConfigured"`
+}
+
+func sharedServiceConfigPath(tenant, service string) string {
+	base := "/api/v1/tenants/" + url.PathEscape(tenant) + "/shared-services"
+	if strings.TrimSpace(service) == "" {
+		return base + "/config"
+	}
+	return base + "/" + url.PathEscape(service) + "/config"
+}
+
+// GetSharedServiceConfig reads one shared service configuration.
+func (c *Client) GetSharedServiceConfig(ctx context.Context, tenant, service string) (SharedServiceConfig, error) {
+	var out SharedServiceConfig
+	_, _, err := c.do(ctx, http.MethodGet, sharedServiceConfigPath(tenant, service), nil, nil, &out)
+	if err == nil && out.Config != nil {
+		applySharedConfigFields(&out)
+	}
+	return out, err
+}
+
+// PutSharedServiceConfig merges non-secret configuration fields for one shared
+// service. version is sent as If-Match when positive.
+func (c *Client) PutSharedServiceConfig(ctx context.Context, tenant, service string, config map[string]any, version int64) (SharedServiceConfig, error) {
+	var out SharedServiceConfig
+	headers := map[string]string{}
+	if version > 0 {
+		headers["If-Match"] = `"` + strconv.FormatInt(version, 10) + `"`
+	}
+	_, _, err := c.do(ctx, http.MethodPut, sharedServiceConfigPath(tenant, service), config, headers, &out)
+	if err == nil && out.Config != nil {
+		applySharedConfigFields(&out)
+	}
+	return out, err
+}
+
+func applySharedConfigFields(out *SharedServiceConfig) {
+	if boolValue, ok := out.Config["enabled"].(bool); ok {
+		out.Enabled = boolValue
+	}
+	if boolValue, ok := out.Config["autoProvision"].(bool); ok {
+		out.AutoProvision = boolValue
+	}
+	if boolValue, ok := out.Config["lobby"].(bool); ok {
+		out.Lobby = &boolValue
+	}
+	if number, ok := out.Config["maxParticipants"].(float64); ok {
+		out.MaxParticipants = int(number)
+	}
+	if number, ok := out.Config["defaultQuota"].(float64); ok {
+		out.DefaultQuota = int(number)
+	}
+	if endpoint, ok := out.Config["endpoint"].(string); ok {
+		out.Endpoint = endpoint
+	}
+}
+
+// ResyncSharedService triggers account reconciliation for one service.
+func (c *Client) ResyncSharedService(ctx context.Context, tenant, service string) (map[string]any, error) {
+	var out map[string]any
+	path := "/api/v1/tenants/" + url.PathEscape(tenant) + "/shared-services/" + url.PathEscape(service) + "/accounts/resync"
+	_, _, err := c.do(ctx, http.MethodPost, path, map[string]any{}, nil, &out)
+	return out, err
+}
+
+// ResyncAllSharedServices triggers account reconciliation for every shared
+// service.
+func (c *Client) ResyncAllSharedServices(ctx context.Context, tenant string) (map[string]any, error) {
+	var out map[string]any
+	path := "/api/v1/tenants/" + url.PathEscape(tenant) + "/shared-services/resync"
+	_, _, err := c.do(ctx, http.MethodPost, path, map[string]any{}, nil, &out)
 	return out, err
 }
