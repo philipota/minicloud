@@ -367,6 +367,7 @@ func TestAzureDNSHandlerZonesRecordsPaginationRBACAndErrors(t *testing.T) {
 
 func TestAzureDNSHandlerBackendNotConfigured(t *testing.T) {
 	e := newEnv(t)
+	e.srv.SetAzureDNSBackend(nil)
 	ts := httptest.NewServer(e.srv.AzureDNSHandler())
 	t.Cleanup(ts.Close)
 	st, raw, hdr := serverAzureDNSRequest(t, http.MethodGet, ts.URL+"/api/v1/azure/dns/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/dnsZones?api-version=2023-07-01", e.ownerToken, nil, nil)

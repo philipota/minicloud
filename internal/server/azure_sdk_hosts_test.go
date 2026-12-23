@@ -3,9 +3,11 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/xml"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -236,5 +238,155 @@ func TestAzureSDKRoutingHelpersAndOpenAPIRoutes(t *testing.T) {
 	st, _, _ := e.do("GET", "/api/v1/blob/media", "", nil, nil)
 	if st != http.StatusUnauthorized {
 		t.Fatalf("blob alias unauth=%d", st)
+	}
+}
+
+func TestAzureSDKHostRoutingKeyVaultResponseURLsPreserveSDKBase(t *testing.T) {
+	e := newEnv(t)
+	const secretValue = "host-url-fidelity-secret"
+
+	st, raw, _ := azureSDKHostRequest(t, http.MethodPut,
+		e.ts.URL+"/secrets/url-secret?api-version=7.4",
+		"orders.vault.minicloud.local", e.ownerToken,
+		[]byte(`{"value":"`+secretValue+`"}`),
+		map[string]string{"X-Forwarded-Proto": "https"})
+	if st != http.StatusOK {
+		t.Fatalf("host PUT=%d body=%s", st, raw)
+	}
+	bundle := keyVaultDecode[keyvault.SecretBundle](t, raw)
+	const sdkBase = "https://orders.vault.minicloud.local"
+	if !strings.HasPrefix(bundle.ID, sdkBase+"/secrets/url-secret/") || strings.Contains(bundle.ID, "/api/v1/keyvault") {
+		t.Fatalf("host bundle id lost SDK base: %s", raw)
+	}
+
+	// A second version through another supported host layout must keep its own
+	// original hostname in the response id.
+	st, raw, _ = azureSDKHostRequest(t, http.MethodPut,
+		e.ts.URL+"/secrets/url-secret?api-version=7.4",
+		"vault.orders.home.lab", e.ownerToken,
+		[]byte(`{"value":"second-value"}`), nil)
+	if st != http.StatusOK {
+		t.Fatalf("alias host PUT=%d body=%s", st, raw)
+	}
+	aliasBundle := keyVaultDecode[keyvault.SecretBundle](t, raw)
+	if !strings.HasPrefix(aliasBundle.ID, "http://vault.orders.home.lab/secrets/url-secret/") || strings.Contains(aliasBundle.ID, "/api/v1/keyvault") {
+		t.Fatalf("alias host bundle id lost SDK base: %s", raw)
+	}
+
+	// Paginated nextLink keeps the SDK hostname and stays usable through the
+	// same host-based route.
+	st, raw, _ = azureSDKHostRequest(t, http.MethodGet,
+		e.ts.URL+"/secrets/url-secret/versions?api-version=7.4&maxresults=1",
+		"orders.vault.azure.net", e.ownerToken, nil, nil)
+	if st != http.StatusOK {
+		t.Fatalf("host versions page1=%d body=%s", st, raw)
+	}
+	page1 := keyVaultDecode[keyvault.SecretListResult](t, raw)
+	if page1.NextLink == "" || !strings.HasPrefix(page1.NextLink, "http://orders.vault.azure.net/secrets/url-secret/versions?") || strings.Contains(page1.NextLink, "/api/v1/keyvault") {
+		t.Fatalf("host nextLink lost SDK base: %s", raw)
+	}
+	if len(page1.Value) != 1 || !strings.HasPrefix(page1.Value[0].ID, "http://orders.vault.azure.net/secrets/url-secret/") {
+		t.Fatalf("host list item id lost SDK base: %s", raw)
+	}
+	nextURL, err := url.Parse(page1.NextLink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, raw, _ = azureSDKHostRequest(t, http.MethodGet,
+		e.ts.URL+nextURL.RequestURI(),
+		"orders.vault.azure.net", e.ownerToken, nil, nil)
+	if st != http.StatusOK {
+		t.Fatalf("host versions page2=%d body=%s", st, raw)
+	}
+	page2 := keyVaultDecode[keyvault.SecretListResult](t, raw)
+	if len(page2.Value) != 1 || page2.NextLink != "" || !strings.HasPrefix(page2.Value[0].ID, "http://orders.vault.azure.net/secrets/url-secret/") {
+		t.Fatalf("host versions page2 lost SDK base: %s", raw)
+	}
+
+	// Keys and certificates generated after host requests must also use the
+	// SDK base in kid/id fields.
+	st, raw, _ = azureSDKHostRequest(t, http.MethodPut,
+		e.ts.URL+"/keys/host-key?api-version=7.4",
+		"orders.vault.minicloud.local", e.ownerToken,
+		[]byte(`{"kty":"oct","key_size":256,"key_ops":["encrypt","decrypt"]}`),
+		map[string]string{"X-Forwarded-Proto": "https"})
+	if st != http.StatusOK {
+		t.Fatalf("host key PUT=%d body=%s", st, raw)
+	}
+	keyBundle := keyVaultDecode[keyvault.KeyBundle](t, raw)
+	if !strings.HasPrefix(keyBundle.Key.Kid, sdkBase+"/keys/host-key/") || strings.Contains(keyBundle.Key.Kid, "/api/v1/keyvault") {
+		t.Fatalf("host key kid lost SDK base: %s", raw)
+	}
+
+	// The historical /api/v1 route still returns gateway-path URLs.
+	st, raw, _ = azureSDKHostRequest(t, http.MethodGet,
+		e.ts.URL+"/api/v1/keyvault/orders/secrets/url-secret?api-version=7.4",
+		"", e.ownerToken, nil, nil)
+	if st != http.StatusOK {
+		t.Fatalf("path GET=%d body=%s", st, raw)
+	}
+	pathBundle := keyVaultDecode[keyvault.SecretBundle](t, raw)
+	if pathBundle.Value != "second-value" || !strings.HasPrefix(pathBundle.ID, e.ts.URL+"/api/v1/keyvault/orders/secrets/url-secret/") {
+		t.Fatalf("path bundle id regressed: %s", raw)
+	}
+}
+
+func TestAzureSDKHostRoutingBlobEndpointMatchesSDKHostAndAccount(t *testing.T) {
+	e := newEnv(t)
+	e.srv.SetAzureBlobBackend(newServerFakeBlobBackend())
+
+	st, raw, _ := azureSDKHostRequest(t, http.MethodPut,
+		e.ts.URL+"/media?restype=container",
+		"acct.blob.minicloud.local", e.ownerToken, nil, nil)
+	if st != http.StatusCreated {
+		t.Fatalf("host create container=%d body=%s", st, raw)
+	}
+
+	// Host-based container list must advertise the original SDK host and scheme.
+	st, raw, _ = azureSDKHostRequest(t, http.MethodGet,
+		e.ts.URL+"/?comp=list",
+		"acct.blob.minicloud.local", e.readerToken, nil,
+		map[string]string{"X-Forwarded-Proto": "https"})
+	if st != http.StatusOK {
+		t.Fatalf("host list containers=%d body=%s", st, raw)
+	}
+	var page struct {
+		ServiceEndpoint string `xml:"ServiceEndpoint,attr"`
+	}
+	if err := xml.Unmarshal(raw, &page); err != nil {
+		t.Fatalf("decode container list: %v body=%s", err, raw)
+	}
+	if page.ServiceEndpoint != "https://acct.blob.minicloud.local/" {
+		t.Fatalf("host ServiceEndpoint=%q body=%s", page.ServiceEndpoint, raw)
+	}
+
+	// Path-style SDK route keeps its account/base path in the XML endpoint.
+	st, raw, _ = azureSDKHostRequest(t, http.MethodGet,
+		e.ts.URL+"/storage/blob/pathacct/media?restype=container&comp=list",
+		"cloud.example", e.readerToken, nil, nil)
+	if st != http.StatusOK {
+		t.Fatalf("path-style list blobs=%d body=%s", st, raw)
+	}
+	page.ServiceEndpoint = ""
+	if err := xml.Unmarshal(raw, &page); err != nil {
+		t.Fatalf("decode blob list: %v body=%s", err, raw)
+	}
+	if page.ServiceEndpoint != "http://cloud.example/storage/blob/pathacct/" {
+		t.Fatalf("path-style ServiceEndpoint=%q body=%s", page.ServiceEndpoint, raw)
+	}
+
+	// Existing /api/v1 route remains reachable with its original gateway base.
+	st, raw, _ = azureSDKHostRequest(t, http.MethodGet,
+		e.ts.URL+"/api/v1/azure/blob/media?restype=container&comp=list",
+		"", e.readerToken, nil, nil)
+	if st != http.StatusOK {
+		t.Fatalf("api list blobs=%d body=%s", st, raw)
+	}
+	page.ServiceEndpoint = ""
+	if err := xml.Unmarshal(raw, &page); err != nil {
+		t.Fatalf("decode api blob list: %v body=%s", err, raw)
+	}
+	if page.ServiceEndpoint != e.ts.URL+"/" {
+		t.Fatalf("api ServiceEndpoint=%q body=%s", page.ServiceEndpoint, raw)
 	}
 }

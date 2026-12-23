@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"net/url"
@@ -12,9 +13,53 @@ import (
 // at the existing MiniCloud gateway routes; the original /api/v1 routes are
 // left untouched by azureSDKRewriteRequest.
 type azureSDKHostRoute struct {
-	kind string // "vault", "blob", "arm"
-	name string // vault name or storage account when present
-	path string
+	kind     string // "vault", "blob", "arm"
+	name     string // vault name or storage account when present
+	path     string
+	basePath string // original path-style SDK base prefix (e.g. /keyvault/orders)
+}
+
+// azureSDKRouteInfo captures enough of the original SDK request to keep
+// response URLs (id, nextLink, XML ServiceEndpoint, ...) on the same host/base
+// the client used before the gateway path rewrite.
+type azureSDKRouteInfo struct {
+	kind      string
+	name      string
+	host      string // matched SDK hostname (with optional port) for host-based routes
+	hostBased bool
+	basePath  string // original path-style SDK base prefix for path-based routes
+}
+
+type azureSDKRouteKey struct{}
+
+func azureSDKRequestRoute(r *http.Request) (azureSDKRouteInfo, bool) {
+	if r == nil {
+		return azureSDKRouteInfo{}, false
+	}
+	info, ok := r.Context().Value(azureSDKRouteKey{}).(azureSDKRouteInfo)
+	return info, ok && info.kind != ""
+}
+
+func requestScheme(r *http.Request) string {
+	scheme := "http"
+	if r != nil && r.TLS != nil {
+		scheme = "https"
+	}
+	if r != nil {
+		if proto := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0]); proto == "http" || proto == "https" {
+			scheme = proto
+		}
+	}
+	return scheme
+}
+
+func requestAuthority(r *http.Request) string {
+	if r != nil {
+		if host := strings.TrimSpace(r.Host); host != "" {
+			return host
+		}
+	}
+	return "localhost"
 }
 
 // azureSDKRouting rewrites SDK-compatible hostnames and prefixes before the
@@ -48,7 +93,8 @@ func azureSDKRewriteRequest(r *http.Request) (*http.Request, bool) {
 	}
 
 	if route, ok := azureSDKRouteFromPath(path); ok {
-		return cloneAzureSDKRequest(r, route.path), true
+		info := azureSDKRouteInfo{kind: route.kind, name: route.name, basePath: route.basePath}
+		return cloneAzureSDKRequestWithRoute(r, route.path, info), true
 	}
 
 	for _, host := range azureSDKRequestHosts(r) {
@@ -58,15 +104,17 @@ func azureSDKRewriteRequest(r *http.Request) (*http.Request, bool) {
 			if rest != "" {
 				rewritten += "/" + rest
 			}
-			return cloneAzureSDKRequest(r, rewritten), true
+			info := azureSDKRouteInfo{kind: "vault", name: vault, host: host, hostBased: true}
+			return cloneAzureSDKRequestWithRoute(r, rewritten, info), true
 		}
-		if _, ok := azureSDKBlobAccountFromHost(host); ok {
+		if account, ok := azureSDKBlobAccountFromHost(host); ok {
 			rest := strings.TrimPrefix(path, "/")
 			rewritten := "/api/v1/azure/blob/"
 			if rest != "" {
 				rewritten += rest
 			}
-			return cloneAzureSDKRequest(r, rewritten), true
+			info := azureSDKRouteInfo{kind: "blob", name: account, host: host, hostBased: true}
+			return cloneAzureSDKRequestWithRoute(r, rewritten, info), true
 		}
 		if azureSDKHostIsManagement(host) {
 			rest := strings.TrimPrefix(path, "/")
@@ -74,7 +122,8 @@ func azureSDKRewriteRequest(r *http.Request) (*http.Request, bool) {
 			if rest != "" {
 				rewritten += "/" + rest
 			}
-			return cloneAzureSDKRequest(r, rewritten), true
+			info := azureSDKRouteInfo{kind: "arm", host: host, hostBased: true}
+			return cloneAzureSDKRequestWithRoute(r, rewritten, info), true
 		}
 	}
 	return r, false
@@ -90,6 +139,12 @@ func cloneAzureSDKRequest(r *http.Request, newPath string) *http.Request {
 	u.RawPath = ""
 	cloned.URL = &u
 	return cloned
+}
+
+func cloneAzureSDKRequestWithRoute(r *http.Request, newPath string, info azureSDKRouteInfo) *http.Request {
+	cloned := cloneAzureSDKRequest(r, newPath)
+	ctx := context.WithValue(cloned.Context(), azureSDKRouteKey{}, info)
+	return cloned.WithContext(ctx)
 }
 
 func azureSDKRequestHosts(r *http.Request) []string {
@@ -205,11 +260,13 @@ func azureSDKRouteFromPath(path string) (azureSDKHostRoute, bool) {
 			if !ok || !validAzureSDKResourceName(vault) {
 				return azureSDKHostRoute{}, false
 			}
-			target := "/api/v1/keyvault/" + url.PathEscape(strings.ToLower(vault))
+			name := strings.ToLower(vault)
+			target := "/api/v1/keyvault/" + url.PathEscape(name)
 			if tail != "" {
 				target += "/" + tail
 			}
-			return azureSDKHostRoute{kind: "vault", name: strings.ToLower(vault), path: target}, true
+			basePath := strings.TrimSuffix(prefix, "/") + "/" + name
+			return azureSDKHostRoute{kind: "vault", name: name, path: target, basePath: basePath}, true
 		}
 	}
 	for _, prefix := range []string{"/azure/storage/", "/azure/blob/", "/storage/blob/", "/storage/", "/blob/"} {
@@ -219,11 +276,13 @@ func azureSDKRouteFromPath(path string) (azureSDKHostRoute, bool) {
 			if !ok || !validAzureSDKResourceName(account) {
 				return azureSDKHostRoute{}, false
 			}
+			name := strings.ToLower(account)
 			target := "/api/v1/azure/blob/"
 			if tail != "" {
 				target += tail
 			}
-			return azureSDKHostRoute{kind: "blob", name: strings.ToLower(account), path: target}, true
+			basePath := strings.TrimSuffix(prefix, "/") + "/" + name
+			return azureSDKHostRoute{kind: "blob", name: name, path: target, basePath: basePath}, true
 		}
 	}
 	for _, prefix := range []string{"/azure/arm/", "/arm/"} {

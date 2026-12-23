@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -53,7 +54,7 @@ func (s *Server) keyVaultService(tenantUID, vault, baseURL string) *persistentKe
 		state.keyLoaded = true
 		state.masterKey, state.keyErr = loadKeyVaultPersistenceKey(s.cfg.StateDir)
 	}
-	svc := newPersistentKeyVaultService(tenantUID, vault, baseURL, s.cfg.StateDir, state.masterKey, state.keyErr)
+	svc := newPersistentKeyVaultService(tenantUID, vault, baseURL, s.cfg.PublicURL, s.cfg.StateDir, state.masterKey, state.keyErr)
 	state.services[key] = svc
 	return svc
 }
@@ -89,15 +90,17 @@ func loadKeyVaultPersistenceKey(stateDir string) ([]byte, error) {
 type persistentKeyVaultService struct {
 	*keyvault.Service
 	mu           sync.Mutex
+	vault        string
+	publicURL    string
 	vaultURL     string
 	snapshotPath string
 	masterKey    []byte
 	initErr      error
 }
 
-func newPersistentKeyVaultService(tenantUID, vault, baseURL, stateDir string, masterKey []byte, keyErr error) *persistentKeyVaultService {
+func newPersistentKeyVaultService(tenantUID, vault, baseURL, publicURL, stateDir string, masterKey []byte, keyErr error) *persistentKeyVaultService {
 	vaultURL := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	svc := &persistentKeyVaultService{vaultURL: vaultURL, masterKey: masterKey}
+	svc := &persistentKeyVaultService{vault: vault, publicURL: publicURL, vaultURL: vaultURL, masterKey: masterKey}
 	if keyErr != nil {
 		svc.initErr = keyErr
 		return svc
@@ -200,26 +203,123 @@ func (p *persistentKeyVaultService) ServeHTTP(w http.ResponseWriter, r *http.Req
 			return
 		}
 	}
+	if status >= http.StatusOK && status < http.StatusMultipleChoices {
+		desiredBase := keyVaultResponseBaseURL(p.publicURL, r, p.vault)
+		if payload := rewriteKeyVaultResponseBaseURLs(buffered.body.Bytes(), p.vaultURL, desiredBase); !bytes.Equal(payload, buffered.body.Bytes()) {
+			buffered.body.Reset()
+			_, _ = buffered.body.Write(payload)
+		}
+	}
 	buffered.flush(w)
 }
 
-func keyVaultBaseURL(s *Server, r *http.Request, vault string) string {
-	base := strings.TrimRight(strings.TrimSpace(s.cfg.PublicURL), "/")
-	if base == "" {
-		scheme := "http"
-		if r.TLS != nil {
-			scheme = "https"
-		}
-		if proto := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0]); proto == "http" || proto == "https" {
-			scheme = proto
-		}
-		host := strings.TrimSpace(r.Host)
+// keyVaultSDKBaseURL returns the original SDK base URL when the request was
+// rewritten from a hostname or path-prefix SDK route. The gateway path
+// (/api/v1/keyvault/...) is internal and must not leak into response URLs.
+func keyVaultSDKBaseURL(r *http.Request) (string, bool) {
+	route, ok := azureSDKRequestRoute(r)
+	if !ok || route.kind != "vault" {
+		return "", false
+	}
+	scheme := requestScheme(r)
+	if route.hostBased {
+		host := strings.TrimSpace(route.host)
 		if host == "" {
-			host = "localhost"
+			host = requestAuthority(r)
 		}
-		base = scheme + "://" + host
+		return scheme + "://" + host, true
+	}
+	base := scheme + "://" + requestAuthority(r)
+	if route.basePath != "" {
+		base += "/" + strings.Trim(route.basePath, "/")
+	}
+	return base, true
+}
+
+func keyVaultResponseBaseURL(publicURL string, r *http.Request, vault string) string {
+	if base, ok := keyVaultSDKBaseURL(r); ok {
+		return base
+	}
+	base := strings.TrimRight(strings.TrimSpace(publicURL), "/")
+	if base == "" {
+		base = requestScheme(r) + "://" + requestAuthority(r)
 	}
 	return base + "/api/v1/keyvault/" + url.PathEscape(vault)
+}
+
+func keyVaultBaseURL(s *Server, r *http.Request, vault string) string {
+	return keyVaultResponseBaseURL(s.cfg.PublicURL, r, vault)
+}
+
+func keyVaultResponseURLField(name string) bool {
+	switch name {
+	case "id", "kid", "sid", "recoveryId", "nextLink":
+		return true
+	default:
+		return false
+	}
+}
+
+func rewriteKeyVaultURLValue(v any, oldBase, newBase string) bool {
+	switch value := v.(type) {
+	case map[string]any:
+		changed := false
+		for key, item := range value {
+			// Tags are user-controlled strings and must never be rewritten.
+			if key == "tags" {
+				continue
+			}
+			if text, ok := item.(string); ok {
+				if !keyVaultResponseURLField(key) || !strings.HasPrefix(text, oldBase) {
+					continue
+				}
+				if len(text) != len(oldBase) && text[len(oldBase)] != '/' && text[len(oldBase)] != '?' {
+					continue
+				}
+				value[key] = newBase + text[len(oldBase):]
+				changed = true
+				continue
+			}
+			if rewriteKeyVaultURLValue(item, oldBase, newBase) {
+				changed = true
+			}
+		}
+		return changed
+	case []any:
+		changed := false
+		for _, item := range value {
+			if rewriteKeyVaultURLValue(item, oldBase, newBase) {
+				changed = true
+			}
+		}
+		return changed
+	default:
+		return false
+	}
+}
+
+// rewriteKeyVaultResponseBaseURLs rewrites only URL-bearing JSON fields so
+// secret values, key material and user tags are never modified.
+func rewriteKeyVaultResponseBaseURLs(body []byte, oldBase, newBase string) []byte {
+	oldBase = strings.TrimRight(strings.TrimSpace(oldBase), "/")
+	newBase = strings.TrimRight(strings.TrimSpace(newBase), "/")
+	if oldBase == "" || newBase == "" || oldBase == newBase || len(bytes.TrimSpace(body)) == 0 {
+		return body
+	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	var root any
+	if err := decoder.Decode(&root); err != nil {
+		return body
+	}
+	if !rewriteKeyVaultURLValue(root, oldBase, newBase) {
+		return body
+	}
+	encoded, err := json.Marshal(root)
+	if err != nil {
+		return body
+	}
+	return append(encoded, '\n')
 }
 
 type keyVaultRequestInfo struct {

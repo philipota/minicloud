@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/xml"
 	"errors"
 	"net/http"
@@ -57,6 +58,14 @@ func (s *Server) AzureBlobHandler() http.Handler {
 	return s.auth(s.handleAzureBlob)
 }
 
+func configuredAzureBlobAccount() string {
+	return firstNonEmpty(
+		strings.TrimSpace(os.Getenv("MINICLOUD_BLOB_ACCOUNT")),
+		strings.TrimSpace(os.Getenv("MINICLOUD_MINIO_ACCOUNT")),
+		"minicloud",
+	)
+}
+
 func (s *Server) azureBlobHandler() (*azurecompat.BlobHandler, error) {
 	state := s.azureBlobState()
 	state.mu.Lock()
@@ -72,14 +81,9 @@ func (s *Server) azureBlobHandler() (*azurecompat.BlobHandler, error) {
 		}
 		backend = built
 	}
-	account := firstNonEmpty(
-		strings.TrimSpace(os.Getenv("MINICLOUD_BLOB_ACCOUNT")),
-		strings.TrimSpace(os.Getenv("MINICLOUD_MINIO_ACCOUNT")),
-		"minicloud",
-	)
 	handler, err := azurecompat.NewBlobHandler(azurecompat.BlobHandlerConfig{
 		Backend:     backend,
-		AccountName: account,
+		AccountName: configuredAzureBlobAccount(),
 		Authorize: func(r *http.Request) error {
 			if _, ok := s.principal(r); !ok {
 				return errors.New("azure blob: request is not authenticated")
@@ -112,6 +116,50 @@ func (w *azureBlobStatusWriter) Write(data []byte) (int, error) {
 		w.status = http.StatusOK
 	}
 	return w.ResponseWriter.Write(data)
+}
+
+// azureBlobEndpointWriter rewrites the XML ServiceEndpoint attribute on list
+// responses so path-style SDK routes advertise their original account/base
+// instead of leaking the internal gateway host or dropping the account.
+type azureBlobEndpointWriter struct {
+	http.ResponseWriter
+	status int
+	body   bytes.Buffer
+}
+
+func (w *azureBlobEndpointWriter) WriteHeader(status int) {
+	if w.status == 0 {
+		w.status = status
+	}
+}
+
+func (w *azureBlobEndpointWriter) Write(data []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.body.Write(data)
+}
+
+func (w *azureBlobEndpointWriter) flush(oldEndpoint, newEndpoint string) {
+	status := w.status
+	if status == 0 {
+		status = http.StatusOK
+	}
+	body := w.body.Bytes()
+	if oldEndpoint != "" && newEndpoint != "" && oldEndpoint != newEndpoint {
+		oldAttr := []byte(`ServiceEndpoint="` + oldEndpoint + `"`)
+		newAttr := []byte(`ServiceEndpoint="` + newEndpoint + `"`)
+		body = bytes.ReplaceAll(body, oldAttr, newAttr)
+	}
+	w.ResponseWriter.WriteHeader(status)
+	_, _ = w.ResponseWriter.Write(body)
+}
+
+func serverBlobServiceEndpoint(scheme, host string) string {
+	if host == "" {
+		return ""
+	}
+	return scheme + "://" + host + "/"
 }
 
 type azureBlobErrorXML struct {
@@ -231,10 +279,13 @@ func azureBlobAction(method string) rbac.Action {
 	}
 }
 
-func azureBlobAuditDetails(r *http.Request, container, blob, comp string, status int) map[string]any {
+func azureBlobAuditDetails(r *http.Request, account, container, blob, comp string, status int) map[string]any {
 	details := map[string]any{
 		"method": r.Method,
 		"status": status,
+	}
+	if account != "" {
+		details["account"] = account
 	}
 	if container != "" {
 		details["container"] = container
@@ -263,10 +314,16 @@ func (s *Server) handleAzureBlob(w http.ResponseWriter, r *http.Request) {
 	path := azureBlobRequestPath(r.URL.Path)
 	comp := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("comp")))
 	container, blob, targetKind, targetUID := azureBlobTarget(path, comp)
+	route, hasBlobRoute := azureSDKRequestRoute(r)
+	hasBlobRoute = hasBlobRoute && route.kind == "blob"
+	account := configuredAzureBlobAccount()
+	if hasBlobRoute && strings.TrimSpace(route.name) != "" {
+		account = route.name
+	}
 	action := azureBlobAction(r.Method)
 	scope := rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}
 	if !s.azureScopedAllowed(p, azurecompat.ServiceStorage, action, scope) {
-		details := azureBlobAuditDetails(r, container, blob, comp, http.StatusForbidden)
+		details := azureBlobAuditDetails(r, account, container, blob, comp, http.StatusForbidden)
 		s.record(r, p, p.TenantUID, "", "blob.request", targetUID, targetKind, "Denied", details)
 		writeServerBlobError(w, r, http.StatusForbidden, "AuthenticationFailed", "Server failed to authenticate the request.")
 		return
@@ -274,7 +331,7 @@ func (s *Server) handleAzureBlob(w http.ResponseWriter, r *http.Request) {
 
 	handler, err := s.azureBlobHandler()
 	if err != nil {
-		details := azureBlobAuditDetails(r, container, blob, comp, http.StatusInternalServerError)
+		details := azureBlobAuditDetails(r, account, container, blob, comp, http.StatusInternalServerError)
 		s.record(r, p, p.TenantUID, "", "blob.request", targetUID, targetKind, "Failed", details)
 		writeServerBlobError(w, r, http.StatusInternalServerError, "InternalError", "The server encountered an internal error.")
 		return
@@ -284,10 +341,44 @@ func (s *Server) handleAzureBlob(w http.ResponseWriter, r *http.Request) {
 	urlCopy := *r.URL
 	urlCopy.Path = path
 	urlCopy.RawPath = ""
+	scheme := requestScheme(r)
+	urlCopy.Scheme = scheme
 	forwarded.URL = &urlCopy
 
+	endpointHost := strings.TrimSpace(r.Host)
+	if hasBlobRoute && route.hostBased {
+		if host := strings.TrimSpace(route.host); host != "" {
+			endpointHost = host
+		}
+	}
+	if endpointHost == "" {
+		endpointHost = requestAuthority(r)
+	}
+	forwarded.Host = endpointHost
+
+	desiredEndpoint := ""
+	if hasBlobRoute {
+		if route.hostBased {
+			desiredEndpoint = serverBlobServiceEndpoint(scheme, endpointHost)
+		} else if route.basePath != "" {
+			desiredEndpoint = scheme + "://" + endpointHost + "/" + strings.Trim(route.basePath, "/") + "/"
+		}
+	}
+	oldEndpoint := serverBlobServiceEndpoint(scheme, endpointHost)
+	needsEndpointRewrite := desiredEndpoint != "" && desiredEndpoint != oldEndpoint
+	isListRequest := forwarded.Method == http.MethodGet && strings.EqualFold(strings.TrimSpace(forwarded.URL.Query().Get("comp")), "list")
+
 	recorder := &azureBlobStatusWriter{ResponseWriter: w}
-	handler.ServeHTTP(recorder, forwarded)
+	var handlerWriter http.ResponseWriter = recorder
+	var endpointWriter *azureBlobEndpointWriter
+	if needsEndpointRewrite && isListRequest {
+		endpointWriter = &azureBlobEndpointWriter{ResponseWriter: recorder}
+		handlerWriter = endpointWriter
+	}
+	handler.ServeHTTP(handlerWriter, forwarded)
+	if endpointWriter != nil {
+		endpointWriter.flush(oldEndpoint, desiredEndpoint)
+	}
 	status := recorder.status
 	if status == 0 {
 		status = http.StatusOK
@@ -296,7 +387,7 @@ func (s *Server) handleAzureBlob(w http.ResponseWriter, r *http.Request) {
 	if status >= http.StatusBadRequest {
 		result = "Failed"
 	}
-	details := azureBlobAuditDetails(r, container, blob, comp, status)
+	details := azureBlobAuditDetails(r, account, container, blob, comp, status)
 	s.record(r, p, p.TenantUID, "", "blob.request", targetUID, targetKind, result, details)
 }
 

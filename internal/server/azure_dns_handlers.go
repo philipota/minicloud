@@ -303,7 +303,7 @@ func (s *Server) handleAzureDNS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := r.Context()
+	ctx := WithAzureDNSTenant(r.Context(), p.TenantUID)
 	// method gating first so unsupported verbs are refused before body/state work.
 	switch route.Kind {
 	case azurecompat.DNSRouteZones:

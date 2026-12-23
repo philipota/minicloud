@@ -179,3 +179,18 @@ capacités déjà spécifiées, pas de refonte du control plane, CI locale exist
 - 0,5 j-h de marge par atelier pour conflits de routes/CI.
 - Une réduction de périmètre (ex. reporter Service Bus ou les gateways réseau) réduit
   le total de 4 j-h ou 3 j-h respectivement, sans toucher aux autres ateliers.
+
+## Atelier V — Messagerie multi-protocoles homogène (MQTT, AMQP, JMS, HTTP)
+
+Contrainte : un composant de messagerie unique (Artemis) expose plusieurs pattes
+protocolaires sur le même namespace et les mêmes files/topics/abonnements. Aucune
+nouvelle fonctionnalité : modéliser et brancher les protocoles déjà prévus.
+
+- Modèle d’endpoints homogène : `{protocol, host, port, tls, url, auth}` pour
+  AMQP 1.0, JMS, MQTT 5 et management HTTP, sur le même broker/namespace ;
+- MQTT 5 TLS obligatoire, auth comptes/clients + MSI/SPN/JWT cohérente avec les
+  autres pattes, ACL par topic/file et audit sans secret ;
+- les autorisations et quotas s’appliquent par identité et par patte ;
+- outputs/resources exposent les endpoints multiples sans casser `host`/`port` ;
+- tests de parité des contrôles entre MQTT/AMQP/JMS/HTTP et documentation de la
+  matrice de protocoles supportés.
