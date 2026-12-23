@@ -23,7 +23,8 @@
 - Managed Identity sans secret utilisateur longue durée : sidecar local par pod, certificat court, jeton court, variables d’environnement standard `IDENTITY_ENDPOINT`/`IDENTITY_HEADER`/`MSI_ENDPOINT`/`MSI_SECRET`/`AZURE_POD_IDENTITY_AUTHORITY_HOST`, aucun `identity_key` dans le state/API.
 - OpenTofu décrit toute l’infrastructure et toute la configuration des services ; aucun `null_resource`, provisioner, script shell arbitraire ou étape manuelle après amorçage.
 - Compatibilité API/CLI/portail/provider : ajouts additifs ; les alias/legacy restent résolus ; les champs existants ne sont pas cassés sans période de compatibilité.
-- Le dépôt reste agnostique des fournisseurs cloud commerciaux dans les contrats publics/UI/docs ; les intégrations DNS/DDNS sont exposées sous des noms de providers neutres.
+- Le dépôt reste agnostique des fournisseurs cloud commerciaux dans les contrats publics/UI/docs ; les intégrations DNS/DDNS sont exposées sous des noms de providers neutres, sauf la compatibilité d’API explicitement demandée (Key Vault aligné sur l’API Azure pour les SDK).
+- **Aucune dépendance Vaultwarden / vaultwarden-secrets-api** : le KeyVault, les coffres natifs (`/vault/sets`) et Transit MiniCloud sont la solution interne unique de secrets. Les références actives à Vaultwarden sont retirées des exemples, docs, catalogues, templates et déploiements ; les specs historiques sont marquées superseded.
 - Runtime par défaut mono-nœud `local-systemd-podman` ; k3s reste une cible mono-nœud/Deployment, pas une promesse HA multi-nœuds.
 - `scripts/ci_local.sh`, `prek`, Gitleaks, Semgrep, Trivy, govulncheck et Graphify doivent rester verts ; chaque lot a ses tests Go et ses mises à jour de docs/exemples.
 
@@ -31,14 +32,14 @@
 
 Ces points sont les plus susceptibles de casser l’expérience utilisateur ou la sécurité et doivent être couverts par des tests dans les tâches indiquées :
 
-1. **Un pod applicatif ne peut pas joindre une ressource via `127.0.0.1:port`** : chaque ressource joignable doit publier un nom interne résolvable depuis les pods et un endpoint TLS vérifiable (Tâche 4/5).
-2. **MSAL ne peut pas utiliser une application OAuth pour `client_credentials`** : les flows utilisateur ET confidentiel/application à secret ou certificat doivent fonctionner sur `/identity/<tenant>/v1|v2.0`, sans casser les service principals (Tâche 1/2).
+1. **Un pod applicatif ne peut pas joindre une ressource via `127.0.0.1:port`** : chaque ressource joignable doit publier un nom interne résolvable depuis les pods et un endpoint TLS vérifiable (Tâches 3/4).
+2. **MSAL ne peut pas utiliser une application OAuth pour `client_credentials`** : les flows utilisateur ET confidentiel/application à secret ou certificat doivent fonctionner sur `/identity/<tenant>/v1|v2.0`, sans casser les service principals (Tâche 1).
 3. **`ManagedIdentityCredential` Python/Node/Go doit réellement obtenir un jeton du sidecar** avec les variables injectées, y compris avec `client_id` pour plusieurs identités, sans que le conteneur applicatif ne voie le certificat privé (Tâche 2).
-4. **MariaDB managée** doit fonctionner en TLS, être déclarable en OpenTofu et permettre un accès applicatif pratique par MSI sans exposer de mot de passe longue durée dans le state ou les logs (Tâche 6/7).
-5. **La rotation d’un certificat natif PostgreSQL/MariaDB** ne doit pas exiger un redémarrage manuel ni laisser un service en clair (Tâche 5/8).
-6. **Un secret révélé via l’API ou utilisé par un pod** ne doit jamais apparaître dans l’audit, les logs, les variables de processus ou les manifests non protégés ; le RBAC `secrets/reveal`/`credentials/issue` est strictement scopé (Tâche 7/16).
-7. **Un port de sidecar (MSI/TLS) ou une route privée** ne doit jamais être publié sur Internet ou accessible hors du pod/VPN (Tâche 4/5/14).
-8. **Les exemples OpenTofu, Python et CLI doivent être exécutables** avec une base MariaDB/PostgreSQL, un conteneur applicatif MSI, et des identités réellement attribuées (Tâche 17/19).
+4. **MariaDB managée** doit fonctionner en TLS, être déclarable en OpenTofu et permettre un accès applicatif pratique par MSI sans exposer de mot de passe longue durée dans le state ou les logs (Tâches 5/6).
+5. **La rotation d’un certificat natif PostgreSQL/MariaDB** ne doit pas exiger un redémarrage manuel ni laisser un service en clair (Tâche 4).
+6. **Un secret révélé via l’API ou utilisé par un pod** ne doit jamais apparaître dans l’audit, les logs, les variables de processus ou les manifests non protégés ; le RBAC `secrets/reveal`/`credentials/issue` est strictement scopé (Tâches 6/8/13).
+7. **Un port de sidecar (MSI/TLS) ou une route privée** ne doit jamais être publié sur Internet ou accessible hors du pod/VPN (Tâches 3/4/11).
+8. **Les exemples OpenTofu, Python et CLI doivent être exécutables** avec une base MariaDB/PostgreSQL, un conteneur applicatif MSI, et des identités réellement attribuées (Tâche 14).
 
 ## Cible produit et inventaire complet des ressources
 
@@ -48,7 +49,7 @@ Un utilisateur doit pouvoir :
 
 1. amorcer MiniCloud sur un hôte (local/SSH) et créer tenant, souscription, projet, resource groups ;
 2. déclarer ses identités : utilisateurs locaux, groupes, rôles, service principals, applications OIDC, managed identities système/user-assigned, credentials fédérés ;
-3. déclarer ses services : bases SQL (PostgreSQL, **MariaDB uniquement**), cache (**Valkey**, **Memcached**), stockage S3, Drive, Git, messagerie (Artemis, NATS, MQTT), VPN, web statique, Container Apps, DNS, Notify, KeyVault, coffres natifs, transit ;
+3. déclarer ses services : bases SQL (PostgreSQL, **MariaDB uniquement**), cache (**Valkey**, **Memcached**), stockage S3, Drive, Git, messagerie (Artemis, NATS, MQTT), VPN, web statique, Container Apps, DNS, Notify, **KeyVault compatible API Azure**, coffres natifs, transit ;
 4. consommer chaque service depuis un pod ou une application externe avec TLS vérifié, trust bundle interne, nom interne stable et MSI transparente ;
 5. administrer : sauvegardes/restauration, rotation des secrets/certificats, quotas, locks, audit, réglages versionnés, DNS/DDNS/ACME, observabilité et alertes ;
 6. tout déclarer via OpenTofu/portail/CLI/API, avec le même RBAC et le même audit.
@@ -60,7 +61,7 @@ Un utilisateur doit pouvoir :
 | Organisation | tenant, subscription, project, resource group, tags, locks, quotas | existe | compléter la matrice de quotas par ressource et exports OpenTofu |
 | Identité | users, groups, memberships, roles, role assignments, service principals, OIDC applications, app roles/mappings, MFA | existe | flux MSAL application `client_credentials` secret/cert, parité SDK, tests réels/MSI, docs autorité |
 | Managed Identity | MSI système, user-assigned, federated credentials, sidecar par pod | existe | compatibilité azure-identity/MSAL testée, révocation/rotation, service discovery, certificats/claims documentés |
-| Secrets | KeyVault, secretRefs, vault sets, transit keys, rotation | existe | credentials DB courts, leases, rotation propagée, UI/CLI/OpenTofu |
+| Secrets | KeyVault, secretRefs, vault sets, transit keys, rotation | existe (API interne) | **API Key Vault alignée Azure** (secrets/keys/certificates, SDK azure-keyvault compatible), credentials DB courts, leases, rotation propagée, UI/CLI/OpenTofu ; **Vaultwarden supprimé** |
 | Données SQL | `sql/postgresql`, `sql/mariadb` | `sql/postgresql` existe ; **MariaDB à créer** ; **`sql/mysql` retiré du catalogue public** | reload automatique TLS, backups testés, credentials courts MSI ; aucune image/ressource MySQL exposée |
 | Cache | `cache/valkey`, `cache/memcached` | image Valkey derrière l’ancien nom `db/redis` ; Memcached absent | **retirer Redis du catalogue public** ; `cache/valkey` = mot de passe/ACL/TLS/health/backup ; `cache/memcached` = TLS sidecar privé, health/stats, aucun port public ; legacy `db/redis` caché/migration |
 | Stockage | `storage/s3`, `storage/drive` | existe/TLS via sidecar | quotas, backup/restore, endpoints internes/TLS, credentials via secretRefs, tests de conformité |
@@ -69,7 +70,7 @@ Un utilisateur doit pouvoir :
 | Réseau | `network/dns-zone`, records, ingress, DDNS, `network/vpn` | existe | service discovery inter-pods, DNS interne, ACME multi-providers, VPN peers/backup/TLS |
 | Web/Compute | `web/static`, `compute/container-app` | existe | probes HTTPS, service discovery, MSI/SDK example, rolling/restart, quotas, backups |
 | Sécurité/PKI | CA interne, trust bundle, ACME, certificats | existe | rotation/reload complets, statut/expiration, ACME staging, config API/UI, sauvegarde CA |
-| KeyVault/Vault/Transit | `security/keyvault`, `/vault/sets`, `/transit/keys` | existe | UI/CLI/OpenTofu complets, rotation/leases, policies if needed |
+| KeyVault/Vault/Transit | `security/keyvault`, `/vault/sets`, `/transit/keys` | existe | API data-plane Azure Key Vault (secrets/keys/certificates), SDK Python/Node/Go, UI/CLI/OpenTofu complets, rotation/leases, policies, remplacement définitif de Vaultwarden |
 | Notifications | `notify/notify`, channels/messages | existe | UI/CLI/OpenTofu, delivery failure/health metrics, intégration alertes |
 | Sauvegardes | `minicloud_resource_backup`, restore, host backup repo/snapshots | existe | couverture par service, planification/politique, tests de restauration réels |
 | Exploitation | audit, opérations, réglages, hôte, runtime local/k3s | existe | observabilité, santé TLS/DB/DNS, portail/CLI complets, docs ops |
@@ -249,7 +250,29 @@ Un utilisateur doit pouvoir :
 
 ## Phase 4 — PKI, ACME, DNS/DDNS et configuration déclarative
 
-### Task 8: Gestion API/UI des providers DNS/ACME et de la PKI
+### Task 8: API Key Vault alignée Azure et extinction de Vaultwarden
+
+**Files:**
+- Create: `internal/server/keyvault_azure_handlers.go`, `internal/server/keyvault_azure_test.go`, `internal/keyvault/azureapi.go`, `internal/keyvault/azureapi_test.go`
+- Modify: `internal/server/server.go`, `internal/domain/model.go`, `internal/store/records.go`/schemas Ent nécessaires (métadonnées de secrets: `contentType`, `tags`, `enabled`, `nbf`, `exp`, versions), `internal/vault/vault.go`, `internal/transit/transit.go`, `internal/pki/pki.go`
+- Modify: `docs/architecture.md`, `docs/usage.md`, `docs/administration.md`, `docs/superpowers/specs/2026-12-17-arp-homelab-platform-design.md` (marquer Vaultwarden superseded), `examples/homelab/platform/main.tf`, `portal/src/lib/screens/VaultScreen.svelte`
+
+**Interfaces:**
+- **Data plane Azure Key Vault compatible** exposé sur l’URL du vault (`https://<vault-name>.<project>.<tenant>.<internalDomain>` ou base configurable) et routé par l’ingress interne TLS :
+  - Secrets : `PUT/GET /secrets/{name}?api-version=7.4`, `GET/PATCH/DELETE /secrets/{name}/{version}`, `GET /secrets`, `GET /secrets/{name}/versions`, réponses `SecretBundle`/`SecretItem` (`value`, `id`, `contentType`, `attributes.enabled`, `created`, `updated`, `nbf`, `exp`, `tags`, `recoveryLevel`), erreurs Azure (`SecretNotFound`, `Forbidden`, etc.), pagination `nextLink`.
+  - Keys : `GET/PUT /keys/{name}`, `GET/PATCH/DELETE /keys/{name}/{version}`, `GET /keys`, `POST /keys/{name}/{version}/encrypt|decrypt|sign|verify|wrapkey|unwrapkey` adossés à Transit/PKI avec au minimum RSA/EC/oct selon disponibilité et matrice de compatibilité explicite.
+  - Certificates : `GET/PUT/PATCH/DELETE /certificates/{name}` et `/certificates/{name}/{version}`, émission/import/export public uniquement, adossés à la PKI interne (pas de clé privée exportée).
+  - Authentification : Bearer JWT MSI/service principal vérifié par le control plane, mapping RBAC explicite (`keyvault/secrets/read|write|delete`, `keyvault/keys/read|write|use`, `keyvault/certificates/read|write`) ; aucune révélation de secret dans Audit/Logs ; versionnement/rotation compatibles avec les SDK `azure-keyvault-secrets`, `azure-keyvault-keys`, `azure-keyvault-certificates` (Python/Node/Go) via `ManagedIdentityCredential`.
+- **Suppression Vaultwarden** : retirer toute dépendance, ressource, secret, template, variable, doc ou exemple actif lié à Vaultwarden/vaultwarden-secrets-api ; les guides indiquent KeyVault/Vault/Transit comme solution interne unique ; les anciennes specs sont marquées historiques/superseded.
+
+- [ ] **Step 1:** tests rouges wire-level Azure Key Vault secrets (PUT/GET/list/versions/PATCH/DELETE, api-version, formes JSON, erreurs, pagination, RBAC, audit sans valeur), tests keys/certificates et test d’exemples SDK Python/Node/Go si disponibles ; tests vérifiant qu’aucune référence Vaultwarden ne reste dans les fichiers actifs/exemples/templates.
+- [ ] **Step 2:** implémenter le modèle de métadonnées/versions de secrets et les handlers Azure compatibles derrière l’ingress TLS ; brancher secrets, keys et certificates sur Vault/Transit/PKI existants.
+- [ ] **Step 3:** définir et documenter le mapping RBAC/Azure permissions ; interdire toute fuite de valeur dans les logs/audit/erreurs et tester les cas 401/403/404/409.
+- [ ] **Step 4:** ajouter les SDK/tests de compatibilité et exemples `SecretClient(vault_url=..., credential=ManagedIdentityCredential())` ; mettre à jour OpenTofu/CLI/portail pour créer/lire les secrets via le même modèle.
+- [ ] **Step 5:** purger Vaultwarden et vaultwarden-secrets-api des exemples/docs/catalogues/templates actifs ; mettre à jour les specs et exécuter `grep -R "Vaultwarden\|vaultwarden"` pour ne garder que les notes historiques explicites.
+- [ ] **Step 6:** lancer les tests, `scripts/ci_local.sh`, Graphify, commit `feat(keyvault): expose Azure-compatible Key Vault API and retire Vaultwarden`.
+
+### Task 9: Gestion API/UI des providers DNS/ACME et de la PKI
 
 **Files:**
 - Modify: `internal/settings/service.go`, `internal/server/dns_providers.go`, `internal/ddns/provider.go`, `cmd/cloudd/main.go`, `internal/ingress/ingress.go`
@@ -266,7 +289,7 @@ Un utilisateur doit pouvoir :
 - [ ] **Step 4:** test d’échec provider (DNS-01 challenge) : statut visible, pas de secret dans l’erreur, route non supprimée.
 - [ ] **Step 5:** commit `feat(dns): manage DNS/ACME providers through versioned settings`.
 
-### Task 9: Couverture DNS/ACME/DDNS et durcissement production
+### Task 10: Couverture DNS/ACME/DDNS et durcissement production
 
 **Files:**
 - Modify: `internal/ddns/provider.go`, `internal/ddns/providers_api.go`, `internal/ddns/providers_rfc2136.go`, `internal/ingress/dns01_ovh.go`, `internal/ddns/ddns_test.go`
@@ -286,7 +309,7 @@ Un utilisateur doit pouvoir :
 
 ## Phase 5 — Runtime, praticité, exploitation et sécurité
 
-### Task 10: k3s production-ready et parité locale
+### Task 11: k3s production-ready et parité locale
 
 **Files:**
 - Modify: `internal/runtime/k3s/driver.go`, `internal/runtime/k3s/driver_test.go`
@@ -302,7 +325,7 @@ Un utilisateur doit pouvoir :
 - [ ] **Step 3:** test de cycle de vie : Ensure/Observe/Exec/Logs/Delete + recréation après suppression ; test des Pods avec sidecars MSI/TLS joints.
 - [ ] **Step 4:** commit `feat(runtime): harden k3s and local pod parity`.
 
-### Task 11: Observabilité, santé, sauvegardes et durcissement sécurité
+### Task 12: Observabilité, santé, sauvegardes et durcissement sécurité
 
 **Files:**
 - Create: `internal/observability/health.go`, `internal/observability/health_test.go`
@@ -324,7 +347,7 @@ Un utilisateur doit pouvoir :
 
 ## Phase 6 — OpenTofu, CLI, portail, documentation et exemples
 
-### Task 12: Complétude OpenTofu/CLI/portail pour toutes les ressources
+### Task 13: Complétude OpenTofu/CLI/portail pour toutes les ressources
 
 **Files:**
 - Modify: `provider-opentofu/main.go`, `provider-opentofu/*.go`
@@ -343,7 +366,7 @@ Un utilisateur doit pouvoir :
 - [ ] **Step 4:** étendre `examples/homelab/platform/main.tf` : **MariaDB uniquement** (aucun exemple MySQL), MSI système + UAI, fédération, credentials DB courts, DNS providers, TLS interne, sauvegardes, réglages ; ajouter `examples/homelab/bootstrap` variables correspondantes.
 - [ ] **Step 5:** commit `feat(iac): complete OpenTofu/CLI/portal coverage for all resources`.
 
-### Task 13: Documentation de compatibilité, exemples et critères d’acceptation
+### Task 14: Documentation de compatibilité, exemples et critères d’acceptation
 
 **Files:**
 - Create: `docs/compatibility/msal-azure-identity.md`, `docs/operations/mariadb-msi.md`, `docs/operations/dns-certificates.md`
@@ -364,8 +387,8 @@ Un utilisateur doit pouvoir :
 ## Ordre d’exécution recommandé et dépendances
 
 1. **Lot A (bloquant l’ambition « pratique »)** : Tâche 0 → Tâche 1 (MSAL application) → Tâche 2 (MSI SDK) → Tâche 3 (service discovery) → Tâche 5 (MariaDB) → Tâche 6 (credentials courts).
-2. **Lot B (sécurité et exploitation)** : Tâche 4 (reload TLS natif) → Tâche 8 (DNS/ACME settings) → Tâche 9 (providers/ACME hardening) → Tâche 11 (santé/backups/sécurité).
-3. **Lot C (couverture produit)** : Tâche 7 (services restants) → Tâche 10 (k3s/local parity) → Tâche 12 (OpenTofu/CLI/portail) → Tâche 13 (docs/exemples/acceptation).
+2. **Lot B (sécurité et exploitation)** : Tâche 4 (reload TLS natif) → Tâche 8 (API Key Vault Azure + suppression Vaultwarden) → Tâche 9 (DNS/ACME settings) → Tâche 10 (providers/ACME hardening) → Tâche 12 (santé/backups/sécurité).
+3. **Lot C (couverture produit)** : Tâche 7 (services restants) → Tâche 11 (k3s/local parity) → Tâche 13 (OpenTofu/CLI/portail) → Tâche 14 (docs/exemples/acceptation).
 
 Chaque tâche est livrable indépendamment avec son test et son commit ; les lots peuvent être exécutés par des sous-agents parallèles uniquement après la livraison des interfaces partagées des tâches 3, 4 et 6 (service discovery, TLS mount/reload, credential leases).
 
@@ -374,6 +397,7 @@ Chaque tâche est livrable indépendamment avec son test et son commit ; les lot
 - Un utilisateur peut créer via OpenTofu un tenant/projet/RG, une MariaDB managée, un Container App Python avec MSI, un secret/credential DB, un DNS/ACME interne/public et un backup, puis l’application Python se connecte en TLS vérifié à MariaDB via un hostname interne, sans mot de passe longue durée ni secret monté dans l’application.
 - `ManagedIdentityCredential` (Python/azure-identity) et les clients MSAL pour l’autorité MiniCloud (`/identity/<tenant>/v1` et `/v2.0`) fonctionnent sur les flux documentés ; les limites non supportées sont explicites et testées comme refusées.
 - Chaque type du catalogue est dans la matrice de conformité et passe les tests TLS, RBAC, secrets, backup/action, OpenTofu et portal/CLI ; le catalogue public expose **Valkey et Memcached**, jamais Redis/MySQL.
+- Azure Key Vault SDK (`azure-keyvault-secrets/keys/certificates` avec `ManagedIdentityCredential`) peut consommer le vault MiniCloud sur son URL interne TLS ; Vaultwarden/vaultwarden-secrets-api ne sont plus requis ni référencés dans les déploiements et exemples actifs.
 - PKI/ACME/DNS/DDNS : providers configurables par API/UI, rotation CA/feuilles, reload sans redémarrage manuel, trust bundle vérifié, aucun mode TLS dégradé.
 - Runtime local et k3s : endpoints privés internes fonctionnels, ports de sidecar non exposés, manifests testés, suppression/recréation idempotente.
 - `scripts/ci_local.sh`, sécurité, Graphify et documentation sont verts ; aucune promesse infondée dans README/docs.
