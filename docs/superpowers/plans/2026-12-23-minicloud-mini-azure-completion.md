@@ -2,13 +2,14 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (or superpowers:executing-plans) to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Atteindre un mini-cloud auto-hébergé complet, sécurisé et pratique, où tout utilisateur peut déclarer, consommer et exploiter toutes les ressources (identités, bases de données, stockage, Git, messagerie, VPN, web, containers, DNS, PKI, sauvegardes) via API/CLI/portail/OpenTofu, avec une compatibilité réelle MSAL/azure-identity et des chemins d’accès TLS/MSI de bout en bout.
+**Goal:** Atteindre un mini-cloud auto-hébergé complet, sécurisé et pratique, où tout utilisateur peut déclarer, consommer et exploiter toutes les ressources (identités, bases de données, stockage objet unifié, Git, messagerie Artemis unifiée, VPN, web, containers, DNS, PKI, sauvegardes) via API/CLI/portail/Terraform (OpenTofu), avec une compatibilité réelle avec les SDK/API Azure, MSAL/azure-identity et des chemins TLS/MSI de bout en bout.
 
-**Architecture:** Conserver le control plane Go API-first, la PKI interne, les pods locaux/k3s et le provider OpenTofu comme socle unique. Ajouter les briques manquantes : découverte de services interne, MariaDB managée TLS, credentials DB courts émis par le control plane, compatibilité MSAL complète, durcissement k3s, gestion déclarative des providers DNS/ACME et couverture de toute la matrice de services par des contrats typés, tests de conformité et exemples exécutables.
+**Architecture:** Conserver le control plane Go API-first, la PKI interne, les pods locaux/k3s et le provider OpenTofu comme socle unique, en réutilisant des composants open source maintenus (MinIO, ActiveMQ Artemis, MariaDB, PostgreSQL, Valkey, Memcached, Forgejo, sync-in, wg-easy, nginx, certmagic/acmez, miekg/dns) et sans dupliquer les moteurs. Ajouter les briques manquantes : découverte de services interne, MariaDB managée TLS, credentials DB courts émis par le control plane, compatibilité MSAL/Azure SDK généralisée avec MSI/SPN partout, stockage objet unique MinIO exposant S3 et Azure Blob REST, messagerie unique Artemis exposant AMQP/JMS/MQTT et la compatibilité Service Bus/Event Hubs, durcissement k3s, gestion déclarative DNS/ACME et administration systématique de chaque capacité dans API, CLI, portail et Terraform/OpenTofu.
 
-**Tech Stack:** Go 1.27, Ent/SQLite + MariaDB/PostgreSQL, Podman/systemd, k3s/kubectl, certmagic/acmez, miekg/dns, OpenTofu SDKv2, SvelteKit (build uniquement), clients de validation Python/Node/Go pour la compatibilité MSAL/MSI.
+**Tech Stack:** Go 1.27, Ent/SQLite + MariaDB/PostgreSQL, MinIO/S3, ActiveMQ Artemis, Valkey, Memcached, Podman/systemd, k3s/kubectl, certmagic/acmez, miekg/dns, OpenTofu SDKv2, SvelteKit (build uniquement), clients de validation Python/Node/Go pour la compatibilité MSAL/azure-identity/SDK Azure.
 
 **Spec:**
+- `docs/superpowers/specs/2026-12-23-minicloud-azure-compatible-platform-design.md` (spécification consolidée de référence)
 - `docs/superpowers/specs/2026-12-17-arp-homelab-platform-design.md`
 - `docs/superpowers/specs/2026-12-21-mini-cloud-design.md`
 - `docs/superpowers/specs/2026-12-22-minicloud-full-opentofu-infrastructure-design.md`
@@ -23,7 +24,11 @@
 - Managed Identity sans secret utilisateur longue durée : sidecar local par pod, certificat court, jeton court, variables d’environnement standard `IDENTITY_ENDPOINT`/`IDENTITY_HEADER`/`MSI_ENDPOINT`/`MSI_SECRET`/`AZURE_POD_IDENTITY_AUTHORITY_HOST`, aucun `identity_key` dans le state/API.
 - OpenTofu décrit toute l’infrastructure et toute la configuration des services ; aucun `null_resource`, provisioner, script shell arbitraire ou étape manuelle après amorçage.
 - Compatibilité API/CLI/portail/provider : ajouts additifs ; les alias/legacy restent résolus ; les champs existants ne sont pas cassés sans période de compatibilité.
-- **Compatibilité Azure généralisée** : chaque composant exposé à un utilisateur ou à un SDK doit avoir une surface Azure-compatible ou une surface standard équivalente explicitement documentée (ARM-like management API, Key Vault data plane, Storage Blob/Queue, protocoles SQL/messaging/cache, OIDC/MSAL, IMDS/MSI), avec des noms d’endpoints stables, `api-version`, erreurs JSON Azure, `x-ms-request-id`, pagination `nextLink`, ETag/If-Match et LRO (`Location`, `Retry-After`, `Azure-AsyncOperation`) quand applicables. Les APIs MiniCloud historiques restent compatibles ; les surfaces Azure sont additives ou routées par nom d’hôte/préfixe.
+- **Compatibilité Azure généralisée** : chaque composant exposé à un utilisateur ou à un SDK doit avoir une surface Azure-compatible ou une surface standard équivalente explicitement documentée (ARM-like management API, Key Vault data plane, Storage Blob exposé au-dessus du stockage objet MinIO/S3, Service Bus/Event Hubs exposés au-dessus d’Artemis, protocoles SQL/messaging/cache, OIDC/MSAL, IMDS/MSI), avec des noms d’endpoints stables, `api-version`, erreurs JSON Azure, `x-ms-request-id`, pagination `nextLink`, ETag/If-Match et LRO (`Location`, `Retry-After`, `Azure-AsyncOperation`) quand applicables. Les APIs MiniCloud historiques restent compatibles ; les surfaces Azure sont additives ou routées par nom d’hôte/préfixe.
+- **Administration dans les quatre surfaces** : chaque nouvelle fonctionnalité (ressource, action, réglage, statut, provider DNS, protocole de stockage/messagerie, credentials courts, identité, PKI, backup, observabilité) doit être administrable dans l’API, le CLI, le portail et Terraform/OpenTofu, avec le même RBAC et le même audit. La matrice `docs/reference/admin-surface-matrix.md` et la CI échouent si une capacité n’a pas ses quatre surfaces ou si une surface est non testée. Les formulaires/commandes/provider réutilisent les schémas et l’API existants ; aucune logique métier dupliquée.
+- **Réutilisation open source** : préférer un composant ou une bibliothèque open source maintenu au code interne lorsqu’il couvre le besoin ; le code MiniCloud est limité au control plane, aux contrats, aux adaptateurs de compatibilité et à l’orchestration de sécurité. Un seul backend par capacité, versions épinglées, licences/maintenance documentées, aucun moteur de stockage, de messagerie, de base de données ou de protocole wire réimplémenté sans justification.
+- **Stockage objet unifié** : MinIO est l’unique backend de stockage objet. Le type public `storage/object` (alias compatible `storage/s3`) expose l’API S3 et l’API Azure Blob REST sur les mêmes buckets/objets/quotas/versioning/backups ; aucun second service Blob ni synchronisation entre backends n’est créé.
+- **Messagerie unifiée Artemis** : ActiveMQ Artemis est l’unique backend et expose AMQP 1.0, JMS et MQTT 5, ainsi que la compatibilité Azure Service Bus/Event Hubs (AMQP 1.0 + CBS/JWT) au-dessus du même service ; `messaging/eventbroker` (NATS) et `messaging/mqtt` (Mosquitto) sont retirés du catalogue public et ne sont plus déployés (alias caché de migration ou erreur explicite uniquement).
 - **MSI ou Service Principal partout** : tout endpoint management/data plane accepte un jeton court émis par MiniCloud Identity, que le principal soit une managed identity (système ou user-assigned), un service principal ou une application liée à un service principal, via le même middleware d’authentification, les mêmes scopes/audiences par service et le même RBAC scopé. Les pods peuvent recevoir plusieurs MSI et/ou des credentials SPN sans exposer les secrets au conteneur applicatif (sidecar/échange de jeton).
 - Le dépôt reste agnostique des fournisseurs cloud commerciaux dans les contrats publics/UI/docs ; les intégrations DNS/DDNS sont exposées sous des noms de providers neutres, sauf la compatibilité d’API explicitement demandée (Key Vault/ARM/storage/messaging alignés sur les SDK Azure).
 - **Aucune dépendance Vaultwarden / vaultwarden-secrets-api** : le KeyVault, les coffres natifs (`/vault/sets`) et Transit MiniCloud sont la solution interne unique de secrets. Les références actives à Vaultwarden sont retirées des exemples, docs, catalogues, templates et déploiements ; les specs historiques sont marquées superseded.
@@ -43,6 +48,8 @@ Ces points sont les plus susceptibles de casser l’expérience utilisateur ou l
 7. **Un port de sidecar (MSI/TLS) ou une route privée** ne doit jamais être publié sur Internet ou accessible hors du pod/VPN (Tâches 3/4/14).
 8. **Les exemples OpenTofu, Python et CLI doivent être exécutables** avec une base MariaDB/PostgreSQL, un conteneur applicatif MSI, et des identités réellement attribuées (Tâches 9/10/11/17).
 9. **Un même service doit accepter indifféremment un jeton MSI ou SPN** avec le même résultat RBAC, le même audit et le même refus quand l’identité est supprimée/désactivée ; les scopes/audiences Azure demandés par les SDK (`https://vault.azure.net/.default`, `https://storage.azure.com/.default`, `https://ossrdbms-aad.database.windows.net/.default`, etc.) sont acceptés et mappés au service concerné (Tâches 9/10/11).
+10. **Aucune nouvelle fonctionnalité ne doit être CLI-only, API-only, portail-only ou Terraform-only** : la matrice d’administration et les tests de parité API/CLI/portail/Terraform couvrent chaque capacité, y compris les réglages, statuts, actions et endpoints de protocole (Tâches 0/16).
+11. **Un backend ne doit pas être dupliqué** : un seul MinIO expose S3 et Azure Blob REST sur les mêmes données ; un seul Artemis expose AMQP/JMS/MQTT et la compatibilité Service Bus/Event Hubs ; aucun déploiement caché de NATS/Mosquitto/MySQL/Redis/Vaultwarden ou de second stockage Blob (Tâches 7/10/11/16).
 
 ## Cible produit et inventaire complet des ressources
 
@@ -52,7 +59,7 @@ Un utilisateur doit pouvoir :
 
 1. amorcer MiniCloud sur un hôte (local/SSH) et créer tenant, souscription, projet, resource groups ;
 2. déclarer ses identités : utilisateurs locaux, groupes, rôles, service principals, applications OIDC, managed identities système/user-assigned, credentials fédérés ;
-3. déclarer ses services : bases SQL (PostgreSQL, **MariaDB uniquement**), cache (**Valkey**, **Memcached**), stockage S3, Drive, Git, messagerie (Artemis, NATS, MQTT), VPN, web statique, Container Apps, DNS, Notify, **KeyVault compatible API Azure**, coffres natifs, transit ;
+3. déclarer ses services : bases SQL (PostgreSQL, **MariaDB uniquement**), cache (**Valkey**, **Memcached**), **stockage objet unifié MinIO/S3 + Azure Blob REST** (`storage/object`, alias `storage/s3`), Drive, Git, **messagerie unifiée ActiveMQ Artemis** (AMQP 1.0, JMS, MQTT 5 + compatibilité Service Bus/Event Hubs), VPN, web statique, Container Apps, DNS, Notify, **KeyVault compatible API Azure**, coffres natifs, transit ;
 4. consommer chaque service depuis un pod ou une application externe avec TLS vérifié, trust bundle interne, nom interne stable et MSI transparente ;
 5. administrer : sauvegardes/restauration, rotation des secrets/certificats, quotas, locks, audit, réglages versionnés, DNS/DDNS/ACME, observabilité et alertes ;
 6. tout déclarer via OpenTofu/portail/CLI/API, avec le même RBAC et le même audit.
@@ -67,16 +74,17 @@ Un utilisateur doit pouvoir :
 | Secrets | KeyVault, secretRefs, vault sets, transit keys, rotation | existe (API interne) | **API Key Vault alignée Azure** (secrets/keys/certificates, SDK azure-keyvault compatible), credentials DB courts, leases, rotation propagée, UI/CLI/OpenTofu ; **Vaultwarden supprimé** |
 | Données SQL | `sql/postgresql`, `sql/mariadb` | `sql/postgresql` existe ; **MariaDB à créer** ; **`sql/mysql` retiré du catalogue public** | reload automatique TLS, backups testés, credentials courts MSI ; aucune image/ressource MySQL exposée |
 | Cache | `cache/valkey`, `cache/memcached` | image Valkey derrière l’ancien nom `db/redis` ; Memcached absent | **retirer Redis du catalogue public** ; `cache/valkey` = mot de passe/ACL/TLS/health/backup ; `cache/memcached` = TLS sidecar privé, health/stats, aucun port public ; legacy `db/redis` caché/migration |
-| Stockage | `storage/s3`, `storage/drive` | existe/TLS via sidecar | quotas, backup/restore, endpoints internes/TLS, credentials via secretRefs, tests de conformité |
+| Stockage | `storage/object` (alias `storage/s3`), `storage/drive` | MinIO existant pour S3 ; Drive existe/TLS via sidecar | **un seul backend MinIO** : S3 + Azure Blob REST sur les mêmes buckets/objets/quotas/versioning/backups ; endpoints internes/TLS, credentials via secretRefs/MSI/SPN, aucun second service Blob |
 | Git | `dev/git` (Forgejo) | existe/TLS via sidecar | admin/OIDC/webhooks? backup/restore, HTTPS interne, Git clone via TLS, tests |
-| Messagerie | `messaging/broker` (Artemis), `eventbroker` (NATS), `mqtt` legacy | existe/TLS via sidecar | TLS natif/terminé, auth comptes/clients, files/topics, backup, health, exemples |
+| Messagerie | `messaging/broker` (ActiveMQ Artemis) unique | existe/TLS via sidecar ; NATS/Mosquitto legacy encore présents | **Artemis seul backend** : AMQP 1.0, JMS, MQTT 5, compatibilité Azure Service Bus/Event Hubs (AMQP 1.0 + CBS/JWT), files/topics/subscriptions, auth MSI/SPN et comptes/clients, backup, health ; **NATS/Mosquitto retirés** du catalogue public et des déploiements |
 | Réseau | `network/dns-zone`, records, ingress, DDNS, `network/vpn` | existe | service discovery inter-pods, DNS interne, ACME multi-providers, VPN peers/backup/TLS |
 | Web/Compute | `web/static`, `compute/container-app` | existe | probes HTTPS, service discovery, MSI/SDK example, rolling/restart, quotas, backups |
 | Sécurité/PKI | CA interne, trust bundle, ACME, certificats | existe | rotation/reload complets, statut/expiration, ACME staging, config API/UI, sauvegarde CA |
 | KeyVault/Vault/Transit | `security/keyvault`, `/vault/sets`, `/transit/keys` | existe | API data-plane Azure Key Vault (secrets/keys/certificates), SDK Python/Node/Go, UI/CLI/OpenTofu complets, rotation/leases, policies, remplacement définitif de Vaultwarden |
 | Notifications | `notify/notify`, channels/messages | existe | UI/CLI/OpenTofu, delivery failure/health metrics, intégration alertes |
 | Sauvegardes | `minicloud_resource_backup`, restore, host backup repo/snapshots | existe | couverture par service, planification/politique, tests de restauration réels |
-| Exploitation | audit, opérations, réglages, hôte, runtime local/k3s | existe | observabilité, santé TLS/DB/DNS, portail/CLI complets, docs ops |
+| Exploitation | audit, opérations, réglages, hôte, runtime local/k3s | existe | observabilité, santé TLS/DB/DNS, docs ops |
+| Administration | API, CLI, portail, Terraform/OpenTofu | surfaces partielles | **toute nouvelle capacité administrable dans les 4 surfaces** avec RBAC/audit/tests de parité et matrice `admin-surface-matrix.md` |
 
 ### Matrice de compatibilité Azure par composant
 
@@ -86,11 +94,11 @@ Un utilisateur doit pouvoir :
 | Identity / OIDC | OIDC/OAuth v2, `/identity/{tenant}/v1` et `/v2.0`, découverte/JWKS, client_credentials applications/service principals, private_key_jwt, refresh, PKCE | MSAL Python/Node/Go/Java/C#, `azure-identity` (`ClientSecretCredential`, `ClientCertificateCredential`, `ManagedIdentityCredential`) | MSI/SPN/user/group |
 | PKI / certificats | Key Vault Certificates API + CA interne, trust bundle | `azure-keyvault-certificates`, clients TLS standard | MSI/SPN + RBAC |
 | Key Vault | Data plane Azure Key Vault Secrets/Keys/Certificates + CLI/SDK | `azure-keyvault-secrets/keys/certificates` | MSI/SPN + RBAC |
-| Stockage objet | Azure Blob Storage REST (containers/blobs, SAS/Bearer, snapshots/versioning) + API S3 conservée | `azure-storage-blob`, MinIO/S3 SDKs, CLI | MSI/SPN, clé de compte/SAS optionnelle |
+| Stockage objet | **Unifié sur MinIO/S3** : API S3 existante + Azure Blob REST (containers/blobs, SAS/Bearer, snapshots/versioning, metadata, `nextLink`) sur les **mêmes** buckets/objets | `azure-storage-blob`, MinIO/S3 SDKs, CLI | MSI/SPN, clé de compte/SAS optionnelle |
 | Stockage fichiers | Drive HTTP/WebDAV avec endpoints stables + management/ARM | clients HTTP/WebDAV, navigateur | OIDC/MSI/SPN selon route |
 | SQL PostgreSQL/MariaDB | Protocoles wire standards + `<server>.<internalDomain>` TLS, auth password ET token MSI/SPN (token comme credential via gateway), DSN/outputs Azure-like | `psql`, `mariadb`, `psycopg`, `PyMySQL`, SQLAlchemy, drivers Go/JDBC | MSI/SPN token ou password court |
-| Cache Valkey/Memcached | Endpoints `<service>.<internalDomain>` TLS, ACL/AUTH token, stats/health ; auth MSI/SPN via gateway/proxy | clients Valkey/Redis/Memcached standards, `azure-identity` pour obtenir le token | MSI/SPN token, ACL/password |
-| Messagerie | AMQP 1.0 + CBS/JWT (Service Bus/Event Hubs comme cible), MQTT 5/TLS, NATS ; management/ARM | `azure-servicebus`, `azure-eventhub`, clients AMQP/MQTT/NATS | MSI/SPN token/CBS, users/clients |
+| Cache Valkey/Memcached | Endpoints `<service>.<internalDomain>` TLS, ACL/AUTH token, stats/health ; auth MSI/SPN via gateway/proxy | clients Valkey/RESP et Memcached standards, `azure-identity` pour obtenir le token | MSI/SPN token, ACL/password |
+| Messagerie | **ActiveMQ Artemis unique** : AMQP 1.0, JMS, MQTT 5/TLS + passerelle/adaptateur **AMQP 1.0 + CBS/JWT** pour Service Bus/Event Hubs ; management/ARM | `azure-servicebus`, `azure-eventhub`, clients JMS/AMQP/MQTT | MSI/SPN token/CBS, users/clients |
 | DNS | Azure DNS REST management API + records, RFC2136/TSIG, DDNS providers, ACME | `azure-mgmt-dns`, DNS/HTTP clients | MSI/SPN + RBAC |
 | Web/Container Apps | Endpoints identiques par service (ingress TLS public/interne), logs/health/management ARM-like | HTTP/HTTPS, `azure-*` management si applicable | OIDC/MSI/SPN |
 | VPN | WireGuard standard + management/ARM, peers/secrets | clients WireGuard, CLI/API | MSI/SPN pour l’API, clés peers |
@@ -101,29 +109,34 @@ Toute incompatibilité mineure (opération SDK non supportée, algorithme non di
 ### Services et contrats à compléter en priorité
 
 - **P0** : MariaDB managée, découverte de services/endpoints internes, credentials DB courts MSI, MSAL `client_credentials` application, reload TLS natif, compatibilité azure-identity testée.
-- **P1** : Valkey TLS/ACL/backup et Memcached TLS/health, intégration complète KeyVault/vault/transit pour toutes les ressources, service discovery k3s Services, ACME/DNS provider configurable par API/UI, santé/observabilité.
-- **P2** : durcissement k3s (Services/NetworkPolicy/PVC), portail/CLI exhaustifs, exemples multi-langages, matrices de compatibilité et docs d’exploitation.
+- **P1** : Valkey TLS/ACL/backup et Memcached TLS/health, stockage objet unifié S3+Azure Blob sur MinIO, consolidation Artemis (AMQP/JMS/MQTT + Service Bus/Event Hubs), intégration complète KeyVault/vault/transit pour toutes les ressources, service discovery k3s Services, ACME/DNS provider configurable par API/UI, santé/observabilité.
+- **P2** : durcissement k3s (Services/NetworkPolicy/PVC), portail/CLI/Terraform exhaustifs pour toutes les nouvelles capacités, exemples multi-langages, matrices de compatibilité et docs d’exploitation.
+
+**Règle par tâche :** chaque tâche qui introduit une capacité, un objet, une action, un réglage, un statut ou un protocole doit livrer ou mettre à jour ses quatre surfaces d’administration (API, CLI, portail, Terraform/OpenTofu) et ses entrées dans `docs/reference/admin-surface-matrix.md` ; les tâches 0 et 16 vérifient automatiquement cette couverture. Une tâche ne peut pas être déclarée terminée si une des quatre surfaces manque pour une capacité ajoutée.
 
 ---
 
 ## Phase 0 — Socle, contrats et harnais de conformité
 
-### Task 0: Matrice de conformité et harnais de tests croisés
+### Task 0: Matrice de conformité, matrice d’administration et harnais de tests croisés
 
 **Files:**
 - Create: `docs/reference/resource-conformance-matrix.md`
+- Create: `docs/reference/admin-surface-matrix.md`
 - Create: `internal/integration/conformance_test.go`
+- Create: `internal/integration/admin_surface_test.go`
 - Modify: `scripts/ci_local.sh`
 
 **Interfaces:**
-- Produces: fonction `runResourceConformance(t, catalog.Type)` dans les tests d’intégration et table Markdown générée/maintenue listant chaque type provider/kind avec TLS, MSI, secrets, backup, actions, OpenTofu, portail, tests.
-- Consumes: `internal/providers.RegisterAll`, `internal/catalog`, `internal/server` test environment.
+- Produces: fonction `runResourceConformance(t, catalog.Type)` dans les tests d’intégration et tables Markdown listant chaque type provider/kind avec TLS, MSI/SPN, secrets, backup, actions, protocoles/endpoints, tests **et** chaque capacité avec API, CLI, portail, Terraform/OpenTofu, RBAC/audit, tests, limites.
+- Produces: `runAdminSurfaceConformance(t)` vérifiant qu’une capacité déclarée est enregistrée dans `/api/v1/openapi.json`, une commande `minicloud` existe, une route/écran portail existe et une ressource/data source provider OpenTofu existe (ou `minicloud_setting` documenté) ; échec CI si une des quatre surfaces manque.
+- Consumes: `internal/providers.RegisterAll`, `internal/catalog`, `internal/server`, registre CLI, routes portail et provider OpenTofu test environment.
 
-- [ ] **Step 1:** écrire un test qui parcourt tous les `ResourceType` visibles du catalogue et échoue si un type n’a pas de ligne de matrice ou de test de conformité associé.
-- [ ] **Step 2:** implémenter la table de matérialisation et vérifier l’échec attendu avant remplissage.
-- [ ] **Step 3:** ajouter des scénarios de fumée par famille (SQL, stockage, Git/Drive, messaging, VPN, web, container, DNS, KeyVault, Notify, backup, identité).
-- [ ] **Step 4:** exécuter `go test ./internal/integration -run Conformance` et `./scripts/ci_local.sh`.
-- [ ] **Step 5:** commit `test: add resource conformance matrix and harness`.
+- [ ] **Step 1:** écrire les tests qui parcourent tous les `ResourceType` visibles et toutes les nouvelles capacités déclarées, et échouent si une ligne de matrice, un test de conformité ou une des quatre surfaces API/CLI/portail/Terraform manque.
+- [ ] **Step 2:** implémenter les tables de matérialisation et vérifier l’échec attendu avant remplissage ; inclure les colonnes « moteur unique / OSS réutilisé » et « remplacement legacy ».
+- [ ] **Step 3:** ajouter des scénarios de fumée par famille (SQL, stockage objet unifié S3/Blob, Git/Drive, messaging Artemis/AMQP/JMS/MQTT, VPN, web, container, DNS, KeyVault, Notify, backup, identité) et un scénario d’administration via chacune des quatre surfaces.
+- [ ] **Step 4:** exécuter `go test ./internal/integration -run 'Conformance|AdminSurface'` et `./scripts/ci_local.sh`.
+- [ ] **Step 5:** commit `test: add resource and admin-surface conformance harnesses`.
 
 ---
 
@@ -214,18 +227,18 @@ Toute incompatibilité mineure (opération SDK non supportée, algorithme non di
 **Files:**
 - Create: `internal/providers/mariadb.go`, `internal/providers/mariadb_test.go`
 - Modify: `internal/providers/catalog.go`, `internal/providers/service_metadata.go`, `internal/providers/common.go`, `internal/providers/catalog_test.go`, `internal/providers/sql.go`, `internal/providers/sql_test.go`, `internal/database/managed.go`
-- Modify: `docs/usage.md`, `docs/architecture.md`, `docs/administration.md`, `portal/src/lib/screens/*`, `examples/homelab/platform/main.tf`, `examples/homelab/platform/variables.tf`
-- Modify: `docs/usage.md`, `docs/architecture.md`, `examples/homelab/platform/main.tf`, `examples/homelab/platform/variables.tf`
+- Modify: `docs/usage.md`, `docs/architecture.md`, `docs/administration.md`, `internal/cli/*`, `portal/src/lib/screens/*`, `provider-opentofu/*`, `examples/homelab/platform/main.tf`, `examples/homelab/platform/variables.tf`
 
 **Interfaces:**
 - Ajouter `sql/mariadb` (image `docker.io/library/mariadb:11.4`, plan small/medium/large), contrat `databases`, `users`, `vault`, `secrets`, `exposure`, `host`, `tls`, `storageGb`, `version`, `image` ; actions `backup`, `restore`, `rotate-secret`, `restart` ; provider admin `mariadbAdmin` via protocole MariaDB TLS vérifié.
 - **Retirer MySQL du catalogue utilisateur** : supprimer `sql/mysql` des types visibles, images par défaut, docs, exemples, portail et tests. Un ancien type `sql/mysql` éventuellement conservé comme alias caché de compatibilité doit résoudre vers une erreur explicite de migration ou vers `sql/mariadb`, jamais vers une image MySQL. Le driver SQL interne (protocole MariaDB) reste autorisé mais n’est jamais présenté comme un service MySQL.
 - Décision : le control-plane MariaDB (`BuildManagedSpec` mode `mariadb`) reçoit aussi TLS natif et un DSN TLS vérifié, avec `require-secure-transport=ON`.
+- Administration : `sql/mariadb` et ses actions/statuts sont disponibles dans l’API, le CLI, le portail et Terraform/OpenTofu via les schémas/contrats partagés, avec tests de parité de la matrice d’administration.
 
 - [ ] **Step 1:** tests rouges : catalogue contient `sql/mariadb` et **ne contient plus `sql/mysql` visible**, création d’une ressource MariaDB avec `databases/users`, réconciliation idempotente via admin mock TLS, secretRefs utilisateur générés, TLS args/CA/key montés, refus d’une connexion admin sans CA vérifiée ; test de migration/erreur claire pour un ancien `sql/mysql`.
 - [ ] **Step 2:** implémenter `mariadbProvider` partageant la logique SQL et les hooks TLS ; ajouter `mariadbProviderTLS` (cert/key/CA + args `--ssl-ca --ssl-cert --ssl-key --require-secure-transport=ON`).
 - [ ] **Step 3:** implémenter `mariadbAdmin` avec DSN TLS `verify-full` et tests de rotation de password.
-- [ ] **Step 4:** ajouter les exemples OpenTofu `sql/mariadb`, les variables d’image/version et la documentation de connexion TLS/MSI ; nettoyer toutes les mentions MySQL du portail, du CLI, des docs et des exemples.
+- [ ] **Step 4:** ajouter les surfaces CLI/portail/Terraform `sql/mariadb`, les exemples OpenTofu, les variables d’image/version et la documentation de connexion TLS/MSI ; tester la parité API/CLI/portail/Terraform et nettoyer toutes les mentions MySQL du portail, du CLI, des docs et des exemples.
 - [ ] **Step 5:** lancer `go test ./internal/providers ./internal/database`, vérifier `grep -R "sql/mysql\|MySQL"` ne laisse que des notes de compatibilité/migration explicites, mettre à jour Graphify, commit `feat(sql): add MariaDB managed service and remove MySQL from public catalog`.
 
 ### Task 6: Credentials de base de données courts et sans secret durable côté client
@@ -233,7 +246,7 @@ Toute incompatibilité mineure (opération SDK non supportée, algorithme non di
 **Files:**
 - Create: `internal/store/ent/schema/credentiallease.go`, `internal/domain/credential.go`, `internal/store/credential_leases.go`, `internal/credentials/broker.go`, `internal/credentials/broker_test.go`
 - Create: `internal/server/database_credentials_handlers.go`, `internal/server/database_credentials_test.go`
-- Modify: `internal/controller/controller.go`, `internal/resources/service.go`, `internal/providers/sql.go`, `internal/providers/sql_test.go`, `provider-opentofu/` (data source/action ou ressource de lecture)
+- Modify: `internal/controller/controller.go`, `internal/resources/service.go`, `internal/providers/sql.go`, `internal/providers/sql_test.go`, `internal/cli/*`, `portal/src/lib/screens/*`, `provider-opentofu/*` (data source/action ou ressource de lecture)
 
 **Interfaces:**
 - `type CredentialLease { UID, TenantUID, ResourceUID, Username, ExpiresAt, SecretRef, Status }` (secretRef pointe vers le stockage chiffré ; la valeur n’est jamais journalisée ni retournée hors réponse HTTPS/RBAC).
@@ -241,33 +254,35 @@ Toute incompatibilité mineure (opération SDK non supportée, algorithme non di
   - `POST /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/credentials:issue` avec `{user, ttlSeconds}` ; exige `secrets/reveal` ou permission dédiée `credentials/issue` sur la ressource ; exige une identité MSI ou un bearer autorisé.
   - `DELETE /api/v1/.../credentials/{leaseUID}` / contrôleur périodique pour rotation/révocation à expiration.
 - `sqlProvider` expose `IssueCredential(ctx, resource, user, ttl)` qui génère un mot de passe aléatoire, l’applique au backend (`ALTER USER`/`CREATE OR REPLACE USER` via connexion admin TLS), l’enregistre chiffré dans un lease, et programme la rotation à l’expiration.
+- Administration : émission, liste, révocation et statut des leases accessibles via API (`credentials:issue`, `DELETE`), CLI `minicloud db credentials ...`, portail (sans réaffichage des valeurs après création) et Terraform/OpenTofu (data source/action ou ressource dédiée avec attributs `sensitive`), avec RBAC/audit identiques et tests de parité.
 
 - [ ] **Step 1:** tests rouges : émission de lease via un jeton MSI + RBAC ressource, lecture unique du secret, expiration/rotation par contrôleur, invalidité après suppression de l’identité, audit sans valeur secrète, refus d’un reader non autorisé.
 - [ ] **Step 2:** implémenter schéma Ent + store + génération des migrations.
 - [ ] **Step 3:** implémenter le broker et l’action provider SQL MariaDB/PostgreSQL avec connexion admin TLS ; ne jamais écrire le mot de passe dans `Resource.Spec`, `Outputs` ou logs.
 - [ ] **Step 4:** ajouter la boucle contrôleur de ménage et les hooks de rotation ; tester la concurrence/leases.
-- [ ] **Step 5:** mettre à jour les exemples Python (`credentials:issue` plutôt que reveal longue durée) et la doc sécurité/RBAC.
+- [ ] **Step 5:** ajouter les surfaces CLI/portail/Terraform des leases et tester la parité API/CLI/portail/Terraform ; mettre à jour les exemples Python (`credentials:issue` plutôt que reveal longue durée) et la doc sécurité/RBAC.
 - [ ] **Step 6:** commit `feat(data): add short-lived database credential leases`.
 
-### Task 7: Complétude des services restants (Valkey, Memcached, S3, Drive, Git, messaging, VPN, web, container-app)
+### Task 7: Complétude des services restants (Valkey, Memcached, objet unifié, Drive, Git, Artemis, VPN, web, container-app)
 
 **Files:**
-- Create: `internal/providers/valkey.go`, `internal/providers/memcached.go`
+- Create: `internal/providers/valkey.go`, `internal/providers/memcached.go`, `internal/providers/objectstorage.go`
 - Modify: `internal/providers/catalog.go`, `internal/providers/common.go`, `internal/providers/service_metadata.go`, `internal/providers/storage.go`, `internal/providers/drive.go`, `internal/providers/git.go`, `internal/providers/messaging.go`, `internal/providers/vpn.go`, `internal/providers/web.go`, `internal/providers/containerapp.go`
 - Create/Modify tests de conformité par service sous `internal/providers/*_test.go`
-- Modify: `examples/homelab/platform/main.tf` et docs de chaque service
+- Modify: `internal/cli/*`, `portal/src/lib/screens/*`, `provider-opentofu/*`, `examples/homelab/platform/main.tf` et docs de chaque service
 
 **Interfaces:**
-- Chaque type du catalogue doit avoir : schéma `additionalProperties:false`, TLS vérifié, injecter les variables MSI/trust bundle sans écraser `spec.env`, healthcheck/Observe, actions `backup/restore/rotate-secret/restart` selon pertinence, secretsKeyVault/générés en `secretRefs`, outputs `internalHost`/`internalPort`/`internalUrl`, limite quota/plan.
+- Chaque type du catalogue doit avoir : schéma `additionalProperties:false`, TLS vérifié, injecter les variables MSI/trust bundle sans écraser `spec.env`, healthcheck/Observe, actions `backup/restore/rotate-secret/restart` selon pertinence, secretsKeyVault/générés en `secretRefs`, outputs `internalHost`/`internalPort`/`internalUrl`, limite quota/plan, et administration dans API/CLI/portail/Terraform.
 - `cache/valkey` : remplacer le nom public `db/redis`/« MiniCloud Redis » ; image `docker.io/valkey/valkey:8`, mot de passe/ACL généré, TLS natif ou sidecar TLS générique, healthcheck `PING`, snapshot/backup si activé ; `db/redis` reste uniquement un alias caché de migration (jamais affiché dans catalogue/UI/docs).
 - `cache/memcached` : image Memcached épinglée, aucune exposition publique, TLS obligatoire via sidecar interne (le protocole Memcached n’a pas de TLS natif standard), healthcheck `stats`, limites mémoire/CPU, pas de sauvegarde durable par défaut (cache éphémère) mais action `restart`/`flush` contrôlée ; secrets/SASL uniquement si l’image ciblée le supporte.
-- `storage/s3` : MinIO avec TLS/CA, credentials générés, bucket versioning/retention, admin TLS vérifié.
-- `storage/drive`, `dev/git`, `messaging/*`, `network/vpn`, `web/static`, `compute/container-app` : endpoints internes TLS, admin/backups, variables MSI visibles, tests de non-régression.
+- **Stockage objet unifié** : créer le contrat canonique `storage/object` (« MiniCloud Object Storage ») routé vers le même provider/backend MinIO que `storage/s3`, qui reste un alias compatible. Le schéma expose `protocols` (`s3`, `azure-blob`), `buckets`, `versioning`, `quotaGb`/`storageGb`, lifecycle/retention ; un seul namespace de buckets/objets, une seule gestion de credentials/quotas/versioning/backups. L’adaptateur Azure Blob REST réel est livré en Task 10 ; Task 7 ne crée aucun second backend ni synchronisation.
+- **Messagerie unique Artemis** : `messaging/broker` utilise ActiveMQ Artemis comme seul backend et expose AMQP 1.0, JMS et MQTT 5 (plus les protocoles Artemis internes utiles), avec files/topics/subscriptions, users/clients, auth MSI/SPN et comptes/clients, TLS, backup. Retirer `messaging/eventbroker` (NATS) et `messaging/mqtt` (Mosquitto) du catalogue public, des images par défaut et des déploiements ; ce ne sont plus que des alias cachés de migration ou des erreurs explicites, jamais un backend déployé. L’alias `messaging/artemis` est consolidé vers `messaging/broker`. La compatibilité Azure Service Bus/Event Hubs est livrée en Task 11 au-dessus d’Artemis.
+- `storage/drive`, `dev/git`, `network/vpn`, `web/static`, `compute/container-app` : endpoints internes TLS, admin/backups, variables MSI visibles, tests de non-régression, surfaces API/CLI/portail/Terraform.
 
-- [ ] **Step 1:** tests de conformité génériques et tests spécifiques TLS/MSI/admin/backup pour chaque service ; échec attendu sur les services incomplets.
-- [ ] **Step 2:** compléter les providers et leurs schémas/actions ; ajouter `cache/valkey` (sans branding Redis public), `cache/memcached` et TLS/health/limites documentés ; ajouter tests de migration/absence de Redis dans le catalogue public.
-- [ ] **Step 3:** ajouter les tests d’exemple OpenTofu/CLI pour chaque famille et vérifier les actions.
-- [ ] **Step 4:** commit `feat(catalog): complete service contracts, TLS, health and backups`.
+- [ ] **Step 1:** tests de conformité génériques et tests spécifiques TLS/MSI/SPN/admin/backup pour chaque service ; échec attendu sur les services incomplets ; tests vérifiant l’absence de Redis/MySQL/NATS/Mosquitto et d’un second stockage Blob dans le catalogue public et les images déployées.
+- [ ] **Step 2:** compléter les providers et leurs schémas/actions ; ajouter `cache/valkey`, `cache/memcached`, le contrat `storage/object` + alias `storage/s3` sur MinIO et la consolidation Artemis ; ajouter les migrations/erreurs explicites pour les types legacy.
+- [ ] **Step 3:** ajouter les surfaces API/CLI/portail/Terraform pour chaque nouveau type/action/protocole, les tests de parité d’administration et les exemples OpenTofu/CLI.
+- [ ] **Step 4:** commit `feat(catalog): complete service contracts, unified object storage and Artemis-only messaging`.
 
 ---
 
@@ -291,7 +306,7 @@ Toute incompatibilité mineure (opération SDK non supportée, algorithme non di
 - [ ] **Step 1:** tests rouges wire-level Azure Key Vault secrets (PUT/GET/list/versions/PATCH/DELETE, api-version, formes JSON, erreurs, pagination, RBAC, audit sans valeur), tests keys/certificates et test d’exemples SDK Python/Node/Go si disponibles ; tests vérifiant qu’aucune référence Vaultwarden ne reste dans les fichiers actifs/exemples/templates.
 - [ ] **Step 2:** implémenter le modèle de métadonnées/versions de secrets et les handlers Azure compatibles derrière l’ingress TLS ; brancher secrets, keys et certificates sur Vault/Transit/PKI existants.
 - [ ] **Step 3:** définir et documenter le mapping RBAC/Azure permissions ; interdire toute fuite de valeur dans les logs/audit/erreurs et tester les cas 401/403/404/409.
-- [ ] **Step 4:** ajouter les SDK/tests de compatibilité et exemples `SecretClient(vault_url=..., credential=ManagedIdentityCredential())` ; mettre à jour OpenTofu/CLI/portail pour créer/lire les secrets via le même modèle.
+- [ ] **Step 4:** ajouter les SDK/tests de compatibilité et exemples `SecretClient(vault_url=..., credential=ManagedIdentityCredential())` ; ajouter/mettre à jour API, CLI, portail et Terraform/OpenTofu pour créer/lire/versionner/rotationner les secrets, keys et certificats via le même modèle, avec tests de parité des quatre surfaces.
 - [ ] **Step 5:** purger Vaultwarden et vaultwarden-secrets-api des exemples/docs/catalogues/templates actifs ; mettre à jour les specs et exécuter `grep -R "Vaultwarden\|vaultwarden"` pour ne garder que les notes historiques explicites.
 - [ ] **Step 6:** lancer les tests, `scripts/ci_local.sh`, Graphify, commit `feat(keyvault): expose Azure-compatible Key Vault API and retire Vaultwarden`.
 
@@ -299,7 +314,7 @@ Toute incompatibilité mineure (opération SDK non supportée, algorithme non di
 
 **Files:**
 - Create: `internal/azurecompat/middleware.go`, `internal/azurecompat/errors.go`, `internal/azurecompat/arm.go`, `internal/azurecompat/arm_test.go`, `internal/azurecompat/sdk_matrix_test.go`
-- Modify: `internal/server/server.go`, `internal/server/identity_provider_handlers.go`, `internal/auth/tokens.go`, `internal/auth/idp.go`, `internal/msi/agent.go`, `internal/msi/msi_test.go`, `internal/rbac/rbac.go`, `internal/audit/audit.go`
+- Modify: `internal/server/server.go`, `internal/server/identity_provider_handlers.go`, `internal/auth/tokens.go`, `internal/auth/idp.go`, `internal/msi/agent.go`, `internal/msi/msi_test.go`, `internal/rbac/rbac.go`, `internal/audit/audit.go`, `internal/cli/*`, `portal/src/lib/screens/PlatformSettingsScreen.svelte`, `provider-opentofu/resource_setting.go`
 - Create: `docs/compatibility/azure-sdk-matrix.md`
 
 **Interfaces:**
@@ -309,49 +324,51 @@ Toute incompatibilité mineure (opération SDK non supportée, algorithme non di
   - `WriteAzurePage` / `ParseIfMatch` / LRO helpers `202 + Location + Azure-AsyncOperation + Retry-After` pour le management plane.
   - Management-plane ARM-like router `/subscriptions/{subscription}/resourceGroups/{resourceGroup}/providers/{namespace}/{type}/{name}` (et listes) mappé vers le même modèle/store/opérations/RBAC/audit que l’API MiniCloud ; les IDs/opérations sont stables et documentés. Les routes MiniCloud existantes restent inchangées.
 - `docs/compatibility/azure-sdk-matrix.md` : tableau service × SDK × endpoints/opérations supportés × auth MSI/SPN × limites.
+- Administration : réglages versionnés `azureCompatibility` (activation des surfaces/protocoles Azure par service, mappings scopes/audiences, endpoints publiés) et statut de compatibilité exposés via API, CLI, portail et Terraform/OpenTofu (`minicloud_setting` ou ressource dédiée) ; secrets et tokens jamais réaffichés.
 - Toutes les ressources et tous les endpoints data-plane futurs consomment ce middleware au lieu de dupliquer l’auth ou les formats d’erreur.
 
 - [ ] **Step 1:** tests rouges : un même appel ARM-like/data-plane avec MSI système, MSI user-assigned, SPN secret et SPN certificat produit le même statut/RBAC/audit ; jeton expiré/mauvais tenant/mauvais scope/principal supprimé = 401/403 ; formats d’erreur, `nextLink`, LRO, ETag/If-Match et `x-ms-request-id` conformes.
 - [ ] **Step 2:** implémenter `azurecompat`, brancher le middleware sur les routes existantes (KeyVault, storage, SQL/cache, messaging, DNS, web/container, notify, audit) sans casser les réponses MiniCloud existantes.
 - [ ] **Step 3:** implémenter le routeur ARM-like pour les ressources et opérations, avec mapping subscription/project/resourceGroup et tests de parité avec `/api/v1/...`.
-- [ ] **Step 4:** ajouter les tests de compatibilité SDK (Go d’abord, puis Python/Node en harnais CI conditionnel) et la matrice de limites.
-- [ ] **Step 5:** commit `feat(azurecompat): add universal MSI/SPN auth and ARM-like API layer`.
+- [ ] **Step 4:** ajouter les tests de compatibilité SDK (Go d’abord, puis Python/Node en harnais CI conditionnel), la matrice de limites et les surfaces d’administration API/CLI/portail/Terraform des réglages/statuts de compatibilité avec tests de parité.
+- [ ] **Step 5:** commit `feat(azurecompat): add universal MSI/SPN auth, admin surfaces and ARM-like API layer`.
 
-### Task 10: Data-plane Azure-compatible — SQL, cache et stockage
+### Task 10: Data-plane Azure-compatible — SQL, cache et stockage objet unifié
 
 **Files:**
 - Create: `internal/azurecompat/storage_blob.go`, `internal/azurecompat/storage_blob_test.go`, `internal/azurecompat/sql_token_gateway.go`, `internal/azurecompat/sql_token_gateway_test.go`, `internal/azurecompat/cache_gateway.go`, `internal/azurecompat/cache_gateway_test.go`
-- Modify: `internal/providers/storage.go`, `internal/providers/sql.go`, `internal/providers/mariadb.go`, `internal/providers/valkey.go`, `internal/providers/memcached.go`, `internal/providers/common.go`, `internal/server/server.go`
+- Modify: `internal/providers/storage.go`, `internal/providers/objectstorage.go`, `internal/providers/sql.go`, `internal/providers/mariadb.go`, `internal/providers/valkey.go`, `internal/providers/memcached.go`, `internal/providers/common.go`, `internal/server/server.go`, `internal/cli/*`, `portal/src/lib/screens/*`, `provider-opentofu/*`
 - Modify: `examples/homelab/platform/main.tf`, `docs/usage.md`, `docs/architecture.md`
 
 **Interfaces:**
-- **Storage** : exposer une surface Azure Blob REST compatible (`https://<account>.blob.<internalDomain>` ou route dédiée) : containers/blobs GET/PUT/HEAD/DELETE, list avec `nextLink`, metadata/tags, content-type, ETag/If-Match, `x-ms-version`, authentification MSI/SPN + éventuellement clé/SAS ; conserver l’API S3 existante. Tester avec `azure-storage-blob` (Python/Node/Go) si disponible et tests wire-level Go sinon.
+- **Stockage objet unifié** : l’adaptateur `storage_blob.go` expose l’API Azure Blob REST compatible **au-dessus des buckets/objets MinIO existants** du service `storage/object` (`storage/s3` alias) : containers/blobs GET/PUT/HEAD/DELETE, list avec `nextLink`, metadata/tags, content-type, ETag/If-Match, `x-ms-version`, authentification MSI/SPN + éventuellement clé/SAS. Aucun second store, aucune copie/synchronisation : S3 et Blob lisent/écrivent les mêmes objets/versioning/quotas/backups MinIO. Réutiliser les bibliothèques/protocoles open source disponibles pour le wire Azure Blob ; sinon l’adaptateur reste mince et testé wire-level + SDK `azure-storage-blob`.
 - **SQL** : chaque ressource MariaDB/PostgreSQL expose un hostname interne stable et accepte soit un mot de passe court, soit un jeton MSI/SPN présenté comme credential via gateway TLS (validation JWKS/audience `https://ossrdbms-aad.database.windows.net` ou scope local, mapping utilisateur DB/RBAC, expiration/rotation) ; aucun mot de passe longue durée dans l’app. Tester avec `psycopg`/`mariadb`/`psql`/`mariadb` CLI et `azure-identity`.
 - **Cache** : Valkey/Memcached exposés sur hostnames internes TLS ; Valkey accepte ACL/password ou jeton MSI/SPN via proxy d’auth (username/object_id + token comme password, scope/cache service mapping) ; Memcached TLS via sidecar + auth/SASL si disponible, sinon accès privé documenté et testé ; health/stats et refus propre des credentials invalides.
-- Chaque service accepte MSI et SPN avec le même résultat ; les erreurs/audittrails ne contiennent jamais le token/secret.
+- Chaque service accepte MSI et SPN avec le même résultat ; les erreurs/audittrails ne contiennent jamais le token/secret. Les protocoles activés, endpoints, credentials/leases et statuts sont administrables via API, CLI, portail et Terraform/OpenTofu.
 
-- [ ] **Step 1:** tests rouges wire-level et tests SDK conditionnels : Blob PUT/GET/list/range/HEAD/ETag/erreurs Azure ; SQL token login MSI/SPN/expiration/rotation ; Valkey/Memcached TLS + auth token/ACL + refus clair.
-- [ ] **Step 2:** implémenter les gateways/adaptateurs et brancher les providers sur les endpoints internes ; conserver S3 et les DSN standards.
-- [ ] **Step 3:** ajouter les exemples Python/Node/Go `azure-storage-blob`, `psycopg`/`mariadb` + `ManagedIdentityCredential`, Valkey/Memcached TLS avec MSI/SPN.
-- [ ] **Step 4:** tests de rotation/expiration/révocation et de non-fuite dans logs/audit ; mise à jour de la matrice SDK.
-- [ ] **Step 5:** commit `feat(azurecompat): add Azure-compatible storage, SQL token auth and cache gateways`.
+- [ ] **Step 1:** tests rouges wire-level et tests SDK conditionnels : Blob PUT/GET/list/range/HEAD/ETag/erreurs Azure **sur les mêmes objets qu’un client S3**, absence de second backend/sync ; SQL token login MSI/SPN/expiration/rotation ; Valkey/Memcached TLS + auth token/ACL + refus clair.
+- [ ] **Step 2:** implémenter les gateways/adaptateurs (Blob au-dessus de MinIO) et brancher les providers sur les endpoints internes ; conserver S3 et les DSN standards.
+- [ ] **Step 3:** ajouter les exemples Python/Node/Go `azure-storage-blob` + S3 sur le même bucket, `psycopg`/`mariadb` + `ManagedIdentityCredential`, Valkey/Memcached TLS avec MSI/SPN.
+- [ ] **Step 4:** ajouter les surfaces API/CLI/portail/Terraform des protocoles/endpoints/statuts/leases et les tests de parité ; tester rotation/expiration/révocation et non-fuite dans logs/audit ; mettre à jour la matrice SDK.
+- [ ] **Step 5:** commit `feat(azurecompat): add unified object storage, SQL token auth and cache gateways`.
 
-### Task 11: Data-plane Azure-compatible — messagerie, DNS, edge et observabilité
+### Task 11: Data-plane Azure-compatible — messagerie Artemis, DNS, edge et observabilité
 
 **Files:**
 - Create: `internal/azurecompat/servicebus.go`, `internal/azurecompat/servicebus_test.go`, `internal/azurecompat/dns_azure.go`, `internal/azurecompat/dns_azure_test.go`, `internal/azurecompat/http_endpoint.go`, `internal/azurecompat/http_endpoint_test.go`
-- Modify: `internal/providers/messaging.go`, `internal/providers/dnszone.go`, `internal/providers/vpn.go`, `internal/providers/web.go`, `internal/providers/containerapp.go`, `internal/ingress/ingress.go`, `internal/observability/health.go`
+- Modify: `internal/providers/messaging.go`, `internal/providers/dnszone.go`, `internal/providers/vpn.go`, `internal/providers/web.go`, `internal/providers/containerapp.go`, `internal/ingress/ingress.go`, `internal/observability/health.go`, `internal/cli/*`, `portal/src/lib/screens/*`, `provider-opentofu/*`
 
 **Interfaces:**
-- **Messagerie** : exposer au minimum une passerelle/service compatible AMQP 1.0 avec CBS/JWT pour les patterns Azure Service Bus/Event Hubs (en plus d’Artemis/NATS/MQTT standards), avec management/ARM-like pour queues/topics/subscriptions et auth MSI/SPN ; documenter les opérations SDK supportées et refuser proprement le reste.
+- **Messagerie** : ActiveMQ Artemis reste l’unique backend. Exposer au-dessus du même service Artemis une passerelle/adaptateur **AMQP 1.0 + CBS/JWT** compatible Service Bus/Event Hubs (files/topics/subscriptions, send/receive, auth MSI/SPN), ainsi que les endpoints AMQP 1.0, JMS et MQTT 5 natifs et le management/ARM-like des files/topics/subscriptions. Réutiliser les composants/bibliothèques AMQP/CBS open source maintenus ; aucun second courtier, aucun déploiement NATS/Mosquitto. Refuser proprement les opérations SDK non supportées et documenter la matrice.
 - **DNS** : management-plane Azure DNS-like (`/subscriptions/.../dnsZones/{zone}/...` ou ARM-like `/providers/Microsoft.Network/dnsZones/...`) mappé aux zones/records MiniCloud + RFC2136/DDNS/ACME existants ; tester `azure-mgmt-dns`/wire-level.
-- **Edge/Web/Container** : endpoints HTTP(S) internes/publics identiques par service, `internalHost`/`internalUrl`, health/management API; pas de différence de comportement MSI/SPN ; VPN expose management/ARM-like et clés peers via secrets.
+- **Edge/Web/Container** : endpoints HTTP(S) internes/publics identiques par service, `internalHost`/`internalUrl`, health/management API ; pas de différence de comportement MSI/SPN ; VPN expose management/ARM-like et clés peers via secrets.
 - **Observabilité** : `/metrics` Prometheus/OpenTelemetry et endpoints d’audit/health acceptant MSI/SPN, sans secrets ; compatible avec les patterns Azure Monitor/Log Analytics à documenter (ou limites explicites).
+- **Administration** : protocoles/endpoints de messagerie, opérations SDK supportées, zones/records DNS, endpoints edge/VPN et santé/métriques sont administrables dans API, CLI, portail et Terraform/OpenTofu avec RBAC/audit et tests de parité.
 
-- [ ] **Step 1:** tests rouges wire-level/SDK pour Service Bus/Event Hubs AMQP/CBS (au moins un scénario send/receive + refus), DNS Azure management + records, endpoint HTTP interne/public, métriques/health avec MSI/SPN.
-- [ ] **Step 2:** implémenter les gateways/adaptateurs et le mapping RBAC/ARM ; maintenir les protocoles standards existants.
-- [ ] **Step 3:** ajouter tests de non-régression TLS/MSI/SPN et exemples SDK ; documenter la matrice des opérations supportées/non supportées.
-- [ ] **Step 4:** commit `feat(azurecompat): add Azure-compatible messaging, DNS and edge surfaces`.
+- [ ] **Step 1:** tests rouges wire-level/SDK pour Service Bus/Event Hubs AMQP/CBS sur Artemis (au moins un scénario send/receive + refus), absence de backend NATS/Mosquitto, DNS Azure management + records, endpoint HTTP interne/public, métriques/health avec MSI/SPN.
+- [ ] **Step 2:** implémenter les adaptateurs au-dessus d’Artemis et des services existants (sans nouveau backend) et le mapping RBAC/ARM ; maintenir les protocoles standards existants et réutiliser les bibliothèques open source.
+- [ ] **Step 3:** ajouter les surfaces API/CLI/portail/Terraform pour les protocoles/opérations/endpoints DNS-edge-observabilité et les tests de parité ; tests de non-régression TLS/MSI/SPN et exemples SDK ; documenter les limites.
+- [ ] **Step 4:** commit `feat(azurecompat): add Artemis-backed messaging, DNS and edge surfaces`.
 
 ### Task 12: Gestion API/UI des providers DNS/ACME et de la PKI
 
@@ -366,7 +383,7 @@ Toute incompatibilité mineure (opération SDK non supportée, algorithme non di
 
 - [ ] **Step 1:** tests rouges de réglage versionné + hot reload des routes DNS/ACME, secrets jamais relus, validation des schémas provider, conflit 409.
 - [ ] **Step 2:** implémenter le stockage settings/chiffré et brancher `cloudd`/ingress sur le rechargement.
-- [ ] **Step 3:** ajouter les endpoints `/api/v1/dns/providers`, `/api/v1/pki/status`, CLI `minicloud dns providers ...` et écrans portail.
+- [ ] **Step 3:** ajouter les endpoints `/api/v1/dns/providers`, `/api/v1/pki/status`, le CLI `minicloud dns providers ...`, les écrans portail et la ressource/réglage Terraform/OpenTofu, avec tests de parité des quatre surfaces.
 - [ ] **Step 4:** test d’échec provider (DNS-01 challenge) : statut visible, pas de secret dans l’erreur, route non supprimée.
 - [ ] **Step 5:** commit `feat(dns): manage DNS/ACME providers through versioned settings`.
 
@@ -381,7 +398,7 @@ Toute incompatibilité mineure (opération SDK non supportée, algorithme non di
 - Garantir `DNS01Router`, propagation configurable, retries/backoff, ACME staging CA configurable (`settings/tls.letsencryptStaging`), rotation CA, sauvegarde/restauration de `pki/` et trust bundle.
 
 - [ ] **Step 1:** tests httptest/mock pour chaque nouveau provider + tests d’erreurs (auth, quota, propagation) sans chemin secret dans les messages.
-- [ ] **Step 2:** implémenter les providers manquants et les options de configuration TLS/ACME staging.
+- [ ] **Step 2:** implémenter les providers manquants et les options de configuration TLS/ACME staging ; les exposer via les surfaces API/CLI/portail/Terraform existantes (mêmes réglages versionnés) et tester leur parité.
 - [ ] **Step 3:** tests de reprise après échec challenge et nettoyage TXT ; tests de rotation CA avec validations anciennes/nouvelles.
 - [ ] **Step 4:** documenter le runbook (comptes ACME, zones, DNS-01 wildcard, DDNS, migration CA).
 - [ ] **Step 5:** commit `feat(dns): expand provider coverage and harden ACME/DDNS operations`.
@@ -410,16 +427,17 @@ Toute incompatibilité mineure (opération SDK non supportée, algorithme non di
 
 **Files:**
 - Create: `internal/observability/health.go`, `internal/observability/health_test.go`
-- Modify: `internal/server/server.go` (endpoints `/api/v1/health`/`/metrics` selon décision), `internal/server/architecture_handlers.go`, `internal/controller/controller.go`, `internal/notify/*`, `internal/audit/*`, `internal/server/platform_services.go`
+- Modify: `internal/server/server.go` (endpoints `/api/v1/health`/`/metrics` selon décision), `internal/server/architecture_handlers.go`, `internal/controller/controller.go`, `internal/notify/*`, `internal/audit/*`, `internal/server/platform_services.go`, `internal/cli/*`, `portal/src/lib/screens/*`, `provider-opentofu/*`
 - Modify: `internal/backup/*`, `internal/lifecycle/*`, `scripts/ci_local.sh`, `.github/workflows/security.yml`
 
 **Interfaces:**
 - Health : statut global par composant (PKI/certs expirant, DB/DSN/TLS, DNS providers, runtime/systemd/k3s, sauvegardes, OAuth/JWKS), sans secret ; événements audit/notify sur échec renouvellement/sauvegarde/DB.
 - Backups : vérifier backup/restore réel par service (au moins SQL, S3, Drive, Git, Vault), test de restauration dans CI hors PODMAN optionnel ; documenter RPO/RTO.
 - Sécurité : SBOM/Trivy, rotation clés maître/signature/JWKS avec overlap, rate-limits, audit des actions sensibles, vérification des permissions de fichiers.
+- Administration : santé, métriques, sauvegardes/restauration et alertes accessibles dans API, CLI, portail et Terraform/OpenTofu (data source/status ou ressource backup), avec tests de parité.
 
 - [ ] **Step 1:** tests de santé (cert expiré, DB down, DNS provider down, backup en retard) et absence de fuites de secrets dans `/health`/logs/audit.
-- [ ] **Step 2:** implémenter les endpoints/contrôleurs et les notifications Gotify/Notify.
+- [ ] **Step 2:** implémenter les endpoints/contrôleurs, les surfaces CLI/portail/Terraform de santé/backups/notifications et les notifications Gotify/Notify ; tester la parité des quatre surfaces.
 - [ ] **Step 3:** ajouter les tests de backup/restore par service et les drills documentés.
 - [ ] **Step 4:** mettre à jour le workflow sécurité et le scan CI.
 - [ ] **Step 5:** commit `feat(ops): add health, observability, backup drills and security hardening`.
@@ -428,39 +446,40 @@ Toute incompatibilité mineure (opération SDK non supportée, algorithme non di
 
 ## Phase 6 — OpenTofu, CLI, portail, documentation et exemples
 
-### Task 16: Complétude OpenTofu/CLI/portail pour toutes les ressources
+### Task 16: Complétude API/CLI/portail/Terraform pour toutes les capacités
 
 **Files:**
 - Modify: `provider-opentofu/main.go`, `provider-opentofu/*.go`
-- Modify: `internal/cli/*.go`, `internal/server/*.go` (endpoints manquants)
+- Modify: `internal/cli/*.go`, `internal/server/*.go` (endpoints manquants), `docs/reference/admin-surface-matrix.md`, `internal/integration/admin_surface_test.go`
 - Modify: `portal/src/lib/screens/*`, `portal/src/lib/portalRoutes.ts`, `portal/src/lib/components/*`
-- Create: `provider-opentofu/resource_dns_provider_config.go`, `provider-opentofu/resource_database_credential.go` (ou data source/action selon design), `portal/src/lib/screens/IdentityManagedIdentitiesScreen.svelte` extensions
+- Create: `provider-opentofu/resource_dns_provider_config.go`, `provider-opentofu/resource_database_credential.go` (ou data source/action selon design), `provider-opentofu/resource_azure_compat_setting.go` (si réglage), extensions `portal/src/lib/screens/IdentityManagedIdentitiesScreen.svelte`
 
 **Interfaces:**
-- Chaque objet manipulable par API (providers DNS, credentials DB, UAI, credentials fédérés, sauvegardes, réglages TLS/ingress/backup, certificats/statut) possède une représentation OpenTofu (ressource/data source/attribut sensible) **ou** est couvert par une ressource `minicloud_setting` documentée ; aucun objet d’infrastructure ne reste CLI-only.
-- CLI : `minicloud dns providers`, `minicloud identity user-assigned`, `minicloud identity federated-credential`, `minicloud db credentials`, `minicloud pki status`, `minicloud system health`.
-- Portail : écrans identité/MSI/UAI/fédération, réseau/DNS providers, certificats/PKI, santé, credentials DB ; formulaires générés depuis les schémas, erreurs sans secrets.
+- Toute nouvelle capacité (providers DNS, credentials DB, UAI, credentials fédérés, sauvegardes, réglages TLS/ingress/backup/azureCompatibility, certificats/PKI, stockage objet unifié et protocoles S3/Blob, messagerie Artemis et protocoles AMQP/JMS/MQTT/Service Bus, SQL/cache gateways et leases, santé/métriques) possède une représentation Terraform/OpenTofu typée (ressource/data source/attribut sensible) **ou** est couverte par une ressource `minicloud_setting` documentée ; aucun objet ou réglage d’infrastructure ne reste API-only, CLI-only ou portail-only.
+- API : routes OpenAPI, RBAC/audit et opérations correspondantes pour chaque capacité ; les surfaces Azure-compatibles sont listées dans la matrice SDK.
+- CLI : `minicloud dns providers`, `minicloud identity user-assigned`, `minicloud identity federated-credential`, `minicloud db credentials`, `minicloud pki status`, `minicloud system health`, et commandes pour les protocoles/statuts objet/messagerie/Azure compat.
+- Portail : écrans identité/MSI/UAI/fédération, réseau/DNS providers, certificats/PKI, santé, credentials DB, stockage objet (S3/Blob), messagerie (Artemis/AMQP/JMS/MQTT/Service Bus), compatibilité Azure ; formulaires générés depuis les schémas, erreurs sans secrets.
 
-- [ ] **Step 1:** tests provider/CLI/API pour chaque nouvel objet (Create/Read/Update/Delete/Import, 404 drift, sensibilité, conflits, RBAC).
+- [ ] **Step 1:** tests provider/CLI/API/portail pour chaque nouvel objet/capacité (Create/Read/Update/Delete/Import, 404 drift, sensibilité, conflits, RBAC, audit) et exécution de `runAdminSurfaceConformance` qui échoue si une des quatre surfaces manque.
 - [ ] **Step 2:** implémenter les ressources/provider et endpoints manquants ; mettre à jour l’OpenAPI.
 - [ ] **Step 3:** ajouter les écrans portail et tests statiques/build ; ne régénérer les captures que si l’UI change visuellement.
-- [ ] **Step 4:** étendre `examples/homelab/platform/main.tf` : **MariaDB uniquement** (aucun exemple MySQL), MSI système + UAI, fédération, credentials DB courts, DNS providers, TLS interne, sauvegardes, réglages ; ajouter `examples/homelab/bootstrap` variables correspondantes.
-- [ ] **Step 5:** commit `feat(iac): complete OpenTofu/CLI/portal coverage for all resources`.
+- [ ] **Step 4:** étendre `examples/homelab/platform/main.tf` : **MariaDB uniquement** (aucun exemple MySQL), stockage objet unifié S3+Azure Blob, messagerie Artemis (AMQP/JMS/MQTT), MSI système + UAI, fédération, credentials DB courts, DNS providers, TLS interne, sauvegardes, réglages ; ajouter `examples/homelab/bootstrap` variables correspondantes.
+- [ ] **Step 5:** commit `feat(iac): complete API/CLI/portal/Terraform coverage for all capabilities`.
 
 ### Task 17: Documentation de compatibilité, exemples et critères d’acceptation
 
 **Files:**
-- Create: `docs/compatibility/msal-azure-identity.md`, `docs/operations/mariadb-msi.md`, `docs/operations/dns-certificates.md`
-- Modify: `README.md`, `docs/architecture.md`, `docs/usage.md`, `docs/administration.md`, `docs/examples/homelab.md`, `docs/superpowers/specs/2026-12-23-minicloud-pki-tls-dns-msi.md`
+- Create: `docs/compatibility/msal-azure-identity.md`, `docs/operations/mariadb-msi.md`, `docs/operations/dns-certificates.md`, `docs/reference/open-source-components.md` (composants, versions, licences, surfaces supportées)
+- Modify: `README.md`, `docs/architecture.md`, `docs/usage.md`, `docs/administration.md`, `docs/examples/homelab.md`, `docs/superpowers/specs/2026-12-23-minicloud-pki-tls-dns-msi.md`, `docs/superpowers/specs/2026-12-23-minicloud-azure-compatible-platform-design.md`
 - Modify: `examples/python/msi_mariadb/app.py`, `examples/node/...`, `examples/homelab/...`
 
 **Interfaces:**
-- Documentation honnête : matrice « promesse / implémenté / testé / limite » pour MSAL, MSI, azure-identity, MariaDB, service discovery, k3s, PKI/ACME, DNS providers, sauvegardes.
+- Documentation honnête : matrice « promesse / implémenté / testé / limite » pour MSAL, MSI, azure-identity, MariaDB, stockage objet unifié S3/Blob, Artemis/AMQP/JMS/MQTT/Service Bus, service discovery, k3s, PKI/ACME, DNS providers, sauvegardes, administration API/CLI/portail/Terraform.
 - Exemple Python final utilisant `azure-identity.ManagedIdentityCredential` → `credentials:issue` (ou fallback secretRefs/KeyVault documenté) → MariaDB TLS vérifié, avec hôte interne/service discovery et variables de pod.
 
 - [ ] **Step 1:** vérifier tous les exemples avec tests statiques et scénarios Go/httptest ; ajouter un smoke test Python/Node si l’environnement CI le permet, sinon documenter la commande de validation locale.
-- [ ] **Step 2:** mettre à jour toutes les mentions obsolètes (`127.0.0.1` inter-pods, `sql/mariadb` absent, MSAL partiel, k3s future, `identity_key`, etc.).
-- [ ] **Step 3:** ajouter la checklist d’acceptation finale et le tableau des limites restantes assumées (mono-nœud, pas HA, seuils de compatibilité MSAL).
+- [ ] **Step 2:** mettre à jour toutes les mentions obsolètes (`127.0.0.1` inter-pods, `sql/mariadb` absent, MSAL partiel, k3s future, `identity_key`, etc.) ; vérifier par `grep`/tests qu’aucun exemple, doc ou UI actif ne propose MySQL, Redis, Vaultwarden, NATS/Mosquitto ou un second stockage Blob, et que chaque composant OSS retenu est documenté.
+- [ ] **Step 3:** ajouter la checklist d’acceptation finale (dont les quatre surfaces API/CLI/portail/Terraform pour chaque capacité) et le tableau des limites restantes assumées (mono-nœud, pas HA, seuils de compatibilité MSAL/SDK Azure).
 - [ ] **Step 4:** lancer `./scripts/ci_local.sh`, `go vet`, scans sécurité, `graphify update .`, puis commit `docs: document mini-cloud target reality and examples`.
 
 ---
@@ -469,7 +488,7 @@ Toute incompatibilité mineure (opération SDK non supportée, algorithme non di
 
 1. **Lot A (bloquant l’ambition « pratique »)** : Tâche 0 → Tâche 1 (MSAL application) → Tâche 2 (MSI SDK) → Tâche 3 (service discovery) → Tâche 5 (MariaDB) → Tâche 6 (credentials courts).
 2. **Lot B (sécurité et exploitation)** : Tâche 4 (reload TLS natif) → Tâche 8 (API Key Vault Azure + suppression Vaultwarden) → Tâches 9/10/11 (socle Azure-compatible, data plane SQL/cache/storage, messagerie/DNS/edge) → Tâche 12 (DNS/ACME settings) → Tâche 13 (providers/ACME hardening) → Tâche 15 (santé/backups/sécurité).
-3. **Lot C (couverture produit)** : Tâche 7 (services restants) → Tâche 14 (k3s/local parity) → Tâche 16 (OpenTofu/CLI/portail) → Tâche 17 (docs/exemples/acceptation).
+3. **Lot C (couverture produit)** : Tâche 7 (services restants, objet unifié, Artemis) → Tâche 14 (k3s/local parity) → Tâche 16 (API/CLI/portail/Terraform) → Tâche 17 (docs/exemples/acceptation).
 
 Chaque tâche est livrable indépendamment avec son test et son commit ; les lots peuvent être exécutés par des sous-agents parallèles uniquement après la livraison des interfaces partagées des tâches 3, 4 et 6 (service discovery, TLS mount/reload, credential leases).
 
@@ -477,9 +496,11 @@ Chaque tâche est livrable indépendamment avec son test et son commit ; les lot
 
 - Un utilisateur peut créer via OpenTofu un tenant/projet/RG, une MariaDB managée, un Container App Python avec MSI, un secret/credential DB, un DNS/ACME interne/public et un backup, puis l’application Python se connecte en TLS vérifié à MariaDB via un hostname interne, sans mot de passe longue durée ni secret monté dans l’application.
 - `ManagedIdentityCredential` (Python/azure-identity) et les clients MSAL pour l’autorité MiniCloud (`/identity/<tenant>/v1` et `/v2.0`) fonctionnent sur les flux documentés ; les limites non supportées sont explicites et testées comme refusées.
-- Chaque type du catalogue est dans la matrice de conformité et passe les tests TLS, RBAC, secrets, backup/action, OpenTofu et portal/CLI ; le catalogue public expose **Valkey et Memcached**, jamais Redis/MySQL.
+- Chaque type du catalogue est dans la matrice de conformité et passe les tests TLS, RBAC, secrets, backup/action, protocoles/endpoints et surfaces d’administration ; le catalogue public expose **MariaDB/PostgreSQL**, **Valkey/Memcached**, **stockage objet unifié MinIO (S3 + Azure Blob REST)** et **Artemis (AMQP/JMS/MQTT + compatibilité Service Bus/Event Hubs)**, jamais MySQL, Redis, Vaultwarden, NATS/Mosquitto ni second stockage Blob.
 - Azure Key Vault SDK (`azure-keyvault-secrets/keys/certificates` avec `ManagedIdentityCredential`) peut consommer le vault MiniCloud sur son URL interne TLS ; Vaultwarden/vaultwarden-secrets-api ne sont plus requis ni référencés dans les déploiements et exemples actifs.
 - La matrice `docs/compatibility/azure-sdk-matrix.md` est exécutée par des tests de conformité pour chaque surface supportée ; MSI système/user-assigned, service principal secret et service principal certificat sont interchangeables sur toutes les ressources et data planes, avec RBAC/audit/refus homogènes.
+- Chaque nouvelle capacité (ressource, action, réglage, statut, protocole, provider DNS, backup, observabilité) est administrable dans l’API, le CLI, le portail et Terraform/OpenTofu, avec RBAC/audit identiques et tests de parité verts dans `docs/reference/admin-surface-matrix.md`.
 - PKI/ACME/DNS/DDNS : providers configurables par API/UI, rotation CA/feuilles, reload sans redémarrage manuel, trust bundle vérifié, aucun mode TLS dégradé.
 - Runtime local et k3s : endpoints privés internes fonctionnels, ports de sidecar non exposés, manifests testés, suppression/recréation idempotente.
+- Les composants open source retenus sont documentés (version, licence, maintenance, tests) et un seul backend sert chaque capacité ; aucun moteur n’est dupliqué ou réimplémenté sans justification.
 - `scripts/ci_local.sh`, sécurité, Graphify et documentation sont verts ; aucune promesse infondée dans README/docs.
