@@ -13,7 +13,7 @@
     { key: "identity", label: "Identité & accès", path: "/identity/users" },
     { key: "vault", label: "Coffre", path: "/vault" },
     { key: "platform", label: "Plateforme", path: "/platform/services" },
-    { key: "platformAzure", label: "Azure", path: "/platform/azure" },
+    { key: "platformMessagingDNS", label: "Messagerie & DNS", path: "/platform/messaging-dns" },
   ];
   function goto(path: string) {
     onnavigate(path);

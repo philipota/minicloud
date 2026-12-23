@@ -66,11 +66,11 @@ func Provider() *schema.Provider {
 			"minicloud_shared_service":                resourceSharedService(),
 			"minicloud_shared_service_resync":         resourceSharedServiceResync(),
 			"minicloud_meet_meeting":                  resourceMeetMeeting(),
-			"minicloud_azure_servicebus_queue":        resourceAzureServiceBusQueue(),
-			"minicloud_azure_servicebus_topic":        resourceAzureServiceBusTopic(),
-			"minicloud_azure_servicebus_subscription": resourceAzureServiceBusSubscription(),
-			"minicloud_azure_dns_zone":                resourceAzureDNSZone(),
-			"minicloud_azure_dns_record_set":          resourceAzureDNSRecordSet(),
+			"minicloud_messaging_queue":               resourceMessagingQueue(),
+			"minicloud_messaging_topic":               resourceMessagingTopic(),
+			"minicloud_messaging_subscription":        resourceMessagingSubscription(),
+			"minicloud_dns_zone":                      resourceDNSZone(),
+			"minicloud_dns_record_set":                resourceDNSRecordSet(),
 		},
 	}
 }

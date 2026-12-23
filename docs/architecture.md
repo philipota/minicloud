@@ -100,7 +100,7 @@ Documentation complète : [docs/](README.md)
   Une mise à jour/rotation d'un secret KeyVault réconcilie automatiquement les
   Container Apps du projet qui référencent ce secret et redémarre leur unité
   systemd active pour charger la nouvelle valeur.
-- **Managed System Identity (façon Azure)** : `PUT/GET/DELETE .../identity`
+- **Managed System Identity (façon Cloud)** : `PUT/GET/DELETE .../identity`
   attache une identité système à une ressource (principal `managed_identity`,
   `principalId`, `clientId`, `tenantId`), **sans aucun secret utilisateur ni
   `identity_key`**. Un sidecar MSI par pod reçoit un certificat client ECDSA
@@ -111,11 +111,10 @@ Documentation complète : [docs/](README.md)
   **credentials fédérés** OIDC sont supportés (bundle multi-identités,
   sélection `client_id`, échange de jeton externe). Le conteneur applicatif
   dispose des variables du sidecar (`IDENTITY_ENDPOINT`, `IDENTITY_HEADER`,
-  `MSI_ENDPOINT`, `MSI_SECRET`) et de l'alias standard
-  `AZURE_POD_IDENTITY_AUTHORITY_HOST` pour les SDK qui l'exigent ; les exemples
-  et la configuration MSAL utilisent des variables neutres
-  (`MINICLOUD_CLIENT_ID`, etc.) ; l'identité est assignable aux rôles RBAC et
-  supprimée avec la ressource (jetons refusés immédiatement).
+  `MSI_ENDPOINT`, `MSI_SECRET`) ; les exemples et la configuration MSAL
+  utilisent des variables neutres (`MINICLOUD_CLIENT_ID`, etc.) ; l'identité est
+  assignable aux rôles RBAC et supprimée avec la ressource (jetons refusés
+  immédiatement).
 - **PKI interne, TLS et ACME** : CA racine et intermédiaire ECDSA P-384
   (SHA-384, 5 ans/1 an) et feuilles ECDSA P-256 (SHA-256, 90 jours) stockées
   sous `<state-dir>/pki` (`0600` pour les clés), rotation automatique avec
@@ -187,7 +186,7 @@ Documentation complète : [docs/](README.md)
   MiniCloud Cache (`cache/valkey`, `cache/memcached`), MiniCloud Object Storage (`storage/object`), MiniCloud Messaging (`messaging/broker`, backend
   ActiveMQ Artemis), MiniCloud Drive (`storage/drive`, backend Sync-in),
   MiniCloud Git (`dev/git`, backend Forgejo), MiniCloud Container App
-  (`compute/container-app`), MiniCloud DNS (`network/dns-zone`, natif sans
+  (`compute/container-app`), MiniDNS (`network/dns-zone`, natif sans
   conteneur, enregistrements A/AAAA/CNAME/TXT/MX/NS/SRV) ; serveur DNS
   autoritaire Go activable via `MINICLOUD_DNS_ADDR` (`:53` par défaut si défini)
   qui sert les zones/enregistrements stockés dans le control plane, en UDP et

@@ -904,10 +904,9 @@ dans `<state-dir>/pki/leaves/msi-<uid>/` et le copie dans le bundle
 liée au principal. Le sidecar échange une assertion ES256 contre un jeton JWT
 court (15 min) sur `POST /identity/{tenant}/v1/token` ; le conteneur
 applicatif utilise les variables `IDENTITY_ENDPOINT`, `IDENTITY_HEADER`,
-`MSI_ENDPOINT`, `MSI_SECRET` (sans préfixe `AZURE_`) ; l'alias standard
-`AZURE_POD_IDENTITY_AUTHORITY_HOST` reste injecté pour les SDK qui le lisent.
-Pour MSAL/azure-identity, l'application peut lire ses propres variables neutres
-(voir `docs/compatibility/msal-azure-identity.md`). Les identités **user-assigned**
+`MSI_ENDPOINT`, `MSI_SECRET` ; aucune variable préfixée par un nom de
+fournisseur cloud n'est requise. Pour MSAL, l'application peut lire ses propres
+variables neutres (voir `docs/compatibility/msal-cloud-identity.md`). Les identités **user-assigned**
 (`/api/v1/tenants/{tenant}/userAssignedIdentities`) peuvent être rattachées
 via `userAssignedIdentities` dans le corps du `PUT .../identity`, avec
 sélection `client_id`/`object_id`/`msi_res_id` côté sidecar ; les

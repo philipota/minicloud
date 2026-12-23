@@ -262,7 +262,7 @@ func TestDriverEnsureObserveDeleteIsolation(t *testing.T) {
 		t.Fatalf("env mode err=%v st=%v", err, st)
 	}
 	envRaw := readFile(t, envPath)
-	if !strings.Contains(envRaw, "POSTGRES_DB=orders") || !strings.Contains(envRaw, "AZURE_POD_IDENTITY_AUTHORITY_HOST=http://127.0.0.1:42690") || !strings.Contains(envRaw, "IDENTITY_ENDPOINT=http://127.0.0.1:42690/msi/token") || strings.Contains(envRaw, "POSTGRES_PASSWORD") || strings.Contains(envRaw, "s3cret") {
+	if !strings.Contains(envRaw, "POSTGRES_DB=orders") || !strings.Contains(envRaw, "IDENTITY_ENDPOINT=http://127.0.0.1:42690/msi/token") || !strings.Contains(envRaw, "MSI_ENDPOINT=http://127.0.0.1:42690/msi/token") || strings.Contains(envRaw, "POSTGRES_PASSWORD") || strings.Contains(envRaw, "s3cret") {
 		t.Fatalf("env content unexpected: %q", envRaw)
 	}
 	if !runner.hasCall(systemctlLine("daemon-reload")) ||

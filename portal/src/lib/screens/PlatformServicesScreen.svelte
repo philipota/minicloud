@@ -115,7 +115,7 @@
 <ScreenHeader eyebrow="Plateforme" title="Services MiniCloud" description="Services communs partagés hors souscription, comptes, réunions et accès effectifs." actionLabel="Copier l'endpoint sélectionné" onaction={() => selectedEndpoint && actions.copy(selectedEndpoint, "Endpoint")} actionDisabled={!selectedEndpoint} />
 
 <div class="row" style="margin-bottom:1rem">
-  <button class="btn" onclick={() => actions.navigate("/platform/azure")}>Azure — Service Bus &amp; DNS</button>
+  <button class="btn" onclick={() => actions.navigate("/platform/messaging-dns")}>Messagerie &amp; DNS</button>
 </div>
 
 <div class="grid cols-2">

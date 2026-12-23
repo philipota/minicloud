@@ -3,7 +3,7 @@
 Date : 2026-12-23
 
 Ce document décrit l'architecture effectivement implémentée dans le dépôt et
-liste sans ambiguïté les écarts restants par rapport à la cible « mini Azure ».
+liste sans ambiguïté les écarts restants par rapport à la cible « mini Cloud ».
 
 ## 1. PKI interne et rotation
 
@@ -70,7 +70,7 @@ liste sans ambiguïté les écarts restants par rapport à la cible « mini Azur
   `minicloud_host_installation` correspondants. Les secrets OVH sont lus depuis
   des fichiers `0600` ou l'environnement, jamais écrits dans `bootstrap.json`.
 
-## 4. Managed System Identity façon Azure
+## 4. Managed System Identity façon Cloud
 
 - **Pods** : le runtime `local-systemd-podman` démarre chaque charge dans un
   **Podman pod** (`minicloud-<uid>-pod`) contenant le conteneur applicatif et un
@@ -93,17 +93,17 @@ liste sans ambiguïté les écarts restants par rapport à la cible « mini Azur
   vérifiable via JWKS et autorisé par le RBAC (jeton app-only, sans scopes
   délégués).
 - **Transparence client** : le conteneur applicatif reçoit les variables
-  standard `AZURE_POD_IDENTITY_AUTHORITY_HOST`, `IDENTITY_ENDPOINT`,
-  `IDENTITY_HEADER`, `MSI_ENDPOINT`, `MSI_SECRET` pointant vers le sidecar
+  neutres `IDENTITY_ENDPOINT`, `IDENTITY_HEADER`, `MSI_ENDPOINT`,
+  `MSI_SECRET` pointant vers le sidecar
   local, et peut appeler l'API IMDS-compatible
   (`GET /metadata/identity/oauth2/token?resource=...` avec `Metadata: true`) ou
   `/msi/token`. Suppression de l'identité : fichiers certificat/config retirés,
   jeton refusé immédiatement par le control plane.
-- **Compatible bibliothèques Microsoft Identity/azure-identity** : l'endpoint
+- **Compatible bibliothèques Microsoft Identity/cloud-identity** : l'endpoint
   IMDS et le format de réponse (`access_token`, `client_id`, `expires_in`,
   `expires_on`, `ext_expires_in`, `not_before`, `resource`, `token_type`) sont
   compatibles avec les SDK qui acceptent `IDENTITY_ENDPOINT`/`MSI_ENDPOINT` ou
-  `AZURE_POD_IDENTITY_AUTHORITY_HOST`. Le sidecar binaire statique
+  ces variables neutres. Le sidecar binaire statique
   `minicloud-msi-agent` est inclus dans les releases et monté en lecture seule
   depuis le pod.
 - **MSAL / OIDC avec autorité propre** : l'autorité est
@@ -142,7 +142,7 @@ Les limites initialement listées ont été corrigées :
   la fenêtre ; les sidecars TLS/MSI relisent les fichiers à chaque requête et
   l'ingress recharge ses certificats. La boucle de maintenance de `cloudd`
   exécute rotation CA + renouvellement des feuilles.
-- **Managed Identity façon Azure complète** : identités **user-assigned**
+- **Managed Identity façon Cloud complète** : identités **user-assigned**
   (`/api/v1/tenants/{tenant}/userAssignedIdentities`), rattachement de
   plusieurs identités à une ressource (`PUT .../identity` avec
   `userAssignedIdentities`), bundle sidecar multi-identités avec sélection

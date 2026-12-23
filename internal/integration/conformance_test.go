@@ -31,7 +31,7 @@ func (conformanceRuntime) Ensure(_ context.Context, spec cloudruntime.ServiceSpe
 func (conformanceRuntime) Observe(context.Context, string) (cloudruntime.ObservedState, error) {
 	return cloudruntime.ObservedState{Running: true}, nil
 }
-func (conformanceRuntime) Delete(context.Context, string) error                  { return nil }
+func (conformanceRuntime) Delete(context.Context, string) error                { return nil }
 func (conformanceRuntime) Logs(context.Context, string, int) ([]string, error) { return nil, nil }
 
 func conformanceFixture(t *testing.T) (*catalog.Registry, *resources.Service) {

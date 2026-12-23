@@ -60,8 +60,8 @@ var serviceMetadataByType = map[string]serviceMetadata{
 	},
 	"storage/object": {
 		Service: "s3", ServiceVersion: serviceVersion2026, Name: "MiniCloud Object Storage",
-		Description:  "Stockage objet unifié MinIO exposant S3 et Azure Blob REST sur les mêmes buckets.",
-		Capabilities: []string{"object-storage", "s3", "azure-blob", "tls", "secrets", "backup"},
+		Description:  "Stockage objet unifié MinIO exposant S3 et Blob REST sur les mêmes buckets.",
+		Capabilities: []string{"object-storage", "s3", "blob-rest", "tls", "secrets", "backup"},
 		Backend:      "minio", BackendVersion: "RELEASE.2025-09-07",
 	},
 	"storage/s3": {

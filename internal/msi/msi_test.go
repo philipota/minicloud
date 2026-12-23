@@ -234,7 +234,7 @@ func TestCertDirSafePath(t *testing.T) {
 	}
 }
 
-func TestAgentAzureIdentityCompatibilityPOSTAndSelectors(t *testing.T) {
+func TestAgentCloudIdentityCompatibilityPOSTAndSelectors(t *testing.T) {
 	stateDir := t.TempDir()
 	dir, _, _ := testIdentityCert(t, stateDir, "client-1")
 	var exchanges atomic.Int32
@@ -273,7 +273,7 @@ func TestAgentAzureIdentityCompatibilityPOSTAndSelectors(t *testing.T) {
 	ts := httptest.NewServer(agent.Handler())
 	defer ts.Close()
 
-	// POST App Service/azure-identity style request with api-version and scope.
+	// POST App Service/cloud-identity style request with api-version and scope.
 	form := url.Values{"api-version": {"2019-08-01"}, "scope": {"api://minicloud/.default"}, "client_id": {"client-2"}}
 	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/msi/token", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")

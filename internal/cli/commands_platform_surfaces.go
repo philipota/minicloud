@@ -216,28 +216,14 @@ func runPlatformSharedResync(ctx context.Context, client *APIClient, env *Env, g
 	})
 }
 
-func runAzure(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {
+func runMessaging(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: azure servicebus|dns ...")
-	}
-	switch args[0] {
-	case "servicebus":
-		return runAzureServiceBus(ctx, client, env, globals, args[1:])
-	case "dns":
-		return runAzureDNS(ctx, client, env, globals, args[1:])
-	default:
-		return errors.New("sous-commande azure inconnue")
-	}
-}
-
-func runAzureServiceBus(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {
-	if len(args) == 0 {
-		return errors.New("usage: azure servicebus token|queues|topics|subscriptions|messages ...")
+		return errors.New("usage: messaging token|queues|topics|subscriptions|messages ...")
 	}
 	switch args[0] {
 	case "token":
 		var operation, permission, namespace string
-		if _, err := parseFlags(env, "azure servicebus token", args[1:], func(fs *flag.FlagSet) {
+		if _, err := parseFlags(env, "messaging token", args[1:], func(fs *flag.FlagSet) {
 			fs.StringVar(&operation, "operation", "", "send|publish|receive|peek|complete|abandon|deadletter|manage")
 			fs.StringVar(&permission, "permission", "", "resources/read|resources/write|resources/action")
 			fs.StringVar(&namespace, "namespace", "", "namespace")
@@ -262,31 +248,31 @@ func runAzureServiceBus(ctx context.Context, client *APIClient, env *Env, global
 		rows := [][]string{{fmt.Sprintf("%v", out["authenticated"]), strField(principal, "principalId"), strField(principal, "kind"), strField(out, "operation"), strField(out, "permission")}}
 		return writeCommandOutput(env, globals, out, &Table{Columns: []string{"AUTHENTICATED", "PRINCIPAL", "KIND", "OPERATION", "PERMISSION"}, Rows: rows})
 	case "queues":
-		return runAzureServiceBusQueues(ctx, client, env, globals, args[1:])
+		return runMessagingQueues(ctx, client, env, globals, args[1:])
 	case "topics":
-		return runAzureServiceBusTopics(ctx, client, env, globals, args[1:])
+		return runMessagingTopics(ctx, client, env, globals, args[1:])
 	case "subscriptions":
-		return runAzureServiceBusSubscriptions(ctx, client, env, globals, args[1:])
+		return runMessagingSubscriptions(ctx, client, env, globals, args[1:])
 	case "messages":
-		return runAzureServiceBusMessages(ctx, client, env, globals, args[1:])
+		return runMessagingMessages(ctx, client, env, globals, args[1:])
 	default:
-		return errors.New("sous-commande servicebus inconnue")
+		return errors.New("sous-commande messaging inconnue")
 	}
 }
 
-func serviceBusBase(namespace string) string {
+func messagingBase(namespace string) string {
 	return "/api/v1/messaging/" + url.PathEscape(namespace)
 }
 
-func runAzureServiceBusQueues(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {
+func runMessagingQueues(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: azure servicebus queues list|get|put|delete --namespace N [--name Q]")
+		return errors.New("usage: messaging queues list|get|put|delete --namespace N [--name Q]")
 	}
 	var namespace, name, status, lockDuration string
 	var maxSize int
 	var duplicate, session, deadLetter, partitioning bool
-	rest, err := parseFlags(env, "azure servicebus queues "+args[0], args[1:], func(fs *flag.FlagSet) {
-		fs.StringVar(&namespace, "namespace", "", "Service Bus namespace")
+	rest, err := parseFlags(env, "messaging queues "+args[0], args[1:], func(fs *flag.FlagSet) {
+		fs.StringVar(&namespace, "namespace", "", "messaging namespace")
 		fs.StringVar(&name, "name", "", "queue name")
 		fs.StringVar(&status, "status", "Active", "queue status")
 		fs.StringVar(&lockDuration, "lock-duration", "", "lock duration")
@@ -310,7 +296,7 @@ func runAzureServiceBusQueues(ctx context.Context, client *APIClient, env *Env, 
 	switch args[0] {
 	case "list":
 		var out map[string]any
-		if err := client.Do(ctx, http.MethodGet, serviceBusBase(namespace)+"/queues", nil, &out); err != nil {
+		if err := client.Do(ctx, http.MethodGet, messagingBase(namespace)+"/queues", nil, &out); err != nil {
 			return err
 		}
 		rows := [][]string{}
@@ -324,7 +310,7 @@ func runAzureServiceBusQueues(ctx context.Context, client *APIClient, env *Env, 
 			return errors.New("nom de file requis")
 		}
 		var out map[string]any
-		if err := client.Do(ctx, http.MethodGet, serviceBusBase(namespace)+"/queues/"+url.PathEscape(name), nil, &out); err != nil {
+		if err := client.Do(ctx, http.MethodGet, messagingBase(namespace)+"/queues/"+url.PathEscape(name), nil, &out); err != nil {
 			return err
 		}
 		rows := [][]string{{strField(out, "name"), strField(out, "status"), strField(out, "messageCount"), strField(out, "etag")}}
@@ -342,7 +328,7 @@ func runAzureServiceBusQueues(ctx context.Context, client *APIClient, env *Env, 
 			body["lockDuration"] = lockDuration
 		}
 		var out map[string]any
-		if err := client.Do(ctx, http.MethodPut, serviceBusBase(namespace)+"/queues/"+url.PathEscape(name), body, &out); err != nil {
+		if err := client.Do(ctx, http.MethodPut, messagingBase(namespace)+"/queues/"+url.PathEscape(name), body, &out); err != nil {
 			return err
 		}
 		rows := [][]string{{strField(out, "name"), strField(out, "status"), strField(out, "etag")}}
@@ -351,7 +337,7 @@ func runAzureServiceBusQueues(ctx context.Context, client *APIClient, env *Env, 
 		if name == "" {
 			return errors.New("nom de file requis")
 		}
-		if err := client.Do(ctx, http.MethodDelete, serviceBusBase(namespace)+"/queues/"+url.PathEscape(name), nil, nil); err != nil {
+		if err := client.Do(ctx, http.MethodDelete, messagingBase(namespace)+"/queues/"+url.PathEscape(name), nil, nil); err != nil {
 			return err
 		}
 		return writeCommandOutput(env, globals, map[string]any{"deleted": name}, nil)
@@ -360,15 +346,15 @@ func runAzureServiceBusQueues(ctx context.Context, client *APIClient, env *Env, 
 	}
 }
 
-func runAzureServiceBusTopics(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {
+func runMessagingTopics(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: azure servicebus topics list|get|put|delete --namespace N [--name T]")
+		return errors.New("usage: messaging topics list|get|put|delete --namespace N [--name T]")
 	}
 	var namespace, name, status string
 	var maxSize, partitionCount int
 	var partitioning bool
-	rest, err := parseFlags(env, "azure servicebus topics "+args[0], args[1:], func(fs *flag.FlagSet) {
-		fs.StringVar(&namespace, "namespace", "", "Service Bus namespace")
+	rest, err := parseFlags(env, "messaging topics "+args[0], args[1:], func(fs *flag.FlagSet) {
+		fs.StringVar(&namespace, "namespace", "", "messaging namespace")
 		fs.StringVar(&name, "name", "", "topic name")
 		fs.StringVar(&status, "status", "Active", "topic status")
 		fs.IntVar(&maxSize, "max-size-mb", 0, "max size in MB")
@@ -389,7 +375,7 @@ func runAzureServiceBusTopics(ctx context.Context, client *APIClient, env *Env, 
 	switch args[0] {
 	case "list":
 		var out map[string]any
-		if err := client.Do(ctx, http.MethodGet, serviceBusBase(namespace)+"/topics", nil, &out); err != nil {
+		if err := client.Do(ctx, http.MethodGet, messagingBase(namespace)+"/topics", nil, &out); err != nil {
 			return err
 		}
 		rows := [][]string{}
@@ -403,7 +389,7 @@ func runAzureServiceBusTopics(ctx context.Context, client *APIClient, env *Env, 
 			return errors.New("nom de topic requis")
 		}
 		var out map[string]any
-		if err := client.Do(ctx, http.MethodGet, serviceBusBase(namespace)+"/topics/"+url.PathEscape(name), nil, &out); err != nil {
+		if err := client.Do(ctx, http.MethodGet, messagingBase(namespace)+"/topics/"+url.PathEscape(name), nil, &out); err != nil {
 			return err
 		}
 		rows := [][]string{{strField(out, "name"), strField(out, "status"), strField(out, "messageCount"), strField(out, "etag")}}
@@ -414,7 +400,7 @@ func runAzureServiceBusTopics(ctx context.Context, client *APIClient, env *Env, 
 		}
 		body := map[string]any{"status": status, "maxSizeInMegabytes": maxSize, "enablePartitioning": partitioning, "partitionCount": partitionCount}
 		var out map[string]any
-		if err := client.Do(ctx, http.MethodPut, serviceBusBase(namespace)+"/topics/"+url.PathEscape(name), body, &out); err != nil {
+		if err := client.Do(ctx, http.MethodPut, messagingBase(namespace)+"/topics/"+url.PathEscape(name), body, &out); err != nil {
 			return err
 		}
 		rows := [][]string{{strField(out, "name"), strField(out, "status"), strField(out, "etag")}}
@@ -423,7 +409,7 @@ func runAzureServiceBusTopics(ctx context.Context, client *APIClient, env *Env, 
 		if name == "" {
 			return errors.New("nom de topic requis")
 		}
-		if err := client.Do(ctx, http.MethodDelete, serviceBusBase(namespace)+"/topics/"+url.PathEscape(name), nil, nil); err != nil {
+		if err := client.Do(ctx, http.MethodDelete, messagingBase(namespace)+"/topics/"+url.PathEscape(name), nil, nil); err != nil {
 			return err
 		}
 		return writeCommandOutput(env, globals, map[string]any{"deleted": name}, nil)
@@ -432,15 +418,15 @@ func runAzureServiceBusTopics(ctx context.Context, client *APIClient, env *Env, 
 	}
 }
 
-func runAzureServiceBusSubscriptions(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {
+func runMessagingSubscriptions(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: azure servicebus subscriptions list|get|put|delete --namespace N --topic T [--name S]")
+		return errors.New("usage: messaging subscriptions list|get|put|delete --namespace N --topic T [--name S]")
 	}
 	var namespace, topic, name, status, lockDuration, ttl string
 	var maxDelivery int
 	var deadLetter bool
-	rest, err := parseFlags(env, "azure servicebus subscriptions "+args[0], args[1:], func(fs *flag.FlagSet) {
-		fs.StringVar(&namespace, "namespace", "", "Service Bus namespace")
+	rest, err := parseFlags(env, "messaging subscriptions "+args[0], args[1:], func(fs *flag.FlagSet) {
+		fs.StringVar(&namespace, "namespace", "", "messaging namespace")
 		fs.StringVar(&topic, "topic", "", "topic name")
 		fs.StringVar(&name, "name", "", "subscription name")
 		fs.StringVar(&status, "status", "Active", "subscription status")
@@ -459,7 +445,7 @@ func runAzureServiceBusSubscriptions(ctx context.Context, client *APIClient, env
 	if namespace == "" || topic == "" {
 		return errors.New("--namespace et --topic requis")
 	}
-	base := serviceBusBase(namespace) + "/topics/" + url.PathEscape(topic) + "/subscriptions"
+	base := messagingBase(namespace) + "/topics/" + url.PathEscape(topic) + "/subscriptions"
 	switch args[0] {
 	case "list":
 		var out map[string]any
@@ -506,14 +492,14 @@ func runAzureServiceBusSubscriptions(ctx context.Context, client *APIClient, env
 	}
 }
 
-func runAzureServiceBusMessages(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {
+func runMessagingMessages(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: azure servicebus messages send|receive|settle --namespace N (--queue Q | --topic T --subscription S)")
+		return errors.New("usage: messaging messages send|receive|settle --namespace N (--queue Q | --topic T --subscription S)")
 	}
 	var namespace, queue, topic, subscription, body, messageID, contentType, lockToken, action, deadLetterReason string
 	var maxMessages int
 	var peek bool
-	rest, err := parseFlags(env, "azure servicebus messages "+args[0], args[1:], func(fs *flag.FlagSet) {
+	rest, err := parseFlags(env, "messaging messages "+args[0], args[1:], func(fs *flag.FlagSet) {
 		fs.StringVar(&namespace, "namespace", "", "namespace")
 		fs.StringVar(&queue, "queue", "", "queue name")
 		fs.StringVar(&topic, "topic", "", "topic name")
@@ -537,7 +523,7 @@ func runAzureServiceBusMessages(ctx context.Context, client *APIClient, env *Env
 	if namespace == "" {
 		return errors.New("--namespace requis")
 	}
-	base := serviceBusBase(namespace)
+	base := messagingBase(namespace)
 	path := ""
 	switch {
 	case queue != "":
@@ -610,38 +596,38 @@ func runAzureServiceBusMessages(ctx context.Context, client *APIClient, env *Env
 	}
 }
 
-func runAzureDNS(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {
+func runDNS(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: azure dns zones|records ...")
+		return errors.New("usage: dns zones|records ...")
 	}
 	switch args[0] {
 	case "zones":
-		return runAzureDNSZones(ctx, client, env, globals, args[1:])
+		return runDNSZones(ctx, client, env, globals, args[1:])
 	case "records":
-		return runAzureDNSRecords(ctx, client, env, globals, args[1:])
+		return runDNSRecords(ctx, client, env, globals, args[1:])
 	default:
 		return errors.New("sous-commande dns inconnue")
 	}
 }
 
-func azureDNSBase(subscription, group, apiVersion string) string {
+func dnsBase(subscription, group, apiVersion string) string {
 	if strings.TrimSpace(apiVersion) == "" {
 		apiVersion = "2023-07-01"
 	}
 	return "/api/v1/dns/zones/subscriptions/" + url.PathEscape(subscription) + "/resourceGroups/" + url.PathEscape(group) + "/providers/Microsoft.Network/dnsZones?api-version=" + url.QueryEscape(apiVersion)
 }
 
-func runAzureDNSZones(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {
+func runDNSZones(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: azure dns zones list|get|put|delete --subscription-id S --group G [--zone Z]")
+		return errors.New("usage: dns zones list|get|put|delete --subscription-id S --group G [--zone Z]")
 	}
 	var subscription, group, zone, location, apiVersion, tags string
-	rest, err := parseFlags(env, "azure dns zones "+args[0], args[1:], func(fs *flag.FlagSet) {
-		fs.StringVar(&subscription, "subscription-id", "", "Azure subscription id")
+	rest, err := parseFlags(env, "dns zones "+args[0], args[1:], func(fs *flag.FlagSet) {
+		fs.StringVar(&subscription, "subscription-id", "", "subscription id")
 		fs.StringVar(&group, "group", "", "resource group")
 		fs.StringVar(&zone, "zone", "", "zone name")
 		fs.StringVar(&location, "location", "global", "location")
-		fs.StringVar(&apiVersion, "api-version", "2023-07-01", "Azure DNS api-version")
+		fs.StringVar(&apiVersion, "api-version", "2023-07-01", "DNS api-version")
 		fs.StringVar(&tags, "tags", "", "comma-separated key=value tags")
 	})
 	if err != nil {
@@ -654,7 +640,7 @@ func runAzureDNSZones(ctx context.Context, client *APIClient, env *Env, globals 
 	if subscription == "" || group == "" {
 		return errors.New("--subscription-id et --group requis")
 	}
-	base := azureDNSBase(subscription, group, apiVersion)
+	base := dnsBase(subscription, group, apiVersion)
 	basePath, query, _ := strings.Cut(base, "?")
 	switch args[0] {
 	case "list":
@@ -715,14 +701,14 @@ func runAzureDNSZones(ctx context.Context, client *APIClient, env *Env, globals 
 	}
 }
 
-func runAzureDNSRecords(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {
+func runDNSRecords(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: azure dns records list|get|put|delete --subscription-id S --group G --zone Z --type T --name N")
+		return errors.New("usage: dns records list|get|put|delete --subscription-id S --group G --zone Z --type T --name N")
 	}
 	var subscription, group, zone, recordType, name, apiVersion, cname, txt, a, aaaa, propsJSON, metadata string
 	var ttl int
-	rest, err := parseFlags(env, "azure dns records "+args[0], args[1:], func(fs *flag.FlagSet) {
-		fs.StringVar(&subscription, "subscription-id", "", "Azure subscription id")
+	rest, err := parseFlags(env, "dns records "+args[0], args[1:], func(fs *flag.FlagSet) {
+		fs.StringVar(&subscription, "subscription-id", "", "subscription id")
 		fs.StringVar(&group, "group", "", "resource group")
 		fs.StringVar(&zone, "zone", "", "zone name")
 		fs.StringVar(&recordType, "type", "", "record type (A, AAAA, CNAME, TXT, MX, NS, PTR, SRV, CAA, SOA)")
@@ -732,9 +718,9 @@ func runAzureDNSRecords(ctx context.Context, client *APIClient, env *Env, global
 		fs.StringVar(&aaaa, "aaaa", "", "comma-separated IPv6 addresses")
 		fs.StringVar(&cname, "cname", "", "CNAME target")
 		fs.StringVar(&txt, "txt", "", "comma-separated TXT values")
-		fs.StringVar(&propsJSON, "properties-json", "", "raw Azure DNS properties JSON")
+		fs.StringVar(&propsJSON, "properties-json", "", "raw DNS properties JSON")
 		fs.StringVar(&metadata, "metadata", "", "comma-separated key=value metadata")
-		fs.StringVar(&apiVersion, "api-version", "2023-07-01", "Azure DNS api-version")
+		fs.StringVar(&apiVersion, "api-version", "2023-07-01", "DNS api-version")
 	})
 	if err != nil {
 		return err
@@ -746,7 +732,7 @@ func runAzureDNSRecords(ctx context.Context, client *APIClient, env *Env, global
 	if subscription == "" || group == "" || zone == "" {
 		return errors.New("--subscription-id, --group et --zone requis")
 	}
-	basePath, query, _ := strings.Cut(azureDNSBase(subscription, group, apiVersion), "?")
+	basePath, query, _ := strings.Cut(dnsBase(subscription, group, apiVersion), "?")
 	zonePath := basePath + "/" + url.PathEscape(zone)
 	switch args[0] {
 	case "list":

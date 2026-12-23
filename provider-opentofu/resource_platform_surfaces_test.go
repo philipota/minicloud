@@ -12,15 +12,15 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 )
 
-func TestSharedServiceMeetAndAzureProviderSurfaces(t *testing.T) {
+func TestSharedServiceMeetAndCloudProviderSurfaces(t *testing.T) {
 	p := Provider()
 	if err := p.InternalValidate(); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{
 		"minicloud_shared_service", "minicloud_shared_service_resync", "minicloud_meet_meeting",
-		"minicloud_azure_servicebus_queue", "minicloud_azure_servicebus_topic",
-		"minicloud_azure_servicebus_subscription", "minicloud_azure_dns_zone", "minicloud_azure_dns_record_set",
+		"minicloud_messaging_queue", "minicloud_messaging_topic",
+		"minicloud_messaging_subscription", "minicloud_dns_zone", "minicloud_dns_record_set",
 	} {
 		if p.ResourcesMap[name] == nil {
 			t.Fatalf("missing resource %s", name)
@@ -110,7 +110,7 @@ func TestSharedServiceMeetAndAzureProviderSurfaces(t *testing.T) {
 		}
 	})
 
-	// Service Bus mock.
+	// messaging mock.
 	mux.HandleFunc("/api/v1/messaging/ns1/queues", func(w http.ResponseWriter, r *http.Request) {
 		values := []any{}
 		for _, q := range queues {
@@ -184,7 +184,7 @@ func TestSharedServiceMeetAndAzureProviderSurfaces(t *testing.T) {
 		}
 	})
 
-	// Azure DNS mock.
+	// Cloud DNS mock.
 	zoneCollection := "/api/v1/dns/zones/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Network/dnsZones"
 	mux.HandleFunc(zoneCollection, func(w http.ResponseWriter, r *http.Request) {
 		values := []any{}
@@ -291,8 +291,8 @@ func TestSharedServiceMeetAndAzureProviderSurfaces(t *testing.T) {
 		t.Fatalf("meet delete diags=%v", diags)
 	}
 
-	// Service Bus surfaces.
-	qres := p.ResourcesMap["minicloud_azure_servicebus_queue"]
+	// messaging surfaces.
+	qres := p.ResourcesMap["minicloud_messaging_queue"]
 	qd := schema.TestResourceDataRaw(t, qres.Schema, map[string]any{"namespace": "ns1", "name": "q1", "max_size_in_megabytes": 1024})
 	if diags := qres.CreateContext(ctx, qd, meta); diags.HasError() || qd.Id() != "ns1/q1" {
 		t.Fatalf("queue create id=%q diags=%v", qd.Id(), diags)
@@ -303,7 +303,7 @@ func TestSharedServiceMeetAndAzureProviderSurfaces(t *testing.T) {
 	if diags := qres.DeleteContext(ctx, qd, meta); diags.HasError() {
 		t.Fatalf("queue delete diags=%v", diags)
 	}
-	tres := p.ResourcesMap["minicloud_azure_servicebus_topic"]
+	tres := p.ResourcesMap["minicloud_messaging_topic"]
 	td := schema.TestResourceDataRaw(t, tres.Schema, map[string]any{"namespace": "ns1", "name": "t1"})
 	if diags := tres.CreateContext(ctx, td, meta); diags.HasError() || td.Id() != "ns1/t1" {
 		t.Fatalf("topic create id=%q diags=%v", td.Id(), diags)
@@ -311,7 +311,7 @@ func TestSharedServiceMeetAndAzureProviderSurfaces(t *testing.T) {
 	if diags := tres.DeleteContext(ctx, td, meta); diags.HasError() {
 		t.Fatalf("topic delete diags=%v", diags)
 	}
-	sres := p.ResourcesMap["minicloud_azure_servicebus_subscription"]
+	sres := p.ResourcesMap["minicloud_messaging_subscription"]
 	sd := schema.TestResourceDataRaw(t, sres.Schema, map[string]any{"namespace": "ns1", "topic": "t1", "name": "s1"})
 	if diags := sres.CreateContext(ctx, sd, meta); diags.HasError() || sd.Id() != "ns1/t1/s1" {
 		t.Fatalf("subscription create id=%q diags=%v", sd.Id(), diags)
@@ -320,8 +320,8 @@ func TestSharedServiceMeetAndAzureProviderSurfaces(t *testing.T) {
 		t.Fatalf("subscription delete diags=%v", diags)
 	}
 
-	// Azure DNS zone + record set resources.
-	zres := p.ResourcesMap["minicloud_azure_dns_zone"]
+	// Cloud DNS zone + record set resources.
+	zres := p.ResourcesMap["minicloud_dns_zone"]
 	zd := schema.TestResourceDataRaw(t, zres.Schema, map[string]any{
 		"subscription_id": "sub1", "resource_group": "rg1", "name": "example.com", "tags": map[string]any{"env": "prod"},
 	})
@@ -331,7 +331,7 @@ func TestSharedServiceMeetAndAzureProviderSurfaces(t *testing.T) {
 	if diags := zres.ReadContext(ctx, zd, meta); diags.HasError() {
 		t.Fatalf("zone read diags=%v", diags)
 	}
-	rres := p.ResourcesMap["minicloud_azure_dns_record_set"]
+	rres := p.ResourcesMap["minicloud_dns_record_set"]
 	rd2 := schema.TestResourceDataRaw(t, rres.Schema, map[string]any{
 		"subscription_id": "sub1", "resource_group": "rg1", "zone": "example.com",
 		"name": "www", "type": "A", "ttl": 300, "a_records": []any{"192.0.2.10"},
@@ -350,11 +350,11 @@ func TestSharedServiceMeetAndAzureProviderSurfaces(t *testing.T) {
 	}
 
 	// Client list helpers and message endpoints are covered by paths used below.
-	qs, err := c.ListServiceBusQueues(ctx, "ns1", 0)
+	qs, err := c.ListMessagingQueues(ctx, "ns1", 0)
 	if err != nil || len(qs) != 0 {
 		t.Fatalf("queues=%v err=%v", qs, err)
 	}
-	zonesList, err := c.ListAzureDNSZones(ctx, "sub1", "rg1", "2023-07-01")
+	zonesList, err := c.ListDNSZones(ctx, "sub1", "rg1", "2023-07-01")
 	if err != nil || len(zonesList) != 0 {
 		t.Fatalf("zones=%v err=%v", zonesList, err)
 	}

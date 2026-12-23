@@ -1312,8 +1312,10 @@ func runCore(ctx context.Context, env *Env, globals Globals, rest []string) int 
 		runErr = runPKI(ctx, client, env, globals, rest[1:])
 	case "db":
 		runErr = runDB(ctx, client, env, globals, rest[1:])
-	case "azure":
-		runErr = runAzure(ctx, client, env, globals, rest[1:])
+	case "messaging":
+		runErr = runMessaging(ctx, client, env, globals, rest[1:])
+	case "dns":
+		runErr = runDNS(ctx, client, env, globals, rest[1:])
 	default:
 		fmt.Fprintln(env.Stderr, cliUsage)
 		return 2

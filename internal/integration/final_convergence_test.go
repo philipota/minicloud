@@ -16,8 +16,8 @@ import (
 
 	"github.com/philipota/minicloud/internal/audit"
 	"github.com/philipota/minicloud/internal/auth"
-	"github.com/philipota/minicloud/internal/azurecompat"
 	"github.com/philipota/minicloud/internal/catalog"
+	"github.com/philipota/minicloud/internal/cloudcompat"
 	"github.com/philipota/minicloud/internal/controller"
 	"github.com/philipota/minicloud/internal/credentials"
 	"github.com/philipota/minicloud/internal/domain"
@@ -180,7 +180,7 @@ func newConvergenceEnv(t *testing.T) *convergenceEnv {
 
 func TestFinalConvergenceDNSStoreBackendIntegration(t *testing.T) {
 	env := newConvergenceEnv(t)
-	// server.New attaches StoreAzureDNSBackend automatically when a store is present.
+	// server.New attaches StoreDNSBackend automatically when a store is present.
 	const api = "?api-version=2023-07-01"
 	zonePath := "/api/v1/dns/zones/subscriptions/default/resourceGroups/rg-1/providers/Microsoft.Network/dnsZones/example.test"
 	status, raw, headers := surfaceDo(t, http.MethodPut, env.ts.URL+zonePath+api, env.ownerToken, map[string]any{
@@ -228,7 +228,7 @@ func TestFinalConvergenceDNSStoreBackendIntegration(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatal("Azure DNS zone was not persisted as a network/dns-zone resource")
+		t.Fatal("DNS zone was not persisted as a network/dns-zone resource")
 	}
 
 	status, raw, _ = surfaceDo(t, http.MethodGet, env.ts.URL+zonePath+api, "", nil, nil)
@@ -237,7 +237,7 @@ func TestFinalConvergenceDNSStoreBackendIntegration(t *testing.T) {
 	}
 }
 
-func TestFinalConvergenceServiceBusArtemisFallback(t *testing.T) {
+func TestFinalConvergenceMessagingArtemisFallback(t *testing.T) {
 	env := newConvergenceEnv(t)
 	base := env.ts.URL + "/api/v1/messaging/demo"
 
@@ -248,7 +248,7 @@ func TestFinalConvergenceServiceBusArtemisFallback(t *testing.T) {
 		t.Fatalf("unconfigured Service Bus put queue=%d body=%s", status, raw)
 	}
 
-	if err := env.srv.AttachAzureServiceBusArtemisConfig(server.AzureServiceBusArtemisConfig{AllowMemoryFallback: true}); err != nil {
+	if err := env.srv.AttachMessagingArtemisConfig(server.MessagingArtemisConfig{AllowMemoryFallback: true}); err != nil {
 		t.Fatalf("explicit Artemis memory fallback: %v", err)
 	}
 	status, raw, _ = surfaceDo(t, http.MethodPut, base+"/queues/orders", env.ownerToken, map[string]any{"maxSizeInMegabytes": 1024}, nil)
@@ -321,7 +321,7 @@ func TestFinalConvergenceServiceBusArtemisFallback(t *testing.T) {
 	}
 	var sawAudit bool
 	for _, event := range events {
-		if event.Action == "azure.servicebus.request" {
+		if event.Action == "messaging.request" {
 			sawAudit = true
 			for _, key := range []string{"body", "password", "token", "lockToken"} {
 				if _, ok := event.Details[key]; ok {
@@ -331,7 +331,7 @@ func TestFinalConvergenceServiceBusArtemisFallback(t *testing.T) {
 		}
 	}
 	if !sawAudit {
-		t.Fatal("missing azure.servicebus.request audit event")
+		t.Fatal("missing messaging.request audit event")
 	}
 }
 
@@ -409,35 +409,35 @@ func TestFinalConvergenceMQTTMultiProtocolEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env.srv.SetAzureMessagingAccessController(controller)
+	env.srv.SetMessagingAccessController(controller)
 	const (
 		devicePassword = "integration-device-password-8b31"
 		msiToken       = "integration-mqtt-msi-token-sensitive"
 		readerToken    = "integration-mqtt-reader-token-sensitive"
 	)
-	env.srv.SetAzureMessagingCredentialVerifier(&convergenceMQTTCredentials{
+	env.srv.SetMessagingCredentialVerifier(&convergenceMQTTCredentials{
 		users: map[string]messagingendpoint.Identity{
 			"device": {PrincipalID: env.owner.UID, TenantID: env.ten.UID, Kind: "messaging_client"},
 		},
 		passwords: map[string]string{"device": devicePassword},
 	})
 	now := time.Now().UTC()
-	env.srv.SetAzureTokenVerifier(azurecompat.TokenVerifierFunc(func(_ context.Context, raw string) (azurecompat.TokenClaims, error) {
+	env.srv.SetCloudTokenVerifier(cloudcompat.TokenVerifierFunc(func(_ context.Context, raw string) (cloudcompat.TokenClaims, error) {
 		switch raw {
 		case msiToken:
-			return azurecompat.TokenClaims{
+			return cloudcompat.TokenClaims{
 				Subject: "mqtt-msi-sub", ObjectID: env.owner.UID, TenantID: env.ten.UID,
-				Kind: azurecompat.TokenKindMSI, Audience: []string{azurecompat.AudienceServiceBus},
+				Kind: cloudcompat.TokenKindMSI, Audience: []string{cloudcompat.AudienceMessaging},
 				ExpiresAt: now.Add(time.Hour), NotBefore: now.Add(-time.Minute),
 			}, nil
 		case readerToken:
-			return azurecompat.TokenClaims{
+			return cloudcompat.TokenClaims{
 				Subject: "mqtt-reader-sub", ObjectID: env.reader.UID, TenantID: env.ten.UID,
-				Kind: azurecompat.TokenKindMSI, Audience: []string{azurecompat.AudienceServiceBus},
+				Kind: cloudcompat.TokenKindMSI, Audience: []string{cloudcompat.AudienceMessaging},
 				ExpiresAt: now.Add(time.Hour), NotBefore: now.Add(-time.Minute),
 			}, nil
 		default:
-			return azurecompat.TokenClaims{}, errors.New("verifier diagnostic raw=" + raw)
+			return cloudcompat.TokenClaims{}, errors.New("verifier diagnostic raw=" + raw)
 		}
 	}))
 
@@ -569,9 +569,9 @@ func TestFinalConvergenceMQTTMultiProtocolEndpoints(t *testing.T) {
 	var sawAuthorize, sawEndpoints bool
 	for _, event := range events {
 		switch event.Action {
-		case "azure.messaging.authorize":
+		case "messaging.authorize":
 			sawAuthorize = true
-		case "azure.messaging.endpoints.read":
+		case "messaging.endpoints.read":
 			sawEndpoints = true
 		}
 	}
@@ -584,22 +584,22 @@ func TestFinalConvergenceGatewayRuntimeStatus(t *testing.T) {
 	env := newConvergenceEnv(t)
 	const gatewayToken = "integration-gateway-token-secret"
 	now := time.Now().UTC()
-	env.srv.SetAzureTokenVerifier(azurecompat.TokenVerifierFunc(func(_ context.Context, raw string) (azurecompat.TokenClaims, error) {
+	env.srv.SetCloudTokenVerifier(cloudcompat.TokenVerifierFunc(func(_ context.Context, raw string) (cloudcompat.TokenClaims, error) {
 		if raw == gatewayToken {
-			return azurecompat.TokenClaims{
+			return cloudcompat.TokenClaims{
 				Subject: "gateway-msi", ObjectID: env.owner.UID, TenantID: env.ten.UID,
-				Kind: azurecompat.TokenKindMSI, Audience: []string{azurecompat.AudienceSQL},
+				Kind: cloudcompat.TokenKindMSI, Audience: []string{cloudcompat.AudienceSQL},
 				ExpiresAt: now.Add(time.Hour), NotBefore: now.Add(-time.Minute),
 			}, nil
 		}
-		return azurecompat.TokenClaims{}, errors.New("gateway verifier diagnostic " + raw)
+		return cloudcompat.TokenClaims{}, errors.New("gateway verifier diagnostic " + raw)
 	}))
-	manager, err := env.srv.NewAzureGatewayManager()
+	manager, err := env.srv.NewGatewayManager()
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = manager.Close() })
-	env.srv.AttachAzureGatewayManager(manager)
+	env.srv.AttachGatewayManager(manager)
 
 	const base = "/api/v1/gateways"
 	status, raw, _ := surfaceDo(t, http.MethodGet, env.ts.URL+base, "", nil, nil)
@@ -1118,9 +1118,9 @@ func TestFinalConvergenceOpenAPIAdminMatrixAndHonestDocs(t *testing.T) {
 	matrixPath := repoFile("docs", "reference", "admin-surface-matrix.md")
 	matrix := parseMarkdownTable(t, matrixPath)
 	for _, id := range []string{
-		"azure-gateways", "azure-messaging-multiprotocol",
-		"database-credentials", "pki-health", "azure-servicebus-management",
-		"azure-dns-management", "azure-keyvault",
+		"cloud-gateways", "cloud-messaging-multiprotocol",
+		"database-credentials", "pki-health", "cloud-messaging-management",
+		"cloud-dns-management", "cloud-keyvault",
 	} {
 		row, ok := matrix[id]
 		if !ok {
@@ -1142,18 +1142,18 @@ func TestFinalConvergenceOpenAPIAdminMatrixAndHonestDocs(t *testing.T) {
 	}
 	matrixText := string(matrixRaw)
 	for _, required := range []string{
-		"Service Bus / Event Hubs",
+		"Messagerie / Event Streams",
 		"pas de listener AMQP 1.0/CBS wire",
-		"SetAzureServiceBusBackend",
+		"SetMessagingBackend",
 		"AllowMemoryFallback",
-		"Azure DNS",
-		"SetAzureDNSBackend",
-		"StoreAzureDNSBackend",
-		"SetAzureMessagingAccessController",
-		"SetAzureMessagingCredentialVerifier",
-		"RegisterAzureMQTTRoutes",
-		"AttachAzureGatewayManager",
-		"RegisterAzureGatewayRoutes",
+		"dns.request",
+		"SetDNSBackend",
+		"StoreDNSBackend",
+		"SetMessagingAccessController",
+		"SetMessagingCredentialVerifier",
+		"RegisterMessagingRoutes",
+		"AttachGatewayManager",
+		"RegisterGatewayRoutes",
 		"Prometheus",
 		"RegisterObservabilityRoutes",
 		"montés via `RegisterObservabilityRoutes` dans `server.go`",
@@ -1168,17 +1168,17 @@ func TestFinalConvergenceOpenAPIAdminMatrixAndHonestDocs(t *testing.T) {
 		}
 	}
 
-	azureDoc, err := os.ReadFile(repoFile("docs", "operations", "azure-compat-surfaces.md"))
+	cloudDoc, err := os.ReadFile(repoFile("docs", "operations", "cloud-compat-surfaces.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, required := range []string{
-		"MQTT", "RegisterAzureMQTTRoutes", "RegisterAzureGatewayRoutes",
-		"AllowMemoryFallback", "StoreAzureDNSBackend", "SetAzureDNSBackend",
+		"MQTT", "RegisterMessagingRoutes", "RegisterGatewayRoutes",
+		"AllowMemoryFallback", "StoreDNSBackend", "SetDNSBackend",
 		"pas de listener", "Prometheus", "/metrics", "RegisterObservabilityRoutes",
 	} {
-		if !strings.Contains(string(azureDoc), required) {
-			t.Errorf("azure operations doc missing %q", required)
+		if !strings.Contains(string(cloudDoc), required) {
+			t.Errorf("cloud operations doc missing %q", required)
 		}
 	}
 	healthDoc, err := os.ReadFile(repoFile("docs", "operations", "health.md"))

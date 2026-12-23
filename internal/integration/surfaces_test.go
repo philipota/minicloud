@@ -16,9 +16,9 @@ import (
 
 	"github.com/philipota/minicloud/internal/audit"
 	"github.com/philipota/minicloud/internal/auth"
-	"github.com/philipota/minicloud/internal/azurecompat"
 	"github.com/philipota/minicloud/internal/bootstrap"
 	"github.com/philipota/minicloud/internal/catalog"
+	"github.com/philipota/minicloud/internal/cloudcompat"
 	"github.com/philipota/minicloud/internal/credentials"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/mfa"
@@ -78,13 +78,13 @@ func decodeJSONMap(t *testing.T, raw []byte) map[string]any {
 }
 
 // integrationBlobBackend is a minimal injectable ObjectBackend used to prove
-// the mounted Azure Blob REST surface works without a real MinIO deployment.
+// the mounted Cloud Blob REST surface works without a real MinIO deployment.
 type integrationBlobBackend struct {
 	mu         sync.Mutex
 	counter    int
 	containers map[string]map[string]any
 	blobs      map[string]map[string][]byte
-	meta       map[string]map[string]azurecompat.BlobInfo
+	meta       map[string]map[string]cloudcompat.BlobInfo
 	now        time.Time
 }
 
@@ -92,7 +92,7 @@ func newIntegrationBlobBackend() *integrationBlobBackend {
 	return &integrationBlobBackend{
 		containers: map[string]map[string]any{},
 		blobs:      map[string]map[string][]byte{},
-		meta:       map[string]map[string]azurecompat.BlobInfo{},
+		meta:       map[string]map[string]cloudcompat.BlobInfo{},
 		now:        time.Unix(1700000000, 0).UTC(),
 	}
 }
@@ -102,26 +102,26 @@ func (b *integrationBlobBackend) nextETag() string {
 	return fmt.Sprintf(`"etag%08d"`, b.counter)
 }
 
-func (b *integrationBlobBackend) CreateContainer(_ context.Context, name string, metadata map[string]string) (azurecompat.ContainerInfo, error) {
+func (b *integrationBlobBackend) CreateContainer(_ context.Context, name string, metadata map[string]string) (cloudcompat.ContainerInfo, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if _, ok := b.containers[name]; ok {
-		return azurecompat.ContainerInfo{}, azurecompat.ErrContainerExists
+		return cloudcompat.ContainerInfo{}, cloudcompat.ErrContainerExists
 	}
 	b.containers[name] = map[string]any{}
 	b.blobs[name] = map[string][]byte{}
-	b.meta[name] = map[string]azurecompat.BlobInfo{}
-	return azurecompat.ContainerInfo{Name: name, ETag: b.nextETag(), LastModified: b.now, Metadata: metadata}, nil
+	b.meta[name] = map[string]cloudcompat.BlobInfo{}
+	return cloudcompat.ContainerInfo{Name: name, ETag: b.nextETag(), LastModified: b.now, Metadata: metadata}, nil
 }
 
 func (b *integrationBlobBackend) DeleteContainer(_ context.Context, name string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if _, ok := b.containers[name]; !ok {
-		return azurecompat.ErrContainerNotFound
+		return cloudcompat.ErrContainerNotFound
 	}
 	if len(b.blobs[name]) > 0 {
-		return azurecompat.ErrContainerNotEmpty
+		return cloudcompat.ErrContainerNotEmpty
 	}
 	delete(b.containers, name)
 	delete(b.blobs, name)
@@ -129,35 +129,35 @@ func (b *integrationBlobBackend) DeleteContainer(_ context.Context, name string)
 	return nil
 }
 
-func (b *integrationBlobBackend) GetContainer(_ context.Context, name string) (azurecompat.ContainerInfo, error) {
+func (b *integrationBlobBackend) GetContainer(_ context.Context, name string) (cloudcompat.ContainerInfo, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if _, ok := b.containers[name]; !ok {
-		return azurecompat.ContainerInfo{}, azurecompat.ErrContainerNotFound
+		return cloudcompat.ContainerInfo{}, cloudcompat.ErrContainerNotFound
 	}
-	return azurecompat.ContainerInfo{Name: name, ETag: `"container"`, LastModified: b.now}, nil
+	return cloudcompat.ContainerInfo{Name: name, ETag: `"container"`, LastModified: b.now}, nil
 }
 
-func (b *integrationBlobBackend) ListContainers(_ context.Context, opts azurecompat.ListContainersOptions) (azurecompat.ContainerPage, error) {
+func (b *integrationBlobBackend) ListContainers(_ context.Context, opts cloudcompat.ListContainersOptions) (cloudcompat.ContainerPage, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	page := azurecompat.ContainerPage{}
+	page := cloudcompat.ContainerPage{}
 	for name := range b.containers {
 		if opts.Prefix != "" && !strings.HasPrefix(name, opts.Prefix) {
 			continue
 		}
-		page.Containers = append(page.Containers, azurecompat.ContainerInfo{Name: name, ETag: `"container"`, LastModified: b.now})
+		page.Containers = append(page.Containers, cloudcompat.ContainerInfo{Name: name, ETag: `"container"`, LastModified: b.now})
 	}
 	return page, nil
 }
 
-func (b *integrationBlobBackend) PutBlob(_ context.Context, container, name string, data []byte, opts azurecompat.PutBlobOptions) (azurecompat.BlobInfo, error) {
+func (b *integrationBlobBackend) PutBlob(_ context.Context, container, name string, data []byte, opts cloudcompat.PutBlobOptions) (cloudcompat.BlobInfo, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if _, ok := b.containers[container]; !ok {
-		return azurecompat.BlobInfo{}, azurecompat.ErrContainerNotFound
+		return cloudcompat.BlobInfo{}, cloudcompat.ErrContainerNotFound
 	}
-	info := azurecompat.BlobInfo{
+	info := cloudcompat.BlobInfo{
 		Container: container, Name: name, Size: int64(len(data)), ETag: b.nextETag(),
 		LastModified: b.now, Created: b.now, ContentType: opts.ContentType,
 		Metadata: opts.Metadata, Tags: opts.Tags,
@@ -167,36 +167,36 @@ func (b *integrationBlobBackend) PutBlob(_ context.Context, container, name stri
 	return info, nil
 }
 
-func (b *integrationBlobBackend) GetBlob(_ context.Context, container, name string, _ azurecompat.GetBlobOptions) (azurecompat.BlobResult, error) {
+func (b *integrationBlobBackend) GetBlob(_ context.Context, container, name string, _ cloudcompat.GetBlobOptions) (cloudcompat.BlobResult, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if _, ok := b.containers[container]; !ok {
-		return azurecompat.BlobResult{}, azurecompat.ErrContainerNotFound
+		return cloudcompat.BlobResult{}, cloudcompat.ErrContainerNotFound
 	}
 	data, ok := b.blobs[container][name]
 	if !ok {
-		return azurecompat.BlobResult{}, azurecompat.ErrBlobNotFound
+		return cloudcompat.BlobResult{}, cloudcompat.ErrBlobNotFound
 	}
 	info := b.meta[container][name]
-	return azurecompat.BlobResult{Info: info, Data: append([]byte(nil), data...), TotalSize: int64(len(data))}, nil
+	return cloudcompat.BlobResult{Info: info, Data: append([]byte(nil), data...), TotalSize: int64(len(data))}, nil
 }
 
-func (b *integrationBlobBackend) GetBlobProperties(_ context.Context, container, name string) (azurecompat.BlobInfo, error) {
+func (b *integrationBlobBackend) GetBlobProperties(_ context.Context, container, name string) (cloudcompat.BlobInfo, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	info, ok := b.meta[container][name]
 	if !ok {
-		return azurecompat.BlobInfo{}, azurecompat.ErrBlobNotFound
+		return cloudcompat.BlobInfo{}, cloudcompat.ErrBlobNotFound
 	}
 	return info, nil
 }
 
-func (b *integrationBlobBackend) SetBlobProperties(_ context.Context, container, name string, opts azurecompat.SetBlobPropertiesOptions) (azurecompat.BlobInfo, error) {
+func (b *integrationBlobBackend) SetBlobProperties(_ context.Context, container, name string, opts cloudcompat.SetBlobPropertiesOptions) (cloudcompat.BlobInfo, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	info, ok := b.meta[container][name]
 	if !ok {
-		return azurecompat.BlobInfo{}, azurecompat.ErrBlobNotFound
+		return cloudcompat.BlobInfo{}, cloudcompat.ErrBlobNotFound
 	}
 	if opts.ContentType != nil {
 		info.ContentType = *opts.ContentType
@@ -211,24 +211,24 @@ func (b *integrationBlobBackend) SetBlobProperties(_ context.Context, container,
 	return info, nil
 }
 
-func (b *integrationBlobBackend) DeleteBlob(_ context.Context, container, name string, _ azurecompat.DeleteBlobOptions) error {
+func (b *integrationBlobBackend) DeleteBlob(_ context.Context, container, name string, _ cloudcompat.DeleteBlobOptions) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if _, ok := b.blobs[container][name]; !ok {
-		return azurecompat.ErrBlobNotFound
+		return cloudcompat.ErrBlobNotFound
 	}
 	delete(b.blobs[container], name)
 	delete(b.meta[container], name)
 	return nil
 }
 
-func (b *integrationBlobBackend) ListBlobs(_ context.Context, container string, opts azurecompat.ListBlobsOptions) (azurecompat.BlobPage, error) {
+func (b *integrationBlobBackend) ListBlobs(_ context.Context, container string, opts cloudcompat.ListBlobsOptions) (cloudcompat.BlobPage, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if _, ok := b.containers[container]; !ok {
-		return azurecompat.BlobPage{}, azurecompat.ErrContainerNotFound
+		return cloudcompat.BlobPage{}, cloudcompat.ErrContainerNotFound
 	}
-	page := azurecompat.BlobPage{}
+	page := cloudcompat.BlobPage{}
 	for name, info := range b.meta[container] {
 		if opts.Prefix != "" && !strings.HasPrefix(name, opts.Prefix) {
 			continue
@@ -264,7 +264,7 @@ func TestBootstrapKeyVaultPersistentAndBlobInjectableBackend(t *testing.T) {
 	}
 	access := tok["access_token"].(string)
 
-	// Persistent Azure Key Vault data plane behind auth/RBAC.
+	// Persistent Cloud Key Vault data plane behind auth/RBAC.
 	const secretValue = "workshop-persistent-secret-9f31"
 	st, raw, _ := surfaceDo(t, http.MethodPut, ts.URL+"/api/v1/keyvault/orders/secrets/db-pass?api-version=7.4", access, map[string]any{
 		"value": secretValue, "contentType": "text/plain", "tags": map[string]string{"env": "test"},
@@ -277,10 +277,10 @@ func TestBootstrapKeyVaultPersistentAndBlobInjectableBackend(t *testing.T) {
 		t.Fatalf("keyvault get=%d body=%s", st, raw)
 	}
 
-	// Injectable Azure Blob backend: container + blob write/read/list through
+	// Injectable Cloud Blob backend: container + blob write/read/list through
 	// the mounted /api/v1/storage/objects prefix.
 	backend := newIntegrationBlobBackend()
-	srv.SetAzureBlobBackend(backend)
+	srv.SetBlobBackend(backend)
 	st, raw, _ = surfaceDo(t, http.MethodPut, ts.URL+"/api/v1/storage/objects/media?restype=container", access, nil, map[string]string{
 		"x-ms-version": "2021-12-02",
 	})
@@ -325,7 +325,7 @@ func TestBootstrapKeyVaultPersistentAndBlobInjectableBackend(t *testing.T) {
 	ts2 := httptest.NewServer(srv2.Handler())
 	t.Cleanup(ts2.Close)
 	t.Cleanup(srv2.Close)
-	srv2.SetAzureBlobBackend(backend)
+	srv2.SetBlobBackend(backend)
 	st, raw, _ = surfaceDo(t, http.MethodGet, ts2.URL+"/api/v1/keyvault/orders/secrets/db-pass?api-version=7.4", access, nil, nil)
 	if st != http.StatusOK || decodeJSONMap(t, raw)["value"] != secretValue {
 		t.Fatalf("keyvault get after restart=%d body=%s", st, raw)

@@ -185,10 +185,10 @@ func New(cfg Config, deps Deps) (*Server, error) {
 	}
 	s.routes()
 	if s.deps.Store != nil {
-		s.SetAzureDNSBackend(NewStoreAzureDNSBackend(s.deps.Store))
+		s.SetDNSBackend(NewStoreDNSBackend(s.deps.Store))
 	}
 	if s.deps.Resources != nil {
-		_ = s.AttachAzureServiceBusArtemis()
+		_ = s.AttachMessagingArtemis()
 	}
 	if rt := sharedServicesRuntimeFromEnv(); rt != nil {
 		s.AttachSharedServicesRuntime(rt)
@@ -198,7 +198,7 @@ func New(cfg Config, deps Deps) (*Server, error) {
 	}
 	return s, nil
 }
-func (s *Server) Handler() http.Handler { return s.azureSDKRouting(s.security(s.mux)) }
+func (s *Server) Handler() http.Handler { return s.cloudSDKRouting(s.security(s.mux)) }
 func (s *Server) security(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -534,29 +534,29 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/operations/{id}/run", s.auth(s.handleOperationRun))
 	for _, prefix := range []string{"/api/v1/storage/objects", "/api/v1/storage/blob", "/api/v1/objects", "/api/v1/blob"} {
 		for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodHead, http.MethodDelete, http.MethodPost} {
-			s.mux.HandleFunc(method+" "+prefix+"/{rest...}", s.auth(s.handleAzureBlob))
+			s.mux.HandleFunc(method+" "+prefix+"/{rest...}", s.auth(s.handleBlob))
 		}
 	}
-	s.mux.HandleFunc("POST /api/v1/sql/token", s.handleAzureSQLToken)
-	s.mux.HandleFunc("POST /api/v1/cache/token", s.handleAzureCacheToken)
+	s.mux.HandleFunc("POST /api/v1/sql/token", s.handleSQLToken)
+	s.mux.HandleFunc("POST /api/v1/cache/token", s.handleCacheToken)
 	for _, method := range []string{http.MethodGet, http.MethodHead} {
 		for _, pattern := range []string{
 			"/api/v1/resources/{rest...}",
 			"/subscriptions/{rest...}",
 		} {
-			s.mux.HandleFunc(method+" "+pattern, s.auth(s.handleAzureARM))
+			s.mux.HandleFunc(method+" "+pattern, s.auth(s.handleResourceAPI))
 		}
 	}
 	s.RegisterSharedVPNRoutes()
 	s.RegisterSharedMeetRoutes()
 	s.RegisterSharedServicesAdminRoutes()
-	s.mux.HandleFunc("POST /api/v1/messaging/token", s.handleAzureServiceBusToken)
+	s.mux.HandleFunc("POST /api/v1/messaging/token", s.handleMessagingToken)
 	for _, method := range []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"} {
-		s.mux.HandleFunc(method+" /api/v1/messaging/{rest...}", s.auth(s.handleAzureServiceBus))
-		s.mux.HandleFunc(method+" /api/v1/dns/zones/{rest...}", s.auth(s.handleAzureDNS))
+		s.mux.HandleFunc(method+" /api/v1/messaging/{rest...}", s.auth(s.handleMessaging))
+		s.mux.HandleFunc(method+" /api/v1/dns/zones/{rest...}", s.auth(s.handleDNS))
 	}
-	s.RegisterAzureGatewayRoutes()
-	s.RegisterAzureMQTTRoutes()
+	s.RegisterGatewayRoutes()
+	s.RegisterMessagingRoutes()
 	s.RegisterObservabilityRoutes()
 	s.mux.HandleFunc("GET /", s.handlePortal)
 }

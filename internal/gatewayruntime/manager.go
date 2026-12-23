@@ -1,6 +1,6 @@
 // Package gatewayruntime wires the SQL/cache token gateways to network
 // listeners. It is runtime plumbing only: each resource gets one managed
-// azurecompat.StreamGateway with protocol, backend, authorizer, quotas,
+// cloudcompat.StreamGateway with protocol, backend, authorizer, quotas,
 // timeouts and an optional TLS listener.
 package gatewayruntime
 
@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/philipota/minicloud/internal/azurecompat"
+	"github.com/philipota/minicloud/internal/cloudcompat"
 )
 
 // Manager lifecycle errors. None of these errors include token material or
@@ -38,11 +38,11 @@ var (
 type ManagerConfig struct {
 	// TokenVerifier is used to build SQL/cache token gateways when no
 	// explicit token gateway or authorizer is supplied for a resource.
-	TokenVerifier azurecompat.TokenVerifier
+	TokenVerifier cloudcompat.TokenVerifier
 	// SQLTokenGateway and CacheTokenGateway are optional default token
 	// gateways for PostgreSQL/MariaDB and Valkey resources.
-	SQLTokenGateway   *azurecompat.SQLTokenGateway
-	CacheTokenGateway *azurecompat.CacheTokenGateway
+	SQLTokenGateway   *cloudcompat.SQLTokenGateway
+	CacheTokenGateway *cloudcompat.CacheTokenGateway
 	// SQLRequiredPermission / CacheRequiredPermission tighten auto-built
 	// token gateways. Empty accepts any permission allowed by the scope.
 	SQLRequiredPermission   string
@@ -54,7 +54,7 @@ type ManagerConfig struct {
 	// resource sets DisableTLS or its own TLSConfig (which can be a TLS
 	// listener passed through Listener with DisableTLS).
 	TLSConfig *tls.Config
-	// Timeout and quota defaults forwarded to azurecompat.StreamGateway.
+	// Timeout and quota defaults forwarded to cloudcompat.StreamGateway.
 	HandshakeTimeout   time.Duration
 	DialTimeout        time.Duration
 	IdleTimeout        time.Duration
@@ -74,9 +74,9 @@ type ManagerConfig struct {
 type GatewayConfig struct {
 	// ResourceUID identifies the resource whose gateway is managed.
 	ResourceUID string
-	// Protocol is postgresql, mariadb or valkey (with the azurecompat
+	// Protocol is postgresql, mariadb or valkey (with the cloudcompat
 	// aliases postgres/pg, mysql and redis accepted).
-	Protocol azurecompat.GatewayProtocol
+	Protocol cloudcompat.GatewayProtocol
 	// BackendAddress is the target database/cache address.
 	BackendAddress string
 	BackendNetwork string
@@ -89,14 +89,14 @@ type GatewayConfig struct {
 	DisableTLS bool
 	// Authorizer overrides token-gateway derivation and is intended for
 	// tests/custom adapters.
-	Authorizer azurecompat.GatewayAuthorizer
+	Authorizer cloudcompat.GatewayAuthorizer
 	// Handshake overrides the built-in protocol handshake.
-	Handshake azurecompat.StreamHandshake
+	Handshake cloudcompat.StreamHandshake
 	// Token gateway overrides for this resource.
-	SQLTokenGateway   *azurecompat.SQLTokenGateway
-	CacheTokenGateway *azurecompat.CacheTokenGateway
+	SQLTokenGateway   *cloudcompat.SQLTokenGateway
+	CacheTokenGateway *cloudcompat.CacheTokenGateway
 	// Per-resource timeout, quota and clock overrides. Zero values inherit
-	// from ManagerConfig (then azurecompat defaults).
+	// from ManagerConfig (then cloudcompat defaults).
 	HandshakeTimeout   time.Duration
 	DialTimeout        time.Duration
 	IdleTimeout        time.Duration
@@ -110,22 +110,22 @@ type GatewayConfig struct {
 // never contains authorizer configuration, credentials or token material.
 type GatewayStatus struct {
 	ResourceUID    string                            `json:"resourceUid"`
-	Protocol       azurecompat.GatewayProtocol       `json:"protocol"`
+	Protocol       cloudcompat.GatewayProtocol       `json:"protocol"`
 	BackendAddress string                            `json:"backendAddress"`
 	ListenAddress  string                            `json:"listenAddress"`
 	Running        bool                              `json:"running"`
 	TLS            bool                              `json:"tls"`
 	StartedAt      time.Time                         `json:"startedAt,omitempty"`
-	Stats          azurecompat.StreamGatewaySnapshot `json:"stats"`
+	Stats          cloudcompat.StreamGatewaySnapshot `json:"stats"`
 }
 
 type managedGateway struct {
 	resourceUID    string
-	protocol       azurecompat.GatewayProtocol
+	protocol       cloudcompat.GatewayProtocol
 	backendAddress string
 	tlsEnabled     bool
 	startedAt      time.Time
-	gateway        *azurecompat.StreamGateway
+	gateway        *cloudcompat.StreamGateway
 
 	mu       sync.Mutex
 	running  bool
@@ -231,7 +231,7 @@ func (m *Manager) Start(cfg GatewayConfig) (GatewayStatus, error) {
 			listener = tls.NewListener(cfg.Listener, tlsCfg)
 		} else {
 			if listenAddress == "" {
-				return GatewayStatus{}, azurecompat.ErrGatewayListenerMissing
+				return GatewayStatus{}, cloudcompat.ErrGatewayListenerMissing
 			}
 			raw, listenErr := net.Listen("tcp", listenAddress)
 			if listenErr != nil {
@@ -244,7 +244,7 @@ func (m *Manager) Start(cfg GatewayConfig) (GatewayStatus, error) {
 		listener = cfg.Listener
 	}
 
-	streamCfg := azurecompat.StreamGatewayConfig{
+	streamCfg := cloudcompat.StreamGatewayConfig{
 		Protocol:           protocol,
 		Handshake:          cfg.Handshake,
 		Authorizer:         authorizer,
@@ -260,7 +260,7 @@ func (m *Manager) Start(cfg GatewayConfig) (GatewayStatus, error) {
 		MaxConnections:     firstInt(cfg.MaxConnections, m.cfg.MaxConnections),
 		Now:                firstClock(cfg.Now, m.cfg.Now),
 	}
-	gateway, err := azurecompat.NewStreamGateway(streamCfg)
+	gateway, err := cloudcompat.NewStreamGateway(streamCfg)
 	if err != nil {
 		if createdRaw != nil {
 			_ = createdRaw.Close()
@@ -294,21 +294,21 @@ func (m *Manager) Start(cfg GatewayConfig) (GatewayStatus, error) {
 	return entry.snapshot(), nil
 }
 
-func (m *Manager) authorizerFor(cfg GatewayConfig, protocol azurecompat.GatewayProtocol) (azurecompat.GatewayAuthorizer, error) {
+func (m *Manager) authorizerFor(cfg GatewayConfig, protocol cloudcompat.GatewayProtocol) (cloudcompat.GatewayAuthorizer, error) {
 	if cfg.Authorizer != nil {
 		return cfg.Authorizer, nil
 	}
 	switch protocol {
-	case azurecompat.GatewayProtocolPostgreSQL, azurecompat.GatewayProtocolMariaDB:
+	case cloudcompat.GatewayProtocolPostgreSQL, cloudcompat.GatewayProtocolMariaDB:
 		gateway := cfg.SQLTokenGateway
 		if gateway == nil {
 			gateway = m.cfg.SQLTokenGateway
 		}
 		if gateway == nil {
 			if m.cfg.TokenVerifier == nil {
-				return nil, azurecompat.ErrTokenVerifierMissing
+				return nil, cloudcompat.ErrTokenVerifierMissing
 			}
-			built, err := azurecompat.NewSQLTokenGateway(azurecompat.SQLTokenGatewayConfig{
+			built, err := cloudcompat.NewSQLTokenGateway(cloudcompat.SQLTokenGatewayConfig{
 				Verifier:           m.cfg.TokenVerifier,
 				Now:                firstClock(cfg.Now, m.cfg.Now),
 				RequiredPermission: m.cfg.SQLRequiredPermission,
@@ -318,17 +318,17 @@ func (m *Manager) authorizerFor(cfg GatewayConfig, protocol azurecompat.GatewayP
 			}
 			gateway = built
 		}
-		return azurecompat.NewSQLGatewayAuthorizer(gateway), nil
-	case azurecompat.GatewayProtocolValkey:
+		return cloudcompat.NewSQLGatewayAuthorizer(gateway), nil
+	case cloudcompat.GatewayProtocolValkey:
 		gateway := cfg.CacheTokenGateway
 		if gateway == nil {
 			gateway = m.cfg.CacheTokenGateway
 		}
 		if gateway == nil {
 			if m.cfg.TokenVerifier == nil {
-				return nil, azurecompat.ErrTokenVerifierMissing
+				return nil, cloudcompat.ErrTokenVerifierMissing
 			}
-			built, err := azurecompat.NewCacheTokenGateway(azurecompat.CacheTokenGatewayConfig{
+			built, err := cloudcompat.NewCacheTokenGateway(cloudcompat.CacheTokenGatewayConfig{
 				Verifier:           m.cfg.TokenVerifier,
 				Now:                firstClock(cfg.Now, m.cfg.Now),
 				RequiredPermission: m.cfg.CacheRequiredPermission,
@@ -338,9 +338,9 @@ func (m *Manager) authorizerFor(cfg GatewayConfig, protocol azurecompat.GatewayP
 			}
 			gateway = built
 		}
-		return azurecompat.NewCacheGatewayAuthorizer(gateway), nil
+		return cloudcompat.NewCacheGatewayAuthorizer(gateway), nil
 	default:
-		return nil, azurecompat.ErrGatewayProtocol
+		return nil, cloudcompat.ErrGatewayProtocol
 	}
 }
 
@@ -445,16 +445,16 @@ func (m *Manager) Close() error {
 	return errors.Join(errs...)
 }
 
-func normalizeProtocol(protocol azurecompat.GatewayProtocol) (azurecompat.GatewayProtocol, error) {
+func normalizeProtocol(protocol cloudcompat.GatewayProtocol) (cloudcompat.GatewayProtocol, error) {
 	switch strings.ToLower(strings.TrimSpace(string(protocol))) {
 	case "", "postgresql", "postgres", "pg":
-		return azurecompat.GatewayProtocolPostgreSQL, nil
+		return cloudcompat.GatewayProtocolPostgreSQL, nil
 	case "mariadb", "mysql":
-		return azurecompat.GatewayProtocolMariaDB, nil
+		return cloudcompat.GatewayProtocolMariaDB, nil
 	case "valkey", "redis":
-		return azurecompat.GatewayProtocolValkey, nil
+		return cloudcompat.GatewayProtocolValkey, nil
 	default:
-		return "", azurecompat.ErrGatewayProtocol
+		return "", cloudcompat.ErrGatewayProtocol
 	}
 }
 

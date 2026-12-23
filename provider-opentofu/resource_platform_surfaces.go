@@ -322,7 +322,7 @@ func setMeetMeetingState(d *schema.ResourceData, meeting SharedMeeting) diag.Dia
 	return nil
 }
 
-func splitAzureImport(d *schema.ResourceData, count int) ([]string, error) {
+func splitCompatImport(d *schema.ResourceData, count int) ([]string, error) {
 	parts := strings.Split(strings.Trim(strings.TrimSpace(d.Id()), "/"), "/")
 	if len(parts) != count {
 		return nil, fmt.Errorf("identifiant invalide: %s", d.Id())
@@ -330,13 +330,13 @@ func splitAzureImport(d *schema.ResourceData, count int) ([]string, error) {
 	return parts, nil
 }
 
-// resourceAzureServiceBusQueue manages a queue through the Azure-compatible
-// Service Bus HTTP management plane. A broker/administrator must be injected
+// resourceMessagingQueue manages a queue through the messaging-compatible
+// messaging HTTP management plane. A broker/administrator must be injected
 // server-side or requests return 503.
-func resourceAzureServiceBusQueue() *schema.Resource {
+func resourceMessagingQueue() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-			return upsertAzureServiceBusQueue(ctx, d, meta)
+			return upsertMessagingQueue(ctx, d, meta)
 		},
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
@@ -345,7 +345,7 @@ func resourceAzureServiceBusQueue() *schema.Resource {
 			}
 			namespace := d.Get("namespace").(string)
 			name := d.Get("name").(string)
-			info, err := m.client.GetServiceBusQueue(ctx, namespace, name)
+			info, err := m.client.GetMessagingQueue(ctx, namespace, name)
 			if errors.Is(err, ErrNotFound) {
 				d.SetId("")
 				return nil
@@ -353,23 +353,23 @@ func resourceAzureServiceBusQueue() *schema.Resource {
 			if err != nil {
 				return diag.FromErr(err)
 			}
-			return setAzureServiceBusQueueState(d, info)
+			return setMessagingQueueState(d, info)
 		},
 		UpdateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-			return upsertAzureServiceBusQueue(ctx, d, meta)
+			return upsertMessagingQueue(ctx, d, meta)
 		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
 			if diags := m.requireAPIClient(); diags.HasError() {
 				return diags
 			}
-			if err := m.client.DeleteServiceBusQueue(ctx, d.Get("namespace").(string), d.Get("name").(string)); err != nil && !errors.Is(err, ErrNotFound) {
+			if err := m.client.DeleteMessagingQueue(ctx, d.Get("namespace").(string), d.Get("name").(string)); err != nil && !errors.Is(err, ErrNotFound) {
 				return diag.FromErr(err)
 			}
 			return nil
 		},
 		Importer: &schema.ResourceImporter{StateContext: func(_ context.Context, d *schema.ResourceData, _ any) ([]*schema.ResourceData, error) {
-			parts, err := splitAzureImport(d, 2)
+			parts, err := splitCompatImport(d, 2)
 			if err != nil {
 				return nil, err
 			}
@@ -395,12 +395,12 @@ func resourceAzureServiceBusQueue() *schema.Resource {
 	}
 }
 
-func upsertAzureServiceBusQueue(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+func upsertMessagingQueue(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 	m := metaOf(meta)
 	if diags := m.requireAPIClient(); diags.HasError() {
 		return diags
 	}
-	info := AzureServiceBusQueue{
+	info := MessagingQueue{
 		Namespace:                        d.Get("namespace").(string),
 		Name:                             d.Get("name").(string),
 		Status:                           d.Get("status").(string),
@@ -411,15 +411,15 @@ func upsertAzureServiceBusQueue(ctx context.Context, d *schema.ResourceData, met
 		DeadLetteringOnMessageExpiration: d.Get("dead_lettering_on_message_expiration").(bool),
 		EnablePartitioning:               d.Get("enable_partitioning").(bool),
 	}
-	saved, err := m.client.PutServiceBusQueue(ctx, info.Namespace, info)
+	saved, err := m.client.PutMessagingQueue(ctx, info.Namespace, info)
 	if err != nil {
 		return diag.FromErr(err)
 	}
 	d.SetId(info.Namespace + "/" + info.Name)
-	return setAzureServiceBusQueueState(d, saved)
+	return setMessagingQueueState(d, saved)
 }
 
-func setAzureServiceBusQueueState(d *schema.ResourceData, info AzureServiceBusQueue) diag.Diagnostics {
+func setMessagingQueueState(d *schema.ResourceData, info MessagingQueue) diag.Diagnostics {
 	_ = d.Set("namespace", info.Namespace)
 	_ = d.Set("name", info.Name)
 	_ = d.Set("status", info.Status)
@@ -436,17 +436,17 @@ func setAzureServiceBusQueueState(d *schema.ResourceData, info AzureServiceBusQu
 	return nil
 }
 
-func resourceAzureServiceBusTopic() *schema.Resource {
+func resourceMessagingTopic() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-			return upsertAzureServiceBusTopic(ctx, d, meta)
+			return upsertMessagingTopic(ctx, d, meta)
 		},
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
 			if diags := m.requireAPIClient(); diags.HasError() {
 				return diags
 			}
-			info, err := m.client.GetServiceBusTopic(ctx, d.Get("namespace").(string), d.Get("name").(string))
+			info, err := m.client.GetMessagingTopic(ctx, d.Get("namespace").(string), d.Get("name").(string))
 			if errors.Is(err, ErrNotFound) {
 				d.SetId("")
 				return nil
@@ -454,23 +454,23 @@ func resourceAzureServiceBusTopic() *schema.Resource {
 			if err != nil {
 				return diag.FromErr(err)
 			}
-			return setAzureServiceBusTopicState(d, info)
+			return setMessagingTopicState(d, info)
 		},
 		UpdateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-			return upsertAzureServiceBusTopic(ctx, d, meta)
+			return upsertMessagingTopic(ctx, d, meta)
 		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
 			if diags := m.requireAPIClient(); diags.HasError() {
 				return diags
 			}
-			if err := m.client.DeleteServiceBusTopic(ctx, d.Get("namespace").(string), d.Get("name").(string)); err != nil && !errors.Is(err, ErrNotFound) {
+			if err := m.client.DeleteMessagingTopic(ctx, d.Get("namespace").(string), d.Get("name").(string)); err != nil && !errors.Is(err, ErrNotFound) {
 				return diag.FromErr(err)
 			}
 			return nil
 		},
 		Importer: &schema.ResourceImporter{StateContext: func(_ context.Context, d *schema.ResourceData, _ any) ([]*schema.ResourceData, error) {
-			parts, err := splitAzureImport(d, 2)
+			parts, err := splitCompatImport(d, 2)
 			if err != nil {
 				return nil, err
 			}
@@ -493,12 +493,12 @@ func resourceAzureServiceBusTopic() *schema.Resource {
 	}
 }
 
-func upsertAzureServiceBusTopic(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+func upsertMessagingTopic(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 	m := metaOf(meta)
 	if diags := m.requireAPIClient(); diags.HasError() {
 		return diags
 	}
-	info := AzureServiceBusTopic{
+	info := MessagingTopic{
 		Namespace:          d.Get("namespace").(string),
 		Name:               d.Get("name").(string),
 		Status:             d.Get("status").(string),
@@ -506,15 +506,15 @@ func upsertAzureServiceBusTopic(ctx context.Context, d *schema.ResourceData, met
 		EnablePartitioning: d.Get("enable_partitioning").(bool),
 		PartitionCount:     d.Get("partition_count").(int),
 	}
-	saved, err := m.client.PutServiceBusTopic(ctx, info.Namespace, info)
+	saved, err := m.client.PutMessagingTopic(ctx, info.Namespace, info)
 	if err != nil {
 		return diag.FromErr(err)
 	}
 	d.SetId(info.Namespace + "/" + info.Name)
-	return setAzureServiceBusTopicState(d, saved)
+	return setMessagingTopicState(d, saved)
 }
 
-func setAzureServiceBusTopicState(d *schema.ResourceData, info AzureServiceBusTopic) diag.Diagnostics {
+func setMessagingTopicState(d *schema.ResourceData, info MessagingTopic) diag.Diagnostics {
 	_ = d.Set("namespace", info.Namespace)
 	_ = d.Set("name", info.Name)
 	_ = d.Set("status", info.Status)
@@ -528,17 +528,17 @@ func setAzureServiceBusTopicState(d *schema.ResourceData, info AzureServiceBusTo
 	return nil
 }
 
-func resourceAzureServiceBusSubscription() *schema.Resource {
+func resourceMessagingSubscription() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-			return upsertAzureServiceBusSubscription(ctx, d, meta)
+			return upsertMessagingSubscription(ctx, d, meta)
 		},
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
 			if diags := m.requireAPIClient(); diags.HasError() {
 				return diags
 			}
-			info, err := m.client.GetServiceBusSubscription(ctx, d.Get("namespace").(string), d.Get("topic").(string), d.Get("name").(string))
+			info, err := m.client.GetMessagingSubscription(ctx, d.Get("namespace").(string), d.Get("topic").(string), d.Get("name").(string))
 			if errors.Is(err, ErrNotFound) {
 				d.SetId("")
 				return nil
@@ -546,23 +546,23 @@ func resourceAzureServiceBusSubscription() *schema.Resource {
 			if err != nil {
 				return diag.FromErr(err)
 			}
-			return setAzureServiceBusSubscriptionState(d, info)
+			return setMessagingSubscriptionState(d, info)
 		},
 		UpdateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-			return upsertAzureServiceBusSubscription(ctx, d, meta)
+			return upsertMessagingSubscription(ctx, d, meta)
 		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
 			if diags := m.requireAPIClient(); diags.HasError() {
 				return diags
 			}
-			if err := m.client.DeleteServiceBusSubscription(ctx, d.Get("namespace").(string), d.Get("topic").(string), d.Get("name").(string)); err != nil && !errors.Is(err, ErrNotFound) {
+			if err := m.client.DeleteMessagingSubscription(ctx, d.Get("namespace").(string), d.Get("topic").(string), d.Get("name").(string)); err != nil && !errors.Is(err, ErrNotFound) {
 				return diag.FromErr(err)
 			}
 			return nil
 		},
 		Importer: &schema.ResourceImporter{StateContext: func(_ context.Context, d *schema.ResourceData, _ any) ([]*schema.ResourceData, error) {
-			parts, err := splitAzureImport(d, 3)
+			parts, err := splitCompatImport(d, 3)
 			if err != nil {
 				return nil, err
 			}
@@ -588,12 +588,12 @@ func resourceAzureServiceBusSubscription() *schema.Resource {
 	}
 }
 
-func upsertAzureServiceBusSubscription(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+func upsertMessagingSubscription(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 	m := metaOf(meta)
 	if diags := m.requireAPIClient(); diags.HasError() {
 		return diags
 	}
-	info := AzureServiceBusSubscription{
+	info := MessagingSubscription{
 		Namespace:                        d.Get("namespace").(string),
 		Topic:                            d.Get("topic").(string),
 		Name:                             d.Get("name").(string),
@@ -603,15 +603,15 @@ func upsertAzureServiceBusSubscription(ctx context.Context, d *schema.ResourceDa
 		DeadLetteringOnMessageExpiration: d.Get("dead_lettering_on_message_expiration").(bool),
 		DefaultMessageTimeToLive:         d.Get("default_message_time_to_live").(string),
 	}
-	saved, err := m.client.PutServiceBusSubscription(ctx, info.Namespace, info.Topic, info)
+	saved, err := m.client.PutMessagingSubscription(ctx, info.Namespace, info.Topic, info)
 	if err != nil {
 		return diag.FromErr(err)
 	}
 	d.SetId(info.Namespace + "/" + info.Topic + "/" + info.Name)
-	return setAzureServiceBusSubscriptionState(d, saved)
+	return setMessagingSubscriptionState(d, saved)
 }
 
-func setAzureServiceBusSubscriptionState(d *schema.ResourceData, info AzureServiceBusSubscription) diag.Diagnostics {
+func setMessagingSubscriptionState(d *schema.ResourceData, info MessagingSubscription) diag.Diagnostics {
 	_ = d.Set("namespace", info.Namespace)
 	_ = d.Set("topic", info.Topic)
 	_ = d.Set("name", info.Name)
@@ -627,30 +627,30 @@ func setAzureServiceBusSubscriptionState(d *schema.ResourceData, info AzureServi
 	return nil
 }
 
-func resourceAzureDNSZone() *schema.Resource {
+func resourceDNSZone() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
 			if diags := m.requireAPIClient(); diags.HasError() {
 				return diags
 			}
-			zone := AzureDNSZone{
+			zone := DNSZone{
 				Name:     d.Get("name").(string),
 				Location: d.Get("location").(string),
 				Tags:     stringMapFromAny(d.Get("tags")),
 			}
-			saved, err := m.client.PutAzureDNSZone(ctx, d.Get("subscription_id").(string), d.Get("resource_group").(string), zone, d.Get("api_version").(string), "")
+			saved, err := m.client.PutDNSZone(ctx, d.Get("subscription_id").(string), d.Get("resource_group").(string), zone, d.Get("api_version").(string), "")
 			if err != nil {
 				return diag.FromErr(err)
 			}
-			return setAzureDNSZoneState(d, saved)
+			return setDNSZoneState(d, saved)
 		},
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
 			if diags := m.requireAPIClient(); diags.HasError() {
 				return diags
 			}
-			zone, err := m.client.GetAzureDNSZone(ctx, d.Get("subscription_id").(string), d.Get("resource_group").(string), d.Get("name").(string), d.Get("api_version").(string))
+			zone, err := m.client.GetDNSZone(ctx, d.Get("subscription_id").(string), d.Get("resource_group").(string), d.Get("name").(string), d.Get("api_version").(string))
 			if errors.Is(err, ErrNotFound) {
 				d.SetId("")
 				return nil
@@ -658,36 +658,36 @@ func resourceAzureDNSZone() *schema.Resource {
 			if err != nil {
 				return diag.FromErr(err)
 			}
-			return setAzureDNSZoneState(d, zone)
+			return setDNSZoneState(d, zone)
 		},
 		UpdateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
 			if diags := m.requireAPIClient(); diags.HasError() {
 				return diags
 			}
-			zone := AzureDNSZone{
+			zone := DNSZone{
 				Name:     d.Get("name").(string),
 				Location: d.Get("location").(string),
 				Tags:     stringMapFromAny(d.Get("tags")),
 			}
-			saved, err := m.client.PutAzureDNSZone(ctx, d.Get("subscription_id").(string), d.Get("resource_group").(string), zone, d.Get("api_version").(string), d.Get("etag").(string))
+			saved, err := m.client.PutDNSZone(ctx, d.Get("subscription_id").(string), d.Get("resource_group").(string), zone, d.Get("api_version").(string), d.Get("etag").(string))
 			if err != nil {
 				return diag.FromErr(err)
 			}
-			return setAzureDNSZoneState(d, saved)
+			return setDNSZoneState(d, saved)
 		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
 			if diags := m.requireAPIClient(); diags.HasError() {
 				return diags
 			}
-			if err := m.client.DeleteAzureDNSZone(ctx, d.Get("subscription_id").(string), d.Get("resource_group").(string), d.Get("name").(string), d.Get("api_version").(string), d.Get("etag").(string)); err != nil && !errors.Is(err, ErrNotFound) {
+			if err := m.client.DeleteDNSZone(ctx, d.Get("subscription_id").(string), d.Get("resource_group").(string), d.Get("name").(string), d.Get("api_version").(string), d.Get("etag").(string)); err != nil && !errors.Is(err, ErrNotFound) {
 				return diag.FromErr(err)
 			}
 			return nil
 		},
 		Importer: &schema.ResourceImporter{StateContext: func(_ context.Context, d *schema.ResourceData, _ any) ([]*schema.ResourceData, error) {
-			parts, err := splitAzureImport(d, 3)
+			parts, err := splitCompatImport(d, 3)
 			if err != nil {
 				return nil, err
 			}
@@ -727,7 +727,7 @@ func stringMapFromAny(raw any) map[string]string {
 	return out
 }
 
-func setAzureDNSZoneState(d *schema.ResourceData, zone AzureDNSZone) diag.Diagnostics {
+func setDNSZoneState(d *schema.ResourceData, zone DNSZone) diag.Diagnostics {
 	_ = d.Set("name", zone.Name)
 	if zone.Location != "" {
 		_ = d.Set("location", zone.Location)
@@ -746,17 +746,17 @@ func setAzureDNSZoneState(d *schema.ResourceData, zone AzureDNSZone) diag.Diagno
 	return nil
 }
 
-func resourceAzureDNSRecordSet() *schema.Resource {
+func resourceDNSRecordSet() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-			return upsertAzureDNSRecordSet(ctx, d, meta, false)
+			return upsertDNSRecordSet(ctx, d, meta, false)
 		},
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
 			if diags := m.requireAPIClient(); diags.HasError() {
 				return diags
 			}
-			rec, err := m.client.GetAzureDNSRecordSet(ctx, d.Get("subscription_id").(string), d.Get("resource_group").(string), d.Get("zone").(string), d.Get("type").(string), d.Get("name").(string), d.Get("api_version").(string))
+			rec, err := m.client.GetDNSRecordSet(ctx, d.Get("subscription_id").(string), d.Get("resource_group").(string), d.Get("zone").(string), d.Get("type").(string), d.Get("name").(string), d.Get("api_version").(string))
 			if errors.Is(err, ErrNotFound) {
 				d.SetId("")
 				return nil
@@ -764,23 +764,23 @@ func resourceAzureDNSRecordSet() *schema.Resource {
 			if err != nil {
 				return diag.FromErr(err)
 			}
-			return setAzureDNSRecordSetState(d, rec)
+			return setDNSRecordSetState(d, rec)
 		},
 		UpdateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-			return upsertAzureDNSRecordSet(ctx, d, meta, true)
+			return upsertDNSRecordSet(ctx, d, meta, true)
 		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
 			if diags := m.requireAPIClient(); diags.HasError() {
 				return diags
 			}
-			if err := m.client.DeleteAzureDNSRecordSet(ctx, d.Get("subscription_id").(string), d.Get("resource_group").(string), d.Get("zone").(string), d.Get("type").(string), d.Get("name").(string), d.Get("api_version").(string), d.Get("etag").(string)); err != nil && !errors.Is(err, ErrNotFound) {
+			if err := m.client.DeleteDNSRecordSet(ctx, d.Get("subscription_id").(string), d.Get("resource_group").(string), d.Get("zone").(string), d.Get("type").(string), d.Get("name").(string), d.Get("api_version").(string), d.Get("etag").(string)); err != nil && !errors.Is(err, ErrNotFound) {
 				return diag.FromErr(err)
 			}
 			return nil
 		},
 		Importer: &schema.ResourceImporter{StateContext: func(_ context.Context, d *schema.ResourceData, _ any) ([]*schema.ResourceData, error) {
-			parts, err := splitAzureImport(d, 5)
+			parts, err := splitCompatImport(d, 5)
 			if err != nil {
 				return nil, err
 			}
@@ -837,8 +837,8 @@ func resourceAzureDNSRecordSet() *schema.Resource {
 	}
 }
 
-func buildAzureDNSRecordProperties(d *schema.ResourceData) (AzureDNSRecordSetProperties, error) {
-	props := AzureDNSRecordSetProperties{}
+func buildDNSRecordProperties(d *schema.ResourceData) (DNSRecordSetProperties, error) {
+	props := DNSRecordSetProperties{}
 	if raw := strings.TrimSpace(d.Get("properties_json").(string)); raw != "" {
 		if err := json.Unmarshal([]byte(raw), &props); err != nil {
 			return props, fmt.Errorf("properties_json invalide: %w", err)
@@ -913,17 +913,17 @@ func listOfMaps(raw any) []map[string]any {
 	return out
 }
 
-func upsertAzureDNSRecordSet(ctx context.Context, d *schema.ResourceData, meta any, update bool) diag.Diagnostics {
+func upsertDNSRecordSet(ctx context.Context, d *schema.ResourceData, meta any, update bool) diag.Diagnostics {
 	m := metaOf(meta)
 	if diags := m.requireAPIClient(); diags.HasError() {
 		return diags
 	}
-	props, err := buildAzureDNSRecordProperties(d)
+	props, err := buildDNSRecordProperties(d)
 	if err != nil {
 		return diag.FromErr(err)
 	}
 	recordType := strings.ToUpper(strings.TrimSpace(d.Get("type").(string)))
-	record := AzureDNSRecordSet{
+	record := DNSRecordSet{
 		Name:       d.Get("name").(string),
 		Type:       recordType,
 		Properties: props,
@@ -932,14 +932,14 @@ func upsertAzureDNSRecordSet(ctx context.Context, d *schema.ResourceData, meta a
 	if update {
 		etag = d.Get("etag").(string)
 	}
-	saved, err := m.client.PutAzureDNSRecordSet(ctx, d.Get("subscription_id").(string), d.Get("resource_group").(string), d.Get("zone").(string), record, d.Get("api_version").(string), etag)
+	saved, err := m.client.PutDNSRecordSet(ctx, d.Get("subscription_id").(string), d.Get("resource_group").(string), d.Get("zone").(string), record, d.Get("api_version").(string), etag)
 	if err != nil {
 		return diag.FromErr(err)
 	}
-	return setAzureDNSRecordSetState(d, saved)
+	return setDNSRecordSetState(d, saved)
 }
 
-func setAzureDNSRecordSetState(d *schema.ResourceData, rec AzureDNSRecordSet) diag.Diagnostics {
+func setDNSRecordSetState(d *schema.ResourceData, rec DNSRecordSet) diag.Diagnostics {
 	_ = d.Set("name", rec.Name)
 	if rec.Type != "" {
 		parts := strings.Split(rec.Type, "/")

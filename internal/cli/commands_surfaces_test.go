@@ -199,7 +199,7 @@ func TestCLIPlatformMeetDetailDeleteAndConfigResync(t *testing.T) {
 	}
 }
 
-func TestCLIAzureServiceBusAndDNSSurfaces(t *testing.T) {
+func TestCLIMessagingAndDNSSurfaces(t *testing.T) {
 	srv := newSurfaceCLITestServer(t)
 	run := func(args ...string) (string, string) {
 		env, out, errOut := cliEnvForServer(t, srv.ts)
@@ -208,52 +208,52 @@ func TestCLIAzureServiceBusAndDNSSurfaces(t *testing.T) {
 		}
 		return out.String(), errOut.String()
 	}
-	if out, _ := run("azure", "servicebus", "token", "--operation", "send", "--namespace", "ns1"); !strings.Contains(out, `"authenticated": true`) || !strings.Contains(out, "sp-1") {
+	if out, _ := run("messaging", "token", "--operation", "send", "--namespace", "ns1"); !strings.Contains(out, `"authenticated": true`) || !strings.Contains(out, "sp-1") {
 		t.Fatalf("token out=%s", out)
 	}
-	if out, _ := run("azure", "servicebus", "queues", "list", "--namespace", "ns1", "--output", "table"); !strings.Contains(out, "q1") || !strings.Contains(out, "Active") {
+	if out, _ := run("messaging", "queues", "list", "--namespace", "ns1", "--output", "table"); !strings.Contains(out, "q1") || !strings.Contains(out, "Active") {
 		t.Fatalf("queues list out=%s", out)
 	}
-	if out, _ := run("azure", "servicebus", "queues", "put", "--namespace", "ns1", "--name", "q1", "--max-size-mb", "1024"); !strings.Contains(out, `"etag": "\"1\""`) {
+	if out, _ := run("messaging", "queues", "put", "--namespace", "ns1", "--name", "q1", "--max-size-mb", "1024"); !strings.Contains(out, `"etag": "\"1\""`) {
 		t.Fatalf("queues put out=%s", out)
 	}
-	run("azure", "servicebus", "queues", "delete", "--namespace", "ns1", "--name", "q1")
-	if out, _ := run("azure", "servicebus", "topics", "list", "--namespace", "ns1"); !strings.Contains(out, "t1") {
+	run("messaging", "queues", "delete", "--namespace", "ns1", "--name", "q1")
+	if out, _ := run("messaging", "topics", "list", "--namespace", "ns1"); !strings.Contains(out, "t1") {
 		t.Fatalf("topics list out=%s", out)
 	}
-	run("azure", "servicebus", "topics", "put", "--namespace", "ns1", "--name", "t1")
-	if out, _ := run("azure", "servicebus", "subscriptions", "list", "--namespace", "ns1", "--topic", "t1"); !strings.Contains(out, "s1") {
+	run("messaging", "topics", "put", "--namespace", "ns1", "--name", "t1")
+	if out, _ := run("messaging", "subscriptions", "list", "--namespace", "ns1", "--topic", "t1"); !strings.Contains(out, "s1") {
 		t.Fatalf("subscriptions list out=%s", out)
 	}
-	run("azure", "servicebus", "subscriptions", "put", "--namespace", "ns1", "--topic", "t1", "--name", "s1")
-	if out, _ := run("azure", "servicebus", "messages", "send", "--namespace", "ns1", "--queue", "q1", "--body", "hello"); !strings.Contains(out, "m1") {
+	run("messaging", "subscriptions", "put", "--namespace", "ns1", "--topic", "t1", "--name", "s1")
+	if out, _ := run("messaging", "messages", "send", "--namespace", "ns1", "--queue", "q1", "--body", "hello"); !strings.Contains(out, "m1") {
 		t.Fatalf("messages send out=%s", out)
 	}
-	if out, _ := run("azure", "servicebus", "messages", "receive", "--namespace", "ns1", "--queue", "q1", "--max-messages", "1", "--peek"); !strings.Contains(out, "hello") {
+	if out, _ := run("messaging", "messages", "receive", "--namespace", "ns1", "--queue", "q1", "--max-messages", "1", "--peek"); !strings.Contains(out, "hello") {
 		t.Fatalf("messages receive out=%s", out)
 	}
-	if out, _ := run("azure", "servicebus", "messages", "settle", "--namespace", "ns1", "--queue", "q1", "--lock-token", "lock-1", "--action", "complete"); !strings.Contains(out, "complete") {
+	if out, _ := run("messaging", "messages", "settle", "--namespace", "ns1", "--queue", "q1", "--lock-token", "lock-1", "--action", "complete"); !strings.Contains(out, "complete") {
 		t.Fatalf("messages settle out=%s", out)
 	}
 
-	if out, _ := run("azure", "dns", "zones", "list", "--subscription-id", "sub1", "--group", "rg1", "--output", "table"); !strings.Contains(out, "example.com") {
+	if out, _ := run("dns", "zones", "list", "--subscription-id", "sub1", "--group", "rg1", "--output", "table"); !strings.Contains(out, "example.com") {
 		t.Fatalf("zones list out=%s", out)
 	}
-	if out, _ := run("azure", "dns", "zones", "put", "--subscription-id", "sub1", "--group", "rg1", "--zone", "example.com", "--tags", "env=prod"); !strings.Contains(out, `"etag": "\"z1\""`) {
+	if out, _ := run("dns", "zones", "put", "--subscription-id", "sub1", "--group", "rg1", "--zone", "example.com", "--tags", "env=prod"); !strings.Contains(out, `"etag": "\"z1\""`) {
 		t.Fatalf("zones put out=%s", out)
 	}
-	if out, _ := run("azure", "dns", "records", "list", "--subscription-id", "sub1", "--group", "rg1", "--zone", "example.com"); !strings.Contains(out, "www") {
+	if out, _ := run("dns", "records", "list", "--subscription-id", "sub1", "--group", "rg1", "--zone", "example.com"); !strings.Contains(out, "www") {
 		t.Fatalf("records list out=%s", out)
 	}
-	if out, _ := run("azure", "dns", "records", "put", "--subscription-id", "sub1", "--group", "rg1", "--zone", "example.com", "--type", "A", "--name", "www", "--ttl", "300", "--a", "192.0.2.10"); !strings.Contains(out, `"etag": "\"r1\""`) {
+	if out, _ := run("dns", "records", "put", "--subscription-id", "sub1", "--group", "rg1", "--zone", "example.com", "--type", "A", "--name", "www", "--ttl", "300", "--a", "192.0.2.10"); !strings.Contains(out, `"etag": "\"r1\""`) {
 		t.Fatalf("records put out=%s", out)
 	}
-	run("azure", "dns", "records", "delete", "--subscription-id", "sub1", "--group", "rg1", "--zone", "example.com", "--type", "A", "--name", "www")
-	run("azure", "dns", "zones", "delete", "--subscription-id", "sub1", "--group", "rg1", "--zone", "example.com")
+	run("dns", "records", "delete", "--subscription-id", "sub1", "--group", "rg1", "--zone", "example.com", "--type", "A", "--name", "www")
+	run("dns", "zones", "delete", "--subscription-id", "sub1", "--group", "rg1", "--zone", "example.com")
 
 	reqs := srv.snapshot()
 	foundDNSVersion := false
-	foundServiceBusPut := false
+	foundMessagingPut := false
 	for _, req := range reqs {
 		if req.Path == "/api/v1/dns/zones/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Network/dnsZones/example.com/A/www" && req.Method == http.MethodPut {
 			if !strings.Contains(req.Query, "api-version=2023-07-01") || !strings.Contains(req.Body, `"ipv4Address":"192.0.2.10"`) {
@@ -262,10 +262,10 @@ func TestCLIAzureServiceBusAndDNSSurfaces(t *testing.T) {
 			foundDNSVersion = true
 		}
 		if req.Path == "/api/v1/messaging/ns1/queues/q1" && req.Method == http.MethodPut && strings.Contains(req.Body, `"maxSizeInMegabytes":1024`) {
-			foundServiceBusPut = true
+			foundMessagingPut = true
 		}
 	}
-	if !foundDNSVersion || !foundServiceBusPut {
-		t.Fatalf("missing expected Azure requests dns=%v sb=%v", foundDNSVersion, foundServiceBusPut)
+	if !foundDNSVersion || !foundMessagingPut {
+		t.Fatalf("missing expected messaging/DNS requests dns=%v sb=%v", foundDNSVersion, foundMessagingPut)
 	}
 }

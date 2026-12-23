@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/philipota/minicloud/internal/azurecompat"
+	"github.com/philipota/minicloud/internal/cloudcompat"
 	"github.com/philipota/minicloud/internal/gatewayruntime"
 	"github.com/philipota/minicloud/internal/rbac"
 )
@@ -86,36 +86,36 @@ func (b *testEchoBackend) Close() {
 	})
 }
 
-func testVerifier(tokens map[string]azurecompat.TokenClaims) azurecompat.TokenVerifier {
-	return azurecompat.TokenVerifierFunc(func(_ context.Context, raw string) (azurecompat.TokenClaims, error) {
+func testVerifier(tokens map[string]cloudcompat.TokenClaims) cloudcompat.TokenVerifier {
+	return cloudcompat.TokenVerifierFunc(func(_ context.Context, raw string) (cloudcompat.TokenClaims, error) {
 		claims, ok := tokens[raw]
 		if !ok {
-			return azurecompat.TokenClaims{}, fmt.Errorf("leaky verifier rejected %s", raw)
+			return cloudcompat.TokenClaims{}, fmt.Errorf("leaky verifier rejected %s", raw)
 		}
 		return claims, nil
 	})
 }
 
-func sqlTestClaims(objectID string, expires time.Time) azurecompat.TokenClaims {
-	return azurecompat.TokenClaims{
+func sqlTestClaims(objectID string, expires time.Time) cloudcompat.TokenClaims {
+	return cloudcompat.TokenClaims{
 		Subject:   objectID,
 		ObjectID:  objectID,
 		TenantID:  "tenant-1",
-		Kind:      azurecompat.TokenKindMSI,
-		Audience:  []string{azurecompat.AudienceSQL},
+		Kind:      cloudcompat.TokenKindMSI,
+		Audience:  []string{cloudcompat.AudienceSQL},
 		ExpiresAt: expires,
 		NotBefore: expires.Add(-2 * time.Hour),
 		IssuedAt:  expires.Add(-2 * time.Hour),
 	}
 }
 
-func cacheTestClaims(objectID string, expires time.Time) azurecompat.TokenClaims {
-	return azurecompat.TokenClaims{
+func cacheTestClaims(objectID string, expires time.Time) cloudcompat.TokenClaims {
+	return cloudcompat.TokenClaims{
 		Subject:   objectID,
 		ObjectID:  objectID,
 		TenantID:  "tenant-1",
-		Kind:      azurecompat.TokenKindMSI,
-		Audience:  []string{azurecompat.AudienceCache},
+		Kind:      cloudcompat.TokenKindMSI,
+		Audience:  []string{cloudcompat.AudienceCache},
 		ExpiresAt: expires,
 		NotBefore: expires.Add(-2 * time.Hour),
 		IssuedAt:  expires.Add(-2 * time.Hour),
@@ -424,11 +424,11 @@ func TestGatewayManagerPostgreSQLAuthRefusalExpiryAndStop(t *testing.T) {
 		wrongToken   = "pg-wrong-token-secret"
 		expiredToken = "pg-expired-token-secret"
 	)
-	verifier := testVerifier(map[string]azurecompat.TokenClaims{
+	verifier := testVerifier(map[string]cloudcompat.TokenClaims{
 		validToken:   sqlTestClaims("msi-pg-object", now.Add(time.Hour)),
 		expiredToken: sqlTestClaims("msi-pg-expired", now.Add(-time.Minute)),
 	})
-	sqlGateway, err := azurecompat.NewSQLTokenGateway(azurecompat.SQLTokenGatewayConfig{
+	sqlGateway, err := cloudcompat.NewSQLTokenGateway(cloudcompat.SQLTokenGatewayConfig{
 		Verifier:           verifier,
 		RequiredPermission: string(rbac.ActionResourcesAction),
 	})
@@ -446,7 +446,7 @@ func TestGatewayManagerPostgreSQLAuthRefusalExpiryAndStop(t *testing.T) {
 
 	cfg := gatewayruntime.GatewayConfig{
 		ResourceUID:      "pg-1",
-		Protocol:         azurecompat.GatewayProtocolPostgreSQL,
+		Protocol:         cloudcompat.GatewayProtocolPostgreSQL,
 		BackendAddress:   backend.Addr(),
 		HandshakeTimeout: time.Second,
 		DialTimeout:      time.Second,
@@ -457,7 +457,7 @@ func TestGatewayManagerPostgreSQLAuthRefusalExpiryAndStop(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	if !status.Running || status.ListenAddress == "" || status.Protocol != azurecompat.GatewayProtocolPostgreSQL || status.TLS {
+	if !status.Running || status.ListenAddress == "" || status.Protocol != cloudcompat.GatewayProtocolPostgreSQL || status.TLS {
 		t.Fatalf("status=%+v", status)
 	}
 	if _, err := manager.Start(cfg); !errors.Is(err, gatewayruntime.ErrGatewayAlreadyRunning) {
@@ -555,11 +555,11 @@ func TestGatewayManagerMariaDBValkeyAndManagerClose(t *testing.T) {
 		cacheToken = "valkey-msi-token-secret"
 		wrongCache = "valkey-wrong-token-secret"
 	)
-	verifier := testVerifier(map[string]azurecompat.TokenClaims{
+	verifier := testVerifier(map[string]cloudcompat.TokenClaims{
 		mariaToken: sqlTestClaims("msi-maria-object", now.Add(time.Hour)),
 		cacheToken: cacheTestClaims("msi-cache-object", now.Add(time.Hour)),
 	})
-	cacheGateway, err := azurecompat.NewCacheTokenGateway(azurecompat.CacheTokenGatewayConfig{
+	cacheGateway, err := cloudcompat.NewCacheTokenGateway(cloudcompat.CacheTokenGatewayConfig{
 		Verifier:           verifier,
 		RequiredPermission: string(rbac.ActionResourcesRead),
 	})
@@ -582,7 +582,7 @@ func TestGatewayManagerMariaDBValkeyAndManagerClose(t *testing.T) {
 
 	mariaStatus, err := manager.Start(gatewayruntime.GatewayConfig{
 		ResourceUID:    "maria-1",
-		Protocol:       azurecompat.GatewayProtocolMariaDB,
+		Protocol:       cloudcompat.GatewayProtocolMariaDB,
 		BackendAddress: backend.Addr(),
 	})
 	if err != nil {
@@ -590,7 +590,7 @@ func TestGatewayManagerMariaDBValkeyAndManagerClose(t *testing.T) {
 	}
 	valkeyStatus, err := manager.Start(gatewayruntime.GatewayConfig{
 		ResourceUID:    "valkey-1",
-		Protocol:       azurecompat.GatewayProtocolValkey,
+		Protocol:       cloudcompat.GatewayProtocolValkey,
 		BackendAddress: backend.Addr(),
 	})
 	if err != nil {
@@ -644,7 +644,7 @@ func TestGatewayManagerMariaDBValkeyAndManagerClose(t *testing.T) {
 	}
 	if _, err := manager.Start(gatewayruntime.GatewayConfig{
 		ResourceUID:    "after-close",
-		Protocol:       azurecompat.GatewayProtocolPostgreSQL,
+		Protocol:       cloudcompat.GatewayProtocolPostgreSQL,
 		BackendAddress: backend.Addr(),
 	}); !errors.Is(err, gatewayruntime.ErrManagerClosed) {
 		t.Fatalf("Start after Close err=%v", err)
@@ -656,7 +656,7 @@ func TestGatewayManagerSessionExpiryAndConnectionQuota(t *testing.T) {
 		backend := startTestEchoBackend(t)
 		now := time.Now().UTC()
 		const credValue = "pg-expiring-session-secret"
-		verifier := testVerifier(map[string]azurecompat.TokenClaims{
+		verifier := testVerifier(map[string]cloudcompat.TokenClaims{
 			credValue: sqlTestClaims("msi-expiring", now.Add(300*time.Millisecond)),
 		})
 		manager, err := gatewayruntime.NewManager(gatewayruntime.ManagerConfig{
@@ -673,7 +673,7 @@ func TestGatewayManagerSessionExpiryAndConnectionQuota(t *testing.T) {
 		t.Cleanup(func() { _ = manager.Close() })
 		status, err := manager.Start(gatewayruntime.GatewayConfig{
 			ResourceUID:    "expiring",
-			Protocol:       azurecompat.GatewayProtocolPostgreSQL,
+			Protocol:       cloudcompat.GatewayProtocolPostgreSQL,
 			BackendAddress: backend.Addr(),
 		})
 		if err != nil {
@@ -702,7 +702,7 @@ func TestGatewayManagerSessionExpiryAndConnectionQuota(t *testing.T) {
 		backend := startTestEchoBackend(t)
 		now := time.Now().UTC()
 		const credValue = "pg-quota-credValue-secret"
-		verifier := testVerifier(map[string]azurecompat.TokenClaims{
+		verifier := testVerifier(map[string]cloudcompat.TokenClaims{
 			credValue: sqlTestClaims("msi-quota", now.Add(time.Hour)),
 		})
 		manager, err := gatewayruntime.NewManager(gatewayruntime.ManagerConfig{
@@ -717,7 +717,7 @@ func TestGatewayManagerSessionExpiryAndConnectionQuota(t *testing.T) {
 		t.Cleanup(func() { _ = manager.Close() })
 		status, err := manager.Start(gatewayruntime.GatewayConfig{
 			ResourceUID:      "quota",
-			Protocol:         azurecompat.GatewayProtocolPostgreSQL,
+			Protocol:         cloudcompat.GatewayProtocolPostgreSQL,
 			BackendAddress:   backend.Addr(),
 			HandshakeTimeout: time.Second,
 			DialTimeout:      time.Second,
@@ -795,7 +795,7 @@ func TestGatewayManagerTLSListenerAndNoTokenLeak(t *testing.T) {
 		validToken = "tls-valid-token-secret"
 		wrongToken = "tls-wrong-token-secret"
 	)
-	verifier := testVerifier(map[string]azurecompat.TokenClaims{
+	verifier := testVerifier(map[string]cloudcompat.TokenClaims{
 		validToken: sqlTestClaims("msi-tls-object", now.Add(time.Hour)),
 	})
 	tlsCfg := testTLSConfig(t)
@@ -815,7 +815,7 @@ func TestGatewayManagerTLSListenerAndNoTokenLeak(t *testing.T) {
 
 	status, err := manager.Start(gatewayruntime.GatewayConfig{
 		ResourceUID:    "pg-tls",
-		Protocol:       azurecompat.GatewayProtocolPostgreSQL,
+		Protocol:       cloudcompat.GatewayProtocolPostgreSQL,
 		BackendAddress: backend.Addr(),
 	})
 	if err != nil {
@@ -865,7 +865,7 @@ func TestGatewayManagerTLSListenerAndNoTokenLeak(t *testing.T) {
 	// A resource can explicitly disable the manager-wide TLS default.
 	plain, err := manager.Start(gatewayruntime.GatewayConfig{
 		ResourceUID:    "pg-plain",
-		Protocol:       azurecompat.GatewayProtocolPostgreSQL,
+		Protocol:       cloudcompat.GatewayProtocolPostgreSQL,
 		BackendAddress: backend.Addr(),
 		DisableTLS:     true,
 	})
@@ -893,27 +893,27 @@ func TestGatewayManagerValidationErrors(t *testing.T) {
 	}
 	if _, err := manager.Start(gatewayruntime.GatewayConfig{
 		ResourceUID:    "bad-protocol",
-		Protocol:       azurecompat.GatewayProtocol("memcached"),
+		Protocol:       cloudcompat.GatewayProtocol("memcached"),
 		BackendAddress: "127.0.0.1:1",
-	}); !errors.Is(err, azurecompat.ErrGatewayProtocol) {
+	}); !errors.Is(err, cloudcompat.ErrGatewayProtocol) {
 		t.Fatalf("bad protocol err=%v", err)
 	}
 	if _, err := manager.Start(gatewayruntime.GatewayConfig{
 		ResourceUID:    "no-auth",
-		Protocol:       azurecompat.GatewayProtocolValkey,
+		Protocol:       cloudcompat.GatewayProtocolValkey,
 		BackendAddress: "127.0.0.1:1",
-	}); !errors.Is(err, azurecompat.ErrTokenVerifierMissing) {
+	}); !errors.Is(err, cloudcompat.ErrTokenVerifierMissing) {
 		t.Fatalf("missing token gateway err=%v", err)
 	}
-	authorizer := azurecompat.GatewayAuthorizerFunc(func(context.Context, azurecompat.GatewayCredential) (azurecompat.GatewaySession, error) {
-		return azurecompat.GatewaySession{}, azurecompat.ErrGatewayAuthentication
+	authorizer := cloudcompat.GatewayAuthorizerFunc(func(context.Context, cloudcompat.GatewayCredential) (cloudcompat.GatewaySession, error) {
+		return cloudcompat.GatewaySession{}, cloudcompat.ErrGatewayAuthentication
 	})
 	if _, err := manager.Start(gatewayruntime.GatewayConfig{
 		ResourceUID:   "no-backend",
-		Protocol:      azurecompat.GatewayProtocolPostgreSQL,
+		Protocol:      cloudcompat.GatewayProtocolPostgreSQL,
 		ListenAddress: "127.0.0.1:0",
 		Authorizer:    authorizer,
-	}); !errors.Is(err, azurecompat.ErrGatewayBackendMissing) {
+	}); !errors.Is(err, cloudcompat.ErrGatewayBackendMissing) {
 		t.Fatalf("missing backend err=%v", err)
 	}
 }

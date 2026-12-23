@@ -238,7 +238,6 @@ func (d *Driver) Apply(ctx context.Context, spec cloudruntime.ServiceSpec) error
 	for k, v := range spec.Env {
 		env[k] = v
 	}
-	env["AZURE_POD_IDENTITY_AUTHORITY_HOST"] = msipkg.SidecarAuthorityURL
 	env["IDENTITY_ENDPOINT"] = msipkg.SidecarAuthorityURL + "/msi/token"
 	env["IDENTITY_HEADER"] = "minicloud"
 	env["MSI_ENDPOINT"] = msipkg.SidecarAuthorityURL + "/msi/token"
