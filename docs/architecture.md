@@ -38,7 +38,7 @@ Documentation complète : [docs/](README.md)
   `local-systemd-podman` et `k3s` (Deployment Kubernetes avec sidecars). La base
   de travail locale du control plane est gérée par le backend ; les bases
   externes restent de simples DSN hors gestion. Providers réels
-  `db/postgresql`, `db/redis`, `messaging/mqtt`, `storage/s3` câblés dans le
+  `db/postgresql`, `db/redis`, `messaging/mqtt`, `storage/s3` (alias legacy masqués) et les contrats canoniques `cache/valkey`, `cache/memcached`, `storage/object`, `messaging/broker` câblés dans le
   control plane.
 - Provider OpenTofu (`provider-opentofu`) : source `minicloud_tenant`,
   ressources `minicloud_project`, `minicloud_resource_group`,
@@ -181,7 +181,7 @@ Documentation complète : [docs/](README.md)
   `messaging/artemis`, `messaging/eventbroker`, `messaging/mqtt`,
   `notify/gotify`) restent résolus comme alias cachés pour compatibilité.
 - **Verticales de service** : MiniCloud SQL (`sql/postgresql`, `sql/mariadb`),
-  MiniCloud S3 (`storage/s3`), MiniCloud Messaging (`messaging/broker`, backend
+  MiniCloud Cache (`cache/valkey`, `cache/memcached`), MiniCloud Object Storage (`storage/object`), MiniCloud Messaging (`messaging/broker`, backend
   ActiveMQ Artemis), MiniCloud Drive (`storage/drive`, backend Sync-in),
   MiniCloud Git (`dev/git`, backend Forgejo), MiniCloud Container App
   (`compute/container-app`), MiniCloud DNS (`network/dns-zone`, natif sans

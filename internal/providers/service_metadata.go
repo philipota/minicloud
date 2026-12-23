@@ -40,17 +40,35 @@ var serviceMetadataByType = map[string]serviceMetadata{
 		Capabilities: []string{"sql", "backup", "restore"},
 		Backend:      "postgresql", BackendVersion: "17", Hidden: true,
 	},
-	"db/redis": {
-		Service: "redis", ServiceVersion: serviceVersion2026, Name: "MiniCloud Redis",
-		Description:  "Cache clé/valeur persistant avec mot de passe généré.",
-		Capabilities: []string{"cache", "persistence", "secrets"},
+	"cache/valkey": {
+		Service: "cache", ServiceVersion: serviceVersion2026, Name: "MiniCloud Cache Valkey",
+		Description:  "Cache clé/valeur persistant Valkey avec mot de passe généré et sauvegardes.",
+		Capabilities: []string{"cache", "valkey", "persistence", "secrets", "tls", "backup"},
 		Backend:      "valkey", BackendVersion: "8",
 	},
-	"storage/s3": {
-		Service: "s3", ServiceVersion: serviceVersion2026, Name: "MiniCloud S3",
-		Description:  "Stockage objet compatible S3 avec credentials applicatifs.",
-		Capabilities: []string{"object-storage", "s3", "tls", "secrets"},
+	"cache/memcached": {
+		Service: "cache", ServiceVersion: serviceVersion2026, Name: "MiniCloud Memcached",
+		Description:  "Cache mémoire éphémère Memcached exposé uniquement via TLS interne.",
+		Capabilities: []string{"cache", "memcached", "ephemeral", "tls"},
+		Backend:      "memcached", BackendVersion: "1.6",
+	},
+	"db/redis": {
+		Service: "cache", ServiceVersion: "2025.1", Name: "MiniCloud Cache (legacy)",
+		Description:  "Ancien alias Redis redirigé vers Valkey, masqué du catalogue public.",
+		Capabilities: []string{"cache", "persistence"},
+		Backend:      "valkey", BackendVersion: "8", Hidden: true,
+	},
+	"storage/object": {
+		Service: "s3", ServiceVersion: serviceVersion2026, Name: "MiniCloud Object Storage",
+		Description:  "Stockage objet unifié MinIO exposant S3 et Azure Blob REST sur les mêmes buckets.",
+		Capabilities: []string{"object-storage", "s3", "azure-blob", "tls", "secrets", "backup"},
 		Backend:      "minio", BackendVersion: "RELEASE.2025-09-07",
+	},
+	"storage/s3": {
+		Service: "s3", ServiceVersion: "2025.1", Name: "MiniCloud S3 (legacy)",
+		Description:  "Ancien alias S3 conservé pour compatibilité vers MiniCloud Object Storage.",
+		Capabilities: []string{"object-storage", "s3"},
+		Backend:      "minio", BackendVersion: "RELEASE.2025-09-07", Hidden: true,
 	},
 	"storage/drive": {
 		Service: "drive", ServiceVersion: serviceVersion2026, Name: "MiniCloud Drive",
@@ -71,16 +89,16 @@ var serviceMetadataByType = map[string]serviceMetadata{
 		Backend:      "activemq-artemis", BackendVersion: "2.57.0", Hidden: true,
 	},
 	"messaging/eventbroker": {
-		Service: "messaging", ServiceVersion: "2025.1", Name: "MiniCloud EventBroker (legacy)",
-		Description:  "Ancien prototype NATS conservé pour compatibilité interne.",
-		Capabilities: []string{"events"},
-		Backend:      "nats-jetstream", BackendVersion: "2.11", Hidden: true,
+		Service: "messaging", ServiceVersion: "2025.1", Name: "MiniCloud Messaging (legacy)",
+		Description:  "Ancien alias événements redirigé vers ActiveMQ Artemis, masqué du catalogue public.",
+		Capabilities: []string{"events", "amqp", "mqtt5"},
+		Backend:      "activemq-artemis", BackendVersion: "2.57.0", Hidden: true,
 	},
 	"messaging/mqtt": {
-		Service: "messaging", ServiceVersion: "2025.1", Name: "MiniCloud MQTT (legacy)",
-		Description:  "Ancien prototype Mosquitto conservé pour compatibilité interne.",
-		Capabilities: []string{"mqtt"},
-		Backend:      "mosquitto", BackendVersion: "2", Hidden: true,
+		Service: "messaging", ServiceVersion: "2025.1", Name: "MiniCloud Messaging (legacy)",
+		Description:  "Ancien alias MQTT redirigé vers ActiveMQ Artemis, masqué du catalogue public.",
+		Capabilities: []string{"mqtt5", "amqp"},
+		Backend:      "activemq-artemis", BackendVersion: "2.57.0", Hidden: true,
 	},
 	"compute/container-app": {
 		Service: "container-app", ServiceVersion: serviceVersion2026, Name: "MiniCloud Container App",

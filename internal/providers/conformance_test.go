@@ -26,7 +26,7 @@ func TestServiceCatalogHidesBackendsAndGroupsVersions(t *testing.T) {
 			t.Fatalf("incomplete service metadata for %s: %+v", key, rt)
 		}
 	}
-	for _, hidden := range []string{"notify/gotify", "messaging/artemis", "messaging/eventbroker", "messaging/mqtt", "db/postgresql", "sql/mysql"} {
+	for _, hidden := range []string{"notify/gotify", "messaging/artemis", "messaging/eventbroker", "messaging/mqtt", "db/postgresql", "sql/mysql", "db/redis", "storage/s3"} {
 		if seen[hidden] {
 			t.Fatalf("legacy type %s leaked into public catalog", hidden)
 		}
@@ -34,13 +34,13 @@ func TestServiceCatalogHidesBackendsAndGroupsVersions(t *testing.T) {
 			t.Fatalf("legacy type %s must still resolve: %v", hidden, err)
 		}
 	}
-	for _, canonical := range []string{"notify/notify", "messaging/broker", "security/keyvault", "network/dns-zone"} {
+	for _, canonical := range []string{"notify/notify", "messaging/broker", "security/keyvault", "network/dns-zone", "cache/valkey", "cache/memcached", "storage/object"} {
 		if !seen[canonical] {
 			t.Fatalf("canonical service %s missing from public catalog", canonical)
 		}
 	}
 	raw, _ := json.Marshal(visible)
-	for _, backendName := range []string{"gotify", "forgejo", "sync-in", "valkey", "artemis", "nats", "mosquitto", "wg-easy", "\"backend\""} {
+	for _, backendName := range []string{"gotify", "forgejo", "sync-in", "artemis", "nats", "mosquitto", "wg-easy", "\"backend\""} {
 		if strings.Contains(strings.ToLower(string(raw)), strings.ToLower(backendName)) {
 			t.Fatalf("public catalog leaks backend metadata %q: %s", backendName, raw)
 		}
@@ -103,6 +103,7 @@ func TestManagedServiceSpecSchemasAreStrict(t *testing.T) {
 		"sql/postgresql":        {"databases", "users"},
 		"sql/mariadb":           {"databases", "users"},
 		"storage/s3":            {"buckets"},
+		"storage/object":        {"buckets"},
 		"storage/drive":         {"admin", "oidc"},
 		"messaging/broker":      {"users", "clients", "addresses", "queues", "topics"},
 		"messaging/eventbroker": {"users", "clients", "addresses", "queues", "topics"},
@@ -158,6 +159,9 @@ func TestDeclarativeServiceContractsAndDefaultSpecs(t *testing.T) {
 		"sql/postgresql":        (*sqlProvider)(nil),
 		"sql/mariadb":           (*sqlProvider)(nil),
 		"storage/s3":            (*s3Provider)(nil),
+		"storage/object":        (*s3Provider)(nil),
+		"cache/valkey":          (*simpleProvider)(nil),
+		"cache/memcached":       (*simpleProvider)(nil),
 		"storage/drive":         (*driveProvider)(nil),
 		"messaging/broker":      (*messagingProvider)(nil),
 		"messaging/eventbroker": (*messagingProvider)(nil),
@@ -188,7 +192,7 @@ func TestDeclarativeServiceContractsAndDefaultSpecs(t *testing.T) {
 	// Existing default/minimal specs remain accepted and apply across every
 	// declarative service contract.
 	for _, key := range []string{
-		"sql/postgresql", "sql/mariadb", "storage/s3", "storage/drive",
+		"sql/postgresql", "sql/mariadb", "storage/s3", "storage/object", "storage/drive", "cache/valkey", "cache/memcached",
 		"dev/git", "messaging/broker", "messaging/eventbroker", "network/vpn", "web/static",
 	} {
 		parts := strings.SplitN(key, "/", 2)
@@ -332,6 +336,9 @@ func TestRuntimeBackendContractsStillWork(t *testing.T) {
 		{"sql", "postgresql", `{"storageGb":10,"exposure":"private"}`},
 		{"sql", "mariadb", `{"storageGb":10,"exposure":"private"}`},
 		{"storage", "s3", `{"storageGb":10,"exposure":"private"}`},
+		{"storage", "object", `{"storageGb":10,"exposure":"private"}`},
+		{"cache", "valkey", `{"storageGb":2,"exposure":"private"}`},
+		{"cache", "memcached", `{"storageGb":1,"exposure":"private"}`},
 		{"storage", "drive", `{"storageGb":10,"exposure":"private"}`},
 		{"dev", "git", `{"storageGb":10,"exposure":"private"}`},
 		{"messaging", "broker", `{"storageGb":10,"exposure":"private"}`},
