@@ -93,7 +93,7 @@ func resourceResourceIdentity() *schema.Resource {
 			"provider_type":            {Type: schema.TypeString, Required: true, ForceNew: true},
 			"type":                     {Type: schema.TypeString, Required: true, ForceNew: true},
 			"name":                     {Type: schema.TypeString, Required: true, ForceNew: true},
-			"user_assigned_identities": {Type: schema.TypeList, Optional: true, Elem: &schema.Schema{Type: schema.TypeString}, Description: "Attached user-assigned managed identity names/UIDs"},
+			"user_assigned_identities": {Type: schema.TypeList, Optional: true, MaxItems: 1, Elem: &schema.Schema{Type: schema.TypeString}, Description: "Attached user-assigned managed identity name/UID (one identity per resource pod)"},
 			"principal_id":             {Type: schema.TypeString, Computed: true},
 			"client_id":                {Type: schema.TypeString, Computed: true},
 			"token_endpoint":           {Type: schema.TypeString, Computed: true},

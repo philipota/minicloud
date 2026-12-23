@@ -810,6 +810,12 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, 500, "server_error", "jeton indisponible", nil)
 				return
 			}
+			if s.deps.Tokens != nil {
+				if _, rerr := s.deps.Tokens.RegisterJWT(r.Context(), accessToken, principal.UID, mi.ClientID, []string{resource}, expires); rerr != nil {
+					writeErr(w, 500, "server_error", "jeton indisponible", nil)
+					return
+				}
+			}
 			now := time.Now().UTC()
 			writeJSON(w, 200, map[string]any{
 				"access_token": accessToken, "token_type": "Bearer",

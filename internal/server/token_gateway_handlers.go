@@ -205,7 +205,7 @@ func (s *Server) recordCloudToken(r *http.Request, service, engine string, ident
 func (s *Server) defaultCloudTokenVerifier() cloudcompat.TokenVerifier {
 	return cloudcompat.TokenVerifierFunc(func(ctx context.Context, raw string) (cloudcompat.TokenClaims, error) {
 		if s.idp != nil {
-			if claims, err := s.idp.VerifyAccessToken(raw); err == nil {
+			if claims, err := s.verifyManagedJWT(ctx, raw); err == nil {
 				return s.claimsFromJWT(ctx, claims)
 			}
 		}

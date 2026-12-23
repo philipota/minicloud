@@ -74,7 +74,7 @@ func TestUserAssignedManagedIdentityAttachAndToken(t *testing.T) {
 	if st, got, _ := e.do("GET", "/api/v1/tenants/acme/userAssignedIdentities/worker", e.ownerToken, nil, nil); st != 200 || got["clientId"] != ua["clientId"] {
 		t.Fatalf("get uai=%d %v", st, got)
 	}
-	// Create a resource and attach the UAI with system identity.
+	// Create a resource and attach the UAI as the single pod identity.
 	e.do("POST", "/api/v1/tenants/acme/projects", e.ownerToken, map[string]string{"name": "prod"}, nil)
 	e.do("POST", "/api/v1/tenants/acme/projects/prod/resourceGroups", e.ownerToken, map[string]string{"name": "data"}, nil)
 	base := "/api/v1/tenants/acme/projects/prod/resourceGroups/data/providers/db/postgresql/orders"
@@ -89,12 +89,12 @@ func TestUserAssignedManagedIdentityAttachAndToken(t *testing.T) {
 	if len(uas) != 1 || uas[0].(map[string]any)["clientId"] != ua["clientId"] {
 		t.Fatalf("attached uas=%v", id)
 	}
-	sidecar := newMSISidecar(t, e, id["resourceUid"].(string))
-	// Without selector with 2 identities => 400.
-	if st, _, _ := msiSidecarRequest(t, sidecar.URL, "/metadata/identity/oauth2/token?resource=api://minicloud/all", map[string]string{"Metadata": "true"}); st != 400 {
-		t.Fatalf("ambiguous selector=%d", st)
+	if id["type"] != "UserAssigned" || id["principalId"] != ua["principalId"] {
+		t.Fatalf("user-assigned primary identity=%v want %v", id, ua)
 	}
-	st, tok, _ := msiSidecarRequest(t, sidecar.URL, "/metadata/identity/oauth2/token?resource=api://minicloud/all&client_id="+ua["clientId"].(string), map[string]string{"Metadata": "true"})
+	sidecar := newMSISidecar(t, e, id["resourceUid"].(string))
+	// A single attached identity works with or without an explicit selector.
+	st, tok, _ := msiSidecarRequest(t, sidecar.URL, "/metadata/identity/oauth2/token?resource=api://minicloud/all", map[string]string{"Metadata": "true"})
 	if st != 200 || tok["access_token"] == "" {
 		t.Fatalf("uai token=%d %v", st, tok)
 	}
@@ -180,4 +180,74 @@ func valuesFrom(m map[string]string) url.Values {
 		v.Set(k, val)
 	}
 	return v
+}
+
+func TestManagedIdentitySinglePodAndLeastPrivilegePolicy(t *testing.T) {
+	e := newEnv(t)
+	e.srv.cfg.PublicURL = e.ts.URL
+	e.do("POST", "/api/v1/tenants/acme/projects", e.ownerToken, map[string]string{"name": "prod"}, nil)
+	e.do("POST", "/api/v1/tenants/acme/projects/prod/resourceGroups", e.ownerToken, map[string]string{"name": "data"}, nil)
+	base := "/api/v1/tenants/acme/projects/prod/resourceGroups/data/providers/db/postgresql/orders"
+	if st, body, _ := e.do("PUT", base, e.ownerToken, map[string]any{"spec": map[string]any{"storageGb": 10}, "plan": "small"}, nil); st != 202 {
+		t.Fatalf("resource=%d %v", st, body)
+	}
+	st, sysID, _ := e.do("PUT", base+"/identity", e.ownerToken, nil, nil)
+	if st != 201 || sysID["type"] != "SystemAssigned" {
+		t.Fatalf("system identity=%d %v", st, sysID)
+	}
+	sysSidecar := newMSISidecar(t, e, sysID["resourceUid"].(string))
+	st, sysTok, _ := msiSidecarRequest(t, sysSidecar.URL, "/metadata/identity/oauth2/token?resource=api://minicloud/all", map[string]string{"Metadata": "true"})
+	if st != 200 || sysTok["access_token"] == "" {
+		t.Fatalf("system identity token=%d %v", st, sysTok)
+	}
+	systemToken := sysTok["access_token"]
+	if st, _, _ := e.do("GET", "/api/v1/me", systemToken, nil, nil); st != 200 {
+		t.Fatalf("system identity token userinfo=%d", st)
+	}
+	// owner grants rbac/manage and is forbidden for workload identities.
+	if st, body, _ := e.do("POST", "/api/v1/tenants/acme/roleAssignments", e.ownerToken, map[string]string{
+		"principalUid": sysID["principalId"].(string), "role": "owner", "scopeType": "tenant", "scopeUid": e.ten.UID,
+	}, nil); st != 422 {
+		t.Fatalf("owner assignment to MI status=%d body=%v", st, body)
+	}
+	if st, body, _ := e.do("POST", "/api/v1/tenants/acme/roleAssignments", e.ownerToken, map[string]string{
+		"principalUid": sysID["principalId"].(string), "role": "reader", "scopeType": "tenant", "scopeUid": e.ten.UID,
+	}, nil); st != 201 {
+		t.Fatalf("reader assignment to MI status=%d body=%v", st, body)
+	}
+	// User-assigned identities are tenant-level; create two for rejection tests.
+	st, ua1, _ := e.do("POST", "/api/v1/tenants/acme/userAssignedIdentities", e.ownerToken, map[string]string{"name": "worker-a"}, nil)
+	if st != 201 {
+		t.Fatalf("uai1=%d %v", st, ua1)
+	}
+	st, ua2, _ := e.do("POST", "/api/v1/tenants/acme/userAssignedIdentities", e.ownerToken, map[string]string{"name": "worker-b"}, nil)
+	if st != 201 {
+		t.Fatalf("uai2=%d %v", st, ua2)
+	}
+	// Multiple identities on one pod are refused.
+	if st, body, _ := e.do("PUT", base+"/identity", e.ownerToken, map[string]any{"userAssignedIdentities": []string{"worker-a", "worker-b"}}, nil); st != 422 {
+		t.Fatalf("multiple identities status=%d body=%v", st, body)
+	}
+	// Switching from system to one user-assigned identity replaces the system identity.
+	st, replaced, _ := e.do("PUT", base+"/identity", e.ownerToken, map[string]any{"userAssignedIdentities": []string{"worker-a"}}, nil)
+	if st != 201 || replaced["type"] != "UserAssigned" || replaced["principalId"] != ua1["principalId"] {
+		t.Fatalf("replace identity=%d %v", st, replaced)
+	}
+	st, got, _ := e.do("GET", base+"/identity", e.ownerToken, nil, nil)
+	if st != 200 || got["principalId"] != ua1["principalId"] || len(got["userAssignedIdentities"].([]any)) != 1 {
+		t.Fatalf("get after replace=%d %v", st, got)
+	}
+	// System mode without explicitly clearing the UAI is rejected.
+	if st, body, _ := e.do("PUT", base+"/identity", e.ownerToken, nil, nil); st != 422 {
+		t.Fatalf("implicit system switch status=%d body=%v", st, body)
+	}
+	// Explicit empty list clears UAI and restores the system identity.
+	st, restored, _ := e.do("PUT", base+"/identity", e.ownerToken, map[string]any{"userAssignedIdentities": []string{}}, nil)
+	if st != 201 || restored["type"] != "SystemAssigned" {
+		t.Fatalf("restore system identity=%d %v", st, restored)
+	}
+	// The old system principal was deleted when replaced and its token no longer authenticates.
+	if st, _, _ := e.do("GET", "/api/v1/me", systemToken, nil, nil); st != 401 {
+		t.Fatalf("deleted system identity token status=%d", st)
+	}
 }

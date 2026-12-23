@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,12 +44,13 @@ func newMSISidecar(t *testing.T, e *testEnv, resourceUID string) *httptest.Serve
 		t.Fatal(err)
 	}
 	agent := msipkg.NewAgent(msipkg.AgentConfig{
-		TokenURL:      e.ts.URL + "/identity/acme/v1/token",
-		ConfigFile:    filepath.Join(certDir, "config.json"),
-		CertFile:      filepath.Join(certDir, "cert.pem"),
-		KeyFile:       filepath.Join(certDir, "key.pem"),
-		FullChainFile: filepath.Join(certDir, "fullchain.pem"),
-		CAFile:        filepath.Join(certDir, "ca.crt"),
+		TokenURL:       e.ts.URL + "/identity/acme/v1/token",
+		IdentityHeader: msipkg.SidecarIdentityHeader,
+		ConfigFile:     filepath.Join(certDir, "config.json"),
+		CertFile:       filepath.Join(certDir, "cert.pem"),
+		KeyFile:        filepath.Join(certDir, "key.pem"),
+		FullChainFile:  filepath.Join(certDir, "fullchain.pem"),
+		CAFile:         filepath.Join(certDir, "ca.crt"),
 	})
 	ts := httptest.NewServer(agent.Handler())
 	t.Cleanup(ts.Close)
@@ -146,6 +148,32 @@ func TestManagedSystemIdentityLifecycleAndSidecarToken(t *testing.T) {
 	}
 	if st, _, _ := e.do("PUT", base, miToken, map[string]any{"spec": map[string]any{"storageGb": 20}, "plan": "small"}, nil); st != 403 {
 		t.Fatalf("reader write=%d", st)
+	}
+	// MSI JWTs are registered in the token store: introspection is active and
+	// revocation invalidates the token immediately for every MiniCloud API.
+	introspect := func(token string) map[string]any {
+		resp, ierr := http.PostForm(e.ts.URL+"/identity/acme/v1/introspect", url.Values{"token": {token}})
+		if ierr != nil {
+			t.Fatal(ierr)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return out
+	}
+	if info := introspect(miToken); info["active"] != true {
+		t.Fatalf("msi introspect active=%v", info)
+	}
+	revokeResp, err := http.PostForm(e.ts.URL+"/identity/acme/v1/revoke", url.Values{"token": {miToken}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = revokeResp.Body.Close()
+	if info := introspect(miToken); info["active"] != false {
+		t.Fatalf("msi introspect after revoke=%v", info)
+	}
+	if st, _, _ := e.do("GET", "/api/v1/me", miToken, nil, nil); st != 401 {
+		t.Fatalf("revoked MSI token status=%d", st)
 	}
 	if st, _, _ := e.do("DELETE", base+"/identity", e.ownerToken, nil, nil); st != 204 {
 		t.Fatalf("delete identity=%d", st)

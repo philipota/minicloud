@@ -13,6 +13,7 @@ func TestMSIExamplesAndDocumentationArePresentWithoutSecrets(t *testing.T) {
 		repoFile("examples", "python", "msi_mariadb", "README.md"),
 		repoFile("examples", "node", "msi-client", "client.mjs"),
 		repoFile("examples", "node", "msi-client", "README.md"),
+		repoFile("scripts", "msal_managed_identity_probe.py"),
 		repoFile("docs", "compatibility", "msal-cloud-identity.md"),
 	}
 	for _, path := range files {
@@ -48,6 +49,7 @@ func TestMSIExamplesAndDocumentationArePresentWithoutSecrets(t *testing.T) {
 		"Variables d'environnement neutres", "MINICLOUD_CLIENT_ID",
 		"MINICLOUD_CLIENT_SECRET", "MINICLOUD_MANAGED_IDENTITY", "oidc_authority", "mi_res_id",
 		"AZURE_POD_IDENTITY_AUTHORITY_HOST", "IDENTITY_SERVER_THUMBPRINT", "clientid",
+		"TestMSALPythonManagedIdentityEndToEnd", "Une seule identité", "introspect",
 	} {
 		if !strings.Contains(string(doc), required) {
 			t.Fatalf("compatibility documentation missing %q", required)

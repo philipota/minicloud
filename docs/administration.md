@@ -458,8 +458,12 @@ Au démarrage, `cloudd` lance :
   HTTP-01/TLS-ALPN-01.
 - `minicloud_user_assigned_identity` / `minicloud_federated_identity_credential`
   et `user_assigned_identities` sur `minicloud_resource_identity` permettent
-  les identités user-assigned et la fédération OIDC ; le sidecar expose
-  plusieurs identités et le client choisit via `client_id`/`object_id`.
+  les identités user-assigned et la fédération OIDC ; **une seule identité
+  managée par ressource/pod** est autorisée (système ou user-assigned), le
+  sidecar accepte le sélecteur `client_id`/`object_id` pour cette identité et
+  échoue fermé sinon. Les rôles `owner` ou contenant `rbac/manage`,
+  `providers/manage`, `serviceprincipals/manage` ou `settings/manage` sont
+  refusés pour les identités managées (moindre privilège).
 
 ## 5. Premier démarrage et administration
 
@@ -902,7 +906,7 @@ d'une rotation). L'activation (`PUT .../identity`) émet un certificat client
 dans `<state-dir>/pki/leaves/msi-<uid>/` et le copie dans le bundle
 `<state-dir>/msi/<uid>/` monté uniquement dans le sidecar ; l'empreinte est
 liée au principal. Le sidecar échange une assertion ES256 contre un jeton JWT
-court (15 min) sur `POST /identity/{tenant}/v1/token` ; le conteneur
+court (5 min par défaut) sur `POST /identity/{tenant}/v1/token` ; le conteneur
 applicatif utilise les variables `IDENTITY_ENDPOINT`, `IDENTITY_HEADER`,
 `MSI_ENDPOINT`, `MSI_SECRET` et `AZURE_POD_IDENTITY_AUTHORITY_HOST`. Cette
 dernière est imposée par MSAL Python/TypeScript/Java/C# pour le fallback
@@ -912,8 +916,16 @@ ses propres variables neutres (voir
 `docs/compatibility/msal-cloud-identity.md`). Les identités **user-assigned**
 (`/api/v1/tenants/{tenant}/userAssignedIdentities`) peuvent être rattachées
 via `userAssignedIdentities` dans le corps du `PUT .../identity`, avec
-sélection `client_id`/`object_id`/`msi_res_id` côté sidecar ; les
-**federated identity credentials** permettent l'échange d'un jeton OIDC
-externe. Aucun `identity_key` n'est créé ni stocké dans le state OpenTofu.
+sélection `client_id`/`object_id`/`msi_res_id` côté sidecar. **Une seule
+identité managée par ressource/pod est autorisée** (identité système *ou* une
+identité user-assigned) : l'API refuse plusieurs rattachements (`422`), le
+sidecar échoue fermé (`503`) si sa configuration en contient plusieurs, et les
+rôles `owner`/gestion d'infrastructure sont refusés pour une identité managée
+(moindre privilège). Les jetons MSI sont enregistrés hachés et révocables via
+`POST /identity/{tenant}/v1/revoke` / vérifiables via `introspect` ; les
+endpoints MiniCloud les contrôlent à chaque requête. Les **federated identity
+credentials** permettent l'échange d'un jeton OIDC externe. Aucun
+`identity_key` n'est créé ni stocké dans le state OpenTofu. La CI exécute un
+test E2E avec le vrai SDK MSAL Python (`ManagedIdentityClient`).
 Les détails et limites résiduelles sont dans
 `docs/superpowers/specs/2026-12-23-minicloud-pki-tls-dns-msi.md`.

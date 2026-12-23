@@ -23,6 +23,26 @@ import (
 
 const msiTokenTTL = msipkg.TokenTTLSeconds * time.Second
 
+// verifyManagedJWT verifies the RS256 signature/lifetime and requires the JWT
+// to have a live, non-revoked record in the token store. This makes revocation
+// immediate for every MiniCloud endpoint and for callers using introspection.
+func (s *Server) verifyManagedJWT(ctx context.Context, raw string) (map[string]any, error) {
+	if s.idp == nil {
+		return nil, errors.New("identité OIDC indisponible")
+	}
+	claims, err := s.idp.VerifyAccessToken(raw)
+	if err != nil {
+		return nil, err
+	}
+	if s.deps.Tokens == nil {
+		return nil, errors.New("magasin de jetons indisponible")
+	}
+	if _, _, ok := s.deps.Tokens.Inspect(ctx, raw); !ok {
+		return nil, errors.New("jeton révoqué ou expiré")
+	}
+	return claims, nil
+}
+
 func (s *Server) identityIssuerForTenant(tenant domain.Tenant) string {
 	base := strings.TrimRight(strings.TrimSpace(s.cfg.PublicURL), "/")
 	if base == "" {
@@ -140,14 +160,33 @@ func (s *Server) resourceIdentities(ctx context.Context, resourceUID string) ([]
 		return nil, err
 	}
 	identities = append(identities, uas...)
+	if len(identities) > 1 {
+		return nil, errors.New(singleManagedIdentityMessage)
+	}
 	return identities, nil
 }
 
-// syncResourceSidecarBundle writes the config and certificate copies for all
-// identities attached to a resource into its sidecar bundle directory.
+func (s *Server) clearResourceSidecarBundle(resourceUID string) error {
+	dir, err := msipkg.EnsureCertDir(s.cfg.StateDir, resourceUID)
+	if err != nil {
+		return err
+	}
+	_ = os.Remove(filepath.Join(dir, "config.json"))
+	for _, pattern := range []string{"*-fullchain.pem", "*-key.pem", "*-ca.crt", "*-cert.pem"} {
+		matches, _ := filepath.Glob(filepath.Join(dir, pattern))
+		for _, m := range matches {
+			_ = os.Remove(m)
+		}
+	}
+	return s.chownIdentityCertDir(dir)
+}
+
+// syncResourceSidecarBundle writes the config and certificate copies for the
+// single identity attached to a resource into its sidecar bundle directory.
 func (s *Server) syncResourceSidecarBundle(ctx context.Context, ten domain.Tenant, resourceUID string) error {
 	identities, err := s.resourceIdentities(ctx, resourceUID)
 	if err != nil {
+		_ = s.clearResourceSidecarBundle(resourceUID)
 		return err
 	}
 	dir, err := msipkg.EnsureCertDir(s.cfg.StateDir, resourceUID)
@@ -155,15 +194,7 @@ func (s *Server) syncResourceSidecarBundle(ctx context.Context, ten domain.Tenan
 		return err
 	}
 	if len(identities) == 0 {
-		_ = os.Remove(filepath.Join(dir, "config.json"))
-		for _, pattern := range []string{"*-fullchain.pem", "*-key.pem", "*-ca.crt", "*-cert.pem"} {
-			matches, _ := filepath.Glob(filepath.Join(dir, pattern))
-			for _, m := range matches {
-				_ = os.Remove(m)
-			}
-		}
-		_ = s.chownIdentityCertDir(dir)
-		return nil
+		return s.clearResourceSidecarBundle(resourceUID)
 	}
 	tokenURL := s.identityIssuerForTenant(ten) + "/token"
 	bundle := sidecarBundleConfig{}
@@ -390,7 +421,7 @@ func (s *Server) authenticateManagedIdentityAssertion(r *http.Request, ten domai
 }
 
 func (s *Server) principalFromMSIToken(ctx context.Context, raw string) (auth.Principal, bool) {
-	claims, err := s.idp.VerifyAccessToken(raw)
+	claims, err := s.verifyManagedJWT(ctx, raw)
 	if err != nil || s.deps.Store == nil {
 		return auth.Principal{}, false
 	}

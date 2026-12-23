@@ -29,8 +29,10 @@ const (
 	SidecarListenAddr = "127.0.0.1:42690"
 	// SidecarAuthorityURL is the authority host injected into workloads.
 	SidecarAuthorityURL = "http://127.0.0.1:42690"
-	// TokenTTLSeconds is the lifetime of minted MSI access tokens.
-	TokenTTLSeconds = 15 * 60
+	// TokenTTLSeconds is the fallback lifetime of minted MSI access tokens.
+	// The control plane issues 5-minute tokens by default to bound the window
+	// for any external validator that deliberately checks JWTs offline.
+	TokenTTLSeconds = 5 * 60
 	// SidecarContainerSuffix names the twin container in the pod.
 	SidecarContainerSuffix = "-msi"
 	// SidecarBinaryPath is where the sidecar binary is mounted in the sidecar

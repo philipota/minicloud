@@ -219,27 +219,24 @@ func (a *Agent) handleToken(w http.ResponseWriter, r *http.Request) {
 		writeAgentError(w, http.StatusServiceUnavailable, "server_error", "Sidecar identity configuration incomplete")
 		return
 	}
-	var selected *IdentityConfig
-	for i := range identities {
-		id := &identities[i]
-		if clientSel != "" && id.ClientID != clientSel {
-			continue
-		}
-		if objectSel != "" && id.ObjectID != "" && id.ObjectID != objectSel {
-			continue
-		}
-		if resourceSel != "" && id.ResourceID != "" && id.ResourceID != resourceSel {
-			continue
-		}
-		selected = id
-		break
+	// A compromised application in the pod shares the sidecar network
+	// namespace. Exposing more than one identity to a pod would let it obtain
+	// tokens for every attached identity, so the sidecar fails closed instead.
+	if len(identities) > 1 {
+		writeAgentError(w, http.StatusServiceUnavailable, "server_error", "Exactly one managed identity is allowed per pod sidecar")
+		return
 	}
-	if selected == nil {
+	selected := &identities[0]
+	if clientSel != "" && selected.ClientID != clientSel {
 		writeAgentError(w, http.StatusBadRequest, "invalid_request", "Identity not found")
 		return
 	}
-	if selectors == 0 && len(identities) > 1 {
-		writeAgentError(w, http.StatusBadRequest, "invalid_request", "client_id is required when multiple identities are attached")
+	if objectSel != "" && selected.ObjectID != "" && selected.ObjectID != objectSel {
+		writeAgentError(w, http.StatusBadRequest, "invalid_request", "Identity not found")
+		return
+	}
+	if resourceSel != "" && selected.ResourceID != "" && selected.ResourceID != resourceSel {
+		writeAgentError(w, http.StatusBadRequest, "invalid_request", "Identity not found")
 		return
 	}
 	cfg = configForIdentity(cfg, *selected)

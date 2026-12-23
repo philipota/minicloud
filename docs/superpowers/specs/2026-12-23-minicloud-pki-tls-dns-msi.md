@@ -89,9 +89,13 @@ liste sans ambiguïté les écarts restants par rapport à la cible « mini Clou
   `client_credentials` / `client_assertion_type=jwt-bearer` au endpoint OIDC
   standard `POST /identity/{tenant}/v1/token`. Le control plane vérifie la
   chaîne contre la CA interne, la signature, l'audience, l'expiration et
-  l'empreinte liée au principal, puis émet un JWT RS256 court (15 minutes)
-  vérifiable via JWKS et autorisé par le RBAC (jeton app-only, sans scopes
-  délégués).
+  l'empreinte liée au principal, puis émet un JWT RS256 court (5 minutes par
+  défaut), enregistré haché dans le magasin de jetons pour révocation et
+  introspection immédiates, vérifiable via JWKS et autorisé par le RBAC
+  (jeton app-only, sans scopes délégués). Tous les endpoints MiniCloud
+  contrôlent l'état du jeton (révoqué/expiré/principal désactivé) à chaque
+  requête ; un validateur JWT strictement hors ligne doit utiliser
+  l'introspection ou accepter la fenêtre bornée par les 5 minutes.
 - **Transparence client** : le conteneur applicatif reçoit les variables
   neutres `IDENTITY_ENDPOINT`, `IDENTITY_HEADER`, `MSI_ENDPOINT`,
   `MSI_SECRET` pointant vers le sidecar
@@ -113,7 +117,9 @@ liste sans ambiguïté les écarts restants par rapport à la cible « mini Clou
   `introspect`, `revoke`). Les bibliothèques MSAL/OIDC utilisent cette
   autorité pour les flux utilisateur et service principal à secret. Les flux
   `authorization_code`/PKCE et client credentials sont couverts par les tests
-  serveur ; aucun test avec un binaire MSAL réel n'est exécuté dans la CI.
+  serveur, et le test E2E CI `TestMSALPythonManagedIdentityEndToEnd` exécute le
+  vrai SDK MSAL Python (`ManagedIdentityClient`) contre le sidecar pour une
+  identité système et une identité user-assigned.
 
 ## 5. Compléments livrés et limites résiduelles
 
@@ -143,13 +149,17 @@ Les limites initialement listées ont été corrigées :
   l'ingress recharge ses certificats. La boucle de maintenance de `cloudd`
   exécute rotation CA + renouvellement des feuilles.
 - **Managed Identity façon Cloud complète** : identités **user-assigned**
-  (`/api/v1/tenants/{tenant}/userAssignedIdentities`), rattachement de
-  plusieurs identités à une ressource (`PUT .../identity` avec
-  `userAssignedIdentities`), bundle sidecar multi-identités avec sélection
-  `client_id`/`object_id`/`msi_res_id`, et **federated identity credentials**
-  (`/userAssignedIdentities/{ref}/federatedIdentityCredentials`) permettant
-  l'échange d'un jeton OIDC externe (issuer/subject/audiences) contre un jeton
-  plateforme via `client_credentials` + `client_assertion`.
+  (`/api/v1/tenants/{tenant}/userAssignedIdentities`), rattachement d'**une
+  seule** identité managée par ressource/pod (`PUT .../identity` avec
+  `userAssignedIdentities` remplace l'identité système ; les listes multiples
+  sont refusées en `422` et le sidecar échoue en `503` si sa configuration en
+  contient plusieurs), sélection `client_id`/`object_id`/`msi_res_id` de
+  l'unique identité, refus des rôles à privilèges élevés (`owner`,
+  `rbac/manage`, `providers/manage`, `serviceprincipals/manage`,
+  `settings/manage`) pour les identités managées, et **federated identity
+  credentials** (`/userAssignedIdentities/{ref}/federatedIdentityCredentials`)
+  permettant l'échange d'un jeton OIDC externe (issuer/subject/audiences)
+  contre un jeton plateforme via `client_credentials` + `client_assertion`.
 - **MSAL / OIDC** : alias d'autorité `/identity/{tenant}/v2.0` en plus de
   `/v1`, authentification `private_key_jwt` des applications confidentielles
   par certificat client (ES256/RS256/PS256/EdDSA), cache anti-rejeu des `jti`
@@ -174,9 +184,10 @@ Limites environnementales restantes (hors code) :
 - `tofu` n'est pas installé dans l'environnement de développement ; la CI Go
   valide les schémas/provider et l'exemple HCL est couvert par les tests
   statiques.
-- Les binaires des bibliothèques MSAL Microsoft ne sont pas embarqués dans le
-  dépôt ; la compatibilité est vérifiée au niveau protocole OAuth2/OIDC
-  (découverte, JWKS, PKCE, private_key_jwt, v2.0).
+- Les bibliothèques MSAL ne sont pas embarquées dans le dépôt ; la CI installe
+  `msal` Python et exécute le test E2E réel `ManagedIdentityClient` (identités
+  système et user-assigned). Les autres langages restent vérifiés au niveau
+  protocole OAuth2/OIDC (découverte, JWKS, PKCE, private_key_jwt, v2.0).
 - Le backend k3s cible un cluster mono-nœud avec stockage `hostPath` ; il ne
   fournit pas de stockage partagé multi-nœuds.
 - Les certificats natifs PostgreSQL/MySQL renouvelés sur disque nécessitent le

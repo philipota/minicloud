@@ -535,6 +535,11 @@ func (s *Store) CreateManagedIdentity(ctx context.Context, tenantUID, resourceUI
 		return domain.ManagedIdentity{}, domain.Principal{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if hasUAI, err := tx.ResourceIdentityAssignment.Query().Where(resourceidentityassignment.ResourceUIDEQ(resourceUID)).Exist(ctx); err != nil {
+		return domain.ManagedIdentity{}, domain.Principal{}, err
+	} else if hasUAI {
+		return domain.ManagedIdentity{}, domain.Principal{}, ErrConflict
+	}
 	if _, err := tx.Principal.Create().
 		SetUID(principalUID).SetKind("managed_identity").SetTenantUID(tenantUID).
 		SetSubject("resource:" + resourceUID).SetEmail("").SetName(resourceName + "-identity").
@@ -688,18 +693,36 @@ func (s *Store) SetResourceManagedIdentities(ctx context.Context, tenantUID, res
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ResourceIdentityAssignment.Delete().Where(resourceidentityassignment.ResourceUIDEQ(resourceUID)).Exec(ctx); err != nil {
-		return nil, err
-	}
-	now := nowUTC()
+	unique := make([]string, 0, len(principalUIDs))
 	seen := map[string]bool{}
-	out := make([]domain.ManagedIdentity, 0, len(principalUIDs))
 	for _, uid := range principalUIDs {
 		uid = strings.TrimSpace(uid)
 		if uid == "" || seen[uid] {
 			continue
 		}
 		seen[uid] = true
+		unique = append(unique, uid)
+	}
+	if len(unique) > 1 {
+		return nil, errors.New("une seule identité user-assigned par ressource est autorisée")
+	}
+	if len(unique) > 0 {
+		hasSystem, err := tx.ManagedIdentity.Query().Where(
+			managedidentity.TenantUIDEQ(tenantUID), managedidentity.ResourceUIDEQ(resourceUID), managedidentity.IdentityTypeEQ("SystemAssigned"),
+		).Exist(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if hasSystem {
+			return nil, errors.New("une ressource ne peut pas porter simultanément une identité système et user-assigned")
+		}
+	}
+	if _, err := tx.ResourceIdentityAssignment.Delete().Where(resourceidentityassignment.ResourceUIDEQ(resourceUID)).Exec(ctx); err != nil {
+		return nil, err
+	}
+	now := nowUTC()
+	out := make([]domain.ManagedIdentity, 0, len(unique))
+	for _, uid := range unique {
 		row, err := tx.ManagedIdentity.Query().Where(
 			managedidentity.PrincipalUIDEQ(uid), managedidentity.TenantUIDEQ(tenantUID), managedidentity.IdentityTypeEQ("UserAssigned"),
 		).Only(ctx)
