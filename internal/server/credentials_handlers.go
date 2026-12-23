@@ -1,18 +1,45 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/philipota/minicloud/internal/credentials"
+	"github.com/philipota/minicloud/internal/providers"
 	"github.com/philipota/minicloud/internal/rbac"
 	"github.com/philipota/minicloud/internal/store"
 )
 
 func (s *Server) credentialBroker() *credentials.Broker {
 	return credentials.NewBroker(s.deps.Store, s.deps.Secrets)
+}
+
+func (s *Server) credentialAdminResolver() credentials.DatabaseAdminResolver {
+	return func(ctx context.Context, resourceUID string) (credentials.DatabaseAdmin, error) {
+		if s == nil || s.deps.Store == nil || s.deps.Resources == nil {
+			return nil, credentials.ErrDatabaseAdminUnavailable
+		}
+		res, err := s.deps.Store.GetResource(ctx, resourceUID)
+		if err != nil {
+			return nil, err
+		}
+		prov, ok := s.deps.Resources.Provider(res.Provider, res.Type)
+		if !ok {
+			return nil, credentials.ErrDatabaseAdminUnavailable
+		}
+		adminProvider, ok := prov.(providers.CredentialAdminProvider)
+		if !ok {
+			return nil, credentials.ErrDatabaseAdminUnavailable
+		}
+		return adminProvider.CredentialDatabaseAdmin(ctx, res)
+	}
+}
+
+func (s *Server) credentialApplier() *credentials.Applier {
+	return credentials.NewApplier(s.credentialBroker(), s.credentialAdminResolver())
 }
 
 func (s *Server) handleCredentialIssue(w http.ResponseWriter, r *http.Request) {
@@ -48,13 +75,13 @@ func (s *Server) handleCredentialIssue(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 422, "validation_error", "ttlSeconds invalide", nil)
 		return
 	}
-	issued, err := s.credentialBroker().Issue(r.Context(), ten.UID, res.UID, req.User, time.Duration(req.TTLSeconds)*time.Second)
+	issued, err := s.credentialApplier().Issue(r.Context(), ten.UID, res.UID, req.User, time.Duration(req.TTLSeconds)*time.Second)
 	if err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			writeErr(w, 409, "conflict", "un lease actif existe déjà pour cet utilisateur", nil)
 			return
 		}
-		if errors.Is(err, credentials.ErrInvalidRequest) || errors.Is(err, credentials.ErrInvalidTTL) {
+		if errors.Is(err, credentials.ErrInvalidRequest) || errors.Is(err, credentials.ErrInvalidTTL) || errors.Is(err, credentials.ErrInvalidCredential) {
 			writeErr(w, 422, "validation_error", err.Error(), nil)
 			return
 		}
@@ -104,7 +131,7 @@ func (s *Server) handleCredentialRevoke(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, 404, "not_found", "lease introuvable", nil)
 		return
 	}
-	if err := s.credentialBroker().Revoke(r.Context(), lease.UID); err != nil {
+	if err := s.credentialApplier().Revoke(r.Context(), lease.UID); err != nil {
 		writeErr(w, 500, "internal_error", "révocation impossible", nil)
 		return
 	}
