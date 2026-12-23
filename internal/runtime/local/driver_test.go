@@ -225,6 +225,8 @@ func TestDriverEnsureObserveDeleteIsolation(t *testing.T) {
 		"Type=forking",
 		"ExecStartPre=/usr/bin/podman pod create --replace --name minicloud-" + uid + "-pod",
 		"--name minicloud-" + uid + "-msi",
+		"--env MSI_CONFIG_FILE=/run/minicloud/msi/config.json",
+		"--env MSI_IDENTITY_HEADER=minicloud",
 		"ExecStart=/usr/bin/podman run -d --pod minicloud-" + uid + "-pod --name minicloud-" + uid,
 		"ExecStop=-/usr/bin/podman pod stop --time 10 minicloud-" + uid + "-pod",
 		"ExecStopPost=-/usr/bin/podman pod rm -f minicloud-" + uid + "-pod",

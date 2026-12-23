@@ -242,9 +242,9 @@ func (d *Driver) Apply(ctx context.Context, spec cloudruntime.ServiceSpec) error
 	// Python/TypeScript/Java/C# for the IMDS/VM fallback source.
 	env["AZURE_POD_IDENTITY_AUTHORITY_HOST"] = msipkg.SidecarAuthorityURL
 	env["IDENTITY_ENDPOINT"] = msipkg.SidecarAuthorityURL + "/msi/token"
-	env["IDENTITY_HEADER"] = "minicloud"
+	env["IDENTITY_HEADER"] = msipkg.SidecarIdentityHeader
 	env["MSI_ENDPOINT"] = msipkg.SidecarAuthorityURL + "/msi/token"
-	env["MSI_SECRET"] = "minicloud"
+	env["MSI_SECRET"] = msipkg.SidecarIdentityHeader
 	env["SSL_CERT_FILE"] = "/etc/minicloud/ca/trust-bundle.pem"
 	env["REQUESTS_CA_BUNDLE"] = "/etc/minicloud/ca/trust-bundle.pem"
 	env["NODE_EXTRA_CA_CERTS"] = "/etc/minicloud/ca/trust-bundle.pem"
@@ -283,8 +283,11 @@ func (d *Driver) Apply(ctx context.Context, spec cloudruntime.ServiceSpec) error
 	mounts = append(mounts, map[string]any{"name": "msi-bin", "hostPath": map[string]any{"path": msiBin, "type": "File"}})
 	containers = append(containers, map[string]any{
 		"name": "msi-sidecar", "image": spec.Image, "imagePullPolicy": "IfNotPresent",
-		"command":      []string{msipkg.SidecarBinaryPath, "msi-sidecar"},
-		"env":          []map[string]any{{"name": "MSI_CONFIG_FILE", "value": msipkg.CertMountDir + "/config.json"}},
+		"command": []string{msipkg.SidecarBinaryPath, "msi-sidecar"},
+		"env": []map[string]any{
+			{"name": "MSI_CONFIG_FILE", "value": msipkg.CertMountDir + "/config.json"},
+			{"name": "MSI_IDENTITY_HEADER", "value": msipkg.SidecarIdentityHeader},
+		},
 		"volumeMounts": msiMounts, "securityContext": sidecarSecurity,
 		"resources": map[string]any{"limits": map[string]any{"memory": "64Mi", "cpu": "50m"}},
 	})

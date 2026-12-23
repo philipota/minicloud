@@ -59,21 +59,29 @@ Le portail SvelteKit est compilé et embarqué dans `cloudd` ; il est servi sur
 l'URL publique (`publicUrl`) et utilise MiniCloud Identity (connexion locale,
 sessions HttpOnly, CSRF sur les mutations).
 
-Six espaces principaux :
+Sept espaces principaux (la barre latérale en expose sept ; plusieurs écrans
+sont accessibles par URL directe ou bouton contextuel) :
 
 1. **Vue d'ensemble** : périmètre actif, santé, ressources, activité récente.
-2. **Ressources** : explorateur par type (`/resources`), fiche ressource
-   (`/resources/{uid}`) avec onglets Vue d'ensemble, Sorties & secrets,
-   Configuration, Activité, et page Architecture (`/resources/architecture`)
-   en mode plan logique ou vue cloud.
-3. **Organisation** : tenants, souscriptions, projets et resource groups
-   (`/organization/projects`).
+2. **Ressources** : explorateur par type (`/resources`), création
+   (`/resources/new`), fiche ressource (`/resources/{uid}`) avec onglets Vue
+   d'ensemble, Actions, Secrets, Credentials DB, Accès & identité et Activité,
+   et page Architecture (`/resources/architecture`) en mode plan logique ou vue
+   cloud.
+3. **Organisation** : souscriptions (`/organization/subscriptions`), projets
+   et resource groups (`/organization/projects`).
 4. **Identité** : utilisateurs, groupes, applications OIDC, rôles
    applicatifs/mappings, rôles & attributions, identités managées.
 5. **Coffre** : secret sets utilisateur (`/vault`) avec création/édition,
    révélation, rotation de clé et historique.
-6. **Plateforme** : services communs vs services de la souscription, réglages
-   versionnés, audit et opérations.
+6. **Plateforme** : services communs et partagés, réglages versionnés,
+   activité/audit (`/platform/services`, `/platform/settings`,
+   `/platform/activity`).
+7. **Messagerie & DNS** : management HTTP messagerie et zones/records DNS
+   (`/platform/messaging-dns`), avec les limites affichées dans l'écran.
+
+Visite complète avec toutes les captures et le détail des services :
+[Guide complet en images](guide-produit-homelab.md).
 
 Galerie :
 
@@ -81,14 +89,15 @@ Galerie :
 | --- | --- |
 | Vue d'ensemble | `screenshots/minicloud-overview.png` |
 | Explorateur de ressources | `screenshots/minicloud-resources.png` |
-| Création de ressource | `screenshots/minicloud-resource-create.png` |
-| Fiche ressource | `screenshots/minicloud-resource.png` |
+| Création de ressource / catalogue | `screenshots/minicloud-resource-create.png`, `screenshots/minicloud-catalog-*.png` |
+| Fiche ressource (générique, SQL, KeyVault, actions, identité) | `screenshots/minicloud-resource.png`, `screenshots/minicloud-resource-sql.png`, `screenshots/minicloud-resource-keyvault.png`, `screenshots/minicloud-resource-actions.png`, `screenshots/minicloud-resource-identity.png` |
 | Architecture logique / vue cloud | `screenshots/minicloud-architecture.png`, `screenshots/minicloud-architecture-cloud.png` |
-| Organisation (projets) | `screenshots/minicloud-organization.png` |
-| Souscriptions | `screenshots/minicloud-subscriptions.png` |
+| Organisation (souscriptions, projets, projet homelab) | `screenshots/minicloud-subscriptions.png`, `screenshots/minicloud-organization.png`, `screenshots/minicloud-project-homelab.png` |
 | Identité (utilisateurs, groupes, applications, rôles & mappings, rôles, identités managées) | `screenshots/minicloud-identity-*.png` |
 | Connexion MiniCloud Identity | `screenshots/minicloud-identity-login.png` |
-| Services et réglages | `screenshots/minicloud-platform-services.png`, `screenshots/minicloud-settings.png` |
+| Services communs et partagés (Chat, Meet, Drive, VPN) | `screenshots/minicloud-platform-services.png`, `screenshots/minicloud-platform-*.png` |
+| Messagerie & DNS | `screenshots/minicloud-platform-messaging-dns.png` |
+| Réglages (`autonomy`, `quotas`) | `screenshots/minicloud-settings.png`, `screenshots/minicloud-settings-autonomy.png`, `screenshots/minicloud-settings-quotas.png` |
 | Coffre natif | `screenshots/minicloud-vault.png` |
 | Activité | `screenshots/minicloud-activity.png` |
 | Mobile | `screenshots/minicloud-mobile.png` |

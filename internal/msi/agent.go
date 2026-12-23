@@ -18,6 +18,10 @@ import (
 	"time"
 )
 
+// SidecarIdentityHeader is the non-secret X-IDENTITY-HEADER value shared by
+// application containers and the pod-local MSI sidecar.
+const SidecarIdentityHeader = "minicloud"
+
 // IdentityConfig describes one managed identity exposed by the sidecar.
 type IdentityConfig struct {
 	ClientID      string `json:"clientId"`

@@ -168,7 +168,7 @@
         app.platformHealth = await api.get("/api/v1/health").catch(() => null);
         app.pkiStatus = await api.get("/api/v1/pki/status").catch(() => null);
         app.vpnPeers = [];
-        if ((app.sharedAccess || []).some((a: any) => a.serviceId === "vpn" && a.canConnect)) {
+        if (app.me?.kind === "user" && (app.sharedAccess || []).some((a: any) => a.serviceId === "vpn" && a.canConnect)) {
           try { app.vpnPeers = (await api.get(`/api/v1/tenants/${t}/shared-services/vpn/peers`)).items || []; } catch { app.vpnPeers = []; }
         }
         app.catalog = await safeItems("/api/v1/catalog");
@@ -198,7 +198,7 @@
       try { app.sharedMeetings = (await api.get(`/api/v1/tenants/${t}/shared-services/meet/meetings`)).items || []; } catch { app.sharedMeetings = []; }
       app.sharedAccounts = await loadSharedAccounts(t);
       await actions.loadSharedConfigs();
-      if ((app.sharedAccess || []).some((a: any) => a.serviceId === "vpn" && a.canConnect)) {
+      if (app.me?.kind === "user" && (app.sharedAccess || []).some((a: any) => a.serviceId === "vpn" && a.canConnect)) {
         try { app.vpnPeers = (await api.get(`/api/v1/tenants/${t}/shared-services/vpn/peers`)).items || []; } catch { app.vpnPeers = []; }
       } else {
         app.vpnPeers = [];

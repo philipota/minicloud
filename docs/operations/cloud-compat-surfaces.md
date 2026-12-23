@@ -3,7 +3,9 @@
 Ce document décrit les surfaces HTTP de compatibilité effectivement montées dans
 `internal/server/server.go`, ce qui dépend d'un adaptateur injecté et ce qui reste
 hors périmètre. La matrice de référence détaillée est
-`docs/compatibility/cloud-sdk-matrix.md`.
+`docs/compatibility/cloud-sdk-matrix.md`. Pour migrer les anciens noms CLI,
+Terraform/OpenTofu, portail, audit et la clé persistée DNS, voir
+`docs/operations/migration-vendor-neutral.md`.
 
 ## Messagerie — pont HTTP neutre, pas de listener AMQP wire
 
@@ -17,6 +19,9 @@ Routes montées par `server.go` :
 - `POST/GET .../{queue|topic}/messages`, `POST .../messages/{lock}/{action}`
   (`complete|abandon|deadletter`) et équivalents subscriptions.
 - Préfixe `namespaces/{ns}` accepté par le parseur en plus de `{namespace}`.
+- Alias de chemins Event Hubs `eventhubs`/`consumergroups` retirés : seuls
+  `queues`, `topics` et `subscriptions` sont interprétés (voir
+  `docs/operations/migration-vendor-neutral.md`).
 
 Montage unique dans `server.go` (aucun préfixe d'API spécifique à un
 fournisseur, aucun second moteur) :
@@ -25,7 +30,8 @@ fournisseur, aucun second moteur) :
 - `GET/HEAD/POST/PUT/PATCH/DELETE /api/v1/messaging/{rest...}` →
   `s.auth(s.handleMessaging)` ; le parseur Messaging accepte le préfixe
   `/api/v1/messaging` et `namespaces/{ns}`, avec le même RBAC, la même audit
-  `messaging.*`, la même validation CBS/JWT et les mêmes erreurs que Messaging.
+  `messaging.*`, la même validation CBS/JWT et les mêmes erreurs que le pont
+  HTTP Messaging.
 
 Surfaces d'administration : CLI `minicloud messaging token|queues|topics|subscriptions|messages ...`,
 portail **Messagerie & DNS** (`MessagingDNSScreen`), Terraform
@@ -62,12 +68,10 @@ Limites explicites :
   visible par les clients Artemis natifs. `AllowMemoryFallback` est un opt-in explicite
   réservé aux tests/développement.
 - L'OpenAPI est généré depuis les motifs réellement enregistrés : il inclut
-  `/api/v1/messaging/token`, `/api/v1/messaging/{rest...}`,
   `/api/v1/messaging/token` et `/api/v1/messaging/{rest...}` avec leurs
-  méthodes réelles, ainsi que les préfixes génériques
-  `/api/v1/messaging/...` et `/api/v1/messaging/...`. Les sous-routes
-  métier (`queues`, `topics`, `messages`, abonnements) ne sont pas énumérées
-  individuellement.
+  méthodes réelles, ainsi que le préfixe générique `/api/v1/messaging/`. Les
+  sous-routes métier (`queues`, `topics`, `messages`, abonnements) ne sont pas
+  énumérées individuellement.
 
 ## Messagerie multi-protocoles — MQTT 5, AMQP 1.0, JMS, HTTP management, CBS
 
@@ -99,7 +103,7 @@ trouve dans `docs/compatibility/cloud-sdk-matrix.md`.
 
 ## DNS management — backend injectable
 
-Routes montées (préfixe `/api/v1/dns/zones/...`, alias neutre `/api/v1/resources/...`) :
+Routes montées (préfixe `/api/v1/dns/zones/...`) :
 
 - `GET/PUT/PATCH/DELETE /subscriptions/{sub}/resourceGroups/{rg}/providers/Microsoft.Network/dnsZones[/{zone}]`
 - `GET /.../dnsZones/{zone}/recordsets` (filtre type) et
@@ -116,11 +120,18 @@ portail `MessagingDNSScreen`, Terraform `minicloud_dns_zone` et
 Limites explicites :
 
 - Le handler exige un backend `cloudcompat.DNSBackend`. `server.New` attache
-  automatiquement `StoreDNSBackend` (`internal/server/cloud_dns_store.go`) quand
+  automatiquement `StoreDNSBackend` (`internal/server/dns_store.go`) quand
   un store est présent : les zones sont persistées comme ressources
   `network/dns-zone` et les records dans leurs outputs, compatibles avec le serveur
-  DNS existant. `SetDNSBackend` permet de remplacer le backend ou de le retirer ;
+  DNS existant. Les records utilisent la clé persistée `dnsProperties` ; des
+  données antérieures peuvent contenir `azureProperties` (compatibilité de lecture
+  traitée séparément, voir `docs/operations/migration-vendor-neutral.md`).
+  `SetDNSBackend` permet de remplacer le backend ou de le retirer ;
   sans store ni backend, les appels répondent `503 ServiceUnavailable`.
+- Le préfixe `/api/v1/resources/...` est routé dans `server.go` vers le routeur
+  ARM-like en lecture `GET/HEAD` ; ne pas l'utiliser comme alias de management
+  DNS (le handler DNS n'accepte ce préfixe que lorsqu'il est monté directement
+  via `DNSHandler`).
 - Sous-ensemble zones/recordsets uniquement (`A`, `AAAA`, `CAA`, `CNAME`, `MX`, `NS`,
   `PTR`, `SOA`, `SRV`, `TXT`), pas de Private DNS Zones complètes ni de couverture
   exhaustive des SDK de management DNS.
@@ -130,17 +141,17 @@ Limites explicites :
 
 ## Blob REST, ARM-like, jetons SQL/cache et gateways réseau
 
-- **Blob** : handler monté sur `/api/v1/storage/objects/` (alias `/api/v1/storage/`,
-  `/api/v1/blob/`) et routage par hostname `*.blob.*`/`*.blob.core.windows.net`
+- **Blob** : handler monté sur `/api/v1/storage/objects/` (alias `/api/v1/storage/blob/`,
+  `/api/v1/storage/`, `/api/v1/objects/`, `/api/v1/blob/`) et routage par hostname `*.blob.*`/`*.blob.core.windows.net`
   (`cloudSDKRouting`). Le backend est `MinIOObjectBackend` configuré par
   `MINICLOUD_MINIO_ENDPOINT`/`MINICLOUD_MINIO_ACCESS_KEY`/`MINICLOUD_MINIO_SECRET_KEY`
   (ou injecté par `SetBlobBackend`). Sans backend configuré, les requêtes
   échouent proprement ; il n'y a pas de second backend Blob ni d'ADLS Gen2/SAS complet.
 - **ARM-like** : routeur minimal monté en lecture `GET/HEAD` sur
-  `/api/v1/resources/...`, `/api/v1/resources/...`, `/api/v1/resources/...` et
-  `/subscriptions/...` (ainsi que hostnames de management) ; il résout les ressources
-  MiniCloud existantes via le store et le RBAC. Pas de `PUT/DELETE ARM`, pas de
-  déploiements ARM templates, pas de Cloud Policy/RBAC Cloud natif.
+  `/api/v1/resources/...` et `/subscriptions/...` (ainsi que hostnames de
+  management) ; il résout les ressources MiniCloud existantes via le store et le
+  RBAC. Pas de `PUT/DELETE ARM`, pas de déploiements ARM templates, pas de Cloud
+  Policy/RBAC Cloud natif.
 - **Jetons SQL/cache et gateways réseau** : `POST /api/v1/sql/token` et
   `POST /api/v1/cache/token` valident un jeton MSI/SPN avec les scopes Cloud
   (`ossrdbms-aad.database.windows.net`, scope cache) et renvoient des credentials
@@ -149,8 +160,9 @@ Limites explicites :
   `/api/v1/gateways/{rest...}` sont montées par `server.go` via
   `RegisterGatewayRoutes` : liste, statut, démarrage et arrêt d'écouteurs runtime
   SQL/cache (`internal/gatewayruntime`). Le manager est injectable via
-  `AttachGatewayManager` ou construit paresseusement depuis
-  `SetCloudTokenVerifier` ; RBAC `resources/read` pour la lecture et
+  `AttachGatewayManager` ou construit paresseusement avec le vérificateur de
+  jetons du serveur (MiniCloud Identity par défaut, ou injecté via
+  `SetCloudTokenVerifier`) ; RBAC `resources/read` pour la lecture et
   `resources/action` pour les mutations ; pas d'événement d'audit dédié dans ce
   handler ; état runtime non persisté au redémarrage ; pas de TLS par défaut sans
   `TLSConfig` ; pas de CLI, portail ou Terraform dédiés ; l'OpenAPI reflète les

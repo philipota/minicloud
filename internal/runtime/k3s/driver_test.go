@@ -59,7 +59,9 @@ func TestK3sEnsureGeneratesPodWithSidecarsAndLifecycle(t *testing.T) {
 	for _, want := range []string{
 		`"kind":"Deployment"`, `"kind":"Secret"`, `"kind":"Service"`, `"kind":"NetworkPolicy"`,
 		`"name":"msi-sidecar"`, `"name":"tls-sidecar"`, `"hostPort":18080`, `"containerPort":41000`,
-		`"name":"APP_MODE"`, `"name":"IDENTITY_ENDPOINT"`, `"name":"IDENTITY_HEADER"`,
+		`"name":"MSI_CONFIG_FILE","value":"/run/minicloud/msi/config.json"`,
+		`"name":"MSI_IDENTITY_HEADER","value":"minicloud"`,
+		`"name":"APP_MODE"`, `"name":"IDENTITY_ENDPOINT"`, `"name":"IDENTITY_HEADER","value":"minicloud"`,
 		`"name":"MSI_ENDPOINT"`, `"name":"MSI_SECRET"`, `"name":"AZURE_POD_IDENTITY_AUTHORITY_HOST"`,
 	} {
 		if !strings.Contains(runner.manifest, want) {

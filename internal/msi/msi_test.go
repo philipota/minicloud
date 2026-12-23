@@ -97,6 +97,14 @@ func TestBuildAndVerifyAssertion(t *testing.T) {
 	}
 }
 
+func TestAgentConfigFromEnvReadsIdentityHeader(t *testing.T) {
+	t.Setenv("MSI_IDENTITY_HEADER", SidecarIdentityHeader)
+	cfg := AgentConfigFromEnv()
+	if cfg.IdentityHeader != SidecarIdentityHeader {
+		t.Fatalf("IdentityHeader=%q want %q", cfg.IdentityHeader, SidecarIdentityHeader)
+	}
+}
+
 func TestAgentExchangesAssertionAndServesIMDS(t *testing.T) {
 	stateDir := t.TempDir()
 	dir, bundle, _ := testIdentityCert(t, stateDir, "client-1")

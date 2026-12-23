@@ -372,3 +372,108 @@ func TestDNSStoreBackendTenantIsolation(t *testing.T) {
 		t.Fatalf("ambiguous tenantless lookup err=%v", err)
 	}
 }
+
+func TestDNSStoreBackendLegacyAzurePropertiesFallback(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	project, group := seedDNSOrg(t, e.st, e.ten.UID)
+	tenantCtx := WithDNSTenant(ctx, e.ten.UID)
+	backend := NewStoreDNSBackend(e.st)
+	scope := cloudcompat.DNSScope{SubscriptionID: "default", ResourceGroupName: "rg-1"}
+	const zone = "legacy.example.com"
+
+	if _, err := backend.CreateOrUpdateZone(tenantCtx, scope, cloudcompat.DNSZone{Name: zone}); err != nil {
+		t.Fatalf("create zone: %v", err)
+	}
+	ttl := int64(600)
+	if _, err := backend.CreateOrUpdateRecordSet(tenantCtx, scope, zone, cloudcompat.DNSRecordSet{
+		Name: "www",
+		Type: "A",
+		Properties: cloudcompat.DNSRecordSetProperties{
+			TTL:      &ttl,
+			Metadata: map[string]string{"owner": "legacy"},
+			ARecords: []cloudcompat.DNSARecord{{IPv4Address: "192.0.2.44"}},
+		},
+	}); err != nil {
+		t.Fatalf("create record: %v", err)
+	}
+
+	resources, err := e.st.ListResources(ctx, e.ten.UID, project.UID, group.UID)
+	if err != nil || len(resources) != 1 {
+		t.Fatalf("list resources=%+v err=%v", resources, err)
+	}
+	resource := resources[0]
+	records := storeDNSRecordsMap(resource.Outputs)
+	entry, ok := records["www/A"].(map[string]any)
+	if !ok {
+		t.Fatalf("stored record entry missing: %+v", records)
+	}
+	newProps, hasNewProps := entry["dnsProperties"]
+	if !hasNewProps {
+		t.Fatalf("new record entry missing dnsProperties: %+v", entry)
+	}
+	if _, hasLegacyProps := entry["azureProperties"]; hasLegacyProps {
+		t.Fatalf("new record entry unexpectedly has azureProperties: %+v", entry)
+	}
+
+	// Simulate a resource persisted before the key rename and make the scalar
+	// fields disagree so a decode that ignores azureProperties is detected.
+	delete(entry, "dnsProperties")
+	entry["azureProperties"] = newProps
+	entry["value"] = "192.0.2.99"
+	entry["ttl"] = int64(30)
+	entry["metadata"] = map[string]any{"owner": "scalar"}
+	resource.Outputs["records"] = records
+	if _, err := e.st.UpdateResourceObserved(ctx, resource.UID, resource.Generation, resource.Status, resource.Outputs, resource.SecretRefs); err != nil {
+		t.Fatalf("persist legacy resource: %v", err)
+	}
+
+	legacyRead, err := backend.GetRecordSet(tenantCtx, scope, zone, "A", "www")
+	if err != nil {
+		t.Fatalf("get legacy record: %v", err)
+	}
+	if legacyRead.Properties.TTL == nil || *legacyRead.Properties.TTL != 600 ||
+		legacyRead.Properties.Metadata["owner"] != "legacy" ||
+		len(legacyRead.Properties.ARecords) != 1 || legacyRead.Properties.ARecords[0].IPv4Address != "192.0.2.44" {
+		t.Fatalf("legacy record properties=%+v", legacyRead.Properties)
+	}
+
+	// A nil dnsProperties value also falls back to the legacy key safely.
+	entry["dnsProperties"] = nil
+	resource.Outputs["records"] = records
+	if _, err := e.st.UpdateResourceObserved(ctx, resource.UID, resource.Generation, resource.Status, resource.Outputs, resource.SecretRefs); err != nil {
+		t.Fatalf("persist nil dnsProperties resource: %v", err)
+	}
+	nilRead, err := backend.GetRecordSet(tenantCtx, scope, zone, "A", "www")
+	if err != nil {
+		t.Fatalf("get record with nil dnsProperties: %v", err)
+	}
+	if nilRead.Properties.TTL == nil || *nilRead.Properties.TTL != 600 || len(nilRead.Properties.ARecords) != 1 || nilRead.Properties.ARecords[0].IPv4Address != "192.0.2.44" {
+		t.Fatalf("nil dnsProperties record properties=%+v", nilRead.Properties)
+	}
+
+	updatedTTL := int64(900)
+	updated, err := backend.UpdateRecordSet(tenantCtx, scope, zone, "A", "www", cloudcompat.DNSRecordSetProperties{TTL: &updatedTTL})
+	if err != nil {
+		t.Fatalf("update legacy record: %v", err)
+	}
+	if updated.Properties.TTL == nil || *updated.Properties.TTL != 900 ||
+		updated.Properties.Metadata["owner"] != "legacy" ||
+		len(updated.Properties.ARecords) != 1 || updated.Properties.ARecords[0].IPv4Address != "192.0.2.44" {
+		t.Fatalf("updated record properties=%+v", updated.Properties)
+	}
+	reloaded, err := e.st.GetResource(ctx, resource.UID)
+	if err != nil {
+		t.Fatalf("reload resource: %v", err)
+	}
+	reloadedEntry, ok := storeDNSRecordsMap(reloaded.Outputs)["www/A"].(map[string]any)
+	if !ok {
+		t.Fatalf("reloaded record entry missing: %+v", reloaded.Outputs)
+	}
+	if _, ok := reloadedEntry["dnsProperties"]; !ok {
+		t.Fatalf("updated record entry missing dnsProperties: %+v", reloadedEntry)
+	}
+	if _, ok := reloadedEntry["azureProperties"]; ok {
+		t.Fatalf("updated record entry still has azureProperties: %+v", reloadedEntry)
+	}
+}

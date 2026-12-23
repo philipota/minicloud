@@ -72,6 +72,7 @@ func TestRenderUnitMapsAllFieldsInOrder(t *testing.T) {
 		"ExecStartPre=", "/usr/bin/podman", "run", "-d", "--pod", "minicloud-" + uid + "-pod",
 		"--name", "minicloud-" + uid + "-msi", "--memory", "64m",
 		"--env", "MSI_CONFIG_FILE=/run/minicloud/msi/config.json",
+		"--env", "MSI_IDENTITY_HEADER=minicloud",
 		"--entrypoint", "/usr/local/bin/minicloud-msi-agent", "docker.io/library/postgres:17", "msi-sidecar",
 		"ExecStart=", "/usr/bin/podman", "run", "-d", "--pod", "minicloud-" + uid + "-pod",
 		"--name", "minicloud-" + uid, "--label", "minicloud.resource=" + uid, "--pull=missing", "--cap-drop=ALL", "--cap-add", "CHOWN",

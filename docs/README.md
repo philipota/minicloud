@@ -15,9 +15,12 @@ MiniCloud est un control plane homelab générique écrit en **Go**, livré avec
 
 | Guide | Contenu |
 | --- | --- |
+| [Guide complet en images](guide-produit-homelab.md) | Visite visuelle du produit et du homelab : catalogue complet des 14 services publics, services communs/partagés, ressources du homelab, services non utilisés et captures réelles référencées |
 | [Administration](administration.md) | Installation, releases, update/rollback, systemd, DNS/ingress/ACME, identité/RBAC, secrets, sauvegardes, diagnostic |
 | [Utilisation](usage.md) | Connexion CLI, portail, API, provider OpenTofu, secrets et exemples de commandes |
 | [Exemple homelab](examples/homelab.md) | Déploiement pas-à-pas en deux couches (`bootstrap/` hôte puis `platform/` tenant), credentials discovery, exploitation, sauvegardes, limites et suppression |
+| [Inventaire services et homelab](reference/services-homelab-inventory.md) | Inventaire factuel : catalogue, alias legacy, services plateforme/partagés, ressources HCL utilisées et non utilisées, routes portail |
+| [Migration vendor-neutral](operations/migration-vendor-neutral.md) | Correspondances ancien → nouveau pour CLI, OpenTofu, portail, chemins API, audit, clé DNS persistée et contrat MSI/MSAL |
 
 ## Carte du dépôt
 

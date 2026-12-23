@@ -227,6 +227,7 @@ func renderUnit(cfg unitConfig) (string, error) {
 		"--user", fmt.Sprintf("%d:%d", sidecarUID, sidecarGID),
 		"--memory", "64m", "--cpus", "0.050",
 		"--env", "MSI_CONFIG_FILE=" + msipkg.CertMountDir + "/config.json",
+		"--env", "MSI_IDENTITY_HEADER=" + msipkg.SidecarIdentityHeader,
 		"--volume", msiBinary + ":" + msipkg.SidecarBinaryPath + ":ro",
 		"--volume", msiDir + ":" + msipkg.CertMountDir + ":" + sidecarOpt,
 		"--entrypoint", msipkg.SidecarBinaryPath,

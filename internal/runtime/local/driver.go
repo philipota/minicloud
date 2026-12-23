@@ -360,9 +360,9 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	// fallback source; it is therefore part of the compatibility contract and
 	// is kept in addition to the neutral App Service/MSI variables.
 	env["IDENTITY_ENDPOINT"] = msipkg.SidecarAuthorityURL + "/msi/token"
-	env["IDENTITY_HEADER"] = "minicloud"
+	env["IDENTITY_HEADER"] = msipkg.SidecarIdentityHeader
 	env["MSI_ENDPOINT"] = msipkg.SidecarAuthorityURL + "/msi/token"
-	env["MSI_SECRET"] = "minicloud"
+	env["MSI_SECRET"] = msipkg.SidecarIdentityHeader
 	env["AZURE_POD_IDENTITY_AUTHORITY_HOST"] = msipkg.SidecarAuthorityURL
 	// Shared internal CA trust bundle for every workload.
 	trustPath := "/etc/minicloud/ca/trust-bundle.pem"

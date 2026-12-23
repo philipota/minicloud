@@ -823,7 +823,13 @@ func storeDNSSplitValues(raw string, whitespace bool) []string {
 
 func storeDNSDecodeProperties(entry map[string]any, recordType string) (cloudcompat.DNSRecordSetProperties, error) {
 	var props cloudcompat.DNSRecordSetProperties
-	if raw, ok := entry["dnsProperties"]; ok && raw != nil {
+	raw := entry["dnsProperties"]
+	if raw == nil {
+		// Backward compatibility for resources persisted before the
+		// vendor-neutral property key rename.
+		raw = entry["azureProperties"]
+	}
+	if raw != nil {
 		data, err := json.Marshal(raw)
 		if err == nil {
 			if err := json.Unmarshal(data, &props); err == nil {

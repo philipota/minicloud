@@ -315,14 +315,18 @@ minicloud identity role-assignment create --principal <managedIdentityPrincipalI
 - **Ingress/TLS** : reverse proxy Go avec **certmagic** (ACME Let's Encrypt,
   renouvellement automatique, stockage persistant `certmagic/`, challenges
   HTTP-01/TLS-ALPN-01, ajout dynamique des hostnames publics via `ManageAsync`).
-- **Captures/E2E visuels** : captures du portail dans `docs/screenshots/minicloud-*.png`
+- **Captures/E2E visuels** : captures du portail dans `docs/screenshots/minicloud-*.png`,
+  présentées et expliquées dans le [guide complet en images](guide-produit-homelab.md)
   (accueil `minicloud-overview.png`, explorateur `minicloud-resources.png`,
-  fiche `minicloud-resource.png`, architecture logique/cloud
-  `minicloud-architecture*.png`, organisation `minicloud-organization.png`,
-  identité (utilisateurs, groupes, applications, rôles & mappings
-  `minicloud-identity-application-roles.png`, rôles, identités managées),
-  services `minicloud-platform-services.png`, coffre `minicloud-vault.png`,
-  réglages `minicloud-settings.png`, activité `minicloud-activity.png`, connexion
+  fiche `minicloud-resource.png`, fiches SQL/KeyVault, actions et identité,
+  architecture logique/cloud `minicloud-architecture*.png`, organisation
+  `minicloud-organization.png`, identité (utilisateurs, groupes, applications,
+  rôles & mappings `minicloud-identity-application-roles.png`, rôles,
+  identités managées), services et services partagés
+  `minicloud-platform-*.png`, messagerie & DNS
+  `minicloud-platform-messaging-dns.png`, catalogue complet
+  `minicloud-catalog-*.png`, coffre `minicloud-vault.png`, réglages
+  `minicloud-settings*.png`, activité `minicloud-activity.png`, connexion
   MiniCloud Identity `minicloud-identity-login.png`, mobile
   `minicloud-mobile.png`) ; parcours Playwright vérifié sans erreur console
   ni débordement, y compris redirections des anciennes URLs et navigation

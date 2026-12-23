@@ -12,7 +12,7 @@ explicite reste possible via les variables `api_*`.
 - KeyVault + secrets référencés (admin Forgejo/Drive, OIDC, SQL, Messaging) ;
 - SQL PostgreSQL (bases, utilisateurs, mots de passe KeyVault) ;
 - S3 (buckets, versioning) ;
-- DNS (zone + enregistrements `git`, `files`, `vpn`, `www`) ;
+- DNS (zone + enregistrements `git`, `files`, `vpn`, `cloud`, `portal`, `@`) ;
 - Git/Forgejo (image/version, admin, OIDC), Drive, Notify + canal, Messaging
   (comptes, files, topics), VPN (serveur, peers), Web statique et Container App
   avec fichiers déclarés ;
