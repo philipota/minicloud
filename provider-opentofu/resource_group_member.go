@@ -70,8 +70,6 @@ func resourceGroupMember() *schema.Resource {
 			if err := m.client.AddGroupMember(ctx, tenant, groupUID, principalUID); err != nil && !isConflictError(err) {
 				return diag.FromErr(err)
 			}
-			_ = d.Set("group_uid", groupUID)
-			_ = d.Set("principal_uid", principalUID)
 			d.SetId(groupUID + "/" + principalUID)
 			return nil
 		},
@@ -93,8 +91,6 @@ func resourceGroupMember() *schema.Resource {
 			if err != nil {
 				return diag.FromErr(err)
 			}
-			_ = d.Set("group_uid", groupUID)
-			_ = d.Set("principal_uid", principalUID)
 			for _, member := range members {
 				if member.UID == principalUID {
 					return nil

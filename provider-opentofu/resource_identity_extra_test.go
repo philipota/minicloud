@@ -268,17 +268,20 @@ func TestGroupMemberResource(t *testing.T) {
 	if diags := res.CreateContext(ctx, d, meta); diags.HasError() || d.Id() != "g1/u1" {
 		t.Fatalf("group member create id=%q diags=%v", d.Id(), diags)
 	}
-	if got := d.Get("group_uid"); got != "g1" {
-		t.Fatalf("group member group_uid=%q, want canonical group UID", got)
+	if got := d.Get("group_uid"); got != "admins" {
+		t.Fatalf("group member group_uid=%q, want configured name preserved in state", got)
 	}
 	// Read must use the canonical group UID from the ID, not resolve the
-	// mutable configured attribute through ListGroups again.
-	_ = d.Set("group_uid", "renamed-group")
+	// configured attribute through ListGroups again, and must not rewrite
+	// the configured name in state (which would cause ForceNew drift).
 	mu.Lock()
 	listBefore := listCalls
 	mu.Unlock()
-	if diags := res.ReadContext(ctx, d, meta); diags.HasError() || d.Id() == "" {
+	if diags := res.ReadContext(ctx, d, meta); diags.HasError() || d.Id() != "g1/u1" {
 		t.Fatalf("group member read id=%q diags=%v", d.Id(), diags)
+	}
+	if got := d.Get("group_uid"); got != "admins" {
+		t.Fatalf("group member group_uid after read=%q, want configured name preserved", got)
 	}
 	mu.Lock()
 	listAfter := listCalls
@@ -390,7 +393,7 @@ func TestGroupMemberResolutionErrorsAndConflict(t *testing.T) {
 		meta := &providerMeta{client: newClient(t, mux), tenant: "acme"}
 		d := schema.TestResourceDataRaw(t, res.Schema, map[string]any{"group_uid": "admins", "principal_uid": "u1"})
 		diags := res.CreateContext(ctx, d, meta)
-		if diags.HasError() || d.Id() != "g1/u1" || d.Get("group_uid") != "g1" {
+		if diags.HasError() || d.Id() != "g1/u1" || d.Get("group_uid") != "admins" {
 			t.Fatalf("group member conflict create id=%q group=%q diags=%v", d.Id(), d.Get("group_uid"), diags)
 		}
 	})
