@@ -92,7 +92,13 @@ func resourceHostInstallationCreate(ctx context.Context, d *schema.ResourceData,
 	if err != nil {
 		return diag.FromErr(err)
 	}
-	return hostInstallationApply(ctx, d, t, "install")
+	if diags := hostInstallationApply(ctx, d, t, "install"); diags.HasError() {
+		return diags
+	}
+	if err := hostInstallationReconcileService(ctx, t, d.Get("systemd").(bool), d.Get("service_state").(string)); err != nil {
+		return diag.FromErr(err)
+	}
+	return nil
 }
 
 func resourceHostInstallationUpdate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -104,7 +110,13 @@ func resourceHostInstallationUpdate(ctx context.Context, d *schema.ResourceData,
 	if err != nil {
 		return diag.FromErr(err)
 	}
-	return hostInstallationApply(ctx, d, t, "update")
+	if diags := hostInstallationApply(ctx, d, t, "update"); diags.HasError() {
+		return diags
+	}
+	if err := hostInstallationReconcileService(ctx, t, d.Get("systemd").(bool), d.Get("service_state").(string)); err != nil {
+		return diag.FromErr(err)
+	}
+	return nil
 }
 
 // hostInstallationApply resolves the archive locally, stages the archive and
@@ -173,7 +185,18 @@ func resourceHostInstallationRead(ctx context.Context, d *schema.ResourceData, m
 	if err != nil {
 		return diag.FromErr(fmt.Errorf("read system status: %w", err))
 	}
-	return hostInstallationApplyStatus(d, out)
+	st, err := parseHostStatus(out)
+	if err != nil {
+		return diag.FromErr(err)
+	}
+	applyHostStatus(d, st)
+	// Reflect the actual service state so drift (e.g. a manually stopped unit)
+	// is detected and reconciled on the next apply. With systemd=false there is
+	// no unit to observe, so the configured value is left untouched.
+	if d.Get("systemd").(bool) {
+		_ = d.Set("service_state", mapServiceState(st.ServiceState))
+	}
+	return nil
 }
 
 func resourceHostInstallationDelete(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -336,10 +359,26 @@ func hostInstallationArgs(d *schema.ResourceData, archivePath, version, sha stri
 // hostInstallationApplyStatus parses `minicloud system ... --json` output and
 // maps it onto the resource state.
 func hostInstallationApplyStatus(d *schema.ResourceData, out []byte) diag.Diagnostics {
+	st, err := parseHostStatus(out)
+	if err != nil {
+		return diag.FromErr(err)
+	}
+	applyHostStatus(d, st)
+	return nil
+}
+
+// parseHostStatus decodes `minicloud system ... --json` output.
+func parseHostStatus(out []byte) (lifecycle.Status, error) {
 	var st lifecycle.Status
 	if err := json.Unmarshal(out, &st); err != nil {
-		return diag.FromErr(fmt.Errorf("parse `minicloud system` status: %w", err))
+		return lifecycle.Status{}, fmt.Errorf("parse `minicloud system` status: %w", err)
 	}
+	return st, nil
+}
+
+// applyHostStatus maps a parsed status onto the resource state (excluding
+// service_state, which only Read reflects from the live system).
+func applyHostStatus(d *schema.ResourceData, st lifecycle.Status) {
 	prefix := strings.TrimSpace(st.Prefix)
 	if prefix == "" {
 		prefix = hostInstallationAttr(d, "prefix", defaultHostPrefix)
@@ -358,6 +397,44 @@ func hostInstallationApplyStatus(d *schema.ResourceData, out []byte) diag.Diagno
 		_ = d.Set("healthy", false)
 	}
 	_ = d.Set("api_endpoint", strings.TrimRight(strings.TrimSpace(st.Config.PublicURL), "/"))
+}
+
+// mapServiceState maps the reported systemd `is-active` state onto the
+// resource's `service_state` (running|stopped). An empty or non-active state is
+// treated as stopped, so a failed unit is reconciled back to running.
+func mapServiceState(raw string) string {
+	if strings.EqualFold(strings.TrimSpace(raw), "active") {
+		return "running"
+	}
+	return "stopped"
+}
+
+// hostInstallationReconcileService brings the systemd unit into the desired
+// service_state using controlled systemctl operations (argv only, no shell
+// interpolation). With systemd=false there is no unit to control, so it is a
+// no-op; service_state = "running" is already rejected without systemd.
+func hostInstallationReconcileService(ctx context.Context, t host.Transport, systemd bool, serviceState string) error {
+	if !systemd {
+		return nil
+	}
+	switch serviceState {
+	case "running":
+		if _, err := t.Run(ctx, "systemctl", "enable", "minicloud.service"); err != nil {
+			return fmt.Errorf("systemctl enable minicloud.service: %w", err)
+		}
+		if _, err := t.Run(ctx, "systemctl", "start", "minicloud.service"); err != nil {
+			return fmt.Errorf("systemctl start minicloud.service: %w", err)
+		}
+	case "stopped":
+		if _, err := t.Run(ctx, "systemctl", "stop", "minicloud.service"); err != nil {
+			return fmt.Errorf("systemctl stop minicloud.service: %w", err)
+		}
+		if _, err := t.Run(ctx, "systemctl", "disable", "minicloud.service"); err != nil {
+			return fmt.Errorf("systemctl disable minicloud.service: %w", err)
+		}
+	default:
+		return fmt.Errorf("invalid service_state %q", serviceState)
+	}
 	return nil
 }
 

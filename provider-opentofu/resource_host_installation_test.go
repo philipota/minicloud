@@ -126,6 +126,29 @@ func (f *fakeTransport) removedContains(path string) bool {
 	return false
 }
 
+// hasRun reports whether any recorded run matches the command name and leading
+// arguments (e.g. ("systemctl", "stop", "minicloud.service")).
+func (f *fakeTransport) hasRun(name string, args ...string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, r := range f.runs {
+		if r.name != name || len(r.args) < len(args) {
+			continue
+		}
+		match := true
+		for i, a := range args {
+			if r.args[i] != a {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
+}
+
 func argValue(args []string, flag string) (string, bool) {
 	for i := 0; i < len(args)-1; i++ {
 		if args[i] == flag {
@@ -159,6 +182,26 @@ func statusJSON(prefix, current, previous, publicURL string, healthy *bool) []by
 	}
 	if healthy != nil {
 		s["healthy"] = *healthy
+	}
+	b, _ := json.Marshal(s)
+	return b
+}
+
+// statusJSONWithServiceState is statusJSON with an explicit serviceState field,
+// as emitted by `minicloud system status --json` on a systemd install.
+func statusJSONWithServiceState(prefix, current, previous, publicURL, serviceState string) []byte {
+	s := map[string]any{
+		"prefix":       prefix,
+		"current":      current,
+		"previous":     previous,
+		"serviceState": serviceState,
+		"config": map[string]any{
+			"prefix":    prefix,
+			"stateDir":  "/var/lib/minicloud",
+			"listen":    "127.0.0.1:8443",
+			"publicUrl": publicURL,
+			"version":   current,
+		},
 	}
 	b, _ := json.Marshal(s)
 	return b
@@ -363,6 +406,138 @@ func TestHostInstallationReadErrorsOnStatusFailure(t *testing.T) {
 	}
 	if d.Id() == "" {
 		t.Fatal("id must not be cleared on a transient status failure")
+	}
+}
+
+func TestHostInstallationReconcileStopsService(t *testing.T) {
+	archivePath := writeTestArchive(t, t.TempDir(), "1.0.0")
+	healthy := true
+	ft := newFakeTransport()
+	ft.install = statusJSON("/opt/minicloud", "1.0.0", "", "https://example.test", &healthy)
+
+	d := installationData(t, map[string]any{
+		"prefix":        "/opt/minicloud",
+		"version":       "1.0.0",
+		"archive":       archivePath,
+		"systemd":       true,
+		"service_state": "stopped",
+	})
+	if diags := resourceHostInstallation().CreateContext(context.Background(), d, &providerMeta{host: ft}); diags.HasError() {
+		t.Fatalf("create diags = %v", diags)
+	}
+	if !ft.hasRun("systemctl", "stop", "minicloud.service") {
+		t.Fatal("expected systemctl stop for service_state=stopped")
+	}
+	if !ft.hasRun("systemctl", "disable", "minicloud.service") {
+		t.Fatal("expected systemctl disable for service_state=stopped")
+	}
+	if ft.hasRun("systemctl", "start", "minicloud.service") || ft.hasRun("systemctl", "enable", "minicloud.service") {
+		t.Fatal("unexpected systemctl start/enable for service_state=stopped")
+	}
+}
+
+func TestHostInstallationReconcileStartsService(t *testing.T) {
+	archivePath := writeTestArchive(t, t.TempDir(), "1.0.0")
+	healthy := true
+	ft := newFakeTransport()
+	ft.install = statusJSON("/opt/minicloud", "1.0.0", "", "https://example.test", &healthy)
+
+	d := installationData(t, map[string]any{
+		"prefix":        "/opt/minicloud",
+		"version":       "1.0.0",
+		"archive":       archivePath,
+		"systemd":       true,
+		"service_state": "running",
+	})
+	if diags := resourceHostInstallation().CreateContext(context.Background(), d, &providerMeta{host: ft}); diags.HasError() {
+		t.Fatalf("create diags = %v", diags)
+	}
+	if !ft.hasRun("systemctl", "enable", "minicloud.service") {
+		t.Fatal("expected systemctl enable for service_state=running")
+	}
+	if !ft.hasRun("systemctl", "start", "minicloud.service") {
+		t.Fatal("expected systemctl start for service_state=running")
+	}
+	if ft.hasRun("systemctl", "stop", "minicloud.service") || ft.hasRun("systemctl", "disable", "minicloud.service") {
+		t.Fatal("unexpected systemctl stop/disable for service_state=running")
+	}
+}
+
+func TestHostInstallationUpdateReconcilesServiceState(t *testing.T) {
+	// A running -> stopped transition must actually stop the unit (the
+	// --no-start install flag does not stop an already-running service).
+	archivePath := writeTestArchive(t, t.TempDir(), "1.0.0")
+	healthy := true
+	ft := newFakeTransport()
+	ft.install = statusJSON("/opt/minicloud", "1.0.0", "", "https://example.test", &healthy)
+
+	d := installationData(t, map[string]any{
+		"prefix":        "/opt/minicloud",
+		"version":       "1.0.0",
+		"archive":       archivePath,
+		"systemd":       true,
+		"service_state": "stopped",
+	})
+	d.SetId("/opt/minicloud")
+	_ = d.Set("current_version", "1.0.0")
+
+	if diags := resourceHostInstallation().UpdateContext(context.Background(), d, &providerMeta{host: ft}); diags.HasError() {
+		t.Fatalf("update diags = %v", diags)
+	}
+	if !ft.hasRun("systemctl", "stop", "minicloud.service") {
+		t.Fatal("expected systemctl stop on running->stopped")
+	}
+	if !ft.hasRun("systemctl", "disable", "minicloud.service") {
+		t.Fatal("expected systemctl disable on running->stopped")
+	}
+}
+
+func TestHostInstallationReadReflectsServiceState(t *testing.T) {
+	prefix := "/opt/minicloud"
+	bin := filepath.Join(prefix, "current", "bin", "minicloud")
+
+	for _, tc := range []struct {
+		reported string
+		want     string
+	}{
+		{"active", "running"},
+		{"inactive", "stopped"},
+		{"failed", "stopped"},
+	} {
+		ft := newFakeTransport()
+		ft.existing[bin] = true
+		ft.status = statusJSONWithServiceState(prefix, "1.0.0", "", "https://example.test", tc.reported)
+		d := installationData(t, map[string]any{"prefix": prefix, "systemd": true, "service_state": "running"})
+		d.SetId(prefix)
+		if diags := resourceHostInstallation().ReadContext(context.Background(), d, &providerMeta{host: ft}); diags.HasError() {
+			t.Fatalf("read (%s) diags = %v", tc.reported, diags)
+		}
+		if got := d.Get("service_state").(string); got != tc.want {
+			t.Fatalf("reported %q: service_state = %q, want %q", tc.reported, got, tc.want)
+		}
+	}
+}
+
+func TestHostInstallationNoSystemdDoesNotControlService(t *testing.T) {
+	archivePath := writeTestArchive(t, t.TempDir(), "1.0.0")
+	healthy := true
+	ft := newFakeTransport()
+	ft.install = statusJSON("/opt/minicloud", "1.0.0", "", "https://example.test", &healthy)
+
+	d := installationData(t, map[string]any{
+		"prefix":        "/opt/minicloud",
+		"version":       "1.0.0",
+		"archive":       archivePath,
+		"systemd":       false,
+		"service_state": "stopped",
+	})
+	if diags := resourceHostInstallation().CreateContext(context.Background(), d, &providerMeta{host: ft}); diags.HasError() {
+		t.Fatalf("create diags = %v", diags)
+	}
+	for _, r := range ft.runs {
+		if r.name == "systemctl" {
+			t.Fatalf("systemd=false must not run systemctl; got %v %v", r.name, r.args)
+		}
 	}
 }
 
