@@ -65,6 +65,11 @@
 - L'exécution PostgreSQL réelle de la migration et le flux E2E avec un conteneur
   LibreDB restent conditionnés à `MINICLOUD_TEST_GOVERNANCE_DSN` / un
   environnement externe (pas de PostgreSQL disponible dans cet environnement).
+- La correction de périmètre « déployer comme les autres services » ajoute la
+  ressource managée `dbstudio/studio` (provider `internal/providers/dbstudio.go`),
+  la base `sql/postgresql` de gouvernance dans le HCL homelab, la découverte
+  automatique du DSN via `secretRefs.governanceDsn` et les tests provider. Les
+  essais réels de conteneurs restent soumis à l'environnement d'exécution.
 - Une ressource SQL **externe** supprimée hors MiniCloud ne peut plus être
   contactée pour révoquer son compte read-only : révocation manuelle requise
   (documentée).

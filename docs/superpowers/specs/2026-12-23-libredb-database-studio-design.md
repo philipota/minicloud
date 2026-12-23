@@ -1,7 +1,9 @@
 # MiniCloud Database Studio (LibreDB) — design d'intégration
 
 Date : 2026-12-23
-Statut : proposition à valider avant implémentation.
+Statut : implémentée — mise à jour : MiniCloud déploie désormais le Studio et sa
+base de gouvernance comme ressources managées `dbstudio/studio` + `sql/postgresql`
+(le déploiement externe autonome reste optionnel).
 
 ## 1. Intention
 

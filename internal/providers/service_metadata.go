@@ -148,6 +148,12 @@ var serviceMetadataByType = map[string]serviceMetadata{
 		Capabilities: []string{"static-http", "backup"},
 		Backend:      "nginx", BackendVersion: "1.29",
 	},
+	"dbstudio/studio": {
+		Service: "dbstudio", ServiceVersion: serviceVersion2026, Name: "MiniCloud Database Studio",
+		Description:  "LibreDB Studio gouvernée par MiniCloud, avec PostgreSQL de gouvernance et connexions SQL en lecture seule dérivées du RBAC.",
+		Capabilities: []string{"sql-ide", "postgresql", "mariadb", "read-only", "governance", "oidc", "audit", "backup"},
+		Backend:      "libredb-studio", BackendVersion: "2.5.0",
+	},
 }
 
 func applyServiceMetadata(rt catalog.ResourceType) catalog.ResourceType {

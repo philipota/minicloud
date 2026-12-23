@@ -87,6 +87,17 @@ func BuildProjection(ctx context.Context, st *store.Store, tenant domain.Tenant,
 	if err != nil {
 		return Projection{}, err
 	}
+	// Governance PostgreSQL resources backing a deployed Database Studio are
+	// control-plane infrastructure and must never be exposed as user databases.
+	governanceDBs := map[string]bool{}
+	for _, r := range resources {
+		if r.Provider != "dbstudio" || r.Type != "studio" {
+			continue
+		}
+		if uid, ok := r.Outputs["governanceDatabaseUid"].(string); ok && strings.TrimSpace(uid) != "" {
+			governanceDBs[strings.TrimSpace(uid)] = true
+		}
+	}
 	resourceKey := func(r domain.Resource) string {
 		return projResourceProjectName(r, projectsByUID) + "\x00" +
 			projResourceGroupName(r, groupsByUID) + "\x00" + r.Name + "\x00" + r.UID
@@ -99,6 +110,14 @@ func BuildProjection(ctx context.Context, st *store.Store, tenant domain.Tenant,
 	connsByResource := make(map[string][]ConnectionSpec)
 	skipped := make([]ProjectionSkip, 0)
 	for _, r := range resources {
+		if governanceDBs[r.UID] {
+			skipped = append(skipped, ProjectionSkip{
+				ResourceUID:    r.UID,
+				ConnectionName: r.Name,
+				Reason:         "base de gouvernance DB Studio (non exposée)",
+			})
+			continue
+		}
 		engine, ok := SupportedSQLEngine(r.Provider, r.Type)
 		if !ok {
 			if projIsSQLProvider(r.Provider) {

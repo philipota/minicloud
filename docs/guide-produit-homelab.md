@@ -41,7 +41,7 @@ Documentation associée :
 | Déploiement homelab pas-à-pas | [Exemple homelab](examples/homelab.md) |
 | Inventaire exhaustif services/catalogue/homelab | [Inventaire services et homelab](reference/services-homelab-inventory.md) |
 | Migration des surfaces neutres (CLI/OpenTofu/audit/portail) | [Migration vendor-neutral](operations/migration-vendor-neutral.md) |
-| Database Studio externe LibreDB (configuration, gouvernance, exploitation) | [MiniCloud Database Studio](operations/libredb-studio.md) |
+| Database Studio LibreDB déployé par MiniCloud (gouvernance, exploitation) | [MiniCloud Database Studio](operations/libredb-studio.md) |
 | Matrices de compatibilité et limites | [Compatibilité SDK](compatibility/cloud-sdk-matrix.md), [surfaces compat](operations/cloud-compat-surfaces.md), [matrice d'administration](reference/admin-surface-matrix.md) |
 
 ## 2. Connexion et vue d'ensemble du portail
@@ -151,8 +151,8 @@ ressource KeyVault (onglet **Secrets**).
 
 ## 5. Tous les services disponibles dans le catalogue
 
-Le catalogue public (`GET /api/v1/catalog`) expose **14 types de ressources**
-regroupés en **12 contrats de service** (`GET /api/v1/services`). Huit alias
+Le catalogue public (`GET /api/v1/catalog`) expose **15 types de ressources**
+regroupés en **13 contrats de service** (`GET /api/v1/services`). Huit alias
 legacy supplémentaires restent enregistrés pour compatibilité mais sont masqués
 du catalogue public (voir [§7](#7-services-disponibles-non-utilis%C3%A9s-par-le-homelab)).
 Le catalogue n'a pas de champ catégorie : les regroupements ci-dessous sont
@@ -160,8 +160,9 @@ Le catalogue n'a pas de champ catégorie : les regroupements ci-dessous sont
 
 | Type `provider/kind` | Nom affiché | Nature / backend | Utilisé par le homelab |
 | --- | --- | --- | --- |
-| `sql/postgresql` | MiniCloud SQL PostgreSQL | PostgreSQL 17 conteneurisé | Oui |
+| `sql/postgresql` | MiniCloud SQL PostgreSQL | PostgreSQL 17 conteneurisé | Oui (applicatif + gouvernance DB Studio) |
 | `sql/mariadb` | MiniCloud SQL MariaDB | MariaDB 11.4 conteneurisé | Non |
+| `dbstudio/studio` | MiniCloud Database Studio | LibreDB Studio 2.5.0 + PostgreSQL de gouvernance | Oui |
 | `cache/valkey` | MiniCloud Cache Valkey | Valkey 8 conteneurisé | Non |
 | `cache/memcached` | MiniCloud Memcached | Memcached 1.6 conteneurisé | Non |
 | `storage/object` | MiniCloud Object Storage | MinIO conteneurisé (S3 + Blob REST) | Non (le homelab utilise l'alias `storage/s3`) |
@@ -306,7 +307,7 @@ souscription :
 | Réseau & edge | `ingress`, `dns-pool`, `vpn` |
 | Sécurité | `vault-pool` |
 | Notifications | `notify-pool` |
-| Données | `dbstudio` (MiniCloud Database Studio, composant externe LibreDB) |
+| Données | `dbstudio` (MiniCloud Database Studio, ressource `dbstudio/studio` déployée par MiniCloud) |
 | Communication | `chat`, `meet` |
 | Stockage & fichiers | `drive` |
 
@@ -321,8 +322,9 @@ la resynchronisation renvoie `not_configured` et les opérations VPN/Meet
 spécifiques peuvent être indisponibles ou utiliser le fallback contrôlé.
 `dbstudio` est un service plateforme à part : il n'a ni registre de comptes
 partagés ni configuration `shared-services`, mais utilise
-`shared/dbstudio/use` + `databases/read` et s'appuie sur un LibreDB Studio
-externe exploité par l'opérateur.
+`shared/dbstudio/use` + `databases/read` et déploie son propre conteneur
+LibreDB Studio (`dbstudio/studio`) avec sa base PostgreSQL de gouvernance
+`sql/postgresql` via OpenTofu.
 
 Vue générale de l'écran `/platform/services` (liste des 11 services, droits
 effectifs, santé plateforme et PKI interne) :
@@ -355,14 +357,22 @@ effectifs, santé plateforme et PKI interne) :
 > et des configurations de démonstration ; le HCL du homelab ne déclare aucun
 > service partagé (voir [§7](#7-services-disponibles-non-utilis%C3%A9s-par-le-homelab)).
 
-### 6.2 MiniCloud Database Studio — LibreDB externe
+### 6.2 MiniCloud Database Studio — LibreDB déployé par MiniCloud
 
-**MiniCloud Database Studio** expose dans le portail un point d'entrée vers un
-**LibreDB Studio externe** exploité par l'opérateur (MiniCloud ne déploie ni le
-conteneur Studio ni son PostgreSQL de gouvernance). Le panneau affiche l'URL
-publique, l'état de gouvernance, le canari de scellement, le bouton « Ouvrir
-DB Studio » et la liste des bases SQL **autorisées par le RBAC** de
-l'utilisateur courant :
+**MiniCloud Database Studio** est déployé par MiniCloud comme les autres
+services managés : le HCL du homelab déclare une ressource `dbstudio/studio`
+(conteneur LibreDB Studio 2.5.0) et sa base PostgreSQL de gouvernance
+`sql/postgresql` (`dbstudio-db`, exclue de la projection des bases utilisateur),
+avec un enregistrement DNS `db.<tenant>` et une route d'ingress publique. Le
+provider crée les rôles PostgreSQL, applique le
+schéma `bridge`, génère la clé de scellement `lsb1` et le secret client OIDC
+`minicloud-dbstudio`, injecte les secrets par secrets Podman et publie la
+configuration tenant ; le contrôleur MiniCloud découvre le DSN de gouvernance
+depuis la ressource déployée et réconcilie les connexions/grants.
+
+Le panneau portail affiche l'URL publique, l'état de gouvernance, le canari de
+scellement, le bouton « Ouvrir DB Studio » et la liste des bases SQL
+**autorisées par le RBAC** de l'utilisateur courant :
 
 - permissions requises : `shared/dbstudio/use` au scope tenant et
   `databases/read` sur la ressource SQL (héritage projet/groupe/ressource) ;
@@ -376,16 +386,17 @@ l'utilisateur courant :
   passe ni d'enveloppe scellée ;
 - la suppression/désactivation d'un utilisateur ou d'une base révoque les
   grants et sessions ; le détail de configuration, la rotation de clé et le
-  déploiement externe sont dans
+  déploiement externe autonome optionnel sont dans
   [MiniCloud Database Studio](operations/libredb-studio.md) et
   [`examples/libredb-studio/`](../examples/libredb-studio/README.md).
 
-La capture réelle ci-dessous est prise avec un **utilisateur local** connecté
-via MiniCloud Identity (Bob, rôle `owner`) : la connexion PostgreSQL
-`homelab/data/homelab/app (postgres)` est dérivée de la ressource
-`sql/postgresql` `homelab` et affichée en lecture seule. Dans la démo locale,
-aucun DSN de gouvernance n'est configuré : l'état affiché est donc honnêtement
-`not_configured` et le canari « non vérifié ».
+La capture réelle ci-dessous provient d'un **déploiement MiniCloud effectif**
+(PostgreSQL de gouvernance `dbstudio-db`, base applicative `app`, conteneur
+LibreDB Studio 2.5.0) et d'un **utilisateur local** connecté via MiniCloud
+Identity (Bob, rôle `owner`) : le Studio est `ok`, le canari est OK et la
+connexion PostgreSQL `homelab/data/app/app (postgres)` est dérivée du RBAC puis
+affichée en lecture seule. La base de gouvernance `dbstudio-db` n'apparaît pas
+dans les connexions utilisateur.
 
 ![Services MiniCloud — MiniCloud Database Studio](screenshots/minicloud-platform-dbstudio.png)
 
@@ -456,10 +467,11 @@ public :
 - **Services partagés `chat`, `meet`, `drive`, `vpn`** : la plateforme les
   expose toujours dans `/platform/services`, mais le HCL du homelab ne déclare
   ni `minicloud_shared_service`, ni réunion, ni pair VPN partagé.
-- **MiniCloud Database Studio (`dbstudio`)** : le HCL ne déclare pas de
-  configuration Studio ; le composant LibreDB et son PostgreSQL de gouvernance
-  sont externes. Le panneau portail reste visible, mais aucune publication de
-  gouvernance n'est effectuée sans DSN serveur et clé de scellement configurés.
+- **MiniCloud Database Studio (`dbstudio`)** : le HCL homelab déclare désormais
+  `dbstudio-db` (`sql/postgresql`) et `dbstudio` (`dbstudio/studio`) ainsi que
+  le DNS `db.<tenant>` ; la base de gouvernance est donc une ressource
+  supplémentaire par rapport aux 11 blocs initiaux (13 blocs `minicloud_resource`
+  au total avec les deux nouvelles ressources).
 - **Vault sets** (`minicloud_vault_set`, `/vault`) : non déclarés par le HCL ;
   seuls les secrets KeyVault de la ressource `security/keyvault` le sont.
 - **Transit keys** (`minicloud_transit_key`, `/api/v1/tenants/{tenant}/transit/*`) :
@@ -478,17 +490,21 @@ L'exemple homelab est séparé en deux couches OpenTofu :
    setup du tenant et du service principal (`minicloud_host_setup`), et
    optionnellement sauvegardes hôte (`enable_host_backups = false` par défaut).
 2. **`platform/`** : souscription, projet `homelab`, groupes `data`/`apps`,
-   identité, KeyVault et 7 secrets, 11 ressources catalogue, 6 records DNS,
-   sauvegarde SQL ressource et réglages `autonomy`/`backup`/`quotas`.
+   identité, KeyVault et 7 secrets, 13 blocs `minicloud_resource` (11 types
+   publics + l'alias masqué `storage/s3`, dont la base de gouvernance et le
+   Studio LibreDB), 7 records DNS (`db.<tenant>` inclus), sauvegarde SQL
+   ressource et réglages `autonomy`/`backup`/`quotas`.
 
-### 8.1 Inventaire des 11 ressources du projet `homelab`
+### 8.1 Inventaire des 13 blocs `minicloud_resource` du projet `homelab`
 
 | Ressource (nom) | Type déclaré | Groupe | Rôle |
 | --- | --- | --- | --- |
 | `secrets` | `security/keyvault` | `data` | KeyVault `standard`, 7 secrets référencés |
-| `homelab` | `sql/postgresql` | `data` | PostgreSQL, base `app`, utilisateur `app` |
+| `homelab` | `sql/postgresql` | `data` | PostgreSQL applicatif, base `app`, utilisateur `app` |
+| `dbstudio-db` (`dbstudio_governance`) | `sql/postgresql` | `data` | PostgreSQL de gouvernance et stockage LibreDB Studio, exclu de la projection |
+| `dbstudio` | `dbstudio/studio` | `apps` | LibreDB Studio 2.5.0, OIDC, clé `lsb1`, schéma `bridge` |
 | `objects` | `storage/s3` *(alias legacy)* | `data` | MinIO, buckets `assets` (versioning) et `backups` |
-| `internal` | `network/dns-zone` | `data` | Zone `home.lab` + 6 records `A` |
+| `internal` | `network/dns-zone` | `data` | Zone `home.lab` + 7 records `A` (`db.homelab` inclus) |
 | `forgejo` | `dev/git` | `apps` | Forgejo admin + OIDC |
 | `files` | `storage/drive` | `apps` | Drive dédié, admin + OIDC |
 | `notify` | `notify/notify` | `apps` | Canal `ops` webhook |
@@ -502,13 +518,14 @@ rôle personnalisé `homelab-reader`, attributions `admins → owner` et
 `users → homelab-reader`, applications OIDC `forgejo` et `drive`, rôle
 applicatif `admin` de `forgejo` mappé depuis le groupe `admins`.
 
-DNS déclaré : `git`, `files`, `vpn`, `cloud`, `portal`, `@` (TTL 300, valeur
-`var.public_ip`) — **pas** d'enregistrement `www`.
+DNS déclaré : `git`, `files`, `vpn`, `db.homelab`, `cloud`, `portal`, `@`
+(TTL 300, valeur `var.public_ip`) — **pas** d'enregistrement `www`.
 
 Voir les captures du projet :
 
 - [`screenshots/minicloud-resources.png`](screenshots/minicloud-resources.png) :
-  les 11 ressources dans l'explorateur ;
+  l'explorateur de ressources (capture de démonstration antérieure à l'ajout
+  des deux ressources DB Studio ; le HCL en déclare 13) ;
 - [`screenshots/minicloud-project-homelab.png`](screenshots/minicloud-project-homelab.png) :
   groupes `data` et `apps` ;
 - [`screenshots/minicloud-architecture.png`](screenshots/minicloud-architecture.png)
@@ -569,7 +586,7 @@ et `npm run build` du portail, `tofu fmt`/`validate` des exemples homelab,
 | `minicloud-overview.png`, `minicloud-mobile.png` | Accueil desktop et mobile |
 | `minicloud-resources.png` | Explorateur des ressources |
 | `minicloud-resource-create.png` | Création de ressource |
-| `minicloud-catalog-*.png` | 14 types publics du catalogue sur `/resources/new` |
+| `minicloud-catalog-*.png` | 14 captures historiques du catalogue sur `/resources/new` (le type `dbstudio/studio` complète les 15 types publics) |
 | `minicloud-resource.png` | Fiche ressource (Container App) |
 | `minicloud-resource-sql.png` | Fiche SQL PostgreSQL |
 | `minicloud-resource-keyvault.png` | Fiche KeyVault |

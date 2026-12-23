@@ -40,6 +40,7 @@ output "public_hostnames" {
     git   = "git.${var.domain}"
     files = "files.${var.domain}"
     vpn   = "vpn.${var.domain}"
+    db    = "db.${var.tenant}.${var.domain}"
     web   = var.domain
   }
   description = "Public hostnames for the homelab platform layer"

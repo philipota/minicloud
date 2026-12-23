@@ -77,6 +77,8 @@ func TestHomelabExampleDeclarativeHCL(t *testing.T) {
 		`type           = "vpn"`,
 		`type           = "static"`,
 		`type           = "container-app"`,
+		`type           = "studio"`,
+		`governanceDatabase = minicloud_resource.dbstudio_governance.name`,
 		`databases =`,
 		`users =`,
 		`buckets =`,

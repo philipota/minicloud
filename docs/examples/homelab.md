@@ -166,15 +166,17 @@ applicative n'est nécessaire.
 
 ### 5.1 Services utilisés et non utilisés par le homelab
 
-Le catalogue MiniCloud public expose **14 types de ressources** (12 contrats de
-service) ; le homelab en déclare **11 blocs `minicloud_resource`** dans
+Le catalogue MiniCloud public expose **15 types de ressources** (13 contrats de
+service) ; le homelab en déclare **13 blocs `minicloud_resource`** dans
 `examples/homelab/platform/main.tf`, dont un via l'alias legacy masqué
-`storage/s3`. Inventaire exhaustif et justifications :
+`storage/s3`, et deux pour MiniCloud Database Studio (`dbstudio-db` en
+`sql/postgresql` + `dbstudio` en `dbstudio/studio`). Inventaire exhaustif et
+justifications :
 [`docs/reference/services-homelab-inventory.md`](../reference/services-homelab-inventory.md).
 
 | Catégorie | Identifiants |
 | --- | --- |
-| Utilisés par le homelab (11) | `security/keyvault`, `sql/postgresql`, `storage/s3` *(alias legacy masqué, contrat `s3@2025.1`)*, `network/dns-zone`, `dev/git`, `storage/drive`, `notify/notify`, `messaging/broker`, `network/vpn`, `web/static`, `compute/container-app` |
+| Utilisés par le homelab (12) | `security/keyvault`, `sql/postgresql`, `dbstudio/studio`, `storage/s3` *(alias legacy masqué, contrat `s3@2025.1`)*, `network/dns-zone`, `dev/git`, `storage/drive`, `notify/notify`, `messaging/broker`, `network/vpn`, `web/static`, `compute/container-app` |
 | Types publics disponibles **non utilisés** (4) | `sql/mariadb`, `cache/valkey`, `cache/memcached`, `storage/object` |
 | Alias masqués disponibles non utilisés (7) | `sql/mysql`, `db/postgresql`, `db/redis`, `messaging/artemis`, `messaging/eventbroker`, `messaging/mqtt`, `notify/gotify` |
 | Services partagés plateforme (hors souscription) | `chat` (`shared/chat/use`), `meet` (`shared/meet/create`), `drive` (`shared/drive/use`), `vpn` (`shared/vpn/connect`) — **aucun n'est déclaré par le HCL** |
@@ -189,8 +191,11 @@ Précisions importantes :
   de `/platform/services` ;
 - `/vault` gère les **vault sets** natifs ; les 7 secrets `minicloud_vault_secret`
   du KeyVault `secrets` sont portés par la ressource `security/keyvault` ;
-- la zone DNS déclare exactement `git`, `files`, `vpn`, `cloud`, `portal`, `@`
-  (pas d'enregistrement `www`).
+- MiniCloud Database Studio est déployé comme service managé (`dbstudio/studio`
+  + `dbstudio-db` de gouvernance) ; le provider crée rôles/schéma `bridge`,
+  clé `lsb1` et client OIDC sans configuration manuelle ;
+- la zone DNS déclare exactement `git`, `files`, `vpn`, `db.homelab`, `cloud`,
+  `portal`, `@` (pas d'enregistrement `www`).
 
 ### 5.2 Captures réelles du homelab
 
@@ -204,7 +209,7 @@ managée. Les valeurs sensibles sont des valeurs factices. Guide visuel complet 
 | Écran | Capture |
 | --- | --- |
 | Vue d'ensemble | [`screenshots/minicloud-overview.png`](../screenshots/minicloud-overview.png) |
-| Explorateur des 11 ressources | [`screenshots/minicloud-resources.png`](../screenshots/minicloud-resources.png) |
+| Explorateur des ressources (capture de démonstration antérieure aux deux ressources DB Studio ; 13 blocs déclarés par le HCL) | [`screenshots/minicloud-resources.png`](../screenshots/minicloud-resources.png) |
 | Projet `homelab` | [`screenshots/minicloud-project-homelab.png`](../screenshots/minicloud-project-homelab.png) |
 | Architecture plan logique | [`screenshots/minicloud-architecture.png`](../screenshots/minicloud-architecture.png) |
 | Architecture vue cloud | [`screenshots/minicloud-architecture-cloud.png`](../screenshots/minicloud-architecture-cloud.png) |

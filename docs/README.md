@@ -15,13 +15,13 @@ MiniCloud est un control plane homelab générique écrit en **Go**, livré avec
 
 | Guide | Contenu |
 | --- | --- |
-| [Guide complet en images](guide-produit-homelab.md) | Visite visuelle du produit et du homelab : catalogue complet des 14 services publics, services communs/partagés, MiniCloud Database Studio, ressources du homelab, services non utilisés et captures réelles référencées |
+| [Guide complet en images](guide-produit-homelab.md) | Visite visuelle du produit et du homelab : catalogue complet des 15 types publics, services communs/partagés, MiniCloud Database Studio déployé, ressources du homelab, services non utilisés et captures réelles référencées |
 | [Administration](administration.md) | Installation, releases, update/rollback, systemd, DNS/ingress/ACME, identité/RBAC, secrets, sauvegardes, diagnostic |
 | [Utilisation](usage.md) | Connexion CLI, portail, API, provider OpenTofu, secrets et exemples de commandes |
 | [Exemple homelab](examples/homelab.md) | Déploiement pas-à-pas en deux couches (`bootstrap/` hôte puis `platform/` tenant), credentials discovery, exploitation, sauvegardes, limites et suppression |
 | [Inventaire services et homelab](reference/services-homelab-inventory.md) | Inventaire factuel : catalogue, alias legacy, services plateforme/partagés, ressources HCL utilisées et non utilisées, routes portail |
 | [Migration vendor-neutral](operations/migration-vendor-neutral.md) | Correspondances ancien → nouveau pour CLI, OpenTofu, portail, chemins API, audit, clé DNS persistée et contrat MSI/MSAL |
-| [MiniCloud Database Studio](operations/libredb-studio.md) | Intégration LibreDB Studio externe en mode gouvernance : RBAC, connexions SQL en lecture seule, scellement lsb1, révocation, audit et exploitation |
+| [MiniCloud Database Studio](operations/libredb-studio.md) | Service LibreDB Studio déployé par MiniCloud (`dbstudio/studio` + PostgreSQL de gouvernance) : RBAC, connexions SQL en lecture seule, scellement lsb1, révocation, audit et exploitation |
 
 ## Carte du dépôt
 

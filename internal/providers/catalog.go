@@ -484,6 +484,9 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			res.RegisterProvider("sql", "mysql", registered)
 		}
 	}
+	if err := registerDBStudioProvider(cat, res, rt, sec, st, stateDir); err != nil {
+		return err
+	}
 	dnsZone := &dnsZoneProvider{}
 	if err := registerType(catalog.ResourceType{Provider: "network", Kind: "dns-zone", Name: "MiniCloud DNS Zone", Versions: []string{"v1"}, SpecSchema: serviceSpecSchema("network", "dns-zone", map[string]any{"domain": map[string]any{"type": "string"}}), Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 0, MemoryMB: 0, StorageGB: 0}}, Actions: []string{"put-record", "delete-record"}}); err != nil {
 		return err

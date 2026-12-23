@@ -476,6 +476,39 @@ func TestBuildProjectionEnginesMultiDatabaseAndMetadata(t *testing.T) {
 	}
 }
 
+func TestBuildProjectionSkipsDeployedDBStudioGovernanceDatabase(t *testing.T) {
+	ctx := context.Background()
+	st := projTestStore(t)
+	tenant := projTestTenant(t, st, "acme")
+	prod := projTestProject(t, st, tenant, "prod")
+	group := projTestGroup(t, st, prod, "data")
+	gov := projTestCreateResource(t, st, tenant, prod, group, "dbstudio-db", "sql", "postgresql",
+		`{"storageGb":10}`, map[string]any{"host": "127.0.0.1", "port": 16000, "internalHost": "dbstudio-db.prod.acme.home.lab", "internalPort": 16000, "database": "dbstudio-db"},
+		map[string]string{"role": "dbstudio-governance"}, nil)
+	projTestCreateResource(t, st, tenant, prod, group, "dbstudio", "dbstudio", "studio",
+		`{"governanceDatabase":"dbstudio-db"}`, map[string]any{"governanceDatabase": "dbstudio-db", "governanceDatabaseUid": gov.UID},
+		map[string]string{"role": "dbstudio"}, nil)
+	app := projTestCreateResource(t, st, tenant, prod, group, "app", "sql", "postgresql",
+		`{"databases":[{"name":"orders"}]}`, map[string]any{"internalHost": "app.prod.acme.home.lab", "internalPort": 5432},
+		nil, nil)
+	projection, err := BuildProjection(ctx, st, tenant, ProjectionOptions{DefaultEnvironment: "other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(projection.Connections) != 1 || projection.Connections[0].ResourceUID != app.UID {
+		t.Fatalf("connections=%+v", projection.Connections)
+	}
+	for _, skip := range projection.Skipped {
+		if skip.ResourceUID == gov.UID {
+			if !strings.Contains(skip.Reason, "gouvernance") {
+				t.Fatalf("skip reason=%q", skip.Reason)
+			}
+			return
+		}
+	}
+	t.Fatalf("governance database not skipped: %+v", projection.Skipped)
+}
+
 func TestBuildProjectionSkipsAndDiagnostics(t *testing.T) {
 	ctx := context.Background()
 	st := projTestStore(t)
