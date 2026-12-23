@@ -150,7 +150,7 @@ func TestEffectiveSubjectEngineAndConnectionID(t *testing.T) {
 		{"db", "postgresql", "postgres", true},
 		{"sql", "mariadb", "mysql", true},
 		{"sql", "mysql", "mysql", true},
-		{"sql", "tidb", "mysql", true},
+		{"sql", "tidb", "", false},
 		{" SQL ", " PostgreSQL ", "postgres", true},
 		{"db", "mysql", "", false},
 		{"sql", "redis", "", false},
@@ -365,10 +365,6 @@ func TestBuildProjectionEnginesMultiDatabaseAndMetadata(t *testing.T) {
 			"sqlManagedDatabases": []any{"shop_db"},
 		},
 		map[string]string{"environment": "qa"}, nil)
-	tidb := projTestCreateResource(t, st, tenant, prod, group, "tidb", "sql", "tidb",
-		`{"storageGb":10,"databases":[{"name":"tidb_app"}]}`,
-		map[string]any{"internalHost": "tidb.prod.acme.home.lab", "internalPort": 4000},
-		map[string]string{"environment": "local"}, nil)
 	legacy := projTestCreateResource(t, st, tenant, prod, group, "legacy", "db", "postgresql",
 		`{"databases":[{"name":"legacy_db"}]}`,
 		map[string]any{"internalHost": "legacy.prod.acme.home.lab", "internalPort": 5432},
@@ -394,8 +390,8 @@ func TestBuildProjectionEnginesMultiDatabaseAndMetadata(t *testing.T) {
 	if len(projection.Skipped) != 0 {
 		t.Fatalf("unexpected skips: %+v", projection.Skipped)
 	}
-	if len(projection.Connections) != 6 {
-		t.Fatalf("connections=%d want 6: %+v", len(projection.Connections), projection.Connections)
+	if len(projection.Connections) != 5 {
+		t.Fatalf("connections=%d want 5: %+v", len(projection.Connections), projection.Connections)
 	}
 	byKey := map[string]ConnectionSpec{}
 	idRE := regexp.MustCompile(`^mc-[0-9a-f]{16}$`)
@@ -447,10 +443,6 @@ func TestBuildProjectionEnginesMultiDatabaseAndMetadata(t *testing.T) {
 	if shopConn.ResourceUID != shop.UID || shopConn.Definition["port"] != 3306 {
 		t.Fatalf("shop connection=%+v", shopConn)
 	}
-	tidbConn := byKey["tidb/tidb_app"]
-	if tidbConn.Engine != "mysql" || tidbConn.Environment != "local" || tidbConn.ResourceUID != tidb.UID {
-		t.Fatalf("tidb connection=%+v", tidbConn)
-	}
 	legacyConn := byKey["legacy/legacy_db"]
 	if legacyConn.Engine != "postgres" || legacyConn.Environment != "staging" || legacyConn.ResourceUID != legacy.UID {
 		t.Fatalf("legacy connection=%+v", legacyConn)
@@ -479,7 +471,7 @@ func TestBuildProjectionEnginesMultiDatabaseAndMetadata(t *testing.T) {
 		envByResource[conn.ResourceName] = conn.Environment
 	}
 	if envByResource["pgorders"] != "production" || envByResource["shop"] != "other" ||
-		envByResource["tidb"] != "local" || envByResource["legacy"] != "other" || envByResource["fallback"] != "other" {
+		envByResource["legacy"] != "other" || envByResource["fallback"] != "other" {
 		t.Fatalf("environments=%v", envByResource)
 	}
 }

@@ -60,7 +60,7 @@ func normalizeReadOnlySQLEngine(kind string) (string, bool) {
 		return "postgresql", true
 	case "mariadb":
 		return "mariadb", true
-	case "mysql", "tidb":
+	case "mysql":
 		return "mysql", true
 	default:
 		return "", false

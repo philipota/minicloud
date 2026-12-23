@@ -65,9 +65,9 @@ func platformServices() []platformServiceInfo {
 		},
 		{
 			ID: "dbstudio", Name: "MiniCloud Database Studio", Category: "Données",
-			Description: "IDE SQL web LibreDB en mode gouvernance : bases PostgreSQL, MariaDB/TiDB en lecture seule selon les droits RBAC de l'utilisateur.",
+			Description: "IDE SQL web LibreDB en mode gouvernance : bases PostgreSQL et MariaDB en lecture seule selon les droits RBAC de l'utilisateur.",
 			Scope:       "platform", Shared: true, AlwaysOn: false,
-			Capabilities: []string{"sql-ide", "postgresql", "mariadb", "tidb", "read-only", "governance", "oidc", "audit"},
+			Capabilities: []string{"sql-ide", "postgresql", "mariadb", "read-only", "governance", "oidc", "audit"},
 			Endpoints:    []string{"https://db.{tenant}.{internalDomain}"},
 		},
 		{

@@ -15,8 +15,10 @@ Décisions déjà prises avec l'utilisateur :
 - le composant **LibreDB Studio est fourni et exploité comme composant
   plateforme externe** ; MiniCloud ne déploie pas le conteneur Studio ni son
   PostgreSQL de gouvernance ;
-- **TiDB est supporté via le driver MySQL/MariaDB** (`engine: "mysql"` côté
-  LibreDB), comme MariaDB.
+- **TiDB n'est pas une base client** : il est uniquement utilisable comme base
+  de travail externe du control plane MiniCloud (`--database tidb-external`). DB
+  Studio ne projette pas TiDB et aucun type de ressource client `sql/tidb`
+  n'existe.
 
 ## 2. Objectifs
 
@@ -31,9 +33,11 @@ Décisions déjà prises avec l'utilisateur :
   et une révocation rapide des accès et des sessions.
 - Auditer les requêtes exécutées dans MiniCloud avec une capture expurgée et
   sans fuite de valeurs, résultats ou secrets.
-- Supporter PostgreSQL, MariaDB/MySQL et TiDB (protocole MySQL).
-- Fonctionner avec les modes de base MiniCloud SQLite, MariaDB, PostgreSQL et
-  TiDB : la gouvernance LibreDB utilise un PostgreSQL 15+ externe dédié.
+- Supporter PostgreSQL et MariaDB/MySQL (protocole MySQL/MariaDB) pour les
+  ressources client.
+- Fonctionner avec les modes de base MiniCloud SQLite, MariaDB et PostgreSQL
+  (TiDB reste réservé à la base de travail externe du control plane) : la
+  gouvernance LibreDB utilise un PostgreSQL 15+ externe dédié.
 
 ## 3. Non-objectifs
 
@@ -65,11 +69,9 @@ Décisions déjà prises avec l'utilisateur :
   seeds, les samples, le launch sign-in, le mot de passe local, l'agent et MCP.
 - Une instance Studio ne sert qu'un issuer OIDC : un Studio et un schéma de
   gouvernance par tenant.
-- TiDB : supporté par LibreDB via le driver `mysql` avec des limites connues
-  (statistiques initiales à zéro, panneau slow-query vide, maintenance limitée
-  à Analyze). MiniCloud n'a pas encore de type catalogue `sql/tidb` ; le pont
-  de projection le reconnaît s'il est ajouté, sans exposer le TiDB du control
-  plane par défaut.
+- TiDB n'est pas une base client de DB Studio : il reste réservé à la base de
+  travail externe du control plane MiniCloud (`--database tidb-external`) et
+  n'est ni exposé comme ressource client ni projeté dans la gouvernance Studio.
 - LibreDB est une application Node/Next.js ; MiniCloud garde son propre runtime
   sans Node, et pointe vers l'URL externe de Studio.
 
@@ -160,8 +162,8 @@ Studio est stocké chiffré par MiniCloud.
   local ; en k3s, il utilise les noms de Service internes.
 - Les connexions DB utilisent l'adresse interne et TLS vérifié avec la CA
   interne (`ssl.mode=verify-full` ou `verify-ca` + `ssl.caCert`).
-- Aucun port PostgreSQL/MariaDB/TiDB n'est publié à l'extérieur du runtime
-  MiniCloud.
+- Aucun port PostgreSQL/MariaDB (ni TiDB du control plane) n'est publié à
+  l'extérieur du runtime MiniCloud.
 
 ## 7. Autorisation et modèle de grants
 
@@ -201,7 +203,6 @@ Les sujets publiés dans `grants_v1` sont `principal.Subject` (fallback
 | --- | --- | --- |
 | `sql/postgresql`, `db/postgresql` | `postgres` | une connexion par base déclarée |
 | `sql/mariadb`, `sql/mysql` | `mysql` | une connexion par base déclarée |
-| `sql/tidb` (si ajouté au catalogue) | `mysql` | une connexion par base déclarée |
 
 Chaque connexion a un ID stable déterministe `mc-<hash>` (≤ 64 caractères,
 `[a-z0-9-]`), un nom lisible `projet/groupe/ressource/base (moteur)`, un groupe
@@ -215,8 +216,8 @@ et base), nommé `mc_ro_<hash>` :
 - PostgreSQL : `LOGIN`, `ALTER ROLE ... SET default_transaction_read_only = on`,
   `GRANT CONNECT` sur la base, `USAGE` sur les schémas applicatifs, `SELECT`
   sur les tables et privilèges par défaut ; aucun droit d'écriture/DDL.
-- MariaDB/TiDB : `GRANT SELECT, SHOW VIEW ON <base>.*` uniquement, aucun
-  privilège global.
+- MariaDB : `GRANT SELECT, SHOW VIEW ON <base>.*` uniquement, aucun privilège
+  global.
 - Mot de passe aléatoire, non stocké en clair par MiniCloud après scellement,
   jamais affiché/loggué/audité.
 - Cycle de vie : création au premier accès lecture, rotation avec nouvelle
@@ -317,10 +318,11 @@ seule ; MiniCloud ne stocke que la clé publique et les enveloppes scellées.
 - Rotation de clé : ajouter nouvelle clé au keyring, vérifier le canari, publier
   les nouvelles enveloppes (le controle plane peut générer un nouveau mot de
   passe DB et le sceller), retirer l'ancienne clé.
-- Un Studio par tenant ; TiDB via driver MySQL avec ses limites ; les requêtes
-  `SELECT` peuvent rester coûteuses (timeout, pool par utilisateur, supervision
-  DB) et les fonctions `SECURITY DEFINER` doivent être prises en compte dans le
-  hardening DB.
+- Un Studio par tenant ; seuls PostgreSQL et MariaDB sont exposés comme bases
+  client (TiDB reste réservé au control plane) ; les requêtes `SELECT` peuvent
+  rester coûteuses (timeout, pool par utilisateur, supervision DB) et les
+  fonctions `SECURITY DEFINER` doivent être prises en compte dans le hardening
+  DB.
 - PostgreSQL 15+ externe obligatoire ; versions LibreDB épinglées et
   compatibilité contrat vérifiée à chaque mise à jour.
 

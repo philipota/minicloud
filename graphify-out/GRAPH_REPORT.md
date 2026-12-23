@@ -1,17 +1,17 @@
 # Graph Report - arp-homelab  (2026-12-23)
 
 ## Corpus Check
-- 874 files · ~1,248,791 words
+- 874 files · ~1,248,804 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 10 file(s) not represented in the graph (top: (none) 5, .example 4, .toml 1)
 
 ## Summary
-- 21742 nodes · 76413 edges · 577 communities (340 shown, 237 thin omitted)
-- Extraction: 79% EXTRACTED · 21% INFERRED · 0% AMBIGUOUS · INFERRED: 15885 edges (avg confidence: 0.84)
+- 21742 nodes · 76412 edges · 575 communities (339 shown, 236 thin omitted)
+- Extraction: 79% EXTRACTED · 21% INFERRED · 0% AMBIGUOUS · INFERRED: 15884 edges (avg confidence: 0.84)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `67891bec`
+- Built from commit: `7a18a72e`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -175,7 +175,7 @@
 - PrincipalMFACreate
 - OperationMutation
 - AggregateFunc
-- .handleIdentityAuthorize
+- .vaultRequest
 - OAuthClientClient
 - AuditEventUpdate
 - ProviderConfig
@@ -221,7 +221,6 @@
 - OAuthConsentUpdate
 - SharedServiceAccountQuery
 - SharedMeetingQuery
-- .syncResourceSidecarBundle
 - VaultSetVersionQuery
 - .init
 - validateName
@@ -436,11 +435,10 @@
 - OVHAPI
 - Proxy
 - leaderlease/leaderlease.go
-- net/http.Handler
+- Server
 - data_sources_platform.go
 - TransitKeyVersionUpdate
 - MeetAdapter
-- MessagingAdministrator
 - Engine
 - TokenUpdateOne
 - SubscriptionDelete
@@ -564,7 +562,7 @@
 7. `Resource` - 189 edges
 8. `Client` - 174 edges
 9. `VaultSetVersion` - 173 edges
-10. `writeJSON()` - 173 edges
+10. `AuditEvent` - 172 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `hostSetupReadInstall()` --references--> `InstallConfig`  [EXTRACTED]
@@ -581,11 +579,11 @@
 ## Import Cycles
 - None detected.
 
-## Communities (577 total, 237 thin omitted)
+## Communities (575 total, 236 thin omitted)
 
 ### Community 0 - ".routes"
-Cohesion: 0.07
-Nodes (29): ResourceGroup, Tenant, ParseClientCertificate(), ScopeLabel(), HashSecret(), NewServicePrincipalSecret(), ValidGroupName(), ValidName() (+21 more)
+Cohesion: 0.06
+Nodes (23): ResourceGroup, ParseClientCertificate(), NewRandomToken(), HashSecret(), NewServicePrincipalSecret(), ValidGroupName(), ValidName(), ValidRole() (+15 more)
 
 ### Community 1 - "project/where.go"
 Cohesion: 0.04
@@ -688,8 +686,8 @@ Cohesion: 0.11
 Nodes (26): TransitKey, TransitKeyDetail, TransitKeyVersion, TenantUIDEQ(), KeyUIDEQ(), TenantUIDEQ(), transitKeyFromEnt(), transitVersionFromEnt() (+18 more)
 
 ### Community 26 - "WriteErrorForRequest"
-Cohesion: 0.04
-Nodes (64): DNSBackend, DNSRoute, DNSRouteKind, BearerToken(), bearerToken(), HashOpaqueToken(), ParseDNSPath(), APIVersion() (+56 more)
+Cohesion: 0.06
+Nodes (58): DNSBackend, DNSRoute, DNSRouteKind, BearerToken(), bearerToken(), ParseDNSPath(), APIVersion(), ensureErrorHeaders() (+50 more)
 
 ### Community 27 - "entgo.io/ent/dialect/sql.SelectValues"
 Cohesion: 0.01
@@ -800,8 +798,8 @@ Cohesion: 0.18
 Nodes (7): actions, app, canWrite, { ctrl }, query, rows, types
 
 ### Community 58 - "Principal"
-Cohesion: 0.06
-Nodes (33): Principal, ScopeType, audienceMatches(), VerifyClientAssertion(), claimInt64(), VerifySecret(), ValidateScope(), Authorize() (+25 more)
+Cohesion: 0.12
+Nodes (22): Principal, ScopeType, ValidateScope(), Authorize(), AuthorizeWithRoles(), hasPermission(), InheritedScopes(), PermissionForAction() (+14 more)
 
 ### Community 59 - "OAuthClientQuery"
 Cohesion: 0.09
@@ -1095,9 +1093,9 @@ Nodes (47): And(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE(), Cr
 Cohesion: 0.09
 Nodes (4): LeaderLeaseGroupBy, LeaderLeaseQuery, LeaderLeaseSelect, ValidColumn()
 
-### Community 159 - ".handleIdentityAuthorize"
-Cohesion: 0.05
-Nodes (26): authorizationCode, IdentityProvider, SessionStore, WebSession, TenantConfig, HasAllScopes(), IsKnownScope(), NewRandomToken() (+18 more)
+### Community 159 - ".vaultRequest"
+Cohesion: 0.36
+Nodes (3): expectedVaultVersion(), setVaultETag(), writeVaultError()
 
 ### Community 160 - "OAuthClientClient"
 Cohesion: 0.11
@@ -1136,8 +1134,8 @@ Cohesion: 0.09
 Nodes (4): GroupMemberGroupBy, GroupMemberQuery, GroupMemberSelect, ValidColumn()
 
 ### Community 184 - ".handleSharedMeetCreate"
-Cohesion: 0.14
-Nodes (13): SharedMeeting, expandMeetBaseURL(), meetAccessErrorStatus(), meetJoinBaseURL(), meetJoinURL(), sharedInternalDomain(), sharedMeetingMetadataRef(), sharedMeetingPasswordRef() (+5 more)
+Cohesion: 0.11
+Nodes (14): SharedMeeting, expandMeetBaseURL(), meetAccessErrorStatus(), meetJoinBaseURL(), meetJoinURL(), sharedInternalDomain(), sharedMeetingMetadataRef(), sharedMeetingPasswordRef() (+6 more)
 
 ### Community 185 - "setContextOp"
 Cohesion: 0.03
@@ -1252,8 +1250,8 @@ Cohesion: 0.05
 Nodes (30): redactSQLCredentialError(), TestSQLProviderCredentialDatabaseAdminRedactsPasswordsFromErrors(), applyPostgresReadOnlyGrants(), isPostgresReadOnlyEngine(), validateReadOnlyUserArgs(), validateReadOnlyUsername(), mustJSONStrings(), newMySQLAdmin() (+22 more)
 
 ### Community 231 - ".handleSharedServicesConfigPutAll"
-Cohesion: 0.14
-Nodes (12): itoa(), platformServices(), cloneSharedConfigValue(), cloneSharedServiceConfig(), decodeSharedAdminJSON(), defaultSharedServiceConfigs(), knownSharedServiceID(), platformServiceByID() (+4 more)
+Cohesion: 0.10
+Nodes (20): TenantConfig, configSection(), DefaultStudioURL(), LoadTenantConfig(), NormalizeTenantConfig(), SaveTenantConfig(), TestTenantConfigValidationAndRoundTrip(), ValidateTenantConfig() (+12 more)
 
 ### Community 233 - "OperationClient"
 Cohesion: 0.11
@@ -1715,9 +1713,9 @@ Nodes (8): main(), LoadConfigFile(), New(), RunFromEnv(), certLoader, Config, Li
 Cohesion: 0.43
 Nodes (6): ByExpiresAt(), ByHolder(), ByID(), ByName(), ByUpdatedAt(), OrderOption
 
-### Community 436 - "net/http.Handler"
-Cohesion: 0.05
-Nodes (14): NewExporter(), TestMetricsExporterEscapingDuplicatesNilAndPanic(), TestMetricsExporterPrometheusTextAndNoSecrets(), validatePrometheusText(), healthHistoryQuery(), newObservabilityServerState(), resourceAPIPath(), addOpenAPIMethod() (+6 more)
+### Community 436 - "Server"
+Cohesion: 0.02
+Nodes (58): authorizationCode, IdentityProvider, SessionStore, WebSession, MessagingAdministrator, MessagingBroker, Tenant, audienceMatches() (+50 more)
 
 ### Community 437 - "data_sources_platform.go"
 Cohesion: 0.24
@@ -1726,10 +1724,6 @@ Nodes (10): caInfoDataSourceSchema(), caInfoValue(), dataSourcePKIStatus(), data
 ### Community 439 - "MeetAdapter"
 Cohesion: 0.15
 Nodes (18): TestMeetAdapterAccountLifecycle(), NewMeetAdapter(), randomHex(), SignJitsiJWT(), decodeJWT(), TestJitsiJWTHS256ClaimsAndVerification(), testMeetAdapter(), TestMeetAdapterCreateMeetingPolicyAndRevocation() (+10 more)
-
-### Community 440 - "MessagingAdministrator"
-Cohesion: 0.26
-Nodes (5): MessagingAdministrator, MessagingBroker, messagingBrokerArtemisUnavailable(), MessagingArtemisConfig, messagingBrokerServerState
 
 ### Community 441 - "Engine"
 Cohesion: 0.21
@@ -1946,22 +1940,22 @@ Nodes (4): libredb-governance-db, condition, depends_on, depends_on
 ## Knowledge Gaps
 - **3 isolated node(s):** `github.com/philipota/minicloud`, `github.com/philipota/minicloud/provider-opentofu`, `$app/tsconfig`
   These have ≤1 connection - possible missing edges. (Counts symbols only; 1669 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **237 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **236 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `config` connect `mutation.go` to `ControlKeyQuery`, `entgo.io/ent/dialect/sql.SelectValues`, `entgo.io/ent.Value`, `ResourceUpdate`, `WebSessionMutation`, `AuditEventQuery`, `ResourceBackupCreate`, `ResourceBackupMutation`, `logical_backup.go`, `context.Context`, `DirectoryBlockQuery`, `OAuthAppRoleMappingQuery`, `OAuthClientQuery`, `IsNotFound`, `ProjectQuery`, `AuditEventUpdate`, `ResourceBackupClient`, `TransitKeyQuery`, `TenantMutation`, `scanWithInterceptors`, `CredentialLeaseClient`, `DirectoryBlockMutation`, `RoleAssignmentQuery`, `OAuthRefreshTokenQuery`, `RateLimitBucketMutation`, `ProjectUpdate`, `AuditEventMutation`, `RoleDefinitionQuery`, `OAuthClientUpdate`, `VaultSetVersionUpdateOne`, `SubscriptionClient`, `WebSessionQuery`, `VaultSetUpdateOne`, `TransitKeyVersionQuery`, `VaultSetQuery`, `SharedServiceAccountUpdate`, `VaultSetVersionUpdate`, `SharedServiceAccountMutation`, `OAuthConsentMutation`, `OAuthRefreshTokenCreate`, `ResourceCreate`, `ResourceMutation`, `AggregateFunc`, `RateLimitBucketQuery`, `OperationCreate`, `OAuthAppRoleQuery`, `TokenClient`, `PrincipalUpdateOne`, `OAuthClientCreate`, `PrincipalMFACreate`, `OperationMutation`, `AggregateFunc`, `OAuthClientClient`, `AuditEventUpdate`, `ResourceLockMutation`, `RoleAssignmentMutation`, `SharedMeetingUpdateOne`, `PrincipalMutation`, `OAuthRefreshTokenUpdateOne`, `VaultSetCreate`, `PrincipalCreate`, `SecretMutation`, `VaultSetMutation`, `CredentialLeaseQuery`, `TokenQuery`, `TransitKeyMutation`, `PrincipalMFAQuery`, `OperationUpdate`, `SubscriptionUpdateOne`, `OAuthAppRoleMutation`, `OAuthClientMutation`, `VaultSetVersionMutation`, `GroupMemberQuery`, `setContextOp`, `OAuthConsentQuery`, `OperationQuery`, `OperationUpdateOne`, `PrincipalQuery`, `ResourceQuery`, `entgo.io/ent/dialect/sql.Selector`, `SharedServiceAccountCreate`, `OAuthClientUpdateOne`, `TokenMutation`, `SubscriptionQuery`, `OAuthConsentUpdate`, `SharedServiceAccountQuery`, `SharedMeetingQuery`, `VaultSetVersionQuery`, `.init`, `ProjectMutation`, `OAuthRefreshTokenUpdate`, `AuditEventClient`, `TransitKeyUpdateOne`, `PrincipalMFAMutation`, `SharedMeetingMutation`, `TransitKeyCreate`, `SubscriptionMutation`, `PrincipalMFAUpdateOne`, `Tx`, `SharedServiceAccountClient`, `Hook`, `ResourceBackupQuery`, `VaultSetVersionClient`, `ResourceGroupMutation`, `ResourceBackupUpdate`, `ManagedIdentityCreate`, `OperationClient`, `OAuthRefreshTokenMutation`, `.Mutate`, `SecretCreate`, `GroupMemberMutation`, `ResourceIdentityAssignmentQuery`, `Op`, `SecretClient`, `PrincipalClient`, `GroupMemberClient`, `TransitKeyClient`, `ProjectCreate`, `TransitKeyUpdate`, `DirectoryBlockClient`, `DirectoryBlockCreate`, `AuditEventUpdateOne`, `RoleAssignmentCreate`, `Interceptor`, `TenantClient`, `SharedServiceAccountUpdateOne`, `DirectoryBlockUpdate`, `PrincipalMFAUpdate`, `ResourceBackupUpdateOne`, `PrincipalMFAClient`, `ProjectUpdateOne`, `.RevokeCredentialLease`, `RateLimitBucketCreate`, `Interceptor`, `TenantUpdate`, `ResourceIdentityAssignmentMutation`, `TransitKeyVersionClient`, `OAuthConsentClient`, `ProjectClient`, `GroupMemberUpdateOne`, `ControlKeyMutation`, `RoleDefinitionMutation`, `TransitKeyVersionUpdate`, `ResourceGroupUpdate`, `RateLimitBucketClient`, `Secret`, `SecretQuery`, `OAuthRefreshTokenClient`, `SharedMeetingClient`, `TokenCreate`, `TransitKeyVersionMutation`, `OAuthAppRoleUpdateOne`, `AuthFlowMutation`, `GroupMemberCreate`, `WebSessionCreate`, `TenantUpdateOne`, `LeaderLeaseMutation`, `ManagedIdentityMutation`, `SetupTokenMutation`, `SettingQuery`, `SubscriptionCreate`, `ManagedIdentityUpdateOne`, `GroupMemberUpdate`, `ResourceGroupDelete`, `FederatedIdentityCredentialMutation`, `OAuthAppRoleClient`, `ManagedIdentityClient`, `SharedServiceAccountDelete`, `Interceptor`, `FederatedIdentityCredentialClient`, `CredentialLeaseMutation`, `RoleAssignmentUpdateOne`, `ManagedIdentityUpdate`, `OAuthAppRoleMappingClient`, `SecretUpdate`, `TenantCreate`, `SharedMeetingUpdate`, `RateLimitBucketUpdateOne`, `OAuthAppRoleMappingUpdateOne`, `ResourceGroupQuery`, `VaultSetDelete`, `SettingMutation`, `WebSessionUpdateOne`, `SetupTokenUpdate`, `OAuthConsentCreate`, `CredentialLeaseUpdateOne`, `.mutate`, `OAuthAppRoleCreate`, `DirectoryBlockUpdateOne`, `PrincipalUpdate`, `RoleAssignmentUpdate`, `SettingClient`, `SetupTokenCreate`, `RateLimitBucketUpdate`, `ResourceGroupUpdateOne`, `SharedMeetingCreate`, `TransitKeyVersionUpdateOne`, `OAuthConsentUpdateOne`, `SecretUpdateOne`, `SetupTokenClient`, `WebSessionUpdate`, `VaultSetVersionCreate`, `SetupTokenUpdateOne`, `FederatedIdentityCredentialUpdate`, `TransitKeyVersionUpdate`, `TokenUpdateOne`, `SubscriptionDelete`, `SubscriptionUpdate`, `PrincipalMFADelete`, `FederatedIdentityCredentialUpdateOne`, `ResourceGroupCreate`, `ClockTickQuery`, `TokenUpdate`, `OAuthConsentDelete`, `.Save`, `ProjectDelete`, `OAuthRefreshTokenDelete`, `CredentialLeaseCreate`, `CredentialLeaseDelete`, `WebSessionClient`, `TransitKeyVersionDelete`, `SetupTokenDelete`, `RoleAssignmentDelete`, `FederatedIdentityCredentialCreate`, `DirectoryBlockDelete`, `FederatedIdentityCredentialDelete`, `.mutate`, `ResourceBackupDelete`, `RateLimitBucketDelete`, `SharedMeetingDelete`, `SecretDelete`?**
-  _High betweenness centrality (0.086) - this node is a cross-community bridge._
+  _High betweenness centrality (0.101) - this node is a cross-community bridge._
 - **What connects `github.com/philipota/minicloud`, `github.com/philipota/minicloud/provider-opentofu`, `$app/tsconfig` to the rest of the system?**
   _3 weakly-connected nodes found - possible missing edges._
 - **Should `.routes` be split into smaller, more focused modules?**
-  _Cohesion score 0.06573347690098959 - nodes in this community are weakly interconnected._
-- **Why does `ResourceGroupMutation` connect `ResourceGroupMutation` to `logical_backup.go`, `context.Context`, `time.Time`, `resourcegroup/where.go`, `mutation.go`, `Tx`, `RoleDefinitionMutation`, `ResourceGroupUpdate`, `ResourceGroupDelete`, `Interceptor`, `ResourceGroupUpdateOne`, `ResourceGroupCreate`, `.sqlSave`?**
-  _High betweenness centrality (0.031) - this node is a cross-community bridge._
+  _Cohesion score 0.06402701043585021 - nodes in this community are weakly interconnected._
+- **Why does `Server` connect `Server` to `.routes`, `BlobHandler`, `testing.T`, `WriteErrorForRequest`, `Principal`, `Store`, `time.Time`, `net/http.Client`, `Manager`, `.vaultRequest`, `.handleSharedMeetCreate`, `sdk_hosts.go`, `.handleSharedServicesConfigPutAll`, `Operation`, `VPNOwner`, `time.Duration`, `pki.go`, `sharedservices/vpn.go`, `bootstrap.go`, `newTestBroker`, `MeetAdapter`, `Run`, `SharedServiceAccount`, `New`?**
+  _High betweenness centrality (0.019) - this node is a cross-community bridge._
 - **Should `project/where.go` be split into smaller, more focused modules?**
   _Cohesion score 0.0392156862745098 - nodes in this community are weakly interconnected._
-- **Why does `OperationIdempotencyMutation` connect `entgo.io/ent.Value` to `logical_backup.go`, `context.Context`, `time.Time`, `operationidempotency/where.go`, `mutation.go`, `Tx`, `RoleDefinitionMutation`?**
-  _High betweenness centrality (0.031) - this node is a cross-community bridge._
+- **Why does `SettingMutation` connect `SettingMutation` to `logical_backup.go`, `context.Context`, `time.Time`, `setting/where.go`, `mutation.go`, `Tx`, `RoleDefinitionMutation`, `encoding/json/jsontext.Value`, `SettingClient`?**
+  _High betweenness centrality (0.015) - this node is a cross-community bridge._
 - **Should `websession/where.go` be split into smaller, more focused modules?**
   _Cohesion score 0.039167182024324884 - nodes in this community are weakly interconnected._

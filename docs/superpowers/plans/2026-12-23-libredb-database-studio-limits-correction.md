@@ -68,6 +68,8 @@
 - Une ressource SQL **externe** supprimée hors MiniCloud ne peut plus être
   contactée pour révoquer son compte read-only : révocation manuelle requise
   (documentée).
-- `sql/tidb` reste absent du catalogue public MiniCloud (TiDB est un mode de
-  control plane et un moteur MySQL déjà accepté par la projection) ; aucun type
-  de ressource TiDB n'est exposé.
+- TiDB n'est pas une base client : il est réservé à la base de travail externe
+  du control plane MiniCloud (`--database tidb-external`). DB Studio ne projette
+  que PostgreSQL et MariaDB (`sql/mariadb`, `sql/mysql` comme alias interne) ;
+  tout support TiDB côté clients/Studio a été retiré (projection, admin
+  read-only, capacités du service plateforme et documentation).

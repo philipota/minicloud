@@ -37,7 +37,9 @@ Les rôles `owner`, `contributor` et `operator` reçoivent ces actions par défa
 `reader` ne reçoit pas `databases/read` automatiquement. Un rôle personnalisé
 peut les accorder séparément. Les services principaux et identités managées ne
 sont jamais projetés dans les grants. Seuls `sql/postgresql`, `db/postgresql`,
-`sql/mariadb`, `sql/mysql` et `sql/tidb` (protocole MySQL) sont éligibles.
+`sql/mariadb` et `sql/mysql` (protocole MySQL/MariaDB) sont éligibles. TiDB n'est
+pas un type de ressource client : il est réservé à la base de travail externe de
+MiniCloud (`--database tidb-external`) et n'est jamais exposé dans DB Studio.
 
 Une connexion est créée par base déclarée d'une ressource SQL. Une ressource
 postgresql/mariadb multi-bases produit ainsi plusieurs connexions avec un
@@ -195,11 +197,10 @@ CA interne et `NODE_EXTRA_CA_CERTS`.
   Le schéma de gouvernance doit être migré (`governance.sql`) avant la première
   publication ; les rôles `libredb_platform` et `libredb_studio` sont créés par
   la migration (rôles NOLOGIN à compléter avec les connexions/mots de passe).
-- TiDB utilise le driver LibreDB `mysql` avec ses limites connues
-  (statistiques initiales, slow-query vide, maintenance limitée à Analyze).
-  MiniCloud n'expose pas encore de type de ressource `sql/tidb` : le pont est
-  prêt pour ce type dès son ajout, mais le TiDB du control plane n'est pas
-  exposé par défaut.
+- TiDB n'est pas pris en charge comme base client dans DB Studio : il est
+  uniquement utilisable comme base de travail externe du control plane MiniCloud
+  (`--database tidb-external`). Aucun type de ressource `sql/tidb`, aucune
+  connexion ni aucun grant Studio ne sont créés pour TiDB.
 - La lecture seule est imposée par les grants MiniCloud + l'utilisateur SQL
   dédié (`SELECT`/`SHOW VIEW`, PostgreSQL `default_transaction_read_only`). En
   cas de compromission d'un mot de passe read-only, lancer un `resync` après

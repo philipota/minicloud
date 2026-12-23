@@ -40,7 +40,7 @@ func SupportedSQLEngine(provider, typ string) (string, bool) {
 		switch typ {
 		case "postgresql", "postgres":
 			return "postgres", true
-		case "mariadb", "mysql", "tidb":
+		case "mariadb", "mysql":
 			return "mysql", true
 		}
 	case "db":

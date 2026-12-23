@@ -258,7 +258,7 @@ func TestReadOnlyDatabaseAdminPostgreSQL(t *testing.T) {
 	}
 }
 
-func TestReadOnlyDatabaseAdminMariaDBAndTiDB(t *testing.T) {
+func TestReadOnlyDatabaseAdminMariaDBAndTiDBRejected(t *testing.T) {
 	_, rsvc, sec, _, st := setup(t)
 	ctx := context.Background()
 	tenants, err := st.ListTenants(ctx)
@@ -381,32 +381,25 @@ func TestReadOnlyDatabaseAdminMariaDBAndTiDB(t *testing.T) {
 		}
 	}
 
-	// TiDB uses the MySQL protocol and defaults to the root admin user.
-	tidbCapture := newFakeReadonlySQLAdmin()
+	// TiDB is reserved for the MiniCloud control-plane database and is not a
+	// client SQL resource; it must not be provisioned as read-only DB admin.
 	tidbProv := &sqlProvider{
 		simpleProvider: &simpleProvider{
 			sec: sec,
 			typ: catalog.ResourceType{Provider: "sql", Kind: "tidb"},
 		},
-	}
-	var tidbConn sqlAdminConn
-	tidbProv.adminFactory = func(_ context.Context, engine, addr, user, password string) (sqlAdmin, error) {
-		tidbConn = sqlAdminConn{Engine: engine, Addr: addr, User: user, Password: password}
-		return tidbCapture, nil
+		adminFactory: func(context.Context, string, string, string, string) (sqlAdmin, error) {
+			t.Fatal("TiDB must not open a read-only admin connection")
+			return nil, nil
+		},
 	}
 	tidbResource := domain.Resource{
 		UID: "res-ro-tidb", TenantUID: ten.UID, Provider: "sql", Type: "sql/tidb",
 		Outputs:    map[string]any{"host": "tidb.internal", "port": 4000},
 		SecretRefs: map[string]string{"password": adminRef},
 	}
-	if err := tidbProv.EnsureReadOnlyUser(ctx, tidbResource, username, readOnlyPass, databases); err != nil {
-		t.Fatal(err)
-	}
-	if tidbConn.Engine != "mysql" || tidbConn.Addr != "tidb.internal:4000" || tidbConn.User != "root" || tidbConn.Password != adminPass {
-		t.Fatalf("tidb admin connection engine=%q addr=%q user=%q pass-match=%v", tidbConn.Engine, tidbConn.Addr, tidbConn.User, tidbConn.Password == adminPass)
-	}
-	if len(tidbCapture.ensureCalls) != 1 || !stringSlicesEqual(tidbCapture.ensureCalls[0].Databases, databases) {
-		t.Fatalf("tidb ensure calls=%+v", tidbCapture.ensureCalls)
+	if _, err := tidbProv.ReadOnlyDatabaseAdmin(ctx, tidbResource); !errors.Is(err, credentials.ErrDatabaseAdminUnavailable) {
+		t.Fatalf("tidb read-only admin err=%v, want ErrDatabaseAdminUnavailable", err)
 	}
 }
 
