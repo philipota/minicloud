@@ -257,6 +257,18 @@ variable "portal_image" {
   description = "Container App portal image override"
 }
 
+variable "dbstudio_version" {
+  type        = string
+  default     = "2.5.0"
+  description = "MiniCloud Database Studio (LibreDB) contract version"
+}
+
+variable "dbstudio_image" {
+  type        = string
+  default     = "ghcr.io/libredb/libredb-studio:2.5.0"
+  description = "MiniCloud Database Studio (LibreDB) image override"
+}
+
 variable "backup_trigger" {
   type        = string
   default     = "initial"

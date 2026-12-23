@@ -12,17 +12,19 @@ output "subscription_uid" {
 
 output "resource_uids" {
   value = {
-    sql      = minicloud_resource.sql.uid
-    s3       = minicloud_resource.s3.uid
-    keyvault = minicloud_resource.keyvault.uid
-    dns      = minicloud_resource.dns.uid
-    forgejo  = minicloud_resource.forgejo.uid
-    drive    = minicloud_resource.drive.uid
-    notify   = minicloud_resource.notify.uid
-    broker   = minicloud_resource.broker.uid
-    vpn      = minicloud_resource.vpn.uid
-    web      = minicloud_resource.web.uid
-    portal   = minicloud_resource.portal.uid
+    sql         = minicloud_resource.sql.uid
+    dbstudio_db = minicloud_resource.dbstudio_db.uid
+    dbstudio    = minicloud_resource.dbstudio.uid
+    s3          = minicloud_resource.s3.uid
+    keyvault    = minicloud_resource.keyvault.uid
+    dns         = minicloud_resource.dns.uid
+    forgejo     = minicloud_resource.forgejo.uid
+    drive       = minicloud_resource.drive.uid
+    notify      = minicloud_resource.notify.uid
+    broker      = minicloud_resource.broker.uid
+    vpn         = minicloud_resource.vpn.uid
+    web         = minicloud_resource.web.uid
+    portal      = minicloud_resource.portal.uid
   }
 }
 
@@ -56,6 +58,7 @@ output "public_hostnames" {
     files  = "files.${var.domain}"
     vpn    = "vpn.${var.domain}"
     portal = "portal.${var.domain}"
+    db     = "db.${var.tenant}.${var.domain}"
     web    = var.domain
   }
 }

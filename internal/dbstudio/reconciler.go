@@ -12,21 +12,35 @@ import (
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/providers"
 	"github.com/philipota/minicloud/internal/resources"
+	"github.com/philipota/minicloud/internal/secrets"
 	"github.com/philipota/minicloud/internal/store"
 )
 
-// Reconciler projects MiniCloud SQL resources and RBAC grants into an
-// external governance PostgreSQL schema, provisioning dedicated read-only DB
-// users for new or changed connections.
+// Reconciler projects MiniCloud SQL resources and RBAC grants into a
+// governance PostgreSQL schema (either deployed as a dbstudio/studio resource
+// or configured through MINICLOUD_DBSTUDIO_GOVERNANCE_DSN), provisioning
+// dedicated read-only DB users for new or changed connections.
 type Reconciler struct {
 	store         *store.Store
 	resources     *resources.Service
+	secrets       *secrets.Service
 	now           func() time.Time
 	openPublisher func(context.Context, GovernanceConfig) (governancePublisher, error)
 }
 
-func NewReconciler(st *store.Store, res *resources.Service) *Reconciler {
-	return &Reconciler{store: st, resources: res, now: time.Now, openPublisher: defaultOpenPublisher}
+func NewReconciler(st *store.Store, res *resources.Service, secServices ...*secrets.Service) *Reconciler {
+	var sec *secrets.Service
+	if len(secServices) > 0 {
+		sec = secServices[0]
+	}
+	return &Reconciler{store: st, resources: res, secrets: sec, now: time.Now, openPublisher: defaultOpenPublisher}
+}
+
+func (r *Reconciler) governanceDSN(ctx context.Context, tenantUID string) string {
+	if r == nil {
+		return ""
+	}
+	return ResolveGovernanceDSN(ctx, r.store, r.secrets, tenantUID)
 }
 
 type readOnlyDatabaseProvider interface {
@@ -47,7 +61,7 @@ func defaultOpenPublisher(ctx context.Context, cfg GovernanceConfig) (governance
 	return OpenPublisher(ctx, cfg)
 }
 
-func (r *Reconciler) publisherForConfig(ctx context.Context, cfg TenantConfig) (governancePublisher, error) {
+func (r *Reconciler) publisherForConfig(ctx context.Context, tenantUID string, cfg TenantConfig) (governancePublisher, error) {
 	if strings.TrimSpace(cfg.SealerKID) == "" || strings.TrimSpace(cfg.SealerPublicKey) == "" {
 		return nil, errors.New("dbstudio: clé publique de scellement non configurée")
 	}
@@ -59,7 +73,7 @@ func (r *Reconciler) publisherForConfig(ctx context.Context, cfg TenantConfig) (
 	if opener == nil {
 		opener = defaultOpenPublisher
 	}
-	return opener(ctx, GovernanceConfig{DSN: GovernanceDSN(), Schema: cfg.GovernanceSchema, KID: cfg.SealerKID, PublicKey: pub})
+	return opener(ctx, GovernanceConfig{DSN: r.governanceDSN(ctx, tenantUID), Schema: cfg.GovernanceSchema, KID: cfg.SealerKID, PublicKey: pub})
 }
 
 func randomPassword() (string, error) {
@@ -157,8 +171,8 @@ func (r *Reconciler) cleanupReadOnlyUsers(ctx context.Context, stale []staleRead
 // cleanupPublisherForDisabled opens the governance publisher to apply an empty
 // projection. Clearing grants does not seal any credential, so a missing or
 // invalid sealer key must not prevent fail-closed cleanup of a disabled service.
-func (r *Reconciler) cleanupPublisherForDisabled(ctx context.Context, cfg TenantConfig) (governancePublisher, error) {
-	dsn := strings.TrimSpace(GovernanceDSN())
+func (r *Reconciler) cleanupPublisherForDisabled(ctx context.Context, tenantUID string, cfg TenantConfig) (governancePublisher, error) {
+	dsn := strings.TrimSpace(r.governanceDSN(ctx, tenantUID))
 	if dsn == "" {
 		return nil, errors.New("dbstudio: governance DSN not configured")
 	}
@@ -182,7 +196,7 @@ func (r *Reconciler) cleanupPublisherForDisabled(ctx context.Context, cfg Tenant
 }
 
 func (r *Reconciler) clearGovernanceForDisabled(ctx context.Context, tenant domain.Tenant, cfg TenantConfig) (bool, error) {
-	pubObj, err := r.cleanupPublisherForDisabled(ctx, cfg)
+	pubObj, err := r.cleanupPublisherForDisabled(ctx, tenant.UID, cfg)
 	if err != nil {
 		return false, err
 	}
@@ -211,7 +225,7 @@ func (r *Reconciler) syncDisabled(ctx context.Context, tenant domain.Tenant, cfg
 	}
 	status := "not_configured"
 	var governanceErr error
-	if strings.TrimSpace(GovernanceDSN()) != "" {
+	if strings.TrimSpace(r.governanceDSN(ctx, tenant.UID)) != "" {
 		configured, err := r.clearGovernanceForDisabled(ctx, tenant, cfg)
 		if err != nil {
 			governanceErr = err
@@ -251,10 +265,10 @@ func (r *Reconciler) SyncTenant(ctx context.Context, tenant domain.Tenant) (map[
 	if !cfg.Enabled {
 		return r.syncDisabled(ctx, tenant, cfg, state, stateVersion)
 	}
-	if strings.TrimSpace(GovernanceDSN()) == "" {
+	if strings.TrimSpace(r.governanceDSN(ctx, tenant.UID)) == "" {
 		return map[string]any{"status": "not_configured"}, nil
 	}
-	pubObj, err := r.publisherForConfig(ctx, cfg)
+	pubObj, err := r.publisherForConfig(ctx, tenant.UID, cfg)
 	if err != nil {
 		return nil, err
 	}

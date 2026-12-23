@@ -40,5 +40,7 @@ vpn_image         = "ghcr.io/wg-easy/wg-easy:15"
 web_version       = "1.29"
 web_image         = "docker.io/library/nginx:1.29-alpine"
 portal_image      = "docker.io/library/nginx:1.29-alpine"
+dbstudio_version  = "2.5.0"
+dbstudio_image    = "ghcr.io/libredb/libredb-studio:2.5.0"
 backup_trigger    = "initial"
 retain_backups    = false

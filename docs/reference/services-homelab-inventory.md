@@ -7,7 +7,8 @@ Il distingue trois niveaux souvent confondus :
    types `provider/kind` déployables via `minicloud_resource`.
 2. **Les services plateforme** (`GET /api/v1/platform/services`) :
    socle, identité, ingress, coffre, DNS, Notify, services communs partagés et
-   MiniCloud Database Studio (composant externe LibreDB, `alwaysOn: false`).
+   MiniCloud Database Studio (`dbstudio/studio` déployé par MiniCloud,
+   `alwaysOn: false` car composant optionnel par tenant).
 3. **Les surfaces hors catalogue** (transit keys, vault sets, gateways, API cloud-compat) :
    disponibles par API/CLI/OpenTofu mais **sans type `minicloud_resource`**.
 
@@ -22,14 +23,14 @@ Il distingue trois niveaux souvent confondus :
 
 | Ensemble | Nombre | Remarques |
 | --- | ---: | --- |
-| Types de ressources enregistrés au catalogue | 22 | `RegisterAll`, `internal/providers/catalog.go:254-554` |
-| Types **visibles** dans le catalogue public | 14 | `Catalog.List()` masque `Hidden` (`internal/catalog/catalog.go:70-79`) |
+| Types de ressources enregistrés au catalogue | 23 | `RegisterAll`, `internal/providers/catalog.go` (`dbstudio/studio` inclus) |
+| Types **visibles** dans le catalogue public | 15 | `Catalog.List()` masque `Hidden` (`internal/catalog/catalog.go:70-79`) |
 | Alias **legacy masqués** | 8 | Enregistrés, utilisables par `Catalog.Get`, exclus de `List()` et `Services()` |
-| Contrats de service publics (`GET /api/v1/services`) | 12 | Groupés par `service@serviceVersion` (`internal/catalog/catalog.go:92-150`) |
+| Contrats de service publics (`GET /api/v1/services`) | 13 | Groupés par `service@serviceVersion` (`internal/catalog/catalog.go:92-150`) |
 | Services plateforme (`GET /api/v1/platform/services`) | 11 | Tous `Shared: true` ; `dbstudio` est `AlwaysOn: false`, les 10 autres `AlwaysOn: true` (`internal/server/platform_services.go:22-106`) |
 | Services partagés avec permissions/cycle de vie dédiés | 4 | `chat`, `meet`, `drive`, `vpn` (`internal/domain/model.go:241`) |
-| Service plateforme externe avec permissions dédiées | 1 | `dbstudio` (`shared/dbstudio/use`, `databases/read`) — LibreDB Studio externe, hors cycle de vie `shared-services` |
-| Types catalogue utilisés par `examples/homelab/platform` | 11 | 10 types publics + l'alias masqué `storage/s3` |
+| Service plateforme avec permissions dédiées | 1 | `dbstudio` (`shared/dbstudio/use`, `databases/read`) — ressource `dbstudio/studio` + base `sql/postgresql`, hors cycle de vie `shared-services` |
+| Types catalogue utilisés par `examples/homelab/platform` | 11 | 11 types publics (dont `dbstudio/studio`) + l'alias masqué `storage/s3` |
 | Types catalogue publics **non utilisés** par le homelab | 4 | `sql/mariadb`, `cache/valkey`, `cache/memcached`, `storage/object` |
 
 ## 2. Catalogue des types de ressources
@@ -42,7 +43,7 @@ Il distingue trois niveaux souvent confondus :
   pas un moteur OSS applicatif.
 - **Moteur OSS conteneurisé** : image conteneur gérée par le provider :
   PostgreSQL 17, MariaDB 11.4, Valkey 8, Memcached 1.6, MinIO, Sync-in,
-  ActiveMQ Artemis 2.57.0, Forgejo 13, nginx 1.29, wg-easy 15.
+  ActiveMQ Artemis 2.57.0, Forgejo 13, nginx 1.29, wg-easy 15, LibreDB Studio 2.5.0.
 - **Alias legacy** : type conservé pour compatibilité, `Hidden: true` dans les métadonnées :
   redirige vers le moteur courant ou un ancien prototype.
 - **Service partagé/common** : hors catalogue de souscription, voir section 3.
@@ -54,7 +55,7 @@ publique est `2026.1` et celle des alias masqués `2025.1`
 (`internal/providers/service_metadata.go:16-151`). Les champs `image`/`version` des specs
 restent des surcharges par ressource (par exemple `sql_version = "17"` dans le homelab).
 
-### 2.2 Types publics visibles (14)
+### 2.2 Types publics visibles (15)
 
 #### Données, cache et stockage
 
@@ -79,6 +80,7 @@ restent des surcharges par ressource (par exemple `sql_version = "17"` dans le h
 | `security/keyvault` | MiniCloud KeyVault | `vault@2026.1` | Natif AES-GCM | `standard` 50m/64MB/1GB | `put-secret`, `rotate-secret` | Coffre natif versionné et rotation ; `secrets`, `versions`, `rotation`, `audit` |
 | `compute/container-app` | MiniCloud Container App | `container-app@2026.1` | Service natif OCI/Podman/k3s | `small` 250m/256MB/1GB ; `medium` 500m/512MB/5GB ; `large` 1000m/1024MB/20GB | `restart`, `backup`, `restore`, `rotate-secret` | Application conteneurisée managée (secrets, sondes, identité) ; `containers`, `secrets`, `probes`, `identity`, `backup` |
 | `notify/notify` | MiniCloud Notify | `notify@2026.1` | Natif control plane | `small` 0/0/1GB ; `medium` 0/0/10GB | `put-channel`, `delete-channel`, `publish`, `clear-messages`, `restart` | Canaux et messages natifs ; `channels`, `messages`, `api`, `audit` |
+| `dbstudio/studio` | MiniCloud Database Studio | `dbstudio@2026.1` | LibreDB Studio 2.5.0 (conteneur) + PostgreSQL de gouvernance (`sql/postgresql`) | `small` 250m/512MB/5GB ; `medium` 500m/1024MB/20GB | `restart`, `backup`, `restore` | IDE SQL en lecture seule gouverné par RBAC/OIDC ; `sql-ide`, `postgresql`, `mariadb`, `read-only`, `governance`, `oidc`, `audit`, `backup` |
 
 Références : définitions et plans `internal/providers/catalog.go:262-326`,
 `internal/providers/catalog.go:328-429`, `internal/providers/catalog.go:487-553` ;
@@ -127,8 +129,8 @@ Ces types restent enregistrés et résolvables par `Catalog.Get` / `minicloud_re
 ### 3.1 Les 11 services plateforme (`/api/v1/platform/services`)
 
 Source : `internal/server/platform_services.go:22-106`. Tous sont `scope: platform`
-et `shared: true` ; `dbstudio` est `alwaysOn: false` (composant externe), les
-autres sont `alwaysOn: true`. Seuls `chat`, `meet`, `drive`, `vpn` possèdent le
+et `shared: true` ; `dbstudio` est `alwaysOn: false` (service optionnel par
+tenant déployé via `dbstudio/studio`), les autres sont `alwaysOn: true`. Seuls `chat`, `meet`, `drive`, `vpn` possèdent le
 cycle de vie « services partagés » (permissions `shared/*`, comptes automatiques,
 configuration persistée, resynchronisation) ; `dbstudio` possède ses propres
 permissions et routes dédiées.
@@ -141,7 +143,7 @@ permissions et routes dédiées.
 | `vault-pool` | MiniCloud KeyVault & Coffre | Sécurité | `minicloud://vault`, `/vault/sets`, `/transit/*` | Secrets AES-GCM/ChaCha20, vault sets, transit encryption |
 | `dns-pool` | MiniCloud DNS partagé | Réseau & edge | `minicloud://dns` | Serveur DNS autoritaire Go partagé |
 | `notify-pool` | MiniCloud Notify partagé | Notifications | `/api/v1/notify/{uid}/messages` | Canaux et messages natifs communs, exposés aussi par la ressource `notify/notify` |
-| `dbstudio` | MiniCloud Database Studio | Données | `https://db.{tenant}.{internalDomain}` | LibreDB Studio externe en mode gouvernance ; bases PostgreSQL et MariaDB autorisées en lecture seule via RBAC ; pas de déploiement par MiniCloud |
+| `dbstudio` | MiniCloud Database Studio | Données | `https://db.{tenant}.{internalDomain}` | LibreDB Studio déployé par MiniCloud (`dbstudio/studio` + `sql/postgresql` de gouvernance) ; bases PostgreSQL et MariaDB autorisées en lecture seule via RBAC |
 | `chat` | MiniCloud Chat | Communication | `https://chat.{tenant}.{internalDomain}` | Messagerie instantanée et groupes, comptes automatiques |
 | `meet` | MiniCloud Meet | Communication | `https://meet.{tenant}.{internalDomain}` | Visioconférence, réunions par créateur authentifié, lien invité |
 | `vpn` | MiniCloud VPN | Réseau & edge | `https://vpn.{tenant}.{internalDomain}` | VPN personnel WireGuard self-service |
@@ -164,9 +166,12 @@ Permissions RBAC (`internal/rbac/rbac.go:30-33`) et droits effectifs renvoyés p
 (`shared/dbstudio/use` + `databases/read` par ressource) mais **hors cycle de
 vie `shared-services`** : pas de registre `shared_service_accounts`, pas de
 section de configuration partagée, pas de resynchronisation `shared-services`.
-Ses routes sont `/api/v1/tenants/{tenant}/dbstudio/{config,client-secret,connections,status,activity,resync,access}`,
-son CLI `minicloud platform dbstudio ...` et son déploiement externe est décrit
-dans [`docs/operations/libredb-studio.md`](../operations/libredb-studio.md).
+Il est déployé par la ressource `dbstudio/studio` accompagnée de sa base
+PostgreSQL de gouvernance `sql/postgresql` (`dbstudio-db` dans le homelab), avec
+un enregistrement DNS `db.<tenant>` et une route d'ingress publique. Ses routes
+sont `/api/v1/tenants/{tenant}/dbstudio/{config,client-secret,connections,status,activity,resync,access}`,
+son CLI `minicloud platform dbstudio ...` et son exploitation est décrite dans
+[`docs/operations/libredb-studio.md`](../operations/libredb-studio.md).
 TiDB n'est pas un type de ressource client : il reste réservé à la base de
 travail externe du control plane (`--database tidb-external`).
 
@@ -312,9 +317,11 @@ cette couche utilise uniquement le bloc `host` (transport `local` ou `ssh`).
 
 Fichier : `examples/homelab/platform/main.tf`. Le provider lit automatiquement
 `provider-credentials.json` via le même bloc `host` (ou utilise `api_*` explicites).
-Le homelab déclare **11 blocs `minicloud_resource`** (10 types publics + l'alias masqué
+Le homelab déclare **13 blocs `minicloud_resource`** (11 types publics + l'alias masqué
 `storage/s3`), rattachés au projet `homelab` et aux groupes `data` et `apps` (souscription
-`homelab`, plan `standard` par défaut). Références : `examples/homelab/platform/main.tf:21-120`.
+`homelab`, plan `standard` par défaut), dont `dbstudio-db` (`sql/postgresql` de
+gouvernance) et `dbstudio` (`dbstudio/studio`). Références :
+`examples/homelab/platform/main.tf`.
 
 #### Organisation
 
@@ -359,14 +366,16 @@ Le homelab déclare **11 blocs `minicloud_resource`** (10 types publics + l'alia
 | `messaging-app-password` | `var.messaging_app_password` | 172-178 |
 | `messaging-client-secret` | `var.messaging_client_secret` | 180-186 |
 
-#### Ressources catalogue déclarées (11 `minicloud_resource`)
+#### Ressources catalogue déclarées (13 `minicloud_resource`)
 
-| Bloc TF | `provider_type` / `type` | Nom catalogue | Groupe | Plan | Spec / particularités | Ligne |
-| --- | --- | --- | --- | --- | --- | ---: |
-| `minicloud_resource.keyvault` | `security` / `keyvault` | MiniCloud KeyVault | `data` | `standard` | `tier=standard` | 121-130 |
-| `minicloud_resource.sql` | `sql` / `postgresql` | MiniCloud SQL PostgreSQL | `data` | `small` | `image=var.sql_image` (`postgres:17`), `version=17`, `storageGb=20`, `exposure=private`, `vault=secrets`, base `app`, utilisateur `app` privilèges `ALL`, `passwordSecret=sql-app-password` | 191-214 |
-| `minicloud_resource.s3` | `storage` / `s3` | **MiniCloud S3 (legacy)** — alias masqué | `data` | `small` | `image=var.s3_image` (MinIO), `storageGb=50`, `exposure=private`, buckets `assets` (`versioning=true`) et `backups` (`versioning=false`) | 216-233 |
-| `minicloud_resource.dns` | `network` / `dns-zone` | MiniCloud DNS | `data` | `standard` | `domain=var.domain` (`home.lab` par défaut) | 235-244 |
+| Bloc TF | `provider_type` / `type` | Nom catalogue | Groupe | Plan | Spec / particularités |
+| --- | --- | --- | --- | --- | --- |
+| `minicloud_resource.keyvault` | `security` / `keyvault` | MiniCloud KeyVault | `data` | `standard` | `tier=standard` |
+| `minicloud_resource.sql` | `sql` / `postgresql` | MiniCloud SQL PostgreSQL | `data` | `small` | `image=var.sql_image` (`postgres:17`), `version=17`, `storageGb=20`, `exposure=private`, `vault=secrets`, base `app`, utilisateur `app` privilèges `ALL`, `passwordSecret=sql-app-password` |
+| `minicloud_resource.dbstudio_governance` | `sql` / `postgresql` | MiniCloud SQL PostgreSQL | `data` | `small` | PostgreSQL 17 de gouvernance/stockage LibreDB, nom `dbstudio-db`, `storageGb=10`, `exposure=private` ; exclue de la projection DB Studio |
+| `minicloud_resource.dbstudio` | `dbstudio` / `studio` | MiniCloud Database Studio | `apps` | `small` | image LibreDB 2.5.0, `storageGb=5`, `exposure=public`, `host=db.<tenant>.<domain>`, `governanceDatabase=dbstudio-db`, `schema=bridge`, `instanceId=studio-<tenant>` |
+| `minicloud_resource.s3` | `storage` / `s3` | **MiniCloud S3 (legacy)** — alias masqué | `data` | `small` | `image=var.s3_image` (MinIO), `storageGb=50`, `exposure=private`, buckets `assets` (`versioning=true`) et `backups` (`versioning=false`) |
+| `minicloud_resource.dns` | `network` / `dns-zone` | MiniCloud DNS | `data` | `standard` | `domain=var.domain` (`home.lab` par défaut) |
 | `minicloud_resource.forgejo` | `dev` / `git` | MiniCloud Git (Forgejo) | `apps` | `small` | `image/version` vars, `storageGb=20`, `exposure=public`, `host=git.<domain>`, `vault=secrets`, `admin` (`root`, email, `forgejo-admin-password`), `oidc` (`minicloud`, issuer `/identity/<tenant>/v1`, client app Forgejo, `forgejo-oidc-secret`, scopes) | 309-341 |
 | `minicloud_resource.drive` | `storage` / `drive` | MiniCloud Drive (Sync-in) | `apps` | `small` | `image/version` vars, `storageGb=20`, `exposure=public`, `host=files.<domain>`, `vault=secrets`, `drive={name=files, quotaGb=20}`, `admin` (`root`, `drive-admin-password`), `oidc` (app Drive, `drive-oidc-secret`) | 343-376 |
 | `minicloud_resource.notify` | `notify` / `notify` | MiniCloud Notify | `apps` | `small` | `storageGb=2`, `exposure=private` ; canal `minicloud_notify_channel.ops` type `webhook` cible `https://hooks.<domain>/minicloud` | 378-399 |
@@ -377,17 +386,18 @@ Le homelab déclare **11 blocs `minicloud_resource`** (10 types publics + l'alia
 
 #### DNS : zone et enregistrements réellement déclarés
 
-Zone `network/dns-zone` `internal` (`domain = var.domain`), puis **6** blocs
+Zone `network/dns-zone` `internal` (`domain = var.domain`), puis **7** blocs
 `minicloud_dns_record` de type `A`, TTL `300`, valeur `var.public_ip` :
 
-| Enregistrement | Nom | Ligne |
-| --- | --- | ---: |
-| `minicloud_dns_record.git` | `git` | 246-254 |
-| `minicloud_dns_record.files` | `files` | 256-264 |
-| `minicloud_dns_record.vpn` | `vpn` | 266-274 |
-| `minicloud_dns_record.cloud` | `cloud` | 276-284 |
-| `minicloud_dns_record.portal` | `portal` | 286-294 |
-| `minicloud_dns_record.root` | `@` | 296-306 |
+| Enregistrement | Nom |
+| --- | --- |
+| `minicloud_dns_record.git` | `git` |
+| `minicloud_dns_record.files` | `files` |
+| `minicloud_dns_record.vpn` | `vpn` |
+| `minicloud_dns_record.dbstudio` | `db.homelab` (`db.<tenant>`) |
+| `minicloud_dns_record.cloud` | `cloud` |
+| `minicloud_dns_record.portal` | `portal` |
+| `minicloud_dns_record.root` | `@` |
 
 Le HCL fait foi : **il n'y a pas d'enregistrement `www`** (le README de
 `examples/homelab/platform/` a été aligné sur ces 6 enregistrements).
@@ -403,8 +413,9 @@ Le HCL fait foi : **il n'y a pas d'enregistrement `www`** (le README de
 
 Les images/versions par défaut sont dans `examples/homelab/platform/variables.tf` :
 PostgreSQL 17, MinIO `RELEASE.2025-09-07T16-13-09Z`, Forgejo 13, Sync-in `latest`,
-Artemis 2.57.0, wg-easy 15, nginx 1.29-alpine (Web et Container App). Test de garde du
-HCL : `provider-opentofu/example_test.go:31` (`TestHomelabExampleDeclarativeHCL`).
+Artemis 2.57.0, wg-easy 15, LibreDB Studio 2.5.0, nginx 1.29-alpine (Web et
+Container App). Test de garde du HCL : `provider-opentofu/example_test.go`
+(`TestHomelabExampleDeclarativeHCL`).
 
 ### 4.3 Ce que le homelab ne déclare pas
 
@@ -434,9 +445,9 @@ HCL : `provider-opentofu/example_test.go:31` (`TestHomelabExampleDeclarativeHCL`
 
 | Statut | Identifiants exacts |
 | --- | --- |
-| **Disponibles publics (14)** | `sql/postgresql`, `sql/mariadb`, `cache/valkey`, `cache/memcached`, `storage/object`, `storage/drive`, `dev/git`, `web/static`, `messaging/broker`, `network/dns-zone`, `network/vpn`, `security/keyvault`, `compute/container-app`, `notify/notify` |
+| **Disponibles publics (15)** | `sql/postgresql`, `sql/mariadb`, `dbstudio/studio`, `cache/valkey`, `cache/memcached`, `storage/object`, `storage/drive`, `dev/git`, `web/static`, `messaging/broker`, `network/dns-zone`, `network/vpn`, `security/keyvault`, `compute/container-app`, `notify/notify` |
 | **Disponibles masqués/legacy (8)** | `sql/mysql`, `db/postgresql`, `db/redis`, `storage/s3`, `messaging/artemis`, `messaging/eventbroker`, `messaging/mqtt`, `notify/gotify` |
-| **Utilisés par le homelab (11)** | `security/keyvault`, `sql/postgresql`, `storage/s3` *(masqué)*, `network/dns-zone`, `dev/git`, `storage/drive`, `notify/notify`, `messaging/broker`, `network/vpn`, `web/static`, `compute/container-app` |
+| **Utilisés par le homelab (12)** | `security/keyvault`, `sql/postgresql`, `dbstudio/studio`, `storage/s3` *(masqué)*, `network/dns-zone`, `dev/git`, `storage/drive`, `notify/notify`, `messaging/broker`, `network/vpn`, `web/static`, `compute/container-app` |
 | **Publics NON utilisés par le homelab (4)** | `sql/mariadb`, `cache/valkey`, `cache/memcached`, `storage/object` |
 | **Masqués NON utilisés par le homelab (7)** | `sql/mysql`, `db/postgresql`, `db/redis`, `messaging/artemis`, `messaging/eventbroker`, `messaging/mqtt`, `notify/gotify` |
 
@@ -446,8 +457,7 @@ HCL : `provider-opentofu/example_test.go:31` (`TestHomelabExampleDeclarativeHCL`
 | --- | --- |
 | **Services plateforme disponibles (11)** | `control-plane`, `identity`, `ingress`, `vault-pool`, `dns-pool`, `notify-pool`, `dbstudio`, `chat`, `meet`, `drive`, `vpn` |
 | **Services partagés avec permissions dédiées (4)** | `chat` (`shared/chat/use`), `meet` (`shared/meet/create`), `drive` (`shared/drive/use`), `vpn` (`shared/vpn/connect`) |
-| **Service externe avec permissions dédiées (1)** | `dbstudio` (`shared/dbstudio/use` + `databases/read`), sans comptes ni config `shared-services` |
-| **Service plateforme externe avec permissions dédiées (1)** | `dbstudio` (`shared/dbstudio/use` + `databases/read`) |
+| **Service plateforme avec permissions dédiées (1)** | `dbstudio` (`shared/dbstudio/use` + `databases/read`), déployé via `dbstudio/studio` + `sql/postgresql`, sans comptes ni config `shared-services` |
 | **Services partagés configurés par le HCL du homelab** | **Aucun** (pas de `minicloud_shared_service`, pas de comptes/réunions/pairs partagés déclarés) |
 | **Écrans portail des services partagés** | `/platform/services` (`PlatformServicesScreen`) pour les 4 + panneau `dbstudio` + santé/PKI ; `/platform/messaging-dns` pour messagerie HTTP/DNS uniquement |
 
@@ -529,7 +539,7 @@ directes des écrans non liés.
 | Souscription/projet/groupes `data`/`apps` | `/organization/projects`, `/organization/projects/homelab` | Groupes listés dans le détail projet ; souscriptions sur `/organization/subscriptions` |
 | Utilisateur `homelab-user`, groupes `admins`/`users`, rôle `homelab-reader`, attributions | `/identity/users`, `/identity/groups`, `/identity/roles` | Routes groupes/rôles en URL directe actuellement |
 | Applications OIDC `forgejo` et `drive`, rôle `admin` et mapping `admins` | `/identity/applications`, `/identity/applications/<clientId>` | Mapping dans le détail de l'application |
-| 11 ressources catalogue (`sql`, `s3`, `keyvault`, `dns`, `forgejo`, `drive`, `notify`, `broker`, `vpn`, `web`, `portal`) | `/resources`, `/resources/<uid>`, `/resources/architecture` | Explorateur et architecture ; `storage/s3` étant masqué du catalogue public, le portail affiche le type brut `storage/s3` (et la fiche ressource ne résout pas ses actions depuis le catalogue) |
+| 13 ressources catalogue (`sql`, `dbstudio_governance`, `dbstudio`, `s3`, `keyvault`, `dns`, `forgejo`, `drive`, `notify`, `broker`, `vpn`, `web`, `portal`) | `/resources`, `/resources/<uid>`, `/resources/architecture` | Explorateur et architecture ; `storage/s3` étant masqué du catalogue public, le portail affiche le type brut `storage/s3` (et la fiche ressource ne résout pas ses actions depuis le catalogue) |
 | Secrets KeyVault (`secrets`, 7 clés) | `/resources/<uid>` de la ressource `secrets` → onglet **Secrets** | `minicloud_vault_secret` passe par actions `put-secret`/`rotate-secret` du KeyVault ; `/vault` (VaultScreen) concerne les **vault sets**, pas ces secrets |
 | Enregistrements DNS | Fiche ressource `dns` + `/platform/messaging-dns` | La page Messagerie & DNS expose une surface cloud-compat distincte et affiche ses propres limites ; les records HCL sont dans la ressource `network/dns-zone` |
 | Canal Notify `ops` | Fiche ressource `notify` | Les messages/channels sont des actions/outputs de ressource Notify |
@@ -580,6 +590,7 @@ directes des écrans non liés.
     "public": [
       {"type": "sql/postgresql", "service": "sql@2026.1", "name": "MiniCloud SQL PostgreSQL", "homelab": true},
       {"type": "sql/mariadb", "service": "sql@2026.1", "name": "MiniCloud SQL MariaDB", "homelab": false},
+      {"type": "dbstudio/studio", "service": "dbstudio@2026.1", "name": "MiniCloud Database Studio", "homelab": true},
       {"type": "cache/valkey", "service": "cache@2026.1", "name": "MiniCloud Cache Valkey", "homelab": false},
       {"type": "cache/memcached", "service": "cache@2026.1", "name": "MiniCloud Memcached", "homelab": false},
       {"type": "storage/object", "service": "s3@2026.1", "name": "MiniCloud Object Storage", "homelab": false},
@@ -605,7 +616,7 @@ directes des écrans non liés.
     ]
   },
   "services": {
-    "contracts": ["sql", "cache", "s3", "drive", "messaging", "container-app", "dns", "vpn", "vault", "git", "notify", "web"],
+    "contracts": ["sql", "dbstudio", "cache", "s3", "drive", "messaging", "container-app", "dns", "vpn", "vault", "git", "notify", "web"],
     "platform": [
       {"id": "control-plane", "category": "Socle", "dedicatedSharedLifecycle": false},
       {"id": "identity", "category": "Identité & accès", "dedicatedSharedLifecycle": false},
@@ -613,7 +624,7 @@ directes des écrans non liés.
       {"id": "vault-pool", "category": "Sécurité", "dedicatedSharedLifecycle": false},
       {"id": "dns-pool", "category": "Réseau & edge", "dedicatedSharedLifecycle": false},
       {"id": "notify-pool", "category": "Notifications", "dedicatedSharedLifecycle": false},
-      {"id": "dbstudio", "category": "Données", "dedicatedSharedLifecycle": false, "permissions": ["shared/dbstudio/use", "databases/read"], "externalComponent": "LibreDB Studio"},
+      {"id": "dbstudio", "category": "Données", "dedicatedSharedLifecycle": false, "permissions": ["shared/dbstudio/use", "databases/read"], "managedResource": "dbstudio/studio"},
       {"id": "chat", "category": "Communication", "dedicatedSharedLifecycle": true, "permission": "shared/chat/use"},
       {"id": "meet", "category": "Communication", "dedicatedSharedLifecycle": true, "permission": "shared/meet/create"},
       {"id": "vpn", "category": "Réseau & edge", "dedicatedSharedLifecycle": true, "permission": "shared/vpn/connect"},
@@ -623,8 +634,9 @@ directes des écrans non liés.
   "homelab": {
     "bootstrapResources": ["minicloud_host_installation", "minicloud_host_setup", "minicloud_host_backup_repo", "minicloud_host_backup_snapshot", "minicloud_host_restore"],
     "bootstrapOptionalByDefault": ["minicloud_host_backup_repo", "minicloud_host_backup_snapshot", "minicloud_host_restore"],
-    "platformCatalogTypes": ["security/keyvault", "sql/postgresql", "storage/s3", "network/dns-zone", "dev/git", "storage/drive", "notify/notify", "messaging/broker", "network/vpn", "web/static", "compute/container-app"],
-    "platformDnsRecords": ["git", "files", "vpn", "cloud", "portal", "@"],
+    "platformCatalogTypes": ["security/keyvault", "sql/postgresql", "dbstudio/studio", "storage/s3", "network/dns-zone", "dev/git", "storage/drive", "notify/notify", "messaging/broker", "network/vpn", "web/static", "compute/container-app"],
+    "platformResourcesDeclared": ["keyvault", "sql", "dbstudio_governance", "dbstudio", "s3", "dns", "forgejo", "drive", "notify", "broker", "vpn", "web", "portal"],
+    "platformDnsRecords": ["git", "files", "vpn", "db.homelab", "cloud", "portal", "@"],
     "platformSettingsSections": ["autonomy", "backup", "quotas"],
     "sharedServicesDeclared": [],
     "transitKeysDeclared": false,

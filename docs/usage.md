@@ -246,13 +246,15 @@ Les réglages sont versionnés et validés avant écriture. Le contrôleur
 d'auto-administration traite les opérations en attente, détecte les dérives et
 peut réconcilier automatiquement les ressources selon la section `autonomy`.
 
-`minicloud platform dbstudio` pilote l'intégration LibreDB Studio externe :
-`status` (gouvernance, heartbeat, canari), `connections` (bases visibles par
-l'utilisateur courant, sans secret), `config get|set` (URL/schéma/clé publique
-de scellement, jamais de secret), `client-secret` (rotation du secret OIDC
-affiché une fois) et `resync` (publication immédiate des connexions/grants).
-Seuls PostgreSQL et MariaDB sont des bases client ; TiDB reste réservé à la base
-de travail externe du control plane (`--database tidb-external`). Voir
+`minicloud platform dbstudio` pilote le service **MiniCloud Database Studio**
+déployé par MiniCloud (`dbstudio/studio` + `sql/postgresql` de gouvernance dans
+le HCL homelab) : `status` (gouvernance, heartbeat, canari), `connections`
+(bases visibles par l'utilisateur courant, sans secret), `config get|set`
+(URL/schéma/clé publique de scellement, jamais de secret), `client-secret`
+(rotation du secret OIDC affiché une fois) et `resync` (publication immédiate
+des connexions/grants). Seuls PostgreSQL et MariaDB sont des bases client ;
+TiDB reste réservé à la base de travail externe du control plane
+(`--database tidb-external`). Voir
 [MiniCloud Database Studio](operations/libredb-studio.md).
 
 ## 4. API REST

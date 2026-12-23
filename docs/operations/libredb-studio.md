@@ -1,21 +1,27 @@
-# MiniCloud Database Studio (LibreDB Studio externe)
+# MiniCloud Database Studio (LibreDB)
 
 MiniCloud Database Studio permet à un utilisateur autorisé de consulter dans
 LibreDB Studio toutes les bases SQL auxquelles il possède un droit de lecture
 MiniCloud, sans configurer de connexion ni recevoir de mot de passe dans le
 navigateur.
 
-LibreDB Studio est un **composant plateforme externe** : MiniCloud ne déploie ni
-ne supervise le conteneur Studio ni son PostgreSQL de gouvernance. MiniCloud
-fournit l'intégration control plane (RBAC, projection des connexions, scellement
-des credentials, révocation, audit) et le déploiement de référence
+**MiniCloud déploie et supervise le service** comme les autres services
+managés : une ressource `dbstudio/studio` (conteneur LibreDB Studio 2.5.0) et sa
+base PostgreSQL de gouvernance `sql/postgresql` déclarées dans
+[`examples/homelab/platform/main.tf`](../../examples/homelab/platform/main.tf).
+Le provider crée les rôles PostgreSQL, applique le schéma `bridge`, génère la
+clé de scellement et le client OIDC `minicloud-dbstudio`, injecte les secrets
+dans le conteneur et publie la configuration tenant `dbstudio`. Un déploiement
+externe autonome reste possible pour un Studio hors MiniCloud via
 [`examples/libredb-studio/`](../../examples/libredb-studio/README.md).
 
 ## Fonctionnement
 
-1. MiniCloud publie dans un schéma PostgreSQL `bridge` (contrat de gouvernance
-   LibreDB v1) les connexions autorisées, les grants par `sub` OIDC, les
-   réglages, les révocations de session et les canaris de scellement.
+1. MiniCloud déploie le conteneur LibreDB Studio (`dbstudio/studio`) et sa base
+   PostgreSQL de gouvernance (`sql/postgresql`), provisionne les rôles et
+   schémas, puis publie dans le schéma `bridge` (contrat de gouvernance LibreDB
+   v1) les connexions autorisées, les grants par `sub` OIDC, les réglages, les
+   révocations de session et les canaris de scellement.
 2. LibreDB Studio s'authentifie auprès de MiniCloud Identity via OIDC
    (`clientId: minicloud-dbstudio`) et lit le snapshot de gouvernance.
 3. MiniCloud provisionne pour chaque connexion un utilisateur SQL read-only
@@ -32,10 +38,11 @@ autorisées de l'utilisateur (métadonnées uniquement) :
 
 ![Panneau MiniCloud Database Studio dans le portail](../screenshots/minicloud-platform-dbstudio.png)
 
-La capture réelle montre un utilisateur local connecté via MiniCloud Identity
-(rôle `owner`) et la connexion PostgreSQL dérivée de la ressource `sql/postgresql`
-du homelab ; aucun DSN de gouvernance n'étant configuré dans la démo locale,
-l'état est `not_configured` et le canari « non vérifié ».
+La capture réelle provient d'un déploiement MiniCloud effectif (gouvernance
+PostgreSQL `dbstudio-db` + Studio LibreDB 2.5.0 + base `app`) : Studio `ok`,
+canari OK, utilisateur local connecté via MiniCloud Identity (rôle `owner`) et
+connexion `homelab/data/app/app (postgres)` en lecture seule ; la base de
+gouvernance n'est pas exposée dans la liste.
 
 ## Autorisations et permissions
 
@@ -58,15 +65,49 @@ utilisateur DB read-only par connexion.
 
 ## Configuration côté MiniCloud
 
-Variables serveur (fichier secret `0600` recommandé) :
+### Déploiement géré par MiniCloud (mode par défaut)
+
+Le homelab déclare deux ressources dans le groupe `data`/`apps` :
+
+- `minicloud_resource.dbstudio_governance` (`sql/postgresql`, nom
+  `dbstudio-db`) : base de gouvernance et de stockage interne LibreDB ; cette
+  base est exclue de la projection DB Studio (jamais exposée aux utilisateurs) ;
+- `minicloud_resource.dbstudio` (`dbstudio/studio`, image
+  `ghcr.io/libredb/libredb-studio:2.5.0`, `host = db.<tenant>.<domaine>`,
+  `governanceDatabase = dbstudio-db`) avec un enregistrement DNS
+  `db.<tenant>` et la route d'ingress publique.
+
+À l'application, le provider `dbstudio` :
+- crée les rôles `libredb_platform`, `libredb_studio`, `libredb_storage` avec
+  mots de passe aléatoires stockés en `secretRefs` ;
+- applique `governance.sql` (schéma `bridge`) et crée le schéma de stockage
+  `libredb_storage_<tenant>` ;
+- génère et persiste la clé X25519 `lsb1` (keyring privé monté en `0400` dans
+  le conteneur) et la clé publique/kid dans la configuration tenant ;
+- crée le client OIDC `minicloud-dbstudio`, ses rôles `user`/`admin` et le
+  mapping du groupe `admins` ;
+- démarre LibreDB Studio avec les secrets injectés par secrets Podman et
+  publie les sorties `studioUrl`, `sealerKid`, `sealerPublicKey`,
+  `governanceDatabase` et `database`.
+
+Le contrôleur MiniCloud découvre ensuite le DSN de gouvernance via le
+`secretRef` privé `governanceDsn` de la ressource `dbstudio/studio` et publie
+les connexions/grants. La base PostgreSQL de gouvernance est automatiquement
+exclue de la projection des bases utilisateur (elle n'apparaît jamais dans les
+connexions Studio). En runtime `local-systemd-podman`, Studio partage le réseau
+hôte et écoute uniquement sur `127.0.0.1:3000` via l'ingress/minicloud ;
+en `k3s`, il utilise le réseau des pods et le DNS de Service. Les variables
+serveur ne sont nécessaires que pour un Studio externe ou une surcharge locale :
 
 | Variable | Rôle |
 | --- | --- |
-| `MINICLOUD_DBSTUDIO_GOVERNANCE_DSN` ou `MINICLOUD_DBSTUDIO_GOVERNANCE_DSN_FILE` | DSN PostgreSQL du rôle `libredb_platform` (gouvernance). Optionnel : sans DSN, les API de configuration/status/liste fonctionnent mais aucune publication n'est faite. |
+| `MINICLOUD_DBSTUDIO_GOVERNANCE_DSN` ou `MINICLOUD_DBSTUDIO_GOVERNANCE_DSN_FILE` | Surcharge explicite du DSN PostgreSQL du rôle `libredb_platform`. Si absente, MiniCloud découvre automatiquement le DSN de la ressource `dbstudio/studio` déployée. |
 | `MINICLOUD_DBSTUDIO_SCHEMA` | Schéma de gouvernance par défaut (`bridge`). |
 
-Configuration par tenant (API `/api/v1/tenants/{tenant}/dbstudio/config`,
-CLI `minicloud platform dbstudio config set`, permission `settings/manage`) :
+La configuration par tenant est écrite automatiquement par le provider. Elle
+reste modifiable pour un déploiement externe via l'API
+`/api/v1/tenants/{tenant}/dbstudio/config` ou la CLI
+`minicloud platform dbstudio config set` (permission `settings/manage`) :
 `enabled`, `studioUrl`, `governanceSchema`, `instanceId`, `sealerKid`,
 `sealerPublicKey` (clé publique X25519 brute 32 octets en base64url sans
 padding). Aucun secret n'est accepté dans cette configuration.
@@ -111,7 +152,10 @@ par un appelant est ignorée. Le secret client OIDC doit être généré/roté v
 `client-secret` avant la première connexion de Studio : un client confidentiel
 sans secret enregistré refuse l'authentification.
 
-## Configuration du composant externe
+## Déploiement externe autonome (optionnel)
+
+> Le homelab standard utilise le déploiement géré ci-dessus. Cette section
+> décrit le mode autonome pour un Studio hors MiniCloud ou pour le développement.
 
 Prérequis : PostgreSQL 15+ pour la gouvernance et le stockage interne Studio,
 image LibreDB épinglée (`ghcr.io/libredb/libredb-studio:<version>`), accès
@@ -204,10 +248,13 @@ CA interne et `NODE_EXTRA_CA_CERTS`.
 - `status` indique `not_configured` sans DSN, `degraded` si le heartbeat Studio
   est absent/ancien ou si un canari échoue, `unavailable` si la gouvernance ne
   répond pas.
-- Un Studio et un schéma de gouvernance par tenant ; PostgreSQL 15+ requis.
-  Le schéma de gouvernance doit être migré (`governance.sql`) avant la première
-  publication ; les rôles `libredb_platform` et `libredb_studio` sont créés par
-  la migration (rôles NOLOGIN à compléter avec les connexions/mots de passe).
+- En mode géré, le provider crée les rôles, applique la migration
+  `governance.sql`, crée le schéma de stockage et génère clé/OIDC/secrets à la
+  première application de la ressource `dbstudio/studio`. Pour un Studio
+  externe autonome, la migration doit être appliquée manuellement avant la
+  première publication.
+- Un Studio et un schéma de gouvernance par tenant ; PostgreSQL 15+ requis
+  pour le composant externe ; en mode géré, le homelab utilise PostgreSQL 17.
 - TiDB n'est pas pris en charge comme base client dans DB Studio : il est
   uniquement utilisable comme base de travail externe du control plane MiniCloud
   (`--database tidb-external`). Aucun type de ressource `sql/tidb`, aucune

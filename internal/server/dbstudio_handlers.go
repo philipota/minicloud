@@ -82,8 +82,12 @@ func (s *Server) ensureDBStudioOIDCClient(r *http.Request, ten domain.Tenant, cf
 	return client, nil
 }
 
-func (s *Server) openDBStudioPublisher(ctx context.Context, cfg dbstudio.TenantConfig) (*dbstudio.Publisher, error) {
-	dsn := dbstudio.GovernanceDSN()
+func (s *Server) dbstudioGovernanceDSN(ctx context.Context, ten domain.Tenant) string {
+	return dbstudio.ResolveGovernanceDSN(ctx, s.deps.Store, s.deps.Secrets, ten.UID)
+}
+
+func (s *Server) openDBStudioPublisher(ctx context.Context, ten domain.Tenant, cfg dbstudio.TenantConfig) (*dbstudio.Publisher, error) {
+	dsn := s.dbstudioGovernanceDSN(ctx, ten)
 	if strings.TrimSpace(dsn) == "" || !cfg.Enabled {
 		return nil, nil
 	}
@@ -255,9 +259,9 @@ func (s *Server) handleDBStudioStatus(w http.ResponseWriter, r *http.Request) {
 	if !cfg.Enabled {
 		status.State = "disabled"
 		status.Message = "service désactivé"
-	} else if strings.TrimSpace(dbstudio.GovernanceDSN()) == "" {
-		// Keep not_configured when enabled but the operator DSN is absent.
-	} else if pub, perr := s.openDBStudioPublisher(r.Context(), cfg); perr != nil {
+	} else if strings.TrimSpace(s.dbstudioGovernanceDSN(r.Context(), ten)) == "" {
+		// Keep not_configured when enabled but no deployed/resource DSN exists.
+	} else if pub, perr := s.openDBStudioPublisher(r.Context(), ten, cfg); perr != nil {
 		status.State, status.Message = "degraded", perr.Error()
 	} else if pub != nil {
 		defer pub.Close()
@@ -299,7 +303,7 @@ func (s *Server) handleDBStudioActivity(w http.ResponseWriter, r *http.Request) 
 	}
 	items := []dbstudio.QueryEvent{}
 	governance := "not_configured"
-	if pub, perr := s.openDBStudioPublisher(r.Context(), cfg); perr == nil && pub != nil {
+	if pub, perr := s.openDBStudioPublisher(r.Context(), ten, cfg); perr == nil && pub != nil {
 		defer pub.Close()
 		governance = "configured"
 		if events, err := pub.ListQueryEvents(r.Context(), 100); err == nil {
@@ -316,7 +320,7 @@ func (s *Server) handleDBStudioResync(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	reconciler := dbstudio.NewReconciler(s.deps.Store, s.deps.Resources)
+	reconciler := dbstudio.NewReconciler(s.deps.Store, s.deps.Resources, s.deps.Secrets)
 	result, err := reconciler.SyncTenant(r.Context(), ten)
 	if err != nil {
 		s.record(r, p, ten.UID, "", "dbstudio.resync", ten.UID, "dbstudio", "Failed", nil)

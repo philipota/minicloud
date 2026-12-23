@@ -57,6 +57,10 @@ type simpleProvider struct {
 	commandFn      func(r domain.Resource) []string
 	argsFn         func(r domain.Resource) []string
 	portFn         func(r domain.Resource) cloudruntime.Port
+	hostNetwork    bool
+	// prepare lets a specialized provider add env/files/secrets/outputs while
+	// reusing simpleProvider's runtime/TLS/file lifecycle.
+	prepare func(ctx context.Context, r domain.Resource, env, secretEnv map[string]string, files *[]cloudruntime.FileMount, refs map[string]string) (map[string]any, error)
 }
 
 func password() (string, error) {
@@ -302,6 +306,14 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 		epHost := serviceendpoint.Build(tenantRef, projectRef, r.Name, internalDomain, 0, 0, "127.0.0.1")
 		env["MINICLOUD_INTERNAL_HOST"] = epHost.InternalHost
 	}
+	var preparedOutputs map[string]any
+	if p.prepare != nil {
+		var prepErr error
+		preparedOutputs, prepErr = p.prepare(ctx, r, env, secretEnv, &files, refs)
+		if prepErr != nil {
+			return domain.ResourceStatus{}, nil, nil, prepErr
+		}
+	}
 	image := common.Image
 	if image == "" && p.imageFn != nil {
 		image = p.imageFn(r)
@@ -343,7 +355,7 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 		args = append(args, tlsArgs...)
 		nativeTLS = true
 	}
-	spec := cloudruntime.ServiceSpec{ResourceUID: r.UID, Name: r.Name, Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files, Ports: []cloudruntime.Port{portSpec}, Volumes: []cloudruntime.Volume{p.volume}, CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB, NativeTLS: nativeTLS}
+	spec := cloudruntime.ServiceSpec{ResourceUID: r.UID, Name: r.Name, Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files, Ports: []cloudruntime.Port{portSpec}, Volumes: []cloudruntime.Volume{p.volume}, CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB, NativeTLS: nativeTLS, HostNetwork: p.hostNetwork}
 	obs, err := p.rt.Ensure(ctx, spec)
 	if err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
@@ -358,6 +370,9 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 		for k, v := range p.extra(r) {
 			outputs[k] = v
 		}
+	}
+	for k, v := range preparedOutputs {
+		outputs[k] = v
 	}
 	if nativeTLS && p.typ.Provider != "sql" {
 		startNativeTLSReload(p.stateDir, r, p.sec, p.typ.Kind, outputs, refs, nil)
@@ -545,6 +560,9 @@ func postgresProviderTLS(stateDir, resourceUID string, extraHosts ...string) ([]
 		"local all all trust\n" +
 		"hostssl all all 127.0.0.1/32 scram-sha-256\n" +
 		"hostssl all all ::1/128 scram-sha-256\n" +
+		// Rootless Podman pasta forwarding can present the host LAN address
+		// as the source even though the published listener is loopback-only.
+		"hostssl all all all scram-sha-256\n" +
 		"hostnossl all all all reject\n"
 	mounts := []cloudruntime.FileMount{
 		{Path: "/etc/minicloud/pg/tls/fullchain.pem", Content: string(issued.FullChainPEM), Mode: 0o644},

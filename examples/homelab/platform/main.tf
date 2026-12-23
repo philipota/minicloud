@@ -213,6 +213,43 @@ resource "minicloud_resource" "sql" {
   depends_on = [minicloud_vault_secret.sql_app_password]
 }
 
+resource "minicloud_resource" "dbstudio_governance" {
+  project        = minicloud_project.homelab.name
+  resource_group = minicloud_resource_group.data.name
+  provider_type  = "sql"
+  type           = "postgresql"
+  name           = "dbstudio-db"
+  plan           = "small"
+  spec = jsonencode({
+    image     = var.sql_image
+    version   = var.sql_version
+    storageGb = 10
+    exposure  = "private"
+  })
+  tags = { role = "dbstudio-governance" }
+}
+
+resource "minicloud_resource" "dbstudio" {
+  project        = minicloud_project.homelab.name
+  resource_group = minicloud_resource_group.apps.name
+  provider_type  = "dbstudio"
+  type           = "studio"
+  name           = "dbstudio"
+  plan           = "small"
+  spec = jsonencode({
+    image              = var.dbstudio_image
+    version            = var.dbstudio_version
+    storageGb          = 5
+    exposure           = "public"
+    host               = "db.${var.tenant}.${var.domain}"
+    governanceDatabase = minicloud_resource.dbstudio_governance.name
+    schema             = "bridge"
+    instanceId         = "studio-${var.tenant}"
+  })
+  tags       = { role = "dbstudio", service = "dbstudio" }
+  depends_on = [minicloud_resource.dbstudio_governance]
+}
+
 resource "minicloud_resource" "s3" {
   project        = minicloud_project.homelab.name
   resource_group = minicloud_resource_group.data.name
@@ -268,6 +305,16 @@ resource "minicloud_dns_record" "vpn" {
   resource_group = minicloud_resource_group.data.name
   zone           = minicloud_resource.dns.name
   name           = "vpn"
+  type           = "A"
+  value          = var.public_ip
+  ttl            = 300
+}
+
+resource "minicloud_dns_record" "dbstudio" {
+  project        = minicloud_project.homelab.name
+  resource_group = minicloud_resource_group.data.name
+  zone           = minicloud_resource.dns.name
+  name           = "db.${var.tenant}"
   type           = "A"
   value          = var.public_ip
   ttl            = 300

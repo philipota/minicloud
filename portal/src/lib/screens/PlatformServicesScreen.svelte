@@ -198,7 +198,7 @@
             <div><p class="eyebrow">Base de données</p><h3>MiniCloud Database Studio</h3></div>
             <span class={`tag ${app.dbstudio?.status?.state === "ok" ? "ok" : "warn"}`}>{app.dbstudio?.status?.state || "non configuré"}</span>
           </div>
-          <p class="small muted">LibreDB Studio externe en mode gouvernance : connexions en lecture seule dérivées des droits RBAC, credentials scellés côté serveur.</p>
+          <p class="small muted">LibreDB Studio déployé par MiniCloud en mode gouvernance : connexions en lecture seule dérivées des droits RBAC, credentials scellés côté serveur.</p>
           <dl class="kv">
             <dt>URL publique</dt><dd class="mono small break">{app.dbstudio?.effectiveUrl || selected.endpoints?.[0] || "—"}</dd>
             <dt>Gouvernance</dt><dd>{app.dbstudio?.config?.governanceSchema || "bridge"}</dd>

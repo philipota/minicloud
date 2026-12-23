@@ -1,8 +1,11 @@
-# LibreDB Studio — composant plateforme externe
+# LibreDB Studio — déploiement externe autonome (optionnel)
 
-Ce répertoire fournit un déploiement de référence **externe** de
-[LibreDB Studio](https://libredb.org/) en mode gouvernance pour MiniCloud. MiniCloud
-ne démarre ni ne possède ce conteneur : l'opérateur le déploie sur le réseau
+Le homelab standard déploie **MiniCloud Database Studio** directement via
+OpenTofu (`minicloud_resource.dbstudio` de type `dbstudio/studio` + base
+PostgreSQL de gouvernance `dbstudio-db`), sans utiliser ce compose. Ce répertoire
+reste un déploiement de référence **externe autonome** de
+[LibreDB Studio](https://libredb.org/) en mode gouvernance pour MiniCloud
+(hors runtime MiniCloud ou développement) : l'opérateur le déploie sur le réseau
 interne des bases, expose son URL via l'ingress MiniCloud et configure son
 instance dans MiniCloud (`minicloud platform dbstudio config`).
 
