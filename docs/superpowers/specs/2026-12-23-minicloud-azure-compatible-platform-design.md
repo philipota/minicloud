@@ -8,8 +8,9 @@ Il remplace les choix itératifs antérieurs lorsqu'ils divergent : **MariaDB un
 (pas de MySQL), **Valkey et Memcached** (pas de Redis public), **Key Vault compatible API
 Azure** sans Vaultwarden, **compatibilité Azure généralisée**, **administration dans les
 quatre surfaces API/CLI/portail/Terraform (OpenTofu)**, réutilisation de composants open
-source, **stockage objet unifié autour de MinIO/S3** et **ActiveMQ Artemis seul courtier
-de messages**.
+source, **stockage objet unifié autour de MinIO/S3**, **ActiveMQ Artemis seul courtier
+de messages** et **services partagés avec comptes utilisateurs automatiques** (**Snikket**
+pour le chat XMPP et **MiniCloud Drive / Sync-in** pour le stockage fichiers).
 
 Specs et plans liés :
 
@@ -119,8 +120,9 @@ Principes non négociables :
 ### 2.5 Réutilisation de l'open source
 
 - Backends et composants retenus : PostgreSQL, MariaDB, Valkey, Memcached, MinIO,
-  ActiveMQ Artemis, Forgejo, sync-in, wg-easy, nginx, certmagic/acmez, miekg/dns,
-  bibliothèques OIDC/JWT, SDK/clients de protocole open source.
+  ActiveMQ Artemis, Forgejo, Sync-in, Snikket (Prosody), wg-easy, nginx,
+  certmagic/acmez, miekg/dns, bibliothèques OIDC/JWT, SDK/clients de protocole open
+  source.
 - Chaque choix est consigné avec version épinglée, licence, mainteneur, surface
   supportée et tests de compatibilité. Une bibliothèque/composant maintenu est préféré
   à une réimplémentation interne ; un code interne n'est justifié que pour le control
@@ -129,6 +131,58 @@ Principes non négociables :
 - Interdiction de dupliquer un moteur : un backend par capacité (MinIO pour tout l'objet,
   Artemis pour toute la messagerie, MariaDB/PostgreSQL pour SQL, Valkey/Memcached pour
   le cache).
+
+### 2.6 Services partagés et comptes utilisateurs automatiques
+
+- **Service partagé** : service déployé une fois au niveau plateforme (`scope: platform`,
+  `shared: true`), accessible à tous les utilisateurs actifs d'un tenant sans création
+  d'une ressource par souscription. Il est listé dans `GET /api/v1/platform/services`,
+  configurable par tenant/plateforme et sauvegardé/restauré.
+- **Snikket** (`shared/snikket`) : instance partagée de messagerie XMPP basée sur
+  Snikket/Prosody (messages 1:1, groupes/MUC, invitations), TLS interne, stockage
+  persistant et backup/restore. Chaque utilisateur actif de MiniCloud reçoit
+  automatiquement un compte Snikket avec un JID déterministe et unique par tenant
+  (dérivé de `tenantUID` + `principalUID`, sans collision inter-tenant), nom et email
+  synchronisés. L'authentification utilise le chemin SSO maintenu par Snikket/Prosody
+  (OIDC/authentification externe) s'il est disponible dans la version épinglée ; sinon
+  l'adaptateur crée le compte via l'interface officielle et remet un lien/secret court à
+  usage unique par le portail ou KeyVault, sans intervention administrateur et sans
+  secret dans les logs. La désactivation/suppression d'un utilisateur bloque l'accès
+  immédiatement, puis désactive/nettoye le compte selon la politique de rétention.
+- **MiniCloud Drive (Sync-in)** (`shared/drive`) : le service de type Google Drive
+  s'appelle **MiniCloud Drive** et s'appuie sur le backend open source **Sync-in**. Une
+  instance partagée fournit automatiquement à chaque utilisateur actif un compte et un
+  espace personnel (quota par plan/tenant, endpoints HTTP/WebDAV, SSO OIDC MiniCloud,
+  permissions par groupes). Les ressources `storage/drive` restent disponibles pour des
+  drives d'équipe/projet dédiés sur le même moteur et le même contrat ; il n'y a pas de
+  second moteur Drive.
+- **Registre de provisioning** : `SharedServiceAccount { UID, TenantUID, PrincipalUID,
+  ServiceID, ExternalID/JID/URI, Status (Pending|Active|Disabled|Failed|Deleted), Quota,
+  LastSyncedAt, Error }`. Aucune valeur secrète n'est renvoyée par l'API, écrite dans
+  l'audit ou les logs. Le registre est la source de vérité de l'état de provisioning ;
+  les identifiants externes sont déterministes ou conservés de façon stable.
+- **Automatisation et réconciliation** : un contrôleur idempotent réagit aux événements
+  d'annuaire (création, modification nom/email/subject, activation/désactivation,
+  suppression, changement de groupe/tenant) et aux changements de configuration d'un
+  service partagé. L'activation d'un service fait un backfill de tous les utilisateurs
+  actifs existants ; une réconciliation périodique détecte et corrige les dérives avec
+  retries/backoff ; les échecs sont visibles dans les statuts et audit/notify sans fuite
+  de secret.
+- **Identité, rôles et isolation** : la clé d'identité est le principal MiniCloud
+  (`tenantUID/principalUID`). Par défaut, tout utilisateur actif devient compte
+  utilisateur standard ; les groupes MiniCloud sont mappés vers les groupes/permissions
+  du service (par exemple rôles Sync-in) et les administrateurs du tenant vers les rôles
+  d'administration si configuré. Les comptes sont isolés par tenant ; les SPN/MSI ne
+  reçoivent pas de compte humain automatique sauf règle explicite, mais les API
+  d'administration partagées acceptent MSI/SPN via le middleware RBAC/audit commun.
+- **Administration dans les quatre surfaces** : activation/désactivation, domaine,
+  quotas par défaut, mapping de groupes, `autoProvision`, statut des comptes et
+  déclenchement d'une réconciliation sont disponibles via API, CLI, portail et
+  Terraform/OpenTofu. Le portail expose les entrées « Snikket » et « MiniCloud Drive »
+  dans Services MiniCloud avec accès direct et état du compte. Terraform utilise une
+  ressource `minicloud_shared_service` pour la configuration et une data source
+  `minicloud_shared_service_accounts` pour l'état ; les comptes utilisateurs ne sont pas
+  créés manuellement dans HCL car ils découlent de l'annuaire.
 
 ## 3. Compatibilité Azure et authentification universelle
 
@@ -178,7 +232,8 @@ Principes non négociables :
 | SQL | `sql/postgresql`, `sql/mariadb` | PostgreSQL, MariaDB | wire SQL + TLS, token MSI/SPN | **MySQL interdit** |
 | Cache | `cache/valkey`, `cache/memcached` | Valkey, Memcached | clients standards + TLS/auth | **Redis retiré du public** |
 | Stockage objet | `storage/object` (alias `storage/s3`) | MinIO unique | S3 + Azure Blob REST sur mêmes données | **pas de second backend Blob** |
-| Fichiers | `storage/drive` | sync-in | HTTP/WebDAV | — |
+| Fichiers | `shared/drive` (MiniCloud Drive, comptes personnels auto) + `storage/drive` (drives dédiés) | Sync-in unique | HTTP/WebDAV, OIDC SSO, provisioning automatique | pas de second moteur Drive |
+| Chat / XMPP | `shared/snikket` (comptes utilisateurs auto) | Snikket/Prosody | XMPP TLS, SSO ou accès court, groupes/MUC | Snikket seul moteur chat |
 | Git | `dev/git` | Forgejo | HTTP/Git TLS | — |
 | Messagerie | `messaging/broker` | ActiveMQ Artemis | AMQP 1.0, JMS, MQTT 5, Azure Service Bus/Event Hubs AMQP/CBS | **NATS et Mosquitto retirés** |
 | Réseau | DNS zone/records, ingress, DDNS, `network/vpn` | natif, wg-easy | DNS Azure-like, RFC2136/DDNS, ACME | — |
@@ -191,7 +246,8 @@ Principes non négociables :
 
 Toute nouvelle fonctionnalité (ressource, action, réglage versionné, statut, provider
 DNS, protocole de stockage/messagerie, credentials courts, identité, PKI, backup,
-observabilité) doit être administrable de façon cohérente :
+observabilité, services partagés Snikket et MiniCloud Drive, comptes automatiques et
+réconciliation) doit être administrable de façon cohérente :
 
 1. **API** : endpoint REST `/api/v1` (ou surface Azure-compatible additive) avec schéma
    OpenAPI, validation, RBAC, audit, ETag/LRO/erreurs standard, et opérations de
@@ -222,8 +278,8 @@ l'API existants plutôt que de dupliquer la logique métier.
   ClusterIP, ConfigMaps/Secrets, PVC, NetworkPolicy, hostPath limité aux certificats)
   présentent les mêmes contrats ; aucun port de sidecar n'est publié.
 - Sauvegardes/restauration testées pour les services à état (SQL, object storage,
-  Drive, Git, vault) ; santé, métriques, audit et notifications accessibles dans les
-  quatre surfaces ; RPO/RTO et limites documentés.
+  Drive, Git, vault, Snikket et comptes/espaces partagés) ; santé, métriques, audit et
+  notifications accessibles dans les quatre surfaces ; RPO/RTO et limites documentés.
 - Runtime mono-nœud, k3s mono-nœud/Deployment : pas de promesse HA multi-nœuds.
 
 ## 7. Critères d'acceptation
@@ -249,3 +305,12 @@ l'API existants plutôt que de dupliquer la logique métier.
 8. Toute nouvelle capacité figure dans la matrice d'administration avec API, CLI,
    portail, Terraform/OpenTofu et tests verts ; la CI, les scans sécurité, Graphify et la
    documentation sont à jour et honnêtes sur les limites.
+9. Chaque utilisateur actif de MiniCloud dispose automatiquement, sans action
+   administrateur, d'un compte Snikket et d'un compte/espace personnel MiniCloud Drive
+   (Sync-in), avec SSO ou accès sûr sans secret exposé ; les modifications et
+   désactivations/suppressions utilisateur sont propagées dans un délai borné, et
+   l'activation d'un service partagé fait un backfill des utilisateurs existants.
+10. Les services partagés Snikket et MiniCloud Drive sont administrables dans API, CLI,
+    portail et Terraform/OpenTofu (configuration, statut des comptes, réconciliation),
+    isolés par tenant, sauvegardés/restaurés, et n'introduisent aucun second moteur
+    XMPP ou Drive.
