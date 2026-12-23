@@ -274,3 +274,55 @@ func TestProviderHostResourcesSchema(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderPlatformResourcesSchema(t *testing.T) {
+	p := Provider()
+	if err := p.InternalValidate(); err != nil {
+		t.Fatalf("provider InternalValidate: %v", err)
+	}
+	resources := map[string][]string{
+		"minicloud_subscription":      {"name", "plan", "uid", "state"},
+		"minicloud_resource_lock":     {"project", "resource_group", "name", "kind", "provider_type", "type", "resource_name"},
+		"minicloud_resource_identity": {"project", "resource_group", "provider_type", "type", "name", "principal_id", "client_id", "identity_key"},
+		"minicloud_user":              {"name", "email", "password", "disabled", "uid"},
+		"minicloud_group_member":      {"group_uid", "principal_uid"},
+		"minicloud_application":       {"name", "redirect_uris", "scopes", "trusted", "public", "rotation_token", "client_secret"},
+		"minicloud_dns_record":        {"project", "resource_group", "zone", "name", "type", "value", "ttl"},
+		"minicloud_notify_channel":    {"project", "resource_group", "resource", "name", "type", "target"},
+		"minicloud_vault_set":         {"name", "entries", "rotation_token", "uid", "version", "key_version"},
+		"minicloud_transit_key":       {"name", "type", "derived", "convergent", "min_encryption_version", "rotation_token", "latest_version"},
+		"minicloud_setting":           {"section", "value", "version"},
+		"minicloud_resource_backup":   {"project", "resource_group", "provider_type", "type", "name", "triggers", "retain_on_destroy", "backup_uid", "path", "size_bytes", "created_at"},
+		"minicloud_resource_restore":  {"project", "resource_group", "provider_type", "type", "name", "backup_uid", "triggers", "operation_uid", "operation_status"},
+	}
+	for name, fields := range resources {
+		res := p.ResourcesMap[name]
+		if res == nil {
+			t.Fatalf("missing resource %s", name)
+		}
+		for _, field := range fields {
+			if res.Schema[field] == nil {
+				t.Fatalf("%s missing schema field %q", name, field)
+			}
+		}
+	}
+	for _, dataSource := range []string{"minicloud_resource", "minicloud_resource_secret", "minicloud_catalog"} {
+		if p.DataSourcesMap[dataSource] == nil {
+			t.Fatalf("missing data source %s", dataSource)
+		}
+	}
+	for resourceName, field := range map[string]string{
+		"minicloud_user":              "password",
+		"minicloud_application":       "client_secret",
+		"minicloud_resource_identity": "identity_key",
+		"minicloud_vault_set":         "entries",
+		"minicloud_setting":           "value",
+	} {
+		if !p.ResourcesMap[resourceName].Schema[field].Sensitive {
+			t.Fatalf("%s.%s must be sensitive", resourceName, field)
+		}
+	}
+	if !p.DataSourcesMap["minicloud_resource_secret"].Schema["value"].Sensitive {
+		t.Fatal("minicloud_resource_secret.value must be sensitive")
+	}
+}

@@ -49,6 +49,8 @@ func Provider() *schema.Provider {
 			"minicloud_vault_set":                resourceVaultSet(),
 			"minicloud_transit_key":              resourceTransitKey(),
 			"minicloud_setting":                  resourceSetting(),
+			"minicloud_resource_backup":          resourceResourceBackup(),
+			"minicloud_resource_restore":         resourceResourceRestore(),
 		},
 	}
 }
