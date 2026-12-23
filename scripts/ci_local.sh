@@ -23,6 +23,7 @@ echo "== scan anti-secrets =="
 ./scripts/scan-secrets.sh .
 
 echo "== tests et vet Go (MiniCloud) =="
+go test ./internal/integration -run 'Conformance|AdminSurface'
 go test ./...
 go vet ./...
 

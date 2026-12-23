@@ -1,0 +1,17 @@
+# Matrice d'administration API / CLI / portail / Terraform
+
+Cette matrice est vérifiée par `internal/integration/admin_surface_test.go`. Chaque
+capacité marquée comme annoncée doit avoir ses quatre surfaces, avec le même RBAC et le
+même audit. Les tests d'administration de la CI échouent si une surface manque.
+
+| Capacité | API | CLI | Portail | Terraform/OpenTofu | RBAC/Audit | Tests | Limites |
+|---|---|---|---|---|---|---|---|
+| `organization-project` | `/api/v1/tenants/{tenant}/projects` et souscriptions/groupes | `minicloud project`, `subscription`, `resource-group` | `OrganizationProjectsScreen` | `minicloud_project`, `minicloud_subscription`, `minicloud_resource_group` | Permissions organisation + audit | `TestAdminSurfaceMatrixAndParity`, tests serveur organisation | Groupes de ressources via API/CLI/TF, portail projet |
+| `identity-users` | `/api/v1/tenants/{tenant}/directory/users` | `minicloud identity user list|create|update|delete` | `IdentityUsersScreen` | `minicloud_user` | `directory/*`, audit sans secret | `TestDirectoryCRUDManagedIdentityMembershipAndRBAC` | MFA/password suivent les routes dédiées |
+| `oidc-applications` | `/api/v1/tenants/{tenant}/applications` | `minicloud identity application ...` | `IdentityApplicationsScreen` | `minicloud_application`, rôles/mappings | RBAC applications + audit | `TestAdminSurfaceMatrixAndParity`, tests OIDC | Flux SDK réels documentés dans la matrice Azure |
+| `managed-identities` | `/api/v1/tenants/{tenant}/managedIdentities`, `userAssignedIdentities` | `minicloud identity managed-identity ...` | `IdentityManagedIdentitiesScreen` | `minicloud_user_assigned_identity`, `minicloud_federated_identity_credential`, `minicloud_resource_identity` | RBAC identité + audit | `TestDirectoryCRUDManagedIdentityMembershipAndRBAC` | Compatibilité SDK MSI en Task 2 |
+| `rbac-roles` | `/api/v1/roles`, `/roleAssignments` | `minicloud role ...` | `IdentityRolesScreen` | `minicloud_role`, `minicloud_role_assignment` | RBAC + audit | `TestAdminSurfaceMatrixAndParity` | Rôles applicatifs couverts avec les applications |
+| `resources` | `/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}` | `minicloud resource ...` | `ResourcesScreen`, `ResourceCreateScreen`, `ResourceDetailScreen` | `minicloud_resource` + data source `minicloud_resource` | RBAC ressource, locks, audit | `TestFoundationEndToEnd`, tests resources | Actions/backups par contrat de service |
+| `vault-sets` | `/api/v1/tenants/{tenant}/vault/sets` | `minicloud vault list|show|create|update|reveal|rotate|delete` | `VaultScreen` | `minicloud_vault_set`, `minicloud_vault_secret` | `vault/*`, révélation auditée sans valeur | `TestAdminSurfaceMatrixAndParity`, tests vault | Data plane Azure Key Vault en Task 8 |
+| `settings` | `/api/v1/settings`, `/api/v1/settings/{section}` | `minicloud settings list|get|set|plan` | `PlatformSettingsScreen` | `minicloud_setting` | `settings/*`, secrets write-only | `TestAdminSurfaceMatrixAndParity` | Sections versionnées validées côté serveur |
+| `catalog` | `/api/v1/catalog`, `/api/v1/services`, `/api/v1/platform/services` | `minicloud catalog list`, `platform service list` | `ResourceCreateScreen`, `PlatformServicesScreen` | data source `minicloud_catalog` | Lecture RBAC | `TestAdminSurfaceMatrixAndParity`, `TestServiceCatalogHidesBackendsAndGroupsVersions` | Nouvelles capacités ajoutées avec leurs 4 surfaces |
