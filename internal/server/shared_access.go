@@ -8,6 +8,7 @@ import (
 )
 
 func (s *Server) handleSharedServicesAccess(w http.ResponseWriter, r *http.Request) {
+	s.registerSharedVPNRoutes()
 	p, _ := s.principal(r)
 	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
 	if err != nil || ten.UID != p.TenantUID {
