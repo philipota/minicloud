@@ -1026,8 +1026,11 @@ func runPlatformCatalog(ctx context.Context, client *APIClient, env *Env, global
 		if len(args) >= 2 && args[1] == "resync" {
 			return runPlatformSharedResync(ctx, client, env, globals, args[2:])
 		}
+		if len(args) >= 2 && args[1] == "dbstudio" {
+			return runPlatformDBStudio(ctx, client, env, globals, args[2:])
+		}
 		if len(args) < 3 || args[1] != "service" || args[2] != "list" {
-			return errors.New("usage: platform service list | access | shared-accounts | config list|get|set | resync | meet create|list|show|delete | health | vpn status|peers list|create|config|revoke")
+			return errors.New("usage: platform service list | access | shared-accounts | config list|get|set | resync | dbstudio status|connections|config|resync|client-secret | meet create|list|show|delete | health | vpn status|peers list|create|config|revoke")
 		}
 		var out map[string]any
 		if err := client.Do(ctx, http.MethodGet, "/api/v1/platform/services", nil, &out); err != nil {

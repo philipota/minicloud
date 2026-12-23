@@ -59,6 +59,54 @@ func (s *Store) EnsurePortalClient(ctx context.Context, tenantUID string) (domai
 	return c, nil
 }
 
+// EnsureDBStudioClient returns the managed confidential OIDC client used by
+// the external LibreDB Studio. The client defaults to the "user" role for any
+// active tenant user; group mappings can add "admin".
+func (s *Store) EnsureDBStudioClient(ctx context.Context, tenantUID, secretHash, redirectURI string) (domain.OAuthClient, error) {
+	if c, err := s.GetOAuthClient(ctx, tenantUID, "minicloud-dbstudio"); err == nil {
+		if strings.TrimSpace(redirectURI) != "" && (len(c.RedirectURIs) != 1 || c.RedirectURIs[0] != redirectURI) {
+			c.RedirectURIs = []string{redirectURI}
+			if err := s.UpdateOAuthClient(ctx, tenantUID, c.ClientID, c); err != nil {
+				return domain.OAuthClient{}, err
+			}
+		}
+		if strings.TrimSpace(secretHash) != "" && c.SecretHash == "" {
+			if err := s.UpdateOAuthClientSecret(ctx, tenantUID, c.ClientID, secretHash); err != nil {
+				return domain.OAuthClient{}, err
+			}
+			c.SecretHash = secretHash
+		}
+		c.SecretHash = ""
+		return c, nil
+	} else if !errors.Is(err, ErrNotFound) {
+		return domain.OAuthClient{}, err
+	}
+	now := nowUTC()
+	c := domain.OAuthClient{
+		TenantUID: tenantUID, ClientID: "minicloud-dbstudio", Name: "MiniCloud Database Studio",
+		Public: false, Trusted: false, SecretHash: secretHash,
+		RedirectURIs: []string{redirectURI},
+		Scopes:       []string{"openid", "profile", "email"},
+		CreatedAt:    now, UpdatedAt: now,
+	}
+	if strings.TrimSpace(redirectURI) == "" {
+		c.RedirectURIs = []string{}
+	}
+	_, err := s.client.OAuthClient.Create().
+		SetTenantUID(c.TenantUID).SetClientID(c.ClientID).SetName(c.Name).SetPublic(c.Public).
+		SetPrincipalUID(c.ServicePrincipalID).SetSecretHash(c.SecretHash).SetClientCertificate(c.ClientCertificate).
+		SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).SetTrusted(c.Trusted).
+		SetCreatedAt(now).SetUpdatedAt(now).Save(ctx)
+	if entIsConstraint(err) {
+		return s.GetOAuthClient(ctx, tenantUID, "minicloud-dbstudio")
+	}
+	if err != nil {
+		return domain.OAuthClient{}, err
+	}
+	c.SecretHash = ""
+	return c, nil
+}
+
 func (s *Store) EnsureCLIClient(ctx context.Context, tenantUID string) (domain.OAuthClient, error) {
 	if c, err := s.GetOAuthClient(ctx, tenantUID, "minicloud-cli"); err == nil {
 		return c, nil
@@ -429,6 +477,10 @@ func (s *Store) DeleteAppRoleMapping(ctx context.Context, tenantUID, clientID, g
 }
 
 func (s *Store) AppRolesForGroups(ctx context.Context, tenantUID, clientID string, groups []string) ([]string, error) {
+	roles := map[string]bool{}
+	if clientID == "minicloud-dbstudio" && strings.TrimSpace(tenantUID) != "" {
+		roles["user"] = true
+	}
 	set := map[string]bool{}
 	clean := make([]string, 0, len(groups))
 	for _, raw := range groups {
@@ -439,19 +491,17 @@ func (s *Store) AppRolesForGroups(ctx context.Context, tenantUID, clientID strin
 		set[g] = true
 		clean = append(clean, g)
 	}
-	if len(clean) == 0 {
-		return []string{}, nil
-	}
-	rows, err := s.client.OAuthAppRoleMapping.Query().Where(
-		oauthapprolemapping.TenantUIDEQ(tenantUID), oauthapprolemapping.ClientIDEQ(clientID),
-		oauthapprolemapping.GroupNameIn(clean...),
-	).All(ctx)
-	if err != nil {
-		return nil, err
-	}
-	roles := map[string]bool{}
-	for _, row := range rows {
-		roles[row.Role] = true
+	if len(clean) > 0 {
+		rows, err := s.client.OAuthAppRoleMapping.Query().Where(
+			oauthapprolemapping.TenantUIDEQ(tenantUID), oauthapprolemapping.ClientIDEQ(clientID),
+			oauthapprolemapping.GroupNameIn(clean...),
+		).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			roles[row.Role] = true
+		}
 	}
 	out := make([]string, 0, len(roles))
 	for role := range roles {

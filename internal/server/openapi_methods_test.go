@@ -83,6 +83,14 @@ func TestOpenAPIMethodsReflectRegisteredRoutes(t *testing.T) {
 	assertOpenAPIMethods(t, paths, sharedBase+"/vpn/config/{peer}", "get")
 	assertOpenAPIMethods(t, paths, "/api/v1/platform/services/{service}", "get", "put")
 	assertOpenAPIMethods(t, paths, "/api/v1/platform/services/{service}/resync", "post")
+	dbstudioBase := "/api/v1/tenants/{tenant}/dbstudio"
+	assertOpenAPIMethods(t, paths, dbstudioBase+"/config", "get", "put")
+	assertOpenAPIMethods(t, paths, dbstudioBase+"/client-secret", "post")
+	assertOpenAPIMethods(t, paths, dbstudioBase+"/connections", "get")
+	assertOpenAPIMethods(t, paths, dbstudioBase+"/status", "get")
+	assertOpenAPIMethods(t, paths, dbstudioBase+"/resync", "post")
+	assertOpenAPIMethods(t, paths, dbstudioBase+"/activity", "get")
+	assertOpenAPIMethods(t, paths, dbstudioBase+"/access", "get")
 
 	creds := "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/credentials"
 	assertOpenAPIMethods(t, paths, creds+":issue", "post")

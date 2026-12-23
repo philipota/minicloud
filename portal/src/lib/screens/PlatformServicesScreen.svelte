@@ -192,6 +192,29 @@
         {/if}
       </div>
 
+      {#if selected.id === "dbstudio"}
+        <div class="panel panel-pad" style="margin-top:1rem">
+          <div class="section-head">
+            <div><p class="eyebrow">Base de données</p><h3>MiniCloud Database Studio</h3></div>
+            <span class={`tag ${app.dbstudio?.status?.state === "ok" ? "ok" : "warn"}`}>{app.dbstudio?.status?.state || "non configuré"}</span>
+          </div>
+          <p class="small muted">LibreDB Studio externe en mode gouvernance : connexions en lecture seule dérivées des droits RBAC, credentials scellés côté serveur.</p>
+          <dl class="kv">
+            <dt>URL publique</dt><dd class="mono small break">{app.dbstudio?.effectiveUrl || selected.endpoints?.[0] || "—"}</dd>
+            <dt>Gouvernance</dt><dd>{app.dbstudio?.config?.governanceSchema || "bridge"}</dd>
+            <dt>Statut</dt><dd>{app.dbstudio?.status?.message || (app.dbstudio?.config?.enabled ? "configuré" : "désactivé")}</dd>
+            <dt>Canari</dt><dd>{app.dbstudio?.status?.canaryOk ? "OK" : "non vérifié"}</dd>
+          </dl>
+          {#if selectedAccess?.canUse && app.dbstudio?.config?.enabled && app.dbstudio?.effectiveUrl}
+            <div class="row" style="margin-top:.75rem">
+              <a class="btn btn-primary" href={app.dbstudio.effectiveUrl} target="_blank" rel="noopener noreferrer">Ouvrir DB Studio</a>
+            </div>
+          {:else if !selectedAccess?.canUse}
+            <p class="small muted" style="margin-top:.75rem">Permission <code>shared/dbstudio/use</code> requise.</p>
+          {/if}
+        </div>
+      {/if}
+
       {#if isSharedService}
         <div class="panel panel-pad" style="margin-top:1rem">
           <div class="section-head">

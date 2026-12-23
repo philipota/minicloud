@@ -9,6 +9,13 @@ paths = [
 ]
 
 [[allowlists]]
+description = "LibreDB lsb1 governance test vectors contain published test-only keys"
+ruleIDs = ["generic-api-key"]
+paths = [
+  '''(^|/)internal/dbstudio/contract/lsb1-vectors\.json$''',
+]
+
+[[allowlists]]
 description = "Graphify generated cache (not tracked source)"
 paths = [
   '''(^|/)graphify-out/cache/''',

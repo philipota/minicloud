@@ -45,3 +45,34 @@ func TestAuthorizeMatrixAndInheritance(t *testing.T) {
 		t.Fatal("actions list")
 	}
 }
+
+func TestDBStudioActionsAndScopeInheritance(t *testing.T) {
+	if !PermissionForAction(ActionSharedDBStudioUse) || !PermissionForAction(ActionDatabasesRead) {
+		t.Fatal("DB Studio actions missing from AllActions")
+	}
+	for _, name := range []string{"owner", "contributor", "operator"} {
+		role := BuiltInRoles[name]
+		foundUse, foundRead := false, false
+		for _, action := range role {
+			foundUse = foundUse || action == ActionSharedDBStudioUse
+			foundRead = foundRead || action == ActionDatabasesRead
+		}
+		if !foundUse || !foundRead {
+			t.Fatalf("%s must include DB Studio use and database read", name)
+		}
+	}
+	for _, action := range BuiltInRoles["reader"] {
+		if action == ActionSharedDBStudioUse || action == ActionDatabasesRead {
+			t.Fatalf("reader must not receive %s by default", action)
+		}
+	}
+	scope := Scope{Type: domain.ScopeResource, TenantUID: "t", ProjectUID: "p", ResourceGroupUID: "g", ResourceUID: "r"}
+	assignments := []domain.RoleAssignment{{UID: "ra", PrincipalUID: "u", Role: "db-reader", ScopeType: "project", ScopeUID: "p", TenantUID: "t"}}
+	custom := map[string][]Action{"db-reader": {ActionDatabasesRead}}
+	if !AuthorizeWithRoles(assignments, nil, ActionDatabasesRead, scope, custom) {
+		t.Fatal("project-scoped databases/read must inherit to resource target")
+	}
+	if AuthorizeWithRoles(assignments, nil, ActionSharedDBStudioUse, scope, custom) {
+		t.Fatal("database read must not grant service access")
+	}
+}

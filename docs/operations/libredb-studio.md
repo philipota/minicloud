@@ -1,0 +1,184 @@
+# MiniCloud Database Studio (LibreDB Studio externe)
+
+MiniCloud Database Studio permet à un utilisateur autorisé de consulter dans
+LibreDB Studio toutes les bases SQL auxquelles il possède un droit de lecture
+MiniCloud, sans configurer de connexion ni recevoir de mot de passe dans le
+navigateur.
+
+LibreDB Studio est un **composant plateforme externe** : MiniCloud ne déploie ni
+ne supervise le conteneur Studio ni son PostgreSQL de gouvernance. MiniCloud
+fournit l'intégration control plane (RBAC, projection des connexions, scellement
+des credentials, révocation, audit) et le déploiement de référence
+[`examples/libredb-studio/`](../../examples/libredb-studio/README.md).
+
+## Fonctionnement
+
+1. MiniCloud publie dans un schéma PostgreSQL `bridge` (contrat de gouvernance
+   LibreDB v1) les connexions autorisées, les grants par `sub` OIDC, les
+   réglages, les révocations de session et les canaris de scellement.
+2. LibreDB Studio s'authentifie auprès de MiniCloud Identity via OIDC
+   (`clientId: minicloud-dbstudio`) et lit le snapshot de gouvernance.
+3. MiniCloud provisionne pour chaque connexion un utilisateur SQL read-only
+   dédié (`mc_ro_<hash>`) et scelle son mot de passe en `lsb1` avec la clé
+   publique X25519 du Studio. Le navigateur ne reçoit que l'identifiant de
+   connexion.
+4. LibreDB ouvre la base uniquement côté serveur avec ce credential read-only,
+   isole les sessions par utilisateur et renvoie les événements de requête
+   expurgés (`query_events_v1`).
+
+## Autorisations et permissions
+
+| Action RBAC | Portée | Effet |
+| --- | --- | --- |
+| `shared/dbstudio/use` | tenant | Accès au service plateforme DB Studio |
+| `databases/read` | ressource (héritée projet/groupe/tenant) | Lecture des données SQL d'une ressource |
+
+Les rôles `owner`, `contributor` et `operator` reçoivent ces actions par défaut ;
+`reader` ne reçoit pas `databases/read` automatiquement. Un rôle personnalisé
+peut les accorder séparément. Les services principaux et identités managées ne
+sont jamais projetés dans les grants. Seuls `sql/postgresql`, `db/postgresql`,
+`sql/mariadb`, `sql/mysql` et `sql/tidb` (protocole MySQL) sont éligibles.
+
+Une connexion est créée par base déclarée d'une ressource SQL. Une ressource
+postgresql/mariadb multi-bases produit ainsi plusieurs connexions avec un
+utilisateur DB read-only par connexion.
+
+## Configuration côté MiniCloud
+
+Variables serveur (fichier secret `0600` recommandé) :
+
+| Variable | Rôle |
+| --- | --- |
+| `MINICLOUD_DBSTUDIO_GOVERNANCE_DSN` ou `MINICLOUD_DBSTUDIO_GOVERNANCE_DSN_FILE` | DSN PostgreSQL du rôle `libredb_platform` (gouvernance). Optionnel : sans DSN, les API de configuration/status/liste fonctionnent mais aucune publication n'est faite. |
+| `MINICLOUD_DBSTUDIO_SCHEMA` | Schéma de gouvernance par défaut (`bridge`). |
+
+Configuration par tenant (API `/api/v1/tenants/{tenant}/dbstudio/config`,
+CLI `minicloud platform dbstudio config set`, permission `settings/manage`) :
+`enabled`, `studioUrl`, `governanceSchema`, `instanceId`, `sealerKid`,
+`sealerPublicKey` (clé publique X25519 brute 32 octets en base64url sans
+padding). Aucun secret n'est accepté dans cette configuration.
+
+Commandes utiles :
+
+```bash
+# Configurer l'URL Studio et la clé publique de scellement
+minicloud platform dbstudio config set \
+  --enabled --studio-url https://db.<tenant>.<domaine> \
+  --governance-schema bridge --instance-id studio-<tenant> \
+  --sealer-kid <kid> --sealer-public-key <base64url-32-bytes>
+
+# Générer/réinitialiser le secret client OIDC (affiché une seule fois)
+minicloud platform dbstudio client-secret
+
+# Vérifier l'état, les connexions visibles et forcer une projection
+minicloud platform dbstudio status
+minicloud platform dbstudio connections
+minicloud platform dbstudio resync
+```
+
+Le contrôleur MiniCloud publie la projection à chaque passe
+(`reconcileIntervalSeconds`, 30 s par défaut). La désactivation/suppression d'un
+utilisateur retire ses grants et publie une révocation de session Studio.
+
+## Configuration du composant externe
+
+Prérequis : PostgreSQL 15+ pour la gouvernance et le stockage interne Studio,
+image LibreDB épinglée (`ghcr.io/libredb/libredb-studio:<version>`), accès
+réseau interne aux bases MiniCloud et TLS vérifié avec la CA interne.
+
+Appliquer le schéma de gouvernance (`examples/libredb-studio/governance.sql`,
+généré pour le schéma `bridge`) avec le rôle administrateur, puis créer les
+rôles de connexion `libredb_platform` et `libredb_studio` avec leurs mots de
+passe. Le schéma crée les objets, vues `security_barrier`, triggers
+`NOTIFY libredb_bridge`, fonction `trim_query_events` et grants prévus par le
+contrat v1.
+
+Variables Studio essentielles (voir
+[`examples/libredb-studio/studio.env.example`](../../examples/libredb-studio/studio.env.example)) :
+
+```env
+NEXT_PUBLIC_AUTH_PROVIDER=oidc
+OIDC_ISSUER=https://cloud.<domaine>/identity/<tenant>/v1
+OIDC_CLIENT_ID=minicloud-dbstudio
+OIDC_CLIENT_SECRET=<secret fourni par minicloud platform dbstudio client-secret>
+OIDC_PUBLIC_URL=https://db.<tenant>.<domaine>
+OIDC_ROLE_CLAIM=roles
+OIDC_ADMIN_ROLES=admin
+OIDC_USER_ROLES=user
+OIDC_PROMPT=omit
+OIDC_AUTO_REDIRECT=true
+AUTH_COOKIE_SECURE=true
+
+GOVERNANCE_SOURCE=postgres
+GOVERNANCE_POSTGRES_URL=postgresql://libredb_studio:<password>@<pg>:5432/<db>?sslmode=verify-full
+GOVERNANCE_POSTGRES_SCHEMA=bridge
+GOVERNANCE_INSTANCE_ID=studio-<tenant>
+GOVERNANCE_PRIVATE_KEYS_FILE=/run/secrets/libredb_keyring.json
+GOVERNANCE_ALLOWED_ENGINES=postgres,mysql
+
+STORAGE_PROVIDER=postgres
+STORAGE_POSTGRES_URL=postgresql://libredb_storage:<password>@<pg>:5432/<db>?sslmode=verify-full
+STORAGE_POSTGRES_SCHEMA=libredb_storage_<tenant>
+STORAGE_ENCRYPTION_KEY=<secret aléatoire distinct de JWT_SECRET>
+JWT_SECRET=<secret aléatoire ≥ 32 caractères>
+
+ALLOW_CUSTOM_CONNECTIONS=false
+LIBREDB_AGENT_ENABLED=false
+LIBREDB_MCP_ENABLED=false
+LIBREDB_EMBEDDED_SAMPLE=false
+NODE_EXTRA_CA_CERTS=/etc/minicloud/ca/trust-bundle.pem
+```
+
+Ne pas définir `ADMIN_PASSWORD`, `USER_PASSWORD`, `LAUNCH_TOKEN_SECRET`, de
+seed/sample, ni de variables `LLM_*` : le mode gouvernance LibreDB refuse ces
+configurations au démarrage.
+
+Le keyring privé doit être un fichier JSON
+`{"version":1,"keys":["<private-x25519-base64url>"]}`, monté en lecture seule
+avec le mode `0400` et le uid de l'utilisateur du conteneur (1001). La clé
+publique et le `kid` correspondants sont enregistrés dans la configuration
+MiniCloud (`sealerKid`, `sealerPublicKey`). Ne jamais placer la clé privée dans
+une variable d'environnement ni dans Git.
+
+## Rotation de clé et sauvegardes
+
+1. Générer une nouvelle paire X25519 et ajouter la nouvelle clé privée au
+   keyring Studio (en conservant l'ancienne), redémarrer Studio.
+2. Vérifier dans `GET /api/v1/tenants/{tenant}/dbstudio/status` que le heartbeat
+   liste les deux `kid` et que `canary` est `ok`.
+3. Mettre à jour `sealerKid`/`sealerPublicKey` dans la configuration MiniCloud.
+4. Lancer `minicloud platform dbstudio resync` : les nouvelles connexions sont
+   scellées avec la nouvelle clé et les utilisateurs SQL read-only sont
+   reprovisionnés/rotés ; les sessions Studio concernées sont fermées au
+   rechargement.
+5. Retirer l'ancienne clé du keyring et redémarrer Studio lorsque toutes les
+   enveloppes ont été renouvelées.
+
+Sauvegarder le PostgreSQL de gouvernance et conserver l'escrow des anciennes
+clés privées aussi longtemps que des backups contenant leurs enveloppes sont
+conservés.
+
+## Audit, limites et dépannage
+
+- Les événements de requête sont exposés par
+  `GET /api/v1/tenants/{tenant}/dbstudio/activity` (permission `audit/read`) et
+  sur le portail ; la capture par défaut est `redacted` et
+  `queryLog.onSinkFailure=refuse` refuse les requêtes si l'audit ne peut pas être
+  enregistré.
+- `status` indique `not_configured` sans DSN, `degraded` si le heartbeat Studio
+  est absent/ancien ou si un canari échoue, `unavailable` si la gouvernance ne
+  répond pas.
+- Un Studio et un schéma de gouvernance par tenant ; PostgreSQL 15+ requis.
+- TiDB utilise le driver LibreDB `mysql` avec ses limites connues
+  (statistiques initiales, slow-query vide, maintenance limitée à Analyze).
+  MiniCloud n'expose pas encore de type de ressource `sql/tidb` : le pont est
+  prêt pour ce type dès son ajout, mais le TiDB du control plane n'est pas
+  exposé par défaut.
+- La lecture seule est imposée par les grants MiniCloud + l'utilisateur SQL
+  dédié (`SELECT`/`SHOW VIEW`, PostgreSQL `default_transaction_read_only`). En
+  cas de compromission d'un mot de passe read-only, lancer un `resync` après
+  rotation de la clé ou supprimer la connexion pour retirer l'accès.
+- La version LibreDB et les fichiers du contrat v1 sont épinglés dans
+  `internal/dbstudio/contract/` ; mettre à jour la version, rejouer les tests de
+  conformité et vérifier la compatibilité du contrat avant tout changement
+  d'image.

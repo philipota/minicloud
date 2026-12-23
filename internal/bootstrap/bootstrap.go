@@ -19,6 +19,7 @@ import (
 	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/controller"
 	"github.com/philipota/minicloud/internal/database"
+	"github.com/philipota/minicloud/internal/dbstudio"
 	"github.com/philipota/minicloud/internal/ddns"
 	"github.com/philipota/minicloud/internal/mfa"
 	"github.com/philipota/minicloud/internal/operations"
@@ -559,5 +560,5 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 	if err := providers.RegisterAll(cat, rsvc, rtDriver, secSvc, st, stateDir); err != nil {
 		return nil, err
 	}
-	return controller.New(controller.Deps{Store: st, Settings: setSvc, Audit: al, Ops: ops, Resources: rsvc, Catalog: cat}), nil
+	return controller.New(controller.Deps{Store: st, Settings: setSvc, Audit: al, Ops: ops, Resources: rsvc, Catalog: cat, DBStudio: dbstudio.NewReconciler(st, rsvc)}), nil
 }

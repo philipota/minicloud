@@ -33,7 +33,7 @@
     catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], sharedAccounts: {}, sharedConfigs: {}, sharedPrincipalUid: "", createdMeeting: null, selectedMeeting: null, resyncResult: null, settings: {}, roles: [],
     messagingBrokerNamespace: "default", messagingBrokerQueues: [], messagingBrokerTopics: [], messagingBrokerSubscriptions: [], messagingBrokerMessages: [],
     dnsSubscription: "default", dnsGroup: "default", dnsZone: "", dnsZones: [], dnsRecords: [],
-    platformHealth: null, pkiStatus: null, vpnPeers: [], vpnPeerConfig: null,
+    platformHealth: null, pkiStatus: null, vpnPeers: [], vpnPeerConfig: null, dbstudio: null,
     resourceCredentials: [], issuedCredential: null,
     servicePrincipals: [], localUsers: [], applications: [], principalGroups: [],
     principals: [], managedIdentities: [], assignments: [], vaultSets: [],
@@ -167,6 +167,7 @@
         await actions.loadSharedConfigs();
         app.platformHealth = await api.get("/api/v1/health").catch(() => null);
         app.pkiStatus = await api.get("/api/v1/pki/status").catch(() => null);
+        app.dbstudio = await api.get(`/api/v1/tenants/${t}/dbstudio/status`).catch(() => null);
         app.vpnPeers = [];
         if (app.me?.kind === "user" && (app.sharedAccess || []).some((a: any) => a.serviceId === "vpn" && a.canConnect)) {
           try { app.vpnPeers = (await api.get(`/api/v1/tenants/${t}/shared-services/vpn/peers`)).items || []; } catch { app.vpnPeers = []; }

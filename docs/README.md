@@ -21,6 +21,7 @@ MiniCloud est un control plane homelab générique écrit en **Go**, livré avec
 | [Exemple homelab](examples/homelab.md) | Déploiement pas-à-pas en deux couches (`bootstrap/` hôte puis `platform/` tenant), credentials discovery, exploitation, sauvegardes, limites et suppression |
 | [Inventaire services et homelab](reference/services-homelab-inventory.md) | Inventaire factuel : catalogue, alias legacy, services plateforme/partagés, ressources HCL utilisées et non utilisées, routes portail |
 | [Migration vendor-neutral](operations/migration-vendor-neutral.md) | Correspondances ancien → nouveau pour CLI, OpenTofu, portail, chemins API, audit, clé DNS persistée et contrat MSI/MSAL |
+| [MiniCloud Database Studio](operations/libredb-studio.md) | Intégration LibreDB Studio externe en mode gouvernance : RBAC, connexions SQL en lecture seule, scellement lsb1, révocation, audit et exploitation |
 
 ## Carte du dépôt
 

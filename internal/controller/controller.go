@@ -29,6 +29,19 @@ type Deps struct {
 	Catalog        *catalog.Registry
 	Credentials    CredentialLeaseCleaner
 	SharedServices SharedServiceRuntime
+	DBStudio       DBStudioRuntime
+}
+
+// DBStudioRuntime is the optional controller seam used to publish the LibreDB
+// governance projection (connections, grants, sealed credentials and canary).
+type DBStudioRuntime interface {
+	ReconcileAll(ctx context.Context, now time.Time) (synced int, failed int, errors []string)
+}
+
+type DBStudioReport struct {
+	TenantsSynced int      `json:"tenantsSynced"`
+	TenantsFailed int      `json:"tenantsFailed"`
+	Errors        []string `json:"errors,omitempty"`
 }
 
 type Engine struct {
@@ -75,6 +88,7 @@ type Report struct {
 	PurgedOperations   int64                     `json:"purgedOperations"`
 	CredentialsCleaned int                       `json:"credentialsCleaned"`
 	SharedServices     SharedServicesReport      `json:"sharedServices"`
+	DBStudio           DBStudioReport            `json:"dbStudio"`
 }
 
 func New(deps Deps) *Engine {
@@ -183,6 +197,13 @@ func (e *Engine) RunOnce(ctx context.Context, now time.Time) (Report, error) {
 		return report, nil
 	}
 	report.SharedServices = e.reconcileSharedServices(workCtx)
+	if leaseLost.Load() {
+		return report, nil
+	}
+	if e.deps.DBStudio != nil {
+		synced, failed, errs := e.deps.DBStudio.ReconcileAll(workCtx, now)
+		report.DBStudio = DBStudioReport{TenantsSynced: synced, TenantsFailed: failed, Errors: errs}
+	}
 	if leaseLost.Load() {
 		return report, nil
 	}

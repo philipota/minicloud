@@ -1,0 +1,83 @@
+# Reference external deployment for MiniCloud Database Studio (LibreDB Studio).
+# No secret is stored here; copy studio.env.example to .env outside git and
+# keep it mode 0600. Pin an exact LibreDB image version for production.
+services:
+  libredb-governance-db:
+    image: docker.io/library/postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${LIBREDB_POSTGRES_DB:?set LIBREDB_POSTGRES_DB}
+      POSTGRES_USER: ${LIBREDB_POSTGRES_ADMIN_USER:?set LIBREDB_POSTGRES_ADMIN_USER}
+      POSTGRES_PASSWORD_FILE: /run/secrets/libredb_postgres_admin_password
+    secrets:
+      - libredb_postgres_admin_password
+    volumes:
+      - libredb-governance-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  libredb-studio:
+    image: ${LIBREDB_STUDIO_IMAGE:-ghcr.io/libredb/libredb-studio:latest}
+    restart: unless-stopped
+    depends_on:
+      libredb-governance-db:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      NEXT_PUBLIC_AUTH_PROVIDER: oidc
+      GOVERNANCE_SOURCE: postgres
+      GOVERNANCE_ALLOWED_ENGINES: postgres,mysql
+      STORAGE_PROVIDER: postgres
+      ALLOW_CUSTOM_CONNECTIONS: "false"
+      AUTH_COOKIE_SECURE: "true"
+      LIBREDB_AGENT_ENABLED: "false"
+      LIBREDB_MCP_ENABLED: "false"
+      LIBREDB_EMBEDDED_SAMPLE: "false"
+    volumes:
+      - ./keyring.json:/run/secrets/libredb_keyring.json:ro
+    secrets:
+      - libredb_postgres_admin_password
+    # Studio must reach the internal database network of MiniCloud resources.
+    networks:
+      - libredb-internal
+      - minicloud-internal
+    expose:
+      - "3000"
+    # Put MiniCloud ingress / reverse proxy in front of port 3000; do not
+    # publish 3000 publicly.
+
+  libredb-postgres-migrate:
+    image: docker.io/library/postgres:17-alpine
+    profiles: ["migrate"]
+    depends_on:
+      libredb-governance-db:
+        condition: service_healthy
+    env_file:
+      - .env
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        psql "$${GOVERNANCE_POSTGRES_URL_ADMIN}" -v ON_ERROR_STOP=1
+        -f /migrations/governance.sql
+    volumes:
+      - ./governance.sql:/migrations/governance.sql:ro
+    networks:
+      - libredb-internal
+
+secrets:
+  libredb_postgres_admin_password:
+    file: ./secrets/libredb_postgres_admin_password
+
+volumes:
+  libredb-governance-data: {}
+
+networks:
+  libredb-internal:
+    driver: bridge
+  minicloud-internal:
+    external: true
+    name: ${MINICLOUD_INTERNAL_NETWORK:-minicloud-internal}
