@@ -401,7 +401,7 @@ func (p *Publisher) Status(ctx context.Context) (Status, error) {
 		return Status{State: "unavailable", Message: "contrat de gouvernance indisponible"}, nil
 	}
 	st := Status{State: "ok", ContractVersion: version}
-	rows, err := p.pool.Query(ctx, fmt.Sprintf(`SELECT instance_id, listener_state, snapshot_loaded_at, last_seen_at, canary FROM %s.studio_instances_v1 ORDER BY last_seen_at DESC`, quoteSchema(p.schema)))
+	rows, err := p.pool.Query(ctx, fmt.Sprintf(`SELECT instance_id, listener_state, snapshot_loaded_at, last_seen_at, canary FROM %s.studio_instance ORDER BY last_seen_at DESC`, quoteSchema(p.schema)))
 	if err == nil {
 		defer rows.Close()
 		for rows.Next() {
@@ -465,7 +465,7 @@ func (p *Publisher) ListQueryEvents(ctx context.Context, limit int) ([]QueryEven
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 		SELECT event_id::text, started_at, finished_at, subject, connection_id, COALESCE(connection_name, ''),
 		       COALESCE(engine, ''), source, statement_type, COALESCE(statement, ''), status, duration_ms, row_count, COALESCE(error_code, '')
-		FROM %s.query_events_v1 ORDER BY started_at DESC LIMIT $1`, quoteSchema(p.schema)), limit)
+		FROM %s.query_event WHERE contract_version = 1 ORDER BY started_at DESC LIMIT $1`, quoteSchema(p.schema)), limit)
 	if err != nil {
 		return nil, err
 	}
