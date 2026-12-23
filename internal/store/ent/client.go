@@ -44,6 +44,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/secret"
 	"github.com/philipota/minicloud/internal/store/ent/setting"
 	"github.com/philipota/minicloud/internal/store/ent/setuptoken"
+	"github.com/philipota/minicloud/internal/store/ent/sharedmeeting"
 	"github.com/philipota/minicloud/internal/store/ent/sharedserviceaccount"
 	"github.com/philipota/minicloud/internal/store/ent/subscription"
 	"github.com/philipota/minicloud/internal/store/ent/tenant"
@@ -120,6 +121,8 @@ type Client struct {
 	Setting *SettingClient
 	// SetupToken is the client for interacting with the SetupToken builders.
 	SetupToken *SetupTokenClient
+	// SharedMeeting is the client for interacting with the SharedMeeting builders.
+	SharedMeeting *SharedMeetingClient
 	// SharedServiceAccount is the client for interacting with the SharedServiceAccount builders.
 	SharedServiceAccount *SharedServiceAccountClient
 	// Subscription is the client for interacting with the Subscription builders.
@@ -179,6 +182,7 @@ func (c *Client) init() {
 	c.Secret = NewSecretClient(c.config)
 	c.Setting = NewSettingClient(c.config)
 	c.SetupToken = NewSetupTokenClient(c.config)
+	c.SharedMeeting = NewSharedMeetingClient(c.config)
 	c.SharedServiceAccount = NewSharedServiceAccountClient(c.config)
 	c.Subscription = NewSubscriptionClient(c.config)
 	c.Tenant = NewTenantClient(c.config)
@@ -310,6 +314,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		Secret:                      NewSecretClient(cfg),
 		Setting:                     NewSettingClient(cfg),
 		SetupToken:                  NewSetupTokenClient(cfg),
+		SharedMeeting:               NewSharedMeetingClient(cfg),
 		SharedServiceAccount:        NewSharedServiceAccountClient(cfg),
 		Subscription:                NewSubscriptionClient(cfg),
 		Tenant:                      NewTenantClient(cfg),
@@ -368,6 +373,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		Secret:                      NewSecretClient(cfg),
 		Setting:                     NewSettingClient(cfg),
 		SetupToken:                  NewSetupTokenClient(cfg),
+		SharedMeeting:               NewSharedMeetingClient(cfg),
 		SharedServiceAccount:        NewSharedServiceAccountClient(cfg),
 		Subscription:                NewSubscriptionClient(cfg),
 		Tenant:                      NewTenantClient(cfg),
@@ -413,8 +419,8 @@ func (c *Client) Use(hooks ...Hook) {
 		c.PrincipalMFA, c.Project, c.RateLimitBucket, c.Resource, c.ResourceBackup,
 		c.ResourceGroup, c.ResourceIdentityAssignment, c.ResourceLock,
 		c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting, c.SetupToken,
-		c.SharedServiceAccount, c.Subscription, c.Tenant, c.Token, c.TransitKey,
-		c.TransitKeyVersion, c.VaultSet, c.VaultSetVersion, c.WebSession,
+		c.SharedMeeting, c.SharedServiceAccount, c.Subscription, c.Tenant, c.Token,
+		c.TransitKey, c.TransitKeyVersion, c.VaultSet, c.VaultSetVersion, c.WebSession,
 	} {
 		n.Use(hooks...)
 	}
@@ -431,8 +437,8 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.PrincipalMFA, c.Project, c.RateLimitBucket, c.Resource, c.ResourceBackup,
 		c.ResourceGroup, c.ResourceIdentityAssignment, c.ResourceLock,
 		c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting, c.SetupToken,
-		c.SharedServiceAccount, c.Subscription, c.Tenant, c.Token, c.TransitKey,
-		c.TransitKeyVersion, c.VaultSet, c.VaultSetVersion, c.WebSession,
+		c.SharedMeeting, c.SharedServiceAccount, c.Subscription, c.Tenant, c.Token,
+		c.TransitKey, c.TransitKeyVersion, c.VaultSet, c.VaultSetVersion, c.WebSession,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -501,6 +507,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Setting.mutate(ctx, m)
 	case *SetupTokenMutation:
 		return c.SetupToken.mutate(ctx, m)
+	case *SharedMeetingMutation:
+		return c.SharedMeeting.mutate(ctx, m)
 	case *SharedServiceAccountMutation:
 		return c.SharedServiceAccount.mutate(ctx, m)
 	case *SubscriptionMutation:
@@ -4514,6 +4522,139 @@ func (c *SetupTokenClient) mutate(ctx context.Context, m *SetupTokenMutation) (V
 	}
 }
 
+// SharedMeetingClient is a client for the SharedMeeting schema.
+type SharedMeetingClient struct {
+	config
+}
+
+// NewSharedMeetingClient returns a client for the SharedMeeting from the given config.
+func NewSharedMeetingClient(c config) *SharedMeetingClient {
+	return &SharedMeetingClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `sharedmeeting.Hooks(f(g(h())))`.
+func (c *SharedMeetingClient) Use(hooks ...Hook) {
+	c.hooks.SharedMeeting = append(c.hooks.SharedMeeting, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `sharedmeeting.Intercept(f(g(h())))`.
+func (c *SharedMeetingClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SharedMeeting = append(c.inters.SharedMeeting, interceptors...)
+}
+
+// Create returns a builder for creating a SharedMeeting entity.
+func (c *SharedMeetingClient) Create() *SharedMeetingCreate {
+	mutation := newSharedMeetingMutation(c.config, OpCreate)
+	return &SharedMeetingCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SharedMeeting entities.
+func (c *SharedMeetingClient) CreateBulk(builders ...*SharedMeetingCreate) *SharedMeetingCreateBulk {
+	return &SharedMeetingCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SharedMeetingClient) MapCreateBulk(slice any, setFunc func(*SharedMeetingCreate, int)) *SharedMeetingCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SharedMeetingCreateBulk{err: fmt.Errorf("calling to SharedMeetingClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SharedMeetingCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SharedMeetingCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SharedMeeting.
+func (c *SharedMeetingClient) Update() *SharedMeetingUpdate {
+	mutation := newSharedMeetingMutation(c.config, OpUpdate)
+	return &SharedMeetingUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SharedMeetingClient) UpdateOne(_m *SharedMeeting) *SharedMeetingUpdateOne {
+	mutation := newSharedMeetingMutation(c.config, OpUpdateOne, withSharedMeeting(_m))
+	return &SharedMeetingUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SharedMeetingClient) UpdateOneID(id int) *SharedMeetingUpdateOne {
+	mutation := newSharedMeetingMutation(c.config, OpUpdateOne, withSharedMeetingID(id))
+	return &SharedMeetingUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SharedMeeting.
+func (c *SharedMeetingClient) Delete() *SharedMeetingDelete {
+	mutation := newSharedMeetingMutation(c.config, OpDelete)
+	return &SharedMeetingDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SharedMeetingClient) DeleteOne(_m *SharedMeeting) *SharedMeetingDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SharedMeetingClient) DeleteOneID(id int) *SharedMeetingDeleteOne {
+	builder := c.Delete().Where(sharedmeeting.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SharedMeetingDeleteOne{builder}
+}
+
+// Query returns a query builder for SharedMeeting.
+func (c *SharedMeetingClient) Query() *SharedMeetingQuery {
+	return &SharedMeetingQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSharedMeeting},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SharedMeeting entity by its id.
+func (c *SharedMeetingClient) Get(ctx context.Context, id int) (*SharedMeeting, error) {
+	return c.Query().Where(sharedmeeting.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SharedMeetingClient) GetX(ctx context.Context, id int) *SharedMeeting {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *SharedMeetingClient) Hooks() []Hook {
+	return c.hooks.SharedMeeting
+}
+
+// Interceptors returns the client interceptors.
+func (c *SharedMeetingClient) Interceptors() []Interceptor {
+	return c.inters.SharedMeeting
+}
+
+func (c *SharedMeetingClient) mutate(ctx context.Context, m *SharedMeetingMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SharedMeetingCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SharedMeetingUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SharedMeetingUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SharedMeetingDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SharedMeeting mutation op: %q", m.Op())
+	}
+}
+
 // SharedServiceAccountClient is a client for the SharedServiceAccount schema.
 type SharedServiceAccountClient struct {
 	config
@@ -5720,8 +5861,9 @@ type (
 		OAuthRefreshToken, Operation, OperationIdempotency, Principal, PrincipalMFA,
 		Project, RateLimitBucket, Resource, ResourceBackup, ResourceGroup,
 		ResourceIdentityAssignment, ResourceLock, RoleAssignment, RoleDefinition,
-		Secret, Setting, SetupToken, SharedServiceAccount, Subscription, Tenant, Token,
-		TransitKey, TransitKeyVersion, VaultSet, VaultSetVersion, WebSession []ent.Hook
+		Secret, Setting, SetupToken, SharedMeeting, SharedServiceAccount, Subscription,
+		Tenant, Token, TransitKey, TransitKeyVersion, VaultSet, VaultSetVersion,
+		WebSession []ent.Hook
 	}
 	inters struct {
 		AuditEvent, AuthFlow, ClockTick, ControlKey, DirectoryBlock,
@@ -5730,8 +5872,8 @@ type (
 		OAuthRefreshToken, Operation, OperationIdempotency, Principal, PrincipalMFA,
 		Project, RateLimitBucket, Resource, ResourceBackup, ResourceGroup,
 		ResourceIdentityAssignment, ResourceLock, RoleAssignment, RoleDefinition,
-		Secret, Setting, SetupToken, SharedServiceAccount, Subscription, Tenant, Token,
-		TransitKey, TransitKeyVersion, VaultSet, VaultSetVersion,
+		Secret, Setting, SetupToken, SharedMeeting, SharedServiceAccount, Subscription,
+		Tenant, Token, TransitKey, TransitKeyVersion, VaultSet, VaultSetVersion,
 		WebSession []ent.Interceptor
 	}
 )

@@ -72,6 +72,8 @@ type Tx struct {
 	Setting *SettingClient
 	// SetupToken is the client for interacting with the SetupToken builders.
 	SetupToken *SetupTokenClient
+	// SharedMeeting is the client for interacting with the SharedMeeting builders.
+	SharedMeeting *SharedMeetingClient
 	// SharedServiceAccount is the client for interacting with the SharedServiceAccount builders.
 	SharedServiceAccount *SharedServiceAccountClient
 	// Subscription is the client for interacting with the Subscription builders.
@@ -251,6 +253,7 @@ func (tx *Tx) init() {
 	tx.Secret = NewSecretClient(tx.config)
 	tx.Setting = NewSettingClient(tx.config)
 	tx.SetupToken = NewSetupTokenClient(tx.config)
+	tx.SharedMeeting = NewSharedMeetingClient(tx.config)
 	tx.SharedServiceAccount = NewSharedServiceAccountClient(tx.config)
 	tx.Subscription = NewSubscriptionClient(tx.config)
 	tx.Tenant = NewTenantClient(tx.config)

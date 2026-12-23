@@ -33,6 +33,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/secret"
 	"github.com/philipota/minicloud/internal/store/ent/setting"
 	"github.com/philipota/minicloud/internal/store/ent/setuptoken"
+	"github.com/philipota/minicloud/internal/store/ent/sharedmeeting"
 	"github.com/philipota/minicloud/internal/store/ent/sharedserviceaccount"
 	"github.com/philipota/minicloud/internal/store/ent/subscription"
 	"github.com/philipota/minicloud/internal/store/ent/tenant"
@@ -740,6 +741,38 @@ func init() {
 	setuptokenDescTokenHash := setuptokenFields[1].Descriptor()
 	// setuptoken.TokenHashValidator is a validator for the "token_hash" field. It is called by the builders before save.
 	setuptoken.TokenHashValidator = setuptokenDescTokenHash.Validators[0].(func(string) error)
+	sharedmeetingFields := schema.SharedMeeting{}.Fields()
+	_ = sharedmeetingFields
+	// sharedmeetingDescUID is the schema descriptor for uid field.
+	sharedmeetingDescUID := sharedmeetingFields[0].Descriptor()
+	// sharedmeeting.UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	sharedmeeting.UIDValidator = sharedmeetingDescUID.Validators[0].(func(string) error)
+	// sharedmeetingDescTenantUID is the schema descriptor for tenant_uid field.
+	sharedmeetingDescTenantUID := sharedmeetingFields[1].Descriptor()
+	// sharedmeeting.TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	sharedmeeting.TenantUIDValidator = sharedmeetingDescTenantUID.Validators[0].(func(string) error)
+	// sharedmeetingDescOwnerPrincipalUID is the schema descriptor for owner_principal_uid field.
+	sharedmeetingDescOwnerPrincipalUID := sharedmeetingFields[2].Descriptor()
+	// sharedmeeting.OwnerPrincipalUIDValidator is a validator for the "owner_principal_uid" field. It is called by the builders before save.
+	sharedmeeting.OwnerPrincipalUIDValidator = sharedmeetingDescOwnerPrincipalUID.Validators[0].(func(string) error)
+	// sharedmeetingDescRoom is the schema descriptor for room field.
+	sharedmeetingDescRoom := sharedmeetingFields[3].Descriptor()
+	// sharedmeeting.RoomValidator is a validator for the "room" field. It is called by the builders before save.
+	sharedmeeting.RoomValidator = sharedmeetingDescRoom.Validators[0].(func(string) error)
+	// sharedmeetingDescTitle is the schema descriptor for title field.
+	sharedmeetingDescTitle := sharedmeetingFields[4].Descriptor()
+	// sharedmeeting.TitleValidator is a validator for the "title" field. It is called by the builders before save.
+	sharedmeeting.TitleValidator = sharedmeetingDescTitle.Validators[0].(func(string) error)
+	// sharedmeetingDescLobby is the schema descriptor for lobby field.
+	sharedmeetingDescLobby := sharedmeetingFields[5].Descriptor()
+	// sharedmeeting.DefaultLobby holds the default value on creation for the lobby field.
+	sharedmeeting.DefaultLobby = sharedmeetingDescLobby.Default.(bool)
+	// sharedmeetingDescPasswordHash is the schema descriptor for password_hash field.
+	sharedmeetingDescPasswordHash := sharedmeetingFields[6].Descriptor()
+	// sharedmeeting.DefaultPasswordHash holds the default value on creation for the password_hash field.
+	sharedmeeting.DefaultPasswordHash = sharedmeetingDescPasswordHash.Default.(string)
+	// sharedmeeting.PasswordHashValidator is a validator for the "password_hash" field. It is called by the builders before save.
+	sharedmeeting.PasswordHashValidator = sharedmeetingDescPasswordHash.Validators[0].(func(string) error)
 	sharedserviceaccountFields := schema.SharedServiceAccount{}.Fields()
 	_ = sharedserviceaccountFields
 	// sharedserviceaccountDescUID is the schema descriptor for uid field.

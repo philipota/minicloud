@@ -699,6 +699,37 @@ var (
 		Columns:    SetupTokensColumns,
 		PrimaryKey: []*schema.Column{SetupTokensColumns[0]},
 	}
+	// SharedMeetingsColumns holds the columns for the "shared_meetings" table.
+	SharedMeetingsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "uid", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
+		{Name: "owner_principal_uid", Type: field.TypeString, Size: 64},
+		{Name: "room", Type: field.TypeString, Size: 128},
+		{Name: "title", Type: field.TypeString, Size: 255},
+		{Name: "lobby", Type: field.TypeBool, Default: true},
+		{Name: "password_hash", Type: field.TypeString, Size: 128, Default: ""},
+		{Name: "expires_at", Type: field.TypeTime},
+		{Name: "created_at", Type: field.TypeTime},
+	}
+	// SharedMeetingsTable holds the schema information for the "shared_meetings" table.
+	SharedMeetingsTable = &schema.Table{
+		Name:       "shared_meetings",
+		Columns:    SharedMeetingsColumns,
+		PrimaryKey: []*schema.Column{SharedMeetingsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "sharedmeeting_tenant_uid_room",
+				Unique:  true,
+				Columns: []*schema.Column{SharedMeetingsColumns[2], SharedMeetingsColumns[4]},
+			},
+			{
+				Name:    "sharedmeeting_tenant_uid_expires_at",
+				Unique:  false,
+				Columns: []*schema.Column{SharedMeetingsColumns[2], SharedMeetingsColumns[8]},
+			},
+		},
+	}
 	// SharedServiceAccountsColumns holds the columns for the "shared_service_accounts" table.
 	SharedServiceAccountsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -962,6 +993,7 @@ var (
 		SecretsTable,
 		SettingsTable,
 		SetupTokensTable,
+		SharedMeetingsTable,
 		SharedServiceAccountsTable,
 		SubscriptionsTable,
 		TenantsTable,
@@ -1064,6 +1096,9 @@ func init() {
 	}
 	SetupTokensTable.Annotation = &entsql.Annotation{
 		Table: "setup_tokens",
+	}
+	SharedMeetingsTable.Annotation = &entsql.Annotation{
+		Table: "shared_meetings",
 	}
 	SharedServiceAccountsTable.Annotation = &entsql.Annotation{
 		Table: "shared_service_accounts",

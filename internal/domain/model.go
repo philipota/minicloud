@@ -224,6 +224,20 @@ type SharedServiceAccount struct {
 	UpdatedAt    time.Time  `json:"updatedAt"`
 }
 
+type SharedMeeting struct {
+	UID               string    `json:"uid"`
+	TenantUID         string    `json:"tenantUid"`
+	OwnerPrincipalUID string    `json:"ownerPrincipalUid"`
+	Room              string    `json:"room"`
+	Title             string    `json:"title"`
+	Lobby             bool      `json:"lobby"`
+	HasPassword       bool      `json:"hasPassword"`
+	JoinURL           string    `json:"joinUrl,omitempty"`
+	ExpiresAt         time.Time `json:"expiresAt"`
+	CreatedAt         time.Time `json:"createdAt"`
+	PasswordHash      string    `json:"-"`
+}
+
 var DefaultSharedServiceIDs = []string{"chat", "meet", "drive"}
 
 type AppRole struct {

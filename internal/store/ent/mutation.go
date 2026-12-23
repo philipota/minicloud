@@ -44,6 +44,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/secret"
 	"github.com/philipota/minicloud/internal/store/ent/setting"
 	"github.com/philipota/minicloud/internal/store/ent/setuptoken"
+	"github.com/philipota/minicloud/internal/store/ent/sharedmeeting"
 	"github.com/philipota/minicloud/internal/store/ent/sharedserviceaccount"
 	"github.com/philipota/minicloud/internal/store/ent/subscription"
 	"github.com/philipota/minicloud/internal/store/ent/tenant"
@@ -94,6 +95,7 @@ const (
 	TypeSecret                      = "Secret"
 	TypeSetting                     = "Setting"
 	TypeSetupToken                  = "SetupToken"
+	TypeSharedMeeting               = "SharedMeeting"
 	TypeSharedServiceAccount        = "SharedServiceAccount"
 	TypeSubscription                = "Subscription"
 	TypeTenant                      = "Tenant"
@@ -20866,6 +20868,764 @@ func (m *SetupTokenMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *SetupTokenMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown SetupToken edge %s", name)
+}
+
+// SharedMeetingMutation represents an operation that mutates the SharedMeeting nodes in the graph.
+type SharedMeetingMutation struct {
+	config
+	op                  Op
+	typ                 string
+	id                  *int
+	uid                 *string
+	tenant_uid          *string
+	owner_principal_uid *string
+	room                *string
+	title               *string
+	lobby               *bool
+	password_hash       *string
+	expires_at          *time.Time
+	created_at          *time.Time
+	clearedFields       map[string]struct{}
+	done                bool
+	oldValue            func(context.Context) (*SharedMeeting, error)
+	predicates          []predicate.SharedMeeting
+}
+
+var _ ent.Mutation = (*SharedMeetingMutation)(nil)
+
+// sharedmeetingOption allows management of the mutation configuration using functional options.
+type sharedmeetingOption func(*SharedMeetingMutation)
+
+// newSharedMeetingMutation creates new mutation for the SharedMeeting entity.
+func newSharedMeetingMutation(c config, op Op, opts ...sharedmeetingOption) *SharedMeetingMutation {
+	m := &SharedMeetingMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeSharedMeeting,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withSharedMeetingID sets the ID field of the mutation.
+func withSharedMeetingID(id int) sharedmeetingOption {
+	return func(m *SharedMeetingMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *SharedMeeting
+		)
+		m.oldValue = func(ctx context.Context) (*SharedMeeting, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().SharedMeeting.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withSharedMeeting sets the old SharedMeeting of the mutation.
+func withSharedMeeting(node *SharedMeeting) sharedmeetingOption {
+	return func(m *SharedMeetingMutation) {
+		m.oldValue = func(context.Context) (*SharedMeeting, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m SharedMeetingMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m SharedMeetingMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *SharedMeetingMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *SharedMeetingMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().SharedMeeting.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetUID sets the "uid" field.
+func (m *SharedMeetingMutation) SetUID(s string) {
+	m.uid = &s
+}
+
+// UID returns the value of the "uid" field in the mutation.
+func (m *SharedMeetingMutation) UID() (r string, exists bool) {
+	v := m.uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUID returns the old "uid" field's value of the SharedMeeting entity.
+// If the SharedMeeting object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SharedMeetingMutation) OldUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUID: %w", err)
+	}
+	return oldValue.UID, nil
+}
+
+// ResetUID resets all changes to the "uid" field.
+func (m *SharedMeetingMutation) ResetUID() {
+	m.uid = nil
+}
+
+// SetTenantUID sets the "tenant_uid" field.
+func (m *SharedMeetingMutation) SetTenantUID(s string) {
+	m.tenant_uid = &s
+}
+
+// TenantUID returns the value of the "tenant_uid" field in the mutation.
+func (m *SharedMeetingMutation) TenantUID() (r string, exists bool) {
+	v := m.tenant_uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantUID returns the old "tenant_uid" field's value of the SharedMeeting entity.
+// If the SharedMeeting object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SharedMeetingMutation) OldTenantUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantUID: %w", err)
+	}
+	return oldValue.TenantUID, nil
+}
+
+// ResetTenantUID resets all changes to the "tenant_uid" field.
+func (m *SharedMeetingMutation) ResetTenantUID() {
+	m.tenant_uid = nil
+}
+
+// SetOwnerPrincipalUID sets the "owner_principal_uid" field.
+func (m *SharedMeetingMutation) SetOwnerPrincipalUID(s string) {
+	m.owner_principal_uid = &s
+}
+
+// OwnerPrincipalUID returns the value of the "owner_principal_uid" field in the mutation.
+func (m *SharedMeetingMutation) OwnerPrincipalUID() (r string, exists bool) {
+	v := m.owner_principal_uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOwnerPrincipalUID returns the old "owner_principal_uid" field's value of the SharedMeeting entity.
+// If the SharedMeeting object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SharedMeetingMutation) OldOwnerPrincipalUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOwnerPrincipalUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOwnerPrincipalUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOwnerPrincipalUID: %w", err)
+	}
+	return oldValue.OwnerPrincipalUID, nil
+}
+
+// ResetOwnerPrincipalUID resets all changes to the "owner_principal_uid" field.
+func (m *SharedMeetingMutation) ResetOwnerPrincipalUID() {
+	m.owner_principal_uid = nil
+}
+
+// SetRoom sets the "room" field.
+func (m *SharedMeetingMutation) SetRoom(s string) {
+	m.room = &s
+}
+
+// Room returns the value of the "room" field in the mutation.
+func (m *SharedMeetingMutation) Room() (r string, exists bool) {
+	v := m.room
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRoom returns the old "room" field's value of the SharedMeeting entity.
+// If the SharedMeeting object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SharedMeetingMutation) OldRoom(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRoom is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRoom requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRoom: %w", err)
+	}
+	return oldValue.Room, nil
+}
+
+// ResetRoom resets all changes to the "room" field.
+func (m *SharedMeetingMutation) ResetRoom() {
+	m.room = nil
+}
+
+// SetTitle sets the "title" field.
+func (m *SharedMeetingMutation) SetTitle(s string) {
+	m.title = &s
+}
+
+// Title returns the value of the "title" field in the mutation.
+func (m *SharedMeetingMutation) Title() (r string, exists bool) {
+	v := m.title
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTitle returns the old "title" field's value of the SharedMeeting entity.
+// If the SharedMeeting object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SharedMeetingMutation) OldTitle(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTitle is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTitle requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTitle: %w", err)
+	}
+	return oldValue.Title, nil
+}
+
+// ResetTitle resets all changes to the "title" field.
+func (m *SharedMeetingMutation) ResetTitle() {
+	m.title = nil
+}
+
+// SetLobby sets the "lobby" field.
+func (m *SharedMeetingMutation) SetLobby(b bool) {
+	m.lobby = &b
+}
+
+// Lobby returns the value of the "lobby" field in the mutation.
+func (m *SharedMeetingMutation) Lobby() (r bool, exists bool) {
+	v := m.lobby
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLobby returns the old "lobby" field's value of the SharedMeeting entity.
+// If the SharedMeeting object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SharedMeetingMutation) OldLobby(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLobby is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLobby requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLobby: %w", err)
+	}
+	return oldValue.Lobby, nil
+}
+
+// ResetLobby resets all changes to the "lobby" field.
+func (m *SharedMeetingMutation) ResetLobby() {
+	m.lobby = nil
+}
+
+// SetPasswordHash sets the "password_hash" field.
+func (m *SharedMeetingMutation) SetPasswordHash(s string) {
+	m.password_hash = &s
+}
+
+// PasswordHash returns the value of the "password_hash" field in the mutation.
+func (m *SharedMeetingMutation) PasswordHash() (r string, exists bool) {
+	v := m.password_hash
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPasswordHash returns the old "password_hash" field's value of the SharedMeeting entity.
+// If the SharedMeeting object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SharedMeetingMutation) OldPasswordHash(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPasswordHash is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPasswordHash requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPasswordHash: %w", err)
+	}
+	return oldValue.PasswordHash, nil
+}
+
+// ResetPasswordHash resets all changes to the "password_hash" field.
+func (m *SharedMeetingMutation) ResetPasswordHash() {
+	m.password_hash = nil
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (m *SharedMeetingMutation) SetExpiresAt(t time.Time) {
+	m.expires_at = &t
+}
+
+// ExpiresAt returns the value of the "expires_at" field in the mutation.
+func (m *SharedMeetingMutation) ExpiresAt() (r time.Time, exists bool) {
+	v := m.expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExpiresAt returns the old "expires_at" field's value of the SharedMeeting entity.
+// If the SharedMeeting object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SharedMeetingMutation) OldExpiresAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExpiresAt: %w", err)
+	}
+	return oldValue.ExpiresAt, nil
+}
+
+// ResetExpiresAt resets all changes to the "expires_at" field.
+func (m *SharedMeetingMutation) ResetExpiresAt() {
+	m.expires_at = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *SharedMeetingMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *SharedMeetingMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the SharedMeeting entity.
+// If the SharedMeeting object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SharedMeetingMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *SharedMeetingMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// Where appends a list predicates to the SharedMeetingMutation builder.
+func (m *SharedMeetingMutation) Where(ps ...predicate.SharedMeeting) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the SharedMeetingMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *SharedMeetingMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.SharedMeeting, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *SharedMeetingMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *SharedMeetingMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (SharedMeeting).
+func (m *SharedMeetingMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *SharedMeetingMutation) Fields() []string {
+	fields := make([]string, 0, 9)
+	if m.uid != nil {
+		fields = append(fields, sharedmeeting.FieldUID)
+	}
+	if m.tenant_uid != nil {
+		fields = append(fields, sharedmeeting.FieldTenantUID)
+	}
+	if m.owner_principal_uid != nil {
+		fields = append(fields, sharedmeeting.FieldOwnerPrincipalUID)
+	}
+	if m.room != nil {
+		fields = append(fields, sharedmeeting.FieldRoom)
+	}
+	if m.title != nil {
+		fields = append(fields, sharedmeeting.FieldTitle)
+	}
+	if m.lobby != nil {
+		fields = append(fields, sharedmeeting.FieldLobby)
+	}
+	if m.password_hash != nil {
+		fields = append(fields, sharedmeeting.FieldPasswordHash)
+	}
+	if m.expires_at != nil {
+		fields = append(fields, sharedmeeting.FieldExpiresAt)
+	}
+	if m.created_at != nil {
+		fields = append(fields, sharedmeeting.FieldCreatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *SharedMeetingMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case sharedmeeting.FieldUID:
+		return m.UID()
+	case sharedmeeting.FieldTenantUID:
+		return m.TenantUID()
+	case sharedmeeting.FieldOwnerPrincipalUID:
+		return m.OwnerPrincipalUID()
+	case sharedmeeting.FieldRoom:
+		return m.Room()
+	case sharedmeeting.FieldTitle:
+		return m.Title()
+	case sharedmeeting.FieldLobby:
+		return m.Lobby()
+	case sharedmeeting.FieldPasswordHash:
+		return m.PasswordHash()
+	case sharedmeeting.FieldExpiresAt:
+		return m.ExpiresAt()
+	case sharedmeeting.FieldCreatedAt:
+		return m.CreatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *SharedMeetingMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case sharedmeeting.FieldUID:
+		return m.OldUID(ctx)
+	case sharedmeeting.FieldTenantUID:
+		return m.OldTenantUID(ctx)
+	case sharedmeeting.FieldOwnerPrincipalUID:
+		return m.OldOwnerPrincipalUID(ctx)
+	case sharedmeeting.FieldRoom:
+		return m.OldRoom(ctx)
+	case sharedmeeting.FieldTitle:
+		return m.OldTitle(ctx)
+	case sharedmeeting.FieldLobby:
+		return m.OldLobby(ctx)
+	case sharedmeeting.FieldPasswordHash:
+		return m.OldPasswordHash(ctx)
+	case sharedmeeting.FieldExpiresAt:
+		return m.OldExpiresAt(ctx)
+	case sharedmeeting.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown SharedMeeting field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SharedMeetingMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case sharedmeeting.FieldUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUID(v)
+		return nil
+	case sharedmeeting.FieldTenantUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantUID(v)
+		return nil
+	case sharedmeeting.FieldOwnerPrincipalUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOwnerPrincipalUID(v)
+		return nil
+	case sharedmeeting.FieldRoom:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRoom(v)
+		return nil
+	case sharedmeeting.FieldTitle:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTitle(v)
+		return nil
+	case sharedmeeting.FieldLobby:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLobby(v)
+		return nil
+	case sharedmeeting.FieldPasswordHash:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPasswordHash(v)
+		return nil
+	case sharedmeeting.FieldExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExpiresAt(v)
+		return nil
+	case sharedmeeting.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SharedMeeting field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *SharedMeetingMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *SharedMeetingMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SharedMeetingMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown SharedMeeting numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *SharedMeetingMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *SharedMeetingMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *SharedMeetingMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown SharedMeeting nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *SharedMeetingMutation) ResetField(name string) error {
+	switch name {
+	case sharedmeeting.FieldUID:
+		m.ResetUID()
+		return nil
+	case sharedmeeting.FieldTenantUID:
+		m.ResetTenantUID()
+		return nil
+	case sharedmeeting.FieldOwnerPrincipalUID:
+		m.ResetOwnerPrincipalUID()
+		return nil
+	case sharedmeeting.FieldRoom:
+		m.ResetRoom()
+		return nil
+	case sharedmeeting.FieldTitle:
+		m.ResetTitle()
+		return nil
+	case sharedmeeting.FieldLobby:
+		m.ResetLobby()
+		return nil
+	case sharedmeeting.FieldPasswordHash:
+		m.ResetPasswordHash()
+		return nil
+	case sharedmeeting.FieldExpiresAt:
+		m.ResetExpiresAt()
+		return nil
+	case sharedmeeting.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown SharedMeeting field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *SharedMeetingMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *SharedMeetingMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *SharedMeetingMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *SharedMeetingMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *SharedMeetingMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *SharedMeetingMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *SharedMeetingMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown SharedMeeting unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *SharedMeetingMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown SharedMeeting edge %s", name)
 }
 
 // SharedServiceAccountMutation represents an operation that mutates the SharedServiceAccount nodes in the graph.

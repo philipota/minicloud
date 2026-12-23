@@ -3,6 +3,9 @@ package server
 import (
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/philipota/minicloud/internal/domain"
 )
 
 func TestPlatformSharedServicesIncludeChatMeetAndDrive(t *testing.T) {
@@ -99,5 +102,68 @@ func TestSharedServiceAccountsFollowUserLifecycle(t *testing.T) {
 	// Unknown service is rejected cleanly.
 	if st, _, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/unknown/accounts", e.ownerToken, nil, nil); st != 404 {
 		t.Fatalf("unknown shared service status=%d", st)
+	}
+}
+
+func TestSharedMeetMeetingCreationRequiresActiveUserAndShareLink(t *testing.T) {
+	e := newEnv(t)
+	// Anonymous guest cannot create a meeting.
+	meetingPath := "/api/v1/tenants/acme/shared-services/meet/meetings"
+	if st, _, _ := e.do("POST", meetingPath, "", map[string]any{"title": "guest"}, nil); st != 401 {
+		t.Fatalf("anonymous meeting creation=%d", st)
+	}
+	// Service principal cannot create a user meeting.
+	spUID, _ := domain.NewUID()
+	if err := e.st.CreateServicePrincipal(t.Context(), domain.Principal{UID: spUID, Kind: "service_principal", TenantUID: e.ten.UID, Name: "bot-meet"}); err != nil {
+		t.Fatal(err)
+	}
+	spToken, _, err := e.srv.deps.Tokens.Generate(t.Context(), spUID, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, _, _ := e.do("POST", meetingPath, spToken, map[string]any{"title": "bot"}, nil); st != 403 {
+		t.Fatalf("service principal meeting creation=%d", st)
+	}
+	// Active user creates a meeting with a shareable link.
+	st, body, _ := e.do("POST", meetingPath, e.ownerToken, map[string]any{
+		"title": "Weekly family call", "lobby": true, "password": "s3cret-room", "expiresInMinutes": 60,
+	}, nil)
+	if st != 201 {
+		t.Fatalf("create meeting=%d %v", st, body)
+	}
+	room, _ := body["room"].(string)
+	join, _ := body["joinUrl"].(string)
+	if room == "" || !strings.Contains(join, "meet.acme.home.lab") || !strings.Contains(join, room) {
+		t.Fatalf("meeting response=%v", body)
+	}
+	raw := mustJSON(body)
+	if strings.Contains(raw, "s3cret-room") || strings.Contains(raw, "passwordHash") {
+		t.Fatalf("meeting leaked password material: %s", raw)
+	}
+	if body["hasPassword"] != true || body["lobby"] != true {
+		t.Fatalf("meeting policy missing: %v", body)
+	}
+	// Listing returns the meeting for the tenant without secrets.
+	st, list, _ := e.do("GET", meetingPath, e.ownerToken, nil, nil)
+	if st != 200 || len(list["items"].([]any)) != 1 || strings.Contains(mustJSON(list), "s3cret-room") {
+		t.Fatalf("list meetings=%d %v", st, list)
+	}
+	// Disabled user cannot create meetings even with an old bearer token.
+	st, user, _ := e.do("POST", "/api/v1/tenants/acme/directory/users", e.ownerToken, map[string]any{
+		"name": "Disabled Meet User", "email": "disabled.meet@example.test", "password": "password123",
+	}, nil)
+	if st != 201 {
+		t.Fatalf("create user=%d %v", st, user)
+	}
+	uid := user["uid"].(string)
+	userToken, _, err := e.srv.deps.Tokens.Generate(t.Context(), uid, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, _, _ := e.do("PATCH", "/api/v1/tenants/acme/directory/users/"+uid, e.ownerToken, map[string]any{"disabled": true}, nil); st != 200 {
+		t.Fatal("disable user")
+	}
+	if st, _, _ := e.do("POST", meetingPath, userToken, map[string]any{"title": "blocked"}, nil); st != 401 {
+		t.Fatalf("disabled user meeting creation=%d", st)
 	}
 }
