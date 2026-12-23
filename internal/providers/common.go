@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -49,6 +50,19 @@ func (p *simpleProvider) plan(name string) (catalog.Plan, bool) {
 		}
 	}
 	return catalog.Plan{}, false
+}
+
+// execInResource runs a typed internal admin command inside the resource
+// container when the runtime exposes the optional Exec capability.
+func (p *simpleProvider) execInResource(ctx context.Context, r domain.Resource, command []string, env map[string]string, stdin []byte) ([]byte, error) {
+	ex, ok := p.rt.(cloudruntime.Execer)
+	if !ok {
+		return nil, fmt.Errorf("exec non supporté par le runtime pour %s/%s", p.typ.Provider, p.typ.Kind)
+	}
+	if len(command) == 0 || strings.TrimSpace(command[0]) == "" {
+		return nil, errors.New("commande requise")
+	}
+	return ex.Exec(ctx, r.UID, command, env, stdin)
 }
 
 func (p *simpleProvider) resolveSecret(ctx context.Context, r domain.Resource, name string) (ref, value string, err error) {

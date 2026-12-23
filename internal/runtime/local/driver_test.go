@@ -19,6 +19,7 @@ var (
 	_ cloudruntime.Runtime               = (*Driver)(nil)
 	_ cloudruntime.BackupManager         = (*Driver)(nil)
 	_ cloudruntime.BackupArtifactManager = (*Driver)(nil)
+	_ cloudruntime.Execer                = (*Driver)(nil)
 )
 
 type fakeRunner struct {
@@ -28,6 +29,47 @@ type fakeRunner struct {
 	labels           map[string]string
 	failSecretCreate bool
 	lastSecretTemp   string
+	stdin            []byte
+	env              map[string]string
+}
+
+func (f *fakeRunner) RunWithEnv(ctx context.Context, env map[string]string, stdin []byte, name string, args ...string) ([]byte, error) {
+	f.env = map[string]string{}
+	for k, v := range env {
+		f.env[k] = v
+	}
+	f.stdin = append([]byte(nil), stdin...)
+	return f.Run(ctx, name, args...)
+}
+
+func TestDriverExecArgvAndStdin(t *testing.T) {
+	runner := &fakeRunner{}
+	d, _ := newTestDriver(t, "", "", runner)
+	uid := "res-exec-1"
+	_, err := d.Exec(context.Background(), uid, []string{"forgejo", "admin", "user", "list"},
+		map[string]string{"FORGEJO_TOKEN": "super-secret-env"}, []byte("stdin-secret"))
+	if err != nil {
+		t.Fatalf("exec: %v", err)
+	}
+	want := "/usr/bin/podman exec -i --env FORGEJO_TOKEN minicloud-" + uid + " -- forgejo admin user list"
+	if !runner.hasCall(want) {
+		t.Fatalf("exec args mismatch, calls=%v want=%q", runner.calls, want)
+	}
+	if strings.Contains(runner.joined(), "super-secret-env") || strings.Contains(runner.joined(), "stdin-secret") {
+		t.Fatalf("secret leaked in argv: %s", runner.joined())
+	}
+	if string(runner.stdin) != "stdin-secret" {
+		t.Fatalf("stdin=%q", runner.stdin)
+	}
+	if runner.env["FORGEJO_TOKEN"] != "super-secret-env" {
+		t.Fatalf("env=%v", runner.env)
+	}
+	if _, err := d.Exec(context.Background(), "../bad", []string{"id"}, nil, nil); err == nil {
+		t.Fatal("invalid resource uid accepted")
+	}
+	if _, err := d.Exec(context.Background(), uid, nil, nil, nil); err == nil {
+		t.Fatal("empty command accepted")
+	}
 }
 
 func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {

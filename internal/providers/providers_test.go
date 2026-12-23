@@ -51,6 +51,16 @@ func (f *fakeRuntime) RestoreBackup(ctx context.Context, uid, path string) error
 	return nil
 }
 
+type runtimeWithoutExec struct{ *fakeRuntime }
+
+func TestSimpleProviderExecErrorWithoutExecer(t *testing.T) {
+	p := &simpleProvider{rt: runtimeWithoutExec{fakeRuntime: &fakeRuntime{}}, typ: catalog.ResourceType{Provider: "dev", Kind: "git"}}
+	_, err := p.execInResource(context.Background(), domain.Resource{UID: "u1"}, []string{"forgejo", "admin", "user", "list"}, nil, nil)
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "exec") {
+		t.Fatalf("exec without Execer err=%v", err)
+	}
+}
+
 func setup(t *testing.T) (*catalog.Registry, *resources.Service, *secrets.Service, *fakeRuntime, *store.Store) {
 	t.Helper()
 	dir := t.TempDir()

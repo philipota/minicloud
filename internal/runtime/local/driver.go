@@ -1,6 +1,7 @@
 package local
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,10 +21,35 @@ type Runner interface {
 	Run(ctx context.Context, name string, args ...string) ([]byte, error)
 }
 
+// RunWithEnvRunner is implemented by runners that can pass stdin and inject
+// environment variables without exposing their values in argv.
+type RunWithEnvRunner interface {
+	RunWithEnv(ctx context.Context, env map[string]string, stdin []byte, name string, args ...string) ([]byte, error)
+}
+
 type OSRunner struct{}
 
 func (OSRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return exec.CommandContext(ctx, name, args...).CombinedOutput()
+}
+
+func (OSRunner) RunWithEnv(ctx context.Context, env map[string]string, stdin []byte, name string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	if len(env) > 0 {
+		cmd.Env = os.Environ()
+		keys := make([]string, 0, len(env))
+		for k := range env {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			cmd.Env = append(cmd.Env, k+"="+env[k])
+		}
+	}
+	if len(stdin) > 0 {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
+	return cmd.CombinedOutput()
 }
 
 type Config struct {
@@ -387,4 +413,42 @@ func (d *Driver) Logs(ctx context.Context, resourceUID string, lines int) ([]str
 		return nil, err
 	}
 	return strings.Split(strings.TrimRight(string(out), "\n"), "\n"), nil
+}
+
+// Exec runs an explicit argv command inside a resource container using
+// `podman exec -i` (never a shell). Environment values are passed to the
+// runner out-of-band and referenced by key in argv, so secrets never appear
+// in command arguments.
+func (d *Driver) Exec(ctx context.Context, resourceUID string, command []string, env map[string]string, stdin []byte) ([]byte, error) {
+	if _, err := d.resourceDir(resourceUID); err != nil {
+		return nil, err
+	}
+	if len(command) == 0 || strings.TrimSpace(command[0]) == "" {
+		return nil, errors.New("commande requise")
+	}
+	container := containerName(resourceUID)
+	if meta, _, err := d.loadMeta(resourceUID); err == nil && meta.ContainerName != "" {
+		container = meta.ContainerName
+	}
+	args := []string{"exec", "-i"}
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		if strings.TrimSpace(k) == "" || strings.ContainsAny(k, "=\x00") {
+			return nil, fmt.Errorf("variable d'environnement invalide: %q", k)
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		args = append(args, "--env", k)
+	}
+	args = append(args, container, "--")
+	args = append(args, command...)
+	if runner, ok := d.cfg.Runner.(RunWithEnvRunner); ok {
+		return runner.RunWithEnv(ctx, env, stdin, d.cfg.RuntimeBin, args...)
+	}
+	if len(env) > 0 || len(stdin) > 0 {
+		return nil, errors.New("runner ne supporte pas stdin/environnement pour exec")
+	}
+	return d.cfg.Runner.Run(ctx, d.cfg.RuntimeBin, args...)
 }

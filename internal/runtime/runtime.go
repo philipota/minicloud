@@ -67,3 +67,11 @@ type BackupArtifactManager interface {
 	DeleteBackup(ctx context.Context, resourceUID, path string) error
 	RestoreBackup(ctx context.Context, resourceUID, path string) error
 }
+
+// Execer is an optional runtime capability for running an internal, typed
+// administration command inside a resource container. Commands are argv
+// arrays; secrets must be supplied via environment values or stdin and never
+// through shell interpolation.
+type Execer interface {
+	Exec(ctx context.Context, resourceUID string, command []string, env map[string]string, stdin []byte) ([]byte, error)
+}
