@@ -3,10 +3,38 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 )
+
+// rotateTransitKey performs one or more rotations until the requested minimum
+// encryption version is applied (when applyMin is true), or a single rotation
+// when only rotation_token changed.
+func rotateTransitKey(ctx context.Context, c *Client, tenant, name string, latest int, desiredMin int, applyMin bool) (TransitKey, error) {
+	for {
+		sendMin := 0
+		if applyMin && latest+1 >= desiredMin {
+			sendMin = desiredMin
+		}
+		before := latest
+		key, err := c.RotateTransitKey(ctx, tenant, name, sendMin, latest)
+		if err != nil {
+			return TransitKey{}, err
+		}
+		if key.LatestVersion <= before {
+			return TransitKey{}, fmt.Errorf("transit key rotation did not advance latest_version")
+		}
+		if !applyMin || desiredMin <= 0 || key.MinEncryptionVersion >= desiredMin {
+			return key, nil
+		}
+		if sendMin == desiredMin && key.MinEncryptionVersion < desiredMin {
+			return TransitKey{}, fmt.Errorf("transit key min_encryption_version not applied (got %d, want %d)", key.MinEncryptionVersion, desiredMin)
+		}
+		latest = key.LatestVersion
+	}
+}
 
 // resourceTransitKey manages a tenant transit encryption key. Rotations are
 // triggered by changing rotation_token or min_encryption_version and use the
@@ -18,9 +46,18 @@ func resourceTransitKey() *schema.Resource {
 			if diags := m.requireAPIClient(); diags.HasError() {
 				return diags
 			}
-			key, err := m.client.CreateTransitKey(ctx, tenantOf(d, m), d.Get("name").(string), d.Get("type").(string), d.Get("derived").(bool), d.Get("convergent").(bool))
+			tenant := tenantOf(d, m)
+			desiredMin := d.Get("min_encryption_version").(int)
+			key, err := m.client.CreateTransitKey(ctx, tenant, d.Get("name").(string), d.Get("type").(string), d.Get("derived").(bool), d.Get("convergent").(bool))
 			if err != nil {
 				return diag.FromErr(err)
+			}
+			if desiredMin > 0 && key.MinEncryptionVersion < desiredMin {
+				key, err = rotateTransitKey(ctx, m.client, tenant, key.Name, key.LatestVersion, desiredMin, true)
+				if err != nil {
+					d.SetId(key.Name)
+					return diag.FromErr(err)
+				}
 			}
 			d.SetId(key.Name)
 			_ = d.Set("name", key.Name)
@@ -62,14 +99,22 @@ func resourceTransitKey() *schema.Resource {
 			if diags := m.requireAPIClient(); diags.HasError() {
 				return diags
 			}
-			if !d.HasChange("rotation_token") && !d.HasChange("min_encryption_version") {
+			tokenChanged := d.HasChange("rotation_token")
+			minChanged := d.HasChange("min_encryption_version")
+			if !tokenChanged && !minChanged {
 				return nil
 			}
 			version := d.Get("latest_version").(int)
 			if version <= 0 {
 				return diag.Errorf("transit key latest_version unknown; refresh state before rotating")
 			}
-			key, err := m.client.RotateTransitKey(ctx, tenantOf(d, m), d.Id(), d.Get("min_encryption_version").(int), version)
+			var key TransitKey
+			var err error
+			if minChanged {
+				key, err = rotateTransitKey(ctx, m.client, tenantOf(d, m), d.Id(), version, d.Get("min_encryption_version").(int), true)
+			} else {
+				key, err = rotateTransitKey(ctx, m.client, tenantOf(d, m), d.Id(), version, 0, false)
+			}
 			if err != nil {
 				return conflictDiagnostic(err, "transit key")
 			}

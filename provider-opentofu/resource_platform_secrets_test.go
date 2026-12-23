@@ -514,9 +514,10 @@ func TestSettingResource(t *testing.T) {
 	meta := &providerMeta{client: c, tenant: "acme"}
 	ctx := context.Background()
 
+	configuredValue := `{"issuer":"https://auth.example","clientId":"portal","clientSecret":"top-secret"}`
 	d := schema.TestResourceDataRaw(t, res.Schema, map[string]any{
 		"section": "identity",
-		"value":   `{"issuer":"https://auth.example","clientId":"portal","clientSecret":"top-secret"}`,
+		"value":   configuredValue,
 	})
 	if diags := res.CreateContext(ctx, d, meta); diags.HasError() || d.Id() != "identity" || d.Get("version") != 1 {
 		t.Fatalf("setting create id=%q version=%v diags=%v", d.Id(), d.Get("version"), diags)
@@ -524,11 +525,15 @@ func TestSettingResource(t *testing.T) {
 	if !strings.Contains(lastBody, "top-secret") {
 		t.Fatalf("setting create did not send configured value: %q", lastBody)
 	}
-	if strings.Contains(d.Get("value").(string), "top-secret") {
-		t.Fatalf("setting create leaked secret into state value=%q", d.Get("value"))
+	// Configured value (including write-only secret fields) stays in the
+	// sensitive state attribute so plans converge; the server's cleaned value
+	// must not replace it or echo secrets.
+	if d.Get("value") != configuredValue {
+		t.Fatalf("setting create state value=%q want %q", d.Get("value"), configuredValue)
 	}
 
-	// Read gets the clean value, strips any secret field, and records version.
+	// Read records the new version without clobbering the configured value or
+	// leaking echoed secret fields from the server.
 	mu.Lock()
 	version = 2
 	value = map[string]any{"issuer": "https://auth.example", "clientId": "portal"}
@@ -536,12 +541,29 @@ func TestSettingResource(t *testing.T) {
 	if diags := res.ReadContext(ctx, d, meta); diags.HasError() || d.Id() != "identity" || d.Get("section") != "identity" || d.Get("version") != 2 {
 		t.Fatalf("setting read id=%q section=%q version=%v diags=%v", d.Id(), d.Get("section"), d.Get("version"), diags)
 	}
-	if strings.Contains(d.Get("value").(string), "clientSecret") || strings.Contains(d.Get("value").(string), "server-leak") {
-		t.Fatalf("setting read leaked secret field value=%q", d.Get("value"))
+	if d.Get("value") != configuredValue || strings.Contains(d.Get("value").(string), "server-leak") {
+		t.Fatalf("setting read clobbered/leaked value=%q", d.Get("value"))
 	}
 	if !strings.Contains(d.Get("value").(string), "https://auth.example") {
 		t.Fatalf("setting read value=%q", d.Get("value"))
 	}
+
+	// Non-secret remote drift replaces the state value with the sanitized
+	// server value (still no secret fields).
+	mu.Lock()
+	value = map[string]any{"issuer": "https://drifted.example", "clientId": "portal"}
+	mu.Unlock()
+	if diags := res.ReadContext(ctx, d, meta); diags.HasError() {
+		t.Fatalf("setting drift read diags=%v", diags)
+	}
+	if got := d.Get("value").(string); !strings.Contains(got, "https://drifted.example") || strings.Contains(got, "server-leak") || strings.Contains(got, "top-secret") {
+		t.Fatalf("setting drift state value=%q", got)
+	}
+	// Restore matching remote before the update/delete flow below.
+	mu.Lock()
+	value = map[string]any{"issuer": "https://auth.example", "clientId": "portal"}
+	mu.Unlock()
+	_ = d.Set("value", configuredValue)
 
 	// Update sends If-Match and raw JSON value.
 	upd := schema.TestResourceDataRaw(t, res.Schema, map[string]any{
@@ -605,6 +627,74 @@ func TestSettingResource(t *testing.T) {
 	}
 	if !strings.Contains(imported[0].Get("value").(string), "https://import.example") {
 		t.Fatalf("setting import value=%q", imported[0].Get("value"))
+	}
+}
+
+// TestTransitKeyCreateWithMinEncryptionVersion covers converging a configured
+// min_encryption_version at create time by rotating the key until the server
+// reports the requested minimum.
+func TestTransitKeyCreateWithMinEncryptionVersion(t *testing.T) {
+	p := Provider()
+	if err := p.InternalValidate(); err != nil {
+		t.Fatal(err)
+	}
+	res := p.ResourcesMap["minicloud_transit_key"]
+	if res == nil {
+		t.Fatal("missing resource minicloud_transit_key")
+	}
+	var mu sync.Mutex
+	latest, minVersion := 1, 1
+	rotateCalls := 0
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/tenants/acme/transit/keys", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Name string `json:"name"`
+			Type string `json:"type"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		writeJSON(t, w, 201, map[string]any{
+			"uid": "tk-1", "name": body.Name, "type": body.Type,
+			"latestVersion": latest, "minEncryptionVersion": minVersion,
+		})
+	})
+	mux.HandleFunc("/api/v1/tenants/acme/transit/keys/orders/rotate", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Header.Get("If-Match") != `"`+itoaTest(latest)+`"` {
+			writeJSON(t, w, 409, map[string]any{"error": map[string]any{"code": "precondition_failed", "message": "version de clé transit obsolète"}})
+			return
+		}
+		var body struct {
+			MinEncryptionVersion int `json:"minEncryptionVersion"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		newLatest := latest + 1
+		if body.MinEncryptionVersion > 0 {
+			if body.MinEncryptionVersion > newLatest || body.MinEncryptionVersion < minVersion {
+				writeJSON(t, w, 422, map[string]any{"error": map[string]any{"code": "validation_error", "message": "version minimale invalide"}})
+				return
+			}
+			minVersion = body.MinEncryptionVersion
+		}
+		latest = newLatest
+		rotateCalls++
+		writeJSON(t, w, 200, map[string]any{
+			"uid": "tk-1", "name": "orders", "type": "aes256-gcm96",
+			"latestVersion": latest, "minEncryptionVersion": minVersion,
+		})
+	})
+
+	c := newClient(t, mux)
+	meta := &providerMeta{client: c, tenant: "acme"}
+	d := schema.TestResourceDataRaw(t, res.Schema, map[string]any{"name": "orders", "min_encryption_version": 2})
+	if diags := res.CreateContext(context.Background(), d, meta); diags.HasError() || d.Get("latest_version") != 2 || d.Get("min_encryption_version") != 2 {
+		t.Fatalf("transit create min version latest=%v min=%v diags=%v", d.Get("latest_version"), d.Get("min_encryption_version"), diags)
+	}
+	mu.Lock()
+	calls := rotateCalls
+	mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("transit create min rotate calls=%d, want 1", calls)
 	}
 }
 

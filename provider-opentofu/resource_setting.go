@@ -45,6 +45,42 @@ func sanitizeSettingValue(section string, raw json.RawMessage) string {
 	return string(clean)
 }
 
+func jsonValueEqual(a, b any) bool {
+	ab, errA := json.Marshal(a)
+	bb, errB := json.Marshal(b)
+	return errA == nil && errB == nil && string(ab) == string(bb)
+}
+
+// settingStateValue keeps the configured value in state when its non-secret
+// fields still match the remote setting. This preserves write-only secret
+// fields and JSON formatting so plans converge, while still surfacing real
+// non-secret drift and never copying hidden server fields into state.
+func settingStateValue(section, prior string, remote json.RawMessage) string {
+	clean := sanitizeSettingValue(section, remote)
+	prior = strings.TrimSpace(prior)
+	if prior == "" {
+		return clean
+	}
+	var priorObj map[string]any
+	if err := json.Unmarshal([]byte(prior), &priorObj); err != nil {
+		return clean
+	}
+	var remoteObj map[string]any
+	if err := json.Unmarshal(remote, &remoteObj); err != nil {
+		return prior
+	}
+	for key, pv := range priorObj {
+		if isSettingSecretField(section, key) {
+			continue
+		}
+		rv, ok := remoteObj[key]
+		if !ok || !jsonValueEqual(pv, rv) {
+			return clean
+		}
+	}
+	return prior
+}
+
 func settingSectionOf(d *schema.ResourceData) string {
 	if section := strings.TrimSpace(d.Id()); section != "" {
 		return section
@@ -65,7 +101,8 @@ func resourceSetting() *schema.Resource {
 				return diags
 			}
 			section := strings.TrimSpace(d.Get("section").(string))
-			raw := json.RawMessage(d.Get("value").(string))
+			prior := d.Get("value").(string)
+			raw := json.RawMessage(prior)
 			if !json.Valid(raw) {
 				return diag.Errorf("setting value must be valid JSON")
 			}
@@ -76,7 +113,7 @@ func resourceSetting() *schema.Resource {
 			d.SetId(section)
 			_ = d.Set("section", section)
 			_ = d.Set("version", int(set.Version))
-			_ = d.Set("value", sanitizeSettingValue(section, set.Value))
+			_ = d.Set("value", settingStateValue(section, prior, set.Value))
 			return nil
 		},
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -88,6 +125,7 @@ func resourceSetting() *schema.Resource {
 			if section == "" {
 				return diag.Errorf("setting section is empty")
 			}
+			prior := d.Get("value").(string)
 			set, err := m.client.GetSetting(ctx, section)
 			if errors.Is(err, ErrNotFound) {
 				d.SetId("")
@@ -102,7 +140,7 @@ func resourceSetting() *schema.Resource {
 			d.SetId(section)
 			_ = d.Set("section", section)
 			_ = d.Set("version", int(set.Version))
-			_ = d.Set("value", sanitizeSettingValue(section, set.Value))
+			_ = d.Set("value", settingStateValue(section, prior, set.Value))
 			return nil
 		},
 		UpdateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -114,7 +152,8 @@ func resourceSetting() *schema.Resource {
 			if section == "" {
 				return diag.Errorf("setting section is empty")
 			}
-			raw := json.RawMessage(d.Get("value").(string))
+			prior := d.Get("value").(string)
+			raw := json.RawMessage(prior)
 			if !json.Valid(raw) {
 				return diag.Errorf("setting value must be valid JSON")
 			}
@@ -124,7 +163,7 @@ func resourceSetting() *schema.Resource {
 			}
 			_ = d.Set("section", section)
 			_ = d.Set("version", int(set.Version))
-			_ = d.Set("value", sanitizeSettingValue(section, set.Value))
+			_ = d.Set("value", settingStateValue(section, prior, set.Value))
 			return nil
 		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
