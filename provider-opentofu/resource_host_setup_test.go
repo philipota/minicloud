@@ -257,6 +257,81 @@ func TestHostSetupMissingTokenFails(t *testing.T) {
 	}
 }
 
+func TestHostSetupReadVerifiesHostCredentialsNotProviderClient(t *testing.T) {
+	// Host API (the endpoint recorded in provider-credentials.json): token
+	// exchange then a tenant list containing the host tenant.
+	hostMux := http.NewServeMux()
+	hostMux.HandleFunc("/api/v1/auth/token", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body["clientId"] != "sp-host" || body["clientSecret"] != "host-secret" {
+			http.Error(w, `{"error":{"code":"invalid_client","message":"bad"}}`, http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "tok-host", "expires_in": 3600})
+	})
+	hostMux.HandleFunc("/api/v1/tenants", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer tok-host" {
+			http.Error(w, `{"error":{"code":"unauthorized","message":"bad"}}`, http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]string{{"uid": "ten-host", "name": "acme"}}})
+	})
+	hostTS := httptest.NewServer(hostMux)
+	defer hostTS.Close()
+
+	// A provider client pointing at a different endpoint whose tenant list is
+	// empty. If Read inherited m.client it would clear the ID (drift/recreate).
+	otherMux := http.NewServeMux()
+	otherMux.HandleFunc("/api/v1/auth/token", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "tok-other", "expires_in": 3600})
+	})
+	otherMux.HandleFunc("/api/v1/tenants", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
+	})
+	otherTS := httptest.NewServer(otherMux)
+	defer otherTS.Close()
+	otherClient, err := NewClient(otherTS.URL, "", "sp-other", "other-secret")
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+
+	prefix := "/opt/minicloud"
+	stateDir := "/var/lib/minicloud"
+	credsPath := filepath.Join(stateDir, "provider-credentials.json")
+
+	st := newSetupTransport()
+	creds := hostCredentials{
+		Endpoint:          hostTS.URL,
+		Tenant:            "acme",
+		TenantUID:         "ten-host",
+		OwnerPrincipalUID: "usr-1",
+		ClientID:          "sp-host",
+		ClientSecret:      "host-secret",
+	}
+	raw, _ := json.Marshal(creds)
+	st.files[credsPath] = raw
+
+	d := setupData(t, map[string]any{
+		"prefix":        prefix,
+		"state_dir":     stateDir,
+		"tenant":        "acme",
+		"admin_subject": "alice",
+	})
+	d.SetId("acme")
+
+	meta := &providerMeta{host: st, client: otherClient}
+	if diags := resourceHostSetup().ReadContext(context.Background(), d, meta); diags.HasError() {
+		t.Fatalf("read diags = %v", diags)
+	}
+	if d.Id() != "acme" {
+		t.Fatalf("read cleared id = %q; must verify against host credentials, not provider client", d.Id())
+	}
+	if d.Get("tenant_uid").(string) != "ten-host" {
+		t.Fatalf("tenant_uid = %q, want ten-host", d.Get("tenant_uid"))
+	}
+}
+
 func TestHostSetupDeletePreservesTenant(t *testing.T) {
 	prefix := "/opt/minicloud"
 	stateDir := "/var/lib/minicloud"

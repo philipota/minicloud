@@ -174,14 +174,16 @@ func resourceHostSetupRead(ctx context.Context, d *schema.ResourceData, meta any
 	}
 	hostSetupApplyCreds(d, creds, credsPath)
 
-	// Verify the tenant still exists using the stored credentials. A transient
-	// API failure must surface (keeping the ID) rather than clear the resource.
-	client := m.client
-	if client == nil {
-		client, err = newHostCredentialClient(creds, t.Dial)
-		if err != nil {
-			return diag.FromErr(err)
-		}
+	// Verify the tenant still exists using the stored host credentials. The
+	// verification client is always built from the on-host credentials and
+	// dialed through the host transport, never from m.client: in a mixed
+	// `endpoint` + `host` configuration m.client points at the explicit
+	// endpoint, which is a different tenant identity than this resource.
+	// A transient API failure must surface (keeping the ID) rather than clear
+	// the resource.
+	client, err := newHostCredentialClient(creds, t.Dial)
+	if err != nil {
+		return diag.FromErr(err)
 	}
 	tenants, err := client.ListTenants(ctx)
 	if err != nil {
