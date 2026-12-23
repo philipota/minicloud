@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/philipota/minicloud/internal/audit"
 	"github.com/philipota/minicloud/internal/auth"
 	"github.com/philipota/minicloud/internal/catalog"
@@ -202,4 +203,74 @@ output "sp_secret" {
 	}
 	_ = json.Marshal
 	_ = time.Second
+}
+
+func TestProviderHostResourcesSchema(t *testing.T) {
+	p := Provider()
+	if err := p.InternalValidate(); err != nil {
+		t.Fatalf("provider InternalValidate: %v", err)
+	}
+
+	hostBlock, ok := p.Schema["host"]
+	if !ok || hostBlock == nil {
+		t.Fatal("provider schema missing `host` block")
+	}
+	if !hostBlock.Optional || hostBlock.MaxItems != 1 {
+		t.Fatalf("host block optional=%v maxItems=%d, want optional single block", hostBlock.Optional, hostBlock.MaxItems)
+	}
+	hostElem, ok := hostBlock.Elem.(*schema.Resource)
+	if !ok {
+		t.Fatalf("host block Elem = %T, want *schema.Resource", hostBlock.Elem)
+	}
+	for _, field := range []string{
+		"transport", "address", "port", "user", "private_key_file", "private_key",
+		"known_hosts_file", "prefix", "state_dir", "systemd_dir",
+	} {
+		if hostElem.Schema[field] == nil {
+			t.Fatalf("host block missing schema field %q", field)
+		}
+	}
+	transport := hostElem.Schema["transport"]
+	if !transport.Required || transport.ValidateFunc == nil {
+		t.Fatalf("host transport required=%v validateFunc=%v, want required with validation", transport.Required, transport.ValidateFunc != nil)
+	}
+	if _, errs := transport.ValidateFunc("local", "transport"); len(errs) != 0 {
+		t.Fatalf("host transport rejected local: %v", errs)
+	}
+	if _, errs := transport.ValidateFunc("ssh", "transport"); len(errs) != 0 {
+		t.Fatalf("host transport rejected ssh: %v", errs)
+	}
+	if _, errs := transport.ValidateFunc("invalid", "transport"); len(errs) == 0 {
+		t.Fatal("host transport accepted invalid value")
+	}
+	if !hostElem.Schema["private_key"].Sensitive {
+		t.Fatal("host private_key must be sensitive")
+	}
+
+	hostResources := map[string][]string{
+		"minicloud_host_installation":    {"prefix", "state_dir", "version", "archive", "systemd", "service_state", "remove_state_on_destroy", "current_version"},
+		"minicloud_host_setup":           {"prefix", "state_dir", "tenant", "admin_subject", "admin_email", "client_id", "client_secret", "credentials_file"},
+		"minicloud_host_backup_repo":     {"path", "passphrase", "passphrase_file", "keep_last", "keep_daily", "keep_weekly", "keep_monthly", "remove_on_destroy"},
+		"minicloud_host_backup_snapshot": {"repo", "passphrase", "state_dir", "resource_uid", "triggers", "delete_on_destroy", "snapshot_id"},
+		"minicloud_host_restore":         {"repo", "passphrase", "snapshot_id", "state_dir", "resource_uid", "triggers", "restored"},
+	}
+	for name, fields := range hostResources {
+		res := p.ResourcesMap[name]
+		if res == nil {
+			t.Fatalf("missing host resource %s", name)
+		}
+		for _, field := range fields {
+			if res.Schema[field] == nil {
+				t.Fatalf("%s missing schema field %q", name, field)
+			}
+		}
+	}
+	if !p.ResourcesMap["minicloud_host_setup"].Schema["client_secret"].Sensitive {
+		t.Fatal("minicloud_host_setup client_secret must be sensitive")
+	}
+	for _, name := range []string{"minicloud_host_backup_repo", "minicloud_host_backup_snapshot", "minicloud_host_restore"} {
+		if !p.ResourcesMap[name].Schema["passphrase"].Sensitive {
+			t.Fatalf("%s passphrase must be sensitive", name)
+		}
+	}
 }
