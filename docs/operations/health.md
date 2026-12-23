@@ -107,7 +107,8 @@ métadonnées aux réponses brutes des backends.
 
 ## Surface serveur et administration actuelles
 
-Le branchement HTTP existe dans `internal/server/health.go` :
+Le branchement HTTP existe dans `internal/server/health.go` et
+`internal/server/health_metrics.go` :
 
 - `GET /api/v1/health` (permission `settings/read`) agrège aujourd'hui les sondes
   `pki`, `store` et `sharedServices`. Les sondes `dns-providers`, `runtime`,
@@ -115,16 +116,31 @@ Le branchement HTTP existe dans `internal/server/health.go` :
   `internal/observability` mais ne sont pas encore injectées dans ce handler.
 - `GET /api/v1/pki/status` (permission `settings/read`) expose les métadonnées non
   secrètes des CA racine/intermédiaire, des feuilles et le chemin du trust bundle.
+- Handlers d'observabilité prêts dans `internal/server/health_metrics.go` :
+  `GET /metrics` (exporter Prometheus texte 0.0.4 avec `minicloud_health_status`,
+  `minicloud_health_component_status`, `minicloud_health_component_latency_milliseconds`,
+  `minicloud_health_timestamp_seconds` et compteurs injectables redactés),
+  `GET /api/v1/health/details` (filtre `?component=` et historique mémoire borné de
+  50 snapshots) et `GET /api/v1/health/history`. Ils sont enregistrés par
+  `RegisterObservabilityRoutes()` qui est idempotent.
 - CLI : `minicloud platform health` (table ou JSON) et `minicloud pki status`.
 - Portail : section **Santé de la plateforme** et **PKI interne** dans **Plateforme →
   Services MiniCloud** ; seules les métadonnées publiques sont affichées.
 - Terraform/OpenTofu : data sources `minicloud_health` et `minicloud_pki_status`.
-- Tests d'intégration : `TestBootstrapKeyVaultPersistentAndBlobInjectableBackend` et
-  `TestAdminSurfaceMatrixCoversConvergenceCapabilitiesAndOpenAPI` vérifient le parcours
-  bootstrap et la présence des surfaces santé/PKI dans la matrice et l'OpenAPI.
+- Tests : `TestObservabilityMetricsRoutePrometheusNoSecrets`,
+  `TestHealthDetailsFilterHistoryAndNoSecrets` (serveur) et
+  `TestFinalConvergenceObservabilityMetricsAndHealthDetails` (intégration) couvrent
+  `/metrics`, le filtrage, l'historique et l'absence de secret.
 - `GET /healthz` reste une sonde de liveness minimale non authentifiée (`{"status":
   "ok"}`) sans détail de composants.
 
-Limites : le rapport HTTP n'a pas de filtre par composant, ne persiste pas
-d'historique, n'expose pas de métriques Prometheus dédiées sur cette route et ne
-remplace pas les sondes internes du contrôleur.
+Limites : **aucune route `/metrics` Prometheus n'est montée par défaut par
+`server.go`** : `RegisterObservabilityRoutes()` n'y est pas appelé, donc
+`/metrics`, `/api/v1/health/details` et `/api/v1/health/history` ne répondent que si
+l'application enregistre explicitement ces routes (les tests le font). Le rapport
+`GET /api/v1/health` n'a ni filtre par composant ni historique et ne remplace pas les
+sondes internes du contrôleur. Les compteurs métier (Key Vault, Blob, gateways,
+credentials, services partagés) sont injectables via
+`ConfigureObservabilityMetrics`/`Set*MetricsSource` et ne sont pas alimentés
+automatiquement par tous les handlers ; il n'y a ni collecteur/push Prometheus
+externe, ni CLI, portail ou Terraform dédiés aux métriques.

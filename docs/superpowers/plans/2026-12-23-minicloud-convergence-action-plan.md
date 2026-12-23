@@ -194,3 +194,16 @@ nouvelle fonctionnalité : modéliser et brancher les protocoles déjà prévus.
 - outputs/resources exposent les endpoints multiples sans casser `host`/`port` ;
 - tests de parité des contrôles entre MQTT/AMQP/JMS/HTTP et documentation de la
   matrice de protocoles supportés.
+
+## Dernière passe — complétude API/OpenAPI, Event Hubs, observabilité et validations
+
+- **Atelier W** : méthodes OpenAPI réelles par route, alias Event Hubs, Meet PATCH,
+  suppression config partagée, GET/rotation/cleanup credentials DB, méthodes/statuts
+  cohérents.
+- **Atelier X** : métriques Prometheus et filtrage/historique santé, sans secret.
+- **Atelier Y** : alias HTTP Event Hubs + validation CBS/MQTT/AMQP et documentation
+  précise des frontières wire (Artemis reste le moteur).
+- **Atelier Z** : tests d’intégration complémentaires (credentials rotation, Meet PATCH,
+  config/resync, OpenAPI, métriques) et mise à jour docs/matrice.
+
+Chiffrage : ~3–4 j-h, exécutable en une passe parallèle de 4 agents.

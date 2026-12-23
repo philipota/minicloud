@@ -17,8 +17,8 @@ droits.
 Routes d'administration (permission `settings/read` pour lire, `settings/manage` pour
 modifier/resynchroniser, audit `shared.services.config.update` / `shared.services.resync`) :
 
-- `GET|PUT /api/v1/tenants/{tenant}/shared-services/config`
-- `GET|PUT /api/v1/tenants/{tenant}/shared-services/{service}/config`
+- `GET|PUT|DELETE /api/v1/tenants/{tenant}/shared-services/config`
+- `GET|PUT|DELETE /api/v1/tenants/{tenant}/shared-services/{service}/config`
   (`service` ∈ `chat`, `meet`, `drive`, `vpn`)
 - `POST /api/v1/tenants/{tenant}/shared-services/{service}/accounts/resync`
   (alias enregistrés : `.../accounts/reconcile`, `.../resync`, `.../reconcile`)
@@ -46,11 +46,15 @@ Surfaces :
 
 Limites honnêtes :
 
-- Il n'existe **aucune route `DELETE`** de configuration : détruire la ressource
-  Terraform `minicloud_shared_service` ne retire que l'état local, la configuration
-  persistée reste côté serveur. Seule une mise à jour (`PUT`) la modifie.
-- `POST /shared-services/resync` et l'alias `.../accounts/reconcile` sont enregistrés
-  mais absents de `/api/v1/openapi.json`.
+- `DELETE /shared-services/config` et `DELETE /shared-services/{service}/config`
+  réinitialisent la configuration aux valeurs par défaut (reset audité
+  `shared.services.config.delete`, avec `ETag`/`If-Match`) ; il n'y a pas de
+  suppression physique de la section `shared-services`. La CLI, le portail et
+  Terraform n'exposent pas explicitement ce reset ; détruire la ressource Terraform
+  `minicloud_shared_service` ne retire que l'état local.
+- Toutes les routes de resynchronisation et leurs alias (`accounts/resync`,
+  `accounts/reconcile`, `resync`, `reconcile`, `POST /shared-services/resync`) sont
+  enregistrées dans `server.go` et présentes dans `/api/v1/openapi.json`.
 - La resynchronisation n'exécute un travail réel que si un adaptateur runtime est
   injecté/configure (`MINICLOUD_*_BACKEND_URL` ou `AttachSharedServicesRuntime`) ; sinon
   elle renvoie `status: not_configured` sans échouer.
@@ -91,6 +95,10 @@ Limites honnêtes :
   - `GET /api/v1/tenants/{tenant}/shared-services/meet/meetings`
   - `GET /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}` (détail sans
     mot de passe ni JWT modérateur)
+  - `PATCH /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}` : modifie
+    titre, lobby, expiration (5 à 480 min) et mot de passe (chaîne vide pour effacer) ;
+    réservé aux utilisateurs actifs propriétaires ou disposant de `settings/manage` ;
+    audit `shared.meet.meeting.update` sans secret.
   - `DELETE /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}` (alias
     `POST .../{uid}/revoke`) : révoque la salle via l'adaptateur si configuré et
     persiste un tombstone chiffré pour masquer la réunion après redémarrage.
@@ -110,11 +118,13 @@ Limites honnêtes :
   **Plateforme → Services MiniCloud → MiniCloud Meet** (liste, détail, révocation
   confirmée), Terraform ressource `minicloud_meet_meeting` et data source
   `minicloud_meet_meetings` (sans mot de passe).
-- Limites : pas de route `PATCH` de mise à jour de réunion ; l'alias
-  `POST .../{uid}/revoke` est absent de l'OpenAPI ; le JWT modérateur n'est renvoyé
-  qu'à la création et n'est pas affiché par le portail ; homelab : une instance JVB,
-  pas de HA multi-nœuds, pas d'enregistrement/transcription par défaut, UDP/10000 ou
-  TURN/TCP 443.
+- Limites : `PATCH /meet/meetings/{uid}` existe côté API et est présent dans
+  l'OpenAPI avec l'alias `POST .../{uid}/revoke`, mais la CLI, le portail et Terraform
+  n'exposent pas encore la mise à jour d'une réunion ; création, PATCH et révocation
+  exigent un jeton utilisateur (`403` pour un service principal) ; le JWT modérateur
+  n'est renvoyé qu'à la création et n'est pas affiché par le portail ; homelab : une
+  instance JVB, pas de HA multi-nœuds, pas d'enregistrement/transcription par défaut,
+  UDP/10000 ou TURN/TCP 443.
 
 ## MiniCloud Drive
 
