@@ -62,7 +62,7 @@ func (f *testMeetService) policy(room string) map[string]any {
 
 func newTestMeetAdapter(t *testing.T, baseURL string) (*sharedservices.MeetAdapter, time.Time) {
 	t.Helper()
-	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	now := time.Now().UTC()
 	adapter, err := sharedservices.NewMeetAdapter(sharedservices.MeetConfig{
 		HTTP:      sharedservices.HTTPOptions{BaseURL: baseURL, BearerToken: "meet-admin-secret"},
 		Audience:  "jitsi",

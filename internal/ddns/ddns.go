@@ -222,6 +222,8 @@ const DefaultOVHAPIEndpoint = "https://eu.api.ovh.com/1.0"
 
 func (o *OVHAPI) sign(method, fullURL, body string, timestamp int64) string {
 	payload := o.ApplicationSecret + "+" + o.ConsumerKey + "+" + method + "+" + fullURL + "+" + body + "+" + fmt.Sprintf("%d", timestamp)
+	// The OVH API request signature is defined by the provider as SHA-1.
+	// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-sha1
 	sum := sha1.Sum([]byte(payload))
 	return "$1$" + hex.EncodeToString(sum[:])
 }

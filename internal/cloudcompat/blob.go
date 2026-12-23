@@ -998,6 +998,8 @@ func (h *BlobHandler) putBlob(w http.ResponseWriter, r *http.Request, container,
 		h.writeBackendError(w, r, err)
 		return
 	}
+	// Content-MD5 is a Blob wire-protocol integrity header, not a security signature.
+	// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-md5
 	sum := md5.Sum(data)
 	if info.ContentMD5 == "" {
 		info.ContentMD5 = base64.StdEncoding.EncodeToString(sum[:])
@@ -1414,6 +1416,8 @@ func (b *MinIOObjectBackend) PutBlob(ctx context.Context, container, name string
 		Metadata:     metadataHeader(opts.Metadata),
 		Tags:         opts.Tags,
 	}
+	// Content-MD5 is required by the Blob/S3 wire protocol for compatibility.
+	// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-md5
 	sum := md5.Sum(data)
 	info.ContentMD5 = base64.StdEncoding.EncodeToString(sum[:])
 	return info, nil
