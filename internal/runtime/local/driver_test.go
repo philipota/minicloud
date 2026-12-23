@@ -221,6 +221,14 @@ func TestDriverEnsureObserveDeleteIsolation(t *testing.T) {
 		t.Fatalf("obs=%+v wantUnit=%s", obs, wantUnit)
 	}
 	unit := readFile(t, obs.Unit)
+	// SELinux labeling (:Z) is only applied on hosts where SELinux is enforced;
+	// GitHub runners do not expose /sys/fs/selinux/enforce.
+	tlsCertsMount := ":/run/minicloud/tls/certs:ro"
+	msiCertMount := ":/run/minicloud/msi:ro"
+	if selinuxEnabled() {
+		tlsCertsMount += ",Z"
+		msiCertMount += ",Z"
+	}
 	for _, want := range []string{
 		"Type=forking",
 		"ExecStartPre=/usr/bin/podman pod create --replace --name minicloud-" + uid + "-pod",
@@ -237,8 +245,8 @@ func TestDriverEnsureObserveDeleteIsolation(t *testing.T) {
 		"--publish 127.0.0.1:" + strconv.Itoa(obs.HostPorts["postgres"]) + ":41000/tcp",
 		"--name minicloud-" + uid + "-tls",
 		"--label minicloud.role=tls-sidecar",
-		":/run/minicloud/tls/certs:ro,Z",
-		":/run/minicloud/msi:ro",
+		tlsCertsMount,
+		msiCertMount,
 	} {
 		if !strings.Contains(unit, want) {
 			t.Fatalf("unit missing %q:\n%s", want, unit)
