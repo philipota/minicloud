@@ -5,6 +5,7 @@
   const actions = $derived(ctrl.actions);
   let selectedId = $state("");
   let selectedEndpoint = $state("");
+  let meetingTitle = $state("");
   const categories = $derived.by(() => {
     const map = new Map<string, any[]>();
     for (const svc of app.platformServices || []) {
@@ -15,6 +16,14 @@
     return Array.from(map.entries());
   });
   const selected = $derived((app.platformServices || []).find((s: any) => s.id === selectedId));
+  const selectedAccess = $derived((app.sharedAccess || []).find((a: any) => a.serviceId === selectedId));
+  const allowedLabel = $derived.by(() => {
+    const a = selectedAccess;
+    if (!a) return "Aucun accès";
+    if (a.canCreate || a.canConnect || a.canUse) return "Accès autorisé";
+    if (a.canManageOwn) return "Gestion de vos accès";
+    return "Permission requise";
+  });
   $effect(() => {
     if (!selectedId && app.platformServices?.length) {
       selectedId = app.platformServices[0].id;
@@ -70,6 +79,25 @@
             {#if selectedEndpoint === endpoint}<span class="tag ok">Sélectionné</span>{/if}
           </button>
         {/each}
+      </div>
+      <div class="panel panel-pad" style="margin-top:1rem">
+        <p class="eyebrow">Mon accès</p>
+        <div class="row" style="justify-content:space-between;align-items:center">
+          <span class="small">Droits effectifs pour {selected.name}</span>
+          <span class="tag">{allowedLabel}</span>
+        </div>
+        {#if selected.id === "meet" && selectedAccess?.canCreate}
+          <div class="stack" style="gap:8px;margin-top:.75rem">
+            <input class="input" bind:value={meetingTitle} placeholder="Titre de la réunion" aria-label="Titre de la réunion" />
+            <button class="btn btn-primary" disabled={app.busy || !meetingTitle.trim()} onclick={() => actions.createSharedMeeting(meetingTitle.trim())}>Créer une réunion</button>
+            {#if app.createdMeeting}
+              <div class="small"><strong>{app.createdMeeting.title}</strong><div class="mono break">{app.createdMeeting.joinUrl}</div><button class="btn btn-sm" onclick={() => actions.copy(app.createdMeeting.joinUrl, "Lien de réunion")}>Copier le lien invité</button></div>
+            {/if}
+          </div>
+        {/if}
+        {#if selected.id === "vpn"}
+          <p class="small muted" style="margin-top:.75rem">Votre accès VPN personnel se configure ici selon la permission <code>shared/vpn/connect</code>. Les clés privées ne sont jamais affichées dans les listes.</p>
+        {/if}
       </div>
     {/if}
   </section>

@@ -29,7 +29,7 @@
   let app = $state<any>({
     bearer: "", csrf: "", me: null, tenant: null,
     subscriptions: [], subscription: null, projects: [],
-    catalog: [], platformServices: [], settings: {}, roles: [],
+    catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], createdMeeting: null, settings: {}, roles: [],
     servicePrincipals: [], localUsers: [], applications: [], principalGroups: [],
     principals: [], managedIdentities: [], assignments: [], vaultSets: [],
     tenantResources: [], allGroups: [], operations: [],
@@ -142,6 +142,8 @@
           try { const out = await api.get(path); return out?.items || []; } catch { return []; }
         };
         app.platformServices = await safeItems("/api/v1/platform/services");
+        app.sharedAccess = await safeItems(`/api/v1/tenants/${t}/shared-services/access`);
+        app.sharedMeetings = await safeItems(`/api/v1/tenants/${t}/shared-services/meet/meetings`);
         app.catalog = await safeItems("/api/v1/catalog");
         try { app.settings = (await api.get("/api/v1/settings")).sections || {}; } catch { app.settings = {}; }
         app.roles = await safeItems("/api/v1/roles");
@@ -157,6 +159,25 @@
         await actions.applyLocation();
       } catch (e: any) { app.error = e.message || String(e); }
       finally { app.loading = false; }
+    },
+    async refreshSharedServices() {
+      if (!app.tenant) return;
+      const t = encodeURIComponent(app.tenant.name);
+      try { app.sharedAccess = (await api.get(`/api/v1/tenants/${t}/shared-services/access`)).items || []; } catch { app.sharedAccess = []; }
+      try { app.sharedMeetings = (await api.get(`/api/v1/tenants/${t}/shared-services/meet/meetings`)).items || []; } catch { app.sharedMeetings = []; }
+    },
+    async createSharedMeeting(title: string) {
+      if (!app.tenant) return null;
+      app.busy = true;
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const meeting = await api.post(`/api/v1/tenants/${t}/shared-services/meet/meetings`, { title, lobby: true, expiresInMinutes: 60 });
+        app.createdMeeting = meeting;
+        app.notice = "Réunion MiniCloud Meet créée";
+        await actions.refreshSharedServices();
+        return meeting;
+      } catch (e: any) { app.error = e.message || String(e); return null; }
+      finally { app.busy = false; }
     },
     async refreshCollections() {
       if (!app.tenant) return;

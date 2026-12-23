@@ -713,6 +713,19 @@ func runPlatformCatalog(ctx context.Context, client *APIClient, env *Env, global
 	}
 	switch args[0] {
 	case "platform":
+		if len(args) >= 2 && args[1] == "access" {
+			var out map[string]any
+			if err := client.Do(ctx, http.MethodGet, client.TenantPath("/shared-services/access"), nil, &out); err != nil {
+				return err
+			}
+			rows := [][]string{}
+			for _, raw := range asItems(out) {
+				item := asObject(raw)
+				allowed := item["canUse"] == true || item["canCreate"] == true || item["canConnect"] == true || item["canManageOwn"] == true
+				rows = append(rows, []string{strField(item, "serviceId"), fmt.Sprintf("%v", allowed)})
+			}
+			return writeCommandOutput(env, globals, out, &Table{Columns: []string{"SERVICE", "AUTHORIZED"}, Rows: rows})
+		}
 		if len(args) >= 2 && args[1] == "shared-accounts" {
 			fs := flag.NewFlagSet("platform shared-accounts", flag.ContinueOnError)
 			service := fs.String("service", "chat", "shared service id")
