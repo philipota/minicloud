@@ -34,5 +34,5 @@ var (
 	_ ObjectStoreBackend = (*simpleProvider)(nil)
 	_ BrokerBackend      = (*simpleProvider)(nil)
 	_ DriveBackend       = (*simpleProvider)(nil)
-	_ GitBackend         = (*simpleProvider)(nil)
+	_ GitBackend         = (*gitProvider)(nil)
 )

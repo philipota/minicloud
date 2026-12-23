@@ -416,7 +416,11 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			return err
 		}
 		sp.typ = rtType
-		res.RegisterProvider(d.provider, d.kind, sp)
+		var registered resources.Provider = sp
+		if d.provider == "dev" && d.kind == "git" {
+			registered = &gitProvider{simpleProvider: sp}
+		}
+		res.RegisterProvider(d.provider, d.kind, registered)
 		if d.provider == "messaging" && d.kind == "broker" {
 			legacy := rtType
 			legacy.Kind = "artemis"
