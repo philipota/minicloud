@@ -22,6 +22,7 @@ type simpleCommonSpec struct {
 	Version *string               `json:"version"`
 	Vault   string                `json:"vault"`
 	Secrets []containerSecretSpec `json:"secrets"`
+	Files   json.RawMessage       `json:"files"`
 }
 
 type simpleProvider struct {
@@ -72,6 +73,42 @@ func (p *simpleProvider) execInResource(ctx context.Context, r domain.Resource, 
 		return nil, errors.New("commande requise")
 	}
 	return ex.Exec(ctx, r.UID, command, env, stdin)
+}
+
+func revealVaultNamedSecret(ctx context.Context, sec *secrets.Service, r domain.Resource, vault domain.Resource, name string) (string, error) {
+	if !vaultSecretNameRE.MatchString(name) {
+		return "", fmt.Errorf("nom de secret invalide: %s", name)
+	}
+	ref := vault.SecretRefs[name]
+	if ref == "" {
+		return "", fmt.Errorf("secret %q introuvable dans le KeyVault %q", name, vault.Name)
+	}
+	plain, err := sec.Reveal(ctx, r.TenantUID, ref)
+	if err != nil {
+		return "", fmt.Errorf("secret %q introuvable dans le KeyVault %q: %w", name, vault.Name, err)
+	}
+	return string(plain), nil
+}
+
+func storeGeneratedSecret(ctx context.Context, sec *secrets.Service, r domain.Resource, refs map[string]string, key string, value []byte) (string, error) {
+	if ref := refs[key]; ref != "" {
+		if _, err := sec.Rotate(ctx, r.TenantUID, ref, value); err == nil {
+			return ref, nil
+		}
+	}
+	ref := "secret://" + r.UID + "/" + key
+	if _, err := sec.Put(ctx, r.TenantUID, r.UID, ref, value); err != nil {
+		if plain, rerr := sec.Reveal(ctx, r.TenantUID, ref); rerr == nil {
+			_ = plain
+			if _, err2 := sec.Rotate(ctx, r.TenantUID, ref, value); err2 == nil {
+				refs[key] = ref
+				return ref, nil
+			}
+		}
+		return "", err
+	}
+	refs[key] = ref
+	return ref, nil
 }
 
 func (p *simpleProvider) findVaultResource(ctx context.Context, r domain.Resource, name string) (domain.Resource, error) {
@@ -198,6 +235,13 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("secret %s: env ou path requis", s.Name)
 			}
 		}
+	}
+	if len(common.Files) > 0 && p.typ.Provider == "web" && p.typ.Kind == "static" {
+		webFiles, err := parseWebFiles(common.Files)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		files = append(files, webFiles...)
 	}
 	env := map[string]string{}
 	if p.env != nil {

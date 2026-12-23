@@ -430,6 +430,15 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		if d.provider == "storage" && d.kind == "s3" {
 			registered = &s3Provider{simpleProvider: sp, bucketFactory: openMinIOBucketAdmin}
 		}
+		if d.provider == "storage" && d.kind == "drive" {
+			registered = &driveProvider{simpleProvider: sp, adminFactory: openDriveAdmin}
+		}
+		if d.provider == "messaging" {
+			registered = &messagingProvider{simpleProvider: sp, adminFactory: openMessagingAdmin}
+		}
+		if d.provider == "network" && d.kind == "vpn" {
+			registered = &vpnProvider{simpleProvider: sp, adminFactory: openVPNAdmin}
+		}
 		res.RegisterProvider(d.provider, d.kind, registered)
 		if d.provider == "messaging" && d.kind == "broker" {
 			legacy := rtType
@@ -501,6 +510,9 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		var registered resources.Provider = p
 		if m.provider == "storage" && m.kind == "s3" {
 			registered = &s3Provider{simpleProvider: p, bucketFactory: openMinIOBucketAdmin}
+		}
+		if m.provider == "messaging" {
+			registered = &messagingProvider{simpleProvider: p, adminFactory: openMessagingAdmin}
 		}
 		res.RegisterProvider(m.provider, m.kind, registered)
 	}

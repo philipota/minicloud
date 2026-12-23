@@ -44,6 +44,7 @@ type containerAppSpec struct {
 	Vault      string                `json:"vault"`
 	Secrets    []containerSecretSpec `json:"secrets"`
 	Probes     containerProbesSpec   `json:"probes"`
+	Files      json.RawMessage       `json:"files"`
 }
 
 var containerAppPlans = []catalog.Plan{
@@ -145,6 +146,13 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("secret %s: env ou path requis", s.Name)
 			}
 		}
+	}
+	if len(spec.Files) > 0 {
+		extra, err := parseContainerAppFiles(spec.Files)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		files = append(files, extra...)
 	}
 	env := map[string]string{}
 	for k, v := range spec.Env {
