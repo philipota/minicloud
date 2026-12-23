@@ -165,6 +165,103 @@ variable "remove_state_on_destroy" {
   description = "Remove the host state directory when the installation is destroyed"
 }
 
+variable "tls_cert_file" {
+  type        = string
+  default     = ""
+  description = "Optional static TLS certificate file on the host"
+}
+
+variable "tls_key_file" {
+  type        = string
+  default     = ""
+  description = "Optional static TLS private key file on the host"
+}
+
+variable "app_user" {
+  type        = string
+  default     = ""
+  description = "Optional Unix account owning container-generated files"
+}
+
+variable "app_group" {
+  type        = string
+  default     = ""
+  description = "Optional Unix group owning container-generated files"
+}
+
+variable "enable_host_backups" {
+  type        = bool
+  default     = false
+  description = "Declare host backup repository and snapshot resources (requires backup_passphrase or backup_passphrase_file)"
+}
+
+variable "backup_repo_path" {
+  type        = string
+  default     = "/var/backups/minicloud/repo"
+  description = "Host backup repository directory"
+}
+
+variable "backup_passphrase" {
+  type        = string
+  default     = ""
+  sensitive   = true
+  description = "Host backup repository passphrase (prefer TF_VAR_backup_passphrase or backup_passphrase_file)"
+}
+
+variable "backup_passphrase_file" {
+  type        = string
+  default     = ""
+  description = "On-host file containing the backup passphrase"
+}
+
+variable "backup_keep_last" {
+  type        = number
+  default     = 7
+  description = "Keep the N most recent host snapshots"
+}
+
+variable "backup_keep_daily" {
+  type        = number
+  default     = 7
+  description = "Keep one host snapshot per day for N days"
+}
+
+variable "backup_keep_weekly" {
+  type        = number
+  default     = 4
+  description = "Keep one host snapshot per week for N weeks"
+}
+
+variable "backup_keep_monthly" {
+  type        = number
+  default     = 6
+  description = "Keep one host snapshot per month for N months"
+}
+
+variable "backup_remove_on_destroy" {
+  type        = bool
+  default     = false
+  description = "Remove the host backup repository directory on destroy"
+}
+
+variable "backup_delete_on_destroy" {
+  type        = bool
+  default     = false
+  description = "Remove host snapshots from the repository on destroy"
+}
+
+variable "host_backup_triggers" {
+  type        = map(string)
+  default     = { reason = "initial" }
+  description = "Arbitrary values; changing them creates a new host snapshot"
+}
+
+variable "host_restore_snapshot_id" {
+  type        = string
+  default     = ""
+  description = "Optional snapshot ID or latest to restore on the host (one-shot)"
+}
+
 variable "tenant" {
   type        = string
   default     = "homelab"

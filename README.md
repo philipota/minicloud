@@ -62,7 +62,7 @@ Ajoutez `/opt/minicloud/current/bin` au `PATH` si vous préférez appeler
 Le premier démarrage affiche un `setupToken` à échanger une seule fois via
 `POST /api/v1/setup` pour créer le tenant, l'administrateur et le service
 principal `owner` ; voir
-[Administration](docs/administration.md#premier-démarrage).
+[Administration](docs/administration.md#5-premier-démarrage-et-administration).
 
 ### Releases
 

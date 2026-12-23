@@ -37,8 +37,18 @@ bloc `host` du provider : aucun secret n'est copié manuellement.
 - `credentials_file` ;
 - `public_hostnames`.
 
+## Sauvegardes hôte (optionnelles)
+
+Avec `enable_host_backups = true` et `backup_passphrase` (sensible) ou
+`backup_passphrase_file`, la couche déclare `minicloud_host_backup_repo`,
+`minicloud_host_backup_snapshot` et, si `host_restore_snapshot_id` est renseigné,
+`minicloud_host_restore`. `tls_cert_file`/`tls_key_file` et
+`app_user`/`app_group` permettent aussi de déclarer le TLS statique et le
+compte propriétaire des fichiers conteneurisés.
+
 ## Destruction
 
 `tofu destroy` retire le service et l'installation. Les artefacts de
-sauvegardes hôte restent conservés par défaut ; `remove_state_on_destroy = true`
-supprime explicitement l'état de l'hôte.
+sauvegardes hôte restent conservés par défaut ; `remove_on_destroy`,
+`delete_on_destroy` ou `remove_state_on_destroy = true` suppriment
+explicitement les artefacts ou l'état de l'hôte.

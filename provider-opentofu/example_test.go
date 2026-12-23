@@ -38,6 +38,9 @@ func TestHomelabExampleDeclarativeHCL(t *testing.T) {
 	for _, want := range []string{
 		`resource "minicloud_host_installation"`,
 		`resource "minicloud_host_setup"`,
+		`resource "minicloud_host_backup_repo"`,
+		`resource "minicloud_host_backup_snapshot"`,
+		`resource "minicloud_host_restore"`,
 		`host {`,
 	} {
 		if !strings.Contains(bootstrap, want) {
@@ -54,6 +57,7 @@ func TestHomelabExampleDeclarativeHCL(t *testing.T) {
 		`resource "minicloud_role"`,
 		`resource "minicloud_role_assignment"`,
 		`resource "minicloud_application"`,
+		`resource "minicloud_application" "drive"`,
 		`resource "minicloud_application_role"`,
 		`resource "minicloud_application_role_mapping"`,
 		`resource "minicloud_vault_secret"`,

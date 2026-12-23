@@ -30,9 +30,13 @@ resource "minicloud_host_installation" "this" {
   ingress_http            = var.ingress_http
   ingress_https           = var.ingress_https
   acme_email              = var.acme_email
+  tls_cert_file           = var.tls_cert_file
+  tls_key_file            = var.tls_key_file
   public_ip               = var.public_ip
   database_mode           = var.database_mode
   database_dsn_file       = var.database_dsn_file
+  app_user                = var.app_user
+  app_group               = var.app_group
   runtime_backend         = var.runtime_backend
   remove_state_on_destroy = var.remove_state_on_destroy
 }
@@ -45,4 +49,39 @@ resource "minicloud_host_setup" "this" {
   admin_subject = var.admin_subject
   admin_email   = var.admin_email
   admin_groups  = var.admin_groups
+}
+
+resource "minicloud_host_backup_repo" "this" {
+  count             = var.enable_host_backups ? 1 : 0
+  path              = var.backup_repo_path
+  passphrase        = var.backup_passphrase
+  passphrase_file   = var.backup_passphrase_file
+  keep_last         = var.backup_keep_last
+  keep_daily        = var.backup_keep_daily
+  keep_weekly       = var.backup_keep_weekly
+  keep_monthly      = var.backup_keep_monthly
+  remove_on_destroy = var.backup_remove_on_destroy
+  depends_on        = [minicloud_host_installation.this]
+}
+
+resource "minicloud_host_backup_snapshot" "this" {
+  count             = var.enable_host_backups ? 1 : 0
+  repo              = var.backup_repo_path
+  passphrase        = var.backup_passphrase
+  passphrase_file   = var.backup_passphrase_file
+  state_dir         = var.state_dir
+  triggers          = var.host_backup_triggers
+  delete_on_destroy = var.backup_delete_on_destroy
+  depends_on        = [minicloud_host_backup_repo.this]
+}
+
+resource "minicloud_host_restore" "this" {
+  count           = var.enable_host_backups && var.host_restore_snapshot_id != "" ? 1 : 0
+  repo            = var.backup_repo_path
+  passphrase      = var.backup_passphrase
+  passphrase_file = var.backup_passphrase_file
+  snapshot_id     = var.host_restore_snapshot_id
+  state_dir       = var.state_dir
+  triggers        = var.host_backup_triggers
+  depends_on      = [minicloud_host_backup_repo.this]
 }

@@ -344,7 +344,7 @@ provider "minicloud" {
 | `minicloud_resource_backup` | Sauvegarde durable d'une ressource (`backup_uid`, `path`, `retain_on_destroy`) | `project/group/provider/type/name/backup_uid` |
 | `minicloud_resource_restore` | Restauration one-shot (`backup_uid` ou snapshot latest) | `project/group/provider/type/name[/backup_uid]` |
 | `minicloud_host_installation` | Installation/mise à jour/rollback MiniCloud sur l'hôte | non importable |
-| `minicloud_host_setup` | Amorce tenant/admin/service principal et credentials `0600` | chemin des credentials |
+| `minicloud_host_setup` | Amorce tenant/admin/service principal et credentials `0600` | configuration `prefix`/`state_dir`/`tenant` (ID ignoré) |
 | `minicloud_host_backup_repo` | Dépôt de sauvegardes hôte | non importable |
 | `minicloud_host_backup_snapshot` | Snapshot à la demande | non importable |
 | `minicloud_host_restore` | Restauration de snapshot hôte | non importable |
@@ -365,7 +365,8 @@ provider "minicloud" {
 - Imports : `tofu import` accepte les formats indiqués dans le tableau
   ci-dessus (par exemple
   `minicloud_resource.<x> <tenant>/<project>/<group>/<provider>/<type>/<name>`
-  ou un UID de ressource, et `minicloud_host_setup.<x> <chemin credentials>`).
+  ou un UID de ressource ; pour `minicloud_host_setup.x`, l’ID d’import est
+  ignoré : renseignez `prefix`/`state_dir`/`tenant` dans la configuration.
   Les valeurs secrètes ne sont jamais importables en clair.
 
 ### Configuration déclarative des services managés

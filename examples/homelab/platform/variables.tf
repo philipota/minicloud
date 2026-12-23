@@ -110,7 +110,13 @@ variable "public_ip" {
 variable "admin_email" {
   type        = string
   default     = "admin@example.test"
-  description = "Administrator email used for local user, Forgejo and Drive"
+  description = "Bootstrap/application administrator email used for Forgejo and Drive"
+}
+
+variable "local_user_email" {
+  type        = string
+  default     = "homelab-user@example.test"
+  description = "Email of the local MiniCloud directory user (must differ from the bootstrap administrator)"
 }
 
 variable "admin_password" {

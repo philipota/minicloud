@@ -67,7 +67,7 @@ La première installation initialise la base du control plane choisie via
 externes MariaDB/PostgreSQL/TiDB), la clé maîtresse et `setup.token`, puis
 affiche le `setupToken` **une seule fois**. Échangez-le via
 `POST /api/v1/setup` pour créer le tenant, l'administrateur et le service
-principal `owner` (voir [Administration](administration.md#premier-démarrage)).
+principal `owner` (voir [Administration](administration.md#5-premier-démarrage-et-administration)).
 Les installations suivantes ne réimpriment pas le jeton et ne détruisent jamais
 l'état existant.
 

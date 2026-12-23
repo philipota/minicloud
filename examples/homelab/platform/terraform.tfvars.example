@@ -15,6 +15,7 @@ tenant                = "homelab"
 domain                = "home.lab"
 public_ip             = "203.0.113.10"
 admin_email           = "admin@example.test"
+local_user_email      = "homelab-user@example.test"
 
 # Secrets sensibles : renseigner via TF_VAR_* ou localement, ne jamais commiter.
 admin_password          = ""

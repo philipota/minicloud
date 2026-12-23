@@ -33,9 +33,9 @@ Sorties : `api_endpoint`, `tenant`, `tenant_uid`, `owner_principal_uid`,
 | Domaine | Ressources OpenTofu |
 | --- | --- |
 | Organisation | `minicloud_subscription`, `minicloud_project`, `minicloud_resource_group.{data,apps}` |
-| Identité | `minicloud_user.admin`, `minicloud_group.{admins,users}`, `minicloud_group_member`, `minicloud_role`, `minicloud_role_assignment`, `minicloud_application.forgejo`, `minicloud_application_role`, `minicloud_application_role_mapping` |
+| Identité | `minicloud_user.admin`, `minicloud_group.{admins,users}`, `minicloud_group_member`, `minicloud_role`, `minicloud_role_assignment`, `minicloud_application.{forgejo,drive}`, `minicloud_application_role`, `minicloud_application_role_mapping` |
 | Secrets | `minicloud_resource.keyvault`, `minicloud_vault_secret` (admin Forgejo/Drive, OIDC, SQL, Messaging) |
-| Données | `minicloud_resource.sql` (`databases`/`users`), `minicloud_resource.s3` (`buckets`), zone DNS + `minicloud_dns_record.{git,files,vpn,www}` |
+| Données | `minicloud_resource.sql` (`databases`/`users`), `minicloud_resource.s3` (`buckets`), zone DNS + `minicloud_dns_record.{cloud,git,files,portal,vpn,root}` |
 | Applications | `minicloud_resource.forgejo` (admin + OIDC), `minicloud_resource.drive` (drive/admin/OIDC), `minicloud_resource.notify` + `minicloud_notify_channel`, `minicloud_resource.broker` (users/clients/addresses/queues/topics), `minicloud_resource.vpn` (serveur + peers), `minicloud_resource.web` (fichiers statiques), `minicloud_resource.portal` (Container App + `files`) |
 | Exploitation | `minicloud_resource_backup.sql`, `minicloud_setting.{autonomy,backup,quotas}` |
 
@@ -112,7 +112,7 @@ tofu output credentials_file
 tofu output public_hostnames
 ```
 
-Pour un hover SSH, renseignez `host_transport = "ssh"`, `host_address`,
+Pour un hôte SSH, renseignez `host_transport = "ssh"`, `host_address`,
 `host_user`, `host_private_key_file` et `host_known_hosts_file`.
 
 ## 5. Déployer la couche platform
@@ -189,8 +189,10 @@ sudo /opt/minicloud/current/bin/minicloud system rollback --restore-state --yes
 - **Sauvegardes hôte** : `minicloud system backup` /
   `minicloud system backup-repo init|snapshot|check|restore|prune` restent
   disponibles ; les ressources `minicloud_host_backup_repo`,
-  `minicloud_host_backup_snapshot` et `minicloud_host_restore` les déclarent
-  dans la couche bootstrap. Les artefacts sont conservés à la destruction sauf
+  `minicloud_host_backup_snapshot` et `minicloud_host_restore` sont déclarés
+  dans la couche bootstrap lorsque `enable_host_backups = true` avec
+  `backup_passphrase`/`backup_passphrase_file` (restauration one-shot via
+  `host_restore_snapshot_id`). Les artefacts sont conservés à la destruction sauf
   `remove_on_destroy`/`delete_on_destroy` explicites.
 - **Réglages** : modifier les blocs `minicloud_setting` planifie une mise à jour
   optimiste (`If-Match`) ; la destruction réinitialise la section aux défauts.
@@ -206,7 +208,7 @@ sudo /opt/minicloud/current/bin/minicloud system rollback --restore-state --yes
   `minicloud_dns_record.x <project>/<group>/<zone>/<name>/<type>`,
   `minicloud_notify_channel.x <project>/<group>/<resource>/<channel>`,
   `minicloud_resource_backup.x <project>/<group>/<provider>/<type>/<name>/<backup_uid>`,
-  `minicloud_setting.x <section>`, `minicloud_host_setup.x <credentials_file>`.
+  `minicloud_setting.x <section>`. Pour `minicloud_host_setup.x`, l’ID d’import est ignoré : configurez `prefix`, `state_dir` et `tenant` (ou les paramètres du provider) puis importez.
 - Les valeurs secrètes ne sont jamais importables en clair : conservez-les dans
   KeyVault et référencez-les dans les specs.
 

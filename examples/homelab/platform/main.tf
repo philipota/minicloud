@@ -49,8 +49,8 @@ resource "minicloud_resource_group" "apps" {
 # Identité : utilisateur, groupes, rôles, application OIDC
 # ---------------------------------------------------------------------------
 resource "minicloud_user" "admin" {
-  name     = "admin"
-  email    = var.admin_email
+  name     = "homelab-user"
+  email    = var.local_user_email
   password = (var.admin_password)
   disabled = false
 }
@@ -92,6 +92,14 @@ resource "minicloud_application" "forgejo" {
   public        = false
   trusted       = true
   redirect_uris = ["https://git.${var.domain}/user/oauth2/minicloud/callback"]
+  scopes        = ["openid", "profile", "email", "groups"]
+}
+
+resource "minicloud_application" "drive" {
+  name          = "drive"
+  public        = false
+  trusted       = true
+  redirect_uris = ["https://files.${var.domain}/user/oauth2/minicloud/callback"]
   scopes        = ["openid", "profile", "email", "groups"]
 }
 
@@ -150,7 +158,7 @@ resource "minicloud_vault_secret" "drive_oidc_secret" {
   resource_group = minicloud_resource_group.data.name
   vault          = minicloud_resource.keyvault.name
   name           = "drive-oidc-secret"
-  value          = minicloud_application.forgejo.client_secret
+  value          = minicloud_application.drive.client_secret
 }
 
 resource "minicloud_vault_secret" "sql_app_password" {
@@ -265,11 +273,31 @@ resource "minicloud_dns_record" "vpn" {
   ttl            = 300
 }
 
-resource "minicloud_dns_record" "www" {
+resource "minicloud_dns_record" "cloud" {
   project        = minicloud_project.homelab.name
   resource_group = minicloud_resource_group.data.name
   zone           = minicloud_resource.dns.name
-  name           = "www"
+  name           = "cloud"
+  type           = "A"
+  value          = var.public_ip
+  ttl            = 300
+}
+
+resource "minicloud_dns_record" "portal" {
+  project        = minicloud_project.homelab.name
+  resource_group = minicloud_resource_group.data.name
+  zone           = minicloud_resource.dns.name
+  name           = "portal"
+  type           = "A"
+  value          = var.public_ip
+  ttl            = 300
+}
+
+resource "minicloud_dns_record" "root" {
+  project        = minicloud_project.homelab.name
+  resource_group = minicloud_resource_group.data.name
+  zone           = minicloud_resource.dns.name
+  name           = "@"
   type           = "A"
   value          = var.public_ip
   ttl            = 300
@@ -335,7 +363,7 @@ resource "minicloud_resource" "drive" {
     oidc = {
       name               = "minicloud"
       issuer             = "https://cloud.${var.domain}/identity/${var.tenant}/v1"
-      clientId           = minicloud_application.forgejo.client_id
+      clientId           = minicloud_application.drive.client_id
       clientSecretSecret = "drive-oidc-secret"
       scopes             = ["openid", "profile", "email", "groups"]
     }

@@ -837,4 +837,4 @@ curl -fsS http://127.0.0.1:8443/api/v1/openapi.json | head
   (`bootstrap/` hôte et `platform/` tenant) : installation, comptes, bases,
   buckets, DNS, Forgejo admin/OIDC, fichiers, peers VPN, sauvegardes et réglages
   sont pilotés par le provider, sans configuration applicative post-installation
-  manuelle ; voir [Exemple homelab](examples/homelab.md#limites).
+  manuelle ; voir [Exemple homelab](examples/homelab.md#9-limites-réelles).
