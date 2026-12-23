@@ -177,6 +177,19 @@ func (p *IdentityProvider) ConsumeCode(code, tenantUID, clientID, redirectURI, v
 	return item, nil
 }
 
+func (p *IdentityProvider) signJWT(claims map[string]any) (string, error) {
+	headerRaw, _ := json.Marshal(map[string]any{"alg": "RS256", "typ": "JWT", "kid": p.kid})
+	payloadRaw, _ := json.Marshal(claims)
+	enc := base64.RawURLEncoding.EncodeToString
+	signing := enc(headerRaw) + "." + enc(payloadRaw)
+	sum := sha256.Sum256([]byte(signing))
+	sig, err := rsa.SignPKCS1v15(rand.Reader, p.key, crypto.SHA256, sum[:])
+	if err != nil {
+		return "", err
+	}
+	return signing + "." + enc(sig), nil
+}
+
 func (p *IdentityProvider) SignIDToken(issuer, clientID string, principal Principal, nonce string, roles []string, ttl time.Duration) (string, error) {
 	if ttl <= 0 {
 		ttl = time.Hour
@@ -197,16 +210,92 @@ func (p *IdentityProvider) SignIDToken(issuer, clientID string, principal Princi
 	if len(roles) > 0 {
 		claims["roles"] = roles
 	}
-	headerRaw, _ := json.Marshal(map[string]any{"alg": "RS256", "typ": "JWT", "kid": p.kid})
-	payloadRaw, _ := json.Marshal(claims)
-	enc := base64.RawURLEncoding.EncodeToString
-	signing := enc(headerRaw) + "." + enc(payloadRaw)
-	sum := sha256.Sum256([]byte(signing))
-	sig, err := rsa.SignPKCS1v15(rand.Reader, p.key, crypto.SHA256, sum[:])
-	if err != nil {
-		return "", err
+	return p.signJWT(claims)
+}
+
+// SignManagedIdentityToken mints a short-lived, app-only RS256 access token
+// for a system-assigned managed identity. The token is verifiable with JWKS
+// and carries no user delegated scope.
+func (p *IdentityProvider) SignManagedIdentityToken(issuer, audience, tenantUID, principalUID, clientID, resourceUID string, ttl time.Duration) (string, time.Time, error) {
+	if ttl <= 0 {
+		ttl = 15 * time.Minute
 	}
-	return signing + "." + enc(sig), nil
+	now := time.Now().UTC()
+	expires := now.Add(ttl)
+	jti, err := randomB64(16)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	claims := map[string]any{
+		"iss": issuer, "sub": principalUID, "oid": principalUID, "tid": tenantUID,
+		"aud": audience, "appid": clientID, "azp": clientID, "client_id": clientID,
+		"idtyp": "app", "ver": "1.0", "resource_uid": resourceUID,
+		"iat": now.Unix(), "nbf": now.Unix(), "exp": expires.Unix(), "jti": jti,
+	}
+	token, err := p.signJWT(claims)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	return token, expires, nil
+}
+
+// VerifyAccessToken verifies the RS256 signature and lifetime of a token
+// minted by this identity provider and returns its claims.
+func (p *IdentityProvider) VerifyAccessToken(raw string) (map[string]any, error) {
+	parts := strings.Split(strings.TrimSpace(raw), ".")
+	if len(parts) != 3 {
+		return nil, errors.New("jeton invalide")
+	}
+	headerRaw, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return nil, errors.New("en-tête de jeton invalide")
+	}
+	var header struct {
+		Alg string `json:"alg"`
+		Kid string `json:"kid"`
+	}
+	if err := json.Unmarshal(headerRaw, &header); err != nil || header.Alg != "RS256" {
+		return nil, errors.New("algorithme de jeton non supporté")
+	}
+	payloadRaw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return nil, errors.New("charge de jeton invalide")
+	}
+	var claims map[string]any
+	if err := json.Unmarshal(payloadRaw, &claims); err != nil {
+		return nil, errors.New("charge de jeton invalide")
+	}
+	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		return nil, errors.New("signature de jeton invalide")
+	}
+	sum := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+	if err := rsa.VerifyPKCS1v15(&p.key.PublicKey, crypto.SHA256, sum[:], sig); err != nil {
+		return nil, errors.New("signature de jeton invalide")
+	}
+	now := time.Now().UTC().Unix()
+	if exp, ok := claimInt64(claims["exp"]); !ok || now >= exp {
+		return nil, errors.New("jeton expiré")
+	}
+	if nbf, ok := claimInt64(claims["nbf"]); ok && now < nbf {
+		return nil, errors.New("jeton pas encore valide")
+	}
+	return claims, nil
+}
+
+func claimInt64(v any) (int64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return int64(n), true
+	case json.Number:
+		i, err := n.Int64()
+		return i, err == nil
+	case int64:
+		return n, true
+	case int:
+		return int64(n), true
+	}
+	return 0, false
 }
 
 func (p *IdentityProvider) JWKS() map[string]any {

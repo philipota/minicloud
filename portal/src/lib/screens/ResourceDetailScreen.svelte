@@ -71,7 +71,7 @@
   {#if app.identityNotice && app.identityNotice.principalId}
     <div class="alert alert-ok small" role="status" style="margin-bottom:1rem">
       <strong>Identité managée système</strong> · principalId <code class="mono">{app.identityNotice.principalId}</code> · clientId <code class="mono">{app.identityNotice.clientId}</code>
-      {#if app.identityNotice.identityKey}<div>Clé de bootstrap affichée une seule fois : <code class="mono">{app.identityNotice.identityKey}</code></div>{/if}
+      <div>Aucun secret utilisateur : un sidecar du pod fournit le jeton au conteneur applicatif via <code class="mono">{app.identityNotice.tokenEndpoint || "http://127.0.0.1:42690"}</code>.</div>
     </div>
   {/if}
 

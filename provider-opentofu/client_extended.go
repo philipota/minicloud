@@ -108,15 +108,15 @@ func (c *Client) DeleteLock(ctx context.Context, tenant, project, group, name, r
 	return err
 }
 
-// ManagedIdentity mirrors the platform managed identity object. IdentityKey is
-// returned exactly once by EnableManagedIdentity and must be stored sensitive.
+// ManagedIdentity mirrors the platform managed identity object. It exposes no
+// user-held secret: token acquisition is handled inside the workload pod by
+// the platform MSI sidecar.
 type ManagedIdentity struct {
 	PrincipalUID  string    `json:"principalId"`
 	TenantUID     string    `json:"tenantId"`
 	ResourceUID   string    `json:"resourceUid"`
 	ClientID      string    `json:"clientId"`
 	Type          string    `json:"type"`
-	IdentityKey   string    `json:"identityKey,omitempty"`
 	TokenEndpoint string    `json:"tokenEndpoint,omitempty"`
 	CreatedAt     time.Time `json:"createdAt"`
 }

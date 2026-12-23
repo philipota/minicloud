@@ -3,6 +3,8 @@ package providers
 import (
 	"encoding/json"
 
+	"path/filepath"
+
 	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/resources"
@@ -249,7 +251,11 @@ func serviceSpecSchema(provider, kind string, extra map[string]any) json.RawMess
 	return schema(props)
 }
 
-func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.Runtime, sec *secrets.Service, st *store.Store) error {
+func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.Runtime, sec *secrets.Service, st *store.Store, stateDirs ...string) error {
+	stateDir := ""
+	if len(stateDirs) > 0 {
+		stateDir = stateDirs[0]
+	}
 	registerType := func(rt catalog.ResourceType) error {
 		return cat.Register(applyServiceMetadata(rt))
 	}
@@ -419,8 +425,13 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		if d.provider == "dev" && d.kind == "git" {
 			registered = &gitProvider{simpleProvider: sp}
 		}
+		sp.stateDir = stateDir
 		if d.provider == "sql" && (d.kind == "postgresql" || d.kind == "mysql") {
-			registered = &sqlProvider{simpleProvider: sp, adminFactory: openSQLAdmin}
+			root := ""
+			if stateDir != "" && d.kind == "postgresql" {
+				root = filepath.Join(stateDir, "pki", "trust-bundle.pem")
+			}
+			registered = &sqlProvider{simpleProvider: sp, postgresRootCert: root}
 		}
 		if d.provider == "storage" && d.kind == "s3" {
 			registered = &s3Provider{simpleProvider: sp, bucketFactory: openMinIOBucketAdmin}
@@ -493,6 +504,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 	for i, p := range defs {
 		m := meta[i]
 		p.st = st
+		p.stateDir = stateDir
 		secretNames := make([]string, 0, len(p.secretEnvNames))
 		for n := range p.secretEnvNames {
 			secretNames = append(secretNames, n)

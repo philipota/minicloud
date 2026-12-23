@@ -286,8 +286,11 @@ sensibles lorsque nécessaire.
   ressources ou une ressource ; nécessite d'ajouter les endpoints de lecture /
   liste et le support du scope ressource côté API. Le delete est idempotent.
 - `minicloud_resource_identity` : active/désactive l'identité managée d'une
-  ressource, expose `principal_id`, `client_id` et `identity_key` (sensible,
-  connu une seule fois à la création et conservé dans le state).
+  ressource, expose `principal_id`, `client_id` et `token_endpoint` (endpoint
+  local du sidecar MSI dans le pod). Aucun secret utilisateur (`identity_key`)
+  n'est émis ni conservé dans le state : le control plane fournit un sidecar
+  par pod et des jetons courts via assertion de certificat (voir
+  `2026-12-23-minicloud-pki-tls-dns-msi.md`).
 - `minicloud_resource_backup` : sauvegarde d'une ressource adossée à des objets
   serveur durables (identifiant, date, chemin/artefact, taille/empreinte),
   avec `triggers` pour déclencher une nouvelle sauvegarde, lecture et

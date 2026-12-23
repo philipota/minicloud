@@ -11,8 +11,9 @@ import (
 )
 
 // resourceResourceIdentity enables and manages the managed identity of a
-// resource. The identity_key is returned only once at creation and is stored
-// sensitive; Read never returns it again, so the value persists in state only.
+// resource. No user-held bootstrap secret is exposed: the platform injects a
+// pod-local sidecar that authenticates with a short-lived platform-managed
+// certificate and returns short-lived tokens to the workload transparently.
 func resourceResourceIdentity() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -27,9 +28,7 @@ func resourceResourceIdentity() *schema.Resource {
 			d.SetId(identityID(d.Get("project").(string), d.Get("resource_group").(string), d.Get("provider_type").(string), d.Get("type").(string), d.Get("name").(string)))
 			_ = d.Set("principal_id", mi.PrincipalUID)
 			_ = d.Set("client_id", mi.ClientID)
-			if mi.IdentityKey != "" {
-				_ = d.Set("identity_key", mi.IdentityKey)
-			}
+			_ = d.Set("token_endpoint", mi.TokenEndpoint)
 			return nil
 		},
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -47,6 +46,7 @@ func resourceResourceIdentity() *schema.Resource {
 			}
 			_ = d.Set("principal_id", mi.PrincipalUID)
 			_ = d.Set("client_id", mi.ClientID)
+			_ = d.Set("token_endpoint", mi.TokenEndpoint)
 			return nil
 		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -69,7 +69,7 @@ func resourceResourceIdentity() *schema.Resource {
 			"name":           {Type: schema.TypeString, Required: true, ForceNew: true},
 			"principal_id":   {Type: schema.TypeString, Computed: true},
 			"client_id":      {Type: schema.TypeString, Computed: true},
-			"identity_key":   {Type: schema.TypeString, Computed: true, Sensitive: true},
+			"token_endpoint": {Type: schema.TypeString, Computed: true},
 		},
 	}
 }

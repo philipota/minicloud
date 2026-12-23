@@ -238,7 +238,7 @@ de sauvegardes hôte restent conservés par défaut, et
 - Le runtime `local-systemd-podman` est mono-nœud (pas de multi-réplicas ni de
   rolling update Kubernetes) ; le backend `k3s` est prévu pour ce cas.
 - Le state OpenTofu contient les attributs sensibles (`password`,
-  `client_secret`, `identity_key`, `entries`, `value` des secrets) : protégez-le
+  `client_secret`, `entries`, `value` des secrets) : protégez-le
   (`0600` ou backend chiffré) et ne le commitez jamais.
 - Les images/versions par défaut sont paramétrables via `variables.tf` ;
   adaptez-les à votre plateforme avant production.

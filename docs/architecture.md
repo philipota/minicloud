@@ -28,9 +28,11 @@ Documentation complète : [docs/](README.md)
   resource groups, ressources génériques, locks, secrets/reveal, opérations,
   RBAC, service principals, audit.
 - Runtime conteneur **Podman** pour tous les conteneurs (workloads et bases
-  managées locales) : unités systemd classiques générées par MiniCloud avec
-  `ExecStart=podman run` en avant-plan et **Podman secrets** natifs (`--secret`),
-  sans Quadlet ni script wrapper. Le moteur est modulaire via le contrat
+  managées locales) : chaque charge est un **Podman pod** (`minicloud-<uid>-pod`)
+  lancé par une unité systemd générée par MiniCloud, avec le conteneur
+  applicatif et un conteneur jumeau **sidecar MSI** partageant le namespace
+  réseau du pod, et des **Podman secrets** natifs (`--secret`). Aucun port du
+  sidecar n'est publié. Le moteur est modulaire via le contrat
   `internal/runtime` et la sélection `--runtime-backend` :
   `local-systemd-podman` (implémenté) et `k3s` (future, non implémenté). La base
   de travail locale du control plane est gérée par le backend ; les bases
@@ -97,11 +99,28 @@ Documentation complète : [docs/](README.md)
   Une mise à jour/rotation d'un secret KeyVault réconcilie automatiquement les
   Container Apps du projet qui référencent ce secret et redémarre leur unité
   systemd active pour charger la nouvelle valeur.
-- **Managed System Identity** : `PUT/GET/DELETE .../identity` attache une identité
-  système à une ressource (principal `managed_identity`, `principalId`, `clientId`,
-  `tenantId`), sans secret utilisateur ; jetons courts via
-  `POST /api/v1/identity/token` (`resourceUid` + clé de bootstrap locale émise
-  une seule fois), assignable aux rôles RBAC, supprimée avec la ressource.
+- **Managed System Identity (façon Azure)** : `PUT/GET/DELETE .../identity`
+  attache une identité système à une ressource (principal `managed_identity`,
+  `principalId`, `clientId`, `tenantId`), **sans aucun secret utilisateur ni
+  `identity_key`**. Un sidecar MSI par pod reçoit un certificat client ECDSA
+  P-256 émis par la PKI interne (monté uniquement dans le sidecar), obtient un
+  jeton JWT RS256 court (15 min) auprès de `POST /identity/{tenant}/v1/token`
+  par assertion ES256, et expose l'API IMDS compatible sur
+  `127.0.0.1:42690` dans le pod. Le conteneur applicatif n'a que des variables
+  standard (`IDENTITY_ENDPOINT`, `MSI_ENDPOINT`,
+  `AZURE_POD_IDENTITY_AUTHORITY_HOST`) ; l'identité est assignable aux rôles
+  RBAC et supprimée avec la ressource (jetons refusés immédiatement).
+- **PKI interne, TLS et ACME** : CA racine et intermédiaire ECDSA P-384
+  (SHA-384, 5 ans/1 an) et feuilles ECDSA P-256 (SHA-256, 90 jours) stockées
+  sous `<state-dir>/pki` (`0600` pour les clés), rotation automatique avec
+  chevauchement dans le trust bundle, monté dans chaque conteneur avec les
+  variables de confiance (`SSL_CERT_FILE`, `PGSSLROOTCERT`, etc.). L'ingress
+  sert les routes internes (`internalDomain`, défaut `home.lab`) avec des
+  certificats de la CA interne et les routes publiques avec Let's Encrypt via
+  certmagic (HTTP-01/TLS-ALPN-01, optionnel). PostgreSQL du control plane et
+  ressources `sql/postgresql` utilisent TLS (`ssl=on`, `hostssl` uniquement,
+  `sslmode=verify-full`). Détail et limites explicites :
+  `docs/superpowers/specs/2026-12-23-minicloud-pki-tls-dns-msi.md`.
 - **Tenant & Souscription** : hiérarchie multi-niveau
   `Tenant → Souscription → Projet → Resource group → Ressource`. Une
   souscription `default` est créée automatiquement (et backfillée pour les
@@ -165,9 +184,12 @@ Documentation complète : [docs/](README.md)
   (`compute/container-app`), MiniCloud DNS (`network/dns-zone`, natif sans
   conteneur, enregistrements A/AAAA/CNAME/TXT/MX/NS/SRV) ; serveur DNS
   autoritaire Go activable via `MINICLOUD_DNS_ADDR` (`:53` par défaut si défini)
-  qui sert les zones/enregistrements stockés dans le control plane. Les
-  backends éprouvés SQL/S3/Messaging/Drive/Git restent derrière les contrats
-  de service, couverts par les tests de conformité (`providers/contracts.go`,
+  qui sert les zones/enregistrements stockés dans le control plane, en UDP et
+  TCP. L'IP publique peut être statique ou résolue dynamiquement, mise à jour
+  dans le DNS local sans redémarrage et publiée vers OVH DynHost ou l'API OVH
+  (`internal/ddns`, état `<state-dir>/ddns.json`). Les backends éprouvés
+  SQL/S3/Messaging/Drive/Git restent derrière les contrats de service, couverts
+  par les tests de conformité (`providers/contracts.go`,
   `providers/conformance_test.go`).
 - **MiniCloud Notify natif** (`notify/notify`, sans conteneur) : canaux et
   messages gérés par le control plane (stockés dans les outputs de la

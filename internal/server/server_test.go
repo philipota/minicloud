@@ -97,6 +97,7 @@ func newEnv(t *testing.T) *testEnv {
 	}
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
+	t.Cleanup(srv.Close)
 	tu, _ := domain.NewUID()
 	ten := domain.Tenant{UID: tu, Name: "acme"}
 	if err := st.CreateTenant(ctx, ten); err != nil {

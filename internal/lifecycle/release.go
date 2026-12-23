@@ -271,6 +271,17 @@ func BuildRelease(ctx context.Context, runner Runner, sourceDir, version, goos, 
 		}
 		return os.ReadFile(out)
 	}
+	buildStatic := func(workDir, pkg, outName string) ([]byte, error) {
+		out := filepath.Join(tmp, outName)
+		args := []string{"build", "-ldflags", "-X github.com/philipota/minicloud/internal/version.Version=" + version, "-o", out, pkg}
+		cmd := exec.CommandContext(ctx, "go", args...)
+		cmd.Dir = workDir
+		cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0")
+		if raw, err := cmd.CombinedOutput(); err != nil {
+			return nil, fmt.Errorf("go build %s: %v: %s", pkg, err, raw)
+		}
+		return os.ReadFile(out)
+	}
 	_ = runner
 	files := map[string][]byte{}
 	minicloudData, err := build(sourceDir, "./cmd/minicloud", "minicloud")
@@ -281,6 +292,10 @@ func BuildRelease(ctx context.Context, runner Runner, sourceDir, version, goos, 
 	if err != nil {
 		return "", "", err
 	}
+	msiAgentData, err := buildStatic(sourceDir, "./cmd/msi-agent", "minicloud-msi-agent")
+	if err != nil {
+		return "", "", err
+	}
 	providerDir := filepath.Join(sourceDir, "provider-opentofu")
 	providerData, err := build(providerDir, ".", "terraform-provider-minicloud")
 	if err != nil {
@@ -288,6 +303,7 @@ func BuildRelease(ctx context.Context, runner Runner, sourceDir, version, goos, 
 	}
 	files["bin/minicloud"] = minicloudData
 	files["bin/cloudd"] = clouddData
+	files["bin/minicloud-msi-agent"] = msiAgentData
 	files["bin/terraform-provider-minicloud"] = providerData
 	if readme, err := os.ReadFile(filepath.Join(sourceDir, "README.md")); err == nil {
 		files["README.md"] = readme

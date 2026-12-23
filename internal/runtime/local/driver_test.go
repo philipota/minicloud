@@ -220,15 +220,18 @@ func TestDriverEnsureObserveDeleteIsolation(t *testing.T) {
 	}
 	unit := readFile(t, obs.Unit)
 	for _, want := range []string{
-		"Type=simple",
-		"ExecStart=/usr/bin/podman run",
-		"ExecStop=-/usr/bin/podman stop --time 10 minicloud-" + uid,
-		"ExecStopPost=-/usr/bin/podman rm -f minicloud-" + uid,
+		"Type=forking",
+		"ExecStartPre=/usr/bin/podman pod create --replace --name minicloud-" + uid + "-pod",
+		"--name minicloud-" + uid + "-msi",
+		"ExecStart=/usr/bin/podman run -d --pod minicloud-" + uid + "-pod --name minicloud-" + uid,
+		"ExecStop=-/usr/bin/podman pod stop --time 10 minicloud-" + uid + "-pod",
+		"ExecStopPost=-/usr/bin/podman pod rm -f minicloud-" + uid + "-pod",
 		"Restart=always",
 		"--secret minicloud-" + uid + "-env-POSTGRES_PASSWORD,type=env,target=POSTGRES_PASSWORD",
 		"--memory 256m",
 		"--cpus 0.250",
 		"--publish 127.0.0.1:" + strconv.Itoa(obs.HostPorts["postgres"]) + ":5432/tcp",
+		":/run/minicloud/msi:ro",
 	} {
 		if !strings.Contains(unit, want) {
 			t.Fatalf("unit missing %q:\n%s", want, unit)
@@ -254,7 +257,7 @@ func TestDriverEnsureObserveDeleteIsolation(t *testing.T) {
 		t.Fatalf("env mode err=%v st=%v", err, st)
 	}
 	envRaw := readFile(t, envPath)
-	if !strings.Contains(envRaw, "POSTGRES_DB=orders") || strings.Contains(envRaw, "POSTGRES_PASSWORD") || strings.Contains(envRaw, "s3cret") {
+	if !strings.Contains(envRaw, "POSTGRES_DB=orders") || !strings.Contains(envRaw, "AZURE_POD_IDENTITY_AUTHORITY_HOST=http://127.0.0.1:42690") || !strings.Contains(envRaw, "IDENTITY_ENDPOINT=http://127.0.0.1:42690/msi/token") || strings.Contains(envRaw, "POSTGRES_PASSWORD") || strings.Contains(envRaw, "s3cret") {
 		t.Fatalf("env content unexpected: %q", envRaw)
 	}
 	if !runner.hasCall(systemctlLine("daemon-reload")) ||
@@ -280,7 +283,7 @@ func TestDriverEnsureObserveDeleteIsolation(t *testing.T) {
 		t.Fatalf("delete did not disable unit:\n%s", runner.joined())
 	}
 	for _, want := range []string{
-		"/usr/bin/podman rm -f minicloud-" + uid,
+		"/usr/bin/podman pod rm -f minicloud-" + uid + "-pod",
 		"/usr/bin/podman secret rm " + secretKey,
 	} {
 		if !runner.hasCall(want) {

@@ -12,6 +12,7 @@ import (
 	"github.com/philipota/minicloud/internal/auth"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/mfa"
+	msipkg "github.com/philipota/minicloud/internal/msi"
 	"github.com/philipota/minicloud/internal/store"
 )
 
@@ -710,6 +711,39 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, resp)
 	case "client_credentials":
+		if assertion := strings.TrimSpace(r.FormValue("client_assertion")); assertion != "" {
+			if strings.TrimSpace(r.FormValue("client_assertion_type")) != msipkg.ClientAssertionType {
+				writeErr(w, 400, "invalid_request", "client_assertion_type non supporté", nil)
+				return
+			}
+			mi, principal, aerr := s.authenticateManagedIdentityAssertion(r, ten, clientID, assertion, issuer)
+			if aerr != nil {
+				writeErr(w, 401, "invalid_client", "assertion d'identité invalide", nil)
+				return
+			}
+			resource := strings.TrimSpace(r.FormValue("resource"))
+			if resource == "" {
+				scope := strings.TrimSpace(firstNonEmpty(r.FormValue("scope"), "api://minicloud/all"))
+				resource = strings.TrimSuffix(strings.Fields(scope)[0], "/.default")
+			}
+			if resource == "" || strings.ContainsAny(resource, " \r\n\x00") || len(resource) > 512 {
+				writeErr(w, 400, "invalid_request", "resource invalide", nil)
+				return
+			}
+			accessToken, expires, terr := s.idp.SignManagedIdentityToken(issuer, resource, ten.UID, principal.UID, mi.ClientID, mi.ResourceUID, msiTokenTTL)
+			if terr != nil {
+				writeErr(w, 500, "server_error", "jeton indisponible", nil)
+				return
+			}
+			now := time.Now().UTC()
+			writeJSON(w, 200, map[string]any{
+				"access_token": accessToken, "token_type": "Bearer",
+				"expires_in": int(expires.Sub(now).Seconds()), "expires_on": expires.Unix(),
+				"not_before": now.Unix(), "ext_expires_in": int(expires.Sub(now).Seconds()),
+				"resource": resource, "client_id": mi.ClientID, "scope": resource + "/.default",
+			})
+			return
+		}
 		p, err := auth.AuthenticateServicePrincipal(r.Context(), s.deps.Store, clientID, clientSecret)
 		if err != nil || p.TenantUID != ten.UID {
 			writeErr(w, 401, "invalid_client", "identifiants client invalides", nil)

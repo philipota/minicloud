@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync"
 
 	"github.com/miekg/dns"
 	"github.com/philipota/minicloud/internal/domain"
@@ -18,6 +19,7 @@ type Options struct {
 
 type Handler struct {
 	store    *store.Store
+	mu       sync.RWMutex
 	publicIP net.IP
 }
 
@@ -29,6 +31,27 @@ func NewWithOptions(st *store.Store, opts Options) *Handler {
 		h.publicIP = ip
 	}
 	return h
+}
+
+// SetPublicIP updates the dynamic public IP atomically. It is called by the
+// DDNS service when the host's public address changes.
+func (h *Handler) SetPublicIP(ip net.IP) {
+	if ip == nil {
+		return
+	}
+	h.mu.Lock()
+	h.publicIP = append(net.IP(nil), ip...)
+	h.mu.Unlock()
+}
+
+// PublicIP returns a copy of the current dynamic public IP.
+func (h *Handler) PublicIP() net.IP {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if h.publicIP == nil {
+		return nil
+	}
+	return append(net.IP(nil), h.publicIP...)
 }
 
 func (h *Handler) zones(ctx context.Context) []domain.Resource {
@@ -103,9 +126,9 @@ func (h *Handler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 		if rr, err := dns.NewRR(fmt.Sprintf("%s %d IN %s %s", fqdn, ttl, strings.ToUpper(rtype), value)); err == nil {
 			msg.Answer = append(msg.Answer, rr)
 		}
-	} else if h.publicIP != nil && (qtype == "A" || qtype == "AAAA") && h.dynamicHost(context.Background(), qname, qtype) {
+	} else if publicIP := h.PublicIP(); publicIP != nil && (qtype == "A" || qtype == "AAAA") && h.dynamicHost(context.Background(), qname, qtype, publicIP) {
 		fqdn := qname + "."
-		if rr, err := dns.NewRR(fmt.Sprintf("%s 300 IN %s %s", fqdn, qtype, h.publicIP.String())); err == nil {
+		if rr, err := dns.NewRR(fmt.Sprintf("%s 300 IN %s %s", fqdn, qtype, publicIP.String())); err == nil {
 			msg.Answer = append(msg.Answer, rr)
 		}
 	} else if qtype == "NS" && rel == "@" {
@@ -121,14 +144,14 @@ func (h *Handler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 	_ = w.WriteMsg(msg)
 }
 
-func (h *Handler) dynamicHost(ctx context.Context, qname, qtype string) bool {
-	if h.store == nil || h.publicIP == nil {
+func (h *Handler) dynamicHost(ctx context.Context, qname, qtype string, publicIP net.IP) bool {
+	if h.store == nil || publicIP == nil {
 		return false
 	}
-	if qtype == "A" && h.publicIP.To4() == nil {
+	if qtype == "A" && publicIP.To4() == nil {
 		return false
 	}
-	if qtype == "AAAA" && h.publicIP.To4() != nil {
+	if qtype == "AAAA" && publicIP.To4() != nil {
 		return false
 	}
 	resources, err := h.store.ListResources(ctx, "", "", "")
@@ -159,9 +182,32 @@ func (h *Handler) Run(ctx context.Context, addr string) error {
 	if err != nil {
 		return err
 	}
-	srv := &dns.Server{PacketConn: pc, Handler: h}
-	go func() { <-ctx.Done(); _ = srv.Shutdown() }()
-	return srv.ActivateAndServe()
+	udpSrv := &dns.Server{PacketConn: pc, Handler: h}
+	ln, tcpErr := net.Listen("tcp", addr)
+	var tcpSrv *dns.Server
+	if tcpErr == nil {
+		tcpSrv = &dns.Server{Listener: ln, Handler: h}
+	} else {
+		// UDP remains usable when TCP cannot bind the same address.
+		tcpSrv = nil
+	}
+	go func() {
+		<-ctx.Done()
+		_ = udpSrv.Shutdown()
+		if tcpSrv != nil {
+			_ = tcpSrv.Shutdown()
+		}
+	}()
+	errCh := make(chan error, 2)
+	go func() { errCh <- udpSrv.ActivateAndServe() }()
+	if tcpSrv != nil {
+		go func() { errCh <- tcpSrv.ActivateAndServe() }()
+	}
+	err = <-errCh
+	if err != nil && !strings.Contains(err.Error(), "server closed") {
+		return err
+	}
+	return nil
 }
 
 // jsonUnmarshal is a tiny local wrapper to keep imports explicit.

@@ -44,7 +44,26 @@ func TestBuildManagedSpecAndDSN(t *testing.T) {
 	if !spec.HostNetwork || !strings.Contains(spec.Image, "postgres") || spec.Ports[0].HostPort != 25432 {
 		t.Fatalf("spec=%+v", spec)
 	}
-	if got := ManagedDSN("postgresql", 25432, "appsecret"); !strings.Contains(got, "127.0.0.1:25432/minicloud") {
+	argsJoined := strings.Join(spec.Args, " ")
+	if !strings.Contains(argsJoined, "ssl=on") || !strings.Contains(argsJoined, "hba_file=/etc/minicloud/pg/pg_hba.conf") {
+		t.Fatalf("postgres args missing TLS: %v", spec.Args)
+	}
+	var hasCert, hasKey, hasHBA bool
+	for _, f := range spec.Files {
+		switch f.Path {
+		case "/etc/minicloud/pg/server.crt":
+			hasCert = strings.Contains(f.Content, "BEGIN CERTIFICATE")
+		case "/etc/minicloud/pg/server.key":
+			hasKey = strings.Contains(f.Content, "BEGIN PRIVATE KEY") && f.Secret && f.Mode == 0o600
+		case "/etc/minicloud/pg/pg_hba.conf":
+			hasHBA = strings.Contains(f.Content, "hostssl") && strings.Contains(f.Content, "hostnossl all all all reject")
+		}
+	}
+	if !hasCert || !hasKey || !hasHBA {
+		t.Fatalf("postgres TLS files missing/incomplete: cert=%v key=%v hba=%v", hasCert, hasKey, hasHBA)
+	}
+	got := ManagedDSN("postgresql", 25432, "appsecret")
+	if !strings.Contains(got, "127.0.0.1:25432/minicloud") || !strings.Contains(got, "sslmode=verify-full") {
 		t.Fatalf("dsn=%s", got)
 	}
 	parsed, _ = Parse("mariadb")

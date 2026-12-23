@@ -1,0 +1,485 @@
+// Package ddns resolves the host's current public IP and publishes it to
+// dynamic DNS providers such as OVH DynHost or the OVH DNS API.
+package ddns
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha1"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Resolver discovers the public IP through a static override or HTTP
+// endpoints. No secret is ever sent to these endpoints.
+type Resolver struct {
+	Static net.IP
+	URLs   []string
+	Client *http.Client
+}
+
+// PublicIP returns the current public IP.
+func (r *Resolver) PublicIP(ctx context.Context) (net.IP, error) {
+	if r != nil && r.Static != nil {
+		if !validPublicIP(r.Static) {
+			return nil, fmt.Errorf("IP publique invalide: %s", r.Static)
+		}
+		return r.Static, nil
+	}
+	if r == nil || len(r.URLs) == 0 {
+		return nil, errors.New("aucune source d'IP publique configurée")
+	}
+	client := r.Client
+	if client == nil {
+		client = &http.Client{Timeout: 5 * time.Second}
+	}
+	var errs []string
+	for _, rawURL := range r.URLs {
+		rawURL = strings.TrimSpace(rawURL)
+		if rawURL == "" {
+			continue
+		}
+		if err := validateHTTPURL(rawURL); err != nil {
+			errs = append(errs, err.Error())
+			continue
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+		if err != nil {
+			errs = append(errs, err.Error())
+			continue
+		}
+		req.Header.Set("Accept", "text/plain")
+		req.Header.Set("User-Agent", "minicloud-ddns/1")
+		resp, err := client.Do(req)
+		if err != nil {
+			errs = append(errs, err.Error())
+			continue
+		}
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			errs = append(errs, fmt.Sprintf("HTTP %d", resp.StatusCode))
+			continue
+		}
+		ip := net.ParseIP(strings.TrimSpace(string(body)))
+		if ip == nil || !validPublicIP(ip) {
+			errs = append(errs, "réponse non-IP")
+			continue
+		}
+		return ip, nil
+	}
+	return nil, fmt.Errorf("résolution IP publique impossible: %s", strings.Join(errs, "; "))
+}
+
+func validPublicIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	if ip.IsUnspecified() || ip.IsLoopback() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+		return false
+	}
+	if ip.IsPrivate() {
+		return false
+	}
+	return true
+}
+
+func validateHTTPURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.User != nil {
+		return fmt.Errorf("URL invalide: %q", raw)
+	}
+	if u.Scheme == "https" {
+		return nil
+	}
+	if u.Scheme == "http" && isLoopbackHost(u.Hostname()) {
+		return nil
+	}
+	return fmt.Errorf("HTTPS requis pour %q", raw)
+}
+
+func isLoopbackHost(host string) bool {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// Updater publishes one IP change to a provider.
+type Updater interface {
+	Update(ctx context.Context, hostname string, ip net.IP) error
+}
+
+// Target binds an updater to a hostname.
+type Target struct {
+	Updater  Updater
+	Hostname string
+}
+
+// OVHDynHost is the OVH DynHost-compatible DDNS client. Credentials are sent
+// only through HTTPS Basic authentication and never appear in the URL.
+type OVHDynHost struct {
+	Endpoint string
+	Login    string
+	Password string
+	Client   *http.Client
+}
+
+const DefaultOVHDynHostEndpoint = "https://www.ovh.com/nic/update"
+
+func (o *OVHDynHost) Update(ctx context.Context, hostname string, ip net.IP) error {
+	hostname = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(hostname)), ".")
+	if hostname == "" || strings.ContainsAny(hostname, " \t\r\n/") {
+		return errors.New("hostname DynHost invalide")
+	}
+	if strings.TrimSpace(o.Login) == "" || o.Password == "" {
+		return errors.New("identifiants DynHost manquants")
+	}
+	if ip == nil || !validPublicIP(ip) {
+		return errors.New("IP publique invalide")
+	}
+	endpoint := strings.TrimSpace(o.Endpoint)
+	if endpoint == "" {
+		endpoint = DefaultOVHDynHostEndpoint
+	}
+	if err := validateHTTPURL(endpoint); err != nil {
+		return err
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return err
+	}
+	q := u.Query()
+	q.Set("system", "dyndns")
+	q.Set("hostname", hostname)
+	q.Set("myip", ip.String())
+	u.RawQuery = q.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return err
+	}
+	req.SetBasicAuth(o.Login, o.Password)
+	req.Header.Set("User-Agent", "minicloud-ddns/1")
+	client := o.Client
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("DynHost HTTP %d", resp.StatusCode)
+	}
+	fields := strings.Fields(strings.TrimSpace(string(body)))
+	if len(fields) == 0 {
+		return errors.New("réponse DynHost vide")
+	}
+	switch strings.ToLower(fields[0]) {
+	case "good", "nochg":
+		return nil
+	default:
+		// Provider error tokens are short ascii codes (badauth, nohost...).
+		code := fields[0]
+		if len(code) > 64 {
+			code = code[:64]
+		}
+		return fmt.Errorf("DynHost refusé: %s", code)
+	}
+}
+
+// OVHAPI updates an A/AAAA record through the OVH REST API with signed
+// requests (X-Ovh-Application / Consumer / Timestamp / Signature).
+type OVHAPI struct {
+	Endpoint          string
+	ApplicationKey    string
+	ApplicationSecret string
+	ConsumerKey       string
+	Zone              string
+	SubDomain         string
+	FieldType         string
+	TTL               int
+	Client            *http.Client
+	Now               func() time.Time
+}
+
+const DefaultOVHAPIEndpoint = "https://eu.api.ovh.com/1.0"
+
+func (o *OVHAPI) sign(method, fullURL, body string, timestamp int64) string {
+	payload := o.ApplicationSecret + "+" + o.ConsumerKey + "+" + method + "+" + fullURL + "+" + body + "+" + fmt.Sprintf("%d", timestamp)
+	sum := sha1.Sum([]byte(payload))
+	return "$1$" + hex.EncodeToString(sum[:])
+}
+
+func (o *OVHAPI) do(ctx context.Context, method, path string, body any, out any) error {
+	endpoint := strings.TrimRight(strings.TrimSpace(o.Endpoint), "/")
+	if endpoint == "" {
+		endpoint = DefaultOVHAPIEndpoint
+	}
+	if err := validateHTTPURL(endpoint); err != nil {
+		return err
+	}
+	rawBody := []byte(nil)
+	if body != nil {
+		var err error
+		rawBody, err = json.Marshal(body)
+		if err != nil {
+			return err
+		}
+	}
+	fullURL := endpoint + path
+	now := time.Now
+	if o.Now != nil {
+		now = o.Now
+	}
+	ts := now().UTC().Unix()
+	req, err := http.NewRequestWithContext(ctx, method, fullURL, bytes.NewReader(rawBody))
+	if err != nil {
+		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("X-Ovh-Application", o.ApplicationKey)
+	req.Header.Set("X-Ovh-Consumer", o.ConsumerKey)
+	req.Header.Set("X-Ovh-Timestamp", fmt.Sprintf("%d", ts))
+	req.Header.Set("X-Ovh-Signature", o.sign(method, fullURL, string(rawBody), ts))
+	req.Header.Set("User-Agent", "minicloud-ddns/1")
+	client := o.Client
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("API OVH HTTP %d", resp.StatusCode)
+	}
+	if out != nil && len(bytes.TrimSpace(raw)) > 0 {
+		if err := json.Unmarshal(raw, out); err != nil {
+			return fmt.Errorf("réponse API OVH invalide: %w", err)
+		}
+	}
+	return nil
+}
+
+func (o *OVHAPI) Update(ctx context.Context, hostname string, ip net.IP) error {
+	if strings.TrimSpace(o.ApplicationKey) == "" || strings.TrimSpace(o.ApplicationSecret) == "" || strings.TrimSpace(o.ConsumerKey) == "" {
+		return errors.New("identifiants API OVH manquants")
+	}
+	zone := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(o.Zone)), ".")
+	if zone == "" || strings.ContainsAny(zone, " \t\r\n/") {
+		return errors.New("zone OVH invalide")
+	}
+	hostname = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(hostname)), ".")
+	sub := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(o.SubDomain)), ".")
+	if sub == "" && hostname != "" && hostname != zone {
+		sub = strings.TrimSuffix(hostname, "."+zone)
+	}
+	fieldType := strings.ToUpper(strings.TrimSpace(o.FieldType))
+	if fieldType == "" {
+		if ip.To4() != nil {
+			fieldType = "A"
+		} else {
+			fieldType = "AAAA"
+		}
+	}
+	if fieldType != "A" && fieldType != "AAAA" {
+		return errors.New("type d'enregistrement OVH non supporté")
+	}
+	if (fieldType == "A" && ip.To4() == nil) || (fieldType == "AAAA" && ip.To4() != nil) {
+		return errors.New("IP incompatible avec le type d'enregistrement")
+	}
+	if ip == nil || !validPublicIP(ip) {
+		return errors.New("IP publique invalide")
+	}
+	ttl := o.TTL
+	if ttl <= 0 {
+		ttl = 60
+	}
+	type record struct {
+		ID        int64  `json:"id"`
+		Target    string `json:"target"`
+		TTL       int    `json:"ttl"`
+		SubDomain string `json:"subDomain"`
+		FieldType string `json:"fieldType"`
+	}
+	query := url.Values{}
+	query.Set("fieldType", fieldType)
+	query.Set("subDomain", sub)
+	var records []record
+	if err := o.do(ctx, http.MethodGet, "/domain/zone/"+url.PathEscape(zone)+"/record?"+query.Encode(), nil, &records); err != nil {
+		return err
+	}
+	target := ip.String()
+	updated := false
+	for _, rec := range records {
+		if rec.Target == target && (rec.TTL == ttl || rec.TTL == 0) {
+			updated = true
+			continue
+		}
+		body := map[string]any{"target": target, "ttl": ttl}
+		if err := o.do(ctx, http.MethodPut, "/domain/zone/"+url.PathEscape(zone)+"/record/"+fmt.Sprintf("%d", rec.ID), body, nil); err != nil {
+			return err
+		}
+		updated = true
+	}
+	if !updated {
+		body := map[string]any{"fieldType": fieldType, "subDomain": sub, "target": target, "ttl": ttl}
+		if err := o.do(ctx, http.MethodPost, "/domain/zone/"+url.PathEscape(zone)+"/record", body, nil); err != nil {
+			return err
+		}
+	}
+	return o.do(ctx, http.MethodPost, "/domain/zone/"+url.PathEscape(zone)+"/refresh", map[string]any{}, nil)
+}
+
+// Service periodically resolves the public IP, updates the local DNS view and
+// publishes changes to configured DDNS providers.
+type Service struct {
+	Resolver *Resolver
+	Targets  []Target
+	OnIP     func(net.IP)
+	Interval time.Duration
+	StateDir string
+	Logf     func(string, ...any)
+	Now      func() time.Time
+
+	mu     sync.Mutex
+	lastIP net.IP
+}
+
+type persistedState struct {
+	IP        string    `json:"ip"`
+	UpdatedAt time.Time `json:"updatedAt,omitempty"`
+}
+
+func (s *Service) statePath() string {
+	if strings.TrimSpace(s.StateDir) == "" {
+		return ""
+	}
+	return filepath.Join(s.StateDir, "ddns.json")
+}
+
+func (s *Service) loadState() {
+	if path := s.statePath(); path != "" {
+		if raw, err := os.ReadFile(path); err == nil {
+			var st persistedState
+			if json.Unmarshal(raw, &st) == nil {
+				if ip := net.ParseIP(strings.TrimSpace(st.IP)); ip != nil {
+					s.lastIP = ip
+				}
+			}
+		}
+	}
+}
+
+func (s *Service) saveState(ip net.IP, at time.Time) error {
+	path := s.statePath()
+	if path == "" {
+		return nil
+	}
+	raw, _ := json.MarshalIndent(persistedState{IP: ip.String(), UpdatedAt: at}, "", "  ")
+	raw = append(raw, '\n')
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0o600); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// CheckOnce resolves the public IP once and applies it if it changed (or if
+// force is true).
+func (s *Service) CheckOnce(ctx context.Context, force bool) (net.IP, bool, error) {
+	if s.Resolver == nil {
+		return nil, false, errors.New("résolveur IP publique absent")
+	}
+	ip, err := s.Resolver.PublicIP(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	s.mu.Lock()
+	if s.lastIP == nil {
+		s.loadState()
+	}
+	changed := s.lastIP == nil || !s.lastIP.Equal(ip)
+	s.mu.Unlock()
+	if s.OnIP != nil {
+		s.OnIP(ip)
+	}
+	if !changed && !force {
+		return ip, false, nil
+	}
+	var errs []string
+	for _, target := range s.Targets {
+		if target.Updater == nil {
+			continue
+		}
+		if err := target.Updater.Update(ctx, target.Hostname, ip); err != nil {
+			errs = append(errs, err.Error())
+		}
+	}
+	if len(errs) > 0 {
+		return ip, false, fmt.Errorf("mise à jour DDNS: %s", strings.Join(errs, "; "))
+	}
+	s.mu.Lock()
+	s.lastIP = append(net.IP(nil), ip...)
+	s.mu.Unlock()
+	now := time.Now
+	if s.Now != nil {
+		now = s.Now
+	}
+	if err := s.saveState(ip, now().UTC()); err != nil {
+		return ip, true, err
+	}
+	return ip, true, nil
+}
+
+// Run checks immediately then periodically until ctx is cancelled.
+func (s *Service) Run(ctx context.Context) {
+	interval := s.Interval
+	if interval <= 0 {
+		interval = 2 * time.Minute
+	}
+	logf := s.Logf
+	if logf == nil {
+		logf = func(format string, args ...any) {}
+	}
+	check := func() {
+		if _, _, err := s.CheckOnce(ctx, false); err != nil {
+			logf("ddns: %v", err)
+		}
+	}
+	check()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			check()
+		}
+	}
+}

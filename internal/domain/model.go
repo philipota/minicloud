@@ -164,12 +164,13 @@ type Principal struct {
 }
 
 type ManagedIdentity struct {
-	PrincipalUID string    `json:"principalId"`
-	TenantUID    string    `json:"tenantId"`
-	ResourceUID  string    `json:"resourceUid"`
-	ClientID     string    `json:"clientId"`
-	Type         string    `json:"type"`
-	CreatedAt    time.Time `json:"createdAt"`
+	PrincipalUID           string    `json:"principalId"`
+	TenantUID              string    `json:"tenantId"`
+	ResourceUID            string    `json:"resourceUid"`
+	ClientID               string    `json:"clientId"`
+	Type                   string    `json:"type"`
+	CertificateFingerprint string    `json:"-"`
+	CreatedAt              time.Time `json:"createdAt"`
 }
 
 type Token struct {

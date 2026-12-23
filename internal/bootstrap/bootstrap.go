@@ -21,6 +21,7 @@ import (
 	"github.com/philipota/minicloud/internal/database"
 	"github.com/philipota/minicloud/internal/mfa"
 	"github.com/philipota/minicloud/internal/operations"
+	"github.com/philipota/minicloud/internal/pki"
 	"github.com/philipota/minicloud/internal/providers"
 	"github.com/philipota/minicloud/internal/quota"
 	"github.com/philipota/minicloud/internal/resources"
@@ -38,6 +39,19 @@ type Options struct {
 	Systemd                                          bool
 	DNSListen, IngressHTTPListen, IngressHTTPSListen string
 	ACMEEmail, TLSCertFile, TLSKeyFile, PublicIP     string
+	InternalDomain                                   string
+	PublicIPResolvers                                []string
+	DDNSIntervalSeconds                              int
+	OVHDynHostEndpoint                               string
+	OVHDynHostHostname                               string
+	OVHDynHostLogin                                  string
+	OVHDynHostPasswordFile                           string
+	OVHAPIEndpoint                                   string
+	OVHAPIZone                                       string
+	OVHAPISubDomain                                  string
+	OVHAPIApplicationKey                             string
+	OVHAPIApplicationSecretFile                      string
+	OVHAPIConsumerKeyFile                            string
 	DatabaseMode                                     string
 	DatabaseDSN                                      string
 	DatabaseDSNFile                                  string
@@ -50,21 +64,34 @@ type Result struct {
 	DatabaseMode                                                 string
 }
 type Config struct {
-	ListenAddr         string `json:"listenAddr"`
-	StateDir           string `json:"stateDir"`
-	PublicURL          string `json:"publicUrl"`
-	DNSListen          string `json:"dnsListen,omitempty"`
-	IngressHTTPListen  string `json:"ingressHttpListen,omitempty"`
-	IngressHTTPSListen string `json:"ingressHttpsListen,omitempty"`
-	ACMEEmail          string `json:"acmeEmail,omitempty"`
-	TLSCertFile        string `json:"tlsCertFile,omitempty"`
-	TLSKeyFile         string `json:"tlsKeyFile,omitempty"`
-	PublicIP           string `json:"publicIp,omitempty"`
-	DatabaseMode       string `json:"databaseMode,omitempty"`
-	DatabaseDSNFile    string `json:"databaseDsnFile,omitempty"`
-	AppUser            string `json:"appUser,omitempty"`
-	AppGroup           string `json:"appGroup,omitempty"`
-	RuntimeBackend     string `json:"runtimeBackend,omitempty"`
+	ListenAddr                  string   `json:"listenAddr"`
+	StateDir                    string   `json:"stateDir"`
+	PublicURL                   string   `json:"publicUrl"`
+	DNSListen                   string   `json:"dnsListen,omitempty"`
+	IngressHTTPListen           string   `json:"ingressHttpListen,omitempty"`
+	IngressHTTPSListen          string   `json:"ingressHttpsListen,omitempty"`
+	ACMEEmail                   string   `json:"acmeEmail,omitempty"`
+	TLSCertFile                 string   `json:"tlsCertFile,omitempty"`
+	TLSKeyFile                  string   `json:"tlsKeyFile,omitempty"`
+	PublicIP                    string   `json:"publicIp,omitempty"`
+	InternalDomain              string   `json:"internalDomain,omitempty"`
+	PublicIPResolvers           []string `json:"publicIpResolvers,omitempty"`
+	DDNSIntervalSeconds         int      `json:"ddnsIntervalSeconds,omitempty"`
+	OVHDynHostEndpoint          string   `json:"ovhDynHostEndpoint,omitempty"`
+	OVHDynHostHostname          string   `json:"ovhDynHostHostname,omitempty"`
+	OVHDynHostLogin             string   `json:"ovhDynHostLogin,omitempty"`
+	OVHDynHostPasswordFile      string   `json:"ovhDynHostPasswordFile,omitempty"`
+	OVHAPIEndpoint              string   `json:"ovhApiEndpoint,omitempty"`
+	OVHAPIZone                  string   `json:"ovhApiZone,omitempty"`
+	OVHAPISubDomain             string   `json:"ovhApiSubDomain,omitempty"`
+	OVHAPIApplicationKey        string   `json:"ovhApiApplicationKey,omitempty"`
+	OVHAPIApplicationSecretFile string   `json:"ovhApiApplicationSecretFile,omitempty"`
+	OVHAPIConsumerKeyFile       string   `json:"ovhApiConsumerKeyFile,omitempty"`
+	DatabaseMode                string   `json:"databaseMode,omitempty"`
+	DatabaseDSNFile             string   `json:"databaseDsnFile,omitempty"`
+	AppUser                     string   `json:"appUser,omitempty"`
+	AppGroup                    string   `json:"appGroup,omitempty"`
+	RuntimeBackend              string   `json:"runtimeBackend,omitempty"`
 }
 
 func LoadConfig(stateDir string) (Config, error) {
@@ -102,6 +129,24 @@ func LoadConfig(stateDir string) (Config, error) {
 		cfg.RuntimeBackend = backends.ResolveName("", "")
 	} else {
 		cfg.RuntimeBackend = strings.TrimSpace(cfg.RuntimeBackend)
+	}
+	if strings.TrimSpace(cfg.InternalDomain) == "" {
+		cfg.InternalDomain = strings.TrimSpace(os.Getenv("MINICLOUD_INTERNAL_DOMAIN"))
+	}
+	if strings.TrimSpace(cfg.InternalDomain) == "" {
+		cfg.InternalDomain = "home.lab"
+	}
+	if len(cfg.PublicIPResolvers) == 0 {
+		if raw := strings.TrimSpace(os.Getenv("MINICLOUD_PUBLIC_IP_RESOLVERS")); raw != "" {
+			for _, part := range strings.Split(raw, ",") {
+				if v := strings.TrimSpace(part); v != "" {
+					cfg.PublicIPResolvers = append(cfg.PublicIPResolvers, v)
+				}
+			}
+		}
+	}
+	if cfg.DDNSIntervalSeconds <= 0 {
+		cfg.DDNSIntervalSeconds = 120
 	}
 	return cfg, nil
 }
@@ -316,7 +361,13 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 		ListenAddr: opts.ListenAddr, StateDir: opts.StateDir, PublicURL: opts.PublicURL,
 		DNSListen: opts.DNSListen, IngressHTTPListen: opts.IngressHTTPListen, IngressHTTPSListen: opts.IngressHTTPSListen,
 		ACMEEmail: opts.ACMEEmail, TLSCertFile: opts.TLSCertFile, TLSKeyFile: opts.TLSKeyFile, PublicIP: opts.PublicIP,
-		DatabaseMode: parsed.Requested, DatabaseDSNFile: configDSNRel,
+		InternalDomain: opts.InternalDomain, PublicIPResolvers: opts.PublicIPResolvers, DDNSIntervalSeconds: opts.DDNSIntervalSeconds,
+		OVHDynHostEndpoint: opts.OVHDynHostEndpoint, OVHDynHostHostname: opts.OVHDynHostHostname,
+		OVHDynHostLogin: opts.OVHDynHostLogin, OVHDynHostPasswordFile: opts.OVHDynHostPasswordFile,
+		OVHAPIEndpoint: opts.OVHAPIEndpoint, OVHAPIZone: opts.OVHAPIZone, OVHAPISubDomain: opts.OVHAPISubDomain,
+		OVHAPIApplicationKey: opts.OVHAPIApplicationKey, OVHAPIApplicationSecretFile: opts.OVHAPIApplicationSecretFile,
+		OVHAPIConsumerKeyFile: opts.OVHAPIConsumerKeyFile,
+		DatabaseMode:          parsed.Requested, DatabaseDSNFile: configDSNRel,
 		AppUser: owner.User, AppGroup: owner.Group, RuntimeBackend: backendName,
 	}
 	raw, _ := json.MarshalIndent(cfg, "", "  ")
@@ -394,6 +445,12 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 }
 
 func OpenServer(ctx context.Context, stateDir string) (*server.Server, error) {
+	return OpenServerWithPKI(ctx, stateDir, nil)
+}
+
+// OpenServerWithPKI opens the control-plane API server using an existing PKI
+// manager so the API and ingress share one CA lifecycle.
+func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager) (*server.Server, error) {
 	cfg, err := LoadConfig(stateDir)
 	if err != nil {
 		return nil, err
@@ -448,12 +505,17 @@ func OpenServer(ctx context.Context, stateDir string) (*server.Server, error) {
 	}
 	q := quota.NewService(st)
 	rsvc := resources.NewService(st, cat, ops, al, q)
-	if err := providers.RegisterAll(cat, rsvc, rtDriver, secSvc, st); err != nil {
+	if err := providers.RegisterAll(cat, rsvc, rtDriver, secSvc, st, stateDir); err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("providers: %w", err)
 	}
 	tokSvc := auth.NewTokenService(st)
-	return server.New(server.Config{ListenAddr: cfg.ListenAddr, StateDir: stateDir, PublicURL: cfg.PublicURL, CAFile: os.Getenv("MINICLOUD_CA_FILE")}, server.Deps{Store: st, Settings: setSvc, Secrets: secSvc, Vault: vaultSvc, Transit: transitSvc, MFA: mfaSvc, Audit: al, Auth: &auth.Chain{Tokens: tokSvc}, Tokens: tokSvc, Catalog: cat, Quota: q, Ops: ops, Resources: rsvc, SetupToken: strings.TrimSpace(string(tokenRaw)), SigningKey: signingKey})
+	owner, ownerErr := account.Resolve(cfg.AppUser, cfg.AppGroup)
+	if ownerErr != nil {
+		_ = st.Close()
+		return nil, fmt.Errorf("compte propriétaire des conteneurs: %w", ownerErr)
+	}
+	return server.New(server.Config{ListenAddr: cfg.ListenAddr, StateDir: stateDir, PublicURL: cfg.PublicURL, CAFile: os.Getenv("MINICLOUD_CA_FILE"), AppUID: owner.UID, AppGID: owner.GID}, server.Deps{Store: st, Settings: setSvc, Secrets: secSvc, Vault: vaultSvc, Transit: transitSvc, MFA: mfaSvc, Audit: al, Auth: &auth.Chain{Tokens: tokSvc}, Tokens: tokSvc, Catalog: cat, Quota: q, Ops: ops, Resources: rsvc, SetupToken: strings.TrimSpace(string(tokenRaw)), SigningKey: signingKey, PKI: pkiMgr})
 }
 
 // OpenController builds the background auto-administration engine over the
@@ -486,7 +548,7 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 	}
 	q := quota.NewService(st)
 	rsvc := resources.NewService(st, cat, ops, al, q)
-	if err := providers.RegisterAll(cat, rsvc, rtDriver, secSvc, st); err != nil {
+	if err := providers.RegisterAll(cat, rsvc, rtDriver, secSvc, st, stateDir); err != nil {
 		return nil, err
 	}
 	return controller.New(controller.Deps{Store: st, Settings: setSvc, Audit: al, Ops: ops, Resources: rsvc, Catalog: cat}), nil

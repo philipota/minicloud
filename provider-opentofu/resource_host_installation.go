@@ -55,10 +55,23 @@ func resourceHostInstallation() *schema.Resource {
 				Optional:    true,
 				Description: "Ingress HTTPS listen address",
 			},
-			"acme_email":    {Type: schema.TypeString, Optional: true, Description: "ACME account email"},
-			"tls_cert_file": {Type: schema.TypeString, Optional: true, Description: "Static TLS certificate file"},
-			"tls_key_file":  {Type: schema.TypeString, Optional: true, Description: "Static TLS private key file"},
-			"public_ip":     {Type: schema.TypeString, Optional: true, Description: "Public IP for dynamic DNS answers"},
+			"acme_email":                      {Type: schema.TypeString, Optional: true, Description: "ACME account email"},
+			"tls_cert_file":                   {Type: schema.TypeString, Optional: true, Description: "Static TLS certificate file"},
+			"tls_key_file":                    {Type: schema.TypeString, Optional: true, Description: "Static TLS private key file"},
+			"public_ip":                       {Type: schema.TypeString, Optional: true, Description: "Public IP for dynamic DNS answers"},
+			"internal_domain":                 {Type: schema.TypeString, Optional: true, Description: "Internal DNS domain served by the internal CA"},
+			"public_ip_resolvers":             {Type: schema.TypeList, Optional: true, Elem: &schema.Schema{Type: schema.TypeString}, Description: "HTTP endpoints used to discover the dynamic public IP"},
+			"ddns_interval_seconds":           {Type: schema.TypeInt, Optional: true, Description: "Public IP/DDNS refresh interval in seconds"},
+			"ovh_dynhost_endpoint":            {Type: schema.TypeString, Optional: true, Description: "OVH DynHost update endpoint"},
+			"ovh_dynhost_hostname":            {Type: schema.TypeString, Optional: true, Description: "OVH DynHost hostname"},
+			"ovh_dynhost_login":               {Type: schema.TypeString, Optional: true, Description: "OVH DynHost login"},
+			"ovh_dynhost_password_file":       {Type: schema.TypeString, Optional: true, Description: "File containing the OVH DynHost password"},
+			"ovh_api_endpoint":                {Type: schema.TypeString, Optional: true, Description: "OVH API endpoint"},
+			"ovh_api_zone":                    {Type: schema.TypeString, Optional: true, Description: "OVH DNS zone"},
+			"ovh_api_subdomain":               {Type: schema.TypeString, Optional: true, Description: "OVH DNS record subdomain"},
+			"ovh_api_application_key":         {Type: schema.TypeString, Optional: true, Description: "OVH API application key"},
+			"ovh_api_application_secret_file": {Type: schema.TypeString, Optional: true, Description: "File containing the OVH API application secret"},
+			"ovh_api_consumer_key_file":       {Type: schema.TypeString, Optional: true, Description: "File containing the OVH API consumer key"},
 
 			"database_mode":     {Type: schema.TypeString, Optional: true, ForceNew: true, Description: "Control-plane database mode"},
 			"database_dsn_file": {Type: schema.TypeString, Optional: true, ForceNew: true, Description: "File containing the external database DSN"},
@@ -338,6 +351,27 @@ func hostInstallationArgs(d *schema.ResourceData, archivePath, version, sha stri
 	add("--tls-cert", d.Get("tls_cert_file"))
 	add("--tls-key", d.Get("tls_key_file"))
 	add("--public-ip", d.Get("public_ip"))
+	add("--internal-domain", d.Get("internal_domain"))
+	if list, ok := d.Get("public_ip_resolvers").([]any); ok {
+		for _, item := range list {
+			if v, ok := item.(string); ok && strings.TrimSpace(v) != "" {
+				args = append(args, "--public-ip-resolver", strings.TrimSpace(v))
+			}
+		}
+	}
+	if v, ok := d.Get("ddns_interval_seconds").(int); ok && v > 0 {
+		add("--ddns-interval", fmt.Sprintf("%d", v))
+	}
+	add("--ovh-dynhost-endpoint", d.Get("ovh_dynhost_endpoint"))
+	add("--ovh-dynhost-hostname", d.Get("ovh_dynhost_hostname"))
+	add("--ovh-dynhost-login", d.Get("ovh_dynhost_login"))
+	add("--ovh-dynhost-password-file", d.Get("ovh_dynhost_password_file"))
+	add("--ovh-api-endpoint", d.Get("ovh_api_endpoint"))
+	add("--ovh-api-zone", d.Get("ovh_api_zone"))
+	add("--ovh-api-subdomain", d.Get("ovh_api_subdomain"))
+	add("--ovh-api-application-key", d.Get("ovh_api_application_key"))
+	add("--ovh-api-application-secret-file", d.Get("ovh_api_application_secret_file"))
+	add("--ovh-api-consumer-key-file", d.Get("ovh_api_consumer_key_file"))
 	add("--database", d.Get("database_mode"))
 	add("--database-dsn-file", d.Get("database_dsn_file"))
 	add("--app-user", d.Get("app_user"))

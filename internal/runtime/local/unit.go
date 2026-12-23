@@ -6,21 +6,29 @@ import (
 	"strconv"
 	"strings"
 
+	msipkg "github.com/philipota/minicloud/internal/msi"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 )
 
 type unitConfig struct {
-	PodmanBin string
-	Spec      cloudruntime.ServiceSpec
-	Rootless  bool
-	SELinux   bool
-	UID       int
-	GID       int
-	HostPorts map[string]int
-	EnvFile   string
-	FilesDir  string
-	DataDir   string
-	Secrets   []plannedSecret
+	PodmanBin   string
+	Spec        cloudruntime.ServiceSpec
+	Rootless    bool
+	SELinux     bool
+	UID         int
+	GID         int
+	OwnerUID    int
+	OwnerGID    int
+	HostPorts   map[string]int
+	EnvFile     string
+	FilesDir    string
+	DataDir     string
+	MSIDir      string
+	MSIBinary   string
+	TrustBundle string
+	PodName     string
+	SidecarName string
+	Secrets     []plannedSecret
 }
 
 func systemdArg(value string) (string, error) {
@@ -89,26 +97,40 @@ func renderUnit(cfg unitConfig) (string, error) {
 		return "", err
 	}
 	uidName := containerName(cfg.Spec.ResourceUID)
-	args := []string{
-		"run", "--rm", "--replace", "--name", uidName,
+	pod := cfg.PodName
+	if strings.TrimSpace(pod) == "" {
+		pod = podName(cfg.Spec.ResourceUID)
+	}
+	sidecar := cfg.SidecarName
+	if strings.TrimSpace(sidecar) == "" {
+		sidecar = sidecarName(cfg.Spec.ResourceUID)
+	}
+	msiBinary := strings.TrimSpace(cfg.MSIBinary)
+	if msiBinary == "" {
+		msiBinary = msipkg.SidecarBinaryPath
+	}
+	if err := validateAbsolutePath("binaire sidecar MSI", msiBinary); err != nil {
+		return "", err
+	}
+	msiDir := strings.TrimSpace(cfg.MSIDir)
+	if msiDir == "" {
+		msiDir = "/var/lib/minicloud/pki/leaves/" + msipkg.LeafName(cfg.Spec.ResourceUID)
+	}
+	if err := validateAbsolutePath("répertoire certificat MSI", msiDir); err != nil {
+		return "", err
+	}
+	// Pod creation owns publishing and network namespace; every deployment is
+	// a pod containing the application container and its MSI sidecar.
+	podArgs := []string{
+		"pod", "create", "--replace", "--name", pod,
 		"--label", "minicloud.resource=" + cfg.Spec.ResourceUID,
-		"--pull=missing", "--cap-drop=ALL",
+		"--label", "minicloud.role=pod",
 	}
-	for _, capability := range cfg.Spec.Capabilities {
-		args = append(args, "--cap-add", strings.TrimPrefix(strings.TrimSpace(capability), "CAP_"))
-	}
-	args = append(args, "--user", fmt.Sprintf("%d:%d", cfg.UID, cfg.GID))
 	if cfg.Rootless {
-		args = append(args, "--userns=keep-id:uid="+strconv.Itoa(cfg.UID)+",gid="+strconv.Itoa(cfg.GID))
-	}
-	if cfg.Spec.MemoryMB > 0 {
-		args = append(args, "--memory", strconv.Itoa(cfg.Spec.MemoryMB)+"m")
-	}
-	if cfg.Spec.CPUMillicores > 0 {
-		args = append(args, "--cpus", strconv.FormatFloat(float64(cfg.Spec.CPUMillicores)/1000, 'f', 3, 64))
+		podArgs = append(podArgs, "--userns=keep-id:uid="+strconv.Itoa(cfg.UID)+",gid="+strconv.Itoa(cfg.GID))
 	}
 	if cfg.Spec.HostNetwork {
-		args = append(args, "--network", "host")
+		podArgs = append(podArgs, "--network", "host")
 	} else {
 		for _, p := range cfg.Spec.Ports {
 			hostPort := cfg.HostPorts[p.Name]
@@ -119,8 +141,51 @@ func renderUnit(cfg unitConfig) (string, error) {
 			if proto == "" {
 				proto = "tcp"
 			}
-			args = append(args, "--publish", fmt.Sprintf("127.0.0.1:%d:%d/%s", hostPort, p.ContainerPort, proto))
+			podArgs = append(podArgs, "--publish", fmt.Sprintf("127.0.0.1:%d:%d/%s", hostPort, p.ContainerPort, proto))
 		}
+	}
+
+	// The sidecar receives only the identity certificate directory and the
+	// platform agent binary. It shares the pod network namespace so the
+	// workload reaches it on 127.0.0.1, and nothing is published externally.
+	sidecarOpt := "ro"
+	if cfg.SELinux {
+		sidecarOpt += ",Z"
+	}
+	sidecarUID, sidecarGID := cfg.OwnerUID, cfg.OwnerGID
+	if sidecarUID == 0 && sidecarGID == 0 {
+		sidecarUID, sidecarGID = cfg.UID, cfg.GID
+	}
+	sidecarArgs := []string{
+		"run", "-d", "--pod", pod, "--name", sidecar,
+		"--label", "minicloud.resource=" + cfg.Spec.ResourceUID,
+		"--label", "minicloud.role=msi-sidecar",
+		"--pull=missing", "--restart=always", "--cap-drop=ALL",
+		"--user", fmt.Sprintf("%d:%d", sidecarUID, sidecarGID),
+		"--memory", "64m", "--cpus", "0.050",
+		"--env", "MSI_CONFIG_FILE=" + msipkg.CertMountDir + "/config.json",
+		"--volume", msiBinary + ":" + msipkg.SidecarBinaryPath + ":ro",
+		"--volume", msiDir + ":" + msipkg.CertMountDir + ":" + sidecarOpt,
+		"--entrypoint", msipkg.SidecarBinaryPath,
+	}
+	sidecarArgs = append(sidecarArgs, cfg.Spec.Image, "msi-sidecar")
+
+	// Application container arguments.
+	args := []string{
+		"run", "-d", "--pod", pod, "--name", uidName,
+		"--label", "minicloud.resource=" + cfg.Spec.ResourceUID,
+		"--label", "minicloud.role=app",
+		"--pull=missing", "--restart=always", "--cap-drop=ALL",
+	}
+	for _, capability := range cfg.Spec.Capabilities {
+		args = append(args, "--cap-add", strings.TrimPrefix(strings.TrimSpace(capability), "CAP_"))
+	}
+	args = append(args, "--user", fmt.Sprintf("%d:%d", cfg.UID, cfg.GID))
+	if cfg.Spec.MemoryMB > 0 {
+		args = append(args, "--memory", strconv.Itoa(cfg.Spec.MemoryMB)+"m")
+	}
+	if cfg.Spec.CPUMillicores > 0 {
+		args = append(args, "--cpus", strconv.FormatFloat(float64(cfg.Spec.CPUMillicores)/1000, 'f', 3, 64))
 	}
 	if cfg.EnvFile != "" {
 		args = append(args, "--env-file", cfg.EnvFile)
@@ -139,6 +204,16 @@ func renderUnit(cfg unitConfig) (string, error) {
 	}
 	if cfg.Spec.WorkingDir != "" {
 		args = append(args, "--workdir", cfg.Spec.WorkingDir)
+	}
+	if trust := strings.TrimSpace(cfg.TrustBundle); trust != "" {
+		if err := validateAbsolutePath("bundle de confiance", trust); err != nil {
+			return "", err
+		}
+		opt := "ro"
+		if cfg.SELinux {
+			opt += ",Z"
+		}
+		args = append(args, "--volume", trust+":/etc/minicloud/ca/trust-bundle.pem:"+opt)
 	}
 	for i, f := range cfg.Spec.Files {
 		if f.Secret {
@@ -168,6 +243,14 @@ func renderUnit(cfg unitConfig) (string, error) {
 	}
 	args = append(args, cfg.Spec.Args...)
 
+	podQuoted, err := quoteArgs(podArgs)
+	if err != nil {
+		return "", err
+	}
+	sidecarQuoted, err := quoteArgs(sidecarArgs)
+	if err != nil {
+		return "", err
+	}
 	quoted, err := quoteArgs(args)
 	if err != nil {
 		return "", err
@@ -177,15 +260,17 @@ func renderUnit(cfg unitConfig) (string, error) {
 		installTarget = "default.target"
 	}
 	unit := fmt.Sprintf(`[Unit]
-Description=MiniCloud container %s (%s)
+Description=MiniCloud pod %s (%s)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=simple
+Type=forking
+ExecStartPre=%s %s
+ExecStartPre=%s %s
 ExecStart=%s %s
-ExecStop=-%s stop --time 10 %s
-ExecStopPost=-%s rm -f %s
+ExecStop=-%s pod stop --time 10 %s
+ExecStopPost=-%s pod rm -f %s
 Restart=always
 RestartSec=2s
 KillMode=mixed
@@ -193,6 +278,6 @@ TimeoutStopSec=30
 
 [Install]
 WantedBy=%s
-`, sanitizeDescription(cfg.Spec.Name), cfg.Spec.ResourceUID, bin, strings.Join(quoted, " "), bin, uidName, bin, uidName, installTarget)
+`, sanitizeDescription(cfg.Spec.Name), cfg.Spec.ResourceUID, bin, strings.Join(podQuoted, " "), bin, strings.Join(sidecarQuoted, " "), bin, strings.Join(quoted, " "), bin, pod, bin, pod, installTarget)
 	return unit, nil
 }

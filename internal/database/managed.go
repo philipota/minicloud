@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/philipota/minicloud/internal/pki"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/store"
 )
@@ -135,15 +136,22 @@ func freeLoopbackPort() (int, error) {
 	return ln.Addr().(*net.TCPAddr).Port, nil
 }
 
-func ManagedDSN(engine string, port int, appPassword string) string {
+func managedDSN(engine string, port int, appPassword, rootCertPath string) string {
 	if engine == "postgresql" {
 		u := &url.URL{Scheme: "postgres", User: url.UserPassword("minicloud", appPassword), Host: "127.0.0.1:" + strconv.Itoa(port), Path: "/minicloud"}
 		q := u.Query()
-		q.Set("sslmode", "disable")
+		q.Set("sslmode", "verify-full")
+		if rootCertPath != "" {
+			q.Set("sslrootcert", rootCertPath)
+		}
 		u.RawQuery = q.Encode()
 		return u.String()
 	}
 	return fmt.Sprintf("minicloud:%s@tcp(127.0.0.1:%d)/minicloud?parseTime=true&loc=UTC", appPassword, port)
+}
+
+func ManagedDSN(engine string, port int, appPassword string) string {
+	return managedDSN(engine, port, appPassword, "")
 }
 
 func ManagedUnitForMode(rawMode string) string {
@@ -163,7 +171,56 @@ func ManagedDSNForState(stateDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return ManagedDSN(st.Engine, st.Port, creds.App), nil
+	rootPath := ""
+	if st.Engine == "postgresql" {
+		rootPath = filepath.Join(stateDir, "pki", "trust-bundle.pem")
+	}
+	return managedDSN(st.Engine, st.Port, creds.App, rootPath), nil
+}
+
+func postgresTLSFiles(stateDir string) ([]cloudruntime.FileMount, error) {
+	pkiMgr, err := pki.NewManager(stateDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := pkiMgr.Ensure(); err != nil {
+		return nil, err
+	}
+	req := pki.CertificateRequest{
+		CommonName:  "localhost",
+		DNSNames:    []string{"localhost"},
+		IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
+		ServerAuth:  true,
+	}
+	issued, _, files, err := pkiMgr.EnsureLeaf("managed-postgresql", req, time.Time{})
+	if err != nil {
+		return nil, err
+	}
+	chain := issued.ChainPEM
+	if len(chain) == 0 {
+		if raw, rerr := os.ReadFile(files.ChainPath); rerr == nil {
+			chain = raw
+		}
+	}
+	fullChain := issued.FullChainPEM
+	if len(fullChain) == 0 {
+		fullChain = append(append([]byte{}, issued.CertificatePEM...), chain...)
+	}
+	caRaw, err := pkiMgr.TrustBundlePEM()
+	if err != nil {
+		return nil, err
+	}
+	hba := "# MiniCloud managed PostgreSQL: TLS-only TCP connections.\n" +
+		"local all all trust\n" +
+		"hostssl all all 127.0.0.1/32 scram-sha-256\n" +
+		"hostssl all all ::1/128 scram-sha-256\n" +
+		"hostnossl all all all reject\n"
+	return []cloudruntime.FileMount{
+		{Path: "/etc/minicloud/pg/server.crt", Content: string(fullChain), Mode: 0o644},
+		{Path: "/etc/minicloud/pg/server.key", Content: string(issued.PrivateKeyPEM), Mode: 0o600, Secret: true},
+		{Path: "/etc/minicloud/pg/ca.crt", Content: string(caRaw), Mode: 0o644},
+		{Path: "/etc/minicloud/pg/pg_hba.conf", Content: hba, Mode: 0o644},
+	}, nil
 }
 
 // BuildManagedSpec construit la spec de workload du service de base local.
@@ -185,10 +242,23 @@ func BuildManagedSpec(stateDir string, parsed ParsedMode, port int, creds manage
 	}
 	switch parsed.Info.Engine {
 	case "postgresql":
+		tlsFiles, err := postgresTLSFiles(stateDir)
+		if err != nil {
+			return cloudruntime.ServiceSpec{}, err
+		}
 		spec.Command = []string{"/usr/local/bin/docker-entrypoint.sh"}
-		spec.Args = []string{"postgres", "-p", strconv.Itoa(port), "-c", "listen_addresses=127.0.0.1"}
+		spec.Args = []string{
+			"postgres", "-p", strconv.Itoa(port),
+			"-c", "listen_addresses=127.0.0.1",
+			"-c", "ssl=on",
+			"-c", "ssl_cert_file=/etc/minicloud/pg/server.crt",
+			"-c", "ssl_key_file=/etc/minicloud/pg/server.key",
+			"-c", "ssl_ca_file=/etc/minicloud/pg/ca.crt",
+			"-c", "hba_file=/etc/minicloud/pg/pg_hba.conf",
+		}
 		spec.Env = map[string]string{"POSTGRES_USER": "minicloud", "POSTGRES_DB": "minicloud"}
 		spec.SecretEnv = map[string]string{"POSTGRES_PASSWORD": creds.App}
+		spec.Files = tlsFiles
 		spec.Volumes = []cloudruntime.Volume{{Name: "data", ContainerPath: "/var/lib/postgresql/data"}}
 	case "mariadb":
 		spec.Command = []string{"/usr/local/bin/docker-entrypoint.sh"}
@@ -288,7 +358,11 @@ func EnsureManaged(ctx context.Context, opts RuntimeOptions, rawMode string) (st
 	if _, err := opts.Runtime.Ensure(ctx, spec); err != nil {
 		return "", fmt.Errorf("démarrage base managée %s: %w", parsed.Info.Engine, err)
 	}
-	dsn := ManagedDSN(parsed.Info.Engine, state.Port, creds.App)
+	rootPath := ""
+	if parsed.Info.Engine == "postgresql" {
+		rootPath = filepath.Join(opts.StateDir, "pki", "trust-bundle.pem")
+	}
+	dsn := managedDSN(parsed.Info.Engine, state.Port, creds.App, rootPath)
 	if !opts.SkipWait {
 		if err := waitStoreReady(ctx, parsed.Info.Driver, dsn, opts.WaitTimeout); err != nil {
 			return "", err

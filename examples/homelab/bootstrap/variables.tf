@@ -138,7 +138,85 @@ variable "acme_email" {
 variable "public_ip" {
   type        = string
   default     = ""
-  description = "Public IP used for dynamic DNS answers"
+  description = "Static public IP used for dynamic DNS answers (empty to use public_ip_resolvers)"
+}
+
+variable "internal_domain" {
+  type        = string
+  default     = "home.lab"
+  description = "Internal DNS domain served by the internal CA"
+}
+
+variable "public_ip_resolvers" {
+  type        = list(string)
+  default     = []
+  description = "HTTP(S) endpoints used to discover the dynamic public IP"
+}
+
+variable "ddns_interval_seconds" {
+  type        = number
+  default     = 120
+  description = "Public IP and DDNS refresh interval in seconds"
+}
+
+variable "ovh_dynhost_endpoint" {
+  type        = string
+  default     = ""
+  description = "OVH DynHost update endpoint"
+}
+
+variable "ovh_dynhost_hostname" {
+  type        = string
+  default     = ""
+  description = "OVH DynHost hostname to update"
+}
+
+variable "ovh_dynhost_login" {
+  type        = string
+  default     = ""
+  description = "OVH DynHost login"
+}
+
+variable "ovh_dynhost_password_file" {
+  type        = string
+  default     = ""
+  description = "On-host 0600 file containing the OVH DynHost password"
+}
+
+variable "ovh_api_endpoint" {
+  type        = string
+  default     = ""
+  description = "OVH API endpoint (empty for EU API default)"
+}
+
+variable "ovh_api_zone" {
+  type        = string
+  default     = ""
+  description = "OVH DNS zone to update through the API"
+}
+
+variable "ovh_api_subdomain" {
+  type        = string
+  default     = ""
+  description = "OVH DNS subdomain to update (empty for apex)"
+}
+
+variable "ovh_api_application_key" {
+  type        = string
+  default     = ""
+  description = "OVH API application key"
+}
+
+variable "ovh_api_application_secret_file" {
+  type        = string
+  default     = ""
+  description = "On-host 0600 file containing the OVH API application secret"
+}
+
+variable "ovh_api_consumer_key_file" {
+  type        = string
+  default     = ""
+  description = "On-host 0600 file containing the OVH API consumer key"
 }
 
 variable "database_mode" {

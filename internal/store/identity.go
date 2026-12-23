@@ -48,7 +48,7 @@ func tokenFromEnt(e *ent.Token) domain.Token {
 }
 
 func managedIdentityFromEnt(e *ent.ManagedIdentity) domain.ManagedIdentity {
-	return domain.ManagedIdentity{PrincipalUID: e.PrincipalUID, TenantUID: e.TenantUID, ResourceUID: e.ResourceUID, ClientID: e.ClientID, Type: "SystemAssigned", CreatedAt: e.CreatedAt}
+	return domain.ManagedIdentity{PrincipalUID: e.PrincipalUID, TenantUID: e.TenantUID, ResourceUID: e.ResourceUID, ClientID: e.ClientID, Type: "SystemAssigned", CertificateFingerprint: e.KeyHash, CreatedAt: e.CreatedAt}
 }
 
 func roleDefinitionFromEnt(e *ent.RoleDefinition) domain.RoleDefinition {
@@ -481,7 +481,12 @@ func (s *Store) FindUserBySubject(ctx context.Context, subject string) (domain.P
 	return principalFromEnt(p), nil
 }
 
-func (s *Store) CreateManagedIdentity(ctx context.Context, tenantUID, resourceUID, resourceName, keyHash string) (domain.ManagedIdentity, domain.Principal, error) {
+// CreateManagedIdentity creates a system-assigned managed identity principal
+// tied to a resource. No user-held bootstrap secret is generated: the
+// platform issues a short-lived client certificate mounted only into the
+// pod-local sidecar, and tokens are short-lived RS256 JWTs verified against
+// the platform JWKS.
+func (s *Store) CreateManagedIdentity(ctx context.Context, tenantUID, resourceUID, resourceName string) (domain.ManagedIdentity, domain.Principal, error) {
 	principalUID, err := domain.NewUID()
 	if err != nil {
 		return domain.ManagedIdentity{}, domain.Principal{}, err
@@ -505,7 +510,7 @@ func (s *Store) CreateManagedIdentity(ctx context.Context, tenantUID, resourceUI
 	}
 	if _, err := tx.ManagedIdentity.Create().
 		SetPrincipalUID(principalUID).SetTenantUID(tenantUID).SetResourceUID(resourceUID).
-		SetClientID(clientID).SetKeyHash(keyHash).SetCreatedAt(now).Save(ctx); err != nil {
+		SetClientID(clientID).SetKeyHash("").SetCreatedAt(now).Save(ctx); err != nil {
 		return domain.ManagedIdentity{}, domain.Principal{}, mapConstraint(err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -524,13 +529,25 @@ func (s *Store) GetManagedIdentityByResource(ctx context.Context, resourceUID st
 	return managedIdentityFromEnt(mi), nil
 }
 
-func (s *Store) GetManagedIdentityAuth(ctx context.Context, resourceUID string) (domain.ManagedIdentity, string, domain.Principal, error) {
-	mi, err := s.client.ManagedIdentity.Query().Where(managedidentity.ResourceUIDEQ(resourceUID)).Only(ctx)
+func (s *Store) GetManagedIdentityByClientID(ctx context.Context, tenantUID, clientID string) (domain.ManagedIdentity, string, error) {
+	mi, err := s.client.ManagedIdentity.Query().Where(
+		managedidentity.TenantUIDEQ(tenantUID), managedidentity.ClientIDEQ(clientID),
+	).Only(ctx)
 	if err != nil {
-		return domain.ManagedIdentity{}, "", domain.Principal{}, mapNotFound(err)
+		return domain.ManagedIdentity{}, "", mapNotFound(err)
 	}
-	p, err := s.GetPrincipal(ctx, mi.PrincipalUID)
-	return managedIdentityFromEnt(mi), mi.KeyHash, p, err
+	return managedIdentityFromEnt(mi), mi.KeyHash, nil
+}
+
+func (s *Store) SetManagedIdentityCertificateFingerprint(ctx context.Context, resourceUID, fingerprint string) error {
+	n, err := s.client.ManagedIdentity.Update().Where(managedidentity.ResourceUIDEQ(resourceUID)).SetKeyHash(fingerprint).Save(ctx)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *Store) DeleteManagedIdentityByResource(ctx context.Context, resourceUID string) error {

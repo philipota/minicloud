@@ -283,7 +283,7 @@ func TestProviderPlatformResourcesSchema(t *testing.T) {
 	resources := map[string][]string{
 		"minicloud_subscription":      {"name", "plan", "uid", "state"},
 		"minicloud_resource_lock":     {"project", "resource_group", "name", "kind", "provider_type", "type", "resource_name"},
-		"minicloud_resource_identity": {"project", "resource_group", "provider_type", "type", "name", "principal_id", "client_id", "identity_key"},
+		"minicloud_resource_identity": {"project", "resource_group", "provider_type", "type", "name", "principal_id", "client_id", "token_endpoint"},
 		"minicloud_user":              {"name", "email", "password", "disabled", "uid"},
 		"minicloud_group_member":      {"group_uid", "principal_uid"},
 		"minicloud_application":       {"name", "redirect_uris", "scopes", "trusted", "public", "rotation_token", "client_secret"},
@@ -312,11 +312,10 @@ func TestProviderPlatformResourcesSchema(t *testing.T) {
 		}
 	}
 	for resourceName, field := range map[string]string{
-		"minicloud_user":              "password",
-		"minicloud_application":       "client_secret",
-		"minicloud_resource_identity": "identity_key",
-		"minicloud_vault_set":         "entries",
-		"minicloud_setting":           "value",
+		"minicloud_user":        "password",
+		"minicloud_application": "client_secret",
+		"minicloud_vault_set":   "entries",
+		"minicloud_setting":     "value",
 	} {
 		if !p.ResourcesMap[resourceName].Schema[field].Sensitive {
 			t.Fatalf("%s.%s must be sensitive", resourceName, field)

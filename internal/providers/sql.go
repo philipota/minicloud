@@ -63,7 +63,8 @@ type sqlAdminFactory func(ctx context.Context, engine, addr, user, password stri
 
 type sqlProvider struct {
 	*simpleProvider
-	adminFactory sqlAdminFactory
+	adminFactory     sqlAdminFactory
+	postgresRootCert string
 }
 
 func parseSQLPrivileges(raw json.RawMessage) ([]string, error) {
@@ -322,7 +323,10 @@ func (p *sqlProvider) reconcileSQL(ctx context.Context, r domain.Resource, out m
 	}
 	factory := p.adminFactory
 	if factory == nil {
-		factory = openSQLAdmin
+		root := p.postgresRootCert
+		factory = func(ctx context.Context, engine, addr, user, password string) (sqlAdmin, error) {
+			return openSQLAdminWithRoot(ctx, engine, addr, user, password, root)
+		}
 	}
 	var admin sqlAdmin
 	if err := retryTransient(ctx, func() error {
@@ -445,7 +449,10 @@ func (p *sqlProvider) Observe(ctx context.Context, r domain.Resource) (domain.Re
 	}
 	factory := p.adminFactory
 	if factory == nil {
-		factory = openSQLAdmin
+		root := p.postgresRootCert
+		factory = func(ctx context.Context, engine, addr, user, password string) (sqlAdmin, error) {
+			return openSQLAdminWithRoot(ctx, engine, addr, user, password, root)
+		}
 	}
 	var admin sqlAdmin
 	if err := retryTransient(ctx, func() error {
@@ -495,11 +502,15 @@ func (p *sqlProvider) ActionWithParams(ctx context.Context, op domain.Operation,
 }
 
 func openSQLAdmin(ctx context.Context, engine, addr, user, password string) (sqlAdmin, error) {
+	return openSQLAdminWithRoot(ctx, engine, addr, user, password, "")
+}
+
+func openSQLAdminWithRoot(ctx context.Context, engine, addr, user, password, pgRootCert string) (sqlAdmin, error) {
 	switch engine {
 	case "mysql":
 		return newMySQLAdmin(ctx, addr, user, password)
 	case "postgresql", "postgres", "":
-		return newPostgresAdmin(ctx, addr, user, password)
+		return newPostgresAdmin(ctx, addr, user, password, pgRootCert)
 	default:
 		return nil, fmt.Errorf("moteur SQL non supporté: %s", engine)
 	}
@@ -521,20 +532,30 @@ func quoteMySQLLiteral(value string) string {
 type postgresAdmin struct {
 	conn             *pgx.Conn
 	addr, user, pass string
+	rootCert         string
 }
 
-func newPostgresAdmin(ctx context.Context, addr, user, password string) (sqlAdmin, error) {
-	u := &url.URL{Scheme: "postgres", User: url.UserPassword(user, password), Host: addr, Path: "/postgres", RawQuery: "sslmode=disable"}
-	conn, err := pgx.Connect(ctx, u.String())
+func postgresAdminDSN(addr, user, password, database, rootCert string) string {
+	u := &url.URL{Scheme: "postgres", User: url.UserPassword(user, password), Host: addr, Path: "/" + database}
+	q := u.Query()
+	q.Set("sslmode", "verify-full")
+	if rootCert != "" {
+		q.Set("sslrootcert", rootCert)
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+func newPostgresAdmin(ctx context.Context, addr, user, password, rootCert string) (sqlAdmin, error) {
+	conn, err := pgx.Connect(ctx, postgresAdminDSN(addr, user, password, "postgres", rootCert))
 	if err != nil {
 		return nil, fmt.Errorf("connexion PostgreSQL: %w", err)
 	}
-	return &postgresAdmin{conn: conn, addr: addr, user: user, pass: password}, nil
+	return &postgresAdmin{conn: conn, addr: addr, user: user, pass: password, rootCert: rootCert}, nil
 }
 
 func (a *postgresAdmin) connectDatabase(ctx context.Context, database string) (*pgx.Conn, error) {
-	u := &url.URL{Scheme: "postgres", User: url.UserPassword(a.user, a.pass), Host: a.addr, Path: "/" + database, RawQuery: "sslmode=disable"}
-	return pgx.Connect(ctx, u.String())
+	return pgx.Connect(ctx, postgresAdminDSN(a.addr, a.user, a.pass, database, a.rootCert))
 }
 
 func (a *postgresAdmin) Close() error { return a.conn.Close(context.Background()) }

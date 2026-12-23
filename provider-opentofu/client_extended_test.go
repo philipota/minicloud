@@ -229,7 +229,7 @@ func TestClientExtendedManagedIdentity(t *testing.T) {
 		rec.record(r)
 		switch r.Method {
 		case http.MethodPut:
-			writeJSON(t, w, 201, map[string]any{"principalId": "mi-1", "tenantId": "ten-1", "resourceUid": "res-1", "clientId": "cli-1", "type": "SystemAssigned", "identityKey": "key-once", "tokenEndpoint": "/api/v1/identity/token"})
+			writeJSON(t, w, 201, map[string]any{"principalId": "mi-1", "tenantId": "ten-1", "resourceUid": "res-1", "clientId": "cli-1", "type": "SystemAssigned", "tokenEndpoint": "http://127.0.0.1:42690"})
 		case http.MethodGet:
 			writeJSON(t, w, 200, map[string]any{"principalId": "mi-1", "tenantId": "ten-1", "resourceUid": "res-1", "clientId": "cli-1", "type": "SystemAssigned"})
 		case http.MethodDelete:
@@ -241,7 +241,7 @@ func TestClientExtendedManagedIdentity(t *testing.T) {
 	ctx := context.Background()
 
 	enabled, err := c.EnableManagedIdentity(ctx, "acme", "prod", "data", "security", "keyvault", "main")
-	if err != nil || enabled.PrincipalUID != "mi-1" || enabled.IdentityKey != "key-once" {
+	if err != nil || enabled.PrincipalUID != "mi-1" || enabled.TokenEndpoint != "http://127.0.0.1:42690" {
 		t.Fatalf("enable identity=%+v err=%v", enabled, err)
 	}
 	if req := rec.last(); req.Method != http.MethodPut || req.Path != base {

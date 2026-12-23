@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,8 @@ import (
 	"strings"
 
 	"github.com/philipota/minicloud/internal/account"
+	msipkg "github.com/philipota/minicloud/internal/msi"
+	"github.com/philipota/minicloud/internal/pki"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 )
 
@@ -62,10 +65,11 @@ type Config struct {
 }
 
 type Driver struct {
-	cfg      Config
-	owner    account.Owner
-	ports    *PortAllocator
-	rootless bool
+	cfg         Config
+	owner       account.Owner
+	ports       *PortAllocator
+	rootless    bool
+	trustBundle string
 }
 
 type resourceMeta struct {
@@ -120,9 +124,17 @@ func New(cfg Config) (*Driver, error) {
 	if err := os.MkdirAll(filepath.Join(cfg.StateDir, "resources"), 0o700); err != nil {
 		return nil, err
 	}
+	pkiMgr, err := pki.NewManager(cfg.StateDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := pkiMgr.Ensure(); err != nil {
+		return nil, fmt.Errorf("pki interne: %w", err)
+	}
 	return &Driver{
 		cfg: cfg, owner: owner,
 		ports: NewPortAllocator(filepath.Join(cfg.StateDir, "ports.json")), rootless: rootless,
+		trustBundle: pkiMgr.TrustBundlePath(),
 	}, nil
 }
 
@@ -168,6 +180,30 @@ func writeFileMode(path string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+func msiAgentBinary() (string, error) {
+	if configured := strings.TrimSpace(os.Getenv("MINICLOUD_MSI_AGENT_BIN")); configured != "" {
+		return configured, nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	sibling := filepath.Join(filepath.Dir(exe), "minicloud-msi-agent")
+	if st, statErr := os.Stat(sibling); statErr == nil && !st.IsDir() {
+		return sibling, nil
+	}
+	return exe, nil
+}
+
+func chownTree(root string, uid, gid int) error {
+	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		return os.Chown(path, uid, gid)
+	})
 }
 
 func selinuxEnabled() bool {
@@ -239,8 +275,37 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	if err := os.Chown(secretDir, d.owner.UID, d.owner.GID); err != nil {
 		return cloudruntime.ObservedState{}, err
 	}
+	msiDir, err := msipkg.EnsureCertDir(d.cfg.StateDir, spec.ResourceUID)
+	if err != nil {
+		return cloudruntime.ObservedState{}, err
+	}
+	if err := os.Chown(msiDir, d.owner.UID, d.owner.GID); err != nil {
+		return cloudruntime.ObservedState{}, err
+	}
+	if err := chownTree(msiDir, d.owner.UID, d.owner.GID); err != nil {
+		return cloudruntime.ObservedState{}, err
+	}
+	env := map[string]string{}
+	for k, v := range spec.Env {
+		env[k] = v
+	}
+	// Standard managed-identity discovery variables target the pod-local MSI
+	// sidecar. They contain no secret; the identity certificate is mounted
+	// only into the twin sidecar container.
+	env["AZURE_POD_IDENTITY_AUTHORITY_HOST"] = msipkg.SidecarAuthorityURL
+	env["IDENTITY_ENDPOINT"] = msipkg.SidecarAuthorityURL + "/msi/token"
+	env["IDENTITY_HEADER"] = "minicloud"
+	env["MSI_ENDPOINT"] = msipkg.SidecarAuthorityURL + "/msi/token"
+	env["MSI_SECRET"] = "minicloud"
+	// Shared internal CA trust bundle for every workload.
+	trustPath := "/etc/minicloud/ca/trust-bundle.pem"
+	env["SSL_CERT_FILE"] = trustPath
+	env["REQUESTS_CA_BUNDLE"] = trustPath
+	env["NODE_EXTRA_CA_CERTS"] = trustPath
+	env["PGSSLROOTCERT"] = trustPath
+	env["CURL_CA_BUNDLE"] = trustPath
 	envFile := filepath.Join(resDir, "env")
-	envLines := sortedEnvLines(spec.Env)
+	envLines := sortedEnvLines(env)
 	if len(envLines) == 0 {
 		_ = os.Remove(envFile)
 	} else {
@@ -302,16 +367,16 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		hostPorts[p.Name] = port
 	}
 	uid, gid := parseUserSpec(spec.User, d.owner.UID, d.owner.GID)
+	agentBinary, agentErr := msiAgentBinary()
+	if agentErr != nil {
+		return cloudruntime.ObservedState{}, agentErr
+	}
 	unitContent, err := renderUnit(unitConfig{
 		PodmanBin: d.cfg.RuntimeBin, Spec: spec, Rootless: d.rootless, SELinux: selinuxEnabled(),
-		UID: uid, GID: gid, HostPorts: hostPorts,
-		EnvFile: func() string {
-			if len(spec.Env) == 0 {
-				return ""
-			}
-			return envFile
-		}(),
-		FilesDir: filesDir, DataDir: dataDir, Secrets: plan,
+		UID: uid, GID: gid, OwnerUID: d.owner.UID, OwnerGID: d.owner.GID, HostPorts: hostPorts,
+		EnvFile:  envFile,
+		FilesDir: filesDir, DataDir: dataDir, MSIDir: msiDir, MSIBinary: agentBinary, TrustBundle: d.trustBundle,
+		PodName: podName(spec.ResourceUID), SidecarName: sidecarName(spec.ResourceUID), Secrets: plan,
 	})
 	if err != nil {
 		return cloudruntime.ObservedState{}, err
@@ -386,11 +451,10 @@ func (d *Driver) Delete(ctx context.Context, resourceUID string) error {
 		return err
 	}
 	_, _ = d.systemctl(ctx, "daemon-reload")
-	container := meta.ContainerName
-	if container == "" {
-		container = containerName(resourceUID)
+	_, _ = d.cfg.Runner.Run(ctx, d.cfg.RuntimeBin, "pod", "rm", "-f", podName(resourceUID))
+	if certDir, cerr := msipkg.CertDir(d.cfg.StateDir, resourceUID); cerr == nil {
+		_ = os.RemoveAll(certDir)
 	}
-	_, _ = d.cfg.Runner.Run(ctx, d.cfg.RuntimeBin, "rm", "-f", container)
 	d.removeSecrets(ctx, resourceUID, meta.SecretNames)
 	_ = d.ports.Release(resourceUID)
 	return os.RemoveAll(resDir)

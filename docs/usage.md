@@ -303,7 +303,8 @@ provider "minicloud" {
   restent disponibles pour un usage API explicite.
 - Options hôte mutables : `listen`, `public_url`, `systemd`, `dns_listen`,
   `ingress_http`, `ingress_https`, `acme_email`, `public_ip`,
-  `tls_cert_file`/`tls_key_file`, `service_state` (réconciliation
+  `internal_domain`, `public_ip_resolvers`, `ddns_interval_seconds`,
+  `ovh_dynhost_*`, `ovh_api_*`, `tls_cert_file`/`tls_key_file`, `service_state` (réconciliation
   transactionnelle avec rollback). `prefix`, `state_dir`, `database_mode`,
   `database_dsn_file` et `runtime_backend` sont `ForceNew`. Avec
   `systemd = false`, `service_state = "running"` est refusé.
@@ -325,7 +326,7 @@ provider "minicloud" {
 | `minicloud_resource_group` | Groupe de ressources d'un projet | projet/groupe ou UID |
 | `minicloud_resource` | Ressource générique (`spec` JSON validée) | coordonnées ou UID |
 | `minicloud_resource_lock` | Verrou `CanNotDelete`/`ReadOnly` groupe ou ressource | `project/group/name[/provider/type/resourceName]` |
-| `minicloud_resource_identity` | Identité managée (`identity_key` sensible, connue à la création) | `project/group/provider/type/name` |
+| `minicloud_resource_identity` | Identité managée système, sidecar MSI par pod sans secret utilisateur (`principal_id`, `client_id`, `token_endpoint`) | `project/group/provider/type/name` |
 | `minicloud_group` | Groupe de principals | nom ou UID |
 | `minicloud_user` | Utilisateur local (`password` sensible, jamais relu) | UID |
 | `minicloud_group_member` | Appartenance groupe/principal idempotente | `group/principal` |
@@ -352,7 +353,7 @@ provider "minicloud" {
 ### État sensible, validation et imports
 
 - Attributs sensibles : `password` utilisateur, `client_secret` des
-  applications/service principals, `identity_key`, `entries` des coffres,
+  applications/service principals, `entries` des coffres,
   `value` des secrets/réglages, `private_key`/`passphrase` hôte et `client_secret`
   de `minicloud_host_setup`. Ils ne sont jamais recopiés dans les erreurs ou
   sorties non sensibles ; protégez le state OpenTofu (backend chiffré ou fichier

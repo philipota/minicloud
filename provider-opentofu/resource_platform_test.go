@@ -266,8 +266,8 @@ func TestLockResource(t *testing.T) {
 	}
 }
 
-// TestResourceIdentityResource covers enable/read/delete, drift and the
-// sensitive identity_key for minicloud_resource_identity.
+// TestResourceIdentityResource covers enable/read/delete and drift for
+// minicloud_resource_identity without any long-lived bootstrap key.
 func TestResourceIdentityResource(t *testing.T) {
 	p := Provider()
 	if err := p.InternalValidate(); err != nil {
@@ -277,8 +277,11 @@ func TestResourceIdentityResource(t *testing.T) {
 	if res == nil {
 		t.Fatal("missing resource minicloud_resource_identity")
 	}
-	if !res.Schema["identity_key"].Sensitive {
-		t.Fatal("identity_key must be sensitive")
+	if res.Schema["identity_key"] != nil {
+		t.Fatal("identity_key must not be exposed by the identity resource")
+	}
+	if res.Schema["token_endpoint"] == nil {
+		t.Fatal("identity resource must expose the sidecar token endpoint")
 	}
 
 	var gone atomic.Bool
@@ -287,7 +290,7 @@ func TestResourceIdentityResource(t *testing.T) {
 	mux.HandleFunc(base, func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPut:
-			writeJSON(t, w, 201, map[string]any{"principalId": "mi-1", "tenantId": "ten-1", "resourceUid": "res-1", "clientId": "cli-1", "type": "SystemAssigned", "identityKey": "key-once"})
+			writeJSON(t, w, 201, map[string]any{"principalId": "mi-1", "tenantId": "ten-1", "resourceUid": "res-1", "clientId": "cli-1", "type": "SystemAssigned", "tokenEndpoint": "http://127.0.0.1:42690"})
 		case http.MethodGet:
 			if gone.Load() {
 				writeJSON(t, w, 404, map[string]any{"error": map[string]any{"code": "not_found", "message": "identité managée absente"}})
@@ -307,11 +310,11 @@ func TestResourceIdentityResource(t *testing.T) {
 	if diags := res.CreateContext(ctx, d, meta); diags.HasError() || d.Id() != "prod/data/security/keyvault/main" {
 		t.Fatalf("identity create id=%q diags=%v", d.Id(), diags)
 	}
-	if d.Get("principal_id") != "mi-1" || d.Get("client_id") != "cli-1" || d.Get("identity_key") != "key-once" {
-		t.Fatalf("identity outputs principal=%q client=%q key=%q", d.Get("principal_id"), d.Get("client_id"), d.Get("identity_key"))
+	if d.Get("principal_id") != "mi-1" || d.Get("client_id") != "cli-1" || d.Get("token_endpoint") != "http://127.0.0.1:42690" {
+		t.Fatalf("identity outputs principal=%q client=%q endpoint=%q", d.Get("principal_id"), d.Get("client_id"), d.Get("token_endpoint"))
 	}
-	if diags := res.ReadContext(ctx, d, meta); diags.HasError() || d.Id() == "" || d.Get("principal_id") != "mi-1" || d.Get("identity_key") != "key-once" {
-		t.Fatalf("identity read id=%q key=%q diags=%v", d.Id(), d.Get("identity_key"), diags)
+	if diags := res.ReadContext(ctx, d, meta); diags.HasError() || d.Id() == "" || d.Get("principal_id") != "mi-1" {
+		t.Fatalf("identity read id=%q diags=%v", d.Id(), diags)
 	}
 	// Drift: identity deleted -> Read clears ID.
 	gone.Store(true)

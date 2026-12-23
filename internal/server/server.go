@@ -19,6 +19,7 @@ import (
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/mfa"
 	"github.com/philipota/minicloud/internal/operations"
+	"github.com/philipota/minicloud/internal/pki"
 	"github.com/philipota/minicloud/internal/quota"
 	"github.com/philipota/minicloud/internal/rbac"
 	"github.com/philipota/minicloud/internal/resources"
@@ -34,6 +35,8 @@ type Config struct {
 	StateDir   string
 	PublicURL  string
 	CAFile     string
+	AppUID     int
+	AppGID     int
 }
 type Deps struct {
 	Store      *store.Store
@@ -51,6 +54,7 @@ type Deps struct {
 	Resources  *resources.Service
 	SetupToken string
 	SigningKey *rsa.PrivateKey
+	PKI        *pki.Manager
 }
 type Server struct {
 	cfg           Config
@@ -62,6 +66,7 @@ type Server struct {
 	oidcMgr       *auth.OIDCManager
 	oidcKey       string
 	idp           *auth.IdentityProvider
+	pki           *pki.Manager
 	builtinMu     sync.Mutex
 	builtinFlows  map[string]builtinFlow
 	mfaMu         sync.Mutex
@@ -94,11 +99,27 @@ func New(cfg Config, deps Deps) (*Server, error) {
 		webSessions = auth.NewSessionStoreWithStore(deps.Store, 12*time.Hour)
 		idp = auth.NewIdentityProviderWithStore(signingKey, deps.Store)
 	}
+	pkiMgr := deps.PKI
+	if pkiMgr == nil && strings.TrimSpace(cfg.StateDir) != "" {
+		var err error
+		pkiMgr, err = pki.NewManager(cfg.StateDir)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if pkiMgr != nil {
+		if err := pkiMgr.Ensure(); err != nil {
+			return nil, err
+		}
+	}
 	s := &Server{
 		cfg: cfg, deps: deps, mux: http.NewServeMux(), webSessions: webSessions,
-		idp: idp, builtinFlows: map[string]builtinFlow{}, mfaFlows: map[string]mfaFlow{}, loginAttempts: map[string]loginAttempt{}, portalCSP: buildPortalCSP(),
+		idp: idp, pki: pkiMgr, builtinFlows: map[string]builtinFlow{}, mfaFlows: map[string]mfaFlow{}, loginAttempts: map[string]loginAttempt{}, portalCSP: buildPortalCSP(),
 	}
 	s.routes()
+	if err := s.SyncManagedIdentityCertificates(context.Background()); err != nil {
+		return nil, err
+	}
 	return s, nil
 }
 func (s *Server) Handler() http.Handler { return s.security(s.mux) }
@@ -155,10 +176,18 @@ func (s *Server) principal(r *http.Request) (auth.Principal, bool) {
 }
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(strings.ToLower(r.Header.Get("Authorization")), "bearer ") && s.deps.Auth != nil {
-			if p, err := s.deps.Auth.Authenticate(r.Context(), r); err == nil {
-				next(w, r.WithContext(context.WithValue(r.Context(), principalKey, p)))
-				return
+		if strings.HasPrefix(strings.ToLower(r.Header.Get("Authorization")), "bearer ") {
+			if s.deps.Auth != nil {
+				if p, err := s.deps.Auth.Authenticate(r.Context(), r); err == nil {
+					next(w, r.WithContext(context.WithValue(r.Context(), principalKey, p)))
+					return
+				}
+			}
+			if raw := auth.BearerToken(r); raw != "" {
+				if p, ok := s.principalFromMSIToken(r.Context(), raw); ok {
+					next(w, r.WithContext(context.WithValue(r.Context(), principalKey, p)))
+					return
+				}
 			}
 		}
 		if cookie, err := r.Cookie("minicloud_session"); err == nil {
@@ -186,7 +215,9 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 func (s *Server) allowed(p auth.Principal, action rbac.Action, scope rbac.Scope) bool {
-	if p.ClientID != "" && !auth.ScopeAllowsAction(p.Scopes, string(action)) {
+	// App-only managed-identity tokens authorize through RBAC assignments and
+	// not through delegated OAuth scopes.
+	if p.ClientID != "" && p.Kind != "managed_identity" && !auth.ScopeAllowsAction(p.Scopes, string(action)) {
 		return false
 	}
 	ctx := context.Background()
@@ -381,7 +412,6 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/backups", s.auth(s.handleResourceBackupsList))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/backups/{backupUid}", s.auth(s.handleResourceBackupGet))
 	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/backups/{backupUid}", s.auth(s.handleResourceBackupDelete))
-	s.mux.HandleFunc("POST /api/v1/identity/token", s.handleManagedIdentityToken)
 	s.mux.HandleFunc("GET /api/v1/notify/{uid}/messages", s.auth(s.handleNotifyMessagesList))
 	s.mux.HandleFunc("POST /api/v1/notify/{uid}/messages", s.auth(s.handleNotifyMessagePublish))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/resources", s.auth(s.handleResourceList))

@@ -7,11 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/pki"
 	"github.com/philipota/minicloud/internal/resources"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/secrets"
@@ -30,6 +33,7 @@ type simpleProvider struct {
 	rt             cloudruntime.Runtime
 	sec            *secrets.Service
 	st             *store.Store
+	stateDir       string
 	typ            catalog.ResourceType
 	image          string
 	command        []string
@@ -300,6 +304,14 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 	if portSpec.Name == "" {
 		portSpec.Name = "service"
 	}
+	if p.stateDir != "" && p.typ.Kind == "postgresql" {
+		tlsMounts, tlsArgs, err := postgresProviderTLS(p.stateDir, r.UID)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		files = append(files, tlsMounts...)
+		args = append(args, tlsArgs...)
+	}
 	spec := cloudruntime.ServiceSpec{ResourceUID: r.UID, Name: r.Name, Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files, Ports: []cloudruntime.Port{portSpec}, Volumes: []cloudruntime.Volume{p.volume}, CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB}
 	obs, err := p.rt.Ensure(ctx, spec)
 	if err != nil {
@@ -418,4 +430,58 @@ func (p *simpleProvider) Observe(ctx context.Context, r domain.Resource) (domain
 		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningFailed, Health: "Degraded"}, nil
 	}
 	return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, ObservedGeneration: r.Generation, Health: "Healthy"}, nil
+}
+
+func postgresProviderTLS(stateDir, resourceUID string) ([]cloudruntime.FileMount, []string, error) {
+	m, err := pki.NewManager(stateDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := m.Ensure(); err != nil {
+		return nil, nil, err
+	}
+	req := pki.CertificateRequest{
+		CommonName:  "localhost",
+		DNSNames:    []string{"localhost"},
+		IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
+		ServerAuth:  true,
+	}
+	leafName := "pg-resource-" + resourceUID
+	issued, _, files, err := m.EnsureLeaf(leafName, req, time.Time{})
+	if err != nil {
+		return nil, nil, err
+	}
+	chain := issued.ChainPEM
+	if len(chain) == 0 {
+		if raw, rerr := os.ReadFile(files.ChainPath); rerr == nil {
+			chain = raw
+		}
+	}
+	fullChain := issued.FullChainPEM
+	if len(fullChain) == 0 {
+		fullChain = append(append([]byte{}, issued.CertificatePEM...), chain...)
+	}
+	caRaw, err := m.TrustBundlePEM()
+	if err != nil {
+		return nil, nil, err
+	}
+	hba := "# MiniCloud PostgreSQL: TLS-only TCP connections.\n" +
+		"local all all trust\n" +
+		"hostssl all all 127.0.0.1/32 scram-sha-256\n" +
+		"hostssl all all ::1/128 scram-sha-256\n" +
+		"hostnossl all all all reject\n"
+	mounts := []cloudruntime.FileMount{
+		{Path: "/etc/minicloud/pg/server.crt", Content: string(fullChain), Mode: 0o644},
+		{Path: "/etc/minicloud/pg/server.key", Content: string(issued.PrivateKeyPEM), Mode: 0o600, Secret: true},
+		{Path: "/etc/minicloud/pg/ca.crt", Content: string(caRaw), Mode: 0o644},
+		{Path: "/etc/minicloud/pg/pg_hba.conf", Content: hba, Mode: 0o644},
+	}
+	args := []string{
+		"-c", "ssl=on",
+		"-c", "ssl_cert_file=/etc/minicloud/pg/server.crt",
+		"-c", "ssl_key_file=/etc/minicloud/pg/server.key",
+		"-c", "ssl_ca_file=/etc/minicloud/pg/ca.crt",
+		"-c", "hba_file=/etc/minicloud/pg/pg_hba.conf",
+	}
+	return mounts, args, nil
 }
