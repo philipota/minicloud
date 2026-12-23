@@ -30,7 +30,7 @@ var (
 	_ VaultBackend       = (*keyVaultProvider)(nil)
 	_ DNSBackend         = (*dnsZoneProvider)(nil)
 	_ NotifyBackend      = (*notifyProvider)(nil)
-	_ SQLBackend         = (*simpleProvider)(nil)
+	_ SQLBackend         = (*sqlProvider)(nil)
 	_ ObjectStoreBackend = (*simpleProvider)(nil)
 	_ BrokerBackend      = (*simpleProvider)(nil)
 	_ DriveBackend       = (*simpleProvider)(nil)

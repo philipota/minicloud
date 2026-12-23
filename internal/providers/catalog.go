@@ -63,7 +63,7 @@ func userSpecProp() map[string]any {
 		"items": map[string]any{
 			"type": "object", "additionalProperties": false,
 			"properties": map[string]any{
-				"name":           map[string]any{"type": "string"},
+				"name":           map[string]any{"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,62}$"},
 				"username":       map[string]any{"type": "string"},
 				"databases":      stringArrayProp(),
 				"privileges":     permissionProp(),
@@ -98,7 +98,9 @@ func clientSpecProp() map[string]any {
 }
 
 func namedObjectListProp(itemProps map[string]any) map[string]any {
-	itemProps["name"] = map[string]any{"type": "string"}
+	if _, ok := itemProps["name"]; !ok {
+		itemProps["name"] = map[string]any{"type": "string"}
+	}
 	return map[string]any{
 		"type": "array",
 		"items": map[string]any{
@@ -179,6 +181,7 @@ func serviceSpecSchema(provider, kind string, extra map[string]any) json.RawMess
 		props["oidc"] = oidcSpecProp()
 	case "sql/postgresql", "sql/mysql", "db/postgresql":
 		props["databases"] = namedObjectListProp(map[string]any{
+			"name":      map[string]any{"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,62}$"},
 			"owner":     map[string]any{"type": "string"},
 			"encoding":  map[string]any{"type": "string"},
 			"collation": map[string]any{"type": "string"},
@@ -419,6 +422,9 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		var registered resources.Provider = sp
 		if d.provider == "dev" && d.kind == "git" {
 			registered = &gitProvider{simpleProvider: sp}
+		}
+		if d.provider == "sql" && (d.kind == "postgresql" || d.kind == "mysql") {
+			registered = &sqlProvider{simpleProvider: sp, adminFactory: openSQLAdmin}
 		}
 		res.RegisterProvider(d.provider, d.kind, registered)
 		if d.provider == "messaging" && d.kind == "broker" {
