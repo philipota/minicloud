@@ -248,7 +248,7 @@ func firstNonEmpty(values ...string) string {
 func (m *Manager) runtimeFor(cfg InstallConfig) (cloudruntime.Runtime, error) {
 	return backends.Open(backends.Options{
 		Name: cfg.RuntimeBackend, StateDir: cfg.StateDir, AppUser: cfg.AppUser, AppGroup: cfg.AppGroup,
-		SystemdDir: cfg.SystemdDir, Runner: m.runner(),
+		SystemdDir: cfg.SystemdDir, Runner: m.runner(), InternalDomain: cfg.InternalDomain,
 	})
 }
 

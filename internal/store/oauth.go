@@ -18,7 +18,7 @@ import (
 func oauthClientFromEnt(e *ent.OAuthClient) domain.OAuthClient {
 	return domain.OAuthClient{
 		TenantUID: e.TenantUID, ClientID: e.ClientID, Name: e.Name, Public: e.Public,
-		SecretHash: e.SecretHash, RedirectURIs: e.RedirectUris, Scopes: e.Scopes,
+		SecretHash: e.SecretHash, ClientCertificate: e.ClientCertificate, RedirectURIs: e.RedirectUris, Scopes: e.Scopes,
 		Trusted: e.Trusted, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
 	}
 }
@@ -46,7 +46,7 @@ func (s *Store) EnsurePortalClient(ctx context.Context, tenantUID string) (domai
 	}
 	_, err := s.client.OAuthClient.Create().
 		SetTenantUID(c.TenantUID).SetClientID(c.ClientID).SetName(c.Name).SetPublic(c.Public).
-		SetSecretHash(c.SecretHash).SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).
+		SetSecretHash(c.SecretHash).SetClientCertificate(c.ClientCertificate).SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).
 		SetTrusted(c.Trusted).SetCreatedAt(now).SetUpdatedAt(now).Save(ctx)
 	if entIsConstraint(err) {
 		return s.GetOAuthClient(ctx, tenantUID, "minicloud-portal")
@@ -73,7 +73,7 @@ func (s *Store) EnsureCLIClient(ctx context.Context, tenantUID string) (domain.O
 	}
 	_, err := s.client.OAuthClient.Create().
 		SetTenantUID(c.TenantUID).SetClientID(c.ClientID).SetName(c.Name).SetPublic(c.Public).
-		SetSecretHash(c.SecretHash).SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).
+		SetSecretHash(c.SecretHash).SetClientCertificate(c.ClientCertificate).SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).
 		SetTrusted(c.Trusted).SetCreatedAt(now).SetUpdatedAt(now).Save(ctx)
 	if entIsConstraint(err) {
 		return s.GetOAuthClient(ctx, tenantUID, "minicloud-cli")
@@ -99,7 +99,7 @@ func (s *Store) CreateOAuthClient(ctx context.Context, c domain.OAuthClient) err
 	}
 	_, err := s.client.OAuthClient.Create().
 		SetTenantUID(c.TenantUID).SetClientID(c.ClientID).SetName(c.Name).SetPublic(c.Public).
-		SetSecretHash(c.SecretHash).SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).
+		SetSecretHash(c.SecretHash).SetClientCertificate(c.ClientCertificate).SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).
 		SetTrusted(c.Trusted).SetCreatedAt(c.CreatedAt).SetUpdatedAt(c.UpdatedAt).Save(ctx)
 	return mapConstraint(err)
 }
@@ -179,7 +179,7 @@ func (s *Store) UpdateOAuthClientSecret(ctx context.Context, tenantUID, clientID
 
 func (s *Store) UpdateOAuthClient(ctx context.Context, tenantUID, clientID string, c domain.OAuthClient) error {
 	n, err := s.client.OAuthClient.Update().Where(oauthclient.TenantUIDEQ(tenantUID), oauthclient.ClientIDEQ(clientID)).
-		SetName(c.Name).SetPublic(c.Public).SetSecretHash(c.SecretHash).
+		SetName(c.Name).SetPublic(c.Public).SetSecretHash(c.SecretHash).SetClientCertificate(c.ClientCertificate).
 		SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).SetTrusted(c.Trusted).
 		SetUpdatedAt(nowUTC()).Save(ctx)
 	if err != nil {

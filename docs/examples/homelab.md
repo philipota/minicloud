@@ -236,7 +236,8 @@ de sauvegardes hôte restent conservés par défaut, et
   joignable) ; en homelab fermé, utilisez un certificat statique ou un
   terminateur TLS local.
 - Le runtime `local-systemd-podman` est mono-nœud (pas de multi-réplicas ni de
-  rolling update Kubernetes) ; le backend `k3s` est prévu pour ce cas.
+  rolling update Kubernetes) ; le backend `k3s` implémente les Deployments
+  mono-nœud avec stockage `hostPath`.
 - Le state OpenTofu contient les attributs sensibles (`password`,
   `client_secret`, `entries`, `value` des secrets) : protégez-le
   (`0600` ou backend chiffré) et ne le commitez jamais.

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/caddyserver/certmagic"
+	"github.com/mholt/acmez/v3"
 	"github.com/philipota/minicloud/internal/pki"
 )
 
@@ -70,6 +71,7 @@ type Config struct {
 	PKI               *pki.Manager
 	InternalDomains   []string
 	CertRenewInterval time.Duration
+	DNS01Solver       acmez.Solver
 }
 
 var hostRE = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
@@ -134,6 +136,9 @@ func (s *Server) issueInternalHost(host string, force bool) error {
 			return err
 		}
 		if _, err := m.SaveLeaf(name, issued); err != nil {
+			return err
+		}
+		if err := m.WriteLeafMetadata(name, req); err != nil {
 			return err
 		}
 	}
@@ -423,7 +428,7 @@ func newACMEConfig(ctx context.Context, cfg Config) (*certmagic.Config, *certmag
 	var cm *certmagic.Config
 	cache := certmagic.NewCache(certmagic.CacheOptions{GetConfigForCert: func(certmagic.Certificate) (*certmagic.Config, error) { return cm, nil }})
 	cm = certmagic.New(cache, certmagic.Config{Storage: storage})
-	issuer := certmagic.NewACMEIssuer(cm, certmagic.ACMEIssuer{CA: certmagic.LetsEncryptProductionCA, Email: cfg.ACMEEmail, Agreed: true})
+	issuer := certmagic.NewACMEIssuer(cm, certmagic.ACMEIssuer{CA: certmagic.LetsEncryptProductionCA, Email: cfg.ACMEEmail, Agreed: true, DNS01Solver: cfg.DNS01Solver})
 	cm.Issuers = []certmagic.Issuer{issuer}
 	if len(cfg.ACMEHosts) > 0 {
 		if err := cm.ManageSync(ctx, cfg.ACMEHosts); err != nil {

@@ -38,6 +38,14 @@ func (_c *ManagedIdentityCreate) SetResourceUID(v string) *ManagedIdentityCreate
 	return _c
 }
 
+// SetNillableResourceUID sets the "resource_uid" field if the given value is not nil.
+func (_c *ManagedIdentityCreate) SetNillableResourceUID(v *string) *ManagedIdentityCreate {
+	if v != nil {
+		_c.SetResourceUID(*v)
+	}
+	return _c
+}
+
 // SetClientID sets the "client_id" field.
 func (_c *ManagedIdentityCreate) SetClientID(v string) *ManagedIdentityCreate {
 	_c.mutation.SetClientID(v)
@@ -47,6 +55,34 @@ func (_c *ManagedIdentityCreate) SetClientID(v string) *ManagedIdentityCreate {
 // SetKeyHash sets the "key_hash" field.
 func (_c *ManagedIdentityCreate) SetKeyHash(v string) *ManagedIdentityCreate {
 	_c.mutation.SetKeyHash(v)
+	return _c
+}
+
+// SetIdentityType sets the "identity_type" field.
+func (_c *ManagedIdentityCreate) SetIdentityType(v string) *ManagedIdentityCreate {
+	_c.mutation.SetIdentityType(v)
+	return _c
+}
+
+// SetNillableIdentityType sets the "identity_type" field if the given value is not nil.
+func (_c *ManagedIdentityCreate) SetNillableIdentityType(v *string) *ManagedIdentityCreate {
+	if v != nil {
+		_c.SetIdentityType(*v)
+	}
+	return _c
+}
+
+// SetName sets the "name" field.
+func (_c *ManagedIdentityCreate) SetName(v string) *ManagedIdentityCreate {
+	_c.mutation.SetName(v)
+	return _c
+}
+
+// SetNillableName sets the "name" field if the given value is not nil.
+func (_c *ManagedIdentityCreate) SetNillableName(v *string) *ManagedIdentityCreate {
+	if v != nil {
+		_c.SetName(*v)
+	}
 	return _c
 }
 
@@ -63,6 +99,7 @@ func (_c *ManagedIdentityCreate) Mutation() *ManagedIdentityMutation {
 
 // Save creates the ManagedIdentity in the database.
 func (_c *ManagedIdentityCreate) Save(ctx context.Context) (*ManagedIdentity, error) {
+	_c.defaults()
 	return withHooks(ctx, _c.sqlSave, _c.mutation, _c.hooks)
 }
 
@@ -85,6 +122,22 @@ func (_c *ManagedIdentityCreate) Exec(ctx context.Context) error {
 func (_c *ManagedIdentityCreate) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
 		panic(err)
+	}
+}
+
+// defaults sets the default values of the builder before save.
+func (_c *ManagedIdentityCreate) defaults() {
+	if _, ok := _c.mutation.ResourceUID(); !ok {
+		v := managedidentity.DefaultResourceUID
+		_c.mutation.SetResourceUID(v)
+	}
+	if _, ok := _c.mutation.IdentityType(); !ok {
+		v := managedidentity.DefaultIdentityType
+		_c.mutation.SetIdentityType(v)
+	}
+	if _, ok := _c.mutation.Name(); !ok {
+		v := managedidentity.DefaultName
+		_c.mutation.SetName(v)
 	}
 }
 
@@ -124,6 +177,17 @@ func (_c *ManagedIdentityCreate) check() error {
 	}
 	if _, ok := _c.mutation.KeyHash(); !ok {
 		return &ValidationError{Name: "key_hash", err: errors.New(`ent: missing required field "ManagedIdentity.key_hash"`)}
+	}
+	if _, ok := _c.mutation.IdentityType(); !ok {
+		return &ValidationError{Name: "identity_type", err: errors.New(`ent: missing required field "ManagedIdentity.identity_type"`)}
+	}
+	if _, ok := _c.mutation.Name(); !ok {
+		return &ValidationError{Name: "name", err: errors.New(`ent: missing required field "ManagedIdentity.name"`)}
+	}
+	if v, ok := _c.mutation.Name(); ok {
+		if err := managedidentity.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "ManagedIdentity.name": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "ManagedIdentity.created_at"`)}
@@ -174,6 +238,14 @@ func (_c *ManagedIdentityCreate) createSpec() (*ManagedIdentity, *sqlgraph.Creat
 		_spec.SetField(managedidentity.FieldKeyHash, field.TypeString, value)
 		_node.KeyHash = value
 	}
+	if value, ok := _c.mutation.IdentityType(); ok {
+		_spec.SetField(managedidentity.FieldIdentityType, field.TypeString, value)
+		_node.IdentityType = value
+	}
+	if value, ok := _c.mutation.Name(); ok {
+		_spec.SetField(managedidentity.FieldName, field.TypeString, value)
+		_node.Name = value
+	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(managedidentity.FieldCreatedAt, field.TypeTime, value)
 		_node.CreatedAt = value
@@ -199,6 +271,7 @@ func (_c *ManagedIdentityCreateBulk) Save(ctx context.Context) ([]*ManagedIdenti
 	for i := range _c.builders {
 		func(i int, root context.Context) {
 			builder := _c.builders[i]
+			builder.defaults()
 			var mut Mutator = MutateFunc(func(ctx context.Context, m Mutation) (Value, error) {
 				mutation, ok := m.(*ManagedIdentityMutation)
 				if !ok {

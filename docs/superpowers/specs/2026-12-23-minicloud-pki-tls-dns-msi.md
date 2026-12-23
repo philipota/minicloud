@@ -115,37 +115,61 @@ liste sans ambiguïté les écarts restants par rapport à la cible « mini Azur
   `authorization_code`/PKCE et client credentials sont couverts par les tests
   serveur ; aucun test avec un binaire MSAL réel n'est exécuté dans la CI.
 
-## 5. Écarts et limites restants (explicites)
+## 5. Compléments livrés et limites résiduelles
 
-1. **ACME DNS-01 OVH / certificats wildcard publics non implémentés** :
-   Let's Encrypt reste en HTTP-01/TLS-ALPN-01. Le client API OVH existe pour le
-   DDNS (A/AAAA), pas encore comme solveur DNS-01 certmagic.
-2. **TLS des charges privées arbitraires** : l'ingress émet et renouvelle les
-   certificats internes pour les routes internes qu'il sert, mais les
-   conteneurs applicatifs génériques exposent encore leur port loopback en
-   HTTP ; il n'y a pas encore de sidecar terminateur TLS automatique par pod
-   pour imposer HTTPS à tout endpoint privé. PostgreSQL (control plane managé et
-   ressource `sql/postgresql`) est en TLS ; les autres moteurs (MySQL, S3,
-   messaging, Git, Drive, etc.) n'ont pas encore leur profil TLS interne.
-3. **Renouvellement des certificats de charges hors ingress** : les feuilles
-   d'identité managée et d'ingress sont renouvelées et rechargées
-   automatiquement ; les certificats des conteneurs PostgreSQL/SQL et des
-   autres services ne sont réconciliés qu'au prochain `Ensure`/apply, sans
-   timer de renouvellement ni reload applicatif générique.
-4. **Managed Identity** : identités **system-assigned** uniquement (pas
-   d'identités user-assigned ni de credentials fédérés) ; pas de mise en cache
-   d'assertion/JTI anti-replay global (TLS + courte durée + liaison empreinte) ;
-   le sidecar utilise l'image de la charge avec le binaire agent monté (les
-   images sans glibc nécessitent le binaire statique `minicloud-msi-agent` de
-   la release).
-5. **MSAL** : autorité au format `/identity/<tenant>/v1` uniquement (pas
-   d'alias `/v2.0`), pas d'authentification par certificat pour les
-   applications OIDC ordinaires (seules les identités managées utilisent
-   l'assertion certificat), pas de test d'intégration avec les SDK MSAL réels.
-6. **DDNS** : le résolveur d'IP publique dépend d'URLs HTTP(S) externes
-   configurées (aucune URL par défaut n'est appelée sans configuration) ; OVH
-   est le seul fournisseur DDNS/API implémenté.
-7. **Runtime** : backend `k3s`/Kubernetes non implémenté ; les pods sont des
-   pods Podman locaux mono-nœud. `tofu` n'étant pas installé dans
-   l'environnement de développement, la validation HCL utilise les tests Go et
-   la CI.
+Les limites initialement listées ont été corrigées :
+
+- **ACME DNS-01 OVH / wildcard public** : `OVHAPI` gère les enregistrements TXT
+  (`PresentDNS01`/`CleanUpDNS01`), `ingress.DNS01Solver` implémente
+  `acmez.Solver` + attente de propagation, et certmagic l'utilise dès que les
+  credentials/zone OVH API sont configurés (`ovhApi*`).
+- **TLS des workloads privés** : chaque pod non-natif reçoit un second sidecar
+  `minicloud-<uid>-tls` qui possède les ports publiés, termine TLS avec une
+  feuille de la CA interne (rechargée par handshake lors d'une rotation) et
+  relaie en clair uniquement sur la boucle locale du pod vers le conteneur
+  applicatif. Les moteurs natifs PostgreSQL/MySQL sont configurés avec TLS
+  (`ssl=on`/`--require-secure-transport=ON`), les clients d'administration Go
+  (PG, MySQL, Forgejo HTTP, MinIO S3, sondes Container App) vérifient la CA
+  interne.
+- **Renouvellement générique** : chaque feuille nommée stocke `meta.json` ;
+  `pki.RenewDueLeaves` renouvelle automatiquement les feuilles échues ou dans
+  la fenêtre ; les sidecars TLS/MSI relisent les fichiers à chaque requête et
+  l'ingress recharge ses certificats. La boucle de maintenance de `cloudd`
+  exécute rotation CA + renouvellement des feuilles.
+- **Managed Identity façon Azure complète** : identités **user-assigned**
+  (`/api/v1/tenants/{tenant}/userAssignedIdentities`), rattachement de
+  plusieurs identités à une ressource (`PUT .../identity` avec
+  `userAssignedIdentities`), bundle sidecar multi-identités avec sélection
+  `client_id`/`object_id`/`msi_res_id`, et **federated identity credentials**
+  (`/userAssignedIdentities/{ref}/federatedIdentityCredentials`) permettant
+  l'échange d'un jeton OIDC externe (issuer/subject/audiences) contre un jeton
+  plateforme via `client_credentials` + `client_assertion`.
+- **MSAL / OIDC** : alias d'autorité `/identity/{tenant}/v2.0` en plus de
+  `/v1`, authentification `private_key_jwt` des applications confidentielles
+  par certificat client (ES256/RS256/PS256/EdDSA), cache anti-rejeu des `jti`
+  d'assertions. Les flux OAuth2/OIDC sont testés avec des assertions de
+  certificat et un fournisseur OIDC fédéré local.
+- **Runtime k3s** : backend `k3s` implémenté (`kubectl apply` d'un Deployment
+  + Secret avec pods applicatif + sidecars MSI/TLS, volumes hostPath, Exec via
+  `kubectl exec`), sélectionnable par `--runtime-backend k3s`.
+- **DDNS** : OVH DynHost et API OVH opérationnels ; les URLs de résolution
+  d'IP publique doivent être configurées explicitement (aucun appel externe
+  par défaut, par choix de confidentialité).
+- **Provider OpenTofu** : `minicloud_user_assigned_identity`,
+  `minicloud_federated_identity_credential`, rattachement
+  `user_assigned_identities` sur `minicloud_resource_identity`, et
+  `client_certificate` sur `minicloud_application`.
+
+Limites environnementales restantes (hors code) :
+
+- `tofu` n'est pas installé dans l'environnement de développement ; la CI Go
+  valide les schémas/provider et l'exemple HCL est couvert par les tests
+  statiques.
+- Les binaires des bibliothèques MSAL Microsoft ne sont pas embarqués dans le
+  dépôt ; la compatibilité est vérifiée au niveau protocole OAuth2/OIDC
+  (découverte, JWKS, PKCE, private_key_jwt, v2.0).
+- Le backend k3s cible un cluster mono-nœud avec stockage `hostPath` ; il ne
+  fournit pas de stockage partagé multi-nœuds.
+- Les certificats natifs PostgreSQL/MySQL renouvelés sur disque nécessitent le
+  reload/reconcile du moteur (le sidecar TLS générique, lui, recharge sans
+  redémarrage).

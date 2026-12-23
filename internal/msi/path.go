@@ -43,10 +43,17 @@ var uidRE = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 // LeafName maps a resource UID to its PKI leaf directory name.
 func LeafName(resourceUID string) string { return "msi-" + resourceUID }
 
-// CertDir returns the host PKI leaf directory mounted read-only into the MSI
-// sidecar. The directory exists before identity activation so pod setup is
-// stable; the sidecar returns errors until the control plane writes the
-// certificate.
+// IdentityLeafName maps a managed identity to its PKI leaf name.
+func IdentityLeafName(identityType, resourceUID, principalUID string) string {
+	if identityType == "UserAssigned" {
+		return "msi-uai-" + principalUID
+	}
+	return LeafName(resourceUID)
+}
+
+// CertDir returns the host sidecar bundle directory mounted read-only into the
+// MSI sidecar. It contains the config and the certificates of the identities
+// attached to the resource; the application container never mounts it.
 func CertDir(stateDir, resourceUID string) (string, error) {
 	if strings.TrimSpace(stateDir) == "" {
 		return "", errors.New("state_dir requis pour l'attestation d'identité managée")
@@ -54,7 +61,7 @@ func CertDir(stateDir, resourceUID string) (string, error) {
 	if !uidRE.MatchString(resourceUID) {
 		return "", errors.New("resource uid invalide pour l'attestation d'identité")
 	}
-	return filepath.Join(stateDir, "pki", "leaves", LeafName(resourceUID)), nil
+	return filepath.Join(stateDir, "msi", resourceUID), nil
 }
 
 // EnsureCertDir creates the per-resource certificate directory with 0700

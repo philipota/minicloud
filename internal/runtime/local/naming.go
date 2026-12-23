@@ -35,6 +35,7 @@ type plannedSecret struct {
 
 func containerName(uid string) string   { return "minicloud-" + uid }
 func sidecarName(uid string) string     { return "minicloud-" + uid + "-msi" }
+func tlsSidecarName(uid string) string  { return "minicloud-" + uid + "-tls" }
 func podName(uid string) string         { return "minicloud-" + uid + "-pod" }
 func unitServiceName(uid string) string { return "minicloud-" + uid + ".service" }
 

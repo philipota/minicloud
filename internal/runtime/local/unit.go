@@ -8,27 +8,33 @@ import (
 
 	msipkg "github.com/philipota/minicloud/internal/msi"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
+	"github.com/philipota/minicloud/internal/tlssidecar"
 )
 
 type unitConfig struct {
-	PodmanBin   string
-	Spec        cloudruntime.ServiceSpec
-	Rootless    bool
-	SELinux     bool
-	UID         int
-	GID         int
-	OwnerUID    int
-	OwnerGID    int
-	HostPorts   map[string]int
-	EnvFile     string
-	FilesDir    string
-	DataDir     string
-	MSIDir      string
-	MSIBinary   string
-	TrustBundle string
-	PodName     string
-	SidecarName string
-	Secrets     []plannedSecret
+	PodmanBin     string
+	Spec          cloudruntime.ServiceSpec
+	Rootless      bool
+	SELinux       bool
+	UID           int
+	GID           int
+	OwnerUID      int
+	OwnerGID      int
+	HostPorts     map[string]int
+	EnvFile       string
+	FilesDir      string
+	DataDir       string
+	MSIDir        string
+	MSIBinary     string
+	TrustBundle   string
+	PodName       string
+	SidecarName   string
+	TLSEnabled    bool
+	TLSConfigPath string
+	TLSCertDir    string
+	TLSBinary     string
+	TLSName       string
+	Secrets       []plannedSecret
 }
 
 func systemdArg(value string) (string, error) {
@@ -132,7 +138,7 @@ func renderUnit(cfg unitConfig) (string, error) {
 	if cfg.Spec.HostNetwork {
 		podArgs = append(podArgs, "--network", "host")
 	} else {
-		for _, p := range cfg.Spec.Ports {
+		for i, p := range cfg.Spec.Ports {
 			hostPort := cfg.HostPorts[p.Name]
 			if hostPort <= 0 {
 				return "", fmt.Errorf("port hôte manquant pour %q", p.Name)
@@ -141,7 +147,63 @@ func renderUnit(cfg unitConfig) (string, error) {
 			if proto == "" {
 				proto = "tcp"
 			}
-			podArgs = append(podArgs, "--publish", fmt.Sprintf("127.0.0.1:%d:%d/%s", hostPort, p.ContainerPort, proto))
+			targetPort := p.ContainerPort
+			if cfg.TLSEnabled {
+				targetPort = tlssidecar.DefaultFirstPort + i
+			}
+			podArgs = append(podArgs, "--publish", fmt.Sprintf("127.0.0.1:%d:%d/%s", hostPort, targetPort, proto))
+		}
+	}
+
+	sidecarUID, sidecarGID := cfg.OwnerUID, cfg.OwnerGID
+	if sidecarUID == 0 && sidecarGID == 0 {
+		sidecarUID, sidecarGID = cfg.UID, cfg.GID
+	}
+
+	// Optional TLS terminator sidecar: it owns the published ports and the
+	// internal CA leaf, forwards plaintext only over the pod loopback to the
+	// application container, and reloads rotated certificates per handshake.
+	var tlsQuoted []string
+	if cfg.TLSEnabled {
+		tlsBinary := strings.TrimSpace(cfg.TLSBinary)
+		if tlsBinary == "" {
+			tlsBinary = tlssidecar.BinaryPath
+		}
+		if err := validateAbsolutePath("binaire sidecar TLS", tlsBinary); err != nil {
+			return "", err
+		}
+		tlsName := cfg.TLSName
+		if tlsName == "" {
+			tlsName = tlsSidecarName(cfg.Spec.ResourceUID)
+		}
+		if err := validateAbsolutePath("config sidecar TLS", cfg.TLSConfigPath); err != nil {
+			return "", err
+		}
+		if err := validateAbsolutePath("certificats sidecar TLS", cfg.TLSCertDir); err != nil {
+			return "", err
+		}
+		opt := "ro"
+		if cfg.SELinux {
+			opt = "ro,Z"
+		}
+		tlsArgs := []string{
+			"run", "-d", "--pod", pod, "--name", tlsName,
+			"--label", "minicloud.resource=" + cfg.Spec.ResourceUID,
+			"--label", "minicloud.role=tls-sidecar",
+			"--pull=missing", "--restart=always", "--cap-drop=ALL",
+			"--user", fmt.Sprintf("%d:%d", sidecarUID, sidecarGID),
+			"--memory", "64m", "--cpus", "0.050",
+			"--env", "TLS_PROXY_CONFIG=/run/minicloud/tls/config.json",
+			"--volume", tlsBinary + ":" + tlssidecar.BinaryPath + ":ro",
+			"--volume", cfg.TLSConfigPath + ":/run/minicloud/tls/config.json:ro",
+			"--volume", cfg.TLSCertDir + ":/run/minicloud/tls/certs:" + opt,
+			"--entrypoint", tlssidecar.BinaryPath,
+			cfg.Spec.Image, "tls-proxy",
+		}
+		var qerr error
+		tlsQuoted, qerr = quoteArgs(tlsArgs)
+		if qerr != nil {
+			return "", qerr
 		}
 	}
 
@@ -151,10 +213,6 @@ func renderUnit(cfg unitConfig) (string, error) {
 	sidecarOpt := "ro"
 	if cfg.SELinux {
 		sidecarOpt += ",Z"
-	}
-	sidecarUID, sidecarGID := cfg.OwnerUID, cfg.OwnerGID
-	if sidecarUID == 0 && sidecarGID == 0 {
-		sidecarUID, sidecarGID = cfg.UID, cfg.GID
 	}
 	sidecarArgs := []string{
 		"run", "-d", "--pod", pod, "--name", sidecar,
@@ -259,6 +317,10 @@ func renderUnit(cfg unitConfig) (string, error) {
 	if cfg.Rootless {
 		installTarget = "default.target"
 	}
+	tlsExec := ""
+	if len(tlsQuoted) > 0 {
+		tlsExec = fmt.Sprintf("ExecStartPre=%s %s\n", bin, strings.Join(tlsQuoted, " "))
+	}
 	unit := fmt.Sprintf(`[Unit]
 Description=MiniCloud pod %s (%s)
 After=network-online.target
@@ -267,7 +329,7 @@ Wants=network-online.target
 [Service]
 Type=forking
 ExecStartPre=%s %s
-ExecStartPre=%s %s
+%sExecStartPre=%s %s
 ExecStart=%s %s
 ExecStop=-%s pod stop --time 10 %s
 ExecStopPost=-%s pod rm -f %s
@@ -278,6 +340,6 @@ TimeoutStopSec=30
 
 [Install]
 WantedBy=%s
-`, sanitizeDescription(cfg.Spec.Name), cfg.Spec.ResourceUID, bin, strings.Join(podQuoted, " "), bin, strings.Join(sidecarQuoted, " "), bin, strings.Join(quoted, " "), bin, pod, bin, pod, installTarget)
+`, sanitizeDescription(cfg.Spec.Name), cfg.Spec.ResourceUID, bin, strings.Join(podQuoted, " "), tlsExec, bin, strings.Join(sidecarQuoted, " "), bin, strings.Join(quoted, " "), bin, pod, bin, pod, installTarget)
 	return unit, nil
 }

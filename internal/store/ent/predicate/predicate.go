@@ -21,6 +21,9 @@ type ControlKey func(*sql.Selector)
 // DirectoryBlock is the predicate function for directoryblock builders.
 type DirectoryBlock func(*sql.Selector)
 
+// FederatedIdentityCredential is the predicate function for federatedidentitycredential builders.
+type FederatedIdentityCredential func(*sql.Selector)
+
 // GroupMember is the predicate function for groupmember builders.
 type GroupMember func(*sql.Selector)
 
@@ -71,6 +74,9 @@ type ResourceBackup func(*sql.Selector)
 
 // ResourceGroup is the predicate function for resourcegroup builders.
 type ResourceGroup func(*sql.Selector)
+
+// ResourceIdentityAssignment is the predicate function for resourceidentityassignment builders.
+type ResourceIdentityAssignment func(*sql.Selector)
 
 // ResourceLock is the predicate function for resourcelock builders.
 type ResourceLock func(*sql.Selector)

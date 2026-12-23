@@ -18,6 +18,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/clocktick"
 	"github.com/philipota/minicloud/internal/store/ent/controlkey"
 	"github.com/philipota/minicloud/internal/store/ent/directoryblock"
+	"github.com/philipota/minicloud/internal/store/ent/federatedidentitycredential"
 	"github.com/philipota/minicloud/internal/store/ent/groupmember"
 	"github.com/philipota/minicloud/internal/store/ent/leaderlease"
 	"github.com/philipota/minicloud/internal/store/ent/managedidentity"
@@ -36,6 +37,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/resource"
 	"github.com/philipota/minicloud/internal/store/ent/resourcebackup"
 	"github.com/philipota/minicloud/internal/store/ent/resourcegroup"
+	"github.com/philipota/minicloud/internal/store/ent/resourceidentityassignment"
 	"github.com/philipota/minicloud/internal/store/ent/resourcelock"
 	"github.com/philipota/minicloud/internal/store/ent/roleassignment"
 	"github.com/philipota/minicloud/internal/store/ent/roledefinition"
@@ -61,42 +63,44 @@ const (
 	OpUpdateOne = ent.OpUpdateOne
 
 	// Node types.
-	TypeAuditEvent           = "AuditEvent"
-	TypeAuthFlow             = "AuthFlow"
-	TypeClockTick            = "ClockTick"
-	TypeControlKey           = "ControlKey"
-	TypeDirectoryBlock       = "DirectoryBlock"
-	TypeGroupMember          = "GroupMember"
-	TypeLeaderLease          = "LeaderLease"
-	TypeManagedIdentity      = "ManagedIdentity"
-	TypeOAuthAppRole         = "OAuthAppRole"
-	TypeOAuthAppRoleMapping  = "OAuthAppRoleMapping"
-	TypeOAuthClient          = "OAuthClient"
-	TypeOAuthConsent         = "OAuthConsent"
-	TypeOAuthRefreshToken    = "OAuthRefreshToken"
-	TypeOperation            = "Operation"
-	TypeOperationIdempotency = "OperationIdempotency"
-	TypePrincipal            = "Principal"
-	TypePrincipalMFA         = "PrincipalMFA"
-	TypeProject              = "Project"
-	TypeRateLimitBucket      = "RateLimitBucket"
-	TypeResource             = "Resource"
-	TypeResourceBackup       = "ResourceBackup"
-	TypeResourceGroup        = "ResourceGroup"
-	TypeResourceLock         = "ResourceLock"
-	TypeRoleAssignment       = "RoleAssignment"
-	TypeRoleDefinition       = "RoleDefinition"
-	TypeSecret               = "Secret"
-	TypeSetting              = "Setting"
-	TypeSetupToken           = "SetupToken"
-	TypeSubscription         = "Subscription"
-	TypeTenant               = "Tenant"
-	TypeToken                = "Token"
-	TypeTransitKey           = "TransitKey"
-	TypeTransitKeyVersion    = "TransitKeyVersion"
-	TypeVaultSet             = "VaultSet"
-	TypeVaultSetVersion      = "VaultSetVersion"
-	TypeWebSession           = "WebSession"
+	TypeAuditEvent                  = "AuditEvent"
+	TypeAuthFlow                    = "AuthFlow"
+	TypeClockTick                   = "ClockTick"
+	TypeControlKey                  = "ControlKey"
+	TypeDirectoryBlock              = "DirectoryBlock"
+	TypeFederatedIdentityCredential = "FederatedIdentityCredential"
+	TypeGroupMember                 = "GroupMember"
+	TypeLeaderLease                 = "LeaderLease"
+	TypeManagedIdentity             = "ManagedIdentity"
+	TypeOAuthAppRole                = "OAuthAppRole"
+	TypeOAuthAppRoleMapping         = "OAuthAppRoleMapping"
+	TypeOAuthClient                 = "OAuthClient"
+	TypeOAuthConsent                = "OAuthConsent"
+	TypeOAuthRefreshToken           = "OAuthRefreshToken"
+	TypeOperation                   = "Operation"
+	TypeOperationIdempotency        = "OperationIdempotency"
+	TypePrincipal                   = "Principal"
+	TypePrincipalMFA                = "PrincipalMFA"
+	TypeProject                     = "Project"
+	TypeRateLimitBucket             = "RateLimitBucket"
+	TypeResource                    = "Resource"
+	TypeResourceBackup              = "ResourceBackup"
+	TypeResourceGroup               = "ResourceGroup"
+	TypeResourceIdentityAssignment  = "ResourceIdentityAssignment"
+	TypeResourceLock                = "ResourceLock"
+	TypeRoleAssignment              = "RoleAssignment"
+	TypeRoleDefinition              = "RoleDefinition"
+	TypeSecret                      = "Secret"
+	TypeSetting                     = "Setting"
+	TypeSetupToken                  = "SetupToken"
+	TypeSubscription                = "Subscription"
+	TypeTenant                      = "Tenant"
+	TypeToken                       = "Token"
+	TypeTransitKey                  = "TransitKey"
+	TypeTransitKeyVersion           = "TransitKeyVersion"
+	TypeVaultSet                    = "VaultSet"
+	TypeVaultSetVersion             = "VaultSetVersion"
+	TypeWebSession                  = "WebSession"
 )
 
 // AuditEventMutation represents an operation that mutates the AuditEvent nodes in the graph.
@@ -3029,6 +3033,672 @@ func (m *DirectoryBlockMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown DirectoryBlock edge %s", name)
 }
 
+// FederatedIdentityCredentialMutation represents an operation that mutates the FederatedIdentityCredential nodes in the graph.
+type FederatedIdentityCredentialMutation struct {
+	config
+	op                     Op
+	typ                    string
+	id                     *int
+	identity_principal_uid *string
+	tenant_uid             *string
+	name                   *string
+	issuer                 *string
+	subject                *string
+	audiences              *[]string
+	appendaudiences        []string
+	created_at             *time.Time
+	clearedFields          map[string]struct{}
+	done                   bool
+	oldValue               func(context.Context) (*FederatedIdentityCredential, error)
+	predicates             []predicate.FederatedIdentityCredential
+}
+
+var _ ent.Mutation = (*FederatedIdentityCredentialMutation)(nil)
+
+// federatedidentitycredentialOption allows management of the mutation configuration using functional options.
+type federatedidentitycredentialOption func(*FederatedIdentityCredentialMutation)
+
+// newFederatedIdentityCredentialMutation creates new mutation for the FederatedIdentityCredential entity.
+func newFederatedIdentityCredentialMutation(c config, op Op, opts ...federatedidentitycredentialOption) *FederatedIdentityCredentialMutation {
+	m := &FederatedIdentityCredentialMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeFederatedIdentityCredential,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withFederatedIdentityCredentialID sets the ID field of the mutation.
+func withFederatedIdentityCredentialID(id int) federatedidentitycredentialOption {
+	return func(m *FederatedIdentityCredentialMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *FederatedIdentityCredential
+		)
+		m.oldValue = func(ctx context.Context) (*FederatedIdentityCredential, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().FederatedIdentityCredential.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withFederatedIdentityCredential sets the old FederatedIdentityCredential of the mutation.
+func withFederatedIdentityCredential(node *FederatedIdentityCredential) federatedidentitycredentialOption {
+	return func(m *FederatedIdentityCredentialMutation) {
+		m.oldValue = func(context.Context) (*FederatedIdentityCredential, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m FederatedIdentityCredentialMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m FederatedIdentityCredentialMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *FederatedIdentityCredentialMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *FederatedIdentityCredentialMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().FederatedIdentityCredential.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetIdentityPrincipalUID sets the "identity_principal_uid" field.
+func (m *FederatedIdentityCredentialMutation) SetIdentityPrincipalUID(s string) {
+	m.identity_principal_uid = &s
+}
+
+// IdentityPrincipalUID returns the value of the "identity_principal_uid" field in the mutation.
+func (m *FederatedIdentityCredentialMutation) IdentityPrincipalUID() (r string, exists bool) {
+	v := m.identity_principal_uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIdentityPrincipalUID returns the old "identity_principal_uid" field's value of the FederatedIdentityCredential entity.
+// If the FederatedIdentityCredential object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *FederatedIdentityCredentialMutation) OldIdentityPrincipalUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIdentityPrincipalUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIdentityPrincipalUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIdentityPrincipalUID: %w", err)
+	}
+	return oldValue.IdentityPrincipalUID, nil
+}
+
+// ResetIdentityPrincipalUID resets all changes to the "identity_principal_uid" field.
+func (m *FederatedIdentityCredentialMutation) ResetIdentityPrincipalUID() {
+	m.identity_principal_uid = nil
+}
+
+// SetTenantUID sets the "tenant_uid" field.
+func (m *FederatedIdentityCredentialMutation) SetTenantUID(s string) {
+	m.tenant_uid = &s
+}
+
+// TenantUID returns the value of the "tenant_uid" field in the mutation.
+func (m *FederatedIdentityCredentialMutation) TenantUID() (r string, exists bool) {
+	v := m.tenant_uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantUID returns the old "tenant_uid" field's value of the FederatedIdentityCredential entity.
+// If the FederatedIdentityCredential object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *FederatedIdentityCredentialMutation) OldTenantUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantUID: %w", err)
+	}
+	return oldValue.TenantUID, nil
+}
+
+// ResetTenantUID resets all changes to the "tenant_uid" field.
+func (m *FederatedIdentityCredentialMutation) ResetTenantUID() {
+	m.tenant_uid = nil
+}
+
+// SetName sets the "name" field.
+func (m *FederatedIdentityCredentialMutation) SetName(s string) {
+	m.name = &s
+}
+
+// Name returns the value of the "name" field in the mutation.
+func (m *FederatedIdentityCredentialMutation) Name() (r string, exists bool) {
+	v := m.name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldName returns the old "name" field's value of the FederatedIdentityCredential entity.
+// If the FederatedIdentityCredential object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *FederatedIdentityCredentialMutation) OldName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldName: %w", err)
+	}
+	return oldValue.Name, nil
+}
+
+// ResetName resets all changes to the "name" field.
+func (m *FederatedIdentityCredentialMutation) ResetName() {
+	m.name = nil
+}
+
+// SetIssuer sets the "issuer" field.
+func (m *FederatedIdentityCredentialMutation) SetIssuer(s string) {
+	m.issuer = &s
+}
+
+// Issuer returns the value of the "issuer" field in the mutation.
+func (m *FederatedIdentityCredentialMutation) Issuer() (r string, exists bool) {
+	v := m.issuer
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIssuer returns the old "issuer" field's value of the FederatedIdentityCredential entity.
+// If the FederatedIdentityCredential object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *FederatedIdentityCredentialMutation) OldIssuer(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIssuer is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIssuer requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIssuer: %w", err)
+	}
+	return oldValue.Issuer, nil
+}
+
+// ResetIssuer resets all changes to the "issuer" field.
+func (m *FederatedIdentityCredentialMutation) ResetIssuer() {
+	m.issuer = nil
+}
+
+// SetSubject sets the "subject" field.
+func (m *FederatedIdentityCredentialMutation) SetSubject(s string) {
+	m.subject = &s
+}
+
+// Subject returns the value of the "subject" field in the mutation.
+func (m *FederatedIdentityCredentialMutation) Subject() (r string, exists bool) {
+	v := m.subject
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSubject returns the old "subject" field's value of the FederatedIdentityCredential entity.
+// If the FederatedIdentityCredential object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *FederatedIdentityCredentialMutation) OldSubject(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSubject is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSubject requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSubject: %w", err)
+	}
+	return oldValue.Subject, nil
+}
+
+// ResetSubject resets all changes to the "subject" field.
+func (m *FederatedIdentityCredentialMutation) ResetSubject() {
+	m.subject = nil
+}
+
+// SetAudiences sets the "audiences" field.
+func (m *FederatedIdentityCredentialMutation) SetAudiences(s []string) {
+	m.audiences = &s
+	m.appendaudiences = nil
+}
+
+// Audiences returns the value of the "audiences" field in the mutation.
+func (m *FederatedIdentityCredentialMutation) Audiences() (r []string, exists bool) {
+	v := m.audiences
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAudiences returns the old "audiences" field's value of the FederatedIdentityCredential entity.
+// If the FederatedIdentityCredential object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *FederatedIdentityCredentialMutation) OldAudiences(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAudiences is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAudiences requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAudiences: %w", err)
+	}
+	return oldValue.Audiences, nil
+}
+
+// AppendAudiences adds s to the "audiences" field.
+func (m *FederatedIdentityCredentialMutation) AppendAudiences(s []string) {
+	m.appendaudiences = append(m.appendaudiences, s...)
+}
+
+// AppendedAudiences returns the list of values that were appended to the "audiences" field in this mutation.
+func (m *FederatedIdentityCredentialMutation) AppendedAudiences() ([]string, bool) {
+	if len(m.appendaudiences) == 0 {
+		return nil, false
+	}
+	return m.appendaudiences, true
+}
+
+// ResetAudiences resets all changes to the "audiences" field.
+func (m *FederatedIdentityCredentialMutation) ResetAudiences() {
+	m.audiences = nil
+	m.appendaudiences = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *FederatedIdentityCredentialMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *FederatedIdentityCredentialMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the FederatedIdentityCredential entity.
+// If the FederatedIdentityCredential object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *FederatedIdentityCredentialMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *FederatedIdentityCredentialMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// Where appends a list predicates to the FederatedIdentityCredentialMutation builder.
+func (m *FederatedIdentityCredentialMutation) Where(ps ...predicate.FederatedIdentityCredential) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the FederatedIdentityCredentialMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *FederatedIdentityCredentialMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.FederatedIdentityCredential, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *FederatedIdentityCredentialMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *FederatedIdentityCredentialMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (FederatedIdentityCredential).
+func (m *FederatedIdentityCredentialMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *FederatedIdentityCredentialMutation) Fields() []string {
+	fields := make([]string, 0, 7)
+	if m.identity_principal_uid != nil {
+		fields = append(fields, federatedidentitycredential.FieldIdentityPrincipalUID)
+	}
+	if m.tenant_uid != nil {
+		fields = append(fields, federatedidentitycredential.FieldTenantUID)
+	}
+	if m.name != nil {
+		fields = append(fields, federatedidentitycredential.FieldName)
+	}
+	if m.issuer != nil {
+		fields = append(fields, federatedidentitycredential.FieldIssuer)
+	}
+	if m.subject != nil {
+		fields = append(fields, federatedidentitycredential.FieldSubject)
+	}
+	if m.audiences != nil {
+		fields = append(fields, federatedidentitycredential.FieldAudiences)
+	}
+	if m.created_at != nil {
+		fields = append(fields, federatedidentitycredential.FieldCreatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *FederatedIdentityCredentialMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case federatedidentitycredential.FieldIdentityPrincipalUID:
+		return m.IdentityPrincipalUID()
+	case federatedidentitycredential.FieldTenantUID:
+		return m.TenantUID()
+	case federatedidentitycredential.FieldName:
+		return m.Name()
+	case federatedidentitycredential.FieldIssuer:
+		return m.Issuer()
+	case federatedidentitycredential.FieldSubject:
+		return m.Subject()
+	case federatedidentitycredential.FieldAudiences:
+		return m.Audiences()
+	case federatedidentitycredential.FieldCreatedAt:
+		return m.CreatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *FederatedIdentityCredentialMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case federatedidentitycredential.FieldIdentityPrincipalUID:
+		return m.OldIdentityPrincipalUID(ctx)
+	case federatedidentitycredential.FieldTenantUID:
+		return m.OldTenantUID(ctx)
+	case federatedidentitycredential.FieldName:
+		return m.OldName(ctx)
+	case federatedidentitycredential.FieldIssuer:
+		return m.OldIssuer(ctx)
+	case federatedidentitycredential.FieldSubject:
+		return m.OldSubject(ctx)
+	case federatedidentitycredential.FieldAudiences:
+		return m.OldAudiences(ctx)
+	case federatedidentitycredential.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown FederatedIdentityCredential field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *FederatedIdentityCredentialMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case federatedidentitycredential.FieldIdentityPrincipalUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIdentityPrincipalUID(v)
+		return nil
+	case federatedidentitycredential.FieldTenantUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantUID(v)
+		return nil
+	case federatedidentitycredential.FieldName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetName(v)
+		return nil
+	case federatedidentitycredential.FieldIssuer:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIssuer(v)
+		return nil
+	case federatedidentitycredential.FieldSubject:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSubject(v)
+		return nil
+	case federatedidentitycredential.FieldAudiences:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAudiences(v)
+		return nil
+	case federatedidentitycredential.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown FederatedIdentityCredential field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *FederatedIdentityCredentialMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *FederatedIdentityCredentialMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *FederatedIdentityCredentialMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown FederatedIdentityCredential numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *FederatedIdentityCredentialMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *FederatedIdentityCredentialMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *FederatedIdentityCredentialMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown FederatedIdentityCredential nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *FederatedIdentityCredentialMutation) ResetField(name string) error {
+	switch name {
+	case federatedidentitycredential.FieldIdentityPrincipalUID:
+		m.ResetIdentityPrincipalUID()
+		return nil
+	case federatedidentitycredential.FieldTenantUID:
+		m.ResetTenantUID()
+		return nil
+	case federatedidentitycredential.FieldName:
+		m.ResetName()
+		return nil
+	case federatedidentitycredential.FieldIssuer:
+		m.ResetIssuer()
+		return nil
+	case federatedidentitycredential.FieldSubject:
+		m.ResetSubject()
+		return nil
+	case federatedidentitycredential.FieldAudiences:
+		m.ResetAudiences()
+		return nil
+	case federatedidentitycredential.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown FederatedIdentityCredential field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *FederatedIdentityCredentialMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *FederatedIdentityCredentialMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *FederatedIdentityCredentialMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *FederatedIdentityCredentialMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *FederatedIdentityCredentialMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *FederatedIdentityCredentialMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *FederatedIdentityCredentialMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown FederatedIdentityCredential unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *FederatedIdentityCredentialMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown FederatedIdentityCredential edge %s", name)
+}
+
 // GroupMemberMutation represents an operation that mutates the GroupMember nodes in the graph.
 type GroupMemberMutation struct {
 	config
@@ -3962,6 +4632,8 @@ type ManagedIdentityMutation struct {
 	resource_uid  *string
 	client_id     *string
 	key_hash      *string
+	identity_type *string
+	name          *string
 	created_at    *time.Time
 	clearedFields map[string]struct{}
 	done          bool
@@ -4247,6 +4919,78 @@ func (m *ManagedIdentityMutation) ResetKeyHash() {
 	m.key_hash = nil
 }
 
+// SetIdentityType sets the "identity_type" field.
+func (m *ManagedIdentityMutation) SetIdentityType(s string) {
+	m.identity_type = &s
+}
+
+// IdentityType returns the value of the "identity_type" field in the mutation.
+func (m *ManagedIdentityMutation) IdentityType() (r string, exists bool) {
+	v := m.identity_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIdentityType returns the old "identity_type" field's value of the ManagedIdentity entity.
+// If the ManagedIdentity object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ManagedIdentityMutation) OldIdentityType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIdentityType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIdentityType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIdentityType: %w", err)
+	}
+	return oldValue.IdentityType, nil
+}
+
+// ResetIdentityType resets all changes to the "identity_type" field.
+func (m *ManagedIdentityMutation) ResetIdentityType() {
+	m.identity_type = nil
+}
+
+// SetName sets the "name" field.
+func (m *ManagedIdentityMutation) SetName(s string) {
+	m.name = &s
+}
+
+// Name returns the value of the "name" field in the mutation.
+func (m *ManagedIdentityMutation) Name() (r string, exists bool) {
+	v := m.name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldName returns the old "name" field's value of the ManagedIdentity entity.
+// If the ManagedIdentity object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ManagedIdentityMutation) OldName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldName: %w", err)
+	}
+	return oldValue.Name, nil
+}
+
+// ResetName resets all changes to the "name" field.
+func (m *ManagedIdentityMutation) ResetName() {
+	m.name = nil
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (m *ManagedIdentityMutation) SetCreatedAt(t time.Time) {
 	m.created_at = &t
@@ -4317,7 +5061,7 @@ func (m *ManagedIdentityMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ManagedIdentityMutation) Fields() []string {
-	fields := make([]string, 0, 6)
+	fields := make([]string, 0, 8)
 	if m.principal_uid != nil {
 		fields = append(fields, managedidentity.FieldPrincipalUID)
 	}
@@ -4332,6 +5076,12 @@ func (m *ManagedIdentityMutation) Fields() []string {
 	}
 	if m.key_hash != nil {
 		fields = append(fields, managedidentity.FieldKeyHash)
+	}
+	if m.identity_type != nil {
+		fields = append(fields, managedidentity.FieldIdentityType)
+	}
+	if m.name != nil {
+		fields = append(fields, managedidentity.FieldName)
 	}
 	if m.created_at != nil {
 		fields = append(fields, managedidentity.FieldCreatedAt)
@@ -4354,6 +5104,10 @@ func (m *ManagedIdentityMutation) Field(name string) (ent.Value, bool) {
 		return m.ClientID()
 	case managedidentity.FieldKeyHash:
 		return m.KeyHash()
+	case managedidentity.FieldIdentityType:
+		return m.IdentityType()
+	case managedidentity.FieldName:
+		return m.Name()
 	case managedidentity.FieldCreatedAt:
 		return m.CreatedAt()
 	}
@@ -4375,6 +5129,10 @@ func (m *ManagedIdentityMutation) OldField(ctx context.Context, name string) (en
 		return m.OldClientID(ctx)
 	case managedidentity.FieldKeyHash:
 		return m.OldKeyHash(ctx)
+	case managedidentity.FieldIdentityType:
+		return m.OldIdentityType(ctx)
+	case managedidentity.FieldName:
+		return m.OldName(ctx)
 	case managedidentity.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
 	}
@@ -4420,6 +5178,20 @@ func (m *ManagedIdentityMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetKeyHash(v)
+		return nil
+	case managedidentity.FieldIdentityType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIdentityType(v)
+		return nil
+	case managedidentity.FieldName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetName(v)
 		return nil
 	case managedidentity.FieldCreatedAt:
 		v, ok := value.(time.Time)
@@ -4491,6 +5263,12 @@ func (m *ManagedIdentityMutation) ResetField(name string) error {
 		return nil
 	case managedidentity.FieldKeyHash:
 		m.ResetKeyHash()
+		return nil
+	case managedidentity.FieldIdentityType:
+		m.ResetIdentityType()
+		return nil
+	case managedidentity.FieldName:
+		m.ResetName()
 		return nil
 	case managedidentity.FieldCreatedAt:
 		m.ResetCreatedAt()
@@ -5642,6 +6420,7 @@ type OAuthClientMutation struct {
 	name                *string
 	public              *bool
 	secret_hash         *string
+	client_certificate  *string
 	redirect_uris       *[]string
 	appendredirect_uris []string
 	scopes              *[]string
@@ -5933,6 +6712,42 @@ func (m *OAuthClientMutation) ResetSecretHash() {
 	m.secret_hash = nil
 }
 
+// SetClientCertificate sets the "client_certificate" field.
+func (m *OAuthClientMutation) SetClientCertificate(s string) {
+	m.client_certificate = &s
+}
+
+// ClientCertificate returns the value of the "client_certificate" field in the mutation.
+func (m *OAuthClientMutation) ClientCertificate() (r string, exists bool) {
+	v := m.client_certificate
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClientCertificate returns the old "client_certificate" field's value of the OAuthClient entity.
+// If the OAuthClient object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OAuthClientMutation) OldClientCertificate(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClientCertificate is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClientCertificate requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClientCertificate: %w", err)
+	}
+	return oldValue.ClientCertificate, nil
+}
+
+// ResetClientCertificate resets all changes to the "client_certificate" field.
+func (m *OAuthClientMutation) ResetClientCertificate() {
+	m.client_certificate = nil
+}
+
 // SetRedirectUris sets the "redirect_uris" field.
 func (m *OAuthClientMutation) SetRedirectUris(s []string) {
 	m.redirect_uris = &s
@@ -6205,7 +7020,7 @@ func (m *OAuthClientMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *OAuthClientMutation) Fields() []string {
-	fields := make([]string, 0, 10)
+	fields := make([]string, 0, 11)
 	if m.tenant_uid != nil {
 		fields = append(fields, oauthclient.FieldTenantUID)
 	}
@@ -6220,6 +7035,9 @@ func (m *OAuthClientMutation) Fields() []string {
 	}
 	if m.secret_hash != nil {
 		fields = append(fields, oauthclient.FieldSecretHash)
+	}
+	if m.client_certificate != nil {
+		fields = append(fields, oauthclient.FieldClientCertificate)
 	}
 	if m.redirect_uris != nil {
 		fields = append(fields, oauthclient.FieldRedirectUris)
@@ -6254,6 +7072,8 @@ func (m *OAuthClientMutation) Field(name string) (ent.Value, bool) {
 		return m.Public()
 	case oauthclient.FieldSecretHash:
 		return m.SecretHash()
+	case oauthclient.FieldClientCertificate:
+		return m.ClientCertificate()
 	case oauthclient.FieldRedirectUris:
 		return m.RedirectUris()
 	case oauthclient.FieldScopes:
@@ -6283,6 +7103,8 @@ func (m *OAuthClientMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldPublic(ctx)
 	case oauthclient.FieldSecretHash:
 		return m.OldSecretHash(ctx)
+	case oauthclient.FieldClientCertificate:
+		return m.OldClientCertificate(ctx)
 	case oauthclient.FieldRedirectUris:
 		return m.OldRedirectUris(ctx)
 	case oauthclient.FieldScopes:
@@ -6336,6 +7158,13 @@ func (m *OAuthClientMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetSecretHash(v)
+		return nil
+	case oauthclient.FieldClientCertificate:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClientCertificate(v)
 		return nil
 	case oauthclient.FieldRedirectUris:
 		v, ok := value.([]string)
@@ -6450,6 +7279,9 @@ func (m *OAuthClientMutation) ResetField(name string) error {
 		return nil
 	case oauthclient.FieldSecretHash:
 		m.ResetSecretHash()
+		return nil
+	case oauthclient.FieldClientCertificate:
+		m.ResetClientCertificate()
 		return nil
 	case oauthclient.FieldRedirectUris:
 		m.ResetRedirectUris()
@@ -15850,6 +16682,494 @@ func (m *ResourceGroupMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *ResourceGroupMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown ResourceGroup edge %s", name)
+}
+
+// ResourceIdentityAssignmentMutation represents an operation that mutates the ResourceIdentityAssignment nodes in the graph.
+type ResourceIdentityAssignmentMutation struct {
+	config
+	op                     Op
+	typ                    string
+	id                     *int
+	tenant_uid             *string
+	resource_uid           *string
+	identity_principal_uid *string
+	created_at             *time.Time
+	clearedFields          map[string]struct{}
+	done                   bool
+	oldValue               func(context.Context) (*ResourceIdentityAssignment, error)
+	predicates             []predicate.ResourceIdentityAssignment
+}
+
+var _ ent.Mutation = (*ResourceIdentityAssignmentMutation)(nil)
+
+// resourceidentityassignmentOption allows management of the mutation configuration using functional options.
+type resourceidentityassignmentOption func(*ResourceIdentityAssignmentMutation)
+
+// newResourceIdentityAssignmentMutation creates new mutation for the ResourceIdentityAssignment entity.
+func newResourceIdentityAssignmentMutation(c config, op Op, opts ...resourceidentityassignmentOption) *ResourceIdentityAssignmentMutation {
+	m := &ResourceIdentityAssignmentMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeResourceIdentityAssignment,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withResourceIdentityAssignmentID sets the ID field of the mutation.
+func withResourceIdentityAssignmentID(id int) resourceidentityassignmentOption {
+	return func(m *ResourceIdentityAssignmentMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *ResourceIdentityAssignment
+		)
+		m.oldValue = func(ctx context.Context) (*ResourceIdentityAssignment, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().ResourceIdentityAssignment.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withResourceIdentityAssignment sets the old ResourceIdentityAssignment of the mutation.
+func withResourceIdentityAssignment(node *ResourceIdentityAssignment) resourceidentityassignmentOption {
+	return func(m *ResourceIdentityAssignmentMutation) {
+		m.oldValue = func(context.Context) (*ResourceIdentityAssignment, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m ResourceIdentityAssignmentMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m ResourceIdentityAssignmentMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *ResourceIdentityAssignmentMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *ResourceIdentityAssignmentMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().ResourceIdentityAssignment.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantUID sets the "tenant_uid" field.
+func (m *ResourceIdentityAssignmentMutation) SetTenantUID(s string) {
+	m.tenant_uid = &s
+}
+
+// TenantUID returns the value of the "tenant_uid" field in the mutation.
+func (m *ResourceIdentityAssignmentMutation) TenantUID() (r string, exists bool) {
+	v := m.tenant_uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantUID returns the old "tenant_uid" field's value of the ResourceIdentityAssignment entity.
+// If the ResourceIdentityAssignment object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ResourceIdentityAssignmentMutation) OldTenantUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantUID: %w", err)
+	}
+	return oldValue.TenantUID, nil
+}
+
+// ResetTenantUID resets all changes to the "tenant_uid" field.
+func (m *ResourceIdentityAssignmentMutation) ResetTenantUID() {
+	m.tenant_uid = nil
+}
+
+// SetResourceUID sets the "resource_uid" field.
+func (m *ResourceIdentityAssignmentMutation) SetResourceUID(s string) {
+	m.resource_uid = &s
+}
+
+// ResourceUID returns the value of the "resource_uid" field in the mutation.
+func (m *ResourceIdentityAssignmentMutation) ResourceUID() (r string, exists bool) {
+	v := m.resource_uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResourceUID returns the old "resource_uid" field's value of the ResourceIdentityAssignment entity.
+// If the ResourceIdentityAssignment object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ResourceIdentityAssignmentMutation) OldResourceUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResourceUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResourceUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResourceUID: %w", err)
+	}
+	return oldValue.ResourceUID, nil
+}
+
+// ResetResourceUID resets all changes to the "resource_uid" field.
+func (m *ResourceIdentityAssignmentMutation) ResetResourceUID() {
+	m.resource_uid = nil
+}
+
+// SetIdentityPrincipalUID sets the "identity_principal_uid" field.
+func (m *ResourceIdentityAssignmentMutation) SetIdentityPrincipalUID(s string) {
+	m.identity_principal_uid = &s
+}
+
+// IdentityPrincipalUID returns the value of the "identity_principal_uid" field in the mutation.
+func (m *ResourceIdentityAssignmentMutation) IdentityPrincipalUID() (r string, exists bool) {
+	v := m.identity_principal_uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIdentityPrincipalUID returns the old "identity_principal_uid" field's value of the ResourceIdentityAssignment entity.
+// If the ResourceIdentityAssignment object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ResourceIdentityAssignmentMutation) OldIdentityPrincipalUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIdentityPrincipalUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIdentityPrincipalUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIdentityPrincipalUID: %w", err)
+	}
+	return oldValue.IdentityPrincipalUID, nil
+}
+
+// ResetIdentityPrincipalUID resets all changes to the "identity_principal_uid" field.
+func (m *ResourceIdentityAssignmentMutation) ResetIdentityPrincipalUID() {
+	m.identity_principal_uid = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *ResourceIdentityAssignmentMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *ResourceIdentityAssignmentMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the ResourceIdentityAssignment entity.
+// If the ResourceIdentityAssignment object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ResourceIdentityAssignmentMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *ResourceIdentityAssignmentMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// Where appends a list predicates to the ResourceIdentityAssignmentMutation builder.
+func (m *ResourceIdentityAssignmentMutation) Where(ps ...predicate.ResourceIdentityAssignment) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the ResourceIdentityAssignmentMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *ResourceIdentityAssignmentMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.ResourceIdentityAssignment, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *ResourceIdentityAssignmentMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *ResourceIdentityAssignmentMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (ResourceIdentityAssignment).
+func (m *ResourceIdentityAssignmentMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *ResourceIdentityAssignmentMutation) Fields() []string {
+	fields := make([]string, 0, 4)
+	if m.tenant_uid != nil {
+		fields = append(fields, resourceidentityassignment.FieldTenantUID)
+	}
+	if m.resource_uid != nil {
+		fields = append(fields, resourceidentityassignment.FieldResourceUID)
+	}
+	if m.identity_principal_uid != nil {
+		fields = append(fields, resourceidentityassignment.FieldIdentityPrincipalUID)
+	}
+	if m.created_at != nil {
+		fields = append(fields, resourceidentityassignment.FieldCreatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *ResourceIdentityAssignmentMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case resourceidentityassignment.FieldTenantUID:
+		return m.TenantUID()
+	case resourceidentityassignment.FieldResourceUID:
+		return m.ResourceUID()
+	case resourceidentityassignment.FieldIdentityPrincipalUID:
+		return m.IdentityPrincipalUID()
+	case resourceidentityassignment.FieldCreatedAt:
+		return m.CreatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *ResourceIdentityAssignmentMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case resourceidentityassignment.FieldTenantUID:
+		return m.OldTenantUID(ctx)
+	case resourceidentityassignment.FieldResourceUID:
+		return m.OldResourceUID(ctx)
+	case resourceidentityassignment.FieldIdentityPrincipalUID:
+		return m.OldIdentityPrincipalUID(ctx)
+	case resourceidentityassignment.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown ResourceIdentityAssignment field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ResourceIdentityAssignmentMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case resourceidentityassignment.FieldTenantUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantUID(v)
+		return nil
+	case resourceidentityassignment.FieldResourceUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResourceUID(v)
+		return nil
+	case resourceidentityassignment.FieldIdentityPrincipalUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIdentityPrincipalUID(v)
+		return nil
+	case resourceidentityassignment.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ResourceIdentityAssignment field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *ResourceIdentityAssignmentMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *ResourceIdentityAssignmentMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ResourceIdentityAssignmentMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown ResourceIdentityAssignment numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *ResourceIdentityAssignmentMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *ResourceIdentityAssignmentMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *ResourceIdentityAssignmentMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown ResourceIdentityAssignment nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *ResourceIdentityAssignmentMutation) ResetField(name string) error {
+	switch name {
+	case resourceidentityassignment.FieldTenantUID:
+		m.ResetTenantUID()
+		return nil
+	case resourceidentityassignment.FieldResourceUID:
+		m.ResetResourceUID()
+		return nil
+	case resourceidentityassignment.FieldIdentityPrincipalUID:
+		m.ResetIdentityPrincipalUID()
+		return nil
+	case resourceidentityassignment.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown ResourceIdentityAssignment field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *ResourceIdentityAssignmentMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *ResourceIdentityAssignmentMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *ResourceIdentityAssignmentMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *ResourceIdentityAssignmentMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *ResourceIdentityAssignmentMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *ResourceIdentityAssignmentMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *ResourceIdentityAssignmentMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown ResourceIdentityAssignment unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *ResourceIdentityAssignmentMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown ResourceIdentityAssignment edge %s", name)
 }
 
 // ResourceLockMutation represents an operation that mutates the ResourceLock nodes in the graph.

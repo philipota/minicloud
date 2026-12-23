@@ -79,13 +79,15 @@ La plateforme d'exécution est choisie à l'installation avec
 `--runtime-backend` (ou `MINICLOUD_RUNTIME_BACKEND`) et persistée dans
 `install.json` et `bootstrap.json` (`runtimeBackend`) :
 
-- `local-systemd-podman` (défaut et seule implémentée) : unités systemd
-  générées par MiniCloud créant un **Podman pod** `minicloud-<uid>-pod`
-  (conteneur applicatif + sidecar `minicloud-<uid>-msi`), Podman secrets,
+- `local-systemd-podman` (défaut) : unités systemd générées par MiniCloud
+  créant un **Podman pod** `minicloud-<uid>-pod` (conteneur applicatif +
+  sidecars `minicloud-<uid>-msi` et `minicloud-<uid>-tls`), Podman secrets,
   volumes hôtes sous `<state-dir>/resources/<uid>/data` et bundle de confiance
   interne monté en lecture seule ;
-- `k3s` : plateforme prévue pour une évolution future, non implémentée dans
-  cette version (sélection refusée avec une erreur explicite).
+- `k3s` : Deployment Kubernetes (via `kubectl`, configurable par
+  `MINICLOUD_KUBECTL_BIN`/`KUBECONFIG`/`MINICLOUD_K3S_NAMESPACE`) avec pods
+  applicatif + sidecars MSI/TLS, Secret Kubernetes pour les variables
+  secrètes et volumes `hostPath` mono-nœud.
 
 La valeur résolue est écrite dans les deux fichiers de configuration ; au
 démarrage, `cloudd` lit la valeur persistée (la variable d'environnement ne
@@ -248,7 +250,7 @@ Options importantes :
 | `--tls-cert FILE`, `--tls-key FILE` | Certificat statique (prioritaire sur ACME si les deux sont fournis) |
 | `--systemd-dir DIR` | Répertoire de l'unité (défaut `/etc/systemd/system`) |
 | `--app-user USER`, `--app-group GROUP` | Compte Unix propriétaire des fichiers générés par les conteneurs (défaut `app`, groupe primaire par défaut) |
-| `--runtime-backend NAME` | Plateforme d'exécution : `local-systemd-podman` (défaut) ou `k3s` (future, non implémentée) |
+| `--runtime-backend NAME` | Plateforme d'exécution : `local-systemd-podman` (défaut) ou `k3s` (Deployments Kubernetes avec sidecars) |
 | `--no-systemd`, `--no-start`, `--dry-run` | Mode local/sans service, sans démarrage, ou simulation sans écriture |
 
 Comportement transactionnel :
@@ -434,6 +436,13 @@ Au démarrage, `cloudd` lance :
 - Pour un déploiement public, ouvrez les ports nécessaires au niveau du
   pare-feu et assurez-vous que les hôtes des ressources publiques sont résolus
   (DNS MiniCloud ou zone externe) vers `publicIp`/l'ingress.
+- Si les credentials OVH API (`ovhApi*`) sont configurés, certmagic utilise le
+  solveur **DNS-01 OVH** (`_acme-challenge` TXT + propagation) pour les
+  certificats publics, y compris les wildcards. Sinon HTTP-01/TLS-ALPN-01.
+- `minicloud_user_assigned_identity` / `minicloud_federated_identity_credential`
+  et `user_assigned_identities` sur `minicloud_resource_identity` permettent
+  les identités user-assigned et la fédération OIDC ; le sidecar expose
+  plusieurs identités et le client choisit via `client_id`/`object_id`.
 
 ## 5. Premier démarrage et administration
 
@@ -859,7 +868,7 @@ curl -fsS http://127.0.0.1:8443/api/v1/openapi.json | head
   nécessite donc root et systemd. La plateforme `local-systemd-podman` reste
   mono-nœud : Podman n'est pas un orchestrateur et ne fournit pas de
   `StatefulSet` multi-réplicas ni de rolling update Kubernetes ; le backend
-  `k3s` est prévu pour couvrir ce cas dans le futur.
+  `k3s` implémente des Deployments mono-nœud avec volumes `hostPath` ; la haute disponibilité multi-nœuds reste hors périmètre.
 - Le homelab est entièrement déclaratif via les deux couches OpenTofu
   (`bootstrap/` hôte et `platform/` tenant) : installation, comptes, bases,
   buckets, DNS, Forgejo admin/OIDC, fichiers, peers VPN, sauvegardes et réglages
@@ -869,14 +878,20 @@ curl -fsS http://127.0.0.1:8443/api/v1/openapi.json | head
 
 ## Managed Identity et pods
 
-Chaque charge tourne dans un Podman pod avec un sidecar MSI local
-(`127.0.0.1:42690`, non publié). L'activation (`PUT .../identity`) émet un
-certificat client dans `<state-dir>/pki/leaves/msi-<uid>/`, monté uniquement
-dans le sidecar, et lie son empreinte au principal. Le sidecar échange une
-assertion ES256 contre un jeton JWT court (15 min) sur
-`POST /identity/{tenant}/v1/token` ; le conteneur applicatif utilise les
-variables standard `IDENTITY_ENDPOINT`, `MSI_ENDPOINT`,
-`AZURE_POD_IDENTITY_AUTHORITY_HOST`. Aucun `identity_key` n'est créé ni stocké
-dans le state OpenTofu. Les limites (ACME DNS-01 OVH, TLS des charges privées
-arbitraires, identités user-assigned, MSAL réel) sont documentées dans
+Chaque charge tourne dans un Podman pod (ou un Deployment k3s) avec deux
+sidecars locaux : **MSI** (`127.0.0.1:42690`, non publié) et **TLS** (possède
+les ports publiés et termine TLS avec la CA interne, sans redémarrage lors
+d'une rotation). L'activation (`PUT .../identity`) émet un certificat client
+dans `<state-dir>/pki/leaves/msi-<uid>/` et le copie dans le bundle
+`<state-dir>/msi/<uid>/` monté uniquement dans le sidecar ; l'empreinte est
+liée au principal. Le sidecar échange une assertion ES256 contre un jeton JWT
+court (15 min) sur `POST /identity/{tenant}/v1/token` ; le conteneur
+applicatif utilise les variables standard `IDENTITY_ENDPOINT`, `MSI_ENDPOINT`,
+`AZURE_POD_IDENTITY_AUTHORITY_HOST`. Les identités **user-assigned**
+(`/api/v1/tenants/{tenant}/userAssignedIdentities`) peuvent être rattachées
+via `userAssignedIdentities` dans le corps du `PUT .../identity`, avec
+sélection `client_id`/`object_id`/`msi_res_id` côté sidecar ; les
+**federated identity credentials** permettent l'échange d'un jeton OIDC
+externe. Aucun `identity_key` n'est créé ni stocké dans le state OpenTofu.
+Les détails et limites résiduelles sont dans
 `docs/superpowers/specs/2026-12-23-minicloud-pki-tls-dns-msi.md`.

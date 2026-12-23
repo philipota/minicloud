@@ -43,7 +43,11 @@ func (s *Server) publicBaseURL(r *http.Request) string {
 }
 
 func (s *Server) identityIssuer(r *http.Request, tenantRef string) string {
-	return s.publicBaseURL(r) + "/identity/" + url.PathEscape(tenantRef) + "/v1"
+	version := "v1"
+	if strings.Contains(r.URL.Path, "/v2.0/") {
+		version = "v2.0"
+	}
+	return s.publicBaseURL(r) + "/identity/" + url.PathEscape(tenantRef) + "/" + version
 }
 
 func (s *Server) identityTenant(w http.ResponseWriter, r *http.Request) (domain.Tenant, bool) {
@@ -134,22 +138,23 @@ func (s *Server) handleIdentityDiscovery(w http.ResponseWriter, r *http.Request)
 	issuer := s.identityIssuer(r, r.PathValue("tenant"))
 	base := issuer
 	writeJSON(w, 200, map[string]any{
-		"issuer":                                issuer,
-		"authorization_endpoint":                base + "/authorize",
-		"token_endpoint":                        base + "/token",
-		"userinfo_endpoint":                     base + "/userinfo",
-		"jwks_uri":                              base + "/jwks",
-		"end_session_endpoint":                  base + "/logout",
-		"revocation_endpoint":                   base + "/revoke",
-		"introspection_endpoint":                base + "/introspect",
-		"response_types_supported":              []string{"code"},
-		"response_modes_supported":              []string{"query"},
-		"grant_types_supported":                 []string{"authorization_code", "client_credentials", "refresh_token"},
-		"subject_types_supported":               []string{"public"},
-		"id_token_signing_alg_values_supported": []string{"RS256"},
-		"scopes_supported":                      []string{"openid", "profile", "email", "groups", "offline_access", "api://minicloud/all", "api://minicloud/.default"},
-		"token_endpoint_auth_methods_supported": []string{"client_secret_basic", "client_secret_post", "none"},
-		"code_challenge_methods_supported":      []string{"S256"},
+		"issuer":                                           issuer,
+		"authorization_endpoint":                           base + "/authorize",
+		"token_endpoint":                                   base + "/token",
+		"userinfo_endpoint":                                base + "/userinfo",
+		"jwks_uri":                                         base + "/jwks",
+		"end_session_endpoint":                             base + "/logout",
+		"revocation_endpoint":                              base + "/revoke",
+		"introspection_endpoint":                           base + "/introspect",
+		"response_types_supported":                         []string{"code"},
+		"response_modes_supported":                         []string{"query"},
+		"grant_types_supported":                            []string{"authorization_code", "client_credentials", "refresh_token"},
+		"subject_types_supported":                          []string{"public"},
+		"id_token_signing_alg_values_supported":            []string{"RS256"},
+		"scopes_supported":                                 []string{"openid", "profile", "email", "groups", "offline_access", "api://minicloud/all", "api://minicloud/.default"},
+		"token_endpoint_auth_methods_supported":            []string{"client_secret_basic", "client_secret_post", "private_key_jwt", "none"},
+		"token_endpoint_auth_signing_alg_values_supported": []string{"ES256", "RS256", "PS256", "EdDSA"},
+		"code_challenge_methods_supported":                 []string{"S256"},
 	})
 }
 
@@ -585,6 +590,43 @@ func formClientCredentials(r *http.Request) (string, string) {
 	return clientID, clientSecret
 }
 
+func (s *Server) authenticateOAuthClient(r *http.Request, client domain.OAuthClient, clientSecret, issuer string) error {
+	assertion := strings.TrimSpace(r.FormValue("client_assertion"))
+	if assertion != "" {
+		if strings.TrimSpace(r.FormValue("client_assertion_type")) != msipkg.ClientAssertionType {
+			return errors.New("client_assertion_type non supporté")
+		}
+		if strings.TrimSpace(client.ClientCertificate) == "" {
+			return errors.New("certificat client non enregistré")
+		}
+		cert, _, err := auth.ParseClientCertificate(client.ClientCertificate)
+		if err != nil {
+			return err
+		}
+		expected := strings.TrimRight(issuer, "/") + "/token"
+		claims, err := auth.VerifyClientAssertion(assertion, cert, client.ClientID, expected, time.Now().UTC())
+		if err != nil {
+			// Some clients set aud to the issuer authority itself.
+			claims, err = auth.VerifyClientAssertion(assertion, cert, client.ClientID, issuer, time.Now().UTC())
+			if err != nil {
+				return err
+			}
+		}
+		jti, _ := claims["jti"].(string)
+		if !s.consumeAssertionJTI(jti, jwtClaimTime(claims["exp"])) {
+			return errors.New("assertion rejouée")
+		}
+		return nil
+	}
+	if client.Public {
+		return nil
+	}
+	if client.SecretHash != "" && clientSecret != "" && auth.VerifySecret(client.SecretHash, clientSecret) {
+		return nil
+	}
+	return errors.New("authentification client requise")
+}
+
 func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 	ten, ok := s.identityTenant(w, r)
 	if !ok {
@@ -613,7 +655,7 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !client.Public {
-			if client.SecretHash == "" || !auth.VerifySecret(client.SecretHash, clientSecret) {
+			if aerr := s.authenticateOAuthClient(r, client, clientSecret, issuer); aerr != nil {
 				writeErr(w, 401, "invalid_client", "authentification client requise", nil)
 				return
 			}
@@ -660,9 +702,11 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 401, "invalid_client", "application cliente inconnue", nil)
 			return
 		}
-		if !client.Public && (client.SecretHash == "" || !auth.VerifySecret(client.SecretHash, clientSecret)) {
-			writeErr(w, 401, "invalid_client", "authentification client requise", nil)
-			return
+		if !client.Public {
+			if aerr := s.authenticateOAuthClient(r, client, clientSecret, issuer); aerr != nil {
+				writeErr(w, 401, "invalid_client", "authentification client requise", nil)
+				return
+			}
 		}
 		rawRefresh := strings.TrimSpace(r.FormValue("refresh_token"))
 		hash := auth.HashOpaqueToken(rawRefresh)

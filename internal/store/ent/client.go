@@ -19,6 +19,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/clocktick"
 	"github.com/philipota/minicloud/internal/store/ent/controlkey"
 	"github.com/philipota/minicloud/internal/store/ent/directoryblock"
+	"github.com/philipota/minicloud/internal/store/ent/federatedidentitycredential"
 	"github.com/philipota/minicloud/internal/store/ent/groupmember"
 	"github.com/philipota/minicloud/internal/store/ent/leaderlease"
 	"github.com/philipota/minicloud/internal/store/ent/managedidentity"
@@ -36,6 +37,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/resource"
 	"github.com/philipota/minicloud/internal/store/ent/resourcebackup"
 	"github.com/philipota/minicloud/internal/store/ent/resourcegroup"
+	"github.com/philipota/minicloud/internal/store/ent/resourceidentityassignment"
 	"github.com/philipota/minicloud/internal/store/ent/resourcelock"
 	"github.com/philipota/minicloud/internal/store/ent/roleassignment"
 	"github.com/philipota/minicloud/internal/store/ent/roledefinition"
@@ -67,6 +69,8 @@ type Client struct {
 	ControlKey *ControlKeyClient
 	// DirectoryBlock is the client for interacting with the DirectoryBlock builders.
 	DirectoryBlock *DirectoryBlockClient
+	// FederatedIdentityCredential is the client for interacting with the FederatedIdentityCredential builders.
+	FederatedIdentityCredential *FederatedIdentityCredentialClient
 	// GroupMember is the client for interacting with the GroupMember builders.
 	GroupMember *GroupMemberClient
 	// LeaderLease is the client for interacting with the LeaderLease builders.
@@ -101,6 +105,8 @@ type Client struct {
 	ResourceBackup *ResourceBackupClient
 	// ResourceGroup is the client for interacting with the ResourceGroup builders.
 	ResourceGroup *ResourceGroupClient
+	// ResourceIdentityAssignment is the client for interacting with the ResourceIdentityAssignment builders.
+	ResourceIdentityAssignment *ResourceIdentityAssignmentClient
 	// ResourceLock is the client for interacting with the ResourceLock builders.
 	ResourceLock *ResourceLockClient
 	// RoleAssignment is the client for interacting with the RoleAssignment builders.
@@ -145,6 +151,7 @@ func (c *Client) init() {
 	c.ClockTick = NewClockTickClient(c.config)
 	c.ControlKey = NewControlKeyClient(c.config)
 	c.DirectoryBlock = NewDirectoryBlockClient(c.config)
+	c.FederatedIdentityCredential = NewFederatedIdentityCredentialClient(c.config)
 	c.GroupMember = NewGroupMemberClient(c.config)
 	c.LeaderLease = NewLeaderLeaseClient(c.config)
 	c.ManagedIdentity = NewManagedIdentityClient(c.config)
@@ -162,6 +169,7 @@ func (c *Client) init() {
 	c.Resource = NewResourceClient(c.config)
 	c.ResourceBackup = NewResourceBackupClient(c.config)
 	c.ResourceGroup = NewResourceGroupClient(c.config)
+	c.ResourceIdentityAssignment = NewResourceIdentityAssignmentClient(c.config)
 	c.ResourceLock = NewResourceLockClient(c.config)
 	c.RoleAssignment = NewRoleAssignmentClient(c.config)
 	c.RoleDefinition = NewRoleDefinitionClient(c.config)
@@ -266,44 +274,46 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 	cfg := c.config
 	cfg.driver = tx
 	return &Tx{
-		ctx:                  ctx,
-		config:               cfg,
-		AuditEvent:           NewAuditEventClient(cfg),
-		AuthFlow:             NewAuthFlowClient(cfg),
-		ClockTick:            NewClockTickClient(cfg),
-		ControlKey:           NewControlKeyClient(cfg),
-		DirectoryBlock:       NewDirectoryBlockClient(cfg),
-		GroupMember:          NewGroupMemberClient(cfg),
-		LeaderLease:          NewLeaderLeaseClient(cfg),
-		ManagedIdentity:      NewManagedIdentityClient(cfg),
-		OAuthAppRole:         NewOAuthAppRoleClient(cfg),
-		OAuthAppRoleMapping:  NewOAuthAppRoleMappingClient(cfg),
-		OAuthClient:          NewOAuthClientClient(cfg),
-		OAuthConsent:         NewOAuthConsentClient(cfg),
-		OAuthRefreshToken:    NewOAuthRefreshTokenClient(cfg),
-		Operation:            NewOperationClient(cfg),
-		OperationIdempotency: NewOperationIdempotencyClient(cfg),
-		Principal:            NewPrincipalClient(cfg),
-		PrincipalMFA:         NewPrincipalMFAClient(cfg),
-		Project:              NewProjectClient(cfg),
-		RateLimitBucket:      NewRateLimitBucketClient(cfg),
-		Resource:             NewResourceClient(cfg),
-		ResourceBackup:       NewResourceBackupClient(cfg),
-		ResourceGroup:        NewResourceGroupClient(cfg),
-		ResourceLock:         NewResourceLockClient(cfg),
-		RoleAssignment:       NewRoleAssignmentClient(cfg),
-		RoleDefinition:       NewRoleDefinitionClient(cfg),
-		Secret:               NewSecretClient(cfg),
-		Setting:              NewSettingClient(cfg),
-		SetupToken:           NewSetupTokenClient(cfg),
-		Subscription:         NewSubscriptionClient(cfg),
-		Tenant:               NewTenantClient(cfg),
-		Token:                NewTokenClient(cfg),
-		TransitKey:           NewTransitKeyClient(cfg),
-		TransitKeyVersion:    NewTransitKeyVersionClient(cfg),
-		VaultSet:             NewVaultSetClient(cfg),
-		VaultSetVersion:      NewVaultSetVersionClient(cfg),
-		WebSession:           NewWebSessionClient(cfg),
+		ctx:                         ctx,
+		config:                      cfg,
+		AuditEvent:                  NewAuditEventClient(cfg),
+		AuthFlow:                    NewAuthFlowClient(cfg),
+		ClockTick:                   NewClockTickClient(cfg),
+		ControlKey:                  NewControlKeyClient(cfg),
+		DirectoryBlock:              NewDirectoryBlockClient(cfg),
+		FederatedIdentityCredential: NewFederatedIdentityCredentialClient(cfg),
+		GroupMember:                 NewGroupMemberClient(cfg),
+		LeaderLease:                 NewLeaderLeaseClient(cfg),
+		ManagedIdentity:             NewManagedIdentityClient(cfg),
+		OAuthAppRole:                NewOAuthAppRoleClient(cfg),
+		OAuthAppRoleMapping:         NewOAuthAppRoleMappingClient(cfg),
+		OAuthClient:                 NewOAuthClientClient(cfg),
+		OAuthConsent:                NewOAuthConsentClient(cfg),
+		OAuthRefreshToken:           NewOAuthRefreshTokenClient(cfg),
+		Operation:                   NewOperationClient(cfg),
+		OperationIdempotency:        NewOperationIdempotencyClient(cfg),
+		Principal:                   NewPrincipalClient(cfg),
+		PrincipalMFA:                NewPrincipalMFAClient(cfg),
+		Project:                     NewProjectClient(cfg),
+		RateLimitBucket:             NewRateLimitBucketClient(cfg),
+		Resource:                    NewResourceClient(cfg),
+		ResourceBackup:              NewResourceBackupClient(cfg),
+		ResourceGroup:               NewResourceGroupClient(cfg),
+		ResourceIdentityAssignment:  NewResourceIdentityAssignmentClient(cfg),
+		ResourceLock:                NewResourceLockClient(cfg),
+		RoleAssignment:              NewRoleAssignmentClient(cfg),
+		RoleDefinition:              NewRoleDefinitionClient(cfg),
+		Secret:                      NewSecretClient(cfg),
+		Setting:                     NewSettingClient(cfg),
+		SetupToken:                  NewSetupTokenClient(cfg),
+		Subscription:                NewSubscriptionClient(cfg),
+		Tenant:                      NewTenantClient(cfg),
+		Token:                       NewTokenClient(cfg),
+		TransitKey:                  NewTransitKeyClient(cfg),
+		TransitKeyVersion:           NewTransitKeyVersionClient(cfg),
+		VaultSet:                    NewVaultSetClient(cfg),
+		VaultSetVersion:             NewVaultSetVersionClient(cfg),
+		WebSession:                  NewWebSessionClient(cfg),
 	}, nil
 }
 
@@ -321,44 +331,46 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 	cfg := c.config
 	cfg.driver = &txDriver{tx: tx, drv: c.driver}
 	return &Tx{
-		ctx:                  ctx,
-		config:               cfg,
-		AuditEvent:           NewAuditEventClient(cfg),
-		AuthFlow:             NewAuthFlowClient(cfg),
-		ClockTick:            NewClockTickClient(cfg),
-		ControlKey:           NewControlKeyClient(cfg),
-		DirectoryBlock:       NewDirectoryBlockClient(cfg),
-		GroupMember:          NewGroupMemberClient(cfg),
-		LeaderLease:          NewLeaderLeaseClient(cfg),
-		ManagedIdentity:      NewManagedIdentityClient(cfg),
-		OAuthAppRole:         NewOAuthAppRoleClient(cfg),
-		OAuthAppRoleMapping:  NewOAuthAppRoleMappingClient(cfg),
-		OAuthClient:          NewOAuthClientClient(cfg),
-		OAuthConsent:         NewOAuthConsentClient(cfg),
-		OAuthRefreshToken:    NewOAuthRefreshTokenClient(cfg),
-		Operation:            NewOperationClient(cfg),
-		OperationIdempotency: NewOperationIdempotencyClient(cfg),
-		Principal:            NewPrincipalClient(cfg),
-		PrincipalMFA:         NewPrincipalMFAClient(cfg),
-		Project:              NewProjectClient(cfg),
-		RateLimitBucket:      NewRateLimitBucketClient(cfg),
-		Resource:             NewResourceClient(cfg),
-		ResourceBackup:       NewResourceBackupClient(cfg),
-		ResourceGroup:        NewResourceGroupClient(cfg),
-		ResourceLock:         NewResourceLockClient(cfg),
-		RoleAssignment:       NewRoleAssignmentClient(cfg),
-		RoleDefinition:       NewRoleDefinitionClient(cfg),
-		Secret:               NewSecretClient(cfg),
-		Setting:              NewSettingClient(cfg),
-		SetupToken:           NewSetupTokenClient(cfg),
-		Subscription:         NewSubscriptionClient(cfg),
-		Tenant:               NewTenantClient(cfg),
-		Token:                NewTokenClient(cfg),
-		TransitKey:           NewTransitKeyClient(cfg),
-		TransitKeyVersion:    NewTransitKeyVersionClient(cfg),
-		VaultSet:             NewVaultSetClient(cfg),
-		VaultSetVersion:      NewVaultSetVersionClient(cfg),
-		WebSession:           NewWebSessionClient(cfg),
+		ctx:                         ctx,
+		config:                      cfg,
+		AuditEvent:                  NewAuditEventClient(cfg),
+		AuthFlow:                    NewAuthFlowClient(cfg),
+		ClockTick:                   NewClockTickClient(cfg),
+		ControlKey:                  NewControlKeyClient(cfg),
+		DirectoryBlock:              NewDirectoryBlockClient(cfg),
+		FederatedIdentityCredential: NewFederatedIdentityCredentialClient(cfg),
+		GroupMember:                 NewGroupMemberClient(cfg),
+		LeaderLease:                 NewLeaderLeaseClient(cfg),
+		ManagedIdentity:             NewManagedIdentityClient(cfg),
+		OAuthAppRole:                NewOAuthAppRoleClient(cfg),
+		OAuthAppRoleMapping:         NewOAuthAppRoleMappingClient(cfg),
+		OAuthClient:                 NewOAuthClientClient(cfg),
+		OAuthConsent:                NewOAuthConsentClient(cfg),
+		OAuthRefreshToken:           NewOAuthRefreshTokenClient(cfg),
+		Operation:                   NewOperationClient(cfg),
+		OperationIdempotency:        NewOperationIdempotencyClient(cfg),
+		Principal:                   NewPrincipalClient(cfg),
+		PrincipalMFA:                NewPrincipalMFAClient(cfg),
+		Project:                     NewProjectClient(cfg),
+		RateLimitBucket:             NewRateLimitBucketClient(cfg),
+		Resource:                    NewResourceClient(cfg),
+		ResourceBackup:              NewResourceBackupClient(cfg),
+		ResourceGroup:               NewResourceGroupClient(cfg),
+		ResourceIdentityAssignment:  NewResourceIdentityAssignmentClient(cfg),
+		ResourceLock:                NewResourceLockClient(cfg),
+		RoleAssignment:              NewRoleAssignmentClient(cfg),
+		RoleDefinition:              NewRoleDefinitionClient(cfg),
+		Secret:                      NewSecretClient(cfg),
+		Setting:                     NewSettingClient(cfg),
+		SetupToken:                  NewSetupTokenClient(cfg),
+		Subscription:                NewSubscriptionClient(cfg),
+		Tenant:                      NewTenantClient(cfg),
+		Token:                       NewTokenClient(cfg),
+		TransitKey:                  NewTransitKeyClient(cfg),
+		TransitKeyVersion:           NewTransitKeyVersionClient(cfg),
+		VaultSet:                    NewVaultSetClient(cfg),
+		VaultSetVersion:             NewVaultSetVersionClient(cfg),
+		WebSession:                  NewWebSessionClient(cfg),
 	}, nil
 }
 
@@ -389,13 +401,14 @@ func (c *Client) Close() error {
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.AuditEvent, c.AuthFlow, c.ClockTick, c.ControlKey, c.DirectoryBlock,
-		c.GroupMember, c.LeaderLease, c.ManagedIdentity, c.OAuthAppRole,
-		c.OAuthAppRoleMapping, c.OAuthClient, c.OAuthConsent, c.OAuthRefreshToken,
-		c.Operation, c.OperationIdempotency, c.Principal, c.PrincipalMFA, c.Project,
-		c.RateLimitBucket, c.Resource, c.ResourceBackup, c.ResourceGroup,
-		c.ResourceLock, c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting,
-		c.SetupToken, c.Subscription, c.Tenant, c.Token, c.TransitKey,
-		c.TransitKeyVersion, c.VaultSet, c.VaultSetVersion, c.WebSession,
+		c.FederatedIdentityCredential, c.GroupMember, c.LeaderLease, c.ManagedIdentity,
+		c.OAuthAppRole, c.OAuthAppRoleMapping, c.OAuthClient, c.OAuthConsent,
+		c.OAuthRefreshToken, c.Operation, c.OperationIdempotency, c.Principal,
+		c.PrincipalMFA, c.Project, c.RateLimitBucket, c.Resource, c.ResourceBackup,
+		c.ResourceGroup, c.ResourceIdentityAssignment, c.ResourceLock,
+		c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting, c.SetupToken,
+		c.Subscription, c.Tenant, c.Token, c.TransitKey, c.TransitKeyVersion,
+		c.VaultSet, c.VaultSetVersion, c.WebSession,
 	} {
 		n.Use(hooks...)
 	}
@@ -406,13 +419,14 @@ func (c *Client) Use(hooks ...Hook) {
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.AuditEvent, c.AuthFlow, c.ClockTick, c.ControlKey, c.DirectoryBlock,
-		c.GroupMember, c.LeaderLease, c.ManagedIdentity, c.OAuthAppRole,
-		c.OAuthAppRoleMapping, c.OAuthClient, c.OAuthConsent, c.OAuthRefreshToken,
-		c.Operation, c.OperationIdempotency, c.Principal, c.PrincipalMFA, c.Project,
-		c.RateLimitBucket, c.Resource, c.ResourceBackup, c.ResourceGroup,
-		c.ResourceLock, c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting,
-		c.SetupToken, c.Subscription, c.Tenant, c.Token, c.TransitKey,
-		c.TransitKeyVersion, c.VaultSet, c.VaultSetVersion, c.WebSession,
+		c.FederatedIdentityCredential, c.GroupMember, c.LeaderLease, c.ManagedIdentity,
+		c.OAuthAppRole, c.OAuthAppRoleMapping, c.OAuthClient, c.OAuthConsent,
+		c.OAuthRefreshToken, c.Operation, c.OperationIdempotency, c.Principal,
+		c.PrincipalMFA, c.Project, c.RateLimitBucket, c.Resource, c.ResourceBackup,
+		c.ResourceGroup, c.ResourceIdentityAssignment, c.ResourceLock,
+		c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting, c.SetupToken,
+		c.Subscription, c.Tenant, c.Token, c.TransitKey, c.TransitKeyVersion,
+		c.VaultSet, c.VaultSetVersion, c.WebSession,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -431,6 +445,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.ControlKey.mutate(ctx, m)
 	case *DirectoryBlockMutation:
 		return c.DirectoryBlock.mutate(ctx, m)
+	case *FederatedIdentityCredentialMutation:
+		return c.FederatedIdentityCredential.mutate(ctx, m)
 	case *GroupMemberMutation:
 		return c.GroupMember.mutate(ctx, m)
 	case *LeaderLeaseMutation:
@@ -465,6 +481,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.ResourceBackup.mutate(ctx, m)
 	case *ResourceGroupMutation:
 		return c.ResourceGroup.mutate(ctx, m)
+	case *ResourceIdentityAssignmentMutation:
+		return c.ResourceIdentityAssignment.mutate(ctx, m)
 	case *ResourceLockMutation:
 		return c.ResourceLock.mutate(ctx, m)
 	case *RoleAssignmentMutation:
@@ -1160,6 +1178,139 @@ func (c *DirectoryBlockClient) mutate(ctx context.Context, m *DirectoryBlockMuta
 		return (&DirectoryBlockDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown DirectoryBlock mutation op: %q", m.Op())
+	}
+}
+
+// FederatedIdentityCredentialClient is a client for the FederatedIdentityCredential schema.
+type FederatedIdentityCredentialClient struct {
+	config
+}
+
+// NewFederatedIdentityCredentialClient returns a client for the FederatedIdentityCredential from the given config.
+func NewFederatedIdentityCredentialClient(c config) *FederatedIdentityCredentialClient {
+	return &FederatedIdentityCredentialClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `federatedidentitycredential.Hooks(f(g(h())))`.
+func (c *FederatedIdentityCredentialClient) Use(hooks ...Hook) {
+	c.hooks.FederatedIdentityCredential = append(c.hooks.FederatedIdentityCredential, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `federatedidentitycredential.Intercept(f(g(h())))`.
+func (c *FederatedIdentityCredentialClient) Intercept(interceptors ...Interceptor) {
+	c.inters.FederatedIdentityCredential = append(c.inters.FederatedIdentityCredential, interceptors...)
+}
+
+// Create returns a builder for creating a FederatedIdentityCredential entity.
+func (c *FederatedIdentityCredentialClient) Create() *FederatedIdentityCredentialCreate {
+	mutation := newFederatedIdentityCredentialMutation(c.config, OpCreate)
+	return &FederatedIdentityCredentialCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of FederatedIdentityCredential entities.
+func (c *FederatedIdentityCredentialClient) CreateBulk(builders ...*FederatedIdentityCredentialCreate) *FederatedIdentityCredentialCreateBulk {
+	return &FederatedIdentityCredentialCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *FederatedIdentityCredentialClient) MapCreateBulk(slice any, setFunc func(*FederatedIdentityCredentialCreate, int)) *FederatedIdentityCredentialCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &FederatedIdentityCredentialCreateBulk{err: fmt.Errorf("calling to FederatedIdentityCredentialClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*FederatedIdentityCredentialCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &FederatedIdentityCredentialCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for FederatedIdentityCredential.
+func (c *FederatedIdentityCredentialClient) Update() *FederatedIdentityCredentialUpdate {
+	mutation := newFederatedIdentityCredentialMutation(c.config, OpUpdate)
+	return &FederatedIdentityCredentialUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *FederatedIdentityCredentialClient) UpdateOne(_m *FederatedIdentityCredential) *FederatedIdentityCredentialUpdateOne {
+	mutation := newFederatedIdentityCredentialMutation(c.config, OpUpdateOne, withFederatedIdentityCredential(_m))
+	return &FederatedIdentityCredentialUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *FederatedIdentityCredentialClient) UpdateOneID(id int) *FederatedIdentityCredentialUpdateOne {
+	mutation := newFederatedIdentityCredentialMutation(c.config, OpUpdateOne, withFederatedIdentityCredentialID(id))
+	return &FederatedIdentityCredentialUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for FederatedIdentityCredential.
+func (c *FederatedIdentityCredentialClient) Delete() *FederatedIdentityCredentialDelete {
+	mutation := newFederatedIdentityCredentialMutation(c.config, OpDelete)
+	return &FederatedIdentityCredentialDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *FederatedIdentityCredentialClient) DeleteOne(_m *FederatedIdentityCredential) *FederatedIdentityCredentialDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *FederatedIdentityCredentialClient) DeleteOneID(id int) *FederatedIdentityCredentialDeleteOne {
+	builder := c.Delete().Where(federatedidentitycredential.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &FederatedIdentityCredentialDeleteOne{builder}
+}
+
+// Query returns a query builder for FederatedIdentityCredential.
+func (c *FederatedIdentityCredentialClient) Query() *FederatedIdentityCredentialQuery {
+	return &FederatedIdentityCredentialQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeFederatedIdentityCredential},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a FederatedIdentityCredential entity by its id.
+func (c *FederatedIdentityCredentialClient) Get(ctx context.Context, id int) (*FederatedIdentityCredential, error) {
+	return c.Query().Where(federatedidentitycredential.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *FederatedIdentityCredentialClient) GetX(ctx context.Context, id int) *FederatedIdentityCredential {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *FederatedIdentityCredentialClient) Hooks() []Hook {
+	return c.hooks.FederatedIdentityCredential
+}
+
+// Interceptors returns the client interceptors.
+func (c *FederatedIdentityCredentialClient) Interceptors() []Interceptor {
+	return c.inters.FederatedIdentityCredential
+}
+
+func (c *FederatedIdentityCredentialClient) mutate(ctx context.Context, m *FederatedIdentityCredentialMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&FederatedIdentityCredentialCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&FederatedIdentityCredentialUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&FederatedIdentityCredentialUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&FederatedIdentityCredentialDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown FederatedIdentityCredential mutation op: %q", m.Op())
 	}
 }
 
@@ -3424,6 +3575,139 @@ func (c *ResourceGroupClient) mutate(ctx context.Context, m *ResourceGroupMutati
 	}
 }
 
+// ResourceIdentityAssignmentClient is a client for the ResourceIdentityAssignment schema.
+type ResourceIdentityAssignmentClient struct {
+	config
+}
+
+// NewResourceIdentityAssignmentClient returns a client for the ResourceIdentityAssignment from the given config.
+func NewResourceIdentityAssignmentClient(c config) *ResourceIdentityAssignmentClient {
+	return &ResourceIdentityAssignmentClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `resourceidentityassignment.Hooks(f(g(h())))`.
+func (c *ResourceIdentityAssignmentClient) Use(hooks ...Hook) {
+	c.hooks.ResourceIdentityAssignment = append(c.hooks.ResourceIdentityAssignment, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `resourceidentityassignment.Intercept(f(g(h())))`.
+func (c *ResourceIdentityAssignmentClient) Intercept(interceptors ...Interceptor) {
+	c.inters.ResourceIdentityAssignment = append(c.inters.ResourceIdentityAssignment, interceptors...)
+}
+
+// Create returns a builder for creating a ResourceIdentityAssignment entity.
+func (c *ResourceIdentityAssignmentClient) Create() *ResourceIdentityAssignmentCreate {
+	mutation := newResourceIdentityAssignmentMutation(c.config, OpCreate)
+	return &ResourceIdentityAssignmentCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of ResourceIdentityAssignment entities.
+func (c *ResourceIdentityAssignmentClient) CreateBulk(builders ...*ResourceIdentityAssignmentCreate) *ResourceIdentityAssignmentCreateBulk {
+	return &ResourceIdentityAssignmentCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ResourceIdentityAssignmentClient) MapCreateBulk(slice any, setFunc func(*ResourceIdentityAssignmentCreate, int)) *ResourceIdentityAssignmentCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ResourceIdentityAssignmentCreateBulk{err: fmt.Errorf("calling to ResourceIdentityAssignmentClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ResourceIdentityAssignmentCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ResourceIdentityAssignmentCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for ResourceIdentityAssignment.
+func (c *ResourceIdentityAssignmentClient) Update() *ResourceIdentityAssignmentUpdate {
+	mutation := newResourceIdentityAssignmentMutation(c.config, OpUpdate)
+	return &ResourceIdentityAssignmentUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ResourceIdentityAssignmentClient) UpdateOne(_m *ResourceIdentityAssignment) *ResourceIdentityAssignmentUpdateOne {
+	mutation := newResourceIdentityAssignmentMutation(c.config, OpUpdateOne, withResourceIdentityAssignment(_m))
+	return &ResourceIdentityAssignmentUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ResourceIdentityAssignmentClient) UpdateOneID(id int) *ResourceIdentityAssignmentUpdateOne {
+	mutation := newResourceIdentityAssignmentMutation(c.config, OpUpdateOne, withResourceIdentityAssignmentID(id))
+	return &ResourceIdentityAssignmentUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for ResourceIdentityAssignment.
+func (c *ResourceIdentityAssignmentClient) Delete() *ResourceIdentityAssignmentDelete {
+	mutation := newResourceIdentityAssignmentMutation(c.config, OpDelete)
+	return &ResourceIdentityAssignmentDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ResourceIdentityAssignmentClient) DeleteOne(_m *ResourceIdentityAssignment) *ResourceIdentityAssignmentDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ResourceIdentityAssignmentClient) DeleteOneID(id int) *ResourceIdentityAssignmentDeleteOne {
+	builder := c.Delete().Where(resourceidentityassignment.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ResourceIdentityAssignmentDeleteOne{builder}
+}
+
+// Query returns a query builder for ResourceIdentityAssignment.
+func (c *ResourceIdentityAssignmentClient) Query() *ResourceIdentityAssignmentQuery {
+	return &ResourceIdentityAssignmentQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeResourceIdentityAssignment},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a ResourceIdentityAssignment entity by its id.
+func (c *ResourceIdentityAssignmentClient) Get(ctx context.Context, id int) (*ResourceIdentityAssignment, error) {
+	return c.Query().Where(resourceidentityassignment.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ResourceIdentityAssignmentClient) GetX(ctx context.Context, id int) *ResourceIdentityAssignment {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *ResourceIdentityAssignmentClient) Hooks() []Hook {
+	return c.hooks.ResourceIdentityAssignment
+}
+
+// Interceptors returns the client interceptors.
+func (c *ResourceIdentityAssignmentClient) Interceptors() []Interceptor {
+	return c.inters.ResourceIdentityAssignment
+}
+
+func (c *ResourceIdentityAssignmentClient) mutate(ctx context.Context, m *ResourceIdentityAssignmentMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ResourceIdentityAssignmentCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ResourceIdentityAssignmentUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ResourceIdentityAssignmentUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ResourceIdentityAssignmentDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown ResourceIdentityAssignment mutation op: %q", m.Op())
+	}
+}
+
 // ResourceLockClient is a client for the ResourceLock schema.
 type ResourceLockClient struct {
 	config
@@ -5289,21 +5573,23 @@ func (c *WebSessionClient) mutate(ctx context.Context, m *WebSessionMutation) (V
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		AuditEvent, AuthFlow, ClockTick, ControlKey, DirectoryBlock, GroupMember,
-		LeaderLease, ManagedIdentity, OAuthAppRole, OAuthAppRoleMapping, OAuthClient,
-		OAuthConsent, OAuthRefreshToken, Operation, OperationIdempotency, Principal,
-		PrincipalMFA, Project, RateLimitBucket, Resource, ResourceBackup,
-		ResourceGroup, ResourceLock, RoleAssignment, RoleDefinition, Secret, Setting,
-		SetupToken, Subscription, Tenant, Token, TransitKey, TransitKeyVersion,
-		VaultSet, VaultSetVersion, WebSession []ent.Hook
+		AuditEvent, AuthFlow, ClockTick, ControlKey, DirectoryBlock,
+		FederatedIdentityCredential, GroupMember, LeaderLease, ManagedIdentity,
+		OAuthAppRole, OAuthAppRoleMapping, OAuthClient, OAuthConsent,
+		OAuthRefreshToken, Operation, OperationIdempotency, Principal, PrincipalMFA,
+		Project, RateLimitBucket, Resource, ResourceBackup, ResourceGroup,
+		ResourceIdentityAssignment, ResourceLock, RoleAssignment, RoleDefinition,
+		Secret, Setting, SetupToken, Subscription, Tenant, Token, TransitKey,
+		TransitKeyVersion, VaultSet, VaultSetVersion, WebSession []ent.Hook
 	}
 	inters struct {
-		AuditEvent, AuthFlow, ClockTick, ControlKey, DirectoryBlock, GroupMember,
-		LeaderLease, ManagedIdentity, OAuthAppRole, OAuthAppRoleMapping, OAuthClient,
-		OAuthConsent, OAuthRefreshToken, Operation, OperationIdempotency, Principal,
-		PrincipalMFA, Project, RateLimitBucket, Resource, ResourceBackup,
-		ResourceGroup, ResourceLock, RoleAssignment, RoleDefinition, Secret, Setting,
-		SetupToken, Subscription, Tenant, Token, TransitKey, TransitKeyVersion,
-		VaultSet, VaultSetVersion, WebSession []ent.Interceptor
+		AuditEvent, AuthFlow, ClockTick, ControlKey, DirectoryBlock,
+		FederatedIdentityCredential, GroupMember, LeaderLease, ManagedIdentity,
+		OAuthAppRole, OAuthAppRoleMapping, OAuthClient, OAuthConsent,
+		OAuthRefreshToken, Operation, OperationIdempotency, Principal, PrincipalMFA,
+		Project, RateLimitBucket, Resource, ResourceBackup, ResourceGroup,
+		ResourceIdentityAssignment, ResourceLock, RoleAssignment, RoleDefinition,
+		Secret, Setting, SetupToken, Subscription, Tenant, Token, TransitKey,
+		TransitKeyVersion, VaultSet, VaultSetVersion, WebSession []ent.Interceptor
 	}
 )

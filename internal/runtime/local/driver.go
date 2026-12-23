@@ -13,11 +13,13 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/philipota/minicloud/internal/account"
 	msipkg "github.com/philipota/minicloud/internal/msi"
 	"github.com/philipota/minicloud/internal/pki"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
+	"github.com/philipota/minicloud/internal/tlssidecar"
 )
 
 type Runner interface {
@@ -56,20 +58,23 @@ func (OSRunner) RunWithEnv(ctx context.Context, env map[string]string, stdin []b
 }
 
 type Config struct {
-	StateDir   string
-	SystemdDir string
-	RuntimeBin string
-	OwnerUser  string
-	OwnerGroup string
-	Runner     Runner
+	StateDir       string
+	SystemdDir     string
+	RuntimeBin     string
+	OwnerUser      string
+	OwnerGroup     string
+	InternalDomain string
+	Runner         Runner
 }
 
 type Driver struct {
-	cfg         Config
-	owner       account.Owner
-	ports       *PortAllocator
-	rootless    bool
-	trustBundle string
+	cfg            Config
+	owner          account.Owner
+	ports          *PortAllocator
+	rootless       bool
+	trustBundle    string
+	pki            *pki.Manager
+	internalDomain string
 }
 
 type resourceMeta struct {
@@ -131,10 +136,14 @@ func New(cfg Config) (*Driver, error) {
 	if err := pkiMgr.Ensure(); err != nil {
 		return nil, fmt.Errorf("pki interne: %w", err)
 	}
+	domain := strings.TrimSpace(cfg.InternalDomain)
+	if domain == "" {
+		domain = "home.lab"
+	}
 	return &Driver{
 		cfg: cfg, owner: owner,
 		ports: NewPortAllocator(filepath.Join(cfg.StateDir, "ports.json")), rootless: rootless,
-		trustBundle: pkiMgr.TrustBundlePath(),
+		trustBundle: pkiMgr.TrustBundlePath(), pki: pkiMgr, internalDomain: domain,
 	}, nil
 }
 
@@ -191,6 +200,21 @@ func msiAgentBinary() (string, error) {
 		return "", err
 	}
 	sibling := filepath.Join(filepath.Dir(exe), "minicloud-msi-agent")
+	if st, statErr := os.Stat(sibling); statErr == nil && !st.IsDir() {
+		return sibling, nil
+	}
+	return exe, nil
+}
+
+func tlsSidecarBinary() (string, error) {
+	if configured := strings.TrimSpace(os.Getenv("MINICLOUD_TLS_PROXY_BIN")); configured != "" {
+		return configured, nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	sibling := filepath.Join(filepath.Dir(exe), "minicloud-tls-proxy")
 	if st, statErr := os.Stat(sibling); statErr == nil && !st.IsDir() {
 		return sibling, nil
 	}
@@ -285,6 +309,45 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	if err := chownTree(msiDir, d.owner.UID, d.owner.GID); err != nil {
 		return cloudruntime.ObservedState{}, err
 	}
+	tlsEnabled := !spec.HostNetwork && !spec.NativeTLS && len(spec.Ports) > 0
+	var tlsCertDir, tlsConfigPath string
+	if tlsEnabled {
+		req := pki.ServerLeafRequest(spec.ResourceUID, d.internalDomain)
+		if _, _, files, err := d.pki.EnsureLeaf("tls-"+spec.ResourceUID, req, time.Time{}); err != nil {
+			return cloudruntime.ObservedState{}, err
+		} else {
+			tlsCertDir = files.Dir
+			if err := chownTree(tlsCertDir, d.owner.UID, d.owner.GID); err != nil {
+				return cloudruntime.ObservedState{}, err
+			}
+		}
+		var mappings []tlssidecar.Listener
+		for i, p := range spec.Ports {
+			mappings = append(mappings, tlssidecar.Listener{
+				Listen: fmt.Sprintf("0.0.0.0:%d", tlssidecar.DefaultFirstPort+i),
+				Target: fmt.Sprintf("127.0.0.1:%d", p.ContainerPort),
+			})
+		}
+		tlsCfgDir := filepath.Join(resDir, "tls")
+		if err := os.MkdirAll(tlsCfgDir, 0o700); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		if err := os.Chown(tlsCfgDir, d.owner.UID, d.owner.GID); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		rawCfg, err := json.MarshalIndent(tlssidecar.Config{Listeners: mappings}, "", "  ")
+		if err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		rawCfg = append(rawCfg, '\n')
+		tlsConfigPath = filepath.Join(tlsCfgDir, "config.json")
+		if err := writeFileMode(tlsConfigPath, rawCfg, 0o644); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		if err := os.Chown(tlsConfigPath, d.owner.UID, d.owner.GID); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+	}
 	env := map[string]string{}
 	for k, v := range spec.Env {
 		env[k] = v
@@ -371,12 +434,18 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	if agentErr != nil {
 		return cloudruntime.ObservedState{}, agentErr
 	}
+	tlsBinary, tlsErr := tlsSidecarBinary()
+	if tlsErr != nil {
+		return cloudruntime.ObservedState{}, tlsErr
+	}
 	unitContent, err := renderUnit(unitConfig{
 		PodmanBin: d.cfg.RuntimeBin, Spec: spec, Rootless: d.rootless, SELinux: selinuxEnabled(),
 		UID: uid, GID: gid, OwnerUID: d.owner.UID, OwnerGID: d.owner.GID, HostPorts: hostPorts,
 		EnvFile:  envFile,
 		FilesDir: filesDir, DataDir: dataDir, MSIDir: msiDir, MSIBinary: agentBinary, TrustBundle: d.trustBundle,
 		PodName: podName(spec.ResourceUID), SidecarName: sidecarName(spec.ResourceUID), Secrets: plan,
+		TLSEnabled: tlsEnabled, TLSConfigPath: tlsConfigPath, TLSCertDir: tlsCertDir,
+		TLSBinary: tlsBinary, TLSName: tlsSidecarName(spec.ResourceUID),
 	})
 	if err != nil {
 		return cloudruntime.ObservedState{}, err
@@ -454,6 +523,9 @@ func (d *Driver) Delete(ctx context.Context, resourceUID string) error {
 	_, _ = d.cfg.Runner.Run(ctx, d.cfg.RuntimeBin, "pod", "rm", "-f", podName(resourceUID))
 	if certDir, cerr := msipkg.CertDir(d.cfg.StateDir, resourceUID); cerr == nil {
 		_ = os.RemoveAll(certDir)
+	}
+	if d.pki != nil {
+		_ = d.pki.RemoveLeaf("tls-" + resourceUID)
 	}
 	d.removeSecrets(ctx, resourceUID, meta.SecretNames)
 	_ = d.ports.Release(resourceUID)

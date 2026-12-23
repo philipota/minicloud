@@ -79,6 +79,16 @@ func KeyHash(v string) predicate.ManagedIdentity {
 	return predicate.ManagedIdentity(sql.FieldEQ(FieldKeyHash, v))
 }
 
+// IdentityType applies equality check predicate on the "identity_type" field. It's identical to IdentityTypeEQ.
+func IdentityType(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldEQ(FieldIdentityType, v))
+}
+
+// Name applies equality check predicate on the "name" field. It's identical to NameEQ.
+func Name(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldEQ(FieldName, v))
+}
+
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
 func CreatedAt(v time.Time) predicate.ManagedIdentity {
 	return predicate.ManagedIdentity(sql.FieldEQ(FieldCreatedAt, v))
@@ -407,6 +417,136 @@ func KeyHashEqualFold(v string) predicate.ManagedIdentity {
 // KeyHashContainsFold applies the ContainsFold predicate on the "key_hash" field.
 func KeyHashContainsFold(v string) predicate.ManagedIdentity {
 	return predicate.ManagedIdentity(sql.FieldContainsFold(FieldKeyHash, v))
+}
+
+// IdentityTypeEQ applies the EQ predicate on the "identity_type" field.
+func IdentityTypeEQ(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldEQ(FieldIdentityType, v))
+}
+
+// IdentityTypeNEQ applies the NEQ predicate on the "identity_type" field.
+func IdentityTypeNEQ(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldNEQ(FieldIdentityType, v))
+}
+
+// IdentityTypeIn applies the In predicate on the "identity_type" field.
+func IdentityTypeIn(vs ...string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldIn(FieldIdentityType, vs...))
+}
+
+// IdentityTypeNotIn applies the NotIn predicate on the "identity_type" field.
+func IdentityTypeNotIn(vs ...string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldNotIn(FieldIdentityType, vs...))
+}
+
+// IdentityTypeGT applies the GT predicate on the "identity_type" field.
+func IdentityTypeGT(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldGT(FieldIdentityType, v))
+}
+
+// IdentityTypeGTE applies the GTE predicate on the "identity_type" field.
+func IdentityTypeGTE(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldGTE(FieldIdentityType, v))
+}
+
+// IdentityTypeLT applies the LT predicate on the "identity_type" field.
+func IdentityTypeLT(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldLT(FieldIdentityType, v))
+}
+
+// IdentityTypeLTE applies the LTE predicate on the "identity_type" field.
+func IdentityTypeLTE(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldLTE(FieldIdentityType, v))
+}
+
+// IdentityTypeContains applies the Contains predicate on the "identity_type" field.
+func IdentityTypeContains(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldContains(FieldIdentityType, v))
+}
+
+// IdentityTypeHasPrefix applies the HasPrefix predicate on the "identity_type" field.
+func IdentityTypeHasPrefix(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldHasPrefix(FieldIdentityType, v))
+}
+
+// IdentityTypeHasSuffix applies the HasSuffix predicate on the "identity_type" field.
+func IdentityTypeHasSuffix(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldHasSuffix(FieldIdentityType, v))
+}
+
+// IdentityTypeEqualFold applies the EqualFold predicate on the "identity_type" field.
+func IdentityTypeEqualFold(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldEqualFold(FieldIdentityType, v))
+}
+
+// IdentityTypeContainsFold applies the ContainsFold predicate on the "identity_type" field.
+func IdentityTypeContainsFold(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldContainsFold(FieldIdentityType, v))
+}
+
+// NameEQ applies the EQ predicate on the "name" field.
+func NameEQ(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldEQ(FieldName, v))
+}
+
+// NameNEQ applies the NEQ predicate on the "name" field.
+func NameNEQ(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldNEQ(FieldName, v))
+}
+
+// NameIn applies the In predicate on the "name" field.
+func NameIn(vs ...string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldIn(FieldName, vs...))
+}
+
+// NameNotIn applies the NotIn predicate on the "name" field.
+func NameNotIn(vs ...string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldNotIn(FieldName, vs...))
+}
+
+// NameGT applies the GT predicate on the "name" field.
+func NameGT(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldGT(FieldName, v))
+}
+
+// NameGTE applies the GTE predicate on the "name" field.
+func NameGTE(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldGTE(FieldName, v))
+}
+
+// NameLT applies the LT predicate on the "name" field.
+func NameLT(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldLT(FieldName, v))
+}
+
+// NameLTE applies the LTE predicate on the "name" field.
+func NameLTE(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldLTE(FieldName, v))
+}
+
+// NameContains applies the Contains predicate on the "name" field.
+func NameContains(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldContains(FieldName, v))
+}
+
+// NameHasPrefix applies the HasPrefix predicate on the "name" field.
+func NameHasPrefix(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldHasPrefix(FieldName, v))
+}
+
+// NameHasSuffix applies the HasSuffix predicate on the "name" field.
+func NameHasSuffix(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldHasSuffix(FieldName, v))
+}
+
+// NameEqualFold applies the EqualFold predicate on the "name" field.
+func NameEqualFold(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldEqualFold(FieldName, v))
+}
+
+// NameContainsFold applies the ContainsFold predicate on the "name" field.
+func NameContainsFold(v string) predicate.ManagedIdentity {
+	return predicate.ManagedIdentity(sql.FieldContainsFold(FieldName, v))
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.

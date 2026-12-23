@@ -296,6 +296,10 @@ func BuildRelease(ctx context.Context, runner Runner, sourceDir, version, goos, 
 	if err != nil {
 		return "", "", err
 	}
+	tlsProxyData, err := buildStatic(sourceDir, "./cmd/tls-proxy", "minicloud-tls-proxy")
+	if err != nil {
+		return "", "", err
+	}
 	providerDir := filepath.Join(sourceDir, "provider-opentofu")
 	providerData, err := build(providerDir, ".", "terraform-provider-minicloud")
 	if err != nil {
@@ -304,6 +308,7 @@ func BuildRelease(ctx context.Context, runner Runner, sourceDir, version, goos, 
 	files["bin/minicloud"] = minicloudData
 	files["bin/cloudd"] = clouddData
 	files["bin/minicloud-msi-agent"] = msiAgentData
+	files["bin/minicloud-tls-proxy"] = tlsProxyData
 	files["bin/terraform-provider-minicloud"] = providerData
 	if readme, err := os.ReadFile(filepath.Join(sourceDir, "README.md")); err == nil {
 		files["README.md"] = readme

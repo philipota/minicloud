@@ -497,7 +497,7 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 	cat := catalog.NewRegistry()
 	rtDriver, err := backends.Open(backends.Options{
 		Name: cfg.RuntimeBackend, StateDir: stateDir, AppUser: cfg.AppUser, AppGroup: cfg.AppGroup,
-		SystemdDir: os.Getenv("MINICLOUD_SYSTEMD_DIR"),
+		SystemdDir: os.Getenv("MINICLOUD_SYSTEMD_DIR"), InternalDomain: cfg.InternalDomain,
 	})
 	if err != nil {
 		_ = st.Close()
@@ -540,7 +540,7 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 	cat := catalog.NewRegistry()
 	rtDriver, err := backends.Open(backends.Options{
 		Name: cfg.RuntimeBackend, StateDir: stateDir, AppUser: cfg.AppUser, AppGroup: cfg.AppGroup,
-		SystemdDir: os.Getenv("MINICLOUD_SYSTEMD_DIR"),
+		SystemdDir: os.Getenv("MINICLOUD_SYSTEMD_DIR"), InternalDomain: cfg.InternalDomain,
 	})
 	if err != nil {
 		_ = st.Close()

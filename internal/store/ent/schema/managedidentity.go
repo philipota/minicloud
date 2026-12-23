@@ -18,9 +18,11 @@ func (ManagedIdentity) Fields() []ent.Field {
 	return []ent.Field{
 		field.String("principal_uid").MaxLen(64).Unique(),
 		field.String("tenant_uid").MaxLen(64),
-		field.String("resource_uid").MaxLen(64).Unique(),
+		field.String("resource_uid").MaxLen(64).Default(""),
 		field.String("client_id").MaxLen(64).Unique(),
 		field.String("key_hash"),
+		field.String("identity_type").Default("SystemAssigned"),
+		field.String("name").MaxLen(128).Default(""),
 		field.Time("created_at"),
 	}
 }

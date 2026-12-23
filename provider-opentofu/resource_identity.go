@@ -21,7 +21,14 @@ func resourceResourceIdentity() *schema.Resource {
 			if diags := m.requireAPIClient(); diags.HasError() {
 				return diags
 			}
-			mi, err := m.client.EnableManagedIdentity(ctx, tenantOf(d, m), d.Get("project").(string), d.Get("resource_group").(string), d.Get("provider_type").(string), d.Get("type").(string), d.Get("name").(string))
+			refs := stringList(d.Get("user_assigned_identities"))
+			var mi ManagedIdentity
+			var err error
+			if len(refs) > 0 {
+				mi, err = m.client.EnableManagedIdentityWithUserAssigned(ctx, tenantOf(d, m), d.Get("project").(string), d.Get("resource_group").(string), d.Get("provider_type").(string), d.Get("type").(string), d.Get("name").(string), refs)
+			} else {
+				mi, err = m.client.EnableManagedIdentity(ctx, tenantOf(d, m), d.Get("project").(string), d.Get("resource_group").(string), d.Get("provider_type").(string), d.Get("type").(string), d.Get("name").(string))
+			}
 			if err != nil {
 				return diag.FromErr(err)
 			}
@@ -29,6 +36,24 @@ func resourceResourceIdentity() *schema.Resource {
 			_ = d.Set("principal_id", mi.PrincipalUID)
 			_ = d.Set("client_id", mi.ClientID)
 			_ = d.Set("token_endpoint", mi.TokenEndpoint)
+			_ = d.Set("user_assigned_identities", userAssignedNames(mi.UserAssignedIdentities))
+			return nil
+		},
+		UpdateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
+			if d.HasChange("user_assigned_identities") {
+				mi, err := m.client.EnableManagedIdentityWithUserAssigned(ctx, tenantOf(d, m), d.Get("project").(string), d.Get("resource_group").(string), d.Get("provider_type").(string), d.Get("type").(string), d.Get("name").(string), stringList(d.Get("user_assigned_identities")))
+				if err != nil {
+					return diag.FromErr(err)
+				}
+				_ = d.Set("principal_id", mi.PrincipalUID)
+				_ = d.Set("client_id", mi.ClientID)
+				_ = d.Set("token_endpoint", mi.TokenEndpoint)
+				_ = d.Set("user_assigned_identities", userAssignedNames(mi.UserAssignedIdentities))
+			}
 			return nil
 		},
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -47,6 +72,7 @@ func resourceResourceIdentity() *schema.Resource {
 			_ = d.Set("principal_id", mi.PrincipalUID)
 			_ = d.Set("client_id", mi.ClientID)
 			_ = d.Set("token_endpoint", mi.TokenEndpoint)
+			_ = d.Set("user_assigned_identities", userAssignedNames(mi.UserAssignedIdentities))
 			return nil
 		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -61,15 +87,16 @@ func resourceResourceIdentity() *schema.Resource {
 		},
 		Importer: &schema.ResourceImporter{StateContext: importResourceIdentityState},
 		Schema: map[string]*schema.Schema{
-			"tenant":         {Type: schema.TypeString, Optional: true, ForceNew: true},
-			"project":        {Type: schema.TypeString, Required: true, ForceNew: true},
-			"resource_group": {Type: schema.TypeString, Required: true, ForceNew: true},
-			"provider_type":  {Type: schema.TypeString, Required: true, ForceNew: true},
-			"type":           {Type: schema.TypeString, Required: true, ForceNew: true},
-			"name":           {Type: schema.TypeString, Required: true, ForceNew: true},
-			"principal_id":   {Type: schema.TypeString, Computed: true},
-			"client_id":      {Type: schema.TypeString, Computed: true},
-			"token_endpoint": {Type: schema.TypeString, Computed: true},
+			"tenant":                   {Type: schema.TypeString, Optional: true, ForceNew: true},
+			"project":                  {Type: schema.TypeString, Required: true, ForceNew: true},
+			"resource_group":           {Type: schema.TypeString, Required: true, ForceNew: true},
+			"provider_type":            {Type: schema.TypeString, Required: true, ForceNew: true},
+			"type":                     {Type: schema.TypeString, Required: true, ForceNew: true},
+			"name":                     {Type: schema.TypeString, Required: true, ForceNew: true},
+			"user_assigned_identities": {Type: schema.TypeList, Optional: true, Elem: &schema.Schema{Type: schema.TypeString}, Description: "Attached user-assigned managed identity names/UIDs"},
+			"principal_id":             {Type: schema.TypeString, Computed: true},
+			"client_id":                {Type: schema.TypeString, Computed: true},
+			"token_endpoint":           {Type: schema.TypeString, Computed: true},
 		},
 	}
 }
@@ -96,4 +123,16 @@ func importResourceIdentityState(ctx context.Context, d *schema.ResourceData, me
 	_ = d.Set("name", parts[4])
 	d.SetId(identityID(parts[0], parts[1], parts[2], parts[3], parts[4]))
 	return []*schema.ResourceData{d}, nil
+}
+
+func userAssignedNames(items []UserAssignedIdentity) []string {
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		if item.Name != "" {
+			out = append(out, item.Name)
+		} else {
+			out = append(out, item.ClientID)
+		}
+	}
+	return out
 }

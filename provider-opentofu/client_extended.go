@@ -112,18 +112,26 @@ func (c *Client) DeleteLock(ctx context.Context, tenant, project, group, name, r
 // user-held secret: token acquisition is handled inside the workload pod by
 // the platform MSI sidecar.
 type ManagedIdentity struct {
-	PrincipalUID  string    `json:"principalId"`
-	TenantUID     string    `json:"tenantId"`
-	ResourceUID   string    `json:"resourceUid"`
-	ClientID      string    `json:"clientId"`
-	Type          string    `json:"type"`
-	TokenEndpoint string    `json:"tokenEndpoint,omitempty"`
-	CreatedAt     time.Time `json:"createdAt"`
+	PrincipalUID           string                 `json:"principalId"`
+	TenantUID              string                 `json:"tenantId"`
+	ResourceUID            string                 `json:"resourceUid"`
+	ClientID               string                 `json:"clientId"`
+	Type                   string                 `json:"type"`
+	TokenEndpoint          string                 `json:"tokenEndpoint,omitempty"`
+	UserAssignedIdentities []UserAssignedIdentity `json:"userAssignedIdentities,omitempty"`
+	CreatedAt              time.Time              `json:"createdAt"`
 }
 
 func (c *Client) EnableManagedIdentity(ctx context.Context, tenant, project, group, provider, typ, name string) (ManagedIdentity, error) {
 	var out ManagedIdentity
 	_, _, err := c.do(ctx, http.MethodPut, resourcePath(tenant, project, group, provider, typ, name)+"/identity", nil, nil, &out)
+	return out, err
+}
+
+func (c *Client) EnableManagedIdentityWithUserAssigned(ctx context.Context, tenant, project, group, provider, typ, name string, refs []string) (ManagedIdentity, error) {
+	var out ManagedIdentity
+	body := map[string]any{"userAssignedIdentities": refs}
+	_, _, err := c.do(ctx, http.MethodPut, resourcePath(tenant, project, group, provider, typ, name)+"/identity", body, nil, &out)
 	return out, err
 }
 
@@ -238,11 +246,12 @@ func (c *Client) RemoveGroupMember(ctx context.Context, tenant, groupUID, princi
 // ApplicationUpdate is a partial OIDC application patch. Pointer fields are
 // only applied when non-nil; slices replace the full list when non-nil.
 type ApplicationUpdate struct {
-	Name         *string  `json:"name,omitempty"`
-	Public       *bool    `json:"public,omitempty"`
-	RedirectURIs []string `json:"redirectUris,omitempty"`
-	Scopes       []string `json:"scopes,omitempty"`
-	Trusted      *bool    `json:"trusted,omitempty"`
+	Name              *string  `json:"name,omitempty"`
+	Public            *bool    `json:"public,omitempty"`
+	RedirectURIs      []string `json:"redirectUris,omitempty"`
+	Scopes            []string `json:"scopes,omitempty"`
+	Trusted           *bool    `json:"trusted,omitempty"`
+	ClientCertificate *string  `json:"clientCertificate,omitempty"`
 }
 
 func (c *Client) UpdateApplication(ctx context.Context, tenant, clientID string, patch ApplicationUpdate) (ApplicationCreated, error) {

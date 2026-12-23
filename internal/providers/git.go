@@ -50,6 +50,10 @@ type gitProvider struct {
 }
 
 func defaultGitAPIBase(r domain.Resource, outputs map[string]any) string {
+	return gitAPIBaseFor("", r, outputs)
+}
+
+func gitAPIBaseFor(stateDir string, r domain.Resource, outputs map[string]any) string {
 	host, _ := outputs["host"].(string)
 	if host == "" {
 		host = "127.0.0.1"
@@ -58,10 +62,18 @@ func defaultGitAPIBase(r domain.Resource, outputs map[string]any) string {
 	if port <= 0 {
 		return ""
 	}
-	return "http://" + net.JoinHostPort(host, strconv.Itoa(port))
+	scheme := "http"
+	if strings.TrimSpace(stateDir) != "" {
+		scheme = "https"
+	}
+	return scheme + "://" + net.JoinHostPort(host, strconv.Itoa(port))
 }
 
 func updateForgejoUserEmail(ctx context.Context, baseURL, username, password, email string) error {
+	return updateForgejoUserEmailWithClient(ctx, baseURL, username, password, email, &http.Client{Timeout: 10 * time.Second})
+}
+
+func updateForgejoUserEmailWithClient(ctx context.Context, baseURL, username, password, email string, client *http.Client) error {
 	if baseURL == "" {
 		return errors.New("URL API Forgejo indisponible")
 	}
@@ -72,7 +84,6 @@ func updateForgejoUserEmail(ctx context.Context, baseURL, username, password, em
 	}
 	req.SetBasicAuth(username, password)
 	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
@@ -273,9 +284,9 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 				if p.apiBase != nil {
 					base = p.apiBase(r, outputs)
 				} else {
-					base = defaultGitAPIBase(r, outputs)
+					base = gitAPIBaseFor(p.stateDir, r, outputs)
 				}
-				if err := updateForgejoUserEmail(ctx, base, spec.Admin.Username, adminPassword, spec.Admin.Email); err != nil {
+				if err := updateForgejoUserEmailWithClient(ctx, base, spec.Admin.Username, adminPassword, spec.Admin.Email, providerHTTPClient(p.stateDir, 10*time.Second)); err != nil {
 					return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin user email update: %w", err)
 				}
 			}

@@ -261,3 +261,38 @@ func TestCARotationOverlapKeepsExistingLeavesValid(t *testing.T) {
 	}
 	_ = atRootRot
 }
+
+func TestRenewDueLeavesRenewsMetadataBackedLeaf(t *testing.T) {
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	now := base
+	m, err := NewManagerWithConfig(t.TempDir(), Config{Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := CertificateRequest{DNSNames: []string{"svc.home.lab"}, ServerAuth: true}
+	issued, _, _, err := m.EnsureLeaf("svc", req, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renewed, err := m.RenewDueLeaves(now.Add(10 * 24 * time.Hour))
+	if err != nil || len(renewed) != 0 {
+		t.Fatalf("early renewal=%v err=%v", renewed, err)
+	}
+	now = base.Add(70 * 24 * time.Hour)
+	renewed, err = m.RenewDueLeaves(now)
+	if err != nil || len(renewed) != 1 || renewed[0] != "svc" {
+		t.Fatalf("renewal=%v err=%v", renewed, err)
+	}
+	files, _ := m.leafFiles("svc")
+	raw, _ := os.ReadFile(files.CertPath)
+	cert, _ := ParseCertificate(raw)
+	if cert.SerialNumber.String() == issued.SerialNumber {
+		t.Fatal("leaf not renewed")
+	}
+	if fi, _ := os.Stat(files.KeyPath); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("renewed key perm=%v", fi.Mode().Perm())
+	}
+	if _, err := os.Stat(filepath.Join(files.Dir, "meta.json")); err != nil {
+		t.Fatalf("metadata lost: %v", err)
+	}
+}

@@ -21,6 +21,10 @@ const (
 	FieldClientID = "client_id"
 	// FieldKeyHash holds the string denoting the key_hash field in the database.
 	FieldKeyHash = "key_hash"
+	// FieldIdentityType holds the string denoting the identity_type field in the database.
+	FieldIdentityType = "identity_type"
+	// FieldName holds the string denoting the name field in the database.
+	FieldName = "name"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// Table holds the table name of the managedidentity in the database.
@@ -35,6 +39,8 @@ var Columns = []string{
 	FieldResourceUID,
 	FieldClientID,
 	FieldKeyHash,
+	FieldIdentityType,
+	FieldName,
 	FieldCreatedAt,
 }
 
@@ -53,10 +59,18 @@ var (
 	PrincipalUIDValidator func(string) error
 	// TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
 	TenantUIDValidator func(string) error
+	// DefaultResourceUID holds the default value on creation for the "resource_uid" field.
+	DefaultResourceUID string
 	// ResourceUIDValidator is a validator for the "resource_uid" field. It is called by the builders before save.
 	ResourceUIDValidator func(string) error
 	// ClientIDValidator is a validator for the "client_id" field. It is called by the builders before save.
 	ClientIDValidator func(string) error
+	// DefaultIdentityType holds the default value on creation for the "identity_type" field.
+	DefaultIdentityType string
+	// DefaultName holds the default value on creation for the "name" field.
+	DefaultName string
+	// NameValidator is a validator for the "name" field. It is called by the builders before save.
+	NameValidator func(string) error
 )
 
 // OrderOption defines the ordering options for the ManagedIdentity queries.
@@ -90,6 +104,16 @@ func ByClientID(opts ...sql.OrderTermOption) OrderOption {
 // ByKeyHash orders the results by the key_hash field.
 func ByKeyHash(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldKeyHash, opts...).ToFunc()
+}
+
+// ByIdentityType orders the results by the identity_type field.
+func ByIdentityType(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldIdentityType, opts...).ToFunc()
+}
+
+// ByName orders the results by the name field.
+func ByName(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldName, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.

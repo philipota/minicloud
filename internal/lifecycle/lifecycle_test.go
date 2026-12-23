@@ -580,8 +580,8 @@ func TestInstallPersistsRuntimeBackendAndRejectsChange(t *testing.T) {
 	if !strings.Contains(string(bootRaw), `"runtimeBackend": "local-systemd-podman"`) {
 		t.Fatalf("bootstrap.json missing runtimeBackend: %s", bootRaw)
 	}
-	if _, err := mgr.Install(context.Background(), InstallOptions{Prefix: filepath.Join(dir, "opt2"), StateDir: filepath.Join(dir, "state2"), SystemdDir: unitDir, Archive: archive, NoStart: true, Listen: "127.0.0.1:19444", RuntimeBackend: "k3s"}); err == nil || !strings.Contains(err.Error(), "non implémenté") {
-		t.Fatalf("k3s install accepted: %v", err)
+	if _, err := mgr.Install(context.Background(), InstallOptions{Prefix: filepath.Join(dir, "opt2"), StateDir: filepath.Join(dir, "state2"), SystemdDir: unitDir, Archive: archive, NoStart: true, Listen: "127.0.0.1:19444", RuntimeBackend: "k3s"}); err != nil {
+		t.Fatalf("k3s install rejected: %v", err)
 	}
 	if _, err := mgr.Install(context.Background(), InstallOptions{Prefix: prefix, Archive: archive, RuntimeBackend: "k3s"}); err == nil || !strings.Contains(err.Error(), "changement") {
 		t.Fatalf("backend change accepted on install: %v", err)

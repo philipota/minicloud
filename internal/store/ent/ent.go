@@ -17,6 +17,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/clocktick"
 	"github.com/philipota/minicloud/internal/store/ent/controlkey"
 	"github.com/philipota/minicloud/internal/store/ent/directoryblock"
+	"github.com/philipota/minicloud/internal/store/ent/federatedidentitycredential"
 	"github.com/philipota/minicloud/internal/store/ent/groupmember"
 	"github.com/philipota/minicloud/internal/store/ent/leaderlease"
 	"github.com/philipota/minicloud/internal/store/ent/managedidentity"
@@ -34,6 +35,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/resource"
 	"github.com/philipota/minicloud/internal/store/ent/resourcebackup"
 	"github.com/philipota/minicloud/internal/store/ent/resourcegroup"
+	"github.com/philipota/minicloud/internal/store/ent/resourceidentityassignment"
 	"github.com/philipota/minicloud/internal/store/ent/resourcelock"
 	"github.com/philipota/minicloud/internal/store/ent/roleassignment"
 	"github.com/philipota/minicloud/internal/store/ent/roledefinition"
@@ -108,42 +110,44 @@ var (
 func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
-			auditevent.Table:           auditevent.ValidColumn,
-			authflow.Table:             authflow.ValidColumn,
-			clocktick.Table:            clocktick.ValidColumn,
-			controlkey.Table:           controlkey.ValidColumn,
-			directoryblock.Table:       directoryblock.ValidColumn,
-			groupmember.Table:          groupmember.ValidColumn,
-			leaderlease.Table:          leaderlease.ValidColumn,
-			managedidentity.Table:      managedidentity.ValidColumn,
-			oauthapprole.Table:         oauthapprole.ValidColumn,
-			oauthapprolemapping.Table:  oauthapprolemapping.ValidColumn,
-			oauthclient.Table:          oauthclient.ValidColumn,
-			oauthconsent.Table:         oauthconsent.ValidColumn,
-			oauthrefreshtoken.Table:    oauthrefreshtoken.ValidColumn,
-			operation.Table:            operation.ValidColumn,
-			operationidempotency.Table: operationidempotency.ValidColumn,
-			principal.Table:            principal.ValidColumn,
-			principalmfa.Table:         principalmfa.ValidColumn,
-			project.Table:              project.ValidColumn,
-			ratelimitbucket.Table:      ratelimitbucket.ValidColumn,
-			resource.Table:             resource.ValidColumn,
-			resourcebackup.Table:       resourcebackup.ValidColumn,
-			resourcegroup.Table:        resourcegroup.ValidColumn,
-			resourcelock.Table:         resourcelock.ValidColumn,
-			roleassignment.Table:       roleassignment.ValidColumn,
-			roledefinition.Table:       roledefinition.ValidColumn,
-			secret.Table:               secret.ValidColumn,
-			setting.Table:              setting.ValidColumn,
-			setuptoken.Table:           setuptoken.ValidColumn,
-			subscription.Table:         subscription.ValidColumn,
-			tenant.Table:               tenant.ValidColumn,
-			token.Table:                token.ValidColumn,
-			transitkey.Table:           transitkey.ValidColumn,
-			transitkeyversion.Table:    transitkeyversion.ValidColumn,
-			vaultset.Table:             vaultset.ValidColumn,
-			vaultsetversion.Table:      vaultsetversion.ValidColumn,
-			websession.Table:           websession.ValidColumn,
+			auditevent.Table:                  auditevent.ValidColumn,
+			authflow.Table:                    authflow.ValidColumn,
+			clocktick.Table:                   clocktick.ValidColumn,
+			controlkey.Table:                  controlkey.ValidColumn,
+			directoryblock.Table:              directoryblock.ValidColumn,
+			federatedidentitycredential.Table: federatedidentitycredential.ValidColumn,
+			groupmember.Table:                 groupmember.ValidColumn,
+			leaderlease.Table:                 leaderlease.ValidColumn,
+			managedidentity.Table:             managedidentity.ValidColumn,
+			oauthapprole.Table:                oauthapprole.ValidColumn,
+			oauthapprolemapping.Table:         oauthapprolemapping.ValidColumn,
+			oauthclient.Table:                 oauthclient.ValidColumn,
+			oauthconsent.Table:                oauthconsent.ValidColumn,
+			oauthrefreshtoken.Table:           oauthrefreshtoken.ValidColumn,
+			operation.Table:                   operation.ValidColumn,
+			operationidempotency.Table:        operationidempotency.ValidColumn,
+			principal.Table:                   principal.ValidColumn,
+			principalmfa.Table:                principalmfa.ValidColumn,
+			project.Table:                     project.ValidColumn,
+			ratelimitbucket.Table:             ratelimitbucket.ValidColumn,
+			resource.Table:                    resource.ValidColumn,
+			resourcebackup.Table:              resourcebackup.ValidColumn,
+			resourcegroup.Table:               resourcegroup.ValidColumn,
+			resourceidentityassignment.Table:  resourceidentityassignment.ValidColumn,
+			resourcelock.Table:                resourcelock.ValidColumn,
+			roleassignment.Table:              roleassignment.ValidColumn,
+			roledefinition.Table:              roledefinition.ValidColumn,
+			secret.Table:                      secret.ValidColumn,
+			setting.Table:                     setting.ValidColumn,
+			setuptoken.Table:                  setuptoken.ValidColumn,
+			subscription.Table:                subscription.ValidColumn,
+			tenant.Table:                      tenant.ValidColumn,
+			token.Table:                       token.ValidColumn,
+			transitkey.Table:                  transitkey.ValidColumn,
+			transitkeyversion.Table:           transitkeyversion.ValidColumn,
+			vaultset.Table:                    vaultset.ValidColumn,
+			vaultsetversion.Table:             vaultsetversion.ValidColumn,
+			websession.Table:                  websession.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)

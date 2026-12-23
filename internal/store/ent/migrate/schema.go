@@ -120,6 +120,30 @@ var (
 			},
 		},
 	}
+	// FederatedIdentityCredentialsColumns holds the columns for the "federated_identity_credentials" table.
+	FederatedIdentityCredentialsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "identity_principal_uid", Type: field.TypeString, Size: 64},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
+		{Name: "name", Type: field.TypeString, Size: 128},
+		{Name: "issuer", Type: field.TypeString},
+		{Name: "subject", Type: field.TypeString},
+		{Name: "audiences", Type: field.TypeJSON},
+		{Name: "created_at", Type: field.TypeTime},
+	}
+	// FederatedIdentityCredentialsTable holds the schema information for the "federated_identity_credentials" table.
+	FederatedIdentityCredentialsTable = &schema.Table{
+		Name:       "federated_identity_credentials",
+		Columns:    FederatedIdentityCredentialsColumns,
+		PrimaryKey: []*schema.Column{FederatedIdentityCredentialsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "federatedidentitycredential_identity_principal_uid_name",
+				Unique:  true,
+				Columns: []*schema.Column{FederatedIdentityCredentialsColumns[1], FederatedIdentityCredentialsColumns[3]},
+			},
+		},
+	}
 	// GroupMembersColumns holds the columns for the "group_members" table.
 	GroupMembersColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -171,9 +195,11 @@ var (
 		{Name: "id", Type: field.TypeInt, Increment: true},
 		{Name: "principal_uid", Type: field.TypeString, Unique: true, Size: 64},
 		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
-		{Name: "resource_uid", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "resource_uid", Type: field.TypeString, Size: 64, Default: ""},
 		{Name: "client_id", Type: field.TypeString, Unique: true, Size: 64},
 		{Name: "key_hash", Type: field.TypeString},
+		{Name: "identity_type", Type: field.TypeString, Default: "SystemAssigned"},
+		{Name: "name", Type: field.TypeString, Size: 128, Default: ""},
 		{Name: "created_at", Type: field.TypeTime},
 	}
 	// ManagedIdentitiesTable holds the schema information for the "managed_identities" table.
@@ -234,6 +260,7 @@ var (
 		{Name: "name", Type: field.TypeString, Size: 128},
 		{Name: "public", Type: field.TypeBool, Default: false},
 		{Name: "secret_hash", Type: field.TypeString, Size: 128, Default: ""},
+		{Name: "client_certificate", Type: field.TypeString, Size: 2147483647, Default: ""},
 		{Name: "redirect_uris", Type: field.TypeJSON, Nullable: true},
 		{Name: "scopes", Type: field.TypeJSON, Nullable: true},
 		{Name: "trusted", Type: field.TypeBool, Default: false},
@@ -532,6 +559,27 @@ var (
 				Name:    "resourcegroup_project_uid_name",
 				Unique:  true,
 				Columns: []*schema.Column{ResourceGroupsColumns[2], ResourceGroupsColumns[3]},
+			},
+		},
+	}
+	// ResourceIdentityAssignmentsColumns holds the columns for the "resource_identity_assignments" table.
+	ResourceIdentityAssignmentsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
+		{Name: "resource_uid", Type: field.TypeString, Size: 64},
+		{Name: "identity_principal_uid", Type: field.TypeString, Size: 64},
+		{Name: "created_at", Type: field.TypeTime},
+	}
+	// ResourceIdentityAssignmentsTable holds the schema information for the "resource_identity_assignments" table.
+	ResourceIdentityAssignmentsTable = &schema.Table{
+		Name:       "resource_identity_assignments",
+		Columns:    ResourceIdentityAssignmentsColumns,
+		PrimaryKey: []*schema.Column{ResourceIdentityAssignmentsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "resourceidentityassignment_resource_uid_identity_principal_uid",
+				Unique:  true,
+				Columns: []*schema.Column{ResourceIdentityAssignmentsColumns[2], ResourceIdentityAssignmentsColumns[3]},
 			},
 		},
 	}
@@ -851,6 +899,7 @@ var (
 		ClockTicksTable,
 		ControlKeysTable,
 		DirectoryBlocksTable,
+		FederatedIdentityCredentialsTable,
 		GroupMembersTable,
 		LeaderLeasesTable,
 		ManagedIdentitiesTable,
@@ -868,6 +917,7 @@ var (
 		ResourcesTable,
 		ResourceBackupsTable,
 		ResourceGroupsTable,
+		ResourceIdentityAssignmentsTable,
 		ResourceLocksTable,
 		RoleAssignmentsTable,
 		RoleDefinitionsTable,
@@ -900,6 +950,9 @@ func init() {
 	}
 	DirectoryBlocksTable.Annotation = &entsql.Annotation{
 		Table: "directory_blocks",
+	}
+	FederatedIdentityCredentialsTable.Annotation = &entsql.Annotation{
+		Table: "federated_identity_credentials",
 	}
 	GroupMembersTable.Annotation = &entsql.Annotation{
 		Table: "group_members",
@@ -951,6 +1004,9 @@ func init() {
 	}
 	ResourceGroupsTable.Annotation = &entsql.Annotation{
 		Table: "resource_groups",
+	}
+	ResourceIdentityAssignmentsTable.Annotation = &entsql.Annotation{
+		Table: "resource_identity_assignments",
 	}
 	ResourceLocksTable.Annotation = &entsql.Annotation{
 		Table: "resource_locks",

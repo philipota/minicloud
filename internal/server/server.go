@@ -73,6 +73,8 @@ type Server struct {
 	mfaFlows      map[string]mfaFlow
 	loginMu       sync.Mutex
 	loginAttempts map[string]loginAttempt
+	assertionMu   sync.Mutex
+	assertionJTIs map[string]time.Time
 	portalCSP     string
 }
 type ctxKey string
@@ -114,7 +116,7 @@ func New(cfg Config, deps Deps) (*Server, error) {
 	}
 	s := &Server{
 		cfg: cfg, deps: deps, mux: http.NewServeMux(), webSessions: webSessions,
-		idp: idp, pki: pkiMgr, builtinFlows: map[string]builtinFlow{}, mfaFlows: map[string]mfaFlow{}, loginAttempts: map[string]loginAttempt{}, portalCSP: buildPortalCSP(),
+		idp: idp, pki: pkiMgr, assertionJTIs: map[string]time.Time{}, builtinFlows: map[string]builtinFlow{}, mfaFlows: map[string]mfaFlow{}, loginAttempts: map[string]loginAttempt{}, portalCSP: buildPortalCSP(),
 	}
 	s.routes()
 	if err := s.SyncManagedIdentityCertificates(context.Background()); err != nil {
@@ -299,6 +301,16 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /identity/{tenant}/v1/logout", s.handleIdentityLogout)
 	s.mux.HandleFunc("POST /identity/{tenant}/v1/revoke", s.handleIdentityRevoke)
 	s.mux.HandleFunc("POST /identity/{tenant}/v1/introspect", s.handleIdentityIntrospect)
+	s.mux.HandleFunc("GET /identity/{tenant}/v2.0/.well-known/openid-configuration", s.handleIdentityDiscovery)
+	s.mux.HandleFunc("GET /identity/{tenant}/v2.0/jwks", s.handleIdentityJWKS)
+	s.mux.HandleFunc("GET /identity/{tenant}/v2.0/authorize", s.handleIdentityAuthorize)
+	s.mux.HandleFunc("POST /identity/{tenant}/v2.0/authorize", s.handleIdentityAuthorize)
+	s.mux.HandleFunc("POST /identity/{tenant}/v2.0/token", s.handleIdentityToken)
+	s.mux.HandleFunc("GET /identity/{tenant}/v2.0/userinfo", s.handleIdentityUserinfo)
+	s.mux.HandleFunc("POST /identity/{tenant}/v2.0/userinfo", s.handleIdentityUserinfo)
+	s.mux.HandleFunc("GET /identity/{tenant}/v2.0/logout", s.handleIdentityLogout)
+	s.mux.HandleFunc("POST /identity/{tenant}/v2.0/revoke", s.handleIdentityRevoke)
+	s.mux.HandleFunc("POST /identity/{tenant}/v2.0/introspect", s.handleIdentityIntrospect)
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/directory/users", s.auth(s.handleDirectoryUsersList))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/directory/users", s.auth(s.handleDirectoryUserCreate))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/directory/users/{uid}", s.auth(s.handleDirectoryUserGet))
@@ -308,6 +320,13 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/directory/users/{uid}/mfa/reset", s.auth(s.handleUserMFAReset))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/directory/principals", s.auth(s.handleDirectoryPrincipalsList))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/managedIdentities", s.auth(s.handleManagedIdentitiesList))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/userAssignedIdentities", s.auth(s.handleUserAssignedIdentitiesList))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/userAssignedIdentities", s.auth(s.handleUserAssignedIdentityCreate))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/userAssignedIdentities/{ref}", s.auth(s.handleUserAssignedIdentityGet))
+	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/userAssignedIdentities/{ref}", s.auth(s.handleUserAssignedIdentityDelete))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/userAssignedIdentities/{ref}/federatedIdentityCredentials", s.auth(s.handleFederatedCredentialsList))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/userAssignedIdentities/{ref}/federatedIdentityCredentials", s.auth(s.handleFederatedCredentialCreate))
+	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/userAssignedIdentities/{ref}/federatedIdentityCredentials/{name}", s.auth(s.handleFederatedCredentialDelete))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/applications", s.auth(s.handleApplicationsList))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/applications", s.auth(s.handleApplicationCreate))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/applications/{clientId}", s.auth(s.handleApplicationGet))
@@ -427,4 +446,27 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
 		paths[x] = map[string]any{"get": map[string]any{"responses": map[string]any{"200": map[string]any{"description": "ok"}}}}
 	}
 	writeJSON(w, 200, map[string]any{"openapi": "3.1.0", "info": map[string]any{"title": "Mini Cloud API", "version": "0.1.0"}, "paths": paths})
+}
+
+func (s *Server) consumeAssertionJTI(jti string, exp time.Time) bool {
+	jti = strings.TrimSpace(jti)
+	if jti == "" {
+		return false
+	}
+	now := time.Now().UTC()
+	if exp.IsZero() || now.After(exp) {
+		return false
+	}
+	s.assertionMu.Lock()
+	defer s.assertionMu.Unlock()
+	for key, expiry := range s.assertionJTIs {
+		if now.After(expiry) {
+			delete(s.assertionJTIs, key)
+		}
+	}
+	if _, exists := s.assertionJTIs[jti]; exists {
+		return false
+	}
+	s.assertionJTIs[jti] = exp
+	return true
 }

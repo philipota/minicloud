@@ -463,7 +463,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 	}
 	res.RegisterProvider("network", "dns-zone", dnsZone)
 
-	ca := &containerAppProvider{rt: rt, sec: sec, st: st}
+	ca := &containerAppProvider{rt: rt, sec: sec, st: st, stateDir: stateDir}
 	caType := catalog.ResourceType{Provider: "compute", Kind: "container-app", Name: "MiniCloud Container App", Versions: []string{"v1"},
 		SpecSchema: serviceSpecSchema("compute", "container-app", nil),
 		Plans:      []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 1}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 5}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 20}},

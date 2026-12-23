@@ -347,12 +347,13 @@ func (c *Client) DeleteRole(ctx context.Context, name string) error {
 }
 
 type Application struct {
-	ClientID     string   `json:"clientId"`
-	Name         string   `json:"name"`
-	Public       bool     `json:"public"`
-	Trusted      bool     `json:"trusted,omitempty"`
-	RedirectURIs []string `json:"redirectUris"`
-	Scopes       []string `json:"scopes"`
+	ClientID          string   `json:"clientId"`
+	Name              string   `json:"name"`
+	Public            bool     `json:"public"`
+	Trusted           bool     `json:"trusted,omitempty"`
+	RedirectURIs      []string `json:"redirectUris"`
+	Scopes            []string `json:"scopes"`
+	ClientCertificate string   `json:"clientCertificate,omitempty"`
 }
 
 type ApplicationCreated struct {
@@ -373,6 +374,9 @@ type ApplicationRoleMapping struct {
 func (c *Client) CreateApplication(ctx context.Context, tenant string, app Application) (ApplicationCreated, error) {
 	var out ApplicationCreated
 	body := map[string]any{"name": app.Name, "public": app.Public, "trusted": app.Trusted, "redirectUris": app.RedirectURIs, "scopes": app.Scopes}
+	if strings.TrimSpace(app.ClientCertificate) != "" {
+		body["clientCertificate"] = app.ClientCertificate
+	}
 	_, _, err := c.do(ctx, http.MethodPost, "/api/v1/tenants/"+url.PathEscape(tenant)+"/applications", body, nil, &out)
 	return out, err
 }

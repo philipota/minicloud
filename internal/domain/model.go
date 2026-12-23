@@ -166,11 +166,21 @@ type Principal struct {
 type ManagedIdentity struct {
 	PrincipalUID           string    `json:"principalId"`
 	TenantUID              string    `json:"tenantId"`
-	ResourceUID            string    `json:"resourceUid"`
+	ResourceUID            string    `json:"resourceUid,omitempty"`
 	ClientID               string    `json:"clientId"`
+	Name                   string    `json:"name,omitempty"`
 	Type                   string    `json:"type"`
 	CertificateFingerprint string    `json:"-"`
 	CreatedAt              time.Time `json:"createdAt"`
+}
+
+type FederatedIdentityCredential struct {
+	IdentityPrincipalUID string    `json:"identityPrincipalUid"`
+	Name                 string    `json:"name"`
+	Issuer               string    `json:"issuer"`
+	Subject              string    `json:"subject"`
+	Audiences            []string  `json:"audiences"`
+	CreatedAt            time.Time `json:"createdAt"`
 }
 
 type Token struct {
@@ -187,16 +197,17 @@ type Token struct {
 }
 
 type OAuthClient struct {
-	TenantUID    string    `json:"tenantUid"`
-	ClientID     string    `json:"clientId"`
-	Name         string    `json:"name"`
-	Public       bool      `json:"public"`
-	SecretHash   string    `json:"-"`
-	RedirectURIs []string  `json:"redirectUris"`
-	Scopes       []string  `json:"scopes"`
-	Trusted      bool      `json:"trusted"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	TenantUID         string    `json:"tenantUid"`
+	ClientID          string    `json:"clientId"`
+	Name              string    `json:"name"`
+	Public            bool      `json:"public"`
+	SecretHash        string    `json:"-"`
+	ClientCertificate string    `json:"clientCertificate,omitempty"`
+	RedirectURIs      []string  `json:"redirectUris"`
+	Scopes            []string  `json:"scopes"`
+	Trusted           bool      `json:"trusted"`
+	CreatedAt         time.Time `json:"createdAt"`
+	UpdatedAt         time.Time `json:"updatedAt"`
 }
 
 type AppRole struct {

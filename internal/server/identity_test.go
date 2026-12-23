@@ -86,11 +86,12 @@ func TestManagedSystemIdentityLifecycleAndSidecarToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fi, err := os.Stat(filepath.Join(certDir, "key.pem")); err != nil || fi.Mode().Perm() != 0o600 {
+	clientID := id["clientId"].(string)
+	if fi, err := os.Stat(filepath.Join(certDir, clientID+"-key.pem")); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("identity key mode=%v err=%v", fi, err)
 	}
 	configRaw, err := os.ReadFile(filepath.Join(certDir, "config.json"))
-	if err != nil || !strings.Contains(string(configRaw), `"clientId"`) || !strings.Contains(string(configRaw), `"tokenUrl"`) {
+	if err != nil || !strings.Contains(string(configRaw), `"clientId"`) || !strings.Contains(string(configRaw), `"tokenUrl"`) || !strings.Contains(string(configRaw), clientID+"-fullchain.pem") {
 		t.Fatalf("sidecar config=%s err=%v", configRaw, err)
 	}
 	st, got, _ := e.do("GET", base+"/identity", e.ownerToken, nil, nil)

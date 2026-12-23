@@ -79,6 +79,11 @@ func SecretHash(v string) predicate.OAuthClient {
 	return predicate.OAuthClient(sql.FieldEQ(FieldSecretHash, v))
 }
 
+// ClientCertificate applies equality check predicate on the "client_certificate" field. It's identical to ClientCertificateEQ.
+func ClientCertificate(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldEQ(FieldClientCertificate, v))
+}
+
 // Trusted applies equality check predicate on the "trusted" field. It's identical to TrustedEQ.
 func Trusted(v bool) predicate.OAuthClient {
 	return predicate.OAuthClient(sql.FieldEQ(FieldTrusted, v))
@@ -362,6 +367,71 @@ func SecretHashEqualFold(v string) predicate.OAuthClient {
 // SecretHashContainsFold applies the ContainsFold predicate on the "secret_hash" field.
 func SecretHashContainsFold(v string) predicate.OAuthClient {
 	return predicate.OAuthClient(sql.FieldContainsFold(FieldSecretHash, v))
+}
+
+// ClientCertificateEQ applies the EQ predicate on the "client_certificate" field.
+func ClientCertificateEQ(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldEQ(FieldClientCertificate, v))
+}
+
+// ClientCertificateNEQ applies the NEQ predicate on the "client_certificate" field.
+func ClientCertificateNEQ(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldNEQ(FieldClientCertificate, v))
+}
+
+// ClientCertificateIn applies the In predicate on the "client_certificate" field.
+func ClientCertificateIn(vs ...string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldIn(FieldClientCertificate, vs...))
+}
+
+// ClientCertificateNotIn applies the NotIn predicate on the "client_certificate" field.
+func ClientCertificateNotIn(vs ...string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldNotIn(FieldClientCertificate, vs...))
+}
+
+// ClientCertificateGT applies the GT predicate on the "client_certificate" field.
+func ClientCertificateGT(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldGT(FieldClientCertificate, v))
+}
+
+// ClientCertificateGTE applies the GTE predicate on the "client_certificate" field.
+func ClientCertificateGTE(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldGTE(FieldClientCertificate, v))
+}
+
+// ClientCertificateLT applies the LT predicate on the "client_certificate" field.
+func ClientCertificateLT(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldLT(FieldClientCertificate, v))
+}
+
+// ClientCertificateLTE applies the LTE predicate on the "client_certificate" field.
+func ClientCertificateLTE(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldLTE(FieldClientCertificate, v))
+}
+
+// ClientCertificateContains applies the Contains predicate on the "client_certificate" field.
+func ClientCertificateContains(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldContains(FieldClientCertificate, v))
+}
+
+// ClientCertificateHasPrefix applies the HasPrefix predicate on the "client_certificate" field.
+func ClientCertificateHasPrefix(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldHasPrefix(FieldClientCertificate, v))
+}
+
+// ClientCertificateHasSuffix applies the HasSuffix predicate on the "client_certificate" field.
+func ClientCertificateHasSuffix(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldHasSuffix(FieldClientCertificate, v))
+}
+
+// ClientCertificateEqualFold applies the EqualFold predicate on the "client_certificate" field.
+func ClientCertificateEqualFold(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldEqualFold(FieldClientCertificate, v))
+}
+
+// ClientCertificateContainsFold applies the ContainsFold predicate on the "client_certificate" field.
+func ClientCertificateContainsFold(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldContainsFold(FieldClientCertificate, v))
 }
 
 // RedirectUrisIsNil applies the IsNil predicate on the "redirect_uris" field.

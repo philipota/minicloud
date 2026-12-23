@@ -3,6 +3,9 @@ package providers
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -10,9 +13,11 @@ import (
 	"io"
 	"net"
 	"net/url"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 
 	mysqlDriver "github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5"
@@ -505,12 +510,12 @@ func openSQLAdmin(ctx context.Context, engine, addr, user, password string) (sql
 	return openSQLAdminWithRoot(ctx, engine, addr, user, password, "")
 }
 
-func openSQLAdminWithRoot(ctx context.Context, engine, addr, user, password, pgRootCert string) (sqlAdmin, error) {
+func openSQLAdminWithRoot(ctx context.Context, engine, addr, user, password, rootCert string) (sqlAdmin, error) {
 	switch engine {
 	case "mysql":
-		return newMySQLAdmin(ctx, addr, user, password)
+		return newMySQLAdmin(ctx, addr, user, password, rootCert)
 	case "postgresql", "postgres", "":
-		return newPostgresAdmin(ctx, addr, user, password, pgRootCert)
+		return newPostgresAdmin(ctx, addr, user, password, rootCert)
 	default:
 		return nil, fmt.Errorf("moteur SQL non supporté: %s", engine)
 	}
@@ -708,8 +713,40 @@ type mysqlAdmin struct {
 	db *sql.DB
 }
 
-func newMySQLAdmin(ctx context.Context, addr, user, password string) (sqlAdmin, error) {
-	cfg := mysqlDriver.Config{User: user, Passwd: password, Net: "tcp", Addr: addr, AllowNativePasswords: true}
+var mysqlTLSMu sync.Mutex
+
+func registerMySQLInternalTLS(rootCert string) (string, error) {
+	if strings.TrimSpace(rootCert) == "" {
+		return "true", nil
+	}
+	raw, err := os.ReadFile(rootCert)
+	if err != nil {
+		return "", err
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(raw) {
+		return "", errors.New("bundle de confiance MySQL invalide")
+	}
+	name := "minicloud-internal-" + fmt.Sprintf("%x", sha256Bytes(raw))[:12]
+	mysqlTLSMu.Lock()
+	defer mysqlTLSMu.Unlock()
+	if err := mysqlDriver.RegisterTLSConfig(name, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool, ServerName: "127.0.0.1"}); err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
+func sha256Bytes(raw []byte) []byte {
+	sum := sha256.Sum256(raw)
+	return sum[:]
+}
+
+func newMySQLAdmin(ctx context.Context, addr, user, password, rootCert string) (sqlAdmin, error) {
+	tlsName, err := registerMySQLInternalTLS(rootCert)
+	if err != nil {
+		return nil, fmt.Errorf("TLS MySQL: %w", err)
+	}
+	cfg := mysqlDriver.Config{User: user, Passwd: password, Net: "tcp", Addr: addr, AllowNativePasswords: true, TLSConfig: tlsName}
 	db, err := sql.Open("mysql", cfg.FormatDSN())
 	if err != nil {
 		return nil, fmt.Errorf("connexion MySQL: %w", err)

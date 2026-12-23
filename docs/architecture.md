@@ -30,11 +30,12 @@ Documentation complète : [docs/](README.md)
 - Runtime conteneur **Podman** pour tous les conteneurs (workloads et bases
   managées locales) : chaque charge est un **Podman pod** (`minicloud-<uid>-pod`)
   lancé par une unité systemd générée par MiniCloud, avec le conteneur
-  applicatif et un conteneur jumeau **sidecar MSI** partageant le namespace
-  réseau du pod, et des **Podman secrets** natifs (`--secret`). Aucun port du
-  sidecar n'est publié. Le moteur est modulaire via le contrat
+  applicatif, un conteneur jumeau **sidecar MSI** et un **sidecar TLS**
+  partageant le namespace réseau du pod, et des **Podman secrets** natifs
+  (`--secret`). Le sidecar TLS possède les ports publiés et termine TLS avec
+  une feuille de la CA interne ; aucun port de sidecar n'est publié. Le moteur est modulaire via le contrat
   `internal/runtime` et la sélection `--runtime-backend` :
-  `local-systemd-podman` (implémenté) et `k3s` (future, non implémenté). La base
+  `local-systemd-podman` et `k3s` (Deployment Kubernetes avec sidecars). La base
   de travail locale du control plane est gérée par le backend ; les bases
   externes restent de simples DSN hors gestion. Providers réels
   `db/postgresql`, `db/redis`, `messaging/mqtt`, `storage/s3` câblés dans le
@@ -106,7 +107,9 @@ Documentation complète : [docs/](README.md)
   P-256 émis par la PKI interne (monté uniquement dans le sidecar), obtient un
   jeton JWT RS256 court (15 min) auprès de `POST /identity/{tenant}/v1/token`
   par assertion ES256, et expose l'API IMDS compatible sur
-  `127.0.0.1:42690` dans le pod. Le conteneur applicatif n'a que des variables
+  `127.0.0.1:42690` dans le pod. Les identités **user-assigned** et les
+  **credentials fédérés** OIDC sont supportés (bundle multi-identités,
+  sélection `client_id`, échange de jeton externe). Le conteneur applicatif n'a que des variables
   standard (`IDENTITY_ENDPOINT`, `MSI_ENDPOINT`,
   `AZURE_POD_IDENTITY_AUTHORITY_HOST`) ; l'identité est assignable aux rôles
   RBAC et supprimée avec la ressource (jetons refusés immédiatement).

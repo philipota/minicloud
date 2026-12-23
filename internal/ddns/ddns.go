@@ -281,18 +281,119 @@ func (o *OVHAPI) do(ctx context.Context, method, path string, body any, out any)
 	return nil
 }
 
-func (o *OVHAPI) Update(ctx context.Context, hostname string, ip net.IP) error {
-	if strings.TrimSpace(o.ApplicationKey) == "" || strings.TrimSpace(o.ApplicationSecret) == "" || strings.TrimSpace(o.ConsumerKey) == "" {
-		return errors.New("identifiants API OVH manquants")
-	}
+type ovhRecord struct {
+	ID        int64  `json:"id"`
+	Target    string `json:"target"`
+	TTL       int    `json:"ttl"`
+	SubDomain string `json:"subDomain"`
+	FieldType string `json:"fieldType"`
+}
+
+func (o *OVHAPI) zoneName(hostname string) (string, string, error) {
 	zone := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(o.Zone)), ".")
 	if zone == "" || strings.ContainsAny(zone, " \t\r\n/") {
-		return errors.New("zone OVH invalide")
+		return "", "", errors.New("zone OVH invalide")
 	}
 	hostname = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(hostname)), ".")
 	sub := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(o.SubDomain)), ".")
-	if sub == "" && hostname != "" && hostname != zone {
-		sub = strings.TrimSuffix(hostname, "."+zone)
+	if hostname != "" {
+		if hostname == zone {
+			if sub == "" {
+				sub = ""
+			}
+		} else if strings.HasSuffix(hostname, "."+zone) {
+			sub = strings.TrimSuffix(hostname, "."+zone)
+		}
+	}
+	return zone, sub, nil
+}
+
+func (o *OVHAPI) listRecords(ctx context.Context, zone, fieldType, subDomain string) ([]ovhRecord, error) {
+	query := url.Values{}
+	query.Set("fieldType", fieldType)
+	query.Set("subDomain", subDomain)
+	var records []ovhRecord
+	if err := o.do(ctx, http.MethodGet, "/domain/zone/"+url.PathEscape(zone)+"/record?"+query.Encode(), nil, &records); err != nil {
+		return nil, err
+	}
+	return records, nil
+}
+
+func normalizeTXT(value string) string { return strings.Trim(strings.TrimSpace(value), "\"") }
+
+func (o *OVHAPI) ensureRecord(ctx context.Context, zone, fieldType, subDomain, target string, ttl int) error {
+	if ttl <= 0 {
+		ttl = 60
+	}
+	records, err := o.listRecords(ctx, zone, fieldType, subDomain)
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, rec := range records {
+		same := rec.Target == target
+		if fieldType == "TXT" {
+			same = normalizeTXT(rec.Target) == normalizeTXT(target)
+		}
+		if !same {
+			continue
+		}
+		found = true
+		if rec.TTL != ttl {
+			body := map[string]any{"target": target, "ttl": ttl}
+			if err := o.do(ctx, http.MethodPut, "/domain/zone/"+url.PathEscape(zone)+"/record/"+fmt.Sprintf("%d", rec.ID), body, nil); err != nil {
+				return err
+			}
+		}
+	}
+	if !found {
+		body := map[string]any{"fieldType": fieldType, "subDomain": subDomain, "target": target, "ttl": ttl}
+		if err := o.do(ctx, http.MethodPost, "/domain/zone/"+url.PathEscape(zone)+"/record", body, nil); err != nil {
+			return err
+		}
+	}
+	return o.do(ctx, http.MethodPost, "/domain/zone/"+url.PathEscape(zone)+"/refresh", map[string]any{}, nil)
+}
+
+func (o *OVHAPI) deleteRecords(ctx context.Context, zone, fieldType, subDomain, target string) error {
+	records, err := o.listRecords(ctx, zone, fieldType, subDomain)
+	if err != nil {
+		return err
+	}
+	deleted := false
+	for _, rec := range records {
+		same := rec.Target == target
+		if fieldType == "TXT" {
+			same = normalizeTXT(rec.Target) == normalizeTXT(target)
+		}
+		if !same {
+			continue
+		}
+		if err := o.do(ctx, http.MethodDelete, "/domain/zone/"+url.PathEscape(zone)+"/record/"+fmt.Sprintf("%d", rec.ID), nil, nil); err != nil {
+			return err
+		}
+		deleted = true
+	}
+	if deleted {
+		return o.do(ctx, http.MethodPost, "/domain/zone/"+url.PathEscape(zone)+"/refresh", map[string]any{}, nil)
+	}
+	return nil
+}
+
+func (o *OVHAPI) validateCredentials() error {
+	if strings.TrimSpace(o.ApplicationKey) == "" || strings.TrimSpace(o.ApplicationSecret) == "" || strings.TrimSpace(o.ConsumerKey) == "" {
+		return errors.New("identifiants API OVH manquants")
+	}
+	return nil
+}
+
+func (o *OVHAPI) Update(ctx context.Context, hostname string, ip net.IP) error {
+	if err := o.validateCredentials(); err != nil {
+		return err
+	}
+	zone, sub, err := o.zoneName(hostname)
+	if err != nil {
+		return err
 	}
 	fieldType := strings.ToUpper(strings.TrimSpace(o.FieldType))
 	if fieldType == "" {
@@ -305,50 +406,66 @@ func (o *OVHAPI) Update(ctx context.Context, hostname string, ip net.IP) error {
 	if fieldType != "A" && fieldType != "AAAA" {
 		return errors.New("type d'enregistrement OVH non supporté")
 	}
-	if (fieldType == "A" && ip.To4() == nil) || (fieldType == "AAAA" && ip.To4() != nil) {
-		return errors.New("IP incompatible avec le type d'enregistrement")
-	}
 	if ip == nil || !validPublicIP(ip) {
 		return errors.New("IP publique invalide")
+	}
+	if (fieldType == "A" && ip.To4() == nil) || (fieldType == "AAAA" && ip.To4() != nil) {
+		return errors.New("IP incompatible avec le type d'enregistrement")
 	}
 	ttl := o.TTL
 	if ttl <= 0 {
 		ttl = 60
 	}
-	type record struct {
-		ID        int64  `json:"id"`
-		Target    string `json:"target"`
-		TTL       int    `json:"ttl"`
-		SubDomain string `json:"subDomain"`
-		FieldType string `json:"fieldType"`
-	}
-	query := url.Values{}
-	query.Set("fieldType", fieldType)
-	query.Set("subDomain", sub)
-	var records []record
-	if err := o.do(ctx, http.MethodGet, "/domain/zone/"+url.PathEscape(zone)+"/record?"+query.Encode(), nil, &records); err != nil {
+	target := ip.String()
+	records, err := o.listRecords(ctx, zone, fieldType, sub)
+	if err != nil {
 		return err
 	}
-	target := ip.String()
-	updated := false
-	for _, rec := range records {
-		if rec.Target == target && (rec.TTL == ttl || rec.TTL == 0) {
-			updated = true
-			continue
-		}
-		body := map[string]any{"target": target, "ttl": ttl}
-		if err := o.do(ctx, http.MethodPut, "/domain/zone/"+url.PathEscape(zone)+"/record/"+fmt.Sprintf("%d", rec.ID), body, nil); err != nil {
-			return err
-		}
-		updated = true
-	}
-	if !updated {
+	if len(records) == 0 {
 		body := map[string]any{"fieldType": fieldType, "subDomain": sub, "target": target, "ttl": ttl}
 		if err := o.do(ctx, http.MethodPost, "/domain/zone/"+url.PathEscape(zone)+"/record", body, nil); err != nil {
 			return err
 		}
+	} else {
+		for _, rec := range records {
+			if rec.Target == target && rec.TTL == ttl {
+				continue
+			}
+			body := map[string]any{"target": target, "ttl": ttl}
+			if err := o.do(ctx, http.MethodPut, "/domain/zone/"+url.PathEscape(zone)+"/record/"+fmt.Sprintf("%d", rec.ID), body, nil); err != nil {
+				return err
+			}
+		}
 	}
 	return o.do(ctx, http.MethodPost, "/domain/zone/"+url.PathEscape(zone)+"/refresh", map[string]any{}, nil)
+}
+
+// PresentDNS01 creates the _acme-challenge TXT record for an ACME DNS-01
+// challenge and refreshes the OVH zone.
+func (o *OVHAPI) PresentDNS01(ctx context.Context, fqdn, value string) error {
+	if err := o.validateCredentials(); err != nil {
+		return err
+	}
+	zone, sub, err := o.zoneName(fqdn)
+	if err != nil {
+		return err
+	}
+	if sub == "" {
+		return errors.New("nom DNS-01 invalide")
+	}
+	return o.ensureRecord(ctx, zone, "TXT", sub, value, 60)
+}
+
+// CleanUpDNS01 deletes the matching _acme-challenge TXT record.
+func (o *OVHAPI) CleanUpDNS01(ctx context.Context, fqdn, value string) error {
+	if err := o.validateCredentials(); err != nil {
+		return err
+	}
+	zone, sub, err := o.zoneName(fqdn)
+	if err != nil {
+		return err
+	}
+	return o.deleteRecords(ctx, zone, "TXT", sub, value)
 }
 
 // Service periodically resolves the public IP, updates the local DNS view and

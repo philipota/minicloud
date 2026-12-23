@@ -99,6 +99,20 @@ func (_u *OAuthClientUpdate) SetNillableSecretHash(v *string) *OAuthClientUpdate
 	return _u
 }
 
+// SetClientCertificate sets the "client_certificate" field.
+func (_u *OAuthClientUpdate) SetClientCertificate(v string) *OAuthClientUpdate {
+	_u.mutation.SetClientCertificate(v)
+	return _u
+}
+
+// SetNillableClientCertificate sets the "client_certificate" field if the given value is not nil.
+func (_u *OAuthClientUpdate) SetNillableClientCertificate(v *string) *OAuthClientUpdate {
+	if v != nil {
+		_u.SetClientCertificate(*v)
+	}
+	return _u
+}
+
 // SetRedirectUris sets the "redirect_uris" field.
 func (_u *OAuthClientUpdate) SetRedirectUris(v []string) *OAuthClientUpdate {
 	_u.mutation.SetRedirectUris(v)
@@ -261,6 +275,9 @@ func (_u *OAuthClientUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	if value, ok := _u.mutation.SecretHash(); ok {
 		_spec.SetField(oauthclient.FieldSecretHash, field.TypeString, value)
 	}
+	if value, ok := _u.mutation.ClientCertificate(); ok {
+		_spec.SetField(oauthclient.FieldClientCertificate, field.TypeString, value)
+	}
 	if value, ok := _u.mutation.RedirectUris(); ok {
 		_spec.SetField(oauthclient.FieldRedirectUris, field.TypeJSON, value)
 	}
@@ -378,6 +395,20 @@ func (_u *OAuthClientUpdateOne) SetSecretHash(v string) *OAuthClientUpdateOne {
 func (_u *OAuthClientUpdateOne) SetNillableSecretHash(v *string) *OAuthClientUpdateOne {
 	if v != nil {
 		_u.SetSecretHash(*v)
+	}
+	return _u
+}
+
+// SetClientCertificate sets the "client_certificate" field.
+func (_u *OAuthClientUpdateOne) SetClientCertificate(v string) *OAuthClientUpdateOne {
+	_u.mutation.SetClientCertificate(v)
+	return _u
+}
+
+// SetNillableClientCertificate sets the "client_certificate" field if the given value is not nil.
+func (_u *OAuthClientUpdateOne) SetNillableClientCertificate(v *string) *OAuthClientUpdateOne {
+	if v != nil {
+		_u.SetClientCertificate(*v)
 	}
 	return _u
 }
@@ -573,6 +604,9 @@ func (_u *OAuthClientUpdateOne) sqlSave(ctx context.Context) (_node *OAuthClient
 	}
 	if value, ok := _u.mutation.SecretHash(); ok {
 		_spec.SetField(oauthclient.FieldSecretHash, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ClientCertificate(); ok {
+		_spec.SetField(oauthclient.FieldClientCertificate, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.RedirectUris(); ok {
 		_spec.SetField(oauthclient.FieldRedirectUris, field.TypeJSON, value)

@@ -9,11 +9,13 @@ import (
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/store/ent"
 	"github.com/philipota/minicloud/internal/store/ent/directoryblock"
+	"github.com/philipota/minicloud/internal/store/ent/federatedidentitycredential"
 	"github.com/philipota/minicloud/internal/store/ent/groupmember"
 	"github.com/philipota/minicloud/internal/store/ent/managedidentity"
 	"github.com/philipota/minicloud/internal/store/ent/oauthrefreshtoken"
 	"github.com/philipota/minicloud/internal/store/ent/principal"
 	"github.com/philipota/minicloud/internal/store/ent/principalmfa"
+	"github.com/philipota/minicloud/internal/store/ent/resourceidentityassignment"
 	"github.com/philipota/minicloud/internal/store/ent/roleassignment"
 	"github.com/philipota/minicloud/internal/store/ent/roledefinition"
 	"github.com/philipota/minicloud/internal/store/ent/token"
@@ -48,7 +50,11 @@ func tokenFromEnt(e *ent.Token) domain.Token {
 }
 
 func managedIdentityFromEnt(e *ent.ManagedIdentity) domain.ManagedIdentity {
-	return domain.ManagedIdentity{PrincipalUID: e.PrincipalUID, TenantUID: e.TenantUID, ResourceUID: e.ResourceUID, ClientID: e.ClientID, Type: "SystemAssigned", CertificateFingerprint: e.KeyHash, CreatedAt: e.CreatedAt}
+	identityType := e.IdentityType
+	if identityType == "" {
+		identityType = "SystemAssigned"
+	}
+	return domain.ManagedIdentity{PrincipalUID: e.PrincipalUID, TenantUID: e.TenantUID, ResourceUID: e.ResourceUID, ClientID: e.ClientID, Name: e.Name, Type: identityType, CertificateFingerprint: e.KeyHash, CreatedAt: e.CreatedAt}
 }
 
 func roleDefinitionFromEnt(e *ent.RoleDefinition) domain.RoleDefinition {
@@ -282,6 +288,12 @@ func (s *Store) DeletePrincipal(ctx context.Context, uid string) error {
 	if _, err := tx.PrincipalMFA.Delete().Where(principalmfa.PrincipalUIDEQ(uid)).Exec(ctx); err != nil {
 		return err
 	}
+	if _, err := tx.FederatedIdentityCredential.Delete().Where(federatedidentitycredential.IdentityPrincipalUIDEQ(uid)).Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.ResourceIdentityAssignment.Delete().Where(resourceidentityassignment.IdentityPrincipalUIDEQ(uid)).Exec(ctx); err != nil {
+		return err
+	}
 	if _, err := tx.ManagedIdentity.Delete().Where(managedidentity.PrincipalUIDEQ(uid)).Exec(ctx); err != nil {
 		return err
 	}
@@ -510,7 +522,7 @@ func (s *Store) CreateManagedIdentity(ctx context.Context, tenantUID, resourceUI
 	}
 	if _, err := tx.ManagedIdentity.Create().
 		SetPrincipalUID(principalUID).SetTenantUID(tenantUID).SetResourceUID(resourceUID).
-		SetClientID(clientID).SetKeyHash("").SetCreatedAt(now).Save(ctx); err != nil {
+		SetClientID(clientID).SetKeyHash("").SetIdentityType("SystemAssigned").SetName("").SetCreatedAt(now).Save(ctx); err != nil {
 		return domain.ManagedIdentity{}, domain.Principal{}, mapConstraint(err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -550,6 +562,17 @@ func (s *Store) SetManagedIdentityCertificateFingerprint(ctx context.Context, re
 	return nil
 }
 
+func (s *Store) SetManagedIdentityCertificateFingerprintByPrincipal(ctx context.Context, principalUID, fingerprint string) error {
+	n, err := s.client.ManagedIdentity.Update().Where(managedidentity.PrincipalUIDEQ(principalUID)).SetKeyHash(fingerprint).Save(ctx)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func (s *Store) DeleteManagedIdentityByResource(ctx context.Context, resourceUID string) error {
 	mi, err := s.GetManagedIdentityByResource(ctx, resourceUID)
 	if errors.Is(err, ErrNotFound) {
@@ -558,7 +581,226 @@ func (s *Store) DeleteManagedIdentityByResource(ctx context.Context, resourceUID
 	if err != nil {
 		return err
 	}
+	_, _ = s.client.ResourceIdentityAssignment.Delete().Where(resourceidentityassignment.ResourceUIDEQ(resourceUID)).Exec(ctx)
 	return s.DeletePrincipal(ctx, mi.PrincipalUID)
+}
+
+func (s *Store) CreateUserAssignedIdentity(ctx context.Context, tenantUID, name string) (domain.ManagedIdentity, domain.Principal, error) {
+	if _, err := s.client.ManagedIdentity.Query().Where(
+		managedidentity.TenantUIDEQ(tenantUID), managedidentity.IdentityTypeEQ("UserAssigned"), managedidentity.NameEQ(name),
+	).Only(ctx); err == nil {
+		return domain.ManagedIdentity{}, domain.Principal{}, ErrConflict
+	} else if !entIsNotFound(err) {
+		return domain.ManagedIdentity{}, domain.Principal{}, err
+	}
+	principalUID, err := domain.NewUID()
+	if err != nil {
+		return domain.ManagedIdentity{}, domain.Principal{}, err
+	}
+	clientID, err := domain.NewUID()
+	if err != nil {
+		return domain.ManagedIdentity{}, domain.Principal{}, err
+	}
+	now := nowUTC()
+	tx, err := s.client.Tx(ctx)
+	if err != nil {
+		return domain.ManagedIdentity{}, domain.Principal{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Principal.Create().
+		SetUID(principalUID).SetKind("managed_identity").SetTenantUID(tenantUID).
+		SetSubject("uai:" + name).SetEmail("").SetName(name + "-identity").
+		SetGroups([]string{}).SetSecretHash("").SetSecurityStamp("").SetDisabled(false).
+		SetCreatedAt(now).SetUpdatedAt(now).Save(ctx); err != nil {
+		return domain.ManagedIdentity{}, domain.Principal{}, mapConstraint(err)
+	}
+	if _, err := tx.ManagedIdentity.Create().
+		SetPrincipalUID(principalUID).SetTenantUID(tenantUID).SetResourceUID("").
+		SetClientID(clientID).SetKeyHash("").SetIdentityType("UserAssigned").SetName(name).SetCreatedAt(now).Save(ctx); err != nil {
+		return domain.ManagedIdentity{}, domain.Principal{}, mapConstraint(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.ManagedIdentity{}, domain.Principal{}, err
+	}
+	mi := domain.ManagedIdentity{PrincipalUID: principalUID, TenantUID: tenantUID, ClientID: clientID, Name: name, Type: "UserAssigned", CreatedAt: now}
+	p, err := s.GetPrincipal(ctx, principalUID)
+	return mi, p, err
+}
+
+func (s *Store) GetUserAssignedIdentity(ctx context.Context, tenantUID, ref string) (domain.ManagedIdentity, error) {
+	mi, err := s.client.ManagedIdentity.Query().Where(
+		managedidentity.TenantUIDEQ(tenantUID), managedidentity.IdentityTypeEQ("UserAssigned"),
+		managedidentity.Or(managedidentity.NameEQ(ref), managedidentity.PrincipalUIDEQ(ref)),
+	).Only(ctx)
+	if err != nil {
+		return domain.ManagedIdentity{}, mapNotFound(err)
+	}
+	return managedIdentityFromEnt(mi), nil
+}
+
+func (s *Store) ListUserAssignedIdentities(ctx context.Context, tenantUID string) ([]domain.ManagedIdentity, error) {
+	rows, err := s.client.ManagedIdentity.Query().Where(
+		managedidentity.TenantUIDEQ(tenantUID), managedidentity.IdentityTypeEQ("UserAssigned"),
+	).Order(managedidentity.ByName()).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.ManagedIdentity, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, managedIdentityFromEnt(row))
+	}
+	return out, nil
+}
+
+func (s *Store) DeleteUserAssignedIdentity(ctx context.Context, tenantUID, ref string) error {
+	mi, err := s.GetUserAssignedIdentity(ctx, tenantUID, ref)
+	if err != nil {
+		return err
+	}
+	return s.DeletePrincipal(ctx, mi.PrincipalUID)
+}
+
+func (s *Store) SetResourceManagedIdentities(ctx context.Context, tenantUID, resourceUID string, principalUIDs []string) ([]domain.ManagedIdentity, error) {
+	tx, err := s.client.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ResourceIdentityAssignment.Delete().Where(resourceidentityassignment.ResourceUIDEQ(resourceUID)).Exec(ctx); err != nil {
+		return nil, err
+	}
+	now := nowUTC()
+	seen := map[string]bool{}
+	out := make([]domain.ManagedIdentity, 0, len(principalUIDs))
+	for _, uid := range principalUIDs {
+		uid = strings.TrimSpace(uid)
+		if uid == "" || seen[uid] {
+			continue
+		}
+		seen[uid] = true
+		row, err := tx.ManagedIdentity.Query().Where(
+			managedidentity.PrincipalUIDEQ(uid), managedidentity.TenantUIDEQ(tenantUID), managedidentity.IdentityTypeEQ("UserAssigned"),
+		).Only(ctx)
+		if err != nil {
+			return nil, ErrNotFound
+		}
+		if _, err := tx.ResourceIdentityAssignment.Create().
+			SetTenantUID(tenantUID).SetResourceUID(resourceUID).SetIdentityPrincipalUID(uid).SetCreatedAt(now).Save(ctx); err != nil {
+			return nil, mapConstraint(err)
+		}
+		out = append(out, managedIdentityFromEnt(row))
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *Store) ListResourceManagedIdentities(ctx context.Context, resourceUID string) ([]domain.ManagedIdentity, error) {
+	assignments, err := s.client.ResourceIdentityAssignment.Query().Where(resourceidentityassignment.ResourceUIDEQ(resourceUID)).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.ManagedIdentity, 0, len(assignments))
+	for _, a := range assignments {
+		mi, err := s.client.ManagedIdentity.Query().Where(managedidentity.PrincipalUIDEQ(a.IdentityPrincipalUID)).Only(ctx)
+		if err != nil {
+			continue
+		}
+		out = append(out, managedIdentityFromEnt(mi))
+	}
+	return out, nil
+}
+
+func (s *Store) ListResourceUIDsWithManagedIdentities(ctx context.Context, tenantUID string) ([]string, error) {
+	seen := map[string]bool{}
+	var out []string
+	add := func(uid string) {
+		if uid != "" && !seen[uid] {
+			seen[uid] = true
+			out = append(out, uid)
+		}
+	}
+	systems, err := s.client.ManagedIdentity.Query().Where(
+		managedidentity.TenantUIDEQ(tenantUID), managedidentity.IdentityTypeEQ("SystemAssigned"),
+	).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, mi := range systems {
+		add(mi.ResourceUID)
+	}
+	assignments, err := s.client.ResourceIdentityAssignment.Query().Where(resourceidentityassignment.TenantUIDEQ(tenantUID)).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range assignments {
+		add(a.ResourceUID)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func (s *Store) ListResourceUIDsForIdentity(ctx context.Context, identityPrincipalUID string) ([]string, error) {
+	rows, err := s.client.ResourceIdentityAssignment.Query().Where(
+		resourceidentityassignment.IdentityPrincipalUIDEQ(identityPrincipalUID),
+	).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.ResourceUID)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func (s *Store) CreateFederatedIdentityCredential(ctx context.Context, tenantUID, identityPrincipalUID, name, issuer, subject string, audiences []string) (domain.FederatedIdentityCredential, error) {
+	now := nowUTC()
+	if audiences == nil {
+		audiences = []string{}
+	}
+	row, err := s.client.FederatedIdentityCredential.Create().
+		SetIdentityPrincipalUID(identityPrincipalUID).SetTenantUID(tenantUID).SetName(name).
+		SetIssuer(issuer).SetSubject(subject).SetAudiences(audiences).SetCreatedAt(now).Save(ctx)
+	if err != nil {
+		return domain.FederatedIdentityCredential{}, mapConstraint(err)
+	}
+	return federatedFromEnt(row), nil
+}
+
+func federatedFromEnt(e *ent.FederatedIdentityCredential) domain.FederatedIdentityCredential {
+	return domain.FederatedIdentityCredential{
+		IdentityPrincipalUID: e.IdentityPrincipalUID, Name: e.Name, Issuer: e.Issuer,
+		Subject: e.Subject, Audiences: e.Audiences, CreatedAt: e.CreatedAt,
+	}
+}
+
+func (s *Store) ListFederatedIdentityCredentials(ctx context.Context, identityPrincipalUID string) ([]domain.FederatedIdentityCredential, error) {
+	rows, err := s.client.FederatedIdentityCredential.Query().Where(federatedidentitycredential.IdentityPrincipalUIDEQ(identityPrincipalUID)).Order(federatedidentitycredential.ByName()).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.FederatedIdentityCredential, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, federatedFromEnt(row))
+	}
+	return out, nil
+}
+
+func (s *Store) DeleteFederatedIdentityCredential(ctx context.Context, identityPrincipalUID, name string) error {
+	n, err := s.client.FederatedIdentityCredential.Delete().Where(
+		federatedidentitycredential.IdentityPrincipalUIDEQ(identityPrincipalUID),
+		federatedidentitycredential.NameEQ(name),
+	).Exec(ctx)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *Store) CreateGroup(ctx context.Context, tenantUID, name string) (domain.Principal, error) {

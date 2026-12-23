@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
@@ -18,9 +17,10 @@ import (
 )
 
 type containerAppProvider struct {
-	rt  cloudruntime.Runtime
-	sec *secrets.Service
-	st  *store.Store
+	rt       cloudruntime.Runtime
+	sec      *secrets.Service
+	st       *store.Store
+	stateDir string
 }
 
 type containerSecretSpec struct {
@@ -189,8 +189,12 @@ func (p *containerAppProvider) Observe(ctx context.Context, r domain.Resource) (
 			port = int(v)
 		}
 		if port > 0 {
-			client := &http.Client{Timeout: 2 * time.Second}
-			resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d%s", port, spec.Probes.Path))
+			scheme := "http"
+			if p.stateDir != "" {
+				scheme = "https"
+			}
+			client := providerHTTPClient(p.stateDir, 2*time.Second)
+			resp, err := client.Get(fmt.Sprintf("%s://127.0.0.1:%d%s", scheme, port, spec.Probes.Path))
 			if err != nil {
 				return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Degraded"}, nil
 			}

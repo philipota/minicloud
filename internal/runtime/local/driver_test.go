@@ -230,7 +230,10 @@ func TestDriverEnsureObserveDeleteIsolation(t *testing.T) {
 		"--secret minicloud-" + uid + "-env-POSTGRES_PASSWORD,type=env,target=POSTGRES_PASSWORD",
 		"--memory 256m",
 		"--cpus 0.250",
-		"--publish 127.0.0.1:" + strconv.Itoa(obs.HostPorts["postgres"]) + ":5432/tcp",
+		"--publish 127.0.0.1:" + strconv.Itoa(obs.HostPorts["postgres"]) + ":41000/tcp",
+		"--name minicloud-" + uid + "-tls",
+		"--label minicloud.role=tls-sidecar",
+		":/run/minicloud/tls/certs:ro,Z",
 		":/run/minicloud/msi:ro",
 	} {
 		if !strings.Contains(unit, want) {

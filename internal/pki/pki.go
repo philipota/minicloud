@@ -17,6 +17,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -828,6 +829,22 @@ func (m *Manager) IssueCertificate(req CertificateRequest) (IssuedCertificate, e
 	}, nil
 }
 
+// ServerLeafRequest returns the standard internal server certificate request
+// for a workload pod: loopback, localhost, the resource-specific internal name
+// and the wildcard for the configured internal domain.
+func ServerLeafRequest(resourceUID, internalDomain string) CertificateRequest {
+	domain := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(internalDomain)), ".")
+	if domain == "" {
+		domain = "home.lab"
+	}
+	return CertificateRequest{
+		CommonName:  "minicloud-" + resourceUID,
+		DNSNames:    []string{"localhost", resourceUID + "." + domain, "*." + domain},
+		IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
+		ServerAuth:  true,
+	}
+}
+
 // IssueServerCertificate issues a server-auth certificate for the supplied
 // DNS names and IP addresses.
 func (m *Manager) IssueServerCertificate(hosts []string, ips []net.IP, ttl time.Duration) (IssuedCertificate, error) {
@@ -984,6 +1001,116 @@ func certMatchesRequest(cert *x509.Certificate, req CertificateRequest) bool {
 	return true
 }
 
+type leafMetadata struct {
+	CommonName  string   `json:"commonName,omitempty"`
+	DNSNames    []string `json:"dnsNames,omitempty"`
+	IPAddresses []string `json:"ipAddresses,omitempty"`
+	URIs        []string `json:"uris,omitempty"`
+	TTLSeconds  int64    `json:"ttlSeconds,omitempty"`
+	ClientAuth  bool     `json:"clientAuth,omitempty"`
+	ServerAuth  bool     `json:"serverAuth,omitempty"`
+}
+
+func metadataFromRequest(req CertificateRequest) leafMetadata {
+	meta := leafMetadata{CommonName: req.CommonName, DNSNames: normalizeDNSNames(req.DNSNames), TTLSeconds: int64(req.TTL / time.Second), ClientAuth: req.ClientAuth, ServerAuth: req.ServerAuth}
+	for _, ip := range normalizeIPs(req.IPAddresses) {
+		meta.IPAddresses = append(meta.IPAddresses, ip.String())
+	}
+	for _, u := range req.URIs {
+		if u != nil {
+			meta.URIs = append(meta.URIs, u.String())
+		}
+	}
+	return meta
+}
+
+func requestFromMetadata(meta leafMetadata) CertificateRequest {
+	req := CertificateRequest{CommonName: meta.CommonName, DNSNames: meta.DNSNames, TTL: time.Duration(meta.TTLSeconds) * time.Second, ClientAuth: meta.ClientAuth, ServerAuth: meta.ServerAuth}
+	for _, raw := range meta.IPAddresses {
+		if ip := net.ParseIP(raw); ip != nil {
+			req.IPAddresses = append(req.IPAddresses, ip)
+		}
+	}
+	for _, raw := range meta.URIs {
+		if u, err := url.Parse(raw); err == nil {
+			req.URIs = append(req.URIs, u)
+		}
+	}
+	return req
+}
+
+// WriteLeafMetadata persists the issuance request next to a leaf so the
+// maintenance loop can renew it transparently without caller callbacks.
+func (m *Manager) WriteLeafMetadata(name string, req CertificateRequest) error {
+	dir, err := m.LeafPath(name)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(metadataFromRequest(req), "", "  ")
+	if err != nil {
+		return err
+	}
+	return atomicWrite(filepath.Join(dir, "meta.json"), append(raw, '\n'), 0o644)
+}
+
+// RenewDueLeaves scans stored leaves and renews every certificate whose
+// metadata is present and whose lifetime entered the renewal window. It
+// returns the names of renewed leaves.
+func (m *Manager) RenewDueLeaves(now time.Time) ([]string, error) {
+	if now.IsZero() {
+		now = m.currentTime()
+	}
+	entries, err := os.ReadDir(m.leavesDir())
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var renewed []string
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		dir := filepath.Join(m.leavesDir(), name)
+		metaRaw, err := os.ReadFile(filepath.Join(dir, "meta.json"))
+		if err != nil {
+			continue
+		}
+		var meta leafMetadata
+		if err := json.Unmarshal(metaRaw, &meta); err != nil {
+			continue
+		}
+		req := requestFromMetadata(meta)
+		certRaw, cerr := os.ReadFile(filepath.Join(dir, "cert.pem"))
+		needs := cerr != nil
+		if cerr == nil {
+			if cert, perr := decodeCertificate(certRaw); perr != nil || !certMatchesRequest(cert, req) || m.ShouldRenew(cert.NotBefore, cert.NotAfter, now) {
+				needs = true
+			}
+		}
+		if !needs {
+			continue
+		}
+		issued, err := m.IssueCertificate(req)
+		if err != nil {
+			return renewed, fmt.Errorf("renouvellement feuille %s: %w", name, err)
+		}
+		if _, err := m.SaveLeaf(name, issued); err != nil {
+			return renewed, fmt.Errorf("écriture feuille %s: %w", name, err)
+		}
+		if err := m.WriteLeafMetadata(name, req); err != nil {
+			return renewed, err
+		}
+		renewed = append(renewed, name)
+	}
+	return renewed, nil
+}
+
 // EnsureLeaf loads the named leaf and issues it on first use, when its SANs
 // no longer match the request, or when it enters the renewal window. On
 // renewal failure the previously valid files remain in place.
@@ -1028,6 +1155,9 @@ func (m *Manager) EnsureLeaf(name string, req CertificateRequest, now time.Time)
 	}
 	saved, err := m.SaveLeaf(name, issued)
 	if err != nil {
+		return IssuedCertificate{}, false, lf, err
+	}
+	if err := m.WriteLeafMetadata(name, req); err != nil {
 		return IssuedCertificate{}, false, lf, err
 	}
 	return issued, true, saved, nil
@@ -1114,11 +1244,10 @@ func (m *Manager) RunMaintenance(ctx context.Context, interval time.Duration, on
 	}
 	tick := func() {
 		res, err := m.CheckAndRotate(time.Time{})
-		if err != nil {
-			return
-		}
-		if (res.RootRotated || res.IntermediateRotated) && onRotate != nil {
-			onRotate(res)
+		if err == nil {
+			if _, rerr := m.RenewDueLeaves(time.Time{}); rerr == nil && (res.RootRotated || res.IntermediateRotated) && onRotate != nil {
+				onRotate(res)
+			}
 		}
 	}
 	tick()

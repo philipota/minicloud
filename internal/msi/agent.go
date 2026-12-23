@@ -11,14 +11,28 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
+// IdentityConfig describes one managed identity exposed by the sidecar.
+type IdentityConfig struct {
+	ClientID      string `json:"clientId"`
+	ObjectID      string `json:"objectId,omitempty"`
+	ResourceID    string `json:"resourceId,omitempty"`
+	TokenURL      string `json:"tokenUrl"`
+	CertFile      string `json:"certFile,omitempty"`
+	KeyFile       string `json:"keyFile,omitempty"`
+	FullChainFile string `json:"fullChainFile,omitempty"`
+	CAFile        string `json:"caFile,omitempty"`
+}
+
 // AgentConfig configures the pod-local MSI sidecar.
 type AgentConfig struct {
+	Identities     []IdentityConfig `json:"identities,omitempty"`
 	ListenAddr     string
 	TokenURL       string
 	CertFile       string
@@ -68,11 +82,11 @@ type cachedToken struct {
 // token endpoint using a certificate assertion and serves the IMDS-compatible
 // token API only inside the pod network namespace.
 type Agent struct {
-	cfg    AgentConfig
-	client *http.Client
-	now    func() time.Time
-	mu     sync.Mutex
-	cache  map[string]cachedToken
+	cfg          AgentConfig
+	customClient *http.Client
+	now          func() time.Time
+	mu           sync.Mutex
+	cache        map[string]cachedToken
 }
 
 type tokenResponse struct {
@@ -106,15 +120,11 @@ func NewAgent(cfg AgentConfig) *Agent {
 	if strings.TrimSpace(cfg.ConfigFile) == "" {
 		cfg.ConfigFile = CertMountDir + "/config.json"
 	}
-	client := cfg.HTTPClient
-	if client == nil {
-		client = newTokenHTTPClient(cfg.CAFile)
-	}
 	now := cfg.Now
 	if now == nil {
 		now = time.Now
 	}
-	return &Agent{cfg: cfg, client: client, now: now, cache: map[string]cachedToken{}}
+	return &Agent{cfg: cfg, customClient: cfg.HTTPClient, now: now, cache: map[string]cachedToken{}}
 }
 
 func newTokenHTTPClient(caFile string) *http.Client {
@@ -172,31 +182,51 @@ func (a *Agent) handleToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	selectors := 0
-	if clientID := strings.TrimSpace(r.URL.Query().Get("client_id")); clientID != "" {
+	clientSel := strings.TrimSpace(r.URL.Query().Get("client_id"))
+	objectSel := strings.TrimSpace(r.URL.Query().Get("object_id"))
+	resourceSel := strings.TrimSpace(r.URL.Query().Get("msi_res_id"))
+	if clientSel != "" {
 		selectors++
-		if cfg.ClientID != "" && clientID != cfg.ClientID {
-			writeAgentError(w, http.StatusBadRequest, "invalid_request", "Identity not found")
-			return
-		}
 	}
-	if objectID := strings.TrimSpace(r.URL.Query().Get("object_id")); objectID != "" {
+	if objectSel != "" {
 		selectors++
-		if cfg.ObjectID != "" && objectID != cfg.ObjectID {
-			writeAgentError(w, http.StatusBadRequest, "invalid_request", "Identity not found")
-			return
-		}
 	}
-	if resID := strings.TrimSpace(r.URL.Query().Get("msi_res_id")); resID != "" {
+	if resourceSel != "" {
 		selectors++
-		if cfg.ResourceID != "" && resID != cfg.ResourceID {
-			writeAgentError(w, http.StatusBadRequest, "invalid_request", "Identity not found")
-			return
-		}
 	}
 	if selectors > 1 {
 		writeAgentError(w, http.StatusBadRequest, "invalid_request", "client_id, object_id and msi_res_id are mutually exclusive")
 		return
 	}
+	identities := effectiveIdentities(cfg)
+	if len(identities) == 0 {
+		writeAgentError(w, http.StatusServiceUnavailable, "server_error", "Sidecar identity configuration incomplete")
+		return
+	}
+	var selected *IdentityConfig
+	for i := range identities {
+		id := &identities[i]
+		if clientSel != "" && id.ClientID != clientSel {
+			continue
+		}
+		if objectSel != "" && id.ObjectID != "" && id.ObjectID != objectSel {
+			continue
+		}
+		if resourceSel != "" && id.ResourceID != "" && id.ResourceID != resourceSel {
+			continue
+		}
+		selected = id
+		break
+	}
+	if selected == nil {
+		writeAgentError(w, http.StatusBadRequest, "invalid_request", "Identity not found")
+		return
+	}
+	if selectors == 0 && len(identities) > 1 {
+		writeAgentError(w, http.StatusBadRequest, "invalid_request", "client_id is required when multiple identities are attached")
+		return
+	}
+	cfg = configForIdentity(cfg, *selected)
 	tok, err := a.token(r.Context(), cfg, resource)
 	if err != nil {
 		writeAgentError(w, http.StatusBadGateway, "server_error", "identity token exchange failed")
@@ -231,7 +261,7 @@ func (a *Agent) handleToken(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]string{
 		"access_token":   tok.AccessToken,
-		"client_id":      firstNonEmpty(tok.ClientID, cfg.ClientID),
+		"client_id":      firstNonEmpty(tok.ClientID, selected.ClientID),
 		"expires_in":     strconv.FormatInt(expiresIn, 10),
 		"expires_on":     strconv.FormatInt(expiresOn, 10),
 		"ext_expires_in": strconv.FormatInt(firstPositive(tok.ExtExpiresIn, expiresIn), 10),
@@ -259,19 +289,54 @@ func firstPositive(values ...int64) int64 {
 	return 0
 }
 
+func resolveConfigPath(baseDir, value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" || strings.HasPrefix(value, "/") || baseDir == "" {
+		return value
+	}
+	return baseDir + "/" + value
+}
+
+func effectiveIdentities(cfg AgentConfig) []IdentityConfig {
+	if len(cfg.Identities) > 0 {
+		return cfg.Identities
+	}
+	if strings.TrimSpace(cfg.ClientID) == "" {
+		return nil
+	}
+	return []IdentityConfig{{
+		ClientID: cfg.ClientID, ObjectID: cfg.ObjectID, ResourceID: cfg.ResourceID, TokenURL: cfg.TokenURL,
+		CertFile: cfg.CertFile, KeyFile: cfg.KeyFile, FullChainFile: cfg.FullChainFile, CAFile: cfg.CAFile,
+	}}
+}
+
+func configForIdentity(base AgentConfig, id IdentityConfig) AgentConfig {
+	cfg := base
+	cfg.ClientID, cfg.ObjectID, cfg.ResourceID, cfg.TokenURL = id.ClientID, id.ObjectID, id.ResourceID, id.TokenURL
+	if strings.TrimSpace(id.CertFile) != "" {
+		cfg.CertFile = id.CertFile
+	}
+	if strings.TrimSpace(id.KeyFile) != "" {
+		cfg.KeyFile = id.KeyFile
+	}
+	if strings.TrimSpace(id.FullChainFile) != "" {
+		cfg.FullChainFile = id.FullChainFile
+	}
+	if strings.TrimSpace(id.CAFile) != "" {
+		cfg.CAFile = id.CAFile
+	}
+	return cfg
+}
+
 func (a *Agent) effectiveConfig() (AgentConfig, error) {
 	cfg := a.cfg
 	if strings.TrimSpace(cfg.ConfigFile) != "" {
 		if raw, err := os.ReadFile(cfg.ConfigFile); err == nil {
-			var fileCfg struct {
-				TokenURL   string `json:"tokenUrl"`
-				ClientID   string `json:"clientId"`
-				ObjectID   string `json:"objectId"`
-				ResourceID string `json:"resourceId"`
-			}
+			var fileCfg AgentConfig
 			if jerr := json.Unmarshal(raw, &fileCfg); jerr != nil {
 				return cfg, jerr
 			}
+			baseDir := filepath.Dir(cfg.ConfigFile)
 			if strings.TrimSpace(fileCfg.TokenURL) != "" {
 				cfg.TokenURL = strings.TrimSpace(fileCfg.TokenURL)
 			}
@@ -284,11 +349,25 @@ func (a *Agent) effectiveConfig() (AgentConfig, error) {
 			if strings.TrimSpace(fileCfg.ResourceID) != "" {
 				cfg.ResourceID = strings.TrimSpace(fileCfg.ResourceID)
 			}
+			for _, id := range fileCfg.Identities {
+				id.TokenURL = firstNonEmpty(id.TokenURL, fileCfg.TokenURL, cfg.TokenURL)
+				id.CertFile = resolveConfigPath(baseDir, firstNonEmpty(id.CertFile, cfg.CertFile))
+				id.KeyFile = resolveConfigPath(baseDir, firstNonEmpty(id.KeyFile, cfg.KeyFile))
+				id.FullChainFile = resolveConfigPath(baseDir, firstNonEmpty(id.FullChainFile, cfg.FullChainFile))
+				id.CAFile = resolveConfigPath(baseDir, firstNonEmpty(id.CAFile, cfg.CAFile))
+				cfg.Identities = append(cfg.Identities, id)
+			}
+			if len(cfg.Identities) == 0 && cfg.ClientID != "" {
+				cfg.CertFile = resolveConfigPath(baseDir, cfg.CertFile)
+				cfg.KeyFile = resolveConfigPath(baseDir, cfg.KeyFile)
+				cfg.FullChainFile = resolveConfigPath(baseDir, cfg.FullChainFile)
+				cfg.CAFile = resolveConfigPath(baseDir, cfg.CAFile)
+			}
 		} else if !os.IsNotExist(err) {
 			return cfg, err
 		}
 	}
-	if strings.TrimSpace(cfg.TokenURL) == "" || strings.TrimSpace(cfg.ClientID) == "" {
+	if len(effectiveIdentities(cfg)) == 0 || strings.TrimSpace(cfg.TokenURL) == "" {
 		return cfg, errors.New("configuration d'identité absente")
 	}
 	return cfg, nil
@@ -333,7 +412,11 @@ func (a *Agent) token(ctx context.Context, cfg AgentConfig, resource string) (to
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
-	resp, err := a.client.Do(req)
+	client := a.customClient
+	if client == nil {
+		client = newTokenHTTPClient(cfg.CAFile)
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return tokenResponse{}, err
 	}

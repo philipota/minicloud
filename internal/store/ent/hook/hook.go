@@ -69,6 +69,18 @@ func (f DirectoryBlockFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Val
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.DirectoryBlockMutation", m)
 }
 
+// The FederatedIdentityCredentialFunc type is an adapter to allow the use of ordinary
+// function as FederatedIdentityCredential mutator.
+type FederatedIdentityCredentialFunc func(context.Context, *ent.FederatedIdentityCredentialMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f FederatedIdentityCredentialFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.FederatedIdentityCredentialMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.FederatedIdentityCredentialMutation", m)
+}
+
 // The GroupMemberFunc type is an adapter to allow the use of ordinary
 // function as GroupMember mutator.
 type GroupMemberFunc func(context.Context, *ent.GroupMemberMutation) (ent.Value, error)
@@ -271,6 +283,18 @@ func (f ResourceGroupFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Valu
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ResourceGroupMutation", m)
+}
+
+// The ResourceIdentityAssignmentFunc type is an adapter to allow the use of ordinary
+// function as ResourceIdentityAssignment mutator.
+type ResourceIdentityAssignmentFunc func(context.Context, *ent.ResourceIdentityAssignmentMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ResourceIdentityAssignmentFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ResourceIdentityAssignmentMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ResourceIdentityAssignmentMutation", m)
 }
 
 // The ResourceLockFunc type is an adapter to allow the use of ordinary

@@ -3,11 +3,16 @@ package providers
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -132,15 +137,21 @@ func (p *s3Provider) openBucketAdmin(ctx context.Context, r domain.Resource, out
 	if accessKey == "" {
 		accessKey = "app"
 	}
-	endpoint := "http://" + net.JoinHostPort(host, strconv.Itoa(port))
-	factory := p.bucketFactory
-	if factory == nil {
-		factory = openMinIOBucketAdmin
+	scheme := "http"
+	if strings.TrimSpace(p.stateDir) != "" {
+		scheme = "https"
 	}
+	endpoint := scheme + "://" + net.JoinHostPort(host, strconv.Itoa(port))
+	factory := p.bucketFactory
 	var admin bucketAdmin
 	if err := retryTransient(ctx, func() error {
 		var openErr error
-		admin, openErr = factory(ctx, endpoint, accessKey, string(secretPlain))
+		if factory != nil {
+			admin, openErr = factory(ctx, endpoint, accessKey, string(secretPlain))
+		} else {
+			rootCert := filepath.Join(p.stateDir, "pki", "trust-bundle.pem")
+			admin, openErr = openMinIOBucketAdminWithRoot(ctx, endpoint, accessKey, string(secretPlain), rootCert)
+		}
 		return openErr
 	}); err != nil {
 		return nil, err
@@ -272,11 +283,24 @@ func (p *s3Provider) ActionWithParams(ctx context.Context, op domain.Operation, 
 }
 
 func openMinIOBucketAdmin(ctx context.Context, endpoint, accessKey, secretKey string) (bucketAdmin, error) {
+	return openMinIOBucketAdminWithRoot(ctx, endpoint, accessKey, secretKey, "")
+}
+
+func openMinIOBucketAdminWithRoot(ctx context.Context, endpoint, accessKey, secretKey, rootCert string) (bucketAdmin, error) {
 	secure := strings.HasPrefix(strings.ToLower(endpoint), "https://")
-	client, err := minio.New(endpoint, &minio.Options{
-		Creds:  credentials.NewStaticV4(accessKey, secretKey, ""),
-		Secure: secure,
-	})
+	opts := &minio.Options{Creds: credentials.NewStaticV4(accessKey, secretKey, ""), Secure: secure}
+	if secure && strings.TrimSpace(rootCert) != "" {
+		raw, err := os.ReadFile(rootCert)
+		if err != nil {
+			return nil, fmt.Errorf("CA interne S3: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(raw) {
+			return nil, errors.New("bundle de confiance S3 invalide")
+		}
+		opts.Transport = &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}}
+	}
+	client, err := minio.New(endpoint, opts)
 	if err != nil {
 		return nil, fmt.Errorf("client S3: %w", err)
 	}

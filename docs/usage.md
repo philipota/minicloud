@@ -326,14 +326,16 @@ provider "minicloud" {
 | `minicloud_resource_group` | Groupe de ressources d'un projet | projet/groupe ou UID |
 | `minicloud_resource` | Ressource générique (`spec` JSON validée) | coordonnées ou UID |
 | `minicloud_resource_lock` | Verrou `CanNotDelete`/`ReadOnly` groupe ou ressource | `project/group/name[/provider/type/resourceName]` |
-| `minicloud_resource_identity` | Identité managée système, sidecar MSI par pod sans secret utilisateur (`principal_id`, `client_id`, `token_endpoint`) | `project/group/provider/type/name` |
+| `minicloud_resource_identity` | Identité managée système + rattachement `user_assigned_identities`, sidecar MSI par pod sans secret utilisateur (`principal_id`, `client_id`, `token_endpoint`) | `project/group/provider/type/name` |
+| `minicloud_user_assigned_identity` | Identité managée user-assigned (`principal_id`, `client_id`, `token_endpoint`) | nom ou UID |
+| `minicloud_federated_identity_credential` | Credential fédéré OIDC (`issuer`, `subject`, `audiences`) pour une identité user-assigned | `identity/name` |
 | `minicloud_group` | Groupe de principals | nom ou UID |
 | `minicloud_user` | Utilisateur local (`password` sensible, jamais relu) | UID |
 | `minicloud_group_member` | Appartenance groupe/principal idempotente | `group/principal` |
 | `minicloud_role` | Rôle RBAC personnalisé | nom |
 | `minicloud_role_assignment` | Attribution RBAC | UID |
 | `minicloud_service_principal` | Service principal (`client_secret` sensible) | client ID |
-| `minicloud_application` | Application OIDC (Update en place, `rotation_token`, `client_secret` sensible) | `client_id` |
+| `minicloud_application` | Application OIDC (Update en place, `rotation_token`, `client_secret` sensible, `client_certificate` pour `private_key_jwt`) | `client_id` |
 | `minicloud_application_role` | Rôle applicatif | `client_id/role` |
 | `minicloud_application_role_mapping` | Mapping groupe → rôle applicatif | `client_id/group/role` |
 | `minicloud_vault_secret` | Secret KeyVault (`value` sensible, rotation) | coordonnées de la ressource |

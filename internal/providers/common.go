@@ -3,12 +3,15 @@ package providers
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
+	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -304,15 +307,24 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 	if portSpec.Name == "" {
 		portSpec.Name = "service"
 	}
-	if p.stateDir != "" && p.typ.Kind == "postgresql" {
-		tlsMounts, tlsArgs, err := postgresProviderTLS(p.stateDir, r.UID)
-		if err != nil {
-			return domain.ResourceStatus{}, nil, nil, err
+	nativeTLS := false
+	if p.stateDir != "" && (p.typ.Kind == "postgresql" || p.typ.Kind == "mysql") {
+		var tlsMounts []cloudruntime.FileMount
+		var tlsArgs []string
+		var tlsErr error
+		if p.typ.Kind == "postgresql" {
+			tlsMounts, tlsArgs, tlsErr = postgresProviderTLS(p.stateDir, r.UID)
+		} else {
+			tlsMounts, tlsArgs, tlsErr = mysqlProviderTLS(p.stateDir, r.UID)
+		}
+		if tlsErr != nil {
+			return domain.ResourceStatus{}, nil, nil, tlsErr
 		}
 		files = append(files, tlsMounts...)
 		args = append(args, tlsArgs...)
+		nativeTLS = true
 	}
-	spec := cloudruntime.ServiceSpec{ResourceUID: r.UID, Name: r.Name, Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files, Ports: []cloudruntime.Port{portSpec}, Volumes: []cloudruntime.Volume{p.volume}, CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB}
+	spec := cloudruntime.ServiceSpec{ResourceUID: r.UID, Name: r.Name, Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files, Ports: []cloudruntime.Port{portSpec}, Volumes: []cloudruntime.Volume{p.volume}, CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB, NativeTLS: nativeTLS}
 	obs, err := p.rt.Ensure(ctx, spec)
 	if err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
@@ -432,36 +444,57 @@ func (p *simpleProvider) Observe(ctx context.Context, r domain.Resource) (domain
 	return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, ObservedGeneration: r.Generation, Health: "Healthy"}, nil
 }
 
-func postgresProviderTLS(stateDir, resourceUID string) ([]cloudruntime.FileMount, []string, error) {
-	m, err := pki.NewManager(stateDir)
-	if err != nil {
-		return nil, nil, err
-	}
-	if err := m.Ensure(); err != nil {
-		return nil, nil, err
-	}
-	req := pki.CertificateRequest{
-		CommonName:  "localhost",
-		DNSNames:    []string{"localhost"},
-		IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
-		ServerAuth:  true,
-	}
-	leafName := "pg-resource-" + resourceUID
-	issued, _, files, err := m.EnsureLeaf(leafName, req, time.Time{})
-	if err != nil {
-		return nil, nil, err
-	}
-	chain := issued.ChainPEM
-	if len(chain) == 0 {
-		if raw, rerr := os.ReadFile(files.ChainPath); rerr == nil {
-			chain = raw
+func providerInternalDomain(stateDir string) string {
+	domain := strings.TrimSpace(os.Getenv("MINICLOUD_INTERNAL_DOMAIN"))
+	if raw, err := os.ReadFile(filepath.Join(stateDir, "bootstrap.json")); err == nil {
+		var cfg struct {
+			InternalDomain string `json:"internalDomain"`
+		}
+		if json.Unmarshal(raw, &cfg) == nil && strings.TrimSpace(cfg.InternalDomain) != "" {
+			domain = strings.TrimSpace(cfg.InternalDomain)
 		}
 	}
-	fullChain := issued.FullChainPEM
-	if len(fullChain) == 0 {
-		fullChain = append(append([]byte{}, issued.CertificatePEM...), chain...)
+	if domain == "" {
+		domain = "home.lab"
 	}
-	caRaw, err := m.TrustBundlePEM()
+	return domain
+}
+
+func providerTLSMaterial(stateDir, resourceUID string) (issued pki.IssuedCertificate, caRaw []byte, trustPath string, err error) {
+	m, err := pki.NewManager(stateDir)
+	if err != nil {
+		return issued, nil, "", err
+	}
+	if err := m.Ensure(); err != nil {
+		return issued, nil, "", err
+	}
+	req := pki.ServerLeafRequest(resourceUID, providerInternalDomain(stateDir))
+	issued, _, _, err = m.EnsureLeaf("tls-"+resourceUID, req, time.Time{})
+	if err != nil {
+		return issued, nil, "", err
+	}
+	caRaw, err = m.TrustBundlePEM()
+	if err != nil {
+		return issued, nil, "", err
+	}
+	return issued, caRaw, m.TrustBundlePath(), nil
+}
+
+func providerHTTPClient(stateDir string, timeout time.Duration) *http.Client {
+	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
+	if strings.TrimSpace(stateDir) != "" {
+		if raw, err := os.ReadFile(filepath.Join(stateDir, "pki", "trust-bundle.pem")); err == nil {
+			pool := x509.NewCertPool()
+			if pool.AppendCertsFromPEM(raw) {
+				transport.TLSClientConfig.RootCAs = pool
+			}
+		}
+	}
+	return &http.Client{Timeout: timeout, Transport: transport}
+}
+
+func postgresProviderTLS(stateDir, resourceUID string) ([]cloudruntime.FileMount, []string, error) {
+	issued, caRaw, _, err := providerTLSMaterial(stateDir, resourceUID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -471,7 +504,7 @@ func postgresProviderTLS(stateDir, resourceUID string) ([]cloudruntime.FileMount
 		"hostssl all all ::1/128 scram-sha-256\n" +
 		"hostnossl all all all reject\n"
 	mounts := []cloudruntime.FileMount{
-		{Path: "/etc/minicloud/pg/server.crt", Content: string(fullChain), Mode: 0o644},
+		{Path: "/etc/minicloud/pg/server.crt", Content: string(issued.FullChainPEM), Mode: 0o644},
 		{Path: "/etc/minicloud/pg/server.key", Content: string(issued.PrivateKeyPEM), Mode: 0o600, Secret: true},
 		{Path: "/etc/minicloud/pg/ca.crt", Content: string(caRaw), Mode: 0o644},
 		{Path: "/etc/minicloud/pg/pg_hba.conf", Content: hba, Mode: 0o644},
@@ -482,6 +515,25 @@ func postgresProviderTLS(stateDir, resourceUID string) ([]cloudruntime.FileMount
 		"-c", "ssl_key_file=/etc/minicloud/pg/server.key",
 		"-c", "ssl_ca_file=/etc/minicloud/pg/ca.crt",
 		"-c", "hba_file=/etc/minicloud/pg/pg_hba.conf",
+	}
+	return mounts, args, nil
+}
+
+func mysqlProviderTLS(stateDir, resourceUID string) ([]cloudruntime.FileMount, []string, error) {
+	issued, caRaw, _, err := providerTLSMaterial(stateDir, resourceUID)
+	if err != nil {
+		return nil, nil, err
+	}
+	mounts := []cloudruntime.FileMount{
+		{Path: "/etc/minicloud/mysql/server.crt", Content: string(issued.FullChainPEM), Mode: 0o644},
+		{Path: "/etc/minicloud/mysql/server.key", Content: string(issued.PrivateKeyPEM), Mode: 0o600, Secret: true},
+		{Path: "/etc/minicloud/mysql/ca.crt", Content: string(caRaw), Mode: 0o644},
+	}
+	args := []string{
+		"--ssl-ca=/etc/minicloud/mysql/ca.crt",
+		"--ssl-cert=/etc/minicloud/mysql/server.crt",
+		"--ssl-key=/etc/minicloud/mysql/server.key",
+		"--require-secure-transport=ON",
 	}
 	return mounts, args, nil
 }
