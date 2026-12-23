@@ -211,6 +211,21 @@ type OAuthClient struct {
 	UpdatedAt          time.Time `json:"updatedAt"`
 }
 
+type SharedServiceAccount struct {
+	UID          string     `json:"uid"`
+	TenantUID    string     `json:"tenantUid"`
+	PrincipalUID string     `json:"principalUid"`
+	ServiceID    string     `json:"serviceId"`
+	ExternalID   string     `json:"externalId"`
+	Status       string     `json:"status"`
+	LastError    string     `json:"lastError,omitempty"`
+	LastSyncedAt *time.Time `json:"lastSyncedAt,omitempty"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	UpdatedAt    time.Time  `json:"updatedAt"`
+}
+
+var DefaultSharedServiceIDs = []string{"chat", "meet", "drive"}
+
 type AppRole struct {
 	Role        string `json:"role"`
 	Description string `json:"description"`

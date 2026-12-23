@@ -42,6 +42,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/secret"
 	"github.com/philipota/minicloud/internal/store/ent/setting"
 	"github.com/philipota/minicloud/internal/store/ent/setuptoken"
+	"github.com/philipota/minicloud/internal/store/ent/sharedserviceaccount"
 	"github.com/philipota/minicloud/internal/store/ent/subscription"
 	"github.com/philipota/minicloud/internal/store/ent/tenant"
 	"github.com/philipota/minicloud/internal/store/ent/token"
@@ -140,6 +141,7 @@ func checkColumn(t, c string) error {
 			secret.Table:                      secret.ValidColumn,
 			setting.Table:                     setting.ValidColumn,
 			setuptoken.Table:                  setuptoken.ValidColumn,
+			sharedserviceaccount.Table:        sharedserviceaccount.ValidColumn,
 			subscription.Table:                subscription.ValidColumn,
 			tenant.Table:                      tenant.ValidColumn,
 			token.Table:                       token.ValidColumn,

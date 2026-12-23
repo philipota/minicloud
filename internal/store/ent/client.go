@@ -44,6 +44,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/secret"
 	"github.com/philipota/minicloud/internal/store/ent/setting"
 	"github.com/philipota/minicloud/internal/store/ent/setuptoken"
+	"github.com/philipota/minicloud/internal/store/ent/sharedserviceaccount"
 	"github.com/philipota/minicloud/internal/store/ent/subscription"
 	"github.com/philipota/minicloud/internal/store/ent/tenant"
 	"github.com/philipota/minicloud/internal/store/ent/token"
@@ -119,6 +120,8 @@ type Client struct {
 	Setting *SettingClient
 	// SetupToken is the client for interacting with the SetupToken builders.
 	SetupToken *SetupTokenClient
+	// SharedServiceAccount is the client for interacting with the SharedServiceAccount builders.
+	SharedServiceAccount *SharedServiceAccountClient
 	// Subscription is the client for interacting with the Subscription builders.
 	Subscription *SubscriptionClient
 	// Tenant is the client for interacting with the Tenant builders.
@@ -176,6 +179,7 @@ func (c *Client) init() {
 	c.Secret = NewSecretClient(c.config)
 	c.Setting = NewSettingClient(c.config)
 	c.SetupToken = NewSetupTokenClient(c.config)
+	c.SharedServiceAccount = NewSharedServiceAccountClient(c.config)
 	c.Subscription = NewSubscriptionClient(c.config)
 	c.Tenant = NewTenantClient(c.config)
 	c.Token = NewTokenClient(c.config)
@@ -306,6 +310,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		Secret:                      NewSecretClient(cfg),
 		Setting:                     NewSettingClient(cfg),
 		SetupToken:                  NewSetupTokenClient(cfg),
+		SharedServiceAccount:        NewSharedServiceAccountClient(cfg),
 		Subscription:                NewSubscriptionClient(cfg),
 		Tenant:                      NewTenantClient(cfg),
 		Token:                       NewTokenClient(cfg),
@@ -363,6 +368,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		Secret:                      NewSecretClient(cfg),
 		Setting:                     NewSettingClient(cfg),
 		SetupToken:                  NewSetupTokenClient(cfg),
+		SharedServiceAccount:        NewSharedServiceAccountClient(cfg),
 		Subscription:                NewSubscriptionClient(cfg),
 		Tenant:                      NewTenantClient(cfg),
 		Token:                       NewTokenClient(cfg),
@@ -407,8 +413,8 @@ func (c *Client) Use(hooks ...Hook) {
 		c.PrincipalMFA, c.Project, c.RateLimitBucket, c.Resource, c.ResourceBackup,
 		c.ResourceGroup, c.ResourceIdentityAssignment, c.ResourceLock,
 		c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting, c.SetupToken,
-		c.Subscription, c.Tenant, c.Token, c.TransitKey, c.TransitKeyVersion,
-		c.VaultSet, c.VaultSetVersion, c.WebSession,
+		c.SharedServiceAccount, c.Subscription, c.Tenant, c.Token, c.TransitKey,
+		c.TransitKeyVersion, c.VaultSet, c.VaultSetVersion, c.WebSession,
 	} {
 		n.Use(hooks...)
 	}
@@ -425,8 +431,8 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.PrincipalMFA, c.Project, c.RateLimitBucket, c.Resource, c.ResourceBackup,
 		c.ResourceGroup, c.ResourceIdentityAssignment, c.ResourceLock,
 		c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting, c.SetupToken,
-		c.Subscription, c.Tenant, c.Token, c.TransitKey, c.TransitKeyVersion,
-		c.VaultSet, c.VaultSetVersion, c.WebSession,
+		c.SharedServiceAccount, c.Subscription, c.Tenant, c.Token, c.TransitKey,
+		c.TransitKeyVersion, c.VaultSet, c.VaultSetVersion, c.WebSession,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -495,6 +501,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Setting.mutate(ctx, m)
 	case *SetupTokenMutation:
 		return c.SetupToken.mutate(ctx, m)
+	case *SharedServiceAccountMutation:
+		return c.SharedServiceAccount.mutate(ctx, m)
 	case *SubscriptionMutation:
 		return c.Subscription.mutate(ctx, m)
 	case *TenantMutation:
@@ -4506,6 +4514,139 @@ func (c *SetupTokenClient) mutate(ctx context.Context, m *SetupTokenMutation) (V
 	}
 }
 
+// SharedServiceAccountClient is a client for the SharedServiceAccount schema.
+type SharedServiceAccountClient struct {
+	config
+}
+
+// NewSharedServiceAccountClient returns a client for the SharedServiceAccount from the given config.
+func NewSharedServiceAccountClient(c config) *SharedServiceAccountClient {
+	return &SharedServiceAccountClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `sharedserviceaccount.Hooks(f(g(h())))`.
+func (c *SharedServiceAccountClient) Use(hooks ...Hook) {
+	c.hooks.SharedServiceAccount = append(c.hooks.SharedServiceAccount, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `sharedserviceaccount.Intercept(f(g(h())))`.
+func (c *SharedServiceAccountClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SharedServiceAccount = append(c.inters.SharedServiceAccount, interceptors...)
+}
+
+// Create returns a builder for creating a SharedServiceAccount entity.
+func (c *SharedServiceAccountClient) Create() *SharedServiceAccountCreate {
+	mutation := newSharedServiceAccountMutation(c.config, OpCreate)
+	return &SharedServiceAccountCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SharedServiceAccount entities.
+func (c *SharedServiceAccountClient) CreateBulk(builders ...*SharedServiceAccountCreate) *SharedServiceAccountCreateBulk {
+	return &SharedServiceAccountCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SharedServiceAccountClient) MapCreateBulk(slice any, setFunc func(*SharedServiceAccountCreate, int)) *SharedServiceAccountCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SharedServiceAccountCreateBulk{err: fmt.Errorf("calling to SharedServiceAccountClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SharedServiceAccountCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SharedServiceAccountCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SharedServiceAccount.
+func (c *SharedServiceAccountClient) Update() *SharedServiceAccountUpdate {
+	mutation := newSharedServiceAccountMutation(c.config, OpUpdate)
+	return &SharedServiceAccountUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SharedServiceAccountClient) UpdateOne(_m *SharedServiceAccount) *SharedServiceAccountUpdateOne {
+	mutation := newSharedServiceAccountMutation(c.config, OpUpdateOne, withSharedServiceAccount(_m))
+	return &SharedServiceAccountUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SharedServiceAccountClient) UpdateOneID(id int) *SharedServiceAccountUpdateOne {
+	mutation := newSharedServiceAccountMutation(c.config, OpUpdateOne, withSharedServiceAccountID(id))
+	return &SharedServiceAccountUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SharedServiceAccount.
+func (c *SharedServiceAccountClient) Delete() *SharedServiceAccountDelete {
+	mutation := newSharedServiceAccountMutation(c.config, OpDelete)
+	return &SharedServiceAccountDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SharedServiceAccountClient) DeleteOne(_m *SharedServiceAccount) *SharedServiceAccountDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SharedServiceAccountClient) DeleteOneID(id int) *SharedServiceAccountDeleteOne {
+	builder := c.Delete().Where(sharedserviceaccount.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SharedServiceAccountDeleteOne{builder}
+}
+
+// Query returns a query builder for SharedServiceAccount.
+func (c *SharedServiceAccountClient) Query() *SharedServiceAccountQuery {
+	return &SharedServiceAccountQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSharedServiceAccount},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SharedServiceAccount entity by its id.
+func (c *SharedServiceAccountClient) Get(ctx context.Context, id int) (*SharedServiceAccount, error) {
+	return c.Query().Where(sharedserviceaccount.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SharedServiceAccountClient) GetX(ctx context.Context, id int) *SharedServiceAccount {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *SharedServiceAccountClient) Hooks() []Hook {
+	return c.hooks.SharedServiceAccount
+}
+
+// Interceptors returns the client interceptors.
+func (c *SharedServiceAccountClient) Interceptors() []Interceptor {
+	return c.inters.SharedServiceAccount
+}
+
+func (c *SharedServiceAccountClient) mutate(ctx context.Context, m *SharedServiceAccountMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SharedServiceAccountCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SharedServiceAccountUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SharedServiceAccountUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SharedServiceAccountDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SharedServiceAccount mutation op: %q", m.Op())
+	}
+}
+
 // SubscriptionClient is a client for the Subscription schema.
 type SubscriptionClient struct {
 	config
@@ -5579,8 +5720,8 @@ type (
 		OAuthRefreshToken, Operation, OperationIdempotency, Principal, PrincipalMFA,
 		Project, RateLimitBucket, Resource, ResourceBackup, ResourceGroup,
 		ResourceIdentityAssignment, ResourceLock, RoleAssignment, RoleDefinition,
-		Secret, Setting, SetupToken, Subscription, Tenant, Token, TransitKey,
-		TransitKeyVersion, VaultSet, VaultSetVersion, WebSession []ent.Hook
+		Secret, Setting, SetupToken, SharedServiceAccount, Subscription, Tenant, Token,
+		TransitKey, TransitKeyVersion, VaultSet, VaultSetVersion, WebSession []ent.Hook
 	}
 	inters struct {
 		AuditEvent, AuthFlow, ClockTick, ControlKey, DirectoryBlock,
@@ -5589,7 +5730,8 @@ type (
 		OAuthRefreshToken, Operation, OperationIdempotency, Principal, PrincipalMFA,
 		Project, RateLimitBucket, Resource, ResourceBackup, ResourceGroup,
 		ResourceIdentityAssignment, ResourceLock, RoleAssignment, RoleDefinition,
-		Secret, Setting, SetupToken, Subscription, Tenant, Token, TransitKey,
-		TransitKeyVersion, VaultSet, VaultSetVersion, WebSession []ent.Interceptor
+		Secret, Setting, SetupToken, SharedServiceAccount, Subscription, Tenant, Token,
+		TransitKey, TransitKeyVersion, VaultSet, VaultSetVersion,
+		WebSession []ent.Interceptor
 	}
 )

@@ -39,3 +39,65 @@ func TestPlatformSharedServicesIncludeChatMeetAndDrive(t *testing.T) {
 		}
 	}
 }
+
+func TestSharedServiceAccountsFollowUserLifecycle(t *testing.T) {
+	e := newEnv(t)
+	st, created, _ := e.do("POST", "/api/v1/tenants/acme/directory/users", e.ownerToken, map[string]any{
+		"name": "Alice Shared", "email": "alice.shared@example.test", "password": "password123",
+	}, nil)
+	if st != 201 {
+		t.Fatalf("create user=%d %v", st, created)
+	}
+	uid := created["uid"].(string)
+	check := func(service, status string) map[string]map[string]any {
+		st, body, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/"+service+"/accounts", e.ownerToken, nil, nil)
+		if st != 200 {
+			t.Fatalf("accounts %s=%d %v", service, st, body)
+		}
+		out := map[string]map[string]any{}
+		for _, raw := range body["items"].([]any) {
+			item := raw.(map[string]any)
+			if item["principalUid"] == uid {
+				out[item["serviceId"].(string)] = item
+				if item["externalId"] == "" || item["status"] != status {
+					t.Fatalf("account %s unexpected=%v", service, item)
+				}
+				raw := mustJSON(item)
+				if strings.Contains(strings.ToLower(raw), "secret") || strings.Contains(strings.ToLower(raw), "password") {
+					t.Fatalf("account leaked secret material: %s", raw)
+				}
+			}
+		}
+		return out
+	}
+	for _, service := range []string{"chat", "meet", "drive"} {
+		accounts := check(service, "Active")
+		if accounts[service] == nil {
+			t.Fatalf("missing automatic %s account: %v", service, accounts)
+		}
+	}
+	// Disabling the user propagates to shared-service accounts.
+	if st, body, _ := e.do("PATCH", "/api/v1/tenants/acme/directory/users/"+uid, e.ownerToken, map[string]any{"disabled": true}, nil); st != 200 {
+		t.Fatalf("disable user=%d %v", st, body)
+	}
+	for _, service := range []string{"chat", "meet", "drive"} {
+		check(service, "Disabled")
+	}
+	// Deleting removes the registry entries; external adapters receive the same lifecycle event.
+	if st, _, _ := e.do("DELETE", "/api/v1/tenants/acme/directory/users/"+uid, e.ownerToken, nil, nil); st != 204 {
+		t.Fatalf("delete user=%d", st)
+	}
+	st, body, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/chat/accounts", e.ownerToken, nil, nil)
+	if st != 200 {
+		t.Fatalf("accounts after delete=%d %v", st, body)
+	}
+	for _, raw := range body["items"].([]any) {
+		if raw.(map[string]any)["principalUid"] == uid {
+			t.Fatalf("deleted user account still present: %v", raw)
+		}
+	}
+	// Unknown service is rejected cleanly.
+	if st, _, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/unknown/accounts", e.ownerToken, nil, nil); st != 404 {
+		t.Fatalf("unknown shared service status=%d", st)
+	}
+}

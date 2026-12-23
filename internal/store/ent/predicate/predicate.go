@@ -96,6 +96,9 @@ type Setting func(*sql.Selector)
 // SetupToken is the predicate function for setuptoken builders.
 type SetupToken func(*sql.Selector)
 
+// SharedServiceAccount is the predicate function for sharedserviceaccount builders.
+type SharedServiceAccount func(*sql.Selector)
+
 // Subscription is the predicate function for subscription builders.
 type Subscription func(*sql.Selector)
 

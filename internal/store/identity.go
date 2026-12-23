@@ -18,6 +18,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/resourceidentityassignment"
 	"github.com/philipota/minicloud/internal/store/ent/roleassignment"
 	"github.com/philipota/minicloud/internal/store/ent/roledefinition"
+	"github.com/philipota/minicloud/internal/store/ent/sharedserviceaccount"
 	"github.com/philipota/minicloud/internal/store/ent/token"
 )
 
@@ -77,7 +78,14 @@ func (s *Store) UpsertUserBySubject(ctx context.Context, tenantUID, subject, ema
 		if _, err := existing.Update().SetEmail(email).SetName(name).SetGroups(groups).SetUpdatedAt(now).Save(ctx); err != nil {
 			return domain.Principal{}, err
 		}
-		return s.GetPrincipal(ctx, existing.UID)
+		p, err := s.GetPrincipal(ctx, existing.UID)
+		if err != nil {
+			return domain.Principal{}, err
+		}
+		if err := s.syncSharedServiceAccountsForPrincipal(ctx, p); err != nil {
+			return domain.Principal{}, err
+		}
+		return p, nil
 	}
 	if !entIsNotFound(err) {
 		return domain.Principal{}, err
@@ -93,7 +101,14 @@ func (s *Store) UpsertUserBySubject(ctx context.Context, tenantUID, subject, ema
 	if err != nil {
 		return domain.Principal{}, mapConstraint(err)
 	}
-	return s.GetPrincipal(ctx, uid)
+	p, err := s.GetPrincipal(ctx, uid)
+	if err != nil {
+		return domain.Principal{}, err
+	}
+	if err := s.syncSharedServiceAccountsForPrincipal(ctx, p); err != nil {
+		return domain.Principal{}, err
+	}
+	return p, nil
 }
 
 func (s *Store) GetPrincipal(ctx context.Context, uid string) (domain.Principal, error) {
@@ -297,6 +312,9 @@ func (s *Store) DeletePrincipal(ctx context.Context, uid string) error {
 	if _, err := tx.ManagedIdentity.Delete().Where(managedidentity.PrincipalUIDEQ(uid)).Exec(ctx); err != nil {
 		return err
 	}
+	if _, err := tx.SharedServiceAccount.Delete().Where(sharedserviceaccount.PrincipalUIDEQ(uid)).Exec(ctx); err != nil {
+		return err
+	}
 	if _, err := tx.Principal.Delete().Where(principal.UIDEQ(uid)).Exec(ctx); err != nil {
 		return err
 	}
@@ -320,7 +338,11 @@ func (s *Store) UpdateUserProfile(ctx context.Context, uid, name, email string, 
 	if n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	p, err := s.GetPrincipal(ctx, uid)
+	if err != nil {
+		return err
+	}
+	return s.syncSharedServiceAccountsForPrincipal(ctx, p)
 }
 
 func (s *Store) FindUserByEmail(ctx context.Context, tenantUID, email string) (domain.Principal, error) {

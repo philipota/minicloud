@@ -33,6 +33,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/secret"
 	"github.com/philipota/minicloud/internal/store/ent/setting"
 	"github.com/philipota/minicloud/internal/store/ent/setuptoken"
+	"github.com/philipota/minicloud/internal/store/ent/sharedserviceaccount"
 	"github.com/philipota/minicloud/internal/store/ent/subscription"
 	"github.com/philipota/minicloud/internal/store/ent/tenant"
 	"github.com/philipota/minicloud/internal/store/ent/token"
@@ -739,6 +740,40 @@ func init() {
 	setuptokenDescTokenHash := setuptokenFields[1].Descriptor()
 	// setuptoken.TokenHashValidator is a validator for the "token_hash" field. It is called by the builders before save.
 	setuptoken.TokenHashValidator = setuptokenDescTokenHash.Validators[0].(func(string) error)
+	sharedserviceaccountFields := schema.SharedServiceAccount{}.Fields()
+	_ = sharedserviceaccountFields
+	// sharedserviceaccountDescUID is the schema descriptor for uid field.
+	sharedserviceaccountDescUID := sharedserviceaccountFields[0].Descriptor()
+	// sharedserviceaccount.UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	sharedserviceaccount.UIDValidator = sharedserviceaccountDescUID.Validators[0].(func(string) error)
+	// sharedserviceaccountDescTenantUID is the schema descriptor for tenant_uid field.
+	sharedserviceaccountDescTenantUID := sharedserviceaccountFields[1].Descriptor()
+	// sharedserviceaccount.TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	sharedserviceaccount.TenantUIDValidator = sharedserviceaccountDescTenantUID.Validators[0].(func(string) error)
+	// sharedserviceaccountDescPrincipalUID is the schema descriptor for principal_uid field.
+	sharedserviceaccountDescPrincipalUID := sharedserviceaccountFields[2].Descriptor()
+	// sharedserviceaccount.PrincipalUIDValidator is a validator for the "principal_uid" field. It is called by the builders before save.
+	sharedserviceaccount.PrincipalUIDValidator = sharedserviceaccountDescPrincipalUID.Validators[0].(func(string) error)
+	// sharedserviceaccountDescServiceID is the schema descriptor for service_id field.
+	sharedserviceaccountDescServiceID := sharedserviceaccountFields[3].Descriptor()
+	// sharedserviceaccount.ServiceIDValidator is a validator for the "service_id" field. It is called by the builders before save.
+	sharedserviceaccount.ServiceIDValidator = sharedserviceaccountDescServiceID.Validators[0].(func(string) error)
+	// sharedserviceaccountDescExternalID is the schema descriptor for external_id field.
+	sharedserviceaccountDescExternalID := sharedserviceaccountFields[4].Descriptor()
+	// sharedserviceaccount.ExternalIDValidator is a validator for the "external_id" field. It is called by the builders before save.
+	sharedserviceaccount.ExternalIDValidator = sharedserviceaccountDescExternalID.Validators[0].(func(string) error)
+	// sharedserviceaccountDescStatus is the schema descriptor for status field.
+	sharedserviceaccountDescStatus := sharedserviceaccountFields[5].Descriptor()
+	// sharedserviceaccount.DefaultStatus holds the default value on creation for the status field.
+	sharedserviceaccount.DefaultStatus = sharedserviceaccountDescStatus.Default.(string)
+	// sharedserviceaccount.StatusValidator is a validator for the "status" field. It is called by the builders before save.
+	sharedserviceaccount.StatusValidator = sharedserviceaccountDescStatus.Validators[0].(func(string) error)
+	// sharedserviceaccountDescLastError is the schema descriptor for last_error field.
+	sharedserviceaccountDescLastError := sharedserviceaccountFields[6].Descriptor()
+	// sharedserviceaccount.DefaultLastError holds the default value on creation for the last_error field.
+	sharedserviceaccount.DefaultLastError = sharedserviceaccountDescLastError.Default.(string)
+	// sharedserviceaccount.LastErrorValidator is a validator for the "last_error" field. It is called by the builders before save.
+	sharedserviceaccount.LastErrorValidator = sharedserviceaccountDescLastError.Validators[0].(func(string) error)
 	subscriptionFields := schema.Subscription{}.Fields()
 	_ = subscriptionFields
 	// subscriptionDescUID is the schema descriptor for uid field.

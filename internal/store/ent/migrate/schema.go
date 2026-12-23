@@ -699,6 +699,43 @@ var (
 		Columns:    SetupTokensColumns,
 		PrimaryKey: []*schema.Column{SetupTokensColumns[0]},
 	}
+	// SharedServiceAccountsColumns holds the columns for the "shared_service_accounts" table.
+	SharedServiceAccountsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "uid", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
+		{Name: "principal_uid", Type: field.TypeString, Size: 64},
+		{Name: "service_id", Type: field.TypeString, Size: 32},
+		{Name: "external_id", Type: field.TypeString, Size: 255},
+		{Name: "status", Type: field.TypeString, Size: 32, Default: "Pending"},
+		{Name: "last_error", Type: field.TypeString, Size: 1024, Default: ""},
+		{Name: "last_synced_at", Type: field.TypeTime, Nullable: true},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// SharedServiceAccountsTable holds the schema information for the "shared_service_accounts" table.
+	SharedServiceAccountsTable = &schema.Table{
+		Name:       "shared_service_accounts",
+		Columns:    SharedServiceAccountsColumns,
+		PrimaryKey: []*schema.Column{SharedServiceAccountsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "sharedserviceaccount_tenant_uid_principal_uid_service_id",
+				Unique:  true,
+				Columns: []*schema.Column{SharedServiceAccountsColumns[2], SharedServiceAccountsColumns[3], SharedServiceAccountsColumns[4]},
+			},
+			{
+				Name:    "sharedserviceaccount_tenant_uid_service_id",
+				Unique:  false,
+				Columns: []*schema.Column{SharedServiceAccountsColumns[2], SharedServiceAccountsColumns[4]},
+			},
+			{
+				Name:    "sharedserviceaccount_principal_uid",
+				Unique:  false,
+				Columns: []*schema.Column{SharedServiceAccountsColumns[3]},
+			},
+		},
+	}
 	// SubscriptionsColumns holds the columns for the "subscriptions" table.
 	SubscriptionsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -925,6 +962,7 @@ var (
 		SecretsTable,
 		SettingsTable,
 		SetupTokensTable,
+		SharedServiceAccountsTable,
 		SubscriptionsTable,
 		TenantsTable,
 		TokensTable,
@@ -1026,6 +1064,9 @@ func init() {
 	}
 	SetupTokensTable.Annotation = &entsql.Annotation{
 		Table: "setup_tokens",
+	}
+	SharedServiceAccountsTable.Annotation = &entsql.Annotation{
+		Table: "shared_service_accounts",
 	}
 	SubscriptionsTable.Annotation = &entsql.Annotation{
 		Table: "subscriptions",
