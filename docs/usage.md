@@ -95,7 +95,7 @@ Galerie :
 | Organisation (souscriptions, projets, projet homelab) | `screenshots/minicloud-subscriptions.png`, `screenshots/minicloud-organization.png`, `screenshots/minicloud-project-homelab.png` |
 | Identité (utilisateurs, groupes, applications, rôles & mappings, rôles, identités managées) | `screenshots/minicloud-identity-*.png` |
 | Connexion MiniCloud Identity | `screenshots/minicloud-identity-login.png` |
-| Services communs et partagés (Chat, Meet, Drive, VPN) | `screenshots/minicloud-platform-services.png`, `screenshots/minicloud-platform-*.png` |
+| Services communs, partagés et Database Studio (Chat, Meet, Drive, VPN, LibreDB) | `screenshots/minicloud-platform-services.png`, `screenshots/minicloud-platform-*.png` |
 | Messagerie & DNS | `screenshots/minicloud-platform-messaging-dns.png` |
 | Réglages (`autonomy`, `quotas`) | `screenshots/minicloud-settings.png`, `screenshots/minicloud-settings-autonomy.png`, `screenshots/minicloud-settings-quotas.png` |
 | Coffre natif | `screenshots/minicloud-vault.png` |
@@ -224,6 +224,13 @@ Le secret client n'est renvoyé qu'à la création ou à la rotation
 
 ```bash
 minicloud platform service list
+minicloud platform dbstudio status
+minicloud platform dbstudio connections
+minicloud platform dbstudio config get
+minicloud platform dbstudio config set --enabled --studio-url https://db.homelab.home.lab \
+  --sealer-kid 0123456789abcdef --sealer-public-key <base64url-32-bytes>
+minicloud platform dbstudio client-secret
+minicloud platform dbstudio resync
 minicloud catalog list
 minicloud settings list
 minicloud settings get identity
@@ -238,6 +245,15 @@ minicloud notify message publish --resource <notifyUid> --title "Alerte" --messa
 Les réglages sont versionnés et validés avant écriture. Le contrôleur
 d'auto-administration traite les opérations en attente, détecte les dérives et
 peut réconcilier automatiquement les ressources selon la section `autonomy`.
+
+`minicloud platform dbstudio` pilote l'intégration LibreDB Studio externe :
+`status` (gouvernance, heartbeat, canari), `connections` (bases visibles par
+l'utilisateur courant, sans secret), `config get|set` (URL/schéma/clé publique
+de scellement, jamais de secret), `client-secret` (rotation du secret OIDC
+affiché une fois) et `resync` (publication immédiate des connexions/grants).
+Seuls PostgreSQL et MariaDB sont des bases client ; TiDB reste réservé à la base
+de travail externe du control plane (`--database tidb-external`). Voir
+[MiniCloud Database Studio](operations/libredb-studio.md).
 
 ## 4. API REST
 

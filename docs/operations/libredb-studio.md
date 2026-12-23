@@ -26,6 +26,17 @@ des credentials, révocation, audit) et le déploiement de référence
    isole les sessions par utilisateur et renvoie les événements de requête
    expurgés (`query_events_v1`).
 
+Dans le portail, la carte **MiniCloud Database Studio** de `/platform/services`
+affiche l'état, l'URL publique, le bouton « Ouvrir DB Studio » et les connexions
+autorisées de l'utilisateur (métadonnées uniquement) :
+
+![Panneau MiniCloud Database Studio dans le portail](../screenshots/minicloud-platform-dbstudio.png)
+
+La capture réelle montre un utilisateur local connecté via MiniCloud Identity
+(rôle `owner`) et la connexion PostgreSQL dérivée de la ressource `sql/postgresql`
+du homelab ; aucun DSN de gouvernance n'étant configuré dans la démo locale,
+l'état est `not_configured` et le canari « non vérifié ».
+
 ## Autorisations et permissions
 
 | Action RBAC | Portée | Effet |

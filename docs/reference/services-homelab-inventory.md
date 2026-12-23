@@ -5,8 +5,9 @@ Il distingue trois niveaux souvent confondus :
 
 1. **Le catalogue de ressources de souscription** (`GET /api/v1/catalog`, `GET /api/v1/services`) :
    types `provider/kind` déployables via `minicloud_resource`.
-2. **Les services plateforme toujours actifs** (`GET /api/v1/platform/services`) :
-   socle, identité, ingress, coffre, DNS, Notify et services communs partagés.
+2. **Les services plateforme** (`GET /api/v1/platform/services`) :
+   socle, identité, ingress, coffre, DNS, Notify, services communs partagés et
+   MiniCloud Database Studio (composant externe LibreDB, `alwaysOn: false`).
 3. **Les surfaces hors catalogue** (transit keys, vault sets, gateways, API cloud-compat) :
    disponibles par API/CLI/OpenTofu mais **sans type `minicloud_resource`**.
 
@@ -25,8 +26,9 @@ Il distingue trois niveaux souvent confondus :
 | Types **visibles** dans le catalogue public | 14 | `Catalog.List()` masque `Hidden` (`internal/catalog/catalog.go:70-79`) |
 | Alias **legacy masqués** | 8 | Enregistrés, utilisables par `Catalog.Get`, exclus de `List()` et `Services()` |
 | Contrats de service publics (`GET /api/v1/services`) | 12 | Groupés par `service@serviceVersion` (`internal/catalog/catalog.go:92-150`) |
-| Services plateforme (`GET /api/v1/platform/services`) | 10 | Tous `Shared: true`, `AlwaysOn: true` (`internal/server/platform_services.go:22-95`) |
+| Services plateforme (`GET /api/v1/platform/services`) | 11 | Tous `Shared: true` ; `dbstudio` est `AlwaysOn: false`, les 10 autres `AlwaysOn: true` (`internal/server/platform_services.go:22-106`) |
 | Services partagés avec permissions/cycle de vie dédiés | 4 | `chat`, `meet`, `drive`, `vpn` (`internal/domain/model.go:241`) |
+| Service plateforme externe avec permissions dédiées | 1 | `dbstudio` (`shared/dbstudio/use`, `databases/read`) — LibreDB Studio externe, hors cycle de vie `shared-services` |
 | Types catalogue utilisés par `examples/homelab/platform` | 11 | 10 types publics + l'alias masqué `storage/s3` |
 | Types catalogue publics **non utilisés** par le homelab | 4 | `sql/mariadb`, `cache/valkey`, `cache/memcached`, `storage/object` |
 
@@ -122,12 +124,14 @@ Ces types restent enregistrés et résolvables par `Catalog.Get` / `minicloud_re
 
 ## 3. Services plateforme, services partagés et surfaces communes
 
-### 3.1 Les 10 services plateforme (`/api/v1/platform/services`)
+### 3.1 Les 11 services plateforme (`/api/v1/platform/services`)
 
-Source : `internal/server/platform_services.go:22-95`. Tous sont `scope: platform`,
-`shared: true`, `alwaysOn: true`, mais seuls `chat`, `meet`, `drive`, `vpn` possèdent
-le cycle de vie « services partagés » (permissions `shared/*`, comptes automatiques,
-configuration persistée, resynchronisation).
+Source : `internal/server/platform_services.go:22-106`. Tous sont `scope: platform`
+et `shared: true` ; `dbstudio` est `alwaysOn: false` (composant externe), les
+autres sont `alwaysOn: true`. Seuls `chat`, `meet`, `drive`, `vpn` possèdent le
+cycle de vie « services partagés » (permissions `shared/*`, comptes automatiques,
+configuration persistée, resynchronisation) ; `dbstudio` possède ses propres
+permissions et routes dédiées.
 
 | ID | Nom | Catégorie | Endpoints exposés | Rôle |
 | --- | --- | --- | --- | --- |
@@ -137,6 +141,7 @@ configuration persistée, resynchronisation).
 | `vault-pool` | MiniCloud KeyVault & Coffre | Sécurité | `minicloud://vault`, `/vault/sets`, `/transit/*` | Secrets AES-GCM/ChaCha20, vault sets, transit encryption |
 | `dns-pool` | MiniCloud DNS partagé | Réseau & edge | `minicloud://dns` | Serveur DNS autoritaire Go partagé |
 | `notify-pool` | MiniCloud Notify partagé | Notifications | `/api/v1/notify/{uid}/messages` | Canaux et messages natifs communs, exposés aussi par la ressource `notify/notify` |
+| `dbstudio` | MiniCloud Database Studio | Données | `https://db.{tenant}.{internalDomain}` | LibreDB Studio externe en mode gouvernance ; bases PostgreSQL et MariaDB autorisées en lecture seule via RBAC ; pas de déploiement par MiniCloud |
 | `chat` | MiniCloud Chat | Communication | `https://chat.{tenant}.{internalDomain}` | Messagerie instantanée et groupes, comptes automatiques |
 | `meet` | MiniCloud Meet | Communication | `https://meet.{tenant}.{internalDomain}` | Visioconférence, réunions par créateur authentifié, lien invité |
 | `vpn` | MiniCloud VPN | Réseau & edge | `https://vpn.{tenant}.{internalDomain}` | VPN personnel WireGuard self-service |
@@ -154,6 +159,16 @@ Permissions RBAC (`internal/rbac/rbac.go:30-33`) et droits effectifs renvoyés p
 | `meet` | `shared/meet/create` | `canCreate` | Jitsi Meet (Prosody/Jicofo/JVB/web), JWT HS256 | `MINICLOUD_MEET_BACKEND_URL`, `_JWT_SECRET`, `_DOMAIN`, `_PUBLIC_URL`, `_JOIN_BASE_URL`, `_MAX_PARTICIPANTS`, `_DEFAULT_MAX_PARTICIPANTS`, `_BEARER_TOKEN`, `_AUDIENCE`, `_ISSUER`, `_CA_PEM` | `/platform/services` → MiniCloud Meet |
 | `drive` | `shared/drive/use` | `canUse` | Sync-in, HTTP JSON, quota personnel/OIDC | `MINICLOUD_DRIVE_BACKEND_URL`, `_BEARER_TOKEN`, `_CA_PEM` | `/platform/services` → MiniCloud Drive |
 | `vpn` | `shared/vpn/connect` | `canConnect` + `canManageOwn` (même permission) | wg-easy / WireGuard | `MINICLOUD_VPN_BACKEND_URL`, `_ENDPOINT`, `_SERVER_PUBLIC_KEY`, `_DNS`, `_ALLOWED_IPS`, `_MAX_PEERS`, `_KEEPALIVE`, `_BEARER_TOKEN`, `_CA_PEM` | `/platform/services` → MiniCloud VPN |
+
+`dbstudio` est un cinquième service à permission dédiée
+(`shared/dbstudio/use` + `databases/read` par ressource) mais **hors cycle de
+vie `shared-services`** : pas de registre `shared_service_accounts`, pas de
+section de configuration partagée, pas de resynchronisation `shared-services`.
+Ses routes sont `/api/v1/tenants/{tenant}/dbstudio/{config,client-secret,connections,status,activity,resync,access}`,
+son CLI `minicloud platform dbstudio ...` et son déploiement externe est décrit
+dans [`docs/operations/libredb-studio.md`](../operations/libredb-studio.md).
+TiDB n'est pas un type de ressource client : il reste réservé à la base de
+travail externe du control plane (`--database tidb-external`).
 
 Précisions utiles :
 
@@ -429,10 +444,12 @@ HCL : `provider-opentofu/example_test.go:31` (`TestHomelabExampleDeclarativeHCL`
 
 | Statut | Identifiants exacts |
 | --- | --- |
-| **Services plateforme disponibles (10)** | `control-plane`, `identity`, `ingress`, `vault-pool`, `dns-pool`, `notify-pool`, `chat`, `meet`, `drive`, `vpn` |
+| **Services plateforme disponibles (11)** | `control-plane`, `identity`, `ingress`, `vault-pool`, `dns-pool`, `notify-pool`, `dbstudio`, `chat`, `meet`, `drive`, `vpn` |
 | **Services partagés avec permissions dédiées (4)** | `chat` (`shared/chat/use`), `meet` (`shared/meet/create`), `drive` (`shared/drive/use`), `vpn` (`shared/vpn/connect`) |
+| **Service externe avec permissions dédiées (1)** | `dbstudio` (`shared/dbstudio/use` + `databases/read`), sans comptes ni config `shared-services` |
+| **Service plateforme externe avec permissions dédiées (1)** | `dbstudio` (`shared/dbstudio/use` + `databases/read`) |
 | **Services partagés configurés par le HCL du homelab** | **Aucun** (pas de `minicloud_shared_service`, pas de comptes/réunions/pairs partagés déclarés) |
-| **Écrans portail des services partagés** | `/platform/services` (`PlatformServicesScreen`) pour les 4 + santé/PKI ; `/platform/messaging-dns` pour messagerie HTTP/DNS uniquement |
+| **Écrans portail des services partagés** | `/platform/services` (`PlatformServicesScreen`) pour les 4 + panneau `dbstudio` + santé/PKI ; `/platform/messaging-dns` pour messagerie HTTP/DNS uniquement |
 
 ## 6. Navigation, routes et écrans du portail
 
@@ -473,7 +490,7 @@ En l'absence d'authentification, toutes les URL affichent l'écran de **Connexio
 | `identityRoles` | `/identity/roles` | Rôles & attributions | `IdentityRolesScreen` | Onglets Attributions et Rôles (intégrés/personnalisés), création rôle/attribution |
 | `identityManagedIdentities` | `/identity/managed-identities` | Identités managées | `IdentityManagedIdentitiesScreen` | Identités système des ressources, groupes, attributions directes |
 | `vault` | `/vault` ou `/vault/sets` | Coffre | `VaultScreen` | **Secret sets** chiffrés MiniCloud (créer/modifier/révéler/rotation/historique) — pas les secrets d'une ressource KeyVault |
-| `platformServices` | `/platform/services` | Services MiniCloud | `PlatformServicesScreen` | 10 services par catégorie, accès effectifs, inspecteur/endpoints, comptes, réunions Meet, config persistée + resync, VPN self-service, santé, PKI |
+| `platformServices` | `/platform/services` | Services MiniCloud | `PlatformServicesScreen` | 11 services par catégorie, accès effectifs, inspecteur/endpoints, comptes, réunions Meet, config persistée + resync, VPN self-service, panneau MiniCloud Database Studio (état, lien, connexions SQL autorisées), santé, PKI |
 | `platformMessagingDNS` | `/platform/messaging-dns` | Messagerie & DNS | `MessagingDNSScreen` | Files/topics/subscriptions HTTP messagerie et zones/records DNS ; bandeau de limites (adaptateurs injectables, pas de wire AMQP/MQTT/JMS, sans adaptateur 503) |
 | `platformSettings` | `/platform/settings` | Réglages | `PlatformSettingsScreen` | Sections versionnées (`identity`, `autonomy`, `backup`, `quotas`, …), éditeur formulaire/JSON, champs secrets en écriture seule |
 | `platformActivity` | `/platform/activity` | Activité | `PlatformActivityScreen` | Sélection projet, onglets Opérations/Audit, détail opération, relance des opérations en échec |
@@ -596,6 +613,7 @@ directes des écrans non liés.
       {"id": "vault-pool", "category": "Sécurité", "dedicatedSharedLifecycle": false},
       {"id": "dns-pool", "category": "Réseau & edge", "dedicatedSharedLifecycle": false},
       {"id": "notify-pool", "category": "Notifications", "dedicatedSharedLifecycle": false},
+      {"id": "dbstudio", "category": "Données", "dedicatedSharedLifecycle": false, "permissions": ["shared/dbstudio/use", "databases/read"], "externalComponent": "LibreDB Studio"},
       {"id": "chat", "category": "Communication", "dedicatedSharedLifecycle": true, "permission": "shared/chat/use"},
       {"id": "meet", "category": "Communication", "dedicatedSharedLifecycle": true, "permission": "shared/meet/create"},
       {"id": "vpn", "category": "Réseau & edge", "dedicatedSharedLifecycle": true, "permission": "shared/vpn/connect"},

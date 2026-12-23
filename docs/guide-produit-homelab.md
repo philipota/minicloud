@@ -41,6 +41,7 @@ Documentation associée :
 | Déploiement homelab pas-à-pas | [Exemple homelab](examples/homelab.md) |
 | Inventaire exhaustif services/catalogue/homelab | [Inventaire services et homelab](reference/services-homelab-inventory.md) |
 | Migration des surfaces neutres (CLI/OpenTofu/audit/portail) | [Migration vendor-neutral](operations/migration-vendor-neutral.md) |
+| Database Studio externe LibreDB (configuration, gouvernance, exploitation) | [MiniCloud Database Studio](operations/libredb-studio.md) |
 | Matrices de compatibilité et limites | [Compatibilité SDK](compatibility/cloud-sdk-matrix.md), [surfaces compat](operations/cloud-compat-surfaces.md), [matrice d'administration](reference/admin-surface-matrix.md) |
 
 ## 2. Connexion et vue d'ensemble du portail
@@ -195,6 +196,10 @@ utilisé par le homelab.
 
 ![Catalogue — MiniCloud SQL MariaDB](screenshots/minicloud-catalog-sql-mariadb.png)
 
+> **TiDB n'est pas un service client** : il est uniquement utilisable comme base
+> de travail externe du control plane MiniCloud (`--database tidb-external`) et
+> n'apparaît ni dans le catalogue, ni dans les connexions DB Studio.
+
 #### MiniCloud Cache Valkey (`cache/valkey`)
 
 Cache clé/valeur persistant AOF avec mot de passe généré, sauvegardes et TLS.
@@ -291,8 +296,8 @@ Utilisé par le homelab (`notify`, canal `ops` de type webhook).
 
 ## 6. Services communs et services partagés
 
-`GET /api/v1/platform/services` expose **10 services plateforme** toujours
-actifs, hors souscription :
+`GET /api/v1/platform/services` expose **11 services plateforme** hors
+souscription :
 
 | Catégorie | Services |
 | --- | --- |
@@ -301,6 +306,7 @@ actifs, hors souscription :
 | Réseau & edge | `ingress`, `dns-pool`, `vpn` |
 | Sécurité | `vault-pool` |
 | Notifications | `notify-pool` |
+| Données | `dbstudio` (MiniCloud Database Studio, composant externe LibreDB) |
 | Communication | `chat`, `meet` |
 | Stockage & fichiers | `drive` |
 
@@ -313,8 +319,12 @@ persistée versionnée (avec `ETag`/`If-Match`, champs sensibles refusés) et
 d'actions de resynchronisation. Sans adaptateur backend configuré côté serveur,
 la resynchronisation renvoie `not_configured` et les opérations VPN/Meet
 spécifiques peuvent être indisponibles ou utiliser le fallback contrôlé.
+`dbstudio` est un service plateforme à part : il n'a ni registre de comptes
+partagés ni configuration `shared-services`, mais utilise
+`shared/dbstudio/use` + `databases/read` et s'appuie sur un LibreDB Studio
+externe exploité par l'opérateur.
 
-Vue générale de l'écran `/platform/services` (liste des 10 services, droits
+Vue générale de l'écran `/platform/services` (liste des 11 services, droits
 effectifs, santé plateforme et PKI interne) :
 
 ![Services MiniCloud — vue générale](screenshots/minicloud-platform-services.png)
@@ -345,7 +355,41 @@ effectifs, santé plateforme et PKI interne) :
 > et des configurations de démonstration ; le HCL du homelab ne déclare aucun
 > service partagé (voir [§7](#7-services-disponibles-non-utilis%C3%A9s-par-le-homelab)).
 
-### 6.2 Messagerie & DNS (surfaces de management HTTP)
+### 6.2 MiniCloud Database Studio — LibreDB externe
+
+**MiniCloud Database Studio** expose dans le portail un point d'entrée vers un
+**LibreDB Studio externe** exploité par l'opérateur (MiniCloud ne déploie ni le
+conteneur Studio ni son PostgreSQL de gouvernance). Le panneau affiche l'URL
+publique, l'état de gouvernance, le canari de scellement, le bouton « Ouvrir
+DB Studio » et la liste des bases SQL **autorisées par le RBAC** de
+l'utilisateur courant :
+
+- permissions requises : `shared/dbstudio/use` au scope tenant et
+  `databases/read` sur la ressource SQL (héritage projet/groupe/ressource) ;
+- seuls les types client `sql/postgresql`, `db/postgresql`, `sql/mariadb` et
+  `sql/mysql` (alias MariaDB) sont projetés ; **TiDB est réservé à la base de
+  travail externe du control plane (`--database tidb-external`)** et n'est jamais
+  une ressource client ni une connexion Studio ;
+- MiniCloud provisionne un utilisateur SQL read-only dédié par connexion et
+  scelle son mot de passe en `lsb1` côté serveur ; le navigateur ne reçoit que
+  des métadonnées (nom, base, moteur, groupe, lecture seule), jamais de mot de
+  passe ni d'enveloppe scellée ;
+- la suppression/désactivation d'un utilisateur ou d'une base révoque les
+  grants et sessions ; le détail de configuration, la rotation de clé et le
+  déploiement externe sont dans
+  [MiniCloud Database Studio](operations/libredb-studio.md) et
+  [`examples/libredb-studio/`](../examples/libredb-studio/README.md).
+
+La capture réelle ci-dessous est prise avec un **utilisateur local** connecté
+via MiniCloud Identity (Bob, rôle `owner`) : la connexion PostgreSQL
+`homelab/data/homelab/app (postgres)` est dérivée de la ressource
+`sql/postgresql` `homelab` et affichée en lecture seule. Dans la démo locale,
+aucun DSN de gouvernance n'est configuré : l'état affiché est donc honnêtement
+`not_configured` et le canari « non vérifié ».
+
+![Services MiniCloud — MiniCloud Database Studio](screenshots/minicloud-platform-dbstudio.png)
+
+### 6.3 Messagerie & DNS (surfaces de management HTTP)
 
 L'écran `/platform/messaging-dns` expose deux surfaces cloud-compat distinctes
 des ressources de souscription :
@@ -360,7 +404,7 @@ des ressources de souscription :
 
 ![Messagerie & DNS](screenshots/minicloud-platform-messaging-dns.png)
 
-### 6.3 Réglages et activité
+### 6.4 Réglages et activité
 
 - `/platform/settings` : sections versionnées validées par JSON Schema
   (`identity`, `tls`, `ingress`, `backup`, `retention`, `quotas`,
@@ -412,6 +456,10 @@ public :
 - **Services partagés `chat`, `meet`, `drive`, `vpn`** : la plateforme les
   expose toujours dans `/platform/services`, mais le HCL du homelab ne déclare
   ni `minicloud_shared_service`, ni réunion, ni pair VPN partagé.
+- **MiniCloud Database Studio (`dbstudio`)** : le HCL ne déclare pas de
+  configuration Studio ; le composant LibreDB et son PostgreSQL de gouvernance
+  sont externes. Le panneau portail reste visible, mais aucune publication de
+  gouvernance n'est effectuée sans DSN serveur et clé de scellement configurés.
 - **Vault sets** (`minicloud_vault_set`, `/vault`) : non déclarés par le HCL ;
   seuls les secrets KeyVault de la ressource `security/keyvault` le sont.
 - **Transit keys** (`minicloud_transit_key`, `/api/v1/tenants/{tenant}/transit/*`) :
@@ -531,7 +579,7 @@ et `npm run build` du portail, `tofu fmt`/`validate` des exemples homelab,
 | `minicloud-subscriptions.png`, `minicloud-organization.png`, `minicloud-project-homelab.png` | Organisation |
 | `minicloud-identity-users.png`, `groups`, `applications`, `application-roles`, `roles`, `managed-identities` | Identité & accès |
 | `minicloud-vault.png` | Coffre natif (vault sets) |
-| `minicloud-platform-services.png`, `platform-chat.png`, `platform-meet.png`, `platform-drive.png`, `platform-vpn.png` | Services communs et partagés |
+| `minicloud-platform-services.png`, `platform-chat.png`, `platform-meet.png`, `platform-drive.png`, `platform-vpn.png`, `platform-dbstudio.png` | Services communs, partagés et MiniCloud Database Studio |
 | `minicloud-platform-messaging-dns.png` | Messagerie & DNS |
 | `minicloud-settings.png`, `minicloud-settings-autonomy.png`, `minicloud-settings-quotas.png` | Réglages versionnés |
 | `minicloud-activity.png` | Opérations et audit |
