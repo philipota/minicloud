@@ -387,6 +387,48 @@ func TestAgentCloudIdentityCompatibilityPOSTAndSelectors(t *testing.T) {
 	}
 }
 
+func TestAgentDefaultsToSoleUserAssignedIdentityWithoutSystem(t *testing.T) {
+	stateDir := t.TempDir()
+	dir, _, _ := testIdentityCert(t, stateDir, "client-1")
+	var tokenSrv *httptest.Server
+	tokenSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"access_token": "token-" + r.Form.Get("client_id"), "token_type": "Bearer", "expires_in": 300,
+			"expires_on": time.Now().Add(5 * time.Minute).Unix(), "not_before": time.Now().Unix(),
+			"resource": r.Form.Get("resource"), "client_id": r.Form.Get("client_id"),
+		})
+	}))
+	defer tokenSrv.Close()
+	_ = os.WriteFile(filepath.Join(dir, "config.json"), mustJSON(t, map[string]any{
+		"tokenUrl": tokenSrv.URL + "/identity/acme/v1/token",
+		"identities": []map[string]string{
+			{"type": "UserAssigned", "clientId": "client-1", "objectId": "obj-1", "resourceId": "res-1"},
+		},
+	}), 0o644)
+	agent := NewAgent(AgentConfig{
+		ConfigFile: filepath.Join(dir, "config.json"), CertFile: filepath.Join(dir, "cert.pem"),
+		KeyFile: filepath.Join(dir, "key.pem"), FullChainFile: filepath.Join(dir, "fullchain.pem"),
+		CAFile: filepath.Join(dir, "ca.crt"),
+	})
+	ts := httptest.NewServer(agent.Handler())
+	defer ts.Close()
+	// Azure default identity rule: no system identity + exactly one
+	// user-assigned identity => requests without selector use that UAI.
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/metadata/identity/oauth2/token?resource=api://minicloud/all", nil)
+	req.Header.Set("Metadata", "true")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var body map[string]string
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+	if resp.StatusCode != http.StatusOK || body["access_token"] != "token-client-1" || body["client_id"] != "client-1" {
+		t.Fatalf("sole UAI default status=%d body=%v", resp.StatusCode, body)
+	}
+}
+
 func TestAgentRequiresSelectorForMultipleUserAssigned(t *testing.T) {
 	stateDir := t.TempDir()
 	dir, _, _ := testIdentityCert(t, stateDir, "client-1")
@@ -409,9 +451,11 @@ func TestAgentRequiresSelectorForMultipleUserAssigned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var body map[string]string
+	_ = json.NewDecoder(resp.Body).Decode(&body)
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("ambiguous selector status=%d want 400", resp.StatusCode)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body["error_description"], "Multiple user assigned identities") {
+		t.Fatalf("ambiguous selector status=%d body=%v want 400", resp.StatusCode, body)
 	}
 }
 

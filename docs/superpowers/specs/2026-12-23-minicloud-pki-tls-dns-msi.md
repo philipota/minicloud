@@ -154,8 +154,9 @@ Les limites initialement listées ont été corrigées :
   Azure d'une identité système **et** de plusieurs identités user-assigned par
   ressource/pod (`PUT .../identity` avec la liste `userAssignedIdentities`),
   bundle sidecar multi-identités avec sélection `client_id`/`object_id`/
-  `msi_res_id` (identité système par défaut sans sélecteur, sélecteur requis
-  pour plusieurs user-assigned sans système), refus des rôles à privilèges
+  `msi_res_id` (sans sélecteur : identité système par défaut si activée, sinon
+  l'unique identité user-assigned si elle est seule ; sélecteur requis pour
+  plusieurs user-assigned sans système), refus des rôles à privilèges
   élevés (`owner`, `rbac/manage`, `providers/manage`,
   `serviceprincipals/manage`, `settings/manage`) pour les identités managées,
   et **federated identity credentials**

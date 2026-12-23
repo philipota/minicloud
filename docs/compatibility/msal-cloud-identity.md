@@ -15,7 +15,7 @@
 | Application/service principal (secret) | MSAL `ConfidentialClientApplication` | `client_credentials` avec secret | Supporté | Le service principal lié porte le RBAC et l'audit. |
 | Application/service principal (certificat) | MSAL `ClientCertificateCredential` / `private_key_jwt` | `client_credentials` avec assertion certificat | Supporté | Le certificat doit être enregistré sur l'application ; assertion courte et anti-rejeu `jti`. |
 | Service principal explicite | `azure-identity.ClientSecretCredential` (bibliothèque externe) | `client_credentials` | Supporté | Utiliser le `clientId`/secret d'un service principal MiniCloud. |
-| MSI dans un pod | `azure-identity.ManagedIdentityCredential` (bibliothèque externe) (Python/Node/Go/Java/C#) | Endpoint local du sidecar (`IDENTITY_ENDPOINT`/`MSI_ENDPOINT`) | Supporté | Le certificat reste dans le sidecar ; `client_id`/`object_id`/`msi_res_id` (`mi_res_id` côté App Service/MSAL) sélectionne une identité user-assigned. Comme sur Azure, un pod peut porter son identité système **et** plusieurs identités user-assigned ; sans sélecteur, l'identité système est utilisée par défaut. |
+| MSI dans un pod | `azure-identity.ManagedIdentityCredential` (bibliothèque externe) (Python/Node/Go/Java/C#) | Endpoint local du sidecar (`IDENTITY_ENDPOINT`/`MSI_ENDPOINT`) | Supporté | Le certificat reste dans le sidecar ; `client_id`/`object_id`/`msi_res_id` (`mi_res_id` côté App Service/MSAL) sélectionne une identité user-assigned. Comme sur Azure, un pod peut porter son identité système **et** plusieurs identités user-assigned. Identité par défaut sans sélecteur : système si activée, sinon l'unique identité user-assigned si elle est seule, sinon sélecteur obligatoire. |
 | MSI via MSAL | `msal.ManagedIdentityClient` (Python ≥ 1.29), `ManagedIdentityApplication` (MSAL Node/Go), `ManagedIdentityApplication` (Java), `ManagedIdentityClient` (C#) | Endpoint local du sidecar (`IDENTITY_ENDPOINT`/`IDENTITY_HEADER`, `MSI_ENDPOINT`/`MSI_SECRET`, `AZURE_POD_IDENTITY_AUTHORITY_HOST`) | Supporté | Détection de source compatible App Service/ML/IMDS ; `AZURE_POD_IDENTITY_AUTHORITY_HOST` est injectée car lue explicitement par MSAL pour le fallback IMDS/VM ; test E2E CI réel avec le SDK **MSAL Python** (`ManagedIdentityClient`) sur un même pod avec identité système et plusieurs identités user-assigned (sélection `client_id`). |
 | MSAL avec autorité publique | — | — | Hors périmètre | Les autorités MiniCloud `/v1` et `/v2.0` sont les autorités à configurer. |
 
@@ -138,10 +138,13 @@ fonctionne de la même manière. Comme sur Azure, un pod peut porter son
 identité système **et** plusieurs identités user-assigned en même temps
 (`PUT .../identity` avec la liste `userAssignedIdentities`). Le sidecar expose
 toutes les identités attachées et les sélectionne avec `client_id`/`object_id`/
-`msi_res_id` ; sans sélecteur, l'identité système est utilisée par défaut. Si
-plusieurs identités user-assigned sont attachées sans identité système, un
-sélecteur explicite est obligatoire (`400` sinon) ; une identité absente est
-refusée proprement.
+`msi_res_id`. La règle d'identité par défaut suit celle documentée par Azure
+pour IMDS : sans sélecteur, l'identité système est utilisée si elle est
+activée ; si aucune identité système n'existe et qu'une seule identité
+user-assigned est attachée, cette unique identité user-assigned est utilisée
+par défaut ; si plusieurs identités user-assigned existent sans identité
+système, un sélecteur explicite est obligatoire (`400` sinon). Une identité
+absente est refusée proprement.
 
 Le test E2E `internal/server/msal_e2e_test.go` (`TestMSALPythonManagedIdentityEndToEnd`)
 installe et exécute le vrai SDK **MSAL Python** (`msal.ManagedIdentityClient`)

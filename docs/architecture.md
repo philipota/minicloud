@@ -111,8 +111,9 @@ Documentation complète : [docs/](README.md)
   **credentials fédérés** OIDC sont supportés. Comme sur Azure, une ressource/
   pod peut porter son identité système et plusieurs identités user-assigned
   simultanément ; le sidecar expose toutes les identités attachées et les
-  sélectionne par `client_id`/`object_id`/`msi_res_id` (identité système par
-  défaut sans sélecteur). Les jetons sont enregistrés hachés dans le magasin
+  sélectionne par `client_id`/`object_id`/`msi_res_id` (sans sélecteur :
+  identité système si activée, sinon l'unique identité user-assigned si elle
+  est seule ; sinon sélecteur requis). Les jetons sont enregistrés hachés dans le magasin
   de jetons pour révocation/introspection immédiates ; les rôles
   `owner`/gestion d'infrastructure sont refusés pour une identité managée. Le
   conteneur applicatif

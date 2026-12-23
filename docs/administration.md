@@ -461,8 +461,9 @@ Au démarrage, `cloudd` lance :
   les identités user-assigned et la fédération OIDC ; **un pod peut porter son
   identité système et plusieurs identités user-assigned simultanément** (modèle
   Azure), le sidecar accepte les sélecteurs `client_id`/`object_id`/
-  `msi_res_id` pour chaque identité et utilise l'identité système par défaut
-  sans sélecteur. Les rôles `owner` ou contenant `rbac/manage`,
+  `msi_res_id` pour chaque identité ; sans sélecteur, l'identité par défaut
+  est l'identité système si elle est activée, sinon l'unique identité
+  user-assigned si elle est seule (comme Azure). Les rôles `owner` ou contenant `rbac/manage`,
   `providers/manage`, `serviceprincipals/manage` ou `settings/manage` sont
   refusés pour les identités managées (moindre privilège).
 
@@ -920,8 +921,9 @@ via `userAssignedIdentities` dans le corps du `PUT .../identity`, avec
 sélection `client_id`/`object_id`/`msi_res_id` côté sidecar. **Comme sur
 Azure, un pod peut conserver son identité système et plusieurs identités
 user-assigned simultanément** ; sans sélecteur, l'identité système est
-utilisée par défaut, et plusieurs user-assigned sans identité système exigent
-un sélecteur. Les rattachements doivent rester minimaux et les rôles
+utilisée par défaut si elle est activée, sinon l'unique identité user-assigned
+si elle est seule, et plusieurs user-assigned sans identité système exigent un
+sélecteur. Les rattachements doivent rester minimaux et les rôles
 `owner`/gestion d'infrastructure sont refusés pour une identité managée
 (moindre privilège). Les jetons MSI sont enregistrés hachés et révocables via
 `POST /identity/{tenant}/v1/revoke` / vérifiables via `introspect` ; les

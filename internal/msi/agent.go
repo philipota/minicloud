@@ -237,7 +237,7 @@ func (a *Agent) handleToken(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if selected == nil {
-				writeAgentError(w, http.StatusBadRequest, "invalid_request", "client_id is required when multiple identities are attached")
+				writeAgentError(w, http.StatusBadRequest, "invalid_request", "Multiple user assigned identities exist, please specify client_id, object_id or msi_res_id in the token request")
 				return
 			}
 		}
