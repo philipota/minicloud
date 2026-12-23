@@ -535,11 +535,6 @@ func (s *Store) CreateManagedIdentity(ctx context.Context, tenantUID, resourceUI
 		return domain.ManagedIdentity{}, domain.Principal{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if hasUAI, err := tx.ResourceIdentityAssignment.Query().Where(resourceidentityassignment.ResourceUIDEQ(resourceUID)).Exist(ctx); err != nil {
-		return domain.ManagedIdentity{}, domain.Principal{}, err
-	} else if hasUAI {
-		return domain.ManagedIdentity{}, domain.Principal{}, ErrConflict
-	}
 	if _, err := tx.Principal.Create().
 		SetUID(principalUID).SetKind("managed_identity").SetTenantUID(tenantUID).
 		SetSubject("resource:" + resourceUID).SetEmail("").SetName(resourceName + "-identity").
@@ -702,20 +697,6 @@ func (s *Store) SetResourceManagedIdentities(ctx context.Context, tenantUID, res
 		}
 		seen[uid] = true
 		unique = append(unique, uid)
-	}
-	if len(unique) > 1 {
-		return nil, errors.New("une seule identité user-assigned par ressource est autorisée")
-	}
-	if len(unique) > 0 {
-		hasSystem, err := tx.ManagedIdentity.Query().Where(
-			managedidentity.TenantUIDEQ(tenantUID), managedidentity.ResourceUIDEQ(resourceUID), managedidentity.IdentityTypeEQ("SystemAssigned"),
-		).Exist(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if hasSystem {
-			return nil, errors.New("une ressource ne peut pas porter simultanément une identité système et user-assigned")
-		}
 	}
 	if _, err := tx.ResourceIdentityAssignment.Delete().Where(resourceidentityassignment.ResourceUIDEQ(resourceUID)).Exec(ctx); err != nil {
 		return nil, err

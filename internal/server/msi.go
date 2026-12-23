@@ -160,9 +160,6 @@ func (s *Server) resourceIdentities(ctx context.Context, resourceUID string) ([]
 		return nil, err
 	}
 	identities = append(identities, uas...)
-	if len(identities) > 1 {
-		return nil, errors.New(singleManagedIdentityMessage)
-	}
 	return identities, nil
 }
 
@@ -181,12 +178,11 @@ func (s *Server) clearResourceSidecarBundle(resourceUID string) error {
 	return s.chownIdentityCertDir(dir)
 }
 
-// syncResourceSidecarBundle writes the config and certificate copies for the
-// single identity attached to a resource into its sidecar bundle directory.
+// syncResourceSidecarBundle writes the config and certificate copies for all
+// identities attached to a resource into its sidecar bundle directory.
 func (s *Server) syncResourceSidecarBundle(ctx context.Context, ten domain.Tenant, resourceUID string) error {
 	identities, err := s.resourceIdentities(ctx, resourceUID)
 	if err != nil {
-		_ = s.clearResourceSidecarBundle(resourceUID)
 		return err
 	}
 	dir, err := msipkg.EnsureCertDir(s.cfg.StateDir, resourceUID)
@@ -235,7 +231,7 @@ func (s *Server) syncResourceSidecarBundle(ctx context.Context, ten domain.Tenan
 		}
 		keep = append(keep, certName, keyName, caName)
 		bundle.Identities = append(bundle.Identities, msipkg.IdentityConfig{
-			ClientID: mi.ClientID, ObjectID: mi.PrincipalUID, ResourceID: mi.ResourceUID,
+			Type: mi.Type, ClientID: mi.ClientID, ObjectID: mi.PrincipalUID, ResourceID: mi.ResourceUID,
 			TokenURL: tokenURL, CertFile: certName, KeyFile: keyName, FullChainFile: certName, CAFile: caName,
 		})
 	}

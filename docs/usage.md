@@ -353,7 +353,7 @@ provider "minicloud" {
 | `minicloud_resource_group` | Groupe de ressources d'un projet | projet/groupe ou UID |
 | `minicloud_resource` | Ressource générique (`spec` JSON validée) | coordonnées ou UID |
 | `minicloud_resource_lock` | Verrou `CanNotDelete`/`ReadOnly` groupe ou ressource | `project/group/name[/provider/type/resourceName]` |
-| `minicloud_resource_identity` | Identité managée système **ou** une identité user-assigned (`user_assigned_identities`, max 1), sidecar MSI par pod sans secret utilisateur (`principal_id`, `client_id`, `token_endpoint`) | `project/group/provider/type/name` |
+| `minicloud_resource_identity` | Identité managée système + plusieurs identités user-assigned (`user_assigned_identities`), sidecar MSI par pod sans secret utilisateur (`principal_id`, `client_id`, `token_endpoint`) | `project/group/provider/type/name` |
 | `minicloud_user_assigned_identity` | Identité managée user-assigned (`principal_id`, `client_id`, `token_endpoint`) | nom ou UID |
 | `minicloud_federated_identity_credential` | Credential fédéré OIDC (`issuer`, `subject`, `audiences`) pour une identité user-assigned | `identity/name` |
 | `minicloud_group` | Groupe de principals | nom ou UID |

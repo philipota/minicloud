@@ -95,38 +95,47 @@ func TestMSALPythonManagedIdentityEndToEnd(t *testing.T) {
 		return result.AccessToken, result.ClientID
 	}
 
-	t.Run("system-assigned", func(t *testing.T) {
-		st, id, _ := e.do("PUT", base+"/identity", e.ownerToken, nil, nil)
+	// Azure parity: the same resource/pod exposes its system-assigned identity
+	// and several user-assigned identities simultaneously; real MSAL must obtain
+	// a token for the default system identity and each explicit client_id.
+	st, id, _ := e.do("PUT", base+"/identity", e.ownerToken, nil, nil)
+	if st != 201 || id["type"] != "SystemAssigned" {
+		t.Fatalf("enable system identity=%d %v", st, id)
+	}
+	uaIDs := map[string]string{"principal": id["principalId"].(string)}
+	var uaClients []string
+	for _, name := range []string{"msal-worker-a", "msal-worker-b"} {
+		st, ua, _ := e.do("POST", "/api/v1/tenants/acme/userAssignedIdentities", e.ownerToken, map[string]string{"name": name}, nil)
 		if st != 201 {
-			t.Fatalf("enable system identity=%d %v", st, id)
+			t.Fatalf("create uai %s=%d %v", name, st, ua)
 		}
-		token, _ := run(t, id["resourceUid"].(string), "")
+		uaIDs[ua["clientId"].(string)] = ua["principalId"].(string)
+		uaClients = append(uaClients, ua["clientId"].(string))
+	}
+	st, attached, _ := e.do("PUT", base+"/identity", e.ownerToken, map[string]any{"userAssignedIdentities": []string{"msal-worker-a", "msal-worker-b"}}, nil)
+	if st != 201 || len(attached["userAssignedIdentities"].([]any)) != 2 {
+		t.Fatalf("attach UAIs alongside system identity=%d %v", st, attached)
+	}
+	resourceUID := id["resourceUid"].(string)
+
+	t.Run("system-assigned", func(t *testing.T) {
+		token, _ := run(t, resourceUID, "")
 		st, me, _ := e.do("GET", "/api/v1/me", token, nil, nil)
 		if st != 200 || me["kind"] != "managed_identity" || me["uid"] != id["principalId"] {
 			t.Fatalf("MSAL system token /me=%d %v", st, me)
 		}
-		// Delete system identity and prepare a user-assigned identity.
-		if st, _, _ := e.do("DELETE", base+"/identity", e.ownerToken, nil, nil); st != 204 {
-			t.Fatalf("delete system identity=%d", st)
-		}
 	})
 
-	t.Run("user-assigned", func(t *testing.T) {
-		st, ua, _ := e.do("POST", "/api/v1/tenants/acme/userAssignedIdentities", e.ownerToken, map[string]string{"name": "msal-worker"}, nil)
-		if st != 201 {
-			t.Fatalf("create uai=%d %v", st, ua)
-		}
-		st, id, _ := e.do("PUT", base+"/identity", e.ownerToken, map[string]any{"userAssignedIdentities": []string{"msal-worker"}}, nil)
-		if st != 201 || id["type"] != "UserAssigned" {
-			t.Fatalf("attach uai=%d %v", st, id)
-		}
-		token, clientID := run(t, id["resourceUid"].(string), ua["clientId"].(string))
-		if clientID != ua["clientId"].(string) {
-			t.Fatalf("MSAL UAI client_id=%q want %q", clientID, ua["clientId"])
-		}
-		st, me, _ := e.do("GET", "/api/v1/me", token, nil, nil)
-		if st != 200 || me["kind"] != "managed_identity" || me["uid"] != ua["principalId"] {
-			t.Fatalf("MSAL UAI token /me=%d %v", st, me)
-		}
-	})
+	for i, clientID := range uaClients {
+		t.Run("user-assigned-"+string(rune('a'+i)), func(t *testing.T) {
+			token, gotClientID := run(t, resourceUID, clientID)
+			if gotClientID != clientID {
+				t.Fatalf("MSAL UAI client_id=%q want %q", gotClientID, clientID)
+			}
+			st, me, _ := e.do("GET", "/api/v1/me", token, nil, nil)
+			if st != 200 || me["kind"] != "managed_identity" || me["uid"] != uaIDs[clientID] {
+				t.Fatalf("MSAL UAI token /me=%d %v want uid=%s", st, me, uaIDs[clientID])
+			}
+		})
+	}
 }

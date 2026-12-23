@@ -118,8 +118,9 @@ liste sans ambiguïté les écarts restants par rapport à la cible « mini Clou
   autorité pour les flux utilisateur et service principal à secret. Les flux
   `authorization_code`/PKCE et client credentials sont couverts par les tests
   serveur, et le test E2E CI `TestMSALPythonManagedIdentityEndToEnd` exécute le
-  vrai SDK MSAL Python (`ManagedIdentityClient`) contre le sidecar pour une
-  identité système et une identité user-assigned.
+  vrai SDK MSAL Python (`ManagedIdentityClient`) contre le sidecar sur un même
+  pod avec une identité système et deux identités user-assigned sélectionnées
+  par `client_id`.
 
 ## 5. Compléments livrés et limites résiduelles
 
@@ -149,17 +150,18 @@ Les limites initialement listées ont été corrigées :
   l'ingress recharge ses certificats. La boucle de maintenance de `cloudd`
   exécute rotation CA + renouvellement des feuilles.
 - **Managed Identity façon Cloud complète** : identités **user-assigned**
-  (`/api/v1/tenants/{tenant}/userAssignedIdentities`), rattachement d'**une
-  seule** identité managée par ressource/pod (`PUT .../identity` avec
-  `userAssignedIdentities` remplace l'identité système ; les listes multiples
-  sont refusées en `422` et le sidecar échoue en `503` si sa configuration en
-  contient plusieurs), sélection `client_id`/`object_id`/`msi_res_id` de
-  l'unique identité, refus des rôles à privilèges élevés (`owner`,
-  `rbac/manage`, `providers/manage`, `serviceprincipals/manage`,
-  `settings/manage`) pour les identités managées, et **federated identity
-  credentials** (`/userAssignedIdentities/{ref}/federatedIdentityCredentials`)
-  permettant l'échange d'un jeton OIDC externe (issuer/subject/audiences)
-  contre un jeton plateforme via `client_credentials` + `client_assertion`.
+  (`/api/v1/tenants/{tenant}/userAssignedIdentities`), rattachement compatible
+  Azure d'une identité système **et** de plusieurs identités user-assigned par
+  ressource/pod (`PUT .../identity` avec la liste `userAssignedIdentities`),
+  bundle sidecar multi-identités avec sélection `client_id`/`object_id`/
+  `msi_res_id` (identité système par défaut sans sélecteur, sélecteur requis
+  pour plusieurs user-assigned sans système), refus des rôles à privilèges
+  élevés (`owner`, `rbac/manage`, `providers/manage`,
+  `serviceprincipals/manage`, `settings/manage`) pour les identités managées,
+  et **federated identity credentials**
+  (`/userAssignedIdentities/{ref}/federatedIdentityCredentials`) permettant
+  l'échange d'un jeton OIDC externe (issuer/subject/audiences) contre un jeton
+  plateforme via `client_credentials` + `client_assertion`.
 - **MSAL / OIDC** : alias d'autorité `/identity/{tenant}/v2.0` en plus de
   `/v1`, authentification `private_key_jwt` des applications confidentielles
   par certificat client (ES256/RS256/PS256/EdDSA), cache anti-rejeu des `jti`
@@ -185,9 +187,10 @@ Limites environnementales restantes (hors code) :
   valide les schémas/provider et l'exemple HCL est couvert par les tests
   statiques.
 - Les bibliothèques MSAL ne sont pas embarquées dans le dépôt ; la CI installe
-  `msal` Python et exécute le test E2E réel `ManagedIdentityClient` (identités
-  système et user-assigned). Les autres langages restent vérifiés au niveau
-  protocole OAuth2/OIDC (découverte, JWKS, PKCE, private_key_jwt, v2.0).
+  `msal` Python et exécute le test E2E réel `ManagedIdentityClient` (identité
+  système et plusieurs identités user-assigned sur un même pod). Les autres
+  langages restent vérifiés au niveau protocole OAuth2/OIDC (découverte, JWKS,
+  PKCE, private_key_jwt, v2.0).
 - Le backend k3s cible un cluster mono-nœud avec stockage `hostPath` ; il ne
   fournit pas de stockage partagé multi-nœuds.
 - Les certificats natifs PostgreSQL/MySQL renouvelés sur disque nécessitent le

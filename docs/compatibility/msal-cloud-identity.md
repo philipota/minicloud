@@ -15,8 +15,8 @@
 | Application/service principal (secret) | MSAL `ConfidentialClientApplication` | `client_credentials` avec secret | Supporté | Le service principal lié porte le RBAC et l'audit. |
 | Application/service principal (certificat) | MSAL `ClientCertificateCredential` / `private_key_jwt` | `client_credentials` avec assertion certificat | Supporté | Le certificat doit être enregistré sur l'application ; assertion courte et anti-rejeu `jti`. |
 | Service principal explicite | `azure-identity.ClientSecretCredential` (bibliothèque externe) | `client_credentials` | Supporté | Utiliser le `clientId`/secret d'un service principal MiniCloud. |
-| MSI dans un pod | `azure-identity.ManagedIdentityCredential` (bibliothèque externe) (Python/Node/Go/Java/C#) | Endpoint local du sidecar (`IDENTITY_ENDPOINT`/`MSI_ENDPOINT`) | Supporté | Le certificat reste dans le sidecar ; `client_id`/`object_id`/`msi_res_id` (`mi_res_id` côté App Service/MSAL) sélectionne l'unique identité attachée au pod. Une seule identité managée par pod est autorisée (système **ou** user-assigned) ; le sidecar refuse toute configuration multi-identités. |
-| MSI via MSAL | `msal.ManagedIdentityClient` (Python ≥ 1.29), `ManagedIdentityApplication` (MSAL Node/Go), `ManagedIdentityApplication` (Java), `ManagedIdentityClient` (C#) | Endpoint local du sidecar (`IDENTITY_ENDPOINT`/`IDENTITY_HEADER`, `MSI_ENDPOINT`/`MSI_SECRET`, `AZURE_POD_IDENTITY_AUTHORITY_HOST`) | Supporté | Détection de source compatible App Service/ML/IMDS ; `AZURE_POD_IDENTITY_AUTHORITY_HOST` est injectée car lue explicitement par MSAL pour le fallback IMDS/VM ; test E2E CI réel avec le SDK **MSAL Python** (`ManagedIdentityClient`) pour une identité système et une identité user-assigned. |
+| MSI dans un pod | `azure-identity.ManagedIdentityCredential` (bibliothèque externe) (Python/Node/Go/Java/C#) | Endpoint local du sidecar (`IDENTITY_ENDPOINT`/`MSI_ENDPOINT`) | Supporté | Le certificat reste dans le sidecar ; `client_id`/`object_id`/`msi_res_id` (`mi_res_id` côté App Service/MSAL) sélectionne une identité user-assigned. Comme sur Azure, un pod peut porter son identité système **et** plusieurs identités user-assigned ; sans sélecteur, l'identité système est utilisée par défaut. |
+| MSI via MSAL | `msal.ManagedIdentityClient` (Python ≥ 1.29), `ManagedIdentityApplication` (MSAL Node/Go), `ManagedIdentityApplication` (Java), `ManagedIdentityClient` (C#) | Endpoint local du sidecar (`IDENTITY_ENDPOINT`/`IDENTITY_HEADER`, `MSI_ENDPOINT`/`MSI_SECRET`, `AZURE_POD_IDENTITY_AUTHORITY_HOST`) | Supporté | Détection de source compatible App Service/ML/IMDS ; `AZURE_POD_IDENTITY_AUTHORITY_HOST` est injectée car lue explicitement par MSAL pour le fallback IMDS/VM ; test E2E CI réel avec le SDK **MSAL Python** (`ManagedIdentityClient`) sur un même pod avec identité système et plusieurs identités user-assigned (sélection `client_id`). |
 | MSAL avec autorité publique | — | — | Hors périmètre | Les autorités MiniCloud `/v1` et `/v2.0` sont les autorités à configurer. |
 
 ## Variables d'environnement neutres
@@ -134,17 +134,20 @@ user-assigned, passer `client_id`/`object_id`/`resource_id` depuis
 `MINICLOUD_CLIENT_ID`/`MINICLOUD_OBJECT_ID`/`MINICLOUD_RESOURCE_ID` (le
 sidecar accepte `mi_res_id` et `msi_res_id`). Avec `azure-identity`,
 `ManagedIdentityCredential(client_id=os.environ.get("MINICLOUD_CLIENT_ID"))`
-fonctionne de la même manière. Le côté serveur n'autorise désormais **qu'une
-seule identité managée par ressource/pod** (identité système ou une identité
-user-assigned, jamais les deux) : une tentative d'en attacher plusieurs renvoie
-`422`, et le sidecar échoue en `503` s'il découvre plusieurs entrées dans sa
-configuration. Pour utiliser plusieurs identités, créer une ressource/pod
-distinct par identité.
+fonctionne de la même manière. Comme sur Azure, un pod peut porter son
+identité système **et** plusieurs identités user-assigned en même temps
+(`PUT .../identity` avec la liste `userAssignedIdentities`). Le sidecar expose
+toutes les identités attachées et les sélectionne avec `client_id`/`object_id`/
+`msi_res_id` ; sans sélecteur, l'identité système est utilisée par défaut. Si
+plusieurs identités user-assigned sont attachées sans identité système, un
+sélecteur explicite est obligatoire (`400` sinon) ; une identité absente est
+refusée proprement.
 
 Le test E2E `internal/server/msal_e2e_test.go` (`TestMSALPythonManagedIdentityEndToEnd`)
 installe et exécute le vrai SDK **MSAL Python** (`msal.ManagedIdentityClient`)
-dans la CI GitHub pour les modes system-assigned et user-assigned ; les
-exemples Python/Node restent également vérifiés par la CI statique.
+dans la CI GitHub sur un même pod avec une identité système et deux identités
+user-assigned, en sélectionnant chacune par `client_id` ; les exemples
+Python/Node restent également vérifiés par la CI statique.
 
 ## Formes de jetons MSI
 
@@ -158,12 +161,17 @@ sélecteur non concordant renvoie une erreur propre sans exposer de secret.
 
 ## Sécurité, révocation et moindre privilège
 
-- **Une seule identité par pod** : le provider/API et le sidecar refusent les
-  configurations multi-identités ; une application compromise ne peut donc
-  demander que le jeton de l'unique identité attachée à son pod.
-- **Moindre privilège RBAC** : l'attribution du rôle `owner` ou d'un rôle
-  contenant `rbac/manage`, `providers/manage`, `serviceprincipals/manage` ou
-  `settings/manage` à une identité managée est refusée en `422`.
+- **Modèle multi-identités compatible Azure** : un pod peut porter son
+  identité système et plusieurs identités user-assigned, toutes disponibles
+  via le sidecar. Comme sur Azure, une application compromise dans le pod
+  pourrait demander un jeton pour chacune des identités qui lui sont
+  rattachées : garder les rattachements minimaux, créer des ressources/pods
+  distincts pour les charges qui ne doivent pas partager d'identités, et
+  surveiller les émissions de jetons.
+- **Moindre privilège RBAC imposé** : l'attribution du rôle `owner` ou d'un
+  rôle contenant `rbac/manage`, `providers/manage`, `serviceprincipals/manage`
+  ou `settings/manage` à une identité managée est refusée en `422` ; les rôles
+  lecteur/custom scopés restent autorisés.
 - **Révocation immédiate en ligne** : chaque jeton MSI est enregistré haché dans
   le magasin de jetons ; tous les endpoints MiniCloud vérifient sa présence et
   son état de révocation à chaque requête. `POST /identity/{tenant}/v1/revoke`

@@ -12,8 +12,9 @@ clé privée ni de secret longue durée.
 - `AZURE_POD_IDENTITY_AUTHORITY_HOST` — autorité locale, lue explicitement par
   MSAL pour son fallback IMDS/VM (nom imposé par MSAL) ;
 - `REQUESTS_CA_BUNDLE` (et `SSL_CERT_FILE`) — bundle de confiance de la PKI interne ;
-- optionnel : `MINICLOUD_CLIENT_ID` pour sélectionner l'unique identité
-  user-assigned attachée au pod (une seule identité managée par pod) ;
+- optionnel : `MINICLOUD_CLIENT_ID` pour sélectionner une identité
+  user-assigned parmi celles attachées au pod (sans sélecteur, l'identité
+  système est utilisée par défaut) ;
 - optionnel : `MINICLOUD_RESOURCE` (défaut `api://minicloud`).
 
 Le client `ManagedIdentityClient` reçoit `client_id` explicitement et le

@@ -49,7 +49,7 @@ func TestMSIExamplesAndDocumentationArePresentWithoutSecrets(t *testing.T) {
 		"Variables d'environnement neutres", "MINICLOUD_CLIENT_ID",
 		"MINICLOUD_CLIENT_SECRET", "MINICLOUD_MANAGED_IDENTITY", "oidc_authority", "mi_res_id",
 		"AZURE_POD_IDENTITY_AUTHORITY_HOST", "IDENTITY_SERVER_THUMBPRINT", "clientid",
-		"TestMSALPythonManagedIdentityEndToEnd", "Une seule identité", "introspect",
+		"TestMSALPythonManagedIdentityEndToEnd", "plusieurs identités user-assigned", "introspect",
 	} {
 		if !strings.Contains(string(doc), required) {
 			t.Fatalf("compatibility documentation missing %q", required)
