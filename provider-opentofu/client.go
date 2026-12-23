@@ -14,7 +14,10 @@ import (
 	"time"
 )
 
-var ErrNotFound = errors.New("not found")
+var (
+	ErrNotFound = errors.New("not found")
+	ErrConflict = errors.New("conflict")
+)
 
 type APIError struct {
 	Status  int
@@ -23,6 +26,12 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string { return fmt.Sprintf("API %d %s: %s", e.Status, e.Code, e.Message) }
+
+// Is lets callers use errors.Is(err, ErrConflict) for HTTP 409 conflicts while
+// retaining the typed APIError for status/code inspection.
+func (e *APIError) Is(target error) bool {
+	return target == ErrConflict && e.Status == http.StatusConflict
+}
 
 type Client struct {
 	endpoint, token, clientID, clientSecret string

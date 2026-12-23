@@ -465,7 +465,9 @@ func (c *Client) GetSetting(ctx context.Context, section string) (Setting, error
 func (c *Client) PutSetting(ctx context.Context, section string, value json.RawMessage, version int64) (Setting, error) {
 	var out Setting
 	headers := map[string]string{}
-	if version > 0 {
+	// version 0 is a meaningful If-Match precondition for settings ("create
+	// only"); omitting it would make the write unconditional.
+	if version >= 0 {
 		headers["If-Match"] = `"` + strconv.FormatInt(version, 10) + `"`
 	}
 	_, _, err := c.do(ctx, http.MethodPut, settingPath(section), value, headers, &out)
@@ -475,7 +477,7 @@ func (c *Client) PutSetting(ctx context.Context, section string, value json.RawM
 func (c *Client) ResetSetting(ctx context.Context, section string, version int64) (Setting, error) {
 	var out Setting
 	headers := map[string]string{}
-	if version > 0 {
+	if version >= 0 {
 		headers["If-Match"] = `"` + strconv.FormatInt(version, 10) + `"`
 	}
 	_, _, err := c.do(ctx, http.MethodDelete, settingPath(section), nil, headers, &out)
