@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/philipota/minicloud/internal/catalog"
 )
 
 func TestResourceAPIAsyncLocksAndSecrets(t *testing.T) {
@@ -215,5 +217,27 @@ func TestResourceScopeLockReadRoutes(t *testing.T) {
 	}
 	if status, _, _ := e.do("GET", base+"/resources/"+uid+"/locks/freeze", strangerToken, nil, nil); status != 403 {
 		t.Fatalf("forbidden resource lock get=%d", status)
+	}
+}
+
+func TestSpecValidationAPIRejectsUnknownProperty(t *testing.T) {
+	e := newEnv(t)
+	if err := e.srv.deps.Catalog.Register(catalog.ResourceType{
+		Provider: "db", Kind: "strict", Name: "Strict DB",
+		Plans:      []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}},
+		SpecSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"storageGb":{"type":"integer","minimum":1}}}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.do("POST", "/api/v1/tenants/acme/projects", e.ownerToken, map[string]string{"name": "prod"}, nil)
+	e.do("POST", "/api/v1/tenants/acme/projects/prod/resourceGroups", e.ownerToken, map[string]string{"name": "data"}, nil)
+	path := "/api/v1/tenants/acme/projects/prod/resourceGroups/data/providers/db/strict/item"
+	status, body, _ := e.do("PUT", path, e.ownerToken, map[string]any{"plan": "small", "spec": map[string]any{"storageGb": 10, "bogus": true}}, nil)
+	if status != 422 || !strings.Contains(strings.ToLower(mustJSON(body)), "bogus") {
+		t.Fatalf("unknown property put=%d body=%s", status, mustJSON(body))
+	}
+	status, body, _ = e.do("PUT", path, e.ownerToken, map[string]any{"plan": "small", "spec": map[string]any{"storageGb": 10}}, nil)
+	if status != 202 {
+		t.Fatalf("valid property put=%d body=%s", status, mustJSON(body))
 	}
 }

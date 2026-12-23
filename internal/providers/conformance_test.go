@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/resources"
 )
@@ -69,6 +70,81 @@ func TestServiceCatalogHidesBackendsAndGroupsVersions(t *testing.T) {
 	}
 	if !foundSQL {
 		t.Fatalf("SQL service should group PostgreSQL and MySQL variants: %+v", services)
+	}
+}
+
+func TestManagedServiceSpecSchemasAreStrict(t *testing.T) {
+	cat, _, _, _, _ := setup(t)
+	common := []string{"image", "version", "exposure", "host", "storageGb", "tls"}
+	propsOf := func(rt catalog.ResourceType) map[string]any {
+		t.Helper()
+		var schema struct {
+			AdditionalProperties *bool          `json:"additionalProperties"`
+			Properties           map[string]any `json:"properties"`
+		}
+		if err := json.Unmarshal(rt.SpecSchema, &schema); err != nil {
+			t.Fatalf("schema %s/%s invalid JSON: %v", rt.Provider, rt.Kind, err)
+		}
+		if schema.AdditionalProperties == nil || *schema.AdditionalProperties {
+			t.Fatalf("schema %s/%s must set additionalProperties:false", rt.Provider, rt.Kind)
+		}
+		return schema.Properties
+	}
+	for _, rt := range cat.All() {
+		props := propsOf(rt)
+		for _, field := range common {
+			if _, ok := props[field]; !ok {
+				t.Fatalf("schema %s/%s missing common field %q", rt.Provider, rt.Kind, field)
+			}
+		}
+	}
+	typed := map[string][]string{
+		"dev/git":               {"admin", "oidc"},
+		"sql/postgresql":        {"databases", "users"},
+		"sql/mysql":             {"databases", "users"},
+		"storage/s3":            {"buckets"},
+		"storage/drive":         {"admin", "oidc"},
+		"messaging/broker":      {"users", "clients", "addresses", "queues", "topics"},
+		"messaging/eventbroker": {"users", "clients", "addresses", "queues", "topics"},
+		"network/vpn":           {"peers"},
+		"web/static":            {"files"},
+		"compute/container-app": {"files"},
+	}
+	for key, fields := range typed {
+		parts := strings.SplitN(key, "/", 2)
+		rt, err := cat.Get(parts[0], parts[1])
+		if err != nil {
+			t.Fatalf("catalog type %s: %v", key, err)
+		}
+		props := propsOf(rt)
+		for _, field := range fields {
+			if _, ok := props[field]; !ok {
+				t.Fatalf("schema %s missing typed field %q", key, field)
+			}
+		}
+	}
+	samples := []struct {
+		provider, kind string
+		spec           string
+	}{
+		{provider: "dev", kind: "git", spec: `{"version":"13","image":"codeberg.org/forgejo/forgejo:13","storageGb":20,"admin":{"username":"root","email":"root@example.test","passwordSecret":"forgejo-admin-password"},"oidc":{"name":"minicloud","issuer":"https://cloud.example.test/identity/acme/v1","clientId":"portal","clientSecretSecret":"forgejo-client-secret","scopes":["openid","profile","email","groups"]}}`},
+		{provider: "sql", kind: "postgresql", spec: `{"version":"17","storageGb":10,"databases":[{"name":"app","owner":"app","encoding":"UTF8"}],"users":[{"name":"app","databases":["app"],"privileges":["ALL"],"passwordSecret":"db-password"}]}`},
+		{provider: "sql", kind: "mysql", spec: `{"version":"8.4","storageGb":10,"databases":[{"name":"app","collation":"utf8mb4_general_ci"}],"users":[{"name":"app","databases":["app"],"privileges":"ALL","passwordSecret":"db-password"}]}`},
+		{provider: "storage", kind: "s3", spec: `{"image":"minio/minio:latest","storageGb":50,"buckets":[{"name":"assets","versioning":true}]}`},
+		{provider: "storage", kind: "drive", spec: `{"storageGb":20,"admin":{"username":"root","email":"root@example.test","passwordSecret":"drive-admin"},"oidc":{"name":"minicloud","issuer":"https://cloud.example.test/identity/acme/v1","clientId":"portal","clientSecretSecret":"drive-oidc"}}`},
+		{provider: "messaging", kind: "broker", spec: `{"storageGb":10,"users":[{"name":"app","passwordSecret":"mq-user"}],"clients":[{"name":"mqtt","passwordSecret":"mqtt-secret"}],"addresses":[{"name":"events","permissions":"pubsub"}],"queues":[{"name":"jobs"}],"topics":["events"]}`},
+		{provider: "network", kind: "vpn", spec: `{"storageGb":1,"server":{"port":51820,"network":"10.8.0.0/24","dns":["1.1.1.1"]},"peers":[{"name":"laptop","addresses":["10.8.0.2"],"enabled":true}]}`},
+		{provider: "web", kind: "static", spec: `{"image":"nginx:1.29-alpine","storageGb":1,"files":{"index.html":"hello"}}`},
+		{provider: "compute", kind: "container-app", spec: `{"image":"nginx:1.29","exposure":"public","host":"portal.example.test","files":{"config/app.conf":{"content":"x=1","mode":420}}}`},
+	}
+	for _, sample := range samples {
+		rt, err := cat.Get(sample.provider, sample.kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := resources.ValidateSpec(rt, json.RawMessage(sample.spec)); err != nil {
+			t.Fatalf("sample spec rejected for %s/%s: %v", sample.provider, sample.kind, err)
+		}
 	}
 }
 

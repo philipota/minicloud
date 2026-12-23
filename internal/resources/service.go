@@ -123,6 +123,9 @@ func (s *Service) Create(ctx context.Context, actor, tenant, project, group stri
 	if err != nil {
 		return domain.Resource{}, domain.Operation{}, err
 	}
+	if err := ValidateSpec(rt, desired.Spec); err != nil {
+		return domain.Resource{}, domain.Operation{}, err
+	}
 	if desired.Plan == "" {
 		desired.Plan = "small"
 	}
@@ -210,6 +213,13 @@ func (s *Service) Update(ctx context.Context, actor string, current, desired dom
 	}
 	if desired.Plan == "" {
 		desired.Plan = current.Plan
+	}
+	rt, err := s.catalog.Get(desired.Provider, desired.Type)
+	if err != nil {
+		return domain.Resource{}, domain.Operation{}, err
+	}
+	if err := ValidateSpec(rt, desired.Spec); err != nil {
+		return domain.Resource{}, domain.Operation{}, err
 	}
 	decision, err := s.Plan(ctx, current, desired)
 	if err != nil {

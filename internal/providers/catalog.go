@@ -11,11 +11,249 @@ import (
 	"github.com/philipota/minicloud/internal/store"
 )
 
+func anyOfProp(options ...map[string]any) map[string]any {
+	opts := make([]any, 0, len(options))
+	for _, o := range options {
+		opts = append(opts, o)
+	}
+	return map[string]any{"anyOf": opts}
+}
+
+func stringArrayProp() map[string]any {
+	return map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
+}
+
+func permissionProp() map[string]any {
+	return anyOfProp(
+		map[string]any{"type": "string"},
+		stringArrayProp(),
+		map[string]any{"type": "object", "additionalProperties": map[string]any{"anyOf": []any{map[string]any{"type": "string"}, stringArrayProp()}}},
+	)
+}
+
+func adminSpecProp() map[string]any {
+	return map[string]any{
+		"type": "object", "additionalProperties": false,
+		"properties": map[string]any{
+			"username":       map[string]any{"type": "string"},
+			"name":           map[string]any{"type": "string"},
+			"email":          map[string]any{"type": "string"},
+			"passwordSecret": map[string]any{"type": "string"},
+		},
+	}
+}
+
+func oidcSpecProp() map[string]any {
+	return map[string]any{
+		"type": "object", "additionalProperties": false,
+		"properties": map[string]any{
+			"name":               map[string]any{"type": "string"},
+			"issuer":             map[string]any{"type": "string"},
+			"clientId":           map[string]any{"type": "string"},
+			"clientSecretSecret": map[string]any{"type": "string"},
+			"scopes":             stringArrayProp(),
+			"enabled":            map[string]any{"type": "boolean"},
+		},
+	}
+}
+
+func userSpecProp() map[string]any {
+	return map[string]any{
+		"type": "array",
+		"items": map[string]any{
+			"type": "object", "additionalProperties": false,
+			"properties": map[string]any{
+				"name":           map[string]any{"type": "string"},
+				"username":       map[string]any{"type": "string"},
+				"databases":      stringArrayProp(),
+				"privileges":     permissionProp(),
+				"permissions":    permissionProp(),
+				"role":           map[string]any{"type": "string"},
+				"passwordSecret": map[string]any{"type": "string"},
+				"addresses":      stringArrayProp(),
+				"queues":         stringArrayProp(),
+				"topics":         stringArrayProp(),
+			},
+		},
+	}
+}
+
+func clientSpecProp() map[string]any {
+	return map[string]any{
+		"type": "array",
+		"items": map[string]any{
+			"type": "object", "additionalProperties": false,
+			"properties": map[string]any{
+				"name":           map[string]any{"type": "string"},
+				"username":       map[string]any{"type": "string"},
+				"clientId":       map[string]any{"type": "string"},
+				"passwordSecret": map[string]any{"type": "string"},
+				"permissions":    permissionProp(),
+				"addresses":      stringArrayProp(),
+				"queues":         stringArrayProp(),
+				"topics":         stringArrayProp(),
+			},
+		},
+	}
+}
+
+func namedObjectListProp(itemProps map[string]any) map[string]any {
+	itemProps["name"] = map[string]any{"type": "string"}
+	return map[string]any{
+		"type": "array",
+		"items": map[string]any{
+			"type": "object", "additionalProperties": false,
+			"properties": itemProps,
+		},
+	}
+}
+
+func messagingAddressesProp() map[string]any {
+	item := map[string]any{
+		"type": "object", "additionalProperties": false,
+		"properties": map[string]any{
+			"name":        map[string]any{"type": "string"},
+			"permissions": permissionProp(),
+			"durable":     map[string]any{"type": "boolean"},
+			"address":     map[string]any{"type": "string"},
+			"queue":       map[string]any{"type": "string"},
+			"topic":       map[string]any{"type": "string"},
+		},
+	}
+	return anyOfProp(
+		map[string]any{"type": "array", "items": anyOfProp(map[string]any{"type": "string"}, item)},
+		map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
+	)
+}
+
+func filesSpecProp() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"additionalProperties": anyOfProp(
+			map[string]any{"type": "string"},
+			map[string]any{
+				"type": "object", "additionalProperties": false,
+				"properties": map[string]any{
+					"content": map[string]any{"type": "string"},
+					"source":  map[string]any{"type": "string"},
+					"mode":    map[string]any{"type": "integer"},
+				},
+			},
+		),
+	}
+}
+
+func serviceSpecSchema(provider, kind string, extra map[string]any) json.RawMessage {
+	props := map[string]any{
+		"image":     map[string]any{"type": "string"},
+		"version":   map[string]any{"type": "string"},
+		"exposure":  map[string]any{"type": "string"},
+		"host":      map[string]any{"type": "string"},
+		"storageGb": map[string]any{"type": "integer", "minimum": 1},
+		"tls": anyOfProp(
+			map[string]any{"type": "boolean"},
+			map[string]any{"type": "object", "additionalProperties": map[string]any{"anyOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "boolean"}}}},
+		),
+		"vault": map[string]any{"type": "string"},
+		"secrets": map[string]any{
+			"type": "array",
+			"items": map[string]any{
+				"type": "object", "additionalProperties": false,
+				"properties": map[string]any{
+					"name": map[string]any{"type": "string"},
+					"env":  map[string]any{"type": "string"},
+					"path": map[string]any{"type": "string"},
+					"mode": map[string]any{"type": "integer"},
+				},
+			},
+		},
+	}
+	for k, v := range extra {
+		if _, exists := props[k]; !exists {
+			props[k] = v
+		}
+	}
+	switch provider + "/" + kind {
+	case "dev/git":
+		props["admin"] = adminSpecProp()
+		props["oidc"] = oidcSpecProp()
+	case "sql/postgresql", "sql/mysql", "db/postgresql":
+		props["databases"] = namedObjectListProp(map[string]any{
+			"owner":     map[string]any{"type": "string"},
+			"encoding":  map[string]any{"type": "string"},
+			"collation": map[string]any{"type": "string"},
+			"charset":   map[string]any{"type": "string"},
+		})
+		props["users"] = userSpecProp()
+	case "storage/s3":
+		props["buckets"] = namedObjectListProp(map[string]any{
+			"versioning": anyOfProp(map[string]any{"type": "boolean"}, map[string]any{"type": "string"}),
+			"quota":      anyOfProp(map[string]any{"type": "integer"}, map[string]any{"type": "string"}),
+			"quotaMb":    map[string]any{"type": "integer"},
+			"quotaGb":    map[string]any{"type": "integer"},
+		})
+	case "storage/drive":
+		props["admin"] = adminSpecProp()
+		props["oidc"] = oidcSpecProp()
+		props["drive"] = map[string]any{
+			"type": "object", "additionalProperties": false,
+			"properties": map[string]any{
+				"name":    map[string]any{"type": "string"},
+				"quotaGb": map[string]any{"type": "integer"},
+				"quotaMb": map[string]any{"type": "integer"},
+			},
+		}
+		props["quotaGb"] = map[string]any{"type": "integer"}
+		props["quotaMb"] = map[string]any{"type": "integer"}
+		props["driveName"] = map[string]any{"type": "string"}
+	case "messaging/broker", "messaging/eventbroker", "messaging/mqtt":
+		props["users"] = userSpecProp()
+		props["clients"] = clientSpecProp()
+		props["addresses"] = messagingAddressesProp()
+		props["queues"] = messagingAddressesProp()
+		props["topics"] = messagingAddressesProp()
+		props["permissions"] = permissionProp()
+	case "network/vpn":
+		props["peers"] = namedObjectListProp(map[string]any{
+			"addresses":   stringArrayProp(),
+			"address":     map[string]any{"type": "string"},
+			"allowedIPs":  stringArrayProp(),
+			"enabled":     map[string]any{"type": "boolean"},
+			"description": map[string]any{"type": "string"},
+		})
+		props["server"] = map[string]any{
+			"type": "object", "additionalProperties": false,
+			"properties": map[string]any{
+				"port":    map[string]any{"type": "integer"},
+				"network": map[string]any{"type": "string"},
+				"dns":     anyOfProp(map[string]any{"type": "string"}, stringArrayProp()),
+			},
+		}
+		props["port"] = map[string]any{"type": "integer"}
+		props["network"] = map[string]any{"type": "string"}
+		props["dns"] = anyOfProp(map[string]any{"type": "string"}, stringArrayProp())
+	case "web/static":
+		props["files"] = filesSpecProp()
+	case "compute/container-app":
+		props["port"] = map[string]any{"type": "integer"}
+		props["command"] = stringArrayProp()
+		props["args"] = stringArrayProp()
+		props["env"] = map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}}
+		props["workingDir"] = map[string]any{"type": "string"}
+		props["user"] = map[string]any{"type": "string"}
+		props["probes"] = map[string]any{
+			"type": "object", "additionalProperties": false,
+			"properties": map[string]any{"path": map[string]any{"type": "string"}, "port": map[string]any{"type": "integer"}},
+		}
+		props["files"] = filesSpecProp()
+	}
+	return schema(props)
+}
+
 func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.Runtime, sec *secrets.Service, st *store.Store) error {
 	registerType := func(rt catalog.ResourceType) error {
 		return cat.Register(applyServiceMetadata(rt))
 	}
-	spec := schema(map[string]any{"version": map[string]any{"type": "string"}, "storageGb": map[string]any{"type": "integer", "minimum": 1}, "exposure": map[string]any{"type": "string"}})
 	defs := []*simpleProvider{
 		{rt: rt, sec: sec, image: "docker.io/library/postgres:17", port: cloudruntime.Port{Name: "postgres", ContainerPort: 5432, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/postgresql/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secretEnvNames: map[string]string{"password": "POSTGRES_PASSWORD"}, env: func(r domain.Resource) map[string]string {
 			return map[string]string{"POSTGRES_DB": r.Name, "POSTGRES_USER": "app"}
@@ -173,7 +411,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		for n := range d.secrets {
 			secretNames = append(secretNames, n)
 		}
-		rtType := applyServiceMetadata(catalog.ResourceType{Provider: d.provider, Kind: d.kind, Name: d.name, Versions: []string{"v1"}, SpecSchema: schema(d.specProps), Plans: d.plans, SecretNames: secretNames, Actions: d.actions})
+		rtType := applyServiceMetadata(catalog.ResourceType{Provider: d.provider, Kind: d.kind, Name: d.name, Versions: []string{"v1"}, SpecSchema: serviceSpecSchema(d.provider, d.kind, d.specProps), Plans: d.plans, SecretNames: secretNames, Actions: d.actions})
 		if err := cat.Register(rtType); err != nil {
 			return err
 		}
@@ -191,29 +429,16 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		}
 	}
 	dnsZone := &dnsZoneProvider{}
-	if err := registerType(catalog.ResourceType{Provider: "network", Kind: "dns-zone", Name: "MiniCloud DNS Zone", Versions: []string{"v1"}, SpecSchema: schema(map[string]any{"domain": map[string]any{"type": "string"}}), Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 0, MemoryMB: 0, StorageGB: 0}}, Actions: []string{"put-record", "delete-record"}}); err != nil {
+	if err := registerType(catalog.ResourceType{Provider: "network", Kind: "dns-zone", Name: "MiniCloud DNS Zone", Versions: []string{"v1"}, SpecSchema: serviceSpecSchema("network", "dns-zone", map[string]any{"domain": map[string]any{"type": "string"}}), Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 0, MemoryMB: 0, StorageGB: 0}}, Actions: []string{"put-record", "delete-record"}}); err != nil {
 		return err
 	}
 	res.RegisterProvider("network", "dns-zone", dnsZone)
 
 	ca := &containerAppProvider{rt: rt, sec: sec, st: st}
 	caType := catalog.ResourceType{Provider: "compute", Kind: "container-app", Name: "MiniCloud Container App", Versions: []string{"v1"},
-		SpecSchema: schema(map[string]any{
-			"image":      map[string]any{"type": "string"},
-			"port":       map[string]any{"type": "integer"},
-			"command":    map[string]any{"type": "array"},
-			"args":       map[string]any{"type": "array"},
-			"env":        map[string]any{"type": "object"},
-			"workingDir": map[string]any{"type": "string"},
-			"user":       map[string]any{"type": "string"},
-			"vault":      map[string]any{"type": "string"},
-			"secrets":    map[string]any{"type": "array", "items": map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string"}, "env": map[string]any{"type": "string"}, "path": map[string]any{"type": "string"}, "mode": map[string]any{"type": "integer"}}}},
-			"probes":     map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string"}}},
-			"storageGb":  map[string]any{"type": "integer"},
-			"exposure":   map[string]any{"type": "string"},
-		}),
-		Plans:   []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 1}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 5}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 20}},
-		Actions: []string{"restart", "backup", "restore", "rotate-secret"},
+		SpecSchema: serviceSpecSchema("compute", "container-app", nil),
+		Plans:      []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 1}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 5}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 20}},
+		Actions:    []string{"restart", "backup", "restore", "rotate-secret"},
 	}
 	if err := registerType(caType); err != nil {
 		return err
@@ -221,7 +446,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 	res.RegisterProvider("compute", "container-app", ca)
 
 	kv := &keyVaultProvider{sec: sec}
-	kvType := catalog.ResourceType{Provider: "security", Kind: "keyvault", Name: "KeyVault", Versions: []string{"v1"}, SpecSchema: schema(map[string]any{"tier": map[string]any{"type": "string"}}), Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}}, Actions: []string{"put-secret", "rotate-secret"}}
+	kvType := catalog.ResourceType{Provider: "security", Kind: "keyvault", Name: "KeyVault", Versions: []string{"v1"}, SpecSchema: serviceSpecSchema("security", "keyvault", map[string]any{"tier": map[string]any{"type": "string"}}), Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}}, Actions: []string{"put-secret", "rotate-secret"}}
 	if err := registerType(kvType); err != nil {
 		return err
 	}
@@ -230,7 +455,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 	notifyProv := &notifyProvider{}
 	notifyType := applyServiceMetadata(catalog.ResourceType{
 		Provider: "notify", Kind: "notify", Name: "MiniCloud Notify", Versions: []string{"v1"},
-		SpecSchema: schema(map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}}),
+		SpecSchema: serviceSpecSchema("notify", "notify", nil),
 		Plans:      []catalog.Plan{{Name: "small", CPUMillicores: 0, MemoryMB: 0, StorageGB: 1}, {Name: "medium", CPUMillicores: 0, MemoryMB: 0, StorageGB: 10}},
 		Actions:    []string{"put-channel", "delete-channel", "publish", "clear-messages", "restart"},
 	})
@@ -253,7 +478,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		for n := range p.secretEnvNames {
 			secretNames = append(secretNames, n)
 		}
-		rtType := applyServiceMetadata(catalog.ResourceType{Provider: m.provider, Kind: m.kind, Name: m.name, Versions: []string{"v1"}, SpecSchema: spec, Plans: p.plans, SecretNames: secretNames, Actions: m.actions})
+		rtType := applyServiceMetadata(catalog.ResourceType{Provider: m.provider, Kind: m.kind, Name: m.name, Versions: []string{"v1"}, SpecSchema: serviceSpecSchema(m.provider, m.kind, nil), Plans: p.plans, SecretNames: secretNames, Actions: m.actions})
 		if err := cat.Register(rtType); err != nil {
 			return err
 		}
