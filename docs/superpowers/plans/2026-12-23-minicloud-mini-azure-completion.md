@@ -48,7 +48,7 @@ Un utilisateur doit pouvoir :
 
 1. amorcer MiniCloud sur un hôte (local/SSH) et créer tenant, souscription, projet, resource groups ;
 2. déclarer ses identités : utilisateurs locaux, groupes, rôles, service principals, applications OIDC, managed identities système/user-assigned, credentials fédérés ;
-3. déclarer ses services : bases SQL (PostgreSQL, **MariaDB uniquement**, Redis), stockage S3, Drive, Git, messagerie (Artemis, NATS, MQTT), VPN, web statique, Container Apps, DNS, Notify, KeyVault, coffres natifs, transit ;
+3. déclarer ses services : bases SQL (PostgreSQL, **MariaDB uniquement**), cache (**Valkey**, **Memcached**), stockage S3, Drive, Git, messagerie (Artemis, NATS, MQTT), VPN, web statique, Container Apps, DNS, Notify, KeyVault, coffres natifs, transit ;
 4. consommer chaque service depuis un pod ou une application externe avec TLS vérifié, trust bundle interne, nom interne stable et MSI transparente ;
 5. administrer : sauvegardes/restauration, rotation des secrets/certificats, quotas, locks, audit, réglages versionnés, DNS/DDNS/ACME, observabilité et alertes ;
 6. tout déclarer via OpenTofu/portail/CLI/API, avec le même RBAC et le même audit.
@@ -62,7 +62,7 @@ Un utilisateur doit pouvoir :
 | Managed Identity | MSI système, user-assigned, federated credentials, sidecar par pod | existe | compatibilité azure-identity/MSAL testée, révocation/rotation, service discovery, certificats/claims documentés |
 | Secrets | KeyVault, secretRefs, vault sets, transit keys, rotation | existe | credentials DB courts, leases, rotation propagée, UI/CLI/OpenTofu |
 | Données SQL | `sql/postgresql`, `sql/mariadb` | `sql/postgresql` existe ; **MariaDB à créer** ; **`sql/mysql` retiré du catalogue public** | reload automatique TLS, backups testés, credentials courts MSI ; aucune image/ressource MySQL exposée |
-| Cache | `db/redis` | existe | TLS/ACL/password rotation, health, sauvegarde, OpenTofu/exemple |
+| Cache | `cache/valkey`, `cache/memcached` | image Valkey derrière l’ancien nom `db/redis` ; Memcached absent | **retirer Redis du catalogue public** ; `cache/valkey` = mot de passe/ACL/TLS/health/backup ; `cache/memcached` = TLS sidecar privé, health/stats, aucun port public ; legacy `db/redis` caché/migration |
 | Stockage | `storage/s3`, `storage/drive` | existe/TLS via sidecar | quotas, backup/restore, endpoints internes/TLS, credentials via secretRefs, tests de conformité |
 | Git | `dev/git` (Forgejo) | existe/TLS via sidecar | admin/OIDC/webhooks? backup/restore, HTTPS interne, Git clone via TLS, tests |
 | Messagerie | `messaging/broker` (Artemis), `eventbroker` (NATS), `mqtt` legacy | existe/TLS via sidecar | TLS natif/terminé, auth comptes/clients, files/topics, backup, health, exemples |
@@ -77,7 +77,7 @@ Un utilisateur doit pouvoir :
 ### Services et contrats à compléter en priorité
 
 - **P0** : MariaDB managée, découverte de services/endpoints internes, credentials DB courts MSI, MSAL `client_credentials` application, reload TLS natif, compatibilité azure-identity testée.
-- **P1** : Redis TLS/backup, intégration complète KeyVault/vault/transit pour toutes les ressources, service discovery k3s Services, ACME/DNS provider configurable par API/UI, santé/observabilité.
+- **P1** : Valkey TLS/ACL/backup et Memcached TLS/health, intégration complète KeyVault/vault/transit pour toutes les ressources, service discovery k3s Services, ACME/DNS provider configurable par API/UI, santé/observabilité.
 - **P2** : durcissement k3s (Services/NetworkPolicy/PVC), portail/CLI exhaustifs, exemples multi-langages, matrices de compatibilité et docs d’exploitation.
 
 ---
@@ -225,21 +225,23 @@ Un utilisateur doit pouvoir :
 - [ ] **Step 5:** mettre à jour les exemples Python (`credentials:issue` plutôt que reveal longue durée) et la doc sécurité/RBAC.
 - [ ] **Step 6:** commit `feat(data): add short-lived database credential leases`.
 
-### Task 7: Complétude des services restants (Redis, S3, Drive, Git, messaging, VPN, web, container-app)
+### Task 7: Complétude des services restants (Valkey, Memcached, S3, Drive, Git, messaging, VPN, web, container-app)
 
 **Files:**
-- Modify: `internal/providers/catalog.go`, `internal/providers/common.go`, `internal/providers/redis.go` (nouveau), `internal/providers/storage.go`, `internal/providers/drive.go`, `internal/providers/git.go`, `internal/providers/messaging.go`, `internal/providers/vpn.go`, `internal/providers/web.go`, `internal/providers/containerapp.go`
+- Create: `internal/providers/valkey.go`, `internal/providers/memcached.go`
+- Modify: `internal/providers/catalog.go`, `internal/providers/common.go`, `internal/providers/service_metadata.go`, `internal/providers/storage.go`, `internal/providers/drive.go`, `internal/providers/git.go`, `internal/providers/messaging.go`, `internal/providers/vpn.go`, `internal/providers/web.go`, `internal/providers/containerapp.go`
 - Create/Modify tests de conformité par service sous `internal/providers/*_test.go`
 - Modify: `examples/homelab/platform/main.tf` et docs de chaque service
 
 **Interfaces:**
 - Chaque type du catalogue doit avoir : schéma `additionalProperties:false`, TLS vérifié, injecter les variables MSI/trust bundle sans écraser `spec.env`, healthcheck/Observe, actions `backup/restore/rotate-secret/restart` selon pertinence, secretsKeyVault/générés en `secretRefs`, outputs `internalHost`/`internalPort`/`internalUrl`, limite quota/plan.
-- `db/redis` : mot de passe généré, TLS (`tls-port`/certificats ou sidecar TLS générique), healthcheck `PING`, snapshot/backup si activé.
+- `cache/valkey` : remplacer le nom public `db/redis`/« MiniCloud Redis » ; image `docker.io/valkey/valkey:8`, mot de passe/ACL généré, TLS natif ou sidecar TLS générique, healthcheck `PING`, snapshot/backup si activé ; `db/redis` reste uniquement un alias caché de migration (jamais affiché dans catalogue/UI/docs).
+- `cache/memcached` : image Memcached épinglée, aucune exposition publique, TLS obligatoire via sidecar interne (le protocole Memcached n’a pas de TLS natif standard), healthcheck `stats`, limites mémoire/CPU, pas de sauvegarde durable par défaut (cache éphémère) mais action `restart`/`flush` contrôlée ; secrets/SASL uniquement si l’image ciblée le supporte.
 - `storage/s3` : MinIO avec TLS/CA, credentials générés, bucket versioning/retention, admin TLS vérifié.
 - `storage/drive`, `dev/git`, `messaging/*`, `network/vpn`, `web/static`, `compute/container-app` : endpoints internes TLS, admin/backups, variables MSI visibles, tests de non-régression.
 
 - [ ] **Step 1:** tests de conformité génériques et tests spécifiques TLS/MSI/admin/backup pour chaque service ; échec attendu sur les services incomplets.
-- [ ] **Step 2:** compléter les providers et leurs schémas/actions ; ajouter Redis managé et TLS natif/sidecar documenté.
+- [ ] **Step 2:** compléter les providers et leurs schémas/actions ; ajouter `cache/valkey` (sans branding Redis public), `cache/memcached` et TLS/health/limites documentés ; ajouter tests de migration/absence de Redis dans le catalogue public.
 - [ ] **Step 3:** ajouter les tests d’exemple OpenTofu/CLI pour chaque famille et vérifier les actions.
 - [ ] **Step 4:** commit `feat(catalog): complete service contracts, TLS, health and backups`.
 
@@ -371,7 +373,7 @@ Chaque tâche est livrable indépendamment avec son test et son commit ; les lot
 
 - Un utilisateur peut créer via OpenTofu un tenant/projet/RG, une MariaDB managée, un Container App Python avec MSI, un secret/credential DB, un DNS/ACME interne/public et un backup, puis l’application Python se connecte en TLS vérifié à MariaDB via un hostname interne, sans mot de passe longue durée ni secret monté dans l’application.
 - `ManagedIdentityCredential` (Python/azure-identity) et les clients MSAL pour l’autorité MiniCloud (`/identity/<tenant>/v1` et `/v2.0`) fonctionnent sur les flux documentés ; les limites non supportées sont explicites et testées comme refusées.
-- Chaque type du catalogue est dans la matrice de conformité et passe les tests TLS, RBAC, secrets, backup/action, OpenTofu et portal/CLI.
+- Chaque type du catalogue est dans la matrice de conformité et passe les tests TLS, RBAC, secrets, backup/action, OpenTofu et portal/CLI ; le catalogue public expose **Valkey et Memcached**, jamais Redis/MySQL.
 - PKI/ACME/DNS/DDNS : providers configurables par API/UI, rotation CA/feuilles, reload sans redémarrage manuel, trust bundle vérifié, aucun mode TLS dégradé.
 - Runtime local et k3s : endpoints privés internes fonctionnels, ports de sidecar non exposés, manifests testés, suppression/recréation idempotente.
 - `scripts/ci_local.sh`, sécurité, Graphify et documentation sont verts ; aucune promesse infondée dans README/docs.
