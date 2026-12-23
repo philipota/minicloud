@@ -44,9 +44,9 @@ func TestMSIExamplesAndDocumentationArePresentWithoutSecrets(t *testing.T) {
 	}
 	doc, _ := os.ReadFile(repoFile("docs", "compatibility", "msal-azure-identity.md"))
 	for _, required := range []string{
-		"ManagedIdentityCredential", "client_credentials", "private_key_jwt", "Non supporté",
+		"ManagedIdentityCredential", "ManagedIdentityClient", "client_credentials", "private_key_jwt",
 		"Variables d'environnement sans préfixe `AZURE_`", "MINICLOUD_CLIENT_ID",
-		"MINICLOUD_CLIENT_SECRET", "oidc_authority",
+		"MINICLOUD_CLIENT_SECRET", "MINICLOUD_MANAGED_IDENTITY", "oidc_authority", "mi_res_id",
 	} {
 		if !strings.Contains(string(doc), required) {
 			t.Fatalf("compatibility documentation missing %q", required)

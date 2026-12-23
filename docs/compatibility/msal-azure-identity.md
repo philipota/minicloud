@@ -15,20 +15,20 @@
 | Application/service principal (secret) | MSAL `ConfidentialClientApplication` | `client_credentials` avec secret | Supporté | Le service principal lié porte le RBAC et l'audit. |
 | Application/service principal (certificat) | MSAL `ClientCertificateCredential` / `private_key_jwt` | `client_credentials` avec assertion certificat | Supporté | Le certificat doit être enregistré sur l'application ; assertion courte et anti-rejeu `jti`. |
 | Service principal explicite | `azure-identity.ClientSecretCredential` | `client_credentials` | Supporté | Utiliser le `clientId`/secret d'un service principal MiniCloud. |
-| MSI dans un pod | `azure-identity.ManagedIdentityCredential` (Python/Node/Go/Java/C#) | Endpoint local du sidecar (`IDENTITY_ENDPOINT`/`MSI_ENDPOINT`) | Supporté | Le certificat reste dans le sidecar ; `client_id` sélectionne une identité user-assigned. |
-| MSAL Python pour MSI | — | — | Non supporté | MSAL Python ne gère pas les managed identities ; utiliser `azure-identity`. |
+| MSI dans un pod | `azure-identity.ManagedIdentityCredential` (Python/Node/Go/Java/C#) | Endpoint local du sidecar (`IDENTITY_ENDPOINT`/`MSI_ENDPOINT`) | Supporté | Le certificat reste dans le sidecar ; `client_id`/`object_id`/`msi_res_id` (`mi_res_id` côté App Service/MSAL) sélectionne une identité user-assigned. |
+| MSI via MSAL | `msal.ManagedIdentityClient` (Python ≥ 1.29), `ManagedIdentityApplication` (MSAL Node/Go) | Endpoint local du sidecar (`IDENTITY_ENDPOINT`/`IDENTITY_HEADER` ou `MSI_ENDPOINT`/`MSI_SECRET`) | Supporté | Détection de source compatible App Service/ML/IMDS ; sélecteur explicite pour une identité user-assigned ; plusieurs identités exigent un sélecteur ; aucune variable `AZURE_*` requise quand le sidecar fournit `IDENTITY_ENDPOINT`/`IDENTITY_HEADER`. |
 | MSAL avec autorité Azure publique | — | — | Hors périmètre | Les autorités MiniCloud `/v1` et `/v2.0` sont les autorités à configurer. |
 
 ## Variables d'environnement sans préfixe `AZURE_`
 
-MSAL ne lit pas lui-même de variables d'environnement : c'est l'application qui
-lit ses propres variables et construit la configuration. Des noms neutres sont
-donc possibles, par exemple `MINICLOUD_URL`,
-`MINICLOUD_TENANT`, `MINICLOUD_CLIENT_ID`, `MINICLOUD_CLIENT_SECRET` (ou un
-chemin de certificat `MINICLOUD_CLIENT_CERTIFICATE_PATH`) et
-`MINICLOUD_SCOPE`. Pour une application confidentielle MSAL Python (≥ 1.28), on
-utilise `oidc_authority` afin que MSAL lise la découverte
-`.well-known/openid-configuration` de MiniCloud :
+Pour les flux OIDC standards (utilisateur ou `client_credentials`), MSAL ne
+lit pas lui-même de variables d'environnement : c'est l'application qui lit ses
+propres variables et construit la configuration. Des noms neutres sont donc
+possibles, par exemple `MINICLOUD_URL`, `MINICLOUD_TENANT`,
+`MINICLOUD_CLIENT_ID`, `MINICLOUD_CLIENT_SECRET` (ou un chemin de certificat
+`MINICLOUD_CLIENT_CERTIFICATE_PATH`) et `MINICLOUD_SCOPE`. Pour une application
+confidentielle MSAL Python (≥ 1.28), on utilise `oidc_authority` afin que MSAL
+lise la découverte `.well-known/openid-configuration` de MiniCloud :
 
 ```python
 import os
@@ -56,20 +56,57 @@ variables neutres de l'application. Côté `azure-identity`, seuls
 `ClientCertificateCredential` avec les valeurs lues depuis les variables
 `MINICLOUD_*`.
 
-Pour MSI, `ManagedIdentityCredential(client_id=os.environ.get("MINICLOUD_CLIENT_ID"))`
-s'appuie sur `IDENTITY_ENDPOINT`/`IDENTITY_HEADER` (ou
-`MSI_ENDPOINT`/`MSI_SECRET`), qui ne contiennent pas `AZURE`. Le runtime
-MiniCloud continue d'injecter `AZURE_POD_IDENTITY_AUTHORITY_HOST` comme alias
-standard pour les SDK qui l'exigent, mais les exemples livrés n'en dépendent
-pas.
+### Managed Identity avec MSAL
+
+Les clients MSAL Managed Identity lisent uniquement les variables standard de
+détection d'environnement fournies par le sidecar : `IDENTITY_ENDPOINT` +
+`IDENTITY_HEADER` (source App Service, prioritaire) ou `MSI_ENDPOINT` +
+`MSI_SECRET` (source Azure ML/Cloud Shell). Ces noms ne contiennent pas
+`AZURE`. Le runtime MiniCloud fournit `IDENTITY_ENDPOINT`/`IDENTITY_HEADER` :
+MSAL choisit donc la source App Service avant IMDS et n'a pas besoin de
+`AZURE_POD_IDENTITY_AUTHORITY_HOST` (qui reste injecté comme alias de
+compatibilité pour les SDK qui l'exigent).
+
+MSAL Python ≥ 1.29 expose `ManagedIdentityClient` ; le sélecteur d'identité
+user-assigned peut venir d'une variable neutre :
+
+```python
+import json
+import os
+import msal
+import requests
+
+raw = os.environ.get("MINICLOUD_MANAGED_IDENTITY")
+if raw:
+    identity = json.loads(raw)
+elif os.environ.get("MINICLOUD_CLIENT_ID"):
+    identity = msal.UserAssignedManagedIdentity(
+        client_id=os.environ["MINICLOUD_CLIENT_ID"]
+    )
+else:
+    identity = msal.SystemAssignedManagedIdentity()
+client = msal.ManagedIdentityClient(identity, http_client=requests.Session())
+result = client.acquire_token_for_client(
+    resource=os.environ.get("MINICLOUD_RESOURCE", "api://minicloud")
+)
+```
+
+MSAL Node (`ManagedIdentityApplication`) et MSAL Go
+(`apps/managedidentity`) détectent les mêmes variables ; pour une identité
+user-assigned, passer `client_id`/`object_id`/`resource_id` depuis
+`MINICLOUD_CLIENT_ID`/`MINICLOUD_OBJECT_ID`/`MINICLOUD_RESOURCE_ID` (le
+sidecar accepte `mi_res_id` et `msi_res_id`). Avec `azure-identity`,
+`ManagedIdentityCredential(client_id=os.environ.get("MINICLOUD_CLIENT_ID"))`
+fonctionne de la même manière. En cas d'identités multiples, un sélecteur
+explicite est obligatoire ; une identité absente est refusée proprement.
 
 ## Formes de jetons MSI
 
 Le sidecar accepte GET/POST, `Metadata: true` ou `X-IDENTITY-HEADER`,
 `api-version`, `resource` ou `scope`, et `client_id` / `object_id` /
-`msi_res_id`. La réponse contient `access_token`, `token_type`,
-`expires_in`, `expires_on`, `not_before`, `ext_expires_in`, `resource` et
-`client_id`. Les identités multiples exigent un sélecteur ; une identité
+`msi_res_id` (ou `mi_res_id` pour la source App Service/MSAL). La réponse
+contient `access_token`, `token_type`, `expires_in`, `expires_on`, `not_before`,
+`ext_expires_in`, `resource` et `client_id`. Les identités multiples exigent un sélecteur ; une identité
 absente renvoie une erreur propre sans exposer de secret.
 
 ## Sécurité

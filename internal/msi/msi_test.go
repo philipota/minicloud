@@ -203,6 +203,7 @@ func TestAgentRejectsBadSelectorsWithoutCallingControlPlane(t *testing.T) {
 		{"/metadata/identity/oauth2/token?resource=x&client_id=wrong", map[string]string{"Metadata": "true"}, 400},
 		{"/metadata/identity/oauth2/token?resource=x&object_id=wrong", map[string]string{"Metadata": "true"}, 400},
 		{"/metadata/identity/oauth2/token?resource=x&client_id=c&object_id=o", map[string]string{"Metadata": "true"}, 400},
+		{"/metadata/identity/oauth2/token?resource=x&client_id=c&mi_res_id=r", map[string]string{"Metadata": "true"}, 400},
 	}
 	for _, tc := range cases {
 		req, _ := http.NewRequest(http.MethodGet, ts.URL+tc.target, nil)
@@ -297,6 +298,19 @@ func TestAgentAzureIdentityCompatibilityPOSTAndSelectors(t *testing.T) {
 	_ = resp2.Body.Close()
 	if resp2.StatusCode != 401 {
 		t.Fatalf("bad identity header status=%d", resp2.StatusCode)
+	}
+	// App Service / MSAL clients use mi_res_id for a user-assigned resource ID.
+	reqMI, _ := http.NewRequest(http.MethodGet, ts.URL+"/msi/token?api-version=2019-08-01&resource=api://minicloud/all&mi_res_id=res-2", nil)
+	reqMI.Header.Set("X-IDENTITY-HEADER", "secret-header-value")
+	respMI, err := http.DefaultClient.Do(reqMI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer respMI.Body.Close()
+	var bodyMI map[string]string
+	_ = json.NewDecoder(respMI.Body).Decode(&bodyMI)
+	if respMI.StatusCode != 200 || bodyMI["access_token"] != "token-client-2" {
+		t.Fatalf("mi_res_id App Service status=%d body=%v", respMI.StatusCode, bodyMI)
 	}
 	// IMDS endpoint requires Metadata: true and supports object_id/msi_res_id selectors.
 	req3, _ := http.NewRequest(http.MethodGet, ts.URL+"/metadata/identity/oauth2/token?api-version=2019-08-01&resource=api://minicloud/all&object_id=obj-1", nil)

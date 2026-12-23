@@ -190,7 +190,10 @@ func (a *Agent) handleToken(w http.ResponseWriter, r *http.Request) {
 	selectors := 0
 	clientSel := strings.TrimSpace(firstNonEmpty(r.FormValue("client_id"), r.URL.Query().Get("client_id")))
 	objectSel := strings.TrimSpace(firstNonEmpty(r.FormValue("object_id"), r.URL.Query().Get("object_id")))
-	resourceSel := strings.TrimSpace(firstNonEmpty(r.FormValue("msi_res_id"), r.URL.Query().Get("msi_res_id")))
+	resourceSel := strings.TrimSpace(firstNonEmpty(
+		r.FormValue("msi_res_id"), r.URL.Query().Get("msi_res_id"),
+		r.FormValue("mi_res_id"), r.URL.Query().Get("mi_res_id"),
+	))
 	if clientSel != "" {
 		selectors++
 	}
@@ -201,7 +204,7 @@ func (a *Agent) handleToken(w http.ResponseWriter, r *http.Request) {
 		selectors++
 	}
 	if selectors > 1 {
-		writeAgentError(w, http.StatusBadRequest, "invalid_request", "client_id, object_id and msi_res_id are mutually exclusive")
+		writeAgentError(w, http.StatusBadRequest, "invalid_request", "client_id, object_id and msi_res_id/mi_res_id are mutually exclusive")
 		return
 	}
 	identities := effectiveIdentities(cfg)
