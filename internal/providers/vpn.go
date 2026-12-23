@@ -46,9 +46,12 @@ func (s *vpnServerDecl) UnmarshalJSON(data []byte) error {
 }
 
 type vpnPeerDecl struct {
-	Name      string   `json:"name"`
-	Addresses []string `json:"addresses,omitempty"`
-	Enabled   bool     `json:"enabled,omitempty"`
+	Name        string   `json:"name"`
+	Addresses   []string `json:"addresses,omitempty"`
+	Address     string   `json:"address,omitempty"`
+	AllowedIPs  []string `json:"allowedIPs,omitempty"`
+	Enabled     bool     `json:"enabled,omitempty"`
+	Description string   `json:"description,omitempty"`
 }
 
 type vpnPeerKeys struct {
@@ -172,7 +175,7 @@ func stringMapFromAny(v any) map[string]string {
 
 func preserveVPNMetadata(r domain.Resource, out map[string]any) map[string]any {
 	merged := copyOutputs(out)
-	for _, key := range []string{"vpnManagedPeers", "vpnPeerConfigHashes", "vpnServerHash"} {
+	for _, key := range []string{"vpnManagedPeers", "vpnPeerConfigHashes", "vpnServerHash", "vpnConfigHash"} {
 		if _, ok := merged[key]; !ok {
 			if v, ok := r.Outputs[key]; ok {
 				merged[key] = v
@@ -216,8 +219,12 @@ func (p *vpnProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 	if factory == nil {
 		factory = openVPNAdmin
 	}
-	admin, err := factory(ctx, p.simpleProvider, r, outputs)
-	if err != nil {
+	var admin vpnAdmin
+	if err := retryTransient(ctx, func() error {
+		var openErr error
+		admin, openErr = factory(ctx, p.simpleProvider, r, outputs)
+		return openErr
+	}); err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
 	}
 	if spec.Server != nil && serverHash != prevServerHash {
@@ -270,9 +277,58 @@ func (p *vpnProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 	return status, outputs, mergedRefs, nil
 }
 
+type vpnLister interface {
+	ListPeers(ctx context.Context) ([]string, error)
+}
+
+func (p *vpnProvider) Observe(ctx context.Context, r domain.Resource) (domain.ResourceStatus, error) {
+	status, err := p.simpleProvider.Observe(ctx, r)
+	if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded || status.Health != "Healthy" {
+		return status, err
+	}
+	spec, err := parseVPNSpec(r.Spec)
+	if err != nil {
+		return status, err
+	}
+	factory := p.adminFactory
+	if factory == nil {
+		factory = openVPNAdmin
+	}
+	admin, err := factory(ctx, p.simpleProvider, r, r.Outputs)
+	if err != nil {
+		return status, err
+	}
+	lister, ok := admin.(vpnLister)
+	if !ok {
+		return status, nil
+	}
+	peers, err := lister.ListPeers(ctx)
+	if err != nil {
+		return status, err
+	}
+	existing := stringSet(peers)
+	for _, peer := range spec.Peers {
+		if !existing[peer.Name] {
+			status.Health = "Degraded"
+		}
+	}
+	return status, nil
+}
+
+func (p *execVPNAdmin) ListPeers(ctx context.Context) ([]string, error) {
+	return execListLines(ctx, p.p, p.r, []string{"vpn-admin", "list-peers"})
+}
+
 func (p *vpnProvider) ActionWithParams(ctx context.Context, op domain.Operation, r domain.Resource, action string, params map[string]any) (domain.ResourceStatus, map[string]any, map[string]string, error) {
 	if strings.EqualFold(action, "rotate-secret") {
-		return p.Apply(ctx, op, r)
+		status, out, refs, err := p.simpleProvider.ActionWithParams(ctx, op, r, action, params)
+		if err != nil {
+			return status, out, refs, err
+		}
+		rCopy := r
+		rCopy.Outputs = preserveVPNMetadata(r, out)
+		rCopy.SecretRefs = mergeRefs(r.SecretRefs, refs)
+		return p.Apply(ctx, op, rCopy)
 	}
 	return p.simpleProvider.ActionWithParams(ctx, op, r, action, params)
 }
@@ -293,7 +349,17 @@ func (a *execVPNAdmin) EnsureServer(ctx context.Context, server vpnServerDecl) e
 }
 
 func (a *execVPNAdmin) EnsurePeer(ctx context.Context, peer vpnPeerDecl) (vpnPeerKeys, error) {
-	cmd := []string{"vpn-admin", "ensure-peer", "--name", peer.Name, "--addresses", strings.Join(peer.Addresses, ","), "--enabled", strconv.FormatBool(peer.Enabled)}
+	addresses := append([]string(nil), peer.Addresses...)
+	if len(addresses) == 0 && peer.Address != "" {
+		addresses = []string{peer.Address}
+	}
+	cmd := []string{"vpn-admin", "ensure-peer", "--name", peer.Name, "--addresses", strings.Join(addresses, ","), "--enabled", strconv.FormatBool(peer.Enabled)}
+	if len(peer.AllowedIPs) > 0 {
+		cmd = append(cmd, "--allowed-ips", strings.Join(peer.AllowedIPs, ","))
+	}
+	if peer.Description != "" {
+		cmd = append(cmd, "--description", peer.Description)
+	}
 	out, err := a.p.execInResource(ctx, a.r, cmd, nil, nil)
 	if err != nil {
 		return vpnPeerKeys{}, err

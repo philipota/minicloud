@@ -137,7 +137,15 @@ func (p *s3Provider) openBucketAdmin(ctx context.Context, r domain.Resource, out
 	if factory == nil {
 		factory = openMinIOBucketAdmin
 	}
-	return factory(ctx, endpoint, accessKey, string(secretPlain))
+	var admin bucketAdmin
+	if err := retryTransient(ctx, func() error {
+		var openErr error
+		admin, openErr = factory(ctx, endpoint, accessKey, string(secretPlain))
+		return openErr
+	}); err != nil {
+		return nil, err
+	}
+	return admin, nil
 }
 
 func (p *s3Provider) reconcileBuckets(ctx context.Context, r domain.Resource, out map[string]any, refs map[string]string) (map[string]any, map[string]string, error) {
@@ -252,7 +260,7 @@ func (p *s3Provider) ActionWithParams(ctx context.Context, op domain.Operation, 
 		}
 		mergedExisting := mergeRefs(r.SecretRefs, refs)
 		rCopy := r
-		rCopy.Outputs = out
+		rCopy.Outputs = preserveS3OutputMetadata(r, out)
 		rCopy.SecretRefs = mergedExisting
 		outputs, mergedRefs, err := p.reconcileBuckets(ctx, rCopy, out, mergedExisting)
 		if err != nil {
@@ -314,6 +322,23 @@ func (a *minioBucketAdmin) EnsureBucket(ctx context.Context, name string, versio
 func (a *minioBucketAdmin) DeleteBucket(ctx context.Context, name string) error {
 	if err := validateBucketName(name); err != nil {
 		return err
+	}
+	// Removing a bucket declared in HCL also cleans the objects that belong to
+	// that managed bucket; no unrelated bucket is touched.
+	objects := a.client.ListObjects(ctx, name, minio.ListObjectsOptions{Recursive: true})
+	for obj := range objects {
+		if obj.Err != nil {
+			if resp := minio.ToErrorResponse(obj.Err); resp.Code == "NoSuchBucket" {
+				return nil
+			}
+			return obj.Err
+		}
+		if err := a.client.RemoveObject(ctx, name, obj.Key, minio.RemoveObjectOptions{}); err != nil {
+			if resp := minio.ToErrorResponse(err); resp.Code == "NoSuchBucket" {
+				return nil
+			}
+			return err
+		}
 	}
 	err := a.client.RemoveBucket(ctx, name)
 	if err == nil {

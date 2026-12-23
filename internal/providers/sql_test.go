@@ -186,13 +186,28 @@ func TestSQLProviderApplyReconcileAndRemoval(t *testing.T) {
 	}
 	_ = out3
 
-	// rotate-secret reconciles users using the freshly rotated admin password.
+	// rotate-secret reconciles users with rotated KeyVault user secrets without
+	// rotating the database container admin password.
 	prevAdminPass := fakeAdmin.lastAdminPass
+	if _, err := sec.Rotate(ctx, ten.UID, appRef, []byte("app-secret-2")); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, _, err := sqlProv.ActionWithParams(ctx, domain.Operation{UID: "op-sql-rotate"}, r, "rotate-secret", nil); err != nil {
 		t.Fatalf("sql rotate-secret: %v", err)
 	}
-	if fakeAdmin.lastAdminPass == prevAdminPass {
-		t.Fatal("rotate-secret did not use rotated admin password")
+	if fakeAdmin.lastAdminPass != prevAdminPass {
+		t.Fatal("sql rotate-secret unexpectedly rotated database admin password")
+	}
+	if fakeAdmin.users["app"] != "app-secret-2" {
+		t.Fatalf("sql rotate-secret did not reconcile user password: %q", fakeAdmin.users["app"])
+	}
+}
+
+func TestSQLQuotingEscapesBackslashesForMySQL(t *testing.T) {
+	got := quoteMySQLLiteral(`a\b'c`)
+	want := `'a\\b''c'`
+	if got != want {
+		t.Fatalf("quoteMySQLLiteral=%q want %q", got, want)
 	}
 }
 

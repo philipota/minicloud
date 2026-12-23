@@ -158,8 +158,12 @@ func (p *driveProvider) Apply(ctx context.Context, op domain.Operation, r domain
 	if factory == nil {
 		factory = openDriveAdmin
 	}
-	admin, err := factory(ctx, p.simpleProvider, r, outputs)
-	if err != nil {
+	var admin driveAdmin
+	if err := retryTransient(ctx, func() error {
+		var openErr error
+		admin, openErr = factory(ctx, p.simpleProvider, r, outputs)
+		return openErr
+	}); err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
 	}
 	desiredDriveName, desiredQuota, hasDrive := driveDesired(spec, r)
@@ -247,6 +251,7 @@ func driveNameOf(spec driveSpec, r domain.Resource) string {
 
 func copyDriveMetadata(prev map[string]any, outputs map[string]any) {
 	for _, key := range []string{
+		"driveConfigHash",
 		"driveManagedName", "driveManagedQuotaGB", "driveManagedAdminUser", "driveManagedAdminEmail",
 		"driveManagedAdminPasswordHash", "driveManagedOIDCName", "driveManagedOIDCIssuer",
 		"driveManagedOIDCClientID", "driveManagedOIDCScopes", "driveManagedOIDCSecretHash",
@@ -259,9 +264,108 @@ func copyDriveMetadata(prev map[string]any, outputs map[string]any) {
 	}
 }
 
+type driveLister interface {
+	ListDrives(ctx context.Context) ([]string, error)
+	ListAdmins(ctx context.Context) ([]string, error)
+	ListOIDC(ctx context.Context) ([]string, error)
+}
+
+func (p *driveProvider) Observe(ctx context.Context, r domain.Resource) (domain.ResourceStatus, error) {
+	status, err := p.simpleProvider.Observe(ctx, r)
+	if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded || status.Health != "Healthy" {
+		return status, err
+	}
+	spec, err := parseDriveSpec(r.Spec)
+	if err != nil {
+		return status, err
+	}
+	if spec.Admin != nil && r.Outputs["driveManagedAdminEmail"] != nil {
+		if stored, _ := r.Outputs["driveManagedAdminEmail"].(string); stored != spec.Admin.Email {
+			status.Health = "Degraded"
+		}
+	}
+	if spec.OIDC != nil && r.Outputs["driveManagedOIDCIssuer"] != nil {
+		if stored, _ := r.Outputs["driveManagedOIDCIssuer"].(string); stored != spec.OIDC.Issuer {
+			status.Health = "Degraded"
+		}
+	}
+	factory := p.adminFactory
+	if factory == nil {
+		factory = openDriveAdmin
+	}
+	admin, err := factory(ctx, p.simpleProvider, r, r.Outputs)
+	if err != nil {
+		return status, err
+	}
+	lister, ok := admin.(driveLister)
+	if !ok {
+		return status, nil
+	}
+	if name, _, hasDrive := driveDesired(spec, r); hasDrive {
+		drives, err := lister.ListDrives(ctx)
+		if err != nil {
+			return status, err
+		}
+		if !stringSet(drives)[name] {
+			status.Health = "Degraded"
+		}
+	}
+	if spec.Admin != nil {
+		admins, err := lister.ListAdmins(ctx)
+		if err != nil {
+			return status, err
+		}
+		if !stringSet(admins)[spec.Admin.Username] {
+			status.Health = "Degraded"
+		}
+	}
+	if spec.OIDC != nil {
+		oidcs, err := lister.ListOIDC(ctx)
+		if err != nil {
+			return status, err
+		}
+		if !stringSet(oidcs)[spec.OIDC.Name] {
+			status.Health = "Degraded"
+		}
+	}
+	return status, nil
+}
+
+func (p *execDriveAdmin) ListDrives(ctx context.Context) ([]string, error) {
+	return execListLines(ctx, p.p, p.r, []string{"drive-admin", "list-drives"})
+}
+func (p *execDriveAdmin) ListAdmins(ctx context.Context) ([]string, error) {
+	return execListLines(ctx, p.p, p.r, []string{"drive-admin", "list-admins"})
+}
+func (p *execDriveAdmin) ListOIDC(ctx context.Context) ([]string, error) {
+	return execListLines(ctx, p.p, p.r, []string{"drive-admin", "list-oidc"})
+}
+
+func execListLines(ctx context.Context, p *simpleProvider, r domain.Resource, command []string) ([]string, error) {
+	out, err := p.execInResource(ctx, r, command, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, line := range strings.Split(string(out), "\n") {
+		if name := strings.TrimSpace(line); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
 func (p *driveProvider) ActionWithParams(ctx context.Context, op domain.Operation, r domain.Resource, action string, params map[string]any) (domain.ResourceStatus, map[string]any, map[string]string, error) {
 	if strings.EqualFold(action, "rotate-secret") {
-		return p.Apply(ctx, op, r)
+		status, out, refs, err := p.simpleProvider.ActionWithParams(ctx, op, r, action, params)
+		if err != nil {
+			return status, out, refs, err
+		}
+		rCopy := r
+		rCopy.Outputs = copyOutputs(out)
+		copyDriveMetadata(r.Outputs, rCopy.Outputs)
+		rCopy.SecretRefs = mergeRefs(r.SecretRefs, refs)
+		return p.Apply(ctx, op, rCopy)
 	}
 	return p.simpleProvider.ActionWithParams(ctx, op, r, action, params)
 }

@@ -272,7 +272,7 @@ func messagingConfigHash(spec messagingSpec, addresses, queues, topics []messagi
 
 func preserveMessagingMetadata(r domain.Resource, out map[string]any) map[string]any {
 	merged := copyOutputs(out)
-	for _, key := range []string{"messagingManagedUsers", "messagingManagedClients", "messagingManagedAddresses", "messagingManagedQueues", "messagingManagedTopics"} {
+	for _, key := range []string{"messagingConfigHash", "messagingManagedUsers", "messagingManagedClients", "messagingManagedAddresses", "messagingManagedQueues", "messagingManagedTopics"} {
 		if _, ok := merged[key]; !ok {
 			if v, ok := r.Outputs[key]; ok {
 				merged[key] = v
@@ -327,8 +327,12 @@ func (p *messagingProvider) Apply(ctx context.Context, op domain.Operation, r do
 	if factory == nil {
 		factory = openMessagingAdmin
 	}
-	admin, err := factory(ctx, p.simpleProvider, r, outputs)
-	if err != nil {
+	var admin messagingAdmin
+	if err := retryTransient(ctx, func() error {
+		var openErr error
+		admin, openErr = factory(ctx, p.simpleProvider, r, outputs)
+		return openErr
+	}); err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
 	}
 	for _, user := range spec.Users {
@@ -414,9 +418,95 @@ func deleteMessagingSecretRef(ctx context.Context, p *messagingProvider, r domai
 	}
 }
 
+type messagingLister interface {
+	ListUsers(ctx context.Context) ([]string, error)
+	ListClients(ctx context.Context) ([]string, error)
+	ListAddresses(ctx context.Context) ([]string, error)
+	ListQueues(ctx context.Context) ([]string, error)
+	ListTopics(ctx context.Context) ([]string, error)
+}
+
+func (p *messagingProvider) Observe(ctx context.Context, r domain.Resource) (domain.ResourceStatus, error) {
+	status, err := p.simpleProvider.Observe(ctx, r)
+	if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded || status.Health != "Healthy" {
+		return status, err
+	}
+	spec, addresses, queues, topics, err := parseMessagingSpec(r.Spec)
+	if err != nil {
+		return status, err
+	}
+	factory := p.adminFactory
+	if factory == nil {
+		factory = openMessagingAdmin
+	}
+	admin, err := factory(ctx, p.simpleProvider, r, r.Outputs)
+	if err != nil {
+		return status, err
+	}
+	lister, ok := admin.(messagingLister)
+	if !ok {
+		return status, nil
+	}
+	check := func(kind string, desired []string, listFn func(context.Context) ([]string, error)) error {
+		if len(desired) == 0 {
+			return nil
+		}
+		list, err := listFn(ctx)
+		if err != nil {
+			return err
+		}
+		existing := stringSet(list)
+		for _, name := range desired {
+			if !existing[name] {
+				status.Health = "Degraded"
+			}
+		}
+		return nil
+	}
+	if err := check("users", makeNameList(spec.Users, func(u messagingPrincipalDecl) string { return u.Name }), lister.ListUsers); err != nil {
+		return status, err
+	}
+	if err := check("clients", makeNameList(spec.Clients, func(c messagingPrincipalDecl) string { return c.Name }), lister.ListClients); err != nil {
+		return status, err
+	}
+	if err := check("addresses", makeNameList(addresses, func(d messagingDestinationDecl) string { return d.Name }), lister.ListAddresses); err != nil {
+		return status, err
+	}
+	if err := check("queues", makeNameList(queues, func(d messagingDestinationDecl) string { return d.Name }), lister.ListQueues); err != nil {
+		return status, err
+	}
+	if err := check("topics", makeNameList(topics, func(d messagingDestinationDecl) string { return d.Name }), lister.ListTopics); err != nil {
+		return status, err
+	}
+	return status, nil
+}
+
+func (p *execMessagingAdmin) ListUsers(ctx context.Context) ([]string, error) {
+	return execListLines(ctx, p.p, p.r, []string{"messaging-admin", "list-users"})
+}
+func (p *execMessagingAdmin) ListClients(ctx context.Context) ([]string, error) {
+	return execListLines(ctx, p.p, p.r, []string{"messaging-admin", "list-clients"})
+}
+func (p *execMessagingAdmin) ListAddresses(ctx context.Context) ([]string, error) {
+	return execListLines(ctx, p.p, p.r, []string{"messaging-admin", "list-addresses"})
+}
+func (p *execMessagingAdmin) ListQueues(ctx context.Context) ([]string, error) {
+	return execListLines(ctx, p.p, p.r, []string{"messaging-admin", "list-queues"})
+}
+func (p *execMessagingAdmin) ListTopics(ctx context.Context) ([]string, error) {
+	return execListLines(ctx, p.p, p.r, []string{"messaging-admin", "list-topics"})
+}
+
 func (p *messagingProvider) ActionWithParams(ctx context.Context, op domain.Operation, r domain.Resource, action string, params map[string]any) (domain.ResourceStatus, map[string]any, map[string]string, error) {
 	if strings.EqualFold(action, "rotate-secret") {
-		return p.Apply(ctx, op, r)
+		status, out, refs, err := p.simpleProvider.ActionWithParams(ctx, op, r, action, params)
+		if err != nil {
+			return status, out, refs, err
+		}
+		rCopy := r
+		rCopy.Outputs = preserveMessagingMetadata(r, out)
+		rCopy.SecretRefs = mergeRefs(r.SecretRefs, refs)
+		return p.Apply(ctx, op, rCopy)
 	}
 	return p.simpleProvider.ActionWithParams(ctx, op, r, action, params)
 }
@@ -430,8 +520,32 @@ type execMessagingAdmin struct {
 	r domain.Resource
 }
 
+func appendMessagingPermissionArgs(cmd []string, permissions json.RawMessage, durable bool) []string {
+	if perms := strings.TrimSpace(string(permissions)); perms != "" && perms != "null" {
+		cmd = append(cmd, "--permissions", perms)
+	}
+	if durable {
+		cmd = append(cmd, "--durable")
+	}
+	return cmd
+}
+
+func appendMessagingPrincipalArgs(cmd []string, principal messagingPrincipalDecl) []string {
+	cmd = appendMessagingPermissionArgs(cmd, principal.Permissions, false)
+	if len(principal.Addresses) > 0 {
+		cmd = append(cmd, "--addresses", strings.Join(principal.Addresses, ","))
+	}
+	if len(principal.Queues) > 0 {
+		cmd = append(cmd, "--queues", strings.Join(principal.Queues, ","))
+	}
+	if len(principal.Topics) > 0 {
+		cmd = append(cmd, "--topics", strings.Join(principal.Topics, ","))
+	}
+	return cmd
+}
+
 func (a *execMessagingAdmin) EnsureUser(ctx context.Context, user messagingPrincipalDecl, password string) error {
-	cmd := []string{"messaging-admin", "ensure-user", "--name", user.Name}
+	cmd := appendMessagingPrincipalArgs([]string{"messaging-admin", "ensure-user", "--name", user.Name}, user)
 	_, err := a.p.execInResource(ctx, a.r, cmd, map[string]string{"MESSAGING_PASSWORD": password}, []byte(password))
 	return err
 }
@@ -440,7 +554,7 @@ func (a *execMessagingAdmin) DeleteUser(ctx context.Context, name string) error 
 	return err
 }
 func (a *execMessagingAdmin) EnsureClient(ctx context.Context, client messagingPrincipalDecl, password string) error {
-	cmd := []string{"messaging-admin", "ensure-client", "--name", client.Name}
+	cmd := appendMessagingPrincipalArgs([]string{"messaging-admin", "ensure-client", "--name", client.Name}, client)
 	_, err := a.p.execInResource(ctx, a.r, cmd, map[string]string{"MESSAGING_PASSWORD": password}, []byte(password))
 	return err
 }
@@ -449,7 +563,8 @@ func (a *execMessagingAdmin) DeleteClient(ctx context.Context, name string) erro
 	return err
 }
 func (a *execMessagingAdmin) EnsureAddress(ctx context.Context, dest messagingDestinationDecl) error {
-	_, err := a.p.execInResource(ctx, a.r, []string{"messaging-admin", "ensure-address", "--name", dest.Name}, nil, nil)
+	cmd := appendMessagingPermissionArgs([]string{"messaging-admin", "ensure-address", "--name", dest.Name}, dest.Permissions, dest.Durable)
+	_, err := a.p.execInResource(ctx, a.r, cmd, nil, nil)
 	return err
 }
 func (a *execMessagingAdmin) DeleteAddress(ctx context.Context, name string) error {
@@ -457,7 +572,8 @@ func (a *execMessagingAdmin) DeleteAddress(ctx context.Context, name string) err
 	return err
 }
 func (a *execMessagingAdmin) EnsureQueue(ctx context.Context, dest messagingDestinationDecl) error {
-	_, err := a.p.execInResource(ctx, a.r, []string{"messaging-admin", "ensure-queue", "--name", dest.Name}, nil, nil)
+	cmd := appendMessagingPermissionArgs([]string{"messaging-admin", "ensure-queue", "--name", dest.Name}, dest.Permissions, dest.Durable)
+	_, err := a.p.execInResource(ctx, a.r, cmd, nil, nil)
 	return err
 }
 func (a *execMessagingAdmin) DeleteQueue(ctx context.Context, name string) error {
@@ -465,7 +581,8 @@ func (a *execMessagingAdmin) DeleteQueue(ctx context.Context, name string) error
 	return err
 }
 func (a *execMessagingAdmin) EnsureTopic(ctx context.Context, dest messagingDestinationDecl) error {
-	_, err := a.p.execInResource(ctx, a.r, []string{"messaging-admin", "ensure-topic", "--name", dest.Name}, nil, nil)
+	cmd := appendMessagingPermissionArgs([]string{"messaging-admin", "ensure-topic", "--name", dest.Name}, dest.Permissions, dest.Durable)
+	_, err := a.p.execInResource(ctx, a.r, cmd, nil, nil)
 	return err
 }
 func (a *execMessagingAdmin) DeleteTopic(ctx context.Context, name string) error {

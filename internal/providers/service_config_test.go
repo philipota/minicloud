@@ -52,6 +52,34 @@ func (f *fakeDriveAdmin) DeleteOIDC(ctx context.Context, name string) error {
 	return nil
 }
 
+func sortedStringKeys(m map[string]int) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func sortedMapStringKeys(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (f *fakeDriveAdmin) ListDrives(ctx context.Context) ([]string, error) {
+	return sortedStringKeys(f.state.drives), nil
+}
+func (f *fakeDriveAdmin) ListAdmins(ctx context.Context) ([]string, error) {
+	return sortedMapStringKeys(f.state.admins), nil
+}
+func (f *fakeDriveAdmin) ListOIDC(ctx context.Context) ([]string, error) {
+	return sortedMapStringKeys(f.state.oidcs), nil
+}
+
 func TestDriveProviderApplyReconcileAndRemoval(t *testing.T) {
 	_, rsvc, sec, _, st := setup(t)
 	ctx := context.Background()
@@ -123,6 +151,15 @@ func TestDriveProviderApplyReconcileAndRemoval(t *testing.T) {
 	if state.ensureCalls != callsAfterFirst || state.deleteCalls != 0 {
 		t.Fatalf("repeat not no-op ensure=%d delete=%d", state.ensureCalls, state.deleteCalls)
 	}
+	if status, err := driveProv.Observe(ctx, r); err != nil || status.Health != "Healthy" {
+		t.Fatalf("drive observe healthy status=%+v err=%v", status, err)
+	}
+	savedAdmin := state.admins["root"]
+	delete(state.admins, "root")
+	if status, err := driveProv.Observe(ctx, r); err != nil || status.Health != "Degraded" {
+		t.Fatalf("drive observe drift status=%+v err=%v", status, err)
+	}
+	state.admins["root"] = savedAdmin
 	// Removing admin and OIDC deletes only the previously managed ones.
 	r.Outputs, r.SecretRefs = out2, refs2
 	r.Spec = json.RawMessage(`{"storageGb":20,"vault":"secrets","drive":{"name":"team-drive","quotaGb":15}}`)
@@ -195,6 +232,21 @@ func (f *fakeMessagingAdmin) DeleteTopic(ctx context.Context, name string) error
 	f.state.deleteCalls++
 	delete(f.state.topics, name)
 	return nil
+}
+func (f *fakeMessagingAdmin) ListUsers(ctx context.Context) ([]string, error) {
+	return sortedMapStringKeys(f.state.users), nil
+}
+func (f *fakeMessagingAdmin) ListClients(ctx context.Context) ([]string, error) {
+	return sortedMapStringKeys(f.state.clients), nil
+}
+func (f *fakeMessagingAdmin) ListAddresses(ctx context.Context) ([]string, error) {
+	return sortedMapStringKeys(f.state.addresses), nil
+}
+func (f *fakeMessagingAdmin) ListQueues(ctx context.Context) ([]string, error) {
+	return sortedMapStringKeys(f.state.queues), nil
+}
+func (f *fakeMessagingAdmin) ListTopics(ctx context.Context) ([]string, error) {
+	return sortedMapStringKeys(f.state.topics), nil
 }
 
 func TestMessagingProviderUsersQueuesTopicsAndRemoval(t *testing.T) {
@@ -275,6 +327,15 @@ func TestMessagingProviderUsersQueuesTopicsAndRemoval(t *testing.T) {
 	if state.ensureCalls != firstCalls || state.deleteCalls != 0 {
 		t.Fatalf("repeat messaging not no-op ensure=%d delete=%d", state.ensureCalls, state.deleteCalls)
 	}
+	if status, err := msgProv.Observe(ctx, r); err != nil || status.Health != "Healthy" {
+		t.Fatalf("messaging observe healthy status=%+v err=%v", status, err)
+	}
+	savedQueue := state.queues["jobs"]
+	delete(state.queues, "jobs")
+	if status, err := msgProv.Observe(ctx, r); err != nil || status.Health != "Degraded" {
+		t.Fatalf("messaging observe drift status=%+v err=%v", status, err)
+	}
+	state.queues["jobs"] = savedQueue
 	// Remove client, address and queue; unrelated queue stays.
 	r.Outputs, r.SecretRefs = out2, refs2
 	r.Spec = json.RawMessage(`{"storageGb":10,"vault":"secrets","users":[{"name":"app","passwordSecret":"mq-user-password"}],"topics":["orders"]}`)
@@ -318,6 +379,14 @@ func (f *fakeVPNAdmin) DeletePeer(ctx context.Context, name string) error {
 	f.state.deleteCalls++
 	delete(f.state.peers, name)
 	return nil
+}
+func (f *fakeVPNAdmin) ListPeers(ctx context.Context) ([]string, error) {
+	out := make([]string, 0, len(f.state.peers))
+	for name := range f.state.peers {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 func TestVPNProviderServerPeersKeysAndRemoval(t *testing.T) {
@@ -364,6 +433,15 @@ func TestVPNProviderServerPeersKeysAndRemoval(t *testing.T) {
 	if state.ensureCalls != firstCalls || state.deleteCalls != 0 {
 		t.Fatalf("repeat vpn not no-op ensure=%d delete=%d", state.ensureCalls, state.deleteCalls)
 	}
+	if status, err := vpnProv.Observe(ctx, r); err != nil || status.Health != "Healthy" {
+		t.Fatalf("vpn observe healthy status=%+v err=%v", status, err)
+	}
+	savedLaptop := state.peers["laptop"]
+	delete(state.peers, "laptop")
+	if status, err := vpnProv.Observe(ctx, r); err != nil || status.Health != "Degraded" {
+		t.Fatalf("vpn observe drift status=%+v err=%v", status, err)
+	}
+	state.peers["laptop"] = savedLaptop
 	// Remove phone peer; laptop keys remain.
 	r.Outputs, r.SecretRefs = out2, refs2
 	r.Spec = json.RawMessage(`{"storageGb":1,"server":{"port":51820,"network":"10.8.0.0/24","dns":["1.1.1.1"]},"peers":[{"name":"laptop","addresses":["10.8.0.2"],"enabled":true}]}`)

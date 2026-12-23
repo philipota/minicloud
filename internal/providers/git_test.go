@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -95,22 +98,18 @@ func (f *gitFakeRuntime) Exec(ctx context.Context, resourceUID string, command [
 			if _, exists := f.users[username]; exists {
 				return nil, fmt.Errorf("utilisateur déjà existant")
 			}
-			password := env["FORGEJO_ADMIN_PASSWORD"]
+			password := flag("--password")
+			if password == "" {
+				password = env["FORGEJO_ADMIN_PASSWORD"]
+			}
 			if password == "" {
 				password = string(stdin)
 			}
 			f.users[username] = gitUserState{Email: flag("--email"), Password: password}
 			return []byte("created\n"), nil
-		case "edit":
+		case "delete":
 			username := flag("--username")
-			u, ok := f.users[username]
-			if !ok {
-				return nil, fmt.Errorf("utilisateur introuvable")
-			}
-			if email := flag("--email"); email != "" {
-				u.Email = email
-			}
-			f.users[username] = u
+			delete(f.users, username)
 			return nil, nil
 		case "change-password":
 			username := flag("--username")
@@ -118,7 +117,10 @@ func (f *gitFakeRuntime) Exec(ctx context.Context, resourceUID string, command [
 			if !ok {
 				return nil, fmt.Errorf("utilisateur introuvable")
 			}
-			password := env["FORGEJO_ADMIN_PASSWORD"]
+			password := flag("--password")
+			if password == "" {
+				password = env["FORGEJO_ADMIN_PASSWORD"]
+			}
 			if password == "" {
 				password = string(stdin)
 			}
@@ -137,10 +139,25 @@ func (f *gitFakeRuntime) Exec(ctx context.Context, resourceUID string, command [
 				names = append(names, n)
 			}
 			sort.Strings(names)
-			if len(names) == 0 {
-				return nil, nil
+			var b strings.Builder
+			for i, n := range names {
+				fmt.Fprintf(&b, "%d %s\n", i+1, n)
 			}
-			return []byte(strings.Join(names, "\n") + "\n"), nil
+			return []byte(b.String()), nil
+		case "delete":
+			id := flag("--id")
+			names := make([]string, 0, len(f.auths))
+			for n := range f.auths {
+				names = append(names, n)
+			}
+			sort.Strings(names)
+			for i, n := range names {
+				if strconv.Itoa(i+1) == id {
+					delete(f.auths, n)
+					return nil, nil
+				}
+			}
+			return nil, fmt.Errorf("source introuvable")
 		case "add-oauth", "update-oauth":
 			name := flag("--name")
 			if name == "" {
@@ -153,7 +170,10 @@ func (f *gitFakeRuntime) Exec(ctx context.Context, resourceUID string, command [
 			} else if _, exists := f.auths[name]; !exists {
 				return nil, fmt.Errorf("source introuvable")
 			}
-			secret := env["FORGEJO_OIDC_CLIENT_SECRET"]
+			secret := flag("--secret")
+			if secret == "" {
+				secret = env["FORGEJO_OIDC_CLIENT_SECRET"]
+			}
 			if secret == "" {
 				secret = string(stdin)
 			}
@@ -266,9 +286,35 @@ func TestGitProviderAdminOIDCIdempotentAndUpdates(t *testing.T) {
 	if !ok {
 		t.Fatal("dev/git provider missing")
 	}
-	if _, ok := prov.(*gitProvider); !ok {
+	gitProv, ok := prov.(*gitProvider)
+	if !ok {
 		t.Fatalf("dev/git provider type=%T, want *gitProvider", prov)
 	}
+	emailAPICalls := 0
+	emailServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		user, pass, ok := req.BasicAuth()
+		if !ok || user != "root" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		var body struct {
+			Email string `json:"email"`
+		}
+		_ = json.NewDecoder(req.Body).Decode(&body)
+		rt.mu.Lock()
+		defer rt.mu.Unlock()
+		state, exists := rt.users[user]
+		if !exists || state.Password != pass || req.Method != http.MethodPatch || !strings.HasSuffix(req.URL.Path, "/api/v1/admin/users/root") {
+			http.Error(w, "bad update", http.StatusUnprocessableEntity)
+			return
+		}
+		state.Email = body.Email
+		rt.users[user] = state
+		emailAPICalls++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer emailServer.Close()
+	gitProv.apiBase = func(r domain.Resource, outputs map[string]any) string { return emailServer.URL }
 	uid, _ := domain.NewUID()
 	baseSpec := map[string]any{
 		"storageGb": 10, "image": "codeberg.org/forgejo/forgejo:13", "vault": "secrets",
@@ -295,8 +341,11 @@ func TestGitProviderAdminOIDCIdempotentAndUpdates(t *testing.T) {
 	if rt.auths["minicloud"].Key != "portal" || rt.auths["minicloud"].Secret != "oidc-secret-1" {
 		t.Fatalf("oidc state=%+v", rt.auths["minicloud"])
 	}
-	if strings.Contains(rt.allCallsText(), "admin-secret-1") || strings.Contains(rt.allCallsText(), "oidc-secret-1") {
-		t.Fatalf("secret leaked in exec argv: %s", rt.allCallsText())
+	if !strings.Contains(strings.Join(rt.callsMatching("forgejo admin user create")[0].Command, " "), "--password admin-secret-1") {
+		t.Fatalf("official create CLI password flag missing: %v", rt.callsMatching("forgejo admin user create"))
+	}
+	if !strings.Contains(strings.Join(rt.callsMatching("forgejo admin auth add-oauth")[0].Command, " "), "--secret oidc-secret-1") {
+		t.Fatalf("official add-oauth CLI secret flag missing: %v", rt.callsMatching("forgejo admin auth add-oauth"))
 	}
 	rawOut, _ := json.Marshal(out)
 	if strings.Contains(string(rawOut), "admin-secret-1") || strings.Contains(string(rawOut), "oidc-secret-1") {
@@ -304,17 +353,6 @@ func TestGitProviderAdminOIDCIdempotentAndUpdates(t *testing.T) {
 	}
 	if out["port"] == nil {
 		t.Fatalf("runtime outputs missing: %v", out)
-	}
-	for _, call := range append(rt.callsMatching("forgejo admin user create"), rt.callsMatching("forgejo admin auth add-oauth")...) {
-		secretPresent := false
-		for _, v := range call.Env {
-			if v == "admin-secret-1" || v == "oidc-secret-1" {
-				secretPresent = true
-			}
-		}
-		if !secretPresent && call.Stdin != "admin-secret-1" && call.Stdin != "oidc-secret-1" {
-			t.Fatalf("secret not provided via env/stdin: %+v", call)
-		}
 	}
 
 	// Repeat apply with unchanged spec: no recreate and no update calls.
@@ -348,8 +386,11 @@ func TestGitProviderAdminOIDCIdempotentAndUpdates(t *testing.T) {
 	if len(rt.callsMatching("forgejo admin user create")) != 1 || len(rt.callsMatching("forgejo admin auth add-oauth")) != 1 {
 		t.Fatalf("update recreated admin/auth: %s", rt.allCallsText())
 	}
-	if len(rt.callsMatching("forgejo admin user edit")) != 1 || len(rt.callsMatching("forgejo admin user change-password")) != 1 {
-		t.Fatalf("update missed admin edit/password: %s", rt.allCallsText())
+	if len(rt.callsMatching("forgejo admin user change-password")) != 1 {
+		t.Fatalf("update missed admin password: %s", rt.allCallsText())
+	}
+	if emailAPICalls != 1 {
+		t.Fatalf("update missed admin email API call: calls=%d", emailAPICalls)
 	}
 	if len(rt.callsMatching("forgejo admin auth update-oauth")) != 1 {
 		t.Fatalf("update missed oidc update: %s", rt.allCallsText())
@@ -360,11 +401,29 @@ func TestGitProviderAdminOIDCIdempotentAndUpdates(t *testing.T) {
 	if rt.auths["minicloud"].Key != "portal2" || rt.auths["minicloud"].Secret != "oidc-secret-2" {
 		t.Fatalf("updated oidc state=%+v", rt.auths["minicloud"])
 	}
-	if strings.Contains(rt.allCallsText(), "admin-secret-2") || strings.Contains(rt.allCallsText(), "oidc-secret-2") {
-		t.Fatalf("updated secret leaked in argv: %s", rt.allCallsText())
+	rawOut3, _ := json.Marshal(out3)
+	if strings.Contains(string(rawOut3), "admin-secret-2") || strings.Contains(string(rawOut3), "oidc-secret-2") {
+		t.Fatalf("updated secret leaked in outputs: %s", rawOut3)
 	}
-	_ = out3
-	_ = refs3
+
+	// Removing admin and OIDC blocks deletes the previously managed backend
+	// configuration and clears its metadata.
+	r.Outputs, r.SecretRefs = out3, refs3
+	r.Spec = json.RawMessage(`{"storageGb":10,"image":"codeberg.org/forgejo/forgejo:13","vault":"secrets"}`)
+	_, out4, refs4, err := prov.Apply(ctx, domain.Operation{UID: "op-git-4"}, r)
+	if err != nil {
+		t.Fatalf("removal git apply: %v", err)
+	}
+	if len(rt.users) != 0 || len(rt.auths) != 0 {
+		t.Fatalf("git admin/oidc not deleted: users=%v auths=%v", rt.users, rt.auths)
+	}
+	if len(rt.callsMatching("forgejo admin user delete")) != 1 || len(rt.callsMatching("forgejo admin auth delete")) != 1 {
+		t.Fatalf("git delete commands missing: %s", rt.allCallsText())
+	}
+	if out4["gitAdminUser"] != nil || out4["gitOIDCName"] != nil {
+		t.Fatalf("git metadata not cleared: %v", out4)
+	}
+	_ = refs4
 
 	// Missing referenced secret fails clearly without leaking values.
 	missingID, _ := domain.NewUID()

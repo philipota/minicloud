@@ -1,13 +1,19 @@
 package providers
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/resources"
@@ -25,6 +31,11 @@ type gitOIDCSpec struct {
 	ClientID           string   `json:"clientId"`
 	ClientSecretSecret string   `json:"clientSecretSecret"`
 	Scopes             []string `json:"scopes"`
+	Enabled            *bool    `json:"enabled,omitempty"`
+}
+
+func gitOIDCEnabled(oidc *gitOIDCSpec) bool {
+	return oidc != nil && (oidc.Enabled == nil || *oidc.Enabled)
 }
 
 type gitSpec struct {
@@ -35,6 +46,77 @@ type gitSpec struct {
 
 type gitProvider struct {
 	*simpleProvider
+	apiBase func(r domain.Resource, outputs map[string]any) string
+}
+
+func defaultGitAPIBase(r domain.Resource, outputs map[string]any) string {
+	host, _ := outputs["host"].(string)
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	port := sqlPort(outputs["port"])
+	if port <= 0 {
+		return ""
+	}
+	return "http://" + net.JoinHostPort(host, strconv.Itoa(port))
+}
+
+func updateForgejoUserEmail(ctx context.Context, baseURL, username, password, email string) error {
+	if baseURL == "" {
+		return errors.New("URL API Forgejo indisponible")
+	}
+	payload, _ := json.Marshal(map[string]string{"email": email})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPatch, strings.TrimRight(baseURL, "/")+"/api/v1/admin/users/"+url.PathEscape(username), bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.SetBasicAuth(username, password)
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return fmt.Errorf("API Forgejo PATCH utilisateur: HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
+func authSourceID(listOut []byte, name string) string {
+	for _, line := range strings.Split(string(listOut), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		for _, field := range fields {
+			if strings.Trim(field, ",") == name {
+				for _, candidate := range fields {
+					if _, err := strconv.Atoi(candidate); err == nil {
+						return candidate
+					}
+				}
+				return ""
+			}
+		}
+	}
+	return ""
+}
+
+func preserveGitMetadata(r domain.Resource, out map[string]any) map[string]any {
+	merged := copyOutputs(out)
+	for _, key := range []string{
+		"gitAdminUser", "gitAdminEmail", "gitAdminPasswordHash",
+		"gitOIDCName", "gitOIDCIssuer", "gitOIDCClientID", "gitOIDCScopes", "gitOIDCSecretHash",
+	} {
+		if _, ok := merged[key]; !ok {
+			if v, ok := r.Outputs[key]; ok {
+				merged[key] = v
+			}
+		}
+	}
+	return merged
 }
 
 func sha256Hex(value string) string {
@@ -96,77 +178,134 @@ func copyOutputs(in map[string]any) map[string]any {
 	return out
 }
 
+func (p *gitProvider) deleteGitAdmin(ctx context.Context, r domain.Resource, username string) error {
+	_, err := p.execInResource(ctx, r, []string{"forgejo", "admin", "user", "delete", "--username", username}, nil, nil)
+	return err
+}
+
+func (p *gitProvider) deleteGitOIDC(ctx context.Context, r domain.Resource, name string) error {
+	listOut, err := p.execInResource(ctx, r, []string{"forgejo", "admin", "auth", "list"}, nil, nil)
+	if err != nil {
+		return err
+	}
+	id := authSourceID(listOut, name)
+	if id == "" {
+		return nil
+	}
+	_, err = p.execInResource(ctx, r, []string{"forgejo", "admin", "auth", "delete", "--id", id}, nil, nil)
+	return err
+}
+
 func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.Resource) (domain.ResourceStatus, map[string]any, map[string]string, error) {
 	spec, err := parseGitSpec(r.Spec)
 	if err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
 	}
-	if spec.Admin == nil && spec.OIDC == nil {
+	oidcDesired := gitOIDCEnabled(spec.OIDC)
+	prevAdminUser, _ := r.Outputs["gitAdminUser"].(string)
+	prevOIDCName, _ := r.Outputs["gitOIDCName"].(string)
+	if spec.Admin == nil && !oidcDesired && prevAdminUser == "" && prevOIDCName == "" {
 		return p.simpleProvider.Apply(ctx, op, r)
 	}
-	vault, err := p.findVaultResource(ctx, r, spec.Vault)
-	if err != nil {
-		return domain.ResourceStatus{}, nil, nil, err
-	}
 	var adminPassword, oidcSecret string
-	if spec.Admin != nil {
-		adminPassword, err = p.revealVaultSecret(ctx, r, vault, spec.Admin.PasswordSecret)
+	if spec.Admin != nil || oidcDesired {
+		vault, err := p.findVaultResource(ctx, r, spec.Vault)
 		if err != nil {
 			return domain.ResourceStatus{}, nil, nil, err
 		}
-	}
-	if spec.OIDC != nil {
-		oidcSecret, err = p.revealVaultSecret(ctx, r, vault, spec.OIDC.ClientSecretSecret)
-		if err != nil {
-			return domain.ResourceStatus{}, nil, nil, err
+		if spec.Admin != nil {
+			adminPassword, err = p.revealVaultSecret(ctx, r, vault, spec.Admin.PasswordSecret)
+			if err != nil {
+				return domain.ResourceStatus{}, nil, nil, err
+			}
+		}
+		if oidcDesired {
+			oidcSecret, err = p.revealVaultSecret(ctx, r, vault, spec.OIDC.ClientSecretSecret)
+			if err != nil {
+				return domain.ResourceStatus{}, nil, nil, err
+			}
 		}
 	}
 	status, out, refs, err := p.simpleProvider.Apply(ctx, op, r)
 	if err != nil {
 		return status, out, refs, err
 	}
-	outputs := copyOutputs(out)
+	outputs := preserveGitMetadata(r, out)
+	refs = mergeRefs(r.SecretRefs, refs)
 
-	if spec.Admin != nil {
+	if spec.Admin == nil {
+		if prevAdminUser != "" {
+			if err := p.deleteGitAdmin(ctx, r, prevAdminUser); err != nil {
+				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin user delete: %w", err)
+			}
+			delete(outputs, "gitAdminUser")
+			delete(outputs, "gitAdminEmail")
+			delete(outputs, "gitAdminPasswordHash")
+		}
+	} else {
+		if prevAdminUser != "" && prevAdminUser != spec.Admin.Username {
+			if err := p.deleteGitAdmin(ctx, r, prevAdminUser); err != nil {
+				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin user delete: %w", err)
+			}
+		}
 		listOut, err := p.execInResource(ctx, r, []string{"forgejo", "admin", "user", "list"}, nil, nil)
 		if err != nil {
 			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin user list: %w", err)
 		}
 		exists := outputHasLineToken(listOut, spec.Admin.Username)
+		newHash := sha256Hex(adminPassword)
 		if !exists {
-			cmd := []string{"forgejo", "admin", "user", "create", "--username", spec.Admin.Username, "--email", spec.Admin.Email, "--admin", "--must-change-password=false"}
-			env := map[string]string{"FORGEJO_ADMIN_PASSWORD": adminPassword}
-			if _, err := p.execInResource(ctx, r, cmd, env, []byte(adminPassword)); err != nil {
+			cmd := []string{"forgejo", "admin", "user", "create", "--username", spec.Admin.Username, "--password", adminPassword, "--email", spec.Admin.Email, "--admin", "--must-change-password=false"}
+			if _, err := p.execInResource(ctx, r, cmd, nil, nil); err != nil {
 				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin user create: %w", err)
 			}
 		} else {
 			storedEmail, _ := r.Outputs["gitAdminEmail"].(string)
-			if storedEmail != spec.Admin.Email {
-				cmd := []string{"forgejo", "admin", "user", "edit", "--username", spec.Admin.Username, "--email", spec.Admin.Email}
+			storedHash, _ := r.Outputs["gitAdminPasswordHash"].(string)
+			if storedHash != newHash {
+				cmd := []string{"forgejo", "admin", "user", "change-password", "--username", spec.Admin.Username, "--password", adminPassword}
 				if _, err := p.execInResource(ctx, r, cmd, nil, nil); err != nil {
-					return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin user edit: %w", err)
+					return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin user change-password: %w", err)
 				}
 			}
-			storedHash, _ := r.Outputs["gitAdminPasswordHash"].(string)
-			if storedHash != sha256Hex(adminPassword) {
-				cmd := []string{"forgejo", "admin", "user", "change-password", "--username", spec.Admin.Username}
-				env := map[string]string{"FORGEJO_ADMIN_PASSWORD": adminPassword}
-				if _, err := p.execInResource(ctx, r, cmd, env, []byte(adminPassword)); err != nil {
-					return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin user change-password: %w", err)
+			if storedEmail != spec.Admin.Email {
+				base := ""
+				if p.apiBase != nil {
+					base = p.apiBase(r, outputs)
+				} else {
+					base = defaultGitAPIBase(r, outputs)
+				}
+				if err := updateForgejoUserEmail(ctx, base, spec.Admin.Username, adminPassword, spec.Admin.Email); err != nil {
+					return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin user email update: %w", err)
 				}
 			}
 		}
 		outputs["gitAdminUser"] = spec.Admin.Username
 		outputs["gitAdminEmail"] = spec.Admin.Email
-		outputs["gitAdminPasswordHash"] = sha256Hex(adminPassword)
+		outputs["gitAdminPasswordHash"] = newHash
 	}
 
-	if spec.OIDC != nil {
+	if !oidcDesired {
+		if prevOIDCName != "" {
+			if err := p.deleteGitOIDC(ctx, r, prevOIDCName); err != nil {
+				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin auth delete: %w", err)
+			}
+			for _, key := range []string{"gitOIDCName", "gitOIDCIssuer", "gitOIDCClientID", "gitOIDCScopes", "gitOIDCSecretHash"} {
+				delete(outputs, key)
+			}
+		}
+	} else {
+		if prevOIDCName != "" && prevOIDCName != spec.OIDC.Name {
+			if err := p.deleteGitOIDC(ctx, r, prevOIDCName); err != nil {
+				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin auth delete: %w", err)
+			}
+		}
 		listOut, err := p.execInResource(ctx, r, []string{"forgejo", "admin", "auth", "list"}, nil, nil)
 		if err != nil {
 			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin auth list: %w", err)
 		}
 		exists := outputHasLineToken(listOut, spec.OIDC.Name)
+		sourceID := authSourceID(listOut, spec.OIDC.Name)
 		discovery := strings.TrimRight(spec.OIDC.Issuer, "/") + "/.well-known/openid-configuration"
 		scopes := strings.Join(spec.OIDC.Scopes, ",")
 		secretHash := sha256Hex(oidcSecret)
@@ -183,12 +322,15 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 			if !exists {
 				subcmd = "add-oauth"
 			}
-			cmd := []string{"forgejo", "admin", "auth", subcmd, "--name", spec.OIDC.Name, "--provider", "openidConnect", "--key", spec.OIDC.ClientID, "--auto-discover-url", discovery}
+			cmd := []string{"forgejo", "admin", "auth", subcmd}
+			if exists && sourceID != "" {
+				cmd = append(cmd, "--id", sourceID)
+			}
+			cmd = append(cmd, "--name", spec.OIDC.Name, "--provider", "openidConnect", "--key", spec.OIDC.ClientID, "--secret", oidcSecret, "--auto-discover-url", discovery)
 			if scopes != "" {
 				cmd = append(cmd, "--scopes", scopes)
 			}
-			env := map[string]string{"FORGEJO_OIDC_CLIENT_SECRET": oidcSecret}
-			if _, err := p.execInResource(ctx, r, cmd, env, []byte(oidcSecret)); err != nil {
+			if _, err := p.execInResource(ctx, r, cmd, nil, nil); err != nil {
 				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin auth %s: %w", subcmd, err)
 			}
 		}
@@ -210,9 +352,6 @@ func (p *gitProvider) Observe(ctx context.Context, r domain.Resource) (domain.Re
 	if err != nil {
 		return status, err
 	}
-	if spec.Admin == nil && spec.OIDC == nil {
-		return status, nil
-	}
 	if spec.Admin != nil {
 		out, err := p.execInResource(ctx, r, []string{"forgejo", "admin", "user", "list"}, nil, nil)
 		if err != nil {
@@ -222,8 +361,11 @@ func (p *gitProvider) Observe(ctx context.Context, r domain.Resource) (domain.Re
 			status.Health = "Degraded"
 			return status, nil
 		}
+		if storedEmail, _ := r.Outputs["gitAdminEmail"].(string); storedEmail != "" && storedEmail != spec.Admin.Email {
+			status.Health = "Degraded"
+		}
 	}
-	if spec.OIDC != nil {
+	if gitOIDCEnabled(spec.OIDC) {
 		out, err := p.execInResource(ctx, r, []string{"forgejo", "admin", "auth", "list"}, nil, nil)
 		if err != nil {
 			return status, fmt.Errorf("forgejo admin auth list: %w", err)
@@ -232,13 +374,23 @@ func (p *gitProvider) Observe(ctx context.Context, r domain.Resource) (domain.Re
 			status.Health = "Degraded"
 			return status, nil
 		}
+		if storedIssuer, _ := r.Outputs["gitOIDCIssuer"].(string); storedIssuer != "" && storedIssuer != spec.OIDC.Issuer {
+			status.Health = "Degraded"
+		}
 	}
 	return status, nil
 }
 
 func (p *gitProvider) ActionWithParams(ctx context.Context, op domain.Operation, r domain.Resource, action string, params map[string]any) (domain.ResourceStatus, map[string]any, map[string]string, error) {
 	if strings.EqualFold(action, "rotate-secret") {
-		return p.Apply(ctx, op, r)
+		status, out, refs, err := p.simpleProvider.ActionWithParams(ctx, op, r, action, params)
+		if err != nil {
+			return status, out, refs, err
+		}
+		rCopy := r
+		rCopy.Outputs = preserveGitMetadata(r, out)
+		rCopy.SecretRefs = mergeRefs(r.SecretRefs, refs)
+		return p.Apply(ctx, op, rCopy)
 	}
 	return p.simpleProvider.ActionWithParams(ctx, op, r, action, params)
 }

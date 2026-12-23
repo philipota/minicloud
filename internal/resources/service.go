@@ -444,6 +444,51 @@ func (s *Service) DeleteBackup(ctx context.Context, actor string, r domain.Resou
 	return s.store.DeleteResourceBackup(ctx, backupUID)
 }
 
+func specReferencesSecret(raw json.RawMessage, secretName string) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var spec any
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		return false
+	}
+	return valueReferencesSecret(spec, secretName)
+}
+
+func valueReferencesSecret(v any, secretName string) bool {
+	switch node := v.(type) {
+	case map[string]any:
+		for key, val := range node {
+			if key == "secrets" {
+				if list, ok := val.([]any); ok {
+					for _, item := range list {
+						if ref, ok := item.(map[string]any); ok {
+							if name, ok := ref["name"].(string); ok && (secretName == "" || name == secretName) {
+								return true
+							}
+						}
+					}
+				}
+			}
+			if strings.HasSuffix(key, "Secret") || key == "passwordSecret" || key == "clientSecretSecret" {
+				if ref, ok := val.(string); ok && (secretName == "" || ref == secretName) {
+					return true
+				}
+			}
+			if valueReferencesSecret(val, secretName) {
+				return true
+			}
+		}
+	case []any:
+		for _, item := range node {
+			if valueReferencesSecret(item, secretName) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // reconcileVaultDependents re-applies any resource whose spec references a
 // KeyVault secret after the vault value changes, so dependent services pick up
 // the new value.
@@ -456,27 +501,14 @@ func (s *Service) reconcileVaultDependents(ctx context.Context, vault domain.Res
 		if app.UID == vault.UID {
 			continue
 		}
-		var spec struct {
-			Vault   string `json:"vault"`
-			Secrets []struct {
-				Name string `json:"name"`
-			} `json:"secrets"`
+		var vaultRef struct {
+			Vault string `json:"vault"`
 		}
-		_ = json.Unmarshal(app.Spec, &spec)
-		if len(spec.Secrets) == 0 {
+		_ = json.Unmarshal(app.Spec, &vaultRef)
+		if vaultRef.Vault != "" && vaultRef.Vault != vault.Name {
 			continue
 		}
-		if spec.Vault != "" && spec.Vault != vault.Name {
-			continue
-		}
-		matches := false
-		for _, ref := range spec.Secrets {
-			if secretName == "" || ref.Name == secretName {
-				matches = true
-				break
-			}
-		}
-		if !matches {
+		if !specReferencesSecret(app.Spec, secretName) {
 			continue
 		}
 		if _, err := s.ActionWithParams(ctx, "system", app, "rotate-secret", nil, ""); err != nil {

@@ -91,8 +91,26 @@ func TestS3ProviderBucketsReconcileAndRemoval(t *testing.T) {
 		t.Fatalf("repeat ensure=%v delete=%v", fake.ensureCalls, fake.deleteCalls)
 	}
 
-	// Update assets versioning to false, remove logs; unrelated bucket stays.
+	// rotate-secret rotates the generated admin secret and preserves managed
+	// bucket metadata for later removals.
 	r.Outputs, r.SecretRefs = out2, refs2
+	prevConn := conns[len(conns)-1]
+	_, outRot, refsRot, err := s3Prov.ActionWithParams(ctx, domain.Operation{UID: "op-s3-rot"}, r, "rotate-secret", nil)
+	if err != nil {
+		t.Fatalf("s3 rotate-secret: %v", err)
+	}
+	if len(conns) <= 1 || conns[len(conns)-1] == prevConn {
+		t.Fatalf("s3 rotate-secret did not rotate admin secret: conns=%v", conns)
+	}
+	if got := stringSliceFromAny(outRot["s3ManagedBuckets"]); len(got) != 2 {
+		t.Fatalf("s3 rotate-secret lost managed bucket metadata: %v", outRot)
+	}
+	if len(fake.ensureCalls) != 2 {
+		t.Fatalf("s3 rotate-secret unexpectedly recreated buckets: %v", fake.ensureCalls)
+	}
+
+	// Update assets versioning to false, remove logs; unrelated bucket stays.
+	r.Outputs, r.SecretRefs = outRot, refsRot
 	r.Spec = json.RawMessage(`{"storageGb":50,"buckets":[{"name":"assets","versioning":false}]}`)
 	_, out3, refs3, err := s3Prov.Apply(ctx, domain.Operation{UID: "op-s3-3"}, r)
 	if err != nil {

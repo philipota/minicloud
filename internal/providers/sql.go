@@ -324,8 +324,12 @@ func (p *sqlProvider) reconcileSQL(ctx context.Context, r domain.Resource, out m
 	if factory == nil {
 		factory = openSQLAdmin
 	}
-	admin, err := factory(ctx, p.typ.Kind, net.JoinHostPort(host, strconv.Itoa(port)), adminUser, string(adminPassPlain))
-	if err != nil {
+	var admin sqlAdmin
+	if err := retryTransient(ctx, func() error {
+		var openErr error
+		admin, openErr = factory(ctx, p.typ.Kind, net.JoinHostPort(host, strconv.Itoa(port)), adminUser, string(adminPassPlain))
+		return openErr
+	}); err != nil {
 		return nil, nil, err
 	}
 	if closer, ok := admin.(io.Closer); ok {
@@ -354,17 +358,17 @@ func (p *sqlProvider) reconcileSQL(ctx context.Context, r domain.Resource, out m
 			}
 		}
 	}
-	for _, oldUser := range prevUsers {
-		if !desiredUsers[oldUser] {
-			if err := admin.DeleteUser(ctx, oldUser); err != nil {
-				return nil, nil, fmt.Errorf("suppression utilisateur SQL %q: %w", oldUser, err)
-			}
-		}
-	}
 	for _, oldDB := range prevDBs {
 		if !desiredDBs[oldDB] {
 			if err := admin.DeleteDatabase(ctx, oldDB); err != nil {
 				return nil, nil, fmt.Errorf("suppression base SQL %q: %w", oldDB, err)
+			}
+		}
+	}
+	for _, oldUser := range prevUsers {
+		if !desiredUsers[oldUser] {
+			if err := admin.DeleteUser(ctx, oldUser); err != nil {
+				return nil, nil, fmt.Errorf("suppression utilisateur SQL %q: %w", oldUser, err)
 			}
 		}
 	}
@@ -443,8 +447,12 @@ func (p *sqlProvider) Observe(ctx context.Context, r domain.Resource) (domain.Re
 	if factory == nil {
 		factory = openSQLAdmin
 	}
-	admin, err := factory(ctx, p.typ.Kind, net.JoinHostPort(host, strconv.Itoa(port)), adminUser, string(adminPass))
-	if err != nil {
+	var admin sqlAdmin
+	if err := retryTransient(ctx, func() error {
+		var openErr error
+		admin, openErr = factory(ctx, p.typ.Kind, net.JoinHostPort(host, strconv.Itoa(port)), adminUser, string(adminPass))
+		return openErr
+	}); err != nil {
 		return status, err
 	}
 	if closer, ok := admin.(io.Closer); ok {
@@ -478,19 +486,10 @@ func (p *sqlProvider) Observe(ctx context.Context, r domain.Resource) (domain.Re
 
 func (p *sqlProvider) ActionWithParams(ctx context.Context, op domain.Operation, r domain.Resource, action string, params map[string]any) (domain.ResourceStatus, map[string]any, map[string]string, error) {
 	if strings.EqualFold(action, "rotate-secret") {
-		status, out, refs, err := p.simpleProvider.ActionWithParams(ctx, op, r, action, params)
-		if err != nil {
-			return status, out, refs, err
-		}
-		mergedExisting := mergeRefs(r.SecretRefs, refs)
-		rCopy := r
-		rCopy.Outputs = out
-		rCopy.SecretRefs = mergedExisting
-		outputs, mergedRefs, err := p.reconcileSQL(ctx, rCopy, out, mergedExisting)
-		if err != nil {
-			return domain.ResourceStatus{}, nil, nil, err
-		}
-		return status, outputs, mergedRefs, nil
+		// Reconcile declared users with the latest KeyVault secrets without
+		// rotating the container database admin password (which existing data
+		// volumes would not accept).
+		return p.Apply(ctx, op, r)
 	}
 	return p.simpleProvider.ActionWithParams(ctx, op, r, action, params)
 }
@@ -514,8 +513,14 @@ func quoteSQLLiteral(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
 }
 
+func quoteMySQLLiteral(value string) string {
+	value = strings.ReplaceAll(value, `\`, `\\`)
+	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
+}
+
 type postgresAdmin struct {
-	conn *pgx.Conn
+	conn             *pgx.Conn
+	addr, user, pass string
 }
 
 func newPostgresAdmin(ctx context.Context, addr, user, password string) (sqlAdmin, error) {
@@ -524,7 +529,12 @@ func newPostgresAdmin(ctx context.Context, addr, user, password string) (sqlAdmi
 	if err != nil {
 		return nil, fmt.Errorf("connexion PostgreSQL: %w", err)
 	}
-	return &postgresAdmin{conn: conn}, nil
+	return &postgresAdmin{conn: conn, addr: addr, user: user, pass: password}, nil
+}
+
+func (a *postgresAdmin) connectDatabase(ctx context.Context, database string) (*pgx.Conn, error) {
+	u := &url.URL{Scheme: "postgres", User: url.UserPassword(a.user, a.pass), Host: a.addr, Path: "/" + database, RawQuery: "sslmode=disable"}
+	return pgx.Connect(ctx, u.String())
 }
 
 func (a *postgresAdmin) Close() error { return a.conn.Close(context.Background()) }
@@ -600,8 +610,38 @@ func (a *postgresAdmin) Grant(ctx context.Context, user, database string, privil
 	if err != nil {
 		return err
 	}
-	_, err = a.conn.Exec(ctx, "GRANT "+strings.Join(privs, ", ")+" ON DATABASE "+quotePGIdent(database)+" TO "+quotePGIdent(user))
-	return err
+	var dbPrivs, objectPrivs []string
+	for _, raw := range privs {
+		base := strings.ToUpper(strings.TrimSpace(raw))
+		switch base {
+		case "ALL", "ALL PRIVILEGES":
+			dbPrivs = append(dbPrivs, "ALL PRIVILEGES")
+			objectPrivs = append(objectPrivs, "ALL PRIVILEGES")
+		case "CONNECT", "CREATE", "TEMPORARY", "TEMP":
+			dbPrivs = append(dbPrivs, base)
+		default:
+			objectPrivs = append(objectPrivs, base)
+		}
+	}
+	if len(dbPrivs) > 0 {
+		if _, err := a.conn.Exec(ctx, "GRANT "+strings.Join(dbPrivs, ", ")+" ON DATABASE "+quotePGIdent(database)+" TO "+quotePGIdent(user)); err != nil {
+			return err
+		}
+	}
+	if len(objectPrivs) > 0 {
+		targetConn, err := a.connectDatabase(ctx, database)
+		if err != nil {
+			return err
+		}
+		defer targetConn.Close(context.Background())
+		if _, err := targetConn.Exec(ctx, "GRANT "+strings.Join(objectPrivs, ", ")+" ON ALL TABLES IN SCHEMA public TO "+quotePGIdent(user)); err != nil {
+			return err
+		}
+		if _, err := targetConn.Exec(ctx, "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT "+strings.Join(objectPrivs, ", ")+" ON TABLES TO "+quotePGIdent(user)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (a *postgresAdmin) ListDatabases(ctx context.Context) ([]string, error) {
@@ -699,11 +739,11 @@ func (a *mysqlAdmin) EnsureUser(ctx context.Context, user sqlUserDecl, password 
 	if err := validateSQLIdentifier("nom d'utilisateur", user.Name); err != nil {
 		return err
 	}
-	account := quoteSQLLiteral(user.Name) + "@'%'"
-	if _, err := a.db.ExecContext(ctx, "CREATE USER IF NOT EXISTS "+account+" IDENTIFIED BY "+quoteSQLLiteral(password)); err != nil {
+	account := quoteMySQLLiteral(user.Name) + "@'%'"
+	if _, err := a.db.ExecContext(ctx, "CREATE USER IF NOT EXISTS "+account+" IDENTIFIED BY "+quoteMySQLLiteral(password)); err != nil {
 		return err
 	}
-	_, err := a.db.ExecContext(ctx, "ALTER USER "+account+" IDENTIFIED BY "+quoteSQLLiteral(password))
+	_, err := a.db.ExecContext(ctx, "ALTER USER "+account+" IDENTIFIED BY "+quoteMySQLLiteral(password))
 	return err
 }
 
@@ -711,7 +751,7 @@ func (a *mysqlAdmin) DeleteUser(ctx context.Context, name string) error {
 	if err := validateSQLIdentifier("nom d'utilisateur", name); err != nil {
 		return err
 	}
-	_, err := a.db.ExecContext(ctx, "DROP USER IF EXISTS "+quoteSQLLiteral(name)+"@'%'")
+	_, err := a.db.ExecContext(ctx, "DROP USER IF EXISTS "+quoteMySQLLiteral(name)+"@'%'")
 	return err
 }
 
@@ -726,7 +766,7 @@ func (a *mysqlAdmin) Grant(ctx context.Context, user, database string, privilege
 	if err != nil {
 		return err
 	}
-	_, err = a.db.ExecContext(ctx, "GRANT "+strings.Join(privs, ", ")+" ON "+quoteMySQLIdent(database)+".* TO "+quoteSQLLiteral(user)+"@'%'")
+	_, err = a.db.ExecContext(ctx, "GRANT "+strings.Join(privs, ", ")+" ON "+quoteMySQLIdent(database)+".* TO "+quoteMySQLLiteral(user)+"@'%'")
 	return err
 }
 

@@ -32,6 +32,29 @@ func TestSpecValidationCompiledAndFieldError(t *testing.T) {
 	}
 }
 
+func TestSpecReferencesSecretCoversServiceSpecificFields(t *testing.T) {
+	cases := []struct {
+		spec, secret string
+		want         bool
+	}{
+		{`{"admin":{"passwordSecret":"forgejo-admin-password"}}`, "forgejo-admin-password", true},
+		{`{"oidc":{"clientSecretSecret":"forgejo-client-secret"}}`, "forgejo-client-secret", true},
+		{`{"users":[{"name":"app","passwordSecret":"db-password"}]}`, "db-password", true},
+		{`{"clients":[{"name":"mqtt","passwordSecret":"mqtt-secret"}]}`, "mqtt-secret", true},
+		{`{"secrets":[{"name":"api-token"}]}`, "api-token", true},
+		{`{"secrets":[{"name":"api-token"}]}`, "other-secret", false},
+	}
+	for _, tc := range cases {
+		if got := specReferencesSecret(json.RawMessage(tc.spec), tc.secret); got != tc.want {
+			// Function is exercised through reconcile too; keep helper accessible.
+			if tc.want {
+				t.Fatalf("spec %s should reference secret %q", tc.spec, tc.secret)
+			}
+			t.Fatalf("spec %s should not reference secret %q", tc.spec, tc.secret)
+		}
+	}
+}
+
 func TestSpecValidationServiceCreateUpdateLegacyReadDelete(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()

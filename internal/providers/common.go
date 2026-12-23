@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/domain"
@@ -64,6 +65,24 @@ func (p *simpleProvider) plan(name string) (catalog.Plan, bool) {
 
 // execInResource runs a typed internal admin command inside the resource
 // container when the runtime exposes the optional Exec capability.
+func retryTransient(ctx context.Context, fn func() error) error {
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		if err = fn(); err == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(attempt+1) * 100 * time.Millisecond):
+		}
+	}
+	return err
+}
+
 func (p *simpleProvider) execInResource(ctx context.Context, r domain.Resource, command []string, env map[string]string, stdin []byte) ([]byte, error) {
 	ex, ok := p.rt.(cloudruntime.Execer)
 	if !ok {
@@ -72,7 +91,15 @@ func (p *simpleProvider) execInResource(ctx context.Context, r domain.Resource, 
 	if len(command) == 0 || strings.TrimSpace(command[0]) == "" {
 		return nil, errors.New("commande requise")
 	}
-	return ex.Exec(ctx, r.UID, command, env, stdin)
+	var out []byte
+	if err := retryTransient(ctx, func() error {
+		var err error
+		out, err = ex.Exec(ctx, r.UID, command, env, stdin)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func revealVaultNamedSecret(ctx context.Context, sec *secrets.Service, r domain.Resource, vault domain.Resource, name string) (string, error) {

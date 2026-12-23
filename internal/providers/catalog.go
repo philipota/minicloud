@@ -68,7 +68,6 @@ func userSpecProp() map[string]any {
 				"databases":      stringArrayProp(),
 				"privileges":     permissionProp(),
 				"permissions":    permissionProp(),
-				"role":           map[string]any{"type": "string"},
 				"passwordSecret": map[string]any{"type": "string"},
 				"addresses":      stringArrayProp(),
 				"queues":         stringArrayProp(),
@@ -137,7 +136,6 @@ func filesSpecProp() map[string]any {
 				"type": "object", "additionalProperties": false,
 				"properties": map[string]any{
 					"content": map[string]any{"type": "string"},
-					"source":  map[string]any{"type": "string"},
 					"mode":    map[string]any{"type": "integer"},
 				},
 			},
@@ -192,9 +190,6 @@ func serviceSpecSchema(provider, kind string, extra map[string]any) json.RawMess
 		props["buckets"] = namedObjectListProp(map[string]any{
 			"name":       map[string]any{"type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"},
 			"versioning": anyOfProp(map[string]any{"type": "boolean"}, map[string]any{"type": "string"}),
-			"quota":      anyOfProp(map[string]any{"type": "integer"}, map[string]any{"type": "string"}),
-			"quotaMb":    map[string]any{"type": "integer"},
-			"quotaGb":    map[string]any{"type": "integer"},
 		})
 	case "storage/drive":
 		props["admin"] = adminSpecProp()
@@ -350,7 +345,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			portFn                      func(r domain.Resource) cloudruntime.Port
 		}{
 			provider: "web", kind: "static", name: "MiniCloud Web Static", image: "docker.io/library/nginx:1.29-alpine",
-			port: cloudruntime.Port{Name: "http", ContainerPort: 80, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/usr/share/nginx/html"},
+			port: cloudruntime.Port{Name: "http", ContainerPort: 80, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/minicloud-web"},
 			plans:   []catalog.Plan{{Name: "small", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}, {Name: "medium", CPUMillicores: 100, MemoryMB: 128, StorageGB: 5}},
 			secrets: map[string]string{}, env: nil,
 			extra: func(r domain.Resource) map[string]any {
