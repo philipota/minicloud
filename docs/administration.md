@@ -317,6 +317,22 @@ La commande copie `terraform-provider-minicloud` depuis la release courante
 `registry.opentofu.org/minicloud/minicloud/<version>/<os>_<arch>/` et génère un
 `tfrc` `filesystem_mirror` limité à ce provider.
 
+### Cycle de vie hôte déclaratif (provider)
+
+Le provider peut piloter l'hôte via `host.transport = "local"` ou `"ssh"`
+(root-capable, sans `sudo` implicite, vérification stricte `known_hosts_file`).
+`minicloud_host_installation` installe/mette à jour/rollback le service et
+réconcilie `service_state` ; `minicloud_host_setup` écrit les credentials du
+provider en `0600` dans `<state_dir>/provider-credentials.json` et
+`minicloud_host_backup_repo`/`snapshot`/`restore` gèrent le dépôt de
+sauvegardes. `prefix`, `state_dir`, `database_mode`, `database_dsn_file` et
+`runtime_backend` sont immuables (`ForceNew`) ; les options d'écoute,
+d'exposition TLS, `systemd`, `service_state` et seuils ACME/ingress sont
+modifiables avec redémarrage transactionnel et rollback. Les artefacts de
+sauvegardes hôte sont conservés à la destruction par défaut ; leur suppression
+exige `remove_on_destroy` ou `delete_on_destroy`. Voir
+[Utilisation](usage.md#5-provider-opentofu) pour le catalogue complet.
+
 ## 4. Configuration de `cloudd`
 
 `cloudd --state-dir DIR` lit `DIR/bootstrap.json` (écrit par bootstrap/install)
@@ -817,6 +833,8 @@ curl -fsS http://127.0.0.1:8443/api/v1/openapi.json | head
   mono-nœud : Podman n'est pas un orchestrateur et ne fournit pas de
   `StatefulSet` multi-réplicas ni de rolling update Kubernetes ; le backend
   `k3s` est prévu pour couvrir ce cas dans le futur.
-- Le homelab fournit un exemple fonctionnel de déclaration, mais certaines
-  images applicatives (Forgejo, etc.) demandent encore une configuration
-  initiale manuelle ; voir [Exemple homelab](examples/homelab.md#limites).
+- Le homelab est entièrement déclaratif via les deux couches OpenTofu
+  (`bootstrap/` hôte et `platform/` tenant) : installation, comptes, bases,
+  buckets, DNS, Forgejo admin/OIDC, fichiers, peers VPN, sauvegardes et réglages
+  sont pilotés par le provider, sans configuration applicative post-installation
+  manuelle ; voir [Exemple homelab](examples/homelab.md#limites).

@@ -263,7 +263,9 @@ utilisé par le portail et l'ingress.
 ## 5. Provider OpenTofu
 
 Le provider `minicloud/minicloud` est installé via
-`minicloud system provider install` puis déclaré dans le projet :
+`minicloud system provider install` puis déclaré avec un endpoint API explicite
+ou un bloc `host` qui découvre automatiquement les credentials écrits par
+`minicloud_host_setup` :
 
 ```hcl
 terraform {
@@ -277,30 +279,115 @@ terraform {
 }
 
 provider "minicloud" {
-  endpoint      = "https://cloud.example.test"
-  client_id     = var.minicloud_client_id
-  client_secret = var.minicloud_client_secret
-  tenant        = "acme"
+  tenant = "homelab"
+  host {
+    transport        = "local" # ou "ssh"
+    address          = var.host_address
+    user             = var.host_user
+    private_key_file = var.host_private_key_file
+    known_hosts_file = var.host_known_hosts_file
+    prefix           = "/opt/minicloud"
+    state_dir        = "/var/lib/minicloud"
+    systemd_dir      = "/etc/systemd/system"
+  }
+  # Alternative explicite : endpoint/token ou endpoint/client_id/client_secret
 }
 ```
 
-Ressources et source de données disponibles :
+- `host.transport = "local"` ou `"ssh"` exige un accès root-capable ; aucun
+  `sudo` implicite n'est ajouté par le provider. En SSH, `known_hosts_file`
+  impose la vérification stricte de l'empreinte.
+- `minicloud_host_setup` écrit `provider-credentials.json` (`0600`) dans
+  `state_dir` ; le provider le lit automatiquement et n'exige aucune copie
+  manuelle de secret. `endpoint`/`token`/`client_id`/`client_secret`
+  restent disponibles pour un usage API explicite.
+- Options hôte mutables : `listen`, `public_url`, `systemd`, `dns_listen`,
+  `ingress_http`, `ingress_https`, `acme_email`, `public_ip`,
+  `tls_cert_file`/`tls_key_file`, `service_state` (réconciliation
+  transactionnelle avec rollback). `prefix`, `state_dir`, `database_mode`,
+  `database_dsn_file` et `runtime_backend` sont `ForceNew`. Avec
+  `systemd = false`, `service_state = "running"` est refusé.
+- Destruction des sauvegardes hôte : les artefacts restent conservés par
+  défaut ; `remove_on_destroy` (`minicloud_host_backup_repo`) et
+  `delete_on_destroy` (`minicloud_host_backup_snapshot`) sont des opt-in
+  explicites.
 
-| Objet | Usage |
+### Catalogue des ressources et sources de données
+
+| Objet | Usage | Import |
+| --- | --- | --- |
+| `data.minicloud_tenant` | Résout le tenant courant par nom ou UID | — |
+| `data.minicloud_resource` | Lit une ressource par coordonnées ou UID | — |
+| `data.minicloud_resource_secret` | Révèle un secret nommé (`value` sensible) | — |
+| `data.minicloud_catalog` | Liste les types du catalogue | — |
+| `minicloud_subscription` | Souscription du tenant | nom ou UID |
+| `minicloud_project` | Projet et souscription optionnelle | nom ou UID |
+| `minicloud_resource_group` | Groupe de ressources d'un projet | projet/groupe ou UID |
+| `minicloud_resource` | Ressource générique (`spec` JSON validée) | coordonnées ou UID |
+| `minicloud_resource_lock` | Verrou `CanNotDelete`/`ReadOnly` groupe ou ressource | `project/group/name[/provider/type/resourceName]` |
+| `minicloud_resource_identity` | Identité managée (`identity_key` sensible, connue à la création) | `project/group/provider/type/name` |
+| `minicloud_group` | Groupe de principals | nom ou UID |
+| `minicloud_user` | Utilisateur local (`password` sensible, jamais relu) | UID |
+| `minicloud_group_member` | Appartenance groupe/principal idempotente | `group/principal` |
+| `minicloud_role` | Rôle RBAC personnalisé | nom |
+| `minicloud_role_assignment` | Attribution RBAC | UID |
+| `minicloud_service_principal` | Service principal (`client_secret` sensible) | client ID |
+| `minicloud_application` | Application OIDC (Update en place, `rotation_token`, `client_secret` sensible) | `client_id` |
+| `minicloud_application_role` | Rôle applicatif | `client_id/role` |
+| `minicloud_application_role_mapping` | Mapping groupe → rôle applicatif | `client_id/group/role` |
+| `minicloud_vault_secret` | Secret KeyVault (`value` sensible, rotation) | coordonnées de la ressource |
+| `minicloud_vault_set` | Coffre natif versionné (`entries` sensible, `rotation_token`) | UID |
+| `minicloud_transit_key` | Clé transit versionnée (`rotation_token`, `min_encryption_version`) | nom |
+| `minicloud_setting` | Réglage plateforme JSON versionné (`If-Match`, reset au destroy) | section |
+| `minicloud_dns_record` | Enregistrement d'une zone DNS | `project/group/zone/name/type` |
+| `minicloud_notify_channel` | Canal Notify | `project/group/resource/channel` |
+| `minicloud_resource_backup` | Sauvegarde durable d'une ressource (`backup_uid`, `path`, `retain_on_destroy`) | `project/group/provider/type/name/backup_uid` |
+| `minicloud_resource_restore` | Restauration one-shot (`backup_uid` ou snapshot latest) | `project/group/provider/type/name[/backup_uid]` |
+| `minicloud_host_installation` | Installation/mise à jour/rollback MiniCloud sur l'hôte | non importable |
+| `minicloud_host_setup` | Amorce tenant/admin/service principal et credentials `0600` | chemin des credentials |
+| `minicloud_host_backup_repo` | Dépôt de sauvegardes hôte | non importable |
+| `minicloud_host_backup_snapshot` | Snapshot à la demande | non importable |
+| `minicloud_host_restore` | Restauration de snapshot hôte | non importable |
+
+### État sensible, validation et imports
+
+- Attributs sensibles : `password` utilisateur, `client_secret` des
+  applications/service principals, `identity_key`, `entries` des coffres,
+  `value` des secrets/réglages, `private_key`/`passphrase` hôte et `client_secret`
+  de `minicloud_host_setup`. Ils ne sont jamais recopiés dans les erreurs ou
+  sorties non sensibles ; protégez le state OpenTofu (backend chiffré ou fichier
+  `0600`) et ne le commitez jamais.
+- Validation stricte : chaque `spec` de ressource est validée côté serveur
+  contre le JSON Schema du catalogue (`additionalProperties: false`) à la
+  création et à la mise à jour. Les ressources héritées créées avant la
+  complétion des schémas restent lisibles et supprimables ; seule leur mise à
+  jour avec un champ inconnu est refusée.
+- Imports : `tofu import` accepte les formats indiqués dans le tableau
+  ci-dessus (par exemple
+  `minicloud_resource.<x> <tenant>/<project>/<group>/<provider>/<type>/<name>`
+  ou un UID de ressource, et `minicloud_host_setup.<x> <chemin credentials>`).
+  Les valeurs secrètes ne sont jamais importables en clair.
+
+### Configuration déclarative des services managés
+
+| Service | Champs `spec` typés réconciliés |
 | --- | --- |
-| `data.minicloud_tenant` | Résout le tenant courant par nom ou UID |
-| `minicloud_project`, `minicloud_resource_group` | Hiérarchie organisationnelle |
-| `minicloud_resource` | Ressource générique (spec JSON encodée via `jsonencode`) |
-| `minicloud_group`, `minicloud_role`, `minicloud_role_assignment` | Groupes, rôles personnalisés et attributions RBAC |
-| `minicloud_service_principal` | Service principal (`client_id`, `client_secret` sensibles) |
-| `minicloud_application` | Application OIDC (redirect URIs, scopes, trusted, `client_id`/`client_secret` sensibles) |
-| `minicloud_application_role`, `minicloud_application_role_mapping` | Rôles applicatifs et mappings groupe → rôle |
-| `minicloud_vault_secret` | Secret KeyVault (`value` sensible ; update = rotation via `rotate-secret`, delete via `delete-secret`) |
+| `sql/postgresql`, `sql/mysql` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `vault`, `secrets`, `databases`, `users` (dont `passwordSecret`, privilèges) |
+| `storage/s3` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `vault`, `secrets`, `buckets` (`name`, `versioning`) |
+| `dev/git` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `vault`, `admin` (compte Forgejo), `oidc` (source OIDC MiniCloud) |
+| `storage/drive` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `vault`, `drive`, `admin`, `oidc` |
+| `messaging/broker`, `messaging/eventbroker` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `vault`, `users`, `clients`, `addresses`, `queues`, `topics` |
+| `network/vpn` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `server`, `peers` (clés générées exposées via secrets) |
+| `web/static`, `compute/container-app` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `files` (chemins relatifs → contenu), `vault`, `secrets` |
 
-Imports : `tofu import minicloud_application.x <client_id>`,
-`tofu import minicloud_application_role.x <client_id>/<role>` et
-`tofu import minicloud_application_role_mapping.x <client_id>/<group>/<role>`
-(le groupe ne doit pas contenir `/`).
+Les références KeyVault (`vault` + `*Secret`) ne contiennent jamais de valeur en
+clair dans les specs ; les valeurs sont résolues côté serveur/provider et la
+rotation d'un secret KeyVault réconcilie les services dépendants. Les opérations
+d'administration internes utilisent un `Exec` runtime à argv typé (sans shell
+utilisateur), et les suppressions d'entrées retirées du HCL nettoient uniquement
+les objets gérés par la ressource. Les sauvegardes de ressources sont
+supprimées avec l'artefact par défaut (`retain_on_destroy = false`) ; mettez
+`retain_on_destroy = true` pour les conserver.
 
 MFA utilisateur :
 

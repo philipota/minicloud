@@ -254,9 +254,19 @@ minicloud identity role-assignment create --principal <managedIdentityPrincipalI
   directes). La suppression d'un utilisateur fédéré enregistre un blocage
   `directory_blocks` qui refuse son prochain login OIDC jusqu'à recréation
   avec le même email ; aucun client LDAP/LLDAP n'est utilisé.
-- **Exemple homelab séparé** : `examples/homelab/` (projet OpenTofu servant
-  d'exemple officiel d'utilisation du provider ; voir
+- **Exemple homelab séparé en deux couches** : `examples/homelab/bootstrap/`
+  (installation hôte, setup tenant et credentials `provider-credentials.json`)
+  puis `examples/homelab/platform/` (tout le tenant déclaré via le provider,
+  découverte automatique des credentials ; voir
   [`docs/examples/homelab.md`](examples/homelab.md)).
+- **Contrats de services déclaratifs** : le provider OpenTofu couvre
+  l'organisation, l'identité, les secrets, les réglages, les sauvegardes et
+  les configurations initiales typées des services (SQL bases/comptes, buckets
+  S3, Forgejo admin/OIDC, Drive, Messaging, peers VPN, fichiers Web/Container
+  App) avec validation JSON Schema stricte en création/mise à jour, lecture
+  tolérante des ressources héritées, références KeyVault uniquement et rotation
+  réconciliant les dépendants. Les opérations internes d'administration passent
+  par une capacité runtime `Exec` à argv typé, jamais par un shell fourni en HCL.
 - **Captures portail** : `docs/screenshots/minicloud-*.png`.
 - **Export Terraform/OpenTofu** : `GET /api/v1/tenants/{tenant}/terraform`,
   `.../projects/{project}/terraform`, `.../resourceGroups/{group}/terraform` et

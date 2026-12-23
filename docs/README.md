@@ -7,8 +7,9 @@ MiniCloud est un control plane homelab générique écrit en **Go**, livré avec
 - un CLI unifié `minicloud` pour l'API, l'identité, les secrets, le coffre
   natif, les releases et le cycle de vie local ;
 - un provider OpenTofu `minicloud/minicloud` en Go ;
-- un exemple OpenTofu séparé [`examples/homelab/`](../examples/homelab/README.md)
-  servant de déploiement d'exemple officiel.
+- un exemple OpenTofu séparé en deux couches
+  [`examples/homelab/`](../examples/homelab/README.md) (`bootstrap/` hôte +
+  `platform/` tenant) servant de déploiement d'exemple officiel.
 
 ## Guides
 
@@ -16,7 +17,7 @@ MiniCloud est un control plane homelab générique écrit en **Go**, livré avec
 | --- | --- |
 | [Administration](administration.md) | Installation, releases, update/rollback, systemd, DNS/ingress/ACME, identité/RBAC, secrets, sauvegardes, diagnostic |
 | [Utilisation](usage.md) | Connexion CLI, portail, API, provider OpenTofu, secrets et exemples de commandes |
-| [Exemple homelab](examples/homelab.md) | Déploiement pas-à-pas de `examples/homelab/`, identité native, exploitation, limites et suppression |
+| [Exemple homelab](examples/homelab.md) | Déploiement pas-à-pas en deux couches (`bootstrap/` hôte puis `platform/` tenant), credentials discovery, exploitation, sauvegardes, limites et suppression |
 
 ## Carte du dépôt
 
@@ -25,7 +26,7 @@ MiniCloud est un control plane homelab générique écrit en **Go**, livré avec
 | `cmd/`, `internal/`, `sdk/` | Produit MiniCloud : `cloudd`, `minicloud`, `cloudctl`, logique control plane et SDK Go |
 | `portal/` | Portail SvelteKit embarqué dans `cloudd` |
 | `provider-opentofu/` | Provider OpenTofu `minicloud/minicloud` |
-| `examples/homelab/` | Exemple OpenTofu d'utilisation du provider |
+| `examples/homelab/` | Exemple OpenTofu : `bootstrap/` (hôte) et `platform/` (tenant complet) |
 | `docs/` | Documentation produit et exemple homelab |
 | `docs/screenshots/minicloud-*.png` | Captures réelles du portail et du CLI |
 
@@ -92,7 +93,9 @@ l'état existant.
 go test ./... && go vet ./...
 (cd provider-opentofu && go test ./... && go vet ./...)
 (cd portal && npm run check && npm run build)
-(cd examples/homelab && tofu fmt -check -diff && tofu validate)
+for d in examples/homelab/bootstrap examples/homelab/platform; do
+  (cd "$d" && tofu fmt -check -diff && tofu validate)
+done
 ./scripts/ci_local.sh
 graphify update .
 ```
