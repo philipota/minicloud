@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
@@ -133,5 +134,68 @@ func TestConfigureRejectsMissingTransport(t *testing.T) {
 	_, diags := p.ConfigureContextFunc(context.Background(), d)
 	if !diags.HasError() {
 		t.Fatal("expected configure to fail with no endpoint and no host block")
+	}
+}
+
+func TestConfigureMixedEndpointHostKeepsHostDirs(t *testing.T) {
+	p := Provider()
+	d := schema.TestResourceDataRaw(t, p.Schema, map[string]any{
+		"endpoint": "http://127.0.0.1:1",
+		"token":    "static",
+		"host": []any{map[string]any{
+			"transport":   "local",
+			"prefix":      "/opt/custom",
+			"state_dir":   "/var/lib/custom",
+			"systemd_dir": "/etc/custom",
+		}},
+	})
+	metaI, diags := p.ConfigureContextFunc(context.Background(), d)
+	if diags.HasError() {
+		t.Fatalf("configure mixed diags=%v", diags)
+	}
+	m := metaI.(*providerMeta)
+	if m.client == nil {
+		t.Fatal("expected API client for explicit endpoint")
+	}
+	if m.host != nil {
+		t.Fatal("mixed config must not eagerly create the host transport")
+	}
+	if m.hostPrefix != "/opt/custom" || m.hostStateDir != "/var/lib/custom" || m.hostSystemdDir != "/etc/custom" {
+		t.Fatalf("host dirs = %q %q %q, want the host block values", m.hostPrefix, m.hostStateDir, m.hostSystemdDir)
+	}
+}
+
+func TestHostTransportLazyCached(t *testing.T) {
+	m := &providerMeta{hostConfig: &hostConfig{transport: "local"}}
+	t1, err := m.hostTransport()
+	if err != nil {
+		t.Fatalf("hostTransport: %v", err)
+	}
+	t2, err := m.hostTransport()
+	if err != nil {
+		t.Fatalf("hostTransport: %v", err)
+	}
+	if t1 != t2 {
+		t.Fatal("expected the lazy host transport to be cached across callbacks")
+	}
+	_ = t1.Close()
+}
+
+func TestHostTransportNotConfigured(t *testing.T) {
+	if _, err := (&providerMeta{}).hostTransport(); err == nil {
+		t.Fatal("expected error when no host transport is configured")
+	}
+}
+
+func TestAPIResourceRejectsHostOnlyMeta(t *testing.T) {
+	// A host-only provider meta has no API client; API resources must fail
+	// with a clear diagnostic instead of a nil-pointer panic.
+	d := schema.TestResourceDataRaw(t, resourceProject().Schema, map[string]any{"name": "demo"})
+	diags := resourceProject().CreateContext(context.Background(), d, &providerMeta{client: nil})
+	if !diags.HasError() {
+		t.Fatal("expected API resource to reject a host-only meta")
+	}
+	if !strings.Contains(diags[0].Summary, "platform credentials") {
+		t.Fatalf("unexpected diagnostic summary: %q", diags[0].Summary)
 	}
 }

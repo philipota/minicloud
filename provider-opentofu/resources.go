@@ -30,6 +30,9 @@ func resourceProject() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			p, err := m.client.CreateProject(ctx, tenantOf(d, m), d.Get("name").(string))
 			if err != nil {
 				return diag.FromErr(err)
@@ -40,6 +43,9 @@ func resourceProject() *schema.Resource {
 		},
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			list, err := m.client.ListProjects(ctx, tenantOf(d, m))
 			if errors.Is(err, ErrNotFound) {
 				d.SetId("")
@@ -61,6 +67,9 @@ func resourceProject() *schema.Resource {
 		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			if err := m.client.DeleteProject(ctx, tenantOf(d, m), d.Id()); err != nil && !errors.Is(err, ErrNotFound) {
 				return diag.FromErr(err)
 			}
@@ -79,6 +88,9 @@ func resourceResourceGroup() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			g, err := m.client.CreateResourceGroup(ctx, tenantOf(d, m), d.Get("project").(string), d.Get("name").(string))
 			if err != nil {
 				return diag.FromErr(err)
@@ -89,6 +101,9 @@ func resourceResourceGroup() *schema.Resource {
 		},
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			list, err := m.client.ListResourceGroups(ctx, tenantOf(d, m), d.Get("project").(string))
 			if errors.Is(err, ErrNotFound) {
 				d.SetId("")
@@ -110,6 +125,9 @@ func resourceResourceGroup() *schema.Resource {
 		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			if err := m.client.DeleteResourceGroup(ctx, tenantOf(d, m), d.Get("project").(string), d.Id()); err != nil && !errors.Is(err, ErrNotFound) {
 				return diag.FromErr(err)
 			}
@@ -129,6 +147,9 @@ func resourceGeneric() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			r, op, err := putGeneric(ctx, d, m, "")
 			if err != nil {
 				return diag.FromErr(err)
@@ -148,6 +169,9 @@ func resourceGeneric() *schema.Resource {
 		},
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			r, err := m.client.GetResource(ctx, tenantOf(d, m), d.Get("project").(string), d.Get("resource_group").(string), d.Get("provider_type").(string), d.Get("type").(string), d.Get("name").(string))
 			if errors.Is(err, ErrNotFound) {
 				d.SetId("")
@@ -161,6 +185,9 @@ func resourceGeneric() *schema.Resource {
 		},
 		UpdateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			replace := false
 			if v, ok := d.GetOk("replace"); ok {
 				replace = v.(bool)
@@ -185,6 +212,9 @@ func resourceGeneric() *schema.Resource {
 		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			op, err := m.client.DeleteResource(ctx, tenantOf(d, m), d.Get("project").(string), d.Get("resource_group").(string), d.Get("provider_type").(string), d.Get("type").(string), d.Get("name").(string), d.Get("etag").(string))
 			if errors.Is(err, ErrNotFound) {
 				return nil
@@ -258,6 +288,9 @@ func resourceRoleAssignment() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			a, err := m.client.CreateRoleAssignment(ctx, tenantOf(d, m), d.Get("principal_uid").(string), d.Get("role").(string), d.Get("scope_type").(string), d.Get("scope_uid").(string))
 			if err != nil {
 				return diag.FromErr(err)
@@ -268,6 +301,9 @@ func resourceRoleAssignment() *schema.Resource {
 		},
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			list, err := m.client.ListRoleAssignments(ctx, tenantOf(d, m))
 			if errors.Is(err, ErrNotFound) {
 				d.SetId("")
@@ -287,6 +323,9 @@ func resourceRoleAssignment() *schema.Resource {
 		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			if err := m.client.DeleteRoleAssignment(ctx, tenantOf(d, m), d.Id()); err != nil && !errors.Is(err, ErrNotFound) {
 				return diag.FromErr(err)
 			}
@@ -308,6 +347,9 @@ func resourceServicePrincipal() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			sp, err := m.client.CreateServicePrincipal(ctx, tenantOf(d, m), d.Get("name").(string))
 			if err != nil {
 				return diag.FromErr(err)
@@ -320,6 +362,9 @@ func resourceServicePrincipal() *schema.Resource {
 		},
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			list, err := m.client.ListServicePrincipals(ctx, tenantOf(d, m))
 			if errors.Is(err, ErrNotFound) {
 				d.SetId("")
@@ -340,6 +385,9 @@ func resourceServicePrincipal() *schema.Resource {
 		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			if err := m.client.DeleteServicePrincipal(ctx, tenantOf(d, m), d.Id()); err != nil && !errors.Is(err, ErrNotFound) {
 				return diag.FromErr(err)
 			}
@@ -360,6 +408,9 @@ func resourceGroupPrincipal() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			g, err := m.client.CreateGroup(ctx, tenantOf(d, m), d.Get("name").(string))
 			if err != nil {
 				return diag.FromErr(err)
@@ -370,6 +421,9 @@ func resourceGroupPrincipal() *schema.Resource {
 		},
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			list, err := m.client.ListGroups(ctx, tenantOf(d, m))
 			if errors.Is(err, ErrNotFound) {
 				d.SetId("")
@@ -391,6 +445,9 @@ func resourceGroupPrincipal() *schema.Resource {
 		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			if err := m.client.DeleteGroup(ctx, tenantOf(d, m), d.Id()); err != nil && !errors.Is(err, ErrNotFound) {
 				return diag.FromErr(err)
 			}
@@ -409,6 +466,9 @@ func resourceRole() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			var perms []string
 			for _, v := range d.Get("permissions").([]any) {
 				perms = append(perms, v.(string))
@@ -422,6 +482,9 @@ func resourceRole() *schema.Resource {
 		},
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			list, err := m.client.ListRoles(ctx)
 			if errors.Is(err, ErrNotFound) {
 				d.SetId("")
@@ -443,6 +506,9 @@ func resourceRole() *schema.Resource {
 		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			if err := m.client.DeleteRole(ctx, d.Id()); err != nil && !errors.Is(err, ErrNotFound) {
 				return diag.FromErr(err)
 			}

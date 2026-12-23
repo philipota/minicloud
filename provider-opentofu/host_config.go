@@ -108,6 +108,13 @@ func configureProvider(ctx context.Context, d *schema.ResourceData) (any, diag.D
 		if err != nil {
 			return nil, diag.FromErr(err)
 		}
+		// The host block's directory defaults apply to both host-only and
+		// mixed endpoint+host configurations, so host resources resolve their
+		// prefix/state_dir/systemd_dir consistently regardless of which
+		// transport was selected.
+		hostPrefix = hc.prefix
+		hostStateDir = hc.stateDir
+		hostSystemdDir = hc.systemdDir
 	}
 
 	switch {
@@ -128,9 +135,6 @@ func configureProvider(ctx context.Context, d *schema.ResourceData) (any, diag.D
 			return nil, diag.FromErr(err)
 		}
 		transport = t
-		hostPrefix = hc.prefix
-		hostStateDir = hc.stateDir
-		hostSystemdDir = hc.systemdDir
 
 		// Discovery is best-effort: a missing credentials file means a
 		// host-only (bootstrap) configuration; a present but invalid file is an
