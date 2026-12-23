@@ -10,8 +10,9 @@ Azure** sans Vaultwarden, **compatibilité Azure généralisée**, **administrat
 quatre surfaces API/CLI/portail/Terraform (OpenTofu)**, réutilisation de composants open
 source, **stockage objet unifié autour de MinIO/S3**, **ActiveMQ Artemis seul courtier
 de messages**, **services partagés avec comptes utilisateurs automatiques** (**MiniCloud
-Chat**, backend interne Snikket/Prosody, et **MiniCloud Drive / Sync-in**) et
-**noms publics génériques** (Snikket reste un détail de backend interne).
+Chat**, backend interne Snikket/Prosody, **MiniCloud Meet**, backend interne Jitsi Meet,
+et **MiniCloud Drive / Sync-in**) et **noms publics génériques** (Snikket/Jitsi restent
+des détails de backend internes).
 
 Specs et plans liés :
 
@@ -121,7 +122,7 @@ Principes non négociables :
 ### 2.5 Réutilisation de l'open source
 
 - Backends et composants retenus : PostgreSQL, MariaDB, Valkey, Memcached, MinIO,
-  ActiveMQ Artemis, Forgejo, Sync-in, Snikket (Prosody), wg-easy, nginx,
+  ActiveMQ Artemis, Forgejo, Sync-in, Snikket (Prosody), Jitsi Meet, wg-easy, nginx,
   certmagic/acmez, miekg/dns, bibliothèques OIDC/JWT, SDK/clients de protocole open
   source.
 - Chaque choix est consigné avec version épinglée, licence, mainteneur, surface
@@ -180,6 +181,18 @@ Principes non négociables :
   d'administration si configuré. Les comptes sont isolés par tenant ; les SPN/MSI ne
   reçoivent pas de compte humain automatique sauf règle explicite, mais les API
   d'administration partagées acceptent MSI/SPN via le middleware RBAC/audit commun.
+- **MiniCloud Meet** (`shared/meet`) : service partagé de visioconférence basé sur
+  **Jitsi Meet** (Jitsi Videobridge, Prosody, Jicofo, interface web), avec TLS interne,
+  TURN optionnel, quotas raisonnables pour un homelab familial (une instance JVB,
+  limites CPU/mémoire/participants/réunions concurrentes, pas d'enregistrement ni de
+  transcription par défaut, pas de HA multi-nœuds). Seuls les utilisateurs **actifs**
+  authentifiés MiniCloud (OIDC/JWT Jitsi adossé à MiniCloud) peuvent créer une
+  réunion ; la création est refusée aux invités anonymes, aux utilisateurs désactivés
+  et aux identités sans droit. Le créateur obtient une salle et un lien partageable
+  pour faire rejoindre des invités selon la politique configurée (lobby, mot de passe,
+  modération, expiration, quota). Chaque réunion est journalisée/auditée sans secret
+  (`SharedMeeting` : salle, propriétaire, tenant, création, expiration, politique) et
+  reste administrable dans les quatre surfaces. Jitsi Meet est l'unique moteur visio.
 - **Administration dans les quatre surfaces** : activation/désactivation, domaine,
   quotas par défaut, mapping de groupes, `autoProvision`, statut des comptes et
   déclenchement d'une réconciliation sont disponibles via API, CLI, portail et
@@ -239,6 +252,7 @@ Principes non négociables :
 | Stockage objet | `storage/object` (alias `storage/s3`) | MinIO unique | S3 + Azure Blob REST sur mêmes données | **pas de second backend Blob** |
 | Fichiers | `shared/drive` (MiniCloud Drive, comptes personnels auto) + `storage/drive` (drives dédiés) | Sync-in unique | HTTP/WebDAV, OIDC SSO, provisioning automatique | pas de second moteur Drive |
 | Chat / XMPP | `shared/chat` — **MiniCloud Chat** (comptes utilisateurs auto) | Snikket/Prosody (interne) | XMPP TLS, SSO ou accès court, groupes/MUC | nom public générique ; Snikket seul moteur interne |
+| Visioconférence | `shared/meet` — **MiniCloud Meet** | Jitsi Meet (interne) | OIDC/JWT, création réunion utilisateur actif, lien invité, lobby/quota | Jitsi seul moteur visio |
 | Git | `dev/git` | Forgejo | HTTP/Git TLS | — |
 | Messagerie | `messaging/broker` | ActiveMQ Artemis | AMQP 1.0, JMS, MQTT 5, Azure Service Bus/Event Hubs AMQP/CBS | **NATS et Mosquitto retirés** |
 | Réseau | DNS zone/records, ingress, DDNS, `network/vpn` | natif, wg-easy | DNS Azure-like, RFC2136/DDNS, ACME | — |
@@ -251,8 +265,8 @@ Principes non négociables :
 
 Toute nouvelle fonctionnalité (ressource, action, réglage versionné, statut, provider
 DNS, protocole de stockage/messagerie, credentials courts, identité, PKI, backup,
-observabilité, services partagés MiniCloud Chat et MiniCloud Drive, comptes automatiques et
-réconciliation) doit être administrable de façon cohérente :
+observabilité, services partagés MiniCloud Chat, MiniCloud Meet et MiniCloud Drive,
+comptes automatiques, réunions et réconciliation) doit être administrable de façon cohérente :
 
 1. **API** : endpoint REST `/api/v1` (ou surface Azure-compatible additive) avec schéma
    OpenAPI, validation, RBAC, audit, ETag/LRO/erreurs standard, et opérations de
@@ -283,7 +297,7 @@ l'API existants plutôt que de dupliquer la logique métier.
   ClusterIP, ConfigMaps/Secrets, PVC, NetworkPolicy, hostPath limité aux certificats)
   présentent les mêmes contrats ; aucun port de sidecar n'est publié.
 - Sauvegardes/restauration testées pour les services à état (SQL, object storage,
-  Drive, Git, vault, MiniCloud Chat et comptes/espaces partagés) ; santé, métriques, audit et
+  Drive, Git, vault, MiniCloud Chat, MiniCloud Meet et comptes/espaces partagés) ; santé, métriques, audit et
   notifications accessibles dans les quatre surfaces ; RPO/RTO et limites documentés.
 - Runtime mono-nœud, k3s mono-nœud/Deployment : pas de promesse HA multi-nœuds.
 
@@ -315,7 +329,12 @@ l'API existants plutôt que de dupliquer la logique métier.
    (Sync-in), avec SSO ou accès sûr sans secret exposé ; les modifications et
    désactivations/suppressions utilisateur sont propagées dans un délai borné, et
    l'activation d'un service partagé fait un backfill des utilisateurs existants.
-10. Les services partagés MiniCloud Chat et MiniCloud Drive sont administrables dans API, CLI,
-    portail et Terraform/OpenTofu (configuration, statut des comptes, réconciliation),
+10. Les services partagés MiniCloud Chat, MiniCloud Meet et MiniCloud Drive sont administrables dans API, CLI,
+    portail et Terraform/OpenTofu (configuration, statut des comptes/réunions, réconciliation),
     isolés par tenant, sauvegardés/restaurés, et n'introduisent aucun second moteur
-    XMPP ou Drive.
+    XMPP, visio ou Drive.
+11. MiniCloud Meet permet à chaque utilisateur actif de créer une réunion et de partager
+    un lien invité ; seule la création est réservée aux utilisateurs authentifiés, les
+    invités pouvant rejoindre selon la politique de la salle ; un utilisateur désactivé
+    ne peut plus créer de réunion. Les limites homelab (une instance JVB, quotas,
+    bande passante/UDP/TURN, pas de HA ni d'enregistrement par défaut) sont documentées.
