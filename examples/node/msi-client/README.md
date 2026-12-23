@@ -2,7 +2,8 @@
 
 Client minimal utilisant l'endpoint local du sidecar MSI
 (`IDENTITY_ENDPOINT`/`MSI_ENDPOINT`) avec `api-version`, `scope` et
-`client_id` optionnel. Aucun secret n'est stocké dans l'application.
+`client_id` optionnel (`MINICLOUD_CLIENT_ID`). Aucun secret n'est stocké dans
+l'application et aucune variable `AZURE_*` n'est requise.
 
 ```bash
 node client.mjs

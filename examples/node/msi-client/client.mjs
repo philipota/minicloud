@@ -4,7 +4,7 @@
 const endpoint = process.env.IDENTITY_ENDPOINT || process.env.MSI_ENDPOINT || "http://127.0.0.1:42690/msi/token";
 const headerName = process.env.IDENTITY_HEADER ? "X-IDENTITY-HEADER" : "Metadata";
 const headerValue = process.env.IDENTITY_HEADER || process.env.MSI_SECRET || "true";
-const clientId = process.env.AZURE_CLIENT_ID || "";
+const clientId = process.env.MINICLOUD_CLIENT_ID || "";
 const resource = process.env.MINICLOUD_RESOURCE || "api://minicloud/.default";
 
 const url = new URL(endpoint);

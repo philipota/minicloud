@@ -1,7 +1,7 @@
 # Graph Report - arp-homelab  (2026-12-23)
 
 ## Corpus Check
-- 844 files · ~1,165,024 words
+- 844 files · ~1,165,351 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 8 file(s) not represented in the graph (top: (none) 4, .example 3, .toml 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `faa06d5f`
+- Built from commit: `0b341e73`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -570,19 +570,19 @@
 7. `Client` - 174 edges
 8. `VaultSetVersion` - 173 edges
 9. `AuditEvent` - 172 edges
-10. `writeJSON()` - 170 edges
+10. `Resource` - 170 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `TestOpenTofuProviderAcceptance()` --calls--> `NewServicePrincipalSecret()`  [EXTRACTED]
-  provider-opentofu/acceptance_test.go → internal/auth/tokens.go
-- `TestOpenTofuProviderAcceptance()` --calls--> `Open()`  [EXTRACTED]
-  provider-opentofu/acceptance_test.go → internal/store/store.go
 - `hostSetupReadInstall()` --references--> `InstallConfig`  [EXTRACTED]
   provider-opentofu/resource_host_setup.go → internal/lifecycle/types.go
 - `applyHostStatus()` --references--> `Status`  [EXTRACTED]
   provider-opentofu/resource_host_installation.go → internal/lifecycle/types.go
 - `parseHostStatus()` --references--> `Status`  [EXTRACTED]
   provider-opentofu/resource_host_installation.go → internal/lifecycle/types.go
+- `hostStageArchive()` --references--> `FetchedArchive`  [EXTRACTED]
+  provider-opentofu/resource_host_installation.go → internal/lifecycle/source.go
+- `buildDNSProviders()` --references--> `DNS01Router`  [EXTRACTED]
+  cmd/cloudd/main.go → internal/ingress/dns01_ovh.go
 
 ## Import Cycles
 - None detected.
@@ -1962,16 +1962,16 @@ Nodes (4): NewDNSProvidersProbe(), TestDNSProvidersProbe(), DNSProvidersFunc, DN
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `config` connect `config` to `ControlKeyQuery`, `OperationIdempotencyMutation`, `ResourceUpdate`, `WebSessionMutation`, `AuditEventQuery`, `ResourceBackupCreate`, `ResourceBackupMutation`, `logical_backup.go`, `DirectoryBlockQuery`, `OAuthAppRoleMappingQuery`, `ResourceBackupQuery`, `OAuthClientQuery`, `IsNotFound`, `ProjectQuery`, `WebSessionUpdate`, `ResourceBackupClient`, `TransitKeyQuery`, `TenantMutation`, `scanWithInterceptors`, `CredentialLeaseClient`, `DirectoryBlockMutation`, `RoleAssignmentQuery`, `OAuthRefreshTokenQuery`, `RateLimitBucketMutation`, `OAuthAppRoleMappingMutation`, `AuditEventUpdate`, `ProjectUpdate`, `AuditEventMutation`, `RoleDefinitionQuery`, `OAuthRefreshTokenCreate`, `OAuthClientUpdate`, `SubscriptionClient`, `WebSessionQuery`, `OAuthAppRoleMappingCreate`, `TransitKeyVersionQuery`, `ResourceLockUpdate`, `SharedServiceAccountUpdate`, `PrincipalUpdateOne`, `SharedServiceAccountMutation`, `OAuthConsentMutation`, `ResourceCreate`, `ResourceMutation`, `AggregateFunc`, `RateLimitBucketQuery`, `OperationCreate`, `OAuthAppRoleQuery`, `TokenClient`, `CredentialLeaseUpdate`, `OAuthClientCreate`, `ResourceUpdateOne`, `OperationMutation`, `AggregateFunc`, `OAuthClientClient`, `AuditEventUpdate`, `ResourceLockMutation`, `RoleAssignmentMutation`, `mutation.go`, `SharedMeetingUpdateOne`, `PrincipalMutation`, `OAuthRefreshTokenUpdateOne`, `VaultSetCreate`, `PrincipalUpdateOne`, `SecretMutation`, `VaultSetMutation`, `CredentialLeaseQuery`, `TokenQuery`, `TransitKeyMutation`, `PrincipalMFAQuery`, `OperationUpdate`, `SubscriptionUpdateOne`, `OAuthAppRoleMutation`, `OAuthClientMutation`, `VaultSetVersionMutation`, `GroupMemberQuery`, `selector`, `scanWithInterceptors`, `OAuthConsentQuery`, `OperationQuery`, `OperationUpdateOne`, `PrincipalQuery`, `ResourceQuery`, `entgo.io/ent/dialect/sql.Selector`, `SharedServiceAccountCreate`, `OAuthClientUpdateOne`, `TokenMutation`, `SubscriptionQuery`, `OAuthConsentUpdate`, `SharedServiceAccountQuery`, `SharedMeetingQuery`, `VaultSetQuery`, `VaultSetVersionQuery`, `entgo.io/ent/dialect/sql.Selector`, `ProjectMutation`, `OAuthRefreshTokenUpdate`, `AuditEventClient`, `TransitKeyUpdateOne`, `PrincipalMFAMutation`, `SharedMeetingMutation`, `TransitKeyCreate`, `SubscriptionMutation`, `Tx`, `SharedServiceAccountClient`, `WebSessionClient`, `VaultSetVersionClient`, `PrincipalMFACreate`, `ResourceGroupMutation`, `ResourceBackupUpdate`, `OperationClient`, `OAuthRefreshTokenMutation`, `.Mutate`, `SecretCreate`, `GroupMemberMutation`, `ResourceIdentityAssignmentQuery`, `Op`, `SecretClient`, `PrincipalCreate`, `LeaderLeaseClient`, `TransitKeyClient`, `ProjectCreate`, `TransitKeyUpdate`, `DirectoryBlockClient`, `DirectoryBlockCreate`, `AuditEventUpdateOne`, `SetupTokenUpdate`, `VaultSetVersionUpdate`, `Hook`, `SharedServiceAccountUpdateOne`, `DirectoryBlockUpdate`, `LeaderLeaseUpdate`, `ResourceBackupUpdateOne`, `PrincipalMFAClient`, `ProjectUpdateOne`, `SettingCreate`, `OAuthAppRoleMappingDelete`, `OAuthAppRoleMappingUpdateOne`, `entgo.io/ent.Value`, `TransitKeyVersionClient`, `PrincipalMFAUpdateOne`, `OAuthConsentClient`, `WebSessionUpdateOne`, `ProjectClient`, `WebSessionCreate`, `RoleDefinitionMutation`, `SetupTokenCreate`, `PrincipalMFAUpdate`, `ControlKeyUpdate`, `SecretQuery`, `OAuthConsentUpdateOne`, `OAuthRefreshTokenClient`, `SharedMeetingClient`, `TokenCreate`, `TransitKeyVersionMutation`, `ControlKeyClient`, `AuthFlowMutation`, `SettingUpdate`, `ControlKeyMutation`, `TenantClient`, `ResourceLockCreate`, `VaultSetUpdate`, `LeaderLeaseMutation`, `ManagedIdentityMutation`, `SetupTokenMutation`, `SettingQuery`, `SubscriptionCreate`, `SubscriptionDelete`, `ResourceLockUpdateOne`, `FederatedIdentityCredentialMutation`, `AuthFlowUpdate`, `SetupTokenClient`, `ResourceGroupClient`, `FederatedIdentityCredentialClient`, `CredentialLeaseMutation`, `SecretUpdate`, `SharedMeetingUpdate`, `ResourceGroupUpdate`, `ResourceGroupQuery`, `VaultSetUpdateOne`, `SettingMutation`, `LeaderLeaseUpdateOne`, `OAuthConsentCreate`, `CredentialLeaseUpdateOne`, `.mutate`, `.Save`, `DirectoryBlockUpdateOne`, `PrincipalUpdate`, `SetupTokenUpdateOne`, `ResourceGroupCreate`, `SettingClient`, `TenantCreate`, `TransitKeyVersionUpdate`, `ManagedIdentityClient`, `SharedMeetingCreate`, `PrincipalMFADelete`, `TenantUpdate`, `SecretUpdateOne`, `ResourceGroupUpdateOne`, `.mutate`, `ControlKeyCreate`, `VaultSetVersionCreate`, `LeaderLeaseCreate`, `FederatedIdentityCredentialUpdate`, `TransitKeyVersionUpdate`, `OAuthRefreshTokenDelete`, `TokenUpdateOne`, `SecretDelete`, `SubscriptionUpdate`, `LeaderLeaseDelete`, `FederatedIdentityCredentialUpdateOne`, `AuthFlowCreate`, `ClockTickQuery`, `ResourceGroupDelete`, `TokenUpdate`, `OAuthConsentDelete`, `SettingDelete`, `TransitKeyVersionUpdateOne`, `TokenDelete`, `ControlKeyUpdateOne`, `CredentialLeaseCreate`, `AuthFlowUpdateOne`, `AuthFlowDelete`, `ProjectDelete`, `SettingUpdateOne`, `TransitKeyVersionDelete`, `TenantUpdateOne`, `.mutate`, `FederatedIdentityCredentialCreate`, `DirectoryBlockDelete`, `FederatedIdentityCredentialDelete`, `ResourceLockDelete`, `SetupTokenDelete`, `TokenCreateBulk`, `SharedMeetingDelete`, `SetupTokenCreateBulk`?**
-  _High betweenness centrality (0.088) - this node is a cross-community bridge._
+  _High betweenness centrality (0.097) - this node is a cross-community bridge._
 - **What connects `github.com/philipota/minicloud`, `github.com/philipota/minicloud/provider-opentofu`, `$app/tsconfig` to the rest of the system?**
   _3 weakly-connected nodes found - possible missing edges._
 - **Should `.routes` be split into smaller, more focused modules?**
   _Cohesion score 0.08338509316770186 - nodes in this community are weakly interconnected._
-- **Why does `ResourceMutation` connect `ResourceMutation` to `resource/where.go`, `config`, `ResourceUpdate`, `logical_backup.go`, `context.Context`, `Resource`, `time.Time`, `ResourceCreate`, `ResourceUpdateOne`, `mutation.go`, `.sqlSave`, `Tx`, `Op`, `encoding/json/jsontext.Value`, `.ClearField`, `.Where`, `.AddGeneration`?**
-  _High betweenness centrality (0.028) - this node is a cross-community bridge._
+- **Why does `OperationMutation` connect `OperationMutation` to `operation/where.go`, `config`, `logical_backup.go`, `context.Context`, `time.Time`, `OperationCreate`, `OperationUpdate`, `OperationUpdateOne`, `Tx`, `OperationClient`, `Op`, `.sqlSave`, `.ClearField`, `.AddField`?**
+  _High betweenness centrality (0.021) - this node is a cross-community bridge._
 - **Should `project/where.go` be split into smaller, more focused modules?**
   _Cohesion score 0.04059278350515464 - nodes in this community are weakly interconnected._
-- **Why does `Server` connect `Server` to `.routes`, `testing.T`, `VPNOwner`, `time.Time`, `net/http.Request`, `Tenant`, `.handleSharedServicesConfigPutAll`, `Manager`, `sync.Mutex`, `Manager`, `sharedservices/vpn.go`, `.handleSharedMeetCreate`, `.handleIdentityToken`, `go_pkg_context`, `newTestBroker`, `ObjectBackend`, `pki.go`, `metrics.go`, `Principal`, `SharedServiceAccount`, `azure_sdk_hosts.go`, `SessionStore`, `.vaultRequest`, `Operation`, `ServiceBusArtemisBackend`?**
-  _High betweenness centrality (0.024) - this node is a cross-community bridge._
+- **Why does `OperationIdempotencyMutation` connect `OperationIdempotencyMutation` to `config`, `logical_backup.go`, `context.Context`, `time.Time`, `operationidempotency/where.go`, `Tx`, `Op`?**
+  _High betweenness centrality (0.019) - this node is a cross-community bridge._
 - **Should `websession/where.go` be split into smaller, more focused modules?**
   _Cohesion score 0.039764359351988215 - nodes in this community are weakly interconnected._

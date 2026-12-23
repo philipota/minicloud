@@ -18,7 +18,7 @@ from azure.identity import ManagedIdentityCredential
 
 
 def main() -> None:
-    client_id = os.environ.get("AZURE_CLIENT_ID") or None
+    client_id = os.environ.get("MINICLOUD_CLIENT_ID") or None
     credential = ManagedIdentityCredential(client_id=client_id)
     access = credential.get_token("api://minicloud/.default")
 

@@ -109,10 +109,13 @@ Documentation complète : [docs/](README.md)
   par assertion ES256, et expose l'API IMDS compatible sur
   `127.0.0.1:42690` dans le pod. Les identités **user-assigned** et les
   **credentials fédérés** OIDC sont supportés (bundle multi-identités,
-  sélection `client_id`, échange de jeton externe). Le conteneur applicatif n'a que des variables
-  standard (`IDENTITY_ENDPOINT`, `MSI_ENDPOINT`,
-  `AZURE_POD_IDENTITY_AUTHORITY_HOST`) ; l'identité est assignable aux rôles
-  RBAC et supprimée avec la ressource (jetons refusés immédiatement).
+  sélection `client_id`, échange de jeton externe). Le conteneur applicatif
+  dispose des variables du sidecar (`IDENTITY_ENDPOINT`, `IDENTITY_HEADER`,
+  `MSI_ENDPOINT`, `MSI_SECRET`) et de l'alias standard
+  `AZURE_POD_IDENTITY_AUTHORITY_HOST` pour les SDK qui l'exigent ; les exemples
+  et la configuration MSAL utilisent des variables neutres
+  (`MINICLOUD_CLIENT_ID`, etc.) ; l'identité est assignable aux rôles RBAC et
+  supprimée avec la ressource (jetons refusés immédiatement).
 - **PKI interne, TLS et ACME** : CA racine et intermédiaire ECDSA P-384
   (SHA-384, 5 ans/1 an) et feuilles ECDSA P-256 (SHA-256, 90 jours) stockées
   sous `<state-dir>/pki` (`0600` pour les clés), rotation automatique avec

@@ -19,6 +19,50 @@
 | MSAL Python pour MSI | — | — | Non supporté | MSAL Python ne gère pas les managed identities ; utiliser `azure-identity`. |
 | MSAL avec autorité Azure publique | — | — | Hors périmètre | Les autorités MiniCloud `/v1` et `/v2.0` sont les autorités à configurer. |
 
+## Variables d'environnement sans préfixe `AZURE_`
+
+MSAL ne lit pas lui-même de variables d'environnement : c'est l'application qui
+lit ses propres variables et construit la configuration. Des noms neutres sont
+donc possibles, par exemple `MINICLOUD_URL`,
+`MINICLOUD_TENANT`, `MINICLOUD_CLIENT_ID`, `MINICLOUD_CLIENT_SECRET` (ou un
+chemin de certificat `MINICLOUD_CLIENT_CERTIFICATE_PATH`) et
+`MINICLOUD_SCOPE`. Pour une application confidentielle MSAL Python (≥ 1.28), on
+utilise `oidc_authority` afin que MSAL lise la découverte
+`.well-known/openid-configuration` de MiniCloud :
+
+```python
+import os
+import msal
+
+base = os.environ["MINICLOUD_URL"].rstrip("/")
+authority = f"{base}/identity/{os.environ['MINICLOUD_TENANT']}/v2.0"
+app = msal.ConfidentialClientApplication(
+    os.environ["MINICLOUD_CLIENT_ID"],
+    oidc_authority=authority,
+    client_credential=os.environ["MINICLOUD_CLIENT_SECRET"],
+)
+result = app.acquire_token_for_client(
+    scopes=[os.environ.get("MINICLOUD_SCOPE", "api://minicloud/.default")]
+)
+```
+
+Les clients MSAL Node/Go/Java/C# se configurent de la même façon avec
+`authority`/`knownAuthorities` ou `authorityMetadata` alimentés par les
+variables neutres de l'application. Côté `azure-identity`, seuls
+`EnvironmentCredential` et la configuration par environnement de
+`DefaultAzureCredential` imposent les noms `AZURE_TENANT_ID`,
+`AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` et `AZURE_AUTHORITY_HOST` ; pour les
+éviter, instancier explicitement `ClientSecretCredential` /
+`ClientCertificateCredential` avec les valeurs lues depuis les variables
+`MINICLOUD_*`.
+
+Pour MSI, `ManagedIdentityCredential(client_id=os.environ.get("MINICLOUD_CLIENT_ID"))`
+s'appuie sur `IDENTITY_ENDPOINT`/`IDENTITY_HEADER` (ou
+`MSI_ENDPOINT`/`MSI_SECRET`), qui ne contiennent pas `AZURE`. Le runtime
+MiniCloud continue d'injecter `AZURE_POD_IDENTITY_AUTHORITY_HOST` comme alias
+standard pour les SDK qui l'exigent, mais les exemples livrés n'en dépendent
+pas.
+
 ## Formes de jetons MSI
 
 Le sidecar accepte GET/POST, `Metadata: true` ou `X-IDENTITY-HEADER`,

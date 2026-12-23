@@ -9,9 +9,15 @@ voit jamais de clé privée ni de secret longue durée.
 
 - `IDENTITY_ENDPOINT` / `MSI_ENDPOINT` — endpoint local du sidecar ;
 - `IDENTITY_HEADER` / `MSI_SECRET` — en-tête d'authentification du sidecar ;
-- `AZURE_POD_IDENTITY_AUTHORITY_HOST` — autorité locale ;
-- `REQUESTS_CA_BUNDLE` — bundle de confiance de la PKI interne ;
-- optionnel : `AZURE_CLIENT_ID` pour sélectionner une identité user-assigned.
+- `REQUESTS_CA_BUNDLE` (et `SSL_CERT_FILE`) — bundle de confiance de la PKI interne ;
+- optionnel : `MINICLOUD_CLIENT_ID` pour sélectionner une identité user-assigned.
+
+Aucune variable d'environnement `AZURE_*` n'est requise par cet exemple : le
+client `ManagedIdentityCredential` reçoit `client_id` explicitement et le
+sidecar est découvert via `IDENTITY_ENDPOINT`/`IDENTITY_HEADER` (ou
+`MSI_ENDPOINT`/`MSI_SECRET`). L'alias standard `AZURE_POD_IDENTITY_AUTHORITY_HOST`
+reste injecté par le runtime pour les SDK qui l'exigent, mais l'exemple ne
+l'utilise pas.
 
 ## Exécution
 
