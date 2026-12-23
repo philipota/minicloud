@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/philipota/minicloud/internal/credentials"
 	"github.com/philipota/minicloud/internal/domain"
@@ -202,5 +203,125 @@ func TestDatabaseCredentialIssueFailureRollsBackWithoutLeakingPassword(t *testin
 	_, audit, _ := e.do("GET", "/api/v1/tenants/acme/projects/prod/audit", e.ownerToken, nil, nil)
 	if strings.Contains(mustJSON(audit), attemptedPassword) {
 		t.Fatalf("audit leaked password: %v", audit)
+	}
+}
+
+func TestDatabaseCredentialGetRotateAndManualCleanup(t *testing.T) {
+	e := newEnv(t)
+	admin := &credentialTestAdmin{}
+	resPath := setupCredentialTestResource(t, e, &credentialTestProvider{sec: e.sec, admin: admin})
+	issuePath := resPath + "/credentials:issue"
+	st, issued, _ := e.do("POST", issuePath, e.ownerToken, map[string]any{"user": "app", "ttlSeconds": 600}, nil)
+	if st != 201 {
+		t.Fatalf("issue=%d %v", st, issued)
+	}
+	oldPassword := issued["password"].(string)
+	oldLease := issued["lease"].(map[string]any)
+	oldLeaseUID := oldLease["uid"].(string)
+
+	// GET by UID returns metadata without the plaintext password.
+	st, got, _ := e.do("GET", resPath+"/credentials/"+oldLeaseUID, e.ownerToken, nil, nil)
+	if st != 200 || got["uid"] != oldLeaseUID || got["username"] != "app" || strings.Contains(mustJSON(got), oldPassword) {
+		t.Fatalf("get lease=%d %v", st, got)
+	}
+	if st, _, _ := e.do("GET", resPath+"/credentials/"+oldLeaseUID, e.readerToken, nil, nil); st != 200 {
+		t.Fatalf("reader get lease=%d", st)
+	}
+	if st, _, _ := e.do("GET", resPath+"/credentials/missing-lease", e.ownerToken, nil, nil); st != 404 {
+		t.Fatalf("missing lease get=%d", st)
+	}
+
+	if st, _, _ := e.do("POST", resPath+"/credentials/"+oldLeaseUID+"/rotate", e.readerToken, map[string]any{"ttlSeconds": 600}, nil); st != 403 {
+		t.Fatalf("reader rotate=%d", st)
+	}
+	if st, _, _ := e.do("POST", resPath+"/credentials/missing-lease/rotate", e.ownerToken, map[string]any{"ttlSeconds": 600}, nil); st != 404 {
+		t.Fatalf("missing lease rotate=%d", st)
+	}
+	if st, _, _ := e.do("POST", resPath+"/credentials/"+oldLeaseUID+"/rotate", e.ownerToken, map[string]any{"ttlSeconds": 5}, nil); st != 422 {
+		t.Fatalf("short ttl rotate=%d", st)
+	}
+
+	st, rotated, _ := e.do("POST", resPath+"/credentials/"+oldLeaseUID+"/rotate", e.ownerToken, map[string]any{"ttlSeconds": 900}, nil)
+	if st != 201 || rotated["password"] == nil || rotated["lease"] == nil {
+		t.Fatalf("rotate=%d %v", st, rotated)
+	}
+	newPassword := rotated["password"].(string)
+	newLease := rotated["lease"].(map[string]any)
+	newLeaseUID := newLease["uid"].(string)
+	if newPassword == oldPassword || newLeaseUID == oldLeaseUID || newLease["status"] != "active" || newLease["username"] != "app" {
+		t.Fatalf("rotated lease=%v oldUID=%s", rotated, oldLeaseUID)
+	}
+	if applied, ok := admin.password("app"); !ok || applied != newPassword {
+		t.Fatalf("rotated password not applied: ok=%v appliedMatch=%v", ok, applied == newPassword)
+	}
+	if applyCalls, revokeCalls, _ := admin.snapshot(); applyCalls != 2 || revokeCalls != 1 {
+		t.Fatalf("engine calls after rotate apply=%d revoke=%d", applyCalls, revokeCalls)
+	}
+	st, oldAfter, _ := e.do("GET", resPath+"/credentials/"+oldLeaseUID, e.ownerToken, nil, nil)
+	if st != 200 || oldAfter["status"] != "revoked" {
+		t.Fatalf("old lease after rotate=%d %v", st, oldAfter)
+	}
+	st, newAfter, _ := e.do("GET", resPath+"/credentials/"+newLeaseUID, e.ownerToken, nil, nil)
+	if st != 200 || newAfter["status"] != "active" || strings.Contains(mustJSON(newAfter), newPassword) {
+		t.Fatalf("new lease after rotate=%d %v", st, newAfter)
+	}
+	if st, _, _ := e.do("POST", resPath+"/credentials/"+oldLeaseUID+"/rotate", e.ownerToken, nil, nil); st != 409 {
+		t.Fatalf("rotate revoked lease=%d", st)
+	}
+
+	// Manual cleanup removes expired database users, leases and encrypted secrets.
+	st, resBody, _ := e.do("GET", resPath, e.ownerToken, nil, nil)
+	if st != 200 || resBody["uid"] == nil {
+		t.Fatalf("resource get=%d %v", st, resBody)
+	}
+	resourceUID := resBody["uid"].(string)
+	if err := admin.ApplyPassword(context.Background(), "expired", "expired-engine-password"); err != nil {
+		t.Fatal(err)
+	}
+	expiredUID := "expired-lease-uid"
+	expiredRef := "secret://credentials/" + expiredUID
+	if _, err := e.sec.Put(context.Background(), e.ten.UID, resourceUID, expiredRef, []byte("expired-secret-password")); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if err := e.st.CreateCredentialLease(context.Background(), domain.CredentialLease{
+		UID: expiredUID, TenantUID: e.ten.UID, ResourceUID: resourceUID, Username: "expired",
+		ExpiresAt: now.Add(-time.Minute), SecretRef: expiredRef, Status: domain.CredentialLeaseStatusActive,
+		CreatedAt: now.Add(-2 * time.Minute), UpdatedAt: now.Add(-2 * time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if st, _, _ := e.do("POST", "/api/v1/credentials/cleanup", e.readerToken, nil, nil); st != 403 {
+		t.Fatalf("reader cleanup=%d", st)
+	}
+	st, cleaned, _ := e.do("POST", "/api/v1/credentials/cleanup", e.ownerToken, nil, nil)
+	if st != 200 || cleaned["cleaned"].(float64) < 1 || cleaned["status"] != "Succeeded" {
+		t.Fatalf("manual cleanup=%d %v", st, cleaned)
+	}
+	if _, ok := admin.password("expired"); ok {
+		t.Fatal("expired database user still present after manual cleanup")
+	}
+	expiredLease, err := e.st.GetCredentialLease(context.Background(), expiredUID)
+	if err != nil || expiredLease.Status != domain.CredentialLeaseStatusRevoked {
+		t.Fatalf("expired lease after cleanup=%+v err=%v", expiredLease, err)
+	}
+	if _, err := e.st.GetSecretForTenant(context.Background(), e.ten.UID, expiredRef); err == nil {
+		t.Fatal("expired lease secret still present after cleanup")
+	}
+	// Admin and tenant-scoped aliases share the same handler.
+	for _, path := range []string{"/api/v1/admin/credentials/cleanup", "/api/v1/tenants/acme/credentials/cleanup"} {
+		if st, body, _ := e.do("POST", path, e.ownerToken, nil, nil); st != 200 || body["status"] != "Succeeded" {
+			t.Fatalf("cleanup alias %s=%d %v", path, st, body)
+		}
+	}
+
+	rawAudit := auditRaw(t, e)
+	for _, forbidden := range []string{oldPassword, newPassword, "expired-engine-password", "expired-secret-password"} {
+		if strings.Contains(rawAudit, forbidden) {
+			t.Fatalf("credential audit leaked secret %q: %s", forbidden, rawAudit)
+		}
+	}
+	if !strings.Contains(rawAudit, "credentials.rotate") || !strings.Contains(rawAudit, "credentials.cleanup") {
+		t.Fatalf("credential audit actions missing: %s", rawAudit)
 	}
 }

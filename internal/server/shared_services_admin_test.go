@@ -173,3 +173,85 @@ func TestSharedServicesAdminConfigPersistenceRBACAndResync(t *testing.T) {
 		t.Fatalf("audit leaked rejected secret: %s", rawAudit)
 	}
 }
+
+func TestSharedServicesConfigDeleteAndResyncAliases(t *testing.T) {
+	e := newEnv(t)
+	e.srv.RegisterSharedServicesAdminRoutes()
+	basePath := "/api/v1/tenants/acme/shared-services"
+
+	st, _, _ := e.do("PUT", basePath+"/meet/config", e.ownerToken, map[string]any{
+		"enabled": false, "autoProvision": false, "maxParticipants": 15,
+	}, nil)
+	if st != 200 {
+		t.Fatalf("meet config put=%d", st)
+	}
+	st, _, _ = e.do("PUT", basePath+"/chat/config", e.ownerToken, map[string]any{"defaultQuota": 1024}, nil)
+	if st != 200 {
+		t.Fatalf("chat config put=%d", st)
+	}
+
+	if st, _, _ := e.do("DELETE", basePath+"/meet/config", e.readerToken, nil, nil); st != 403 {
+		t.Fatalf("reader delete config=%d", st)
+	}
+	if st, _, _ := e.do("DELETE", basePath+"/config", e.readerToken, nil, nil); st != 403 {
+		t.Fatalf("reader delete all config=%d", st)
+	}
+	if st, _, _ := e.do("DELETE", basePath+"/unknown/config", e.ownerToken, nil, nil); st != 404 {
+		t.Fatalf("unknown delete config=%d", st)
+	}
+
+	st, reset, hdr := e.do("DELETE", basePath+"/meet/config", e.ownerToken, nil, nil)
+	if st != 200 || reset["enabled"] != true || reset["autoProvision"] != true || reset["service"] != "meet" {
+		t.Fatalf("delete meet config=%d %v", st, reset)
+	}
+	if ifMatch := hdr.Get("ETag"); ifMatch == "" {
+		t.Fatalf("delete meet config missing ETag: %v", hdr)
+	}
+	if _, present := reset["maxParticipants"]; present {
+		t.Fatalf("meet config was not reset to defaults: %v", reset)
+	}
+	st, chat, _ := e.do("GET", basePath+"/chat/config", e.ownerToken, nil, nil)
+	if st != 200 || chat["defaultQuota"].(float64) != 1024 {
+		t.Fatalf("delete meet config altered chat=%d %v", st, chat)
+	}
+
+	// Global DELETE resets every service while preserving ownership checks.
+	st, all, _ := e.do("DELETE", basePath+"/config", e.ownerToken, nil, nil)
+	if st != 200 || all["services"].(map[string]any)["meet"] == nil || all["services"].(map[string]any)["chat"] == nil {
+		t.Fatalf("delete all config=%d %v", st, all)
+	}
+	st, chat, _ = e.do("GET", basePath+"/chat/config", e.ownerToken, nil, nil)
+	if st != 200 || chat["enabled"] != true || chat["defaultQuota"] != nil {
+		t.Fatalf("global delete did not reset chat=%d %v", st, chat)
+	}
+
+	// All registered resync/reconcile aliases share the same admin contract.
+	adapter := &countingSharedAdapter{serviceID: sharedservices.ServiceChat}
+	rt, err := sharedservices.NewRuntime(sharedservices.RuntimeConfig{
+		Adapters: map[string]sharedservices.Adapter{sharedservices.ServiceChat: adapter},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.srv.AttachSharedServicesRuntime(rt)
+	for _, suffix := range []string{
+		"/chat/accounts/resync",
+		"/chat/accounts/reconcile",
+		"/chat/resync",
+		"/chat/reconcile",
+	} {
+		st, body, _ := e.do("POST", basePath+suffix, e.ownerToken, nil, nil)
+		if st != 200 || body["status"] != "Succeeded" || body["service"] != "chat" {
+			t.Fatalf("resync alias %s=%d %v", suffix, st, body)
+		}
+	}
+	st, globalResync, _ := e.do("POST", basePath+"/resync", e.ownerToken, nil, nil)
+	if st != 200 || globalResync["status"] != "Succeeded" {
+		t.Fatalf("global resync=%d %v", st, globalResync)
+	}
+
+	rawAudit := auditRaw(t, e)
+	if !strings.Contains(rawAudit, "shared.services.config.delete") || !strings.Contains(rawAudit, "shared.services.resync") {
+		t.Fatalf("shared config/delete audit events missing: %s", rawAudit)
+	}
+}

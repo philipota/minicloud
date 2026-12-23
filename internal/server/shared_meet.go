@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -39,12 +40,22 @@ type SharedMeetConfig struct {
 	JoinBaseURL string
 }
 
+type sharedMeetMetadata struct {
+	Title           string    `json:"title"`
+	Lobby           bool      `json:"lobby"`
+	ExpiresAt       time.Time `json:"expiresAt"`
+	HasPassword     bool      `json:"hasPassword"`
+	PasswordHash    string    `json:"passwordHash,omitempty"`
+	MaxParticipants int       `json:"maxParticipants,omitempty"`
+}
+
 type meetServerState struct {
 	mu               sync.Mutex
 	adapter          *sharedservices.MeetAdapter
 	joinBaseURL      string
 	cachedJoinBy     map[string]string
 	revokedBy        map[string]bool
+	overrides        map[string]sharedMeetMetadata
 	routesRegistered bool
 }
 
@@ -54,7 +65,7 @@ func (s *Server) sharedMeetState() *meetServerState {
 	if existing, ok := meetServerStates.Load(s); ok {
 		return existing.(*meetServerState)
 	}
-	state := &meetServerState{cachedJoinBy: map[string]string{}, revokedBy: map[string]bool{}}
+	state := &meetServerState{cachedJoinBy: map[string]string{}, revokedBy: map[string]bool{}, overrides: map[string]sharedMeetMetadata{}}
 	actual, _ := meetServerStates.LoadOrStore(s, state)
 	return actual.(*meetServerState)
 }
@@ -76,6 +87,7 @@ func (s *Server) registerSharedMeetRoutes() {
 		return
 	}
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}", s.auth(s.handleSharedMeetDetail))
+	s.mux.HandleFunc("PATCH /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}", s.auth(s.handleSharedMeetPatch))
 	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}", s.auth(s.handleSharedMeetRevoke))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}/revoke", s.auth(s.handleSharedMeetRevoke))
 	state.routesRegistered = true
@@ -203,6 +215,105 @@ type sharedMeetCreateResponse struct {
 	MaxParticipants int    `json:"maxParticipants,omitempty"`
 }
 
+func sharedMeetingMetadataRef(uid string) string {
+	return "secret://shared-services/meet/meetings/" + uid + "/metadata"
+}
+
+func sharedMeetingPasswordRef(uid string) string {
+	return "secret://shared-services/meet/meetings/" + uid + "/password"
+}
+
+func (s *Server) loadSharedMeetingMetadata(ctx context.Context, tenantUID, uid string) (sharedMeetMetadata, bool) {
+	key := sharedMeetingRevokedKey(tenantUID, uid)
+	state := s.sharedMeetState()
+	state.mu.Lock()
+	meta, ok := state.overrides[key]
+	state.mu.Unlock()
+	if ok {
+		return meta, true
+	}
+	if s.deps.Secrets == nil {
+		return sharedMeetMetadata{}, false
+	}
+	raw, err := s.deps.Secrets.Reveal(ctx, tenantUID, sharedMeetingMetadataRef(uid))
+	if err != nil {
+		return sharedMeetMetadata{}, false
+	}
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		return sharedMeetMetadata{}, false
+	}
+	state.mu.Lock()
+	if state.overrides == nil {
+		state.overrides = map[string]sharedMeetMetadata{}
+	}
+	state.overrides[key] = meta
+	state.mu.Unlock()
+	return meta, true
+}
+
+func (s *Server) applySharedMeetingMetadata(ctx context.Context, tenantUID string, meeting domain.SharedMeeting) domain.SharedMeeting {
+	meta, ok := s.loadSharedMeetingMetadata(ctx, tenantUID, meeting.UID)
+	if !ok {
+		return meeting
+	}
+	meeting.Title = meta.Title
+	meeting.Lobby = meta.Lobby
+	meeting.ExpiresAt = meta.ExpiresAt
+	meeting.HasPassword = meta.HasPassword
+	meeting.PasswordHash = meta.PasswordHash
+	return meeting
+}
+
+func (s *Server) saveSharedMeetingMetadata(ctx context.Context, tenantUID, uid string, meta sharedMeetMetadata) error {
+	key := sharedMeetingRevokedKey(tenantUID, uid)
+	state := s.sharedMeetState()
+	state.mu.Lock()
+	if state.overrides == nil {
+		state.overrides = map[string]sharedMeetMetadata{}
+	}
+	state.overrides[key] = meta
+	state.mu.Unlock()
+	if s.deps.Secrets == nil {
+		return nil
+	}
+	raw, err := json.Marshal(meta)
+	if err != nil {
+		return err
+	}
+	ref := sharedMeetingMetadataRef(uid)
+	if _, err := s.deps.Secrets.Put(ctx, tenantUID, uid, ref, raw); err != nil {
+		if _, rotateErr := s.deps.Secrets.Rotate(ctx, tenantUID, ref, raw); rotateErr != nil {
+			return rotateErr
+		}
+	}
+	return nil
+}
+
+func (s *Server) storeSharedMeetingPassword(ctx context.Context, tenantUID, uid, password string) {
+	if s.deps.Secrets == nil {
+		return
+	}
+	ref := sharedMeetingPasswordRef(uid)
+	if strings.TrimSpace(password) == "" {
+		_ = s.deps.Secrets.Delete(ctx, tenantUID, ref)
+		return
+	}
+	if _, err := s.deps.Secrets.Put(ctx, tenantUID, uid, ref, []byte(password)); err != nil {
+		_, _ = s.deps.Secrets.Rotate(ctx, tenantUID, ref, []byte(password))
+	}
+}
+
+func (s *Server) revealSharedMeetingPassword(ctx context.Context, tenantUID, uid string) (string, bool) {
+	if s.deps.Secrets == nil {
+		return "", false
+	}
+	raw, err := s.deps.Secrets.Reveal(ctx, tenantUID, sharedMeetingPasswordRef(uid))
+	if err != nil {
+		return "", false
+	}
+	return string(raw), true
+}
+
 func (s *Server) handleSharedMeetCreate(w http.ResponseWriter, r *http.Request) {
 	s.registerSharedMeetRoutes()
 	s.registerSharedVPNRoutes()
@@ -288,6 +399,11 @@ func (s *Server) handleSharedMeetCreate(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		saved.JoinURL = meetJoinURL(ten.Name, saved.Room)
+		s.storeSharedMeetingPassword(r.Context(), ten.UID, saved.UID, req.Password)
+		_ = s.saveSharedMeetingMetadata(r.Context(), ten.UID, saved.UID, sharedMeetMetadata{
+			Title: saved.Title, Lobby: saved.Lobby, ExpiresAt: saved.ExpiresAt,
+			HasPassword: saved.HasPassword, PasswordHash: saved.PasswordHash, MaxParticipants: req.MaxParticipants,
+		})
 		s.record(r, p, ten.UID, "", "shared.meet.meeting.create", saved.UID, "meeting", "Succeeded", map[string]any{
 			"room": saved.Room, "lobby": saved.Lobby, "hasPassword": saved.HasPassword,
 		})
@@ -340,6 +456,11 @@ func (s *Server) handleSharedMeetCreate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	saved.JoinURL = access.JoinURL
+	s.storeSharedMeetingPassword(r.Context(), ten.UID, saved.UID, req.Password)
+	_ = s.saveSharedMeetingMetadata(r.Context(), ten.UID, saved.UID, sharedMeetMetadata{
+		Title: saved.Title, Lobby: saved.Lobby, ExpiresAt: saved.ExpiresAt,
+		HasPassword: saved.HasPassword, PasswordHash: saved.PasswordHash, MaxParticipants: access.MaxParticipants,
+	})
 	state := s.sharedMeetState()
 	state.mu.Lock()
 	state.cachedJoinBy[saved.Room] = access.JoinURL
@@ -380,6 +501,7 @@ func (s *Server) handleSharedMeetList(w http.ResponseWriter, r *http.Request) {
 		if s.sharedMeetingRevoked(r.Context(), ten.UID, item.UID) {
 			continue
 		}
+		item = s.applySharedMeetingMetadata(r.Context(), ten.UID, item)
 		item.JoinURL = s.sharedMeetingJoinURL(ten.Name, item.Room, joinTemplate, configured)
 		out = append(out, item)
 	}
@@ -465,6 +587,7 @@ func (s *Server) findSharedMeeting(ctx context.Context, tenantUID, uid string) (
 		if s.sharedMeetingRevoked(ctx, tenantUID, item.UID) {
 			return domain.SharedMeeting{}, false, nil
 		}
+		item = s.applySharedMeetingMetadata(ctx, tenantUID, item)
 		return item, true, nil
 	}
 	return domain.SharedMeeting{}, false, nil
@@ -502,6 +625,199 @@ func (s *Server) handleSharedMeetDetail(w http.ResponseWriter, r *http.Request) 
 	}
 	_, joinTemplate, configured, _ := s.resolveMeetAdapter()
 	meeting.JoinURL = s.sharedMeetingJoinURL(ten.Name, meeting.Room, joinTemplate, configured)
+	writeJSON(w, 200, meeting)
+}
+
+func (s *Server) handleSharedMeetPatch(w http.ResponseWriter, r *http.Request) {
+	s.registerSharedMeetRoutes()
+	p, _ := s.principal(r)
+	if p.Kind != "user" {
+		writeErr(w, 403, "forbidden", "seuls les utilisateurs actifs peuvent modifier une réunion", nil)
+		return
+	}
+	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
+	if err != nil || ten.UID != p.TenantUID {
+		writeErr(w, 404, "not_found", "tenant introuvable", nil)
+		return
+	}
+	uid := strings.TrimSpace(r.PathValue("uid"))
+	if uid == "" {
+		writeErr(w, 404, "not_found", "réunion introuvable", nil)
+		return
+	}
+	meeting, found, err := s.findSharedMeeting(r.Context(), ten.UID, uid)
+	if err != nil {
+		writeErr(w, 500, "internal_error", "lecture de la réunion impossible", nil)
+		return
+	}
+	if !found {
+		writeErr(w, 404, "not_found", "réunion introuvable", nil)
+		return
+	}
+	scope := rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}
+	if p.UID != meeting.OwnerPrincipalUID && s.forbid(w, p, rbac.ActionSettingsManage, scope) {
+		return
+	}
+	var req struct {
+		Title            *string    `json:"title"`
+		Lobby            *bool      `json:"lobby"`
+		Password         *string    `json:"password"`
+		ExpiresInMinutes *int       `json:"expiresInMinutes"`
+		ExpiresAt        *time.Time `json:"expiresAt"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, 422, "validation_error", err.Error(), nil)
+		return
+	}
+	if req.Title == nil && req.Lobby == nil && req.Password == nil && req.ExpiresInMinutes == nil && req.ExpiresAt == nil {
+		writeErr(w, 422, "validation_error", "aucune modification demandée", nil)
+		return
+	}
+	fields := make([]string, 0, 4)
+	if req.Title != nil {
+		title := strings.TrimSpace(*req.Title)
+		if title == "" || len(title) > 255 {
+			writeErr(w, 422, "validation_error", "titre de réunion requis", nil)
+			return
+		}
+		meeting.Title = title
+		fields = append(fields, "title")
+	}
+	if req.Lobby != nil {
+		meeting.Lobby = *req.Lobby
+		fields = append(fields, "lobby")
+	}
+	if req.ExpiresInMinutes != nil && req.ExpiresAt != nil {
+		writeErr(w, 422, "validation_error", "durée de réunion ambiguë", nil)
+		return
+	}
+	now := time.Now().UTC()
+	if req.ExpiresInMinutes != nil {
+		minutes := *req.ExpiresInMinutes
+		if minutes < 5 || minutes > 480 {
+			writeErr(w, 422, "validation_error", "durée de réunion entre 5 et 480 minutes", nil)
+			return
+		}
+		meeting.ExpiresAt = now.Add(time.Duration(minutes) * time.Minute)
+		fields = append(fields, "expiration")
+	}
+	if req.ExpiresAt != nil {
+		expires := req.ExpiresAt.UTC()
+		delta := expires.Sub(now)
+		if delta < 5*time.Minute || delta > 480*time.Minute {
+			writeErr(w, 422, "validation_error", "durée de réunion entre 5 et 480 minutes", nil)
+			return
+		}
+		meeting.ExpiresAt = expires
+		fields = append(fields, "expiration")
+	}
+	passwordChanged := false
+	newPassword := ""
+	if req.Password != nil {
+		passwordChanged = true
+		newPassword = *req.Password
+		if len(newPassword) > 256 {
+			writeErr(w, 422, "validation_error", "mot de passe de réunion invalide", nil)
+			return
+		}
+		if strings.TrimSpace(newPassword) == "" {
+			newPassword = ""
+			meeting.PasswordHash = ""
+			meeting.HasPassword = false
+		} else {
+			hash, err := auth.HashSecret(newPassword)
+			if err != nil {
+				writeErr(w, 500, "internal_error", err.Error(), nil)
+				return
+			}
+			meeting.PasswordHash = hash
+			meeting.HasPassword = true
+		}
+		fields = append(fields, "password")
+	}
+	currentMeta, _ := s.loadSharedMeetingMetadata(r.Context(), ten.UID, meeting.UID)
+	adapter, joinTemplate, configured, cfgErr := s.resolveMeetAdapter()
+	if cfgErr != nil {
+		writeErr(w, 503, "shared_service_unavailable", cfgErr.Error(), nil)
+		return
+	}
+	if configured && adapter != nil {
+		passwordForBackend := newPassword
+		if !passwordChanged && meeting.HasPassword {
+			revealed, ok := s.revealSharedMeetingPassword(r.Context(), ten.UID, meeting.UID)
+			if !ok {
+				writeErr(w, 409, "conflict", "mot de passe de réunion indisponible pour la mise à jour", nil)
+				return
+			}
+			passwordForBackend = revealed
+		}
+		ownerDisabled := false
+		ownerName, ownerEmail := "", ""
+		if stored, err := s.deps.Store.GetPrincipal(r.Context(), meeting.OwnerPrincipalUID); err == nil {
+			ownerDisabled = stored.Disabled
+			ownerName = stored.Name
+			ownerEmail = stored.Email
+		}
+		lobby := meeting.Lobby
+		access, err := adapter.CreateMeeting(r.Context(), sharedservices.MeetingRequest{
+			UID:               meeting.UID,
+			TenantUID:         meeting.TenantUID,
+			OwnerPrincipalUID: meeting.OwnerPrincipalUID,
+			OwnerName:         ownerName,
+			OwnerEmail:        ownerEmail,
+			OwnerDisabled:     ownerDisabled,
+			Title:             meeting.Title,
+			Room:              meeting.Room,
+			Lobby:             &lobby,
+			Password:          passwordForBackend,
+			ExpiresAt:         meeting.ExpiresAt,
+			MaxParticipants:   currentMeta.MaxParticipants,
+			JoinBaseURL:       expandMeetBaseURL(joinTemplate, ten.Name),
+		})
+		if err != nil {
+			status, code, msg := meetAccessErrorStatus(err)
+			s.record(r, p, ten.UID, "", "shared.meet.meeting.update", meeting.UID, "meeting", "Failed", map[string]any{
+				"room": meeting.Room, "fields": fields,
+			})
+			writeErr(w, status, code, msg, nil)
+			return
+		}
+		meeting.Room = access.Room
+		meeting.Lobby = access.Lobby
+		meeting.ExpiresAt = access.ExpiresAt
+		meeting.HasPassword = access.HasPassword
+		meeting.JoinURL = access.JoinURL
+		if passwordChanged {
+			s.storeSharedMeetingPassword(r.Context(), ten.UID, meeting.UID, newPassword)
+		}
+		state := s.sharedMeetState()
+		state.mu.Lock()
+		state.cachedJoinBy[meeting.Room] = access.JoinURL
+		state.mu.Unlock()
+	} else if passwordChanged {
+		s.storeSharedMeetingPassword(r.Context(), ten.UID, meeting.UID, newPassword)
+	}
+	meta := sharedMeetMetadata{
+		Title:           meeting.Title,
+		Lobby:           meeting.Lobby,
+		ExpiresAt:       meeting.ExpiresAt,
+		HasPassword:     meeting.HasPassword,
+		PasswordHash:    meeting.PasswordHash,
+		MaxParticipants: currentMeta.MaxParticipants,
+	}
+	if err := s.saveSharedMeetingMetadata(r.Context(), ten.UID, meeting.UID, meta); err != nil {
+		s.record(r, p, ten.UID, "", "shared.meet.meeting.update", meeting.UID, "meeting", "Failed", map[string]any{
+			"room": meeting.Room, "fields": fields,
+		})
+		writeErr(w, 500, "internal_error", "enregistrement de la réunion impossible", nil)
+		return
+	}
+	if meeting.JoinURL == "" {
+		meeting.JoinURL = s.sharedMeetingJoinURL(ten.Name, meeting.Room, joinTemplate, configured)
+	}
+	s.record(r, p, ten.UID, "", "shared.meet.meeting.update", meeting.UID, "meeting", "Succeeded", map[string]any{
+		"room": meeting.Room, "fields": fields, "lobby": meeting.Lobby, "hasPassword": meeting.HasPassword,
+	})
 	writeJSON(w, 200, meeting)
 }
 

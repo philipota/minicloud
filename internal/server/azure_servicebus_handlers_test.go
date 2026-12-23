@@ -744,3 +744,50 @@ func TestServiceBusTokenHandlerCBSJWTAndRefusals(t *testing.T) {
 		t.Fatal("missing azure.servicebus.token.authenticate audit event")
 	}
 }
+
+func TestEventHubsAliasRoutesMirrorServiceBus(t *testing.T) {
+	e := newEnv(t)
+	broker := &serverFakeSBBroker{queue: &serverFakeSBQueue{}, topic: &serverFakeSBTopic{}}
+	admin := newServerFakeSBAdmin()
+	e.srv.SetAzureServiceBusBackend(broker, admin)
+
+	// The alias is mounted with authentication and the same path adapter.
+	st, raw, _ := serverAzureSBRequest(t, http.MethodPost,
+		e.ts.URL+"/api/v1/azure/eventhubs/demo/eventhubs/events/messages",
+		"", map[string]any{"body": "unauthenticated"}, nil)
+	if st != http.StatusUnauthorized {
+		t.Fatalf("eventhubs unauth publish=%d body=%s", st, raw)
+	}
+	st, raw, _ = serverAzureSBRequest(t, http.MethodPost,
+		e.ts.URL+"/api/v1/azure/eventhubs/demo/eventhubs/events/messages",
+		e.ownerToken, map[string]any{"body": "eventhubs-alias-message"}, nil)
+	if st != http.StatusCreated || !strings.Contains(string(raw), "eventhubs-alias-message") {
+		t.Fatalf("eventhubs publish=%d body=%s", st, raw)
+	}
+	st, raw, _ = serverAzureSBRequest(t, http.MethodGet,
+		e.ts.URL+"/api/v1/azure/eventhubs/demo/eventhubs/events/consumergroups/workers/messages",
+		e.readerToken, nil, nil)
+	if st != http.StatusOK || !strings.Contains(string(raw), "eventhubs-alias-message") {
+		t.Fatalf("eventhubs receive=%d body=%s", st, raw)
+	}
+
+	const ehToken = "eventhubs-alias-msi-token-sensitive"
+	verifier := azurecompat.TokenVerifierFunc(func(_ context.Context, raw string) (azurecompat.TokenClaims, error) {
+		if raw != ehToken {
+			return azurecompat.TokenClaims{}, errors.New("unknown token")
+		}
+		now := time.Now().UTC()
+		return azurecompat.TokenClaims{
+			Subject: "eh-sub", ObjectID: "eh-object", TenantID: e.ten.UID,
+			Kind: azurecompat.TokenKindMSI, Audience: []string{azurecompat.AudienceEventHubs + "/.default"},
+			ExpiresAt: now.Add(time.Hour), NotBefore: now.Add(-time.Minute),
+		}, nil
+	})
+	e.srv.SetAzureTokenVerifier(verifier)
+	st, raw, _ = serverAzureSBRequest(t, http.MethodPost, e.ts.URL+"/api/v1/azure/eventhubs/token", "", map[string]any{
+		"token": ehToken, "operation": "send",
+	}, nil)
+	if st != http.StatusOK || strings.Contains(string(raw), ehToken) {
+		t.Fatalf("eventhubs token=%d body=%s", st, raw)
+	}
+}

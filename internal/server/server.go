@@ -56,10 +56,75 @@ type Deps struct {
 	SigningKey *rsa.PrivateKey
 	PKI        *pki.Manager
 }
+type routeMux struct {
+	*http.ServeMux
+	mu      sync.RWMutex
+	methods map[string]map[string]bool
+}
+
+func newRouteMux() *routeMux {
+	return &routeMux{ServeMux: http.NewServeMux(), methods: map[string]map[string]bool{}}
+}
+
+func (m *routeMux) recordPattern(pattern string) {
+	if m == nil {
+		return
+	}
+	pattern = strings.TrimSpace(pattern)
+	if pattern == "" {
+		return
+	}
+	method := ""
+	path := pattern
+	if idx := strings.IndexByte(pattern, ' '); idx > 0 {
+		method = strings.ToUpper(strings.TrimSpace(pattern[:idx]))
+		path = strings.TrimSpace(pattern[idx+1:])
+	}
+	if path == "" {
+		return
+	}
+	if method == "" {
+		method = http.MethodGet
+	}
+	m.mu.Lock()
+	if m.methods[path] == nil {
+		m.methods[path] = map[string]bool{}
+	}
+	m.methods[path][method] = true
+	m.mu.Unlock()
+}
+
+func (m *routeMux) HandleFunc(pattern string, handler http.HandlerFunc) {
+	m.recordPattern(pattern)
+	m.ServeMux.HandleFunc(pattern, handler)
+}
+
+func (m *routeMux) Handle(pattern string, handler http.Handler) {
+	m.recordPattern(pattern)
+	m.ServeMux.Handle(pattern, handler)
+}
+
+func (m *routeMux) openAPIRouteMethods() map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	if m == nil {
+		return out
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for path, methods := range m.methods {
+		copied := make(map[string]bool, len(methods))
+		for method := range methods {
+			copied[method] = true
+		}
+		out[path] = copied
+	}
+	return out
+}
+
 type Server struct {
 	cfg           Config
 	deps          Deps
-	mux           *http.ServeMux
+	mux           *routeMux
 	initialized   bool
 	webSessions   *auth.SessionStore
 	oidcMu        sync.Mutex
@@ -115,7 +180,7 @@ func New(cfg Config, deps Deps) (*Server, error) {
 		}
 	}
 	s := &Server{
-		cfg: cfg, deps: deps, mux: http.NewServeMux(), webSessions: webSessions,
+		cfg: cfg, deps: deps, mux: newRouteMux(), webSessions: webSessions,
 		idp: idp, pki: pkiMgr, assertionJTIs: map[string]time.Time{}, builtinFlows: map[string]builtinFlow{}, mfaFlows: map[string]mfaFlow{}, loginAttempts: map[string]loginAttempt{}, portalCSP: buildPortalCSP(),
 	}
 	s.routes()
@@ -454,7 +519,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/backups/{backupUid}", s.auth(s.handleResourceBackupDelete))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/credentials:issue", s.auth(s.handleCredentialIssue))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/credentials", s.auth(s.handleCredentialList))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/credentials/{leaseUID}", s.auth(s.handleCredentialGet))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/credentials/{leaseUID}/rotate", s.auth(s.handleCredentialRotate))
 	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/credentials/{leaseUID}", s.auth(s.handleCredentialRevoke))
+	s.mux.HandleFunc("POST /api/v1/credentials/cleanup", s.auth(s.handleCredentialCleanup))
+	s.mux.HandleFunc("POST /api/v1/admin/credentials/cleanup", s.auth(s.handleCredentialCleanup))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/credentials/cleanup", s.auth(s.handleCredentialCleanup))
 	s.mux.HandleFunc("GET /api/v1/notify/{uid}/messages", s.auth(s.handleNotifyMessagesList))
 	s.mux.HandleFunc("POST /api/v1/notify/{uid}/messages", s.auth(s.handleNotifyMessagePublish))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/resources", s.auth(s.handleResourceList))
@@ -490,56 +560,110 @@ func (s *Server) routes() {
 	}
 	s.RegisterAzureGatewayRoutes()
 	s.RegisterAzureMQTTRoutes()
+	s.RegisterAzureEventHubsRoutes()
+	s.RegisterObservabilityRoutes()
 	s.mux.HandleFunc("GET /", s.handlePortal)
 }
-func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
+func addOpenAPIMethod(paths map[string]any, path, method string) {
+	path = strings.TrimSpace(path)
+	method = strings.ToLower(strings.TrimSpace(method))
+	if path == "" || method == "" {
+		return
+	}
+	item, ok := paths[path].(map[string]any)
+	if !ok || item == nil {
+		item = map[string]any{}
+		paths[path] = item
+	}
+	if _, exists := item[method]; exists {
+		return
+	}
+	item[method] = map[string]any{"responses": map[string]any{"200": map[string]any{"description": "ok"}}}
+}
+
+func (s *Server) openAPIPaths() map[string]any {
 	paths := map[string]any{}
-	for _, x := range []string{"/healthz", "/api/v1/auth/token", "/api/v1/setup", "/api/v1/me", "/api/v1/settings", "/api/v1/settings/{section}", "/api/v1/tenants", "/api/v1/tenants/{tenant}/projects", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups", "/api/v1/catalog", "/api/v1/roles", "/api/v1/operations/{id}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks/{name}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/resources/{uid}/locks/{name}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/resources/{uid}/locks", "/api/v1/tenants/{tenant}/resources", "/api/v1/tenants/{tenant}/resources/{uid}", "/api/v1/tenants/{tenant}/resources/{uid}/activity", "/api/v1/tenants/{tenant}/architecture", "/api/v1/services", "/api/v1/platform/services", "/api/v1/pki/status", "/api/v1/health", "/api/v1/tenants/{tenant}/shared-services/{service}/accounts", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/credentials:issue", "/api/v1/tenants/{tenant}/shared-services/access", "/api/v1/tenants/{tenant}/shared-services/meet/meetings", "/api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}", "/api/v1/tenants/{tenant}/shared-services/config", "/api/v1/tenants/{tenant}/shared-services/{service}/config", "/api/v1/tenants/{tenant}/shared-services/{service}/accounts/resync", "/api/v1/tenants/{tenant}/shared-services/{service}/reconcile", "/api/v1/platform/services/{service}", "/api/v1/platform/services/{service}/resync", "/api/v1/notify/{uid}/messages", "/identity/{tenant}/v1/.well-known/openid-configuration", "/identity/{tenant}/v1/jwks", "/identity/{tenant}/v1/authorize", "/identity/{tenant}/v1/token", "/identity/{tenant}/v1/userinfo", "/identity/{tenant}/v1/revoke", "/identity/{tenant}/v1/introspect", "/api/v1/tenants/{tenant}/directory/users", "/api/v1/tenants/{tenant}/directory/users/{uid}", "/api/v1/tenants/{tenant}/directory/principals", "/api/v1/tenants/{tenant}/managedIdentities", "/api/v1/tenants/{tenant}/applications", "/api/v1/tenants/{tenant}/applications/{clientId}", "/api/v1/tenants/{tenant}/applications/{clientId}/roles", "/api/v1/tenants/{tenant}/applications/{clientId}/roleMappings", "/api/v1/tenants/{tenant}/vault/sets", "/api/v1/tenants/{tenant}/vault/sets/{uid}", "/api/v1/tenants/{tenant}/vault/sets/{uid}/versions", "/api/v1/tenants/{tenant}/transit/keys", "/api/v1/tenants/{tenant}/transit/keys/{name}", "/api/v1/tenants/{tenant}/transit/encrypt", "/api/v1/tenants/{tenant}/transit/decrypt", "/api/v1/keyvault/{vault}/secrets", "/api/v1/keyvault/{vault}/secrets/{name}", "/api/v1/keyvault/{vault}/secrets/{name}/versions", "/api/v1/keyvault/{vault}/keys", "/api/v1/keyvault/{vault}/keys/{name}", "/api/v1/keyvault/{vault}/certificates", "/api/v1/keyvault/{vault}/certificates/{name}", "/api/v1/azure/blob/{path...}", "/api/v1/azure/sql/token", "/api/v1/azure/cache/token", "/api/v1/azure/arm/{resourceId...}", "/api/v1/azure/servicebus/token", "/api/v1/azure/servicebus/", "/api/v1/azure/dns/", "/api/v1/azure/gateways", "/api/v1/azure/gateways/{rest...}", "/api/v1/azure/messaging/endpoints", "/api/v1/azure/messaging/mqtt/authorize", "/api/v1/azure/messaging/authorize", "/api/v1/tenants/{tenant}/shared-services/vpn/peers", "/api/v1/tenants/{tenant}/shared-services/vpn/peers/{peer}/config", "/api/v1/tenants/{tenant}/subscriptions", "/api/v1/tenants/{tenant}/subscriptions/{subscription}", "/api/v1/tenants/{tenant}/subscriptions/{subscription}/projects"} {
-		paths[x] = map[string]any{"get": map[string]any{"responses": map[string]any{"200": map[string]any{"description": "ok"}}}}
+	for path, methods := range s.mux.openAPIRouteMethods() {
+		if path == "/" {
+			continue
+		}
+		for method := range methods {
+			addOpenAPIMethod(paths, path, method)
+		}
 	}
-	for _, x := range []string{
-		// Azure Key Vault data plane (including versions, key operations and policies).
-		"/api/v1/keyvault/{vault}/secrets/{name}/{version}",
-		"/api/v1/keyvault/{vault}/keys/{name}/versions",
-		"/api/v1/keyvault/{vault}/keys/{name}/{version}",
-		"/api/v1/keyvault/{vault}/keys/{name}/{version}/{operation}",
-		"/api/v1/keyvault/{vault}/keys/{name}/{version}/encrypt",
-		"/api/v1/keyvault/{vault}/keys/{name}/{version}/decrypt",
-		"/api/v1/keyvault/{vault}/keys/{name}/{version}/wrapKey",
-		"/api/v1/keyvault/{vault}/keys/{name}/{version}/unwrapKey",
-		"/api/v1/keyvault/{vault}/keys/{name}/{version}/sign",
-		"/api/v1/keyvault/{vault}/keys/{name}/{version}/verify",
-		"/api/v1/keyvault/{vault}/certificates/{name}/versions",
-		"/api/v1/keyvault/{vault}/certificates/{name}/policy",
-		"/api/v1/azure/keyvault/{vault}/secrets",
-		"/api/v1/azure/keyvault/{vault}/secrets/{name}",
-		"/api/v1/azure/keyvault/{vault}/keys",
-		"/api/v1/azure/keyvault/{vault}/keys/{name}",
-		"/api/v1/azure/keyvault/{vault}/certificates",
-		"/api/v1/azure/keyvault/{vault}/certificates/{name}",
-		// Azure Blob aliases accepted by the existing Blob handler.
-		"/api/v1/azure/blob/{rest...}",
-		"/api/v1/storage/blob/{path...}",
-		"/api/v1/storage/{path...}",
-		"/api/v1/blob/{path...}",
-		// ARM-like aliases.
-		"/api/v1/azure/arm/{rest...}",
-		"/api/v1/arm/{resourceId...}",
-		"/azure/arm/{resourceId...}",
-		"/subscriptions/{resourceId...}",
-		// Short-lived database credentials.
-		"/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/credentials",
-		"/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/credentials/{leaseUID}",
-		// Shared services and VPN self-service.
-		"/api/v1/tenants/{tenant}/shared-services/vpn/peers/{peer}",
-		"/api/v1/tenants/{tenant}/shared-services/vpn/config/{peer}",
-		// Health and PKI status.
-		"/api/v1/health",
-		"/api/v1/pki/status",
-	} {
-		paths[x] = map[string]any{"get": map[string]any{"responses": map[string]any{"200": map[string]any{"description": "ok"}}}}
+	// Concrete paths for wildcard data-plane aliases and synthetic OpenAPI
+	// parameters kept for SDK compatibility.
+	extra := map[string][]string{
+		"/api/v1/keyvault/{vault}/secrets":                                 {http.MethodGet},
+		"/api/v1/keyvault/{vault}/secrets/{name}":                          {http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete},
+		"/api/v1/keyvault/{vault}/secrets/{name}/versions":                 {http.MethodGet},
+		"/api/v1/keyvault/{vault}/secrets/{name}/{version}":                {http.MethodGet, http.MethodPatch, http.MethodDelete},
+		"/api/v1/keyvault/{vault}/keys":                                    {http.MethodGet},
+		"/api/v1/keyvault/{vault}/keys/{name}":                             {http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete},
+		"/api/v1/keyvault/{vault}/keys/{name}/versions":                    {http.MethodGet},
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}":                   {http.MethodGet, http.MethodPatch},
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}/{operation}":       {http.MethodPost},
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}/encrypt":           {http.MethodPost},
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}/decrypt":           {http.MethodPost},
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}/wrapKey":           {http.MethodPost},
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}/unwrapKey":         {http.MethodPost},
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}/sign":              {http.MethodPost},
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}/verify":            {http.MethodPost},
+		"/api/v1/keyvault/{vault}/certificates":                            {http.MethodGet},
+		"/api/v1/keyvault/{vault}/certificates/{name}":                     {http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete},
+		"/api/v1/keyvault/{vault}/certificates/{name}/versions":            {http.MethodGet},
+		"/api/v1/keyvault/{vault}/certificates/{name}/policy":              {http.MethodGet, http.MethodPut, http.MethodPatch},
+		"/api/v1/azure/keyvault/{vault}/secrets":                           {http.MethodGet},
+		"/api/v1/azure/keyvault/{vault}/secrets/{name}":                    {http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete},
+		"/api/v1/azure/keyvault/{vault}/secrets/{name}/versions":           {http.MethodGet},
+		"/api/v1/azure/keyvault/{vault}/secrets/{name}/{version}":          {http.MethodGet, http.MethodPatch, http.MethodDelete},
+		"/api/v1/azure/keyvault/{vault}/keys":                              {http.MethodGet},
+		"/api/v1/azure/keyvault/{vault}/keys/{name}":                       {http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete},
+		"/api/v1/azure/keyvault/{vault}/keys/{name}/versions":              {http.MethodGet},
+		"/api/v1/azure/keyvault/{vault}/keys/{name}/{version}":             {http.MethodGet, http.MethodPatch},
+		"/api/v1/azure/keyvault/{vault}/keys/{name}/{version}/{operation}": {http.MethodPost},
+		"/api/v1/azure/keyvault/{vault}/keys/{name}/{version}/encrypt":     {http.MethodPost},
+		"/api/v1/azure/keyvault/{vault}/keys/{name}/{version}/decrypt":     {http.MethodPost},
+		"/api/v1/azure/keyvault/{vault}/keys/{name}/{version}/wrapKey":     {http.MethodPost},
+		"/api/v1/azure/keyvault/{vault}/keys/{name}/{version}/unwrapKey":   {http.MethodPost},
+		"/api/v1/azure/keyvault/{vault}/keys/{name}/{version}/sign":        {http.MethodPost},
+		"/api/v1/azure/keyvault/{vault}/keys/{name}/{version}/verify":      {http.MethodPost},
+		"/api/v1/azure/keyvault/{vault}/certificates":                      {http.MethodGet},
+		"/api/v1/azure/keyvault/{vault}/certificates/{name}":               {http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete},
+		"/api/v1/azure/keyvault/{vault}/certificates/{name}/versions":      {http.MethodGet},
+		"/api/v1/azure/keyvault/{vault}/certificates/{name}/policy":        {http.MethodGet, http.MethodPut, http.MethodPatch},
+		"/api/v1/azure/blob/{path...}":                                     {http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodDelete},
+		"/api/v1/storage/blob/{path...}":                                   {http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodDelete},
+		"/api/v1/storage/{path...}":                                        {http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodDelete},
+		"/api/v1/blob/{path...}":                                           {http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodDelete},
+		"/api/v1/azure/arm/{resourceId...}":                                {http.MethodGet, http.MethodHead},
+		"/api/v1/arm/{resourceId...}":                                      {http.MethodGet, http.MethodHead},
+		"/azure/arm/{resourceId...}":                                       {http.MethodGet, http.MethodHead},
+		"/subscriptions/{resourceId...}":                                   {http.MethodGet, http.MethodHead},
+		"/api/v1/azure/servicebus/":                                        {http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete},
+		"/api/v1/azure/eventhubs/":                                         {http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete},
+		"/api/v1/azure/dns/":                                               {http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete},
+		"/api/v1/dns/azure/":                                               {http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete},
+		"/api/v1/azure/gateways":                                           {http.MethodGet, http.MethodHead, http.MethodPost, http.MethodDelete},
+		"/api/v1/azure/gateways/{rest...}":                                 {http.MethodGet, http.MethodHead, http.MethodPost, http.MethodDelete},
+		"/api/v1/azure/messaging/endpoints":                                {http.MethodGet},
+		"/api/v1/azure/messaging/mqtt/authorize":                           {http.MethodPost},
+		"/api/v1/azure/messaging/authorize":                                {http.MethodPost},
 	}
-	writeJSON(w, 200, map[string]any{"openapi": "3.1.0", "info": map[string]any{"title": "Mini Cloud API", "version": "0.1.0"}, "paths": paths})
+	for path, methods := range extra {
+		for _, method := range methods {
+			addOpenAPIMethod(paths, path, method)
+		}
+	}
+	return paths
+}
+
+func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{
+		"openapi": "3.1.0",
+		"info":    map[string]any{"title": "Mini Cloud API", "version": "0.1.0"},
+		"paths":   s.openAPIPaths(),
+	})
 }
 
 func (s *Server) consumeAssertionJTI(jti string, exp time.Time) bool {

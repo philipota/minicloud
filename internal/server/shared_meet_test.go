@@ -299,3 +299,141 @@ func TestSharedMeetDetailDeletePermissionsAuditAndRestart(t *testing.T) {
 		t.Fatalf("detail after restart=%d", res.StatusCode)
 	}
 }
+
+func TestSharedMeetPatchOwnerPermissionsAuditAndPersistence(t *testing.T) {
+	e := newEnv(t)
+	backend, backendSrv := newTestMeetService(t)
+	adapter, err := sharedservices.NewMeetAdapter(sharedservices.MeetConfig{
+		HTTP:      sharedservices.HTTPOptions{BaseURL: backendSrv.URL, BearerToken: "meet-admin-secret"},
+		Audience:  "jitsi",
+		Issuer:    "minicloud",
+		Domain:    "meet.example.test",
+		JWTSecret: "meet-jwt-secret-value",
+		PublicURL: "https://meet.example.test",
+		Clock:     func() time.Time { return time.Now().UTC() },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.srv.SetSharedMeetAdapter(adapter)
+	e.srv.RegisterSharedMeetRoutes()
+
+	meetingPath := "/api/v1/tenants/acme/shared-services/meet/meetings"
+	st, created, _ := e.do("POST", meetingPath, e.ownerToken, map[string]any{
+		"title": "Initial room", "lobby": true, "password": "initial-room-password", "expiresInMinutes": 60,
+	}, nil)
+	if st != 201 {
+		t.Fatalf("create=%d %v", st, created)
+	}
+	uid := created["uid"].(string)
+	room := created["room"].(string)
+	jwt, _ := created["moderatorJwt"].(string)
+	detailPath := meetingPath + "/" + uid
+
+	// Reader and a non-owner without settings/manage cannot patch.
+	if st, _, _ := e.do("PATCH", detailPath, e.readerToken, map[string]any{"title": "Nope"}, nil); st != 403 {
+		t.Fatalf("reader patch=%d", st)
+	}
+	st, member, _ := e.do("POST", "/api/v1/tenants/acme/directory/users", e.ownerToken, map[string]any{
+		"name": "Meet Member", "email": "member.patch@example.test", "password": "password123",
+	}, nil)
+	if st != 201 {
+		t.Fatalf("create member=%d %v", st, member)
+	}
+	memberToken, _, err := e.srv.deps.Tokens.Generate(context.Background(), member["uid"].(string), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, _, _ := e.do("PATCH", detailPath, memberToken, map[string]any{"title": "Nope"}, nil); st != 403 {
+		t.Fatalf("member patch=%d", st)
+	}
+	if st, _, _ := e.do("PATCH", detailPath, e.ownerToken, map[string]any{"title": " "}, nil); st != 422 {
+		t.Fatalf("empty title patch=%d", st)
+	}
+	if st, _, _ := e.do("PATCH", detailPath, e.ownerToken, map[string]any{"expiresInMinutes": 1}, nil); st != 422 {
+		t.Fatalf("short expiration patch=%d", st)
+	}
+
+	st, patched, _ := e.do("PATCH", detailPath, e.ownerToken, map[string]any{
+		"title": "Updated room", "lobby": false, "password": "updated-room-password", "expiresInMinutes": 90,
+	}, nil)
+	if st != 200 || patched["title"] != "Updated room" || patched["lobby"] != false || patched["hasPassword"] != true {
+		t.Fatalf("owner patch=%d %v", st, patched)
+	}
+	if patched["uid"] != uid || patched["room"] != room || patched["joinUrl"] == "" {
+		t.Fatalf("patched identity changed=%v", patched)
+	}
+	if strings.Contains(mustJSON(patched), "updated-room-password") || strings.Contains(mustJSON(patched), "passwordHash") ||
+		(jwt != "" && strings.Contains(mustJSON(patched), jwt)) {
+		t.Fatalf("patch response leaked secret: %v", patched)
+	}
+	policy := backend.policy(room)
+	if policy == nil || policy["lobby"] != false || policy["password"] != "updated-room-password" || policy["requiresPassword"] != true {
+		t.Fatalf("policy after patch=%v", policy)
+	}
+	rawAudit := auditRaw(t, e)
+	if !strings.Contains(rawAudit, "shared.meet.meeting.update") {
+		t.Fatalf("update audit missing: %s", rawAudit)
+	}
+	for _, forbidden := range []string{"initial-room-password", "updated-room-password", "meet-jwt-secret-value", jwt} {
+		if forbidden != "" && strings.Contains(rawAudit, forbidden) {
+			t.Fatalf("update audit leaked %q: %s", forbidden, rawAudit)
+		}
+	}
+
+	// Patching title only keeps the existing backend password.
+	st, patched, _ = e.do("PATCH", detailPath, e.ownerToken, map[string]any{"title": "Title only"}, nil)
+	if st != 200 || patched["title"] != "Title only" || patched["hasPassword"] != true {
+		t.Fatalf("title-only patch=%d %v", st, patched)
+	}
+	policy = backend.policy(room)
+	if policy == nil || policy["password"] != "updated-room-password" || policy["requiresPassword"] != true || policy["lobby"] != false {
+		t.Fatalf("policy after title-only patch=%v", policy)
+	}
+
+	// Clearing the password removes it from the backend policy and responses.
+	st, patched, _ = e.do("PATCH", detailPath, e.ownerToken, map[string]any{"password": ""}, nil)
+	if st != 200 || patched["hasPassword"] != false {
+		t.Fatalf("clear password patch=%d %v", st, patched)
+	}
+	policy = backend.policy(room)
+	if policy == nil || (policy["password"] != nil && policy["password"] != "") || policy["requiresPassword"] != false {
+		t.Fatalf("policy after clear password=%v", policy)
+	}
+
+	// Detail/list reflect persisted overrides and survive a server recreation.
+	st, detail, _ := e.do("GET", detailPath, e.ownerToken, nil, nil)
+	if st != 200 || detail["title"] != "Title only" || detail["hasPassword"] != false {
+		t.Fatalf("detail after patch=%d %v", st, detail)
+	}
+	st, list, _ := e.do("GET", meetingPath, e.ownerToken, nil, nil)
+	if st != 200 || len(list["items"].([]any)) != 1 || list["items"].([]any)[0].(map[string]any)["title"] != "Title only" {
+		t.Fatalf("list after patch=%d %v", st, list)
+	}
+	srv2, err := New(Config{StateDir: t.TempDir()}, e.srv.deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv2.Close)
+	srv2.SetSharedMeetAdapter(adapter)
+	srv2.RegisterSharedMeetRoutes()
+	ts2 := httptest.NewServer(srv2.Handler())
+	t.Cleanup(ts2.Close)
+	req, _ := http.NewRequest(http.MethodGet, ts2.URL+detailPath, nil)
+	req.Header.Set("Authorization", "Bearer "+e.ownerToken)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("detail after restart=%d", res.StatusCode)
+	}
+	var restarted map[string]any
+	if err := json.NewDecoder(res.Body).Decode(&restarted); err != nil {
+		t.Fatal(err)
+	}
+	if restarted["title"] != "Title only" || restarted["hasPassword"] != false {
+		t.Fatalf("patch not persisted after restart: %v", restarted)
+	}
+}

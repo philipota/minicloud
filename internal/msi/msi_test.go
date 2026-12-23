@@ -71,7 +71,14 @@ func TestBuildAndVerifyAssertion(t *testing.T) {
 	if _, err := VerifyAssertion(token, bundle, "client-1", aud, now.Add(6*time.Minute)); err == nil {
 		t.Fatal("expired assertion accepted")
 	}
-	tampered := token[:len(token)-2] + "aa"
+	dot := strings.LastIndex(token, ".")
+	tamperedBytes := []byte(token)
+	if tamperedBytes[dot+1] == 'A' {
+		tamperedBytes[dot+1] = 'B'
+	} else {
+		tamperedBytes[dot+1] = 'A'
+	}
+	tampered := string(tamperedBytes)
 	if _, err := VerifyAssertion(tampered, bundle, "client-1", aud, now); err == nil {
 		t.Fatal("tampered signature accepted")
 	}

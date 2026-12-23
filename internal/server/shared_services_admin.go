@@ -50,8 +50,10 @@ func (s *Server) RegisterSharedServicesAdminRoutes() {
 	}
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/config", s.auth(s.handleSharedServicesConfigGetAll))
 	s.mux.HandleFunc("PUT /api/v1/tenants/{tenant}/shared-services/config", s.auth(s.handleSharedServicesConfigPutAll))
+	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/shared-services/config", s.auth(s.handleSharedServicesConfigDeleteAll))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/{service}/config", s.auth(s.handleSharedServicesConfigGet))
 	s.mux.HandleFunc("PUT /api/v1/tenants/{tenant}/shared-services/{service}/config", s.auth(s.handleSharedServicesConfigPut))
+	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/shared-services/{service}/config", s.auth(s.handleSharedServicesConfigDelete))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/{service}/accounts/resync", s.auth(s.handleSharedServicesAccountsResync))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/{service}/accounts/reconcile", s.auth(s.handleSharedServicesAccountsResync))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/{service}/resync", s.auth(s.handleSharedServicesAccountsResync))
@@ -482,6 +484,73 @@ func (s *Server) handleSharedServicesConfigPutAll(w http.ResponseWriter, r *http
 	}
 	s.record(r, p, ten.UID, "", "shared.services.config.update", "all", "shared_service", "Succeeded", map[string]any{
 		"services": updated,
+	})
+	w.Header().Set("ETag", `"`+itoa(version)+`"`)
+	writeJSON(w, 200, s.sharedServicesConfigAllView(configs, version))
+}
+
+func (s *Server) handleSharedServicesConfigDelete(w http.ResponseWriter, r *http.Request) {
+	p, ten, ok := s.sharedAdminTenant(w, r, rbac.ActionSettingsManage)
+	if !ok {
+		return
+	}
+	serviceID := sharedServicePathID(r)
+	if !knownSharedServiceID(serviceID) {
+		writeErr(w, 404, "not_found", "service partagé introuvable", nil)
+		return
+	}
+	configs, currentVersion, err := s.loadSharedServiceConfigs(r.Context())
+	if err != nil {
+		writeErr(w, 500, "internal_error", "lecture de la configuration impossible", nil)
+		return
+	}
+	configs[serviceID] = defaultSharedServiceConfigs()[serviceID]
+	expectVersion := currentVersion
+	if tag := strings.Trim(r.Header.Get("If-Match"), `"`); tag != "" {
+		expectVersion = parseInt(tag)
+	}
+	version, err := s.saveSharedServiceConfigs(r.Context(), configs, expectVersion, p.UID)
+	if errors.Is(err, store.ErrStaleGeneration) || errors.Is(err, store.ErrConflict) {
+		writeErr(w, 409, "conflict", "version obsolète", nil)
+		return
+	}
+	if err != nil {
+		writeErr(w, 500, "internal_error", "enregistrement de la configuration impossible", nil)
+		return
+	}
+	s.record(r, p, ten.UID, "", "shared.services.config.delete", serviceID, "shared_service", "Succeeded", map[string]any{
+		"service": serviceID, "reset": true,
+	})
+	w.Header().Set("ETag", `"`+itoa(version)+`"`)
+	writeJSON(w, 200, s.sharedServiceConfigView(serviceID, configs[serviceID], version))
+}
+
+func (s *Server) handleSharedServicesConfigDeleteAll(w http.ResponseWriter, r *http.Request) {
+	p, ten, ok := s.sharedAdminTenant(w, r, rbac.ActionSettingsManage)
+	if !ok {
+		return
+	}
+	_, currentVersion, err := s.loadSharedServiceConfigs(r.Context())
+	if err != nil {
+		writeErr(w, 500, "internal_error", "lecture de la configuration impossible", nil)
+		return
+	}
+	configs := defaultSharedServiceConfigs()
+	expectVersion := currentVersion
+	if tag := strings.Trim(r.Header.Get("If-Match"), `"`); tag != "" {
+		expectVersion = parseInt(tag)
+	}
+	version, err := s.saveSharedServiceConfigs(r.Context(), configs, expectVersion, p.UID)
+	if errors.Is(err, store.ErrStaleGeneration) || errors.Is(err, store.ErrConflict) {
+		writeErr(w, 409, "conflict", "version obsolète", nil)
+		return
+	}
+	if err != nil {
+		writeErr(w, 500, "internal_error", "enregistrement de la configuration impossible", nil)
+		return
+	}
+	s.record(r, p, ten.UID, "", "shared.services.config.delete", "all", "shared_service", "Succeeded", map[string]any{
+		"services": domain.DefaultSharedServiceIDs, "reset": true,
 	})
 	w.Header().Set("ETag", `"`+itoa(version)+`"`)
 	writeJSON(w, 200, s.sharedServicesConfigAllView(configs, version))
