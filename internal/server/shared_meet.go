@@ -33,6 +33,9 @@ func (s *Server) handleSharedMeetCreate(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, 404, "not_found", "tenant introuvable", nil)
 		return
 	}
+	if s.forbid(w, p, rbac.ActionSharedMeetCreate, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
+		return
+	}
 	var req struct {
 		Title            string `json:"title"`
 		Lobby            *bool  `json:"lobby"`

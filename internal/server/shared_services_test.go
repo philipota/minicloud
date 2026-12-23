@@ -20,7 +20,7 @@ func TestPlatformSharedServicesIncludeChatMeetAndDrive(t *testing.T) {
 		item := raw.(map[string]any)
 		found[item["id"].(string)] = item
 	}
-	expected := map[string]string{"chat": "MiniCloud Chat", "meet": "MiniCloud Meet", "drive": "MiniCloud Drive"}
+	expected := map[string]string{"chat": "MiniCloud Chat", "meet": "MiniCloud Meet", "drive": "MiniCloud Drive", "vpn": "MiniCloud VPN"}
 	for id, name := range expected {
 		item := found[id]
 		if item == nil {
@@ -73,7 +73,7 @@ func TestSharedServiceAccountsFollowUserLifecycle(t *testing.T) {
 		}
 		return out
 	}
-	for _, service := range []string{"chat", "meet", "drive"} {
+	for _, service := range []string{"chat", "meet", "drive", "vpn"} {
 		accounts := check(service, "Active")
 		if accounts[service] == nil {
 			t.Fatalf("missing automatic %s account: %v", service, accounts)
@@ -83,7 +83,7 @@ func TestSharedServiceAccountsFollowUserLifecycle(t *testing.T) {
 	if st, body, _ := e.do("PATCH", "/api/v1/tenants/acme/directory/users/"+uid, e.ownerToken, map[string]any{"disabled": true}, nil); st != 200 {
 		t.Fatalf("disable user=%d %v", st, body)
 	}
-	for _, service := range []string{"chat", "meet", "drive"} {
+	for _, service := range []string{"chat", "meet", "drive", "vpn"} {
 		check(service, "Disabled")
 	}
 	// Deleting removes the registry entries; external adapters receive the same lifecycle event.
@@ -165,5 +165,52 @@ func TestSharedMeetMeetingCreationRequiresActiveUserAndShareLink(t *testing.T) {
 	}
 	if st, _, _ := e.do("POST", meetingPath, userToken, map[string]any{"title": "blocked"}, nil); st != 401 {
 		t.Fatalf("disabled user meeting creation=%d", st)
+	}
+}
+
+func TestSharedServicePermissionsControlMeetAndVPNAndPortalAccess(t *testing.T) {
+	e := newEnv(t)
+	// Owner has all shared permissions.
+	st, body, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/access", e.ownerToken, nil, nil)
+	if st != 200 || !strings.Contains(mustJSON(body), `"canCreate":true`) || !strings.Contains(mustJSON(body), `"canConnect":true`) {
+		t.Fatalf("owner access=%d %v", st, body)
+	}
+	// Reader has no shared create/connect permission by default.
+	st, body, _ = e.do("GET", "/api/v1/tenants/acme/shared-services/access", e.readerToken, nil, nil)
+	if st != 200 || strings.Contains(mustJSON(body), `"canCreate":true`) || strings.Contains(mustJSON(body), `"canConnect":true`) {
+		t.Fatalf("reader access=%d %v", st, body)
+	}
+	meetingPath := "/api/v1/tenants/acme/shared-services/meet/meetings"
+	if st, _, _ := e.do("POST", meetingPath, e.readerToken, map[string]any{"title": "blocked"}, nil); st != 403 {
+		t.Fatalf("reader meeting creation=%d", st)
+	}
+	// A user granted a specific custom permission can create a meeting and connect VPN.
+	st, user, _ := e.do("POST", "/api/v1/tenants/acme/directory/users", e.ownerToken, map[string]any{
+		"name": "Meet Member", "email": "member@example.test", "password": "password123",
+	}, nil)
+	if st != 201 {
+		t.Fatalf("create user=%d %v", st, user)
+	}
+	uid := user["uid"].(string)
+	if st, body, _ := e.do("POST", "/api/v1/roles", e.ownerToken, map[string]any{
+		"name": "meet-vpn-member", "permissions": []string{"shared/meet/create", "shared/vpn/connect"},
+	}, nil); st != 201 {
+		t.Fatalf("create role=%d %v", st, body)
+	}
+	if st, body, _ := e.do("POST", "/api/v1/tenants/acme/roleAssignments", e.ownerToken, map[string]string{
+		"principalUid": uid, "role": "meet-vpn-member", "scopeType": "tenant", "scopeUid": e.ten.UID,
+	}, nil); st != 201 {
+		t.Fatalf("assign role=%d %v", st, body)
+	}
+	memberToken, _, err := e.srv.deps.Tokens.Generate(t.Context(), uid, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, body, _ = e.do("GET", "/api/v1/tenants/acme/shared-services/access", memberToken, nil, nil)
+	if st != 200 || !strings.Contains(mustJSON(body), `"canCreate":true`) || !strings.Contains(mustJSON(body), `"canConnect":true`) || !strings.Contains(mustJSON(body), `"canManageOwn":true`) {
+		t.Fatalf("member access=%d %v", st, body)
+	}
+	if st, body, _ := e.do("POST", meetingPath, memberToken, map[string]any{"title": "Member call"}, nil); st != 201 {
+		t.Fatalf("member meeting create=%d %v", st, body)
 	}
 }

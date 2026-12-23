@@ -162,6 +162,21 @@ Principes non négociables :
   permissions par groupes). Les ressources `storage/drive` restent disponibles pour des
   drives d'équipe/projet dédiés sur le même moteur et le même contrat ; il n'y a pas de
   second moteur Drive.
+- **MiniCloud VPN** (`shared/vpn`) : service partagé d'accès VPN WireGuard pour les
+  utilisateurs autorisés. Un utilisateur doté de la permission `shared/vpn/connect` peut
+  se connecter sans compte administrateur et créer, lister, révoquer/configurer ses
+  propres accès (un ou plusieurs profils/peers) depuis le portail, le CLI ou l'API ; il
+  ne voit ni ne gère les accès des autres utilisateurs. Les identifiants/clés privées
+  sont livrés uniquement dans une réponse TLS autorisée ou via KeyVault, jamais dans
+  l'audit, les logs ou les listes non sensibles. Les permissions sont vérifiées via le
+  RBAC MiniCloud commun et synchronisées avec l'état du compte utilisateur.
+- **Permissions spécifiques des services partagés** : l'activation d'un service ne donne
+  pas automatiquement tous les droits. Les actions sont contrôlées par des permissions
+  RBAC dédiées (`shared/chat/use`, `shared/meet/create`, `shared/drive/use`,
+  `shared/vpn/connect`) assignables par rôle intégré ou personnalisé, au scope tenant.
+  Les API/CLI/portail exposent l'union des permissions effectives de l'utilisateur ; les
+  tests vérifient qu'un lecteur sans permission ne peut ni créer de réunion ni se
+  connecter au VPN, et qu'un rôle personnalisé peut accorder uniquement le droit voulu.
 - **Registre de provisioning** : `SharedServiceAccount { UID, TenantUID, PrincipalUID,
   ServiceID, ExternalID/JID/URI, Status (Pending|Active|Disabled|Failed|Deleted), Quota,
   LastSyncedAt, Error }`. Aucune valeur secrète n'est renvoyée par l'API, écrite dans
@@ -253,6 +268,7 @@ Principes non négociables :
 | Fichiers | `shared/drive` (MiniCloud Drive, comptes personnels auto) + `storage/drive` (drives dédiés) | Sync-in unique | HTTP/WebDAV, OIDC SSO, provisioning automatique | pas de second moteur Drive |
 | Chat / XMPP | `shared/chat` — **MiniCloud Chat** (comptes utilisateurs auto) | Snikket/Prosody (interne) | XMPP TLS, SSO ou accès court, groupes/MUC | nom public générique ; Snikket seul moteur interne |
 | Visioconférence | `shared/meet` — **MiniCloud Meet** | Jitsi Meet (interne) | OIDC/JWT, création réunion utilisateur actif, lien invité, lobby/quota | Jitsi seul moteur visio |
+| VPN | `shared/vpn` — **MiniCloud VPN** | WireGuard (interne) | Accès personnel self-service, clés par utilisateur, permissions RBAC | Pas de compte admin requis pour ses propres accès |
 | Git | `dev/git` | Forgejo | HTTP/Git TLS | — |
 | Messagerie | `messaging/broker` | ActiveMQ Artemis | AMQP 1.0, JMS, MQTT 5, Azure Service Bus/Event Hubs AMQP/CBS | **NATS et Mosquitto retirés** |
 | Réseau | DNS zone/records, ingress, DDNS, `network/vpn` | natif, wg-easy | DNS Azure-like, RFC2136/DDNS, ACME | — |
@@ -265,8 +281,8 @@ Principes non négociables :
 
 Toute nouvelle fonctionnalité (ressource, action, réglage versionné, statut, provider
 DNS, protocole de stockage/messagerie, credentials courts, identité, PKI, backup,
-observabilité, services partagés MiniCloud Chat, MiniCloud Meet et MiniCloud Drive,
-comptes automatiques, réunions et réconciliation) doit être administrable de façon cohérente :
+observabilité, services partagés MiniCloud Chat, MiniCloud Meet, MiniCloud Drive et
+MiniCloud VPN, comptes automatiques, permissions spécifiques, réunions et réconciliation) doit être administrable de façon cohérente :
 
 1. **API** : endpoint REST `/api/v1` (ou surface Azure-compatible additive) avec schéma
    OpenAPI, validation, RBAC, audit, ETag/LRO/erreurs standard, et opérations de
@@ -333,8 +349,12 @@ l'API existants plutôt que de dupliquer la logique métier.
     portail et Terraform/OpenTofu (configuration, statut des comptes/réunions, réconciliation),
     isolés par tenant, sauvegardés/restaurés, et n'introduisent aucun second moteur
     XMPP, visio ou Drive.
-11. MiniCloud Meet permet à chaque utilisateur actif de créer une réunion et de partager
+11. MiniCloud Meet permet à chaque utilisateur actif disposant de `shared/meet/create` de créer une réunion et de partager
     un lien invité ; seule la création est réservée aux utilisateurs authentifiés, les
     invités pouvant rejoindre selon la politique de la salle ; un utilisateur désactivé
     ne peut plus créer de réunion. Les limites homelab (une instance JVB, quotas,
     bande passante/UDP/TURN, pas de HA ni d'enregistrement par défaut) sont documentées.
+12. MiniCloud VPN permet à un utilisateur ayant `shared/vpn/connect` de configurer ses
+    propres accès sans être administrateur ; les autres utilisateurs et lecteurs sans
+    permission sont refusés. Les services Chat/Meet/Drive/VPN vérifient chacun leur
+    permission RBAC spécifique et l'exposent dans le portail/CLI/API/Terraform.

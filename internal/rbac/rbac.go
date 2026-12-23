@@ -27,6 +27,10 @@ const (
 	ActionTransitWrite            Action = "transit/write"
 	ActionTransitEncrypt          Action = "transit/encrypt"
 	ActionTransitDecrypt          Action = "transit/decrypt"
+	ActionSharedChatUse           Action = "shared/chat/use"
+	ActionSharedMeetCreate        Action = "shared/meet/create"
+	ActionSharedDriveUse          Action = "shared/drive/use"
+	ActionSharedVPNConnect        Action = "shared/vpn/connect"
 )
 
 var AllActions = []Action{
@@ -35,12 +39,13 @@ var AllActions = []Action{
 	ActionServicePrincipalsManage, ActionQuotasRead, ActionSettingsRead, ActionSettingsManage,
 	ActionProvidersManage, ActionBackupsManage, ActionVaultRead, ActionVaultWrite, ActionVaultReveal,
 	ActionTransitRead, ActionTransitWrite, ActionTransitEncrypt, ActionTransitDecrypt,
+	ActionSharedChatUse, ActionSharedMeetCreate, ActionSharedDriveUse, ActionSharedVPNConnect,
 }
 
 var BuiltInRoles = map[string][]Action{
 	"owner":       AllActions,
-	"contributor": {ActionResourcesRead, ActionResourcesWrite, ActionResourcesDelete, ActionResourcesAction, ActionSecretsReveal, ActionLocksManage, ActionAuditRead, ActionQuotasRead, ActionSettingsRead, ActionVaultRead, ActionVaultWrite, ActionVaultReveal, ActionTransitRead, ActionTransitWrite, ActionTransitEncrypt, ActionTransitDecrypt},
-	"operator":    {ActionResourcesRead, ActionResourcesAction, ActionQuotasRead, ActionSettingsRead, ActionBackupsManage, ActionVaultRead, ActionTransitRead},
+	"contributor": {ActionResourcesRead, ActionResourcesWrite, ActionResourcesDelete, ActionResourcesAction, ActionSecretsReveal, ActionLocksManage, ActionAuditRead, ActionQuotasRead, ActionSettingsRead, ActionVaultRead, ActionVaultWrite, ActionVaultReveal, ActionTransitRead, ActionTransitWrite, ActionTransitEncrypt, ActionTransitDecrypt, ActionSharedChatUse, ActionSharedMeetCreate, ActionSharedDriveUse, ActionSharedVPNConnect},
+	"operator":    {ActionResourcesRead, ActionResourcesAction, ActionQuotasRead, ActionSettingsRead, ActionBackupsManage, ActionVaultRead, ActionTransitRead, ActionSharedChatUse, ActionSharedMeetCreate, ActionSharedDriveUse, ActionSharedVPNConnect},
 	"reader":      {ActionResourcesRead, ActionQuotasRead, ActionSettingsRead, ActionAuditRead, ActionVaultRead, ActionTransitRead},
 }
 

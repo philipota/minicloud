@@ -78,6 +78,13 @@ func platformServices() []platformServiceInfo {
 			Endpoints:    []string{"https://meet.{tenant}.{internalDomain}"},
 		},
 		{
+			ID: "vpn", Name: "MiniCloud VPN", Category: "Réseau & edge",
+			Description: "Accès VPN personnel self-service pour les utilisateurs autorisés, configurable depuis le portail.",
+			Scope:       "platform", Shared: true, AlwaysOn: true,
+			Capabilities: []string{"wireguard", "personal-access", "self-service", "permissions", "tls"},
+			Endpoints:    []string{"https://vpn.{tenant}.{internalDomain}"},
+		},
+		{
 			ID: "drive", Name: "MiniCloud Drive", Category: "Stockage & fichiers",
 			Description: "Espace personnel de fichiers synchronisé, avec compte et quota créés automatiquement pour chaque utilisateur actif.",
 			Scope:       "platform", Shared: true, AlwaysOn: true,
