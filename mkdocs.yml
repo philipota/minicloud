@@ -1,0 +1,113 @@
+site_name: MiniCloud
+site_description: Control plane homelab en Go — architecture, exploitation et développement
+site_url: https://philipota.github.io/minicloud/
+repo_url: https://github.com/philipota/minicloud
+repo_name: philipota/minicloud
+edit_uri: edit/main/docs/
+docs_dir: docs
+site_dir: site
+use_directory_urls: true
+
+theme:
+  name: material
+  language: fr
+  features:
+    - navigation.sections
+    - navigation.expand
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+    - content.action.edit
+    - toc.follow
+  palette:
+    - scheme: slate
+      primary: teal
+      accent: cyan
+      toggle:
+        icon: material/weather-sunny
+        name: Passer en thème clair
+    - scheme: default
+      primary: teal
+      accent: cyan
+      toggle:
+        icon: material/weather-night
+        name: Passer en thème sombre
+
+nav:
+  - Accueil: README.md
+  - Par rôle:
+      - Architectes: roles/architects.md
+      - Ops & exploitation: roles/ops.md
+      - Développeurs: roles/developers.md
+  - Tutoriels:
+      - Installer MiniCloud: tutorials/installation.md
+      - Administrer et exploiter: tutorials/operations.md
+      - Développer et contribuer: tutorials/developers.md
+      - Clients API (Python, Java, C#, Go, TypeScript): examples/api-clients.md
+      - Exemple homelab OpenTofu: examples/homelab.md
+  - Architecture:
+      - Vue d'ensemble architecturale: architecture-overview.md
+      - Référence technique détaillée: architecture.md
+  - Guides:
+      - Administration: administration.md
+      - Utilisation (CLI, API, OpenTofu): usage.md
+      - Guide produit en images: guide-produit-homelab.md
+  - Exploitation:
+      - Santé et observabilité: operations/health.md
+      - Services partagés: operations/shared-services.md
+      - Credentials de bases de données: operations/database-credentials.md
+      - MiniCloud Database Studio: operations/libredb-studio.md
+      - Surfaces compatibilité cloud: operations/cloud-compat-surfaces.md
+      - Migration vendor-neutral: operations/migration-vendor-neutral.md
+  - Référence:
+      - Matrice d'administration: reference/admin-surface-matrix.md
+      - Conformité des ressources: reference/resource-conformance-matrix.md
+      - Inventaire services et homelab: reference/services-homelab-inventory.md
+  - Compatibilité:
+      - Matrice SDK cloud: compatibility/cloud-sdk-matrix.md
+      - MSAL et identité: compatibility/msal-cloud-identity.md
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      toc_depth: 3
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+
+plugins:
+  - search
+
+hooks:
+  - docs_hooks.py
+
+validation:
+  links:
+    absolute_links: ignore
+    unrecognized_links: warn
+    not_found: ignore
+    anchors: ignore
+  nav:
+    omitted_files: ignore
+    not_found: warn
+    absolute_links: ignore

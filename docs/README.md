@@ -1,5 +1,112 @@
 # MiniCloud — documentation
 
+**Control plane homelab générique en Go**, avec API REST/OpenAPI, portail web
+embarqué, CLI, provider OpenTofu, identité OIDC/RBAC, secrets chiffrés,
+runtime conteneur Podman/k3s, DNS/ingress TLS/ACME et sauvegardes vérifiables.
+
+![Portail MiniCloud — vue d'ensemble](screenshots/minicloud-overview.png)
+
+!!! info "Documentation en ligne"
+    Ce site est publié automatiquement depuis la branche `main` sur
+    <https://philipota.github.io/minicloud/>. Le code source, les releases et
+    les issues sont sur <https://github.com/philipota/minicloud>.
+
+## Choisir votre parcours
+
+| Vous êtes… | Commencez ici | Ensuite |
+| --- | --- | --- |
+| **Architecte** | [Vue d'ensemble architecturale](architecture-overview.md) et [parcours architecte](roles/architects.md) | [Référence technique](architecture.md), [matrices de compatibilité](compatibility/cloud-sdk-matrix.md), [limites](architecture-overview.md#12-limites-et-evolutions) |
+| **Ops / SRE** | [Installer MiniCloud](tutorials/installation.md) puis [administrer et exploiter](tutorials/operations.md) | [Parcours ops](roles/ops.md), [administration complète](administration.md), [santé](operations/health.md), [exemple homelab](examples/homelab.md) |
+| **Développeur** | [Développer et contribuer](tutorials/developers.md) | [Parcours développeur](roles/developers.md), [clients API](examples/api-clients.md), [utilisation CLI/API/OpenTofu](usage.md), [CONTRIBUTING](https://github.com/philipota/minicloud/blob/main/CONTRIBUTING.md) |
+
+## Ce que fournit MiniCloud
+
+- **Hiérarchie cloud générique** : `Tenant → Souscription → Projet →
+  Resource group → Ressource`, avec opérations asynchrones, quotas, verrous,
+  audit et RBAC hiérarchique.
+- **MiniCloud Identity** : fournisseur OIDC intégré par tenant (PKCE, refresh
+  rotatif, `client_credentials`, `private_key_jwt`, MFA TOTP), applications et
+  rôles OIDC, identités managées système/user-assigned et credentials fédérés.
+- **Ressources et services** : SQL PostgreSQL/MariaDB, cache, stockage objet,
+  messagerie, DNS, KeyVault natif, coffre natif, Transit, enveloppe
+  post-quantique, Git, Drive, Notify, VPN, Web statique, Container App et
+  Database Studio.
+- **Runtime** : pods Podman gérés par systemd (`local-systemd-podman`) ou
+  Deployments k3s, avec sidecars MSI et TLS, secrets Podman/Kubernetes et
+  volumes persistants.
+- **Sécurité** : secrets chiffrés AES-GCM, clé maître et sauvegardes `0600`,
+  PKI interne ECDSA, TLS/ACME, revocation/introspection des jetons, moindre
+  privilège RBAC, audit sans valeurs sensibles.
+- **Déclaratif** : provider OpenTofu `minicloud/minicloud` et exemple homelab
+  en deux couches (`bootstrap/` hôte + `platform/` tenant).
+
+## Démarrage local en quelques minutes
+
+Prérequis : Go 1.27+, Node 22 pour le portail, Linux avec systemd/Podman pour
+le runtime complet. Pour un essai sans root :
+
+```bash
+# 1. Construire le portail embarqué
+(cd portal && npm ci && npm run build)
+
+# 2. Construire le CLI
+go build -o /tmp/minicloud ./cmd/minicloud
+
+# 3. Démarrer un état local de développement (sans systemd)
+/tmp/minicloud system bootstrap \
+  --state-dir /tmp/minicloud-dev --listen 127.0.0.1:8443
+
+# 4. Dans un autre terminal, lancer le serveur
+go run ./cmd/cloudd --state-dir /tmp/minicloud-dev
+```
+
+Le bootstrap affiche un `setupToken` unique. Échangez-le avec
+`POST /api/v1/setup` (voir le [tutoriel d'installation](tutorials/installation.md)),
+puis ouvrez <http://127.0.0.1:8443/> ou utilisez le CLI.
+
+## Exemples de code
+
+Clients API complets, sans secret en dur, avec les variables neutres
+`MINICLOUD_URL`, `MINICLOUD_TENANT`, `MINICLOUD_CLIENT_ID` et
+`MINICLOUD_CLIENT_SECRET` :
+
+| Langage | Exemple | Documentation |
+| --- | --- | --- |
+| **Python** | [`examples/clients/python/client.py`](https://github.com/philipota/minicloud/blob/main/examples/clients/python/client.py) | [Client Python](examples/api-clients.md#python) |
+| **Java 17+** | [`examples/clients/java/`](https://github.com/philipota/minicloud/blob/main/examples/clients/java/README.md) | [Client Java](examples/api-clients.md#java) |
+| **C# / .NET 8** | [`examples/clients/csharp/`](https://github.com/philipota/minicloud/blob/main/examples/clients/csharp/README.md) | [Client C#](examples/api-clients.md#c-net) |
+| **Go** | [`examples/clients/go/main.go`](https://github.com/philipota/minicloud/blob/main/examples/clients/go/main.go) | [Client Go](examples/api-clients.md#go) |
+| **TypeScript** | [`examples/clients/typescript/client.ts`](https://github.com/philipota/minicloud/blob/main/examples/clients/typescript/client.ts) | [Client TypeScript](examples/api-clients.md#typescript) |
+
+Exemples Managed Identity dans un pod (sidecar MSI + MSAL) :
+[Python](https://github.com/philipota/minicloud/tree/main/examples/python/msi_mariadb)
+et [Node](https://github.com/philipota/minicloud/tree/main/examples/node/msi-client).
+
+## Documentation de référence
+
+- [Architecture — vue d'ensemble](architecture-overview.md) : composants,
+  flux, modèle de données, runtime, identité, réseau, sécurité et limites.
+- [Architecture — référence détaillée](architecture.md) : inventaire exhaustif
+  des capacités, contrats et choix d'implémentation.
+- [Administration](administration.md) : installation, mises à jour,
+  sauvegardes, DNS/TLS/ACME, identité, coffre, diagnostic.
+- [Utilisation](usage.md) : CLI, portail, API, provider OpenTofu.
+- [Guide produit en images](guide-produit-homelab.md) : visite guidée du
+  portail et des ressources avec captures réelles.
+- [Exemple homelab](examples/homelab.md) : déploiement complet en deux couches
+  OpenTofu.
+
+## Projet et communauté
+
+- [Licence MIT](https://github.com/philipota/minicloud/blob/main/LICENSE)
+- [Politique de sécurité](https://github.com/philipota/minicloud/blob/main/SECURITY.md)
+- [Contribuer](https://github.com/philipota/minicloud/blob/main/CONTRIBUTING.md)
+- [Code source](https://github.com/philipota/minicloud)
+
+---
+
+# Index détaillé et démarrage rapide
+
 MiniCloud est un control plane homelab générique écrit en **Go**, livré avec :
 
 - un serveur unique `cloudd` (API REST, portail web embarqué, contrôleur de
@@ -11,10 +118,29 @@ MiniCloud est un control plane homelab générique écrit en **Go**, livré avec
   [`examples/homelab/`](../examples/homelab/README.md) (`bootstrap/` hôte +
   `platform/` tenant) servant de déploiement d'exemple officiel.
 
+## Par rôle
+
+| Parcours | Contenu |
+| --- | --- |
+| [Architecte](roles/architects.md) | Topologies, choix structurants, frontières de sécurité, check-list d'architecture |
+| [Ops & exploitation](roles/ops.md) | Routine d'exploitation, cycle de vie, incidents, supervision, runbook sécurité |
+| [Développeur](roles/developers.md) | Carte du code, boucle de dev, API, extension, tests, conventions |
+
+## Tutoriels pratiques
+
+| Tutoriel | Contenu |
+| --- | --- |
+| [Installer MiniCloud](tutorials/installation.md) | Prérequis, installation locale ou système, setup, CLI, première ressource, provider OpenTofu |
+| [Administrer et exploiter](tutorials/operations.md) | Santé, update/rollback, backups/restauration, identité, secrets, PKI/DNS/TLS, incidents |
+| [Développer et contribuer](tutorials/developers.md) | Build local, serveur de dev, tests, API, ajout de provider, docs, release |
+| [Clients API — Python, Java, C#, Go, TypeScript](examples/api-clients.md) | Exemples exécutables et bonnes pratiques d'intégration REST |
+
 ## Guides
 
 | Guide | Contenu |
 | --- | --- |
+| [Vue d'ensemble architecturale](architecture-overview.md) | Composants, flux, modèle multi-tenant, runtime, identité, réseau, sécurité et limites |
+| [Référence technique](architecture.md) | Inventaire détaillé des capacités, contrats et choix d'implémentation |
 | [Guide complet en images](guide-produit-homelab.md) | Visite visuelle du produit et du homelab : catalogue complet des 15 types publics, services communs/partagés, MiniCloud Database Studio déployé, ressources du homelab, services non utilisés et captures réelles référencées |
 | [Administration](administration.md) | Installation, releases, update/rollback, systemd, DNS/ingress/ACME, identité/RBAC, secrets, sauvegardes, diagnostic |
 | [Utilisation](usage.md) | Connexion CLI, portail, API, provider OpenTofu, secrets et exemples de commandes |
@@ -22,6 +148,8 @@ MiniCloud est un control plane homelab générique écrit en **Go**, livré avec
 | [Inventaire services et homelab](reference/services-homelab-inventory.md) | Inventaire factuel : catalogue, alias legacy, services plateforme/partagés, ressources HCL utilisées et non utilisées, routes portail |
 | [Migration vendor-neutral](operations/migration-vendor-neutral.md) | Correspondances ancien → nouveau pour CLI, OpenTofu, portail, chemins API, audit, clé DNS persistée et contrat MSI/MSAL |
 | [MiniCloud Database Studio](operations/libredb-studio.md) | Service LibreDB Studio déployé par MiniCloud (`dbstudio/studio` + PostgreSQL de gouvernance) : RBAC, connexions SQL en lecture seule, scellement lsb1, révocation, audit et exploitation |
+| [Sécurité du projet](../SECURITY.md) | Signalement privé des vulnérabilités et périmètre |
+| [Contribuer](../CONTRIBUTING.md) | Prérequis, conventions, tests et processus de PR |
 
 ## Carte du dépôt
 
@@ -111,4 +239,4 @@ secrets, Go/Python/JS/TS), `govulncheck`, `npm audit`, `actionlint`,
 ShellCheck et Trivy filesystem/misconfig.
 
 Les captures du portail et du CLI sont regroupées dans
-[`screenshots/`](screenshots/) et intégrées dans les guides.
+[captures du portail](screenshots/minicloud-overview.png) et intégrées dans les guides.

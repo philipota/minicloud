@@ -4,7 +4,7 @@ PREK ?= prek
 GRAPHIFY ?= graphify
 SHELL := /bin/bash
 
-.PHONY: help build test vet provider-test portal-install portal-check portal-build ci scan hooks prek-run graphify-update example-format example-validate
+.PHONY: help build test vet provider-test portal-install portal-check portal-build docs-build docs-serve ci scan hooks prek-run graphify-update example-format example-validate
 
 help:
 	@echo "MiniCloud — commandes :"
@@ -15,6 +15,8 @@ help:
 	@echo "  make portal-install   installe les dépendances du portail SvelteKit"
 	@echo "  make portal-check     vérifie les types Svelte/TypeScript"
 	@echo "  make portal-build     construit le portail embarqué"
+	@echo "  make docs-build       construit le site MkDocs (strict)"
+	@echo "  make docs-serve       sert le site MkDocs en local"
 	@echo "  make ci               CI locale complète"
 	@echo "  make scan             scan anti-secrets local"
 	@echo "  make hooks            active les hooks prek (pre-commit + pre-push)"
@@ -43,6 +45,12 @@ portal-check:
 
 portal-build:
 	cd portal && $(NPM) run build
+
+docs-build:
+	mkdocs build --strict
+
+docs-serve:
+	mkdocs serve
 
 scan:
 	./scripts/scan-secrets.sh .
