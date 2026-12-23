@@ -18,6 +18,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/authflow"
 	"github.com/philipota/minicloud/internal/store/ent/clocktick"
 	"github.com/philipota/minicloud/internal/store/ent/controlkey"
+	"github.com/philipota/minicloud/internal/store/ent/credentiallease"
 	"github.com/philipota/minicloud/internal/store/ent/directoryblock"
 	"github.com/philipota/minicloud/internal/store/ent/federatedidentitycredential"
 	"github.com/philipota/minicloud/internal/store/ent/groupmember"
@@ -69,6 +70,8 @@ type Client struct {
 	ClockTick *ClockTickClient
 	// ControlKey is the client for interacting with the ControlKey builders.
 	ControlKey *ControlKeyClient
+	// CredentialLease is the client for interacting with the CredentialLease builders.
+	CredentialLease *CredentialLeaseClient
 	// DirectoryBlock is the client for interacting with the DirectoryBlock builders.
 	DirectoryBlock *DirectoryBlockClient
 	// FederatedIdentityCredential is the client for interacting with the FederatedIdentityCredential builders.
@@ -156,6 +159,7 @@ func (c *Client) init() {
 	c.AuthFlow = NewAuthFlowClient(c.config)
 	c.ClockTick = NewClockTickClient(c.config)
 	c.ControlKey = NewControlKeyClient(c.config)
+	c.CredentialLease = NewCredentialLeaseClient(c.config)
 	c.DirectoryBlock = NewDirectoryBlockClient(c.config)
 	c.FederatedIdentityCredential = NewFederatedIdentityCredentialClient(c.config)
 	c.GroupMember = NewGroupMemberClient(c.config)
@@ -288,6 +292,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		AuthFlow:                    NewAuthFlowClient(cfg),
 		ClockTick:                   NewClockTickClient(cfg),
 		ControlKey:                  NewControlKeyClient(cfg),
+		CredentialLease:             NewCredentialLeaseClient(cfg),
 		DirectoryBlock:              NewDirectoryBlockClient(cfg),
 		FederatedIdentityCredential: NewFederatedIdentityCredentialClient(cfg),
 		GroupMember:                 NewGroupMemberClient(cfg),
@@ -347,6 +352,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		AuthFlow:                    NewAuthFlowClient(cfg),
 		ClockTick:                   NewClockTickClient(cfg),
 		ControlKey:                  NewControlKeyClient(cfg),
+		CredentialLease:             NewCredentialLeaseClient(cfg),
 		DirectoryBlock:              NewDirectoryBlockClient(cfg),
 		FederatedIdentityCredential: NewFederatedIdentityCredentialClient(cfg),
 		GroupMember:                 NewGroupMemberClient(cfg),
@@ -412,15 +418,16 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
-		c.AuditEvent, c.AuthFlow, c.ClockTick, c.ControlKey, c.DirectoryBlock,
-		c.FederatedIdentityCredential, c.GroupMember, c.LeaderLease, c.ManagedIdentity,
-		c.OAuthAppRole, c.OAuthAppRoleMapping, c.OAuthClient, c.OAuthConsent,
-		c.OAuthRefreshToken, c.Operation, c.OperationIdempotency, c.Principal,
-		c.PrincipalMFA, c.Project, c.RateLimitBucket, c.Resource, c.ResourceBackup,
-		c.ResourceGroup, c.ResourceIdentityAssignment, c.ResourceLock,
-		c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting, c.SetupToken,
-		c.SharedMeeting, c.SharedServiceAccount, c.Subscription, c.Tenant, c.Token,
-		c.TransitKey, c.TransitKeyVersion, c.VaultSet, c.VaultSetVersion, c.WebSession,
+		c.AuditEvent, c.AuthFlow, c.ClockTick, c.ControlKey, c.CredentialLease,
+		c.DirectoryBlock, c.FederatedIdentityCredential, c.GroupMember, c.LeaderLease,
+		c.ManagedIdentity, c.OAuthAppRole, c.OAuthAppRoleMapping, c.OAuthClient,
+		c.OAuthConsent, c.OAuthRefreshToken, c.Operation, c.OperationIdempotency,
+		c.Principal, c.PrincipalMFA, c.Project, c.RateLimitBucket, c.Resource,
+		c.ResourceBackup, c.ResourceGroup, c.ResourceIdentityAssignment,
+		c.ResourceLock, c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting,
+		c.SetupToken, c.SharedMeeting, c.SharedServiceAccount, c.Subscription,
+		c.Tenant, c.Token, c.TransitKey, c.TransitKeyVersion, c.VaultSet,
+		c.VaultSetVersion, c.WebSession,
 	} {
 		n.Use(hooks...)
 	}
@@ -430,15 +437,16 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
-		c.AuditEvent, c.AuthFlow, c.ClockTick, c.ControlKey, c.DirectoryBlock,
-		c.FederatedIdentityCredential, c.GroupMember, c.LeaderLease, c.ManagedIdentity,
-		c.OAuthAppRole, c.OAuthAppRoleMapping, c.OAuthClient, c.OAuthConsent,
-		c.OAuthRefreshToken, c.Operation, c.OperationIdempotency, c.Principal,
-		c.PrincipalMFA, c.Project, c.RateLimitBucket, c.Resource, c.ResourceBackup,
-		c.ResourceGroup, c.ResourceIdentityAssignment, c.ResourceLock,
-		c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting, c.SetupToken,
-		c.SharedMeeting, c.SharedServiceAccount, c.Subscription, c.Tenant, c.Token,
-		c.TransitKey, c.TransitKeyVersion, c.VaultSet, c.VaultSetVersion, c.WebSession,
+		c.AuditEvent, c.AuthFlow, c.ClockTick, c.ControlKey, c.CredentialLease,
+		c.DirectoryBlock, c.FederatedIdentityCredential, c.GroupMember, c.LeaderLease,
+		c.ManagedIdentity, c.OAuthAppRole, c.OAuthAppRoleMapping, c.OAuthClient,
+		c.OAuthConsent, c.OAuthRefreshToken, c.Operation, c.OperationIdempotency,
+		c.Principal, c.PrincipalMFA, c.Project, c.RateLimitBucket, c.Resource,
+		c.ResourceBackup, c.ResourceGroup, c.ResourceIdentityAssignment,
+		c.ResourceLock, c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting,
+		c.SetupToken, c.SharedMeeting, c.SharedServiceAccount, c.Subscription,
+		c.Tenant, c.Token, c.TransitKey, c.TransitKeyVersion, c.VaultSet,
+		c.VaultSetVersion, c.WebSession,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -455,6 +463,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.ClockTick.mutate(ctx, m)
 	case *ControlKeyMutation:
 		return c.ControlKey.mutate(ctx, m)
+	case *CredentialLeaseMutation:
+		return c.CredentialLease.mutate(ctx, m)
 	case *DirectoryBlockMutation:
 		return c.DirectoryBlock.mutate(ctx, m)
 	case *FederatedIdentityCredentialMutation:
@@ -1061,6 +1071,139 @@ func (c *ControlKeyClient) mutate(ctx context.Context, m *ControlKeyMutation) (V
 		return (&ControlKeyDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown ControlKey mutation op: %q", m.Op())
+	}
+}
+
+// CredentialLeaseClient is a client for the CredentialLease schema.
+type CredentialLeaseClient struct {
+	config
+}
+
+// NewCredentialLeaseClient returns a client for the CredentialLease from the given config.
+func NewCredentialLeaseClient(c config) *CredentialLeaseClient {
+	return &CredentialLeaseClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `credentiallease.Hooks(f(g(h())))`.
+func (c *CredentialLeaseClient) Use(hooks ...Hook) {
+	c.hooks.CredentialLease = append(c.hooks.CredentialLease, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `credentiallease.Intercept(f(g(h())))`.
+func (c *CredentialLeaseClient) Intercept(interceptors ...Interceptor) {
+	c.inters.CredentialLease = append(c.inters.CredentialLease, interceptors...)
+}
+
+// Create returns a builder for creating a CredentialLease entity.
+func (c *CredentialLeaseClient) Create() *CredentialLeaseCreate {
+	mutation := newCredentialLeaseMutation(c.config, OpCreate)
+	return &CredentialLeaseCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of CredentialLease entities.
+func (c *CredentialLeaseClient) CreateBulk(builders ...*CredentialLeaseCreate) *CredentialLeaseCreateBulk {
+	return &CredentialLeaseCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *CredentialLeaseClient) MapCreateBulk(slice any, setFunc func(*CredentialLeaseCreate, int)) *CredentialLeaseCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &CredentialLeaseCreateBulk{err: fmt.Errorf("calling to CredentialLeaseClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*CredentialLeaseCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &CredentialLeaseCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for CredentialLease.
+func (c *CredentialLeaseClient) Update() *CredentialLeaseUpdate {
+	mutation := newCredentialLeaseMutation(c.config, OpUpdate)
+	return &CredentialLeaseUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *CredentialLeaseClient) UpdateOne(_m *CredentialLease) *CredentialLeaseUpdateOne {
+	mutation := newCredentialLeaseMutation(c.config, OpUpdateOne, withCredentialLease(_m))
+	return &CredentialLeaseUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *CredentialLeaseClient) UpdateOneID(id int) *CredentialLeaseUpdateOne {
+	mutation := newCredentialLeaseMutation(c.config, OpUpdateOne, withCredentialLeaseID(id))
+	return &CredentialLeaseUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for CredentialLease.
+func (c *CredentialLeaseClient) Delete() *CredentialLeaseDelete {
+	mutation := newCredentialLeaseMutation(c.config, OpDelete)
+	return &CredentialLeaseDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *CredentialLeaseClient) DeleteOne(_m *CredentialLease) *CredentialLeaseDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *CredentialLeaseClient) DeleteOneID(id int) *CredentialLeaseDeleteOne {
+	builder := c.Delete().Where(credentiallease.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &CredentialLeaseDeleteOne{builder}
+}
+
+// Query returns a query builder for CredentialLease.
+func (c *CredentialLeaseClient) Query() *CredentialLeaseQuery {
+	return &CredentialLeaseQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeCredentialLease},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a CredentialLease entity by its id.
+func (c *CredentialLeaseClient) Get(ctx context.Context, id int) (*CredentialLease, error) {
+	return c.Query().Where(credentiallease.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *CredentialLeaseClient) GetX(ctx context.Context, id int) *CredentialLease {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *CredentialLeaseClient) Hooks() []Hook {
+	return c.hooks.CredentialLease
+}
+
+// Interceptors returns the client interceptors.
+func (c *CredentialLeaseClient) Interceptors() []Interceptor {
+	return c.inters.CredentialLease
+}
+
+func (c *CredentialLeaseClient) mutate(ctx context.Context, m *CredentialLeaseMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&CredentialLeaseCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&CredentialLeaseUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&CredentialLeaseUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&CredentialLeaseDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown CredentialLease mutation op: %q", m.Op())
 	}
 }
 
@@ -5855,7 +5998,7 @@ func (c *WebSessionClient) mutate(ctx context.Context, m *WebSessionMutation) (V
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		AuditEvent, AuthFlow, ClockTick, ControlKey, DirectoryBlock,
+		AuditEvent, AuthFlow, ClockTick, ControlKey, CredentialLease, DirectoryBlock,
 		FederatedIdentityCredential, GroupMember, LeaderLease, ManagedIdentity,
 		OAuthAppRole, OAuthAppRoleMapping, OAuthClient, OAuthConsent,
 		OAuthRefreshToken, Operation, OperationIdempotency, Principal, PrincipalMFA,
@@ -5866,7 +6009,7 @@ type (
 		WebSession []ent.Hook
 	}
 	inters struct {
-		AuditEvent, AuthFlow, ClockTick, ControlKey, DirectoryBlock,
+		AuditEvent, AuthFlow, ClockTick, ControlKey, CredentialLease, DirectoryBlock,
 		FederatedIdentityCredential, GroupMember, LeaderLease, ManagedIdentity,
 		OAuthAppRole, OAuthAppRoleMapping, OAuthClient, OAuthConsent,
 		OAuthRefreshToken, Operation, OperationIdempotency, Principal, PrincipalMFA,

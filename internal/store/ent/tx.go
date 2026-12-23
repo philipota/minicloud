@@ -20,6 +20,8 @@ type Tx struct {
 	ClockTick *ClockTickClient
 	// ControlKey is the client for interacting with the ControlKey builders.
 	ControlKey *ControlKeyClient
+	// CredentialLease is the client for interacting with the CredentialLease builders.
+	CredentialLease *CredentialLeaseClient
 	// DirectoryBlock is the client for interacting with the DirectoryBlock builders.
 	DirectoryBlock *DirectoryBlockClient
 	// FederatedIdentityCredential is the client for interacting with the FederatedIdentityCredential builders.
@@ -227,6 +229,7 @@ func (tx *Tx) init() {
 	tx.AuthFlow = NewAuthFlowClient(tx.config)
 	tx.ClockTick = NewClockTickClient(tx.config)
 	tx.ControlKey = NewControlKeyClient(tx.config)
+	tx.CredentialLease = NewCredentialLeaseClient(tx.config)
 	tx.DirectoryBlock = NewDirectoryBlockClient(tx.config)
 	tx.FederatedIdentityCredential = NewFederatedIdentityCredentialClient(tx.config)
 	tx.GroupMember = NewGroupMemberClient(tx.config)

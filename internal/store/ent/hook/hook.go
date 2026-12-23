@@ -57,6 +57,18 @@ func (f ControlKeyFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, 
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ControlKeyMutation", m)
 }
 
+// The CredentialLeaseFunc type is an adapter to allow the use of ordinary
+// function as CredentialLease mutator.
+type CredentialLeaseFunc func(context.Context, *ent.CredentialLeaseMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f CredentialLeaseFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.CredentialLeaseMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.CredentialLeaseMutation", m)
+}
+
 // The DirectoryBlockFunc type is an adapter to allow the use of ordinary
 // function as DirectoryBlock mutator.
 type DirectoryBlockFunc func(context.Context, *ent.DirectoryBlockMutation) (ent.Value, error)

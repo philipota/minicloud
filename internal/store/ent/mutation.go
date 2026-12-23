@@ -17,6 +17,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/authflow"
 	"github.com/philipota/minicloud/internal/store/ent/clocktick"
 	"github.com/philipota/minicloud/internal/store/ent/controlkey"
+	"github.com/philipota/minicloud/internal/store/ent/credentiallease"
 	"github.com/philipota/minicloud/internal/store/ent/directoryblock"
 	"github.com/philipota/minicloud/internal/store/ent/federatedidentitycredential"
 	"github.com/philipota/minicloud/internal/store/ent/groupmember"
@@ -69,6 +70,7 @@ const (
 	TypeAuthFlow                    = "AuthFlow"
 	TypeClockTick                   = "ClockTick"
 	TypeControlKey                  = "ControlKey"
+	TypeCredentialLease             = "CredentialLease"
 	TypeDirectoryBlock              = "DirectoryBlock"
 	TypeFederatedIdentityCredential = "FederatedIdentityCredential"
 	TypeGroupMember                 = "GroupMember"
@@ -2547,6 +2549,764 @@ func (m *ControlKeyMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *ControlKeyMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown ControlKey edge %s", name)
+}
+
+// CredentialLeaseMutation represents an operation that mutates the CredentialLease nodes in the graph.
+type CredentialLeaseMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *int
+	uid           *string
+	tenant_uid    *string
+	resource_uid  *string
+	username      *string
+	expires_at    *time.Time
+	secret_ref    *string
+	status        *string
+	created_at    *time.Time
+	updated_at    *time.Time
+	clearedFields map[string]struct{}
+	done          bool
+	oldValue      func(context.Context) (*CredentialLease, error)
+	predicates    []predicate.CredentialLease
+}
+
+var _ ent.Mutation = (*CredentialLeaseMutation)(nil)
+
+// credentialleaseOption allows management of the mutation configuration using functional options.
+type credentialleaseOption func(*CredentialLeaseMutation)
+
+// newCredentialLeaseMutation creates new mutation for the CredentialLease entity.
+func newCredentialLeaseMutation(c config, op Op, opts ...credentialleaseOption) *CredentialLeaseMutation {
+	m := &CredentialLeaseMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeCredentialLease,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withCredentialLeaseID sets the ID field of the mutation.
+func withCredentialLeaseID(id int) credentialleaseOption {
+	return func(m *CredentialLeaseMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *CredentialLease
+		)
+		m.oldValue = func(ctx context.Context) (*CredentialLease, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().CredentialLease.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withCredentialLease sets the old CredentialLease of the mutation.
+func withCredentialLease(node *CredentialLease) credentialleaseOption {
+	return func(m *CredentialLeaseMutation) {
+		m.oldValue = func(context.Context) (*CredentialLease, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m CredentialLeaseMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m CredentialLeaseMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *CredentialLeaseMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *CredentialLeaseMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().CredentialLease.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetUID sets the "uid" field.
+func (m *CredentialLeaseMutation) SetUID(s string) {
+	m.uid = &s
+}
+
+// UID returns the value of the "uid" field in the mutation.
+func (m *CredentialLeaseMutation) UID() (r string, exists bool) {
+	v := m.uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUID returns the old "uid" field's value of the CredentialLease entity.
+// If the CredentialLease object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CredentialLeaseMutation) OldUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUID: %w", err)
+	}
+	return oldValue.UID, nil
+}
+
+// ResetUID resets all changes to the "uid" field.
+func (m *CredentialLeaseMutation) ResetUID() {
+	m.uid = nil
+}
+
+// SetTenantUID sets the "tenant_uid" field.
+func (m *CredentialLeaseMutation) SetTenantUID(s string) {
+	m.tenant_uid = &s
+}
+
+// TenantUID returns the value of the "tenant_uid" field in the mutation.
+func (m *CredentialLeaseMutation) TenantUID() (r string, exists bool) {
+	v := m.tenant_uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantUID returns the old "tenant_uid" field's value of the CredentialLease entity.
+// If the CredentialLease object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CredentialLeaseMutation) OldTenantUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantUID: %w", err)
+	}
+	return oldValue.TenantUID, nil
+}
+
+// ResetTenantUID resets all changes to the "tenant_uid" field.
+func (m *CredentialLeaseMutation) ResetTenantUID() {
+	m.tenant_uid = nil
+}
+
+// SetResourceUID sets the "resource_uid" field.
+func (m *CredentialLeaseMutation) SetResourceUID(s string) {
+	m.resource_uid = &s
+}
+
+// ResourceUID returns the value of the "resource_uid" field in the mutation.
+func (m *CredentialLeaseMutation) ResourceUID() (r string, exists bool) {
+	v := m.resource_uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResourceUID returns the old "resource_uid" field's value of the CredentialLease entity.
+// If the CredentialLease object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CredentialLeaseMutation) OldResourceUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResourceUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResourceUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResourceUID: %w", err)
+	}
+	return oldValue.ResourceUID, nil
+}
+
+// ResetResourceUID resets all changes to the "resource_uid" field.
+func (m *CredentialLeaseMutation) ResetResourceUID() {
+	m.resource_uid = nil
+}
+
+// SetUsername sets the "username" field.
+func (m *CredentialLeaseMutation) SetUsername(s string) {
+	m.username = &s
+}
+
+// Username returns the value of the "username" field in the mutation.
+func (m *CredentialLeaseMutation) Username() (r string, exists bool) {
+	v := m.username
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUsername returns the old "username" field's value of the CredentialLease entity.
+// If the CredentialLease object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CredentialLeaseMutation) OldUsername(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUsername is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUsername requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUsername: %w", err)
+	}
+	return oldValue.Username, nil
+}
+
+// ResetUsername resets all changes to the "username" field.
+func (m *CredentialLeaseMutation) ResetUsername() {
+	m.username = nil
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (m *CredentialLeaseMutation) SetExpiresAt(t time.Time) {
+	m.expires_at = &t
+}
+
+// ExpiresAt returns the value of the "expires_at" field in the mutation.
+func (m *CredentialLeaseMutation) ExpiresAt() (r time.Time, exists bool) {
+	v := m.expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExpiresAt returns the old "expires_at" field's value of the CredentialLease entity.
+// If the CredentialLease object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CredentialLeaseMutation) OldExpiresAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExpiresAt: %w", err)
+	}
+	return oldValue.ExpiresAt, nil
+}
+
+// ResetExpiresAt resets all changes to the "expires_at" field.
+func (m *CredentialLeaseMutation) ResetExpiresAt() {
+	m.expires_at = nil
+}
+
+// SetSecretRef sets the "secret_ref" field.
+func (m *CredentialLeaseMutation) SetSecretRef(s string) {
+	m.secret_ref = &s
+}
+
+// SecretRef returns the value of the "secret_ref" field in the mutation.
+func (m *CredentialLeaseMutation) SecretRef() (r string, exists bool) {
+	v := m.secret_ref
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSecretRef returns the old "secret_ref" field's value of the CredentialLease entity.
+// If the CredentialLease object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CredentialLeaseMutation) OldSecretRef(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSecretRef is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSecretRef requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSecretRef: %w", err)
+	}
+	return oldValue.SecretRef, nil
+}
+
+// ResetSecretRef resets all changes to the "secret_ref" field.
+func (m *CredentialLeaseMutation) ResetSecretRef() {
+	m.secret_ref = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *CredentialLeaseMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *CredentialLeaseMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the CredentialLease entity.
+// If the CredentialLease object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CredentialLeaseMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *CredentialLeaseMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *CredentialLeaseMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *CredentialLeaseMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the CredentialLease entity.
+// If the CredentialLease object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CredentialLeaseMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *CredentialLeaseMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *CredentialLeaseMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *CredentialLeaseMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the CredentialLease entity.
+// If the CredentialLease object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CredentialLeaseMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *CredentialLeaseMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// Where appends a list predicates to the CredentialLeaseMutation builder.
+func (m *CredentialLeaseMutation) Where(ps ...predicate.CredentialLease) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the CredentialLeaseMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *CredentialLeaseMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.CredentialLease, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *CredentialLeaseMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *CredentialLeaseMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (CredentialLease).
+func (m *CredentialLeaseMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *CredentialLeaseMutation) Fields() []string {
+	fields := make([]string, 0, 9)
+	if m.uid != nil {
+		fields = append(fields, credentiallease.FieldUID)
+	}
+	if m.tenant_uid != nil {
+		fields = append(fields, credentiallease.FieldTenantUID)
+	}
+	if m.resource_uid != nil {
+		fields = append(fields, credentiallease.FieldResourceUID)
+	}
+	if m.username != nil {
+		fields = append(fields, credentiallease.FieldUsername)
+	}
+	if m.expires_at != nil {
+		fields = append(fields, credentiallease.FieldExpiresAt)
+	}
+	if m.secret_ref != nil {
+		fields = append(fields, credentiallease.FieldSecretRef)
+	}
+	if m.status != nil {
+		fields = append(fields, credentiallease.FieldStatus)
+	}
+	if m.created_at != nil {
+		fields = append(fields, credentiallease.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, credentiallease.FieldUpdatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *CredentialLeaseMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case credentiallease.FieldUID:
+		return m.UID()
+	case credentiallease.FieldTenantUID:
+		return m.TenantUID()
+	case credentiallease.FieldResourceUID:
+		return m.ResourceUID()
+	case credentiallease.FieldUsername:
+		return m.Username()
+	case credentiallease.FieldExpiresAt:
+		return m.ExpiresAt()
+	case credentiallease.FieldSecretRef:
+		return m.SecretRef()
+	case credentiallease.FieldStatus:
+		return m.Status()
+	case credentiallease.FieldCreatedAt:
+		return m.CreatedAt()
+	case credentiallease.FieldUpdatedAt:
+		return m.UpdatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *CredentialLeaseMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case credentiallease.FieldUID:
+		return m.OldUID(ctx)
+	case credentiallease.FieldTenantUID:
+		return m.OldTenantUID(ctx)
+	case credentiallease.FieldResourceUID:
+		return m.OldResourceUID(ctx)
+	case credentiallease.FieldUsername:
+		return m.OldUsername(ctx)
+	case credentiallease.FieldExpiresAt:
+		return m.OldExpiresAt(ctx)
+	case credentiallease.FieldSecretRef:
+		return m.OldSecretRef(ctx)
+	case credentiallease.FieldStatus:
+		return m.OldStatus(ctx)
+	case credentiallease.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case credentiallease.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown CredentialLease field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *CredentialLeaseMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case credentiallease.FieldUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUID(v)
+		return nil
+	case credentiallease.FieldTenantUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantUID(v)
+		return nil
+	case credentiallease.FieldResourceUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResourceUID(v)
+		return nil
+	case credentiallease.FieldUsername:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUsername(v)
+		return nil
+	case credentiallease.FieldExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExpiresAt(v)
+		return nil
+	case credentiallease.FieldSecretRef:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSecretRef(v)
+		return nil
+	case credentiallease.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case credentiallease.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case credentiallease.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown CredentialLease field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *CredentialLeaseMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *CredentialLeaseMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *CredentialLeaseMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown CredentialLease numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *CredentialLeaseMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *CredentialLeaseMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *CredentialLeaseMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown CredentialLease nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *CredentialLeaseMutation) ResetField(name string) error {
+	switch name {
+	case credentiallease.FieldUID:
+		m.ResetUID()
+		return nil
+	case credentiallease.FieldTenantUID:
+		m.ResetTenantUID()
+		return nil
+	case credentiallease.FieldResourceUID:
+		m.ResetResourceUID()
+		return nil
+	case credentiallease.FieldUsername:
+		m.ResetUsername()
+		return nil
+	case credentiallease.FieldExpiresAt:
+		m.ResetExpiresAt()
+		return nil
+	case credentiallease.FieldSecretRef:
+		m.ResetSecretRef()
+		return nil
+	case credentiallease.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case credentiallease.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case credentiallease.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown CredentialLease field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *CredentialLeaseMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *CredentialLeaseMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *CredentialLeaseMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *CredentialLeaseMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *CredentialLeaseMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *CredentialLeaseMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *CredentialLeaseMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown CredentialLease unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *CredentialLeaseMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown CredentialLease edge %s", name)
 }
 
 // DirectoryBlockMutation represents an operation that mutates the DirectoryBlock nodes in the graph.

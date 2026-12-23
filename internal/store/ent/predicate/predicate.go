@@ -18,6 +18,9 @@ type ClockTick func(*sql.Selector)
 // ControlKey is the predicate function for controlkey builders.
 type ControlKey func(*sql.Selector)
 
+// CredentialLease is the predicate function for credentiallease builders.
+type CredentialLease func(*sql.Selector)
+
 // DirectoryBlock is the predicate function for directoryblock builders.
 type DirectoryBlock func(*sql.Selector)
 

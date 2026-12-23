@@ -16,6 +16,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/authflow"
 	"github.com/philipota/minicloud/internal/store/ent/clocktick"
 	"github.com/philipota/minicloud/internal/store/ent/controlkey"
+	"github.com/philipota/minicloud/internal/store/ent/credentiallease"
 	"github.com/philipota/minicloud/internal/store/ent/directoryblock"
 	"github.com/philipota/minicloud/internal/store/ent/federatedidentitycredential"
 	"github.com/philipota/minicloud/internal/store/ent/groupmember"
@@ -116,6 +117,7 @@ func checkColumn(t, c string) error {
 			authflow.Table:                    authflow.ValidColumn,
 			clocktick.Table:                   clocktick.ValidColumn,
 			controlkey.Table:                  controlkey.ValidColumn,
+			credentiallease.Table:             credentiallease.ValidColumn,
 			directoryblock.Table:              directoryblock.ValidColumn,
 			federatedidentitycredential.Table: federatedidentitycredential.ValidColumn,
 			groupmember.Table:                 groupmember.ValidColumn,

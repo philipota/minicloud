@@ -94,6 +94,37 @@ var (
 		Columns:    ControlKeysColumns,
 		PrimaryKey: []*schema.Column{ControlKeysColumns[0]},
 	}
+	// CredentialLeasesColumns holds the columns for the "credential_leases" table.
+	CredentialLeasesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "uid", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
+		{Name: "resource_uid", Type: field.TypeString, Size: 64},
+		{Name: "username", Type: field.TypeString, Size: 128},
+		{Name: "expires_at", Type: field.TypeTime},
+		{Name: "secret_ref", Type: field.TypeString, Size: 255},
+		{Name: "status", Type: field.TypeString, Size: 32, Default: "active"},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// CredentialLeasesTable holds the schema information for the "credential_leases" table.
+	CredentialLeasesTable = &schema.Table{
+		Name:       "credential_leases",
+		Columns:    CredentialLeasesColumns,
+		PrimaryKey: []*schema.Column{CredentialLeasesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "credentiallease_resource_uid_username_status",
+				Unique:  true,
+				Columns: []*schema.Column{CredentialLeasesColumns[3], CredentialLeasesColumns[4], CredentialLeasesColumns[7]},
+			},
+			{
+				Name:    "credentiallease_expires_at",
+				Unique:  false,
+				Columns: []*schema.Column{CredentialLeasesColumns[5]},
+			},
+		},
+	}
 	// DirectoryBlocksColumns holds the columns for the "directory_blocks" table.
 	DirectoryBlocksColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -967,6 +998,7 @@ var (
 		AuthFlowsTable,
 		ClockTicksTable,
 		ControlKeysTable,
+		CredentialLeasesTable,
 		DirectoryBlocksTable,
 		FederatedIdentityCredentialsTable,
 		GroupMembersTable,
@@ -1018,6 +1050,9 @@ func init() {
 	}
 	ControlKeysTable.Annotation = &entsql.Annotation{
 		Table: "control_keys",
+	}
+	CredentialLeasesTable.Annotation = &entsql.Annotation{
+		Table: "credential_leases",
 	}
 	DirectoryBlocksTable.Annotation = &entsql.Annotation{
 		Table: "directory_blocks",

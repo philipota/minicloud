@@ -6,6 +6,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/auditevent"
 	"github.com/philipota/minicloud/internal/store/ent/authflow"
 	"github.com/philipota/minicloud/internal/store/ent/controlkey"
+	"github.com/philipota/minicloud/internal/store/ent/credentiallease"
 	"github.com/philipota/minicloud/internal/store/ent/directoryblock"
 	"github.com/philipota/minicloud/internal/store/ent/federatedidentitycredential"
 	"github.com/philipota/minicloud/internal/store/ent/groupmember"
@@ -125,6 +126,34 @@ func init() {
 	controlkeyDescName := controlkeyFields[0].Descriptor()
 	// controlkey.NameValidator is a validator for the "name" field. It is called by the builders before save.
 	controlkey.NameValidator = controlkeyDescName.Validators[0].(func(string) error)
+	credentialleaseFields := schema.CredentialLease{}.Fields()
+	_ = credentialleaseFields
+	// credentialleaseDescUID is the schema descriptor for uid field.
+	credentialleaseDescUID := credentialleaseFields[0].Descriptor()
+	// credentiallease.UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	credentiallease.UIDValidator = credentialleaseDescUID.Validators[0].(func(string) error)
+	// credentialleaseDescTenantUID is the schema descriptor for tenant_uid field.
+	credentialleaseDescTenantUID := credentialleaseFields[1].Descriptor()
+	// credentiallease.TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	credentiallease.TenantUIDValidator = credentialleaseDescTenantUID.Validators[0].(func(string) error)
+	// credentialleaseDescResourceUID is the schema descriptor for resource_uid field.
+	credentialleaseDescResourceUID := credentialleaseFields[2].Descriptor()
+	// credentiallease.ResourceUIDValidator is a validator for the "resource_uid" field. It is called by the builders before save.
+	credentiallease.ResourceUIDValidator = credentialleaseDescResourceUID.Validators[0].(func(string) error)
+	// credentialleaseDescUsername is the schema descriptor for username field.
+	credentialleaseDescUsername := credentialleaseFields[3].Descriptor()
+	// credentiallease.UsernameValidator is a validator for the "username" field. It is called by the builders before save.
+	credentiallease.UsernameValidator = credentialleaseDescUsername.Validators[0].(func(string) error)
+	// credentialleaseDescSecretRef is the schema descriptor for secret_ref field.
+	credentialleaseDescSecretRef := credentialleaseFields[5].Descriptor()
+	// credentiallease.SecretRefValidator is a validator for the "secret_ref" field. It is called by the builders before save.
+	credentiallease.SecretRefValidator = credentialleaseDescSecretRef.Validators[0].(func(string) error)
+	// credentialleaseDescStatus is the schema descriptor for status field.
+	credentialleaseDescStatus := credentialleaseFields[6].Descriptor()
+	// credentiallease.DefaultStatus holds the default value on creation for the status field.
+	credentiallease.DefaultStatus = credentialleaseDescStatus.Default.(string)
+	// credentiallease.StatusValidator is a validator for the "status" field. It is called by the builders before save.
+	credentiallease.StatusValidator = credentialleaseDescStatus.Validators[0].(func(string) error)
 	directoryblockFields := schema.DirectoryBlock{}.Fields()
 	_ = directoryblockFields
 	// directoryblockDescTenantUID is the schema descriptor for tenant_uid field.
