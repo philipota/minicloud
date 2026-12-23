@@ -56,7 +56,7 @@ func TestK3sEnsureGeneratesPodWithSidecarsAndLifecycle(t *testing.T) {
 	if !obs.Running || obs.HostPorts["http"] != 18080 {
 		t.Fatalf("obs=%+v", obs)
 	}
-	for _, want := range []string{`"kind":"Deployment"`, `"kind":"Secret"`, `"name":"msi-sidecar"`, `"name":"tls-sidecar"`, `"hostPort":18080`, `"containerPort":41000`, `"name":"APP_MODE"`} {
+	for _, want := range []string{`"kind":"Deployment"`, `"kind":"Secret"`, `"kind":"Service"`, `"kind":"NetworkPolicy"`, `"name":"msi-sidecar"`, `"name":"tls-sidecar"`, `"hostPort":18080`, `"containerPort":41000`, `"name":"APP_MODE"`} {
 		if !strings.Contains(runner.manifest, want) {
 			t.Fatalf("manifest missing %q:\n%s", want, runner.manifest)
 		}

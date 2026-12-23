@@ -360,6 +360,44 @@ func (d *Driver) Apply(ctx context.Context, spec cloudruntime.ServiceSpec) error
 		},
 	}
 	items = append(items, deployment)
+	servicePorts := []map[string]any{}
+	for i, p := range spec.Ports {
+		target := p.ContainerPort
+		if tlsEnabled {
+			target = tlssidecar.DefaultFirstPort + i
+		}
+		servicePorts = append(servicePorts, map[string]any{
+			"name": fmt.Sprintf("port-%d", i), "port": p.ContainerPort, "targetPort": target,
+			"protocol": strings.ToUpper(firstNonEmpty(p.Protocol, "tcp")),
+		})
+	}
+	if len(servicePorts) > 0 {
+		items = append(items, map[string]any{
+			"apiVersion": "v1", "kind": "Service",
+			"metadata": map[string]any{"name": d.resourceName(spec.ResourceUID), "namespace": d.cfg.Namespace, "labels": map[string]any{"minicloud.resource": spec.ResourceUID}},
+			"spec":     map[string]any{"type": "ClusterIP", "selector": map[string]any{"minicloud.resource": spec.ResourceUID}, "ports": servicePorts},
+		})
+		npPorts := []map[string]any{}
+		for i, p := range spec.Ports {
+			port := p.ContainerPort
+			if tlsEnabled {
+				port = tlssidecar.DefaultFirstPort + i
+			}
+			npPorts = append(npPorts, map[string]any{"port": port, "protocol": strings.ToUpper(firstNonEmpty(p.Protocol, "tcp"))})
+		}
+		items = append(items, map[string]any{
+			"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
+			"metadata": map[string]any{"name": d.resourceName(spec.ResourceUID), "namespace": d.cfg.Namespace, "labels": map[string]any{"minicloud.resource": spec.ResourceUID}},
+			"spec": map[string]any{
+				"podSelector": map[string]any{"matchLabels": map[string]any{"minicloud.resource": spec.ResourceUID}},
+				"policyTypes": []string{"Ingress"},
+				"ingress": []any{map[string]any{
+					"from":  []any{map[string]any{"namespaceSelector": map[string]any{}}},
+					"ports": npPorts,
+				}},
+			},
+		})
+	}
 	list := map[string]any{"apiVersion": "v1", "kind": "List", "items": items}
 	raw, err := json.Marshal(list)
 	if err != nil {
@@ -483,7 +521,7 @@ func (d *Driver) Observe(ctx context.Context, resourceUID string) (cloudruntime.
 }
 
 func (d *Driver) Delete(ctx context.Context, resourceUID string) error {
-	out, err := d.cfg.Runner.Run(ctx, d.cfg.KubectlBin, d.kubeArgs("delete", "deployment,secret", "-n", d.cfg.Namespace, "-l", "minicloud.resource="+resourceUID, "--ignore-not-found=true")...)
+	out, err := d.cfg.Runner.Run(ctx, d.cfg.KubectlBin, d.kubeArgs("delete", "deployment,secret,service,networkpolicy", "-n", d.cfg.Namespace, "-l", "minicloud.resource="+resourceUID, "--ignore-not-found=true")...)
 	if err != nil {
 		return fmt.Errorf("kubectl delete: %w: %s", err, strings.TrimSpace(string(out)))
 	}
