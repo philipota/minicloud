@@ -151,3 +151,31 @@ Périmètre : `provider-opentofu/*`, `portal/src/*`, `internal/cli/*`,
 - Exposer VPN self-service et credentials DB dans portail/CLI/Terraform si routes prêtes ;
 - compléter la matrice d’administration ;
 - valider portail/CLI/provider.
+
+## Chiffrage de la convergence finale (sans nouvelle fonctionnalité)
+
+Hypothèses : 1 jour-homme = 7 h effectives, périmètre limité au câblage/tests des
+capacités déjà spécifiées, pas de refonte du control plane, CI locale existante.
+
+| Atelier | Contenu | Charge | Dépendances |
+|---|---|---:|---|
+| L | Finalisation services partagés : détail/suppression Meet, config/resync des services, persistance config VPN | 2,5 j | H |
+| M | Routage SDK Azure : hostnames vault/blob, entrées OpenAPI, compatibilité chemins SDK, tests wire-level | 3 j | A/G |
+| N | Service Bus/Event Hubs AMQP 1.0 + CBS/JWT et management DNS Azure-like | 4 j | azurecompat |
+| O | Gateways réseau SQL/cache (validation jeton + listener/proxy) et tests | 3 j | B |
+| P | Tests E2E/SDK réels conditionnels, docs, matrice d’administration, CI | 2,5 j | L/M/N/O |
+| **Total** | | **15 j-h** | |
+
+- **Parallélisation cible** : 4 agents simultanés (L/M/N/O) puis P.
+- **Durée calendaire** : ~3–4 jours avec 4 agents, **+30 % de marge** (risque
+  d’intégration/réseaux/SDK) soit **~20 j-h / 4–5 jours**.
+- **Coût indicatif** : 15 j-h × taux journalier (ex. 500 €/j = 7 500 € ; 800 €/j =
+  12 000 €), hors infrastructure et hors temps de revue/merge.
+- **Chemin critique** : M (routage SDK) → N (Service Bus/DNS) → P (E2E/SDK).
+
+### Critères de chiffrage
+
+- 1 j-h par atelier = implémentation + tests unitaires/wire-level + doc locale.
+- 0,5 j-h de marge par atelier pour conflits de routes/CI.
+- Une réduction de périmètre (ex. reporter Service Bus ou les gateways réseau) réduit
+  le total de 4 j-h ou 3 j-h respectivement, sans toucher aux autres ateliers.
