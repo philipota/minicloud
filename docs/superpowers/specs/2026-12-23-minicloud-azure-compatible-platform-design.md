@@ -9,8 +9,9 @@ Il remplace les choix itératifs antérieurs lorsqu'ils divergent : **MariaDB un
 Azure** sans Vaultwarden, **compatibilité Azure généralisée**, **administration dans les
 quatre surfaces API/CLI/portail/Terraform (OpenTofu)**, réutilisation de composants open
 source, **stockage objet unifié autour de MinIO/S3**, **ActiveMQ Artemis seul courtier
-de messages** et **services partagés avec comptes utilisateurs automatiques** (**Snikket**
-pour le chat XMPP et **MiniCloud Drive / Sync-in** pour le stockage fichiers).
+de messages**, **services partagés avec comptes utilisateurs automatiques** (**MiniCloud
+Chat**, backend interne Snikket/Prosody, et **MiniCloud Drive / Sync-in**) et
+**noms publics génériques** (Snikket reste un détail de backend interne).
 
 Specs et plans liés :
 
@@ -138,12 +139,16 @@ Principes non négociables :
   `shared: true`), accessible à tous les utilisateurs actifs d'un tenant sans création
   d'une ressource par souscription. Il est listé dans `GET /api/v1/platform/services`,
   configurable par tenant/plateforme et sauvegardé/restauré.
-- **Snikket** (`shared/snikket`) : instance partagée de messagerie XMPP basée sur
-  Snikket/Prosody (messages 1:1, groupes/MUC, invitations), TLS interne, stockage
-  persistant et backup/restore. Chaque utilisateur actif de MiniCloud reçoit
-  automatiquement un compte Snikket avec un JID déterministe et unique par tenant
+- **MiniCloud Chat** (`shared/chat`) : nom public générique du service de messagerie
+  instantanée et groupes, équivalent fonctionnel de Google Chat / Microsoft Teams / Slack.
+  Le backend open source **Snikket/Prosody** est un détail d'implémentation interne,
+  remplaçable, documenté uniquement dans le registre des composants et la documentation
+  d'exploitation ; il n'apparaît pas dans les contrats publics API/CLI/portail/Terraform.
+  L'instance est partagée (messages 1:1, groupes/MUC, invitations), avec TLS interne,
+  stockage persistant et backup/restore. Chaque utilisateur actif de MiniCloud reçoit
+  automatiquement un compte MiniCloud Chat avec un JID déterministe et unique par tenant
   (dérivé de `tenantUID` + `principalUID`, sans collision inter-tenant), nom et email
-  synchronisés. L'authentification utilise le chemin SSO maintenu par Snikket/Prosody
+  synchronisés. L'authentification utilise le chemin SSO maintenu par le backend
   (OIDC/authentification externe) s'il est disponible dans la version épinglée ; sinon
   l'adaptateur crée le compte via l'interface officielle et remet un lien/secret court à
   usage unique par le portail ou KeyVault, sans intervention administrateur et sans
@@ -178,7 +183,7 @@ Principes non négociables :
 - **Administration dans les quatre surfaces** : activation/désactivation, domaine,
   quotas par défaut, mapping de groupes, `autoProvision`, statut des comptes et
   déclenchement d'une réconciliation sont disponibles via API, CLI, portail et
-  Terraform/OpenTofu. Le portail expose les entrées « Snikket » et « MiniCloud Drive »
+  Terraform/OpenTofu. Le portail expose les entrées « MiniCloud Chat » et « MiniCloud Drive »
   dans Services MiniCloud avec accès direct et état du compte. Terraform utilise une
   ressource `minicloud_shared_service` pour la configuration et une data source
   `minicloud_shared_service_accounts` pour l'état ; les comptes utilisateurs ne sont pas
@@ -233,7 +238,7 @@ Principes non négociables :
 | Cache | `cache/valkey`, `cache/memcached` | Valkey, Memcached | clients standards + TLS/auth | **Redis retiré du public** |
 | Stockage objet | `storage/object` (alias `storage/s3`) | MinIO unique | S3 + Azure Blob REST sur mêmes données | **pas de second backend Blob** |
 | Fichiers | `shared/drive` (MiniCloud Drive, comptes personnels auto) + `storage/drive` (drives dédiés) | Sync-in unique | HTTP/WebDAV, OIDC SSO, provisioning automatique | pas de second moteur Drive |
-| Chat / XMPP | `shared/snikket` (comptes utilisateurs auto) | Snikket/Prosody | XMPP TLS, SSO ou accès court, groupes/MUC | Snikket seul moteur chat |
+| Chat / XMPP | `shared/chat` — **MiniCloud Chat** (comptes utilisateurs auto) | Snikket/Prosody (interne) | XMPP TLS, SSO ou accès court, groupes/MUC | nom public générique ; Snikket seul moteur interne |
 | Git | `dev/git` | Forgejo | HTTP/Git TLS | — |
 | Messagerie | `messaging/broker` | ActiveMQ Artemis | AMQP 1.0, JMS, MQTT 5, Azure Service Bus/Event Hubs AMQP/CBS | **NATS et Mosquitto retirés** |
 | Réseau | DNS zone/records, ingress, DDNS, `network/vpn` | natif, wg-easy | DNS Azure-like, RFC2136/DDNS, ACME | — |
@@ -246,7 +251,7 @@ Principes non négociables :
 
 Toute nouvelle fonctionnalité (ressource, action, réglage versionné, statut, provider
 DNS, protocole de stockage/messagerie, credentials courts, identité, PKI, backup,
-observabilité, services partagés Snikket et MiniCloud Drive, comptes automatiques et
+observabilité, services partagés MiniCloud Chat et MiniCloud Drive, comptes automatiques et
 réconciliation) doit être administrable de façon cohérente :
 
 1. **API** : endpoint REST `/api/v1` (ou surface Azure-compatible additive) avec schéma
@@ -278,7 +283,7 @@ l'API existants plutôt que de dupliquer la logique métier.
   ClusterIP, ConfigMaps/Secrets, PVC, NetworkPolicy, hostPath limité aux certificats)
   présentent les mêmes contrats ; aucun port de sidecar n'est publié.
 - Sauvegardes/restauration testées pour les services à état (SQL, object storage,
-  Drive, Git, vault, Snikket et comptes/espaces partagés) ; santé, métriques, audit et
+  Drive, Git, vault, MiniCloud Chat et comptes/espaces partagés) ; santé, métriques, audit et
   notifications accessibles dans les quatre surfaces ; RPO/RTO et limites documentés.
 - Runtime mono-nœud, k3s mono-nœud/Deployment : pas de promesse HA multi-nœuds.
 
@@ -306,11 +311,11 @@ l'API existants plutôt que de dupliquer la logique métier.
    portail, Terraform/OpenTofu et tests verts ; la CI, les scans sécurité, Graphify et la
    documentation sont à jour et honnêtes sur les limites.
 9. Chaque utilisateur actif de MiniCloud dispose automatiquement, sans action
-   administrateur, d'un compte Snikket et d'un compte/espace personnel MiniCloud Drive
+   administrateur, d'un compte MiniCloud Chat et d'un compte/espace personnel MiniCloud Drive
    (Sync-in), avec SSO ou accès sûr sans secret exposé ; les modifications et
    désactivations/suppressions utilisateur sont propagées dans un délai borné, et
    l'activation d'un service partagé fait un backfill des utilisateurs existants.
-10. Les services partagés Snikket et MiniCloud Drive sont administrables dans API, CLI,
+10. Les services partagés MiniCloud Chat et MiniCloud Drive sont administrables dans API, CLI,
     portail et Terraform/OpenTofu (configuration, statut des comptes, réconciliation),
     isolés par tenant, sauvegardés/restaurés, et n'introduisent aucun second moteur
     XMPP ou Drive.
