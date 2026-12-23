@@ -247,6 +247,9 @@ func resourceGeneric() *schema.Resource {
 				if err := json.Unmarshal([]byte(i.(string)), &v); err != nil {
 					return nil, []error{err}
 				}
+				if _, ok := v.(map[string]any); !ok {
+					return nil, []error{errors.New("spec doit être un objet JSON")}
+				}
 				return nil, nil
 			}},
 			"tags":               {Type: schema.TypeMap, Optional: true, Elem: &schema.Schema{Type: schema.TypeString}},

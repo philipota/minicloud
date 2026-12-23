@@ -148,6 +148,68 @@ func TestManagedServiceSpecSchemasAreStrict(t *testing.T) {
 	}
 }
 
+func TestDeclarativeServiceContractsAndDefaultSpecs(t *testing.T) {
+	cat, rsvc, _, _, _ := setup(t)
+	if len(cat.Services()) == 0 {
+		t.Fatal("no public services")
+	}
+	typeChecks := map[string]any{
+		"dev/git":               (*gitProvider)(nil),
+		"sql/postgresql":        (*sqlProvider)(nil),
+		"sql/mysql":             (*sqlProvider)(nil),
+		"storage/s3":            (*s3Provider)(nil),
+		"storage/drive":         (*driveProvider)(nil),
+		"messaging/broker":      (*messagingProvider)(nil),
+		"messaging/eventbroker": (*messagingProvider)(nil),
+		"network/vpn":           (*vpnProvider)(nil),
+	}
+	for key, want := range typeChecks {
+		parts := strings.SplitN(key, "/", 2)
+		prov := mustProvider(t, rsvc, parts[0], parts[1])
+		if fmt.Sprintf("%T", prov) != fmt.Sprintf("%T", want) {
+			t.Fatalf("provider %s type=%T want %T", key, prov, want)
+		}
+		if _, ok := prov.(resources.ParamActioner); !ok {
+			t.Fatalf("provider %s missing ParamActioner", key)
+		}
+		if _, ok := prov.(resources.Observer); !ok {
+			t.Fatalf("provider %s missing Observer", key)
+		}
+	}
+	if _, ok := mustProvider(t, rsvc, "storage", "drive").(DriveBackend); !ok {
+		t.Fatal("drive provider missing DriveBackend")
+	}
+	if _, ok := mustProvider(t, rsvc, "messaging", "broker").(BrokerBackend); !ok {
+		t.Fatal("messaging provider missing BrokerBackend")
+	}
+	if _, ok := mustProvider(t, rsvc, "network", "vpn").(VPNBackend); !ok {
+		t.Fatal("vpn provider missing VPNBackend")
+	}
+	// Existing default/minimal specs remain accepted and apply across every
+	// declarative service contract.
+	for _, key := range []string{
+		"sql/postgresql", "sql/mysql", "storage/s3", "storage/drive",
+		"dev/git", "messaging/broker", "messaging/eventbroker", "network/vpn", "web/static",
+	} {
+		parts := strings.SplitN(key, "/", 2)
+		rtType, err := cat.Get(parts[0], parts[1])
+		if err != nil {
+			t.Fatalf("catalog %s: %v", key, err)
+		}
+		prov := mustProvider(t, rsvc, parts[0], parts[1])
+		uid, _ := domain.NewUID()
+		spec := json.RawMessage(`{"storageGb":10}`)
+		if key == "network/vpn" || key == "web/static" {
+			spec = json.RawMessage(`{"storageGb":1}`)
+		}
+		r := domain.Resource{UID: uid, Name: "svc", Provider: parts[0], Type: parts[1], TenantUID: "t1", Plan: rtType.Plans[0].Name, Spec: spec}
+		status, out, _, err := prov.Apply(context.Background(), domain.Operation{UID: "op-default"}, r)
+		if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded || out["port"] == nil {
+			t.Fatalf("default spec %s apply=%+v out=%v err=%v", key, status, out, err)
+		}
+	}
+}
+
 func mustProvider(t *testing.T, rsvc *resources.Service, provider, kind string) resources.Provider {
 	t.Helper()
 	p, ok := rsvc.Provider(provider, kind)

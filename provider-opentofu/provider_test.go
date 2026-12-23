@@ -10,6 +10,29 @@ import (
 	"testing"
 )
 
+func TestProviderGenericResourceSpecObjectValidation(t *testing.T) {
+	p := Provider()
+	if err := p.InternalValidate(); err != nil {
+		t.Fatal(err)
+	}
+	res := p.ResourcesMap["minicloud_resource"]
+	if res == nil {
+		t.Fatal("missing minicloud_resource")
+	}
+	validate := res.Schema["spec"].ValidateFunc
+	if validate == nil {
+		t.Fatal("minicloud_resource.spec missing ValidateFunc")
+	}
+	if _, errs := validate(`{"storageGb":10,"files":{"index.html":"ok"}}`, "spec"); len(errs) != 0 {
+		t.Fatalf("valid object spec rejected: %v", errs)
+	}
+	for _, invalid := range []string{`[1,2]`, `"string"`, `null`, `not-json`} {
+		if _, errs := validate(invalid, "spec"); len(errs) == 0 {
+			t.Fatalf("non-object or invalid spec accepted: %s", invalid)
+		}
+	}
+}
+
 func TestProviderSchemaAndClientLifecycle(t *testing.T) {
 	p := Provider()
 	if err := p.InternalValidate(); err != nil {
