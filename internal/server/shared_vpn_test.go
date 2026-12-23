@@ -316,3 +316,81 @@ func TestSharedVPNUsesEnvironmentConfiguration(t *testing.T) {
 		t.Fatalf("env config=%q", config)
 	}
 }
+
+func TestSharedVPNPeerConfigPersistsAcrossRestartAndFallback(t *testing.T) {
+	env := newVPNTestEnv(t)
+	peersPath := env.readerPath
+	st, created, _ := env.do("POST", peersPath, env.ownerToken, map[string]any{"name": "restart-laptop"}, nil)
+	if st != 201 {
+		t.Fatalf("create=%d %v", st, created)
+	}
+	peerID := created["id"].(string)
+	config := created["config"].(string)
+	privateKey := created["privateKey"].(string)
+	configPath := peersPath + "/" + peerID + "/config"
+
+	// Simulate a full server restart with fresh in-memory state but the same
+	// persistent store and encrypted secrets service.
+	srv2, err := New(Config{StateDir: t.TempDir()}, env.srv.deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv2.Close)
+	srv2.SetSharedVPNAdapter(env.adapter)
+	srv2.RegisterSharedVPNRoutes()
+	ts2 := httptest.NewServer(srv2.Handler())
+	t.Cleanup(ts2.Close)
+	req, _ := http.NewRequest(http.MethodGet, ts2.URL+configPath, nil)
+	req.Header.Set("Authorization", "Bearer "+env.ownerToken)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("config after restart=%d", res.StatusCode)
+	}
+	var restarted map[string]any
+	if err := json.NewDecoder(res.Body).Decode(&restarted); err != nil {
+		t.Fatal(err)
+	}
+	if restarted["config"] != config || restarted["privateKey"] != privateKey {
+		t.Fatalf("restart config mismatch: %v", restarted)
+	}
+	// The persisted payload is encrypted and never contains plaintext material.
+	secretsList := auditRaw(t, env.testEnv)
+	for _, forbidden := range []string{config, privateKey} {
+		if strings.Contains(secretsList, forbidden) {
+			t.Fatalf("audit leaked persisted VPN material")
+		}
+	}
+
+	// Revocation removes the persisted secret too.
+	if st, _, _ := env.do("DELETE", peersPath+"/"+peerID, env.ownerToken, nil, nil); st != 204 {
+		t.Fatalf("revoke=%d", st)
+	}
+	req2, _ := http.NewRequest(http.MethodGet, ts2.URL+configPath, nil)
+	req2.Header.Set("Authorization", "Bearer "+env.ownerToken)
+	res2, err := http.DefaultClient.Do(req2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res2.Body.Close()
+	if res2.StatusCode != http.StatusNotFound {
+		t.Fatalf("config after revoke and restart=%d", res2.StatusCode)
+	}
+
+	// Fallback: without the encrypted secret service, the in-memory cache still
+	// serves the configuration created in the current process.
+	fallbackEnv := newVPNTestEnv(t)
+	fallbackEnv.srv.deps.Secrets = nil
+	st, fallbackCreated, _ := fallbackEnv.do("POST", fallbackEnv.readerPath, fallbackEnv.ownerToken, map[string]any{"name": "fallback"}, nil)
+	if st != 201 {
+		t.Fatalf("fallback create=%d %v", st, fallbackCreated)
+	}
+	fallbackPeerID := fallbackCreated["id"].(string)
+	st, fallbackConfig, _ := fallbackEnv.do("GET", fallbackEnv.readerPath+"/"+fallbackPeerID+"/config", fallbackEnv.ownerToken, nil, nil)
+	if st != 200 || fallbackConfig["privateKey"] == "" {
+		t.Fatalf("fallback config=%d %v", st, fallbackConfig)
+	}
+}

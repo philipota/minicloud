@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"os"
@@ -39,10 +40,12 @@ type SharedMeetConfig struct {
 }
 
 type meetServerState struct {
-	mu           sync.Mutex
-	adapter      *sharedservices.MeetAdapter
-	joinBaseURL  string
-	cachedJoinBy map[string]string
+	mu               sync.Mutex
+	adapter          *sharedservices.MeetAdapter
+	joinBaseURL      string
+	cachedJoinBy     map[string]string
+	revokedBy        map[string]bool
+	routesRegistered bool
 }
 
 var meetServerStates sync.Map // map[*Server]*meetServerState
@@ -51,9 +54,31 @@ func (s *Server) sharedMeetState() *meetServerState {
 	if existing, ok := meetServerStates.Load(s); ok {
 		return existing.(*meetServerState)
 	}
-	state := &meetServerState{cachedJoinBy: map[string]string{}}
+	state := &meetServerState{cachedJoinBy: map[string]string{}, revokedBy: map[string]bool{}}
 	actual, _ := meetServerStates.LoadOrStore(s, state)
 	return actual.(*meetServerState)
+}
+
+// RegisterSharedMeetRoutes mounts the Meet detail and revocation API on the
+// server mux. It is idempotent and also invoked lazily by the Meet handlers.
+func (s *Server) RegisterSharedMeetRoutes() {
+	s.registerSharedMeetRoutes()
+}
+
+func (s *Server) registerSharedMeetRoutes() {
+	if s == nil || s.mux == nil {
+		return
+	}
+	state := s.sharedMeetState()
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.routesRegistered {
+		return
+	}
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}", s.auth(s.handleSharedMeetDetail))
+	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}", s.auth(s.handleSharedMeetRevoke))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}/revoke", s.auth(s.handleSharedMeetRevoke))
+	state.routesRegistered = true
 }
 
 // ConfigureSharedMeet injects the Meet adapter configuration for this server.
@@ -179,6 +204,7 @@ type sharedMeetCreateResponse struct {
 }
 
 func (s *Server) handleSharedMeetCreate(w http.ResponseWriter, r *http.Request) {
+	s.registerSharedMeetRoutes()
 	s.registerSharedVPNRoutes()
 	p, _ := s.principal(r)
 	if p.Kind != "user" {
@@ -332,6 +358,7 @@ func (s *Server) handleSharedMeetCreate(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleSharedMeetList(w http.ResponseWriter, r *http.Request) {
+	s.registerSharedMeetRoutes()
 	s.registerSharedVPNRoutes()
 	p, _ := s.principal(r)
 	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
@@ -348,22 +375,185 @@ func (s *Server) handleSharedMeetList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, joinTemplate, configured, _ := s.resolveMeetAdapter()
-	state := s.sharedMeetState()
-	for i := range items {
-		if configured {
-			if expanded := expandMeetBaseURL(joinTemplate, ten.Name); expanded != "" {
-				items[i].JoinURL = expanded + "/" + items[i].Room
-				continue
-			}
+	out := make([]domain.SharedMeeting, 0, len(items))
+	for _, item := range items {
+		if s.sharedMeetingRevoked(r.Context(), ten.UID, item.UID) {
+			continue
 		}
-		state.mu.Lock()
-		cached := state.cachedJoinBy[items[i].Room]
-		state.mu.Unlock()
-		if cached != "" {
-			items[i].JoinURL = cached
-		} else {
-			items[i].JoinURL = meetJoinURL(ten.Name, items[i].Room)
+		item.JoinURL = s.sharedMeetingJoinURL(ten.Name, item.Room, joinTemplate, configured)
+		out = append(out, item)
+	}
+	writeJSON(w, 200, map[string]any{"items": out})
+}
+
+func (s *Server) sharedMeetingJoinURL(tenantName, room, joinTemplate string, configured bool) string {
+	if configured {
+		if expanded := expandMeetBaseURL(joinTemplate, tenantName); expanded != "" {
+			return expanded + "/" + room
 		}
 	}
-	writeJSON(w, 200, map[string]any{"items": items})
+	state := s.sharedMeetState()
+	state.mu.Lock()
+	cached := state.cachedJoinBy[room]
+	state.mu.Unlock()
+	if cached != "" {
+		return cached
+	}
+	return meetJoinURL(tenantName, room)
+}
+
+func sharedMeetingRevokedKey(tenantUID, uid string) string {
+	return tenantUID + "\x00" + uid
+}
+
+func sharedMeetingRevokedRef(uid string) string {
+	return "secret://shared-services/meet/meetings/" + uid + "/revoked"
+}
+
+// markSharedMeetingRevoked keeps an in-memory tombstone and persists it in the
+// encrypted secret store so deleted meetings stay hidden after a restart
+// without touching the shared meeting registry schema.
+func (s *Server) markSharedMeetingRevoked(ctx context.Context, tenantUID, uid string) {
+	state := s.sharedMeetState()
+	state.mu.Lock()
+	if state.revokedBy == nil {
+		state.revokedBy = map[string]bool{}
+	}
+	state.revokedBy[sharedMeetingRevokedKey(tenantUID, uid)] = true
+	state.mu.Unlock()
+	if s.deps.Secrets == nil {
+		return
+	}
+	ref := sharedMeetingRevokedRef(uid)
+	if _, err := s.deps.Secrets.Put(ctx, tenantUID, uid, ref, []byte("revoked")); err != nil {
+		_, _ = s.deps.Secrets.Rotate(ctx, tenantUID, ref, []byte("revoked"))
+	}
+}
+
+func (s *Server) sharedMeetingRevoked(ctx context.Context, tenantUID, uid string) bool {
+	state := s.sharedMeetState()
+	state.mu.Lock()
+	revoked := state.revokedBy[sharedMeetingRevokedKey(tenantUID, uid)]
+	state.mu.Unlock()
+	if revoked {
+		return true
+	}
+	if s.deps.Secrets == nil {
+		return false
+	}
+	if _, err := s.deps.Secrets.Reveal(ctx, tenantUID, sharedMeetingRevokedRef(uid)); err != nil {
+		return false
+	}
+	state.mu.Lock()
+	if state.revokedBy == nil {
+		state.revokedBy = map[string]bool{}
+	}
+	state.revokedBy[sharedMeetingRevokedKey(tenantUID, uid)] = true
+	state.mu.Unlock()
+	return true
+}
+
+func (s *Server) findSharedMeeting(ctx context.Context, tenantUID, uid string) (domain.SharedMeeting, bool, error) {
+	items, err := s.deps.Store.ListSharedMeetings(ctx, tenantUID)
+	if err != nil {
+		return domain.SharedMeeting{}, false, err
+	}
+	for _, item := range items {
+		if item.UID != uid {
+			continue
+		}
+		if s.sharedMeetingRevoked(ctx, tenantUID, item.UID) {
+			return domain.SharedMeeting{}, false, nil
+		}
+		return item, true, nil
+	}
+	return domain.SharedMeeting{}, false, nil
+}
+
+func (s *Server) handleSharedMeetDetail(w http.ResponseWriter, r *http.Request) {
+	s.registerSharedMeetRoutes()
+	p, _ := s.principal(r)
+	if p.Kind != "user" {
+		writeErr(w, 403, "forbidden", "seuls les utilisateurs actifs peuvent consulter une réunion", nil)
+		return
+	}
+	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
+	if err != nil || ten.UID != p.TenantUID {
+		writeErr(w, 404, "not_found", "tenant introuvable", nil)
+		return
+	}
+	uid := strings.TrimSpace(r.PathValue("uid"))
+	if uid == "" {
+		writeErr(w, 404, "not_found", "réunion introuvable", nil)
+		return
+	}
+	meeting, found, err := s.findSharedMeeting(r.Context(), ten.UID, uid)
+	if err != nil {
+		writeErr(w, 500, "internal_error", "lecture de la réunion impossible", nil)
+		return
+	}
+	if !found {
+		writeErr(w, 404, "not_found", "réunion introuvable", nil)
+		return
+	}
+	scope := rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}
+	if p.UID != meeting.OwnerPrincipalUID && s.forbid(w, p, rbac.ActionSettingsRead, scope) {
+		return
+	}
+	_, joinTemplate, configured, _ := s.resolveMeetAdapter()
+	meeting.JoinURL = s.sharedMeetingJoinURL(ten.Name, meeting.Room, joinTemplate, configured)
+	writeJSON(w, 200, meeting)
+}
+
+func (s *Server) handleSharedMeetRevoke(w http.ResponseWriter, r *http.Request) {
+	s.registerSharedMeetRoutes()
+	p, _ := s.principal(r)
+	if p.Kind != "user" {
+		writeErr(w, 403, "forbidden", "seuls les utilisateurs actifs peuvent révoquer une réunion", nil)
+		return
+	}
+	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
+	if err != nil || ten.UID != p.TenantUID {
+		writeErr(w, 404, "not_found", "tenant introuvable", nil)
+		return
+	}
+	uid := strings.TrimSpace(r.PathValue("uid"))
+	if uid == "" {
+		writeErr(w, 404, "not_found", "réunion introuvable", nil)
+		return
+	}
+	meeting, found, err := s.findSharedMeeting(r.Context(), ten.UID, uid)
+	if err != nil {
+		writeErr(w, 500, "internal_error", "lecture de la réunion impossible", nil)
+		return
+	}
+	if !found {
+		writeErr(w, 404, "not_found", "réunion introuvable", nil)
+		return
+	}
+	scope := rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}
+	if p.UID != meeting.OwnerPrincipalUID && s.forbid(w, p, rbac.ActionSettingsManage, scope) {
+		return
+	}
+	adapter, _, configured, cfgErr := s.resolveMeetAdapter()
+	if cfgErr != nil {
+		writeErr(w, 503, "shared_service_unavailable", "configuration Meet indisponible", nil)
+		return
+	}
+	if configured && adapter != nil {
+		if err := adapter.RevokeMeeting(r.Context(), meeting.Room); err != nil {
+			status, code, msg := meetAccessErrorStatus(err)
+			s.record(r, p, ten.UID, "", "shared.meet.meeting.revoke", meeting.UID, "meeting", "Failed", map[string]any{
+				"room": meeting.Room,
+			})
+			writeErr(w, status, code, msg, nil)
+			return
+		}
+	}
+	s.markSharedMeetingRevoked(r.Context(), ten.UID, meeting.UID)
+	s.record(r, p, ten.UID, "", "shared.meet.meeting.revoke", meeting.UID, "meeting", "Succeeded", map[string]any{
+		"room": meeting.Room, "lobby": meeting.Lobby, "hasPassword": meeting.HasPassword,
+		"configured": configured,
+	})
+	w.WriteHeader(http.StatusNoContent)
 }

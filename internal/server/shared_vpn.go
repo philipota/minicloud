@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"os"
@@ -209,29 +210,15 @@ func sharedVPNConfigCacheKey(owner sharedservices.VPNOwner, peerID string) strin
 }
 
 func (s *Server) cacheSharedVPNConfig(owner sharedservices.VPNOwner, access sharedservices.PeerAccess) {
-	state := s.sharedVPNState()
-	state.mu.Lock()
-	state.configs[sharedVPNConfigCacheKey(owner, access.ID)] = sharedVPNCachedConfig{
-		config:     access.WireGuardConfig(),
-		privateKey: access.ExposePrivateKey(),
-		summary:    access.PeerSummary,
-	}
-	state.mu.Unlock()
+	s.cacheSharedVPNConfigContext(context.Background(), owner, access)
 }
 
 func (s *Server) cachedSharedVPNConfig(owner sharedservices.VPNOwner, peerID string) (sharedVPNCachedConfig, bool) {
-	state := s.sharedVPNState()
-	state.mu.Lock()
-	value, ok := state.configs[sharedVPNConfigCacheKey(owner, peerID)]
-	state.mu.Unlock()
-	return value, ok
+	return s.cachedSharedVPNConfigContext(context.Background(), owner, peerID)
 }
 
 func (s *Server) deleteCachedSharedVPNConfig(owner sharedservices.VPNOwner, peerID string) {
-	state := s.sharedVPNState()
-	state.mu.Lock()
-	delete(state.configs, sharedVPNConfigCacheKey(owner, peerID))
-	state.mu.Unlock()
+	s.deleteCachedSharedVPNConfigContext(context.Background(), owner, peerID)
 }
 
 func writeSharedVPNError(w http.ResponseWriter, err error) {
@@ -314,7 +301,7 @@ func (s *Server) handleSharedVPNPeerCreate(w http.ResponseWriter, r *http.Reques
 		writeSharedVPNError(w, err)
 		return
 	}
-	s.cacheSharedVPNConfig(owner, access)
+	s.cacheSharedVPNConfigContext(r.Context(), owner, access)
 	p, _ := s.principal(r)
 	s.record(r, p, owner.TenantUID, "", "shared.vpn.peer.create", access.ID, "vpn_peer", "Succeeded", map[string]any{
 		"peerId": access.ID, "name": access.Name, "address": access.Address, "publicKey": access.PublicKey,
@@ -356,7 +343,7 @@ func (s *Server) handleSharedVPNPeerRevoke(w http.ResponseWriter, r *http.Reques
 		writeSharedVPNError(w, err)
 		return
 	}
-	s.deleteCachedSharedVPNConfig(owner, peerID)
+	s.deleteCachedSharedVPNConfigContext(r.Context(), owner, peerID)
 	p, _ := s.principal(r)
 	s.record(r, p, owner.TenantUID, "", "shared.vpn.peer.revoke", peerID, "vpn_peer", "Succeeded", map[string]any{
 		"peerId": peerID,
@@ -394,7 +381,7 @@ func (s *Server) handleSharedVPNPeerConfig(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusNotFound, "not_found", "peer VPN introuvable", nil)
 		return
 	}
-	cached, ok := s.cachedSharedVPNConfig(owner, peerID)
+	cached, ok := s.cachedSharedVPNConfigContext(r.Context(), owner, peerID)
 	if !ok {
 		writeErr(w, http.StatusNotFound, "config_unavailable", "configuration du peer non disponible sur ce serveur", nil)
 		return

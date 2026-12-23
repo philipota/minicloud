@@ -127,7 +127,7 @@ func New(cfg Config, deps Deps) (*Server, error) {
 	}
 	return s, nil
 }
-func (s *Server) Handler() http.Handler { return s.security(s.mux) }
+func (s *Server) Handler() http.Handler { return s.azureSDKRouting(s.security(s.mux)) }
 func (s *Server) security(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -350,8 +350,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/vault/sets/{uid}/reveal", s.auth(s.handleVaultReveal))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/vault/sets/{uid}/rotate", s.auth(s.handleVaultRotate))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/vault/sets/{uid}/versions", s.auth(s.handleVaultVersions))
-	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodPost, http.MethodPatch, http.MethodDelete} {
-		s.mux.HandleFunc(method+" /api/v1/keyvault/{vault}/{rest...}", s.auth(s.handleKeyVault))
+	for _, prefix := range []string{"/api/v1/keyvault", "/api/v1/azure/keyvault", "/api/v1/vault"} {
+		for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodPatch, http.MethodDelete} {
+			s.mux.HandleFunc(method+" "+prefix+"/{vault}/{rest...}", s.auth(s.handleKeyVault))
+		}
 	}
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/transit/keys", s.auth(s.handleTransitList))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/transit/keys", s.auth(s.handleTransitCreate))
@@ -454,21 +456,79 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PUT /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/identity", s.auth(s.handleIdentityEnable))
 	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/identity", s.auth(s.handleIdentityDelete))
 	s.mux.HandleFunc("POST /api/v1/operations/{id}/run", s.auth(s.handleOperationRun))
-	s.mux.HandleFunc("GET /api/v1/azure/blob/{rest...}", s.auth(s.handleAzureBlob))
-	s.mux.HandleFunc("PUT /api/v1/azure/blob/{rest...}", s.auth(s.handleAzureBlob))
-	s.mux.HandleFunc("HEAD /api/v1/azure/blob/{rest...}", s.auth(s.handleAzureBlob))
-	s.mux.HandleFunc("DELETE /api/v1/azure/blob/{rest...}", s.auth(s.handleAzureBlob))
-	s.mux.HandleFunc("POST /api/v1/azure/blob/{rest...}", s.auth(s.handleAzureBlob))
+	for _, prefix := range []string{"/api/v1/azure/blob", "/api/v1/storage", "/api/v1/blob"} {
+		for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodHead, http.MethodDelete, http.MethodPost} {
+			s.mux.HandleFunc(method+" "+prefix+"/{rest...}", s.auth(s.handleAzureBlob))
+		}
+	}
 	s.mux.HandleFunc("POST /api/v1/azure/sql/token", s.handleAzureSQLToken)
 	s.mux.HandleFunc("POST /api/v1/azure/cache/token", s.handleAzureCacheToken)
-	s.mux.HandleFunc("GET /api/v1/azure/arm/{rest...}", s.auth(s.handleAzureARM))
-	s.mux.HandleFunc("HEAD /api/v1/azure/arm/{rest...}", s.auth(s.handleAzureARM))
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		for _, pattern := range []string{
+			"/api/v1/azure/arm/{rest...}",
+			"/api/v1/arm/{rest...}",
+			"/azure/arm/{rest...}",
+			"/subscriptions/{rest...}",
+		} {
+			s.mux.HandleFunc(method+" "+pattern, s.auth(s.handleAzureARM))
+		}
+	}
 	s.RegisterSharedVPNRoutes()
+	s.RegisterSharedMeetRoutes()
+	s.RegisterSharedServicesAdminRoutes()
+	s.mux.HandleFunc("POST /api/v1/azure/servicebus/token", s.handleAzureServiceBusToken)
+	for _, method := range []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"} {
+		s.mux.HandleFunc(method+" /api/v1/azure/servicebus/{rest...}", s.auth(s.handleAzureServiceBus))
+		s.mux.HandleFunc(method+" /api/v1/azure/dns/{rest...}", s.auth(s.handleAzureDNS))
+		s.mux.HandleFunc(method+" /api/v1/dns/azure/{rest...}", s.auth(s.handleAzureDNS))
+	}
 	s.mux.HandleFunc("GET /", s.handlePortal)
 }
 func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
 	paths := map[string]any{}
-	for _, x := range []string{"/healthz", "/api/v1/auth/token", "/api/v1/setup", "/api/v1/me", "/api/v1/settings", "/api/v1/settings/{section}", "/api/v1/tenants", "/api/v1/tenants/{tenant}/projects", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups", "/api/v1/catalog", "/api/v1/roles", "/api/v1/operations/{id}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks/{name}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/resources/{uid}/locks/{name}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/resources/{uid}/locks", "/api/v1/tenants/{tenant}/resources", "/api/v1/tenants/{tenant}/resources/{uid}", "/api/v1/tenants/{tenant}/resources/{uid}/activity", "/api/v1/tenants/{tenant}/architecture", "/api/v1/services", "/api/v1/platform/services", "/api/v1/pki/status", "/api/v1/health", "/api/v1/tenants/{tenant}/shared-services/{service}/accounts", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/credentials:issue", "/api/v1/tenants/{tenant}/shared-services/access", "/api/v1/tenants/{tenant}/shared-services/meet/meetings", "/api/v1/notify/{uid}/messages", "/identity/{tenant}/v1/.well-known/openid-configuration", "/identity/{tenant}/v1/jwks", "/identity/{tenant}/v1/authorize", "/identity/{tenant}/v1/token", "/identity/{tenant}/v1/userinfo", "/identity/{tenant}/v1/revoke", "/identity/{tenant}/v1/introspect", "/api/v1/tenants/{tenant}/directory/users", "/api/v1/tenants/{tenant}/directory/users/{uid}", "/api/v1/tenants/{tenant}/directory/principals", "/api/v1/tenants/{tenant}/managedIdentities", "/api/v1/tenants/{tenant}/applications", "/api/v1/tenants/{tenant}/applications/{clientId}", "/api/v1/tenants/{tenant}/applications/{clientId}/roles", "/api/v1/tenants/{tenant}/applications/{clientId}/roleMappings", "/api/v1/tenants/{tenant}/vault/sets", "/api/v1/tenants/{tenant}/vault/sets/{uid}", "/api/v1/tenants/{tenant}/vault/sets/{uid}/versions", "/api/v1/tenants/{tenant}/transit/keys", "/api/v1/tenants/{tenant}/transit/keys/{name}", "/api/v1/tenants/{tenant}/transit/encrypt", "/api/v1/tenants/{tenant}/transit/decrypt", "/api/v1/keyvault/{vault}/secrets", "/api/v1/keyvault/{vault}/secrets/{name}", "/api/v1/keyvault/{vault}/secrets/{name}/versions", "/api/v1/keyvault/{vault}/keys", "/api/v1/keyvault/{vault}/keys/{name}", "/api/v1/keyvault/{vault}/certificates", "/api/v1/keyvault/{vault}/certificates/{name}", "/api/v1/azure/blob/{path...}", "/api/v1/azure/sql/token", "/api/v1/azure/cache/token", "/api/v1/azure/arm/{resourceId...}", "/api/v1/tenants/{tenant}/shared-services/vpn/peers", "/api/v1/tenants/{tenant}/shared-services/vpn/peers/{peer}/config", "/api/v1/tenants/{tenant}/subscriptions", "/api/v1/tenants/{tenant}/subscriptions/{subscription}", "/api/v1/tenants/{tenant}/subscriptions/{subscription}/projects"} {
+	for _, x := range []string{"/healthz", "/api/v1/auth/token", "/api/v1/setup", "/api/v1/me", "/api/v1/settings", "/api/v1/settings/{section}", "/api/v1/tenants", "/api/v1/tenants/{tenant}/projects", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups", "/api/v1/catalog", "/api/v1/roles", "/api/v1/operations/{id}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks/{name}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/resources/{uid}/locks/{name}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/resources/{uid}/locks", "/api/v1/tenants/{tenant}/resources", "/api/v1/tenants/{tenant}/resources/{uid}", "/api/v1/tenants/{tenant}/resources/{uid}/activity", "/api/v1/tenants/{tenant}/architecture", "/api/v1/services", "/api/v1/platform/services", "/api/v1/pki/status", "/api/v1/health", "/api/v1/tenants/{tenant}/shared-services/{service}/accounts", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/credentials:issue", "/api/v1/tenants/{tenant}/shared-services/access", "/api/v1/tenants/{tenant}/shared-services/meet/meetings", "/api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}", "/api/v1/tenants/{tenant}/shared-services/config", "/api/v1/tenants/{tenant}/shared-services/{service}/config", "/api/v1/tenants/{tenant}/shared-services/{service}/accounts/resync", "/api/v1/tenants/{tenant}/shared-services/{service}/reconcile", "/api/v1/platform/services/{service}", "/api/v1/platform/services/{service}/resync", "/api/v1/notify/{uid}/messages", "/identity/{tenant}/v1/.well-known/openid-configuration", "/identity/{tenant}/v1/jwks", "/identity/{tenant}/v1/authorize", "/identity/{tenant}/v1/token", "/identity/{tenant}/v1/userinfo", "/identity/{tenant}/v1/revoke", "/identity/{tenant}/v1/introspect", "/api/v1/tenants/{tenant}/directory/users", "/api/v1/tenants/{tenant}/directory/users/{uid}", "/api/v1/tenants/{tenant}/directory/principals", "/api/v1/tenants/{tenant}/managedIdentities", "/api/v1/tenants/{tenant}/applications", "/api/v1/tenants/{tenant}/applications/{clientId}", "/api/v1/tenants/{tenant}/applications/{clientId}/roles", "/api/v1/tenants/{tenant}/applications/{clientId}/roleMappings", "/api/v1/tenants/{tenant}/vault/sets", "/api/v1/tenants/{tenant}/vault/sets/{uid}", "/api/v1/tenants/{tenant}/vault/sets/{uid}/versions", "/api/v1/tenants/{tenant}/transit/keys", "/api/v1/tenants/{tenant}/transit/keys/{name}", "/api/v1/tenants/{tenant}/transit/encrypt", "/api/v1/tenants/{tenant}/transit/decrypt", "/api/v1/keyvault/{vault}/secrets", "/api/v1/keyvault/{vault}/secrets/{name}", "/api/v1/keyvault/{vault}/secrets/{name}/versions", "/api/v1/keyvault/{vault}/keys", "/api/v1/keyvault/{vault}/keys/{name}", "/api/v1/keyvault/{vault}/certificates", "/api/v1/keyvault/{vault}/certificates/{name}", "/api/v1/azure/blob/{path...}", "/api/v1/azure/sql/token", "/api/v1/azure/cache/token", "/api/v1/azure/arm/{resourceId...}", "/api/v1/azure/servicebus/token", "/api/v1/azure/servicebus/", "/api/v1/azure/dns/", "/api/v1/tenants/{tenant}/shared-services/vpn/peers", "/api/v1/tenants/{tenant}/shared-services/vpn/peers/{peer}/config", "/api/v1/tenants/{tenant}/subscriptions", "/api/v1/tenants/{tenant}/subscriptions/{subscription}", "/api/v1/tenants/{tenant}/subscriptions/{subscription}/projects"} {
+		paths[x] = map[string]any{"get": map[string]any{"responses": map[string]any{"200": map[string]any{"description": "ok"}}}}
+	}
+	for _, x := range []string{
+		// Azure Key Vault data plane (including versions, key operations and policies).
+		"/api/v1/keyvault/{vault}/secrets/{name}/{version}",
+		"/api/v1/keyvault/{vault}/keys/{name}/versions",
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}",
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}/{operation}",
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}/encrypt",
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}/decrypt",
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}/wrapKey",
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}/unwrapKey",
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}/sign",
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}/verify",
+		"/api/v1/keyvault/{vault}/certificates/{name}/versions",
+		"/api/v1/keyvault/{vault}/certificates/{name}/policy",
+		"/api/v1/azure/keyvault/{vault}/secrets",
+		"/api/v1/azure/keyvault/{vault}/secrets/{name}",
+		"/api/v1/azure/keyvault/{vault}/keys",
+		"/api/v1/azure/keyvault/{vault}/keys/{name}",
+		"/api/v1/azure/keyvault/{vault}/certificates",
+		"/api/v1/azure/keyvault/{vault}/certificates/{name}",
+		// Azure Blob aliases accepted by the existing Blob handler.
+		"/api/v1/azure/blob/{rest...}",
+		"/api/v1/storage/blob/{path...}",
+		"/api/v1/storage/{path...}",
+		"/api/v1/blob/{path...}",
+		// ARM-like aliases.
+		"/api/v1/azure/arm/{rest...}",
+		"/api/v1/arm/{resourceId...}",
+		"/azure/arm/{resourceId...}",
+		"/subscriptions/{resourceId...}",
+		// Short-lived database credentials.
+		"/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/credentials",
+		"/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/credentials/{leaseUID}",
+		// Shared services and VPN self-service.
+		"/api/v1/tenants/{tenant}/shared-services/vpn/peers/{peer}",
+		"/api/v1/tenants/{tenant}/shared-services/vpn/config/{peer}",
+		// Health and PKI status.
+		"/api/v1/health",
+		"/api/v1/pki/status",
+	} {
 		paths[x] = map[string]any{"get": map[string]any{"responses": map[string]any{"200": map[string]any{"description": "ok"}}}}
 	}
 	writeJSON(w, 200, map[string]any{"openapi": "3.1.0", "info": map[string]any{"title": "Mini Cloud API", "version": "0.1.0"}, "paths": paths})

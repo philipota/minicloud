@@ -192,3 +192,110 @@ func TestSharedMeetCreateUsesEnvironmentAdapterAndSanitizedErrors(t *testing.T) 
 		t.Fatalf("error response leaked secret: %s", raw)
 	}
 }
+
+func TestSharedMeetDetailDeletePermissionsAuditAndRestart(t *testing.T) {
+	e := newEnv(t)
+	backend, backendSrv := newTestMeetService(t)
+	adapter, _ := newTestMeetAdapter(t, backendSrv.URL)
+	e.srv.SetSharedMeetAdapter(adapter)
+	e.srv.RegisterSharedMeetRoutes()
+
+	meetingPath := "/api/v1/tenants/acme/shared-services/meet/meetings"
+	st, created, _ := e.do("POST", meetingPath, e.ownerToken, map[string]any{
+		"title": "Owner room", "lobby": true, "password": "meeting-secret-password", "expiresInMinutes": 60,
+	}, nil)
+	if st != 201 {
+		t.Fatalf("create=%d %v", st, created)
+	}
+	uid := created["uid"].(string)
+	room := created["room"].(string)
+	jwt, _ := created["moderatorJwt"].(string)
+	detailPath := meetingPath + "/" + uid
+
+	st, detail, _ := e.do("GET", detailPath, e.ownerToken, nil, nil)
+	if st != 200 || detail["uid"] != uid || detail["room"] != room || detail["joinUrl"] == "" {
+		t.Fatalf("detail=%d %v", st, detail)
+	}
+	rawDetail := mustJSON(detail)
+	if strings.Contains(rawDetail, "meeting-secret-password") || strings.Contains(rawDetail, "passwordHash") || (jwt != "" && strings.Contains(rawDetail, jwt)) {
+		t.Fatalf("detail leaked secret material: %s", rawDetail)
+	}
+	// Reader cannot revoke a meeting.
+	if st, _, _ := e.do("DELETE", detailPath, e.readerToken, nil, nil); st != 403 {
+		t.Fatalf("reader delete=%d", st)
+	}
+	// Another creator can manage their own meeting but not the owner's.
+	st, member, _ := e.do("POST", "/api/v1/tenants/acme/directory/users", e.ownerToken, map[string]any{
+		"name": "Meet Member", "email": "member.delete@example.test", "password": "password123",
+	}, nil)
+	if st != 201 {
+		t.Fatalf("create member=%d %v", st, member)
+	}
+	memberUID := member["uid"].(string)
+	if st, body, _ := e.do("POST", "/api/v1/roles", e.ownerToken, map[string]any{
+		"name": "meet-only-delete-test", "permissions": []string{"shared/meet/create"},
+	}, nil); st != 201 {
+		t.Fatalf("create role=%d %v", st, body)
+	}
+	if st, body, _ := e.do("POST", "/api/v1/tenants/acme/roleAssignments", e.ownerToken, map[string]string{
+		"principalUid": memberUID, "role": "meet-only-delete-test", "scopeType": "tenant", "scopeUid": e.ten.UID,
+	}, nil); st != 201 {
+		t.Fatalf("assign role=%d %v", st, body)
+	}
+	memberToken, _, err := e.srv.deps.Tokens.Generate(t.Context(), memberUID, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, _, _ := e.do("GET", detailPath, memberToken, nil, nil); st != 403 {
+		t.Fatalf("member detail of owner meeting=%d", st)
+	}
+	if st, _, _ := e.do("DELETE", detailPath, memberToken, nil, nil); st != 403 {
+		t.Fatalf("member delete of owner meeting=%d", st)
+	}
+	if st, _, _ := e.do("DELETE", detailPath, e.ownerToken, nil, nil); st != 204 {
+		t.Fatalf("owner delete=%d", st)
+	}
+	backend.mu.Lock()
+	revoked := append([]string(nil), backend.revoked...)
+	backend.mu.Unlock()
+	if len(revoked) == 0 || revoked[len(revoked)-1] != room {
+		t.Fatalf("backend room was not revoked: %v", revoked)
+	}
+	if st, _, _ := e.do("GET", detailPath, e.ownerToken, nil, nil); st != 404 {
+		t.Fatalf("detail after delete=%d", st)
+	}
+	st, list, _ := e.do("GET", meetingPath, e.ownerToken, nil, nil)
+	if st != 200 || len(list["items"].([]any)) != 0 {
+		t.Fatalf("list after delete=%d %v", st, list)
+	}
+	rawAudit := auditRaw(t, e)
+	if !strings.Contains(rawAudit, "shared.meet.meeting.revoke") {
+		t.Fatalf("revoke audit missing: %s", rawAudit)
+	}
+	for _, forbidden := range []string{"meeting-secret-password", "meeting-jwt-secret-value", jwt} {
+		if forbidden != "" && strings.Contains(rawAudit, forbidden) {
+			t.Fatalf("revoke audit leaked %q: %s", forbidden, rawAudit)
+		}
+	}
+	// Deletion tombstone is persisted in the encrypted secret store and still
+	// hides the meeting after a server recreation with the same dependencies.
+	srv2, err := New(Config{StateDir: t.TempDir()}, e.srv.deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv2.Close)
+	srv2.SetSharedMeetAdapter(adapter)
+	srv2.RegisterSharedMeetRoutes()
+	ts2 := httptest.NewServer(srv2.Handler())
+	t.Cleanup(ts2.Close)
+	req, _ := http.NewRequest(http.MethodGet, ts2.URL+detailPath, nil)
+	req.Header.Set("Authorization", "Bearer "+e.ownerToken)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusNotFound {
+		t.Fatalf("detail after restart=%d", res.StatusCode)
+	}
+}
