@@ -63,6 +63,27 @@ func platformServices() []platformServiceInfo {
 			Capabilities: []string{"channels", "messages", "api", "audit"},
 			Endpoints:    []string{"/api/v1/notify/{uid}/messages"},
 		},
+		{
+			ID: "chat", Name: "MiniCloud Chat", Category: "Communication",
+			Description: "Messagerie instantanée et groupes partagés ; compte créé automatiquement pour chaque utilisateur actif.",
+			Scope:       "platform", Shared: true, AlwaysOn: true,
+			Capabilities: []string{"instant-messaging", "groups", "muc", "sso", "automatic-accounts", "tls"},
+			Endpoints:    []string{"https://chat.{tenant}.{internalDomain}"},
+		},
+		{
+			ID: "meet", Name: "MiniCloud Meet", Category: "Communication",
+			Description: "Visioconférence partagée ; création de réunion réservée aux utilisateurs actifs et partage par lien invité.",
+			Scope:       "platform", Shared: true, AlwaysOn: true,
+			Capabilities: []string{"video-conferencing", "meetings", "authenticated-creators-only", "share-link", "guest-lobby", "quotas", "tls"},
+			Endpoints:    []string{"https://meet.{tenant}.{internalDomain}"},
+		},
+		{
+			ID: "drive", Name: "MiniCloud Drive", Category: "Stockage & fichiers",
+			Description: "Espace personnel de fichiers synchronisé, avec compte et quota créés automatiquement pour chaque utilisateur actif.",
+			Scope:       "platform", Shared: true, AlwaysOn: true,
+			Capabilities: []string{"files", "webdav", "personal-drive", "sso", "automatic-accounts", "tls"},
+			Endpoints:    []string{"https://drive.{tenant}.{internalDomain}"},
+		},
 	}
 }
 
