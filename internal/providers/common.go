@@ -21,6 +21,7 @@ import (
 	"github.com/philipota/minicloud/internal/resources"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/secrets"
+	"github.com/philipota/minicloud/internal/serviceendpoint"
 	"github.com/philipota/minicloud/internal/store"
 )
 
@@ -339,17 +340,10 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 	if projectRef == "" {
 		projectRef = r.ProjectUID
 	}
-	if projectRef == "" {
-		projectRef = "default"
-	}
-	if tenantRef == "" {
-		tenantRef = "default"
-	}
-	internalHost := strings.ToLower(r.Name + "." + projectRef + "." + tenantRef + "." + providerInternalDomain(p.stateDir))
-	internalURL := fmt.Sprintf("https://%s:%d", internalHost, hostPort)
-	outputs["internalHost"] = internalHost
-	outputs["internalPort"] = hostPort
-	outputs["internalUrl"] = internalURL
+	ep := serviceendpoint.Build(tenantRef, projectRef, r.Name, providerInternalDomain(p.stateDir), hostPort, hostPort, "127.0.0.1")
+	outputs["internalHost"] = ep.InternalHost
+	outputs["internalPort"] = ep.InternalPort
+	outputs["internalUrl"] = ep.InternalURL
 	if p.extra != nil {
 		for k, v := range p.extra(r) {
 			outputs[k] = v
