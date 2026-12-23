@@ -179,7 +179,7 @@ func serviceSpecSchema(provider, kind string, extra map[string]any) json.RawMess
 	case "dev/git":
 		props["admin"] = adminSpecProp()
 		props["oidc"] = oidcSpecProp()
-	case "sql/postgresql", "sql/mysql", "db/postgresql":
+	case "sql/postgresql", "sql/mariadb", "sql/mysql", "db/postgresql":
 		props["databases"] = namedObjectListProp(map[string]any{
 			"name":      map[string]any{"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,62}$"},
 			"owner":     map[string]any{"type": "string"},
@@ -296,8 +296,10 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		}, extra: func(r domain.Resource) map[string]any {
 			return map[string]any{"engine": "postgresql", "database": r.Name, "username": "app"}
 		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"version": map[string]any{"type": "string"}, "storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}}},
-		{provider: "sql", kind: "mysql", name: "MiniCloud SQL MySQL", image: "docker.io/library/mysql:8.4", port: cloudruntime.Port{Name: "mysql", ContainerPort: 3306, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/mysql"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secrets: map[string]string{"password": "MYSQL_ROOT_PASSWORD"}, env: func(r domain.Resource) map[string]string { return map[string]string{"MYSQL_DATABASE": r.Name} }, extra: func(r domain.Resource) map[string]any {
-			return map[string]any{"engine": "mysql", "database": r.Name, "username": "root"}
+		{provider: "sql", kind: "mariadb", name: "MiniCloud SQL MariaDB", image: "docker.io/library/mariadb:11.4", port: cloudruntime.Port{Name: "mariadb", ContainerPort: 3306, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/mysql"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secrets: map[string]string{"password": "MARIADB_ROOT_PASSWORD"}, env: func(r domain.Resource) map[string]string {
+			return map[string]string{"MARIADB_DATABASE": r.Name}
+		}, extra: func(r domain.Resource) map[string]any {
+			return map[string]any{"engine": "mariadb", "database": r.Name, "username": "root"}
 		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"version": map[string]any{"type": "string"}, "storageGb": map[string]any{"type": "integer"}}},
 		{provider: "messaging", kind: "eventbroker", name: "MiniCloud EventBroker (NATS JetStream)", image: "docker.io/library/nats:2.11", command: []string{"/bin/sh", "-c", "exec nats-server -js -sd /data --auth \"$NATS_TOKEN\""}, port: cloudruntime.Port{Name: "nats", ContainerPort: 4222, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 128, StorageGB: 2}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}, {Name: "large", CPUMillicores: 500, MemoryMB: 1024, StorageGB: 50}}, secrets: map[string]string{"token": "NATS_TOKEN"}, extra: func(r domain.Resource) map[string]any {
 			return map[string]any{"engine": "nats-jetstream", "namespace": r.Name, "protocol": "nats"}
@@ -426,9 +428,9 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			registered = &gitProvider{simpleProvider: sp}
 		}
 		sp.stateDir = stateDir
-		if d.provider == "sql" && (d.kind == "postgresql" || d.kind == "mysql") {
+		if d.provider == "sql" && (d.kind == "postgresql" || d.kind == "mariadb") {
 			root := ""
-			if stateDir != "" && d.kind == "postgresql" {
+			if stateDir != "" {
 				root = filepath.Join(stateDir, "pki", "trust-bundle.pem")
 			}
 			registered = &sqlProvider{simpleProvider: sp, postgresRootCert: root}
@@ -455,6 +457,16 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 				return err
 			}
 			res.RegisterProvider("messaging", "artemis", sp)
+		}
+		if d.provider == "sql" && d.kind == "mariadb" {
+			legacy := rtType
+			legacy.Kind = "mysql"
+			legacy.Name = "MiniCloud SQL MySQL (legacy)"
+			legacy = applyServiceMetadata(legacy)
+			if err := cat.Register(legacy); err != nil {
+				return err
+			}
+			res.RegisterProvider("sql", "mysql", registered)
 		}
 	}
 	dnsZone := &dnsZoneProvider{}

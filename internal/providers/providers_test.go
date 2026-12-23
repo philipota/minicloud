@@ -186,7 +186,7 @@ func TestProvidersCatalogSpecsSecretsAndPlan(t *testing.T) {
 
 func TestServiceVerticalsCatalogAndDNS(t *testing.T) {
 	cat, rsvc, _, rt, _ := setup(t)
-	verticals := [][2]string{{"sql", "postgresql"}, {"sql", "mysql"}, {"storage", "s3"}, {"storage", "drive"}, {"compute", "container-app"}, {"network", "dns-zone"}, {"security", "keyvault"}, {"dev", "git"}, {"notify", "notify"}, {"web", "static"}, {"network", "vpn"}, {"messaging", "broker"}, {"db", "redis"}}
+	verticals := [][2]string{{"sql", "postgresql"}, {"sql", "mariadb"}, {"storage", "s3"}, {"storage", "drive"}, {"compute", "container-app"}, {"network", "dns-zone"}, {"security", "keyvault"}, {"dev", "git"}, {"notify", "notify"}, {"web", "static"}, {"network", "vpn"}, {"messaging", "broker"}, {"db", "redis"}}
 	for _, k := range verticals {
 		rtType, err := cat.Get(k[0], k[1])
 		if err != nil {

@@ -320,7 +320,7 @@ func (p *sqlProvider) reconcileSQL(ctx context.Context, r domain.Resource, out m
 	}
 	adminUser, _ := outputs["username"].(string)
 	if adminUser == "" {
-		if p.typ.Kind == "mysql" {
+		if p.typ.Kind == "mysql" || p.typ.Kind == "mariadb" {
 			adminUser = "root"
 		} else {
 			adminUser = "app"
@@ -446,7 +446,7 @@ func (p *sqlProvider) Observe(ctx context.Context, r domain.Resource) (domain.Re
 	}
 	adminUser, _ := r.Outputs["username"].(string)
 	if adminUser == "" {
-		if p.typ.Kind == "mysql" {
+		if p.typ.Kind == "mysql" || p.typ.Kind == "mariadb" {
 			adminUser = "root"
 		} else {
 			adminUser = "app"
@@ -512,7 +512,7 @@ func openSQLAdmin(ctx context.Context, engine, addr, user, password string) (sql
 
 func openSQLAdminWithRoot(ctx context.Context, engine, addr, user, password, rootCert string) (sqlAdmin, error) {
 	switch engine {
-	case "mysql":
+	case "mysql", "mariadb":
 		return newMySQLAdmin(ctx, addr, user, password, rootCert)
 	case "postgresql", "postgres", "":
 		return newPostgresAdmin(ctx, addr, user, password, rootCert)

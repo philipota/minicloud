@@ -308,7 +308,7 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 		portSpec.Name = "service"
 	}
 	nativeTLS := false
-	if p.stateDir != "" && (p.typ.Kind == "postgresql" || p.typ.Kind == "mysql") {
+	if p.stateDir != "" && (p.typ.Kind == "postgresql" || p.typ.Kind == "mysql" || p.typ.Kind == "mariadb") {
 		var tlsMounts []cloudruntime.FileMount
 		var tlsArgs []string
 		var tlsErr error

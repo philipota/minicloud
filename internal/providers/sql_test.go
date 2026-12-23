@@ -214,10 +214,10 @@ func TestSQLQuotingEscapesBackslashesForMySQL(t *testing.T) {
 func TestSQLProviderMySQLAndInvalidNames(t *testing.T) {
 	cat, rsvc, _, _, _ := setup(t)
 	ctx := context.Background()
-	provRaw, _ := rsvc.Provider("sql", "mysql")
+	provRaw, _ := rsvc.Provider("sql", "mariadb")
 	sqlProv, ok := provRaw.(*sqlProvider)
 	if !ok {
-		t.Fatalf("sql/mysql provider=%T", provRaw)
+		t.Fatalf("sql/mariadb provider=%T", provRaw)
 	}
 	fakeAdmin := newFakeSQLAdmin()
 	var engine string
@@ -226,14 +226,14 @@ func TestSQLProviderMySQLAndInvalidNames(t *testing.T) {
 		return fakeAdmin, nil
 	}
 	r := domain.Resource{
-		UID: "uid-mysql-1", Name: "shop", Provider: "sql", Type: "mysql", TenantUID: "t1", Plan: "small",
+		UID: "uid-mariadb-1", Name: "shop", Provider: "sql", Type: "mariadb", TenantUID: "t1", Plan: "small",
 		Spec: json.RawMessage(`{"storageGb":10,"databases":[{"name":"shop_db"}],"users":[{"name":"shop_user","databases":["shop_db"],"privileges":"ALL","passwordSecret":""}]}`),
 	}
 	if _, _, _, err := sqlProv.Apply(ctx, domain.Operation{UID: "op-mysql"}, r); err != nil {
 		t.Fatalf("mysql apply: %v", err)
 	}
-	if engine != "mysql" || !fakeAdmin.databases["shop_db"] || fakeAdmin.users["shop_user"] == "" {
-		t.Fatalf("mysql engine=%q db=%v users=%v", engine, fakeAdmin.databases, fakeAdmin.users)
+	if engine != "mariadb" || !fakeAdmin.databases["shop_db"] || fakeAdmin.users["shop_user"] == "" {
+		t.Fatalf("mariadb engine=%q db=%v users=%v", engine, fakeAdmin.databases, fakeAdmin.users)
 	}
 
 	// Safe identifier validation rejects injection-style names before runtime/admin.

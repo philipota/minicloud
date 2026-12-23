@@ -180,7 +180,7 @@ Documentation complète : [docs/](README.md)
   variantes canoniques visibles. Les anciens types (`db/postgresql`,
   `messaging/artemis`, `messaging/eventbroker`, `messaging/mqtt`,
   `notify/gotify`) restent résolus comme alias cachés pour compatibilité.
-- **Verticales de service** : MiniCloud SQL (`sql/postgresql`, `sql/mysql`),
+- **Verticales de service** : MiniCloud SQL (`sql/postgresql`, `sql/mariadb`),
   MiniCloud S3 (`storage/s3`), MiniCloud Messaging (`messaging/broker`, backend
   ActiveMQ Artemis), MiniCloud Drive (`storage/drive`, backend Sync-in),
   MiniCloud Git (`dev/git`, backend Forgejo), MiniCloud Container App

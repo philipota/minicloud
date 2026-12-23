@@ -376,7 +376,7 @@ provider "minicloud" {
 
 | Service | Champs `spec` typés réconciliés |
 | --- | --- |
-| `sql/postgresql`, `sql/mysql` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `vault`, `secrets`, `databases`, `users` (dont `passwordSecret`, privilèges) |
+| `sql/postgresql`, `sql/mariadb` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `vault`, `secrets`, `databases`, `users` (dont `passwordSecret`, privilèges) |
 | `storage/s3` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `vault`, `secrets`, `buckets` (`name`, `versioning`) |
 | `dev/git` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `vault`, `admin` (compte Forgejo), `oidc` (source OIDC MiniCloud) |
 | `storage/drive` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `vault`, `drive`, `admin`, `oidc` |

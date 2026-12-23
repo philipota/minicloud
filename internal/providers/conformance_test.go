@@ -26,7 +26,7 @@ func TestServiceCatalogHidesBackendsAndGroupsVersions(t *testing.T) {
 			t.Fatalf("incomplete service metadata for %s: %+v", key, rt)
 		}
 	}
-	for _, hidden := range []string{"notify/gotify", "messaging/artemis", "messaging/eventbroker", "messaging/mqtt", "db/postgresql"} {
+	for _, hidden := range []string{"notify/gotify", "messaging/artemis", "messaging/eventbroker", "messaging/mqtt", "db/postgresql", "sql/mysql"} {
 		if seen[hidden] {
 			t.Fatalf("legacy type %s leaked into public catalog", hidden)
 		}
@@ -101,7 +101,7 @@ func TestManagedServiceSpecSchemasAreStrict(t *testing.T) {
 	typed := map[string][]string{
 		"dev/git":               {"admin", "oidc"},
 		"sql/postgresql":        {"databases", "users"},
-		"sql/mysql":             {"databases", "users"},
+		"sql/mariadb":           {"databases", "users"},
 		"storage/s3":            {"buckets"},
 		"storage/drive":         {"admin", "oidc"},
 		"messaging/broker":      {"users", "clients", "addresses", "queues", "topics"},
@@ -129,7 +129,7 @@ func TestManagedServiceSpecSchemasAreStrict(t *testing.T) {
 	}{
 		{provider: "dev", kind: "git", spec: `{"version":"13","image":"codeberg.org/forgejo/forgejo:13","storageGb":20,"admin":{"username":"root","email":"root@example.test","passwordSecret":"forgejo-admin-password"},"oidc":{"name":"minicloud","issuer":"https://cloud.example.test/identity/acme/v1","clientId":"portal","clientSecretSecret":"forgejo-client-secret","scopes":["openid","profile","email","groups"]}}`},
 		{provider: "sql", kind: "postgresql", spec: `{"version":"17","storageGb":10,"databases":[{"name":"app","owner":"app","encoding":"UTF8"}],"users":[{"name":"app","databases":["app"],"privileges":["ALL"],"passwordSecret":"db-password"}]}`},
-		{provider: "sql", kind: "mysql", spec: `{"version":"8.4","storageGb":10,"databases":[{"name":"app","collation":"utf8mb4_general_ci"}],"users":[{"name":"app","databases":["app"],"privileges":"ALL","passwordSecret":"db-password"}]}`},
+		{provider: "sql", kind: "mariadb", spec: `{"version":"11.4","storageGb":10,"databases":[{"name":"app","collation":"utf8mb4_general_ci"}],"users":[{"name":"app","databases":["app"],"privileges":"ALL","passwordSecret":"db-password"}]}`},
 		{provider: "storage", kind: "s3", spec: `{"image":"minio/minio:latest","storageGb":50,"buckets":[{"name":"assets","versioning":true}]}`},
 		{provider: "storage", kind: "drive", spec: `{"storageGb":20,"admin":{"username":"root","email":"root@example.test","passwordSecret":"drive-admin"},"oidc":{"name":"minicloud","issuer":"https://cloud.example.test/identity/acme/v1","clientId":"portal","clientSecretSecret":"drive-oidc"}}`},
 		{provider: "messaging", kind: "broker", spec: `{"storageGb":10,"users":[{"name":"app","passwordSecret":"mq-user"}],"clients":[{"name":"mqtt","passwordSecret":"mqtt-secret"}],"addresses":[{"name":"events","permissions":"pubsub"}],"queues":[{"name":"jobs"}],"topics":["events"]}`},
@@ -156,7 +156,7 @@ func TestDeclarativeServiceContractsAndDefaultSpecs(t *testing.T) {
 	typeChecks := map[string]any{
 		"dev/git":               (*gitProvider)(nil),
 		"sql/postgresql":        (*sqlProvider)(nil),
-		"sql/mysql":             (*sqlProvider)(nil),
+		"sql/mariadb":           (*sqlProvider)(nil),
 		"storage/s3":            (*s3Provider)(nil),
 		"storage/drive":         (*driveProvider)(nil),
 		"messaging/broker":      (*messagingProvider)(nil),
@@ -188,7 +188,7 @@ func TestDeclarativeServiceContractsAndDefaultSpecs(t *testing.T) {
 	// Existing default/minimal specs remain accepted and apply across every
 	// declarative service contract.
 	for _, key := range []string{
-		"sql/postgresql", "sql/mysql", "storage/s3", "storage/drive",
+		"sql/postgresql", "sql/mariadb", "storage/s3", "storage/drive",
 		"dev/git", "messaging/broker", "messaging/eventbroker", "network/vpn", "web/static",
 	} {
 		parts := strings.SplitN(key, "/", 2)
@@ -330,7 +330,7 @@ func TestRuntimeBackendContractsStillWork(t *testing.T) {
 		spec           string
 	}{
 		{"sql", "postgresql", `{"storageGb":10,"exposure":"private"}`},
-		{"sql", "mysql", `{"storageGb":10,"exposure":"private"}`},
+		{"sql", "mariadb", `{"storageGb":10,"exposure":"private"}`},
 		{"storage", "s3", `{"storageGb":10,"exposure":"private"}`},
 		{"storage", "drive", `{"storageGb":10,"exposure":"private"}`},
 		{"dev", "git", `{"storageGb":10,"exposure":"private"}`},

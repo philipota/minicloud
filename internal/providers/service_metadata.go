@@ -22,11 +22,17 @@ var serviceMetadataByType = map[string]serviceMetadata{
 		Capabilities: []string{"sql", "backup", "restore", "tls", "secrets"},
 		Backend:      "postgresql", BackendVersion: "17",
 	},
-	"sql/mysql": {
-		Service: "sql", ServiceVersion: serviceVersion2026, Name: "MiniCloud SQL MySQL",
-		Description:  "Base de données relationnelle MySQL managée derrière le contrat SQL MiniCloud.",
+	"sql/mariadb": {
+		Service: "sql", ServiceVersion: serviceVersion2026, Name: "MiniCloud SQL MariaDB",
+		Description:  "Base de données relationnelle MariaDB managée derrière le contrat SQL MiniCloud.",
 		Capabilities: []string{"sql", "backup", "restore", "tls", "secrets"},
-		Backend:      "mysql", BackendVersion: "8.4",
+		Backend:      "mariadb", BackendVersion: "11.4",
+	},
+	"sql/mysql": {
+		Service: "sql", ServiceVersion: serviceVersion2026, Name: "MiniCloud SQL MySQL (legacy)",
+		Description:  "Alias legacy redirigé vers MariaDB ; MySQL n'est plus déployé.",
+		Capabilities: []string{"sql", "backup", "restore", "tls", "secrets"},
+		Backend:      "mariadb", BackendVersion: "11.4", Hidden: true,
 	},
 	"db/postgresql": {
 		Service: "sql", ServiceVersion: "2025.1", Name: "PostgreSQL (legacy)",
