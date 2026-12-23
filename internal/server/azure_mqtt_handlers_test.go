@@ -514,7 +514,7 @@ func TestMessagingEndpointsHandlerResourceRBACRoutesAndNoSecretLeak(t *testing.T
 	e.srv.SetAzureMessagingAccessController(serverMQTTController(t, e, serverMQTTIdentityFromToken(t, e, e.ownerToken), serverMQTTIdentityFromToken(t, e, e.readerToken), messagingendpoint.QuotaPolicy{}))
 	e.srv.RegisterAzureMQTTRoutes()
 	e.srv.RegisterAzureMQTTRoutes()
-	st, body, _ := e.do(http.MethodGet, "/api/v1/azure/messaging/endpoints?namespace=orders", e.ownerToken, nil, nil)
+	st, body, _ := e.do(http.MethodGet, "/api/v1/mqtt/endpoints?namespace=orders", e.ownerToken, nil, nil)
 	if st != http.StatusOK || len(body["endpoints"].([]any)) != 4 {
 		t.Fatalf("registered endpoint route=%d body=%v", st, body)
 	}

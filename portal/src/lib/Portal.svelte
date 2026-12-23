@@ -345,7 +345,7 @@
       app.error = "";
       try {
         const ns = encodeURIComponent(app.azureServiceBusNamespace || "default");
-        const out = await api.get(`/api/v1/azure/servicebus/${ns}/${service}`);
+        const out = await api.get(`/api/v1/messaging/${ns}/${service}`);
         if (service === "queues") app.azureServiceBusQueues = out?.value || [];
         else app.azureServiceBusTopics = out?.value || [];
       } catch (e: any) { app.error = e.message || String(e); }
@@ -354,7 +354,7 @@
       app.error = "";
       try {
         const ns = encodeURIComponent(app.azureServiceBusNamespace || "default");
-        const out = await api.get(`/api/v1/azure/servicebus/${ns}/topics/${encodeURIComponent(topic)}/subscriptions`);
+        const out = await api.get(`/api/v1/messaging/${ns}/topics/${encodeURIComponent(topic)}/subscriptions`);
         app.azureServiceBusSubscriptions = out?.value || [];
       } catch (e: any) { app.error = e.message || String(e); }
     },
@@ -362,7 +362,7 @@
       app.busy = true; app.error = ""; app.notice = "";
       try {
         const ns = encodeURIComponent(app.azureServiceBusNamespace || "default");
-        await api.put(`/api/v1/azure/servicebus/${ns}/queues/${encodeURIComponent(name)}`, { status: "Active" });
+        await api.put(`/api/v1/messaging/${ns}/queues/${encodeURIComponent(name)}`, { status: "Active" });
         app.notice = `File Service Bus ${name} enregistrée`;
         await actions.loadAzureServiceBus("queues");
         return true;
@@ -373,7 +373,7 @@
       app.busy = true; app.error = ""; app.notice = "";
       try {
         const ns = encodeURIComponent(app.azureServiceBusNamespace || "default");
-        await api.del(`/api/v1/azure/servicebus/${ns}/queues/${encodeURIComponent(name)}`);
+        await api.del(`/api/v1/messaging/${ns}/queues/${encodeURIComponent(name)}`);
         app.notice = `File Service Bus ${name} supprimée`;
         await actions.loadAzureServiceBus("queues");
       } catch (e: any) { app.error = e.message || String(e); }
@@ -383,7 +383,7 @@
       app.busy = true; app.error = ""; app.notice = "";
       try {
         const ns = encodeURIComponent(app.azureServiceBusNamespace || "default");
-        await api.put(`/api/v1/azure/servicebus/${ns}/topics/${encodeURIComponent(name)}`, { status: "Active" });
+        await api.put(`/api/v1/messaging/${ns}/topics/${encodeURIComponent(name)}`, { status: "Active" });
         app.notice = `Topic Service Bus ${name} enregistré`;
         await actions.loadAzureServiceBus("topics");
         return true;
@@ -394,7 +394,7 @@
       app.busy = true; app.error = ""; app.notice = "";
       try {
         const ns = encodeURIComponent(app.azureServiceBusNamespace || "default");
-        await api.del(`/api/v1/azure/servicebus/${ns}/topics/${encodeURIComponent(name)}`);
+        await api.del(`/api/v1/messaging/${ns}/topics/${encodeURIComponent(name)}`);
         app.notice = `Topic Service Bus ${name} supprimé`;
         await actions.loadAzureServiceBus("topics");
       } catch (e: any) { app.error = e.message || String(e); }
@@ -404,7 +404,7 @@
       app.busy = true; app.error = ""; app.notice = "";
       try {
         const ns = encodeURIComponent(app.azureServiceBusNamespace || "default");
-        await api.put(`/api/v1/azure/servicebus/${ns}/topics/${encodeURIComponent(topic)}/subscriptions/${encodeURIComponent(name)}`, { status: "Active" });
+        await api.put(`/api/v1/messaging/${ns}/topics/${encodeURIComponent(topic)}/subscriptions/${encodeURIComponent(name)}`, { status: "Active" });
         app.notice = `Subscription ${name} enregistrée`;
         await actions.loadAzureServiceBusSubscriptions(topic);
         return true;
@@ -416,7 +416,7 @@
       try {
         const sub = encodeURIComponent(app.azureDNSSubscription || "default");
         const grp = encodeURIComponent(app.azureDNSGroup || "default");
-        const out = await api.get(`/api/v1/azure/dns/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones?api-version=2023-07-01`);
+        const out = await api.get(`/api/v1/dns/zones/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones?api-version=2023-07-01`);
         app.azureDNSZones = out?.value || [];
       } catch (e: any) { app.error = e.message || String(e); }
     },
@@ -425,7 +425,7 @@
       try {
         const sub = encodeURIComponent(app.azureDNSSubscription || "default");
         const grp = encodeURIComponent(app.azureDNSGroup || "default");
-        await api.put(`/api/v1/azure/dns/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(name)}?api-version=2023-07-01`, { location: "global" });
+        await api.put(`/api/v1/dns/zones/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(name)}?api-version=2023-07-01`, { location: "global" });
         app.azureDNSZone = name;
         app.notice = `Zone DNS Azure ${name} enregistrée`;
         await actions.loadAzureDNSZones();
@@ -438,7 +438,7 @@
       try {
         const sub = encodeURIComponent(app.azureDNSSubscription || "default");
         const grp = encodeURIComponent(app.azureDNSGroup || "default");
-        await api.del(`/api/v1/azure/dns/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(name)}?api-version=2023-07-01`);
+        await api.del(`/api/v1/dns/zones/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(name)}?api-version=2023-07-01`);
         app.notice = `Zone DNS Azure ${name} supprimée`;
         await actions.loadAzureDNSZones();
       } catch (e: any) { app.error = e.message || String(e); }
@@ -450,7 +450,7 @@
       try {
         const sub = encodeURIComponent(app.azureDNSSubscription || "default");
         const grp = encodeURIComponent(app.azureDNSGroup || "default");
-        const out = await api.get(`/api/v1/azure/dns/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(zone)}/recordsets?api-version=2023-07-01`);
+        const out = await api.get(`/api/v1/dns/zones/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(zone)}/recordsets?api-version=2023-07-01`);
         app.azureDNSRecords = out?.value || [];
         app.azureDNSZone = zone;
       } catch (e: any) { app.error = e.message || String(e); }
@@ -465,7 +465,7 @@
         else if (type.toUpperCase() === "AAAA") props.AAAARecords = [{ ipv6Address: value }];
         else if (type.toUpperCase() === "CNAME") props.CNAMERecord = { cname: value };
         else if (type.toUpperCase() === "TXT") props.TXTRecords = [{ value: [value] }];
-        await api.put(`/api/v1/azure/dns/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(zone)}/${encodeURIComponent(type.toUpperCase())}/${encodeURIComponent(name)}?api-version=2023-07-01`, { properties: props });
+        await api.put(`/api/v1/dns/zones/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(zone)}/${encodeURIComponent(type.toUpperCase())}/${encodeURIComponent(name)}?api-version=2023-07-01`, { properties: props });
         app.notice = `Enregistrement ${name} (${type}) enregistré`;
         await actions.loadAzureDNSRecords(zone);
         return true;
@@ -477,7 +477,7 @@
       try {
         const sub = encodeURIComponent(app.azureDNSSubscription || "default");
         const grp = encodeURIComponent(app.azureDNSGroup || "default");
-        await api.del(`/api/v1/azure/dns/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(zone)}/${encodeURIComponent(type.toUpperCase())}/${encodeURIComponent(name)}?api-version=2023-07-01`);
+        await api.del(`/api/v1/dns/zones/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(zone)}/${encodeURIComponent(type.toUpperCase())}/${encodeURIComponent(name)}?api-version=2023-07-01`);
         app.notice = `Enregistrement ${name} supprimé`;
         await actions.loadAzureDNSRecords(zone);
       } catch (e: any) { app.error = e.message || String(e); }

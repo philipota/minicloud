@@ -47,11 +47,11 @@ absente renvoie une erreur propre sans exposer de secret.
   RBAC.
 - Sont montés dans `internal/server/server.go` : le data plane Key Vault
   (`/api/v1/keyvault/{vault}/secrets|keys|certificates`, persistance chiffrée locale
-  par vault, routage hostname `*.vault.*`), Blob REST (`/api/v1/azure/blob/...`,
+  par vault, routage hostname `*.vault.*`), Blob REST (`/api/v1/storage/objects/...`,
   backend MinIO ou injecté), ARM-like en lecture `GET/HEAD`, les endpoints de
-  validation de jeton SQL/cache (`POST /api/v1/azure/sql/token` et
-  `/api/v1/azure/cache/token`), Service Bus/Event Hubs HTTP
-  (`/api/v1/azure/servicebus/...`) et Azure DNS management (`/api/v1/azure/dns/...`).
+  validation de jeton SQL/cache (`POST /api/v1/sql/token` et
+  `/api/v1/cache/token`), Service Bus/Event Hubs HTTP
+  (`/api/v1/messaging/...`) et Azure DNS management (`/api/v1/dns/zones/...`).
 - Service Bus, DNS et Blob exigent des adaptateurs injectés ou configurés (broker/admin
   Service Bus, `DNSBackend`, backend MinIO/objet) ; sans eux, les routes répondent
   `503 ServiceUnavailable`. Il n'y a pas de listener AMQP 1.0/CBS wire ni de listener

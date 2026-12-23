@@ -20,14 +20,14 @@ import (
 // Routes to register in server.go (or via RegisterAzureGatewayRoutes, ready to
 // call from server.New):
 //
-//	GET    /api/v1/azure/gateways                     -> list gateway statuses
-//	GET    /api/v1/azure/gateways/{resourceUid}       -> status for one resource
-//	POST   /api/v1/azure/gateways                     -> start from a config body
-//	POST   /api/v1/azure/gateways/start               -> start from a config body
-//	POST   /api/v1/azure/gateways/{resourceUid}/start -> start/update a resource
-//	POST   /api/v1/azure/gateways/{resourceUid}/stop  -> stop a resource
-//	POST   /api/v1/azure/gateways/stop                -> stop by resourceUid body/query
-//	DELETE /api/v1/azure/gateways/{resourceUid}       -> stop a resource
+//	GET    /api/v1/gateways                     -> list gateway statuses
+//	GET    /api/v1/gateways/{resourceUid}       -> status for one resource
+//	POST   /api/v1/gateways                     -> start from a config body
+//	POST   /api/v1/gateways/start               -> start from a config body
+//	POST   /api/v1/gateways/{resourceUid}/start -> start/update a resource
+//	POST   /api/v1/gateways/{resourceUid}/stop  -> stop a resource
+//	POST   /api/v1/gateways/stop                -> stop by resourceUid body/query
+//	DELETE /api/v1/gateways/{resourceUid}       -> stop a resource
 //
 // The handler only exposes runtime plumbing (protocol, backend, listener,
 // quotas/timeouts); token authorization is always delegated to the existing
@@ -109,7 +109,7 @@ func (s *Server) AzureGatewayManager() *gatewayruntime.Manager {
 }
 
 // AzureGatewayHandler returns the authenticated runtime handler. Mount it on
-// /api/v1/azure/gateways/ or call RegisterAzureGatewayRoutes.
+// /api/v1/gateways/ or call RegisterAzureGatewayRoutes.
 func (s *Server) AzureGatewayHandler() http.Handler {
 	return s.auth(s.handleAzureGateway)
 }
@@ -128,8 +128,8 @@ func (s *Server) RegisterAzureGatewayRoutes() {
 	}
 	handler := s.AzureGatewayHandler()
 	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodDelete} {
-		s.mux.Handle(method+" /api/v1/azure/gateways", handler)
-		s.mux.Handle(method+" /api/v1/azure/gateways/{rest...}", handler)
+		s.mux.Handle(method+" /api/v1/gateways", handler)
+		s.mux.Handle(method+" /api/v1/gateways/{rest...}", handler)
 	}
 	state.routesRegistered = true
 }
@@ -235,9 +235,9 @@ func decodeAzureGatewayJSON(r *http.Request, dst any, allowEmpty bool) error {
 func azureGatewayRequestPath(r *http.Request) string {
 	path := strings.Trim(r.URL.Path, "/")
 	for _, prefix := range []string{
-		"api/v1/azure/gateways",
-		"api/v1/azure/gateway",
-		"azure/gateways",
+		"api/v1/gateways",
+		"api/v1/gateways",
+		"api/v1/gateway",
 		"gateways",
 	} {
 		if path == prefix {

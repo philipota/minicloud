@@ -71,7 +71,7 @@ func TestAzureDNSHandlerZonesRecordsPaginationRBACAndErrors(t *testing.T) {
 	e.srv.SetAzureDNSBackend(backend)
 	ts := httptest.NewServer(e.srv.AzureDNSHandler())
 	t.Cleanup(ts.Close)
-	const base = "/api/v1/azure/dns"
+	const base = "/api/v1/dns/zones"
 	const api = "?api-version=2023-07-01"
 	const zoneCollection = base + "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/dnsZones"
 	const zonePath = zoneCollection + "/example.com"
@@ -370,7 +370,7 @@ func TestAzureDNSHandlerBackendNotConfigured(t *testing.T) {
 	e.srv.SetAzureDNSBackend(nil)
 	ts := httptest.NewServer(e.srv.AzureDNSHandler())
 	t.Cleanup(ts.Close)
-	st, raw, hdr := serverAzureDNSRequest(t, http.MethodGet, ts.URL+"/api/v1/azure/dns/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/dnsZones?api-version=2023-07-01", e.ownerToken, nil, nil)
+	st, raw, hdr := serverAzureDNSRequest(t, http.MethodGet, ts.URL+"/api/v1/dns/zones/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/dnsZones?api-version=2023-07-01", e.ownerToken, nil, nil)
 	if st != http.StatusServiceUnavailable {
 		t.Fatalf("no backend status=%d body=%s", st, raw)
 	}

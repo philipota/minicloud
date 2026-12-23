@@ -68,7 +68,7 @@ type AzureServiceBusMessage struct {
 }
 
 func azureServiceBusPath(namespace, rest string) string {
-	return "/api/v1/azure/servicebus/" + url.PathEscape(namespace) + rest
+	return "/api/v1/messaging/" + url.PathEscape(namespace) + rest
 }
 
 func azureServiceBusQueuePath(namespace, queue string) string {
@@ -295,7 +295,7 @@ type AzureDNSRecordSetProperties struct {
 }
 
 func azureDNSPath(subscription, group, suffix string) string {
-	return "/api/v1/azure/dns/subscriptions/" + url.PathEscape(subscription) +
+	return "/api/v1/dns/zones/subscriptions/" + url.PathEscape(subscription) +
 		"/resourceGroups/" + url.PathEscape(group) +
 		"/providers/Microsoft.Network/dnsZones" + suffix
 }
@@ -372,13 +372,13 @@ func azureDNSRecordPath(subscription, group, zone, recordType, recordName string
 func (c *Client) ListAzureDNSRecordSets(ctx context.Context, subscription, group, zone, recordType, apiVersion string) ([]AzureDNSRecordSet, error) {
 	route := azureDNSRecordPath(subscription, group, zone, "", "")
 	route = strings.TrimSuffix(route, "/") + "/recordsets"
-	path := "/api/v1/azure/dns" + route + "?" + azureDNSVersionQuery(apiVersion)
+	path := "/api/v1/dns/zones" + route + "?" + azureDNSVersionQuery(apiVersion)
 	return listAzurePages[AzureDNSRecordSet](ctx, c, path)
 }
 
 func (c *Client) GetAzureDNSRecordSet(ctx context.Context, subscription, group, zone, recordType, name, apiVersion string) (AzureDNSRecordSet, error) {
 	var out AzureDNSRecordSet
-	path := "/api/v1/azure/dns" + azureDNSRecordPath(subscription, group, zone, recordType, name) + "?" + azureDNSVersionQuery(apiVersion)
+	path := "/api/v1/dns/zones" + azureDNSRecordPath(subscription, group, zone, recordType, name) + "?" + azureDNSVersionQuery(apiVersion)
 	_, _, err := c.do(ctx, http.MethodGet, path, nil, nil, &out)
 	return out, err
 }
@@ -389,7 +389,7 @@ func (c *Client) PutAzureDNSRecordSet(ctx context.Context, subscription, group, 
 	if strings.TrimSpace(etag) != "" {
 		headers["If-Match"] = formatAzureETag(etag)
 	}
-	path := "/api/v1/azure/dns" + azureDNSRecordPath(subscription, group, zone, record.Type, record.Name) + "?" + azureDNSVersionQuery(apiVersion)
+	path := "/api/v1/dns/zones" + azureDNSRecordPath(subscription, group, zone, record.Type, record.Name) + "?" + azureDNSVersionQuery(apiVersion)
 	body := map[string]any{"properties": record.Properties}
 	_, _, err := c.do(ctx, http.MethodPut, path, body, headers, &out)
 	return out, err
@@ -401,7 +401,7 @@ func (c *Client) PatchAzureDNSRecordSet(ctx context.Context, subscription, group
 	if strings.TrimSpace(etag) != "" {
 		headers["If-Match"] = formatAzureETag(etag)
 	}
-	path := "/api/v1/azure/dns" + azureDNSRecordPath(subscription, group, zone, recordType, name) + "?" + azureDNSVersionQuery(apiVersion)
+	path := "/api/v1/dns/zones" + azureDNSRecordPath(subscription, group, zone, recordType, name) + "?" + azureDNSVersionQuery(apiVersion)
 	body := map[string]any{"properties": props}
 	_, _, err := c.do(ctx, http.MethodPatch, path, body, headers, &out)
 	return out, err
@@ -412,7 +412,7 @@ func (c *Client) DeleteAzureDNSRecordSet(ctx context.Context, subscription, grou
 	if strings.TrimSpace(etag) != "" {
 		headers["If-Match"] = formatAzureETag(etag)
 	}
-	path := "/api/v1/azure/dns" + azureDNSRecordPath(subscription, group, zone, recordType, name) + "?" + azureDNSVersionQuery(apiVersion)
+	path := "/api/v1/dns/zones" + azureDNSRecordPath(subscription, group, zone, recordType, name) + "?" + azureDNSVersionQuery(apiVersion)
 	_, _, err := c.do(ctx, http.MethodDelete, path, nil, headers, nil)
 	return err
 }

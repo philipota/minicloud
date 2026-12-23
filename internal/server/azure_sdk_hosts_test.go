@@ -141,7 +141,7 @@ func TestAzureSDKHostRoutingBlobWireAndNoSecretLeak(t *testing.T) {
 		t.Fatalf("azure blob host GET=%d body=%q", st, raw)
 	}
 	st, raw, _ = azureSDKHostRequest(t, http.MethodGet,
-		e.ts.URL+"/api/v1/azure/blob/media/folder/hello.txt",
+		e.ts.URL+"/api/v1/storage/objects/media/folder/hello.txt",
 		"", e.readerToken, nil, nil)
 	if st != http.StatusOK || string(raw) != blobContent {
 		t.Fatalf("path blob GET=%d body=%q", st, raw)
@@ -189,13 +189,15 @@ func TestAzureSDKRoutingHelpersAndOpenAPIRoutes(t *testing.T) {
 		{"vault host", "http://example.test/secrets/db?api-version=7.4", "orders.vault.minicloud.local", "/api/v1/keyvault/orders/secrets/db", true},
 		{"azure vault host", "http://example.test/secrets/db?api-version=7.4", "orders.vault.azure.net:443", "/api/v1/keyvault/orders/secrets/db", true},
 		{"vault prefix host", "http://example.test/keys/k?api-version=7.4", "vault.orders.home.lab", "/api/v1/keyvault/orders/keys/k", true},
-		{"blob host", "http://example.test/media/a.txt", "acct.blob.core.windows.net", "/api/v1/azure/blob/media/a.txt", true},
-		{"blob prefix host", "http://example.test/media?restype=container", "blob.acct.minicloud.local", "/api/v1/azure/blob/media", true},
+		{"blob host", "http://example.test/media/a.txt", "acct.blob.core.windows.net", "/api/v1/storage/objects/media/a.txt", true},
+		{"blob prefix host", "http://example.test/media?restype=container", "blob.acct.minicloud.local", "/api/v1/storage/objects/media", true},
 		{"vault path prefix", "http://example.test/keyvault/orders/secrets/db", "cloud.example", "/api/v1/keyvault/orders/secrets/db", true},
-		{"blob path prefix", "http://example.test/storage/blob/acct/media/a.txt", "cloud.example", "/api/v1/azure/blob/media/a.txt", true},
-		{"management host", "http://example.test/subscriptions/default/resourceGroups/data", "management.azure.com", "/api/v1/azure/arm/subscriptions/default/resourceGroups/data", true},
+		{"legacy azure vault path not rewritten", "http://example.test/azure/keyvault/orders/secrets/db", "cloud.example", "/azure/keyvault/orders/secrets/db", false},
+		{"blob path prefix", "http://example.test/storage/blob/acct/media/a.txt", "cloud.example", "/api/v1/storage/objects/media/a.txt", true},
+		{"legacy azure blob path not rewritten", "http://example.test/azure/blob/acct/media/a.txt", "cloud.example", "/azure/blob/acct/media/a.txt", false},
+		{"management host", "http://example.test/subscriptions/default/resourceGroups/data", "management.azure.com", "/api/v1/resources/subscriptions/default/resourceGroups/data", true},
 		{"api keyvault unchanged", "http://example.test/api/v1/keyvault/orders/secrets/db", "orders.vault.minicloud.local", "/api/v1/keyvault/orders/secrets/db", false},
-		{"api blob unchanged", "http://example.test/api/v1/azure/blob/media/a.txt", "acct.blob.minicloud.local", "/api/v1/azure/blob/media/a.txt", false},
+		{"api blob unchanged", "http://example.test/api/v1/storage/objects/media/a.txt", "acct.blob.minicloud.local", "/api/v1/storage/objects/media/a.txt", false},
 		{"portal host unchanged", "http://example.test/api/v1/me", "cloud.example", "/api/v1/me", false},
 	}
 	for _, tc := range cases {
@@ -213,11 +215,11 @@ func TestAzureSDKRoutingHelpersAndOpenAPIRoutes(t *testing.T) {
 	for _, path := range []string{
 		"/api/v1/keyvault/{vault}/secrets/{name}/{version}",
 		"/api/v1/keyvault/{vault}/keys/{name}/{version}/{operation}",
-		"/api/v1/azure/blob/{rest...}",
+		"/api/v1/storage/objects/{rest...}",
 		"/api/v1/storage/blob/{path...}",
-		"/api/v1/azure/sql/token",
-		"/api/v1/azure/cache/token",
-		"/api/v1/azure/arm/{rest...}",
+		"/api/v1/sql/token",
+		"/api/v1/cache/token",
+		"/api/v1/resources/{rest...}",
 		"/subscriptions/{resourceId...}",
 		"/api/v1/tenants/{tenant}/shared-services/vpn/peers/{peer}",
 		"/api/v1/tenants/{tenant}/shared-services/vpn/config/{peer}",
@@ -377,7 +379,7 @@ func TestAzureSDKHostRoutingBlobEndpointMatchesSDKHostAndAccount(t *testing.T) {
 
 	// Existing /api/v1 route remains reachable with its original gateway base.
 	st, raw, _ = azureSDKHostRequest(t, http.MethodGet,
-		e.ts.URL+"/api/v1/azure/blob/media?restype=container&comp=list",
+		e.ts.URL+"/api/v1/storage/objects/media?restype=container&comp=list",
 		"", e.readerToken, nil, nil)
 	if st != http.StatusOK {
 		t.Fatalf("api list blobs=%d body=%s", st, raw)

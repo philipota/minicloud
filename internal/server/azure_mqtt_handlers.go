@@ -21,9 +21,9 @@ import (
 // Routes to register in server.go (not modified by this workshop; call
 // RegisterAzureMQTTRoutes from server.New to mount them):
 //
-//	POST /api/v1/azure/messaging/mqtt/authorize -> s.AzureMQTTHandler()
-//	POST /api/v1/azure/messaging/authorize      -> s.AzureMessagingAuthorizeHandler()
-//	GET  /api/v1/azure/messaging/endpoints       -> s.AzureMessagingEndpointsHandler()
+//	POST /api/v1/mqtt/authorize -> s.AzureMQTTHandler()
+//	POST /api/v1/messaging/authorize -> s.AzureMessagingAuthorizeHandler()
+//	GET  /api/v1/mqtt/endpoints       -> s.AzureMessagingEndpointsHandler()
 //
 // Authentication is delegated to existing managed accounts/clients (injected
 // credential verifier), verified client certificates and the shared Service
@@ -92,7 +92,7 @@ func (s *Server) azureMessagingAdapters() (*messagingendpoint.AccessController, 
 // AzureMQTTHandler returns the MQTT 5 authorization bridge handler. It enforces
 // MQTT 5 protocol version and mandatory TLS before delegating access checks to
 // the shared multi-protocol controller. Mount it on
-// POST /api/v1/azure/messaging/mqtt/authorize.
+// POST /api/v1/mqtt/authorize.
 func (s *Server) AzureMQTTHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.handleAzureMessagingAuthorize(w, r, messagingendpoint.ProtocolMQTT5)
@@ -109,7 +109,7 @@ func (s *Server) AzureMessagingAuthorizeHandler() http.Handler {
 
 // AzureMessagingEndpointsHandler returns the authenticated endpoint discovery
 // handler for a messaging/broker resource to be wired on
-// GET /api/v1/azure/messaging/endpoints.
+// GET /api/v1/mqtt/endpoints.
 func (s *Server) AzureMessagingEndpointsHandler() http.Handler {
 	return s.auth(s.handleAzureMessagingEndpoints)
 }
@@ -126,9 +126,9 @@ func (s *Server) RegisterAzureMQTTRoutes() {
 	if state.routesRegistered {
 		return
 	}
-	s.mux.Handle("POST /api/v1/azure/messaging/mqtt/authorize", s.AzureMQTTHandler())
-	s.mux.Handle("POST /api/v1/azure/messaging/authorize", s.AzureMessagingAuthorizeHandler())
-	s.mux.Handle("GET /api/v1/azure/messaging/endpoints", s.AzureMessagingEndpointsHandler())
+	s.mux.Handle("POST /api/v1/mqtt/authorize", s.AzureMQTTHandler())
+	s.mux.Handle("POST /api/v1/messaging/authorize", s.AzureMessagingAuthorizeHandler())
+	s.mux.Handle("GET /api/v1/mqtt/endpoints", s.AzureMessagingEndpointsHandler())
 	state.routesRegistered = true
 }
 

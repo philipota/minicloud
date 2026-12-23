@@ -96,8 +96,8 @@ test("Portal exposes Meet detail/revoke, shared-service config/resync and Azure 
     "/shared-services/${encodeURIComponent(service)}/config",
     "/shared-services/${encodeURIComponent(service)}/accounts/resync",
     "/shared-services/resync",
-    "/api/v1/azure/servicebus/",
-    "/api/v1/azure/dns/subscriptions/",
+    "/api/v1/messaging/",
+    "/api/v1/dns/zones/subscriptions/",
   ]) {
     assert.ok(portal.includes(marker), `Portal.svelte missing ${marker}`);
   }

@@ -182,7 +182,7 @@ func TestFinalConvergenceDNSStoreBackendIntegration(t *testing.T) {
 	env := newConvergenceEnv(t)
 	// server.New attaches StoreAzureDNSBackend automatically when a store is present.
 	const api = "?api-version=2023-07-01"
-	zonePath := "/api/v1/azure/dns/subscriptions/default/resourceGroups/rg-1/providers/Microsoft.Network/dnsZones/example.test"
+	zonePath := "/api/v1/dns/zones/subscriptions/default/resourceGroups/rg-1/providers/Microsoft.Network/dnsZones/example.test"
 	status, raw, headers := surfaceDo(t, http.MethodPut, env.ts.URL+zonePath+api, env.ownerToken, map[string]any{
 		"location": "global",
 		"tags":     map[string]string{"env": "prod"},
@@ -239,7 +239,7 @@ func TestFinalConvergenceDNSStoreBackendIntegration(t *testing.T) {
 
 func TestFinalConvergenceServiceBusArtemisFallback(t *testing.T) {
 	env := newConvergenceEnv(t)
-	base := env.ts.URL + "/api/v1/azure/servicebus/demo"
+	base := env.ts.URL + "/api/v1/messaging/demo"
 
 	// Without an injected backend or a compatible messaging/broker provider the
 	// HTTP surface fails honestly with 503 instead of silently using memory.
@@ -442,7 +442,7 @@ func TestFinalConvergenceMQTTMultiProtocolEndpoints(t *testing.T) {
 	}))
 
 	// Authenticated endpoint discovery is mounted on the bootstrap/server mux.
-	status, raw, _ := surfaceDo(t, http.MethodGet, env.ts.URL+"/api/v1/azure/messaging/endpoints?namespace=orders", env.ownerToken, nil, nil)
+	status, raw, _ := surfaceDo(t, http.MethodGet, env.ts.URL+"/api/v1/mqtt/endpoints?namespace=orders", env.ownerToken, nil, nil)
 	if status != http.StatusOK {
 		t.Fatalf("messaging endpoints=%d body=%s", status, raw)
 	}
@@ -496,7 +496,7 @@ func TestFinalConvergenceMQTTMultiProtocolEndpoints(t *testing.T) {
 	}
 
 	// MQTT 5 authorization bridge: TLS and protocolVersion 5 are mandatory.
-	authURL := env.ts.URL + "/api/v1/azure/messaging/mqtt/authorize"
+	authURL := env.ts.URL + "/api/v1/mqtt/authorize"
 	status, raw, _ = surfaceDo(t, http.MethodPost, authURL, "", map[string]any{
 		"namespace": "orders", "protocolVersion": 5, "tls": true,
 		"operation": "publish", "destinationKind": "topic", "destination": "orders/created", "token": msiToken,
@@ -522,7 +522,7 @@ func TestFinalConvergenceMQTTMultiProtocolEndpoints(t *testing.T) {
 
 	// The generic authorize route applies the same controller/RBAC/ACL to
 	// AMQP 1.0, JMS, MQTT 5 and HTTP management.
-	genericURL := env.ts.URL + "/api/v1/azure/messaging/authorize"
+	genericURL := env.ts.URL + "/api/v1/messaging/authorize"
 	for _, protocol := range []string{"amqp", "jms", "mqtt5", "http-management"} {
 		status, raw, _ = surfaceDo(t, http.MethodPost, genericURL, "", map[string]any{
 			"protocol": protocol, "namespace": "orders", "tls": true,
@@ -601,7 +601,7 @@ func TestFinalConvergenceGatewayRuntimeStatus(t *testing.T) {
 	t.Cleanup(func() { _ = manager.Close() })
 	env.srv.AttachAzureGatewayManager(manager)
 
-	const base = "/api/v1/azure/gateways"
+	const base = "/api/v1/gateways"
 	status, raw, _ := surfaceDo(t, http.MethodGet, env.ts.URL+base, "", nil, nil)
 	if status != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated gateway list=%d body=%s", status, raw)
@@ -1185,7 +1185,7 @@ func TestFinalConvergenceOpenAPIAdminMatrixAndHonestDocs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, required := range []string{"/metrics", "Prometheus", "RegisterObservabilityRoutes", "aucune route `/metrics` Prometheus n'est montée par défaut"} {
+	for _, required := range []string{"/metrics", "Prometheus", "RegisterObservabilityRoutes", "montées par défaut dans `server.go`"} {
 		if !strings.Contains(string(healthDoc), required) {
 			t.Errorf("health operations doc missing honest metrics limitation %q", required)
 		}
@@ -1220,6 +1220,10 @@ func TestFinalConvergenceOpenAPIAdminMatrixAndHonestDocs(t *testing.T) {
 		"head": true, "options": true, "trace": true,
 	}
 	for path, methods := range doc.Paths {
+		lowerPath := strings.ToLower(path)
+		if strings.Contains(lowerPath, "azure") || strings.Contains(lowerPath, "eventhubs") {
+			t.Errorf("OpenAPI path %s exposes a vendor-specific name; keep MiniCloud API paths neutral", path)
+		}
 		if len(methods) == 0 {
 			t.Errorf("OpenAPI path %s has no methods", path)
 		}
@@ -1248,25 +1252,22 @@ func TestFinalConvergenceOpenAPIAdminMatrixAndHonestDocs(t *testing.T) {
 		"/api/v1/credentials/cleanup":                                                                                                         {"post"},
 		"/api/v1/admin/credentials/cleanup":                                                                                                   {"post"},
 		"/api/v1/tenants/{tenant}/credentials/cleanup":                                                                                        {"post"},
-		"/api/v1/azure/gateways":                 {"get", "head", "post", "delete"},
-		"/api/v1/azure/gateways/{rest...}":       {"get", "head", "post", "delete"},
-		"/api/v1/azure/messaging/endpoints":      {"get"},
-		"/api/v1/azure/messaging/mqtt/authorize": {"post"},
-		"/api/v1/azure/messaging/authorize":      {"post"},
-		"/api/v1/azure/servicebus/token":         {"post"},
-		"/api/v1/azure/servicebus/{rest...}":     {"get", "head", "post", "put", "patch", "delete"},
-		"/api/v1/azure/eventhubs/token":          {"post"},
-		"/api/v1/azure/eventhubs/{rest...}":      {"get", "head", "post", "put", "patch", "delete"},
-		"/api/v1/azure/servicebus/":              {"get", "head", "post", "put", "patch", "delete"},
-		"/api/v1/azure/eventhubs/":               {"get", "head", "post", "put", "patch", "delete"},
-		"/api/v1/azure/dns/{rest...}":            {"get", "head", "post", "put", "patch", "delete"},
-		"/api/v1/azure/dns/":                     {"get", "head", "post", "put", "patch", "delete"},
-		"/api/v1/azure/blob/{path...}":           {"get", "head", "put", "post", "delete"},
-		"/api/v1/azure/arm/{resourceId...}":      {"get", "head"},
-		"/api/v1/azure/sql/token":                {"post"},
-		"/api/v1/azure/cache/token":              {"post"},
-		"/api/v1/health":                         {"get"},
-		"/api/v1/pki/status":                     {"get"},
+		"/api/v1/gateways":                  {"get", "head", "post", "delete"},
+		"/api/v1/gateways/{rest...}":        {"get", "head", "post", "delete"},
+		"/api/v1/mqtt/endpoints":            {"get"},
+		"/api/v1/mqtt/authorize":            {"post"},
+		"/api/v1/messaging/authorize":       {"post"},
+		"/api/v1/messaging/token":           {"post"},
+		"/api/v1/messaging/{rest...}":       {"get", "head", "post", "put", "patch", "delete"},
+		"/api/v1/messaging/":                {"get", "head", "post", "put", "patch", "delete"},
+		"/api/v1/dns/zones/{rest...}":       {"get", "head", "post", "put", "patch", "delete"},
+		"/api/v1/dns/zones/":                {"get", "head", "post", "put", "patch", "delete"},
+		"/api/v1/storage/objects/{path...}": {"get", "head", "put", "post", "delete"},
+		"/api/v1/resources/{resourceId...}": {"get", "head"},
+		"/api/v1/sql/token":                 {"post"},
+		"/api/v1/cache/token":               {"post"},
+		"/api/v1/health":                    {"get"},
+		"/api/v1/pki/status":                {"get"},
 	}
 	for path, wantMethods := range requiredMethods {
 		methods, ok := doc.Paths[path]
@@ -1289,16 +1290,16 @@ func TestFinalConvergenceOpenAPIAdminMatrixAndHonestDocs(t *testing.T) {
 		body   any
 		header map[string]string
 	}{
-		{http.MethodGet, "/api/v1/azure/gateways", nil, nil},
-		{http.MethodPost, "/api/v1/azure/gateways", map[string]any{}, nil},
-		{http.MethodGet, "/api/v1/azure/messaging/endpoints?namespace=orders", nil, nil},
-		{http.MethodPost, "/api/v1/azure/messaging/mqtt/authorize", map[string]any{}, nil},
-		{http.MethodPost, "/api/v1/azure/messaging/authorize", map[string]any{"protocol": "amqp"}, nil},
-		{http.MethodGet, "/api/v1/azure/servicebus/demo/queues", nil, nil},
-		{http.MethodPut, "/api/v1/azure/servicebus/demo/queues/orders", map[string]any{}, nil},
-		{http.MethodGet, "/api/v1/azure/dns/subscriptions/default/resourceGroups/rg-1/providers/Microsoft.Network/dnsZones?api-version=2023-07-01", nil, nil},
-		{http.MethodGet, "/api/v1/azure/blob/media?restype=container", nil, map[string]string{"x-ms-version": "2021-12-02"}},
-		{http.MethodGet, "/api/v1/azure/arm/subscriptions/default/resourcegroups", nil, nil},
+		{http.MethodGet, "/api/v1/gateways", nil, nil},
+		{http.MethodPost, "/api/v1/gateways", map[string]any{}, nil},
+		{http.MethodGet, "/api/v1/mqtt/endpoints?namespace=orders", nil, nil},
+		{http.MethodPost, "/api/v1/mqtt/authorize", map[string]any{}, nil},
+		{http.MethodPost, "/api/v1/messaging/authorize", map[string]any{"protocol": "amqp"}, nil},
+		{http.MethodGet, "/api/v1/messaging/demo/queues", nil, nil},
+		{http.MethodPut, "/api/v1/messaging/demo/queues/orders", map[string]any{}, nil},
+		{http.MethodGet, "/api/v1/dns/zones/subscriptions/default/resourceGroups/rg-1/providers/Microsoft.Network/dnsZones?api-version=2023-07-01", nil, nil},
+		{http.MethodGet, "/api/v1/storage/objects/media?restype=container", nil, map[string]string{"x-ms-version": "2021-12-02"}},
+		{http.MethodGet, "/api/v1/resources/subscriptions/default/resourcegroups", nil, nil},
 		{http.MethodGet, "/api/v1/health", nil, nil},
 		{http.MethodGet, "/api/v1/pki/status", nil, nil},
 		{http.MethodGet, "/api/v1/tenants/acme/shared-services/vpn/peers", nil, nil},

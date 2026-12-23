@@ -66,43 +66,43 @@ func newSurfaceCLITestServer(t *testing.T) *surfaceCLITestServer {
 				"status": "Succeeded", "synced": 4, "failed": 0,
 				"items": []map[string]any{{"service": "chat", "status": "Succeeded", "accounts": 4, "synced": 4, "failed": 0}},
 			})
-		case p == "/api/v1/azure/servicebus/token" && r.Method == http.MethodPost:
+		case p == "/api/v1/messaging/token" && r.Method == http.MethodPost:
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"authenticated": true, "operation": "send", "permission": "resources/write",
 				"principal": map[string]any{"principalId": "sp-1", "kind": "service_principal"},
 			})
-		case p == "/api/v1/azure/servicebus/ns1/queues" && r.Method == http.MethodGet:
+		case p == "/api/v1/messaging/ns1/queues" && r.Method == http.MethodGet:
 			_ = json.NewEncoder(w).Encode(map[string]any{"value": []map[string]any{{"name": "q1", "status": "Active", "messageCount": 2, "etag": `"1"`}}})
-		case p == "/api/v1/azure/servicebus/ns1/queues/q1" && r.Method == http.MethodPut:
+		case p == "/api/v1/messaging/ns1/queues/q1" && r.Method == http.MethodPut:
 			_ = json.NewEncoder(w).Encode(map[string]any{"name": "q1", "status": "Active", "etag": `"1"`})
-		case p == "/api/v1/azure/servicebus/ns1/queues/q1" && r.Method == http.MethodDelete:
+		case p == "/api/v1/messaging/ns1/queues/q1" && r.Method == http.MethodDelete:
 			w.WriteHeader(http.StatusNoContent)
-		case p == "/api/v1/azure/servicebus/ns1/topics" && r.Method == http.MethodGet:
+		case p == "/api/v1/messaging/ns1/topics" && r.Method == http.MethodGet:
 			_ = json.NewEncoder(w).Encode(map[string]any{"value": []map[string]any{{"name": "t1", "status": "Active", "messageCount": 0, "etag": `"2"`}}})
-		case p == "/api/v1/azure/servicebus/ns1/topics/t1" && r.Method == http.MethodPut:
+		case p == "/api/v1/messaging/ns1/topics/t1" && r.Method == http.MethodPut:
 			_ = json.NewEncoder(w).Encode(map[string]any{"name": "t1", "status": "Active", "etag": `"2"`})
-		case p == "/api/v1/azure/servicebus/ns1/topics/t1/subscriptions" && r.Method == http.MethodGet:
+		case p == "/api/v1/messaging/ns1/topics/t1/subscriptions" && r.Method == http.MethodGet:
 			_ = json.NewEncoder(w).Encode(map[string]any{"value": []map[string]any{{"name": "s1", "status": "Active", "messageCount": 0, "etag": `"3"`}}})
-		case p == "/api/v1/azure/servicebus/ns1/topics/t1/subscriptions/s1" && r.Method == http.MethodPut:
+		case p == "/api/v1/messaging/ns1/topics/t1/subscriptions/s1" && r.Method == http.MethodPut:
 			_ = json.NewEncoder(w).Encode(map[string]any{"name": "s1", "status": "Active", "etag": `"3"`})
-		case p == "/api/v1/azure/servicebus/ns1/queues/q1/messages" && r.Method == http.MethodPost:
+		case p == "/api/v1/messaging/ns1/queues/q1/messages" && r.Method == http.MethodPost:
 			w.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(w).Encode(map[string]any{"messageId": "m1", "sequenceNumber": 1, "lockToken": "lock-1"})
-		case p == "/api/v1/azure/servicebus/ns1/queues/q1/messages" && r.Method == http.MethodGet:
+		case p == "/api/v1/messaging/ns1/queues/q1/messages" && r.Method == http.MethodGet:
 			_ = json.NewEncoder(w).Encode(map[string]any{"messages": []map[string]any{{"messageId": "m1", "body": "hello", "sequenceNumber": 1, "lockToken": "lock-1"}}})
-		case p == "/api/v1/azure/servicebus/ns1/queues/q1/messages/lock-1/complete" && r.Method == http.MethodPost:
+		case p == "/api/v1/messaging/ns1/queues/q1/messages/lock-1/complete" && r.Method == http.MethodPost:
 			_ = json.NewEncoder(w).Encode(map[string]any{"settled": true, "action": "complete"})
-		case p == "/api/v1/azure/dns/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Network/dnsZones" && r.Method == http.MethodGet:
+		case p == "/api/v1/dns/zones/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Network/dnsZones" && r.Method == http.MethodGet:
 			_ = json.NewEncoder(w).Encode(map[string]any{"value": []map[string]any{{"name": "example.com", "location": "global", "etag": `"z1"`}}})
-		case p == "/api/v1/azure/dns/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Network/dnsZones/example.com" && r.Method == http.MethodPut:
+		case p == "/api/v1/dns/zones/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Network/dnsZones/example.com" && r.Method == http.MethodPut:
 			_ = json.NewEncoder(w).Encode(map[string]any{"name": "example.com", "location": "global", "etag": `"z1"`})
-		case p == "/api/v1/azure/dns/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Network/dnsZones/example.com" && r.Method == http.MethodDelete:
+		case p == "/api/v1/dns/zones/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Network/dnsZones/example.com" && r.Method == http.MethodDelete:
 			w.WriteHeader(http.StatusNoContent)
-		case p == "/api/v1/azure/dns/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Network/dnsZones/example.com/recordsets" && r.Method == http.MethodGet:
+		case p == "/api/v1/dns/zones/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Network/dnsZones/example.com/recordsets" && r.Method == http.MethodGet:
 			_ = json.NewEncoder(w).Encode(map[string]any{"value": []map[string]any{{"name": "www", "type": "Microsoft.Network/dnsZones/A", "etag": `"r1"`}}})
-		case p == "/api/v1/azure/dns/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Network/dnsZones/example.com/A/www" && r.Method == http.MethodPut:
+		case p == "/api/v1/dns/zones/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Network/dnsZones/example.com/A/www" && r.Method == http.MethodPut:
 			_ = json.NewEncoder(w).Encode(map[string]any{"name": "www", "type": "Microsoft.Network/dnsZones/A", "etag": `"r1"`})
-		case p == "/api/v1/azure/dns/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Network/dnsZones/example.com/A/www" && r.Method == http.MethodDelete:
+		case p == "/api/v1/dns/zones/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Network/dnsZones/example.com/A/www" && r.Method == http.MethodDelete:
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -255,13 +255,13 @@ func TestCLIAzureServiceBusAndDNSSurfaces(t *testing.T) {
 	foundDNSVersion := false
 	foundServiceBusPut := false
 	for _, req := range reqs {
-		if req.Path == "/api/v1/azure/dns/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Network/dnsZones/example.com/A/www" && req.Method == http.MethodPut {
+		if req.Path == "/api/v1/dns/zones/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Network/dnsZones/example.com/A/www" && req.Method == http.MethodPut {
 			if !strings.Contains(req.Query, "api-version=2023-07-01") || !strings.Contains(req.Body, `"ipv4Address":"192.0.2.10"`) {
 				t.Fatalf("dns record put request=%+v", req)
 			}
 			foundDNSVersion = true
 		}
-		if req.Path == "/api/v1/azure/servicebus/ns1/queues/q1" && req.Method == http.MethodPut && strings.Contains(req.Body, `"maxSizeInMegabytes":1024`) {
+		if req.Path == "/api/v1/messaging/ns1/queues/q1" && req.Method == http.MethodPut && strings.Contains(req.Body, `"maxSizeInMegabytes":1024`) {
 			foundServiceBusPut = true
 		}
 	}

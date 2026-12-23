@@ -17,7 +17,7 @@ import (
 
 // Azure DNS management-plane handlers.
 //
-// Mount AzureDNSHandler on /api/v1/azure/dns/ (or /api/v1/azure/arm/ for
+// Mount AzureDNSHandler on /api/v1/dns/zones/ (or /api/v1/resources/ for
 // DNS-specific paths). It accepts Azure DNS ARM paths such as:
 //
 //	/subscriptions/{sub}/resourceGroups/{rg}/providers/Microsoft.Network/dnsZones
@@ -92,7 +92,7 @@ func (w *azureDNSStatusWriter) Write(data []byte) (int, error) {
 
 func azureDNSPath(r *http.Request) string {
 	path := r.URL.Path
-	for _, prefix := range []string{"/api/v1/azure/dns", "/api/v1/dns/azure", "/api/v1/azure/arm"} {
+	for _, prefix := range []string{"/api/v1/dns/zones", "/api/v1/resources"} {
 		if path == prefix {
 			return "/"
 		}

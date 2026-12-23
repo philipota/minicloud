@@ -19,8 +19,8 @@ import (
 //
 // Routes to register in server.go (not modified by this workshop):
 //
-//	POST /api/v1/azure/servicebus/token        -> s.AzureServiceBusTokenHandler()
-//	ANY  /api/v1/azure/servicebus/             -> s.AzureServiceBusHandler()
+//	POST /api/v1/messaging/token        -> s.AzureServiceBusTokenHandler()
+//	ANY  /api/v1/messaging/             -> s.AzureServiceBusHandler()
 //
 // The authenticated handler exposes a deliberately small HTTP management and
 // runtime surface over injectable azurecompat.ServiceBusBroker and
@@ -93,7 +93,7 @@ func (s *Server) azureServiceBusAdapters() (azurecompat.ServiceBusBroker, azurec
 }
 
 // AzureServiceBusHandler returns the authenticated Service Bus/Event Hubs
-// management and runtime handler. Mount it on /api/v1/azure/servicebus/.
+// management and runtime handler. Mount it on /api/v1/messaging/.
 func (s *Server) AzureServiceBusHandler() http.Handler {
 	return s.auth(s.handleAzureServiceBus)
 }
@@ -334,7 +334,7 @@ type azureServiceBusRoute struct {
 
 func azureServiceBusPath(r *http.Request) string {
 	path := r.URL.Path
-	for _, prefix := range []string{"/api/v1/azure/servicebus", "/api/v1/azure/eventhubs"} {
+	for _, prefix := range []string{"/api/v1/messaging"} {
 		if path == prefix {
 			return "/"
 		}

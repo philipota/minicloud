@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -19,9 +18,9 @@ func TestEventHubsHandlerAliasManagementRuntimeAndRefusals(t *testing.T) {
 	broker := &serverFakeSBBroker{queue: &serverFakeSBQueue{}, topic: &serverFakeSBTopic{}}
 	admin := newServerFakeSBAdmin()
 	e.srv.SetAzureServiceBusBackend(broker, admin)
-	ts := httptest.NewServer(e.srv.AzureEventHubsHandler())
+	ts := httptest.NewServer(e.srv.AzureServiceBusHandler())
 	t.Cleanup(ts.Close)
-	base := ts.URL + "/api/v1/azure/eventhubs/demo"
+	base := ts.URL + "/api/v1/messaging/demo"
 
 	// s.auth rejects unauthenticated callers before the alias is evaluated.
 	st, raw, _ := serverAzureSBRequest(t, http.MethodGet, base+"/eventhubs", "", nil, nil)
@@ -62,7 +61,7 @@ func TestEventHubsHandlerAliasManagementRuntimeAndRefusals(t *testing.T) {
 		t.Fatalf("eventhub=%+v body=%s", hub, raw)
 	}
 	// The namespaces/{ns} prefix is accepted through the alias too.
-	st, raw, _ = serverAzureSBRequest(t, http.MethodGet, ts.URL+"/api/v1/azure/eventhubs/namespaces/demo/eventhubs/orders", e.readerToken, nil, nil)
+	st, raw, _ = serverAzureSBRequest(t, http.MethodGet, ts.URL+"/api/v1/messaging/namespaces/demo/eventhubs/orders", e.readerToken, nil, nil)
 	if st != http.StatusOK || !strings.Contains(string(raw), `"name":"orders"`) {
 		t.Fatalf("namespaces eventhub get=%d body=%s", st, raw)
 	}
@@ -229,9 +228,9 @@ func TestEventHubsTokenHandlerCBSJWTAndRefusals(t *testing.T) {
 		}
 	})
 	e.srv.SetAzureTokenVerifier(verifier)
-	ts := httptest.NewServer(e.srv.AzureEventHubsTokenHandler())
+	ts := httptest.NewServer(e.srv.AzureServiceBusTokenHandler())
 	t.Cleanup(ts.Close)
-	tokenURL := ts.URL + "/api/v1/azure/eventhubs/token"
+	tokenURL := ts.URL + "/api/v1/messaging/token"
 
 	st, raw, hdr := serverAzureSBRequest(t, http.MethodPost, tokenURL, "", map[string]any{
 		"token": eventHubsToken, "operation": "send",
@@ -349,76 +348,5 @@ func TestEventHubsTokenHandlerCBSJWTAndRefusals(t *testing.T) {
 	}
 	if tokenAudits == 0 {
 		t.Fatal("missing azure.servicebus.token.authenticate audit event")
-	}
-}
-
-func TestEventHubsRoutesRegistrationRewriteAndUnavailableRefusal(t *testing.T) {
-	// Rewrite helper keeps path aliases/query and does not mutate the original request.
-	original, err := http.NewRequest(http.MethodPost, "http://example.test/api/v1/azure/eventhubs/demo/eventhubs/orders/consumergroups/workers/messages?maxMessages=5&api-version=7.5", strings.NewReader(`{"body":"x"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	original.Header.Set("x-ms-client-request-id", "req-1")
-	rewritten := rewriteAzureEventHubsRequest(original)
-	if rewritten.URL.Path != "/api/v1/azure/servicebus/demo/eventhubs/orders/consumergroups/workers/messages" {
-		t.Fatalf("rewritten path=%q", rewritten.URL.Path)
-	}
-	if rewritten.URL.RawQuery != original.URL.RawQuery || rewritten.Method != original.Method ||
-		rewritten.Header.Get("x-ms-client-request-id") != "req-1" {
-		t.Fatalf("rewritten request lost method/query/headers: %+v", rewritten)
-	}
-	if original.URL.Path != "/api/v1/azure/eventhubs/demo/eventhubs/orders/consumergroups/workers/messages" {
-		t.Fatalf("original request mutated path=%q", original.URL.Path)
-	}
-	other, _ := url.Parse("http://example.test/api/v1/azure/servicebus/demo/queues")
-	plain := &http.Request{URL: other}
-	if got := rewriteAzureEventHubsRequest(plain); got != plain {
-		t.Fatalf("non-eventhubs request should be unchanged: %+v", got)
-	}
-
-	// RegisterAzureEventHubsRoutes mounts both routes on a fresh mux and is idempotent.
-	fresh := &Server{mux: newRouteMux()}
-	fresh.RegisterAzureEventHubsRoutes()
-	fresh.RegisterAzureEventHubsRoutes()
-	if !azureEventHubsRoutesPresent(fresh.mux) {
-		t.Fatal("RegisterAzureEventHubsRoutes did not mount Event Hubs routes")
-	}
-	rec := httptest.NewRecorder()
-	fresh.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/azure/eventhubs/demo/eventhubs", nil))
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("registered eventhubs handler unauth=%d body=%s", rec.Code, rec.Body.String())
-	}
-
-	e := newEnv(t)
-	e.srv.RegisterAzureEventHubsRoutes()
-	e.srv.RegisterAzureEventHubsRoutes() // idempotent even if server.go already mounted the patterns
-
-	// Without an injected backend the alias refuses with 503 ServiceUnavailable.
-	st, raw, _ := serverAzureSBRequest(t, http.MethodPut,
-		e.ts.URL+"/api/v1/azure/eventhubs/demo/eventhubs/orders", e.ownerToken, map[string]any{}, nil)
-	if st != http.StatusServiceUnavailable {
-		t.Fatalf("unconfigured eventhubs put=%d body=%s", st, raw)
-	}
-	if env := serverAzureSBDecodeError(t, raw); env.Error.Code != "ServiceUnavailable" {
-		t.Fatalf("unconfigured error=%+v", env)
-	}
-
-	broker := &serverFakeSBBroker{queue: &serverFakeSBQueue{}, topic: &serverFakeSBTopic{}}
-	admin := newServerFakeSBAdmin()
-	e.srv.SetAzureServiceBusBackend(broker, admin)
-	st, raw, _ = serverAzureSBRequest(t, http.MethodPost,
-		e.ts.URL+"/api/v1/azure/eventhubs/demo/eventhubs/orders/messages", e.ownerToken, map[string]any{"body": "registered-alias"}, nil)
-	if st != http.StatusCreated {
-		t.Fatalf("registered eventhubs send=%d body=%s", st, raw)
-	}
-
-	// Token route is registered too and refuses missing credentials without leaking.
-	e.srv.SetAzureTokenVerifier(azurecompat.TokenVerifierFunc(func(context.Context, string) (azurecompat.TokenClaims, error) {
-		return azurecompat.TokenClaims{}, errors.New("verifier diagnostic")
-	}))
-	st, raw, _ = serverAzureSBRequest(t, http.MethodPost,
-		e.ts.URL+"/api/v1/azure/eventhubs/token", "", map[string]any{"operation": "send"}, nil)
-	if st != http.StatusUnauthorized || strings.Contains(string(raw), "verifier diagnostic") {
-		t.Fatalf("registered eventhubs token=%d body=%s", st, raw)
 	}
 }

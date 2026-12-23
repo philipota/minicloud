@@ -119,7 +119,7 @@ func TestServiceBusArtemisServerAttachmentRefusesUnconfigured(t *testing.T) {
 		t.Fatalf("adapters wired despite refusal: broker=%v admin=%v", broker, admin)
 	}
 	status, raw, _ := serverAzureSBRequest(t, http.MethodPut,
-		e.ts.URL+"/api/v1/azure/servicebus/demo/queues/orders", e.ownerToken, map[string]any{}, nil)
+		e.ts.URL+"/api/v1/messaging/demo/queues/orders", e.ownerToken, map[string]any{}, nil)
 	if status != http.StatusServiceUnavailable {
 		t.Fatalf("unconfigured put queue=%d body=%s", status, raw)
 	}
@@ -132,7 +132,7 @@ func TestServiceBusArtemisServerAttachmentRefusesUnconfigured(t *testing.T) {
 		t.Fatalf("explicit memory fallback attach: %v", err)
 	}
 	status, raw, _ = serverAzureSBRequest(t, http.MethodPut,
-		e.ts.URL+"/api/v1/azure/servicebus/demo/queues/orders", e.ownerToken, map[string]any{}, nil)
+		e.ts.URL+"/api/v1/messaging/demo/queues/orders", e.ownerToken, map[string]any{}, nil)
 	if status != http.StatusCreated {
 		t.Fatalf("fallback put queue=%d body=%s", status, raw)
 	}
@@ -145,7 +145,7 @@ func TestServiceBusArtemisServerAttachmentAndRuntime(t *testing.T) {
 	if err := e.srv.AttachAzureServiceBusArtemis(); err != nil {
 		t.Fatalf("AttachAzureServiceBusArtemis: %v", err)
 	}
-	base := e.ts.URL + "/api/v1/azure/servicebus/demo"
+	base := e.ts.URL + "/api/v1/messaging/demo"
 
 	// No matching messaging/broker resource yet: refusal, not memory fallback.
 	status, raw, _ := serverAzureSBRequest(t, http.MethodPut, base+"/queues/orders", e.ownerToken, map[string]any{}, nil)
@@ -291,14 +291,14 @@ func TestServiceBusArtemisServerAttachAfterResourceCreationUsesLazyResolution(t 
 	}
 	createServerArtemisServiceBusResource(t, e, "later", "broker-later")
 	status, raw, _ := serverAzureSBRequest(t, http.MethodPut,
-		e.ts.URL+"/api/v1/azure/servicebus/later/queues/jobs", e.ownerToken, map[string]any{}, nil)
+		e.ts.URL+"/api/v1/messaging/later/queues/jobs", e.ownerToken, map[string]any{}, nil)
 	if status != http.StatusCreated {
 		t.Fatalf("lazy namespace queue create=%d body=%s", status, raw)
 	}
 
 	// Event Hubs host suffix normalization maps to the same namespace resource.
 	status, raw, _ = serverAzureSBRequest(t, http.MethodPut,
-		e.ts.URL+"/api/v1/azure/servicebus/later.servicebus.windows.net/queues/jobs2", e.ownerToken, map[string]any{}, nil)
+		e.ts.URL+"/api/v1/messaging/later.servicebus.windows.net/queues/jobs2", e.ownerToken, map[string]any{}, nil)
 	if status != http.StatusCreated {
 		t.Fatalf("suffixed namespace queue create=%d body=%s", status, raw)
 	}

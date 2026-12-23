@@ -255,7 +255,7 @@ func runAzureServiceBus(ctx context.Context, client *APIClient, env *Env, global
 			body["namespace"] = namespace
 		}
 		var out map[string]any
-		if err := client.Do(ctx, http.MethodPost, "/api/v1/azure/servicebus/token", body, &out); err != nil {
+		if err := client.Do(ctx, http.MethodPost, "/api/v1/messaging/token", body, &out); err != nil {
 			return err
 		}
 		principal := asObject(out["principal"])
@@ -275,7 +275,7 @@ func runAzureServiceBus(ctx context.Context, client *APIClient, env *Env, global
 }
 
 func serviceBusBase(namespace string) string {
-	return "/api/v1/azure/servicebus/" + url.PathEscape(namespace)
+	return "/api/v1/messaging/" + url.PathEscape(namespace)
 }
 
 func runAzureServiceBusQueues(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {
@@ -628,7 +628,7 @@ func azureDNSBase(subscription, group, apiVersion string) string {
 	if strings.TrimSpace(apiVersion) == "" {
 		apiVersion = "2023-07-01"
 	}
-	return "/api/v1/azure/dns/subscriptions/" + url.PathEscape(subscription) + "/resourceGroups/" + url.PathEscape(group) + "/providers/Microsoft.Network/dnsZones?api-version=" + url.QueryEscape(apiVersion)
+	return "/api/v1/dns/zones/subscriptions/" + url.PathEscape(subscription) + "/resourceGroups/" + url.PathEscape(group) + "/providers/Microsoft.Network/dnsZones?api-version=" + url.QueryEscape(apiVersion)
 }
 
 func runAzureDNSZones(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {

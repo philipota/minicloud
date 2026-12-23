@@ -278,10 +278,10 @@ func TestBootstrapKeyVaultPersistentAndBlobInjectableBackend(t *testing.T) {
 	}
 
 	// Injectable Azure Blob backend: container + blob write/read/list through
-	// the mounted /api/v1/azure/blob prefix.
+	// the mounted /api/v1/storage/objects prefix.
 	backend := newIntegrationBlobBackend()
 	srv.SetAzureBlobBackend(backend)
-	st, raw, _ = surfaceDo(t, http.MethodPut, ts.URL+"/api/v1/azure/blob/media?restype=container", access, nil, map[string]string{
+	st, raw, _ = surfaceDo(t, http.MethodPut, ts.URL+"/api/v1/storage/objects/media?restype=container", access, nil, map[string]string{
 		"x-ms-version": "2021-12-02",
 	})
 	if st != http.StatusCreated {
@@ -289,7 +289,7 @@ func TestBootstrapKeyVaultPersistentAndBlobInjectableBackend(t *testing.T) {
 	}
 	const blobBody = "hello-from-injected-blob-backend"
 	// PutBlob body is raw bytes, so send it through a dedicated request.
-	req, err := http.NewRequest(http.MethodPut, ts.URL+"/api/v1/azure/blob/media/folder/hello.txt", strings.NewReader(blobBody))
+	req, err := http.NewRequest(http.MethodPut, ts.URL+"/api/v1/storage/objects/media/folder/hello.txt", strings.NewReader(blobBody))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,11 +305,11 @@ func TestBootstrapKeyVaultPersistentAndBlobInjectableBackend(t *testing.T) {
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("blob put status=%d", resp.StatusCode)
 	}
-	st, raw, _ = surfaceDo(t, http.MethodGet, ts.URL+"/api/v1/azure/blob/media/folder/hello.txt", access, nil, map[string]string{"x-ms-version": "2021-12-02"})
+	st, raw, _ = surfaceDo(t, http.MethodGet, ts.URL+"/api/v1/storage/objects/media/folder/hello.txt", access, nil, map[string]string{"x-ms-version": "2021-12-02"})
 	if st != http.StatusOK || string(raw) != blobBody {
 		t.Fatalf("blob get=%d body=%q", st, raw)
 	}
-	st, raw, _ = surfaceDo(t, http.MethodGet, ts.URL+"/api/v1/azure/blob/media?restype=container&comp=list", access, nil, map[string]string{"x-ms-version": "2021-12-02"})
+	st, raw, _ = surfaceDo(t, http.MethodGet, ts.URL+"/api/v1/storage/objects/media?restype=container&comp=list", access, nil, map[string]string{"x-ms-version": "2021-12-02"})
 	if st != http.StatusOK || !strings.Contains(string(raw), "folder/hello.txt") {
 		t.Fatalf("blob list=%d body=%s", st, raw)
 	}
@@ -330,7 +330,7 @@ func TestBootstrapKeyVaultPersistentAndBlobInjectableBackend(t *testing.T) {
 	if st != http.StatusOK || decodeJSONMap(t, raw)["value"] != secretValue {
 		t.Fatalf("keyvault get after restart=%d body=%s", st, raw)
 	}
-	st, raw, _ = surfaceDo(t, http.MethodGet, ts2.URL+"/api/v1/azure/blob/media/folder/hello.txt", access, nil, map[string]string{"x-ms-version": "2021-12-02"})
+	st, raw, _ = surfaceDo(t, http.MethodGet, ts2.URL+"/api/v1/storage/objects/media/folder/hello.txt", access, nil, map[string]string{"x-ms-version": "2021-12-02"})
 	if st != http.StatusOK || string(raw) != blobBody {
 		t.Fatalf("blob get after restart=%d body=%q", st, raw)
 	}

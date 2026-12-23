@@ -51,7 +51,7 @@ func TestAzureDNSStoreBackendZonesRecordsPaginationConflictsAndDelete(t *testing
 	ts := httptest.NewServer(e.srv.AzureDNSHandler())
 	t.Cleanup(ts.Close)
 
-	const base = "/api/v1/azure/dns"
+	const base = "/api/v1/dns/zones"
 	const api = "?api-version=2023-07-01"
 	const zoneCollection = base + "/subscriptions/default/resourceGroups/rg-1/providers/Microsoft.Network/dnsZones"
 	const zonePath = zoneCollection + "/example.com"
@@ -315,7 +315,7 @@ func TestAzureDNSStoreBackendTenantIsolation(t *testing.T) {
 	ts := httptest.NewServer(e.srv.AzureDNSHandler())
 	t.Cleanup(ts.Close)
 
-	const base = "/api/v1/azure/dns"
+	const base = "/api/v1/dns/zones"
 	const api = "?api-version=2023-07-01"
 	const zoneCollection = base + "/subscriptions/default/resourceGroups/rg-1/providers/Microsoft.Network/dnsZones"
 	const acmeZone = zoneCollection + "/acme.example.com"

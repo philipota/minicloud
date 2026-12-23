@@ -134,12 +134,11 @@ Le branchement HTTP existe dans `internal/server/health.go` et
 - `GET /healthz` reste une sonde de liveness minimale non authentifiée (`{"status":
   "ok"}`) sans détail de composants.
 
-Limites : **aucune route `/metrics` Prometheus n'est montée par défaut par
-`server.go`** : `RegisterObservabilityRoutes()` n'y est pas appelé, donc
-`/metrics`, `/api/v1/health/details` et `/api/v1/health/history` ne répondent que si
-l'application enregistre explicitement ces routes (les tests le font). Le rapport
-`GET /api/v1/health` n'a ni filtre par composant ni historique et ne remplace pas les
-sondes internes du contrôleur. Les compteurs métier (Key Vault, Blob, gateways,
+Limites : **les routes `/metrics`, `/api/v1/health/details` et
+`/api/v1/health/history` sont montées par défaut dans `server.go`** via
+`RegisterObservabilityRoutes()` (appelé par `server.New`) et exigent
+l'authentification/`settings/read`. Le rapport `GET /api/v1/health` n'a ni filtre
+par composant ni historique et ne remplace pas les sondes internes du contrôleur. Les compteurs métier (Key Vault, Blob, gateways,
 credentials, services partagés) sont injectables via
 `ConfigureObservabilityMetrics`/`Set*MetricsSource` et ne sont pas alimentés
 automatiquement par tous les handlers ; il n'y a ni collecteur/push Prometheus

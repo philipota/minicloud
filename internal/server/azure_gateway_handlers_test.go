@@ -192,7 +192,7 @@ func TestAzureGatewayHandlerListStartStatusStop(t *testing.T) {
 	e.srv.AttachAzureGatewayManager(manager)
 	e.srv.RegisterAzureGatewayRoutes()
 
-	base := "/api/v1/azure/gateways"
+	base := "/api/v1/gateways"
 	if st, _, _ := e.do("GET", base, "", nil, nil); st != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated list=%d", st)
 	}
@@ -313,7 +313,7 @@ func TestAzureGatewayHandlerListStartStatusStop(t *testing.T) {
 func TestAzureGatewayHandlerLazyDefaultManager(t *testing.T) {
 	e := newEnv(t)
 	e.srv.RegisterAzureGatewayRoutes()
-	st, body, _ := e.do("GET", "/api/v1/azure/gateways", e.ownerToken, nil, nil)
+	st, body, _ := e.do("GET", "/api/v1/gateways", e.ownerToken, nil, nil)
 	if st != http.StatusOK || body["gateways"] == nil {
 		t.Fatalf("lazy manager list=%d %v", st, body)
 	}

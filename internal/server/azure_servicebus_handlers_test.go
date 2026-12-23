@@ -345,7 +345,7 @@ func TestServiceBusHandlerManagementRuntimeRBACAndRefusals(t *testing.T) {
 	e.srv.SetAzureServiceBusBackend(broker, admin)
 	ts := httptest.NewServer(e.srv.AzureServiceBusHandler())
 	t.Cleanup(ts.Close)
-	base := ts.URL + "/api/v1/azure/servicebus/demo"
+	base := ts.URL + "/api/v1/messaging/demo"
 
 	// s.auth rejects unauthenticated callers.
 	st, raw, _ := serverAzureSBRequest(t, http.MethodGet, base+"/queues", "", nil, nil)
@@ -753,19 +753,19 @@ func TestEventHubsAliasRoutesMirrorServiceBus(t *testing.T) {
 
 	// The alias is mounted with authentication and the same path adapter.
 	st, raw, _ := serverAzureSBRequest(t, http.MethodPost,
-		e.ts.URL+"/api/v1/azure/eventhubs/demo/eventhubs/events/messages",
+		e.ts.URL+"/api/v1/messaging/demo/eventhubs/events/messages",
 		"", map[string]any{"body": "unauthenticated"}, nil)
 	if st != http.StatusUnauthorized {
 		t.Fatalf("eventhubs unauth publish=%d body=%s", st, raw)
 	}
 	st, raw, _ = serverAzureSBRequest(t, http.MethodPost,
-		e.ts.URL+"/api/v1/azure/eventhubs/demo/eventhubs/events/messages",
+		e.ts.URL+"/api/v1/messaging/demo/eventhubs/events/messages",
 		e.ownerToken, map[string]any{"body": "eventhubs-alias-message"}, nil)
 	if st != http.StatusCreated || !strings.Contains(string(raw), "eventhubs-alias-message") {
 		t.Fatalf("eventhubs publish=%d body=%s", st, raw)
 	}
 	st, raw, _ = serverAzureSBRequest(t, http.MethodGet,
-		e.ts.URL+"/api/v1/azure/eventhubs/demo/eventhubs/events/consumergroups/workers/messages",
+		e.ts.URL+"/api/v1/messaging/demo/eventhubs/events/consumergroups/workers/messages",
 		e.readerToken, nil, nil)
 	if st != http.StatusOK || !strings.Contains(string(raw), "eventhubs-alias-message") {
 		t.Fatalf("eventhubs receive=%d body=%s", st, raw)
@@ -784,7 +784,7 @@ func TestEventHubsAliasRoutesMirrorServiceBus(t *testing.T) {
 		}, nil
 	})
 	e.srv.SetAzureTokenVerifier(verifier)
-	st, raw, _ = serverAzureSBRequest(t, http.MethodPost, e.ts.URL+"/api/v1/azure/eventhubs/token", "", map[string]any{
+	st, raw, _ = serverAzureSBRequest(t, http.MethodPost, e.ts.URL+"/api/v1/messaging/token", "", map[string]any{
 		"token": ehToken, "operation": "send",
 	}, nil)
 	if st != http.StatusOK || strings.Contains(string(raw), ehToken) {

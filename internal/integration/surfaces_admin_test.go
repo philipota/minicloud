@@ -60,14 +60,14 @@ func TestAdminSurfaceMatrixCoversConvergenceCapabilitiesAndOpenAPI(t *testing.T)
 		},
 		{
 			ID:           "azure-servicebus-management",
-			APIPaths:     []string{"/api/v1/azure/servicebus/token", "/api/v1/azure/servicebus/"},
+			APIPaths:     []string{"/api/v1/messaging/token", "/api/v1/messaging/"},
 			CLIMarker:    "runAzureServiceBus",
 			PortalMarker: "AzureManagementScreen",
 			TFMarker:     "minicloud_azure_servicebus_queue",
 		},
 		{
 			ID:           "azure-dns-management",
-			APIPaths:     []string{"/api/v1/azure/dns/"},
+			APIPaths:     []string{"/api/v1/dns/zones/"},
 			CLIMarker:    "runAzureDNS",
 			PortalMarker: "AzureManagementScreen",
 			TFMarker:     "minicloud_azure_dns_zone",

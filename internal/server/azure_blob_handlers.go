@@ -235,16 +235,17 @@ func azureBlobRequestPath(path string) string {
 		return "/"
 	}
 	for _, prefix := range []string{
-		"/api/v1/azure/blob/",
+		"/api/v1/storage/objects/",
 		"/api/v1/storage/blob/",
 		"/api/v1/storage/",
+		"/api/v1/objects/",
 		"/api/v1/blob/",
 	} {
 		if strings.HasPrefix(path, prefix) {
 			return "/" + strings.TrimPrefix(path, prefix)
 		}
 	}
-	for _, prefix := range []string{"/api/v1/azure/blob", "/api/v1/storage", "/api/v1/blob"} {
+	for _, prefix := range []string{"/api/v1/storage/objects", "/api/v1/storage", "/api/v1/objects", "/api/v1/blob"} {
 		if path == prefix {
 			return "/"
 		}

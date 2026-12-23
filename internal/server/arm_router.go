@@ -39,7 +39,7 @@ type armResourceMatch struct {
 
 // AzureARMHandler returns a minimal ARM-like read router wrapped in MiniCloud
 // authentication. It accepts ARM resource and collection paths (optionally
-// prefixed by /api/v1/azure/arm), resolves them through the existing store and
+// prefixed by /api/v1/resources), resolves them through the existing store and
 // enforces MiniCloud RBAC.
 func (s *Server) AzureARMHandler() http.Handler {
 	return s.auth(s.handleAzureARM)
@@ -47,7 +47,7 @@ func (s *Server) AzureARMHandler() http.Handler {
 
 func azureARMPath(r *http.Request) string {
 	path := r.URL.Path
-	for _, prefix := range []string{"/api/v1/azure/arm", "/api/v1/arm", "/azure/arm"} {
+	for _, prefix := range []string{"/api/v1/resources", "/api/v1/resources", "/api/v1/resources"} {
 		if path == prefix {
 			return "/"
 		}

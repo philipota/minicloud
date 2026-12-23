@@ -109,7 +109,7 @@ func azureSDKRewriteRequest(r *http.Request) (*http.Request, bool) {
 		}
 		if account, ok := azureSDKBlobAccountFromHost(host); ok {
 			rest := strings.TrimPrefix(path, "/")
-			rewritten := "/api/v1/azure/blob/"
+			rewritten := "/api/v1/storage/objects/"
 			if rest != "" {
 				rewritten += rest
 			}
@@ -118,7 +118,7 @@ func azureSDKRewriteRequest(r *http.Request) (*http.Request, bool) {
 		}
 		if azureSDKHostIsManagement(host) {
 			rest := strings.TrimPrefix(path, "/")
-			rewritten := "/api/v1/azure/arm"
+			rewritten := "/api/v1/resources"
 			if rest != "" {
 				rewritten += "/" + rest
 			}
@@ -253,7 +253,7 @@ func azureSDKHostIsManagement(rawHost string) bool {
 }
 
 func azureSDKRouteFromPath(path string) (azureSDKHostRoute, bool) {
-	for _, prefix := range []string{"/azure/keyvault/", "/azure/vault/", "/keyvault/", "/vault/"} {
+	for _, prefix := range []string{"/keyvault/", "/vault/"} {
 		if strings.HasPrefix(path, prefix) {
 			rest := strings.TrimPrefix(path, prefix)
 			vault, tail, ok := splitAzureSDKPrefixName(rest)
@@ -269,7 +269,7 @@ func azureSDKRouteFromPath(path string) (azureSDKHostRoute, bool) {
 			return azureSDKHostRoute{kind: "vault", name: name, path: target, basePath: basePath}, true
 		}
 	}
-	for _, prefix := range []string{"/azure/storage/", "/azure/blob/", "/storage/blob/", "/storage/", "/blob/"} {
+	for _, prefix := range []string{"/storage/blob/", "/storage/", "/blob/"} {
 		if strings.HasPrefix(path, prefix) {
 			rest := strings.TrimPrefix(path, prefix)
 			account, tail, ok := splitAzureSDKPrefixName(rest)
@@ -277,7 +277,7 @@ func azureSDKRouteFromPath(path string) (azureSDKHostRoute, bool) {
 				return azureSDKHostRoute{}, false
 			}
 			name := strings.ToLower(account)
-			target := "/api/v1/azure/blob/"
+			target := "/api/v1/storage/objects/"
 			if tail != "" {
 				target += tail
 			}
@@ -285,10 +285,10 @@ func azureSDKRouteFromPath(path string) (azureSDKHostRoute, bool) {
 			return azureSDKHostRoute{kind: "blob", name: name, path: target, basePath: basePath}, true
 		}
 	}
-	for _, prefix := range []string{"/azure/arm/", "/arm/"} {
+	for _, prefix := range []string{"/api/v1/resources/", "/arm/"} {
 		if strings.HasPrefix(path, prefix) {
 			rest := strings.TrimPrefix(path, prefix)
-			return azureSDKHostRoute{kind: "arm", path: "/api/v1/azure/arm/" + rest}, true
+			return azureSDKHostRoute{kind: "arm", path: "/api/v1/resources/" + rest}, true
 		}
 	}
 	return azureSDKHostRoute{}, false

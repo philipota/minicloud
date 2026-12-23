@@ -111,14 +111,14 @@ func TestSharedServiceMeetAndAzureProviderSurfaces(t *testing.T) {
 	})
 
 	// Service Bus mock.
-	mux.HandleFunc("/api/v1/azure/servicebus/ns1/queues", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/v1/messaging/ns1/queues", func(w http.ResponseWriter, r *http.Request) {
 		values := []any{}
 		for _, q := range queues {
 			values = append(values, q)
 		}
 		writeJSON(t, w, 200, map[string]any{"value": values})
 	})
-	mux.HandleFunc("/api/v1/azure/servicebus/ns1/queues/q1", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/v1/messaging/ns1/queues/q1", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPut:
 			raw, _ := io.ReadAll(r.Body)
@@ -137,14 +137,14 @@ func TestSharedServiceMeetAndAzureProviderSurfaces(t *testing.T) {
 			w.WriteHeader(http.StatusNoContent)
 		}
 	})
-	mux.HandleFunc("/api/v1/azure/servicebus/ns1/topics", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/v1/messaging/ns1/topics", func(w http.ResponseWriter, r *http.Request) {
 		values := []any{}
 		for _, q := range topics {
 			values = append(values, q)
 		}
 		writeJSON(t, w, 200, map[string]any{"value": values})
 	})
-	mux.HandleFunc("/api/v1/azure/servicebus/ns1/topics/t1", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/v1/messaging/ns1/topics/t1", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPut:
 			raw, _ := io.ReadAll(r.Body)
@@ -160,14 +160,14 @@ func TestSharedServiceMeetAndAzureProviderSurfaces(t *testing.T) {
 			w.WriteHeader(http.StatusNoContent)
 		}
 	})
-	mux.HandleFunc("/api/v1/azure/servicebus/ns1/topics/t1/subscriptions", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/v1/messaging/ns1/topics/t1/subscriptions", func(w http.ResponseWriter, r *http.Request) {
 		values := []any{}
 		for _, q := range subs {
 			values = append(values, q)
 		}
 		writeJSON(t, w, 200, map[string]any{"value": values})
 	})
-	mux.HandleFunc("/api/v1/azure/servicebus/ns1/topics/t1/subscriptions/s1", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/v1/messaging/ns1/topics/t1/subscriptions/s1", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPut:
 			raw, _ := io.ReadAll(r.Body)
@@ -185,7 +185,7 @@ func TestSharedServiceMeetAndAzureProviderSurfaces(t *testing.T) {
 	})
 
 	// Azure DNS mock.
-	zoneCollection := "/api/v1/azure/dns/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Network/dnsZones"
+	zoneCollection := "/api/v1/dns/zones/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Network/dnsZones"
 	mux.HandleFunc(zoneCollection, func(w http.ResponseWriter, r *http.Request) {
 		values := []any{}
 		for _, z := range zones {
