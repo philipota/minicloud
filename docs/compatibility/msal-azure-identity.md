@@ -1,0 +1,39 @@
+# Compatibilité MSAL, OIDC et azure-identity
+
+## Autorités MiniCloud Identity
+
+- `/identity/{tenant}/v1` : découverte OIDC, JWKS, `authorize`, `token`, `userinfo`, `revoke`, `introspect` ;
+- `/identity/{tenant}/v2.0` : alias compatible MSAL v2.0 avec les mêmes endpoints ;
+- méthodes d'authentification client : `client_secret_basic`, `client_secret_post`, `private_key_jwt` (certificat ES256/RS256/PS256/EdDSA), `none` pour PKCE ;
+- grants : `authorization_code` + PKCE, `refresh_token` rotatif, `client_credentials`.
+
+## Tableau de compatibilité
+
+| Besoin | Bibliothèque recommandée | Flux | Statut | Limites / remarques |
+|---|---|---|---|---|
+| Utilisateur (web/CLI) | MSAL Python/Node/Go/Java/C# | `authorization_code` + PKCE, refresh, userinfo | Supporté | L'application doit déclarer ses redirect URIs et ses scopes. |
+| Application/service principal (secret) | MSAL `ConfidentialClientApplication` | `client_credentials` avec secret | Supporté | Le service principal lié porte le RBAC et l'audit. |
+| Application/service principal (certificat) | MSAL `ClientCertificateCredential` / `private_key_jwt` | `client_credentials` avec assertion certificat | Supporté | Le certificat doit être enregistré sur l'application ; assertion courte et anti-rejeu `jti`. |
+| Service principal explicite | `azure-identity.ClientSecretCredential` | `client_credentials` | Supporté | Utiliser le `clientId`/secret d'un service principal MiniCloud. |
+| MSI dans un pod | `azure-identity.ManagedIdentityCredential` (Python/Node/Go/Java/C#) | Endpoint local du sidecar (`IDENTITY_ENDPOINT`/`MSI_ENDPOINT`) | Supporté | Le certificat reste dans le sidecar ; `client_id` sélectionne une identité user-assigned. |
+| MSAL Python pour MSI | — | — | Non supporté | MSAL Python ne gère pas les managed identities ; utiliser `azure-identity`. |
+| MSAL avec autorité Azure publique | — | — | Hors périmètre | Les autorités MiniCloud `/v1` et `/v2.0` sont les autorités à configurer. |
+
+## Formes de jetons MSI
+
+Le sidecar accepte GET/POST, `Metadata: true` ou `X-IDENTITY-HEADER`,
+`api-version`, `resource` ou `scope`, et `client_id` / `object_id` /
+`msi_res_id`. La réponse contient `access_token`, `token_type`,
+`expires_in`, `expires_on`, `not_before`, `ext_expires_in`, `resource` et
+`client_id`. Les identités multiples exigent un sélecteur ; une identité
+absente renvoie une erreur propre sans exposer de secret.
+
+## Sécurité
+
+- Aucun secret longue durée dans le conteneur applicatif : le certificat MSI
+  est monté uniquement dans le sidecar ; les jetons sont courts (15 min par
+  défaut) et révoqués avec l'identité.
+- Les assertions `private_key_jwt` sont limitées à 10 minutes et leur `jti`
+  est mis en cache pour empêcher le rejeu.
+- Les tests de compatibilité sont des tests Go wire-level ; les exemples
+  Python/Node sont fournis dans `examples/` et vérifiés par la CI statique.

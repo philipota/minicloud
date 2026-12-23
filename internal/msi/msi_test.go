@@ -225,3 +225,182 @@ func TestCertDirSafePath(t *testing.T) {
 		t.Fatalf("dir=%q err=%v", dir, err)
 	}
 }
+
+func TestAgentAzureIdentityCompatibilityPOSTAndSelectors(t *testing.T) {
+	stateDir := t.TempDir()
+	dir, _, _ := testIdentityCert(t, stateDir, "client-1")
+	var exchanges atomic.Int32
+	var tokenSrv *httptest.Server
+	tokenSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		exchanges.Add(1)
+		_ = r.ParseForm()
+		resource := r.Form.Get("resource")
+		if resource == "" {
+			resource = "api://minicloud/all"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"access_token": "token-" + r.Form.Get("client_id"), "token_type": "Bearer", "expires_in": 900,
+			"expires_on": time.Now().Add(15 * time.Minute).Unix(), "not_before": time.Now().Unix(),
+			"resource": resource, "client_id": r.Form.Get("client_id"),
+		})
+	}))
+	defer tokenSrv.Close()
+	bundle := sidecarBundleConfigForTest(t, dir, tokenSrv.URL+"/identity/acme/v1/token")
+	_ = bundle
+	_ = os.WriteFile(filepath.Join(dir, "config.json"), mustJSON(t, map[string]any{
+		"tokenUrl": tokenSrv.URL + "/identity/acme/v1/token",
+		"identities": []map[string]string{
+			{"clientId": "client-1", "objectId": "obj-1", "resourceId": "res-1"},
+			{"clientId": "client-2", "objectId": "obj-2", "resourceId": "res-2"},
+		},
+	}), 0o644)
+	agent := NewAgent(AgentConfig{
+		ConfigFile:     filepath.Join(dir, "config.json"),
+		IdentityHeader: "secret-header-value",
+		CertFile:       filepath.Join(dir, "cert.pem"),
+		KeyFile:        filepath.Join(dir, "key.pem"),
+		FullChainFile:  filepath.Join(dir, "fullchain.pem"),
+		CAFile:         filepath.Join(dir, "ca.crt"),
+	})
+	ts := httptest.NewServer(agent.Handler())
+	defer ts.Close()
+
+	// POST App Service/azure-identity style request with api-version and scope.
+	form := url.Values{"api-version": {"2019-08-01"}, "scope": {"api://minicloud/.default"}, "client_id": {"client-2"}}
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/msi/token", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("X-IDENTITY-HEADER", "secret-header-value")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var body map[string]string
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+	if resp.StatusCode != 200 || body["access_token"] != "token-client-2" || body["resource"] != "api://minicloud" {
+		t.Fatalf("POST status=%d body=%v", resp.StatusCode, body)
+	}
+	// Invalid identity header is rejected for the App Service endpoint.
+	req2, _ := http.NewRequest(http.MethodGet, ts.URL+"/msi/token?resource=api://minicloud/all", nil)
+	req2.Header.Set("X-IDENTITY-HEADER", "wrong")
+	resp2, err := http.DefaultClient.Do(req2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp2.Body.Close()
+	if resp2.StatusCode != 401 {
+		t.Fatalf("bad identity header status=%d", resp2.StatusCode)
+	}
+	// IMDS endpoint requires Metadata: true and supports object_id/msi_res_id selectors.
+	req3, _ := http.NewRequest(http.MethodGet, ts.URL+"/metadata/identity/oauth2/token?api-version=2019-08-01&resource=api://minicloud/all&object_id=obj-1", nil)
+	req3.Header.Set("Metadata", "true")
+	resp3, err := http.DefaultClient.Do(req3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp3.Body.Close()
+	if resp3.StatusCode != 200 {
+		t.Fatalf("object_id selector status=%d", resp3.StatusCode)
+	}
+	req4, _ := http.NewRequest(http.MethodGet, ts.URL+"/metadata/identity/oauth2/token?resource=x&msi_res_id=missing", nil)
+	req4.Header.Set("Metadata", "true")
+	resp4, err := http.DefaultClient.Do(req4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp4.Body.Close()
+	if resp4.StatusCode != 400 {
+		t.Fatalf("missing identity status=%d", resp4.StatusCode)
+	}
+	// POST is also accepted on the IMDS path (some clients use POST).
+	req5, _ := http.NewRequest(http.MethodPost, ts.URL+"/metadata/identity/oauth2/token?api-version=2019-08-01&resource=api://minicloud/all&client_id=client-1", strings.NewReader(""))
+	req5.Header.Set("Metadata", "true")
+	resp5, err := http.DefaultClient.Do(req5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp5.Body.Close()
+	if resp5.StatusCode != 200 {
+		t.Fatalf("IMDS POST status=%d", resp5.StatusCode)
+	}
+}
+
+func TestAgentCacheInvalidatesOnCertificateRotation(t *testing.T) {
+	stateDir := t.TempDir()
+	dir, bundle, issued := testIdentityCert(t, stateDir, "client-1")
+	var exchanges atomic.Int32
+	var tokenSrv *httptest.Server
+	tokenSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		exchanges.Add(1)
+		_ = r.ParseForm()
+		if _, err := VerifyAssertion(r.Form.Get("client_assertion"), bundle, "client-1", tokenSrv.URL+"/identity/acme/v1/token", time.Now().UTC()); err != nil {
+			t.Errorf("assertion invalid on exchange %d: %v", exchanges.Load(), err)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"access_token": "token", "token_type": "Bearer", "expires_in": 900,
+			"expires_on": time.Now().Add(15 * time.Minute).Unix(), "not_before": time.Now().Unix(),
+			"resource": "api://minicloud/all", "client_id": "client-1",
+		})
+	}))
+	defer tokenSrv.Close()
+	_ = os.WriteFile(filepath.Join(dir, "config.json"), mustJSON(t, map[string]string{
+		"tokenUrl": tokenSrv.URL + "/identity/acme/v1/token", "clientId": "client-1",
+	}), 0o644)
+	agent := NewAgent(AgentConfig{
+		ConfigFile: filepath.Join(dir, "config.json"), CertFile: filepath.Join(dir, "cert.pem"),
+		KeyFile: filepath.Join(dir, "key.pem"), FullChainFile: filepath.Join(dir, "fullchain.pem"),
+		CAFile: filepath.Join(dir, "ca.crt"),
+	})
+	ts := httptest.NewServer(agent.Handler())
+	defer ts.Close()
+	fetch := func() {
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+"/metadata/identity/oauth2/token?resource=api://minicloud/all", nil)
+		req.Header.Set("Metadata", "true")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Fatalf("status=%d", resp.StatusCode)
+		}
+	}
+	fetch()
+	if exchanges.Load() != 1 {
+		t.Fatalf("first exchange count=%d", exchanges.Load())
+	}
+	// Rotate the certificate files in place; the next request must not reuse the old cache entry.
+	rotated, err := pki.NewManager(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newIssued, err := rotated.IssueClientCertificate("client-1", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(newIssued.CertificatePEM) == string(issued.CertificatePEM) {
+		t.Fatal("rotation did not issue a new certificate")
+	}
+	_ = os.WriteFile(filepath.Join(dir, "fullchain.pem"), newIssued.FullChainPEM, 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "cert.pem"), newIssued.CertificatePEM, 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "key.pem"), newIssued.PrivateKeyPEM, 0o600)
+	fetch()
+	if exchanges.Load() != 2 {
+		t.Fatalf("rotation should trigger a new exchange, count=%d", exchanges.Load())
+	}
+}
+
+func sidecarBundleConfigForTest(t *testing.T, dir, tokenURL string) map[string]any {
+	t.Helper()
+	// Ensure placeholder certificate names referenced by config.json exist.
+	return map[string]any{"identities": []map[string]string{{"clientId": "client-1"}, {"clientId": "client-2"}}}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}

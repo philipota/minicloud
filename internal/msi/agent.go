@@ -148,9 +148,15 @@ func writeAgentError(w http.ResponseWriter, status int, code, description string
 }
 
 func (a *Agent) handleToken(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeAgentError(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET requis")
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		writeAgentError(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET ou POST requis")
 		return
+	}
+	if r.Method == http.MethodPost {
+		if err := r.ParseForm(); err != nil {
+			writeAgentError(w, http.StatusBadRequest, "invalid_request", "formulaire invalide")
+			return
+		}
 	}
 	if r.URL.Path == "/metadata/identity/oauth2/token" && !strings.EqualFold(strings.TrimSpace(r.Header.Get("Metadata")), "true") {
 		writeAgentError(w, http.StatusBadRequest, "invalid_request", "Required metadata header not specified")
@@ -167,9 +173,9 @@ func (a *Agent) handleToken(w http.ResponseWriter, r *http.Request) {
 		writeAgentError(w, http.StatusServiceUnavailable, "server_error", "Sidecar identity configuration incomplete")
 		return
 	}
-	resource := strings.TrimSpace(r.URL.Query().Get("resource"))
+	resource := strings.TrimSpace(firstNonEmpty(r.FormValue("resource"), r.URL.Query().Get("resource")))
 	if resource == "" {
-		if scope := strings.TrimSpace(r.URL.Query().Get("scope")); scope != "" {
+		if scope := strings.TrimSpace(firstNonEmpty(r.FormValue("scope"), r.URL.Query().Get("scope"))); scope != "" {
 			resource = strings.TrimSuffix(strings.Fields(scope)[0], "/.default")
 		}
 	}
@@ -182,9 +188,9 @@ func (a *Agent) handleToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	selectors := 0
-	clientSel := strings.TrimSpace(r.URL.Query().Get("client_id"))
-	objectSel := strings.TrimSpace(r.URL.Query().Get("object_id"))
-	resourceSel := strings.TrimSpace(r.URL.Query().Get("msi_res_id"))
+	clientSel := strings.TrimSpace(firstNonEmpty(r.FormValue("client_id"), r.URL.Query().Get("client_id")))
+	objectSel := strings.TrimSpace(firstNonEmpty(r.FormValue("object_id"), r.URL.Query().Get("object_id")))
+	resourceSel := strings.TrimSpace(firstNonEmpty(r.FormValue("msi_res_id"), r.URL.Query().Get("msi_res_id")))
 	if clientSel != "" {
 		selectors++
 	}
@@ -269,6 +275,17 @@ func (a *Agent) handleToken(w http.ResponseWriter, r *http.Request) {
 		"resource":       resourceOut,
 		"token_type":     tokenType,
 	})
+}
+
+func identityCertStamp(cfg AgentConfig) string {
+	stat := func(path string) string {
+		info, err := os.Stat(path)
+		if err != nil {
+			return "missing"
+		}
+		return strconv.FormatInt(info.ModTime().UnixNano(), 10) + ":" + strconv.FormatInt(info.Size(), 10)
+	}
+	return stat(cfg.FullChainFile) + "|" + stat(cfg.KeyFile)
 }
 
 func firstNonEmpty(values ...string) string {
@@ -380,7 +397,7 @@ func (a *Agent) token(ctx context.Context, cfg AgentConfig, resource string) (to
 	if _, err := os.Stat(cfg.KeyFile); err != nil {
 		return tokenResponse{}, fmt.Errorf("clé d'identité absente: %w", err)
 	}
-	cacheKey := cfg.ClientID + "|" + resource
+	cacheKey := cfg.ClientID + "|" + resource + "|" + identityCertStamp(cfg)
 	a.mu.Lock()
 	if cached, ok := a.cache[cacheKey]; ok && a.now().UTC().Add(time.Minute).Before(cached.expiresAt) {
 		a.mu.Unlock()
