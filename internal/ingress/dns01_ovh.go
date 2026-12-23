@@ -16,6 +16,52 @@ type DNS01Provider interface {
 	CleanUpDNS01(ctx context.Context, fqdn, value string) error
 }
 
+// DNS01Route binds a DNS-01 provider to the zone suffix it can manage.
+type DNS01Route struct {
+	Zone     string
+	Provider DNS01Provider
+}
+
+// DNS01Router selects a DNS-01 provider by longest matching zone suffix.
+type DNS01Router struct {
+	Routes []DNS01Route
+}
+
+func (r *DNS01Router) pick(fqdn string) DNS01Provider {
+	name := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(fqdn)), ".")
+	var chosen DNS01Provider
+	best := -1
+	for _, route := range r.Routes {
+		zone := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(route.Zone)), ".")
+		if zone == "" || route.Provider == nil {
+			continue
+		}
+		if name == zone || strings.HasSuffix(name, "."+zone) {
+			if len(zone) > best {
+				best = len(zone)
+				chosen = route.Provider
+			}
+		}
+	}
+	return chosen
+}
+
+func (r *DNS01Router) PresentDNS01(ctx context.Context, fqdn, value string) error {
+	p := r.pick(fqdn)
+	if p == nil {
+		return fmt.Errorf("aucun provider DNS-01 pour %s", fqdn)
+	}
+	return p.PresentDNS01(ctx, fqdn, value)
+}
+
+func (r *DNS01Router) CleanUpDNS01(ctx context.Context, fqdn, value string) error {
+	p := r.pick(fqdn)
+	if p == nil {
+		return nil
+	}
+	return p.CleanUpDNS01(ctx, fqdn, value)
+}
+
 // DNS01Solver adapts a DNS provider to acmez.Solver and waits for TXT
 // propagation before letting the ACME server validate the challenge.
 type DNS01Solver struct {

@@ -43,6 +43,7 @@ type InstallOptions struct {
 	OVHAPIApplicationKey        string
 	OVHAPIApplicationSecretFile string
 	OVHAPIConsumerKeyFile       string
+	DNSProvidersFile            string
 	Archive                     string
 	SHA256                      string
 	GitHubRepo                  string
@@ -219,6 +220,7 @@ func (opts InstallOptions) configFrom(existing *InstallConfig) InstallConfig {
 	cfg.OVHAPIApplicationKey = firstNonEmpty(opts.OVHAPIApplicationKey, cfg.OVHAPIApplicationKey)
 	cfg.OVHAPIApplicationSecretFile = firstNonEmpty(opts.OVHAPIApplicationSecretFile, cfg.OVHAPIApplicationSecretFile)
 	cfg.OVHAPIConsumerKeyFile = firstNonEmpty(opts.OVHAPIConsumerKeyFile, cfg.OVHAPIConsumerKeyFile)
+	cfg.DNSProvidersFile = firstNonEmpty(opts.DNSProvidersFile, cfg.DNSProvidersFile)
 	cfg.AppUser = firstNonEmpty(opts.AppUser, cfg.AppUser, os.Getenv("MINICLOUD_APP_USER"), "app")
 	cfg.AppGroup = firstNonEmpty(opts.AppGroup, cfg.AppGroup, os.Getenv("MINICLOUD_APP_GROUP"))
 	cfg.DatabaseMode = firstNonEmpty(opts.DatabaseMode, cfg.DatabaseMode, database.ModeSQLite)
@@ -319,8 +321,8 @@ func (m *Manager) bootstrapState(ctx context.Context, cfg InstallConfig, dsnOver
 		OVHDynHostLogin: cfg.OVHDynHostLogin, OVHDynHostPasswordFile: cfg.OVHDynHostPasswordFile,
 		OVHAPIEndpoint: cfg.OVHAPIEndpoint, OVHAPIZone: cfg.OVHAPIZone, OVHAPISubDomain: cfg.OVHAPISubDomain,
 		OVHAPIApplicationKey: cfg.OVHAPIApplicationKey, OVHAPIApplicationSecretFile: cfg.OVHAPIApplicationSecretFile,
-		OVHAPIConsumerKeyFile: cfg.OVHAPIConsumerKeyFile,
-		DatabaseMode:          cfg.DatabaseMode, DatabaseDSN: dsnOverride,
+		OVHAPIConsumerKeyFile: cfg.OVHAPIConsumerKeyFile, DNSProvidersFile: cfg.DNSProvidersFile,
+		DatabaseMode: cfg.DatabaseMode, DatabaseDSN: dsnOverride,
 		AppUser: cfg.AppUser, AppGroup: cfg.AppGroup, RuntimeBackend: cfg.RuntimeBackend,
 	})
 }

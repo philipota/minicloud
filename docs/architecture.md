@@ -190,7 +190,11 @@ Documentation complète : [docs/](README.md)
   qui sert les zones/enregistrements stockés dans le control plane, en UDP et
   TCP. L'IP publique peut être statique ou résolue dynamiquement, mise à jour
   dans le DNS local sans redémarrage et publiée vers OVH DynHost ou l'API OVH
-  (`internal/ddns`, état `<state-dir>/ddns.json`). Les backends éprouvés
+  (`internal/ddns`, état `<state-dir>/ddns.json`). Le moteur DNS/DDNS est
+  multi-providers : interface `RecordProvider` façon Lexicon, OVH/Cloudflare/
+  Hetzner/deSEC/DigitalOcean/RFC2136 TSIG pour les enregistrements et ACME
+  DNS-01, DynDNS2 générique + DuckDNS/Dynv6/Dynu/No-IP/FreeDNS/OVH DynHost pour
+  les mises à jour d'IP, catalogue `GET /api/v1/dns/providers`. Les backends éprouvés
   SQL/S3/Messaging/Drive/Git restent derrière les contrats de service, couverts
   par les tests de conformité (`providers/contracts.go`,
   `providers/conformance_test.go`).

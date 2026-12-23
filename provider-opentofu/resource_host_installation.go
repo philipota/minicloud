@@ -372,6 +372,7 @@ func hostInstallationArgs(d *schema.ResourceData, archivePath, version, sha stri
 	add("--ovh-api-application-key", d.Get("ovh_api_application_key"))
 	add("--ovh-api-application-secret-file", d.Get("ovh_api_application_secret_file"))
 	add("--ovh-api-consumer-key-file", d.Get("ovh_api_consumer_key_file"))
+	add("--dns-providers-file", d.Get("dns_providers_file"))
 	add("--database", d.Get("database_mode"))
 	add("--database-dsn-file", d.Get("database_dsn_file"))
 	add("--app-user", d.Get("app_user"))

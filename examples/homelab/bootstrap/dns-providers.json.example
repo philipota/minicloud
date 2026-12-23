@@ -1,0 +1,37 @@
+[
+  {
+    "name": "rfc2136-internal",
+    "provider": "rfc2136",
+    "zone": "example.test",
+    "hostname": "home.example.test",
+    "updateIp": true,
+    "dns01": true,
+    "options": {
+      "server": "192.0.2.53:53",
+      "keyName": "dyndns.example.test.",
+      "algorithm": "hmac-sha256"
+    },
+    "secretFiles": {
+      "secret": "/etc/minicloud/tsig-dyndns.secret"
+    }
+  },
+  {
+    "name": "cloudflare-public",
+    "provider": "cloudflare",
+    "zone": "example.test",
+    "hostname": "*.example.test",
+    "dns01": true,
+    "secretFiles": {
+      "apiToken": "/etc/minicloud/cloudflare.token"
+    }
+  },
+  {
+    "name": "duckdns-home",
+    "provider": "duckdns",
+    "hostname": "myhome.duckdns.org",
+    "updateIp": true,
+    "secretFiles": {
+      "token": "/etc/minicloud/duckdns.token"
+    }
+  }
+]

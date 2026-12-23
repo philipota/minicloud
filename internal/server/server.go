@@ -385,6 +385,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/catalog", s.auth(s.handleCatalog))
 	s.mux.HandleFunc("GET /api/v1/services", s.auth(s.handleServices))
 	s.mux.HandleFunc("GET /api/v1/platform/services", s.auth(s.handlePlatformServices))
+	s.mux.HandleFunc("GET /api/v1/dns/providers", s.auth(s.handleDNSProviders))
 	s.mux.HandleFunc("GET /api/v1/providers/{provider}/types/{type}", s.auth(s.handleCatalogType))
 	s.mux.HandleFunc("GET /api/v1/roles", s.auth(s.handleRoles))
 	s.mux.HandleFunc("POST /api/v1/roles", s.auth(s.handleRoleCreate))

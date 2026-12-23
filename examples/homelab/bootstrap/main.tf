@@ -46,6 +46,7 @@ resource "minicloud_host_installation" "this" {
   ovh_api_application_key = var.ovh_api_application_key
   ovh_api_application_secret_file = var.ovh_api_application_secret_file
   ovh_api_consumer_key_file = var.ovh_api_consumer_key_file
+  dns_providers_file      = var.dns_providers_file
   database_mode           = var.database_mode
   database_dsn_file       = var.database_dsn_file
   app_user                = var.app_user

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -38,79 +39,116 @@ func splitInternalDomains(raw string) []string {
 	return out
 }
 
-func readSecretSource(stateDir, filePath, envName string) (string, error) {
-	if strings.TrimSpace(envName) != "" {
-		if v := strings.TrimSpace(os.Getenv(envName)); v != "" {
-			return v, nil
+func loadDNSProviderConfigs(cfg bootstrap.Config, stateDir string) ([]ddns.ProviderConfig, error) {
+	configs := append([]ddns.ProviderConfig{}, cfg.DNSProviders...)
+	file := strings.TrimSpace(cfg.DNSProvidersFile)
+	if file != "" {
+		path := file
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(stateDir, path)
 		}
-	}
-	if strings.TrimSpace(filePath) == "" {
-		return "", nil
-	}
-	path := strings.TrimSpace(filePath)
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(stateDir, path)
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(string(raw)), nil
-}
-
-func buildOVHAPI(cfg bootstrap.Config, stateDir string) (*ddns.OVHAPI, error) {
-	if strings.TrimSpace(cfg.OVHAPIZone) == "" {
-		return nil, nil
-	}
-	if strings.TrimSpace(cfg.OVHAPIApplicationKey) == "" {
-		return nil, fmt.Errorf("OVH API: application key requise")
-	}
-	secret, err := readSecretSource(stateDir, cfg.OVHAPIApplicationSecretFile, "MINICLOUD_OVH_API_APP_SECRET")
-	if err != nil {
-		return nil, fmt.Errorf("OVH API application secret: %w", err)
-	}
-	consumer, err := readSecretSource(stateDir, cfg.OVHAPIConsumerKeyFile, "MINICLOUD_OVH_API_CONSUMER_KEY")
-	if err != nil {
-		return nil, fmt.Errorf("OVH API consumer key: %w", err)
-	}
-	if secret == "" || consumer == "" {
-		return nil, fmt.Errorf("OVH API: secrets requis")
-	}
-	return &ddns.OVHAPI{
-		Endpoint: cfg.OVHAPIEndpoint, ApplicationKey: cfg.OVHAPIApplicationKey,
-		ApplicationSecret: secret, ConsumerKey: consumer,
-		Zone: cfg.OVHAPIZone, SubDomain: cfg.OVHAPISubDomain,
-	}, nil
-}
-
-func buildDDNSTargets(cfg bootstrap.Config, stateDir string, ovhAPI *ddns.OVHAPI) ([]ddns.Target, error) {
-	var targets []ddns.Target
-	if strings.TrimSpace(cfg.OVHDynHostHostname) != "" {
-		if strings.TrimSpace(cfg.OVHDynHostLogin) == "" {
-			return nil, fmt.Errorf("OVH DynHost: login requis")
-		}
-		password, err := readSecretSource(stateDir, cfg.OVHDynHostPasswordFile, "MINICLOUD_OVH_DYNHOST_PASSWORD")
+		raw, err := os.ReadFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("OVH DynHost mot de passe: %w", err)
+			return nil, fmt.Errorf("lecture %s: %w", path, err)
 		}
-		if password == "" {
-			return nil, fmt.Errorf("OVH DynHost: mot de passe requis (fichier 0600 ou variable)")
+		var list []ddns.ProviderConfig
+		if err := json.Unmarshal(raw, &list); err != nil {
+			return nil, fmt.Errorf("configuration DNS providers invalide: %w", err)
 		}
-		targets = append(targets, ddns.Target{
-			Hostname: cfg.OVHDynHostHostname,
-			Updater:  &ddns.OVHDynHost{Endpoint: cfg.OVHDynHostEndpoint, Login: cfg.OVHDynHostLogin, Password: password},
-		})
+		configs = append(configs, list...)
 	}
-	if ovhAPI != nil {
-		hostname := cfg.OVHAPISubDomain
+	// Legacy OVH fields remain supported and map to the generic provider model.
+	if strings.TrimSpace(cfg.OVHDynHostHostname) != "" {
+		pc := ddns.ProviderConfig{
+			Name: "ovh-dynhost-legacy", Provider: "ovh-dynhost", Hostname: cfg.OVHDynHostHostname,
+			Endpoint: cfg.OVHDynHostEndpoint, UpdateIP: true,
+			Options: map[string]string{"username": cfg.OVHDynHostLogin},
+		}
+		if strings.TrimSpace(cfg.OVHDynHostPasswordFile) != "" {
+			pc.SecretFiles = map[string]string{"password": cfg.OVHDynHostPasswordFile}
+		}
+		pc.SecretEnv = map[string]string{"password": "MINICLOUD_OVH_DYNHOST_PASSWORD"}
+		configs = append(configs, pc)
+	}
+	if strings.TrimSpace(cfg.OVHAPIZone) != "" {
+		hostname := strings.TrimSpace(cfg.OVHAPISubDomain)
+		zone := strings.TrimSpace(cfg.OVHAPIZone)
 		if hostname == "" {
-			hostname = cfg.OVHAPIZone
-		} else if !strings.HasSuffix(hostname, "."+cfg.OVHAPIZone) {
-			hostname = hostname + "." + cfg.OVHAPIZone
+			hostname = zone
+		} else if !strings.HasSuffix(hostname, "."+zone) {
+			hostname = hostname + "." + zone
 		}
-		targets = append(targets, ddns.Target{Hostname: hostname, Updater: ovhAPI})
+		pc := ddns.ProviderConfig{
+			Name: "ovh-api-legacy", Provider: "ovh", Zone: zone, Hostname: hostname,
+			Endpoint: cfg.OVHAPIEndpoint, UpdateIP: true, DNS01: true,
+			Options: map[string]string{
+				"applicationKey": cfg.OVHAPIApplicationKey,
+				"subDomain":      cfg.OVHAPISubDomain,
+			},
+			SecretFiles: map[string]string{
+				"applicationSecret": cfg.OVHAPIApplicationSecretFile,
+				"consumerKey":       cfg.OVHAPIConsumerKeyFile,
+			},
+			SecretEnv: map[string]string{
+				"applicationSecret": "MINICLOUD_OVH_API_APP_SECRET",
+				"consumerKey":       "MINICLOUD_OVH_API_CONSUMER_KEY",
+			},
+		}
+		configs = append(configs, pc)
 	}
-	return targets, nil
+	resolved := make([]ddns.ProviderConfig, 0, len(configs))
+	for _, pc := range configs {
+		if strings.TrimSpace(pc.Provider) == "" {
+			return nil, fmt.Errorf("provider DNS sans champ provider")
+		}
+		if strings.TrimSpace(pc.Name) == "" {
+			pc.Name = pc.Provider
+		}
+		r, err := pc.ResolveSecrets(stateDir)
+		if err != nil {
+			return nil, err
+		}
+		resolved = append(resolved, r)
+	}
+	return resolved, nil
+}
+
+func buildDNSProviders(cfg bootstrap.Config, stateDir string) ([]ddns.Target, *ingress.DNS01Router, error) {
+	configs, err := loadDNSProviderConfigs(cfg, stateDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	var targets []ddns.Target
+	router := &ingress.DNS01Router{}
+	for _, pc := range configs {
+		hostname := strings.TrimSpace(pc.Hostname)
+		if hostname == "" {
+			hostname = strings.TrimSpace(pc.Options["hostname"])
+		}
+		shouldUpdate := pc.UpdateIP || (hostname != "" && !pc.DNS01)
+		if shouldUpdate {
+			if hostname == "" {
+				return nil, nil, fmt.Errorf("provider %s: hostname requis pour la mise à jour d'IP", pc.Name)
+			}
+			updater, err := ddns.BuildUpdater(pc)
+			if err != nil {
+				return nil, nil, fmt.Errorf("provider %s: %w", pc.Name, err)
+			}
+			targets = append(targets, ddns.Target{Hostname: hostname, Updater: updater})
+		}
+		if pc.DNS01 {
+			adapter, err := ddns.BuildDNS01Provider(pc)
+			if err != nil {
+				return nil, nil, fmt.Errorf("provider %s (DNS-01): %w", pc.Name, err)
+			}
+			router.Routes = append(router.Routes, ingress.DNS01Route{Zone: pc.Zone, Provider: adapter})
+		}
+	}
+	var dns01 *ingress.DNS01Router
+	if len(router.Routes) > 0 {
+		dns01 = router
+	}
+	return targets, dns01, nil
 }
 
 func main() {
@@ -189,13 +227,9 @@ func main() {
 		}()
 		log.Printf("MiniCloud DNS listening (%s)", dnsAddr)
 	}
-	ovhAPI, err := buildOVHAPI(cfg, *state)
+	ddnsTargets, dns01Provider, err := buildDNSProviders(cfg, *state)
 	if err != nil {
-		log.Fatalf("ovh api: %v", err)
-	}
-	ddnsTargets, err := buildDDNSTargets(cfg, *state, ovhAPI)
-	if err != nil {
-		log.Fatalf("ddns: %v", err)
+		log.Fatalf("dns providers: %v", err)
 	}
 	if cfg.PublicIP != "" || len(cfg.PublicIPResolvers) > 0 || len(ddnsTargets) > 0 {
 		svc := &ddns.Service{
@@ -221,8 +255,8 @@ func main() {
 		acmeEnabled := cfg.IngressHTTPSListen != "" && cfg.ACMEEmail != "" && !(cfg.TLSCertFile != "" && cfg.TLSKeyFile != "")
 		go func() {
 			var dns01Solver acmez.Solver
-			if ovhAPI != nil {
-				dns01Solver = &ingress.DNS01Solver{Provider: ovhAPI}
+			if dns01Provider != nil {
+				dns01Solver = &ingress.DNS01Solver{Provider: dns01Provider}
 			}
 			if err := ing.Run(ctx, ingress.Config{
 				HTTPAddr: cfg.IngressHTTPListen, HTTPSAddr: cfg.IngressHTTPSListen, StateDir: *state,

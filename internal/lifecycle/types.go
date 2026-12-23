@@ -48,6 +48,7 @@ type InstallConfig struct {
 	OVHAPIApplicationKey        string   `json:"ovhApiApplicationKey,omitempty"`
 	OVHAPIApplicationSecretFile string   `json:"ovhApiApplicationSecretFile,omitempty"`
 	OVHAPIConsumerKeyFile       string   `json:"ovhApiConsumerKeyFile,omitempty"`
+	DNSProvidersFile            string   `json:"dnsProvidersFile,omitempty"`
 	DatabaseMode                string   `json:"databaseMode,omitempty"`
 	DatabaseDSNFile             string   `json:"databaseDsnFile,omitempty"`
 	AppUser                     string   `json:"appUser,omitempty"`

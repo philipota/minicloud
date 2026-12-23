@@ -245,6 +245,7 @@ Options importantes :
 | `--public-ip-resolver URL` | URL HTTP(S) de découverte de l'IP publique dynamique (répétable) |
 | `--ddns-interval SECONDS` | Période de rafraîchissement IP publique/DDNS (défaut 120 s) |
 | `--ovh-dynhost-*`, `--ovh-api-*` | DDNS OVH DynHost ou API OVH (les secrets sont lus dans des fichiers `0600` ou variables d'environnement) |
+| `--dns-providers-file FILE` | Fichier JSON des providers DNS/DDNS génériques (record providers, DynDNS2, RFC2136, etc.) |
 | `--ingress-http ADDR`, `--ingress-https ADDR` | Écoute de l'ingress HTTP/HTTPS |
 | `--acme-email EMAIL` | Active ACME/certmagic si un ingress HTTPS est configuré |
 | `--tls-cert FILE`, `--tls-key FILE` | Certificat statique (prioritaire sur ACME si les deux sont fournis) |
@@ -402,9 +403,23 @@ Au démarrage, `cloudd` lance :
 - Le serveur écoute en UDP et TCP sur `dnsListen` (`:53` par défaut si vide).
 - L'IP publique dynamique est résolue périodiquement (`publicIpResolvers` ou
   `MINICLOUD_PUBLIC_IP_RESOLVERS`), mise à jour dans le handler DNS sans
-  redémarrage, puis publiée vers OVH DynHost (`ovhDynHost*`) ou l'API OVH
-  (`ovhApi*`) si configurés ; l'état est persisté dans `<state-dir>/ddns.json`
-  (`0600`, sans secret).
+  redémarrage, puis publiée vers les providers configurés ; l'état est
+  persisté dans `<state-dir>/ddns.json` (`0600`, sans secret).
+- **Providers DNS/DDNS génériques** : en plus des champs OVH historiques, une
+  liste `dnsProviders` dans `bootstrap.json` ou un fichier JSON
+  (`dnsProvidersFile` / `--dns-providers-file` / `MINICLOUD_DNS_PROVIDERS_FILE`)
+  décrit des instances `{name, provider, zone, hostname, endpoint, ttl,
+  options, secretFiles, secretEnv, updateIp, dns01}` (voir
+  `examples/homelab/bootstrap/dns-providers.json.example`). Providers natifs :
+  - enregistrements + DNS-01 + DDNS A/AAAA : `ovh`, `cloudflare`, `hetzner`,
+    `desec`, `digitalocean`, `rfc2136` (mise à jour dynamique TSIG
+    HMAC-SHA1/224/256/384/512, compatible BIND/Technitium/PowerDNS/YunoHost) ;
+  - DDNS HTTP : `ovh-dynhost`, `dyndns2` générique (`queryTemplate`,
+    Basic Auth/token) et presets `duckdns`, `dynv6`, `dynu`, `noip`, `freedns`.
+  Les secrets sont toujours lus depuis des fichiers `0600` ou variables
+  d'environnement (`secretFiles`/`secretEnv`), jamais écrits dans
+  `bootstrap.json`. `GET /api/v1/dns/providers` expose le catalogue et les
+  options attendues (façon nginx-proxy-manager).
 
 ### Ingress, TLS et ACME
 
@@ -436,9 +451,11 @@ Au démarrage, `cloudd` lance :
 - Pour un déploiement public, ouvrez les ports nécessaires au niveau du
   pare-feu et assurez-vous que les hôtes des ressources publiques sont résolus
   (DNS MiniCloud ou zone externe) vers `publicIp`/l'ingress.
-- Si les credentials OVH API (`ovhApi*`) sont configurés, certmagic utilise le
-  solveur **DNS-01 OVH** (`_acme-challenge` TXT + propagation) pour les
-  certificats publics, y compris les wildcards. Sinon HTTP-01/TLS-ALPN-01.
+- Si un ou plusieurs providers `dns01: true` sont configurés (OVH, Cloudflare,
+  Hetzner, deSEC, DigitalOcean, RFC2136, etc.), certmagic utilise leur solveur
+  **DNS-01** (`_acme-challenge` TXT + propagation, routage par zone la plus
+  longue) pour les certificats publics, y compris les wildcards. Sinon
+  HTTP-01/TLS-ALPN-01.
 - `minicloud_user_assigned_identity` / `minicloud_federated_identity_credential`
   et `user_assigned_identities` sur `minicloud_resource_identity` permettent
   les identités user-assigned et la fédération OIDC ; le sidecar expose

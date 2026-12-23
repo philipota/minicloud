@@ -219,6 +219,12 @@ variable "ovh_api_consumer_key_file" {
   description = "On-host 0600 file containing the OVH API consumer key"
 }
 
+variable "dns_providers_file" {
+  type        = string
+  default     = ""
+  description = "On-host JSON file listing DNS/DDNS providers (OVH, Cloudflare, Hetzner, deSEC, DigitalOcean, RFC2136, DynDNS2, DuckDNS, Dynv6, Dynu, No-IP, FreeDNS)"
+}
+
 variable "database_mode" {
   type        = string
   default     = ""

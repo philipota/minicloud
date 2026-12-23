@@ -304,7 +304,7 @@ provider "minicloud" {
 - Options hôte mutables : `listen`, `public_url`, `systemd`, `dns_listen`,
   `ingress_http`, `ingress_https`, `acme_email`, `public_ip`,
   `internal_domain`, `public_ip_resolvers`, `ddns_interval_seconds`,
-  `ovh_dynhost_*`, `ovh_api_*`, `tls_cert_file`/`tls_key_file`, `service_state` (réconciliation
+  `ovh_dynhost_*`, `ovh_api_*`, `dns_providers_file`, `tls_cert_file`/`tls_key_file`, `service_state` (réconciliation
   transactionnelle avec rollback). `prefix`, `state_dir`, `database_mode`,
   `database_dsn_file` et `runtime_backend` sont `ForceNew`. Avec
   `systemd = false`, `service_state = "running"` est refusé.

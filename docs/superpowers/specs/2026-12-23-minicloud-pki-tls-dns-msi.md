@@ -119,10 +119,16 @@ liste sans ambiguïté les écarts restants par rapport à la cible « mini Azur
 
 Les limites initialement listées ont été corrigées :
 
-- **ACME DNS-01 OVH / wildcard public** : `OVHAPI` gère les enregistrements TXT
-  (`PresentDNS01`/`CleanUpDNS01`), `ingress.DNS01Solver` implémente
-  `acmez.Solver` + attente de propagation, et certmagic l'utilise dès que les
-  credentials/zone OVH API sont configurés (`ovhApi*`).
+- **ACME DNS-01 multi-providers / wildcard public** : interface
+  `RecordProvider` façon Lexicon (List/Create/Update/Delete), adaptateurs
+  `DNS01Adapter` + `ingress.DNS01Router` (sélection par zone la plus longue) et
+  `acmez.Solver` avec attente de propagation. Providers natifs : OVH DNS API,
+  Cloudflare, Hetzner, deSEC, DigitalOcean, RFC2136 TSIG (hmac-sha1/224/256/384/512,
+  compatible BIND/Technitium/PowerDNS et le pattern YunoHost), plus DDNS HTTP
+  générique DynDNS2 et presets DuckDNS, Dynv6, Dynu, No-IP, FreeDNS, OVH
+  DynHost. La configuration est déclarative (`dnsProviders`/`dnsProvidersFile`,
+  secrets par fichiers `0600`/env) et `GET /api/v1/dns/providers` expose le
+  catalogue comme nginx-proxy-manager.
 - **TLS des workloads privés** : chaque pod non-natif reçoit un second sidecar
   `minicloud-<uid>-tls` qui possède les ports publiés, termine TLS avec une
   feuille de la CA interne (rechargée par handshake lors d'une rotation) et
@@ -152,9 +158,12 @@ Les limites initialement listées ont été corrigées :
 - **Runtime k3s** : backend `k3s` implémenté (`kubectl apply` d'un Deployment
   + Secret avec pods applicatif + sidecars MSI/TLS, volumes hostPath, Exec via
   `kubectl exec`), sélectionnable par `--runtime-backend k3s`.
-- **DDNS** : OVH DynHost et API OVH opérationnels ; les URLs de résolution
-  d'IP publique doivent être configurées explicitement (aucun appel externe
-  par défaut, par choix de confidentialité).
+- **DDNS / DNS** : providers multiples (voir ci-dessus) ; les URLs de
+  résolution d'IP publique doivent être configurées explicitement (aucun appel
+  externe par défaut, par choix de confidentialité). Le format de configuration
+  `dnsProviders` et le catalogue `/api/v1/dns/providers` suivent les patterns
+  observés dans nginx-proxy-manager (catalogue de plugins DNS/credentials),
+  YunoHost (RFC2136/TSIG + Lexicon) et les autres providers indexés.
 - **Provider OpenTofu** : `minicloud_user_assigned_identity`,
   `minicloud_federated_identity_credential`, rattachement
   `user_assigned_identities` sur `minicloud_resource_identity`, et

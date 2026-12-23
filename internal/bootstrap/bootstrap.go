@@ -19,6 +19,7 @@ import (
 	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/controller"
 	"github.com/philipota/minicloud/internal/database"
+	"github.com/philipota/minicloud/internal/ddns"
 	"github.com/philipota/minicloud/internal/mfa"
 	"github.com/philipota/minicloud/internal/operations"
 	"github.com/philipota/minicloud/internal/pki"
@@ -52,6 +53,8 @@ type Options struct {
 	OVHAPIApplicationKey                             string
 	OVHAPIApplicationSecretFile                      string
 	OVHAPIConsumerKeyFile                            string
+	DNSProviders                                     []ddns.ProviderConfig
+	DNSProvidersFile                                 string
 	DatabaseMode                                     string
 	DatabaseDSN                                      string
 	DatabaseDSNFile                                  string
@@ -64,34 +67,36 @@ type Result struct {
 	DatabaseMode                                                 string
 }
 type Config struct {
-	ListenAddr                  string   `json:"listenAddr"`
-	StateDir                    string   `json:"stateDir"`
-	PublicURL                   string   `json:"publicUrl"`
-	DNSListen                   string   `json:"dnsListen,omitempty"`
-	IngressHTTPListen           string   `json:"ingressHttpListen,omitempty"`
-	IngressHTTPSListen          string   `json:"ingressHttpsListen,omitempty"`
-	ACMEEmail                   string   `json:"acmeEmail,omitempty"`
-	TLSCertFile                 string   `json:"tlsCertFile,omitempty"`
-	TLSKeyFile                  string   `json:"tlsKeyFile,omitempty"`
-	PublicIP                    string   `json:"publicIp,omitempty"`
-	InternalDomain              string   `json:"internalDomain,omitempty"`
-	PublicIPResolvers           []string `json:"publicIpResolvers,omitempty"`
-	DDNSIntervalSeconds         int      `json:"ddnsIntervalSeconds,omitempty"`
-	OVHDynHostEndpoint          string   `json:"ovhDynHostEndpoint,omitempty"`
-	OVHDynHostHostname          string   `json:"ovhDynHostHostname,omitempty"`
-	OVHDynHostLogin             string   `json:"ovhDynHostLogin,omitempty"`
-	OVHDynHostPasswordFile      string   `json:"ovhDynHostPasswordFile,omitempty"`
-	OVHAPIEndpoint              string   `json:"ovhApiEndpoint,omitempty"`
-	OVHAPIZone                  string   `json:"ovhApiZone,omitempty"`
-	OVHAPISubDomain             string   `json:"ovhApiSubDomain,omitempty"`
-	OVHAPIApplicationKey        string   `json:"ovhApiApplicationKey,omitempty"`
-	OVHAPIApplicationSecretFile string   `json:"ovhApiApplicationSecretFile,omitempty"`
-	OVHAPIConsumerKeyFile       string   `json:"ovhApiConsumerKeyFile,omitempty"`
-	DatabaseMode                string   `json:"databaseMode,omitempty"`
-	DatabaseDSNFile             string   `json:"databaseDsnFile,omitempty"`
-	AppUser                     string   `json:"appUser,omitempty"`
-	AppGroup                    string   `json:"appGroup,omitempty"`
-	RuntimeBackend              string   `json:"runtimeBackend,omitempty"`
+	ListenAddr                  string                `json:"listenAddr"`
+	StateDir                    string                `json:"stateDir"`
+	PublicURL                   string                `json:"publicUrl"`
+	DNSListen                   string                `json:"dnsListen,omitempty"`
+	IngressHTTPListen           string                `json:"ingressHttpListen,omitempty"`
+	IngressHTTPSListen          string                `json:"ingressHttpsListen,omitempty"`
+	ACMEEmail                   string                `json:"acmeEmail,omitempty"`
+	TLSCertFile                 string                `json:"tlsCertFile,omitempty"`
+	TLSKeyFile                  string                `json:"tlsKeyFile,omitempty"`
+	PublicIP                    string                `json:"publicIp,omitempty"`
+	InternalDomain              string                `json:"internalDomain,omitempty"`
+	PublicIPResolvers           []string              `json:"publicIpResolvers,omitempty"`
+	DDNSIntervalSeconds         int                   `json:"ddnsIntervalSeconds,omitempty"`
+	OVHDynHostEndpoint          string                `json:"ovhDynHostEndpoint,omitempty"`
+	OVHDynHostHostname          string                `json:"ovhDynHostHostname,omitempty"`
+	OVHDynHostLogin             string                `json:"ovhDynHostLogin,omitempty"`
+	OVHDynHostPasswordFile      string                `json:"ovhDynHostPasswordFile,omitempty"`
+	OVHAPIEndpoint              string                `json:"ovhApiEndpoint,omitempty"`
+	OVHAPIZone                  string                `json:"ovhApiZone,omitempty"`
+	OVHAPISubDomain             string                `json:"ovhApiSubDomain,omitempty"`
+	OVHAPIApplicationKey        string                `json:"ovhApiApplicationKey,omitempty"`
+	OVHAPIApplicationSecretFile string                `json:"ovhApiApplicationSecretFile,omitempty"`
+	OVHAPIConsumerKeyFile       string                `json:"ovhApiConsumerKeyFile,omitempty"`
+	DNSProviders                []ddns.ProviderConfig `json:"dnsProviders,omitempty"`
+	DNSProvidersFile            string                `json:"dnsProvidersFile,omitempty"`
+	DatabaseMode                string                `json:"databaseMode,omitempty"`
+	DatabaseDSNFile             string                `json:"databaseDsnFile,omitempty"`
+	AppUser                     string                `json:"appUser,omitempty"`
+	AppGroup                    string                `json:"appGroup,omitempty"`
+	RuntimeBackend              string                `json:"runtimeBackend,omitempty"`
 }
 
 func LoadConfig(stateDir string) (Config, error) {
@@ -147,6 +152,9 @@ func LoadConfig(stateDir string) (Config, error) {
 	}
 	if cfg.DDNSIntervalSeconds <= 0 {
 		cfg.DDNSIntervalSeconds = 120
+	}
+	if strings.TrimSpace(cfg.DNSProvidersFile) == "" {
+		cfg.DNSProvidersFile = strings.TrimSpace(os.Getenv("MINICLOUD_DNS_PROVIDERS_FILE"))
 	}
 	return cfg, nil
 }
