@@ -218,13 +218,110 @@ func (s *Server) handleLockDelete(w http.ResponseWriter, r *http.Request) {
 	if s.forbid(w, p, rbac.ActionLocksManage, rbac.Scope{Type: domain.ScopeResourceGroup, TenantUID: ten.UID, ProjectUID: proj.UID, ResourceGroupUID: rg.UID}) {
 		return
 	}
-	if err := s.deps.Store.DeleteLock(r.Context(), string(domain.ScopeResourceGroup), rg.UID, r.PathValue("name")); errors.Is(err, store.ErrNotFound) {
+	if err := s.deps.Store.DeleteLock(r.Context(), string(domain.ScopeResourceGroup), rg.UID, r.PathValue("name")); err != nil && !errors.Is(err, store.ErrNotFound) {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	s.record(r, p, ten.UID, proj.UID, "locks.delete", rg.UID, "lock", "Succeeded", map[string]any{"scope": "resource_group"})
+	writeJSON(w, 204, nil)
+}
+
+func (s *Server) handleLocksList(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, proj, rg, ok := s.resolveOrg(w, r, p)
+	if !ok {
+		return
+	}
+	if s.forbid(w, p, rbac.ActionResourcesRead, rbac.Scope{Type: domain.ScopeResourceGroup, TenantUID: ten.UID, ProjectUID: proj.UID, ResourceGroupUID: rg.UID}) {
+		return
+	}
+	locks, err := s.deps.Store.ListLocksFor(r.Context(), string(domain.ScopeResourceGroup), rg.UID)
+	if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"items": locks})
+}
+
+func (s *Server) handleLockGet(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, proj, rg, ok := s.resolveOrg(w, r, p)
+	if !ok {
+		return
+	}
+	if s.forbid(w, p, rbac.ActionResourcesRead, rbac.Scope{Type: domain.ScopeResourceGroup, TenantUID: ten.UID, ProjectUID: proj.UID, ResourceGroupUID: rg.UID}) {
+		return
+	}
+	lock, err := s.deps.Store.GetLock(r.Context(), string(domain.ScopeResourceGroup), rg.UID, r.PathValue("name"))
+	if err != nil {
 		writeErr(w, 404, "not_found", "verrou introuvable", nil)
+		return
+	}
+	writeJSON(w, 200, lock)
+}
+
+func (s *Server) resourceForLock(w http.ResponseWriter, r *http.Request, rg domain.ResourceGroup) (domain.Resource, bool) {
+	res, err := s.deps.Store.GetResource(r.Context(), r.PathValue("uid"))
+	if err != nil || res.GroupUID != rg.UID {
+		writeErr(w, 404, "not_found", "ressource introuvable", nil)
+		return domain.Resource{}, false
+	}
+	return res, true
+}
+
+func (s *Server) handleResourceLockPut(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, proj, rg, ok := s.resolveOrg(w, r, p)
+	if !ok {
+		return
+	}
+	res, ok := s.resourceForLock(w, r, rg)
+	if !ok {
+		return
+	}
+	scope := rbac.Scope{Type: domain.ScopeResource, TenantUID: ten.UID, ProjectUID: proj.UID, ResourceGroupUID: rg.UID, ResourceUID: res.UID}
+	if s.forbid(w, p, rbac.ActionLocksManage, scope) {
+		return
+	}
+	var body struct {
+		Kind string `json:"kind"`
+	}
+	if err := decodeJSON(r, &body); err != nil || (body.Kind != "CanNotDelete" && body.Kind != "ReadOnly") {
+		writeErr(w, 422, "validation_error", "kind invalide", nil)
+		return
+	}
+	uid, _ := domain.NewUID()
+	lock := domain.ResourceLock{UID: uid, ScopeType: string(domain.ScopeResource), ScopeUID: res.UID, Name: r.PathValue("name"), Kind: body.Kind, CreatedBy: p.UID}
+	if err := s.deps.Store.CreateLock(r.Context(), lock); errors.Is(err, store.ErrConflict) {
+		writeErr(w, 409, "conflict", "verrou existant", nil)
 		return
 	} else if err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
+	s.record(r, p, ten.UID, proj.UID, "locks.create", res.UID, "lock", "Succeeded", map[string]any{"scope": "resource"})
+	writeJSON(w, 201, lock)
+}
+
+func (s *Server) handleResourceLockDelete(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, proj, rg, ok := s.resolveOrg(w, r, p)
+	if !ok {
+		return
+	}
+	res, ok := s.resourceForLock(w, r, rg)
+	if !ok {
+		return
+	}
+	scope := rbac.Scope{Type: domain.ScopeResource, TenantUID: ten.UID, ProjectUID: proj.UID, ResourceGroupUID: rg.UID, ResourceUID: res.UID}
+	if s.forbid(w, p, rbac.ActionLocksManage, scope) {
+		return
+	}
+	if err := s.deps.Store.DeleteLock(r.Context(), string(domain.ScopeResource), res.UID, r.PathValue("name")); err != nil && !errors.Is(err, store.ErrNotFound) {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	s.record(r, p, ten.UID, proj.UID, "locks.delete", res.UID, "lock", "Succeeded", map[string]any{"scope": "resource"})
 	writeJSON(w, 204, nil)
 }
 func (s *Server) handleSecretReveal(w http.ResponseWriter, r *http.Request) {

@@ -261,6 +261,46 @@ func (s *Service) Apply(ctx context.Context, section Section, raw json.RawMessag
 	return out, nil
 }
 
+// Reset returns the section to its defaults, incrementing the version and
+// clearing any stored secret fields. When ifMatch is non-nil the current
+// version must equal *ifMatch, otherwise ErrVersionConflict is returned.
+func (s *Service) Reset(ctx context.Context, section Section, ifMatch *int64, actor string) (domain.Setting, error) {
+	def, ok := Find(section)
+	if !ok {
+		return domain.Setting{}, ErrUnknownSection
+	}
+	cur, err := s.Get(ctx, section)
+	if err != nil {
+		return domain.Setting{}, err
+	}
+	if ifMatch != nil && cur.Version != *ifMatch {
+		return domain.Setting{}, ErrVersionConflict
+	}
+	stored := map[string]any{}
+	if d, err := decodeMap(def.Defaults); err == nil {
+		for k, v := range d {
+			if def.SecretFields[k] {
+				continue
+			}
+			stored[k] = v
+		}
+	}
+	rawStored, _ := json.Marshal(stored)
+	set := domain.Setting{Section: string(section), Value: rawStored, UpdatedBy: actor}
+	if err := s.store.UpdateSettingIfVersion(ctx, set, cur.Version); err != nil {
+		if errors.Is(err, store.ErrStaleGeneration) || errors.Is(err, store.ErrConflict) {
+			return domain.Setting{}, ErrVersionConflict
+		}
+		return domain.Setting{}, err
+	}
+	if s.secrets != nil {
+		for field := range def.SecretFields {
+			_ = s.secrets.Delete(ctx, "", "secret://settings/"+string(section)+"/"+field)
+		}
+	}
+	return s.Get(ctx, section)
+}
+
 // ResolveSecret returns the plaintext value of a write-only setting field for
 // server-side consumers (e.g. OIDC client credentials). It never appears in Get/Plan.
 func (s *Service) ResolveSecret(ctx context.Context, section Section, field string) (string, error) {

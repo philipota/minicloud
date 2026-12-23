@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -55,4 +56,79 @@ func TestResourceAPIAsyncLocksAndSecrets(t *testing.T) {
 	_ = raw
 	_ = http.StatusOK
 	_ = uid
+}
+
+func TestLockListResourceScopeAndEnforcement(t *testing.T) {
+	e := newEnv(t)
+	e.do("POST", "/api/v1/tenants/acme/projects", e.ownerToken, map[string]string{"name": "prod"}, nil)
+	e.do("POST", "/api/v1/tenants/acme/projects/prod/resourceGroups", e.ownerToken, map[string]string{"name": "data"}, nil)
+	base := "/api/v1/tenants/acme/projects/prod/resourceGroups/data"
+
+	// Group-scope lock: create, list, get.
+	if status, _, _ := e.do("PUT", base+"/locks/keep", e.ownerToken, map[string]string{"kind": "CanNotDelete"}, nil); status != 201 {
+		t.Fatalf("group lock put=%d", status)
+	}
+	status, list, _ := e.do("GET", base+"/locks", e.ownerToken, nil, nil)
+	if status != 200 || !strings.Contains(mustJSON(list), `"name":"keep"`) {
+		t.Fatalf("locks list=%d %v", status, list)
+	}
+	status, one, _ := e.do("GET", base+"/locks/keep", e.ownerToken, nil, nil)
+	if status != 200 || one["name"] != "keep" || one["scopeType"] != "resource_group" || one["scopeUid"] == "" {
+		t.Fatalf("lock get=%d %v", status, one)
+	}
+	if status, _, _ := e.do("GET", base+"/locks/missing", e.ownerToken, nil, nil); status != 404 {
+		t.Fatalf("lock get missing=%d", status)
+	}
+	// reader can list locks (resources/read) but not manage them.
+	if status, _, _ := e.do("GET", base+"/locks", e.readerToken, nil, nil); status != 200 {
+		t.Fatalf("reader locks list=%d", status)
+	}
+	if status, _, _ := e.do("PUT", base+"/locks/x", e.readerToken, map[string]string{"kind": "ReadOnly"}, nil); status != 403 {
+		t.Fatalf("reader lock put=%d", status)
+	}
+	// Group lock delete is idempotent.
+	if status, _, _ := e.do("DELETE", base+"/locks/keep", e.ownerToken, nil, nil); status != 204 {
+		t.Fatalf("group lock delete=%d", status)
+	}
+	if status, _, _ := e.do("DELETE", base+"/locks/keep", e.ownerToken, nil, nil); status != 204 {
+		t.Fatalf("group lock idempotent delete=%d", status)
+	}
+
+	// Create a resource to exercise resource-scope locks.
+	status, resBody, _ := e.do("PUT", base+"/providers/db/postgresql/orders", e.ownerToken, map[string]any{"spec": map[string]any{"storageGb": 10}, "plan": "small"}, nil)
+	if status != 202 {
+		t.Fatalf("resource put=%d %v", status, resBody)
+	}
+	opID := resBody["operation"].(map[string]any)["uid"].(string)
+	e.do("POST", "/api/v1/operations/"+opID+"/run", e.ownerToken, nil, nil)
+	status, res, _ := e.do("GET", base+"/providers/db/postgresql/orders", e.ownerToken, nil, nil)
+	if status != 200 {
+		t.Fatalf("resource get=%d %v", status, res)
+	}
+	uid := res["uid"].(string)
+
+	// Resource-scope lock.
+	status, lock, _ := e.do("PUT", base+"/resources/"+uid+"/locks/freeze", e.ownerToken, map[string]string{"kind": "CanNotDelete"}, nil)
+	if status != 201 || lock["scopeType"] != "resource" || lock["scopeUid"] != uid {
+		t.Fatalf("resource lock put=%d %v", status, lock)
+	}
+	// Enforcement: resource delete blocked by resource-scope lock.
+	if status, _, _ := e.do("DELETE", base+"/providers/db/postgresql/orders", e.ownerToken, nil, nil); status != 409 {
+		t.Fatalf("resource locked delete=%d", status)
+	}
+	// Lock on a resource UID outside this group resolves to 404.
+	if status, _, _ := e.do("PUT", base+"/resources/other-uid/locks/z", e.ownerToken, map[string]string{"kind": "ReadOnly"}, nil); status != 404 {
+		t.Fatalf("resource lock wrong uid=%d", status)
+	}
+	// Resource lock delete is idempotent.
+	if status, _, _ := e.do("DELETE", base+"/resources/"+uid+"/locks/freeze", e.ownerToken, nil, nil); status != 204 {
+		t.Fatalf("resource lock delete=%d", status)
+	}
+	if status, _, _ := e.do("DELETE", base+"/resources/"+uid+"/locks/freeze", e.ownerToken, nil, nil); status != 204 {
+		t.Fatalf("resource lock idempotent delete=%d", status)
+	}
+	// Delete succeeds after unlock.
+	if status, _, _ := e.do("DELETE", base+"/providers/db/postgresql/orders", e.ownerToken, nil, nil); status != 202 {
+		t.Fatalf("resource delete after unlock=%d", status)
+	}
 }

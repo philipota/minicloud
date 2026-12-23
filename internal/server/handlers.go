@@ -271,6 +271,33 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("ETag", `"`+itoa(st.Version)+`"`)
 	writeJSON(w, 200, st)
 }
+func (s *Server) handleSettingsReset(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	if s.forbid(w, p, rbac.ActionSettingsManage, s.sectionScope(r, p)) {
+		return
+	}
+	var ifMatch *int64
+	if tag := strings.Trim(r.Header.Get("If-Match"), `"`); tag != "" {
+		v := parseInt(tag)
+		ifMatch = &v
+	}
+	st, err := s.deps.Settings.Reset(r.Context(), settings.Section(r.PathValue("section")), ifMatch, p.UID)
+	if errors.Is(err, settings.ErrVersionConflict) {
+		writeErr(w, 409, "conflict", "version obsolète", nil)
+		return
+	}
+	if errors.Is(err, settings.ErrUnknownSection) {
+		writeErr(w, 404, "not_found", "section inconnue", nil)
+		return
+	}
+	if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	s.record(r, p, p.TenantUID, "", "settings.reset", string(st.Section), "setting", "Succeeded", nil)
+	w.Header().Set("ETag", `"`+itoa(st.Version)+`"`)
+	writeJSON(w, 200, st)
+}
 func (s *Server) handleTenantsList(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.principal(r)
 	list, err := s.deps.Store.ListTenants(r.Context())

@@ -95,6 +95,24 @@ func (s *Server) handleDirectoryUsersList(w http.ResponseWriter, r *http.Request
 	writeJSON(w, 200, map[string]any{"items": out})
 }
 
+func (s *Server) handleDirectoryUserGet(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
+	if err != nil || ten.UID != p.TenantUID {
+		writeErr(w, 404, "not_found", "tenant introuvable", nil)
+		return
+	}
+	if s.forbid(w, p, rbac.ActionSettingsRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
+		return
+	}
+	user, err := s.deps.Store.GetPrincipal(r.Context(), r.PathValue("uid"))
+	if err != nil || user.TenantUID != ten.UID || user.Kind != "user" {
+		writeErr(w, 404, "not_found", "utilisateur introuvable", nil)
+		return
+	}
+	writeJSON(w, 200, s.localUserView(r.Context(), user))
+}
+
 func (s *Server) handleDirectoryUserCreate(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.principal(r)
 	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))

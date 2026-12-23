@@ -177,6 +177,20 @@ func (s *Store) UpdateOAuthClientSecret(ctx context.Context, tenantUID, clientID
 	return nil
 }
 
+func (s *Store) UpdateOAuthClient(ctx context.Context, tenantUID, clientID string, c domain.OAuthClient) error {
+	n, err := s.client.OAuthClient.Update().Where(oauthclient.TenantUIDEQ(tenantUID), oauthclient.ClientIDEQ(clientID)).
+		SetName(c.Name).SetPublic(c.Public).SetSecretHash(c.SecretHash).
+		SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).SetTrusted(c.Trusted).
+		SetUpdatedAt(nowUTC()).Save(ctx)
+	if err != nil {
+		return mapConstraint(err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func (s *Store) GetOAuthConsent(ctx context.Context, tenantUID, principalUID, clientID string) ([]string, error) {
 	c, err := s.client.OAuthConsent.Query().Where(
 		oauthconsent.TenantUIDEQ(tenantUID), oauthconsent.PrincipalUIDEQ(principalUID), oauthconsent.ClientIDEQ(clientID),

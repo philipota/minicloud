@@ -6,6 +6,32 @@ import (
 	"testing"
 )
 
+func TestDirectoryUserGet(t *testing.T) {
+	e := newEnv(t)
+	status, created, _ := e.do("POST", "/api/v1/tenants/acme/directory/users", e.ownerToken, map[string]any{
+		"name": "Get User", "email": "get@local.test", "password": "password123", "groups": []string{"admins"},
+	}, nil)
+	if status != 201 {
+		t.Fatalf("create user=%d %v", status, created)
+	}
+	uid := created["uid"].(string)
+	status, got, _ := e.do("GET", "/api/v1/tenants/acme/directory/users/"+uid, e.ownerToken, nil, nil)
+	if status != 200 || got["uid"] != uid || got["email"] != "get@local.test" || got["kind"] != "user" || got["hasPassword"] != true {
+		t.Fatalf("get user=%d %v", status, got)
+	}
+	if !strings.Contains(mustJSON(got["localGroups"]), "admins") {
+		t.Fatalf("get user localGroups missing admins: %v", got)
+	}
+	// reader has settings/read, so it may read the user like the list endpoint.
+	if status, _, _ := e.do("GET", "/api/v1/tenants/acme/directory/users/"+uid, e.readerToken, nil, nil); status != 200 {
+		t.Fatalf("reader get user=%d", status)
+	}
+	// missing user and wrong tenant resolve to 404.
+	if status, _, _ := e.do("GET", "/api/v1/tenants/acme/directory/users/missing-uid", e.ownerToken, nil, nil); status != 404 {
+		t.Fatalf("missing user=%d", status)
+	}
+}
+
 func TestDirectoryCRUDManagedIdentityMembershipAndRBAC(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
