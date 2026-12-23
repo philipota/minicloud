@@ -128,6 +128,9 @@ func resourceApplication() *schema.Resource {
 			_ = d.Set("redirect_uris", app.RedirectURIs)
 			_ = d.Set("scopes", app.Scopes)
 			_ = d.Set("client_id", app.ClientID)
+			if app.Public {
+				_ = d.Set("client_secret", "")
+			}
 			return nil
 		},
 		UpdateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -181,7 +184,9 @@ func resourceApplication() *schema.Resource {
 				if app.Scopes != nil {
 					_ = d.Set("scopes", app.Scopes)
 				}
-				if updated.ClientSecret != "" {
+				if app.Public {
+					_ = d.Set("client_secret", "")
+				} else if updated.ClientSecret != "" {
 					_ = d.Set("client_secret", updated.ClientSecret)
 				}
 			}

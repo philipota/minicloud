@@ -212,10 +212,12 @@ func TestGroupMemberResource(t *testing.T) {
 	gone := false
 	present := true
 	deletes := 0
+	listCalls := 0
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/tenants/acme/groups", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
+		listCalls++
 		if gone {
 			writeJSON(t, w, 200, map[string]any{"items": []any{}})
 			return
@@ -266,11 +268,23 @@ func TestGroupMemberResource(t *testing.T) {
 	if diags := res.CreateContext(ctx, d, meta); diags.HasError() || d.Id() != "g1/u1" {
 		t.Fatalf("group member create id=%q diags=%v", d.Id(), diags)
 	}
-	if got := d.Get("group_uid"); got != "admins" {
-		t.Fatalf("group member group_uid=%q, want configured name preserved", got)
+	if got := d.Get("group_uid"); got != "g1" {
+		t.Fatalf("group member group_uid=%q, want canonical group UID", got)
 	}
+	// Read must use the canonical group UID from the ID, not resolve the
+	// mutable configured attribute through ListGroups again.
+	_ = d.Set("group_uid", "renamed-group")
+	mu.Lock()
+	listBefore := listCalls
+	mu.Unlock()
 	if diags := res.ReadContext(ctx, d, meta); diags.HasError() || d.Id() == "" {
 		t.Fatalf("group member read id=%q diags=%v", d.Id(), diags)
+	}
+	mu.Lock()
+	listAfter := listCalls
+	mu.Unlock()
+	if listAfter != listBefore {
+		t.Fatalf("group member read re-resolved groups: calls %d -> %d", listBefore, listAfter)
 	}
 
 	// Missing membership clears ID so Terraform recreates it.
@@ -285,26 +299,41 @@ func TestGroupMemberResource(t *testing.T) {
 	mu.Unlock()
 	d.SetId("g1/u1")
 
-	// Delete is idempotent even when the server answers 404 on retry.
+	// Delete uses the canonical UID from the ID even if the attribute was
+	// changed, and is idempotent when the server answers 404 on retry.
+	_ = d.Set("group_uid", "another-renamed-group")
 	if diags := res.DeleteContext(ctx, d, meta); diags.HasError() {
 		t.Fatalf("group member delete diags=%v", diags)
 	}
 	if diags := res.DeleteContext(ctx, d, meta); diags.HasError() {
 		t.Fatalf("group member second delete diags=%v", diags)
 	}
+	mu.Lock()
+	gotDeletes := deletes
+	mu.Unlock()
+	if gotDeletes != 2 {
+		t.Fatalf("group member canonical delete requests=%d, want 2", gotDeletes)
+	}
 
-	// Import format group/principal.
+	// Import format group/principal; Read still must not re-resolve groups.
 	mu.Lock()
 	present = true
+	listBefore = listCalls
 	mu.Unlock()
 	imp := schema.TestResourceDataRaw(t, res.Schema, map[string]any{})
-	imp.SetId("g1/u1")
+	imp.SetId(" g1 / u1 ")
 	imported, err := res.Importer.StateContext(ctx, imp, meta)
-	if err != nil || len(imported) != 1 || imported[0].Get("group_uid") != "g1" || imported[0].Get("principal_uid") != "u1" {
-		t.Fatalf("group member import err=%v len=%d group=%v principal=%v", err, len(imported), imp.Get("group_uid"), imp.Get("principal_uid"))
+	if err != nil || len(imported) != 1 || imported[0].Get("group_uid") != "g1" || imported[0].Get("principal_uid") != "u1" || imported[0].Id() != "g1/u1" {
+		t.Fatalf("group member import err=%v len=%d group=%v principal=%v id=%q", err, len(imported), imp.Get("group_uid"), imp.Get("principal_uid"), imp.Id())
 	}
 	if diags := res.ReadContext(ctx, imported[0], meta); diags.HasError() || imported[0].Id() != "g1/u1" {
 		t.Fatalf("group member import read id=%q diags=%v", imported[0].Id(), diags)
+	}
+	mu.Lock()
+	listAfter = listCalls
+	mu.Unlock()
+	if listAfter != listBefore {
+		t.Fatalf("group member import/read re-resolved groups: calls %d -> %d", listBefore, listAfter)
 	}
 
 	// Malformed import is rejected.
@@ -313,6 +342,58 @@ func TestGroupMemberResource(t *testing.T) {
 	if _, err := res.Importer.StateContext(ctx, bad, meta); err == nil {
 		t.Fatal("group member malformed import should error")
 	}
+}
+
+// TestGroupMemberResolutionErrorsAndConflict covers propagation of group-list
+// errors during name resolution and idempotent creation on 409 conflict.
+func TestGroupMemberResolutionErrorsAndConflict(t *testing.T) {
+	p := Provider()
+	res := p.ResourcesMap["minicloud_group_member"]
+	if res == nil {
+		t.Fatal("missing resource minicloud_group_member")
+	}
+	ctx := context.Background()
+
+	t.Run("list error surfaces diagnostic", func(t *testing.T) {
+		addCalls := 0
+		mux := http.NewServeMux()
+		mux.HandleFunc("/api/v1/tenants/acme/groups", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(t, w, 500, map[string]any{"error": map[string]any{"code": "internal_error", "message": "group list transient failure"}})
+		})
+		memberHandler := func(w http.ResponseWriter, r *http.Request) {
+			addCalls++
+			writeJSON(t, w, 201, map[string]any{"groupUid": "g1", "principalUid": "u1"})
+		}
+		mux.HandleFunc("/api/v1/tenants/acme/groups/admins/members", memberHandler)
+		mux.HandleFunc("/api/v1/tenants/acme/groups/g1/members", memberHandler)
+
+		meta := &providerMeta{client: newClient(t, mux), tenant: "acme"}
+		d := schema.TestResourceDataRaw(t, res.Schema, map[string]any{"group_uid": "admins", "principal_uid": "u1"})
+		diags := res.CreateContext(ctx, d, meta)
+		if !diags.HasError() {
+			t.Fatalf("group member create with failed group list should error, id=%q", d.Id())
+		}
+		if addCalls != 0 {
+			t.Fatalf("group member add calls=%d, want 0 after resolution error", addCalls)
+		}
+	})
+
+	t.Run("already member conflict is idempotent", func(t *testing.T) {
+		mux := http.NewServeMux()
+		mux.HandleFunc("/api/v1/tenants/acme/groups", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(t, w, 200, map[string]any{"items": []any{map[string]any{"uid": "g1", "name": "admins"}}})
+		})
+		mux.HandleFunc("/api/v1/tenants/acme/groups/g1/members", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(t, w, 409, map[string]any{"error": map[string]any{"code": "conflict", "message": "membre déjà présent"}})
+		})
+
+		meta := &providerMeta{client: newClient(t, mux), tenant: "acme"}
+		d := schema.TestResourceDataRaw(t, res.Schema, map[string]any{"group_uid": "admins", "principal_uid": "u1"})
+		diags := res.CreateContext(ctx, d, meta)
+		if diags.HasError() || d.Id() != "g1/u1" || d.Get("group_uid") != "g1" {
+			t.Fatalf("group member conflict create id=%q group=%q diags=%v", d.Id(), d.Get("group_uid"), diags)
+		}
+	})
 }
 
 // TestApplicationUpdateResource covers in-place PATCH updates and sensitive
@@ -418,6 +499,7 @@ func TestApplicationUpdateResource(t *testing.T) {
 		"scopes":        []any{"openid", "profile"},
 	})
 	upd.SetId("app-1")
+	_ = upd.Set("client_secret", "stale-secret")
 	if diags := res.UpdateContext(ctx, upd, meta); diags.HasError() {
 		t.Fatalf("application update diags=%v", diags)
 	}
@@ -426,6 +508,9 @@ func TestApplicationUpdateResource(t *testing.T) {
 	}
 	if rotations != 0 {
 		t.Fatalf("application rotate count=%d, want 0", rotations)
+	}
+	if got := upd.Get("client_secret"); got != "" {
+		t.Fatalf("application confidential->public secret=%q, want cleared", got)
 	}
 	if diags := res.ReadContext(ctx, upd, meta); diags.HasError() || upd.Get("name") != "demo2" || upd.Get("public") != true || upd.Get("trusted") != true {
 		t.Fatalf("application updated read name=%v public=%v trusted=%v diags=%v", upd.Get("name"), upd.Get("public"), upd.Get("trusted"), diags)
