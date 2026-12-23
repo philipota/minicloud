@@ -44,6 +44,8 @@ func Provider() *schema.Provider {
 			"minicloud_subscription":             resourceSubscription(),
 			"minicloud_resource_lock":            resourceResourceLock(),
 			"minicloud_resource_identity":        resourceResourceIdentity(),
+			"minicloud_dns_record":               resourceDNSRecord(),
+			"minicloud_notify_channel":           resourceNotifyChannel(),
 		},
 	}
 }
