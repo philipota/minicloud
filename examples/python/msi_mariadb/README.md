@@ -9,14 +9,17 @@ clé privée ni de secret longue durée.
 
 - `IDENTITY_ENDPOINT` / `MSI_ENDPOINT` — endpoint local du sidecar ;
 - `IDENTITY_HEADER` / `MSI_SECRET` — en-tête d'authentification du sidecar ;
+- `AZURE_POD_IDENTITY_AUTHORITY_HOST` — autorité locale, lue explicitement par
+  MSAL pour son fallback IMDS/VM (nom imposé par MSAL) ;
 - `REQUESTS_CA_BUNDLE` (et `SSL_CERT_FILE`) — bundle de confiance de la PKI interne ;
 - optionnel : `MINICLOUD_CLIENT_ID` pour sélectionner une identité user-assigned ;
 - optionnel : `MINICLOUD_RESOURCE` (défaut `api://minicloud`).
 
 Le client `ManagedIdentityClient` reçoit `client_id` explicitement et le
 sidecar est découvert via `IDENTITY_ENDPOINT`/`IDENTITY_HEADER` (ou
-`MSI_ENDPOINT`/`MSI_SECRET`). Aucune variable d'environnement préfixée par un
-nom de fournisseur cloud n'est requise.
+`MSI_ENDPOINT`/`MSI_SECRET`) ; `AZURE_POD_IDENTITY_AUTHORITY_HOST` couvre le
+fallback IMDS/VM attendu par MSAL. L'exemple n'a aucune variable à définir
+lui-même.
 
 ## Exécution
 

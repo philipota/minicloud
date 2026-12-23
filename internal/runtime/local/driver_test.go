@@ -262,8 +262,33 @@ func TestDriverEnsureObserveDeleteIsolation(t *testing.T) {
 		t.Fatalf("env mode err=%v st=%v", err, st)
 	}
 	envRaw := readFile(t, envPath)
-	if !strings.Contains(envRaw, "POSTGRES_DB=orders") || !strings.Contains(envRaw, "IDENTITY_ENDPOINT=http://127.0.0.1:42690/msi/token") || !strings.Contains(envRaw, "MSI_ENDPOINT=http://127.0.0.1:42690/msi/token") || strings.Contains(envRaw, "POSTGRES_PASSWORD") || strings.Contains(envRaw, "s3cret") {
-		t.Fatalf("env content unexpected: %q", envRaw)
+	for _, want := range []string{
+		"POSTGRES_DB=orders",
+		"IDENTITY_ENDPOINT=http://127.0.0.1:42690/msi/token",
+		"IDENTITY_HEADER=minicloud",
+		"MSI_ENDPOINT=http://127.0.0.1:42690/msi/token",
+		"MSI_SECRET=minicloud",
+		"AZURE_POD_IDENTITY_AUTHORITY_HOST=http://127.0.0.1:42690",
+	} {
+		if !strings.Contains(envRaw, want) {
+			t.Fatalf("env missing %q: %q", want, envRaw)
+		}
+	}
+	for _, forbidden := range []string{
+		"IDENTITY_SERVER_THUMBPRINT=",
+		"IMDS_ENDPOINT=",
+		"REGION_NAME=",
+		"MSAL_FORCE_REGION=",
+		"MSAL_DISABLE_REGION=",
+		"AZURE_CLIENT_ID=",
+		"AZURE_TENANT_ID=",
+		"AZURE_CLIENT_SECRET=",
+		"POSTGRES_PASSWORD",
+		"s3cret",
+	} {
+		if strings.Contains(envRaw, forbidden) {
+			t.Fatalf("env must not contain %q: %q", forbidden, envRaw)
+		}
 	}
 	if !runner.hasCall(systemctlLine("daemon-reload")) ||
 		!runner.hasCall(systemctlLine("is-active", "minicloud-"+uid+".service")) ||

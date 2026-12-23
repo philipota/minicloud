@@ -111,10 +111,11 @@ Documentation complète : [docs/](README.md)
   **credentials fédérés** OIDC sont supportés (bundle multi-identités,
   sélection `client_id`, échange de jeton externe). Le conteneur applicatif
   dispose des variables du sidecar (`IDENTITY_ENDPOINT`, `IDENTITY_HEADER`,
-  `MSI_ENDPOINT`, `MSI_SECRET`) ; les exemples et la configuration MSAL
-  utilisent des variables neutres (`MINICLOUD_CLIENT_ID`, etc.) ; l'identité est
-  assignable aux rôles RBAC et supprimée avec la ressource (jetons refusés
-  immédiatement).
+  `MSI_ENDPOINT`, `MSI_SECRET`, plus `AZURE_POD_IDENTITY_AUTHORITY_HOST`
+  attendue par MSAL pour le fallback IMDS/VM) ; les exemples et la
+  configuration MSAL utilisent des variables neutres (`MINICLOUD_CLIENT_ID`,
+  etc.) ; l'identité est assignable aux rôles RBAC et supprimée avec la
+  ressource (jetons refusés immédiatement).
 - **PKI interne, TLS et ACME** : CA racine et intermédiaire ECDSA P-384
   (SHA-384, 5 ans/1 an) et feuilles ECDSA P-256 (SHA-256, 90 jours) stockées
   sous `<state-dir>/pki` (`0600` pour les clés), rotation automatique avec

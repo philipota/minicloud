@@ -312,6 +312,19 @@ func TestAgentCloudIdentityCompatibilityPOSTAndSelectors(t *testing.T) {
 	if respMI.StatusCode != 200 || bodyMI["access_token"] != "token-client-2" {
 		t.Fatalf("mi_res_id App Service status=%d body=%v", respMI.StatusCode, bodyMI)
 	}
+	// Machine Learning / MSAL source uses clientid and the secret header.
+	reqML, _ := http.NewRequest(http.MethodGet, ts.URL+"/msi/token?api-version=2017-09-01&resource=api://minicloud/all&clientid=client-1", nil)
+	reqML.Header.Set("X-IDENTITY-HEADER", "secret-header-value")
+	respML, err := http.DefaultClient.Do(reqML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer respML.Body.Close()
+	var bodyML map[string]string
+	_ = json.NewDecoder(respML.Body).Decode(&bodyML)
+	if respML.StatusCode != 200 || bodyML["access_token"] != "token-client-1" {
+		t.Fatalf("clientid Machine Learning status=%d body=%v", respML.StatusCode, bodyML)
+	}
 	// IMDS endpoint requires Metadata: true and supports object_id/msi_res_id selectors.
 	req3, _ := http.NewRequest(http.MethodGet, ts.URL+"/metadata/identity/oauth2/token?api-version=2019-08-01&resource=api://minicloud/all&object_id=obj-1", nil)
 	req3.Header.Set("Metadata", "true")

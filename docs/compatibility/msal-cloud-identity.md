@@ -16,19 +16,23 @@
 | Application/service principal (certificat) | MSAL `ClientCertificateCredential` / `private_key_jwt` | `client_credentials` avec assertion certificat | Supporté | Le certificat doit être enregistré sur l'application ; assertion courte et anti-rejeu `jti`. |
 | Service principal explicite | `azure-identity.ClientSecretCredential` (bibliothèque externe) | `client_credentials` | Supporté | Utiliser le `clientId`/secret d'un service principal MiniCloud. |
 | MSI dans un pod | `azure-identity.ManagedIdentityCredential` (bibliothèque externe) (Python/Node/Go/Java/C#) | Endpoint local du sidecar (`IDENTITY_ENDPOINT`/`MSI_ENDPOINT`) | Supporté | Le certificat reste dans le sidecar ; `client_id`/`object_id`/`msi_res_id` (`mi_res_id` côté App Service/MSAL) sélectionne une identité user-assigned. |
-| MSI via MSAL | `msal.ManagedIdentityClient` (Python ≥ 1.29), `ManagedIdentityApplication` (MSAL Node/Go) | Endpoint local du sidecar (`IDENTITY_ENDPOINT`/`IDENTITY_HEADER` ou `MSI_ENDPOINT`/`MSI_SECRET`) | Supporté | Détection de source compatible App Service/ML/IMDS ; sélecteur explicite pour une identité user-assigned ; plusieurs identités exigent un sélecteur ; aucune variable préfixée par un fournisseur cloud n'est requise quand le sidecar fournit `IDENTITY_ENDPOINT`/`IDENTITY_HEADER`. |
+| MSI via MSAL | `msal.ManagedIdentityClient` (Python ≥ 1.29), `ManagedIdentityApplication` (MSAL Node/Go), `ManagedIdentityApplication` (Java), `ManagedIdentityClient` (C#) | Endpoint local du sidecar (`IDENTITY_ENDPOINT`/`IDENTITY_HEADER`, `MSI_ENDPOINT`/`MSI_SECRET`, `AZURE_POD_IDENTITY_AUTHORITY_HOST`) | Supporté | Détection de source compatible App Service/ML/IMDS ; `AZURE_POD_IDENTITY_AUTHORITY_HOST` est injectée car lue explicitement par MSAL pour le fallback IMDS/VM ; sélecteur explicite pour une identité user-assigned ; plusieurs identités exigent un sélecteur. |
 | MSAL avec autorité publique | — | — | Hors périmètre | Les autorités MiniCloud `/v1` et `/v2.0` sont les autorités à configurer. |
 
 ## Variables d'environnement neutres
 
 Pour les flux OIDC standards (utilisateur ou `client_credentials`), MSAL ne
-lit pas lui-même de variables d'environnement : c'est l'application qui lit ses
-propres variables et construit la configuration. Des noms neutres sont donc
-possibles, par exemple `MINICLOUD_URL`, `MINICLOUD_TENANT`,
-`MINICLOUD_CLIENT_ID`, `MINICLOUD_CLIENT_SECRET` (ou un chemin de certificat
-`MINICLOUD_CLIENT_CERTIFICATE_PATH`) et `MINICLOUD_SCOPE`. Pour une application
-confidentielle MSAL Python (≥ 1.28), on utilise `oidc_authority` afin que MSAL
-lise la découverte `.well-known/openid-configuration` de MiniCloud :
+lit pas de variables d'environnement pour l'identité (`client_id`, secret,
+tenant) : c'est l'application qui lit ses propres variables et construit la
+configuration. Des noms neutres sont donc possibles, par exemple
+`MINICLOUD_URL`, `MINICLOUD_TENANT`, `MINICLOUD_CLIENT_ID`,
+`MINICLOUD_CLIENT_SECRET` (ou un chemin de certificat
+`MINICLOUD_CLIENT_CERTIFICATE_PATH`) et `MINICLOUD_SCOPE`. MSAL lit toutefois
+quelques variables de comportement ou de région (`BROWSER`,
+`REGION_NAME`, `MSAL_FORCE_REGION`, etc.) ; MiniCloud ne les définit pas. Pour
+une application confidentielle MSAL Python (≥ 1.28), on utilise
+`oidc_authority` afin que MSAL lise la découverte
+`.well-known/openid-configuration` de MiniCloud :
 
 ```python
 import os
@@ -55,15 +59,50 @@ bibliothèque ; pour les éviter, instancier explicitement
 `ClientSecretCredential` / `ClientCertificateCredential` avec les valeurs lues
 depuis les variables `MINICLOUD_*`.
 
-### Managed Identity avec MSAL
+### Managed Identity avec MSAL — contrat vérifié sur les dépôts upstream
 
-Les clients MSAL Managed Identity lisent uniquement les variables standard de
-détection d'environnement fournies par le sidecar : `IDENTITY_ENDPOINT` +
-`IDENTITY_HEADER` (source App Service, prioritaire) ou `MSI_ENDPOINT` +
-`MSI_SECRET` (source ML/Shell). Ces noms sont neutres. Le runtime MiniCloud
-fournit `IDENTITY_ENDPOINT`/`IDENTITY_HEADER` :
-MSAL choisit donc la source App Service avant IMDS et n'a besoin d'aucune
-variable préfixée par un nom de fournisseur cloud.
+Vérification effectuée le 2026-12-23 sur les dépôts upstream indexés avec
+`graphify --code-only` : Python `58efb89`, TypeScript/msal-node `e554cdf`,
+Java `162d526`, Go `2f73061`, C# `fa1bb90`.
+
+| Variable | Python | TypeScript | Java | Go | C# | Rôle MSAL | MiniCloud |
+|---|---|---|---|---|---|---|---|
+| `IDENTITY_ENDPOINT` + `IDENTITY_HEADER` | oui | oui | oui | oui | oui | source App Service, prioritaire quand les deux sont définies | injectées (`http://127.0.0.1:42690/msi/token`, `minicloud`) |
+| `MSI_ENDPOINT` (+ `MSI_SECRET`) | oui (les deux) | oui (les deux) | `MSI_ENDPOINT` seul (Cloud Shell ; `MSI_SECRET` non lu) | oui (les deux) | oui (les deux) | source Machine Learning (les deux) ou Cloud Shell (`MSI_ENDPOINT` seul) | injectées toutes les deux |
+| `AZURE_POD_IDENTITY_AUTHORITY_HOST` | oui (fallback VM/IMDS) | oui (source IMDS) | oui (source IMDS) | constante définie, non référencée dans cette révision | oui (source IMDS) | base URL de l'IMDS de secours ; MSAL ajoute `/metadata/identity/oauth2/token` | **injectée** (`http://127.0.0.1:42690`) : nom imposé par MSAL, non renommable |
+| `IMDS_ENDPOINT` | oui (Azure Arc) | oui (Azure Arc) | oui (Azure Arc) | oui (Azure Arc) | oui (Azure Arc) | avec `IDENTITY_ENDPOINT`, active la source Azure Arc | **non injectée** (changerait la source) |
+| `IDENTITY_SERVER_THUMBPRINT` | oui | oui | oui | oui | oui | active Service Fabric + pinning TLS | **non injectée** |
+| `DEFAULT_IDENTITY_CLIENT_ID` | non | oui (Machine Learning) | non | oui (Azure ML) | oui (Machine Learning) | sélection system-assigned en source ML | non injectée : App Service passe avant ML ; le sidecar accepte l'alias `clientid` si l'application force ML |
+| `REGION_NAME` | oui | oui | oui | oui | oui | détection de région | non injectée ; à laisser vide |
+| `MSAL_FORCE_REGION` | oui | oui | non | oui | oui | forçage de région | non injectée ; à laisser vide |
+
+Variables complémentaires vues dans le code : `MSAL_DISABLE_REGION` et
+`COSMIC_LOCATION` (C#), `MSAL_MI_DISABLE_IMDS_V2` et
+`MSAL_MI_DISABLE_PERSISTENT_CERT_CACHE` (C#), `MSAL_REDUCED_LOGGING`,
+`MSAL_ENABLE_EXTENDED_TOKEN_METRICS`, `MSAL_ALLOW_SYSTEM_BROWSER_PORT_FORWARDING`
+(C#), `BROWSER` (Python), `AZUREPS_HOST_ENVIRONMENT` (détection Cloud Shell
+Python), `MSAL_MINIFY_LOGS` (build TypeScript), ainsi que `ProgramData` /
+`ProgramFiles` (chemins Windows Azure Arc). Aucune de ces variables n'est
+injectée par MiniCloud ; elles sont optionnelles ou spécifiques à un système
+hôte. `MY_MANAGED_IDENTITY_CONFIG` n'est qu'un exemple dans la documentation
+Python, pas une variable lue par le code MSAL.
+
+Les cinq implémentations choisissent d'abord la source App Service lorsque
+`IDENTITY_ENDPOINT` et `IDENTITY_HEADER` sont définies. MiniCloud injecte
+néanmoins `AZURE_POD_IDENTITY_AUTHORITY_HOST`, explicitement lu par MSAL
+Python, TypeScript, Java et C# pour le fallback IMDS/VM : le retirer
+casserait ce fallback et contredirait le contrat MSAL. En revanche,
+`IMDS_ENDPOINT` et `IDENTITY_SERVER_THUMBPRINT` ne doivent pas être injectées :
+elles feraient basculer MSAL vers Azure Arc ou Service Fabric. Les variables
+de région doivent rester absentes car MiniCloud n'expose pas d'autorité
+régionale.
+
+Aucune implémentation MSAL indexée ne lit `AZURE_CLIENT_ID`,
+`AZURE_TENANT_ID`, `AZURE_CLIENT_SECRET` ou `AZURE_AUTHORITY_HOST` : ces noms
+appartiennent à la configuration par environnement de `azure-identity`
+(`EnvironmentCredential` / `DefaultAzureCredential`), pas aux bibliothèques
+MSAL elles-mêmes. Les variables `MINICLOUD_*` restent donc la convention
+neutre pour l'application.
 
 MSAL Python ≥ 1.29 expose `ManagedIdentityClient` ; le sélecteur d'identité
 user-assigned peut venir d'une variable neutre :
@@ -101,8 +140,9 @@ explicite est obligatoire ; une identité absente est refusée proprement.
 ## Formes de jetons MSI
 
 Le sidecar accepte GET/POST, `Metadata: true` ou `X-IDENTITY-HEADER`,
-`api-version`, `resource` ou `scope`, et `client_id` / `object_id` /
-`msi_res_id` (ou `mi_res_id` pour la source App Service/MSAL). La réponse
+`api-version`, `resource` ou `scope`, et `client_id` (ou `clientid` pour la
+source Machine Learning) / `object_id` / `msi_res_id` (ou `mi_res_id` pour la
+source App Service/MSAL). La réponse
 contient `access_token`, `token_type`, `expires_in`, `expires_on`, `not_before`,
 `ext_expires_in`, `resource` et `client_id`. Les identités multiples exigent un sélecteur ; une identité
 absente renvoie une erreur propre sans exposer de secret.

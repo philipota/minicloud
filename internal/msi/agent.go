@@ -188,7 +188,10 @@ func (a *Agent) handleToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	selectors := 0
-	clientSel := strings.TrimSpace(firstNonEmpty(r.FormValue("client_id"), r.URL.Query().Get("client_id")))
+	clientSel := strings.TrimSpace(firstNonEmpty(
+		r.FormValue("client_id"), r.URL.Query().Get("client_id"),
+		r.FormValue("clientid"), r.URL.Query().Get("clientid"),
+	))
 	objectSel := strings.TrimSpace(firstNonEmpty(r.FormValue("object_id"), r.URL.Query().Get("object_id")))
 	resourceSel := strings.TrimSpace(firstNonEmpty(
 		r.FormValue("msi_res_id"), r.URL.Query().Get("msi_res_id"),

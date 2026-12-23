@@ -355,11 +355,15 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	}
 	// Standard managed-identity discovery variables target the pod-local MSI
 	// sidecar. They contain no secret; the identity certificate is mounted
-	// only into the twin sidecar container.
+	// only into the twin sidecar container. AZURE_POD_IDENTITY_AUTHORITY_HOST
+	// is explicitly read by MSAL Python/TypeScript/Java/C# for their IMDS/VM
+	// fallback source; it is therefore part of the compatibility contract and
+	// is kept in addition to the neutral App Service/MSI variables.
 	env["IDENTITY_ENDPOINT"] = msipkg.SidecarAuthorityURL + "/msi/token"
 	env["IDENTITY_HEADER"] = "minicloud"
 	env["MSI_ENDPOINT"] = msipkg.SidecarAuthorityURL + "/msi/token"
 	env["MSI_SECRET"] = "minicloud"
+	env["AZURE_POD_IDENTITY_AUTHORITY_HOST"] = msipkg.SidecarAuthorityURL
 	// Shared internal CA trust bundle for every workload.
 	trustPath := "/etc/minicloud/ca/trust-bundle.pem"
 	env["SSL_CERT_FILE"] = trustPath

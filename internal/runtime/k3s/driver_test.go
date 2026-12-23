@@ -56,9 +56,19 @@ func TestK3sEnsureGeneratesPodWithSidecarsAndLifecycle(t *testing.T) {
 	if !obs.Running || obs.HostPorts["http"] != 18080 {
 		t.Fatalf("obs=%+v", obs)
 	}
-	for _, want := range []string{`"kind":"Deployment"`, `"kind":"Secret"`, `"kind":"Service"`, `"kind":"NetworkPolicy"`, `"name":"msi-sidecar"`, `"name":"tls-sidecar"`, `"hostPort":18080`, `"containerPort":41000`, `"name":"APP_MODE"`} {
+	for _, want := range []string{
+		`"kind":"Deployment"`, `"kind":"Secret"`, `"kind":"Service"`, `"kind":"NetworkPolicy"`,
+		`"name":"msi-sidecar"`, `"name":"tls-sidecar"`, `"hostPort":18080`, `"containerPort":41000`,
+		`"name":"APP_MODE"`, `"name":"IDENTITY_ENDPOINT"`, `"name":"IDENTITY_HEADER"`,
+		`"name":"MSI_ENDPOINT"`, `"name":"MSI_SECRET"`, `"name":"AZURE_POD_IDENTITY_AUTHORITY_HOST"`,
+	} {
 		if !strings.Contains(runner.manifest, want) {
 			t.Fatalf("manifest missing %q:\n%s", want, runner.manifest)
+		}
+	}
+	for _, forbidden := range []string{"IDENTITY_SERVER_THUMBPRINT", "IMDS_ENDPOINT", "MSAL_FORCE_REGION", "REGION_NAME"} {
+		if strings.Contains(runner.manifest, forbidden) {
+			t.Fatalf("manifest must not contain %q", forbidden)
 		}
 	}
 	if strings.Contains(strings.Join(runner.lastArgs, " "), "s3cret-value") {
