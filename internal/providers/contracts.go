@@ -31,7 +31,7 @@ var (
 	_ DNSBackend         = (*dnsZoneProvider)(nil)
 	_ NotifyBackend      = (*notifyProvider)(nil)
 	_ SQLBackend         = (*sqlProvider)(nil)
-	_ ObjectStoreBackend = (*simpleProvider)(nil)
+	_ ObjectStoreBackend = (*s3Provider)(nil)
 	_ BrokerBackend      = (*simpleProvider)(nil)
 	_ DriveBackend       = (*simpleProvider)(nil)
 	_ GitBackend         = (*gitProvider)(nil)

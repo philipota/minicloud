@@ -34,7 +34,7 @@ func (f *fakeRuntime) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec)
 	return cloudruntime.ObservedState{Running: true, HostPorts: ports}, nil
 }
 func (f *fakeRuntime) Observe(ctx context.Context, uid string) (cloudruntime.ObservedState, error) {
-	return cloudruntime.ObservedState{}, nil
+	return cloudruntime.ObservedState{Running: true}, nil
 }
 func (f *fakeRuntime) Delete(ctx context.Context, uid string) error                  { return nil }
 func (f *fakeRuntime) Logs(ctx context.Context, uid string, n int) ([]string, error) { return nil, nil }

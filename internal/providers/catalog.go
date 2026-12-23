@@ -190,6 +190,7 @@ func serviceSpecSchema(provider, kind string, extra map[string]any) json.RawMess
 		props["users"] = userSpecProp()
 	case "storage/s3":
 		props["buckets"] = namedObjectListProp(map[string]any{
+			"name":       map[string]any{"type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"},
 			"versioning": anyOfProp(map[string]any{"type": "boolean"}, map[string]any{"type": "string"}),
 			"quota":      anyOfProp(map[string]any{"type": "integer"}, map[string]any{"type": "string"}),
 			"quotaMb":    map[string]any{"type": "integer"},
@@ -426,6 +427,9 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		if d.provider == "sql" && (d.kind == "postgresql" || d.kind == "mysql") {
 			registered = &sqlProvider{simpleProvider: sp, adminFactory: openSQLAdmin}
 		}
+		if d.provider == "storage" && d.kind == "s3" {
+			registered = &s3Provider{simpleProvider: sp, bucketFactory: openMinIOBucketAdmin}
+		}
 		res.RegisterProvider(d.provider, d.kind, registered)
 		if d.provider == "messaging" && d.kind == "broker" {
 			legacy := rtType
@@ -494,7 +498,11 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			return err
 		}
 		p.typ = rtType
-		res.RegisterProvider(m.provider, m.kind, p)
+		var registered resources.Provider = p
+		if m.provider == "storage" && m.kind == "s3" {
+			registered = &s3Provider{simpleProvider: p, bucketFactory: openMinIOBucketAdmin}
+		}
+		res.RegisterProvider(m.provider, m.kind, registered)
 	}
 	return nil
 }
