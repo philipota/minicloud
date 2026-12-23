@@ -26,8 +26,12 @@ type OAuthClient struct {
 	Name string `json:"name,omitempty"`
 	// Public holds the value of the "public" field.
 	Public bool `json:"public,omitempty"`
+	// PrincipalUID holds the value of the "principal_uid" field.
+	PrincipalUID string `json:"principal_uid,omitempty"`
 	// SecretHash holds the value of the "secret_hash" field.
 	SecretHash string `json:"secret_hash,omitempty"`
+	// ClientCertificate holds the value of the "client_certificate" field.
+	ClientCertificate string `json:"client_certificate,omitempty"`
 	// RedirectUris holds the value of the "redirect_uris" field.
 	RedirectUris []string `json:"redirect_uris,omitempty"`
 	// Scopes holds the value of the "scopes" field.
@@ -52,7 +56,7 @@ func (*OAuthClient) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullBool)
 		case oauthclient.FieldID:
 			values[i] = new(sql.NullInt64)
-		case oauthclient.FieldTenantUID, oauthclient.FieldClientID, oauthclient.FieldName, oauthclient.FieldSecretHash:
+		case oauthclient.FieldTenantUID, oauthclient.FieldClientID, oauthclient.FieldName, oauthclient.FieldPrincipalUID, oauthclient.FieldSecretHash, oauthclient.FieldClientCertificate:
 			values[i] = new(sql.NullString)
 		case oauthclient.FieldCreatedAt, oauthclient.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -101,11 +105,23 @@ func (_m *OAuthClient) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.Public = value.Bool
 			}
+		case oauthclient.FieldPrincipalUID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field principal_uid", values[i])
+			} else if value.Valid {
+				_m.PrincipalUID = value.String
+			}
 		case oauthclient.FieldSecretHash:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field secret_hash", values[i])
 			} else if value.Valid {
 				_m.SecretHash = value.String
+			}
+		case oauthclient.FieldClientCertificate:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field client_certificate", values[i])
+			} else if value.Valid {
+				_m.ClientCertificate = value.String
 			}
 		case oauthclient.FieldRedirectUris:
 			if value, ok := values[i].(*[]byte); !ok {
@@ -189,8 +205,14 @@ func (_m *OAuthClient) String() string {
 	builder.WriteString("public=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Public))
 	builder.WriteString(", ")
+	builder.WriteString("principal_uid=")
+	builder.WriteString(_m.PrincipalUID)
+	builder.WriteString(", ")
 	builder.WriteString("secret_hash=")
 	builder.WriteString(_m.SecretHash)
+	builder.WriteString(", ")
+	builder.WriteString("client_certificate=")
+	builder.WriteString(_m.ClientCertificate)
 	builder.WriteString(", ")
 	builder.WriteString("redirect_uris=")
 	builder.WriteString(fmt.Sprintf("%v", _m.RedirectUris))

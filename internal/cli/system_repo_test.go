@@ -10,6 +10,81 @@ import (
 	"github.com/philipota/minicloud/internal/backup"
 )
 
+func TestBackupRepoInitSnapshotRestoreJSON(t *testing.T) {
+	base := t.TempDir()
+	state := filepath.Join(base, "state")
+	run := func(args ...string) (int, string, string) {
+		env, out, errBuf := testEnv()
+		code := Run(args, env)
+		return code, out.String(), errBuf.String()
+	}
+	if code, _, errOut := run("system", "bootstrap", "--state-dir", state, "--listen", "127.0.0.1:0", "--public-url", "http://127.0.0.1:8443"); code != 0 {
+		t.Fatalf("bootstrap code=%d err=%s", code, errOut)
+	}
+	write := func(rel, content string) {
+		p := filepath.Join(state, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("resources/res-1/data/file.txt", "resource-v1")
+	pass := filepath.Join(base, "pass")
+	if err := os.WriteFile(pass, []byte("correct horse battery staple\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	repo := filepath.Join(base, "repo")
+
+	code, out, errOut := run("system", "backup-repo", "init", "--repo", repo, "--passphrase-file", pass, "--json")
+	if code != 0 {
+		t.Fatalf("init code=%d err=%s", code, errOut)
+	}
+	var initRes map[string]any
+	if err := json.Unmarshal([]byte(out), &initRes); err != nil {
+		t.Fatalf("init json=%s err=%v", out, err)
+	}
+	if initRes["path"] != repo {
+		t.Fatalf("init path=%v want %s", initRes["path"], repo)
+	}
+
+	code, out, errOut = run("system", "backup-repo", "snapshot", "--repo", repo, "--state-dir", state, "--passphrase-file", pass, "--json")
+	if code != 0 {
+		t.Fatalf("snapshot code=%d err=%s", code, errOut)
+	}
+	var snapRes struct {
+		SnapshotID string `json:"snapshotId"`
+		Files      int    `json:"files"`
+		Size       int64  `json:"size"`
+	}
+	if err := json.Unmarshal([]byte(out), &snapRes); err != nil {
+		t.Fatalf("snapshot json=%s err=%v", out, err)
+	}
+	if snapRes.SnapshotID == "" || snapRes.Files == 0 || snapRes.Size == 0 {
+		t.Fatalf("snapshot res=%+v", snapRes)
+	}
+
+	restored := filepath.Join(base, "restored")
+	code, out, errOut = run("system", "backup-repo", "restore", "--repo", repo, "--passphrase-file", pass, "--snapshot", snapRes.SnapshotID, "--state-dir", restored, "--json")
+	if code != 0 {
+		t.Fatalf("restore code=%d err=%s", code, errOut)
+	}
+	var restoreRes struct {
+		Restored   bool   `json:"restored"`
+		SnapshotID string `json:"snapshotId"`
+	}
+	if err := json.Unmarshal([]byte(out), &restoreRes); err != nil {
+		t.Fatalf("restore json=%s err=%v", out, err)
+	}
+	if !restoreRes.Restored || restoreRes.SnapshotID != snapRes.SnapshotID {
+		t.Fatalf("restore res=%+v want snapshotId=%s", restoreRes, snapRes.SnapshotID)
+	}
+	if raw, err := os.ReadFile(filepath.Join(restored, "resources", "res-1", "data", "file.txt")); err != nil || string(raw) != "resource-v1" {
+		t.Fatalf("restored file=%q err=%v", raw, err)
+	}
+}
+
 func TestSystemBackupRepoCommandsEndToEnd(t *testing.T) {
 	base := t.TempDir()
 	state := filepath.Join(base, "state")

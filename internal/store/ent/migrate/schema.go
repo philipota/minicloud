@@ -94,6 +94,37 @@ var (
 		Columns:    ControlKeysColumns,
 		PrimaryKey: []*schema.Column{ControlKeysColumns[0]},
 	}
+	// CredentialLeasesColumns holds the columns for the "credential_leases" table.
+	CredentialLeasesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "uid", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
+		{Name: "resource_uid", Type: field.TypeString, Size: 64},
+		{Name: "username", Type: field.TypeString, Size: 128},
+		{Name: "expires_at", Type: field.TypeTime},
+		{Name: "secret_ref", Type: field.TypeString, Size: 255},
+		{Name: "status", Type: field.TypeString, Size: 32, Default: "active"},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// CredentialLeasesTable holds the schema information for the "credential_leases" table.
+	CredentialLeasesTable = &schema.Table{
+		Name:       "credential_leases",
+		Columns:    CredentialLeasesColumns,
+		PrimaryKey: []*schema.Column{CredentialLeasesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "credentiallease_resource_uid_username_status",
+				Unique:  true,
+				Columns: []*schema.Column{CredentialLeasesColumns[3], CredentialLeasesColumns[4], CredentialLeasesColumns[7]},
+			},
+			{
+				Name:    "credentiallease_expires_at",
+				Unique:  false,
+				Columns: []*schema.Column{CredentialLeasesColumns[5]},
+			},
+		},
+	}
 	// DirectoryBlocksColumns holds the columns for the "directory_blocks" table.
 	DirectoryBlocksColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -117,6 +148,30 @@ var (
 				Name:    "directoryblock_tenant_uid_email",
 				Unique:  false,
 				Columns: []*schema.Column{DirectoryBlocksColumns[1], DirectoryBlocksColumns[3]},
+			},
+		},
+	}
+	// FederatedIdentityCredentialsColumns holds the columns for the "federated_identity_credentials" table.
+	FederatedIdentityCredentialsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "identity_principal_uid", Type: field.TypeString, Size: 64},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
+		{Name: "name", Type: field.TypeString, Size: 128},
+		{Name: "issuer", Type: field.TypeString},
+		{Name: "subject", Type: field.TypeString},
+		{Name: "audiences", Type: field.TypeJSON},
+		{Name: "created_at", Type: field.TypeTime},
+	}
+	// FederatedIdentityCredentialsTable holds the schema information for the "federated_identity_credentials" table.
+	FederatedIdentityCredentialsTable = &schema.Table{
+		Name:       "federated_identity_credentials",
+		Columns:    FederatedIdentityCredentialsColumns,
+		PrimaryKey: []*schema.Column{FederatedIdentityCredentialsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "federatedidentitycredential_identity_principal_uid_name",
+				Unique:  true,
+				Columns: []*schema.Column{FederatedIdentityCredentialsColumns[1], FederatedIdentityCredentialsColumns[3]},
 			},
 		},
 	}
@@ -171,9 +226,11 @@ var (
 		{Name: "id", Type: field.TypeInt, Increment: true},
 		{Name: "principal_uid", Type: field.TypeString, Unique: true, Size: 64},
 		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
-		{Name: "resource_uid", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "resource_uid", Type: field.TypeString, Size: 64, Default: ""},
 		{Name: "client_id", Type: field.TypeString, Unique: true, Size: 64},
 		{Name: "key_hash", Type: field.TypeString},
+		{Name: "identity_type", Type: field.TypeString, Default: "SystemAssigned"},
+		{Name: "name", Type: field.TypeString, Size: 128, Default: ""},
 		{Name: "created_at", Type: field.TypeTime},
 	}
 	// ManagedIdentitiesTable holds the schema information for the "managed_identities" table.
@@ -233,7 +290,9 @@ var (
 		{Name: "client_id", Type: field.TypeString, Size: 64},
 		{Name: "name", Type: field.TypeString, Size: 128},
 		{Name: "public", Type: field.TypeBool, Default: false},
+		{Name: "principal_uid", Type: field.TypeString, Size: 64, Default: ""},
 		{Name: "secret_hash", Type: field.TypeString, Size: 128, Default: ""},
+		{Name: "client_certificate", Type: field.TypeString, Size: 2147483647, Default: ""},
 		{Name: "redirect_uris", Type: field.TypeJSON, Nullable: true},
 		{Name: "scopes", Type: field.TypeJSON, Nullable: true},
 		{Name: "trusted", Type: field.TypeBool, Default: false},
@@ -488,6 +547,31 @@ var (
 			},
 		},
 	}
+	// ResourceBackupsColumns holds the columns for the "resource_backups" table.
+	ResourceBackupsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "uid", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
+		{Name: "project_uid", Type: field.TypeString, Size: 64},
+		{Name: "resource_uid", Type: field.TypeString, Size: 64},
+		{Name: "operation_uid", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "path", Type: field.TypeString, Size: 1024},
+		{Name: "size_bytes", Type: field.TypeInt64, Default: 0},
+		{Name: "created_at", Type: field.TypeTime},
+	}
+	// ResourceBackupsTable holds the schema information for the "resource_backups" table.
+	ResourceBackupsTable = &schema.Table{
+		Name:       "resource_backups",
+		Columns:    ResourceBackupsColumns,
+		PrimaryKey: []*schema.Column{ResourceBackupsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "resourcebackup_resource_uid",
+				Unique:  false,
+				Columns: []*schema.Column{ResourceBackupsColumns[4]},
+			},
+		},
+	}
 	// ResourceGroupsColumns holds the columns for the "resource_groups" table.
 	ResourceGroupsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -507,6 +591,27 @@ var (
 				Name:    "resourcegroup_project_uid_name",
 				Unique:  true,
 				Columns: []*schema.Column{ResourceGroupsColumns[2], ResourceGroupsColumns[3]},
+			},
+		},
+	}
+	// ResourceIdentityAssignmentsColumns holds the columns for the "resource_identity_assignments" table.
+	ResourceIdentityAssignmentsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
+		{Name: "resource_uid", Type: field.TypeString, Size: 64},
+		{Name: "identity_principal_uid", Type: field.TypeString, Size: 64},
+		{Name: "created_at", Type: field.TypeTime},
+	}
+	// ResourceIdentityAssignmentsTable holds the schema information for the "resource_identity_assignments" table.
+	ResourceIdentityAssignmentsTable = &schema.Table{
+		Name:       "resource_identity_assignments",
+		Columns:    ResourceIdentityAssignmentsColumns,
+		PrimaryKey: []*schema.Column{ResourceIdentityAssignmentsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "resourceidentityassignment_resource_uid_identity_principal_uid",
+				Unique:  true,
+				Columns: []*schema.Column{ResourceIdentityAssignmentsColumns[2], ResourceIdentityAssignmentsColumns[3]},
 			},
 		},
 	}
@@ -624,6 +729,74 @@ var (
 		Name:       "setup_tokens",
 		Columns:    SetupTokensColumns,
 		PrimaryKey: []*schema.Column{SetupTokensColumns[0]},
+	}
+	// SharedMeetingsColumns holds the columns for the "shared_meetings" table.
+	SharedMeetingsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "uid", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
+		{Name: "owner_principal_uid", Type: field.TypeString, Size: 64},
+		{Name: "room", Type: field.TypeString, Size: 128},
+		{Name: "title", Type: field.TypeString, Size: 255},
+		{Name: "lobby", Type: field.TypeBool, Default: true},
+		{Name: "password_hash", Type: field.TypeString, Size: 128, Default: ""},
+		{Name: "expires_at", Type: field.TypeTime},
+		{Name: "created_at", Type: field.TypeTime},
+	}
+	// SharedMeetingsTable holds the schema information for the "shared_meetings" table.
+	SharedMeetingsTable = &schema.Table{
+		Name:       "shared_meetings",
+		Columns:    SharedMeetingsColumns,
+		PrimaryKey: []*schema.Column{SharedMeetingsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "sharedmeeting_tenant_uid_room",
+				Unique:  true,
+				Columns: []*schema.Column{SharedMeetingsColumns[2], SharedMeetingsColumns[4]},
+			},
+			{
+				Name:    "sharedmeeting_tenant_uid_expires_at",
+				Unique:  false,
+				Columns: []*schema.Column{SharedMeetingsColumns[2], SharedMeetingsColumns[8]},
+			},
+		},
+	}
+	// SharedServiceAccountsColumns holds the columns for the "shared_service_accounts" table.
+	SharedServiceAccountsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "uid", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
+		{Name: "principal_uid", Type: field.TypeString, Size: 64},
+		{Name: "service_id", Type: field.TypeString, Size: 32},
+		{Name: "external_id", Type: field.TypeString, Size: 255},
+		{Name: "status", Type: field.TypeString, Size: 32, Default: "Pending"},
+		{Name: "last_error", Type: field.TypeString, Size: 1024, Default: ""},
+		{Name: "last_synced_at", Type: field.TypeTime, Nullable: true},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// SharedServiceAccountsTable holds the schema information for the "shared_service_accounts" table.
+	SharedServiceAccountsTable = &schema.Table{
+		Name:       "shared_service_accounts",
+		Columns:    SharedServiceAccountsColumns,
+		PrimaryKey: []*schema.Column{SharedServiceAccountsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "sharedserviceaccount_tenant_uid_principal_uid_service_id",
+				Unique:  true,
+				Columns: []*schema.Column{SharedServiceAccountsColumns[2], SharedServiceAccountsColumns[3], SharedServiceAccountsColumns[4]},
+			},
+			{
+				Name:    "sharedserviceaccount_tenant_uid_service_id",
+				Unique:  false,
+				Columns: []*schema.Column{SharedServiceAccountsColumns[2], SharedServiceAccountsColumns[4]},
+			},
+			{
+				Name:    "sharedserviceaccount_principal_uid",
+				Unique:  false,
+				Columns: []*schema.Column{SharedServiceAccountsColumns[3]},
+			},
+		},
 	}
 	// SubscriptionsColumns holds the columns for the "subscriptions" table.
 	SubscriptionsColumns = []*schema.Column{
@@ -825,7 +998,9 @@ var (
 		AuthFlowsTable,
 		ClockTicksTable,
 		ControlKeysTable,
+		CredentialLeasesTable,
 		DirectoryBlocksTable,
+		FederatedIdentityCredentialsTable,
 		GroupMembersTable,
 		LeaderLeasesTable,
 		ManagedIdentitiesTable,
@@ -841,13 +1016,17 @@ var (
 		ProjectsTable,
 		RateLimitBucketsTable,
 		ResourcesTable,
+		ResourceBackupsTable,
 		ResourceGroupsTable,
+		ResourceIdentityAssignmentsTable,
 		ResourceLocksTable,
 		RoleAssignmentsTable,
 		RoleDefinitionsTable,
 		SecretsTable,
 		SettingsTable,
 		SetupTokensTable,
+		SharedMeetingsTable,
+		SharedServiceAccountsTable,
 		SubscriptionsTable,
 		TenantsTable,
 		TokensTable,
@@ -872,8 +1051,14 @@ func init() {
 	ControlKeysTable.Annotation = &entsql.Annotation{
 		Table: "control_keys",
 	}
+	CredentialLeasesTable.Annotation = &entsql.Annotation{
+		Table: "credential_leases",
+	}
 	DirectoryBlocksTable.Annotation = &entsql.Annotation{
 		Table: "directory_blocks",
+	}
+	FederatedIdentityCredentialsTable.Annotation = &entsql.Annotation{
+		Table: "federated_identity_credentials",
 	}
 	GroupMembersTable.Annotation = &entsql.Annotation{
 		Table: "group_members",
@@ -920,8 +1105,14 @@ func init() {
 	ResourcesTable.Annotation = &entsql.Annotation{
 		Table: "resources",
 	}
+	ResourceBackupsTable.Annotation = &entsql.Annotation{
+		Table: "resource_backups",
+	}
 	ResourceGroupsTable.Annotation = &entsql.Annotation{
 		Table: "resource_groups",
+	}
+	ResourceIdentityAssignmentsTable.Annotation = &entsql.Annotation{
+		Table: "resource_identity_assignments",
 	}
 	ResourceLocksTable.Annotation = &entsql.Annotation{
 		Table: "resource_locks",
@@ -940,6 +1131,12 @@ func init() {
 	}
 	SetupTokensTable.Annotation = &entsql.Annotation{
 		Table: "setup_tokens",
+	}
+	SharedMeetingsTable.Annotation = &entsql.Annotation{
+		Table: "shared_meetings",
+	}
+	SharedServiceAccountsTable.Annotation = &entsql.Annotation{
+		Table: "shared_service_accounts",
 	}
 	SubscriptionsTable.Annotation = &entsql.Annotation{
 		Table: "subscriptions",

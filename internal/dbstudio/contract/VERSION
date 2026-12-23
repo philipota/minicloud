@@ -1,0 +1,16 @@
+LibreDB Studio governance contract fixture snapshot (contract v1, sealed credentials lsb1).
+
+Source: https://github.com/libredb/libredb-studio
+Version: 2.5.0 (package.json)
+Commit: 3e24648f7bd1073799903fa4413a1c1960027549
+Pinned date: 2026-12-23
+
+Upstream paths:
+  GOVERNANCE.md       docs/GOVERNANCE.md
+  contract-v1.json    tests/fixtures/governance/contract-v1.json
+  lsb1-vectors.json   tests/fixtures/governance/lsb1-vectors.json
+
+SHA-256:
+  16389f86c283c912d5039c806980d4d4a2a1019d0c1645679852f747c9b7e0e7  GOVERNANCE.md
+  b202db9be877b28cf3463af57990f39ac7463e9e5f112e662a7483de8c889510  contract-v1.json
+  38cf82acc668753a42ce57e1720c5acc5c20a23fce176020c03f1d9baca0f6f7  lsb1-vectors.json

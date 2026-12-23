@@ -18,8 +18,14 @@ type ClockTick func(*sql.Selector)
 // ControlKey is the predicate function for controlkey builders.
 type ControlKey func(*sql.Selector)
 
+// CredentialLease is the predicate function for credentiallease builders.
+type CredentialLease func(*sql.Selector)
+
 // DirectoryBlock is the predicate function for directoryblock builders.
 type DirectoryBlock func(*sql.Selector)
+
+// FederatedIdentityCredential is the predicate function for federatedidentitycredential builders.
+type FederatedIdentityCredential func(*sql.Selector)
 
 // GroupMember is the predicate function for groupmember builders.
 type GroupMember func(*sql.Selector)
@@ -66,8 +72,14 @@ type RateLimitBucket func(*sql.Selector)
 // Resource is the predicate function for resource builders.
 type Resource func(*sql.Selector)
 
+// ResourceBackup is the predicate function for resourcebackup builders.
+type ResourceBackup func(*sql.Selector)
+
 // ResourceGroup is the predicate function for resourcegroup builders.
 type ResourceGroup func(*sql.Selector)
+
+// ResourceIdentityAssignment is the predicate function for resourceidentityassignment builders.
+type ResourceIdentityAssignment func(*sql.Selector)
 
 // ResourceLock is the predicate function for resourcelock builders.
 type ResourceLock func(*sql.Selector)
@@ -86,6 +98,12 @@ type Setting func(*sql.Selector)
 
 // SetupToken is the predicate function for setuptoken builders.
 type SetupToken func(*sql.Selector)
+
+// SharedMeeting is the predicate function for sharedmeeting builders.
+type SharedMeeting func(*sql.Selector)
+
+// SharedServiceAccount is the predicate function for sharedserviceaccount builders.
+type SharedServiceAccount func(*sql.Selector)
 
 // Subscription is the predicate function for subscription builders.
 type Subscription func(*sql.Selector)

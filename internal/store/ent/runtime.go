@@ -6,7 +6,9 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/auditevent"
 	"github.com/philipota/minicloud/internal/store/ent/authflow"
 	"github.com/philipota/minicloud/internal/store/ent/controlkey"
+	"github.com/philipota/minicloud/internal/store/ent/credentiallease"
 	"github.com/philipota/minicloud/internal/store/ent/directoryblock"
+	"github.com/philipota/minicloud/internal/store/ent/federatedidentitycredential"
 	"github.com/philipota/minicloud/internal/store/ent/groupmember"
 	"github.com/philipota/minicloud/internal/store/ent/leaderlease"
 	"github.com/philipota/minicloud/internal/store/ent/managedidentity"
@@ -22,7 +24,9 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/project"
 	"github.com/philipota/minicloud/internal/store/ent/ratelimitbucket"
 	"github.com/philipota/minicloud/internal/store/ent/resource"
+	"github.com/philipota/minicloud/internal/store/ent/resourcebackup"
 	"github.com/philipota/minicloud/internal/store/ent/resourcegroup"
+	"github.com/philipota/minicloud/internal/store/ent/resourceidentityassignment"
 	"github.com/philipota/minicloud/internal/store/ent/resourcelock"
 	"github.com/philipota/minicloud/internal/store/ent/roleassignment"
 	"github.com/philipota/minicloud/internal/store/ent/roledefinition"
@@ -30,6 +34,8 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/secret"
 	"github.com/philipota/minicloud/internal/store/ent/setting"
 	"github.com/philipota/minicloud/internal/store/ent/setuptoken"
+	"github.com/philipota/minicloud/internal/store/ent/sharedmeeting"
+	"github.com/philipota/minicloud/internal/store/ent/sharedserviceaccount"
 	"github.com/philipota/minicloud/internal/store/ent/subscription"
 	"github.com/philipota/minicloud/internal/store/ent/tenant"
 	"github.com/philipota/minicloud/internal/store/ent/token"
@@ -120,6 +126,34 @@ func init() {
 	controlkeyDescName := controlkeyFields[0].Descriptor()
 	// controlkey.NameValidator is a validator for the "name" field. It is called by the builders before save.
 	controlkey.NameValidator = controlkeyDescName.Validators[0].(func(string) error)
+	credentialleaseFields := schema.CredentialLease{}.Fields()
+	_ = credentialleaseFields
+	// credentialleaseDescUID is the schema descriptor for uid field.
+	credentialleaseDescUID := credentialleaseFields[0].Descriptor()
+	// credentiallease.UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	credentiallease.UIDValidator = credentialleaseDescUID.Validators[0].(func(string) error)
+	// credentialleaseDescTenantUID is the schema descriptor for tenant_uid field.
+	credentialleaseDescTenantUID := credentialleaseFields[1].Descriptor()
+	// credentiallease.TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	credentiallease.TenantUIDValidator = credentialleaseDescTenantUID.Validators[0].(func(string) error)
+	// credentialleaseDescResourceUID is the schema descriptor for resource_uid field.
+	credentialleaseDescResourceUID := credentialleaseFields[2].Descriptor()
+	// credentiallease.ResourceUIDValidator is a validator for the "resource_uid" field. It is called by the builders before save.
+	credentiallease.ResourceUIDValidator = credentialleaseDescResourceUID.Validators[0].(func(string) error)
+	// credentialleaseDescUsername is the schema descriptor for username field.
+	credentialleaseDescUsername := credentialleaseFields[3].Descriptor()
+	// credentiallease.UsernameValidator is a validator for the "username" field. It is called by the builders before save.
+	credentiallease.UsernameValidator = credentialleaseDescUsername.Validators[0].(func(string) error)
+	// credentialleaseDescSecretRef is the schema descriptor for secret_ref field.
+	credentialleaseDescSecretRef := credentialleaseFields[5].Descriptor()
+	// credentiallease.SecretRefValidator is a validator for the "secret_ref" field. It is called by the builders before save.
+	credentiallease.SecretRefValidator = credentialleaseDescSecretRef.Validators[0].(func(string) error)
+	// credentialleaseDescStatus is the schema descriptor for status field.
+	credentialleaseDescStatus := credentialleaseFields[6].Descriptor()
+	// credentiallease.DefaultStatus holds the default value on creation for the status field.
+	credentiallease.DefaultStatus = credentialleaseDescStatus.Default.(string)
+	// credentiallease.StatusValidator is a validator for the "status" field. It is called by the builders before save.
+	credentiallease.StatusValidator = credentialleaseDescStatus.Validators[0].(func(string) error)
 	directoryblockFields := schema.DirectoryBlock{}.Fields()
 	_ = directoryblockFields
 	// directoryblockDescTenantUID is the schema descriptor for tenant_uid field.
@@ -136,6 +170,20 @@ func init() {
 	directoryblock.DefaultEmail = directoryblockDescEmail.Default.(string)
 	// directoryblock.EmailValidator is a validator for the "email" field. It is called by the builders before save.
 	directoryblock.EmailValidator = directoryblockDescEmail.Validators[0].(func(string) error)
+	federatedidentitycredentialFields := schema.FederatedIdentityCredential{}.Fields()
+	_ = federatedidentitycredentialFields
+	// federatedidentitycredentialDescIdentityPrincipalUID is the schema descriptor for identity_principal_uid field.
+	federatedidentitycredentialDescIdentityPrincipalUID := federatedidentitycredentialFields[0].Descriptor()
+	// federatedidentitycredential.IdentityPrincipalUIDValidator is a validator for the "identity_principal_uid" field. It is called by the builders before save.
+	federatedidentitycredential.IdentityPrincipalUIDValidator = federatedidentitycredentialDescIdentityPrincipalUID.Validators[0].(func(string) error)
+	// federatedidentitycredentialDescTenantUID is the schema descriptor for tenant_uid field.
+	federatedidentitycredentialDescTenantUID := federatedidentitycredentialFields[1].Descriptor()
+	// federatedidentitycredential.TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	federatedidentitycredential.TenantUIDValidator = federatedidentitycredentialDescTenantUID.Validators[0].(func(string) error)
+	// federatedidentitycredentialDescName is the schema descriptor for name field.
+	federatedidentitycredentialDescName := federatedidentitycredentialFields[2].Descriptor()
+	// federatedidentitycredential.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	federatedidentitycredential.NameValidator = federatedidentitycredentialDescName.Validators[0].(func(string) error)
 	groupmemberFields := schema.GroupMember{}.Fields()
 	_ = groupmemberFields
 	// groupmemberDescGroupUID is the schema descriptor for group_uid field.
@@ -168,12 +216,24 @@ func init() {
 	managedidentity.TenantUIDValidator = managedidentityDescTenantUID.Validators[0].(func(string) error)
 	// managedidentityDescResourceUID is the schema descriptor for resource_uid field.
 	managedidentityDescResourceUID := managedidentityFields[2].Descriptor()
+	// managedidentity.DefaultResourceUID holds the default value on creation for the resource_uid field.
+	managedidentity.DefaultResourceUID = managedidentityDescResourceUID.Default.(string)
 	// managedidentity.ResourceUIDValidator is a validator for the "resource_uid" field. It is called by the builders before save.
 	managedidentity.ResourceUIDValidator = managedidentityDescResourceUID.Validators[0].(func(string) error)
 	// managedidentityDescClientID is the schema descriptor for client_id field.
 	managedidentityDescClientID := managedidentityFields[3].Descriptor()
 	// managedidentity.ClientIDValidator is a validator for the "client_id" field. It is called by the builders before save.
 	managedidentity.ClientIDValidator = managedidentityDescClientID.Validators[0].(func(string) error)
+	// managedidentityDescIdentityType is the schema descriptor for identity_type field.
+	managedidentityDescIdentityType := managedidentityFields[5].Descriptor()
+	// managedidentity.DefaultIdentityType holds the default value on creation for the identity_type field.
+	managedidentity.DefaultIdentityType = managedidentityDescIdentityType.Default.(string)
+	// managedidentityDescName is the schema descriptor for name field.
+	managedidentityDescName := managedidentityFields[6].Descriptor()
+	// managedidentity.DefaultName holds the default value on creation for the name field.
+	managedidentity.DefaultName = managedidentityDescName.Default.(string)
+	// managedidentity.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	managedidentity.NameValidator = managedidentityDescName.Validators[0].(func(string) error)
 	oauthapproleFields := schema.OAuthAppRole{}.Fields()
 	_ = oauthapproleFields
 	// oauthapproleDescTenantUID is the schema descriptor for tenant_uid field.
@@ -230,14 +290,24 @@ func init() {
 	oauthclientDescPublic := oauthclientFields[3].Descriptor()
 	// oauthclient.DefaultPublic holds the default value on creation for the public field.
 	oauthclient.DefaultPublic = oauthclientDescPublic.Default.(bool)
+	// oauthclientDescPrincipalUID is the schema descriptor for principal_uid field.
+	oauthclientDescPrincipalUID := oauthclientFields[4].Descriptor()
+	// oauthclient.DefaultPrincipalUID holds the default value on creation for the principal_uid field.
+	oauthclient.DefaultPrincipalUID = oauthclientDescPrincipalUID.Default.(string)
+	// oauthclient.PrincipalUIDValidator is a validator for the "principal_uid" field. It is called by the builders before save.
+	oauthclient.PrincipalUIDValidator = oauthclientDescPrincipalUID.Validators[0].(func(string) error)
 	// oauthclientDescSecretHash is the schema descriptor for secret_hash field.
-	oauthclientDescSecretHash := oauthclientFields[4].Descriptor()
+	oauthclientDescSecretHash := oauthclientFields[5].Descriptor()
 	// oauthclient.DefaultSecretHash holds the default value on creation for the secret_hash field.
 	oauthclient.DefaultSecretHash = oauthclientDescSecretHash.Default.(string)
 	// oauthclient.SecretHashValidator is a validator for the "secret_hash" field. It is called by the builders before save.
 	oauthclient.SecretHashValidator = oauthclientDescSecretHash.Validators[0].(func(string) error)
+	// oauthclientDescClientCertificate is the schema descriptor for client_certificate field.
+	oauthclientDescClientCertificate := oauthclientFields[6].Descriptor()
+	// oauthclient.DefaultClientCertificate holds the default value on creation for the client_certificate field.
+	oauthclient.DefaultClientCertificate = oauthclientDescClientCertificate.Default.(string)
 	// oauthclientDescTrusted is the schema descriptor for trusted field.
-	oauthclientDescTrusted := oauthclientFields[7].Descriptor()
+	oauthclientDescTrusted := oauthclientFields[9].Descriptor()
 	// oauthclient.DefaultTrusted holds the default value on creation for the trusted field.
 	oauthclient.DefaultTrusted = oauthclientDescTrusted.Default.(bool)
 	oauthconsentFields := schema.OAuthConsent{}.Fields()
@@ -534,6 +604,36 @@ func init() {
 	resourceDescSubscriptionName := resourceFields[22].Descriptor()
 	// resource.DefaultSubscriptionName holds the default value on creation for the subscription_name field.
 	resource.DefaultSubscriptionName = resourceDescSubscriptionName.Default.(string)
+	resourcebackupFields := schema.ResourceBackup{}.Fields()
+	_ = resourcebackupFields
+	// resourcebackupDescUID is the schema descriptor for uid field.
+	resourcebackupDescUID := resourcebackupFields[0].Descriptor()
+	// resourcebackup.UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	resourcebackup.UIDValidator = resourcebackupDescUID.Validators[0].(func(string) error)
+	// resourcebackupDescTenantUID is the schema descriptor for tenant_uid field.
+	resourcebackupDescTenantUID := resourcebackupFields[1].Descriptor()
+	// resourcebackup.TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	resourcebackup.TenantUIDValidator = resourcebackupDescTenantUID.Validators[0].(func(string) error)
+	// resourcebackupDescProjectUID is the schema descriptor for project_uid field.
+	resourcebackupDescProjectUID := resourcebackupFields[2].Descriptor()
+	// resourcebackup.ProjectUIDValidator is a validator for the "project_uid" field. It is called by the builders before save.
+	resourcebackup.ProjectUIDValidator = resourcebackupDescProjectUID.Validators[0].(func(string) error)
+	// resourcebackupDescResourceUID is the schema descriptor for resource_uid field.
+	resourcebackupDescResourceUID := resourcebackupFields[3].Descriptor()
+	// resourcebackup.ResourceUIDValidator is a validator for the "resource_uid" field. It is called by the builders before save.
+	resourcebackup.ResourceUIDValidator = resourcebackupDescResourceUID.Validators[0].(func(string) error)
+	// resourcebackupDescOperationUID is the schema descriptor for operation_uid field.
+	resourcebackupDescOperationUID := resourcebackupFields[4].Descriptor()
+	// resourcebackup.OperationUIDValidator is a validator for the "operation_uid" field. It is called by the builders before save.
+	resourcebackup.OperationUIDValidator = resourcebackupDescOperationUID.Validators[0].(func(string) error)
+	// resourcebackupDescPath is the schema descriptor for path field.
+	resourcebackupDescPath := resourcebackupFields[5].Descriptor()
+	// resourcebackup.PathValidator is a validator for the "path" field. It is called by the builders before save.
+	resourcebackup.PathValidator = resourcebackupDescPath.Validators[0].(func(string) error)
+	// resourcebackupDescSizeBytes is the schema descriptor for size_bytes field.
+	resourcebackupDescSizeBytes := resourcebackupFields[6].Descriptor()
+	// resourcebackup.DefaultSizeBytes holds the default value on creation for the size_bytes field.
+	resourcebackup.DefaultSizeBytes = resourcebackupDescSizeBytes.Default.(int64)
 	resourcegroupFields := schema.ResourceGroup{}.Fields()
 	_ = resourcegroupFields
 	// resourcegroupDescUID is the schema descriptor for uid field.
@@ -548,6 +648,20 @@ func init() {
 	resourcegroupDescName := resourcegroupFields[2].Descriptor()
 	// resourcegroup.NameValidator is a validator for the "name" field. It is called by the builders before save.
 	resourcegroup.NameValidator = resourcegroupDescName.Validators[0].(func(string) error)
+	resourceidentityassignmentFields := schema.ResourceIdentityAssignment{}.Fields()
+	_ = resourceidentityassignmentFields
+	// resourceidentityassignmentDescTenantUID is the schema descriptor for tenant_uid field.
+	resourceidentityassignmentDescTenantUID := resourceidentityassignmentFields[0].Descriptor()
+	// resourceidentityassignment.TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	resourceidentityassignment.TenantUIDValidator = resourceidentityassignmentDescTenantUID.Validators[0].(func(string) error)
+	// resourceidentityassignmentDescResourceUID is the schema descriptor for resource_uid field.
+	resourceidentityassignmentDescResourceUID := resourceidentityassignmentFields[1].Descriptor()
+	// resourceidentityassignment.ResourceUIDValidator is a validator for the "resource_uid" field. It is called by the builders before save.
+	resourceidentityassignment.ResourceUIDValidator = resourceidentityassignmentDescResourceUID.Validators[0].(func(string) error)
+	// resourceidentityassignmentDescIdentityPrincipalUID is the schema descriptor for identity_principal_uid field.
+	resourceidentityassignmentDescIdentityPrincipalUID := resourceidentityassignmentFields[2].Descriptor()
+	// resourceidentityassignment.IdentityPrincipalUIDValidator is a validator for the "identity_principal_uid" field. It is called by the builders before save.
+	resourceidentityassignment.IdentityPrincipalUIDValidator = resourceidentityassignmentDescIdentityPrincipalUID.Validators[0].(func(string) error)
 	resourcelockFields := schema.ResourceLock{}.Fields()
 	_ = resourcelockFields
 	// resourcelockDescUID is the schema descriptor for uid field.
@@ -656,6 +770,72 @@ func init() {
 	setuptokenDescTokenHash := setuptokenFields[1].Descriptor()
 	// setuptoken.TokenHashValidator is a validator for the "token_hash" field. It is called by the builders before save.
 	setuptoken.TokenHashValidator = setuptokenDescTokenHash.Validators[0].(func(string) error)
+	sharedmeetingFields := schema.SharedMeeting{}.Fields()
+	_ = sharedmeetingFields
+	// sharedmeetingDescUID is the schema descriptor for uid field.
+	sharedmeetingDescUID := sharedmeetingFields[0].Descriptor()
+	// sharedmeeting.UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	sharedmeeting.UIDValidator = sharedmeetingDescUID.Validators[0].(func(string) error)
+	// sharedmeetingDescTenantUID is the schema descriptor for tenant_uid field.
+	sharedmeetingDescTenantUID := sharedmeetingFields[1].Descriptor()
+	// sharedmeeting.TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	sharedmeeting.TenantUIDValidator = sharedmeetingDescTenantUID.Validators[0].(func(string) error)
+	// sharedmeetingDescOwnerPrincipalUID is the schema descriptor for owner_principal_uid field.
+	sharedmeetingDescOwnerPrincipalUID := sharedmeetingFields[2].Descriptor()
+	// sharedmeeting.OwnerPrincipalUIDValidator is a validator for the "owner_principal_uid" field. It is called by the builders before save.
+	sharedmeeting.OwnerPrincipalUIDValidator = sharedmeetingDescOwnerPrincipalUID.Validators[0].(func(string) error)
+	// sharedmeetingDescRoom is the schema descriptor for room field.
+	sharedmeetingDescRoom := sharedmeetingFields[3].Descriptor()
+	// sharedmeeting.RoomValidator is a validator for the "room" field. It is called by the builders before save.
+	sharedmeeting.RoomValidator = sharedmeetingDescRoom.Validators[0].(func(string) error)
+	// sharedmeetingDescTitle is the schema descriptor for title field.
+	sharedmeetingDescTitle := sharedmeetingFields[4].Descriptor()
+	// sharedmeeting.TitleValidator is a validator for the "title" field. It is called by the builders before save.
+	sharedmeeting.TitleValidator = sharedmeetingDescTitle.Validators[0].(func(string) error)
+	// sharedmeetingDescLobby is the schema descriptor for lobby field.
+	sharedmeetingDescLobby := sharedmeetingFields[5].Descriptor()
+	// sharedmeeting.DefaultLobby holds the default value on creation for the lobby field.
+	sharedmeeting.DefaultLobby = sharedmeetingDescLobby.Default.(bool)
+	// sharedmeetingDescPasswordHash is the schema descriptor for password_hash field.
+	sharedmeetingDescPasswordHash := sharedmeetingFields[6].Descriptor()
+	// sharedmeeting.DefaultPasswordHash holds the default value on creation for the password_hash field.
+	sharedmeeting.DefaultPasswordHash = sharedmeetingDescPasswordHash.Default.(string)
+	// sharedmeeting.PasswordHashValidator is a validator for the "password_hash" field. It is called by the builders before save.
+	sharedmeeting.PasswordHashValidator = sharedmeetingDescPasswordHash.Validators[0].(func(string) error)
+	sharedserviceaccountFields := schema.SharedServiceAccount{}.Fields()
+	_ = sharedserviceaccountFields
+	// sharedserviceaccountDescUID is the schema descriptor for uid field.
+	sharedserviceaccountDescUID := sharedserviceaccountFields[0].Descriptor()
+	// sharedserviceaccount.UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	sharedserviceaccount.UIDValidator = sharedserviceaccountDescUID.Validators[0].(func(string) error)
+	// sharedserviceaccountDescTenantUID is the schema descriptor for tenant_uid field.
+	sharedserviceaccountDescTenantUID := sharedserviceaccountFields[1].Descriptor()
+	// sharedserviceaccount.TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	sharedserviceaccount.TenantUIDValidator = sharedserviceaccountDescTenantUID.Validators[0].(func(string) error)
+	// sharedserviceaccountDescPrincipalUID is the schema descriptor for principal_uid field.
+	sharedserviceaccountDescPrincipalUID := sharedserviceaccountFields[2].Descriptor()
+	// sharedserviceaccount.PrincipalUIDValidator is a validator for the "principal_uid" field. It is called by the builders before save.
+	sharedserviceaccount.PrincipalUIDValidator = sharedserviceaccountDescPrincipalUID.Validators[0].(func(string) error)
+	// sharedserviceaccountDescServiceID is the schema descriptor for service_id field.
+	sharedserviceaccountDescServiceID := sharedserviceaccountFields[3].Descriptor()
+	// sharedserviceaccount.ServiceIDValidator is a validator for the "service_id" field. It is called by the builders before save.
+	sharedserviceaccount.ServiceIDValidator = sharedserviceaccountDescServiceID.Validators[0].(func(string) error)
+	// sharedserviceaccountDescExternalID is the schema descriptor for external_id field.
+	sharedserviceaccountDescExternalID := sharedserviceaccountFields[4].Descriptor()
+	// sharedserviceaccount.ExternalIDValidator is a validator for the "external_id" field. It is called by the builders before save.
+	sharedserviceaccount.ExternalIDValidator = sharedserviceaccountDescExternalID.Validators[0].(func(string) error)
+	// sharedserviceaccountDescStatus is the schema descriptor for status field.
+	sharedserviceaccountDescStatus := sharedserviceaccountFields[5].Descriptor()
+	// sharedserviceaccount.DefaultStatus holds the default value on creation for the status field.
+	sharedserviceaccount.DefaultStatus = sharedserviceaccountDescStatus.Default.(string)
+	// sharedserviceaccount.StatusValidator is a validator for the "status" field. It is called by the builders before save.
+	sharedserviceaccount.StatusValidator = sharedserviceaccountDescStatus.Validators[0].(func(string) error)
+	// sharedserviceaccountDescLastError is the schema descriptor for last_error field.
+	sharedserviceaccountDescLastError := sharedserviceaccountFields[6].Descriptor()
+	// sharedserviceaccount.DefaultLastError holds the default value on creation for the last_error field.
+	sharedserviceaccount.DefaultLastError = sharedserviceaccountDescLastError.Default.(string)
+	// sharedserviceaccount.LastErrorValidator is a validator for the "last_error" field. It is called by the builders before save.
+	sharedserviceaccount.LastErrorValidator = sharedserviceaccountDescLastError.Validators[0].(func(string) error)
 	subscriptionFields := schema.Subscription{}.Fields()
 	_ = subscriptionFields
 	// subscriptionDescUID is the schema descriptor for uid field.

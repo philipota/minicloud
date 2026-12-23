@@ -1,23 +1,35 @@
 package local
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/philipota/minicloud/internal/account"
+	msipkg "github.com/philipota/minicloud/internal/msi"
+	"github.com/philipota/minicloud/internal/pki"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
+	"github.com/philipota/minicloud/internal/tlssidecar"
 )
 
 type Runner interface {
 	Run(ctx context.Context, name string, args ...string) ([]byte, error)
+}
+
+// RunWithEnvRunner is implemented by runners that can pass stdin and inject
+// environment variables without exposing their values in argv.
+type RunWithEnvRunner interface {
+	RunWithEnv(ctx context.Context, env map[string]string, stdin []byte, name string, args ...string) ([]byte, error)
 }
 
 type OSRunner struct{}
@@ -26,20 +38,43 @@ func (OSRunner) Run(ctx context.Context, name string, args ...string) ([]byte, e
 	return exec.CommandContext(ctx, name, args...).CombinedOutput()
 }
 
+func (OSRunner) RunWithEnv(ctx context.Context, env map[string]string, stdin []byte, name string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	if len(env) > 0 {
+		cmd.Env = os.Environ()
+		keys := make([]string, 0, len(env))
+		for k := range env {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			cmd.Env = append(cmd.Env, k+"="+env[k])
+		}
+	}
+	if len(stdin) > 0 {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
+	return cmd.CombinedOutput()
+}
+
 type Config struct {
-	StateDir   string
-	SystemdDir string
-	RuntimeBin string
-	OwnerUser  string
-	OwnerGroup string
-	Runner     Runner
+	StateDir       string
+	SystemdDir     string
+	RuntimeBin     string
+	OwnerUser      string
+	OwnerGroup     string
+	InternalDomain string
+	Runner         Runner
 }
 
 type Driver struct {
-	cfg      Config
-	owner    account.Owner
-	ports    *PortAllocator
-	rootless bool
+	cfg            Config
+	owner          account.Owner
+	ports          *PortAllocator
+	rootless       bool
+	trustBundle    string
+	pki            *pki.Manager
+	internalDomain string
 }
 
 type resourceMeta struct {
@@ -94,9 +129,21 @@ func New(cfg Config) (*Driver, error) {
 	if err := os.MkdirAll(filepath.Join(cfg.StateDir, "resources"), 0o700); err != nil {
 		return nil, err
 	}
+	pkiMgr, err := pki.NewManager(cfg.StateDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := pkiMgr.Ensure(); err != nil {
+		return nil, fmt.Errorf("pki interne: %w", err)
+	}
+	domain := strings.TrimSpace(cfg.InternalDomain)
+	if domain == "" {
+		domain = "home.lab"
+	}
 	return &Driver{
 		cfg: cfg, owner: owner,
 		ports: NewPortAllocator(filepath.Join(cfg.StateDir, "ports.json")), rootless: rootless,
+		trustBundle: pkiMgr.TrustBundlePath(), pki: pkiMgr, internalDomain: domain,
 	}, nil
 }
 
@@ -142,6 +189,45 @@ func writeFileMode(path string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+func msiAgentBinary() (string, error) {
+	if configured := strings.TrimSpace(os.Getenv("MINICLOUD_MSI_AGENT_BIN")); configured != "" {
+		return configured, nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	sibling := filepath.Join(filepath.Dir(exe), "minicloud-msi-agent")
+	if st, statErr := os.Stat(sibling); statErr == nil && !st.IsDir() {
+		return sibling, nil
+	}
+	return exe, nil
+}
+
+func tlsSidecarBinary() (string, error) {
+	if configured := strings.TrimSpace(os.Getenv("MINICLOUD_TLS_PROXY_BIN")); configured != "" {
+		return configured, nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	sibling := filepath.Join(filepath.Dir(exe), "minicloud-tls-proxy")
+	if st, statErr := os.Stat(sibling); statErr == nil && !st.IsDir() {
+		return sibling, nil
+	}
+	return exe, nil
+}
+
+func chownTree(root string, uid, gid int) error {
+	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		return os.Chown(path, uid, gid)
+	})
 }
 
 func selinuxEnabled() bool {
@@ -213,8 +299,80 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	if err := os.Chown(secretDir, d.owner.UID, d.owner.GID); err != nil {
 		return cloudruntime.ObservedState{}, err
 	}
+	msiDir, err := msipkg.EnsureCertDir(d.cfg.StateDir, spec.ResourceUID)
+	if err != nil {
+		return cloudruntime.ObservedState{}, err
+	}
+	if err := os.Chown(msiDir, d.owner.UID, d.owner.GID); err != nil {
+		return cloudruntime.ObservedState{}, err
+	}
+	if err := chownTree(msiDir, d.owner.UID, d.owner.GID); err != nil {
+		return cloudruntime.ObservedState{}, err
+	}
+	tlsEnabled := !spec.HostNetwork && !spec.NativeTLS && len(spec.Ports) > 0
+	var tlsCertDir, tlsConfigPath string
+	if tlsEnabled {
+		req := pki.ServerLeafRequest(spec.ResourceUID, d.internalDomain)
+		req.DNSNames = append(req.DNSNames, internalHostAliases(spec)...)
+		if _, _, files, err := d.pki.EnsureLeaf("tls-"+spec.ResourceUID, req, time.Time{}); err != nil {
+			return cloudruntime.ObservedState{}, err
+		} else {
+			tlsCertDir = files.Dir
+			if err := chownTree(tlsCertDir, d.owner.UID, d.owner.GID); err != nil {
+				return cloudruntime.ObservedState{}, err
+			}
+		}
+		var mappings []tlssidecar.Listener
+		for i, p := range spec.Ports {
+			mappings = append(mappings, tlssidecar.Listener{
+				Listen: fmt.Sprintf("0.0.0.0:%d", tlssidecar.DefaultFirstPort+i),
+				Target: fmt.Sprintf("127.0.0.1:%d", p.ContainerPort),
+			})
+		}
+		tlsCfgDir := filepath.Join(resDir, "tls")
+		if err := os.MkdirAll(tlsCfgDir, 0o700); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		if err := os.Chown(tlsCfgDir, d.owner.UID, d.owner.GID); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		rawCfg, err := json.MarshalIndent(tlssidecar.Config{Listeners: mappings}, "", "  ")
+		if err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		rawCfg = append(rawCfg, '\n')
+		tlsConfigPath = filepath.Join(tlsCfgDir, "config.json")
+		if err := writeFileMode(tlsConfigPath, rawCfg, 0o644); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		if err := os.Chown(tlsConfigPath, d.owner.UID, d.owner.GID); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+	}
+	env := map[string]string{}
+	for k, v := range spec.Env {
+		env[k] = v
+	}
+	// Standard managed-identity discovery variables target the pod-local MSI
+	// sidecar. They contain no secret; the identity certificate is mounted
+	// only into the twin sidecar container. AZURE_POD_IDENTITY_AUTHORITY_HOST
+	// is explicitly read by MSAL Python/TypeScript/Java/C# for their IMDS/VM
+	// fallback source; it is therefore part of the compatibility contract and
+	// is kept in addition to the neutral App Service/MSI variables.
+	env["IDENTITY_ENDPOINT"] = msipkg.SidecarAuthorityURL + "/msi/token"
+	env["IDENTITY_HEADER"] = msipkg.SidecarIdentityHeader
+	env["MSI_ENDPOINT"] = msipkg.SidecarAuthorityURL + "/msi/token"
+	env["MSI_SECRET"] = msipkg.SidecarIdentityHeader
+	env["AZURE_POD_IDENTITY_AUTHORITY_HOST"] = msipkg.SidecarAuthorityURL
+	// Shared internal CA trust bundle for every workload.
+	trustPath := "/etc/minicloud/ca/trust-bundle.pem"
+	env["SSL_CERT_FILE"] = trustPath
+	env["REQUESTS_CA_BUNDLE"] = trustPath
+	env["NODE_EXTRA_CA_CERTS"] = trustPath
+	env["PGSSLROOTCERT"] = trustPath
+	env["CURL_CA_BUNDLE"] = trustPath
 	envFile := filepath.Join(resDir, "env")
-	envLines := sortedEnvLines(spec.Env)
+	envLines := sortedEnvLines(env)
 	if len(envLines) == 0 {
 		_ = os.Remove(envFile)
 	} else {
@@ -239,8 +397,20 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	if err := os.Chown(filesDir, d.owner.UID, d.owner.GID); err != nil {
 		return cloudruntime.ObservedState{}, err
 	}
+	liveTLSContainerDir := ""
+	liveTLSDir := ""
+	if spec.NativeTLS && d.pki != nil {
+		if dir, pathErr := d.pki.LeafPath("tls-" + spec.ResourceUID); pathErr == nil {
+			if st, statErr := os.Stat(dir); statErr == nil && st.IsDir() {
+				if cd := nativeTLSContainerDir(spec); cd != "" {
+					liveTLSDir = dir
+					liveTLSContainerDir = cd
+				}
+			}
+		}
+	}
 	for i, f := range spec.Files {
-		if f.Secret {
+		if f.Secret || isLiveTLSFile(liveTLSContainerDir, f.Path) {
 			continue
 		}
 		mode := os.FileMode(f.Mode)
@@ -276,16 +446,23 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		hostPorts[p.Name] = port
 	}
 	uid, gid := parseUserSpec(spec.User, d.owner.UID, d.owner.GID)
+	agentBinary, agentErr := msiAgentBinary()
+	if agentErr != nil {
+		return cloudruntime.ObservedState{}, agentErr
+	}
+	tlsBinary, tlsErr := tlsSidecarBinary()
+	if tlsErr != nil {
+		return cloudruntime.ObservedState{}, tlsErr
+	}
 	unitContent, err := renderUnit(unitConfig{
 		PodmanBin: d.cfg.RuntimeBin, Spec: spec, Rootless: d.rootless, SELinux: selinuxEnabled(),
-		UID: uid, GID: gid, HostPorts: hostPorts,
-		EnvFile: func() string {
-			if len(spec.Env) == 0 {
-				return ""
-			}
-			return envFile
-		}(),
-		FilesDir: filesDir, DataDir: dataDir, Secrets: plan,
+		UID: uid, GID: gid, OwnerUID: d.owner.UID, OwnerGID: d.owner.GID, HostPorts: hostPorts,
+		EnvFile:  envFile,
+		FilesDir: filesDir, DataDir: dataDir, MSIDir: msiDir, MSIBinary: agentBinary, TrustBundle: d.trustBundle,
+		PodName: podName(spec.ResourceUID), SidecarName: sidecarName(spec.ResourceUID), Secrets: plan,
+		TLSEnabled: tlsEnabled, TLSConfigPath: tlsConfigPath, TLSCertDir: tlsCertDir,
+		TLSBinary: tlsBinary, TLSName: tlsSidecarName(spec.ResourceUID),
+		LiveTLSDir: liveTLSDir, LiveTLSDirIn: liveTLSContainerDir,
 	})
 	if err != nil {
 		return cloudruntime.ObservedState{}, err
@@ -360,11 +537,13 @@ func (d *Driver) Delete(ctx context.Context, resourceUID string) error {
 		return err
 	}
 	_, _ = d.systemctl(ctx, "daemon-reload")
-	container := meta.ContainerName
-	if container == "" {
-		container = containerName(resourceUID)
+	_, _ = d.cfg.Runner.Run(ctx, d.cfg.RuntimeBin, "pod", "rm", "-f", podName(resourceUID))
+	if certDir, cerr := msipkg.CertDir(d.cfg.StateDir, resourceUID); cerr == nil {
+		_ = os.RemoveAll(certDir)
 	}
-	_, _ = d.cfg.Runner.Run(ctx, d.cfg.RuntimeBin, "rm", "-f", container)
+	if d.pki != nil {
+		_ = d.pki.RemoveLeaf("tls-" + resourceUID)
+	}
 	d.removeSecrets(ctx, resourceUID, meta.SecretNames)
 	_ = d.ports.Release(resourceUID)
 	return os.RemoveAll(resDir)
@@ -387,4 +566,42 @@ func (d *Driver) Logs(ctx context.Context, resourceUID string, lines int) ([]str
 		return nil, err
 	}
 	return strings.Split(strings.TrimRight(string(out), "\n"), "\n"), nil
+}
+
+// Exec runs an explicit argv command inside a resource container using
+// `podman exec -i` (never a shell). Environment values are passed to the
+// runner out-of-band and referenced by key in argv, so secrets never appear
+// in command arguments.
+func (d *Driver) Exec(ctx context.Context, resourceUID string, command []string, env map[string]string, stdin []byte) ([]byte, error) {
+	if _, err := d.resourceDir(resourceUID); err != nil {
+		return nil, err
+	}
+	if len(command) == 0 || strings.TrimSpace(command[0]) == "" {
+		return nil, errors.New("commande requise")
+	}
+	container := containerName(resourceUID)
+	if meta, _, err := d.loadMeta(resourceUID); err == nil && meta.ContainerName != "" {
+		container = meta.ContainerName
+	}
+	args := []string{"exec", "-i"}
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		if strings.TrimSpace(k) == "" || strings.ContainsAny(k, "=\x00") {
+			return nil, fmt.Errorf("variable d'environnement invalide: %q", k)
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		args = append(args, "--env", k)
+	}
+	args = append(args, container, "--")
+	args = append(args, command...)
+	if runner, ok := d.cfg.Runner.(RunWithEnvRunner); ok {
+		return runner.RunWithEnv(ctx, env, stdin, d.cfg.RuntimeBin, args...)
+	}
+	if len(env) > 0 || len(stdin) > 0 {
+		return nil, errors.New("runner ne supporte pas stdin/environnement pour exec")
+	}
+	return d.cfg.Runner.Run(ctx, d.cfg.RuntimeBin, args...)
 }

@@ -95,6 +95,24 @@ func (s *Server) handleDirectoryUsersList(w http.ResponseWriter, r *http.Request
 	writeJSON(w, 200, map[string]any{"items": out})
 }
 
+func (s *Server) handleDirectoryUserGet(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
+	if err != nil || ten.UID != p.TenantUID {
+		writeErr(w, 404, "not_found", "tenant introuvable", nil)
+		return
+	}
+	if s.forbid(w, p, rbac.ActionSettingsRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
+		return
+	}
+	user, err := s.deps.Store.GetPrincipal(r.Context(), r.PathValue("uid"))
+	if err != nil || user.TenantUID != ten.UID || user.Kind != "user" {
+		writeErr(w, 404, "not_found", "utilisateur introuvable", nil)
+		return
+	}
+	writeJSON(w, 200, s.localUserView(r.Context(), user))
+}
+
 func (s *Server) handleDirectoryUserCreate(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.principal(r)
 	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
@@ -176,6 +194,7 @@ func (s *Server) handleDirectoryUserCreate(w http.ResponseWriter, r *http.Reques
 		}
 	}
 	user, _ = s.deps.Store.GetPrincipal(r.Context(), user.UID)
+	s.syncSharedServiceAccounts(r.Context(), ten.UID, user.UID, nil)
 	s.record(r, p, ten.UID, "", "directory.users.create", user.UID, "user", "Succeeded", map[string]any{"email": user.Email})
 	writeJSON(w, 201, s.localUserView(r.Context(), user))
 }
@@ -246,6 +265,7 @@ func (s *Server) handleDirectoryUserUpdate(w http.ResponseWriter, r *http.Reques
 		}
 	}
 	updated, _ := s.deps.Store.GetPrincipal(r.Context(), user.UID)
+	s.syncSharedServiceAccounts(r.Context(), ten.UID, user.UID, nil)
 	s.record(r, p, ten.UID, "", "directory.users.update", user.UID, "user", "Succeeded", map[string]any{"name": updated.Name, "email": updated.Email, "disabled": updated.Disabled})
 	writeJSON(w, 200, s.localUserView(r.Context(), updated))
 }
@@ -278,6 +298,8 @@ func (s *Server) handleDirectoryUserDelete(w http.ResponseWriter, r *http.Reques
 	if rec, mfaErr := s.deps.Store.GetPrincipalMFA(r.Context(), user.UID); mfaErr == nil && rec.TotpRef != "" && s.deps.Secrets != nil {
 		_ = s.deps.Secrets.Delete(r.Context(), ten.UID, rec.TotpRef)
 	}
+	accountsBeforeDelete, _ := s.deps.Store.ListSharedServiceAccounts(r.Context(), ten.UID, "")
+	s.deleteSharedServiceAccounts(r.Context(), ten.UID, sharedAccountsForUser(accountsBeforeDelete, user.UID))
 	if err := s.deps.Store.DeletePrincipal(r.Context(), user.UID); err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return

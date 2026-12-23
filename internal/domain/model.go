@@ -164,12 +164,23 @@ type Principal struct {
 }
 
 type ManagedIdentity struct {
-	PrincipalUID string    `json:"principalId"`
-	TenantUID    string    `json:"tenantId"`
-	ResourceUID  string    `json:"resourceUid"`
-	ClientID     string    `json:"clientId"`
-	Type         string    `json:"type"`
-	CreatedAt    time.Time `json:"createdAt"`
+	PrincipalUID           string    `json:"principalId"`
+	TenantUID              string    `json:"tenantId"`
+	ResourceUID            string    `json:"resourceUid,omitempty"`
+	ClientID               string    `json:"clientId"`
+	Name                   string    `json:"name,omitempty"`
+	Type                   string    `json:"type"`
+	CertificateFingerprint string    `json:"-"`
+	CreatedAt              time.Time `json:"createdAt"`
+}
+
+type FederatedIdentityCredential struct {
+	IdentityPrincipalUID string    `json:"identityPrincipalUid"`
+	Name                 string    `json:"name"`
+	Issuer               string    `json:"issuer"`
+	Subject              string    `json:"subject"`
+	Audiences            []string  `json:"audiences"`
+	CreatedAt            time.Time `json:"createdAt"`
 }
 
 type Token struct {
@@ -186,17 +197,48 @@ type Token struct {
 }
 
 type OAuthClient struct {
-	TenantUID    string    `json:"tenantUid"`
-	ClientID     string    `json:"clientId"`
-	Name         string    `json:"name"`
-	Public       bool      `json:"public"`
-	SecretHash   string    `json:"-"`
-	RedirectURIs []string  `json:"redirectUris"`
-	Scopes       []string  `json:"scopes"`
-	Trusted      bool      `json:"trusted"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	TenantUID          string    `json:"tenantUid"`
+	ClientID           string    `json:"clientId"`
+	Name               string    `json:"name"`
+	Public             bool      `json:"public"`
+	ServicePrincipalID string    `json:"servicePrincipalId,omitempty"`
+	SecretHash         string    `json:"-"`
+	ClientCertificate  string    `json:"clientCertificate,omitempty"`
+	RedirectURIs       []string  `json:"redirectUris"`
+	Scopes             []string  `json:"scopes"`
+	Trusted            bool      `json:"trusted"`
+	CreatedAt          time.Time `json:"createdAt"`
+	UpdatedAt          time.Time `json:"updatedAt"`
 }
+
+type SharedServiceAccount struct {
+	UID          string     `json:"uid"`
+	TenantUID    string     `json:"tenantUid"`
+	PrincipalUID string     `json:"principalUid"`
+	ServiceID    string     `json:"serviceId"`
+	ExternalID   string     `json:"externalId"`
+	Status       string     `json:"status"`
+	LastError    string     `json:"lastError,omitempty"`
+	LastSyncedAt *time.Time `json:"lastSyncedAt,omitempty"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	UpdatedAt    time.Time  `json:"updatedAt"`
+}
+
+type SharedMeeting struct {
+	UID               string    `json:"uid"`
+	TenantUID         string    `json:"tenantUid"`
+	OwnerPrincipalUID string    `json:"ownerPrincipalUid"`
+	Room              string    `json:"room"`
+	Title             string    `json:"title"`
+	Lobby             bool      `json:"lobby"`
+	HasPassword       bool      `json:"hasPassword"`
+	JoinURL           string    `json:"joinUrl,omitempty"`
+	ExpiresAt         time.Time `json:"expiresAt"`
+	CreatedAt         time.Time `json:"createdAt"`
+	PasswordHash      string    `json:"-"`
+}
+
+var DefaultSharedServiceIDs = []string{"chat", "meet", "drive", "vpn"}
 
 type AppRole struct {
 	Role        string `json:"role"`

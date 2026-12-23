@@ -87,6 +87,9 @@ func principalFromToken(tok domain.Token, p domain.Principal) Principal {
 	return Principal{UID: p.UID, TenantUID: p.TenantUID, Kind: p.Kind, Subject: p.Subject, Email: p.Email, Name: p.Name, Groups: p.Groups, SecurityStamp: p.SecurityStamp, ClientID: tok.ClientID, Scopes: tok.Scopes}
 }
 
+// BearerToken extracts the opaque bearer token from an Authorization header.
+func BearerToken(r *http.Request) string { return bearerToken(r) }
+
 func (s *TokenService) Inspect(ctx context.Context, raw string) (domain.Token, domain.Principal, bool) {
 	if raw == "" {
 		return domain.Token{}, domain.Principal{}, false

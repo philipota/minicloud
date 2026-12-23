@@ -8,10 +8,11 @@ diagnostic de MiniCloud.
 
 - Linux avec **systemd** et **Podman** (`podman` dans le `PATH`, sans
   dépendance Quadlet ; version testée 6.2.1, mode rootful pour le service
-  `minicloud.service`) ; tous les conteneurs (charges et bases managées
-  locales) sont démarrés de la même façon par des unités systemd classiques
-  écrites par MiniCloud qui exécutent `podman run` en avant-plan et utilisent
-  les **Podman secrets** (`podman secret`). En mode rootless de
+  `minicloud.service`) ; chaque charge (et base managée locale) est un
+  **Podman pod** écrit par MiniCloud dans une unité systemd, contenant le
+  conteneur applicatif et le **sidecar MSI** jumeau (même namespace réseau,
+  aucun port sidecar publié), avec des **Podman secrets** (`podman secret`).
+  En mode rootless de
   développement/POC, les unités sont des unités utilisateur (`systemctl --user`)
   et `loginctl enable-linger <compte>` est nécessaire pour un démarrage au boot
   (non automatisé par MiniCloud).
@@ -78,11 +79,15 @@ La plateforme d'exécution est choisie à l'installation avec
 `--runtime-backend` (ou `MINICLOUD_RUNTIME_BACKEND`) et persistée dans
 `install.json` et `bootstrap.json` (`runtimeBackend`) :
 
-- `local-systemd-podman` (défaut et seule implémentée) : unités systemd
-  classiques générées par MiniCloud, `podman run` en avant-plan, Podman
-  secrets, volumes hôtes sous `<state-dir>/resources/<uid>/data` ;
-- `k3s` : plateforme prévue pour une évolution future, non implémentée dans
-  cette version (sélection refusée avec une erreur explicite).
+- `local-systemd-podman` (défaut) : unités systemd générées par MiniCloud
+  créant un **Podman pod** `minicloud-<uid>-pod` (conteneur applicatif +
+  sidecars `minicloud-<uid>-msi` et `minicloud-<uid>-tls`), Podman secrets,
+  volumes hôtes sous `<state-dir>/resources/<uid>/data` et bundle de confiance
+  interne monté en lecture seule ;
+- `k3s` : Deployment Kubernetes (via `kubectl`, configurable par
+  `MINICLOUD_KUBECTL_BIN`/`KUBECONFIG`/`MINICLOUD_K3S_NAMESPACE`) avec pods
+  applicatif + sidecars MSI/TLS, Secret Kubernetes pour les variables
+  secrètes et volumes `hostPath` mono-nœud.
 
 La valeur résolue est écrite dans les deux fichiers de configuration ; au
 démarrage, `cloudd` lit la valeur persistée (la variable d'environnement ne
@@ -180,19 +185,19 @@ Le packaging est en Go (`minicloud release build`) et produit :
 ```bash
 # Depuis la racine du dépôt
 (cd portal && npm ci && npm run check && npm run build)
-(cd cloud && go test ./... && go vet ./...)
+go test ./... && go vet ./...
 (cd provider-opentofu && go test ./... && go vet ./...)
-go build -C cloud -o /tmp/minicloud ./cmd/minicloud
-/tmp/minicloud release build --version 0.1.0 --output dist --source-dir cloud
+go build -o /tmp/minicloud ./cmd/minicloud
+/tmp/minicloud release build --version 0.1.0 --output dist --source-dir .
 # Optionnel : deuxième architecture
-/tmp/minicloud release build --version 0.1.0 --output dist --source-dir cloud \
+/tmp/minicloud release build --version 0.1.0 --output dist --source-dir . \
   --os linux --arch arm64
 cat dist/minicloud-SHA256SUMS
 ```
 
 Les releases publiées utilisent le workflow GitHub
 `.github/workflows/minicloud-release.yml` et le préfixe de tag
-`minicloud-v<version>` (jamais `v*`, réservé à l'ancienne plateforme legacy).
+`minicloud-v<version>` (les anciens tags `v*` relèvent uniquement de l'archive legacy historique).
 Les assets sont `minicloud-<version>-linux-<arch>.tar.gz` et
 `minicloud-SHA256SUMS`.
 
@@ -235,13 +240,18 @@ Options importantes :
 | `--prefix DIR` | Préfixe d'installation (défaut `/opt/minicloud`) |
 | `--state-dir DIR` | État persistant (défaut `/var/lib/minicloud`) |
 | `--listen ADDR`, `--public-url URL` | Adresse API et URL publique portail/API |
-| `--dns-listen ADDR`, `--public-ip IP` | Serveur DNS autoritaire et IP publique des réponses dynamiques |
+| `--dns-listen ADDR`, `--public-ip IP` | Serveur DNS autoritaire (UDP+TCP) et IP publique statique des réponses dynamiques |
+| `--internal-domain DOMAIN` | Domaine interne servi avec la CA interne (défaut `home.lab`) |
+| `--public-ip-resolver URL` | URL HTTP(S) de découverte de l'IP publique dynamique (répétable) |
+| `--ddns-interval SECONDS` | Période de rafraîchissement IP publique/DDNS (défaut 120 s) |
+| `--ovh-dynhost-*`, `--ovh-api-*` | DDNS OVH DynHost ou API OVH (les secrets sont lus dans des fichiers `0600` ou variables d'environnement) |
+| `--dns-providers-file FILE` | Fichier JSON des providers DNS/DDNS génériques (record providers, DynDNS2, RFC2136, etc.) |
 | `--ingress-http ADDR`, `--ingress-https ADDR` | Écoute de l'ingress HTTP/HTTPS |
 | `--acme-email EMAIL` | Active ACME/certmagic si un ingress HTTPS est configuré |
 | `--tls-cert FILE`, `--tls-key FILE` | Certificat statique (prioritaire sur ACME si les deux sont fournis) |
 | `--systemd-dir DIR` | Répertoire de l'unité (défaut `/etc/systemd/system`) |
 | `--app-user USER`, `--app-group GROUP` | Compte Unix propriétaire des fichiers générés par les conteneurs (défaut `app`, groupe primaire par défaut) |
-| `--runtime-backend NAME` | Plateforme d'exécution : `local-systemd-podman` (défaut) ou `k3s` (future, non implémentée) |
+| `--runtime-backend NAME` | Plateforme d'exécution : `local-systemd-podman` (défaut) ou `k3s` (Deployments Kubernetes avec sidecars) |
 | `--no-systemd`, `--no-start`, `--dry-run` | Mode local/sans service, sans démarrage, ou simulation sans écriture |
 
 Comportement transactionnel :
@@ -317,6 +327,22 @@ La commande copie `terraform-provider-minicloud` depuis la release courante
 `registry.opentofu.org/minicloud/minicloud/<version>/<os>_<arch>/` et génère un
 `tfrc` `filesystem_mirror` limité à ce provider.
 
+### Cycle de vie hôte déclaratif (provider)
+
+Le provider peut piloter l'hôte via `host.transport = "local"` ou `"ssh"`
+(root-capable, sans `sudo` implicite, vérification stricte `known_hosts_file`).
+`minicloud_host_installation` installe/mette à jour/rollback le service et
+réconcilie `service_state` ; `minicloud_host_setup` écrit les credentials du
+provider en `0600` dans `<state_dir>/provider-credentials.json` et
+`minicloud_host_backup_repo`/`snapshot`/`restore` gèrent le dépôt de
+sauvegardes. `prefix`, `state_dir`, `database_mode`, `database_dsn_file` et
+`runtime_backend` sont immuables (`ForceNew`) ; les options d'écoute,
+d'exposition TLS, `systemd`, `service_state` et seuils ACME/ingress sont
+modifiables avec redémarrage transactionnel et rollback. Les artefacts de
+sauvegardes hôte sont conservés à la destruction par défaut ; leur suppression
+exige `remove_on_destroy` ou `delete_on_destroy`. Voir
+[Utilisation](usage.md#5-provider-opentofu) pour le catalogue complet.
+
 ## 4. Configuration de `cloudd`
 
 `cloudd --state-dir DIR` lit `DIR/bootstrap.json` (écrit par bootstrap/install)
@@ -334,6 +360,12 @@ et n'utilise plus de port codé en dur :
   "tlsCertFile": "",
   "tlsKeyFile": "",
   "publicIp": "203.0.113.10",
+  "internalDomain": "home.lab",
+  "publicIpResolvers": ["https://ip.example.test/"],
+  "ddnsIntervalSeconds": 120,
+  "ovhDynHostHostname": "",
+  "ovhDynHostLogin": "",
+  "ovhDynHostPasswordFile": "",
   "databaseMode": "sqlite",
   "databaseDsnFile": "",
   "appUser": "app",
@@ -368,7 +400,26 @@ Au démarrage, `cloudd` lance :
   gérée.
 - Un nom hors des zones gérées reçoit `NXDOMAIN` ; un nom dans une zone mais
   sans enregistrement ni hôte public ne reçoit pas de réponse dynamique.
-- Le serveur écoute en UDP sur `dnsListen` (`:53` par défaut si vide).
+- Le serveur écoute en UDP et TCP sur `dnsListen` (`:53` par défaut si vide).
+- L'IP publique dynamique est résolue périodiquement (`publicIpResolvers` ou
+  `MINICLOUD_PUBLIC_IP_RESOLVERS`), mise à jour dans le handler DNS sans
+  redémarrage, puis publiée vers les providers configurés ; l'état est
+  persisté dans `<state-dir>/ddns.json` (`0600`, sans secret).
+- **Providers DNS/DDNS génériques** : en plus des champs OVH historiques, une
+  liste `dnsProviders` dans `bootstrap.json` ou un fichier JSON
+  (`dnsProvidersFile` / `--dns-providers-file` / `MINICLOUD_DNS_PROVIDERS_FILE`)
+  décrit des instances `{name, provider, zone, hostname, endpoint, ttl,
+  options, secretFiles, secretEnv, updateIp, dns01}` (voir
+  `examples/homelab/bootstrap/dns-providers.json.example`). Providers natifs :
+  - enregistrements + DNS-01 + DDNS A/AAAA : `ovh`, `cloudflare`, `hetzner`,
+    `desec`, `digitalocean`, `rfc2136` (mise à jour dynamique TSIG
+    HMAC-SHA1/224/256/384/512, compatible BIND/Technitium/PowerDNS/YunoHost) ;
+  - DDNS HTTP : `ovh-dynhost`, `dyndns2` générique (`queryTemplate`,
+    Basic Auth/token) et presets `duckdns`, `dynv6`, `dynu`, `noip`, `freedns`.
+  Les secrets sont toujours lus depuis des fichiers `0600` ou variables
+  d'environnement (`secretFiles`/`secretEnv`), jamais écrits dans
+  `bootstrap.json`. `GET /api/v1/dns/providers` expose le catalogue et les
+  options attendues (façon nginx-proxy-manager).
 
 ### Ingress, TLS et ACME
 
@@ -384,13 +435,31 @@ Au démarrage, `cloudd` lance :
   `ManageAsync`, y compris quand aucun hôte n'était connu au démarrage.
 - Si `tlsCertFile` et `tlsKeyFile` sont fournis, le certificat statique est
   utilisé et ACME est désactivé.
-- Si `ingressHttpsListen` est défini sans ACME ni certificat statique,
-  l'ingress refuse de démarrer avec une erreur explicite.
+- Si `ingressHttpsListen` est défini sans ACME ni certificat statique ni PKI
+  interne, l'ingress refuse de démarrer avec une erreur explicite.
+- Une route dont l'hôte appartient à `internalDomain` (défaut `home.lab`)
+  reçoit systématiquement un certificat de la CA interne (`<state-dir>/pki`),
+  renouvelé automatiquement et jamais envoyé à Let's Encrypt. Les charges
+  reçoivent le bundle de confiance interne
+  (`/etc/minicloud/ca/trust-bundle.pem`) et les variables `SSL_CERT_FILE`,
+  `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, `PGSSLROOTCERT`,
+  `CURL_CA_BUNDLE`. La base PostgreSQL managée et les ressources
+  `sql/postgresql` utilisent TLS avec `sslmode=verify-full` et `hostssl`
+  uniquement.
 - Le handler `/healthz` de l'ingress répond toujours `{"status":"ok"}` et ne
   proxifie pas.
 - Pour un déploiement public, ouvrez les ports nécessaires au niveau du
   pare-feu et assurez-vous que les hôtes des ressources publiques sont résolus
   (DNS MiniCloud ou zone externe) vers `publicIp`/l'ingress.
+- Si un ou plusieurs providers `dns01: true` sont configurés (OVH, Cloudflare,
+  Hetzner, deSEC, DigitalOcean, RFC2136, etc.), certmagic utilise leur solveur
+  **DNS-01** (`_acme-challenge` TXT + propagation, routage par zone la plus
+  longue) pour les certificats publics, y compris les wildcards. Sinon
+  HTTP-01/TLS-ALPN-01.
+- `minicloud_user_assigned_identity` / `minicloud_federated_identity_credential`
+  et `user_assigned_identities` sur `minicloud_resource_identity` permettent
+  les identités user-assigned et la fédération OIDC ; le sidecar expose
+  plusieurs identités et le client choisit via `client_id`/`object_id`.
 
 ## 5. Premier démarrage et administration
 
@@ -790,7 +859,7 @@ curl -fsS http://127.0.0.1:8443/api/v1/openapi.json | head
 - **Service faux/inactif** : vérifier `install.json` (`listen`), l'unité
   `minicloud.service`, `journalctl`, puis `curl /healthz` sur l'adresse réellement
   configurée. `system status` affiche `serviceState`, `healthy` et `healthUrl`.
-- **DNS** : vérifier `--dns-listen`, `--public-ip`, la zone `network/dns-zone`
+- **DNS** : vérifier `--dns-listen`, `--public-ip`/`--public-ip-resolver`, `--ddns-interval`, la zone `network/dns-zone`
   et `spec.host` des ressources publiques ; tester avec `dig @127.0.0.1 ...`.
 - **Ingress** : vérifier qu'une ressource a bien `spec.exposure: "public"`,
   `spec.host` et une sortie `port`, que le port cible écoute, et consulter les
@@ -816,7 +885,35 @@ curl -fsS http://127.0.0.1:8443/api/v1/openapi.json | head
   nécessite donc root et systemd. La plateforme `local-systemd-podman` reste
   mono-nœud : Podman n'est pas un orchestrateur et ne fournit pas de
   `StatefulSet` multi-réplicas ni de rolling update Kubernetes ; le backend
-  `k3s` est prévu pour couvrir ce cas dans le futur.
-- Le homelab fournit un exemple fonctionnel de déclaration, mais certaines
-  images applicatives (Forgejo, etc.) demandent encore une configuration
-  initiale manuelle ; voir [Exemple homelab](examples/homelab.md#limites).
+  `k3s` implémente des Deployments mono-nœud avec volumes `hostPath` ; la haute disponibilité multi-nœuds reste hors périmètre.
+- Le homelab est entièrement déclaratif via les deux couches OpenTofu
+  (`bootstrap/` hôte et `platform/` tenant) : installation, comptes, bases,
+  buckets, DNS, Forgejo admin/OIDC, fichiers, peers VPN, sauvegardes et réglages
+  sont pilotés par le provider, sans configuration applicative post-installation
+  manuelle ; voir [Exemple homelab](examples/homelab.md#9-limites-réelles).
+
+
+## Managed Identity et pods
+
+Chaque charge tourne dans un Podman pod (ou un Deployment k3s) avec deux
+sidecars locaux : **MSI** (`127.0.0.1:42690`, non publié) et **TLS** (possède
+les ports publiés et termine TLS avec la CA interne, sans redémarrage lors
+d'une rotation). L'activation (`PUT .../identity`) émet un certificat client
+dans `<state-dir>/pki/leaves/msi-<uid>/` et le copie dans le bundle
+`<state-dir>/msi/<uid>/` monté uniquement dans le sidecar ; l'empreinte est
+liée au principal. Le sidecar échange une assertion ES256 contre un jeton JWT
+court (15 min) sur `POST /identity/{tenant}/v1/token` ; le conteneur
+applicatif utilise les variables `IDENTITY_ENDPOINT`, `IDENTITY_HEADER`,
+`MSI_ENDPOINT`, `MSI_SECRET` et `AZURE_POD_IDENTITY_AUTHORITY_HOST`. Cette
+dernière est imposée par MSAL Python/TypeScript/Java/C# pour le fallback
+IMDS/VM et ne peut pas être renommée ; elle pointe vers le sidecar local,
+comme les variables neutres. Pour MSAL, l'application peut par ailleurs lire
+ses propres variables neutres (voir
+`docs/compatibility/msal-cloud-identity.md`). Les identités **user-assigned**
+(`/api/v1/tenants/{tenant}/userAssignedIdentities`) peuvent être rattachées
+via `userAssignedIdentities` dans le corps du `PUT .../identity`, avec
+sélection `client_id`/`object_id`/`msi_res_id` côté sidecar ; les
+**federated identity credentials** permettent l'échange d'un jeton OIDC
+externe. Aucun `identity_key` n'est créé ni stocké dans le state OpenTofu.
+Les détails et limites résiduelles sont dans
+`docs/superpowers/specs/2026-12-23-minicloud-pki-tls-dns-msi.md`.

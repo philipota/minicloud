@@ -1,90 +1,99 @@
 # Implémentation du homelab dans MiniCloud
 
-L'exemple homelab est un projet **OpenTofu séparé** dans [`examples/homelab/`](../../examples/homelab/README.md).
-Il n'utilise plus Authelia, LLDAP ni le portail legacy : identité, groupes,
-rôles, attributions, applications OIDC et secrets sont fournis par MiniCloud.
-Aucun code Java/Node/Python n'est déployé par ce projet.
+L'exemple homelab est un projet **OpenTofu séparé en deux couches** dans
+[`examples/homelab/`](../../examples/homelab/README.md) :
 
-## 1. Ce que le projet déploie
+1. [`bootstrap/`](../../examples/homelab/bootstrap/README.md) installe MiniCloud
+   sur l'hôte et amorce le tenant, l'administrateur et le service principal du
+   provider ;
+2. [`platform/`](../../examples/homelab/platform/README.md) déclare toute
+   l'infrastructure du tenant via l'API MiniCloud, en découvrant automatiquement
+   les credentials écrits par `bootstrap/`.
 
-| Domaine | Ressource OpenTofu | Détails |
-| --- | --- | --- |
-| Organisation | `minicloud_project.homelab`, `minicloud_resource_group.{data,apps}` | Projet homelab et groupes de ressources |
-| Données | `minicloud_resource.{sql,s3,keyvault,dns}` | PostgreSQL, S3, KeyVault, zone DNS interne (`spec.domain`) |
-| Applications/services | `minicloud_resource.{forgejo,drive,notify,broker,vpn,web}` | Git, Drive, Notify natif, EventBroker/MQTT, VPN, site Web statique |
-| Identité | `minicloud_group.{admins,users}`, `minicloud_role.homelab_reader`, `minicloud_role_assignment.*` | Groupes, rôle personnalisé `homelab-reader`, attributions RBAC |
-| Application OIDC exemple | `minicloud_application.forgejo`, `minicloud_application_role.forgejo_admin`, `minicloud_application_role_mapping.admins_forgejo_admin` | Forgejo comme client OIDC confidentiel et mapping groupe `admins` → rôle `admin` |
-| Secrets | `minicloud_vault_secret.forgejo_client_secret` + coffre natif `/vault` | Secret client Forgejo injecté via variable/secret généré ; identifiants utilisateur dans le coffre natif MiniCloud |
+Le projet ne dépend pas de l'ancienne plateforme legacy archivée hors `main`
+(branche `legacy/arp-homelab-platform`, tag `legacy-archive-2026-12`). Toute la
+configuration initiale applicative est déclarée en HCL : aucune étape manuelle
+n'est nécessaire après les `tofu apply`. L'alias `cloudctl` reste inchangé.
 
-Les hôtes publics (`git.<domain>`, `files.<domain>`, `vpn.<domain>`, domaine
-racine) sont déclarés via `spec.host` et
-`spec.exposure: "public"`. `cloudd` les publie automatiquement dans son DNS
-autoritaire (si `--public-ip` et une zone gérée sont configurés) et dans son
-ingress TLS/ACME.
+## 1. Ce que déploient les deux couches
 
-## 2. Prérequis
+### `bootstrap/`
 
-- MiniCloud installé (voir [Administration](../administration.md)) avec au minimum
-  l'API, un tenant et un service principal `owner`.
-- Provider OpenTofu installé :
+| Objet | Usage |
+| --- | --- |
+| `minicloud_host_installation` | Installe la release officielle, gère le service systemd et le cycle de vie transactionnel (update/rollback, options d'écoute/ingress/ACME) |
+| `minicloud_host_setup` | Échange le token d'amorçage, crée le tenant et le service principal owner, écrit `provider-credentials.json` (`0600`) |
+
+Sorties : `api_endpoint`, `tenant`, `tenant_uid`, `owner_principal_uid`,
+`client_id`, `client_secret` (sensible), `credentials_file`,
+`public_hostnames`.
+
+### `platform/`
+
+| Domaine | Ressources OpenTofu |
+| --- | --- |
+| Organisation | `minicloud_subscription`, `minicloud_project`, `minicloud_resource_group.{data,apps}` |
+| Identité | `minicloud_user.admin`, `minicloud_group.{admins,users}`, `minicloud_group_member`, `minicloud_role`, `minicloud_role_assignment`, `minicloud_application.{forgejo,drive}`, `minicloud_application_role`, `minicloud_application_role_mapping` |
+| Secrets | `minicloud_resource.keyvault`, `minicloud_vault_secret` (admin Forgejo/Drive, OIDC, SQL, Messaging) |
+| Données | `minicloud_resource.sql` (`databases`/`users`), `minicloud_resource.s3` (`buckets`), zone DNS + `minicloud_dns_record.{cloud,git,files,portal,vpn,root}` |
+| Applications | `minicloud_resource.forgejo` (admin + OIDC), `minicloud_resource.drive` (drive/admin/OIDC), `minicloud_resource.notify` + `minicloud_notify_channel`, `minicloud_resource.broker` (users/clients/addresses/queues/topics), `minicloud_resource.vpn` (serveur + peers), `minicloud_resource.web` (fichiers statiques), `minicloud_resource.portal` (Container App + `files`) |
+| Exploitation | `minicloud_resource_backup.sql`, `minicloud_setting.{autonomy,backup,quotas}` |
+
+Les images et versions sont paramétrées par variables (`sql_image`,
+`git_version`, `vpn_image`, etc.). Les specs ne contiennent que des références
+KeyVault (`vault` + `*Secret`), jamais de valeur secrète en clair.
+
+## 2. Prérequis réels
+
+- Hôte Linux root-capable avec systemd et Podman (le provider n'ajoute aucun
+  `sudo` implicite) ;
+- accès `local` ou `ssh` fiable, avec vérification d'empreinte via
+  `known_hosts_file` en SSH ;
+- MiniCloud et le provider OpenTofu installés (voir
+  [Administration](../administration.md)) :
 
 ```bash
-/opt/minicloud/current/bin/minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
+/opt/minicloud/current/bin/minicloud system provider install \
+  --tfrc ~/.config/opentofu/minicloud.tfrc
 export TF_CLI_CONFIG_FILE=~/.config/opentofu/minicloud.tfrc
 ```
 
-- OpenTofu (`tofu`) dans le `PATH` (ou Terraform compatible avec le provider).
-- Node n'est pas nécessaire pour déployer le homelab ; seul `tofu` est requis.
+- `tofu` dans le `PATH` ; Node n'est pas requis pour déployer le homelab ;
+- pour l'ingress TLS public : domaine et IP publique joignables pour ACME
+  (sinon certificat statique ou terminateur TLS local).
 
-## 3. Initialiser MiniCloud et le service principal
+## 3. Configurer le provider vers l'hôte
 
-Lors du premier `minicloud system install`, notez le `setupToken` affiché puis
-échangez-le :
+Les deux couches utilisent le bloc `host` du provider :
 
-```bash
-curl -sS -X POST http://127.0.0.1:8443/api/v1/setup \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "token": "<setupToken>",
-    "tenant": "acme",
-    "adminSubject": "admin",
-    "adminEmail": "admin@example.test"
-  }' | tee /tmp/minicloud-setup.json
-```
-
-La réponse contient le tenant, l'utilisateur `owner` et un service principal
-`bootstrap-admin` `owner` :
-
-```json
-{
-  "tenant": {"uid": "...", "name": "acme"},
-  "ownerPrincipalUid": "...",
-  "servicePrincipal": {
-    "clientId": "...",
-    "clientSecret": "...",
-    "role": "owner"
+```hcl
+provider "minicloud" {
+  tenant = "homelab"
+  host {
+    transport        = "local" # ou "ssh"
+    address          = var.host_address
+    user             = var.host_user
+    private_key_file = var.host_private_key_file
+    known_hosts_file = var.host_known_hosts_file
+    prefix           = "/opt/minicloud"
+    state_dir        = "/var/lib/minicloud"
+    systemd_dir      = "/etc/systemd/system"
   }
 }
 ```
 
-Conservez `clientId`/`clientSecret` uniquement dans un fichier `0600` ou un
-gestionnaire de secrets, puis supprimez `/tmp/minicloud-setup.json`. Pour
-limiter les risques, préférez passer le secret par variable d'environnement :
+Les attributs `prefix`, `state_dir`, `database_mode`, `database_dsn_file` et
+`runtime_backend` sont immuables (`ForceNew`). Les options d'écoute, TLS,
+ingress, ACME, `public_ip`, `systemd` et `service_state` sont modifiables avec
+redémarrage transactionnel et rollback ; `systemd = false` refuse
+`service_state = "running"`.
+
+## 4. Déployer la couche bootstrap
 
 ```bash
-export TF_VAR_minicloud_client_id="<clientId>"
-export TF_VAR_minicloud_client_secret="<clientSecret>"
-export TF_VAR_domain="home.lab"
-```
-
-## 4. Déployer
-
-```bash
-cd examples/homelab
+cd examples/homelab/bootstrap
 cp terraform.tfvars.example terraform.tfvars
-# Renseigner les valeurs non secrètes (ou utiliser TF_VAR_* pour tout).
-chmod 600 terraform.tfvars
-
+# adapter transport, URL publique, domaine, options hôte ; ne pas commiter de secret
 tofu init
 tofu fmt -check
 tofu validate
@@ -92,122 +101,203 @@ tofu plan
 tofu apply
 ```
 
+`minicloud_host_setup` écrit `provider-credentials.json` en mode `0600` dans
+`state_dir`. La couche platform lit ce fichier automatiquement via le bloc
+`host` : aucune copie manuelle de secret n'est requise. Les sorties utiles :
+
+```bash
+tofu output api_endpoint
+tofu output tenant_uid
+tofu output credentials_file
+tofu output public_hostnames
+```
+
+Pour un hôte SSH, renseignez `host_transport = "ssh"`, `host_address`,
+`host_user`, `host_private_key_file` et `host_known_hosts_file`.
+
+## 5. Déployer la couche platform
+
+```bash
+cd ../platform
+cp terraform.tfvars.example terraform.tfvars
+# renseigner les variables sensibles via TF_VAR_* (ou localement, sans commit)
+tofu init
+tofu fmt -check
+tofu validate
+tofu plan
+tofu apply
+```
+
+Le provider découvre les credentials du tenant depuis `provider-credentials.json`
+(via le même bloc `host`) ou utilise les variables explicites `api_endpoint`,
+`api_token`, `api_client_id`, `api_client_secret`. Les valeurs secrètes doivent
+rester marquées `sensitive = true` et le state OpenTofu doit être protégé
+(fichier `0600` ou backend chiffré).
+
 Vérifications post-déploiement :
 
 ```bash
 tofu output public_hostnames
 tofu output keyvault_name
+tofu output backup_uid
 curl -fsS http://127.0.0.1:8443/healthz
 ```
 
 Dans le portail MiniCloud :
 
 - `/organization/projects` : projet `homelab` et groupes `data`/`apps` ;
-- `/resources` : ressources SQL/S3/KeyVault/DNS/Git/Drive/Notify/Broker/VPN/Web ;
-- `/vault` : coffre de secrets natif MiniCloud (secret sets, révélation, rotation, historique) ;
-- `/identity/users`, `/identity/groups`, `/identity/applications` : groupes
-  `admins`/`users`, application `forgejo`, rôle `admin` et mapping groupe → rôle ;
-- `/resources/architecture` : endpoints publics calculés depuis `spec.host` et
-  dépendances Container App → KeyVault.
+- `/resources` : SQL, S3, KeyVault, DNS, Git, Drive, Notify, Messaging, VPN,
+  Web et Container App ;
+- `/resources/architecture` : dépendances et endpoints publics ;
+- `/identity/users`, `/identity/groups`, `/identity/applications` :
+  utilisateur `admin`, groupes, rôles, application `forgejo` et mapping ;
+- `/vault` : secret sets natifs (les 7 secrets déclarés dans KeyVault sont
+  visibles dans la fiche de la ressource `security/keyvault` `secrets`, onglet
+  **Secrets**, jamais réaffichés en clair) ;
+- `/platform/messaging-dns` : surfaces de management HTTP messagerie/DNS et
+  leurs limites ;
+- `/platform/settings` : sections `autonomy`, `backup`, `quotas` versionnées.
 
-## 5. Exploitation
+Tout le provisionnement initial (comptes Forgejo admin/OIDC, bases et comptes
+SQL, buckets S3, enregistrements DNS, canal Notify, comptes/files/topics
+Messaging, peers VPN, fichiers Web/Container App, sauvegarde SQL) est réconcilié
+par le provider à partir du HCL ; aucune commande manuelle de configuration
+applicative n'est nécessaire.
 
-### Mettre à jour l'infrastructure
+### 5.1 Services utilisés et non utilisés par le homelab
 
-Modifier `examples/homelab/main.tf` ou les variables, puis :
+Le catalogue MiniCloud public expose **14 types de ressources** (12 contrats de
+service) ; le homelab en déclare **11 blocs `minicloud_resource`** dans
+`examples/homelab/platform/main.tf`, dont un via l'alias legacy masqué
+`storage/s3`. Inventaire exhaustif et justifications :
+[`docs/reference/services-homelab-inventory.md`](../reference/services-homelab-inventory.md).
+
+| Catégorie | Identifiants |
+| --- | --- |
+| Utilisés par le homelab (11) | `security/keyvault`, `sql/postgresql`, `storage/s3` *(alias legacy masqué, contrat `s3@2025.1`)*, `network/dns-zone`, `dev/git`, `storage/drive`, `notify/notify`, `messaging/broker`, `network/vpn`, `web/static`, `compute/container-app` |
+| Types publics disponibles **non utilisés** (4) | `sql/mariadb`, `cache/valkey`, `cache/memcached`, `storage/object` |
+| Alias masqués disponibles non utilisés (7) | `sql/mysql`, `db/postgresql`, `db/redis`, `messaging/artemis`, `messaging/eventbroker`, `messaging/mqtt`, `notify/gotify` |
+| Services partagés plateforme (hors souscription) | `chat` (`shared/chat/use`), `meet` (`shared/meet/create`), `drive` (`shared/drive/use`), `vpn` (`shared/vpn/connect`) — **aucun n'est déclaré par le HCL** |
+| Surfaces hors catalogue | vault sets (`minicloud_vault_set`), transit keys (`minicloud_transit_key`), gateways, management HTTP messagerie/DNS — non déclarés par le HCL |
+
+Précisions importantes :
+
+- le homelab utilise `storage/s3` (alias legacy) et non le type public
+  `storage/object` ; le portail affiche donc le type brut `storage/s3` ;
+- `storage/drive` et `network/vpn` du projet `homelab` sont des ressources
+  dédiées de souscription, à distinguer des services partagés `drive` et `vpn`
+  de `/platform/services` ;
+- `/vault` gère les **vault sets** natifs ; les 7 secrets `minicloud_vault_secret`
+  du KeyVault `secrets` sont portés par la ressource `security/keyvault` ;
+- la zone DNS déclare exactement `git`, `files`, `vpn`, `cloud`, `portal`, `@`
+  (pas d'enregistrement `www`).
+
+### 5.2 Captures réelles du homelab
+
+Captures réalisées depuis le portail réellement servi par `cloudd` sur un tenant
+de démonstration `homelab` (souscription `default`, projet `homelab`, groupes
+`data`/`apps`) reproduisant les ressources du HCL, complété par des données de
+démonstration pour les services partagés, le coffre natif et une identité
+managée. Les valeurs sensibles sont des valeurs factices. Guide visuel complet :
+[`docs/guide-produit-homelab.md`](../guide-produit-homelab.md).
+
+| Écran | Capture |
+| --- | --- |
+| Vue d'ensemble | [`screenshots/minicloud-overview.png`](../screenshots/minicloud-overview.png) |
+| Explorateur des 11 ressources | [`screenshots/minicloud-resources.png`](../screenshots/minicloud-resources.png) |
+| Projet `homelab` | [`screenshots/minicloud-project-homelab.png`](../screenshots/minicloud-project-homelab.png) |
+| Architecture plan logique | [`screenshots/minicloud-architecture.png`](../screenshots/minicloud-architecture.png) |
+| Architecture vue cloud | [`screenshots/minicloud-architecture-cloud.png`](../screenshots/minicloud-architecture-cloud.png) |
+| Fiche SQL PostgreSQL | [`screenshots/minicloud-resource-sql.png`](../screenshots/minicloud-resource-sql.png) |
+| Fiche KeyVault | [`screenshots/minicloud-resource-keyvault.png`](../screenshots/minicloud-resource-keyvault.png) |
+| Identité managée du Container App | [`screenshots/minicloud-resource-identity.png`](../screenshots/minicloud-resource-identity.png) |
+| Organisation / identité | [`screenshots/minicloud-organization.png`](../screenshots/minicloud-organization.png), [`screenshots/minicloud-identity-users.png`](../screenshots/minicloud-identity-users.png) |
+| Réglages `autonomy` et `quotas` | [`screenshots/minicloud-settings-autonomy.png`](../screenshots/minicloud-settings-autonomy.png), [`screenshots/minicloud-settings-quotas.png`](../screenshots/minicloud-settings-quotas.png) |
+| Services communs | [`screenshots/minicloud-platform-services.png`](../screenshots/minicloud-platform-services.png) |
+| Messagerie & DNS | [`screenshots/minicloud-platform-messaging-dns.png`](../screenshots/minicloud-platform-messaging-dns.png) |
+| Catalogue des services non utilisés | [`screenshots/minicloud-catalog-sql-mariadb.png`](../screenshots/minicloud-catalog-sql-mariadb.png), [`screenshots/minicloud-catalog-cache-valkey.png`](../screenshots/minicloud-catalog-cache-valkey.png), [`screenshots/minicloud-catalog-cache-memcached.png`](../screenshots/minicloud-catalog-cache-memcached.png), [`screenshots/minicloud-catalog-storage-object.png`](../screenshots/minicloud-catalog-storage-object.png) |
+
+## 6. Mise à jour, sauvegardes et rollback
 
 ```bash
-cd examples/homelab
+# Mise à jour de l'infrastructure tenant
+cd examples/homelab/platform
 tofu plan
 tofu apply
+
+# Mise à jour/rollback de l'hôte via la couche bootstrap
+cd ../bootstrap
+tofu plan
+tofu apply
+sudo /opt/minicloud/current/bin/minicloud system rollback --restore-state --yes
 ```
 
-Le provider gère les cycles de vie :
+- **Mutabilité** : modifier une option hôte mutable déclenche un
+  redémarrage transactionnel avec rollback en cas d'échec ; changer un attribut
+  `ForceNew` recrée la ressource concernée.
+- **Validation stricte** : les `spec` sont validées par JSON Schema du catalogue
+  en création/mise à jour ; les ressources héritées restent lisibles et
+  supprimables.
+- **Sauvegardes de ressources** : `minicloud_resource_backup` crée un objet
+  durable (`backup_uid`, `path`, `size_bytes`, `created_at`) et le détruit avec
+  son artefact par défaut ; `retain_on_destroy = true` le conserve.
+  `minicloud_resource_restore` réapplique une sauvegarde par `backup_uid` (ou le
+  snapshot latest) et sa destruction est sans effet.
+- **Sauvegardes hôte** : `minicloud system backup` /
+  `minicloud system backup-repo init|snapshot|check|restore|prune` restent
+  disponibles ; les ressources `minicloud_host_backup_repo`,
+  `minicloud_host_backup_snapshot` et `minicloud_host_restore` sont déclarés
+  dans la couche bootstrap lorsque `enable_host_backups = true` avec
+  `backup_passphrase`/`backup_passphrase_file` (restauration one-shot via
+  `host_restore_snapshot_id`). Les artefacts sont conservés à la destruction sauf
+  `remove_on_destroy`/`delete_on_destroy` explicites.
+- **Réglages** : modifier les blocs `minicloud_setting` planifie une mise à jour
+  optimiste (`If-Match`) ; la destruction réinitialise la section aux défauts.
 
-- `minicloud_vault_secret` : création via `put-secret`, mise à jour de la
-  valeur via `rotate-secret`, suppression via `delete-secret` (idempotente si le
-  secret est déjà absent) ; la valeur n'est jamais relue en clair ;
-- `minicloud_application` : création/suppression et lecture (import possible) ;
-  la rotation du secret se fait via `minicloud identity application
-  rotate-secret <clientId>` (puis mise à jour du secret KeyVault associé) ;
-- rôles applicatifs et mappings : création/suppression idempotentes.
+## 7. Adoption et imports
 
-### Accéder aux applications
+- Pour adopter une ressource existante :
+  `tofu import minicloud_resource.<x> <tenant>/<project>/<group>/<provider>/<type>/<name>`
+  (ou un UID de ressource).
+- Autres formats : `minicloud_application.x <client_id>`,
+  `minicloud_application_role.x <client_id>/<role>`,
+  `minicloud_application_role_mapping.x <client_id>/<group>/<role>`,
+  `minicloud_dns_record.x <project>/<group>/<zone>/<name>/<type>`,
+  `minicloud_notify_channel.x <project>/<group>/<resource>/<channel>`,
+  `minicloud_resource_backup.x <project>/<group>/<provider>/<type>/<name>/<backup_uid>`,
+  `minicloud_setting.x <section>`. Pour `minicloud_host_setup.x`, l’ID d’import est ignoré : configurez `prefix`, `state_dir` et `tenant` (ou les paramètres du provider) puis importez.
+- Les valeurs secrètes ne sont jamais importables en clair : conservez-les dans
+  KeyVault et référencez-les dans les specs.
 
-- **Git/Forgejo** : configurer l'authentification OAuth/OIDC avec l'issuer
-  `https://<publicUrl>/identity/acme/v1`, le `client_id` et le secret stocké
-  dans KeyVault ; le callback déclaré est
-  `https://git.<domain>/user/oauth2/minicloud/callback`.
-- **Coffre natif** : ouvrir `/vault` dans le portail ou utiliser
-  `minicloud vault list|create|reveal|rotate|history` ; les valeurs sont
-  chiffrées AES-256-GCM avec AAD liée au tenant, au coffre et à la version de
-  clé. La rotation de clé (`minicloud vault rotate`) rechiffre le coffre tout en
-  conservant l'historique.
-- **Transit chiffré** : `minicloud transit keys create|list|get|rotate|delete`
-  et `encrypt|decrypt|rewrap` pour des clés applicatives versionnées
-  (AES-GCM/ChaCha20, clés dérivées par contexte, convergent, rotation et
-  rewrap) avec RBAC et audit dédiés.
-- **Enveloppe post-quantique** : `minicloud pq keygen|seal|open|inspect|sign|verify`
-  pour chiffrer des fichiers vers plusieurs destinataires hybrides
-  X25519 + ML-KEM-768 et signer/vérifier en ML-DSA-65, avec padding par blocs.
-- **DNS/ingress** : les hôtes publics passent par l'ingress MiniCloud. En
-  environnement local, configurez le DNS client ou `/etc/hosts` vers l'adresse
-  de l'ingress, ou activez `--dns-listen`/`--public-ip` et pointez le
-  résolveur vers MiniCloud.
-
-### Sauvegardes et rollback
-
-- `/opt/minicloud/current/bin/minicloud system backup` sauvegarde l'état complet (ressources, secrets
-  chiffrés, identité, applications) en archive age ; `minicloud system
-  backup-repo init|snapshot|check|restore|prune` fournit un dépôt natif
-  content-addressed avec déduplication et rétention (voir
-  [Administration](../administration.md#dépôt-de-sauvegardes-content-addressed-natif)).
-- `/opt/minicloud/current/bin/minicloud system update` prend un snapshot cohérent (SQLite ou export logique selon la base) avant toute mise à jour et
-  revient automatiquement en arrière si le healthcheck échoue.
-- `sudo /opt/minicloud/current/bin/minicloud system rollback --restore-state --yes` restaure binaire et état.
-- `minicloud storage` fournit un volume virtuel chiffré pour les fichiers de
-  configuration/données sensibles ; `minicloud config encrypt|decrypt|rotate`
-  chiffre les champs des configurations versionnées (voir
-  [Administration](../administration.md#stockage-virtuel-chiffré)).
-
-## 6. Mise à jour, adoption et migration
-
-- Ce projet est **greenfield** : il ne migre pas automatiquement l'ancienne
-  plateforme Podman/Quadlet. L'ancienne plateforme racine reste legacy et peut
-  continuer à tourner séparément.
-- Pour adopter une ressource MiniCloud existante, utilisez `tofu import` avec
-  l'adresse de la ressource (voir la documentation du provider et
-  `tofu state list`), puis alignez la configuration HCL avant `tofu plan`.
-- Les secrets KeyVault et secrets clients ne sont pas importables en clair :
-  après import d'une application, renseignez le secret côté mini-cloud et
-  stockez-le dans KeyVault plutôt que dans le state.
-
-## 7. Suppression
+## 8. Suppression
 
 ```bash
-cd examples/homelab
+cd examples/homelab/platform
 tofu plan -destroy
+tofu destroy
+
+cd ../bootstrap
 tofu destroy
 ```
 
-`tofu destroy` supprime les ressources déclarées, l'application OIDC, les
-rôles/mappings et les secrets KeyVault gérés par le provider. Les données hors
-state, les sauvegardes age et les répertoires d'état MiniCloud ne sont pas
-supprimés par `tofu destroy`. Pour retirer complètement une installation
-MiniCloud, sauvegardez d'abord puis supprimez explicitement le préfixe et le
-répertoire d'état selon votre procédure d'exploitation.
+La destruction de `platform/` supprime les ressources déclarées, l'application
+OIDC, les rôles/mappings, les secrets KeyVault, les sauvegardes de ressources
+(sauf `retain_on_destroy = true`) et réinitialise les sections de réglages. La
+destruction de `bootstrap/` retire le service et l'installation ; les artefacts
+de sauvegardes hôte restent conservés par défaut, et
+`remove_state_on_destroy = true` supprime explicitement le répertoire d'état.
 
-## 8. Limites
+## 9. Limites réelles
 
-- Le homelab suppose un hôte Linux avec systemd et Podman (sans Quadlet) pour
-  les Container Apps et les services réels ; certains backends (Forgejo, stockages) sont des contrats
-  de service et nécessitent une configuration applicative initiale (comptes,
-  images, sauvegardes) hors HCL.
-- ACME nécessite une exposition publique réelle ; pour un homelab fermé,
-  utilisez un certificat statique ou un terminateur TLS local.
-- Les images et versions applicatives sont paramétrables via `variables.tf` ;
+- ACME nécessite une exposition publique réelle (ports 80/443, domaine
+  joignable) ; en homelab fermé, utilisez un certificat statique ou un
+  terminateur TLS local.
+- Le runtime `local-systemd-podman` est mono-nœud (pas de multi-réplicas ni de
+  rolling update Kubernetes) ; le backend `k3s` implémente les Deployments
+  mono-nœud avec stockage `hostPath`.
+- Le state OpenTofu contient les attributs sensibles (`password`,
+  `client_secret`, `entries`, `value` des secrets) : protégez-le
+  (`0600` ou backend chiffré) et ne le commitez jamais.
+- Les images/versions par défaut sont paramétrables via `variables.tf` ;
   adaptez-les à votre plateforme avant production.
-- Le state OpenTofu contient les valeurs sensibles (`minicloud_vault_secret`,
-  secrets clients). Protégez-le (`0600`) ou utilisez un backend de state
-  chiffré ; ne le commitez jamais.
 - L'ancienne plateforme racine n'est ni utilisée ni supprimée par ce projet.

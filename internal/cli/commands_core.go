@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 )
 
 type commandRun func(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error
@@ -713,8 +714,323 @@ func runPlatformCatalog(ctx context.Context, client *APIClient, env *Env, global
 	}
 	switch args[0] {
 	case "platform":
+		if len(args) >= 2 && args[1] == "health" {
+			if len(args) > 2 {
+				return errors.New("usage: platform health")
+			}
+			var out map[string]any
+			if err := client.Do(ctx, http.MethodGet, "/api/v1/health", nil, &out); err != nil {
+				return err
+			}
+			rows := [][]string{}
+			if components, ok := out["components"].([]any); ok {
+				for _, raw := range components {
+					item := asObject(raw)
+					rows = append(rows, []string{strField(item, "name"), strField(item, "status"), strField(item, "latencyMs"), strField(item, "message")})
+				}
+			}
+			return writeCommandOutput(env, globals, out, &Table{Columns: []string{"COMPONENT", "STATUS", "LATENCY MS", "MESSAGE"}, Rows: rows})
+		}
+		if len(args) >= 2 && args[1] == "vpn" {
+			if len(args) < 3 {
+				return errors.New("usage: platform vpn status | peers list|create|config|revoke")
+			}
+			switch args[2] {
+			case "status":
+				if len(args) != 3 {
+					return errors.New("usage: platform vpn status")
+				}
+				var accessOut map[string]any
+				if err := client.Do(ctx, http.MethodGet, client.TenantPath("/shared-services/access"), nil, &accessOut); err != nil {
+					return err
+				}
+				var accountsOut map[string]any
+				if err := client.Do(ctx, http.MethodGet, client.TenantPath("/shared-services/vpn/accounts"), nil, &accountsOut); err != nil {
+					return err
+				}
+				vpnAccess := map[string]any{}
+				for _, raw := range asItems(accessOut) {
+					item := asObject(raw)
+					if strField(item, "serviceId") == "vpn" {
+						vpnAccess = item
+						break
+					}
+				}
+				statuses := []string{}
+				for _, raw := range asItems(accountsOut) {
+					item := asObject(raw)
+					statuses = append(statuses, strField(item, "status"))
+				}
+				peersOut := map[string]any{"items": []any{}}
+				peerManagementAvailable := false
+				peerManagementLabel := "permission requise"
+				if vpnAccess["canConnect"] == true {
+					err := client.Do(ctx, http.MethodGet, client.TenantPath("/shared-services/vpn/peers"), nil, &peersOut)
+					if err == nil {
+						peerManagementAvailable = true
+						peerManagementLabel = "disponible"
+					} else if apiErr, ok := err.(*APIError); ok && (apiErr.Status == http.StatusForbidden || apiErr.Status == http.StatusServiceUnavailable || apiErr.Status == http.StatusNotFound) {
+						peerManagementLabel = apiErr.Message
+					} else {
+						return err
+					}
+				}
+				out := map[string]any{
+					"access":                  vpnAccess,
+					"accounts":                asItems(accountsOut),
+					"peers":                   asItems(peersOut),
+					"peerManagementAvailable": peerManagementAvailable,
+				}
+				rows := [][]string{{
+					fmt.Sprintf("%v", vpnAccess["canConnect"]),
+					fmt.Sprintf("%v", vpnAccess["canManageOwn"]),
+					strings.Join(statuses, ", "),
+					fmt.Sprintf("%d", len(asItems(peersOut))),
+					peerManagementLabel,
+				}}
+				return writeCommandOutput(env, globals, out, &Table{Columns: []string{"CONNECT", "MANAGE OWN", "ACCOUNT STATUS", "PEERS", "PEER MANAGEMENT"}, Rows: rows})
+			case "peers":
+				if len(args) < 4 {
+					return errors.New("usage: platform vpn peers list|create|config|revoke")
+				}
+				switch args[3] {
+				case "list":
+					if len(args) != 4 {
+						return errors.New("usage: platform vpn peers list")
+					}
+					var out map[string]any
+					if err := client.Do(ctx, http.MethodGet, client.TenantPath("/shared-services/vpn/peers"), nil, &out); err != nil {
+						return err
+					}
+					rows := [][]string{}
+					for _, raw := range asItems(out) {
+						item := asObject(raw)
+						rows = append(rows, []string{
+							strField(item, "id"), strField(item, "name"), strField(item, "address"),
+							strField(item, "publicKey"), strField(item, "createdAt"), strField(item, "expiresAt"),
+						})
+					}
+					return writeCommandOutput(env, globals, out, &Table{Columns: []string{"PEER", "NAME", "ADDRESS", "PUBLIC KEY", "CREATED AT", "EXPIRES AT"}, Rows: rows})
+				case "create":
+					var name, expiresAt string
+					if _, err := parseFlags(env, "platform vpn peers create", args[4:], func(f *flag.FlagSet) {
+						f.StringVar(&name, "name", "", "peer name")
+						f.StringVar(&expiresAt, "expires-at", "", "optional RFC3339 expiration")
+					}); err != nil {
+						return err
+					}
+					body := map[string]any{}
+					if strings.TrimSpace(name) != "" {
+						body["name"] = strings.TrimSpace(name)
+					}
+					if strings.TrimSpace(expiresAt) != "" {
+						if _, err := time.Parse(time.RFC3339, strings.TrimSpace(expiresAt)); err != nil {
+							return errors.New("--expires-at doit être au format RFC3339")
+						}
+						body["expiresAt"] = strings.TrimSpace(expiresAt)
+					}
+					var out map[string]any
+					if err := client.Do(ctx, http.MethodPost, client.TenantPath("/shared-services/vpn/peers"), body, &out); err != nil {
+						return err
+					}
+					rows := [][]string{{
+						strField(out, "id"), strField(out, "name"), strField(out, "address"), strField(out, "publicKey"),
+					}}
+					return writeCommandOutput(env, globals, out, &Table{Columns: []string{"PEER", "NAME", "ADDRESS", "PUBLIC KEY"}, Rows: rows})
+				case "config":
+					var raw bool
+					rest, err := parseFlags(env, "platform vpn peers config", args[4:], func(f *flag.FlagSet) {
+						f.BoolVar(&raw, "raw", false, "print the WireGuard configuration only")
+					})
+					if err != nil {
+						return err
+					}
+					if len(rest) != 1 || strings.TrimSpace(rest[0]) == "" {
+						return errors.New("identifiant de peer requis")
+					}
+					var out map[string]any
+					if err := client.Do(ctx, http.MethodGet, client.TenantPath("/shared-services/vpn/peers/%s/config", esc(rest[0])), nil, &out); err != nil {
+						return err
+					}
+					if raw {
+						fmt.Fprintln(env.Stdout, strField(out, "config"))
+						return nil
+					}
+					rows := [][]string{{strField(out, "id"), strField(out, "name"), strField(out, "address"), strField(out, "config")}}
+					return writeCommandOutput(env, globals, out, &Table{Columns: []string{"PEER", "NAME", "ADDRESS", "CONFIG"}, Rows: rows})
+				case "revoke":
+					var peerID string
+					var yes bool
+					rest, err := parseFlags(env, "platform vpn peers revoke", args[4:], func(f *flag.FlagSet) {
+						f.StringVar(&peerID, "peer", "", "peer id")
+						f.BoolVar(&yes, "yes", false, "confirm revocation")
+					})
+					if err != nil {
+						return err
+					}
+					if peerID == "" && len(rest) > 0 {
+						peerID = rest[0]
+					}
+					peerID = strings.TrimSpace(peerID)
+					if peerID == "" {
+						return errors.New("identifiant de peer requis")
+					}
+					if err := requireYes(env, yes); err != nil {
+						return err
+					}
+					if err := client.Do(ctx, http.MethodDelete, client.TenantPath("/shared-services/vpn/peers/%s", esc(peerID)), nil, nil); err != nil {
+						return err
+					}
+					return writeCommandOutput(env, globals, map[string]any{"revoked": peerID}, nil)
+				default:
+					return errors.New("sous-commande vpn peers inconnue")
+				}
+			default:
+				return errors.New("sous-commande vpn inconnue")
+			}
+		}
+		if len(args) >= 2 && args[1] == "access" {
+			var out map[string]any
+			if err := client.Do(ctx, http.MethodGet, client.TenantPath("/shared-services/access"), nil, &out); err != nil {
+				return err
+			}
+			rows := [][]string{}
+			for _, raw := range asItems(out) {
+				item := asObject(raw)
+				canUse := item["canUse"] == true
+				canCreate := item["canCreate"] == true
+				canConnect := item["canConnect"] == true
+				canManageOwn := item["canManageOwn"] == true
+				allowed := canUse || canCreate || canConnect || canManageOwn
+				rows = append(rows, []string{
+					strField(item, "serviceId"),
+					fmt.Sprintf("%v", allowed),
+					fmt.Sprintf("%v", canUse),
+					fmt.Sprintf("%v", canCreate),
+					fmt.Sprintf("%v", canConnect),
+					fmt.Sprintf("%v", canManageOwn),
+				})
+			}
+			return writeCommandOutput(env, globals, out, &Table{Columns: []string{"SERVICE", "AUTHORIZED", "USE", "CREATE", "CONNECT", "MANAGE OWN"}, Rows: rows})
+		}
+		if len(args) >= 2 && args[1] == "shared-accounts" {
+			service := "chat"
+			if _, err := parseFlags(env, "platform shared-accounts", args[2:], func(f *flag.FlagSet) { f.StringVar(&service, "service", "chat", "shared service id") }); err != nil {
+				return err
+			}
+			var out map[string]any
+			if err := client.Do(ctx, http.MethodGet, client.TenantPath("/shared-services/%s/accounts", esc(service)), nil, &out); err != nil {
+				return err
+			}
+			rows := [][]string{}
+			for _, raw := range asItems(out) {
+				item := asObject(raw)
+				rows = append(rows, []string{strField(item, "serviceId"), strField(item, "externalId"), strField(item, "status"), strField(item, "principalUid")})
+			}
+			return writeCommandOutput(env, globals, out, &Table{Columns: []string{"SERVICE", "EXTERNAL ID", "STATUS", "PRINCIPAL"}, Rows: rows})
+		}
+		if len(args) >= 2 && args[1] == "meet" {
+			if len(args) < 3 {
+				return errors.New("usage: platform meet create|list|show|delete")
+			}
+			switch args[2] {
+			case "list":
+				if len(args) != 3 {
+					return errors.New("usage: platform meet list")
+				}
+				var out map[string]any
+				if err := client.Do(ctx, http.MethodGet, client.TenantPath("/shared-services/meet/meetings"), nil, &out); err != nil {
+					return err
+				}
+				rows := [][]string{}
+				for _, raw := range asItems(out) {
+					item := asObject(raw)
+					rows = append(rows, []string{strField(item, "uid"), strField(item, "room"), strField(item, "joinUrl"), strField(item, "title"), strField(item, "expiresAt")})
+				}
+				return writeCommandOutput(env, globals, out, &Table{Columns: []string{"UID", "ROOM", "JOIN URL", "TITLE", "EXPIRES AT"}, Rows: rows})
+			case "create":
+				var title, password string
+				var lobby = true
+				var minutes = 60
+				var maxParticipants int
+				if _, err := parseFlags(env, "platform meet create", args[3:], func(f *flag.FlagSet) {
+					f.StringVar(&title, "title", "", "meeting title")
+					f.BoolVar(&lobby, "lobby", true, "enable lobby")
+					f.StringVar(&password, "password", "", "optional meeting password")
+					f.IntVar(&minutes, "minutes", 60, "expiration in minutes")
+					f.IntVar(&maxParticipants, "max-participants", 0, "optional participant limit")
+				}); err != nil {
+					return err
+				}
+				title = strings.TrimSpace(title)
+				if title == "" {
+					return errors.New("--title requis")
+				}
+				body := map[string]any{"title": title, "lobby": lobby, "expiresInMinutes": minutes}
+				if password != "" {
+					body["password"] = password
+				}
+				if maxParticipants > 0 {
+					body["maxParticipants"] = maxParticipants
+				}
+				var out map[string]any
+				if err := client.Do(ctx, http.MethodPost, client.TenantPath("/shared-services/meet/meetings"), body, &out); err != nil {
+					return err
+				}
+				return writeCommandOutput(env, globals, out, &Table{Columns: []string{"UID", "ROOM", "JOIN URL", "TITLE"}, Rows: [][]string{{strField(out, "uid"), strField(out, "room"), strField(out, "joinUrl"), strField(out, "title")}}})
+			case "show", "get":
+				rest, err := parseFlags(env, "platform meet show", args[3:], nil)
+				if err != nil {
+					return err
+				}
+				if len(rest) != 1 || strings.TrimSpace(rest[0]) == "" {
+					return errors.New("UID de réunion requis")
+				}
+				uid := strings.TrimSpace(rest[0])
+				var out map[string]any
+				if err := client.Do(ctx, http.MethodGet, client.TenantPath("/shared-services/meet/meetings/%s", esc(uid)), nil, &out); err != nil {
+					return err
+				}
+				if strings.Contains(mustJSONString(out), "passwordHash") {
+					// defensive: server must never return password hashes
+					delete(out, "passwordHash")
+				}
+				rows := [][]string{{strField(out, "uid"), strField(out, "room"), strField(out, "joinUrl"), strField(out, "title"), strField(out, "expiresAt")}}
+				return writeCommandOutput(env, globals, out, &Table{Columns: []string{"UID", "ROOM", "JOIN URL", "TITLE", "EXPIRES AT"}, Rows: rows})
+			case "delete", "revoke":
+				var yes bool
+				rest, err := parseFlags(env, "platform meet delete", args[3:], func(f *flag.FlagSet) {
+					f.BoolVar(&yes, "yes", false, "confirm meeting revocation")
+				})
+				if err != nil {
+					return err
+				}
+				if len(rest) != 1 || strings.TrimSpace(rest[0]) == "" {
+					return errors.New("UID de réunion requis")
+				}
+				if err := requireYes(env, yes); err != nil {
+					return err
+				}
+				uid := strings.TrimSpace(rest[0])
+				if err := client.Do(ctx, http.MethodDelete, client.TenantPath("/shared-services/meet/meetings/%s", esc(uid)), nil, nil); err != nil {
+					return err
+				}
+				return writeCommandOutput(env, globals, map[string]any{"revoked": uid}, nil)
+			default:
+				return errors.New("sous-commande meet inconnue")
+			}
+		}
+		if len(args) >= 2 && args[1] == "config" {
+			return runPlatformSharedConfig(ctx, client, env, globals, args[2:])
+		}
+		if len(args) >= 2 && args[1] == "resync" {
+			return runPlatformSharedResync(ctx, client, env, globals, args[2:])
+		}
+		if len(args) >= 2 && args[1] == "dbstudio" {
+			return runPlatformDBStudio(ctx, client, env, globals, args[2:])
+		}
 		if len(args) < 3 || args[1] != "service" || args[2] != "list" {
-			return errors.New("usage: platform service list")
+			return errors.New("usage: platform service list | access | shared-accounts | config list|get|set | resync | dbstudio status|connections|config|resync|client-secret | meet create|list|show|delete | health | vpn status|peers list|create|config|revoke")
 		}
 		var out map[string]any
 		if err := client.Do(ctx, http.MethodGet, "/api/v1/platform/services", nil, &out); err != nil {
@@ -995,6 +1311,14 @@ func runCore(ctx context.Context, env *Env, globals Globals, rest []string) int 
 		runErr = runAuditOperations(ctx, client, env, globals, rest[1:])
 	case "role":
 		runErr = runRoles(ctx, client, env, globals, rest[1:])
+	case "pki":
+		runErr = runPKI(ctx, client, env, globals, rest[1:])
+	case "db":
+		runErr = runDB(ctx, client, env, globals, rest[1:])
+	case "messaging":
+		runErr = runMessaging(ctx, client, env, globals, rest[1:])
+	case "dns":
+		runErr = runDNS(ctx, client, env, globals, rest[1:])
 	default:
 		fmt.Fprintln(env.Stderr, cliUsage)
 		return 2

@@ -12,6 +12,7 @@ import (
 	"github.com/philipota/minicloud/internal/auth"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/mfa"
+	msipkg "github.com/philipota/minicloud/internal/msi"
 	"github.com/philipota/minicloud/internal/store"
 )
 
@@ -42,7 +43,11 @@ func (s *Server) publicBaseURL(r *http.Request) string {
 }
 
 func (s *Server) identityIssuer(r *http.Request, tenantRef string) string {
-	return s.publicBaseURL(r) + "/identity/" + url.PathEscape(tenantRef) + "/v1"
+	version := "v1"
+	if strings.Contains(r.URL.Path, "/v2.0/") {
+		version = "v2.0"
+	}
+	return s.publicBaseURL(r) + "/identity/" + url.PathEscape(tenantRef) + "/" + version
 }
 
 func (s *Server) identityTenant(w http.ResponseWriter, r *http.Request) (domain.Tenant, bool) {
@@ -133,22 +138,23 @@ func (s *Server) handleIdentityDiscovery(w http.ResponseWriter, r *http.Request)
 	issuer := s.identityIssuer(r, r.PathValue("tenant"))
 	base := issuer
 	writeJSON(w, 200, map[string]any{
-		"issuer":                                issuer,
-		"authorization_endpoint":                base + "/authorize",
-		"token_endpoint":                        base + "/token",
-		"userinfo_endpoint":                     base + "/userinfo",
-		"jwks_uri":                              base + "/jwks",
-		"end_session_endpoint":                  base + "/logout",
-		"revocation_endpoint":                   base + "/revoke",
-		"introspection_endpoint":                base + "/introspect",
-		"response_types_supported":              []string{"code"},
-		"response_modes_supported":              []string{"query"},
-		"grant_types_supported":                 []string{"authorization_code", "client_credentials", "refresh_token"},
-		"subject_types_supported":               []string{"public"},
-		"id_token_signing_alg_values_supported": []string{"RS256"},
-		"scopes_supported":                      []string{"openid", "profile", "email", "groups", "offline_access", "api://minicloud/all", "api://minicloud/.default"},
-		"token_endpoint_auth_methods_supported": []string{"client_secret_basic", "client_secret_post", "none"},
-		"code_challenge_methods_supported":      []string{"S256"},
+		"issuer":                                           issuer,
+		"authorization_endpoint":                           base + "/authorize",
+		"token_endpoint":                                   base + "/token",
+		"userinfo_endpoint":                                base + "/userinfo",
+		"jwks_uri":                                         base + "/jwks",
+		"end_session_endpoint":                             base + "/logout",
+		"revocation_endpoint":                              base + "/revoke",
+		"introspection_endpoint":                           base + "/introspect",
+		"response_types_supported":                         []string{"code"},
+		"response_modes_supported":                         []string{"query"},
+		"grant_types_supported":                            []string{"authorization_code", "client_credentials", "refresh_token"},
+		"subject_types_supported":                          []string{"public"},
+		"id_token_signing_alg_values_supported":            []string{"RS256"},
+		"scopes_supported":                                 []string{"openid", "profile", "email", "groups", "offline_access", "api://minicloud/all", "api://minicloud/.default"},
+		"token_endpoint_auth_methods_supported":            []string{"client_secret_basic", "client_secret_post", "private_key_jwt", "none"},
+		"token_endpoint_auth_signing_alg_values_supported": []string{"ES256", "RS256", "PS256", "EdDSA"},
+		"code_challenge_methods_supported":                 []string{"S256"},
 	})
 }
 
@@ -584,6 +590,43 @@ func formClientCredentials(r *http.Request) (string, string) {
 	return clientID, clientSecret
 }
 
+func (s *Server) authenticateOAuthClient(r *http.Request, client domain.OAuthClient, clientSecret, issuer string) error {
+	assertion := strings.TrimSpace(r.FormValue("client_assertion"))
+	if assertion != "" {
+		if strings.TrimSpace(r.FormValue("client_assertion_type")) != msipkg.ClientAssertionType {
+			return errors.New("client_assertion_type non supporté")
+		}
+		if strings.TrimSpace(client.ClientCertificate) == "" {
+			return errors.New("certificat client non enregistré")
+		}
+		cert, _, err := auth.ParseClientCertificate(client.ClientCertificate)
+		if err != nil {
+			return err
+		}
+		expected := strings.TrimRight(issuer, "/") + "/token"
+		claims, err := auth.VerifyClientAssertion(assertion, cert, client.ClientID, expected, time.Now().UTC())
+		if err != nil {
+			// Some clients set aud to the issuer authority itself.
+			claims, err = auth.VerifyClientAssertion(assertion, cert, client.ClientID, issuer, time.Now().UTC())
+			if err != nil {
+				return err
+			}
+		}
+		jti, _ := claims["jti"].(string)
+		if !s.consumeAssertionJTI(jti, jwtClaimTime(claims["exp"])) {
+			return errors.New("assertion rejouée")
+		}
+		return nil
+	}
+	if client.Public {
+		return nil
+	}
+	if client.SecretHash != "" && clientSecret != "" && auth.VerifySecret(client.SecretHash, clientSecret) {
+		return nil
+	}
+	return errors.New("authentification client requise")
+}
+
 func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 	ten, ok := s.identityTenant(w, r)
 	if !ok {
@@ -612,7 +655,7 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !client.Public {
-			if client.SecretHash == "" || !auth.VerifySecret(client.SecretHash, clientSecret) {
+			if aerr := s.authenticateOAuthClient(r, client, clientSecret, issuer); aerr != nil {
 				writeErr(w, 401, "invalid_client", "authentification client requise", nil)
 				return
 			}
@@ -659,9 +702,11 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 401, "invalid_client", "application cliente inconnue", nil)
 			return
 		}
-		if !client.Public && (client.SecretHash == "" || !auth.VerifySecret(client.SecretHash, clientSecret)) {
-			writeErr(w, 401, "invalid_client", "authentification client requise", nil)
-			return
+		if !client.Public {
+			if aerr := s.authenticateOAuthClient(r, client, clientSecret, issuer); aerr != nil {
+				writeErr(w, 401, "invalid_client", "authentification client requise", nil)
+				return
+			}
 		}
 		rawRefresh := strings.TrimSpace(r.FormValue("refresh_token"))
 		hash := auth.HashOpaqueToken(rawRefresh)
@@ -710,6 +755,70 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, resp)
 	case "client_credentials":
+		if client, cerr := s.lookupOAuthClient(r, ten, clientID); cerr == nil && !client.Public {
+			if aerr := s.authenticateOAuthClient(r, client, clientSecret, issuer); aerr != nil {
+				writeErr(w, 401, "invalid_client", "authentification client requise", nil)
+				return
+			}
+			scopeRaw := firstNonEmpty(r.FormValue("scope"), "api://minicloud/.default")
+			scopes := auth.NormalizeScopes(scopeRaw)
+			if !auth.ScopeAllowed(strings.Join(scopes, " ")) {
+				writeErr(w, 400, "invalid_scope", "scope non supporté", nil)
+				return
+			}
+			principalUID, perr := s.deps.Store.EnsureOAuthClientServicePrincipal(r.Context(), ten.UID, client.ClientID)
+			if perr != nil {
+				writeErr(w, 401, "invalid_client", "service principal lié indisponible", nil)
+				return
+			}
+			principal, perr := s.deps.Store.GetPrincipal(r.Context(), principalUID)
+			if perr != nil || principal.Disabled || principal.TenantUID != ten.UID {
+				writeErr(w, 401, "invalid_client", "service principal lié désactivé", nil)
+				return
+			}
+			accessToken, _, err := s.deps.Tokens.GenerateScoped(r.Context(), principalUID, client.ClientID, scopes, time.Hour)
+			if err != nil {
+				writeErr(w, 500, "server_error", "jeton indisponible", nil)
+				return
+			}
+			writeJSON(w, 200, map[string]any{
+				"access_token": accessToken, "token_type": "Bearer", "expires_in": 3600, "scope": strings.Join(scopes, " "),
+			})
+			return
+		}
+		if assertion := strings.TrimSpace(r.FormValue("client_assertion")); assertion != "" {
+			if strings.TrimSpace(r.FormValue("client_assertion_type")) != msipkg.ClientAssertionType {
+				writeErr(w, 400, "invalid_request", "client_assertion_type non supporté", nil)
+				return
+			}
+			mi, principal, aerr := s.authenticateManagedIdentityAssertion(r, ten, clientID, assertion, issuer)
+			if aerr != nil {
+				writeErr(w, 401, "invalid_client", "assertion d'identité invalide", nil)
+				return
+			}
+			resource := strings.TrimSpace(r.FormValue("resource"))
+			if resource == "" {
+				scope := strings.TrimSpace(firstNonEmpty(r.FormValue("scope"), "api://minicloud/all"))
+				resource = strings.TrimSuffix(strings.Fields(scope)[0], "/.default")
+			}
+			if resource == "" || strings.ContainsAny(resource, " \r\n\x00") || len(resource) > 512 {
+				writeErr(w, 400, "invalid_request", "resource invalide", nil)
+				return
+			}
+			accessToken, expires, terr := s.idp.SignManagedIdentityToken(issuer, resource, ten.UID, principal.UID, mi.ClientID, mi.ResourceUID, msiTokenTTL)
+			if terr != nil {
+				writeErr(w, 500, "server_error", "jeton indisponible", nil)
+				return
+			}
+			now := time.Now().UTC()
+			writeJSON(w, 200, map[string]any{
+				"access_token": accessToken, "token_type": "Bearer",
+				"expires_in": int(expires.Sub(now).Seconds()), "expires_on": expires.Unix(),
+				"not_before": now.Unix(), "ext_expires_in": int(expires.Sub(now).Seconds()),
+				"resource": resource, "client_id": mi.ClientID, "scope": resource + "/.default",
+			})
+			return
+		}
 		p, err := auth.AuthenticateServicePrincipal(r.Context(), s.deps.Store, clientID, clientSecret)
 		if err != nil || p.TenantUID != ten.UID {
 			writeErr(w, 401, "invalid_client", "identifiants client invalides", nil)

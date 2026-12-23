@@ -15,6 +15,7 @@ export type RouteName =
   | "identityManagedIdentities"
   | "vault"
   | "platformServices"
+  | "platformMessagingDNS"
   | "platformSettings"
   | "platformActivity";
 
@@ -52,6 +53,7 @@ export function parseLocation(pathname: string, search = ""): Route {
   if (path === "/identity/managed-identities") return { name: "identityManagedIdentities" };
   if (path === "/vault" || path === "/vault/sets") return { name: "vault" };
   if (path === "/platform/services") return { name: "platformServices" };
+  if (path === "/platform/messaging-dns") return { name: "platformMessagingDNS" };
   if (path === "/platform/settings") return { name: "platformSettings" };
   if (path === "/platform/activity") return { name: "platformActivity" };
   return { name: "overview" };
@@ -82,6 +84,7 @@ export function routeToPath(route: Route): string {
     case "identityManagedIdentities": return "/identity/managed-identities";
     case "vault": return "/vault";
     case "platformServices": return "/platform/services";
+    case "platformMessagingDNS": return "/platform/messaging-dns";
     case "platformSettings": return "/platform/settings";
     case "platformActivity": return "/platform/activity";
   }
@@ -121,6 +124,7 @@ export function sectionForRoute(name: RouteName): string {
     case "identityRoles":
     case "identityManagedIdentities": return "identity";
     case "vault": return "vault";
+    case "platformMessagingDNS": return "platformMessagingDNS";
     default: return "platform";
   }
 }
@@ -143,6 +147,7 @@ export function routeTitle(name: RouteName): string {
     identityManagedIdentities: "Identités managées",
     vault: "Coffre",
     platformServices: "Services MiniCloud",
+    platformMessagingDNS: "Messagerie & DNS",
     platformSettings: "Réglages",
     platformActivity: "Activité",
   };

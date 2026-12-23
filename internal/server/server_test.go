@@ -28,26 +28,41 @@ import (
 )
 
 type testEnv struct {
-	t           *testing.T
-	st          *store.Store
-	srv         *Server
-	ts          *httptest.Server
-	ten         domain.Tenant
-	ownerToken  string
-	readerToken string
-	sec         *secrets.Service
+	t              *testing.T
+	st             *store.Store
+	srv            *Server
+	ts             *httptest.Server
+	ten            domain.Tenant
+	ownerToken     string
+	readerToken    string
+	sec            *secrets.Service
+	deletedBackups *[]string
 }
 
-type testProvider struct{}
+type testProvider struct {
+	deletedBackups *[]string
+}
 
-func (testProvider) PlanUpdate(cur, des domain.Resource) (resources.UpdateDecision, error) {
+func (tp testProvider) PlanUpdate(cur, des domain.Resource) (resources.UpdateDecision, error) {
 	return resources.UpdateDecision{InPlace: true}, nil
 }
-func (testProvider) Apply(ctx context.Context, op domain.Operation, r domain.Resource) (domain.ResourceStatus, map[string]any, map[string]string, error) {
+func (tp testProvider) Apply(ctx context.Context, op domain.Operation, r domain.Resource) (domain.ResourceStatus, map[string]any, map[string]string, error) {
 	return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded}, map[string]any{"port": 5432}, map[string]string{"password": "secret://orders/password"}, nil
 }
-func (testProvider) Action(ctx context.Context, op domain.Operation, r domain.Resource, action string) (domain.ResourceStatus, map[string]any, map[string]string, error) {
-	return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded}, map[string]any{"port": 5432}, map[string]string{"password": "secret://orders/password"}, nil
+func (tp testProvider) Action(ctx context.Context, op domain.Operation, r domain.Resource, action string) (domain.ResourceStatus, map[string]any, map[string]string, error) {
+	return tp.ActionWithParams(ctx, op, r, action, nil)
+}
+func (tp testProvider) ActionWithParams(ctx context.Context, op domain.Operation, r domain.Resource, action string, params map[string]any) (domain.ResourceStatus, map[string]any, map[string]string, error) {
+	outputs := map[string]any{"port": 5432}
+	switch action {
+	case "backup":
+		outputs["lastBackup"] = "/backups/" + r.UID + "/latest.tar.gz"
+	case "delete-backup":
+		if tp.deletedBackups != nil {
+			*tp.deletedBackups = append(*tp.deletedBackups, params["backupPath"].(string))
+		}
+	}
+	return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded}, outputs, map[string]string{"password": "secret://orders/password"}, nil
 }
 
 func newEnv(t *testing.T) *testEnv {
@@ -73,7 +88,8 @@ func newEnv(t *testing.T) *testEnv {
 	cat := catalog.NewRegistry()
 	_ = cat.Register(catalog.ResourceType{Provider: "db", Kind: "postgresql", Name: "PostgreSQL", Plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}}})
 	rsvc := resources.NewService(st, cat, ops, al, quota.NewService(st))
-	rsvc.RegisterProvider("db", "postgresql", testProvider{})
+	var deletedBackups []string
+	rsvc.RegisterProvider("db", "postgresql", testProvider{deletedBackups: &deletedBackups})
 	tokSvc := auth.NewTokenService(st)
 	srv, err := New(Config{StateDir: dir}, Deps{Store: st, Settings: setSvc, Secrets: secSvc, Vault: vaultSvc, Transit: transitSvc, MFA: mfaSvc, Audit: al, Auth: &auth.Chain{Tokens: tokSvc}, Tokens: tokSvc, Catalog: cat, Quota: quota.NewService(st), Ops: ops, Resources: rsvc})
 	if err != nil {
@@ -81,6 +97,7 @@ func newEnv(t *testing.T) *testEnv {
 	}
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
+	t.Cleanup(srv.Close)
 	tu, _ := domain.NewUID()
 	ten := domain.Tenant{UID: tu, Name: "acme"}
 	if err := st.CreateTenant(ctx, ten); err != nil {
@@ -94,7 +111,7 @@ func newEnv(t *testing.T) *testEnv {
 	_ = st.CreateRoleAssignment(ctx, domain.RoleAssignment{UID: ra2, PrincipalUID: reader.UID, Role: "reader", ScopeType: "tenant", ScopeUID: tu, TenantUID: tu})
 	ot, _, _ := tokSvc.Generate(ctx, owner.UID, time.Hour)
 	rt, _, _ := tokSvc.Generate(ctx, reader.UID, time.Hour)
-	return &testEnv{t: t, st: st, srv: srv, ts: ts, ten: ten, ownerToken: ot, readerToken: rt, sec: secSvc}
+	return &testEnv{t: t, st: st, srv: srv, ts: ts, ten: ten, ownerToken: ot, readerToken: rt, sec: secSvc, deletedBackups: &deletedBackups}
 }
 
 func (e *testEnv) do(method, path, token string, body any, headers map[string]string) (int, map[string]any, http.Header) {
@@ -169,3 +186,42 @@ func TestFoundationAPIOrgSettingsRBACAndTokens(t *testing.T) {
 }
 
 func mustJSON(v any) string { raw, _ := json.Marshal(v); return string(raw) }
+
+func TestSettingsReset(t *testing.T) {
+	e := newEnv(t)
+	// Create a setting.
+	status, body, _ := e.do("PUT", "/api/v1/settings/retention", e.ownerToken, map[string]any{"deletedRetentionDays": 30}, nil)
+	if status != 200 || body["version"].(float64) != 1 {
+		t.Fatalf("put setting=%d %v", status, body)
+	}
+	// Reset with matching If-Match resets to defaults and increments the version.
+	status, body, _ = e.do("DELETE", "/api/v1/settings/retention", e.ownerToken, nil, map[string]string{"If-Match": `"1"`})
+	if status != 200 || body["version"].(float64) != 2 {
+		t.Fatalf("reset=%d %v", status, body)
+	}
+	status, got, _ := e.do("GET", "/api/v1/settings/retention", e.ownerToken, nil, nil)
+	if status != 200 || !strings.Contains(mustJSON(got), `"deletedRetentionDays":7`) {
+		t.Fatalf("reset defaults=%d %v", status, got)
+	}
+	// Update again, then stale If-Match reset is rejected.
+	status, body, _ = e.do("PUT", "/api/v1/settings/retention", e.ownerToken, map[string]any{"deletedRetentionDays": 42}, map[string]string{"If-Match": `"2"`})
+	if status != 200 || body["version"].(float64) != 3 {
+		t.Fatalf("put again=%d %v", status, body)
+	}
+	if status, _, _ := e.do("DELETE", "/api/v1/settings/retention", e.ownerToken, nil, map[string]string{"If-Match": `"1"`}); status != 409 {
+		t.Fatalf("stale reset=%d", status)
+	}
+	// Correct If-Match still works.
+	status, body, _ = e.do("DELETE", "/api/v1/settings/retention", e.ownerToken, nil, map[string]string{"If-Match": `"3"`})
+	if status != 200 || body["version"].(float64) != 4 {
+		t.Fatalf("reset correct=%d %v", status, body)
+	}
+	// Unknown section -> 404.
+	if status, _, _ := e.do("DELETE", "/api/v1/settings/nope", e.ownerToken, nil, nil); status != 404 {
+		t.Fatalf("reset unknown=%d", status)
+	}
+	// reader cannot reset (settings/manage).
+	if status, _, _ := e.do("DELETE", "/api/v1/settings/retention", e.readerToken, nil, nil); status != 403 {
+		t.Fatalf("reader reset=%d", status)
+	}
+}

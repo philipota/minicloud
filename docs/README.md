@@ -7,16 +7,21 @@ MiniCloud est un control plane homelab générique écrit en **Go**, livré avec
 - un CLI unifié `minicloud` pour l'API, l'identité, les secrets, le coffre
   natif, les releases et le cycle de vie local ;
 - un provider OpenTofu `minicloud/minicloud` en Go ;
-- un exemple OpenTofu séparé [`examples/homelab/`](../examples/homelab/README.md)
-  servant de déploiement d'exemple officiel.
+- un exemple OpenTofu séparé en deux couches
+  [`examples/homelab/`](../examples/homelab/README.md) (`bootstrap/` hôte +
+  `platform/` tenant) servant de déploiement d'exemple officiel.
 
 ## Guides
 
 | Guide | Contenu |
 | --- | --- |
+| [Guide complet en images](guide-produit-homelab.md) | Visite visuelle du produit et du homelab : catalogue complet des 14 services publics, services communs/partagés, MiniCloud Database Studio, ressources du homelab, services non utilisés et captures réelles référencées |
 | [Administration](administration.md) | Installation, releases, update/rollback, systemd, DNS/ingress/ACME, identité/RBAC, secrets, sauvegardes, diagnostic |
 | [Utilisation](usage.md) | Connexion CLI, portail, API, provider OpenTofu, secrets et exemples de commandes |
-| [Exemple homelab](examples/homelab.md) | Déploiement pas-à-pas de `examples/homelab/`, identité native, exploitation, limites et suppression |
+| [Exemple homelab](examples/homelab.md) | Déploiement pas-à-pas en deux couches (`bootstrap/` hôte puis `platform/` tenant), credentials discovery, exploitation, sauvegardes, limites et suppression |
+| [Inventaire services et homelab](reference/services-homelab-inventory.md) | Inventaire factuel : catalogue, alias legacy, services plateforme/partagés, ressources HCL utilisées et non utilisées, routes portail |
+| [Migration vendor-neutral](operations/migration-vendor-neutral.md) | Correspondances ancien → nouveau pour CLI, OpenTofu, portail, chemins API, audit, clé DNS persistée et contrat MSI/MSAL |
+| [MiniCloud Database Studio](operations/libredb-studio.md) | Intégration LibreDB Studio externe en mode gouvernance : RBAC, connexions SQL en lecture seule, scellement lsb1, révocation, audit et exploitation |
 
 ## Carte du dépôt
 
@@ -25,7 +30,7 @@ MiniCloud est un control plane homelab générique écrit en **Go**, livré avec
 | `cmd/`, `internal/`, `sdk/` | Produit MiniCloud : `cloudd`, `minicloud`, `cloudctl`, logique control plane et SDK Go |
 | `portal/` | Portail SvelteKit embarqué dans `cloudd` |
 | `provider-opentofu/` | Provider OpenTofu `minicloud/minicloud` |
-| `examples/homelab/` | Exemple OpenTofu d'utilisation du provider |
+| `examples/homelab/` | Exemple OpenTofu : `bootstrap/` (hôte) et `platform/` (tenant complet) |
 | `docs/` | Documentation produit et exemple homelab |
 | `docs/screenshots/minicloud-*.png` | Captures réelles du portail et du CLI |
 
@@ -66,7 +71,7 @@ La première installation initialise la base du control plane choisie via
 externes MariaDB/PostgreSQL/TiDB), la clé maîtresse et `setup.token`, puis
 affiche le `setupToken` **une seule fois**. Échangez-le via
 `POST /api/v1/setup` pour créer le tenant, l'administrateur et le service
-principal `owner` (voir [Administration](administration.md#premier-démarrage)).
+principal `owner` (voir [Administration](administration.md#5-premier-démarrage-et-administration)).
 Les installations suivantes ne réimpriment pas le jeton et ne détruisent jamais
 l'état existant.
 
@@ -92,10 +97,18 @@ l'état existant.
 go test ./... && go vet ./...
 (cd provider-opentofu && go test ./... && go vet ./...)
 (cd portal && npm run check && npm run build)
-(cd examples/homelab && tofu fmt -check -diff && tofu validate)
+for d in examples/homelab/bootstrap examples/homelab/platform; do
+  (cd "$d" && tofu fmt -check -diff && tofu validate)
+done
 ./scripts/ci_local.sh
 graphify update .
 ```
+
+La CI GitHub (`.github/workflows/ci.yml`) exécute `prek` puis
+`scripts/ci_local.sh`. Le pipeline de sécurité
+(`.github/workflows/security.yml`) lance Gitleaks, Semgrep (OWASP Top 10,
+secrets, Go/Python/JS/TS), `govulncheck`, `npm audit`, `actionlint`,
+ShellCheck et Trivy filesystem/misconfig.
 
 Les captures du portail et du CLI sont regroupées dans
 [`screenshots/`](screenshots/) et intégrées dans les guides.

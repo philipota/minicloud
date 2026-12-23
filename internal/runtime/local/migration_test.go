@@ -132,7 +132,7 @@ func TestDeleteRemovesLegacyArtifacts(t *testing.T) {
 	if _, err := os.Stat(resDir); !os.IsNotExist(err) {
 		t.Fatalf("legacy resource dir not removed: %v", err)
 	}
-	if !runner.hasCall(fmt.Sprintf("/usr/bin/podman rm -f minicloud-%s", uid)) {
-		t.Fatalf("podman container not removed:\n%s", runner.joined())
+	if !runner.hasCall(fmt.Sprintf("/usr/bin/podman pod rm -f minicloud-%s-pod", uid)) {
+		t.Fatalf("podman pod not removed:\n%s", runner.joined())
 	}
 }

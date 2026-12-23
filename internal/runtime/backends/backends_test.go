@@ -33,9 +33,9 @@ func TestResolveNamePrecedence(t *testing.T) {
 	}
 }
 
-func TestValidateNameRejectsK3sAndUnknown(t *testing.T) {
-	if _, err := ValidateName("k3s"); err == nil || !strings.Contains(err.Error(), "non implémenté") {
-		t.Fatalf("err=%v", err)
+func TestValidateNameAcceptsK3sAndRejectsUnknown(t *testing.T) {
+	if got, err := ValidateName("k3s"); err != nil || got != K3s {
+		t.Fatalf("got=%q err=%v", got, err)
 	}
 	if _, err := ValidateName("kubernetes"); err == nil || !strings.Contains(err.Error(), "inconnu") {
 		t.Fatalf("err=%v", err)
@@ -66,8 +66,12 @@ func TestOpenDefaultReturnsBackupCapableRuntime(t *testing.T) {
 	if _, ok := rt.(cloudruntime.BackupManager); !ok {
 		t.Fatal("default backend must expose BackupManager")
 	}
-	if _, err := Open(Options{StateDir: dir, Name: "k3s"}); err == nil || !strings.Contains(err.Error(), "non implémenté") {
-		t.Fatalf("err=%v", err)
+	rtK3s, err := Open(Options{StateDir: dir, Name: "k3s", Runner: nopRunner{}})
+	if err != nil {
+		t.Fatalf("k3s open err=%v", err)
+	}
+	if rtK3s == nil {
+		t.Fatal("k3s runtime nil")
 	}
 	var _ local.Runner = nopRunner{}
 }

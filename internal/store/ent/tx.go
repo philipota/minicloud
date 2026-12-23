@@ -20,8 +20,12 @@ type Tx struct {
 	ClockTick *ClockTickClient
 	// ControlKey is the client for interacting with the ControlKey builders.
 	ControlKey *ControlKeyClient
+	// CredentialLease is the client for interacting with the CredentialLease builders.
+	CredentialLease *CredentialLeaseClient
 	// DirectoryBlock is the client for interacting with the DirectoryBlock builders.
 	DirectoryBlock *DirectoryBlockClient
+	// FederatedIdentityCredential is the client for interacting with the FederatedIdentityCredential builders.
+	FederatedIdentityCredential *FederatedIdentityCredentialClient
 	// GroupMember is the client for interacting with the GroupMember builders.
 	GroupMember *GroupMemberClient
 	// LeaderLease is the client for interacting with the LeaderLease builders.
@@ -52,8 +56,12 @@ type Tx struct {
 	RateLimitBucket *RateLimitBucketClient
 	// Resource is the client for interacting with the Resource builders.
 	Resource *ResourceClient
+	// ResourceBackup is the client for interacting with the ResourceBackup builders.
+	ResourceBackup *ResourceBackupClient
 	// ResourceGroup is the client for interacting with the ResourceGroup builders.
 	ResourceGroup *ResourceGroupClient
+	// ResourceIdentityAssignment is the client for interacting with the ResourceIdentityAssignment builders.
+	ResourceIdentityAssignment *ResourceIdentityAssignmentClient
 	// ResourceLock is the client for interacting with the ResourceLock builders.
 	ResourceLock *ResourceLockClient
 	// RoleAssignment is the client for interacting with the RoleAssignment builders.
@@ -66,6 +74,10 @@ type Tx struct {
 	Setting *SettingClient
 	// SetupToken is the client for interacting with the SetupToken builders.
 	SetupToken *SetupTokenClient
+	// SharedMeeting is the client for interacting with the SharedMeeting builders.
+	SharedMeeting *SharedMeetingClient
+	// SharedServiceAccount is the client for interacting with the SharedServiceAccount builders.
+	SharedServiceAccount *SharedServiceAccountClient
 	// Subscription is the client for interacting with the Subscription builders.
 	Subscription *SubscriptionClient
 	// Tenant is the client for interacting with the Tenant builders.
@@ -217,7 +229,9 @@ func (tx *Tx) init() {
 	tx.AuthFlow = NewAuthFlowClient(tx.config)
 	tx.ClockTick = NewClockTickClient(tx.config)
 	tx.ControlKey = NewControlKeyClient(tx.config)
+	tx.CredentialLease = NewCredentialLeaseClient(tx.config)
 	tx.DirectoryBlock = NewDirectoryBlockClient(tx.config)
+	tx.FederatedIdentityCredential = NewFederatedIdentityCredentialClient(tx.config)
 	tx.GroupMember = NewGroupMemberClient(tx.config)
 	tx.LeaderLease = NewLeaderLeaseClient(tx.config)
 	tx.ManagedIdentity = NewManagedIdentityClient(tx.config)
@@ -233,13 +247,17 @@ func (tx *Tx) init() {
 	tx.Project = NewProjectClient(tx.config)
 	tx.RateLimitBucket = NewRateLimitBucketClient(tx.config)
 	tx.Resource = NewResourceClient(tx.config)
+	tx.ResourceBackup = NewResourceBackupClient(tx.config)
 	tx.ResourceGroup = NewResourceGroupClient(tx.config)
+	tx.ResourceIdentityAssignment = NewResourceIdentityAssignmentClient(tx.config)
 	tx.ResourceLock = NewResourceLockClient(tx.config)
 	tx.RoleAssignment = NewRoleAssignmentClient(tx.config)
 	tx.RoleDefinition = NewRoleDefinitionClient(tx.config)
 	tx.Secret = NewSecretClient(tx.config)
 	tx.Setting = NewSettingClient(tx.config)
 	tx.SetupToken = NewSetupTokenClient(tx.config)
+	tx.SharedMeeting = NewSharedMeetingClient(tx.config)
+	tx.SharedServiceAccount = NewSharedServiceAccountClient(tx.config)
 	tx.Subscription = NewSubscriptionClient(tx.config)
 	tx.Tenant = NewTenantClient(tx.config)
 	tx.Token = NewTokenClient(tx.config)

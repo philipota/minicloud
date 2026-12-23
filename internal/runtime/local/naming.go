@@ -34,6 +34,9 @@ type plannedSecret struct {
 }
 
 func containerName(uid string) string   { return "minicloud-" + uid }
+func sidecarName(uid string) string     { return "minicloud-" + uid + "-msi" }
+func tlsSidecarName(uid string) string  { return "minicloud-" + uid + "-tls" }
+func podName(uid string) string         { return "minicloud-" + uid + "-pod" }
 func unitServiceName(uid string) string { return "minicloud-" + uid + ".service" }
 
 func secretName(uid, kind, id string) string {
@@ -143,7 +146,7 @@ func buildSecretPlan(uid string, spec cloudruntime.ServiceSpec) []plannedSecret 
 		})
 	}
 	for i, f := range spec.Files {
-		if !f.Secret {
+		if !f.Secret || (spec.NativeTLS && isLiveTLSFile(nativeTLSContainerDir(spec), f.Path)) {
 			continue
 		}
 		mode := os.FileMode(f.Mode)
@@ -157,4 +160,57 @@ func buildSecretPlan(uid string, spec cloudruntime.ServiceSpec) []plannedSecret 
 		})
 	}
 	return plan
+}
+
+func nativeTLSContainerDir(spec cloudruntime.ServiceSpec) string {
+	for _, f := range spec.Files {
+		switch {
+		case strings.HasPrefix(f.Path, "/etc/minicloud/pg/tls/"):
+			return "/etc/minicloud/pg/tls"
+		case strings.HasPrefix(f.Path, "/etc/minicloud/mysql/tls/"):
+			return "/etc/minicloud/mysql/tls"
+		}
+	}
+	return ""
+}
+
+func isLiveTLSFile(containerDir, path string) bool {
+	return containerDir != "" && strings.HasPrefix(path, containerDir+"/")
+}
+
+func internalHostAliases(spec cloudruntime.ServiceSpec) []string {
+	var hosts []string
+	for _, raw := range strings.Split(spec.Env["MINICLOUD_INTERNAL_HOST"], ",") {
+		host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(raw), "."))
+		if host == "" || len(host) > 253 {
+			continue
+		}
+		valid := true
+		for _, label := range strings.Split(host, ".") {
+			if label == "" || len(label) > 63 || strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
+				valid = false
+				break
+			}
+			for _, r := range label {
+				if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+					valid = false
+					break
+				}
+			}
+			if !valid {
+				break
+			}
+		}
+		if valid {
+			hosts = append(hosts, host)
+		}
+	}
+	sort.Strings(hosts)
+	out := hosts[:0]
+	for _, h := range hosts {
+		if len(out) == 0 || out[len(out)-1] != h {
+			out = append(out, h)
+		}
+	}
+	return out
 }

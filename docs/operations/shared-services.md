@@ -1,0 +1,187 @@
+# Services partagés MiniCloud
+
+Les services partagés sont activés au niveau plateforme et accessibles aux utilisateurs
+des tenants sans déployer une ressource par souscription. Les droits effectifs sont
+exposés par :
+
+```http
+GET /api/v1/tenants/{tenant}/shared-services/access
+```
+
+avec les booléens `canUse` (chat/drive), `canCreate` (meet), `canConnect` et
+`canManageOwn` (VPN). Le portail et la CLI (`minicloud platform access`) affichent ces
+droits.
+
+## Configuration, statut et resynchronisation
+
+Routes d'administration (permission `settings/read` pour lire, `settings/manage` pour
+modifier/resynchroniser, audit `shared.services.config.update` / `shared.services.resync`) :
+
+- `GET|PUT|DELETE /api/v1/tenants/{tenant}/shared-services/config`
+- `GET|PUT|DELETE /api/v1/tenants/{tenant}/shared-services/{service}/config`
+  (`service` ∈ `chat`, `meet`, `drive`, `vpn`)
+- `POST /api/v1/tenants/{tenant}/shared-services/{service}/accounts/resync`
+  (alias enregistrés : `.../accounts/reconcile`, `.../resync`, `.../reconcile`)
+- `POST /api/v1/tenants/{tenant}/shared-services/resync` (tous les services)
+- `GET|PUT /api/v1/platform/services/{service}` et
+  `POST /api/v1/platform/services/{service}/resync`
+
+La configuration est persistée dans la section versionnée `shared-services` avec
+`ETag`/`If-Match` (conflit `409` sur version obsolète). Les clés sensibles (`secret`,
+`password`, `token`, `private*`, `credential`, `apikey`, `jwt`, etc.) sont refusées en
+`422` et jamais renvoyées ni auditées. Champs courants : `enabled`, `autoProvision`,
+`lobby` (booléen), `maxParticipants`, `defaultQuota`, `quota`, `endpoint` ; les champs
+inconnus non sensibles sont conservés.
+
+Surfaces :
+
+- CLI : `minicloud platform config list|get|set --service ...` et
+  `minicloud platform resync [--service ...|all]`.
+- Portail : **Plateforme → Services MiniCloud**, panneau **Configuration persistée**
+  (édition enabled/autoProvision/maxParticipants/defaultQuota/endpoint, resync du
+  service ou de tous les services).
+- Terraform : ressource `minicloud_shared_service` (lecture/écriture de la config),
+  ressource `minicloud_shared_service_resync` (action de resynchronisation),
+  data source `minicloud_shared_service_configs`.
+
+Limites honnêtes :
+
+- `DELETE /shared-services/config` et `DELETE /shared-services/{service}/config`
+  réinitialisent la configuration aux valeurs par défaut (reset audité
+  `shared.services.config.delete`, avec `ETag`/`If-Match`) ; il n'y a pas de
+  suppression physique de la section `shared-services`. La CLI, le portail et
+  Terraform n'exposent pas explicitement ce reset ; détruire la ressource Terraform
+  `minicloud_shared_service` ne retire que l'état local.
+- Toutes les routes de resynchronisation et leurs alias (`accounts/resync`,
+  `accounts/reconcile`, `resync`, `reconcile`, `POST /shared-services/resync`) sont
+  enregistrées dans `server.go` et présentes dans `/api/v1/openapi.json`.
+- La resynchronisation n'exécute un travail réel que si un adaptateur runtime est
+  injecté/configure (`MINICLOUD_*_BACKEND_URL` ou `AttachSharedServicesRuntime`) ; sinon
+  elle renvoie `status: not_configured` sans échouer.
+- Les comptes exposés par `GET /shared-services/{service}/accounts` restent en lecture
+  seule : aucune route de création/mise à jour/désactivation manuelle n'existe ; le
+  cycle de vie suit les utilisateurs et la resynchronisation réconcilie les comptes
+  existants.
+
+## Comptes automatiques (Chat, Meet, Drive, VPN)
+
+- Endpoint : `GET /api/v1/tenants/{tenant}/shared-services/{service}/accounts`
+  (`service` ∈ `chat`, `meet`, `drive`, `vpn`).
+- La liste est en lecture seule et ne contient jamais de secret ni de clé privée.
+- Permission : `settings/read` pour lister le registre ; les droits d'usage par service
+  restent contrôlés par les actions `shared/*`.
+- CLI : `minicloud platform shared-accounts [--service chat|meet|drive|vpn]`.
+- Terraform : data sources `minicloud_shared_service_accounts` et
+  `minicloud_shared_service_access`.
+
+## MiniCloud Chat
+
+- Backend interne : Snikket/Prosody (adaptateur JSON/HTTP injectable ou
+  `MINICLOUD_CHAT_*`).
+- Permission RBAC : `shared/chat/use`.
+- Administrable via l'API des comptes partagés, la CLI, le portail (écran Services
+  MiniCloud) et Terraform (data sources comptes/accès).
+
+## MiniCloud Meet
+
+- Backend interne : Jitsi Meet (Prosy, Jicofo, JVB, web) derrière un adaptateur
+  injectable ou `MINICLOUD_MEET_*`.
+- Permission RBAC : `shared/meet/create` pour créer ; lecture `settings/read` pour
+  lister ; le propriétaire ou `settings/read` peut consulter le détail, le propriétaire
+  ou `settings/manage` peut révoquer.
+- Endpoints :
+  - `POST /api/v1/tenants/{tenant}/shared-services/meet/meetings` (titre, lobby,
+    mot de passe optionnel, durée 5 à 480 min, participants max selon configuration)
+  - `GET /api/v1/tenants/{tenant}/shared-services/meet/meetings`
+  - `GET /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}` (détail sans
+    mot de passe ni JWT modérateur)
+  - `PATCH /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}` : modifie
+    titre, lobby, expiration (5 à 480 min) et mot de passe (chaîne vide pour effacer) ;
+    réservé aux utilisateurs actifs propriétaires ou disposant de `settings/manage` ;
+    audit `shared.meet.meeting.update` sans secret.
+  - `DELETE /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}` (alias
+    `POST .../{uid}/revoke`) : révoque la salle via l'adaptateur si configuré et
+    persiste un tombstone chiffré pour masquer la réunion après redémarrage.
+- La création renvoie le lien invité ; lorsque l'adaptateur Meet est configuré, la
+  réponse contient aussi le JWT/lien modérateur et la limite de participants. Ces
+  secrets ne sont jamais listés par `GET .../meetings` ni par le détail.
+- **Contrainte importante** : création, détail et révocation exigent un principal de
+  type **utilisateur** (`p.Kind=user`). Un jeton de service principal (par exemple
+  Terraform configuré en `client_credentials` sans jeton utilisateur) reçoit `403`.
+  La ressource Terraform `minicloud_meet_meeting` fonctionne donc avec un jeton
+  utilisateur.
+- Configuration serveur : adaptateur injecté ou variables `MINICLOUD_MEET_BACKEND_URL`,
+  `MINICLOUD_MEET_JWT_SECRET`, `MINICLOUD_MEET_DOMAIN`, `MINICLOUD_MEET_PUBLIC_URL`,
+  `MINICLOUD_MEET_JOIN_BASE_URL`, `MINICLOUD_MEET_MAX_PARTICIPANTS`,
+  `MINICLOUD_MEET_DEFAULT_MAX_PARTICIPANTS`, `MINICLOUD_INTERNAL_DOMAIN`.
+- Surfaces : CLI `minicloud platform meet list|create|show|delete [--yes]`, portail
+  **Plateforme → Services MiniCloud → MiniCloud Meet** (liste, détail, révocation
+  confirmée), Terraform ressource `minicloud_meet_meeting` et data source
+  `minicloud_meet_meetings` (sans mot de passe).
+- Limites : `PATCH /meet/meetings/{uid}` existe côté API et est présent dans
+  l'OpenAPI avec l'alias `POST .../{uid}/revoke`, mais la CLI, le portail et Terraform
+  n'exposent pas encore la mise à jour d'une réunion ; création, PATCH et révocation
+  exigent un jeton utilisateur (`403` pour un service principal) ; le JWT modérateur
+  n'est renvoyé qu'à la création et n'est pas affiché par le portail ; homelab : une
+  instance JVB, pas de HA multi-nœuds, pas d'enregistrement/transcription par défaut,
+  UDP/10000 ou TURN/TCP 443.
+
+## MiniCloud Drive
+
+- Backend interne : Sync-in (adaptateur injectable ou `MINICLOUD_DRIVE_*`).
+- Permission RBAC : `shared/drive/use`.
+- Les ressources `storage/drive` restent disponibles pour les drives dédiés.
+
+## MiniCloud VPN self-service
+
+- Service partagé WireGuard ; permission RBAC : `shared/vpn/connect`.
+- Routes (montées dans `server.go` et présentes dans `/api/v1/openapi.json` pour les
+  chemins principaux) :
+  - `GET /api/v1/tenants/{tenant}/shared-services/vpn/peers` : liste des pairs de
+    l'utilisateur courant, sans clé privée ni configuration ;
+  - `POST /api/v1/tenants/{tenant}/shared-services/vpn/peers` : crée un pair et renvoie
+    `config` + `privateKey` une seule fois ;
+  - `GET /api/v1/tenants/{tenant}/shared-services/vpn/peers/{peer}/config` (alias
+    `GET .../shared-services/vpn/config/{peer}`) : renvoie la configuration du pair
+    depuis le cache mémoire ou le secret chiffré persisté ;
+  - `DELETE /api/v1/tenants/{tenant}/shared-services/vpn/peers/{peer}` : révoque le
+    pair.
+- Chaque utilisateur ne voit, ne configure et ne révoque que ses propres pairs ; un
+  pair d'un autre utilisateur répond `404`. La configuration et la clé privée ne
+  figurent jamais dans l'audit, les logs ou les listes. La configuration est chiffrée
+  dans le coffre de secrets (`SecretRef`) et mise en cache mémoire ; si le secret est
+  absent ou illisible, `GET .../config` répond `404 config_unavailable`.
+- Configuration serveur : adaptateur injecté ou `MINICLOUD_VPN_BACKEND_URL`,
+  `MINICLOUD_VPN_ENDPOINT`, `MINICLOUD_VPN_SERVER_PUBLIC_KEY`, `MINICLOUD_VPN_DNS`,
+  `MINICLOUD_VPN_ALLOWED_IPS`, `MINICLOUD_VPN_MAX_PEERS`,
+  `MINICLOUD_VPN_KEEPALIVE`. Sans configuration, les routes peers répondent `503
+  shared_service_unavailable`.
+- Surfaces : CLI `minicloud platform vpn status`, `platform vpn peers
+  list|create|config|revoke`, `platform shared-accounts --service vpn`, portail
+  **Plateforme → Services MiniCloud → MiniCloud VPN** (état, pairs, configuration,
+  révocation), Terraform `minicloud_vpn_peer` et data source `minicloud_vpn_peers`.
+
+## Permissions et administration
+
+Actions RBAC spécifiques au scope tenant :
+
+- `shared/chat/use`
+- `shared/meet/create`
+- `shared/drive/use`
+- `shared/vpn/connect`
+
+Elles sont accordées aux rôles intégrés `owner`/`contributor`/`operator` et peuvent être
+attribuées sélectivement via un rôle personnalisé ou un groupe.
+
+Vérifications utiles :
+
+```bash
+go test ./internal/server -run 'TestShared'
+go test ./internal/integration -run 'TestAdminSurface|TestBootstrap|TestDatabaseCredential'
+curl -fsS -H "Authorization: Bearer $TOKEN" \
+  https://cloud.example/api/v1/tenants/acme/shared-services/access
+curl -fsS -H "Authorization: Bearer $TOKEN" \
+  https://cloud.example/api/v1/tenants/acme/shared-services/config
+curl -fsS -H "Authorization: Bearer $TOKEN" \
+  https://cloud.example/api/v1/tenants/acme/shared-services/vpn/peers
+```

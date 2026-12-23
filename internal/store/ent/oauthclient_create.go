@@ -52,6 +52,20 @@ func (_c *OAuthClientCreate) SetNillablePublic(v *bool) *OAuthClientCreate {
 	return _c
 }
 
+// SetPrincipalUID sets the "principal_uid" field.
+func (_c *OAuthClientCreate) SetPrincipalUID(v string) *OAuthClientCreate {
+	_c.mutation.SetPrincipalUID(v)
+	return _c
+}
+
+// SetNillablePrincipalUID sets the "principal_uid" field if the given value is not nil.
+func (_c *OAuthClientCreate) SetNillablePrincipalUID(v *string) *OAuthClientCreate {
+	if v != nil {
+		_c.SetPrincipalUID(*v)
+	}
+	return _c
+}
+
 // SetSecretHash sets the "secret_hash" field.
 func (_c *OAuthClientCreate) SetSecretHash(v string) *OAuthClientCreate {
 	_c.mutation.SetSecretHash(v)
@@ -62,6 +76,20 @@ func (_c *OAuthClientCreate) SetSecretHash(v string) *OAuthClientCreate {
 func (_c *OAuthClientCreate) SetNillableSecretHash(v *string) *OAuthClientCreate {
 	if v != nil {
 		_c.SetSecretHash(*v)
+	}
+	return _c
+}
+
+// SetClientCertificate sets the "client_certificate" field.
+func (_c *OAuthClientCreate) SetClientCertificate(v string) *OAuthClientCreate {
+	_c.mutation.SetClientCertificate(v)
+	return _c
+}
+
+// SetNillableClientCertificate sets the "client_certificate" field if the given value is not nil.
+func (_c *OAuthClientCreate) SetNillableClientCertificate(v *string) *OAuthClientCreate {
+	if v != nil {
+		_c.SetClientCertificate(*v)
 	}
 	return _c
 }
@@ -143,9 +171,17 @@ func (_c *OAuthClientCreate) defaults() {
 		v := oauthclient.DefaultPublic
 		_c.mutation.SetPublic(v)
 	}
+	if _, ok := _c.mutation.PrincipalUID(); !ok {
+		v := oauthclient.DefaultPrincipalUID
+		_c.mutation.SetPrincipalUID(v)
+	}
 	if _, ok := _c.mutation.SecretHash(); !ok {
 		v := oauthclient.DefaultSecretHash
 		_c.mutation.SetSecretHash(v)
+	}
+	if _, ok := _c.mutation.ClientCertificate(); !ok {
+		v := oauthclient.DefaultClientCertificate
+		_c.mutation.SetClientCertificate(v)
 	}
 	if _, ok := _c.mutation.Trusted(); !ok {
 		v := oauthclient.DefaultTrusted
@@ -182,6 +218,14 @@ func (_c *OAuthClientCreate) check() error {
 	if _, ok := _c.mutation.Public(); !ok {
 		return &ValidationError{Name: "public", err: errors.New(`ent: missing required field "OAuthClient.public"`)}
 	}
+	if _, ok := _c.mutation.PrincipalUID(); !ok {
+		return &ValidationError{Name: "principal_uid", err: errors.New(`ent: missing required field "OAuthClient.principal_uid"`)}
+	}
+	if v, ok := _c.mutation.PrincipalUID(); ok {
+		if err := oauthclient.PrincipalUIDValidator(v); err != nil {
+			return &ValidationError{Name: "principal_uid", err: fmt.Errorf(`ent: validator failed for field "OAuthClient.principal_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.SecretHash(); !ok {
 		return &ValidationError{Name: "secret_hash", err: errors.New(`ent: missing required field "OAuthClient.secret_hash"`)}
 	}
@@ -189,6 +233,9 @@ func (_c *OAuthClientCreate) check() error {
 		if err := oauthclient.SecretHashValidator(v); err != nil {
 			return &ValidationError{Name: "secret_hash", err: fmt.Errorf(`ent: validator failed for field "OAuthClient.secret_hash": %w`, err)}
 		}
+	}
+	if _, ok := _c.mutation.ClientCertificate(); !ok {
+		return &ValidationError{Name: "client_certificate", err: errors.New(`ent: missing required field "OAuthClient.client_certificate"`)}
 	}
 	if _, ok := _c.mutation.Trusted(); !ok {
 		return &ValidationError{Name: "trusted", err: errors.New(`ent: missing required field "OAuthClient.trusted"`)}
@@ -241,9 +288,17 @@ func (_c *OAuthClientCreate) createSpec() (*OAuthClient, *sqlgraph.CreateSpec) {
 		_spec.SetField(oauthclient.FieldPublic, field.TypeBool, value)
 		_node.Public = value
 	}
+	if value, ok := _c.mutation.PrincipalUID(); ok {
+		_spec.SetField(oauthclient.FieldPrincipalUID, field.TypeString, value)
+		_node.PrincipalUID = value
+	}
 	if value, ok := _c.mutation.SecretHash(); ok {
 		_spec.SetField(oauthclient.FieldSecretHash, field.TypeString, value)
 		_node.SecretHash = value
+	}
+	if value, ok := _c.mutation.ClientCertificate(); ok {
+		_spec.SetField(oauthclient.FieldClientCertificate, field.TypeString, value)
+		_node.ClientCertificate = value
 	}
 	if value, ok := _c.mutation.RedirectUris(); ok {
 		_spec.SetField(oauthclient.FieldRedirectUris, field.TypeJSON, value)

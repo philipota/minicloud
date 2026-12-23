@@ -1,0 +1,586 @@
+# MiniCloud et homelab — guide complet en images
+
+Ce guide présente le produit MiniCloud, le portail, **tous les services du
+catalogue**, les **services communs/partagés**, les **services réellement
+utilisés par le homelab** et ceux qui **ne le sont pas**, avec des captures
+d'écran réelles du portail servi par `cloudd`.
+
+Les captures ont été prises le 23 décembre 2026 depuis le portail SvelteKit
+compilé et embarqué dans `cloudd`, sur un tenant de démonstration `homelab`
+(souscription `default`, projet `homelab`, groupes `data` et `apps`) reproduisant
+les ressources du HCL `examples/homelab/platform/main.tf`, complété par des
+données de démonstration (services partagés, coffre natif, identité managée,
+vault sets). Les valeurs sensibles affichées sont factices. Les captures ne
+constituent pas une source de vérité du HCL : celle-ci reste
+[`examples/homelab/platform/main.tf`](../examples/homelab/platform/main.tf) et
+l'inventaire détaillé
+[`reference/services-homelab-inventory.md`](reference/services-homelab-inventory.md).
+
+## 1. Vue d'ensemble du produit
+
+MiniCloud est un control plane homelab générique écrit en Go, livré avec :
+
+- **`cloudd`** : serveur unique (API REST `/api/v1`, portail web embarqué,
+  contrôleur de réconciliation, DNS autoritaire et ingress TLS/ACME optionnels) ;
+- **`minicloud`** : CLI unifié (API, identité, secrets, coffre natif, SaaS
+  local, releases, cycle de vie local ; `cloudctl` reste un alias de
+  compatibilité) ;
+- **portail SvelteKit** : accueil, ressources, architecture, organisation,
+  identité & accès, coffre, services MiniCloud, messagerie & DNS, réglages,
+  activité ;
+- **provider OpenTofu `minicloud/minicloud`** et exemple homelab en deux couches
+  (`bootstrap/` hôte + `platform/` tenant).
+
+Documentation associée :
+
+| Sujet | Document |
+| --- | --- |
+| Installation, releases, exploitation, TLS/DNS/ACME, identité, sauvegardes | [Administration](administration.md) |
+| CLI, portail, API, provider OpenTofu, exemples de commandes | [Utilisation](usage.md) |
+| Architecture, contrats, limites et sécurité | [Architecture](architecture.md) |
+| Déploiement homelab pas-à-pas | [Exemple homelab](examples/homelab.md) |
+| Inventaire exhaustif services/catalogue/homelab | [Inventaire services et homelab](reference/services-homelab-inventory.md) |
+| Migration des surfaces neutres (CLI/OpenTofu/audit/portail) | [Migration vendor-neutral](operations/migration-vendor-neutral.md) |
+| Database Studio externe LibreDB (configuration, gouvernance, exploitation) | [MiniCloud Database Studio](operations/libredb-studio.md) |
+| Matrices de compatibilité et limites | [Compatibilité SDK](compatibility/cloud-sdk-matrix.md), [surfaces compat](operations/cloud-compat-surfaces.md), [matrice d'administration](reference/admin-surface-matrix.md) |
+
+## 2. Connexion et vue d'ensemble du portail
+
+La connexion au portail se fait via MiniCloud Identity (session ou service
+principal). En cas d'absence d'authentification, toutes les URL du portail
+affichent l'écran de connexion.
+
+![Écran de connexion MiniCloud Identity](screenshots/minicloud-identity-login.png)
+
+L'accueil présente le périmètre actif (tenant, souscription), les compteurs de
+projets et ressources, les ressources récentes et les opérations récentes. La
+mise en page est responsive et vérifiée en mobile (390 px de large) sans
+débordement horizontal ni erreur console/CSP.
+
+![Accueil du portail](screenshots/minicloud-overview.png)
+
+![Accueil du portail en mobile](screenshots/minicloud-mobile.png)
+
+## 3. Exploiter les ressources
+
+### 3.1 Explorateur et création
+
+L'explorateur `/resources` permet de rechercher par nom ou UID et de filtrer
+par type, état, projet et groupe de ressources. Le bouton « Créer une
+ressource » ouvre `/resources/new`, qui liste **tous les types publics du
+catalogue** avec leur description et leurs plans.
+
+![Explorateur de ressources](screenshots/minicloud-resources.png)
+
+![Création de ressource — exemple PostgreSQL](screenshots/minicloud-resource-create.png)
+
+### 3.2 Fiche ressource et actions
+
+La fiche `/resources/{uid}` présente les informations, l'état et les sorties
+de la ressource, puis les onglets **Vue d'ensemble**, **Actions**, **Secrets**,
+**Credentials DB**, **Accès & identité** et **Activité**. Elle permet aussi
+l'export Terraform et la suppression.
+
+![Fiche de la ressource SQL PostgreSQL](screenshots/minicloud-resource-sql.png)
+
+![Fiche de la ressource KeyVault](screenshots/minicloud-resource-keyvault.png)
+
+![Onglet Actions d'une ressource](screenshots/minicloud-resource-actions.png)
+
+![Onglet Accès & identité d'une ressource](screenshots/minicloud-resource-identity.png)
+
+Pour une ressource sans identité managée, l'onglet Accès & identité propose de
+l'activer ; pour une ressource qui en dispose, il affiche `principalId`,
+`clientId` et le type `SystemAssigned` (voir aussi
+[§4 Identité](#4-organisation-identit%C3%A9-et-coffre)).
+
+### 3.3 Architecture logique et vue cloud
+
+`/resources/architecture` affiche le graphe des ressources de la souscription
+active en deux modes : **Plan logique** (tenant › souscription › projet ›
+groupes › ressources) et **Vue cloud** (sous-réseaux public/privé, endpoints et
+exposition). Les nœuds sont sélectionnables et ouvrent la fiche ressource.
+
+![Architecture — plan logique](screenshots/minicloud-architecture.png)
+
+![Architecture — vue cloud](screenshots/minicloud-architecture-cloud.png)
+
+## 4. Organisation, identité et coffre
+
+### 4.1 Organisation
+
+- `/organization/subscriptions` : souscriptions du tenant, plan et état.
+- `/organization/projects` : projets de la souscription active, nombre de
+  groupes et de ressources.
+- `/organization/projects/{projet}` : groupes de ressources du projet et accès
+  filtré aux ressources.
+
+![Souscriptions](screenshots/minicloud-subscriptions.png)
+
+![Projets](screenshots/minicloud-organization.png)
+
+![Projet homelab](screenshots/minicloud-project-homelab.png)
+
+### 4.2 Identité et accès
+
+Les écrans couvrent les utilisateurs locaux/fédérés, les groupes, les
+applications OIDC (confidentielles ou publiques PKCE, redirects, scopes), les
+rôles applicatifs et mappings groupe → rôle, les rôles & attributions RBAC et
+les identités managées des ressources.
+
+![Utilisateurs](screenshots/minicloud-identity-users.png)
+
+![Groupes](screenshots/minicloud-identity-groups.png)
+
+![Applications OIDC](screenshots/minicloud-identity-applications.png)
+
+![Détail d'une application — rôles et mappings](screenshots/minicloud-identity-application-roles.png)
+
+![Rôles et attributions](screenshots/minicloud-identity-roles.png)
+
+![Identités managées](screenshots/minicloud-identity-managed-identities.png)
+
+### 4.3 Coffre natif
+
+`/vault` gère les **secret sets** natifs MiniCloud (AES-256-GCM, AAD liée au
+coffre, rotation de clé, historique versionné). À ne pas confondre avec les
+secrets d'une ressource `security/keyvault`, visibles dans la fiche de la
+ressource KeyVault (onglet **Secrets**).
+
+![Coffre de secrets natif](screenshots/minicloud-vault.png)
+
+## 5. Tous les services disponibles dans le catalogue
+
+Le catalogue public (`GET /api/v1/catalog`) expose **14 types de ressources**
+regroupés en **12 contrats de service** (`GET /api/v1/services`). Huit alias
+legacy supplémentaires restent enregistrés pour compatibilité mais sont masqués
+du catalogue public (voir [§7](#7-services-disponibles-non-utilis%C3%A9s-par-le-homelab)).
+Le catalogue n'a pas de champ catégorie : les regroupements ci-dessous sont
+éditoriaux.
+
+| Type `provider/kind` | Nom affiché | Nature / backend | Utilisé par le homelab |
+| --- | --- | --- | --- |
+| `sql/postgresql` | MiniCloud SQL PostgreSQL | PostgreSQL 17 conteneurisé | Oui |
+| `sql/mariadb` | MiniCloud SQL MariaDB | MariaDB 11.4 conteneurisé | Non |
+| `cache/valkey` | MiniCloud Cache Valkey | Valkey 8 conteneurisé | Non |
+| `cache/memcached` | MiniCloud Memcached | Memcached 1.6 conteneurisé | Non |
+| `storage/object` | MiniCloud Object Storage | MinIO conteneurisé (S3 + Blob REST) | Non (le homelab utilise l'alias `storage/s3`) |
+| `storage/drive` | MiniCloud Drive | Sync-in conteneurisé | Oui |
+| `dev/git` | MiniCloud Git | Forgejo 13 conteneurisé | Oui |
+| `web/static` | MiniCloud Web | nginx 1.29 conteneurisé | Oui |
+| `messaging/broker` | MiniCloud Messaging | ActiveMQ Artemis 2.57.0 | Oui |
+| `network/dns-zone` | MiniCloud DNS | Natif control plane | Oui |
+| `network/vpn` | MiniCloud VPN | wg-easy 15 / WireGuard | Oui |
+| `security/keyvault` | MiniCloud KeyVault | Natif AES-GCM | Oui |
+| `compute/container-app` | MiniCloud Container App | Natif OCI/Podman/k3s | Oui |
+| `notify/notify` | MiniCloud Notify | Natif control plane | Oui |
+
+Chaque capture ci-dessous montre l'écran réel `/resources/new` avec le type
+sélectionné, sa description et son plan par défaut.
+
+### 5.1 Données, cache et stockage
+
+#### MiniCloud SQL PostgreSQL (`sql/postgresql`)
+
+Base relationnelle managée avec sauvegardes, restauration, rotation de secret
+et redémarrage. Plans `small` (250m/256MB/10GB), `medium`
+(500m/512MB/50GB), `large` (1000m/1024MB/100GB). Utilisé par le homelab pour la
+base `homelab` (base applicative `app`, utilisateur `app`).
+
+![Catalogue — MiniCloud SQL PostgreSQL](screenshots/minicloud-catalog-sql-postgresql.png)
+
+#### MiniCloud SQL MariaDB (`sql/mariadb`)
+
+Même contrat SQL et mêmes plans que PostgreSQL sur moteur MariaDB 11.4. Non
+utilisé par le homelab.
+
+![Catalogue — MiniCloud SQL MariaDB](screenshots/minicloud-catalog-sql-mariadb.png)
+
+> **TiDB n'est pas un service client** : il est uniquement utilisable comme base
+> de travail externe du control plane MiniCloud (`--database tidb-external`) et
+> n'apparaît ni dans le catalogue, ni dans les connexions DB Studio.
+
+#### MiniCloud Cache Valkey (`cache/valkey`)
+
+Cache clé/valeur persistant AOF avec mot de passe généré, sauvegardes et TLS.
+Plans `small` (100m/128MB/2GB), `medium` (250m/512MB/10GB), `large`
+(500m/1024MB/50GB). Non utilisé par le homelab.
+
+![Catalogue — MiniCloud Cache Valkey](screenshots/minicloud-catalog-cache-valkey.png)
+
+#### MiniCloud Memcached (`cache/memcached`)
+
+Cache mémoire éphémère exposé via TLS interne. Plans `small`
+(50m/64MB/1GB), `medium` (100m/256MB/1GB). Non utilisé par le homelab.
+
+![Catalogue — MiniCloud Memcached](screenshots/minicloud-catalog-cache-memcached.png)
+
+#### MiniCloud Object Storage (`storage/object`)
+
+Stockage objet MinIO unifié exposant S3 et Blob REST sur les mêmes buckets,
+avec sauvegardes, rotation et restauration. Non utilisé directement par le
+homelab, qui déclare à la place l'alias legacy `storage/s3` (même moteur
+MinIO).
+
+![Catalogue — MiniCloud Object Storage](screenshots/minicloud-catalog-storage-object.png)
+
+#### MiniCloud Drive (`storage/drive`)
+
+Drive dédié de souscription basé sur Sync-in : API documentaire, WebDAV,
+synchronisation et sauvegardes. À distinguer du service partagé `drive` de
+`/platform/services`. Utilisé par le homelab (`files`).
+
+![Catalogue — MiniCloud Drive](screenshots/minicloud-catalog-storage-drive.png)
+
+### 5.2 Applications, messagerie, réseau et sécurité
+
+#### MiniCloud Git (`dev/git`)
+
+Forge Git managée (Forgejo 13) avec dépôts, revues, interface web, compte
+admin initial et configuration OIDC. Utilisé par le homelab (`forgejo`).
+
+![Catalogue — MiniCloud Git](screenshots/minicloud-catalog-dev-git.png)
+
+#### MiniCloud Web (`web/static`)
+
+Site statique managé derrière nginx avec fichiers déclarés dans la spec.
+Utilisé par le homelab (`site`).
+
+![Catalogue — MiniCloud Web](screenshots/minicloud-catalog-web-static.png)
+
+#### MiniCloud Messaging (`messaging/broker`)
+
+Courtier managé ActiveMQ Artemis pour files, événements et MQTT, avec comptes,
+clients, adresses, queues, topics, TLS et sauvegardes. Utilisé par le homelab
+(`broker`).
+
+![Catalogue — MiniCloud Messaging](screenshots/minicloud-catalog-messaging-broker.png)
+
+#### MiniCloud DNS (`network/dns-zone`)
+
+Zone DNS autoritaire gérée nativement par le control plane, sans composant
+externe ; actions `put-record` et `delete-record`. Utilisé par le homelab
+(`internal`, domaine `home.lab`).
+
+![Catalogue — MiniCloud DNS](screenshots/minicloud-catalog-network-dns-zone.png)
+
+#### MiniCloud VPN (`network/vpn`)
+
+Passerelle VPN dédiée de souscription (wg-easy 15) avec serveur, réseau, DNS et
+pairs WireGuard déclarés. À distinguer du service partagé `vpn` self-service de
+`/platform/services`. Utilisé par le homelab (`vpn` + pair `laptop`).
+
+![Catalogue — MiniCloud VPN](screenshots/minicloud-catalog-network-vpn.png)
+
+#### MiniCloud KeyVault (`security/keyvault`)
+
+Coffre de secrets natif versionné avec chiffrement AES-GCM, rotation et audit.
+Utilisé par le homelab (`secrets`) pour 7 secrets d'infrastructure référencés
+uniquement par nom dans les specs.
+
+![Catalogue — MiniCloud KeyVault](screenshots/minicloud-catalog-security-keyvault.png)
+
+#### MiniCloud Container App (`compute/container-app`)
+
+Application conteneurisée managée avec secrets montés, sondes, fichiers et
+identité système. Utilisé par le homelab (`portal`).
+
+![Catalogue — MiniCloud Container App](screenshots/minicloud-catalog-compute-container-app.png)
+
+#### MiniCloud Notify (`notify/notify`)
+
+Service natif de canaux et messages géré par le control plane (API et audit).
+Utilisé par le homelab (`notify`, canal `ops` de type webhook).
+
+![Catalogue — MiniCloud Notify](screenshots/minicloud-catalog-notify-notify.png)
+
+## 6. Services communs et services partagés
+
+`GET /api/v1/platform/services` expose **11 services plateforme** hors
+souscription :
+
+| Catégorie | Services |
+| --- | --- |
+| Socle | `control-plane` |
+| Identité & accès | `identity` |
+| Réseau & edge | `ingress`, `dns-pool`, `vpn` |
+| Sécurité | `vault-pool` |
+| Notifications | `notify-pool` |
+| Données | `dbstudio` (MiniCloud Database Studio, composant externe LibreDB) |
+| Communication | `chat`, `meet` |
+| Stockage & fichiers | `drive` |
+
+Parmi eux, **4 services communs** ont un cycle de vie « services partagés »
+dédié dans le portail et l'API : `chat`, `meet`, `drive`, `vpn`. Ils disposent
+de permissions RBAC dédiées (`shared/chat/use`, `shared/meet/create`,
+`shared/drive/use`, `shared/vpn/connect`), d'un registre de comptes
+automatiquement synchronisés avec les utilisateurs actifs, d'une configuration
+persistée versionnée (avec `ETag`/`If-Match`, champs sensibles refusés) et
+d'actions de resynchronisation. Sans adaptateur backend configuré côté serveur,
+la resynchronisation renvoie `not_configured` et les opérations VPN/Meet
+spécifiques peuvent être indisponibles ou utiliser le fallback contrôlé.
+`dbstudio` est un service plateforme à part : il n'a ni registre de comptes
+partagés ni configuration `shared-services`, mais utilise
+`shared/dbstudio/use` + `databases/read` et s'appuie sur un LibreDB Studio
+externe exploité par l'opérateur.
+
+Vue générale de l'écran `/platform/services` (liste des 11 services, droits
+effectifs, santé plateforme et PKI interne) :
+
+![Services MiniCloud — vue générale](screenshots/minicloud-platform-services.png)
+
+### 6.1 Communication — Chat, Meet, Drive et VPN
+
+- **MiniCloud Chat** : messagerie instantanée et groupes/MUC ; compte créé
+  automatiquement pour chaque utilisateur actif (JID externe déterministe).
+- **MiniCloud Meet** : visioconférence ; création de réunion par un utilisateur
+  actif, lien invité, lobby, quota, configuration persistée. Les opérations de
+  création/détail/révocation exigent un principal **utilisateur** (pas un
+  service principal).
+- **MiniCloud Drive** : espace de fichiers personnel synchronisé, compte et
+  quota automatiques. Le Drive de souscription `storage/drive` reste distinct.
+- **MiniCloud VPN** : accès WireGuard self-service personnel ; paires isolés par
+  utilisateur, configuration/clé privée affichée uniquement à la création ou via
+  l'endpoint de configuration autorisé, jamais dans les listes ou l'audit.
+
+![Services MiniCloud — Chat](screenshots/minicloud-platform-chat.png)
+
+![Services MiniCloud — Meet](screenshots/minicloud-platform-meet.png)
+
+![Services MiniCloud — Drive](screenshots/minicloud-platform-drive.png)
+
+![Services MiniCloud — VPN](screenshots/minicloud-platform-vpn.png)
+
+> Les captures montrent un exemple de réunion (`Point hebdomadaire homelab`)
+> et des configurations de démonstration ; le HCL du homelab ne déclare aucun
+> service partagé (voir [§7](#7-services-disponibles-non-utilis%C3%A9s-par-le-homelab)).
+
+### 6.2 MiniCloud Database Studio — LibreDB externe
+
+**MiniCloud Database Studio** expose dans le portail un point d'entrée vers un
+**LibreDB Studio externe** exploité par l'opérateur (MiniCloud ne déploie ni le
+conteneur Studio ni son PostgreSQL de gouvernance). Le panneau affiche l'URL
+publique, l'état de gouvernance, le canari de scellement, le bouton « Ouvrir
+DB Studio » et la liste des bases SQL **autorisées par le RBAC** de
+l'utilisateur courant :
+
+- permissions requises : `shared/dbstudio/use` au scope tenant et
+  `databases/read` sur la ressource SQL (héritage projet/groupe/ressource) ;
+- seuls les types client `sql/postgresql`, `db/postgresql`, `sql/mariadb` et
+  `sql/mysql` (alias MariaDB) sont projetés ; **TiDB est réservé à la base de
+  travail externe du control plane (`--database tidb-external`)** et n'est jamais
+  une ressource client ni une connexion Studio ;
+- MiniCloud provisionne un utilisateur SQL read-only dédié par connexion et
+  scelle son mot de passe en `lsb1` côté serveur ; le navigateur ne reçoit que
+  des métadonnées (nom, base, moteur, groupe, lecture seule), jamais de mot de
+  passe ni d'enveloppe scellée ;
+- la suppression/désactivation d'un utilisateur ou d'une base révoque les
+  grants et sessions ; le détail de configuration, la rotation de clé et le
+  déploiement externe sont dans
+  [MiniCloud Database Studio](operations/libredb-studio.md) et
+  [`examples/libredb-studio/`](../examples/libredb-studio/README.md).
+
+La capture réelle ci-dessous est prise avec un **utilisateur local** connecté
+via MiniCloud Identity (Bob, rôle `owner`) : la connexion PostgreSQL
+`homelab/data/homelab/app (postgres)` est dérivée de la ressource
+`sql/postgresql` `homelab` et affichée en lecture seule. Dans la démo locale,
+aucun DSN de gouvernance n'est configuré : l'état affiché est donc honnêtement
+`not_configured` et le canari « non vérifié ».
+
+![Services MiniCloud — MiniCloud Database Studio](screenshots/minicloud-platform-dbstudio.png)
+
+### 6.3 Messagerie & DNS (surfaces de management HTTP)
+
+L'écran `/platform/messaging-dns` expose deux surfaces cloud-compat distinctes
+des ressources de souscription :
+
+- management HTTP de messagerie (files, topics, subscriptions, messages) via un
+  adaptateur broker/administrateur injecté côté serveur ; sans adaptateur, les
+  appels répondent 503 et la passerelle wire AMQP/CBS n'est pas exposée par
+  cette page ;
+- gestion DNS (zones et record sets) adossée au backend `StoreDNSBackend`
+  attaché par défaut par `server.New` quand un store existe, qui lit/écrit les
+  ressources `network/dns-zone` et leurs records persistés.
+
+![Messagerie & DNS](screenshots/minicloud-platform-messaging-dns.png)
+
+### 6.4 Réglages et activité
+
+- `/platform/settings` : sections versionnées validées par JSON Schema
+  (`identity`, `tls`, `ingress`, `backup`, `retention`, `quotas`,
+  `notifications`, `security`, `runtime`, `autonomy`), édition formulaire ou
+  JSON avancé, champs secrets en écriture seule.
+- `/platform/activity` : opérations et journal d'audit du projet sélectionné,
+  détail d'opération et relance des opérations en échec.
+
+![Réglages — section autonomy](screenshots/minicloud-settings-autonomy.png)
+
+![Réglages — section quotas](screenshots/minicloud-settings-quotas.png)
+
+![Activité — opérations](screenshots/minicloud-activity.png)
+
+## 7. Services disponibles non utilisés par le homelab
+
+Le homelab est volontairement minimal : il ne déclare ni les 4 types publics
+ci-dessous, ni les alias legacy masqués, ni aucun service partagé, vault set,
+clé transit ou gateway.
+
+### 7.1 Types publics non utilisés (4)
+
+| Type | Nom | Pourquoi il n'est pas dans le homelab | Capture |
+| --- | --- | --- | --- |
+| `sql/mariadb` | MiniCloud SQL MariaDB | Le homelab utilise PostgreSQL | [`screenshots/minicloud-catalog-sql-mariadb.png`](screenshots/minicloud-catalog-sql-mariadb.png) |
+| `cache/valkey` | MiniCloud Cache Valkey | Aucun cache applicatif déclaré dans le HCL | [`screenshots/minicloud-catalog-cache-valkey.png`](screenshots/minicloud-catalog-cache-valkey.png) |
+| `cache/memcached` | MiniCloud Memcached | Aucun cache éphémère déclaré dans le HCL | [`screenshots/minicloud-catalog-cache-memcached.png`](screenshots/minicloud-catalog-cache-memcached.png) |
+| `storage/object` | MiniCloud Object Storage | Le homelab utilise l'alias legacy `storage/s3` du même moteur MinIO | [`screenshots/minicloud-catalog-storage-object.png`](screenshots/minicloud-catalog-storage-object.png) |
+
+### 7.2 Alias legacy masqués (8)
+
+Ces types restent résolvables par l'API/CLI/OpenTofu et par le provider, mais
+n'apparaissent pas dans `GET /api/v1/catalog` ni dans les captures du catalogue
+public :
+
+| Type masqué | Nom affiché | Équivalent / note | Utilisé par le homelab |
+| --- | --- | --- | --- |
+| `storage/s3` | MiniCloud S3 (legacy) | Ancien alias vers `storage/object` (MinIO, contrat `s3@2025.1`) | **Oui** |
+| `sql/mysql` | MiniCloud SQL MySQL (legacy) | Redirigé vers MariaDB ; MySQL n'est plus déployé | Non |
+| `db/postgresql` | PostgreSQL (legacy) | Ancien type prototype | Non |
+| `db/redis` | MiniCloud Cache (legacy) | Redirigé vers Valkey | Non |
+| `messaging/artemis` | MiniCloud Messaging (legacy) | Alias de `messaging/broker` | Non |
+| `messaging/eventbroker` | MiniCloud Messaging (legacy) | Ancien alias événements | Non |
+| `messaging/mqtt` | MiniCloud Messaging (legacy) | Ancien alias MQTT | Non |
+| `notify/gotify` | MiniCloud Notify (legacy) | Alias Gotify natif | Non |
+
+### 7.3 Services partagés et surfaces hors catalogue non déclarés par le HCL
+
+- **Services partagés `chat`, `meet`, `drive`, `vpn`** : la plateforme les
+  expose toujours dans `/platform/services`, mais le HCL du homelab ne déclare
+  ni `minicloud_shared_service`, ni réunion, ni pair VPN partagé.
+- **MiniCloud Database Studio (`dbstudio`)** : le HCL ne déclare pas de
+  configuration Studio ; le composant LibreDB et son PostgreSQL de gouvernance
+  sont externes. Le panneau portail reste visible, mais aucune publication de
+  gouvernance n'est effectuée sans DSN serveur et clé de scellement configurés.
+- **Vault sets** (`minicloud_vault_set`, `/vault`) : non déclarés par le HCL ;
+  seuls les secrets KeyVault de la ressource `security/keyvault` le sont.
+- **Transit keys** (`minicloud_transit_key`, `/api/v1/tenants/{tenant}/transit/*`) :
+  non déclarées.
+- **Gateways réseau SQL/cache** (`/api/v1/gateways...`) : surfaces API montées
+  sans type catalogue dédié, non configurées par le HCL.
+- **Management HTTP messagerie/DNS** : surfaces séparées des ressources du
+  homelab ; le HCL déclare la zone DNS comme ressource `network/dns-zone` et le
+  broker comme ressource `messaging/broker`.
+
+## 8. Le homelab en images : ce qui est réellement déployé
+
+L'exemple homelab est séparé en deux couches OpenTofu :
+
+1. **`bootstrap/`** : installation de l'hôte (`minicloud_host_installation`),
+   setup du tenant et du service principal (`minicloud_host_setup`), et
+   optionnellement sauvegardes hôte (`enable_host_backups = false` par défaut).
+2. **`platform/`** : souscription, projet `homelab`, groupes `data`/`apps`,
+   identité, KeyVault et 7 secrets, 11 ressources catalogue, 6 records DNS,
+   sauvegarde SQL ressource et réglages `autonomy`/`backup`/`quotas`.
+
+### 8.1 Inventaire des 11 ressources du projet `homelab`
+
+| Ressource (nom) | Type déclaré | Groupe | Rôle |
+| --- | --- | --- | --- |
+| `secrets` | `security/keyvault` | `data` | KeyVault `standard`, 7 secrets référencés |
+| `homelab` | `sql/postgresql` | `data` | PostgreSQL, base `app`, utilisateur `app` |
+| `objects` | `storage/s3` *(alias legacy)* | `data` | MinIO, buckets `assets` (versioning) et `backups` |
+| `internal` | `network/dns-zone` | `data` | Zone `home.lab` + 6 records `A` |
+| `forgejo` | `dev/git` | `apps` | Forgejo admin + OIDC |
+| `files` | `storage/drive` | `apps` | Drive dédié, admin + OIDC |
+| `notify` | `notify/notify` | `apps` | Canal `ops` webhook |
+| `broker` | `messaging/broker` | `apps` | Artemis, utilisateur/client/adresse/queue/topic |
+| `vpn` | `network/vpn` | `apps` | wg-easy, réseau `10.8.0.0/24`, pair `laptop` |
+| `site` | `web/static` | `apps` | nginx, fichiers statiques |
+| `portal` | `compute/container-app` | `apps` | nginx, fichier `index.html` |
+
+Identité déclarée : utilisateur `homelab-user`, groupes `admins`/`users`,
+rôle personnalisé `homelab-reader`, attributions `admins → owner` et
+`users → homelab-reader`, applications OIDC `forgejo` et `drive`, rôle
+applicatif `admin` de `forgejo` mappé depuis le groupe `admins`.
+
+DNS déclaré : `git`, `files`, `vpn`, `cloud`, `portal`, `@` (TTL 300, valeur
+`var.public_ip`) — **pas** d'enregistrement `www`.
+
+Voir les captures du projet :
+
+- [`screenshots/minicloud-resources.png`](screenshots/minicloud-resources.png) :
+  les 11 ressources dans l'explorateur ;
+- [`screenshots/minicloud-project-homelab.png`](screenshots/minicloud-project-homelab.png) :
+  groupes `data` et `apps` ;
+- [`screenshots/minicloud-architecture.png`](screenshots/minicloud-architecture.png)
+  et [`screenshots/minicloud-architecture-cloud.png`](screenshots/minicloud-architecture-cloud.png) :
+  dépendances et exposition ;
+- [`screenshots/minicloud-resource-sql.png`](screenshots/minicloud-resource-sql.png),
+  [`screenshots/minicloud-resource-keyvault.png`](screenshots/minicloud-resource-keyvault.png),
+  [`screenshots/minicloud-resource-actions.png`](screenshots/minicloud-resource-actions.png) :
+  fiches et actions ;
+- [`screenshots/minicloud-settings-autonomy.png`](screenshots/minicloud-settings-autonomy.png),
+  [`screenshots/minicloud-settings-quotas.png`](screenshots/minicloud-settings-quotas.png) :
+  réglages déclarés par `minicloud_setting`.
+
+### 8.2 Limites et points d'attention du homelab
+
+- L'alias `storage/s3` étant masqué du catalogue public, le portail affiche le
+  type brut `storage/s3` et la fiche ressource ne résout pas ses actions depuis
+  le catalogue public ; l'API/CLI/OpenTofu continuent de fonctionner.
+- Le runtime `local-systemd-podman` est mono-nœud (pas de multi-réplicas ni de
+  rolling update Kubernetes) ; k3s est prévu pour le mono-nœud avec stockage
+  `hostPath`.
+- ACME nécessite une exposition publique réelle (ports 80/443, domaine
+  joignable) ; en homelab fermé, utiliser un certificat statique ou un
+  terminateur TLS local.
+- Le state OpenTofu contient les attributs sensibles (`password`,
+  `client_secret`, valeurs de secrets) : le protéger (`0600` ou backend
+  chiffré), ne jamais le committer.
+- Les images et versions sont paramétrables via `variables.tf`.
+
+## 9. Vérification et reproductibilité des captures
+
+Les captures de ce guide ont été générées avec un vrai navigateur Chromium
+piloté par Playwright contre le portail réellement servi par `cloudd` (serveur
+de démonstration sans réconciliation automatique pour éviter de démarrer des
+conteneurs pendant la prise de vue), avec vérification systématique :
+
+- de la présence des contenus attendus sur chaque écran ;
+- de l'absence de texte `undefined`/`NaN` et de débordement horizontal
+  (`scrollWidth > innerWidth`) en desktop 1440 px et en mobile 390 px ;
+- des requêtes HTTP/console : aucune erreur inattendue (le 404 optionnel de
+  sondage d'identité pour une ressource sans identité managée est géré par
+  l'interface ; le portail n'interroge plus les pairs VPN pour un service
+  principal, ce qui supprime les 403 de console constatés auparavant) ;
+- du rendu visuel de chaque image (pas de barre latérale dupliquée, pas de
+  troncature).
+
+Les commandes de validation produit exécutées avant livraison sont rappelées
+dans le [README](../README.md#vérifications-de-développement) :
+`go test ./...`, `go vet ./...`, tests/vet du provider OpenTofu, `npm run check`
+et `npm run build` du portail, `tofu fmt`/`validate` des exemples homelab,
+`./scripts/scan-secrets.sh .`, `./scripts/ci_local.sh` et `graphify update .`.
+
+## 10. Index des captures
+
+| Capture | Écran / usage |
+| --- | --- |
+| `minicloud-identity-login.png` | Connexion MiniCloud Identity |
+| `minicloud-overview.png`, `minicloud-mobile.png` | Accueil desktop et mobile |
+| `minicloud-resources.png` | Explorateur des ressources |
+| `minicloud-resource-create.png` | Création de ressource |
+| `minicloud-catalog-*.png` | 14 types publics du catalogue sur `/resources/new` |
+| `minicloud-resource.png` | Fiche ressource (Container App) |
+| `minicloud-resource-sql.png` | Fiche SQL PostgreSQL |
+| `minicloud-resource-keyvault.png` | Fiche KeyVault |
+| `minicloud-resource-actions.png` | Onglet Actions |
+| `minicloud-resource-identity.png` | Onglet Accès & identité |
+| `minicloud-architecture.png`, `minicloud-architecture-cloud.png` | Architecture logique et vue cloud |
+| `minicloud-subscriptions.png`, `minicloud-organization.png`, `minicloud-project-homelab.png` | Organisation |
+| `minicloud-identity-users.png`, `groups`, `applications`, `application-roles`, `roles`, `managed-identities` | Identité & accès |
+| `minicloud-vault.png` | Coffre natif (vault sets) |
+| `minicloud-platform-services.png`, `platform-chat.png`, `platform-meet.png`, `platform-drive.png`, `platform-vpn.png`, `platform-dbstudio.png` | Services communs, partagés et MiniCloud Database Studio |
+| `minicloud-platform-messaging-dns.png` | Messagerie & DNS |
+| `minicloud-settings.png`, `minicloud-settings-autonomy.png`, `minicloud-settings-quotas.png` | Réglages versionnés |
+| `minicloud-activity.png` | Opérations et audit |
+| `minicloud-cli-*.png`, `minicloud-database-modes.png` | Captures CLI et modes de base du control plane (voir [Utilisation](usage.md)) |

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/philipota/minicloud/internal/audit"
 	"github.com/philipota/minicloud/internal/auth"
 	"github.com/philipota/minicloud/internal/catalog"
@@ -202,4 +203,125 @@ output "sp_secret" {
 	}
 	_ = json.Marshal
 	_ = time.Second
+}
+
+func TestProviderHostResourcesSchema(t *testing.T) {
+	p := Provider()
+	if err := p.InternalValidate(); err != nil {
+		t.Fatalf("provider InternalValidate: %v", err)
+	}
+
+	hostBlock, ok := p.Schema["host"]
+	if !ok || hostBlock == nil {
+		t.Fatal("provider schema missing `host` block")
+	}
+	if !hostBlock.Optional || hostBlock.MaxItems != 1 {
+		t.Fatalf("host block optional=%v maxItems=%d, want optional single block", hostBlock.Optional, hostBlock.MaxItems)
+	}
+	hostElem, ok := hostBlock.Elem.(*schema.Resource)
+	if !ok {
+		t.Fatalf("host block Elem = %T, want *schema.Resource", hostBlock.Elem)
+	}
+	for _, field := range []string{
+		"transport", "address", "port", "user", "private_key_file", "private_key",
+		"known_hosts_file", "prefix", "state_dir", "systemd_dir",
+	} {
+		if hostElem.Schema[field] == nil {
+			t.Fatalf("host block missing schema field %q", field)
+		}
+	}
+	transport := hostElem.Schema["transport"]
+	if !transport.Required || transport.ValidateFunc == nil {
+		t.Fatalf("host transport required=%v validateFunc=%v, want required with validation", transport.Required, transport.ValidateFunc != nil)
+	}
+	if _, errs := transport.ValidateFunc("local", "transport"); len(errs) != 0 {
+		t.Fatalf("host transport rejected local: %v", errs)
+	}
+	if _, errs := transport.ValidateFunc("ssh", "transport"); len(errs) != 0 {
+		t.Fatalf("host transport rejected ssh: %v", errs)
+	}
+	if _, errs := transport.ValidateFunc("invalid", "transport"); len(errs) == 0 {
+		t.Fatal("host transport accepted invalid value")
+	}
+	if !hostElem.Schema["private_key"].Sensitive {
+		t.Fatal("host private_key must be sensitive")
+	}
+
+	hostResources := map[string][]string{
+		"minicloud_host_installation":    {"prefix", "state_dir", "version", "archive", "systemd", "service_state", "remove_state_on_destroy", "current_version"},
+		"minicloud_host_setup":           {"prefix", "state_dir", "tenant", "admin_subject", "admin_email", "client_id", "client_secret", "credentials_file"},
+		"minicloud_host_backup_repo":     {"path", "passphrase", "passphrase_file", "keep_last", "keep_daily", "keep_weekly", "keep_monthly", "remove_on_destroy"},
+		"minicloud_host_backup_snapshot": {"repo", "passphrase", "state_dir", "resource_uid", "triggers", "delete_on_destroy", "snapshot_id"},
+		"minicloud_host_restore":         {"repo", "passphrase", "snapshot_id", "state_dir", "resource_uid", "triggers", "restored"},
+	}
+	for name, fields := range hostResources {
+		res := p.ResourcesMap[name]
+		if res == nil {
+			t.Fatalf("missing host resource %s", name)
+		}
+		for _, field := range fields {
+			if res.Schema[field] == nil {
+				t.Fatalf("%s missing schema field %q", name, field)
+			}
+		}
+	}
+	if !p.ResourcesMap["minicloud_host_setup"].Schema["client_secret"].Sensitive {
+		t.Fatal("minicloud_host_setup client_secret must be sensitive")
+	}
+	for _, name := range []string{"minicloud_host_backup_repo", "minicloud_host_backup_snapshot", "minicloud_host_restore"} {
+		if !p.ResourcesMap[name].Schema["passphrase"].Sensitive {
+			t.Fatalf("%s passphrase must be sensitive", name)
+		}
+	}
+}
+
+func TestProviderPlatformResourcesSchema(t *testing.T) {
+	p := Provider()
+	if err := p.InternalValidate(); err != nil {
+		t.Fatalf("provider InternalValidate: %v", err)
+	}
+	resources := map[string][]string{
+		"minicloud_subscription":      {"name", "plan", "uid", "state"},
+		"minicloud_resource_lock":     {"project", "resource_group", "name", "kind", "provider_type", "type", "resource_name"},
+		"minicloud_resource_identity": {"project", "resource_group", "provider_type", "type", "name", "principal_id", "client_id", "token_endpoint"},
+		"minicloud_user":              {"name", "email", "password", "disabled", "uid"},
+		"minicloud_group_member":      {"group_uid", "principal_uid"},
+		"minicloud_application":       {"name", "redirect_uris", "scopes", "trusted", "public", "rotation_token", "client_secret"},
+		"minicloud_dns_record":        {"project", "resource_group", "zone", "name", "type", "value", "ttl"},
+		"minicloud_notify_channel":    {"project", "resource_group", "resource", "name", "type", "target"},
+		"minicloud_vault_set":         {"name", "entries", "rotation_token", "uid", "version", "key_version"},
+		"minicloud_transit_key":       {"name", "type", "derived", "convergent", "min_encryption_version", "rotation_token", "latest_version"},
+		"minicloud_setting":           {"section", "value", "version"},
+		"minicloud_resource_backup":   {"project", "resource_group", "provider_type", "type", "name", "triggers", "retain_on_destroy", "backup_uid", "path", "size_bytes", "created_at"},
+		"minicloud_resource_restore":  {"project", "resource_group", "provider_type", "type", "name", "backup_uid", "triggers", "operation_uid", "operation_status"},
+	}
+	for name, fields := range resources {
+		res := p.ResourcesMap[name]
+		if res == nil {
+			t.Fatalf("missing resource %s", name)
+		}
+		for _, field := range fields {
+			if res.Schema[field] == nil {
+				t.Fatalf("%s missing schema field %q", name, field)
+			}
+		}
+	}
+	for _, dataSource := range []string{"minicloud_resource", "minicloud_resource_secret", "minicloud_catalog"} {
+		if p.DataSourcesMap[dataSource] == nil {
+			t.Fatalf("missing data source %s", dataSource)
+		}
+	}
+	for resourceName, field := range map[string]string{
+		"minicloud_user":        "password",
+		"minicloud_application": "client_secret",
+		"minicloud_vault_set":   "entries",
+		"minicloud_setting":     "value",
+	} {
+		if !p.ResourcesMap[resourceName].Schema[field].Sensitive {
+			t.Fatalf("%s.%s must be sensitive", resourceName, field)
+		}
+	}
+	if !p.DataSourcesMap["minicloud_resource_secret"].Schema["value"].Sensitive {
+		t.Fatal("minicloud_resource_secret.value must be sensitive")
+	}
 }

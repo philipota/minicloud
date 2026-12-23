@@ -6,6 +6,32 @@ import (
 	"testing"
 )
 
+func TestDirectoryUserGet(t *testing.T) {
+	e := newEnv(t)
+	status, created, _ := e.do("POST", "/api/v1/tenants/acme/directory/users", e.ownerToken, map[string]any{
+		"name": "Get User", "email": "get@local.test", "password": "password123", "groups": []string{"admins"},
+	}, nil)
+	if status != 201 {
+		t.Fatalf("create user=%d %v", status, created)
+	}
+	uid := created["uid"].(string)
+	status, got, _ := e.do("GET", "/api/v1/tenants/acme/directory/users/"+uid, e.ownerToken, nil, nil)
+	if status != 200 || got["uid"] != uid || got["email"] != "get@local.test" || got["kind"] != "user" || got["hasPassword"] != true {
+		t.Fatalf("get user=%d %v", status, got)
+	}
+	if !strings.Contains(mustJSON(got["localGroups"]), "admins") {
+		t.Fatalf("get user localGroups missing admins: %v", got)
+	}
+	// reader has settings/read, so it may read the user like the list endpoint.
+	if status, _, _ := e.do("GET", "/api/v1/tenants/acme/directory/users/"+uid, e.readerToken, nil, nil); status != 200 {
+		t.Fatalf("reader get user=%d", status)
+	}
+	// missing user and wrong tenant resolve to 404.
+	if status, _, _ := e.do("GET", "/api/v1/tenants/acme/directory/users/missing-uid", e.ownerToken, nil, nil); status != 404 {
+		t.Fatalf("missing user=%d", status)
+	}
+}
+
 func TestDirectoryCRUDManagedIdentityMembershipAndRBAC(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -95,12 +121,12 @@ func TestDirectoryCRUDManagedIdentityMembershipAndRBAC(t *testing.T) {
 	if st, body, _ := e.do("PUT", base, e.ownerToken, map[string]any{"spec": map[string]any{"storageGb": 10}, "plan": "small"}, nil); st != 202 {
 		t.Fatalf("resource put=%d %v", st, body)
 	}
+	e.srv.cfg.PublicURL = e.ts.URL
 	st, id, _ := e.do("PUT", base+"/identity", e.ownerToken, nil, nil)
-	if st != 201 || id["principalId"] == "" || id["identityKey"] == "" {
+	if st != 201 || id["principalId"] == "" {
 		t.Fatalf("enable identity=%d %v", st, id)
 	}
 	miUID := id["principalId"].(string)
-	resourceUID := id["resourceUid"].(string)
 
 	st, sp, _ := e.do("POST", "/api/v1/tenants/acme/servicePrincipals", e.ownerToken, map[string]string{"name": "ci"}, nil)
 	if st != 201 {
@@ -145,11 +171,12 @@ func TestDirectoryCRUDManagedIdentityMembershipAndRBAC(t *testing.T) {
 	if st != 201 {
 		t.Fatalf("direct MI role=%d %v", st, assignment)
 	}
-	st, tok, _ := e.do("POST", "/api/v1/identity/token", "", map[string]string{"resourceUid": resourceUID, "key": id["identityKey"].(string)}, nil)
+	sidecar := newMSISidecar(t, e, id["resourceUid"].(string))
+	st, tok, _ := msiSidecarRequest(t, sidecar.URL, "/metadata/identity/oauth2/token?resource=api://minicloud/all", map[string]string{"Metadata": "true"})
 	if st != 200 || tok["access_token"] == "" {
 		t.Fatalf("MI token=%d %v", st, tok)
 	}
-	miToken := tok["access_token"].(string)
+	miToken := tok["access_token"]
 	if st, body, _ := e.do("GET", "/api/v1/catalog", miToken, nil, nil); st != 200 {
 		t.Fatalf("MI catalog=%d %v", st, body)
 	}

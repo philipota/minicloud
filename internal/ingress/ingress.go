@@ -2,9 +2,12 @@ package ingress
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -15,12 +18,15 @@ import (
 	"time"
 
 	"github.com/caddyserver/certmagic"
+	"github.com/mholt/acmez/v3"
+	"github.com/philipota/minicloud/internal/pki"
 )
 
 type route struct {
-	host   string
-	target string
-	proxy  *httputil.ReverseProxy
+	host     string
+	target   string
+	proxy    *httputil.ReverseProxy
+	internal bool
 }
 
 type certManager interface {
@@ -42,29 +48,152 @@ func (c *certmagicRuntime) RemoveManaged(subjects []certmagic.SubjectIssuer) {
 }
 
 type Server struct {
-	mu      sync.RWMutex
-	routeMu sync.Mutex
-	routes  map[string]*route
-	certs   certManager
-	managed map[string]bool
-	ctx     context.Context
+	mu              sync.RWMutex
+	routeMu         sync.Mutex
+	routes          map[string]*route
+	certs           certManager
+	managed         map[string]bool
+	internalCerts   map[string]*tls.Certificate
+	internalDomains []string
+	pki             *pki.Manager
+	ctx             context.Context
 }
 
 type Config struct {
-	HTTPAddr    string
-	HTTPSAddr   string
-	CertFile    string
-	KeyFile     string
-	StateDir    string
-	ACMEEmail   string
-	ACMEHosts   []string
-	ACMEEnabled bool
+	HTTPAddr          string
+	HTTPSAddr         string
+	CertFile          string
+	KeyFile           string
+	StateDir          string
+	ACMEEmail         string
+	ACMEHosts         []string
+	ACMEEnabled       bool
+	PKI               *pki.Manager
+	InternalDomains   []string
+	CertRenewInterval time.Duration
+	DNS01Solver       acmez.Solver
 }
 
 var hostRE = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
 
 func New() *Server {
-	return &Server{routes: map[string]*route{}, managed: map[string]bool{}}
+	return &Server{routes: map[string]*route{}, managed: map[string]bool{}, internalCerts: map[string]*tls.Certificate{}}
+}
+
+// ConfigureInternalCA enables control-plane TLS for hosts matching one of the
+// internal domains. Those hosts always receive a leaf from the internal CA and
+// are never requested from public ACME.
+func (s *Server) ConfigureInternalCA(m *pki.Manager, domains []string) {
+	normalized := make([]string, 0, len(domains))
+	for _, d := range domains {
+		d = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(d)), ".")
+		if d != "" {
+			normalized = append(normalized, d)
+		}
+	}
+	s.mu.Lock()
+	s.pki = m
+	s.internalDomains = normalized
+	s.mu.Unlock()
+}
+
+func (s *Server) isInternalHost(host string) bool {
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.pki == nil {
+		return false
+	}
+	for _, domain := range s.internalDomains {
+		if host == domain || strings.HasSuffix(host, "."+domain) {
+			return true
+		}
+	}
+	return false
+}
+
+func internalLeafName(host string) string {
+	name := "ingress-" + host
+	if len(name) <= 128 && hostRE.MatchString(host) {
+		return name
+	}
+	sum := sha256.Sum256([]byte(host))
+	return "ingress-" + hex.EncodeToString(sum[:12])
+}
+
+func (s *Server) issueInternalHost(host string, force bool) error {
+	s.mu.RLock()
+	m := s.pki
+	s.mu.RUnlock()
+	if m == nil {
+		return errors.New("PKI interne non configurée")
+	}
+	name := internalLeafName(host)
+	req := pki.CertificateRequest{DNSNames: []string{host}, ServerAuth: true}
+	if force {
+		issued, err := m.IssueCertificate(req)
+		if err != nil {
+			return err
+		}
+		if _, err := m.SaveLeaf(name, issued); err != nil {
+			return err
+		}
+		if err := m.WriteLeafMetadata(name, req); err != nil {
+			return err
+		}
+	}
+	if _, _, _, err := m.EnsureLeaf(name, req, time.Time{}); err != nil {
+		return err
+	}
+	cert, _, err := m.LoadLeaf(name)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.internalCerts[host] = &cert
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *Server) removeInternalHost(host string) {
+	s.mu.Lock()
+	delete(s.internalCerts, host)
+	m := s.pki
+	s.mu.Unlock()
+	if m != nil {
+		_ = m.RemoveLeaf(internalLeafName(host))
+	}
+}
+
+// RenewInternalCertificates checks the internal CA hierarchy and renews any
+// ingress leaf entering its renewal window. It is safe to call periodically.
+func (s *Server) RenewInternalCertificates(ctx context.Context) error {
+	s.mu.RLock()
+	m := s.pki
+	s.mu.RUnlock()
+	if m == nil {
+		return nil
+	}
+	res, err := m.CheckAndRotate(time.Time{})
+	if err != nil {
+		return err
+	}
+	force := res.RootRotated || res.IntermediateRotated
+	s.mu.RLock()
+	hosts := make([]string, 0, len(s.internalCerts))
+	for host := range s.internalCerts {
+		hosts = append(hosts, host)
+	}
+	s.mu.RUnlock()
+	for _, host := range hosts {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err := s.issueInternalHost(host, force); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func normalizeHost(host string) (string, error) {
@@ -143,10 +272,16 @@ func (s *Server) AddRoute(host, target string) error {
 	}
 	s.routeMu.Lock()
 	defer s.routeMu.Unlock()
+	if s.isInternalHost(rt.host) {
+		if err := s.issueInternalHost(rt.host, false); err != nil {
+			return err
+		}
+		rt.internal = true
+	}
 	s.mu.Lock()
 	s.routes[rt.host] = &rt
 	var manage []string
-	if s.certs != nil && !s.managed[rt.host] {
+	if !rt.internal && s.certs != nil && !s.managed[rt.host] {
 		manage = append(manage, rt.host)
 	}
 	s.mu.Unlock()
@@ -167,22 +302,46 @@ func (s *Server) UpdateRoutes(ctx context.Context, routes map[string]string) err
 	}
 	s.routeMu.Lock()
 	defer s.routeMu.Unlock()
-	var manageHosts, unmanageHosts []string
+	// Classify routes first and issue internal certificates before touching
+	// the live route table, so failures leave the previous state intact.
+	for host, rt := range next {
+		if s.isInternalHost(host) {
+			if err := s.issueInternalHost(host, false); err != nil {
+				return err
+			}
+			rt.internal = true
+		}
+	}
+	var manageHosts, unmanageHosts, removedInternal []string
 	s.mu.Lock()
 	for host, rt := range next {
 		cur, exists := s.routes[host]
-		if exists && cur.target == rt.target {
+		if exists && cur.target == rt.target && cur.internal == rt.internal {
 			continue
 		}
 		s.routes[host] = rt
 	}
-	for host := range s.routes {
+	for host, rt := range s.routes {
 		if _, ok := next[host]; !ok {
 			delete(s.routes, host)
+			if rt.internal {
+				removedInternal = append(removedInternal, host)
+			}
+		}
+	}
+	for host := range s.internalCerts {
+		if _, ok := next[host]; !ok {
+			removedInternal = append(removedInternal, host)
 		}
 	}
 	if s.certs != nil {
-		for host := range next {
+		for host, rt := range next {
+			if rt.internal {
+				if s.managed[host] {
+					unmanageHosts = append(unmanageHosts, host)
+				}
+				continue
+			}
 			if !s.managed[host] {
 				manageHosts = append(manageHosts, host)
 			}
@@ -194,7 +353,28 @@ func (s *Server) UpdateRoutes(ctx context.Context, routes map[string]string) err
 		}
 	}
 	s.mu.Unlock()
-	return s.applyCertChanges(ctx, manageHosts, unmanageHosts)
+	for _, host := range uniqueStrings(removedInternal) {
+		if !s.isInternalHost(host) {
+			continue
+		}
+		if _, still := next[host]; still {
+			continue
+		}
+		s.removeInternalHost(host)
+	}
+	return s.applyCertChanges(ctx, manageHosts, uniqueStrings(unmanageHosts))
+}
+
+func uniqueStrings(in []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(in))
+	for _, v := range in {
+		if !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func (s *Server) RemoveRoute(host string) error {
@@ -206,12 +386,17 @@ func (s *Server) RemoveRoute(host string) error {
 		s.mu.Unlock()
 		return errors.New("route introuvable")
 	}
+	rt := s.routes[host]
 	delete(s.routes, host)
 	var unmanage []string
 	if s.certs != nil && s.managed[host] {
 		unmanage = []string{host}
 	}
+	internal := rt != nil && rt.internal
 	s.mu.Unlock()
+	if internal {
+		s.removeInternalHost(host)
+	}
 	return s.applyCertChanges(context.Background(), nil, unmanage)
 }
 
@@ -243,7 +428,7 @@ func newACMEConfig(ctx context.Context, cfg Config) (*certmagic.Config, *certmag
 	var cm *certmagic.Config
 	cache := certmagic.NewCache(certmagic.CacheOptions{GetConfigForCert: func(certmagic.Certificate) (*certmagic.Config, error) { return cm, nil }})
 	cm = certmagic.New(cache, certmagic.Config{Storage: storage})
-	issuer := certmagic.NewACMEIssuer(cm, certmagic.ACMEIssuer{CA: certmagic.LetsEncryptProductionCA, Email: cfg.ACMEEmail, Agreed: true})
+	issuer := certmagic.NewACMEIssuer(cm, certmagic.ACMEIssuer{CA: certmagic.LetsEncryptProductionCA, Email: cfg.ACMEEmail, Agreed: true, DNS01Solver: cfg.DNS01Solver})
 	cm.Issuers = []certmagic.Issuer{issuer}
 	if len(cfg.ACMEHosts) > 0 {
 		if err := cm.ManageSync(ctx, cfg.ACMEHosts); err != nil {
@@ -270,8 +455,14 @@ func (s *Server) Run(ctx context.Context, cfg Config) error {
 		}
 		return nil
 	}
-	if cfg.HTTPSAddr != "" && !useACME && (cfg.CertFile == "" || cfg.KeyFile == "") {
-		return errors.New("certificat TLS statique (CertFile/KeyFile) ou ACME requis pour HTTPS")
+	if cfg.PKI != nil || len(cfg.InternalDomains) > 0 {
+		s.ConfigureInternalCA(cfg.PKI, cfg.InternalDomains)
+	}
+	s.mu.RLock()
+	hasInternal := s.pki != nil
+	s.mu.RUnlock()
+	if cfg.HTTPSAddr != "" && !useACME && (cfg.CertFile == "" || cfg.KeyFile == "") && !hasInternal {
+		return errors.New("certificat TLS statique (CertFile/KeyFile), ACME ou PKI interne requis pour HTTPS")
 	}
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	s.mu.Lock()
@@ -336,6 +527,52 @@ func (s *Server) Run(ctx context.Context, cfg Config) error {
 			return err
 		}
 		tlsCfg.Certificates = []tls.Certificate{cert}
+	}
+	if hasInternal {
+		baseGetCert := tlsCfg.GetCertificate
+		baseCerts := append([]tls.Certificate{}, tlsCfg.Certificates...)
+		tlsCfg.GetCertificate = func(hi *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(hi.ServerName), "."))
+			s.mu.RLock()
+			cert := s.internalCerts[host]
+			s.mu.RUnlock()
+			if cert != nil {
+				return cert, nil
+			}
+			if baseGetCert != nil {
+				return baseGetCert(hi)
+			}
+			if len(baseCerts) > 0 {
+				selected := baseCerts[0]
+				return &selected, nil
+			}
+			return nil, fmt.Errorf("aucun certificat TLS pour %q", host)
+		}
+		tlsCfg.MinVersion = tls.VersionTLS12
+		tlsCfg.NextProtos = []string{"h2", "http/1.1"}
+	}
+	if hasInternal {
+		interval := cfg.CertRenewInterval
+		if interval <= 0 {
+			interval = time.Hour
+		}
+		go func() {
+			if err := s.RenewInternalCertificates(ctx); err != nil {
+				log.Printf("ingress: renouvellement certificats internes: %v", err)
+			}
+			ticker := time.NewTicker(interval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if err := s.RenewInternalCertificates(ctx); err != nil {
+						log.Printf("ingress: renouvellement certificats internes: %v", err)
+					}
+				}
+			}
+		}()
 	}
 	srv := &http.Server{Addr: cfg.HTTPSAddr, Handler: handler, TLSConfig: tlsCfg, ReadHeaderTimeout: 5 * time.Second}
 	go func() {

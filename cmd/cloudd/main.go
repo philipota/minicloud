@@ -2,24 +2,174 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/mholt/acmez/v3"
+
 	"github.com/philipota/minicloud/internal/bootstrap"
 	"github.com/philipota/minicloud/internal/database"
+	"github.com/philipota/minicloud/internal/ddns"
 	"github.com/philipota/minicloud/internal/dnsserver"
 	"github.com/philipota/minicloud/internal/ingress"
+	"github.com/philipota/minicloud/internal/msi"
+	"github.com/philipota/minicloud/internal/pki"
 	"github.com/philipota/minicloud/internal/store"
+	"github.com/philipota/minicloud/internal/tlssidecar"
 	"github.com/philipota/minicloud/internal/version"
 )
 
+func splitInternalDomains(raw string) []string {
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		if v := strings.TrimSpace(part); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func loadDNSProviderConfigs(cfg bootstrap.Config, stateDir string) ([]ddns.ProviderConfig, error) {
+	configs := append([]ddns.ProviderConfig{}, cfg.DNSProviders...)
+	file := strings.TrimSpace(cfg.DNSProvidersFile)
+	if file != "" {
+		path := file
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(stateDir, path)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("lecture %s: %w", path, err)
+		}
+		var list []ddns.ProviderConfig
+		if err := json.Unmarshal(raw, &list); err != nil {
+			return nil, fmt.Errorf("configuration DNS providers invalide: %w", err)
+		}
+		configs = append(configs, list...)
+	}
+	// Legacy OVH fields remain supported and map to the generic provider model.
+	if strings.TrimSpace(cfg.OVHDynHostHostname) != "" {
+		pc := ddns.ProviderConfig{
+			Name: "ovh-dynhost-legacy", Provider: "ovh-dynhost", Hostname: cfg.OVHDynHostHostname,
+			Endpoint: cfg.OVHDynHostEndpoint, UpdateIP: true,
+			Options: map[string]string{"username": cfg.OVHDynHostLogin},
+		}
+		if strings.TrimSpace(cfg.OVHDynHostPasswordFile) != "" {
+			pc.SecretFiles = map[string]string{"password": cfg.OVHDynHostPasswordFile}
+		}
+		pc.SecretEnv = map[string]string{"password": "MINICLOUD_OVH_DYNHOST_PASSWORD"}
+		configs = append(configs, pc)
+	}
+	if strings.TrimSpace(cfg.OVHAPIZone) != "" {
+		hostname := strings.TrimSpace(cfg.OVHAPISubDomain)
+		zone := strings.TrimSpace(cfg.OVHAPIZone)
+		if hostname == "" {
+			hostname = zone
+		} else if !strings.HasSuffix(hostname, "."+zone) {
+			hostname = hostname + "." + zone
+		}
+		pc := ddns.ProviderConfig{
+			Name: "ovh-api-legacy", Provider: "ovh", Zone: zone, Hostname: hostname,
+			Endpoint: cfg.OVHAPIEndpoint, UpdateIP: true, DNS01: true,
+			Options: map[string]string{
+				"applicationKey": cfg.OVHAPIApplicationKey,
+				"subDomain":      cfg.OVHAPISubDomain,
+			},
+			SecretFiles: map[string]string{
+				"applicationSecret": cfg.OVHAPIApplicationSecretFile,
+				"consumerKey":       cfg.OVHAPIConsumerKeyFile,
+			},
+			SecretEnv: map[string]string{
+				"applicationSecret": "MINICLOUD_OVH_API_APP_SECRET",
+				"consumerKey":       "MINICLOUD_OVH_API_CONSUMER_KEY",
+			},
+		}
+		configs = append(configs, pc)
+	}
+	resolved := make([]ddns.ProviderConfig, 0, len(configs))
+	for _, pc := range configs {
+		if strings.TrimSpace(pc.Provider) == "" {
+			return nil, fmt.Errorf("provider DNS sans champ provider")
+		}
+		if strings.TrimSpace(pc.Name) == "" {
+			pc.Name = pc.Provider
+		}
+		r, err := pc.ResolveSecrets(stateDir)
+		if err != nil {
+			return nil, err
+		}
+		resolved = append(resolved, r)
+	}
+	return resolved, nil
+}
+
+func buildDNSProviders(cfg bootstrap.Config, stateDir string) ([]ddns.Target, *ingress.DNS01Router, error) {
+	configs, err := loadDNSProviderConfigs(cfg, stateDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	var targets []ddns.Target
+	router := &ingress.DNS01Router{}
+	for _, pc := range configs {
+		hostname := strings.TrimSpace(pc.Hostname)
+		if hostname == "" {
+			hostname = strings.TrimSpace(pc.Options["hostname"])
+		}
+		shouldUpdate := pc.UpdateIP || (hostname != "" && !pc.DNS01)
+		if shouldUpdate {
+			if hostname == "" {
+				return nil, nil, fmt.Errorf("provider %s: hostname requis pour la mise à jour d'IP", pc.Name)
+			}
+			updater, err := ddns.BuildUpdater(pc)
+			if err != nil {
+				return nil, nil, fmt.Errorf("provider %s: %w", pc.Name, err)
+			}
+			targets = append(targets, ddns.Target{Hostname: hostname, Updater: updater})
+		}
+		if pc.DNS01 {
+			adapter, err := ddns.BuildDNS01Provider(pc)
+			if err != nil {
+				return nil, nil, fmt.Errorf("provider %s (DNS-01): %w", pc.Name, err)
+			}
+			router.Routes = append(router.Routes, ingress.DNS01Route{Zone: pc.Zone, Provider: adapter})
+		}
+	}
+	var dns01 *ingress.DNS01Router
+	if len(router.Routes) > 0 {
+		dns01 = router
+	}
+	return targets, dns01, nil
+}
+
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "msi-sidecar" {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		if err := msi.RunFromEnv(ctx); err != nil {
+			log.Printf("msi-sidecar: %v", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "tls-proxy" {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		if err := tlssidecar.RunFromEnv(ctx); err != nil {
+			log.Printf("tls-proxy: %v", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--version" {
 		fmt.Println(version.Version)
 		return
@@ -36,7 +186,14 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	srv, err := bootstrap.OpenServer(ctx, *state)
+	pkiMgr, err := pki.NewManager(*state)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := pkiMgr.Ensure(); err != nil {
+		log.Fatalf("pki interne: %v", err)
+	}
+	srv, err := bootstrap.OpenServerWithPKI(ctx, *state, pkiMgr)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -45,6 +202,7 @@ func main() {
 		log.Fatal(err)
 	}
 	go engine.Run(ctx)
+	go srv.RunMaintenance(ctx, time.Hour)
 	httpSrv := &http.Server{Addr: cfg.ListenAddr, Handler: srv.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	dnsAddr := cfg.DNSListen
 	if envAddr := os.Getenv("MINICLOUD_DNS_ADDR"); envAddr != "" {
@@ -59,22 +217,53 @@ func main() {
 		}
 		sharedStore = st
 	}
+	var dnsHandler *dnsserver.Handler
 	if dnsAddr != "" {
+		dnsHandler = dnsserver.NewWithOptions(sharedStore, dnsserver.Options{PublicIP: cfg.PublicIP})
 		go func() {
-			if err := dnsserver.NewWithOptions(sharedStore, dnsserver.Options{PublicIP: cfg.PublicIP}).Run(ctx, dnsAddr); err != nil {
+			if err := dnsHandler.Run(ctx, dnsAddr); err != nil {
 				log.Printf("dns server: %v", err)
 			}
 		}()
 		log.Printf("MiniCloud DNS listening (%s)", dnsAddr)
 	}
+	ddnsTargets, dns01Provider, err := buildDNSProviders(cfg, *state)
+	if err != nil {
+		log.Fatalf("dns providers: %v", err)
+	}
+	if cfg.PublicIP != "" || len(cfg.PublicIPResolvers) > 0 || len(ddnsTargets) > 0 {
+		svc := &ddns.Service{
+			Resolver: &ddns.Resolver{Static: net.ParseIP(strings.TrimSpace(cfg.PublicIP)), URLs: cfg.PublicIPResolvers},
+			Targets:  ddnsTargets,
+			OnIP: func(ip net.IP) {
+				if dnsHandler != nil {
+					dnsHandler.SetPublicIP(ip)
+				}
+			},
+			Interval: time.Duration(cfg.DDNSIntervalSeconds) * time.Second,
+			StateDir: *state,
+			Logf:     log.Printf,
+		}
+		go svc.Run(ctx)
+	}
 	if useIngress {
 		ing := ingress.New()
+		internalDomains := splitInternalDomains(cfg.InternalDomain)
+		if pkiMgr != nil {
+			ing.ConfigureInternalCA(pkiMgr, internalDomains)
+		}
 		acmeEnabled := cfg.IngressHTTPSListen != "" && cfg.ACMEEmail != "" && !(cfg.TLSCertFile != "" && cfg.TLSKeyFile != "")
 		go func() {
+			var dns01Solver acmez.Solver
+			if dns01Provider != nil {
+				dns01Solver = &ingress.DNS01Solver{Provider: dns01Provider}
+			}
 			if err := ing.Run(ctx, ingress.Config{
 				HTTPAddr: cfg.IngressHTTPListen, HTTPSAddr: cfg.IngressHTTPSListen, StateDir: *state,
 				ACMEEmail: cfg.ACMEEmail, ACMEEnabled: acmeEnabled,
 				CertFile: cfg.TLSCertFile, KeyFile: cfg.TLSKeyFile,
+				PKI: pkiMgr, InternalDomains: internalDomains,
+				DNS01Solver: dns01Solver,
 			}); err != nil {
 				log.Printf("ingress: %v", err)
 			}

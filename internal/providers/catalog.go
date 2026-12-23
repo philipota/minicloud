@@ -3,6 +3,8 @@ package providers
 import (
 	"encoding/json"
 
+	"path/filepath"
+
 	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/resources"
@@ -11,17 +13,260 @@ import (
 	"github.com/philipota/minicloud/internal/store"
 )
 
-func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.Runtime, sec *secrets.Service, st *store.Store) error {
+func anyOfProp(options ...map[string]any) map[string]any {
+	opts := make([]any, 0, len(options))
+	for _, o := range options {
+		opts = append(opts, o)
+	}
+	return map[string]any{"anyOf": opts}
+}
+
+func stringArrayProp() map[string]any {
+	return map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
+}
+
+func permissionProp() map[string]any {
+	return anyOfProp(
+		map[string]any{"type": "string"},
+		stringArrayProp(),
+		map[string]any{"type": "object", "additionalProperties": map[string]any{"anyOf": []any{map[string]any{"type": "string"}, stringArrayProp()}}},
+	)
+}
+
+func adminSpecProp() map[string]any {
+	return map[string]any{
+		"type": "object", "additionalProperties": false,
+		"properties": map[string]any{
+			"username":       map[string]any{"type": "string"},
+			"name":           map[string]any{"type": "string"},
+			"email":          map[string]any{"type": "string"},
+			"passwordSecret": map[string]any{"type": "string"},
+		},
+	}
+}
+
+func oidcSpecProp() map[string]any {
+	return map[string]any{
+		"type": "object", "additionalProperties": false,
+		"properties": map[string]any{
+			"name":               map[string]any{"type": "string"},
+			"issuer":             map[string]any{"type": "string"},
+			"clientId":           map[string]any{"type": "string"},
+			"clientSecretSecret": map[string]any{"type": "string"},
+			"scopes":             stringArrayProp(),
+			"enabled":            map[string]any{"type": "boolean"},
+		},
+	}
+}
+
+func userSpecProp() map[string]any {
+	return map[string]any{
+		"type": "array",
+		"items": map[string]any{
+			"type": "object", "additionalProperties": false,
+			"properties": map[string]any{
+				"name":           map[string]any{"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,62}$"},
+				"username":       map[string]any{"type": "string"},
+				"databases":      stringArrayProp(),
+				"privileges":     permissionProp(),
+				"permissions":    permissionProp(),
+				"passwordSecret": map[string]any{"type": "string"},
+				"addresses":      stringArrayProp(),
+				"queues":         stringArrayProp(),
+				"topics":         stringArrayProp(),
+			},
+		},
+	}
+}
+
+func clientSpecProp() map[string]any {
+	return map[string]any{
+		"type": "array",
+		"items": map[string]any{
+			"type": "object", "additionalProperties": false,
+			"properties": map[string]any{
+				"name":           map[string]any{"type": "string"},
+				"username":       map[string]any{"type": "string"},
+				"clientId":       map[string]any{"type": "string"},
+				"passwordSecret": map[string]any{"type": "string"},
+				"permissions":    permissionProp(),
+				"addresses":      stringArrayProp(),
+				"queues":         stringArrayProp(),
+				"topics":         stringArrayProp(),
+			},
+		},
+	}
+}
+
+func namedObjectListProp(itemProps map[string]any) map[string]any {
+	if _, ok := itemProps["name"]; !ok {
+		itemProps["name"] = map[string]any{"type": "string"}
+	}
+	return map[string]any{
+		"type": "array",
+		"items": map[string]any{
+			"type": "object", "additionalProperties": false,
+			"properties": itemProps,
+		},
+	}
+}
+
+func messagingAddressesProp() map[string]any {
+	item := map[string]any{
+		"type": "object", "additionalProperties": false,
+		"properties": map[string]any{
+			"name":        map[string]any{"type": "string"},
+			"permissions": permissionProp(),
+			"durable":     map[string]any{"type": "boolean"},
+			"address":     map[string]any{"type": "string"},
+			"queue":       map[string]any{"type": "string"},
+			"topic":       map[string]any{"type": "string"},
+		},
+	}
+	return anyOfProp(
+		map[string]any{"type": "array", "items": anyOfProp(map[string]any{"type": "string"}, item)},
+		map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
+	)
+}
+
+func filesSpecProp() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"additionalProperties": anyOfProp(
+			map[string]any{"type": "string"},
+			map[string]any{
+				"type": "object", "additionalProperties": false,
+				"properties": map[string]any{
+					"content": map[string]any{"type": "string"},
+					"mode":    map[string]any{"type": "integer"},
+				},
+			},
+		),
+	}
+}
+
+func serviceSpecSchema(provider, kind string, extra map[string]any) json.RawMessage {
+	props := map[string]any{
+		"image":     map[string]any{"type": "string"},
+		"version":   map[string]any{"type": "string"},
+		"exposure":  map[string]any{"type": "string"},
+		"host":      map[string]any{"type": "string"},
+		"storageGb": map[string]any{"type": "integer", "minimum": 1},
+		"tls": anyOfProp(
+			map[string]any{"type": "boolean"},
+			map[string]any{"type": "object", "additionalProperties": map[string]any{"anyOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "boolean"}}}},
+		),
+		"vault": map[string]any{"type": "string"},
+		"secrets": map[string]any{
+			"type": "array",
+			"items": map[string]any{
+				"type": "object", "additionalProperties": false,
+				"properties": map[string]any{
+					"name": map[string]any{"type": "string"},
+					"env":  map[string]any{"type": "string"},
+					"path": map[string]any{"type": "string"},
+					"mode": map[string]any{"type": "integer"},
+				},
+			},
+		},
+	}
+	for k, v := range extra {
+		if _, exists := props[k]; !exists {
+			props[k] = v
+		}
+	}
+	switch provider + "/" + kind {
+	case "dev/git":
+		props["admin"] = adminSpecProp()
+		props["oidc"] = oidcSpecProp()
+	case "sql/postgresql", "sql/mariadb", "sql/mysql", "db/postgresql":
+		props["databases"] = namedObjectListProp(map[string]any{
+			"name":      map[string]any{"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,62}$"},
+			"owner":     map[string]any{"type": "string"},
+			"encoding":  map[string]any{"type": "string"},
+			"collation": map[string]any{"type": "string"},
+			"charset":   map[string]any{"type": "string"},
+		})
+		props["users"] = userSpecProp()
+	case "storage/s3", "storage/object":
+		props["buckets"] = namedObjectListProp(map[string]any{
+			"name":       map[string]any{"type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"},
+			"versioning": anyOfProp(map[string]any{"type": "boolean"}, map[string]any{"type": "string"}),
+		})
+	case "storage/drive":
+		props["admin"] = adminSpecProp()
+		props["oidc"] = oidcSpecProp()
+		props["drive"] = map[string]any{
+			"type": "object", "additionalProperties": false,
+			"properties": map[string]any{
+				"name":    map[string]any{"type": "string"},
+				"quotaGb": map[string]any{"type": "integer"},
+				"quotaMb": map[string]any{"type": "integer"},
+			},
+		}
+		props["quotaGb"] = map[string]any{"type": "integer"}
+		props["quotaMb"] = map[string]any{"type": "integer"}
+		props["driveName"] = map[string]any{"type": "string"}
+	case "messaging/broker", "messaging/eventbroker", "messaging/mqtt":
+		props["users"] = userSpecProp()
+		props["clients"] = clientSpecProp()
+		props["addresses"] = messagingAddressesProp()
+		props["queues"] = messagingAddressesProp()
+		props["topics"] = messagingAddressesProp()
+		props["permissions"] = permissionProp()
+	case "network/vpn":
+		props["peers"] = namedObjectListProp(map[string]any{
+			"addresses":   stringArrayProp(),
+			"address":     map[string]any{"type": "string"},
+			"allowedIPs":  stringArrayProp(),
+			"enabled":     map[string]any{"type": "boolean"},
+			"description": map[string]any{"type": "string"},
+		})
+		props["server"] = map[string]any{
+			"type": "object", "additionalProperties": false,
+			"properties": map[string]any{
+				"port":    map[string]any{"type": "integer"},
+				"network": map[string]any{"type": "string"},
+				"dns":     anyOfProp(map[string]any{"type": "string"}, stringArrayProp()),
+			},
+		}
+		props["port"] = map[string]any{"type": "integer"}
+		props["network"] = map[string]any{"type": "string"}
+		props["dns"] = anyOfProp(map[string]any{"type": "string"}, stringArrayProp())
+	case "web/static":
+		props["files"] = filesSpecProp()
+	case "compute/container-app":
+		props["port"] = map[string]any{"type": "integer"}
+		props["command"] = stringArrayProp()
+		props["args"] = stringArrayProp()
+		props["env"] = map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}}
+		props["workingDir"] = map[string]any{"type": "string"}
+		props["user"] = map[string]any{"type": "string"}
+		props["probes"] = map[string]any{
+			"type": "object", "additionalProperties": false,
+			"properties": map[string]any{"path": map[string]any{"type": "string"}, "port": map[string]any{"type": "integer"}},
+		}
+		props["files"] = filesSpecProp()
+	}
+	return schema(props)
+}
+
+func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.Runtime, sec *secrets.Service, st *store.Store, stateDirs ...string) error {
+	stateDir := ""
+	if len(stateDirs) > 0 {
+		stateDir = stateDirs[0]
+	}
 	registerType := func(rt catalog.ResourceType) error {
 		return cat.Register(applyServiceMetadata(rt))
 	}
-	spec := schema(map[string]any{"version": map[string]any{"type": "string"}, "storageGb": map[string]any{"type": "integer", "minimum": 1}, "exposure": map[string]any{"type": "string"}})
 	defs := []*simpleProvider{
 		{rt: rt, sec: sec, image: "docker.io/library/postgres:17", port: cloudruntime.Port{Name: "postgres", ContainerPort: 5432, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/postgresql/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secretEnvNames: map[string]string{"password": "POSTGRES_PASSWORD"}, env: func(r domain.Resource) map[string]string {
 			return map[string]string{"POSTGRES_DB": r.Name, "POSTGRES_USER": "app"}
 		}, extra: func(r domain.Resource) map[string]any { return map[string]any{"database": r.Name, "username": "app"} }},
-		{rt: rt, sec: sec, image: "docker.io/valkey/valkey:8", command: []string{"/bin/sh", "-c", "exec valkey-server --requirepass \"$REDIS_PASSWORD\" --appendonly yes"}, port: cloudruntime.Port{Name: "redis", ContainerPort: 6379, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 128, StorageGB: 2}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}}, secretEnvNames: map[string]string{"password": "REDIS_PASSWORD"}},
-		{rt: rt, sec: sec, image: "docker.io/library/eclipse-mosquitto:2", port: cloudruntime.Port{Name: "mqtt", ContainerPort: 1883, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/mosquitto/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 128, StorageGB: 2}, {Name: "medium", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}}, secretEnvNames: map[string]string{"password": "MQTT_PASSWORD"}},
+		{rt: rt, sec: sec, image: "docker.io/valkey/valkey:8", command: []string{"/bin/sh", "-c", "exec valkey-server --requirepass \"$VALKEY_PASSWORD\" --appendonly yes"}, port: cloudruntime.Port{Name: "valkey", ContainerPort: 6379, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 128, StorageGB: 2}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}}, secretEnvNames: map[string]string{"password": "VALKEY_PASSWORD"}},
+		{rt: rt, sec: sec, image: "docker.io/apache/artemis:2.57.0", port: cloudruntime.Port{Name: "mqtt", ContainerPort: 1883, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/artemis-instance"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 1024, StorageGB: 50}}, secretEnvNames: map[string]string{"password": "ARTEMIS_PASSWORD"}, env: func(r domain.Resource) map[string]string {
+			return map[string]string{"ARTEMIS_USER": "admin", "ARTEMIS_ANONYMOUS_LOGIN": "false"}
+		}},
 		{rt: rt, sec: sec, image: "docker.io/minio/minio:RELEASE.2025-09-07T16-13-09Z", command: []string{"minio", "server", "/data", "--console-address", ":9001"}, port: cloudruntime.Port{Name: "s3", ContainerPort: 9000, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 256, StorageGB: 50}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 250}}, secretEnvNames: map[string]string{"password": "MINIO_ROOT_PASSWORD"}, env: func(r domain.Resource) map[string]string { return map[string]string{"MINIO_ROOT_USER": "app"} }, extra: func(r domain.Resource) map[string]any { return map[string]any{"accessKey": "app"} }},
 	}
 	meta := []struct {
@@ -29,7 +274,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		actions              []string
 	}{
 		{"db", "postgresql", "PostgreSQL", []string{"backup", "restore", "rotate-secret", "restart"}},
-		{"db", "redis", "MiniCloud Redis (Valkey)", []string{"flush", "rotate-secret", "restart"}},
+		{"db", "redis", "MiniCloud Cache (legacy)", []string{"rotate-secret", "restart"}},
 		{"messaging", "mqtt", "MiniCloud MQTT (Mosquitto prototype)", []string{"rotate-secret", "restart"}},
 		{"storage", "s3", "S3", []string{"rotate-secret"}},
 	}
@@ -48,17 +293,32 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		imageFn                     func(r domain.Resource) string
 		portFn                      func(r domain.Resource) cloudruntime.Port
 	}{
+		{provider: "cache", kind: "valkey", name: "MiniCloud Cache Valkey", image: "docker.io/valkey/valkey:8", command: []string{"/bin/sh", "-c", "exec valkey-server --requirepass \"$VALKEY_PASSWORD\" --appendonly yes"}, port: cloudruntime.Port{Name: "valkey", ContainerPort: 6379, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 128, StorageGB: 2}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}, {Name: "large", CPUMillicores: 500, MemoryMB: 1024, StorageGB: 50}}, secrets: map[string]string{"password": "VALKEY_PASSWORD"}, env: func(r domain.Resource) map[string]string {
+			return map[string]string{"VALKEY_APPENDONLY": "yes"}
+		}, extra: func(r domain.Resource) map[string]any {
+			return map[string]any{"engine": "valkey", "protocol": "resp", "persistence": "aof"}
+		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}, "tls": map[string]any{"type": "boolean"}}},
+		{provider: "cache", kind: "memcached", name: "MiniCloud Memcached", image: "docker.io/library/memcached:1.6", port: cloudruntime.Port{Name: "memcached", ContainerPort: 11211, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}, {Name: "medium", CPUMillicores: 100, MemoryMB: 256, StorageGB: 1}}, secrets: map[string]string{}, env: nil, extra: func(r domain.Resource) map[string]any {
+			return map[string]any{"engine": "memcached", "ephemeral": true, "tls": "sidecar"}
+		}, actions: []string{"restart"}, specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}, "tls": map[string]any{"type": "boolean"}}},
+		{provider: "storage", kind: "object", name: "MiniCloud Object Storage", image: "docker.io/minio/minio:RELEASE.2025-09-07T16-13-09Z", command: []string{"minio", "server", "/data", "--console-address", ":9001"}, port: cloudruntime.Port{Name: "s3", ContainerPort: 9000, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 256, StorageGB: 50}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 250}}, secrets: map[string]string{"password": "MINIO_ROOT_PASSWORD"}, env: func(r domain.Resource) map[string]string { return map[string]string{"MINIO_ROOT_USER": "app"} }, extra: func(r domain.Resource) map[string]any {
+			return map[string]any{"engine": "minio", "accessKey": "app", "protocols": []string{"s3", "blob-rest"}}
+		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}, "tls": map[string]any{"type": "boolean"}, "protocols": stringArrayProp(), "versioning": anyOfProp(map[string]any{"type": "boolean"}, map[string]any{"type": "string"})}},
 		{provider: "sql", kind: "postgresql", name: "MiniCloud SQL PostgreSQL", image: "docker.io/library/postgres:17", port: cloudruntime.Port{Name: "postgres", ContainerPort: 5432, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/postgresql/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secrets: map[string]string{"password": "POSTGRES_PASSWORD"}, env: func(r domain.Resource) map[string]string {
 			return map[string]string{"POSTGRES_DB": r.Name, "POSTGRES_USER": "app"}
 		}, extra: func(r domain.Resource) map[string]any {
 			return map[string]any{"engine": "postgresql", "database": r.Name, "username": "app"}
 		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"version": map[string]any{"type": "string"}, "storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}}},
-		{provider: "sql", kind: "mysql", name: "MiniCloud SQL MySQL", image: "docker.io/library/mysql:8.4", port: cloudruntime.Port{Name: "mysql", ContainerPort: 3306, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/mysql"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secrets: map[string]string{"password": "MYSQL_ROOT_PASSWORD"}, env: func(r domain.Resource) map[string]string { return map[string]string{"MYSQL_DATABASE": r.Name} }, extra: func(r domain.Resource) map[string]any {
-			return map[string]any{"engine": "mysql", "database": r.Name, "username": "root"}
+		{provider: "sql", kind: "mariadb", name: "MiniCloud SQL MariaDB", image: "docker.io/library/mariadb:11.4", port: cloudruntime.Port{Name: "mariadb", ContainerPort: 3306, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/mysql"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secrets: map[string]string{"password": "MARIADB_ROOT_PASSWORD"}, env: func(r domain.Resource) map[string]string {
+			return map[string]string{"MARIADB_DATABASE": r.Name}
+		}, extra: func(r domain.Resource) map[string]any {
+			return map[string]any{"engine": "mariadb", "database": r.Name, "username": "root"}
 		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"version": map[string]any{"type": "string"}, "storageGb": map[string]any{"type": "integer"}}},
-		{provider: "messaging", kind: "eventbroker", name: "MiniCloud EventBroker (NATS JetStream)", image: "docker.io/library/nats:2.11", command: []string{"/bin/sh", "-c", "exec nats-server -js -sd /data --auth \"$NATS_TOKEN\""}, port: cloudruntime.Port{Name: "nats", ContainerPort: 4222, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 128, StorageGB: 2}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}, {Name: "large", CPUMillicores: 500, MemoryMB: 1024, StorageGB: 50}}, secrets: map[string]string{"token": "NATS_TOKEN"}, extra: func(r domain.Resource) map[string]any {
-			return map[string]any{"engine": "nats-jetstream", "namespace": r.Name, "protocol": "nats"}
-		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "retention": map[string]any{"type": "string"}, "exposure": map[string]any{"type": "string"}}},
+		{provider: "messaging", kind: "eventbroker", name: "MiniCloud Messaging (legacy)", image: "docker.io/apache/artemis:2.57.0", port: cloudruntime.Port{Name: "amqp", ContainerPort: 5672, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/artemis-instance"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 1024, StorageGB: 50}}, secrets: map[string]string{"password": "ARTEMIS_PASSWORD"}, env: func(r domain.Resource) map[string]string {
+			return map[string]string{"ARTEMIS_USER": "admin", "ARTEMIS_ANONYMOUS_LOGIN": "false"}
+		}, extra: func(r domain.Resource) map[string]any {
+			return map[string]any{"engine": "activemq-artemis", "protocols": "amqp,jms,mqtt5"}
+		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}, "tls": map[string]any{"type": "boolean"}}},
 		{provider: "storage", kind: "drive", name: "MiniCloud Drive", image: "docker.io/syncin/sync-in:latest", port: cloudruntime.Port{Name: "http", ContainerPort: 3000, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 500, MemoryMB: 512, StorageGB: 20}, {Name: "medium", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}, {Name: "large", CPUMillicores: 2000, MemoryMB: 2048, StorageGB: 500}}, secrets: map[string]string{"token": "SYNCIN_JWT_SECRET"}, env: func(r domain.Resource) map[string]string {
 			return map[string]string{"SYNCIN_PORT": "3000", "SYNCIN_URL": "http://127.0.0.1:3000", "SYNCIN_DATA_DIR": "/data"}
 		}, extra: func(r domain.Resource) map[string]any {
@@ -108,7 +368,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			portFn                      func(r domain.Resource) cloudruntime.Port
 		}{
 			provider: "web", kind: "static", name: "MiniCloud Web Static", image: "docker.io/library/nginx:1.29-alpine",
-			port: cloudruntime.Port{Name: "http", ContainerPort: 80, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/usr/share/nginx/html"},
+			port: cloudruntime.Port{Name: "http", ContainerPort: 80, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/minicloud-web"},
 			plans:   []catalog.Plan{{Name: "small", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}, {Name: "medium", CPUMillicores: 100, MemoryMB: 128, StorageGB: 5}},
 			secrets: map[string]string{}, env: nil,
 			extra: func(r domain.Resource) map[string]any {
@@ -168,17 +428,41 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		},
 	)
 	for _, d := range newDefs {
-		sp := &simpleProvider{rt: rt, sec: sec, image: d.image, command: d.command, port: d.port, volume: d.volume, plans: d.plans, secretEnvNames: d.secrets, env: d.env, extra: d.extra, imageFn: d.imageFn, portFn: d.portFn}
+		sp := &simpleProvider{rt: rt, sec: sec, st: st, image: d.image, command: d.command, port: d.port, volume: d.volume, plans: d.plans, secretEnvNames: d.secrets, env: d.env, extra: d.extra, imageFn: d.imageFn, portFn: d.portFn}
 		secretNames := make([]string, 0, len(d.secrets))
 		for n := range d.secrets {
 			secretNames = append(secretNames, n)
 		}
-		rtType := applyServiceMetadata(catalog.ResourceType{Provider: d.provider, Kind: d.kind, Name: d.name, Versions: []string{"v1"}, SpecSchema: schema(d.specProps), Plans: d.plans, SecretNames: secretNames, Actions: d.actions})
+		rtType := applyServiceMetadata(catalog.ResourceType{Provider: d.provider, Kind: d.kind, Name: d.name, Versions: []string{"v1"}, SpecSchema: serviceSpecSchema(d.provider, d.kind, d.specProps), Plans: d.plans, SecretNames: secretNames, Actions: d.actions})
 		if err := cat.Register(rtType); err != nil {
 			return err
 		}
 		sp.typ = rtType
-		res.RegisterProvider(d.provider, d.kind, sp)
+		var registered resources.Provider = sp
+		if d.provider == "dev" && d.kind == "git" {
+			registered = &gitProvider{simpleProvider: sp}
+		}
+		sp.stateDir = stateDir
+		if d.provider == "sql" && (d.kind == "postgresql" || d.kind == "mariadb") {
+			root := ""
+			if stateDir != "" {
+				root = filepath.Join(stateDir, "pki", "trust-bundle.pem")
+			}
+			registered = &sqlProvider{simpleProvider: sp, postgresRootCert: root}
+		}
+		if d.provider == "storage" && (d.kind == "s3" || d.kind == "object") {
+			registered = &s3Provider{simpleProvider: sp, bucketFactory: openMinIOBucketAdmin}
+		}
+		if d.provider == "storage" && d.kind == "drive" {
+			registered = &driveProvider{simpleProvider: sp, adminFactory: openDriveAdmin}
+		}
+		if d.provider == "messaging" {
+			registered = &messagingProvider{simpleProvider: sp, adminFactory: openMessagingAdmin}
+		}
+		if d.provider == "network" && d.kind == "vpn" {
+			registered = &vpnProvider{simpleProvider: sp, adminFactory: openVPNAdmin}
+		}
+		res.RegisterProvider(d.provider, d.kind, registered)
 		if d.provider == "messaging" && d.kind == "broker" {
 			legacy := rtType
 			legacy.Kind = "artemis"
@@ -189,31 +473,28 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			}
 			res.RegisterProvider("messaging", "artemis", sp)
 		}
+		if d.provider == "sql" && d.kind == "mariadb" {
+			legacy := rtType
+			legacy.Kind = "mysql"
+			legacy.Name = "MiniCloud SQL MySQL (legacy)"
+			legacy = applyServiceMetadata(legacy)
+			if err := cat.Register(legacy); err != nil {
+				return err
+			}
+			res.RegisterProvider("sql", "mysql", registered)
+		}
 	}
 	dnsZone := &dnsZoneProvider{}
-	if err := registerType(catalog.ResourceType{Provider: "network", Kind: "dns-zone", Name: "MiniCloud DNS Zone", Versions: []string{"v1"}, SpecSchema: schema(map[string]any{"domain": map[string]any{"type": "string"}}), Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 0, MemoryMB: 0, StorageGB: 0}}, Actions: []string{"put-record", "delete-record"}}); err != nil {
+	if err := registerType(catalog.ResourceType{Provider: "network", Kind: "dns-zone", Name: "MiniCloud DNS Zone", Versions: []string{"v1"}, SpecSchema: serviceSpecSchema("network", "dns-zone", map[string]any{"domain": map[string]any{"type": "string"}}), Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 0, MemoryMB: 0, StorageGB: 0}}, Actions: []string{"put-record", "delete-record"}}); err != nil {
 		return err
 	}
 	res.RegisterProvider("network", "dns-zone", dnsZone)
 
-	ca := &containerAppProvider{rt: rt, sec: sec, st: st}
+	ca := &containerAppProvider{rt: rt, sec: sec, st: st, stateDir: stateDir}
 	caType := catalog.ResourceType{Provider: "compute", Kind: "container-app", Name: "MiniCloud Container App", Versions: []string{"v1"},
-		SpecSchema: schema(map[string]any{
-			"image":      map[string]any{"type": "string"},
-			"port":       map[string]any{"type": "integer"},
-			"command":    map[string]any{"type": "array"},
-			"args":       map[string]any{"type": "array"},
-			"env":        map[string]any{"type": "object"},
-			"workingDir": map[string]any{"type": "string"},
-			"user":       map[string]any{"type": "string"},
-			"vault":      map[string]any{"type": "string"},
-			"secrets":    map[string]any{"type": "array", "items": map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string"}, "env": map[string]any{"type": "string"}, "path": map[string]any{"type": "string"}, "mode": map[string]any{"type": "integer"}}}},
-			"probes":     map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string"}}},
-			"storageGb":  map[string]any{"type": "integer"},
-			"exposure":   map[string]any{"type": "string"},
-		}),
-		Plans:   []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 1}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 5}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 20}},
-		Actions: []string{"restart", "backup", "restore", "rotate-secret"},
+		SpecSchema: serviceSpecSchema("compute", "container-app", nil),
+		Plans:      []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 1}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 5}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 20}},
+		Actions:    []string{"restart", "backup", "restore", "rotate-secret"},
 	}
 	if err := registerType(caType); err != nil {
 		return err
@@ -221,7 +502,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 	res.RegisterProvider("compute", "container-app", ca)
 
 	kv := &keyVaultProvider{sec: sec}
-	kvType := catalog.ResourceType{Provider: "security", Kind: "keyvault", Name: "KeyVault", Versions: []string{"v1"}, SpecSchema: schema(map[string]any{"tier": map[string]any{"type": "string"}}), Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}}, Actions: []string{"put-secret", "rotate-secret"}}
+	kvType := catalog.ResourceType{Provider: "security", Kind: "keyvault", Name: "KeyVault", Versions: []string{"v1"}, SpecSchema: serviceSpecSchema("security", "keyvault", map[string]any{"tier": map[string]any{"type": "string"}}), Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}}, Actions: []string{"put-secret", "rotate-secret"}}
 	if err := registerType(kvType); err != nil {
 		return err
 	}
@@ -230,7 +511,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 	notifyProv := &notifyProvider{}
 	notifyType := applyServiceMetadata(catalog.ResourceType{
 		Provider: "notify", Kind: "notify", Name: "MiniCloud Notify", Versions: []string{"v1"},
-		SpecSchema: schema(map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}}),
+		SpecSchema: serviceSpecSchema("notify", "notify", nil),
 		Plans:      []catalog.Plan{{Name: "small", CPUMillicores: 0, MemoryMB: 0, StorageGB: 1}, {Name: "medium", CPUMillicores: 0, MemoryMB: 0, StorageGB: 10}},
 		Actions:    []string{"put-channel", "delete-channel", "publish", "clear-messages", "restart"},
 	})
@@ -249,16 +530,25 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 
 	for i, p := range defs {
 		m := meta[i]
+		p.st = st
+		p.stateDir = stateDir
 		secretNames := make([]string, 0, len(p.secretEnvNames))
 		for n := range p.secretEnvNames {
 			secretNames = append(secretNames, n)
 		}
-		rtType := applyServiceMetadata(catalog.ResourceType{Provider: m.provider, Kind: m.kind, Name: m.name, Versions: []string{"v1"}, SpecSchema: spec, Plans: p.plans, SecretNames: secretNames, Actions: m.actions})
+		rtType := applyServiceMetadata(catalog.ResourceType{Provider: m.provider, Kind: m.kind, Name: m.name, Versions: []string{"v1"}, SpecSchema: serviceSpecSchema(m.provider, m.kind, nil), Plans: p.plans, SecretNames: secretNames, Actions: m.actions})
 		if err := cat.Register(rtType); err != nil {
 			return err
 		}
 		p.typ = rtType
-		res.RegisterProvider(m.provider, m.kind, p)
+		var registered resources.Provider = p
+		if m.provider == "storage" && m.kind == "s3" {
+			registered = &s3Provider{simpleProvider: p, bucketFactory: openMinIOBucketAdmin}
+		}
+		if m.provider == "messaging" {
+			registered = &messagingProvider{simpleProvider: p, adminFactory: openMessagingAdmin}
+		}
+		res.RegisterProvider(m.provider, m.kind, registered)
 	}
 	return nil
 }

@@ -134,7 +134,13 @@ func (s *Server) handleSubscriptionProjectCreate(w http.ResponseWriter, r *http.
 	if s.forbid(w, p, rbac.ActionProjectsManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
 		return
 	}
-	sub, err := s.deps.Store.GetSubscription(r.Context(), ten.UID, r.PathValue("subscription"))
+	var sub domain.Subscription
+	var err error
+	if strings.TrimSpace(r.PathValue("subscription")) == "default" {
+		sub, err = s.deps.Store.EnsureDefaultSubscription(r.Context(), ten.UID)
+	} else {
+		sub, err = s.deps.Store.GetSubscription(r.Context(), ten.UID, r.PathValue("subscription"))
+	}
 	if err != nil {
 		writeErr(w, 404, "not_found", "souscription introuvable", nil)
 		return

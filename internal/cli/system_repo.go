@@ -31,16 +31,20 @@ func runSystemBackupRepo(ctx context.Context, args []string, out, errOut io.Writ
 		fs.SetOutput(errOut)
 		repo := fs.String("repo", "", "backup repository directory")
 		pass := fs.String("passphrase-file", "", "backup passphrase file")
+		asJSON := fs.Bool("json", false, "output JSON")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
 		}
 		if *repo == "" || *pass == "" {
-			fmt.Fprintln(errOut, "usage: minicloud system backup-repo init --repo DIR --passphrase-file FILE")
+			fmt.Fprintln(errOut, "usage: minicloud system backup-repo init --repo DIR --passphrase-file FILE [--json]")
 			return 2
 		}
 		if err := backup.InitRepo(*repo, *pass); err != nil {
 			fmt.Fprintln(errOut, err)
 			return 1
+		}
+		if *asJSON {
+			return writeJSONOut(map[string]any{"path": *repo})
 		}
 		fmt.Fprintln(out, "dépôt de sauvegarde initialisé:", *repo)
 		return 0
@@ -50,11 +54,12 @@ func runSystemBackupRepo(ctx context.Context, args []string, out, errOut io.Writ
 		repo := fs.String("repo", "", "backup repository directory")
 		state := fs.String("state-dir", "/var/lib/minicloud", "state directory")
 		pass := fs.String("passphrase-file", "", "backup passphrase file")
+		asJSON := fs.Bool("json", false, "output JSON")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
 		}
 		if *repo == "" || *pass == "" {
-			fmt.Fprintln(errOut, "usage: minicloud system backup-repo snapshot --repo DIR --state-dir DIR --passphrase-file FILE")
+			fmt.Fprintln(errOut, "usage: minicloud system backup-repo snapshot --repo DIR --state-dir DIR --passphrase-file FILE [--json]")
 			return 2
 		}
 		snap, err := backup.CreateSnapshot(ctx, *repo, *state, *pass)
@@ -65,6 +70,9 @@ func runSystemBackupRepo(ctx context.Context, args []string, out, errOut io.Writ
 		var size int64
 		for _, f := range snap.Files {
 			size += f.Size
+		}
+		if *asJSON {
+			return writeJSONOut(map[string]any{"snapshotId": snap.ID, "files": len(snap.Files), "size": size})
 		}
 		fmt.Fprintf(out, "snapshot créé: %s (%d fichiers, %d octets)\n", snap.ID, len(snap.Files), size)
 		return 0
@@ -106,16 +114,26 @@ func runSystemBackupRepo(ctx context.Context, args []string, out, errOut io.Writ
 		pass := fs.String("passphrase-file", "", "backup passphrase file")
 		snapshot := fs.String("snapshot", "latest", "snapshot ID or latest")
 		resource := fs.String("resource", "", "restore only one resource UID")
+		asJSON := fs.Bool("json", false, "output JSON")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
 		}
 		if *repo == "" || *pass == "" {
-			fmt.Fprintln(errOut, "usage: minicloud system backup-repo restore --repo DIR --snapshot ID|latest --state-dir DIR --passphrase-file FILE [--resource UID]")
+			fmt.Fprintln(errOut, "usage: minicloud system backup-repo restore --repo DIR --snapshot ID|latest --state-dir DIR --passphrase-file FILE [--resource UID] [--json]")
 			return 2
 		}
 		if err := backup.RestoreSnapshot(ctx, *repo, *pass, *snapshot, *state, *resource); err != nil {
 			fmt.Fprintln(errOut, err)
 			return 1
+		}
+		if *asJSON {
+			restoredID := *snapshot
+			if restoredID == "" || restoredID == "latest" {
+				if snaps, lerr := backup.ListSnapshots(*repo, *pass); lerr == nil && len(snaps) > 0 {
+					restoredID = snaps[0].ID
+				}
+			}
+			return writeJSONOut(map[string]any{"restored": true, "snapshotId": restoredID})
 		}
 		fmt.Fprintf(out, "restauration terminée vers %s (snapshot %s)\n", *state, *snapshot)
 		return 0

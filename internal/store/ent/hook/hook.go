@@ -57,6 +57,18 @@ func (f ControlKeyFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, 
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ControlKeyMutation", m)
 }
 
+// The CredentialLeaseFunc type is an adapter to allow the use of ordinary
+// function as CredentialLease mutator.
+type CredentialLeaseFunc func(context.Context, *ent.CredentialLeaseMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f CredentialLeaseFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.CredentialLeaseMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.CredentialLeaseMutation", m)
+}
+
 // The DirectoryBlockFunc type is an adapter to allow the use of ordinary
 // function as DirectoryBlock mutator.
 type DirectoryBlockFunc func(context.Context, *ent.DirectoryBlockMutation) (ent.Value, error)
@@ -67,6 +79,18 @@ func (f DirectoryBlockFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Val
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.DirectoryBlockMutation", m)
+}
+
+// The FederatedIdentityCredentialFunc type is an adapter to allow the use of ordinary
+// function as FederatedIdentityCredential mutator.
+type FederatedIdentityCredentialFunc func(context.Context, *ent.FederatedIdentityCredentialMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f FederatedIdentityCredentialFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.FederatedIdentityCredentialMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.FederatedIdentityCredentialMutation", m)
 }
 
 // The GroupMemberFunc type is an adapter to allow the use of ordinary
@@ -249,6 +273,18 @@ func (f ResourceFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, er
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ResourceMutation", m)
 }
 
+// The ResourceBackupFunc type is an adapter to allow the use of ordinary
+// function as ResourceBackup mutator.
+type ResourceBackupFunc func(context.Context, *ent.ResourceBackupMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ResourceBackupFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ResourceBackupMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ResourceBackupMutation", m)
+}
+
 // The ResourceGroupFunc type is an adapter to allow the use of ordinary
 // function as ResourceGroup mutator.
 type ResourceGroupFunc func(context.Context, *ent.ResourceGroupMutation) (ent.Value, error)
@@ -259,6 +295,18 @@ func (f ResourceGroupFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Valu
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ResourceGroupMutation", m)
+}
+
+// The ResourceIdentityAssignmentFunc type is an adapter to allow the use of ordinary
+// function as ResourceIdentityAssignment mutator.
+type ResourceIdentityAssignmentFunc func(context.Context, *ent.ResourceIdentityAssignmentMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ResourceIdentityAssignmentFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ResourceIdentityAssignmentMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ResourceIdentityAssignmentMutation", m)
 }
 
 // The ResourceLockFunc type is an adapter to allow the use of ordinary
@@ -331,6 +379,30 @@ func (f SetupTokenFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, 
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SetupTokenMutation", m)
+}
+
+// The SharedMeetingFunc type is an adapter to allow the use of ordinary
+// function as SharedMeeting mutator.
+type SharedMeetingFunc func(context.Context, *ent.SharedMeetingMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SharedMeetingFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SharedMeetingMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SharedMeetingMutation", m)
+}
+
+// The SharedServiceAccountFunc type is an adapter to allow the use of ordinary
+// function as SharedServiceAccount mutator.
+type SharedServiceAccountFunc func(context.Context, *ent.SharedServiceAccountMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SharedServiceAccountFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SharedServiceAccountMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SharedServiceAccountMutation", m)
 }
 
 // The SubscriptionFunc type is an adapter to allow the use of ordinary

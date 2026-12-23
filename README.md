@@ -11,8 +11,9 @@ Le dépôt contient :
 - **MiniCloud** (`cmd/`, `internal/`, `portal/`, `provider-opentofu/`, `sdk/`) :
   le produit, son CLI `minicloud`, son serveur `cloudd`, son portail SvelteKit
   embarqué et le provider OpenTofu `minicloud/minicloud` ;
-- **`examples/homelab/`** : un exemple d'utilisation OpenTofu (déploiement d'un
-  tenant homelab dans MiniCloud), à adapter pour votre propre usage ;
+- **`examples/homelab/`** : un exemple OpenTofu en deux couches
+  (`bootstrap/` pour l'hôte et `platform/` pour tout le tenant), à adapter pour
+  votre propre usage ;
 - **`docs/`** : documentation produit et guides.
 
 ## Documentation
@@ -61,7 +62,7 @@ Ajoutez `/opt/minicloud/current/bin` au `PATH` si vous préférez appeler
 Le premier démarrage affiche un `setupToken` à échanger une seule fois via
 `POST /api/v1/setup` pour créer le tenant, l'administrateur et le service
 principal `owner` ; voir
-[Administration](docs/administration.md#premier-démarrage).
+[Administration](docs/administration.md#5-premier-démarrage-et-administration).
 
 ### Releases
 
@@ -96,18 +97,32 @@ runtime Node en production). Captures réelles du portail et du CLI :
 ## Exemple homelab
 
 Le projet [`examples/homelab/`](examples/homelab/README.md) est un **exemple
-officiel** d'utilisation du provider `minicloud/minicloud` : il déploie un
-tenant homelab (identité, groupes, rôles, applications OIDC, secrets KeyVault,
-PostgreSQL, S3, DNS, messagerie, VPN, site web) dans une instance MiniCloud.
-Adaptez `main.tf`, `variables.tf` et `terraform.tfvars` à votre propre
-déploiement.
+officiel** d'utilisation du provider `minicloud/minicloud`, organisé en deux
+couches OpenTofu :
+
+- **`bootstrap/`** : installe MiniCloud sur l'hôte (`minicloud_host_installation`)
+  et amorce le tenant, l'administrateur et le service principal
+  (`minicloud_host_setup`). Les credentials du provider sont écrits en `0600`
+  dans `provider-credentials.json` ;
+- **`platform/`** : découvre automatiquement ces credentials via le bloc `host`
+  du provider et déclare tout le tenant : identité, groupes, rôles, applications
+  OIDC, secrets KeyVault, SQL (bases/comptes), S3 (buckets), DNS et
+  enregistrements, Git/Forgejo (admin + OIDC), Drive, Notify + canal, Messaging,
+  VPN + peers, Web statique et Container App avec fichiers, sauvegardes et
+  réglages plateforme. Aucune étape de configuration applicative manuelle
+  n'est requise.
 
 ```bash
 /opt/minicloud/current/bin/minicloud system provider install \
   --tfrc ~/.config/opentofu/minicloud.tfrc
 export TF_CLI_CONFIG_FILE=~/.config/opentofu/minicloud.tfrc
-cd examples/homelab
-cp terraform.tfvars.example terraform.tfvars   # renseigner localement, ne pas commiter
+
+cd examples/homelab/bootstrap
+cp terraform.tfvars.example terraform.tfvars   # adapter l'hôte, ne pas commiter de secret
+tofu init && tofu fmt -check && tofu validate && tofu plan && tofu apply
+
+cd ../platform
+cp terraform.tfvars.example terraform.tfvars   # secrets via TF_VAR_* ou localement
 tofu init && tofu fmt -check && tofu validate && tofu plan && tofu apply
 ```
 
@@ -122,6 +137,11 @@ go test ./... && go vet ./...
 (cd provider-opentofu && go test ./... && go vet ./...)
 ./scripts/ci_local.sh
 ```
+
+La CI GitHub (`.github/workflows/ci.yml`) exécute `prek` et
+`scripts/ci_local.sh`. Le pipeline de sécurité (`.github/workflows/security.yml`)
+couvre Gitleaks, Semgrep OWASP/secrets/Go/Python/JS/TS, `govulncheck`,
+`npm audit`, `actionlint`, ShellCheck et Trivy.
 
 Le dépôt utilise **prek** pour les hooks Git (pre-commit rapides et CI locale
 complète en pre-push) :

@@ -328,6 +328,16 @@ func (s *Store) DeleteLock(ctx context.Context, scopeType, scopeUID, name string
 	return nil
 }
 
+func (s *Store) GetLock(ctx context.Context, scopeType, scopeUID, name string) (domain.ResourceLock, error) {
+	e, err := s.client.ResourceLock.Query().Where(
+		resourcelock.ScopeTypeEQ(scopeType), resourcelock.ScopeUIDEQ(scopeUID), resourcelock.NameEQ(name),
+	).Only(ctx)
+	if err != nil {
+		return domain.ResourceLock{}, mapNotFound(err)
+	}
+	return lockFromEnt(e), nil
+}
+
 func (s *Store) ListPendingOperations(ctx context.Context) ([]domain.Operation, error) {
 	rows, err := s.client.Operation.Query().Where(operation.StatusEQ(domain.OpPending)).Order(operation.ByCreatedAt()).All(ctx)
 	if err != nil {

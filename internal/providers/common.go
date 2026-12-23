@@ -3,21 +3,46 @@ package providers
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/philipota/minicloud/internal/catalog"
+	"github.com/philipota/minicloud/internal/certreload"
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/pki"
 	"github.com/philipota/minicloud/internal/resources"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/secrets"
+	"github.com/philipota/minicloud/internal/serviceendpoint"
+	"github.com/philipota/minicloud/internal/store"
 )
+
+type simpleCommonSpec struct {
+	Image   string                `json:"image"`
+	Version *string               `json:"version"`
+	Vault   string                `json:"vault"`
+	Secrets []containerSecretSpec `json:"secrets"`
+	Files   json.RawMessage       `json:"files"`
+}
 
 type simpleProvider struct {
 	rt             cloudruntime.Runtime
 	sec            *secrets.Service
+	st             *store.Store
+	stateDir       string
 	typ            catalog.ResourceType
 	image          string
 	command        []string
@@ -49,6 +74,106 @@ func (p *simpleProvider) plan(name string) (catalog.Plan, bool) {
 		}
 	}
 	return catalog.Plan{}, false
+}
+
+// execInResource runs a typed internal admin command inside the resource
+// container when the runtime exposes the optional Exec capability.
+func retryTransient(ctx context.Context, fn func() error) error {
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		if err = fn(); err == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(attempt+1) * 100 * time.Millisecond):
+		}
+	}
+	return err
+}
+
+func (p *simpleProvider) execInResource(ctx context.Context, r domain.Resource, command []string, env map[string]string, stdin []byte) ([]byte, error) {
+	ex, ok := p.rt.(cloudruntime.Execer)
+	if !ok {
+		return nil, fmt.Errorf("exec non supporté par le runtime pour %s/%s", p.typ.Provider, p.typ.Kind)
+	}
+	if len(command) == 0 || strings.TrimSpace(command[0]) == "" {
+		return nil, errors.New("commande requise")
+	}
+	var out []byte
+	if err := retryTransient(ctx, func() error {
+		var err error
+		out, err = ex.Exec(ctx, r.UID, command, env, stdin)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func revealVaultNamedSecret(ctx context.Context, sec *secrets.Service, r domain.Resource, vault domain.Resource, name string) (string, error) {
+	if !vaultSecretNameRE.MatchString(name) {
+		return "", fmt.Errorf("nom de secret invalide: %s", name)
+	}
+	ref := vault.SecretRefs[name]
+	if ref == "" {
+		return "", fmt.Errorf("secret %q introuvable dans le KeyVault %q", name, vault.Name)
+	}
+	plain, err := sec.Reveal(ctx, r.TenantUID, ref)
+	if err != nil {
+		return "", fmt.Errorf("secret %q introuvable dans le KeyVault %q: %w", name, vault.Name, err)
+	}
+	return string(plain), nil
+}
+
+func storeGeneratedSecret(ctx context.Context, sec *secrets.Service, r domain.Resource, refs map[string]string, key string, value []byte) (string, error) {
+	if ref := refs[key]; ref != "" {
+		if _, err := sec.Rotate(ctx, r.TenantUID, ref, value); err == nil {
+			return ref, nil
+		}
+	}
+	ref := "secret://" + r.UID + "/" + key
+	if _, err := sec.Put(ctx, r.TenantUID, r.UID, ref, value); err != nil {
+		if plain, rerr := sec.Reveal(ctx, r.TenantUID, ref); rerr == nil {
+			_ = plain
+			if _, err2 := sec.Rotate(ctx, r.TenantUID, ref, value); err2 == nil {
+				refs[key] = ref
+				return ref, nil
+			}
+		}
+		return "", err
+	}
+	refs[key] = ref
+	return ref, nil
+}
+
+func (p *simpleProvider) findVaultResource(ctx context.Context, r domain.Resource, name string) (domain.Resource, error) {
+	if p.st == nil {
+		return domain.Resource{}, errors.New("store indisponible")
+	}
+	list, err := p.st.ListResources(ctx, r.TenantUID, r.ProjectUID, "")
+	if err != nil {
+		return domain.Resource{}, err
+	}
+	var matches []domain.Resource
+	for _, x := range list {
+		if x.Provider == "security" && x.Type == "keyvault" {
+			if name == "" || x.Name == name {
+				matches = append(matches, x)
+			}
+		}
+	}
+	if len(matches) == 0 {
+		return domain.Resource{}, fmt.Errorf("KeyVault introuvable: %s", name)
+	}
+	if name == "" && len(matches) > 1 {
+		return domain.Resource{}, errors.New("plusieurs KeyVault dans le projet : préciser spec.vault")
+	}
+	return matches[0], nil
 }
 
 func (p *simpleProvider) resolveSecret(ctx context.Context, r domain.Resource, name string) (ref, value string, err error) {
@@ -100,6 +225,15 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 	if !ok {
 		return domain.ResourceStatus{}, nil, nil, fmt.Errorf("plan inconnu: %s", r.Plan)
 	}
+	var common simpleCommonSpec
+	if len(r.Spec) > 0 {
+		if err := json.Unmarshal(r.Spec, &common); err != nil {
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("spec invalide: %w", err)
+		}
+	}
+	if common.Version != nil && strings.TrimSpace(*common.Version) == "" {
+		return domain.ResourceStatus{}, nil, nil, errors.New("version ne peut pas être vide")
+	}
 	secretEnv := map[string]string{}
 	refs := map[string]string{}
 	for secretName, envName := range p.secretEnvNames {
@@ -110,15 +244,70 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 		refs[secretName] = ref
 		secretEnv[envName] = val
 	}
+	var files []cloudruntime.FileMount
+	if len(common.Secrets) > 0 {
+		vault, err := p.findVaultResource(ctx, r, common.Vault)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		for _, s := range common.Secrets {
+			if !vaultSecretNameRE.MatchString(s.Name) {
+				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("nom de secret invalide: %s", s.Name)
+			}
+			ref := vault.SecretRefs[s.Name]
+			if ref == "" {
+				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("secret %q introuvable dans le KeyVault %q", s.Name, vault.Name)
+			}
+			plain, err := p.sec.Reveal(ctx, r.TenantUID, ref)
+			if err != nil {
+				return domain.ResourceStatus{}, nil, nil, err
+			}
+			if s.Env != "" {
+				secretEnv[s.Env] = string(plain)
+			}
+			if s.Path != "" {
+				if !strings.HasPrefix(s.Path, "/") || strings.Contains(s.Path, "..") {
+					return domain.ResourceStatus{}, nil, nil, fmt.Errorf("chemin de secret invalide: %s", s.Path)
+				}
+				files = append(files, cloudruntime.FileMount{Path: s.Path, Content: string(plain), Mode: s.Mode, Secret: true})
+			}
+			if s.Env == "" && s.Path == "" {
+				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("secret %s: env ou path requis", s.Name)
+			}
+		}
+	}
+	if len(common.Files) > 0 && p.typ.Provider == "web" && p.typ.Kind == "static" {
+		webFiles, err := parseWebFiles(common.Files)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		files = append(files, webFiles...)
+	}
 	env := map[string]string{}
 	if p.env != nil {
 		for k, v := range p.env(r) {
 			env[k] = v
 		}
 	}
-	image := p.image
-	if p.imageFn != nil {
+	tenantRef := r.Tenant
+	if tenantRef == "" {
+		tenantRef = r.TenantUID
+	}
+	projectRef := r.Project
+	if projectRef == "" {
+		projectRef = r.ProjectUID
+	}
+	internalDomain := providerInternalDomain(p.stateDir)
+	if strings.TrimSpace(env["MINICLOUD_INTERNAL_HOST"]) == "" {
+		epHost := serviceendpoint.Build(tenantRef, projectRef, r.Name, internalDomain, 0, 0, "127.0.0.1")
+		env["MINICLOUD_INTERNAL_HOST"] = epHost.InternalHost
+	}
+	image := common.Image
+	if image == "" && p.imageFn != nil {
 		image = p.imageFn(r)
+	}
+	if image == "" {
+		image = p.image
 	}
 	command, args := p.command, p.args
 	if p.commandFn != nil {
@@ -137,16 +326,41 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 	if portSpec.Name == "" {
 		portSpec.Name = "service"
 	}
-	spec := cloudruntime.ServiceSpec{ResourceUID: r.UID, Name: r.Name, Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Ports: []cloudruntime.Port{portSpec}, Volumes: []cloudruntime.Volume{p.volume}, CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB}
+	nativeTLS := false
+	if p.stateDir != "" && (p.typ.Kind == "postgresql" || p.typ.Kind == "mysql" || p.typ.Kind == "mariadb") {
+		var tlsMounts []cloudruntime.FileMount
+		var tlsArgs []string
+		var tlsErr error
+		if p.typ.Kind == "postgresql" {
+			tlsMounts, tlsArgs, tlsErr = postgresProviderTLS(p.stateDir, r.UID, env["MINICLOUD_INTERNAL_HOST"])
+		} else {
+			tlsMounts, tlsArgs, tlsErr = mysqlProviderTLS(p.stateDir, r.UID, env["MINICLOUD_INTERNAL_HOST"])
+		}
+		if tlsErr != nil {
+			return domain.ResourceStatus{}, nil, nil, tlsErr
+		}
+		files = append(files, tlsMounts...)
+		args = append(args, tlsArgs...)
+		nativeTLS = true
+	}
+	spec := cloudruntime.ServiceSpec{ResourceUID: r.UID, Name: r.Name, Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files, Ports: []cloudruntime.Port{portSpec}, Volumes: []cloudruntime.Volume{p.volume}, CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB, NativeTLS: nativeTLS}
 	obs, err := p.rt.Ensure(ctx, spec)
 	if err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
 	}
-	outputs := map[string]any{"host": "127.0.0.1", "port": obs.HostPorts[portSpec.Name]}
+	hostPort := obs.HostPorts[portSpec.Name]
+	outputs := map[string]any{"host": "127.0.0.1", "port": hostPort}
+	ep := serviceendpoint.Build(tenantRef, projectRef, r.Name, internalDomain, hostPort, hostPort, "127.0.0.1")
+	outputs["internalHost"] = ep.InternalHost
+	outputs["internalPort"] = ep.InternalPort
+	outputs["internalUrl"] = ep.InternalURL
 	if p.extra != nil {
 		for k, v := range p.extra(r) {
 			outputs[k] = v
 		}
+	}
+	if nativeTLS && p.typ.Provider != "sql" {
+		startNativeTLSReload(p.stateDir, r, p.sec, p.typ.Kind, outputs, refs, nil)
 	}
 	status := domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy", Usage: map[string]float64{"cpuMillicores": float64(plan.CPUMillicores), "memoryMb": float64(plan.MemoryMB), "storageGb": float64(plan.StorageGB)}}
 	return status, outputs, refs, nil
@@ -161,6 +375,10 @@ func schema(props map[string]any) json.RawMessage {
 }
 
 func (p *simpleProvider) Action(ctx context.Context, op domain.Operation, r domain.Resource, action string) (domain.ResourceStatus, map[string]any, map[string]string, error) {
+	return p.ActionWithParams(ctx, op, r, action, nil)
+}
+
+func (p *simpleProvider) ActionWithParams(ctx context.Context, op domain.Operation, r domain.Resource, action string, params map[string]any) (domain.ResourceStatus, map[string]any, map[string]string, error) {
 	switch strings.ToLower(action) {
 	case "restart":
 		return p.Apply(ctx, op, r)
@@ -201,7 +419,15 @@ func (p *simpleProvider) Action(ctx context.Context, op domain.Operation, r doma
 		if !ok {
 			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("restore non supporté par le runtime")
 		}
-		if err := bm.Restore(ctx, r.UID); err != nil {
+		if backupPath, _ := params["backupPath"].(string); backupPath != "" {
+			bam, ok := p.rt.(cloudruntime.BackupArtifactManager)
+			if !ok {
+				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("restore par chemin non supporté par le runtime")
+			}
+			if err := bam.RestoreBackup(ctx, r.UID, backupPath); err != nil {
+				return domain.ResourceStatus{}, nil, nil, err
+			}
+		} else if err := bm.Restore(ctx, r.UID); err != nil {
 			return domain.ResourceStatus{}, nil, nil, err
 		}
 		status, outputs, refs, err := p.Apply(ctx, op, r)
@@ -212,6 +438,23 @@ func (p *simpleProvider) Action(ctx context.Context, op domain.Operation, r doma
 			outputs["lastBackup"] = path
 		}
 		return status, outputs, refs, nil
+	case "delete-backup":
+		bam, ok := p.rt.(cloudruntime.BackupArtifactManager)
+		if !ok {
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("delete-backup non supporté par le runtime")
+		}
+		backupPath, _ := params["backupPath"].(string)
+		if backupPath == "" {
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("backupPath requis pour delete-backup")
+		}
+		if err := bam.DeleteBackup(ctx, r.UID, backupPath); err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		outputs := map[string]any{}
+		for k, v := range r.Outputs {
+			outputs[k] = v
+		}
+		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy"}, outputs, r.SecretRefs, nil
 	default:
 		return domain.ResourceStatus{}, nil, nil, fmt.Errorf("action non supportée pour %s/%s: %s", p.typ.Provider, p.typ.Kind, action)
 	}
@@ -226,4 +469,250 @@ func (p *simpleProvider) Observe(ctx context.Context, r domain.Resource) (domain
 		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningFailed, Health: "Degraded"}, nil
 	}
 	return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, ObservedGeneration: r.Generation, Health: "Healthy"}, nil
+}
+
+func providerInternalDomain(stateDir string) string {
+	domain := strings.TrimSpace(os.Getenv("MINICLOUD_INTERNAL_DOMAIN"))
+	if raw, err := os.ReadFile(filepath.Join(stateDir, "bootstrap.json")); err == nil {
+		var cfg struct {
+			InternalDomain string `json:"internalDomain"`
+		}
+		if json.Unmarshal(raw, &cfg) == nil && strings.TrimSpace(cfg.InternalDomain) != "" {
+			domain = strings.TrimSpace(cfg.InternalDomain)
+		}
+	}
+	if domain == "" {
+		domain = "home.lab"
+	}
+	return domain
+}
+
+func providerTLSMaterial(stateDir, resourceUID string, extraHosts ...string) (issued pki.IssuedCertificate, caRaw []byte, trustPath string, err error) {
+	m, err := pki.NewManager(stateDir)
+	if err != nil {
+		return issued, nil, "", err
+	}
+	if err := m.Ensure(); err != nil {
+		return issued, nil, "", err
+	}
+	req := pki.ServerLeafRequest(resourceUID, providerInternalDomain(stateDir))
+	for _, raw := range extraHosts {
+		host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(raw)), ".")
+		if host == "" {
+			continue
+		}
+		seen := false
+		for _, existing := range req.DNSNames {
+			if strings.EqualFold(existing, host) {
+				seen = true
+				break
+			}
+		}
+		if !seen {
+			req.DNSNames = append(req.DNSNames, host)
+		}
+	}
+	issued, _, _, err = m.EnsureLeaf("tls-"+resourceUID, req, time.Time{})
+	if err != nil {
+		return issued, nil, "", err
+	}
+	caRaw, err = m.TrustBundlePEM()
+	if err != nil {
+		return issued, nil, "", err
+	}
+	return issued, caRaw, m.TrustBundlePath(), nil
+}
+
+func providerHTTPClient(stateDir string, timeout time.Duration) *http.Client {
+	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
+	if strings.TrimSpace(stateDir) != "" {
+		if raw, err := os.ReadFile(filepath.Join(stateDir, "pki", "trust-bundle.pem")); err == nil {
+			pool := x509.NewCertPool()
+			if pool.AppendCertsFromPEM(raw) {
+				transport.TLSClientConfig.RootCAs = pool
+			}
+		}
+	}
+	return &http.Client{Timeout: timeout, Transport: transport}
+}
+
+func postgresProviderTLS(stateDir, resourceUID string, extraHosts ...string) ([]cloudruntime.FileMount, []string, error) {
+	issued, caRaw, _, err := providerTLSMaterial(stateDir, resourceUID, extraHosts...)
+	if err != nil {
+		return nil, nil, err
+	}
+	hba := "# MiniCloud PostgreSQL: TLS-only TCP connections.\n" +
+		"local all all trust\n" +
+		"hostssl all all 127.0.0.1/32 scram-sha-256\n" +
+		"hostssl all all ::1/128 scram-sha-256\n" +
+		"hostnossl all all all reject\n"
+	mounts := []cloudruntime.FileMount{
+		{Path: "/etc/minicloud/pg/tls/fullchain.pem", Content: string(issued.FullChainPEM), Mode: 0o644},
+		{Path: "/etc/minicloud/pg/tls/key.pem", Content: string(issued.PrivateKeyPEM), Mode: 0o600, Secret: true},
+		{Path: "/etc/minicloud/pg/tls/ca.crt", Content: string(caRaw), Mode: 0o644},
+		{Path: "/etc/minicloud/pg/pg_hba.conf", Content: hba, Mode: 0o644},
+	}
+	args := []string{
+		"-c", "ssl=on",
+		"-c", "ssl_cert_file=/etc/minicloud/pg/tls/fullchain.pem",
+		"-c", "ssl_key_file=/etc/minicloud/pg/tls/key.pem",
+		"-c", "ssl_ca_file=/etc/minicloud/pg/tls/ca.crt",
+		"-c", "hba_file=/etc/minicloud/pg/pg_hba.conf",
+	}
+	return mounts, args, nil
+}
+
+func mysqlProviderTLS(stateDir, resourceUID string, extraHosts ...string) ([]cloudruntime.FileMount, []string, error) {
+	issued, caRaw, _, err := providerTLSMaterial(stateDir, resourceUID, extraHosts...)
+	if err != nil {
+		return nil, nil, err
+	}
+	mounts := []cloudruntime.FileMount{
+		{Path: "/etc/minicloud/mysql/tls/fullchain.pem", Content: string(issued.FullChainPEM), Mode: 0o644},
+		{Path: "/etc/minicloud/mysql/tls/key.pem", Content: string(issued.PrivateKeyPEM), Mode: 0o600, Secret: true},
+		{Path: "/etc/minicloud/mysql/tls/ca.crt", Content: string(caRaw), Mode: 0o644},
+	}
+	args := []string{
+		"--ssl-ca=/etc/minicloud/mysql/tls/ca.crt",
+		"--ssl-cert=/etc/minicloud/mysql/tls/fullchain.pem",
+		"--ssl-key=/etc/minicloud/mysql/tls/key.pem",
+		"--require-secure-transport=ON",
+	}
+	return mounts, args, nil
+}
+
+var (
+	nativeTLSReloadInterval = 2 * time.Second
+	nativeTLSReloadMu       sync.Mutex
+	nativeTLSReloadCancel   = map[string]context.CancelFunc{}
+)
+
+func nativeTLSLeafPaths(stateDir, resourceUID string) ([]string, error) {
+	m, err := pki.NewManager(stateDir)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := m.LeafPath("tls-" + resourceUID)
+	if err != nil {
+		return nil, err
+	}
+	paths := []string{
+		filepath.Join(dir, "fullchain.pem"),
+		filepath.Join(dir, "key.pem"),
+		filepath.Join(dir, "ca.crt"),
+	}
+	if _, err := os.Stat(filepath.Join(dir, "meta.json")); err == nil {
+		paths = append(paths, filepath.Join(dir, "meta.json"))
+	}
+	return paths, nil
+}
+
+func pollNativeTLSReload(ctx context.Context, rl *certreload.Reloader, paths []string, reload func(context.Context) error) ([]string, error) {
+	changed, err := rl.Poll(ctx, paths, nil)
+	if err != nil || len(changed) == 0 {
+		return changed, err
+	}
+	if reload != nil {
+		if err := reload(ctx); err != nil {
+			return changed, err
+		}
+	}
+	return changed, nil
+}
+
+func stopNativeTLSReload(stateDir, resourceUID string) {
+	key := stateDir + "\x00" + resourceUID
+	nativeTLSReloadMu.Lock()
+	cancel := nativeTLSReloadCancel[key]
+	delete(nativeTLSReloadCancel, key)
+	nativeTLSReloadMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func stopAllNativeTLSReloads() {
+	nativeTLSReloadMu.Lock()
+	cancels := make([]context.CancelFunc, 0, len(nativeTLSReloadCancel))
+	for k, c := range nativeTLSReloadCancel {
+		delete(nativeTLSReloadCancel, k)
+		cancels = append(cancels, c)
+	}
+	nativeTLSReloadMu.Unlock()
+	for _, c := range cancels {
+		c()
+	}
+}
+
+func startNativeTLSReload(stateDir string, r domain.Resource, sec *secrets.Service, engine string, outputs map[string]any, refs map[string]string, factory sqlAdminFactory) {
+	if strings.TrimSpace(stateDir) == "" || sec == nil {
+		return
+	}
+	paths, err := nativeTLSLeafPaths(stateDir, r.UID)
+	if err != nil || len(paths) == 0 {
+		return
+	}
+	hostPort := sqlPort(outputs["port"])
+	adminRef := refs["password"]
+	if hostPort <= 0 || adminRef == "" || r.UID == "" {
+		return
+	}
+	adminUser, _ := outputs["username"].(string)
+	if adminUser == "" {
+		if engine == "mysql" || engine == "mariadb" {
+			adminUser = "root"
+		} else {
+			adminUser = "app"
+		}
+	}
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(hostPort))
+	rootCert := filepath.Join(stateDir, "pki", "trust-bundle.pem")
+	if factory == nil {
+		root := rootCert
+		factory = func(ctx context.Context, engine, addr, user, password string) (sqlAdmin, error) {
+			return openSQLAdminWithRoot(ctx, engine, addr, user, password, root)
+		}
+	}
+	tenantUID := r.TenantUID
+	reload := func(ctx context.Context) error {
+		password, err := sec.Reveal(ctx, tenantUID, adminRef)
+		if err != nil {
+			return fmt.Errorf("secret administrateur SQL introuvable: %w", err)
+		}
+		return reloadNativeSQLTLS(ctx, factory, engine, addr, adminUser, string(password), rootCert)
+	}
+	key := stateDir + "\x00" + r.UID
+	nativeTLSReloadMu.Lock()
+	if old := nativeTLSReloadCancel[key]; old != nil {
+		old()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	nativeTLSReloadCancel[key] = cancel
+	nativeTLSReloadMu.Unlock()
+	rl := certreload.New()
+	_, _ = rl.Poll(ctx, paths, nil)
+	go func() {
+		interval := nativeTLSReloadInterval
+		if interval <= 0 {
+			interval = 2 * time.Second
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				changed, err := pollNativeTLSReload(ctx, rl, paths, reload)
+				if err != nil {
+					if errors.Is(err, os.ErrNotExist) {
+						return
+					}
+					log.Printf("certreload: %s (%s): %v", r.UID, engine, err)
+				} else if len(changed) > 0 {
+					log.Printf("certreload: %s (%s): certificats rechargés", r.UID, engine)
+				}
+			}
+		}
+	}()
 }

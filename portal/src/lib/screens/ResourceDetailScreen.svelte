@@ -9,6 +9,9 @@
   const canDelete = $derived(actions.can("resourcesDelete"));
   const canWrite = $derived(actions.can("resourcesWrite"));
   const canReveal = $derived(actions.can("secretsReveal"));
+  const canCredentials = $derived(canAction || canReveal);
+  let credentialUser = $state("app");
+  let credentialTtl = $state(3600);
   let actionOpen = $state(false);
   let actionName = $state("");
   let actionParams = $state("{}");
@@ -19,6 +22,7 @@
     { id: "overview", label: "Vue d'ensemble" },
     { id: "actions", label: "Actions" },
     { id: "secrets", label: "Secrets" },
+    { id: "credentials", label: "Credentials DB" },
     { id: "identity", label: "Accès & identité" },
     { id: "activity", label: "Activité" },
   ];
@@ -37,6 +41,21 @@
   }
   function actionList() {
     return (resourceActions || []).map((a: any) => typeof a === "string" ? a : a.name).filter(Boolean);
+  }
+  async function issueCredential() {
+    if (!r || !credentialUser.trim()) return;
+    await actions.issueDatabaseCredential(r, credentialUser, Number(credentialTtl) || 3600);
+  }
+  function leaseStatusClass(status: string) {
+    const s = String(status || "").toLowerCase();
+    if (s === "active") return "ok";
+    if (s === "revoked") return "danger";
+    return "warn";
+  }
+  function formatLeaseDate(value: string) {
+    if (!value) return "—";
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : date.toLocaleString("fr-FR");
   }
   async function runAction() {
     actionError = "";
@@ -71,7 +90,7 @@
   {#if app.identityNotice && app.identityNotice.principalId}
     <div class="alert alert-ok small" role="status" style="margin-bottom:1rem">
       <strong>Identité managée système</strong> · principalId <code class="mono">{app.identityNotice.principalId}</code> · clientId <code class="mono">{app.identityNotice.clientId}</code>
-      {#if app.identityNotice.identityKey}<div>Clé de bootstrap affichée une seule fois : <code class="mono">{app.identityNotice.identityKey}</code></div>{/if}
+      <div>Aucun secret utilisateur : un sidecar du pod fournit le jeton au conteneur applicatif via <code class="mono">{app.identityNotice.tokenEndpoint || "http://127.0.0.1:42690"}</code>.</div>
     </div>
   {/if}
 
@@ -131,6 +150,65 @@
             </div>
           {/each}
         </div>
+      {/if}
+    </section>
+  {:else if app.resourceTab === "credentials"}
+    <section class="panel panel-pad">
+      <div class="section-head">
+        <div><h2>Credentials DB courts</h2><p class="small muted">Leases émis pour cette ressource ; le mot de passe n'est jamais relu après l'émission.</p></div>
+        <button class="btn btn-sm" onclick={() => actions.loadResourceCredentials(r)}>Actualiser</button>
+      </div>
+      {#if canCredentials}
+        <div class="panel panel-pad" style="margin-bottom:1rem">
+          <p class="eyebrow">Émission</p>
+          <div class="grid cols-2">
+            <div class="field">
+              <label for="credential-user">Utilisateur base de données</label>
+              <input id="credential-user" class="input mono" bind:value={credentialUser} placeholder="app" />
+            </div>
+            <div class="field">
+              <label for="credential-ttl">Durée de vie (secondes)</label>
+              <input id="credential-ttl" class="input" type="number" min="30" max="86400" bind:value={credentialTtl} />
+            </div>
+          </div>
+          <button class="btn btn-primary" disabled={app.busy || !credentialUser.trim()} onclick={issueCredential}>Émettre un credential court</button>
+          {#if app.issuedCredential}
+            <div class="alert alert-ok" role="status" style="margin-top:.75rem">
+              <strong>Credential émis</strong> · lease <code class="mono">{app.issuedCredential.lease?.uid}</code> · utilisateur <code class="mono">{app.issuedCredential.lease?.username}</code>
+              <div class="row" style="margin-top:.5rem;justify-content:space-between;align-items:center">
+                <code class="mono inline-code break">{app.issuedCredential.password}</code>
+                <button class="btn btn-sm" onclick={() => actions.copy(app.issuedCredential.password, "Mot de passe")}>Copier</button>
+              </div>
+              <div class="small muted">Ce mot de passe n'est affiché qu'une seule fois et n'est pas conservé par le portail.</div>
+            </div>
+          {/if}
+          <p class="small muted" style="margin-top:.5rem">Permission requise : <code>credentials/issue</code> sur la ressource. Le serveur applique le mot de passe au moteur SQL et le contrôleur nettoie les leases expirés.</p>
+        </div>
+      {:else}
+        <div class="alert" style="margin-bottom:1rem">La permission <code>credentials/issue</code> est requise pour émettre ou révoquer un credential.</div>
+      {/if}
+      {#if !app.resourceCredentials?.length}
+        <div class="empty">Aucun lease de credential pour cette ressource.</div>
+      {:else}
+        <div class="table-wrap"><table class="table">
+          <thead><tr><th>Lease</th><th>Utilisateur</th><th>Statut</th><th>Expire</th><th>Créé</th><th></th></tr></thead>
+          <tbody>
+            {#each app.resourceCredentials as lease}
+              <tr>
+                <td class="mono small">{lease.uid}</td>
+                <td class="mono small">{lease.username}</td>
+                <td><span class={`tag ${leaseStatusClass(lease.status)}`}>{lease.status || "inconnu"}</span></td>
+                <td class="small muted">{formatLeaseDate(lease.expiresAt)}</td>
+                <td class="small muted">{formatLeaseDate(lease.createdAt)}</td>
+                <td>
+                  {#if canCredentials && lease.status === "active"}
+                    <button class="btn btn-danger btn-sm" onclick={() => actions.confirmRevokeDatabaseCredential(r, lease)}>Révoquer</button>
+                  {/if}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table></div>
       {/if}
     </section>
   {:else if app.resourceTab === "identity"}

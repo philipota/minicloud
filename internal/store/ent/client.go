@@ -18,7 +18,9 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/authflow"
 	"github.com/philipota/minicloud/internal/store/ent/clocktick"
 	"github.com/philipota/minicloud/internal/store/ent/controlkey"
+	"github.com/philipota/minicloud/internal/store/ent/credentiallease"
 	"github.com/philipota/minicloud/internal/store/ent/directoryblock"
+	"github.com/philipota/minicloud/internal/store/ent/federatedidentitycredential"
 	"github.com/philipota/minicloud/internal/store/ent/groupmember"
 	"github.com/philipota/minicloud/internal/store/ent/leaderlease"
 	"github.com/philipota/minicloud/internal/store/ent/managedidentity"
@@ -34,13 +36,17 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/project"
 	"github.com/philipota/minicloud/internal/store/ent/ratelimitbucket"
 	"github.com/philipota/minicloud/internal/store/ent/resource"
+	"github.com/philipota/minicloud/internal/store/ent/resourcebackup"
 	"github.com/philipota/minicloud/internal/store/ent/resourcegroup"
+	"github.com/philipota/minicloud/internal/store/ent/resourceidentityassignment"
 	"github.com/philipota/minicloud/internal/store/ent/resourcelock"
 	"github.com/philipota/minicloud/internal/store/ent/roleassignment"
 	"github.com/philipota/minicloud/internal/store/ent/roledefinition"
 	"github.com/philipota/minicloud/internal/store/ent/secret"
 	"github.com/philipota/minicloud/internal/store/ent/setting"
 	"github.com/philipota/minicloud/internal/store/ent/setuptoken"
+	"github.com/philipota/minicloud/internal/store/ent/sharedmeeting"
+	"github.com/philipota/minicloud/internal/store/ent/sharedserviceaccount"
 	"github.com/philipota/minicloud/internal/store/ent/subscription"
 	"github.com/philipota/minicloud/internal/store/ent/tenant"
 	"github.com/philipota/minicloud/internal/store/ent/token"
@@ -64,8 +70,12 @@ type Client struct {
 	ClockTick *ClockTickClient
 	// ControlKey is the client for interacting with the ControlKey builders.
 	ControlKey *ControlKeyClient
+	// CredentialLease is the client for interacting with the CredentialLease builders.
+	CredentialLease *CredentialLeaseClient
 	// DirectoryBlock is the client for interacting with the DirectoryBlock builders.
 	DirectoryBlock *DirectoryBlockClient
+	// FederatedIdentityCredential is the client for interacting with the FederatedIdentityCredential builders.
+	FederatedIdentityCredential *FederatedIdentityCredentialClient
 	// GroupMember is the client for interacting with the GroupMember builders.
 	GroupMember *GroupMemberClient
 	// LeaderLease is the client for interacting with the LeaderLease builders.
@@ -96,8 +106,12 @@ type Client struct {
 	RateLimitBucket *RateLimitBucketClient
 	// Resource is the client for interacting with the Resource builders.
 	Resource *ResourceClient
+	// ResourceBackup is the client for interacting with the ResourceBackup builders.
+	ResourceBackup *ResourceBackupClient
 	// ResourceGroup is the client for interacting with the ResourceGroup builders.
 	ResourceGroup *ResourceGroupClient
+	// ResourceIdentityAssignment is the client for interacting with the ResourceIdentityAssignment builders.
+	ResourceIdentityAssignment *ResourceIdentityAssignmentClient
 	// ResourceLock is the client for interacting with the ResourceLock builders.
 	ResourceLock *ResourceLockClient
 	// RoleAssignment is the client for interacting with the RoleAssignment builders.
@@ -110,6 +124,10 @@ type Client struct {
 	Setting *SettingClient
 	// SetupToken is the client for interacting with the SetupToken builders.
 	SetupToken *SetupTokenClient
+	// SharedMeeting is the client for interacting with the SharedMeeting builders.
+	SharedMeeting *SharedMeetingClient
+	// SharedServiceAccount is the client for interacting with the SharedServiceAccount builders.
+	SharedServiceAccount *SharedServiceAccountClient
 	// Subscription is the client for interacting with the Subscription builders.
 	Subscription *SubscriptionClient
 	// Tenant is the client for interacting with the Tenant builders.
@@ -141,7 +159,9 @@ func (c *Client) init() {
 	c.AuthFlow = NewAuthFlowClient(c.config)
 	c.ClockTick = NewClockTickClient(c.config)
 	c.ControlKey = NewControlKeyClient(c.config)
+	c.CredentialLease = NewCredentialLeaseClient(c.config)
 	c.DirectoryBlock = NewDirectoryBlockClient(c.config)
+	c.FederatedIdentityCredential = NewFederatedIdentityCredentialClient(c.config)
 	c.GroupMember = NewGroupMemberClient(c.config)
 	c.LeaderLease = NewLeaderLeaseClient(c.config)
 	c.ManagedIdentity = NewManagedIdentityClient(c.config)
@@ -157,13 +177,17 @@ func (c *Client) init() {
 	c.Project = NewProjectClient(c.config)
 	c.RateLimitBucket = NewRateLimitBucketClient(c.config)
 	c.Resource = NewResourceClient(c.config)
+	c.ResourceBackup = NewResourceBackupClient(c.config)
 	c.ResourceGroup = NewResourceGroupClient(c.config)
+	c.ResourceIdentityAssignment = NewResourceIdentityAssignmentClient(c.config)
 	c.ResourceLock = NewResourceLockClient(c.config)
 	c.RoleAssignment = NewRoleAssignmentClient(c.config)
 	c.RoleDefinition = NewRoleDefinitionClient(c.config)
 	c.Secret = NewSecretClient(c.config)
 	c.Setting = NewSettingClient(c.config)
 	c.SetupToken = NewSetupTokenClient(c.config)
+	c.SharedMeeting = NewSharedMeetingClient(c.config)
+	c.SharedServiceAccount = NewSharedServiceAccountClient(c.config)
 	c.Subscription = NewSubscriptionClient(c.config)
 	c.Tenant = NewTenantClient(c.config)
 	c.Token = NewTokenClient(c.config)
@@ -262,43 +286,49 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 	cfg := c.config
 	cfg.driver = tx
 	return &Tx{
-		ctx:                  ctx,
-		config:               cfg,
-		AuditEvent:           NewAuditEventClient(cfg),
-		AuthFlow:             NewAuthFlowClient(cfg),
-		ClockTick:            NewClockTickClient(cfg),
-		ControlKey:           NewControlKeyClient(cfg),
-		DirectoryBlock:       NewDirectoryBlockClient(cfg),
-		GroupMember:          NewGroupMemberClient(cfg),
-		LeaderLease:          NewLeaderLeaseClient(cfg),
-		ManagedIdentity:      NewManagedIdentityClient(cfg),
-		OAuthAppRole:         NewOAuthAppRoleClient(cfg),
-		OAuthAppRoleMapping:  NewOAuthAppRoleMappingClient(cfg),
-		OAuthClient:          NewOAuthClientClient(cfg),
-		OAuthConsent:         NewOAuthConsentClient(cfg),
-		OAuthRefreshToken:    NewOAuthRefreshTokenClient(cfg),
-		Operation:            NewOperationClient(cfg),
-		OperationIdempotency: NewOperationIdempotencyClient(cfg),
-		Principal:            NewPrincipalClient(cfg),
-		PrincipalMFA:         NewPrincipalMFAClient(cfg),
-		Project:              NewProjectClient(cfg),
-		RateLimitBucket:      NewRateLimitBucketClient(cfg),
-		Resource:             NewResourceClient(cfg),
-		ResourceGroup:        NewResourceGroupClient(cfg),
-		ResourceLock:         NewResourceLockClient(cfg),
-		RoleAssignment:       NewRoleAssignmentClient(cfg),
-		RoleDefinition:       NewRoleDefinitionClient(cfg),
-		Secret:               NewSecretClient(cfg),
-		Setting:              NewSettingClient(cfg),
-		SetupToken:           NewSetupTokenClient(cfg),
-		Subscription:         NewSubscriptionClient(cfg),
-		Tenant:               NewTenantClient(cfg),
-		Token:                NewTokenClient(cfg),
-		TransitKey:           NewTransitKeyClient(cfg),
-		TransitKeyVersion:    NewTransitKeyVersionClient(cfg),
-		VaultSet:             NewVaultSetClient(cfg),
-		VaultSetVersion:      NewVaultSetVersionClient(cfg),
-		WebSession:           NewWebSessionClient(cfg),
+		ctx:                         ctx,
+		config:                      cfg,
+		AuditEvent:                  NewAuditEventClient(cfg),
+		AuthFlow:                    NewAuthFlowClient(cfg),
+		ClockTick:                   NewClockTickClient(cfg),
+		ControlKey:                  NewControlKeyClient(cfg),
+		CredentialLease:             NewCredentialLeaseClient(cfg),
+		DirectoryBlock:              NewDirectoryBlockClient(cfg),
+		FederatedIdentityCredential: NewFederatedIdentityCredentialClient(cfg),
+		GroupMember:                 NewGroupMemberClient(cfg),
+		LeaderLease:                 NewLeaderLeaseClient(cfg),
+		ManagedIdentity:             NewManagedIdentityClient(cfg),
+		OAuthAppRole:                NewOAuthAppRoleClient(cfg),
+		OAuthAppRoleMapping:         NewOAuthAppRoleMappingClient(cfg),
+		OAuthClient:                 NewOAuthClientClient(cfg),
+		OAuthConsent:                NewOAuthConsentClient(cfg),
+		OAuthRefreshToken:           NewOAuthRefreshTokenClient(cfg),
+		Operation:                   NewOperationClient(cfg),
+		OperationIdempotency:        NewOperationIdempotencyClient(cfg),
+		Principal:                   NewPrincipalClient(cfg),
+		PrincipalMFA:                NewPrincipalMFAClient(cfg),
+		Project:                     NewProjectClient(cfg),
+		RateLimitBucket:             NewRateLimitBucketClient(cfg),
+		Resource:                    NewResourceClient(cfg),
+		ResourceBackup:              NewResourceBackupClient(cfg),
+		ResourceGroup:               NewResourceGroupClient(cfg),
+		ResourceIdentityAssignment:  NewResourceIdentityAssignmentClient(cfg),
+		ResourceLock:                NewResourceLockClient(cfg),
+		RoleAssignment:              NewRoleAssignmentClient(cfg),
+		RoleDefinition:              NewRoleDefinitionClient(cfg),
+		Secret:                      NewSecretClient(cfg),
+		Setting:                     NewSettingClient(cfg),
+		SetupToken:                  NewSetupTokenClient(cfg),
+		SharedMeeting:               NewSharedMeetingClient(cfg),
+		SharedServiceAccount:        NewSharedServiceAccountClient(cfg),
+		Subscription:                NewSubscriptionClient(cfg),
+		Tenant:                      NewTenantClient(cfg),
+		Token:                       NewTokenClient(cfg),
+		TransitKey:                  NewTransitKeyClient(cfg),
+		TransitKeyVersion:           NewTransitKeyVersionClient(cfg),
+		VaultSet:                    NewVaultSetClient(cfg),
+		VaultSetVersion:             NewVaultSetVersionClient(cfg),
+		WebSession:                  NewWebSessionClient(cfg),
 	}, nil
 }
 
@@ -316,43 +346,49 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 	cfg := c.config
 	cfg.driver = &txDriver{tx: tx, drv: c.driver}
 	return &Tx{
-		ctx:                  ctx,
-		config:               cfg,
-		AuditEvent:           NewAuditEventClient(cfg),
-		AuthFlow:             NewAuthFlowClient(cfg),
-		ClockTick:            NewClockTickClient(cfg),
-		ControlKey:           NewControlKeyClient(cfg),
-		DirectoryBlock:       NewDirectoryBlockClient(cfg),
-		GroupMember:          NewGroupMemberClient(cfg),
-		LeaderLease:          NewLeaderLeaseClient(cfg),
-		ManagedIdentity:      NewManagedIdentityClient(cfg),
-		OAuthAppRole:         NewOAuthAppRoleClient(cfg),
-		OAuthAppRoleMapping:  NewOAuthAppRoleMappingClient(cfg),
-		OAuthClient:          NewOAuthClientClient(cfg),
-		OAuthConsent:         NewOAuthConsentClient(cfg),
-		OAuthRefreshToken:    NewOAuthRefreshTokenClient(cfg),
-		Operation:            NewOperationClient(cfg),
-		OperationIdempotency: NewOperationIdempotencyClient(cfg),
-		Principal:            NewPrincipalClient(cfg),
-		PrincipalMFA:         NewPrincipalMFAClient(cfg),
-		Project:              NewProjectClient(cfg),
-		RateLimitBucket:      NewRateLimitBucketClient(cfg),
-		Resource:             NewResourceClient(cfg),
-		ResourceGroup:        NewResourceGroupClient(cfg),
-		ResourceLock:         NewResourceLockClient(cfg),
-		RoleAssignment:       NewRoleAssignmentClient(cfg),
-		RoleDefinition:       NewRoleDefinitionClient(cfg),
-		Secret:               NewSecretClient(cfg),
-		Setting:              NewSettingClient(cfg),
-		SetupToken:           NewSetupTokenClient(cfg),
-		Subscription:         NewSubscriptionClient(cfg),
-		Tenant:               NewTenantClient(cfg),
-		Token:                NewTokenClient(cfg),
-		TransitKey:           NewTransitKeyClient(cfg),
-		TransitKeyVersion:    NewTransitKeyVersionClient(cfg),
-		VaultSet:             NewVaultSetClient(cfg),
-		VaultSetVersion:      NewVaultSetVersionClient(cfg),
-		WebSession:           NewWebSessionClient(cfg),
+		ctx:                         ctx,
+		config:                      cfg,
+		AuditEvent:                  NewAuditEventClient(cfg),
+		AuthFlow:                    NewAuthFlowClient(cfg),
+		ClockTick:                   NewClockTickClient(cfg),
+		ControlKey:                  NewControlKeyClient(cfg),
+		CredentialLease:             NewCredentialLeaseClient(cfg),
+		DirectoryBlock:              NewDirectoryBlockClient(cfg),
+		FederatedIdentityCredential: NewFederatedIdentityCredentialClient(cfg),
+		GroupMember:                 NewGroupMemberClient(cfg),
+		LeaderLease:                 NewLeaderLeaseClient(cfg),
+		ManagedIdentity:             NewManagedIdentityClient(cfg),
+		OAuthAppRole:                NewOAuthAppRoleClient(cfg),
+		OAuthAppRoleMapping:         NewOAuthAppRoleMappingClient(cfg),
+		OAuthClient:                 NewOAuthClientClient(cfg),
+		OAuthConsent:                NewOAuthConsentClient(cfg),
+		OAuthRefreshToken:           NewOAuthRefreshTokenClient(cfg),
+		Operation:                   NewOperationClient(cfg),
+		OperationIdempotency:        NewOperationIdempotencyClient(cfg),
+		Principal:                   NewPrincipalClient(cfg),
+		PrincipalMFA:                NewPrincipalMFAClient(cfg),
+		Project:                     NewProjectClient(cfg),
+		RateLimitBucket:             NewRateLimitBucketClient(cfg),
+		Resource:                    NewResourceClient(cfg),
+		ResourceBackup:              NewResourceBackupClient(cfg),
+		ResourceGroup:               NewResourceGroupClient(cfg),
+		ResourceIdentityAssignment:  NewResourceIdentityAssignmentClient(cfg),
+		ResourceLock:                NewResourceLockClient(cfg),
+		RoleAssignment:              NewRoleAssignmentClient(cfg),
+		RoleDefinition:              NewRoleDefinitionClient(cfg),
+		Secret:                      NewSecretClient(cfg),
+		Setting:                     NewSettingClient(cfg),
+		SetupToken:                  NewSetupTokenClient(cfg),
+		SharedMeeting:               NewSharedMeetingClient(cfg),
+		SharedServiceAccount:        NewSharedServiceAccountClient(cfg),
+		Subscription:                NewSubscriptionClient(cfg),
+		Tenant:                      NewTenantClient(cfg),
+		Token:                       NewTokenClient(cfg),
+		TransitKey:                  NewTransitKeyClient(cfg),
+		TransitKeyVersion:           NewTransitKeyVersionClient(cfg),
+		VaultSet:                    NewVaultSetClient(cfg),
+		VaultSetVersion:             NewVaultSetVersionClient(cfg),
+		WebSession:                  NewWebSessionClient(cfg),
 	}, nil
 }
 
@@ -382,14 +418,16 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
-		c.AuditEvent, c.AuthFlow, c.ClockTick, c.ControlKey, c.DirectoryBlock,
-		c.GroupMember, c.LeaderLease, c.ManagedIdentity, c.OAuthAppRole,
-		c.OAuthAppRoleMapping, c.OAuthClient, c.OAuthConsent, c.OAuthRefreshToken,
-		c.Operation, c.OperationIdempotency, c.Principal, c.PrincipalMFA, c.Project,
-		c.RateLimitBucket, c.Resource, c.ResourceGroup, c.ResourceLock,
-		c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting, c.SetupToken,
-		c.Subscription, c.Tenant, c.Token, c.TransitKey, c.TransitKeyVersion,
-		c.VaultSet, c.VaultSetVersion, c.WebSession,
+		c.AuditEvent, c.AuthFlow, c.ClockTick, c.ControlKey, c.CredentialLease,
+		c.DirectoryBlock, c.FederatedIdentityCredential, c.GroupMember, c.LeaderLease,
+		c.ManagedIdentity, c.OAuthAppRole, c.OAuthAppRoleMapping, c.OAuthClient,
+		c.OAuthConsent, c.OAuthRefreshToken, c.Operation, c.OperationIdempotency,
+		c.Principal, c.PrincipalMFA, c.Project, c.RateLimitBucket, c.Resource,
+		c.ResourceBackup, c.ResourceGroup, c.ResourceIdentityAssignment,
+		c.ResourceLock, c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting,
+		c.SetupToken, c.SharedMeeting, c.SharedServiceAccount, c.Subscription,
+		c.Tenant, c.Token, c.TransitKey, c.TransitKeyVersion, c.VaultSet,
+		c.VaultSetVersion, c.WebSession,
 	} {
 		n.Use(hooks...)
 	}
@@ -399,14 +437,16 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
-		c.AuditEvent, c.AuthFlow, c.ClockTick, c.ControlKey, c.DirectoryBlock,
-		c.GroupMember, c.LeaderLease, c.ManagedIdentity, c.OAuthAppRole,
-		c.OAuthAppRoleMapping, c.OAuthClient, c.OAuthConsent, c.OAuthRefreshToken,
-		c.Operation, c.OperationIdempotency, c.Principal, c.PrincipalMFA, c.Project,
-		c.RateLimitBucket, c.Resource, c.ResourceGroup, c.ResourceLock,
-		c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting, c.SetupToken,
-		c.Subscription, c.Tenant, c.Token, c.TransitKey, c.TransitKeyVersion,
-		c.VaultSet, c.VaultSetVersion, c.WebSession,
+		c.AuditEvent, c.AuthFlow, c.ClockTick, c.ControlKey, c.CredentialLease,
+		c.DirectoryBlock, c.FederatedIdentityCredential, c.GroupMember, c.LeaderLease,
+		c.ManagedIdentity, c.OAuthAppRole, c.OAuthAppRoleMapping, c.OAuthClient,
+		c.OAuthConsent, c.OAuthRefreshToken, c.Operation, c.OperationIdempotency,
+		c.Principal, c.PrincipalMFA, c.Project, c.RateLimitBucket, c.Resource,
+		c.ResourceBackup, c.ResourceGroup, c.ResourceIdentityAssignment,
+		c.ResourceLock, c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting,
+		c.SetupToken, c.SharedMeeting, c.SharedServiceAccount, c.Subscription,
+		c.Tenant, c.Token, c.TransitKey, c.TransitKeyVersion, c.VaultSet,
+		c.VaultSetVersion, c.WebSession,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -423,8 +463,12 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.ClockTick.mutate(ctx, m)
 	case *ControlKeyMutation:
 		return c.ControlKey.mutate(ctx, m)
+	case *CredentialLeaseMutation:
+		return c.CredentialLease.mutate(ctx, m)
 	case *DirectoryBlockMutation:
 		return c.DirectoryBlock.mutate(ctx, m)
+	case *FederatedIdentityCredentialMutation:
+		return c.FederatedIdentityCredential.mutate(ctx, m)
 	case *GroupMemberMutation:
 		return c.GroupMember.mutate(ctx, m)
 	case *LeaderLeaseMutation:
@@ -455,8 +499,12 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.RateLimitBucket.mutate(ctx, m)
 	case *ResourceMutation:
 		return c.Resource.mutate(ctx, m)
+	case *ResourceBackupMutation:
+		return c.ResourceBackup.mutate(ctx, m)
 	case *ResourceGroupMutation:
 		return c.ResourceGroup.mutate(ctx, m)
+	case *ResourceIdentityAssignmentMutation:
+		return c.ResourceIdentityAssignment.mutate(ctx, m)
 	case *ResourceLockMutation:
 		return c.ResourceLock.mutate(ctx, m)
 	case *RoleAssignmentMutation:
@@ -469,6 +517,10 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Setting.mutate(ctx, m)
 	case *SetupTokenMutation:
 		return c.SetupToken.mutate(ctx, m)
+	case *SharedMeetingMutation:
+		return c.SharedMeeting.mutate(ctx, m)
+	case *SharedServiceAccountMutation:
+		return c.SharedServiceAccount.mutate(ctx, m)
 	case *SubscriptionMutation:
 		return c.Subscription.mutate(ctx, m)
 	case *TenantMutation:
@@ -1022,6 +1074,139 @@ func (c *ControlKeyClient) mutate(ctx context.Context, m *ControlKeyMutation) (V
 	}
 }
 
+// CredentialLeaseClient is a client for the CredentialLease schema.
+type CredentialLeaseClient struct {
+	config
+}
+
+// NewCredentialLeaseClient returns a client for the CredentialLease from the given config.
+func NewCredentialLeaseClient(c config) *CredentialLeaseClient {
+	return &CredentialLeaseClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `credentiallease.Hooks(f(g(h())))`.
+func (c *CredentialLeaseClient) Use(hooks ...Hook) {
+	c.hooks.CredentialLease = append(c.hooks.CredentialLease, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `credentiallease.Intercept(f(g(h())))`.
+func (c *CredentialLeaseClient) Intercept(interceptors ...Interceptor) {
+	c.inters.CredentialLease = append(c.inters.CredentialLease, interceptors...)
+}
+
+// Create returns a builder for creating a CredentialLease entity.
+func (c *CredentialLeaseClient) Create() *CredentialLeaseCreate {
+	mutation := newCredentialLeaseMutation(c.config, OpCreate)
+	return &CredentialLeaseCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of CredentialLease entities.
+func (c *CredentialLeaseClient) CreateBulk(builders ...*CredentialLeaseCreate) *CredentialLeaseCreateBulk {
+	return &CredentialLeaseCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *CredentialLeaseClient) MapCreateBulk(slice any, setFunc func(*CredentialLeaseCreate, int)) *CredentialLeaseCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &CredentialLeaseCreateBulk{err: fmt.Errorf("calling to CredentialLeaseClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*CredentialLeaseCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &CredentialLeaseCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for CredentialLease.
+func (c *CredentialLeaseClient) Update() *CredentialLeaseUpdate {
+	mutation := newCredentialLeaseMutation(c.config, OpUpdate)
+	return &CredentialLeaseUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *CredentialLeaseClient) UpdateOne(_m *CredentialLease) *CredentialLeaseUpdateOne {
+	mutation := newCredentialLeaseMutation(c.config, OpUpdateOne, withCredentialLease(_m))
+	return &CredentialLeaseUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *CredentialLeaseClient) UpdateOneID(id int) *CredentialLeaseUpdateOne {
+	mutation := newCredentialLeaseMutation(c.config, OpUpdateOne, withCredentialLeaseID(id))
+	return &CredentialLeaseUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for CredentialLease.
+func (c *CredentialLeaseClient) Delete() *CredentialLeaseDelete {
+	mutation := newCredentialLeaseMutation(c.config, OpDelete)
+	return &CredentialLeaseDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *CredentialLeaseClient) DeleteOne(_m *CredentialLease) *CredentialLeaseDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *CredentialLeaseClient) DeleteOneID(id int) *CredentialLeaseDeleteOne {
+	builder := c.Delete().Where(credentiallease.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &CredentialLeaseDeleteOne{builder}
+}
+
+// Query returns a query builder for CredentialLease.
+func (c *CredentialLeaseClient) Query() *CredentialLeaseQuery {
+	return &CredentialLeaseQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeCredentialLease},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a CredentialLease entity by its id.
+func (c *CredentialLeaseClient) Get(ctx context.Context, id int) (*CredentialLease, error) {
+	return c.Query().Where(credentiallease.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *CredentialLeaseClient) GetX(ctx context.Context, id int) *CredentialLease {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *CredentialLeaseClient) Hooks() []Hook {
+	return c.hooks.CredentialLease
+}
+
+// Interceptors returns the client interceptors.
+func (c *CredentialLeaseClient) Interceptors() []Interceptor {
+	return c.inters.CredentialLease
+}
+
+func (c *CredentialLeaseClient) mutate(ctx context.Context, m *CredentialLeaseMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&CredentialLeaseCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&CredentialLeaseUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&CredentialLeaseUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&CredentialLeaseDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown CredentialLease mutation op: %q", m.Op())
+	}
+}
+
 // DirectoryBlockClient is a client for the DirectoryBlock schema.
 type DirectoryBlockClient struct {
 	config
@@ -1152,6 +1337,139 @@ func (c *DirectoryBlockClient) mutate(ctx context.Context, m *DirectoryBlockMuta
 		return (&DirectoryBlockDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown DirectoryBlock mutation op: %q", m.Op())
+	}
+}
+
+// FederatedIdentityCredentialClient is a client for the FederatedIdentityCredential schema.
+type FederatedIdentityCredentialClient struct {
+	config
+}
+
+// NewFederatedIdentityCredentialClient returns a client for the FederatedIdentityCredential from the given config.
+func NewFederatedIdentityCredentialClient(c config) *FederatedIdentityCredentialClient {
+	return &FederatedIdentityCredentialClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `federatedidentitycredential.Hooks(f(g(h())))`.
+func (c *FederatedIdentityCredentialClient) Use(hooks ...Hook) {
+	c.hooks.FederatedIdentityCredential = append(c.hooks.FederatedIdentityCredential, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `federatedidentitycredential.Intercept(f(g(h())))`.
+func (c *FederatedIdentityCredentialClient) Intercept(interceptors ...Interceptor) {
+	c.inters.FederatedIdentityCredential = append(c.inters.FederatedIdentityCredential, interceptors...)
+}
+
+// Create returns a builder for creating a FederatedIdentityCredential entity.
+func (c *FederatedIdentityCredentialClient) Create() *FederatedIdentityCredentialCreate {
+	mutation := newFederatedIdentityCredentialMutation(c.config, OpCreate)
+	return &FederatedIdentityCredentialCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of FederatedIdentityCredential entities.
+func (c *FederatedIdentityCredentialClient) CreateBulk(builders ...*FederatedIdentityCredentialCreate) *FederatedIdentityCredentialCreateBulk {
+	return &FederatedIdentityCredentialCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *FederatedIdentityCredentialClient) MapCreateBulk(slice any, setFunc func(*FederatedIdentityCredentialCreate, int)) *FederatedIdentityCredentialCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &FederatedIdentityCredentialCreateBulk{err: fmt.Errorf("calling to FederatedIdentityCredentialClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*FederatedIdentityCredentialCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &FederatedIdentityCredentialCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for FederatedIdentityCredential.
+func (c *FederatedIdentityCredentialClient) Update() *FederatedIdentityCredentialUpdate {
+	mutation := newFederatedIdentityCredentialMutation(c.config, OpUpdate)
+	return &FederatedIdentityCredentialUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *FederatedIdentityCredentialClient) UpdateOne(_m *FederatedIdentityCredential) *FederatedIdentityCredentialUpdateOne {
+	mutation := newFederatedIdentityCredentialMutation(c.config, OpUpdateOne, withFederatedIdentityCredential(_m))
+	return &FederatedIdentityCredentialUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *FederatedIdentityCredentialClient) UpdateOneID(id int) *FederatedIdentityCredentialUpdateOne {
+	mutation := newFederatedIdentityCredentialMutation(c.config, OpUpdateOne, withFederatedIdentityCredentialID(id))
+	return &FederatedIdentityCredentialUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for FederatedIdentityCredential.
+func (c *FederatedIdentityCredentialClient) Delete() *FederatedIdentityCredentialDelete {
+	mutation := newFederatedIdentityCredentialMutation(c.config, OpDelete)
+	return &FederatedIdentityCredentialDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *FederatedIdentityCredentialClient) DeleteOne(_m *FederatedIdentityCredential) *FederatedIdentityCredentialDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *FederatedIdentityCredentialClient) DeleteOneID(id int) *FederatedIdentityCredentialDeleteOne {
+	builder := c.Delete().Where(federatedidentitycredential.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &FederatedIdentityCredentialDeleteOne{builder}
+}
+
+// Query returns a query builder for FederatedIdentityCredential.
+func (c *FederatedIdentityCredentialClient) Query() *FederatedIdentityCredentialQuery {
+	return &FederatedIdentityCredentialQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeFederatedIdentityCredential},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a FederatedIdentityCredential entity by its id.
+func (c *FederatedIdentityCredentialClient) Get(ctx context.Context, id int) (*FederatedIdentityCredential, error) {
+	return c.Query().Where(federatedidentitycredential.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *FederatedIdentityCredentialClient) GetX(ctx context.Context, id int) *FederatedIdentityCredential {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *FederatedIdentityCredentialClient) Hooks() []Hook {
+	return c.hooks.FederatedIdentityCredential
+}
+
+// Interceptors returns the client interceptors.
+func (c *FederatedIdentityCredentialClient) Interceptors() []Interceptor {
+	return c.inters.FederatedIdentityCredential
+}
+
+func (c *FederatedIdentityCredentialClient) mutate(ctx context.Context, m *FederatedIdentityCredentialMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&FederatedIdentityCredentialCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&FederatedIdentityCredentialUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&FederatedIdentityCredentialUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&FederatedIdentityCredentialDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown FederatedIdentityCredential mutation op: %q", m.Op())
 	}
 }
 
@@ -3150,6 +3468,139 @@ func (c *ResourceClient) mutate(ctx context.Context, m *ResourceMutation) (Value
 	}
 }
 
+// ResourceBackupClient is a client for the ResourceBackup schema.
+type ResourceBackupClient struct {
+	config
+}
+
+// NewResourceBackupClient returns a client for the ResourceBackup from the given config.
+func NewResourceBackupClient(c config) *ResourceBackupClient {
+	return &ResourceBackupClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `resourcebackup.Hooks(f(g(h())))`.
+func (c *ResourceBackupClient) Use(hooks ...Hook) {
+	c.hooks.ResourceBackup = append(c.hooks.ResourceBackup, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `resourcebackup.Intercept(f(g(h())))`.
+func (c *ResourceBackupClient) Intercept(interceptors ...Interceptor) {
+	c.inters.ResourceBackup = append(c.inters.ResourceBackup, interceptors...)
+}
+
+// Create returns a builder for creating a ResourceBackup entity.
+func (c *ResourceBackupClient) Create() *ResourceBackupCreate {
+	mutation := newResourceBackupMutation(c.config, OpCreate)
+	return &ResourceBackupCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of ResourceBackup entities.
+func (c *ResourceBackupClient) CreateBulk(builders ...*ResourceBackupCreate) *ResourceBackupCreateBulk {
+	return &ResourceBackupCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ResourceBackupClient) MapCreateBulk(slice any, setFunc func(*ResourceBackupCreate, int)) *ResourceBackupCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ResourceBackupCreateBulk{err: fmt.Errorf("calling to ResourceBackupClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ResourceBackupCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ResourceBackupCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for ResourceBackup.
+func (c *ResourceBackupClient) Update() *ResourceBackupUpdate {
+	mutation := newResourceBackupMutation(c.config, OpUpdate)
+	return &ResourceBackupUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ResourceBackupClient) UpdateOne(_m *ResourceBackup) *ResourceBackupUpdateOne {
+	mutation := newResourceBackupMutation(c.config, OpUpdateOne, withResourceBackup(_m))
+	return &ResourceBackupUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ResourceBackupClient) UpdateOneID(id int) *ResourceBackupUpdateOne {
+	mutation := newResourceBackupMutation(c.config, OpUpdateOne, withResourceBackupID(id))
+	return &ResourceBackupUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for ResourceBackup.
+func (c *ResourceBackupClient) Delete() *ResourceBackupDelete {
+	mutation := newResourceBackupMutation(c.config, OpDelete)
+	return &ResourceBackupDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ResourceBackupClient) DeleteOne(_m *ResourceBackup) *ResourceBackupDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ResourceBackupClient) DeleteOneID(id int) *ResourceBackupDeleteOne {
+	builder := c.Delete().Where(resourcebackup.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ResourceBackupDeleteOne{builder}
+}
+
+// Query returns a query builder for ResourceBackup.
+func (c *ResourceBackupClient) Query() *ResourceBackupQuery {
+	return &ResourceBackupQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeResourceBackup},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a ResourceBackup entity by its id.
+func (c *ResourceBackupClient) Get(ctx context.Context, id int) (*ResourceBackup, error) {
+	return c.Query().Where(resourcebackup.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ResourceBackupClient) GetX(ctx context.Context, id int) *ResourceBackup {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *ResourceBackupClient) Hooks() []Hook {
+	return c.hooks.ResourceBackup
+}
+
+// Interceptors returns the client interceptors.
+func (c *ResourceBackupClient) Interceptors() []Interceptor {
+	return c.inters.ResourceBackup
+}
+
+func (c *ResourceBackupClient) mutate(ctx context.Context, m *ResourceBackupMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ResourceBackupCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ResourceBackupUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ResourceBackupUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ResourceBackupDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown ResourceBackup mutation op: %q", m.Op())
+	}
+}
+
 // ResourceGroupClient is a client for the ResourceGroup schema.
 type ResourceGroupClient struct {
 	config
@@ -3280,6 +3731,139 @@ func (c *ResourceGroupClient) mutate(ctx context.Context, m *ResourceGroupMutati
 		return (&ResourceGroupDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown ResourceGroup mutation op: %q", m.Op())
+	}
+}
+
+// ResourceIdentityAssignmentClient is a client for the ResourceIdentityAssignment schema.
+type ResourceIdentityAssignmentClient struct {
+	config
+}
+
+// NewResourceIdentityAssignmentClient returns a client for the ResourceIdentityAssignment from the given config.
+func NewResourceIdentityAssignmentClient(c config) *ResourceIdentityAssignmentClient {
+	return &ResourceIdentityAssignmentClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `resourceidentityassignment.Hooks(f(g(h())))`.
+func (c *ResourceIdentityAssignmentClient) Use(hooks ...Hook) {
+	c.hooks.ResourceIdentityAssignment = append(c.hooks.ResourceIdentityAssignment, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `resourceidentityassignment.Intercept(f(g(h())))`.
+func (c *ResourceIdentityAssignmentClient) Intercept(interceptors ...Interceptor) {
+	c.inters.ResourceIdentityAssignment = append(c.inters.ResourceIdentityAssignment, interceptors...)
+}
+
+// Create returns a builder for creating a ResourceIdentityAssignment entity.
+func (c *ResourceIdentityAssignmentClient) Create() *ResourceIdentityAssignmentCreate {
+	mutation := newResourceIdentityAssignmentMutation(c.config, OpCreate)
+	return &ResourceIdentityAssignmentCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of ResourceIdentityAssignment entities.
+func (c *ResourceIdentityAssignmentClient) CreateBulk(builders ...*ResourceIdentityAssignmentCreate) *ResourceIdentityAssignmentCreateBulk {
+	return &ResourceIdentityAssignmentCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ResourceIdentityAssignmentClient) MapCreateBulk(slice any, setFunc func(*ResourceIdentityAssignmentCreate, int)) *ResourceIdentityAssignmentCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ResourceIdentityAssignmentCreateBulk{err: fmt.Errorf("calling to ResourceIdentityAssignmentClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ResourceIdentityAssignmentCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ResourceIdentityAssignmentCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for ResourceIdentityAssignment.
+func (c *ResourceIdentityAssignmentClient) Update() *ResourceIdentityAssignmentUpdate {
+	mutation := newResourceIdentityAssignmentMutation(c.config, OpUpdate)
+	return &ResourceIdentityAssignmentUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ResourceIdentityAssignmentClient) UpdateOne(_m *ResourceIdentityAssignment) *ResourceIdentityAssignmentUpdateOne {
+	mutation := newResourceIdentityAssignmentMutation(c.config, OpUpdateOne, withResourceIdentityAssignment(_m))
+	return &ResourceIdentityAssignmentUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ResourceIdentityAssignmentClient) UpdateOneID(id int) *ResourceIdentityAssignmentUpdateOne {
+	mutation := newResourceIdentityAssignmentMutation(c.config, OpUpdateOne, withResourceIdentityAssignmentID(id))
+	return &ResourceIdentityAssignmentUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for ResourceIdentityAssignment.
+func (c *ResourceIdentityAssignmentClient) Delete() *ResourceIdentityAssignmentDelete {
+	mutation := newResourceIdentityAssignmentMutation(c.config, OpDelete)
+	return &ResourceIdentityAssignmentDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ResourceIdentityAssignmentClient) DeleteOne(_m *ResourceIdentityAssignment) *ResourceIdentityAssignmentDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ResourceIdentityAssignmentClient) DeleteOneID(id int) *ResourceIdentityAssignmentDeleteOne {
+	builder := c.Delete().Where(resourceidentityassignment.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ResourceIdentityAssignmentDeleteOne{builder}
+}
+
+// Query returns a query builder for ResourceIdentityAssignment.
+func (c *ResourceIdentityAssignmentClient) Query() *ResourceIdentityAssignmentQuery {
+	return &ResourceIdentityAssignmentQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeResourceIdentityAssignment},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a ResourceIdentityAssignment entity by its id.
+func (c *ResourceIdentityAssignmentClient) Get(ctx context.Context, id int) (*ResourceIdentityAssignment, error) {
+	return c.Query().Where(resourceidentityassignment.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ResourceIdentityAssignmentClient) GetX(ctx context.Context, id int) *ResourceIdentityAssignment {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *ResourceIdentityAssignmentClient) Hooks() []Hook {
+	return c.hooks.ResourceIdentityAssignment
+}
+
+// Interceptors returns the client interceptors.
+func (c *ResourceIdentityAssignmentClient) Interceptors() []Interceptor {
+	return c.inters.ResourceIdentityAssignment
+}
+
+func (c *ResourceIdentityAssignmentClient) mutate(ctx context.Context, m *ResourceIdentityAssignmentMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ResourceIdentityAssignmentCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ResourceIdentityAssignmentUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ResourceIdentityAssignmentUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ResourceIdentityAssignmentDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown ResourceIdentityAssignment mutation op: %q", m.Op())
 	}
 }
 
@@ -4078,6 +4662,272 @@ func (c *SetupTokenClient) mutate(ctx context.Context, m *SetupTokenMutation) (V
 		return (&SetupTokenDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown SetupToken mutation op: %q", m.Op())
+	}
+}
+
+// SharedMeetingClient is a client for the SharedMeeting schema.
+type SharedMeetingClient struct {
+	config
+}
+
+// NewSharedMeetingClient returns a client for the SharedMeeting from the given config.
+func NewSharedMeetingClient(c config) *SharedMeetingClient {
+	return &SharedMeetingClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `sharedmeeting.Hooks(f(g(h())))`.
+func (c *SharedMeetingClient) Use(hooks ...Hook) {
+	c.hooks.SharedMeeting = append(c.hooks.SharedMeeting, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `sharedmeeting.Intercept(f(g(h())))`.
+func (c *SharedMeetingClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SharedMeeting = append(c.inters.SharedMeeting, interceptors...)
+}
+
+// Create returns a builder for creating a SharedMeeting entity.
+func (c *SharedMeetingClient) Create() *SharedMeetingCreate {
+	mutation := newSharedMeetingMutation(c.config, OpCreate)
+	return &SharedMeetingCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SharedMeeting entities.
+func (c *SharedMeetingClient) CreateBulk(builders ...*SharedMeetingCreate) *SharedMeetingCreateBulk {
+	return &SharedMeetingCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SharedMeetingClient) MapCreateBulk(slice any, setFunc func(*SharedMeetingCreate, int)) *SharedMeetingCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SharedMeetingCreateBulk{err: fmt.Errorf("calling to SharedMeetingClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SharedMeetingCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SharedMeetingCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SharedMeeting.
+func (c *SharedMeetingClient) Update() *SharedMeetingUpdate {
+	mutation := newSharedMeetingMutation(c.config, OpUpdate)
+	return &SharedMeetingUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SharedMeetingClient) UpdateOne(_m *SharedMeeting) *SharedMeetingUpdateOne {
+	mutation := newSharedMeetingMutation(c.config, OpUpdateOne, withSharedMeeting(_m))
+	return &SharedMeetingUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SharedMeetingClient) UpdateOneID(id int) *SharedMeetingUpdateOne {
+	mutation := newSharedMeetingMutation(c.config, OpUpdateOne, withSharedMeetingID(id))
+	return &SharedMeetingUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SharedMeeting.
+func (c *SharedMeetingClient) Delete() *SharedMeetingDelete {
+	mutation := newSharedMeetingMutation(c.config, OpDelete)
+	return &SharedMeetingDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SharedMeetingClient) DeleteOne(_m *SharedMeeting) *SharedMeetingDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SharedMeetingClient) DeleteOneID(id int) *SharedMeetingDeleteOne {
+	builder := c.Delete().Where(sharedmeeting.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SharedMeetingDeleteOne{builder}
+}
+
+// Query returns a query builder for SharedMeeting.
+func (c *SharedMeetingClient) Query() *SharedMeetingQuery {
+	return &SharedMeetingQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSharedMeeting},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SharedMeeting entity by its id.
+func (c *SharedMeetingClient) Get(ctx context.Context, id int) (*SharedMeeting, error) {
+	return c.Query().Where(sharedmeeting.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SharedMeetingClient) GetX(ctx context.Context, id int) *SharedMeeting {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *SharedMeetingClient) Hooks() []Hook {
+	return c.hooks.SharedMeeting
+}
+
+// Interceptors returns the client interceptors.
+func (c *SharedMeetingClient) Interceptors() []Interceptor {
+	return c.inters.SharedMeeting
+}
+
+func (c *SharedMeetingClient) mutate(ctx context.Context, m *SharedMeetingMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SharedMeetingCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SharedMeetingUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SharedMeetingUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SharedMeetingDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SharedMeeting mutation op: %q", m.Op())
+	}
+}
+
+// SharedServiceAccountClient is a client for the SharedServiceAccount schema.
+type SharedServiceAccountClient struct {
+	config
+}
+
+// NewSharedServiceAccountClient returns a client for the SharedServiceAccount from the given config.
+func NewSharedServiceAccountClient(c config) *SharedServiceAccountClient {
+	return &SharedServiceAccountClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `sharedserviceaccount.Hooks(f(g(h())))`.
+func (c *SharedServiceAccountClient) Use(hooks ...Hook) {
+	c.hooks.SharedServiceAccount = append(c.hooks.SharedServiceAccount, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `sharedserviceaccount.Intercept(f(g(h())))`.
+func (c *SharedServiceAccountClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SharedServiceAccount = append(c.inters.SharedServiceAccount, interceptors...)
+}
+
+// Create returns a builder for creating a SharedServiceAccount entity.
+func (c *SharedServiceAccountClient) Create() *SharedServiceAccountCreate {
+	mutation := newSharedServiceAccountMutation(c.config, OpCreate)
+	return &SharedServiceAccountCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SharedServiceAccount entities.
+func (c *SharedServiceAccountClient) CreateBulk(builders ...*SharedServiceAccountCreate) *SharedServiceAccountCreateBulk {
+	return &SharedServiceAccountCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SharedServiceAccountClient) MapCreateBulk(slice any, setFunc func(*SharedServiceAccountCreate, int)) *SharedServiceAccountCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SharedServiceAccountCreateBulk{err: fmt.Errorf("calling to SharedServiceAccountClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SharedServiceAccountCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SharedServiceAccountCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SharedServiceAccount.
+func (c *SharedServiceAccountClient) Update() *SharedServiceAccountUpdate {
+	mutation := newSharedServiceAccountMutation(c.config, OpUpdate)
+	return &SharedServiceAccountUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SharedServiceAccountClient) UpdateOne(_m *SharedServiceAccount) *SharedServiceAccountUpdateOne {
+	mutation := newSharedServiceAccountMutation(c.config, OpUpdateOne, withSharedServiceAccount(_m))
+	return &SharedServiceAccountUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SharedServiceAccountClient) UpdateOneID(id int) *SharedServiceAccountUpdateOne {
+	mutation := newSharedServiceAccountMutation(c.config, OpUpdateOne, withSharedServiceAccountID(id))
+	return &SharedServiceAccountUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SharedServiceAccount.
+func (c *SharedServiceAccountClient) Delete() *SharedServiceAccountDelete {
+	mutation := newSharedServiceAccountMutation(c.config, OpDelete)
+	return &SharedServiceAccountDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SharedServiceAccountClient) DeleteOne(_m *SharedServiceAccount) *SharedServiceAccountDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SharedServiceAccountClient) DeleteOneID(id int) *SharedServiceAccountDeleteOne {
+	builder := c.Delete().Where(sharedserviceaccount.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SharedServiceAccountDeleteOne{builder}
+}
+
+// Query returns a query builder for SharedServiceAccount.
+func (c *SharedServiceAccountClient) Query() *SharedServiceAccountQuery {
+	return &SharedServiceAccountQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSharedServiceAccount},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SharedServiceAccount entity by its id.
+func (c *SharedServiceAccountClient) Get(ctx context.Context, id int) (*SharedServiceAccount, error) {
+	return c.Query().Where(sharedserviceaccount.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SharedServiceAccountClient) GetX(ctx context.Context, id int) *SharedServiceAccount {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *SharedServiceAccountClient) Hooks() []Hook {
+	return c.hooks.SharedServiceAccount
+}
+
+// Interceptors returns the client interceptors.
+func (c *SharedServiceAccountClient) Interceptors() []Interceptor {
+	return c.inters.SharedServiceAccount
+}
+
+func (c *SharedServiceAccountClient) mutate(ctx context.Context, m *SharedServiceAccountMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SharedServiceAccountCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SharedServiceAccountUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SharedServiceAccountUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SharedServiceAccountDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SharedServiceAccount mutation op: %q", m.Op())
 	}
 }
 
@@ -5148,20 +5998,24 @@ func (c *WebSessionClient) mutate(ctx context.Context, m *WebSessionMutation) (V
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		AuditEvent, AuthFlow, ClockTick, ControlKey, DirectoryBlock, GroupMember,
-		LeaderLease, ManagedIdentity, OAuthAppRole, OAuthAppRoleMapping, OAuthClient,
-		OAuthConsent, OAuthRefreshToken, Operation, OperationIdempotency, Principal,
-		PrincipalMFA, Project, RateLimitBucket, Resource, ResourceGroup, ResourceLock,
-		RoleAssignment, RoleDefinition, Secret, Setting, SetupToken, Subscription,
+		AuditEvent, AuthFlow, ClockTick, ControlKey, CredentialLease, DirectoryBlock,
+		FederatedIdentityCredential, GroupMember, LeaderLease, ManagedIdentity,
+		OAuthAppRole, OAuthAppRoleMapping, OAuthClient, OAuthConsent,
+		OAuthRefreshToken, Operation, OperationIdempotency, Principal, PrincipalMFA,
+		Project, RateLimitBucket, Resource, ResourceBackup, ResourceGroup,
+		ResourceIdentityAssignment, ResourceLock, RoleAssignment, RoleDefinition,
+		Secret, Setting, SetupToken, SharedMeeting, SharedServiceAccount, Subscription,
 		Tenant, Token, TransitKey, TransitKeyVersion, VaultSet, VaultSetVersion,
 		WebSession []ent.Hook
 	}
 	inters struct {
-		AuditEvent, AuthFlow, ClockTick, ControlKey, DirectoryBlock, GroupMember,
-		LeaderLease, ManagedIdentity, OAuthAppRole, OAuthAppRoleMapping, OAuthClient,
-		OAuthConsent, OAuthRefreshToken, Operation, OperationIdempotency, Principal,
-		PrincipalMFA, Project, RateLimitBucket, Resource, ResourceGroup, ResourceLock,
-		RoleAssignment, RoleDefinition, Secret, Setting, SetupToken, Subscription,
+		AuditEvent, AuthFlow, ClockTick, ControlKey, CredentialLease, DirectoryBlock,
+		FederatedIdentityCredential, GroupMember, LeaderLease, ManagedIdentity,
+		OAuthAppRole, OAuthAppRoleMapping, OAuthClient, OAuthConsent,
+		OAuthRefreshToken, Operation, OperationIdempotency, Principal, PrincipalMFA,
+		Project, RateLimitBucket, Resource, ResourceBackup, ResourceGroup,
+		ResourceIdentityAssignment, ResourceLock, RoleAssignment, RoleDefinition,
+		Secret, Setting, SetupToken, SharedMeeting, SharedServiceAccount, Subscription,
 		Tenant, Token, TransitKey, TransitKeyVersion, VaultSet, VaultSetVersion,
 		WebSession []ent.Interceptor
 	}

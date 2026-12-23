@@ -14,7 +14,10 @@ import (
 	"time"
 )
 
-var ErrNotFound = errors.New("not found")
+var (
+	ErrNotFound = errors.New("not found")
+	ErrConflict = errors.New("conflict")
+)
 
 type APIError struct {
 	Status  int
@@ -23,6 +26,12 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string { return fmt.Sprintf("API %d %s: %s", e.Status, e.Code, e.Message) }
+
+// Is lets callers use errors.Is(err, ErrConflict) for HTTP 409 conflicts while
+// retaining the typed APIError for status/code inspection.
+func (e *APIError) Is(target error) bool {
+	return target == ErrConflict && e.Status == http.StatusConflict
+}
 
 type Client struct {
 	endpoint, token, clientID, clientSecret string
@@ -136,9 +145,11 @@ func (c *Client) do(ctx context.Context, method, path string, body any, headers 
 }
 
 type Project struct {
-	UID       string `json:"uid"`
-	Name      string `json:"name"`
-	TenantUID string `json:"tenantUid,omitempty"`
+	UID             string `json:"uid"`
+	Name            string `json:"name"`
+	TenantUID       string `json:"tenantUid,omitempty"`
+	SubscriptionUID string `json:"subscriptionUid,omitempty"`
+	Subscription    string `json:"subscription,omitempty"`
 }
 type ResourceGroup struct {
 	UID        string `json:"uid"`
@@ -151,17 +162,19 @@ type Operation struct {
 	Error  string `json:"error"`
 }
 type Resource struct {
-	UID        string            `json:"uid"`
-	ID         string            `json:"id"`
-	Name       string            `json:"name"`
-	Provider   string            `json:"provider"`
-	Type       string            `json:"type"`
-	Plan       string            `json:"plan"`
-	ETag       string            `json:"etag"`
-	Spec       json.RawMessage   `json:"spec"`
-	Outputs    map[string]any    `json:"outputs"`
-	SecretRefs map[string]string `json:"secretRefs"`
-	Status     struct {
+	UID           string            `json:"uid"`
+	ID            string            `json:"id"`
+	Name          string            `json:"name"`
+	Project       string            `json:"project,omitempty"`
+	ResourceGroup string            `json:"resourceGroup,omitempty"`
+	Provider      string            `json:"provider"`
+	Type          string            `json:"type"`
+	Plan          string            `json:"plan"`
+	ETag          string            `json:"etag"`
+	Spec          json.RawMessage   `json:"spec"`
+	Outputs       map[string]any    `json:"outputs"`
+	SecretRefs    map[string]string `json:"secretRefs"`
+	Status        struct {
 		ProvisioningState string `json:"provisioningState"`
 		Health            string `json:"health"`
 	} `json:"status"`
@@ -336,12 +349,14 @@ func (c *Client) DeleteRole(ctx context.Context, name string) error {
 }
 
 type Application struct {
-	ClientID     string   `json:"clientId"`
-	Name         string   `json:"name"`
-	Public       bool     `json:"public"`
-	Trusted      bool     `json:"trusted,omitempty"`
-	RedirectURIs []string `json:"redirectUris"`
-	Scopes       []string `json:"scopes"`
+	ClientID           string   `json:"clientId"`
+	Name               string   `json:"name"`
+	Public             bool     `json:"public"`
+	Trusted            bool     `json:"trusted,omitempty"`
+	ServicePrincipalID string   `json:"servicePrincipalId,omitempty"`
+	RedirectURIs       []string `json:"redirectUris"`
+	Scopes             []string `json:"scopes"`
+	ClientCertificate  string   `json:"clientCertificate,omitempty"`
 }
 
 type ApplicationCreated struct {
@@ -362,6 +377,9 @@ type ApplicationRoleMapping struct {
 func (c *Client) CreateApplication(ctx context.Context, tenant string, app Application) (ApplicationCreated, error) {
 	var out ApplicationCreated
 	body := map[string]any{"name": app.Name, "public": app.Public, "trusted": app.Trusted, "redirectUris": app.RedirectURIs, "scopes": app.Scopes}
+	if strings.TrimSpace(app.ClientCertificate) != "" {
+		body["clientCertificate"] = app.ClientCertificate
+	}
 	_, _, err := c.do(ctx, http.MethodPost, "/api/v1/tenants/"+url.PathEscape(tenant)+"/applications", body, nil, &out)
 	return out, err
 }

@@ -10,14 +10,18 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/philipota/minicloud/internal/account"
+	"github.com/philipota/minicloud/internal/pki"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 )
 
 var (
-	_ cloudruntime.Runtime       = (*Driver)(nil)
-	_ cloudruntime.BackupManager = (*Driver)(nil)
+	_ cloudruntime.Runtime               = (*Driver)(nil)
+	_ cloudruntime.BackupManager         = (*Driver)(nil)
+	_ cloudruntime.BackupArtifactManager = (*Driver)(nil)
+	_ cloudruntime.Execer                = (*Driver)(nil)
 )
 
 type fakeRunner struct {
@@ -27,6 +31,47 @@ type fakeRunner struct {
 	labels           map[string]string
 	failSecretCreate bool
 	lastSecretTemp   string
+	stdin            []byte
+	env              map[string]string
+}
+
+func (f *fakeRunner) RunWithEnv(ctx context.Context, env map[string]string, stdin []byte, name string, args ...string) ([]byte, error) {
+	f.env = map[string]string{}
+	for k, v := range env {
+		f.env[k] = v
+	}
+	f.stdin = append([]byte(nil), stdin...)
+	return f.Run(ctx, name, args...)
+}
+
+func TestDriverExecArgvAndStdin(t *testing.T) {
+	runner := &fakeRunner{}
+	d, _ := newTestDriver(t, "", "", runner)
+	uid := "res-exec-1"
+	_, err := d.Exec(context.Background(), uid, []string{"forgejo", "admin", "user", "list"},
+		map[string]string{"FORGEJO_TOKEN": "super-secret-env"}, []byte("stdin-secret"))
+	if err != nil {
+		t.Fatalf("exec: %v", err)
+	}
+	want := "/usr/bin/podman exec -i --env FORGEJO_TOKEN minicloud-" + uid + " -- forgejo admin user list"
+	if !runner.hasCall(want) {
+		t.Fatalf("exec args mismatch, calls=%v want=%q", runner.calls, want)
+	}
+	if strings.Contains(runner.joined(), "super-secret-env") || strings.Contains(runner.joined(), "stdin-secret") {
+		t.Fatalf("secret leaked in argv: %s", runner.joined())
+	}
+	if string(runner.stdin) != "stdin-secret" {
+		t.Fatalf("stdin=%q", runner.stdin)
+	}
+	if runner.env["FORGEJO_TOKEN"] != "super-secret-env" {
+		t.Fatalf("env=%v", runner.env)
+	}
+	if _, err := d.Exec(context.Background(), "../bad", []string{"id"}, nil, nil); err == nil {
+		t.Fatal("invalid resource uid accepted")
+	}
+	if _, err := d.Exec(context.Background(), uid, nil, nil, nil); err == nil {
+		t.Fatal("empty command accepted")
+	}
 }
 
 func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
@@ -176,16 +221,32 @@ func TestDriverEnsureObserveDeleteIsolation(t *testing.T) {
 		t.Fatalf("obs=%+v wantUnit=%s", obs, wantUnit)
 	}
 	unit := readFile(t, obs.Unit)
+	// SELinux labeling (:Z) is only applied on hosts where SELinux is enforced;
+	// GitHub runners do not expose /sys/fs/selinux/enforce.
+	tlsCertsMount := ":/run/minicloud/tls/certs:ro"
+	msiCertMount := ":/run/minicloud/msi:ro"
+	if selinuxEnabled() {
+		tlsCertsMount += ",Z"
+		msiCertMount += ",Z"
+	}
 	for _, want := range []string{
-		"Type=simple",
-		"ExecStart=/usr/bin/podman run",
-		"ExecStop=-/usr/bin/podman stop --time 10 minicloud-" + uid,
-		"ExecStopPost=-/usr/bin/podman rm -f minicloud-" + uid,
+		"Type=forking",
+		"ExecStartPre=/usr/bin/podman pod create --replace --name minicloud-" + uid + "-pod",
+		"--name minicloud-" + uid + "-msi",
+		"--env MSI_CONFIG_FILE=/run/minicloud/msi/config.json",
+		"--env MSI_IDENTITY_HEADER=minicloud",
+		"ExecStart=/usr/bin/podman run -d --pod minicloud-" + uid + "-pod --name minicloud-" + uid,
+		"ExecStop=-/usr/bin/podman pod stop --time 10 minicloud-" + uid + "-pod",
+		"ExecStopPost=-/usr/bin/podman pod rm -f minicloud-" + uid + "-pod",
 		"Restart=always",
 		"--secret minicloud-" + uid + "-env-POSTGRES_PASSWORD,type=env,target=POSTGRES_PASSWORD",
 		"--memory 256m",
 		"--cpus 0.250",
-		"--publish 127.0.0.1:" + strconv.Itoa(obs.HostPorts["postgres"]) + ":5432/tcp",
+		"--publish 127.0.0.1:" + strconv.Itoa(obs.HostPorts["postgres"]) + ":41000/tcp",
+		"--name minicloud-" + uid + "-tls",
+		"--label minicloud.role=tls-sidecar",
+		tlsCertsMount,
+		msiCertMount,
 	} {
 		if !strings.Contains(unit, want) {
 			t.Fatalf("unit missing %q:\n%s", want, unit)
@@ -211,8 +272,33 @@ func TestDriverEnsureObserveDeleteIsolation(t *testing.T) {
 		t.Fatalf("env mode err=%v st=%v", err, st)
 	}
 	envRaw := readFile(t, envPath)
-	if !strings.Contains(envRaw, "POSTGRES_DB=orders") || strings.Contains(envRaw, "POSTGRES_PASSWORD") || strings.Contains(envRaw, "s3cret") {
-		t.Fatalf("env content unexpected: %q", envRaw)
+	for _, want := range []string{
+		"POSTGRES_DB=orders",
+		"IDENTITY_ENDPOINT=http://127.0.0.1:42690/msi/token",
+		"IDENTITY_HEADER=minicloud",
+		"MSI_ENDPOINT=http://127.0.0.1:42690/msi/token",
+		"MSI_SECRET=minicloud",
+		"AZURE_POD_IDENTITY_AUTHORITY_HOST=http://127.0.0.1:42690",
+	} {
+		if !strings.Contains(envRaw, want) {
+			t.Fatalf("env missing %q: %q", want, envRaw)
+		}
+	}
+	for _, forbidden := range []string{
+		"IDENTITY_SERVER_THUMBPRINT=",
+		"IMDS_ENDPOINT=",
+		"REGION_NAME=",
+		"MSAL_FORCE_REGION=",
+		"MSAL_DISABLE_REGION=",
+		"AZURE_CLIENT_ID=",
+		"AZURE_TENANT_ID=",
+		"AZURE_CLIENT_SECRET=",
+		"POSTGRES_PASSWORD",
+		"s3cret",
+	} {
+		if strings.Contains(envRaw, forbidden) {
+			t.Fatalf("env must not contain %q: %q", forbidden, envRaw)
+		}
 	}
 	if !runner.hasCall(systemctlLine("daemon-reload")) ||
 		!runner.hasCall(systemctlLine("is-active", "minicloud-"+uid+".service")) ||
@@ -237,7 +323,7 @@ func TestDriverEnsureObserveDeleteIsolation(t *testing.T) {
 		t.Fatalf("delete did not disable unit:\n%s", runner.joined())
 	}
 	for _, want := range []string{
-		"/usr/bin/podman rm -f minicloud-" + uid,
+		"/usr/bin/podman pod rm -f minicloud-" + uid + "-pod",
 		"/usr/bin/podman secret rm " + secretKey,
 	} {
 		if !runner.hasCall(want) {
@@ -554,5 +640,109 @@ func TestDriverBackupRestoreDataDir(t *testing.T) {
 	}
 	if raw := readFile(t, dataFile); raw != "before" {
 		t.Fatalf("restore=%q", raw)
+	}
+}
+
+func TestBackupArtifactManagerPathValidation(t *testing.T) {
+	d, dir := newTestDriver(t, "", "", &fakeRunner{})
+	uid := "11111111-1111-7111-8111-111111111111"
+	spec := cloudruntime.ServiceSpec{ResourceUID: uid, Name: "orders", Image: "docker.io/library/postgres:17",
+		Volumes: []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}}}
+	if _, err := d.Ensure(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	dataDir := filepath.Join(dir, "resources", uid, "data", "data")
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dataFile := filepath.Join(dataDir, "orders.txt")
+	if err := os.WriteFile(dataFile, []byte("before"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	backupPath, err := d.Backup(context.Background(), uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Restore from an explicit backup path.
+	if err := os.WriteFile(dataFile, []byte("after"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.RestoreBackup(context.Background(), uid, backupPath); err != nil {
+		t.Fatal(err)
+	}
+	if raw := readFile(t, dataFile); raw != "before" {
+		t.Fatalf("restore=%q", raw)
+	}
+	// Delete the artifact.
+	if err := d.DeleteBackup(context.Background(), uid, backupPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(backupPath); !os.IsNotExist(err) {
+		t.Fatalf("backup not deleted: %v", err)
+	}
+	// Paths outside <stateDir>/backups/<uid>/ are rejected (no arbitrary file access).
+	outside := filepath.Join(dir, "resources", uid, "data", "data", "orders.txt")
+	if err := d.DeleteBackup(context.Background(), uid, outside); err == nil {
+		t.Fatal("expected error deleting path outside backup dir")
+	}
+	if err := d.RestoreBackup(context.Background(), uid, outside); err == nil {
+		t.Fatal("expected error restoring path outside backup dir")
+	}
+	// Traversal via .. resolves outside the backup dir and is rejected.
+	traversal := filepath.Join(dir, "backups", uid, "..", "..", "resources", uid, "data", "data", "orders.txt")
+	if err := d.DeleteBackup(context.Background(), uid, traversal); err == nil {
+		t.Fatal("expected error deleting traversal path")
+	}
+	// The out-of-scope file must remain untouched.
+	if _, err := os.Stat(outside); err != nil {
+		t.Fatalf("outside file should remain: %v", err)
+	}
+}
+
+func TestDriverInternalAliasAndNativeTLSLiveMount(t *testing.T) {
+	runner := &fakeRunner{}
+	d, dir := newTestDriver(t, "", "", runner)
+	uid := "uid-local-tls-1"
+	req := pki.ServerLeafRequest(uid, "home.lab")
+	if _, _, _, err := d.pki.EnsureLeaf("tls-"+uid, req, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	leafDir, err := d.pki.LeafPath("tls-" + uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := cloudruntime.ServiceSpec{
+		ResourceUID: uid, Name: "orders", Image: "docker.io/library/postgres:17", NativeTLS: true,
+		Env: map[string]string{"MINICLOUD_INTERNAL_HOST": "orders.prod.acme.home.lab"},
+		Files: []cloudruntime.FileMount{
+			{Path: "/etc/minicloud/pg/tls/fullchain.pem", Content: "old-cert", Mode: 0o644},
+			{Path: "/etc/minicloud/pg/tls/key.pem", Content: "old-key", Mode: 0o600, Secret: true},
+			{Path: "/etc/minicloud/pg/tls/ca.crt", Content: "old-ca", Mode: 0o644},
+			{Path: "/etc/minicloud/pg/pg_hba.conf", Content: "hostssl all all all all", Mode: 0o644},
+		},
+		Ports: []cloudruntime.Port{{Name: "postgres", ContainerPort: 5432, Protocol: "tcp"}},
+	}
+	obs, err := d.Ensure(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := readFile(t, obs.Unit)
+	for _, want := range []string{
+		"--add-host orders.prod.acme.home.lab:host-gateway",
+		"--volume " + leafDir + ":/etc/minicloud/pg/tls:ro",
+		"/etc/minicloud/pg/pg_hba.conf:ro",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("unit missing %q:\n%s", want, unit)
+		}
+	}
+	if strings.Contains(unit, "old-key") || strings.Contains(unit, "old-cert") {
+		t.Fatalf("static native TLS material leaked in unit:\n%s", unit)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "resources", uid, "files", "0")); !os.IsNotExist(err) {
+		t.Fatalf("static native TLS file should not be written: %v", err)
+	}
+	if _, exists := runner.secrets["minicloud-"+uid+"-file-1"]; exists {
+		t.Fatalf("native TLS key must be mounted live, not copied into a podman secret: %v", runner.secrets)
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/mfa"
 	"github.com/philipota/minicloud/internal/operations"
+	"github.com/philipota/minicloud/internal/pki"
 	"github.com/philipota/minicloud/internal/quota"
 	"github.com/philipota/minicloud/internal/rbac"
 	"github.com/philipota/minicloud/internal/resources"
@@ -34,6 +35,8 @@ type Config struct {
 	StateDir   string
 	PublicURL  string
 	CAFile     string
+	AppUID     int
+	AppGID     int
 }
 type Deps struct {
 	Store      *store.Store
@@ -51,23 +54,92 @@ type Deps struct {
 	Resources  *resources.Service
 	SetupToken string
 	SigningKey *rsa.PrivateKey
+	PKI        *pki.Manager
 }
+type routeMux struct {
+	*http.ServeMux
+	mu      sync.RWMutex
+	methods map[string]map[string]bool
+}
+
+func newRouteMux() *routeMux {
+	return &routeMux{ServeMux: http.NewServeMux(), methods: map[string]map[string]bool{}}
+}
+
+func (m *routeMux) recordPattern(pattern string) {
+	if m == nil {
+		return
+	}
+	pattern = strings.TrimSpace(pattern)
+	if pattern == "" {
+		return
+	}
+	method := ""
+	path := pattern
+	if idx := strings.IndexByte(pattern, ' '); idx > 0 {
+		method = strings.ToUpper(strings.TrimSpace(pattern[:idx]))
+		path = strings.TrimSpace(pattern[idx+1:])
+	}
+	if path == "" {
+		return
+	}
+	if method == "" {
+		method = http.MethodGet
+	}
+	m.mu.Lock()
+	if m.methods[path] == nil {
+		m.methods[path] = map[string]bool{}
+	}
+	m.methods[path][method] = true
+	m.mu.Unlock()
+}
+
+func (m *routeMux) HandleFunc(pattern string, handler http.HandlerFunc) {
+	m.recordPattern(pattern)
+	m.ServeMux.HandleFunc(pattern, handler)
+}
+
+func (m *routeMux) Handle(pattern string, handler http.Handler) {
+	m.recordPattern(pattern)
+	m.ServeMux.Handle(pattern, handler)
+}
+
+func (m *routeMux) openAPIRouteMethods() map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	if m == nil {
+		return out
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for path, methods := range m.methods {
+		copied := make(map[string]bool, len(methods))
+		for method := range methods {
+			copied[method] = true
+		}
+		out[path] = copied
+	}
+	return out
+}
+
 type Server struct {
 	cfg           Config
 	deps          Deps
-	mux           *http.ServeMux
+	mux           *routeMux
 	initialized   bool
 	webSessions   *auth.SessionStore
 	oidcMu        sync.Mutex
 	oidcMgr       *auth.OIDCManager
 	oidcKey       string
 	idp           *auth.IdentityProvider
+	pki           *pki.Manager
 	builtinMu     sync.Mutex
 	builtinFlows  map[string]builtinFlow
 	mfaMu         sync.Mutex
 	mfaFlows      map[string]mfaFlow
 	loginMu       sync.Mutex
 	loginAttempts map[string]loginAttempt
+	assertionMu   sync.Mutex
+	assertionJTIs map[string]time.Time
 	portalCSP     string
 }
 type ctxKey string
@@ -94,14 +166,39 @@ func New(cfg Config, deps Deps) (*Server, error) {
 		webSessions = auth.NewSessionStoreWithStore(deps.Store, 12*time.Hour)
 		idp = auth.NewIdentityProviderWithStore(signingKey, deps.Store)
 	}
+	pkiMgr := deps.PKI
+	if pkiMgr == nil && strings.TrimSpace(cfg.StateDir) != "" {
+		var err error
+		pkiMgr, err = pki.NewManager(cfg.StateDir)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if pkiMgr != nil {
+		if err := pkiMgr.Ensure(); err != nil {
+			return nil, err
+		}
+	}
 	s := &Server{
-		cfg: cfg, deps: deps, mux: http.NewServeMux(), webSessions: webSessions,
-		idp: idp, builtinFlows: map[string]builtinFlow{}, mfaFlows: map[string]mfaFlow{}, loginAttempts: map[string]loginAttempt{}, portalCSP: buildPortalCSP(),
+		cfg: cfg, deps: deps, mux: newRouteMux(), webSessions: webSessions,
+		idp: idp, pki: pkiMgr, assertionJTIs: map[string]time.Time{}, builtinFlows: map[string]builtinFlow{}, mfaFlows: map[string]mfaFlow{}, loginAttempts: map[string]loginAttempt{}, portalCSP: buildPortalCSP(),
 	}
 	s.routes()
+	if s.deps.Store != nil {
+		s.SetDNSBackend(NewStoreDNSBackend(s.deps.Store))
+	}
+	if s.deps.Resources != nil {
+		_ = s.AttachMessagingArtemis()
+	}
+	if rt := sharedServicesRuntimeFromEnv(); rt != nil {
+		s.AttachSharedServicesRuntime(rt)
+	}
+	if err := s.SyncManagedIdentityCertificates(context.Background()); err != nil {
+		return nil, err
+	}
 	return s, nil
 }
-func (s *Server) Handler() http.Handler { return s.security(s.mux) }
+func (s *Server) Handler() http.Handler { return s.cloudSDKRouting(s.security(s.mux)) }
 func (s *Server) security(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -155,10 +252,18 @@ func (s *Server) principal(r *http.Request) (auth.Principal, bool) {
 }
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(strings.ToLower(r.Header.Get("Authorization")), "bearer ") && s.deps.Auth != nil {
-			if p, err := s.deps.Auth.Authenticate(r.Context(), r); err == nil {
-				next(w, r.WithContext(context.WithValue(r.Context(), principalKey, p)))
-				return
+		if strings.HasPrefix(strings.ToLower(r.Header.Get("Authorization")), "bearer ") {
+			if s.deps.Auth != nil {
+				if p, err := s.deps.Auth.Authenticate(r.Context(), r); err == nil {
+					next(w, r.WithContext(context.WithValue(r.Context(), principalKey, p)))
+					return
+				}
+			}
+			if raw := auth.BearerToken(r); raw != "" {
+				if p, ok := s.principalFromMSIToken(r.Context(), raw); ok {
+					next(w, r.WithContext(context.WithValue(r.Context(), principalKey, p)))
+					return
+				}
 			}
 		}
 		if cookie, err := r.Cookie("minicloud_session"); err == nil {
@@ -186,7 +291,9 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 func (s *Server) allowed(p auth.Principal, action rbac.Action, scope rbac.Scope) bool {
-	if p.ClientID != "" && !auth.ScopeAllowsAction(p.Scopes, string(action)) {
+	// App-only managed-identity tokens authorize through RBAC assignments and
+	// not through delegated OAuth scopes.
+	if p.ClientID != "" && p.Kind != "managed_identity" && !auth.ScopeAllowsAction(p.Scopes, string(action)) {
 		return false
 	}
 	ctx := context.Background()
@@ -268,17 +375,36 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /identity/{tenant}/v1/logout", s.handleIdentityLogout)
 	s.mux.HandleFunc("POST /identity/{tenant}/v1/revoke", s.handleIdentityRevoke)
 	s.mux.HandleFunc("POST /identity/{tenant}/v1/introspect", s.handleIdentityIntrospect)
+	s.mux.HandleFunc("GET /identity/{tenant}/v2.0/.well-known/openid-configuration", s.handleIdentityDiscovery)
+	s.mux.HandleFunc("GET /identity/{tenant}/v2.0/jwks", s.handleIdentityJWKS)
+	s.mux.HandleFunc("GET /identity/{tenant}/v2.0/authorize", s.handleIdentityAuthorize)
+	s.mux.HandleFunc("POST /identity/{tenant}/v2.0/authorize", s.handleIdentityAuthorize)
+	s.mux.HandleFunc("POST /identity/{tenant}/v2.0/token", s.handleIdentityToken)
+	s.mux.HandleFunc("GET /identity/{tenant}/v2.0/userinfo", s.handleIdentityUserinfo)
+	s.mux.HandleFunc("POST /identity/{tenant}/v2.0/userinfo", s.handleIdentityUserinfo)
+	s.mux.HandleFunc("GET /identity/{tenant}/v2.0/logout", s.handleIdentityLogout)
+	s.mux.HandleFunc("POST /identity/{tenant}/v2.0/revoke", s.handleIdentityRevoke)
+	s.mux.HandleFunc("POST /identity/{tenant}/v2.0/introspect", s.handleIdentityIntrospect)
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/directory/users", s.auth(s.handleDirectoryUsersList))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/directory/users", s.auth(s.handleDirectoryUserCreate))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/directory/users/{uid}", s.auth(s.handleDirectoryUserGet))
 	s.mux.HandleFunc("PATCH /api/v1/tenants/{tenant}/directory/users/{uid}", s.auth(s.handleDirectoryUserUpdate))
 	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/directory/users/{uid}", s.auth(s.handleDirectoryUserDelete))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/directory/users/{uid}/password", s.auth(s.handleDirectoryUserPassword))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/directory/users/{uid}/mfa/reset", s.auth(s.handleUserMFAReset))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/directory/principals", s.auth(s.handleDirectoryPrincipalsList))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/managedIdentities", s.auth(s.handleManagedIdentitiesList))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/userAssignedIdentities", s.auth(s.handleUserAssignedIdentitiesList))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/userAssignedIdentities", s.auth(s.handleUserAssignedIdentityCreate))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/userAssignedIdentities/{ref}", s.auth(s.handleUserAssignedIdentityGet))
+	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/userAssignedIdentities/{ref}", s.auth(s.handleUserAssignedIdentityDelete))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/userAssignedIdentities/{ref}/federatedIdentityCredentials", s.auth(s.handleFederatedCredentialsList))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/userAssignedIdentities/{ref}/federatedIdentityCredentials", s.auth(s.handleFederatedCredentialCreate))
+	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/userAssignedIdentities/{ref}/federatedIdentityCredentials/{name}", s.auth(s.handleFederatedCredentialDelete))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/applications", s.auth(s.handleApplicationsList))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/applications", s.auth(s.handleApplicationCreate))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/applications/{clientId}", s.auth(s.handleApplicationGet))
+	s.mux.HandleFunc("PATCH /api/v1/tenants/{tenant}/applications/{clientId}", s.auth(s.handleApplicationUpdate))
 	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/applications/{clientId}", s.auth(s.handleApplicationDelete))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/applications/{clientId}/secret", s.auth(s.handleApplicationRotateSecret))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/applications/{clientId}/roles", s.auth(s.handleApplicationRolesList))
@@ -295,6 +421,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/vault/sets/{uid}/reveal", s.auth(s.handleVaultReveal))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/vault/sets/{uid}/rotate", s.auth(s.handleVaultRotate))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/vault/sets/{uid}/versions", s.auth(s.handleVaultVersions))
+	for _, prefix := range []string{"/api/v1/keyvault", "/api/v1/vault"} {
+		for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodPatch, http.MethodDelete} {
+			s.mux.HandleFunc(method+" "+prefix+"/{vault}/{rest...}", s.auth(s.handleKeyVault))
+		}
+	}
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/transit/keys", s.auth(s.handleTransitList))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/transit/keys", s.auth(s.handleTransitCreate))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/transit/keys/{name}", s.auth(s.handleTransitGet))
@@ -315,6 +446,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/settings", s.auth(s.handleSettingsList))
 	s.mux.HandleFunc("GET /api/v1/settings/{section}", s.auth(s.handleSettingsGet))
 	s.mux.HandleFunc("PUT /api/v1/settings/{section}", s.auth(s.handleSettingsPut))
+	s.mux.HandleFunc("DELETE /api/v1/settings/{section}", s.auth(s.handleSettingsReset))
 	s.mux.HandleFunc("POST /api/v1/settings/{section}/plan", s.auth(s.handleSettingsPlan))
 	s.mux.HandleFunc("GET /api/v1/tenants", s.auth(s.handleTenantsList))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/subscriptions", s.auth(s.handleSubscriptionsList))
@@ -332,6 +464,21 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/catalog", s.auth(s.handleCatalog))
 	s.mux.HandleFunc("GET /api/v1/services", s.auth(s.handleServices))
 	s.mux.HandleFunc("GET /api/v1/platform/services", s.auth(s.handlePlatformServices))
+	s.mux.HandleFunc("GET /api/v1/health", s.auth(s.handleAPIHealth))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/{service}/accounts", s.auth(s.handleSharedServiceAccountsList))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/access", s.auth(s.handleSharedServicesAccess))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/dbstudio/config", s.auth(s.handleDBStudioConfigGet))
+	s.mux.HandleFunc("PUT /api/v1/tenants/{tenant}/dbstudio/config", s.auth(s.handleDBStudioConfigPut))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/dbstudio/client-secret", s.auth(s.handleDBStudioClientSecretRotate))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/dbstudio/connections", s.auth(s.handleDBStudioConnections))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/dbstudio/status", s.auth(s.handleDBStudioStatus))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/dbstudio/resync", s.auth(s.handleDBStudioResync))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/dbstudio/activity", s.auth(s.handleDBStudioActivity))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/dbstudio/access", s.auth(s.handleDBStudioAccess))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/meet/meetings", s.auth(s.handleSharedMeetCreate))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/meet/meetings", s.auth(s.handleSharedMeetList))
+	s.mux.HandleFunc("GET /api/v1/dns/providers", s.auth(s.handleDNSProviders))
+	s.mux.HandleFunc("GET /api/v1/pki/status", s.auth(s.handlePKIStatus))
 	s.mux.HandleFunc("GET /api/v1/providers/{provider}/types/{type}", s.auth(s.handleCatalogType))
 	s.mux.HandleFunc("GET /api/v1/roles", s.auth(s.handleRoles))
 	s.mux.HandleFunc("POST /api/v1/roles", s.auth(s.handleRoleCreate))
@@ -365,10 +512,27 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/plan", s.auth(s.handleResourcePlan))
 	s.mux.HandleFunc("PUT /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks/{name}", s.auth(s.handleLockPut))
 	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks/{name}", s.auth(s.handleLockDelete))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks", s.auth(s.handleLocksList))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks/{name}", s.auth(s.handleLockGet))
+	s.mux.HandleFunc("PUT /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/resources/{uid}/locks/{name}", s.auth(s.handleResourceLockPut))
+	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/resources/{uid}/locks/{name}", s.auth(s.handleResourceLockDelete))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/resources/{uid}/locks", s.auth(s.handleResourceLocksList))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/resources/{uid}/locks/{name}", s.auth(s.handleResourceLockGet))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/secrets/{secret}/reveal", s.auth(s.handleSecretReveal))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/secrets/{secret}/rotate", s.auth(s.handleSecretRotate))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/actions/{action}", s.auth(s.handleResourceAction))
-	s.mux.HandleFunc("POST /api/v1/identity/token", s.handleManagedIdentityToken)
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/backups", s.auth(s.handleResourceBackupCreate))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/backups", s.auth(s.handleResourceBackupsList))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/backups/{backupUid}", s.auth(s.handleResourceBackupGet))
+	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/backups/{backupUid}", s.auth(s.handleResourceBackupDelete))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/credentials:issue", s.auth(s.handleCredentialIssue))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/credentials", s.auth(s.handleCredentialList))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/credentials/{leaseUID}", s.auth(s.handleCredentialGet))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/credentials/{leaseUID}/rotate", s.auth(s.handleCredentialRotate))
+	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/credentials/{leaseUID}", s.auth(s.handleCredentialRevoke))
+	s.mux.HandleFunc("POST /api/v1/credentials/cleanup", s.auth(s.handleCredentialCleanup))
+	s.mux.HandleFunc("POST /api/v1/admin/credentials/cleanup", s.auth(s.handleCredentialCleanup))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/credentials/cleanup", s.auth(s.handleCredentialCleanup))
 	s.mux.HandleFunc("GET /api/v1/notify/{uid}/messages", s.auth(s.handleNotifyMessagesList))
 	s.mux.HandleFunc("POST /api/v1/notify/{uid}/messages", s.auth(s.handleNotifyMessagePublish))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/resources", s.auth(s.handleResourceList))
@@ -376,12 +540,131 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PUT /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/identity", s.auth(s.handleIdentityEnable))
 	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/identity", s.auth(s.handleIdentityDelete))
 	s.mux.HandleFunc("POST /api/v1/operations/{id}/run", s.auth(s.handleOperationRun))
+	for _, prefix := range []string{"/api/v1/storage/objects", "/api/v1/storage/blob", "/api/v1/objects", "/api/v1/blob"} {
+		for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodHead, http.MethodDelete, http.MethodPost} {
+			s.mux.HandleFunc(method+" "+prefix+"/{rest...}", s.auth(s.handleBlob))
+		}
+	}
+	s.mux.HandleFunc("POST /api/v1/sql/token", s.handleSQLToken)
+	s.mux.HandleFunc("POST /api/v1/cache/token", s.handleCacheToken)
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		for _, pattern := range []string{
+			"/api/v1/resources/{rest...}",
+			"/subscriptions/{rest...}",
+		} {
+			s.mux.HandleFunc(method+" "+pattern, s.auth(s.handleResourceAPI))
+		}
+	}
+	s.RegisterSharedVPNRoutes()
+	s.RegisterSharedMeetRoutes()
+	s.RegisterSharedServicesAdminRoutes()
+	s.mux.HandleFunc("POST /api/v1/messaging/token", s.handleMessagingToken)
+	for _, method := range []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"} {
+		s.mux.HandleFunc(method+" /api/v1/messaging/{rest...}", s.auth(s.handleMessaging))
+		s.mux.HandleFunc(method+" /api/v1/dns/zones/{rest...}", s.auth(s.handleDNS))
+	}
+	s.RegisterGatewayRoutes()
+	s.RegisterMessagingRoutes()
+	s.RegisterObservabilityRoutes()
 	s.mux.HandleFunc("GET /", s.handlePortal)
 }
-func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
-	paths := map[string]any{}
-	for _, x := range []string{"/healthz", "/api/v1/auth/token", "/api/v1/setup", "/api/v1/me", "/api/v1/settings", "/api/v1/settings/{section}", "/api/v1/tenants", "/api/v1/tenants/{tenant}/projects", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups", "/api/v1/catalog", "/api/v1/roles", "/api/v1/operations/{id}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}", "/api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/locks/{name}", "/api/v1/tenants/{tenant}/resources", "/api/v1/tenants/{tenant}/resources/{uid}", "/api/v1/tenants/{tenant}/resources/{uid}/activity", "/api/v1/tenants/{tenant}/architecture", "/api/v1/services", "/api/v1/platform/services", "/api/v1/notify/{uid}/messages", "/identity/{tenant}/v1/.well-known/openid-configuration", "/identity/{tenant}/v1/jwks", "/identity/{tenant}/v1/authorize", "/identity/{tenant}/v1/token", "/identity/{tenant}/v1/userinfo", "/identity/{tenant}/v1/revoke", "/identity/{tenant}/v1/introspect", "/api/v1/tenants/{tenant}/directory/users", "/api/v1/tenants/{tenant}/directory/users/{uid}", "/api/v1/tenants/{tenant}/directory/principals", "/api/v1/tenants/{tenant}/managedIdentities", "/api/v1/tenants/{tenant}/applications", "/api/v1/tenants/{tenant}/applications/{clientId}", "/api/v1/tenants/{tenant}/applications/{clientId}/roles", "/api/v1/tenants/{tenant}/applications/{clientId}/roleMappings", "/api/v1/tenants/{tenant}/vault/sets", "/api/v1/tenants/{tenant}/vault/sets/{uid}", "/api/v1/tenants/{tenant}/vault/sets/{uid}/versions", "/api/v1/tenants/{tenant}/transit/keys", "/api/v1/tenants/{tenant}/transit/keys/{name}", "/api/v1/tenants/{tenant}/transit/encrypt", "/api/v1/tenants/{tenant}/transit/decrypt", "/api/v1/tenants/{tenant}/subscriptions", "/api/v1/tenants/{tenant}/subscriptions/{subscription}", "/api/v1/tenants/{tenant}/subscriptions/{subscription}/projects"} {
-		paths[x] = map[string]any{"get": map[string]any{"responses": map[string]any{"200": map[string]any{"description": "ok"}}}}
+func addOpenAPIMethod(paths map[string]any, path, method string) {
+	path = strings.TrimSpace(path)
+	method = strings.ToLower(strings.TrimSpace(method))
+	if path == "" || method == "" {
+		return
 	}
-	writeJSON(w, 200, map[string]any{"openapi": "3.1.0", "info": map[string]any{"title": "Mini Cloud API", "version": "0.1.0"}, "paths": paths})
+	item, ok := paths[path].(map[string]any)
+	if !ok || item == nil {
+		item = map[string]any{}
+		paths[path] = item
+	}
+	if _, exists := item[method]; exists {
+		return
+	}
+	item[method] = map[string]any{"responses": map[string]any{"200": map[string]any{"description": "ok"}}}
+}
+
+func (s *Server) openAPIPaths() map[string]any {
+	paths := map[string]any{}
+	for path, methods := range s.mux.openAPIRouteMethods() {
+		if path == "/" {
+			continue
+		}
+		for method := range methods {
+			addOpenAPIMethod(paths, path, method)
+		}
+	}
+	// Concrete paths for wildcard data-plane aliases and synthetic OpenAPI
+	// parameters kept for SDK compatibility.
+	extra := map[string][]string{
+		"/api/v1/keyvault/{vault}/secrets":                           {http.MethodGet},
+		"/api/v1/keyvault/{vault}/secrets/{name}":                    {http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete},
+		"/api/v1/keyvault/{vault}/secrets/{name}/versions":           {http.MethodGet},
+		"/api/v1/keyvault/{vault}/secrets/{name}/{version}":          {http.MethodGet, http.MethodPatch, http.MethodDelete},
+		"/api/v1/keyvault/{vault}/keys":                              {http.MethodGet},
+		"/api/v1/keyvault/{vault}/keys/{name}":                       {http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete},
+		"/api/v1/keyvault/{vault}/keys/{name}/versions":              {http.MethodGet},
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}":             {http.MethodGet, http.MethodPatch},
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}/{operation}": {http.MethodPost},
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}/encrypt":     {http.MethodPost},
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}/decrypt":     {http.MethodPost},
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}/wrapKey":     {http.MethodPost},
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}/unwrapKey":   {http.MethodPost},
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}/sign":        {http.MethodPost},
+		"/api/v1/keyvault/{vault}/keys/{name}/{version}/verify":      {http.MethodPost},
+		"/api/v1/keyvault/{vault}/certificates":                      {http.MethodGet},
+		"/api/v1/keyvault/{vault}/certificates/{name}":               {http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete},
+		"/api/v1/keyvault/{vault}/certificates/{name}/versions":      {http.MethodGet},
+		"/api/v1/keyvault/{vault}/certificates/{name}/policy":        {http.MethodGet, http.MethodPut, http.MethodPatch},
+		"/api/v1/storage/objects/{path...}":                          {http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodDelete},
+		"/api/v1/storage/blob/{path...}":                             {http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodDelete},
+		"/api/v1/storage/{path...}":                                  {http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodDelete},
+		"/api/v1/blob/{path...}":                                     {http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodDelete},
+		"/api/v1/resources/{resourceId...}":                          {http.MethodGet, http.MethodHead},
+		"/subscriptions/{resourceId...}":                             {http.MethodGet, http.MethodHead},
+		"/api/v1/messaging/":                                         {http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete},
+		"/api/v1/dns/zones/":                                         {http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete},
+		"/api/v1/gateways":                                           {http.MethodGet, http.MethodHead, http.MethodPost, http.MethodDelete},
+		"/api/v1/gateways/{rest...}":                                 {http.MethodGet, http.MethodHead, http.MethodPost, http.MethodDelete},
+		"/api/v1/mqtt/endpoints":                                     {http.MethodGet},
+		"/api/v1/mqtt/authorize":                                     {http.MethodPost},
+	}
+	for path, methods := range extra {
+		for _, method := range methods {
+			addOpenAPIMethod(paths, path, method)
+		}
+	}
+	return paths
+}
+
+func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{
+		"openapi": "3.1.0",
+		"info":    map[string]any{"title": "Mini Cloud API", "version": "0.1.0"},
+		"paths":   s.openAPIPaths(),
+	})
+}
+
+func (s *Server) consumeAssertionJTI(jti string, exp time.Time) bool {
+	jti = strings.TrimSpace(jti)
+	if jti == "" {
+		return false
+	}
+	now := time.Now().UTC()
+	if exp.IsZero() || now.After(exp) {
+		return false
+	}
+	s.assertionMu.Lock()
+	defer s.assertionMu.Unlock()
+	for key, expiry := range s.assertionJTIs {
+		if now.After(expiry) {
+			delete(s.assertionJTIs, key)
+		}
+	}
+	if _, exists := s.assertionJTIs[jti]; exists {
+		return false
+	}
+	s.assertionJTIs[jti] = exp
+	return true
 }

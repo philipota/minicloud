@@ -1,0 +1,128 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+)
+
+// notifyChannelID returns the canonical Terraform ID for a Notify channel.
+func notifyChannelID(project, group, resource, channel string) string {
+	return strings.Join([]string{project, group, resource, channel}, "/")
+}
+
+// resourceNotifyChannel manages a channel on a notify/notify resource via the
+// put-channel and delete-channel actions.
+func resourceNotifyChannel() *schema.Resource {
+	return &schema.Resource{
+		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
+			project, group := d.Get("project").(string), d.Get("resource_group").(string)
+			resource, name := d.Get("resource").(string), d.Get("name").(string)
+			params := map[string]any{
+				"name":   name,
+				"type":   d.Get("type").(string),
+				"target": d.Get("target").(string),
+			}
+			if err := runResourceAction(ctx, m, d, "notify", "notify", resource, "put-channel", params); err != nil {
+				return diag.FromErr(err)
+			}
+			d.SetId(notifyChannelID(project, group, resource, name))
+			return nil
+		},
+		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
+			res, err := m.client.GetResource(ctx, tenantOf(d, m), d.Get("project").(string), d.Get("resource_group").(string), "notify", "notify", d.Get("resource").(string))
+			if errors.Is(err, ErrNotFound) {
+				d.SetId("")
+				return nil
+			}
+			if err != nil {
+				return diag.FromErr(err)
+			}
+			channels, _ := res.Outputs["channels"].(map[string]any)
+			raw, ok := channels[d.Get("name").(string)]
+			if !ok {
+				d.SetId("")
+				return nil
+			}
+			channel, ok := raw.(map[string]any)
+			if !ok {
+				d.SetId("")
+				return nil
+			}
+			if typ, ok := channel["type"].(string); ok {
+				_ = d.Set("type", typ)
+			}
+			if target, ok := channel["target"].(string); ok {
+				_ = d.Set("target", target)
+			}
+			return nil
+		},
+		UpdateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
+			params := map[string]any{
+				"name":   d.Get("name").(string),
+				"type":   d.Get("type").(string),
+				"target": d.Get("target").(string),
+			}
+			if err := runResourceAction(ctx, m, d, "notify", "notify", d.Get("resource").(string), "put-channel", params); err != nil {
+				return diag.FromErr(err)
+			}
+			return nil
+		},
+		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
+			params := map[string]any{"name": d.Get("name").(string)}
+			if err := runResourceAction(ctx, m, d, "notify", "notify", d.Get("resource").(string), "delete-channel", params); err != nil && !isMissingActionError(err) {
+				return diag.FromErr(err)
+			}
+			return nil
+		},
+		Importer: &schema.ResourceImporter{StateContext: importNotifyChannelState},
+		Schema: map[string]*schema.Schema{
+			"tenant":         {Type: schema.TypeString, Optional: true, ForceNew: true},
+			"project":        {Type: schema.TypeString, Required: true, ForceNew: true},
+			"resource_group": {Type: schema.TypeString, Required: true, ForceNew: true},
+			"resource":       {Type: schema.TypeString, Required: true, ForceNew: true, Description: "Notify resource name"},
+			"name":           {Type: schema.TypeString, Required: true, ForceNew: true, Description: "Channel name"},
+			"type":           {Type: schema.TypeString, Required: true, Description: "Channel type (webhook, email, inbox, ...)"},
+			"target":         {Type: schema.TypeString, Required: true, Description: "Channel target"},
+		},
+	}
+}
+
+func importNotifyChannelState(_ context.Context, d *schema.ResourceData, _ any) ([]*schema.ResourceData, error) {
+	parts := strings.Split(strings.TrimSpace(d.Id()), "/")
+	if len(parts) != 4 {
+		return nil, fmt.Errorf("format d'import attendu: project/group/resource/channel")
+	}
+	for i := range parts {
+		parts[i] = strings.TrimSpace(parts[i])
+		if parts[i] == "" {
+			return nil, fmt.Errorf("format d'import attendu: project/group/resource/channel")
+		}
+	}
+	_ = d.Set("project", parts[0])
+	_ = d.Set("resource_group", parts[1])
+	_ = d.Set("resource", parts[2])
+	_ = d.Set("name", parts[3])
+	d.SetId(notifyChannelID(parts[0], parts[1], parts[2], parts[3]))
+	return []*schema.ResourceData{d}, nil
+}

@@ -250,6 +250,84 @@ func TestAppRolesMappingsClaimsAndBuiltinCLIClient(t *testing.T) {
 	_ = ctx
 }
 
+func TestApplicationPatch(t *testing.T) {
+	e := newEnv(t)
+	redirectURI := "https://app.example.test/callback"
+	status, created, _ := e.do("POST", "/api/v1/tenants/acme/applications", e.ownerToken, map[string]any{
+		"name": "Patch App", "public": false, "redirectUris": []string{redirectURI},
+	}, nil)
+	if status != 201 {
+		t.Fatalf("create app=%d %v", status, created)
+	}
+	app := created["application"].(map[string]any)
+	clientID := app["clientId"].(string)
+	base := "/api/v1/tenants/acme/applications/" + clientID
+
+	// Patch name/redirect URIs/scopes/trusted without touching public: no secret returned.
+	status, patched, _ := e.do("PATCH", base, e.ownerToken, map[string]any{
+		"name": "Renamed App", "redirectUris": []string{"https://app.example.test/cb2"},
+		"scopes": []string{"openid", "profile"}, "trusted": true,
+	}, nil)
+	if status != 200 {
+		t.Fatalf("patch=%d %v", status, patched)
+	}
+	papp := patched["application"].(map[string]any)
+	if papp["name"] != "Renamed App" || papp["trusted"] != true {
+		t.Fatalf("patch fields=%v", patched)
+	}
+	if !strings.Contains(mustJSON(papp["redirectUris"]), "cb2") {
+		t.Fatalf("patch redirectUris=%v", patched)
+	}
+	if _, hasSecret := patched["clientSecret"]; hasSecret {
+		t.Fatalf("unexpected clientSecret on non-public-transition patch: %v", patched)
+	}
+
+	// public false→true: no secret generated, app becomes public.
+	status, patched, _ = e.do("PATCH", base, e.ownerToken, map[string]any{"public": true}, nil)
+	if status != 200 || patched["application"].(map[string]any)["public"] != true {
+		t.Fatalf("patch public=%d %v", status, patched)
+	}
+	if _, hasSecret := patched["clientSecret"]; hasSecret {
+		t.Fatalf("unexpected clientSecret going public: %v", patched)
+	}
+
+	// public true→false: generates a secret returned exactly once.
+	status, patched, _ = e.do("PATCH", base, e.ownerToken, map[string]any{"public": false}, nil)
+	if status != 200 || patched["application"].(map[string]any)["public"] != false {
+		t.Fatalf("patch confidential=%d %v", status, patched)
+	}
+	secret, hasSecret := patched["clientSecret"].(string)
+	if !hasSecret || secret == "" {
+		t.Fatalf("expected clientSecret once on public→confidential: %v", patched)
+	}
+
+	// GET never exposes the secret or secret hash.
+	status, got, _ := e.do("GET", base, e.ownerToken, nil, nil)
+	if status != 200 || got["clientSecret"] != nil || got["public"] != false || mustJSON(got) == "" {
+		t.Fatalf("get app=%d %v", status, got)
+	}
+	if strings.Contains(strings.ToLower(mustJSON(got)), "secret") {
+		t.Fatalf("GET leaks secret: %v", got)
+	}
+
+	// Validation matches create: empty name rejected.
+	if status, _, _ := e.do("PATCH", base, e.ownerToken, map[string]any{"name": " "}, nil); status != 422 {
+		t.Fatalf("patch empty name=%d", status)
+	}
+	// Invalid scope rejected.
+	if status, _, _ := e.do("PATCH", base, e.ownerToken, map[string]any{"scopes": []string{"unknown-scope"}}, nil); status != 422 {
+		t.Fatalf("patch bad scope=%d", status)
+	}
+	// reader cannot patch (rbac/manage).
+	if status, _, _ := e.do("PATCH", base, e.readerToken, map[string]any{"name": "x"}, nil); status != 403 {
+		t.Fatalf("reader patch=%d", status)
+	}
+	// Missing application returns 404.
+	if status, _, _ := e.do("PATCH", "/api/v1/tenants/acme/applications/missing-client", e.ownerToken, map[string]any{"name": "x"}, nil); status != 404 {
+		t.Fatalf("patch missing=%d", status)
+	}
+}
+
 func checkNoExternalDetails(t *testing.T, raw string) {
 	t.Helper()
 	lower := strings.ToLower(raw)

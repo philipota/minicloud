@@ -102,8 +102,61 @@ func (d *Driver) Restore(ctx context.Context, resourceUID string) error {
 		return errors.New("aucune sauvegarde disponible")
 	}
 	sort.Strings(names)
-	path := filepath.Join(backupDir, names[len(names)-1])
-	f, err := os.Open(path)
+	return d.restoreFromPath(ctx, resourceUID, filepath.Join(backupDir, names[len(names)-1]))
+}
+
+// RestoreBackup restores a specific backup artifact, validating that path is
+// inside <stateDir>/backups/<uid>/ before reading.
+func (d *Driver) RestoreBackup(ctx context.Context, resourceUID, path string) error {
+	if _, _, err := d.loadMeta(resourceUID); err != nil {
+		return err
+	}
+	return d.restoreFromPath(ctx, resourceUID, path)
+}
+
+// DeleteBackup removes a specific backup artifact, validating that path is
+// inside <stateDir>/backups/<uid>/ before removing.
+func (d *Driver) DeleteBackup(ctx context.Context, resourceUID, path string) error {
+	if !uidRE.MatchString(resourceUID) {
+		return fmt.Errorf("resource uid invalide: %q", resourceUID)
+	}
+	resolved, err := d.resolveBackupPath(resourceUID, path)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(resolved); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// resolveBackupPath returns the absolute path only when it stays inside
+// <stateDir>/backups/<uid>/, preventing arbitrary file access.
+func (d *Driver) resolveBackupPath(resourceUID, path string) (string, error) {
+	absDir, err := filepath.Abs(filepath.Join(d.cfg.StateDir, "backups", resourceUID))
+	if err != nil {
+		return "", err
+	}
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(absDir, absPath)
+	if err != nil {
+		return "", err
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+		return "", errors.New("chemin de sauvegarde hors du répertoire autorisé")
+	}
+	return absPath, nil
+}
+
+func (d *Driver) restoreFromPath(ctx context.Context, resourceUID, path string) error {
+	resolved, err := d.resolveBackupPath(resourceUID, path)
+	if err != nil {
+		return err
+	}
+	f, err := os.Open(resolved)
 	if err != nil {
 		return err
 	}

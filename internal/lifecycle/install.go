@@ -17,35 +17,49 @@ import (
 )
 
 type InstallOptions struct {
-	Prefix             string
-	StateDir           string
-	Listen             string
-	PublicURL          string
-	AdminEmail         string
-	SystemdDir         string
-	DNSListen          string
-	IngressHTTPListen  string
-	IngressHTTPSListen string
-	ACMEEmail          string
-	TLSCertFile        string
-	TLSKeyFile         string
-	PublicIP           string
-	Archive            string
-	SHA256             string
-	GitHubRepo         string
-	Version            string
-	NoSystemd          bool
-	NoStart            bool
-	DryRun             bool
-	Update             bool
-	RestoreState       bool
-	Yes                bool
-	DatabaseMode       string
-	DatabaseDSN        string
-	DatabaseDSNFile    string
-	AppUser            string
-	AppGroup           string
-	RuntimeBackend     string
+	Prefix                      string
+	StateDir                    string
+	Listen                      string
+	PublicURL                   string
+	AdminEmail                  string
+	SystemdDir                  string
+	DNSListen                   string
+	IngressHTTPListen           string
+	IngressHTTPSListen          string
+	ACMEEmail                   string
+	TLSCertFile                 string
+	TLSKeyFile                  string
+	PublicIP                    string
+	InternalDomain              string
+	PublicIPResolvers           []string
+	DDNSIntervalSeconds         int
+	OVHDynHostEndpoint          string
+	OVHDynHostHostname          string
+	OVHDynHostLogin             string
+	OVHDynHostPasswordFile      string
+	OVHAPIEndpoint              string
+	OVHAPIZone                  string
+	OVHAPISubDomain             string
+	OVHAPIApplicationKey        string
+	OVHAPIApplicationSecretFile string
+	OVHAPIConsumerKeyFile       string
+	DNSProvidersFile            string
+	Archive                     string
+	SHA256                      string
+	GitHubRepo                  string
+	Version                     string
+	NoSystemd                   bool
+	NoStart                     bool
+	DryRun                      bool
+	Update                      bool
+	RestoreState                bool
+	Yes                         bool
+	DatabaseMode                string
+	DatabaseDSN                 string
+	DatabaseDSNFile             string
+	AppUser                     string
+	AppGroup                    string
+	RuntimeBackend              string
 }
 
 type Manager struct {
@@ -189,6 +203,24 @@ func (opts InstallOptions) configFrom(existing *InstallConfig) InstallConfig {
 	cfg.TLSCertFile = firstNonEmpty(opts.TLSCertFile, cfg.TLSCertFile)
 	cfg.TLSKeyFile = firstNonEmpty(opts.TLSKeyFile, cfg.TLSKeyFile)
 	cfg.PublicIP = firstNonEmpty(opts.PublicIP, cfg.PublicIP)
+	cfg.InternalDomain = firstNonEmpty(opts.InternalDomain, cfg.InternalDomain)
+	if len(opts.PublicIPResolvers) > 0 {
+		cfg.PublicIPResolvers = append([]string{}, opts.PublicIPResolvers...)
+	}
+	if opts.DDNSIntervalSeconds > 0 {
+		cfg.DDNSIntervalSeconds = opts.DDNSIntervalSeconds
+	}
+	cfg.OVHDynHostEndpoint = firstNonEmpty(opts.OVHDynHostEndpoint, cfg.OVHDynHostEndpoint)
+	cfg.OVHDynHostHostname = firstNonEmpty(opts.OVHDynHostHostname, cfg.OVHDynHostHostname)
+	cfg.OVHDynHostLogin = firstNonEmpty(opts.OVHDynHostLogin, cfg.OVHDynHostLogin)
+	cfg.OVHDynHostPasswordFile = firstNonEmpty(opts.OVHDynHostPasswordFile, cfg.OVHDynHostPasswordFile)
+	cfg.OVHAPIEndpoint = firstNonEmpty(opts.OVHAPIEndpoint, cfg.OVHAPIEndpoint)
+	cfg.OVHAPIZone = firstNonEmpty(opts.OVHAPIZone, cfg.OVHAPIZone)
+	cfg.OVHAPISubDomain = firstNonEmpty(opts.OVHAPISubDomain, cfg.OVHAPISubDomain)
+	cfg.OVHAPIApplicationKey = firstNonEmpty(opts.OVHAPIApplicationKey, cfg.OVHAPIApplicationKey)
+	cfg.OVHAPIApplicationSecretFile = firstNonEmpty(opts.OVHAPIApplicationSecretFile, cfg.OVHAPIApplicationSecretFile)
+	cfg.OVHAPIConsumerKeyFile = firstNonEmpty(opts.OVHAPIConsumerKeyFile, cfg.OVHAPIConsumerKeyFile)
+	cfg.DNSProvidersFile = firstNonEmpty(opts.DNSProvidersFile, cfg.DNSProvidersFile)
 	cfg.AppUser = firstNonEmpty(opts.AppUser, cfg.AppUser, os.Getenv("MINICLOUD_APP_USER"), "app")
 	cfg.AppGroup = firstNonEmpty(opts.AppGroup, cfg.AppGroup, os.Getenv("MINICLOUD_APP_GROUP"))
 	cfg.DatabaseMode = firstNonEmpty(opts.DatabaseMode, cfg.DatabaseMode, database.ModeSQLite)
@@ -218,7 +250,7 @@ func firstNonEmpty(values ...string) string {
 func (m *Manager) runtimeFor(cfg InstallConfig) (cloudruntime.Runtime, error) {
 	return backends.Open(backends.Options{
 		Name: cfg.RuntimeBackend, StateDir: cfg.StateDir, AppUser: cfg.AppUser, AppGroup: cfg.AppGroup,
-		SystemdDir: cfg.SystemdDir, Runner: m.runner(),
+		SystemdDir: cfg.SystemdDir, Runner: m.runner(), InternalDomain: cfg.InternalDomain,
 	})
 }
 
@@ -284,6 +316,12 @@ func (m *Manager) bootstrapState(ctx context.Context, cfg InstallConfig, dsnOver
 		StateDir: cfg.StateDir, ListenAddr: cfg.Listen, PublicURL: cfg.PublicURL, AdminEmail: cfg.AdminEmail, Systemd: false,
 		DNSListen: cfg.DNSListen, IngressHTTPListen: cfg.IngressHTTPListen, IngressHTTPSListen: cfg.IngressHTTPSListen,
 		ACMEEmail: cfg.ACMEEmail, TLSCertFile: cfg.TLSCertFile, TLSKeyFile: cfg.TLSKeyFile, PublicIP: cfg.PublicIP,
+		InternalDomain: cfg.InternalDomain, PublicIPResolvers: cfg.PublicIPResolvers, DDNSIntervalSeconds: cfg.DDNSIntervalSeconds,
+		OVHDynHostEndpoint: cfg.OVHDynHostEndpoint, OVHDynHostHostname: cfg.OVHDynHostHostname,
+		OVHDynHostLogin: cfg.OVHDynHostLogin, OVHDynHostPasswordFile: cfg.OVHDynHostPasswordFile,
+		OVHAPIEndpoint: cfg.OVHAPIEndpoint, OVHAPIZone: cfg.OVHAPIZone, OVHAPISubDomain: cfg.OVHAPISubDomain,
+		OVHAPIApplicationKey: cfg.OVHAPIApplicationKey, OVHAPIApplicationSecretFile: cfg.OVHAPIApplicationSecretFile,
+		OVHAPIConsumerKeyFile: cfg.OVHAPIConsumerKeyFile, DNSProvidersFile: cfg.DNSProvidersFile,
 		DatabaseMode: cfg.DatabaseMode, DatabaseDSN: dsnOverride,
 		AppUser: cfg.AppUser, AppGroup: cfg.AppGroup, RuntimeBackend: cfg.RuntimeBackend,
 	})

@@ -63,6 +63,41 @@ func platformServices() []platformServiceInfo {
 			Capabilities: []string{"channels", "messages", "api", "audit"},
 			Endpoints:    []string{"/api/v1/notify/{uid}/messages"},
 		},
+		{
+			ID: "dbstudio", Name: "MiniCloud Database Studio", Category: "Données",
+			Description: "IDE SQL web LibreDB en mode gouvernance : bases PostgreSQL et MariaDB en lecture seule selon les droits RBAC de l'utilisateur.",
+			Scope:       "platform", Shared: true, AlwaysOn: false,
+			Capabilities: []string{"sql-ide", "postgresql", "mariadb", "read-only", "governance", "oidc", "audit"},
+			Endpoints:    []string{"https://db.{tenant}.{internalDomain}"},
+		},
+		{
+			ID: "chat", Name: "MiniCloud Chat", Category: "Communication",
+			Description: "Messagerie instantanée et groupes partagés ; compte créé automatiquement pour chaque utilisateur actif.",
+			Scope:       "platform", Shared: true, AlwaysOn: true,
+			Capabilities: []string{"instant-messaging", "groups", "muc", "sso", "automatic-accounts", "tls"},
+			Endpoints:    []string{"https://chat.{tenant}.{internalDomain}"},
+		},
+		{
+			ID: "meet", Name: "MiniCloud Meet", Category: "Communication",
+			Description: "Visioconférence partagée ; création de réunion réservée aux utilisateurs actifs et partage par lien invité.",
+			Scope:       "platform", Shared: true, AlwaysOn: true,
+			Capabilities: []string{"video-conferencing", "meetings", "authenticated-creators-only", "share-link", "guest-lobby", "quotas", "tls"},
+			Endpoints:    []string{"https://meet.{tenant}.{internalDomain}"},
+		},
+		{
+			ID: "vpn", Name: "MiniCloud VPN", Category: "Réseau & edge",
+			Description: "Accès VPN personnel self-service pour les utilisateurs autorisés, configurable depuis le portail.",
+			Scope:       "platform", Shared: true, AlwaysOn: true,
+			Capabilities: []string{"wireguard", "personal-access", "self-service", "permissions", "tls"},
+			Endpoints:    []string{"https://vpn.{tenant}.{internalDomain}"},
+		},
+		{
+			ID: "drive", Name: "MiniCloud Drive", Category: "Stockage & fichiers",
+			Description: "Espace personnel de fichiers synchronisé, avec compte et quota créés automatiquement pour chaque utilisateur actif.",
+			Scope:       "platform", Shared: true, AlwaysOn: true,
+			Capabilities: []string{"files", "webdav", "personal-drive", "sso", "automatic-accounts", "tls"},
+			Endpoints:    []string{"https://drive.{tenant}.{internalDomain}"},
+		},
 	}
 }
 

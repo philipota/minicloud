@@ -1,16 +1,37 @@
 package server
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
-	"strings"
-	"time"
 
-	"github.com/philipota/minicloud/internal/auth"
 	"github.com/philipota/minicloud/internal/domain"
+	msipkg "github.com/philipota/minicloud/internal/msi"
 	"github.com/philipota/minicloud/internal/rbac"
 	"github.com/philipota/minicloud/internal/store"
 )
+
+func (s *Server) identityResponse(ctx context.Context, ten domain.Tenant, mi domain.ManagedIdentity, uas []domain.ManagedIdentity) map[string]any {
+	items := make([]map[string]any, 0, len(uas))
+	for _, ua := range uas {
+		items = append(items, userAssignedIdentityResponse(ua))
+	}
+	return map[string]any{
+		"principalId":            mi.PrincipalUID,
+		"tenantId":               mi.TenantUID,
+		"resourceUid":            mi.ResourceUID,
+		"clientId":               mi.ClientID,
+		"type":                   mi.Type,
+		"createdAt":              mi.CreatedAt,
+		"userAssignedIdentities": items,
+		"tokenEndpoint":          msipkg.SidecarAuthorityURL,
+		"tokenPath":              "/metadata/identity/oauth2/token",
+		"identityEndpoint":       msipkg.SidecarAuthorityURL + "/msi/token",
+		"identityHeader":         "none",
+	}
+}
 
 func (s *Server) handleIdentityGet(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.principal(r)
@@ -34,7 +55,8 @@ func (s *Server) handleIdentityGet(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
-	writeJSON(w, 200, mi)
+	uas, _ := s.deps.Store.ListResourceManagedIdentities(r.Context(), res.UID)
+	writeJSON(w, 200, s.identityResponse(r.Context(), ten, mi, uas))
 }
 
 func (s *Server) handleIdentityEnable(w http.ResponseWriter, r *http.Request) {
@@ -50,36 +72,68 @@ func (s *Server) handleIdentityEnable(w http.ResponseWriter, r *http.Request) {
 	if s.forbid(w, p, rbac.ActionResourcesWrite, s.resourceScope(r, ten, proj, rg, res.UID)) {
 		return
 	}
-	if existing, err := s.deps.Store.GetManagedIdentityByResource(r.Context(), res.UID); err == nil {
-		writeJSON(w, 200, existing)
-		return
+	var req struct {
+		UserAssignedIdentities []string `json:"userAssignedIdentities"`
+		SetUserAssigned        *bool    `json:"setUserAssigned,omitempty"`
 	}
-	rawKey, hash, err := auth.NewManagedIdentityKey()
-	if err != nil {
-		writeErr(w, 500, "internal_error", err.Error(), nil)
-		return
-	}
-	mi, _, err := s.deps.Store.CreateManagedIdentity(r.Context(), ten.UID, res.UID, res.Name, hash)
-	if errors.Is(err, store.ErrConflict) {
-		existing, gerr := s.deps.Store.GetManagedIdentityByResource(r.Context(), res.UID)
-		if gerr != nil {
-			writeErr(w, 500, "internal_error", gerr.Error(), nil)
+	_ = req
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 32<<10))
+	hasUserAssigned := false
+	if len(body) > 0 {
+		var parsed struct {
+			UserAssignedIdentities []string `json:"userAssignedIdentities"`
+		}
+		if err := json.Unmarshal(body, &parsed); err != nil {
+			writeErr(w, 422, "validation_error", "corps de requête invalide", nil)
 			return
 		}
-		writeJSON(w, 200, existing)
-		return
+		req.UserAssignedIdentities = parsed.UserAssignedIdentities
+		hasUserAssigned = true
 	}
-	if err != nil {
+	var mi domain.ManagedIdentity
+	if existing, err := s.deps.Store.GetManagedIdentityByResource(r.Context(), res.UID); err == nil {
+		mi = existing
+	} else {
+		var err error
+		mi, _, err = s.deps.Store.CreateManagedIdentity(r.Context(), ten.UID, res.UID, res.Name)
+		if errors.Is(err, store.ErrConflict) {
+			existing, gerr := s.deps.Store.GetManagedIdentityByResource(r.Context(), res.UID)
+			if gerr != nil {
+				writeErr(w, 500, "internal_error", gerr.Error(), nil)
+				return
+			}
+			mi = existing
+		} else if err != nil {
+			writeErr(w, 500, "internal_error", err.Error(), nil)
+			return
+		} else {
+			s.record(r, p, ten.UID, proj.UID, "identity.enable", res.UID, "resource", "Succeeded", map[string]any{"principalId": mi.PrincipalUID})
+		}
+	}
+	if hasUserAssigned {
+		principalUIDs := make([]string, 0, len(req.UserAssignedIdentities))
+		for _, ref := range req.UserAssignedIdentities {
+			ua, uerr := s.deps.Store.GetUserAssignedIdentity(r.Context(), ten.UID, ref)
+			if errors.Is(uerr, store.ErrNotFound) {
+				writeErr(w, 422, "validation_error", "identité user-assigned introuvable: "+ref, nil)
+				return
+			} else if uerr != nil {
+				writeErr(w, 500, "internal_error", uerr.Error(), nil)
+				return
+			}
+			principalUIDs = append(principalUIDs, ua.PrincipalUID)
+		}
+		if _, err := s.deps.Store.SetResourceManagedIdentities(r.Context(), ten.UID, res.UID, principalUIDs); err != nil {
+			writeErr(w, 422, "validation_error", err.Error(), nil)
+			return
+		}
+	}
+	if err := s.syncResourceSidecarBundle(r.Context(), ten, res.UID); err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
-	s.record(r, p, ten.UID, proj.UID, "identity.enable", res.UID, "resource", "Succeeded", map[string]any{"principalId": mi.PrincipalUID})
-	writeJSON(w, 201, map[string]any{
-		"principalId": mi.PrincipalUID, "tenantId": mi.TenantUID, "resourceUid": mi.ResourceUID,
-		"clientId": mi.ClientID, "type": mi.Type, "createdAt": mi.CreatedAt,
-		"identityKey":   rawKey,
-		"tokenEndpoint": "/api/v1/identity/token",
-	})
+	uas, _ := s.deps.Store.ListResourceManagedIdentities(r.Context(), res.UID)
+	writeJSON(w, 201, s.identityResponse(r.Context(), ten, mi, uas))
 }
 
 func (s *Server) handleIdentityDelete(w http.ResponseWriter, r *http.Request) {
@@ -95,46 +149,15 @@ func (s *Server) handleIdentityDelete(w http.ResponseWriter, r *http.Request) {
 	if s.forbid(w, p, rbac.ActionResourcesDelete, s.resourceScope(r, ten, proj, rg, res.UID)) {
 		return
 	}
+	if err := s.removeManagedIdentityCertificate(res.UID); err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
 	if err := s.deps.Store.DeleteManagedIdentityByResource(r.Context(), res.UID); err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
+	_, _ = s.deps.Store.SetResourceManagedIdentities(r.Context(), ten.UID, res.UID, nil)
 	s.record(r, p, ten.UID, proj.UID, "identity.delete", res.UID, "resource", "Succeeded", nil)
 	writeJSON(w, 204, nil)
 }
-
-func (s *Server) handleManagedIdentityToken(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		ResourceUID string `json:"resourceUid"`
-		Key         string `json:"key"`
-	}
-	if err := decodeJSON(r, &req); err != nil || strings.TrimSpace(req.ResourceUID) == "" || strings.TrimSpace(req.Key) == "" {
-		writeErr(w, 400, "invalid_request", "resourceUid et key requis", nil)
-		return
-	}
-	mi, hash, _, err := s.deps.Store.GetManagedIdentityAuth(r.Context(), req.ResourceUID)
-	if errors.Is(err, store.ErrNotFound) || !auth.VerifyManagedIdentityKey(hash, req.Key) {
-		writeErr(w, 401, "invalid_identity", "identité managée ou clé invalide", nil)
-		return
-	}
-	if err != nil {
-		writeErr(w, 500, "internal_error", err.Error(), nil)
-		return
-	}
-	if s.deps.Tokens == nil {
-		writeErr(w, 503, "unavailable", "jetons indisponibles", nil)
-		return
-	}
-	raw, _, err := s.deps.Tokens.Generate(r.Context(), mi.PrincipalUID, time.Hour)
-	if err != nil {
-		writeErr(w, 500, "internal_error", err.Error(), nil)
-		return
-	}
-	writeJSON(w, 200, map[string]any{
-		"access_token": raw, "token_type": "Bearer", "expires_in": 3600,
-		"principalId": mi.PrincipalUID, "clientId": mi.ClientID, "tenantId": mi.TenantUID,
-		"resourceUid": mi.ResourceUID, "type": "SystemAssigned",
-	})
-}
-
-var _ = domain.ScopeTenant

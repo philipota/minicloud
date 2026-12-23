@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"time"
 
@@ -122,6 +123,9 @@ func (s *Service) Create(ctx context.Context, actor, tenant, project, group stri
 	if err != nil {
 		return domain.Resource{}, domain.Operation{}, err
 	}
+	if err := ValidateSpec(rt, desired.Spec); err != nil {
+		return domain.Resource{}, domain.Operation{}, err
+	}
 	if desired.Plan == "" {
 		desired.Plan = "small"
 	}
@@ -209,6 +213,13 @@ func (s *Service) Update(ctx context.Context, actor string, current, desired dom
 	}
 	if desired.Plan == "" {
 		desired.Plan = current.Plan
+	}
+	rt, err := s.catalog.Get(desired.Provider, desired.Type)
+	if err != nil {
+		return domain.Resource{}, domain.Operation{}, err
+	}
+	if err := ValidateSpec(rt, desired.Spec); err != nil {
+		return domain.Resource{}, domain.Operation{}, err
 	}
 	decision, err := s.Plan(ctx, current, desired)
 	if err != nil {
@@ -371,6 +382,25 @@ func (s *Service) ActionWithParams(ctx context.Context, actor string, r domain.R
 	if _, err := s.store.UpdateResourceObserved(leaseCtx, r.UID, r.Generation, status, outputs, refs); err != nil {
 		return fail(20, err)
 	}
+	// A successful backup action produces a durable, addressable backup object.
+	if strings.ToLower(action) == "backup" {
+		if lp, ok := outputs["lastBackup"].(string); ok && lp != "" {
+			size := int64(0)
+			if fi, statErr := os.Stat(lp); statErr == nil {
+				size = fi.Size()
+			}
+			bUID, uidErr := domain.NewUID()
+			if uidErr != nil {
+				return fail(20, uidErr)
+			}
+			if err := s.store.CreateResourceBackup(leaseCtx, domain.ResourceBackup{
+				UID: bUID, TenantUID: r.TenantUID, ProjectUID: r.ProjectUID, ResourceUID: r.UID,
+				OperationUID: op.UID, Path: lp, SizeBytes: size, CreatedAt: now,
+			}); err != nil {
+				return fail(20, err)
+			}
+		}
+	}
 	_ = s.audit.Record(leaseCtx, domain.AuditEvent{TenantUID: r.TenantUID, ProjectUID: r.ProjectUID, ActorUID: actor, Action: "resources.action." + action, TargetUID: r.UID, TargetKind: "resource", Result: "Succeeded"})
 	if err := s.ops.TransitionOwned(leaseCtx, op.UID, s.owner, domain.OpSucceeded, 100, ""); err != nil {
 		return op, err
@@ -383,35 +413,102 @@ func (s *Service) ActionWithParams(ctx context.Context, actor string, r domain.R
 	return got, nil
 }
 
-// reconcileVaultDependents re-applies Container Apps referencing a KeyVault
-// secret after the vault value changes, so workloads pick up the new value.
+// CreateBackup runs the backup action and returns the durable backup object
+// it produced (keyed by operation UID) together with the operation.
+func (s *Service) CreateBackup(ctx context.Context, actor string, r domain.Resource, idempotencyKey string) (domain.ResourceBackup, domain.Operation, error) {
+	op, err := s.ActionWithParams(ctx, actor, r, "backup", nil, idempotencyKey)
+	if err != nil {
+		return domain.ResourceBackup{}, domain.Operation{}, err
+	}
+	backup, err := s.store.GetResourceBackupByOperation(ctx, op.UID)
+	if err != nil {
+		return domain.ResourceBackup{}, domain.Operation{}, err
+	}
+	return backup, op, nil
+}
+
+// DeleteBackup removes the backup artifact via the resource provider (runtime
+// DeleteBackup) and then deletes the durable row. A missing backup returns
+// store.ErrNotFound.
+func (s *Service) DeleteBackup(ctx context.Context, actor string, r domain.Resource, backupUID string) error {
+	backup, err := s.store.GetResourceBackup(ctx, backupUID)
+	if err != nil {
+		return err
+	}
+	if backup.ResourceUID != r.UID {
+		return store.ErrNotFound
+	}
+	if _, err := s.ActionWithParams(ctx, actor, r, "delete-backup", map[string]any{"backupPath": backup.Path}, ""); err != nil {
+		return err
+	}
+	return s.store.DeleteResourceBackup(ctx, backupUID)
+}
+
+func specReferencesSecret(raw json.RawMessage, secretName string) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var spec any
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		return false
+	}
+	return valueReferencesSecret(spec, secretName)
+}
+
+func valueReferencesSecret(v any, secretName string) bool {
+	switch node := v.(type) {
+	case map[string]any:
+		for key, val := range node {
+			if key == "secrets" {
+				if list, ok := val.([]any); ok {
+					for _, item := range list {
+						if ref, ok := item.(map[string]any); ok {
+							if name, ok := ref["name"].(string); ok && (secretName == "" || name == secretName) {
+								return true
+							}
+						}
+					}
+				}
+			}
+			if strings.HasSuffix(key, "Secret") || key == "passwordSecret" || key == "clientSecretSecret" {
+				if ref, ok := val.(string); ok && (secretName == "" || ref == secretName) {
+					return true
+				}
+			}
+			if valueReferencesSecret(val, secretName) {
+				return true
+			}
+		}
+	case []any:
+		for _, item := range node {
+			if valueReferencesSecret(item, secretName) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// reconcileVaultDependents re-applies any resource whose spec references a
+// KeyVault secret after the vault value changes, so dependent services pick up
+// the new value.
 func (s *Service) reconcileVaultDependents(ctx context.Context, vault domain.Resource, secretName string) {
 	list, err := s.store.ListResources(ctx, vault.TenantUID, vault.ProjectUID, "")
 	if err != nil {
 		return
 	}
 	for _, app := range list {
-		if app.Provider != "compute" || app.Type != "container-app" {
+		if app.UID == vault.UID {
 			continue
 		}
-		var spec struct {
-			Vault   string `json:"vault"`
-			Secrets []struct {
-				Name string `json:"name"`
-			} `json:"secrets"`
+		var vaultRef struct {
+			Vault string `json:"vault"`
 		}
-		_ = json.Unmarshal(app.Spec, &spec)
-		if spec.Vault != "" && spec.Vault != vault.Name {
+		_ = json.Unmarshal(app.Spec, &vaultRef)
+		if vaultRef.Vault != "" && vaultRef.Vault != vault.Name {
 			continue
 		}
-		matches := false
-		for _, ref := range spec.Secrets {
-			if secretName == "" || ref.Name == secretName {
-				matches = true
-				break
-			}
-		}
-		if !matches {
+		if !specReferencesSecret(app.Spec, secretName) {
 			continue
 		}
 		if _, err := s.ActionWithParams(ctx, "system", app, "rotate-secret", nil, ""); err != nil {

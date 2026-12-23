@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/resources"
 )
@@ -25,7 +26,7 @@ func TestServiceCatalogHidesBackendsAndGroupsVersions(t *testing.T) {
 			t.Fatalf("incomplete service metadata for %s: %+v", key, rt)
 		}
 	}
-	for _, hidden := range []string{"notify/gotify", "messaging/artemis", "messaging/eventbroker", "messaging/mqtt", "db/postgresql"} {
+	for _, hidden := range []string{"notify/gotify", "messaging/artemis", "messaging/eventbroker", "messaging/mqtt", "db/postgresql", "sql/mysql", "db/redis", "storage/s3"} {
 		if seen[hidden] {
 			t.Fatalf("legacy type %s leaked into public catalog", hidden)
 		}
@@ -33,13 +34,13 @@ func TestServiceCatalogHidesBackendsAndGroupsVersions(t *testing.T) {
 			t.Fatalf("legacy type %s must still resolve: %v", hidden, err)
 		}
 	}
-	for _, canonical := range []string{"notify/notify", "messaging/broker", "security/keyvault", "network/dns-zone"} {
+	for _, canonical := range []string{"notify/notify", "messaging/broker", "security/keyvault", "network/dns-zone", "cache/valkey", "cache/memcached", "storage/object"} {
 		if !seen[canonical] {
 			t.Fatalf("canonical service %s missing from public catalog", canonical)
 		}
 	}
 	raw, _ := json.Marshal(visible)
-	for _, backendName := range []string{"gotify", "forgejo", "sync-in", "valkey", "artemis", "nats", "mosquitto", "wg-easy", "\"backend\""} {
+	for _, backendName := range []string{"gotify", "forgejo", "sync-in", "artemis", "nats", "mosquitto", "wg-easy", "\"backend\""} {
 		if strings.Contains(strings.ToLower(string(raw)), strings.ToLower(backendName)) {
 			t.Fatalf("public catalog leaks backend metadata %q: %s", backendName, raw)
 		}
@@ -69,6 +70,147 @@ func TestServiceCatalogHidesBackendsAndGroupsVersions(t *testing.T) {
 	}
 	if !foundSQL {
 		t.Fatalf("SQL service should group PostgreSQL and MySQL variants: %+v", services)
+	}
+}
+
+func TestManagedServiceSpecSchemasAreStrict(t *testing.T) {
+	cat, _, _, _, _ := setup(t)
+	common := []string{"image", "version", "exposure", "host", "storageGb", "tls"}
+	propsOf := func(rt catalog.ResourceType) map[string]any {
+		t.Helper()
+		var schema struct {
+			AdditionalProperties *bool          `json:"additionalProperties"`
+			Properties           map[string]any `json:"properties"`
+		}
+		if err := json.Unmarshal(rt.SpecSchema, &schema); err != nil {
+			t.Fatalf("schema %s/%s invalid JSON: %v", rt.Provider, rt.Kind, err)
+		}
+		if schema.AdditionalProperties == nil || *schema.AdditionalProperties {
+			t.Fatalf("schema %s/%s must set additionalProperties:false", rt.Provider, rt.Kind)
+		}
+		return schema.Properties
+	}
+	for _, rt := range cat.All() {
+		props := propsOf(rt)
+		for _, field := range common {
+			if _, ok := props[field]; !ok {
+				t.Fatalf("schema %s/%s missing common field %q", rt.Provider, rt.Kind, field)
+			}
+		}
+	}
+	typed := map[string][]string{
+		"dev/git":               {"admin", "oidc"},
+		"sql/postgresql":        {"databases", "users"},
+		"sql/mariadb":           {"databases", "users"},
+		"storage/s3":            {"buckets"},
+		"storage/object":        {"buckets"},
+		"storage/drive":         {"admin", "oidc"},
+		"messaging/broker":      {"users", "clients", "addresses", "queues", "topics"},
+		"messaging/eventbroker": {"users", "clients", "addresses", "queues", "topics"},
+		"network/vpn":           {"peers"},
+		"web/static":            {"files"},
+		"compute/container-app": {"files"},
+	}
+	for key, fields := range typed {
+		parts := strings.SplitN(key, "/", 2)
+		rt, err := cat.Get(parts[0], parts[1])
+		if err != nil {
+			t.Fatalf("catalog type %s: %v", key, err)
+		}
+		props := propsOf(rt)
+		for _, field := range fields {
+			if _, ok := props[field]; !ok {
+				t.Fatalf("schema %s missing typed field %q", key, field)
+			}
+		}
+	}
+	samples := []struct {
+		provider, kind string
+		spec           string
+	}{
+		{provider: "dev", kind: "git", spec: `{"version":"13","image":"codeberg.org/forgejo/forgejo:13","storageGb":20,"admin":{"username":"root","email":"root@example.test","passwordSecret":"forgejo-admin-password"},"oidc":{"name":"minicloud","issuer":"https://cloud.example.test/identity/acme/v1","clientId":"portal","clientSecretSecret":"forgejo-client-secret","scopes":["openid","profile","email","groups"]}}`},
+		{provider: "sql", kind: "postgresql", spec: `{"version":"17","storageGb":10,"databases":[{"name":"app","owner":"app","encoding":"UTF8"}],"users":[{"name":"app","databases":["app"],"privileges":["ALL"],"passwordSecret":"db-password"}]}`},
+		{provider: "sql", kind: "mariadb", spec: `{"version":"11.4","storageGb":10,"databases":[{"name":"app","collation":"utf8mb4_general_ci"}],"users":[{"name":"app","databases":["app"],"privileges":"ALL","passwordSecret":"db-password"}]}`},
+		{provider: "storage", kind: "s3", spec: `{"image":"minio/minio:latest","storageGb":50,"buckets":[{"name":"assets","versioning":true}]}`},
+		{provider: "storage", kind: "drive", spec: `{"storageGb":20,"admin":{"username":"root","email":"root@example.test","passwordSecret":"drive-admin"},"oidc":{"name":"minicloud","issuer":"https://cloud.example.test/identity/acme/v1","clientId":"portal","clientSecretSecret":"drive-oidc"}}`},
+		{provider: "messaging", kind: "broker", spec: `{"storageGb":10,"users":[{"name":"app","passwordSecret":"mq-user"}],"clients":[{"name":"mqtt","passwordSecret":"mqtt-secret"}],"addresses":[{"name":"events","permissions":"pubsub"}],"queues":[{"name":"jobs"}],"topics":["events"]}`},
+		{provider: "network", kind: "vpn", spec: `{"storageGb":1,"server":{"port":51820,"network":"10.8.0.0/24","dns":["1.1.1.1"]},"peers":[{"name":"laptop","addresses":["10.8.0.2"],"enabled":true}]}`},
+		{provider: "web", kind: "static", spec: `{"image":"nginx:1.29-alpine","storageGb":1,"files":{"index.html":"hello"}}`},
+		{provider: "compute", kind: "container-app", spec: `{"image":"nginx:1.29","exposure":"public","host":"portal.example.test","files":{"config/app.conf":{"content":"x=1","mode":420}}}`},
+	}
+	for _, sample := range samples {
+		rt, err := cat.Get(sample.provider, sample.kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := resources.ValidateSpec(rt, json.RawMessage(sample.spec)); err != nil {
+			t.Fatalf("sample spec rejected for %s/%s: %v", sample.provider, sample.kind, err)
+		}
+	}
+}
+
+func TestDeclarativeServiceContractsAndDefaultSpecs(t *testing.T) {
+	cat, rsvc, _, _, _ := setup(t)
+	if len(cat.Services()) == 0 {
+		t.Fatal("no public services")
+	}
+	typeChecks := map[string]any{
+		"dev/git":               (*gitProvider)(nil),
+		"sql/postgresql":        (*sqlProvider)(nil),
+		"sql/mariadb":           (*sqlProvider)(nil),
+		"storage/s3":            (*s3Provider)(nil),
+		"storage/object":        (*s3Provider)(nil),
+		"cache/valkey":          (*simpleProvider)(nil),
+		"cache/memcached":       (*simpleProvider)(nil),
+		"storage/drive":         (*driveProvider)(nil),
+		"messaging/broker":      (*messagingProvider)(nil),
+		"messaging/eventbroker": (*messagingProvider)(nil),
+		"network/vpn":           (*vpnProvider)(nil),
+	}
+	for key, want := range typeChecks {
+		parts := strings.SplitN(key, "/", 2)
+		prov := mustProvider(t, rsvc, parts[0], parts[1])
+		if fmt.Sprintf("%T", prov) != fmt.Sprintf("%T", want) {
+			t.Fatalf("provider %s type=%T want %T", key, prov, want)
+		}
+		if _, ok := prov.(resources.ParamActioner); !ok {
+			t.Fatalf("provider %s missing ParamActioner", key)
+		}
+		if _, ok := prov.(resources.Observer); !ok {
+			t.Fatalf("provider %s missing Observer", key)
+		}
+	}
+	if _, ok := mustProvider(t, rsvc, "storage", "drive").(DriveBackend); !ok {
+		t.Fatal("drive provider missing DriveBackend")
+	}
+	if _, ok := mustProvider(t, rsvc, "messaging", "broker").(BrokerBackend); !ok {
+		t.Fatal("messaging provider missing BrokerBackend")
+	}
+	if _, ok := mustProvider(t, rsvc, "network", "vpn").(VPNBackend); !ok {
+		t.Fatal("vpn provider missing VPNBackend")
+	}
+	// Existing default/minimal specs remain accepted and apply across every
+	// declarative service contract.
+	for _, key := range []string{
+		"sql/postgresql", "sql/mariadb", "storage/s3", "storage/object", "storage/drive", "cache/valkey", "cache/memcached",
+		"dev/git", "messaging/broker", "messaging/eventbroker", "network/vpn", "web/static",
+	} {
+		parts := strings.SplitN(key, "/", 2)
+		rtType, err := cat.Get(parts[0], parts[1])
+		if err != nil {
+			t.Fatalf("catalog %s: %v", key, err)
+		}
+		prov := mustProvider(t, rsvc, parts[0], parts[1])
+		uid, _ := domain.NewUID()
+		spec := json.RawMessage(`{"storageGb":10}`)
+		if key == "network/vpn" || key == "web/static" {
+			spec = json.RawMessage(`{"storageGb":1}`)
+		}
+		r := domain.Resource{UID: uid, Name: "svc", Provider: parts[0], Type: parts[1], TenantUID: "t1", Plan: rtType.Plans[0].Name, Spec: spec}
+		status, out, _, err := prov.Apply(context.Background(), domain.Operation{UID: "op-default"}, r)
+		if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded || out["port"] == nil {
+			t.Fatalf("default spec %s apply=%+v out=%v err=%v", key, status, out, err)
+		}
 	}
 }
 
@@ -192,8 +334,11 @@ func TestRuntimeBackendContractsStillWork(t *testing.T) {
 		spec           string
 	}{
 		{"sql", "postgresql", `{"storageGb":10,"exposure":"private"}`},
-		{"sql", "mysql", `{"storageGb":10,"exposure":"private"}`},
+		{"sql", "mariadb", `{"storageGb":10,"exposure":"private"}`},
 		{"storage", "s3", `{"storageGb":10,"exposure":"private"}`},
+		{"storage", "object", `{"storageGb":10,"exposure":"private"}`},
+		{"cache", "valkey", `{"storageGb":2,"exposure":"private"}`},
+		{"cache", "memcached", `{"storageGb":1,"exposure":"private"}`},
 		{"storage", "drive", `{"storageGb":10,"exposure":"private"}`},
 		{"dev", "git", `{"storageGb":10,"exposure":"private"}`},
 		{"messaging", "broker", `{"storageGb":10,"exposure":"private"}`},

@@ -98,6 +98,34 @@ func (_u *ManagedIdentityUpdate) SetNillableKeyHash(v *string) *ManagedIdentityU
 	return _u
 }
 
+// SetIdentityType sets the "identity_type" field.
+func (_u *ManagedIdentityUpdate) SetIdentityType(v string) *ManagedIdentityUpdate {
+	_u.mutation.SetIdentityType(v)
+	return _u
+}
+
+// SetNillableIdentityType sets the "identity_type" field if the given value is not nil.
+func (_u *ManagedIdentityUpdate) SetNillableIdentityType(v *string) *ManagedIdentityUpdate {
+	if v != nil {
+		_u.SetIdentityType(*v)
+	}
+	return _u
+}
+
+// SetName sets the "name" field.
+func (_u *ManagedIdentityUpdate) SetName(v string) *ManagedIdentityUpdate {
+	_u.mutation.SetName(v)
+	return _u
+}
+
+// SetNillableName sets the "name" field if the given value is not nil.
+func (_u *ManagedIdentityUpdate) SetNillableName(v *string) *ManagedIdentityUpdate {
+	if v != nil {
+		_u.SetName(*v)
+	}
+	return _u
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_u *ManagedIdentityUpdate) SetCreatedAt(v time.Time) *ManagedIdentityUpdate {
 	_u.mutation.SetCreatedAt(v)
@@ -166,6 +194,11 @@ func (_u *ManagedIdentityUpdate) check() error {
 			return &ValidationError{Name: "client_id", err: fmt.Errorf(`ent: validator failed for field "ManagedIdentity.client_id": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Name(); ok {
+		if err := managedidentity.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "ManagedIdentity.name": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -195,6 +228,12 @@ func (_u *ManagedIdentityUpdate) sqlSave(ctx context.Context) (_node int, err er
 	}
 	if value, ok := _u.mutation.KeyHash(); ok {
 		_spec.SetField(managedidentity.FieldKeyHash, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.IdentityType(); ok {
+		_spec.SetField(managedidentity.FieldIdentityType, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Name(); ok {
+		_spec.SetField(managedidentity.FieldName, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(managedidentity.FieldCreatedAt, field.TypeTime, value)
@@ -289,6 +328,34 @@ func (_u *ManagedIdentityUpdateOne) SetNillableKeyHash(v *string) *ManagedIdenti
 	return _u
 }
 
+// SetIdentityType sets the "identity_type" field.
+func (_u *ManagedIdentityUpdateOne) SetIdentityType(v string) *ManagedIdentityUpdateOne {
+	_u.mutation.SetIdentityType(v)
+	return _u
+}
+
+// SetNillableIdentityType sets the "identity_type" field if the given value is not nil.
+func (_u *ManagedIdentityUpdateOne) SetNillableIdentityType(v *string) *ManagedIdentityUpdateOne {
+	if v != nil {
+		_u.SetIdentityType(*v)
+	}
+	return _u
+}
+
+// SetName sets the "name" field.
+func (_u *ManagedIdentityUpdateOne) SetName(v string) *ManagedIdentityUpdateOne {
+	_u.mutation.SetName(v)
+	return _u
+}
+
+// SetNillableName sets the "name" field if the given value is not nil.
+func (_u *ManagedIdentityUpdateOne) SetNillableName(v *string) *ManagedIdentityUpdateOne {
+	if v != nil {
+		_u.SetName(*v)
+	}
+	return _u
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_u *ManagedIdentityUpdateOne) SetCreatedAt(v time.Time) *ManagedIdentityUpdateOne {
 	_u.mutation.SetCreatedAt(v)
@@ -370,6 +437,11 @@ func (_u *ManagedIdentityUpdateOne) check() error {
 			return &ValidationError{Name: "client_id", err: fmt.Errorf(`ent: validator failed for field "ManagedIdentity.client_id": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Name(); ok {
+		if err := managedidentity.NameValidator(v); err != nil {
+			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "ManagedIdentity.name": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -416,6 +488,12 @@ func (_u *ManagedIdentityUpdateOne) sqlSave(ctx context.Context) (_node *Managed
 	}
 	if value, ok := _u.mutation.KeyHash(); ok {
 		_spec.SetField(managedidentity.FieldKeyHash, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.IdentityType(); ok {
+		_spec.SetField(managedidentity.FieldIdentityType, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Name(); ok {
+		_spec.SetField(managedidentity.FieldName, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(managedidentity.FieldCreatedAt, field.TypeTime, value)

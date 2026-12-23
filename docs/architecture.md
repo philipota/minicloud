@@ -28,14 +28,17 @@ Documentation complète : [docs/](README.md)
   resource groups, ressources génériques, locks, secrets/reveal, opérations,
   RBAC, service principals, audit.
 - Runtime conteneur **Podman** pour tous les conteneurs (workloads et bases
-  managées locales) : unités systemd classiques générées par MiniCloud avec
-  `ExecStart=podman run` en avant-plan et **Podman secrets** natifs (`--secret`),
-  sans Quadlet ni script wrapper. Le moteur est modulaire via le contrat
+  managées locales) : chaque charge est un **Podman pod** (`minicloud-<uid>-pod`)
+  lancé par une unité systemd générée par MiniCloud, avec le conteneur
+  applicatif, un conteneur jumeau **sidecar MSI** et un **sidecar TLS**
+  partageant le namespace réseau du pod, et des **Podman secrets** natifs
+  (`--secret`). Le sidecar TLS possède les ports publiés et termine TLS avec
+  une feuille de la CA interne ; aucun port de sidecar n'est publié. Le moteur est modulaire via le contrat
   `internal/runtime` et la sélection `--runtime-backend` :
-  `local-systemd-podman` (implémenté) et `k3s` (future, non implémenté). La base
+  `local-systemd-podman` et `k3s` (Deployment Kubernetes avec sidecars). La base
   de travail locale du control plane est gérée par le backend ; les bases
   externes restent de simples DSN hors gestion. Providers réels
-  `db/postgresql`, `db/redis`, `messaging/mqtt`, `storage/s3` câblés dans le
+  `db/postgresql`, `db/redis`, `messaging/mqtt`, `storage/s3` (alias legacy masqués) et les contrats canoniques `cache/valkey`, `cache/memcached`, `storage/object`, `messaging/broker` câblés dans le
   control plane.
 - Provider OpenTofu (`provider-opentofu`) : source `minicloud_tenant`,
   ressources `minicloud_project`, `minicloud_resource_group`,
@@ -97,11 +100,33 @@ Documentation complète : [docs/](README.md)
   Une mise à jour/rotation d'un secret KeyVault réconcilie automatiquement les
   Container Apps du projet qui référencent ce secret et redémarre leur unité
   systemd active pour charger la nouvelle valeur.
-- **Managed System Identity** : `PUT/GET/DELETE .../identity` attache une identité
-  système à une ressource (principal `managed_identity`, `principalId`, `clientId`,
-  `tenantId`), sans secret utilisateur ; jetons courts via
-  `POST /api/v1/identity/token` (`resourceUid` + clé de bootstrap locale émise
-  une seule fois), assignable aux rôles RBAC, supprimée avec la ressource.
+- **Managed System Identity (façon Cloud)** : `PUT/GET/DELETE .../identity`
+  attache une identité système à une ressource (principal `managed_identity`,
+  `principalId`, `clientId`, `tenantId`), **sans aucun secret utilisateur ni
+  `identity_key`**. Un sidecar MSI par pod reçoit un certificat client ECDSA
+  P-256 émis par la PKI interne (monté uniquement dans le sidecar), obtient un
+  jeton JWT RS256 court (15 min) auprès de `POST /identity/{tenant}/v1/token`
+  par assertion ES256, et expose l'API IMDS compatible sur
+  `127.0.0.1:42690` dans le pod. Les identités **user-assigned** et les
+  **credentials fédérés** OIDC sont supportés (bundle multi-identités,
+  sélection `client_id`, échange de jeton externe). Le conteneur applicatif
+  dispose des variables du sidecar (`IDENTITY_ENDPOINT`, `IDENTITY_HEADER`,
+  `MSI_ENDPOINT`, `MSI_SECRET`, plus `AZURE_POD_IDENTITY_AUTHORITY_HOST`
+  attendue par MSAL pour le fallback IMDS/VM) ; les exemples et la
+  configuration MSAL utilisent des variables neutres (`MINICLOUD_CLIENT_ID`,
+  etc.) ; l'identité est assignable aux rôles RBAC et supprimée avec la
+  ressource (jetons refusés immédiatement).
+- **PKI interne, TLS et ACME** : CA racine et intermédiaire ECDSA P-384
+  (SHA-384, 5 ans/1 an) et feuilles ECDSA P-256 (SHA-256, 90 jours) stockées
+  sous `<state-dir>/pki` (`0600` pour les clés), rotation automatique avec
+  chevauchement dans le trust bundle, monté dans chaque conteneur avec les
+  variables de confiance (`SSL_CERT_FILE`, `PGSSLROOTCERT`, etc.). L'ingress
+  sert les routes internes (`internalDomain`, défaut `home.lab`) avec des
+  certificats de la CA interne et les routes publiques avec Let's Encrypt via
+  certmagic (HTTP-01/TLS-ALPN-01, optionnel). PostgreSQL du control plane et
+  ressources `sql/postgresql` utilisent TLS (`ssl=on`, `hostssl` uniquement,
+  `sslmode=verify-full`). Détail et limites explicites :
+  `docs/superpowers/specs/2026-12-23-minicloud-pki-tls-dns-msi.md`.
 - **Tenant & Souscription** : hiérarchie multi-niveau
   `Tenant → Souscription → Projet → Resource group → Ressource`. Une
   souscription `default` est créée automatiquement (et backfillée pour les
@@ -158,17 +183,30 @@ Documentation complète : [docs/](README.md)
   variantes canoniques visibles. Les anciens types (`db/postgresql`,
   `messaging/artemis`, `messaging/eventbroker`, `messaging/mqtt`,
   `notify/gotify`) restent résolus comme alias cachés pour compatibilité.
-- **Verticales de service** : MiniCloud SQL (`sql/postgresql`, `sql/mysql`),
-  MiniCloud S3 (`storage/s3`), MiniCloud Messaging (`messaging/broker`, backend
+- **Verticales de service** : MiniCloud SQL (`sql/postgresql`, `sql/mariadb`),
+  MiniCloud Cache (`cache/valkey`, `cache/memcached`), MiniCloud Object Storage (`storage/object`), MiniCloud Messaging (`messaging/broker`, backend
   ActiveMQ Artemis), MiniCloud Drive (`storage/drive`, backend Sync-in),
   MiniCloud Git (`dev/git`, backend Forgejo), MiniCloud Container App
-  (`compute/container-app`), MiniCloud DNS (`network/dns-zone`, natif sans
+  (`compute/container-app`), MiniDNS (`network/dns-zone`, natif sans
   conteneur, enregistrements A/AAAA/CNAME/TXT/MX/NS/SRV) ; serveur DNS
   autoritaire Go activable via `MINICLOUD_DNS_ADDR` (`:53` par défaut si défini)
-  qui sert les zones/enregistrements stockés dans le control plane. Les
-  backends éprouvés SQL/S3/Messaging/Drive/Git restent derrière les contrats
-  de service, couverts par les tests de conformité (`providers/contracts.go`,
+  qui sert les zones/enregistrements stockés dans le control plane, en UDP et
+  TCP. L'IP publique peut être statique ou résolue dynamiquement, mise à jour
+  dans le DNS local sans redémarrage et publiée vers OVH DynHost ou l'API OVH
+  (`internal/ddns`, état `<state-dir>/ddns.json`). Le moteur DNS/DDNS est
+  multi-providers : interface `RecordProvider` façon Lexicon, OVH/Cloudflare/
+  Hetzner/deSEC/DigitalOcean/RFC2136 TSIG pour les enregistrements et ACME
+  DNS-01, DynDNS2 générique + DuckDNS/Dynv6/Dynu/No-IP/FreeDNS/OVH DynHost pour
+  les mises à jour d'IP, catalogue `GET /api/v1/dns/providers`. Les backends éprouvés
+  SQL/S3/Messaging/Drive/Git restent derrière les contrats de service, couverts
+  par les tests de conformité (`providers/contracts.go`,
   `providers/conformance_test.go`).
+- **MiniCloud Database Studio** (`shared/dbstudio/use` + `databases/read`) :
+  intégration à un LibreDB Studio **externe** (composant plateforme exploité par
+  l'opérateur) en mode gouvernance PostgreSQL. MiniCloud projette les bases SQL
+  autorisées, scelle les credentials read-only dédiés en `lsb1`, révoque les
+  accès et sessions et expose API/CLI/portail + audit ; configuration et
+  exploitation dans [operations/libredb-studio.md](operations/libredb-studio.md).
 - **MiniCloud Notify natif** (`notify/notify`, sans conteneur) : canaux et
   messages gérés par le control plane (stockés dans les outputs de la
   ressource), actions `put-channel`, `delete-channel`, `publish`,
@@ -254,9 +292,19 @@ minicloud identity role-assignment create --principal <managedIdentityPrincipalI
   directes). La suppression d'un utilisateur fédéré enregistre un blocage
   `directory_blocks` qui refuse son prochain login OIDC jusqu'à recréation
   avec le même email ; aucun client LDAP/LLDAP n'est utilisé.
-- **Exemple homelab séparé** : `homelab/` à la racine du dépôt (projet OpenTofu
-  spécifique au homelab, servant d'exemple officiel ; voir
-  `examples/homelab.md`).
+- **Exemple homelab séparé en deux couches** : `examples/homelab/bootstrap/`
+  (installation hôte, setup tenant et credentials `provider-credentials.json`)
+  puis `examples/homelab/platform/` (tout le tenant déclaré via le provider,
+  découverte automatique des credentials ; voir
+  [`docs/examples/homelab.md`](examples/homelab.md)).
+- **Contrats de services déclaratifs** : le provider OpenTofu couvre
+  l'organisation, l'identité, les secrets, les réglages, les sauvegardes et
+  les configurations initiales typées des services (SQL bases/comptes, buckets
+  S3, Forgejo admin/OIDC, Drive, Messaging, peers VPN, fichiers Web/Container
+  App) avec validation JSON Schema stricte en création/mise à jour, lecture
+  tolérante des ressources héritées, références KeyVault uniquement et rotation
+  réconciliant les dépendants. Les opérations internes d'administration passent
+  par une capacité runtime `Exec` à argv typé, jamais par un shell fourni en HCL.
 - **Captures portail** : `docs/screenshots/minicloud-*.png`.
 - **Export Terraform/OpenTofu** : `GET /api/v1/tenants/{tenant}/terraform`,
   `.../projects/{project}/terraform`, `.../resourceGroups/{group}/terraform` et
@@ -273,14 +321,18 @@ minicloud identity role-assignment create --principal <managedIdentityPrincipalI
 - **Ingress/TLS** : reverse proxy Go avec **certmagic** (ACME Let's Encrypt,
   renouvellement automatique, stockage persistant `certmagic/`, challenges
   HTTP-01/TLS-ALPN-01, ajout dynamique des hostnames publics via `ManageAsync`).
-- **Captures/E2E visuels** : captures du portail dans `docs/screenshots/minicloud-*.png`
+- **Captures/E2E visuels** : captures du portail dans `docs/screenshots/minicloud-*.png`,
+  présentées et expliquées dans le [guide complet en images](guide-produit-homelab.md)
   (accueil `minicloud-overview.png`, explorateur `minicloud-resources.png`,
-  fiche `minicloud-resource.png`, architecture logique/cloud
-  `minicloud-architecture*.png`, organisation `minicloud-organization.png`,
-  identité (utilisateurs, groupes, applications, rôles & mappings
-  `minicloud-identity-application-roles.png`, rôles, identités managées),
-  services `minicloud-platform-services.png`, coffre `minicloud-vault.png`,
-  réglages `minicloud-settings.png`, activité `minicloud-activity.png`, connexion
+  fiche `minicloud-resource.png`, fiches SQL/KeyVault, actions et identité,
+  architecture logique/cloud `minicloud-architecture*.png`, organisation
+  `minicloud-organization.png`, identité (utilisateurs, groupes, applications,
+  rôles & mappings `minicloud-identity-application-roles.png`, rôles,
+  identités managées), services et services partagés
+  `minicloud-platform-*.png`, messagerie & DNS
+  `minicloud-platform-messaging-dns.png`, catalogue complet
+  `minicloud-catalog-*.png`, coffre `minicloud-vault.png`, réglages
+  `minicloud-settings*.png`, activité `minicloud-activity.png`, connexion
   MiniCloud Identity `minicloud-identity-login.png`, mobile
   `minicloud-mobile.png`) ; parcours Playwright vérifié sans erreur console
   ni débordement, y compris redirections des anciennes URLs et navigation
@@ -294,11 +346,11 @@ minicloud identity role-assignment create --principal <managedIdentityPrincipalI
 ```bash
 # Construire une release (portail déjà construit dans portal/build)
 go build -o /tmp/minicloud ./cmd/minicloud
-/tmp/minicloud release build --version 0.1.0 --output ../dist --source-dir .
-/tmp/minicloud system install --archive ../dist/minicloud-0.1.0-linux-amd64.tar.gz \
+/tmp/minicloud release build --version 0.1.0 --output dist --source-dir .
+/tmp/minicloud system install --archive dist/minicloud-0.1.0-linux-amd64.tar.gz \
   --state-dir /var/lib/minicloud --listen 127.0.0.1:8443 --public-url https://cloud.example.test
 /tmp/minicloud system status --json
-/tmp/minicloud system update --archive ../dist/minicloud-0.2.0-linux-amd64.tar.gz
+/tmp/minicloud system update --archive dist/minicloud-0.2.0-linux-amd64.tar.gz
 /tmp/minicloud system rollback --restore-state --yes
 /tmp/minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
 ```
@@ -317,7 +369,6 @@ autoritaire + ingress dynamique selon la configuration.
 ## Développement
 
 ```bash
-cd cloud
 go test ./...
 go run ./cmd/minicloud system bootstrap --state-dir /tmp/minicloud-dev --listen 127.0.0.1:8443
 go run ./cmd/cloudd --state-dir /tmp/minicloud-dev

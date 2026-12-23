@@ -64,7 +64,26 @@ func lifecycleFlags(env *Env, name string, args []string, opts *lifecycle.Instal
 	fs.StringVar(&opts.ACMEEmail, "acme-email", "", "ACME account email")
 	fs.StringVar(&opts.TLSCertFile, "tls-cert", "", "static TLS certificate file")
 	fs.StringVar(&opts.TLSKeyFile, "tls-key", "", "static TLS private key file")
-	fs.StringVar(&opts.PublicIP, "public-ip", "", "public IP used by dynamic DNS answers")
+	fs.StringVar(&opts.PublicIP, "public-ip", "", "public IP used by dynamic DNS answers (static override)")
+	fs.StringVar(&opts.InternalDomain, "internal-domain", "", "internal DNS domain served with the internal CA (default home.lab)")
+	fs.Func("public-ip-resolver", "HTTP endpoint used to discover the dynamic public IP (repeatable)", func(v string) error {
+		if s := strings.TrimSpace(v); s != "" {
+			opts.PublicIPResolvers = append(opts.PublicIPResolvers, s)
+		}
+		return nil
+	})
+	fs.IntVar(&opts.DDNSIntervalSeconds, "ddns-interval", 0, "DDNS/public IP refresh interval in seconds")
+	fs.StringVar(&opts.OVHDynHostEndpoint, "ovh-dynhost-endpoint", "", "OVH DynHost update endpoint")
+	fs.StringVar(&opts.OVHDynHostHostname, "ovh-dynhost-hostname", "", "OVH DynHost hostname to update")
+	fs.StringVar(&opts.OVHDynHostLogin, "ovh-dynhost-login", "", "OVH DynHost login")
+	fs.StringVar(&opts.OVHDynHostPasswordFile, "ovh-dynhost-password-file", "", "file containing the OVH DynHost password (0600)")
+	fs.StringVar(&opts.OVHAPIEndpoint, "ovh-api-endpoint", "", "OVH API endpoint (default EU API)")
+	fs.StringVar(&opts.OVHAPIZone, "ovh-api-zone", "", "OVH DNS zone managed through the OVH API")
+	fs.StringVar(&opts.OVHAPISubDomain, "ovh-api-subdomain", "", "OVH DNS record subdomain to update (empty for apex)")
+	fs.StringVar(&opts.OVHAPIApplicationKey, "ovh-api-application-key", "", "OVH API application key")
+	fs.StringVar(&opts.OVHAPIApplicationSecretFile, "ovh-api-application-secret-file", "", "file containing the OVH API application secret (0600)")
+	fs.StringVar(&opts.OVHAPIConsumerKeyFile, "ovh-api-consumer-key-file", "", "file containing the OVH API consumer key (0600)")
+	fs.StringVar(&opts.DNSProvidersFile, "dns-providers-file", "", "JSON file listing DNS/DDNS provider configs (record providers, DynDNS2, RFC2136)")
 	fs.StringVar(&opts.DatabaseMode, "database", "", "control-plane database: sqlite|mariadb|postgresql|mariadb-external|postgresql-external|tidb-external")
 	fs.StringVar(&opts.DatabaseDSNFile, "database-dsn-file", "", "file containing external database DSN")
 	fs.StringVar(&opts.AppUser, "app-user", "", "Unix account owning container-generated files (default app)")

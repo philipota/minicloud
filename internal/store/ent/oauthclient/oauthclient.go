@@ -19,8 +19,12 @@ const (
 	FieldName = "name"
 	// FieldPublic holds the string denoting the public field in the database.
 	FieldPublic = "public"
+	// FieldPrincipalUID holds the string denoting the principal_uid field in the database.
+	FieldPrincipalUID = "principal_uid"
 	// FieldSecretHash holds the string denoting the secret_hash field in the database.
 	FieldSecretHash = "secret_hash"
+	// FieldClientCertificate holds the string denoting the client_certificate field in the database.
+	FieldClientCertificate = "client_certificate"
 	// FieldRedirectUris holds the string denoting the redirect_uris field in the database.
 	FieldRedirectUris = "redirect_uris"
 	// FieldScopes holds the string denoting the scopes field in the database.
@@ -42,7 +46,9 @@ var Columns = []string{
 	FieldClientID,
 	FieldName,
 	FieldPublic,
+	FieldPrincipalUID,
 	FieldSecretHash,
+	FieldClientCertificate,
 	FieldRedirectUris,
 	FieldScopes,
 	FieldTrusted,
@@ -69,10 +75,16 @@ var (
 	NameValidator func(string) error
 	// DefaultPublic holds the default value on creation for the "public" field.
 	DefaultPublic bool
+	// DefaultPrincipalUID holds the default value on creation for the "principal_uid" field.
+	DefaultPrincipalUID string
+	// PrincipalUIDValidator is a validator for the "principal_uid" field. It is called by the builders before save.
+	PrincipalUIDValidator func(string) error
 	// DefaultSecretHash holds the default value on creation for the "secret_hash" field.
 	DefaultSecretHash string
 	// SecretHashValidator is a validator for the "secret_hash" field. It is called by the builders before save.
 	SecretHashValidator func(string) error
+	// DefaultClientCertificate holds the default value on creation for the "client_certificate" field.
+	DefaultClientCertificate string
 	// DefaultTrusted holds the default value on creation for the "trusted" field.
 	DefaultTrusted bool
 )
@@ -105,9 +117,19 @@ func ByPublic(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldPublic, opts...).ToFunc()
 }
 
+// ByPrincipalUID orders the results by the principal_uid field.
+func ByPrincipalUID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPrincipalUID, opts...).ToFunc()
+}
+
 // BySecretHash orders the results by the secret_hash field.
 func BySecretHash(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSecretHash, opts...).ToFunc()
+}
+
+// ByClientCertificate orders the results by the client_certificate field.
+func ByClientCertificate(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldClientCertificate, opts...).ToFunc()
 }
 
 // ByTrusted orders the results by the trusted field.

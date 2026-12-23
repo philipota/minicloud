@@ -19,8 +19,10 @@ import (
 )
 
 type fakeRuntime struct {
-	specs   []cloudruntime.ServiceSpec
-	backups []string
+	specs    []cloudruntime.ServiceSpec
+	backups  []string
+	deleted  []string
+	restored []string
 }
 
 func (f *fakeRuntime) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (cloudruntime.ObservedState, error) {
@@ -32,7 +34,7 @@ func (f *fakeRuntime) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec)
 	return cloudruntime.ObservedState{Running: true, HostPorts: ports}, nil
 }
 func (f *fakeRuntime) Observe(ctx context.Context, uid string) (cloudruntime.ObservedState, error) {
-	return cloudruntime.ObservedState{}, nil
+	return cloudruntime.ObservedState{Running: true}, nil
 }
 func (f *fakeRuntime) Delete(ctx context.Context, uid string) error                  { return nil }
 func (f *fakeRuntime) Logs(ctx context.Context, uid string, n int) ([]string, error) { return nil, nil }
@@ -40,6 +42,24 @@ func (f *fakeRuntime) Backup(ctx context.Context, uid string) (string, error) {
 	return "/backups/" + uid + ".tar.gz", nil
 }
 func (f *fakeRuntime) Restore(ctx context.Context, uid string) error { return nil }
+func (f *fakeRuntime) DeleteBackup(ctx context.Context, uid, path string) error {
+	f.deleted = append(f.deleted, path)
+	return nil
+}
+func (f *fakeRuntime) RestoreBackup(ctx context.Context, uid, path string) error {
+	f.restored = append(f.restored, path)
+	return nil
+}
+
+type runtimeWithoutExec struct{ *fakeRuntime }
+
+func TestSimpleProviderExecErrorWithoutExecer(t *testing.T) {
+	p := &simpleProvider{rt: runtimeWithoutExec{fakeRuntime: &fakeRuntime{}}, typ: catalog.ResourceType{Provider: "dev", Kind: "git"}}
+	_, err := p.execInResource(context.Background(), domain.Resource{UID: "u1"}, []string{"forgejo", "admin", "user", "list"}, nil, nil)
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "exec") {
+		t.Fatalf("exec without Execer err=%v", err)
+	}
+}
 
 func setup(t *testing.T) (*catalog.Registry, *resources.Service, *secrets.Service, *fakeRuntime, *store.Store) {
 	t.Helper()
@@ -166,7 +186,7 @@ func TestProvidersCatalogSpecsSecretsAndPlan(t *testing.T) {
 
 func TestServiceVerticalsCatalogAndDNS(t *testing.T) {
 	cat, rsvc, _, rt, _ := setup(t)
-	verticals := [][2]string{{"sql", "postgresql"}, {"sql", "mysql"}, {"storage", "s3"}, {"storage", "drive"}, {"compute", "container-app"}, {"network", "dns-zone"}, {"security", "keyvault"}, {"dev", "git"}, {"notify", "notify"}, {"web", "static"}, {"network", "vpn"}, {"messaging", "broker"}, {"db", "redis"}}
+	verticals := [][2]string{{"sql", "postgresql"}, {"sql", "mariadb"}, {"storage", "s3"}, {"storage", "object"}, {"storage", "drive"}, {"cache", "valkey"}, {"cache", "memcached"}, {"compute", "container-app"}, {"network", "dns-zone"}, {"security", "keyvault"}, {"dev", "git"}, {"notify", "notify"}, {"web", "static"}, {"network", "vpn"}, {"messaging", "broker"}, {"db", "redis"}}
 	for _, k := range verticals {
 		rtType, err := cat.Get(k[0], k[1])
 		if err != nil {
@@ -318,6 +338,180 @@ func TestKeyVaultUpdatePropagatesToContainerApp(t *testing.T) {
 	}
 }
 
+func TestImageOverrideVersionValidation(t *testing.T) {
+	cat, rsvc, _, rt, _ := setup(t)
+	rtType, err := cat.Get("sql", "postgresql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prov, _ := rsvc.Provider("sql", "postgresql")
+	uid, _ := domain.NewUID()
+	r := domain.Resource{
+		UID: uid, Name: "db", Provider: "sql", Type: "postgresql", TenantUID: "t1", Plan: "small",
+		Spec: json.RawMessage(`{"image":"registry.example/postgres:16","version":"16","storageGb":10}`),
+	}
+	if _, _, _, err := prov.Apply(context.Background(), domain.Operation{UID: "op-img"}, r); err != nil {
+		t.Fatalf("apply override image: %v", err)
+	}
+	if got := rt.specs[len(rt.specs)-1].Image; got != "registry.example/postgres:16" {
+		t.Fatalf("override image=%q", got)
+	}
+	r.Spec = json.RawMessage(`{"version":"17","storageGb":10}`)
+	if _, _, _, err := prov.Apply(context.Background(), domain.Operation{UID: "op-default"}, r); err != nil {
+		t.Fatalf("apply default image: %v", err)
+	}
+	if got := rt.specs[len(rt.specs)-1].Image; got != "docker.io/library/postgres:17" {
+		t.Fatalf("default image=%q", got)
+	}
+	r.Spec = json.RawMessage(`{"version":"","storageGb":10}`)
+	if _, _, _, err := prov.Apply(context.Background(), domain.Operation{UID: "op-bad"}, r); err == nil {
+		t.Fatal("empty version accepted")
+	}
+	dec, err := prov.PlanUpdate(r, domain.Resource{Plan: "small", Spec: json.RawMessage(`{"version":"18","storageGb":10}`)})
+	if err != nil || !dec.Replace {
+		t.Fatalf("version change decision=%+v err=%v", dec, err)
+	}
+	_ = rtType
+}
+
+func TestSimpleServiceSecretInjection(t *testing.T) {
+	_, rsvc, sec, rt, st := setup(t)
+	ctx := context.Background()
+	tenants, _ := st.ListTenants(ctx)
+	ten := tenants[0]
+	projects, _ := st.ListProjects(ctx, ten.UID)
+	proj := projects[0]
+	groups, _ := st.ListResourceGroups(ctx, proj.UID)
+	grp := groups[0]
+	vaultUID, _ := domain.NewUID()
+	if _, err := sec.Put(ctx, ten.UID, vaultUID, "secret://"+vaultUID+"/db-password", []byte("top-secret")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sec.Put(ctx, ten.UID, vaultUID, "secret://"+vaultUID+"/cert", []byte("CERT-DATA")); err != nil {
+		t.Fatal(err)
+	}
+	vault := domain.Resource{
+		UID: vaultUID, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "security", "keyvault", "secrets"),
+		Name: "secrets", Provider: "security", Type: "keyvault", APIVersion: "v1",
+		Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID,
+		Location: "local", Plan: "standard", Spec: json.RawMessage(`{"tier":"standard"}`),
+		SecretRefs: map[string]string{"db-password": "secret://" + vaultUID + "/db-password", "cert": "secret://" + vaultUID + "/cert"},
+	}
+	if err := st.CreateResource(ctx, vault); err != nil {
+		t.Fatal(err)
+	}
+	prov, _ := rsvc.Provider("sql", "postgresql")
+	uid, _ := domain.NewUID()
+	r := domain.Resource{
+		UID: uid, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "sql", "postgresql", "orders"),
+		Name: "orders", Provider: "sql", Type: "postgresql", APIVersion: "v1",
+		Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID,
+		Location: "local", Plan: "small",
+		Spec: json.RawMessage(`{"storageGb":10,"vault":"secrets","secrets":[{"name":"db-password","env":"DB_PASSWORD"},{"name":"cert","path":"/etc/db/cert.pem","mode":384}]}`),
+	}
+	status, out, _, err := prov.Apply(ctx, domain.Operation{UID: "op-secret"}, r)
+	if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded {
+		t.Fatalf("apply status=%+v err=%v", status, err)
+	}
+	last := rt.specs[len(rt.specs)-1]
+	if last.SecretEnv["DB_PASSWORD"] != "top-secret" {
+		t.Fatalf("secret env=%v", last.SecretEnv)
+	}
+	foundFile := false
+	for _, f := range last.Files {
+		if f.Path == "/etc/db/cert.pem" {
+			foundFile = f.Secret && f.Content == "CERT-DATA" && f.Mode == 384
+		}
+	}
+	if !foundFile {
+		t.Fatalf("secret file missing: %+v", last.Files)
+	}
+	rawOut, _ := json.Marshal(out)
+	if strings.Contains(string(rawOut), "top-secret") || strings.Contains(string(rawOut), "CERT-DATA") {
+		t.Fatalf("secret leaked in outputs: %s", rawOut)
+	}
+	r.Spec = json.RawMessage(`{"storageGb":10,"vault":"secrets","secrets":[{"name":"missing","env":"MISSING_SECRET"}]}`)
+	if _, _, _, err := prov.Apply(ctx, domain.Operation{UID: "op-missing"}, r); err == nil || !strings.Contains(strings.ToLower(err.Error()), "missing") {
+		t.Fatalf("missing secret error=%v", err)
+	}
+}
+
+func TestVaultDependentSimpleServiceReconciles(t *testing.T) {
+	_, rsvc, sec, rt, st := setup(t)
+	ctx := context.Background()
+	tenants, _ := st.ListTenants(ctx)
+	ten := tenants[0]
+	projects, _ := st.ListProjects(ctx, ten.UID)
+	proj := projects[0]
+	groups, _ := st.ListResourceGroups(ctx, proj.UID)
+	grp := groups[0]
+	vaultUID, _ := domain.NewUID()
+	if _, err := sec.Put(ctx, ten.UID, vaultUID, "secret://"+vaultUID+"/db-password", []byte("old-secret")); err != nil {
+		t.Fatal(err)
+	}
+	vault := domain.Resource{
+		UID: vaultUID, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "security", "keyvault", "secrets"),
+		Name: "secrets", Provider: "security", Type: "keyvault", APIVersion: "v1",
+		Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID,
+		Location: "local", Plan: "standard", Spec: json.RawMessage(`{"tier":"standard"}`),
+		SecretRefs: map[string]string{"db-password": "secret://" + vaultUID + "/db-password"},
+	}
+	if err := st.CreateResource(ctx, vault); err != nil {
+		t.Fatal(err)
+	}
+	svcUID, _ := domain.NewUID()
+	svc := domain.Resource{
+		UID: svcUID, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "sql", "postgresql", "orders"),
+		Name: "orders", Provider: "sql", Type: "postgresql", APIVersion: "v1",
+		Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID,
+		Location: "local", Plan: "small",
+		Spec: json.RawMessage(`{"storageGb":10,"vault":"secrets","secrets":[{"name":"db-password","env":"DB_PASSWORD"}]}`),
+	}
+	if err := st.CreateResource(ctx, svc); err != nil {
+		t.Fatal(err)
+	}
+	op, err := rsvc.ActionWithParams(ctx, "owner", vault, "put-secret", map[string]any{"name": "db-password", "value": "new-secret"}, "kv-simple-1")
+	if err != nil || op.Status != domain.OpSucceeded {
+		t.Fatalf("vault action=%+v err=%v", op, err)
+	}
+	last := rt.specs[len(rt.specs)-1]
+	if last.SecretEnv["DB_PASSWORD"] != "new-secret" {
+		t.Fatalf("dependent simple service not reconciled: %+v", last.SecretEnv)
+	}
+}
+
+func TestBackupArtifactProviderActions(t *testing.T) {
+	cat, rsvc, _, rt, _ := setup(t)
+	_ = cat
+	ctx := context.Background()
+	rtType, err := cat.Get("db", "postgresql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prov, _ := rsvc.Provider("db", "postgresql")
+	uid, _ := domain.NewUID()
+	r := domain.Resource{UID: uid, Name: "orders", Provider: "db", Type: "postgresql", TenantUID: "t1", Plan: rtType.Plans[0].Name, Spec: json.RawMessage(`{"storageGb":10}`)}
+	pa := prov.(resources.ParamActioner)
+	_, out, _, err := pa.ActionWithParams(ctx, domain.Operation{UID: "op1"}, r, "backup", nil)
+	if err != nil || out["lastBackup"] != "/backups/"+uid+".tar.gz" {
+		t.Fatalf("backup out=%v err=%v", out, err)
+	}
+	// restore with an explicit backupPath uses RestoreBackup.
+	if _, _, _, err := pa.ActionWithParams(ctx, domain.Operation{UID: "op2"}, r, "restore", map[string]any{"backupPath": "/backups/x.tar.gz"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(rt.restored) != 1 || rt.restored[0] != "/backups/x.tar.gz" {
+		t.Fatalf("restored=%v", rt.restored)
+	}
+	// delete-backup calls DeleteBackup on the runtime.
+	if _, _, _, err := pa.ActionWithParams(ctx, domain.Operation{UID: "op3"}, r, "delete-backup", map[string]any{"backupPath": "/backups/x.tar.gz"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(rt.deleted) != 1 || rt.deleted[0] != "/backups/x.tar.gz" {
+		t.Fatalf("deleted=%v", rt.deleted)
+	}
+}
+
 func TestKeyVaultDeleteSecretAction(t *testing.T) {
 	cat, rsvc, sec, _, _ := setup(t)
 	if _, err := cat.Get("security", "keyvault"); err != nil {
@@ -343,5 +537,29 @@ func TestKeyVaultDeleteSecretAction(t *testing.T) {
 	}
 	if _, err := sec.Reveal(context.Background(), "t1", "secret://vault-1/api-token"); err == nil {
 		t.Fatal("deleted secret still revealed")
+	}
+}
+
+func TestProvidersPublishStableInternalHostAndURL(t *testing.T) {
+	cat, rsvc, _, _, _ := setup(t)
+	rt, err := cat.Get("web", "static")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prov, _ := rsvc.Provider("web", "static")
+	r := domain.Resource{
+		UID: "uid-internal-1", Name: "site", Provider: "web", Type: "static",
+		Tenant: "acme", TenantUID: "t1", Project: "prod", ResourceGroup: "apps",
+		Plan: rt.Plans[0].Name, Spec: json.RawMessage(`{"storageGb":1}`),
+	}
+	st, out, _, err := prov.Apply(context.Background(), domain.Operation{UID: "op"}, r)
+	if err != nil || st.ProvisioningState != domain.ProvisioningSucceeded {
+		t.Fatalf("apply=%+v %v", st, err)
+	}
+	if out["internalHost"] != "site.prod.acme.home.lab" || out["internalPort"] == nil || out["internalUrl"] == nil {
+		t.Fatalf("internal endpoint outputs missing: %v", out)
+	}
+	if out["host"] != "127.0.0.1" || out["port"] == nil {
+		t.Fatalf("legacy host/port outputs must remain compatible: %v", out)
 	}
 }

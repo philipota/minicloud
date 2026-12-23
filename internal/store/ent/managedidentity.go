@@ -27,6 +27,10 @@ type ManagedIdentity struct {
 	ClientID string `json:"client_id,omitempty"`
 	// KeyHash holds the value of the "key_hash" field.
 	KeyHash string `json:"key_hash,omitempty"`
+	// IdentityType holds the value of the "identity_type" field.
+	IdentityType string `json:"identity_type,omitempty"`
+	// Name holds the value of the "name" field.
+	Name string `json:"name,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt    time.Time `json:"created_at,omitempty"`
 	selectValues sql.SelectValues
@@ -39,7 +43,7 @@ func (*ManagedIdentity) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case managedidentity.FieldID:
 			values[i] = new(sql.NullInt64)
-		case managedidentity.FieldPrincipalUID, managedidentity.FieldTenantUID, managedidentity.FieldResourceUID, managedidentity.FieldClientID, managedidentity.FieldKeyHash:
+		case managedidentity.FieldPrincipalUID, managedidentity.FieldTenantUID, managedidentity.FieldResourceUID, managedidentity.FieldClientID, managedidentity.FieldKeyHash, managedidentity.FieldIdentityType, managedidentity.FieldName:
 			values[i] = new(sql.NullString)
 		case managedidentity.FieldCreatedAt:
 			values[i] = new(sql.NullTime)
@@ -93,6 +97,18 @@ func (_m *ManagedIdentity) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field key_hash", values[i])
 			} else if value.Valid {
 				_m.KeyHash = value.String
+			}
+		case managedidentity.FieldIdentityType:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field identity_type", values[i])
+			} else if value.Valid {
+				_m.IdentityType = value.String
+			}
+		case managedidentity.FieldName:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field name", values[i])
+			} else if value.Valid {
+				_m.Name = value.String
 			}
 		case managedidentity.FieldCreatedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -150,6 +166,12 @@ func (_m *ManagedIdentity) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("key_hash=")
 	builder.WriteString(_m.KeyHash)
+	builder.WriteString(", ")
+	builder.WriteString("identity_type=")
+	builder.WriteString(_m.IdentityType)
+	builder.WriteString(", ")
+	builder.WriteString("name=")
+	builder.WriteString(_m.Name)
 	builder.WriteString(", ")
 	builder.WriteString("created_at=")
 	builder.WriteString(_m.CreatedAt.Format(time.ANSIC))

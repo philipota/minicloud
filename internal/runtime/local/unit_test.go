@@ -67,10 +67,17 @@ func TestRenderUnitMapsAllFieldsInOrder(t *testing.T) {
 	uid := fullUnitSpec().ResourceUID
 	unit := renderTestUnit(t, fullUnitSpec(), false, false)
 	assertOrdered(t, unit, []string{
-		"ExecStart=", "/usr/bin/podman", "run", "--rm", "--replace", "--name", "minicloud-" + uid,
-		"--label", "minicloud.resource=" + uid, "--pull=missing", "--cap-drop=ALL", "--cap-add", "CHOWN",
+		"ExecStartPre=", "/usr/bin/podman", "pod", "create", "--replace", "--name", "minicloud-" + uid + "-pod",
+		"--label", "minicloud.resource=" + uid, "--publish", "127.0.0.1:15000:5432/tcp",
+		"ExecStartPre=", "/usr/bin/podman", "run", "-d", "--pod", "minicloud-" + uid + "-pod",
+		"--name", "minicloud-" + uid + "-msi", "--memory", "64m",
+		"--env", "MSI_CONFIG_FILE=/run/minicloud/msi/config.json",
+		"--env", "MSI_IDENTITY_HEADER=minicloud",
+		"--entrypoint", "/usr/local/bin/minicloud-msi-agent", "docker.io/library/postgres:17", "msi-sidecar",
+		"ExecStart=", "/usr/bin/podman", "run", "-d", "--pod", "minicloud-" + uid + "-pod",
+		"--name", "minicloud-" + uid, "--label", "minicloud.resource=" + uid, "--pull=missing", "--cap-drop=ALL", "--cap-add", "CHOWN",
 		"--user", "1001:1001", "--memory", "256m", "--cpus", "0.250",
-		"--publish", "127.0.0.1:15000:5432/tcp", "--env-file", "/state/env",
+		"--env-file", "/state/env",
 		"--secret", "minicloud-" + uid + "-env-POSTGRES_PASSWORD,type=env,target=POSTGRES_PASSWORD",
 		"--secret", "minicloud-" + uid + "-file-1,type=mount,target=/run/secrets/token,uid=1001,gid=1001,mode=0600",
 		"--workdir", "/app",
@@ -81,9 +88,9 @@ func TestRenderUnitMapsAllFieldsInOrder(t *testing.T) {
 	for _, want := range []string{
 		"After=network-online.target",
 		"Wants=network-online.target",
-		"Type=simple",
-		"ExecStop=-/usr/bin/podman stop --time 10 minicloud-" + uid,
-		"ExecStopPost=-/usr/bin/podman rm -f minicloud-" + uid,
+		"Type=forking",
+		"ExecStop=-/usr/bin/podman pod stop --time 10 minicloud-" + uid + "-pod",
+		"ExecStopPost=-/usr/bin/podman pod rm -f minicloud-" + uid + "-pod",
 		"Restart=always",
 		"RestartSec=2s",
 		"KillMode=mixed",

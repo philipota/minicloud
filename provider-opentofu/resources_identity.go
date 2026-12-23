@@ -25,6 +25,9 @@ func resourceVaultSecret() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			tenant := tenantOf(d, m)
 			project, group, vault, name := d.Get("project").(string), d.Get("resource_group").(string), d.Get("vault").(string), d.Get("name").(string)
 			value := d.Get("value").(string)
@@ -42,6 +45,9 @@ func resourceVaultSecret() *schema.Resource {
 		},
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			res, err := m.client.GetResource(ctx, tenantOf(d, m), d.Get("project").(string), d.Get("resource_group").(string), "security", "keyvault", d.Get("vault").(string))
 			if errors.Is(err, ErrNotFound) {
 				d.SetId("")
@@ -57,6 +63,9 @@ func resourceVaultSecret() *schema.Resource {
 		},
 		UpdateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			if err := m.client.PutVaultSecret(ctx, tenantOf(d, m), d.Get("project").(string), d.Get("resource_group").(string), d.Get("vault").(string), d.Get("name").(string), d.Get("value").(string), true); err != nil {
 				return diag.FromErr(err)
 			}
@@ -64,6 +73,9 @@ func resourceVaultSecret() *schema.Resource {
 		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			if err := m.client.DeleteVaultSecret(ctx, tenantOf(d, m), d.Get("project").(string), d.Get("resource_group").(string), d.Get("vault").(string), d.Get("name").(string)); err != nil && !errors.Is(err, ErrNotFound) {
 				return diag.FromErr(err)
 			}
@@ -84,18 +96,25 @@ func resourceApplication() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
-			app := Application{Name: d.Get("name").(string), Public: d.Get("public").(bool), Trusted: d.Get("trusted").(bool), RedirectURIs: stringList(d.Get("redirect_uris")), Scopes: stringList(d.Get("scopes"))}
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
+			app := Application{Name: d.Get("name").(string), Public: d.Get("public").(bool), Trusted: d.Get("trusted").(bool), RedirectURIs: stringList(d.Get("redirect_uris")), Scopes: stringList(d.Get("scopes")), ClientCertificate: d.Get("client_certificate").(string)}
 			created, err := m.client.CreateApplication(ctx, tenantOf(d, m), app)
 			if err != nil {
 				return diag.FromErr(err)
 			}
 			d.SetId(created.Application.ClientID)
 			_ = d.Set("client_id", created.Application.ClientID)
+			_ = d.Set("service_principal_id", created.Application.ServicePrincipalID)
 			_ = d.Set("client_secret", created.ClientSecret)
 			return nil
 		},
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			app, err := m.client.GetApplication(ctx, tenantOf(d, m), d.Id())
 			if errors.Is(err, ErrNotFound) {
 				d.SetId("")
@@ -110,10 +129,89 @@ func resourceApplication() *schema.Resource {
 			_ = d.Set("redirect_uris", app.RedirectURIs)
 			_ = d.Set("scopes", app.Scopes)
 			_ = d.Set("client_id", app.ClientID)
+			_ = d.Set("service_principal_id", app.ServicePrincipalID)
+			_ = d.Set("client_certificate", app.ClientCertificate)
+			if app.Public {
+				_ = d.Set("client_secret", "")
+			}
+			return nil
+		},
+		UpdateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
+			var patch ApplicationUpdate
+			changed := false
+			if d.HasChange("name") {
+				v := d.Get("name").(string)
+				patch.Name = &v
+				changed = true
+			}
+			if d.HasChange("public") {
+				v := d.Get("public").(bool)
+				patch.Public = &v
+				changed = true
+			}
+			if d.HasChange("trusted") {
+				v := d.Get("trusted").(bool)
+				patch.Trusted = &v
+				changed = true
+			}
+			if d.HasChange("redirect_uris") {
+				patch.RedirectURIs = stringList(d.Get("redirect_uris"))
+				changed = true
+			}
+			if d.HasChange("scopes") {
+				patch.Scopes = stringList(d.Get("scopes"))
+				changed = true
+			}
+			if d.HasChange("client_certificate") {
+				v := strings.TrimSpace(d.Get("client_certificate").(string))
+				patch.ClientCertificate = &v
+				changed = true
+			}
+			if changed {
+				updated, err := m.client.UpdateApplication(ctx, tenantOf(d, m), d.Id(), patch)
+				if err != nil {
+					return diag.FromErr(err)
+				}
+				app := updated.Application
+				if app.ClientID != "" {
+					d.SetId(app.ClientID)
+					_ = d.Set("client_id", app.ClientID)
+				}
+				if app.Name != "" {
+					_ = d.Set("name", app.Name)
+				}
+				_ = d.Set("public", app.Public)
+				_ = d.Set("trusted", app.Trusted)
+				if app.RedirectURIs != nil {
+					_ = d.Set("redirect_uris", app.RedirectURIs)
+				}
+				if app.Scopes != nil {
+					_ = d.Set("scopes", app.Scopes)
+				}
+				if app.Public {
+					_ = d.Set("client_secret", "")
+				} else if updated.ClientSecret != "" {
+					_ = d.Set("client_secret", updated.ClientSecret)
+				}
+			}
+			if d.HasChange("rotation_token") {
+				secret, err := m.client.RotateApplicationSecret(ctx, tenantOf(d, m), d.Id())
+				if err != nil {
+					return diag.FromErr(err)
+				}
+				_ = d.Set("client_secret", secret)
+			}
 			return nil
 		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			if err := m.client.DeleteApplication(ctx, tenantOf(d, m), d.Id()); err != nil && !errors.Is(err, ErrNotFound) {
 				return diag.FromErr(err)
 			}
@@ -121,14 +219,17 @@ func resourceApplication() *schema.Resource {
 		},
 		Importer: &schema.ResourceImporter{StateContext: importPassthrough},
 		Schema: map[string]*schema.Schema{
-			"tenant":        {Type: schema.TypeString, Optional: true, ForceNew: true},
-			"name":          {Type: schema.TypeString, Required: true, ForceNew: true},
-			"public":        {Type: schema.TypeBool, Optional: true, Default: false, ForceNew: true},
-			"trusted":       {Type: schema.TypeBool, Optional: true, Default: false, ForceNew: true},
-			"redirect_uris": {Type: schema.TypeList, Required: true, MinItems: 1, ForceNew: true, Elem: &schema.Schema{Type: schema.TypeString}},
-			"scopes":        {Type: schema.TypeList, Optional: true, Computed: true, ForceNew: true, Elem: &schema.Schema{Type: schema.TypeString}},
-			"client_id":     {Type: schema.TypeString, Computed: true},
-			"client_secret": {Type: schema.TypeString, Computed: true, Sensitive: true},
+			"tenant":               {Type: schema.TypeString, Optional: true, ForceNew: true},
+			"name":                 {Type: schema.TypeString, Required: true},
+			"public":               {Type: schema.TypeBool, Optional: true, Default: false},
+			"trusted":              {Type: schema.TypeBool, Optional: true, Default: false},
+			"redirect_uris":        {Type: schema.TypeList, Required: true, MinItems: 1, Elem: &schema.Schema{Type: schema.TypeString}},
+			"client_certificate":   {Type: schema.TypeString, Optional: true, Description: "Optional PEM client certificate for private_key_jwt authentication"},
+			"scopes":               {Type: schema.TypeList, Optional: true, Computed: true, Elem: &schema.Schema{Type: schema.TypeString}},
+			"rotation_token":       {Type: schema.TypeString, Optional: true, Description: "Arbitrary value; changing it rotates the application client secret"},
+			"client_id":            {Type: schema.TypeString, Computed: true},
+			"service_principal_id": {Type: schema.TypeString, Computed: true},
+			"client_secret":        {Type: schema.TypeString, Computed: true, Sensitive: true},
 		},
 	}
 }
@@ -137,6 +238,9 @@ func resourceApplicationRole() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			role, err := m.client.CreateApplicationRole(ctx, tenantOf(d, m), d.Get("client_id").(string), d.Get("role").(string), d.Get("description").(string))
 			if err != nil {
 				return diag.FromErr(err)
@@ -146,6 +250,9 @@ func resourceApplicationRole() *schema.Resource {
 		},
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			roles, err := m.client.ListApplicationRoles(ctx, tenantOf(d, m), d.Get("client_id").(string))
 			if err != nil {
 				if errors.Is(err, ErrNotFound) {
@@ -165,6 +272,9 @@ func resourceApplicationRole() *schema.Resource {
 		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			if err := m.client.DeleteApplicationRole(ctx, tenantOf(d, m), d.Get("client_id").(string), d.Get("role").(string)); err != nil && !errors.Is(err, ErrNotFound) {
 				return diag.FromErr(err)
 			}
@@ -184,6 +294,9 @@ func resourceApplicationRoleMapping() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			if _, err := m.client.CreateApplicationRoleMapping(ctx, tenantOf(d, m), d.Get("client_id").(string), d.Get("group").(string), d.Get("role").(string)); err != nil {
 				return diag.FromErr(err)
 			}
@@ -192,6 +305,9 @@ func resourceApplicationRoleMapping() *schema.Resource {
 		},
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			list, err := m.client.ListApplicationRoleMappings(ctx, tenantOf(d, m), d.Get("client_id").(string))
 			if err != nil {
 				if errors.Is(err, ErrNotFound) {
@@ -210,6 +326,9 @@ func resourceApplicationRoleMapping() *schema.Resource {
 		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			if err := m.client.DeleteApplicationRoleMapping(ctx, tenantOf(d, m), d.Get("client_id").(string), d.Get("group").(string), d.Get("role").(string)); err != nil && !errors.Is(err, ErrNotFound) {
 				return diag.FromErr(err)
 			}
@@ -254,6 +373,9 @@ func dataSourceTenant() *schema.Resource {
 	return &schema.Resource{
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
 			name := strings.TrimSpace(d.Get("name").(string))
 			if name == "" {
 				name = strings.TrimSpace(m.tenant)

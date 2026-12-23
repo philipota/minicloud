@@ -12,6 +12,7 @@ import (
 
 	"github.com/philipota/minicloud/internal/audit"
 	"github.com/philipota/minicloud/internal/catalog"
+	"github.com/philipota/minicloud/internal/credentials"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/operations"
 	"github.com/philipota/minicloud/internal/resources"
@@ -20,20 +21,55 @@ import (
 )
 
 type Deps struct {
-	Store     *store.Store
-	Settings  *settings.Service
-	Audit     *audit.Logger
-	Ops       *operations.Manager
-	Resources *resources.Service
-	Catalog   *catalog.Registry
+	Store          *store.Store
+	Settings       *settings.Service
+	Audit          *audit.Logger
+	Ops            *operations.Manager
+	Resources      *resources.Service
+	Catalog        *catalog.Registry
+	Credentials    CredentialLeaseCleaner
+	SharedServices SharedServiceRuntime
+	DBStudio       DBStudioRuntime
+}
+
+// DBStudioRuntime is the optional controller seam used to publish the LibreDB
+// governance projection (connections, grants, sealed credentials and canary).
+type DBStudioRuntime interface {
+	ReconcileAll(ctx context.Context, now time.Time) (synced int, failed int, errors []string)
+}
+
+type DBStudioReport struct {
+	TenantsSynced int      `json:"tenantsSynced"`
+	TenantsFailed int      `json:"tenantsFailed"`
+	Errors        []string `json:"errors,omitempty"`
 }
 
 type Engine struct {
-	deps       Deps
-	mu         sync.Mutex
-	lastBackup time.Time
-	leaseName  string
-	holder     string
+	deps         Deps
+	mu           sync.Mutex
+	lastBackup   time.Time
+	sharedCursor int
+	leaseName    string
+	holder       string
+}
+
+// controllerCredentialSecrets is the cleanup-only secret seam used when the
+// controller is not given an explicit credential cleaner. It only needs to
+// delete encrypted credential secrets; it never writes them.
+type controllerCredentialSecrets struct {
+	store *store.Store
+}
+
+func (c controllerCredentialSecrets) Put(context.Context, string, string, string, []byte) (domain.Secret, error) {
+	return domain.Secret{}, errors.New("controller: credential secret writes are not supported")
+}
+
+func (c controllerCredentialSecrets) Delete(ctx context.Context, tenantUID, ref string) error {
+	err := c.store.DeleteSecretForTenant(ctx, tenantUID, ref)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	return err
 }
 
 type autonomy struct {
@@ -45,11 +81,14 @@ type autonomy struct {
 }
 
 type Report struct {
-	PendingProcessed int                       `json:"pendingProcessed"`
-	PendingErrors    int                       `json:"pendingErrors"`
-	Reconcile        resources.ReconcileReport `json:"reconcile"`
-	Backups          int                       `json:"backups"`
-	PurgedOperations int64                     `json:"purgedOperations"`
+	PendingProcessed   int                       `json:"pendingProcessed"`
+	PendingErrors      int                       `json:"pendingErrors"`
+	Reconcile          resources.ReconcileReport `json:"reconcile"`
+	Backups            int                       `json:"backups"`
+	PurgedOperations   int64                     `json:"purgedOperations"`
+	CredentialsCleaned int                       `json:"credentialsCleaned"`
+	SharedServices     SharedServicesReport      `json:"sharedServices"`
+	DBStudio           DBStudioReport            `json:"dbStudio"`
 }
 
 func New(deps Deps) *Engine {
@@ -142,6 +181,29 @@ func (e *Engine) RunOnce(ctx context.Context, now time.Time) (Report, error) {
 		report.PurgedOperations = purged
 	}
 	_ = e.deps.Store.PruneEphemeral(workCtx, now)
+	if leaseLost.Load() {
+		return report, nil
+	}
+	credentialCleaner := e.deps.Credentials
+	if credentialCleaner == nil && e.deps.Store != nil {
+		credentialCleaner = credentials.NewBroker(e.deps.Store, controllerCredentialSecrets{store: e.deps.Store})
+	}
+	if credentialCleaner != nil {
+		if cleaned, err := CleanupExpiredCredentials(workCtx, credentialCleaner, now); err == nil {
+			report.CredentialsCleaned += cleaned
+		}
+	}
+	if leaseLost.Load() {
+		return report, nil
+	}
+	report.SharedServices = e.reconcileSharedServices(workCtx)
+	if leaseLost.Load() {
+		return report, nil
+	}
+	if e.deps.DBStudio != nil {
+		synced, failed, errs := e.deps.DBStudio.ReconcileAll(workCtx, now)
+		report.DBStudio = DBStudioReport{TenantsSynced: synced, TenantsFailed: failed, Errors: errs}
+	}
 	if leaseLost.Load() {
 		return report, nil
 	}

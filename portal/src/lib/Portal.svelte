@@ -23,13 +23,18 @@
   import IdentityManagedIdentitiesScreen from "./screens/IdentityManagedIdentitiesScreen.svelte";
   import VaultScreen from "./screens/VaultScreen.svelte";
   import PlatformServicesScreen from "./screens/PlatformServicesScreen.svelte";
+  import MessagingDNSScreen from "./screens/MessagingDNSScreen.svelte";
   import PlatformSettingsScreen from "./screens/PlatformSettingsScreen.svelte";
   import PlatformActivityScreen from "./screens/PlatformActivityScreen.svelte";
 
   let app = $state<any>({
     bearer: "", csrf: "", me: null, tenant: null,
     subscriptions: [], subscription: null, projects: [],
-    catalog: [], platformServices: [], settings: {}, roles: [],
+    catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], sharedAccounts: {}, sharedConfigs: {}, sharedPrincipalUid: "", createdMeeting: null, selectedMeeting: null, resyncResult: null, settings: {}, roles: [],
+    messagingBrokerNamespace: "default", messagingBrokerQueues: [], messagingBrokerTopics: [], messagingBrokerSubscriptions: [], messagingBrokerMessages: [],
+    dnsSubscription: "default", dnsGroup: "default", dnsZone: "", dnsZones: [], dnsRecords: [],
+    platformHealth: null, pkiStatus: null, vpnPeers: [], vpnPeerConfig: null, dbstudio: null, dbstudioConnections: [],
+    resourceCredentials: [], issuedCredential: null,
     servicePrincipals: [], localUsers: [], applications: [], principalGroups: [],
     principals: [], managedIdentities: [], assignments: [], vaultSets: [],
     tenantResources: [], allGroups: [], operations: [],
@@ -54,6 +59,7 @@
     onUnauthorized: () => { app.bearer = ""; app.me = null; },
   });
   const base = () => `/api/v1/tenants/${encodeURIComponent(app.tenant.name)}`;
+  const sharedServiceIds = ["chat", "meet", "drive", "vpn"];
 
   function setURL(path: string, replace = false) {
     if (typeof window === "undefined") return;
@@ -84,6 +90,15 @@
     app.principals = (await api.get(`/api/v1/tenants/${t}/directory/principals`)).items || [];
     app.managedIdentities = (await api.get(`/api/v1/tenants/${t}/managedIdentities`)).items || [];
     app.assignments = (await api.get(`/api/v1/tenants/${t}/roleAssignments`)).items || [];
+  }
+  async function loadSharedAccounts(encodedTenant: string) {
+    const entries = await Promise.all(sharedServiceIds.map(async (serviceId) => {
+      try {
+        const out = await api.get(`/api/v1/tenants/${encodedTenant}/shared-services/${encodeURIComponent(serviceId)}/accounts`);
+        return [serviceId, out?.items || []] as const;
+      } catch { return [serviceId, []] as const; }
+    }));
+    return Object.fromEntries(entries);
   }
   async function reloadApplications() {
     const t = encodeURIComponent(app.tenant.name);
@@ -142,6 +157,25 @@
           try { const out = await api.get(path); return out?.items || []; } catch { return []; }
         };
         app.platformServices = await safeItems("/api/v1/platform/services");
+        try {
+          const access = await api.get(`/api/v1/tenants/${t}/shared-services/access`);
+          app.sharedAccess = access?.items || [];
+          app.sharedPrincipalUid = access?.principalUid || "";
+        } catch { app.sharedAccess = []; app.sharedPrincipalUid = ""; }
+        app.sharedMeetings = await safeItems(`/api/v1/tenants/${t}/shared-services/meet/meetings`);
+        app.sharedAccounts = await loadSharedAccounts(t);
+        await actions.loadSharedConfigs();
+        app.platformHealth = await api.get("/api/v1/health").catch(() => null);
+        app.pkiStatus = await api.get("/api/v1/pki/status").catch(() => null);
+        app.dbstudio = await api.get(`/api/v1/tenants/${t}/dbstudio/status`).catch(() => null);
+        app.dbstudioConnections = [];
+        if (app.dbstudio?.config?.enabled && (app.sharedAccess || []).some((a: any) => a.serviceId === "dbstudio" && a.canUse)) {
+          try { app.dbstudioConnections = (await api.get(`/api/v1/tenants/${t}/dbstudio/connections`)).items || []; } catch { app.dbstudioConnections = []; }
+        }
+        app.vpnPeers = [];
+        if (app.me?.kind === "user" && (app.sharedAccess || []).some((a: any) => a.serviceId === "vpn" && a.canConnect)) {
+          try { app.vpnPeers = (await api.get(`/api/v1/tenants/${t}/shared-services/vpn/peers`)).items || []; } catch { app.vpnPeers = []; }
+        }
         app.catalog = await safeItems("/api/v1/catalog");
         try { app.settings = (await api.get("/api/v1/settings")).sections || {}; } catch { app.settings = {}; }
         app.roles = await safeItems("/api/v1/roles");
@@ -157,6 +191,302 @@
         await actions.applyLocation();
       } catch (e: any) { app.error = e.message || String(e); }
       finally { app.loading = false; }
+    },
+    async refreshSharedServices() {
+      if (!app.tenant) return;
+      const t = encodeURIComponent(app.tenant.name);
+      try {
+        const access = await api.get(`/api/v1/tenants/${t}/shared-services/access`);
+        app.sharedAccess = access?.items || [];
+        app.sharedPrincipalUid = access?.principalUid || "";
+      } catch { app.sharedAccess = []; app.sharedPrincipalUid = ""; }
+      try { app.sharedMeetings = (await api.get(`/api/v1/tenants/${t}/shared-services/meet/meetings`)).items || []; } catch { app.sharedMeetings = []; }
+      app.sharedAccounts = await loadSharedAccounts(t);
+      await actions.loadSharedConfigs();
+      if (app.me?.kind === "user" && (app.sharedAccess || []).some((a: any) => a.serviceId === "vpn" && a.canConnect)) {
+        try { app.vpnPeers = (await api.get(`/api/v1/tenants/${t}/shared-services/vpn/peers`)).items || []; } catch { app.vpnPeers = []; }
+      } else {
+        app.vpnPeers = [];
+      }
+    },
+    async refreshVPNPeers() {
+      if (!app.tenant) return;
+      const t = encodeURIComponent(app.tenant.name);
+      try { app.vpnPeers = (await api.get(`/api/v1/tenants/${t}/shared-services/vpn/peers`)).items || []; }
+      catch (e: any) { app.vpnPeers = []; app.error = e.message || String(e); }
+    },
+    async createVPNPeer(name: string, expiresAt = "") {
+      if (!app.tenant) return null;
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const body: Record<string, any> = {};
+        if (name.trim()) body.name = name.trim();
+        if (expiresAt.trim()) body.expiresAt = expiresAt.trim();
+        const out = await api.post(`/api/v1/tenants/${t}/shared-services/vpn/peers`, body);
+        app.vpnPeerConfig = out;
+        app.notice = "Pair VPN créé : configuration affichée une seule fois dans cette vue";
+        await actions.refreshVPNPeers();
+        return out;
+      } catch (e: any) { app.error = e.message || String(e); return null; }
+      finally { app.busy = false; }
+    },
+    async loadVPNPeerConfig(peerId: string) {
+      if (!app.tenant) return null;
+      app.error = "";
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const out = await api.get(`/api/v1/tenants/${t}/shared-services/vpn/peers/${encodeURIComponent(peerId)}/config`);
+        app.vpnPeerConfig = out;
+        return out;
+      } catch (e: any) { app.vpnPeerConfig = null; app.error = e.message || String(e); return null; }
+    },
+    async revokeVPNPeer(peerId: string) {
+      if (!app.tenant) return;
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        await api.del(`/api/v1/tenants/${t}/shared-services/vpn/peers/${encodeURIComponent(peerId)}`);
+        if (app.vpnPeerConfig?.id === peerId) app.vpnPeerConfig = null;
+        app.notice = `Pair VPN ${peerId} révoqué`;
+        await actions.refreshVPNPeers();
+      } catch (e: any) { app.error = e.message || String(e); }
+      finally { app.busy = false; }
+    },
+    confirmRevokeVPNPeer(peer: any) {
+      const label = peer?.name ? `${peer.name} (${peer.id})` : peer?.id;
+      actions.askConfirm("Révoquer le pair VPN", `Révoquer l'accès WireGuard ${label} ? La clé privée ne sera plus valide.`, async () => { await actions.revokeVPNPeer(peer.id); }, "Révoquer");
+    },
+    clearVPNPeerConfig() { app.vpnPeerConfig = null; },
+    async createSharedMeeting(title: string) {
+      if (!app.tenant) return null;
+      app.busy = true;
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const meeting = await api.post(`/api/v1/tenants/${t}/shared-services/meet/meetings`, { title, lobby: true, expiresInMinutes: 60 });
+        app.createdMeeting = meeting;
+        app.notice = "Réunion MiniCloud Meet créée";
+        await actions.refreshSharedServices();
+        return meeting;
+      } catch (e: any) { app.error = e.message || String(e); return null; }
+      finally { app.busy = false; }
+    },
+    async loadSharedMeeting(uid: string) {
+      if (!app.tenant || !uid) return null;
+      app.error = "";
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const meeting = await api.get(`/api/v1/tenants/${t}/shared-services/meet/meetings/${encodeURIComponent(uid)}`);
+        app.selectedMeeting = meeting;
+        return meeting;
+      } catch (e: any) { app.selectedMeeting = null; app.error = e.message || String(e); return null; }
+    },
+    async revokeSharedMeeting(uid: string) {
+      if (!app.tenant || !uid) return;
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        await api.del(`/api/v1/tenants/${t}/shared-services/meet/meetings/${encodeURIComponent(uid)}`);
+        if (app.selectedMeeting?.uid === uid) app.selectedMeeting = null;
+        if (app.createdMeeting?.uid === uid) app.createdMeeting = null;
+        app.notice = `Réunion ${uid} révoquée`;
+        await actions.refreshSharedServices();
+      } catch (e: any) { app.error = e.message || String(e); }
+      finally { app.busy = false; }
+    },
+    clearSelectedMeeting() { app.selectedMeeting = null; },
+    confirmRevokeSharedMeeting(meeting: any) {
+      const label = meeting?.title ? `${meeting.title} (${meeting.uid})` : meeting?.uid;
+      actions.askConfirm("Révoquer la réunion", `Révoquer la réunion Meet ${label} ? Le lien invité et le JWT modérateur ne seront plus valides.`, async () => { await actions.revokeSharedMeeting(meeting?.uid); }, "Révoquer");
+    },
+    async loadSharedConfigs() {
+      if (!app.tenant) return;
+      const t = encodeURIComponent(app.tenant.name);
+      try {
+        const out = await api.get(`/api/v1/tenants/${t}/shared-services/config`);
+        const configs: Record<string, any> = {};
+        for (const item of out?.items || []) {
+          if (item?.service) configs[item.service] = item;
+        }
+        for (const [serviceId, value] of Object.entries(out?.services || {})) {
+          if (!configs[serviceId]) {
+            configs[serviceId] = { service: serviceId, config: value, version: out?.version || 0, ...(value as any) };
+          }
+        }
+        app.sharedConfigs = configs;
+      } catch { app.sharedConfigs = {}; }
+    },
+    async saveSharedServiceConfig(service: string, payload: Record<string, any>) {
+      if (!app.tenant || !service) return false;
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const version = app.sharedConfigs?.[service]?.version || 0;
+        const headers: Record<string, string> = version > 0 ? { "If-Match": `"${version}"` } : {};
+        const out = await api.putHeaders(`/api/v1/tenants/${t}/shared-services/${encodeURIComponent(service)}/config`, payload, headers);
+        app.sharedConfigs = { ...app.sharedConfigs, [service]: out };
+        app.notice = `Configuration ${service} enregistrée (v${out.version})`;
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    async resyncSharedService(service: string) {
+      if (!app.tenant) return null;
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const path = service === "all"
+          ? `/api/v1/tenants/${t}/shared-services/resync`
+          : `/api/v1/tenants/${t}/shared-services/${encodeURIComponent(service)}/accounts/resync`;
+        const out = await api.post(path, {});
+        app.resyncResult = out;
+        app.notice = `Resynchronisation ${service} : ${out.status || "terminée"}`;
+        await actions.refreshSharedServices();
+        return out;
+      } catch (e: any) { app.error = e.message || String(e); return null; }
+      finally { app.busy = false; }
+    },
+    async loadMessaging(service: "queues" | "topics") {
+      app.error = "";
+      try {
+        const ns = encodeURIComponent(app.messagingBrokerNamespace || "default");
+        const out = await api.get(`/api/v1/messaging/${ns}/${service}`);
+        if (service === "queues") app.messagingBrokerQueues = out?.value || [];
+        else app.messagingBrokerTopics = out?.value || [];
+      } catch (e: any) { app.error = e.message || String(e); }
+    },
+    async loadMessagingSubscriptions(topic: string) {
+      app.error = "";
+      try {
+        const ns = encodeURIComponent(app.messagingBrokerNamespace || "default");
+        const out = await api.get(`/api/v1/messaging/${ns}/topics/${encodeURIComponent(topic)}/subscriptions`);
+        app.messagingBrokerSubscriptions = out?.value || [];
+      } catch (e: any) { app.error = e.message || String(e); }
+    },
+    async createMessagingQueue(name: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const ns = encodeURIComponent(app.messagingBrokerNamespace || "default");
+        await api.put(`/api/v1/messaging/${ns}/queues/${encodeURIComponent(name)}`, { status: "Active" });
+        app.notice = `File ${name} enregistrée`;
+        await actions.loadMessaging("queues");
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    async deleteMessagingQueue(name: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const ns = encodeURIComponent(app.messagingBrokerNamespace || "default");
+        await api.del(`/api/v1/messaging/${ns}/queues/${encodeURIComponent(name)}`);
+        app.notice = `File ${name} supprimée`;
+        await actions.loadMessaging("queues");
+      } catch (e: any) { app.error = e.message || String(e); }
+      finally { app.busy = false; }
+    },
+    async createMessagingTopic(name: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const ns = encodeURIComponent(app.messagingBrokerNamespace || "default");
+        await api.put(`/api/v1/messaging/${ns}/topics/${encodeURIComponent(name)}`, { status: "Active" });
+        app.notice = `Topic ${name} enregistré`;
+        await actions.loadMessaging("topics");
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    async deleteMessagingTopic(name: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const ns = encodeURIComponent(app.messagingBrokerNamespace || "default");
+        await api.del(`/api/v1/messaging/${ns}/topics/${encodeURIComponent(name)}`);
+        app.notice = `Topic ${name} supprimé`;
+        await actions.loadMessaging("topics");
+      } catch (e: any) { app.error = e.message || String(e); }
+      finally { app.busy = false; }
+    },
+    async createMessagingSubscription(topic: string, name: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const ns = encodeURIComponent(app.messagingBrokerNamespace || "default");
+        await api.put(`/api/v1/messaging/${ns}/topics/${encodeURIComponent(topic)}/subscriptions/${encodeURIComponent(name)}`, { status: "Active" });
+        app.notice = `Subscription ${name} enregistrée`;
+        await actions.loadMessagingSubscriptions(topic);
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    async loadDNSZones() {
+      app.error = "";
+      try {
+        const sub = encodeURIComponent(app.dnsSubscription || "default");
+        const grp = encodeURIComponent(app.dnsGroup || "default");
+        const out = await api.get(`/api/v1/dns/zones/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones?api-version=2023-07-01`);
+        app.dnsZones = out?.value || [];
+      } catch (e: any) { app.error = e.message || String(e); }
+    },
+    async createDNSZone(name: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const sub = encodeURIComponent(app.dnsSubscription || "default");
+        const grp = encodeURIComponent(app.dnsGroup || "default");
+        await api.put(`/api/v1/dns/zones/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(name)}?api-version=2023-07-01`, { location: "global" });
+        app.dnsZone = name;
+        app.notice = `Zone DNS ${name} enregistrée`;
+        await actions.loadDNSZones();
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    async deleteDNSZone(name: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const sub = encodeURIComponent(app.dnsSubscription || "default");
+        const grp = encodeURIComponent(app.dnsGroup || "default");
+        await api.del(`/api/v1/dns/zones/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(name)}?api-version=2023-07-01`);
+        app.notice = `Zone DNS ${name} supprimée`;
+        await actions.loadDNSZones();
+      } catch (e: any) { app.error = e.message || String(e); }
+      finally { app.busy = false; }
+    },
+    async loadDNSRecords(zone = app.dnsZone) {
+      if (!zone) return;
+      app.error = "";
+      try {
+        const sub = encodeURIComponent(app.dnsSubscription || "default");
+        const grp = encodeURIComponent(app.dnsGroup || "default");
+        const out = await api.get(`/api/v1/dns/zones/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(zone)}/recordsets?api-version=2023-07-01`);
+        app.dnsRecords = out?.value || [];
+        app.dnsZone = zone;
+      } catch (e: any) { app.error = e.message || String(e); }
+    },
+    async putDNSRecord(zone: string, name: string, type: string, ttl: number, value: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const sub = encodeURIComponent(app.dnsSubscription || "default");
+        const grp = encodeURIComponent(app.dnsGroup || "default");
+        const props: Record<string, any> = { TTL: ttl };
+        if (type.toUpperCase() === "A") props.ARecords = [{ ipv4Address: value }];
+        else if (type.toUpperCase() === "AAAA") props.AAAARecords = [{ ipv6Address: value }];
+        else if (type.toUpperCase() === "CNAME") props.CNAMERecord = { cname: value };
+        else if (type.toUpperCase() === "TXT") props.TXTRecords = [{ value: [value] }];
+        await api.put(`/api/v1/dns/zones/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(zone)}/${encodeURIComponent(type.toUpperCase())}/${encodeURIComponent(name)}?api-version=2023-07-01`, { properties: props });
+        app.notice = `Enregistrement ${name} (${type}) enregistré`;
+        await actions.loadDNSRecords(zone);
+        return true;
+      } catch (e: any) { app.error = e.message || String(e); return false; }
+      finally { app.busy = false; }
+    },
+    async deleteDNSRecord(zone: string, name: string, type: string) {
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const sub = encodeURIComponent(app.dnsSubscription || "default");
+        const grp = encodeURIComponent(app.dnsGroup || "default");
+        await api.del(`/api/v1/dns/zones/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(zone)}/${encodeURIComponent(type.toUpperCase())}/${encodeURIComponent(name)}?api-version=2023-07-01`);
+        app.notice = `Enregistrement ${name} supprimé`;
+        await actions.loadDNSRecords(zone);
+      } catch (e: any) { app.error = e.message || String(e); }
+      finally { app.busy = false; }
     },
     async refreshCollections() {
       if (!app.tenant) return;
@@ -255,6 +585,8 @@
       app.resourceActivity = { operations: [], audit: [] };
       app.resourceIdentity = null;
       app.identityNotice = null;
+      app.resourceCredentials = [];
+      app.issuedCredential = null;
       navigatePath(`/resources/${encodeURIComponent(uid)}`);
     },
     async loadResourceDetail(uid = app.selectedResourceUid) {
@@ -265,6 +597,7 @@
         app.selectedResource = res;
         try { app.resourceIdentity = await api.get(resourcePath(res) + "/identity"); } catch { app.resourceIdentity = null; }
         if (app.resourceTab === "activity") await actions.loadResourceActivity(uid);
+        if (app.resourceTab === "credentials") await actions.loadResourceCredentials(res);
       } catch (e: any) { app.selectedResource = null; app.error = e.message || String(e); }
       finally { app.resourceLoading = false; }
     },
@@ -280,6 +613,40 @@
     async setResourceTab(tab: string) {
       app.resourceTab = tab;
       if (tab === "activity" && app.selectedResourceUid) await actions.loadResourceActivity(app.selectedResourceUid);
+      if (tab === "credentials" && app.selectedResource) await actions.loadResourceCredentials(app.selectedResource);
+    },
+    async loadResourceCredentials(r = app.selectedResource) {
+      if (!r) return;
+      try {
+        const out = await api.get(resourcePath(r) + "/credentials");
+        app.resourceCredentials = out?.items || [];
+      } catch (e: any) { app.resourceCredentials = []; app.error = e.message || String(e); }
+    },
+    async issueDatabaseCredential(r: any, user: string, ttlSeconds: number) {
+      if (!r || !user.trim()) return null;
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const out = await api.post(resourcePath(r) + "/credentials:issue", { user: user.trim(), ttlSeconds });
+        app.issuedCredential = out;
+        app.notice = `Credential court émis pour ${out?.lease?.username || user.trim()} (mot de passe affiché une seule fois)`;
+        await actions.loadResourceCredentials(r);
+        return out;
+      } catch (e: any) { app.error = e.message || String(e); return null; }
+      finally { app.busy = false; }
+    },
+    async revokeDatabaseCredential(r: any, leaseUid: string) {
+      if (!r || !leaseUid) return;
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        await api.del(resourcePath(r) + "/credentials/" + encodeURIComponent(leaseUid));
+        if (app.issuedCredential?.lease?.uid === leaseUid) app.issuedCredential = null;
+        app.notice = `Credential ${leaseUid} révoqué`;
+        await actions.loadResourceCredentials(r);
+      } catch (e: any) { app.error = e.message || String(e); }
+      finally { app.busy = false; }
+    },
+    confirmRevokeDatabaseCredential(r: any, lease: any) {
+      actions.askConfirm("Révoquer le credential", `Révoquer le lease ${lease?.uid} (${lease?.username}) ? Le mot de passe ne sera plus valide.`, async () => { await actions.revokeDatabaseCredential(r, lease?.uid); }, "Révoquer");
     },
     resourcePath,
     async runOperation(op: any) {
@@ -928,6 +1295,8 @@
         <VaultScreen {ctrl} />
       {:else if app.route.name === "platformServices"}
         <PlatformServicesScreen {ctrl} />
+      {:else if app.route.name === "platformMessagingDNS"}
+        <MessagingDNSScreen {ctrl} />
       {:else if app.route.name === "platformSettings"}
         <PlatformSettingsScreen {ctrl} />
       {:else if app.route.name === "platformActivity"}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
@@ -18,9 +17,10 @@ import (
 )
 
 type containerAppProvider struct {
-	rt  cloudruntime.Runtime
-	sec *secrets.Service
-	st  *store.Store
+	rt       cloudruntime.Runtime
+	sec      *secrets.Service
+	st       *store.Store
+	stateDir string
 }
 
 type containerSecretSpec struct {
@@ -44,6 +44,7 @@ type containerAppSpec struct {
 	Vault      string                `json:"vault"`
 	Secrets    []containerSecretSpec `json:"secrets"`
 	Probes     containerProbesSpec   `json:"probes"`
+	Files      json.RawMessage       `json:"files"`
 }
 
 var containerAppPlans = []catalog.Plan{
@@ -146,6 +147,13 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 			}
 		}
 	}
+	if len(spec.Files) > 0 {
+		extra, err := parseContainerAppFiles(spec.Files)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		files = append(files, extra...)
+	}
 	env := map[string]string{}
 	for k, v := range spec.Env {
 		env[k] = v
@@ -181,8 +189,12 @@ func (p *containerAppProvider) Observe(ctx context.Context, r domain.Resource) (
 			port = int(v)
 		}
 		if port > 0 {
-			client := &http.Client{Timeout: 2 * time.Second}
-			resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d%s", port, spec.Probes.Path))
+			scheme := "http"
+			if p.stateDir != "" {
+				scheme = "https"
+			}
+			client := providerHTTPClient(p.stateDir, 2*time.Second)
+			resp, err := client.Get(fmt.Sprintf("%s://127.0.0.1:%d%s", scheme, port, spec.Probes.Path))
 			if err != nil {
 				return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Degraded"}, nil
 			}
@@ -219,7 +231,15 @@ func (p *containerAppProvider) ActionWithParams(ctx context.Context, op domain.O
 		if !ok {
 			return domain.ResourceStatus{}, nil, nil, errors.New("restore non supporté")
 		}
-		if err := bm.Restore(ctx, r.UID); err != nil {
+		if backupPath, _ := params["backupPath"].(string); backupPath != "" {
+			bam, ok := p.rt.(cloudruntime.BackupArtifactManager)
+			if !ok {
+				return domain.ResourceStatus{}, nil, nil, errors.New("restore par chemin non supporté")
+			}
+			if err := bam.RestoreBackup(ctx, r.UID, backupPath); err != nil {
+				return domain.ResourceStatus{}, nil, nil, err
+			}
+		} else if err := bm.Restore(ctx, r.UID); err != nil {
 			return domain.ResourceStatus{}, nil, nil, err
 		}
 		st, outputs, refs, err := p.Apply(ctx, op, r)
@@ -230,6 +250,23 @@ func (p *containerAppProvider) ActionWithParams(ctx context.Context, op domain.O
 			outputs["lastBackup"] = v
 		}
 		return st, outputs, refs, nil
+	case "delete-backup":
+		bam, ok := p.rt.(cloudruntime.BackupArtifactManager)
+		if !ok {
+			return domain.ResourceStatus{}, nil, nil, errors.New("delete-backup non supporté")
+		}
+		backupPath, _ := params["backupPath"].(string)
+		if backupPath == "" {
+			return domain.ResourceStatus{}, nil, nil, errors.New("backupPath requis pour delete-backup")
+		}
+		if err := bam.DeleteBackup(ctx, r.UID, backupPath); err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		outputs := map[string]any{}
+		for k, v := range r.Outputs {
+			outputs[k] = v
+		}
+		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy"}, outputs, r.SecretRefs, nil
 	default:
 		return domain.ResourceStatus{}, nil, nil, fmt.Errorf("action non supportée pour container-app: %s", action)
 	}

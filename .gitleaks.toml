@@ -7,3 +7,27 @@ ruleIDs = ["generic-api-key"]
 paths = [
   '''(^|/)internal/auth/totp_test\.go$''',
 ]
+
+[[allowlists]]
+description = "LibreDB lsb1 governance test vectors contain published test-only keys"
+ruleIDs = ["generic-api-key"]
+paths = [
+  '''(^|/)internal/dbstudio/contract/lsb1-vectors\.json$''',
+]
+
+[[allowlists]]
+description = "Graphify generated cache (not tracked source)"
+paths = [
+  '''(^|/)graphify-out/cache/''',
+]
+
+[[allowlists]]
+description = "HCL KeyVault secret name references, not secret values"
+ruleIDs = ["hashicorp-tf-password"]
+paths = [
+  '''(^|/)examples/homelab/platform/main\.tf$''',
+]
+regexTarget = "line"
+regexes = [
+  '''passwordSecret\s*=\s*"[A-Za-z0-9_-]+"''',
+]
