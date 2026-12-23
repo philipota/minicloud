@@ -105,6 +105,23 @@ métadonnées aux réponses brutes des backends.
    un ticket ; vérifier `Options.Secrets` et ajouter la valeur exacte si elle
    n'est pas couverte par les motifs par défaut.
 
-Le branchement HTTP (`/healthz` ou route d'administration) reste hors de ce
-package afin de ne pas modifier le serveur ; il suffit d'appeler `Check(ctx)`
-et de encoder le `HealthReport` en JSON.
+## Surface serveur et administration actuelles
+
+Le branchement HTTP existe dans `internal/server/health.go` :
+
+- `GET /api/v1/health` (permission `settings/read`) agrège aujourd'hui les sondes
+  `pki`, `store` et `sharedServices`. Les sondes `dns-providers`, `runtime`,
+  `backups` et `oauth-jwks` restent des briques testées dans
+  `internal/observability` mais ne sont pas encore injectées dans ce handler.
+- `GET /api/v1/pki/status` (permission `settings/read`) expose les métadonnées non
+  secrètes des CA racine/intermédiaire, des feuilles et le chemin du trust bundle.
+- CLI : `minicloud platform health` (table ou JSON) et `minicloud pki status`.
+- Portail : section **Santé de la plateforme** et **PKI interne** dans **Plateforme →
+  Services MiniCloud** ; seules les métadonnées publiques sont affichées.
+- Terraform/OpenTofu : data sources `minicloud_health` et `minicloud_pki_status`.
+- `GET /healthz` reste une sonde de liveness minimale non authentifiée (`{"status":
+  "ok"}`) sans détail de composants.
+
+Limites : le rapport HTTP n'a pas de filtre par composant, ne persiste pas
+d'historique, n'expose pas de métriques Prometheus dédiées sur cette route et ne
+remplace pas les sondes internes du contrôleur.

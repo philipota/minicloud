@@ -162,17 +162,19 @@ type Operation struct {
 	Error  string `json:"error"`
 }
 type Resource struct {
-	UID        string            `json:"uid"`
-	ID         string            `json:"id"`
-	Name       string            `json:"name"`
-	Provider   string            `json:"provider"`
-	Type       string            `json:"type"`
-	Plan       string            `json:"plan"`
-	ETag       string            `json:"etag"`
-	Spec       json.RawMessage   `json:"spec"`
-	Outputs    map[string]any    `json:"outputs"`
-	SecretRefs map[string]string `json:"secretRefs"`
-	Status     struct {
+	UID           string            `json:"uid"`
+	ID            string            `json:"id"`
+	Name          string            `json:"name"`
+	Project       string            `json:"project,omitempty"`
+	ResourceGroup string            `json:"resourceGroup,omitempty"`
+	Provider      string            `json:"provider"`
+	Type          string            `json:"type"`
+	Plan          string            `json:"plan"`
+	ETag          string            `json:"etag"`
+	Spec          json.RawMessage   `json:"spec"`
+	Outputs       map[string]any    `json:"outputs"`
+	SecretRefs    map[string]string `json:"secretRefs"`
+	Status        struct {
 		ProvisioningState string `json:"provisioningState"`
 		Health            string `json:"health"`
 	} `json:"status"`

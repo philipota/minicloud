@@ -51,6 +51,48 @@ func newPlatformCLITestServer(t *testing.T) *platformCLITestServer {
 					{"serviceId": "vpn", "canConnect": true, "canManageOwn": true},
 				},
 			})
+		case r.URL.Path == "/api/v1/tenants/acme/shared-services/vpn/accounts" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"service": "vpn",
+				"items": []map[string]any{{
+					"uid": "acct-vpn", "principalUid": "prin-1", "serviceId": "vpn",
+					"externalId": "vpn-alice", "status": "Active",
+				}},
+			})
+		case r.URL.Path == "/api/v1/tenants/acme/shared-services/vpn/peers" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"items": []map[string]any{{
+					"id": "peer-1", "name": "laptop", "address": "10.66.0.11/32",
+					"publicKey": "PEER_PUBLIC_KEY", "createdAt": "2026-12-23T10:00:00Z",
+				}},
+			})
+		case r.URL.Path == "/api/v1/tenants/acme/shared-services/vpn/peers" && r.Method == http.MethodPost:
+			var body map[string]any
+			_ = json.Unmarshal(raw, &body)
+			name, _ := body["name"].(string)
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": "peer-2", "name": name, "address": "10.66.0.12/32",
+				"publicKey": "NEW_PEER_PUBLIC_KEY", "createdAt": "2026-12-23T11:00:00Z",
+				"config": "[Interface]\nPrivateKey = PRIVATE_KEY_VALUE\n", "privateKey": "PRIVATE_KEY_VALUE",
+			})
+		case r.URL.Path == "/api/v1/tenants/acme/shared-services/vpn/peers/peer-1/config" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": "peer-1", "name": "laptop", "address": "10.66.0.11/32",
+				"publicKey": "PEER_PUBLIC_KEY", "config": "[Interface]\nPrivateKey = PEER_PRIVATE_KEY\n",
+				"privateKey": "PEER_PRIVATE_KEY",
+			})
+		case r.URL.Path == "/api/v1/tenants/acme/shared-services/vpn/peers/peer-2" && r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		case r.URL.Path == "/api/v1/health" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status": "degraded",
+				"components": []map[string]any{
+					{"name": "pki", "status": "ok", "latencyMs": 3},
+					{"name": "sharedServices", "status": "degraded", "latencyMs": 7, "message": "retry"},
+				},
+				"timestamp": "2026-12-23T10:00:00Z",
+			})
 		case r.URL.Path == "/api/v1/tenants/acme/shared-services/chat/accounts" && r.Method == http.MethodGet:
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"service": "chat",
@@ -252,5 +294,125 @@ func TestCLIPlatformMeetListCreate(t *testing.T) {
 	}
 	if len(srv.snapshot()) != before {
 		t.Fatal("meet create without title made an HTTP call")
+	}
+}
+
+func TestCLIPlatformHealthAndVPNStatus(t *testing.T) {
+	srv := newPlatformCLITestServer(t)
+	env, out, errOut := cliEnvForServer(t, srv.ts)
+	if code := Run([]string{"platform", "health", "--output", "table"}, env); code != 0 {
+		t.Fatalf("platform health code=%d err=%s", code, errOut.String())
+	}
+	for _, want := range []string{"COMPONENT", "STATUS", "LATENCY MS", "pki", "ok", "sharedServices", "degraded", "retry"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("platform health table missing %q:\n%s", want, out.String())
+		}
+	}
+	reqs := srv.snapshot()
+	if last := reqs[len(reqs)-1]; last.Method != http.MethodGet || last.Path != "/api/v1/health" {
+		t.Fatalf("platform health request=%+v", last)
+	}
+	// Default JSON preserves the overall status and timestamp.
+	env, out, errOut = cliEnvForServer(t, srv.ts)
+	if code := Run([]string{"platform", "health"}, env); code != 0 {
+		t.Fatalf("platform health json code=%d err=%s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), `"status": "degraded"`) || !strings.Contains(out.String(), `"timestamp": "2026-12-23T10:00:00Z"`) {
+		t.Fatalf("platform health json=%s", out.String())
+	}
+
+	env, out, errOut = cliEnvForServer(t, srv.ts)
+	if code := Run([]string{"platform", "vpn", "status", "--output", "table"}, env); code != 0 {
+		t.Fatalf("platform vpn status code=%d err=%s", code, errOut.String())
+	}
+	for _, want := range []string{"CONNECT", "MANAGE OWN", "ACCOUNT STATUS", "PEERS", "PEER MANAGEMENT", "true", "Active", "disponible", "1"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("platform vpn status table missing %q:\n%s", want, out.String())
+		}
+	}
+	reqs = srv.snapshot()
+	lastThree := reqs[len(reqs)-3:]
+	if lastThree[0].Path != "/api/v1/tenants/acme/shared-services/access" || lastThree[1].Path != "/api/v1/tenants/acme/shared-services/vpn/accounts" || lastThree[2].Path != "/api/v1/tenants/acme/shared-services/vpn/peers" {
+		t.Fatalf("platform vpn requests=%+v", lastThree)
+	}
+	env, out, errOut = cliEnvForServer(t, srv.ts)
+	if code := Run([]string{"platform", "vpn", "status"}, env); code != 0 {
+		t.Fatalf("platform vpn status json code=%d err=%s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), `"peerManagementAvailable": true`) || !strings.Contains(out.String(), `"id": "peer-1"`) {
+		t.Fatalf("platform vpn status json=%s", out.String())
+	}
+	before := len(srv.snapshot())
+	env, _, errOut = cliEnvForServer(t, srv.ts)
+	if code := Run([]string{"platform", "vpn", "peers"}, env); code != 1 || !strings.Contains(errOut.String(), "usage: platform vpn peers list|create|config|revoke") {
+		t.Fatalf("platform vpn invalid code=%d err=%s", code, errOut.String())
+	}
+	if len(srv.snapshot()) != before {
+		t.Fatal("invalid vpn command made an HTTP call")
+	}
+}
+
+func TestCLIPlatformVPNPeersLifecycle(t *testing.T) {
+	srv := newPlatformCLITestServer(t)
+	env, out, errOut := cliEnvForServer(t, srv.ts)
+	if code := Run([]string{"platform", "vpn", "peers", "list", "--output", "table"}, env); code != 0 {
+		t.Fatalf("vpn peers list code=%d err=%s", code, errOut.String())
+	}
+	for _, want := range []string{"PEER", "NAME", "ADDRESS", "PUBLIC KEY", "peer-1", "laptop", "10.66.0.11/32"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("vpn peers list missing %q:\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "PRIVATE") {
+		t.Fatalf("vpn peers list leaked key material: %s", out.String())
+	}
+	reqs := srv.snapshot()
+	if last := reqs[len(reqs)-1]; last.Method != http.MethodGet || last.Path != "/api/v1/tenants/acme/shared-services/vpn/peers" {
+		t.Fatalf("vpn peers list request=%+v", last)
+	}
+
+	env, out, errOut = cliEnvForServer(t, srv.ts)
+	if code := Run([]string{"platform", "vpn", "peers", "create", "--name", "phone", "--expires-at", "2026-12-24T10:00:00Z"}, env); code != 0 {
+		t.Fatalf("vpn peers create code=%d err=%s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), `"id": "peer-2"`) || !strings.Contains(out.String(), `"config": "[Interface]\nPrivateKey = PRIVATE_KEY_VALUE\n"`) {
+		t.Fatalf("vpn peers create json=%s", out.String())
+	}
+	reqs = srv.snapshot()
+	last := reqs[len(reqs)-1]
+	if last.Method != http.MethodPost || last.Path != "/api/v1/tenants/acme/shared-services/vpn/peers" || !strings.Contains(last.Body, `"name":"phone"`) || !strings.Contains(last.Body, `"expiresAt":"2026-12-24T10:00:00Z"`) {
+		t.Fatalf("vpn peers create request=%+v", last)
+	}
+
+	env, out, errOut = cliEnvForServer(t, srv.ts)
+	if code := Run([]string{"platform", "vpn", "peers", "config", "peer-1", "--raw"}, env); code != 0 {
+		t.Fatalf("vpn peers config code=%d err=%s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), "[Interface]") || !strings.Contains(out.String(), "PrivateKey = PEER_PRIVATE_KEY") {
+		t.Fatalf("vpn peers config raw=%s", out.String())
+	}
+	reqs = srv.snapshot()
+	if last := reqs[len(reqs)-1]; last.Method != http.MethodGet || last.Path != "/api/v1/tenants/acme/shared-services/vpn/peers/peer-1/config" {
+		t.Fatalf("vpn peers config request=%+v", last)
+	}
+
+	before := len(srv.snapshot())
+	env, _, errOut = cliEnvForServer(t, srv.ts)
+	if code := Run([]string{"platform", "vpn", "peers", "revoke", "peer-2"}, env); code != 1 || !strings.Contains(errOut.String(), "--yes requis") {
+		t.Fatalf("vpn peers revoke without yes code=%d err=%s", code, errOut.String())
+	}
+	if len(srv.snapshot()) != before {
+		t.Fatal("vpn revoke without --yes made HTTP calls")
+	}
+	env, out, errOut = cliEnvForServer(t, srv.ts)
+	if code := Run([]string{"platform", "vpn", "peers", "revoke", "peer-2", "--yes"}, env); code != 0 {
+		t.Fatalf("vpn peers revoke code=%d err=%s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), `"revoked": "peer-2"`) {
+		t.Fatalf("vpn peers revoke out=%s", out.String())
+	}
+	reqs = srv.snapshot()
+	if last := reqs[len(reqs)-1]; last.Method != http.MethodDelete || last.Path != "/api/v1/tenants/acme/shared-services/vpn/peers/peer-2" {
+		t.Fatalf("vpn peers revoke request=%+v", last)
 	}
 }

@@ -45,7 +45,7 @@ var cliUsage = `usage:
   minicloud storage init|import|sync|list|stat|export|remove|check|gc|rotate-passphrase [options]
   minicloud config encrypt|decrypt|rotate --file FILE ... [options]
   minicloud pq keygen|seal|open|inspect|sign|verify [options]
-  minicloud resource|resource-group|project|subscription|identity|platform|catalog|pki|settings|audit|operations ...
+  minicloud resource|resource-group|project|subscription|identity|platform|catalog|pki|db|settings|audit|operations ...
 
 Run "minicloud system --help" for local infrastructure commands.`
 
@@ -174,7 +174,7 @@ func Run(args []string, env Env) int {
 			return 1
 		}
 		return 0
-	case "subscription", "project", "resource-group", "resource", "terraform", "notify", "platform", "catalog", "pki", "settings", "audit", "operations", "role":
+	case "subscription", "project", "resource-group", "resource", "terraform", "notify", "platform", "catalog", "pki", "db", "settings", "audit", "operations", "role":
 		return runCore(context.Background(), &env, globals, rest)
 	case "identity":
 		return runIdentity(context.Background(), &env, globals, rest)

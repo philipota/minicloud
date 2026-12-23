@@ -25,6 +25,9 @@ func Provider() *schema.Provider {
 			"minicloud_meet_meetings":           dataSourceMeetMeetings(),
 			"minicloud_pki_status":              dataSourcePKIStatus(),
 			"minicloud_health":                  dataSourceHealth(),
+			"minicloud_shared_service_access":   dataSourceSharedServiceAccess(),
+			"minicloud_database_credentials":    dataSourceDatabaseCredentials(),
+			"minicloud_vpn_peers":               dataSourceVPNPeers(),
 		},
 		ResourcesMap: map[string]*schema.Resource{
 			"minicloud_project":                       resourceProject(),
@@ -57,6 +60,8 @@ func Provider() *schema.Provider {
 			"minicloud_setting":                       resourceSetting(),
 			"minicloud_resource_backup":               resourceResourceBackup(),
 			"minicloud_resource_restore":              resourceResourceRestore(),
+			"minicloud_database_credential":           resourceDatabaseCredential(),
+			"minicloud_vpn_peer":                      resourceVPNPeer(),
 		},
 	}
 }

@@ -1,0 +1,86 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { PortalApi, ApiError } from "./portalApi.ts";
+
+test("PortalApi attaches bearer, CSRF and JSON content-type", async () => {
+  /** @type {Array<{ path: string, init: RequestInit }>} */
+  const calls = [];
+  const api = new PortalApi({
+    getToken: () => "token-value",
+    getCsrf: () => "csrf-value",
+    fetchImpl: async (path, init) => {
+      calls.push({ path: String(path), init: init || {} });
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+  const out = await api.post("/api/v1/test", { name: "demo" });
+  assert.deepEqual(out, { ok: true });
+  const headers = new Headers(calls[0].init.headers);
+  assert.equal(headers.get("Authorization"), "Bearer token-value");
+  assert.equal(headers.get("X-CSRF-Token"), "csrf-value");
+  assert.equal(headers.get("Content-Type"), "application/json");
+  assert.equal(calls[0].init.method, "POST");
+});
+
+test("PortalApi reports API error envelopes and unauthorized sessions", async () => {
+  let revoked = false;
+  const api = new PortalApi({
+    onUnauthorized: () => { revoked = true; },
+    fetchImpl: async () => new Response(
+      JSON.stringify({ error: { code: "forbidden", message: "permission refusée" } }),
+      { status: 403, headers: { "content-type": "application/json" } },
+    ),
+  });
+  await assert.rejects(() => api.get("/denied"), (err) => {
+    assert.ok(err instanceof ApiError);
+    assert.equal(err.status, 403);
+    assert.equal(err.code, "forbidden");
+    assert.equal(err.message, "permission refusée");
+    return true;
+  });
+  const unauthorized = new PortalApi({
+    onUnauthorized: () => { revoked = true; },
+    fetchImpl: async () => new Response("", { status: 401 }),
+  });
+  await assert.rejects(() => unauthorized.get("/me"), /Session expirée/);
+  assert.equal(revoked, true);
+});
+
+test("Portal surfaces expose VPN self-service, DB credentials, health and PKI", () => {
+  const portal = readFileSync(new URL("./Portal.svelte", import.meta.url), "utf8");
+  const services = readFileSync(new URL("./screens/PlatformServicesScreen.svelte", import.meta.url), "utf8");
+  const detail = readFileSync(new URL("./screens/ResourceDetailScreen.svelte", import.meta.url), "utf8");
+  for (const marker of [
+    "/shared-services/vpn/peers",
+    "/shared-services/vpn/peers/${encodeURIComponent(peerId)}/config",
+    "/credentials:issue",
+    "/credentials/\" + encodeURIComponent(leaseUid)",
+    "/api/v1/health",
+    "/api/v1/pki/status",
+  ]) {
+    assert.ok(portal.includes(marker), `Portal.svelte missing ${marker}`);
+  }
+  for (const marker of [
+    "Mes pairs personnels",
+    "Configuration",
+    "clé privée",
+    "Santé de la plateforme",
+    "PKI interne",
+    "trustBundle",
+  ]) {
+    assert.ok(services.includes(marker), `PlatformServicesScreen missing ${marker}`);
+  }
+  for (const marker of [
+    "Credentials DB",
+    "credentials/issue",
+    "Émettre un credential court",
+    "issuedCredential",
+    "confirmRevokeDatabaseCredential",
+  ]) {
+    assert.ok(detail.includes(marker), `ResourceDetailScreen missing ${marker}`);
+  }
+});

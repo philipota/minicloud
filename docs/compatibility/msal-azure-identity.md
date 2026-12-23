@@ -37,3 +37,17 @@ absente renvoie une erreur propre sans exposer de secret.
   est mis en cache pour empêcher le rejeu.
 - Les tests de compatibilité sont des tests Go wire-level ; les exemples
   Python/Node sont fournis dans `examples/` et vérifiés par la CI statique.
+
+## Scopes Azure et surfaces data plane exposées
+
+- Les jetons MSI/SPN émis par MiniCloud Identity peuvent être présentés avec un
+  scope Azure (`https://vault.azure.net/.default`, `https://storage.azure.com/.default`,
+  `https://ossrdbms-aad.database.windows.net/.default`, etc.) ; `internal/azurecompat`
+  mappe le scope vers le service MiniCloud et les permissions RBAC, sans remplacer le
+  RBAC.
+- Aujourd'hui, seul le data plane Key Vault est monté par défaut sous
+  `/api/v1/keyvault/{vault}/secrets|keys|certificates` (base URL MiniCloud, pas de
+  hostname public `*.vault.azure.net`), avec persistance chiffrée locale par vault.
+- Les handlers Azure Blob REST, ARM-like et gateways de jetons SQL/cache existent et
+  sont testés mais ne sont pas montés dans `internal/server/server.go` ; voir
+  `docs/compatibility/azure-sdk-matrix.md` pour les limites exactes.

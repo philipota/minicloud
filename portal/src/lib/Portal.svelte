@@ -30,6 +30,8 @@
     bearer: "", csrf: "", me: null, tenant: null,
     subscriptions: [], subscription: null, projects: [],
     catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], sharedAccounts: {}, sharedPrincipalUid: "", createdMeeting: null, settings: {}, roles: [],
+    platformHealth: null, pkiStatus: null, vpnPeers: [], vpnPeerConfig: null,
+    resourceCredentials: [], issuedCredential: null,
     servicePrincipals: [], localUsers: [], applications: [], principalGroups: [],
     principals: [], managedIdentities: [], assignments: [], vaultSets: [],
     tenantResources: [], allGroups: [], operations: [],
@@ -159,6 +161,12 @@
         } catch { app.sharedAccess = []; app.sharedPrincipalUid = ""; }
         app.sharedMeetings = await safeItems(`/api/v1/tenants/${t}/shared-services/meet/meetings`);
         app.sharedAccounts = await loadSharedAccounts(t);
+        app.platformHealth = await api.get("/api/v1/health").catch(() => null);
+        app.pkiStatus = await api.get("/api/v1/pki/status").catch(() => null);
+        app.vpnPeers = [];
+        if ((app.sharedAccess || []).some((a: any) => a.serviceId === "vpn" && a.canConnect)) {
+          try { app.vpnPeers = (await api.get(`/api/v1/tenants/${t}/shared-services/vpn/peers`)).items || []; } catch { app.vpnPeers = []; }
+        }
         app.catalog = await safeItems("/api/v1/catalog");
         try { app.settings = (await api.get("/api/v1/settings")).sections || {}; } catch { app.settings = {}; }
         app.roles = await safeItems("/api/v1/roles");
@@ -185,7 +193,61 @@
       } catch { app.sharedAccess = []; app.sharedPrincipalUid = ""; }
       try { app.sharedMeetings = (await api.get(`/api/v1/tenants/${t}/shared-services/meet/meetings`)).items || []; } catch { app.sharedMeetings = []; }
       app.sharedAccounts = await loadSharedAccounts(t);
+      if ((app.sharedAccess || []).some((a: any) => a.serviceId === "vpn" && a.canConnect)) {
+        try { app.vpnPeers = (await api.get(`/api/v1/tenants/${t}/shared-services/vpn/peers`)).items || []; } catch { app.vpnPeers = []; }
+      } else {
+        app.vpnPeers = [];
+      }
     },
+    async refreshVPNPeers() {
+      if (!app.tenant) return;
+      const t = encodeURIComponent(app.tenant.name);
+      try { app.vpnPeers = (await api.get(`/api/v1/tenants/${t}/shared-services/vpn/peers`)).items || []; }
+      catch (e: any) { app.vpnPeers = []; app.error = e.message || String(e); }
+    },
+    async createVPNPeer(name: string, expiresAt = "") {
+      if (!app.tenant) return null;
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const body: Record<string, any> = {};
+        if (name.trim()) body.name = name.trim();
+        if (expiresAt.trim()) body.expiresAt = expiresAt.trim();
+        const out = await api.post(`/api/v1/tenants/${t}/shared-services/vpn/peers`, body);
+        app.vpnPeerConfig = out;
+        app.notice = "Pair VPN créé : configuration affichée une seule fois dans cette vue";
+        await actions.refreshVPNPeers();
+        return out;
+      } catch (e: any) { app.error = e.message || String(e); return null; }
+      finally { app.busy = false; }
+    },
+    async loadVPNPeerConfig(peerId: string) {
+      if (!app.tenant) return null;
+      app.error = "";
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const out = await api.get(`/api/v1/tenants/${t}/shared-services/vpn/peers/${encodeURIComponent(peerId)}/config`);
+        app.vpnPeerConfig = out;
+        return out;
+      } catch (e: any) { app.vpnPeerConfig = null; app.error = e.message || String(e); return null; }
+    },
+    async revokeVPNPeer(peerId: string) {
+      if (!app.tenant) return;
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        await api.del(`/api/v1/tenants/${t}/shared-services/vpn/peers/${encodeURIComponent(peerId)}`);
+        if (app.vpnPeerConfig?.id === peerId) app.vpnPeerConfig = null;
+        app.notice = `Pair VPN ${peerId} révoqué`;
+        await actions.refreshVPNPeers();
+      } catch (e: any) { app.error = e.message || String(e); }
+      finally { app.busy = false; }
+    },
+    confirmRevokeVPNPeer(peer: any) {
+      const label = peer?.name ? `${peer.name} (${peer.id})` : peer?.id;
+      actions.askConfirm("Révoquer le pair VPN", `Révoquer l'accès WireGuard ${label} ? La clé privée ne sera plus valide.`, async () => { await actions.revokeVPNPeer(peer.id); }, "Révoquer");
+    },
+    clearVPNPeerConfig() { app.vpnPeerConfig = null; },
     async createSharedMeeting(title: string) {
       if (!app.tenant) return null;
       app.busy = true;
@@ -296,6 +358,8 @@
       app.resourceActivity = { operations: [], audit: [] };
       app.resourceIdentity = null;
       app.identityNotice = null;
+      app.resourceCredentials = [];
+      app.issuedCredential = null;
       navigatePath(`/resources/${encodeURIComponent(uid)}`);
     },
     async loadResourceDetail(uid = app.selectedResourceUid) {
@@ -306,6 +370,7 @@
         app.selectedResource = res;
         try { app.resourceIdentity = await api.get(resourcePath(res) + "/identity"); } catch { app.resourceIdentity = null; }
         if (app.resourceTab === "activity") await actions.loadResourceActivity(uid);
+        if (app.resourceTab === "credentials") await actions.loadResourceCredentials(res);
       } catch (e: any) { app.selectedResource = null; app.error = e.message || String(e); }
       finally { app.resourceLoading = false; }
     },
@@ -321,6 +386,40 @@
     async setResourceTab(tab: string) {
       app.resourceTab = tab;
       if (tab === "activity" && app.selectedResourceUid) await actions.loadResourceActivity(app.selectedResourceUid);
+      if (tab === "credentials" && app.selectedResource) await actions.loadResourceCredentials(app.selectedResource);
+    },
+    async loadResourceCredentials(r = app.selectedResource) {
+      if (!r) return;
+      try {
+        const out = await api.get(resourcePath(r) + "/credentials");
+        app.resourceCredentials = out?.items || [];
+      } catch (e: any) { app.resourceCredentials = []; app.error = e.message || String(e); }
+    },
+    async issueDatabaseCredential(r: any, user: string, ttlSeconds: number) {
+      if (!r || !user.trim()) return null;
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        const out = await api.post(resourcePath(r) + "/credentials:issue", { user: user.trim(), ttlSeconds });
+        app.issuedCredential = out;
+        app.notice = `Credential court émis pour ${out?.lease?.username || user.trim()} (mot de passe affiché une seule fois)`;
+        await actions.loadResourceCredentials(r);
+        return out;
+      } catch (e: any) { app.error = e.message || String(e); return null; }
+      finally { app.busy = false; }
+    },
+    async revokeDatabaseCredential(r: any, leaseUid: string) {
+      if (!r || !leaseUid) return;
+      app.busy = true; app.error = ""; app.notice = "";
+      try {
+        await api.del(resourcePath(r) + "/credentials/" + encodeURIComponent(leaseUid));
+        if (app.issuedCredential?.lease?.uid === leaseUid) app.issuedCredential = null;
+        app.notice = `Credential ${leaseUid} révoqué`;
+        await actions.loadResourceCredentials(r);
+      } catch (e: any) { app.error = e.message || String(e); }
+      finally { app.busy = false; }
+    },
+    confirmRevokeDatabaseCredential(r: any, lease: any) {
+      actions.askConfirm("Révoquer le credential", `Révoquer le lease ${lease?.uid} (${lease?.username}) ? Le mot de passe ne sera plus valide.`, async () => { await actions.revokeDatabaseCredential(r, lease?.uid); }, "Révoquer");
     },
     resourcePath,
     async runOperation(op: any) {

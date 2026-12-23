@@ -286,3 +286,125 @@ func dataSourceHealth() *schema.Resource {
 		},
 	}
 }
+
+// dataSourceSharedServiceAccess exposes the caller's effective shared-service
+// permissions without secret material.
+func dataSourceSharedServiceAccess() *schema.Resource {
+	return &schema.Resource{
+		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
+			tenant := tenantOf(d, m)
+			access, err := m.client.ListSharedServiceAccess(ctx, tenant)
+			if err != nil {
+				return diag.FromErr(err)
+			}
+			items := make([]any, 0, len(access.Items))
+			for _, item := range access.Items {
+				items = append(items, map[string]any{
+					"service_id":     item.ServiceID,
+					"can_use":        item.CanUse,
+					"can_create":     item.CanCreate,
+					"can_connect":    item.CanConnect,
+					"can_manage_own": item.CanManageOwn,
+				})
+			}
+			if err := d.Set("items", items); err != nil {
+				return diag.FromErr(err)
+			}
+			_ = d.Set("tenant", tenant)
+			_ = d.Set("principal_uid", access.PrincipalUID)
+			id := strings.Trim(tenant, "/")
+			if id == "" {
+				id = "shared-service-access"
+			} else {
+				id += "/shared-service-access"
+			}
+			d.SetId(id)
+			return nil
+		},
+		Schema: map[string]*schema.Schema{
+			"tenant":        {Type: schema.TypeString, Optional: true},
+			"principal_uid": {Type: schema.TypeString, Computed: true},
+			"items": {
+				Type:     schema.TypeList,
+				Computed: true,
+				Elem: &schema.Resource{
+					Schema: map[string]*schema.Schema{
+						"service_id":     {Type: schema.TypeString, Computed: true},
+						"can_use":        {Type: schema.TypeBool, Computed: true},
+						"can_create":     {Type: schema.TypeBool, Computed: true},
+						"can_connect":    {Type: schema.TypeBool, Computed: true},
+						"can_manage_own": {Type: schema.TypeBool, Computed: true},
+					},
+				},
+			},
+		},
+	}
+}
+
+// dataSourceVPNPeers lists the caller's own WireGuard peer summaries without
+// private keys or configuration.
+func dataSourceVPNPeers() *schema.Resource {
+	return &schema.Resource{
+		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
+			tenant := tenantOf(d, m)
+			peers, err := m.client.ListVPNPeers(ctx, tenant)
+			if err != nil {
+				return diag.FromErr(err)
+			}
+			items := make([]any, 0, len(peers))
+			for _, peer := range peers {
+				items = append(items, map[string]any{
+					"id":            peer.ID,
+					"tenant_uid":    peer.TenantUID,
+					"principal_uid": peer.PrincipalUID,
+					"public_key":    peer.PublicKey,
+					"name":          peer.Name,
+					"address":       peer.Address,
+					"allowed_ips":   peer.AllowedIPs,
+					"created_at":    formatTime(peer.CreatedAt),
+					"expires_at":    formatTimePtr(peer.ExpiresAt),
+				})
+			}
+			if err := d.Set("peers", items); err != nil {
+				return diag.FromErr(err)
+			}
+			_ = d.Set("tenant", tenant)
+			id := strings.Trim(tenant, "/")
+			if id == "" {
+				id = "vpn-peers"
+			} else {
+				id += "/vpn-peers"
+			}
+			d.SetId(id)
+			return nil
+		},
+		Schema: map[string]*schema.Schema{
+			"tenant": {Type: schema.TypeString, Optional: true},
+			"peers": {
+				Type:     schema.TypeList,
+				Computed: true,
+				Elem: &schema.Resource{
+					Schema: map[string]*schema.Schema{
+						"id":            {Type: schema.TypeString, Computed: true},
+						"tenant_uid":    {Type: schema.TypeString, Computed: true},
+						"principal_uid": {Type: schema.TypeString, Computed: true},
+						"public_key":    {Type: schema.TypeString, Computed: true},
+						"name":          {Type: schema.TypeString, Computed: true},
+						"address":       {Type: schema.TypeString, Computed: true},
+						"allowed_ips":   {Type: schema.TypeList, Computed: true, Elem: &schema.Schema{Type: schema.TypeString}},
+						"created_at":    {Type: schema.TypeString, Computed: true},
+						"expires_at":    {Type: schema.TypeString, Computed: true},
+					},
+				},
+			},
+		},
+	}
+}

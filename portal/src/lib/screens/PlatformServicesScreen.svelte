@@ -71,6 +71,19 @@
   }
   const vpnAccess = $derived((app.sharedAccess || []).find((a: any) => a.serviceId === "vpn"));
   const vpnAccounts = $derived((app.sharedAccounts && app.sharedAccounts.vpn) || []);
+  const vpnPeers = $derived(app.vpnPeers || []);
+  let vpnPeerName = $state("");
+  async function createVPNPeer() {
+    const out = await actions.createVPNPeer(vpnPeerName.trim());
+    if (out) vpnPeerName = "";
+  }
+  function healthStatusClass(status: string) {
+    const s = String(status || "").toLowerCase();
+    if (s === "ok") return "ok";
+    if (s === "degraded") return "warn";
+    if (s === "unavailable" || s === "failed") return "danger";
+    return "";
+  }
 </script>
 
 <ScreenHeader eyebrow="Plateforme" title="Services MiniCloud" description="Services communs partagés hors souscription, comptes, réunions et accès effectifs." actionLabel="Copier l'endpoint sélectionné" onaction={() => selectedEndpoint && actions.copy(selectedEndpoint, "Endpoint")} actionDisabled={!selectedEndpoint} />
@@ -232,9 +245,110 @@
           {#if vpnAccounts.length}
             <p class="small muted mono" style="margin-top:.5rem">{vpnAccounts[0].externalId || "—"}</p>
           {/if}
-          <p class="small muted" style="margin-top:.75rem">Les clés privées et configurations de peers ne sont jamais affichées dans les listes du portail.</p>
+          {#if vpnAccess?.canConnect}
+            <div class="panel panel-pad" style="margin-top:1rem">
+              <div class="section-head">
+                <div><p class="eyebrow">WireGuard</p><h4>Mes pairs personnels</h4></div>
+                <span class="tag">{vpnPeers.length}</span>
+              </div>
+              <div class="row" style="margin-bottom:.75rem">
+                <input class="input" bind:value={vpnPeerName} placeholder="Nom du pair (ex. laptop)" aria-label="Nom du pair VPN" />
+                <button class="btn btn-primary" disabled={app.busy || !vpnPeerName.trim()} onclick={createVPNPeer}>Créer un pair</button>
+              </div>
+              {#if !vpnPeers.length}
+                <div class="empty">Aucun pair VPN personnel.</div>
+              {:else}
+                <div class="table-wrap"><table class="table">
+                  <thead><tr><th>Pair</th><th>Nom</th><th>Adresse</th><th>Clé publique</th><th>Expire</th><th></th></tr></thead>
+                  <tbody>
+                    {#each vpnPeers as peer}
+                      <tr>
+                        <td class="mono small">{peer.id}</td>
+                        <td>{peer.name || "—"}</td>
+                        <td class="mono small">{peer.address || "—"}</td>
+                        <td class="mono small break">{peer.publicKey || "—"}</td>
+                        <td class="small muted">{peer.expiresAt ? formatDate(peer.expiresAt) : "—"}</td>
+                        <td>
+                          <div class="actions-row">
+                            <button class="btn btn-sm" onclick={() => actions.loadVPNPeerConfig(peer.id)}>Config</button>
+                            <button class="btn btn-danger btn-sm" onclick={() => actions.confirmRevokeVPNPeer(peer)}>Révoquer</button>
+                          </div>
+                        </td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table></div>
+              {/if}
+              {#if app.vpnPeerConfig}
+                <div class="panel panel-pad" style="margin-top:.75rem">
+                  <div class="section-head">
+                    <div><strong>Configuration {app.vpnPeerConfig.name || app.vpnPeerConfig.id}</strong><div class="small muted">Contient la clé privée : affichée uniquement ici, jamais dans les listes.</div></div>
+                    <div class="actions-row">
+                      <button class="btn btn-sm" onclick={() => actions.copy(app.vpnPeerConfig.config, "Configuration WireGuard")}>Copier</button>
+                      <button class="btn btn-sm" onclick={() => actions.clearVPNPeerConfig()}>Masquer</button>
+                    </div>
+                  </div>
+                  <pre class="log" style="margin-top:.5rem">{app.vpnPeerConfig.config}</pre>
+                </div>
+              {/if}
+              <p class="small muted" style="margin-top:.75rem">Les clés privées et configurations de pairs ne sont jamais listées ; elles ne sont renvoyées qu'à la création ou via la récupération de configuration autorisée.</p>
+            </div>
+          {:else}
+            <p class="small muted" style="margin-top:.75rem">La gestion de vos pairs VPN requiert la permission <code>shared/vpn/connect</code>.</p>
+          {/if}
         </div>
       {/if}
+    {/if}
+  </section>
+</div>
+
+<div class="grid cols-2" style="margin-top:1rem">
+  <section class="panel panel-pad">
+    <div class="section-head"><div><p class="eyebrow">Observabilité</p><h2>Santé de la plateforme</h2></div>{#if app.platformHealth}<span class={`tag ${healthStatusClass(app.platformHealth.status)}`}>{app.platformHealth.status || "inconnu"}</span>{/if}</div>
+    {#if !app.platformHealth}
+      <div class="empty">Rapport de santé indisponible ou permission <code>settings/read</code> requise.</div>
+    {:else}
+      <p class="small muted">Mis à jour {formatDate(app.platformHealth.timestamp)}</p>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Composant</th><th>Statut</th><th>Latence</th><th>Message</th></tr></thead>
+        <tbody>
+          {#each app.platformHealth.components || [] as component}
+            <tr>
+              <td class="mono small">{component.name}</td>
+              <td><span class={`tag ${healthStatusClass(component.status)}`}>{component.status || "inconnu"}</span></td>
+              <td class="small">{component.latencyMs ?? 0} ms</td>
+              <td class="small muted">{component.message || "—"}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table></div>
+    {/if}
+  </section>
+  <section class="panel panel-pad">
+    <div class="section-head"><div><p class="eyebrow">PKI interne</p><h2>Autorités et certificats</h2></div>{#if app.pkiStatus}<span class="tag ok">métadonnées</span>{/if}</div>
+    {#if !app.pkiStatus}
+      <div class="empty">Statut PKI indisponible ou permission <code>settings/read</code> requise.</div>
+    {:else}
+      <dl class="kv">
+        {#if app.pkiStatus.root?.subject}<dt>CA racine</dt><dd>{app.pkiStatus.root.subject} · expire {formatDate(app.pkiStatus.root.notAfter)}</dd>{/if}
+        {#if app.pkiStatus.intermediate?.subject}<dt>CA intermédiaire</dt><dd>{app.pkiStatus.intermediate.subject} · expire {formatDate(app.pkiStatus.intermediate.notAfter)}</dd>{/if}
+        {#if app.pkiStatus.trustBundle}<dt>Trust bundle</dt><dd class="mono small break">{app.pkiStatus.trustBundle}</dd>{/if}
+      </dl>
+      {#if app.pkiStatus.leaves?.length}
+        <div class="table-wrap" style="margin-top:.5rem"><table class="table">
+          <thead><tr><th>Certificat</th><th>Sujet</th><th>Expire</th></tr></thead>
+          <tbody>
+            {#each app.pkiStatus.leaves as leaf}
+              <tr>
+                <td class="mono small">{leaf.name}</td>
+                <td class="small">{leaf.subject}</td>
+                <td class="small muted">{formatDate(leaf.notAfter)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table></div>
+      {/if}
+      <p class="small muted" style="margin-top:.5rem">Seules les métadonnées publiques sont affichées ; aucune clé privée n'est exposée.</p>
     {/if}
   </section>
 </div>
