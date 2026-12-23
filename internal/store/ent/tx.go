@@ -52,6 +52,8 @@ type Tx struct {
 	RateLimitBucket *RateLimitBucketClient
 	// Resource is the client for interacting with the Resource builders.
 	Resource *ResourceClient
+	// ResourceBackup is the client for interacting with the ResourceBackup builders.
+	ResourceBackup *ResourceBackupClient
 	// ResourceGroup is the client for interacting with the ResourceGroup builders.
 	ResourceGroup *ResourceGroupClient
 	// ResourceLock is the client for interacting with the ResourceLock builders.
@@ -233,6 +235,7 @@ func (tx *Tx) init() {
 	tx.Project = NewProjectClient(tx.config)
 	tx.RateLimitBucket = NewRateLimitBucketClient(tx.config)
 	tx.Resource = NewResourceClient(tx.config)
+	tx.ResourceBackup = NewResourceBackupClient(tx.config)
 	tx.ResourceGroup = NewResourceGroupClient(tx.config)
 	tx.ResourceLock = NewResourceLockClient(tx.config)
 	tx.RoleAssignment = NewRoleAssignmentClient(tx.config)

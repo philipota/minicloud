@@ -32,6 +32,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/project"
 	"github.com/philipota/minicloud/internal/store/ent/ratelimitbucket"
 	"github.com/philipota/minicloud/internal/store/ent/resource"
+	"github.com/philipota/minicloud/internal/store/ent/resourcebackup"
 	"github.com/philipota/minicloud/internal/store/ent/resourcegroup"
 	"github.com/philipota/minicloud/internal/store/ent/resourcelock"
 	"github.com/philipota/minicloud/internal/store/ent/roleassignment"
@@ -127,6 +128,7 @@ func checkColumn(t, c string) error {
 			project.Table:              project.ValidColumn,
 			ratelimitbucket.Table:      ratelimitbucket.ValidColumn,
 			resource.Table:             resource.ValidColumn,
+			resourcebackup.Table:       resourcebackup.ValidColumn,
 			resourcegroup.Table:        resourcegroup.ValidColumn,
 			resourcelock.Table:         resourcelock.ValidColumn,
 			roleassignment.Table:       roleassignment.ValidColumn,

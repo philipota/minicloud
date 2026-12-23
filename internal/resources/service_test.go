@@ -15,8 +15,10 @@ import (
 )
 
 type fakeProvider struct {
-	fail    bool
-	replace bool
+	fail       bool
+	replace    bool
+	backupPath string
+	deleted    []string
 }
 
 func (f *fakeProvider) PlanUpdate(cur, des domain.Resource) (UpdateDecision, error) {
@@ -27,6 +29,17 @@ func (f *fakeProvider) Apply(ctx context.Context, op domain.Operation, r domain.
 		return domain.ResourceStatus{}, nil, nil, errors.New("boom")
 	}
 	return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded}, map[string]any{"port": 5432}, map[string]string{"password": "secret://orders/password"}, nil
+}
+func (f *fakeProvider) ActionWithParams(ctx context.Context, op domain.Operation, r domain.Resource, action string, params map[string]any) (domain.ResourceStatus, map[string]any, map[string]string, error) {
+	switch action {
+	case "backup":
+		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded}, map[string]any{"port": 5432, "lastBackup": f.backupPath}, map[string]string{"password": "secret://orders/password"}, nil
+	case "delete-backup":
+		f.deleted = append(f.deleted, params["backupPath"].(string))
+		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded}, map[string]any{"port": 5432}, map[string]string{"password": "secret://orders/password"}, nil
+	default:
+		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded}, map[string]any{"port": 5432}, map[string]string{"password": "secret://orders/password"}, nil
+	}
 }
 
 func setup(t *testing.T) (*Service, *store.Store) {
@@ -104,5 +117,57 @@ func TestResourceLifecycleLocksReplaceAndStale(t *testing.T) {
 	}
 	if _, err := st.GetResource(ctx, r.UID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal("resource not deleted")
+	}
+}
+
+func TestResourceBackupServiceCreateAndDelete(t *testing.T) {
+	ctx := context.Background()
+	svc, st := setup(t)
+	fp := &fakeProvider{backupPath: "/var/lib/minicloud/backups/orders/latest.tar.gz"}
+	svc.RegisterProvider("db", "postgresql", fp)
+	ten, _ := st.GetTenant(ctx, "acme")
+	proj, _ := st.GetProject(ctx, ten.UID, "prod")
+	rg, _ := st.GetResourceGroup(ctx, proj.UID, "data")
+	des := domain.Resource{Name: "orders", Provider: "db", Type: "postgresql", TenantUID: ten.UID, ProjectUID: proj.UID, GroupUID: rg.UID, Plan: "small", Spec: []byte(`{"storageGb":10}`)}
+	r, op, err := svc.Create(ctx, "u1", ten.Name, proj.Name, rg.Name, des, "idem-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RunOperation(ctx, op.UID); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := st.GetResource(ctx, r.UID)
+
+	backup, bop, err := svc.CreateBackup(ctx, "u1", got, "idem-bk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if backup.UID == "" || backup.ResourceUID != got.UID || backup.Path != fp.backupPath || backup.OperationUID != bop.UID {
+		t.Fatalf("backup=%+v op=%+v", backup, bop)
+	}
+	if bop.Status != domain.OpSucceeded {
+		t.Fatalf("op=%+v", bop)
+	}
+	// The path does not exist in this test, so size is tolerated as 0.
+	if backup.SizeBytes != 0 {
+		t.Fatalf("size=%d", backup.SizeBytes)
+	}
+
+	list, err := st.ListResourceBackups(ctx, got.UID)
+	if err != nil || len(list) != 1 || list[0].UID != backup.UID {
+		t.Fatalf("list=%+v err=%v", list, err)
+	}
+
+	if err := svc.DeleteBackup(ctx, "u1", got, backup.UID); err != nil {
+		t.Fatal(err)
+	}
+	if len(fp.deleted) != 1 || fp.deleted[0] != fp.backupPath {
+		t.Fatalf("deleted=%v", fp.deleted)
+	}
+	if _, err := st.GetResourceBackup(ctx, backup.UID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("after delete err=%v", err)
+	}
+	if err := svc.DeleteBackup(ctx, "u1", got, backup.UID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("double delete err=%v", err)
 	}
 }

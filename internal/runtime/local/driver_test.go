@@ -16,8 +16,9 @@ import (
 )
 
 var (
-	_ cloudruntime.Runtime       = (*Driver)(nil)
-	_ cloudruntime.BackupManager = (*Driver)(nil)
+	_ cloudruntime.Runtime               = (*Driver)(nil)
+	_ cloudruntime.BackupManager         = (*Driver)(nil)
+	_ cloudruntime.BackupArtifactManager = (*Driver)(nil)
 )
 
 type fakeRunner struct {
@@ -554,5 +555,61 @@ func TestDriverBackupRestoreDataDir(t *testing.T) {
 	}
 	if raw := readFile(t, dataFile); raw != "before" {
 		t.Fatalf("restore=%q", raw)
+	}
+}
+
+func TestBackupArtifactManagerPathValidation(t *testing.T) {
+	d, dir := newTestDriver(t, "", "", &fakeRunner{})
+	uid := "11111111-1111-7111-8111-111111111111"
+	spec := cloudruntime.ServiceSpec{ResourceUID: uid, Name: "orders", Image: "docker.io/library/postgres:17",
+		Volumes: []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}}}
+	if _, err := d.Ensure(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	dataDir := filepath.Join(dir, "resources", uid, "data", "data")
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dataFile := filepath.Join(dataDir, "orders.txt")
+	if err := os.WriteFile(dataFile, []byte("before"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	backupPath, err := d.Backup(context.Background(), uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Restore from an explicit backup path.
+	if err := os.WriteFile(dataFile, []byte("after"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.RestoreBackup(context.Background(), uid, backupPath); err != nil {
+		t.Fatal(err)
+	}
+	if raw := readFile(t, dataFile); raw != "before" {
+		t.Fatalf("restore=%q", raw)
+	}
+	// Delete the artifact.
+	if err := d.DeleteBackup(context.Background(), uid, backupPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(backupPath); !os.IsNotExist(err) {
+		t.Fatalf("backup not deleted: %v", err)
+	}
+	// Paths outside <stateDir>/backups/<uid>/ are rejected (no arbitrary file access).
+	outside := filepath.Join(dir, "resources", uid, "data", "data", "orders.txt")
+	if err := d.DeleteBackup(context.Background(), uid, outside); err == nil {
+		t.Fatal("expected error deleting path outside backup dir")
+	}
+	if err := d.RestoreBackup(context.Background(), uid, outside); err == nil {
+		t.Fatal("expected error restoring path outside backup dir")
+	}
+	// Traversal via .. resolves outside the backup dir and is rejected.
+	traversal := filepath.Join(dir, "backups", uid, "..", "..", "resources", uid, "data", "data", "orders.txt")
+	if err := d.DeleteBackup(context.Background(), uid, traversal); err == nil {
+		t.Fatal("expected error deleting traversal path")
+	}
+	// The out-of-scope file must remain untouched.
+	if _, err := os.Stat(outside); err != nil {
+		t.Fatalf("outside file should remain: %v", err)
 	}
 }

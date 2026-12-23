@@ -161,6 +161,10 @@ func schema(props map[string]any) json.RawMessage {
 }
 
 func (p *simpleProvider) Action(ctx context.Context, op domain.Operation, r domain.Resource, action string) (domain.ResourceStatus, map[string]any, map[string]string, error) {
+	return p.ActionWithParams(ctx, op, r, action, nil)
+}
+
+func (p *simpleProvider) ActionWithParams(ctx context.Context, op domain.Operation, r domain.Resource, action string, params map[string]any) (domain.ResourceStatus, map[string]any, map[string]string, error) {
 	switch strings.ToLower(action) {
 	case "restart":
 		return p.Apply(ctx, op, r)
@@ -201,7 +205,15 @@ func (p *simpleProvider) Action(ctx context.Context, op domain.Operation, r doma
 		if !ok {
 			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("restore non supporté par le runtime")
 		}
-		if err := bm.Restore(ctx, r.UID); err != nil {
+		if backupPath, _ := params["backupPath"].(string); backupPath != "" {
+			bam, ok := p.rt.(cloudruntime.BackupArtifactManager)
+			if !ok {
+				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("restore par chemin non supporté par le runtime")
+			}
+			if err := bam.RestoreBackup(ctx, r.UID, backupPath); err != nil {
+				return domain.ResourceStatus{}, nil, nil, err
+			}
+		} else if err := bm.Restore(ctx, r.UID); err != nil {
 			return domain.ResourceStatus{}, nil, nil, err
 		}
 		status, outputs, refs, err := p.Apply(ctx, op, r)
@@ -212,6 +224,23 @@ func (p *simpleProvider) Action(ctx context.Context, op domain.Operation, r doma
 			outputs["lastBackup"] = path
 		}
 		return status, outputs, refs, nil
+	case "delete-backup":
+		bam, ok := p.rt.(cloudruntime.BackupArtifactManager)
+		if !ok {
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("delete-backup non supporté par le runtime")
+		}
+		backupPath, _ := params["backupPath"].(string)
+		if backupPath == "" {
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("backupPath requis pour delete-backup")
+		}
+		if err := bam.DeleteBackup(ctx, r.UID, backupPath); err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		outputs := map[string]any{}
+		for k, v := range r.Outputs {
+			outputs[k] = v
+		}
+		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy"}, outputs, r.SecretRefs, nil
 	default:
 		return domain.ResourceStatus{}, nil, nil, fmt.Errorf("action non supportée pour %s/%s: %s", p.typ.Provider, p.typ.Kind, action)
 	}

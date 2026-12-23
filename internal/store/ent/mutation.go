@@ -34,6 +34,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/project"
 	"github.com/philipota/minicloud/internal/store/ent/ratelimitbucket"
 	"github.com/philipota/minicloud/internal/store/ent/resource"
+	"github.com/philipota/minicloud/internal/store/ent/resourcebackup"
 	"github.com/philipota/minicloud/internal/store/ent/resourcegroup"
 	"github.com/philipota/minicloud/internal/store/ent/resourcelock"
 	"github.com/philipota/minicloud/internal/store/ent/roleassignment"
@@ -80,6 +81,7 @@ const (
 	TypeProject              = "Project"
 	TypeRateLimitBucket      = "RateLimitBucket"
 	TypeResource             = "Resource"
+	TypeResourceBackup       = "ResourceBackup"
 	TypeResourceGroup        = "ResourceGroup"
 	TypeResourceLock         = "ResourceLock"
 	TypeRoleAssignment       = "RoleAssignment"
@@ -14566,6 +14568,746 @@ func (m *ResourceMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *ResourceMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown Resource edge %s", name)
+}
+
+// ResourceBackupMutation represents an operation that mutates the ResourceBackup nodes in the graph.
+type ResourceBackupMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *int
+	uid           *string
+	tenant_uid    *string
+	project_uid   *string
+	resource_uid  *string
+	operation_uid *string
+	_path         *string
+	size_bytes    *int64
+	addsize_bytes *int64
+	created_at    *time.Time
+	clearedFields map[string]struct{}
+	done          bool
+	oldValue      func(context.Context) (*ResourceBackup, error)
+	predicates    []predicate.ResourceBackup
+}
+
+var _ ent.Mutation = (*ResourceBackupMutation)(nil)
+
+// resourcebackupOption allows management of the mutation configuration using functional options.
+type resourcebackupOption func(*ResourceBackupMutation)
+
+// newResourceBackupMutation creates new mutation for the ResourceBackup entity.
+func newResourceBackupMutation(c config, op Op, opts ...resourcebackupOption) *ResourceBackupMutation {
+	m := &ResourceBackupMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeResourceBackup,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withResourceBackupID sets the ID field of the mutation.
+func withResourceBackupID(id int) resourcebackupOption {
+	return func(m *ResourceBackupMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *ResourceBackup
+		)
+		m.oldValue = func(ctx context.Context) (*ResourceBackup, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().ResourceBackup.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withResourceBackup sets the old ResourceBackup of the mutation.
+func withResourceBackup(node *ResourceBackup) resourcebackupOption {
+	return func(m *ResourceBackupMutation) {
+		m.oldValue = func(context.Context) (*ResourceBackup, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m ResourceBackupMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m ResourceBackupMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *ResourceBackupMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *ResourceBackupMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().ResourceBackup.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetUID sets the "uid" field.
+func (m *ResourceBackupMutation) SetUID(s string) {
+	m.uid = &s
+}
+
+// UID returns the value of the "uid" field in the mutation.
+func (m *ResourceBackupMutation) UID() (r string, exists bool) {
+	v := m.uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUID returns the old "uid" field's value of the ResourceBackup entity.
+// If the ResourceBackup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ResourceBackupMutation) OldUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUID: %w", err)
+	}
+	return oldValue.UID, nil
+}
+
+// ResetUID resets all changes to the "uid" field.
+func (m *ResourceBackupMutation) ResetUID() {
+	m.uid = nil
+}
+
+// SetTenantUID sets the "tenant_uid" field.
+func (m *ResourceBackupMutation) SetTenantUID(s string) {
+	m.tenant_uid = &s
+}
+
+// TenantUID returns the value of the "tenant_uid" field in the mutation.
+func (m *ResourceBackupMutation) TenantUID() (r string, exists bool) {
+	v := m.tenant_uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantUID returns the old "tenant_uid" field's value of the ResourceBackup entity.
+// If the ResourceBackup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ResourceBackupMutation) OldTenantUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantUID: %w", err)
+	}
+	return oldValue.TenantUID, nil
+}
+
+// ResetTenantUID resets all changes to the "tenant_uid" field.
+func (m *ResourceBackupMutation) ResetTenantUID() {
+	m.tenant_uid = nil
+}
+
+// SetProjectUID sets the "project_uid" field.
+func (m *ResourceBackupMutation) SetProjectUID(s string) {
+	m.project_uid = &s
+}
+
+// ProjectUID returns the value of the "project_uid" field in the mutation.
+func (m *ResourceBackupMutation) ProjectUID() (r string, exists bool) {
+	v := m.project_uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProjectUID returns the old "project_uid" field's value of the ResourceBackup entity.
+// If the ResourceBackup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ResourceBackupMutation) OldProjectUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProjectUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProjectUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProjectUID: %w", err)
+	}
+	return oldValue.ProjectUID, nil
+}
+
+// ResetProjectUID resets all changes to the "project_uid" field.
+func (m *ResourceBackupMutation) ResetProjectUID() {
+	m.project_uid = nil
+}
+
+// SetResourceUID sets the "resource_uid" field.
+func (m *ResourceBackupMutation) SetResourceUID(s string) {
+	m.resource_uid = &s
+}
+
+// ResourceUID returns the value of the "resource_uid" field in the mutation.
+func (m *ResourceBackupMutation) ResourceUID() (r string, exists bool) {
+	v := m.resource_uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResourceUID returns the old "resource_uid" field's value of the ResourceBackup entity.
+// If the ResourceBackup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ResourceBackupMutation) OldResourceUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResourceUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResourceUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResourceUID: %w", err)
+	}
+	return oldValue.ResourceUID, nil
+}
+
+// ResetResourceUID resets all changes to the "resource_uid" field.
+func (m *ResourceBackupMutation) ResetResourceUID() {
+	m.resource_uid = nil
+}
+
+// SetOperationUID sets the "operation_uid" field.
+func (m *ResourceBackupMutation) SetOperationUID(s string) {
+	m.operation_uid = &s
+}
+
+// OperationUID returns the value of the "operation_uid" field in the mutation.
+func (m *ResourceBackupMutation) OperationUID() (r string, exists bool) {
+	v := m.operation_uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOperationUID returns the old "operation_uid" field's value of the ResourceBackup entity.
+// If the ResourceBackup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ResourceBackupMutation) OldOperationUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOperationUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOperationUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOperationUID: %w", err)
+	}
+	return oldValue.OperationUID, nil
+}
+
+// ResetOperationUID resets all changes to the "operation_uid" field.
+func (m *ResourceBackupMutation) ResetOperationUID() {
+	m.operation_uid = nil
+}
+
+// SetPath sets the "path" field.
+func (m *ResourceBackupMutation) SetPath(s string) {
+	m._path = &s
+}
+
+// Path returns the value of the "path" field in the mutation.
+func (m *ResourceBackupMutation) Path() (r string, exists bool) {
+	v := m._path
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPath returns the old "path" field's value of the ResourceBackup entity.
+// If the ResourceBackup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ResourceBackupMutation) OldPath(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPath is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPath requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPath: %w", err)
+	}
+	return oldValue.Path, nil
+}
+
+// ResetPath resets all changes to the "path" field.
+func (m *ResourceBackupMutation) ResetPath() {
+	m._path = nil
+}
+
+// SetSizeBytes sets the "size_bytes" field.
+func (m *ResourceBackupMutation) SetSizeBytes(i int64) {
+	m.size_bytes = &i
+	m.addsize_bytes = nil
+}
+
+// SizeBytes returns the value of the "size_bytes" field in the mutation.
+func (m *ResourceBackupMutation) SizeBytes() (r int64, exists bool) {
+	v := m.size_bytes
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSizeBytes returns the old "size_bytes" field's value of the ResourceBackup entity.
+// If the ResourceBackup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ResourceBackupMutation) OldSizeBytes(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSizeBytes is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSizeBytes requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSizeBytes: %w", err)
+	}
+	return oldValue.SizeBytes, nil
+}
+
+// AddSizeBytes adds i to the "size_bytes" field.
+func (m *ResourceBackupMutation) AddSizeBytes(i int64) {
+	if m.addsize_bytes != nil {
+		*m.addsize_bytes += i
+	} else {
+		m.addsize_bytes = &i
+	}
+}
+
+// AddedSizeBytes returns the value that was added to the "size_bytes" field in this mutation.
+func (m *ResourceBackupMutation) AddedSizeBytes() (r int64, exists bool) {
+	v := m.addsize_bytes
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSizeBytes resets all changes to the "size_bytes" field.
+func (m *ResourceBackupMutation) ResetSizeBytes() {
+	m.size_bytes = nil
+	m.addsize_bytes = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *ResourceBackupMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *ResourceBackupMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the ResourceBackup entity.
+// If the ResourceBackup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ResourceBackupMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *ResourceBackupMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// Where appends a list predicates to the ResourceBackupMutation builder.
+func (m *ResourceBackupMutation) Where(ps ...predicate.ResourceBackup) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the ResourceBackupMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *ResourceBackupMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.ResourceBackup, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *ResourceBackupMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *ResourceBackupMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (ResourceBackup).
+func (m *ResourceBackupMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *ResourceBackupMutation) Fields() []string {
+	fields := make([]string, 0, 8)
+	if m.uid != nil {
+		fields = append(fields, resourcebackup.FieldUID)
+	}
+	if m.tenant_uid != nil {
+		fields = append(fields, resourcebackup.FieldTenantUID)
+	}
+	if m.project_uid != nil {
+		fields = append(fields, resourcebackup.FieldProjectUID)
+	}
+	if m.resource_uid != nil {
+		fields = append(fields, resourcebackup.FieldResourceUID)
+	}
+	if m.operation_uid != nil {
+		fields = append(fields, resourcebackup.FieldOperationUID)
+	}
+	if m._path != nil {
+		fields = append(fields, resourcebackup.FieldPath)
+	}
+	if m.size_bytes != nil {
+		fields = append(fields, resourcebackup.FieldSizeBytes)
+	}
+	if m.created_at != nil {
+		fields = append(fields, resourcebackup.FieldCreatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *ResourceBackupMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case resourcebackup.FieldUID:
+		return m.UID()
+	case resourcebackup.FieldTenantUID:
+		return m.TenantUID()
+	case resourcebackup.FieldProjectUID:
+		return m.ProjectUID()
+	case resourcebackup.FieldResourceUID:
+		return m.ResourceUID()
+	case resourcebackup.FieldOperationUID:
+		return m.OperationUID()
+	case resourcebackup.FieldPath:
+		return m.Path()
+	case resourcebackup.FieldSizeBytes:
+		return m.SizeBytes()
+	case resourcebackup.FieldCreatedAt:
+		return m.CreatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *ResourceBackupMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case resourcebackup.FieldUID:
+		return m.OldUID(ctx)
+	case resourcebackup.FieldTenantUID:
+		return m.OldTenantUID(ctx)
+	case resourcebackup.FieldProjectUID:
+		return m.OldProjectUID(ctx)
+	case resourcebackup.FieldResourceUID:
+		return m.OldResourceUID(ctx)
+	case resourcebackup.FieldOperationUID:
+		return m.OldOperationUID(ctx)
+	case resourcebackup.FieldPath:
+		return m.OldPath(ctx)
+	case resourcebackup.FieldSizeBytes:
+		return m.OldSizeBytes(ctx)
+	case resourcebackup.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown ResourceBackup field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ResourceBackupMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case resourcebackup.FieldUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUID(v)
+		return nil
+	case resourcebackup.FieldTenantUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantUID(v)
+		return nil
+	case resourcebackup.FieldProjectUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProjectUID(v)
+		return nil
+	case resourcebackup.FieldResourceUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResourceUID(v)
+		return nil
+	case resourcebackup.FieldOperationUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOperationUID(v)
+		return nil
+	case resourcebackup.FieldPath:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPath(v)
+		return nil
+	case resourcebackup.FieldSizeBytes:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSizeBytes(v)
+		return nil
+	case resourcebackup.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ResourceBackup field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *ResourceBackupMutation) AddedFields() []string {
+	var fields []string
+	if m.addsize_bytes != nil {
+		fields = append(fields, resourcebackup.FieldSizeBytes)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *ResourceBackupMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case resourcebackup.FieldSizeBytes:
+		return m.AddedSizeBytes()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ResourceBackupMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case resourcebackup.FieldSizeBytes:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSizeBytes(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ResourceBackup numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *ResourceBackupMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *ResourceBackupMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *ResourceBackupMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown ResourceBackup nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *ResourceBackupMutation) ResetField(name string) error {
+	switch name {
+	case resourcebackup.FieldUID:
+		m.ResetUID()
+		return nil
+	case resourcebackup.FieldTenantUID:
+		m.ResetTenantUID()
+		return nil
+	case resourcebackup.FieldProjectUID:
+		m.ResetProjectUID()
+		return nil
+	case resourcebackup.FieldResourceUID:
+		m.ResetResourceUID()
+		return nil
+	case resourcebackup.FieldOperationUID:
+		m.ResetOperationUID()
+		return nil
+	case resourcebackup.FieldPath:
+		m.ResetPath()
+		return nil
+	case resourcebackup.FieldSizeBytes:
+		m.ResetSizeBytes()
+		return nil
+	case resourcebackup.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown ResourceBackup field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *ResourceBackupMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *ResourceBackupMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *ResourceBackupMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *ResourceBackupMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *ResourceBackupMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *ResourceBackupMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *ResourceBackupMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown ResourceBackup unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *ResourceBackupMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown ResourceBackup edge %s", name)
 }
 
 // ResourceGroupMutation represents an operation that mutates the ResourceGroup nodes in the graph.

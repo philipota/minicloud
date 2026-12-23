@@ -249,6 +249,18 @@ func (f ResourceFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, er
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ResourceMutation", m)
 }
 
+// The ResourceBackupFunc type is an adapter to allow the use of ordinary
+// function as ResourceBackup mutator.
+type ResourceBackupFunc func(context.Context, *ent.ResourceBackupMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ResourceBackupFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ResourceBackupMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ResourceBackupMutation", m)
+}
+
 // The ResourceGroupFunc type is an adapter to allow the use of ordinary
 // function as ResourceGroup mutator.
 type ResourceGroupFunc func(context.Context, *ent.ResourceGroupMutation) (ent.Value, error)

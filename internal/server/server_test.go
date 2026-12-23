@@ -28,26 +28,41 @@ import (
 )
 
 type testEnv struct {
-	t           *testing.T
-	st          *store.Store
-	srv         *Server
-	ts          *httptest.Server
-	ten         domain.Tenant
-	ownerToken  string
-	readerToken string
-	sec         *secrets.Service
+	t              *testing.T
+	st             *store.Store
+	srv            *Server
+	ts             *httptest.Server
+	ten            domain.Tenant
+	ownerToken     string
+	readerToken    string
+	sec            *secrets.Service
+	deletedBackups *[]string
 }
 
-type testProvider struct{}
+type testProvider struct {
+	deletedBackups *[]string
+}
 
-func (testProvider) PlanUpdate(cur, des domain.Resource) (resources.UpdateDecision, error) {
+func (tp testProvider) PlanUpdate(cur, des domain.Resource) (resources.UpdateDecision, error) {
 	return resources.UpdateDecision{InPlace: true}, nil
 }
-func (testProvider) Apply(ctx context.Context, op domain.Operation, r domain.Resource) (domain.ResourceStatus, map[string]any, map[string]string, error) {
+func (tp testProvider) Apply(ctx context.Context, op domain.Operation, r domain.Resource) (domain.ResourceStatus, map[string]any, map[string]string, error) {
 	return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded}, map[string]any{"port": 5432}, map[string]string{"password": "secret://orders/password"}, nil
 }
-func (testProvider) Action(ctx context.Context, op domain.Operation, r domain.Resource, action string) (domain.ResourceStatus, map[string]any, map[string]string, error) {
-	return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded}, map[string]any{"port": 5432}, map[string]string{"password": "secret://orders/password"}, nil
+func (tp testProvider) Action(ctx context.Context, op domain.Operation, r domain.Resource, action string) (domain.ResourceStatus, map[string]any, map[string]string, error) {
+	return tp.ActionWithParams(ctx, op, r, action, nil)
+}
+func (tp testProvider) ActionWithParams(ctx context.Context, op domain.Operation, r domain.Resource, action string, params map[string]any) (domain.ResourceStatus, map[string]any, map[string]string, error) {
+	outputs := map[string]any{"port": 5432}
+	switch action {
+	case "backup":
+		outputs["lastBackup"] = "/backups/" + r.UID + "/latest.tar.gz"
+	case "delete-backup":
+		if tp.deletedBackups != nil {
+			*tp.deletedBackups = append(*tp.deletedBackups, params["backupPath"].(string))
+		}
+	}
+	return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded}, outputs, map[string]string{"password": "secret://orders/password"}, nil
 }
 
 func newEnv(t *testing.T) *testEnv {
@@ -73,7 +88,8 @@ func newEnv(t *testing.T) *testEnv {
 	cat := catalog.NewRegistry()
 	_ = cat.Register(catalog.ResourceType{Provider: "db", Kind: "postgresql", Name: "PostgreSQL", Plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}}})
 	rsvc := resources.NewService(st, cat, ops, al, quota.NewService(st))
-	rsvc.RegisterProvider("db", "postgresql", testProvider{})
+	var deletedBackups []string
+	rsvc.RegisterProvider("db", "postgresql", testProvider{deletedBackups: &deletedBackups})
 	tokSvc := auth.NewTokenService(st)
 	srv, err := New(Config{StateDir: dir}, Deps{Store: st, Settings: setSvc, Secrets: secSvc, Vault: vaultSvc, Transit: transitSvc, MFA: mfaSvc, Audit: al, Auth: &auth.Chain{Tokens: tokSvc}, Tokens: tokSvc, Catalog: cat, Quota: quota.NewService(st), Ops: ops, Resources: rsvc})
 	if err != nil {
@@ -94,7 +110,7 @@ func newEnv(t *testing.T) *testEnv {
 	_ = st.CreateRoleAssignment(ctx, domain.RoleAssignment{UID: ra2, PrincipalUID: reader.UID, Role: "reader", ScopeType: "tenant", ScopeUID: tu, TenantUID: tu})
 	ot, _, _ := tokSvc.Generate(ctx, owner.UID, time.Hour)
 	rt, _, _ := tokSvc.Generate(ctx, reader.UID, time.Hour)
-	return &testEnv{t: t, st: st, srv: srv, ts: ts, ten: ten, ownerToken: ot, readerToken: rt, sec: secSvc}
+	return &testEnv{t: t, st: st, srv: srv, ts: ts, ten: ten, ownerToken: ot, readerToken: rt, sec: secSvc, deletedBackups: &deletedBackups}
 }
 
 func (e *testEnv) do(method, path, token string, body any, headers map[string]string) (int, map[string]any, http.Header) {

@@ -34,6 +34,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/project"
 	"github.com/philipota/minicloud/internal/store/ent/ratelimitbucket"
 	"github.com/philipota/minicloud/internal/store/ent/resource"
+	"github.com/philipota/minicloud/internal/store/ent/resourcebackup"
 	"github.com/philipota/minicloud/internal/store/ent/resourcegroup"
 	"github.com/philipota/minicloud/internal/store/ent/resourcelock"
 	"github.com/philipota/minicloud/internal/store/ent/roleassignment"
@@ -96,6 +97,8 @@ type Client struct {
 	RateLimitBucket *RateLimitBucketClient
 	// Resource is the client for interacting with the Resource builders.
 	Resource *ResourceClient
+	// ResourceBackup is the client for interacting with the ResourceBackup builders.
+	ResourceBackup *ResourceBackupClient
 	// ResourceGroup is the client for interacting with the ResourceGroup builders.
 	ResourceGroup *ResourceGroupClient
 	// ResourceLock is the client for interacting with the ResourceLock builders.
@@ -157,6 +160,7 @@ func (c *Client) init() {
 	c.Project = NewProjectClient(c.config)
 	c.RateLimitBucket = NewRateLimitBucketClient(c.config)
 	c.Resource = NewResourceClient(c.config)
+	c.ResourceBackup = NewResourceBackupClient(c.config)
 	c.ResourceGroup = NewResourceGroupClient(c.config)
 	c.ResourceLock = NewResourceLockClient(c.config)
 	c.RoleAssignment = NewRoleAssignmentClient(c.config)
@@ -284,6 +288,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		Project:              NewProjectClient(cfg),
 		RateLimitBucket:      NewRateLimitBucketClient(cfg),
 		Resource:             NewResourceClient(cfg),
+		ResourceBackup:       NewResourceBackupClient(cfg),
 		ResourceGroup:        NewResourceGroupClient(cfg),
 		ResourceLock:         NewResourceLockClient(cfg),
 		RoleAssignment:       NewRoleAssignmentClient(cfg),
@@ -338,6 +343,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		Project:              NewProjectClient(cfg),
 		RateLimitBucket:      NewRateLimitBucketClient(cfg),
 		Resource:             NewResourceClient(cfg),
+		ResourceBackup:       NewResourceBackupClient(cfg),
 		ResourceGroup:        NewResourceGroupClient(cfg),
 		ResourceLock:         NewResourceLockClient(cfg),
 		RoleAssignment:       NewRoleAssignmentClient(cfg),
@@ -386,10 +392,10 @@ func (c *Client) Use(hooks ...Hook) {
 		c.GroupMember, c.LeaderLease, c.ManagedIdentity, c.OAuthAppRole,
 		c.OAuthAppRoleMapping, c.OAuthClient, c.OAuthConsent, c.OAuthRefreshToken,
 		c.Operation, c.OperationIdempotency, c.Principal, c.PrincipalMFA, c.Project,
-		c.RateLimitBucket, c.Resource, c.ResourceGroup, c.ResourceLock,
-		c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting, c.SetupToken,
-		c.Subscription, c.Tenant, c.Token, c.TransitKey, c.TransitKeyVersion,
-		c.VaultSet, c.VaultSetVersion, c.WebSession,
+		c.RateLimitBucket, c.Resource, c.ResourceBackup, c.ResourceGroup,
+		c.ResourceLock, c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting,
+		c.SetupToken, c.Subscription, c.Tenant, c.Token, c.TransitKey,
+		c.TransitKeyVersion, c.VaultSet, c.VaultSetVersion, c.WebSession,
 	} {
 		n.Use(hooks...)
 	}
@@ -403,10 +409,10 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.GroupMember, c.LeaderLease, c.ManagedIdentity, c.OAuthAppRole,
 		c.OAuthAppRoleMapping, c.OAuthClient, c.OAuthConsent, c.OAuthRefreshToken,
 		c.Operation, c.OperationIdempotency, c.Principal, c.PrincipalMFA, c.Project,
-		c.RateLimitBucket, c.Resource, c.ResourceGroup, c.ResourceLock,
-		c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting, c.SetupToken,
-		c.Subscription, c.Tenant, c.Token, c.TransitKey, c.TransitKeyVersion,
-		c.VaultSet, c.VaultSetVersion, c.WebSession,
+		c.RateLimitBucket, c.Resource, c.ResourceBackup, c.ResourceGroup,
+		c.ResourceLock, c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting,
+		c.SetupToken, c.Subscription, c.Tenant, c.Token, c.TransitKey,
+		c.TransitKeyVersion, c.VaultSet, c.VaultSetVersion, c.WebSession,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -455,6 +461,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.RateLimitBucket.mutate(ctx, m)
 	case *ResourceMutation:
 		return c.Resource.mutate(ctx, m)
+	case *ResourceBackupMutation:
+		return c.ResourceBackup.mutate(ctx, m)
 	case *ResourceGroupMutation:
 		return c.ResourceGroup.mutate(ctx, m)
 	case *ResourceLockMutation:
@@ -3150,6 +3158,139 @@ func (c *ResourceClient) mutate(ctx context.Context, m *ResourceMutation) (Value
 	}
 }
 
+// ResourceBackupClient is a client for the ResourceBackup schema.
+type ResourceBackupClient struct {
+	config
+}
+
+// NewResourceBackupClient returns a client for the ResourceBackup from the given config.
+func NewResourceBackupClient(c config) *ResourceBackupClient {
+	return &ResourceBackupClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `resourcebackup.Hooks(f(g(h())))`.
+func (c *ResourceBackupClient) Use(hooks ...Hook) {
+	c.hooks.ResourceBackup = append(c.hooks.ResourceBackup, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `resourcebackup.Intercept(f(g(h())))`.
+func (c *ResourceBackupClient) Intercept(interceptors ...Interceptor) {
+	c.inters.ResourceBackup = append(c.inters.ResourceBackup, interceptors...)
+}
+
+// Create returns a builder for creating a ResourceBackup entity.
+func (c *ResourceBackupClient) Create() *ResourceBackupCreate {
+	mutation := newResourceBackupMutation(c.config, OpCreate)
+	return &ResourceBackupCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of ResourceBackup entities.
+func (c *ResourceBackupClient) CreateBulk(builders ...*ResourceBackupCreate) *ResourceBackupCreateBulk {
+	return &ResourceBackupCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ResourceBackupClient) MapCreateBulk(slice any, setFunc func(*ResourceBackupCreate, int)) *ResourceBackupCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ResourceBackupCreateBulk{err: fmt.Errorf("calling to ResourceBackupClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ResourceBackupCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ResourceBackupCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for ResourceBackup.
+func (c *ResourceBackupClient) Update() *ResourceBackupUpdate {
+	mutation := newResourceBackupMutation(c.config, OpUpdate)
+	return &ResourceBackupUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ResourceBackupClient) UpdateOne(_m *ResourceBackup) *ResourceBackupUpdateOne {
+	mutation := newResourceBackupMutation(c.config, OpUpdateOne, withResourceBackup(_m))
+	return &ResourceBackupUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ResourceBackupClient) UpdateOneID(id int) *ResourceBackupUpdateOne {
+	mutation := newResourceBackupMutation(c.config, OpUpdateOne, withResourceBackupID(id))
+	return &ResourceBackupUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for ResourceBackup.
+func (c *ResourceBackupClient) Delete() *ResourceBackupDelete {
+	mutation := newResourceBackupMutation(c.config, OpDelete)
+	return &ResourceBackupDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ResourceBackupClient) DeleteOne(_m *ResourceBackup) *ResourceBackupDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ResourceBackupClient) DeleteOneID(id int) *ResourceBackupDeleteOne {
+	builder := c.Delete().Where(resourcebackup.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ResourceBackupDeleteOne{builder}
+}
+
+// Query returns a query builder for ResourceBackup.
+func (c *ResourceBackupClient) Query() *ResourceBackupQuery {
+	return &ResourceBackupQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeResourceBackup},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a ResourceBackup entity by its id.
+func (c *ResourceBackupClient) Get(ctx context.Context, id int) (*ResourceBackup, error) {
+	return c.Query().Where(resourcebackup.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ResourceBackupClient) GetX(ctx context.Context, id int) *ResourceBackup {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *ResourceBackupClient) Hooks() []Hook {
+	return c.hooks.ResourceBackup
+}
+
+// Interceptors returns the client interceptors.
+func (c *ResourceBackupClient) Interceptors() []Interceptor {
+	return c.inters.ResourceBackup
+}
+
+func (c *ResourceBackupClient) mutate(ctx context.Context, m *ResourceBackupMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ResourceBackupCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ResourceBackupUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ResourceBackupUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ResourceBackupDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown ResourceBackup mutation op: %q", m.Op())
+	}
+}
+
 // ResourceGroupClient is a client for the ResourceGroup schema.
 type ResourceGroupClient struct {
 	config
@@ -5151,18 +5292,18 @@ type (
 		AuditEvent, AuthFlow, ClockTick, ControlKey, DirectoryBlock, GroupMember,
 		LeaderLease, ManagedIdentity, OAuthAppRole, OAuthAppRoleMapping, OAuthClient,
 		OAuthConsent, OAuthRefreshToken, Operation, OperationIdempotency, Principal,
-		PrincipalMFA, Project, RateLimitBucket, Resource, ResourceGroup, ResourceLock,
-		RoleAssignment, RoleDefinition, Secret, Setting, SetupToken, Subscription,
-		Tenant, Token, TransitKey, TransitKeyVersion, VaultSet, VaultSetVersion,
-		WebSession []ent.Hook
+		PrincipalMFA, Project, RateLimitBucket, Resource, ResourceBackup,
+		ResourceGroup, ResourceLock, RoleAssignment, RoleDefinition, Secret, Setting,
+		SetupToken, Subscription, Tenant, Token, TransitKey, TransitKeyVersion,
+		VaultSet, VaultSetVersion, WebSession []ent.Hook
 	}
 	inters struct {
 		AuditEvent, AuthFlow, ClockTick, ControlKey, DirectoryBlock, GroupMember,
 		LeaderLease, ManagedIdentity, OAuthAppRole, OAuthAppRoleMapping, OAuthClient,
 		OAuthConsent, OAuthRefreshToken, Operation, OperationIdempotency, Principal,
-		PrincipalMFA, Project, RateLimitBucket, Resource, ResourceGroup, ResourceLock,
-		RoleAssignment, RoleDefinition, Secret, Setting, SetupToken, Subscription,
-		Tenant, Token, TransitKey, TransitKeyVersion, VaultSet, VaultSetVersion,
-		WebSession []ent.Interceptor
+		PrincipalMFA, Project, RateLimitBucket, Resource, ResourceBackup,
+		ResourceGroup, ResourceLock, RoleAssignment, RoleDefinition, Secret, Setting,
+		SetupToken, Subscription, Tenant, Token, TransitKey, TransitKeyVersion,
+		VaultSet, VaultSetVersion, WebSession []ent.Interceptor
 	}
 )

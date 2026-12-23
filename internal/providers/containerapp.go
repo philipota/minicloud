@@ -219,7 +219,15 @@ func (p *containerAppProvider) ActionWithParams(ctx context.Context, op domain.O
 		if !ok {
 			return domain.ResourceStatus{}, nil, nil, errors.New("restore non supporté")
 		}
-		if err := bm.Restore(ctx, r.UID); err != nil {
+		if backupPath, _ := params["backupPath"].(string); backupPath != "" {
+			bam, ok := p.rt.(cloudruntime.BackupArtifactManager)
+			if !ok {
+				return domain.ResourceStatus{}, nil, nil, errors.New("restore par chemin non supporté")
+			}
+			if err := bam.RestoreBackup(ctx, r.UID, backupPath); err != nil {
+				return domain.ResourceStatus{}, nil, nil, err
+			}
+		} else if err := bm.Restore(ctx, r.UID); err != nil {
 			return domain.ResourceStatus{}, nil, nil, err
 		}
 		st, outputs, refs, err := p.Apply(ctx, op, r)
@@ -230,6 +238,23 @@ func (p *containerAppProvider) ActionWithParams(ctx context.Context, op domain.O
 			outputs["lastBackup"] = v
 		}
 		return st, outputs, refs, nil
+	case "delete-backup":
+		bam, ok := p.rt.(cloudruntime.BackupArtifactManager)
+		if !ok {
+			return domain.ResourceStatus{}, nil, nil, errors.New("delete-backup non supporté")
+		}
+		backupPath, _ := params["backupPath"].(string)
+		if backupPath == "" {
+			return domain.ResourceStatus{}, nil, nil, errors.New("backupPath requis pour delete-backup")
+		}
+		if err := bam.DeleteBackup(ctx, r.UID, backupPath); err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		outputs := map[string]any{}
+		for k, v := range r.Outputs {
+			outputs[k] = v
+		}
+		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy"}, outputs, r.SecretRefs, nil
 	default:
 		return domain.ResourceStatus{}, nil, nil, fmt.Errorf("action non supportée pour container-app: %s", action)
 	}

@@ -59,3 +59,11 @@ type BackupManager interface {
 	Backup(ctx context.Context, resourceUID string) (string, error)
 	Restore(ctx context.Context, resourceUID string) error
 }
+
+// BackupArtifactManager is an optional runtime capability for addressing a
+// specific backup artifact by path (delete or restore). Implementations must
+// restrict paths to the runtime's own backup directory for the resource.
+type BackupArtifactManager interface {
+	DeleteBackup(ctx context.Context, resourceUID, path string) error
+	RestoreBackup(ctx context.Context, resourceUID, path string) error
+}

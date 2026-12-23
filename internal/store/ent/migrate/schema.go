@@ -488,6 +488,31 @@ var (
 			},
 		},
 	}
+	// ResourceBackupsColumns holds the columns for the "resource_backups" table.
+	ResourceBackupsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "uid", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
+		{Name: "project_uid", Type: field.TypeString, Size: 64},
+		{Name: "resource_uid", Type: field.TypeString, Size: 64},
+		{Name: "operation_uid", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "path", Type: field.TypeString, Size: 1024},
+		{Name: "size_bytes", Type: field.TypeInt64, Default: 0},
+		{Name: "created_at", Type: field.TypeTime},
+	}
+	// ResourceBackupsTable holds the schema information for the "resource_backups" table.
+	ResourceBackupsTable = &schema.Table{
+		Name:       "resource_backups",
+		Columns:    ResourceBackupsColumns,
+		PrimaryKey: []*schema.Column{ResourceBackupsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "resourcebackup_resource_uid",
+				Unique:  false,
+				Columns: []*schema.Column{ResourceBackupsColumns[4]},
+			},
+		},
+	}
 	// ResourceGroupsColumns holds the columns for the "resource_groups" table.
 	ResourceGroupsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -841,6 +866,7 @@ var (
 		ProjectsTable,
 		RateLimitBucketsTable,
 		ResourcesTable,
+		ResourceBackupsTable,
 		ResourceGroupsTable,
 		ResourceLocksTable,
 		RoleAssignmentsTable,
@@ -919,6 +945,9 @@ func init() {
 	}
 	ResourcesTable.Annotation = &entsql.Annotation{
 		Table: "resources",
+	}
+	ResourceBackupsTable.Annotation = &entsql.Annotation{
+		Table: "resource_backups",
 	}
 	ResourceGroupsTable.Annotation = &entsql.Annotation{
 		Table: "resource_groups",

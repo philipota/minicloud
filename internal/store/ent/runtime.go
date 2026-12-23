@@ -22,6 +22,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/project"
 	"github.com/philipota/minicloud/internal/store/ent/ratelimitbucket"
 	"github.com/philipota/minicloud/internal/store/ent/resource"
+	"github.com/philipota/minicloud/internal/store/ent/resourcebackup"
 	"github.com/philipota/minicloud/internal/store/ent/resourcegroup"
 	"github.com/philipota/minicloud/internal/store/ent/resourcelock"
 	"github.com/philipota/minicloud/internal/store/ent/roleassignment"
@@ -534,6 +535,36 @@ func init() {
 	resourceDescSubscriptionName := resourceFields[22].Descriptor()
 	// resource.DefaultSubscriptionName holds the default value on creation for the subscription_name field.
 	resource.DefaultSubscriptionName = resourceDescSubscriptionName.Default.(string)
+	resourcebackupFields := schema.ResourceBackup{}.Fields()
+	_ = resourcebackupFields
+	// resourcebackupDescUID is the schema descriptor for uid field.
+	resourcebackupDescUID := resourcebackupFields[0].Descriptor()
+	// resourcebackup.UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	resourcebackup.UIDValidator = resourcebackupDescUID.Validators[0].(func(string) error)
+	// resourcebackupDescTenantUID is the schema descriptor for tenant_uid field.
+	resourcebackupDescTenantUID := resourcebackupFields[1].Descriptor()
+	// resourcebackup.TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	resourcebackup.TenantUIDValidator = resourcebackupDescTenantUID.Validators[0].(func(string) error)
+	// resourcebackupDescProjectUID is the schema descriptor for project_uid field.
+	resourcebackupDescProjectUID := resourcebackupFields[2].Descriptor()
+	// resourcebackup.ProjectUIDValidator is a validator for the "project_uid" field. It is called by the builders before save.
+	resourcebackup.ProjectUIDValidator = resourcebackupDescProjectUID.Validators[0].(func(string) error)
+	// resourcebackupDescResourceUID is the schema descriptor for resource_uid field.
+	resourcebackupDescResourceUID := resourcebackupFields[3].Descriptor()
+	// resourcebackup.ResourceUIDValidator is a validator for the "resource_uid" field. It is called by the builders before save.
+	resourcebackup.ResourceUIDValidator = resourcebackupDescResourceUID.Validators[0].(func(string) error)
+	// resourcebackupDescOperationUID is the schema descriptor for operation_uid field.
+	resourcebackupDescOperationUID := resourcebackupFields[4].Descriptor()
+	// resourcebackup.OperationUIDValidator is a validator for the "operation_uid" field. It is called by the builders before save.
+	resourcebackup.OperationUIDValidator = resourcebackupDescOperationUID.Validators[0].(func(string) error)
+	// resourcebackupDescPath is the schema descriptor for path field.
+	resourcebackupDescPath := resourcebackupFields[5].Descriptor()
+	// resourcebackup.PathValidator is a validator for the "path" field. It is called by the builders before save.
+	resourcebackup.PathValidator = resourcebackupDescPath.Validators[0].(func(string) error)
+	// resourcebackupDescSizeBytes is the schema descriptor for size_bytes field.
+	resourcebackupDescSizeBytes := resourcebackupFields[6].Descriptor()
+	// resourcebackup.DefaultSizeBytes holds the default value on creation for the size_bytes field.
+	resourcebackup.DefaultSizeBytes = resourcebackupDescSizeBytes.Default.(int64)
 	resourcegroupFields := schema.ResourceGroup{}.Fields()
 	_ = resourcegroupFields
 	// resourcegroupDescUID is the schema descriptor for uid field.

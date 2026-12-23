@@ -28,6 +28,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/project"
 	"github.com/philipota/minicloud/internal/store/ent/ratelimitbucket"
 	"github.com/philipota/minicloud/internal/store/ent/resource"
+	"github.com/philipota/minicloud/internal/store/ent/resourcebackup"
 	"github.com/philipota/minicloud/internal/store/ent/resourcegroup"
 	"github.com/philipota/minicloud/internal/store/ent/resourcelock"
 	"github.com/philipota/minicloud/internal/store/ent/roleassignment"
@@ -56,6 +57,7 @@ type LogicalBackup struct {
 	Projects               []*ent.Project              `json:"projects"`
 	ResourceGroups         []*ent.ResourceGroup        `json:"resourceGroups"`
 	Resources              []*ent.Resource             `json:"resources"`
+	ResourceBackups        []*ent.ResourceBackup       `json:"resourceBackups"`
 	ResourceLocks          []*ent.ResourceLock         `json:"resourceLocks"`
 	Principals             []*ent.Principal            `json:"principals"`
 	RoleAssignments        []*ent.RoleAssignment       `json:"roleAssignments"`
@@ -107,6 +109,9 @@ func (s *Store) ExportLogical(ctx context.Context) (*LogicalBackup, error) {
 		return nil, err
 	}
 	if b.Resources, err = tx.Resource.Query().All(ctx); err != nil {
+		return nil, err
+	}
+	if b.ResourceBackups, err = tx.ResourceBackup.Query().All(ctx); err != nil {
 		return nil, err
 	}
 	if b.ResourceLocks, err = tx.ResourceLock.Query().All(ctx); err != nil {
@@ -271,6 +276,11 @@ func (s *Store) ImportLogical(ctx context.Context, b *LogicalBackup) error {
 			c.SetSecretRefs(e.SecretRefs)
 		}
 		if _, err := c.Save(ctx); err != nil {
+			return err
+		}
+	}
+	for _, e := range b.ResourceBackups {
+		if _, err := tx.ResourceBackup.Create().SetUID(e.UID).SetTenantUID(e.TenantUID).SetProjectUID(e.ProjectUID).SetResourceUID(e.ResourceUID).SetOperationUID(e.OperationUID).SetPath(e.Path).SetSizeBytes(e.SizeBytes).SetCreatedAt(e.CreatedAt).Save(ctx); err != nil {
 			return err
 		}
 	}
@@ -510,6 +520,9 @@ func clearLogical(ctx context.Context, tx *ent.Tx) error {
 		return err
 	}
 	if _, err := tx.ResourceLock.Delete().Where(resourcelock.IDGT(0)).Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.ResourceBackup.Delete().Where(resourcebackup.IDGT(0)).Exec(ctx); err != nil {
 		return err
 	}
 	if _, err := tx.Principal.Delete().Where(principal.IDGT(0)).Exec(ctx); err != nil {

@@ -19,8 +19,10 @@ import (
 )
 
 type fakeRuntime struct {
-	specs   []cloudruntime.ServiceSpec
-	backups []string
+	specs    []cloudruntime.ServiceSpec
+	backups  []string
+	deleted  []string
+	restored []string
 }
 
 func (f *fakeRuntime) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (cloudruntime.ObservedState, error) {
@@ -40,6 +42,14 @@ func (f *fakeRuntime) Backup(ctx context.Context, uid string) (string, error) {
 	return "/backups/" + uid + ".tar.gz", nil
 }
 func (f *fakeRuntime) Restore(ctx context.Context, uid string) error { return nil }
+func (f *fakeRuntime) DeleteBackup(ctx context.Context, uid, path string) error {
+	f.deleted = append(f.deleted, path)
+	return nil
+}
+func (f *fakeRuntime) RestoreBackup(ctx context.Context, uid, path string) error {
+	f.restored = append(f.restored, path)
+	return nil
+}
 
 func setup(t *testing.T) (*catalog.Registry, *resources.Service, *secrets.Service, *fakeRuntime, *store.Store) {
 	t.Helper()
@@ -315,6 +325,38 @@ func TestKeyVaultUpdatePropagatesToContainerApp(t *testing.T) {
 	last := rt.specs[len(rt.specs)-1]
 	if last.SecretEnv["DB_PASSWORD"] != "new-secret" {
 		t.Fatalf("container app not reconciled with new secret: %+v specs=%d", last.SecretEnv, len(rt.specs))
+	}
+}
+
+func TestBackupArtifactProviderActions(t *testing.T) {
+	cat, rsvc, _, rt, _ := setup(t)
+	_ = cat
+	ctx := context.Background()
+	rtType, err := cat.Get("db", "postgresql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prov, _ := rsvc.Provider("db", "postgresql")
+	uid, _ := domain.NewUID()
+	r := domain.Resource{UID: uid, Name: "orders", Provider: "db", Type: "postgresql", TenantUID: "t1", Plan: rtType.Plans[0].Name, Spec: json.RawMessage(`{"storageGb":10}`)}
+	pa := prov.(resources.ParamActioner)
+	_, out, _, err := pa.ActionWithParams(ctx, domain.Operation{UID: "op1"}, r, "backup", nil)
+	if err != nil || out["lastBackup"] != "/backups/"+uid+".tar.gz" {
+		t.Fatalf("backup out=%v err=%v", out, err)
+	}
+	// restore with an explicit backupPath uses RestoreBackup.
+	if _, _, _, err := pa.ActionWithParams(ctx, domain.Operation{UID: "op2"}, r, "restore", map[string]any{"backupPath": "/backups/x.tar.gz"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(rt.restored) != 1 || rt.restored[0] != "/backups/x.tar.gz" {
+		t.Fatalf("restored=%v", rt.restored)
+	}
+	// delete-backup calls DeleteBackup on the runtime.
+	if _, _, _, err := pa.ActionWithParams(ctx, domain.Operation{UID: "op3"}, r, "delete-backup", map[string]any{"backupPath": "/backups/x.tar.gz"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(rt.deleted) != 1 || rt.deleted[0] != "/backups/x.tar.gz" {
+		t.Fatalf("deleted=%v", rt.deleted)
 	}
 }
 

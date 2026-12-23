@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"time"
 
@@ -371,6 +372,25 @@ func (s *Service) ActionWithParams(ctx context.Context, actor string, r domain.R
 	if _, err := s.store.UpdateResourceObserved(leaseCtx, r.UID, r.Generation, status, outputs, refs); err != nil {
 		return fail(20, err)
 	}
+	// A successful backup action produces a durable, addressable backup object.
+	if strings.ToLower(action) == "backup" {
+		if lp, ok := outputs["lastBackup"].(string); ok && lp != "" {
+			size := int64(0)
+			if fi, statErr := os.Stat(lp); statErr == nil {
+				size = fi.Size()
+			}
+			bUID, uidErr := domain.NewUID()
+			if uidErr != nil {
+				return fail(20, uidErr)
+			}
+			if err := s.store.CreateResourceBackup(leaseCtx, domain.ResourceBackup{
+				UID: bUID, TenantUID: r.TenantUID, ProjectUID: r.ProjectUID, ResourceUID: r.UID,
+				OperationUID: op.UID, Path: lp, SizeBytes: size, CreatedAt: now,
+			}); err != nil {
+				return fail(20, err)
+			}
+		}
+	}
 	_ = s.audit.Record(leaseCtx, domain.AuditEvent{TenantUID: r.TenantUID, ProjectUID: r.ProjectUID, ActorUID: actor, Action: "resources.action." + action, TargetUID: r.UID, TargetKind: "resource", Result: "Succeeded"})
 	if err := s.ops.TransitionOwned(leaseCtx, op.UID, s.owner, domain.OpSucceeded, 100, ""); err != nil {
 		return op, err
@@ -381,6 +401,37 @@ func (s *Service) ActionWithParams(ctx context.Context, actor string, r domain.R
 	}
 	got, _ := s.ops.Get(ctx, op.UID)
 	return got, nil
+}
+
+// CreateBackup runs the backup action and returns the durable backup object
+// it produced (keyed by operation UID) together with the operation.
+func (s *Service) CreateBackup(ctx context.Context, actor string, r domain.Resource, idempotencyKey string) (domain.ResourceBackup, domain.Operation, error) {
+	op, err := s.ActionWithParams(ctx, actor, r, "backup", nil, idempotencyKey)
+	if err != nil {
+		return domain.ResourceBackup{}, domain.Operation{}, err
+	}
+	backup, err := s.store.GetResourceBackupByOperation(ctx, op.UID)
+	if err != nil {
+		return domain.ResourceBackup{}, domain.Operation{}, err
+	}
+	return backup, op, nil
+}
+
+// DeleteBackup removes the backup artifact via the resource provider (runtime
+// DeleteBackup) and then deletes the durable row. A missing backup returns
+// store.ErrNotFound.
+func (s *Service) DeleteBackup(ctx context.Context, actor string, r domain.Resource, backupUID string) error {
+	backup, err := s.store.GetResourceBackup(ctx, backupUID)
+	if err != nil {
+		return err
+	}
+	if backup.ResourceUID != r.UID {
+		return store.ErrNotFound
+	}
+	if _, err := s.ActionWithParams(ctx, actor, r, "delete-backup", map[string]any{"backupPath": backup.Path}, ""); err != nil {
+		return err
+	}
+	return s.store.DeleteResourceBackup(ctx, backupUID)
 }
 
 // reconcileVaultDependents re-applies Container Apps referencing a KeyVault

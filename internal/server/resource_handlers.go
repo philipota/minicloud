@@ -430,3 +430,99 @@ func (s *Server) handleResourceList(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"items": list})
 }
+
+func (s *Server) handleResourceBackupCreate(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, proj, rg, ok := s.resolveOrg(w, r, p)
+	if !ok {
+		return
+	}
+	res, ok := s.getResourceForRequest(w, r, p, ten, proj, rg)
+	if !ok {
+		return
+	}
+	if s.forbid(w, p, rbac.ActionBackupsManage, s.resourceScope(r, ten, proj, rg, res.UID)) {
+		return
+	}
+	backup, op, err := s.deps.Resources.CreateBackup(r.Context(), p.UID, res, r.Header.Get("Idempotency-Key"))
+	if errors.Is(err, resources.ErrLocked) {
+		writeErr(w, 409, "locked", "ressource verrouillée", nil)
+		return
+	}
+	if err != nil {
+		writeErr(w, 422, "validation_error", err.Error(), nil)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"backup": backup, "operation": op})
+}
+
+func (s *Server) handleResourceBackupsList(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, proj, rg, ok := s.resolveOrg(w, r, p)
+	if !ok {
+		return
+	}
+	res, ok := s.getResourceForRequest(w, r, p, ten, proj, rg)
+	if !ok {
+		return
+	}
+	if s.forbid(w, p, rbac.ActionResourcesRead, s.resourceScope(r, ten, proj, rg, res.UID)) {
+		return
+	}
+	list, err := s.deps.Store.ListResourceBackups(r.Context(), res.UID)
+	if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"items": list})
+}
+
+func (s *Server) handleResourceBackupGet(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, proj, rg, ok := s.resolveOrg(w, r, p)
+	if !ok {
+		return
+	}
+	res, ok := s.getResourceForRequest(w, r, p, ten, proj, rg)
+	if !ok {
+		return
+	}
+	if s.forbid(w, p, rbac.ActionResourcesRead, s.resourceScope(r, ten, proj, rg, res.UID)) {
+		return
+	}
+	backup, err := s.deps.Store.GetResourceBackup(r.Context(), r.PathValue("backupUid"))
+	if err != nil || backup.ResourceUID != res.UID {
+		writeErr(w, 404, "not_found", "sauvegarde introuvable", nil)
+		return
+	}
+	writeJSON(w, 200, backup)
+}
+
+func (s *Server) handleResourceBackupDelete(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, proj, rg, ok := s.resolveOrg(w, r, p)
+	if !ok {
+		return
+	}
+	res, ok := s.getResourceForRequest(w, r, p, ten, proj, rg)
+	if !ok {
+		return
+	}
+	if s.forbid(w, p, rbac.ActionBackupsManage, s.resourceScope(r, ten, proj, rg, res.UID)) {
+		return
+	}
+	err := s.deps.Resources.DeleteBackup(r.Context(), p.UID, res, r.PathValue("backupUid"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, 404, "not_found", "sauvegarde introuvable", nil)
+		return
+	}
+	if errors.Is(err, resources.ErrLocked) {
+		writeErr(w, 409, "locked", "ressource verrouillée", nil)
+		return
+	}
+	if err != nil {
+		writeErr(w, 422, "validation_error", err.Error(), nil)
+		return
+	}
+	writeJSON(w, 204, nil)
+}

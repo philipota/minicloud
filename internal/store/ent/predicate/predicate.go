@@ -66,6 +66,9 @@ type RateLimitBucket func(*sql.Selector)
 // Resource is the predicate function for resource builders.
 type Resource func(*sql.Selector)
 
+// ResourceBackup is the predicate function for resourcebackup builders.
+type ResourceBackup func(*sql.Selector)
+
 // ResourceGroup is the predicate function for resourcegroup builders.
 type ResourceGroup func(*sql.Selector)
 
