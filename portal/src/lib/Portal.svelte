@@ -29,7 +29,7 @@
   let app = $state<any>({
     bearer: "", csrf: "", me: null, tenant: null,
     subscriptions: [], subscription: null, projects: [],
-    catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], createdMeeting: null, settings: {}, roles: [],
+    catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], sharedAccounts: {}, sharedPrincipalUid: "", createdMeeting: null, settings: {}, roles: [],
     servicePrincipals: [], localUsers: [], applications: [], principalGroups: [],
     principals: [], managedIdentities: [], assignments: [], vaultSets: [],
     tenantResources: [], allGroups: [], operations: [],
@@ -54,6 +54,7 @@
     onUnauthorized: () => { app.bearer = ""; app.me = null; },
   });
   const base = () => `/api/v1/tenants/${encodeURIComponent(app.tenant.name)}`;
+  const sharedServiceIds = ["chat", "meet", "drive", "vpn"];
 
   function setURL(path: string, replace = false) {
     if (typeof window === "undefined") return;
@@ -84,6 +85,15 @@
     app.principals = (await api.get(`/api/v1/tenants/${t}/directory/principals`)).items || [];
     app.managedIdentities = (await api.get(`/api/v1/tenants/${t}/managedIdentities`)).items || [];
     app.assignments = (await api.get(`/api/v1/tenants/${t}/roleAssignments`)).items || [];
+  }
+  async function loadSharedAccounts(encodedTenant: string) {
+    const entries = await Promise.all(sharedServiceIds.map(async (serviceId) => {
+      try {
+        const out = await api.get(`/api/v1/tenants/${encodedTenant}/shared-services/${encodeURIComponent(serviceId)}/accounts`);
+        return [serviceId, out?.items || []] as const;
+      } catch { return [serviceId, []] as const; }
+    }));
+    return Object.fromEntries(entries);
   }
   async function reloadApplications() {
     const t = encodeURIComponent(app.tenant.name);
@@ -142,8 +152,13 @@
           try { const out = await api.get(path); return out?.items || []; } catch { return []; }
         };
         app.platformServices = await safeItems("/api/v1/platform/services");
-        app.sharedAccess = await safeItems(`/api/v1/tenants/${t}/shared-services/access`);
+        try {
+          const access = await api.get(`/api/v1/tenants/${t}/shared-services/access`);
+          app.sharedAccess = access?.items || [];
+          app.sharedPrincipalUid = access?.principalUid || "";
+        } catch { app.sharedAccess = []; app.sharedPrincipalUid = ""; }
         app.sharedMeetings = await safeItems(`/api/v1/tenants/${t}/shared-services/meet/meetings`);
+        app.sharedAccounts = await loadSharedAccounts(t);
         app.catalog = await safeItems("/api/v1/catalog");
         try { app.settings = (await api.get("/api/v1/settings")).sections || {}; } catch { app.settings = {}; }
         app.roles = await safeItems("/api/v1/roles");
@@ -163,8 +178,13 @@
     async refreshSharedServices() {
       if (!app.tenant) return;
       const t = encodeURIComponent(app.tenant.name);
-      try { app.sharedAccess = (await api.get(`/api/v1/tenants/${t}/shared-services/access`)).items || []; } catch { app.sharedAccess = []; }
+      try {
+        const access = await api.get(`/api/v1/tenants/${t}/shared-services/access`);
+        app.sharedAccess = access?.items || [];
+        app.sharedPrincipalUid = access?.principalUid || "";
+      } catch { app.sharedAccess = []; app.sharedPrincipalUid = ""; }
       try { app.sharedMeetings = (await api.get(`/api/v1/tenants/${t}/shared-services/meet/meetings`)).items || []; } catch { app.sharedMeetings = []; }
+      app.sharedAccounts = await loadSharedAccounts(t);
     },
     async createSharedMeeting(title: string) {
       if (!app.tenant) return null;

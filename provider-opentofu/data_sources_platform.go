@@ -1,0 +1,288 @@
+package main
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+)
+
+func formatTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+func formatTimePtr(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return formatTime(*t)
+}
+
+func caInfoDataSourceSchema() *schema.Schema {
+	return &schema.Schema{
+		Type:     schema.TypeList,
+		Computed: true,
+		Elem: &schema.Resource{
+			Schema: map[string]*schema.Schema{
+				"subject":    {Type: schema.TypeString, Computed: true},
+				"issuer":     {Type: schema.TypeString, Computed: true},
+				"not_before": {Type: schema.TypeString, Computed: true},
+				"not_after":  {Type: schema.TypeString, Computed: true},
+			},
+		},
+	}
+}
+
+func caInfoValue(info CAInfo) []any {
+	return []any{map[string]any{
+		"subject":    info.Subject,
+		"issuer":     info.Issuer,
+		"not_before": formatTime(info.NotBefore),
+		"not_after":  formatTime(info.NotAfter),
+	}}
+}
+
+// dataSourceSharedServiceAccounts exposes the tenant's automatic shared
+// service accounts (chat, meet, drive or vpn) without secret material.
+func dataSourceSharedServiceAccounts() *schema.Resource {
+	return &schema.Resource{
+		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
+			service := strings.TrimSpace(d.Get("service").(string))
+			if service == "" {
+				return diag.Errorf("service requis (chat, meet, drive ou vpn)")
+			}
+			tenant := tenantOf(d, m)
+			accounts, err := m.client.ListSharedServiceAccounts(ctx, tenant, service)
+			if err != nil {
+				return diag.FromErr(err)
+			}
+			items := make([]any, 0, len(accounts))
+			for _, account := range accounts {
+				items = append(items, map[string]any{
+					"uid":            account.UID,
+					"tenant_uid":     account.TenantUID,
+					"principal_uid":  account.PrincipalUID,
+					"service_id":     account.ServiceID,
+					"external_id":    account.ExternalID,
+					"status":         account.Status,
+					"last_error":     account.LastError,
+					"last_synced_at": formatTimePtr(account.LastSyncedAt),
+					"created_at":     formatTime(account.CreatedAt),
+					"updated_at":     formatTime(account.UpdatedAt),
+				})
+			}
+			if err := d.Set("accounts", items); err != nil {
+				return diag.FromErr(err)
+			}
+			_ = d.Set("tenant", tenant)
+			id := strings.Trim(strings.Join([]string{tenant, service}, "/"), "/")
+			if id == "" {
+				id = service
+			}
+			d.SetId(id)
+			return nil
+		},
+		Schema: map[string]*schema.Schema{
+			"tenant":  {Type: schema.TypeString, Optional: true},
+			"service": {Type: schema.TypeString, Required: true},
+			"accounts": {
+				Type:     schema.TypeList,
+				Computed: true,
+				Elem: &schema.Resource{
+					Schema: map[string]*schema.Schema{
+						"uid":            {Type: schema.TypeString, Computed: true},
+						"tenant_uid":     {Type: schema.TypeString, Computed: true},
+						"principal_uid":  {Type: schema.TypeString, Computed: true},
+						"service_id":     {Type: schema.TypeString, Computed: true},
+						"external_id":    {Type: schema.TypeString, Computed: true},
+						"status":         {Type: schema.TypeString, Computed: true},
+						"last_error":     {Type: schema.TypeString, Computed: true},
+						"last_synced_at": {Type: schema.TypeString, Computed: true},
+						"created_at":     {Type: schema.TypeString, Computed: true},
+						"updated_at":     {Type: schema.TypeString, Computed: true},
+					},
+				},
+			},
+		},
+	}
+}
+
+// dataSourceMeetMeetings lists MiniCloud Meet meetings without password
+// material.
+func dataSourceMeetMeetings() *schema.Resource {
+	return &schema.Resource{
+		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
+			tenant := tenantOf(d, m)
+			meetings, err := m.client.ListSharedMeetings(ctx, tenant)
+			if err != nil {
+				return diag.FromErr(err)
+			}
+			items := make([]any, 0, len(meetings))
+			for _, meeting := range meetings {
+				items = append(items, map[string]any{
+					"uid":                 meeting.UID,
+					"tenant_uid":          meeting.TenantUID,
+					"owner_principal_uid": meeting.OwnerPrincipalUID,
+					"room":                meeting.Room,
+					"title":               meeting.Title,
+					"lobby":               meeting.Lobby,
+					"has_password":        meeting.HasPassword,
+					"join_url":            meeting.JoinURL,
+					"expires_at":          formatTime(meeting.ExpiresAt),
+					"created_at":          formatTime(meeting.CreatedAt),
+				})
+			}
+			if err := d.Set("meetings", items); err != nil {
+				return diag.FromErr(err)
+			}
+			_ = d.Set("tenant", tenant)
+			id := strings.Trim(tenant, "/")
+			if id == "" {
+				id = "meet-meetings"
+			} else {
+				id += "/meet-meetings"
+			}
+			d.SetId(id)
+			return nil
+		},
+		Schema: map[string]*schema.Schema{
+			"tenant": {Type: schema.TypeString, Optional: true},
+			"meetings": {
+				Type:     schema.TypeList,
+				Computed: true,
+				Elem: &schema.Resource{
+					Schema: map[string]*schema.Schema{
+						"uid":                 {Type: schema.TypeString, Computed: true},
+						"tenant_uid":          {Type: schema.TypeString, Computed: true},
+						"owner_principal_uid": {Type: schema.TypeString, Computed: true},
+						"room":                {Type: schema.TypeString, Computed: true},
+						"title":               {Type: schema.TypeString, Computed: true},
+						"lobby":               {Type: schema.TypeBool, Computed: true},
+						"has_password":        {Type: schema.TypeBool, Computed: true},
+						"join_url":            {Type: schema.TypeString, Computed: true},
+						"expires_at":          {Type: schema.TypeString, Computed: true},
+						"created_at":          {Type: schema.TypeString, Computed: true},
+					},
+				},
+			},
+		},
+	}
+}
+
+// dataSourcePKIStatus exposes non-secret internal CA and leaf certificate
+// metadata.
+func dataSourcePKIStatus() *schema.Resource {
+	return &schema.Resource{
+		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
+			status, err := m.client.GetPKIStatus(ctx)
+			if err != nil {
+				return diag.FromErr(err)
+			}
+			if err := d.Set("root", caInfoValue(status.Root)); err != nil {
+				return diag.FromErr(err)
+			}
+			if err := d.Set("intermediate", caInfoValue(status.Intermediate)); err != nil {
+				return diag.FromErr(err)
+			}
+			leaves := make([]any, 0, len(status.Leaves))
+			for _, leaf := range status.Leaves {
+				leaves = append(leaves, map[string]any{
+					"name":       leaf.Name,
+					"subject":    leaf.Subject,
+					"not_before": formatTime(leaf.NotBefore),
+					"not_after":  formatTime(leaf.NotAfter),
+					"dns_names":  leaf.DNSNames,
+				})
+			}
+			if err := d.Set("leaves", leaves); err != nil {
+				return diag.FromErr(err)
+			}
+			_ = d.Set("trust_bundle", status.TrustBundle)
+			d.SetId("pki-status")
+			return nil
+		},
+		Schema: map[string]*schema.Schema{
+			"root":         caInfoDataSourceSchema(),
+			"intermediate": caInfoDataSourceSchema(),
+			"leaves": {
+				Type:     schema.TypeList,
+				Computed: true,
+				Elem: &schema.Resource{
+					Schema: map[string]*schema.Schema{
+						"name":       {Type: schema.TypeString, Computed: true},
+						"subject":    {Type: schema.TypeString, Computed: true},
+						"not_before": {Type: schema.TypeString, Computed: true},
+						"not_after":  {Type: schema.TypeString, Computed: true},
+						"dns_names":  {Type: schema.TypeList, Computed: true, Elem: &schema.Schema{Type: schema.TypeString}},
+					},
+				},
+			},
+			"trust_bundle": {Type: schema.TypeString, Computed: true},
+		},
+	}
+}
+
+// dataSourceHealth exposes the aggregated platform health report.
+func dataSourceHealth() *schema.Resource {
+	return &schema.Resource{
+		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
+			report, err := m.client.GetHealth(ctx)
+			if err != nil {
+				return diag.FromErr(err)
+			}
+			components := make([]any, 0, len(report.Components))
+			for _, component := range report.Components {
+				components = append(components, map[string]any{
+					"name":       component.Name,
+					"status":     component.Status,
+					"latency_ms": component.LatencyMS,
+					"message":    component.Message,
+				})
+			}
+			if err := d.Set("components", components); err != nil {
+				return diag.FromErr(err)
+			}
+			_ = d.Set("status", report.Status)
+			_ = d.Set("timestamp", formatTime(report.Timestamp))
+			d.SetId("health")
+			return nil
+		},
+		Schema: map[string]*schema.Schema{
+			"status":    {Type: schema.TypeString, Computed: true},
+			"timestamp": {Type: schema.TypeString, Computed: true},
+			"components": {
+				Type:     schema.TypeList,
+				Computed: true,
+				Elem: &schema.Resource{
+					Schema: map[string]*schema.Schema{
+						"name":       {Type: schema.TypeString, Computed: true},
+						"status":     {Type: schema.TypeString, Computed: true},
+						"latency_ms": {Type: schema.TypeInt, Computed: true},
+						"message":    {Type: schema.TypeString, Computed: true},
+					},
+				},
+			},
+		},
+	}
+}

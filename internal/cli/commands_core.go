@@ -721,27 +721,37 @@ func runPlatformCatalog(ctx context.Context, client *APIClient, env *Env, global
 			rows := [][]string{}
 			for _, raw := range asItems(out) {
 				item := asObject(raw)
-				allowed := item["canUse"] == true || item["canCreate"] == true || item["canConnect"] == true || item["canManageOwn"] == true
-				rows = append(rows, []string{strField(item, "serviceId"), fmt.Sprintf("%v", allowed)})
+				canUse := item["canUse"] == true
+				canCreate := item["canCreate"] == true
+				canConnect := item["canConnect"] == true
+				canManageOwn := item["canManageOwn"] == true
+				allowed := canUse || canCreate || canConnect || canManageOwn
+				rows = append(rows, []string{
+					strField(item, "serviceId"),
+					fmt.Sprintf("%v", allowed),
+					fmt.Sprintf("%v", canUse),
+					fmt.Sprintf("%v", canCreate),
+					fmt.Sprintf("%v", canConnect),
+					fmt.Sprintf("%v", canManageOwn),
+				})
 			}
-			return writeCommandOutput(env, globals, out, &Table{Columns: []string{"SERVICE", "AUTHORIZED"}, Rows: rows})
+			return writeCommandOutput(env, globals, out, &Table{Columns: []string{"SERVICE", "AUTHORIZED", "USE", "CREATE", "CONNECT", "MANAGE OWN"}, Rows: rows})
 		}
 		if len(args) >= 2 && args[1] == "shared-accounts" {
-			fs := flag.NewFlagSet("platform shared-accounts", flag.ContinueOnError)
-			service := fs.String("service", "chat", "shared service id")
-			if _, err := parseFlags(env, "platform shared-accounts", args[2:], func(f *flag.FlagSet) { service = f.String("service", "chat", "shared service id") }); err != nil {
+			service := "chat"
+			if _, err := parseFlags(env, "platform shared-accounts", args[2:], func(f *flag.FlagSet) { f.StringVar(&service, "service", "chat", "shared service id") }); err != nil {
 				return err
 			}
 			var out map[string]any
-			if err := client.Do(ctx, http.MethodGet, client.TenantPath("/shared-services/%s/accounts", esc(*service)), nil, &out); err != nil {
+			if err := client.Do(ctx, http.MethodGet, client.TenantPath("/shared-services/%s/accounts", esc(service)), nil, &out); err != nil {
 				return err
 			}
 			rows := [][]string{}
 			for _, raw := range asItems(out) {
 				item := asObject(raw)
-				rows = append(rows, []string{strField(item, "serviceId"), strField(item, "externalId"), strField(item, "status")})
+				rows = append(rows, []string{strField(item, "serviceId"), strField(item, "externalId"), strField(item, "status"), strField(item, "principalUid")})
 			}
-			return writeCommandOutput(env, globals, out, &Table{Columns: []string{"SERVICE", "EXTERNAL ID", "STATUS"}, Rows: rows})
+			return writeCommandOutput(env, globals, out, &Table{Columns: []string{"SERVICE", "EXTERNAL ID", "STATUS", "PRINCIPAL"}, Rows: rows})
 		}
 		if len(args) >= 2 && args[1] == "meet" {
 			if len(args) < 3 {
@@ -756,9 +766,9 @@ func runPlatformCatalog(ctx context.Context, client *APIClient, env *Env, global
 				rows := [][]string{}
 				for _, raw := range asItems(out) {
 					item := asObject(raw)
-					rows = append(rows, []string{strField(item, "room"), strField(item, "joinUrl"), strField(item, "title")})
+					rows = append(rows, []string{strField(item, "room"), strField(item, "joinUrl"), strField(item, "title"), strField(item, "expiresAt")})
 				}
-				return writeCommandOutput(env, globals, out, &Table{Columns: []string{"ROOM", "JOIN URL", "TITLE"}, Rows: rows})
+				return writeCommandOutput(env, globals, out, &Table{Columns: []string{"ROOM", "JOIN URL", "TITLE", "EXPIRES AT"}, Rows: rows})
 			case "create":
 				var title, password string
 				var lobby = true
@@ -770,6 +780,10 @@ func runPlatformCatalog(ctx context.Context, client *APIClient, env *Env, global
 					f.IntVar(&minutes, "minutes", 60, "expiration in minutes")
 				}); err != nil {
 					return err
+				}
+				title = strings.TrimSpace(title)
+				if title == "" {
+					return errors.New("--title requis")
 				}
 				body := map[string]any{"title": title, "lobby": lobby, "expiresInMinutes": minutes}
 				if password != "" {
@@ -785,7 +799,7 @@ func runPlatformCatalog(ctx context.Context, client *APIClient, env *Env, global
 			}
 		}
 		if len(args) < 3 || args[1] != "service" || args[2] != "list" {
-			return errors.New("usage: platform service list | shared-accounts | meet create|list")
+			return errors.New("usage: platform service list | access | shared-accounts | meet create|list")
 		}
 		var out map[string]any
 		if err := client.Do(ctx, http.MethodGet, "/api/v1/platform/services", nil, &out); err != nil {

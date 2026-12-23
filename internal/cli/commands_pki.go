@@ -15,9 +15,20 @@ func runPKI(ctx context.Context, client *APIClient, env *Env, globals Globals, a
 		return err
 	}
 	rows := [][]string{}
-	for _, raw := range asItems(out) {
+	appendCA := func(name string, raw any) {
 		item := asObject(raw)
-		rows = append(rows, []string{strField(item, "name"), strField(item, "subject"), strField(item, "notAfter")})
+		if len(item) == 0 {
+			return
+		}
+		rows = append(rows, []string{name, strField(item, "subject"), strField(item, "notBefore"), strField(item, "notAfter")})
 	}
-	return writeCommandOutput(env, globals, out, &Table{Columns: []string{"NAME", "SUBJECT", "NOT AFTER"}, Rows: rows})
+	appendCA("root", out["root"])
+	appendCA("intermediate", out["intermediate"])
+	if leaves, ok := out["leaves"].([]any); ok {
+		for _, raw := range leaves {
+			item := asObject(raw)
+			rows = append(rows, []string{strField(item, "name"), strField(item, "subject"), strField(item, "notBefore"), strField(item, "notAfter")})
+		}
+	}
+	return writeCommandOutput(env, globals, out, &Table{Columns: []string{"NAME", "SUBJECT", "NOT BEFORE", "NOT AFTER"}, Rows: rows})
 }

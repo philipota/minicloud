@@ -11,3 +11,6 @@ export type Resource = any;
 export type Subscription = any;
 export type Project = any;
 export type PlatformService = any;
+export type SharedServiceAccess = { serviceId: string; canUse?: boolean; canCreate?: boolean; canConnect?: boolean; canManageOwn?: boolean };
+export type SharedServiceAccount = { uid: string; tenantUid?: string; principalUid: string; serviceId: string; externalId: string; status: string; lastError?: string; lastSyncedAt?: string; updatedAt?: string };
+export type SharedMeeting = { uid: string; ownerPrincipalUid?: string; room: string; title: string; lobby?: boolean; hasPassword?: boolean; joinUrl?: string; expiresAt?: string; createdAt?: string };
