@@ -105,11 +105,18 @@ Documentation complète : [docs/](README.md)
   `principalId`, `clientId`, `tenantId`), **sans aucun secret utilisateur ni
   `identity_key`**. Un sidecar MSI par pod reçoit un certificat client ECDSA
   P-256 émis par la PKI interne (monté uniquement dans le sidecar), obtient un
-  jeton JWT RS256 court (15 min) auprès de `POST /identity/{tenant}/v1/token`
+  jeton JWT RS256 court (5 min) auprès de `POST /identity/{tenant}/v1/token`
   par assertion ES256, et expose l'API IMDS compatible sur
   `127.0.0.1:42690` dans le pod. Les identités **user-assigned** et les
-  **credentials fédérés** OIDC sont supportés (bundle multi-identités,
-  sélection `client_id`, échange de jeton externe). Le conteneur applicatif
+  **credentials fédérés** OIDC sont supportés. Comme sur Azure, une ressource/
+  pod peut porter son identité système et plusieurs identités user-assigned
+  simultanément ; le sidecar expose toutes les identités attachées et les
+  sélectionne par `client_id`/`object_id`/`msi_res_id` (sans sélecteur :
+  identité système si activée, sinon l'unique identité user-assigned si elle
+  est seule ; sinon sélecteur requis). Les jetons sont enregistrés hachés dans le magasin
+  de jetons pour révocation/introspection immédiates ; les rôles
+  `owner`/gestion d'infrastructure sont refusés pour une identité managée. Le
+  conteneur applicatif
   dispose des variables du sidecar (`IDENTITY_ENDPOINT`, `IDENTITY_HEADER`,
   `MSI_ENDPOINT`, `MSI_SECRET`, plus `AZURE_POD_IDENTITY_AUTHORITY_HOST`
   attendue par MSAL pour le fallback IMDS/VM) ; les exemples et la

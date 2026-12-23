@@ -48,14 +48,29 @@ func (s *Server) handleIdentityGet(w http.ResponseWriter, r *http.Request) {
 	}
 	mi, err := s.deps.Store.GetManagedIdentityByResource(r.Context(), res.UID)
 	if errors.Is(err, store.ErrNotFound) {
-		writeErr(w, 404, "not_found", "identité managée absente", nil)
+		uas, lerr := s.deps.Store.ListResourceManagedIdentities(r.Context(), res.UID)
+		if lerr != nil {
+			writeErr(w, 500, "internal_error", lerr.Error(), nil)
+			return
+		}
+		if len(uas) == 0 {
+			writeErr(w, 404, "not_found", "identité managée absente", nil)
+			return
+		}
+		primary := uas[0]
+		primary.ResourceUID = res.UID
+		writeJSON(w, 200, s.identityResponse(r.Context(), ten, primary, uas))
 		return
 	}
 	if err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
-	uas, _ := s.deps.Store.ListResourceManagedIdentities(r.Context(), res.UID)
+	uas, err := s.deps.Store.ListResourceManagedIdentities(r.Context(), res.UID)
+	if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
 	writeJSON(w, 200, s.identityResponse(r.Context(), ten, mi, uas))
 }
 
@@ -72,29 +87,40 @@ func (s *Server) handleIdentityEnable(w http.ResponseWriter, r *http.Request) {
 	if s.forbid(w, p, rbac.ActionResourcesWrite, s.resourceScope(r, ten, proj, rg, res.UID)) {
 		return
 	}
-	var req struct {
-		UserAssignedIdentities []string `json:"userAssignedIdentities"`
-		SetUserAssigned        *bool    `json:"setUserAssigned,omitempty"`
-	}
-	_ = req
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 32<<10))
-	hasUserAssigned := false
+	var parsed struct {
+		UserAssignedIdentities *[]string `json:"userAssignedIdentities"`
+	}
 	if len(body) > 0 {
-		var parsed struct {
-			UserAssignedIdentities []string `json:"userAssignedIdentities"`
-		}
 		if err := json.Unmarshal(body, &parsed); err != nil {
 			writeErr(w, 422, "validation_error", "corps de requête invalide", nil)
 			return
 		}
-		req.UserAssignedIdentities = parsed.UserAssignedIdentities
-		hasUserAssigned = true
 	}
-	var mi domain.ManagedIdentity
-	if existing, err := s.deps.Store.GetManagedIdentityByResource(r.Context(), res.UID); err == nil {
-		mi = existing
-	} else {
-		var err error
+
+	// Azure-compatible model: a resource can keep its system-assigned identity
+	// and attach several user-assigned identities at the same time. All
+	// attached identities are exposed by the pod-local sidecar and selected by
+	// client_id/object_id/msi_res_id; a system identity is the default when no
+	// selector is provided.
+	var principalUIDs []string
+	if parsed.UserAssignedIdentities != nil {
+		principalUIDs = make([]string, 0, len(*parsed.UserAssignedIdentities))
+		for _, ref := range *parsed.UserAssignedIdentities {
+			ua, uerr := s.deps.Store.GetUserAssignedIdentity(r.Context(), ten.UID, ref)
+			if errors.Is(uerr, store.ErrNotFound) {
+				writeErr(w, 422, "validation_error", "identité user-assigned introuvable: "+ref, nil)
+				return
+			} else if uerr != nil {
+				writeErr(w, 500, "internal_error", uerr.Error(), nil)
+				return
+			}
+			principalUIDs = append(principalUIDs, ua.PrincipalUID)
+		}
+	}
+
+	mi, err := s.deps.Store.GetManagedIdentityByResource(r.Context(), res.UID)
+	if errors.Is(err, store.ErrNotFound) {
 		mi, _, err = s.deps.Store.CreateManagedIdentity(r.Context(), ten.UID, res.UID, res.Name)
 		if errors.Is(err, store.ErrConflict) {
 			existing, gerr := s.deps.Store.GetManagedIdentityByResource(r.Context(), res.UID)
@@ -109,20 +135,11 @@ func (s *Server) handleIdentityEnable(w http.ResponseWriter, r *http.Request) {
 		} else {
 			s.record(r, p, ten.UID, proj.UID, "identity.enable", res.UID, "resource", "Succeeded", map[string]any{"principalId": mi.PrincipalUID})
 		}
+	} else if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
 	}
-	if hasUserAssigned {
-		principalUIDs := make([]string, 0, len(req.UserAssignedIdentities))
-		for _, ref := range req.UserAssignedIdentities {
-			ua, uerr := s.deps.Store.GetUserAssignedIdentity(r.Context(), ten.UID, ref)
-			if errors.Is(uerr, store.ErrNotFound) {
-				writeErr(w, 422, "validation_error", "identité user-assigned introuvable: "+ref, nil)
-				return
-			} else if uerr != nil {
-				writeErr(w, 500, "internal_error", uerr.Error(), nil)
-				return
-			}
-			principalUIDs = append(principalUIDs, ua.PrincipalUID)
-		}
+	if parsed.UserAssignedIdentities != nil {
 		if _, err := s.deps.Store.SetResourceManagedIdentities(r.Context(), ten.UID, res.UID, principalUIDs); err != nil {
 			writeErr(w, 422, "validation_error", err.Error(), nil)
 			return
@@ -132,7 +149,11 @@ func (s *Server) handleIdentityEnable(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
-	uas, _ := s.deps.Store.ListResourceManagedIdentities(r.Context(), res.UID)
+	uas, err := s.deps.Store.ListResourceManagedIdentities(r.Context(), res.UID)
+	if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
 	writeJSON(w, 201, s.identityResponse(r.Context(), ten, mi, uas))
 }
 

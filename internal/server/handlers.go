@@ -601,6 +601,23 @@ func (s *Server) handleRoleAssignCreate(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, 422, "validation_error", "principal invalide", nil)
 		return
 	}
+	if target.Kind == "managed_identity" {
+		perms := rbac.BuiltInRoles[req.Role]
+		if perms == nil {
+			if def, derr := s.deps.Store.GetRoleDefinition(r.Context(), req.Role); derr == nil {
+				for _, perm := range def.Permissions {
+					perms = append(perms, rbac.Action(perm))
+				}
+			}
+		}
+		for _, perm := range perms {
+			switch perm {
+			case rbac.ActionRBACManage, rbac.ActionProvidersManage, rbac.ActionServicePrincipalsManage, rbac.ActionSettingsManage:
+				writeErr(w, 422, "validation_error", "rôle trop privilégié pour une identité managée ; attribuer un rôle à moindre privilège", nil)
+				return
+			}
+		}
+	}
 	scopeUID := req.ScopeUID
 	switch domain.ScopeType(req.ScopeType) {
 	case domain.ScopeTenant:

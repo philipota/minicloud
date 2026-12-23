@@ -255,24 +255,24 @@ func TestAgentCloudIdentityCompatibilityPOSTAndSelectors(t *testing.T) {
 			resource = "api://minicloud/all"
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"access_token": "token-" + r.Form.Get("client_id"), "token_type": "Bearer", "expires_in": 900,
-			"expires_on": time.Now().Add(15 * time.Minute).Unix(), "not_before": time.Now().Unix(),
+			"access_token": "token-" + r.Form.Get("client_id"), "token_type": "Bearer", "expires_in": 300,
+			"expires_on": time.Now().Add(5 * time.Minute).Unix(), "not_before": time.Now().Unix(),
 			"resource": resource, "client_id": r.Form.Get("client_id"),
 		})
 	}))
 	defer tokenSrv.Close()
-	bundle := sidecarBundleConfigForTest(t, dir, tokenSrv.URL+"/identity/acme/v1/token")
-	_ = bundle
 	_ = os.WriteFile(filepath.Join(dir, "config.json"), mustJSON(t, map[string]any{
 		"tokenUrl": tokenSrv.URL + "/identity/acme/v1/token",
 		"identities": []map[string]string{
-			{"clientId": "client-1", "objectId": "obj-1", "resourceId": "res-1"},
-			{"clientId": "client-2", "objectId": "obj-2", "resourceId": "res-2"},
+			{"type": "SystemAssigned", "clientId": "client-1", "objectId": "obj-1", "resourceId": "res-1"},
+			{"type": "UserAssigned", "clientId": "client-2", "objectId": "obj-2", "resourceId": "res-2"},
+			{"type": "UserAssigned", "clientId": "client-3", "objectId": "obj-3", "resourceId": "res-3"},
 		},
 	}), 0o644)
 	agent := NewAgent(AgentConfig{
 		ConfigFile:     filepath.Join(dir, "config.json"),
 		IdentityHeader: "secret-header-value",
+		TokenURL:       tokenSrv.URL + "/identity/acme/v1/token",
 		CertFile:       filepath.Join(dir, "cert.pem"),
 		KeyFile:        filepath.Join(dir, "key.pem"),
 		FullChainFile:  filepath.Join(dir, "fullchain.pem"),
@@ -280,7 +280,26 @@ func TestAgentCloudIdentityCompatibilityPOSTAndSelectors(t *testing.T) {
 	})
 	ts := httptest.NewServer(agent.Handler())
 	defer ts.Close()
-
+	getToken := func(t *testing.T, target string, headers map[string]string) map[string]string {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+target, nil)
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var body map[string]string
+		_ = json.NewDecoder(resp.Body).Decode(&body)
+		return body
+	}
+	// No selector returns the system-assigned identity when both system and
+	// user-assigned identities are attached, as on Azure.
+	if body := getToken(t, "/metadata/identity/oauth2/token?resource=api://minicloud/all", map[string]string{"Metadata": "true"}); body["access_token"] != "token-client-1" {
+		t.Fatalf("default system identity=%v", body)
+	}
 	// POST App Service/cloud-identity style request with api-version and scope.
 	form := url.Values{"api-version": {"2019-08-01"}, "scope": {"api://minicloud/.default"}, "client_id": {"client-2"}}
 	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/msi/token", strings.NewReader(form.Encode()))
@@ -295,6 +314,18 @@ func TestAgentCloudIdentityCompatibilityPOSTAndSelectors(t *testing.T) {
 	_ = json.NewDecoder(resp.Body).Decode(&body)
 	if resp.StatusCode != 200 || body["access_token"] != "token-client-2" || body["resource"] != "api://minicloud" {
 		t.Fatalf("POST status=%d body=%v", resp.StatusCode, body)
+	}
+	// Wrong selector is rejected without calling the control plane.
+	before := exchanges.Load()
+	reqWrong, _ := http.NewRequest(http.MethodGet, ts.URL+"/msi/token?resource=api://minicloud/all&client_id=client-9", nil)
+	reqWrong.Header.Set("X-IDENTITY-HEADER", "secret-header-value")
+	respWrong, err := http.DefaultClient.Do(reqWrong)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = respWrong.Body.Close()
+	if respWrong.StatusCode != 400 || exchanges.Load() != before {
+		t.Fatalf("wrong selector status=%d exchanges=%d", respWrong.StatusCode, exchanges.Load()-before)
 	}
 	// Invalid identity header is rejected for the App Service endpoint.
 	req2, _ := http.NewRequest(http.MethodGet, ts.URL+"/msi/token?resource=api://minicloud/all", nil)
@@ -334,28 +365,14 @@ func TestAgentCloudIdentityCompatibilityPOSTAndSelectors(t *testing.T) {
 		t.Fatalf("clientid Machine Learning status=%d body=%v", respML.StatusCode, bodyML)
 	}
 	// IMDS endpoint requires Metadata: true and supports object_id/msi_res_id selectors.
-	req3, _ := http.NewRequest(http.MethodGet, ts.URL+"/metadata/identity/oauth2/token?api-version=2019-08-01&resource=api://minicloud/all&object_id=obj-1", nil)
-	req3.Header.Set("Metadata", "true")
-	resp3, err := http.DefaultClient.Do(req3)
-	if err != nil {
-		t.Fatal(err)
+	if body := getToken(t, "/metadata/identity/oauth2/token?api-version=2019-08-01&resource=api://minicloud/all&object_id=obj-3", map[string]string{"Metadata": "true"}); body["access_token"] != "token-client-3" {
+		t.Fatalf("object_id selector body=%v", body)
 	}
-	defer resp3.Body.Close()
-	if resp3.StatusCode != 200 {
-		t.Fatalf("object_id selector status=%d", resp3.StatusCode)
-	}
-	req4, _ := http.NewRequest(http.MethodGet, ts.URL+"/metadata/identity/oauth2/token?resource=x&msi_res_id=missing", nil)
-	req4.Header.Set("Metadata", "true")
-	resp4, err := http.DefaultClient.Do(req4)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp4.Body.Close()
-	if resp4.StatusCode != 400 {
-		t.Fatalf("missing identity status=%d", resp4.StatusCode)
+	if body := getToken(t, "/metadata/identity/oauth2/token?resource=x&msi_res_id=missing", map[string]string{"Metadata": "true"}); body["error"] == "" {
+		t.Fatalf("missing identity accepted: %v", body)
 	}
 	// POST is also accepted on the IMDS path (some clients use POST).
-	req5, _ := http.NewRequest(http.MethodPost, ts.URL+"/metadata/identity/oauth2/token?api-version=2019-08-01&resource=api://minicloud/all&client_id=client-1", strings.NewReader(""))
+	req5, _ := http.NewRequest(http.MethodPost, ts.URL+"/metadata/identity/oauth2/token?api-version=2019-08-01&resource=api://minicloud/all&client_id=client-2", strings.NewReader(""))
 	req5.Header.Set("Metadata", "true")
 	resp5, err := http.DefaultClient.Do(req5)
 	if err != nil {
@@ -364,6 +381,81 @@ func TestAgentCloudIdentityCompatibilityPOSTAndSelectors(t *testing.T) {
 	_ = resp5.Body.Close()
 	if resp5.StatusCode != 200 {
 		t.Fatalf("IMDS POST status=%d", resp5.StatusCode)
+	}
+	if exchanges.Load() == 0 {
+		t.Fatal("token endpoint was never called")
+	}
+}
+
+func TestAgentDefaultsToSoleUserAssignedIdentityWithoutSystem(t *testing.T) {
+	stateDir := t.TempDir()
+	dir, _, _ := testIdentityCert(t, stateDir, "client-1")
+	var tokenSrv *httptest.Server
+	tokenSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"access_token": "token-" + r.Form.Get("client_id"), "token_type": "Bearer", "expires_in": 300,
+			"expires_on": time.Now().Add(5 * time.Minute).Unix(), "not_before": time.Now().Unix(),
+			"resource": r.Form.Get("resource"), "client_id": r.Form.Get("client_id"),
+		})
+	}))
+	defer tokenSrv.Close()
+	_ = os.WriteFile(filepath.Join(dir, "config.json"), mustJSON(t, map[string]any{
+		"tokenUrl": tokenSrv.URL + "/identity/acme/v1/token",
+		"identities": []map[string]string{
+			{"type": "UserAssigned", "clientId": "client-1", "objectId": "obj-1", "resourceId": "res-1"},
+		},
+	}), 0o644)
+	agent := NewAgent(AgentConfig{
+		ConfigFile: filepath.Join(dir, "config.json"), CertFile: filepath.Join(dir, "cert.pem"),
+		KeyFile: filepath.Join(dir, "key.pem"), FullChainFile: filepath.Join(dir, "fullchain.pem"),
+		CAFile: filepath.Join(dir, "ca.crt"),
+	})
+	ts := httptest.NewServer(agent.Handler())
+	defer ts.Close()
+	// Azure default identity rule: no system identity + exactly one
+	// user-assigned identity => requests without selector use that UAI.
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/metadata/identity/oauth2/token?resource=api://minicloud/all", nil)
+	req.Header.Set("Metadata", "true")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var body map[string]string
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+	if resp.StatusCode != http.StatusOK || body["access_token"] != "token-client-1" || body["client_id"] != "client-1" {
+		t.Fatalf("sole UAI default status=%d body=%v", resp.StatusCode, body)
+	}
+}
+
+func TestAgentRequiresSelectorForMultipleUserAssigned(t *testing.T) {
+	stateDir := t.TempDir()
+	dir, _, _ := testIdentityCert(t, stateDir, "client-1")
+	_ = os.WriteFile(filepath.Join(dir, "config.json"), mustJSON(t, map[string]any{
+		"tokenUrl": "https://127.0.0.1:1/identity/acme/v1/token",
+		"identities": []map[string]string{
+			{"type": "UserAssigned", "clientId": "client-1", "objectId": "obj-1", "resourceId": "res-1"},
+			{"type": "UserAssigned", "clientId": "client-2", "objectId": "obj-2", "resourceId": "res-2"},
+		},
+	}), 0o644)
+	agent := NewAgent(AgentConfig{
+		ConfigFile: filepath.Join(dir, "config.json"), CertFile: filepath.Join(dir, "cert.pem"),
+		KeyFile: filepath.Join(dir, "key.pem"), FullChainFile: filepath.Join(dir, "fullchain.pem"), CAFile: filepath.Join(dir, "ca.crt"),
+	})
+	ts := httptest.NewServer(agent.Handler())
+	defer ts.Close()
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/metadata/identity/oauth2/token?resource=api://minicloud/all", nil)
+	req.Header.Set("Metadata", "true")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]string
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body["error_description"], "Multiple user assigned identities") {
+		t.Fatalf("ambiguous selector status=%d body=%v want 400", resp.StatusCode, body)
 	}
 }
 

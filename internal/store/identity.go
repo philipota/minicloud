@@ -688,18 +688,22 @@ func (s *Store) SetResourceManagedIdentities(ctx context.Context, tenantUID, res
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ResourceIdentityAssignment.Delete().Where(resourceidentityassignment.ResourceUIDEQ(resourceUID)).Exec(ctx); err != nil {
-		return nil, err
-	}
-	now := nowUTC()
+	unique := make([]string, 0, len(principalUIDs))
 	seen := map[string]bool{}
-	out := make([]domain.ManagedIdentity, 0, len(principalUIDs))
 	for _, uid := range principalUIDs {
 		uid = strings.TrimSpace(uid)
 		if uid == "" || seen[uid] {
 			continue
 		}
 		seen[uid] = true
+		unique = append(unique, uid)
+	}
+	if _, err := tx.ResourceIdentityAssignment.Delete().Where(resourceidentityassignment.ResourceUIDEQ(resourceUID)).Exec(ctx); err != nil {
+		return nil, err
+	}
+	now := nowUTC()
+	out := make([]domain.ManagedIdentity, 0, len(unique))
+	for _, uid := range unique {
 		row, err := tx.ManagedIdentity.Query().Where(
 			managedidentity.PrincipalUIDEQ(uid), managedidentity.TenantUIDEQ(tenantUID), managedidentity.IdentityTypeEQ("UserAssigned"),
 		).Only(ctx)

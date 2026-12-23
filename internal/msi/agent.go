@@ -24,6 +24,7 @@ const SidecarIdentityHeader = "minicloud"
 
 // IdentityConfig describes one managed identity exposed by the sidecar.
 type IdentityConfig struct {
+	Type          string `json:"type,omitempty"`
 	ClientID      string `json:"clientId"`
 	ObjectID      string `json:"objectId,omitempty"`
 	ResourceID    string `json:"resourceId,omitempty"`
@@ -47,6 +48,7 @@ type AgentConfig struct {
 	ClientID       string
 	ObjectID       string
 	ResourceID     string
+	Type           string `json:"type,omitempty"`
 	IdentityHeader string
 	HTTPClient     *http.Client
 	Now            func() time.Time
@@ -220,27 +222,44 @@ func (a *Agent) handleToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var selected *IdentityConfig
-	for i := range identities {
-		id := &identities[i]
-		if clientSel != "" && id.ClientID != clientSel {
-			continue
+	if selectors == 0 {
+		if len(identities) == 1 {
+			selected = &identities[0]
+		} else {
+			// Azure compatibility: when a resource has both its system-assigned
+			// identity and user-assigned identities, a request without a
+			// selector uses the system-assigned identity. Several user-assigned
+			// identities without a system identity still require a selector.
+			for i := range identities {
+				if identities[i].Type == "SystemAssigned" {
+					selected = &identities[i]
+					break
+				}
+			}
+			if selected == nil {
+				writeAgentError(w, http.StatusBadRequest, "invalid_request", "Multiple user assigned identities exist, please specify client_id, object_id or msi_res_id in the token request")
+				return
+			}
 		}
-		if objectSel != "" && id.ObjectID != "" && id.ObjectID != objectSel {
-			continue
+	} else {
+		for i := range identities {
+			id := &identities[i]
+			if clientSel != "" && id.ClientID != clientSel {
+				continue
+			}
+			if objectSel != "" && id.ObjectID != objectSel {
+				continue
+			}
+			if resourceSel != "" && id.ResourceID != resourceSel {
+				continue
+			}
+			selected = id
+			break
 		}
-		if resourceSel != "" && id.ResourceID != "" && id.ResourceID != resourceSel {
-			continue
+		if selected == nil {
+			writeAgentError(w, http.StatusBadRequest, "invalid_request", "Identity not found")
+			return
 		}
-		selected = id
-		break
-	}
-	if selected == nil {
-		writeAgentError(w, http.StatusBadRequest, "invalid_request", "Identity not found")
-		return
-	}
-	if selectors == 0 && len(identities) > 1 {
-		writeAgentError(w, http.StatusBadRequest, "invalid_request", "client_id is required when multiple identities are attached")
-		return
 	}
 	cfg = configForIdentity(cfg, *selected)
 	tok, err := a.token(r.Context(), cfg, resource)
@@ -332,7 +351,7 @@ func effectiveIdentities(cfg AgentConfig) []IdentityConfig {
 		return nil
 	}
 	return []IdentityConfig{{
-		ClientID: cfg.ClientID, ObjectID: cfg.ObjectID, ResourceID: cfg.ResourceID, TokenURL: cfg.TokenURL,
+		Type: cfg.Type, ClientID: cfg.ClientID, ObjectID: cfg.ObjectID, ResourceID: cfg.ResourceID, TokenURL: cfg.TokenURL,
 		CertFile: cfg.CertFile, KeyFile: cfg.KeyFile, FullChainFile: cfg.FullChainFile, CAFile: cfg.CAFile,
 	}}
 }
@@ -340,6 +359,9 @@ func effectiveIdentities(cfg AgentConfig) []IdentityConfig {
 func configForIdentity(base AgentConfig, id IdentityConfig) AgentConfig {
 	cfg := base
 	cfg.ClientID, cfg.ObjectID, cfg.ResourceID, cfg.TokenURL = id.ClientID, id.ObjectID, id.ResourceID, id.TokenURL
+	if strings.TrimSpace(id.Type) != "" {
+		cfg.Type = id.Type
+	}
 	if strings.TrimSpace(id.CertFile) != "" {
 		cfg.CertFile = id.CertFile
 	}
@@ -375,6 +397,9 @@ func (a *Agent) effectiveConfig() (AgentConfig, error) {
 			}
 			if strings.TrimSpace(fileCfg.ResourceID) != "" {
 				cfg.ResourceID = strings.TrimSpace(fileCfg.ResourceID)
+			}
+			if strings.TrimSpace(fileCfg.Type) != "" {
+				cfg.Type = strings.TrimSpace(fileCfg.Type)
 			}
 			for _, id := range fileCfg.Identities {
 				id.TokenURL = firstNonEmpty(id.TokenURL, fileCfg.TokenURL, cfg.TokenURL)

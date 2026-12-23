@@ -67,6 +67,31 @@ func (s *TokenService) GenerateScoped(ctx context.Context, principalUID, clientI
 	return raw, tok, nil
 }
 
+// RegisterJWT records a signed JWT access token in the revocation store so it
+// can be inspected, introspected and revoked like opaque tokens. The raw token
+// is only hashed; it is never persisted in clear text.
+func (s *TokenService) RegisterJWT(ctx context.Context, raw, principalUID, clientID string, scopes []string, expiresAt time.Time) (string, error) {
+	if strings.TrimSpace(raw) == "" || strings.TrimSpace(principalUID) == "" {
+		return "", errors.New("jeton ou principal requis")
+	}
+	if expiresAt.IsZero() || !expiresAt.After(time.Now().UTC()) {
+		expiresAt = time.Now().UTC().Add(time.Minute)
+	}
+	uid, err := domain.NewUID()
+	if err != nil {
+		return "", err
+	}
+	now := time.Now().UTC()
+	tok := domain.Token{
+		UID: uid, PrincipalUID: principalUID, TokenHash: hashToken(raw), ClientID: clientID,
+		Scopes: append([]string{}, scopes...), ExpiresAt: expiresAt.UTC(), CreatedAt: now,
+	}
+	if err := s.store.CreateToken(ctx, tok); err != nil {
+		return "", err
+	}
+	return uid, nil
+}
+
 func (s *TokenService) Revoke(ctx context.Context, uid string) error {
 	return s.store.RevokeToken(ctx, uid)
 }
