@@ -1,6 +1,6 @@
 # MiniCloud — dépôt produit
 
-Le produit MiniCloud est à la racine (`go.mod`, `cmd/`, `internal/`, `portal/`, `provider-opentofu/`, `sdk/`, `docs/`). `examples/homelab/` est un exemple d'utilisation OpenTofu. Le legacy est archivé sur la branche `legacy/arp-homelab-platform` / tag `legacy-archive-2026-12`, hors `main`.
+Le produit MiniCloud est à la racine (`go.mod`, `cmd/`, `internal/`, `portal/`, `provider-opentofu/`, `sdk/`, `docs/`). `examples/homelab/` est un exemple d'utilisation OpenTofu. L'ancienne plateforme legacy n'est plus maintenue et ne dispose plus de branche ni de tag dédiés.
 
 ## graphify
 

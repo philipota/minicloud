@@ -10,8 +10,8 @@ L'exemple homelab est un projet **OpenTofu séparé en deux couches** dans
    l'infrastructure du tenant via l'API MiniCloud, en découvrant automatiquement
    les credentials écrits par `bootstrap/`.
 
-Le projet ne dépend pas de l'ancienne plateforme legacy archivée hors `main`
-(branche `legacy/arp-homelab-platform`, tag `legacy-archive-2026-12`). Toute la
+Le projet ne dépend pas de l'ancienne plateforme legacy, qui n'est plus
+maintenue et ne dispose plus de branche ni de tag dédiés. Toute la
 configuration initiale applicative est déclarée en HCL : aucune étape manuelle
 n'est nécessaire après les `tofu apply`. L'alias `cloudctl` reste inchangé.
 
