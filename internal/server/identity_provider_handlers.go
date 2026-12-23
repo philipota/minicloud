@@ -755,6 +755,37 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, resp)
 	case "client_credentials":
+		if client, cerr := s.lookupOAuthClient(r, ten, clientID); cerr == nil && !client.Public {
+			if aerr := s.authenticateOAuthClient(r, client, clientSecret, issuer); aerr != nil {
+				writeErr(w, 401, "invalid_client", "authentification client requise", nil)
+				return
+			}
+			scopeRaw := firstNonEmpty(r.FormValue("scope"), "api://minicloud/.default")
+			scopes := auth.NormalizeScopes(scopeRaw)
+			if !auth.ScopeAllowed(strings.Join(scopes, " ")) {
+				writeErr(w, 400, "invalid_scope", "scope non supporté", nil)
+				return
+			}
+			principalUID, perr := s.deps.Store.EnsureOAuthClientServicePrincipal(r.Context(), ten.UID, client.ClientID)
+			if perr != nil {
+				writeErr(w, 401, "invalid_client", "service principal lié indisponible", nil)
+				return
+			}
+			principal, perr := s.deps.Store.GetPrincipal(r.Context(), principalUID)
+			if perr != nil || principal.Disabled || principal.TenantUID != ten.UID {
+				writeErr(w, 401, "invalid_client", "service principal lié désactivé", nil)
+				return
+			}
+			accessToken, _, err := s.deps.Tokens.GenerateScoped(r.Context(), principalUID, client.ClientID, scopes, time.Hour)
+			if err != nil {
+				writeErr(w, 500, "server_error", "jeton indisponible", nil)
+				return
+			}
+			writeJSON(w, 200, map[string]any{
+				"access_token": accessToken, "token_type": "Bearer", "expires_in": 3600, "scope": strings.Join(scopes, " "),
+			})
+			return
+		}
 		if assertion := strings.TrimSpace(r.FormValue("client_assertion")); assertion != "" {
 			if strings.TrimSpace(r.FormValue("client_assertion_type")) != msipkg.ClientAssertionType {
 				writeErr(w, 400, "invalid_request", "client_assertion_type non supporté", nil)

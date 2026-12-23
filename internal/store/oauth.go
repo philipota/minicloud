@@ -18,7 +18,8 @@ import (
 func oauthClientFromEnt(e *ent.OAuthClient) domain.OAuthClient {
 	return domain.OAuthClient{
 		TenantUID: e.TenantUID, ClientID: e.ClientID, Name: e.Name, Public: e.Public,
-		SecretHash: e.SecretHash, ClientCertificate: e.ClientCertificate, RedirectURIs: e.RedirectUris, Scopes: e.Scopes,
+		ServicePrincipalID: e.PrincipalUID,
+		SecretHash:         e.SecretHash, ClientCertificate: e.ClientCertificate, RedirectURIs: e.RedirectUris, Scopes: e.Scopes,
 		Trusted: e.Trusted, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
 	}
 }
@@ -46,7 +47,7 @@ func (s *Store) EnsurePortalClient(ctx context.Context, tenantUID string) (domai
 	}
 	_, err := s.client.OAuthClient.Create().
 		SetTenantUID(c.TenantUID).SetClientID(c.ClientID).SetName(c.Name).SetPublic(c.Public).
-		SetSecretHash(c.SecretHash).SetClientCertificate(c.ClientCertificate).SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).
+		SetPrincipalUID(c.ServicePrincipalID).SetSecretHash(c.SecretHash).SetClientCertificate(c.ClientCertificate).SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).
 		SetTrusted(c.Trusted).SetCreatedAt(now).SetUpdatedAt(now).Save(ctx)
 	if entIsConstraint(err) {
 		return s.GetOAuthClient(ctx, tenantUID, "minicloud-portal")
@@ -73,7 +74,7 @@ func (s *Store) EnsureCLIClient(ctx context.Context, tenantUID string) (domain.O
 	}
 	_, err := s.client.OAuthClient.Create().
 		SetTenantUID(c.TenantUID).SetClientID(c.ClientID).SetName(c.Name).SetPublic(c.Public).
-		SetSecretHash(c.SecretHash).SetClientCertificate(c.ClientCertificate).SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).
+		SetPrincipalUID(c.ServicePrincipalID).SetSecretHash(c.SecretHash).SetClientCertificate(c.ClientCertificate).SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).
 		SetTrusted(c.Trusted).SetCreatedAt(now).SetUpdatedAt(now).Save(ctx)
 	if entIsConstraint(err) {
 		return s.GetOAuthClient(ctx, tenantUID, "minicloud-cli")
@@ -89,6 +90,20 @@ func entIsConstraint(err error) bool {
 	return ent.IsConstraintError(err)
 }
 
+func (s *Store) createLinkedServicePrincipal(ctx context.Context, tenantUID, clientID string) (string, error) {
+	uid, err := domain.NewUID()
+	if err != nil {
+		return "", err
+	}
+	if err := s.CreateServicePrincipal(ctx, domain.Principal{
+		UID: uid, Kind: "service_principal", TenantUID: tenantUID,
+		Subject: "app:" + clientID, Name: "app:" + clientID,
+	}); err != nil {
+		return "", err
+	}
+	return uid, nil
+}
+
 func (s *Store) CreateOAuthClient(ctx context.Context, c domain.OAuthClient) error {
 	now := nowUTC()
 	if c.CreatedAt.IsZero() {
@@ -97,10 +112,24 @@ func (s *Store) CreateOAuthClient(ctx context.Context, c domain.OAuthClient) err
 	if c.UpdatedAt.IsZero() {
 		c.UpdatedAt = now
 	}
+	principalUID := ""
+	if !c.Public {
+		principalUID = c.ServicePrincipalID
+		if principalUID == "" {
+			var err error
+			principalUID, err = s.createLinkedServicePrincipal(ctx, c.TenantUID, c.ClientID)
+			if err != nil {
+				return mapConstraint(err)
+			}
+		}
+	}
 	_, err := s.client.OAuthClient.Create().
-		SetTenantUID(c.TenantUID).SetClientID(c.ClientID).SetName(c.Name).SetPublic(c.Public).
+		SetTenantUID(c.TenantUID).SetClientID(c.ClientID).SetName(c.Name).SetPublic(c.Public).SetPrincipalUID(principalUID).
 		SetSecretHash(c.SecretHash).SetClientCertificate(c.ClientCertificate).SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).
 		SetTrusted(c.Trusted).SetCreatedAt(c.CreatedAt).SetUpdatedAt(c.UpdatedAt).Save(ctx)
+	if err != nil && principalUID != "" {
+		_ = s.DeletePrincipal(ctx, principalUID)
+	}
 	return mapConstraint(err)
 }
 
@@ -159,10 +188,19 @@ func (s *Store) DeleteOAuthClient(ctx context.Context, tenantUID, clientID strin
 	).Exec(ctx); err != nil {
 		return err
 	}
+	principalUID := client.PrincipalUID
 	if err := tx.OAuthClient.DeleteOneID(client.ID).Exec(ctx); err != nil {
 		return mapNotFound(err)
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if principalUID != "" {
+		if err := s.DeletePrincipal(ctx, principalUID); err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) UpdateOAuthClientSecret(ctx context.Context, tenantUID, clientID, hash string) error {
@@ -178,8 +216,23 @@ func (s *Store) UpdateOAuthClientSecret(ctx context.Context, tenantUID, clientID
 }
 
 func (s *Store) UpdateOAuthClient(ctx context.Context, tenantUID, clientID string, c domain.OAuthClient) error {
+	existing, err := s.GetOAuthClient(ctx, tenantUID, clientID)
+	if err != nil {
+		return err
+	}
+	principalUID := existing.ServicePrincipalID
+	removePrincipal := ""
+	if !c.Public && principalUID == "" {
+		principalUID, err = s.createLinkedServicePrincipal(ctx, tenantUID, clientID)
+		if err != nil {
+			return mapConstraint(err)
+		}
+	} else if c.Public && principalUID != "" {
+		removePrincipal = principalUID
+		principalUID = ""
+	}
 	n, err := s.client.OAuthClient.Update().Where(oauthclient.TenantUIDEQ(tenantUID), oauthclient.ClientIDEQ(clientID)).
-		SetName(c.Name).SetPublic(c.Public).SetSecretHash(c.SecretHash).SetClientCertificate(c.ClientCertificate).
+		SetName(c.Name).SetPublic(c.Public).SetPrincipalUID(principalUID).SetSecretHash(c.SecretHash).SetClientCertificate(c.ClientCertificate).
 		SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).SetTrusted(c.Trusted).
 		SetUpdatedAt(nowUTC()).Save(ctx)
 	if err != nil {
@@ -188,7 +241,38 @@ func (s *Store) UpdateOAuthClient(ctx context.Context, tenantUID, clientID strin
 	if n == 0 {
 		return ErrNotFound
 	}
+	if removePrincipal != "" {
+		if err := s.DeletePrincipal(ctx, removePrincipal); err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+	}
 	return nil
+}
+
+// EnsureOAuthClientServicePrincipal returns the stable service principal UID
+// linked to a confidential OAuth application, creating it lazily for legacy
+// rows created before the link existed.
+func (s *Store) EnsureOAuthClientServicePrincipal(ctx context.Context, tenantUID, clientID string) (string, error) {
+	client, err := s.GetOAuthClient(ctx, tenantUID, clientID)
+	if err != nil {
+		return "", err
+	}
+	if client.Public {
+		return "", errors.New("application publique sans service principal")
+	}
+	if client.ServicePrincipalID != "" {
+		return client.ServicePrincipalID, nil
+	}
+	uid, err := s.createLinkedServicePrincipal(ctx, tenantUID, clientID)
+	if err != nil {
+		return "", err
+	}
+	if _, err := s.client.OAuthClient.Update().Where(oauthclient.TenantUIDEQ(tenantUID), oauthclient.ClientIDEQ(clientID)).
+		SetPrincipalUID(uid).SetUpdatedAt(nowUTC()).Save(ctx); err != nil {
+		_ = s.DeletePrincipal(ctx, uid)
+		return "", err
+	}
+	return uid, nil
 }
 
 func (s *Store) GetOAuthConsent(ctx context.Context, tenantUID, principalUID, clientID string) ([]string, error) {

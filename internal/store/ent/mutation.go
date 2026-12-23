@@ -6419,6 +6419,7 @@ type OAuthClientMutation struct {
 	client_id           *string
 	name                *string
 	public              *bool
+	principal_uid       *string
 	secret_hash         *string
 	client_certificate  *string
 	redirect_uris       *[]string
@@ -6674,6 +6675,42 @@ func (m *OAuthClientMutation) OldPublic(ctx context.Context) (v bool, err error)
 // ResetPublic resets all changes to the "public" field.
 func (m *OAuthClientMutation) ResetPublic() {
 	m.public = nil
+}
+
+// SetPrincipalUID sets the "principal_uid" field.
+func (m *OAuthClientMutation) SetPrincipalUID(s string) {
+	m.principal_uid = &s
+}
+
+// PrincipalUID returns the value of the "principal_uid" field in the mutation.
+func (m *OAuthClientMutation) PrincipalUID() (r string, exists bool) {
+	v := m.principal_uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPrincipalUID returns the old "principal_uid" field's value of the OAuthClient entity.
+// If the OAuthClient object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OAuthClientMutation) OldPrincipalUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPrincipalUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPrincipalUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPrincipalUID: %w", err)
+	}
+	return oldValue.PrincipalUID, nil
+}
+
+// ResetPrincipalUID resets all changes to the "principal_uid" field.
+func (m *OAuthClientMutation) ResetPrincipalUID() {
+	m.principal_uid = nil
 }
 
 // SetSecretHash sets the "secret_hash" field.
@@ -7020,7 +7057,7 @@ func (m *OAuthClientMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *OAuthClientMutation) Fields() []string {
-	fields := make([]string, 0, 11)
+	fields := make([]string, 0, 12)
 	if m.tenant_uid != nil {
 		fields = append(fields, oauthclient.FieldTenantUID)
 	}
@@ -7032,6 +7069,9 @@ func (m *OAuthClientMutation) Fields() []string {
 	}
 	if m.public != nil {
 		fields = append(fields, oauthclient.FieldPublic)
+	}
+	if m.principal_uid != nil {
+		fields = append(fields, oauthclient.FieldPrincipalUID)
 	}
 	if m.secret_hash != nil {
 		fields = append(fields, oauthclient.FieldSecretHash)
@@ -7070,6 +7110,8 @@ func (m *OAuthClientMutation) Field(name string) (ent.Value, bool) {
 		return m.Name()
 	case oauthclient.FieldPublic:
 		return m.Public()
+	case oauthclient.FieldPrincipalUID:
+		return m.PrincipalUID()
 	case oauthclient.FieldSecretHash:
 		return m.SecretHash()
 	case oauthclient.FieldClientCertificate:
@@ -7101,6 +7143,8 @@ func (m *OAuthClientMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldName(ctx)
 	case oauthclient.FieldPublic:
 		return m.OldPublic(ctx)
+	case oauthclient.FieldPrincipalUID:
+		return m.OldPrincipalUID(ctx)
 	case oauthclient.FieldSecretHash:
 		return m.OldSecretHash(ctx)
 	case oauthclient.FieldClientCertificate:
@@ -7151,6 +7195,13 @@ func (m *OAuthClientMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetPublic(v)
+		return nil
+	case oauthclient.FieldPrincipalUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPrincipalUID(v)
 		return nil
 	case oauthclient.FieldSecretHash:
 		v, ok := value.(string)
@@ -7276,6 +7327,9 @@ func (m *OAuthClientMutation) ResetField(name string) error {
 		return nil
 	case oauthclient.FieldPublic:
 		m.ResetPublic()
+		return nil
+	case oauthclient.FieldPrincipalUID:
+		m.ResetPrincipalUID()
 		return nil
 	case oauthclient.FieldSecretHash:
 		m.ResetSecretHash()

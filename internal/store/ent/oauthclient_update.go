@@ -85,6 +85,20 @@ func (_u *OAuthClientUpdate) SetNillablePublic(v *bool) *OAuthClientUpdate {
 	return _u
 }
 
+// SetPrincipalUID sets the "principal_uid" field.
+func (_u *OAuthClientUpdate) SetPrincipalUID(v string) *OAuthClientUpdate {
+	_u.mutation.SetPrincipalUID(v)
+	return _u
+}
+
+// SetNillablePrincipalUID sets the "principal_uid" field if the given value is not nil.
+func (_u *OAuthClientUpdate) SetNillablePrincipalUID(v *string) *OAuthClientUpdate {
+	if v != nil {
+		_u.SetPrincipalUID(*v)
+	}
+	return _u
+}
+
 // SetSecretHash sets the "secret_hash" field.
 func (_u *OAuthClientUpdate) SetSecretHash(v string) *OAuthClientUpdate {
 	_u.mutation.SetSecretHash(v)
@@ -240,6 +254,11 @@ func (_u *OAuthClientUpdate) check() error {
 			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "OAuthClient.name": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.PrincipalUID(); ok {
+		if err := oauthclient.PrincipalUIDValidator(v); err != nil {
+			return &ValidationError{Name: "principal_uid", err: fmt.Errorf(`ent: validator failed for field "OAuthClient.principal_uid": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.SecretHash(); ok {
 		if err := oauthclient.SecretHashValidator(v); err != nil {
 			return &ValidationError{Name: "secret_hash", err: fmt.Errorf(`ent: validator failed for field "OAuthClient.secret_hash": %w`, err)}
@@ -271,6 +290,9 @@ func (_u *OAuthClientUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	}
 	if value, ok := _u.mutation.Public(); ok {
 		_spec.SetField(oauthclient.FieldPublic, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.PrincipalUID(); ok {
+		_spec.SetField(oauthclient.FieldPrincipalUID, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.SecretHash(); ok {
 		_spec.SetField(oauthclient.FieldSecretHash, field.TypeString, value)
@@ -381,6 +403,20 @@ func (_u *OAuthClientUpdateOne) SetPublic(v bool) *OAuthClientUpdateOne {
 func (_u *OAuthClientUpdateOne) SetNillablePublic(v *bool) *OAuthClientUpdateOne {
 	if v != nil {
 		_u.SetPublic(*v)
+	}
+	return _u
+}
+
+// SetPrincipalUID sets the "principal_uid" field.
+func (_u *OAuthClientUpdateOne) SetPrincipalUID(v string) *OAuthClientUpdateOne {
+	_u.mutation.SetPrincipalUID(v)
+	return _u
+}
+
+// SetNillablePrincipalUID sets the "principal_uid" field if the given value is not nil.
+func (_u *OAuthClientUpdateOne) SetNillablePrincipalUID(v *string) *OAuthClientUpdateOne {
+	if v != nil {
+		_u.SetPrincipalUID(*v)
 	}
 	return _u
 }
@@ -553,6 +589,11 @@ func (_u *OAuthClientUpdateOne) check() error {
 			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "OAuthClient.name": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.PrincipalUID(); ok {
+		if err := oauthclient.PrincipalUIDValidator(v); err != nil {
+			return &ValidationError{Name: "principal_uid", err: fmt.Errorf(`ent: validator failed for field "OAuthClient.principal_uid": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.SecretHash(); ok {
 		if err := oauthclient.SecretHashValidator(v); err != nil {
 			return &ValidationError{Name: "secret_hash", err: fmt.Errorf(`ent: validator failed for field "OAuthClient.secret_hash": %w`, err)}
@@ -601,6 +642,9 @@ func (_u *OAuthClientUpdateOne) sqlSave(ctx context.Context) (_node *OAuthClient
 	}
 	if value, ok := _u.mutation.Public(); ok {
 		_spec.SetField(oauthclient.FieldPublic, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.PrincipalUID(); ok {
+		_spec.SetField(oauthclient.FieldPrincipalUID, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.SecretHash(); ok {
 		_spec.SetField(oauthclient.FieldSecretHash, field.TypeString, value)

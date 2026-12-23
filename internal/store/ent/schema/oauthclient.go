@@ -21,6 +21,7 @@ func (OAuthClient) Fields() []ent.Field {
 		field.String("client_id").MaxLen(64),
 		field.String("name").MaxLen(128),
 		field.Bool("public").Default(false),
+		field.String("principal_uid").MaxLen(64).Default(""),
 		field.String("secret_hash").MaxLen(128).Default(""),
 		field.Text("client_certificate").Default(""),
 		field.JSON("redirect_uris", []string{}).Optional(),

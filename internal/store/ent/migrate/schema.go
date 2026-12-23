@@ -259,6 +259,7 @@ var (
 		{Name: "client_id", Type: field.TypeString, Size: 64},
 		{Name: "name", Type: field.TypeString, Size: 128},
 		{Name: "public", Type: field.TypeBool, Default: false},
+		{Name: "principal_uid", Type: field.TypeString, Size: 64, Default: ""},
 		{Name: "secret_hash", Type: field.TypeString, Size: 128, Default: ""},
 		{Name: "client_certificate", Type: field.TypeString, Size: 2147483647, Default: ""},
 		{Name: "redirect_uris", Type: field.TypeJSON, Nullable: true},

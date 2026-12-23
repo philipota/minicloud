@@ -106,6 +106,7 @@ func resourceApplication() *schema.Resource {
 			}
 			d.SetId(created.Application.ClientID)
 			_ = d.Set("client_id", created.Application.ClientID)
+			_ = d.Set("service_principal_id", created.Application.ServicePrincipalID)
 			_ = d.Set("client_secret", created.ClientSecret)
 			return nil
 		},
@@ -128,6 +129,7 @@ func resourceApplication() *schema.Resource {
 			_ = d.Set("redirect_uris", app.RedirectURIs)
 			_ = d.Set("scopes", app.Scopes)
 			_ = d.Set("client_id", app.ClientID)
+			_ = d.Set("service_principal_id", app.ServicePrincipalID)
 			_ = d.Set("client_certificate", app.ClientCertificate)
 			if app.Public {
 				_ = d.Set("client_secret", "")
@@ -217,16 +219,17 @@ func resourceApplication() *schema.Resource {
 		},
 		Importer: &schema.ResourceImporter{StateContext: importPassthrough},
 		Schema: map[string]*schema.Schema{
-			"tenant":             {Type: schema.TypeString, Optional: true, ForceNew: true},
-			"name":               {Type: schema.TypeString, Required: true},
-			"public":             {Type: schema.TypeBool, Optional: true, Default: false},
-			"trusted":            {Type: schema.TypeBool, Optional: true, Default: false},
-			"redirect_uris":      {Type: schema.TypeList, Required: true, MinItems: 1, Elem: &schema.Schema{Type: schema.TypeString}},
-			"client_certificate": {Type: schema.TypeString, Optional: true, Description: "Optional PEM client certificate for private_key_jwt authentication"},
-			"scopes":             {Type: schema.TypeList, Optional: true, Computed: true, Elem: &schema.Schema{Type: schema.TypeString}},
-			"rotation_token":     {Type: schema.TypeString, Optional: true, Description: "Arbitrary value; changing it rotates the application client secret"},
-			"client_id":          {Type: schema.TypeString, Computed: true},
-			"client_secret":      {Type: schema.TypeString, Computed: true, Sensitive: true},
+			"tenant":               {Type: schema.TypeString, Optional: true, ForceNew: true},
+			"name":                 {Type: schema.TypeString, Required: true},
+			"public":               {Type: schema.TypeBool, Optional: true, Default: false},
+			"trusted":              {Type: schema.TypeBool, Optional: true, Default: false},
+			"redirect_uris":        {Type: schema.TypeList, Required: true, MinItems: 1, Elem: &schema.Schema{Type: schema.TypeString}},
+			"client_certificate":   {Type: schema.TypeString, Optional: true, Description: "Optional PEM client certificate for private_key_jwt authentication"},
+			"scopes":               {Type: schema.TypeList, Optional: true, Computed: true, Elem: &schema.Schema{Type: schema.TypeString}},
+			"rotation_token":       {Type: schema.TypeString, Optional: true, Description: "Arbitrary value; changing it rotates the application client secret"},
+			"client_id":            {Type: schema.TypeString, Computed: true},
+			"service_principal_id": {Type: schema.TypeString, Computed: true},
+			"client_secret":        {Type: schema.TypeString, Computed: true, Sensitive: true},
 		},
 	}
 }

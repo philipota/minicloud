@@ -84,6 +84,7 @@
       <div class="form-grid" style="margin-top:1rem">
         <dl class="kv">
           <dt>Client ID</dt><dd class="mono">{client.clientId}</dd>
+          <dt>Service principal lié</dt><dd class="mono">{client.servicePrincipalId || "—"}</dd>
           <dt>Type</dt><dd>{client.public ? "Public · PKCE" : "Confidentiel"}</dd>
           <dt>Trusted</dt><dd>{client.trusted ? "Oui" : "Non"}</dd>
           <dt>Redirect URIs</dt><dd class="mono">{(client.redirectUris || []).join(", ") || "—"}</dd>

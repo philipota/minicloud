@@ -74,6 +74,11 @@ func Public(v bool) predicate.OAuthClient {
 	return predicate.OAuthClient(sql.FieldEQ(FieldPublic, v))
 }
 
+// PrincipalUID applies equality check predicate on the "principal_uid" field. It's identical to PrincipalUIDEQ.
+func PrincipalUID(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldEQ(FieldPrincipalUID, v))
+}
+
 // SecretHash applies equality check predicate on the "secret_hash" field. It's identical to SecretHashEQ.
 func SecretHash(v string) predicate.OAuthClient {
 	return predicate.OAuthClient(sql.FieldEQ(FieldSecretHash, v))
@@ -302,6 +307,71 @@ func PublicEQ(v bool) predicate.OAuthClient {
 // PublicNEQ applies the NEQ predicate on the "public" field.
 func PublicNEQ(v bool) predicate.OAuthClient {
 	return predicate.OAuthClient(sql.FieldNEQ(FieldPublic, v))
+}
+
+// PrincipalUIDEQ applies the EQ predicate on the "principal_uid" field.
+func PrincipalUIDEQ(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldEQ(FieldPrincipalUID, v))
+}
+
+// PrincipalUIDNEQ applies the NEQ predicate on the "principal_uid" field.
+func PrincipalUIDNEQ(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldNEQ(FieldPrincipalUID, v))
+}
+
+// PrincipalUIDIn applies the In predicate on the "principal_uid" field.
+func PrincipalUIDIn(vs ...string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldIn(FieldPrincipalUID, vs...))
+}
+
+// PrincipalUIDNotIn applies the NotIn predicate on the "principal_uid" field.
+func PrincipalUIDNotIn(vs ...string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldNotIn(FieldPrincipalUID, vs...))
+}
+
+// PrincipalUIDGT applies the GT predicate on the "principal_uid" field.
+func PrincipalUIDGT(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldGT(FieldPrincipalUID, v))
+}
+
+// PrincipalUIDGTE applies the GTE predicate on the "principal_uid" field.
+func PrincipalUIDGTE(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldGTE(FieldPrincipalUID, v))
+}
+
+// PrincipalUIDLT applies the LT predicate on the "principal_uid" field.
+func PrincipalUIDLT(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldLT(FieldPrincipalUID, v))
+}
+
+// PrincipalUIDLTE applies the LTE predicate on the "principal_uid" field.
+func PrincipalUIDLTE(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldLTE(FieldPrincipalUID, v))
+}
+
+// PrincipalUIDContains applies the Contains predicate on the "principal_uid" field.
+func PrincipalUIDContains(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldContains(FieldPrincipalUID, v))
+}
+
+// PrincipalUIDHasPrefix applies the HasPrefix predicate on the "principal_uid" field.
+func PrincipalUIDHasPrefix(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldHasPrefix(FieldPrincipalUID, v))
+}
+
+// PrincipalUIDHasSuffix applies the HasSuffix predicate on the "principal_uid" field.
+func PrincipalUIDHasSuffix(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldHasSuffix(FieldPrincipalUID, v))
+}
+
+// PrincipalUIDEqualFold applies the EqualFold predicate on the "principal_uid" field.
+func PrincipalUIDEqualFold(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldEqualFold(FieldPrincipalUID, v))
+}
+
+// PrincipalUIDContainsFold applies the ContainsFold predicate on the "principal_uid" field.
+func PrincipalUIDContainsFold(v string) predicate.OAuthClient {
+	return predicate.OAuthClient(sql.FieldContainsFold(FieldPrincipalUID, v))
 }
 
 // SecretHashEQ applies the EQ predicate on the "secret_hash" field.

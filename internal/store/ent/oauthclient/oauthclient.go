@@ -19,6 +19,8 @@ const (
 	FieldName = "name"
 	// FieldPublic holds the string denoting the public field in the database.
 	FieldPublic = "public"
+	// FieldPrincipalUID holds the string denoting the principal_uid field in the database.
+	FieldPrincipalUID = "principal_uid"
 	// FieldSecretHash holds the string denoting the secret_hash field in the database.
 	FieldSecretHash = "secret_hash"
 	// FieldClientCertificate holds the string denoting the client_certificate field in the database.
@@ -44,6 +46,7 @@ var Columns = []string{
 	FieldClientID,
 	FieldName,
 	FieldPublic,
+	FieldPrincipalUID,
 	FieldSecretHash,
 	FieldClientCertificate,
 	FieldRedirectUris,
@@ -72,6 +75,10 @@ var (
 	NameValidator func(string) error
 	// DefaultPublic holds the default value on creation for the "public" field.
 	DefaultPublic bool
+	// DefaultPrincipalUID holds the default value on creation for the "principal_uid" field.
+	DefaultPrincipalUID string
+	// PrincipalUIDValidator is a validator for the "principal_uid" field. It is called by the builders before save.
+	PrincipalUIDValidator func(string) error
 	// DefaultSecretHash holds the default value on creation for the "secret_hash" field.
 	DefaultSecretHash string
 	// SecretHashValidator is a validator for the "secret_hash" field. It is called by the builders before save.
@@ -108,6 +115,11 @@ func ByName(opts ...sql.OrderTermOption) OrderOption {
 // ByPublic orders the results by the public field.
 func ByPublic(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldPublic, opts...).ToFunc()
+}
+
+// ByPrincipalUID orders the results by the principal_uid field.
+func ByPrincipalUID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPrincipalUID, opts...).ToFunc()
 }
 
 // BySecretHash orders the results by the secret_hash field.

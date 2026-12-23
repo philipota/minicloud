@@ -347,13 +347,14 @@ func (c *Client) DeleteRole(ctx context.Context, name string) error {
 }
 
 type Application struct {
-	ClientID          string   `json:"clientId"`
-	Name              string   `json:"name"`
-	Public            bool     `json:"public"`
-	Trusted           bool     `json:"trusted,omitempty"`
-	RedirectURIs      []string `json:"redirectUris"`
-	Scopes            []string `json:"scopes"`
-	ClientCertificate string   `json:"clientCertificate,omitempty"`
+	ClientID           string   `json:"clientId"`
+	Name               string   `json:"name"`
+	Public             bool     `json:"public"`
+	Trusted            bool     `json:"trusted,omitempty"`
+	ServicePrincipalID string   `json:"servicePrincipalId,omitempty"`
+	RedirectURIs       []string `json:"redirectUris"`
+	Scopes             []string `json:"scopes"`
+	ClientCertificate  string   `json:"clientCertificate,omitempty"`
 }
 
 type ApplicationCreated struct {

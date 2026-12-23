@@ -259,18 +259,24 @@ func init() {
 	oauthclientDescPublic := oauthclientFields[3].Descriptor()
 	// oauthclient.DefaultPublic holds the default value on creation for the public field.
 	oauthclient.DefaultPublic = oauthclientDescPublic.Default.(bool)
+	// oauthclientDescPrincipalUID is the schema descriptor for principal_uid field.
+	oauthclientDescPrincipalUID := oauthclientFields[4].Descriptor()
+	// oauthclient.DefaultPrincipalUID holds the default value on creation for the principal_uid field.
+	oauthclient.DefaultPrincipalUID = oauthclientDescPrincipalUID.Default.(string)
+	// oauthclient.PrincipalUIDValidator is a validator for the "principal_uid" field. It is called by the builders before save.
+	oauthclient.PrincipalUIDValidator = oauthclientDescPrincipalUID.Validators[0].(func(string) error)
 	// oauthclientDescSecretHash is the schema descriptor for secret_hash field.
-	oauthclientDescSecretHash := oauthclientFields[4].Descriptor()
+	oauthclientDescSecretHash := oauthclientFields[5].Descriptor()
 	// oauthclient.DefaultSecretHash holds the default value on creation for the secret_hash field.
 	oauthclient.DefaultSecretHash = oauthclientDescSecretHash.Default.(string)
 	// oauthclient.SecretHashValidator is a validator for the "secret_hash" field. It is called by the builders before save.
 	oauthclient.SecretHashValidator = oauthclientDescSecretHash.Validators[0].(func(string) error)
 	// oauthclientDescClientCertificate is the schema descriptor for client_certificate field.
-	oauthclientDescClientCertificate := oauthclientFields[5].Descriptor()
+	oauthclientDescClientCertificate := oauthclientFields[6].Descriptor()
 	// oauthclient.DefaultClientCertificate holds the default value on creation for the client_certificate field.
 	oauthclient.DefaultClientCertificate = oauthclientDescClientCertificate.Default.(string)
 	// oauthclientDescTrusted is the schema descriptor for trusted field.
-	oauthclientDescTrusted := oauthclientFields[8].Descriptor()
+	oauthclientDescTrusted := oauthclientFields[9].Descriptor()
 	// oauthclient.DefaultTrusted holds the default value on creation for the trusted field.
 	oauthclient.DefaultTrusted = oauthclientDescTrusted.Default.(bool)
 	oauthconsentFields := schema.OAuthConsent{}.Fields()

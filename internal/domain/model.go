@@ -197,17 +197,18 @@ type Token struct {
 }
 
 type OAuthClient struct {
-	TenantUID         string    `json:"tenantUid"`
-	ClientID          string    `json:"clientId"`
-	Name              string    `json:"name"`
-	Public            bool      `json:"public"`
-	SecretHash        string    `json:"-"`
-	ClientCertificate string    `json:"clientCertificate,omitempty"`
-	RedirectURIs      []string  `json:"redirectUris"`
-	Scopes            []string  `json:"scopes"`
-	Trusted           bool      `json:"trusted"`
-	CreatedAt         time.Time `json:"createdAt"`
-	UpdatedAt         time.Time `json:"updatedAt"`
+	TenantUID          string    `json:"tenantUid"`
+	ClientID           string    `json:"clientId"`
+	Name               string    `json:"name"`
+	Public             bool      `json:"public"`
+	ServicePrincipalID string    `json:"servicePrincipalId,omitempty"`
+	SecretHash         string    `json:"-"`
+	ClientCertificate  string    `json:"clientCertificate,omitempty"`
+	RedirectURIs       []string  `json:"redirectUris"`
+	Scopes             []string  `json:"scopes"`
+	Trusted            bool      `json:"trusted"`
+	CreatedAt          time.Time `json:"createdAt"`
+	UpdatedAt          time.Time `json:"updatedAt"`
 }
 
 type AppRole struct {
