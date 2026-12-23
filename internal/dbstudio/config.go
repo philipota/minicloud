@@ -92,9 +92,10 @@ func NormalizeTenantConfig(cfg TenantConfig) TenantConfig {
 	if cfg.GovernanceSchema == "" {
 		cfg.GovernanceSchema = "bridge"
 	}
-	if cfg.OIDCClientID == "" {
-		cfg.OIDCClientID = "minicloud-dbstudio"
-	}
+	// DB Studio always uses the managed OIDC client. Ignore any other value
+	// supplied by clients so the stored configuration cannot drift from the
+	// client actually created by MiniCloud Identity.
+	cfg.OIDCClientID = "minicloud-dbstudio"
 	return cfg
 }
 

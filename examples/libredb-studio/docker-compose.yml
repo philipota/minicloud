@@ -20,8 +20,11 @@ services:
       retries: 10
 
   libredb-studio:
-    image: ${LIBREDB_STUDIO_IMAGE:-ghcr.io/libredb/libredb-studio:latest}
+    image: ${LIBREDB_STUDIO_IMAGE:-ghcr.io/libredb/libredb-studio:2.5.0}
     restart: unless-stopped
+    user: "1001:1001"
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       libredb-governance-db:
         condition: service_healthy

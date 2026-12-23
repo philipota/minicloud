@@ -48,6 +48,13 @@ func TestTenantConfigValidationAndRoundTrip(t *testing.T) {
 	if saved.OIDCClientID != "minicloud-dbstudio" {
 		t.Fatalf("oidc client=%q", saved.OIDCClientID)
 	}
+	// A caller-supplied OIDC client id cannot drift from the managed client.
+	custom := saved
+	custom.OIDCClientID = "another-client"
+	normalized := NormalizeTenantConfig(custom)
+	if normalized.OIDCClientID != "minicloud-dbstudio" {
+		t.Fatalf("managed oidc client was overridden: %q", normalized.OIDCClientID)
+	}
 	// Stale version is rejected.
 	if _, _, err := SaveTenantConfig(ctx, st, ten.UID, saved, 0, "tester"); err == nil {
 		t.Fatal("expected stale version error")

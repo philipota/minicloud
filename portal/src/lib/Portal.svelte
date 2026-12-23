@@ -33,7 +33,7 @@
     catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], sharedAccounts: {}, sharedConfigs: {}, sharedPrincipalUid: "", createdMeeting: null, selectedMeeting: null, resyncResult: null, settings: {}, roles: [],
     messagingBrokerNamespace: "default", messagingBrokerQueues: [], messagingBrokerTopics: [], messagingBrokerSubscriptions: [], messagingBrokerMessages: [],
     dnsSubscription: "default", dnsGroup: "default", dnsZone: "", dnsZones: [], dnsRecords: [],
-    platformHealth: null, pkiStatus: null, vpnPeers: [], vpnPeerConfig: null, dbstudio: null,
+    platformHealth: null, pkiStatus: null, vpnPeers: [], vpnPeerConfig: null, dbstudio: null, dbstudioConnections: [],
     resourceCredentials: [], issuedCredential: null,
     servicePrincipals: [], localUsers: [], applications: [], principalGroups: [],
     principals: [], managedIdentities: [], assignments: [], vaultSets: [],
@@ -168,6 +168,10 @@
         app.platformHealth = await api.get("/api/v1/health").catch(() => null);
         app.pkiStatus = await api.get("/api/v1/pki/status").catch(() => null);
         app.dbstudio = await api.get(`/api/v1/tenants/${t}/dbstudio/status`).catch(() => null);
+        app.dbstudioConnections = [];
+        if (app.dbstudio?.config?.enabled && (app.sharedAccess || []).some((a: any) => a.serviceId === "dbstudio" && a.canUse)) {
+          try { app.dbstudioConnections = (await api.get(`/api/v1/tenants/${t}/dbstudio/connections`)).items || []; } catch { app.dbstudioConnections = []; }
+        }
         app.vpnPeers = [];
         if (app.me?.kind === "user" && (app.sharedAccess || []).some((a: any) => a.serviceId === "vpn" && a.canConnect)) {
           try { app.vpnPeers = (await api.get(`/api/v1/tenants/${t}/shared-services/vpn/peers`)).items || []; } catch { app.vpnPeers = []; }

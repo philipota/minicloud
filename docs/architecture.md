@@ -201,6 +201,12 @@ Documentation complète : [docs/](README.md)
   SQL/S3/Messaging/Drive/Git restent derrière les contrats de service, couverts
   par les tests de conformité (`providers/contracts.go`,
   `providers/conformance_test.go`).
+- **MiniCloud Database Studio** (`shared/dbstudio/use` + `databases/read`) :
+  intégration à un LibreDB Studio **externe** (composant plateforme exploité par
+  l'opérateur) en mode gouvernance PostgreSQL. MiniCloud projette les bases SQL
+  autorisées, scelle les credentials read-only dédiés en `lsb1`, révoque les
+  accès et sessions et expose API/CLI/portail + audit ; configuration et
+  exploitation dans [operations/libredb-studio.md](operations/libredb-studio.md).
 - **MiniCloud Notify natif** (`notify/notify`, sans conteneur) : canaux et
   messages gérés par le control plane (stockés dans les outputs de la
   ressource), actions `put-channel`, `delete-channel`, `publish`,

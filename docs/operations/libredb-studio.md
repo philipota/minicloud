@@ -80,6 +80,24 @@ Le contrôleur MiniCloud publie la projection à chaque passe
 (`reconcileIntervalSeconds`, 30 s par défaut). La désactivation/suppression d'un
 utilisateur retire ses grants et publie une révocation de session Studio.
 
+La réconciliation conserve un état **non secret** des connexions provisionnées
+(identifiant de connexion, ressource, base, nom d'utilisateur read-only) dans
+les réglages du tenant. Lorsqu'une base ou une connexion disparaît, l'utilisateur
+SQL dédié est révoqué ; une révocation impossible est conservée dans l'état et
+réessayée à la passe suivante sans bloquer la publication courante. Lorsque le
+service est désactivé, la projection publiée devient vide (plus aucune
+connexion ni aucun grant) et les sessions Studio sont révoquées. Les mots de
+passe read-only ne sont jamais persistés dans cet état.
+
+`GET /api/v1/tenants/{tenant}/dbstudio/status` est accessible avec
+`settings/read` (détails d'administration complets) ou `shared/dbstudio/use`
+(état synthétique sans diagnostic interne) afin que le portail puisse afficher
+le bouton d'ouverture et les connexions autorisées. `oidcClientId` est toujours
+normalisé vers le client géré `minicloud-dbstudio` ; toute autre valeur fournie
+par un appelant est ignorée. Le secret client OIDC doit être généré/roté via
+`client-secret` avant la première connexion de Studio : un client confidentiel
+sans secret enregistré refuse l'authentification.
+
 ## Configuration du composant externe
 
 Prérequis : PostgreSQL 15+ pour la gouvernance et le stockage interne Studio,
@@ -158,6 +176,11 @@ Sauvegarder le PostgreSQL de gouvernance et conserver l'escrow des anciennes
 clés privées aussi longtemps que des backups contenant leurs enveloppes sont
 conservés.
 
+Notes pour le compose local : le PostgreSQL de l'exemple n'expose pas TLS.
+Utiliser `sslmode=disable` dans les deux URLs PostgreSQL uniquement sur ce réseau
+Docker isolé et non publié ; en production, utiliser `sslmode=verify-full` avec la
+CA interne et `NODE_EXTRA_CA_CERTS`.
+
 ## Audit, limites et dépannage
 
 - Les événements de requête sont exposés par
@@ -169,6 +192,9 @@ conservés.
   est absent/ancien ou si un canari échoue, `unavailable` si la gouvernance ne
   répond pas.
 - Un Studio et un schéma de gouvernance par tenant ; PostgreSQL 15+ requis.
+  Le schéma de gouvernance doit être migré (`governance.sql`) avant la première
+  publication ; les rôles `libredb_platform` et `libredb_studio` sont créés par
+  la migration (rôles NOLOGIN à compléter avec les connexions/mots de passe).
 - TiDB utilise le driver LibreDB `mysql` avec ses limites connues
   (statistiques initiales, slow-query vide, maintenance limitée à Analyze).
   MiniCloud n'expose pas encore de type de ressource `sql/tidb` : le pont est
@@ -178,6 +204,19 @@ conservés.
   dédié (`SELECT`/`SHOW VIEW`, PostgreSQL `default_transaction_read_only`). En
   cas de compromission d'un mot de passe read-only, lancer un `resync` après
   rotation de la clé ou supprimer la connexion pour retirer l'accès.
+- La révocation d'un utilisateur SQL read-only nécessite que la ressource SQL
+  soit encore connue de MiniCloud pour ouvrir une connexion d'administration.
+  Pour une base MiniCloud managée, la suppression de la ressource détruit
+  l'instance et l'utilisateur avec elle. Pour une base externe retirée de
+  MiniCloud sans être détruite, révoquer manuellement le compte
+  `mc_ro_<hash>` sur la base avant de supprimer la ressource. De même, si un
+  utilisateur read-only a été supprimé hors bande alors que la connexion reste
+  inchangée, mettre à jour la définition ou la clé de scellement (ce qui force
+  un reprovisionnement) ou recréer la connexion.
+- Le portail affiche les connexions autorisées de l'utilisateur (métadonnées
+  seulement : nom, base, moteur, groupe, lecture seule) et le lien d'ouverture.
+  Les hôtes/ports internes détaillés restent disponibles via l'API
+  `connections` mais aucun mot de passe, enveloppe ou secret n'est renvoyé.
 - La version LibreDB et les fichiers du contrat v1 sont épinglés dans
   `internal/dbstudio/contract/` ; mettre à jour la version, rejouer les tests de
   conformité et vérifier la compatibilité du contrat avant tout changement

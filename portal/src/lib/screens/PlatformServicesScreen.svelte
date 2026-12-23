@@ -209,6 +209,26 @@
             <div class="row" style="margin-top:.75rem">
               <a class="btn btn-primary" href={app.dbstudio.effectiveUrl} target="_blank" rel="noopener noreferrer">Ouvrir DB Studio</a>
             </div>
+            {#if app.dbstudioConnections?.length}
+              <div class="table-wrap" style="margin-top:.75rem">
+                <table class="table">
+                  <thead><tr><th>Base</th><th>Ressource</th><th>Moteur</th><th>Groupe</th><th>Accès</th></tr></thead>
+                  <tbody>
+                    {#each app.dbstudioConnections as connection}
+                      <tr>
+                        <td><strong>{connection.name}</strong><div class="small muted mono">{connection.database}</div></td>
+                        <td class="small">{connection.project || "—"} / {connection.resourceGroup || "—"} / {connection.resource || "—"}</td>
+                        <td><span class="tag">{connection.engine}</span></td>
+                        <td class="small muted">{connection.group || "—"}</td>
+                        <td><span class="tag ok">Lecture seule</span></td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              </div>
+            {:else}
+              <p class="small muted" style="margin-top:.5rem">Aucune base SQL autorisée pour votre compte.</p>
+            {/if}
           {:else if !selectedAccess?.canUse}
             <p class="small muted" style="margin-top:.75rem">Permission <code>shared/dbstudio/use</code> requise.</p>
           {/if}

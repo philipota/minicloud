@@ -15,6 +15,26 @@ import (
 	"github.com/philipota/minicloud/internal/store"
 )
 
+// dbstudioTenantAllow resolves the tenant and accepts any of the supplied
+// permissions. It is used for read endpoints such as status that are useful to
+// both tenant administrators and authorized DB Studio users.
+func (s *Server) dbstudioTenantAllow(w http.ResponseWriter, r *http.Request, actions ...rbac.Action) (auth.Principal, domain.Tenant, bool) {
+	p, _ := s.principal(r)
+	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
+	if err != nil || ten.UID != p.TenantUID {
+		writeErr(w, 404, "not_found", "tenant introuvable", nil)
+		return auth.Principal{}, domain.Tenant{}, false
+	}
+	scope := rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}
+	for _, action := range actions {
+		if s.allowed(p, action, scope) {
+			return p, ten, true
+		}
+	}
+	writeErr(w, 403, "forbidden", "permission refusée", nil)
+	return auth.Principal{}, domain.Tenant{}, false
+}
+
 func (s *Server) dbstudioInternalDomain() string {
 	if value := strings.TrimSpace(s.cfg.PublicURL); value != "" {
 		if idx := strings.Index(value, "://"); idx >= 0 {
@@ -222,7 +242,7 @@ func (s *Server) handleDBStudioConnections(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleDBStudioStatus(w http.ResponseWriter, r *http.Request) {
-	_, ten, ok := s.sharedAdminTenant(w, r, rbac.ActionSettingsRead)
+	p, ten, ok := s.dbstudioTenantAllow(w, r, rbac.ActionSettingsRead, rbac.ActionSharedDBStudioUse)
 	if !ok {
 		return
 	}
@@ -232,11 +252,11 @@ func (s *Server) handleDBStudioStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := dbstudio.Status{State: "not_configured", Message: "gouvernance DB Studio non configurée"}
-	if strings.TrimSpace(dbstudio.GovernanceDSN()) == "" {
-		if !cfg.Enabled {
-			status.State = "disabled"
-			status.Message = "service désactivé"
-		}
+	if !cfg.Enabled {
+		status.State = "disabled"
+		status.Message = "service désactivé"
+	} else if strings.TrimSpace(dbstudio.GovernanceDSN()) == "" {
+		// Keep not_configured when enabled but the operator DSN is absent.
 	} else if pub, perr := s.openDBStudioPublisher(r.Context(), cfg); perr != nil {
 		status.State, status.Message = "degraded", perr.Error()
 	} else if pub != nil {
@@ -246,6 +266,20 @@ func (s *Server) handleDBStudioStatus(w http.ResponseWriter, r *http.Request) {
 		} else {
 			status.State, status.Message = "unavailable", "gouvernance DB Studio indisponible"
 		}
+	}
+	// Regular users only need to know whether Studio is usable. Detailed
+	// governance diagnostics (database errors, heartbeat details, schema key
+	// metadata) stay restricted to settings/read administrators.
+	scope := rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}
+	privileged := s.allowed(p, rbac.ActionSettingsRead, scope)
+	if !privileged {
+		status.Message = ""
+		status.InstanceID = ""
+		status.ListenerState = ""
+		status.SnapshotLoadedAt = nil
+		status.LastSeenAt = nil
+		status.ContractVersion = 0
+		status.Canary = nil
 	}
 	writeJSON(w, 200, map[string]any{
 		"config": cfg, "version": version, "effectiveUrl": s.dbstudioEffectiveURL(ten, cfg),
@@ -282,22 +316,6 @@ func (s *Server) handleDBStudioResync(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	cfg, _, err := dbstudio.LoadTenantConfig(r.Context(), s.deps.Store, ten.UID)
-	if err != nil {
-		writeErr(w, 500, "internal_error", "lecture de la configuration DB Studio impossible", nil)
-		return
-	}
-	pub, err := s.openDBStudioPublisher(r.Context(), cfg)
-	if err != nil {
-		writeErr(w, 503, "dbstudio_unavailable", "gouvernance DB Studio indisponible", nil)
-		return
-	}
-	if pub == nil {
-		s.record(r, p, ten.UID, "", "dbstudio.resync", ten.UID, "dbstudio", "Succeeded", map[string]any{"status": "not_configured"})
-		writeJSON(w, 200, map[string]any{"status": "not_configured"})
-		return
-	}
-	defer pub.Close()
 	reconciler := dbstudio.NewReconciler(s.deps.Store, s.deps.Resources)
 	result, err := reconciler.SyncTenant(r.Context(), ten)
 	if err != nil {
@@ -310,7 +328,7 @@ func (s *Server) handleDBStudioResync(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDBStudioAccess(w http.ResponseWriter, r *http.Request) {
-	_, ten, ok := s.sharedAdminTenant(w, r, rbac.ActionResourcesRead)
+	_, ten, ok := s.dbstudioTenantAllow(w, r, rbac.ActionResourcesRead, rbac.ActionSharedDBStudioUse)
 	if !ok {
 		return
 	}

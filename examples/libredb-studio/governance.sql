@@ -132,6 +132,7 @@ CREATE OR REPLACE VIEW "bridge".query_events_v1 WITH (security_barrier = true, s
          statement, statement_truncated, statement_fingerprint, unit_index, row_count, duration_ms, status,
          error_code, error_message, correlation_id, transaction_id, transaction_outcome, client_ip
   FROM "bridge".query_event WHERE contract_version = 1;
+ALTER VIEW "bridge".query_events_v1 ALTER COLUMN contract_version SET DEFAULT 1;
 
 CREATE OR REPLACE VIEW "bridge".studio_instances_v1 WITH (security_barrier = true, security_invoker = false) AS
   SELECT instance_id, studio_version, supported_contracts, contract_version, keyring_kids, listener_state,

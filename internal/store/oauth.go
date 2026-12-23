@@ -13,6 +13,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/oauthclient"
 	"github.com/philipota/minicloud/internal/store/ent/oauthconsent"
 	"github.com/philipota/minicloud/internal/store/ent/oauthrefreshtoken"
+	"github.com/philipota/minicloud/internal/store/ent/principal"
 )
 
 func oauthClientFromEnt(e *ent.OAuthClient) domain.OAuthClient {
@@ -63,48 +64,95 @@ func (s *Store) EnsurePortalClient(ctx context.Context, tenantUID string) (domai
 // the external LibreDB Studio. The client defaults to the "user" role for any
 // active tenant user; group mappings can add "admin".
 func (s *Store) EnsureDBStudioClient(ctx context.Context, tenantUID, secretHash, redirectURI string) (domain.OAuthClient, error) {
-	if c, err := s.GetOAuthClient(ctx, tenantUID, "minicloud-dbstudio"); err == nil {
-		if strings.TrimSpace(redirectURI) != "" && (len(c.RedirectURIs) != 1 || c.RedirectURIs[0] != redirectURI) {
-			c.RedirectURIs = []string{redirectURI}
-			if err := s.UpdateOAuthClient(ctx, tenantUID, c.ClientID, c); err != nil {
-				return domain.OAuthClient{}, err
-			}
+	const clientID = "minicloud-dbstudio"
+	for {
+		if err := ctx.Err(); err != nil {
+			return domain.OAuthClient{}, err
 		}
-		if strings.TrimSpace(secretHash) != "" && c.SecretHash == "" {
-			if err := s.UpdateOAuthClientSecret(ctx, tenantUID, c.ClientID, secretHash); err != nil {
-				return domain.OAuthClient{}, err
-			}
-			c.SecretHash = secretHash
+		c, err := s.GetOAuthClient(ctx, tenantUID, clientID)
+		if err == nil {
+			return s.ensureExistingDBStudioClient(ctx, c, secretHash, redirectURI)
 		}
-		c.SecretHash = ""
-		return c, nil
-	} else if !errors.Is(err, ErrNotFound) {
-		return domain.OAuthClient{}, err
+		if !errors.Is(err, ErrNotFound) {
+			return domain.OAuthClient{}, err
+		}
+		if err := s.createDBStudioClient(ctx, tenantUID, secretHash, redirectURI); err == nil {
+			created, getErr := s.GetOAuthClient(ctx, tenantUID, clientID)
+			if getErr != nil {
+				return domain.OAuthClient{}, getErr
+			}
+			created.SecretHash = ""
+			return created, nil
+		} else if !errors.Is(err, ErrConflict) {
+			return domain.OAuthClient{}, err
+		}
 	}
-	now := nowUTC()
-	c := domain.OAuthClient{
-		TenantUID: tenantUID, ClientID: "minicloud-dbstudio", Name: "MiniCloud Database Studio",
-		Public: false, Trusted: false, SecretHash: secretHash,
-		RedirectURIs: []string{redirectURI},
-		Scopes:       []string{"openid", "profile", "email"},
-		CreatedAt:    now, UpdatedAt: now,
+}
+
+func (s *Store) ensureExistingDBStudioClient(ctx context.Context, c domain.OAuthClient, secretHash, redirectURI string) (domain.OAuthClient, error) {
+	if !c.Public && strings.TrimSpace(c.ServicePrincipalID) == "" {
+		principalUID, err := s.EnsureOAuthClientServicePrincipal(ctx, c.TenantUID, c.ClientID)
+		if err != nil {
+			return domain.OAuthClient{}, err
+		}
+		c.ServicePrincipalID = principalUID
 	}
-	if strings.TrimSpace(redirectURI) == "" {
-		c.RedirectURIs = []string{}
+	if target := strings.TrimSpace(redirectURI); target != "" && (len(c.RedirectURIs) != 1 || strings.TrimSpace(c.RedirectURIs[0]) != target) {
+		c.RedirectURIs = []string{target}
+		if err := s.UpdateOAuthClient(ctx, c.TenantUID, c.ClientID, c); err != nil {
+			return domain.OAuthClient{}, err
+		}
 	}
-	_, err := s.client.OAuthClient.Create().
-		SetTenantUID(c.TenantUID).SetClientID(c.ClientID).SetName(c.Name).SetPublic(c.Public).
-		SetPrincipalUID(c.ServicePrincipalID).SetSecretHash(c.SecretHash).SetClientCertificate(c.ClientCertificate).
-		SetRedirectUris(c.RedirectURIs).SetScopes(c.Scopes).SetTrusted(c.Trusted).
-		SetCreatedAt(now).SetUpdatedAt(now).Save(ctx)
-	if entIsConstraint(err) {
-		return s.GetOAuthClient(ctx, tenantUID, "minicloud-dbstudio")
-	}
-	if err != nil {
-		return domain.OAuthClient{}, err
+	if strings.TrimSpace(secretHash) != "" && c.SecretHash == "" {
+		if err := s.UpdateOAuthClientSecret(ctx, c.TenantUID, c.ClientID, secretHash); err != nil {
+			return domain.OAuthClient{}, err
+		}
+		c.SecretHash = secretHash
 	}
 	c.SecretHash = ""
 	return c, nil
+}
+
+func (s *Store) createDBStudioClient(ctx context.Context, tenantUID, secretHash, redirectURI string) error {
+	const clientID = "minicloud-dbstudio"
+	tx, err := s.client.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	exists, err := tx.OAuthClient.Query().
+		Where(oauthclient.TenantUIDEQ(tenantUID), oauthclient.ClientIDEQ(clientID)).
+		Exist(ctx)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return ErrConflict
+	}
+	now := nowUTC()
+	principalUID, err := domain.NewUID()
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Principal.Create().
+		SetUID(principalUID).SetKind("service_principal").SetTenantUID(tenantUID).
+		SetSubject("app:" + clientID).SetEmail("").SetName("app:" + clientID).
+		SetGroups([]string{}).SetSecretHash("").SetSecurityStamp("").SetDisabled(false).
+		SetCreatedAt(now).SetUpdatedAt(now).Save(ctx); err != nil {
+		return mapConstraint(err)
+	}
+	redirectURIs := []string{}
+	if target := strings.TrimSpace(redirectURI); target != "" {
+		redirectURIs = []string{target}
+	}
+	if _, err := tx.OAuthClient.Create().
+		SetTenantUID(tenantUID).SetClientID(clientID).SetName("MiniCloud Database Studio").
+		SetPublic(false).SetPrincipalUID(principalUID).SetSecretHash(secretHash).SetClientCertificate("").
+		SetRedirectUris(redirectURIs).SetScopes([]string{"openid", "profile", "email"}).SetTrusted(false).
+		SetCreatedAt(now).SetUpdatedAt(now).Save(ctx); err != nil {
+		return mapConstraint(err)
+	}
+	return tx.Commit()
 }
 
 func (s *Store) EnsureCLIClient(ctx context.Context, tenantUID string) (domain.OAuthClient, error) {
@@ -204,7 +252,7 @@ func (s *Store) ListOAuthClients(ctx context.Context, tenantUID string) ([]domai
 }
 
 func (s *Store) DeleteOAuthClient(ctx context.Context, tenantUID, clientID string) error {
-	if clientID == "minicloud-portal" || clientID == "minicloud-cli" {
+	if clientID == "minicloud-portal" || clientID == "minicloud-cli" || clientID == "minicloud-dbstudio" {
 		return ErrConflict
 	}
 	tx, err := s.client.Tx(ctx)
@@ -301,26 +349,84 @@ func (s *Store) UpdateOAuthClient(ctx context.Context, tenantUID, clientID strin
 // linked to a confidential OAuth application, creating it lazily for legacy
 // rows created before the link existed.
 func (s *Store) EnsureOAuthClientServicePrincipal(ctx context.Context, tenantUID, clientID string) (string, error) {
-	client, err := s.GetOAuthClient(ctx, tenantUID, clientID)
+	for {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		client, err := s.GetOAuthClient(ctx, tenantUID, clientID)
+		if err != nil {
+			return "", err
+		}
+		if client.Public {
+			return "", errors.New("application publique sans service principal")
+		}
+		if strings.TrimSpace(client.ServicePrincipalID) != "" {
+			return client.ServicePrincipalID, nil
+		}
+		uid, err := s.linkOAuthClientServicePrincipal(ctx, tenantUID, clientID)
+		if err == nil {
+			return uid, nil
+		}
+		if !errors.Is(err, ErrConflict) {
+			return "", err
+		}
+	}
+}
+
+func (s *Store) linkOAuthClientServicePrincipal(ctx context.Context, tenantUID, clientID string) (string, error) {
+	tx, err := s.client.Tx(ctx)
 	if err != nil {
 		return "", err
+	}
+	defer func() { _ = tx.Rollback() }()
+	client, err := tx.OAuthClient.Query().
+		Where(oauthclient.TenantUIDEQ(tenantUID), oauthclient.ClientIDEQ(clientID)).
+		Only(ctx)
+	if err != nil {
+		return "", mapNotFound(err)
 	}
 	if client.Public {
 		return "", errors.New("application publique sans service principal")
 	}
-	if client.ServicePrincipalID != "" {
-		return client.ServicePrincipalID, nil
+	if strings.TrimSpace(client.PrincipalUID) != "" {
+		return "", ErrConflict
 	}
-	uid, err := s.createLinkedServicePrincipal(ctx, tenantUID, clientID)
+	now := nowUTC()
+	principalUID := ""
+	existing, err := tx.Principal.Query().Where(
+		principal.TenantUIDEQ(tenantUID), principal.KindEQ("service_principal"),
+		principal.Or(principal.NameEQ("app:"+clientID), principal.SubjectEQ("app:"+clientID)),
+	).First(ctx)
+	if err == nil {
+		principalUID = existing.UID
+	} else if !entIsNotFound(err) {
+		return "", err
+	} else {
+		principalUID, err = domain.NewUID()
+		if err != nil {
+			return "", err
+		}
+		if _, err := tx.Principal.Create().
+			SetUID(principalUID).SetKind("service_principal").SetTenantUID(tenantUID).
+			SetSubject("app:" + clientID).SetEmail("").SetName("app:" + clientID).
+			SetGroups([]string{}).SetSecretHash("").SetSecurityStamp("").SetDisabled(false).
+			SetCreatedAt(now).SetUpdatedAt(now).Save(ctx); err != nil {
+			return "", mapConstraint(err)
+		}
+	}
+	n, err := tx.OAuthClient.Update().
+		Where(oauthclient.TenantUIDEQ(tenantUID), oauthclient.ClientIDEQ(clientID), oauthclient.PrincipalUIDEQ("")).
+		SetPrincipalUID(principalUID).SetUpdatedAt(now).Save(ctx)
 	if err != nil {
+		return "", mapConstraint(err)
+	}
+	if n == 0 {
+		return "", ErrConflict
+	}
+	if err := tx.Commit(); err != nil {
 		return "", err
 	}
-	if _, err := s.client.OAuthClient.Update().Where(oauthclient.TenantUIDEQ(tenantUID), oauthclient.ClientIDEQ(clientID)).
-		SetPrincipalUID(uid).SetUpdatedAt(nowUTC()).Save(ctx); err != nil {
-		_ = s.DeletePrincipal(ctx, uid)
-		return "", err
-	}
-	return uid, nil
+	return principalUID, nil
 }
 
 func (s *Store) GetOAuthConsent(ctx context.Context, tenantUID, principalUID, clientID string) ([]string, error) {

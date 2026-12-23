@@ -10,8 +10,8 @@ Prérequis :
 
 - PostgreSQL 15+ pour le schéma de gouvernance LibreDB (`bridge`) et le stockage
   interne de Studio ;
-- image LibreDB Studio épinglée (`ghcr.io/libredb/libredb-studio:<version>`),
-  multi-arch amd64/arm64 ;
+- image LibreDB Studio épinglée (`ghcr.io/libredb/libredb-studio:2.5.0` pour le
+  contrat v1), multi-arch amd64/arm64 ;
 - accès réseau interne de Studio vers PostgreSQL/MariaDB/TiDB et CA interne
   MiniCloud ;
 - client OIDC `minicloud-dbstudio` créé par MiniCloud Identity et secret client
@@ -34,7 +34,16 @@ Points de sécurité impératifs :
 - `GOVERNANCE_ALLOWED_ENGINES=postgres,mysql` (MariaDB et TiDB passent par
   `mysql` côté LibreDB) ;
 - les ports PostgreSQL/MariaDB/TiDB ne sont jamais publiés hors du réseau
-  interne.
+  interne ;
+- en production, `GOVERNANCE_POSTGRES_URL` et `STORAGE_POSTGRES_URL` utilisent
+  `sslmode=verify-full` avec la CA interne. Le compose local fournit un
+  PostgreSQL sans TLS : utiliser `sslmode=disable` uniquement sur ce réseau
+  Docker isolé et non publié, jamais sur un réseau partagé ;
+- le keyring privé `./keyring.json` doit être créé hors dépôt, monté en lecture
+  seule (`0400`, propriétaire uid 1001) et ne jamais être committé ;
+- après le premier `config set --enabled`, exécuter
+  `minicloud platform dbstudio client-secret` pour générer le secret OIDC
+  affiché une seule fois et le placer dans `.env`.
 
 Voir [`docs/operations/libredb-studio.md`](../../docs/operations/libredb-studio.md)
 pour la configuration complète, la rotation des clés, les sauvegardes et les
