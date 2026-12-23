@@ -539,3 +539,27 @@ func TestKeyVaultDeleteSecretAction(t *testing.T) {
 		t.Fatal("deleted secret still revealed")
 	}
 }
+
+func TestProvidersPublishStableInternalHostAndURL(t *testing.T) {
+	cat, rsvc, _, _, _ := setup(t)
+	rt, err := cat.Get("web", "static")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prov, _ := rsvc.Provider("web", "static")
+	r := domain.Resource{
+		UID: "uid-internal-1", Name: "site", Provider: "web", Type: "static",
+		Tenant: "acme", TenantUID: "t1", Project: "prod", ResourceGroup: "apps",
+		Plan: rt.Plans[0].Name, Spec: json.RawMessage(`{"storageGb":1}`),
+	}
+	st, out, _, err := prov.Apply(context.Background(), domain.Operation{UID: "op"}, r)
+	if err != nil || st.ProvisioningState != domain.ProvisioningSucceeded {
+		t.Fatalf("apply=%+v %v", st, err)
+	}
+	if out["internalHost"] != "site.prod.acme.home.lab" || out["internalPort"] == nil || out["internalUrl"] == nil {
+		t.Fatalf("internal endpoint outputs missing: %v", out)
+	}
+	if out["host"] != "127.0.0.1" || out["port"] == nil {
+		t.Fatalf("legacy host/port outputs must remain compatible: %v", out)
+	}
+}

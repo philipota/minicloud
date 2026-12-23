@@ -329,7 +329,27 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 	if err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
 	}
-	outputs := map[string]any{"host": "127.0.0.1", "port": obs.HostPorts[portSpec.Name]}
+	hostPort := obs.HostPorts[portSpec.Name]
+	outputs := map[string]any{"host": "127.0.0.1", "port": hostPort}
+	tenantRef := r.Tenant
+	if tenantRef == "" {
+		tenantRef = r.TenantUID
+	}
+	projectRef := r.Project
+	if projectRef == "" {
+		projectRef = r.ProjectUID
+	}
+	if projectRef == "" {
+		projectRef = "default"
+	}
+	if tenantRef == "" {
+		tenantRef = "default"
+	}
+	internalHost := strings.ToLower(r.Name + "." + projectRef + "." + tenantRef + "." + providerInternalDomain(p.stateDir))
+	internalURL := fmt.Sprintf("https://%s:%d", internalHost, hostPort)
+	outputs["internalHost"] = internalHost
+	outputs["internalPort"] = hostPort
+	outputs["internalUrl"] = internalURL
 	if p.extra != nil {
 		for k, v := range p.extra(r) {
 			outputs[k] = v

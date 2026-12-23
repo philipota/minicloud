@@ -471,6 +471,73 @@ func (m *Manager) archivePrevious(kind string, cert *x509.Certificate) error {
 	return atomicWrite(filepath.Join(m.previousDir(), name), encodeCert(cert), 0o644)
 }
 
+// CAInfo exposes non-secret certificate metadata.
+type CAInfo struct {
+	Subject   string    `json:"subject"`
+	Issuer    string    `json:"issuer"`
+	NotBefore time.Time `json:"notBefore"`
+	NotAfter  time.Time `json:"notAfter"`
+}
+
+// LeafInfo exposes metadata for a stored leaf certificate (never its key).
+type LeafInfo struct {
+	Name      string    `json:"name"`
+	Subject   string    `json:"subject"`
+	NotBefore time.Time `json:"notBefore"`
+	NotAfter  time.Time `json:"notAfter"`
+	DNSNames  []string  `json:"dnsNames,omitempty"`
+}
+
+// Status is the safe PKI dashboard view.
+type Status struct {
+	Root         CAInfo     `json:"root"`
+	Intermediate CAInfo     `json:"intermediate"`
+	Leaves       []LeafInfo `json:"leaves"`
+	TrustBundle  string     `json:"trustBundle"`
+}
+
+func (m *Manager) Status() (Status, error) {
+	root, err := m.RootCertificate()
+	if err != nil {
+		return Status{}, err
+	}
+	inter, err := m.IntermediateCertificate()
+	if err != nil {
+		return Status{}, err
+	}
+	out := Status{
+		Root:         CAInfo{Subject: root.Subject.String(), Issuer: root.Issuer.String(), NotBefore: root.NotBefore.UTC(), NotAfter: root.NotAfter.UTC()},
+		Intermediate: CAInfo{Subject: inter.Subject.String(), Issuer: inter.Issuer.String(), NotBefore: inter.NotBefore.UTC(), NotAfter: inter.NotAfter.UTC()},
+		Leaves:       []LeafInfo{},
+		TrustBundle:  m.trustBundlePath(),
+	}
+	entries, err := os.ReadDir(m.leavesDir())
+	if err != nil {
+		if os.IsNotExist(err) {
+			return out, nil
+		}
+		return Status{}, err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		raw, rerr := os.ReadFile(filepath.Join(m.leavesDir(), entry.Name(), "cert.pem"))
+		if rerr != nil {
+			continue
+		}
+		cert, cerr := decodeCertificate(raw)
+		if cerr != nil {
+			continue
+		}
+		out.Leaves = append(out.Leaves, LeafInfo{
+			Name: entry.Name(), Subject: cert.Subject.String(),
+			NotBefore: cert.NotBefore.UTC(), NotAfter: cert.NotAfter.UTC(), DNSNames: cert.DNSNames,
+		})
+	}
+	return out, nil
+}
+
 // Ensure initializes the CA hierarchy on first use and validates existing
 // files on later calls.
 func (m *Manager) Ensure() error {
