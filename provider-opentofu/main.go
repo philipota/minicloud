@@ -33,6 +33,9 @@ func Provider() *schema.Provider {
 			"minicloud_application_role_mapping": resourceApplicationRoleMapping(),
 			"minicloud_host_installation":        resourceHostInstallation(),
 			"minicloud_host_setup":               resourceHostSetup(),
+			"minicloud_host_backup_repo":         resourceHostBackupRepo(),
+			"minicloud_host_backup_snapshot":     resourceHostBackupSnapshot(),
+			"minicloud_host_restore":             resourceHostRestore(),
 		},
 	}
 }
