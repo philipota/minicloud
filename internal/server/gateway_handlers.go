@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -207,6 +208,37 @@ type gatewayStopRequest struct {
 	Resource    string `json:"resource,omitempty"`
 }
 
+func validateGatewayConfig(req gatewayConfigRequest) error {
+	if host, _, err := net.SplitHostPort(strings.TrimSpace(req.ListenAddress)); req.ListenAddress != "" && err == nil {
+		if !isLoopbackHost(host) {
+			return errors.New("listenAddress doit être une adresse de boucle locale")
+		}
+	} else if strings.TrimSpace(req.ListenAddress) != "" {
+		return errors.New("listenAddress invalide")
+	}
+	backend := strings.TrimSpace(req.BackendAddress)
+	if backend == "" {
+		return errors.New("backendAddress requis")
+	}
+	host, _, err := net.SplitHostPort(backend)
+	if err != nil {
+		return errors.New("backendAddress invalide")
+	}
+	if ip := net.ParseIP(host); ip != nil && (ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()) {
+		return errors.New("backendAddress interdit")
+	}
+	return nil
+}
+
+func isLoopbackHost(host string) bool {
+	h := strings.TrimSpace(strings.ToLower(host))
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(strings.Trim(h, "[]"))
+	return ip != nil && ip.IsLoopback()
+}
+
 func decodeGatewayJSON(r *http.Request, dst any, allowEmpty bool) error {
 	if ct := r.Header.Get("Content-Type"); ct != "" && !strings.HasPrefix(strings.ToLower(ct), "application/json") {
 		return errors.New("application/json required")
@@ -283,12 +315,8 @@ func (s *Server) handleGateway(w http.ResponseWriter, r *http.Request) {
 		cloudcompat.WriteErrorForRequest(w, r, http.StatusUnauthorized, "AuthenticationFailed", "Authentication is required.")
 		return
 	}
-	action := rbac.ActionResourcesRead
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		action = rbac.ActionResourcesAction
-	}
 	scope := rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}
-	if !s.allowed(p, action, scope) {
+	if !s.allowed(p, rbac.ActionProvidersManage, scope) {
 		cloudcompat.WriteErrorForRequest(w, r, http.StatusForbidden, "AuthorizationFailed", "The request is not authorized.")
 		return
 	}
@@ -368,6 +396,10 @@ func (s *Server) startGatewayFromBody(w http.ResponseWriter, r *http.Request, ma
 			return
 		}
 		req.ResourceUID = pathUID
+	}
+	if err := validateGatewayConfig(req); err != nil {
+		cloudcompat.WriteErrorForRequest(w, r, http.StatusBadRequest, "InvalidRequest", err.Error())
+		return
 	}
 	status, err := manager.Start(req.gatewayConfig())
 	if err != nil {

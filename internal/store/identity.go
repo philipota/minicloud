@@ -221,6 +221,18 @@ func (s *Store) ListRoleAssignments(ctx context.Context, tenantUID string) ([]do
 	return out, nil
 }
 
+func (s *Store) ListAllRoleAssignments(ctx context.Context) ([]domain.RoleAssignment, error) {
+	rows, err := s.client.RoleAssignment.Query().All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.RoleAssignment, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, roleAssignmentFromEnt(row))
+	}
+	return out, nil
+}
+
 func (s *Store) DeleteRoleAssignment(ctx context.Context, uid string) error {
 	n, err := s.client.RoleAssignment.Delete().Where(roleassignment.UIDEQ(uid)).Exec(ctx)
 	if err != nil {

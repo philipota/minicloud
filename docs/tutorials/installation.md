@@ -173,7 +173,7 @@ Créez une ressource simple (KeyVault natif) puis vérifiez-la :
 minicloud resource create \
   --project demo --group apps \
   --provider security --type keyvault --name secrets \
-  --plan small --spec '{"retentionDays":30}'
+  --plan standard --spec '{"tier":"standard"}'
 
 minicloud resource list --output table
 ```
@@ -182,8 +182,8 @@ Si le runtime Podman est disponible, le contrôleur crée le pod et réconcilie
 l'état. Vous pouvez suivre les opérations :
 
 ```bash
-minicloud operations list --output table
-minicloud audit list --limit 10 --output table
+minicloud operations list --project demo --output table
+minicloud audit list --project demo --output table
 ```
 
 Ouvrez le portail sur `$MINICLOUD_URL` (ou votre `--public-url`) et connectez-vous
@@ -229,7 +229,7 @@ tofu init && tofu fmt -check && tofu validate && tofu plan && tofu apply
 | `/healthz` ne répond pas | `systemctl status minicloud`, `journalctl -u minicloud -n 200`, port occupé, `install.json` |
 | Setup répond `404` | installation déjà initialisée ou jeton consommé ; vérifier `setup.token` / l'état |
 | Setup répond `400` | jeton invalide/expiré ou champs `token`/`tenant`/`adminSubject` manquants |
-| Pod non démarré | `podman ps --pod`, logs du conteneur, `minicloud operations list`, droits du compte `app` |
+| Pod non démarré | `podman ps --pod`, logs du conteneur, `minicloud operations list --project demo`, droits du compte `app` |
 | Erreur de certificat | horloge, `GET /api/v1/pki/status`, bundle de confiance, DNS/ports ACME |
 | Base externe inaccessible | DSN `0600`, connectivité réseau, droits du SGBD, journal `cloudd` |
 

@@ -121,7 +121,7 @@ l'hôte**.
 minicloud identity user list --output table
 minicloud identity group list --output table
 minicloud identity role-assignment list --output table
-minicloud audit list --limit 20 --output table
+minicloud audit list --project demo --output table
 ```
 
 Créer un utilisateur et un rôle lecteur limité à un projet :
@@ -143,7 +143,7 @@ Gestion d'un départ ou d'une compromission :
 2. `minicloud identity user mfa reset <uid>` si nécessaire ;
 3. révoquer les sessions/jetons applicatifs émis par MiniCloud Identity ;
 4. retirer les attributions RBAC et appartenances de groupes ;
-5. vérifier les événements dans `minicloud audit list`.
+5. vérifier les événements dans `minicloud audit list --project demo`.
 
 Pour un service principal, préférez un secret dédié par application,
 rotationnez-le régulièrement et limitez ses rôles.
@@ -178,7 +178,7 @@ curl -fsS -H "Authorization: Bearer $TOKEN" "$MINICLOUD_URL/api/v1/pki/status" |
 ```bash
 minicloud catalog list --output table
 minicloud resource list --output table
-minicloud operations list --output table
+minicloud operations list --project demo --output table
 minicloud operations run <operationUid>
 ```
 
@@ -229,7 +229,7 @@ vérifiez les snapshots dans `<state-dir>/backups/` et utilisez `system rollback
 ```bash
 podman ps -a --pod --format 'table {{.Names}}\t{{.Status}}\t{{.Pod}}'
 podman logs --tail 200 <conteneur>
-minicloud operations list --output table
+minicloud operations list --project demo --output table
 ```
 
 Vérifiez l'état de la ressource dans le portail (onglet Activité), les

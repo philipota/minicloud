@@ -2,6 +2,7 @@
   import ScreenHeader from "../components/ScreenHeader.svelte";
   import Tabs from "../components/Tabs.svelte";
   import Drawer from "../components/Drawer.svelte";
+  import ErrorState from "../components/ErrorState.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -73,6 +74,10 @@
 </div>
 {#if app.resourceLoading && !r}
   <div class="panel panel-pad">Chargement de la ressource…</div>
+{:else if !r && app.errorStatus === 403}
+  <ErrorState message={`Accès refusé (403) : ${app.error}`} onretry={() => actions.loadResourceDetail(app.route.uid)} />
+{:else if !r && app.error}
+  <ErrorState message={app.error} onretry={() => actions.loadResourceDetail(app.route.uid)} />
 {:else if !r}
   <div class="empty"><p><strong>Ressource introuvable.</strong></p><button class="btn" onclick={() => actions.navigate("/resources")}>Retour aux ressources</button></div>
 {:else}
@@ -145,7 +150,7 @@
               <div><strong class="mono">{secret}</strong>{#if app.reveal[r.uid + ":" + secret] !== undefined}<div class="row" style="margin-top:6px"><code class="mono inline-code">{app.reveal[r.uid + ":" + secret]}</code><button class="btn btn-sm" onclick={() => actions.hideSecret(r.uid + ":" + secret)}>Masquer</button></div>{/if}</div>
               <div class="actions-row">
                 {#if canReveal}<button class="btn btn-sm" onclick={() => actions.revealSecret(r, secret)}>Révéler</button>{/if}
-                {#if canAction}<button class="btn btn-sm" onclick={() => actions.rotateSecret(r, secret)}>Rotation</button>{/if}
+                {#if canAction}<button class="btn btn-sm" onclick={() => actions.askConfirm("Rotationner le secret", `Rotationner le secret ${secret} pour ${r.name} ? L'ancienne valeur ne sera plus valide.`, () => actions.rotateSecret(r, secret), "Rotationner")}>Rotation</button>{/if}
               </div>
             </div>
           {/each}

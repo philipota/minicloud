@@ -1,5 +1,7 @@
 <script lang="ts">
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import EmptyState from "../components/EmptyState.svelte";
+  import ErrorState from "../components/ErrorState.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -48,18 +50,28 @@
 <div class="grid cols-2">
   <section class="panel panel-pad">
     <h2>Sections</h2>
-    <div class="nav">
-      {#each sectionNames as name}
-        <button class={app.settingsSection === name ? "active" : ""} aria-current={app.settingsSection === name ? "page" : undefined} onclick={() => actions.loadSettingsSection(name)}>
-          <strong>{name}</strong><div class="small muted">{app.settings[name]?.title || ""}</div>
-        </button>
-      {/each}
-    </div>
+    {#if !sectionNames.length}
+      <EmptyState title="Aucune section de réglage" description="Aucune configuration n'est disponible pour ce tenant." />
+    {:else}
+      <div class="nav">
+        {#each sectionNames as name}
+          <button class={app.settingsSection === name ? "active" : ""} aria-current={app.settingsSection === name ? "page" : undefined} onclick={() => actions.loadSettingsSection(name)}>
+            <strong>{name}</strong><div class="small muted">{app.settings[name]?.title || ""}</div>
+          </button>
+        {/each}
+      </div>
+    {/if}
   </section>
   <section class="panel panel-pad">
     <div class="row" style="justify-content:space-between"><h2>{app.settingsSection}</h2><span class="tag">v{app.settingsDoc?.version ?? 0}</span></div>
-    {#if !app.settingsDoc}
+    {#if app.settingsLoading || (sectionNames.length && !app.settingsDoc && !app.error)}
       <p class="muted">Chargement de la section…</p>
+    {:else if !app.settingsDoc && app.errorStatus === 403}
+      <ErrorState message={`Accès refusé (403) : ${app.error}`} onretry={() => actions.loadSettingsSection(app.settingsSection)} />
+    {:else if !app.settingsDoc && app.error}
+      <ErrorState message={app.error} onretry={() => actions.loadSettingsSection(app.settingsSection)} />
+    {:else if !app.settingsDoc}
+      <EmptyState title="Aucune section chargée" description="Sélectionnez une section de réglage à afficher." />
     {:else}
       {#if !canManage}<div class="alert small" style="margin-bottom:.75rem">Lecture seule : permission de gestion des réglages requise.</div>{/if}
       <div class="form-grid">

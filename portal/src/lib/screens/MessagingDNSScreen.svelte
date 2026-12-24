@@ -176,7 +176,7 @@
               <td class="mono small">{rec.name}</td>
               <td class="mono small">{rec.type}</td>
               <td>{rec.properties?.TTL ?? "—"}</td>
-              <td><button class="btn btn-danger btn-sm" onclick={() => actions.askConfirm("Supprimer l'enregistrement", `Supprimer ${rec.name} ?`, () => actions.deleteDNSRecord(recordZone, rec.name, String(rec.type || "").split("/").pop() || "A"))}>Supprimer</button></td>
+              <td><button class="btn btn-danger btn-sm" onclick={() => actions.askConfirm("Supprimer l'enregistrement", `Supprimer ${rec.name} de la zone ${app.dnsZone} ?`, () => actions.deleteDNSRecord(app.dnsZone, rec.name, String(rec.type || "").split("/").pop() || "A"))}>Supprimer</button></td>
             </tr>
           {/each}
         </tbody>

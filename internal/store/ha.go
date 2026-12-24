@@ -12,8 +12,10 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/clocktick"
 	"github.com/philipota/minicloud/internal/store/ent/controlkey"
 	"github.com/philipota/minicloud/internal/store/ent/leaderlease"
+	"github.com/philipota/minicloud/internal/store/ent/oauthrefreshtoken"
 	"github.com/philipota/minicloud/internal/store/ent/ratelimitbucket"
 	"github.com/philipota/minicloud/internal/store/ent/setuptoken"
+	"github.com/philipota/minicloud/internal/store/ent/token"
 	"github.com/philipota/minicloud/internal/store/ent/websession"
 )
 
@@ -339,6 +341,12 @@ func (s *Store) PruneEphemeral(ctx context.Context, now time.Time) error {
 		return err
 	}
 	if _, err := s.client.WebSession.Delete().Where(websession.ExpiresAtLT(now)).Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := s.client.Token.Delete().Where(token.ExpiresAtLT(now)).Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := s.client.OAuthRefreshToken.Delete().Where(oauthrefreshtoken.ExpiresAtLT(now)).Exec(ctx); err != nil {
 		return err
 	}
 	_, err := s.client.RateLimitBucket.Delete().Where(

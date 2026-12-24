@@ -41,6 +41,12 @@ type ParamActioner interface {
 type Observer interface {
 	Observe(ctx context.Context, r domain.Resource) (domain.ResourceStatus, error)
 }
+
+// Deprovisioner removes the runtime workload associated with a resource before
+// its control-plane record is deleted. It must preserve persistent data volumes.
+type Deprovisioner interface {
+	Deprovision(ctx context.Context, r domain.Resource) error
+}
 type Service struct {
 	store     *store.Store
 	catalog   *catalog.Registry
@@ -274,15 +280,30 @@ func (s *Service) RunOperation(ctx context.Context, opUID string) error {
 		return cause
 	}
 	r, err := s.store.GetResource(leaseCtx, op.TargetUID)
+	if errors.Is(err, store.ErrNotFound) && op.Kind == "Delete" {
+		return s.ops.TransitionOwned(leaseCtx, opUID, s.owner, domain.OpSucceeded, 100, "")
+	}
 	if err != nil {
 		return fail(10, err)
+	}
+	if strings.HasPrefix(op.Kind, "Action:") {
+		return fail(10, errors.New("action interrupted before completion"))
 	}
 	if op.Kind == "Delete" {
 		if err := s.checkLocks(leaseCtx, r, false); err != nil {
 			return fail(10, err)
 		}
+		p, ok := s.providers[r.Provider+"/"+r.Type]
+		if !ok {
+			return fail(10, errors.New("provider not registered"))
+		}
+		if d, ok := p.(Deprovisioner); ok {
+			if err := d.Deprovision(leaseCtx, r); err != nil {
+				return fail(20, err)
+			}
+		}
 		if err := s.store.DeleteResource(leaseCtx, r.UID); err != nil {
-			return fail(10, err)
+			return fail(20, err)
 		}
 		_ = s.store.DeleteManagedIdentityByResource(leaseCtx, r.UID)
 		return s.ops.TransitionOwned(leaseCtx, opUID, s.owner, domain.OpSucceeded, 100, "")

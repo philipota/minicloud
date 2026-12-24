@@ -72,6 +72,7 @@ func resourceHostInstallation() *schema.Resource {
 			"ovh_api_application_key":         {Type: schema.TypeString, Optional: true, Description: "OVH API application key"},
 			"ovh_api_application_secret_file": {Type: schema.TypeString, Optional: true, Description: "File containing the OVH API application secret"},
 			"ovh_api_consumer_key_file":       {Type: schema.TypeString, Optional: true, Description: "File containing the OVH API consumer key"},
+			"dns_providers_file":              {Type: schema.TypeString, Optional: true, Description: "File containing the JSON list of DNS/DDNS provider configurations"},
 
 			"database_mode":     {Type: schema.TypeString, Optional: true, ForceNew: true, Description: "Control-plane database mode"},
 			"database_dsn_file": {Type: schema.TypeString, Optional: true, ForceNew: true, Description: "File containing the external database DSN"},

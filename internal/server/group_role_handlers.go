@@ -55,6 +55,15 @@ func (s *Server) handleRoleDelete(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 403, "builtin_role", "un rôle intégré ne peut pas être supprimé", nil)
 		return
 	}
+	assignments, aerr := s.deps.Store.ListAllRoleAssignments(r.Context())
+	if aerr == nil {
+		for _, assignment := range assignments {
+			if assignment.Role == name {
+				writeErr(w, 409, "conflict", "rôle encore attribué ; retirez ses attributions avant suppression", nil)
+				return
+			}
+		}
+	}
 	if err := s.deps.Store.DeleteRoleDefinition(r.Context(), name); errors.Is(err, store.ErrNotFound) {
 		writeErr(w, 404, "not_found", "rôle introuvable", nil)
 		return

@@ -14,6 +14,14 @@ portail web embarqué, DNS/ingress TLS/ACME et cycle de vie
 La documentation complète est publiée sur
 **[https://philipota.github.io/minicloud/](https://philipota.github.io/minicloud/)**.
 
+> **Statut du projet — bêta**
+>
+> MiniCloud est en cours de durcissement (audit architecture/sécurité et
+> corrections en cours). Ne l'exposez pas directement sur Internet sans revue
+> de sécurité adaptée, sauvegardes testées et moindre privilège RBAC. Le
+> déploiement de référence reste un homelab ou un environnement interne
+> contrôlé.
+
 Le dépôt contient :
 
 - **MiniCloud** (`cmd/`, `internal/`, `portal/`, `provider-opentofu/`, `sdk/`) :

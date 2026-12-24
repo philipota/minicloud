@@ -70,10 +70,27 @@ func (p *containerAppProvider) parse(r domain.Resource) (containerAppSpec, error
 	if strings.TrimSpace(spec.Image) == "" {
 		return spec, errors.New("image requise pour container-app")
 	}
+	if err := cloudruntime.ValidateImageRef(spec.Image); err != nil {
+		return spec, err
+	}
+	for _, value := range append(append([]string{}, spec.Command...), spec.Args...) {
+		if strings.ContainsAny(value, "\r\n\x00") {
+			return spec, fmt.Errorf("caractère de contrôle interdit dans command/args")
+		}
+	}
 	if spec.Port <= 0 {
 		spec.Port = 8080
 	}
 	return spec, nil
+}
+
+// Deprovision removes the workload of a container-app resource without
+// deleting its persistent volumes (the runtime preserves data by default).
+func (p *containerAppProvider) Deprovision(ctx context.Context, r domain.Resource) error {
+	if p.rt == nil {
+		return nil
+	}
+	return p.rt.Delete(ctx, r.UID)
 }
 
 func (p *containerAppProvider) findVault(ctx context.Context, r domain.Resource, name string) (domain.Resource, error) {

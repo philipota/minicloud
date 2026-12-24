@@ -15,10 +15,12 @@ import (
 )
 
 type fakeProvider struct {
-	fail       bool
-	replace    bool
-	backupPath string
-	deleted    []string
+	fail           bool
+	replace        bool
+	backupPath     string
+	deleted        []string
+	deprovisionErr error
+	deprovisions   []string
 }
 
 func (f *fakeProvider) PlanUpdate(cur, des domain.Resource) (UpdateDecision, error) {
@@ -30,6 +32,11 @@ func (f *fakeProvider) Apply(ctx context.Context, op domain.Operation, r domain.
 	}
 	return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded}, map[string]any{"port": 5432}, map[string]string{"password": "secret://orders/password"}, nil
 }
+func (f *fakeProvider) Deprovision(ctx context.Context, r domain.Resource) error {
+	f.deprovisions = append(f.deprovisions, r.UID)
+	return f.deprovisionErr
+}
+
 func (f *fakeProvider) ActionWithParams(ctx context.Context, op domain.Operation, r domain.Resource, action string, params map[string]any) (domain.ResourceStatus, map[string]any, map[string]string, error) {
 	switch action {
 	case "backup":
@@ -169,5 +176,84 @@ func TestResourceBackupServiceCreateAndDelete(t *testing.T) {
 	}
 	if err := svc.DeleteBackup(ctx, "u1", got, backup.UID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("double delete err=%v", err)
+	}
+}
+
+func TestDeleteDeprovisionsAndRetainsOnFailure(t *testing.T) {
+	ctx := context.Background()
+	svc, st := setup(t)
+	fp := &fakeProvider{deprovisionErr: errors.New("runtime busy")}
+	svc.RegisterProvider("db", "postgresql", fp)
+	ten, _ := st.GetTenant(ctx, "acme")
+	proj, _ := st.GetProject(ctx, ten.UID, "prod")
+	rg, _ := st.GetResourceGroup(ctx, proj.UID, "data")
+	des := domain.Resource{Name: "orders", Provider: "db", Type: "postgresql", TenantUID: ten.UID, ProjectUID: proj.UID, GroupUID: rg.UID, Plan: "small", Spec: []byte(`{"storageGb":10}`)}
+	r, op, err := svc.Create(ctx, "u1", ten.Name, proj.Name, rg.Name, des, "idem-dep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RunOperation(ctx, op.UID); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := st.GetResource(ctx, r.UID)
+	delOp, err := svc.Delete(ctx, "u1", got, "del-dep-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RunOperation(ctx, delOp.UID); err == nil {
+		t.Fatal("delete succeeded despite deprovision failure")
+	}
+	if len(fp.deprovisions) != 1 {
+		t.Fatalf("deprovisions=%v", fp.deprovisions)
+	}
+	if _, err := st.GetResource(ctx, r.UID); err != nil {
+		t.Fatalf("resource removed after failed deprovision: %v", err)
+	}
+	fp.deprovisionErr = nil
+	delOp2, err := svc.Delete(ctx, "u1", got, "del-dep-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RunOperation(ctx, delOp2.UID); err != nil {
+		t.Fatal(err)
+	}
+	if len(fp.deprovisions) != 2 {
+		t.Fatalf("deprovisions=%v", fp.deprovisions)
+	}
+	if _, err := st.GetResource(ctx, r.UID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("resource still present after successful delete: %v", err)
+	}
+}
+
+func TestInterruptedActionDoesNotApply(t *testing.T) {
+	ctx := context.Background()
+	svc, st := setup(t)
+	fp := &fakeProvider{}
+	svc.RegisterProvider("db", "postgresql", fp)
+	ten, _ := st.GetTenant(ctx, "acme")
+	proj, _ := st.GetProject(ctx, ten.UID, "prod")
+	rg, _ := st.GetResourceGroup(ctx, proj.UID, "data")
+	des := domain.Resource{Name: "orders", Provider: "db", Type: "postgresql", TenantUID: ten.UID, ProjectUID: proj.UID, GroupUID: rg.UID, Plan: "small", Spec: []byte(`{"storageGb":10}`)}
+	r, op, err := svc.Create(ctx, "u1", ten.Name, proj.Name, rg.Name, des, "idem-act")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RunOperation(ctx, op.UID); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := st.GetResource(ctx, r.UID)
+	actionOp, _, err := svc.ops.Create(ctx, domain.Operation{
+		TargetUID: got.UID, TargetKind: "resource", TargetID: got.ID, ProjectUID: got.ProjectUID,
+		Kind: "Action:restore", Status: domain.OpPending, TargetGeneration: got.Generation, Actor: "u1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RunOperation(ctx, actionOp.UID); err == nil {
+		t.Fatal("interrupted action operation unexpectedly succeeded")
+	}
+	current, err := st.GetOperation(ctx, actionOp.UID)
+	if err != nil || current.Status != domain.OpFailed {
+		t.Fatalf("operation status=%v err=%v", current.Status, err)
 	}
 }

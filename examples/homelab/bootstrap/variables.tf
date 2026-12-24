@@ -63,7 +63,7 @@ variable "systemd_dir" {
   description = "systemd unit directory on the host"
 }
 
-variable "version" {
+variable "minicloud_version" {
   type        = string
   default     = "latest"
   description = "MiniCloud release version to install (or latest)"

@@ -16,6 +16,8 @@
   let editing = $state<any>(null);
   let editName = $state("");
   let editEntries = $state([{ key: "", value: "" }]);
+  let editEntriesLoaded = $state(false);
+  let editEntriesOriginal = $state("");
   let editVersion = $state(1);
   let revealOpen = $state(false);
   let revealed = $state<any>(null);
@@ -44,23 +46,32 @@
     if (ok) { createOpen = false; createName = ""; createEntries = [{ key: "", value: "" }]; }
   }
   async function openEdit(v: any) {
-    editing = v;
-    editName = v.name || "";
-    editVersion = v.version || 1;
+    editOpen = false;
+    editEntriesLoaded = false;
+    editEntriesOriginal = "";
     let entries: Record<string, string> | undefined;
     if (canReveal) {
       const data = await actions.revealVaultSet(v.uid);
-      entries = data?.entries;
+      if (!data) { editing = null; return; }
+      entries = data.entries || {};
     }
+    editing = v;
+    editName = v.name || "";
+    editVersion = v.version || 1;
     editEntries = entriesToRows(entries);
+    editEntriesOriginal = JSON.stringify(rowsToEntries(editEntries));
+    editEntriesLoaded = !!canReveal;
     editOpen = true;
   }
   async function saveEdit() {
     if (!editing) return;
     const payload: any = { name: editName.trim() };
-    if (canReveal) payload.entries = rowsToEntries(editEntries);
+    if (canReveal && editEntriesLoaded) {
+      const entries = rowsToEntries(editEntries);
+      if (JSON.stringify(entries) !== editEntriesOriginal) payload.entries = entries;
+    }
     const ok = await actions.updateVaultSet(editing.uid, payload, editVersion);
-    if (ok) { editOpen = false; editing = null; }
+    if (ok) { editOpen = false; editing = null; editEntriesLoaded = false; editEntriesOriginal = ""; }
   }
   async function reveal(v: any) {
     const data = await actions.revealVaultSet(v.uid);

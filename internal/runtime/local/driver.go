@@ -546,7 +546,29 @@ func (d *Driver) Delete(ctx context.Context, resourceUID string) error {
 	}
 	d.removeSecrets(ctx, resourceUID, meta.SecretNames)
 	_ = d.ports.Release(resourceUID)
-	return os.RemoveAll(resDir)
+	return removeResourceStatePreservingData(resDir)
+}
+
+// removeResourceStatePreservingData removes runtime metadata, units, secrets,
+// and temporary files while preserving the persistent data directory. Volumes
+// remain available for explicit operator cleanup or a later re-creation.
+func removeResourceStatePreservingData(resDir string) error {
+	entries, err := os.ReadDir(resDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Name() == "data" {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(resDir, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (d *Driver) Logs(ctx context.Context, resourceUID string, lines int) ([]string, error) {

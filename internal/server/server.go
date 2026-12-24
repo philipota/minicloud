@@ -291,6 +291,9 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 func (s *Server) allowed(p auth.Principal, action rbac.Action, scope rbac.Scope) bool {
+	if p.Kind == "managed_identity" && rbac.IsForbiddenForManagedIdentity(action) {
+		return false
+	}
 	// App-only managed-identity tokens authorize through RBAC assignments and
 	// not through delegated OAuth scopes.
 	if p.ClientID != "" && p.Kind != "managed_identity" && !auth.ScopeAllowsAction(p.Scopes, string(action)) {

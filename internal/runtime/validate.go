@@ -7,13 +7,46 @@ import (
 )
 
 var envKeyRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var imageRefRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/@:+-]*$`)
+
+// ValidateImageRef rejects image references that could be interpreted as Podman
+// options or contain whitespace/control characters. It deliberately stays
+// compatible with registry/name:tag@sha256 references.
+func ValidateImageRef(image string) error {
+	image = strings.TrimSpace(image)
+	if image == "" {
+		return fmt.Errorf("image requise")
+	}
+	if strings.HasPrefix(image, "-") || strings.Contains(image, "://") || strings.ContainsAny(image, " \t\r\n\x00\"'\\") {
+		return fmt.Errorf("référence d'image invalide: %q", image)
+	}
+	if !imageRefRE.MatchString(image) || strings.HasPrefix(image, "/") || strings.HasSuffix(image, "/") || strings.Contains(image, "//") {
+		return fmt.Errorf("référence d'image invalide: %q", image)
+	}
+	return nil
+}
+
+func validateArgv(name string, values []string) error {
+	for _, value := range values {
+		if strings.ContainsAny(value, "\r\n\x00") {
+			return fmt.Errorf("caractère de contrôle interdit dans %s", name)
+		}
+	}
+	return nil
+}
 
 func ValidateServiceSpec(spec ServiceSpec) error {
 	if strings.TrimSpace(spec.ResourceUID) == "" {
 		return fmt.Errorf("resource uid requis")
 	}
-	if strings.TrimSpace(spec.Image) == "" {
-		return fmt.Errorf("image requise")
+	if err := ValidateImageRef(spec.Image); err != nil {
+		return err
+	}
+	if err := validateArgv("command", spec.Command); err != nil {
+		return err
+	}
+	if err := validateArgv("args", spec.Args); err != nil {
+		return err
 	}
 	for key := range spec.Env {
 		if _, dup := spec.SecretEnv[key]; dup {

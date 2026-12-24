@@ -49,7 +49,7 @@ podman ps --pod --format 'table {{.Names}}\t{{.Status}}\t{{.Pod}}'
 ```bash
 minicloud identity user list
 minicloud identity role-assignment list
-minicloud audit list
+minicloud audit list --project <projet>
 ```
 
 - Désactiver un compte ou réinitialiser MFA en cas de départ/compromission.
@@ -89,7 +89,7 @@ sudo /opt/minicloud/current/bin/minicloud system rollback --restore-state --yes
 | --- | --- |
 | Service inactif / healthz KO | `systemctl status minicloud`, `journalctl -u minicloud -n 200`, `install.json`, port d'écoute |
 | Échec au démarrage après update | vérifier le rollback automatique, snapshot pré-update, logs, relancer `system update` vers version connue |
-| Pod applicatif arrêté | `podman ps --pod`, logs conteneur, `minicloud operations list`, état de la ressource dans le portail, événements contrôleur |
+| Pod applicatif arrêté | `podman ps --pod`, logs conteneur, `minicloud operations list --project <projet>`, état de la ressource dans le portail, événements contrôleur |
 | Certificat TLS expiré/refusé | `pki/status`, dates des feuilles, horloge, trust bundle, challenge ACME/DNS |
 | Erreur base de données | mode (`sqlite`/managé/externe), espace disque, `database.dsn` `0600`, connectivité, migrations |
 | Accès refusé inattendu | `minicloud identity role-assignment list`, scope, groupe, jeton expiré/révoqué, logs d'audit |

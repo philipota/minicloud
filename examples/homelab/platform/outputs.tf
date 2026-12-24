@@ -13,7 +13,7 @@ output "subscription_uid" {
 output "resource_uids" {
   value = {
     sql         = minicloud_resource.sql.uid
-    dbstudio_db = minicloud_resource.dbstudio_db.uid
+    dbstudio_db = minicloud_resource.dbstudio_governance.uid
     dbstudio    = minicloud_resource.dbstudio.uid
     s3          = minicloud_resource.s3.uid
     keyvault    = minicloud_resource.keyvault.uid

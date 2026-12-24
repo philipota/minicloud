@@ -224,6 +224,15 @@ func jsonDiff(a, b any) bool {
 	return string(x) != string(y)
 }
 
+// Deprovision removes the runtime workload of the resource. Native providers
+// with no runtime are a no-op. Data volumes are preserved by the runtime.
+func (p *simpleProvider) Deprovision(ctx context.Context, r domain.Resource) error {
+	if p.rt == nil {
+		return nil
+	}
+	return p.rt.Delete(ctx, r.UID)
+}
+
 func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domain.Resource) (domain.ResourceStatus, map[string]any, map[string]string, error) {
 	plan, ok := p.plan(r.Plan)
 	if !ok {

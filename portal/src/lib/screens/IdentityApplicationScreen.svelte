@@ -1,6 +1,8 @@
 <script lang="ts">
   import Drawer from "../components/Drawer.svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import EmptyState from "../components/EmptyState.svelte";
+  import ErrorState from "../components/ErrorState.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -39,8 +41,14 @@
 </script>
 
 <div class="crumbs"><button class="crumb" onclick={() => actions.navigate("/identity/applications")}>Identité & accès</button><span aria-hidden="true">/</span><span>{client?.name || app.route.clientId}</span></div>
-{#if !client}
+{#if app.applicationLoading && !client}
   <div class="panel panel-pad">Chargement de l'application…</div>
+{:else if !client && app.errorStatus === 403}
+  <ErrorState message={`Accès refusé (403) : ${app.error}`} onretry={() => actions.loadApplication(app.route.clientId)} />
+{:else if !client && app.error}
+  <ErrorState message={app.error} onretry={() => actions.loadApplication(app.route.clientId)} />
+{:else if !client}
+  <EmptyState title="Application introuvable" description="Revenez à la liste des applications."><button class="btn" onclick={() => actions.navigate("/identity/applications")}>Retour</button></EmptyState>
 {:else}
   <ScreenHeader eyebrow="Application OIDC" title={client.name} description={`clientId ${client.clientId} · ${client.public ? "public (PKCE)" : "confidentiel"}`} actionLabel={canManage ? "Ajouter un rôle ou un mapping" : ""} onaction={canManage ? () => openAccess("role") : undefined} />
   {#if app.createdApplication?.clientId === client.clientId && app.createdApplication?.clientSecret}
@@ -92,7 +100,7 @@
         </dl>
         {#if canManage}
           <div class="row">
-            {#if !client.public}<button class="btn" onclick={() => actions.rotateApplicationSecret(client)}>Nouveau secret</button>{/if}
+            {#if !client.public}<button class="btn" onclick={() => actions.askConfirm("Rotationner le secret client", `Générer un nouveau secret pour ${client.name} ? L'ancien secret ne sera plus valide.`, () => actions.rotateApplicationSecret(client), "Rotationner")}>Nouveau secret</button>{/if}
             {#if client.clientId !== "minicloud-portal" && client.clientId !== "minicloud-cli"}<button class="btn btn-danger" onclick={deleteApp}>Supprimer l'application</button>{/if}
           </div>
         {/if}

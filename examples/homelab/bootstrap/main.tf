@@ -18,7 +18,7 @@ resource "minicloud_host_installation" "this" {
   prefix                          = var.prefix
   state_dir                       = var.state_dir
   systemd_dir                     = var.systemd_dir
-  version                         = var.version
+  version                         = var.minicloud_version
   archive                         = var.archive
   sha256                          = var.archive_sha256
   github_repo                     = var.github_repo

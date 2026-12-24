@@ -27,36 +27,79 @@
   import PlatformSettingsScreen from "./screens/PlatformSettingsScreen.svelte";
   import PlatformActivityScreen from "./screens/PlatformActivityScreen.svelte";
 
-  let app = $state<any>({
-    bearer: "", csrf: "", me: null, tenant: null,
-    subscriptions: [], subscription: null, projects: [],
-    catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], sharedAccounts: {}, sharedConfigs: {}, sharedPrincipalUid: "", createdMeeting: null, selectedMeeting: null, resyncResult: null, settings: {}, roles: [],
-    messagingBrokerNamespace: "default", messagingBrokerQueues: [], messagingBrokerTopics: [], messagingBrokerSubscriptions: [], messagingBrokerMessages: [],
-    dnsSubscription: "default", dnsGroup: "default", dnsZone: "", dnsZones: [], dnsRecords: [],
-    platformHealth: null, pkiStatus: null, vpnPeers: [], vpnPeerConfig: null, dbstudio: null, dbstudioConnections: [],
-    resourceCredentials: [], issuedCredential: null,
-    servicePrincipals: [], localUsers: [], applications: [], principalGroups: [],
-    principals: [], managedIdentities: [], assignments: [], vaultSets: [],
-    tenantResources: [], allGroups: [], operations: [],
-    loading: true, busy: false, error: "", notice: "", loginError: "", loginNote: "",
-    clientId: "", clientSecret: "",
-    route: { name: "overview" } as Route,
-    mobileNavOpen: false, globalQuery: "",
-    resourceQuery: "", resourceResults: [], resourcesLoading: false,
-    resourceTypeFilter: "", resourceStateFilter: "", resourceProjectFilter: "", resourceGroupFilter: "",
-    selectedResource: null, selectedResourceUid: "", resourceLoading: false, resourceTab: "overview",
-    resourceActivity: { operations: [], audit: [] }, activityLoading: false, reveal: {}, resourceIdentity: null, identityNotice: null,
-    architecture: null, architectureLoading: false, architectureSelectedId: "", architectureMode: "logical",
-    selectedApplication: null, applicationRoles: [], applicationMappings: [], createdApplication: null,
-    settingsSection: "identity", settingsDoc: null,
-    activityProject: "", activityTab: "operations", activityOperations: [], activityAudit: [], selectedOperation: null,
-  });
+  function initialAppState() {
+    return {
+      bearer: "", csrf: "", me: null, tenant: null,
+      subscriptions: [], subscription: null, projects: [],
+      catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], sharedAccounts: {}, sharedConfigs: {}, sharedPrincipalUid: "", createdMeeting: null, selectedMeeting: null, resyncResult: null, settings: {}, roles: [],
+      messagingBrokerNamespace: "default", messagingBrokerQueues: [], messagingBrokerTopics: [], messagingBrokerSubscriptions: [], messagingBrokerMessages: [],
+      dnsSubscription: "default", dnsGroup: "default", dnsZone: "", dnsZones: [], dnsRecords: [],
+      platformHealth: null, pkiStatus: null, vpnPeers: [], vpnPeerConfig: null, dbstudio: null, dbstudioConnections: [],
+      resourceCredentials: [], issuedCredential: null,
+      servicePrincipals: [], localUsers: [], applications: [], principalGroups: [],
+      principals: [], managedIdentities: [], assignments: [], vaultSets: [],
+      tenantResources: [], allGroups: [], operations: [],
+      loading: true, busy: false, error: "", errorStatus: 0, notice: "", loginError: "", loginNote: "",
+      clientId: "", clientSecret: "",
+      route: { name: "overview" } as Route,
+      mobileNavOpen: false, globalQuery: "",
+      resourceQuery: "", resourceResults: [], resourcesLoading: false,
+      resourceTypeFilter: "", resourceStateFilter: "", resourceProjectFilter: "", resourceGroupFilter: "",
+      selectedResource: null, selectedResourceUid: "", resourceLoading: false, resourceTab: "overview",
+      resourceActivity: { operations: [], audit: [] }, activityLoading: false, reveal: {}, resourceIdentity: null, identityNotice: null,
+      architecture: null, architectureLoading: false, architectureSelectedId: "", architectureMode: "logical",
+      selectedApplication: null, applicationRoles: [], applicationMappings: [], createdApplication: null, applicationLoading: false,
+      settingsSection: "identity", settingsDoc: null, settingsLoading: false,
+      activityProject: "", activityTab: "operations", activityOperations: [], activityAudit: [], selectedOperation: null,
+    };
+  }
+  let app = $state<any>(initialAppState());
   let confirmState = $state<any>({ open: false, title: "", message: "", confirmLabel: "Supprimer" });
   let confirmCallback: (() => Promise<void> | void) | null = null;
+
+  function setError(e: any) {
+    app.errorStatus = typeof e?.status === "number" ? e.status : 0;
+    app.error = e?.message || String(e);
+  }
+  function clearError() {
+    app.error = "";
+    app.errorStatus = 0;
+  }
+  function resetConfirmState() {
+    confirmCallback = null;
+    confirmState = { open: false, title: "", message: "", confirmLabel: "Supprimer" };
+  }
+  function purgeSecrets() {
+    app.reveal = {};
+    app.issuedCredential = null;
+    app.resourceCredentials = [];
+    app.identityNotice = null;
+    app.resourceIdentity = null;
+    app.selectedResource = null;
+    app.createdApplication = null;
+    app.selectedMeeting = null;
+    app.createdMeeting = null;
+    app.vpnPeerConfig = null;
+    app.selectedApplication = null;
+    app.applicationRoles = [];
+    app.applicationMappings = [];
+    app.settingsDoc = null;
+  }
+  function resetSessionState(overrides: Record<string, any> = {}) {
+    const fresh = { ...initialAppState(), loading: false, ...overrides };
+    for (const key of Object.keys(app)) {
+      if (!(key in fresh)) delete app[key];
+    }
+    Object.assign(app, fresh);
+    resetConfirmState();
+    try { sessionStorage.removeItem("minicloud_token"); } catch { /* stockage indisponible */ }
+  }
   const api = new PortalApi({
     getToken: () => app.bearer,
     getCsrf: () => app.csrf,
-    onUnauthorized: () => { app.bearer = ""; app.me = null; },
+    onUnauthorized: () => {
+      resetSessionState({ loginNote: "Session expirée. Veuillez vous reconnecter." });
+    },
   });
   const base = () => `/api/v1/tenants/${encodeURIComponent(app.tenant.name)}`;
   const sharedServiceIds = ["chat", "meet", "drive", "vpn"];
@@ -126,20 +169,29 @@
       finally { app.busy = false; }
     },
     async logout() {
+      clearError();
+      app.notice = "";
       if (!app.bearer && app.csrf) {
-        try { await fetch("/auth/logout", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ csrf: app.csrf }).toString() }); } catch { /* ignore */ }
+        try {
+          const response = await fetch("/auth/logout", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ csrf: app.csrf }).toString() });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        } catch (e: any) {
+          setError(e);
+          app.error = `Échec de la déconnexion : ${app.error}`;
+          return;
+        }
       }
-      app.bearer = ""; app.csrf = ""; app.me = null; app.tenant = null;
-      sessionStorage.removeItem("minicloud_token");
-      app.route = { name: "overview" };
-      setURL("/");
+      resetSessionState({ loginNote: "Déconnecté." });
+      if (typeof window !== "undefined") replaceState("/", {});
     },
     async refreshAll() {
-      app.loading = true; app.error = "";
+      app.loading = true; clearError();
       try {
         const meResponse = await fetch("/api/v1/me", { headers: app.bearer ? { Authorization: `Bearer ${app.bearer}` } : {} });
         if (!meResponse.ok) {
-          if (app.bearer) { app.bearer = ""; sessionStorage.removeItem("minicloud_token"); }
+          if (meResponse.status === 401) {
+            resetSessionState({ loginNote: "Session expirée. Veuillez vous reconnecter." });
+          }
           throw new Error("authentification requise");
         }
         app.me = await meResponse.json();
@@ -189,7 +241,7 @@
         app.vaultSets = await safeItems(`/api/v1/tenants/${t}/vault/sets`);
         await actions.refreshCollections();
         await actions.applyLocation();
-      } catch (e: any) { app.error = e.message || String(e); }
+      } catch (e: any) { setError(e); }
       finally { app.loading = false; }
     },
     async refreshSharedServices() {
@@ -213,11 +265,11 @@
       if (!app.tenant) return;
       const t = encodeURIComponent(app.tenant.name);
       try { app.vpnPeers = (await api.get(`/api/v1/tenants/${t}/shared-services/vpn/peers`)).items || []; }
-      catch (e: any) { app.vpnPeers = []; app.error = e.message || String(e); }
+      catch (e: any) { app.vpnPeers = []; setError(e); }
     },
     async createVPNPeer(name: string, expiresAt = "") {
       if (!app.tenant) return null;
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const t = encodeURIComponent(app.tenant.name);
         const body: Record<string, any> = {};
@@ -228,29 +280,29 @@
         app.notice = "Pair VPN créé : configuration affichée une seule fois dans cette vue";
         await actions.refreshVPNPeers();
         return out;
-      } catch (e: any) { app.error = e.message || String(e); return null; }
+      } catch (e: any) { setError(e); return null; }
       finally { app.busy = false; }
     },
     async loadVPNPeerConfig(peerId: string) {
       if (!app.tenant) return null;
-      app.error = "";
+      clearError();
       try {
         const t = encodeURIComponent(app.tenant.name);
         const out = await api.get(`/api/v1/tenants/${t}/shared-services/vpn/peers/${encodeURIComponent(peerId)}/config`);
         app.vpnPeerConfig = out;
         return out;
-      } catch (e: any) { app.vpnPeerConfig = null; app.error = e.message || String(e); return null; }
+      } catch (e: any) { app.vpnPeerConfig = null; setError(e); return null; }
     },
     async revokeVPNPeer(peerId: string) {
       if (!app.tenant) return;
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const t = encodeURIComponent(app.tenant.name);
         await api.del(`/api/v1/tenants/${t}/shared-services/vpn/peers/${encodeURIComponent(peerId)}`);
         if (app.vpnPeerConfig?.id === peerId) app.vpnPeerConfig = null;
         app.notice = `Pair VPN ${peerId} révoqué`;
         await actions.refreshVPNPeers();
-      } catch (e: any) { app.error = e.message || String(e); }
+      } catch (e: any) { setError(e); }
       finally { app.busy = false; }
     },
     confirmRevokeVPNPeer(peer: any) {
@@ -268,22 +320,22 @@
         app.notice = "Réunion MiniCloud Meet créée";
         await actions.refreshSharedServices();
         return meeting;
-      } catch (e: any) { app.error = e.message || String(e); return null; }
+      } catch (e: any) { setError(e); return null; }
       finally { app.busy = false; }
     },
     async loadSharedMeeting(uid: string) {
       if (!app.tenant || !uid) return null;
-      app.error = "";
+      clearError();
       try {
         const t = encodeURIComponent(app.tenant.name);
         const meeting = await api.get(`/api/v1/tenants/${t}/shared-services/meet/meetings/${encodeURIComponent(uid)}`);
         app.selectedMeeting = meeting;
         return meeting;
-      } catch (e: any) { app.selectedMeeting = null; app.error = e.message || String(e); return null; }
+      } catch (e: any) { app.selectedMeeting = null; setError(e); return null; }
     },
     async revokeSharedMeeting(uid: string) {
       if (!app.tenant || !uid) return;
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const t = encodeURIComponent(app.tenant.name);
         await api.del(`/api/v1/tenants/${t}/shared-services/meet/meetings/${encodeURIComponent(uid)}`);
@@ -291,7 +343,7 @@
         if (app.createdMeeting?.uid === uid) app.createdMeeting = null;
         app.notice = `Réunion ${uid} révoquée`;
         await actions.refreshSharedServices();
-      } catch (e: any) { app.error = e.message || String(e); }
+      } catch (e: any) { setError(e); }
       finally { app.busy = false; }
     },
     clearSelectedMeeting() { app.selectedMeeting = null; },
@@ -318,7 +370,7 @@
     },
     async saveSharedServiceConfig(service: string, payload: Record<string, any>) {
       if (!app.tenant || !service) return false;
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const t = encodeURIComponent(app.tenant.name);
         const version = app.sharedConfigs?.[service]?.version || 0;
@@ -327,12 +379,12 @@
         app.sharedConfigs = { ...app.sharedConfigs, [service]: out };
         app.notice = `Configuration ${service} enregistrée (v${out.version})`;
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     async resyncSharedService(service: string) {
       if (!app.tenant) return null;
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const t = encodeURIComponent(app.tenant.name);
         const path = service === "all"
@@ -343,90 +395,90 @@
         app.notice = `Resynchronisation ${service} : ${out.status || "terminée"}`;
         await actions.refreshSharedServices();
         return out;
-      } catch (e: any) { app.error = e.message || String(e); return null; }
+      } catch (e: any) { setError(e); return null; }
       finally { app.busy = false; }
     },
     async loadMessaging(service: "queues" | "topics") {
-      app.error = "";
+      clearError();
       try {
         const ns = encodeURIComponent(app.messagingBrokerNamespace || "default");
         const out = await api.get(`/api/v1/messaging/${ns}/${service}`);
         if (service === "queues") app.messagingBrokerQueues = out?.value || [];
         else app.messagingBrokerTopics = out?.value || [];
-      } catch (e: any) { app.error = e.message || String(e); }
+      } catch (e: any) { setError(e); }
     },
     async loadMessagingSubscriptions(topic: string) {
-      app.error = "";
+      clearError();
       try {
         const ns = encodeURIComponent(app.messagingBrokerNamespace || "default");
         const out = await api.get(`/api/v1/messaging/${ns}/topics/${encodeURIComponent(topic)}/subscriptions`);
         app.messagingBrokerSubscriptions = out?.value || [];
-      } catch (e: any) { app.error = e.message || String(e); }
+      } catch (e: any) { setError(e); }
     },
     async createMessagingQueue(name: string) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const ns = encodeURIComponent(app.messagingBrokerNamespace || "default");
         await api.put(`/api/v1/messaging/${ns}/queues/${encodeURIComponent(name)}`, { status: "Active" });
         app.notice = `File ${name} enregistrée`;
         await actions.loadMessaging("queues");
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     async deleteMessagingQueue(name: string) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const ns = encodeURIComponent(app.messagingBrokerNamespace || "default");
         await api.del(`/api/v1/messaging/${ns}/queues/${encodeURIComponent(name)}`);
         app.notice = `File ${name} supprimée`;
         await actions.loadMessaging("queues");
-      } catch (e: any) { app.error = e.message || String(e); }
+      } catch (e: any) { setError(e); }
       finally { app.busy = false; }
     },
     async createMessagingTopic(name: string) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const ns = encodeURIComponent(app.messagingBrokerNamespace || "default");
         await api.put(`/api/v1/messaging/${ns}/topics/${encodeURIComponent(name)}`, { status: "Active" });
         app.notice = `Topic ${name} enregistré`;
         await actions.loadMessaging("topics");
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     async deleteMessagingTopic(name: string) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const ns = encodeURIComponent(app.messagingBrokerNamespace || "default");
         await api.del(`/api/v1/messaging/${ns}/topics/${encodeURIComponent(name)}`);
         app.notice = `Topic ${name} supprimé`;
         await actions.loadMessaging("topics");
-      } catch (e: any) { app.error = e.message || String(e); }
+      } catch (e: any) { setError(e); }
       finally { app.busy = false; }
     },
     async createMessagingSubscription(topic: string, name: string) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const ns = encodeURIComponent(app.messagingBrokerNamespace || "default");
         await api.put(`/api/v1/messaging/${ns}/topics/${encodeURIComponent(topic)}/subscriptions/${encodeURIComponent(name)}`, { status: "Active" });
         app.notice = `Subscription ${name} enregistrée`;
         await actions.loadMessagingSubscriptions(topic);
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     async loadDNSZones() {
-      app.error = "";
+      clearError();
       try {
         const sub = encodeURIComponent(app.dnsSubscription || "default");
         const grp = encodeURIComponent(app.dnsGroup || "default");
         const out = await api.get(`/api/v1/dns/zones/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones?api-version=2023-07-01`);
         app.dnsZones = out?.value || [];
-      } catch (e: any) { app.error = e.message || String(e); }
+      } catch (e: any) { setError(e); }
     },
     async createDNSZone(name: string) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const sub = encodeURIComponent(app.dnsSubscription || "default");
         const grp = encodeURIComponent(app.dnsGroup || "default");
@@ -435,33 +487,33 @@
         app.notice = `Zone DNS ${name} enregistrée`;
         await actions.loadDNSZones();
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     async deleteDNSZone(name: string) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const sub = encodeURIComponent(app.dnsSubscription || "default");
         const grp = encodeURIComponent(app.dnsGroup || "default");
         await api.del(`/api/v1/dns/zones/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(name)}?api-version=2023-07-01`);
         app.notice = `Zone DNS ${name} supprimée`;
         await actions.loadDNSZones();
-      } catch (e: any) { app.error = e.message || String(e); }
+      } catch (e: any) { setError(e); }
       finally { app.busy = false; }
     },
     async loadDNSRecords(zone = app.dnsZone) {
       if (!zone) return;
-      app.error = "";
+      clearError();
       try {
         const sub = encodeURIComponent(app.dnsSubscription || "default");
         const grp = encodeURIComponent(app.dnsGroup || "default");
         const out = await api.get(`/api/v1/dns/zones/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(zone)}/recordsets?api-version=2023-07-01`);
         app.dnsRecords = out?.value || [];
         app.dnsZone = zone;
-      } catch (e: any) { app.error = e.message || String(e); }
+      } catch (e: any) { app.dnsRecords = []; setError(e); }
     },
     async putDNSRecord(zone: string, name: string, type: string, ttl: number, value: string) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const sub = encodeURIComponent(app.dnsSubscription || "default");
         const grp = encodeURIComponent(app.dnsGroup || "default");
@@ -474,18 +526,18 @@
         app.notice = `Enregistrement ${name} (${type}) enregistré`;
         await actions.loadDNSRecords(zone);
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     async deleteDNSRecord(zone: string, name: string, type: string) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const sub = encodeURIComponent(app.dnsSubscription || "default");
         const grp = encodeURIComponent(app.dnsGroup || "default");
         await api.del(`/api/v1/dns/zones/subscriptions/${sub}/resourceGroups/${grp}/providers/Microsoft.Network/dnsZones/${encodeURIComponent(zone)}/${encodeURIComponent(type.toUpperCase())}/${encodeURIComponent(name)}?api-version=2023-07-01`);
         app.notice = `Enregistrement ${name} supprimé`;
         await actions.loadDNSRecords(zone);
-      } catch (e: any) { app.error = e.message || String(e); }
+      } catch (e: any) { setError(e); }
       finally { app.busy = false; }
     },
     async refreshCollections() {
@@ -521,7 +573,16 @@
         pathname = newPath;
         search = query ? `?${query}` : "";
       }
-      app.route = parseLocation(pathname, search);
+      const nextRoute = parseLocation(pathname, search);
+      const previousRoute = app.route;
+      const routeChanged = previousRoute.name !== nextRoute.name
+        || previousRoute.uid !== nextRoute.uid
+        || previousRoute.clientId !== nextRoute.clientId
+        || previousRoute.project !== nextRoute.project
+        || previousRoute.select !== nextRoute.select
+        || previousRoute.mode !== nextRoute.mode;
+      if (routeChanged) { purgeSecrets(); clearError(); }
+      app.route = nextRoute;
       if (app.route.name === "resources") {
         app.resourceQuery = app.route.q || "";
         app.resourceTypeFilter = app.route.type || "";
@@ -555,7 +616,7 @@
       navigatePath(query.trim() ? `/resources?q=${encodeURIComponent(query.trim())}` : "/resources");
     },
     async copy(value: string, label: string) {
-      try { await navigator.clipboard.writeText(value); app.notice = `${label} copié`; } catch { app.error = "Copie impossible dans ce navigateur"; }
+      try { await navigator.clipboard.writeText(value); app.notice = `${label} copié`; } catch { setError("Copie impossible dans ce navigateur"); }
     },
     async searchResources(query = app.resourceQuery, type = app.resourceTypeFilter) {
       app.resourceQuery = query;
@@ -568,7 +629,7 @@
         if (type.trim()) params.set("type", type.trim());
         const out = await api.get(`${base()}/resources${params.toString() ? `?${params}` : ""}`);
         app.resourceResults = out.items || [];
-      } catch (e: any) { app.error = e.message || String(e); }
+      } catch (e: any) { setError(e); }
       finally { app.resourcesLoading = false; }
     },
     async clearResourceFilters() {
@@ -592,13 +653,14 @@
     async loadResourceDetail(uid = app.selectedResourceUid) {
       if (!uid) return;
       app.resourceLoading = true; app.selectedResourceUid = uid;
+      clearError();
       try {
         const res = await api.get(`${base()}/resources/${encodeURIComponent(uid)}`);
         app.selectedResource = res;
         try { app.resourceIdentity = await api.get(resourcePath(res) + "/identity"); } catch { app.resourceIdentity = null; }
         if (app.resourceTab === "activity") await actions.loadResourceActivity(uid);
         if (app.resourceTab === "credentials") await actions.loadResourceCredentials(res);
-      } catch (e: any) { app.selectedResource = null; app.error = e.message || String(e); }
+      } catch (e: any) { app.selectedResource = null; setError(e); }
       finally { app.resourceLoading = false; }
     },
     async loadResourceActivity(uid = app.selectedResourceUid) {
@@ -607,7 +669,7 @@
       try {
         const out = await api.get(`${base()}/resources/${encodeURIComponent(uid)}/activity`);
         app.resourceActivity = { operations: out.operations || [], audit: out.audit || [] };
-      } catch (e: any) { app.error = e.message || String(e); }
+      } catch (e: any) { setError(e); }
       finally { app.activityLoading = false; }
     },
     async setResourceTab(tab: string) {
@@ -620,29 +682,29 @@
       try {
         const out = await api.get(resourcePath(r) + "/credentials");
         app.resourceCredentials = out?.items || [];
-      } catch (e: any) { app.resourceCredentials = []; app.error = e.message || String(e); }
+      } catch (e: any) { app.resourceCredentials = []; setError(e); }
     },
     async issueDatabaseCredential(r: any, user: string, ttlSeconds: number) {
       if (!r || !user.trim()) return null;
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const out = await api.post(resourcePath(r) + "/credentials:issue", { user: user.trim(), ttlSeconds });
         app.issuedCredential = out;
         app.notice = `Credential court émis pour ${out?.lease?.username || user.trim()} (mot de passe affiché une seule fois)`;
         await actions.loadResourceCredentials(r);
         return out;
-      } catch (e: any) { app.error = e.message || String(e); return null; }
+      } catch (e: any) { setError(e); return null; }
       finally { app.busy = false; }
     },
     async revokeDatabaseCredential(r: any, leaseUid: string) {
       if (!r || !leaseUid) return;
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         await api.del(resourcePath(r) + "/credentials/" + encodeURIComponent(leaseUid));
         if (app.issuedCredential?.lease?.uid === leaseUid) app.issuedCredential = null;
         app.notice = `Credential ${leaseUid} révoqué`;
         await actions.loadResourceCredentials(r);
-      } catch (e: any) { app.error = e.message || String(e); }
+      } catch (e: any) { setError(e); }
       finally { app.busy = false; }
     },
     confirmRevokeDatabaseCredential(r: any, lease: any) {
@@ -653,7 +715,7 @@
       if (op?.uid) await api.post(`/api/v1/operations/${encodeURIComponent(op.uid)}/run`);
     },
     async createResource(draft: any) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const spec = JSON.parse(draft.spec || "{}");
         const path = `${base()}/projects/${encodeURIComponent(draft.project)}/resourceGroups/${encodeURIComponent(draft.group)}/providers/${draft.provider}/${draft.type}/${encodeURIComponent(draft.name)}`;
@@ -662,26 +724,26 @@
         app.notice = `Ressource ${draft.name} créée`;
         await actions.refreshCollections();
         return out.resource?.uid || "";
-      } catch (e: any) { app.error = e.message || String(e); return ""; }
+      } catch (e: any) { setError(e); return ""; }
       finally { app.busy = false; }
     },
     async resourceAction(r: any, action: string, params: any) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         await api.post(resourcePath(r) + `/actions/${encodeURIComponent(action)}`, params ?? undefined);
         app.notice = `${action} exécuté sur ${r.name}`;
         await actions.refreshCollections();
         await actions.loadResourceDetail(r.uid);
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     async revealSecret(r: any, secret: string) {
-      app.error = "";
+      clearError();
       try {
         const out = await api.post(resourcePath(r) + `/secrets/${encodeURIComponent(secret)}/reveal`);
         app.reveal = { ...app.reveal, [r.uid + ":" + secret]: out.value };
-      } catch (e: any) { app.error = e.message || String(e); }
+      } catch (e: any) { setError(e); }
     },
     hideSecret(key: string) {
       const next = { ...app.reveal };
@@ -689,47 +751,47 @@
       app.reveal = next;
     },
     async rotateSecret(r: any, secret: string) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         await api.post(resourcePath(r) + `/secrets/${encodeURIComponent(secret)}/rotate`);
         app.notice = `Secret ${secret} rotationné pour ${r.name}`;
         await actions.refreshCollections();
         await actions.loadResourceDetail(r.uid);
-      } catch (e: any) { app.error = e.message || String(e); }
+      } catch (e: any) { setError(e); }
       finally { app.busy = false; }
     },
     async enableResourceIdentity(r: any) {
-      app.busy = true; app.error = ""; app.notice = ""; app.identityNotice = null;
+      app.busy = true; clearError(); app.notice = ""; app.identityNotice = null;
       try {
         const out = await api.put(resourcePath(r) + "/identity");
         app.identityNotice = out;
         app.resourceIdentity = out;
         app.notice = `Identité managée active pour ${r.name}`;
         await actions.loadResourceDetail(r.uid);
-      } catch (e: any) { app.error = e.message || String(e); }
+      } catch (e: any) { setError(e); }
       finally { app.busy = false; }
     },
     async disableResourceIdentity(r: any) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         await api.del(resourcePath(r) + "/identity");
         app.resourceIdentity = null; app.identityNotice = null;
         app.notice = `Identité managée supprimée pour ${r.name}`;
         await actions.loadResourceDetail(r.uid);
-      } catch (e: any) { app.error = e.message || String(e); }
+      } catch (e: any) { setError(e); }
       finally { app.busy = false; }
     },
     confirmDisableResourceIdentity(r: any) {
       actions.askConfirm("Désactiver l'identité managée", `Supprimer l'identité managée de ${r.name} (${r.uid}) et ses jetons ?`, async () => { await actions.disableResourceIdentity(r); });
     },
     async downloadTerraform(path: string, filename: string) {
-      app.error = "";
+      clearError();
       try {
         const text = await api.text(path);
         const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
         const link = document.createElement("a"); link.href = url; link.download = filename; link.click(); URL.revokeObjectURL(url);
         app.notice = `Export Terraform ${filename}`;
-      } catch (e: any) { app.error = e.message || String(e); }
+      } catch (e: any) { setError(e); }
     },
     askConfirm(title: string, message: string, onConfirm: () => Promise<void> | void, confirmLabel = "Supprimer") {
       confirmState = { open: true, title, message, confirmLabel };
@@ -747,7 +809,7 @@
     },
     confirmDeleteResource(r: any) {
       actions.askConfirm("Supprimer la ressource", `${r.name} (${r.uid}) sera supprimée définitivement.`, async () => {
-        app.busy = true; app.error = ""; app.notice = "";
+        app.busy = true; clearError(); app.notice = "";
         try {
           const op = await api.del(resourcePath(r));
           await actions.runOperation(op);
@@ -755,7 +817,7 @@
           app.selectedResource = null;
           navigatePath("/resources");
           await actions.refreshAll();
-        } catch (e: any) { app.error = e.message || String(e); }
+        } catch (e: any) { setError(e); }
         finally { app.busy = false; }
       });
     },
@@ -766,7 +828,7 @@
         const params = new URLSearchParams();
         if (app.subscription) params.set("subscription", app.subscription.uid);
         app.architecture = await api.get(`${base()}/architecture${params.toString() ? `?${params}` : ""}`);
-      } catch (e: any) { app.architecture = null; app.error = e.message || String(e); }
+      } catch (e: any) { app.architecture = null; setError(e); }
       finally { app.architectureLoading = false; }
     },
     architecturePath(select = app.architectureSelectedId, mode = app.architectureMode) {
@@ -781,14 +843,14 @@
       setURL(actions.architecturePath(app.architectureSelectedId, mode), true);
     },
     async createSubscription(name: string) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const created = await api.post(`${base()}/subscriptions`, { name });
         app.notice = `Souscription ${created.name} créée`;
         app.subscription = created;
         await actions.refreshAll();
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     confirmDeleteSubscription(sub: any) {
@@ -797,19 +859,19 @@
           await api.del(`${base()}/subscriptions/${encodeURIComponent(sub.uid)}`);
           app.notice = `Souscription ${sub.name} supprimée`;
           await actions.refreshAll();
-        } catch (e: any) { app.error = e.message || String(e); }
+        } catch (e: any) { setError(e); }
       });
     },
     async createProject(name: string) {
       if (!app.subscription) return false;
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         await api.post(`${base()}/subscriptions/${encodeURIComponent(app.subscription.uid)}/projects`, { name });
         app.projects = (await api.get(`${base()}/subscriptions/${encodeURIComponent(app.subscription.uid)}/projects`)).items || [];
         app.notice = `Projet ${name} créé`;
         await actions.refreshCollections();
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     confirmDeleteProject(p: any) {
@@ -820,18 +882,18 @@
           app.projects = app.subscription ? (await api.get(`${base()}/subscriptions/${encodeURIComponent(app.subscription.uid)}/projects`)).items || [] : [];
           await actions.refreshCollections();
           if (app.route.name === "project" && (app.route.project === p.uid || app.route.project === p.name)) navigatePath("/organization/projects");
-        } catch (e: any) { app.error = e.message || String(e); }
+        } catch (e: any) { setError(e); }
       });
     },
     openProject(p: any) { navigatePath(`/organization/projects/${encodeURIComponent(projectRef(p))}`); },
     async createResourceGroup(project: any, name: string) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         await api.post(`${base()}/projects/${encodeURIComponent(projectRef(project))}/resourceGroups`, { name });
         app.notice = `Groupe ${name} créé`;
         await actions.refreshCollections();
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     confirmDeleteResourceGroup(project: any, group: any) {
@@ -840,7 +902,7 @@
           await api.del(`${base()}/projects/${encodeURIComponent(projectRef(project))}/resourceGroups/${encodeURIComponent(group.name)}`);
           app.notice = `Groupe ${group.name} supprimé`;
           await actions.refreshCollections();
-        } catch (e: any) { app.error = e.message || String(e); }
+        } catch (e: any) { setError(e); }
       });
     },
     openResourcesFiltered(project: string, group: string) {
@@ -854,110 +916,110 @@
     canManage() { return actions.can("rbacManage"); },
     dismissCreatedApplication() { app.createdApplication = null; },
     async createUser(user: any) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         await api.post(`${base()}/directory/users`, user);
         await reloadUsers();
         app.notice = `Utilisateur ${user.name} créé`;
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     async updateUser(uid: string, patch: any) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         await api.patch(`${base()}/directory/users/${encodeURIComponent(uid)}`, patch);
         await reloadUsers();
         app.notice = "Utilisateur mis à jour";
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     confirmResetUserMFA(user: any, onDone?: () => void) {
       actions.askConfirm("Réinitialiser la MFA", `Supprimer la MFA de ${user.name || user.email} et invalider ses sessions ?`, async () => {
-        app.error = ""; app.notice = "";
+        clearError(); app.notice = "";
         try {
           await api.post(`${base()}/directory/users/${encodeURIComponent(user.uid)}/mfa/reset`);
           await reloadUsers();
           app.notice = `MFA réinitialisée pour ${user.name || user.email}`;
           onDone?.();
-        } catch (e: any) { app.error = e.message || String(e); }
+        } catch (e: any) { setError(e); }
       }, "Réinitialiser");
     },
     async setUserPassword(uid: string, password: string) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         await api.post(`${base()}/directory/users/${encodeURIComponent(uid)}/password`, { password });
         app.notice = "Mot de passe mis à jour";
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     confirmDeleteUser(user: any, onDone?: () => void) {
       actions.askConfirm("Supprimer l'utilisateur", `Supprimer ${user.name || user.email || user.uid} ?`, async () => {
-        app.error = ""; app.notice = "";
+        clearError(); app.notice = "";
         try {
           await api.del(`${base()}/directory/users/${encodeURIComponent(user.uid)}`);
           await reloadUsers();
           app.notice = `Utilisateur ${user.name || user.email} supprimé`;
           onDone?.();
-        } catch (e: any) { app.error = e.message || String(e); }
+        } catch (e: any) { setError(e); }
       });
     },
     async createGroup(name: string) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         await api.post(`${base()}/groups`, { name });
         await reloadGroups();
         app.notice = `Groupe ${name} créé`;
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     confirmDeleteGroup(group: any, onDone?: () => void) {
       actions.askConfirm("Supprimer le groupe", `Supprimer le groupe ${group.name} ?`, async () => {
-        app.error = ""; app.notice = "";
+        clearError(); app.notice = "";
         try {
           await api.del(`${base()}/groups/${encodeURIComponent(group.uid)}`);
           await reloadGroups();
           app.notice = `Groupe ${group.name} supprimé`;
           onDone?.();
-        } catch (e: any) { app.error = e.message || String(e); }
+        } catch (e: any) { setError(e); }
       });
     },
     async addGroupMember(groupUid: string, principalUid: string) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         await api.post(`${base()}/groups/${encodeURIComponent(groupUid)}/members`, { principalUid });
         await reloadGroups();
         app.notice = "Membre ajouté au groupe";
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     async removeGroupMember(groupUid: string, principalUid: string) {
-      app.error = ""; app.notice = "";
+      clearError(); app.notice = "";
       try {
         await api.del(`${base()}/groups/${encodeURIComponent(groupUid)}/members/${encodeURIComponent(principalUid)}`);
         await reloadGroups();
         app.notice = "Membre retiré du groupe";
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
     },
     async createApplication(data: any) {
-      app.busy = true; app.error = ""; app.notice = ""; app.createdApplication = null;
+      app.busy = true; clearError(); app.notice = ""; app.createdApplication = null;
       try {
         const out = await api.post(`${base()}/applications`, data);
         app.createdApplication = { ...out.application, clientSecret: out.clientSecret || "" };
         await reloadApplications();
         app.notice = `Application ${out.application.name} enregistrée`;
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     confirmDeleteApplication(client: any, onDone?: () => void) {
       actions.askConfirm("Supprimer l'application", `Supprimer l'application ${client.name} ?`, async () => {
-        app.error = ""; app.notice = "";
+        clearError(); app.notice = "";
         try {
           await api.del(`${base()}/applications/${encodeURIComponent(client.clientId)}`);
           await reloadApplications();
@@ -965,18 +1027,18 @@
           app.notice = `Application ${client.name} supprimée`;
           if (app.route.name === "identityApplication") navigatePath("/identity/applications");
           onDone?.();
-        } catch (e: any) { app.error = e.message || String(e); }
+        } catch (e: any) { setError(e); }
       });
     },
     async rotateApplicationSecret(client: any) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const out = await api.post(`${base()}/applications/${encodeURIComponent(client.clientId)}/secret`);
         app.createdApplication = { ...client, clientSecret: out.clientSecret };
         app.notice = `Nouveau secret généré pour ${client.name}`;
         if (app.selectedApplication) await actions.loadApplication(client.clientId);
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     openApplication(clientId: string) { navigatePath(`/identity/applications/${encodeURIComponent(clientId)}`); },
@@ -985,63 +1047,65 @@
       app.vaultSets = (await api.get(`/api/v1/tenants/${t}/vault/sets`)).items || [];
     },
     async createVaultSet(data: any) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const out = await api.post(`${base()}/vault/sets`, data);
         await actions.reloadVault();
         app.notice = `Coffre ${out.name} créé`;
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     async updateVaultSet(uid: string, data: any, version: number) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const out = await api.putHeaders(`${base()}/vault/sets/${encodeURIComponent(uid)}`, data, { "If-Match": `"${version}"` });
         await actions.reloadVault();
         app.notice = `Coffre ${out.name} mis à jour`;
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     async revealVaultSet(uid: string) {
-      app.error = "";
+      clearError();
       try {
         return await api.post(`${base()}/vault/sets/${encodeURIComponent(uid)}/reveal`);
-      } catch (e: any) { app.error = e.message || String(e); return null; }
+      } catch (e: any) { setError(e); return null; }
     },
     async rotateVaultSet(uid: string, version: number) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const out = await api.postHeaders(`${base()}/vault/sets/${encodeURIComponent(uid)}/rotate`, null, { "If-Match": `"${version}"` });
         await actions.reloadVault();
         app.notice = `Clé du coffre ${out.name} rotationnée (v${out.keyVersion})`;
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     confirmRotateVaultSet(v: any) {
       actions.askConfirm("Rotationner la clé du coffre", `Rechiffrer ${v.name} avec une nouvelle version de clé ? L'historique est conservé.`, async () => { await actions.rotateVaultSet(v.uid, v.version); }, "Rotationner");
     },
     async vaultHistory(uid: string) {
-      app.error = "";
+      clearError();
       try { return (await api.get(`${base()}/vault/sets/${encodeURIComponent(uid)}/versions`)).items || []; }
-      catch (e: any) { app.error = e.message || String(e); return []; }
+      catch (e: any) { setError(e); return []; }
     },
     confirmDeleteVaultSet(v: any, onDone?: () => void) {
       actions.askConfirm("Supprimer le coffre", `Supprimer définitivement le coffre ${v.name} et son historique ?`, async () => {
-        app.busy = true; app.error = ""; app.notice = "";
+        app.busy = true; clearError(); app.notice = "";
         try {
           await api.delHeaders(`${base()}/vault/sets/${encodeURIComponent(v.uid)}`, { "If-Match": `"${v.version}"` });
           await actions.reloadVault();
           app.notice = `Coffre ${v.name} supprimé`;
           onDone?.();
-        } catch (e: any) { app.error = e.message || String(e); }
+        } catch (e: any) { setError(e); }
         finally { app.busy = false; }
       });
     },
     async loadApplication(clientId: string) {
-      app.error = "";
+      clearError();
+      app.applicationLoading = true;
+      app.selectedApplication = null;
       try {
         const t = encodeURIComponent(app.tenant.name);
         const cid = encodeURIComponent(clientId);
@@ -1054,121 +1118,124 @@
         app.applicationRoles = roles.items || [];
         app.applicationMappings = mappings.items || [];
         return true;
-      } catch (e: any) { app.selectedApplication = null; app.error = e.message || String(e); return false; }
+      } catch (e: any) { app.selectedApplication = null; setError(e); return false; }
+      finally { app.applicationLoading = false; }
     },
     async addApplicationRole(clientId: string, role: string, description: string) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         await api.post(`${base()}/applications/${encodeURIComponent(clientId)}/roles`, { role, description });
         await actions.loadApplication(clientId);
         app.notice = `Rôle ${role} ajouté`;
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     async deleteApplicationRole(clientId: string, role: string) {
-      app.error = ""; app.notice = "";
+      clearError(); app.notice = "";
       try {
         await api.del(`${base()}/applications/${encodeURIComponent(clientId)}/roles/${encodeURIComponent(role)}`);
         await actions.loadApplication(clientId);
         app.notice = `Rôle ${role} supprimé`;
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
     },
     confirmDeleteApplicationRole(clientId: string, role: string) {
       actions.askConfirm("Supprimer le rôle applicatif", `Supprimer le rôle ${role} et tous ses mappings ?`, async () => { await actions.deleteApplicationRole(clientId, role); });
     },
     async addApplicationMapping(clientId: string, group: string, role: string) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         await api.post(`${base()}/applications/${encodeURIComponent(clientId)}/roleMappings`, { group, role });
         await actions.loadApplication(clientId);
         app.notice = `Mapping ${group} → ${role} ajouté`;
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     async deleteApplicationMapping(clientId: string, group: string, role: string) {
-      app.error = ""; app.notice = "";
+      clearError(); app.notice = "";
       try {
         await api.del(`${base()}/applications/${encodeURIComponent(clientId)}/roleMappings/${encodeURIComponent(group)}/${encodeURIComponent(role)}`);
         await actions.loadApplication(clientId);
         app.notice = "Mapping supprimé";
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
     },
     confirmDeleteApplicationMapping(clientId: string, group: string, role: string) {
       actions.askConfirm("Supprimer le mapping", `Supprimer le mapping ${group} → ${role} ?`, async () => { await actions.deleteApplicationMapping(clientId, group, role); });
     },
     async createCustomRole(name: string, permissions: string[]) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         await api.post("/api/v1/roles", { name, permissions });
         app.roles = (await api.get("/api/v1/roles")).items || [];
         app.notice = `Rôle ${name} créé`;
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     confirmDeleteRole(role: any) {
       actions.askConfirm("Supprimer le rôle", `Supprimer le rôle personnalisé ${role.name} ?`, async () => {
-        app.error = ""; app.notice = "";
+        clearError(); app.notice = "";
         try {
           await api.del(`/api/v1/roles/${encodeURIComponent(role.name)}`);
           app.roles = (await api.get("/api/v1/roles")).items || [];
           app.notice = `Rôle ${role.name} supprimé`;
-        } catch (e: any) { app.error = e.message || String(e); }
+        } catch (e: any) { setError(e); }
       });
     },
     async createAssignment(assign: any) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const out = await api.post(`${base()}/roleAssignments`, assign);
         await reloadAssignments();
         app.notice = `Rôle ${out.role} attribué`;
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     confirmDeleteAssignment(a: any) {
       actions.askConfirm("Retirer l'attribution", `Retirer le rôle ${a.role} sur ${a.scopeType}:${a.scopeUid} ?`, async () => {
-        app.error = ""; app.notice = "";
+        clearError(); app.notice = "";
         try {
           await api.del(`${base()}/roleAssignments/${encodeURIComponent(a.uid)}`);
           await reloadAssignments();
           app.notice = "Attribution retirée";
-        } catch (e: any) { app.error = e.message || String(e); }
+        } catch (e: any) { setError(e); }
       });
     },
     async addManagedIdentityToGroup(principalId: string, groupUid: string) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         await api.post(`${base()}/groups/${encodeURIComponent(groupUid)}/members`, { principalUid: principalId });
         await reloadGroups();
         app.notice = "Identité managée ajoutée au groupe";
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     async addManagedIdentityRole(principalId: string, role: string, scopeType: string, scopeUid: string) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         await api.post(`${base()}/roleAssignments`, { principalUid: principalId, role, scopeType, scopeUid });
         await reloadAssignments();
         app.notice = `Rôle ${role} attribué à l'identité managée`;
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     async loadSettingsSection(section: string) {
       app.settingsSection = section;
-      app.error = "";
+      app.settingsLoading = true;
+      clearError();
       try {
         app.settingsDoc = await api.get(`/api/v1/settings/${encodeURIComponent(section)}`);
-      } catch (e: any) { app.settingsDoc = null; app.error = e.message || String(e); }
+      } catch (e: any) { app.settingsDoc = null; setError(e); }
+      finally { app.settingsLoading = false; }
     },
     async saveSettingsSection(section: string, value: Record<string, any>, version: number) {
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         const meta = app.settings?.[section] || {};
         const payload: Record<string, any> = {};
@@ -1180,7 +1247,7 @@
         app.settingsDoc = doc;
         app.notice = `Section ${section} enregistrée (v${doc.version})`;
         return true;
-      } catch (e: any) { app.error = e.message || String(e); return false; }
+      } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
     async loadActivity(project = app.activityProject) {
@@ -1193,7 +1260,7 @@
         ]);
         app.activityOperations = ops.items || [];
         app.activityAudit = audit.items || [];
-      } catch (e: any) { app.error = e.message || String(e); }
+      } catch (e: any) { setError(e); }
       finally { app.activityLoading = false; }
     },
     async setActivityProject(project: string) {
@@ -1205,13 +1272,13 @@
     selectOperation(op: any) { app.selectedOperation = op; },
     async runFailedOperation(op: any) {
       if (!op?.uid) return;
-      app.busy = true; app.error = ""; app.notice = "";
+      app.busy = true; clearError(); app.notice = "";
       try {
         await api.post(`/api/v1/operations/${encodeURIComponent(op.uid)}/run`);
         app.notice = `Opération ${op.uid} relancée`;
         await actions.loadActivity();
         app.selectedOperation = null;
-      } catch (e: any) { app.error = e.message || String(e); }
+      } catch (e: any) { setError(e); }
       finally { app.busy = false; }
     },
   };
@@ -1220,7 +1287,7 @@
   onMount(() => {
     app.bearer = sessionStorage.getItem("minicloud_token") || "";
     if (new URLSearchParams(window.location.search).get("auth") === "unconfigured") app.loginNote = "Aucun tenant n'est encore initialisé.";
-    const onPop = () => { if (app.me) void actions.applyLocation().catch((e: any) => { app.error = e.message; }); };
+    const onPop = () => { if (app.me) void actions.applyLocation().catch((e: any) => { setError(e); }); };
     window.addEventListener("popstate", onPop);
     if (app.bearer) {
       void actions.refreshAll();
@@ -1255,11 +1322,15 @@
   </main>
 {:else}
   <div class="app">
-    <Sidebar active={sectionForRoute(app.route.name)} open={app.mobileNavOpen} onnavigate={(path) => actions.navigate(path)} onclose={() => (app.mobileNavOpen = false)} />
+    <Sidebar active={sectionForRoute(app.route.name)} route={app.route.name} open={app.mobileNavOpen} onnavigate={(path) => actions.navigate(path)} onclose={() => (app.mobileNavOpen = false)} />
     <main class="main">
       <Topbar title={routeTitle(app.route.name)} query={app.globalQuery} tenantName={app.tenant?.name} subscriptions={app.subscriptions} subscriptionUid={app.subscription?.uid || ""} me={app.me}
         onsearch={(q) => actions.submitGlobalSearch(q)} onsubscription={(uid) => actions.switchSubscription(uid)} onlogout={actions.logout} onmenu={() => (app.mobileNavOpen = !app.mobileNavOpen)} />
-      {#if app.error}<div class="alert alert-error" role="alert" style="margin-bottom:1rem">{app.error}</div>{/if}
+      {#if app.error}
+        <div class="alert alert-error" role="alert" style="margin-bottom:1rem">
+          {#if app.errorStatus === 403}<strong>Accès refusé (403)</strong> · {app.error}{:else if app.errorStatus === 401}<strong>Session expirée (401)</strong> · {app.error}{:else}{app.error}{/if}
+        </div>
+      {/if}
       {#if app.notice}<div class="alert alert-ok" role="status" style="margin-bottom:1rem">{app.notice}</div>{/if}
       {#if app.loading}
         <div class="panel panel-pad">Chargement…</div>

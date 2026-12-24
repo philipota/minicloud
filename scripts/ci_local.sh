@@ -32,7 +32,7 @@ echo "== tests et vet Go (provider OpenTofu) =="
 
 echo "== portail SvelteKit =="
 if command -v npm >/dev/null 2>&1; then
-  (cd portal && npm ci --no-audit --no-fund >/dev/null && npm run check && npm run build)
+  (cd portal && npm ci --no-audit --no-fund >/dev/null && npm run check && npm run build && npm test)
 else
   echo "ERREUR: npm absent (Node 22 requis pour le portail SvelteKit)" >&2
   exit 1

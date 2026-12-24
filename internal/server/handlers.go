@@ -611,8 +611,7 @@ func (s *Server) handleRoleAssignCreate(w http.ResponseWriter, r *http.Request) 
 			}
 		}
 		for _, perm := range perms {
-			switch perm {
-			case rbac.ActionRBACManage, rbac.ActionProvidersManage, rbac.ActionServicePrincipalsManage, rbac.ActionSettingsManage:
+			if rbac.IsForbiddenForManagedIdentity(perm) {
 				writeErr(w, 422, "validation_error", "rôle trop privilégié pour une identité managée ; attribuer un rôle à moindre privilège", nil)
 				return
 			}
@@ -705,6 +704,9 @@ func (s *Server) handleProjectDelete(w http.ResponseWriter, r *http.Request) {
 	if err := s.deps.Store.DeleteProject(r.Context(), proj.UID); errors.Is(err, store.ErrNotFound) {
 		writeErr(w, 404, "not_found", "projet introuvable", nil)
 		return
+	} else if errors.Is(err, store.ErrConflict) {
+		writeErr(w, 409, "conflict", "projet non vide ou verrouillé ; supprimez d'abord ses ressources et verrous", nil)
+		return
 	} else if err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
@@ -723,6 +725,9 @@ func (s *Server) handleGroupDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.deps.Store.DeleteResourceGroup(r.Context(), rg.UID); errors.Is(err, store.ErrNotFound) {
 		writeErr(w, 404, "not_found", "resource group introuvable", nil)
+		return
+	} else if errors.Is(err, store.ErrConflict) {
+		writeErr(w, 409, "conflict", "resource group non vide ou verrouillé ; supprimez d'abord ses ressources et verrous", nil)
 		return
 	} else if err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)

@@ -43,3 +43,17 @@ func TestValidateServiceSpecRejectsInvalidEnvKeyAndValue(t *testing.T) {
 		t.Fatal("empty image accepted")
 	}
 }
+
+func TestValidateServiceSpecRejectsPodmanOptionInjection(t *testing.T) {
+	for _, image := range []string{"--privileged", "-v", "http://evil/image", "img --privileged", "img\n--privileged"} {
+		if err := ValidateServiceSpec(ServiceSpec{ResourceUID: "r", Image: image}); err == nil {
+			t.Fatalf("image %q accepted", image)
+		}
+	}
+	if err := ValidateServiceSpec(ServiceSpec{ResourceUID: "r", Image: "docker.io/library/postgres:17", Args: []string{"--volume", "/:/host"}}); err != nil {
+		t.Fatalf("valid args rejected: %v", err)
+	}
+	if err := ValidateServiceSpec(ServiceSpec{ResourceUID: "r", Image: "img", Args: []string{"line1\nline2"}}); err == nil {
+		t.Fatal("newline in args accepted")
+	}
+}

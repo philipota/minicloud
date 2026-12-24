@@ -8,6 +8,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/project"
 	"github.com/philipota/minicloud/internal/store/ent/resource"
 	"github.com/philipota/minicloud/internal/store/ent/resourcegroup"
+	"github.com/philipota/minicloud/internal/store/ent/resourcelock"
 	"github.com/philipota/minicloud/internal/store/ent/tenant"
 )
 
@@ -161,8 +162,36 @@ func (s *Store) DeleteProject(ctx context.Context, uid string) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Resource.Delete().Where(resource.ProjectUIDEQ(uid)).Exec(ctx); err != nil {
+	if exists, err := tx.Resource.Query().Where(resource.ProjectUIDEQ(uid)).Exist(ctx); err != nil {
 		return err
+	} else if exists {
+		return ErrConflict
+	}
+	groups, err := tx.ResourceGroup.Query().Where(resourcegroup.ProjectUIDEQ(uid)).All(ctx)
+	if err != nil {
+		return err
+	}
+	scopeUIDs := []string{uid}
+	for _, group := range groups {
+		scopeUIDs = append(scopeUIDs, group.UID)
+	}
+	projectLock, err := tx.ResourceLock.Query().Where(
+		resourcelock.ScopeTypeEQ(string(domain.ScopeProject)), resourcelock.ScopeUIDEQ(uid),
+	).Exist(ctx)
+	if err != nil {
+		return err
+	}
+	groupLock := false
+	if !projectLock && len(groups) > 0 {
+		groupLock, err = tx.ResourceLock.Query().Where(
+			resourcelock.ScopeTypeEQ(string(domain.ScopeResourceGroup)), resourcelock.ScopeUIDIn(scopeUIDs[1:]...),
+		).Exist(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	if projectLock || groupLock {
+		return ErrConflict
 	}
 	if _, err := tx.ResourceGroup.Delete().Where(resourcegroup.ProjectUIDEQ(uid)).Exec(ctx); err != nil {
 		return err
@@ -183,8 +212,17 @@ func (s *Store) DeleteResourceGroup(ctx context.Context, uid string) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Resource.Delete().Where(resource.GroupUIDEQ(uid)).Exec(ctx); err != nil {
+	if exists, err := tx.Resource.Query().Where(resource.GroupUIDEQ(uid)).Exist(ctx); err != nil {
 		return err
+	} else if exists {
+		return ErrConflict
+	}
+	if exists, err := tx.ResourceLock.Query().Where(
+		resourcelock.ScopeTypeEQ(string(domain.ScopeResourceGroup)), resourcelock.ScopeUIDEQ(uid),
+	).Exist(ctx); err != nil {
+		return err
+	} else if exists {
+		return ErrConflict
 	}
 	n, err := tx.ResourceGroup.Delete().Where(resourcegroup.UIDEQ(uid)).Exec(ctx)
 	if err != nil {

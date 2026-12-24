@@ -333,8 +333,11 @@ func TestDriverEnsureObserveDeleteIsolation(t *testing.T) {
 	if _, err := os.Stat(obs.Unit); !os.IsNotExist(err) {
 		t.Fatalf("unit not removed: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "resources", uid)); !os.IsNotExist(err) {
-		t.Fatalf("resource dir not removed: %v", err)
+	if _, err := os.Stat(filepath.Join(dir, "resources", uid, "data")); err != nil {
+		t.Fatalf("persistent data dir must be preserved on delete: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "resources", uid, "meta.json")); !os.IsNotExist(err) {
+		t.Fatalf("runtime metadata not removed: %v", err)
 	}
 	if _, ok := d.ports.load().Ports[uid+"/postgres"]; ok {
 		t.Fatal("port not released")

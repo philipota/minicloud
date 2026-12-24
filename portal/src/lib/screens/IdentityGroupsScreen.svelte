@@ -21,9 +21,11 @@
     const ok = await actions.addGroupMember(selectedGroup.uid, principalToAdd);
     if (ok) principalToAdd = "";
   }
-  async function removeMember(principalUid: string) {
+  function confirmRemoveMember(member: any) {
     if (!selectedGroup) return;
-    await actions.removeGroupMember(selectedGroup.uid, principalUid);
+    const groupUid = selectedGroup.uid;
+    const groupName = selectedGroup.name;
+    actions.askConfirm("Retirer le membre", `Retirer ${member?.name || member?.uid} du groupe ${groupName} ?`, async () => { await actions.removeGroupMember(groupUid, member.uid); }, "Retirer");
   }
   function deleteGroup() {
     if (!selectedGroup) return;
@@ -70,7 +72,7 @@
         {#each selectedMembers as member}
           <div class="row" style="justify-content:space-between;border-bottom:1px solid var(--border);padding-bottom:6px">
             <div><strong>{member.name || member.uid}</strong> <span class="tag">{member.kind}</span></div>
-            {#if canManage}<button class="btn btn-danger btn-sm" onclick={() => removeMember(member.uid)}>Retirer</button>{/if}
+            {#if canManage}<button class="btn btn-danger btn-sm" onclick={() => confirmRemoveMember(member)}>Retirer</button>{/if}
           </div>
         {/each}
       </div>

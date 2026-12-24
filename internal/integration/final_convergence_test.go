@@ -607,7 +607,7 @@ func TestFinalConvergenceGatewayRuntimeStatus(t *testing.T) {
 		t.Fatalf("unauthenticated gateway list=%d body=%s", status, raw)
 	}
 	status, raw, _ = surfaceDo(t, http.MethodGet, env.ts.URL+base, env.readToken, nil, nil)
-	if status != http.StatusOK || !strings.Contains(string(raw), `"gateways":[]`) {
+	if status != http.StatusForbidden {
 		t.Fatalf("reader gateway list=%d body=%s", status, raw)
 	}
 
@@ -639,15 +639,15 @@ func TestFinalConvergenceGatewayRuntimeStatus(t *testing.T) {
 		t.Fatalf("started gateway=%+v", started)
 	}
 
-	status, raw, _ = surfaceDo(t, http.MethodGet, env.ts.URL+base+"/pg-runtime", env.readToken, nil, nil)
+	status, raw, _ = surfaceDo(t, http.MethodGet, env.ts.URL+base+"/pg-runtime", env.ownerToken, nil, nil)
 	if status != http.StatusOK || !strings.Contains(string(raw), `"running":true`) || !strings.Contains(string(raw), `"resourceUid":"pg-runtime"`) {
 		t.Fatalf("gateway status=%d body=%s", status, raw)
 	}
-	status, raw, _ = surfaceDo(t, http.MethodGet, env.ts.URL+base, env.readToken, nil, nil)
+	status, raw, _ = surfaceDo(t, http.MethodGet, env.ts.URL+base, env.ownerToken, nil, nil)
 	if status != http.StatusOK || !strings.Contains(string(raw), `"resourceUid":"pg-runtime"`) {
 		t.Fatalf("gateway list after start=%d body=%s", status, raw)
 	}
-	status, raw, _ = surfaceDo(t, http.MethodGet, env.ts.URL+base+"/missing", env.readToken, nil, nil)
+	status, raw, _ = surfaceDo(t, http.MethodGet, env.ts.URL+base+"/missing", env.ownerToken, nil, nil)
 	if status != http.StatusNotFound {
 		t.Fatalf("missing gateway status=%d body=%s", status, raw)
 	}
@@ -661,7 +661,7 @@ func TestFinalConvergenceGatewayRuntimeStatus(t *testing.T) {
 	if status != http.StatusOK || !strings.Contains(string(raw), `"running":false`) {
 		t.Fatalf("gateway stop=%d body=%s", status, raw)
 	}
-	status, raw, _ = surfaceDo(t, http.MethodGet, env.ts.URL+base+"/pg-runtime", env.readToken, nil, nil)
+	status, raw, _ = surfaceDo(t, http.MethodGet, env.ts.URL+base+"/pg-runtime", env.ownerToken, nil, nil)
 	if status != http.StatusOK || !strings.Contains(string(raw), `"running":false`) {
 		t.Fatalf("gateway stopped status=%d body=%s", status, raw)
 	}

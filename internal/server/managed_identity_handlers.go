@@ -182,7 +182,7 @@ func (s *Server) handleFederatedCredentialCreate(w http.ResponseWriter, r *http.
 	if !ok {
 		return
 	}
-	if s.forbid(w, p, rbac.ActionResourcesWrite, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
+	if s.forbid(w, p, rbac.ActionRBACManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
 		return
 	}
 	mi, err := s.deps.Store.GetUserAssignedIdentity(r.Context(), ten.UID, strings.TrimSpace(r.PathValue("ref")))
@@ -247,7 +247,7 @@ func (s *Server) handleFederatedCredentialDelete(w http.ResponseWriter, r *http.
 	if !ok {
 		return
 	}
-	if s.forbid(w, p, rbac.ActionResourcesDelete, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
+	if s.forbid(w, p, rbac.ActionRBACManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
 		return
 	}
 	mi, err := s.deps.Store.GetUserAssignedIdentity(r.Context(), ten.UID, strings.TrimSpace(r.PathValue("ref")))

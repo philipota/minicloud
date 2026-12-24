@@ -129,8 +129,11 @@ func TestDeleteRemovesLegacyArtifacts(t *testing.T) {
 	if _, err := os.Stat(oldUnitPath); !os.IsNotExist(err) {
 		t.Fatalf("legacy unit not removed: %v", err)
 	}
-	if _, err := os.Stat(resDir); !os.IsNotExist(err) {
-		t.Fatalf("legacy resource dir not removed: %v", err)
+	if _, err := os.Stat(filepath.Join(resDir, "data", "data", "orders.txt")); err != nil {
+		t.Fatalf("legacy persistent data must be preserved: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(resDir, "meta.json")); !os.IsNotExist(err) {
+		t.Fatalf("legacy runtime metadata not removed: %v", err)
 	}
 	if !runner.hasCall(fmt.Sprintf("/usr/bin/podman pod rm -f minicloud-%s-pod", uid)) {
 		t.Fatalf("podman pod not removed:\n%s", runner.joined())

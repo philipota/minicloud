@@ -170,6 +170,8 @@ type Resource struct {
 	Provider      string            `json:"provider"`
 	Type          string            `json:"type"`
 	Plan          string            `json:"plan"`
+	Location      string            `json:"location"`
+	Tags          map[string]string `json:"tags"`
 	ETag          string            `json:"etag"`
 	Spec          json.RawMessage   `json:"spec"`
 	Outputs       map[string]any    `json:"outputs"`

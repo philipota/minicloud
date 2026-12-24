@@ -1308,7 +1308,7 @@ func runCore(ctx context.Context, env *Env, globals Globals, rest []string) int 
 	case "settings":
 		runErr = runSettings(ctx, client, env, globals, rest[1:])
 	case "audit", "operations":
-		runErr = runAuditOperations(ctx, client, env, globals, rest[1:])
+		runErr = runAuditOperations(ctx, client, env, globals, rest)
 	case "role":
 		runErr = runRoles(ctx, client, env, globals, rest[1:])
 	case "pki":

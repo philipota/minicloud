@@ -196,7 +196,7 @@ func TestGatewayHandlerListStartStatusStop(t *testing.T) {
 	if st, _, _ := e.do("GET", base, "", nil, nil); st != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated list=%d", st)
 	}
-	if st, body, _ := e.do("GET", base, e.readerToken, nil, nil); st != http.StatusOK || body["gateways"] == nil {
+	if st, body, _ := e.do("GET", base, e.readerToken, nil, nil); st != http.StatusForbidden {
 		t.Fatalf("reader list=%d %v", st, body)
 	}
 	startBody := map[string]any{
@@ -249,11 +249,11 @@ func TestGatewayHandlerListStartStatusStop(t *testing.T) {
 		t.Fatalf("auth error leaked token: %v", err)
 	}
 
-	st, statusBody, _ := e.do("GET", base+"/pg-api", e.readerToken, nil, nil)
+	st, statusBody, _ := e.do("GET", base+"/pg-api", e.ownerToken, nil, nil)
 	if st != http.StatusOK || statusBody["resourceUid"] != "pg-api" || statusBody["running"] != true {
 		t.Fatalf("status=%d %v", st, statusBody)
 	}
-	if st, _, _ := e.do("GET", base+"/missing", e.readerToken, nil, nil); st != http.StatusNotFound {
+	if st, _, _ := e.do("GET", base+"/missing", e.ownerToken, nil, nil); st != http.StatusNotFound {
 		t.Fatalf("missing status=%d", st)
 	}
 	if st, _, _ := e.do("POST", base+"/pg-api/start", e.ownerToken, map[string]any{
@@ -319,5 +319,21 @@ func TestGatewayHandlerLazyDefaultManager(t *testing.T) {
 	}
 	if e.srv.GatewayManager() == nil {
 		t.Fatal("GatewayManager returned nil")
+	}
+}
+
+func TestValidateGatewayConfigRejectsPublicListenerAndLinkLocalBackend(t *testing.T) {
+	valid := gatewayConfigRequest{Protocol: cloudcompat.GatewayProtocolPostgreSQL, BackendAddress: "127.0.0.1:5432", ListenAddress: "127.0.0.1:0"}
+	if err := validateGatewayConfig(valid); err != nil {
+		t.Fatalf("valid config rejected: %v", err)
+	}
+	for _, req := range []gatewayConfigRequest{
+		{Protocol: cloudcompat.GatewayProtocolPostgreSQL, BackendAddress: "127.0.0.1:5432", ListenAddress: "0.0.0.0:0"},
+		{Protocol: cloudcompat.GatewayProtocolPostgreSQL, BackendAddress: "169.254.169.254:80", ListenAddress: "127.0.0.1:0"},
+		{Protocol: cloudcompat.GatewayProtocolPostgreSQL, BackendAddress: "[fe80::1]:5432", ListenAddress: "127.0.0.1:0"},
+	} {
+		if err := validateGatewayConfig(req); err == nil {
+			t.Fatalf("unsafe gateway config accepted: %+v", req)
+		}
 	}
 }

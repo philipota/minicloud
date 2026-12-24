@@ -212,3 +212,39 @@ func TestUpdateSettingIfVersionConflict(t *testing.T) {
 		t.Fatalf("setting=%+v", got)
 	}
 }
+
+func TestPruneEphemeralPurgesExpiredTokensAndRefreshTokens(t *testing.T) {
+	ctx := context.Background()
+	st := openTest(t)
+	now := time.Now().UTC()
+	tu, _ := domain.NewUID()
+	old := now.Add(-time.Hour)
+	future := now.Add(time.Hour)
+	if err := st.CreateToken(ctx, domain.Token{UID: "tok-old", PrincipalUID: "p", TokenHash: "h-old", ExpiresAt: old, CreatedAt: old}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateToken(ctx, domain.Token{UID: "tok-new", PrincipalUID: "p", TokenHash: "h-new", ExpiresAt: future, CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateOAuthRefreshToken(ctx, domain.OAuthRefreshToken{TokenHash: "rt-old", TenantUID: tu, PrincipalUID: "p", ClientID: "c", Scopes: []string{"openid"}, ExpiresAt: old, CreatedAt: old}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateOAuthRefreshToken(ctx, domain.OAuthRefreshToken{TokenHash: "rt-new", TenantUID: tu, PrincipalUID: "p", ClientID: "c", Scopes: []string{"openid"}, ExpiresAt: future, CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PruneEphemeral(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GetTokenByHash(ctx, "h-old"); err == nil {
+		t.Fatal("expired token not purged")
+	}
+	if _, err := st.GetTokenByHash(ctx, "h-new"); err != nil {
+		t.Fatalf("valid token purged: %v", err)
+	}
+	if _, err := st.GetOAuthRefreshToken(ctx, "rt-old"); err == nil {
+		t.Fatal("expired refresh token not purged")
+	}
+	if _, err := st.GetOAuthRefreshToken(ctx, "rt-new"); err != nil {
+		t.Fatalf("valid refresh token purged: %v", err)
+	}
+}

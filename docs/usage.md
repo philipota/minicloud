@@ -237,7 +237,7 @@ minicloud settings get identity
 minicloud settings plan identity --file identity.json
 minicloud settings set identity --file identity.json
 minicloud audit list --project homelab
-minicloud operations list
+minicloud operations list --project homelab
 minicloud operations run <operationUid>
 minicloud notify message publish --resource <notifyUid> --title "Alerte" --message "Texte"
 ```

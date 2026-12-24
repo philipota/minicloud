@@ -731,7 +731,14 @@ func (d *Driver) Delete(ctx context.Context, resourceUID string) error {
 		return fmt.Errorf("kubectl delete: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	resDir := d.resourceDir(resourceUID)
-	_ = os.RemoveAll(resDir)
+	if entries, readErr := os.ReadDir(resDir); readErr == nil {
+		for _, entry := range entries {
+			if entry.Name() == "data" {
+				continue
+			}
+			_ = os.RemoveAll(filepath.Join(resDir, entry.Name()))
+		}
+	}
 	if dir, err := msipkg.CertDir(d.cfg.StateDir, resourceUID); err == nil {
 		_ = os.RemoveAll(dir)
 	}

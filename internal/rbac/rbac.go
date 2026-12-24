@@ -71,6 +71,18 @@ func PermissionForAction(action Action) bool {
 }
 func ValidRole(role string) bool { _, ok := BuiltInRoles[role]; return ok }
 
+// IsForbiddenForManagedIdentity lists administrative permissions that must
+// never be granted to a workload managed identity, regardless of whether they
+// come from a direct assignment, a group, or a custom role.
+func IsForbiddenForManagedIdentity(action Action) bool {
+	switch action {
+	case ActionRBACManage, ActionProvidersManage, ActionServicePrincipalsManage, ActionSettingsManage:
+		return true
+	default:
+		return false
+	}
+}
+
 func hasPermission(role string, action Action) bool {
 	for _, a := range BuiltInRoles[role] {
 		if a == action {
