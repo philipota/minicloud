@@ -8,10 +8,13 @@
   </defs>
   <rect x="0" y="0" width="512" height="512" rx="112" fill="url(#mc-bg)"/>
   <g fill="#f7fffe">
-    <circle cx="180" cy="290" r="78"/>
-    <circle cx="268" cy="225" r="96"/>
-    <circle cx="368" cy="286" r="68"/>
-    <rect x="135" y="282" width="275" height="112" rx="56"/>
+    <circle cx="160" cy="305" r="105"/>
+    <circle cx="250" cy="225" r="135"/>
+    <circle cx="365" cy="300" r="95"/>
+    <rect x="90" y="300" width="370" height="130" rx="65"/>
   </g>
-  <path d="M205 335 L205 245 L270 315 L335 245 L335 335" fill="none" stroke="#062b28" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="none" stroke="#062b28" stroke-width="34" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M145 352 L145 248 L198 319 L251 248 L251 352"/>
+    <path d="M365.28 271.72 A40 40 0 1 0 365.28 328.28"/>
+  </g>
 </svg>

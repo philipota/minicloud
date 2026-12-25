@@ -36,11 +36,11 @@ Les fichiers suivants sont installés dans `portal/static/` :
 | Dégradé milieu | `#2dd4bf` |
 | Dégradé bas-droite | `#38bdf8` |
 | Cloud | `#f7fffe` |
-| Encre / M | `#062b28` |
+| Encre / MC | `#062b28` |
 | Fond sombre portail | `#0b1220` |
 
 ## Règles d'usage
 
 - Conserver une marge minimale autour de l'icône et ne pas déformer le carré.
 - Utiliser `favicon.svg` sur le web moderne et `favicon.ico` comme repli.
-- Le monogramme reste lisible jusqu'à 16 px ; en dessous, ne pas réduire.
+- Le monogramme **MC** reste lisible jusqu'à 16 px ; en dessous, ne pas réduire.
