@@ -107,7 +107,7 @@ func TestEnsureMigratesLegacyWithoutTouchingData(t *testing.T) {
 	if err := json.Unmarshal(raw, &meta); err != nil {
 		t.Fatal(err)
 	}
-	if meta.Runtime != runtimeBackendName {
+	if meta.Runtime != localRuntimeName {
 		t.Fatalf("meta runtime=%q", meta.Runtime)
 	}
 	if got := runner.secrets["minicloud-"+uid+"-env-TOKEN"]; got != "new" {

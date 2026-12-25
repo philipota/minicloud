@@ -77,7 +77,7 @@ func TestProviderHostBootstrapLifecycle(t *testing.T) {
 		t.Fatalf("install runs = %d, want 1", len(runs))
 	}
 
-	ft.existing[filepath.Join(prefix, "current", "bin", "minicloud")] = true
+	ft.existing[filepath.Join(prefix, "current", "bin", "minicloudctl")] = true
 	ft.status = statusJSON(prefix, "1.0.0", "", "https://example.test", &healthy)
 	if diags := res.ReadContext(ctx, d, meta); diags.HasError() {
 		t.Fatalf("read diags = %v", diags)

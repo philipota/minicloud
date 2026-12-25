@@ -58,17 +58,17 @@ type AgentConfig struct {
 // application container never receives these variables or the certificate.
 func AgentConfigFromEnv() AgentConfig {
 	return AgentConfig{
-		ListenAddr:     envOr("MSI_LISTEN_ADDR", SidecarListenAddr),
-		TokenURL:       strings.TrimSpace(os.Getenv("MSI_TOKEN_URL")),
-		CertFile:       envOr("MSI_CERT_FILE", CertFile),
-		KeyFile:        envOr("MSI_KEY_FILE", KeyFile),
-		FullChainFile:  envOr("MSI_FULLCHAIN_FILE", FullChainFile),
-		CAFile:         envOr("MSI_CA_FILE", CAFile),
-		ConfigFile:     envOr("MSI_CONFIG_FILE", CertMountDir+"/config.json"),
-		ClientID:       strings.TrimSpace(os.Getenv("MSI_CLIENT_ID")),
-		ObjectID:       strings.TrimSpace(os.Getenv("MSI_OBJECT_ID")),
-		ResourceID:     strings.TrimSpace(os.Getenv("MSI_RESOURCE_ID")),
-		IdentityHeader: strings.TrimSpace(os.Getenv("MSI_IDENTITY_HEADER")),
+		ListenAddr:     envOr("MINICLOUD_MSI_LISTEN_ADDR", SidecarListenAddr),
+		TokenURL:       strings.TrimSpace(os.Getenv("MINICLOUD_MSI_TOKEN_URL")),
+		CertFile:       envOr("MINICLOUD_MSI_CERT_FILE", CertFile),
+		KeyFile:        envOr("MINICLOUD_MSI_KEY_FILE", KeyFile),
+		FullChainFile:  envOr("MINICLOUD_MSI_FULLCHAIN_FILE", FullChainFile),
+		CAFile:         envOr("MINICLOUD_MSI_CA_FILE", CAFile),
+		ConfigFile:     envOr("MINICLOUD_MSI_CONFIG_FILE", CertMountDir+"/config.json"),
+		ClientID:       strings.TrimSpace(os.Getenv("MINICLOUD_MSI_CLIENT_ID")),
+		ObjectID:       strings.TrimSpace(os.Getenv("MINICLOUD_MSI_OBJECT_ID")),
+		ResourceID:     strings.TrimSpace(os.Getenv("MINICLOUD_MSI_RESOURCE_ID")),
+		IdentityHeader: strings.TrimSpace(os.Getenv("MINICLOUD_MSI_IDENTITY_HEADER")),
 	}
 }
 

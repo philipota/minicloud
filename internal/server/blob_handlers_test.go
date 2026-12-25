@@ -466,29 +466,26 @@ func TestBlobHandlerWireRBACAuditAndNoSecretLeak(t *testing.T) {
 
 func TestBlobBackendFromEnvDoesNotLeakSecret(t *testing.T) {
 	for _, key := range []string{
-		"MINICLOUD_MINIO_ENDPOINT", "MINIO_ENDPOINT", "S3_ENDPOINT",
-		"MINICLOUD_MINIO_ACCESS_KEY", "MINIO_ACCESS_KEY", "MINIO_ROOT_USER", "S3_ACCESS_KEY",
-		"MINICLOUD_MINIO_SECRET_KEY", "MINIO_SECRET_KEY", "MINIO_ROOT_PASSWORD", "S3_SECRET_KEY",
-		"MINICLOUD_MINIO_SECURE", "MINIO_SECURE", "MINICLOUD_MINIO_USE_TLS",
+		"MINICLOUD_S3_ENDPOINT", "MINICLOUD_S3_ACCESS_KEY", "MINICLOUD_S3_SECRET_KEY", "MINICLOUD_S3_USE_TLS",
 	} {
 		t.Setenv(key, "")
 	}
 
 	const sentinelSecret = "never-echo-this-secret-key"
-	t.Setenv("MINICLOUD_MINIO_SECRET_KEY", sentinelSecret)
+	t.Setenv("MINICLOUD_S3_SECRET_KEY", sentinelSecret)
 	if _, err := NewBlobBackendFromEnv(); err == nil {
 		t.Fatal("expected error when endpoint/access key are missing")
 	} else if strings.Contains(err.Error(), sentinelSecret) {
 		t.Fatalf("config error leaked secret: %v", err)
 	}
 
-	t.Setenv("MINICLOUD_MINIO_ENDPOINT", "https://minio.internal:9000")
-	t.Setenv("MINICLOUD_MINIO_ACCESS_KEY", "app")
+	t.Setenv("MINICLOUD_S3_ENDPOINT", "https://s3.internal:9000")
+	t.Setenv("MINICLOUD_S3_ACCESS_KEY", "app")
 	backend, err := NewBlobBackendFromEnv()
 	if err != nil {
 		t.Fatalf("NewBlobBackendFromEnv: %v", err)
 	}
 	if backend == nil {
-		t.Fatal("expected MinIO backend")
+		t.Fatal("expected object storage backend")
 	}
 }

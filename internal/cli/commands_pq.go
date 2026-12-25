@@ -14,12 +14,12 @@ import (
 )
 
 const pqUsage = `usage:
-  minicloud pq keygen --private-key FILE --public-key FILE
-  minicloud pq seal --recipient FILE [--recipient FILE ...] --input FILE|- --output FILE|- [--associated-data TEXT] [--cipher chacha20-poly1305|aes-256-gcm] [--chunk-size N] [--pad-bucket N]
-  minicloud pq open --identity FILE --input FILE --output FILE [--associated-data TEXT]
-  minicloud pq inspect --file FILE
-  minicloud pq sign --identity FILE --input FILE --signature FILE
-  minicloud pq verify --public-key FILE --input FILE --signature FILE
+  minicloudctl pq keygen --private-key FILE --public-key FILE
+  minicloudctl pq seal --recipient FILE [--recipient FILE ...] --input FILE|- --output FILE|- [--associated-data TEXT] [--cipher chacha20-poly1305|aes-256-gcm] [--chunk-size N] [--pad-bucket N]
+  minicloudctl pq open --identity FILE --input FILE --output FILE [--associated-data TEXT]
+  minicloudctl pq inspect --file FILE
+  minicloudctl pq sign --identity FILE --input FILE --signature FILE
+  minicloudctl pq verify --public-key FILE --input FILE --signature FILE
   (utiliser - comme fichier d'entrée/sortie pour stdin/stdout)`
 
 func readPQInput(env *Env, path string) ([]byte, error) {

@@ -17,18 +17,17 @@ import (
 func versionString() string { return version.Version }
 
 const systemUsage = `usage:
-  minicloud system install [--archive PATH|URL | --github-repo OWNER/REPO --version latest|VERSION] [options]
+  minicloudctl system install [--archive PATH|URL | --github-repo OWNER/REPO --version latest|VERSION] [options]
     options incluent --database sqlite|mariadb|postgresql|mariadb-external|postgresql-external|tidb-external et --app-user
-  minicloud system update [--archive PATH|URL | --github-repo OWNER/REPO --version latest|VERSION] [options]
-  minicloud system rollback [--restore-state --yes] [--prefix DIR]
-  minicloud system status [--prefix DIR] [--json]
-  minicloud system provider install [--prefix DIR] [--from-version VERSION] [--to DIR] [--tfrc FILE]
-  minicloud system bootstrap --state-dir DIR [--listen ADDR] [--public-url URL] [--admin-email EMAIL] [--database MODE] [--systemd]
-  minicloud system backup --state-dir DIR --output FILE --passphrase-file FILE
-  minicloud system restore --archive FILE --state-dir DIR --passphrase-file FILE [--resource UID]
-  minicloud system backup-repo init|snapshot|list|restore|check|prune [options]
-  cloudctl bootstrap|backup|restore ... (alias de compatibilité)
-  minicloud release build --version VERSION --output DIR [--os linux] [--arch amd64]`
+  minicloudctl system update [--archive PATH|URL | --github-repo OWNER/REPO --version latest|VERSION] [options]
+  minicloudctl system rollback [--restore-state --yes] [--prefix DIR]
+  minicloudctl system status [--prefix DIR] [--json]
+  minicloudctl system provider install [--prefix DIR] [--from-version VERSION] [--to DIR] [--tfrc FILE]
+  minicloudctl system bootstrap --state-dir DIR [--listen ADDR] [--public-url URL] [--admin-email EMAIL] [--database MODE] [--systemd]
+  minicloudctl system backup --state-dir DIR --output FILE --passphrase-file FILE
+  minicloudctl system restore --archive FILE --state-dir DIR --passphrase-file FILE [--resource UID]
+  minicloudctl system backup-repo init|snapshot|list|restore|check|prune [options]
+  minicloudctl release build --version VERSION --output DIR [--os linux] [--arch amd64]`
 
 func systemEnv(env Env) (io.Writer, io.Writer, *time.Time) {
 	out, errOut := env.Stdout, env.Stderr
@@ -68,11 +67,10 @@ func RunSystem(args []string, env Env) int {
 		dbDSNFile := fs.String("database-dsn-file", "", "file containing external database DSN")
 		appUser := fs.String("app-user", "", "Unix account owning container-generated files")
 		appGroup := fs.String("app-group", "", "Unix group owning container-generated files")
-		runtimeBackend := fs.String("runtime-backend", "", "execution platform: local-systemd-podman")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
 		}
-		res, err := bootstrap.Bootstrap(context.Background(), bootstrap.Options{StateDir: *state, ListenAddr: *listen, PublicURL: *public, AdminEmail: *email, Systemd: *systemd, DatabaseMode: *dbMode, DatabaseDSNFile: *dbDSNFile, AppUser: *appUser, AppGroup: *appGroup, RuntimeBackend: *runtimeBackend})
+		res, err := bootstrap.Bootstrap(context.Background(), bootstrap.Options{StateDir: *state, ListenAddr: *listen, PublicURL: *public, AdminEmail: *email, Systemd: *systemd, DatabaseMode: *dbMode, DatabaseDSNFile: *dbDSNFile, AppUser: *appUser, AppGroup: *appGroup})
 		if err != nil {
 			fmt.Fprintln(errOut, err)
 			return 1

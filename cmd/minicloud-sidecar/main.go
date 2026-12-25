@@ -1,0 +1,37 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/philipota/minicloud/internal/msi"
+	"github.com/philipota/minicloud/internal/tlssidecar"
+)
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, "usage: minicloud-sidecar msi|tls")
+		os.Exit(2)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	switch os.Args[1] {
+	case "msi":
+		if err := msi.RunFromEnv(ctx); err != nil {
+			log.Printf("minicloud-sidecar msi: %v", err)
+			os.Exit(1)
+		}
+	case "tls":
+		if err := tlssidecar.RunFromEnv(ctx); err != nil {
+			log.Printf("minicloud-sidecar tls: %v", err)
+			os.Exit(1)
+		}
+	default:
+		fmt.Fprintln(os.Stderr, "usage: minicloud-sidecar msi|tls")
+		os.Exit(2)
+	}
+}

@@ -12,7 +12,7 @@ import (
 
 func runReleaseCommand(ctx context.Context, env *Env, globals Globals, args []string) int {
 	if len(args) == 0 || args[0] != "build" {
-		fmt.Fprintln(env.Stderr, "usage: minicloud release build --version VERSION --output DIR [--os linux] [--arch amd64]")
+		fmt.Fprintln(env.Stderr, "usage: minicloudctl release build --version VERSION --output DIR [--os linux] [--arch amd64]")
 		return 2
 	}
 	fs := flag.NewFlagSet("release build", flag.ContinueOnError)

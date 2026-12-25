@@ -231,7 +231,7 @@ func ExtractArchive(archivePath, dest string) (string, error) {
 	if !versionRE.MatchString(version) {
 		return "", errors.New("version invalide dans l'archive")
 	}
-	for _, required := range []string{"bin/minicloud", "bin/cloudd"} {
+	for _, required := range []string{"bin/minicloudctl", "bin/minicloudd", "bin/minicloud-sidecar"} {
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(required))); err != nil {
 			return "", fmt.Errorf("binaire requis absent: %s", required)
 		}
@@ -239,7 +239,7 @@ func ExtractArchive(archivePath, dest string) (string, error) {
 	return version, nil
 }
 
-// BuildRelease builds minicloud, cloudd and the OpenTofu provider and packages them.
+// BuildRelease builds the MiniCloud binaries and the OpenTofu provider and packages them.
 func BuildRelease(ctx context.Context, runner Runner, sourceDir, version, goos, goarch, outputDir string) (string, string, error) {
 	if !versionRE.MatchString(version) {
 		return "", "", errors.New("version invalide")
@@ -284,19 +284,15 @@ func BuildRelease(ctx context.Context, runner Runner, sourceDir, version, goos, 
 	}
 	_ = runner
 	files := map[string][]byte{}
-	minicloudData, err := build(sourceDir, "./cmd/minicloud", "minicloud")
+	cliData, err := build(sourceDir, "./cmd/minicloudctl", "minicloudctl")
 	if err != nil {
 		return "", "", err
 	}
-	clouddData, err := build(sourceDir, "./cmd/cloudd", "cloudd")
+	daemonData, err := build(sourceDir, "./cmd/minicloudd", "minicloudd")
 	if err != nil {
 		return "", "", err
 	}
-	msiAgentData, err := buildStatic(sourceDir, "./cmd/msi-agent", "minicloud-msi-agent")
-	if err != nil {
-		return "", "", err
-	}
-	tlsProxyData, err := buildStatic(sourceDir, "./cmd/tls-proxy", "minicloud-tls-proxy")
+	sidecarData, err := buildStatic(sourceDir, "./cmd/minicloud-sidecar", "minicloud-sidecar")
 	if err != nil {
 		return "", "", err
 	}
@@ -305,10 +301,9 @@ func BuildRelease(ctx context.Context, runner Runner, sourceDir, version, goos, 
 	if err != nil {
 		return "", "", err
 	}
-	files["bin/minicloud"] = minicloudData
-	files["bin/cloudd"] = clouddData
-	files["bin/minicloud-msi-agent"] = msiAgentData
-	files["bin/minicloud-tls-proxy"] = tlsProxyData
+	files["bin/minicloudctl"] = cliData
+	files["bin/minicloudd"] = daemonData
+	files["bin/minicloud-sidecar"] = sidecarData
 	files["bin/terraform-provider-minicloud"] = providerData
 	if readme, err := os.ReadFile(filepath.Join(sourceDir, "README.md")); err == nil {
 		files["README.md"] = readme

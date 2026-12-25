@@ -645,7 +645,7 @@ func (s *Server) openAPIPaths() map[string]any {
 func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"openapi": "3.1.0",
-		"info":    map[string]any{"title": "Mini Cloud API", "version": "0.1.0"},
+		"info":    map[string]any{"title": "MiniCloud API", "version": "0.1.0"},
 		"paths":   s.openAPIPaths(),
 	})
 }

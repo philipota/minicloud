@@ -32,10 +32,10 @@ cd minicloud
 
 # Portail embarqué + CLI
 (cd portal && npm ci && npm run build)
-go build -o /tmp/minicloud ./cmd/minicloud
+go build -o /tmp/minicloudctl ./cmd/minicloudctl
 
 # Initialiser un état local (sans systemd)
-/tmp/minicloud system bootstrap \
+/tmp/minicloudctl system bootstrap \
   --state-dir /tmp/minicloud-dev --listen 127.0.0.1:8443
 ```
 
@@ -43,7 +43,7 @@ Le bootstrap affiche un `setupToken` et l'URL de setup. Gardez ce terminal ou
 copiez le jeton (il n'est affiché qu'une fois). Dans un second terminal :
 
 ```bash
-go run ./cmd/cloudd --state-dir /tmp/minicloud-dev
+go run ./cmd/minicloudd --state-dir /tmp/minicloud-dev
 ```
 
 Passez ensuite directement à la section **4. Premier démarrage**.
@@ -55,23 +55,23 @@ Passez ensuite directement à la section **4. Premier démarrage**.
 ```bash
 # Depuis la racine du dépôt
 (cd portal && npm ci && npm run check && npm run build)
-go build -o /tmp/minicloud ./cmd/minicloud
+go build -o /tmp/minicloudctl ./cmd/minicloudctl
 
 # Archive + checksums pour l'architecture de l'hôte
-/tmp/minicloud release build \
+/tmp/minicloudctl release build \
   --version 0.1.0 --output dist --source-dir . --os linux --arch amd64
 cat dist/minicloud-SHA256SUMS
 ```
 
-Utilisez `--arch arm64` sur ARM. L'archive contient `cloudd`, `minicloud`,
-`cloudctl`, `minicloud-msi-agent`, `tls-proxy` et le provider OpenTofu.
+Utilisez `--arch arm64` sur ARM. L'archive contient `minicloudd`,
+`minicloudctl`, `minicloud-sidecar` et le provider OpenTofu.
 
 ### 3.2 Installer le service
 
 Exemple avec SQLite (défaut), DNS et ingress activés :
 
 ```bash
-sudo /tmp/minicloud system install \
+sudo /tmp/minicloudctl system install \
   --archive dist/minicloud-0.1.0-linux-amd64.tar.gz \
   --sha256 "$(awk '/minicloud-0.1.0-linux-amd64.tar.gz/ {print $1}' dist/minicloud-SHA256SUMS)" \
   --prefix /opt/minicloud \
@@ -108,10 +108,10 @@ détail de toutes les options dans
 ### 3.3 Vérifier le service
 
 ```bash
-sudo /opt/minicloud/current/bin/minicloud system status
-sudo /opt/minicloud/current/bin/minicloud system status --json
+sudo /opt/minicloud/current/bin/minicloudctl system status
+sudo /opt/minicloud/current/bin/minicloudctl system status --json
 curl -fsS http://127.0.0.1:8443/healthz
-systemctl status minicloud.service --no-pager
+systemctl status minicloudd.service --no-pager
 ```
 
 Le service doit être actif et `/healthz` doit répondre `{"status":"ok"}`.
@@ -156,35 +156,35 @@ sur disque). Le endpoint `/api/v1/setup` est ensuite désactivé.
 ## 5. Se connecter avec le CLI et créer une première ressource
 
 ```bash
-export PATH="/opt/minicloud/current/bin:$PATH"   # ou /tmp/minicloud en mode local
+export PATH="/opt/minicloud/current/bin:$PATH"   # ou /tmp/minicloudctl en mode local
 export MINICLOUD_CLIENT_SECRET="<clientSecret>"
 
-minicloud login \
+minicloudctl login \
   --server "$MINICLOUD_URL" --tenant acme \
   --service-principal --client-id "$CLIENT_ID" --profile admin
 
-minicloud project create --name demo
-minicloud resource-group create --project demo --name apps
-minicloud catalog list --output table
+minicloudctl project create --name demo
+minicloudctl resource-group create --project demo --name apps
+minicloudctl catalog list --output table
 ```
 
 Créez une ressource simple (KeyVault natif) puis vérifiez-la :
 
 ```bash
-minicloud resource create \
+minicloudctl resource create \
   --project demo --group apps \
   --provider security --type keyvault --name secrets \
   --plan standard --spec '{"tier":"standard"}'
 
-minicloud resource list --output table
+minicloudctl resource list --output table
 ```
 
 Si le runtime Podman est disponible, le contrôleur crée le pod et réconcilie
 l'état. Vous pouvez suivre les opérations :
 
 ```bash
-minicloud operations list --project demo --output table
-minicloud audit list --project demo --output table
+minicloudctl operations list --project demo --output table
+minicloudctl audit list --project demo --output table
 ```
 
 Ouvrez le portail sur `$MINICLOUD_URL` (ou votre `--public-url`) et connectez-vous
@@ -193,7 +193,7 @@ avec l'utilisateur administrateur ou le service principal.
 ## 6. Installer le provider OpenTofu (optionnel)
 
 ```bash
-/opt/minicloud/current/bin/minicloud system provider install \
+/opt/minicloud/current/bin/minicloudctl system provider install \
   --prefix /opt/minicloud \
   --to ~/.local/share/opentofu/plugins \
   --tfrc ~/.config/opentofu/minicloud.tfrc
@@ -213,12 +213,12 @@ tofu init && tofu fmt -check && tofu validate && tofu plan && tofu apply
 
 ## 7. Vérifications finales
 
-- [ ] `minicloud system status` indique le service actif et l'URL publique.
+- [ ] `minicloudctl system status` indique le service actif et l'URL publique.
 - [ ] `curl $MINICLOUD_URL/healthz` répond `ok`.
 - [ ] Le setup a créé le tenant, l'administrateur et le service principal owner.
 - [ ] Le secret du service principal est stocké de façon sûre (pas dans Git,
       pas dans l'historique shell).
-- [ ] `minicloud login` fonctionne et `minicloud project list` répond.
+- [ ] `minicloudctl login` fonctionne et `minicloudctl project list` répond.
 - [ ] Une ressource de test est `Succeeded` (ou l'erreur runtime est comprise).
 - [ ] Les sauvegardes sont planifiées et un test de restauration est prévu.
 - [ ] Si exposition publique : DNS et ACME/certificat statique vérifiés.
@@ -227,12 +227,12 @@ tofu init && tofu fmt -check && tofu validate && tofu plan && tofu apply
 
 | Problème | Piste |
 | --- | --- |
-| `/healthz` ne répond pas | `systemctl status minicloud`, `journalctl -u minicloud -n 200`, port occupé, `install.json` |
+| `/healthz` ne répond pas | `systemctl status minicloudd`, `journalctl -u minicloudd -n 200`, port occupé, `install.json` |
 | Setup répond `404` | installation déjà initialisée ou jeton consommé ; vérifier `setup.token` / l'état |
 | Setup répond `400` | jeton invalide/expiré ou champs `token`/`tenant`/`adminSubject` manquants |
-| Pod non démarré | `podman ps --pod`, logs du conteneur, `minicloud operations list --project demo`, droits du compte `app` |
+| Pod non démarré | `podman ps --pod`, logs du conteneur, `minicloudctl operations list --project demo`, droits du compte `app` |
 | Erreur de certificat | horloge, `GET /api/v1/pki/status`, bundle de confiance, DNS/ports ACME |
-| Base externe inaccessible | DSN `0600`, connectivité réseau, droits du SGBD, journal `cloudd` |
+| Base externe inaccessible | DSN `0600`, connectivité réseau, droits du SGBD, journal `minicloudd` |
 
 Pour aller plus loin : [Administrer et exploiter](operations.md),
 [Administration](../administration.md),

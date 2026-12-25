@@ -3,10 +3,10 @@
 Ce guide présente le produit MiniCloud, le portail, **tous les services du
 catalogue**, les **services communs/partagés**, les **services réellement
 utilisés par le homelab** et ceux qui **ne le sont pas**, avec des captures
-d'écran réelles du portail servi par `cloudd`.
+d'écran réelles du portail servi par `minicloudd`.
 
 Les captures ont été prises le 23 décembre 2026 depuis le portail SvelteKit
-compilé et embarqué dans `cloudd`, sur un tenant de démonstration `homelab`
+compilé et embarqué dans `minicloudd`, sur un tenant de démonstration `homelab`
 (souscription `default`, projet `homelab`, groupes `data` et `apps`) reproduisant
 les ressources du HCL `examples/homelab/platform/main.tf`, complété par des
 données de démonstration (services partagés, coffre natif, identité managée,
@@ -20,11 +20,10 @@ l'inventaire détaillé
 
 MiniCloud est un control plane homelab générique écrit en Go, livré avec :
 
-- **`cloudd`** : serveur unique (API REST `/api/v1`, portail web embarqué,
+- **`minicloudd`** : serveur unique (API REST `/api/v1`, portail web embarqué,
   contrôleur de réconciliation, DNS autoritaire et ingress TLS/ACME optionnels) ;
-- **`minicloud`** : CLI unifié (API, identité, secrets, coffre natif, SaaS
-  local, releases, cycle de vie local ; `cloudctl` reste un alias de
-  compatibilité) ;
+- **`minicloudctl`** : CLI unifié (API, identité, secrets, coffre natif, SaaS
+  local, releases, cycle de vie local) ;
 - **portail SvelteKit** : accueil, ressources, architecture, organisation,
   identité & accès, coffre, services MiniCloud, messagerie & DNS, réglages,
   activité ;
@@ -558,7 +557,7 @@ Voir les captures du projet :
 ## 9. Vérification et reproductibilité des captures
 
 Les captures de ce guide ont été générées avec un vrai navigateur Chromium
-piloté par Playwright contre le portail réellement servi par `cloudd` (serveur
+piloté par Playwright contre le portail réellement servi par `minicloudd` (serveur
 de démonstration sans réconciliation automatique pour éviter de démarrer des
 conteneurs pendant la prise de vue), avec vérification systématique :
 

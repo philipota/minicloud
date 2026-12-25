@@ -7,7 +7,7 @@ intègre un service à MiniCloud. Pour la mise en route pas-à-pas, voir
 ## 1. Carte du code
 
 ```text
-cmd/                       binaires : cloudd, minicloud, cloudctl, msi-agent, tls-proxy
+cmd/                       binaires : minicloudd, minicloudctl, minicloud-sidecar
 internal/
   server/                  API REST, handlers, auth middleware, portail, OpenAPI
   auth/ identity/          OIDC, jetons, sessions, MFA, applications, gestion identité
@@ -35,7 +35,7 @@ Le graphe de code Graphify est maintenu dans `graphify-out/` ; voir
 
 ```bash
 (cd portal && npm ci && npm run check && npm run build)
-go build -o /tmp/minicloud ./cmd/minicloud
+go build -o /tmp/minicloudctl ./cmd/minicloudctl
 go test ./...
 go vet ./...
 (cd provider-opentofu && go test ./... && go vet ./...)
@@ -45,9 +45,9 @@ go vet ./...
 Pour un serveur local sans root :
 
 ```bash
-/tmp/minicloud system bootstrap \
+/tmp/minicloudctl system bootstrap \
   --state-dir /tmp/minicloud-dev --listen 127.0.0.1:8443
-go run ./cmd/cloudd --state-dir /tmp/minicloud-dev
+go run ./cmd/minicloudd --state-dir /tmp/minicloud-dev
 ```
 
 Le bootstrap imprime un `setupToken` unique ; échangez-le via
@@ -106,7 +106,7 @@ et ne doivent jamais exécuter un shell arbitraire fourni en HCL.
 - Code Go idiomatique, erreurs explicites, timeouts et contextes respectés.
 - Aucun secret en clair, aucune donnée sensible dans les logs/audit.
 - Respecter la neutralité fournisseur et les contrats stables (`/api/v1`,
-  alias legacy masqués, shim `cloudctl`).
+  alias legacy masqués).
 - Mettre à jour la documentation et les exemples quand un contrat change.
 - Suivre [CONTRIBUTING.md](https://github.com/philipota/minicloud/blob/main/CONTRIBUTING.md)
   et [SECURITY.md](https://github.com/philipota/minicloud/blob/main/SECURITY.md).

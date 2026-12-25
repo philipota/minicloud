@@ -12,16 +12,16 @@ import (
 )
 
 const storageUsage = `usage:
-  minicloud storage init --volume DIR --passphrase-file FILE
-  minicloud storage import --volume DIR --source FILE --path /virt/file --passphrase-file FILE [--json]
-  minicloud storage sync --volume DIR --source DIR --path /prefix --passphrase-file FILE [--delete] [--json]
-  minicloud storage list --volume DIR --passphrase-file FILE [--path /] [--json]
-  minicloud storage stat --volume DIR --path /virt/file --passphrase-file FILE [--json]
-  minicloud storage export --volume DIR --path /virt/path --output PATH --passphrase-file FILE
-  minicloud storage remove --volume DIR --path /virt/path --passphrase-file FILE [--recursive] [--yes] [--json]
-  minicloud storage check --volume DIR --passphrase-file FILE [--json]
-  minicloud storage gc --volume DIR --passphrase-file FILE [--yes] [--json]
-  minicloud storage rotate-passphrase --volume DIR --passphrase-file FILE --new-passphrase-file FILE`
+  minicloudctl storage init --volume DIR --passphrase-file FILE
+  minicloudctl storage import --volume DIR --source FILE --path /virt/file --passphrase-file FILE [--json]
+  minicloudctl storage sync --volume DIR --source DIR --path /prefix --passphrase-file FILE [--delete] [--json]
+  minicloudctl storage list --volume DIR --passphrase-file FILE [--path /] [--json]
+  minicloudctl storage stat --volume DIR --path /virt/file --passphrase-file FILE [--json]
+  minicloudctl storage export --volume DIR --path /virt/path --output PATH --passphrase-file FILE
+  minicloudctl storage remove --volume DIR --path /virt/path --passphrase-file FILE [--recursive] [--yes] [--json]
+  minicloudctl storage check --volume DIR --passphrase-file FILE [--json]
+  minicloudctl storage gc --volume DIR --passphrase-file FILE [--yes] [--json]
+  minicloudctl storage rotate-passphrase --volume DIR --passphrase-file FILE --new-passphrase-file FILE`
 
 func writeLocalJSON(w io.Writer, value any) error {
 	raw, err := json.MarshalIndent(value, "", "  ")

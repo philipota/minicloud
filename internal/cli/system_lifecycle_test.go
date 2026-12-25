@@ -21,7 +21,7 @@ func TestMain(m *testing.M) {
 
 func lifecycleWriteArchive(dir, version string) (string, string, error) {
 	return lifecycle.WriteArchive(dir, version, "linux", "amd64", map[string][]byte{
-		"bin/minicloud": []byte("#!/bin/sh\n"), "bin/cloudd": []byte("#!/bin/sh\n"), "bin/terraform-provider-minicloud": []byte("#!/bin/sh\n"),
+		"bin/minicloudctl": []byte("#!/bin/sh\n"), "bin/minicloudd": []byte("#!/bin/sh\n"), "bin/minicloud-sidecar": []byte("#!/bin/sh\n"), "bin/terraform-provider-minicloud": []byte("#!/bin/sh\n"),
 	})
 }
 

@@ -40,7 +40,7 @@ func (s *Server) servePortalIndex(w http.ResponseWriter) {
 	if err != nil {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`<!doctype html><html lang="fr"><meta charset="utf-8"><title>Mini Cloud</title><body style="font-family:system-ui;background:#08101f;color:#eef4ff;padding:2rem"><h1>Mini Cloud</h1><p>Portail non construit. Exécutez <code>cd portal && npm ci && npm run build</code>.</p></body></html>`))
+		_, _ = w.Write([]byte(`<!doctype html><html lang="fr"><meta charset="utf-8"><title>MiniCloud</title><body style="font-family:system-ui;background:#08101f;color:#eef4ff;padding:2rem"><h1>MiniCloud</h1><p>Portail non construit. Exécutez <code>cd portal && npm ci && npm run build</code>.</p></body></html>`))
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

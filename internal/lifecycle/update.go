@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/philipota/minicloud/internal/database"
-	"github.com/philipota/minicloud/internal/runtime/backends"
 )
 
 func restoreReleaseLinks(prefix, current, previous string) error {
@@ -52,11 +51,6 @@ func (m *Manager) Update(ctx context.Context, opts InstallOptions) (Status, erro
 	if err != nil {
 		return Status{}, fmt.Errorf("MiniCloud n'est pas installé dans %s: %w", prefix, err)
 	}
-	backendName, err := backends.Resolve(opts.RuntimeBackend, cfg.RuntimeBackend)
-	if err != nil {
-		return Status{}, err
-	}
-	cfg.RuntimeBackend = backendName
 	oldCurrent, _ := currentVersionLink(prefix, "current")
 	if oldCurrent == "" {
 		oldCurrent = cfg.Version
@@ -82,7 +76,7 @@ func (m *Manager) Update(ctx context.Context, opts InstallOptions) (Status, erro
 	}
 	serviceActive := !cfg.NoSystemd && !opts.NoStart
 	oldCfg := cfg
-	unitPath := filepath.Join(cfg.SystemdDir, "minicloud.service")
+	unitPath := filepath.Join(cfg.SystemdDir, "minicloudd.service")
 	oldUnitRaw, oldUnitErr := os.ReadFile(unitPath)
 	if serviceActive {
 		m.stopService(ctx, cfg)
@@ -194,11 +188,6 @@ func (m *Manager) Rollback(ctx context.Context, opts InstallOptions) (Status, er
 	if err != nil {
 		return Status{}, err
 	}
-	backendName, err := backends.Resolve(opts.RuntimeBackend, cfg.RuntimeBackend)
-	if err != nil {
-		return Status{}, err
-	}
-	cfg.RuntimeBackend = backendName
 	cur, err := currentVersionLink(prefix, "current")
 	if err != nil {
 		return Status{}, err
@@ -219,7 +208,7 @@ func (m *Manager) Rollback(ctx context.Context, opts InstallOptions) (Status, er
 	}
 	serviceActive := !cfg.NoSystemd && !opts.NoStart
 	oldCfg := cfg
-	unitPath := filepath.Join(cfg.SystemdDir, "minicloud.service")
+	unitPath := filepath.Join(cfg.SystemdDir, "minicloudd.service")
 	oldUnitRaw, oldUnitErr := os.ReadFile(unitPath)
 	if serviceActive {
 		m.stopService(ctx, cfg)

@@ -129,7 +129,7 @@ func TestCLIDatabaseCredentialsValidation(t *testing.T) {
 		t.Fatal("invalid list made an HTTP call")
 	}
 	env, _, errOut = cliEnvForServer(t, srv.ts)
-	if code := Run([]string{"db", "nope"}, env); code != 1 || !strings.Contains(errOut.String(), "usage: minicloud db credentials list|issue|revoke") {
+	if code := Run([]string{"db", "nope"}, env); code != 1 || !strings.Contains(errOut.String(), "usage: minicloudctl db credentials list|issue|revoke") {
 		t.Fatalf("invalid db command code=%d err=%s", code, errOut.String())
 	}
 }

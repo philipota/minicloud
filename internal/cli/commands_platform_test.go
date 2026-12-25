@@ -175,7 +175,7 @@ func TestCLIPKIStatus(t *testing.T) {
 	// Invalid invocation does not hit the API.
 	before := len(srv.snapshot())
 	env, _, errOut = cliEnvForServer(t, srv.ts)
-	if code := Run([]string{"pki", "nope"}, env); code != 1 || !strings.Contains(errOut.String(), "usage: minicloud pki status") {
+	if code := Run([]string{"pki", "nope"}, env); code != 1 || !strings.Contains(errOut.String(), "usage: minicloudctl pki status") {
 		t.Fatalf("pki invalid code=%d err=%s", code, errOut.String())
 	}
 	if len(srv.snapshot()) != before {

@@ -59,7 +59,6 @@ type InstallOptions struct {
 	DatabaseDSNFile             string
 	AppUser                     string
 	AppGroup                    string
-	RuntimeBackend              string
 }
 
 type Manager struct {
@@ -249,7 +248,7 @@ func firstNonEmpty(values ...string) string {
 
 func (m *Manager) runtimeFor(cfg InstallConfig) (cloudruntime.Runtime, error) {
 	return backends.Open(backends.Options{
-		Name: cfg.RuntimeBackend, StateDir: cfg.StateDir, AppUser: cfg.AppUser, AppGroup: cfg.AppGroup,
+		StateDir: cfg.StateDir, AppUser: cfg.AppUser, AppGroup: cfg.AppGroup,
 		SystemdDir: cfg.SystemdDir, Runner: m.runner(), InternalDomain: cfg.InternalDomain,
 	})
 }
@@ -323,7 +322,7 @@ func (m *Manager) bootstrapState(ctx context.Context, cfg InstallConfig, dsnOver
 		OVHAPIApplicationKey: cfg.OVHAPIApplicationKey, OVHAPIApplicationSecretFile: cfg.OVHAPIApplicationSecretFile,
 		OVHAPIConsumerKeyFile: cfg.OVHAPIConsumerKeyFile, DNSProvidersFile: cfg.DNSProvidersFile,
 		DatabaseMode: cfg.DatabaseMode, DatabaseDSN: dsnOverride,
-		AppUser: cfg.AppUser, AppGroup: cfg.AppGroup, RuntimeBackend: cfg.RuntimeBackend,
+		AppUser: cfg.AppUser, AppGroup: cfg.AppGroup,
 	})
 }
 
@@ -334,20 +333,20 @@ func (m *Manager) startService(ctx context.Context, cfg InstallConfig, noStart b
 	if err := systemctl(ctx, m.runner(), "daemon-reload"); err != nil {
 		return err
 	}
-	if err := systemctl(ctx, m.runner(), "enable", "minicloud.service"); err != nil {
+	if err := systemctl(ctx, m.runner(), "enable", "minicloudd.service"); err != nil {
 		return err
 	}
 	if noStart {
 		return nil
 	}
-	return systemctl(ctx, m.runner(), "restart", "minicloud.service")
+	return systemctl(ctx, m.runner(), "restart", "minicloudd.service")
 }
 
 func (m *Manager) stopService(ctx context.Context, cfg InstallConfig) {
 	if cfg.NoSystemd {
 		return
 	}
-	_ = systemctl(ctx, m.runner(), "stop", "minicloud.service")
+	_ = systemctl(ctx, m.runner(), "stop", "minicloudd.service")
 }
 
 func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, error) {
@@ -364,11 +363,6 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 		}
 	}
 	cfg := opts.configFrom(existing)
-	backendName, err := backends.Resolve(opts.RuntimeBackend, cfg.RuntimeBackend)
-	if err != nil {
-		return Status{}, err
-	}
-	cfg.RuntimeBackend = backendName
 	if _, err := database.Parse(cfg.DatabaseMode); err != nil {
 		return Status{}, err
 	}
@@ -404,12 +398,12 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 	dbConfigExisted := fileExists(filepath.Join(cfg.StateDir, "database.json"))
 	installRaw, installErr := os.ReadFile(filepath.Join(prefix, "install.json"))
 	bootstrapRaw, bootstrapErr := os.ReadFile(filepath.Join(cfg.StateDir, "bootstrap.json"))
-	unitPath := filepath.Join(cfg.SystemdDir, "minicloud.service")
+	unitPath := filepath.Join(cfg.SystemdDir, "minicloudd.service")
 	unitRaw, unitErr := os.ReadFile(unitPath)
 	rollback := func() {
 		m.stopService(ctx, cfg)
 		if existing == nil && !cfg.NoSystemd && unitErr != nil {
-			_ = systemctl(ctx, m.runner(), "disable", "minicloud.service")
+			_ = systemctl(ctx, m.runner(), "disable", "minicloudd.service")
 		}
 		if oldCurrent != "" {
 			_ = setLink(prefix, "current", oldCurrent)
@@ -548,7 +542,7 @@ func (m *Manager) Status(ctx context.Context, prefix string) (Status, error) {
 		}
 	}
 	if !cfg.NoSystemd {
-		if raw, err := m.runner().Run(ctx, "systemctl", "is-active", "minicloud.service"); err == nil {
+		if raw, err := m.runner().Run(ctx, "systemctl", "is-active", "minicloudd.service"); err == nil {
 			st.ServiceState = strings.TrimSpace(string(raw))
 		} else {
 			st.ServiceState = "inactive"

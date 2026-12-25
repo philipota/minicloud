@@ -22,10 +22,8 @@ import (
 	"github.com/philipota/minicloud/internal/ddns"
 	"github.com/philipota/minicloud/internal/dnsserver"
 	"github.com/philipota/minicloud/internal/ingress"
-	"github.com/philipota/minicloud/internal/msi"
 	"github.com/philipota/minicloud/internal/pki"
 	"github.com/philipota/minicloud/internal/store"
-	"github.com/philipota/minicloud/internal/tlssidecar"
 	"github.com/philipota/minicloud/internal/version"
 )
 
@@ -152,29 +150,11 @@ func buildDNSProviders(cfg bootstrap.Config, stateDir string) ([]ddns.Target, *i
 }
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "msi-sidecar" {
-		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-		defer stop()
-		if err := msi.RunFromEnv(ctx); err != nil {
-			log.Printf("msi-sidecar: %v", err)
-			os.Exit(1)
-		}
-		return
-	}
-	if len(os.Args) > 1 && os.Args[1] == "tls-proxy" {
-		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-		defer stop()
-		if err := tlssidecar.RunFromEnv(ctx); err != nil {
-			log.Printf("tls-proxy: %v", err)
-			os.Exit(1)
-		}
-		return
-	}
 	if len(os.Args) > 1 && os.Args[1] == "--version" {
 		fmt.Println(version.Version)
 		return
 	}
-	fs := flag.NewFlagSet("cloudd", flag.ExitOnError)
+	fs := flag.NewFlagSet("minicloudd", flag.ExitOnError)
 	state := fs.String("state-dir", os.Getenv("MINICLOUD_STATE_DIR"), "state directory")
 	_ = fs.Parse(os.Args[1:])
 	if *state == "" {
@@ -280,7 +260,7 @@ func main() {
 			_ = sharedStore.Close()
 		}
 	}()
-	log.Printf("cloudd listening (%s)", cfg.ListenAddr)
+	log.Printf("minicloudd listening (%s)", cfg.ListenAddr)
 	if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}

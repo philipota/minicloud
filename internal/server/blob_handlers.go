@@ -224,7 +224,6 @@ func (s *Server) BlobHandler() http.Handler {
 func configuredBlobAccount() string {
 	return firstNonEmpty(
 		strings.TrimSpace(os.Getenv("MINICLOUD_BLOB_ACCOUNT")),
-		strings.TrimSpace(os.Getenv("MINICLOUD_MINIO_ACCOUNT")),
 		"minicloud",
 	)
 }
@@ -555,38 +554,29 @@ func (s *Server) handleBlob(w http.ResponseWriter, r *http.Request) {
 	s.record(r, p, p.TenantUID, "", "blob.request", targetUID, targetKind, result, details)
 }
 
-func firstBlobEnv(keys ...string) string {
-	for _, key := range keys {
-		if value := strings.TrimSpace(os.Getenv(key)); value != "" {
-			return value
-		}
-	}
-	return ""
-}
-
-// NewBlobBackendFromEnv builds the MinIO-backed Cloud Blob ObjectBackend
+// NewBlobBackendFromEnv builds the S3-compatible Cloud Blob ObjectBackend
 // from environment configuration. It never includes credentials or endpoint
 // values in returned errors.
 func NewBlobBackendFromEnv() (cloudcompat.ObjectBackend, error) {
-	endpoint := firstBlobEnv("MINICLOUD_MINIO_ENDPOINT", "MINIO_ENDPOINT", "S3_ENDPOINT")
-	accessKey := firstBlobEnv("MINICLOUD_MINIO_ACCESS_KEY", "MINIO_ACCESS_KEY", "MINIO_ROOT_USER", "S3_ACCESS_KEY")
-	secretKey := firstBlobEnv("MINICLOUD_MINIO_SECRET_KEY", "MINIO_SECRET_KEY", "MINIO_ROOT_PASSWORD", "S3_SECRET_KEY")
+	endpoint := strings.TrimSpace(os.Getenv("MINICLOUD_S3_ENDPOINT"))
+	accessKey := strings.TrimSpace(os.Getenv("MINICLOUD_S3_ACCESS_KEY"))
+	secretKey := strings.TrimSpace(os.Getenv("MINICLOUD_S3_SECRET_KEY"))
 	if endpoint == "" || accessKey == "" || secretKey == "" {
-		return nil, errors.New("cloud blob: MinIO backend is not configured")
+		return nil, errors.New("cloud blob: object storage backend is not configured")
 	}
 
 	secure := false
 	if strings.Contains(endpoint, "://") {
 		parsed, err := url.Parse(endpoint)
 		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-			return nil, errors.New("cloud blob: invalid MinIO endpoint configuration")
+			return nil, errors.New("cloud blob: invalid object storage endpoint configuration")
 		}
 		endpoint = parsed.Host
 		secure = parsed.Scheme == "https"
 	} else {
 		endpoint = strings.TrimSuffix(endpoint, "/")
 	}
-	if raw := firstBlobEnv("MINICLOUD_MINIO_SECURE", "MINIO_SECURE", "MINICLOUD_MINIO_USE_TLS"); raw != "" {
+	if raw := strings.TrimSpace(os.Getenv("MINICLOUD_S3_USE_TLS")); raw != "" {
 		if parsed, err := strconv.ParseBool(raw); err == nil {
 			secure = parsed
 		}
@@ -597,11 +587,11 @@ func NewBlobBackendFromEnv() (cloudcompat.ObjectBackend, error) {
 		Secure: secure,
 	})
 	if err != nil {
-		return nil, errors.New("cloud blob: invalid MinIO backend configuration")
+		return nil, errors.New("cloud blob: invalid object storage backend configuration")
 	}
 	backend, err := cloudcompat.NewMinIOObjectBackend(client)
 	if err != nil {
-		return nil, errors.New("cloud blob: MinIO backend is unavailable")
+		return nil, errors.New("cloud blob: object storage backend is unavailable")
 	}
 	return backend, nil
 }

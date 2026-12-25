@@ -16,8 +16,8 @@ export MINICLOUD_TENANT="acme"
 ## 1. Vérifier la santé
 
 ```bash
-minicloud system status
-minicloud system status --json
+minicloudctl system status
+minicloudctl system status --json
 curl -fsS "$MINICLOUD_URL/healthz"
 ```
 
@@ -38,8 +38,8 @@ curl -fsS -H "Authorization: Bearer $TOKEN" "$MINICLOUD_URL/api/v1/me" | jq .
 Surveillez aussi systemd, les pods et les journaux :
 
 ```bash
-systemctl status minicloud.service --no-pager
-journalctl -u minicloud.service -n 200 --no-pager
+systemctl status minicloudd.service --no-pager
+journalctl -u minicloudd.service -n 200 --no-pager
 podman ps --pod --format 'table {{.Names}}\t{{.Status}}\t{{.Pod}}'
 ```
 
@@ -47,10 +47,10 @@ podman ps --pod --format 'table {{.Names}}\t{{.Status}}\t{{.Pod}}'
 
 ```bash
 # Mise à jour depuis GitHub Releases
-sudo minicloud system update --github-repo philipota/minicloud --version latest
+sudo minicloudctl system update --github-repo philipota/minicloud --version latest
 
 # Ou depuis une archive locale
-sudo minicloud system update --archive /tmp/minicloud-0.2.0-linux-amd64.tar.gz
+sudo minicloudctl system update --archive /tmp/minicloud-0.2.0-linux-amd64.tar.gz
 ```
 
 `update` crée un snapshot pré-update, bascule `current`/`previous`, redémarre
@@ -60,8 +60,8 @@ précédente.
 Rollback manuel :
 
 ```bash
-sudo minicloud system rollback
-sudo minicloud system rollback --restore-state --yes   # restaure le snapshot pré-update
+sudo minicloudctl system rollback
+sudo minicloudctl system rollback --restore-state --yes   # restaure le snapshot pré-update
 ```
 
 !!! warning "Base externe"
@@ -77,7 +77,7 @@ sudo minicloud system rollback --restore-state --yes   # restaure le snapshot pr
 umask 077
 printf '%s' '<passphrase-de-sauvegarde>' > /tmp/backup.pass
 
-sudo minicloud system backup \
+sudo minicloudctl system backup \
   --state-dir /var/lib/minicloud \
   --output /var/backups/minicloud-$(date +%Y%m%d-%H%M%S).age \
   --passphrase-file /tmp/backup.pass
@@ -86,11 +86,11 @@ sudo minicloud system backup \
 ### 3.2 Dépôt content-addressed (snapshots vérifiables)
 
 ```bash
-sudo minicloud system backup-repo init --repo /var/backups/minicloud-repo --passphrase-file /tmp/backup.pass
-sudo minicloud system backup-repo snapshot --repo /var/backups/minicloud-repo --state-dir /var/lib/minicloud --passphrase-file /tmp/backup.pass
-sudo minicloud system backup-repo list --repo /var/backups/minicloud-repo --passphrase-file /tmp/backup.pass --json
-sudo minicloud system backup-repo check --repo /var/backups/minicloud-repo --passphrase-file /tmp/backup.pass
-sudo minicloud system backup-repo prune --repo /var/backups/minicloud-repo --passphrase-file /tmp/backup.pass --keep-last 7 --keep-daily 7 --keep-weekly 4 --dry-run
+sudo minicloudctl system backup-repo init --repo /var/backups/minicloud-repo --passphrase-file /tmp/backup.pass
+sudo minicloudctl system backup-repo snapshot --repo /var/backups/minicloud-repo --state-dir /var/lib/minicloud --passphrase-file /tmp/backup.pass
+sudo minicloudctl system backup-repo list --repo /var/backups/minicloud-repo --passphrase-file /tmp/backup.pass --json
+sudo minicloudctl system backup-repo check --repo /var/backups/minicloud-repo --passphrase-file /tmp/backup.pass
+sudo minicloudctl system backup-repo prune --repo /var/backups/minicloud-repo --passphrase-file /tmp/backup.pass --keep-last 7 --keep-daily 7 --keep-weekly 4 --dry-run
 ```
 
 ### 3.3 Tester une restauration (obligatoire)
@@ -99,7 +99,7 @@ Testez une restauration dans un répertoire temporaire, sans toucher à la
 production :
 
 ```bash
-sudo minicloud system restore \
+sudo minicloudctl system restore \
   --archive /var/backups/minicloud-20261223-020000.age \
   --state-dir /tmp/minicloud-restore-test \
   --passphrase-file /tmp/backup.pass
@@ -118,32 +118,32 @@ l'hôte**.
 ## 4. Gérer identités, rôles et accès
 
 ```bash
-minicloud identity user list --output table
-minicloud identity group list --output table
-minicloud identity role-assignment list --output table
-minicloud audit list --project demo --output table
+minicloudctl identity user list --output table
+minicloudctl identity group list --output table
+minicloudctl identity role-assignment list --output table
+minicloudctl audit list --project demo --output table
 ```
 
 Créer un utilisateur et un rôle lecteur limité à un projet :
 
 ```bash
-printf '%s' '<mot-de-passe>' | minicloud identity user create \
+printf '%s' '<mot-de-passe>' | minicloudctl identity user create \
   --name "Alice" --email alice@example.test --password-stdin
 
-minicloud role create --name demo-reader \
+minicloudctl role create --name demo-reader \
   --permissions resources/read,quotas/read
-minicloud identity role-assignment create \
+minicloudctl identity role-assignment create \
   --principal <userUid> --role demo-reader \
   --scope-type project --scope-uid <projectUid>
 ```
 
 Gestion d'un départ ou d'une compromission :
 
-1. `minicloud identity user update <uid> --disabled true` (ou suppression) ;
-2. `minicloud identity user mfa reset <uid>` si nécessaire ;
+1. `minicloudctl identity user update <uid> --disabled true` (ou suppression) ;
+2. `minicloudctl identity user mfa reset <uid>` si nécessaire ;
 3. révoquer les sessions/jetons applicatifs émis par MiniCloud Identity ;
 4. retirer les attributions RBAC et appartenances de groupes ;
-5. vérifier les événements dans `minicloud audit list --project demo`.
+5. vérifier les événements dans `minicloudctl audit list --project demo`.
 
 Pour un service principal, préférez un secret dédié par application,
 rotationnez-le régulièrement et limitez ses rôles.
@@ -153,12 +153,12 @@ rotationnez-le régulièrement et limitez ses rôles.
 ### Secrets applicatifs
 
 - **KeyVault natif** : action `rotate-secret` sur la ressource
-  (`minicloud resource secret rotate <vaultUid> <nom>`) ; les Container Apps
+  (`minicloudctl resource secret rotate <vaultUid> <nom>`) ; les Container Apps
   qui référencent ce secret sont réconciliés et redémarrés.
-- **Vault sets** : `minicloud vault update <uid> ...` puis `minicloud vault rotate`.
-- **Transit** : `minicloud transit keys rotate <nom>` puis `rewrap` des
+- **Vault sets** : `minicloudctl vault update <uid> ...` puis `minicloudctl vault rotate`.
+- **Transit** : `minicloudctl transit keys rotate <nom>` puis `rewrap` des
   ciphertexts si nécessaire.
-- **Config chiffrée** : `minicloud config rotate`.
+- **Config chiffrée** : `minicloudctl config rotate`.
 
 ### PKI interne et TLS
 
@@ -176,19 +176,19 @@ curl -fsS -H "Authorization: Bearer $TOKEN" "$MINICLOUD_URL/api/v1/pki/status" |
 ## 6. Exploiter les ressources et opérations
 
 ```bash
-minicloud catalog list --output table
-minicloud resource list --output table
-minicloud operations list --project demo --output table
-minicloud operations run <operationUid>
+minicloudctl catalog list --output table
+minicloudctl resource list --output table
+minicloudctl operations list --project demo --output table
+minicloudctl operations run <operationUid>
 ```
 
 Actions utiles :
 
 ```bash
 # Redémarrer une Container App, sauvegarder SQL, révéler un secret si autorisé
-minicloud resource action <containerAppUid> restart
-minicloud resource action <sqlUid> backup
-minicloud resource secret reveal <vaultUid> <nom>
+minicloudctl resource action <containerAppUid> restart
+minicloudctl resource action <sqlUid> backup
+minicloudctl resource secret reveal <vaultUid> <nom>
 ```
 
 Chaque action est soumise au RBAC et auditée. Les valeurs de secrets ne sont
@@ -202,7 +202,7 @@ dig @127.0.0.1 -p 53 cloud.home.lab A
 dig @127.0.0.1 -p 53 example.test ANY
 
 # Vérifier les hôtes publics/privés déclarés
-minicloud resource list --output json | jq '.[] | select(.outputs.host != null)'
+minicloudctl resource list --output json | jq '.[] | select(.outputs.host != null)'
 ```
 
 Si l'IP publique est dynamique, configurez `--public-ip-resolver` ou un
@@ -214,9 +214,9 @@ provider DDNS (OVH DynHost/API, DynDNS2, DuckDNS, etc.) et vérifiez
 ### 8.1 Service MiniCloud indisponible
 
 ```bash
-systemctl status minicloud.service
-journalctl -u minicloud.service -n 300 --no-pager
-sudo minicloud system status --json
+systemctl status minicloudd.service
+journalctl -u minicloudd.service -n 300 --no-pager
+sudo minicloudctl system status --json
 ss -lntup | grep -E ':(8443|80|443|53)\b'
 ```
 
@@ -229,7 +229,7 @@ vérifiez les snapshots dans `<state-dir>/backups/` et utilisez `system rollback
 ```bash
 podman ps -a --pod --format 'table {{.Names}}\t{{.Status}}\t{{.Pod}}'
 podman logs --tail 200 <conteneur>
-minicloud operations list --project demo --output table
+minicloudctl operations list --project demo --output table
 ```
 
 Vérifiez l'état de la ressource dans le portail (onglet Activité), les

@@ -170,7 +170,7 @@ Il est déployé par la ressource `dbstudio/studio` accompagnée de sa base
 PostgreSQL de gouvernance `sql/postgresql` (`dbstudio-db` dans le homelab), avec
 un enregistrement DNS `db.<tenant>` et une route d'ingress publique. Ses routes
 sont `/api/v1/tenants/{tenant}/dbstudio/{config,client-secret,connections,status,activity,resync,access}`,
-son CLI `minicloud platform dbstudio ...` et son exploitation est décrite dans
+son CLI `minicloudctl platform dbstudio ...` et son exploitation est décrite dans
 [`docs/operations/libredb-studio.md`](../operations/libredb-studio.md).
 TiDB n'est pas un type de ressource client : il reste réservé à la base de
 travail externe du control plane (`--database tidb-external`).
@@ -258,7 +258,7 @@ Références adaptateurs : `internal/sharedservices/adapters.go:1-9` (backends),
 
 | Surface | API / CLI | Portail | OpenTofu |
 | --- | --- | --- | --- |
-| Accès effectifs | `GET .../shared-services/access` ; CLI `minicloud platform access` | `/platform/services` → bloc « Mes accès aux services » | data source `minicloud_shared_service_access` |
+| Accès effectifs | `GET .../shared-services/access` ; CLI `minicloudctl platform access` | `/platform/services` → bloc « Mes accès aux services » | data source `minicloud_shared_service_access` |
 | Comptes (lecture) | `GET .../shared-services/{service}/accounts` ; CLI `platform shared-accounts --service ...` | `/platform/services` → « Registre automatique » (4 services) | data source `minicloud_shared_service_accounts` |
 | Config | `GET/PUT/DELETE .../shared-services[/{service}]/config` ; CLI `platform config list\|get\|set` | `/platform/services` → panneau « Configuration persistée » (enabled, autoProvision, maxParticipants, defaultQuota, endpoint, resync) | ressource `minicloud_shared_service`, data source `minicloud_shared_service_configs` |
 | Resync | `POST .../resync` ; CLI `platform resync [--service ...\|all]` | boutons « Resynchroniser les comptes » / « Resynchroniser tous » | ressource `minicloud_shared_service_resync` |
@@ -280,7 +280,7 @@ data sources associées).
   de ressource.
 - **Transit keys** : pas de type catalogue `security/transit-key`. API
   `/api/v1/tenants/{tenant}/transit/keys` (et encrypt/decrypt/rewrap), CLI
-  `minicloud transit keys ...`, ressource OpenTofu `minicloud_transit_key`
+  `minicloudctl transit keys ...`, ressource OpenTofu `minicloud_transit_key`
   (`internal/server/server.go:429-436`, `provider-opentofu/main.go:60`,
   `docs/administration.md:619-656`). Le homelab ne déclare aucune clé transit.
 - **Gateways réseau SQL/cache** : routes `/api/v1/gateways...` montées via
@@ -303,7 +303,7 @@ Fichier : `examples/homelab/bootstrap/main.tf`. Variables par défaut :
 
 | Ressource OpenTofu | Ligne | Rôle | Déclenchée par défaut ? |
 | --- | ---: | --- | --- |
-| `minicloud_host_installation.this` | 17 | Installe la release, service systemd, options listen/ingress/ACME/DNS/public_ip/database_mode/runtime_backend | Oui |
+| `minicloud_host_installation.this` | 16 | Installe la release, service systemd, options listen/ingress/ACME/DNS/public_ip/database_mode | Oui |
 | `minicloud_host_setup.this` | 58 | Échange le token d'amorçage, crée tenant + service principal owner, écrit `provider-credentials.json` (`0600`) | Oui |
 | `minicloud_host_backup_repo.this` | 68 | Dépôt de sauvegarde hôte | Non par défaut : `enable_host_backups = false` (`bootstrap/variables.tf:276-280`) |
 | `minicloud_host_backup_snapshot.this` | 81 | Snapshot initial piloté par `host_backup_triggers` | Non par défaut (`enable_host_backups`) |

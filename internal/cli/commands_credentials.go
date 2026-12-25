@@ -52,7 +52,7 @@ func (t credentialTarget) path(ctx context.Context, client *APIClient) (string, 
 
 func runDB(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {
 	if len(args) < 2 || args[0] != "credentials" {
-		return errors.New("usage: minicloud db credentials list|issue|revoke [options]")
+		return errors.New("usage: minicloudctl db credentials list|issue|revoke [options]")
 	}
 	switch args[1] {
 	case "list":

@@ -78,12 +78,8 @@ func ensureRestoredDatabaseReady(ctx context.Context, stateDir string) error {
 	}
 	if parsed.Info.Managed && parsed.Info.Driver != "sqlite" {
 		ownerUser, ownerGroup := database.StateAppOwner(stateDir)
-		backendName, err := backends.Resolve("", database.StateRuntimeBackend(stateDir))
-		if err != nil {
-			return err
-		}
 		rt, err := backends.Open(backends.Options{
-			Name: backendName, StateDir: stateDir, AppUser: ownerUser, AppGroup: ownerGroup,
+			StateDir: stateDir, AppUser: ownerUser, AppGroup: ownerGroup,
 			SystemdDir: os.Getenv("MINICLOUD_SYSTEMD_DIR"),
 		})
 		if err != nil {

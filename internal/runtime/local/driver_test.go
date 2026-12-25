@@ -181,7 +181,7 @@ func newTestDriver(t *testing.T, ownerUser, ownerGroup string, runner *fakeRunne
 	t.Helper()
 	dir := t.TempDir()
 	d, err := New(Config{
-		StateDir: dir, SystemdDir: filepath.Join(dir, "systemd"), RuntimeBin: "/usr/bin/podman",
+		StateDir: dir, SystemdDir: filepath.Join(dir, "systemd"), RuntimeBin: "/usr/bin/podman", SidecarBin: "/usr/local/bin/minicloud-sidecar",
 		OwnerUser: ownerUser, OwnerGroup: ownerGroup, Runner: runner,
 	})
 	if err != nil {
@@ -233,8 +233,8 @@ func TestDriverEnsureObserveDeleteIsolation(t *testing.T) {
 		"Type=forking",
 		"ExecStartPre=/usr/bin/podman pod create --replace --name minicloud-" + uid + "-pod",
 		"--name minicloud-" + uid + "-msi",
-		"--env MSI_CONFIG_FILE=/run/minicloud/msi/config.json",
-		"--env MSI_IDENTITY_HEADER=minicloud",
+		"--env MINICLOUD_MSI_CONFIG_FILE=/run/minicloud/msi/config.json",
+		"--env MINICLOUD_MSI_IDENTITY_HEADER=minicloud",
 		"ExecStart=/usr/bin/podman run -d --pod minicloud-" + uid + "-pod --name minicloud-" + uid,
 		"ExecStop=-/usr/bin/podman pod stop --time 10 minicloud-" + uid + "-pod",
 		"ExecStopPost=-/usr/bin/podman pod rm -f minicloud-" + uid + "-pod",
@@ -350,7 +350,7 @@ func TestDriverEnsureObserveDeleteIsolation(t *testing.T) {
 func TestDriverPortStabilityAndDistinctResources(t *testing.T) {
 	dir := t.TempDir()
 	mk := func() *Driver {
-		d, err := New(Config{StateDir: dir, SystemdDir: filepath.Join(dir, "systemd"), RuntimeBin: "/usr/bin/podman", Runner: &fakeRunner{}})
+		d, err := New(Config{StateDir: dir, SystemdDir: filepath.Join(dir, "systemd"), RuntimeBin: "/usr/bin/podman", SidecarBin: "/usr/local/bin/minicloud-sidecar", Runner: &fakeRunner{}})
 		if err != nil {
 			t.Fatal(err)
 		}

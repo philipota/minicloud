@@ -72,7 +72,7 @@ func NewIdentityProvider(key *rsa.PrivateKey) *IdentityProvider {
 }
 
 // NewIdentityProviderWithStore persiste les codes d'autorisation dans la base
-// pour permettre leur consommation par n'importe quelle instance cloudd.
+// pour permettre leur consommation par n'importe quelle instance minicloudd.
 func NewIdentityProviderWithStore(key *rsa.PrivateKey, st *store.Store) *IdentityProvider {
 	p := NewIdentityProvider(key)
 	p.st = st

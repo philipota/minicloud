@@ -87,7 +87,7 @@ Documentation complète : [docs/](README.md)
   rotation de `security_stamp` à la réinitialisation du mot de passe / MFA /
   désactivation pour invalider les sessions web, réinitialisation MFA par un
   administrateur (`directory/users/{uid}/mfa/reset`) et CLI
-  `minicloud identity mfa status|setup|confirm|disable|recovery|reset`.
+  `minicloudctl identity mfa status|setup|confirm|disable|recovery|reset`.
 - **Groupes et rôles de première classe** : groupes persistés (`POST/GET/DELETE
   /tenants/{tenant}/groups`, membres), rôles personnalisés (`POST/GET/DELETE
   /api/v1/roles` avec permissions validées), héritage par appartenance de groupe
@@ -231,10 +231,10 @@ Documentation complète : [docs/](README.md)
   `vaultUri`/`secretCount`. Le contrat `VaultBackend` est testé par la suite
   de conformité et peut recevoir un backend alternatif (ex. OpenBao) sans
   changer les ressources utilisateur.
-- **Sauvegardes/restauration** : `minicloud system bootstrap|backup|restore`
-  (archive age chiffrée, restauration complète ou sélective ; `cloudctl` reste
-  un alias de compatibilité), dépôt content-addressed natif
-  `minicloud system backup-repo init|snapshot|list|restore|check|prune`
+- **Sauvegardes/restauration** : `minicloudctl system bootstrap|backup|restore`
+  (archive age chiffrée, restauration complète ou sélective), dépôt
+  content-addressed natif
+  `minicloudctl system backup-repo init|snapshot|list|restore|check|prune`
   (chunks chiffrés age X25519, déduplication, identifiants d'objets HMAC
   clé-dérivée pour ne pas exposer les SHA-256 des contenus clairs, snapshots
   vérifiables, rétention keep-last/daily/weekly/monthly) et actions provider
@@ -245,13 +245,13 @@ Documentation complète : [docs/](README.md)
   contrôle de version optimiste, rotation de clé (`keyVersion`), historique
   chiffré des versions, audit sans valeurs et permissions RBAC dédiées
   (`vault/read`, `vault/write`, `vault/reveal`). CLI :
-  `minicloud vault list|create|show|update|reveal|rotate|history|delete`.
-- **Stockage virtuel chiffré** (`minicloud storage`) : volumes virtuels Go purs
+  `minicloudctl vault list|create|show|update|reveal|rotate|history|delete`.
+- **Stockage virtuel chiffré** (`minicloudctl storage`) : volumes virtuels Go purs
   avec chemins virtuels POSIX, chunks AES-256-GCM dérivés HKDF-SHA3-256,
   identifiants de chunks HMAC, index chiffré, déduplication, synchronisation
   de répertoire (`sync --delete`), export, `check`, `gc` et rotation de mot de
   passe. Aucun secret stocké n'a de date d'expiration.
-- **Chiffrement de configuration** (`minicloud config encrypt|decrypt|rotate`) :
+- **Chiffrement de configuration** (`minicloudctl config encrypt|decrypt|rotate`) :
   chiffrement par champs JSON, valeurs dotenv et scalaires YAML avec marqueurs
   `ENC[MC1,...]`, clé de données 256 bits chiffrée age scrypt, AAD liée au
   chemin de chaque champ et rotation de mot de passe.
@@ -262,18 +262,18 @@ Documentation complète : [docs/](README.md)
   HKDF-SHA256 par contexte, chiffrement convergent à nonce HMAC-SHA256,
   rotation de version, `minEncryptionVersion`, `rewrap`, RBAC dédié
   (`transit/read|write|encrypt|decrypt`) et audit sans charge utile. CLI :
-  `minicloud transit keys create|list|get|rotate|delete` et
-  `minicloud transit encrypt|decrypt|rewrap`.
-- **Enveloppe post-quantique native** (`minicloud pq`) : identité hybride
+  `minicloudctl transit keys create|list|get|rotate|delete` et
+  `minicloudctl transit encrypt|decrypt|rewrap`.
+- **Enveloppe post-quantique native** (`minicloudctl pq`) : identité hybride
   X25519 + ML-KEM-768 + ML-DSA-65 (Go standard `crypto/mlkem`, `crypto/mldsa`),
   chiffrement de fichiers par chunks ChaCha20-Poly1305/AES-256-GCM, enveloppe
   multi-destinataires anonyme inspirée d'age, clé de fichier encapsulée par KEM
   hybride avec transcript/combinateur, en-tête authentifié HMAC, AAD liée à
   l'enveloppe et padding par blocs (inspiré Signal/SimpleX/Threema). CLI :
-  `minicloud pq keygen|seal|open|inspect|sign|verify`. Clés et signatures sans
+  `minicloudctl pq keygen|seal|open|inspect|sign|verify`. Clés et signatures sans
   expiration.
-- **CLI unifié `minicloud`** : binaire canonique Go (`go build ./cmd/minicloud`)
-  pour l'API cloud et les opérations locales. `minicloud login --server URL
+- **CLI unifié `minicloudctl`** : binaire canonique Go (`go build ./cmd/minicloudctl`)
+  pour l'API cloud et les opérations locales. `minicloudctl login --server URL
   --tenant NAME` ouvre un flux OIDC PKCE (client public intégré
   `minicloud-cli`), `--service-principal --client-id ID` utilise
   `client_credentials`. Les profils sont stockés dans
@@ -292,10 +292,10 @@ Documentation complète : [docs/](README.md)
   l'ID token, userinfo et l'introspection. Exemple CLI :
 
 ```bash
-minicloud identity application role add <clientId> admin --description "Administrateur"
-minicloud identity application mapping add <clientId> --group admins --role admin
-minicloud identity group members add <groupUid> --principal <managedIdentityPrincipalId>
-minicloud identity role-assignment create --principal <managedIdentityPrincipalId> --role reader --scope-type tenant --scope-uid <tenantUid>
+minicloudctl identity application role add <clientId> admin --description "Administrateur"
+minicloudctl identity application mapping add <clientId> --group admins --role admin
+minicloudctl identity group members add <groupUid> --principal <managedIdentityPrincipalId>
+minicloudctl identity role-assignment create --principal <managedIdentityPrincipalId> --role reader --scope-type tenant --scope-uid <tenantUid>
 ```
 
 - **Annuaire MiniCloud** : CRUD utilisateurs/groupes par API
@@ -325,7 +325,7 @@ minicloud identity role-assignment create --principal <managedIdentityPrincipalI
   complet (projets, resource groups, ressources, rôles, groupes, SP, assignments)
   sans aucun secret ; boutons d'export dans le portail.
 - **Auto-administration** : contrôleur de fond `internal/controller` lancé
-  par `cloudd` : traitement automatique des opérations en attente, détection de
+  par `minicloudd` : traitement automatique des opérations en attente, détection de
   dérive/santé et auto-réparation (`ReconcileAll`), sauvegardes automatiques
   périodiques ; purge des opérations terminées au-delà de la rétention ;
   réglages par section `autonomy` (`reconcileIntervalSeconds`,
@@ -358,14 +358,14 @@ minicloud identity role-assignment create --principal <managedIdentityPrincipalI
 
 ```bash
 # Construire une release (portail déjà construit dans portal/build)
-go build -o /tmp/minicloud ./cmd/minicloud
-/tmp/minicloud release build --version 0.1.0 --output dist --source-dir .
-/tmp/minicloud system install --archive dist/minicloud-0.1.0-linux-amd64.tar.gz \
+go build -o /tmp/minicloudctl ./cmd/minicloudctl
+/tmp/minicloudctl release build --version 0.1.0 --output dist --source-dir .
+/tmp/minicloudctl system install --archive dist/minicloud-0.1.0-linux-amd64.tar.gz \
   --state-dir /var/lib/minicloud --listen 127.0.0.1:8443 --public-url https://cloud.example.test
-/tmp/minicloud system status --json
-/tmp/minicloud system update --archive dist/minicloud-0.2.0-linux-amd64.tar.gz
-/tmp/minicloud system rollback --restore-state --yes
-/tmp/minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
+/tmp/minicloudctl system status --json
+/tmp/minicloudctl system update --archive dist/minicloud-0.2.0-linux-amd64.tar.gz
+/tmp/minicloudctl system rollback --restore-state --yes
+/tmp/minicloudctl system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
 ```
 
 Options utiles : `--dns-listen`, `--ingress-http`, `--ingress-https`,
@@ -375,7 +375,7 @@ Options utiles : `--dns-listen`, `--ingress-http`, `--ingress-https`,
 `.github/workflows/minicloud-release.yml` (assets
 `minicloud-<version>-linux-<arch>.tar.gz` + `minicloud-SHA256SUMS`).
 
-`cloudd` lit `bootstrap.json` (`listenAddr`, `publicUrl`, `dnsListen`,
+`minicloudd` lit `bootstrap.json` (`listenAddr`, `publicUrl`, `dnsListen`,
 listeners ingress, ACME/TLS, `publicIp`) et démarre API + contrôleur + DNS
 autoritaire + ingress dynamique selon la configuration.
 
@@ -383,52 +383,52 @@ autoritaire + ingress dynamique selon la configuration.
 
 ```bash
 go test ./...
-go run ./cmd/minicloud system bootstrap --state-dir /tmp/minicloud-dev --listen 127.0.0.1:8443
-go run ./cmd/cloudd --state-dir /tmp/minicloud-dev
+go run ./cmd/minicloudctl system bootstrap --state-dir /tmp/minicloud-dev --listen 127.0.0.1:8443
+go run ./cmd/minicloudd --state-dir /tmp/minicloud-dev
 ```
 
-Sauvegarde/restauration chiffrée (age) via le CLI unifié (alias `cloudctl` conservé) :
+Sauvegarde/restauration chiffrée (age) via le CLI unifié :
 
 ```bash
-minicloud system backup --state-dir /tmp/minicloud-dev --output /tmp/state.age --passphrase-file /tmp/backup.pass
-minicloud system restore --archive /tmp/state.age --state-dir /tmp/restored --passphrase-file /tmp/backup.pass
-minicloud system restore --archive /tmp/state.age --state-dir /tmp/restored --passphrase-file /tmp/backup.pass --resource <uid>
+minicloudctl system backup --state-dir /tmp/minicloud-dev --output /tmp/state.age --passphrase-file /tmp/backup.pass
+minicloudctl system restore --archive /tmp/state.age --state-dir /tmp/restored --passphrase-file /tmp/backup.pass
+minicloudctl system restore --archive /tmp/state.age --state-dir /tmp/restored --passphrase-file /tmp/backup.pass --resource <uid>
 
 # Dépôt content-addressed natif (dédupliqué, chiffré, snapshots vérifiables)
-minicloud system backup-repo init --repo /tmp/backup-repo --passphrase-file /tmp/backup.pass
-minicloud system backup-repo snapshot --repo /tmp/backup-repo --state-dir /tmp/minicloud-dev --passphrase-file /tmp/backup.pass
-minicloud system backup-repo list --repo /tmp/backup-repo --passphrase-file /tmp/backup.pass --json
-minicloud system backup-repo check --repo /tmp/backup-repo --passphrase-file /tmp/backup.pass
-minicloud system backup-repo restore --repo /tmp/backup-repo --snapshot latest --state-dir /tmp/restored --passphrase-file /tmp/backup.pass
-minicloud system backup-repo prune --repo /tmp/backup-repo --passphrase-file /tmp/backup.pass --keep-last 7 --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --dry-run
+minicloudctl system backup-repo init --repo /tmp/backup-repo --passphrase-file /tmp/backup.pass
+minicloudctl system backup-repo snapshot --repo /tmp/backup-repo --state-dir /tmp/minicloud-dev --passphrase-file /tmp/backup.pass
+minicloudctl system backup-repo list --repo /tmp/backup-repo --passphrase-file /tmp/backup.pass --json
+minicloudctl system backup-repo check --repo /tmp/backup-repo --passphrase-file /tmp/backup.pass
+minicloudctl system backup-repo restore --repo /tmp/backup-repo --snapshot latest --state-dir /tmp/restored --passphrase-file /tmp/backup.pass
+minicloudctl system backup-repo prune --repo /tmp/backup-repo --passphrase-file /tmp/backup.pass --keep-last 7 --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --dry-run
 
 # Stockage virtuel chiffré
-minicloud storage init --volume /tmp/virtual-volume --passphrase-file /tmp/backup.pass
-minicloud storage sync --volume /tmp/virtual-volume --source ./config --path /etc --passphrase-file /tmp/backup.pass
-minicloud storage list --volume /tmp/virtual-volume --passphrase-file /tmp/backup.pass --json
-minicloud storage export --volume /tmp/virtual-volume --path /etc --output /tmp/export --passphrase-file /tmp/backup.pass
-minicloud storage check --volume /tmp/virtual-volume --passphrase-file /tmp/backup.pass
+minicloudctl storage init --volume /tmp/virtual-volume --passphrase-file /tmp/backup.pass
+minicloudctl storage sync --volume /tmp/virtual-volume --source ./config --path /etc --passphrase-file /tmp/backup.pass
+minicloudctl storage list --volume /tmp/virtual-volume --passphrase-file /tmp/backup.pass --json
+minicloudctl storage export --volume /tmp/virtual-volume --path /etc --output /tmp/export --passphrase-file /tmp/backup.pass
+minicloudctl storage check --volume /tmp/virtual-volume --passphrase-file /tmp/backup.pass
 
 # Transit chiffré (clés versionnées, chiffrement/déchiffrement applicatif)
-minicloud transit keys create orders --derived
-minicloud transit keys list --output table
-minicloud transit encrypt orders --plaintext-file /tmp/secret.bin --context tenant-a --associated-data orders
-minicloud transit decrypt orders --ciphertext 'mc:v1:...' --context tenant-a --associated-data orders --raw
-minicloud transit keys rotate orders --version 1
-minicloud transit rewrap orders --ciphertext 'mc:v1:...' --context tenant-a --associated-data orders
+minicloudctl transit keys create orders --derived
+minicloudctl transit keys list --output table
+minicloudctl transit encrypt orders --plaintext-file /tmp/secret.bin --context tenant-a --associated-data orders
+minicloudctl transit decrypt orders --ciphertext 'mc:v1:...' --context tenant-a --associated-data orders --raw
+minicloudctl transit keys rotate orders --version 1
+minicloudctl transit rewrap orders --ciphertext 'mc:v1:...' --context tenant-a --associated-data orders
 
 # Enveloppe post-quantique multi-destinataires et signatures ML-DSA
-minicloud pq keygen --private-key /tmp/alice.priv.json --public-key /tmp/alice.pub.json
-minicloud pq seal --recipient /tmp/alice.pub.json --input ./secret.bin --output /tmp/secret.mcenv --associated-data config-v1
-minicloud pq open --identity /tmp/alice.priv.json --input /tmp/secret.mcenv --output /tmp/secret.out --associated-data config-v1
-minicloud pq inspect --file /tmp/secret.mcenv
-minicloud pq sign --identity /tmp/alice.priv.json --input ./artifact --signature /tmp/artifact.sig
-minicloud pq verify --public-key /tmp/alice.pub.json --input ./artifact --signature /tmp/artifact.sig
+minicloudctl pq keygen --private-key /tmp/alice.priv.json --public-key /tmp/alice.pub.json
+minicloudctl pq seal --recipient /tmp/alice.pub.json --input ./secret.bin --output /tmp/secret.mcenv --associated-data config-v1
+minicloudctl pq open --identity /tmp/alice.priv.json --input /tmp/secret.mcenv --output /tmp/secret.out --associated-data config-v1
+minicloudctl pq inspect --file /tmp/secret.mcenv
+minicloudctl pq sign --identity /tmp/alice.priv.json --input ./artifact --signature /tmp/artifact.sig
+minicloudctl pq verify --public-key /tmp/alice.pub.json --input ./artifact --signature /tmp/artifact.sig
 
 # Chiffrement de configuration par champs
-minicloud config encrypt --file config.json --output config.enc.json --passphrase-file /tmp/backup.pass
-minicloud config decrypt --file config.enc.json --output config.dec.json --passphrase-file /tmp/backup.pass
-minicloud config rotate --file config.enc.json --output config.rot.json --passphrase-file /tmp/backup.pass --new-passphrase-file /tmp/new.pass
+minicloudctl config encrypt --file config.json --output config.enc.json --passphrase-file /tmp/backup.pass
+minicloudctl config decrypt --file config.enc.json --output config.dec.json --passphrase-file /tmp/backup.pass
+minicloudctl config rotate --file config.enc.json --output config.rot.json --passphrase-file /tmp/backup.pass --new-passphrase-file /tmp/new.pass
 ```
 
 Le bootstrap affiche un `setupToken` à échanger une seule fois via

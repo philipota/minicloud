@@ -25,7 +25,7 @@ La documentation complète est publiée sur
 Le dépôt contient :
 
 - **MiniCloud** (`cmd/`, `internal/`, `portal/`, `provider-opentofu/`, `sdk/`) :
-  le produit, son CLI `minicloud`, son serveur `cloudd`, son portail SvelteKit
+  le produit, son CLI `minicloudctl`, son serveur `minicloudd`, son portail SvelteKit
   embarqué et le provider OpenTofu `minicloud/minicloud` ;
 - **`examples/homelab/`** : un exemple OpenTofu en deux couches
   (`bootstrap/` pour l'hôte et `platform/` pour tout le tenant), à adapter pour
@@ -66,26 +66,26 @@ installation locale sans root).
 ```bash
 # Portail embarqué + CLI
 (cd portal && npm ci && npm run check && npm run build)
-go build -o /tmp/minicloud ./cmd/minicloud
+go build -o /tmp/minicloudctl ./cmd/minicloudctl
 
 # Release versionnée (archive + checksums)
-/tmp/minicloud release build --version 0.1.0 --output dist --source-dir .
+/tmp/minicloudctl release build --version 0.1.0 --output dist --source-dir .
 
 # Installation système dans /opt/minicloud avec état /var/lib/minicloud
-sudo /tmp/minicloud system install \
+sudo /tmp/minicloudctl system install \
   --archive dist/minicloud-0.1.0-linux-amd64.tar.gz \
   --state-dir /var/lib/minicloud --listen 127.0.0.1:8443 \
   --public-url https://cloud.example.test
-sudo /opt/minicloud/current/bin/minicloud system status
+sudo /opt/minicloud/current/bin/minicloudctl system status
 
 # Provider OpenTofu dans un miroir local
-/opt/minicloud/current/bin/minicloud system provider install \
+/opt/minicloud/current/bin/minicloudctl system provider install \
   --tfrc ~/.config/opentofu/minicloud.tfrc
 export TF_CLI_CONFIG_FILE=~/.config/opentofu/minicloud.tfrc
 ```
 
 Ajoutez `/opt/minicloud/current/bin` au `PATH` si vous préférez appeler
-`minicloud` directement (`sudo` n'hérite généralement pas de votre `PATH`).
+`minicloudctl` directement (`sudo` n'hérite généralement pas de votre `PATH`).
 
 Le premier démarrage affiche un `setupToken` à échanger une seule fois via
 `POST /api/v1/setup` pour créer le tenant, l'administrateur et le service
@@ -98,11 +98,11 @@ principal `owner` ; voir
   `.github/workflows/minicloud-release.yml`).
 - Assets : `minicloud-<version>-linux-<arch>.tar.gz` et
   `minicloud-SHA256SUMS`.
-- Installation/mise à jour/rollback : `minicloud system install|update|rollback|status`.
+- Installation/mise à jour/rollback : `minicloudctl system install|update|rollback|status`.
 
 ### Portail et captures
 
-Le portail SvelteKit est compilé au build et embarqué dans `cloudd` (aucun
+Le portail SvelteKit est compilé au build et embarqué dans `minicloudd` (aucun
 runtime Node en production). Captures réelles du portail et du CLI :
 [`docs/screenshots/minicloud-*.png`](docs/screenshots/).
 
@@ -119,9 +119,7 @@ runtime Node en production). Captures réelles du portail et du CLI :
   managés locaux ou bases externes MariaDB/PostgreSQL/TiDB, via l'ORM typé Ent.
 - **Coffre natif** : secret sets utilisateur chiffrés AES-256-GCM avec clé
   HKDF-SHA3-256, AAD contextuelle, rotation de clé, historique, audit sans
-  valeurs et RBAC dédié (`/vault`, API `minicloud vault`).
-- `cloudctl` reste un shim de compatibilité pour
-  `bootstrap`/`backup`/`restore`.
+  valeurs et RBAC dédié (`/vault`, API `minicloudctl vault`).
 
 ## Exemple homelab
 
@@ -142,7 +140,7 @@ couches OpenTofu :
   n'est requise.
 
 ```bash
-/opt/minicloud/current/bin/minicloud system provider install \
+/opt/minicloud/current/bin/minicloudctl system provider install \
   --tfrc ~/.config/opentofu/minicloud.tfrc
 export TF_CLI_CONFIG_FILE=~/.config/opentofu/minicloud.tfrc
 
@@ -161,7 +159,7 @@ Guide complet : [docs/examples/homelab.md](docs/examples/homelab.md).
 
 ```bash
 cd portal && npm ci && npm run check && npm run build && cd ..
-go build -o /tmp/minicloud ./cmd/minicloud
+go build -o /tmp/minicloudctl ./cmd/minicloudctl
 go test ./... && go vet ./...
 (cd provider-opentofu && go test ./... && go vet ./...)
 ./scripts/ci_local.sh

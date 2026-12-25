@@ -18,7 +18,7 @@ Indiquez si possible :
 
 - la version ou le commit concerné et la plateforme d'exécution
   (`local-systemd-podman`) ;
-- le composant touché (`cloudd`, portail, API, provider OpenTofu, MSI sidecar,
+- le composant touché (`minicloudd`, portail, API, provider OpenTofu, MSI sidecar,
   PKI, DNS/ingress, sauvegardes, Database Studio…) ;
 - l'impact, les conditions d'exploitation et une reproduction minimale ;
 - les journaux utiles, **expurgés de tout secret** (jetons, mots de passe, clés
@@ -29,8 +29,8 @@ correctif coordonné.
 
 ## Périmètre
 
-Sont dans le périmètre les composants du dépôt : serveur `cloudd`, CLI
-`minicloud`, portail SvelteKit embarqué, provider OpenTofu, sidecars MSI/TLS,
+Sont dans le périmètre les composants du dépôt : serveur `minicloudd`, CLI
+`minicloudctl`, portail SvelteKit embarqué, provider OpenTofu, sidecars MSI/TLS,
 PKI interne, services de secrets/chiffrement, sauvegardes, DNS/ingress, API et
 intégrations de compatibilité.
 

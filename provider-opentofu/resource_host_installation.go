@@ -25,9 +25,9 @@ var hostStagingBaseDir = "/tmp"
 
 // resourceHostInstallation manages a MiniCloud control-plane installation on
 // the target host by delegating lifecycle operations to the official
-// `minicloud` binary extracted from the resolved release archive. It never
+// `minicloudctl` binary extracted from the resolved release archive. It never
 // re-implements install/update logic; it stages the archive and binary on the
-// host via the transport and executes `minicloud system install|update|status`
+// host via the transport and executes `minicloudctl system install|update|status`
 // with a controlled argv.
 func resourceHostInstallation() *schema.Resource {
 	return &schema.Resource{
@@ -78,8 +78,6 @@ func resourceHostInstallation() *schema.Resource {
 			"database_dsn_file": {Type: schema.TypeString, Optional: true, ForceNew: true, Description: "File containing the external database DSN"},
 			"app_user":          {Type: schema.TypeString, Optional: true, Description: "Unix account owning container-generated files"},
 			"app_group":         {Type: schema.TypeString, Optional: true, Description: "Unix group owning container-generated files"},
-			"runtime_backend":   {Type: schema.TypeString, Optional: true, ForceNew: true, Description: "Execution platform backend"},
-
 			"service_state": {
 				Type:         schema.TypeString,
 				Optional:     true,
@@ -134,7 +132,7 @@ func resourceHostInstallationUpdate(ctx context.Context, d *schema.ResourceData,
 }
 
 // hostInstallationApply resolves the archive locally, stages the archive and
-// extracted `bin/minicloud` on the host, then runs `minicloud system
+// extracted `bin/minicloudctl` on the host, then runs `minicloudctl system
 // install|update` with a controlled argv. For `update`, a version change runs
 // `system update`; a config-only change falls back to `system install`
 // (reconfigure), which the lifecycle manager handles transactionally.
@@ -180,7 +178,7 @@ func resourceHostInstallationRead(ctx context.Context, d *schema.ResourceData, m
 		return diag.FromErr(err)
 	}
 	prefix := hostInstallationAttr(d, "prefix", defaultHostPrefix)
-	bin := filepath.Join(prefix, "current", "bin", "minicloud")
+	bin := filepath.Join(prefix, "current", "bin", "minicloudctl")
 
 	// Distinguish "no installation" from transport/execution errors. Only a
 	// genuinely absent installation (the status binary is missing) clears the
@@ -269,13 +267,13 @@ func hostInstallationResolve(ctx context.Context, d *schema.ResourceData) (*life
 
 // hostStage is the on-host staging result for a release archive.
 type hostStage struct {
-	binPath     string // extracted minicloud binary on the host
+	binPath     string // extracted minicloudctl binary on the host
 	archivePath string // release archive on the host
 	version     string // concrete release version
 	cleanup     func()
 }
 
-// hostStageArchive extracts `bin/minicloud` locally (validating the archive via
+// hostStageArchive extracts `bin/minicloudctl` locally (validating the archive via
 // lifecycle.ExtractArchive), uploads the binary and the archive to a host temp
 // dir, and returns the staged paths plus a cleanup function. Local temp files
 // and the host staging dir are removed on every path via the returned cleanup.
@@ -294,10 +292,10 @@ func hostStageArchive(ctx context.Context, t host.Transport, fetched *lifecycle.
 		return nil, fmt.Errorf("archive version %q differs from expected %q", extractedVersion, expectedVersion)
 	}
 
-	binData, err := os.ReadFile(filepath.Join(extractDir, "bin", "minicloud"))
+	binData, err := os.ReadFile(filepath.Join(extractDir, "bin", "minicloudctl"))
 	if err != nil {
 		_ = os.RemoveAll(extractDir)
-		return nil, fmt.Errorf("read extracted minicloud: %w", err)
+		return nil, fmt.Errorf("read extracted minicloudctl: %w", err)
 	}
 	archiveData, err := os.ReadFile(fetched.Path)
 	if err != nil {
@@ -315,10 +313,10 @@ func hostStageArchive(ctx context.Context, t host.Transport, fetched *lifecycle.
 		_ = os.RemoveAll(extractDir)
 	}
 
-	binPath := filepath.Join(hostTmp, "minicloud")
+	binPath := filepath.Join(hostTmp, "minicloudctl")
 	if err := t.WriteFile(ctx, binPath, binData, 0o755); err != nil {
 		cleanup()
-		return nil, fmt.Errorf("stage minicloud binary: %w", err)
+		return nil, fmt.Errorf("stage minicloudctl binary: %w", err)
 	}
 	archivePath := filepath.Join(hostTmp, filepath.Base(fetched.Path))
 	if err := t.WriteFile(ctx, archivePath, archiveData, 0o644); err != nil {
@@ -329,7 +327,7 @@ func hostStageArchive(ctx context.Context, t host.Transport, fetched *lifecycle.
 	return &hostStage{binPath: binPath, archivePath: archivePath, version: extractedVersion, cleanup: cleanup}, nil
 }
 
-// hostInstallationArgs builds the controlled argv for `minicloud system
+// hostInstallationArgs builds the controlled argv for `minicloudctl system
 // install|update`, mapping resource attributes to lifecycle flags. Secrets are
 // never placed in argv; only paths and non-sensitive values are passed.
 func hostInstallationArgs(d *schema.ResourceData, archivePath, version, sha string) []string {
@@ -378,7 +376,6 @@ func hostInstallationArgs(d *schema.ResourceData, archivePath, version, sha stri
 	add("--database-dsn-file", d.Get("database_dsn_file"))
 	add("--app-user", d.Get("app_user"))
 	add("--app-group", d.Get("app_group"))
-	add("--runtime-backend", d.Get("runtime_backend"))
 	add("--archive", archivePath)
 	add("--sha256", sha)
 	add("--version", version)
@@ -392,7 +389,7 @@ func hostInstallationArgs(d *schema.ResourceData, archivePath, version, sha stri
 	return args
 }
 
-// hostInstallationApplyStatus parses `minicloud system ... --json` output and
+// hostInstallationApplyStatus parses `minicloudctl system ... --json` output and
 // maps it onto the resource state.
 func hostInstallationApplyStatus(d *schema.ResourceData, out []byte) diag.Diagnostics {
 	st, err := parseHostStatus(out)
@@ -403,11 +400,11 @@ func hostInstallationApplyStatus(d *schema.ResourceData, out []byte) diag.Diagno
 	return nil
 }
 
-// parseHostStatus decodes `minicloud system ... --json` output.
+// parseHostStatus decodes `minicloudctl system ... --json` output.
 func parseHostStatus(out []byte) (lifecycle.Status, error) {
 	var st lifecycle.Status
 	if err := json.Unmarshal(out, &st); err != nil {
-		return lifecycle.Status{}, fmt.Errorf("parse `minicloud system` status: %w", err)
+		return lifecycle.Status{}, fmt.Errorf("parse `minicloudctl system` status: %w", err)
 	}
 	return st, nil
 }
@@ -455,18 +452,18 @@ func hostInstallationReconcileService(ctx context.Context, t host.Transport, sys
 	}
 	switch serviceState {
 	case "running":
-		if _, err := t.Run(ctx, "systemctl", "enable", "minicloud.service"); err != nil {
-			return fmt.Errorf("systemctl enable minicloud.service: %w", err)
+		if _, err := t.Run(ctx, "systemctl", "enable", "minicloudd.service"); err != nil {
+			return fmt.Errorf("systemctl enable minicloudd.service: %w", err)
 		}
-		if _, err := t.Run(ctx, "systemctl", "start", "minicloud.service"); err != nil {
-			return fmt.Errorf("systemctl start minicloud.service: %w", err)
+		if _, err := t.Run(ctx, "systemctl", "start", "minicloudd.service"); err != nil {
+			return fmt.Errorf("systemctl start minicloudd.service: %w", err)
 		}
 	case "stopped":
-		if _, err := t.Run(ctx, "systemctl", "stop", "minicloud.service"); err != nil {
-			return fmt.Errorf("systemctl stop minicloud.service: %w", err)
+		if _, err := t.Run(ctx, "systemctl", "stop", "minicloudd.service"); err != nil {
+			return fmt.Errorf("systemctl stop minicloudd.service: %w", err)
 		}
-		if _, err := t.Run(ctx, "systemctl", "disable", "minicloud.service"); err != nil {
-			return fmt.Errorf("systemctl disable minicloud.service: %w", err)
+		if _, err := t.Run(ctx, "systemctl", "disable", "minicloudd.service"); err != nil {
+			return fmt.Errorf("systemctl disable minicloudd.service: %w", err)
 		}
 	default:
 		return fmt.Errorf("invalid service_state %q", serviceState)
@@ -478,9 +475,9 @@ func hostInstallationReconcileService(ctx context.Context, t host.Transport, sys
 // links, unit, and prefix; the state directory is removed only when requested.
 func hostInstallationDelete(ctx context.Context, t host.Transport, prefix, stateDir, systemdDir string, systemd bool, removeState bool) error {
 	if systemd {
-		_, _ = t.Run(ctx, "systemctl", "stop", "minicloud.service")
-		_, _ = t.Run(ctx, "systemctl", "disable", "minicloud.service")
-		if err := t.RemoveAll(ctx, filepath.Join(systemdDir, "minicloud.service")); err != nil {
+		_, _ = t.Run(ctx, "systemctl", "stop", "minicloudd.service")
+		_, _ = t.Run(ctx, "systemctl", "disable", "minicloudd.service")
+		if err := t.RemoveAll(ctx, filepath.Join(systemdDir, "minicloudd.service")); err != nil {
 			return err
 		}
 	}

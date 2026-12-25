@@ -237,12 +237,6 @@ variable "database_dsn_file" {
   description = "File containing the external database DSN (immutable)"
 }
 
-variable "runtime_backend" {
-  type        = string
-  default     = ""
-  description = "Execution runtime backend (immutable after install)"
-}
-
 variable "remove_state_on_destroy" {
   type        = bool
   default     = false

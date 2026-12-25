@@ -25,14 +25,13 @@ type unitConfig struct {
 	FilesDir      string
 	DataDir       string
 	MSIDir        string
-	MSIBinary     string
+	SidecarBinary string
 	TrustBundle   string
 	PodName       string
 	SidecarName   string
 	TLSEnabled    bool
 	TLSConfigPath string
 	TLSCertDir    string
-	TLSBinary     string
 	TLSName       string
 	LiveTLSDir    string
 	LiveTLSDirIn  string
@@ -113,11 +112,11 @@ func renderUnit(cfg unitConfig) (string, error) {
 	if strings.TrimSpace(sidecar) == "" {
 		sidecar = sidecarName(cfg.Spec.ResourceUID)
 	}
-	msiBinary := strings.TrimSpace(cfg.MSIBinary)
-	if msiBinary == "" {
-		msiBinary = msipkg.SidecarBinaryPath
+	sidecarBinary := strings.TrimSpace(cfg.SidecarBinary)
+	if sidecarBinary == "" {
+		sidecarBinary = msipkg.SidecarBinaryPath
 	}
-	if err := validateAbsolutePath("binaire sidecar MSI", msiBinary); err != nil {
+	if err := validateAbsolutePath("binaire sidecar", sidecarBinary); err != nil {
 		return "", err
 	}
 	msiDir := strings.TrimSpace(cfg.MSIDir)
@@ -170,13 +169,6 @@ func renderUnit(cfg unitConfig) (string, error) {
 	// application container, and reloads rotated certificates per handshake.
 	var tlsQuoted []string
 	if cfg.TLSEnabled {
-		tlsBinary := strings.TrimSpace(cfg.TLSBinary)
-		if tlsBinary == "" {
-			tlsBinary = tlssidecar.BinaryPath
-		}
-		if err := validateAbsolutePath("binaire sidecar TLS", tlsBinary); err != nil {
-			return "", err
-		}
 		tlsName := cfg.TLSName
 		if tlsName == "" {
 			tlsName = tlsSidecarName(cfg.Spec.ResourceUID)
@@ -198,12 +190,12 @@ func renderUnit(cfg unitConfig) (string, error) {
 			"--pull=missing", "--restart=always", "--cap-drop=ALL",
 			"--user", fmt.Sprintf("%d:%d", sidecarUID, sidecarGID),
 			"--memory", "64m", "--cpus", "0.050",
-			"--env", "TLS_PROXY_CONFIG=/run/minicloud/tls/config.json",
-			"--volume", tlsBinary + ":" + tlssidecar.BinaryPath + ":ro",
+			"--env", "MINICLOUD_TLS_PROXY_CONFIG=/run/minicloud/tls/config.json",
+			"--volume", sidecarBinary + ":" + tlssidecar.BinaryPath + ":ro",
 			"--volume", cfg.TLSConfigPath + ":/run/minicloud/tls/config.json:ro",
 			"--volume", cfg.TLSCertDir + ":/run/minicloud/tls/certs:" + opt,
 			"--entrypoint", tlssidecar.BinaryPath,
-			cfg.Spec.Image, "tls-proxy",
+			cfg.Spec.Image, "tls",
 		}
 		var qerr error
 		tlsQuoted, qerr = quoteArgs(tlsArgs)
@@ -226,13 +218,13 @@ func renderUnit(cfg unitConfig) (string, error) {
 		"--pull=missing", "--restart=always", "--cap-drop=ALL",
 		"--user", fmt.Sprintf("%d:%d", sidecarUID, sidecarGID),
 		"--memory", "64m", "--cpus", "0.050",
-		"--env", "MSI_CONFIG_FILE=" + msipkg.CertMountDir + "/config.json",
-		"--env", "MSI_IDENTITY_HEADER=" + msipkg.SidecarIdentityHeader,
-		"--volume", msiBinary + ":" + msipkg.SidecarBinaryPath + ":ro",
+		"--env", "MINICLOUD_MSI_CONFIG_FILE=" + msipkg.CertMountDir + "/config.json",
+		"--env", "MINICLOUD_MSI_IDENTITY_HEADER=" + msipkg.SidecarIdentityHeader,
+		"--volume", sidecarBinary + ":" + msipkg.SidecarBinaryPath + ":ro",
 		"--volume", msiDir + ":" + msipkg.CertMountDir + ":" + sidecarOpt,
 		"--entrypoint", msipkg.SidecarBinaryPath,
 	}
-	sidecarArgs = append(sidecarArgs, cfg.Spec.Image, "msi-sidecar")
+	sidecarArgs = append(sidecarArgs, cfg.Spec.Image, "msi")
 
 	// Application container arguments.
 	args := []string{

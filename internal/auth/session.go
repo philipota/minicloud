@@ -36,7 +36,7 @@ func NewSessionStore(ttl time.Duration) *SessionStore {
 }
 
 // NewSessionStoreWithStore persiste les sessions dans la base du control
-// plane afin que plusieurs instances cloudd les partagent.
+// plane afin que plusieurs instances minicloudd les partagent.
 func NewSessionStoreWithStore(st *store.Store, ttl time.Duration) *SessionStore {
 	if ttl <= 0 {
 		ttl = 12 * time.Hour

@@ -35,19 +35,19 @@ type Globals struct {
 }
 
 var cliUsage = `usage:
-  minicloud login [options]
-  minicloud logout [--profile NAME]
-  minicloud version
-  minicloud system <install|update|rollback|status|provider|bootstrap|backup|backup-repo|restore> [options]
-  minicloud release build --version VERSION --output DIR [--os linux] [--arch amd64]
-  minicloud vault list|show|create|update|reveal|rotate|delete|history
-  minicloud transit keys create|list|get|rotate|delete | encrypt|decrypt|rewrap [options]
-  minicloud storage init|import|sync|list|stat|export|remove|check|gc|rotate-passphrase [options]
-  minicloud config encrypt|decrypt|rotate --file FILE ... [options]
-  minicloud pq keygen|seal|open|inspect|sign|verify [options]
-  minicloud resource|resource-group|project|subscription|identity|platform|catalog|pki|db|messaging|dns|settings|audit|operations ...
+  minicloudctl login [options]
+  minicloudctl logout [--profile NAME]
+  minicloudctl version
+  minicloudctl system <install|update|rollback|status|provider|bootstrap|backup|backup-repo|restore> [options]
+  minicloudctl release build --version VERSION --output DIR [--os linux] [--arch amd64]
+  minicloudctl vault list|show|create|update|reveal|rotate|delete|history
+  minicloudctl transit keys create|list|get|rotate|delete | encrypt|decrypt|rewrap [options]
+  minicloudctl storage init|import|sync|list|stat|export|remove|check|gc|rotate-passphrase [options]
+  minicloudctl config encrypt|decrypt|rotate --file FILE ... [options]
+  minicloudctl pq keygen|seal|open|inspect|sign|verify [options]
+  minicloudctl resource|resource-group|project|subscription|identity|platform|catalog|pki|db|messaging|dns|settings|audit|operations ...
 
-Run "minicloud system --help" for local infrastructure commands.`
+Run "minicloudctl system --help" for local infrastructure commands.`
 
 func DefaultEnv() Env {
 	cfgPath := ConfigPath(os.Getenv)

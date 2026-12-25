@@ -49,13 +49,13 @@ Principes structurants :
 ```mermaid
 flowchart TB
     subgraph Clients["Clients"]
-        CLI["minicloud CLI"]
+        CLI["minicloudctl CLI"]
         Portal["Portail SvelteKit"]
         API["Clients API / SDK"]
         Tofu["OpenTofu provider"]
     end
 
-    subgraph ControlPlane["Control plane (cloudd)"]
+    subgraph ControlPlane["Control plane (minicloudd)"]
         HTTP["API REST /api/v1\n+ OpenAPI + auth OIDC/SPN"]
         IDP["MiniCloud Identity\n/identity/{tenant}/v1|v2"]
         RBAC["RBAC hiérarchique\n+ audit"]
@@ -98,13 +98,11 @@ flowchart TB
 
 | Binaire | Rôle |
 | --- | --- |
-| `cloudd` | serveur monolithique modulaire : API, portail embarqué, OIDC, contrôleur, DNS autoritaire et ingress optionnels |
-| `minicloud` | CLI unifié : API, identité, secrets, coffre, sauvegardes, cycle de vie hôte |
-| `cloudctl` | shim de compatibilité pour `minicloud system bootstrap|backup|restore` |
-| `minicloud-msi-agent` | sidecar MSI local du pod : échange l'assertion certificat contre des jetons courts et expose l'API IMDS/App Service |
-| `tls-proxy` | sidecar TLS du pod : termine TLS sur les ports publiés et relaie vers le conteneur applicatif sur la boucle locale |
+| `minicloudd` | serveur monolithique modulaire : API, portail embarqué, OIDC, contrôleur, DNS autoritaire et ingress optionnels |
+| `minicloudctl` | CLI unifié : API, identité, secrets, coffre, sauvegardes, cycle de vie hôte |
+| `minicloud-sidecar` | sidecar local (`msi` ou `tls`) : identité managée IMDS/App Service ou terminateur TLS des ports publiés |
 
-Le portail SvelteKit est compilé au build et embarqué dans `cloudd` par
+Le portail SvelteKit est compilé au build et embarqué dans `minicloudd` par
 `go:embed` ; aucun runtime Node n'est requis en production.
 
 ## 3. Modèle multi-tenant et domaine
@@ -265,7 +263,7 @@ flowchart TB
 - **Surveillance et auto-réparation** : le contrôleur réconcilie les
   ressources, détecte la dérive, exécute les opérations en attente, applique
   les sondes HTTP et peut redémarrer/réparer selon la section `autonomy`.
-- **Mises à jour** : le CLI `minicloud system update` crée un snapshot
+- **Mises à jour** : le CLI `minicloudctl system update` crée un snapshot
   pré-update, bascule les liens `current`/`previous`, redémarre et vérifie
   `/healthz` ; en cas d'échec, il restaure automatiquement l'état précédent.
 - **Sauvegardes** : archives age complètes ou sélectives, dépôt
@@ -305,7 +303,7 @@ flowchart TB
 
 ## 9. Portail et expérience utilisateur
 
-- SPA SvelteKit statique servie par `cloudd`, avec session HttpOnly/CSRF et
+- SPA SvelteKit statique servie par `minicloudd`, avec session HttpOnly/CSRF et
   authentification MiniCloud Identity ou service principal.
 - Surfaces principales : accueil, ressources, architecture logique et vue
   cloud, organisation, identité & accès, coffre, services, messagerie & DNS,
@@ -338,10 +336,10 @@ secrets, scan anti-secrets et analyse de dépendances en CI.
 - **Modes de base** : SQLite local multi-processus, MariaDB/PostgreSQL
   managés locaux, ou bases externes MariaDB/PostgreSQL/TiDB (`*-external`).
 - **Installation** : release versionnée avec archive + checksums,
-  `minicloud system install`, service systemd, healthcheck `/healthz`.
+  `minicloudctl system install`, service systemd, healthcheck `/healthz`.
 - **Observabilité** : `/healthz`, `/api/v1/health`, état de PKI
   `/api/v1/pki/status`, réglages, audit, journal d'activité, `system status
-  --json`, journaux `journalctl -u minicloud`.
+  --json`, journaux `journalctl -u minicloudd`.
 - **Exploitation** : guides [ops](roles/ops.md), [tutoriel d'exploitation](tutorials/operations.md),
   [administration](administration.md) et [santé](operations/health.md).
 

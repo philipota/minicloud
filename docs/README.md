@@ -51,14 +51,14 @@ le runtime complet. Pour un essai sans root :
 (cd portal && npm ci && npm run build)
 
 # 2. Construire le CLI
-go build -o /tmp/minicloud ./cmd/minicloud
+go build -o /tmp/minicloudctl ./cmd/minicloudctl
 
 # 3. Démarrer un état local de développement (sans systemd)
-/tmp/minicloud system bootstrap \
+/tmp/minicloudctl system bootstrap \
   --state-dir /tmp/minicloud-dev --listen 127.0.0.1:8443
 
 # 4. Dans un autre terminal, lancer le serveur
-go run ./cmd/cloudd --state-dir /tmp/minicloud-dev
+go run ./cmd/minicloudd --state-dir /tmp/minicloud-dev
 ```
 
 Le bootstrap affiche un `setupToken` unique. Échangez-le avec
@@ -112,9 +112,9 @@ et [Node](https://github.com/philipota/minicloud/tree/main/examples/node/msi-cli
 
 MiniCloud est un control plane homelab générique écrit en **Go**, livré avec :
 
-- un serveur unique `cloudd` (API REST, portail web embarqué, contrôleur de
+- un serveur unique `minicloudd` (API REST, portail web embarqué, contrôleur de
   réconciliation, DNS autoritaire et ingress TLS/ACME optionnels) ;
-- un CLI unifié `minicloud` pour l'API, l'identité, les secrets, le coffre
+- un CLI unifié `minicloudctl` pour l'API, l'identité, les secrets, le coffre
   natif, les releases et le cycle de vie local ;
 - un provider OpenTofu `minicloud/minicloud` en Go ;
 - un exemple OpenTofu séparé en deux couches
@@ -158,8 +158,8 @@ MiniCloud est un control plane homelab générique écrit en **Go**, livré avec
 
 | Chemin | Rôle |
 | --- | --- |
-| `cmd/`, `internal/`, `sdk/` | Produit MiniCloud : `cloudd`, `minicloud`, `cloudctl`, logique control plane et SDK Go |
-| `portal/` | Portail SvelteKit embarqué dans `cloudd` |
+| `cmd/`, `internal/`, `sdk/` | Produit MiniCloud : `minicloudd`, `minicloudctl`, `minicloud-sidecar`, logique control plane et SDK Go |
+| `portal/` | Portail SvelteKit embarqué dans `minicloudd` |
 | `provider-opentofu/` | Provider OpenTofu `minicloud/minicloud` |
 | `examples/homelab/` | Exemple OpenTofu : `bootstrap/` (hôte) et `platform/` (tenant complet) |
 | `docs/` | Documentation produit et exemple homelab |
@@ -177,25 +177,25 @@ installation locale sans root).
 # Depuis la racine du dépôt
 # 1. Construire le portail (assets embarqués) puis le CLI
 (cd portal && npm ci && npm run check && npm run build)
-go build -o /tmp/minicloud ./cmd/minicloud
+go build -o /tmp/minicloudctl ./cmd/minicloudctl
 
 # 2. Construire une release versionnée et ses checksums
-/tmp/minicloud release build --version 0.1.0 --output dist --source-dir .
+/tmp/minicloudctl release build --version 0.1.0 --output dist --source-dir .
 
 # 3. Installer MiniCloud dans /opt/minicloud avec état /var/lib/minicloud
-sudo /tmp/minicloud system install \
+sudo /tmp/minicloudctl system install \
   --archive dist/minicloud-0.1.0-linux-amd64.tar.gz \
   --state-dir /var/lib/minicloud --listen 127.0.0.1:8443 \
   --public-url https://cloud.example.test
-sudo /opt/minicloud/current/bin/minicloud system status
+sudo /opt/minicloud/current/bin/minicloudctl system status
 
 # 4. Installer le provider OpenTofu dans un miroir local
-/opt/minicloud/current/bin/minicloud system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
+/opt/minicloud/current/bin/minicloudctl system provider install --tfrc ~/.config/opentofu/minicloud.tfrc
 export TF_CLI_CONFIG_FILE=~/.config/opentofu/minicloud.tfrc
 ```
 
-Le CLI installé est `/opt/minicloud/current/bin/minicloud` (ajoutez ce répertoire
-au `PATH` pour utiliser `minicloud` ; sous `sudo`, utilisez le chemin complet).
+Le CLI installé est `/opt/minicloud/current/bin/minicloudctl` (ajoutez ce répertoire
+au `PATH` pour utiliser `minicloudctl` ; sous `sudo`, utilisez le chemin complet).
 
 La première installation initialise la base du control plane choisie via
 `--database` (SQLite par défaut, MariaDB/PostgreSQL managés locaux ou bases
@@ -210,14 +210,13 @@ l'état existant.
 
 - **Go pur** : backend, CLI, installateur/metteur à jour, provider, packaging
   d'archive et client GitHub sont en Go. Le portail SvelteKit est compilé au
-  build et embarqué dans `cloudd` ; le homelab reste du HCL OpenTofu.
+  build et embarqué dans `minicloudd` ; le homelab reste du HCL OpenTofu.
 - **Sécurité par défaut** : état et sauvegardes `0700`, fichiers de secrets et
   configuration `0600`, sessions HttpOnly, CSRF, confirmation/`--yes` pour les
   suppressions destructrices, secrets KeyVault chiffrés AES-GCM et jamais
   réexposés dans les sorties.
-- **Contrats stables** : l'API est versionnée sous `/api/v1`, `cloudctl` reste
-  un shim de compatibilité pour `minicloud system bootstrap|backup|restore`, et
-  les anciens types de ressources restent résolus comme alias.
+- **Contrats stables** : l'API est versionnée sous `/api/v1` et les anciens
+  types de ressources restent résolus comme alias.
 - **Aucun fournisseur cloud commercial imposé** : le vocabulaire, l'API, le
   portail et cette documentation décrivent uniquement MiniCloud et ses
   contrats.

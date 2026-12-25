@@ -33,7 +33,7 @@ fournisseur, aucun second moteur) :
   `messaging.*`, la même validation CBS/JWT et les mêmes erreurs que le pont
   HTTP Messaging.
 
-Surfaces d'administration : CLI `minicloud messaging token|queues|topics|subscriptions|messages ...`,
+Surfaces d'administration : CLI `minicloudctl messaging token|queues|topics|subscriptions|messages ...`,
 portail **Messagerie & DNS** (`MessagingDNSScreen`), Terraform
 `minicloud_messaging_queue`, `minicloud_messaging_topic`,
 `minicloud_messaging_subscription`.
@@ -111,7 +111,7 @@ Routes montées (préfixe `/api/v1/dns/zones/...`) :
 - `api-version` obligatoire, valeurs acceptées : `2018-05-01`, `2023-07-01`,
   `2024-06-01` ; pagination `$top`/`$skiptoken`/`nextLink`, `ETag`/`If-Match`.
 
-Surfaces : CLI `minicloud dns zones list|get|put|delete` et
+Surfaces : CLI `minicloudctl dns zones list|get|put|delete` et
 `records list|get|put|delete --subscription-id ... --group ... --zone ... --type ... --name ...`
 (`--subscription-id` évite la collision avec l'option globale `--subscription`),
 portail `MessagingDNSScreen`, Terraform `minicloud_dns_zone` et

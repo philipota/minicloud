@@ -23,7 +23,7 @@ const (
 	CertDir          = "/run/minicloud/tls/certs"
 	CertFile         = CertDir + "/fullchain.pem"
 	KeyFile          = CertDir + "/key.pem"
-	BinaryPath       = "/usr/local/bin/minicloud-tls-proxy"
+	BinaryPath       = "/usr/local/bin/minicloud-sidecar"
 	DefaultFirstPort = 41000
 )
 
@@ -185,10 +185,10 @@ func (p *Proxy) handle(ctx context.Context, raw net.Conn, targetAddr string, tls
 	<-done
 }
 
-// RunFromEnv loads the JSON file from TLS_PROXY_CONFIG (or ConfigPath) and
+// RunFromEnv loads the JSON file from MINICLOUD_TLS_PROXY_CONFIG (or ConfigPath) and
 // runs the proxy until ctx cancellation.
 func RunFromEnv(ctx context.Context) error {
-	path := strings.TrimSpace(os.Getenv("TLS_PROXY_CONFIG"))
+	path := strings.TrimSpace(os.Getenv("MINICLOUD_TLS_PROXY_CONFIG"))
 	if path == "" {
 		path = ConfigPath
 	}

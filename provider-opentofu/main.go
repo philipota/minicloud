@@ -8,7 +8,7 @@ import (
 func Provider() *schema.Provider {
 	return &schema.Provider{
 		Schema: map[string]*schema.Schema{
-			"endpoint":      {Type: schema.TypeString, Optional: true, Description: "Mini Cloud API endpoint"},
+			"endpoint":      {Type: schema.TypeString, Optional: true, Description: "MiniCloud API endpoint"},
 			"token":         {Type: schema.TypeString, Optional: true, Sensitive: true},
 			"client_id":     {Type: schema.TypeString, Optional: true},
 			"client_secret": {Type: schema.TypeString, Optional: true, Sensitive: true},

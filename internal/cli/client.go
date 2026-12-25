@@ -92,7 +92,7 @@ func NewAPIClient(env *Env, globals Globals) (*APIClient, error) {
 	}
 	profile, ok := cfg.Profiles[profileName]
 	if !ok {
-		return nil, fmt.Errorf("profil introuvable: %s (exécutez minicloud login)", profileName)
+		return nil, fmt.Errorf("profil introuvable: %s (exécutez minicloudctl login)", profileName)
 	}
 	server := strings.TrimSpace(profile.Server)
 	tenant := strings.TrimSpace(profile.Tenant)
@@ -130,22 +130,22 @@ func (c *APIClient) EnsureToken(ctx context.Context) error {
 	}
 	client, err := sdkClient(c.env, c.Server, c.Tenant, profile.ClientID, profile.ClientSecret, redirectURI, nil)
 	if err != nil {
-		return fmt.Errorf("minicloud login requis: %w", err)
+		return fmt.Errorf("minicloudctl login requis: %w", err)
 	}
 	var tokens *minicloudauth.TokenResponse
 	switch {
 	case profile.RefreshToken != "":
 		tokens, err = client.Refresh(ctx, profile.RefreshToken)
 		if err != nil {
-			return fmt.Errorf("minicloud login requis: %w", err)
+			return fmt.Errorf("minicloudctl login requis: %w", err)
 		}
 	case profile.ClientSecret != "":
 		tokens, err = client.ClientCredentials(ctx, []string{"api://minicloud/all"})
 		if err != nil {
-			return fmt.Errorf("minicloud login requis: %w", err)
+			return fmt.Errorf("minicloudctl login requis: %w", err)
 		}
 	default:
-		return fmt.Errorf("minicloud login requis")
+		return fmt.Errorf("minicloudctl login requis")
 	}
 	expiresIn := tokens.ExpiresIn
 	if expiresIn <= 0 {

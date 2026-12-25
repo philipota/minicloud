@@ -107,7 +107,7 @@ surcharge locale :
 La configuration par tenant est écrite automatiquement par le provider. Elle
 reste modifiable pour un déploiement externe via l'API
 `/api/v1/tenants/{tenant}/dbstudio/config` ou la CLI
-`minicloud platform dbstudio config set` (permission `settings/manage`) :
+`minicloudctl platform dbstudio config set` (permission `settings/manage`) :
 `enabled`, `studioUrl`, `governanceSchema`, `instanceId`, `sealerKid`,
 `sealerPublicKey` (clé publique X25519 brute 32 octets en base64url sans
 padding). Aucun secret n'est accepté dans cette configuration.
@@ -116,18 +116,18 @@ Commandes utiles :
 
 ```bash
 # Configurer l'URL Studio et la clé publique de scellement
-minicloud platform dbstudio config set \
+minicloudctl platform dbstudio config set \
   --enabled --studio-url https://db.<tenant>.<domaine> \
   --governance-schema bridge --instance-id studio-<tenant> \
   --sealer-kid <kid> --sealer-public-key <base64url-32-bytes>
 
 # Générer/réinitialiser le secret client OIDC (affiché une seule fois)
-minicloud platform dbstudio client-secret
+minicloudctl platform dbstudio client-secret
 
 # Vérifier l'état, les connexions visibles et forcer une projection
-minicloud platform dbstudio status
-minicloud platform dbstudio connections
-minicloud platform dbstudio resync
+minicloudctl platform dbstudio status
+minicloudctl platform dbstudio connections
+minicloudctl platform dbstudio resync
 ```
 
 Le contrôleur MiniCloud publie la projection à chaque passe
@@ -175,7 +175,7 @@ Variables Studio essentielles (voir
 NEXT_PUBLIC_AUTH_PROVIDER=oidc
 OIDC_ISSUER=https://cloud.<domaine>/identity/<tenant>/v1
 OIDC_CLIENT_ID=minicloud-dbstudio
-OIDC_CLIENT_SECRET=<secret fourni par minicloud platform dbstudio client-secret>
+OIDC_CLIENT_SECRET=<secret fourni par minicloudctl platform dbstudio client-secret>
 OIDC_PUBLIC_URL=https://db.<tenant>.<domaine>
 OIDC_ROLE_CLAIM=roles
 OIDC_ADMIN_ROLES=admin
@@ -222,7 +222,7 @@ une variable d'environnement ni dans Git.
 2. Vérifier dans `GET /api/v1/tenants/{tenant}/dbstudio/status` que le heartbeat
    liste les deux `kid` et que `canary` est `ok`.
 3. Mettre à jour `sealerKid`/`sealerPublicKey` dans la configuration MiniCloud.
-4. Lancer `minicloud platform dbstudio resync` : les nouvelles connexions sont
+4. Lancer `minicloudctl platform dbstudio resync` : les nouvelles connexions sont
    scellées avec la nouvelle clé et les utilisateurs SQL read-only sont
    reprovisionnés/rotés ; les sessions Studio concernées sont fermées au
    rechargement.

@@ -7,14 +7,14 @@ MiniCloud au quotidien. Les tutoriels pas-à-pas sont dans
 
 ## 1. Comprendre ce que vous exploitez
 
-- **`cloudd`** : API REST, portail embarqué, OIDC, contrôleur, DNS et ingress
-  optionnels, lancé par l'unité systemd `minicloud.service`.
+- **`minicloudd`** : API REST, portail embarqué, OIDC, contrôleur, DNS et ingress
+  optionnels, lancé par l'unité systemd `minicloudd.service`.
 - **Répertoires clés** :
   - `/opt/minicloud/current` : release active (liens `current`/`previous`) ;
   - `/var/lib/minicloud` (`state-dir`) : base, `secrets.key`, `bootstrap.json`,
     `install.json`, `setup.token` avant usage, `pki/`, `backups/`,
     `resources/`, `certmagic/` ;
-  - `/etc/systemd/system/minicloud.service` et unités générées des pods/bases
+  - `/etc/systemd/system/minicloudd.service` et unités générées des pods/bases
     managées.
 - **Secrets et permissions** : répertoires `0700`, fichiers sensibles `0600`,
   compte Unix `app` propriétaire des fichiers générés par les conteneurs
@@ -25,11 +25,11 @@ MiniCloud au quotidien. Les tutoriels pas-à-pas sont dans
 ### Quotidien / hebdomadaire
 
 ```bash
-sudo /opt/minicloud/current/bin/minicloud system status --json
+sudo /opt/minicloud/current/bin/minicloudctl system status --json
 curl -fsS http://127.0.0.1:8443/healthz
 curl -fsS -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8443/api/v1/health
-systemctl status minicloud.service --no-pager
-journalctl -u minicloud.service --since "24 hours ago" --no-pager | tail -200
+systemctl status minicloudd.service --no-pager
+journalctl -u minicloudd.service --since "24 hours ago" --no-pager | tail -200
 podman ps --pod --format 'table {{.Names}}\t{{.Status}}\t{{.Pod}}'
 ```
 
@@ -38,7 +38,7 @@ podman ps --pod --format 'table {{.Names}}\t{{.Status}}\t{{.Pod}}'
 - Vérifier que les sauvegardes automatiques sont activées (`settings/autonomy`)
   ou planifiées côté hôte.
 - Tester périodiquement une **restauration** dans un state-dir temporaire :
-  `minicloud system restore --archive ... --state-dir /tmp/restore-test`.
+  `minicloudctl system restore --archive ... --state-dir /tmp/restore-test`.
 - Pour un dépôt content-addressed : `backup-repo check`, `snapshot`, `list`,
   `prune --dry-run`, puis `restore`.
 - Conserver les sauvegardes hors de l'hôte (stockage objet, disque chiffré
@@ -47,9 +47,9 @@ podman ps --pod --format 'table {{.Names}}\t{{.Status}}\t{{.Pod}}'
 ### Identité et accès
 
 ```bash
-minicloud identity user list
-minicloud identity role-assignment list
-minicloud audit list --project <projet>
+minicloudctl identity user list
+minicloudctl identity role-assignment list
+minicloudctl audit list --project <projet>
 ```
 
 - Désactiver un compte ou réinitialiser MFA en cas de départ/compromission.
@@ -70,10 +70,10 @@ minicloud audit list --project <projet>
 ## 3. Cycle de vie logiciel
 
 ```bash
-sudo /opt/minicloud/current/bin/minicloud system status
-sudo /opt/minicloud/current/bin/minicloud system update \
+sudo /opt/minicloud/current/bin/minicloudctl system status
+sudo /opt/minicloud/current/bin/minicloudctl system update \
   --github-repo philipota/minicloud --version latest
-sudo /opt/minicloud/current/bin/minicloud system rollback --restore-state --yes
+sudo /opt/minicloud/current/bin/minicloudctl system rollback --restore-state --yes
 ```
 
 - `update` crée un snapshot pré-update, bascule `current`/`previous`,
@@ -87,12 +87,12 @@ sudo /opt/minicloud/current/bin/minicloud system rollback --restore-state --yes
 
 | Symptôme | Premiers contrôles |
 | --- | --- |
-| Service inactif / healthz KO | `systemctl status minicloud`, `journalctl -u minicloud -n 200`, `install.json`, port d'écoute |
+| Service inactif / healthz KO | `systemctl status minicloudd`, `journalctl -u minicloudd -n 200`, `install.json`, port d'écoute |
 | Échec au démarrage après update | vérifier le rollback automatique, snapshot pré-update, logs, relancer `system update` vers version connue |
-| Pod applicatif arrêté | `podman ps --pod`, logs conteneur, `minicloud operations list --project <projet>`, état de la ressource dans le portail, événements contrôleur |
+| Pod applicatif arrêté | `podman ps --pod`, logs conteneur, `minicloudctl operations list --project <projet>`, état de la ressource dans le portail, événements contrôleur |
 | Certificat TLS expiré/refusé | `pki/status`, dates des feuilles, horloge, trust bundle, challenge ACME/DNS |
 | Erreur base de données | mode (`sqlite`/managé/externe), espace disque, `database.dsn` `0600`, connectivité, migrations |
-| Accès refusé inattendu | `minicloud identity role-assignment list`, scope, groupe, jeton expiré/révoqué, logs d'audit |
+| Accès refusé inattendu | `minicloudctl identity role-assignment list`, scope, groupe, jeton expiré/révoqué, logs d'audit |
 | Secret compromis | révoquer/rotationner le secret dans KeyVault/Vault/Transit, faire tourner l'identité ou le service principal, révoquer les jetons, auditer les accès |
 | Disque plein | volumes `resources/`, `backups/`, `pki/`, images Podman ; purger avec `backup-repo prune`, `podman system prune` après sauvegarde |
 

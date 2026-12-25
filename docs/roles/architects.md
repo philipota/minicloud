@@ -32,7 +32,7 @@ Utilisateurs
 [ Ingress MiniCloud : 80/443 ]───[ DNS autoritaire : 53 ]
    │
    ▼
-[ cloudd (API + portail + contrôleur) ]
+[ minicloudd (API + portail + contrôleur) ]
    ├── base Ent locale (SQLite ou MariaDB/PostgreSQL managé)
    ├── state-dir (/var/lib/minicloud, 0700)
    └── Podman/systemd
@@ -88,7 +88,7 @@ compatibilité ni de calendrier.
 
 - Choisir le moteur de base du control plane et la stratégie de sauvegarde
   (archive age ou dépôt content-addressed).
-- Définir RPO/RTO et tester une **restauration** : `minicloud system restore`
+- Définir RPO/RTO et tester une **restauration** : `minicloudctl system restore`
   ou `backup-repo restore`.
 - Classer les secrets : KeyVault natif, Vault sets, Transit, chiffrement de
   configuration, enveloppe post-quantique ; ne jamais stocker de secret dans

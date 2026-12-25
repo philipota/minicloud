@@ -13,7 +13,7 @@ L'exemple homelab est un projet **OpenTofu séparé en deux couches** dans
 Le projet ne dépend pas de l'ancienne plateforme legacy, qui n'est plus
 maintenue et ne dispose plus de branche ni de tag dédiés. Toute la
 configuration initiale applicative est déclarée en HCL : aucune étape manuelle
-n'est nécessaire après les `tofu apply`. L'alias `cloudctl` reste inchangé.
+n'est nécessaire après les `tofu apply`.
 
 ## 1. Ce que déploient les deux couches
 
@@ -53,7 +53,7 @@ KeyVault (`vault` + `*Secret`), jamais de valeur secrète en clair.
   [Administration](../administration.md)) :
 
 ```bash
-/opt/minicloud/current/bin/minicloud system provider install \
+/opt/minicloud/current/bin/minicloudctl system provider install \
   --tfrc ~/.config/opentofu/minicloud.tfrc
 export TF_CLI_CONFIG_FILE=~/.config/opentofu/minicloud.tfrc
 ```
@@ -82,8 +82,7 @@ provider "minicloud" {
 }
 ```
 
-Les attributs `prefix`, `state_dir`, `database_mode`, `database_dsn_file` et
-`runtime_backend` sont immuables (`ForceNew`). Les options d'écoute, TLS,
+Les attributs `prefix`, `state_dir`, `database_mode`, `database_dsn_file` sont immuables (`ForceNew`). Les options d'écoute, TLS,
 ingress, ACME, `public_ip`, `systemd` et `service_state` sont modifiables avec
 redémarrage transactionnel et rollback ; `systemd = false` refuse
 `service_state = "running"`.
@@ -199,7 +198,7 @@ Précisions importantes :
 
 ### 5.2 Captures réelles du homelab
 
-Captures réalisées depuis le portail réellement servi par `cloudd` sur un tenant
+Captures réalisées depuis le portail réellement servi par `minicloudd` sur un tenant
 de démonstration `homelab` (souscription `default`, projet `homelab`, groupes
 `data`/`apps`) reproduisant les ressources du HCL, complété par des données de
 démonstration pour les services partagés, le coffre natif et une identité
@@ -234,7 +233,7 @@ tofu apply
 cd ../bootstrap
 tofu plan
 tofu apply
-sudo /opt/minicloud/current/bin/minicloud system rollback --restore-state --yes
+sudo /opt/minicloud/current/bin/minicloudctl system rollback --restore-state --yes
 ```
 
 - **Mutabilité** : modifier une option hôte mutable déclenche un
@@ -248,8 +247,8 @@ sudo /opt/minicloud/current/bin/minicloud system rollback --restore-state --yes
   son artefact par défaut ; `retain_on_destroy = true` le conserve.
   `minicloud_resource_restore` réapplique une sauvegarde par `backup_uid` (ou le
   snapshot latest) et sa destruction est sans effet.
-- **Sauvegardes hôte** : `minicloud system backup` /
-  `minicloud system backup-repo init|snapshot|check|restore|prune` restent
+- **Sauvegardes hôte** : `minicloudctl system backup` /
+  `minicloudctl system backup-repo init|snapshot|check|restore|prune` restent
   disponibles ; les ressources `minicloud_host_backup_repo`,
   `minicloud_host_backup_snapshot` et `minicloud_host_restore` sont déclarés
   dans la couche bootstrap lorsque `enable_host_backups = true` avec

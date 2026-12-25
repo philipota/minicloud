@@ -61,7 +61,6 @@ type Options struct {
 	DatabaseDSNFile                                  string
 	AppUser                                          string
 	AppGroup                                         string
-	RuntimeBackend                                   string
 }
 type Result struct {
 	StateDir, SetupToken, ListenAddr, PublicURL, SystemdUnitPath string
@@ -97,7 +96,6 @@ type Config struct {
 	DatabaseDSNFile             string                `json:"databaseDsnFile,omitempty"`
 	AppUser                     string                `json:"appUser,omitempty"`
 	AppGroup                    string                `json:"appGroup,omitempty"`
-	RuntimeBackend              string                `json:"runtimeBackend,omitempty"`
 }
 
 func LoadConfig(stateDir string) (Config, error) {
@@ -131,11 +129,6 @@ func LoadConfig(stateDir string) (Config, error) {
 	if strings.TrimSpace(cfg.AppGroup) == "" {
 		cfg.AppGroup = strings.TrimSpace(os.Getenv("MINICLOUD_APP_GROUP"))
 	}
-	if strings.TrimSpace(cfg.RuntimeBackend) == "" {
-		cfg.RuntimeBackend = backends.ResolveName("", "")
-	} else {
-		cfg.RuntimeBackend = strings.TrimSpace(cfg.RuntimeBackend)
-	}
 	if strings.TrimSpace(cfg.InternalDomain) == "" {
 		cfg.InternalDomain = strings.TrimSpace(os.Getenv("MINICLOUD_INTERNAL_DOMAIN"))
 	}
@@ -158,20 +151,6 @@ func LoadConfig(stateDir string) (Config, error) {
 		cfg.DNSProvidersFile = strings.TrimSpace(os.Getenv("MINICLOUD_DNS_PROVIDERS_FILE"))
 	}
 	return cfg, nil
-}
-
-func loadPersistedRuntimeBackend(stateDir string) string {
-	raw, err := os.ReadFile(filepath.Join(stateDir, "bootstrap.json"))
-	if err != nil {
-		return ""
-	}
-	var cfg struct {
-		RuntimeBackend string `json:"runtimeBackend"`
-	}
-	if json.Unmarshal(raw, &cfg) != nil {
-		return ""
-	}
-	return strings.TrimSpace(cfg.RuntimeBackend)
 }
 
 func stringFieldEmpty(v string) bool { return strings.TrimSpace(v) == "" }
@@ -314,10 +293,6 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	backendName, err := backends.Resolve(opts.RuntimeBackend, loadPersistedRuntimeBackend(opts.StateDir))
-	if err != nil {
-		return Result{}, err
-	}
 	if err := dirs(opts.StateDir); err != nil {
 		return Result{}, err
 	}
@@ -377,7 +352,7 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 		OVHAPIApplicationKey: opts.OVHAPIApplicationKey, OVHAPIApplicationSecretFile: opts.OVHAPIApplicationSecretFile,
 		OVHAPIConsumerKeyFile: opts.OVHAPIConsumerKeyFile,
 		DatabaseMode:          parsed.Requested, DatabaseDSNFile: configDSNRel,
-		AppUser: owner.User, AppGroup: owner.Group, RuntimeBackend: backendName,
+		AppUser: owner.User, AppGroup: owner.Group,
 	}
 	raw, _ := json.MarshalIndent(cfg, "", "  ")
 	if err := os.WriteFile(filepath.Join(opts.StateDir, "bootstrap.json"), raw, 0o600); err != nil {
@@ -443,8 +418,8 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 	}
 	res := Result{StateDir: opts.StateDir, SetupToken: setupToken, ListenAddr: opts.ListenAddr, PublicURL: opts.PublicURL, DatabaseMode: parsed.Requested}
 	if opts.Systemd {
-		path := "/etc/systemd/system/minicloud.service"
-		content := fmt.Sprintf("[Unit]\nDescription=Mini Cloud control plane\nAfter=network.target\n[Service]\nExecStart=/usr/local/bin/cloudd --state-dir %s\nRestart=always\n[Install]\nWantedBy=multi-user.target\n", opts.StateDir)
+		path := "/etc/systemd/system/minicloudd.service"
+		content := fmt.Sprintf("[Unit]\nDescription=MiniCloud control plane\nAfter=network.target\n[Service]\nExecStart=/usr/local/bin/minicloudd --state-dir %s\nRestart=always\n[Install]\nWantedBy=multi-user.target\n", opts.StateDir)
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			return Result{}, err
 		}
@@ -505,12 +480,12 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 	ops := operations.NewManager(st, al)
 	cat := catalog.NewRegistry()
 	rtDriver, err := backends.Open(backends.Options{
-		Name: cfg.RuntimeBackend, StateDir: stateDir, AppUser: cfg.AppUser, AppGroup: cfg.AppGroup,
+		StateDir: stateDir, AppUser: cfg.AppUser, AppGroup: cfg.AppGroup,
 		SystemdDir: os.Getenv("MINICLOUD_SYSTEMD_DIR"), InternalDomain: cfg.InternalDomain,
 	})
 	if err != nil {
 		_ = st.Close()
-		return nil, fmt.Errorf("runtime %s: %w", cfg.RuntimeBackend, err)
+		return nil, fmt.Errorf("runtime local-systemd-podman: %w", err)
 	}
 	q := quota.NewService(st)
 	rsvc := resources.NewService(st, cat, ops, al, q)
@@ -548,12 +523,12 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 	ops := operations.NewManager(st, al)
 	cat := catalog.NewRegistry()
 	rtDriver, err := backends.Open(backends.Options{
-		Name: cfg.RuntimeBackend, StateDir: stateDir, AppUser: cfg.AppUser, AppGroup: cfg.AppGroup,
+		StateDir: stateDir, AppUser: cfg.AppUser, AppGroup: cfg.AppGroup,
 		SystemdDir: os.Getenv("MINICLOUD_SYSTEMD_DIR"), InternalDomain: cfg.InternalDomain,
 	})
 	if err != nil {
 		_ = st.Close()
-		return nil, fmt.Errorf("runtime %s: %w", cfg.RuntimeBackend, err)
+		return nil, fmt.Errorf("runtime local-systemd-podman: %w", err)
 	}
 	q := quota.NewService(st)
 	rsvc := resources.NewService(st, cat, ops, al, q)

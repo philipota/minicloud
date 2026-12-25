@@ -14,18 +14,18 @@ faire avant/après mise à jour. Les limites et contrats détaillés restent dan
 
 ## CLI
 
-Le préfixe `minicloud azure` n'existe plus : utiliser `minicloud messaging` et
-`minicloud dns`.
+Le préfixe `minicloud azure` n'existe plus : utiliser `minicloudctl messaging` et
+`minicloudctl dns`.
 
 | Ancien | Nouveau |
 |---|---|
-| `minicloud azure servicebus token ...` | `minicloud messaging token ...` |
-| `minicloud azure servicebus queues ...` | `minicloud messaging queues ...` |
-| `minicloud azure servicebus topics ...` | `minicloud messaging topics ...` |
-| `minicloud azure servicebus subscriptions ...` | `minicloud messaging subscriptions ...` |
-| `minicloud azure servicebus messages ...` | `minicloud messaging messages ...` |
-| `minicloud azure dns zones ...` | `minicloud dns zones ...` |
-| `minicloud azure dns records ...` | `minicloud dns records ...` |
+| `minicloud azure servicebus token ...` | `minicloudctl messaging token ...` |
+| `minicloud azure servicebus queues ...` | `minicloudctl messaging queues ...` |
+| `minicloud azure servicebus topics ...` | `minicloudctl messaging topics ...` |
+| `minicloud azure servicebus subscriptions ...` | `minicloudctl messaging subscriptions ...` |
+| `minicloud azure servicebus messages ...` | `minicloudctl messaging messages ...` |
+| `minicloud azure dns zones ...` | `minicloudctl dns zones ...` |
+| `minicloud azure dns records ...` | `minicloudctl dns records ...` |
 
 Mettre à jour les scripts, tâches CI et alias shell qui appelaient `minicloud
 azure ...`.
@@ -165,8 +165,8 @@ rester inchangés côté clients et configuration :
 - [ ] Sauvegarder l'état Terraform/OpenTofu et la configuration/les données du
       control plane (`state_dir`, ressources et outputs, sauvegardes locales),
       et vérifier que la restauration est possible.
-- [ ] Mettre à jour scripts/CI CLI (`minicloud azure` → `minicloud messaging` /
-      `minicloud dns`), fichiers HCL et liens/boucles du portail.
+- [ ] Mettre à jour scripts/CI CLI (`minicloud azure` → `minicloudctl messaging` /
+      `minicloudctl dns`), fichiers HCL et liens/boucles du portail.
 - [ ] Après renommage d'état Terraform/OpenTofu, vérifier qu'un `plan` ne
       recrée pas les files/topics/subscriptions/zones/records existants.
 - [ ] Vérifier que les clients API n'appellent plus

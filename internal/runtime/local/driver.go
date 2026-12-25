@@ -61,6 +61,7 @@ type Config struct {
 	StateDir       string
 	SystemdDir     string
 	RuntimeBin     string
+	SidecarBin     string
 	OwnerUser      string
 	OwnerGroup     string
 	InternalDomain string
@@ -191,34 +192,19 @@ func writeFileMode(path string, data []byte, mode os.FileMode) error {
 	return os.Rename(tmp, path)
 }
 
-func msiAgentBinary() (string, error) {
-	if configured := strings.TrimSpace(os.Getenv("MINICLOUD_MSI_AGENT_BIN")); configured != "" {
+func (d *Driver) sidecarBinary() (string, error) {
+	if configured := strings.TrimSpace(d.cfg.SidecarBin); configured != "" {
 		return configured, nil
 	}
 	exe, err := os.Executable()
 	if err != nil {
 		return "", err
 	}
-	sibling := filepath.Join(filepath.Dir(exe), "minicloud-msi-agent")
+	sibling := filepath.Join(filepath.Dir(exe), "minicloud-sidecar")
 	if st, statErr := os.Stat(sibling); statErr == nil && !st.IsDir() {
 		return sibling, nil
 	}
-	return exe, nil
-}
-
-func tlsSidecarBinary() (string, error) {
-	if configured := strings.TrimSpace(os.Getenv("MINICLOUD_TLS_PROXY_BIN")); configured != "" {
-		return configured, nil
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return "", err
-	}
-	sibling := filepath.Join(filepath.Dir(exe), "minicloud-tls-proxy")
-	if st, statErr := os.Stat(sibling); statErr == nil && !st.IsDir() {
-		return sibling, nil
-	}
-	return exe, nil
+	return "", fmt.Errorf("binaire minicloud-sidecar introuvable à côté de %s", exe)
 }
 
 func chownTree(root string, uid, gid int) error {
@@ -264,7 +250,7 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		return cloudruntime.ObservedState{}, loadErr
 	}
 	unitPath := filepath.Join(d.cfg.SystemdDir, unitServiceName(spec.ResourceUID))
-	if loadErr == nil && oldMeta.Runtime != runtimeBackendName {
+	if loadErr == nil && oldMeta.Runtime != localRuntimeName {
 		_, _ = d.systemctl(ctx, "disable", "--now", unitServiceName(spec.ResourceUID))
 		if oldMeta.Unit != "" && oldMeta.Unit != unitPath && filepath.Base(oldMeta.Unit) == unitServiceName(spec.ResourceUID) {
 			_ = os.Remove(oldMeta.Unit)
@@ -446,22 +432,18 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		hostPorts[p.Name] = port
 	}
 	uid, gid := parseUserSpec(spec.User, d.owner.UID, d.owner.GID)
-	agentBinary, agentErr := msiAgentBinary()
-	if agentErr != nil {
-		return cloudruntime.ObservedState{}, agentErr
-	}
-	tlsBinary, tlsErr := tlsSidecarBinary()
-	if tlsErr != nil {
-		return cloudruntime.ObservedState{}, tlsErr
+	sidecarBin, sidecarErr := d.sidecarBinary()
+	if sidecarErr != nil {
+		return cloudruntime.ObservedState{}, sidecarErr
 	}
 	unitContent, err := renderUnit(unitConfig{
 		PodmanBin: d.cfg.RuntimeBin, Spec: spec, Rootless: d.rootless, SELinux: selinuxEnabled(),
 		UID: uid, GID: gid, OwnerUID: d.owner.UID, OwnerGID: d.owner.GID, HostPorts: hostPorts,
 		EnvFile:  envFile,
-		FilesDir: filesDir, DataDir: dataDir, MSIDir: msiDir, MSIBinary: agentBinary, TrustBundle: d.trustBundle,
+		FilesDir: filesDir, DataDir: dataDir, MSIDir: msiDir, SidecarBinary: sidecarBin, TrustBundle: d.trustBundle,
 		PodName: podName(spec.ResourceUID), SidecarName: sidecarName(spec.ResourceUID), Secrets: plan,
 		TLSEnabled: tlsEnabled, TLSConfigPath: tlsConfigPath, TLSCertDir: tlsCertDir,
-		TLSBinary: tlsBinary, TLSName: tlsSidecarName(spec.ResourceUID),
+		TLSName:    tlsSidecarName(spec.ResourceUID),
 		LiveTLSDir: liveTLSDir, LiveTLSDirIn: liveTLSContainerDir,
 	})
 	if err != nil {
@@ -476,7 +458,7 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	meta := resourceMeta{
 		UID: spec.ResourceUID, Name: spec.Name, Image: spec.Image, Unit: unitPath,
 		Ports: hostPorts, ContainerName: containerName(spec.ResourceUID), SecretNames: secretNames,
-		Runtime: runtimeBackendName,
+		Runtime: localRuntimeName,
 	}
 	metaRaw, _ := json.MarshalIndent(meta, "", "  ")
 	metaPath := filepath.Join(resDir, "resource.json")
@@ -509,7 +491,7 @@ func (d *Driver) Observe(ctx context.Context, resourceUID string) (cloudruntime.
 	if err != nil {
 		return cloudruntime.ObservedState{}, err
 	}
-	if meta.Runtime != runtimeBackendName {
+	if meta.Runtime != localRuntimeName {
 		return cloudruntime.ObservedState{Running: false, HostPorts: meta.Ports, Unit: meta.Unit}, nil
 	}
 	out, err := d.systemctl(ctx, "is-active", filepath.Base(meta.Unit))

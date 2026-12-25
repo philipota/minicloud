@@ -9,7 +9,7 @@ GET /api/v1/tenants/{tenant}/shared-services/access
 ```
 
 avec les booléens `canUse` (chat/drive), `canCreate` (meet), `canConnect` et
-`canManageOwn` (VPN). Le portail et la CLI (`minicloud platform access`) affichent ces
+`canManageOwn` (VPN). Le portail et la CLI (`minicloudctl platform access`) affichent ces
 droits.
 
 ## Configuration, statut et resynchronisation
@@ -35,8 +35,8 @@ inconnus non sensibles sont conservés.
 
 Surfaces :
 
-- CLI : `minicloud platform config list|get|set --service ...` et
-  `minicloud platform resync [--service ...|all]`.
+- CLI : `minicloudctl platform config list|get|set --service ...` et
+  `minicloudctl platform resync [--service ...|all]`.
 - Portail : **Plateforme → Services MiniCloud**, panneau **Configuration persistée**
   (édition enabled/autoProvision/maxParticipants/defaultQuota/endpoint, resync du
   service ou de tous les services).
@@ -70,7 +70,7 @@ Limites honnêtes :
 - La liste est en lecture seule et ne contient jamais de secret ni de clé privée.
 - Permission : `settings/read` pour lister le registre ; les droits d'usage par service
   restent contrôlés par les actions `shared/*`.
-- CLI : `minicloud platform shared-accounts [--service chat|meet|drive|vpn]`.
+- CLI : `minicloudctl platform shared-accounts [--service chat|meet|drive|vpn]`.
 - Terraform : data sources `minicloud_shared_service_accounts` et
   `minicloud_shared_service_access`.
 
@@ -114,7 +114,7 @@ Limites honnêtes :
   `MINICLOUD_MEET_JWT_SECRET`, `MINICLOUD_MEET_DOMAIN`, `MINICLOUD_MEET_PUBLIC_URL`,
   `MINICLOUD_MEET_JOIN_BASE_URL`, `MINICLOUD_MEET_MAX_PARTICIPANTS`,
   `MINICLOUD_MEET_DEFAULT_MAX_PARTICIPANTS`, `MINICLOUD_INTERNAL_DOMAIN`.
-- Surfaces : CLI `minicloud platform meet list|create|show|delete [--yes]`, portail
+- Surfaces : CLI `minicloudctl platform meet list|create|show|delete [--yes]`, portail
   **Plateforme → Services MiniCloud → MiniCloud Meet** (liste, détail, révocation
   confirmée), Terraform ressource `minicloud_meet_meeting` et data source
   `minicloud_meet_meetings` (sans mot de passe).
@@ -156,7 +156,7 @@ Limites honnêtes :
   `MINICLOUD_VPN_ALLOWED_IPS`, `MINICLOUD_VPN_MAX_PEERS`,
   `MINICLOUD_VPN_KEEPALIVE`. Sans configuration, les routes peers répondent `503
   shared_service_unavailable`.
-- Surfaces : CLI `minicloud platform vpn status`, `platform vpn peers
+- Surfaces : CLI `minicloudctl platform vpn status`, `platform vpn peers
   list|create|config|revoke`, `platform shared-accounts --service vpn`, portail
   **Plateforme → Services MiniCloud → MiniCloud VPN** (état, pairs, configuration,
   révocation), Terraform `minicloud_vpn_peer` et data source `minicloud_vpn_peers`.

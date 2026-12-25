@@ -23,7 +23,7 @@ cd minicloud
 (cd portal && npm ci && npm run check && npm run build)
 
 # CLI et tests
-go build -o /tmp/minicloud ./cmd/minicloud
+go build -o /tmp/minicloudctl ./cmd/minicloudctl
 go test ./...
 go vet ./...
 
@@ -45,14 +45,14 @@ mkdocs build --strict
 ### 2.1 Sans root
 
 ```bash
-/tmp/minicloud system bootstrap \
+/tmp/minicloudctl system bootstrap \
   --state-dir /tmp/minicloud-dev --listen 127.0.0.1:8443
 ```
 
 Le terminal affiche un `setupToken`. Dans un autre terminal :
 
 ```bash
-go run ./cmd/cloudd --state-dir /tmp/minicloud-dev
+go run ./cmd/minicloudd --state-dir /tmp/minicloud-dev
 ```
 
 Échangez le token une seule fois :
@@ -80,8 +80,8 @@ export MINICLOUD_CLIENT_SECRET=$(jq -r '.servicePrincipal.clientSecret' /tmp/min
 ### 2.2 Avec une release locale
 
 ```bash
-/tmp/minicloud release build --version 0.1.0 --output dist --source-dir .
-sudo /tmp/minicloud system install \
+/tmp/minicloudctl release build --version 0.1.0 --output dist --source-dir .
+sudo /tmp/minicloudctl system install \
   --archive dist/minicloud-0.1.0-linux-amd64.tar.gz \
   --state-dir /var/lib/minicloud --listen 127.0.0.1:8443 \
   --public-url https://cloud.example.test

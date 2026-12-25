@@ -23,7 +23,7 @@ cd minicloud
 (cd portal && npm ci && npm run check && npm run build)
 
 # CLI / serveur
-go build -o /tmp/minicloud ./cmd/minicloud
+go build -o /tmp/minicloudctl ./cmd/minicloudctl
 go test ./...
 go vet ./...
 
@@ -53,9 +53,9 @@ mkdocs build
 
 | Chemin | Contenu |
 | --- | --- |
-| `cmd/` | binaires `cloudd`, `minicloud`, `cloudctl` (shim), `msi-agent`, `tls-proxy` |
+| `cmd/` | binaires `minicloudd` (daemon), `minicloudctl` (CLI), `minicloud-sidecar` (MSI/TLS) |
 | `internal/` | control plane, API, auth/OIDC, RBAC, secrets, PKI, runtime, DNS/ingress, sauvegardes, providers |
-| `portal/` | portail SvelteKit compilé et embarqué dans `cloudd` |
+| `portal/` | portail SvelteKit compilé et embarqué dans `minicloudd` |
 | `provider-opentofu/` | provider OpenTofu `minicloud/minicloud` (module Go séparé) |
 | `sdk/go/minicloudauth/` | client d'authentification Go |
 | `examples/` | exemple homelab OpenTofu, exemples MSI Python/Node, clients API multilingues |

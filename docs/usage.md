@@ -1,24 +1,23 @@
 # Utilisation de MiniCloud
 
-Ce guide présente le portail, le CLI `minicloud`, l'API et le provider
+Ce guide présente le portail, le CLI `minicloudctl`, l'API et le provider
 OpenTofu. Pour l'installation et l'exploitation du serveur, voir
 [Administration](administration.md).
 
 ## 1. Se connecter avec le CLI
 
-Le binaire `minicloud` est le point d'entrée canonique (`cloudctl` reste un
-alias de compatibilité pour `bootstrap`/`backup`/`restore`).
+Le binaire `minicloudctl` est le point d'entrée canonique.
 
 ```bash
 # Flux navigateur OIDC PKCE (client public intégré minicloud-cli)
-minicloud login --server https://cloud.example.test --tenant acme --profile home
+minicloudctl login --server https://cloud.example.test --tenant acme --profile home
 
 # Service principal (recommandé pour l'automatisation)
 export MINICLOUD_CLIENT_SECRET='<clientSecret>'
-minicloud login --server https://cloud.example.test --tenant acme \
+minicloudctl login --server https://cloud.example.test --tenant acme \
   --service-principal --client-id <clientId> --profile automation
 
-minicloud logout --profile home
+minicloudctl logout --profile home
 ```
 
 - Les profils vivent dans `$MINICLOUD_CONFIG` ou
@@ -32,29 +31,28 @@ minicloud logout --profile home
 Exemples de sorties :
 
 ```bash
-minicloud subscription list --output table
-minicloud project list --output table
-minicloud resource list --project homelab --output table
-minicloud identity user list --output table
-minicloud identity application list --output table
-minicloud platform service list --output table
+minicloudctl subscription list --output table
+minicloudctl project list --output table
+minicloudctl resource list --project homelab --output table
+minicloudctl identity user list --output table
+minicloudctl identity application list --output table
+minicloudctl platform service list --output table
 ```
 
-Le seul backend d'exécution supporté est `local-systemd-podman` (valeur par
-défaut de `--runtime-backend`). Toute autre valeur, dont `k3s`, est refusée ;
-le mode k3s est un [brouillon non supporté](drafts/k3s-multinode.md).
+Le backend d'exécution est toujours `local-systemd-podman`. Le mode k3s reste
+un [brouillon non supporté](drafts/k3s-multinode.md).
 
 Captures CLI réelles :
 
-![minicloud system --help](screenshots/minicloud-cli-system-help.png)
+![minicloudctl system --help](screenshots/minicloud-cli-system-help.png)
 
-![minicloud system status](screenshots/minicloud-cli-system-status.png)
+![minicloudctl system status](screenshots/minicloud-cli-system-status.png)
 
-![minicloud system install --dry-run](screenshots/minicloud-cli-install-dry-run.png)
+![minicloudctl system install --dry-run](screenshots/minicloud-cli-install-dry-run.png)
 
 ## 2. Portail web
 
-Le portail SvelteKit est compilé et embarqué dans `cloudd` ; il est servi sur
+Le portail SvelteKit est compilé et embarqué dans `minicloudd` ; il est servi sur
 l'URL publique (`publicUrl`) et utilise MiniCloud Identity (connexion locale,
 sessions HttpOnly, CSRF sur les mutations).
 
@@ -107,17 +105,17 @@ Galerie :
 ### Organisation et ressources
 
 ```bash
-minicloud subscription list|create|delete
-minicloud project list|create|delete
-minicloud resource-group list|create|delete
-minicloud resource list|show|create|delete|action|secret|lock|identity
-minicloud terraform export --scope tenant|project|group|resource
+minicloudctl subscription list|create|delete
+minicloudctl project list|create|delete
+minicloudctl resource-group list|create|delete
+minicloudctl resource list|show|create|delete|action|secret|lock|identity
+minicloudctl terraform export --scope tenant|project|group|resource
 ```
 
 Créer une ressource générique :
 
 ```bash
-minicloud resource create \
+minicloudctl resource create \
   --project homelab --group apps \
   --provider compute --type container-app --name demo \
   --plan small --spec '{"image":"nginx:stable","port":80,"exposure":"private"}'
@@ -138,29 +136,29 @@ service exposé, l’ingress central reste le point d’entrée mutualisé.
 Lancer une action (ex. KeyVault) :
 
 ```bash
-minicloud resource action <vaultUid> put-secret \
+minicloudctl resource action <vaultUid> put-secret \
   --params '{"name":"demo-api","value":"<valeur>"}'
-minicloud resource secret rotate <vaultUid> demo-api
-minicloud resource secret reveal <vaultUid> demo-api
+minicloudctl resource secret rotate <vaultUid> demo-api
+minicloudctl resource secret reveal <vaultUid> demo-api
 ```
 
 `resource secret reveal` nécessite `secrets/reveal` ; toutes les actions sont
 auditées. Les valeurs de secrets ne sont jamais incluses dans les sorties de
 ressources.
 
-### Coffre natif (`minicloud vault`)
+### Coffre natif (`minicloudctl vault`)
 
 ```bash
-minicloud vault list --output table
-minicloud vault create --name "GitHub" \
+minicloudctl vault list --output table
+minicloudctl vault create --name "GitHub" \
   --entry username=alice --entry "password=<valeur>"
-minicloud vault show <uid>
-minicloud vault update <uid> --name "GitHub Pro" \
+minicloudctl vault show <uid>
+minicloudctl vault update <uid> --name "GitHub Pro" \
   --entry "password=<nouvelle>" --version 1
-minicloud vault reveal <uid>                  # exige vault/reveal
-minicloud vault rotate <uid> --version 2
-minicloud vault history <uid> --output table
-minicloud vault delete <uid> --version 3 --yes
+minicloudctl vault reveal <uid>                  # exige vault/reveal
+minicloudctl vault rotate <uid> --version 2
+minicloudctl vault history <uid> --output table
+minicloudctl vault delete <uid> --version 3 --yes
 ```
 
 Le coffre utilise AES-256-GCM avec clé dérivée par HKDF-SHA3-256 depuis la clé
@@ -169,26 +167,26 @@ version optimiste (`--version` / `If-Match`) et historique chiffré des versions
 Les valeurs ne sont jamais renvoyées par `list`, `show`, `create`, `update` ni
 dans l'audit ; seul `reveal` les déchiffre.
 
-### Transit chiffré (`minicloud transit`)
+### Transit chiffré (`minicloudctl transit`)
 
 ```bash
-minicloud transit keys create orders --derived
-minicloud transit keys list --output table
-minicloud transit encrypt orders --plaintext-file ./payload.bin --context ctx --associated-data aad
-minicloud transit decrypt orders --ciphertext 'mc:v1:...' --context ctx --associated-data aad --raw
-minicloud transit keys rotate orders --version 1
-minicloud transit rewrap orders --ciphertext 'mc:v1:...' --context ctx --associated-data aad
+minicloudctl transit keys create orders --derived
+minicloudctl transit keys list --output table
+minicloudctl transit encrypt orders --plaintext-file ./payload.bin --context ctx --associated-data aad
+minicloudctl transit decrypt orders --ciphertext 'mc:v1:...' --context ctx --associated-data aad --raw
+minicloudctl transit keys rotate orders --version 1
+minicloudctl transit rewrap orders --ciphertext 'mc:v1:...' --context ctx --associated-data aad
 ```
 
-### Enveloppe post-quantique (`minicloud pq`)
+### Enveloppe post-quantique (`minicloudctl pq`)
 
 ```bash
-minicloud pq keygen --private-key alice.priv.json --public-key alice.pub.json
-minicloud pq seal --recipient alice.pub.json --input data.bin --output data.mcenv --associated-data ctx
-minicloud pq inspect --file data.mcenv
-minicloud pq open --identity alice.priv.json --input data.mcenv --output data.out --associated-data ctx
-minicloud pq sign --identity alice.priv.json --input data.bin --signature data.sig
-minicloud pq verify --public-key alice.pub.json --input data.bin --signature data.sig
+minicloudctl pq keygen --private-key alice.priv.json --public-key alice.pub.json
+minicloudctl pq seal --recipient alice.pub.json --input data.bin --output data.mcenv --associated-data ctx
+minicloudctl pq inspect --file data.mcenv
+minicloudctl pq open --identity alice.priv.json --input data.mcenv --output data.out --associated-data ctx
+minicloudctl pq sign --identity alice.priv.json --input data.bin --signature data.sig
+minicloudctl pq verify --public-key alice.pub.json --input data.bin --signature data.sig
 ```
 
 Enveloppe multi-destinataires hybride X25519 + ML-KEM-768 (Go standard),
@@ -200,30 +198,30 @@ répétable, `--pad-bucket 0` désactive le padding. Détails dans
 
 ```bash
 # Utilisateurs et mots de passe (préférer --password-stdin)
-minicloud identity user create --name "Alice" --email alice@example.test \
+minicloudctl identity user create --name "Alice" --email alice@example.test \
   --password-stdin --groups admins
-minicloud identity user password <uid> --password-stdin
-minicloud identity user update <uid> --disabled true
+minicloudctl identity user password <uid> --password-stdin
+minicloudctl identity user update <uid> --disabled true
 
 # Groupes et membres
-minicloud identity group create --name admins
-minicloud identity group members add <groupUid> --principal <principalUid>
-minicloud identity group members remove <groupUid> <principalUid> --yes
+minicloudctl identity group create --name admins
+minicloudctl identity group members add <groupUid> --principal <principalUid>
+minicloudctl identity group members remove <groupUid> <principalUid> --yes
 
 # Rôles et attributions
-minicloud role create --name homelab-reader \
+minicloudctl role create --name homelab-reader \
   --permissions resources/read,quotas/read,audit/read
-minicloud identity role-assignment create \
+minicloudctl identity role-assignment create \
   --principal <principalUid> --role homelab-reader \
   --scope-type tenant --scope-uid <tenantUid>
 
 # Applications OIDC, rôles et mappings
-minicloud identity application create --name forgejo \
+minicloudctl identity application create --name forgejo \
   --redirect-uri https://git.example.test/user/oauth2/minicloud/callback \
   --scopes openid,profile,email,groups --trusted
-minicloud identity application role add <clientId> admin \
+minicloudctl identity application role add <clientId> admin \
   --description "Administrateur Forgejo"
-minicloud identity application mapping add <clientId> \
+minicloudctl identity application mapping add <clientId> \
   --group admins --role admin
 ```
 
@@ -234,32 +232,32 @@ Le secret client n'est renvoyé qu'à la création ou à la rotation
 ### Services, réglages, audit et opérations
 
 ```bash
-minicloud platform service list
-minicloud platform dbstudio status
-minicloud platform dbstudio connections
-minicloud platform dbstudio config get
-minicloud platform dbstudio config set --enabled --studio-url https://db.homelab.home.lab \
+minicloudctl platform service list
+minicloudctl platform dbstudio status
+minicloudctl platform dbstudio connections
+minicloudctl platform dbstudio config get
+minicloudctl platform dbstudio config set --enabled --studio-url https://db.homelab.home.lab \
   --sealer-kid 0123456789abcdef --sealer-public-key <base64url-32-bytes>
-minicloud platform dbstudio client-secret
-minicloud platform dbstudio resync
-minicloud catalog list
-minicloud settings list
-minicloud settings get identity
-minicloud settings plan identity --file identity.json
-minicloud settings set identity --file identity.json
-minicloud audit list --project homelab
-minicloud operations list --project homelab
-minicloud operations run <operationUid>
-minicloud notify message publish --resource <notifyUid> --title "Alerte" --message "Texte"
+minicloudctl platform dbstudio client-secret
+minicloudctl platform dbstudio resync
+minicloudctl catalog list
+minicloudctl settings list
+minicloudctl settings get identity
+minicloudctl settings plan identity --file identity.json
+minicloudctl settings set identity --file identity.json
+minicloudctl audit list --project homelab
+minicloudctl operations list --project homelab
+minicloudctl operations run <operationUid>
+minicloudctl notify message publish --resource <notifyUid> --title "Alerte" --message "Texte"
 ```
 
-`minicloud operations run` déclenche l'opération (`202 Accepted`) puis attend
+`minicloudctl operations run` déclenche l'opération (`202 Accepted`) puis attend
 son statut terminal. Les réglages sont versionnés et validés avant écriture. Le
 contrôleur d'auto-administration traite les opérations en attente, détecte les
 dérives et peut réconcilier automatiquement les ressources selon la section
 `autonomy`.
 
-`minicloud platform dbstudio` pilote le service **MiniCloud Database Studio**
+`minicloudctl platform dbstudio` pilote le service **MiniCloud Database Studio**
 déployé par MiniCloud (`dbstudio/studio` + `sql/postgresql` de gouvernance dans
 le HCL homelab) : `status` (gouvernance, heartbeat, canari), `connections`
 (bases visibles par l'utilisateur courant, sans secret), `config get|set`
@@ -303,7 +301,7 @@ utilisé par le portail et l'ingress.
 ## 5. Provider OpenTofu
 
 Le provider `minicloud/minicloud` est installé via
-`minicloud system provider install` puis déclaré avec un endpoint API explicite
+`minicloudctl system provider install` puis déclaré avec un endpoint API explicite
 ou un bloc `host` qui découvre automatiquement les credentials écrits par
 `minicloud_host_setup` :
 
@@ -311,7 +309,7 @@ ou un bloc `host` qui découvre automatiquement les credentials écrits par
 terraform {
   required_version = ">= 1.6.0"
   required_providers {
-    minicloud = {
+    minicloudctl = {
       source  = "minicloud/minicloud"
       version = ">= 0.1.0"
     }
@@ -346,7 +344,7 @@ provider "minicloud" {
   `internal_domain`, `public_ip_resolvers`, `ddns_interval_seconds`,
   `ovh_dynhost_*`, `ovh_api_*`, `dns_providers_file`, `tls_cert_file`/`tls_key_file`, `service_state` (réconciliation
   transactionnelle avec rollback). `prefix`, `state_dir`, `database_mode`,
-  `database_dsn_file` et `runtime_backend` sont `ForceNew`. Avec
+  `database_dsn_file` sont `ForceNew`. Avec
   `systemd = false`, `service_state = "running"` est refusé.
 - Destruction des sauvegardes hôte : les artefacts restent conservés par
   défaut ; `remove_on_destroy` (`minicloud_host_backup_repo`) et
@@ -436,35 +434,35 @@ supprimées avec l'artefact par défaut (`retain_on_destroy = false`) ; mettez
 MFA utilisateur :
 
 ```bash
-minicloud identity mfa status
-minicloud identity mfa setup
-minicloud identity mfa confirm <code>
-minicloud identity mfa recovery regenerate --code <code>
-minicloud identity mfa disable --password-stdin
+minicloudctl identity mfa status
+minicloudctl identity mfa setup
+minicloudctl identity mfa confirm <code>
+minicloudctl identity mfa recovery regenerate --code <code>
+minicloudctl identity mfa disable --password-stdin
 ```
 
 Le secret TOTP et les codes de récupération n'expirent pas ; les codes de
 récupération sont à usage unique. Un administrateur peut réinitialiser la MFA
-d'un utilisateur avec `minicloud identity mfa reset <uid> --yes`, ce qui
+d'un utilisateur avec `minicloudctl identity mfa reset <uid> --yes`, ce qui
 invalide ses sessions web.
 
 Sauvegardes locales : en plus des archives age ponctuelles
-(`minicloud system backup|restore`), le dépôt content-addressed
-`minicloud system backup-repo init|snapshot|list|restore|check|prune` stocke
+(`minicloudctl system backup|restore`), le dépôt content-addressed
+`minicloudctl system backup-repo init|snapshot|list|restore|check|prune` stocke
 les chunks dédupliqués, vérifiables et chiffrés (détails dans
 [Administration](administration.md#dépôt-de-sauvegardes-content-addressed-natif)).
 
 Stockage virtuel et configuration chiffrée :
 
 ```bash
-minicloud storage init --volume /tmp/virtual-volume --passphrase-file /run/secrets/storage-pass
-minicloud storage sync --volume /tmp/virtual-volume --source ./config --path /etc --passphrase-file /run/secrets/storage-pass
-minicloud storage list --volume /tmp/virtual-volume --passphrase-file /run/secrets/storage-pass --json
-minicloud storage export --volume /tmp/virtual-volume --path /etc --output /tmp/export --passphrase-file /run/secrets/storage-pass
+minicloudctl storage init --volume /tmp/virtual-volume --passphrase-file /run/secrets/storage-pass
+minicloudctl storage sync --volume /tmp/virtual-volume --source ./config --path /etc --passphrase-file /run/secrets/storage-pass
+minicloudctl storage list --volume /tmp/virtual-volume --passphrase-file /run/secrets/storage-pass --json
+minicloudctl storage export --volume /tmp/virtual-volume --path /etc --output /tmp/export --passphrase-file /run/secrets/storage-pass
 
-minicloud config encrypt --file config.json --output config.enc.json --passphrase-file /run/secrets/config-pass
-minicloud config decrypt --file config.enc.json --output config.dec.json --passphrase-file /run/secrets/config-pass
-minicloud config rotate --file config.enc.json --output config.rot.json --passphrase-file /run/secrets/config-pass --new-passphrase-file /run/secrets/config-pass-new
+minicloudctl config encrypt --file config.json --output config.enc.json --passphrase-file /run/secrets/config-pass
+minicloudctl config decrypt --file config.enc.json --output config.dec.json --passphrase-file /run/secrets/config-pass
+minicloudctl config rotate --file config.enc.json --output config.rot.json --passphrase-file /run/secrets/config-pass --new-passphrase-file /run/secrets/config-pass-new
 ```
 
 Le chiffrement de configuration conserve les clés JSON/dotenv/YAML et remplace

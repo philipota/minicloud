@@ -51,7 +51,6 @@ resource "minicloud_host_installation" "this" {
   database_dsn_file               = var.database_dsn_file
   app_user                        = var.app_user
   app_group                       = var.app_group
-  runtime_backend                 = var.runtime_backend
   remove_state_on_destroy         = var.remove_state_on_destroy
 }
 

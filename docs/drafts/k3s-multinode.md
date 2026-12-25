@@ -16,6 +16,9 @@ travaux sont perdus :
 - l'ancienne implémentation et ses tests restent consultables dans l'historique
   Git, au commit `aff6b98` (`internal/runtime/k3s/`, `internal/runtime/backends/`) ;
 - les specs et plans historiques restent dans `docs/superpowers/` ;
+- les anciens noms de binaires cités dans ce brouillon (`cloudd`, `cloudctl`,
+  `minicloud-msi-agent`, `minicloud-tls-proxy`) sont historiques ; la
+  nomenclature actuelle est `minicloudd`, `minicloudctl` et `minicloud-sidecar` ;
 - ce brouillon consolide l'audit de l'ancien POC, les décisions prises pendant
   la réflexion et les pistes validées ou rejetées.
 
@@ -78,19 +81,19 @@ une fausse impression de support k3s.
 
 ### 4.1 Binaire unique et CLI
 
-Cible : un seul binaire `minicloud` avec sous-commandes :
+Cible actuelle retenue : trois binaires MiniCloud, sans alias de compatibilité :
 
-- `minicloud server --role=all|api|controller|edge` (API, portail, contrôleur,
-  edge local optionnel) ;
-- `minicloud sidecar msi|tls` ;
-- `minicloud system ...` : cycle de vie local systemd/Podman (mode supporté) ;
-- `minicloud cluster ...` : k3s (`init|join|kubeconfig|deploy|upgrade|rollback|status|bootstrap|migrate|manifest|storage check|operators check`) ;
-- commandes API existantes (`login`, `resource`, `identity`, `vault`, etc.).
+- `minicloudd` : daemon / control plane (API, portail, contrôleur, edge optionnel) ;
+- `minicloudctl` : CLI utilisateur et administration locale (`system`, `cluster`, API) ;
+- `minicloud-sidecar msi|tls` : sidecars locaux ;
+- provider OpenTofu séparé : `terraform-provider-minicloud`.
 
-Suppression des anciens binaires `cloudd`, `cloudctl`, `minicloud-msi-agent`,
-`minicloud-tls-proxy` et des variables `MINICLOUD_MSI_AGENT_BIN`/
-`MINICLOUD_TLS_PROXY_BIN`. Même image OCI pour le control plane et les sidecars.
-Le provider OpenTofu reste un binaire séparé `terraform-provider-minicloud`.
+Historique : un binaire unique `minicloud` avec sous-commandes avait d'abord été
+envisagé ; il a été remplacé par la séparation daemon/CLI/sidecar ci-dessus.
+Les anciens noms `cloudd`, `cloudctl`, `minicloud-msi-agent`,
+`minicloud-tls-proxy` et les variables `MINICLOUD_MSI_AGENT_BIN`/
+`MINICLOUD_TLS_PROXY_BIN` sont supprimés. Même image OCI pour le control plane
+et les sidecars.
 
 ### 4.2 Runtime k3s futur
 
@@ -106,7 +109,7 @@ Le provider OpenTofu reste un binaire séparé `terraform-provider-minicloud`.
 - Endpoints fournis par le runtime : local = loopback + port hôte, k3s = DNS de
   Service + port logique ; providers, admin SQL, DB Studio et sondes consomment
   ces endpoints abstraits.
-- Sidecars exécutés depuis l'image `minicloud` (`minicloud sidecar msi|tls`).
+- Sidecars exécutés depuis l'image `minicloud` (`minicloud-sidecar msi|tls`).
 - `BackupManager`/`BackupArtifactManager` via VolumeSnapshot CSI ou Job/exec ;
   PVC conservés par défaut (`Retain`), purge explicite seulement.
 - `Observe` exige `ReadyReplicas == DesiredReplicas` ; erreurs transitoires
@@ -194,7 +197,7 @@ Matrice de travail :
 
 ### 4.7 Control plane HA futur
 
-- `minicloud server` en Deployment 2–3 replicas (`--role=api,controller`),
+- `minicloudd` en Deployment 2–3 replicas (`--role=api,controller`),
   PDB, anti-affinité, probes readiness/liveness ; contrôleur/PKI/auto-backup
   sérialisés par bail leader en base.
 - Base PostgreSQL/MariaDB/TiDB externe ou opérateur HA ; jamais SQLite en
@@ -207,12 +210,13 @@ Matrice de travail :
 
 ### 4.8 Déploiement / packaging futur
 
-- Image OCI multi-arch unique `minicloud` (binaire + portail embarqué) ;
-  archive `minicloud-<version>-linux-<arch>.tar.gz` avec `minicloud` +
+- Image OCI multi-arch unique `minicloud` contenant `minicloudd`, `minicloudctl`
+  et `minicloud-sidecar` + portail embarqué ; archive
+  `minicloud-<version>-linux-<arch>.tar.gz` avec ces binaires et
   `terraform-provider-minicloud`.
 - Manifestes embarqués rendus/appliqués via `client-go` :
-  `minicloud cluster deploy|upgrade|rollback|status|bootstrap|migrate|manifest|kubeconfig|storage check|operators check`.
-- `minicloud cluster init|join` (installation/join k3s) à séparer du simple
+  `minicloudctl cluster deploy|upgrade|rollback|status|bootstrap|migrate|manifest|kubeconfig|storage check|operators check`.
+- `minicloudctl cluster init|join` (installation/join k3s) à séparer du simple
   déploiement dans un cluster existant ; à trancher avant implémentation.
 
 ## 5. Questions ouvertes / gates avant toute implémentation future
@@ -237,7 +241,7 @@ Matrice de travail :
 ## 6. Feuille de route exploratoire (non planifiée)
 
 1. Nettoyage pré-release (alias legacy, anciens binaires, fallbacks, docs).
-2. Binaire unique `minicloud` + contrat runtime enrichi + client-go.
+2. Binaires `minicloudd`/`minicloudctl`/`minicloud-sidecar` + contrat runtime enrichi + client-go.
 3. Runtime k3s v2 : StatefulSet/Deployment, Services/DNS, Secrets/ConfigMaps,
    PVC Ceph RBD, sidecars dans l'image, sans hostPath/hostPort/127.0.0.1.
 4. Stockage Ceph RBD/CephFS + snapshots/sauvegardes + socle Proxmox.

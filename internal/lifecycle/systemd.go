@@ -16,7 +16,7 @@ func RenderSystemdUnit(prefix, stateDir string) string {
 }
 
 func RenderSystemdUnitWithDatabase(prefix, stateDir, databaseMode string) string {
-	bin := filepath.Join(prefix, "current", "bin", "cloudd")
+	bin := filepath.Join(prefix, "current", "bin", "minicloudd")
 	deps := "After=network.target\n"
 	if unit := database.ManagedUnitForMode(databaseMode); unit != "" {
 		deps = "After=network.target " + unit + "\nRequires=" + unit + "\n"
@@ -45,7 +45,7 @@ func WriteSystemdUnitWithDatabase(dir, prefix, stateDir, databaseMode string) (s
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, "minicloud.service")
+	path := filepath.Join(dir, "minicloudd.service")
 	if err := os.WriteFile(path, []byte(RenderSystemdUnitWithDatabase(prefix, stateDir, databaseMode)), 0o644); err != nil {
 		return "", err
 	}

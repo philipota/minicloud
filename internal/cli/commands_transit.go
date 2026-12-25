@@ -13,14 +13,14 @@ import (
 )
 
 const transitUsage = `usage:
-  minicloud transit keys create NAME [--type aes256-gcm96|aes128-gcm96|chacha20-poly1305] [--derived] [--convergent]
-  minicloud transit keys list
-  minicloud transit keys get NAME
-  minicloud transit keys rotate NAME [--version N] [--min-encryption-version N]
-  minicloud transit keys delete NAME --yes
-  minicloud transit encrypt NAME (--plaintext TEXT | --plaintext-file FILE) [--context TEXT] [--associated-data TEXT] [--key-version N]
-  minicloud transit decrypt NAME (--ciphertext CT | --ciphertext-file FILE) [--context TEXT] [--associated-data TEXT] [--raw]
-  minicloud transit rewrap NAME (--ciphertext CT | --ciphertext-file FILE) [--context TEXT] [--associated-data TEXT]`
+  minicloudctl transit keys create NAME [--type aes256-gcm96|aes128-gcm96|chacha20-poly1305] [--derived] [--convergent]
+  minicloudctl transit keys list
+  minicloudctl transit keys get NAME
+  minicloudctl transit keys rotate NAME [--version N] [--min-encryption-version N]
+  minicloudctl transit keys delete NAME --yes
+  minicloudctl transit encrypt NAME (--plaintext TEXT | --plaintext-file FILE) [--context TEXT] [--associated-data TEXT] [--key-version N]
+  minicloudctl transit decrypt NAME (--ciphertext CT | --ciphertext-file FILE) [--context TEXT] [--associated-data TEXT] [--raw]
+  minicloudctl transit rewrap NAME (--ciphertext CT | --ciphertext-file FILE) [--context TEXT] [--associated-data TEXT]`
 
 func readTransitText(env *Env, value, file, label string) ([]byte, error) {
 	if value != "" && file != "" {

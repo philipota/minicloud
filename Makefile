@@ -8,7 +8,7 @@ SHELL := /bin/bash
 
 help:
 	@echo "MiniCloud — commandes :"
-	@echo "  make build            compile le CLI /tmp/minicloud"
+	@echo "  make build            compile les binaires /tmp/minicloudctl, /tmp/minicloudd, /tmp/minicloud-sidecar"
 	@echo "  make test             tests Go MiniCloud"
 	@echo "  make vet              go vet MiniCloud"
 	@echo "  make provider-test    tests + vet du provider OpenTofu"
@@ -26,7 +26,9 @@ help:
 	@echo "  make example-validate valide examples/homelab (tofu requis)"
 
 build:
-	$(GO) build -o /tmp/minicloud ./cmd/minicloud
+	$(GO) build -o /tmp/minicloudctl ./cmd/minicloudctl
+	$(GO) build -o /tmp/minicloudd ./cmd/minicloudd
+	$(GO) build -o /tmp/minicloud-sidecar ./cmd/minicloud-sidecar
 
 test:
 	$(GO) test ./...

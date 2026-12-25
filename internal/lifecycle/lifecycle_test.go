@@ -39,7 +39,7 @@ func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) ([]by
 func makeRelease(t *testing.T, dir, version string) string {
 	t.Helper()
 	archive, _, err := WriteArchive(dir, version, "linux", "amd64", map[string][]byte{
-		"bin/minicloud": []byte("#!/bin/sh\n"), "bin/cloudd": []byte("#!/bin/sh\n"), "bin/terraform-provider-minicloud": []byte("#!/bin/sh\n"),
+		"bin/minicloudctl": []byte("#!/bin/sh\n"), "bin/minicloudd": []byte("#!/bin/sh\n"), "bin/minicloud-sidecar": []byte("#!/bin/sh\n"), "bin/terraform-provider-minicloud": []byte("#!/bin/sh\n"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +60,7 @@ func TestArchiveWriteExtractChecksumAndTraversal(t *testing.T) {
 	}
 	// A second architecture merges into the same checksum file.
 	archive2, sumsPath2, err := WriteArchive(dir, "1.2.3", "linux", "arm64", map[string][]byte{
-		"bin/minicloud": []byte("#!/bin/sh\n"), "bin/cloudd": []byte("#!/bin/sh\n"),
+		"bin/minicloudctl": []byte("#!/bin/sh\n"), "bin/minicloudd": []byte("#!/bin/sh\n"), "bin/minicloud-sidecar": []byte("#!/bin/sh\n"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -80,9 +80,9 @@ func TestArchiveWriteExtractChecksumAndTraversal(t *testing.T) {
 	if err != nil || ver != "1.2.3" {
 		t.Fatalf("extract ver=%q err=%v", ver, err)
 	}
-	fi, err := os.Stat(filepath.Join(dest, "bin", "cloudd"))
+	fi, err := os.Stat(filepath.Join(dest, "bin", "minicloudd"))
 	if err != nil || fi.Mode().Perm()&0o111 == 0 {
-		t.Fatalf("cloudd mode=%v err=%v", fi, err)
+		t.Fatalf("minicloudd mode=%v err=%v", fi, err)
 	}
 	// traversal archive
 	bad := filepath.Join(dir, "bad.tar.gz")
@@ -128,8 +128,8 @@ func TestInstallStatusIdempotentAndProviderInstall(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(state, "state.db")); err != nil {
 		t.Fatal(err)
 	}
-	unit, _ := os.ReadFile(filepath.Join(unitDir, "minicloud.service"))
-	if !strings.Contains(string(unit), filepath.Join(prefix, "current", "bin", "cloudd")) || !strings.Contains(string(unit), "--state-dir "+state) {
+	unit, _ := os.ReadFile(filepath.Join(unitDir, "minicloudd.service"))
+	if !strings.Contains(string(unit), filepath.Join(prefix, "current", "bin", "minicloudd")) || !strings.Contains(string(unit), "--state-dir "+state) {
 		t.Fatalf("unit=%s", unit)
 	}
 	if len(runner.cmds) < 2 || !strings.Contains(strings.Join(runner.cmds, ","), "daemon-reload") {
@@ -261,7 +261,7 @@ func TestReconfigureOptionsRollbackOnHealthFailure(t *testing.T) {
 	if cur != "1.0.0" {
 		t.Fatalf("current=%s", cur)
 	}
-	if !strings.Contains(strings.Join(runner.cmds, ","), "restart minicloud.service") {
+	if !strings.Contains(strings.Join(runner.cmds, ","), "restart minicloudd.service") {
 		t.Fatalf("old service was not restarted after rollback: %v", runner.cmds)
 	}
 }
@@ -377,10 +377,10 @@ func TestFailedFirstInstallCleansStateAndRetryPrintsSetupToken(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(prefix, "install.json")); !os.IsNotExist(err) {
 		t.Fatalf("failed first install left install.json: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(unitDir, "minicloud.service")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(unitDir, "minicloudd.service")); !os.IsNotExist(err) {
 		t.Fatalf("failed first install left unit: %v", err)
 	}
-	if !strings.Contains(strings.Join(runner.cmds, ","), "disable minicloud.service") {
+	if !strings.Contains(strings.Join(runner.cmds, ","), "disable minicloudd.service") {
 		t.Fatalf("failed first install did not disable unit: %v", runner.cmds)
 	}
 	healthy = true
@@ -541,7 +541,7 @@ func TestUpdatePreStartFailureRollsBackAndRestartsOld(t *testing.T) {
 	if cur != "1.0.0" || cfgAfter.Version != "1.0.0" {
 		t.Fatalf("after failed update cur=%s cfg=%s", cur, cfgAfter.Version)
 	}
-	if !strings.Contains(strings.Join(runner.cmds, ","), "restart minicloud.service") {
+	if !strings.Contains(strings.Join(runner.cmds, ","), "restart minicloudd.service") {
 		t.Fatalf("old service was not restarted: %v", runner.cmds)
 	}
 	// A restart/healthcheck failure of the restored old release must be reported.
@@ -553,40 +553,5 @@ func TestUpdatePreStartFailureRollsBackAndRestartsOld(t *testing.T) {
 	_, err := mgr.Update(context.Background(), InstallOptions{Prefix: prefix, Archive: a2})
 	if err == nil || !strings.Contains(err.Error(), "rollback incomplet") {
 		t.Fatalf("expected incomplete rollback error, got %v", err)
-	}
-}
-
-func TestInstallPersistsRuntimeBackendAndRejectsChange(t *testing.T) {
-	dir := t.TempDir()
-	archive := makeRelease(t, filepath.Join(dir, "release"), "1.0.0")
-	archive2 := makeRelease(t, filepath.Join(dir, "release2"), "2.0.0")
-	prefix := filepath.Join(dir, "opt")
-	state := filepath.Join(dir, "state")
-	unitDir := filepath.Join(dir, "systemd")
-	t.Setenv("MINICLOUD_RUNTIME_BACKEND", "")
-	mgr := &Manager{Runner: &fakeRunner{}}
-	st, err := mgr.Install(context.Background(), InstallOptions{Prefix: prefix, StateDir: state, SystemdDir: unitDir, Archive: archive, NoStart: true, Listen: "127.0.0.1:19443"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if st.Config.RuntimeBackend != "local-systemd-podman" {
-		t.Fatalf("runtimeBackend=%q", st.Config.RuntimeBackend)
-	}
-	installRaw, _ := os.ReadFile(filepath.Join(prefix, "install.json"))
-	if !strings.Contains(string(installRaw), `"runtimeBackend": "local-systemd-podman"`) {
-		t.Fatalf("install.json missing runtimeBackend: %s", installRaw)
-	}
-	bootRaw, _ := os.ReadFile(filepath.Join(state, "bootstrap.json"))
-	if !strings.Contains(string(bootRaw), `"runtimeBackend": "local-systemd-podman"`) {
-		t.Fatalf("bootstrap.json missing runtimeBackend: %s", bootRaw)
-	}
-	if _, err := mgr.Install(context.Background(), InstallOptions{Prefix: filepath.Join(dir, "opt2"), StateDir: filepath.Join(dir, "state2"), SystemdDir: unitDir, Archive: archive, NoStart: true, Listen: "127.0.0.1:19444", RuntimeBackend: "k3s"}); err == nil || !strings.Contains(err.Error(), "non supporté") {
-		t.Fatalf("removed k3s backend accepted: %v", err)
-	}
-	if _, err := mgr.Install(context.Background(), InstallOptions{Prefix: prefix, Archive: archive, RuntimeBackend: "k3s"}); err == nil || !strings.Contains(err.Error(), "non supporté") && !strings.Contains(err.Error(), "changement") {
-		t.Fatalf("backend change accepted on install: %v", err)
-	}
-	if _, err := mgr.Update(context.Background(), InstallOptions{Prefix: prefix, Archive: archive2, RuntimeBackend: "k3s"}); err == nil || !strings.Contains(err.Error(), "non supporté") && !strings.Contains(err.Error(), "changement") {
-		t.Fatalf("backend change accepted on update: %v", err)
 	}
 }

@@ -123,7 +123,7 @@ Le branchement HTTP existe dans `internal/server/health.go` et
   `GET /api/v1/health/details` (filtre `?component=` et historique mémoire borné de
   50 snapshots) et `GET /api/v1/health/history`. Ils sont enregistrés par
   `RegisterObservabilityRoutes()` qui est idempotent.
-- CLI : `minicloud platform health` (table ou JSON) et `minicloud pki status`.
+- CLI : `minicloudctl platform health` (table ou JSON) et `minicloudctl pki status`.
 - Portail : section **Santé de la plateforme** et **PKI interne** dans **Plateforme →
   Services MiniCloud** ; seules les métadonnées publiques sont affichées.
 - Terraform/OpenTofu : data sources `minicloud_health` et `minicloud_pki_status`.

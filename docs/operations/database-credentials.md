@@ -58,13 +58,13 @@ La CLI couvre `list`, `issue` et `revoke` ; elle n'expose pas encore `GET` d'un 
 
 ```bash
 # Lister par UID de ressource (ou par coordonnées --project/--group/--provider/--type/--name)
-minicloud db credentials list --resource <resource-uid> --output table
+minicloudctl db credentials list --resource <resource-uid> --output table
 
 # Émettre un credential court (le mot de passe est affiché dans cette commande)
-minicloud db credentials issue --resource <resource-uid> --user app --ttl-seconds 600
+minicloudctl db credentials issue --resource <resource-uid> --user app --ttl-seconds 600
 
 # Révoquer (confirmation --yes requise en mode non interactif)
-minicloud db credentials revoke --resource <resource-uid> --lease <lease-uid> --yes
+minicloudctl db credentials revoke --resource <resource-uid> --lease <lease-uid> --yes
 ```
 
 ## Portail

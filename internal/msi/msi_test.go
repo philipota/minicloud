@@ -98,7 +98,7 @@ func TestBuildAndVerifyAssertion(t *testing.T) {
 }
 
 func TestAgentConfigFromEnvReadsIdentityHeader(t *testing.T) {
-	t.Setenv("MSI_IDENTITY_HEADER", SidecarIdentityHeader)
+	t.Setenv("MINICLOUD_MSI_IDENTITY_HEADER", SidecarIdentityHeader)
 	cfg := AgentConfigFromEnv()
 	if cfg.IdentityHeader != SidecarIdentityHeader {
 		t.Fatalf("IdentityHeader=%q want %q", cfg.IdentityHeader, SidecarIdentityHeader)

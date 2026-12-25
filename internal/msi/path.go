@@ -37,7 +37,7 @@ const (
 	SidecarContainerSuffix = "-msi"
 	// SidecarBinaryPath is where the sidecar binary is mounted in the sidecar
 	// container.
-	SidecarBinaryPath = "/usr/local/bin/minicloud-msi-agent"
+	SidecarBinaryPath = "/usr/local/bin/minicloud-sidecar"
 )
 
 var uidRE = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)

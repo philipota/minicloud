@@ -127,7 +127,7 @@ func (f *fakeTransport) removedContains(path string) bool {
 }
 
 // hasRun reports whether any recorded run matches the command name and leading
-// arguments (e.g. ("systemctl", "stop", "minicloud.service")).
+// arguments (e.g. ("systemctl", "stop", "minicloudd.service")).
 func (f *fakeTransport) hasRun(name string, args ...string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -210,8 +210,9 @@ func statusJSONWithServiceState(prefix, current, previous, publicURL, serviceSta
 func writeTestArchive(t *testing.T, dir, version string) string {
 	t.Helper()
 	files := map[string][]byte{
-		"bin/minicloud": []byte("#!/bin/sh\necho fake minicloud\n"),
-		"bin/cloudd":    []byte("#!/bin/sh\nexit 0\n"),
+		"bin/minicloudctl":      []byte("#!/bin/sh\necho fake minicloudctl\n"),
+		"bin/minicloudd":        []byte("#!/bin/sh\nexit 0\n"),
+		"bin/minicloud-sidecar": []byte("#!/bin/sh\nexit 0\n"),
 	}
 	p, _, err := lifecycle.WriteArchive(dir, version, "linux", "amd64", files)
 	if err != nil {
@@ -257,8 +258,8 @@ func TestHostInstallationCreateRunsOfficialCLI(t *testing.T) {
 		t.Fatalf("install runs = %d, want 1", len(runs))
 	}
 	run := runs[0]
-	if !strings.HasSuffix(run.name, "/minicloud") {
-		t.Fatalf("binary name = %q, want suffix /minicloud", run.name)
+	if !strings.HasSuffix(run.name, "/minicloudctl") {
+		t.Fatalf("binary name = %q, want suffix /minicloudctl", run.name)
 	}
 	if v, ok := argValue(run.args, "--prefix"); !ok || v != prefix {
 		t.Fatalf("--prefix = %q ok=%v, want %q", v, ok, prefix)
@@ -279,7 +280,7 @@ func TestHostInstallationCreateRunsOfficialCLI(t *testing.T) {
 	stagedArchive := 0
 	stagedBin := 0
 	for p, b := range ft.files {
-		if strings.HasSuffix(p, "/minicloud") && len(b) > 0 {
+		if strings.HasSuffix(p, "/minicloudctl") && len(b) > 0 {
 			stagedBin++
 		}
 		if strings.HasSuffix(p, "/"+lifecycle.ArchiveName("1.0.0", "linux", "amd64")) {
@@ -395,7 +396,7 @@ func TestHostInstallationReadClearsIDWhenAbsent(t *testing.T) {
 
 func TestHostInstallationReadErrorsOnStatusFailure(t *testing.T) {
 	prefix := "/opt/minicloud"
-	bin := filepath.Join(prefix, "current", "bin", "minicloud")
+	bin := filepath.Join(prefix, "current", "bin", "minicloudctl")
 	ft := newFakeTransport()
 	ft.existing[bin] = true
 	ft.statusErr = errors.New("ssh: connection refused")
@@ -425,13 +426,13 @@ func TestHostInstallationReconcileStopsService(t *testing.T) {
 	if diags := resourceHostInstallation().CreateContext(context.Background(), d, &providerMeta{host: ft}); diags.HasError() {
 		t.Fatalf("create diags = %v", diags)
 	}
-	if !ft.hasRun("systemctl", "stop", "minicloud.service") {
+	if !ft.hasRun("systemctl", "stop", "minicloudd.service") {
 		t.Fatal("expected systemctl stop for service_state=stopped")
 	}
-	if !ft.hasRun("systemctl", "disable", "minicloud.service") {
+	if !ft.hasRun("systemctl", "disable", "minicloudd.service") {
 		t.Fatal("expected systemctl disable for service_state=stopped")
 	}
-	if ft.hasRun("systemctl", "start", "minicloud.service") || ft.hasRun("systemctl", "enable", "minicloud.service") {
+	if ft.hasRun("systemctl", "start", "minicloudd.service") || ft.hasRun("systemctl", "enable", "minicloudd.service") {
 		t.Fatal("unexpected systemctl start/enable for service_state=stopped")
 	}
 }
@@ -452,13 +453,13 @@ func TestHostInstallationReconcileStartsService(t *testing.T) {
 	if diags := resourceHostInstallation().CreateContext(context.Background(), d, &providerMeta{host: ft}); diags.HasError() {
 		t.Fatalf("create diags = %v", diags)
 	}
-	if !ft.hasRun("systemctl", "enable", "minicloud.service") {
+	if !ft.hasRun("systemctl", "enable", "minicloudd.service") {
 		t.Fatal("expected systemctl enable for service_state=running")
 	}
-	if !ft.hasRun("systemctl", "start", "minicloud.service") {
+	if !ft.hasRun("systemctl", "start", "minicloudd.service") {
 		t.Fatal("expected systemctl start for service_state=running")
 	}
-	if ft.hasRun("systemctl", "stop", "minicloud.service") || ft.hasRun("systemctl", "disable", "minicloud.service") {
+	if ft.hasRun("systemctl", "stop", "minicloudd.service") || ft.hasRun("systemctl", "disable", "minicloudd.service") {
 		t.Fatal("unexpected systemctl stop/disable for service_state=running")
 	}
 }
@@ -484,17 +485,17 @@ func TestHostInstallationUpdateReconcilesServiceState(t *testing.T) {
 	if diags := resourceHostInstallation().UpdateContext(context.Background(), d, &providerMeta{host: ft}); diags.HasError() {
 		t.Fatalf("update diags = %v", diags)
 	}
-	if !ft.hasRun("systemctl", "stop", "minicloud.service") {
+	if !ft.hasRun("systemctl", "stop", "minicloudd.service") {
 		t.Fatal("expected systemctl stop on running->stopped")
 	}
-	if !ft.hasRun("systemctl", "disable", "minicloud.service") {
+	if !ft.hasRun("systemctl", "disable", "minicloudd.service") {
 		t.Fatal("expected systemctl disable on running->stopped")
 	}
 }
 
 func TestHostInstallationReadReflectsServiceState(t *testing.T) {
 	prefix := "/opt/minicloud"
-	bin := filepath.Join(prefix, "current", "bin", "minicloud")
+	bin := filepath.Join(prefix, "current", "bin", "minicloudctl")
 
 	for _, tc := range []struct {
 		reported string
@@ -589,8 +590,8 @@ EOF
 case "$sub" in
   install|update)
     mkdir -p "$prefix/current/bin" "$state"
-    cp "$self" "$prefix/current/bin/minicloud"
-    chmod +x "$prefix/current/bin/minicloud"
+    cp "$self" "$prefix/current/bin/minicloudctl"
+    chmod +x "$prefix/current/bin/minicloudctl"
     printf '%s' "$version" > "$prefix/current/VERSION"
     printf '%s' "$public" > "$prefix/current/.public-url"
     printf '%s' "$state" > "$prefix/current/.state-dir"
@@ -609,8 +610,9 @@ esac
 func TestHostInstallationLocalTempPrefixNoSystemd(t *testing.T) {
 	archiveDir := t.TempDir()
 	files := map[string][]byte{
-		"bin/minicloud": []byte(fakeMinicloudScript),
-		"bin/cloudd":    []byte("#!/bin/sh\nexit 0\n"),
+		"bin/minicloudctl":      []byte(fakeMinicloudScript),
+		"bin/minicloudd":        []byte("#!/bin/sh\nexit 0\n"),
+		"bin/minicloud-sidecar": []byte("#!/bin/sh\nexit 0\n"),
 	}
 	archivePath, _, err := lifecycle.WriteArchive(archiveDir, "1.0.0", "linux", "amd64", files)
 	if err != nil {
@@ -654,7 +656,7 @@ func TestHostInstallationLocalTempPrefixNoSystemd(t *testing.T) {
 	if got := d.Get("api_endpoint").(string); got != "https://example.test" {
 		t.Fatalf("api_endpoint = %q", got)
 	}
-	if _, err := os.Stat(filepath.Join(prefix, "current", "bin", "minicloud")); err != nil {
+	if _, err := os.Stat(filepath.Join(prefix, "current", "bin", "minicloudctl")); err != nil {
 		t.Fatalf("installed binary missing: %v", err)
 	}
 	if entries, err := os.ReadDir(hostStagingBaseDir); err != nil {

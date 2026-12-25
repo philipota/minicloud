@@ -12,9 +12,9 @@ import (
 )
 
 const configCryptoUsage = `usage:
-  minicloud config encrypt --file FILE --output FILE --passphrase-file FILE [--format auto|json|dotenv|yaml]
-  minicloud config decrypt --file FILE --output FILE --passphrase-file FILE [--format auto|json|dotenv|yaml]
-  minicloud config rotate --file FILE --output FILE --passphrase-file FILE --new-passphrase-file FILE
+  minicloudctl config encrypt --file FILE --output FILE --passphrase-file FILE [--format auto|json|dotenv|yaml]
+  minicloudctl config decrypt --file FILE --output FILE --passphrase-file FILE [--format auto|json|dotenv|yaml]
+  minicloudctl config rotate --file FILE --output FILE --passphrase-file FILE --new-passphrase-file FILE
   (utiliser --in-place à la place de --output pour remplacer le fichier source)`
 
 func readConfigPassFile(path string) (string, error) {

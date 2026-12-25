@@ -15,7 +15,7 @@ import (
 )
 
 // Host backup resources delegate lifecycle operations to the installed
-// `minicloud` binary (via `minicloud system backup-repo ...`) over the host
+// `minicloudctl` binary (via `minicloudctl system backup-repo ...`) over the host
 // transport. The backup passphrase is never placed in argv or logs: it is
 // either read from an on-host `passphrase_file` or written to a host temp file
 // (mode 0600) that is removed on every path.
@@ -29,9 +29,9 @@ func hostBackupPrefix(m *providerMeta) string {
 	return defaultHostPrefix
 }
 
-// hostBackupBinary returns the installed minicloud binary path on the host.
+// hostBackupBinary returns the installed minicloudctl binary path on the host.
 func hostBackupBinary(m *providerMeta) string {
-	return filepath.Join(hostBackupPrefix(m), "current", "bin", "minicloud")
+	return filepath.Join(hostBackupPrefix(m), "current", "bin", "minicloudctl")
 }
 
 // hostBackupStateDir resolves the state directory: explicit resource value,
@@ -47,7 +47,7 @@ func hostBackupStateDir(d *schema.ResourceData, m *providerMeta) string {
 }
 
 // hostBackupPassphrase resolves the `--passphrase-file` value passed to the
-// installed minicloud CLI and returns a cleanup func. When the resource sets
+// installed minicloudctl CLI and returns a cleanup func. When the resource sets
 // `passphrase` directly it is written to a host temp file (mode 0600) that is
 // removed on cleanup; when `passphrase_file` points at an existing on-host file
 // it is used as-is. The passphrase never appears in argv or logs.
@@ -68,7 +68,7 @@ func hostBackupPassphrase(ctx context.Context, t host.Transport, d *schema.Resou
 }
 
 // resourceHostBackupRepo manages a MiniCloud backup repository on the host by
-// delegating to `minicloud system backup-repo init|check|prune`.
+// delegating to `minicloudctl system backup-repo init|check|prune`.
 func resourceHostBackupRepo() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: resourceHostBackupRepoCreate,
@@ -124,7 +124,7 @@ func resourceHostBackupRepoCreate(ctx context.Context, d *schema.ResourceData, m
 	path := d.Get("path").(string)
 	out, err := t.Run(ctx, hostBackupBinary(m), "system", "backup-repo", "init", "--repo", path, "--passphrase-file", passFile, "--json")
 	if err != nil {
-		return diag.FromErr(fmt.Errorf("minicloud system backup-repo init: %w", err))
+		return diag.FromErr(fmt.Errorf("minicloudctl system backup-repo init: %w", err))
 	}
 	var res struct {
 		Path string `json:"path"`
@@ -181,7 +181,7 @@ func resourceHostBackupRepoDelete(ctx context.Context, d *schema.ResourceData, m
 	return nil
 }
 
-// hostBackupRepoCheck runs `minicloud system backup-repo check --json` and
+// hostBackupRepoCheck runs `minicloudctl system backup-repo check --json` and
 // keeps the ID only when the repo verifies.
 func hostBackupRepoCheck(ctx context.Context, d *schema.ResourceData, t host.Transport, m *providerMeta) diag.Diagnostics {
 	passFile, cleanup, err := hostBackupPassphrase(ctx, t, d)
@@ -193,7 +193,7 @@ func hostBackupRepoCheck(ctx context.Context, d *schema.ResourceData, t host.Tra
 	path := d.Get("path").(string)
 	out, err := t.Run(ctx, hostBackupBinary(m), "system", "backup-repo", "check", "--repo", path, "--passphrase-file", passFile, "--json")
 	if err != nil {
-		return diag.FromErr(fmt.Errorf("minicloud system backup-repo check: %w", err))
+		return diag.FromErr(fmt.Errorf("minicloudctl system backup-repo check: %w", err))
 	}
 	var report struct {
 		OK bool `json:"ok"`
@@ -208,7 +208,7 @@ func hostBackupRepoCheck(ctx context.Context, d *schema.ResourceData, t host.Tra
 	return nil
 }
 
-// hostBackupRepoPrune runs `minicloud system backup-repo prune --yes --json`
+// hostBackupRepoPrune runs `minicloudctl system backup-repo prune --yes --json`
 // with any retention flags set on the resource; it is a no-op when no retention
 // policy is configured.
 func hostBackupRepoPrune(ctx context.Context, d *schema.ResourceData, t host.Transport, m *providerMeta) diag.Diagnostics {
@@ -247,13 +247,13 @@ func hostBackupRepoPrune(ctx context.Context, d *schema.ResourceData, t host.Tra
 	}
 	args = append(args, "--yes", "--json")
 	if _, err := t.Run(ctx, hostBackupBinary(m), args...); err != nil {
-		return diag.FromErr(fmt.Errorf("minicloud system backup-repo prune: %w", err))
+		return diag.FromErr(fmt.Errorf("minicloudctl system backup-repo prune: %w", err))
 	}
 	return nil
 }
 
 // resourceHostBackupSnapshot takes a single host backup snapshot via
-// `minicloud system backup-repo snapshot --json`. The snapshot is preserved on
+// `minicloudctl system backup-repo snapshot --json`. The snapshot is preserved on
 // destroy unless `delete_on_destroy` is set.
 func resourceHostBackupSnapshot() *schema.Resource {
 	return &schema.Resource{
@@ -329,7 +329,7 @@ func resourceHostBackupSnapshotCreate(ctx context.Context, d *schema.ResourceDat
 	stateDir := hostBackupStateDir(d, m)
 	out, err := t.Run(ctx, hostBackupBinary(m), "system", "backup-repo", "snapshot", "--repo", repo, "--state-dir", stateDir, "--passphrase-file", passFile, "--json")
 	if err != nil {
-		return diag.FromErr(fmt.Errorf("minicloud system backup-repo snapshot: %w", err))
+		return diag.FromErr(fmt.Errorf("minicloudctl system backup-repo snapshot: %w", err))
 	}
 	var res struct {
 		SnapshotID string `json:"snapshotId"`
@@ -373,7 +373,7 @@ func resourceHostBackupSnapshotRead(ctx context.Context, d *schema.ResourceData,
 
 	out, err := t.Run(ctx, hostBackupBinary(m), "system", "backup-repo", "list", "--repo", repo, "--passphrase-file", passFile, "--json")
 	if err != nil {
-		return diag.FromErr(fmt.Errorf("minicloud system backup-repo list: %w", err))
+		return diag.FromErr(fmt.Errorf("minicloudctl system backup-repo list: %w", err))
 	}
 	var snaps []struct {
 		ID    string `json:"id"`
@@ -493,7 +493,7 @@ func resourceHostRestoreCreate(ctx context.Context, d *schema.ResourceData, meta
 
 	out, err := t.Run(ctx, hostBackupBinary(m), args...)
 	if err != nil {
-		return diag.FromErr(fmt.Errorf("minicloud system backup-repo restore: %w", err))
+		return diag.FromErr(fmt.Errorf("minicloudctl system backup-repo restore: %w", err))
 	}
 	var res struct {
 		Restored   bool   `json:"restored"`

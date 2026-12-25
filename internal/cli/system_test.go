@@ -68,11 +68,4 @@ func TestSystemCommandsExposedInUnifiedCLI(t *testing.T) {
 	if code := Run([]string{"system", "unknown"}, env); code != 2 || errBuf.Len() == 0 {
 		t.Fatalf("system unknown code=%d err=%q", code, errBuf.String())
 	}
-	src, err := os.ReadFile(filepath.Join("..", "..", "cmd", "cloudctl", "main.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(src), "cli.RunSystem") || strings.Contains(string(src), "bootstrap.Bootstrap") {
-		t.Fatalf("cloudctl must be a thin shim: %s", src)
-	}
 }

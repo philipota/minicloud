@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	runtimeBackendName = "local-systemd-podman"
-	maxSecretNameLen   = 200
+	localRuntimeName = "local-systemd-podman"
+	maxSecretNameLen = 200
 )
 
 var (

@@ -13,7 +13,7 @@ import (
 
 func runSystemBackupRepo(ctx context.Context, args []string, out, errOut io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errOut, "usage: minicloud system backup-repo init|snapshot|list|restore|check|prune [options]")
+		fmt.Fprintln(errOut, "usage: minicloudctl system backup-repo init|snapshot|list|restore|check|prune [options]")
 		return 2
 	}
 	writeJSONOut := func(value any) int {
@@ -36,7 +36,7 @@ func runSystemBackupRepo(ctx context.Context, args []string, out, errOut io.Writ
 			return 2
 		}
 		if *repo == "" || *pass == "" {
-			fmt.Fprintln(errOut, "usage: minicloud system backup-repo init --repo DIR --passphrase-file FILE [--json]")
+			fmt.Fprintln(errOut, "usage: minicloudctl system backup-repo init --repo DIR --passphrase-file FILE [--json]")
 			return 2
 		}
 		if err := backup.InitRepo(*repo, *pass); err != nil {
@@ -59,7 +59,7 @@ func runSystemBackupRepo(ctx context.Context, args []string, out, errOut io.Writ
 			return 2
 		}
 		if *repo == "" || *pass == "" {
-			fmt.Fprintln(errOut, "usage: minicloud system backup-repo snapshot --repo DIR --state-dir DIR --passphrase-file FILE [--json]")
+			fmt.Fprintln(errOut, "usage: minicloudctl system backup-repo snapshot --repo DIR --state-dir DIR --passphrase-file FILE [--json]")
 			return 2
 		}
 		snap, err := backup.CreateSnapshot(ctx, *repo, *state, *pass)
@@ -86,7 +86,7 @@ func runSystemBackupRepo(ctx context.Context, args []string, out, errOut io.Writ
 			return 2
 		}
 		if *repo == "" || *pass == "" {
-			fmt.Fprintln(errOut, "usage: minicloud system backup-repo list --repo DIR --passphrase-file FILE [--json]")
+			fmt.Fprintln(errOut, "usage: minicloudctl system backup-repo list --repo DIR --passphrase-file FILE [--json]")
 			return 2
 		}
 		snaps, err := backup.ListSnapshots(*repo, *pass)
@@ -119,7 +119,7 @@ func runSystemBackupRepo(ctx context.Context, args []string, out, errOut io.Writ
 			return 2
 		}
 		if *repo == "" || *pass == "" {
-			fmt.Fprintln(errOut, "usage: minicloud system backup-repo restore --repo DIR --snapshot ID|latest --state-dir DIR --passphrase-file FILE [--resource UID] [--json]")
+			fmt.Fprintln(errOut, "usage: minicloudctl system backup-repo restore --repo DIR --snapshot ID|latest --state-dir DIR --passphrase-file FILE [--resource UID] [--json]")
 			return 2
 		}
 		if err := backup.RestoreSnapshot(ctx, *repo, *pass, *snapshot, *state, *resource); err != nil {
@@ -148,7 +148,7 @@ func runSystemBackupRepo(ctx context.Context, args []string, out, errOut io.Writ
 			return 2
 		}
 		if *repo == "" || *pass == "" {
-			fmt.Fprintln(errOut, "usage: minicloud system backup-repo check --repo DIR --passphrase-file FILE [--snapshot ID|latest] [--json]")
+			fmt.Fprintln(errOut, "usage: minicloudctl system backup-repo check --repo DIR --passphrase-file FILE [--snapshot ID|latest] [--json]")
 			return 2
 		}
 		report, err := backup.VerifyRepo(*repo, *pass, *snapshot)
@@ -178,7 +178,7 @@ func runSystemBackupRepo(ctx context.Context, args []string, out, errOut io.Writ
 			return 2
 		}
 		if *repo == "" || *pass == "" {
-			fmt.Fprintln(errOut, "usage: minicloud system backup-repo prune --repo DIR --passphrase-file FILE [--keep-last N] [--keep-daily N] [--keep-weekly N] [--keep-monthly N] [--dry-run] [--yes]")
+			fmt.Fprintln(errOut, "usage: minicloudctl system backup-repo prune --repo DIR --passphrase-file FILE [--keep-last N] [--keep-daily N] [--keep-weekly N] [--keep-monthly N] [--dry-run] [--yes]")
 			return 2
 		}
 		if !*dryRun && !*yes {
