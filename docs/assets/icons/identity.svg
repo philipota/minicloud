@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Identity and PKI">
+  <path d="M32 8l18 6v14c0 12-7.5 20-18 26-10.5-6-18-14-18-26V14l18-6z" fill="#ddd6fe" stroke="#6d28d9" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="32" cy="28" r="5" fill="none" stroke="#4c1d95" stroke-width="3"/>
+  <path d="M32 33v10m0-4h5" fill="none" stroke="#4c1d95" stroke-width="3" stroke-linecap="round"/>
+</svg>

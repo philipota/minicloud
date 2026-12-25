@@ -9,28 +9,28 @@ et demande un jeton court à un **sidecar local** via `localhost`.
 
 ```mermaid
 flowchart TB
-    U["Utilisateurs<br/>OpenTofu · Applications"]
+    U@{ img: "../assets/icons/users.svg", label: "<b>Utilisateurs</b><br/>OpenTofu · Applications", pos: "b", w: 52, h: 52 }
 
     subgraph MC["MINICLOUD — Control plane"]
         direction LR
-        CP["<b>minicloudd</b><br/>API · RBAC · Réconciliation"]
-        ID["<b>Identity &amp; PKI</b><br/>certificats · jetons courts"]
+        CP@{ img: "../assets/icons/control-plane.svg", label: "<b>minicloudd</b><br/>API · RBAC · Réconciliation", pos: "b", w: 52, h: 52 }
+        ID@{ img: "../assets/icons/identity.svg", label: "<b>Identity &amp; PKI</b><br/>certificats · jetons courts", pos: "b", w: 52, h: 52 }
     end
 
     subgraph HOST["HÔTE LINUX — systemd + Podman"]
         subgraph POD["POD APPLICATIF — réseau partagé"]
             direction LR
-            APP["Conteneur applicatif"]
-            MSI["Conteneur technique MSI<br/>sidecar local"]
-            APP <-->|"loopback 127.0.0.1<br/>demande de jeton"| MSI
+            APP@{ img: "../assets/icons/app-container.svg", label: "<b>Conteneur applicatif</b>", pos: "b", w: 52, h: 52 }
+            MSI@{ img: "../assets/icons/msi-sidecar.svg", label: "<b>Conteneur technique MSI</b><br/>sidecar local", pos: "b", w: 52, h: 52 }
+            APP <-->|"3 · demande de jeton<br/>loopback 127.0.0.1"| MSI
         end
     end
 
-    U -->|"déclare"| CP
-    CP -->|"déploie"| POD
-    APP -->|"appelle l'API<br/>jeton Bearer"| CP
-    MSI -->|"assertion signée"| ID
-    ID -->|"jeton court"| MSI
+    U -->|"1 · déclare"| CP
+    CP -->|"2 · déploie"| POD
+    MSI -->|"4 · assertion signée"| ID
+    ID -->|"5 · jeton court"| MSI
+    APP -->|"6 · API · jeton Bearer"| CP
 
     classDef user fill:#f1f5f9,stroke:#64748b,color:#0f172a
     classDef control fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
@@ -44,13 +44,24 @@ flowchart TB
     class MSI sidecar
 ```
 
-Lecture à haut niveau : l'utilisateur ou OpenTofu déclare les ressources au
-control plane MiniCloud, qui déploie le workload sur l'hôte. Le workload vit
-dans un pod avec un **conteneur technique MSI** co-localisé : l'application
-demande un jeton au sidecar via la boucle locale, le sidecar s'authentifie
-auprès de MiniCloud Identity avec une assertion signée, puis l'application
-appelle l'API avec le jeton court obtenu. Le détail du pod, des certificats et
-de la séquence est décrit dans les sections suivantes.
+Lecture du schéma, dans l'ordre des étapes numérotées :
+
+1. **Déclaration** — l'utilisateur ou OpenTofu déclare les ressources au
+   control plane `minicloudd`.
+2. **Déploiement** — le control plane déploie et configure le pod sur l'hôte
+   (systemd + Podman).
+3. **Demande locale de jeton** — le conteneur applicatif interroge le
+   conteneur technique MSI sur la boucle locale du pod (`127.0.0.1:42690`).
+4. **Assertion signée** — le sidecar MSI s'authentifie auprès de MiniCloud
+   Identity & PKI avec son certificat.
+5. **Jeton court** — Identity & PKI vérifie l'identité et émet un jeton court
+   que le sidecar met en cache et renvoie à l'application.
+6. **Appel API** — l'application appelle l'API MiniCloud avec
+   `Authorization: Bearer <jeton>` ; le control plane vérifie la signature, les
+   droits et la révocation.
+
+Le détail du pod, des certificats et de la séquence est décrit dans les
+sections suivantes.
 
 ## 2. Vue d'ensemble — implémentation locale
 
