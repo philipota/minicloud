@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -681,7 +682,9 @@ func (s *Server) handleOperationRun(w http.ResponseWriter, r *http.Request) {
 	if s.forbid(w, p, rbac.ActionResourcesAction, rbac.Scope{Type: domain.ScopeProject, TenantUID: p.TenantUID, ProjectUID: proj.UID}) {
 		return
 	}
-	if err := s.deps.Resources.RunOperation(r.Context(), op.UID); err != nil && !errors.Is(err, resources.ErrReplacementRequired) {
+	runCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Minute)
+	defer cancel()
+	if err := s.deps.Resources.RunOperation(runCtx, op.UID); err != nil && !errors.Is(err, resources.ErrReplacementRequired) {
 		writeErr(w, 500, "operation_failed", err.Error(), nil)
 		return
 	}

@@ -336,7 +336,9 @@ func (s *Service) RunOperation(ctx context.Context, opUID string) error {
 		return err
 	}
 	fail := func(progress int, cause error) error {
-		_ = s.ops.TransitionOwned(leaseCtx, opUID, s.owner, domain.OpFailed, progress, cause.Error())
+		failCtx, cancelFail := context.WithTimeout(context.WithoutCancel(leaseCtx), 10*time.Second)
+		_ = s.ops.TransitionOwned(failCtx, opUID, s.owner, domain.OpFailed, progress, cause.Error())
+		cancelFail()
 		return cause
 	}
 	r, err := s.store.GetResource(leaseCtx, op.TargetUID)

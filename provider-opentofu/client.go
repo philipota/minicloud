@@ -53,7 +53,7 @@ func NewClient(endpoint, token, clientID, clientSecret string) (*Client, error) 
 	if token == "" && (clientID == "" || clientSecret == "") {
 		return nil, errors.New("token ou client_id/client_secret requis")
 	}
-	return &Client{endpoint: endpoint, token: token, clientID: clientID, clientSecret: clientSecret, http: &http.Client{Timeout: 30 * time.Second}}, nil
+	return &Client{endpoint: endpoint, token: token, clientID: clientID, clientSecret: clientSecret, http: &http.Client{Timeout: 5 * time.Minute}}, nil
 }
 
 func (c *Client) accessToken(ctx context.Context) (string, error) {

@@ -26,10 +26,20 @@ func (d *Driver) Backup(ctx context.Context, resourceUID string) (string, error)
 		return "", err
 	}
 	path := filepath.Join(backupDir, time.Now().UTC().Format("20060102T150405.000000000Z")+".tar.gz")
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	f, err := os.CreateTemp(backupDir, ".backup-*.tar.gz.tmp")
 	if err != nil {
 		return "", err
 	}
+	tmpPath := f.Name()
+	defer func() { _ = os.Remove(tmpPath) }()
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
+		return "", err
+	}
+	// Quiesce the workload while reading its data directory; failures are
+	// best-effort so backups remain possible in test/offline environments.
+	_, _ = d.systemctl(ctx, "stop", unitServiceName(resourceUID))
+	defer func() { _, _ = d.systemctl(ctx, "start", unitServiceName(resourceUID)) }()
 	gz := gzip.NewWriter(f)
 	tw := tar.NewWriter(gz)
 	walkErr := filepath.Walk(dataDir, func(p string, info os.FileInfo, err error) error {
@@ -68,12 +78,27 @@ func (d *Driver) Backup(ctx context.Context, resourceUID string) (string, error)
 		_, err = io.Copy(tw, in)
 		return err
 	})
-	closeErr := errors.Join(tw.Close(), gz.Close(), f.Close())
+	if err := tw.Close(); err != nil {
+		_ = gz.Close()
+		_ = f.Close()
+		return "", err
+	}
+	if err := gz.Close(); err != nil {
+		_ = f.Close()
+		return "", err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		return "", err
+	}
 	if walkErr != nil {
 		return "", walkErr
 	}
-	if closeErr != nil {
-		return "", closeErr
+	if err := os.Rename(tmpPath, path); err != nil {
+		return "", err
 	}
 	_ = os.Chmod(path, 0o600)
 	if d.owner.UID >= 0 {
@@ -166,12 +191,18 @@ func (d *Driver) restoreFromPath(ctx context.Context, resourceUID, path string) 
 		return err
 	}
 	defer gz.Close()
-	dataDir := filepath.Join(d.cfg.StateDir, "resources", resourceUID, "data")
-	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+	resDir := filepath.Join(d.cfg.StateDir, "resources", resourceUID)
+	dataDir := filepath.Join(resDir, "data")
+	if err := os.MkdirAll(resDir, 0o700); err != nil {
 		return err
 	}
+	staging, err := os.MkdirTemp(resDir, ".restore-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(staging) }()
+	rootAbs, _ := filepath.Abs(staging)
 	tr := tar.NewReader(gz)
-	rootAbs, _ := filepath.Abs(dataDir)
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -194,18 +225,53 @@ func (d *Driver) restoreFromPath(ctx context.Context, resourceUID, path string) 
 		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 			return err
 		}
-		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+		out, err := os.CreateTemp(filepath.Dir(target), ".restore-file-*")
 		if err != nil {
 			return err
 		}
-		_, err = io.Copy(out, io.LimitReader(tr, hdr.Size))
-		if cerr := out.Close(); err == nil {
-			err = cerr
-		}
-		if err != nil {
-			_ = account.ChownTree(dataDir, d.owner)
+		tmpName := out.Name()
+		if err := out.Chmod(0o600); err != nil {
+			_ = out.Close()
 			return err
 		}
+		if _, err := io.Copy(out, io.LimitReader(tr, hdr.Size)); err != nil {
+			_ = out.Close()
+			return err
+		}
+		if err := out.Sync(); err != nil {
+			_ = out.Close()
+			return err
+		}
+		if err := out.Close(); err != nil {
+			return err
+		}
+		if err := os.Rename(tmpName, target); err != nil {
+			_ = os.Remove(tmpName)
+			return err
+		}
+	}
+	if err := account.ChownTree(staging, d.owner); err != nil {
+		return err
+	}
+	_, _ = d.systemctl(ctx, "stop", unitServiceName(resourceUID))
+	defer func() { _, _ = d.systemctl(ctx, "start", unitServiceName(resourceUID)) }()
+	oldDir := dataDir + ".old"
+	_ = os.RemoveAll(oldDir)
+	hadOld := false
+	if _, err := os.Stat(dataDir); err == nil {
+		if err := os.Rename(dataDir, oldDir); err != nil {
+			return err
+		}
+		hadOld = true
+	}
+	if err := os.Rename(staging, dataDir); err != nil {
+		if hadOld {
+			_ = os.Rename(oldDir, dataDir)
+		}
+		return err
+	}
+	if hadOld {
+		_ = os.RemoveAll(oldDir)
 	}
 	return account.ChownTree(dataDir, d.owner)
 }
