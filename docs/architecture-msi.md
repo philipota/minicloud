@@ -7,58 +7,25 @@ et demande un jeton court à un **sidecar local** via `localhost`.
 
 ## 1. Vue macroscopique
 
-```mermaid
-flowchart TB
-    U@{ img: "../assets/icons/users.svg", label: "<b>Utilisateurs</b><br/>OpenTofu · Applications", pos: "b", w: 52, h: 52 }
+![Accès d'une application à une ressource via le conteneur MSI](assets/msi-high-level.svg)
 
-    subgraph MC["MINICLOUD — Control plane"]
-        direction LR
-        CP@{ img: "../assets/icons/control-plane.svg", label: "<b>minicloudd</b><br/>API · RBAC · Réconciliation", pos: "b", w: 52, h: 52 }
-        ID@{ img: "../assets/icons/identity.svg", label: "<b>Identity &amp; PKI</b><br/>certificats · jetons courts", pos: "b", w: 52, h: 52 }
-    end
-
-    subgraph HOST["HÔTE LINUX — systemd + Podman"]
-        subgraph POD["POD APPLICATIF — réseau partagé"]
-            direction LR
-            APP@{ img: "../assets/icons/app-container.svg", label: "<b>Conteneur applicatif</b>", pos: "b", w: 52, h: 52 }
-            MSI@{ img: "../assets/icons/msi-sidecar.svg", label: "<b>Conteneur technique MSI</b><br/>sidecar local", pos: "b", w: 52, h: 52 }
-            APP <-->|"3 · demande de jeton<br/>loopback 127.0.0.1"| MSI
-        end
-    end
-
-    U -->|"1 · déclare"| CP
-    CP -->|"2 · déploie"| POD
-    MSI -->|"4 · assertion signée"| ID
-    ID -->|"5 · jeton court"| MSI
-    APP -->|"6 · API · jeton Bearer"| CP
-
-    classDef user fill:#f1f5f9,stroke:#64748b,color:#0f172a
-    classDef control fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
-    classDef identity fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
-    classDef runtime fill:#dcfce7,stroke:#16a34a,color:#14532d
-    classDef sidecar fill:#ffedd5,stroke:#ea580c,color:#7c2d12
-    class U user
-    class CP control
-    class ID identity
-    class APP runtime
-    class MSI sidecar
-```
-
-Lecture du schéma, dans l'ordre des étapes numérotées :
+Lecture du schéma, dans l'ordre chronologique des étapes numérotées :
 
 1. **Déclaration** — l'utilisateur ou OpenTofu déclare les ressources au
    control plane `minicloudd`.
 2. **Déploiement** — le control plane déploie et configure le pod sur l'hôte
    (systemd + Podman).
-3. **Demande locale de jeton** — le conteneur applicatif interroge le
+3. **Demande locale de jeton** — le conteneur applicatif demande un jeton au
    conteneur technique MSI sur la boucle locale du pod (`127.0.0.1:42690`).
-4. **Assertion signée** — le sidecar MSI s'authentifie auprès de MiniCloud
-   Identity & PKI avec son certificat.
-5. **Jeton court** — Identity & PKI vérifie l'identité et émet un jeton court
-   que le sidecar met en cache et renvoie à l'application.
-6. **Appel API** — l'application appelle l'API MiniCloud avec
+4. **Authentification MSI** — le sidecar MSI signe une assertion avec son
+   certificat et la présente à MiniCloud Identity & PKI.
+5. **Émission du jeton** — Identity & PKI vérifie l'identité et émet un jeton
+   court (JWT RS256 de 5 minutes).
+6. **Réponse locale** — le sidecar MSI renvoie le jeton court à l'application
+   (il le met en cache avant expiration).
+7. **Accès à la ressource** — l'application appelle l'API MiniCloud avec
    `Authorization: Bearer <jeton>` ; le control plane vérifie la signature, les
-   droits et la révocation.
+   droits et la révocation avant de donner accès à la ressource.
 
 Le détail du pod, des certificats et de la séquence est décrit dans les
 sections suivantes.

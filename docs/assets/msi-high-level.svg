@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 790" width="1200" height="790" role="img" aria-labelledby="title desc">
+  <title id="title">Accès d'une application à une ressource MiniCloud via le conteneur MSI</title>
+  <desc id="desc">Schéma macroscopique numéroté : déclaration des ressources, déploiement du pod, demande de jeton au sidecar MSI, assertion signée, émission du jeton court, réponse locale puis accès à la ressource avec le jeton Bearer.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/>
+    </marker>
+    <symbol id="ic-users" viewBox="0 0 64 64">
+      <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="21" cy="21" r="7.5" fill="#e2e8f0" stroke="#334155" stroke-width="3.5"/>
+        <path d="M7 50c0-8 6-14 14-14s14 6 14 14" fill="#e2e8f0" stroke="#334155" stroke-width="3.5"/>
+        <path d="M45 21l-7 11 7 11M52 21l7 11-7 11" stroke="#475569" stroke-width="3.5"/>
+      </g>
+    </symbol>
+    <symbol id="ic-control-plane" viewBox="0 0 64 64">
+      <g fill="#bfdbfe" stroke="#1d4ed8" stroke-width="3.5" stroke-linejoin="round">
+        <rect x="9" y="9" width="46" height="13" rx="4"/>
+        <rect x="9" y="25.5" width="46" height="13" rx="4"/>
+        <rect x="9" y="42" width="46" height="13" rx="4"/>
+      </g>
+      <g fill="#1d4ed8">
+        <circle cx="18" cy="15.5" r="2"/>
+        <circle cx="18" cy="32" r="2"/>
+        <circle cx="18" cy="48.5" r="2"/>
+      </g>
+      <path d="M28 15.5h19M28 32h19M28 48.5h19" fill="none" stroke="#1d4ed8" stroke-width="3.5" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="ic-identity" viewBox="0 0 64 64">
+      <path d="M32 7l19 6.5V28c0 12.5-8 21-19 27-11-6-19-14.5-19-27V13.5L32 7z" fill="#ddd6fe" stroke="#6d28d9" stroke-width="3.5" stroke-linejoin="round"/>
+      <circle cx="32" cy="27.5" r="5" fill="none" stroke="#4c1d95" stroke-width="3.5"/>
+      <path d="M32 32.5v11m0-4.5h5" fill="none" stroke="#4c1d95" stroke-width="3.5" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="ic-app" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <rect x="8" y="12" width="48" height="40" rx="7" fill="#bbf7d0" stroke="#15803d" stroke-width="3.5"/>
+        <path d="M8 24h48" stroke="#15803d" stroke-width="3.5"/>
+        <circle cx="16.5" cy="18" r="2" fill="#15803d"/>
+        <circle cx="23" cy="18" r="2" fill="#15803d"/>
+        <path d="M20 33l6 4-6 4M31 41h11" stroke="#14532d" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-msi" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <rect x="6" y="9" width="34" height="34" rx="7" fill="#ffedd5" stroke="#c2410c" stroke-width="3.5"/>
+        <rect x="22" y="20" width="36" height="36" rx="7" fill="#fff7ed" stroke="#c2410c" stroke-width="3.5"/>
+        <circle cx="34" cy="36" r="4.5" stroke="#7c2d12" stroke-width="3.5"/>
+        <path d="M38.5 36h12M44.5 36v4.5M49 36v3.5" stroke="#7c2d12" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+    </symbol>
+  </defs>
+
+  <style>
+    text { font-family: Roboto, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .cluster-title { font-size: 13px; font-weight: 700; letter-spacing: 0.6px; fill: #475569; }
+    .node-title { font-size: 15px; font-weight: 700; }
+    .node-sub { font-size: 12.5px; font-weight: 500; fill: #334155; }
+    .edge { fill: none; stroke: #475569; stroke-width: 2.2; marker-end: url(#arrow); }
+    .edge-label { font-size: 12.5px; font-weight: 600; fill: #1e293b; }
+    .edge-num { font-weight: 800; fill: #0f172a; }
+    .diagram-title { font-size: 19px; font-weight: 700; fill: #0f172a; }
+    .diagram-sub { font-size: 13px; font-weight: 500; fill: #475569; }
+  </style>
+
+  <rect x="0" y="0" width="1200" height="790" fill="#ffffff"/>
+
+  <text class="diagram-title" x="24" y="48">Accès d'une application à une ressource via le conteneur MSI</text>
+  <text class="diagram-sub" x="24" y="72">Flux numéroté de bout en bout — mode local supporté (systemd + Podman)</text>
+
+  <!-- Regroupements -->
+  <rect x="24" y="218" width="468" height="540" rx="18" fill="#f8fafc" stroke="#cbd5e1" stroke-width="2"/>
+  <text class="cluster-title" x="44" y="248">HÔTE LINUX — systemd + Podman</text>
+
+  <rect x="48" y="278" width="420" height="456" rx="14" fill="#ffffff" stroke="#94a3b8" stroke-width="2" stroke-dasharray="6 5"/>
+  <text class="cluster-title" x="66" y="308">POD APPLICATIF — réseau partagé</text>
+
+  <rect x="684" y="218" width="492" height="540" rx="18" fill="#f8fafc" stroke="#93c5fd" stroke-width="2"/>
+  <text class="cluster-title" x="704" y="248">MINICLOUD — Control plane</text>
+
+  <!-- Utilisateurs / OpenTofu / Applications -->
+  <rect x="830" y="22" width="300" height="104" rx="12" fill="#f1f5f9" stroke="#64748b" stroke-width="2.5"/>
+  <use href="#ic-users" x="960" y="32" width="40" height="40"/>
+  <text class="node-title" x="980" y="87" text-anchor="middle" fill="#0f172a">Utilisateurs · OpenTofu</text>
+  <text class="node-sub" x="980" y="104" text-anchor="middle">Applications</text>
+
+  <!-- Conteneur applicatif -->
+  <rect x="82" y="342" width="252" height="120" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2.5"/>
+  <use href="#ic-app" x="188" y="354" width="40" height="40"/>
+  <text class="node-title" x="208" y="421" text-anchor="middle" fill="#14532d">Conteneur applicatif</text>
+
+  <!-- Conteneur technique MSI -->
+  <rect x="82" y="574" width="252" height="120" rx="12" fill="#ffedd5" stroke="#ea580c" stroke-width="2.5"/>
+  <use href="#ic-msi" x="188" y="586" width="40" height="40"/>
+  <text class="node-title" x="208" y="647" text-anchor="middle" fill="#7c2d12">Conteneur technique MSI</text>
+  <text class="node-sub" x="208" y="665" text-anchor="middle">sidecar local</text>
+
+  <!-- minicloudd -->
+  <rect x="730" y="342" width="360" height="120" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2.5"/>
+  <use href="#ic-control-plane" x="890" y="354" width="40" height="40"/>
+  <text class="node-title" x="910" y="419" text-anchor="middle" fill="#1e3a8a">minicloudd</text>
+  <text class="node-sub" x="910" y="437" text-anchor="middle">API · RBAC · Ressources</text>
+
+  <!-- Identity & PKI -->
+  <rect x="730" y="574" width="360" height="120" rx="12" fill="#ede9fe" stroke="#7c3aed" stroke-width="2.5"/>
+  <use href="#ic-identity" x="890" y="586" width="40" height="40"/>
+  <text class="node-title" x="910" y="646" text-anchor="middle" fill="#4c1d95">Identity &amp; PKI</text>
+  <text class="node-sub" x="910" y="664" text-anchor="middle">certificats · jetons courts</text>
+
+  <!-- Flux 1 : déclaration -->
+  <path class="edge" d="M 980 126 L 980 342"/>
+  <text class="edge-label" x="992" y="246"><tspan class="edge-num">1</tspan> · déclare</text>
+
+  <!-- Flux 2 : déploiement -->
+  <path class="edge" d="M 730 452 L 468 452"/>
+  <text class="edge-label" x="588" y="441" text-anchor="middle"><tspan class="edge-num">2</tspan> · déploie le pod</text>
+
+  <!-- Flux 7 : accès à la ressource -->
+  <path class="edge" d="M 334 390 L 730 390"/>
+  <text class="edge-label" x="588" y="361" text-anchor="middle"><tspan class="edge-num">7</tspan> · accède à la ressource</text>
+  <text class="edge-label" x="588" y="377" text-anchor="middle">avec le jeton Bearer</text>
+
+  <!-- Flux 3 : demande locale de jeton -->
+  <path class="edge" d="M 130 462 L 130 574"/>
+  <text class="edge-label" x="146" y="512"><tspan class="edge-num">3</tspan> · demande jeton</text>
+  <text class="edge-label" x="146" y="528">loopback 127.0.0.1</text>
+
+  <!-- Flux 6 : réponse locale -->
+  <path class="edge" d="M 295 574 L 295 462"/>
+  <text class="edge-label" x="309" y="512"><tspan class="edge-num">6</tspan> · renvoie</text>
+  <text class="edge-label" x="309" y="528">le jeton court</text>
+
+  <!-- Flux 4 : assertion MSI -->
+  <path class="edge" d="M 334 612 L 730 612"/>
+  <text class="edge-label" x="588" y="601" text-anchor="middle"><tspan class="edge-num">4</tspan> · assertion signée</text>
+
+  <!-- Flux 5 : émission du jeton -->
+  <path class="edge" d="M 730 668 L 334 668"/>
+  <text class="edge-label" x="588" y="657" text-anchor="middle"><tspan class="edge-num">5</tspan> · émet un jeton court</text>
+</svg>
