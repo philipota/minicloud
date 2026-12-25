@@ -51,14 +51,14 @@
 
   <style>
     text { font-family: Roboto, "Segoe UI", Helvetica, Arial, sans-serif; }
-    .cluster-title { font-size: 13px; font-weight: 700; letter-spacing: 0.6px; fill: #475569; }
-    .node-title { font-size: 15px; font-weight: 700; }
-    .node-sub { font-size: 12.5px; font-weight: 500; fill: #334155; }
-    .edge { fill: none; stroke: #475569; stroke-width: 2.2; marker-end: url(#arrow); }
-    .edge-label { font-size: 12.5px; font-weight: 600; fill: #1e293b; }
+    .cluster-title { font-size: 14px; font-weight: 700; letter-spacing: 0.6px; fill: #475569; }
+    .node-title { font-size: 17px; font-weight: 700; }
+    .node-sub { font-size: 14px; font-weight: 500; fill: #334155; }
+    .edge { fill: none; stroke: #475569; stroke-width: 2.4; marker-end: url(#arrow); }
+    .edge-label { font-size: 14px; font-weight: 600; fill: #1e293b; }
     .edge-num { font-weight: 800; fill: #0f172a; }
-    .diagram-title { font-size: 19px; font-weight: 700; fill: #0f172a; }
-    .diagram-sub { font-size: 13px; font-weight: 500; fill: #475569; }
+    .diagram-title { font-size: 21px; font-weight: 700; fill: #0f172a; }
+    .diagram-sub { font-size: 14.5px; font-weight: 500; fill: #475569; }
   </style>
 
   <rect x="0" y="0" width="1200" height="790" fill="#ffffff"/>
