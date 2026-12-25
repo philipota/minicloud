@@ -18,7 +18,7 @@
     <circle cx="345" cy="360" r="84"/>
   </g>
   <g fill="none" stroke="#062b28" stroke-width="34" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M145 352 L145 248 L198 319 L251 248 L251 352"/>
-    <path d="M365.28 271.72 A40 40 0 1 0 365.28 328.28"/>
+    <path d="M131 352 L131 248 L184 319 L237 248 L237 352"/>
+    <path d="M373.77 263.23 A52 52 0 1 0 373.77 336.77"/>
   </g>
 </svg>
