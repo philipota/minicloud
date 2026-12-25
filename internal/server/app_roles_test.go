@@ -151,10 +151,7 @@ func TestAppRolesMappingsClaimsAndBuiltinCLIClient(t *testing.T) {
 		t.Fatalf("userinfo=%d %v", res.StatusCode, info)
 	}
 	introspect := func(token string) map[string]any {
-		res, err := http.PostForm(e.ts.URL+"/identity/acme/v1/introspect", url.Values{"token": {token}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		res := postFormAuthed(t, e.ts.URL+"/identity/acme/v1/introspect", e.ownerToken, url.Values{"token": {token}})
 		var out map[string]any
 		_ = json.NewDecoder(res.Body).Decode(&out)
 		_ = res.Body.Close()

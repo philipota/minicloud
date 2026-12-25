@@ -103,28 +103,35 @@ func RestoreSnapshot(stateDir, snapshotPath string) error {
 		_ = st.Close()
 		return importErr
 	}
-	for _, suffix := range []string{"-wal", "-shm"} {
-		_ = os.Remove(filepath.Join(stateDir, "state.db"+suffix))
-	}
 	tmp := filepath.Join(stateDir, "state.db.restore")
 	src, err := os.Open(snapshotPath)
 	if err != nil {
 		return err
 	}
 	defer src.Close()
-	dst, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	dst, err := os.CreateTemp(stateDir, ".state.db.restore-*")
 	if err != nil {
+		return err
+	}
+	tmp = dst.Name()
+	defer func() { _ = os.Remove(tmp) }()
+	if err := dst.Chmod(0o600); err != nil {
+		_ = dst.Close()
 		return err
 	}
 	if _, err := io.Copy(dst, src); err != nil {
 		_ = dst.Close()
 		return err
 	}
+	if err := dst.Sync(); err != nil {
+		_ = dst.Close()
+		return err
+	}
 	if err := dst.Close(); err != nil {
 		return err
 	}
-	if err := os.Chmod(tmp, 0o600); err != nil {
-		return err
+	for _, suffix := range []string{"-wal", "-shm"} {
+		_ = os.Remove(filepath.Join(stateDir, "state.db"+suffix))
 	}
 	return os.Rename(tmp, filepath.Join(stateDir, "state.db"))
 }

@@ -378,7 +378,8 @@ func Restore(ctx context.Context, archivePath, stateDir, passphraseFile, resourc
 		return err
 	}
 	copyFile := func(src, dst string, mode os.FileMode) error {
-		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		dir := filepath.Dir(dst)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
 		in, err := os.Open(src)
@@ -386,15 +387,32 @@ func Restore(ctx context.Context, archivePath, stateDir, passphraseFile, resourc
 			return err
 		}
 		defer in.Close()
-		out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+		out, err := os.CreateTemp(dir, "."+filepath.Base(dst)+".restore-*")
 		if err != nil {
 			return err
 		}
-		_, err = io.Copy(out, in)
-		if cerr := out.Close(); err == nil {
-			err = cerr
+		tmpName := out.Name()
+		defer func() { _ = os.Remove(tmpName) }()
+		if err := out.Chmod(mode); err != nil {
+			_ = out.Close()
+			return err
 		}
-		return err
+		if _, err = io.Copy(out, in); err != nil {
+			_ = out.Close()
+			return err
+		}
+		if err = out.Sync(); err != nil {
+			_ = out.Close()
+			return err
+		}
+		if err = out.Close(); err != nil {
+			return err
+		}
+		if filepath.Base(dst) == "state.db" {
+			_ = os.Remove(dst + "-wal")
+			_ = os.Remove(dst + "-shm")
+		}
+		return os.Rename(tmpName, dst)
 	}
 	for rel := range manifest.Files {
 		if rel == "state.logical.json" {

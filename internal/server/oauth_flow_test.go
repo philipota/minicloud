@@ -107,10 +107,7 @@ func TestOAuthApplicationsConsentRefreshRevokeIntrospectAndScopes(t *testing.T) 
 
 	// Introspection sees the scoped access token, and API scope + RBAC allow access.
 	introspect := func(token string) map[string]any {
-		res, err := http.PostForm(e.ts.URL+"/identity/acme/v1/introspect", url.Values{"token": {token}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		res := postFormAuthed(t, e.ts.URL+"/identity/acme/v1/introspect", e.ownerToken, url.Values{"token": {token}})
 		var out map[string]any
 		_ = json.NewDecoder(res.Body).Decode(&out)
 		_ = res.Body.Close()
@@ -156,12 +153,12 @@ func TestOAuthApplicationsConsentRefreshRevokeIntrospectAndScopes(t *testing.T) 
 		t.Fatalf("new refresh introspect=%v", info)
 	}
 	// Revocation endpoint invalidates access and refresh tokens.
-	res, _ = http.PostForm(e.ts.URL+"/identity/acme/v1/revoke", url.Values{"token": {refreshed["access_token"].(string)}})
+	res = postFormAuthed(t, e.ts.URL+"/identity/acme/v1/revoke", e.ownerToken, url.Values{"token": {refreshed["access_token"].(string)}})
 	_ = res.Body.Close()
 	if info := introspect(refreshed["access_token"].(string)); info["active"] != false {
 		t.Fatalf("revoked access token active: %v", info)
 	}
-	res, _ = http.PostForm(e.ts.URL+"/identity/acme/v1/revoke", url.Values{"token": {newRefresh}})
+	res = postFormAuthed(t, e.ts.URL+"/identity/acme/v1/revoke", e.ownerToken, url.Values{"token": {newRefresh}})
 	_ = res.Body.Close()
 	if info := introspect(newRefresh); info["active"] != false {
 		t.Fatalf("revoked refresh token active: %v", info)

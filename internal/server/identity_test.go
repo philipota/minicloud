@@ -14,6 +14,23 @@ import (
 	msipkg "github.com/philipota/minicloud/internal/msi"
 )
 
+func postFormAuthed(t *testing.T, target, bearer string, values url.Values) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, target, strings.NewReader(values.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
 func msiSidecarRequest(t *testing.T, baseURL, target string, headers map[string]string) (int, map[string]string, http.Header) {
 	t.Helper()
 	client := &http.Client{Timeout: 5 * time.Second}
@@ -152,10 +169,7 @@ func TestManagedSystemIdentityLifecycleAndSidecarToken(t *testing.T) {
 	// MSI JWTs are registered in the token store: introspection is active and
 	// revocation invalidates the token immediately for every MiniCloud API.
 	introspect := func(token string) map[string]any {
-		resp, ierr := http.PostForm(e.ts.URL+"/identity/acme/v1/introspect", url.Values{"token": {token}})
-		if ierr != nil {
-			t.Fatal(ierr)
-		}
+		resp := postFormAuthed(t, e.ts.URL+"/identity/acme/v1/introspect", e.ownerToken, url.Values{"token": {token}})
 		defer resp.Body.Close()
 		var out map[string]any
 		_ = json.NewDecoder(resp.Body).Decode(&out)
@@ -164,10 +178,7 @@ func TestManagedSystemIdentityLifecycleAndSidecarToken(t *testing.T) {
 	if info := introspect(miToken); info["active"] != true {
 		t.Fatalf("msi introspect active=%v", info)
 	}
-	revokeResp, err := http.PostForm(e.ts.URL+"/identity/acme/v1/revoke", url.Values{"token": {miToken}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	revokeResp := postFormAuthed(t, e.ts.URL+"/identity/acme/v1/revoke", e.ownerToken, url.Values{"token": {miToken}})
 	_ = revokeResp.Body.Close()
 	if info := introspect(miToken); info["active"] != false {
 		t.Fatalf("msi introspect after revoke=%v", info)

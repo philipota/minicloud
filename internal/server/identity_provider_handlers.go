@@ -895,12 +895,38 @@ func (s *Server) handleIdentityUserinfo(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, 200, resp)
 }
 
+func (s *Server) authorizeIdentityTokenManagement(w http.ResponseWriter, r *http.Request, ten domain.Tenant, issuer string) bool {
+	if raw := serverBearerToken(r); raw != "" {
+		if s.deps.Tokens != nil {
+			if p, err := s.deps.Tokens.Authenticate(r.Context(), raw); err == nil && p.TenantUID == ten.UID {
+				return true
+			}
+		}
+		if p, ok := s.principalFromMSIToken(r.Context(), raw); ok && p.TenantUID == ten.UID {
+			return true
+		}
+	}
+	clientID, clientSecret := formClientCredentials(r)
+	if clientID != "" {
+		if client, err := s.lookupOAuthClient(r, ten, clientID); err == nil {
+			if s.authenticateOAuthClient(r, client, clientSecret, issuer) == nil {
+				return true
+			}
+		}
+	}
+	writeErr(w, 401, "invalid_client", "authentification client requise", nil)
+	return false
+}
+
 func (s *Server) handleIdentityRevoke(w http.ResponseWriter, r *http.Request) {
 	ten, ok := s.identityTenant(w, r)
 	if !ok {
 		return
 	}
 	_ = r.ParseForm()
+	if !s.authorizeIdentityTokenManagement(w, r, ten, s.identityIssuer(r, r.PathValue("tenant"))) {
+		return
+	}
 	raw := firstNonEmpty(r.FormValue("token"))
 	if raw != "" {
 		_ = s.deps.Tokens.RevokeRaw(r.Context(), raw)
@@ -916,6 +942,9 @@ func (s *Server) handleIdentityIntrospect(w http.ResponseWriter, r *http.Request
 		return
 	}
 	_ = r.ParseForm()
+	if !s.authorizeIdentityTokenManagement(w, r, ten, s.identityIssuer(r, r.PathValue("tenant"))) {
+		return
+	}
 	raw := firstNonEmpty(r.FormValue("token"))
 	if tok, p, ok := s.deps.Tokens.Inspect(r.Context(), raw); ok && p.TenantUID == ten.UID {
 		sub := p.Subject

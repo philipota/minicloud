@@ -102,3 +102,18 @@ func TestProjectAndGroupDeletionRejectsLockedResources(t *testing.T) {
 		t.Fatalf("resource after refused delete=%d", st)
 	}
 }
+
+func TestResourceHostUniqueness(t *testing.T) {
+	e := newEnv(t)
+	p := "/api/v1/tenants/acme"
+	e.do("POST", p+"/projects", e.ownerToken, map[string]string{"name": "prod"}, nil)
+	e.do("POST", p+"/projects/prod/resourceGroups", e.ownerToken, map[string]string{"name": "apps"}, nil)
+	base := p + "/projects/prod/resourceGroups/apps/providers/db/postgresql/"
+	spec := map[string]any{"storageGb": 10, "exposure": "public", "host": "App.Customer-A.example.test."}
+	if st, body, _ := e.do("PUT", base+"first", e.ownerToken, map[string]any{"plan": "small", "spec": spec}, nil); st != 202 {
+		t.Fatalf("first host=%d %v", st, body)
+	}
+	if st, body, _ := e.do("PUT", base+"second", e.ownerToken, map[string]any{"plan": "small", "spec": map[string]any{"storageGb": 10, "exposure": "public", "host": "app.customer-a.example.test"}}, nil); st != 409 || body["error"] == nil {
+		t.Fatalf("duplicate host=%d %v", st, body)
+	}
+}

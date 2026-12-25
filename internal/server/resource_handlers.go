@@ -62,6 +62,10 @@ func (s *Server) handleResourcePut(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 409, "locked", "ressource verrouillée", nil)
 			return
 		}
+		if errors.Is(err, resources.ErrHostConflict) {
+			writeErr(w, 409, "host_conflict", err.Error(), nil)
+			return
+		}
 		if errors.Is(err, store.ErrStaleGeneration) {
 			writeErr(w, 409, "precondition_failed", "génération obsolète", nil)
 			return
@@ -83,6 +87,10 @@ func (s *Server) handleResourcePut(w http.ResponseWriter, r *http.Request) {
 	created, op, err := s.deps.Resources.Create(r.Context(), p.UID, ten.Name, proj.Name, rg.Name, cur, r.Header.Get("Idempotency-Key"))
 	if errors.Is(err, store.ErrConflict) {
 		writeErr(w, 409, "conflict", "ressource existante", nil)
+		return
+	}
+	if errors.Is(err, resources.ErrHostConflict) {
+		writeErr(w, 409, "host_conflict", err.Error(), nil)
 		return
 	}
 	if err != nil {

@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -20,6 +22,58 @@ var ErrReplacementRequired = errors.New("replacement required")
 var ErrLocked = errors.New("resource locked")
 var ErrPreconditionFailed = errors.New("precondition failed")
 var ErrPermissionDenied = errors.New("permission denied")
+var ErrHostConflict = errors.New("host already in use")
+
+var resourceHostRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+
+func normalizeResourceHost(raw string) (string, error) {
+	host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(raw), "."))
+	if host == "" {
+		return "", nil
+	}
+	if strings.ContainsAny(host, " \t\r\n/\\@:") || len(host) > 253 || !resourceHostRE.MatchString(host) {
+		return "", fmt.Errorf("nom d'hôte invalide: %q", raw)
+	}
+	return host, nil
+}
+
+func (s *Service) validateResourceHost(ctx context.Context, desired domain.Resource) error {
+	var spec struct {
+		Host string `json:"host"`
+	}
+	if len(desired.Spec) == 0 {
+		return nil
+	}
+	_ = json.Unmarshal(desired.Spec, &spec)
+	host, err := normalizeResourceHost(spec.Host)
+	if err != nil || host == "" {
+		return err
+	}
+	if s.store == nil {
+		return nil
+	}
+	items, err := s.store.ListResources(ctx, "", "", "")
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if item.UID == desired.UID || len(item.Spec) == 0 {
+			continue
+		}
+		var other struct {
+			Host string `json:"host"`
+		}
+		_ = json.Unmarshal(item.Spec, &other)
+		otherHost, herr := normalizeResourceHost(other.Host)
+		if herr != nil {
+			continue
+		}
+		if otherHost == host {
+			return fmt.Errorf("%w: %s", ErrHostConflict, host)
+		}
+	}
+	return nil
+}
 
 type UpdateDecision struct {
 	InPlace, Restart, Replace bool
@@ -132,6 +186,9 @@ func (s *Service) Create(ctx context.Context, actor, tenant, project, group stri
 	if err := ValidateSpec(rt, desired.Spec); err != nil {
 		return domain.Resource{}, domain.Operation{}, err
 	}
+	if err := s.validateResourceHost(ctx, desired); err != nil {
+		return domain.Resource{}, domain.Operation{}, err
+	}
 	if desired.Plan == "" {
 		desired.Plan = "small"
 	}
@@ -225,6 +282,9 @@ func (s *Service) Update(ctx context.Context, actor string, current, desired dom
 		return domain.Resource{}, domain.Operation{}, err
 	}
 	if err := ValidateSpec(rt, desired.Spec); err != nil {
+		return domain.Resource{}, domain.Operation{}, err
+	}
+	if err := s.validateResourceHost(ctx, desired); err != nil {
 		return domain.Resource{}, domain.Operation{}, err
 	}
 	decision, err := s.Plan(ctx, current, desired)

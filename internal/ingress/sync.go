@@ -56,6 +56,9 @@ func RoutesFromStore(ctx context.Context, st *store.Store) (map[string]string, e
 		if strings.EqualFold(strings.TrimSpace(spec.Exposure), "public") {
 			if host, herr := normalizeHost(spec.Host); herr == nil {
 				if port := outputPort(r.Outputs["port"]); port > 0 {
+					if _, exists := routes[host]; exists {
+						return nil, fmt.Errorf("hôte déjà utilisé par une autre ressource: %s", host)
+					}
 					routes[host] = net.JoinHostPort(targetHost, fmt.Sprintf("%d", port))
 				}
 			}
