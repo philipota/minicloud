@@ -1144,6 +1144,48 @@ func runSettings(ctx context.Context, client *APIClient, env *Env, globals Globa
 	}
 }
 
+func isTerminalOperationStatus(status string) bool {
+	switch status {
+	case "Succeeded", "Failed", "Canceled", "Cancelled":
+		return true
+	default:
+		return false
+	}
+}
+
+func waitCLIOperation(ctx context.Context, client *APIClient, uid string, op map[string]any) (map[string]any, error) {
+	if isTerminalOperationStatus(strField(op, "status")) {
+		return op, nil
+	}
+	pollCtx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	defer cancel()
+	delay := 200 * time.Millisecond
+	for {
+		if err := pollCtx.Err(); err != nil {
+			return op, fmt.Errorf("attente de l'opération %s interrompue: %w", uid, err)
+		}
+		var next map[string]any
+		if err := client.Do(pollCtx, http.MethodGet, "/api/v1/operations/"+esc(uid), nil, &next); err != nil {
+			return op, err
+		}
+		op = next
+		if isTerminalOperationStatus(strField(op, "status")) {
+			return op, nil
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-pollCtx.Done():
+			timer.Stop()
+			return op, fmt.Errorf("attente de l'opération %s interrompue: %w", uid, pollCtx.Err())
+		case <-timer.C:
+		}
+		delay *= 2
+		if delay > 2*time.Second {
+			delay = 2 * time.Second
+		}
+	}
+}
+
 func runAuditOperations(ctx context.Context, client *APIClient, env *Env, globals Globals, args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: audit list|operations ...")
@@ -1201,9 +1243,21 @@ func runAuditOperations(ctx context.Context, client *APIClient, env *Env, global
 			if len(args) < 3 {
 				return errors.New("id requis")
 			}
+			uid := args[2]
 			var out map[string]any
-			if err := client.Do(ctx, http.MethodPost, "/api/v1/operations/"+esc(args[2])+"/run", nil, &out); err != nil {
+			if err := client.Do(ctx, http.MethodPost, "/api/v1/operations/"+esc(uid)+"/run", nil, &out); err != nil {
 				return err
+			}
+			out, err := waitCLIOperation(ctx, client, uid, out)
+			if err != nil {
+				return err
+			}
+			switch status := strField(out, "status"); status {
+			case "Failed", "Canceled", "Cancelled":
+				if msg := strField(out, "error"); msg != "" {
+					return fmt.Errorf("opération %s %s: %s", uid, strings.ToLower(status), msg)
+				}
+				return fmt.Errorf("opération %s %s", uid, strings.ToLower(status))
 			}
 			return writeCommandOutput(env, globals, out, nil)
 		default:

@@ -254,9 +254,11 @@ minicloud operations run <operationUid>
 minicloud notify message publish --resource <notifyUid> --title "Alerte" --message "Texte"
 ```
 
-Les réglages sont versionnés et validés avant écriture. Le contrôleur
-d'auto-administration traite les opérations en attente, détecte les dérives et
-peut réconcilier automatiquement les ressources selon la section `autonomy`.
+`minicloud operations run` déclenche l'opération (`202 Accepted`) puis attend
+son statut terminal. Les réglages sont versionnés et validés avant écriture. Le
+contrôleur d'auto-administration traite les opérations en attente, détecte les
+dérives et peut réconcilier automatiquement les ressources selon la section
+`autonomy`.
 
 `minicloud platform dbstudio` pilote le service **MiniCloud Database Studio**
 déployé par MiniCloud (`dbstudio/studio` + `sql/postgresql` de gouvernance dans

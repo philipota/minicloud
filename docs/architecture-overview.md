@@ -182,8 +182,10 @@ Points clés :
 - **Validation** : `decodeJSON` strict, validation des noms, schémas JSON des
   ressources, vérification des verrous et quotas.
 - **Asynchronisme** : toute opération longue (création de ressource, action,
-  sauvegarde, rotation) crée une opération tracée ; le client peut interroger
-  `GET /api/v1/operations/{uid}` ou `POST .../run`.
+  sauvegarde, rotation) crée une opération tracée ; `POST .../run` déclenche
+  l'exécution en arrière-plan et répond `202 Accepted`, puis le client interroge
+  `GET /api/v1/operations/{uid}` jusqu'à un statut terminal (`Succeeded`,
+  `Failed` ou `Canceled`).
 - **Audit** : chaque mutation et action sensible écrit un événement d'audit
   avec principal, tenant, cible, résultat et détails expurgés.
 

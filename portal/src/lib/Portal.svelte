@@ -104,6 +104,23 @@
   const base = () => `/api/v1/tenants/${encodeURIComponent(app.tenant.name)}`;
   const sharedServiceIds = ["chat", "meet", "drive", "vpn"];
 
+  async function waitForOperation(op: any) {
+    const terminal = new Set(["Succeeded", "Failed", "Canceled", "Cancelled"]);
+    const uid = op?.uid;
+    if (!uid) return op;
+    let current = op;
+    let delay = 200;
+    const deadline = Date.now() + 30 * 60 * 1000;
+    while (!terminal.has(String(current?.status || ""))) {
+      if (Date.now() > deadline) throw new Error(`Opération ${uid} non terminée (timeout)`);
+      current = await api.get(`/api/v1/operations/${encodeURIComponent(uid)}`);
+      if (terminal.has(String(current?.status || ""))) break;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      delay = Math.min(delay * 2, 2000);
+    }
+    return current;
+  }
+
   function setURL(path: string, replace = false) {
     if (typeof window === "undefined") return;
     if (window.location.pathname + window.location.search === path) return;
@@ -712,7 +729,15 @@
     },
     resourcePath,
     async runOperation(op: any) {
-      if (op?.uid) await api.post(`/api/v1/operations/${encodeURIComponent(op.uid)}/run`);
+      if (!op?.uid) return op;
+      const accepted = await api.post(`/api/v1/operations/${encodeURIComponent(op.uid)}/run`);
+      const finalOp = await waitForOperation(accepted?.uid ? accepted : op);
+      const status = String(finalOp?.status || "");
+      if (status === "Failed" || status === "Canceled" || status === "Cancelled") {
+        const message = finalOp?.error ? `Opération ${finalOp.uid || op.uid} échouée : ${finalOp.error}` : `Opération ${finalOp.uid || op.uid} ${status.toLowerCase()}`;
+        throw new Error(message);
+      }
+      return finalOp;
     },
     async createResource(draft: any) {
       app.busy = true; clearError(); app.notice = "";

@@ -63,6 +63,16 @@ func newCLITestServer(t *testing.T) *cliTestServer {
 			_ = json.NewEncoder(w).Encode(map[string]any{"operation": map[string]any{"uid": "op-del"}})
 		case p == "/api/v1/settings/identity" && r.Method == http.MethodGet:
 			_ = json.NewEncoder(w).Encode(map[string]any{"section": "identity", "version": 3, "value": map[string]any{"issuer": "https://id.example.test"}})
+		case p == "/api/v1/operations/op-run/run" && r.Method == http.MethodPost:
+			w.WriteHeader(http.StatusAccepted)
+			_ = json.NewEncoder(w).Encode(map[string]any{"uid": "op-run", "status": "Pending"})
+		case p == "/api/v1/operations/op-run" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode(map[string]any{"uid": "op-run", "status": "Succeeded", "progress": 100})
+		case p == "/api/v1/operations/op-fail/run" && r.Method == http.MethodPost:
+			w.WriteHeader(http.StatusAccepted)
+			_ = json.NewEncoder(w).Encode(map[string]any{"uid": "op-fail", "status": "Pending"})
+		case p == "/api/v1/operations/op-fail" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode(map[string]any{"uid": "op-fail", "status": "Failed", "error": "boom"})
 		case p == "/api/v1/settings/identity/plan" && r.Method == http.MethodPost:
 			_ = json.NewEncoder(w).Encode(map[string]any{"valid": true})
 		case p == "/api/v1/roles" && r.Method == http.MethodPost:
@@ -250,5 +260,24 @@ func TestExtendedCoreCommands(t *testing.T) {
 	last = reqs[len(reqs)-1]
 	if last.Method != "POST" || last.Path != "/api/v1/settings/identity/plan" || !strings.Contains(last.Body, `"issuer":"x"`) {
 		t.Fatalf("settings plan request=%+v", last)
+	}
+	before := len(srv.requestsSnapshot())
+	env, out, errOut = cliEnvForServer(t, srv.ts)
+	if code := Run([]string{"operations", "run", "op-run"}, env); code != 0 || !strings.Contains(out.String(), "Succeeded") {
+		t.Fatalf("operations run code=%d out=%s err=%s", code, out.String(), errOut.String())
+	}
+	reqs = srv.requestsSnapshot()
+	if len(reqs) < before+2 {
+		t.Fatalf("operations run should poll the operation: %+v", reqs[before:])
+	}
+	if reqs[len(reqs)-2].Method != "POST" || reqs[len(reqs)-2].Path != "/api/v1/operations/op-run/run" {
+		t.Fatalf("operations run trigger request=%+v", reqs[len(reqs)-2])
+	}
+	if last = reqs[len(reqs)-1]; last.Method != "GET" || last.Path != "/api/v1/operations/op-run" {
+		t.Fatalf("operations run poll request=%+v", last)
+	}
+	env, _, errOut = cliEnvForServer(t, srv.ts)
+	if code := Run([]string{"operations", "run", "op-fail"}, env); code != 1 || !strings.Contains(errOut.String(), "boom") {
+		t.Fatalf("failed operations run code=%d err=%s", code, errOut.String())
 	}
 }

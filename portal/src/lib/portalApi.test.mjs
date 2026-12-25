@@ -61,6 +61,8 @@ test("Portal surfaces expose VPN self-service, DB credentials, health and PKI", 
     "/credentials/\" + encodeURIComponent(leaseUid)",
     "/api/v1/health",
     "/api/v1/pki/status",
+    "async function waitForOperation",
+    "/api/v1/operations/${encodeURIComponent(uid)}",
   ]) {
     assert.ok(portal.includes(marker), `Portal.svelte missing ${marker}`);
   }
