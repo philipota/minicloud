@@ -614,6 +614,9 @@ func (s *Store) SetManagedIdentityCertificateFingerprintByPrincipal(ctx context.
 }
 
 func (s *Store) DeleteManagedIdentityByResource(ctx context.Context, resourceUID string) error {
+	if _, err := s.client.ResourceIdentityAssignment.Delete().Where(resourceidentityassignment.ResourceUIDEQ(resourceUID)).Exec(ctx); err != nil {
+		return err
+	}
 	mi, err := s.GetManagedIdentityByResource(ctx, resourceUID)
 	if errors.Is(err, ErrNotFound) {
 		return nil
@@ -621,7 +624,6 @@ func (s *Store) DeleteManagedIdentityByResource(ctx context.Context, resourceUID
 	if err != nil {
 		return err
 	}
-	_, _ = s.client.ResourceIdentityAssignment.Delete().Where(resourceidentityassignment.ResourceUIDEQ(resourceUID)).Exec(ctx)
 	return s.DeletePrincipal(ctx, mi.PrincipalUID)
 }
 

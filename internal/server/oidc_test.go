@@ -69,7 +69,7 @@ func TestPortalOIDCLoginSessionCSRFAndAPI(t *testing.T) {
 			mu.Unlock()
 			now := time.Now().Unix()
 			header, _ := json.Marshal(map[string]any{"alg": "RS256", "typ": "JWT", "kid": "k1"})
-			payload, _ := json.Marshal(map[string]any{"iss": oidc.URL, "aud": "portal", "sub": "sub-alice", "email": "alice@example.test", "name": "Alice", "groups": []string{"admins"}, "nonce": nonce, "iat": now, "exp": now + 600})
+			payload, _ := json.Marshal(map[string]any{"iss": oidc.URL, "aud": "portal", "sub": "sub-alice", "email": "alice@example.test", "email_verified": true, "name": "Alice", "groups": []string{"admins"}, "nonce": nonce, "iat": now, "exp": now + 600})
 			enc := base64.RawURLEncoding.EncodeToString
 			signing := enc(header) + "." + enc(payload)
 			sum := sha256.Sum256([]byte(signing))

@@ -13,7 +13,22 @@ import (
 	"time"
 
 	"github.com/philipota/minicloud/internal/cloudcompat"
+	"github.com/philipota/minicloud/internal/domain"
 )
+
+func seedTokenPrincipal(t *testing.T, e *testEnv, uid, kind string) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := e.st.GetPrincipal(ctx, uid); err != nil {
+		if err := e.st.CreateServicePrincipal(ctx, domain.Principal{UID: uid, Kind: kind, TenantUID: e.ten.UID, Name: uid}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ra, _ := domain.NewUID()
+	if err := e.st.CreateRoleAssignment(ctx, domain.RoleAssignment{UID: ra, PrincipalUID: uid, Role: "owner", ScopeType: string(domain.ScopeTenant), ScopeUID: e.ten.UID, TenantUID: e.ten.UID}); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func tokenRequest(t *testing.T, baseURL, token string, payload any, extraHeaders map[string]string) (int, []byte, http.Header) {
 	t.Helper()
@@ -61,6 +76,8 @@ func decodeCloudTokenError(t *testing.T, raw []byte) cloudcompat.ErrorResponse {
 
 func TestSQLTokenGatewayMSISPNAndRefusals(t *testing.T) {
 	e := newEnv(t)
+	seedTokenPrincipal(t, e, "msi-object-42", "managed_identity")
+	seedTokenPrincipal(t, e, "spn-object-7", "service_principal")
 	now := time.Now().UTC()
 	const (
 		msiToken   = "sql-msi-token-sensitive"
@@ -205,6 +222,8 @@ func TestSQLTokenGatewayMSISPNAndRefusals(t *testing.T) {
 
 func TestCacheTokenGatewayMSISPNAndRefusals(t *testing.T) {
 	e := newEnv(t)
+	seedTokenPrincipal(t, e, "cache-msi-1", "managed_identity")
+	seedTokenPrincipal(t, e, "cache-spn-2", "service_principal")
 	now := time.Now().UTC()
 	const (
 		msiToken      = "cache-msi-token-sensitive"

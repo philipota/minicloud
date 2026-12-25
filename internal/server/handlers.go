@@ -250,6 +250,19 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "invalid_json", "JSON invalide", nil)
 		return
 	}
+	if settings.Section(r.PathValue("section")) == settings.SectionIdentity {
+		var identityCfg map[string]string
+		if err := json.Unmarshal(raw, &identityCfg); err != nil {
+			writeErr(w, 422, "validation_error", "configuration identity invalide", nil)
+			return
+		}
+		if issuer := strings.TrimSpace(identityCfg["issuer"]); issuer != "" {
+			if err := auth.ValidateExternalIssuerURL(issuer); err != nil {
+				writeErr(w, 422, "validation_error", err.Error(), nil)
+				return
+			}
+		}
+	}
 	expect := int64(0)
 	if tag := strings.Trim(r.Header.Get("If-Match"), `"`); tag != "" {
 		expect = parseInt(tag)

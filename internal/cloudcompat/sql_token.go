@@ -422,9 +422,16 @@ func (g *SQLTokenGateway) Authenticate(ctx context.Context, req SQLAuthRequest) 
 	if err != nil {
 		return SQLCredential{}, err
 	}
-	permission := strings.TrimSpace(req.Permission)
+	required := strings.TrimSpace(g.cfg.RequiredPermission)
+	requested := strings.TrimSpace(req.Permission)
+	if required != "" {
+		if _, err := authorizeServiceTokenScope(claims, ServiceSQL, required); err != nil {
+			return SQLCredential{}, err
+		}
+	}
+	permission := requested
 	if permission == "" {
-		permission = strings.TrimSpace(g.cfg.RequiredPermission)
+		permission = required
 	}
 	if _, err := authorizeServiceTokenScope(claims, ServiceSQL, permission); err != nil {
 		return SQLCredential{}, err

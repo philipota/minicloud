@@ -3,13 +3,10 @@ package auth
 import (
 	"context"
 	"crypto/sha256"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -21,10 +18,11 @@ import (
 )
 
 type OIDCIdentity struct {
-	Subject string
-	Email   string
-	Name    string
-	Groups  []string
+	Subject       string
+	Email         string
+	EmailVerified bool
+	Name          string
+	Groups        []string
 }
 
 type oidcFlow struct {
@@ -44,22 +42,7 @@ type OIDCManager struct {
 }
 
 func newOIDCHTTPClient(caFile string) (*http.Client, error) {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	if strings.TrimSpace(caFile) != "" {
-		pem, err := os.ReadFile(caFile)
-		if err != nil {
-			return nil, err
-		}
-		pool, _ := x509.SystemCertPool()
-		if pool == nil {
-			pool = x509.NewCertPool()
-		}
-		if !pool.AppendCertsFromPEM(pem) {
-			return nil, errors.New("CA PEM invalide")
-		}
-		transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
-	}
-	return &http.Client{Transport: transport, Timeout: 15 * time.Second}, nil
+	return NewExternalOIDCHTTPClient(15*time.Second, caFile)
 }
 
 func NewOIDCManager(ctx context.Context, issuer, clientID, clientSecret, redirectURL, caFile string) (*OIDCManager, error) {
@@ -133,6 +116,7 @@ func (m *OIDCManager) Start() (string, string, error) {
 
 type oidcFlowClaims struct {
 	Email             string          `json:"email"`
+	EmailVerified     bool            `json:"email_verified"`
 	Name              string          `json:"name"`
 	PreferredUsername string          `json:"preferred_username"`
 	Groups            json.RawMessage `json:"groups"`
@@ -212,5 +196,5 @@ func (m *OIDCManager) Exchange(ctx context.Context, state, code string) (OIDCIde
 	if name == "" {
 		name = claims.PreferredUsername
 	}
-	return OIDCIdentity{Subject: sub, Email: claims.Email, Name: name, Groups: parseGroups(claims.Groups)}, nil
+	return OIDCIdentity{Subject: sub, Email: claims.Email, EmailVerified: claims.EmailVerified, Name: name, Groups: parseGroups(claims.Groups)}, nil
 }

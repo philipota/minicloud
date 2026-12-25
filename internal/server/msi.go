@@ -348,14 +348,24 @@ func (s *Server) verifyFederatedAssertion(ctx context.Context, mi domain.Managed
 	if err != nil {
 		return domain.Principal{}, err
 	}
+	client, cerr := auth.NewExternalOIDCHTTPClient(15*time.Second, "")
+	if cerr != nil {
+		return domain.Principal{}, cerr
+	}
 	for _, cred := range creds {
-		provider, err := oidc.NewProvider(ctx, cred.Issuer)
+		if err := auth.ValidateExternalIssuerURL(cred.Issuer); err != nil {
+			continue
+		}
+		pctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		provider, err := oidc.NewProvider(oidc.ClientContext(pctx, client), cred.Issuer)
+		cancel()
 		if err != nil {
 			continue
 		}
+		verifyCtx, verifyCancel := context.WithTimeout(ctx, 15*time.Second)
 		for _, aud := range cred.Audiences {
 			verifier := provider.Verifier(&oidc.Config{ClientID: aud})
-			token, err := verifier.Verify(ctx, assertion)
+			token, err := verifier.Verify(oidc.ClientContext(verifyCtx, client), assertion)
 			if err != nil {
 				continue
 			}
@@ -370,10 +380,13 @@ func (s *Server) verifyFederatedAssertion(ctx context.Context, mi domain.Managed
 			}
 			p, err := s.deps.Store.GetPrincipal(ctx, mi.PrincipalUID)
 			if err != nil || p.Disabled || p.TenantUID != mi.TenantUID {
+				verifyCancel()
 				return domain.Principal{}, errors.New("identité managée désactivée")
 			}
+			verifyCancel()
 			return p, nil
 		}
+		verifyCancel()
 	}
 	return domain.Principal{}, errors.New("assertion fédérée invalide")
 }

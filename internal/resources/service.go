@@ -8,6 +8,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/philipota/minicloud/internal/audit"
@@ -101,15 +102,40 @@ type Observer interface {
 type Deprovisioner interface {
 	Deprovision(ctx context.Context, r domain.Resource) error
 }
+type DeletionHook func(context.Context, domain.Resource)
+
 type Service struct {
-	store     *store.Store
-	catalog   *catalog.Registry
-	ops       *operations.Manager
-	audit     *audit.Logger
-	quota     *quota.Service
-	providers map[string]Provider
-	owner     string
-	leaseTTL  time.Duration
+	store         *store.Store
+	catalog       *catalog.Registry
+	ops           *operations.Manager
+	audit         *audit.Logger
+	quota         *quota.Service
+	providers     map[string]Provider
+	owner         string
+	leaseTTL      time.Duration
+	cleanupMu     sync.Mutex
+	deletionHooks []DeletionHook
+}
+
+// AddDeletionHook registers a best-effort cleanup callback invoked after a
+// resource control-plane record is deleted (for example to erase Key Vault
+// snapshots and dependent secrets).
+func (s *Service) AddDeletionHook(hook DeletionHook) {
+	if s == nil || hook == nil {
+		return
+	}
+	s.cleanupMu.Lock()
+	s.deletionHooks = append(s.deletionHooks, hook)
+	s.cleanupMu.Unlock()
+}
+
+func (s *Service) runDeletionHooks(ctx context.Context, r domain.Resource) {
+	s.cleanupMu.Lock()
+	hooks := append([]DeletionHook(nil), s.deletionHooks...)
+	s.cleanupMu.Unlock()
+	for _, hook := range hooks {
+		hook(ctx, r)
+	}
 }
 
 func NewService(st *store.Store, cat *catalog.Registry, ops *operations.Manager, al *audit.Logger, q *quota.Service) *Service {
@@ -368,6 +394,7 @@ func (s *Service) RunOperation(ctx context.Context, opUID string) error {
 			return fail(20, err)
 		}
 		_ = s.store.DeleteManagedIdentityByResource(leaseCtx, r.UID)
+		s.runDeletionHooks(leaseCtx, r)
 		return s.ops.TransitionOwned(leaseCtx, opUID, s.owner, domain.OpSucceeded, 100, "")
 	}
 	if op.TargetGeneration != r.Generation {

@@ -336,14 +336,15 @@ func checkNoExternalDetails(t *testing.T, raw string) {
 }
 
 type fakeOIDC struct {
-	server *httptest.Server
-	mu     sync.Mutex
-	sub    string
-	email  string
-	name   string
-	groups []string
-	key    *rsa.PrivateKey
-	codes  map[string]string
+	server        *httptest.Server
+	mu            sync.Mutex
+	sub           string
+	email         string
+	name          string
+	groups        []string
+	emailVerified *bool
+	key           *rsa.PrivateKey
+	codes         map[string]string
 }
 
 func newFakeOIDC(t *testing.T) *fakeOIDC {
@@ -377,10 +378,14 @@ func newFakeOIDC(t *testing.T) *fakeOIDC {
 			nonce := f.codes[code]
 			delete(f.codes, code)
 			sub, email, name, groups := f.sub, f.email, f.name, append([]string{}, f.groups...)
+			emailVerified := true
+			if f.emailVerified != nil {
+				emailVerified = *f.emailVerified
+			}
 			f.mu.Unlock()
 			now := time.Now().Unix()
 			header, _ := json.Marshal(map[string]any{"alg": "RS256", "typ": "JWT", "kid": "k1"})
-			payload, _ := json.Marshal(map[string]any{"iss": f.server.URL, "aud": "portal", "sub": sub, "email": email, "name": name, "groups": groups, "nonce": nonce, "iat": now, "exp": now + 600})
+			payload, _ := json.Marshal(map[string]any{"iss": f.server.URL, "aud": "portal", "sub": sub, "email": email, "email_verified": emailVerified, "name": name, "groups": groups, "nonce": nonce, "iat": now, "exp": now + 600})
 			enc := base64.RawURLEncoding.EncodeToString
 			signing := enc(header) + "." + enc(payload)
 			sum := sha256.Sum256([]byte(signing))

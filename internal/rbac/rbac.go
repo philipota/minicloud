@@ -76,7 +76,8 @@ func ValidRole(role string) bool { _, ok := BuiltInRoles[role]; return ok }
 // come from a direct assignment, a group, or a custom role.
 func IsForbiddenForManagedIdentity(action Action) bool {
 	switch action {
-	case ActionRBACManage, ActionProvidersManage, ActionServicePrincipalsManage, ActionSettingsManage:
+	case ActionRBACManage, ActionProvidersManage, ActionServicePrincipalsManage, ActionSettingsManage,
+		ActionBackupsManage:
 		return true
 	default:
 		return false

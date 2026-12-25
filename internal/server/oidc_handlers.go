@@ -53,6 +53,9 @@ func (s *Server) oidcFromSettings(r *http.Request) (*auth.OIDCManager, error) {
 	if issuer == "" || clientID == "" || clientSecret == "" {
 		return nil, errors.New("OIDC non configuré")
 	}
+	if err := auth.ValidateExternalIssuerURL(issuer); err != nil {
+		return nil, err
+	}
 	sum := sha256.Sum256([]byte(issuer + "|" + clientID + "|" + clientSecret + "|" + s.redirectURI(r)))
 	key := hex.EncodeToString(sum[:])
 	s.oidcMu.Lock()
@@ -124,16 +127,21 @@ func (s *Server) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "accès refusé", http.StatusForbidden)
 				return
 			}
-			if existing, ferr := s.deps.Store.FindUserByEmail(ctx, tenUID, ident.Email); ferr == nil {
-				if existing.Disabled {
-					http.Error(w, "accès refusé", http.StatusForbidden)
+			linked := false
+			if ident.EmailVerified {
+				if existing, ferr := s.deps.Store.FindUserByEmail(ctx, tenUID, ident.Email); ferr == nil {
+					if existing.Disabled {
+						http.Error(w, "accès refusé", http.StatusForbidden)
+						return
+					}
+					p, err = s.deps.Store.SyncFederatedUserGroups(ctx, existing.TenantUID, existing.Subject, ident.Groups)
+					linked = true
+				} else if ferr != nil && !errors.Is(ferr, store.ErrNotFound) {
+					http.Error(w, "provisionnement utilisateur impossible", http.StatusInternalServerError)
 					return
 				}
-				p, err = s.deps.Store.SyncFederatedUserGroups(ctx, existing.TenantUID, existing.Subject, ident.Groups)
-			} else if ferr != nil && !errors.Is(ferr, store.ErrNotFound) {
-				http.Error(w, "provisionnement utilisateur impossible", http.StatusInternalServerError)
-				return
-			} else {
+			}
+			if !linked {
 				p, err = s.deps.Store.UpsertUserBySubject(ctx, tenUID, ident.Subject, ident.Email, ident.Name, ident.Groups)
 			}
 		} else if err == nil {

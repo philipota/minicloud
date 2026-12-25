@@ -86,9 +86,31 @@ func (s *Server) AttachGatewayManager(manager *gatewayruntime.Manager) {
 // the token handlers. Callers can attach it with AttachGatewayManager.
 func (s *Server) NewGatewayManager() (*gatewayruntime.Manager, error) {
 	return gatewayruntime.NewManager(gatewayruntime.ManagerConfig{
-		TokenVerifier:           s.tokenVerifier(),
-		SQLRequiredPermission:   string(rbac.ActionResourcesAction),
-		CacheRequiredPermission: string(rbac.ActionResourcesRead),
+		TokenVerifier:            s.tokenVerifier(),
+		TokenVerifierForResource: s.gatewayTokenVerifier,
+		SQLRequiredPermission:    string(rbac.ActionResourcesAction),
+		CacheRequiredPermission:  string(rbac.ActionResourcesRead),
+	})
+}
+
+func (s *Server) gatewayTokenVerifier(resourceUID string, protocol cloudcompat.GatewayProtocol) cloudcompat.TokenVerifier {
+	return cloudcompat.TokenVerifierFunc(func(ctx context.Context, raw string) (cloudcompat.TokenClaims, error) {
+		claims, err := s.tokenVerifier().VerifyToken(ctx, raw)
+		if err != nil {
+			return cloudcompat.TokenClaims{}, err
+		}
+		principalID := firstNonEmpty(claims.ObjectID, claims.ClientID, claims.Subject)
+		identity := cloudcompat.TokenIdentity{
+			Kind: claims.Kind, PrincipalID: strings.TrimSpace(principalID), TenantID: claims.TenantID,
+		}
+		action := rbac.ActionResourcesAction
+		if protocol == cloudcompat.GatewayProtocolValkey {
+			action = rbac.ActionResourcesRead
+		}
+		if !s.authorizeCloudToken(ctx, identity, action, resourceUID) {
+			return cloudcompat.TokenClaims{}, cloudcompat.ErrTokenScope
+		}
+		return claims, nil
 	})
 }
 

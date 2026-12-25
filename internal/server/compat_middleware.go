@@ -16,6 +16,7 @@ import (
 
 	"github.com/philipota/minicloud/internal/auth"
 	"github.com/philipota/minicloud/internal/cloudcompat"
+	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/keyvault"
 	"github.com/philipota/minicloud/internal/rbac"
 	"github.com/philipota/minicloud/internal/secrets"
@@ -40,6 +41,28 @@ func (s *Server) keyVaultState() *keyVaultServerState {
 	state := &keyVaultServerState{services: map[string]*persistentKeyVaultService{}}
 	actual, _ := keyVaultStates.LoadOrStore(s, state)
 	return actual.(*keyVaultServerState)
+}
+
+func (s *Server) removeKeyVaultService(tenantUID, vault string) {
+	state := s.keyVaultState()
+	key := strings.TrimSpace(tenantUID) + "|" + strings.TrimSpace(vault)
+	state.mu.Lock()
+	delete(state.services, key)
+	state.mu.Unlock()
+}
+
+func (s *Server) cleanupDeletedResource(ctx context.Context, r domain.Resource) {
+	if r.Provider == "security" && r.Type == "keyvault" {
+		s.removeKeyVaultService(r.TenantUID, r.Name)
+		if snapshot := keyVaultSnapshotPath(s.cfg.StateDir, r.TenantUID, r.Name); snapshot != "" {
+			_ = os.Remove(snapshot)
+		}
+	}
+	if s.deps.Secrets != nil {
+		for _, ref := range r.SecretRefs {
+			_ = s.deps.Secrets.Delete(ctx, r.TenantUID, ref)
+		}
+	}
 }
 
 func (s *Server) keyVaultService(tenantUID, vault, baseURL string) *persistentKeyVaultService {

@@ -20,6 +20,14 @@ import (
 
 const sharedServicesConfigSection = "shared-services"
 
+func sharedServicesConfigSectionFor(tenantUID string) string {
+	tenantUID = strings.TrimSpace(tenantUID)
+	if tenantUID == "" {
+		return sharedServicesConfigSection
+	}
+	return sharedServicesConfigSection + ":" + tenantUID
+}
+
 type sharedServicesAdminState struct {
 	mu               sync.Mutex
 	routesRegistered bool
@@ -110,18 +118,30 @@ func cloneSharedServiceConfig(cfg map[string]any) map[string]any {
 	return out
 }
 
-func (s *Server) loadSharedServiceConfigs(ctx context.Context) (map[string]map[string]any, int64, error) {
+func (s *Server) loadSharedServiceConfigs(ctx context.Context, tenantUID string) (map[string]map[string]any, int64, error) {
 	stored := map[string]map[string]any{}
 	version := int64(0)
 	if s.deps.Store == nil {
 		return nil, 0, errors.New("store indisponible")
 	}
-	st, err := s.deps.Store.GetSetting(ctx, sharedServicesConfigSection)
+	section := sharedServicesConfigSectionFor(tenantUID)
+	fallback := false
+	st, err := s.deps.Store.GetSetting(ctx, section)
+	if errors.Is(err, store.ErrNotFound) && section != sharedServicesConfigSection {
+		// Backward compatibility: inherit a previous global configuration, but
+		// expose version 0 so the first tenant write persists its own setting.
+		if legacy, lerr := s.deps.Store.GetSetting(ctx, sharedServicesConfigSection); lerr == nil {
+			st, err = legacy, nil
+			fallback = true
+		}
+	}
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, 0, err
 	}
 	if err == nil {
-		version = st.Version
+		if !fallback {
+			version = st.Version
+		}
 		if len(bytes.TrimSpace(st.Value)) > 0 {
 			if err := json.Unmarshal(st.Value, &stored); err != nil {
 				return nil, 0, err
@@ -139,7 +159,7 @@ func (s *Server) loadSharedServiceConfigs(ctx context.Context) (map[string]map[s
 	return out, version, nil
 }
 
-func (s *Server) saveSharedServiceConfigs(ctx context.Context, configs map[string]map[string]any, expectVersion int64, actor string) (int64, error) {
+func (s *Server) saveSharedServiceConfigs(ctx context.Context, tenantUID string, configs map[string]map[string]any, expectVersion int64, actor string) (int64, error) {
 	if s.deps.Store == nil {
 		return 0, errors.New("store indisponible")
 	}
@@ -147,11 +167,17 @@ func (s *Server) saveSharedServiceConfigs(ctx context.Context, configs map[strin
 	if err != nil {
 		return 0, err
 	}
-	set := domain.Setting{Section: sharedServicesConfigSection, Value: raw, UpdatedBy: actor}
+	section := sharedServicesConfigSectionFor(tenantUID)
+	set := domain.Setting{Section: section, Value: raw, UpdatedBy: actor}
+	if expectVersion < 0 {
+		expectVersion = 0
+	}
+	// A legacy global fallback reports version 0, but if a tenant row already
+	// exists concurrently, UpdateSettingIfVersion returns a conflict.
 	if err := s.deps.Store.UpdateSettingIfVersion(ctx, set, expectVersion); err != nil {
 		return 0, err
 	}
-	st, err := s.deps.Store.GetSetting(ctx, sharedServicesConfigSection)
+	st, err := s.deps.Store.GetSetting(ctx, section)
 	if err != nil {
 		return 0, err
 	}
@@ -320,11 +346,11 @@ func sharedServicePathID(r *http.Request) string {
 }
 
 func (s *Server) handleSharedServicesConfigGetAll(w http.ResponseWriter, r *http.Request) {
-	_, _, ok := s.sharedAdminTenant(w, r, rbac.ActionSettingsRead)
+	_, ten, ok := s.sharedAdminTenant(w, r, rbac.ActionSettingsRead)
 	if !ok {
 		return
 	}
-	configs, version, err := s.loadSharedServiceConfigs(r.Context())
+	configs, version, err := s.loadSharedServiceConfigs(r.Context(), ten.UID)
 	if err != nil {
 		writeErr(w, 500, "internal_error", "lecture de la configuration impossible", nil)
 		return
@@ -334,7 +360,7 @@ func (s *Server) handleSharedServicesConfigGetAll(w http.ResponseWriter, r *http
 }
 
 func (s *Server) handleSharedServicesConfigGet(w http.ResponseWriter, r *http.Request) {
-	_, _, ok := s.sharedAdminTenant(w, r, rbac.ActionSettingsRead)
+	_, ten, ok := s.sharedAdminTenant(w, r, rbac.ActionSettingsRead)
 	if !ok {
 		return
 	}
@@ -343,7 +369,7 @@ func (s *Server) handleSharedServicesConfigGet(w http.ResponseWriter, r *http.Re
 		writeErr(w, 404, "not_found", "service partagé introuvable", nil)
 		return
 	}
-	configs, version, err := s.loadSharedServiceConfigs(r.Context())
+	configs, version, err := s.loadSharedServiceConfigs(r.Context(), ten.UID)
 	if err != nil {
 		writeErr(w, 500, "internal_error", "lecture de la configuration impossible", nil)
 		return
@@ -368,7 +394,7 @@ func (s *Server) applySharedServiceConfigUpdate(w http.ResponseWriter, r *http.R
 		writeErr(w, 422, "validation_error", err.Error(), nil)
 		return nil, false
 	}
-	configs, currentVersion, err := s.loadSharedServiceConfigs(r.Context())
+	configs, currentVersion, err := s.loadSharedServiceConfigs(r.Context(), tenantUID)
 	if err != nil {
 		writeErr(w, 500, "internal_error", "lecture de la configuration impossible", nil)
 		return nil, false
@@ -382,7 +408,7 @@ func (s *Server) applySharedServiceConfigUpdate(w http.ResponseWriter, r *http.R
 	if tag := strings.Trim(r.Header.Get("If-Match"), `"`); tag != "" {
 		expectVersion = parseInt(tag)
 	}
-	version, err := s.saveSharedServiceConfigs(r.Context(), configs, expectVersion, p.UID)
+	version, err := s.saveSharedServiceConfigs(r.Context(), tenantUID, configs, expectVersion, p.UID)
 	if errors.Is(err, store.ErrStaleGeneration) || errors.Is(err, store.ErrConflict) {
 		writeErr(w, 409, "conflict", "version obsolète", nil)
 		return nil, false
@@ -440,7 +466,7 @@ func (s *Server) handleSharedServicesConfigPutAll(w http.ResponseWriter, r *http
 		writeErr(w, 422, "validation_error", "configuration des services requise", nil)
 		return
 	}
-	configs, currentVersion, err := s.loadSharedServiceConfigs(r.Context())
+	configs, currentVersion, err := s.loadSharedServiceConfigs(r.Context(), ten.UID)
 	if err != nil {
 		writeErr(w, 500, "internal_error", "lecture de la configuration impossible", nil)
 		return
@@ -473,7 +499,7 @@ func (s *Server) handleSharedServicesConfigPutAll(w http.ResponseWriter, r *http
 	if tag := strings.Trim(r.Header.Get("If-Match"), `"`); tag != "" {
 		expectVersion = parseInt(tag)
 	}
-	version, err := s.saveSharedServiceConfigs(r.Context(), configs, expectVersion, p.UID)
+	version, err := s.saveSharedServiceConfigs(r.Context(), ten.UID, configs, expectVersion, p.UID)
 	if errors.Is(err, store.ErrStaleGeneration) || errors.Is(err, store.ErrConflict) {
 		writeErr(w, 409, "conflict", "version obsolète", nil)
 		return
@@ -499,7 +525,7 @@ func (s *Server) handleSharedServicesConfigDelete(w http.ResponseWriter, r *http
 		writeErr(w, 404, "not_found", "service partagé introuvable", nil)
 		return
 	}
-	configs, currentVersion, err := s.loadSharedServiceConfigs(r.Context())
+	configs, currentVersion, err := s.loadSharedServiceConfigs(r.Context(), ten.UID)
 	if err != nil {
 		writeErr(w, 500, "internal_error", "lecture de la configuration impossible", nil)
 		return
@@ -509,7 +535,7 @@ func (s *Server) handleSharedServicesConfigDelete(w http.ResponseWriter, r *http
 	if tag := strings.Trim(r.Header.Get("If-Match"), `"`); tag != "" {
 		expectVersion = parseInt(tag)
 	}
-	version, err := s.saveSharedServiceConfigs(r.Context(), configs, expectVersion, p.UID)
+	version, err := s.saveSharedServiceConfigs(r.Context(), ten.UID, configs, expectVersion, p.UID)
 	if errors.Is(err, store.ErrStaleGeneration) || errors.Is(err, store.ErrConflict) {
 		writeErr(w, 409, "conflict", "version obsolète", nil)
 		return
@@ -530,7 +556,7 @@ func (s *Server) handleSharedServicesConfigDeleteAll(w http.ResponseWriter, r *h
 	if !ok {
 		return
 	}
-	_, currentVersion, err := s.loadSharedServiceConfigs(r.Context())
+	_, currentVersion, err := s.loadSharedServiceConfigs(r.Context(), ten.UID)
 	if err != nil {
 		writeErr(w, 500, "internal_error", "lecture de la configuration impossible", nil)
 		return
@@ -540,7 +566,7 @@ func (s *Server) handleSharedServicesConfigDeleteAll(w http.ResponseWriter, r *h
 	if tag := strings.Trim(r.Header.Get("If-Match"), `"`); tag != "" {
 		expectVersion = parseInt(tag)
 	}
-	version, err := s.saveSharedServiceConfigs(r.Context(), configs, expectVersion, p.UID)
+	version, err := s.saveSharedServiceConfigs(r.Context(), ten.UID, configs, expectVersion, p.UID)
 	if errors.Is(err, store.ErrStaleGeneration) || errors.Is(err, store.ErrConflict) {
 		writeErr(w, 409, "conflict", "version obsolète", nil)
 		return
@@ -707,7 +733,7 @@ func platformServiceView(info platformServiceInfo, configView map[string]any) ma
 }
 
 func (s *Server) handlePlatformServiceGet(w http.ResponseWriter, r *http.Request) {
-	_, ok := s.sharedAdminPrincipal(w, r, rbac.ActionSettingsRead)
+	p, ok := s.sharedAdminPrincipal(w, r, rbac.ActionSettingsRead)
 	if !ok {
 		return
 	}
@@ -717,7 +743,7 @@ func (s *Server) handlePlatformServiceGet(w http.ResponseWriter, r *http.Request
 		writeErr(w, 404, "not_found", "service partagé introuvable", nil)
 		return
 	}
-	configs, version, err := s.loadSharedServiceConfigs(r.Context())
+	configs, version, err := s.loadSharedServiceConfigs(r.Context(), p.TenantUID)
 	if err != nil {
 		writeErr(w, 500, "internal_error", "lecture de la configuration impossible", nil)
 		return

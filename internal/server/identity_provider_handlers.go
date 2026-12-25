@@ -13,6 +13,7 @@ import (
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/mfa"
 	msipkg "github.com/philipota/minicloud/internal/msi"
+	"github.com/philipota/minicloud/internal/rbac"
 	"github.com/philipota/minicloud/internal/store"
 )
 
@@ -715,6 +716,11 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "invalid_grant", "refresh token invalide ou expiré", nil)
 			return
 		}
+		if !auth.HasAllScopes(client.Scopes, rt.Scopes) {
+			_ = s.deps.Store.RevokeOAuthRefreshToken(r.Context(), hash)
+			writeErr(w, 400, "invalid_grant", "scopes du jeton révoqués pour cette application", nil)
+			return
+		}
 		principal, err := s.deps.Store.GetPrincipal(r.Context(), rt.PrincipalUID)
 		if err != nil || principal.Disabled {
 			writeErr(w, 400, "invalid_grant", "principal désactivé", nil)
@@ -762,8 +768,8 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			}
 			scopeRaw := firstNonEmpty(r.FormValue("scope"), "api://minicloud/.default")
 			scopes := auth.NormalizeScopes(scopeRaw)
-			if !auth.ScopeAllowed(strings.Join(scopes, " ")) {
-				writeErr(w, 400, "invalid_scope", "scope non supporté", nil)
+			if !auth.ScopeAllowed(strings.Join(scopes, " ")) || !auth.HasAllScopes(client.Scopes, scopes) {
+				writeErr(w, 400, "invalid_scope", "scope non supporté ou non autorisé pour cette application", nil)
 				return
 			}
 			principalUID, perr := s.deps.Store.EnsureOAuthClientServicePrincipal(r.Context(), ten.UID, client.ClientID)
@@ -897,12 +903,13 @@ func (s *Server) handleIdentityUserinfo(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) authorizeIdentityTokenManagement(w http.ResponseWriter, r *http.Request, ten domain.Tenant, issuer string) bool {
 	if raw := serverBearerToken(r); raw != "" {
+		scope := rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}
 		if s.deps.Tokens != nil {
-			if p, err := s.deps.Tokens.Authenticate(r.Context(), raw); err == nil && p.TenantUID == ten.UID {
+			if p, err := s.deps.Tokens.Authenticate(r.Context(), raw); err == nil && p.TenantUID == ten.UID && s.allowed(p, rbac.ActionSettingsManage, scope) {
 				return true
 			}
 		}
-		if p, ok := s.principalFromMSIToken(r.Context(), raw); ok && p.TenantUID == ten.UID {
+		if p, ok := s.principalFromMSIToken(r.Context(), raw); ok && p.TenantUID == ten.UID && s.allowed(p, rbac.ActionSettingsManage, scope) {
 			return true
 		}
 	}
@@ -994,6 +1001,11 @@ func (s *Server) handleIdentityIntrospect(w http.ResponseWriter, r *http.Request
 func (s *Server) handleIdentityLogout(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.identityTenant(w, r); !ok {
 		return
+	}
+	for _, name := range []string{"minicloud_identity_session", "minicloud_session"} {
+		if cookie, err := r.Cookie(name); err == nil && cookie.Value != "" {
+			s.webSessions.Delete(cookie.Value)
+		}
 	}
 	s.setWebCookie(w, r, "minicloud_identity_session", "", "/", -1, http.SameSiteLaxMode)
 	s.setWebCookie(w, r, "minicloud_session", "", "/", -1, http.SameSiteStrictMode)

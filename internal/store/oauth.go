@@ -494,6 +494,18 @@ func (s *Store) RevokeAllRefreshTokensForClient(ctx context.Context, tenantUID, 
 	return err
 }
 
+// RevokeRefreshTokensForClient revokes every refresh token issued to an OAuth
+// application in a tenant. Used when the application's scopes or trust
+// configuration changes so reduced permissions cannot be bypassed by an
+// older refresh token.
+func (s *Store) RevokeRefreshTokensForClient(ctx context.Context, tenantUID, clientID string) error {
+	_, err := s.client.OAuthRefreshToken.Update().Where(
+		oauthrefreshtoken.TenantUIDEQ(tenantUID), oauthrefreshtoken.ClientIDEQ(clientID),
+		oauthrefreshtoken.RevokedAtIsNil(),
+	).SetRevokedAt(nowUTC()).Save(ctx)
+	return err
+}
+
 func (s *Store) CreateAppRole(ctx context.Context, tenantUID, clientID, role, description string) error {
 	_, err := s.client.OAuthAppRole.Create().
 		SetTenantUID(tenantUID).SetClientID(clientID).SetRole(role).SetDescription(description).

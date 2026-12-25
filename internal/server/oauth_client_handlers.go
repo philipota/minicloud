@@ -14,6 +14,18 @@ import (
 
 var defaultAppScopes = []string{"openid", "profile", "email", "groups", "offline_access", "api://minicloud/resources.read"}
 
+func sameStringSlice(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) appTenant(w http.ResponseWriter, r *http.Request) (domain.Tenant, bool) {
 	p, _ := s.principal(r)
 	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
@@ -299,6 +311,9 @@ func (s *Server) handleApplicationUpdate(w http.ResponseWriter, r *http.Request)
 	} else if err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
+	}
+	if !sameStringSlice(client.Scopes, scopes) || client.Public != public || client.Trusted != trusted {
+		_ = s.deps.Store.RevokeRefreshTokensForClient(r.Context(), ten.UID, clientID)
 	}
 	stored, _ := s.deps.Store.GetOAuthClient(r.Context(), ten.UID, clientID)
 	s.record(r, p, ten.UID, "", "applications.update", clientID, "application", "Succeeded", map[string]any{"name": stored.Name, "public": stored.Public, "scopes": stored.Scopes})

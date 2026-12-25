@@ -189,6 +189,7 @@ func New(cfg Config, deps Deps) (*Server, error) {
 	}
 	if s.deps.Resources != nil {
 		_ = s.AttachMessagingArtemis()
+		s.deps.Resources.AddDeletionHook(s.cleanupDeletedResource)
 	}
 	if rt := sharedServicesRuntimeFromEnv(); rt != nil {
 		s.AttachSharedServicesRuntime(rt)
@@ -657,6 +658,9 @@ func (s *Server) consumeAssertionJTI(jti string, exp time.Time) bool {
 	now := time.Now().UTC()
 	if exp.IsZero() || now.After(exp) {
 		return false
+	}
+	if s.deps.Store != nil {
+		return s.deps.Store.PutAuthFlow(context.Background(), "assertion-jti", jti, []byte(`{"replay":true}`), exp) == nil
 	}
 	s.assertionMu.Lock()
 	defer s.assertionMu.Unlock()

@@ -3,9 +3,9 @@ package server
 import (
 	"errors"
 	"net/http"
-	"net/url"
 	"strings"
 
+	"github.com/philipota/minicloud/internal/auth"
 	"github.com/philipota/minicloud/internal/domain"
 	msipkg "github.com/philipota/minicloud/internal/msi"
 	"github.com/philipota/minicloud/internal/rbac"
@@ -162,18 +162,10 @@ func (s *Server) handleFederatedCredentialsList(w http.ResponseWriter, r *http.R
 }
 
 func validFederatedIssuer(raw string) bool {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Scheme == "" || u.Host == "" || u.Fragment != "" || u.User != nil {
+	if len(strings.TrimSpace(raw)) > 512 {
 		return false
 	}
-	if u.Scheme == "https" {
-		return true
-	}
-	if u.Scheme != "http" {
-		return false
-	}
-	host := strings.ToLower(u.Hostname())
-	return host == "localhost" || host == "127.0.0.1" || host == "::1"
+	return auth.ValidateExternalIssuerURL(raw) == nil
 }
 
 func (s *Server) handleFederatedCredentialCreate(w http.ResponseWriter, r *http.Request) {

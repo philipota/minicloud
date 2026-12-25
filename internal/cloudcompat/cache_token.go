@@ -244,9 +244,16 @@ func (g *CacheTokenGateway) Authenticate(ctx context.Context, req CacheAuthReque
 	if err != nil {
 		return CacheCredential{}, err
 	}
-	permission := strings.TrimSpace(req.Permission)
+	required := strings.TrimSpace(g.cfg.RequiredPermission)
+	requested := strings.TrimSpace(req.Permission)
+	if required != "" {
+		if _, err := g.authorizeScope(claims, required); err != nil {
+			return CacheCredential{}, err
+		}
+	}
+	permission := requested
 	if permission == "" {
-		permission = strings.TrimSpace(g.cfg.RequiredPermission)
+		permission = required
 	}
 	if _, err := g.authorizeScope(claims, permission); err != nil {
 		return CacheCredential{}, err

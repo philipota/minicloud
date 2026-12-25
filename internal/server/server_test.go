@@ -67,6 +67,7 @@ func (tp testProvider) ActionWithParams(ctx context.Context, op domain.Operation
 
 func newEnv(t *testing.T) *testEnv {
 	t.Helper()
+	t.Setenv("MINICLOUD_OIDC_ALLOW_LOOPBACK", "1")
 	dir := t.TempDir()
 	st, err := store.Open("file:" + filepath.Join(dir, "s.db"))
 	if err != nil {

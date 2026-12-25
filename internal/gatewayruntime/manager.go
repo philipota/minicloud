@@ -39,6 +39,9 @@ type ManagerConfig struct {
 	// TokenVerifier is used to build SQL/cache token gateways when no
 	// explicit token gateway or authorizer is supplied for a resource.
 	TokenVerifier cloudcompat.TokenVerifier
+	// TokenVerifierForResource optionally supplies a tenant/resource-aware
+	// verifier for each managed gateway. It takes precedence over TokenVerifier.
+	TokenVerifierForResource func(resourceUID string, protocol cloudcompat.GatewayProtocol) cloudcompat.TokenVerifier
 	// SQLTokenGateway and CacheTokenGateway are optional default token
 	// gateways for PostgreSQL/MariaDB and Valkey resources.
 	SQLTokenGateway   *cloudcompat.SQLTokenGateway
@@ -294,10 +297,20 @@ func (m *Manager) Start(cfg GatewayConfig) (GatewayStatus, error) {
 	return entry.snapshot(), nil
 }
 
+func (m *Manager) tokenVerifierFor(resourceUID string, protocol cloudcompat.GatewayProtocol) cloudcompat.TokenVerifier {
+	if m.cfg.TokenVerifierForResource != nil {
+		if verifier := m.cfg.TokenVerifierForResource(resourceUID, protocol); verifier != nil {
+			return verifier
+		}
+	}
+	return m.cfg.TokenVerifier
+}
+
 func (m *Manager) authorizerFor(cfg GatewayConfig, protocol cloudcompat.GatewayProtocol) (cloudcompat.GatewayAuthorizer, error) {
 	if cfg.Authorizer != nil {
 		return cfg.Authorizer, nil
 	}
+	verifier := m.tokenVerifierFor(cfg.ResourceUID, protocol)
 	switch protocol {
 	case cloudcompat.GatewayProtocolPostgreSQL, cloudcompat.GatewayProtocolMariaDB:
 		gateway := cfg.SQLTokenGateway
@@ -305,11 +318,11 @@ func (m *Manager) authorizerFor(cfg GatewayConfig, protocol cloudcompat.GatewayP
 			gateway = m.cfg.SQLTokenGateway
 		}
 		if gateway == nil {
-			if m.cfg.TokenVerifier == nil {
+			if verifier == nil {
 				return nil, cloudcompat.ErrTokenVerifierMissing
 			}
 			built, err := cloudcompat.NewSQLTokenGateway(cloudcompat.SQLTokenGatewayConfig{
-				Verifier:           m.cfg.TokenVerifier,
+				Verifier:           verifier,
 				Now:                firstClock(cfg.Now, m.cfg.Now),
 				RequiredPermission: m.cfg.SQLRequiredPermission,
 			})
@@ -325,11 +338,11 @@ func (m *Manager) authorizerFor(cfg GatewayConfig, protocol cloudcompat.GatewayP
 			gateway = m.cfg.CacheTokenGateway
 		}
 		if gateway == nil {
-			if m.cfg.TokenVerifier == nil {
+			if verifier == nil {
 				return nil, cloudcompat.ErrTokenVerifierMissing
 			}
 			built, err := cloudcompat.NewCacheTokenGateway(cloudcompat.CacheTokenGatewayConfig{
-				Verifier:           m.cfg.TokenVerifier,
+				Verifier:           verifier,
 				Now:                firstClock(cfg.Now, m.cfg.Now),
 				RequiredPermission: m.cfg.CacheRequiredPermission,
 			})
