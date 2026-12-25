@@ -27,8 +27,8 @@ func TestNativeNotifyAPIContract(t *testing.T) {
 	res := body["resource"].(map[string]any)
 	uid := res["uid"].(string)
 	op := body["operation"].(map[string]any)
-	if st, out, _ := e.do("POST", "/api/v1/operations/"+op["uid"].(string)+"/run", e.ownerToken, nil, nil); st != 200 {
-		t.Fatalf("notify run=%d %v", st, out)
+	if out := e.runOperationAndWait(op["uid"].(string)); out["status"] != "Succeeded" {
+		t.Fatalf("notify run=%v", out)
 	}
 	st, action, _ := e.do("POST", path+"/actions/put-channel", e.ownerToken, map[string]any{"name": "ops", "type": "webhook", "target": "https://example.test/hook"}, nil)
 	if st != 200 || action["status"] != "Succeeded" {

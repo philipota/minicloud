@@ -19242,6 +19242,7 @@ type RoleDefinitionMutation struct {
 	op                Op
 	typ               string
 	id                *int
+	tenant_uid        *string
 	name              *string
 	permissions       *[]string
 	appendpermissions []string
@@ -19349,6 +19350,42 @@ func (m *RoleDefinitionMutation) IDs(ctx context.Context) ([]int, error) {
 	default:
 		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
 	}
+}
+
+// SetTenantUID sets the "tenant_uid" field.
+func (m *RoleDefinitionMutation) SetTenantUID(s string) {
+	m.tenant_uid = &s
+}
+
+// TenantUID returns the value of the "tenant_uid" field in the mutation.
+func (m *RoleDefinitionMutation) TenantUID() (r string, exists bool) {
+	v := m.tenant_uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantUID returns the old "tenant_uid" field's value of the RoleDefinition entity.
+// If the RoleDefinition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RoleDefinitionMutation) OldTenantUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantUID: %w", err)
+	}
+	return oldValue.TenantUID, nil
+}
+
+// ResetTenantUID resets all changes to the "tenant_uid" field.
+func (m *RoleDefinitionMutation) ResetTenantUID() {
+	m.tenant_uid = nil
 }
 
 // SetName sets the "name" field.
@@ -19558,7 +19595,10 @@ func (m *RoleDefinitionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *RoleDefinitionMutation) Fields() []string {
-	fields := make([]string, 0, 4)
+	fields := make([]string, 0, 5)
+	if m.tenant_uid != nil {
+		fields = append(fields, roledefinition.FieldTenantUID)
+	}
 	if m.name != nil {
 		fields = append(fields, roledefinition.FieldName)
 	}
@@ -19579,6 +19619,8 @@ func (m *RoleDefinitionMutation) Fields() []string {
 // schema.
 func (m *RoleDefinitionMutation) Field(name string) (ent.Value, bool) {
 	switch name {
+	case roledefinition.FieldTenantUID:
+		return m.TenantUID()
 	case roledefinition.FieldName:
 		return m.Name()
 	case roledefinition.FieldPermissions:
@@ -19596,6 +19638,8 @@ func (m *RoleDefinitionMutation) Field(name string) (ent.Value, bool) {
 // database failed.
 func (m *RoleDefinitionMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
 	switch name {
+	case roledefinition.FieldTenantUID:
+		return m.OldTenantUID(ctx)
 	case roledefinition.FieldName:
 		return m.OldName(ctx)
 	case roledefinition.FieldPermissions:
@@ -19613,6 +19657,13 @@ func (m *RoleDefinitionMutation) OldField(ctx context.Context, name string) (ent
 // type.
 func (m *RoleDefinitionMutation) SetField(name string, value ent.Value) error {
 	switch name {
+	case roledefinition.FieldTenantUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantUID(v)
+		return nil
 	case roledefinition.FieldName:
 		v, ok := value.(string)
 		if !ok {
@@ -19699,6 +19750,9 @@ func (m *RoleDefinitionMutation) ClearField(name string) error {
 // It returns an error if the field is not defined in the schema.
 func (m *RoleDefinitionMutation) ResetField(name string) error {
 	switch name {
+	case roledefinition.FieldTenantUID:
+		m.ResetTenantUID()
+		return nil
 	case roledefinition.FieldName:
 		m.ResetName()
 		return nil

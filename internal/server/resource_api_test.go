@@ -22,8 +22,11 @@ func TestResourceAPIAsyncLocksAndSecrets(t *testing.T) {
 	op := body["operation"].(map[string]any)
 	opID := op["uid"].(string)
 	status, body, _ = e.do("POST", "/api/v1/operations/"+opID+"/run", e.ownerToken, nil, nil)
-	if status != 200 || body["status"] != "Succeeded" {
+	if status != 202 {
 		t.Fatalf("run=%d %v", status, body)
+	}
+	if body = e.waitOperationTerminal(opID); body["status"] != "Succeeded" {
+		t.Fatalf("run terminal=%v", body)
 	}
 	status, res, _ := e.do("GET", base+"/providers/db/postgresql/orders", e.ownerToken, nil, nil)
 	if status != 200 || res["status"].(map[string]any)["provisioningState"] != "Succeeded" {
@@ -103,7 +106,9 @@ func TestLockListResourceScopeAndEnforcement(t *testing.T) {
 		t.Fatalf("resource put=%d %v", status, resBody)
 	}
 	opID := resBody["operation"].(map[string]any)["uid"].(string)
-	e.do("POST", "/api/v1/operations/"+opID+"/run", e.ownerToken, nil, nil)
+	if out := e.runOperationAndWait(opID); out["status"] != "Succeeded" {
+		t.Fatalf("operation run=%v", out)
+	}
 	status, res, _ := e.do("GET", base+"/providers/db/postgresql/orders", e.ownerToken, nil, nil)
 	if status != 200 {
 		t.Fatalf("resource get=%d %v", status, res)
@@ -148,7 +153,9 @@ func TestResourceScopeLockReadRoutes(t *testing.T) {
 		t.Fatalf("resource put=%d %v", status, resBody)
 	}
 	opID := resBody["operation"].(map[string]any)["uid"].(string)
-	e.do("POST", "/api/v1/operations/"+opID+"/run", e.ownerToken, nil, nil)
+	if out := e.runOperationAndWait(opID); out["status"] != "Succeeded" {
+		t.Fatalf("operation run=%v", out)
+	}
 	status, res, _ := e.do("GET", base+"/providers/db/postgresql/orders", e.ownerToken, nil, nil)
 	if status != 200 {
 		t.Fatalf("resource get=%d %v", status, res)

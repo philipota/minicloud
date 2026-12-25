@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -62,6 +65,53 @@ func caPlan(name string) (catalog.Plan, bool) {
 	return catalog.Plan{}, false
 }
 
+func validateContainerProbePath(raw string) (string, error) {
+	path := strings.TrimSpace(raw)
+	if path == "" {
+		return "", nil
+	}
+	if !strings.HasPrefix(path, "/") {
+		return "", errors.New("chemin de sonde invalide: doit commencer par /")
+	}
+	if strings.HasPrefix(path, "//") {
+		return "", errors.New("chemin de sonde invalide: chemin relatif au schéma interdit")
+	}
+	if strings.ContainsAny(path, "@?#\\") {
+		return "", errors.New("chemin de sonde invalide")
+	}
+	for _, r := range path {
+		if r < 0x20 || r == 0x7f {
+			return "", errors.New("caractère de contrôle interdit dans le chemin de sonde")
+		}
+	}
+	for _, segment := range strings.Split(path, "/") {
+		if segment == ".." {
+			return "", errors.New("chemin de sonde invalide: traversée interdite")
+		}
+	}
+	return path, nil
+}
+
+func containerProbeURL(scheme string, port int, rawPath string) (*url.URL, error) {
+	path, err := validateContainerProbePath(rawPath)
+	if err != nil {
+		return nil, err
+	}
+	if port <= 0 || port > 65535 {
+		return nil, errors.New("port de sonde invalide")
+	}
+	host := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	u := &url.URL{Scheme: scheme, Host: host, Path: path}
+	ip := net.ParseIP(u.Hostname())
+	if u.Hostname() != "127.0.0.1" || u.Port() != strconv.Itoa(port) || ip == nil || !ip.IsLoopback() {
+		return nil, errors.New("la sonde doit cibler la boucle locale")
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return nil, errors.New("schéma de sonde invalide")
+	}
+	return u, nil
+}
+
 func (p *containerAppProvider) parse(r domain.Resource) (containerAppSpec, error) {
 	var spec containerAppSpec
 	if err := json.Unmarshal(r.Spec, &spec); err != nil {
@@ -77,6 +127,11 @@ func (p *containerAppProvider) parse(r domain.Resource) (containerAppSpec, error
 		if strings.ContainsAny(value, "\r\n\x00") {
 			return spec, fmt.Errorf("caractère de contrôle interdit dans command/args")
 		}
+	}
+	if validated, err := validateContainerProbePath(spec.Probes.Path); err != nil {
+		return spec, err
+	} else {
+		spec.Probes.Path = validated
 	}
 	if spec.Port <= 0 {
 		spec.Port = 8080
@@ -210,8 +265,12 @@ func (p *containerAppProvider) Observe(ctx context.Context, r domain.Resource) (
 			if p.stateDir != "" {
 				scheme = "https"
 			}
+			probeURL, err := containerProbeURL(scheme, port, spec.Probes.Path)
+			if err != nil {
+				return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Degraded"}, nil
+			}
 			client := providerHTTPClient(p.stateDir, 2*time.Second)
-			resp, err := client.Get(fmt.Sprintf("%s://127.0.0.1:%d%s", scheme, port, spec.Probes.Path))
+			resp, err := client.Get(probeURL.String())
 			if err != nil {
 				return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Degraded"}, nil
 			}

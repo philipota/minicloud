@@ -665,7 +665,8 @@ var (
 	// RoleDefinitionsColumns holds the columns for the "role_definitions" table.
 	RoleDefinitionsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
-		{Name: "name", Type: field.TypeString, Unique: true, Size: 128},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64, Default: ""},
+		{Name: "name", Type: field.TypeString, Size: 128},
 		{Name: "permissions", Type: field.TypeJSON, Nullable: true},
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "updated_at", Type: field.TypeTime},
@@ -675,6 +676,13 @@ var (
 		Name:       "role_definitions",
 		Columns:    RoleDefinitionsColumns,
 		PrimaryKey: []*schema.Column{RoleDefinitionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "roledefinition_tenant_uid_name",
+				Unique:  true,
+				Columns: []*schema.Column{RoleDefinitionsColumns[1], RoleDefinitionsColumns[2]},
+			},
+		},
 	}
 	// SecretsColumns holds the columns for the "secrets" table.
 	SecretsColumns = []*schema.Column{

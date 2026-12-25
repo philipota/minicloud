@@ -65,8 +65,8 @@ func TestResourceRouterResourceLookupRBACAndCloudErrors(t *testing.T) {
 		t.Fatalf("resource put=%d %v", st, body)
 	}
 	opID := body["operation"].(map[string]any)["uid"].(string)
-	if st, body, _ := e.do("POST", "/api/v1/operations/"+opID+"/run", e.ownerToken, nil, nil); st != http.StatusOK {
-		t.Fatalf("operation run=%d %v", st, body)
+	if out := e.runOperationAndWait(opID); out["status"] != "Succeeded" {
+		t.Fatalf("operation run=%v", out)
 	}
 
 	stranger, _ := e.st.UpsertUserBySubject(context.Background(), e.ten.UID, "arm-stranger", "arm-stranger@example.test", "Stranger", nil)

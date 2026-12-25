@@ -11,6 +11,8 @@ const (
 	Label = "role_definition"
 	// FieldID holds the string denoting the id field in the database.
 	FieldID = "id"
+	// FieldTenantUID holds the string denoting the tenant_uid field in the database.
+	FieldTenantUID = "tenant_uid"
 	// FieldName holds the string denoting the name field in the database.
 	FieldName = "name"
 	// FieldPermissions holds the string denoting the permissions field in the database.
@@ -26,6 +28,7 @@ const (
 // Columns holds all SQL columns for roledefinition fields.
 var Columns = []string{
 	FieldID,
+	FieldTenantUID,
 	FieldName,
 	FieldPermissions,
 	FieldCreatedAt,
@@ -43,6 +46,10 @@ func ValidColumn(column string) bool {
 }
 
 var (
+	// DefaultTenantUID holds the default value on creation for the "tenant_uid" field.
+	DefaultTenantUID string
+	// TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	TenantUIDValidator func(string) error
 	// NameValidator is a validator for the "name" field. It is called by the builders before save.
 	NameValidator func(string) error
 )
@@ -53,6 +60,11 @@ type OrderOption func(*sql.Selector)
 // ByID orders the results by the id field.
 func ByID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldID, opts...).ToFunc()
+}
+
+// ByTenantUID orders the results by the tenant_uid field.
+func ByTenantUID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldTenantUID, opts...).ToFunc()
 }
 
 // ByName orders the results by the name field.

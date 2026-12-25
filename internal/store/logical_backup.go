@@ -305,7 +305,7 @@ func (s *Store) ImportLogical(ctx context.Context, b *LogicalBackup) error {
 		}
 	}
 	for _, e := range b.RoleDefinitions {
-		c := tx.RoleDefinition.Create().SetName(e.Name).SetCreatedAt(e.CreatedAt).SetUpdatedAt(e.UpdatedAt)
+		c := tx.RoleDefinition.Create().SetTenantUID(e.TenantUID).SetName(e.Name).SetCreatedAt(e.CreatedAt).SetUpdatedAt(e.UpdatedAt)
 		if e.Permissions != nil {
 			c.SetPermissions(e.Permissions)
 		}

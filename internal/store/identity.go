@@ -63,7 +63,13 @@ func roleDefinitionFromEnt(e *ent.RoleDefinition) domain.RoleDefinition {
 	if perms == nil {
 		perms = []string{}
 	}
-	return domain.RoleDefinition{Name: e.Name, Permissions: perms, BuiltIn: false}
+	return domain.RoleDefinition{
+		TenantUID:   e.TenantUID,
+		Name:        e.Name,
+		Permissions: perms,
+		BuiltIn:     false,
+		Legacy:      e.TenantUID == "",
+	}
 }
 
 func (s *Store) UpsertUserBySubject(ctx context.Context, tenantUID, subject, email, name string, groups []string) (domain.Principal, error) {
@@ -987,19 +993,43 @@ func (s *Store) ListGroupsForPrincipal(ctx context.Context, principalUID string)
 	return out, nil
 }
 
+// CreateRoleDefinition conserve la compatibilité historique : un rôle sans
+// TenantUID est enregistré comme rôle global hérité (tenant_uid=""). Lorsque
+// TenantUID est renseigné, la création est scopée au tenant.
 func (s *Store) CreateRoleDefinition(ctx context.Context, def domain.RoleDefinition) error {
+	if tenantUID := strings.TrimSpace(def.TenantUID); tenantUID != "" {
+		return s.CreateRoleDefinitionForTenant(ctx, tenantUID, def)
+	}
+	return s.createRoleDefinition(ctx, "", def)
+}
+
+// CreateRoleDefinitionForTenant crée un rôle personnalisé scopé au tenant.
+func (s *Store) CreateRoleDefinitionForTenant(ctx context.Context, tenantUID string, def domain.RoleDefinition) error {
+	tenantUID = strings.TrimSpace(tenantUID)
+	if tenantUID == "" {
+		return errors.New("tenant_uid requis")
+	}
+	return s.createRoleDefinition(ctx, tenantUID, def)
+}
+
+func (s *Store) createRoleDefinition(ctx context.Context, tenantUID string, def domain.RoleDefinition) error {
 	perms := def.Permissions
 	if perms == nil {
 		perms = []string{}
 	}
 	now := nowUTC()
 	_, err := s.client.RoleDefinition.Create().
-		SetName(def.Name).SetPermissions(perms).SetCreatedAt(now).SetUpdatedAt(now).Save(ctx)
+		SetTenantUID(tenantUID).SetName(def.Name).SetPermissions(perms).
+		SetCreatedAt(now).SetUpdatedAt(now).Save(ctx)
 	return mapConstraint(err)
 }
 
+// ListRoleDefinitions retourne toutes les définitions personnalisées sans
+// filtre de tenant. Réservé aux usages administratifs/sauvegarde ; les
+// chemins applicatifs doivent utiliser ListRoleDefinitionsForTenant.
 func (s *Store) ListRoleDefinitions(ctx context.Context) ([]domain.RoleDefinition, error) {
-	rows, err := s.client.RoleDefinition.Query().Order(roledefinition.ByName()).All(ctx)
+	rows, err := s.client.RoleDefinition.Query().
+		Order(roledefinition.ByName(), roledefinition.ByTenantUID()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -1010,16 +1040,93 @@ func (s *Store) ListRoleDefinitions(ctx context.Context) ([]domain.RoleDefinitio
 	return out, nil
 }
 
+// ListRoleDefinitionsForTenant retourne les rôles personnalisés du tenant.
+// Les rôles historiques (tenant_uid="") restent visibles en repli pour ne pas
+// casser les données existantes. Un rôle scopé au tenant masque le rôle hérité
+// de même nom.
+func (s *Store) ListRoleDefinitionsForTenant(ctx context.Context, tenantUID string) ([]domain.RoleDefinition, error) {
+	query := s.client.RoleDefinition.Query()
+	if tenantUID == "" {
+		query = query.Where(roledefinition.TenantUIDEQ(""))
+	} else {
+		query = query.Where(roledefinition.Or(
+			roledefinition.TenantUIDEQ(tenantUID),
+			roledefinition.TenantUIDEQ(""),
+		))
+	}
+	rows, err := query.Order(roledefinition.ByName(), roledefinition.ByTenantUID()).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byName := make(map[string]domain.RoleDefinition, len(rows))
+	for _, row := range rows {
+		def := roleDefinitionFromEnt(row)
+		if existing, ok := byName[def.Name]; ok && existing.TenantUID != "" && def.TenantUID == "" {
+			continue
+		}
+		byName[def.Name] = def
+	}
+	out := make([]domain.RoleDefinition, 0, len(byName))
+	for _, def := range byName {
+		out = append(out, def)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+// GetRoleDefinition conserve la compatibilité historique (rôle global hérité).
 func (s *Store) GetRoleDefinition(ctx context.Context, name string) (domain.RoleDefinition, error) {
-	d, err := s.client.RoleDefinition.Query().Where(roledefinition.NameEQ(name)).Only(ctx)
+	d, err := s.client.RoleDefinition.Query().Where(
+		roledefinition.TenantUIDEQ(""), roledefinition.NameEQ(name),
+	).Only(ctx)
 	if err != nil {
 		return domain.RoleDefinition{}, mapNotFound(err)
 	}
 	return roleDefinitionFromEnt(d), nil
 }
 
+// GetRoleDefinitionForTenant retourne le rôle personnalisé du tenant, avec
+// repli sur un rôle historique non scopé s'il n'existe pas de rôle tenant.
+func (s *Store) GetRoleDefinitionForTenant(ctx context.Context, tenantUID, name string) (domain.RoleDefinition, error) {
+	if tenantUID != "" {
+		d, err := s.client.RoleDefinition.Query().Where(
+			roledefinition.TenantUIDEQ(tenantUID), roledefinition.NameEQ(name),
+		).Only(ctx)
+		if err == nil {
+			return roleDefinitionFromEnt(d), nil
+		}
+		if !entIsNotFound(err) {
+			return domain.RoleDefinition{}, err
+		}
+	}
+	d, err := s.client.RoleDefinition.Query().Where(
+		roledefinition.TenantUIDEQ(""), roledefinition.NameEQ(name),
+	).Only(ctx)
+	if err != nil {
+		return domain.RoleDefinition{}, mapNotFound(err)
+	}
+	return roleDefinitionFromEnt(d), nil
+}
+
+// DeleteRoleDefinition conserve la compatibilité historique (rôle global hérité).
 func (s *Store) DeleteRoleDefinition(ctx context.Context, name string) error {
-	n, err := s.client.RoleDefinition.Delete().Where(roledefinition.NameEQ(name)).Exec(ctx)
+	return s.deleteRoleDefinition(ctx, "", name)
+}
+
+// DeleteRoleDefinitionForTenant supprime uniquement le rôle scopé au tenant.
+// Un rôle historique (tenant_uid="") n'est pas modifiable via cette méthode.
+func (s *Store) DeleteRoleDefinitionForTenant(ctx context.Context, tenantUID, name string) error {
+	tenantUID = strings.TrimSpace(tenantUID)
+	if tenantUID == "" {
+		return ErrNotFound
+	}
+	return s.deleteRoleDefinition(ctx, tenantUID, name)
+}
+
+func (s *Store) deleteRoleDefinition(ctx context.Context, tenantUID, name string) error {
+	n, err := s.client.RoleDefinition.Delete().Where(
+		roledefinition.TenantUIDEQ(tenantUID), roledefinition.NameEQ(name),
+	).Exec(ctx)
 	if err != nil {
 		return err
 	}

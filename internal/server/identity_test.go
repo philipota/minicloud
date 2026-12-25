@@ -84,8 +84,8 @@ func TestManagedSystemIdentityLifecycleAndSidecarToken(t *testing.T) {
 	if st != 202 {
 		t.Fatalf("resource=%d %v", st, body)
 	}
-	if st, body, _ := e.do("POST", "/api/v1/operations/"+body["operation"].(map[string]any)["uid"].(string)+"/run", e.ownerToken, nil, nil); st != 200 {
-		t.Fatalf("run=%d %v", st, body)
+	if out := e.runOperationAndWait(body["operation"].(map[string]any)["uid"].(string)); out["status"] != "Succeeded" {
+		t.Fatalf("run=%v", out)
 	}
 	if st, _, _ := e.do("GET", base+"/identity", e.ownerToken, nil, nil); st != 404 {
 		t.Fatalf("identity before enable=%d", st)

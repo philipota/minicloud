@@ -33,8 +33,8 @@ func (s *Server) handleRoleCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	def := domain.RoleDefinition{Name: req.Name, Permissions: req.Permissions, BuiltIn: false}
-	if err := s.deps.Store.CreateRoleDefinition(r.Context(), def); errors.Is(err, store.ErrConflict) {
+	def := domain.RoleDefinition{TenantUID: p.TenantUID, Name: req.Name, Permissions: req.Permissions, BuiltIn: false}
+	if err := s.deps.Store.CreateRoleDefinitionForTenant(r.Context(), p.TenantUID, def); errors.Is(err, store.ErrConflict) {
 		writeErr(w, 409, "conflict", "rôle existant", nil)
 		return
 	} else if err != nil {
@@ -55,7 +55,7 @@ func (s *Server) handleRoleDelete(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 403, "builtin_role", "un rôle intégré ne peut pas être supprimé", nil)
 		return
 	}
-	assignments, aerr := s.deps.Store.ListAllRoleAssignments(r.Context())
+	assignments, aerr := s.deps.Store.ListRoleAssignments(r.Context(), p.TenantUID)
 	if aerr == nil {
 		for _, assignment := range assignments {
 			if assignment.Role == name {
@@ -64,7 +64,11 @@ func (s *Server) handleRoleDelete(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if err := s.deps.Store.DeleteRoleDefinition(r.Context(), name); errors.Is(err, store.ErrNotFound) {
+	if err := s.deps.Store.DeleteRoleDefinitionForTenant(r.Context(), p.TenantUID, name); errors.Is(err, store.ErrNotFound) {
+		if def, derr := s.deps.Store.GetRoleDefinitionForTenant(r.Context(), p.TenantUID, name); derr == nil && def.Legacy {
+			writeErr(w, 409, "legacy_role", "rôle hérité non modifiable ; recréez-le pour ce tenant", nil)
+			return
+		}
 		writeErr(w, 404, "not_found", "rôle introuvable", nil)
 		return
 	} else if err != nil {

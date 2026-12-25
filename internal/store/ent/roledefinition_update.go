@@ -29,6 +29,20 @@ func (_u *RoleDefinitionUpdate) Where(ps ...predicate.RoleDefinition) *RoleDefin
 	return _u
 }
 
+// SetTenantUID sets the "tenant_uid" field.
+func (_u *RoleDefinitionUpdate) SetTenantUID(v string) *RoleDefinitionUpdate {
+	_u.mutation.SetTenantUID(v)
+	return _u
+}
+
+// SetNillableTenantUID sets the "tenant_uid" field if the given value is not nil.
+func (_u *RoleDefinitionUpdate) SetNillableTenantUID(v *string) *RoleDefinitionUpdate {
+	if v != nil {
+		_u.SetTenantUID(*v)
+	}
+	return _u
+}
+
 // SetName sets the "name" field.
 func (_u *RoleDefinitionUpdate) SetName(v string) *RoleDefinitionUpdate {
 	_u.mutation.SetName(v)
@@ -123,6 +137,11 @@ func (_u *RoleDefinitionUpdate) ExecX(ctx context.Context) {
 
 // check runs all checks and user-defined validators on the builder.
 func (_u *RoleDefinitionUpdate) check() error {
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := roledefinition.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "RoleDefinition.tenant_uid": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.Name(); ok {
 		if err := roledefinition.NameValidator(v); err != nil {
 			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "RoleDefinition.name": %w`, err)}
@@ -142,6 +161,9 @@ func (_u *RoleDefinitionUpdate) sqlSave(ctx context.Context) (_node int, err err
 				ps[i](selector)
 			}
 		}
+	}
+	if value, ok := _u.mutation.TenantUID(); ok {
+		_spec.SetField(roledefinition.FieldTenantUID, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(roledefinition.FieldName, field.TypeString, value)
@@ -181,6 +203,20 @@ type RoleDefinitionUpdateOne struct {
 	fields   []string
 	hooks    []Hook
 	mutation *RoleDefinitionMutation
+}
+
+// SetTenantUID sets the "tenant_uid" field.
+func (_u *RoleDefinitionUpdateOne) SetTenantUID(v string) *RoleDefinitionUpdateOne {
+	_u.mutation.SetTenantUID(v)
+	return _u
+}
+
+// SetNillableTenantUID sets the "tenant_uid" field if the given value is not nil.
+func (_u *RoleDefinitionUpdateOne) SetNillableTenantUID(v *string) *RoleDefinitionUpdateOne {
+	if v != nil {
+		_u.SetTenantUID(*v)
+	}
+	return _u
 }
 
 // SetName sets the "name" field.
@@ -290,6 +326,11 @@ func (_u *RoleDefinitionUpdateOne) ExecX(ctx context.Context) {
 
 // check runs all checks and user-defined validators on the builder.
 func (_u *RoleDefinitionUpdateOne) check() error {
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := roledefinition.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "RoleDefinition.tenant_uid": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.Name(); ok {
 		if err := roledefinition.NameValidator(v); err != nil {
 			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "RoleDefinition.name": %w`, err)}
@@ -326,6 +367,9 @@ func (_u *RoleDefinitionUpdateOne) sqlSave(ctx context.Context) (_node *RoleDefi
 				ps[i](selector)
 			}
 		}
+	}
+	if value, ok := _u.mutation.TenantUID(); ok {
+		_spec.SetField(roledefinition.FieldTenantUID, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(roledefinition.FieldName, field.TypeString, value)

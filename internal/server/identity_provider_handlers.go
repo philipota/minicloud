@@ -908,13 +908,13 @@ func (s *Server) authorizeIdentityTokenManagement(w http.ResponseWriter, r *http
 	}
 	clientID, clientSecret := formClientCredentials(r)
 	if clientID != "" {
-		if client, err := s.lookupOAuthClient(r, ten, clientID); err == nil {
+		if client, err := s.lookupOAuthClient(r, ten, clientID); err == nil && !client.Public {
 			if s.authenticateOAuthClient(r, client, clientSecret, issuer) == nil {
 				return true
 			}
 		}
 	}
-	writeErr(w, 401, "invalid_client", "authentification client requise", nil)
+	writeErr(w, 401, "invalid_client", "authentification client confidentielle requise", nil)
 	return false
 }
 
@@ -928,12 +928,21 @@ func (s *Server) handleIdentityRevoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	raw := firstNonEmpty(r.FormValue("token"))
+	revoked := false
 	if raw != "" {
-		_ = s.deps.Tokens.RevokeRaw(r.Context(), raw)
-		_ = s.deps.Store.RevokeOAuthRefreshToken(r.Context(), auth.HashOpaqueToken(raw))
+		if _, p, ok := s.deps.Tokens.Inspect(r.Context(), raw); ok && p.TenantUID == ten.UID {
+			if err := s.deps.Tokens.RevokeRaw(r.Context(), raw); err == nil {
+				revoked = true
+			}
+		}
+		refreshHash := auth.HashOpaqueToken(raw)
+		if rt, err := s.deps.Store.GetOAuthRefreshToken(r.Context(), refreshHash); err == nil && rt.TenantUID == ten.UID {
+			if err := s.deps.Store.RevokeOAuthRefreshToken(r.Context(), refreshHash); err == nil {
+				revoked = true
+			}
+		}
 	}
-	_ = ten
-	writeJSON(w, 200, map[string]any{"revoked": true})
+	writeJSON(w, 200, map[string]any{"revoked": revoked})
 }
 
 func (s *Server) handleIdentityIntrospect(w http.ResponseWriter, r *http.Request) {

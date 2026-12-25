@@ -50,6 +50,9 @@ func TestGenericResourceOperationFailuresPreserveState(t *testing.T) {
 			})
 		})
 		mux.HandleFunc("/api/v1/operations/op-create/run", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(t, w, http.StatusAccepted, map[string]any{"uid": "op-create", "status": "Pending"})
+		})
+		mux.HandleFunc("/api/v1/operations/op-create", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(t, w, http.StatusOK, map[string]any{"uid": "op-create", "status": "Failed", "error": "provider failed"})
 		})
 		meta := &providerMeta{client: newClient(t, mux), tenant: "acme"}
@@ -83,6 +86,9 @@ func TestGenericResourceOperationFailuresPreserveState(t *testing.T) {
 			})
 		})
 		mux.HandleFunc("/api/v1/operations/op-update/run", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(t, w, http.StatusAccepted, map[string]any{"uid": "op-update", "status": "Pending"})
+		})
+		mux.HandleFunc("/api/v1/operations/op-update", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(t, w, http.StatusOK, map[string]any{"uid": "op-update", "status": "Failed", "error": "invalid spec"})
 		})
 		meta := &providerMeta{client: newClient(t, mux), tenant: "acme"}
@@ -110,6 +116,9 @@ func TestGenericResourceOperationFailuresPreserveState(t *testing.T) {
 			writeJSON(t, w, http.StatusAccepted, map[string]any{"uid": "op-del", "status": "Pending"})
 		})
 		mux.HandleFunc("/api/v1/operations/op-del/run", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(t, w, http.StatusAccepted, map[string]any{"uid": "op-del", "status": "Pending"})
+		})
+		mux.HandleFunc("/api/v1/operations/op-del", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(t, w, http.StatusOK, map[string]any{"uid": "op-del", "status": "Failed", "error": "locked"})
 		})
 		meta := &providerMeta{client: newClient(t, mux), tenant: "acme"}

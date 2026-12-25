@@ -134,9 +134,11 @@ type ResourceLock struct {
 }
 
 type RoleDefinition struct {
+	TenantUID   string   `json:"tenantUid,omitempty"`
 	Name        string   `json:"name"`
 	Permissions []string `json:"permissions"`
 	BuiltIn     bool     `json:"builtIn"`
+	Legacy      bool     `json:"legacy,omitempty"`
 }
 
 type RoleAssignment struct {

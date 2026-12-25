@@ -12,6 +12,7 @@ import (
 	"github.com/philipota/minicloud/internal/auth"
 	"github.com/philipota/minicloud/internal/cloudcompat"
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/providers"
 	"github.com/philipota/minicloud/internal/rbac"
 )
 
@@ -609,7 +610,7 @@ func (s *Server) handleMessaging(w http.ResponseWriter, r *http.Request) {
 	}
 
 	broker, admin := s.messagingBrokerAdapters()
-	ctx := r.Context()
+	ctx := providers.WithMessagingTenant(r.Context(), p.TenantUID)
 
 	switch route.kind {
 	case messagingBrokerRouteQueues:

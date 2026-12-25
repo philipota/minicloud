@@ -124,6 +124,18 @@ minicloud resource create \
   --plan small --spec '{"image":"nginx:stable","port":80,"exposure":"private"}'
 ```
 
+### Domaine personnalisé d’un service exposé
+
+Une ressource publique peut déclarer `spec.exposure = "public"` et un
+`spec.host` personnalisé (par exemple `app.customer-a.example`). Le nom est
+normalisé (minuscules, point final retiré), validé comme nom DNS et doit être
+**unique globalement** : un doublon renvoie `409 host_conflict`. Le `spec.host`
+doit pointer en DNS vers l’ingress MiniCloud ; pour un domaine public,
+l’ingress émet et renouvelle le certificat via Let’s Encrypt/ACME (HTTP-01 ou
+TLS-ALPN-01 ; les wildcards nécessiteraient DNS-01). Les domaines internes
+restent servis par la CA interne. Les domaines personnalisés étant attachés au
+service exposé, l’ingress central reste le point d’entrée mutualisé.
+
 Lancer une action (ex. KeyVault) :
 
 ```bash

@@ -51,7 +51,9 @@ func TestSubscriptionsScopedProjectsResourcesAndArchitecture(t *testing.T) {
 		t.Fatalf("resource put=%d %v", st, body)
 	}
 	op := body["operation"].(map[string]any)
-	e.do("POST", "/api/v1/operations/"+op["uid"].(string)+"/run", e.ownerToken, nil, nil)
+	if out := e.runOperationAndWait(op["uid"].(string)); out["status"] != "Succeeded" {
+		t.Fatalf("run operation=%v", out)
+	}
 	st, list, _ := e.do("GET", "/api/v1/tenants/acme/resources?subscription=sandbox", e.ownerToken, nil, nil)
 	if st != 200 || len(list["items"].([]any)) != 1 || list["items"].([]any)[0].(map[string]any)["subscription"] != "sandbox" {
 		t.Fatalf("sandbox resources=%d %v", st, list)

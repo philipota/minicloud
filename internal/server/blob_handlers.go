@@ -2,6 +2,9 @@ package server
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/xml"
 	"errors"
 	"net/http"
@@ -30,6 +33,166 @@ type blobServerState struct {
 }
 
 var blobStates sync.Map // map[*Server]*blobServerState
+
+type blobTenantContextKey struct{}
+
+func withBlobTenant(ctx context.Context, tenantUID string) context.Context {
+	return context.WithValue(ctx, blobTenantContextKey{}, strings.TrimSpace(tenantUID))
+}
+
+// blobTenantPrefix derives a stable, MinIO-safe container namespace for a
+// tenant. Container names are prefixed before reaching the shared backend and
+// stripped from every response so tenants can reuse the same container/blob
+// names without ever sharing data.
+func blobTenantPrefix(ctx context.Context) (string, error) {
+	tenantUID, _ := ctx.Value(blobTenantContextKey{}).(string)
+	tenantUID = strings.TrimSpace(tenantUID)
+	if tenantUID == "" {
+		return "", errors.New("cloud blob: tenant scope is required")
+	}
+	sum := sha256.Sum256([]byte(tenantUID))
+	return "mc-" + hex.EncodeToString(sum[:8]) + "-", nil
+}
+
+type tenantBlobBackend struct {
+	base cloudcompat.ObjectBackend
+}
+
+var _ cloudcompat.ObjectBackend = (*tenantBlobBackend)(nil)
+
+func (b *tenantBlobBackend) CreateContainer(ctx context.Context, name string, metadata map[string]string) (cloudcompat.ContainerInfo, error) {
+	prefix, err := blobTenantPrefix(ctx)
+	if err != nil {
+		return cloudcompat.ContainerInfo{}, err
+	}
+	info, err := b.base.CreateContainer(ctx, prefix+name, metadata)
+	if err != nil {
+		return info, err
+	}
+	info.Name = name
+	return info, nil
+}
+
+func (b *tenantBlobBackend) DeleteContainer(ctx context.Context, name string) error {
+	prefix, err := blobTenantPrefix(ctx)
+	if err != nil {
+		return err
+	}
+	return b.base.DeleteContainer(ctx, prefix+name)
+}
+
+func (b *tenantBlobBackend) GetContainer(ctx context.Context, name string) (cloudcompat.ContainerInfo, error) {
+	prefix, err := blobTenantPrefix(ctx)
+	if err != nil {
+		return cloudcompat.ContainerInfo{}, err
+	}
+	info, err := b.base.GetContainer(ctx, prefix+name)
+	if err != nil {
+		return info, err
+	}
+	info.Name = name
+	return info, nil
+}
+
+func (b *tenantBlobBackend) ListContainers(ctx context.Context, opts cloudcompat.ListContainersOptions) (cloudcompat.ContainerPage, error) {
+	prefix, err := blobTenantPrefix(ctx)
+	if err != nil {
+		return cloudcompat.ContainerPage{}, err
+	}
+	underlying := opts
+	underlying.Prefix = prefix + opts.Prefix
+	if opts.Marker != "" {
+		underlying.Marker = prefix + opts.Marker
+	}
+	page, err := b.base.ListContainers(ctx, underlying)
+	if err != nil {
+		return page, err
+	}
+	out := cloudcompat.ContainerPage{NextMarker: strings.TrimPrefix(page.NextMarker, prefix)}
+	for _, info := range page.Containers {
+		if !strings.HasPrefix(info.Name, prefix) {
+			continue
+		}
+		info.Name = strings.TrimPrefix(info.Name, prefix)
+		out.Containers = append(out.Containers, info)
+	}
+	return out, nil
+}
+
+func (b *tenantBlobBackend) PutBlob(ctx context.Context, container, name string, data []byte, opts cloudcompat.PutBlobOptions) (cloudcompat.BlobInfo, error) {
+	prefix, err := blobTenantPrefix(ctx)
+	if err != nil {
+		return cloudcompat.BlobInfo{}, err
+	}
+	info, err := b.base.PutBlob(ctx, prefix+container, name, data, opts)
+	if err != nil {
+		return info, err
+	}
+	info.Container = container
+	return info, nil
+}
+
+func (b *tenantBlobBackend) GetBlob(ctx context.Context, container, name string, opts cloudcompat.GetBlobOptions) (cloudcompat.BlobResult, error) {
+	prefix, err := blobTenantPrefix(ctx)
+	if err != nil {
+		return cloudcompat.BlobResult{}, err
+	}
+	result, err := b.base.GetBlob(ctx, prefix+container, name, opts)
+	if err != nil {
+		return result, err
+	}
+	result.Info.Container = container
+	return result, nil
+}
+
+func (b *tenantBlobBackend) GetBlobProperties(ctx context.Context, container, name string) (cloudcompat.BlobInfo, error) {
+	prefix, err := blobTenantPrefix(ctx)
+	if err != nil {
+		return cloudcompat.BlobInfo{}, err
+	}
+	info, err := b.base.GetBlobProperties(ctx, prefix+container, name)
+	if err != nil {
+		return info, err
+	}
+	info.Container = container
+	return info, nil
+}
+
+func (b *tenantBlobBackend) SetBlobProperties(ctx context.Context, container, name string, opts cloudcompat.SetBlobPropertiesOptions) (cloudcompat.BlobInfo, error) {
+	prefix, err := blobTenantPrefix(ctx)
+	if err != nil {
+		return cloudcompat.BlobInfo{}, err
+	}
+	info, err := b.base.SetBlobProperties(ctx, prefix+container, name, opts)
+	if err != nil {
+		return info, err
+	}
+	info.Container = container
+	return info, nil
+}
+
+func (b *tenantBlobBackend) DeleteBlob(ctx context.Context, container, name string, opts cloudcompat.DeleteBlobOptions) error {
+	prefix, err := blobTenantPrefix(ctx)
+	if err != nil {
+		return err
+	}
+	return b.base.DeleteBlob(ctx, prefix+container, name, opts)
+}
+
+func (b *tenantBlobBackend) ListBlobs(ctx context.Context, container string, opts cloudcompat.ListBlobsOptions) (cloudcompat.BlobPage, error) {
+	prefix, err := blobTenantPrefix(ctx)
+	if err != nil {
+		return cloudcompat.BlobPage{}, err
+	}
+	page, err := b.base.ListBlobs(ctx, prefix+container, opts)
+	if err != nil {
+		return page, err
+	}
+	for i := range page.Blobs {
+		page.Blobs[i].Container = container
+	}
+	return page, nil
+}
 
 func (s *Server) blobState() *blobServerState {
 	if existing, ok := blobStates.Load(s); ok {
@@ -82,7 +245,7 @@ func (s *Server) blobHandler() (*cloudcompat.BlobHandler, error) {
 		backend = built
 	}
 	handler, err := cloudcompat.NewBlobHandler(cloudcompat.BlobHandlerConfig{
-		Backend:     backend,
+		Backend:     &tenantBlobBackend{base: backend},
 		AccountName: configuredBlobAccount(),
 		Authorize: func(r *http.Request) error {
 			if _, ok := s.principal(r); !ok {
@@ -338,7 +501,7 @@ func (s *Server) handleBlob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	forwarded := r.Clone(r.Context())
+	forwarded := r.Clone(withBlobTenant(r.Context(), p.TenantUID))
 	urlCopy := *r.URL
 	urlCopy.Path = path
 	urlCopy.RawPath = ""

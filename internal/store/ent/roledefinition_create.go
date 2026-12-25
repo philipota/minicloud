@@ -20,6 +20,20 @@ type RoleDefinitionCreate struct {
 	hooks    []Hook
 }
 
+// SetTenantUID sets the "tenant_uid" field.
+func (_c *RoleDefinitionCreate) SetTenantUID(v string) *RoleDefinitionCreate {
+	_c.mutation.SetTenantUID(v)
+	return _c
+}
+
+// SetNillableTenantUID sets the "tenant_uid" field if the given value is not nil.
+func (_c *RoleDefinitionCreate) SetNillableTenantUID(v *string) *RoleDefinitionCreate {
+	if v != nil {
+		_c.SetTenantUID(*v)
+	}
+	return _c
+}
+
 // SetName sets the "name" field.
 func (_c *RoleDefinitionCreate) SetName(v string) *RoleDefinitionCreate {
 	_c.mutation.SetName(v)
@@ -51,6 +65,7 @@ func (_c *RoleDefinitionCreate) Mutation() *RoleDefinitionMutation {
 
 // Save creates the RoleDefinition in the database.
 func (_c *RoleDefinitionCreate) Save(ctx context.Context) (*RoleDefinition, error) {
+	_c.defaults()
 	return withHooks(ctx, _c.sqlSave, _c.mutation, _c.hooks)
 }
 
@@ -76,8 +91,24 @@ func (_c *RoleDefinitionCreate) ExecX(ctx context.Context) {
 	}
 }
 
+// defaults sets the default values of the builder before save.
+func (_c *RoleDefinitionCreate) defaults() {
+	if _, ok := _c.mutation.TenantUID(); !ok {
+		v := roledefinition.DefaultTenantUID
+		_c.mutation.SetTenantUID(v)
+	}
+}
+
 // check runs all checks and user-defined validators on the builder.
 func (_c *RoleDefinitionCreate) check() error {
+	if _, ok := _c.mutation.TenantUID(); !ok {
+		return &ValidationError{Name: "tenant_uid", err: errors.New(`ent: missing required field "RoleDefinition.tenant_uid"`)}
+	}
+	if v, ok := _c.mutation.TenantUID(); ok {
+		if err := roledefinition.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "RoleDefinition.tenant_uid": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.Name(); !ok {
 		return &ValidationError{Name: "name", err: errors.New(`ent: missing required field "RoleDefinition.name"`)}
 	}
@@ -118,6 +149,10 @@ func (_c *RoleDefinitionCreate) createSpec() (*RoleDefinition, *sqlgraph.CreateS
 		_node = &RoleDefinition{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(roledefinition.Table, sqlgraph.NewFieldSpec(roledefinition.FieldID, field.TypeInt))
 	)
+	if value, ok := _c.mutation.TenantUID(); ok {
+		_spec.SetField(roledefinition.FieldTenantUID, field.TypeString, value)
+		_node.TenantUID = value
+	}
 	if value, ok := _c.mutation.Name(); ok {
 		_spec.SetField(roledefinition.FieldName, field.TypeString, value)
 		_node.Name = value
@@ -155,6 +190,7 @@ func (_c *RoleDefinitionCreateBulk) Save(ctx context.Context) ([]*RoleDefinition
 	for i := range _c.builders {
 		func(i int, root context.Context) {
 			builder := _c.builders[i]
+			builder.defaults()
 			var mut Mutator = MutateFunc(func(ctx context.Context, m Mutation) (Value, error) {
 				mutation, ok := m.(*RoleDefinitionMutation)
 				if !ok {

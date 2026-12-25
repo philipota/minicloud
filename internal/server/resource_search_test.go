@@ -16,7 +16,9 @@ func TestTenantResourcesSearchByUUIDNameTypeAndDetailActivity(t *testing.T) {
 			t.Fatalf("put %s=%d %v", name, st, body)
 		}
 		op := body["operation"].(map[string]any)
-		e.do("POST", "/api/v1/operations/"+op["uid"].(string)+"/run", e.ownerToken, nil, nil)
+		if out := e.runOperationAndWait(op["uid"].(string)); out["status"] != "Succeeded" {
+			t.Fatalf("run %s=%v", name, out)
+		}
 		res := body["resource"].(map[string]any)
 		return res["uid"].(string), res
 	}

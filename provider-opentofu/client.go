@@ -266,10 +266,83 @@ func (c *Client) DeleteResource(ctx context.Context, tenant, project, group, pro
 	_, _, err := c.do(ctx, http.MethodDelete, resourcePath(tenant, project, group, provider, typ, name), nil, headers, &out)
 	return out, err
 }
+
+const (
+	operationPollTimeout      = 30 * time.Minute
+	operationPollInitialDelay = 200 * time.Millisecond
+	operationPollMaxDelay     = 2 * time.Second
+)
+
+func isTerminalOperationStatus(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "succeeded", "failed", "canceled", "cancelled":
+		return true
+	default:
+		return false
+	}
+}
+
+// RunOperation triggers an operation. When the server accepts it
+// asynchronously (202), it polls the operation until a terminal status is
+// reached; a synchronous 200 response is returned as-is for compatibility.
 func (c *Client) RunOperation(ctx context.Context, uid string) (Operation, error) {
 	var out Operation
-	_, _, err := c.do(ctx, http.MethodPost, "/api/v1/operations/"+url.PathEscape(uid)+"/run", nil, nil, &out)
-	return out, err
+	status, _, err := c.do(ctx, http.MethodPost, "/api/v1/operations/"+url.PathEscape(uid)+"/run", nil, nil, &out)
+	if err != nil {
+		return out, err
+	}
+	if status != http.StatusAccepted {
+		return out, nil
+	}
+	if out.UID == "" {
+		out.UID = uid
+	}
+	return c.waitOperationResult(ctx, out)
+}
+
+func (c *Client) waitOperationResult(ctx context.Context, op Operation) (Operation, error) {
+	pollCtx, cancel := context.WithTimeout(ctx, operationPollTimeout)
+	defer cancel()
+	delay := operationPollInitialDelay
+	for {
+		if err := operationFailure(op); err != nil {
+			return op, err
+		}
+		if isTerminalOperationStatus(op.Status) {
+			return op, nil
+		}
+		if op.UID == "" {
+			return op, fmt.Errorf("opération sans UID (statut %s)", op.Status)
+		}
+		if err := pollCtx.Err(); err != nil {
+			return op, fmt.Errorf("attente de l'opération %s interrompue: %w", op.UID, err)
+		}
+		next, err := c.GetOperation(pollCtx, op.UID)
+		if err != nil {
+			return op, err
+		}
+		if next.UID == "" {
+			next.UID = op.UID
+		}
+		op = next
+		if err := operationFailure(op); err != nil {
+			return op, err
+		}
+		if isTerminalOperationStatus(op.Status) {
+			return op, nil
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-pollCtx.Done():
+			timer.Stop()
+			return op, fmt.Errorf("attente de l'opération %s interrompue: %w", op.UID, pollCtx.Err())
+		case <-timer.C:
+		}
+		delay *= 2
+		if delay > operationPollMaxDelay {
+			delay = operationPollMaxDelay
+		}
+	}
 }
 func (c *Client) CreateRoleAssignment(ctx context.Context, tenant, principalUID, role, scopeType, scopeUID string) (RoleAssignment, error) {
 	var out RoleAssignment

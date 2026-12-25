@@ -77,6 +77,25 @@ func decodeJSONMap(t *testing.T, raw []byte) map[string]any {
 	return out
 }
 
+func surfaceWaitOperation(t *testing.T, baseURL, token, uid string) map[string]any {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		st, raw, _ := surfaceDoRaw(t, http.MethodGet, baseURL+"/api/v1/operations/"+uid, token, nil)
+		if st == http.StatusOK {
+			op := decodeJSONMap(t, raw)
+			switch op["status"] {
+			case "Succeeded", "Failed", "Canceled":
+				return op
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("opération %s non terminale: status=%d body=%s", uid, st, string(raw))
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // integrationBlobBackend is a minimal injectable ObjectBackend used to prove
 // the mounted Cloud Blob REST surface works without a real MinIO deployment.
 type integrationBlobBackend struct {
@@ -488,8 +507,11 @@ func TestDatabaseCredentialLeasesWithFakeDBIntegration(t *testing.T) {
 	}
 	op := decodeJSONMap(t, body)["operation"].(map[string]any)
 	st2, body, _ = surfaceDoRaw(t, http.MethodPost, ts.URL+"/api/v1/operations/"+op["uid"].(string)+"/run", token, nil)
-	if st2 != 200 {
+	if st2 != http.StatusAccepted {
 		t.Fatalf("run operation=%d %s", st2, body)
+	}
+	if opOut := surfaceWaitOperation(t, ts.URL, token, op["uid"].(string)); opOut["status"] != "Succeeded" {
+		t.Fatalf("run operation terminal=%v", opOut)
 	}
 
 	st2, raw, _ := surfaceDo(t, http.MethodPost, ts.URL+resPath+"/credentials:issue", token, map[string]any{"user": "app", "ttlSeconds": 600}, nil)

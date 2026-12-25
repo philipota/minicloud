@@ -339,7 +339,7 @@ func (s *Server) allowed(p auth.Principal, action rbac.Action, scope rbac.Scope)
 		}
 	}
 	customRoles := map[string][]rbac.Action{}
-	if defs, err := s.deps.Store.ListRoleDefinitions(ctx); err == nil {
+	if defs, err := s.deps.Store.ListRoleDefinitionsForTenant(ctx, p.TenantUID); err == nil {
 		for _, d := range defs {
 			perms := make([]rbac.Action, 0, len(d.Permissions))
 			for _, perm := range d.Permissions {

@@ -39,6 +39,31 @@ import (
 
 var ErrMessagingArtemisUnavailable = errors.New("providers: messaging Artemis engine is not configured")
 
+type messagingTenantContextKey struct{}
+
+// WithMessagingTenant scopes messaging namespace resolution and in-memory
+// queue/topic/mailbox state to a single tenant. Handlers must attach the
+// authenticated principal tenant before calling the backend.
+func WithMessagingTenant(ctx context.Context, tenantUID string) context.Context {
+	return context.WithValue(ctx, messagingTenantContextKey{}, strings.TrimSpace(tenantUID))
+}
+
+// MessagingTenantFromContext returns the tenant bound to ctx, if any.
+func MessagingTenantFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	tenantUID, _ := ctx.Value(messagingTenantContextKey{}).(string)
+	return strings.TrimSpace(tenantUID)
+}
+
+func messagingNamespaceKey(ctx context.Context, namespace string) string {
+	if tenantUID := MessagingTenantFromContext(ctx); tenantUID != "" {
+		return tenantUID + "\x00" + namespace
+	}
+	return namespace
+}
+
 const (
 	defaultMessagingLockDuration = 30 * time.Second
 	defaultMessagingPageSize     = 100
@@ -498,7 +523,7 @@ func (b *MessagingArtemisBackend) CreateOrUpdateQueue(ctx context.Context, info 
 	now := b.now().UTC()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	ns := b.namespaceLocked(nsName)
+	ns := b.namespaceLocked(messagingNamespaceKey(ctx, nsName))
 	queue := ns.queues[name]
 	if queue == nil {
 		queue = &messagingArtemisQueue{}
@@ -522,7 +547,7 @@ func (b *MessagingArtemisBackend) CreateOrUpdateQueue(ctx context.Context, info 
 }
 
 // GetQueue returns the management projection for a queue.
-func (b *MessagingArtemisBackend) GetQueue(_ context.Context, namespace, name string) (cloudcompat.MessagingQueueInfo, error) {
+func (b *MessagingArtemisBackend) GetQueue(ctx context.Context, namespace, name string) (cloudcompat.MessagingQueueInfo, error) {
 	if b == nil {
 		return cloudcompat.MessagingQueueInfo{}, messagingArtemisAdminUnavailable()
 	}
@@ -536,7 +561,7 @@ func (b *MessagingArtemisBackend) GetQueue(_ context.Context, namespace, name st
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	ns := b.namespaces[nsName]
+	ns := b.namespaces[messagingNamespaceKey(ctx, nsName)]
 	if ns == nil || ns.queues[queueName] == nil {
 		return cloudcompat.MessagingQueueInfo{}, cloudcompat.ErrMessagingQueueNotFound
 	}
@@ -544,7 +569,7 @@ func (b *MessagingArtemisBackend) GetQueue(_ context.Context, namespace, name st
 }
 
 // ListQueues lists queues for a namespace in deterministic name order.
-func (b *MessagingArtemisBackend) ListQueues(_ context.Context, namespace string, opts cloudcompat.MessagingListOptions) ([]cloudcompat.MessagingQueueInfo, string, error) {
+func (b *MessagingArtemisBackend) ListQueues(ctx context.Context, namespace string, opts cloudcompat.MessagingListOptions) ([]cloudcompat.MessagingQueueInfo, string, error) {
 	if b == nil {
 		return nil, "", messagingArtemisAdminUnavailable()
 	}
@@ -554,7 +579,7 @@ func (b *MessagingArtemisBackend) ListQueues(_ context.Context, namespace string
 	}
 	b.mu.Lock()
 	items := make([]cloudcompat.MessagingQueueInfo, 0)
-	if ns := b.namespaces[nsName]; ns != nil {
+	if ns := b.namespaces[messagingNamespaceKey(ctx, nsName)]; ns != nil {
 		for _, queue := range ns.queues {
 			items = append(items, b.queueInfoCopy(queue))
 		}
@@ -577,8 +602,9 @@ func (b *MessagingArtemisBackend) DeleteQueue(ctx context.Context, namespace, na
 	if err != nil {
 		return err
 	}
+	nsKey := messagingNamespaceKey(ctx, nsName)
 	b.mu.Lock()
-	ns := b.namespaces[nsName]
+	ns := b.namespaces[nsKey]
 	if ns == nil || ns.queues[queueName] == nil {
 		b.mu.Unlock()
 		return cloudcompat.ErrMessagingQueueNotFound
@@ -595,7 +621,7 @@ func (b *MessagingArtemisBackend) DeleteQueue(ctx context.Context, namespace, na
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if ns := b.namespaces[nsName]; ns != nil {
+	if ns := b.namespaces[nsKey]; ns != nil {
 		if _, ok := ns.queues[queueName]; !ok {
 			return cloudcompat.ErrMessagingQueueNotFound
 		}
@@ -627,7 +653,7 @@ func (b *MessagingArtemisBackend) CreateOrUpdateTopic(ctx context.Context, info 
 	now := b.now().UTC()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	ns := b.namespaceLocked(nsName)
+	ns := b.namespaceLocked(messagingNamespaceKey(ctx, nsName))
 	topic := ns.topics[name]
 	if topic == nil {
 		topic = &messagingArtemisTopic{subscriptions: map[string]*messagingArtemisSubscription{}}
@@ -651,7 +677,7 @@ func (b *MessagingArtemisBackend) CreateOrUpdateTopic(ctx context.Context, info 
 }
 
 // GetTopic returns the management projection for a topic.
-func (b *MessagingArtemisBackend) GetTopic(_ context.Context, namespace, name string) (cloudcompat.MessagingTopicInfo, error) {
+func (b *MessagingArtemisBackend) GetTopic(ctx context.Context, namespace, name string) (cloudcompat.MessagingTopicInfo, error) {
 	if b == nil {
 		return cloudcompat.MessagingTopicInfo{}, messagingArtemisAdminUnavailable()
 	}
@@ -665,7 +691,7 @@ func (b *MessagingArtemisBackend) GetTopic(_ context.Context, namespace, name st
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	ns := b.namespaces[nsName]
+	ns := b.namespaces[messagingNamespaceKey(ctx, nsName)]
 	if ns == nil || ns.topics[topicName] == nil {
 		return cloudcompat.MessagingTopicInfo{}, cloudcompat.ErrMessagingTopicNotFound
 	}
@@ -673,7 +699,7 @@ func (b *MessagingArtemisBackend) GetTopic(_ context.Context, namespace, name st
 }
 
 // ListTopics lists topics for a namespace in deterministic name order.
-func (b *MessagingArtemisBackend) ListTopics(_ context.Context, namespace string, opts cloudcompat.MessagingListOptions) ([]cloudcompat.MessagingTopicInfo, string, error) {
+func (b *MessagingArtemisBackend) ListTopics(ctx context.Context, namespace string, opts cloudcompat.MessagingListOptions) ([]cloudcompat.MessagingTopicInfo, string, error) {
 	if b == nil {
 		return nil, "", messagingArtemisAdminUnavailable()
 	}
@@ -683,7 +709,7 @@ func (b *MessagingArtemisBackend) ListTopics(_ context.Context, namespace string
 	}
 	b.mu.Lock()
 	items := make([]cloudcompat.MessagingTopicInfo, 0)
-	if ns := b.namespaces[nsName]; ns != nil {
+	if ns := b.namespaces[messagingNamespaceKey(ctx, nsName)]; ns != nil {
 		for _, topic := range ns.topics {
 			items = append(items, b.topicInfoCopy(topic))
 		}
@@ -706,8 +732,9 @@ func (b *MessagingArtemisBackend) DeleteTopic(ctx context.Context, namespace, na
 	if err != nil {
 		return err
 	}
+	nsKey := messagingNamespaceKey(ctx, nsName)
 	b.mu.Lock()
-	ns := b.namespaces[nsName]
+	ns := b.namespaces[nsKey]
 	if ns == nil || ns.topics[topicName] == nil {
 		b.mu.Unlock()
 		return cloudcompat.ErrMessagingTopicNotFound
@@ -724,7 +751,7 @@ func (b *MessagingArtemisBackend) DeleteTopic(ctx context.Context, namespace, na
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if ns := b.namespaces[nsName]; ns != nil {
+	if ns := b.namespaces[nsKey]; ns != nil {
 		if _, ok := ns.topics[topicName]; !ok {
 			return cloudcompat.ErrMessagingTopicNotFound
 		}
@@ -755,7 +782,7 @@ func (b *MessagingArtemisBackend) CreateOrUpdateSubscription(ctx context.Context
 	now := b.now().UTC()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	ns := b.namespaces[nsName]
+	ns := b.namespaces[messagingNamespaceKey(ctx, nsName)]
 	if ns == nil || ns.topics[topicName] == nil {
 		return cloudcompat.MessagingSubscriptionInfo{}, cloudcompat.ErrMessagingTopicNotFound
 	}
@@ -784,7 +811,7 @@ func (b *MessagingArtemisBackend) CreateOrUpdateSubscription(ctx context.Context
 }
 
 // GetSubscription returns the management projection for a subscription.
-func (b *MessagingArtemisBackend) GetSubscription(_ context.Context, namespace, topic, name string) (cloudcompat.MessagingSubscriptionInfo, error) {
+func (b *MessagingArtemisBackend) GetSubscription(ctx context.Context, namespace, topic, name string) (cloudcompat.MessagingSubscriptionInfo, error) {
 	if b == nil {
 		return cloudcompat.MessagingSubscriptionInfo{}, messagingArtemisAdminUnavailable()
 	}
@@ -802,7 +829,7 @@ func (b *MessagingArtemisBackend) GetSubscription(_ context.Context, namespace, 
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	ns := b.namespaces[nsName]
+	ns := b.namespaces[messagingNamespaceKey(ctx, nsName)]
 	if ns == nil || ns.topics[topicName] == nil {
 		return cloudcompat.MessagingSubscriptionInfo{}, cloudcompat.ErrMessagingTopicNotFound
 	}
@@ -814,7 +841,7 @@ func (b *MessagingArtemisBackend) GetSubscription(_ context.Context, namespace, 
 }
 
 // ListSubscriptions lists subscriptions for a topic in deterministic order.
-func (b *MessagingArtemisBackend) ListSubscriptions(_ context.Context, namespace, topic string, opts cloudcompat.MessagingListOptions) ([]cloudcompat.MessagingSubscriptionInfo, string, error) {
+func (b *MessagingArtemisBackend) ListSubscriptions(ctx context.Context, namespace, topic string, opts cloudcompat.MessagingListOptions) ([]cloudcompat.MessagingSubscriptionInfo, string, error) {
 	if b == nil {
 		return nil, "", messagingArtemisAdminUnavailable()
 	}
@@ -827,7 +854,7 @@ func (b *MessagingArtemisBackend) ListSubscriptions(_ context.Context, namespace
 		return nil, "", err
 	}
 	b.mu.Lock()
-	ns := b.namespaces[nsName]
+	ns := b.namespaces[messagingNamespaceKey(ctx, nsName)]
 	if ns == nil || ns.topics[topicName] == nil {
 		b.mu.Unlock()
 		return nil, "", cloudcompat.ErrMessagingTopicNotFound
@@ -861,7 +888,7 @@ func (b *MessagingArtemisBackend) DeleteSubscription(ctx context.Context, namesp
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	ns := b.namespaces[nsName]
+	ns := b.namespaces[messagingNamespaceKey(ctx, nsName)]
 	if ns == nil || ns.topics[topicName] == nil {
 		return cloudcompat.ErrMessagingTopicNotFound
 	}
@@ -888,13 +915,14 @@ func (b *MessagingArtemisBackend) Queue(ctx context.Context, namespace, name str
 	if err != nil {
 		return nil, err
 	}
+	nsKey := messagingNamespaceKey(ctx, nsName)
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	ns := b.namespaces[nsName]
+	ns := b.namespaces[nsKey]
 	if ns == nil || ns.queues[queueName] == nil {
 		return nil, cloudcompat.ErrMessagingQueueNotFound
 	}
-	return &messagingArtemisQueueHandle{backend: b, namespace: nsName, name: queueName}, nil
+	return &messagingArtemisQueueHandle{backend: b, namespace: nsKey, name: queueName}, nil
 }
 
 // Topic opens a runtime handle for an existing topic.
@@ -913,13 +941,14 @@ func (b *MessagingArtemisBackend) Topic(ctx context.Context, namespace, name str
 	if err != nil {
 		return nil, err
 	}
+	nsKey := messagingNamespaceKey(ctx, nsName)
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	ns := b.namespaces[nsName]
+	ns := b.namespaces[nsKey]
 	if ns == nil || ns.topics[topicName] == nil {
 		return nil, cloudcompat.ErrMessagingTopicNotFound
 	}
-	return &messagingArtemisTopicHandle{backend: b, namespace: nsName, name: topicName}, nil
+	return &messagingArtemisTopicHandle{backend: b, namespace: nsKey, name: topicName}, nil
 }
 
 type messagingArtemisQueueHandle struct {

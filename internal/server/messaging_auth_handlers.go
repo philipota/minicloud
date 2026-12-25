@@ -490,7 +490,7 @@ func (s *Server) handleMessagingEndpoints(w http.ResponseWriter, r *http.Request
 		cloudcompat.WriteErrorForRequest(w, r, http.StatusServiceUnavailable, "ServiceUnavailable", "The messaging store is not configured.")
 		return
 	}
-	resource, err := resolveMessagingArtemisResource(r.Context(), s.deps.Store, namespace)
+	resource, err := resolveMessagingArtemisResource(providers.WithMessagingTenant(r.Context(), p.TenantUID), s.deps.Store, namespace)
 	if err != nil {
 		cloudcompat.WriteErrorForRequest(w, r, http.StatusNotFound, "NotFound", "The messaging namespace could not be found.")
 		return

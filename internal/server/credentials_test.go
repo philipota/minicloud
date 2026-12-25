@@ -104,8 +104,8 @@ func setupCredentialTestResource(t *testing.T, e *testEnv, prov resources.Provid
 		t.Fatalf("resource put=%d %v", st, body)
 	}
 	op := body["operation"].(map[string]any)
-	if st, body, _ := e.do("POST", "/api/v1/operations/"+op["uid"].(string)+"/run", e.ownerToken, nil, nil); st != 200 {
-		t.Fatalf("run operation=%d %v", st, body)
+	if out := e.runOperationAndWait(op["uid"].(string)); out["status"] != "Succeeded" {
+		t.Fatalf("run operation=%v", out)
 	}
 	return resPath
 }

@@ -127,7 +127,8 @@ func messagingBrokerResourceMatchesNamespace(resource domain.Resource, namespace
 // rather than guessing across tenants or resource groups.
 func resolveMessagingArtemisResource(ctx context.Context, st *store.Store, namespace string) (domain.Resource, error) {
 	namespace = strings.TrimSpace(namespace)
-	if namespace == "" {
+	tenantUID := strings.TrimSpace(providers.MessagingTenantFromContext(ctx))
+	if namespace == "" || tenantUID == "" {
 		return domain.Resource{}, providers.ErrMessagingArtemisUnavailable
 	}
 	var matches []domain.Resource
@@ -140,6 +141,9 @@ func resolveMessagingArtemisResource(ctx context.Context, st *store.Store, names
 			return domain.Resource{}, providers.ErrMessagingArtemisUnavailable
 		}
 		for _, resource := range resources {
+			if strings.TrimSpace(resource.TenantUID) != tenantUID {
+				continue
+			}
 			if messagingBrokerResourceMatchesNamespace(resource, namespace) {
 				matches = append(matches, resource)
 			}

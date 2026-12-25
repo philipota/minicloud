@@ -18,6 +18,8 @@ type RoleDefinition struct {
 	config `json:"-"`
 	// ID of the ent.
 	ID int `json:"id,omitempty"`
+	// TenantUID holds the value of the "tenant_uid" field.
+	TenantUID string `json:"tenant_uid,omitempty"`
 	// Name holds the value of the "name" field.
 	Name string `json:"name,omitempty"`
 	// Permissions holds the value of the "permissions" field.
@@ -38,7 +40,7 @@ func (*RoleDefinition) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case roledefinition.FieldID:
 			values[i] = new(sql.NullInt64)
-		case roledefinition.FieldName:
+		case roledefinition.FieldTenantUID, roledefinition.FieldName:
 			values[i] = new(sql.NullString)
 		case roledefinition.FieldCreatedAt, roledefinition.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -63,6 +65,12 @@ func (_m *RoleDefinition) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field id", value)
 			}
 			_m.ID = int(value.Int64)
+		case roledefinition.FieldTenantUID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field tenant_uid", values[i])
+			} else if value.Valid {
+				_m.TenantUID = value.String
+			}
 		case roledefinition.FieldName:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field name", values[i])
@@ -125,6 +133,9 @@ func (_m *RoleDefinition) String() string {
 	var builder strings.Builder
 	builder.WriteString("RoleDefinition(")
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.ID))
+	builder.WriteString("tenant_uid=")
+	builder.WriteString(_m.TenantUID)
+	builder.WriteString(", ")
 	builder.WriteString("name=")
 	builder.WriteString(_m.Name)
 	builder.WriteString(", ")

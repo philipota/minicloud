@@ -332,14 +332,14 @@ func (s *Service) RunOperation(ctx context.Context, opUID string) error {
 	}
 	leaseCtx, stopLease := s.leaseContext(ctx, opUID)
 	defer stopLease()
-	if err := s.ops.TransitionOwned(leaseCtx, opUID, s.owner, domain.OpRunning, 10, ""); err != nil {
-		return err
-	}
 	fail := func(progress int, cause error) error {
 		failCtx, cancelFail := context.WithTimeout(context.WithoutCancel(leaseCtx), 10*time.Second)
 		_ = s.ops.TransitionOwned(failCtx, opUID, s.owner, domain.OpFailed, progress, cause.Error())
 		cancelFail()
 		return cause
+	}
+	if err := s.ops.TransitionOwned(leaseCtx, opUID, s.owner, domain.OpRunning, 10, ""); err != nil {
+		return fail(0, err)
 	}
 	r, err := s.store.GetResource(leaseCtx, op.TargetUID)
 	if errors.Is(err, store.ErrNotFound) && op.Kind == "Delete" {

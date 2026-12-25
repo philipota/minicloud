@@ -142,6 +142,33 @@ func (e *testEnv) do(method, path, token string, body any, headers map[string]st
 	return res.StatusCode, out, res.Header
 }
 
+func (e *testEnv) waitOperationTerminal(uid string) map[string]any {
+	e.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		st, op, _ := e.do("GET", "/api/v1/operations/"+uid, e.ownerToken, nil, nil)
+		if st == http.StatusOK {
+			switch op["status"] {
+			case "Succeeded", "Failed", "Canceled":
+				return op
+			}
+		}
+		if time.Now().After(deadline) {
+			e.t.Fatalf("opération %s non terminale: status=%d body=%v", uid, st, op)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func (e *testEnv) runOperationAndWait(uid string) map[string]any {
+	e.t.Helper()
+	st, body, _ := e.do("POST", "/api/v1/operations/"+uid+"/run", e.ownerToken, nil, nil)
+	if st != http.StatusAccepted {
+		e.t.Fatalf("run operation=%d %v", st, body)
+	}
+	return e.waitOperationTerminal(uid)
+}
+
 func TestFoundationAPIOrgSettingsRBACAndTokens(t *testing.T) {
 	e := newEnv(t)
 	if status, _, _ := e.do("GET", "/healthz", "", nil, nil); status != 200 {

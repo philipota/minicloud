@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,10 +11,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/philipota/minicloud/internal/auth"
 	"github.com/philipota/minicloud/internal/cloudcompat"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/gatewayruntime"
 	"github.com/philipota/minicloud/internal/rbac"
+	"github.com/philipota/minicloud/internal/store"
 )
 
 // Cloud SQL/cache network gateway runtime tooling.
@@ -41,6 +44,8 @@ type gatewayServerState struct {
 	owned            bool
 	managerErr       error
 	routesRegistered bool
+	claimsMu         sync.Mutex
+	claims           map[string]string
 }
 
 var gatewayServerStates sync.Map // map[*Server]*gatewayServerState
@@ -66,6 +71,11 @@ func (s *Server) AttachGatewayManager(manager *gatewayruntime.Manager) {
 	state.owned = false
 	state.managerErr = nil
 	state.mu.Unlock()
+	if previous != manager {
+		state.claimsMu.Lock()
+		state.claims = nil
+		state.claimsMu.Unlock()
+	}
 	if previous != nil && previousOwned && previous != manager {
 		_ = previous.Close()
 	}
@@ -309,6 +319,105 @@ func (s *Server) writeGatewayError(w http.ResponseWriter, r *http.Request, err e
 	cloudcompat.WriteErrorForRequest(w, r, status, code, message)
 }
 
+func (s *Server) claimGatewayResource(resourceUID, tenantUID string) {
+	resourceUID = strings.TrimSpace(resourceUID)
+	tenantUID = strings.TrimSpace(tenantUID)
+	if resourceUID == "" || tenantUID == "" {
+		return
+	}
+	state := s.gatewayState()
+	state.claimsMu.Lock()
+	if state.claims == nil {
+		state.claims = map[string]string{}
+	}
+	state.claims[resourceUID] = tenantUID
+	state.claimsMu.Unlock()
+}
+
+func (s *Server) claimedGatewayTenant(resourceUID string) (string, bool) {
+	state := s.gatewayState()
+	state.claimsMu.Lock()
+	owner, ok := state.claims[strings.TrimSpace(resourceUID)]
+	state.claimsMu.Unlock()
+	return owner, ok
+}
+
+func gatewayResourceScope(res domain.Resource) rbac.Scope {
+	return rbac.Scope{
+		Type:             domain.ScopeResource,
+		TenantUID:        res.TenantUID,
+		ProjectUID:       res.ProjectUID,
+		ResourceGroupUID: res.GroupUID,
+		ResourceUID:      res.UID,
+	}
+}
+
+// authorizeGatewayResource ensures a gateway resource UID belongs to the
+// caller's tenant and scope. Runtime-only UIDs that are not registered in the
+// store remain accepted for backward compatibility, but only for one tenant:
+// the first tenant claiming them excludes every other tenant.
+func (s *Server) authorizeGatewayResource(w http.ResponseWriter, r *http.Request, p auth.Principal, resourceUID string) bool {
+	resourceUID = strings.TrimSpace(resourceUID)
+	if resourceUID == "" {
+		return true
+	}
+	if s.deps.Store != nil {
+		res, err := s.deps.Store.GetResource(r.Context(), resourceUID)
+		switch {
+		case err == nil:
+			if strings.TrimSpace(res.TenantUID) != strings.TrimSpace(p.TenantUID) {
+				s.writeGatewayError(w, r, gatewayruntime.ErrGatewayNotFound)
+				return false
+			}
+			if !s.allowed(p, rbac.ActionProvidersManage, gatewayResourceScope(res)) {
+				cloudcompat.WriteErrorForRequest(w, r, http.StatusForbidden, "AuthorizationFailed", "The request is not authorized.")
+				return false
+			}
+			return true
+		case errors.Is(err, store.ErrNotFound):
+			// fall through to runtime-only claim check
+		default:
+			s.writeGatewayError(w, r, gatewayruntime.ErrGatewayNotFound)
+			return false
+		}
+	}
+	if owner, ok := s.claimedGatewayTenant(resourceUID); ok && owner != strings.TrimSpace(p.TenantUID) {
+		s.writeGatewayError(w, r, gatewayruntime.ErrGatewayNotFound)
+		return false
+	}
+	return true
+}
+
+func (s *Server) filteredGateways(ctx context.Context, p auth.Principal, all []gatewayruntime.GatewayStatus) []gatewayruntime.GatewayStatus {
+	owned := map[string]bool{}
+	if s.deps.Store != nil {
+		if resources, err := s.deps.Store.ListResources(ctx, p.TenantUID, "", ""); err == nil {
+			for _, res := range resources {
+				if s.allowed(p, rbac.ActionProvidersManage, gatewayResourceScope(res)) {
+					owned[res.UID] = true
+				}
+			}
+		}
+	}
+	out := make([]gatewayruntime.GatewayStatus, 0, len(all))
+	for _, status := range all {
+		uid := strings.TrimSpace(status.ResourceUID)
+		if owned[uid] {
+			out = append(out, status)
+			continue
+		}
+		if s.deps.Store != nil {
+			if _, err := s.deps.Store.GetResource(ctx, uid); err == nil || !errors.Is(err, store.ErrNotFound) {
+				continue
+			}
+		}
+		if owner, ok := s.claimedGatewayTenant(uid); ok && owner == strings.TrimSpace(p.TenantUID) {
+			out = append(out, status)
+		}
+	}
+	return out
+}
+
 func (s *Server) handleGateway(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.principal(r)
 	if !ok {
@@ -335,7 +444,7 @@ func (s *Server) handleGateway(w http.ResponseWriter, r *http.Request) {
 	case 0:
 		switch r.Method {
 		case http.MethodGet, http.MethodHead:
-			writeJSON(w, http.StatusOK, map[string]any{"gateways": manager.List()})
+			writeJSON(w, http.StatusOK, map[string]any{"gateways": s.filteredGateways(r.Context(), p, manager.List())})
 		case http.MethodPost:
 			s.startGatewayFromBody(w, r, manager, "")
 		default:
@@ -349,6 +458,9 @@ func (s *Server) handleGateway(w http.ResponseWriter, r *http.Request) {
 		case strings.EqualFold(key, "stop") && r.Method == http.MethodPost:
 			s.stopGatewayFromRequest(w, r, manager, "")
 		case r.Method == http.MethodGet || r.Method == http.MethodHead:
+			if !s.authorizeGatewayResource(w, r, p, key) {
+				return
+			}
 			status, found := manager.Status(key)
 			if !found {
 				s.writeGatewayError(w, r, gatewayruntime.ErrGatewayNotFound)
@@ -401,11 +513,16 @@ func (s *Server) startGatewayFromBody(w http.ResponseWriter, r *http.Request, ma
 		cloudcompat.WriteErrorForRequest(w, r, http.StatusBadRequest, "InvalidRequest", err.Error())
 		return
 	}
+	p, _ := s.principal(r)
+	if !s.authorizeGatewayResource(w, r, p, req.ResourceUID) {
+		return
+	}
 	status, err := manager.Start(req.gatewayConfig())
 	if err != nil {
 		s.writeGatewayError(w, r, err)
 		return
 	}
+	s.claimGatewayResource(req.ResourceUID, p.TenantUID)
 	writeJSON(w, http.StatusOK, status)
 }
 
@@ -432,6 +549,10 @@ func (s *Server) stopGatewayFromRequest(w http.ResponseWriter, r *http.Request, 
 }
 
 func (s *Server) stopGateway(w http.ResponseWriter, r *http.Request, manager *gatewayruntime.Manager, resourceUID string) {
+	p, _ := s.principal(r)
+	if !s.authorizeGatewayResource(w, r, p, resourceUID) {
+		return
+	}
 	if err := manager.Stop(resourceUID); err != nil {
 		s.writeGatewayError(w, r, err)
 		return

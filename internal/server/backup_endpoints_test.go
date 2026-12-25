@@ -15,8 +15,8 @@ func TestBackupEndpointsCreateListGetDelete(t *testing.T) {
 		t.Fatalf("put=%d %v", status, res)
 	}
 	opID := res["operation"].(map[string]any)["uid"].(string)
-	if status, out, _ := e.do("POST", "/api/v1/operations/"+opID+"/run", e.ownerToken, nil, nil); status != 200 || out["status"] != "Succeeded" {
-		t.Fatalf("run=%d %v", status, out)
+	if out := e.runOperationAndWait(opID); out["status"] != "Succeeded" {
+		t.Fatalf("run=%v", out)
 	}
 
 	// Create a durable backup.

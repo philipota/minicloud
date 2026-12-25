@@ -214,7 +214,7 @@ func BuildProjection(ctx context.Context, st *store.Store, tenant domain.Tenant,
 		return Projection{}, err
 	}
 	customRoles := map[string][]rbac.Action{}
-	roleDefs, err := st.ListRoleDefinitions(ctx)
+	roleDefs, err := st.ListRoleDefinitionsForTenant(ctx, tenant.UID)
 	if err != nil {
 		return Projection{}, err
 	}

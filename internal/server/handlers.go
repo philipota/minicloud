@@ -12,7 +12,6 @@ import (
 	"github.com/philipota/minicloud/internal/auth"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/rbac"
-	"github.com/philipota/minicloud/internal/resources"
 	"github.com/philipota/minicloud/internal/settings"
 	"github.com/philipota/minicloud/internal/store"
 )
@@ -478,7 +477,7 @@ func (s *Server) handleRoles(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, aiRole{Name: name, Permissions: names, BuiltIn: true})
 	}
-	if defs, err := s.deps.Store.ListRoleDefinitions(r.Context()); err == nil {
+	if defs, err := s.deps.Store.ListRoleDefinitionsForTenant(r.Context(), p.TenantUID); err == nil {
 		for _, d := range defs {
 			out = append(out, aiRole{Name: d.Name, Permissions: d.Permissions, BuiltIn: false})
 		}
@@ -589,7 +588,7 @@ func (s *Server) handleRoleAssignCreate(w http.ResponseWriter, r *http.Request) 
 	}
 	roleOK := rbac.ValidRole(req.Role)
 	if !roleOK {
-		if _, err := s.deps.Store.GetRoleDefinition(r.Context(), req.Role); err == nil {
+		if _, err := s.deps.Store.GetRoleDefinitionForTenant(r.Context(), ten.UID, req.Role); err == nil {
 			roleOK = true
 		}
 	}
@@ -605,7 +604,7 @@ func (s *Server) handleRoleAssignCreate(w http.ResponseWriter, r *http.Request) 
 	if target.Kind == "managed_identity" {
 		perms := rbac.BuiltInRoles[req.Role]
 		if perms == nil {
-			if def, derr := s.deps.Store.GetRoleDefinition(r.Context(), req.Role); derr == nil {
+			if def, derr := s.deps.Store.GetRoleDefinitionForTenant(r.Context(), ten.UID, req.Role); derr == nil {
 				for _, perm := range def.Permissions {
 					perms = append(perms, rbac.Action(perm))
 				}
@@ -682,14 +681,26 @@ func (s *Server) handleOperationRun(w http.ResponseWriter, r *http.Request) {
 	if s.forbid(w, p, rbac.ActionResourcesAction, rbac.Scope{Type: domain.ScopeProject, TenantUID: p.TenantUID, ProjectUID: proj.UID}) {
 		return
 	}
-	runCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Minute)
-	defer cancel()
-	if err := s.deps.Resources.RunOperation(runCtx, op.UID); err != nil && !errors.Is(err, resources.ErrReplacementRequired) {
-		writeErr(w, 500, "operation_failed", err.Error(), nil)
+	switch op.Status {
+	case domain.OpSucceeded, domain.OpFailed, domain.OpCanceled:
+		writeJSON(w, http.StatusOK, op)
 		return
 	}
-	got, _ := s.deps.Ops.Get(r.Context(), op.UID)
-	writeJSON(w, 200, got)
+	if s.deps.Resources == nil {
+		writeErr(w, http.StatusInternalServerError, "internal_error", "service ressources indisponible", nil)
+		return
+	}
+	runCtx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	go func(uid string) {
+		defer cancel()
+		_ = s.deps.Resources.RunOperation(runCtx, uid)
+	}(op.UID)
+	got, err := s.deps.Ops.Get(r.Context(), op.UID)
+	if err != nil {
+		got = op
+	}
+	w.Header().Set("Location", "/api/v1/operations/"+got.UID)
+	writeJSON(w, http.StatusAccepted, got)
 }
 
 func itoa(v int64) string     { return strconv.FormatInt(v, 10) }

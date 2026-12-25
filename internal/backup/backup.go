@@ -263,12 +263,21 @@ func validResourceUID(uid string) bool {
 }
 
 func safeJoin(root, name string) (string, error) {
-	clean := filepath.Clean(strings.TrimPrefix(filepath.ToSlash(name), "/"))
-	if clean == "." || strings.HasPrefix(clean, "..") || strings.Contains(clean, "../") {
+	if name == "" || strings.Contains(name, "\\") || strings.HasPrefix(name, "/") || filepath.IsAbs(name) {
 		return "", fmt.Errorf("chemin interdit dans l'archive: %s", name)
 	}
-	target := filepath.Join(root, filepath.FromSlash(clean))
-	if !strings.HasPrefix(target, filepath.Clean(root)+string(os.PathSeparator)) {
+	for _, segment := range strings.Split(filepath.ToSlash(name), "/") {
+		if segment == ".." {
+			return "", fmt.Errorf("chemin interdit dans l'archive: %s", name)
+		}
+	}
+	clean := filepath.Clean(filepath.FromSlash(name))
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(os.PathSeparator)) {
+		return "", fmt.Errorf("chemin interdit dans l'archive: %s", name)
+	}
+	target := filepath.Join(root, clean)
+	rootClean := filepath.Clean(root)
+	if target == rootClean || !strings.HasPrefix(target, rootClean+string(os.PathSeparator)) {
 		return "", fmt.Errorf("chemin interdit dans l'archive: %s", name)
 	}
 	return target, nil
@@ -356,7 +365,10 @@ func Restore(ctx context.Context, archivePath, stateDir, passphraseFile, resourc
 		return errors.New("manifest absent de la sauvegarde")
 	}
 	for rel, want := range manifest.Files {
-		src := filepath.Join(tmp, filepath.FromSlash(rel))
+		src, err := safeJoin(tmp, rel)
+		if err != nil {
+			return err
+		}
 		f, err := os.Open(src)
 		if err != nil {
 			return fmt.Errorf("fichier manquant: %s", rel)
@@ -418,6 +430,10 @@ func Restore(ctx context.Context, archivePath, stateDir, passphraseFile, resourc
 		if rel == "state.logical.json" {
 			continue
 		}
+		src, err := safeJoin(tmp, rel)
+		if err != nil {
+			return err
+		}
 		if resourceUID != "" {
 			prefix := "resources/" + resourceUID + "/"
 			if !strings.HasPrefix(rel, prefix) {
@@ -425,7 +441,11 @@ func Restore(ctx context.Context, archivePath, stateDir, passphraseFile, resourc
 			}
 			// retirer le préfixe resources/<uid>/ pour restaurer le sous-dossier
 			targetRel := strings.TrimPrefix(rel, "resources/"+resourceUID+"/")
-			if err := copyFile(filepath.Join(tmp, filepath.FromSlash(rel)), filepath.Join(stateDir, "resources", resourceUID, filepath.FromSlash(targetRel)), 0o600); err != nil {
+			dst, err := safeJoin(filepath.Join(stateDir, "resources", resourceUID), targetRel)
+			if err != nil {
+				return err
+			}
+			if err := copyFile(src, dst, 0o600); err != nil {
 				return err
 			}
 			continue
@@ -434,11 +454,14 @@ func Restore(ctx context.Context, archivePath, stateDir, passphraseFile, resourc
 		if strings.HasSuffix(rel, ".json") {
 			mode = 0o600
 		}
-		dst := filepath.Join(stateDir, filepath.FromSlash(rel))
+		dst, err := safeJoin(stateDir, rel)
+		if err != nil {
+			return err
+		}
 		if isProtectedTargetConfig(rel) && fileExistsPath(dst) {
 			continue
 		}
-		if err := copyFile(filepath.Join(tmp, filepath.FromSlash(rel)), dst, mode); err != nil {
+		if err := copyFile(src, dst, mode); err != nil {
 			return err
 		}
 	}

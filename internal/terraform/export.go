@@ -183,7 +183,7 @@ func Export(ctx context.Context, st *store.Store, scope Scope) (string, error) {
 				sps = append(sps, pr)
 			}
 		}
-		roleDefs, _ := st.ListRoleDefinitions(ctx)
+		roleDefs, _ := st.ListRoleDefinitionsForTenant(ctx, tenant.UID)
 		roles = append(roles, roleDefs...)
 	}
 	groupLabel := map[string]string{}

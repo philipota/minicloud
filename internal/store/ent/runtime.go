@@ -720,8 +720,14 @@ func init() {
 	roleassignment.TenantUIDValidator = roleassignmentDescTenantUID.Validators[0].(func(string) error)
 	roledefinitionFields := schema.RoleDefinition{}.Fields()
 	_ = roledefinitionFields
+	// roledefinitionDescTenantUID is the schema descriptor for tenant_uid field.
+	roledefinitionDescTenantUID := roledefinitionFields[0].Descriptor()
+	// roledefinition.DefaultTenantUID holds the default value on creation for the tenant_uid field.
+	roledefinition.DefaultTenantUID = roledefinitionDescTenantUID.Default.(string)
+	// roledefinition.TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	roledefinition.TenantUIDValidator = roledefinitionDescTenantUID.Validators[0].(func(string) error)
 	// roledefinitionDescName is the schema descriptor for name field.
-	roledefinitionDescName := roledefinitionFields[0].Descriptor()
+	roledefinitionDescName := roledefinitionFields[1].Descriptor()
 	// roledefinition.NameValidator is a validator for the "name" field. It is called by the builders before save.
 	roledefinition.NameValidator = roledefinitionDescName.Validators[0].(func(string) error)
 	secretFields := schema.Secret{}.Fields()
