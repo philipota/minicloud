@@ -139,6 +139,14 @@ func (b *Broker) Revoke(ctx context.Context, leaseUID string) error {
 // CleanupExpired revokes expired active leases and deletes their encrypted
 // secrets. It returns the number of leases cleaned up and is idempotent.
 func (b *Broker) CleanupExpired(ctx context.Context, now time.Time) (int, error) {
+	return b.cleanupExpiredForTenant(ctx, "", now)
+}
+
+func (b *Broker) CleanupExpiredForTenant(ctx context.Context, tenantUID string, now time.Time) (int, error) {
+	return b.cleanupExpiredForTenant(ctx, tenantUID, now)
+}
+
+func (b *Broker) cleanupExpiredForTenant(ctx context.Context, tenantUID string, now time.Time) (int, error) {
 	if b == nil || b.store == nil || b.secrets == nil {
 		return 0, errors.New("credentials: broker not configured")
 	}
@@ -151,6 +159,9 @@ func (b *Broker) CleanupExpired(ctx context.Context, now time.Time) (int, error)
 	}
 	cleaned := 0
 	for _, lease := range expired {
+		if tenantUID != "" && lease.TenantUID != tenantUID {
+			continue
+		}
 		// Delete the secret before revoking so a failed secret deletion can be
 		// retried on the next sweep while the lease is still active.
 		if err := b.secrets.Delete(ctx, lease.TenantUID, lease.SecretRef); err != nil {

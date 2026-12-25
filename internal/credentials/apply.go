@@ -201,6 +201,14 @@ func (a *Applier) Rotate(ctx context.Context, leaseUID string, ttl time.Duration
 // lease/secret cleanup to the broker. It is idempotent and safe to run in a
 // periodic controller hook.
 func (a *Applier) CleanupExpired(ctx context.Context, now time.Time) (int, error) {
+	return a.cleanupExpiredForTenant(ctx, "", now)
+}
+
+func (a *Applier) CleanupExpiredForTenant(ctx context.Context, tenantUID string, now time.Time) (int, error) {
+	return a.cleanupExpiredForTenant(ctx, tenantUID, now)
+}
+
+func (a *Applier) cleanupExpiredForTenant(ctx context.Context, tenantUID string, now time.Time) (int, error) {
 	if err := a.validate(); err != nil {
 		return 0, err
 	}
@@ -212,6 +220,9 @@ func (a *Applier) CleanupExpired(ctx context.Context, now time.Time) (int, error
 		return 0, err
 	}
 	for _, lease := range expired {
+		if tenantUID != "" && lease.TenantUID != tenantUID {
+			continue
+		}
 		admin, err := a.adminFor(ctx, lease.ResourceUID)
 		if err != nil {
 			return 0, err
@@ -220,7 +231,7 @@ func (a *Applier) CleanupExpired(ctx context.Context, now time.Time) (int, error
 			return 0, fmt.Errorf("credentials: revoke expired database user %q: %w", lease.Username, err)
 		}
 	}
-	return a.broker.CleanupExpired(ctx, now)
+	return a.broker.cleanupExpiredForTenant(ctx, tenantUID, now)
 }
 
 // SQLExecutor is the minimal execution seam used by SQLDatabaseAdmin. It is

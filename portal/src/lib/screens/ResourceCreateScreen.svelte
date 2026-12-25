@@ -10,6 +10,8 @@
   let type = $state("");
   let name = $state("");
   let plan = $state("small");
+  let exposure = $state("");
+  let customHost = $state("");
   let spec = $state("{}");
   let createdUid = $state("");
   const selected = $derived((app.catalog || []).find((rt: any) => rt.provider === provider && rt.kind === type));
@@ -36,7 +38,18 @@
   async function submit(e: Event) {
     e.preventDefault();
     createdUid = "";
-    const uid = await actions.createResource({ project, group, provider, type, name, plan, spec });
+    let effectiveSpec = spec;
+    if (exposure || customHost.trim()) {
+      try {
+        const parsed = JSON.parse(spec || "{}");
+        if (exposure) parsed.exposure = exposure;
+        if (exposure === "public" && customHost.trim()) parsed.host = customHost.trim();
+        effectiveSpec = JSON.stringify(parsed);
+      } catch {
+        // Laisse actions.createResource signaler le JSON invalide.
+      }
+    }
+    const uid = await actions.createResource({ project, group, provider, type, name, plan, spec: effectiveSpec });
     if (uid) { createdUid = uid; name = ""; }
   }
 </script>
@@ -59,6 +72,15 @@
     <div class="field"><label for="res-group">Groupe de ressources</label><select id="res-group" class="input" bind:value={group}>{#each groups as g}<option value={g.name}>{g.name}</option>{/each}</select></div>
     <div class="field"><label for="res-name">Nom</label><input id="res-name" class="input mono" bind:value={name} required placeholder="orders" /></div>
     <div class="field"><label for="res-plan">Plan</label><select id="res-plan" class="input" bind:value={plan}>{#each plans as p}<option value={p.name}>{p.name}</option>{/each}</select></div>
+    <div class="field"><label for="res-exposure">Exposition</label><select id="res-exposure" class="input" bind:value={exposure}>
+      <option value="">Selon la spécification JSON</option>
+      <option value="private">Privée</option>
+      <option value="public">Publique</option>
+    </select></div>
+    {#if exposure === "public"}
+      <div class="field"><label for="res-host">Domaine public personnalisé</label><input id="res-host" class="input mono" bind:value={customHost} placeholder="app.customer-a.example" />
+        <p class="muted small">Le domaine doit pointer vers l’ingress MiniCloud et être unique sur la plateforme.</p></div>
+    {/if}
   </div>
   {#if !app.projects?.length}<p class="alert">Créez d'abord un projet et un groupe de ressources dans Organisation.</p>{/if}
   <details>

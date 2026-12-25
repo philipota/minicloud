@@ -264,7 +264,7 @@ func (s *Server) handleCredentialCleanup(w http.ResponseWriter, r *http.Request)
 	if s.forbid(w, p, rbac.ActionSettingsManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: tenantUID}) {
 		return
 	}
-	cleaned, err := s.credentialApplier().CleanupExpired(r.Context(), time.Time{})
+	cleaned, err := s.credentialApplier().CleanupExpiredForTenant(r.Context(), tenantUID, time.Time{})
 	if err != nil {
 		s.record(r, p, tenantUID, "", "credentials.cleanup", "", "credentials", "Failed", map[string]any{"cleaned": cleaned})
 		writeErr(w, 500, "internal_error", "nettoyage des credentials impossible", nil)
