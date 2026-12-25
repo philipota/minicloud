@@ -2,7 +2,7 @@
 
 **Control plane homelab générique en Go**, avec API REST/OpenAPI, portail web
 embarqué, CLI, provider OpenTofu, identité OIDC/RBAC, secrets chiffrés,
-runtime conteneur Podman/k3s, DNS/ingress TLS/ACME et sauvegardes vérifiables.
+runtime conteneur Podman (`local-systemd-podman`), DNS/ingress TLS/ACME et sauvegardes vérifiables.
 
 ![Portail MiniCloud — vue d'ensemble](screenshots/minicloud-overview.png)
 
@@ -31,9 +31,10 @@ runtime conteneur Podman/k3s, DNS/ingress TLS/ACME et sauvegardes vérifiables.
   messagerie, DNS, KeyVault natif, coffre natif, Transit, enveloppe
   post-quantique, Git, Drive, Notify, VPN, Web statique, Container App et
   Database Studio.
-- **Runtime** : pods Podman gérés par systemd (`local-systemd-podman`) ou
-  Deployments k3s, avec sidecars MSI et TLS, secrets Podman/Kubernetes et
-  volumes persistants.
+- **Runtime** : pods Podman gérés par systemd (`local-systemd-podman`), avec
+  sidecars MSI et TLS, secrets Podman et volumes persistants. Le mode k3s
+  n'est pas supporté actuellement ; les pistes sont conservées dans les
+  [brouillons](drafts/k3s-multinode.md).
 - **Sécurité** : secrets chiffrés AES-GCM, clé maître et sauvegardes `0600`,
   PKI interne ECDSA, TLS/ACME, revocation/introspection des jetons, moindre
   privilège RBAC, audit sans valeurs sensibles.
@@ -95,6 +96,8 @@ et [Node](https://github.com/philipota/minicloud/tree/main/examples/node/msi-cli
   portail et des ressources avec captures réelles.
 - [Exemple homelab](examples/homelab.md) : déploiement complet en deux couches
   OpenTofu.
+- [Brouillon k3s multi-nœuds](drafts/k3s-multinode.md) : réflexions et pistes
+  exploratoires, **non supportées** à ce stade.
 
 ## Projet et communauté
 

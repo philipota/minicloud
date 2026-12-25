@@ -33,11 +33,12 @@ Documentation complète : [docs/](README.md)
   applicatif, un conteneur jumeau **sidecar MSI** et un **sidecar TLS**
   partageant le namespace réseau du pod, et des **Podman secrets** natifs
   (`--secret`). Le sidecar TLS possède les ports publiés et termine TLS avec
-  une feuille de la CA interne ; aucun port de sidecar n'est publié. Le moteur est modulaire via le contrat
-  `internal/runtime` et la sélection `--runtime-backend` :
-  `local-systemd-podman` et `k3s` (Deployment Kubernetes avec sidecars). La base
-  de travail locale du control plane est gérée par le backend ; les bases
-  externes restent de simples DSN hors gestion. Providers réels
+  une feuille de la CA interne ; aucun port de sidecar n'est publié. Le moteur
+  est modulaire via le contrat `internal/runtime` ; le seul backend
+  d'exécution supporté est `local-systemd-podman`. La base de travail locale du
+  control plane est gérée par le backend ; les bases externes restent de
+  simples DSN hors gestion. Le mode k3s n'est pas supporté et fait l'objet
+  d'un [brouillon exploratoire](drafts/k3s-multinode.md). Providers réels
   `db/postgresql`, `db/redis`, `messaging/mqtt`, `storage/s3` (alias legacy masqués) et les contrats canoniques `cache/valkey`, `cache/memcached`, `storage/object`, `messaging/broker` câblés dans le
   control plane.
 - Provider OpenTofu (`provider-opentofu`) : source `minicloud_tenant`,

@@ -173,7 +173,7 @@ Le catalogue n'a pas de champ catégorie : les regroupements ci-dessous sont
 | `network/dns-zone` | MiniCloud DNS | Natif control plane | Oui |
 | `network/vpn` | MiniCloud VPN | wg-easy 15 / WireGuard | Oui |
 | `security/keyvault` | MiniCloud KeyVault | Natif AES-GCM | Oui |
-| `compute/container-app` | MiniCloud Container App | Natif OCI/Podman/k3s | Oui |
+| `compute/container-app` | MiniCloud Container App | Natif OCI/Podman | Oui |
 | `notify/notify` | MiniCloud Notify | Natif control plane | Oui |
 
 Chaque capture ci-dessous montre l'écran réel `/resources/new` avec le type
@@ -545,8 +545,8 @@ Voir les captures du projet :
   type brut `storage/s3` et la fiche ressource ne résout pas ses actions depuis
   le catalogue public ; l'API/CLI/OpenTofu continuent de fonctionner.
 - Le runtime `local-systemd-podman` est mono-nœud (pas de multi-réplicas ni de
-  rolling update Kubernetes) ; k3s est prévu pour le mono-nœud avec stockage
-  `hostPath`.
+  rolling update Kubernetes). Le mode k3s n'est pas supporté ; voir le
+  [brouillon k3s](drafts/k3s-multinode.md).
 - ACME nécessite une exposition publique réelle (ports 80/443, domaine
   joignable) ; en homelab fermé, utiliser un certificat statique ou un
   terminateur TLS local.

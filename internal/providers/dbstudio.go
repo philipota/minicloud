@@ -89,7 +89,7 @@ func newDBStudioProvider(rt cloudruntime.Runtime, sec *secrets.Service, st *stor
 	}
 	dp := &dbstudioProvider{simpleProvider: sp, connect: defaultDBStudioConnect}
 	sp.prepare = dp.prepare
-	sp.hostNetwork = dbStudioLocalHostNetwork(stateDir)
+	sp.hostNetwork = true
 	rtType := applyServiceMetadata(catalog.ResourceType{
 		Provider: "dbstudio", Kind: "studio", Name: "MiniCloud Database Studio",
 		Versions: []string{"v1"},
@@ -251,28 +251,6 @@ func dbStudioTenantName(ctx context.Context, st *store.Store, r domain.Resource)
 		}
 	}
 	return strings.TrimSpace(r.TenantUID)
-}
-
-// dbStudioLocalHostNetwork reports whether Studio runs on the local
-// systemd/Podman runtime. There, published resource ports listen on host
-// loopback only, so Studio shares the host network namespace to reach the
-// governance PostgreSQL endpoint. k3s uses normal pod networking and Service DNS.
-func dbStudioLocalHostNetwork(stateDir string) bool {
-	if strings.TrimSpace(stateDir) == "" {
-		return true
-	}
-	if raw, err := os.ReadFile(filepath.Join(stateDir, "bootstrap.json")); err == nil {
-		var cfg struct {
-			RuntimeBackend string `json:"runtimeBackend"`
-		}
-		if json.Unmarshal(raw, &cfg) == nil {
-			backend := strings.ToLower(strings.TrimSpace(cfg.RuntimeBackend))
-			if backend == "k3s" {
-				return false
-			}
-		}
-	}
-	return true
 }
 
 func dbStudioPublicBase(stateDir string) string {
@@ -527,7 +505,7 @@ END $$;`,
 	}
 	studioRootCert := "/etc/minicloud/ca/trust-bundle.pem"
 	studioHost, studioPort := internalHost, internalPort
-	hostNetwork := dbStudioLocalHostNetwork(p.stateDir)
+	hostNetwork := true
 	if hostNetwork {
 		// The local runtime publishes the governance PostgreSQL on 127.0.0.1:<hostPort>.
 		studioHost, studioPort = secHost, secPort

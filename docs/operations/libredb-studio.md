@@ -95,9 +95,9 @@ Le contrôleur MiniCloud découvre ensuite le DSN de gouvernance via le
 les connexions/grants. La base PostgreSQL de gouvernance est automatiquement
 exclue de la projection des bases utilisateur (elle n'apparaît jamais dans les
 connexions Studio). En runtime `local-systemd-podman`, Studio partage le réseau
-hôte et écoute uniquement sur `127.0.0.1:3000` via l'ingress/minicloud ;
-en `k3s`, il utilise le réseau des pods et le DNS de Service. Les variables
-serveur ne sont nécessaires que pour un Studio externe ou une surcharge locale :
+hôte et écoute uniquement sur `127.0.0.1:3000` via l'ingress/minicloud. Les
+variables serveur ne sont nécessaires que pour un Studio externe ou une
+surcharge locale :
 
 | Variable | Rôle |
 | --- | --- |

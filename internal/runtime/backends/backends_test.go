@@ -24,20 +24,23 @@ func TestResolveNamePrecedence(t *testing.T) {
 		t.Fatalf("explicit=%q", got)
 	}
 	t.Setenv("MINICLOUD_RUNTIME_BACKEND", "k3s")
-	if got := ResolveName("", "local-systemd-podman"); got != K3s {
+	if got := ResolveName("", "local-systemd-podman"); got != "k3s" {
 		t.Fatalf("env=%q", got)
 	}
 	t.Setenv("MINICLOUD_RUNTIME_BACKEND", "")
-	if got := ResolveName("", "local-systemd-podman"); got != "local-systemd-podman" {
+	if got := ResolveName("", "local-systemd-podman"); got != LocalSystemdPodman {
 		t.Fatalf("persisted=%q", got)
 	}
 }
 
-func TestValidateNameAcceptsK3sAndRejectsUnknown(t *testing.T) {
-	if got, err := ValidateName("k3s"); err != nil || got != K3s {
+func TestValidateNameAcceptsOnlyLocalAndRejectsRemovedK3s(t *testing.T) {
+	if got, err := ValidateName("local-systemd-podman"); err != nil || got != LocalSystemdPodman {
 		t.Fatalf("got=%q err=%v", got, err)
 	}
-	if _, err := ValidateName("kubernetes"); err == nil || !strings.Contains(err.Error(), "inconnu") {
+	if _, err := ValidateName("k3s"); err == nil || !strings.Contains(err.Error(), "non supporté") {
+		t.Fatalf("err=%v", err)
+	}
+	if _, err := ValidateName("kubernetes"); err == nil || !strings.Contains(err.Error(), "non supporté") {
 		t.Fatalf("err=%v", err)
 	}
 	if got, err := ValidateName(""); err != nil || got != LocalSystemdPodman {
@@ -66,12 +69,8 @@ func TestOpenDefaultReturnsBackupCapableRuntime(t *testing.T) {
 	if _, ok := rt.(cloudruntime.BackupManager); !ok {
 		t.Fatal("default backend must expose BackupManager")
 	}
-	rtK3s, err := Open(Options{StateDir: dir, Name: "k3s", Runner: nopRunner{}})
-	if err != nil {
-		t.Fatalf("k3s open err=%v", err)
-	}
-	if rtK3s == nil {
-		t.Fatal("k3s runtime nil")
+	if _, err := Open(Options{StateDir: dir, Name: "k3s", Runner: nopRunner{}}); err == nil || !strings.Contains(err.Error(), "non supporté") {
+		t.Fatalf("removed k3s backend accepted: %v", err)
 	}
 	var _ local.Runner = nopRunner{}
 }

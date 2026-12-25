@@ -92,15 +92,12 @@ func TestBootstrapPersistsRuntimeBackendAndLoadDoesNotOverrideFromEnv(t *testing
 		t.Fatalf("backend change accepted: %v", err)
 	}
 	dir2 := filepath.Join(t.TempDir(), "state2")
-	if _, err := Bootstrap(context.Background(), Options{StateDir: dir2, ListenAddr: "127.0.0.1:0", PublicURL: "https://cloud.example", RuntimeBackend: "k3s"}); err != nil {
-		t.Fatalf("k3s rejected: %v", err)
-	}
-	if cfg, err := LoadConfig(dir2); err != nil || cfg.RuntimeBackend != "k3s" {
-		t.Fatalf("k3s config=%+v err=%v", cfg, err)
+	if _, err := Bootstrap(context.Background(), Options{StateDir: dir2, ListenAddr: "127.0.0.1:0", PublicURL: "https://cloud.example", RuntimeBackend: "k3s"}); err == nil || !strings.Contains(err.Error(), "non supporté") {
+		t.Fatalf("removed k3s backend accepted: %v", err)
 	}
 }
 
-func TestOpenServerAcceptsPersistedK3sBackend(t *testing.T) {
+func TestOpenServerRejectsPersistedRemovedK3sBackend(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -109,9 +106,7 @@ func TestOpenServerAcceptsPersistedK3sBackend(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "bootstrap.json"), []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	srv, err := OpenServer(context.Background(), dir)
-	if err != nil {
-		t.Fatalf("k3s OpenServer err=%v", err)
+	if _, err := OpenServer(context.Background(), dir); err == nil || !strings.Contains(err.Error(), "non supporté") {
+		t.Fatalf("removed k3s backend accepted: %v", err)
 	}
-	srv.Close()
 }

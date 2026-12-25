@@ -18,7 +18,7 @@ func versionString() string { return version.Version }
 
 const systemUsage = `usage:
   minicloud system install [--archive PATH|URL | --github-repo OWNER/REPO --version latest|VERSION] [options]
-    options incluent --database sqlite|mariadb|postgresql|mariadb-external|postgresql-external|tidb-external, --app-user et --runtime-backend local-systemd-podman|k3s
+    options incluent --database sqlite|mariadb|postgresql|mariadb-external|postgresql-external|tidb-external et --app-user
   minicloud system update [--archive PATH|URL | --github-repo OWNER/REPO --version latest|VERSION] [options]
   minicloud system rollback [--restore-state --yes] [--prefix DIR]
   minicloud system status [--prefix DIR] [--json]
@@ -68,7 +68,7 @@ func RunSystem(args []string, env Env) int {
 		dbDSNFile := fs.String("database-dsn-file", "", "file containing external database DSN")
 		appUser := fs.String("app-user", "", "Unix account owning container-generated files")
 		appGroup := fs.String("app-group", "", "Unix group owning container-generated files")
-		runtimeBackend := fs.String("runtime-backend", "", "execution platform: local-systemd-podman|k3s")
+		runtimeBackend := fs.String("runtime-backend", "", "execution platform: local-systemd-podman")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
 		}

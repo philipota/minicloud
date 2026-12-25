@@ -17,7 +17,7 @@ Utilisez le canal privé **GitHub Security Advisories** du dépôt :
 Indiquez si possible :
 
 - la version ou le commit concerné et la plateforme d'exécution
-  (`local-systemd-podman`, `k3s`) ;
+  (`local-systemd-podman`) ;
 - le composant touché (`cloudd`, portail, API, provider OpenTofu, MSI sidecar,
   PKI, DNS/ingress, sauvegardes, Database Studio…) ;
 - l'impact, les conditions d'exploitation et une reproduction minimale ;

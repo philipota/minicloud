@@ -69,6 +69,8 @@ nav:
   - Compatibilité:
       - Matrice SDK cloud: compatibility/cloud-sdk-matrix.md
       - MSAL et identité: compatibility/msal-cloud-identity.md
+  - Brouillons (non supportés):
+      - k3s multi-nœuds (draft): drafts/k3s-multinode.md
 
 markdown_extensions:
   - admonition

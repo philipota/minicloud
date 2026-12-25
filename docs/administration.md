@@ -69,32 +69,28 @@ MiniCloud le conserve dans `<state-dir>/database.dsn` (`0600`) ou utilise
 `<state-dir>/database.json` et des identifiants générés dans
 `<state-dir>/database.credentials.json` (`0600`) ; leur unité systemd est
 ordonnée avant `minicloud.service`. La base de travail locale est gérée par le
-backend d'exécution sélectionné (et le sera de la même façon dans le futur
-backend `k3s`) ; les modes `*-external` restent de simples DSN hors gestion,
-jamais migrés lors d'un changement de plateforme.
+backend d'exécution `local-systemd-podman` ; les modes `*-external` restent de
+simples DSN hors gestion, jamais migrés lors d'un changement de plateforme.
+Le mode k3s n'est pas supporté actuellement (voir le
+[brouillon k3s](drafts/k3s-multinode.md)).
 
 ### Plateforme d'exécution
 
-La plateforme d'exécution est choisie à l'installation avec
-`--runtime-backend` (ou `MINICLOUD_RUNTIME_BACKEND`) et persistée dans
-`install.json` et `bootstrap.json` (`runtimeBackend`) :
+Le seul backend d'exécution supporté est **`local-systemd-podman`**. Il est
+persisté dans `install.json` et `bootstrap.json` (`runtimeBackend`) et
+refuse toute autre valeur (dont l'ancien backend `k3s`, retiré du code actif) :
 
-- `local-systemd-podman` (défaut) : unités systemd générées par MiniCloud
-  créant un **Podman pod** `minicloud-<uid>-pod` (conteneur applicatif +
-  sidecars `minicloud-<uid>-msi` et `minicloud-<uid>-tls`), Podman secrets,
-  volumes hôtes sous `<state-dir>/resources/<uid>/data` et bundle de confiance
-  interne monté en lecture seule ;
-- `k3s` : Deployment Kubernetes (via `kubectl`, configurable par
-  `MINICLOUD_KUBECTL_BIN`/`KUBECONFIG`/`MINICLOUD_K3S_NAMESPACE`) avec pods
-  applicatif + sidecars MSI/TLS, Secret Kubernetes pour les variables
-  secrètes et volumes `hostPath` mono-nœud.
+- unités systemd générées par MiniCloud créant un **Podman pod**
+  `minicloud-<uid>-pod` (conteneur applicatif + sidecars
+  `minicloud-<uid>-msi` et `minicloud-<uid>-tls`), Podman secrets, volumes
+  hôtes sous `<state-dir>/resources/<uid>/data` et bundle de confiance interne
+  monté en lecture seule.
 
 La valeur résolue est écrite dans les deux fichiers de configuration ; au
-démarrage, `cloudd` lit la valeur persistée (la variable d'environnement ne
-sert qu'à l'installation ou en repli si le champ est absent). Changer de
-plateforme sur une installation existante est refusé pour éviter un état
-incohérent. `MINICLOUD_SYSTEMD_DIR` surcharge le répertoire des unités
-générées pour les tests ou environnements particuliers.
+démarrage, `cloudd` lit la valeur persistée. `MINICLOUD_SYSTEMD_DIR` surcharge
+le répertoire des unités générées pour les tests ou environnements
+particuliers. Les réflexions sur un futur mode k3s multi-nœuds sont
+conservées comme [brouillon non supporté](drafts/k3s-multinode.md).
 
 > **Périmètre HA : mono-nœud.** MiniCloud exécute les workloads via systemd et
 > Podman sur l'hôte local et son control plane est prévu pour un déploiement
@@ -251,7 +247,7 @@ Options importantes :
 | `--tls-cert FILE`, `--tls-key FILE` | Certificat statique (prioritaire sur ACME si les deux sont fournis) |
 | `--systemd-dir DIR` | Répertoire de l'unité (défaut `/etc/systemd/system`) |
 | `--app-user USER`, `--app-group GROUP` | Compte Unix propriétaire des fichiers générés par les conteneurs (défaut `app`, groupe primaire par défaut) |
-| `--runtime-backend NAME` | Plateforme d'exécution : `local-systemd-podman` (défaut) ou `k3s` (Deployments Kubernetes avec sidecars) |
+| `--runtime-backend NAME` | Plateforme d'exécution : `local-systemd-podman` uniquement (les autres valeurs sont refusées) |
 | `--no-systemd`, `--no-start`, `--dry-run` | Mode local/sans service, sans démarrage, ou simulation sans écriture |
 
 Comportement transactionnel :
@@ -890,8 +886,9 @@ curl -fsS http://127.0.0.1:8443/api/v1/openapi.json | head
 - Le runtime des Container Apps dépend des unités systemd/Podman de l'hôte et
   nécessite donc root et systemd. La plateforme `local-systemd-podman` reste
   mono-nœud : Podman n'est pas un orchestrateur et ne fournit pas de
-  `StatefulSet` multi-réplicas ni de rolling update Kubernetes ; le backend
-  `k3s` implémente des Deployments mono-nœud avec volumes `hostPath` ; la haute disponibilité multi-nœuds reste hors périmètre.
+  `StatefulSet` multi-réplicas ni de rolling update Kubernetes ; la haute
+  disponibilité multi-nœuds reste hors périmètre. Le mode k3s n'est pas
+  supporté ; voir le [brouillon k3s](drafts/k3s-multinode.md).
 - Le homelab est entièrement déclaratif via les deux couches OpenTofu
   (`bootstrap/` hôte et `platform/` tenant) : installation, comptes, bases,
   buckets, DNS, Forgejo admin/OIDC, fichiers, peers VPN, sauvegardes et réglages
@@ -901,8 +898,7 @@ curl -fsS http://127.0.0.1:8443/api/v1/openapi.json | head
 
 ## Managed Identity et pods
 
-Chaque charge tourne dans un Podman pod (ou un Deployment k3s) avec deux
-sidecars locaux : **MSI** (`127.0.0.1:42690`, non publié) et **TLS** (possède
+Chaque charge tourne dans un Podman pod avec deux sidecars locaux : **MSI** (`127.0.0.1:42690`, non publié) et **TLS** (possède
 les ports publiés et termine TLS avec la CA interne, sans redémarrage lors
 d'une rotation). L'activation (`PUT .../identity`) émet un certificat client
 dans `<state-dir>/pki/leaves/msi-<uid>/` et le copie dans le bundle

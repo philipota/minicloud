@@ -111,8 +111,9 @@ runtime Node en production). Captures réelles du portail et du CLI :
   d'archive et client GitHub Releases ; exceptions : portail SvelteKit embarqué
   au build et HCL OpenTofu pour l'exemple.
 - **Runtime conteneur Podman** : unités systemd générées par MiniCloud avec
-  `podman run` en avant-plan et Podman secrets natifs ; plateformes d'exécution
-  `local-systemd-podman` (défaut) et `k3s` (Deployments mono-nœud avec sidecars).
+  `podman run` en avant-plan et Podman secrets natifs ; backend d'exécution
+  `local-systemd-podman` uniquement (le mode k3s est un brouillon non supporté,
+  voir [docs/drafts/k3s-multinode.md](docs/drafts/k3s-multinode.md)).
 - **Bases du control plane** : SQLite local multi-processus, MariaDB/PostgreSQL
   managés locaux ou bases externes MariaDB/PostgreSQL/TiDB, via l'ORM typé Ent.
 - **Coffre natif** : secret sets utilisateur chiffrés AES-256-GCM avec clé

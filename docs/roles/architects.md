@@ -14,7 +14,7 @@ validez ces points :
 | Question | Réponse MiniCloud |
 | --- | --- |
 | Quel est le modèle de tenancy ? | isolation logique par tenant, avec RBAC, identités, secrets et clients OIDC par tenant |
-| Quel runtime ? | `local-systemd-podman` par défaut (pods + sidecars) ou `k3s` mono-nœud |
+| Quel runtime ? | `local-systemd-podman` uniquement (pods + sidecars ; k3s non supporté) |
 | Où vit l'état ? | base Ent SQLite / MariaDB / PostgreSQL managé local ou base externe (`*-external`), plus `state-dir` sur disque local |
 | Quel niveau de disponibilité ? | redémarrage systemd, sauvegardes, rollback transactionnel ; **pas de HA active/active multi-nœuds** |
 | Comment isoler les charges ? | pods séparés, secrets Podman/Kubernetes, volumes par ressource, identité managée et RBAC par scope |
@@ -53,11 +53,13 @@ la base externe est hors gestion (pas de backup/restauration automatique).
 Planifiez la sauvegarde, la restauration et la bascule de la base côté
 exploitant.
 
-### 2.3 Runtime k3s
+### 2.3 Runtime k3s — brouillon non supporté
 
-Le backend `k3s` crée des Deployments Kubernetes avec les mêmes sidecars et
-volumes `hostPath`. Il vise un cluster mono-nœud ; le stockage partagé et la
-HA multi-nœuds sont hors périmètre.
+Le mode k3s n'est pas implémenté dans le code actif et n'est pas supporté.
+Les réflexions, analyses et pistes d'architecture (multi-nœuds, Traefik
+`IngressRoute`, ServiceLB, Ceph, Silo, Artemis, HA) sont conservées dans le
+[brouillon k3s multi-nœuds](../drafts/k3s-multinode.md), sans engagement de
+compatibilité ni de calendrier.
 
 ## 3. Choix structurants à documenter
 

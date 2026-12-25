@@ -15,7 +15,7 @@ internal/
   store/                   ORM Ent, schémas, migrations, requêtes
   catalog/ providers/      catalogue de ressources et backends de services
   controller/              boucle de réconciliation, opérations, auto-heal
-  runtime/                 contrats et backends local-systemd-podman / k3s
+  runtime/                 contrats et backend local-systemd-podman
   msi/ tlssidecar/ pki/    sidecars et PKI interne
   dnsserver/ ddns/ ingress/ réseau, DNS, ACME et reverse proxy
   secrets/ keyvault/ vault/ transit/ pq/ configcrypt/  chiffrement

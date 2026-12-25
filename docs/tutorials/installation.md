@@ -95,10 +95,11 @@ Variantes utiles :
 
 # ACME public (ports 80/443 joignables)
 --acme-email admin@example.test --public-ip 203.0.113.10
-
-# Runtime k3s (cluster mono-nœud)
---runtime-backend k3s
 ```
+
+Le seul backend d'exécution supporté est `local-systemd-podman` (valeur par
+défaut). Le mode k3s est un brouillon non supporté : voir
+[brouillon k3s](../drafts/k3s-multinode.md).
 
 Options de cycle de vie : `--no-systemd`, `--no-start`, `--dry-run`. Voir le
 détail de toutes les options dans

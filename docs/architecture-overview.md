@@ -9,8 +9,7 @@ structurants. L'inventaire exhaustif des fonctions et contrats se trouve dans
 ## 1. Objectifs et principes
 
 MiniCloud est un **control plane homelab** qui expose un modèle de cloud
-générique et des services applicatifs auto-hébergés sur un hôte Linux ou un
-cluster k3s mono-nœud.
+générique et des services applicatifs auto-hébergés sur un hôte Linux.
 
 Objectifs :
 
@@ -19,8 +18,7 @@ Objectifs :
 - rester **vendor-neutral** : les contrats publics ne dépendent pas d'un
   fournisseur cloud commercial ni de ses noms de services ;
 - fonctionner **sans dépendance à un orchestrateur externe** en mode
-  `local-systemd-podman`, tout en gardant un backend d'exécution modulaire
-  (`k3s`) ;
+  `local-systemd-podman` ;
 - garantir la sécurité par défaut : moindre privilège RBAC, secrets chiffrés,
   journaux d'audit sans valeurs sensibles, artefacts et sauvegardes `0600` ;
 - rester exploitable et testable localement, avec des releases versionnées,
@@ -70,7 +68,6 @@ flowchart TB
 
     subgraph Runtime["Runtime d'exécution"]
         Podman["local-systemd-podman\nPodman pods + systemd"]
-        K3s["k3s\nDeployments + sidecars"]
         Pods["Pods applicatifs\napp + sidecar MSI + sidecar TLS"]
         ManagedDB["Bases managées locales\nMariaDB / PostgreSQL"]
     end
@@ -250,15 +247,12 @@ flowchart LR
 ```mermaid
 flowchart TB
     Spec["Ressource + spec/plan"] --> Controller["Contrôleur"]
-    Controller --> Backend{"runtime-backend"}
-    Backend -->|local-systemd-podman| Unit["Unité systemd\nPodman pod"]
-    Backend -->|k3s| Deploy["Deployment k3s\nkubectl apply"]
+    Controller --> Unit["Unité systemd\nPodman pod"]
     Unit --> App["Conteneur applicatif"]
     Unit --> MSI["Sidecar MSI\ncertificat en lecture seule"]
     Unit --> TLS["Sidecar TLS\nports publiés"]
-    Deploy --> Pod["Pod applicatif + sidecars"]
     App --> Data["Volume persistant\n<state-dir>/resources/<uid>"]
-    App --> Secrets["Secrets Podman / Kubernetes"]
+    App --> Secrets["Secrets Podman"]
 ```
 
 - **`local-systemd-podman`** : chaque charge est un pod Podman
@@ -266,8 +260,8 @@ flowchart TB
   applicatif, sidecar MSI et sidecar TLS partagent le namespace réseau du pod.
   Aucun port de sidecar n'est publié ; le sidecar TLS possède les ports
   exposés et termine TLS.
-- **`k3s`** : Deployment Kubernetes avec les mêmes sidecars, Secrets
-  Kubernetes pour les variables sensibles et volumes `hostPath` mono-nœud.
+- **k3s** : non supporté dans le code actif ; voir le
+  [brouillon k3s](drafts/k3s-multinode.md).
 - **Surveillance et auto-réparation** : le contrôleur réconcilie les
   ressources, détecte la dérive, exécute les opérations en attente, applique
   les sondes HTTP et peut redémarrer/réparer selon la section `autonomy`.
@@ -354,8 +348,8 @@ secrets, scan anti-secrets et analyse de dépendances en CI.
 ## 12. Limites et évolutions
 
 - **Mono-nœud** : le control plane et le runtime `local-systemd-podman` ne
-  fournissent pas de HA multi-nœuds ni de stockage partagé ; `k3s` cible un
-  cluster mono-nœud avec `hostPath`.
+  fournissent pas de HA multi-nœuds ni de stockage partagé. Le mode k3s n'est
+  pas supporté et reste un [brouillon exploratoire](drafts/k3s-multinode.md).
 - **Bases externes** : les modes `*-external` sont des DSN hors gestion
   (pas de backup/restauration automatique par MiniCloud).
 - **Validation JWT hors ligne** : la révocation immédiate ne s'applique
