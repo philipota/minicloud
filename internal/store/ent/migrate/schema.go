@@ -413,6 +413,9 @@ var (
 		{Name: "kind", Type: field.TypeString, Size: 32},
 		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
 		{Name: "subject", Type: field.TypeString, Size: 191, Default: ""},
+		{Name: "external_issuer", Type: field.TypeString, Size: 512, Default: ""},
+		{Name: "external_subject", Type: field.TypeString, Size: 191, Default: ""},
+		{Name: "external_identity_key", Type: field.TypeString, Unique: true, Nullable: true, Size: 64},
 		{Name: "email", Type: field.TypeString, Size: 320, Default: ""},
 		{Name: "name", Type: field.TypeString, Size: 128, Default: ""},
 		{Name: "groups", Type: field.TypeJSON, Nullable: true},
@@ -434,9 +437,14 @@ var (
 				Columns: []*schema.Column{PrincipalsColumns[3], PrincipalsColumns[2], PrincipalsColumns[4]},
 			},
 			{
+				Name:    "principal_tenant_uid_kind_external_issuer_external_subject",
+				Unique:  false,
+				Columns: []*schema.Column{PrincipalsColumns[3], PrincipalsColumns[2], PrincipalsColumns[5], PrincipalsColumns[6]},
+			},
+			{
 				Name:    "principal_tenant_uid_kind_name",
 				Unique:  false,
-				Columns: []*schema.Column{PrincipalsColumns[3], PrincipalsColumns[2], PrincipalsColumns[6]},
+				Columns: []*schema.Column{PrincipalsColumns[3], PrincipalsColumns[2], PrincipalsColumns[9]},
 			},
 		},
 	}

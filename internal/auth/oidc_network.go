@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"flag"
 	"fmt"
 	"net"
 	"net/http"
@@ -14,10 +15,16 @@ import (
 	"time"
 )
 
-// LoopbackOIDCAllowed permits loopback OIDC issuers only when explicitly
-// enabled for local integration tests/development. Production deployments
-// must never set MINICLOUD_OIDC_ALLOW_LOOPBACK.
+// LoopbackOIDCAllowed permits loopback OIDC issuers only in a Go test binary
+// and only when explicitly opted in. Production binaries ignore the variable.
 func LoopbackOIDCAllowed() bool {
+	return loopbackOIDCAllowed(flag.Lookup("test.v") != nil)
+}
+
+func loopbackOIDCAllowed(testBinary bool) bool {
+	if !testBinary {
+		return false
+	}
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("MINICLOUD_OIDC_ALLOW_LOOPBACK"))) {
 	case "1", "true", "yes", "on":
 		return true

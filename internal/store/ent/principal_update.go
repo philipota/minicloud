@@ -85,6 +85,54 @@ func (_u *PrincipalUpdate) SetNillableSubject(v *string) *PrincipalUpdate {
 	return _u
 }
 
+// SetExternalIssuer sets the "external_issuer" field.
+func (_u *PrincipalUpdate) SetExternalIssuer(v string) *PrincipalUpdate {
+	_u.mutation.SetExternalIssuer(v)
+	return _u
+}
+
+// SetNillableExternalIssuer sets the "external_issuer" field if the given value is not nil.
+func (_u *PrincipalUpdate) SetNillableExternalIssuer(v *string) *PrincipalUpdate {
+	if v != nil {
+		_u.SetExternalIssuer(*v)
+	}
+	return _u
+}
+
+// SetExternalSubject sets the "external_subject" field.
+func (_u *PrincipalUpdate) SetExternalSubject(v string) *PrincipalUpdate {
+	_u.mutation.SetExternalSubject(v)
+	return _u
+}
+
+// SetNillableExternalSubject sets the "external_subject" field if the given value is not nil.
+func (_u *PrincipalUpdate) SetNillableExternalSubject(v *string) *PrincipalUpdate {
+	if v != nil {
+		_u.SetExternalSubject(*v)
+	}
+	return _u
+}
+
+// SetExternalIdentityKey sets the "external_identity_key" field.
+func (_u *PrincipalUpdate) SetExternalIdentityKey(v string) *PrincipalUpdate {
+	_u.mutation.SetExternalIdentityKey(v)
+	return _u
+}
+
+// SetNillableExternalIdentityKey sets the "external_identity_key" field if the given value is not nil.
+func (_u *PrincipalUpdate) SetNillableExternalIdentityKey(v *string) *PrincipalUpdate {
+	if v != nil {
+		_u.SetExternalIdentityKey(*v)
+	}
+	return _u
+}
+
+// ClearExternalIdentityKey clears the value of the "external_identity_key" field.
+func (_u *PrincipalUpdate) ClearExternalIdentityKey() *PrincipalUpdate {
+	_u.mutation.ClearExternalIdentityKey()
+	return _u
+}
+
 // SetEmail sets the "email" field.
 func (_u *PrincipalUpdate) SetEmail(v string) *PrincipalUpdate {
 	_u.mutation.SetEmail(v)
@@ -255,6 +303,21 @@ func (_u *PrincipalUpdate) check() error {
 			return &ValidationError{Name: "subject", err: fmt.Errorf(`ent: validator failed for field "Principal.subject": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.ExternalIssuer(); ok {
+		if err := principal.ExternalIssuerValidator(v); err != nil {
+			return &ValidationError{Name: "external_issuer", err: fmt.Errorf(`ent: validator failed for field "Principal.external_issuer": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ExternalSubject(); ok {
+		if err := principal.ExternalSubjectValidator(v); err != nil {
+			return &ValidationError{Name: "external_subject", err: fmt.Errorf(`ent: validator failed for field "Principal.external_subject": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ExternalIdentityKey(); ok {
+		if err := principal.ExternalIdentityKeyValidator(v); err != nil {
+			return &ValidationError{Name: "external_identity_key", err: fmt.Errorf(`ent: validator failed for field "Principal.external_identity_key": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.Email(); ok {
 		if err := principal.EmailValidator(v); err != nil {
 			return &ValidationError{Name: "email", err: fmt.Errorf(`ent: validator failed for field "Principal.email": %w`, err)}
@@ -301,6 +364,18 @@ func (_u *PrincipalUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.Subject(); ok {
 		_spec.SetField(principal.FieldSubject, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ExternalIssuer(); ok {
+		_spec.SetField(principal.FieldExternalIssuer, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ExternalSubject(); ok {
+		_spec.SetField(principal.FieldExternalSubject, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ExternalIdentityKey(); ok {
+		_spec.SetField(principal.FieldExternalIdentityKey, field.TypeString, value)
+	}
+	if _u.mutation.ExternalIdentityKeyCleared() {
+		_spec.ClearField(principal.FieldExternalIdentityKey, field.TypeString)
 	}
 	if value, ok := _u.mutation.Email(); ok {
 		_spec.SetField(principal.FieldEmail, field.TypeString, value)
@@ -407,6 +482,54 @@ func (_u *PrincipalUpdateOne) SetNillableSubject(v *string) *PrincipalUpdateOne 
 	if v != nil {
 		_u.SetSubject(*v)
 	}
+	return _u
+}
+
+// SetExternalIssuer sets the "external_issuer" field.
+func (_u *PrincipalUpdateOne) SetExternalIssuer(v string) *PrincipalUpdateOne {
+	_u.mutation.SetExternalIssuer(v)
+	return _u
+}
+
+// SetNillableExternalIssuer sets the "external_issuer" field if the given value is not nil.
+func (_u *PrincipalUpdateOne) SetNillableExternalIssuer(v *string) *PrincipalUpdateOne {
+	if v != nil {
+		_u.SetExternalIssuer(*v)
+	}
+	return _u
+}
+
+// SetExternalSubject sets the "external_subject" field.
+func (_u *PrincipalUpdateOne) SetExternalSubject(v string) *PrincipalUpdateOne {
+	_u.mutation.SetExternalSubject(v)
+	return _u
+}
+
+// SetNillableExternalSubject sets the "external_subject" field if the given value is not nil.
+func (_u *PrincipalUpdateOne) SetNillableExternalSubject(v *string) *PrincipalUpdateOne {
+	if v != nil {
+		_u.SetExternalSubject(*v)
+	}
+	return _u
+}
+
+// SetExternalIdentityKey sets the "external_identity_key" field.
+func (_u *PrincipalUpdateOne) SetExternalIdentityKey(v string) *PrincipalUpdateOne {
+	_u.mutation.SetExternalIdentityKey(v)
+	return _u
+}
+
+// SetNillableExternalIdentityKey sets the "external_identity_key" field if the given value is not nil.
+func (_u *PrincipalUpdateOne) SetNillableExternalIdentityKey(v *string) *PrincipalUpdateOne {
+	if v != nil {
+		_u.SetExternalIdentityKey(*v)
+	}
+	return _u
+}
+
+// ClearExternalIdentityKey clears the value of the "external_identity_key" field.
+func (_u *PrincipalUpdateOne) ClearExternalIdentityKey() *PrincipalUpdateOne {
+	_u.mutation.ClearExternalIdentityKey()
 	return _u
 }
 
@@ -593,6 +716,21 @@ func (_u *PrincipalUpdateOne) check() error {
 			return &ValidationError{Name: "subject", err: fmt.Errorf(`ent: validator failed for field "Principal.subject": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.ExternalIssuer(); ok {
+		if err := principal.ExternalIssuerValidator(v); err != nil {
+			return &ValidationError{Name: "external_issuer", err: fmt.Errorf(`ent: validator failed for field "Principal.external_issuer": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ExternalSubject(); ok {
+		if err := principal.ExternalSubjectValidator(v); err != nil {
+			return &ValidationError{Name: "external_subject", err: fmt.Errorf(`ent: validator failed for field "Principal.external_subject": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ExternalIdentityKey(); ok {
+		if err := principal.ExternalIdentityKeyValidator(v); err != nil {
+			return &ValidationError{Name: "external_identity_key", err: fmt.Errorf(`ent: validator failed for field "Principal.external_identity_key": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.Email(); ok {
 		if err := principal.EmailValidator(v); err != nil {
 			return &ValidationError{Name: "email", err: fmt.Errorf(`ent: validator failed for field "Principal.email": %w`, err)}
@@ -656,6 +794,18 @@ func (_u *PrincipalUpdateOne) sqlSave(ctx context.Context) (_node *Principal, er
 	}
 	if value, ok := _u.mutation.Subject(); ok {
 		_spec.SetField(principal.FieldSubject, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ExternalIssuer(); ok {
+		_spec.SetField(principal.FieldExternalIssuer, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ExternalSubject(); ok {
+		_spec.SetField(principal.FieldExternalSubject, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ExternalIdentityKey(); ok {
+		_spec.SetField(principal.FieldExternalIdentityKey, field.TypeString, value)
+	}
+	if _u.mutation.ExternalIdentityKeyCleared() {
+		_spec.ClearField(principal.FieldExternalIdentityKey, field.TypeString)
 	}
 	if value, ok := _u.mutation.Email(); ok {
 		_spec.SetField(principal.FieldEmail, field.TypeString, value)

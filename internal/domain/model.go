@@ -151,18 +151,21 @@ type RoleAssignment struct {
 }
 
 type Principal struct {
-	UID           string    `json:"uid"`
-	Kind          string    `json:"kind"` // user | group | service_principal
-	TenantUID     string    `json:"tenantUid"`
-	Subject       string    `json:"subject,omitempty"`
-	Email         string    `json:"email,omitempty"`
-	Name          string    `json:"name,omitempty"`
-	Groups        []string  `json:"groups,omitempty"`
-	SecretHash    string    `json:"-"`
-	SecurityStamp string    `json:"-"`
-	Disabled      bool      `json:"disabled,omitempty"`
-	CreatedAt     time.Time `json:"createdAt"`
-	UpdatedAt     time.Time `json:"updatedAt"`
+	UID                 string    `json:"uid"`
+	Kind                string    `json:"kind"` // user | group | service_principal
+	TenantUID           string    `json:"tenantUid"`
+	Subject             string    `json:"subject,omitempty"`
+	ExternalIssuer      string    `json:"-"`
+	ExternalSubject     string    `json:"-"`
+	ExternalIdentityKey string    `json:"-"`
+	Email               string    `json:"email,omitempty"`
+	Name                string    `json:"name,omitempty"`
+	Groups              []string  `json:"groups,omitempty"`
+	SecretHash          string    `json:"-"`
+	SecurityStamp       string    `json:"-"`
+	Disabled            bool      `json:"disabled,omitempty"`
+	CreatedAt           time.Time `json:"createdAt"`
+	UpdatedAt           time.Time `json:"updatedAt"`
 }
 
 type ManagedIdentity struct {

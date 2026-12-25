@@ -19,6 +19,12 @@ const (
 	FieldTenantUID = "tenant_uid"
 	// FieldSubject holds the string denoting the subject field in the database.
 	FieldSubject = "subject"
+	// FieldExternalIssuer holds the string denoting the external_issuer field in the database.
+	FieldExternalIssuer = "external_issuer"
+	// FieldExternalSubject holds the string denoting the external_subject field in the database.
+	FieldExternalSubject = "external_subject"
+	// FieldExternalIdentityKey holds the string denoting the external_identity_key field in the database.
+	FieldExternalIdentityKey = "external_identity_key"
 	// FieldEmail holds the string denoting the email field in the database.
 	FieldEmail = "email"
 	// FieldName holds the string denoting the name field in the database.
@@ -46,6 +52,9 @@ var Columns = []string{
 	FieldKind,
 	FieldTenantUID,
 	FieldSubject,
+	FieldExternalIssuer,
+	FieldExternalSubject,
+	FieldExternalIdentityKey,
 	FieldEmail,
 	FieldName,
 	FieldGroups,
@@ -77,6 +86,16 @@ var (
 	DefaultSubject string
 	// SubjectValidator is a validator for the "subject" field. It is called by the builders before save.
 	SubjectValidator func(string) error
+	// DefaultExternalIssuer holds the default value on creation for the "external_issuer" field.
+	DefaultExternalIssuer string
+	// ExternalIssuerValidator is a validator for the "external_issuer" field. It is called by the builders before save.
+	ExternalIssuerValidator func(string) error
+	// DefaultExternalSubject holds the default value on creation for the "external_subject" field.
+	DefaultExternalSubject string
+	// ExternalSubjectValidator is a validator for the "external_subject" field. It is called by the builders before save.
+	ExternalSubjectValidator func(string) error
+	// ExternalIdentityKeyValidator is a validator for the "external_identity_key" field. It is called by the builders before save.
+	ExternalIdentityKeyValidator func(string) error
 	// DefaultEmail holds the default value on creation for the "email" field.
 	DefaultEmail string
 	// EmailValidator is a validator for the "email" field. It is called by the builders before save.
@@ -123,6 +142,21 @@ func ByTenantUID(opts ...sql.OrderTermOption) OrderOption {
 // BySubject orders the results by the subject field.
 func BySubject(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSubject, opts...).ToFunc()
+}
+
+// ByExternalIssuer orders the results by the external_issuer field.
+func ByExternalIssuer(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldExternalIssuer, opts...).ToFunc()
+}
+
+// ByExternalSubject orders the results by the external_subject field.
+func ByExternalSubject(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldExternalSubject, opts...).ToFunc()
+}
+
+// ByExternalIdentityKey orders the results by the external_identity_key field.
+func ByExternalIdentityKey(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldExternalIdentityKey, opts...).ToFunc()
 }
 
 // ByEmail orders the results by the email field.

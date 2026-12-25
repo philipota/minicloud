@@ -77,6 +77,16 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		s.startBuiltinPortalFlow(w, r)
 		return
 	}
+	if tenantRef := strings.TrimSpace(r.URL.Query().Get("tenant")); tenantRef != "" {
+		ten, terr := s.deps.Store.GetTenant(r.Context(), tenantRef)
+		if terr != nil {
+			http.Error(w, "tenant introuvable", http.StatusNotFound)
+			return
+		}
+		s.setWebCookie(w, r, "minicloud_oidc_tenant", ten.UID, "/auth", 600, http.SameSiteLaxMode)
+	} else {
+		s.setWebCookie(w, r, "minicloud_oidc_tenant", "", "/auth", -1, http.SameSiteLaxMode)
+	}
 	authURL, state, err := mgr.Start()
 	if err != nil {
 		http.Error(w, "connexion impossible", http.StatusServiceUnavailable)
@@ -90,6 +100,8 @@ func (s *Server) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	stateCookie, cookieErr := r.Cookie("minicloud_oidc_state")
 	s.setWebCookie(w, r, "minicloud_oidc_state", "", "/auth", -1, http.SameSiteLaxMode)
+	tenantCookie, tenantCookieErr := r.Cookie("minicloud_oidc_tenant")
+	s.setWebCookie(w, r, "minicloud_oidc_tenant", "", "/auth", -1, http.SameSiteLaxMode)
 	if q.Get("error") != "" {
 		http.Error(w, "authentification refusée", http.StatusUnauthorized)
 		return
@@ -115,14 +127,35 @@ func (s *Server) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "authentification échouée", http.StatusUnauthorized)
 			return
 		}
-		p, err := s.deps.Store.FindUserBySubject(ctx, ident.Subject)
-		if errors.Is(err, store.ErrNotFound) {
-			tenants, terr := s.deps.Store.ListTenants(ctx)
-			if terr != nil || len(tenants) == 0 {
-				http.Error(w, "aucun tenant configuré", http.StatusServiceUnavailable)
+		tenants, terr := s.deps.Store.ListTenants(ctx)
+		if terr != nil || len(tenants) == 0 {
+			http.Error(w, "aucun tenant configuré", http.StatusServiceUnavailable)
+			return
+		}
+		tenUID := ""
+		if tenantCookieErr == nil && strings.TrimSpace(tenantCookie.Value) != "" {
+			if ten, gerr := s.deps.Store.GetTenant(ctx, strings.TrimSpace(tenantCookie.Value)); gerr == nil {
+				tenUID = ten.UID
+			} else {
+				http.Error(w, "tenant introuvable", http.StatusNotFound)
 				return
 			}
-			tenUID := tenants[0].UID
+		} else if len(tenants) == 1 {
+			tenUID = tenants[0].UID
+		} else {
+			http.Error(w, "tenant requis pour la connexion OIDC", http.StatusBadRequest)
+			return
+		}
+		issuer := mgr.Issuer()
+		p, err := s.deps.Store.FindUserByExternalIdentity(ctx, tenUID, issuer, ident.Subject)
+		if errors.Is(err, store.ErrNotFound) {
+			if legacy, lerr := s.deps.Store.FindLegacyExternalUserBySubject(ctx, tenUID, ident.Subject); lerr == nil {
+				p, err = s.deps.Store.LinkExternalIdentity(ctx, tenUID, legacy.UID, issuer, ident.Subject, ident.Groups)
+			} else if !errors.Is(lerr, store.ErrNotFound) {
+				err = lerr
+			}
+		}
+		if errors.Is(err, store.ErrNotFound) {
 			if blocked, _ := s.deps.Store.IsUserBlocked(ctx, tenUID, ident.Subject, ident.Email); blocked {
 				http.Error(w, "accès refusé", http.StatusForbidden)
 				return
@@ -134,7 +167,19 @@ func (s *Server) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
 						http.Error(w, "accès refusé", http.StatusForbidden)
 						return
 					}
-					p, err = s.deps.Store.SyncFederatedUserGroups(ctx, existing.TenantUID, existing.Subject, ident.Groups)
+					if existing.ExternalIssuer != "" || existing.ExternalSubject != "" || existing.ExternalIdentityKey != "" {
+						http.Error(w, "compte déjà lié à une autre identité", http.StatusConflict)
+						return
+					}
+					p, err = s.deps.Store.LinkExternalIdentity(ctx, tenUID, existing.UID, issuer, ident.Subject, ident.Groups)
+					if err != nil {
+						if errors.Is(err, store.ErrConflict) {
+							http.Error(w, "compte déjà lié à une autre identité", http.StatusConflict)
+						} else {
+							http.Error(w, "provisionnement utilisateur impossible", http.StatusInternalServerError)
+						}
+						return
+					}
 					linked = true
 				} else if ferr != nil && !errors.Is(ferr, store.ErrNotFound) {
 					http.Error(w, "provisionnement utilisateur impossible", http.StatusInternalServerError)
@@ -142,14 +187,23 @@ func (s *Server) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if !linked {
-				p, err = s.deps.Store.UpsertUserBySubject(ctx, tenUID, ident.Subject, ident.Email, ident.Name, ident.Groups)
+				p, err = s.deps.Store.CreateExternalUser(ctx, tenUID, issuer, ident.Subject, ident.Email, ident.Name, ident.Groups)
+				if errors.Is(err, store.ErrConflict) {
+					if existing, ferr := s.deps.Store.FindUserByExternalIdentity(ctx, tenUID, issuer, ident.Subject); ferr == nil {
+						p, err = existing, nil
+					}
+				}
 			}
 		} else if err == nil {
 			if blocked, _ := s.deps.Store.IsUserBlocked(ctx, p.TenantUID, ident.Subject, ident.Email); blocked || p.Disabled {
 				http.Error(w, "accès refusé", http.StatusForbidden)
 				return
 			}
-			p, err = s.deps.Store.SyncFederatedUserGroups(ctx, p.TenantUID, p.Subject, ident.Groups)
+			p, err = s.deps.Store.SyncUserGroupsByUID(ctx, p.TenantUID, p.UID, ident.Groups)
+		}
+		if errors.Is(err, store.ErrConflict) {
+			http.Error(w, "identité déjà liée à un autre compte", http.StatusConflict)
+			return
 		}
 		if err != nil {
 			http.Error(w, "provisionnement utilisateur impossible", http.StatusInternalServerError)

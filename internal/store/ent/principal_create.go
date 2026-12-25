@@ -52,6 +52,48 @@ func (_c *PrincipalCreate) SetNillableSubject(v *string) *PrincipalCreate {
 	return _c
 }
 
+// SetExternalIssuer sets the "external_issuer" field.
+func (_c *PrincipalCreate) SetExternalIssuer(v string) *PrincipalCreate {
+	_c.mutation.SetExternalIssuer(v)
+	return _c
+}
+
+// SetNillableExternalIssuer sets the "external_issuer" field if the given value is not nil.
+func (_c *PrincipalCreate) SetNillableExternalIssuer(v *string) *PrincipalCreate {
+	if v != nil {
+		_c.SetExternalIssuer(*v)
+	}
+	return _c
+}
+
+// SetExternalSubject sets the "external_subject" field.
+func (_c *PrincipalCreate) SetExternalSubject(v string) *PrincipalCreate {
+	_c.mutation.SetExternalSubject(v)
+	return _c
+}
+
+// SetNillableExternalSubject sets the "external_subject" field if the given value is not nil.
+func (_c *PrincipalCreate) SetNillableExternalSubject(v *string) *PrincipalCreate {
+	if v != nil {
+		_c.SetExternalSubject(*v)
+	}
+	return _c
+}
+
+// SetExternalIdentityKey sets the "external_identity_key" field.
+func (_c *PrincipalCreate) SetExternalIdentityKey(v string) *PrincipalCreate {
+	_c.mutation.SetExternalIdentityKey(v)
+	return _c
+}
+
+// SetNillableExternalIdentityKey sets the "external_identity_key" field if the given value is not nil.
+func (_c *PrincipalCreate) SetNillableExternalIdentityKey(v *string) *PrincipalCreate {
+	if v != nil {
+		_c.SetExternalIdentityKey(*v)
+	}
+	return _c
+}
+
 // SetEmail sets the "email" field.
 func (_c *PrincipalCreate) SetEmail(v string) *PrincipalCreate {
 	_c.mutation.SetEmail(v)
@@ -179,6 +221,14 @@ func (_c *PrincipalCreate) defaults() {
 		v := principal.DefaultSubject
 		_c.mutation.SetSubject(v)
 	}
+	if _, ok := _c.mutation.ExternalIssuer(); !ok {
+		v := principal.DefaultExternalIssuer
+		_c.mutation.SetExternalIssuer(v)
+	}
+	if _, ok := _c.mutation.ExternalSubject(); !ok {
+		v := principal.DefaultExternalSubject
+		_c.mutation.SetExternalSubject(v)
+	}
 	if _, ok := _c.mutation.Email(); !ok {
 		v := principal.DefaultEmail
 		_c.mutation.SetEmail(v)
@@ -233,6 +283,27 @@ func (_c *PrincipalCreate) check() error {
 	if v, ok := _c.mutation.Subject(); ok {
 		if err := principal.SubjectValidator(v); err != nil {
 			return &ValidationError{Name: "subject", err: fmt.Errorf(`ent: validator failed for field "Principal.subject": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.ExternalIssuer(); !ok {
+		return &ValidationError{Name: "external_issuer", err: errors.New(`ent: missing required field "Principal.external_issuer"`)}
+	}
+	if v, ok := _c.mutation.ExternalIssuer(); ok {
+		if err := principal.ExternalIssuerValidator(v); err != nil {
+			return &ValidationError{Name: "external_issuer", err: fmt.Errorf(`ent: validator failed for field "Principal.external_issuer": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.ExternalSubject(); !ok {
+		return &ValidationError{Name: "external_subject", err: errors.New(`ent: missing required field "Principal.external_subject"`)}
+	}
+	if v, ok := _c.mutation.ExternalSubject(); ok {
+		if err := principal.ExternalSubjectValidator(v); err != nil {
+			return &ValidationError{Name: "external_subject", err: fmt.Errorf(`ent: validator failed for field "Principal.external_subject": %w`, err)}
+		}
+	}
+	if v, ok := _c.mutation.ExternalIdentityKey(); ok {
+		if err := principal.ExternalIdentityKeyValidator(v); err != nil {
+			return &ValidationError{Name: "external_identity_key", err: fmt.Errorf(`ent: validator failed for field "Principal.external_identity_key": %w`, err)}
 		}
 	}
 	if _, ok := _c.mutation.Email(); !ok {
@@ -317,6 +388,18 @@ func (_c *PrincipalCreate) createSpec() (*Principal, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Subject(); ok {
 		_spec.SetField(principal.FieldSubject, field.TypeString, value)
 		_node.Subject = value
+	}
+	if value, ok := _c.mutation.ExternalIssuer(); ok {
+		_spec.SetField(principal.FieldExternalIssuer, field.TypeString, value)
+		_node.ExternalIssuer = value
+	}
+	if value, ok := _c.mutation.ExternalSubject(); ok {
+		_spec.SetField(principal.FieldExternalSubject, field.TypeString, value)
+		_node.ExternalSubject = value
+	}
+	if value, ok := _c.mutation.ExternalIdentityKey(); ok {
+		_spec.SetField(principal.FieldExternalIdentityKey, field.TypeString, value)
+		_node.ExternalIdentityKey = &value
 	}
 	if value, ok := _c.mutation.Email(); ok {
 		_spec.SetField(principal.FieldEmail, field.TypeString, value)

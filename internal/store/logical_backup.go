@@ -290,8 +290,15 @@ func (s *Store) ImportLogical(ctx context.Context, b *LogicalBackup) error {
 		}
 	}
 	for _, e := range b.Principals {
-		c := tx.Principal.Create().SetUID(e.UID).SetKind(e.Kind).SetTenantUID(e.TenantUID).SetSubject(e.Subject).SetEmail(e.Email).SetName(e.Name).
+		c := tx.Principal.Create().SetUID(e.UID).SetKind(e.Kind).SetTenantUID(e.TenantUID).SetSubject(e.Subject).
+			SetExternalIssuer(e.ExternalIssuer).SetExternalSubject(e.ExternalSubject).
+			SetEmail(e.Email).SetName(e.Name).
 			SetSecretHash(e.SecretHash).SetSecurityStamp(e.SecurityStamp).SetDisabled(e.Disabled).SetCreatedAt(e.CreatedAt).SetUpdatedAt(e.UpdatedAt)
+		if e.ExternalIdentityKey != nil {
+			c.SetExternalIdentityKey(*e.ExternalIdentityKey)
+		} else if e.ExternalIssuer != "" && e.ExternalSubject != "" {
+			c.SetExternalIdentityKey(externalIdentityKey(e.TenantUID, e.ExternalIssuer, e.ExternalSubject))
+		}
 		if e.Groups != nil {
 			c.SetGroups(e.Groups)
 		}

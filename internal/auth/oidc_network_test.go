@@ -29,6 +29,9 @@ func TestValidateExternalIssuerURLRejectsUnsafeTargets(t *testing.T) {
 		t.Fatalf("public issuer rejected: %v", err)
 	}
 	t.Setenv("MINICLOUD_OIDC_ALLOW_LOOPBACK", "1")
+	if loopbackOIDCAllowed(false) {
+		t.Fatal("loopback opt-in honored outside a test binary")
+	}
 	if err := ValidateExternalIssuerURL("http://127.0.0.1:1234"); err != nil {
 		t.Fatalf("explicit loopback test issuer rejected: %v", err)
 	}

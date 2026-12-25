@@ -76,3 +76,23 @@ func TestDBStudioActionsAndScopeInheritance(t *testing.T) {
 		t.Fatal("database read must not grant service access")
 	}
 }
+
+func TestManagedIdentityForbiddenActions(t *testing.T) {
+	for _, action := range []Action{
+		ActionRBACManage, ActionProvidersManage, ActionServicePrincipalsManage, ActionSettingsManage,
+		ActionBackupsManage, ActionSecretsReveal, ActionResourcesDelete, ActionLocksManage,
+	} {
+		if !IsForbiddenForManagedIdentity(action) {
+			t.Fatalf("managed identity action %s must be forbidden", action)
+		}
+	}
+	for _, action := range []Action{
+		ActionResourcesRead, ActionResourcesWrite, ActionResourcesAction,
+		ActionVaultRead, ActionVaultWrite, ActionVaultReveal, ActionCredentialsIssue,
+		ActionTransitEncrypt,
+	} {
+		if IsForbiddenForManagedIdentity(action) {
+			t.Fatalf("managed identity workload action %s should remain allowed", action)
+		}
+	}
+}

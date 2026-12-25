@@ -74,6 +74,21 @@ func Subject(v string) predicate.Principal {
 	return predicate.Principal(sql.FieldEQ(FieldSubject, v))
 }
 
+// ExternalIssuer applies equality check predicate on the "external_issuer" field. It's identical to ExternalIssuerEQ.
+func ExternalIssuer(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldEQ(FieldExternalIssuer, v))
+}
+
+// ExternalSubject applies equality check predicate on the "external_subject" field. It's identical to ExternalSubjectEQ.
+func ExternalSubject(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldEQ(FieldExternalSubject, v))
+}
+
+// ExternalIdentityKey applies equality check predicate on the "external_identity_key" field. It's identical to ExternalIdentityKeyEQ.
+func ExternalIdentityKey(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldEQ(FieldExternalIdentityKey, v))
+}
+
 // Email applies equality check predicate on the "email" field. It's identical to EmailEQ.
 func Email(v string) predicate.Principal {
 	return predicate.Principal(sql.FieldEQ(FieldEmail, v))
@@ -367,6 +382,211 @@ func SubjectEqualFold(v string) predicate.Principal {
 // SubjectContainsFold applies the ContainsFold predicate on the "subject" field.
 func SubjectContainsFold(v string) predicate.Principal {
 	return predicate.Principal(sql.FieldContainsFold(FieldSubject, v))
+}
+
+// ExternalIssuerEQ applies the EQ predicate on the "external_issuer" field.
+func ExternalIssuerEQ(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldEQ(FieldExternalIssuer, v))
+}
+
+// ExternalIssuerNEQ applies the NEQ predicate on the "external_issuer" field.
+func ExternalIssuerNEQ(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldNEQ(FieldExternalIssuer, v))
+}
+
+// ExternalIssuerIn applies the In predicate on the "external_issuer" field.
+func ExternalIssuerIn(vs ...string) predicate.Principal {
+	return predicate.Principal(sql.FieldIn(FieldExternalIssuer, vs...))
+}
+
+// ExternalIssuerNotIn applies the NotIn predicate on the "external_issuer" field.
+func ExternalIssuerNotIn(vs ...string) predicate.Principal {
+	return predicate.Principal(sql.FieldNotIn(FieldExternalIssuer, vs...))
+}
+
+// ExternalIssuerGT applies the GT predicate on the "external_issuer" field.
+func ExternalIssuerGT(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldGT(FieldExternalIssuer, v))
+}
+
+// ExternalIssuerGTE applies the GTE predicate on the "external_issuer" field.
+func ExternalIssuerGTE(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldGTE(FieldExternalIssuer, v))
+}
+
+// ExternalIssuerLT applies the LT predicate on the "external_issuer" field.
+func ExternalIssuerLT(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldLT(FieldExternalIssuer, v))
+}
+
+// ExternalIssuerLTE applies the LTE predicate on the "external_issuer" field.
+func ExternalIssuerLTE(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldLTE(FieldExternalIssuer, v))
+}
+
+// ExternalIssuerContains applies the Contains predicate on the "external_issuer" field.
+func ExternalIssuerContains(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldContains(FieldExternalIssuer, v))
+}
+
+// ExternalIssuerHasPrefix applies the HasPrefix predicate on the "external_issuer" field.
+func ExternalIssuerHasPrefix(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldHasPrefix(FieldExternalIssuer, v))
+}
+
+// ExternalIssuerHasSuffix applies the HasSuffix predicate on the "external_issuer" field.
+func ExternalIssuerHasSuffix(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldHasSuffix(FieldExternalIssuer, v))
+}
+
+// ExternalIssuerEqualFold applies the EqualFold predicate on the "external_issuer" field.
+func ExternalIssuerEqualFold(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldEqualFold(FieldExternalIssuer, v))
+}
+
+// ExternalIssuerContainsFold applies the ContainsFold predicate on the "external_issuer" field.
+func ExternalIssuerContainsFold(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldContainsFold(FieldExternalIssuer, v))
+}
+
+// ExternalSubjectEQ applies the EQ predicate on the "external_subject" field.
+func ExternalSubjectEQ(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldEQ(FieldExternalSubject, v))
+}
+
+// ExternalSubjectNEQ applies the NEQ predicate on the "external_subject" field.
+func ExternalSubjectNEQ(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldNEQ(FieldExternalSubject, v))
+}
+
+// ExternalSubjectIn applies the In predicate on the "external_subject" field.
+func ExternalSubjectIn(vs ...string) predicate.Principal {
+	return predicate.Principal(sql.FieldIn(FieldExternalSubject, vs...))
+}
+
+// ExternalSubjectNotIn applies the NotIn predicate on the "external_subject" field.
+func ExternalSubjectNotIn(vs ...string) predicate.Principal {
+	return predicate.Principal(sql.FieldNotIn(FieldExternalSubject, vs...))
+}
+
+// ExternalSubjectGT applies the GT predicate on the "external_subject" field.
+func ExternalSubjectGT(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldGT(FieldExternalSubject, v))
+}
+
+// ExternalSubjectGTE applies the GTE predicate on the "external_subject" field.
+func ExternalSubjectGTE(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldGTE(FieldExternalSubject, v))
+}
+
+// ExternalSubjectLT applies the LT predicate on the "external_subject" field.
+func ExternalSubjectLT(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldLT(FieldExternalSubject, v))
+}
+
+// ExternalSubjectLTE applies the LTE predicate on the "external_subject" field.
+func ExternalSubjectLTE(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldLTE(FieldExternalSubject, v))
+}
+
+// ExternalSubjectContains applies the Contains predicate on the "external_subject" field.
+func ExternalSubjectContains(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldContains(FieldExternalSubject, v))
+}
+
+// ExternalSubjectHasPrefix applies the HasPrefix predicate on the "external_subject" field.
+func ExternalSubjectHasPrefix(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldHasPrefix(FieldExternalSubject, v))
+}
+
+// ExternalSubjectHasSuffix applies the HasSuffix predicate on the "external_subject" field.
+func ExternalSubjectHasSuffix(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldHasSuffix(FieldExternalSubject, v))
+}
+
+// ExternalSubjectEqualFold applies the EqualFold predicate on the "external_subject" field.
+func ExternalSubjectEqualFold(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldEqualFold(FieldExternalSubject, v))
+}
+
+// ExternalSubjectContainsFold applies the ContainsFold predicate on the "external_subject" field.
+func ExternalSubjectContainsFold(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldContainsFold(FieldExternalSubject, v))
+}
+
+// ExternalIdentityKeyEQ applies the EQ predicate on the "external_identity_key" field.
+func ExternalIdentityKeyEQ(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldEQ(FieldExternalIdentityKey, v))
+}
+
+// ExternalIdentityKeyNEQ applies the NEQ predicate on the "external_identity_key" field.
+func ExternalIdentityKeyNEQ(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldNEQ(FieldExternalIdentityKey, v))
+}
+
+// ExternalIdentityKeyIn applies the In predicate on the "external_identity_key" field.
+func ExternalIdentityKeyIn(vs ...string) predicate.Principal {
+	return predicate.Principal(sql.FieldIn(FieldExternalIdentityKey, vs...))
+}
+
+// ExternalIdentityKeyNotIn applies the NotIn predicate on the "external_identity_key" field.
+func ExternalIdentityKeyNotIn(vs ...string) predicate.Principal {
+	return predicate.Principal(sql.FieldNotIn(FieldExternalIdentityKey, vs...))
+}
+
+// ExternalIdentityKeyGT applies the GT predicate on the "external_identity_key" field.
+func ExternalIdentityKeyGT(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldGT(FieldExternalIdentityKey, v))
+}
+
+// ExternalIdentityKeyGTE applies the GTE predicate on the "external_identity_key" field.
+func ExternalIdentityKeyGTE(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldGTE(FieldExternalIdentityKey, v))
+}
+
+// ExternalIdentityKeyLT applies the LT predicate on the "external_identity_key" field.
+func ExternalIdentityKeyLT(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldLT(FieldExternalIdentityKey, v))
+}
+
+// ExternalIdentityKeyLTE applies the LTE predicate on the "external_identity_key" field.
+func ExternalIdentityKeyLTE(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldLTE(FieldExternalIdentityKey, v))
+}
+
+// ExternalIdentityKeyContains applies the Contains predicate on the "external_identity_key" field.
+func ExternalIdentityKeyContains(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldContains(FieldExternalIdentityKey, v))
+}
+
+// ExternalIdentityKeyHasPrefix applies the HasPrefix predicate on the "external_identity_key" field.
+func ExternalIdentityKeyHasPrefix(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldHasPrefix(FieldExternalIdentityKey, v))
+}
+
+// ExternalIdentityKeyHasSuffix applies the HasSuffix predicate on the "external_identity_key" field.
+func ExternalIdentityKeyHasSuffix(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldHasSuffix(FieldExternalIdentityKey, v))
+}
+
+// ExternalIdentityKeyIsNil applies the IsNil predicate on the "external_identity_key" field.
+func ExternalIdentityKeyIsNil() predicate.Principal {
+	return predicate.Principal(sql.FieldIsNull(FieldExternalIdentityKey))
+}
+
+// ExternalIdentityKeyNotNil applies the NotNil predicate on the "external_identity_key" field.
+func ExternalIdentityKeyNotNil() predicate.Principal {
+	return predicate.Principal(sql.FieldNotNull(FieldExternalIdentityKey))
+}
+
+// ExternalIdentityKeyEqualFold applies the EqualFold predicate on the "external_identity_key" field.
+func ExternalIdentityKeyEqualFold(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldEqualFold(FieldExternalIdentityKey, v))
+}
+
+// ExternalIdentityKeyContainsFold applies the ContainsFold predicate on the "external_identity_key" field.
+func ExternalIdentityKeyContainsFold(v string) predicate.Principal {
+	return predicate.Principal(sql.FieldContainsFold(FieldExternalIdentityKey, v))
 }
 
 // EmailEQ applies the EQ predicate on the "email" field.

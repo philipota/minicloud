@@ -220,13 +220,24 @@ func TestSecurityRemediationManagedIdentitySensitiveAssignmentsRejected(t *testi
 	e := newEnv(t)
 	_, ua, _ := e.do("POST", "/api/v1/tenants/acme/userAssignedIdentities", e.ownerToken, map[string]string{"name": "worker"}, nil)
 	principalUID, _ := ua["principalId"].(string)
-	for _, role := range []string{"operator"} {
+	if st, body, _ := e.do("POST", "/api/v1/roles", e.ownerToken, map[string]any{
+		"name": "sensitive-reader", "permissions": []string{"resources/read", "secrets/reveal"},
+	}, nil); st != http.StatusCreated && st != http.StatusOK {
+		t.Fatalf("create custom role=%d %v", st, body)
+	}
+	for _, role := range []string{"owner", "contributor", "operator", "sensitive-reader"} {
 		st, body, _ := e.do("POST", "/api/v1/tenants/acme/roleAssignments", e.ownerToken, map[string]string{
 			"principalUid": principalUID, "role": role, "scopeType": "tenant", "scopeUid": e.ten.UID,
 		}, nil)
 		if st != http.StatusUnprocessableEntity {
 			t.Fatalf("managed identity role %s accepted: %d %v", role, st, body)
 		}
+	}
+	st, body, _ := e.do("POST", "/api/v1/tenants/acme/roleAssignments", e.ownerToken, map[string]string{
+		"principalUid": principalUID, "role": "reader", "scopeType": "tenant", "scopeUid": e.ten.UID,
+	}, nil)
+	if st != http.StatusCreated {
+		t.Fatalf("managed identity reader rejected: %d %v", st, body)
 	}
 }
 

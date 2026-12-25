@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"sort"
 	"strings"
@@ -22,6 +24,13 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/token"
 )
 
+func externalIdentityKeyValue(key *string) string {
+	if key == nil {
+		return ""
+	}
+	return *key
+}
+
 func principalFromEnt(e *ent.Principal) domain.Principal {
 	groups := e.Groups
 	if groups == nil {
@@ -29,7 +38,9 @@ func principalFromEnt(e *ent.Principal) domain.Principal {
 	}
 	return domain.Principal{
 		UID: e.UID, Kind: e.Kind, TenantUID: e.TenantUID, Subject: e.Subject,
-		Email: e.Email, Name: e.Name, Groups: groups, SecretHash: e.SecretHash,
+		ExternalIssuer: e.ExternalIssuer, ExternalSubject: e.ExternalSubject,
+		ExternalIdentityKey: externalIdentityKeyValue(e.ExternalIdentityKey),
+		Email:               e.Email, Name: e.Name, Groups: groups, SecretHash: e.SecretHash,
 		SecurityStamp: e.SecurityStamp, Disabled: e.Disabled, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
 	}
 }
@@ -133,6 +144,97 @@ func (s *Store) GetPrincipalBySubject(ctx context.Context, tenantUID, subject st
 		return domain.Principal{}, mapNotFound(err)
 	}
 	return principalFromEnt(p), nil
+}
+
+func externalIdentityKey(tenantUID, issuer, subject string) string {
+	sum := sha256.Sum256([]byte(tenantUID + "\x00" + issuer + "\x00" + subject))
+	return hex.EncodeToString(sum[:])
+}
+
+// FindLegacyExternalUserBySubject finds a pre-scoping federated user that was
+// created without issuer/tenant identity metadata. Password users are excluded
+// so an external subject cannot collide with a local account subject.
+func (s *Store) FindLegacyExternalUserBySubject(ctx context.Context, tenantUID, subject string) (domain.Principal, error) {
+	p, err := s.client.Principal.Query().Where(
+		principal.TenantUIDEQ(tenantUID), principal.KindEQ("user"), principal.SubjectEQ(subject),
+		principal.ExternalIssuerEQ(""), principal.ExternalSubjectEQ(""), principal.SecretHashEQ(""),
+	).Order(principal.ByCreatedAt()).First(ctx)
+	if err != nil {
+		return domain.Principal{}, mapNotFound(err)
+	}
+	return principalFromEnt(p), nil
+}
+
+func (s *Store) FindUserByExternalIdentity(ctx context.Context, tenantUID, issuer, subject string) (domain.Principal, error) {
+	p, err := s.client.Principal.Query().Where(
+		principal.TenantUIDEQ(tenantUID), principal.KindEQ("user"),
+		principal.ExternalIssuerEQ(issuer), principal.ExternalSubjectEQ(subject),
+	).Order(principal.ByCreatedAt()).First(ctx)
+	if err != nil {
+		return domain.Principal{}, mapNotFound(err)
+	}
+	return principalFromEnt(p), nil
+}
+
+// LinkExternalIdentity binds an unlinked user to an external (issuer, subject)
+// identity. It never overwrites an existing external binding.
+func (s *Store) LinkExternalIdentity(ctx context.Context, tenantUID, principalUID, issuer, subject string, groups []string) (domain.Principal, error) {
+	if groups == nil {
+		groups = []string{}
+	}
+	n, err := s.client.Principal.Update().Where(
+		principal.UIDEQ(principalUID), principal.TenantUIDEQ(tenantUID), principal.KindEQ("user"),
+		principal.ExternalIssuerEQ(""), principal.ExternalSubjectEQ(""),
+	).SetExternalIssuer(issuer).SetExternalSubject(subject).
+		SetExternalIdentityKey(externalIdentityKey(tenantUID, issuer, subject)).
+		SetGroups(groups).SetUpdatedAt(nowUTC()).Save(ctx)
+	if err != nil {
+		return domain.Principal{}, mapConstraint(err)
+	}
+	if n == 0 {
+		return domain.Principal{}, ErrConflict
+	}
+	return s.GetPrincipal(ctx, principalUID)
+}
+
+func (s *Store) SyncUserGroupsByUID(ctx context.Context, tenantUID, principalUID string, groups []string) (domain.Principal, error) {
+	if groups == nil {
+		groups = []string{}
+	}
+	if _, err := s.client.Principal.Update().Where(
+		principal.UIDEQ(principalUID), principal.TenantUIDEQ(tenantUID), principal.KindEQ("user"),
+	).SetGroups(groups).SetUpdatedAt(nowUTC()).Save(ctx); err != nil {
+		return domain.Principal{}, err
+	}
+	return s.GetPrincipal(ctx, principalUID)
+}
+
+func (s *Store) CreateExternalUser(ctx context.Context, tenantUID, issuer, subject, email, name string, groups []string) (domain.Principal, error) {
+	if groups == nil {
+		groups = []string{}
+	}
+	uid, err := domain.NewUID()
+	if err != nil {
+		return domain.Principal{}, err
+	}
+	now := nowUTC()
+	if _, err := s.client.Principal.Create().
+		SetUID(uid).SetKind("user").SetTenantUID(tenantUID).SetSubject(subject).
+		SetExternalIssuer(issuer).SetExternalSubject(subject).
+		SetExternalIdentityKey(externalIdentityKey(tenantUID, issuer, subject)).
+		SetEmail(email).SetName(name).
+		SetGroups(groups).SetSecretHash("").SetSecurityStamp("").SetDisabled(false).
+		SetCreatedAt(now).SetUpdatedAt(now).Save(ctx); err != nil {
+		return domain.Principal{}, mapConstraint(err)
+	}
+	p, err := s.GetPrincipal(ctx, uid)
+	if err != nil {
+		return domain.Principal{}, err
+	}
+	if err := s.syncSharedServiceAccountsForPrincipal(ctx, p); err != nil {
+		return domain.Principal{}, err
+	}
+	return p, nil
 }
 
 func (s *Store) GetServicePrincipalByName(ctx context.Context, tenantUID, name string) (domain.Principal, error) {

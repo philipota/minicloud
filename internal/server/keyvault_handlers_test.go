@@ -364,8 +364,13 @@ func TestKeyVaultCloudScopesSPNAndMSI(t *testing.T) {
 	if st != http.StatusCreated || id["principalId"] == "" || id["clientId"] == "" {
 		t.Fatalf("identity=%d %v", st, id)
 	}
+	if st, role, _ := e.do("POST", "/api/v1/roles", e.ownerToken, map[string]any{
+		"name": "keyvault-workload", "permissions": []string{"vault/read", "vault/write", "vault/reveal"},
+	}, nil); st != http.StatusCreated && st != http.StatusOK {
+		t.Fatalf("workload role=%d %v", st, role)
+	}
 	st, assignment, _ = e.do("POST", "/api/v1/tenants/acme/roleAssignments", e.ownerToken, map[string]string{
-		"principalUid": id["principalId"].(string), "role": "contributor", "scopeType": "tenant", "scopeUid": e.ten.UID,
+		"principalUid": id["principalId"].(string), "role": "keyvault-workload", "scopeType": "tenant", "scopeUid": e.ten.UID,
 	}, nil)
 	if st != http.StatusCreated {
 		t.Fatalf("msi role=%d %v", st, assignment)

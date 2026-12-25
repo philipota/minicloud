@@ -222,8 +222,12 @@ flowchart LR
   user-assigned (modèle Azure). Sans sélecteur : identité système si activée,
   sinon l'unique identité user-assigned si elle est seule, sinon sélecteur
   `client_id`/`object_id`/`msi_res_id` obligatoire.
-- Les rôles `owner` et les permissions d'administration d'infrastructure sont
-  refusés pour une identité managée ; appliquez le moindre privilège RBAC.
+- Les permissions sensibles (`rbac/manage`, `providers/manage`,
+  `serviceprincipals/manage`, `settings/manage`, `backups/manage`,
+  `secrets/reveal`, `resources/delete`, `locks/manage`) sont refusées pour une
+  identité managée ; les usages workload `vault/*` et `credentials/issue`
+  restent possibles via un rôle personnalisé scopé. Appliquez le moindre
+  privilège RBAC.
 - Les jetons MSI sont révocables via `/identity/{tenant}/v1/revoke` et
   introspectables ; un service externe qui valide strictement hors ligne doit
   accepter la fenêtre bornée par l'expiration (5 min par défaut) ou utiliser

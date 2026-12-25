@@ -171,10 +171,17 @@ sélecteur non concordant renvoie une erreur propre sans exposer de secret.
   rattachées : garder les rattachements minimaux, créer des ressources/pods
   distincts pour les charges qui ne doivent pas partager d'identités, et
   surveiller les émissions de jetons.
-- **Moindre privilège RBAC imposé** : l'attribution du rôle `owner` ou d'un
-  rôle contenant `rbac/manage`, `providers/manage`, `serviceprincipals/manage`
-  ou `settings/manage` à une identité managée est refusée en `422` ; les rôles
-  lecteur/custom scopés restent autorisés.
+- **Moindre privilège RBAC imposé** : l'attribution, directe, via un groupe ou
+  un rôle personnalisé, d'une permission sensible (`rbac/manage`,
+  `providers/manage`, `serviceprincipals/manage`, `settings/manage`,
+  `backups/manage`, `secrets/reveal`, `resources/delete`, `locks/manage`) à une
+  identité managée est refusée en `422` ; le contrôle est également appliqué à l'exécution. Les rôles `reader`
+  et les rôles personnalisés sans ces permissions restent autorisés. Les usages
+  workload documentés restent possibles via un rôle personnalisé à moindre
+  privilège : `vault/*` (dont `vault/reveal`) pour consommer KeyVault avec le
+  SDK via MSI, et `credentials/issue` pour les credentials SQL courts via MSI.
+  Les rôles intégrés `contributor`/`operator` restent refusés car ils combinent
+  d'autres permissions interdites.
 - **Révocation immédiate en ligne** : chaque jeton MSI est enregistré haché dans
   le magasin de jetons ; tous les endpoints MiniCloud vérifient sa présence et
   son état de révocation à chaque requête. `POST /identity/{tenant}/v1/revoke`

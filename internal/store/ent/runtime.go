@@ -438,32 +438,48 @@ func init() {
 	principal.DefaultSubject = principalDescSubject.Default.(string)
 	// principal.SubjectValidator is a validator for the "subject" field. It is called by the builders before save.
 	principal.SubjectValidator = principalDescSubject.Validators[0].(func(string) error)
+	// principalDescExternalIssuer is the schema descriptor for external_issuer field.
+	principalDescExternalIssuer := principalFields[4].Descriptor()
+	// principal.DefaultExternalIssuer holds the default value on creation for the external_issuer field.
+	principal.DefaultExternalIssuer = principalDescExternalIssuer.Default.(string)
+	// principal.ExternalIssuerValidator is a validator for the "external_issuer" field. It is called by the builders before save.
+	principal.ExternalIssuerValidator = principalDescExternalIssuer.Validators[0].(func(string) error)
+	// principalDescExternalSubject is the schema descriptor for external_subject field.
+	principalDescExternalSubject := principalFields[5].Descriptor()
+	// principal.DefaultExternalSubject holds the default value on creation for the external_subject field.
+	principal.DefaultExternalSubject = principalDescExternalSubject.Default.(string)
+	// principal.ExternalSubjectValidator is a validator for the "external_subject" field. It is called by the builders before save.
+	principal.ExternalSubjectValidator = principalDescExternalSubject.Validators[0].(func(string) error)
+	// principalDescExternalIdentityKey is the schema descriptor for external_identity_key field.
+	principalDescExternalIdentityKey := principalFields[6].Descriptor()
+	// principal.ExternalIdentityKeyValidator is a validator for the "external_identity_key" field. It is called by the builders before save.
+	principal.ExternalIdentityKeyValidator = principalDescExternalIdentityKey.Validators[0].(func(string) error)
 	// principalDescEmail is the schema descriptor for email field.
-	principalDescEmail := principalFields[4].Descriptor()
+	principalDescEmail := principalFields[7].Descriptor()
 	// principal.DefaultEmail holds the default value on creation for the email field.
 	principal.DefaultEmail = principalDescEmail.Default.(string)
 	// principal.EmailValidator is a validator for the "email" field. It is called by the builders before save.
 	principal.EmailValidator = principalDescEmail.Validators[0].(func(string) error)
 	// principalDescName is the schema descriptor for name field.
-	principalDescName := principalFields[5].Descriptor()
+	principalDescName := principalFields[8].Descriptor()
 	// principal.DefaultName holds the default value on creation for the name field.
 	principal.DefaultName = principalDescName.Default.(string)
 	// principal.NameValidator is a validator for the "name" field. It is called by the builders before save.
 	principal.NameValidator = principalDescName.Validators[0].(func(string) error)
 	// principalDescSecretHash is the schema descriptor for secret_hash field.
-	principalDescSecretHash := principalFields[7].Descriptor()
+	principalDescSecretHash := principalFields[10].Descriptor()
 	// principal.DefaultSecretHash holds the default value on creation for the secret_hash field.
 	principal.DefaultSecretHash = principalDescSecretHash.Default.(string)
 	// principal.SecretHashValidator is a validator for the "secret_hash" field. It is called by the builders before save.
 	principal.SecretHashValidator = principalDescSecretHash.Validators[0].(func(string) error)
 	// principalDescSecurityStamp is the schema descriptor for security_stamp field.
-	principalDescSecurityStamp := principalFields[8].Descriptor()
+	principalDescSecurityStamp := principalFields[11].Descriptor()
 	// principal.DefaultSecurityStamp holds the default value on creation for the security_stamp field.
 	principal.DefaultSecurityStamp = principalDescSecurityStamp.Default.(string)
 	// principal.SecurityStampValidator is a validator for the "security_stamp" field. It is called by the builders before save.
 	principal.SecurityStampValidator = principalDescSecurityStamp.Validators[0].(func(string) error)
 	// principalDescDisabled is the schema descriptor for disabled field.
-	principalDescDisabled := principalFields[9].Descriptor()
+	principalDescDisabled := principalFields[12].Descriptor()
 	// principal.DefaultDisabled holds the default value on creation for the disabled field.
 	principal.DefaultDisabled = principalDescDisabled.Default.(bool)
 	principalmfaFields := schema.PrincipalMFA{}.Fields()

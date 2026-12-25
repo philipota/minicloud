@@ -923,12 +923,25 @@ Azure, un pod peut conserver son identité système et plusieurs identités
 user-assigned simultanément** ; sans sélecteur, l'identité système est
 utilisée par défaut si elle est activée, sinon l'unique identité user-assigned
 si elle est seule, et plusieurs user-assigned sans identité système exigent un
-sélecteur. Les rattachements doivent rester minimaux et les rôles
-`owner`/gestion d'infrastructure sont refusés pour une identité managée
-(moindre privilège). Les jetons MSI sont enregistrés hachés et révocables via
+sélecteur. Les rattachements doivent rester minimaux et les permissions
+sensibles (`rbac/manage`, `providers/manage`, `serviceprincipals/manage`,
+`settings/manage`, `backups/manage`, `secrets/reveal`, `resources/delete`,
+`locks/manage`) sont refusées pour
+une identité managée, directement, via un groupe ou un rôle personnalisé
+(moindre privilège). Les usages workload documentés (`vault/*` pour KeyVault
+et `credentials/issue` pour les credentials SQL courts) restent autorisés via
+un rôle personnalisé explicitement scopé, mais pas via les rôles intégrés
+`contributor`/`operator`/`owner`. Les jetons MSI sont enregistrés hachés et révocables via
 `POST /identity/{tenant}/v1/revoke` / vérifiables via `introspect` ; les
 endpoints MiniCloud les contrôlent à chaque requête. Les **federated identity
-credentials** permettent l'échange d'un jeton OIDC externe. Aucun
+credentials** permettent l'échange d'un jeton OIDC externe. Les utilisateurs
+OIDC externes sont liés par la clé `(tenant, issuer, subject)` ; en
+mono-tenant `/auth/login` utilise l'unique tenant, tandis qu'en multi-tenant
+utilisez `/auth/login?tenant=<nom-ou-uid>` (sans quoi la connexion est
+refusée). La liaison automatique par email exige `email_verified=true` et ne
+réécrit jamais une identité déjà liée. `MINICLOUD_OIDC_ALLOW_LOOPBACK=1`
+n'est honoré que dans un binaire de test pour les IdP locaux ; ne l'activez
+jamais en production. Aucun
 `identity_key` n'est créé ni stocké dans le state OpenTofu. La CI exécute un
 test E2E avec le vrai SDK MSAL Python (`ManagedIdentityClient`) sur un pod
 multi-identités (système + user-assigned).

@@ -39,7 +39,10 @@ type OIDCManager struct {
 	mu       sync.Mutex
 	flows    map[string]oidcFlow
 	st       *store.Store
+	issuer   string
 }
+
+func (m *OIDCManager) Issuer() string { return m.issuer }
 
 func newOIDCHTTPClient(caFile string) (*http.Client, error) {
 	return NewExternalOIDCHTTPClient(15*time.Second, caFile)
@@ -64,7 +67,7 @@ func NewOIDCManagerWithStore(ctx context.Context, issuer, clientID, clientSecret
 		provider: provider,
 		config:   oauth2.Config{ClientID: clientID, ClientSecret: clientSecret, Endpoint: provider.Endpoint(), RedirectURL: redirectURL, Scopes: []string{oidc.ScopeOpenID, "profile", "email", "groups"}},
 		verifier: provider.Verifier(&oidc.Config{ClientID: clientID}),
-		http:     client, flows: map[string]oidcFlow{}, st: st,
+		http:     client, flows: map[string]oidcFlow{}, st: st, issuer: issuer,
 	}, nil
 }
 

@@ -26,6 +26,12 @@ type Principal struct {
 	TenantUID string `json:"tenant_uid,omitempty"`
 	// Subject holds the value of the "subject" field.
 	Subject string `json:"subject,omitempty"`
+	// ExternalIssuer holds the value of the "external_issuer" field.
+	ExternalIssuer string `json:"external_issuer,omitempty"`
+	// ExternalSubject holds the value of the "external_subject" field.
+	ExternalSubject string `json:"external_subject,omitempty"`
+	// ExternalIdentityKey holds the value of the "external_identity_key" field.
+	ExternalIdentityKey *string `json:"external_identity_key,omitempty"`
 	// Email holds the value of the "email" field.
 	Email string `json:"email,omitempty"`
 	// Name holds the value of the "name" field.
@@ -56,7 +62,7 @@ func (*Principal) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullBool)
 		case principal.FieldID:
 			values[i] = new(sql.NullInt64)
-		case principal.FieldUID, principal.FieldKind, principal.FieldTenantUID, principal.FieldSubject, principal.FieldEmail, principal.FieldName, principal.FieldSecretHash, principal.FieldSecurityStamp:
+		case principal.FieldUID, principal.FieldKind, principal.FieldTenantUID, principal.FieldSubject, principal.FieldExternalIssuer, principal.FieldExternalSubject, principal.FieldExternalIdentityKey, principal.FieldEmail, principal.FieldName, principal.FieldSecretHash, principal.FieldSecurityStamp:
 			values[i] = new(sql.NullString)
 		case principal.FieldCreatedAt, principal.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -104,6 +110,25 @@ func (_m *Principal) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field subject", values[i])
 			} else if value.Valid {
 				_m.Subject = value.String
+			}
+		case principal.FieldExternalIssuer:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field external_issuer", values[i])
+			} else if value.Valid {
+				_m.ExternalIssuer = value.String
+			}
+		case principal.FieldExternalSubject:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field external_subject", values[i])
+			} else if value.Valid {
+				_m.ExternalSubject = value.String
+			}
+		case principal.FieldExternalIdentityKey:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field external_identity_key", values[i])
+			} else if value.Valid {
+				_m.ExternalIdentityKey = new(string)
+				*_m.ExternalIdentityKey = value.String
 			}
 		case principal.FieldEmail:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -202,6 +227,17 @@ func (_m *Principal) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("subject=")
 	builder.WriteString(_m.Subject)
+	builder.WriteString(", ")
+	builder.WriteString("external_issuer=")
+	builder.WriteString(_m.ExternalIssuer)
+	builder.WriteString(", ")
+	builder.WriteString("external_subject=")
+	builder.WriteString(_m.ExternalSubject)
+	builder.WriteString(", ")
+	if v := _m.ExternalIdentityKey; v != nil {
+		builder.WriteString("external_identity_key=")
+		builder.WriteString(*v)
+	}
 	builder.WriteString(", ")
 	builder.WriteString("email=")
 	builder.WriteString(_m.Email)

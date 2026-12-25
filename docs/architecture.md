@@ -114,9 +114,12 @@ Documentation complète : [docs/](README.md)
   sélectionne par `client_id`/`object_id`/`msi_res_id` (sans sélecteur :
   identité système si activée, sinon l'unique identité user-assigned si elle
   est seule ; sinon sélecteur requis). Les jetons sont enregistrés hachés dans le magasin
-  de jetons pour révocation/introspection immédiates ; les rôles
-  `owner`/gestion d'infrastructure sont refusés pour une identité managée. Le
-  conteneur applicatif
+  de jetons pour révocation/introspection immédiates ; les permissions
+  sensibles (`rbac/manage`, `providers/manage`, `serviceprincipals/manage`,
+  `settings/manage`, `backups/manage`, `secrets/reveal`, `resources/delete`,
+  `locks/manage`) sont refusées pour une identité managée ; les usages
+  workload `vault/*` et `credentials/issue` restent possibles via un rôle
+  personnalisé scopé. Le conteneur applicatif
   dispose des variables du sidecar (`IDENTITY_ENDPOINT`, `IDENTITY_HEADER`,
   `MSI_ENDPOINT`, `MSI_SECRET`, plus `AZURE_POD_IDENTITY_AUTHORITY_HOST`
   attendue par MSAL pour le fallback IMDS/VM) ; les exemples et la

@@ -11375,26 +11375,29 @@ func (m *OperationIdempotencyMutation) ResetEdge(name string) error {
 // PrincipalMutation represents an operation that mutates the Principal nodes in the graph.
 type PrincipalMutation struct {
 	config
-	op             Op
-	typ            string
-	id             *int
-	uid            *string
-	kind           *string
-	tenant_uid     *string
-	subject        *string
-	email          *string
-	name           *string
-	groups         *[]string
-	appendgroups   []string
-	secret_hash    *string
-	security_stamp *string
-	disabled       *bool
-	created_at     *time.Time
-	updated_at     *time.Time
-	clearedFields  map[string]struct{}
-	done           bool
-	oldValue       func(context.Context) (*Principal, error)
-	predicates     []predicate.Principal
+	op                    Op
+	typ                   string
+	id                    *int
+	uid                   *string
+	kind                  *string
+	tenant_uid            *string
+	subject               *string
+	external_issuer       *string
+	external_subject      *string
+	external_identity_key *string
+	email                 *string
+	name                  *string
+	groups                *[]string
+	appendgroups          []string
+	secret_hash           *string
+	security_stamp        *string
+	disabled              *bool
+	created_at            *time.Time
+	updated_at            *time.Time
+	clearedFields         map[string]struct{}
+	done                  bool
+	oldValue              func(context.Context) (*Principal, error)
+	predicates            []predicate.Principal
 }
 
 var _ ent.Mutation = (*PrincipalMutation)(nil)
@@ -11637,6 +11640,127 @@ func (m *PrincipalMutation) OldSubject(ctx context.Context) (v string, err error
 // ResetSubject resets all changes to the "subject" field.
 func (m *PrincipalMutation) ResetSubject() {
 	m.subject = nil
+}
+
+// SetExternalIssuer sets the "external_issuer" field.
+func (m *PrincipalMutation) SetExternalIssuer(s string) {
+	m.external_issuer = &s
+}
+
+// ExternalIssuer returns the value of the "external_issuer" field in the mutation.
+func (m *PrincipalMutation) ExternalIssuer() (r string, exists bool) {
+	v := m.external_issuer
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExternalIssuer returns the old "external_issuer" field's value of the Principal entity.
+// If the Principal object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PrincipalMutation) OldExternalIssuer(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExternalIssuer is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExternalIssuer requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExternalIssuer: %w", err)
+	}
+	return oldValue.ExternalIssuer, nil
+}
+
+// ResetExternalIssuer resets all changes to the "external_issuer" field.
+func (m *PrincipalMutation) ResetExternalIssuer() {
+	m.external_issuer = nil
+}
+
+// SetExternalSubject sets the "external_subject" field.
+func (m *PrincipalMutation) SetExternalSubject(s string) {
+	m.external_subject = &s
+}
+
+// ExternalSubject returns the value of the "external_subject" field in the mutation.
+func (m *PrincipalMutation) ExternalSubject() (r string, exists bool) {
+	v := m.external_subject
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExternalSubject returns the old "external_subject" field's value of the Principal entity.
+// If the Principal object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PrincipalMutation) OldExternalSubject(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExternalSubject is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExternalSubject requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExternalSubject: %w", err)
+	}
+	return oldValue.ExternalSubject, nil
+}
+
+// ResetExternalSubject resets all changes to the "external_subject" field.
+func (m *PrincipalMutation) ResetExternalSubject() {
+	m.external_subject = nil
+}
+
+// SetExternalIdentityKey sets the "external_identity_key" field.
+func (m *PrincipalMutation) SetExternalIdentityKey(s string) {
+	m.external_identity_key = &s
+}
+
+// ExternalIdentityKey returns the value of the "external_identity_key" field in the mutation.
+func (m *PrincipalMutation) ExternalIdentityKey() (r string, exists bool) {
+	v := m.external_identity_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExternalIdentityKey returns the old "external_identity_key" field's value of the Principal entity.
+// If the Principal object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PrincipalMutation) OldExternalIdentityKey(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExternalIdentityKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExternalIdentityKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExternalIdentityKey: %w", err)
+	}
+	return oldValue.ExternalIdentityKey, nil
+}
+
+// ClearExternalIdentityKey clears the value of the "external_identity_key" field.
+func (m *PrincipalMutation) ClearExternalIdentityKey() {
+	m.external_identity_key = nil
+	m.clearedFields[principal.FieldExternalIdentityKey] = struct{}{}
+}
+
+// ExternalIdentityKeyCleared returns if the "external_identity_key" field was cleared in this mutation.
+func (m *PrincipalMutation) ExternalIdentityKeyCleared() bool {
+	_, ok := m.clearedFields[principal.FieldExternalIdentityKey]
+	return ok
+}
+
+// ResetExternalIdentityKey resets all changes to the "external_identity_key" field.
+func (m *PrincipalMutation) ResetExternalIdentityKey() {
+	m.external_identity_key = nil
+	delete(m.clearedFields, principal.FieldExternalIdentityKey)
 }
 
 // SetEmail sets the "email" field.
@@ -11990,7 +12114,7 @@ func (m *PrincipalMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *PrincipalMutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 15)
 	if m.uid != nil {
 		fields = append(fields, principal.FieldUID)
 	}
@@ -12002,6 +12126,15 @@ func (m *PrincipalMutation) Fields() []string {
 	}
 	if m.subject != nil {
 		fields = append(fields, principal.FieldSubject)
+	}
+	if m.external_issuer != nil {
+		fields = append(fields, principal.FieldExternalIssuer)
+	}
+	if m.external_subject != nil {
+		fields = append(fields, principal.FieldExternalSubject)
+	}
+	if m.external_identity_key != nil {
+		fields = append(fields, principal.FieldExternalIdentityKey)
 	}
 	if m.email != nil {
 		fields = append(fields, principal.FieldEmail)
@@ -12043,6 +12176,12 @@ func (m *PrincipalMutation) Field(name string) (ent.Value, bool) {
 		return m.TenantUID()
 	case principal.FieldSubject:
 		return m.Subject()
+	case principal.FieldExternalIssuer:
+		return m.ExternalIssuer()
+	case principal.FieldExternalSubject:
+		return m.ExternalSubject()
+	case principal.FieldExternalIdentityKey:
+		return m.ExternalIdentityKey()
 	case principal.FieldEmail:
 		return m.Email()
 	case principal.FieldName:
@@ -12076,6 +12215,12 @@ func (m *PrincipalMutation) OldField(ctx context.Context, name string) (ent.Valu
 		return m.OldTenantUID(ctx)
 	case principal.FieldSubject:
 		return m.OldSubject(ctx)
+	case principal.FieldExternalIssuer:
+		return m.OldExternalIssuer(ctx)
+	case principal.FieldExternalSubject:
+		return m.OldExternalSubject(ctx)
+	case principal.FieldExternalIdentityKey:
+		return m.OldExternalIdentityKey(ctx)
 	case principal.FieldEmail:
 		return m.OldEmail(ctx)
 	case principal.FieldName:
@@ -12128,6 +12273,27 @@ func (m *PrincipalMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetSubject(v)
+		return nil
+	case principal.FieldExternalIssuer:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExternalIssuer(v)
+		return nil
+	case principal.FieldExternalSubject:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExternalSubject(v)
+		return nil
+	case principal.FieldExternalIdentityKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExternalIdentityKey(v)
 		return nil
 	case principal.FieldEmail:
 		v, ok := value.(string)
@@ -12215,6 +12381,9 @@ func (m *PrincipalMutation) AddField(name string, value ent.Value) error {
 // mutation.
 func (m *PrincipalMutation) ClearedFields() []string {
 	var fields []string
+	if m.FieldCleared(principal.FieldExternalIdentityKey) {
+		fields = append(fields, principal.FieldExternalIdentityKey)
+	}
 	if m.FieldCleared(principal.FieldGroups) {
 		fields = append(fields, principal.FieldGroups)
 	}
@@ -12232,6 +12401,9 @@ func (m *PrincipalMutation) FieldCleared(name string) bool {
 // error if the field is not defined in the schema.
 func (m *PrincipalMutation) ClearField(name string) error {
 	switch name {
+	case principal.FieldExternalIdentityKey:
+		m.ClearExternalIdentityKey()
+		return nil
 	case principal.FieldGroups:
 		m.ClearGroups()
 		return nil
@@ -12254,6 +12426,15 @@ func (m *PrincipalMutation) ResetField(name string) error {
 		return nil
 	case principal.FieldSubject:
 		m.ResetSubject()
+		return nil
+	case principal.FieldExternalIssuer:
+		m.ResetExternalIssuer()
+		return nil
+	case principal.FieldExternalSubject:
+		m.ResetExternalSubject()
+		return nil
+	case principal.FieldExternalIdentityKey:
+		m.ResetExternalIdentityKey()
 		return nil
 	case principal.FieldEmail:
 		m.ResetEmail()
