@@ -9,27 +9,39 @@ et demande un jeton court à un **sidecar local** via `localhost`.
 
 ```mermaid
 flowchart TB
-    U["Utilisateurs · OpenTofu · Applications"]
+    U["Utilisateurs<br/>OpenTofu · Applications"]
 
-    subgraph MC["MINICLOUD"]
-        CP["Control plane minicloudd<br/>API · RBAC · Réconciliation"]
-        ID["MiniCloud Identity & PKI<br/>émission des certificats<br/>et jetons courts"]
-        CP --- ID
+    subgraph MC["MINICLOUD — Control plane"]
+        direction LR
+        CP["<b>minicloudd</b><br/>API · RBAC · Réconciliation"]
+        ID["<b>Identity &amp; PKI</b><br/>certificats · jetons courts"]
     end
 
     subgraph HOST["HÔTE LINUX — systemd + Podman"]
-        subgraph POD["POD APPLICATIF"]
+        subgraph POD["POD APPLICATIF — réseau partagé"]
+            direction LR
             APP["Conteneur applicatif"]
             MSI["Conteneur technique MSI<br/>sidecar local"]
             APP <-->|"loopback 127.0.0.1<br/>demande de jeton"| MSI
         end
     end
 
-    U -->|"déclare les ressources"| CP
-    CP -->|"déploie et configure"| POD
+    U -->|"déclare"| CP
+    CP -->|"déploie"| POD
+    APP -->|"appelle l'API<br/>jeton Bearer"| CP
     MSI -->|"assertion signée"| ID
     ID -->|"jeton court"| MSI
-    APP -->|"appelle l'API avec le jeton"| CP
+
+    classDef user fill:#f1f5f9,stroke:#64748b,color:#0f172a
+    classDef control fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef identity fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+    classDef runtime fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef sidecar fill:#ffedd5,stroke:#ea580c,color:#7c2d12
+    class U user
+    class CP control
+    class ID identity
+    class APP runtime
+    class MSI sidecar
 ```
 
 Lecture à haut niveau : l'utilisateur ou OpenTofu déclare les ressources au
