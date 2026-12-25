@@ -89,6 +89,8 @@ et [Node](https://github.com/philipota/minicloud/tree/main/examples/node/msi-cli
   flux, modèle de données, runtime, identité, réseau, sécurité et limites.
 - [Architecture — référence détaillée](architecture.md) : inventaire exhaustif
   des capacités, contrats et choix d'implémentation.
+- [Architecture MSI](architecture-msi.md) : schéma et séquence du conteneur
+  technique MSI dans le pod, des certificats et des jetons courts.
 - [Administration](administration.md) : installation, mises à jour,
   sauvegardes, DNS/TLS/ACME, identité, coffre, diagnostic.
 - [Utilisation](usage.md) : CLI, portail, API, provider OpenTofu.

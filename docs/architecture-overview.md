@@ -202,6 +202,10 @@ Chaque tenant dispose d'une autorité OIDC intégrée :
 
 ### Managed Identity dans un pod
 
+Voir le [schéma détaillé de l'architecture MSI](architecture-msi.md) pour le pod
+Podman, le conteneur technique `minicloud-UID-msi`, les montages de certificats
+et la séquence complète d'émission/utilisation des jetons.
+
 ```mermaid
 flowchart LR
     App["Conteneur applicatif\nIDENTITY_ENDPOINT / MSI_ENDPOINT"] -->|localhost| Sidecar["Sidecar MSI\n127.0.0.1:42690"]

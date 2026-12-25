@@ -51,6 +51,7 @@ nav:
   - Architecture:
       - Vue d'ensemble architecturale: architecture-overview.md
       - Référence technique détaillée: architecture.md
+      - Architecture MSI (pod et sidecar): architecture-msi.md
   - Guides:
       - Administration: administration.md
       - Utilisation (CLI, API, OpenTofu): usage.md

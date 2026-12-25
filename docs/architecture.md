@@ -137,7 +137,9 @@ Documentation complète : [docs/](README.md)
   certmagic (HTTP-01/TLS-ALPN-01, optionnel). PostgreSQL du control plane et
   ressources `sql/postgresql` utilisent TLS (`ssl=on`, `hostssl` uniquement,
   `sslmode=verify-full`). Détail et limites explicites :
-  `docs/superpowers/specs/2026-12-23-minicloud-pki-tls-dns-msi.md`.
+  `docs/superpowers/specs/2026-12-23-minicloud-pki-tls-dns-msi.md`. Voir aussi le
+  [schéma d'architecture MSI](architecture-msi.md) (pod, conteneur technique,
+  bundles, séquence d'échange).
 - **Tenant & Souscription** : hiérarchie multi-niveau
   `Tenant → Souscription → Projet → Resource group → Ressource`. Une
   souscription `default` est créée automatiquement (et backfillée pour les
