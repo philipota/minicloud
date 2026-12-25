@@ -5,7 +5,117 @@ MiniCloud en mode `local-systemd-podman`. Le principe est le même qu'une
 identité de workload Azure : l'application ne manipule **aucun secret durable**
 et demande un jeton court à un **sidecar local** via `localhost`.
 
-## 1. Vue d'ensemble
+## 1. Vue macroscopique orientée Kubernetes
+
+> **Statut** : cette vue est le **modèle logique cible** orienté Kubernetes/k3s.
+> Le runtime k3s n'est pas encore implémenté dans le code actif (voir le
+> [brouillon k3s](drafts/k3s-multinode.md)) ; le mode local supporté réalise la
+> même logique avec un pod Podman et une unité systemd.
+
+```mermaid
+flowchart TB
+    subgraph CP["CONTROL PLANE MINICLOUD — minicloudd"]
+        direction LR
+        API["API REST + RBAC + Audit"]
+        RECON["Reconciler des ressources"]
+        IDP["MiniCloud Identity<br/>POST /identity/{tenant}/v1/token"]
+        PKI["PKI interne<br/>CA + feuille ECDSA P-256"]
+        API --> RECON
+        API --> IDP
+        RECON --> PKI
+    end
+
+    subgraph K8S["CLUSTER KUBERNETES / K3S — namespace minicloud (logique cible)"]
+        direction TB
+        subgraph OBJ["Objets déclaratifs par ressource"]
+            direction LR
+            WORK["StatefulSet / Deployment<br/>minicloud-UID — replicas: 1"]
+            SVC["Service ClusterIP<br/>ports applicatifs et TLS"]
+            SEC["Secret minicloud-UID-msi<br/>config.json + fullchain + key + ca"]
+            CA["ConfigMap minicloud-ca<br/>trust bundle CA interne"]
+            NP["NetworkPolicy<br/>isolation par pod"]
+        end
+
+        KUBELET["kubelet / runtime du nœud<br/>scheduling et montage des volumes"]
+
+        subgraph POD["POD minicloud-UID-0 — une seule unité de scheduling"]
+            direction LR
+            APP["Conteneur applicatif<br/>aucun secret MSI monté<br/>IDENTITY_ENDPOINT = localhost:42690"]
+            MSI["Conteneur technique MSI<br/>image minicloud<br/>commande minicloud-sidecar msi<br/>127.0.0.1:42690"]
+            TLS["Conteneur TLS optionnel<br/>minicloud-sidecar tls"]
+            APP ---|"loopback du pod"| MSI
+            APP --- TLS
+            MSI --- TLS
+        end
+    end
+
+    RECON -->|"applique les objets via l'API K8s"| WORK
+    WORK -->|"déploie"| KUBELET
+    KUBELET -->|"démarre les conteneurs"| APP
+    KUBELET -.->|"monte le Secret read-only"| MSI
+    KUBELET -.->|"monte le ConfigMap trust bundle"| APP
+    SVC -->|"expose les ports du workload"| TLS
+    NP -.->|"restreint le trafic"| APP
+    NP -.->|"restreint le trafic"| MSI
+
+    SEC -.->|"volume readOnly<br/>sidecar MSI uniquement"| MSI
+    CA -.->|"trust bundle"| APP
+    CA -.->|"trust bundle"| MSI
+    APP -->|"GET/POST token local<br/>X-IDENTITY-HEADER ou Metadata: true"| MSI
+    MSI -->|"assertion ES256<br/>client_credentials"| IDP
+    IDP -->|"JWT RS256 5 min"| MSI
+    APP -->|"Authorization: Bearer JWT"| API
+
+    classDef cp fill:#e0f2fe,stroke:#0284c7,stroke-width:2px,color:#0c4a6e
+    classDef k8s fill:#ecfdf5,stroke:#059669,stroke-width:2px,color:#064e3b
+    classDef data fill:#f5f3ff,stroke:#7c3aed,stroke-width:2px,color:#4c1d95
+    classDef pod fill:#fff7ed,stroke:#ea580c,stroke-width:2px,color:#7c2d12
+    class API,RECON,IDP,PKI cp
+    class WORK,SVC,NP,KUBELET k8s
+    class SEC,CA data
+    class APP,MSI,TLS pod
+```
+
+### Lecture des grosses briques
+
+| Brique Kubernetes | Rôle | Équivalent dans le mode local implémenté |
+|---|---|---|
+| **Control plane `minicloudd`** | API, réconciliation, RBAC/audit, MiniCloud Identity, PKI interne, émission des bundles | Même binaire `minicloudd` lancé par systemd |
+| **StatefulSet / Deployment** | Décrit le workload et son pod ; une seule unité de scheduling par ressource | Unité systemd `minicloud-<uid>.service` |
+| **Pod `minicloud-UID-0`** | Conteneurs co-localisés sur un même nœud, **namespace réseau partagé** | Pod Podman `minicloud-<uid>-pod` |
+| **Conteneur `app`** | Exécute l'application ; ne voit ni clé privée ni certificat MSI | Conteneur Podman `minicloud-<uid>` |
+| **Conteneur `msi-sidecar`** | Conteneur technique du même pod : `minicloud-sidecar msi`, écoute uniquement `127.0.0.1:42690` | Conteneur Podman `minicloud-<uid>-msi` |
+| **Conteneur `tls-sidecar`** | Terminaison TLS optionnelle des ports publiés | Conteneur Podman `minicloud-<uid>-tls` |
+| **Secret `minicloud-UID-msi`** | Certificat, clé privée et `config.json` de l'identité ; monté **uniquement** dans `msi-sidecar` | Répertoire hôte `<state-dir>/msi/<uid>/` monté read-only dans le sidecar |
+| **ConfigMap `minicloud-ca`** | Trust bundle de la CA interne, monté dans les conteneurs qui en ont besoin | Fichier trust bundle monté dans le pod |
+| **Service ClusterIP** | Expose les ports applicatifs/TLS **jamais** le port MSI `42690` | Ports Podman publiés sur `127.0.0.1` via le sidecar TLS |
+| **NetworkPolicy** | Restreint les flux entrants/sortants du pod | Isolation réseau du pod et publication loopback uniquement |
+| **ServiceAccount Kubernetes** | **Non utilisé** pour l'identité MiniCloud : aucun jeton SA Kubernetes n'est nécessaire au workload | Sans objet en mode Podman |
+
+### Points clés de la logique « pod avec conteneur MSI »
+
+1. **Le MSI n'est pas un Service, un DaemonSet ni un pod séparé** : c'est un
+   **conteneur sidecar du même Pod**, donc dans le même namespace réseau et sur
+   la même boucle locale `127.0.0.1:42690`.
+2. Le conteneur applicatif ne monte **jamais** le Secret/certificat MSI ; il
+   possède seulement les variables de découverte (`IDENTITY_ENDPOINT`,
+   `IDENTITY_HEADER`, `MSI_ENDPOINT`, `MSI_SECRET`,
+   `AZURE_POD_IDENTITY_AUTHORITY_HOST`) et le trust bundle CA.
+3. Le Secret MSI est monté **volume read-only uniquement dans le conteneur
+   `msi-sidecar`**. Le port `42690` n'est jamais exposé par un Service et
+   aucune `NetworkPolicy` n'autorise son accès depuis l'extérieur du pod.
+4. Le conteneur applicatif appelle le sidecar en local, le sidecar signe une
+   assertion ES256 et l'échange contre un jeton RS256 court auprès de
+   `MiniCloud Identity` ; l'application n'utilise que le jeton Bearer obtenu.
+5. L'identité MiniCloud est **indépendante du ServiceAccount Kubernetes** :
+   même si un pod k3s possède un ServiceAccount, le token Kubernetes n'est pas
+   utilisé comme identité MSI (et le jeton SA peut être désactivé avec
+   `automountServiceAccountToken: false`).
+6. En mode local, le pod Podman et l'unité systemd sont l'équivalent exact de
+   cette topologie ; le mode k3s ne remplace que la couche d'orchestration,
+   pas le rôle du conteneur MSI.
+
+## 2. Vue d'ensemble — mode local implémenté
 
 ```mermaid
 flowchart TB
@@ -60,7 +170,7 @@ flowchart TB
 | `<state-dir>/msi/UID/` | Bundle généré par `minicloudd` : `config.json`, `*-fullchain.pem`, `*-key.pem`, `*-ca.crt`. Monté **uniquement** dans le sidecar MSI. |
 | `<state-dir>/pki/leaves/msi-*` | Stockage PKI des feuilles : identité système (`msi-UID`) ou user-assigned (`msi-uai-principalUID`). Seule l'empreinte est stockée en base. |
 
-## 2. Séquence complète
+## 3. Séquence complète
 
 ```mermaid
 sequenceDiagram
@@ -99,9 +209,9 @@ sequenceDiagram
     API-->>App: 200 ou 403
 ```
 
-## 3. Détail des échanges
+## 4. Détail des échanges
 
-### 3.1 Émission et montage du certificat
+### 4.1 Émission et montage du certificat
 
 1. `PUT .../identity` attache une identité système, ou remplace la liste des
    identités user-assigned rattachées à la ressource.
@@ -119,7 +229,7 @@ sequenceDiagram
    trust bundle `SSL_CERT_FILE`/`REQUESTS_CA_BUNDLE`/`NODE_EXTRA_CA_CERTS`/
    `PGSSLROOTCERT`/`CURL_CA_BUNDLE` pointant sur `/etc/minicloud/ca/trust-bundle.pem`.
 
-### 3.2 Sélection de l'identité par le sidecar
+### 4.2 Sélection de l'identité par le sidecar
 
 Le sidecar expose :
 
@@ -138,7 +248,7 @@ Paramètres acceptés : `resource` ou `scope`, et au plus un sélecteur parmi
   obligatoire ;
 - un sélecteur inconnu ou plusieurs sélecteurs simultanés → erreur `400`.
 
-### 3.3 Assertion et jeton
+### 4.3 Assertion et jeton
 
 1. Le sidecar lit la chaîne et la clé privée de l'identité sélectionnée.
 2. Il construit une assertion **ES256** (`client_assertion_type=
@@ -157,7 +267,7 @@ Paramètres acceptés : `resource` ou `scope`, et au plus un sélecteur parmi
    `(client_id, resource, empreinte du certificat)` jusqu'à moins d'une minute
    de l'expiration, puis le renvoie à l'application.
 
-### 3.4 Utilisation par l'application
+### 4.4 Utilisation par l'application
 
 L'application appelle l'API MiniCloud avec `Authorization: Bearer <JWT>`. À
 chaque requête, le serveur :
@@ -170,7 +280,7 @@ chaque requête, le serveur :
 5. applique le RBAC et les restrictions propres aux identités managées
    (permissions d'administration/sensibles interdites).
 
-## 4. Révocation, rotation et limites
+## 5. Révocation, rotation et limites
 
 - **Suppression d'identité** : `DELETE .../identity` retire l'assignation ou
   l'identité, supprime le bundle et les feuilles associées ; les jetons ne
@@ -190,7 +300,7 @@ chaque requête, le serveur :
   `MSI_ENDPOINT`/`MSI_SECRET` suivent le contrat App Service/MSAL ; le sidecar
   accepte aussi `client_id`/`object_id`/`msi_res_id` et `scope=.../.default`.
 
-## 5. Références de code
+## 6. Références de code
 
 - Émission des certificats, bundles et synchronisation :
   `internal/server/msi.go` (`ensureManagedIdentityCertificate`,
