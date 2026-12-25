@@ -38,7 +38,7 @@
 </script>
 
 <aside class={open ? "sidebar open" : "sidebar"} aria-label="Navigation">
-  <div class="brand"><span class="brand-dot">MC</span><span>MiniCloud</span></div>
+  <div class="brand"><span class="brand-dot"><img src="/favicon.svg" alt="" width="32" height="32" /></span><span>MiniCloud</span></div>
   <nav class="nav" aria-label="Navigation principale">
     {#each items as item}
       <button class={[item.sub ? "sub" : "", activeKey === item.key ? "active" : ""].filter(Boolean).join(" ")} aria-current={activeKey === item.key ? "page" : undefined} onclick={() => goto(item.path)}>{item.label}</button>

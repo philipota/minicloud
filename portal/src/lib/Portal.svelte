@@ -1326,7 +1326,7 @@
 {#if !app.bearer && !app.me}
   <main class="login-shell">
     <section class="login-card">
-      <div class="brand"><span class="brand-dot">MC</span><span>MiniCloud</span></div>
+      <div class="brand"><span class="brand-dot"><img src="/favicon.svg" alt="" width="32" height="32" /></span><span>MiniCloud</span></div>
       <div>
         <p class="eyebrow">Control plane</p>
         <h1>Connexion</h1>

@@ -30,6 +30,7 @@ Le dépôt contient :
 - **`examples/homelab/`** : un exemple OpenTofu en deux couches
   (`bootstrap/` pour l'hôte et `platform/` pour tout le tenant), à adapter pour
   votre propre usage ;
+- **`branding/`** : logo MiniCloud (SVG, PNG multi-tailles et ICO 7 tailles) ;
 - **`docs/`** : documentation produit et guides.
 
 ## Documentation
