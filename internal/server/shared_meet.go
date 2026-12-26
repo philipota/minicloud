@@ -398,7 +398,11 @@ func (s *Server) handleSharedMeetCreate(w http.ResponseWriter, r *http.Request) 
 			writeErr(w, 500, "internal_error", err.Error(), nil)
 			return
 		}
-		saved.JoinURL = meetJoinURL(ten.Name, saved.Room)
+		if base := s.sharedMeetingBaseURL(r.Context(), ten, joinTemplate); base != "" {
+			saved.JoinURL = base + "/" + saved.Room
+		} else {
+			saved.JoinURL = meetJoinURL(ten.Name, saved.Room)
+		}
 		s.storeSharedMeetingPassword(r.Context(), ten.UID, saved.UID, req.Password)
 		_ = s.saveSharedMeetingMetadata(r.Context(), ten.UID, saved.UID, sharedMeetMetadata{
 			Title: saved.Title, Lobby: saved.Lobby, ExpiresAt: saved.ExpiresAt,
@@ -422,7 +426,7 @@ func (s *Server) handleSharedMeetCreate(w http.ResponseWriter, r *http.Request) 
 			ownerEmail = stored.Email
 		}
 	}
-	joinBase := expandMeetBaseURL(joinTemplate, ten.Name)
+	joinBase := s.sharedMeetingBaseURL(r.Context(), ten, joinTemplate)
 	access, err := adapter.CreateMeeting(r.Context(), sharedservices.MeetingRequest{
 		UID:               meeting.UID,
 		TenantUID:         meeting.TenantUID,
@@ -502,15 +506,25 @@ func (s *Server) handleSharedMeetList(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		item = s.applySharedMeetingMetadata(r.Context(), ten.UID, item)
-		item.JoinURL = s.sharedMeetingJoinURL(ten.Name, item.Room, joinTemplate, configured)
+		item.JoinURL = s.sharedMeetingJoinURL(r.Context(), ten, item.Room, joinTemplate, configured)
 		out = append(out, item)
 	}
 	writeJSON(w, 200, map[string]any{"items": out})
 }
 
-func (s *Server) sharedMeetingJoinURL(tenantName, room, joinTemplate string, configured bool) string {
+func (s *Server) sharedMeetingBaseURL(ctx context.Context, ten domain.Tenant, joinTemplate string) string {
+	if base := s.sharedServiceBaseURL(ctx, ten.UID, ten.Name, "meet"); base != "" {
+		return base
+	}
+	return expandMeetBaseURL(joinTemplate, ten.Name)
+}
+
+func (s *Server) sharedMeetingJoinURL(ctx context.Context, ten domain.Tenant, room, joinTemplate string, configured bool) string {
+	if base := s.sharedMeetingBaseURL(ctx, ten, joinTemplate); base != "" {
+		return base + "/" + room
+	}
 	if configured {
-		if expanded := expandMeetBaseURL(joinTemplate, tenantName); expanded != "" {
+		if expanded := expandMeetBaseURL(joinTemplate, ten.Name); expanded != "" {
 			return expanded + "/" + room
 		}
 	}
@@ -521,7 +535,7 @@ func (s *Server) sharedMeetingJoinURL(tenantName, room, joinTemplate string, con
 	if cached != "" {
 		return cached
 	}
-	return meetJoinURL(tenantName, room)
+	return meetJoinURL(ten.Name, room)
 }
 
 func sharedMeetingRevokedKey(tenantUID, uid string) string {
@@ -624,7 +638,7 @@ func (s *Server) handleSharedMeetDetail(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	_, joinTemplate, configured, _ := s.resolveMeetAdapter()
-	meeting.JoinURL = s.sharedMeetingJoinURL(ten.Name, meeting.Room, joinTemplate, configured)
+	meeting.JoinURL = s.sharedMeetingJoinURL(r.Context(), ten, meeting.Room, joinTemplate, configured)
 	writeJSON(w, 200, meeting)
 }
 
@@ -813,7 +827,7 @@ func (s *Server) handleSharedMeetPatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if meeting.JoinURL == "" {
-		meeting.JoinURL = s.sharedMeetingJoinURL(ten.Name, meeting.Room, joinTemplate, configured)
+		meeting.JoinURL = s.sharedMeetingJoinURL(r.Context(), ten, meeting.Room, joinTemplate, configured)
 	}
 	s.record(r, p, ten.UID, "", "shared.meet.meeting.update", meeting.UID, "meeting", "Succeeded", map[string]any{
 		"room": meeting.Room, "fields": fields, "lobby": meeting.Lobby, "hasPassword": meeting.HasPassword,

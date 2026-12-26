@@ -31,12 +31,13 @@ import (
 )
 
 type Config struct {
-	ListenAddr string
-	StateDir   string
-	PublicURL  string
-	CAFile     string
-	AppUID     int
-	AppGID     int
+	ListenAddr     string
+	StateDir       string
+	PublicURL      string
+	InternalDomain string
+	CAFile         string
+	AppUID         int
+	AppGID         int
 }
 type Deps struct {
 	Store      *store.Store

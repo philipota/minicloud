@@ -170,7 +170,10 @@
         <dt>Portée</dt><dd>{selected.scope || "platform"}</dd>
         {#if selected.capabilities?.length}<dt>Capacités</dt><dd>{#each selected.capabilities as c}<span class="tag">{c}</span>{/each}</dd>{/if}
       </dl>
-      <h3 style="margin-top:1rem">Endpoints</h3>
+      <div class="section-head" style="margin-top:1rem">
+        <h3>Endpoints</h3>
+        {#if selected.endpointSource}<span class="tag">{selected.endpointSource}</span>{/if}
+      </div>
       <div class="stack" style="gap:6px">
         {#each selected.endpoints || [] as endpoint}
           <button class="btn wrap" style={`justify-content:space-between;text-align:left;width:100%;${selectedEndpoint === endpoint ? "border-color:var(--accent)" : ""}`} onclick={() => (selectedEndpoint = endpoint)}>
@@ -179,6 +182,17 @@
           </button>
         {/each}
       </div>
+      {#if selected.alternativeEndpoints?.length}
+        <h3 style="margin-top:1rem">URLs alternatives</h3>
+        <div class="stack" style="gap:6px">
+          {#each selected.alternativeEndpoints as endpoint}
+            <button class="btn wrap" style={`justify-content:space-between;text-align:left;width:100%;${selectedEndpoint === endpoint ? "border-color:var(--accent)" : ""}`} onclick={() => (selectedEndpoint = endpoint)}>
+              <span class="mono small">{endpoint}</span>
+              {#if selectedEndpoint === endpoint}<span class="tag ok">Sélectionné</span>{:else}<span class="tag">Alternative</span>{/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
       <div class="panel panel-pad" style="margin-top:1rem">
         <p class="eyebrow">Mon accès</p>
         <div class="row" style="justify-content:space-between;align-items:center">
@@ -340,7 +354,8 @@
               <div class="field"><label for="cfg-max">Participants max (Meet)</label><input id="cfg-max" class="input" type="number" min="0" bind:value={configMaxParticipants} /></div>
               <div class="field"><label for="cfg-quota">Quota par défaut</label><input id="cfg-quota" class="input" type="number" min="0" bind:value={configDefaultQuota} /></div>
             </div>
-            <div class="field"><label for="cfg-endpoint">Endpoint public</label><input id="cfg-endpoint" class="input mono" bind:value={configEndpoint} placeholder="https://…" /></div>
+            <div class="field"><label for="cfg-endpoint">Endpoint public personnalisé (optionnel)</label><input id="cfg-endpoint" class="input mono" bind:value={configEndpoint} placeholder={selected.autoEndpoint || selected.endpoints?.[0] || "https://…"} /></div>
+            <p class="small muted">Laisser vide pour utiliser le mapping automatique ({selected.autoEndpoint || selected.endpoints?.[0] || "—"}) ; si une URL personnalisée est fournie, les URLs alternatives restent listées dans l'inspecteur.</p>
             <div class="row">
               <button class="btn btn-primary" disabled={app.busy} onclick={saveConfig}>Enregistrer la configuration</button>
               <button class="btn" disabled={app.busy} onclick={() => actions.resyncSharedService(selectedId)}>Resynchroniser les comptes</button>

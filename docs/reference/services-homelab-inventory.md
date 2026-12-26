@@ -144,10 +144,10 @@ permissions et routes dédiées.
 | `dns-pool` | MiniCloud DNS partagé | Réseau & edge | `minicloud://dns` | Serveur DNS autoritaire Go partagé |
 | `notify-pool` | MiniCloud Notify partagé | Notifications | `/api/v1/notify/{uid}/messages` | Canaux et messages natifs communs, exposés aussi par la ressource `notify/notify` |
 | `dbstudio` | MiniCloud Database Studio | Données | `https://db.{tenant}.{internalDomain}` | LibreDB Studio déployé par MiniCloud (`dbstudio/studio` + `sql/postgresql` de gouvernance) ; bases PostgreSQL et MariaDB autorisées en lecture seule via RBAC |
-| `chat` | MiniCloud Chat | Communication | `https://chat.{tenant}.{internalDomain}` | Messagerie instantanée et groupes, comptes automatiques |
-| `meet` | MiniCloud Meet | Communication | `https://meet.{tenant}.{internalDomain}` | Visioconférence, réunions par créateur authentifié, lien invité |
-| `vpn` | MiniCloud VPN | Réseau & edge | `https://vpn.{tenant}.{internalDomain}` | VPN personnel WireGuard self-service |
-| `drive` | MiniCloud Drive | Stockage & fichiers | `https://drive.{tenant}.{internalDomain}` | Espace de fichiers personnel synchronisé, compte/quota automatiques |
+| `chat` | MiniCloud Chat | Communication | `https://chat.<host-public-url>` (auto), `https://chat.{tenant}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | Messagerie instantanée et groupes, comptes automatiques |
+| `meet` | MiniCloud Meet | Communication | `https://meet.<host-public-url>` (auto), `https://meet.{tenant}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | Visioconférence, réunions par créateur authentifié, lien invité |
+| `vpn` | MiniCloud VPN | Réseau & edge | `https://vpn.<host-public-url>` (auto), `https://vpn.{tenant}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | VPN personnel WireGuard self-service |
+| `drive` | MiniCloud Drive | Stockage & fichiers | `https://drive.<host-public-url>` (auto), `https://drive.{tenant}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | Espace de fichiers personnel synchronisé, compte/quota automatiques |
 
 ### 3.2 Les 4 services partagés avec droits dédiés
 

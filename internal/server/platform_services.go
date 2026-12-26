@@ -1,22 +1,31 @@
 package server
 
 import (
+	"context"
+	"net"
 	"net/http"
+	"net/url"
+	"os"
+	"strings"
 
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/rbac"
 )
 
 type platformServiceInfo struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	Category     string   `json:"category"`
-	Description  string   `json:"description"`
-	Scope        string   `json:"scope"`
-	Shared       bool     `json:"shared"`
-	AlwaysOn     bool     `json:"alwaysOn"`
-	Capabilities []string `json:"capabilities"`
-	Endpoints    []string `json:"endpoints"`
+	ID                   string   `json:"id"`
+	Name                 string   `json:"name"`
+	Category             string   `json:"category"`
+	Description          string   `json:"description"`
+	Scope                string   `json:"scope"`
+	Shared               bool     `json:"shared"`
+	AlwaysOn             bool     `json:"alwaysOn"`
+	Capabilities         []string `json:"capabilities"`
+	Endpoints            []string `json:"endpoints"`
+	AlternativeEndpoints []string `json:"alternativeEndpoints,omitempty"`
+	AutoEndpoint         string   `json:"autoEndpoint,omitempty"`
+	TenantEndpoint       string   `json:"tenantEndpoint,omitempty"`
+	EndpointSource       string   `json:"endpointSource,omitempty"`
 }
 
 func platformServices() []platformServiceInfo {
@@ -101,10 +110,193 @@ func platformServices() []platformServiceInfo {
 	}
 }
 
+var platformSharedURLServiceIDs = map[string]bool{
+	"chat": true, "meet": true, "drive": true, "vpn": true,
+}
+
+func validSharedServiceEndpoint(raw string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	return err == nil && parsed.Host != "" && (parsed.Scheme == "http" || parsed.Scheme == "https") &&
+		parsed.User == nil && parsed.RawQuery == "" && parsed.Fragment == ""
+}
+
+type platformServiceEndpointResolution struct {
+	Primary      string
+	Alternatives []string
+	Auto         string
+	Tenant       string
+	Source       string
+}
+
+func (s *Server) platformServiceInternalDomain() string {
+	if s != nil {
+		if value := strings.TrimSpace(s.cfg.InternalDomain); value != "" {
+			return value
+		}
+	}
+	if value := strings.TrimSpace(os.Getenv("MINICLOUD_INTERNAL_DOMAIN")); value != "" {
+		return value
+	}
+	return "home.lab"
+}
+
+// platformServiceAutoEndpoint derives the default shared-service URL from the
+// platform public URL: https://minicloud.example.net -> https://chat.minicloud.example.net.
+// Loopback and IP hosts are ignored so local/dev deployments keep the
+// tenant-scoped fallback instead of advertising an unreachable subdomain.
+func (s *Server) platformServiceAutoEndpoint(serviceID string) string {
+	if s == nil {
+		return ""
+	}
+	raw := strings.TrimSpace(s.cfg.PublicURL)
+	if raw == "" {
+		return ""
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return ""
+	}
+	hostname := strings.ToLower(strings.TrimSpace(parsed.Hostname()))
+	if hostname == "" || hostname == "localhost" || net.ParseIP(hostname) != nil || !strings.Contains(hostname, ".") {
+		return ""
+	}
+	host := serviceID + "." + hostname
+	if port := parsed.Port(); port != "" {
+		host = net.JoinHostPort(host, port)
+	}
+	return parsed.Scheme + "://" + host
+}
+
+func (s *Server) platformServiceTenantEndpoint(serviceID, tenantName string) string {
+	tenant := strings.ToLower(strings.TrimSpace(tenantName))
+	domainName := strings.ToLower(strings.TrimSpace(s.platformServiceInternalDomain()))
+	if tenant == "" || domainName == "" {
+		return ""
+	}
+	return "https://" + serviceID + "." + tenant + "." + domainName
+}
+
+func (s *Server) resolvePlatformSharedServiceEndpoints(serviceID, tenantName string, cfg map[string]any) platformServiceEndpointResolution {
+	custom := ""
+	if cfg != nil {
+		if raw, ok := cfg["endpoint"].(string); ok {
+			custom = strings.TrimSpace(raw)
+			if custom != "" && !validSharedServiceEndpoint(custom) {
+				custom = ""
+			}
+		}
+	}
+	auto := s.platformServiceAutoEndpoint(serviceID)
+	tenantEndpoint := s.platformServiceTenantEndpoint(serviceID, tenantName)
+	resolved := platformServiceEndpointResolution{Auto: auto, Tenant: tenantEndpoint}
+	switch {
+	case custom != "":
+		resolved.Primary = custom
+		resolved.Source = "custom"
+	case auto != "":
+		resolved.Primary = auto
+		resolved.Source = "platform"
+	case tenantEndpoint != "":
+		resolved.Primary = tenantEndpoint
+		resolved.Source = "tenant"
+	}
+	seen := map[string]bool{}
+	if resolved.Primary != "" {
+		seen[resolved.Primary] = true
+	}
+	for _, candidate := range []string{auto, tenantEndpoint} {
+		if candidate != "" && !seen[candidate] {
+			seen[candidate] = true
+			resolved.Alternatives = append(resolved.Alternatives, candidate)
+		}
+	}
+	return resolved
+}
+
+func (s *Server) resolvedPlatformServices(tenantName string, configs map[string]map[string]any) []platformServiceInfo {
+	items := platformServices()
+	for i := range items {
+		if !platformSharedURLServiceIDs[items[i].ID] {
+			continue
+		}
+		var cfg map[string]any
+		if configs != nil {
+			cfg = configs[items[i].ID]
+		}
+		resolved := s.resolvePlatformSharedServiceEndpoints(items[i].ID, tenantName, cfg)
+		if resolved.Primary == "" {
+			continue
+		}
+		items[i].Endpoints = []string{resolved.Primary}
+		items[i].AlternativeEndpoints = resolved.Alternatives
+		items[i].AutoEndpoint = resolved.Auto
+		items[i].TenantEndpoint = resolved.Tenant
+		items[i].EndpointSource = resolved.Source
+	}
+	return items
+}
+
+func (s *Server) resolvedPlatformServiceByID(tenantName, serviceID string, cfg map[string]any) (platformServiceInfo, bool) {
+	var configs map[string]map[string]any
+	if cfg != nil {
+		configs = map[string]map[string]any{serviceID: cfg}
+	}
+	for _, info := range s.resolvedPlatformServices(tenantName, configs) {
+		if info.ID == serviceID {
+			return info, true
+		}
+	}
+	return platformServiceInfo{}, false
+}
+
+func (s *Server) platformServiceTenantName(ctx context.Context, tenantUID string) string {
+	if s == nil || s.deps.Store == nil || strings.TrimSpace(tenantUID) == "" {
+		return ""
+	}
+	tenant, err := s.deps.Store.GetTenant(ctx, tenantUID)
+	if err != nil {
+		return ""
+	}
+	return tenant.Name
+}
+
+func (s *Server) sharedServiceConfigFor(ctx context.Context, tenantUID, serviceID string) map[string]any {
+	if s == nil || s.deps.Store == nil || strings.TrimSpace(tenantUID) == "" {
+		return nil
+	}
+	configs, _, err := s.loadSharedServiceConfigs(ctx, tenantUID)
+	if err != nil {
+		return nil
+	}
+	return configs[serviceID]
+}
+
+// sharedServiceBaseURL returns the custom URL when configured, otherwise the
+// automatic platform-domain URL. The legacy tenant-scoped URL is deliberately
+// not returned here so callers that have their own fallback keep it.
+func (s *Server) sharedServiceBaseURL(ctx context.Context, tenantUID, tenantName, serviceID string) string {
+	if !platformSharedURLServiceIDs[serviceID] {
+		return ""
+	}
+	cfg := s.sharedServiceConfigFor(ctx, tenantUID, serviceID)
+	resolved := s.resolvePlatformSharedServiceEndpoints(serviceID, tenantName, cfg)
+	if resolved.Source == "custom" || resolved.Source == "platform" {
+		return strings.TrimRight(resolved.Primary, "/")
+	}
+	return ""
+}
+
 func (s *Server) handlePlatformServices(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.principal(r)
 	if s.forbid(w, p, rbac.ActionResourcesRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}) {
 		return
 	}
-	writeJSON(w, 200, map[string]any{"items": platformServices(), "scope": "platform"})
+	configs := map[string]map[string]any{}
+	if s.deps.Store != nil {
+		if loaded, _, err := s.loadSharedServiceConfigs(r.Context(), p.TenantUID); err == nil {
+			configs = loaded
+		}
+	}
+	tenantName := s.platformServiceTenantName(r.Context(), p.TenantUID)
+	writeJSON(w, 200, map[string]any{"items": s.resolvedPlatformServices(tenantName, configs), "scope": "platform"})
 }

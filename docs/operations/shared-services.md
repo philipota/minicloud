@@ -33,6 +33,35 @@ La configuration est persistée dans la section versionnée `shared-services` av
 `lobby` (booléen), `maxParticipants`, `defaultQuota`, `quota`, `endpoint` ; les champs
 inconnus non sensibles sont conservés.
 
+### URLs des services partagés
+
+Le mapping automatique dérive l'URL publique par défaut du host de `PublicURL`
+(`public_url` de l'hôte) en préfixant le service :
+
+- `https://<service>.<host-public-url>` — exemple `https://chat.minicloud.ar-philipot.fr` ;
+- `endpointSource = "platform"` lorsque cette URL est utilisée.
+
+Si l'URL historique scopée tenant est disponible (`MINICLOUD_INTERNAL_DOMAIN` ou
+`internal_domain`), elle est exposée en alternative :
+
+- `https://<service>.<tenant>.<internalDomain>` — exemple `https://chat.homelab.ar-philipot.fr` ;
+- `alternativeEndpoints` contient les URLs non principales, sans doublon.
+
+Le champ `endpoint` de la configuration d'un service (`chat`, `meet`, `drive`, `vpn`)
+permet de fournir une URL personnalisée. Elle doit être une URL `http(s)` sans
+identifiants, requête ni fragment, et devient l'URL principale
+(`endpointSource = "custom"`) sans supprimer le mapping automatique : les URLs
+automatique et scopée tenant restent dans `alternativeEndpoints`. Sans `PublicURL`
+exploitable (absent, loopback ou IP), le fallback est l'URL scopée tenant
+(`endpointSource = "tenant"`).
+
+Les réponses `GET /api/v1/platform/services`, `GET|PUT /api/v1/platform/services/{service}`
+exposent `endpoints`, `alternativeEndpoints`, `autoEndpoint`, `tenantEndpoint` et
+`endpointSource`. Pour MiniCloud Meet,
+les `joinUrl` suivent le même ordre : `endpoint` personnalisé, puis URL plateforme
+automatique, puis fallback existant (`MINICLOUD_MEET_JOIN_BASE_URL`, `PublicURL` de
+l'adaptateur ou domaine tenant).
+
 Surfaces :
 
 - CLI : `minicloudctl platform config list|get|set --service ...` et

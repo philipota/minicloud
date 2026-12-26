@@ -255,6 +255,15 @@ func validateSharedServiceConfig(cfg map[string]any) error {
 			}
 		}
 	}
+	if value, ok := cfg["endpoint"]; ok {
+		raw, valid := value.(string)
+		if !valid {
+			return errors.New("endpoint doit être une chaîne")
+		}
+		if trimmed := strings.TrimSpace(raw); trimmed != "" && !validSharedServiceEndpoint(trimmed) {
+			return errors.New("endpoint doit être une URL http(s) sans identifiants, requête ni fragment")
+		}
+	}
 	return nil
 }
 
@@ -722,6 +731,18 @@ func platformServiceView(info platformServiceInfo, configView map[string]any) ma
 		"service": info.ID, "config": configView["config"], "version": configView["version"],
 		"adapterConfigured": configView["adapterConfigured"], "runtimeConfigured": configView["runtimeConfigured"],
 	}
+	if len(info.AlternativeEndpoints) > 0 {
+		view["alternativeEndpoints"] = info.AlternativeEndpoints
+	}
+	if info.AutoEndpoint != "" {
+		view["autoEndpoint"] = info.AutoEndpoint
+	}
+	if info.TenantEndpoint != "" {
+		view["tenantEndpoint"] = info.TenantEndpoint
+	}
+	if info.EndpointSource != "" {
+		view["endpointSource"] = info.EndpointSource
+	}
 	if cfg, ok := configView["config"].(map[string]any); ok {
 		for key, value := range cfg {
 			if _, exists := view[key]; !exists {
@@ -738,14 +759,19 @@ func (s *Server) handlePlatformServiceGet(w http.ResponseWriter, r *http.Request
 		return
 	}
 	serviceID := sharedServicePathID(r)
-	info, found := platformServiceByID(serviceID)
-	if !found || !knownSharedServiceID(serviceID) {
+	if !knownSharedServiceID(serviceID) {
 		writeErr(w, 404, "not_found", "service partagé introuvable", nil)
 		return
 	}
 	configs, version, err := s.loadSharedServiceConfigs(r.Context(), p.TenantUID)
 	if err != nil {
 		writeErr(w, 500, "internal_error", "lecture de la configuration impossible", nil)
+		return
+	}
+	tenantName := s.platformServiceTenantName(r.Context(), p.TenantUID)
+	info, found := s.resolvedPlatformServiceByID(tenantName, serviceID, configs[serviceID])
+	if !found {
+		writeErr(w, 404, "not_found", "service partagé introuvable", nil)
 		return
 	}
 	w.Header().Set("ETag", `"`+itoa(version)+`"`)
@@ -758,13 +784,19 @@ func (s *Server) handlePlatformServicePut(w http.ResponseWriter, r *http.Request
 		return
 	}
 	serviceID := sharedServicePathID(r)
-	info, found := platformServiceByID(serviceID)
-	if !found || !knownSharedServiceID(serviceID) {
+	if !knownSharedServiceID(serviceID) {
 		writeErr(w, 404, "not_found", "service partagé introuvable", nil)
 		return
 	}
 	view, ok := s.applySharedServiceConfigUpdate(w, r, p, p.TenantUID, serviceID)
 	if !ok {
+		return
+	}
+	cfg, _ := view["config"].(map[string]any)
+	tenantName := s.platformServiceTenantName(r.Context(), p.TenantUID)
+	info, found := s.resolvedPlatformServiceByID(tenantName, serviceID, cfg)
+	if !found {
+		writeErr(w, 404, "not_found", "service partagé introuvable", nil)
 		return
 	}
 	writeJSON(w, 200, platformServiceView(info, view))

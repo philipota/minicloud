@@ -394,6 +394,7 @@
         const headers: Record<string, string> = version > 0 ? { "If-Match": `"${version}"` } : {};
         const out = await api.putHeaders(`/api/v1/tenants/${t}/shared-services/${encodeURIComponent(service)}/config`, payload, headers);
         app.sharedConfigs = { ...app.sharedConfigs, [service]: out };
+        try { app.platformServices = (await api.get("/api/v1/platform/services"))?.items || app.platformServices; } catch { /* endpoints mis à jour au prochain chargement */ }
         app.notice = `Configuration ${service} enregistrée (v${out.version})`;
         return true;
       } catch (e: any) { setError(e); return false; }
