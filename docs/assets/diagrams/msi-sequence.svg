@@ -1,0 +1,319 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1280" width="1200" height="1280" role="img" aria-labelledby="diagram-title diagram-desc">
+  <title id="diagram-title">Séquence complète de la MSI</title>
+  <desc id="diagram-desc">Provisionnement du certificat, échange d&#x27;assertion contre un jeton court puis accès à la ressource</desc>
+  <defs>
+
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-sm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+    </marker>
+
+    <symbol id="ic-users" viewBox="0 0 64 64">
+      <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="21" cy="21" r="7.5" fill="#e2e8f0" stroke="#334155" stroke-width="3.5"/>
+        <path d="M7 50c0-8 6-14 14-14s14 6 14 14" fill="#e2e8f0" stroke="#334155" stroke-width="3.5"/>
+        <path d="M45 21l-7 11 7 11M52 21l7 11-7 11" stroke="#475569" stroke-width="3.5"/>
+      </g>
+    </symbol>
+    <symbol id="ic-control-plane" viewBox="0 0 64 64">
+      <g fill="#bfdbfe" stroke="#1d4ed8" stroke-width="3.5" stroke-linejoin="round">
+        <rect x="9" y="9" width="46" height="13" rx="4"/>
+        <rect x="9" y="25.5" width="46" height="13" rx="4"/>
+        <rect x="9" y="42" width="46" height="13" rx="4"/>
+      </g>
+      <g fill="#1d4ed8">
+        <circle cx="18" cy="15.5" r="2"/><circle cx="18" cy="32" r="2"/><circle cx="18" cy="48.5" r="2"/>
+      </g>
+      <path d="M28 15.5h19M28 32h19M28 48.5h19" fill="none" stroke="#1d4ed8" stroke-width="3.5" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="ic-identity" viewBox="0 0 64 64">
+      <path d="M32 7l19 6.5V28c0 12.5-8 21-19 27-11-6-19-14.5-19-27V13.5L32 7z" fill="#ddd6fe" stroke="#6d28d9" stroke-width="3.5" stroke-linejoin="round"/>
+      <circle cx="32" cy="27.5" r="5" fill="none" stroke="#4c1d95" stroke-width="3.5"/>
+      <path d="M32 32.5v11m0-4.5h5" fill="none" stroke="#4c1d95" stroke-width="3.5" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="ic-app" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <rect x="8" y="12" width="48" height="40" rx="7" fill="#bbf7d0" stroke="#15803d" stroke-width="3.5"/>
+        <path d="M8 24h48" stroke="#15803d" stroke-width="3.5"/>
+        <circle cx="16.5" cy="18" r="2" fill="#15803d"/><circle cx="23" cy="18" r="2" fill="#15803d"/>
+        <path d="M20 33l6 4-6 4M31 41h11" stroke="#14532d" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-msi" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <rect x="6" y="9" width="34" height="34" rx="7" fill="#ffedd5" stroke="#c2410c" stroke-width="3.5"/>
+        <rect x="22" y="20" width="36" height="36" rx="7" fill="#fff7ed" stroke="#c2410c" stroke-width="3.5"/>
+        <circle cx="34" cy="36" r="4.5" stroke="#7c2d12" stroke-width="3.5"/>
+        <path d="M38.5 36h12M44.5 36v4.5M49 36v3.5" stroke="#7c2d12" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-terminal" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <rect x="8" y="12" width="48" height="40" rx="7" fill="#e2e8f0" stroke="#475569" stroke-width="3.5"/>
+        <path d="M8 24h48" stroke="#475569" stroke-width="3.5"/>
+        <circle cx="16.5" cy="18" r="2" fill="#475569"/><circle cx="23" cy="18" r="2" fill="#475569"/>
+        <path d="M20 33l6 4-6 4M31 41h11" stroke="#1e293b" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-portal" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <rect x="8" y="12" width="48" height="40" rx="7" fill="#e2e8f0" stroke="#475569" stroke-width="3.5"/>
+        <path d="M8 24h48" stroke="#475569" stroke-width="3.5"/>
+        <circle cx="16.5" cy="18" r="2" fill="#475569"/><circle cx="23" cy="18" r="2" fill="#475569"/>
+        <rect x="15" y="30" width="13" height="14" rx="2" fill="#cbd5e1" stroke="#475569" stroke-width="3"/>
+        <path d="M34 33h14M34 40h10" stroke="#475569" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-api" viewBox="0 0 64 64">
+      <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="8" y="10" width="48" height="44" rx="9" fill="#cbd5e1" stroke="#475569" stroke-width="3.5"/>
+        <path d="M25 24l-7 8 7 8M39 24l7 8-7 8M35 20l-6 24" stroke="#1e293b" stroke-width="3.5"/>
+      </g>
+    </symbol>
+    <symbol id="ic-cube" viewBox="0 0 64 64">
+      <g fill="none" stroke="#b45309" stroke-width="3.5" stroke-linejoin="round">
+        <path d="M32 7l20 11v28L32 57 12 46V18L32 7z" fill="#fde68a"/>
+        <path d="M12 18l20 11 20-11M32 29v28" stroke="#92400e"/>
+      </g>
+    </symbol>
+    <symbol id="ic-cert" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <rect x="12" y="7" width="40" height="50" rx="6" fill="#ddd6fe" stroke="#6d28d9" stroke-width="3.5"/>
+        <path d="M21 19h22M21 27h16" stroke="#6d28d9" stroke-width="3.5" stroke-linecap="round"/>
+        <circle cx="38" cy="42" r="7" fill="#c4b5fd" stroke="#4c1d95" stroke-width="3.5"/>
+        <path d="M34 48l-2 9 6-3 6 3-2-9" fill="#c4b5fd" stroke="#4c1d95" stroke-width="3.5" stroke-linejoin="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-lock" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <rect x="12" y="28" width="40" height="28" rx="7" fill="#fde68a" stroke="#b45309" stroke-width="3.5"/>
+        <path d="M21 28v-8a11 11 0 0 1 22 0v8" stroke="#92400e" stroke-width="3.5" stroke-linecap="round"/>
+        <circle cx="32" cy="40" r="4" fill="#92400e"/><path d="M32 44v5" stroke="#92400e" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-db" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <ellipse cx="32" cy="15" rx="21" ry="8" fill="#fde68a" stroke="#b45309" stroke-width="3.5"/>
+        <path d="M11 15v16c0 4.5 9.5 8 21 8s21-3.5 21-8V15" fill="#fef3c7" stroke="#b45309" stroke-width="3.5"/>
+        <path d="M11 31v16c0 4.5 9.5 8 21 8s21-3.5 21-8V31" fill="#fef3c7" stroke="#b45309" stroke-width="3.5"/>
+        <path d="M11 31c0 4.5 9.5 8 21 8s21-3.5 21-8" stroke="#b45309" stroke-width="3.5"/>
+      </g>
+    </symbol>
+    <symbol id="ic-gear" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <path d="M27 8h10l2 7 6 3 7-2 5 9-5 6v7l5 6-5 9-7-2-6 3-2 7H27l-2-7-6-3-7 2-5-9 5-6v-7l-5-6 5-9 7 2 6-3 2-7z" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="3.5"/>
+        <circle cx="32" cy="32" r="8" fill="#dbeafe" stroke="#1e3a8a" stroke-width="3.5"/>
+      </g>
+    </symbol>
+    <symbol id="ic-globe" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <circle cx="32" cy="32" r="23" fill="#ccfbf1" stroke="#0f766e" stroke-width="3.5"/>
+        <ellipse cx="32" cy="32" rx="10" ry="23" stroke="#0f766e" stroke-width="3"/>
+        <path d="M10 24h44M10 40h44" stroke="#0f766e" stroke-width="3"/>
+      </g>
+    </symbol>
+    <symbol id="ic-cloud" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <path d="M19 49h27a11 11 0 0 0 1-22 16 16 0 0 0-30-4A13 13 0 0 0 19 49z" fill="#ccfbf1" stroke="#0f766e" stroke-width="3.5"/>
+        <path d="M24 34h16M32 26v16" stroke="#0f766e" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-layers" viewBox="0 0 64 64">
+      <g fill="none" stroke="#1d4ed8" stroke-width="3.5" stroke-linejoin="round">
+        <path d="M32 9l24 11-24 11L8 20 32 9z" fill="#bfdbfe"/>
+        <path d="M8 31l24 11 24-11" fill="none"/>
+        <path d="M8 42l24 11 24-11" fill="none"/>
+      </g>
+    </symbol>
+    <symbol id="ic-folder" viewBox="0 0 64 64">
+      <path d="M8 16c0-3 2-6 6-6h13l6 7h17c4 0 6 3 6 6v25c0 3-2 6-6 6H14c-4 0-6-3-6-6V16z" fill="#fde68a" stroke="#b45309" stroke-width="3.5" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="ic-building" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <rect x="13" y="11" width="38" height="46" rx="5" fill="#e2e8f0" stroke="#475569" stroke-width="3.5"/>
+        <path d="M23 21h5M36 21h5M23 31h5M36 31h5M23 41h5M36 41h5" stroke="#475569" stroke-width="3.5" stroke-linecap="round"/>
+        <path d="M27 57V46h10v11" fill="#cbd5e1" stroke="#475569" stroke-width="3.5"/>
+      </g>
+    </symbol>
+    <symbol id="ic-audit" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <rect x="13" y="9" width="38" height="46" rx="6" fill="#ede9fe" stroke="#6d28d9" stroke-width="3.5"/>
+        <path d="M22 21h20M22 30h20M22 39h12" stroke="#6d28d9" stroke-width="3.5" stroke-linecap="round"/>
+        <circle cx="43" cy="44" r="7" fill="#c4b5fd" stroke="#4c1d95" stroke-width="3.5"/>
+        <path d="M43 40v4l3 2" stroke="#4c1d95" stroke-width="3" stroke-linecap="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-volume" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <rect x="9" y="16" width="46" height="32" rx="7" fill="#bbf7d0" stroke="#15803d" stroke-width="3.5"/>
+        <circle cx="45" cy="32" r="5" fill="#86efac" stroke="#15803d" stroke-width="3"/>
+        <path d="M18 26h18M18 34h12" stroke="#166534" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-file" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <path d="M16 8h22l11 11v37c0 3-2 5-5 5H16c-3 0-6-2-6-5V14c0-4 3-6 6-6z" fill="#fef3c7" stroke="#b45309" stroke-width="3.5"/>
+        <path d="M38 8v12h11" fill="none" stroke="#b45309" stroke-width="3.5"/>
+        <path d="M20 34h24M20 43h18" stroke="#b45309" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-key" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <circle cx="21" cy="32" r="10" fill="#fde68a" stroke="#b45309" stroke-width="3.5"/>
+        <path d="M31 32h25M45 32v9M53 32v7" stroke="#b45309" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-globe-lock" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <circle cx="28" cy="28" r="20" fill="#ccfbf1" stroke="#0f766e" stroke-width="3.5"/>
+        <ellipse cx="28" cy="28" rx="9" ry="20" stroke="#0f766e" stroke-width="3"/>
+        <path d="M8 22h40M8 34h40" stroke="#0f766e" stroke-width="3"/>
+        <rect x="38" y="39" width="20" height="16" rx="4" fill="#fde68a" stroke="#b45309" stroke-width="3"/>
+        <path d="M43 39v-4a5 5 0 0 1 10 0v4" stroke="#92400e" stroke-width="3"/>
+      </g>
+    </symbol>
+    <symbol id="ic-file-lock" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <path d="M16 8h22l11 11v37c0 3-2 5-5 5H16c-3 0-6-2-6-5V14c0-4 3-6 6-6z" fill="#fef3c7" stroke="#b45309" stroke-width="3.5"/>
+        <path d="M38 8v12h11" stroke="#b45309" stroke-width="3.5"/>
+        <rect x="26" y="34" width="18" height="16" rx="4" fill="#fde68a" stroke="#92400e" stroke-width="3"/>
+        <path d="M30 34v-4a5 5 0 0 1 10 0v4" stroke="#92400e" stroke-width="3"/>
+      </g>
+    </symbol>
+
+  </defs>
+
+  <style>
+    text { font-family: Roboto, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .cluster-title { font-size: 14px; font-weight: 700; letter-spacing: 0.6px; fill: #475569; }
+    .node-title { font-size: 16px; font-weight: 700; }
+    .node-title-sm { font-size: 14.5px; font-weight: 700; }
+    .node-sub { font-size: 13px; font-weight: 500; fill: #334155; }
+    .node-sub-sm { font-size: 12px; font-weight: 500; fill: #334155; }
+    .edge { fill: none; stroke: #475569; stroke-width: 2.3; marker-end: url(#arrow); }
+    .edge-thin { fill: none; stroke: #64748b; stroke-width: 1.9; marker-end: url(#arrow-sm); }
+    .edge-dashed { fill: none; stroke: #64748b; stroke-width: 1.9; stroke-dasharray: 6 5; marker-end: url(#arrow-sm); }
+    .edge-label { font-size: 13.5px; font-weight: 600; fill: #1e293b; paint-order: stroke; stroke: #ffffff; stroke-width: 3px; stroke-linejoin: round; }
+    .edge-label-sm { font-size: 12px; font-weight: 600; fill: #334155; paint-order: stroke; stroke: #ffffff; stroke-width: 3px; stroke-linejoin: round; }
+    .edge-num { font-weight: 800; fill: #0f172a; }
+    .diagram-title { font-size: 21px; font-weight: 700; fill: #0f172a; }
+    .diagram-sub { font-size: 14px; font-weight: 500; fill: #475569; }
+    .phase-label { font-size: 12px; font-weight: 800; letter-spacing: 0.7px; fill: #64748b; }
+    .lifeline { stroke: #cbd5e1; stroke-width: 1.6; stroke-dasharray: 5 6; }
+    .seq-label { font-size: 13.5px; font-weight: 500; fill: #1e293b; paint-order: stroke; stroke: #ffffff; stroke-width: 4px; stroke-linejoin: round; }
+    .seq-label-strong { font-size: 13.5px; font-weight: 700; fill: #0f172a; }
+    .seq-num { font-weight: 800; fill: #0f172a; }
+    .seq-arrow { fill: none; stroke: #475569; stroke-width: 2.2; }
+    .seq-return { fill: none; stroke: #475569; stroke-width: 1.9; }
+</style>
+
+  <rect x="0" y="0" width="1200" height="1280" fill="#ffffff"/>
+  <text class="diagram-title" x="24" y="44">Séquence complète de la MSI</text>
+  <text class="diagram-sub" x="24" y="68">Provisionnement du certificat, échange d&#x27;assertion contre un jeton court puis accès à la ressource</text>
+
+  <rect x="16" y="188" width="1168" height="420" rx="12" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.2"/>
+  <text class="phase-label" x="28" y="207">PROVISIONNEMENT DU CERTIFICAT MSI</text>
+  <rect x="16" y="622" width="1168" height="434" rx="12" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.2"/>
+  <text class="phase-label" x="28" y="641">ÉCHANGE DE JETON COURT</text>
+  <rect x="16" y="1070" width="1168" height="166" rx="12" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.2"/>
+  <text class="phase-label" x="28" y="1089">ACCÈS À LA RESSOURCE</text>
+  <line class="lifeline" x1="96" y1="176" x2="96" y2="1256"/>
+  <line class="lifeline" x1="240" y1="176" x2="240" y2="1256"/>
+  <line class="lifeline" x1="384" y1="176" x2="384" y2="1256"/>
+  <line class="lifeline" x1="528" y1="176" x2="528" y2="1256"/>
+  <line class="lifeline" x1="672" y1="176" x2="672" y2="1256"/>
+  <line class="lifeline" x1="816" y1="176" x2="816" y2="1256"/>
+  <line class="lifeline" x1="960" y1="176" x2="960" y2="1256"/>
+  <line class="lifeline" x1="1104" y1="176" x2="1104" y2="1256"/>
+  <rect x="30.0" y="88" width="132" height="88" rx="12" fill="#f1f5f9" stroke="#64748b" stroke-width="2.5"/>
+  <use href="#ic-users" x="83.0" y="95" width="26" height="26"/>
+  <text x="96.0" y="140" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a">Admin / OpenTofu</text>
+  <text x="96.0" y="156" text-anchor="middle" font-size="11" font-weight="500" fill="#334155">déclaration</text>
+  <rect x="174.0" y="88" width="132" height="88" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2.5"/>
+  <use href="#ic-control-plane" x="227.0" y="95" width="26" height="26"/>
+  <text x="240.0" y="140" text-anchor="middle" font-size="14" font-weight="700" fill="#1e3a8a">minicloudd API</text>
+  <text x="240.0" y="156" text-anchor="middle" font-size="11" font-weight="500" fill="#1e3a8a">API REST</text>
+  <rect x="318.0" y="88" width="132" height="88" rx="12" fill="#ede9fe" stroke="#7c3aed" stroke-width="2.5"/>
+  <use href="#ic-cert" x="371.0" y="95" width="26" height="26"/>
+  <text x="384.0" y="140" text-anchor="middle" font-size="14" font-weight="700" fill="#4c1d95">PKI interne</text>
+  <text x="384.0" y="156" text-anchor="middle" font-size="11" font-weight="500" fill="#4c1d95">CA · feuilles</text>
+  <rect x="462.0" y="88" width="132" height="88" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2.5"/>
+  <use href="#ic-file" x="515.0" y="95" width="26" height="26"/>
+  <text x="528.0" y="140" text-anchor="middle" font-size="14" font-weight="700" fill="#78350f">state-dir</text>
+  <text x="528.0" y="156" text-anchor="middle" font-size="11" font-weight="500" fill="#78350f">pki + bundles</text>
+  <rect x="606.0" y="88" width="132" height="88" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2.5"/>
+  <use href="#ic-gear" x="659.0" y="95" width="26" height="26"/>
+  <text x="672.0" y="140" text-anchor="middle" font-size="14" font-weight="700" fill="#14532d">systemd + Podman</text>
+  <text x="672.0" y="156" text-anchor="middle" font-size="11" font-weight="500" fill="#14532d">runtime local</text>
+  <rect x="750.0" y="88" width="132" height="88" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2.5"/>
+  <use href="#ic-app" x="803.0" y="95" width="26" height="26"/>
+  <text x="816.0" y="140" text-anchor="middle" font-size="14" font-weight="700" fill="#14532d">Conteneur app.</text>
+  <text x="816.0" y="156" text-anchor="middle" font-size="11" font-weight="500" fill="#14532d">sans secret MSI</text>
+  <rect x="894.0" y="88" width="132" height="88" rx="12" fill="#ffedd5" stroke="#ea580c" stroke-width="2.5"/>
+  <use href="#ic-msi" x="947.0" y="95" width="26" height="26"/>
+  <text x="960.0" y="140" text-anchor="middle" font-size="14" font-weight="700" fill="#7c2d12">Conteneur MSI</text>
+  <text x="960.0" y="156" text-anchor="middle" font-size="11" font-weight="500" fill="#7c2d12">sidecar local</text>
+  <rect x="1038.0" y="88" width="132" height="88" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2.5"/>
+  <use href="#ic-key" x="1091.0" y="95" width="26" height="26"/>
+  <text x="1104.0" y="140" text-anchor="middle" font-size="14" font-weight="700" fill="#1e3a8a">Endpoint token</text>
+  <text x="1104.0" y="156" text-anchor="middle" font-size="11" font-weight="500" fill="#1e3a8a">/identity/v1/token</text>
+  <line class="seq-arrow" x1="96" y1="238" x2="240" y2="238" stroke="#475569" stroke-width="2.2" marker-end="url(#arrow)"/>
+  <text class="seq-label" x="168.0" y="230" text-anchor="middle"><tspan class="seq-num">1</tspan> · PUT .../resources/UID/identity</text>
+  <path class="seq-arrow" d="M 240 276 h 38 v 18 h -38" marker-end="url(#arrow)"/>
+  <text class="seq-label" x="288" y="282" text-anchor="start"><tspan class="seq-num">2</tspan> · crée ManagedIdentity</text>
+  <text class="seq-label" x="288" y="297" text-anchor="start">+ Principal + assignment</text>
+  <line class="seq-arrow" x1="240" y1="322" x2="384" y2="322" stroke="#475569" stroke-width="2.2" marker-end="url(#arrow)"/>
+  <text class="seq-label" x="312.0" y="314" text-anchor="middle"><tspan class="seq-num">3</tspan> · EnsureLeaf(msi-* ou msi-uai-*)</text>
+  <line class="seq-return" x1="384" y1="362" x2="240" y2="362" stroke="#475569" stroke-width="1.9" stroke-dasharray="6 5" marker-end="url(#arrow-sm)"/>
+  <text class="seq-label" x="312.0" y="354" text-anchor="middle"><tspan class="seq-num">4</tspan> · certificat ECDSA P-256 + clé privée</text>
+  <line class="seq-arrow" x1="240" y1="404" x2="528" y2="404" stroke="#475569" stroke-width="2.2" marker-end="url(#arrow)"/>
+  <text class="seq-label" x="384.0" y="381" text-anchor="middle"><tspan class="seq-num">5</tspan> · écrit le bundle msi/UID/</text>
+  <text class="seq-label" x="384.0" y="396" text-anchor="middle">+ fingerprint en base</text>
+  <line class="seq-arrow" x1="240" y1="446" x2="672" y2="446" stroke="#475569" stroke-width="2.2" marker-end="url(#arrow)"/>
+  <text class="seq-label" x="456.0" y="423" text-anchor="middle"><tspan class="seq-num">6</tspan> · régénère l&#x27;unité systemd</text>
+  <text class="seq-label" x="456.0" y="438" text-anchor="middle">et démarre le pod</text>
+  <line class="seq-arrow" x1="672" y1="488" x2="960" y2="488" stroke="#475569" stroke-width="2.2" marker-end="url(#arrow)"/>
+  <text class="seq-label" x="816.0" y="465" text-anchor="middle"><tspan class="seq-num">7</tspan> · monte le bundle read-only</text>
+  <text class="seq-label" x="816.0" y="480" text-anchor="middle">dans /run/minicloud/msi</text>
+  <line class="seq-arrow" x1="672" y1="530" x2="816" y2="530" stroke="#475569" stroke-width="2.2" marker-end="url(#arrow)"/>
+  <text class="seq-label" x="744.0" y="507" text-anchor="middle"><tspan class="seq-num">8</tspan> · injecte IDENTITY_*/MSI_*</text>
+  <text class="seq-label" x="744.0" y="522" text-anchor="middle">+ trust bundle</text>
+  <rect x="796" y="548" width="184" height="44" rx="8" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.6"/>
+  <text x="888.0" y="566" text-anchor="middle" font-size="13" font-weight="500" fill="#78350f">même namespace réseau</text>
+  <text x="888.0" y="581" text-anchor="middle" font-size="13" font-weight="500" fill="#78350f">aucun port MSI publié</text>
+  <line class="seq-arrow" x1="816" y1="668" x2="960" y2="668" stroke="#475569" stroke-width="2.2" marker-end="url(#arrow)"/>
+  <text class="seq-label" x="888.0" y="645" text-anchor="middle"><tspan class="seq-num">9</tspan> · GET/POST 127.0.0.1:42690/msi/token</text>
+  <text class="seq-label" x="888.0" y="660" text-anchor="middle">resource=api://minicloud/all</text>
+  <rect x="760" y="686" width="256" height="44" rx="8" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.6"/>
+  <text x="888.0" y="704" text-anchor="middle" font-size="13" font-weight="500" fill="#78350f">X-IDENTITY-HEADER: minicloud</text>
+  <text x="888.0" y="719" text-anchor="middle" font-size="13" font-weight="500" fill="#78350f">ou Metadata: true</text>
+  <path class="seq-arrow" d="M 960 752 h 38 v 18 h -38" marker-end="url(#arrow)"/>
+  <text class="seq-label" x="1008" y="758" text-anchor="start"><tspan class="seq-num">10</tspan> · sélectionne l&#x27;identité</text>
+  <text class="seq-label" x="1008" y="773" text-anchor="start">(système ou sélecteur)</text>
+  <line class="seq-arrow" x1="960" y1="824" x2="1104" y2="824" stroke="#475569" stroke-width="2.2" marker-end="url(#arrow)"/>
+  <text class="seq-label" x="1032.0" y="801" text-anchor="middle"><tspan class="seq-num">11</tspan> · POST /identity/{tenant}/v1/token</text>
+  <text class="seq-label" x="1032.0" y="816" text-anchor="middle">client_credentials + assertion ES256</text>
+  <line class="seq-arrow" x1="1104" y1="864" x2="384" y2="864" stroke="#475569" stroke-width="2.2" marker-end="url(#arrow)"/>
+  <text class="seq-label" x="744.0" y="841" text-anchor="middle"><tspan class="seq-num">12</tspan> · vérifie chaîne x5c</text>
+  <text class="seq-label" x="744.0" y="856" text-anchor="middle">+ fingerprint + JTI</text>
+  <line class="seq-return" x1="384" y1="904" x2="1104" y2="904" stroke="#475569" stroke-width="1.9" stroke-dasharray="6 5" marker-end="url(#arrow-sm)"/>
+  <text class="seq-label" x="744.0" y="896" text-anchor="middle"><tspan class="seq-num">13</tspan> · assertion valide</text>
+  <line class="seq-arrow" x1="1104" y1="946" x2="240" y2="946" stroke="#475569" stroke-width="2.2" marker-end="url(#arrow)"/>
+  <text class="seq-label" x="672.0" y="938" text-anchor="middle"><tspan class="seq-num">14</tspan> · vérifie principal actif + tenant</text>
+  <line class="seq-return" x1="1104" y1="988" x2="960" y2="988" stroke="#475569" stroke-width="1.9" stroke-dasharray="6 5" marker-end="url(#arrow-sm)"/>
+  <text class="seq-label" x="1032.0" y="965" text-anchor="middle"><tspan class="seq-num">15</tspan> · JWT RS256 5 min</text>
+  <text class="seq-label" x="1032.0" y="980" text-anchor="middle">+ hash enregistré</text>
+  <line class="seq-return" x1="960" y1="1030" x2="816" y2="1030" stroke="#475569" stroke-width="1.9" stroke-dasharray="6 5" marker-end="url(#arrow-sm)"/>
+  <text class="seq-label" x="888.0" y="1007" text-anchor="middle"><tspan class="seq-num">16</tspan> · access_token</text>
+  <text class="seq-label" x="888.0" y="1022" text-anchor="middle">(cache local avant expiration)</text>
+  <line class="seq-arrow" x1="816" y1="1118" x2="240" y2="1118" stroke="#475569" stroke-width="2.2" marker-end="url(#arrow)"/>
+  <text class="seq-label" x="528.0" y="1095" text-anchor="middle"><tspan class="seq-num">17</tspan> · GET/POST ...</text>
+  <text class="seq-label" x="528.0" y="1110" text-anchor="middle">Authorization: Bearer JWT</text>
+  <path class="seq-arrow" d="M 240 1160 h 38 v 18 h -38" marker-end="url(#arrow)"/>
+  <text class="seq-label" x="288" y="1166" text-anchor="start"><tspan class="seq-num">18</tspan> · signature + jeton non révoqué</text>
+  <text class="seq-label" x="288" y="1181" text-anchor="start">+ RBAC</text>
+  <line class="seq-return" x1="240" y1="1202" x2="816" y2="1202" stroke="#475569" stroke-width="1.9" stroke-dasharray="6 5" marker-end="url(#arrow-sm)"/>
+  <text class="seq-label" x="528.0" y="1194" text-anchor="middle"><tspan class="seq-num">19</tspan> · 200 ou 403</text>
+</svg>

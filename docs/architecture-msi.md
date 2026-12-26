@@ -7,7 +7,7 @@ et demande un jeton court à un **sidecar local** via `localhost`.
 
 ## 1. Vue macroscopique
 
-![Accès d'une application à une ressource via le conteneur MSI](assets/msi-high-level.svg)
+![Accès d'une application à une ressource via le conteneur MSI](assets/diagrams/msi-high-level.svg)
 
 Lecture du schéma, dans l'ordre chronologique des étapes numérotées :
 
@@ -32,47 +32,7 @@ sections suivantes.
 
 ## 2. Vue d'ensemble — implémentation locale
 
-```mermaid
-flowchart TB
-    subgraph Host["Hôte Linux — runtime local-systemd-podman"]
-        subgraph CP["Control plane minicloudd"]
-            API["API REST / OpenAPI"]
-            MSI["Service MSI<br/>émission des certificats et bundles"]
-            PKI["PKI interne<br/>CA + feuilles ECDSA P-256"]
-            DB[("Base Ent<br/>ManagedIdentity + fingerprint")]
-            TOK["POST /identity/{tenant}/v1/token<br/>assertion ES256 → JWT RS256"]
-            API --- MSI
-            MSI --> PKI
-            MSI --> DB
-            API --> TOK
-        end
-
-        subgraph State["state-dir"]
-            Leaves["pki/leaves/msi-*<br/>clé privée + chaîne du certificat"]
-            Bundle["msi/UID/<br/>config.json + *-fullchain.pem<br/>*-key.pem + *-ca.crt"]
-        end
-
-        subgraph Pod["Podman pod minicloud-UID-pod — namespace réseau partagé"]
-            App["Conteneur applicatif<br/>aucun certificat MSI<br/>IDENTITY_ENDPOINT localhost"]
-            Sidecar["Conteneur technique MSI<br/>minicloud-UID-msi<br/>minicloud-sidecar msi<br/>127.0.0.1:42690"]
-            TLS["Sidecar TLS optionnel<br/>minicloud-UID-tls<br/>porte les ports publiés"]
-            App --- Sidecar
-            App --- TLS
-            Sidecar --- TLS
-        end
-    end
-
-    API --> MSI
-    PKI --> Leaves
-    Leaves --> Bundle
-    Bundle -.->|"monté read-only<br/>dans le sidecar uniquement"| Sidecar
-    App -->|"localhost:42690<br/>X-IDENTITY-HEADER: minicloud<br/>ou Metadata: true"| Sidecar
-    Sidecar -->|"POST client_credentials<br/>+ client_assertion ES256"| TOK
-    TOK -->|"JWT RS256 5 min<br/>hash enregistré"| Sidecar
-    Sidecar -->|"access_token court"| App
-    App -->|"Authorization: Bearer"| API
-    DB -.->|"principal + rôles"| API
-```
+![Implémentation locale de la MSI : control plane, state-dir et pod Podman avec le conteneur technique MSI](assets/diagrams/msi-local-implementation.svg)
 
 ### Ce que contient le pod
 
@@ -87,42 +47,7 @@ flowchart TB
 
 ## 3. Séquence complète
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant Admin as Administrateur / OpenTofu
-    participant API as minicloudd API
-    participant PKI as PKI interne
-    participant State as state-dir
-    participant RT as systemd + Podman
-    participant App as Conteneur applicatif
-    participant Sidecar as Conteneur MSI
-    participant Token as Endpoint token
-
-    Admin->>API: PUT .../resources/UID/identity
-    API->>API: crée ManagedIdentity + Principal + assignment
-    API->>PKI: EnsureLeaf(msi-* ou msi-uai-*)
-    PKI-->>API: certificat ECDSA P-256 + clé privée
-    API->>State: écrit le bundle msi/UID/ + fingerprint en base
-    API->>RT: régénère l'unité systemd et démarre le pod
-    RT-->>Sidecar: monte le bundle en read-only dans /run/minicloud/msi
-    RT-->>App: injecte les variables IDENTITY_*/MSI_* et le trust bundle
-    Note over App,Sidecar: même namespace réseau, aucun port MSI publié
-
-    App->>Sidecar: GET/POST http://127.0.0.1:42690/msi/token?resource=api://minicloud/all
-    Note over App,Sidecar: X-IDENTITY-HEADER: minicloud ou Metadata: true
-    Sidecar->>Sidecar: sélectionne l'identité (système par défaut ou sélecteur)
-    Sidecar->>Token: POST /identity/{tenant}/v1/token<br/>client_credentials + client_assertion ES256
-    Token->>PKI: vérifie chaîne x5c + fingerprint + JTI
-    PKI-->>Token: assertion valide
-    Token->>API: vérifie principal actif + tenant
-    Token-->>Sidecar: JWT RS256 5 min + token enregistré haché
-    Sidecar-->>App: access_token (cache local avant expiration)
-
-    App->>API: GET/POST ... avec Authorization: Bearer JWT
-    API->>API: signature + jeton présent et non révoqué + RBAC
-    API-->>App: 200 ou 403
-```
+![Séquence complète de la MSI : provisionnement du certificat, échange de jeton et accès à la ressource](assets/diagrams/msi-sequence.svg)
 
 ## 4. Détail des échanges
 

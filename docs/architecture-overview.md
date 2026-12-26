@@ -46,53 +46,7 @@ Principes structurants :
 
 ## 2. Vue d'ensemble des composants
 
-```mermaid
-flowchart TB
-    subgraph Clients["Clients"]
-        CLI["minicloudctl CLI"]
-        Portal["Portail SvelteKit"]
-        API["Clients API / SDK"]
-        Tofu["OpenTofu provider"]
-    end
-
-    subgraph ControlPlane["Control plane (minicloudd)"]
-        HTTP["API REST /api/v1\n+ OpenAPI + auth OIDC/SPN"]
-        IDP["MiniCloud Identity\n/identity/{tenant}/v1|v2"]
-        RBAC["RBAC hiérarchique\n+ audit"]
-        Store["Store Ent\nSQLite / MariaDB / PostgreSQL / TiDB"]
-        Ctrl["Contrôleur\nopérations, réconciliation, auto-heal, backups"]
-        Secrets["Services chiffrés\nKeyVault, Vault sets, Transit, PQ, config"]
-        PKI["PKI interne\nCA ECDSA, feuilles, trust bundle"]
-        DNS["DNS autoritaire\n+ DDNS"]
-    end
-
-    subgraph Runtime["Runtime d'exécution"]
-        Podman["local-systemd-podman\nPodman pods + systemd"]
-        Pods["Pods applicatifs\napp + sidecar MSI + sidecar TLS"]
-        ManagedDB["Bases managées locales\nMariaDB / PostgreSQL"]
-    end
-
-    subgraph Network["Bordure réseau"]
-        Ingress["Ingress Go\nTLS interne + ACME"]
-        ACME["Let's Encrypt / ACME DNS-01"]
-    end
-
-    CLI --> HTTP
-    Portal --> HTTP
-    API --> HTTP
-    Tofu --> HTTP
-    HTTP --> RBAC --> Store
-    HTTP --> IDP --> Store
-    HTTP --> Secrets --> Store
-    Ctrl --> Store
-    Ctrl --> Runtime
-    Runtime --> Pods
-    Runtime --> ManagedDB
-    PKI --> Pods
-    Ingress --> Pods
-    ACME --> Ingress
-    DNS --> Network
-```
+![Vue d'ensemble des composants MiniCloud : clients, control plane minicloudd, runtime local et bordure réseau](assets/diagrams/architecture-components.svg)
 
 ### Composants exécutables
 
@@ -107,16 +61,7 @@ Le portail SvelteKit est compilé au build et embarqué dans `minicloudd` par
 
 ## 3. Modèle multi-tenant et domaine
 
-```mermaid
-flowchart LR
-    T[Tenant] --> S[Souscription]
-    S --> P[Projet]
-    P --> RG[Resource group]
-    RG --> R[Ressource]
-    R --> O[Opérations / Audit / Outputs]
-    T --> I[Identité & RBAC]
-    T --> K[KeyVault / Vault / Transit / PQ]
-```
+![Modèle multi-tenant et domaine : Tenant, Souscription, Projet, Resource group, Ressource, identité et secrets](assets/diagrams/domain-model.svg)
 
 - **Tenant** : frontière d'isolation principale (identités, rôles, données,
   clients OIDC, coffres, quotas).
@@ -137,31 +82,7 @@ plans, capacités et schémas de `spec`.
 
 ## 4. Flux d'une requête de bout en bout
 
-```mermaid
-sequenceDiagram
-    participant C as Client (CLI/Portail/SDK)
-    participant A as API /api/v1
-    participant I as Auth & RBAC
-    participant S as Store Ent
-    participant H as Handler métier
-    participant O as Opérations
-    participant K as Contrôleur
-    participant R as Runtime / Provider
-
-    C->>A: Bearer token (SPN / utilisateur / MI)
-    A->>I: Vérifier signature/JWT ou token opaque, principal, révocation
-    I->>S: Charger principal, rôles, groupes, portée
-    I-->>A: Décision d'autorisation (action + scope)
-    A->>H: Requête validée
-    H->>S: Transaction / écriture de l'état
-    H->>O: Créer une opération asynchrone (si nécessaire)
-    O-->>H: UID d'opération
-    H-->>C: 200/201/202 + statut/ressources
-    K->>S: Poll / réconciliation
-    K->>R: Piloter le provider ou le runtime
-    R-->>K: État des workloads / sorties
-    K->>S: Mettre à jour statut, outputs, audit
-```
+![Séquence d'une requête de bout en bout : authentification, autorisation, traitement et réconciliation asynchrone](assets/diagrams/request-flow.svg)
 
 Points clés :
 
@@ -206,14 +127,7 @@ Voir le [schéma détaillé de l'architecture MSI](architecture-msi.md) pour le 
 Podman, le conteneur technique `minicloud-UID-msi`, les montages de certificats
 et la séquence complète d'émission/utilisation des jetons.
 
-```mermaid
-flowchart LR
-    App["Conteneur applicatif\nIDENTITY_ENDPOINT / MSI_ENDPOINT"] -->|localhost| Sidecar["Sidecar MSI\n127.0.0.1:42690"]
-    Sidecar -->|"assertion ES256\n(certificat court)"| IDP["POST /identity/{tenant}/v1/token"]
-    IDP -->|"JWT RS256 5 min\n+ hash enregistré"| Sidecar
-    Sidecar -->|"token court"| App
-    App -->|"Bearer"| API["API MiniCloud / services"]
-```
+![Flux MSI dans le pod applicatif : demande locale de jeton, assertion, jeton court et appel de l'API](assets/diagrams/msi-pod-flow.svg)
 
 - Le certificat et la clé privée sont montés **uniquement** dans le sidecar ;
   le conteneur applicatif ne voit aucun secret durable.
@@ -246,16 +160,7 @@ flowchart LR
 
 ## 6. Runtime et cycle de vie des workloads
 
-```mermaid
-flowchart TB
-    Spec["Ressource + spec/plan"] --> Controller["Contrôleur"]
-    Controller --> Unit["Unité systemd\nPodman pod"]
-    Unit --> App["Conteneur applicatif"]
-    Unit --> MSI["Sidecar MSI\ncertificat en lecture seule"]
-    Unit --> TLS["Sidecar TLS\nports publiés"]
-    App --> Data["Volume persistant\n<state-dir>/resources/<uid>"]
-    App --> Secrets["Secrets Podman"]
-```
+![Runtime et cycle de vie : unité systemd, pod Podman, conteneur applicatif, sidecars MSI/TLS, volume et secrets](assets/diagrams/workload-runtime.svg)
 
 - **`local-systemd-podman`** : chaque charge est un pod Podman
   `minicloud-<uid>-pod` écrit dans une unité systemd générée ; conteneur
