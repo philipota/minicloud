@@ -1,0 +1,106 @@
+package sharedservices
+
+import (
+	"strings"
+	"testing"
+)
+
+var sharedServiceEnvKeys = []string{
+	"MINICLOUD_CHAT_BACKEND_URL",
+	"MINICLOUD_CHAT_BEARER_TOKEN",
+	"MINICLOUD_CHAT_CA_PEM",
+	"MINICLOUD_CHAT_DOMAIN",
+	"MINICLOUD_DRIVE_BACKEND_URL",
+	"MINICLOUD_DRIVE_BEARER_TOKEN",
+	"MINICLOUD_DRIVE_CA_PEM",
+	"MINICLOUD_MEET_BACKEND_URL",
+	"MINICLOUD_MEET_BEARER_TOKEN",
+	"MINICLOUD_MEET_CA_PEM",
+	"MINICLOUD_MEET_AUDIENCE",
+	"MINICLOUD_MEET_ISSUER",
+	"MINICLOUD_MEET_DOMAIN",
+	"MINICLOUD_MEET_JWT_SECRET",
+	"MINICLOUD_MEET_PUBLIC_URL",
+	"MINICLOUD_VPN_BACKEND_URL",
+	"MINICLOUD_VPN_BEARER_TOKEN",
+	"MINICLOUD_VPN_CA_PEM",
+	"MINICLOUD_VPN_ENDPOINT",
+	"MINICLOUD_VPN_SERVER_PUBLIC_KEY",
+	"MINICLOUD_VPN_DNS",
+	"MINICLOUD_VPN_ALLOWED_IPS",
+	"MINICLOUD_VPN_MAX_PEERS",
+	"MINICLOUD_VPN_KEEPALIVE",
+}
+
+func clearSharedServiceEnv(t *testing.T) {
+	t.Helper()
+	for _, key := range sharedServiceEnvKeys {
+		t.Setenv(key, "")
+	}
+}
+
+func TestRuntimeFromEnvEmpty(t *testing.T) {
+	clearSharedServiceEnv(t)
+	rt, err := RuntimeFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt != nil {
+		t.Fatalf("expected nil runtime without configuration, got %+v", rt.ServiceIDs())
+	}
+}
+
+func TestRuntimeFromEnvHonorsConfiguredAdapters(t *testing.T) {
+	clearSharedServiceEnv(t)
+	keyPair, err := GenerateWireGuardKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MINICLOUD_CHAT_BACKEND_URL", "https://chat.example.test")
+	t.Setenv("MINICLOUD_CHAT_BEARER_TOKEN", "chat-env-token")
+	t.Setenv("MINICLOUD_CHAT_DOMAIN", "chat.example.test")
+	t.Setenv("MINICLOUD_DRIVE_BACKEND_URL", "https://drive.example.test")
+	t.Setenv("MINICLOUD_DRIVE_BEARER_TOKEN", "drive-env-token")
+	t.Setenv("MINICLOUD_MEET_BACKEND_URL", "https://meet.example.test")
+	t.Setenv("MINICLOUD_MEET_BEARER_TOKEN", "meet-env-token")
+	t.Setenv("MINICLOUD_MEET_DOMAIN", "meet.example.test")
+	t.Setenv("MINICLOUD_MEET_JWT_SECRET", "meet-env-jwt-secret")
+	t.Setenv("MINICLOUD_MEET_PUBLIC_URL", "https://meet.example.test")
+	t.Setenv("MINICLOUD_VPN_BACKEND_URL", "https://vpn.example.test")
+	t.Setenv("MINICLOUD_VPN_BEARER_TOKEN", "vpn-env-token")
+	t.Setenv("MINICLOUD_VPN_ENDPOINT", "vpn.example.test:51820")
+	t.Setenv("MINICLOUD_VPN_SERVER_PUBLIC_KEY", keyPair.PublicKey)
+	t.Setenv("MINICLOUD_VPN_DNS", "10.66.0.1, 1.1.1.1")
+	t.Setenv("MINICLOUD_VPN_ALLOWED_IPS", "10.66.0.0/24")
+	t.Setenv("MINICLOUD_VPN_MAX_PEERS", "2")
+	t.Setenv("MINICLOUD_VPN_KEEPALIVE", "25")
+
+	rt, err := RuntimeFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt == nil {
+		t.Fatal("expected runtime from env")
+	}
+	ids := strings.Join(rt.ServiceIDs(), ",")
+	if ids != "chat,drive,meet,vpn" {
+		t.Fatalf("configured services=%q", ids)
+	}
+	for _, id := range []string{ServiceChat, ServiceDrive, ServiceMeet, ServiceVPN} {
+		if !rt.Configured(id) {
+			t.Fatalf("service %s not configured", id)
+		}
+	}
+}
+
+func TestRuntimeFromEnvReturnsConfigurationErrors(t *testing.T) {
+	clearSharedServiceEnv(t)
+	t.Setenv("MINICLOUD_MEET_DOMAIN", "meet.example.test")
+	rt, err := RuntimeFromEnv()
+	if err == nil {
+		t.Fatal("expected invalid partial Meet configuration to fail")
+	}
+	if rt != nil {
+		t.Fatalf("runtime should be nil on error: %+v", rt.ServiceIDs())
+	}
+}

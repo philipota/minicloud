@@ -26,6 +26,7 @@ import (
 	"github.com/philipota/minicloud/internal/resources"
 	"github.com/philipota/minicloud/internal/secrets"
 	"github.com/philipota/minicloud/internal/settings"
+	"github.com/philipota/minicloud/internal/sharedservices"
 	"github.com/philipota/minicloud/internal/store"
 	"github.com/philipota/minicloud/internal/transit"
 	"github.com/philipota/minicloud/internal/vault"
@@ -41,23 +42,24 @@ type Config struct {
 	AppGID         int
 }
 type Deps struct {
-	Store      *store.Store
-	Settings   *settings.Service
-	Secrets    *secrets.Service
-	Vault      *vault.Service
-	Transit    *transit.Service
-	MFA        *mfa.Service
-	Audit      *audit.Logger
-	Auth       auth.Authenticator
-	Tokens     *auth.TokenService
-	Catalog    *catalog.Registry
-	Quota      *quota.Service
-	Ops        *operations.Manager
-	Resources  *resources.Service
-	SetupToken string
-	SigningKey *rsa.PrivateKey
-	PKI        *pki.Manager
-	Jobs       *jobs.Scheduler
+	Store          *store.Store
+	Settings       *settings.Service
+	Secrets        *secrets.Service
+	Vault          *vault.Service
+	Transit        *transit.Service
+	MFA            *mfa.Service
+	Audit          *audit.Logger
+	Auth           auth.Authenticator
+	Tokens         *auth.TokenService
+	Catalog        *catalog.Registry
+	Quota          *quota.Service
+	Ops            *operations.Manager
+	Resources      *resources.Service
+	SetupToken     string
+	SigningKey     *rsa.PrivateKey
+	PKI            *pki.Manager
+	Jobs           *jobs.Scheduler
+	SharedServices *sharedservices.Runtime
 }
 type routeMux struct {
 	*http.ServeMux
@@ -194,7 +196,11 @@ func New(cfg Config, deps Deps) (*Server, error) {
 		_ = s.AttachMessagingArtemis()
 		s.deps.Resources.AddDeletionHook(s.cleanupDeletedResource)
 	}
-	if rt := sharedServicesRuntimeFromEnv(); rt != nil {
+	rt := deps.SharedServices
+	if rt == nil {
+		rt = sharedServicesRuntimeFromEnv()
+	}
+	if rt != nil {
 		s.AttachSharedServicesRuntime(rt)
 	}
 	if err := s.SyncManagedIdentityCertificates(context.Background()); err != nil {

@@ -13,6 +13,7 @@ import (
 	"github.com/philipota/minicloud/internal/operations"
 	"github.com/philipota/minicloud/internal/quota"
 	"github.com/philipota/minicloud/internal/resources"
+	"github.com/philipota/minicloud/internal/sharedservices"
 	"github.com/philipota/minicloud/internal/store"
 )
 
@@ -108,6 +109,91 @@ func TestControllerRunsScheduledJobs(t *testing.T) {
 	}
 	if handler.callCount() != 1 {
 		t.Fatalf("handler runs=%d want=1 before interval", handler.callCount())
+	}
+}
+
+type controllerDirectoryAdapter struct {
+	serviceID string
+	mu        sync.Mutex
+	ensured   []sharedservices.Account
+}
+
+func (a *controllerDirectoryAdapter) ServiceID() string { return a.serviceID }
+func (a *controllerDirectoryAdapter) Ensure(_ context.Context, account sharedservices.Account) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.ensured = append(a.ensured, account)
+	return nil
+}
+func (a *controllerDirectoryAdapter) Update(context.Context, sharedservices.Account) error {
+	return nil
+}
+func (a *controllerDirectoryAdapter) Disable(context.Context, sharedservices.Account) error {
+	return nil
+}
+func (a *controllerDirectoryAdapter) Delete(context.Context, sharedservices.Account) error {
+	return nil
+}
+func (a *controllerDirectoryAdapter) Reconcile(context.Context) error { return nil }
+func (a *controllerDirectoryAdapter) ensuredAccounts() []sharedservices.Account {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]sharedservices.Account(nil), a.ensured...)
+}
+
+func TestControllerRunsSharedDirectoryJobHandler(t *testing.T) {
+	ctx := context.Background()
+	deps, st := newControllerJobsTestDeps(t)
+	ten, user := seedSharedServiceTenantUser(t, st, "acme", "alice")
+	adapter := &controllerDirectoryAdapter{serviceID: sharedservices.ServiceChat}
+	rt, err := sharedservices.NewRuntime(sharedservices.RuntimeConfig{
+		Adapters: map[string]sharedservices.Adapter{sharedservices.ServiceChat: adapter},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sched := jobs.NewScheduler(st, deps.Audit)
+	handler := jobs.NewSharedDirectoryHandler(st, rt)
+	if err := sched.Register(handler); err != nil {
+		t.Fatal(err)
+	}
+	deps.Jobs = sched
+	eng := New(deps)
+	fixedNow := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+
+	report, err := eng.RunOnce(ctx, fixedNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Jobs.Definitions != 1 || report.Jobs.Runs != 1 || report.Jobs.Succeeded != 1 ||
+		report.Jobs.Failed != 0 || len(report.Jobs.Errors) != 0 {
+		t.Fatalf("unexpected jobs report=%+v", report.Jobs)
+	}
+	if report.SharedServices.Accounts != 0 || report.SharedServices.Synced != 0 {
+		t.Fatalf("controller sync should remain unconfigured in this simulation: %+v", report.SharedServices)
+	}
+	calls := adapter.ensuredAccounts()
+	if len(calls) != 1 {
+		t.Fatalf("adapter Ensure calls=%d want=1", len(calls))
+	}
+	if calls[0].TenantUID != ten.UID || calls[0].PrincipalUID != user.UID ||
+		calls[0].Name != "alice" || calls[0].Email != "alice@example.test" {
+		t.Fatalf("unexpected adapter account=%+v", calls[0])
+	}
+	def, err := st.GetJobDefinition(ctx, handler.Name(), "platform")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if def.Status != "succeeded" || def.Cursor == "" {
+		t.Fatalf("unexpected job definition=%+v", def)
+	}
+	runs, err := st.ListJobRuns(ctx, handler.Name(), "platform", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 1 || runs[0].Processed != 4 || runs[0].Succeeded != 1 ||
+		runs[0].Skipped != 3 || runs[0].Failed != 0 || runs[0].CursorAfter == "" {
+		t.Fatalf("unexpected job runs=%+v", runs)
 	}
 }
 
