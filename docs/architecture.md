@@ -267,7 +267,8 @@ Documentation complète : [docs/](README.md)
   ressource), actions `put-channel`, `delete-channel`, `publish`,
   `clear-messages`, API `GET/POST /api/v1/notify/{uid}/messages` avec RBAC et
   audit. Les canaux `ntfy` sont livrés en HTTP vers un backend ntfy (titre,
-  message, jeton optionnel `tokenSecret` résolu depuis le KeyVault) ; les
+  message, jeton optionnel `tokenSecret` résolu depuis le KeyVault, exposé
+  côté OpenTofu par `minicloud_notify_channel.token_secret`) ; les
   canaux `webhook` restent stockés sans livraison sortante. L'ancien alias
   `notify/gotify` résout vers ce même backend natif.
 - **MiniCloud KeyVault** (`security/keyvault`, backend natif sans conteneur) :

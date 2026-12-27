@@ -218,6 +218,9 @@ func TestNotifyChannelResource(t *testing.T) {
 			t.Fatalf("notify %s schema=%+v", field, res.Schema[field])
 		}
 	}
+	if res.Schema["token_secret"] == nil || res.Schema["token_secret"].ForceNew {
+		t.Fatalf("notify token_secret schema=%+v", res.Schema["token_secret"])
+	}
 
 	var mu sync.Mutex
 	channels := map[string]any{}
@@ -251,7 +254,11 @@ func TestNotifyChannelResource(t *testing.T) {
 		name, _ := body["name"].(string)
 		kind, _ := body["type"].(string)
 		target, _ := body["target"].(string)
-		channels[name] = map[string]any{"name": name, "type": kind, "target": target}
+		ch := map[string]any{"name": name, "type": kind, "target": target}
+		if tokenSecret, _ := body["tokenSecret"].(string); tokenSecret != "" {
+			ch["tokenSecret"] = tokenSecret
+		}
+		channels[name] = ch
 		mu.Unlock()
 		writeJSON(t, w, 200, map[string]any{"uid": "op-put", "status": "Succeeded"})
 	})
@@ -278,6 +285,7 @@ func TestNotifyChannelResource(t *testing.T) {
 	d := schema.TestResourceDataRaw(t, res.Schema, map[string]any{
 		"project": "prod", "resource_group": "data", "resource": "alerts",
 		"name": "ops", "type": "webhook", "target": "https://example.test/hook",
+		"token_secret": "ntfy-token",
 	})
 	if diags := res.CreateContext(ctx, d, meta); diags.HasError() {
 		t.Fatalf("notify create diags=%v", diags)
@@ -286,28 +294,29 @@ func TestNotifyChannelResource(t *testing.T) {
 		t.Fatalf("notify create id=%q", d.Id())
 	}
 	mu.Lock()
-	if len(putParams) != 1 || putParams[0]["name"] != "ops" || putParams[0]["type"] != "webhook" || putParams[0]["target"] != "https://example.test/hook" {
+	if len(putParams) != 1 || putParams[0]["name"] != "ops" || putParams[0]["type"] != "webhook" || putParams[0]["target"] != "https://example.test/hook" || putParams[0]["tokenSecret"] != "ntfy-token" {
 		mu.Unlock()
 		t.Fatalf("notify put params=%v", putParams)
 	}
 	mu.Unlock()
 
-	if diags := res.ReadContext(ctx, d, meta); diags.HasError() || d.Id() == "" || d.Get("type") != "webhook" || d.Get("target") != "https://example.test/hook" {
-		t.Fatalf("notify read id=%q type=%q target=%q diags=%v", d.Id(), d.Get("type"), d.Get("target"), diags)
+	if diags := res.ReadContext(ctx, d, meta); diags.HasError() || d.Id() == "" || d.Get("type") != "webhook" || d.Get("target") != "https://example.test/hook" || d.Get("token_secret") != "ntfy-token" {
+		t.Fatalf("notify read id=%q type=%q target=%q token_secret=%q diags=%v", d.Id(), d.Get("type"), d.Get("target"), d.Get("token_secret"), diags)
 	}
 
 	// Server-side drift of channel target is reflected by Read.
 	mu.Lock()
 	channels["ops"] = map[string]any{"name": "ops", "type": "email", "target": "ops@example.test"}
 	mu.Unlock()
-	if diags := res.ReadContext(ctx, d, meta); diags.HasError() || d.Get("type") != "email" || d.Get("target") != "ops@example.test" {
-		t.Fatalf("notify drift read type=%q target=%q diags=%v", d.Get("type"), d.Get("target"), diags)
+	if diags := res.ReadContext(ctx, d, meta); diags.HasError() || d.Get("type") != "email" || d.Get("target") != "ops@example.test" || d.Get("token_secret") != "" {
+		t.Fatalf("notify drift read type=%q target=%q token_secret=%q diags=%v", d.Get("type"), d.Get("target"), d.Get("token_secret"), diags)
 	}
 
 	// Update in place via put-channel.
 	upd := schema.TestResourceDataRaw(t, res.Schema, map[string]any{
 		"project": "prod", "resource_group": "data", "resource": "alerts",
 		"name": "ops", "type": "webhook", "target": "https://example.test/v2",
+		"token_secret": "ntfy-token-v2",
 	})
 	upd.SetId(d.Id())
 	if diags := res.UpdateContext(ctx, upd, meta); diags.HasError() {
@@ -315,7 +324,7 @@ func TestNotifyChannelResource(t *testing.T) {
 	}
 	mu.Lock()
 	last := putParams[len(putParams)-1]
-	if last["name"] != "ops" || last["type"] != "webhook" || last["target"] != "https://example.test/v2" {
+	if last["name"] != "ops" || last["type"] != "webhook" || last["target"] != "https://example.test/v2" || last["tokenSecret"] != "ntfy-token-v2" {
 		mu.Unlock()
 		t.Fatalf("notify update params=%v", last)
 	}
