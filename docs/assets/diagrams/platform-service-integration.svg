@@ -1,0 +1,217 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 930" width="1200" height="930" role="img" aria-labelledby="diagram-title diagram-desc">
+  <title id="diagram-title">Socle d&#x27;intégration unifié MiniCloud : ServiceController et IntegrationAdapters</title>
+  <desc id="diagram-desc">MiniCloud Identity et les sources déclaratives alimentent un ServiceController générique et un scheduler de jobs persistants, qui pilotent des adaptateurs d&#x27;intégration par capacités vers les services SaaS, PaaS et natifs.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-sm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+    </marker>
+    <symbol id="ic-identity" viewBox="0 0 64 64">
+      <path d="M32 7l19 6.5V28c0 12.5-8 21-19 27-11-6-19-14.5-19-27V13.5L32 7z" fill="#ddd6fe" stroke="#6d28d9" stroke-width="3.5" stroke-linejoin="round"/>
+      <circle cx="32" cy="27.5" r="5" fill="none" stroke="#4c1d95" stroke-width="3.5"/>
+      <path d="M32 32.5v11m0-4.5h5" fill="none" stroke="#4c1d95" stroke-width="3.5" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="ic-api" viewBox="0 0 64 64">
+      <rect x="8" y="10" width="48" height="44" rx="9" fill="#cbd5e1" stroke="#475569" stroke-width="3.5"/>
+      <path d="M25 24l-7 8 7 8M39 24l7 8-7 8M35 20l-6 24" fill="none" stroke="#1e293b" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="ic-gear" viewBox="0 0 64 64">
+      <path d="M27 8h10l2 7 6 3 7-2 5 9-5 6v7l5 6-5 9-7-2-6 3-2 7H27l-2-7-6-3-7 2-5-9 5-6v-7l-5-6 5-9 7 2 6-3 2-7z" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="3.5" stroke-linejoin="round"/>
+      <circle cx="32" cy="32" r="8" fill="#dbeafe" stroke="#1e3a8a" stroke-width="3.5"/>
+    </symbol>
+    <symbol id="ic-cube" viewBox="0 0 64 64">
+      <path d="M32 7l20 11v28L32 57 12 46V18L32 7z" fill="#fde68a" stroke="#b45309" stroke-width="3.5" stroke-linejoin="round"/>
+      <path d="M12 18l20 11 20-11M32 29v28" fill="none" stroke="#92400e" stroke-width="3.5"/>
+    </symbol>
+    <symbol id="ic-cloud" viewBox="0 0 64 64">
+      <path d="M19 49h27a11 11 0 0 0 1-22 16 16 0 0 0-30-4A13 13 0 0 0 19 49z" fill="#ccfbf1" stroke="#0f766e" stroke-width="3.5" stroke-linejoin="round"/>
+      <path d="M24 34h16M32 26v16" fill="none" stroke="#0f766e" stroke-width="3.5" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="ic-db" viewBox="0 0 64 64">
+      <ellipse cx="32" cy="15" rx="21" ry="8" fill="#fde68a" stroke="#b45309" stroke-width="3.5"/>
+      <path d="M11 15v16c0 4.5 9.5 8 21 8s21-3.5 21-8V15" fill="#fef3c7" stroke="#b45309" stroke-width="3.5"/>
+      <path d="M11 31v16c0 4.5 9.5 8 21 8s21-3.5 21-8V31" fill="#fef3c7" stroke="#b45309" stroke-width="3.5"/>
+      <path d="M11 31c0 4.5 9.5 8 21 8s21-3.5 21-8" fill="none" stroke="#b45309" stroke-width="3.5"/>
+    </symbol>
+    <symbol id="ic-audit" viewBox="0 0 64 64">
+      <rect x="13" y="9" width="38" height="46" rx="6" fill="#ede9fe" stroke="#6d28d9" stroke-width="3.5"/>
+      <path d="M22 21h20M22 30h20M22 39h12" fill="none" stroke="#6d28d9" stroke-width="3.5" stroke-linecap="round"/>
+      <circle cx="43" cy="44" r="7" fill="#c4b5fd" stroke="#4c1d95" stroke-width="3.5"/>
+      <path d="M43 40v4l3 2" fill="none" stroke="#4c1d95" stroke-width="3" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="ic-lock" viewBox="0 0 64 64">
+      <rect x="12" y="28" width="40" height="28" rx="7" fill="#fde68a" stroke="#b45309" stroke-width="3.5"/>
+      <path d="M21 28v-8a11 11 0 0 1 22 0v8" fill="none" stroke="#92400e" stroke-width="3.5" stroke-linecap="round"/>
+      <circle cx="32" cy="40" r="4" fill="#92400e"/>
+      <path d="M32 44v5" stroke="#92400e" stroke-width="3.5" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="ic-layers" viewBox="0 0 64 64">
+      <path d="M32 9l24 11-24 11L8 20 32 9z" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="3.5" stroke-linejoin="round"/>
+      <path d="M8 31l24 11 24-11M8 42l24 11 24-11" fill="none" stroke="#1d4ed8" stroke-width="3.5" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="ic-terminal" viewBox="0 0 64 64">
+      <rect x="8" y="12" width="48" height="40" rx="7" fill="#e2e8f0" stroke="#475569" stroke-width="3.5"/>
+      <path d="M8 24h48" stroke="#475569" stroke-width="3.5"/>
+      <circle cx="16.5" cy="18" r="2" fill="#475569"/><circle cx="23" cy="18" r="2" fill="#475569"/>
+      <path d="M20 33l6 4-6 4M31 41h11" fill="none" stroke="#1e293b" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="ic-portal" viewBox="0 0 64 64">
+      <rect x="8" y="12" width="48" height="40" rx="7" fill="#e2e8f0" stroke="#475569" stroke-width="3.5"/>
+      <path d="M8 24h48" stroke="#475569" stroke-width="3.5"/>
+      <circle cx="16.5" cy="18" r="2" fill="#475569"/><circle cx="23" cy="18" r="2" fill="#475569"/>
+      <rect x="15" y="30" width="13" height="14" rx="2" fill="#cbd5e1" stroke="#475569" stroke-width="3"/>
+      <path d="M34 33h14M34 40h10" stroke="#475569" stroke-width="3.5" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="ic-file" viewBox="0 0 64 64">
+      <path d="M16 8h22l11 11v37c0 3-2 5-5 5H16c-3 0-6-2-6-5V14c0-4 3-6 6-6z" fill="#fef3c7" stroke="#b45309" stroke-width="3.5" stroke-linejoin="round"/>
+      <path d="M38 8v12h11" fill="none" stroke="#b45309" stroke-width="3.5"/>
+      <path d="M20 34h24M20 43h18" stroke="#b45309" stroke-width="3.5" stroke-linecap="round"/>
+    </symbol>
+  </defs>
+  <style>
+    text { font-family: Roboto, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .cluster-title { font-size: 14px; font-weight: 700; letter-spacing: 0.6px; fill: #475569; }
+    .node-title { font-size: 16px; font-weight: 700; }
+    .node-title-sm { font-size: 14px; font-weight: 700; }
+    .node-sub { font-size: 13px; font-weight: 500; fill: #334155; }
+    .node-sub-sm { font-size: 12px; font-weight: 500; fill: #334155; }
+    .edge { fill: none; stroke: #475569; stroke-width: 2.3; marker-end: url(#arrow); }
+    .edge-thin { fill: none; stroke: #64748b; stroke-width: 1.9; marker-end: url(#arrow-sm); }
+    .edge-dashed { fill: none; stroke: #64748b; stroke-width: 1.9; stroke-dasharray: 6 5; marker-end: url(#arrow-sm); }
+    .edge-label { font-size: 13px; font-weight: 600; fill: #1e293b; paint-order: stroke; stroke: #ffffff; stroke-width: 3px; stroke-linejoin: round; }
+    .edge-label-sm { font-size: 11.5px; font-weight: 600; fill: #334155; paint-order: stroke; stroke: #ffffff; stroke-width: 3px; stroke-linejoin: round; }
+    .diagram-title { font-size: 21px; font-weight: 700; fill: #0f172a; }
+    .diagram-sub { font-size: 14px; font-weight: 500; fill: #475569; }
+    .phase-label { font-size: 12px; font-weight: 800; letter-spacing: 0.8px; fill: #64748b; }
+    .chip { font-size: 11.5px; font-weight: 600; fill: #1e293b; }
+    .chip-muted { font-size: 11px; font-weight: 500; fill: #475569; }
+  </style>
+  <rect x="0" y="0" width="1200" height="930" fill="#ffffff"/>
+  <text class="diagram-title" x="24" y="44">Socle d&#x27;intégration unifié — ServiceController &amp; IntegrationAdapters</text>
+  <text class="diagram-sub" x="24" y="68">MiniCloud source de vérité · réconciliation par capacités · backends SaaS, PaaS et natifs</text>
+  <rect x="24" y="88" width="1152" height="84" rx="16" fill="#f8fafc" stroke="#cbd5e1" stroke-width="2"/>
+  <text class="cluster-title" x="44" y="112">SURFACES UNIFORMES — même API, CLI, portail, OpenTofu/SDK</text>
+  <rect x="44" y="122" width="264" height="36" rx="9" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+  <text class="node-title-sm" x="176" y="138" text-anchor="middle" fill="#1e3a8a">API REST</text>
+  <text class="node-sub-sm" x="176" y="151" text-anchor="middle" fill="#1e3a8a">/api/v1 · jobs · intégrations</text>
+  <rect x="328" y="122" width="264" height="36" rx="9" fill="#f1f5f9" stroke="#64748b" stroke-width="2"/>
+  <text class="node-title-sm" x="460" y="138" text-anchor="middle" fill="#0f172a">CLI minicloudctl</text>
+  <text class="node-sub-sm" x="460" y="151" text-anchor="middle" fill="#0f172a">platform integrations · jobs · credentials</text>
+  <rect x="612" y="122" width="264" height="36" rx="9" fill="#f1f5f9" stroke="#64748b" stroke-width="2"/>
+  <text class="node-title-sm" x="744" y="138" text-anchor="middle" fill="#0f172a">Portail SvelteKit</text>
+  <text class="node-sub-sm" x="744" y="151" text-anchor="middle" fill="#0f172a">santé · droits effectifs · jobs</text>
+  <rect x="896" y="122" width="264" height="36" rx="9" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+  <text class="node-title-sm" x="1028" y="138" text-anchor="middle" fill="#78350f">OpenTofu / SDK</text>
+  <text class="node-sub-sm" x="1028" y="151" text-anchor="middle" fill="#78350f">déclaratif · lecture état · actions</text>
+  <rect x="24" y="196" width="268" height="710" rx="16" fill="#f8fafc" stroke="#c4b5fd" stroke-width="2"/>
+  <text class="cluster-title" x="44" y="222">SOURCES DE VÉRITÉ</text>
+  <rect x="40" y="242" width="236" height="146" rx="12" fill="#ede9fe" stroke="#7c3aed" stroke-width="2.5"/>
+  <use href="#ic-identity" x="148" y="252" width="20" height="20"/>
+  <text class="node-title" x="158" y="288" text-anchor="middle" fill="#4c1d95">MiniCloud Identity</text>
+  <text class="node-sub-sm" x="158" y="309" text-anchor="middle" fill="#4c1d95">Utilisateurs · groupes effectifs</text>
+  <text class="node-sub-sm" x="158" y="326" text-anchor="middle" fill="#4c1d95">Rôles applicatifs + mappings</text>
+  <text class="node-sub-sm" x="158" y="343" text-anchor="middle" fill="#4c1d95">OIDC apps gérées · RBAC / portées</text>
+  <text class="node-sub-sm" x="158" y="360" text-anchor="middle" fill="#4c1d95">Tokens et sessions révocables</text>
+  <rect x="40" y="408" width="236" height="132" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2.5"/>
+  <use href="#ic-file" x="148" y="418" width="20" height="20"/>
+  <text class="node-title-sm" x="158" y="454" text-anchor="middle" fill="#0c4a6e">État désiré déclaratif</text>
+  <text class="node-sub-sm" x="158" y="475" text-anchor="middle" fill="#0c4a6e">Specs ressources PaaS</text>
+  <text class="node-sub-sm" x="158" y="492" text-anchor="middle" fill="#0c4a6e">Config services partagés</text>
+  <text class="node-sub-sm" x="158" y="509" text-anchor="middle" fill="#0c4a6e">Tombstones · outbox · dirty</text>
+  <rect x="40" y="560" width="236" height="146" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2.5"/>
+  <use href="#ic-db" x="148" y="570" width="20" height="20"/>
+  <text class="node-title" x="158" y="606" text-anchor="middle" fill="#78350f">Store Ent</text>
+  <text class="node-sub-sm" x="158" y="627" text-anchor="middle" fill="#78350f">État désiré + observé</text>
+  <text class="node-sub-sm" x="158" y="644" text-anchor="middle" fill="#78350f">Comptes rattachés · tombstones</text>
+  <text class="node-sub-sm" x="158" y="661" text-anchor="middle" fill="#78350f">JobDefinition · JobRun</text>
+  <text class="node-sub-sm" x="158" y="678" text-anchor="middle" fill="#78350f">Audit expurgé</text>
+  <rect x="40" y="726" width="236" height="144" rx="12" fill="#fef3c7" stroke="#b45309" stroke-width="2.5"/>
+  <use href="#ic-lock" x="148" y="736" width="20" height="20"/>
+  <text class="node-title-sm" x="158" y="772" text-anchor="middle" fill="#78350f">Secrets &amp; break-glass</text>
+  <text class="node-sub-sm" x="158" y="793" text-anchor="middle" fill="#78350f">Références KeyVault / déploiement</text>
+  <text class="node-sub-sm" x="158" y="810" text-anchor="middle" fill="#78350f">Rotation sans valeur en clair</text>
+  <text class="node-sub-sm" x="158" y="827" text-anchor="middle" fill="#78350f">Admins de secours réservés</text>
+  <text class="node-sub-sm" x="158" y="844" text-anchor="middle" fill="#78350f">aux opérations</text>
+  <rect x="324" y="196" width="432" height="710" rx="16" fill="#f8fafc" stroke="#93c5fd" stroke-width="2"/>
+  <text class="cluster-title" x="344" y="222">SERVICE CONTROLLER — MOTEUR GÉNÉRIQUE</text>
+  <rect x="340" y="242" width="400" height="148" rx="12" fill="#ede9fe" stroke="#7c3aed" stroke-width="2.5"/>
+  <use href="#ic-gear" x="524" y="252" width="24" height="24"/>
+  <text class="node-title" x="540" y="290" text-anchor="middle" fill="#4c1d95">Scheduler de jobs persistants</text>
+  <text class="node-sub-sm" x="540" y="312" text-anchor="middle" fill="#4c1d95">JobDefinition · intervalle · portée · priorité</text>
+  <text class="node-sub-sm" x="540" y="329" text-anchor="middle" fill="#4c1d95">Lease leader · curseurs · batching</text>
+  <text class="node-sub-sm" x="540" y="346" text-anchor="middle" fill="#4c1d95">Retry / backoff · reprise après crash</text>
+  <text class="node-sub-sm" x="540" y="363" text-anchor="middle" fill="#4c1d95">Déclenchement manuel asynchrone</text>
+  <rect x="340" y="426" width="400" height="214" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2.8"/>
+  <use href="#ic-gear" x="540" y="438" width="22" height="22"/>
+  <text class="node-title" x="540" y="478" text-anchor="middle" fill="#1e3a8a">ServiceController</text>
+  <text class="node-sub-sm" x="540" y="500" text-anchor="middle" fill="#1e3a8a">Résolution de l&#x27;état désiré par instance</text>
+  <text class="node-sub-sm" x="540" y="517" text-anchor="middle" fill="#1e3a8a">Observation &amp; détection de dérive</text>
+  <text class="node-sub-sm" x="540" y="534" text-anchor="middle" fill="#1e3a8a">Planification / application idempotente</text>
+  <text class="node-sub-sm" x="540" y="551" text-anchor="middle" fill="#1e3a8a">Réparation auto · tombstones · quarantaine</text>
+  <text class="node-sub-sm" x="540" y="568" text-anchor="middle" fill="#1e3a8a">Isolation des pannes par scope / instance</text>
+  <text class="node-sub-sm" x="540" y="585" text-anchor="middle" fill="#1e3a8a">Aucun code backend-spécifique</text>
+  <text class="node-sub-sm" x="540" y="610" text-anchor="middle" fill="#1e3a8a" font-weight="700">priorité haute : révocations (SLA 30 s)</text>
+  <rect x="340" y="664" width="400" height="204" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2.5"/>
+  <use href="#ic-layers" x="526" y="674" width="24" height="24"/>
+  <text class="node-title" x="540" y="714" text-anchor="middle" fill="#0c4a6e">ServiceIntegration &amp; capacités</text>
+  <text class="node-sub-sm" x="540" y="736" text-anchor="middle" fill="#0c4a6e">kind = saas | paas | native · serviceId · instanceId</text>
+  <text class="node-sub-sm" x="540" y="753" text-anchor="middle" fill="#0c4a6e">Capacités déclarées : oidc · directory-sync · roles</text>
+  <text class="node-sub-sm" x="540" y="770" text-anchor="middle" fill="#0c4a6e">credentials · policy · probe · backup · reconcile</text>
+  <text class="node-sub-sm" x="540" y="787" text-anchor="middle" fill="#0c4a6e">break-glass · endpoints · refs secrets</text>
+  <text class="node-sub-sm" x="540" y="812" text-anchor="middle" fill="#0c4a6e">Même contrat pour tous les services</text>
+  <text class="node-sub-sm" x="540" y="829" text-anchor="middle" fill="#0c4a6e">Les providers PaaS / adaptateurs existants sont encapsulés</text>
+  <rect x="780" y="196" width="396" height="710" rx="16" fill="#f8fafc" stroke="#86efac" stroke-width="2"/>
+  <text class="cluster-title" x="800" y="222">ADAPTATEURS D&#x27;INTÉGRATION — PAR CAPACITÉ</text>
+  <rect x="800" y="242" width="356" height="58" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="2.2"/>
+  <text class="node-title-sm" x="818" y="267" fill="#14532d">DeploymentAdapter</text>
+  <text class="node-sub-sm" x="818" y="286" fill="#14532d">Cycle de vie / déploiement — providers PaaS existants</text>
+  <rect x="800" y="310" width="356" height="58" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="2.2"/>
+  <text class="node-title-sm" x="818" y="335" fill="#4c1d95">DirectoryAdapter</text>
+  <text class="node-sub-sm" x="818" y="354" fill="#4c1d95">Comptes · groupes effectifs · rôles (Ensure/Update/Disable/Delete)</text>
+  <rect x="800" y="378" width="356" height="58" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="2.2"/>
+  <text class="node-title-sm" x="818" y="403" fill="#78350f">CredentialAdapter</text>
+  <text class="node-sub-sm" x="818" y="422" fill="#78350f">Credentials courts · révocation · brokers SQL/S3/Messaging/VPN</text>
+  <rect x="800" y="446" width="356" height="58" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="2.2"/>
+  <text class="node-title-sm" x="818" y="471" fill="#78350f">PolicyAdapter</text>
+  <text class="node-sub-sm" x="818" y="490" fill="#78350f">ACL · politiques · rôles backend réconciliés</text>
+  <rect x="800" y="514" width="356" height="58" rx="10" fill="#ccfbf1" stroke="#0d9488" stroke-width="2.2"/>
+  <text class="node-title-sm" x="818" y="539" fill="#115e59">Probe / BackupAdapter</text>
+  <text class="node-sub-sm" x="818" y="558" fill="#115e59">Santé · sauvegarde · restauration</text>
+  <rect x="800" y="594" width="356" height="280" rx="12" fill="#f1f5f9" stroke="#64748b" stroke-width="2.2"/>
+  <use href="#ic-cloud" x="962" y="604" width="30" height="30"/>
+  <text class="node-title" x="978" y="658" text-anchor="middle" fill="#0f172a">Instances &amp; backends</text>
+  <rect x="818" y="678" width="320" height="40" rx="8" fill="#ccfbf1" stroke="#0d9488" stroke-width="1.8"/>
+  <text class="node-title-sm" x="832" y="695" font-size="12.5" fill="#115e59">SaaS partagés</text>
+  <text class="node-sub-sm" x="832" y="710" font-size="10.8" fill="#115e59">Chat · Meet · Drive · VPN · Git (contrat HTTP)</text>
+  <rect x="818" y="724" width="320" height="40" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="1.8"/>
+  <text class="node-title-sm" x="832" y="741" font-size="12.5" fill="#14532d">PaaS dédiés</text>
+  <text class="node-sub-sm" x="832" y="756" font-size="10.8" fill="#14532d">Forgejo · Drive · SQL · S3 · Artemis · VPN · Web</text>
+  <rect x="818" y="770" width="320" height="40" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.8"/>
+  <text class="node-title-sm" x="832" y="787" font-size="12.5" fill="#4c1d95">Services natifs</text>
+  <text class="node-sub-sm" x="832" y="802" font-size="10.8" fill="#4c1d95">Identity · KeyVault · DNS · Notify · DB Studio</text>
+  <rect x="818" y="816" width="320" height="40" rx="8" fill="#e2e8f0" stroke="#475569" stroke-width="1.8"/>
+  <text class="node-title-sm" x="832" y="833" font-size="12.5" fill="#1e293b">Infrastructure</text>
+  <text class="node-sub-sm" x="832" y="848" font-size="10.8" fill="#1e293b">Ingress · PKI · sidecars · caches (sans identité user)</text>
+  <path class="edge" d="M 600 172 L 600 196 L 560 196 L 560 242"/>
+  <text class="edge-label-sm" x="610" y="187" text-anchor="start">déclarer · lancer · suivre</text>
+  <path class="edge" d="M 276 314 L 310 314 L 310 480 L 338 480"/>
+  <text class="edge-label-sm" x="286" y="292" text-anchor="middle">désiré</text>
+  <path class="edge" d="M 276 474 L 312 474 L 312 510 L 338 510"/>
+  <path class="edge" d="M 276 632 L 312 632 L 312 548 L 338 548"/>
+  <path class="edge-dashed" d="M 338 590 L 300 590 L 300 700 L 276 700"/>
+  <text class="edge-label-sm" x="310" y="716" text-anchor="end">état · audit</text>
+  <path class="edge" d="M 540 390 L 540 424"/>
+  <text class="edge-label-sm" x="552" y="411" text-anchor="start">tick dû / JobRun</text>
+  <path class="edge" d="M 540 640 L 540 662"/>
+  <text class="edge-label-sm" x="552" y="655" text-anchor="start">contrat de capacités</text>
+  <path class="edge" d="M 740 486 L 762 486 L 762 270 L 798 270"/>
+  <text class="edge-label-sm" x="753" y="458" text-anchor="middle">dispatch</text>
+  <path class="edge" d="M 978 520 L 978 592"/>
+  <text class="edge-label-sm" x="990" y="562" text-anchor="start">API / CLI / HTTP</text>
+  <path class="edge-dashed" d="M 798 640 L 776 640 L 776 650 L 742 650"/>
+  <text class="edge-label-sm" x="786" y="624" text-anchor="end">observé · santé</text>
+  <path class="edge-dashed" d="M 798 478 L 780 478 L 780 542 L 742 542"/>
+  <text class="edge-label-sm" x="774" y="504" text-anchor="end">remontée</text>
+</svg>
