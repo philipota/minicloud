@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/philipota/minicloud/internal/domain"
 )
 
 func writeTestFile(path string, data []byte) error {
@@ -139,7 +141,7 @@ func TestChatAdapterProvisionUpdateDisableDelete(t *testing.T) {
 	account := Account{
 		UID: "acct-1", TenantUID: "tenant-1", PrincipalUID: "user-1", ServiceID: ServiceChat,
 		ExternalID: "tenant-1:alice", Name: "Alice", Email: "alice@example.test",
-		Groups: []string{"family", "operators"}, Status: "Active",
+		Groups: []string{"family", "operators"}, Roles: []string{"member", "moderator"}, Status: "Active",
 	}
 	if err := adapter.Ensure(ctx, account); err != nil {
 		t.Fatalf("ensure: %v", err)
@@ -157,6 +159,10 @@ func TestChatAdapterProvisionUpdateDisableDelete(t *testing.T) {
 	groups, _ := stored["groups"].([]any)
 	if len(groups) != 2 || groups[0] != "family" || groups[1] != "operators" {
 		t.Fatalf("groups=%v", stored["groups"])
+	}
+	roles, _ := stored["roles"].([]any)
+	if len(roles) != 2 || roles[0] != "member" || roles[1] != "moderator" {
+		t.Fatalf("roles=%v", stored["roles"])
 	}
 	account.Groups = []string{"operators"}
 	account.Name = "Alice Updated"
@@ -233,6 +239,10 @@ func TestDriveAdapterProvisionQuotaDisableDelete(t *testing.T) {
 	if stored["quotaBytes"].(float64) != float64(5<<30) || stored["personalSpace"] != true || stored["oidc"] != true || stored["disabled"] != false {
 		t.Fatalf("drive payload=%v", stored)
 	}
+	driveRoles, ok := stored["roles"].([]any)
+	if !ok || len(driveRoles) != 0 {
+		t.Fatalf("drive roles must be empty array: %v", stored["roles"])
+	}
 	account.Quota = 20 << 30
 	account.Email = "bob+new@example.test"
 	if err := adapter.Update(ctx, account); err != nil {
@@ -270,6 +280,38 @@ func TestDriveAdapterProvisionQuotaDisableDelete(t *testing.T) {
 	}
 	if err := adapter.Ensure(ctx, Account{TenantUID: "t1", PrincipalUID: "u1", ServiceID: ServiceMeet, ExternalID: "t1:x"}); err == nil {
 		t.Fatal("wrong service accepted")
+	}
+}
+
+func TestAccountFromDomainCopiesProfileFields(t *testing.T) {
+	account := AccountFromDomain(domain.SharedServiceAccount{
+		UID: "acct-1", TenantUID: "t1", PrincipalUID: "u1", ServiceID: ServiceChat,
+		ExternalID: "t1:alice", Status: "Active",
+		Name: "Alice", Email: "alice@example.test",
+		Groups: []string{"family", "operators"}, Roles: []string{"member"},
+	})
+	if account.Name != "Alice" || account.Email != "alice@example.test" {
+		t.Fatalf("profile fields not copied: %+v", account)
+	}
+	if strings.Join(account.Groups, ",") != "family,operators" || strings.Join(account.Roles, ",") != "member" {
+		t.Fatalf("groups/roles not copied: %+v", account)
+	}
+}
+
+func TestAccountPayloadRolesAlwaysArray(t *testing.T) {
+	payload := baseAccountPayload(ServiceChat, Account{
+		TenantUID: "t1", PrincipalUID: "u1", ExternalID: "t1:alice",
+	}, false)
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if string(decoded["roles"]) != "[]" {
+		t.Fatalf("nil roles encoded as %s, want [] (payload=%s)", decoded["roles"], raw)
 	}
 }
 

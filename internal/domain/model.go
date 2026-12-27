@@ -227,6 +227,10 @@ type SharedServiceAccount struct {
 	LastSyncedAt *time.Time `json:"lastSyncedAt,omitempty"`
 	CreatedAt    time.Time  `json:"createdAt"`
 	UpdatedAt    time.Time  `json:"updatedAt"`
+	Name         string     `json:"-"`
+	Email        string     `json:"-"`
+	Groups       []string   `json:"-"`
+	Roles        []string   `json:"-"`
 }
 
 type SharedMeeting struct {
