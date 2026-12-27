@@ -664,6 +664,8 @@ func TestSanitizeError(t *testing.T) {
 		{"client_secret=shh", "shh"},
 		{"GITHUB_TOKEN=" + "ghp_1234567890", "ghp_1234567890"},
 		{"Authorization: Basic " + "dXNlcjpwYXNz", "dXNlcjpwYXNz"},
+		{"authorization_header=abc123", "abc123"},
+		{"authorization_header: " + "dXNlcjpwYXNz", "dXNlcjpwYXNz"},
 		{"password is abc", "abc"},
 		{"x-api-key: " + "keyvalue", "keyvalue"},
 		{"password = \"two words\"", "two words"},

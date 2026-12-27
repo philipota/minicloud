@@ -8,9 +8,10 @@ import (
 
 var (
 	// authorizationPattern aggressively removes the value of Authorization
-	// headers/fields, including scheme-prefixed credentials such as
+	// headers/fields (including prefixed/suffixed keys such as
+	// authorization_header), including scheme-prefixed credentials such as
 	// "Authorization: Basic <token>".
-	authorizationPattern = regexp.MustCompile(`(?i)([A-Za-z0-9_-]*authorization)(\s*[:=]\s*|\s+)[^\r\n,;]+`)
+	authorizationPattern = regexp.MustCompile(`(?i)([A-Za-z0-9_-]*authorization[A-Za-z0-9_-]*)(\s*[:=]\s*|\s+)[^\r\n,;]+`)
 	// secretPattern matches common credential keywords with arbitrary
 	// snake/kebab/case prefixes or suffixes (access_token, GITHUB_TOKEN,
 	// client_secret, x-api-key, ...), explicit ":"/"=" separators, and
