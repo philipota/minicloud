@@ -1,61 +1,13 @@
 package server
 
 import (
-	"context"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/sharedservices"
 )
-
-// syncSharedServiceAccounts applies the MiniCloud user lifecycle to the
-// configured external shared-service adapters. It is retained as a legacy
-// helper for direct tests; HTTP directory handlers only persist desired state
-// and let the controller/jobs reconcile it asynchronously.
-func (s *Server) syncSharedServiceAccounts(ctx context.Context, tenantUID, principalUID string, accounts []domain.SharedServiceAccount) {
-	rt := s.SharedServicesRuntime()
-	if rt == nil {
-		return
-	}
-	if len(accounts) == 0 {
-		if all, err := s.deps.Store.ListSharedServiceAccounts(ctx, tenantUID, ""); err == nil {
-			for _, account := range all {
-				if account.PrincipalUID == principalUID {
-					accounts = append(accounts, account)
-				}
-			}
-		}
-	}
-	for _, account := range accounts {
-		if account.PrincipalUID != principalUID {
-			continue
-		}
-		_ = rt.Sync(ctx, account)
-	}
-}
-
-func (s *Server) deleteSharedServiceAccounts(ctx context.Context, tenantUID string, accounts []domain.SharedServiceAccount) {
-	rt := s.SharedServicesRuntime()
-	if rt == nil {
-		return
-	}
-	for _, account := range accounts {
-		_ = rt.Delete(ctx, account)
-	}
-}
-
-func sharedAccountsForUser(accounts []domain.SharedServiceAccount, principalUID string) []domain.SharedServiceAccount {
-	out := make([]domain.SharedServiceAccount, 0)
-	for _, account := range accounts {
-		if account.PrincipalUID == principalUID {
-			out = append(out, account)
-		}
-	}
-	return out
-}
 
 func envTrim(key string) string { return strings.TrimSpace(os.Getenv(key)) }
 
