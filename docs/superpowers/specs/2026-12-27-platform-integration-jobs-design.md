@@ -3,9 +3,11 @@
 Date : 2026-12-27
 Statut : proposé — à approuver
 
-Ce document définit le socle transverse. Le design
-`2026-12-27-shared-git-saas-design.md` reste la première implémentation
-concrète (Git SaaS/PaaS + annuaire centralisé).
+Ce document définit le socle transverse, volontairement **indépendant d'un service
+particulier** : les mêmes abstractions et jobs s'appliquent aux services SaaS partagés,
+aux instances PaaS et aux services natifs. Le design
+`2026-12-27-shared-git-saas-design.md` n'est que la première implémentation concrète
+(Git SaaS/PaaS + annuaire centralisé), pas le périmètre du socle.
 
 ## 1. Intention et pourquoi
 
@@ -290,4 +292,28 @@ L'objectif est un **socle unique** qui :
 - Les actions de synchronisation/réparation/nettoyage sont découplées et asynchrones
   par défaut lorsqu'elles ne nécessitent pas de réponse immédiate ; les jobs sont
   récurrents, persistants, idempotents, retryables et observables.
-- Le design Git SaaS/PaaS est la première vague concrète du socle.
+- Le design Git SaaS/PaaS est la première vague concrète du socle, sans que le socle
+  soit Git-spécifique : les contrats et jobs sont génériques pour SaaS, PaaS et natifs.
+- Les entrées déclarées dans les specs (utilisateurs, clients, peers, ACL, comptes de
+  secours) restent des principaux locaux possédés par la ressource et ne sont jamais
+  supprimées par la synchro annuaire ; les principaux dérivés de MiniCloud vivent dans
+  un espace distinct et une collision de nom est une erreur de validation.
+- La détection de dérive est à deux niveaux : `Observe/List` comparé à l'état désiré
+  lorsqu'ils sont exposés, sinon réapplication idempotente de l'état désiré complet +
+  probe santé sans prétendre détecter une dérive non observable.
+- Aucune suppression de contenu (dépôts, buckets, bases, données) lors de la synchro ;
+  les comptes existants ne sont adoptés que via une clé stable ou une adoption
+  explicite, les autres restent hors gestion. La synchro est activée par défaut sur les
+  nouvelles instances et en mode conservateur/opt-in sur les instances existantes.
+- Les révocations sensibles (désactivation/suppression utilisateur, retrait de rôle,
+  révocation de credentials) révoquent immédiatement l'accès MiniCloud et passent par
+  un job prioritaire avec SLA par défaut de 30 s, état `pendingRevocation` et échéance
+  visibles ; les autres synchronisations restent asynchrones.
+- Les credentials non-OIDC sont demandés via l'API/CLI/portail credentials existante
+  par un utilisateur autorisé par son rôle de service, avec utilisateur/politique/ACL
+  backend scopé, nom dérivé du tenant/principal/session, TTL et révocation ; les admins
+  peuvent émettre pour un utilisateur.
+- Pour les SaaS externes, MiniCloud ne pousse pas la configuration OIDC dans le
+  backend : il expose l'application gérée et les surfaces génériques de rotation de
+  secret ; le déploiement du pont/backend récupère le secret et le callback via son
+  mécanisme de secrets et gère son reload/restart.
