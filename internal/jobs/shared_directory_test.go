@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -17,14 +18,15 @@ import (
 type sharedDirectoryFakeAdapter struct {
 	serviceID string
 
-	mu         sync.Mutex
-	ensured    []sharedservices.Account
-	updated    []sharedservices.Account
-	disabled   []sharedservices.Account
-	deleted    []sharedservices.Account
-	ensureErr  error
-	deleteErr  error
-	reconciles int
+	mu            sync.Mutex
+	ensured       []sharedservices.Account
+	updated       []sharedservices.Account
+	disabled      []sharedservices.Account
+	deleted       []sharedservices.Account
+	ensureErr     error
+	failPrincipal string
+	deleteErr     error
+	reconciles    int
 }
 
 func (a *sharedDirectoryFakeAdapter) ServiceID() string { return a.serviceID }
@@ -33,6 +35,9 @@ func (a *sharedDirectoryFakeAdapter) Ensure(_ context.Context, account sharedser
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.ensured = append(a.ensured, account)
+	if a.failPrincipal != "" && account.PrincipalUID != a.failPrincipal {
+		return nil
+	}
 	return a.ensureErr
 }
 
@@ -68,6 +73,14 @@ func (a *sharedDirectoryFakeAdapter) setEnsureErr(err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.ensureErr = err
+	a.failPrincipal = ""
+}
+
+func (a *sharedDirectoryFakeAdapter) setEnsureErrFor(principalUID string, err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.ensureErr = err
+	a.failPrincipal = principalUID
 }
 
 func (a *sharedDirectoryFakeAdapter) setDeleteErr(err error) {
@@ -297,6 +310,106 @@ func TestSharedDirectoryHandlerDeletesTombstonesAndPurgesOnlyAfterSuccess(t *tes
 		if account.ServiceID == sharedservices.ServiceChat {
 			t.Fatalf("chat tombstone still present: %+v", account)
 		}
+	}
+}
+
+func TestSharedDirectoryHandlerFailureDoesNotPinBatchCursor(t *testing.T) {
+	ctx := context.Background()
+	st := newSharedDirectoryStore(t)
+
+	failTenantUID, err := domain.NewUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateTenant(ctx, domain.Tenant{UID: failTenantUID, Name: "aaa-fail"}); err != nil {
+		t.Fatal(err)
+	}
+	failUser, err := st.UpsertUserBySubject(ctx, failTenantUID, "failing", "failing@example.test", "Failing", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bulkTenantUID, err := domain.NewUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateTenant(ctx, domain.Tenant{UID: bulkTenantUID, Name: "zzz-bulk"}); err != nil {
+		t.Fatal(err)
+	}
+	bulkUsers := make(map[string]bool, 125)
+	for i := 0; i < 125; i++ {
+		subject := fmt.Sprintf("bulk-%03d", i)
+		user, err := st.UpsertUserBySubject(ctx, bulkTenantUID, subject, subject+"@example.test", subject, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bulkUsers[user.UID] = true
+	}
+
+	adapter := &sharedDirectoryFakeAdapter{serviceID: sharedservices.ServiceChat}
+	leakedSecret := "batch-failure-secret"
+	errText := "upstream Bearer token-value password" + "=" + leakedSecret
+	adapter.setEnsureErrFor(failUser.UID, errors.New(errText))
+	handler := NewSharedDirectoryHandler(st, newChatOnlyRuntime(t, adapter))
+	sched := NewScheduler(st, nil)
+	if err := sched.Register(handler); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+
+	report, err := sched.RunOnce(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Runs != 1 || report.Failed != 1 || report.Succeeded != 0 || len(report.Errors) != 1 {
+		t.Fatalf("first tick report=%+v", report)
+	}
+	if strings.Contains(report.Errors[0], leakedSecret) || !strings.Contains(report.Errors[0], "[redacted]") {
+		t.Fatalf("first tick error not sanitized: %q", report.Errors[0])
+	}
+	def, err := st.GetJobDefinition(ctx, handler.Name(), "platform")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if def.Status != "failed" || def.FailureCount != 1 || def.Cursor == "" {
+		t.Fatalf("partial progress was not persisted: %+v", def)
+	}
+	if def.Cursor == "0" {
+		t.Fatalf("cursor was pinned after failing account: %+v", def)
+	}
+	seenFirst := map[string]bool{}
+	for _, account := range adapter.ensuredAccounts() {
+		if bulkUsers[account.PrincipalUID] && account.ServiceID == sharedservices.ServiceChat {
+			seenFirst[account.PrincipalUID] = true
+		}
+	}
+	if len(seenFirst) == len(bulkUsers) || len(seenFirst) == 0 {
+		t.Fatalf("expected first batch to process only part of the bulk population, got %d/%d", len(seenFirst), len(bulkUsers))
+	}
+	firstCursor := def.Cursor
+
+	report, err = sched.RunOnce(ctx, def.NextRunAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Runs != 1 {
+		t.Fatalf("second tick did not run: %+v", report)
+	}
+	def, err = st.GetJobDefinition(ctx, handler.Name(), "platform")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if def.Cursor == firstCursor {
+		t.Fatalf("cursor stayed pinned to the failing batch: %q", def.Cursor)
+	}
+	seenAfter := map[string]bool{}
+	for _, account := range adapter.ensuredAccounts() {
+		if bulkUsers[account.PrincipalUID] && account.ServiceID == sharedservices.ServiceChat {
+			seenAfter[account.PrincipalUID] = true
+		}
+	}
+	if len(seenAfter) != len(bulkUsers) {
+		t.Fatalf("later accounts were starved: processed %d/%d bulk users after second tick", len(seenAfter), len(bulkUsers))
 	}
 }
 

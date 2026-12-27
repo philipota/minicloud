@@ -336,14 +336,15 @@ func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (Report, error) 
 			safe := SanitizeError(runErr)
 			run.Status = "failed"
 			run.Error = safe
-			run.CursorAfter = run.CursorBefore
+			cursorAfter := failureCursor(result, def.Cursor)
+			run.CursorAfter = cursorAfter
 			report.Failed++
 			report.Errors = append(report.Errors, safe)
 
 			failureCount := def.FailureCount + 1
 			upd := domain.JobDefinitionUpdate{
 				NextRunAt:    now.Add(retryBackoff(interval, failureCount)),
-				Cursor:       def.Cursor,
+				Cursor:       cursorAfter,
 				LastStatus:   "failed",
 				LastError:    safe,
 				FailureCount: failureCount,
@@ -390,6 +391,20 @@ func applyResult(run *domain.JobRun, result Result) {
 	run.Succeeded = result.Succeeded
 	run.Failed = result.Failed
 	run.Skipped = result.Skipped
+}
+
+// failureCursor preserves the previous cursor when an attempt made no
+// progress, but persists partial progress (at least one succeeded or skipped
+// item) so one persistently failing account cannot pin a batched job to the
+// same slice forever. The run still fails and its error is recorded/sanitized.
+func failureCursor(result Result, previous string) string {
+	if strings.TrimSpace(result.Cursor) == "" {
+		return previous
+	}
+	if result.Succeeded > 0 || result.Skipped > 0 {
+		return result.Cursor
+	}
+	return previous
 }
 
 func retryBackoff(interval time.Duration, failureCount int) time.Duration {
