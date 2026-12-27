@@ -17,6 +17,7 @@ import (
 	"github.com/philipota/minicloud/internal/auth"
 	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/jobs"
 	"github.com/philipota/minicloud/internal/mfa"
 	"github.com/philipota/minicloud/internal/operations"
 	"github.com/philipota/minicloud/internal/pki"
@@ -56,6 +57,7 @@ type Deps struct {
 	SetupToken string
 	SigningKey *rsa.PrivateKey
 	PKI        *pki.Manager
+	Jobs       *jobs.Scheduler
 }
 type routeMux struct {
 	*http.ServeMux

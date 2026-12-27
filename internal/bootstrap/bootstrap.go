@@ -21,6 +21,7 @@ import (
 	"github.com/philipota/minicloud/internal/database"
 	"github.com/philipota/minicloud/internal/dbstudio"
 	"github.com/philipota/minicloud/internal/ddns"
+	"github.com/philipota/minicloud/internal/jobs"
 	"github.com/philipota/minicloud/internal/mfa"
 	"github.com/philipota/minicloud/internal/operations"
 	"github.com/philipota/minicloud/internal/pki"
@@ -493,13 +494,14 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 		_ = st.Close()
 		return nil, fmt.Errorf("providers: %w", err)
 	}
+	sched := jobs.NewScheduler(st, al)
 	tokSvc := auth.NewTokenService(st)
 	owner, ownerErr := account.Resolve(cfg.AppUser, cfg.AppGroup)
 	if ownerErr != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("compte propriétaire des conteneurs: %w", ownerErr)
 	}
-	return server.New(server.Config{ListenAddr: cfg.ListenAddr, StateDir: stateDir, PublicURL: cfg.PublicURL, InternalDomain: cfg.InternalDomain, CAFile: os.Getenv("MINICLOUD_CA_FILE"), AppUID: owner.UID, AppGID: owner.GID}, server.Deps{Store: st, Settings: setSvc, Secrets: secSvc, Vault: vaultSvc, Transit: transitSvc, MFA: mfaSvc, Audit: al, Auth: &auth.Chain{Tokens: tokSvc}, Tokens: tokSvc, Catalog: cat, Quota: q, Ops: ops, Resources: rsvc, SetupToken: strings.TrimSpace(string(tokenRaw)), SigningKey: signingKey, PKI: pkiMgr})
+	return server.New(server.Config{ListenAddr: cfg.ListenAddr, StateDir: stateDir, PublicURL: cfg.PublicURL, InternalDomain: cfg.InternalDomain, CAFile: os.Getenv("MINICLOUD_CA_FILE"), AppUID: owner.UID, AppGID: owner.GID}, server.Deps{Store: st, Settings: setSvc, Secrets: secSvc, Vault: vaultSvc, Transit: transitSvc, MFA: mfaSvc, Audit: al, Auth: &auth.Chain{Tokens: tokSvc}, Tokens: tokSvc, Catalog: cat, Quota: q, Ops: ops, Resources: rsvc, Jobs: sched, SetupToken: strings.TrimSpace(string(tokenRaw)), SigningKey: signingKey, PKI: pkiMgr})
 }
 
 // OpenController builds the background auto-administration engine over the
@@ -535,5 +537,6 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 	if err := providers.RegisterAll(cat, rsvc, rtDriver, secSvc, st, stateDir); err != nil {
 		return nil, err
 	}
-	return controller.New(controller.Deps{Store: st, Settings: setSvc, Audit: al, Ops: ops, Resources: rsvc, Catalog: cat, DBStudio: dbstudio.NewReconciler(st, rsvc, secSvc)}), nil
+	sched := jobs.NewScheduler(st, al)
+	return controller.New(controller.Deps{Store: st, Settings: setSvc, Audit: al, Ops: ops, Resources: rsvc, Catalog: cat, DBStudio: dbstudio.NewReconciler(st, rsvc, secSvc), Jobs: sched}), nil
 }
