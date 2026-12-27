@@ -1,4 +1,4 @@
-# MiniCloud — MiniCloud Git SaaS partagé aligné sur les services partagés
+# MiniCloud — MiniCloud Git SaaS/PaaS avec annuaire centralisé
 
 Date : 2026-12-27
 Statut : proposé — à approuver
@@ -15,7 +15,13 @@ L'objectif est de pouvoir **choisir PaaS ou SaaS pour Git**, sans créer une int
 Forgejo spéciale dans le control plane. Le mode SaaS doit être **uniforme** avec les
 autres services partagés : même contrat d'adaptateur, même cycle de vie des comptes,
 mêmes surfaces API/CLI/portail/OpenTofu, même RBAC et même résolution d'URLs. Le mode
-PaaS `dev/git` reste inchangé et les deux modes peuvent coexister.
+PaaS `dev/git` reste disponible et les deux modes peuvent coexister.
+
+Pour les deux modes, **MiniCloud Identity reste la source de vérité** des comptes, des
+groupes et des rôles applicatifs : les utilisateurs, groupes effectifs et rôles Git sont
+gérés dans MiniCloud (API/CLI/portail/OpenTofu) puis synchronisés vers Forgejo. Forgejo
+ne devient pas un annuaire parallèle : seuls un compte admin de secours et les objets
+propres à Git (dépôts, revues, protections) restent côté Forgejo.
 
 Le SaaS Git est **soft multi-tenant** : une instance Forgejo partagée sert plusieurs
 tenants, avec des comptes et des espaces/organisations isolés applicativement par le
@@ -41,25 +47,34 @@ backend Forgejo. L'isolation forte reste le mode PaaS dédié.
 - Exposer `git` dans le portail (`/platform/services`), la CLI
   (`platform shared-accounts --service git`, configuration/resync génériques) et
   OpenTofu (`minicloud_shared_service` avec `service="git"`).
-- Fournir au backend partagé un profil utilisateur exploitable (nom, email, groupes)
-  lors de la synchronisation des comptes.
-- Documenter le choix PaaS vs SaaS, le contrat backend et la limite de sécurité du
-  soft multi-tenant.
+- Fournir au backend partagé un profil utilisateur exploitable (nom, email, groupes
+  effectifs, rôles) lors de la synchronisation des comptes.
+- Centraliser au maximum comptes, groupes et rôles des deux modes (SaaS et PaaS
+  `dev/git`) dans MiniCloud : authentification par OIDC MiniCloud, pas de comptes locaux
+  Forgejo hormis le compte admin de secours, synchronisation des groupes effectifs et
+  des rôles applicatifs vers les organisations/équipes Forgejo.
+- Documenter le choix PaaS vs SaaS, le contrat backend, le modèle annuaire et la limite
+  de sécurité du soft multi-tenant.
 
 ## 3. Non-objectifs
 
 - Ne pas déployer ni embarquer le moteur Forgejo partagé ou son pont HTTP dans le
   control plane MiniCloud ; ils restent des composants backend séparés, comme les
   backends Chat/Meet/Drive/VPN.
-- Ne pas ajouter de gestion MiniCloud des dépôts, organisations, équipes ou permissions
-  Forgejo : Forgejo reste la source de vérité de ces objets.
+- Ne pas ajouter de gestion MiniCloud du contenu Git, des dépôts, des revues ou des
+  protections de branches : Forgejo reste la source de vérité de ces objets. MiniCloud
+  pilote les comptes, les groupes effectifs et les rôles ; le mapping exact vers les
+  organisations/équipes Forgejo est porté par le pont SaaS ou le provider PaaS.
 - Ne pas garantir une isolation forte entre tenants sur l'instance partagée ; un admin
   Forgejo global voit tous les tenants. Le PaaS `dev/git` reste le choix pour une
   isolation dédiée.
 - Ne pas migrer automatiquement une ressource `dev/git` existante vers le SaaS et ne
   pas modifier les conventions d'UID de tenant ou d'URLs canoniques.
 - Ne pas ajouter de routes API spécifiques à Git en dehors des surfaces génériques des
-  services partagés.
+  services partagés et des actions génériques de resynchronisation annuaire.
+- Ne pas créer un second système de rôles Git dans MiniCloud : les rôles synchronisés
+  sont les rôles applicatifs existants (`minicloud_application_role` et mappings
+  groupe → rôle) de l'application OIDC Git du tenant.
 
 ## 4. Contraintes
 
@@ -75,6 +90,11 @@ backend Forgejo. L'isolation forte reste le mode PaaS dédié.
 - TLS vérifié et erreurs backend expurgées comme pour `httpService`.
 - Les URLs génériques utilisent `Tenant.UID` immuable ; un renommage du tenant ne change
   pas les URLs.
+- Les comptes Forgejo synchronisés n'ont pas de mot de passe local utilisable : seule
+  l'authentification OIDC MiniCloud est utilisée ; le compte admin de secours reste
+  réservé à l'exploitation.
+- La synchronisation est un état désiré complet : un groupe/ rôle retiré dans MiniCloud
+  doit être retiré côté Forgejo à la réconciliation suivante (pas seulement ajouté).
 
 ## 5. Approches considérées
 
@@ -118,8 +138,9 @@ backend Forgejo. L'isolation forte reste le mode PaaS dédié.
 ### 6.2 Adaptateur et runtime
 
 - `GitConfig{HTTP HTTPOptions}` et `GitAdapter` implémentent `sharedservices.Adapter` :
-  - payload de compte = `accountPayload` standard (`serviceId`, `externalId`,
-    `tenantUid`, `principalUid`, `name`, `email`, `groups`, `disabled`) ;
+  - payload de compte = `accountPayload` standard étendu avec les groupes effectifs et
+    les rôles (`serviceId`, `externalId`, `tenantUid`, `principalUid`, `name`, `email`,
+    `groups`, `roles`, `disabled`) ;
   - `Ensure`/`Update` → `PUT /accounts/{externalID}` ;
   - `Disable` → `POST /accounts/{externalID}/disable` ;
   - `Delete` → `DELETE /accounts/{externalID}` (404 idempotent) ;
@@ -131,30 +152,35 @@ backend Forgejo. L'isolation forte reste le mode PaaS dédié.
   `MINICLOUD_GIT_BEARER_TOKEN`, `MINICLOUD_GIT_CA_PEM`.
 - Le pont backend reçoit `externalId = <tenantUid>:<subject|uid>@git.minicloud` et doit
   dériver un nom d'utilisateur Forgejo global sûr et stable, créer/réconcilier le compte,
-  l'organisation/équipe du tenant et les droits associés. Le contrat ne transporte aucun
-  secret de compte.
+  l'organisation/équipe du tenant et les droits associés à partir des groupes effectifs
+  et des rôles reçus. Le contrat ne transporte aucun secret de compte.
 - Le pont backend gère l'authentification Forgejo : configuration OIDC MiniCloud par
   tenant (l'issuer MiniCloud est `/identity/<tenantUid>/v1`) ou politique d'accès
   équivalente documentée par l'exploitant. MiniCloud n'impose pas de schéma interne
   Forgejo au-delà du contrat HTTP.
+- La mise à jour d'un compte (`PUT`) représente l'état désiré complet : le pont retire
+  les appartenances aux groupes/équipes et les rôles qui ne sont plus présents.
 
 ### 6.3 Profil utilisateur dans les comptes synchronisés
 
 Aujourd'hui, `AccountFromDomain` ne transmet que les identifiants (`uid`, `tenantUid`,
 `principalUid`, `serviceId`, `externalId`, `status`) ; les adaptateurs reçoivent un
-profil vide pendant la synchronisation réelle. Pour que le pont Git puisse créer un
-compte Forgejo avec nom/email/groupes, la synchronisation doit enrichir le compte avec
-le principal annuaire :
+profil vide pendant la synchronisation réelle. Pour que le pont Git et le provider PaaS
+créent un compte Forgejo avec nom/email/groupes/rôles, la synchronisation doit enrichir
+le compte avec le principal annuaire :
 
-- exposer un moyen uniforme de résoudre le profil (nom, email, groupes) du principal
-  lors de la synchronisation serveur et contrôleur ;
+- exposer un moyen uniforme de résoudre le profil (nom, email) du principal lors de la
+  synchronisation serveur et contrôleur ;
 - utiliser les **groupes effectifs** (`EffectiveGroups`, même ensemble que OIDC/RBAC,
   incluant membres explicites et claims) pour le champ `groups` transmis au pont ;
+- calculer les `roles` à partir des rôles applicatifs MiniCloud de l'application OIDC Git
+  du tenant (`AppRolesForGroups`, mappings groupe → rôle existants) ;
 - conserver la compatibilité des méthodes `Runtime` existantes et des tests ; les
   adaptateurs existants continuent de recevoir les mêmes champs, désormais renseignés
-  quand le principal existe ;
-- ne pas ajouter de hook immédiat sur les changements de groupe : la réconciliation
-  périodique et la resynchronisation explicite existantes propagent les changements ;
+  quand le principal existe, et peuvent ignorer `roles` s'ils ne les utilisent pas ;
+- ne pas ajouter de hook immédiat sur les changements de groupe ou de rôle : la
+  réconciliation périodique et la resynchronisation explicite existantes propagent les
+  changements ;
 - ne jamais exposer de donnée sensible supplémentaire dans l'API des comptes.
 
 ### 6.4 RBAC et accès
@@ -181,13 +207,33 @@ le principal annuaire :
   `minicloud_shared_service_accounts`, `minicloud_shared_service_access` et
   `minicloud_shared_service_configs` fonctionnent sans changement de schéma.
 
-### 6.6 PaaS et SaaS côte à côte
+### 6.6 PaaS et SaaS côte à côte, annuaire unifié
 
-- **PaaS** : `minicloud_resource` `dev/git` reste inchangé (Forgejo dédié, admin/OIDC
-  dans la spec, host de la ressource).
 - **SaaS** : `minicloud_shared_service` avec `service = "git"` active le service partagé
-  et configure son endpoint. Les deux peuvent être déclarés dans le même tenant avec des
-  hosts différents.
+  et configure son endpoint. MiniCloud assure par tenant une application OIDC Git gérée
+  `minicloud-git` (client ID fixe, callback dérivé de l'endpoint Git, rôles applicatifs
+  par défaut `admin`, `write`, `read`) : les rôles sont donc toujours résolus depuis un
+  client ID connu via `AppRolesForGroups`, et les mappings groupe → rôle restent gérés
+  dans les surfaces existantes. Le secret client est provisionné/roté via les surfaces
+  génériques d'application et remis au pont Forgejo par son déploiement (jamais dans la
+  configuration `shared-services`). Le pont reçoit comptes + groupes effectifs + rôles
+  et les réconcilie dans le namespace du tenant.
+- **PaaS** : `minicloud_resource` `dev/git` conserve l'instance Forgejo dédiée, le host
+  et l'admin de secours, mais intègre le même annuaire centralisé. Plusieurs ressources
+  `dev/git` indépendantes sont supportées par tenant, chacune avec sa propre
+  configuration de droits dérivée de son `spec.oidc.clientId` et synchronisée
+  séparément. Le provider expose une capacité de synchronisation annuaire (état désiré
+  comptes/groupes/rôles pour le tenant) appliquée via l'API/CLI admin Forgejo ; elle est
+  active par défaut lorsque `oidc` est configuré (opt-out explicite possible dans la
+  spec si nécessaire). Si `spec.admin` est absent, le provider génère et conserve un
+  compte admin technique interne non exposé pour piloter la synchronisation ; le compte
+  `spec.admin` reste le compte de secours de l'exploitant. La réconciliation périodique
+  et une action générique `sync-directory` (API/CLI/portail) propagent les changements
+  sans hook immédiat.
+- Les deux modes utilisent le même modèle de droits : MiniCloud porte l'identité et les
+  mappings groupes/rôles ; le pont SaaS ou le provider PaaS matérialise les comptes,
+  organisations/équipes et permissions dans Forgejo. Un utilisateur désactivé ou supprimé
+  dans MiniCloud est désactivé/supprimé dans les deux modes à la réconciliation.
 - Le homelab existant n'est pas basculé automatiquement : le choix se fait dans le HCL
   (garder `dev/git` ou déclarer `minicloud_shared_service "git"`).
 
@@ -201,6 +247,12 @@ le principal annuaire :
   autres services. En revanche, le contrôleur ignore les comptes dont l'adaptateur
   n'est pas configuré (comptés comme ignorés/non configurés) au lieu de les marquer en
   échec ou de générer des audits répétitifs.
+- La suppression d'un utilisateur ne supprime jamais les dépôts ni le contenu Git : elle
+  retire/désactive uniquement le compte et ses accès. Pour rendre cette suppression
+  fiable lorsque le backend est indisponible, le registre des comptes partagés conserve
+  un tombstone `Deleted` au lieu de supprimer immédiatement la ligne ; le contrôleur
+  retente le `DELETE` jusqu'à confirmation par le backend, puis purge l'entrée. L'API
+  des comptes masque les tombstones.
 - Les tests et l'inventaire sont mis à jour : 5 services partagés, 5 comptes par
   utilisateur, 12 services plateforme.
 
@@ -212,9 +264,16 @@ le principal annuaire :
   `docs/guide-produit-homelab.md`, `docs/usage.md`, docs provider/CLI/portail
   concernées ; ne pas modifier `docs/superpowers/` historique.
 - Tests cibles :
-  - adaptateur Git (`Ensure`/`Update`/`Disable`/`Delete`/`Reconcile`, erreurs sans fuite
-    de jeton) et runtime à 5 adaptateurs ;
-  - enrichissement du profil annuaire et backfill idempotent ;
+  - adaptateur Git (`Ensure`/`Update`/`Disable`/`Delete`/`Reconcile`, payload
+    groupes/rôles, erreurs sans fuite de jeton) et runtime à 5 adaptateurs ;
+  - enrichissement du profil annuaire (groupes effectifs + rôles applicatifs), backfill
+    idempotent et absence de régression des adaptateurs existants ;
+  - synchronisation annuaire PaaS `dev/git` (comptes actifs, groupes/équipes, rôles,
+    désactivation/suppression, retrait des droits obsolètes, admin de secours conservé,
+    plusieurs ressources `dev/git` indépendantes, admin technique si `spec.admin` absent) ;
+  - application OIDC SaaS gérée `minicloud-git` (rôles par défaut, mappings, rotation du
+    secret via surfaces génériques) et tombstone de suppression retenté par le
+    contrôleur sans suppression des dépôts ;
   - accès RBAC `shared/git/use`, config/resync/accounts Git, mapping d'URLs
     auto/custom/tenant ;
   - portail (liste des services, config, ouverture Git), CLI, provider OpenTofu ;
@@ -225,8 +284,11 @@ le principal annuaire :
 - L'implémentation concrète du pont Forgejo et le choix de son déploiement (conteneur
   séparé, sidecar, service externe) restent hors périmètre du control plane ; le contrat
   HTTP et la configuration d'environnement sont la frontière stable.
-- Le nom exact des rôles/équipes Forgejo et la politique OIDC multi-tenant sont décidés
-  par le déploiement du pont, avec la limite explicite du soft multi-tenant.
+- Le mapping exact des groupes/rôles vers les organisations/équipes Forgejo est porté
+  par le pont SaaS et le provider PaaS ; il matérialise l'état désiré MiniCloud sans
+  créer de source de vérité parallèle.
+- La politique OIDC multi-tenant (issuers par tenant) est décidée par le déploiement du
+  pont, avec la limite explicite du soft multi-tenant.
 - L'emplacement exact du backfill (bootstrap vs contrôleur) et le mode de chargement
   groupé des profils sont laissés au plan d'implémentation.
 
@@ -235,6 +297,19 @@ le principal annuaire :
 - Comptes/backfill Git créés indépendamment de la présence du pont ; la resync renvoie
   `not_configured` et le contrôleur ignore les comptes des adaptateurs absents sans
   échec ni audit répétitif.
-- Le profil transmis au pont utilise les groupes effectifs (`EffectiveGroups`) ; les
-  changements de groupe sont propagés par la réconciliation périodique et la resync
-  explicite, sans hook immédiat supplémentaire.
+- Le profil transmis utilise les groupes effectifs (`EffectiveGroups`) et les rôles
+  applicatifs MiniCloud de l'application OIDC Git ; les changements sont propagés par la
+  réconciliation périodique et la resync explicite, sans hook immédiat supplémentaire.
+- La centralisation annuaire s'applique aux deux modes : SaaS via le pont et contrat
+  HTTP, PaaS `dev/git` via la capacité de synchronisation annuaire du provider ; les
+  comptes locaux Forgejo sont limités au compte admin de secours.
+- MiniCloud ne crée pas de second système de rôles : les rôles synchronisés sont les
+  rôles applicatifs existants (`minicloud_application_role` + mappings groupe → rôle).
+- L'application OIDC SaaS `minicloud-git` est créée/assurée par MiniCloud par tenant
+  (client ID fixe, rôles `admin`/`write`/`read`) ; le secret est remis au pont par le
+  déploiement via les surfaces génériques d'application. Chaque ressource PaaS `dev/git`
+  indépendante utilise son propre `spec.oidc.clientId` et sa propre synchro.
+- La suppression d'un compte SaaS utilise un tombstone `Deleted` retenté jusqu'à
+  confirmation du backend, et ne touche jamais aux dépôts/contenus Git.
+- En PaaS, un admin technique interne généré par le provider permet la synchro même
+  sans `spec.admin` ; `spec.admin` reste le compte de secours de l'exploitant.
