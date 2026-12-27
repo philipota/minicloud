@@ -189,11 +189,12 @@
   <text class="node-title-sm" x="832" y="741" font-size="12.5" fill="#14532d">PaaS dédiés</text>
   <text class="node-sub-sm" x="832" y="756" font-size="10.8" fill="#14532d">Forgejo · Drive · SQL · S3 · Artemis · VPN · Web</text>
   <rect x="818" y="770" width="320" height="40" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.8"/>
-  <text class="node-title-sm" x="832" y="787" font-size="12.5" fill="#4c1d95">Services natifs</text>
-  <text class="node-sub-sm" x="832" y="802" font-size="10.8" fill="#4c1d95">Identity · KeyVault · DNS · Notify · DB Studio</text>
+  <text class="node-title-sm" x="832" y="787" font-size="12.5" fill="#4c1d95">Natif + DB Studio gouverné</text>
+  <text class="node-sub-sm" x="832" y="802" font-size="10.8" fill="#4c1d95">Identity · KeyVault · DNS · Notify</text>
   <rect x="818" y="816" width="320" height="40" rx="8" fill="#e2e8f0" stroke="#475569" stroke-width="1.8"/>
   <text class="node-title-sm" x="832" y="833" font-size="12.5" fill="#1e293b">Infrastructure</text>
   <text class="node-sub-sm" x="832" y="848" font-size="10.8" fill="#1e293b">Ingress · PKI · sidecars · caches (sans identité user)</text>
+  <text class="node-sub-sm" x="818" y="870" font-size="9.2" fill="#475569">* DB Studio : projection native + LibreDB/PostgreSQL par tenant (hors SaaS)</text>
   <path class="edge" d="M 600 172 L 600 196 L 560 196 L 560 242"/>
   <text class="edge-label-sm" x="610" y="187" text-anchor="start">déclarer · lancer · suivre</text>
   <path class="edge" d="M 276 314 L 310 314 L 310 480 L 338 480"/>
