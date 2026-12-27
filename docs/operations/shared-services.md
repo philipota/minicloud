@@ -110,10 +110,15 @@ Limites honnêtes :
 
 Les mutations utilisateur (création, mise à jour, désactivation, suppression,
 groupes, rôles) persistent l'état désiré dans le registre
-`SharedServiceAccount` et rendent la main immédiatement : aucun adaptateur de
-service partagé n'est appelé synchroneusement depuis un handler HTTP. La
-projection vers les backends est assurée par le planificateur de jobs
-persistants (`internal/jobs`, tables Ent `job_definitions`/`job_runs`) qui
+`SharedServiceAccount` et rendent la main immédiatement : aucune mutation
+utilisateur n'appelle synchroneusement un adaptateur de service partagé depuis
+un handler HTTP. Les routes d'administration explicites de resynchronisation
+(`POST .../shared-services/{service}/accounts/resync`, alias, et
+`POST .../shared-services/resync`) restent en revanche synchrones : elles
+appellent `rt.Sync` par compte puis `ReconcileService` pendant la requête et
+attendent le résultat avant de répondre. La projection continue vers les
+backends est assurée par le planificateur de jobs persistants (`internal/jobs`,
+modèles Ent `JobDefinition`/`JobRun`, tables `job_definitions`/`job_runs`) qui
 enregistre le handler `directory-sync-shared` :
 
 - scope unique `platform` (tous les tenants), intervalle par défaut 30 s, lot
@@ -122,19 +127,27 @@ enregistre le handler `directory-sync-shared` :
   backfillés de façon idempotente (`BackfillSharedServiceAccounts`) ;
 - chaque compte est résolu avec son profil (`Name`, `Email`) et ses groupes
   effectifs (`EffectiveGroups` : groupes explicites, claims et groupes
-  imbriqués) ; le payload transmet aussi `roles` (tableau, vide par défaut) ;
-  ces champs transitoires ne sont jamais sérialisés dans l'API des comptes et
-  aucun `passwordHash`, secret ou clé privée n'est exposé ;
+  imbriqués) ; le champ `roles` est transmis comme tableau, actuellement vide
+  par défaut (le calcul des rôles applicatifs par service relève des vagues
+  suivantes) ; ces champs transitoires ne sont jamais sérialisés dans l'API
+  des comptes et aucun `passwordHash`, secret ou clé privée n'est exposé ;
 - un service sans adaptateur configuré est ignoré (`skipped`) : son compte
-  reste enregistré et aucune erreur ni audit n'est émis à chaque tick ; les
-  routes de resynchronisation existantes continuent de répondre
-  `status: not_configured` sans échouer ;
+  reste enregistré, aucune erreur n'est émise et les ticks successifs répétés
+  n'ajoutent pas d'audit ; les routes de resynchronisation existantes
+  continuent de répondre `status: not_configured` sans échouer ;
 - un échec par compte est isolé et agrégé dans une erreur expurgée ; le run
   passe en `failed`, le curseur conserve la progression partielle (au moins un
   compte `succeeded` ou `skipped`) et le scheduler réessaie avec un backoff
   exponentiel borné à 15 min ; une panne d'un scope ne bloque pas les autres ;
-- l'exécution est au moins une fois et idempotente ; les transitions et échecs
-  sont audités (`jobs.run`, `jobs.run.manual`) sans secret.
+- l'exécution est au moins une fois et idempotente ; le scheduler audite
+  `jobs.run` de façon anti-spam : un run planifié réussi n'est audité que lors
+  d'une transition de statut de la définition (par exemple premier succès
+  `pending → succeeded`, reprise `failed → succeeded`) et chaque échec est
+  audité ; les ticks planifiés réussis ou entièrement `skipped` répétés
+  n'ajoutent aucun événement. Le déclenchement manuel est audité au moment de
+  la mise en file (`jobs.run.manual`) et un run manuel en échec ajoute un
+  audit `jobs.run` (pas de doublon `jobs.run` pour un run manuel réussi). Tous
+  les audits sont expurgés de tout secret.
 
 ### Tombstones de suppression
 
@@ -148,8 +161,8 @@ enregistre le handler `directory-sync-shared` :
 - `directory-sync-shared` appelle l'opération `Delete` de l'adaptateur ; la
   ligne n'est purgée qu'après confirmation du backend. Si le backend est
   indisponible, le tombstone est conservé et rejoué aux ticks suivants avec
-  retry/backoff ; les mises à jour ordinaires d'un principal ne ressuscitent
-  jamais un tombstone.
+  retry/backoff (chaque échec est audité, pas les ticks réussis répétés) ; les
+  mises à jour ordinaires d'un principal ne ressuscitent jamais un tombstone.
 - Aucun contenu ni donnée applicative (dépôts, fichiers, réunions) n'est
   supprimé par le scheduler ; seule la suppression du compte backend est
   demandée.

@@ -271,7 +271,9 @@ un run manuel déjà en cours attend son tour dans la file. Sans scope explicite
 la portée est `platform` ; un job ou un scope inconnu renvoie `404`, un corps
 invalide `400`. Les erreurs persistées et renvoyées sont expurgées
 (`bearer=[redacted]`, `password=[redacted]`, etc.) et le déclenchement est
-audité (`jobs.trigger`). Le portail expose le même état dans
+audité (`jobs.trigger` côté API et `jobs.run.manual` côté scheduler ; les runs
+planifiés réussis répétés ne sont pas audités, seuls les échecs et transitions
+de statut le sont). Le portail expose le même état dans
 **Plateforme → Services MiniCloud → Jobs récurrents** avec un bouton
 **Lancer**. Les comptes des services partagés sont projetés de façon asynchrone
 par le job `directory-sync-shared` (voir

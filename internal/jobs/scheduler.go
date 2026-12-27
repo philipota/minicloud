@@ -273,7 +273,12 @@ func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (Report, error) 
 		if updateErr := s.Store.UpdateJobRun(ctx, run); updateErr != nil {
 			report.Errors = append(report.Errors, SanitizeError(updateErr))
 		}
-		s.auditRun(ctx, run, scope)
+		// Manual triggers are already audited as jobs.run.manual; keep an
+		// explicit jobs.run audit only for failed manual executions to avoid
+		// duplicate success events.
+		if run.Status == "failed" || run.Error != "" {
+			s.auditRun(ctx, run, scope)
+		}
 	}
 
 	// 3) Process due scheduled definitions.
@@ -331,6 +336,7 @@ func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (Report, error) 
 		if interval <= 0 {
 			interval = defaultJobInterval
 		}
+		previousStatus := def.Status
 		lastRunAt := now
 		if runErr != nil {
 			safe := SanitizeError(runErr)
@@ -380,7 +386,13 @@ func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (Report, error) 
 		if updateErr := s.Store.UpdateJobRun(ctx, run); updateErr != nil {
 			report.Errors = append(report.Errors, SanitizeError(updateErr))
 		}
-		s.auditRun(ctx, run, scope)
+		// Audit significant scheduled outcomes only: every failure and the
+		// transition from a non-succeeded status (e.g. pending/failed) to
+		// succeeded. Repeated successful or skipped ticks must not append
+		// jobs.run events.
+		if run.Status == "failed" || run.Error != "" || previousStatus != "succeeded" {
+			s.auditRun(ctx, run, scope)
+		}
 	}
 
 	return report, nil

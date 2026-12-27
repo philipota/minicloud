@@ -314,6 +314,113 @@ func TestSchedulerFailureBacksOffAndSanitizesError(t *testing.T) {
 	}
 }
 
+func TestSchedulerScheduledAuditsTransitionsAndFailuresOnly(t *testing.T) {
+	ctx := context.Background()
+	st, al, sched := newTestScheduler(t)
+	base := time.Now().UTC().Truncate(time.Microsecond)
+
+	fail := false
+	h := &fakeHandler{
+		name:     "anti-spam-job",
+		interval: 30 * time.Second,
+		scopes:   []Scope{{Key: "platform"}},
+		runFn: func(context.Context, Scope, string) (Result, error) {
+			if fail {
+				return Result{Processed: 1, Failed: 1}, errors.New("upstream unavailable")
+			}
+			return Result{Processed: 1, Succeeded: 1, Skipped: 1}, nil
+		},
+	}
+	if err := sched.Register(h); err != nil {
+		t.Fatal(err)
+	}
+
+	countAudits := func() (succeeded, failed int) {
+		t.Helper()
+		events, err := al.List(ctx, "", "", 200)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, event := range events {
+			if event.Action != "jobs.run" {
+				continue
+			}
+			if event.Result == "Failed" {
+				failed++
+			} else {
+				succeeded++
+			}
+		}
+		return succeeded, failed
+	}
+
+	// First scheduled success transitions pending -> succeeded and is audited.
+	if _, err := sched.RunOnce(ctx, base); err != nil {
+		t.Fatal(err)
+	}
+	if succeeded, failed := countAudits(); succeeded != 1 || failed != 0 {
+		t.Fatalf("after first success audits succeeded=%d failed=%d", succeeded, failed)
+	}
+
+	// Repeated successful/skipped ticks must not append jobs.run events.
+	if _, err := sched.RunOnce(ctx, base.Add(30*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sched.RunOnce(ctx, base.Add(60*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if succeeded, failed := countAudits(); succeeded != 1 || failed != 0 {
+		t.Fatalf("after repeated successes audits succeeded=%d failed=%d", succeeded, failed)
+	}
+
+	// Every failure is audited, including repeated failures on retry.
+	fail = true
+	if _, err := sched.RunOnce(ctx, base.Add(90*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	def, err := st.GetJobDefinition(ctx, h.name, "platform")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sched.RunOnce(ctx, def.NextRunAt); err != nil {
+		t.Fatal(err)
+	}
+	if succeeded, failed := countAudits(); succeeded != 1 || failed != 2 {
+		t.Fatalf("after failures audits succeeded=%d failed=%d", succeeded, failed)
+	}
+
+	// Recovery failed -> succeeded is a transition and is audited once.
+	fail = false
+	def, err = st.GetJobDefinition(ctx, h.name, "platform")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sched.RunOnce(ctx, def.NextRunAt); err != nil {
+		t.Fatal(err)
+	}
+	if succeeded, failed := countAudits(); succeeded != 2 || failed != 2 {
+		t.Fatalf("after recovery audits succeeded=%d failed=%d", succeeded, failed)
+	}
+	def, err = st.GetJobDefinition(ctx, h.name, "platform")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sched.RunOnce(ctx, def.NextRunAt); err != nil {
+		t.Fatal(err)
+	}
+	if succeeded, failed := countAudits(); succeeded != 2 || failed != 2 {
+		t.Fatalf("after repeated post-recovery success audits succeeded=%d failed=%d", succeeded, failed)
+	}
+
+	runs, err := sched.ListRuns(ctx, h.name, "platform", 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 7 {
+		t.Fatalf("expected 7 runs, got %d", len(runs))
+	}
+}
+
 func TestSchedulerManualTriggerQueuesAndRuns(t *testing.T) {
 	ctx := context.Background()
 	st, al, sched := newTestScheduler(t)
@@ -464,6 +571,26 @@ func TestSchedulerManualTriggerQueuesAndRuns(t *testing.T) {
 		if got.Status != "succeeded" || got.FinishedAt == nil {
 			t.Fatalf("queued run %s did not finish successfully: %+v", uid, got)
 		}
+	}
+	finalEvents, err := al.List(ctx, "", "", 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runAudits := 0
+	triggerAudits := 0
+	for _, event := range finalEvents {
+		switch event.Action {
+		case "jobs.run":
+			runAudits++
+		case "jobs.run.manual":
+			triggerAudits++
+		}
+	}
+	if runAudits != 1 {
+		t.Fatalf("successful manual runs should not duplicate jobs.run audit: got %d", runAudits)
+	}
+	if triggerAudits < 3 {
+		t.Fatalf("manual trigger audits=%d want at least 3: %+v", triggerAudits, finalEvents)
 	}
 }
 

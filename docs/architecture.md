@@ -200,9 +200,11 @@ Documentation complète : [docs/](README.md)
   `reconcile`, `break-glass` ; adaptateurs `DirectoryApplier`,
   `DirectoryObserver`, `ProbeAdapter` ; `Registry` et `ServiceController` sans
   logique spécifique à un backend) et planificateur persistant `internal/jobs`
-  adossé aux tables Ent `job_definitions`/`job_runs` (curseurs, lots, retries
-  avec backoff exponentiel plafonné à 15 min, déclenchement manuel mis en file,
-  erreurs expurgées, audit `jobs.run`/`jobs.run.manual`). Le contrôleur exécute
+  adossé aux modèles Ent `JobDefinition`/`JobRun` (tables
+  `job_definitions`/`job_runs` ; curseurs, lots, retries avec backoff
+  exponentiel plafonné à 15 min, déclenchement manuel mis en file, erreurs
+  expurgées, audit anti-spam `jobs.run` sur transitions/échecs et
+  `jobs.run.manual` au déclenchement). Le contrôleur exécute
   un tick du scheduler (`Jobs.RunOnce`) et le bootstrap enregistre le handler
   `directory-sync-shared` (scope `platform`, intervalle 30 s, lot 500) qui
   backfill et projette les comptes des services partagés vers les adaptateurs
