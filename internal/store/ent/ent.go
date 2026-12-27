@@ -20,6 +20,8 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/directoryblock"
 	"github.com/philipota/minicloud/internal/store/ent/federatedidentitycredential"
 	"github.com/philipota/minicloud/internal/store/ent/groupmember"
+	"github.com/philipota/minicloud/internal/store/ent/jobdefinition"
+	"github.com/philipota/minicloud/internal/store/ent/jobrun"
 	"github.com/philipota/minicloud/internal/store/ent/leaderlease"
 	"github.com/philipota/minicloud/internal/store/ent/managedidentity"
 	"github.com/philipota/minicloud/internal/store/ent/oauthapprole"
@@ -121,6 +123,8 @@ func checkColumn(t, c string) error {
 			directoryblock.Table:              directoryblock.ValidColumn,
 			federatedidentitycredential.Table: federatedidentitycredential.ValidColumn,
 			groupmember.Table:                 groupmember.ValidColumn,
+			jobdefinition.Table:               jobdefinition.ValidColumn,
+			jobrun.Table:                      jobrun.ValidColumn,
 			leaderlease.Table:                 leaderlease.ValidColumn,
 			managedidentity.Table:             managedidentity.ValidColumn,
 			oauthapprole.Table:                oauthapprole.ValidColumn,

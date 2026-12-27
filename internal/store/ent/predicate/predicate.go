@@ -30,6 +30,12 @@ type FederatedIdentityCredential func(*sql.Selector)
 // GroupMember is the predicate function for groupmember builders.
 type GroupMember func(*sql.Selector)
 
+// JobDefinition is the predicate function for jobdefinition builders.
+type JobDefinition func(*sql.Selector)
+
+// JobRun is the predicate function for jobrun builders.
+type JobRun func(*sql.Selector)
+
 // LeaderLease is the predicate function for leaderlease builders.
 type LeaderLease func(*sql.Selector)
 

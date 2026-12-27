@@ -28,6 +28,10 @@ type Tx struct {
 	FederatedIdentityCredential *FederatedIdentityCredentialClient
 	// GroupMember is the client for interacting with the GroupMember builders.
 	GroupMember *GroupMemberClient
+	// JobDefinition is the client for interacting with the JobDefinition builders.
+	JobDefinition *JobDefinitionClient
+	// JobRun is the client for interacting with the JobRun builders.
+	JobRun *JobRunClient
 	// LeaderLease is the client for interacting with the LeaderLease builders.
 	LeaderLease *LeaderLeaseClient
 	// ManagedIdentity is the client for interacting with the ManagedIdentity builders.
@@ -233,6 +237,8 @@ func (tx *Tx) init() {
 	tx.DirectoryBlock = NewDirectoryBlockClient(tx.config)
 	tx.FederatedIdentityCredential = NewFederatedIdentityCredentialClient(tx.config)
 	tx.GroupMember = NewGroupMemberClient(tx.config)
+	tx.JobDefinition = NewJobDefinitionClient(tx.config)
+	tx.JobRun = NewJobRunClient(tx.config)
 	tx.LeaderLease = NewLeaderLeaseClient(tx.config)
 	tx.ManagedIdentity = NewManagedIdentityClient(tx.config)
 	tx.OAuthAppRole = NewOAuthAppRoleClient(tx.config)
