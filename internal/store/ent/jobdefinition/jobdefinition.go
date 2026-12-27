@@ -13,6 +13,8 @@ const (
 	FieldID = "id"
 	// FieldJobName holds the string denoting the job_name field in the database.
 	FieldJobName = "job_name"
+	// FieldTenantUID holds the string denoting the tenant_uid field in the database.
+	FieldTenantUID = "tenant_uid"
 	// FieldScopeKey holds the string denoting the scope_key field in the database.
 	FieldScopeKey = "scope_key"
 	// FieldIntervalSeconds holds the string denoting the interval_seconds field in the database.
@@ -47,6 +49,7 @@ const (
 var Columns = []string{
 	FieldID,
 	FieldJobName,
+	FieldTenantUID,
 	FieldScopeKey,
 	FieldIntervalSeconds,
 	FieldBatchSize,
@@ -75,6 +78,10 @@ func ValidColumn(column string) bool {
 var (
 	// JobNameValidator is a validator for the "job_name" field. It is called by the builders before save.
 	JobNameValidator func(string) error
+	// DefaultTenantUID holds the default value on creation for the "tenant_uid" field.
+	DefaultTenantUID string
+	// TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	TenantUIDValidator func(string) error
 	// ScopeKeyValidator is a validator for the "scope_key" field. It is called by the builders before save.
 	ScopeKeyValidator func(string) error
 	// DefaultIntervalSeconds holds the default value on creation for the "interval_seconds" field.
@@ -110,6 +117,11 @@ func ByID(opts ...sql.OrderTermOption) OrderOption {
 // ByJobName orders the results by the job_name field.
 func ByJobName(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldJobName, opts...).ToFunc()
+}
+
+// ByTenantUID orders the results by the tenant_uid field.
+func ByTenantUID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldTenantUID, opts...).ToFunc()
 }
 
 // ByScopeKey orders the results by the scope_key field.

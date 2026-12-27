@@ -59,6 +59,11 @@ func JobName(v string) predicate.JobDefinition {
 	return predicate.JobDefinition(sql.FieldEQ(FieldJobName, v))
 }
 
+// TenantUID applies equality check predicate on the "tenant_uid" field. It's identical to TenantUIDEQ.
+func TenantUID(v string) predicate.JobDefinition {
+	return predicate.JobDefinition(sql.FieldEQ(FieldTenantUID, v))
+}
+
 // ScopeKey applies equality check predicate on the "scope_key" field. It's identical to ScopeKeyEQ.
 func ScopeKey(v string) predicate.JobDefinition {
 	return predicate.JobDefinition(sql.FieldEQ(FieldScopeKey, v))
@@ -187,6 +192,71 @@ func JobNameEqualFold(v string) predicate.JobDefinition {
 // JobNameContainsFold applies the ContainsFold predicate on the "job_name" field.
 func JobNameContainsFold(v string) predicate.JobDefinition {
 	return predicate.JobDefinition(sql.FieldContainsFold(FieldJobName, v))
+}
+
+// TenantUIDEQ applies the EQ predicate on the "tenant_uid" field.
+func TenantUIDEQ(v string) predicate.JobDefinition {
+	return predicate.JobDefinition(sql.FieldEQ(FieldTenantUID, v))
+}
+
+// TenantUIDNEQ applies the NEQ predicate on the "tenant_uid" field.
+func TenantUIDNEQ(v string) predicate.JobDefinition {
+	return predicate.JobDefinition(sql.FieldNEQ(FieldTenantUID, v))
+}
+
+// TenantUIDIn applies the In predicate on the "tenant_uid" field.
+func TenantUIDIn(vs ...string) predicate.JobDefinition {
+	return predicate.JobDefinition(sql.FieldIn(FieldTenantUID, vs...))
+}
+
+// TenantUIDNotIn applies the NotIn predicate on the "tenant_uid" field.
+func TenantUIDNotIn(vs ...string) predicate.JobDefinition {
+	return predicate.JobDefinition(sql.FieldNotIn(FieldTenantUID, vs...))
+}
+
+// TenantUIDGT applies the GT predicate on the "tenant_uid" field.
+func TenantUIDGT(v string) predicate.JobDefinition {
+	return predicate.JobDefinition(sql.FieldGT(FieldTenantUID, v))
+}
+
+// TenantUIDGTE applies the GTE predicate on the "tenant_uid" field.
+func TenantUIDGTE(v string) predicate.JobDefinition {
+	return predicate.JobDefinition(sql.FieldGTE(FieldTenantUID, v))
+}
+
+// TenantUIDLT applies the LT predicate on the "tenant_uid" field.
+func TenantUIDLT(v string) predicate.JobDefinition {
+	return predicate.JobDefinition(sql.FieldLT(FieldTenantUID, v))
+}
+
+// TenantUIDLTE applies the LTE predicate on the "tenant_uid" field.
+func TenantUIDLTE(v string) predicate.JobDefinition {
+	return predicate.JobDefinition(sql.FieldLTE(FieldTenantUID, v))
+}
+
+// TenantUIDContains applies the Contains predicate on the "tenant_uid" field.
+func TenantUIDContains(v string) predicate.JobDefinition {
+	return predicate.JobDefinition(sql.FieldContains(FieldTenantUID, v))
+}
+
+// TenantUIDHasPrefix applies the HasPrefix predicate on the "tenant_uid" field.
+func TenantUIDHasPrefix(v string) predicate.JobDefinition {
+	return predicate.JobDefinition(sql.FieldHasPrefix(FieldTenantUID, v))
+}
+
+// TenantUIDHasSuffix applies the HasSuffix predicate on the "tenant_uid" field.
+func TenantUIDHasSuffix(v string) predicate.JobDefinition {
+	return predicate.JobDefinition(sql.FieldHasSuffix(FieldTenantUID, v))
+}
+
+// TenantUIDEqualFold applies the EqualFold predicate on the "tenant_uid" field.
+func TenantUIDEqualFold(v string) predicate.JobDefinition {
+	return predicate.JobDefinition(sql.FieldEqualFold(FieldTenantUID, v))
+}
+
+// TenantUIDContainsFold applies the ContainsFold predicate on the "tenant_uid" field.
+func TenantUIDContainsFold(v string) predicate.JobDefinition {
+	return predicate.JobDefinition(sql.FieldContainsFold(FieldTenantUID, v))
 }
 
 // ScopeKeyEQ applies the EQ predicate on the "scope_key" field.

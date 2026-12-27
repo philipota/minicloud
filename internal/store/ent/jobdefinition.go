@@ -19,6 +19,8 @@ type JobDefinition struct {
 	ID int `json:"id,omitempty"`
 	// JobName holds the value of the "job_name" field.
 	JobName string `json:"job_name,omitempty"`
+	// TenantUID holds the value of the "tenant_uid" field.
+	TenantUID string `json:"tenant_uid,omitempty"`
 	// ScopeKey holds the value of the "scope_key" field.
 	ScopeKey string `json:"scope_key,omitempty"`
 	// IntervalSeconds holds the value of the "interval_seconds" field.
@@ -57,7 +59,7 @@ func (*JobDefinition) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullBool)
 		case jobdefinition.FieldID, jobdefinition.FieldIntervalSeconds, jobdefinition.FieldBatchSize, jobdefinition.FieldFailureCount:
 			values[i] = new(sql.NullInt64)
-		case jobdefinition.FieldJobName, jobdefinition.FieldScopeKey, jobdefinition.FieldCursor, jobdefinition.FieldStatus, jobdefinition.FieldLastError:
+		case jobdefinition.FieldJobName, jobdefinition.FieldTenantUID, jobdefinition.FieldScopeKey, jobdefinition.FieldCursor, jobdefinition.FieldStatus, jobdefinition.FieldLastError:
 			values[i] = new(sql.NullString)
 		case jobdefinition.FieldNextRunAt, jobdefinition.FieldLastRunAt, jobdefinition.FieldLastSucceededAt, jobdefinition.FieldCreatedAt, jobdefinition.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -87,6 +89,12 @@ func (_m *JobDefinition) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field job_name", values[i])
 			} else if value.Valid {
 				_m.JobName = value.String
+			}
+		case jobdefinition.FieldTenantUID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field tenant_uid", values[i])
+			} else if value.Valid {
+				_m.TenantUID = value.String
 			}
 		case jobdefinition.FieldScopeKey:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -206,6 +214,9 @@ func (_m *JobDefinition) String() string {
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.ID))
 	builder.WriteString("job_name=")
 	builder.WriteString(_m.JobName)
+	builder.WriteString(", ")
+	builder.WriteString("tenant_uid=")
+	builder.WriteString(_m.TenantUID)
 	builder.WriteString(", ")
 	builder.WriteString("scope_key=")
 	builder.WriteString(_m.ScopeKey)

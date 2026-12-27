@@ -4908,6 +4908,7 @@ type JobDefinitionMutation struct {
 	typ                 string
 	id                  *int
 	job_name            *string
+	tenant_uid          *string
 	scope_key           *string
 	interval_seconds    *int
 	addinterval_seconds *int
@@ -5062,6 +5063,42 @@ func (m *JobDefinitionMutation) OldJobName(ctx context.Context) (v string, err e
 // ResetJobName resets all changes to the "job_name" field.
 func (m *JobDefinitionMutation) ResetJobName() {
 	m.job_name = nil
+}
+
+// SetTenantUID sets the "tenant_uid" field.
+func (m *JobDefinitionMutation) SetTenantUID(s string) {
+	m.tenant_uid = &s
+}
+
+// TenantUID returns the value of the "tenant_uid" field in the mutation.
+func (m *JobDefinitionMutation) TenantUID() (r string, exists bool) {
+	v := m.tenant_uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantUID returns the old "tenant_uid" field's value of the JobDefinition entity.
+// If the JobDefinition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *JobDefinitionMutation) OldTenantUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantUID: %w", err)
+	}
+	return oldValue.TenantUID, nil
+}
+
+// ResetTenantUID resets all changes to the "tenant_uid" field.
+func (m *JobDefinitionMutation) ResetTenantUID() {
+	m.tenant_uid = nil
 }
 
 // SetScopeKey sets the "scope_key" field.
@@ -5652,9 +5689,12 @@ func (m *JobDefinitionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *JobDefinitionMutation) Fields() []string {
-	fields := make([]string, 0, 14)
+	fields := make([]string, 0, 15)
 	if m.job_name != nil {
 		fields = append(fields, jobdefinition.FieldJobName)
+	}
+	if m.tenant_uid != nil {
+		fields = append(fields, jobdefinition.FieldTenantUID)
 	}
 	if m.scope_key != nil {
 		fields = append(fields, jobdefinition.FieldScopeKey)
@@ -5705,6 +5745,8 @@ func (m *JobDefinitionMutation) Field(name string) (ent.Value, bool) {
 	switch name {
 	case jobdefinition.FieldJobName:
 		return m.JobName()
+	case jobdefinition.FieldTenantUID:
+		return m.TenantUID()
 	case jobdefinition.FieldScopeKey:
 		return m.ScopeKey()
 	case jobdefinition.FieldIntervalSeconds:
@@ -5742,6 +5784,8 @@ func (m *JobDefinitionMutation) OldField(ctx context.Context, name string) (ent.
 	switch name {
 	case jobdefinition.FieldJobName:
 		return m.OldJobName(ctx)
+	case jobdefinition.FieldTenantUID:
+		return m.OldTenantUID(ctx)
 	case jobdefinition.FieldScopeKey:
 		return m.OldScopeKey(ctx)
 	case jobdefinition.FieldIntervalSeconds:
@@ -5783,6 +5827,13 @@ func (m *JobDefinitionMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetJobName(v)
+		return nil
+	case jobdefinition.FieldTenantUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantUID(v)
 		return nil
 	case jobdefinition.FieldScopeKey:
 		v, ok := value.(string)
@@ -5981,6 +6032,9 @@ func (m *JobDefinitionMutation) ResetField(name string) error {
 	case jobdefinition.FieldJobName:
 		m.ResetJobName()
 		return nil
+	case jobdefinition.FieldTenantUID:
+		m.ResetTenantUID()
+		return nil
 	case jobdefinition.FieldScopeKey:
 		m.ResetScopeKey()
 		return nil
@@ -6080,6 +6134,7 @@ type JobRunMutation struct {
 	id            *int
 	uid           *string
 	job_name      *string
+	tenant_uid    *string
 	scope_key     *string
 	trigger       *string
 	status        *string
@@ -6274,6 +6329,42 @@ func (m *JobRunMutation) OldJobName(ctx context.Context) (v string, err error) {
 // ResetJobName resets all changes to the "job_name" field.
 func (m *JobRunMutation) ResetJobName() {
 	m.job_name = nil
+}
+
+// SetTenantUID sets the "tenant_uid" field.
+func (m *JobRunMutation) SetTenantUID(s string) {
+	m.tenant_uid = &s
+}
+
+// TenantUID returns the value of the "tenant_uid" field in the mutation.
+func (m *JobRunMutation) TenantUID() (r string, exists bool) {
+	v := m.tenant_uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantUID returns the old "tenant_uid" field's value of the JobRun entity.
+// If the JobRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *JobRunMutation) OldTenantUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantUID: %w", err)
+	}
+	return oldValue.TenantUID, nil
+}
+
+// ResetTenantUID resets all changes to the "tenant_uid" field.
+func (m *JobRunMutation) ResetTenantUID() {
+	m.tenant_uid = nil
 }
 
 // SetScopeKey sets the "scope_key" field.
@@ -6976,12 +7067,15 @@ func (m *JobRunMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *JobRunMutation) Fields() []string {
-	fields := make([]string, 0, 17)
+	fields := make([]string, 0, 18)
 	if m.uid != nil {
 		fields = append(fields, jobrun.FieldUID)
 	}
 	if m.job_name != nil {
 		fields = append(fields, jobrun.FieldJobName)
+	}
+	if m.tenant_uid != nil {
+		fields = append(fields, jobrun.FieldTenantUID)
 	}
 	if m.scope_key != nil {
 		fields = append(fields, jobrun.FieldScopeKey)
@@ -7040,6 +7134,8 @@ func (m *JobRunMutation) Field(name string) (ent.Value, bool) {
 		return m.UID()
 	case jobrun.FieldJobName:
 		return m.JobName()
+	case jobrun.FieldTenantUID:
+		return m.TenantUID()
 	case jobrun.FieldScopeKey:
 		return m.ScopeKey()
 	case jobrun.FieldTrigger:
@@ -7083,6 +7179,8 @@ func (m *JobRunMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldUID(ctx)
 	case jobrun.FieldJobName:
 		return m.OldJobName(ctx)
+	case jobrun.FieldTenantUID:
+		return m.OldTenantUID(ctx)
 	case jobrun.FieldScopeKey:
 		return m.OldScopeKey(ctx)
 	case jobrun.FieldTrigger:
@@ -7135,6 +7233,13 @@ func (m *JobRunMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetJobName(v)
+		return nil
+	case jobrun.FieldTenantUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantUID(v)
 		return nil
 	case jobrun.FieldScopeKey:
 		v, ok := value.(string)
@@ -7373,6 +7478,9 @@ func (m *JobRunMutation) ResetField(name string) error {
 		return nil
 	case jobrun.FieldJobName:
 		m.ResetJobName()
+		return nil
+	case jobrun.FieldTenantUID:
+		m.ResetTenantUID()
 		return nil
 	case jobrun.FieldScopeKey:
 		m.ResetScopeKey()

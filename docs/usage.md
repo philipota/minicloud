@@ -261,23 +261,29 @@ dérives et peut réconcilier automatiquement les ressources selon la section
 `autonomy`.
 
 `minicloudctl platform jobs list` lit `GET /api/v1/jobs`
-(`settings/read`) et affiche les définitions persistantes (colonnes `JOB`,
-`SCOPE`, `STATUS`, `INTERVAL`, `NEXT RUN`, `LAST RUN` ; la sortie JSON conserve
-aussi les 50 derniers runs). `platform jobs run --name <job> [--scope platform]`
+(`settings/read`) et affiche les définitions persistantes du tenant courant
+(colonnes `JOB`, `SCOPE`, `STATUS`, `INTERVAL`, `NEXT RUN`, `LAST RUN` ; la
+sortie JSON conserve aussi les 50 derniers runs et le champ additif
+`tenantUid`). Les définitions/runs d'un autre tenant ne sont jamais listés ni
+déclenchables (`404`). `platform jobs run --name <job> [--scope platform]`
 appelle `POST /api/v1/jobs/{name}/run` (`settings/manage`) : le run est créé en
 statut `queued` (`202 Accepted`) et exécuté par le contrôleur au tick suivant,
 sans exécution concurrente du même scope ; la réponse contient l'UID du run et
 un run manuel déjà en cours attend son tour dans la file. Sans scope explicite,
-la portée est `platform` ; un job ou un scope inconnu renvoie `404`, un corps
-invalide `400`. Les erreurs persistées et renvoyées sont expurgées
-(`bearer=[redacted]`, `password=[redacted]`, etc.) et le déclenchement est
-audité (`jobs.trigger` côté API et `jobs.run.manual` côté scheduler ; les runs
-planifiés réussis répétés ne sont pas audités, seuls les échecs et transitions
-de statut le sont). Le portail expose le même état dans
-**Plateforme → Services MiniCloud → Jobs récurrents** avec un bouton
-**Lancer**. Les comptes des services partagés sont projetés de façon asynchrone
-par le job `directory-sync-shared` (voir
-[Services partagés](operations/shared-services.md)).
+la portée générique est `platform` ; le job `directory-sync-shared` utilise des
+scopes par tenant/service (`tenant:<tenantUid>/service:<service>`) à indiquer
+via `--scope`. Un job ou un scope inconnu renvoie `404`, un corps invalide
+`400`. Les erreurs persistées et renvoyées sont expurgées (`bearer=[redacted]`,
+`password=[redacted]`, clés JSON `{"password":"..."}`, etc.), les runs
+`running`/`queued` bloqués sont récupérés/expirés au tick suivant et les
+définitions orphelines (handler/scope disparu) sont désactivées
+`status=orphaned`. Le déclenchement est audité (`jobs.trigger` côté API et
+`jobs.run.manual` côté scheduler ; les runs planifiés réussis répétés ne sont
+pas audités, seuls les échecs et transitions de statut le sont). Le portail
+expose le même état dans **Plateforme → Services MiniCloud → Jobs récurrents**
+avec un bouton **Lancer**. Les comptes des services partagés sont projetés de
+façon asynchrone par le job `directory-sync-shared` avec isolation des échecs
+par tenant/service (voir [Services partagés](operations/shared-services.md)).
 
 `minicloudctl platform dbstudio` pilote le service **MiniCloud Database Studio**
 déployé par MiniCloud (`dbstudio/studio` + `sql/postgresql` de gouvernance dans

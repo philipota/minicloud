@@ -21,6 +21,8 @@ type JobRun struct {
 	UID string `json:"uid,omitempty"`
 	// JobName holds the value of the "job_name" field.
 	JobName string `json:"job_name,omitempty"`
+	// TenantUID holds the value of the "tenant_uid" field.
+	TenantUID string `json:"tenant_uid,omitempty"`
 	// ScopeKey holds the value of the "scope_key" field.
 	ScopeKey string `json:"scope_key,omitempty"`
 	// Trigger holds the value of the "trigger" field.
@@ -61,7 +63,7 @@ func (*JobRun) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case jobrun.FieldID, jobrun.FieldAttempt, jobrun.FieldProcessed, jobrun.FieldSucceeded, jobrun.FieldFailed, jobrun.FieldSkipped:
 			values[i] = new(sql.NullInt64)
-		case jobrun.FieldUID, jobrun.FieldJobName, jobrun.FieldScopeKey, jobrun.FieldTrigger, jobrun.FieldStatus, jobrun.FieldCursorBefore, jobrun.FieldCursorAfter, jobrun.FieldError:
+		case jobrun.FieldUID, jobrun.FieldJobName, jobrun.FieldTenantUID, jobrun.FieldScopeKey, jobrun.FieldTrigger, jobrun.FieldStatus, jobrun.FieldCursorBefore, jobrun.FieldCursorAfter, jobrun.FieldError:
 			values[i] = new(sql.NullString)
 		case jobrun.FieldStartedAt, jobrun.FieldFinishedAt, jobrun.FieldCreatedAt, jobrun.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -97,6 +99,12 @@ func (_m *JobRun) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field job_name", values[i])
 			} else if value.Valid {
 				_m.JobName = value.String
+			}
+		case jobrun.FieldTenantUID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field tenant_uid", values[i])
+			} else if value.Valid {
+				_m.TenantUID = value.String
 			}
 		case jobrun.FieldScopeKey:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -231,6 +239,9 @@ func (_m *JobRun) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("job_name=")
 	builder.WriteString(_m.JobName)
+	builder.WriteString(", ")
+	builder.WriteString("tenant_uid=")
+	builder.WriteString(_m.TenantUID)
 	builder.WriteString(", ")
 	builder.WriteString("scope_key=")
 	builder.WriteString(_m.ScopeKey)

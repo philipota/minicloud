@@ -462,3 +462,220 @@ func TestJobRunPurgeFinishedOlderThanCutoff(t *testing.T) {
 		t.Fatalf("queued/running runs were purged: %+v", runs)
 	}
 }
+
+func TestJobDefinitionEnsureRefreshesDefaultsAndPreservesRuntimeState(t *testing.T) {
+	ctx := context.Background()
+	st := openTest(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	def := domain.JobDefinition{
+		JobName: "upgrade-job", TenantUID: "tenant-a", ScopeKey: "scope-a",
+		IntervalSeconds: 30, BatchSize: 100, Enabled: true, NextRunAt: now,
+	}
+	if err := st.EnsureJobDefinition(ctx, def); err != nil {
+		t.Fatal(err)
+	}
+	next := now.Add(30 * time.Second)
+	lastRun := now
+	lastSuccess := now.Add(-time.Minute)
+	if err := st.UpdateJobDefinition(ctx, def.JobName, def.ScopeKey, domain.JobDefinitionUpdate{
+		NextRunAt: next, Cursor: "cursor-preserved", LastStatus: "succeeded",
+		FailureCount: 0, LastRunAt: &lastRun, LastSucceededAt: &lastSuccess,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	def.IntervalSeconds = 60
+	def.BatchSize = 250
+	if err := st.EnsureJobDefinition(ctx, def); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GetJobDefinition(ctx, def.JobName, def.ScopeKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.IntervalSeconds != 60 || got.BatchSize != 250 {
+		t.Fatalf("defaults were not refreshed: %+v", got)
+	}
+	if got.Cursor != "cursor-preserved" || !got.NextRunAt.Equal(next) || got.Status != "succeeded" || got.FailureCount != 0 {
+		t.Fatalf("runtime state was overwritten: %+v", got)
+	}
+	if got.LastRunAt == nil || !got.LastRunAt.Equal(lastRun) || got.LastSucceededAt == nil || !got.LastSucceededAt.Equal(lastSuccess) {
+		t.Fatalf("runtime timestamps were overwritten: %+v", got)
+	}
+
+	// Orphaned definitions are re-enabled by Ensure when the scope returns.
+	disabled := false
+	if err := st.UpdateJobDefinition(ctx, def.JobName, def.ScopeKey, domain.JobDefinitionUpdate{
+		NextRunAt: next, Cursor: "cursor-preserved", LastStatus: "orphaned", LastError: "scope gone",
+		FailureCount: 1, Enabled: &disabled,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.EnsureJobDefinition(ctx, def); err != nil {
+		t.Fatal(err)
+	}
+	got, err = st.GetJobDefinition(ctx, def.JobName, def.ScopeKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Enabled || got.Status != "pending" || got.LastError != "" || got.Cursor != "cursor-preserved" {
+		t.Fatalf("orphaned definition not restored cleanly: %+v", got)
+	}
+
+	// Explicit disablement with a non-orphaned status stays disabled.
+	if err := st.UpdateJobDefinition(ctx, def.JobName, def.ScopeKey, domain.JobDefinitionUpdate{
+		NextRunAt: next, LastStatus: "pending", Enabled: &disabled,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	def.IntervalSeconds = 45
+	if err := st.EnsureJobDefinition(ctx, def); err != nil {
+		t.Fatal(err)
+	}
+	got, err = st.GetJobDefinition(ctx, def.JobName, def.ScopeKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Enabled || got.IntervalSeconds != 45 {
+		t.Fatalf("explicit disable/refresh mismatch: %+v", got)
+	}
+}
+
+func TestJobTenantFilteringAndMetadata(t *testing.T) {
+	ctx := context.Background()
+	st := openTest(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	for _, def := range []domain.JobDefinition{
+		{JobName: "job", TenantUID: "tenant-a", ScopeKey: "scope-a", NextRunAt: now},
+		{JobName: "job", TenantUID: "tenant-b", ScopeKey: "scope-b", NextRunAt: now},
+	} {
+		if err := st.EnsureJobDefinition(ctx, def); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defsA, err := st.ListJobDefinitionsForTenant(ctx, "tenant-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(defsA) != 1 || defsA[0].TenantUID != "tenant-a" || defsA[0].ScopeKey != "scope-a" {
+		t.Fatalf("tenant A definitions=%+v", defsA)
+	}
+	if _, err := st.ListJobDefinitionsForTenant(ctx, ""); err == nil {
+		t.Fatal("expected error for empty tenant UID")
+	}
+
+	runA, err := st.CreateJobRun(ctx, domain.JobRun{
+		JobName: "job", TenantUID: "tenant-a", ScopeKey: "scope-a", Trigger: "schedule",
+		Status: "succeeded", CreatedAt: now, UpdatedAt: now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runA.TenantUID != "tenant-a" {
+		t.Fatalf("run tenant metadata not persisted: %+v", runA)
+	}
+	if _, err := st.CreateJobRun(ctx, domain.JobRun{
+		JobName: "job", TenantUID: "tenant-b", ScopeKey: "scope-b", Trigger: "schedule",
+		Status: "succeeded", CreatedAt: now.Add(time.Second), UpdatedAt: now.Add(time.Second),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	runsA, err := st.ListJobRunsForTenant(ctx, "tenant-a", "", "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runsA) != 1 || runsA[0].UID != runA.UID || runsA[0].TenantUID != "tenant-a" {
+		t.Fatalf("tenant A runs=%+v", runsA)
+	}
+	if _, err := st.ListJobRunsForTenant(ctx, "", "", "", 50); err == nil {
+		t.Fatal("expected error for empty tenant UID on runs")
+	}
+}
+
+func TestRecoverStaleJobRuns(t *testing.T) {
+	ctx := context.Background()
+	st := openTest(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	old := now.Add(-2 * time.Hour)
+
+	mustCreate := func(run domain.JobRun) domain.JobRun {
+		t.Helper()
+		created, err := st.CreateJobRun(ctx, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return created
+	}
+	startedOld := old
+	staleRunning := mustCreate(domain.JobRun{
+		JobName: "job", ScopeKey: "s1", Trigger: "schedule", Status: "running",
+		StartedAt: &startedOld, CreatedAt: old, UpdatedAt: old,
+	})
+	staleRunningNilStart := mustCreate(domain.JobRun{
+		JobName: "job", ScopeKey: "s2", Trigger: "manual", Status: "running",
+		CreatedAt: old, UpdatedAt: old,
+	})
+	staleQueuedAt := now.Add(-48 * time.Hour)
+	staleQueued := mustCreate(domain.JobRun{
+		JobName: "job", TenantUID: "tenant-a", ScopeKey: "s3", Trigger: "manual",
+		Status: "queued", CursorBefore: "c-before", CreatedAt: staleQueuedAt, UpdatedAt: staleQueuedAt,
+	})
+	recentStarted := now.Add(-time.Minute)
+	recentRunning := mustCreate(domain.JobRun{
+		JobName: "job", ScopeKey: "s1", Trigger: "schedule", Status: "running",
+		StartedAt: &recentStarted, CreatedAt: now.Add(-time.Minute), UpdatedAt: now.Add(-time.Minute),
+	})
+	recentQueued := mustCreate(domain.JobRun{
+		JobName: "job", ScopeKey: "s4", Trigger: "manual", Status: "queued",
+		CreatedAt: now.Add(-time.Hour), UpdatedAt: now.Add(-time.Hour),
+	})
+
+	recovered, err := st.RecoverStaleJobRuns(ctx, now.Add(-10*time.Minute), now.Add(-24*time.Hour), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recovered) != 3 {
+		t.Fatalf("recovered=%d want=3: %+v", len(recovered), recovered)
+	}
+	for _, uid := range []string{staleRunning.UID, staleRunningNilStart.UID, staleQueued.UID} {
+		got, err := st.GetJobRun(ctx, uid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Status != "failed" || got.Error == "" || got.FinishedAt == nil || !got.FinishedAt.Equal(now) {
+			t.Fatalf("stale run not recovered: %+v", got)
+		}
+	}
+	staleQueuedGot, err := st.GetJobRun(ctx, staleQueued.UID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if staleQueuedGot.CursorAfter != "c-before" {
+		t.Fatalf("expired queued run cursor changed: %+v", staleQueuedGot)
+	}
+	for _, uid := range []string{recentRunning.UID, recentQueued.UID} {
+		got, err := st.GetJobRun(ctx, uid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Status == "failed" || got.FinishedAt != nil {
+			t.Fatalf("recent run was wrongly recovered: %+v", got)
+		}
+	}
+
+	// Recovered runs are terminal and can be purged after retention; recent
+	// queued/running runs remain protected.
+	purged, err := st.PurgeJobRuns(ctx, now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if purged != 3 {
+		t.Fatalf("purged=%d want=3", purged)
+	}
+	for _, uid := range []string{recentRunning.UID, recentQueued.UID} {
+		if _, err := st.GetJobRun(ctx, uid); err != nil {
+			t.Fatalf("recent run %s was purged: %v", uid, err)
+		}
+	}
+}

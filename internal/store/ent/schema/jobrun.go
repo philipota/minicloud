@@ -19,6 +19,7 @@ func (JobRun) Fields() []ent.Field {
 	return []ent.Field{
 		field.String("uid").MaxLen(64).Unique(),
 		field.String("job_name").MaxLen(64),
+		field.String("tenant_uid").MaxLen(64).Default(""),
 		field.String("scope_key").MaxLen(128),
 		field.String("trigger").MaxLen(16),
 		field.String("status").MaxLen(16).Default("queued"),
@@ -40,6 +41,7 @@ func (JobRun) Fields() []ent.Field {
 func (JobRun) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("job_name", "scope_key", "created_at"),
+		index.Fields("tenant_uid", "created_at"),
 		index.Fields("status", "created_at"),
 	}
 }

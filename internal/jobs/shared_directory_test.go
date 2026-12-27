@@ -144,6 +144,14 @@ func newChatOnlyRuntime(t *testing.T, adapter sharedservices.Adapter) *sharedser
 	return rt
 }
 
+func directoryScope(tenantUID, serviceID string) Scope {
+	return Scope{
+		Key:         sharedDirectoryScopeKey(tenantUID, serviceID),
+		TenantUID:   tenantUID,
+		InstanceUID: serviceID,
+	}
+}
+
 func TestSharedDirectoryHandlerMetadata(t *testing.T) {
 	handler := NewSharedDirectoryHandler(nil, nil)
 	if handler.Name() != "directory-sync-shared" {
@@ -155,12 +163,35 @@ func TestSharedDirectoryHandlerMetadata(t *testing.T) {
 	if handler.DefaultBatchSize() != 500 {
 		t.Fatalf("DefaultBatchSize=%d", handler.DefaultBatchSize())
 	}
-	scopes, err := handler.Scopes(context.Background())
+	ctx := context.Background()
+	if _, err := handler.Scopes(ctx); err == nil {
+		t.Fatal("expected store-required error from Scopes")
+	}
+
+	st := newSharedDirectoryStore(t)
+	ten, _ := seedSharedDirectoryUser(t, st, "meta")
+	handler = NewSharedDirectoryHandler(st, nil)
+	scopes, err := handler.Scopes(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(scopes) != 1 || scopes[0].Key != "platform" {
+	if len(scopes) != len(domain.DefaultSharedServiceIDs) {
 		t.Fatalf("Scopes=%+v", scopes)
+	}
+	seen := map[string]bool{}
+	for _, scope := range scopes {
+		if scope.TenantUID != ten.UID || scope.InstanceUID == "" {
+			t.Fatalf("scope metadata incomplete: %+v", scope)
+		}
+		if scope.Key != sharedDirectoryScopeKey(ten.UID, scope.InstanceUID) {
+			t.Fatalf("unexpected scope key: %+v", scope)
+		}
+		seen[scope.InstanceUID] = true
+	}
+	for _, serviceID := range domain.DefaultSharedServiceIDs {
+		if !seen[serviceID] {
+			t.Fatalf("missing scope for service %q: %+v", serviceID, scopes)
+		}
 	}
 }
 
@@ -188,23 +219,15 @@ func TestSharedDirectoryHandlerBackfillsAndSyncsConfiguredAccounts(t *testing.T)
 
 	adapter := &sharedDirectoryFakeAdapter{serviceID: sharedservices.ServiceChat}
 	handler := NewSharedDirectoryHandler(st, newChatOnlyRuntime(t, adapter))
-	result, err := handler.Run(ctx, Scope{Key: "platform"}, "")
+	result, err := handler.Run(ctx, directoryScope(ten.UID, sharedservices.ServiceChat), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Processed != 4 || result.Succeeded != 1 || result.Skipped != 3 || result.Failed != 0 {
-		t.Fatalf("unexpected result: %+v", result)
+	if result.Processed != 1 || result.Succeeded != 1 || result.Skipped != 0 || result.Failed != 0 {
+		t.Fatalf("unexpected chat result: %+v", result)
 	}
 	if result.Cursor == "" {
 		t.Fatal("expected handler to report a cursor")
-	}
-
-	all, err := st.ListSharedServiceAccountsAll(ctx, ten.UID, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(all) != len(domain.DefaultSharedServiceIDs) {
-		t.Fatalf("backfill did not restore missing accounts: %+v", all)
 	}
 
 	ensured := adapter.ensuredAccounts()
@@ -224,6 +247,23 @@ func TestSharedDirectoryHandlerBackfillsAndSyncsConfiguredAccounts(t *testing.T)
 	if got.Status != "Active" {
 		t.Fatalf("adapter account status=%q", got.Status)
 	}
+
+	// Running the drive scope backfills the purged drive account and skips it
+	// because only chat is configured.
+	result, err = handler.Run(ctx, directoryScope(ten.UID, sharedservices.ServiceDrive), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Processed != 1 || result.Skipped != 1 || result.Succeeded != 0 || result.Failed != 0 {
+		t.Fatalf("unexpected drive result: %+v", result)
+	}
+	all, err := st.ListSharedServiceAccountsAll(ctx, ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != len(domain.DefaultSharedServiceIDs) {
+		t.Fatalf("backfill did not restore missing accounts: %+v", all)
+	}
 }
 
 func TestSharedDirectoryHandlerSkipsUnconfiguredServicesWithoutFailure(t *testing.T) {
@@ -232,11 +272,11 @@ func TestSharedDirectoryHandlerSkipsUnconfiguredServicesWithoutFailure(t *testin
 	ten, _ := seedSharedDirectoryUser(t, st, "bob")
 
 	handler := NewSharedDirectoryHandler(st, nil)
-	result, err := handler.Run(ctx, Scope{Key: "platform"}, "")
+	result, err := handler.Run(ctx, directoryScope(ten.UID, sharedservices.ServiceChat), "")
 	if err != nil {
 		t.Fatalf("nil runtime should skip unconfigured adapters without failure: %v", err)
 	}
-	if result.Processed != 4 || result.Skipped != 4 || result.Failed != 0 || result.Succeeded != 0 {
+	if result.Processed != 1 || result.Skipped != 1 || result.Failed != 0 || result.Succeeded != 0 {
 		t.Fatalf("unexpected result: %+v", result)
 	}
 	all, err := st.ListSharedServiceAccountsAll(ctx, ten.UID, "")
@@ -259,12 +299,13 @@ func TestSharedDirectoryHandlerDeletesTombstonesAndPurgesOnlyAfterSuccess(t *tes
 	adapter := &sharedDirectoryFakeAdapter{serviceID: sharedservices.ServiceChat}
 	adapter.setDeleteErr(errors.New("upstream refused Bearer top-secret-token password=hunter2"))
 	handler := NewSharedDirectoryHandler(st, newChatOnlyRuntime(t, adapter))
+	scope := directoryScope(ten.UID, sharedservices.ServiceChat)
 
-	result, err := handler.Run(ctx, Scope{Key: "platform"}, "")
+	result, err := handler.Run(ctx, scope, "")
 	if err == nil {
 		t.Fatal("expected delete failure to be reported")
 	}
-	if result.Processed != 4 || result.Failed != 1 || result.Succeeded != 0 || result.Skipped != 3 {
+	if result.Processed != 1 || result.Failed != 1 || result.Succeeded != 0 || result.Skipped != 0 {
 		t.Fatalf("unexpected failed result: %+v", result)
 	}
 	msg := err.Error()
@@ -289,11 +330,11 @@ func TestSharedDirectoryHandlerDeletesTombstonesAndPurgesOnlyAfterSuccess(t *tes
 	}
 
 	adapter.setDeleteErr(nil)
-	result, err = handler.Run(ctx, Scope{Key: "platform"}, "")
+	result, err = handler.Run(ctx, scope, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Processed != 4 || result.Failed != 0 || result.Succeeded != 1 || result.Skipped != 3 {
+	if result.Processed != 1 || result.Failed != 0 || result.Succeeded != 1 || result.Skipped != 0 {
 		t.Fatalf("unexpected retry result: %+v", result)
 	}
 	if calls := len(adapter.deletedAccounts()); calls != 2 {
@@ -316,41 +357,37 @@ func TestSharedDirectoryHandlerDeletesTombstonesAndPurgesOnlyAfterSuccess(t *tes
 func TestSharedDirectoryHandlerFailureDoesNotPinBatchCursor(t *testing.T) {
 	ctx := context.Background()
 	st := newSharedDirectoryStore(t)
-
-	failTenantUID, err := domain.NewUID()
+	tenantUID, err := domain.NewUID()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.CreateTenant(ctx, domain.Tenant{UID: failTenantUID, Name: "aaa-fail"}); err != nil {
+	if err := st.CreateTenant(ctx, domain.Tenant{UID: tenantUID, Name: "batch-fail"}); err != nil {
 		t.Fatal(err)
 	}
-	failUser, err := st.UpsertUserBySubject(ctx, failTenantUID, "failing", "failing@example.test", "Failing", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	bulkTenantUID, err := domain.NewUID()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := st.CreateTenant(ctx, domain.Tenant{UID: bulkTenantUID, Name: "zzz-bulk"}); err != nil {
-		t.Fatal(err)
-	}
-	bulkUsers := make(map[string]bool, 125)
-	for i := 0; i < 125; i++ {
-		subject := fmt.Sprintf("bulk-%03d", i)
-		user, err := st.UpsertUserBySubject(ctx, bulkTenantUID, subject, subject+"@example.test", subject, nil)
+	users := make(map[string]bool, 3)
+	for i := 0; i < 3; i++ {
+		subject := fmt.Sprintf("batch-%02d", i)
+		user, err := st.UpsertUserBySubject(ctx, tenantUID, subject, subject+"@example.test", subject, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		bulkUsers[user.UID] = true
+		users[user.UID] = true
 	}
+	chatAccounts, err := st.ListSharedServiceAccountsAll(ctx, tenantUID, sharedservices.ServiceChat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(chatAccounts) != len(users) {
+		t.Fatalf("chat accounts=%d want=%d", len(chatAccounts), len(users))
+	}
+	failPrincipal := chatAccounts[0].PrincipalUID
 
 	adapter := &sharedDirectoryFakeAdapter{serviceID: sharedservices.ServiceChat}
 	leakedSecret := "batch-failure-secret"
 	errText := "upstream Bearer token-value password" + "=" + leakedSecret
-	adapter.setEnsureErrFor(failUser.UID, errors.New(errText))
+	adapter.setEnsureErrFor(failPrincipal, errors.New(errText))
 	handler := NewSharedDirectoryHandler(st, newChatOnlyRuntime(t, adapter))
+	handler.batchSize = 2
 	sched := NewScheduler(st, nil)
 	if err := sched.Register(handler); err != nil {
 		t.Fatal(err)
@@ -361,30 +398,31 @@ func TestSharedDirectoryHandlerFailureDoesNotPinBatchCursor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Runs != 1 || report.Failed != 1 || report.Succeeded != 0 || len(report.Errors) != 1 {
+	if report.Failed != 1 || len(report.Errors) != 1 {
 		t.Fatalf("first tick report=%+v", report)
 	}
 	if strings.Contains(report.Errors[0], leakedSecret) || !strings.Contains(report.Errors[0], "[redacted]") {
 		t.Fatalf("first tick error not sanitized: %q", report.Errors[0])
 	}
-	def, err := st.GetJobDefinition(ctx, handler.Name(), "platform")
+	chatScopeKey := sharedDirectoryScopeKey(tenantUID, sharedservices.ServiceChat)
+	def, err := st.GetJobDefinition(ctx, handler.Name(), chatScopeKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if def.Status != "failed" || def.FailureCount != 1 || def.Cursor == "" {
-		t.Fatalf("partial progress was not persisted: %+v", def)
+	if def.TenantUID != tenantUID {
+		t.Fatalf("definition tenant metadata missing: %+v", def)
 	}
-	if def.Cursor == "0" {
-		t.Fatalf("cursor was pinned after failing account: %+v", def)
+	if def.Status != "failed" || def.FailureCount != 1 || def.Cursor == "" || def.Cursor == "0" {
+		t.Fatalf("partial progress was not persisted: %+v", def)
 	}
 	seenFirst := map[string]bool{}
 	for _, account := range adapter.ensuredAccounts() {
-		if bulkUsers[account.PrincipalUID] && account.ServiceID == sharedservices.ServiceChat {
+		if users[account.PrincipalUID] && account.ServiceID == sharedservices.ServiceChat {
 			seenFirst[account.PrincipalUID] = true
 		}
 	}
-	if len(seenFirst) == len(bulkUsers) || len(seenFirst) == 0 {
-		t.Fatalf("expected first batch to process only part of the bulk population, got %d/%d", len(seenFirst), len(bulkUsers))
+	if len(seenFirst) != 2 {
+		t.Fatalf("first batch should process exactly 2 accounts, got %d", len(seenFirst))
 	}
 	firstCursor := def.Cursor
 
@@ -392,10 +430,10 @@ func TestSharedDirectoryHandlerFailureDoesNotPinBatchCursor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Runs != 1 {
-		t.Fatalf("second tick did not run: %+v", report)
+	if report.Failed != 1 {
+		t.Fatalf("second tick did not retry failing scope: %+v", report)
 	}
-	def, err = st.GetJobDefinition(ctx, handler.Name(), "platform")
+	def, err = st.GetJobDefinition(ctx, handler.Name(), chatScopeKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,12 +442,12 @@ func TestSharedDirectoryHandlerFailureDoesNotPinBatchCursor(t *testing.T) {
 	}
 	seenAfter := map[string]bool{}
 	for _, account := range adapter.ensuredAccounts() {
-		if bulkUsers[account.PrincipalUID] && account.ServiceID == sharedservices.ServiceChat {
+		if users[account.PrincipalUID] && account.ServiceID == sharedservices.ServiceChat {
 			seenAfter[account.PrincipalUID] = true
 		}
 	}
-	if len(seenAfter) != len(bulkUsers) {
-		t.Fatalf("later accounts were starved: processed %d/%d bulk users after second tick", len(seenAfter), len(bulkUsers))
+	if len(seenAfter) != len(users) {
+		t.Fatalf("later accounts were starved: processed %d/%d bulk users after second tick", len(seenAfter), len(users))
 	}
 }
 
@@ -426,11 +464,11 @@ func TestSharedDirectoryHandlerAggregatesSanitizedAdapterErrors(t *testing.T) {
 	adapter.setEnsureErr(errors.New("Authorization: Bearer leaked-bearer-token password=" + leakedPassword))
 	handler := NewSharedDirectoryHandler(st, newChatOnlyRuntime(t, adapter))
 
-	result, err := handler.Run(ctx, Scope{Key: "platform"}, "")
+	result, err := handler.Run(ctx, directoryScope(ten.UID, sharedservices.ServiceChat), "")
 	if err == nil {
 		t.Fatal("expected sanitized aggregate error")
 	}
-	if result.Processed != 8 || result.Failed != 2 || result.Succeeded != 0 || result.Skipped != 6 {
+	if result.Processed != 2 || result.Failed != 2 || result.Succeeded != 0 || result.Skipped != 0 {
 		t.Fatalf("unexpected result: %+v", result)
 	}
 	msg := err.Error()
@@ -441,5 +479,128 @@ func TestSharedDirectoryHandlerAggregatesSanitizedAdapterErrors(t *testing.T) {
 	}
 	if got := strings.Count(msg, "[redacted]"); got < 2 {
 		t.Fatalf("aggregate error did not redact both failures (%d): %s", got, msg)
+	}
+}
+
+func TestSharedDirectoryFailureIsolatedPerServiceAndTenant(t *testing.T) {
+	ctx := context.Background()
+	st := newSharedDirectoryStore(t)
+	tenA, userA := seedSharedDirectoryUser(t, st, "alpha")
+	tenB, userB := seedSharedDirectoryUser(t, st, "beta")
+
+	chatAdapter := &sharedDirectoryFakeAdapter{serviceID: sharedservices.ServiceChat}
+	leaked := "isolation-secret"
+	chatAdapter.setEnsureErrFor(userA.UID, errors.New("chat down password="+leaked))
+	meetAdapter := &sharedDirectoryFakeAdapter{serviceID: sharedservices.ServiceMeet}
+	rt, err := sharedservices.NewRuntime(sharedservices.RuntimeConfig{
+		Adapters: map[string]sharedservices.Adapter{
+			sharedservices.ServiceChat: chatAdapter,
+			sharedservices.ServiceMeet: meetAdapter,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := NewSharedDirectoryHandler(st, rt)
+	sched := NewScheduler(st, nil)
+	if err := sched.Register(handler); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+
+	report, err := sched.RunOnce(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Failed != 1 || report.Succeeded != len(domain.DefaultSharedServiceIDs)*2-1 || len(report.Errors) != 1 {
+		t.Fatalf("first tick report=%+v", report)
+	}
+	if strings.Contains(report.Errors[0], leaked) || !strings.Contains(report.Errors[0], "[redacted]") {
+		t.Fatalf("isolation error leaked secret: %q", report.Errors[0])
+	}
+
+	chatAKey := sharedDirectoryScopeKey(tenA.UID, sharedservices.ServiceChat)
+	meetAKey := sharedDirectoryScopeKey(tenA.UID, sharedservices.ServiceMeet)
+	chatBKey := sharedDirectoryScopeKey(tenB.UID, sharedservices.ServiceChat)
+	chatA, err := st.GetJobDefinition(ctx, handler.Name(), chatAKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meetA, err := st.GetJobDefinition(ctx, handler.Name(), meetAKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chatB, err := st.GetJobDefinition(ctx, handler.Name(), chatBKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chatA.TenantUID != tenA.UID || meetA.TenantUID != tenA.UID || chatB.TenantUID != tenB.UID {
+		t.Fatalf("scope tenant metadata: chatA=%+v meetA=%+v chatB=%+v", chatA, meetA, chatB)
+	}
+	if chatA.Status != "failed" || chatA.FailureCount != 1 {
+		t.Fatalf("tenant A chat scope should fail: %+v", chatA)
+	}
+	if meetA.Status != "succeeded" || meetA.FailureCount != 0 {
+		t.Fatalf("tenant A meet scope should not be blocked by chat failure: %+v", meetA)
+	}
+	if chatB.Status != "succeeded" || chatB.FailureCount != 0 {
+		t.Fatalf("tenant B chat scope should not be blocked by tenant A failure: %+v", chatB)
+	}
+	seenMeetA := false
+	for _, account := range meetAdapter.ensuredAccounts() {
+		if account.TenantUID == tenA.UID && account.PrincipalUID == userA.UID {
+			seenMeetA = true
+		}
+	}
+	if !seenMeetA {
+		t.Fatalf("tenant A meet account was not synced: %+v", meetAdapter.ensuredAccounts())
+	}
+	seenChatB := false
+	for _, account := range chatAdapter.ensuredAccounts() {
+		if account.TenantUID == tenB.UID && account.PrincipalUID == userB.UID {
+			seenChatB = true
+		}
+	}
+	if !seenChatB {
+		t.Fatalf("tenant B chat account was not synced: %+v", chatAdapter.ensuredAccounts())
+	}
+
+	// Second failure grows only tenant A chat backoff; third tick at now+60s
+	// still runs tenant A meet while the failed chat scope is not due.
+	report, err = sched.RunOnce(ctx, now.Add(30*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Failed != 1 {
+		t.Fatalf("second tick report=%+v", report)
+	}
+	chatA, err = st.GetJobDefinition(ctx, handler.Name(), chatAKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chatA.FailureCount != 2 || !chatA.NextRunAt.Equal(now.Add(90*time.Second)) {
+		t.Fatalf("failed chat scope backoff=%+v want next=%v", chatA, now.Add(90*time.Second))
+	}
+	meetBeforeThird := 0
+	for _, account := range meetAdapter.ensuredAccounts() {
+		if account.TenantUID == tenA.UID && account.PrincipalUID == userA.UID {
+			meetBeforeThird++
+		}
+	}
+	report, err = sched.RunOnce(ctx, now.Add(60*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Failed != 0 {
+		t.Fatalf("third tick should not retry backed-off chat scope: %+v", report)
+	}
+	meetAfterThird := 0
+	for _, account := range meetAdapter.ensuredAccounts() {
+		if account.TenantUID == tenA.UID && account.PrincipalUID == userA.UID {
+			meetAfterThird++
+		}
+	}
+	if meetAfterThird != meetBeforeThird+1 {
+		t.Fatalf("meet scope did not continue while chat backoff active: before=%d after=%d", meetBeforeThird, meetAfterThird)
 	}
 }

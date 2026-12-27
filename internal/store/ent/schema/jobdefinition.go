@@ -19,6 +19,7 @@ func (JobDefinition) Annotations() []schema.Annotation {
 func (JobDefinition) Fields() []ent.Field {
 	return []ent.Field{
 		field.String("job_name").MaxLen(64),
+		field.String("tenant_uid").MaxLen(64).Default(""),
 		field.String("scope_key").MaxLen(128),
 		field.Int("interval_seconds").Default(30),
 		field.Int("batch_size").Default(100),
@@ -38,6 +39,7 @@ func (JobDefinition) Fields() []ent.Field {
 func (JobDefinition) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("job_name", "scope_key").Unique(),
+		index.Fields("tenant_uid", "job_name"),
 		index.Fields("enabled", "next_run_at"),
 	}
 }

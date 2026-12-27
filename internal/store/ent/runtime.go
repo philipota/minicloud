@@ -202,42 +202,48 @@ func init() {
 	jobdefinitionDescJobName := jobdefinitionFields[0].Descriptor()
 	// jobdefinition.JobNameValidator is a validator for the "job_name" field. It is called by the builders before save.
 	jobdefinition.JobNameValidator = jobdefinitionDescJobName.Validators[0].(func(string) error)
+	// jobdefinitionDescTenantUID is the schema descriptor for tenant_uid field.
+	jobdefinitionDescTenantUID := jobdefinitionFields[1].Descriptor()
+	// jobdefinition.DefaultTenantUID holds the default value on creation for the tenant_uid field.
+	jobdefinition.DefaultTenantUID = jobdefinitionDescTenantUID.Default.(string)
+	// jobdefinition.TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	jobdefinition.TenantUIDValidator = jobdefinitionDescTenantUID.Validators[0].(func(string) error)
 	// jobdefinitionDescScopeKey is the schema descriptor for scope_key field.
-	jobdefinitionDescScopeKey := jobdefinitionFields[1].Descriptor()
+	jobdefinitionDescScopeKey := jobdefinitionFields[2].Descriptor()
 	// jobdefinition.ScopeKeyValidator is a validator for the "scope_key" field. It is called by the builders before save.
 	jobdefinition.ScopeKeyValidator = jobdefinitionDescScopeKey.Validators[0].(func(string) error)
 	// jobdefinitionDescIntervalSeconds is the schema descriptor for interval_seconds field.
-	jobdefinitionDescIntervalSeconds := jobdefinitionFields[2].Descriptor()
+	jobdefinitionDescIntervalSeconds := jobdefinitionFields[3].Descriptor()
 	// jobdefinition.DefaultIntervalSeconds holds the default value on creation for the interval_seconds field.
 	jobdefinition.DefaultIntervalSeconds = jobdefinitionDescIntervalSeconds.Default.(int)
 	// jobdefinitionDescBatchSize is the schema descriptor for batch_size field.
-	jobdefinitionDescBatchSize := jobdefinitionFields[3].Descriptor()
+	jobdefinitionDescBatchSize := jobdefinitionFields[4].Descriptor()
 	// jobdefinition.DefaultBatchSize holds the default value on creation for the batch_size field.
 	jobdefinition.DefaultBatchSize = jobdefinitionDescBatchSize.Default.(int)
 	// jobdefinitionDescEnabled is the schema descriptor for enabled field.
-	jobdefinitionDescEnabled := jobdefinitionFields[4].Descriptor()
+	jobdefinitionDescEnabled := jobdefinitionFields[5].Descriptor()
 	// jobdefinition.DefaultEnabled holds the default value on creation for the enabled field.
 	jobdefinition.DefaultEnabled = jobdefinitionDescEnabled.Default.(bool)
 	// jobdefinitionDescCursor is the schema descriptor for cursor field.
-	jobdefinitionDescCursor := jobdefinitionFields[5].Descriptor()
+	jobdefinitionDescCursor := jobdefinitionFields[6].Descriptor()
 	// jobdefinition.DefaultCursor holds the default value on creation for the cursor field.
 	jobdefinition.DefaultCursor = jobdefinitionDescCursor.Default.(string)
 	// jobdefinition.CursorValidator is a validator for the "cursor" field. It is called by the builders before save.
 	jobdefinition.CursorValidator = jobdefinitionDescCursor.Validators[0].(func(string) error)
 	// jobdefinitionDescStatus is the schema descriptor for status field.
-	jobdefinitionDescStatus := jobdefinitionFields[6].Descriptor()
+	jobdefinitionDescStatus := jobdefinitionFields[7].Descriptor()
 	// jobdefinition.DefaultStatus holds the default value on creation for the status field.
 	jobdefinition.DefaultStatus = jobdefinitionDescStatus.Default.(string)
 	// jobdefinition.StatusValidator is a validator for the "status" field. It is called by the builders before save.
 	jobdefinition.StatusValidator = jobdefinitionDescStatus.Validators[0].(func(string) error)
 	// jobdefinitionDescLastError is the schema descriptor for last_error field.
-	jobdefinitionDescLastError := jobdefinitionFields[7].Descriptor()
+	jobdefinitionDescLastError := jobdefinitionFields[8].Descriptor()
 	// jobdefinition.DefaultLastError holds the default value on creation for the last_error field.
 	jobdefinition.DefaultLastError = jobdefinitionDescLastError.Default.(string)
 	// jobdefinition.LastErrorValidator is a validator for the "last_error" field. It is called by the builders before save.
 	jobdefinition.LastErrorValidator = jobdefinitionDescLastError.Validators[0].(func(string) error)
 	// jobdefinitionDescFailureCount is the schema descriptor for failure_count field.
-	jobdefinitionDescFailureCount := jobdefinitionFields[8].Descriptor()
+	jobdefinitionDescFailureCount := jobdefinitionFields[9].Descriptor()
 	// jobdefinition.DefaultFailureCount holds the default value on creation for the failure_count field.
 	jobdefinition.DefaultFailureCount = jobdefinitionDescFailureCount.Default.(int)
 	jobrunFields := schema.JobRun{}.Fields()
@@ -250,54 +256,60 @@ func init() {
 	jobrunDescJobName := jobrunFields[1].Descriptor()
 	// jobrun.JobNameValidator is a validator for the "job_name" field. It is called by the builders before save.
 	jobrun.JobNameValidator = jobrunDescJobName.Validators[0].(func(string) error)
+	// jobrunDescTenantUID is the schema descriptor for tenant_uid field.
+	jobrunDescTenantUID := jobrunFields[2].Descriptor()
+	// jobrun.DefaultTenantUID holds the default value on creation for the tenant_uid field.
+	jobrun.DefaultTenantUID = jobrunDescTenantUID.Default.(string)
+	// jobrun.TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	jobrun.TenantUIDValidator = jobrunDescTenantUID.Validators[0].(func(string) error)
 	// jobrunDescScopeKey is the schema descriptor for scope_key field.
-	jobrunDescScopeKey := jobrunFields[2].Descriptor()
+	jobrunDescScopeKey := jobrunFields[3].Descriptor()
 	// jobrun.ScopeKeyValidator is a validator for the "scope_key" field. It is called by the builders before save.
 	jobrun.ScopeKeyValidator = jobrunDescScopeKey.Validators[0].(func(string) error)
 	// jobrunDescTrigger is the schema descriptor for trigger field.
-	jobrunDescTrigger := jobrunFields[3].Descriptor()
+	jobrunDescTrigger := jobrunFields[4].Descriptor()
 	// jobrun.TriggerValidator is a validator for the "trigger" field. It is called by the builders before save.
 	jobrun.TriggerValidator = jobrunDescTrigger.Validators[0].(func(string) error)
 	// jobrunDescStatus is the schema descriptor for status field.
-	jobrunDescStatus := jobrunFields[4].Descriptor()
+	jobrunDescStatus := jobrunFields[5].Descriptor()
 	// jobrun.DefaultStatus holds the default value on creation for the status field.
 	jobrun.DefaultStatus = jobrunDescStatus.Default.(string)
 	// jobrun.StatusValidator is a validator for the "status" field. It is called by the builders before save.
 	jobrun.StatusValidator = jobrunDescStatus.Validators[0].(func(string) error)
 	// jobrunDescAttempt is the schema descriptor for attempt field.
-	jobrunDescAttempt := jobrunFields[5].Descriptor()
+	jobrunDescAttempt := jobrunFields[6].Descriptor()
 	// jobrun.DefaultAttempt holds the default value on creation for the attempt field.
 	jobrun.DefaultAttempt = jobrunDescAttempt.Default.(int)
 	// jobrunDescCursorBefore is the schema descriptor for cursor_before field.
-	jobrunDescCursorBefore := jobrunFields[6].Descriptor()
+	jobrunDescCursorBefore := jobrunFields[7].Descriptor()
 	// jobrun.DefaultCursorBefore holds the default value on creation for the cursor_before field.
 	jobrun.DefaultCursorBefore = jobrunDescCursorBefore.Default.(string)
 	// jobrun.CursorBeforeValidator is a validator for the "cursor_before" field. It is called by the builders before save.
 	jobrun.CursorBeforeValidator = jobrunDescCursorBefore.Validators[0].(func(string) error)
 	// jobrunDescCursorAfter is the schema descriptor for cursor_after field.
-	jobrunDescCursorAfter := jobrunFields[7].Descriptor()
+	jobrunDescCursorAfter := jobrunFields[8].Descriptor()
 	// jobrun.DefaultCursorAfter holds the default value on creation for the cursor_after field.
 	jobrun.DefaultCursorAfter = jobrunDescCursorAfter.Default.(string)
 	// jobrun.CursorAfterValidator is a validator for the "cursor_after" field. It is called by the builders before save.
 	jobrun.CursorAfterValidator = jobrunDescCursorAfter.Validators[0].(func(string) error)
 	// jobrunDescProcessed is the schema descriptor for processed field.
-	jobrunDescProcessed := jobrunFields[8].Descriptor()
+	jobrunDescProcessed := jobrunFields[9].Descriptor()
 	// jobrun.DefaultProcessed holds the default value on creation for the processed field.
 	jobrun.DefaultProcessed = jobrunDescProcessed.Default.(int)
 	// jobrunDescSucceeded is the schema descriptor for succeeded field.
-	jobrunDescSucceeded := jobrunFields[9].Descriptor()
+	jobrunDescSucceeded := jobrunFields[10].Descriptor()
 	// jobrun.DefaultSucceeded holds the default value on creation for the succeeded field.
 	jobrun.DefaultSucceeded = jobrunDescSucceeded.Default.(int)
 	// jobrunDescFailed is the schema descriptor for failed field.
-	jobrunDescFailed := jobrunFields[10].Descriptor()
+	jobrunDescFailed := jobrunFields[11].Descriptor()
 	// jobrun.DefaultFailed holds the default value on creation for the failed field.
 	jobrun.DefaultFailed = jobrunDescFailed.Default.(int)
 	// jobrunDescSkipped is the schema descriptor for skipped field.
-	jobrunDescSkipped := jobrunFields[11].Descriptor()
+	jobrunDescSkipped := jobrunFields[12].Descriptor()
 	// jobrun.DefaultSkipped holds the default value on creation for the skipped field.
 	jobrun.DefaultSkipped = jobrunDescSkipped.Default.(int)
 	// jobrunDescError is the schema descriptor for error field.
-	jobrunDescError := jobrunFields[12].Descriptor()
+	jobrunDescError := jobrunFields[13].Descriptor()
 	// jobrun.DefaultError holds the default value on creation for the error field.
 	jobrun.DefaultError = jobrunDescError.Default.(string)
 	// jobrun.ErrorValidator is a validator for the "error" field. It is called by the builders before save.

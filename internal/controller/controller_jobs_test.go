@@ -165,7 +165,7 @@ func TestControllerRunsSharedDirectoryJobHandler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Jobs.Definitions != 1 || report.Jobs.Runs != 1 || report.Jobs.Succeeded != 1 ||
+	if report.Jobs.Definitions != 4 || report.Jobs.Runs != 4 || report.Jobs.Succeeded != 4 ||
 		report.Jobs.Failed != 0 || len(report.Jobs.Errors) != 0 {
 		t.Fatalf("unexpected jobs report=%+v", report.Jobs)
 	}
@@ -180,20 +180,28 @@ func TestControllerRunsSharedDirectoryJobHandler(t *testing.T) {
 		calls[0].Name != "alice" || calls[0].Email != "alice@example.test" {
 		t.Fatalf("unexpected adapter account=%+v", calls[0])
 	}
-	def, err := st.GetJobDefinition(ctx, handler.Name(), "platform")
+	chatScope := "tenant:" + ten.UID + "/service:" + sharedservices.ServiceChat
+	def, err := st.GetJobDefinition(ctx, handler.Name(), chatScope)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if def.Status != "succeeded" || def.Cursor == "" {
+	if def.TenantUID != ten.UID || def.Status != "succeeded" || def.Cursor == "" {
 		t.Fatalf("unexpected job definition=%+v", def)
 	}
-	runs, err := st.ListJobRuns(ctx, handler.Name(), "platform", 10)
+	defs, err := st.ListJobDefinitionsForTenant(ctx, ten.UID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(runs) != 1 || runs[0].Processed != 4 || runs[0].Succeeded != 1 ||
-		runs[0].Skipped != 3 || runs[0].Failed != 0 || runs[0].CursorAfter == "" {
-		t.Fatalf("unexpected job runs=%+v", runs)
+	if len(defs) != 4 {
+		t.Fatalf("expected one definition per service scope, got %+v", defs)
+	}
+	runs, err := st.ListJobRuns(ctx, handler.Name(), chatScope, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 1 || runs[0].TenantUID != ten.UID || runs[0].Processed != 1 || runs[0].Succeeded != 1 ||
+		runs[0].Skipped != 0 || runs[0].Failed != 0 || runs[0].CursorAfter == "" {
+		t.Fatalf("unexpected chat job run=%+v", runs)
 	}
 }
 

@@ -203,17 +203,24 @@ Documentation complète : [docs/](README.md)
   adossé aux modèles Ent `JobDefinition`/`JobRun` (tables
   `job_definitions`/`job_runs` ; curseurs, lots, retries avec backoff
   exponentiel plafonné à 15 min, déclenchement manuel mis en file, erreurs
-  expurgées, audit anti-spam `jobs.run` sur transitions/échecs et
-  `jobs.run.manual` au déclenchement). Le contrôleur exécute
-  un tick du scheduler (`Jobs.RunOnce`) et le bootstrap enregistre le handler
-  `directory-sync-shared` (scope `platform`, intervalle 30 s, lot 500) qui
+  expurgées y compris clés JSON entre guillemets, reprise des runs `running`/
+  `queued` bloqués après crash ou perte de lease, désactivation des définitions
+  orphelines (scope/handler disparu), rafraîchissement des défauts d'intervalle/
+  lot sans perdre l'état runtime, audit anti-spam `jobs.run` sur transitions/
+  échecs et `jobs.run.manual` au déclenchement). Les définitions et runs
+  portent `tenant_uid` (`tenantUid` additif dans l'API) ; l'API jobs filtre et
+  déclenche uniquement dans le tenant de l'appelant (`404` hors tenant). Le
+  contrôleur exécute un tick du scheduler (`Jobs.RunOnce`) et le bootstrap
+  enregistre le handler `directory-sync-shared` (un scope par tenant et par
+  service `tenant:<tenantUid>/service:<service>`, intervalle 30 s, lot 500) qui
   backfill et projette les comptes des services partagés vers les adaptateurs
-  configurés. Le cycle de vie des comptes partagés est asynchrone : les
-  mutations utilisateur écrivent l'état désiré sans appel synchrone à
-  l'adaptateur, et les suppressions laissent un tombstone `Deleted` jusqu'à
-  confirmation backend. Surfaces : `GET /api/v1/jobs`,
-  `POST /api/v1/jobs/{name}/run`, CLI `minicloudctl platform jobs list|run`,
-  panneau portail **Jobs récurrents**. Ce socle reste générique : aucune
+  configurés, avec backoff et isolation des échecs par scope. Le cycle de vie
+  des comptes partagés est asynchrone : les mutations utilisateur écrivent
+  l'état désiré sans appel synchrone à l'adaptateur, et les suppressions
+  laissent un tombstone `Deleted` jusqu'à confirmation backend. Surfaces :
+  `GET /api/v1/jobs`, `POST /api/v1/jobs/{name}/run`, CLI
+  `minicloudctl platform jobs list|run`, panneau portail **Jobs récurrents**.
+  Ce socle reste générique : aucune
   logique d'intégration ou d'annuaire spécifique à Git n'est ajoutée ici ; le
   design et le plan de référence pour la vague Git SaaS/PaaS sont
   ([spec](superpowers/specs/2026-12-27-platform-integration-jobs-design.md),

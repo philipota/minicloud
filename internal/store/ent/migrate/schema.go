@@ -204,6 +204,7 @@ var (
 	JobDefinitionsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
 		{Name: "job_name", Type: field.TypeString, Size: 64},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64, Default: ""},
 		{Name: "scope_key", Type: field.TypeString, Size: 128},
 		{Name: "interval_seconds", Type: field.TypeInt, Default: 30},
 		{Name: "batch_size", Type: field.TypeInt, Default: 100},
@@ -227,12 +228,17 @@ var (
 			{
 				Name:    "jobdefinition_job_name_scope_key",
 				Unique:  true,
-				Columns: []*schema.Column{JobDefinitionsColumns[1], JobDefinitionsColumns[2]},
+				Columns: []*schema.Column{JobDefinitionsColumns[1], JobDefinitionsColumns[3]},
+			},
+			{
+				Name:    "jobdefinition_tenant_uid_job_name",
+				Unique:  false,
+				Columns: []*schema.Column{JobDefinitionsColumns[2], JobDefinitionsColumns[1]},
 			},
 			{
 				Name:    "jobdefinition_enabled_next_run_at",
 				Unique:  false,
-				Columns: []*schema.Column{JobDefinitionsColumns[5], JobDefinitionsColumns[10]},
+				Columns: []*schema.Column{JobDefinitionsColumns[6], JobDefinitionsColumns[11]},
 			},
 		},
 	}
@@ -241,6 +247,7 @@ var (
 		{Name: "id", Type: field.TypeInt, Increment: true},
 		{Name: "uid", Type: field.TypeString, Unique: true, Size: 64},
 		{Name: "job_name", Type: field.TypeString, Size: 64},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64, Default: ""},
 		{Name: "scope_key", Type: field.TypeString, Size: 128},
 		{Name: "trigger", Type: field.TypeString, Size: 16},
 		{Name: "status", Type: field.TypeString, Size: 16, Default: "queued"},
@@ -266,12 +273,17 @@ var (
 			{
 				Name:    "jobrun_job_name_scope_key_created_at",
 				Unique:  false,
-				Columns: []*schema.Column{JobRunsColumns[2], JobRunsColumns[3], JobRunsColumns[16]},
+				Columns: []*schema.Column{JobRunsColumns[2], JobRunsColumns[4], JobRunsColumns[17]},
+			},
+			{
+				Name:    "jobrun_tenant_uid_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{JobRunsColumns[3], JobRunsColumns[17]},
 			},
 			{
 				Name:    "jobrun_status_created_at",
 				Unique:  false,
-				Columns: []*schema.Column{JobRunsColumns[5], JobRunsColumns[16]},
+				Columns: []*schema.Column{JobRunsColumns[6], JobRunsColumns[17]},
 			},
 		},
 	}

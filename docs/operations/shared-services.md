@@ -121,10 +121,14 @@ backends est assurée par le planificateur de jobs persistants (`internal/jobs`,
 modèles Ent `JobDefinition`/`JobRun`, tables `job_definitions`/`job_runs`) qui
 enregistre le handler `directory-sync-shared` :
 
-- scope unique `platform` (tous les tenants), intervalle par défaut 30 s, lot
-  de 500 comptes avec curseur rotatif ;
-- avant chaque passe, les comptes manquants des utilisateurs existants sont
-  backfillés de façon idempotente (`BackfillSharedServiceAccounts`) ;
+- un scope isolé par couple tenant/service
+  (`tenant:<tenantUid>/service:<chat|meet|drive|vpn>`) avec métadonnées
+  `TenantUID`/`InstanceUID`, intervalle par défaut 30 s et lot de 500 comptes
+  avec curseur rotatif ; un échec sur un service ou un tenant ne fait reculer
+  que le backoff de son propre scope ;
+- avant chaque passe, les comptes manquants du tenant/service sont backfillés
+  de façon idempotente (`BackfillSharedServiceAccountsFor`, utilisé aussi par
+  le backfill global `BackfillSharedServiceAccounts`) ;
 - chaque compte est résolu avec son profil (`Name`, `Email`) et ses groupes
   effectifs (`EffectiveGroups` : groupes explicites, claims et groupes
   imbriqués) ; le champ `roles` est transmis comme tableau, actuellement vide
@@ -173,19 +177,35 @@ enregistre le handler `directory-sync-shared` :
 
 ### API, CLI et portail des jobs
 
-- `GET /api/v1/jobs` (`settings/read`, scope tenant) renvoie les définitions
-  persistées (`jobName`, `scopeKey`, `enabled`, `intervalSeconds`, `cursor`,
-  `status`, `lastError`, `failureCount`, `nextRunAt`, `lastRunAt`,
-  `lastSucceededAt`) et les 50 derniers runs (`uid`, `jobName`, `scopeKey`,
-  `trigger`, `status`, compteurs `processed`/`succeeded`/`failed`/`skipped`,
-  `error`, horodatages), avec erreurs expurgées à la lecture.
+- `GET /api/v1/jobs` (`settings/read`, scope tenant) renvoie uniquement les
+  définitions et runs possédés par le tenant de l'appelant : définitions
+  persistées (`jobName`, `tenantUid` additif, `scopeKey`, `enabled`,
+  `intervalSeconds`, `cursor`, `status`, `lastError`, `failureCount`,
+  `nextRunAt`, `lastRunAt`, `lastSucceededAt`) et les 50 derniers runs (`uid`,
+  `jobName`, `tenantUid` additif, `scopeKey`, `trigger`, `status`, compteurs
+  `processed`/`succeeded`/`failed`/`skipped`, `error`, horodatages), avec
+  erreurs expurgées à la lecture. Les définitions `platform` sans
+  `tenant_uid` restent internes et ne sont pas exposées à cette route.
 - `POST /api/v1/jobs/{name}/run` (`settings/manage`, scope tenant) accepte un
-  corps optionnel `{"scopeKey":"platform"}` (défaut `platform`) et met un run
-  en file (`202 Accepted`, `trigger: "manual"`, `status: "queued"`) ; le run
-  est exécuté par le contrôleur au tick suivant, jamais en concurrence avec un
-  run du même scope. `404` si le job ou le scope est inconnu, `400` si le corps
-  est invalide ; audit `jobs.trigger` sans secret. Si le scheduler n'est pas
-  monté, les routes répondent `503`.
+  corps optionnel `{"scopeKey":"platform"}` (défaut `platform` pour les jobs
+  génériques ; les scopes du job `directory-sync-shared` sont de la forme
+  `tenant:<tenantUid>/service:<service>`) et met un run en file (`202 Accepted`,
+  `trigger: "manual"`, `status: "queued"`, `tenantUid` additif) ; le run est
+  exécuté par le contrôleur au tick suivant, jamais en concurrence avec un run
+  du même scope. Un job/scope inexistant ou appartenant à un autre tenant
+  répond `404` ; `400` si le corps est invalide ; audit `jobs.trigger` sans
+  secret. Si le scheduler n'est pas monté, les routes répondent `503`.
+- Fiabilité du scheduler : au début de chaque tick (sous lease leader), les
+  runs `running` bloqués depuis plus de 10 min sont marqués `failed`
+  (expurgé, `finishedAt` renseigné, audit `jobs.run`) et les runs `queued`
+  de plus de 1 h sont expirés de la même façon ; ils deviennent ensuite
+  purgeables par `PurgeJobRuns`. Une définition dont le handler est retiré ou
+  dont le scope n'est plus retourné par `Scopes` est désactivée avec
+  `status: "orphaned"` au lieu d'échouer/auditer à chaque tick, puis réactivée
+  si le scope revient ; une erreur transitoire de `Scopes` saute simplement le
+  tick sans exécuter la définition ni l'orpheliner. `EnsureJobDefinition`
+  rafraîchit `interval_seconds`/`batch_size`/`tenant_uid` des définitions
+  existantes sans écraser curseur, compteurs, horodatages ni état runtime.
 - CLI : `minicloudctl platform jobs list [--output table|json]` et
   `minicloudctl platform jobs run --name <job> [--scope <scope>]`.
 - Portail : **Plateforme → Services MiniCloud → Jobs récurrents** affiche

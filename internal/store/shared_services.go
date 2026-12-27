@@ -20,47 +20,64 @@ func (s *Store) syncSharedServiceAccountsForPrincipalCount(ctx context.Context, 
 		return 0, nil
 	}
 	created := 0
+	for _, serviceID := range domain.DefaultSharedServiceIDs {
+		n, err := s.syncSharedServiceAccountsForPrincipalServiceCount(ctx, p, serviceID)
+		created += n
+		if err != nil {
+			return created, err
+		}
+	}
+	return created, nil
+}
+
+func (s *Store) syncSharedServiceAccountsForPrincipalServiceCount(ctx context.Context, p domain.Principal, serviceID string) (int, error) {
+	if p.Kind != "user" {
+		return 0, nil
+	}
+	serviceID = strings.TrimSpace(serviceID)
+	externalID := sharedServiceExternalID(p, serviceID)
+	existing, err := s.client.SharedServiceAccount.Query().Where(
+		sharedserviceaccount.TenantUIDEQ(p.TenantUID),
+		sharedserviceaccount.PrincipalUIDEQ(p.UID),
+		sharedserviceaccount.ServiceIDEQ(serviceID),
+	).Only(ctx)
+	if err == nil {
+		// Tombstones are owned by deletion reconciliation until the backend
+		// confirms removal; ordinary user updates must not resurrect them.
+		if existing.Status == "Deleted" {
+			return 0, nil
+		}
+		status := "Active"
+		if p.Disabled {
+			status = "Disabled"
+		}
+		now := nowUTC()
+		if _, err := existing.Update().
+			SetExternalID(externalID).SetStatus(status).SetLastSyncedAt(now).
+			SetUpdatedAt(now).Save(ctx); err != nil {
+			return 0, err
+		}
+		return 0, nil
+	}
+	if !entIsNotFound(err) {
+		return 0, err
+	}
 	status := "Active"
 	if p.Disabled {
 		status = "Disabled"
 	}
 	now := nowUTC()
-	for _, serviceID := range domain.DefaultSharedServiceIDs {
-		externalID := sharedServiceExternalID(p, serviceID)
-		existing, err := s.client.SharedServiceAccount.Query().Where(
-			sharedserviceaccount.TenantUIDEQ(p.TenantUID),
-			sharedserviceaccount.PrincipalUIDEQ(p.UID),
-			sharedserviceaccount.ServiceIDEQ(serviceID),
-		).Only(ctx)
-		if err == nil {
-			// Tombstones are owned by deletion reconciliation until the backend
-			// confirms removal; ordinary user updates must not resurrect them.
-			if existing.Status == "Deleted" {
-				continue
-			}
-			if _, err := existing.Update().
-				SetExternalID(externalID).SetStatus(status).SetLastSyncedAt(now).
-				SetUpdatedAt(now).Save(ctx); err != nil {
-				return created, err
-			}
-			continue
-		}
-		if !entIsNotFound(err) {
-			return created, err
-		}
-		uid, err := domain.NewUID()
-		if err != nil {
-			return created, err
-		}
-		if _, err := s.client.SharedServiceAccount.Create().
-			SetUID(uid).SetTenantUID(p.TenantUID).SetPrincipalUID(p.UID).
-			SetServiceID(serviceID).SetExternalID(externalID).SetStatus(status).
-			SetLastSyncedAt(now).SetCreatedAt(now).SetUpdatedAt(now).Save(ctx); err != nil {
-			return created, err
-		}
-		created++
+	uid, err := domain.NewUID()
+	if err != nil {
+		return 0, err
 	}
-	return created, nil
+	if _, err := s.client.SharedServiceAccount.Create().
+		SetUID(uid).SetTenantUID(p.TenantUID).SetPrincipalUID(p.UID).
+		SetServiceID(serviceID).SetExternalID(externalID).SetStatus(status).
+		SetLastSyncedAt(now).SetCreatedAt(now).SetUpdatedAt(now).Save(ctx); err != nil {
+		return 0, err
+	}
+	return 1, nil
 }
 
 func sharedServiceExternalID(p domain.Principal, serviceID string) string {
@@ -171,19 +188,56 @@ func (s *Store) BackfillSharedServiceAccounts(ctx context.Context) (int, error) 
 	}
 	total := 0
 	for _, tenant := range tenants {
-		principals, err := s.ListPrincipals(ctx, tenant.UID)
+		created, err := s.BackfillSharedServiceAccountsFor(ctx, tenant.UID, "")
+		total += created
 		if err != nil {
 			return total, err
 		}
-		for _, p := range principals {
-			if p.Kind != "user" {
-				continue
+	}
+	return total, nil
+}
+
+// BackfillSharedServiceAccountsFor idempotently backfills missing registry
+// rows for one tenant and optionally one service ID.
+func (s *Store) BackfillSharedServiceAccountsFor(ctx context.Context, tenantUID, serviceID string) (int, error) {
+	tenantUID = strings.TrimSpace(tenantUID)
+	if tenantUID == "" {
+		return 0, errors.New("store: tenantUID requis")
+	}
+	serviceID = strings.TrimSpace(serviceID)
+	if serviceID != "" {
+		known := false
+		for _, id := range domain.DefaultSharedServiceIDs {
+			if id == serviceID {
+				known = true
+				break
 			}
-			created, err := s.syncSharedServiceAccountsForPrincipalCount(ctx, p)
+		}
+		if !known {
+			return 0, nil
+		}
+	}
+	principals, err := s.ListPrincipals(ctx, tenantUID)
+	if err != nil {
+		return 0, err
+	}
+	total := 0
+	for _, p := range principals {
+		if p.Kind != "user" {
+			continue
+		}
+		if serviceID != "" {
+			created, err := s.syncSharedServiceAccountsForPrincipalServiceCount(ctx, p, serviceID)
 			total += created
 			if err != nil {
 				return total, err
 			}
+			continue
+		}
+		created, err := s.syncSharedServiceAccountsForPrincipalCount(ctx, p)
+		total += created
+		if err != nil {
+			return total, err
 		}
 	}
 	return total, nil

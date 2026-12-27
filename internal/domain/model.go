@@ -306,6 +306,7 @@ type Secret struct {
 
 type JobDefinition struct {
 	JobName         string     `json:"jobName"`
+	TenantUID       string     `json:"tenantUid,omitempty"`
 	ScopeKey        string     `json:"scopeKey"`
 	Status          string     `json:"status"`
 	LastError       string     `json:"lastError,omitempty"`
@@ -335,6 +336,7 @@ type JobDefinitionUpdate struct {
 type JobRun struct {
 	UID          string     `json:"uid"`
 	JobName      string     `json:"jobName"`
+	TenantUID    string     `json:"tenantUid,omitempty"`
 	ScopeKey     string     `json:"scopeKey"`
 	Trigger      string     `json:"trigger"`
 	Status       string     `json:"status"`

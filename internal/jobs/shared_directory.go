@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -20,11 +21,13 @@ const (
 )
 
 // SharedDirectoryHandler projects the persisted shared-service account
-// registry to the configured adapters. It runs in a single platform scope so
-// every tenant is reconciled by the same idempotent job.
+// registry to the configured adapters. It runs one scope per tenant and
+// service so a failing adapter only backs off that tenant/service pair.
 type SharedDirectoryHandler struct {
 	Store   *store.Store
 	Runtime *sharedservices.Runtime
+
+	batchSize int // optional test override; zero uses sharedDirectoryBatch
 }
 
 var _ Handler = (*SharedDirectoryHandler)(nil)
@@ -39,19 +42,72 @@ func (h *SharedDirectoryHandler) Name() string { return sharedDirectoryJobName }
 
 func (h *SharedDirectoryHandler) DefaultInterval() time.Duration { return sharedDirectoryInterval }
 
-func (h *SharedDirectoryHandler) DefaultBatchSize() int { return sharedDirectoryBatch }
+func (h *SharedDirectoryHandler) DefaultBatchSize() int { return h.batchLimit() }
 
-// Scopes returns the single platform scope that spans every tenant.
+func (h *SharedDirectoryHandler) batchLimit() int {
+	if h != nil && h.batchSize > 0 {
+		return h.batchSize
+	}
+	return sharedDirectoryBatch
+}
+
+func sharedDirectoryScopeKey(tenantUID, serviceID string) string {
+	return "tenant:" + tenantUID + "/service:" + serviceID
+}
+
+func sharedDirectoryServices(rt *sharedservices.Runtime) []string {
+	set := make(map[string]struct{}, len(domain.DefaultSharedServiceIDs))
+	for _, serviceID := range domain.DefaultSharedServiceIDs {
+		set[serviceID] = struct{}{}
+	}
+	if rt != nil {
+		for _, serviceID := range rt.ServiceIDs() {
+			if strings.TrimSpace(serviceID) != "" {
+				set[serviceID] = struct{}{}
+			}
+		}
+	}
+	out := make([]string, 0, len(set))
+	for serviceID := range set {
+		out = append(out, serviceID)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Scopes returns one tenant/service scope per tenant and shared service.
 func (h *SharedDirectoryHandler) Scopes(ctx context.Context) ([]Scope, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return []Scope{{Key: "platform"}}, nil
+	if h == nil || h.Store == nil {
+		return nil, errors.New("shared directory: store required")
+	}
+	tenants, err := h.Store.ListTenants(ctx)
+	if err != nil {
+		return nil, err
+	}
+	services := sharedDirectoryServices(h.Runtime)
+	scopes := make([]Scope, 0, len(tenants)*len(services))
+	for _, tenant := range tenants {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		for _, serviceID := range services {
+			scopes = append(scopes, Scope{
+				Key:         sharedDirectoryScopeKey(tenant.UID, serviceID),
+				TenantUID:   tenant.UID,
+				InstanceUID: serviceID,
+			})
+		}
+	}
+	return scopes, nil
 }
 
-// Run backfills missing accounts, then applies the desired lifecycle to the
-// configured adapters. Each account failure is isolated and returned as a
-// sanitized aggregate error so the scheduler retries without losing progress.
+// Run backfills missing accounts for the scope's tenant/service, then applies
+// the desired lifecycle to the configured adapter. Each account failure is
+// isolated and returned as a sanitized aggregate error so the scheduler retries
+// this scope without losing progress or blocking other scopes.
 func (h *SharedDirectoryHandler) Run(ctx context.Context, scope Scope, cursor string) (Result, error) {
 	result := Result{}
 	if h == nil || h.Store == nil {
@@ -60,6 +116,11 @@ func (h *SharedDirectoryHandler) Run(ctx context.Context, scope Scope, cursor st
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
+	tenantUID := strings.TrimSpace(scope.TenantUID)
+	serviceID := strings.TrimSpace(scope.InstanceUID)
+	if tenantUID == "" || serviceID == "" {
+		return result, errors.New("shared directory: tenant and service scope required")
+	}
 
 	var failures []string
 	addFailure := func(format string, args ...any) {
@@ -67,20 +128,17 @@ func (h *SharedDirectoryHandler) Run(ctx context.Context, scope Scope, cursor st
 		failures = append(failures, SanitizeError(fmt.Errorf(format, args...)))
 	}
 
-	if _, err := h.Store.BackfillSharedServiceAccounts(ctx); err != nil {
+	if _, err := h.Store.BackfillSharedServiceAccountsFor(ctx, tenantUID, serviceID); err != nil {
 		addFailure("shared directory: backfill: %v", err)
 	}
 
-	accounts, err := h.listAccounts(ctx)
+	accounts, err := h.Store.ListSharedServiceAccountsAll(ctx, tenantUID, serviceID)
 	if err != nil {
 		addFailure("shared directory: list accounts: %v", err)
 	}
 
 	if len(accounts) > 0 {
-		limit := h.DefaultBatchSize()
-		if limit <= 0 {
-			limit = sharedDirectoryBatch
-		}
+		limit := h.batchLimit()
 		start := 0
 		if parsed, parseErr := strconv.Atoi(strings.TrimSpace(cursor)); parseErr == nil && parsed >= 0 {
 			start = parsed % len(accounts)
@@ -121,23 +179,4 @@ func (h *SharedDirectoryHandler) Run(ctx context.Context, scope Scope, cursor st
 		return result, errors.New(strings.Join(failures, "; "))
 	}
 	return result, nil
-}
-
-func (h *SharedDirectoryHandler) listAccounts(ctx context.Context) ([]domain.SharedServiceAccount, error) {
-	tenants, err := h.Store.ListTenants(ctx)
-	if err != nil {
-		return nil, err
-	}
-	accounts := make([]domain.SharedServiceAccount, 0)
-	for _, tenant := range tenants {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		list, err := h.Store.ListSharedServiceAccountsAll(ctx, tenant.UID, "")
-		if err != nil {
-			return nil, err
-		}
-		accounts = append(accounts, list...)
-	}
-	return accounts, nil
 }

@@ -22,6 +22,10 @@ const (
 	maxDuePerRun         = 32
 	maxQueuedRunsPerTick = 100
 	maxRetryBackoff      = 15 * time.Minute
+	staleRunningRunAge   = 10 * time.Minute
+	staleQueuedRunAge    = time.Hour
+	orphanedHandlerError = "job handler not registered"
+	orphanedScopeError   = "job scope no longer available"
 )
 
 // Report summarizes one scheduler tick. Runs counts executed runs and
@@ -140,6 +144,14 @@ func (s *Scheduler) List(ctx context.Context) ([]domain.JobDefinition, error) {
 	return s.Store.ListJobDefinitions(ctx)
 }
 
+// ListForTenant returns the persisted job definitions owned by one tenant.
+func (s *Scheduler) ListForTenant(ctx context.Context, tenantUID string) ([]domain.JobDefinition, error) {
+	if s == nil || s.Store == nil {
+		return nil, errors.New("store required")
+	}
+	return s.Store.ListJobDefinitionsForTenant(ctx, tenantUID)
+}
+
 // ListRuns returns job runs filtered by optional job/scope, newest first.
 func (s *Scheduler) ListRuns(ctx context.Context, jobName, scopeKey string, limit int) ([]domain.JobRun, error) {
 	if s == nil || s.Store == nil {
@@ -148,9 +160,20 @@ func (s *Scheduler) ListRuns(ctx context.Context, jobName, scopeKey string, limi
 	return s.Store.ListJobRuns(ctx, jobName, scopeKey, limit)
 }
 
-// RunOnce seeds definitions for registered handlers, drains queued manual
-// runs oldest first, then executes due scheduled definitions. Handler/scope
-// failures are isolated and reported instead of aborting the tick.
+// ListRunsForTenant returns one tenant's job runs filtered by optional
+// job/scope, newest first.
+func (s *Scheduler) ListRunsForTenant(ctx context.Context, tenantUID, jobName, scopeKey string, limit int) ([]domain.JobRun, error) {
+	if s == nil || s.Store == nil {
+		return nil, errors.New("store required")
+	}
+	return s.Store.ListJobRunsForTenant(ctx, tenantUID, jobName, scopeKey, limit)
+}
+
+// RunOnce recovers stale running/queued runs, seeds definitions for
+// registered handlers, drains queued manual runs oldest first, then executes
+// due scheduled definitions whose scope is still returned by the handler.
+// Handler/scope failures are isolated and reported instead of aborting the
+// tick; orphaned definitions are disabled rather than retried forever.
 func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (Report, error) {
 	report := Report{}
 	if s == nil || s.Store == nil {
@@ -162,23 +185,47 @@ func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (Report, error) 
 		now = now.UTC()
 	}
 
+	recovered, err := s.Store.RecoverStaleJobRuns(
+		ctx,
+		now.Add(-staleRunningRunAge),
+		now.Add(-staleQueuedRunAge),
+		now,
+	)
+	if err != nil {
+		report.Errors = append(report.Errors, SanitizeError(err))
+		return report, err
+	}
+	for _, run := range recovered {
+		s.auditRun(ctx, run, Scope{Key: run.ScopeKey, TenantUID: run.TenantUID})
+	}
+
 	type scopedKey struct {
 		jobName  string
 		scopeKey string
 	}
+	type handlerState struct {
+		handler   Handler
+		scopes    map[string]Scope
+		scopesErr error
+	}
 	scopes := make(map[scopedKey]Scope)
+	states := make(map[string]handlerState)
 
-	// 1) Ensure one definition per handler/scope.
+	// 1) Ensure one definition per handler/scope and remember the full scope
+	// metadata returned for this tick.
 	for _, h := range s.sortedHandlers() {
 		if err := ctx.Err(); err != nil {
 			report.Errors = append(report.Errors, SanitizeError(err))
 			return report, err
 		}
-		handlerScopes, err := h.Scopes(ctx)
-		if err != nil {
-			report.Errors = append(report.Errors, SanitizeError(err))
+		name := h.Name()
+		handlerScopes, scopesErr := h.Scopes(ctx)
+		if scopesErr != nil {
+			report.Errors = append(report.Errors, SanitizeError(scopesErr))
+			states[name] = handlerState{handler: h, scopesErr: scopesErr}
 			continue
 		}
+		state := handlerState{handler: h, scopes: make(map[string]Scope)}
 		interval := h.DefaultInterval()
 		if interval < minJobInterval {
 			interval = minJobInterval
@@ -195,9 +242,15 @@ func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (Report, error) 
 			batch = defaultJobBatchSize
 		}
 		for _, scope := range handlerScopes {
-			scopes[scopedKey{jobName: h.Name(), scopeKey: scope.Key}] = scope
+			if strings.TrimSpace(scope.Key) == "" {
+				report.Errors = append(report.Errors, "job scope key required")
+				continue
+			}
+			scopes[scopedKey{jobName: name, scopeKey: scope.Key}] = scope
+			state.scopes[scope.Key] = scope
 			def := domain.JobDefinition{
-				JobName:         h.Name(),
+				JobName:         name,
+				TenantUID:       scope.TenantUID,
 				ScopeKey:        scope.Key,
 				Status:          "pending",
 				IntervalSeconds: intervalSeconds,
@@ -211,6 +264,7 @@ func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (Report, error) 
 			}
 			report.Definitions++
 		}
+		states[name] = state
 	}
 
 	// 2) Process queued manual runs oldest first.
@@ -224,14 +278,36 @@ func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (Report, error) 
 			report.Errors = append(report.Errors, SanitizeError(err))
 			return report, err
 		}
-		h, _ := s.handler(run.JobName)
-		scope := scopes[scopedKey{jobName: run.JobName, scopeKey: run.ScopeKey}]
-		if scope.Key == "" {
-			scope.Key = run.ScopeKey
+		state, registered := states[run.JobName]
+		if registered && state.scopesErr != nil {
+			// Scope discovery failed for this handler; leave the manual run
+			// queued so it can execute on a later tick without a partial scope.
+			continue
+		}
+		var h Handler
+		if registered {
+			h = state.handler
+		}
+		scope := Scope{Key: run.ScopeKey, TenantUID: run.TenantUID}
+		var scopeErr error
+		if h != nil {
+			if scoped, ok := state.scopes[run.ScopeKey]; ok {
+				scope = scoped
+				if scope.TenantUID != "" {
+					run.TenantUID = scope.TenantUID
+				} else {
+					scope.TenantUID = run.TenantUID
+				}
+			} else {
+				scopeErr = fmt.Errorf("job scope unavailable: %s/%s", run.JobName, run.ScopeKey)
+			}
 		}
 		cursor := run.CursorBefore
 		if def, defErr := s.Store.GetJobDefinition(ctx, run.JobName, run.ScopeKey); defErr == nil {
 			cursor = def.Cursor
+			if run.TenantUID == "" {
+				run.TenantUID = def.TenantUID
+			}
 		}
 
 		started := now
@@ -244,16 +320,19 @@ func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (Report, error) 
 		}
 
 		var result Result
+		var execErr error
 		if h == nil {
-			err = fmt.Errorf("job handler not registered: %s", run.JobName)
+			execErr = fmt.Errorf("job handler not registered: %s", run.JobName)
+		} else if scopeErr != nil {
+			execErr = scopeErr
 		} else {
-			result, err = h.Run(ctx, scope, cursor)
+			result, execErr = h.Run(ctx, scope, cursor)
 		}
 		finished := now
 		run.FinishedAt = &finished
 		applyResult(&run, result)
-		if err != nil {
-			safe := SanitizeError(err)
+		if execErr != nil {
+			safe := SanitizeError(execErr)
 			run.Status = "failed"
 			run.Error = safe
 			run.CursorAfter = run.CursorBefore
@@ -281,7 +360,8 @@ func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (Report, error) 
 		}
 	}
 
-	// 3) Process due scheduled definitions.
+	// 3) Process due scheduled definitions whose handler/scope is still
+	// registered and returned by Scopes this tick.
 	due, err := s.Store.ListDueJobDefinitions(ctx, now, maxDuePerRun)
 	if err != nil {
 		report.Errors = append(report.Errors, SanitizeError(err))
@@ -293,9 +373,32 @@ func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (Report, error) 
 			report.Errors = append(report.Errors, SanitizeError(err))
 			return report, err
 		}
+		state, registered := states[def.JobName]
+		if !registered {
+			s.orphanDefinition(ctx, def, orphanedHandlerError, &report)
+			continue
+		}
+		if state.scopesErr != nil {
+			// Transient scope discovery failure: skip this definition rather
+			// than executing it with incomplete scope metadata or orphaning it.
+			continue
+		}
+		scope, ok := state.scopes[def.ScopeKey]
+		if !ok {
+			s.orphanDefinition(ctx, def, orphanedScopeError, &report)
+			continue
+		}
+		tenantUID := scope.TenantUID
+		if tenantUID == "" {
+			tenantUID = def.TenantUID
+		}
+		if scope.TenantUID == "" {
+			scope.TenantUID = tenantUID
+		}
 		started := now
 		run := domain.JobRun{
 			JobName:      def.JobName,
+			TenantUID:    tenantUID,
 			ScopeKey:     def.ScopeKey,
 			Trigger:      "schedule",
 			Status:       "running",
@@ -315,19 +418,7 @@ func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (Report, error) 
 		}
 		run = created
 
-		h, _ := s.handler(def.JobName)
-		scope := scopes[scopedKey{jobName: def.JobName, scopeKey: def.ScopeKey}]
-		if scope.Key == "" {
-			scope.Key = def.ScopeKey
-		}
-
-		var result Result
-		var runErr error
-		if h == nil {
-			runErr = fmt.Errorf("job handler not registered: %s", def.JobName)
-		} else {
-			result, runErr = h.Run(ctx, scope, def.Cursor)
-		}
+		result, runErr := state.handler.Run(ctx, scope, def.Cursor)
 		finished := now
 		run.FinishedAt = &finished
 		applyResult(&run, result)
@@ -396,6 +487,25 @@ func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (Report, error) 
 	}
 
 	return report, nil
+}
+
+func (s *Scheduler) orphanDefinition(ctx context.Context, def domain.JobDefinition, reason string, report *Report) {
+	disabled := false
+	upd := domain.JobDefinitionUpdate{
+		NextRunAt:       def.NextRunAt,
+		Cursor:          def.Cursor,
+		LastStatus:      "orphaned",
+		LastError:       SanitizeError(errors.New(reason)),
+		FailureCount:    def.FailureCount,
+		Enabled:         &disabled,
+		LastRunAt:       def.LastRunAt,
+		LastSucceededAt: def.LastSucceededAt,
+	}
+	if err := s.Store.UpdateJobDefinition(ctx, def.JobName, def.ScopeKey, upd); err != nil {
+		if report != nil {
+			report.Errors = append(report.Errors, SanitizeError(err))
+		}
+	}
 }
 
 func applyResult(run *domain.JobRun, result Result) {
@@ -481,6 +591,7 @@ func (s *Scheduler) auditManualTrigger(ctx context.Context, run domain.JobRun, a
 		actor = "system"
 	}
 	_ = s.Audit.Record(ctx, domain.AuditEvent{
+		TenantUID:  run.TenantUID,
 		ActorUID:   actor,
 		Action:     "jobs.run.manual",
 		TargetUID:  run.UID,
@@ -499,6 +610,20 @@ func (s *Scheduler) auditManualTrigger(ctx context.Context, run domain.JobRun, a
 // Trigger queues a manual run for an already registered handler and seeded
 // definition. It never executes the handler inline.
 func (s *Scheduler) Trigger(ctx context.Context, jobName, scopeKey, actor string) (domain.JobRun, error) {
+	return s.trigger(ctx, "", jobName, scopeKey, actor, false)
+}
+
+// TriggerForTenant queues a manual run only when the definition belongs to
+// tenantUID. Cross-tenant scopes are reported as not found.
+func (s *Scheduler) TriggerForTenant(ctx context.Context, tenantUID, jobName, scopeKey, actor string) (domain.JobRun, error) {
+	tenantUID = strings.TrimSpace(tenantUID)
+	if tenantUID == "" {
+		return domain.JobRun{}, errors.New("tenant uid required")
+	}
+	return s.trigger(ctx, tenantUID, jobName, scopeKey, actor, true)
+}
+
+func (s *Scheduler) trigger(ctx context.Context, tenantUID, jobName, scopeKey, actor string, requireTenant bool) (domain.JobRun, error) {
 	if s == nil || s.Store == nil {
 		return domain.JobRun{}, errors.New("store required")
 	}
@@ -512,9 +637,13 @@ func (s *Scheduler) Trigger(ctx context.Context, jobName, scopeKey, actor string
 		}
 		return domain.JobRun{}, err
 	}
+	if requireTenant && def.TenantUID != tenantUID {
+		return domain.JobRun{}, fmt.Errorf("job definition not found: %s/%s", jobName, scopeKey)
+	}
 	now := s.clock()
 	run, err := s.Store.CreateJobRun(ctx, domain.JobRun{
 		JobName:      jobName,
+		TenantUID:    def.TenantUID,
 		ScopeKey:     scopeKey,
 		Trigger:      "manual",
 		Status:       "queued",

@@ -797,6 +797,11 @@ func TestSanitizeError(t *testing.T) {
 		{"x-api-key: " + "keyvalue", "keyvalue"},
 		{"password = \"two words\"", "two words"},
 		{"failed access_token=abc123 and refresh_token=xyz", "abc123"},
+		{`{"password":"hunter2"}`, "hunter2"},
+		{`{"token": "abc123"}`, "abc123"},
+		{`{"client_secret":"shh"}`, "shh"},
+		{`{"authorization":"Basic ` + "dXNlcjpwYXNz" + `"}`, "dXNlcjpwYXNz"},
+		{`{"error":"denied","password":"quoted-secret","ok":false}`, "quoted-secret"},
 	}
 	for _, tc := range cases {
 		got := SanitizeError(errors.New(tc.input))
@@ -831,5 +836,305 @@ func TestSanitizeError(t *testing.T) {
 	threeByte := SanitizeError(errors.New(strings.Repeat("€", 300)))
 	if !utf8.ValidString(threeByte) || len(threeByte) > 512+len("…") || !strings.HasSuffix(threeByte, "…") {
 		t.Fatalf("3-byte multibyte truncation invalid: valid=%v len=%d", utf8.ValidString(threeByte), len(threeByte))
+	}
+}
+
+func TestSchedulerRecoversStaleRuns(t *testing.T) {
+	ctx := context.Background()
+	st, al, sched := newTestScheduler(t)
+	base := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+
+	calls := 0
+	h := &fakeHandler{
+		name:     "recover-job",
+		interval: 30 * time.Second,
+		scopes:   []Scope{{Key: "platform", TenantUID: "t1"}},
+		runFn: func(context.Context, Scope, string) (Result, error) {
+			calls++
+			return Result{Processed: 1, Succeeded: 1}, nil
+		},
+	}
+	if err := sched.Register(h); err != nil {
+		t.Fatal(err)
+	}
+
+	oldStart := base.Add(-time.Hour)
+	staleRunning, err := st.CreateJobRun(ctx, domain.JobRun{
+		JobName: "recover-job", TenantUID: "t1", ScopeKey: "platform", Trigger: "schedule",
+		Status: "running", StartedAt: &oldStart, CreatedAt: oldStart, UpdatedAt: oldStart,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldQueued := base.Add(-48 * time.Hour)
+	staleQueued, err := st.CreateJobRun(ctx, domain.JobRun{
+		JobName: "recover-job", TenantUID: "t1", ScopeKey: "platform", Trigger: "manual",
+		Status: "queued", CursorBefore: "pending-cursor", CreatedAt: oldQueued, UpdatedAt: oldQueued,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recentStart := base.Add(-time.Minute)
+	recentRunning, err := st.CreateJobRun(ctx, domain.JobRun{
+		JobName: "recover-job", TenantUID: "t1", ScopeKey: "platform", Trigger: "schedule",
+		Status: "running", StartedAt: &recentStart, CreatedAt: recentStart, UpdatedAt: recentStart,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	report, err := sched.RunOnce(ctx, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Runs != 1 || report.Succeeded != 1 || report.Failed != 0 {
+		t.Fatalf("recovery tick report=%+v", report)
+	}
+	if calls != 1 {
+		t.Fatalf("handler calls=%d want=1 (stale queued must not execute)", calls)
+	}
+
+	gotRunning, err := st.GetJobRun(ctx, staleRunning.UID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotRunning.Status != "failed" || !strings.Contains(gotRunning.Error, "stale running") || gotRunning.FinishedAt == nil || !gotRunning.FinishedAt.Equal(base) {
+		t.Fatalf("stale running run not failed: %+v", gotRunning)
+	}
+	gotQueued, err := st.GetJobRun(ctx, staleQueued.UID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotQueued.Status != "failed" || !strings.Contains(gotQueued.Error, "stale queued") || gotQueued.CursorAfter != "pending-cursor" || gotQueued.FinishedAt == nil {
+		t.Fatalf("stale queued run not expired: %+v", gotQueued)
+	}
+	gotRecent, err := st.GetJobRun(ctx, recentRunning.UID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotRecent.Status != "running" || gotRecent.FinishedAt != nil {
+		t.Fatalf("recent running run was wrongly recovered: %+v", gotRecent)
+	}
+
+	events, err := al.List(ctx, "", "", 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sawRecoveredAudit := map[string]bool{}
+	for _, event := range events {
+		if event.Action == "jobs.run" && event.Result == "Failed" {
+			if event.TargetUID == staleRunning.UID || event.TargetUID == staleQueued.UID {
+				sawRecoveredAudit[event.TargetUID] = true
+			}
+		}
+	}
+	if !sawRecoveredAudit[staleRunning.UID] || !sawRecoveredAudit[staleQueued.UID] {
+		t.Fatalf("recovered stale runs not audited: %+v", events)
+	}
+}
+
+func TestSchedulerSkipsDueDefinitionsWhenScopesFail(t *testing.T) {
+	ctx := context.Background()
+	st, _, sched := newTestScheduler(t)
+	base := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+	h := &fakeHandler{
+		name:     "flaky-scopes",
+		interval: 30 * time.Second,
+		scopes:   []Scope{{Key: "tenant:t1", TenantUID: "t1"}},
+		runFn: func(context.Context, Scope, string) (Result, error) {
+			return Result{Processed: 1, Succeeded: 1, Cursor: "c1"}, nil
+		},
+	}
+	if err := sched.Register(h); err != nil {
+		t.Fatal(err)
+	}
+	if report, err := sched.RunOnce(ctx, base); err != nil || report.Runs != 1 {
+		t.Fatalf("first tick report=%+v err=%v", report, err)
+	}
+	if len(h.calls()) != 1 {
+		t.Fatalf("calls=%d want=1", len(h.calls()))
+	}
+
+	h.scopeErr = errors.New("discovery failed Bearer secret-token password=hunter2")
+	report, err := sched.RunOnce(ctx, base.Add(30*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Runs != 0 || report.Succeeded != 0 || report.Failed != 0 || len(report.Errors) != 1 {
+		t.Fatalf("scope-error tick report=%+v", report)
+	}
+	if strings.Contains(report.Errors[0], "secret-token") || strings.Contains(report.Errors[0], "hunter2") {
+		t.Fatalf("scope error leaked secret: %q", report.Errors[0])
+	}
+	if len(h.calls()) != 1 {
+		t.Fatalf("due definition ran despite Scopes error: %+v", h.calls())
+	}
+	def, err := st.GetJobDefinition(ctx, h.name, "tenant:t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !def.Enabled || def.Status != "succeeded" || def.TenantUID != "t1" || def.Cursor != "c1" {
+		t.Fatalf("scope error mutated definition: %+v", def)
+	}
+	runs, err := st.ListJobRuns(ctx, h.name, "tenant:t1", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 1 {
+		t.Fatalf("scope error created runs: %+v", runs)
+	}
+
+	h.scopeErr = nil
+	report, err = sched.RunOnce(ctx, base.Add(31*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Runs != 1 || report.Succeeded != 1 {
+		t.Fatalf("recovered scope tick report=%+v", report)
+	}
+	calls := h.calls()
+	if len(calls) != 2 || calls[1].scope.TenantUID != "t1" || calls[1].cursor != "c1" {
+		t.Fatalf("recovered scope did not receive full metadata/cursor: %+v", calls)
+	}
+}
+
+func TestSchedulerDisablesOrphanedScopesAndRemovedHandlers(t *testing.T) {
+	ctx := context.Background()
+	st, al, sched := newTestScheduler(t)
+	base := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+	h := &fakeHandler{
+		name:     "scoped-job",
+		interval: 30 * time.Second,
+		scopes: []Scope{
+			{Key: "scope-a", TenantUID: "t1"},
+			{Key: "scope-b", TenantUID: "t2"},
+		},
+	}
+	if err := sched.Register(h); err != nil {
+		t.Fatal(err)
+	}
+	if report, err := sched.RunOnce(ctx, base); err != nil || report.Runs != 2 {
+		t.Fatalf("seed tick report=%+v err=%v", report, err)
+	}
+
+	// scope-a disappears from Scopes; its definition must be disabled/flagged
+	// rather than executed with incomplete metadata forever.
+	h.scopes = []Scope{{Key: "scope-b", TenantUID: "t2"}}
+	report, err := sched.RunOnce(ctx, base.Add(30*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Runs != 1 || report.Succeeded != 1 || report.Failed != 0 {
+		t.Fatalf("removed scope tick report=%+v", report)
+	}
+	orphanA, err := st.GetJobDefinition(ctx, h.name, "scope-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if orphanA.Enabled || orphanA.Status != "orphaned" || orphanA.LastError != orphanedScopeError {
+		t.Fatalf("removed scope definition not orphaned: %+v", orphanA)
+	}
+	if orphanA.TenantUID != "t1" || orphanA.Cursor != "" {
+		t.Fatalf("orphaned definition lost metadata: %+v", orphanA)
+	}
+	due, err := st.ListDueJobDefinitions(ctx, base.Add(60*time.Second), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, def := range due {
+		if def.ScopeKey == "scope-a" {
+			t.Fatalf("orphaned definition still due: %+v", def)
+		}
+	}
+
+	// A scheduler without the handler disables remaining due definitions and
+	// does not create repeated failed runs or audits.
+	beforeRuns, err := st.ListJobRuns(ctx, h.name, "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeEvents, err := al.List(ctx, "", "", 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted := NewScheduler(st, al)
+	report, err = restarted.RunOnce(ctx, base.Add(60*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Runs != 0 || report.Failed != 0 {
+		t.Fatalf("removed handler tick report=%+v", report)
+	}
+	orphanB, err := st.GetJobDefinition(ctx, h.name, "scope-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if orphanB.Enabled || orphanB.Status != "orphaned" || orphanB.LastError != orphanedHandlerError {
+		t.Fatalf("removed handler definition not orphaned: %+v", orphanB)
+	}
+	afterRuns, err := st.ListJobRuns(ctx, h.name, "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(afterRuns) != len(beforeRuns) {
+		t.Fatalf("removed handler created runs: before=%d after=%d", len(beforeRuns), len(afterRuns))
+	}
+	afterEvents, err := al.List(ctx, "", "", 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(afterEvents) != len(beforeEvents) {
+		t.Fatalf("removed handler wrote audits: before=%d after=%d", len(beforeEvents), len(afterEvents))
+	}
+}
+
+func TestSchedulerRefreshesHandlerDefaultsPreservingState(t *testing.T) {
+	ctx := context.Background()
+	st, _, sched := newTestScheduler(t)
+	base := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+	cursor := 0
+	h := &fakeHandler{
+		name:     "upgrade-job",
+		interval: 30 * time.Second,
+		batch:    10,
+		scopes:   []Scope{{Key: "platform", TenantUID: "t1"}},
+		runFn: func(context.Context, Scope, string) (Result, error) {
+			cursor++
+			return Result{Processed: 1, Succeeded: 1, Cursor: "c" + string(rune('0'+cursor))}, nil
+		},
+	}
+	if err := sched.Register(h); err != nil {
+		t.Fatal(err)
+	}
+	if report, err := sched.RunOnce(ctx, base); err != nil || report.Runs != 1 {
+		t.Fatalf("seed report=%+v err=%v", report, err)
+	}
+	// Upgrade handler defaults; the definition is due at base+30s and must run
+	// with refreshed defaults while keeping its cursor and runtime state.
+	h.interval = 60 * time.Second
+	h.batch = 25
+	report, err := sched.RunOnce(ctx, base.Add(30*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Runs != 1 || report.Succeeded != 1 {
+		t.Fatalf("upgrade tick report=%+v", report)
+	}
+	def, err := st.GetJobDefinition(ctx, h.name, "platform")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if def.IntervalSeconds != 60 || def.BatchSize != 25 {
+		t.Fatalf("defaults not refreshed: %+v", def)
+	}
+	if def.Cursor != "c2" || def.Status != "succeeded" || def.TenantUID != "t1" {
+		t.Fatalf("runtime state/cursor not preserved: %+v", def)
+	}
+	if !def.NextRunAt.Equal(base.Add(90 * time.Second)) {
+		t.Fatalf("next run did not use refreshed interval: %+v", def)
+	}
+	calls := h.calls()
+	if len(calls) != 2 || calls[1].cursor != "c1" {
+		t.Fatalf("handler did not receive preserved cursor: %+v", calls)
 	}
 }

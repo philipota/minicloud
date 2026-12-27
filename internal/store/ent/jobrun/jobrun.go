@@ -15,6 +15,8 @@ const (
 	FieldUID = "uid"
 	// FieldJobName holds the string denoting the job_name field in the database.
 	FieldJobName = "job_name"
+	// FieldTenantUID holds the string denoting the tenant_uid field in the database.
+	FieldTenantUID = "tenant_uid"
 	// FieldScopeKey holds the string denoting the scope_key field in the database.
 	FieldScopeKey = "scope_key"
 	// FieldTrigger holds the string denoting the trigger field in the database.
@@ -54,6 +56,7 @@ var Columns = []string{
 	FieldID,
 	FieldUID,
 	FieldJobName,
+	FieldTenantUID,
 	FieldScopeKey,
 	FieldTrigger,
 	FieldStatus,
@@ -86,6 +89,10 @@ var (
 	UIDValidator func(string) error
 	// JobNameValidator is a validator for the "job_name" field. It is called by the builders before save.
 	JobNameValidator func(string) error
+	// DefaultTenantUID holds the default value on creation for the "tenant_uid" field.
+	DefaultTenantUID string
+	// TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	TenantUIDValidator func(string) error
 	// ScopeKeyValidator is a validator for the "scope_key" field. It is called by the builders before save.
 	ScopeKeyValidator func(string) error
 	// TriggerValidator is a validator for the "trigger" field. It is called by the builders before save.
@@ -134,6 +141,11 @@ func ByUID(opts ...sql.OrderTermOption) OrderOption {
 // ByJobName orders the results by the job_name field.
 func ByJobName(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldJobName, opts...).ToFunc()
+}
+
+// ByTenantUID orders the results by the tenant_uid field.
+func ByTenantUID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldTenantUID, opts...).ToFunc()
 }
 
 // ByScopeKey orders the results by the scope_key field.

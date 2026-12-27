@@ -42,6 +42,20 @@ func (_u *JobDefinitionUpdate) SetNillableJobName(v *string) *JobDefinitionUpdat
 	return _u
 }
 
+// SetTenantUID sets the "tenant_uid" field.
+func (_u *JobDefinitionUpdate) SetTenantUID(v string) *JobDefinitionUpdate {
+	_u.mutation.SetTenantUID(v)
+	return _u
+}
+
+// SetNillableTenantUID sets the "tenant_uid" field if the given value is not nil.
+func (_u *JobDefinitionUpdate) SetNillableTenantUID(v *string) *JobDefinitionUpdate {
+	if v != nil {
+		_u.SetTenantUID(*v)
+	}
+	return _u
+}
+
 // SetScopeKey sets the "scope_key" field.
 func (_u *JobDefinitionUpdate) SetScopeKey(v string) *JobDefinitionUpdate {
 	_u.mutation.SetScopeKey(v)
@@ -296,6 +310,11 @@ func (_u *JobDefinitionUpdate) check() error {
 			return &ValidationError{Name: "job_name", err: fmt.Errorf(`ent: validator failed for field "JobDefinition.job_name": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := jobdefinition.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "JobDefinition.tenant_uid": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.ScopeKey(); ok {
 		if err := jobdefinition.ScopeKeyValidator(v); err != nil {
 			return &ValidationError{Name: "scope_key", err: fmt.Errorf(`ent: validator failed for field "JobDefinition.scope_key": %w`, err)}
@@ -333,6 +352,9 @@ func (_u *JobDefinitionUpdate) sqlSave(ctx context.Context) (_node int, err erro
 	}
 	if value, ok := _u.mutation.JobName(); ok {
 		_spec.SetField(jobdefinition.FieldJobName, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.TenantUID(); ok {
+		_spec.SetField(jobdefinition.FieldTenantUID, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.ScopeKey(); ok {
 		_spec.SetField(jobdefinition.FieldScopeKey, field.TypeString, value)
@@ -418,6 +440,20 @@ func (_u *JobDefinitionUpdateOne) SetJobName(v string) *JobDefinitionUpdateOne {
 func (_u *JobDefinitionUpdateOne) SetNillableJobName(v *string) *JobDefinitionUpdateOne {
 	if v != nil {
 		_u.SetJobName(*v)
+	}
+	return _u
+}
+
+// SetTenantUID sets the "tenant_uid" field.
+func (_u *JobDefinitionUpdateOne) SetTenantUID(v string) *JobDefinitionUpdateOne {
+	_u.mutation.SetTenantUID(v)
+	return _u
+}
+
+// SetNillableTenantUID sets the "tenant_uid" field if the given value is not nil.
+func (_u *JobDefinitionUpdateOne) SetNillableTenantUID(v *string) *JobDefinitionUpdateOne {
+	if v != nil {
+		_u.SetTenantUID(*v)
 	}
 	return _u
 }
@@ -689,6 +725,11 @@ func (_u *JobDefinitionUpdateOne) check() error {
 			return &ValidationError{Name: "job_name", err: fmt.Errorf(`ent: validator failed for field "JobDefinition.job_name": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.TenantUID(); ok {
+		if err := jobdefinition.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "JobDefinition.tenant_uid": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.ScopeKey(); ok {
 		if err := jobdefinition.ScopeKeyValidator(v); err != nil {
 			return &ValidationError{Name: "scope_key", err: fmt.Errorf(`ent: validator failed for field "JobDefinition.scope_key": %w`, err)}
@@ -743,6 +784,9 @@ func (_u *JobDefinitionUpdateOne) sqlSave(ctx context.Context) (_node *JobDefini
 	}
 	if value, ok := _u.mutation.JobName(); ok {
 		_spec.SetField(jobdefinition.FieldJobName, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.TenantUID(); ok {
+		_spec.SetField(jobdefinition.FieldTenantUID, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.ScopeKey(); ok {
 		_spec.SetField(jobdefinition.FieldScopeKey, field.TypeString, value)

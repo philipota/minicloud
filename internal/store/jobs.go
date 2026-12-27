@@ -39,7 +39,7 @@ func clampJobLimit(limit int) int {
 
 func jobDefinitionFromEnt(e *ent.JobDefinition) domain.JobDefinition {
 	return domain.JobDefinition{
-		JobName: e.JobName, ScopeKey: e.ScopeKey, Status: e.Status,
+		JobName: e.JobName, TenantUID: e.TenantUID, ScopeKey: e.ScopeKey, Status: e.Status,
 		LastError: e.LastError, Cursor: e.Cursor,
 		IntervalSeconds: e.IntervalSeconds, BatchSize: e.BatchSize,
 		FailureCount: e.FailureCount, Enabled: e.Enabled,
@@ -51,7 +51,7 @@ func jobDefinitionFromEnt(e *ent.JobDefinition) domain.JobDefinition {
 
 func jobRunFromEnt(e *ent.JobRun) domain.JobRun {
 	return domain.JobRun{
-		UID: e.UID, JobName: e.JobName, ScopeKey: e.ScopeKey,
+		UID: e.UID, JobName: e.JobName, TenantUID: e.TenantUID, ScopeKey: e.ScopeKey,
 		Trigger: e.Trigger, Status: e.Status,
 		CursorBefore: e.CursorBefore, CursorAfter: e.CursorAfter,
 		Error:     e.Error,
@@ -63,35 +63,16 @@ func jobRunFromEnt(e *ent.JobRun) domain.JobRun {
 }
 
 // EnsureJobDefinition inserts a job definition if the (job_name, scope_key)
-// pair does not exist yet. Existing runtime state is never overwritten.
+// pair does not exist yet. For an existing definition it reconciles handler
+// defaults (interval, batch size, tenant metadata) and re-enables a previously
+// orphaned definition, while preserving runtime state, cursor, failure count,
+// timestamps and explicit enabled/disabled choices.
 // New definitions are always created enabled: def.Enabled is ignored because a
 // zero-value bool cannot distinguish an omitted value from an explicit false.
 // Callers disable a definition explicitly through UpdateJobDefinition.
 func (s *Store) EnsureJobDefinition(ctx context.Context, def domain.JobDefinition) error {
 	if err := validateJobKey(def.JobName, def.ScopeKey); err != nil {
 		return err
-	}
-	exists, err := s.client.JobDefinition.Query().
-		Where(
-			jobdefinition.JobNameEQ(def.JobName),
-			jobdefinition.ScopeKeyEQ(def.ScopeKey),
-		).
-		Exist(ctx)
-	if err != nil {
-		return err
-	}
-	if exists {
-		return nil
-	}
-	now := nowUTC()
-	if def.CreatedAt.IsZero() {
-		def.CreatedAt = now
-	}
-	if def.UpdatedAt.IsZero() {
-		def.UpdatedAt = def.CreatedAt
-	}
-	if def.NextRunAt.IsZero() {
-		def.NextRunAt = now
 	}
 	if def.IntervalSeconds <= 0 {
 		def.IntervalSeconds = 30
@@ -105,8 +86,56 @@ func (s *Store) EnsureJobDefinition(ctx context.Context, def domain.JobDefinitio
 	if def.FailureCount < 0 {
 		def.FailureCount = 0
 	}
+	tenantUID := strings.TrimSpace(def.TenantUID)
+
+	existing, err := s.client.JobDefinition.Query().
+		Where(
+			jobdefinition.JobNameEQ(def.JobName),
+			jobdefinition.ScopeKeyEQ(def.ScopeKey),
+		).
+		Only(ctx)
+	if err == nil {
+		update := existing.Update()
+		changed := false
+		if existing.IntervalSeconds != def.IntervalSeconds {
+			update.SetIntervalSeconds(def.IntervalSeconds)
+			changed = true
+		}
+		if existing.BatchSize != def.BatchSize {
+			update.SetBatchSize(def.BatchSize)
+			changed = true
+		}
+		if tenantUID != "" && existing.TenantUID != tenantUID {
+			update.SetTenantUID(tenantUID)
+			changed = true
+		}
+		if existing.Status == "orphaned" {
+			update.SetEnabled(true).SetStatus("pending").SetLastError("")
+			changed = true
+		}
+		if !changed {
+			return nil
+		}
+		update.SetUpdatedAt(nowUTC())
+		_, err = update.Save(ctx)
+		return err
+	}
+	if !entIsNotFound(err) {
+		return err
+	}
+
+	now := nowUTC()
+	if def.CreatedAt.IsZero() {
+		def.CreatedAt = now
+	}
+	if def.UpdatedAt.IsZero() {
+		def.UpdatedAt = def.CreatedAt
+	}
+	if def.NextRunAt.IsZero() {
+		def.NextRunAt = now
+	}
 	_, err = s.client.JobDefinition.Create().
-		SetJobName(def.JobName).SetScopeKey(def.ScopeKey).
+		SetJobName(def.JobName).SetTenantUID(tenantUID).SetScopeKey(def.ScopeKey).
 		SetIntervalSeconds(def.IntervalSeconds).SetBatchSize(def.BatchSize).
 		SetEnabled(true).SetCursor(def.Cursor).SetStatus(def.Status).
 		SetLastError(def.LastError).SetFailureCount(def.FailureCount).
@@ -150,6 +179,30 @@ func (s *Store) GetJobDefinition(ctx context.Context, jobName, scopeKey string) 
 
 func (s *Store) ListJobDefinitions(ctx context.Context) ([]domain.JobDefinition, error) {
 	rows, err := s.client.JobDefinition.Query().
+		Order(
+			jobdefinition.ByJobName(),
+			jobdefinition.ByScopeKey(),
+		).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.JobDefinition, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, jobDefinitionFromEnt(row))
+	}
+	return out, nil
+}
+
+// ListJobDefinitionsForTenant returns the persisted definitions owned by one
+// tenant, ordered by job then scope.
+func (s *Store) ListJobDefinitionsForTenant(ctx context.Context, tenantUID string) ([]domain.JobDefinition, error) {
+	tenantUID = strings.TrimSpace(tenantUID)
+	if tenantUID == "" {
+		return nil, errors.New("tenant uid required")
+	}
+	rows, err := s.client.JobDefinition.Query().
+		Where(jobdefinition.TenantUIDEQ(tenantUID)).
 		Order(
 			jobdefinition.ByJobName(),
 			jobdefinition.ByScopeKey(),
@@ -262,7 +315,7 @@ func (s *Store) CreateJobRun(ctx context.Context, run domain.JobRun) (domain.Job
 		run.Attempt = 1
 	}
 	e, err := s.client.JobRun.Create().
-		SetUID(run.UID).SetJobName(run.JobName).SetScopeKey(run.ScopeKey).
+		SetUID(run.UID).SetJobName(run.JobName).SetTenantUID(strings.TrimSpace(run.TenantUID)).SetScopeKey(run.ScopeKey).
 		SetTrigger(run.Trigger).SetStatus(run.Status).SetAttempt(run.Attempt).
 		SetCursorBefore(run.CursorBefore).SetCursorAfter(run.CursorAfter).
 		SetProcessed(run.Processed).SetSucceeded(run.Succeeded).
@@ -288,7 +341,7 @@ func (s *Store) UpdateJobRun(ctx context.Context, run domain.JobRun) error {
 	}
 	update := s.client.JobRun.Update().
 		Where(jobrun.UIDEQ(run.UID)).
-		SetJobName(run.JobName).SetScopeKey(run.ScopeKey).
+		SetJobName(run.JobName).SetTenantUID(strings.TrimSpace(run.TenantUID)).SetScopeKey(run.ScopeKey).
 		SetTrigger(run.Trigger).SetStatus(run.Status).SetAttempt(run.Attempt).
 		SetCursorBefore(run.CursorBefore).SetCursorAfter(run.CursorAfter).
 		SetProcessed(run.Processed).SetSucceeded(run.Succeeded).
@@ -360,6 +413,111 @@ func (s *Store) ListJobRuns(ctx context.Context, jobName, scopeKey string, limit
 		out = append(out, jobRunFromEnt(row))
 	}
 	return out, nil
+}
+
+// ListJobRunsForTenant returns job runs owned by one tenant, filtered by
+// optional job/scope, newest first.
+func (s *Store) ListJobRunsForTenant(ctx context.Context, tenantUID, jobName, scopeKey string, limit int) ([]domain.JobRun, error) {
+	tenantUID = strings.TrimSpace(tenantUID)
+	if tenantUID == "" {
+		return nil, errors.New("tenant uid required")
+	}
+	query := s.client.JobRun.Query().Where(jobrun.TenantUIDEQ(tenantUID))
+	if jobName != "" {
+		query = query.Where(jobrun.JobNameEQ(jobName))
+	}
+	if scopeKey != "" {
+		query = query.Where(jobrun.ScopeKeyEQ(scopeKey))
+	}
+	rows, err := query.
+		Order(
+			ent.Desc(jobrun.FieldCreatedAt),
+			ent.Desc(jobrun.FieldUID),
+		).
+		Limit(clampJobLimit(limit)).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.JobRun, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, jobRunFromEnt(row))
+	}
+	return out, nil
+}
+
+const (
+	staleRunningRunError = "job run interrupted: stale running run recovered after crash or lease loss"
+	staleQueuedRunError  = "job run expired: stale queued run removed after timeout"
+)
+
+// RecoverStaleJobRuns fails running runs stuck since before runningBefore and
+// queued runs older than queuedBefore so crash/lease-loss leftovers cannot stay
+// active forever. It is called by the scheduler while it holds the leader lease.
+func (s *Store) RecoverStaleJobRuns(ctx context.Context, runningBefore, queuedBefore, now time.Time) ([]domain.JobRun, error) {
+	if now.IsZero() {
+		now = nowUTC()
+	}
+	recovered := make([]domain.JobRun, 0)
+	if !runningBefore.IsZero() {
+		rows, err := s.client.JobRun.Query().
+			Where(
+				jobrun.StatusEQ("running"),
+				jobrun.Or(
+					jobrun.And(
+						jobrun.StartedAtNotNil(),
+						jobrun.StartedAtLT(runningBefore),
+					),
+					jobrun.And(
+						jobrun.StartedAtIsNil(),
+						jobrun.UpdatedAtLT(runningBefore),
+					),
+				),
+			).
+			Order(jobrun.ByCreatedAt(), jobrun.ByUID()).
+			All(ctx)
+		if err != nil {
+			return recovered, err
+		}
+		for _, row := range rows {
+			updated, err := row.Update().
+				SetStatus("failed").
+				SetError(staleRunningRunError).
+				SetFinishedAt(now).
+				SetUpdatedAt(now).
+				Save(ctx)
+			if err != nil {
+				return recovered, mapConstraint(err)
+			}
+			recovered = append(recovered, jobRunFromEnt(updated))
+		}
+	}
+	if !queuedBefore.IsZero() {
+		rows, err := s.client.JobRun.Query().
+			Where(
+				jobrun.StatusEQ("queued"),
+				jobrun.CreatedAtLT(queuedBefore),
+			).
+			Order(jobrun.ByCreatedAt(), jobrun.ByUID()).
+			All(ctx)
+		if err != nil {
+			return recovered, err
+		}
+		for _, row := range rows {
+			updated, err := row.Update().
+				SetStatus("failed").
+				SetError(staleQueuedRunError).
+				SetCursorAfter(row.CursorBefore).
+				SetFinishedAt(now).
+				SetUpdatedAt(now).
+				Save(ctx)
+			if err != nil {
+				return recovered, mapConstraint(err)
+			}
+			recovered = append(recovered, jobRunFromEnt(updated))
+		}
+	}
+	return recovered, nil
 }
 
 // PurgeJobRuns deletes finished runs older than the cutoff, preserving queued

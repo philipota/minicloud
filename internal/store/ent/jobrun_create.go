@@ -32,6 +32,20 @@ func (_c *JobRunCreate) SetJobName(v string) *JobRunCreate {
 	return _c
 }
 
+// SetTenantUID sets the "tenant_uid" field.
+func (_c *JobRunCreate) SetTenantUID(v string) *JobRunCreate {
+	_c.mutation.SetTenantUID(v)
+	return _c
+}
+
+// SetNillableTenantUID sets the "tenant_uid" field if the given value is not nil.
+func (_c *JobRunCreate) SetNillableTenantUID(v *string) *JobRunCreate {
+	if v != nil {
+		_c.SetTenantUID(*v)
+	}
+	return _c
+}
+
 // SetScopeKey sets the "scope_key" field.
 func (_c *JobRunCreate) SetScopeKey(v string) *JobRunCreate {
 	_c.mutation.SetScopeKey(v)
@@ -245,6 +259,10 @@ func (_c *JobRunCreate) ExecX(ctx context.Context) {
 
 // defaults sets the default values of the builder before save.
 func (_c *JobRunCreate) defaults() {
+	if _, ok := _c.mutation.TenantUID(); !ok {
+		v := jobrun.DefaultTenantUID
+		_c.mutation.SetTenantUID(v)
+	}
 	if _, ok := _c.mutation.Status(); !ok {
 		v := jobrun.DefaultStatus
 		_c.mutation.SetStatus(v)
@@ -299,6 +317,14 @@ func (_c *JobRunCreate) check() error {
 	if v, ok := _c.mutation.JobName(); ok {
 		if err := jobrun.JobNameValidator(v); err != nil {
 			return &ValidationError{Name: "job_name", err: fmt.Errorf(`ent: validator failed for field "JobRun.job_name": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.TenantUID(); !ok {
+		return &ValidationError{Name: "tenant_uid", err: errors.New(`ent: missing required field "JobRun.tenant_uid"`)}
+	}
+	if v, ok := _c.mutation.TenantUID(); ok {
+		if err := jobrun.TenantUIDValidator(v); err != nil {
+			return &ValidationError{Name: "tenant_uid", err: fmt.Errorf(`ent: validator failed for field "JobRun.tenant_uid": %w`, err)}
 		}
 	}
 	if _, ok := _c.mutation.ScopeKey(); !ok {
@@ -403,6 +429,10 @@ func (_c *JobRunCreate) createSpec() (*JobRun, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.JobName(); ok {
 		_spec.SetField(jobrun.FieldJobName, field.TypeString, value)
 		_node.JobName = value
+	}
+	if value, ok := _c.mutation.TenantUID(); ok {
+		_spec.SetField(jobrun.FieldTenantUID, field.TypeString, value)
+		_node.TenantUID = value
 	}
 	if value, ok := _c.mutation.ScopeKey(); ok {
 		_spec.SetField(jobrun.FieldScopeKey, field.TypeString, value)

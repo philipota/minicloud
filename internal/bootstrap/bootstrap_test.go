@@ -122,7 +122,7 @@ func TestOpenControllerRegistersSharedDirectoryJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Jobs.Definitions != 1 || report.Jobs.Runs != 1 || report.Jobs.Succeeded != 1 ||
+	if report.Jobs.Definitions != 4 || report.Jobs.Runs != 4 || report.Jobs.Succeeded != 4 ||
 		report.Jobs.Failed != 0 || len(report.Jobs.Errors) != 0 {
 		t.Fatalf("unexpected jobs report=%+v", report.Jobs)
 	}
@@ -138,11 +138,11 @@ func TestOpenControllerRegistersSharedDirectoryJob(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer verify.Close()
-	def, err := verify.GetJobDefinition(ctx, "directory-sync-shared", "platform")
+	def, err := verify.GetJobDefinition(ctx, "directory-sync-shared", "tenant:"+tenantUID+"/service:chat")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if def.Status != "succeeded" || def.Cursor == "" {
+	if def.TenantUID != tenantUID || def.Status != "succeeded" || def.Cursor == "" {
 		t.Fatalf("unexpected definition=%+v", def)
 	}
 }

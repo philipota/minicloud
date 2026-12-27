@@ -14,6 +14,7 @@ import (
 
 type jobDefinitionView struct {
 	JobName         string     `json:"jobName"`
+	TenantUID       string     `json:"tenantUid,omitempty"`
 	ScopeKey        string     `json:"scopeKey"`
 	Enabled         bool       `json:"enabled"`
 	IntervalSeconds int        `json:"intervalSeconds"`
@@ -29,6 +30,7 @@ type jobDefinitionView struct {
 type jobRunView struct {
 	UID        string     `json:"uid"`
 	JobName    string     `json:"jobName"`
+	TenantUID  string     `json:"tenantUid,omitempty"`
 	ScopeKey   string     `json:"scopeKey"`
 	Trigger    string     `json:"trigger"`
 	Status     string     `json:"status"`
@@ -52,6 +54,7 @@ func sanitizeJobText(v string) string {
 func jobDefinitionToView(def domain.JobDefinition) jobDefinitionView {
 	return jobDefinitionView{
 		JobName:         def.JobName,
+		TenantUID:       def.TenantUID,
 		ScopeKey:        def.ScopeKey,
 		Enabled:         def.Enabled,
 		IntervalSeconds: def.IntervalSeconds,
@@ -69,6 +72,7 @@ func jobRunToView(run domain.JobRun) jobRunView {
 	return jobRunView{
 		UID:        run.UID,
 		JobName:    run.JobName,
+		TenantUID:  run.TenantUID,
 		ScopeKey:   run.ScopeKey,
 		Trigger:    run.Trigger,
 		Status:     run.Status,
@@ -95,16 +99,20 @@ func (s *Server) handleJobsList(w http.ResponseWriter, r *http.Request) {
 	if s.forbid(w, p, rbac.ActionSettingsRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}) {
 		return
 	}
+	if strings.TrimSpace(p.TenantUID) == "" {
+		writeErr(w, http.StatusForbidden, "forbidden", "tenant requis", nil)
+		return
+	}
 	if s.deps.Jobs == nil {
 		writeErr(w, http.StatusServiceUnavailable, "unavailable", "planificateur de jobs indisponible", nil)
 		return
 	}
-	defs, err := s.deps.Jobs.List(r.Context())
+	defs, err := s.deps.Jobs.ListForTenant(r.Context(), p.TenantUID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal_error", jobs.SanitizeError(err), nil)
 		return
 	}
-	runs, err := s.deps.Jobs.ListRuns(r.Context(), "", "", 50)
+	runs, err := s.deps.Jobs.ListRunsForTenant(r.Context(), p.TenantUID, "", "", 50)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal_error", jobs.SanitizeError(err), nil)
 		return
@@ -123,6 +131,10 @@ func (s *Server) handleJobsList(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleJobRun(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.principal(r)
 	if s.forbid(w, p, rbac.ActionSettingsManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}) {
+		return
+	}
+	if strings.TrimSpace(p.TenantUID) == "" {
+		writeErr(w, http.StatusForbidden, "forbidden", "tenant requis", nil)
 		return
 	}
 	if s.deps.Jobs == nil {
@@ -145,11 +157,15 @@ func (s *Server) handleJobRun(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not_found", "job ou scope inconnu", nil)
 		return
 	}
-	run, err := s.deps.Jobs.Trigger(r.Context(), jobName, scopeKey, p.UID)
+	run, err := s.deps.Jobs.TriggerForTenant(r.Context(), p.TenantUID, jobName, scopeKey, p.UID)
 	if err != nil {
 		msg := err.Error()
 		if strings.Contains(msg, "job handler not registered") || strings.Contains(msg, "job definition not found") {
 			writeErr(w, http.StatusNotFound, "not_found", "job ou scope inconnu", nil)
+			return
+		}
+		if strings.Contains(msg, "tenant uid required") {
+			writeErr(w, http.StatusForbidden, "forbidden", "tenant requis", nil)
 			return
 		}
 		writeErr(w, http.StatusInternalServerError, "internal_error", jobs.SanitizeError(err), nil)
