@@ -166,13 +166,13 @@
   <text class="cluster-title" x="800" y="222">ADAPTATEURS D&#x27;INTÉGRATION — PAR CAPACITÉ</text>
   <rect x="800" y="242" width="356" height="58" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="2.2"/>
   <text class="node-title-sm" x="818" y="267" fill="#14532d">DeploymentAdapter</text>
-  <text class="node-sub-sm" x="818" y="286" fill="#14532d">Cycle de vie / déploiement — providers PaaS existants</text>
+  <text class="node-sub-sm" x="818" y="286" fill="#14532d">Cycle de vie / déploiement — providers PaaS</text>
   <rect x="800" y="310" width="356" height="58" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="2.2"/>
   <text class="node-title-sm" x="818" y="335" fill="#4c1d95">DirectoryAdapter</text>
-  <text class="node-sub-sm" x="818" y="354" fill="#4c1d95">Comptes · groupes effectifs · rôles (Ensure/Update/Disable/Delete)</text>
+  <text class="node-sub-sm" x="818" y="354" fill="#4c1d95">Comptes · groupes · rôles (état désiré complet)</text>
   <rect x="800" y="378" width="356" height="58" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="2.2"/>
   <text class="node-title-sm" x="818" y="403" fill="#78350f">CredentialAdapter</text>
-  <text class="node-sub-sm" x="818" y="422" fill="#78350f">Credentials courts · révocation · brokers SQL/S3/Messaging/VPN</text>
+  <text class="node-sub-sm" x="818" y="422" fill="#78350f">Credentials courts · brokers SQL/S3/Messaging/VPN</text>
   <rect x="800" y="446" width="356" height="58" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="2.2"/>
   <text class="node-title-sm" x="818" y="471" fill="#78350f">PolicyAdapter</text>
   <text class="node-sub-sm" x="818" y="490" fill="#78350f">ACL · politiques · rôles backend réconciliés</text>
@@ -208,10 +208,7 @@
   <text class="edge-label-sm" x="552" y="655" text-anchor="start">contrat de capacités</text>
   <path class="edge" d="M 740 486 L 762 486 L 762 270 L 798 270"/>
   <text class="edge-label-sm" x="753" y="458" text-anchor="middle">dispatch</text>
-  <path class="edge" d="M 978 520 L 978 592"/>
-  <text class="edge-label-sm" x="990" y="562" text-anchor="start">API / CLI / HTTP</text>
-  <path class="edge-dashed" d="M 798 640 L 776 640 L 776 650 L 742 650"/>
-  <text class="edge-label-sm" x="786" y="624" text-anchor="end">observé · santé</text>
-  <path class="edge-dashed" d="M 798 478 L 780 478 L 780 542 L 742 542"/>
-  <text class="edge-label-sm" x="774" y="504" text-anchor="end">remontée</text>
+  <path class="edge" d="M 978 572 L 978 592"/>
+  <text class="edge-label-sm" x="988" y="586" text-anchor="start">API / CLI / HTTP</text>
+  <path class="edge-dashed" d="M 798 660 L 778 660 L 778 548 L 742 548"/>
 </svg>

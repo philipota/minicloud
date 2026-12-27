@@ -121,7 +121,7 @@
   <text class="node-sub-sm" x="154" y="410" text-anchor="middle" fill="#4c1d95">batch · priorité</text>
   <rect x="294" y="326" width="220" height="126" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2.4"/>
   <text class="node-title-sm" x="404" y="353" text-anchor="middle" fill="#78350f">JobRun persistant</text>
-  <text class="node-sub-sm" x="404" y="374" text-anchor="middle" fill="#78350f">queued → running</text>
+  <text class="node-sub-sm" x="404" y="374" text-anchor="middle" fill="#78350f">queued -> running</text>
   <text class="node-sub-sm" x="404" y="392" text-anchor="middle" fill="#78350f">retrying avec backoff</text>
   <text class="node-sub-sm" x="404" y="410" text-anchor="middle" fill="#78350f">succès / échec expurgé</text>
   <rect x="544" y="326" width="250" height="126" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2.4"/>
@@ -160,7 +160,7 @@
   <text class="node-sub-sm" x="679" y="559" text-anchor="middle" fill="#4c1d95">auto-repair si activé</text>
   <rect x="824" y="486" width="332" height="76" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
   <text class="node-title-sm" x="990" y="508" text-anchor="middle" fill="#14532d">Après succès</text>
-  <text class="node-sub-sm" x="990" y="527" text-anchor="middle" fill="#14532d">compteur mis à jour · curseur avancé · tombstone purgé</text>
+  <text class="node-sub-sm" x="990" y="527" text-anchor="middle" fill="#14532d">compteur · curseur avancé · tombstone purgé</text>
   <text class="node-sub-sm" x="990" y="543" text-anchor="middle" fill="#14532d">job suivant planifié · audit des transitions uniquement</text>
   <path class="edge-dashed" d="M 404 452 L 404 468 L 159 468 L 159 484"/>
   <text class="edge-label-sm" x="160" y="462" text-anchor="middle">échec</text>
@@ -209,7 +209,7 @@
   <rect x="1022" y="756" width="132" height="12" rx="4" fill="#ffffff" stroke="#38bdf8" stroke-width="1"/>
   <text class="chip" x="1088" y="765.5" text-anchor="middle" font-size="8.5" fill="#0c4a6e">credentials-cleanup</text>
   <rect x="884" y="771" width="132" height="12" rx="4" fill="#ffffff" stroke="#38bdf8" stroke-width="1"/>
-  <text class="chip" x="950" y="780.5" text-anchor="middle" font-size="8.5" fill="#0c4a6e">credential-policy-reconcile</text>
+  <text class="chip" x="950" y="780.5" text-anchor="middle" font-size="8.5" fill="#0c4a6e">credential-policy-sync</text>
   <rect x="1022" y="771" width="132" height="12" rx="4" fill="#ffffff" stroke="#38bdf8" stroke-width="1"/>
   <text class="chip" x="1088" y="780.5" text-anchor="middle" font-size="8.5" fill="#0c4a6e">operation-purge</text>
   <rect x="884" y="786" width="132" height="12" rx="4" fill="#ffffff" stroke="#38bdf8" stroke-width="1"/>
