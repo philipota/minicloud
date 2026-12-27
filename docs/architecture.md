@@ -198,8 +198,9 @@ Documentation complète : [docs/](README.md)
   `internal/integration` (`ServiceIntegration` SaaS/PaaS/natif, capacités
   `oidc`, `directory-sync`, `roles`, `credentials`, `policy`, `probe`, `backup`,
   `reconcile`, `break-glass` ; adaptateurs `DirectoryApplier`,
-  `DirectoryObserver`, `ProbeAdapter` ; `Registry` et `ServiceController` sans
-  logique spécifique à un backend) et planificateur persistant `internal/jobs`
+  `DirectoryObserver`, `ProbeAdapter` ; `Registry` et `integration.Controller`
+  (rôle conceptuel ServiceController) sans logique spécifique à un backend) et
+  planificateur persistant `internal/jobs`
   adossé aux modèles Ent `JobDefinition`/`JobRun` (tables
   `job_definitions`/`job_runs` ; curseurs, lots, retries avec backoff
   exponentiel plafonné à 15 min, déclenchement manuel mis en file, erreurs
@@ -211,10 +212,11 @@ Documentation complète : [docs/](README.md)
   portent `tenant_uid` (`tenantUid` additif dans l'API) ; l'API jobs filtre et
   déclenche uniquement dans le tenant de l'appelant (`404` hors tenant). Le
   contrôleur exécute un tick du scheduler (`Jobs.RunOnce`) et le bootstrap
-  enregistre le handler `directory-sync-shared` (un scope par tenant et par
+  enregistre les handlers `directory-sync-shared` (un scope par tenant et par
   service `tenant:<tenantUid>/service:<service>`, intervalle 30 s, lot 500) qui
   backfill et projette les comptes des services partagés vers les adaptateurs
-  configurés, avec backoff et isolation des échecs par scope. Le cycle de vie
+  configurés, avec backoff et isolation des échecs par scope, et
+  `job-history-cleanup` (purge des runs terminés selon la rétention). Le cycle de vie
   des comptes partagés est asynchrone : les mutations utilisateur écrivent
   l'état désiré sans appel synchrone à l'adaptateur, et les suppressions
   laissent un tombstone `Deleted` jusqu'à confirmation backend. Surfaces :

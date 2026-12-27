@@ -17,14 +17,16 @@ const (
 	maxJobListLimit     = 500
 )
 
-func validateJobKey(jobName, scopeKey string) error {
-	if strings.TrimSpace(jobName) == "" {
-		return errors.New("job name required")
+func normalizeJobKey(jobName, scopeKey string) (string, string, error) {
+	jobName = strings.TrimSpace(jobName)
+	scopeKey = strings.TrimSpace(scopeKey)
+	if jobName == "" {
+		return "", "", errors.New("job name required")
 	}
-	if strings.TrimSpace(scopeKey) == "" {
-		return errors.New("scope key required")
+	if scopeKey == "" {
+		return "", "", errors.New("scope key required")
 	}
-	return nil
+	return jobName, scopeKey, nil
 }
 
 func clampJobLimit(limit int) int {
@@ -71,7 +73,9 @@ func jobRunFromEnt(e *ent.JobRun) domain.JobRun {
 // zero-value bool cannot distinguish an omitted value from an explicit false.
 // Callers disable a definition explicitly through UpdateJobDefinition.
 func (s *Store) EnsureJobDefinition(ctx context.Context, def domain.JobDefinition) error {
-	if err := validateJobKey(def.JobName, def.ScopeKey); err != nil {
+	var err error
+	def.JobName, def.ScopeKey, err = normalizeJobKey(def.JobName, def.ScopeKey)
+	if err != nil {
 		return err
 	}
 	if def.IntervalSeconds <= 0 {
@@ -162,7 +166,9 @@ func (s *Store) EnsureJobDefinition(ctx context.Context, def domain.JobDefinitio
 }
 
 func (s *Store) GetJobDefinition(ctx context.Context, jobName, scopeKey string) (domain.JobDefinition, error) {
-	if err := validateJobKey(jobName, scopeKey); err != nil {
+	var err error
+	jobName, scopeKey, err = normalizeJobKey(jobName, scopeKey)
+	if err != nil {
 		return domain.JobDefinition{}, err
 	}
 	e, err := s.client.JobDefinition.Query().
@@ -245,7 +251,9 @@ func (s *Store) ListDueJobDefinitions(ctx context.Context, now time.Time, limit 
 }
 
 func (s *Store) UpdateJobDefinition(ctx context.Context, jobName, scopeKey string, upd domain.JobDefinitionUpdate) error {
-	if err := validateJobKey(jobName, scopeKey); err != nil {
+	var err error
+	jobName, scopeKey, err = normalizeJobKey(jobName, scopeKey)
+	if err != nil {
 		return err
 	}
 	now := nowUTC()
@@ -291,7 +299,9 @@ func (s *Store) UpdateJobDefinition(ctx context.Context, jobName, scopeKey strin
 }
 
 func (s *Store) CreateJobRun(ctx context.Context, run domain.JobRun) (domain.JobRun, error) {
-	if err := validateJobKey(run.JobName, run.ScopeKey); err != nil {
+	var err error
+	run.JobName, run.ScopeKey, err = normalizeJobKey(run.JobName, run.ScopeKey)
+	if err != nil {
 		return domain.JobRun{}, err
 	}
 	if run.UID == "" {
@@ -333,7 +343,9 @@ func (s *Store) UpdateJobRun(ctx context.Context, run domain.JobRun) error {
 	if strings.TrimSpace(run.UID) == "" {
 		return errors.New("job run uid required")
 	}
-	if err := validateJobKey(run.JobName, run.ScopeKey); err != nil {
+	var err error
+	run.JobName, run.ScopeKey, err = normalizeJobKey(run.JobName, run.ScopeKey)
+	if err != nil {
 		return err
 	}
 	if run.Attempt <= 0 {
@@ -390,7 +402,11 @@ func (s *Store) ListQueuedJobRuns(ctx context.Context, limit int) ([]domain.JobR
 	return out, nil
 }
 
+// ListJobRuns returns runs newest first. Empty jobName/scopeKey act as
+// wildcard filters.
 func (s *Store) ListJobRuns(ctx context.Context, jobName, scopeKey string, limit int) ([]domain.JobRun, error) {
+	jobName = strings.TrimSpace(jobName)
+	scopeKey = strings.TrimSpace(scopeKey)
 	query := s.client.JobRun.Query()
 	if jobName != "" {
 		query = query.Where(jobrun.JobNameEQ(jobName))
@@ -423,6 +439,8 @@ func (s *Store) ListJobRunsForTenant(ctx context.Context, tenantUID, jobName, sc
 		return nil, errors.New("tenant uid required")
 	}
 	query := s.client.JobRun.Query().Where(jobrun.TenantUIDEQ(tenantUID))
+	jobName = strings.TrimSpace(jobName)
+	scopeKey = strings.TrimSpace(scopeKey)
 	if jobName != "" {
 		query = query.Where(jobrun.JobNameEQ(jobName))
 	}

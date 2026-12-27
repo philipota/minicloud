@@ -15,6 +15,19 @@ import (
 	"github.com/philipota/minicloud/internal/store"
 )
 
+var (
+	// ErrTenantRequired is returned when a tenant-scoped trigger lacks tenant ownership.
+	ErrTenantRequired = errors.New("tenant uid required")
+	// ErrHandlerNotRegistered is returned when a manual trigger targets an unknown handler.
+	ErrHandlerNotRegistered = errors.New("job handler not registered")
+	// ErrJobNotFound is returned when a job definition is missing or belongs to another tenant.
+	ErrJobNotFound = errors.New("job definition not found")
+	// ErrScopeUnavailable is returned when a queued run's scope is no longer returned by its handler.
+	ErrScopeUnavailable = errors.New("job scope unavailable")
+	// ErrJobDisabled is returned when a manual trigger targets a disabled or orphaned definition.
+	ErrJobDisabled = errors.New("job disabled")
+)
+
 const (
 	minJobInterval       = 5 * time.Second
 	defaultJobInterval   = 30 * time.Second
@@ -32,7 +45,7 @@ const (
 // Succeeded/Failed count their terminal outcomes; Errors holds sanitized
 // isolated handler/scope errors.
 type Report struct {
-	Definitions int      `json:"definitions"`
+	Definitions int      `json:"definitions"` // handler scopes ensured during this tick
 	Due         int      `json:"due"`
 	Runs        int      `json:"runs"`
 	Succeeded   int      `json:"succeeded"`
@@ -48,6 +61,7 @@ type Scheduler struct {
 
 	mu       sync.RWMutex
 	handlers map[string]Handler
+	runMu    sync.Mutex
 }
 
 // NewScheduler builds an empty scheduler backed by st and al.
@@ -184,6 +198,8 @@ func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (Report, error) 
 	} else {
 		now = now.UTC()
 	}
+	s.runMu.Lock()
+	defer s.runMu.Unlock()
 
 	recovered, err := s.Store.RecoverStaleJobRuns(
 		ctx,
@@ -303,7 +319,11 @@ func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (Report, error) 
 			}
 		}
 		cursor := run.CursorBefore
-		if def, defErr := s.Store.GetJobDefinition(ctx, run.JobName, run.ScopeKey); defErr == nil {
+		var def domain.JobDefinition
+		hasDef := false
+		if loaded, defErr := s.Store.GetJobDefinition(ctx, run.JobName, run.ScopeKey); defErr == nil {
+			def = loaded
+			hasDef = true
 			cursor = def.Cursor
 			if run.TenantUID == "" {
 				run.TenantUID = def.TenantUID
@@ -331,26 +351,48 @@ func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (Report, error) 
 		finished := now
 		run.FinishedAt = &finished
 		applyResult(&run, result)
+		var manualCursor string
 		if execErr != nil {
 			safe := SanitizeError(execErr)
 			run.Status = "failed"
 			run.Error = safe
-			run.CursorAfter = run.CursorBefore
+			manualCursor = failureCursor(result, cursor)
+			run.CursorAfter = manualCursor
 			report.Failed++
 			report.Errors = append(report.Errors, safe)
 		} else {
 			run.Status = "succeeded"
 			run.Error = ""
+			manualCursor = cursor
 			if result.Cursor != "" {
-				run.CursorAfter = result.Cursor
-			} else {
-				run.CursorAfter = cursor
+				manualCursor = result.Cursor
 			}
+			run.CursorAfter = manualCursor
 			report.Succeeded++
 		}
 		report.Runs++
 		if updateErr := s.Store.UpdateJobRun(ctx, run); updateErr != nil {
 			report.Errors = append(report.Errors, SanitizeError(updateErr))
+		}
+		if hasDef {
+			upd := domain.JobDefinitionUpdate{
+				NextRunAt: def.NextRunAt,
+				Cursor:    manualCursor,
+				LastRunAt: &finished,
+			}
+			if run.Status == "failed" {
+				upd.LastStatus = "failed"
+				upd.LastError = run.Error
+				upd.FailureCount = def.FailureCount + 1
+			} else {
+				upd.LastStatus = "succeeded"
+				upd.LastError = ""
+				upd.FailureCount = 0
+				upd.LastSucceededAt = &finished
+			}
+			if updateErr := s.Store.UpdateJobDefinition(ctx, def.JobName, def.ScopeKey, upd); updateErr != nil {
+				report.Errors = append(report.Errors, SanitizeError(updateErr))
+			}
 		}
 		// Manual triggers are already audited as jobs.run.manual; keep an
 		// explicit jobs.run audit only for failed manual executions to avoid
@@ -553,10 +595,13 @@ func (s *Scheduler) auditRun(ctx context.Context, run domain.JobRun, scope Scope
 	if s == nil || s.Audit == nil {
 		return
 	}
+	if strings.TrimSpace(scope.TenantUID) == "" {
+		scope.TenantUID = run.TenantUID
+	}
 	result := "Succeeded"
 	details := map[string]any{
-		"jobName":      run.JobName,
-		"scopeKey":     run.ScopeKey,
+		"jobName":      SanitizeError(errors.New(run.JobName)),
+		"scopeKey":     SanitizeError(errors.New(run.ScopeKey)),
 		"runUid":       run.UID,
 		"trigger":      run.Trigger,
 		"status":       run.Status,
@@ -598,8 +643,8 @@ func (s *Scheduler) auditManualTrigger(ctx context.Context, run domain.JobRun, a
 		TargetKind: "job_run",
 		Result:     "Succeeded",
 		Details: map[string]any{
-			"jobName":  run.JobName,
-			"scopeKey": run.ScopeKey,
+			"jobName":  SanitizeError(errors.New(run.JobName)),
+			"scopeKey": SanitizeError(errors.New(run.ScopeKey)),
 			"runUid":   run.UID,
 			"trigger":  run.Trigger,
 			"status":   run.Status,
@@ -618,7 +663,7 @@ func (s *Scheduler) Trigger(ctx context.Context, jobName, scopeKey, actor string
 func (s *Scheduler) TriggerForTenant(ctx context.Context, tenantUID, jobName, scopeKey, actor string) (domain.JobRun, error) {
 	tenantUID = strings.TrimSpace(tenantUID)
 	if tenantUID == "" {
-		return domain.JobRun{}, errors.New("tenant uid required")
+		return domain.JobRun{}, ErrTenantRequired
 	}
 	return s.trigger(ctx, tenantUID, jobName, scopeKey, actor, true)
 }
@@ -627,18 +672,23 @@ func (s *Scheduler) trigger(ctx context.Context, tenantUID, jobName, scopeKey, a
 	if s == nil || s.Store == nil {
 		return domain.JobRun{}, errors.New("store required")
 	}
+	jobName = strings.TrimSpace(jobName)
+	scopeKey = strings.TrimSpace(scopeKey)
 	if _, ok := s.handler(jobName); !ok {
-		return domain.JobRun{}, fmt.Errorf("job handler not registered: %s", jobName)
+		return domain.JobRun{}, fmt.Errorf("%w: %s", ErrHandlerNotRegistered, jobName)
 	}
 	def, err := s.Store.GetJobDefinition(ctx, jobName, scopeKey)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return domain.JobRun{}, fmt.Errorf("job definition not found: %s/%s", jobName, scopeKey)
+			return domain.JobRun{}, fmt.Errorf("%w: %s/%s", ErrJobNotFound, jobName, scopeKey)
 		}
 		return domain.JobRun{}, err
 	}
 	if requireTenant && def.TenantUID != tenantUID {
-		return domain.JobRun{}, fmt.Errorf("job definition not found: %s/%s", jobName, scopeKey)
+		return domain.JobRun{}, fmt.Errorf("%w: %s/%s", ErrJobNotFound, jobName, scopeKey)
+	}
+	if !def.Enabled || def.Status == "orphaned" {
+		return domain.JobRun{}, fmt.Errorf("%w: %s/%s", ErrJobDisabled, jobName, scopeKey)
 	}
 	now := s.clock()
 	run, err := s.Store.CreateJobRun(ctx, domain.JobRun{

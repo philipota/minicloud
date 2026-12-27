@@ -427,3 +427,57 @@ func TestNewControllerConfiguresRegistryAndClock(t *testing.T) {
 		t.Fatal("Now clock override not honored")
 	}
 }
+
+func TestControllerPreservesErrorIdentityAndUsesBindingDescriptor(t *testing.T) {
+	integration := controllerTestIntegration()
+	bindingIntegration := controllerTestIntegration()
+	bindingIntegration.Config = map[string]any{"source": "binding"}
+	observer := &fakeDirectoryObserver{err: context.Canceled}
+	applier := &fakeDirectoryApplier{}
+	registry := NewRegistry()
+	if err := registry.Register(Binding{Integration: bindingIntegration, Directory: applier, Observer: observer}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := NewController(registry).ReconcileDirectory(context.Background(), integration, controllerTestDesired(), true)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error identity lost: %v", err)
+	}
+
+	observer.err = nil
+	observer.state = DirectoryObservedState{Observed: false}
+	if _, err := NewController(registry).ReconcileDirectory(context.Background(), integration, controllerTestDesired(), true); err != nil {
+		t.Fatal(err)
+	}
+	if observer.gotIntegration.Config["source"] != "binding" {
+		t.Fatalf("observer did not receive binding descriptor: %+v", observer.gotIntegration)
+	}
+	if applier.got.Integration.Config["source"] != "binding" {
+		t.Fatalf("applier desired state did not use binding descriptor: %+v", applier.got.Integration)
+	}
+}
+
+func TestControllerDetectsNameEmailDisabledDrift(t *testing.T) {
+	integration := controllerTestIntegration()
+	desired := controllerTestDesired()
+	observed := cloneControllerAccounts(desired)
+	observed[0].Name = "Different"
+	observed[0].Email = "different@example.test"
+	observed[0].Disabled = true
+	observer := &fakeDirectoryObserver{state: DirectoryObservedState{Observed: true, Accounts: observed}}
+	registry := NewRegistry()
+	if err := registry.Register(Binding{Integration: integration, Directory: &fakeDirectoryApplier{}, Observer: observer}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := NewController(registry).ReconcileDirectory(context.Background(), integration, desired, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Drifted {
+		t.Fatal("expected drift")
+	}
+	for _, field := range []string{"name", "email", "disabled"} {
+		if !strings.Contains(result.Reason, field) {
+			t.Fatalf("reason %q missing %s", result.Reason, field)
+		}
+	}
+}

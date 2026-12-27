@@ -679,3 +679,41 @@ func TestRecoverStaleJobRuns(t *testing.T) {
 		}
 	}
 }
+
+func TestJobStoreTrimsKeysWildcardLimitAndError(t *testing.T) {
+	ctx := context.Background()
+	st := openTest(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	if err := st.EnsureJobDefinition(ctx, domain.JobDefinition{
+		JobName: "  trim-job  ", ScopeKey: " scope ", TenantUID: " t1 ",
+		IntervalSeconds: 30, BatchSize: 10, Enabled: true, NextRunAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	def, err := st.GetJobDefinition(ctx, " trim-job ", " scope ")
+	if err != nil || def.JobName != "trim-job" || def.ScopeKey != "scope" || def.TenantUID != "t1" {
+		t.Fatalf("trimmed definition=%+v err=%v", def, err)
+	}
+	run, err := st.CreateJobRun(ctx, domain.JobRun{
+		JobName: " trim-job ", ScopeKey: " scope ", TenantUID: " t1 ", Status: "failed",
+		Error: "initial error", CreatedAt: now, UpdatedAt: now,
+	})
+	if err != nil || run.JobName != "trim-job" || run.ScopeKey != "scope" {
+		t.Fatalf("trimmed run=%+v err=%v", run, err)
+	}
+	run.Error = "non-empty persisted error"
+	if err := st.UpdateJobRun(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GetJobRun(ctx, run.UID)
+	if err != nil || got.Error != "non-empty persisted error" {
+		t.Fatalf("persisted error=%q err=%v", got.Error, err)
+	}
+	all, err := st.ListJobRuns(ctx, "", "", 0)
+	if err != nil || len(all) != 1 || all[0].UID != run.UID {
+		t.Fatalf("wildcard runs=%+v err=%v", all, err)
+	}
+	if clampJobLimit(0) != 50 || clampJobLimit(501) != 500 || clampJobLimit(7) != 7 {
+		t.Fatalf("limit clamp: %d %d %d", clampJobLimit(0), clampJobLimit(501), clampJobLimit(7))
+	}
+}

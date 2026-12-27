@@ -106,6 +106,9 @@ test("Portal exposes jobs status and manual trigger APIs", async () => {
     "actions.triggerJob",
     "actions.loadJobs",
     "app.jobs || []",
+    "Runs récents",
+    "app.jobRuns?.length",
+    "run.error",
   ]) {
     assert.ok(services.includes(marker), `PlatformServicesScreen missing ${marker}`);
   }

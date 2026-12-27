@@ -51,6 +51,9 @@ func (s *Store) syncSharedServiceAccountsForPrincipalServiceCount(ctx context.Co
 		if p.Disabled {
 			status = "Disabled"
 		}
+		if existing.ExternalID == externalID && existing.Status == status {
+			return 0, nil
+		}
 		now := nowUTC()
 		if _, err := existing.Update().
 			SetExternalID(externalID).SetStatus(status).SetLastSyncedAt(now).
@@ -67,6 +70,18 @@ func (s *Store) syncSharedServiceAccountsForPrincipalServiceCount(ctx context.Co
 		status = "Disabled"
 	}
 	now := nowUTC()
+	// A re-created user with the same subject gets a new principal UID but
+	// the same deterministic external ID. Remove stale registry tombstones for
+	// that external ID so the new active account is not deleted by an old
+	// tombstone in the same reconciliation sweep.
+	if _, err := s.client.SharedServiceAccount.Delete().Where(
+		sharedserviceaccount.TenantUIDEQ(p.TenantUID),
+		sharedserviceaccount.ServiceIDEQ(serviceID),
+		sharedserviceaccount.ExternalIDEQ(externalID),
+		sharedserviceaccount.StatusEQ("Deleted"),
+	).Exec(ctx); err != nil {
+		return 0, err
+	}
 	uid, err := domain.NewUID()
 	if err != nil {
 		return 0, err
@@ -116,10 +131,49 @@ func (s *Store) listSharedServiceAccounts(ctx context.Context, tenantUID, servic
 		return nil, err
 	}
 	out := make([]domain.SharedServiceAccount, 0, len(rows))
+	type profile struct {
+		name   string
+		email  string
+		groups []string
+	}
+	profiles := make(map[string]profile)
+	missing := make(map[string]bool)
 	for _, row := range rows {
-		account, err := s.enrichSharedServiceAccount(ctx, row)
-		if err != nil {
-			return nil, err
+		account := domain.SharedServiceAccount{
+			UID: row.UID, TenantUID: row.TenantUID, PrincipalUID: row.PrincipalUID,
+			ServiceID: row.ServiceID, ExternalID: row.ExternalID, Status: row.Status,
+			LastError: row.LastError, LastSyncedAt: row.LastSyncedAt,
+			CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+			Groups: []string{}, Roles: []string{},
+		}
+		if !missing[row.PrincipalUID] {
+			if cached, ok := profiles[row.PrincipalUID]; ok {
+				account.Name, account.Email, account.Groups = cached.name, cached.email, append([]string{}, cached.groups...)
+			} else {
+				p, err := s.GetPrincipal(ctx, row.PrincipalUID)
+				if err != nil {
+					if errors.Is(err, ErrNotFound) {
+						missing[row.PrincipalUID] = true
+						out = append(out, account)
+						continue
+					}
+					return nil, err
+				}
+				groups, err := s.effectiveGroupsForPrincipal(ctx, row.TenantUID, p)
+				if err != nil {
+					if errors.Is(err, ErrNotFound) {
+						missing[row.PrincipalUID] = true
+						out = append(out, account)
+						continue
+					}
+					return nil, err
+				}
+				if groups == nil {
+					groups = []string{}
+				}
+				profiles[row.PrincipalUID] = profile{name: p.Name, email: p.Email, groups: groups}
+				account.Name, account.Email, account.Groups = p.Name, p.Email, append([]string{}, groups...)
+			}
 		}
 		out = append(out, account)
 	}
@@ -159,21 +213,26 @@ func (s *Store) enrichSharedServiceAccount(ctx context.Context, row *ent.SharedS
 		ServiceID: row.ServiceID, ExternalID: row.ExternalID, Status: row.Status,
 		LastError: row.LastError, LastSyncedAt: row.LastSyncedAt,
 		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
-		Roles: []string{},
+		Groups: []string{}, Roles: []string{},
 	}
 	p, err := s.GetPrincipal(ctx, row.PrincipalUID)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
+			account.Groups = []string{}
 			return account, nil
 		}
 		return domain.SharedServiceAccount{}, err
 	}
-	groups, err := s.EffectiveGroups(ctx, row.TenantUID, row.PrincipalUID)
+	groups, err := s.effectiveGroupsForPrincipal(ctx, row.TenantUID, p)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
+			account.Groups = []string{}
 			return account, nil
 		}
 		return domain.SharedServiceAccount{}, err
+	}
+	if groups == nil {
+		groups = []string{}
 	}
 	account.Name = p.Name
 	account.Email = p.Email

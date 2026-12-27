@@ -272,18 +272,19 @@ sans exécution concurrente du même scope ; la réponse contient l'UID du run e
 un run manuel déjà en cours attend son tour dans la file. Sans scope explicite,
 la portée générique est `platform` ; le job `directory-sync-shared` utilise des
 scopes par tenant/service (`tenant:<tenantUid>/service:<service>`) à indiquer
-via `--scope`. Un job ou un scope inconnu renvoie `404`, un corps invalide
-`400`. Les erreurs persistées et renvoyées sont expurgées (`bearer=[redacted]`,
+via `--scope`. Un job ou un scope inconnu renvoie `404`, un job désactivé ou
+orphelin `409`, un corps invalide `400`. Les erreurs persistées et renvoyées sont expurgées (`bearer=[redacted]`,
 `password=[redacted]`, clés JSON `{"password":"..."}`, etc.), les runs
 `running`/`queued` bloqués sont récupérés/expirés au tick suivant et les
 définitions orphelines (handler/scope disparu) sont désactivées
-`status=orphaned`. Le déclenchement est audité (`jobs.trigger` côté API et
-`jobs.run.manual` côté scheduler ; les runs planifiés réussis répétés ne sont
-pas audités, seuls les échecs et transitions de statut le sont). Le portail
+`status=orphaned`. Le déclenchement est audité une seule fois par le scheduler
+(`jobs.run.manual` ; les runs planifiés réussis répétés ne sont pas audités,
+seuls les échecs et transitions de statut le sont). Le portail
 expose le même état dans **Plateforme → Services MiniCloud → Jobs récurrents**
 avec un bouton **Lancer**. Les comptes des services partagés sont projetés de
 façon asynchrone par le job `directory-sync-shared` avec isolation des échecs
 par tenant/service (voir [Services partagés](operations/shared-services.md)).
+Le handler `job-history-cleanup` purge périodiquement les runs terminés anciens.
 
 `minicloudctl platform dbstudio` pilote le service **MiniCloud Database Studio**
 déployé par MiniCloud (`dbstudio/studio` + `sql/postgresql` de gouvernance dans
