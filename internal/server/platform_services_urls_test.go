@@ -45,7 +45,7 @@ func TestPlatformSharedServicesExposePlatformAutoUrlsAndAlternatives(t *testing.
 		if got := stringList(item["endpoints"]); !reflect.DeepEqual(got, []string{wantEndpoint}) {
 			t.Fatalf("%s endpoints=%v want [%s]", id, got, wantEndpoint)
 		}
-		wantAlternative := "https://" + id + ".acme.ar-philipot.fr"
+		wantAlternative := "https://" + id + "." + e.ten.UID + ".ar-philipot.fr"
 		if got := stringList(item["alternativeEndpoints"]); !reflect.DeepEqual(got, []string{wantAlternative}) {
 			t.Fatalf("%s alternativeEndpoints=%v want [%s]", id, got, wantAlternative)
 		}
@@ -69,7 +69,7 @@ func TestPlatformSharedServiceUsesServerInternalDomain(t *testing.T) {
 		t.Fatalf("platform services=%d %v", st, body)
 	}
 	item := platformServiceItem(t, body, "chat")
-	want := []string{"https://chat.acme.internal.example.test"}
+	want := []string{"https://chat." + e.ten.UID + ".internal.example.test"}
 	if got := stringList(item["alternativeEndpoints"]); !reflect.DeepEqual(got, want) {
 		t.Fatalf("alternativeEndpoints=%v want %v", got, want)
 	}
@@ -94,14 +94,14 @@ func TestPlatformSharedServiceCustomEndpointShowsAlternatives(t *testing.T) {
 		if got := stringList(body["endpoints"]); !reflect.DeepEqual(got, []string{custom}) {
 			t.Fatalf("%s: endpoints=%v want [%s]", label, got, custom)
 		}
-		wantAlts := []string{"https://meet.minicloud.ar-philipot.fr", "https://meet.acme.ar-philipot.fr"}
+		wantAlts := []string{"https://meet.minicloud.ar-philipot.fr", "https://meet." + e.ten.UID + ".ar-philipot.fr"}
 		if got := stringList(body["alternativeEndpoints"]); !reflect.DeepEqual(got, wantAlts) {
 			t.Fatalf("%s: alternativeEndpoints=%v want %v", label, got, wantAlts)
 		}
 		if body["endpointSource"] != "custom" {
 			t.Fatalf("%s: endpointSource=%v want custom", label, body["endpointSource"])
 		}
-		if body["autoEndpoint"] != "https://meet.minicloud.ar-philipot.fr" || body["tenantEndpoint"] != "https://meet.acme.ar-philipot.fr" {
+		if body["autoEndpoint"] != "https://meet.minicloud.ar-philipot.fr" || body["tenantEndpoint"] != "https://meet."+e.ten.UID+".ar-philipot.fr" {
 			t.Fatalf("%s: auto=%v tenant=%v", label, body["autoEndpoint"], body["tenantEndpoint"])
 		}
 	}

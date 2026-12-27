@@ -94,6 +94,20 @@ func (s *Store) GetResourceByPath(ctx context.Context, tenantName, projectName, 
 	return resourceFromEnt(r), nil
 }
 
+// GetResourceByPathByTenantUID resolves a resource using immutable tenant and
+// project/group names; the tenant is identified by UID so renaming a tenant
+// never breaks resource lookups.
+func (s *Store) GetResourceByPathByTenantUID(ctx context.Context, tenantUID, projectName, groupName, provider, typ, name string) (domain.Resource, error) {
+	r, err := s.client.Resource.Query().Where(
+		resource.TenantUIDEQ(tenantUID), resource.ProjectNameEQ(projectName), resource.GroupNameEQ(groupName),
+		resource.ProviderEQ(provider), resource.TypeEQ(typ), resource.NameEQ(name),
+	).Only(ctx)
+	if err != nil {
+		return domain.Resource{}, mapNotFound(err)
+	}
+	return resourceFromEnt(r), nil
+}
+
 func (s *Store) ListResources(ctx context.Context, tenantUID, projectUID, groupUID string) ([]domain.Resource, error) {
 	query := s.client.Resource.Query()
 	if tenantUID != "" {

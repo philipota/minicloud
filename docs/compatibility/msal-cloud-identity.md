@@ -2,8 +2,8 @@
 
 ## Autorités MiniCloud Identity
 
-- `/identity/{tenant}/v1` : découverte OIDC, JWKS, `authorize`, `token`, `userinfo`, `revoke`, `introspect` ;
-- `/identity/{tenant}/v2.0` : alias compatible MSAL v2.0 avec les mêmes endpoints ;
+- `/identity/{tenantUid}/v1` : découverte OIDC, JWKS, `authorize`, `token`, `userinfo`, `revoke`, `introspect` ;
+- `/identity/{tenantUid}/v2.0` : alias compatible MSAL v2.0 avec les mêmes endpoints ;
 - méthodes d'authentification client : `client_secret_basic`, `client_secret_post`, `private_key_jwt` (certificat ES256/RS256/PS256/EdDSA), `none` pour PKCE ;
 - grants : `authorization_code` + PKCE, `refresh_token` rotatif, `client_credentials`.
 
@@ -184,8 +184,8 @@ sélecteur non concordant renvoie une erreur propre sans exposer de secret.
   d'autres permissions interdites.
 - **Révocation immédiate en ligne** : chaque jeton MSI est enregistré haché dans
   le magasin de jetons ; tous les endpoints MiniCloud vérifient sa présence et
-  son état de révocation à chaque requête. `POST /identity/{tenant}/v1/revoke`
-  révoque un JWT MSI immédiatement, et `POST /identity/{tenant}/v1/introspect`
+  son état de révocation à chaque requête. `POST /identity/{tenantUid}/v1/revoke`
+  révoque un JWT MSI immédiatement, et `POST /identity/{tenantUid}/v1/introspect`
   renvoie `active: false` immédiatement. Les validateurs JWT **hors ligne**
   doivent utiliser l'introspection ou accepter un délai borné par la durée de
   vie courte des jetons (5 minutes par défaut) ; un service qui vérifie

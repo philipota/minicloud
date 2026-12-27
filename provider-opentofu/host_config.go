@@ -150,7 +150,12 @@ func configureProvider(ctx context.Context, d *schema.ResourceData) (any, diag.D
 			}
 			client = c
 			if tenant == "" {
-				tenant = strings.TrimSpace(creds.Tenant)
+				// Prefer the immutable tenant UID from the host credentials so
+				// renaming the tenant display name does not break API calls.
+				tenant = strings.TrimSpace(creds.TenantUID)
+				if tenant == "" {
+					tenant = strings.TrimSpace(creds.Tenant)
+				}
 			}
 		}
 	default:

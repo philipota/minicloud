@@ -119,7 +119,7 @@ func TestOAuthApplicationClientCredentialsSecretAndCertificate(t *testing.T) {
 	if _, hasSecret := createdCert["clientSecret"]; hasSecret {
 		t.Fatalf("certificate application must not receive a secret: %v", createdCert)
 	}
-	tokenURL := e.ts.URL + "/identity/acme/v2.0/token"
+	tokenURL := e.ts.URL + "/identity/" + e.ten.UID + "/v2.0/token"
 	assertion, err := msipkg.BuildAssertion(certClientID, tokenURL, certA.FullChainPEM, certA.PrivateKeyPEM, time.Now().UTC(), 5*time.Minute)
 	if err != nil {
 		t.Fatal(err)

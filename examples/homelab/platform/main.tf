@@ -241,10 +241,10 @@ resource "minicloud_resource" "dbstudio" {
     version            = var.dbstudio_version
     storageGb          = 5
     exposure           = "public"
-    host               = "db.${var.tenant}.${var.domain}"
+    host               = "db.${data.minicloud_tenant.current.uid}.${var.domain}"
     governanceDatabase = minicloud_resource.dbstudio_governance.name
     schema             = "bridge"
-    instanceId         = "studio-${var.tenant}"
+    instanceId         = "studio-${data.minicloud_tenant.current.uid}"
   })
   tags       = { role = "dbstudio", service = "dbstudio" }
   depends_on = [minicloud_resource.dbstudio_governance]
@@ -314,7 +314,7 @@ resource "minicloud_dns_record" "dbstudio" {
   project        = minicloud_project.homelab.name
   resource_group = minicloud_resource_group.data.name
   zone           = minicloud_resource.dns.name
-  name           = "db.${var.tenant}"
+  name           = "db.${data.minicloud_tenant.current.uid}"
   type           = "A"
   value          = var.public_ip
   ttl            = 300
@@ -374,7 +374,7 @@ resource "minicloud_resource" "forgejo" {
     }
     oidc = {
       name               = "minicloud"
-      issuer             = "https://cloud.${var.domain}/identity/${var.tenant}/v1"
+      issuer             = "https://cloud.${var.domain}/identity/${data.minicloud_tenant.current.uid}/v1"
       clientId           = minicloud_application.forgejo.client_id
       clientSecretSecret = "forgejo-oidc-secret"
       scopes             = ["openid", "profile", "email", "groups"]
@@ -409,7 +409,7 @@ resource "minicloud_resource" "drive" {
     }
     oidc = {
       name               = "minicloud"
-      issuer             = "https://cloud.${var.domain}/identity/${var.tenant}/v1"
+      issuer             = "https://cloud.${var.domain}/identity/${data.minicloud_tenant.current.uid}/v1"
       clientId           = minicloud_application.drive.client_id
       clientSecretSecret = "drive-oidc-secret"
       scopes             = ["openid", "profile", "email", "groups"]

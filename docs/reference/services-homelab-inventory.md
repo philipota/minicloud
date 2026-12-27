@@ -138,21 +138,21 @@ permissions et routes dédiées.
 | ID | Nom | Catégorie | Endpoints exposés | Rôle |
 | --- | --- | --- | --- | --- |
 | `control-plane` | MiniCloud Control Plane | Socle | `/api/v1`, `/healthz` | API centrale : tenants, souscriptions, ressources, opérations, RBAC, audit, quotas, réglages |
-| `identity` | MiniCloud Identity | Identité & accès | `/identity/{tenant}/v1/*`, `/auth/login`, `/api/v1/tenants/{tenant}/applications*` | OIDC/SSO, sessions, utilisateurs, groupes, rôles, applications, service principals, identités managées, MFA |
+| `identity` | MiniCloud Identity | Identité & accès | `/identity/{tenantUid}/v1/*`, `/auth/login`, `/api/v1/tenants/{tenantUid}/applications*` | OIDC/SSO, sessions, utilisateurs, groupes, rôles, applications, service principals, identités managées, MFA |
 | `ingress` | Ingress TLS partagé | Réseau & edge | `minicloud://ingress` | Reverse proxy Go, ACME HTTP-01/TLS-ALPN-01 |
 | `vault-pool` | MiniCloud KeyVault & Coffre | Sécurité | `minicloud://vault`, `/vault/sets`, `/transit/*` | Secrets AES-GCM/ChaCha20, vault sets, transit encryption |
 | `dns-pool` | MiniCloud DNS partagé | Réseau & edge | `minicloud://dns` | Serveur DNS autoritaire Go partagé |
 | `notify-pool` | MiniCloud Notify partagé | Notifications | `/api/v1/notify/{uid}/messages` | Canaux et messages natifs communs, exposés aussi par la ressource `notify/notify` |
-| `dbstudio` | MiniCloud Database Studio | Données | `https://db.{tenant}.{internalDomain}` | LibreDB Studio déployé par MiniCloud (`dbstudio/studio` + `sql/postgresql` de gouvernance) ; bases PostgreSQL et MariaDB autorisées en lecture seule via RBAC |
-| `chat` | MiniCloud Chat | Communication | `https://chat.<host-public-url>` (auto), `https://chat.{tenant}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | Messagerie instantanée et groupes, comptes automatiques |
-| `meet` | MiniCloud Meet | Communication | `https://meet.<host-public-url>` (auto), `https://meet.{tenant}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | Visioconférence, réunions par créateur authentifié, lien invité |
-| `vpn` | MiniCloud VPN | Réseau & edge | `https://vpn.<host-public-url>` (auto), `https://vpn.{tenant}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | VPN personnel WireGuard self-service |
-| `drive` | MiniCloud Drive | Stockage & fichiers | `https://drive.<host-public-url>` (auto), `https://drive.{tenant}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | Espace de fichiers personnel synchronisé, compte/quota automatiques |
+| `dbstudio` | MiniCloud Database Studio | Données | `https://db.{tenantUid}.{domain}` | LibreDB Studio déployé par MiniCloud (`dbstudio/studio` + `sql/postgresql` de gouvernance) ; bases PostgreSQL et MariaDB autorisées en lecture seule via RBAC |
+| `chat` | MiniCloud Chat | Communication | `https://chat.<host-public-url>` (auto), `https://chat.{tenantUid}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | Messagerie instantanée et groupes, comptes automatiques |
+| `meet` | MiniCloud Meet | Communication | `https://meet.<host-public-url>` (auto), `https://meet.{tenantUid}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | Visioconférence, réunions par créateur authentifié, lien invité |
+| `vpn` | MiniCloud VPN | Réseau & edge | `https://vpn.<host-public-url>` (auto), `https://vpn.{tenantUid}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | VPN personnel WireGuard self-service |
+| `drive` | MiniCloud Drive | Stockage & fichiers | `https://drive.<host-public-url>` (auto), `https://drive.{tenantUid}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | Espace de fichiers personnel synchronisé, compte/quota automatiques |
 
 ### 3.2 Les 4 services partagés avec droits dédiés
 
 Permissions RBAC (`internal/rbac/rbac.go:30-33`) et droits effectifs renvoyés par
-`GET /api/v1/tenants/{tenant}/shared-services/access`
+`GET /api/v1/tenants/{tenantUid}/shared-services/access`
 (`internal/server/shared_access.go:10-28`) :
 
 | Service | Permission requise | Booléen `access` | Backend interne | Configuration serveur (adaptateur) | Portail (même écran) |
@@ -169,7 +169,7 @@ section de configuration partagée, pas de resynchronisation `shared-services`.
 Il est déployé par la ressource `dbstudio/studio` accompagnée de sa base
 PostgreSQL de gouvernance `sql/postgresql` (`dbstudio-db` dans le homelab), avec
 un enregistrement DNS `db.<tenant>` et une route d'ingress publique. Ses routes
-sont `/api/v1/tenants/{tenant}/dbstudio/{config,client-secret,connections,status,activity,resync,access}`,
+sont `/api/v1/tenants/{tenantUid}/dbstudio/{config,client-secret,connections,status,activity,resync,access}`,
 son CLI `minicloudctl platform dbstudio ...` et son exploitation est décrite dans
 [`docs/operations/libredb-studio.md`](../operations/libredb-studio.md).
 TiDB n'est pas un type de ressource client : il reste réservé à la base de
@@ -219,7 +219,7 @@ Références adaptateurs : `internal/sharedservices/adapters.go:1-9` (backends),
   mise à jour (`internal/server/local_users.go:197,268,301-302`,
   `internal/server/shared_services_lifecycle.go:14-57`) et le contrôleur réconcilie
   périodiquement par lots de 500 comptes max (`internal/controller/shared_services.go:12-16,86-140`).
-- API : `GET /api/v1/tenants/{tenant}/shared-services/{service}/accounts` en
+- API : `GET /api/v1/tenants/{tenantUid}/shared-services/{service}/accounts` en
   **lecture seule**, permission `settings/read`, sans secret ni clé privée
   (`internal/server/shared_service_accounts.go`). Aucune route de création/mise à jour/
   désactivation manuelle de compte.
@@ -229,7 +229,7 @@ Références adaptateurs : `internal/sharedservices/adapters.go:1-9` (backends),
 - Section de réglage versionnée `shared-services`, avec `ETag`/`If-Match` (conflit
   `409` sur version obsolète) ; valeurs par défaut par service `enabled: true`,
   `autoProvision: true` (`internal/server/shared_services_admin.go:67-85`).
-- Routes : `GET|PUT|DELETE /api/v1/tenants/{tenant}/shared-services/config` et
+- Routes : `GET|PUT|DELETE /api/v1/tenants/{tenantUid}/shared-services/config` et
   `.../shared-services/{service}/config` (`service` ∈ `chat|meet|drive|vpn`).
   Lecture `settings/read`, écriture/reset `settings/manage`, audit
   `shared.services.config.update` / `shared.services.config.delete` sans secret.
@@ -241,7 +241,7 @@ Références adaptateurs : `internal/sharedservices/adapters.go:1-9` (backends),
 
 #### Resynchronisation
 
-- Routes : `POST /api/v1/tenants/{tenant}/shared-services/{service}/accounts/resync`
+- Routes : `POST /api/v1/tenants/{tenantUid}/shared-services/{service}/accounts/resync`
   avec alias `.../accounts/reconcile`, `.../resync`, `.../reconcile`, plus
   `POST .../shared-services/resync` (tous) et
   `POST /api/v1/platform/services/{service}/resync` (`internal/server/shared_services_admin.go:51-64`).
@@ -274,12 +274,12 @@ data sources associées).
 
 ### 3.4 Surfaces hors catalogue (à ne pas confondre avec des types)
 
-- **Vault sets / coffre utilisateur** : `/api/v1/tenants/{tenant}/vault/sets`,
+- **Vault sets / coffre utilisateur** : `/api/v1/tenants/{tenantUid}/vault/sets`,
   ressource OpenTofu `minicloud_vault_set`, écran `/vault`. Distinct du type catalogue
   `security/keyvault` et des secrets `minicloud_vault_secret` qui alimentent un KeyVault
   de ressource.
 - **Transit keys** : pas de type catalogue `security/transit-key`. API
-  `/api/v1/tenants/{tenant}/transit/keys` (et encrypt/decrypt/rewrap), CLI
+  `/api/v1/tenants/{tenantUid}/transit/keys` (et encrypt/decrypt/rewrap), CLI
   `minicloudctl transit keys ...`, ressource OpenTofu `minicloud_transit_key`
   (`internal/server/server.go:429-436`, `provider-opentofu/main.go:60`,
   `docs/administration.md:619-656`). Le homelab ne déclare aucune clé transit.
@@ -394,7 +394,7 @@ Zone `network/dns-zone` `internal` (`domain = var.domain`), puis **7** blocs
 | `minicloud_dns_record.git` | `git` |
 | `minicloud_dns_record.files` | `files` |
 | `minicloud_dns_record.vpn` | `vpn` |
-| `minicloud_dns_record.dbstudio` | `db.homelab` (`db.<tenant>`) |
+| `minicloud_dns_record.dbstudio` | `db.<tenantUid>` |
 | `minicloud_dns_record.cloud` | `cloud` |
 | `minicloud_dns_record.portal` | `portal` |
 | `minicloud_dns_record.root` | `@` |

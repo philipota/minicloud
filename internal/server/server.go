@@ -454,6 +454,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /api/v1/settings/{section}", s.auth(s.handleSettingsReset))
 	s.mux.HandleFunc("POST /api/v1/settings/{section}/plan", s.auth(s.handleSettingsPlan))
 	s.mux.HandleFunc("GET /api/v1/tenants", s.auth(s.handleTenantsList))
+	s.mux.HandleFunc("PATCH /api/v1/tenants/{tenant}", s.auth(s.handleTenantUpdate))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/subscriptions", s.auth(s.handleSubscriptionsList))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/subscriptions", s.auth(s.handleSubscriptionCreate))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/subscriptions/{subscription}", s.auth(s.handleSubscriptionGet))

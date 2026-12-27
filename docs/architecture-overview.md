@@ -113,7 +113,7 @@ Chaque tenant dispose d'une autorité OIDC intégrée :
 
 - découverte `.well-known/openid-configuration`, JWKS, `authorize`, `token`,
   `userinfo`, `revoke`, `introspect`, `logout` sous
-  `/identity/{tenant}/v1/` et alias `/v2.0/` ;
+  `/identity/{tenantUid}/v1/` et alias `/v2.0/` ;
 - flux `authorization_code` + PKCE, `refresh_token` rotatif,
   `client_credentials` avec secret, `private_key_jwt` par certificat ;
 - utilisateurs locaux, groupes, rôles applicatifs, mappings de groupes vers
@@ -141,7 +141,7 @@ et la séquence complète d'émission/utilisation des jetons.
   identité managée ; les usages workload `vault/*` et `credentials/issue`
   restent possibles via un rôle personnalisé scopé. Appliquez le moindre
   privilège RBAC.
-- Les jetons MSI sont révocables via `/identity/{tenant}/v1/revoke` et
+- Les jetons MSI sont révocables via `/identity/{tenantUid}/v1/revoke` et
   introspectables ; un service externe qui valide strictement hors ligne doit
   accepter la fenêtre bornée par l'expiration (5 min par défaut) ou utiliser
   l'introspection.

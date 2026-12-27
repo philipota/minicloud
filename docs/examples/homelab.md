@@ -193,7 +193,7 @@ Précisions importantes :
 - MiniCloud Database Studio est déployé comme service managé (`dbstudio/studio`
   + `dbstudio-db` de gouvernance) ; le provider crée rôles/schéma `bridge`,
   clé `lsb1` et client OIDC sans configuration manuelle ;
-- la zone DNS déclare exactement `git`, `files`, `vpn`, `db.homelab`, `cloud`,
+- la zone DNS déclare exactement `git`, `files`, `vpn`, `db.<tenantUid>`, `cloud`,
   `portal`, `@` (pas d'enregistrement `www`).
 
 ### 5.2 Captures réelles du homelab

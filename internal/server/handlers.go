@@ -347,6 +347,45 @@ func (s *Server) resolveOrg(w http.ResponseWriter, r *http.Request, p auth.Princ
 	}
 	return ten, proj, rg, true
 }
+func (s *Server) handleTenantUpdate(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
+	if err != nil || ten.UID != p.TenantUID {
+		writeErr(w, 404, "not_found", "tenant introuvable", nil)
+		return
+	}
+	if s.forbid(w, p, rbac.ActionSettingsManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, 400, "invalid_json", err.Error(), nil)
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if !domain.ValidName(name) {
+		writeErr(w, 422, "validation_error", "nom de tenant invalide", map[string]string{"name": "format attendu: minuscules, chiffres et tirets"})
+		return
+	}
+	updated, err := s.deps.Store.RenameTenant(r.Context(), ten.UID, name)
+	if errors.Is(err, store.ErrConflict) {
+		writeErr(w, 409, "conflict", "nom de tenant déjà utilisé", nil)
+		return
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, 404, "not_found", "tenant introuvable", nil)
+		return
+	}
+	if err != nil {
+		writeErr(w, 500, "internal_error", "renommage du tenant impossible", nil)
+		return
+	}
+	s.record(r, p, ten.UID, "", "tenant.rename", ten.UID, "tenant", "Succeeded", map[string]any{"name": updated.Name})
+	writeJSON(w, 200, updated)
+}
+
 func (s *Server) handleProjectsList(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.principal(r)
 	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))

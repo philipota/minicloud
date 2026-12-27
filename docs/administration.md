@@ -649,7 +649,7 @@ minicloudctl transit keys delete orders --yes
   rend le chiffrement déterministe pour un même contexte, un même clair et des
   mêmes données associées, tout en évitant de réutiliser un couple clé/nonce
   entre deux domaines d'AAD différents.
-- API REST : `GET/POST /api/v1/tenants/{tenant}/transit/keys`,
+- API REST : `GET/POST /api/v1/tenants/{tenantUid}/transit/keys`,
   `GET/DELETE .../transit/keys/{name}`, `POST .../transit/keys/{name}/rotate`,
   `POST .../transit/encrypt|decrypt|rewrap`. Les champs `plaintext`, `context`
   et `associatedData` de l'API sont encodés en base64 standard.
@@ -899,7 +899,7 @@ d'une rotation). L'activation (`PUT .../identity`) émet un certificat client
 dans `<state-dir>/pki/leaves/msi-<uid>/` et le copie dans le bundle
 `<state-dir>/msi/<uid>/` monté uniquement dans le sidecar ; l'empreinte est
 liée au principal. Le sidecar échange une assertion ES256 contre un jeton JWT
-court (5 min par défaut) sur `POST /identity/{tenant}/v1/token` ; le conteneur
+court (5 min par défaut) sur `POST /identity/{tenantUid}/v1/token` ; le conteneur
 applicatif utilise les variables `IDENTITY_ENDPOINT`, `IDENTITY_HEADER`,
 `MSI_ENDPOINT`, `MSI_SECRET` et `AZURE_POD_IDENTITY_AUTHORITY_HOST`. Cette
 dernière est imposée par MSAL Python/TypeScript/Java/C# pour le fallback
@@ -907,7 +907,7 @@ IMDS/VM et ne peut pas être renommée ; elle pointe vers le sidecar local,
 comme les variables neutres. Pour MSAL, l'application peut par ailleurs lire
 ses propres variables neutres (voir
 `docs/compatibility/msal-cloud-identity.md`). Les identités **user-assigned**
-(`/api/v1/tenants/{tenant}/userAssignedIdentities`) peuvent être rattachées
+(`/api/v1/tenants/{tenantUid}/userAssignedIdentities`) peuvent être rattachées
 via `userAssignedIdentities` dans le corps du `PUT .../identity`, avec
 sélection `client_id`/`object_id`/`msi_res_id` côté sidecar. **Comme sur
 Azure, un pod peut conserver son identité système et plusieurs identités
@@ -923,7 +923,7 @@ une identité managée, directement, via un groupe ou un rôle personnalisé
 et `credentials/issue` pour les credentials SQL courts) restent autorisés via
 un rôle personnalisé explicitement scopé, mais pas via les rôles intégrés
 `contributor`/`operator`/`owner`. Les jetons MSI sont enregistrés hachés et révocables via
-`POST /identity/{tenant}/v1/revoke` / vérifiables via `introspect` ; les
+`POST /identity/{tenantUid}/v1/revoke` / vérifiables via `introspect` ; les
 endpoints MiniCloud les contrôlent à chaque requête. Les **federated identity
 credentials** permettent l'échange d'un jeton OIDC externe. Les utilisateurs
 OIDC externes sont liés par la clé `(tenant, issuer, subject)` ; en

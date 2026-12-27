@@ -40,9 +40,10 @@ func configSection(tenantUID string) string {
 	return configSectionPrefix + strings.TrimSpace(tenantUID)
 }
 
-// DefaultStudioURL returns the conventional per-tenant Studio URL.
-func DefaultStudioURL(tenantName, internalDomain string) string {
-	tenant := strings.ToLower(strings.TrimSpace(tenantName))
+// DefaultStudioURL returns the conventional Studio URL keyed by the immutable
+// tenant UID so renaming a tenant never changes the URL.
+func DefaultStudioURL(tenantUID, internalDomain string) string {
+	tenant := strings.ToLower(strings.TrimSpace(tenantUID))
 	domainName := strings.ToLower(strings.TrimSpace(internalDomain))
 	if domainName == "" {
 		domainName = "home.lab"

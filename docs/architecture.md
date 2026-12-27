@@ -58,8 +58,8 @@ Documentation complète : [docs/](README.md)
   (`/types/{provider}/{kind}`), ouvre une page dédiée par composant
   (`/resources/{uid}`) avec onglets Vue d'ensemble, Sorties & secrets,
   Configuration et Activité, et permet de rechercher par nom, UUID, type,
-  projet, groupe ou tag via `GET /api/v1/tenants/{tenant}/resources?q=...&type=...`
-  (détail `GET /api/v1/tenants/{tenant}/resources/{uid}` et activité
+  projet, groupe ou tag via `GET /api/v1/tenants/{tenantUid}/resources?q=...&type=...`
+  (détail `GET /api/v1/tenants/{tenantUid}/resources/{uid}` et activité
   `.../resources/{uid}/activity`, filtrés par RBAC).
   La page **Architecture** (`/architecture`) propose deux modes :
   **Plan logique**, schéma SVG interactif de tout le tenant (cadres par projet
@@ -71,7 +71,7 @@ Documentation complète : [docs/](README.md)
   VPC-VNet par projet, sous-réseaux public/privé déduits du champ `exposure`
   des ressources (fallback par type), icônes de services, cartes cliquables et
   chips de dépendances. Le graphe est fourni par
-  `GET /api/v1/tenants/{tenant}/architecture` (nœuds tenant/projet/groupe/
+  `GET /api/v1/tenants/{tenantUid}/architecture` (nœuds tenant/projet/groupe/
   ressource avec `location`, `exposure` et `endpoints`, arêtes `contains` et
   `secret`, filtrés par RBAC). Chaque ressource expose ses **endpoints publics
   et privés** normalisés (`name`, `address`, `protocol`, `visibility`, `tls`,
@@ -89,7 +89,7 @@ Documentation complète : [docs/](README.md)
   administrateur (`directory/users/{uid}/mfa/reset`) et CLI
   `minicloudctl identity mfa status|setup|confirm|disable|recovery|reset`.
 - **Groupes et rôles de première classe** : groupes persistés (`POST/GET/DELETE
-  /tenants/{tenant}/groups`, membres), rôles personnalisés (`POST/GET/DELETE
+  /tenants/{tenantUid}/groups`, membres), rôles personnalisés (`POST/GET/DELETE
   /api/v1/roles` avec permissions validées), héritage par appartenance de groupe
   et mapping des claims OIDC `groups` vers les groupes locaux.
 - **Container App** (`compute/container-app`) : image, port, command/args,
@@ -106,7 +106,7 @@ Documentation complète : [docs/](README.md)
   `principalId`, `clientId`, `tenantId`), **sans aucun secret utilisateur ni
   `identity_key`**. Un sidecar MSI par pod reçoit un certificat client ECDSA
   P-256 émis par la PKI interne (monté uniquement dans le sidecar), obtient un
-  jeton JWT RS256 court (5 min) auprès de `POST /identity/{tenant}/v1/token`
+  jeton JWT RS256 court (5 min) auprès de `POST /identity/{tenantUid}/v1/token`
   par assertion ES256, et expose l'API IMDS compatible sur
   `127.0.0.1:42690` dans le pod. Les identités **user-assigned** et les
   **credentials fédérés** OIDC sont supportés. Comme sur Azure, une ressource/
@@ -144,30 +144,36 @@ Documentation complète : [docs/](README.md)
   `Tenant → Souscription → Projet → Resource group → Ressource`. Une
   souscription `default` est créée automatiquement (et backfillée pour les
   installations existantes) afin de rester compatible avec les routes
-  historiques. API `GET/POST /api/v1/tenants/{tenant}/subscriptions`,
+  historiques. API `GET/POST /api/v1/tenants/{tenantUid}/subscriptions`,
   `GET/DELETE .../subscriptions/{subscription}`,
   `GET/POST .../subscriptions/{subscription}/projects` ; les projets et
   ressources portent `subscription` / `subscriptionUid`. Les endpoints
   `/resources` et `/architecture` acceptent `?subscription=` ; le portail
   propose un sélecteur Tenant › Souscription, une page **Projets & groupes**
   avec gestion des souscriptions et une vue d'ensemble scopée.
+- **Identité de tenant stable** : `Tenant.UID` (UUIDv7) est l'identifiant public
+  canonique utilisé dans les URLs générées (issuer OIDC `/identity/{tenantUid}/v1`,
+  API `/api/v1/tenants/{tenantUid}`, URLs SaaS scopées tenant, DB Studio, IDs de
+  ressources). `Tenant.Name` est un simple nom d'affichage mutable ;
+  `PATCH /api/v1/tenants/{tenantUid}` (`{"name":"..."}`) le renomme sans modifier
+  l'issuer OIDC, les tokens, les certificats, les DNS ni les URLs générées.
 - **MiniCloud Identity (point d'entrée central)** : fournisseur OIDC intégré par
-  tenant, avec découverte `GET /identity/{tenant}/v1/.well-known/openid-configuration`,
-  `GET /identity/{tenant}/v1/jwks`, `GET/POST /identity/{tenant}/v1/authorize`
+  tenant, avec découverte `GET /identity/{tenantUid}/v1/.well-known/openid-configuration`,
+  `GET /identity/{tenantUid}/v1/jwks`, `GET/POST /identity/{tenantUid}/v1/authorize`
   (page de connexion MiniCloud Identity, SSO par session, consentement),
-  `POST /identity/{tenant}/v1/token` (`authorization_code` + PKCE,
+  `POST /identity/{tenantUid}/v1/token` (`authorization_code` + PKCE,
   `refresh_token` rotatif avec `offline_access` et `client_credentials` pour
-  les service principals), `GET/POST /identity/{tenant}/v1/userinfo`,
-  `POST /identity/{tenant}/v1/revoke`, `POST /identity/{tenant}/v1/introspect`
-  et `GET /identity/{tenant}/v1/logout`. Les jetons d'identité sont signés
+  les service principals), `GET/POST /identity/{tenantUid}/v1/userinfo`,
+  `POST /identity/{tenantUid}/v1/revoke`, `POST /identity/{tenantUid}/v1/introspect`
+  et `GET /identity/{tenantUid}/v1/logout`. Les jetons d'identité sont signés
   RS256 avec une clé persistée en `0600` dans le répertoire d'état. Les
   utilisateurs locaux se gèrent via `GET/POST
-  /api/v1/tenants/{tenant}/directory/users` et
+  /api/v1/tenants/{tenantUid}/directory/users` et
   `POST .../directory/users/{uid}/password` ; le portail utilise ce service
   d'identité par défaut (`/auth/login`) et conserve la fédération OIDC externe
   lorsqu'elle est configurée dans `settings/identity`.
 - **Applications clientes & scopes délégués** : registre d'applications
-  (`GET/POST /api/v1/tenants/{tenant}/applications`,
+  (`GET/POST /api/v1/tenants/{tenantUid}/applications`,
   `GET/DELETE .../applications/{clientId}`, `POST .../{clientId}/secret`) avec
   client public (PKCE) ou confidentiel, redirect URIs déclarées, scopes
   autorisés, consentement utilisateur persistant, rotation de secret, refresh
@@ -241,7 +247,7 @@ Documentation complète : [docs/](README.md)
   clé-dérivée pour ne pas exposer les SHA-256 des contenus clairs, snapshots
   vérifiables, rétention keep-last/daily/weekly/monthly) et actions provider
   `backup`/`restore`.
-- **Coffre natif MiniCloud** (`/api/v1/tenants/{tenant}/vault/sets` et espace
+- **Coffre natif MiniCloud** (`/api/v1/tenants/{tenantUid}/vault/sets` et espace
   portail **Coffre**) : secret sets structurés chiffrés AES-256-GCM avec clé
   dérivée HKDF-SHA3-256, AAD liant tenant/coffre/nom/version de clé/empreinte,
   contrôle de version optimiste, rotation de clé (`keyVersion`), historique
@@ -257,7 +263,7 @@ Documentation complète : [docs/](README.md)
   chiffrement par champs JSON, valeurs dotenv et scalaires YAML avec marqueurs
   `ENC[MC1,...]`, clé de données 256 bits chiffrée age scrypt, AAD liée au
   chemin de chaque champ et rotation de mot de passe.
-- **Transit chiffré natif** (`/api/v1/tenants/{tenant}/transit/...`, inspiré
+- **Transit chiffré natif** (`/api/v1/tenants/{tenantUid}/transit/...`, inspiré
   des algorithmes OpenBao) : clés nommées versionnées (`aes128-gcm96`,
   `aes256-gcm96`, `chacha20-poly1305`) stockées chiffrées sous la clé maître,
   ciphertext préfixé `mc:v<version>:`, AAD liée à la clé/version, clés dérivées
@@ -288,7 +294,7 @@ Documentation complète : [docs/](README.md)
   `catalog`, `settings`, `audit`, `operations`, `role`. Le CLI ne parle qu'à
   l'API MiniCloud et jamais directement à un composant externe.
 - **Rôles applicatifs OIDC** : une application déclare ses rôles
-  (`/api/v1/tenants/{tenant}/applications/{clientId}/roles`) et mappe des noms
+  (`/api/v1/tenants/{tenantUid}/applications/{clientId}/roles`) et mappe des noms
   de groupes locaux ou issus de claims OIDC vers ces rôles
   (`.../roleMappings`). Les rôles résolus sont émis dans le claim `roles` de
   l'ID token, userinfo et l'introspection. Exemple CLI :
@@ -301,7 +307,7 @@ minicloudctl identity role-assignment create --principal <managedIdentityPrincip
 ```
 
 - **Annuaire MiniCloud** : CRUD utilisateurs/groupes par API
-  (`/api/v1/tenants/{tenant}/directory/users`, `/groups`,
+  (`/api/v1/tenants/{tenantUid}/directory/users`, `/groups`,
   `/directory/principals`, `/managedIdentities`) ; les identités managées sont
   des principals de premier plan (membres de groupes, attributions RBAC
   directes). La suppression d'un utilisateur fédéré enregistre un blocage
@@ -321,7 +327,7 @@ minicloudctl identity role-assignment create --principal <managedIdentityPrincip
   réconciliant les dépendants. Les opérations internes d'administration passent
   par une capacité runtime `Exec` à argv typé, jamais par un shell fourni en HCL.
 - **Captures portail** : `docs/screenshots/minicloud-*.png`.
-- **Export Terraform/OpenTofu** : `GET /api/v1/tenants/{tenant}/terraform`,
+- **Export Terraform/OpenTofu** : `GET /api/v1/tenants/{tenantUid}/terraform`,
   `.../projects/{project}/terraform`, `.../resourceGroups/{group}/terraform` et
   `.../providers/{provider}/{type}/{name}/terraform` génèrent un fichier HCL
   complet (projets, resource groups, ressources, rôles, groupes, SP, assignments)

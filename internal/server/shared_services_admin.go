@@ -768,8 +768,7 @@ func (s *Server) handlePlatformServiceGet(w http.ResponseWriter, r *http.Request
 		writeErr(w, 500, "internal_error", "lecture de la configuration impossible", nil)
 		return
 	}
-	tenantName := s.platformServiceTenantName(r.Context(), p.TenantUID)
-	info, found := s.resolvedPlatformServiceByID(tenantName, serviceID, configs[serviceID])
+	info, found := s.resolvedPlatformServiceByID(p.TenantUID, serviceID, configs[serviceID])
 	if !found {
 		writeErr(w, 404, "not_found", "service partagé introuvable", nil)
 		return
@@ -793,8 +792,7 @@ func (s *Server) handlePlatformServicePut(w http.ResponseWriter, r *http.Request
 		return
 	}
 	cfg, _ := view["config"].(map[string]any)
-	tenantName := s.platformServiceTenantName(r.Context(), p.TenantUID)
-	info, found := s.resolvedPlatformServiceByID(tenantName, serviceID, cfg)
+	info, found := s.resolvedPlatformServiceByID(p.TenantUID, serviceID, cfg)
 	if !found {
 		writeErr(w, 404, "not_found", "service partagé introuvable", nil)
 		return

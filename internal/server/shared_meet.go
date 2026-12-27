@@ -24,12 +24,12 @@ func sharedInternalDomain() string {
 	return "home.lab"
 }
 
-func meetJoinBaseURL(tenantName string) string {
-	return "https://meet." + strings.ToLower(tenantName) + "." + sharedInternalDomain()
+func meetJoinBaseURL(tenantUID string) string {
+	return "https://meet." + strings.ToLower(strings.TrimSpace(tenantUID)) + "." + sharedInternalDomain()
 }
 
-func meetJoinURL(tenantName, room string) string {
-	return meetJoinBaseURL(tenantName) + "/" + room
+func meetJoinURL(tenantUID, room string) string {
+	return meetJoinBaseURL(tenantUID) + "/" + room
 }
 
 // SharedMeetConfig injects the Meet adapter and optional join-link base URL
@@ -109,11 +109,11 @@ func (s *Server) SetSharedMeetAdapter(adapter *sharedservices.MeetAdapter) {
 	s.ConfigureSharedMeet(SharedMeetConfig{Adapter: adapter})
 }
 
-func expandMeetBaseURL(template, tenantName string) string {
+func expandMeetBaseURL(template, tenantUID string) string {
 	if strings.TrimSpace(template) == "" {
 		return ""
 	}
-	value := strings.ReplaceAll(template, "{tenant}", strings.ToLower(tenantName))
+	value := strings.ReplaceAll(template, "{tenant}", strings.ToLower(strings.TrimSpace(tenantUID)))
 	value = strings.ReplaceAll(value, "{domain}", sharedInternalDomain())
 	return strings.TrimRight(value, "/")
 }
@@ -401,7 +401,7 @@ func (s *Server) handleSharedMeetCreate(w http.ResponseWriter, r *http.Request) 
 		if base := s.sharedMeetingBaseURL(r.Context(), ten, joinTemplate); base != "" {
 			saved.JoinURL = base + "/" + saved.Room
 		} else {
-			saved.JoinURL = meetJoinURL(ten.Name, saved.Room)
+			saved.JoinURL = meetJoinURL(ten.UID, saved.Room)
 		}
 		s.storeSharedMeetingPassword(r.Context(), ten.UID, saved.UID, req.Password)
 		_ = s.saveSharedMeetingMetadata(r.Context(), ten.UID, saved.UID, sharedMeetMetadata{
@@ -513,10 +513,10 @@ func (s *Server) handleSharedMeetList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) sharedMeetingBaseURL(ctx context.Context, ten domain.Tenant, joinTemplate string) string {
-	if base := s.sharedServiceBaseURL(ctx, ten.UID, ten.Name, "meet"); base != "" {
+	if base := s.sharedServiceBaseURL(ctx, ten.UID, "meet"); base != "" {
 		return base
 	}
-	return expandMeetBaseURL(joinTemplate, ten.Name)
+	return expandMeetBaseURL(joinTemplate, ten.UID)
 }
 
 func (s *Server) sharedMeetingJoinURL(ctx context.Context, ten domain.Tenant, room, joinTemplate string, configured bool) string {
@@ -524,7 +524,7 @@ func (s *Server) sharedMeetingJoinURL(ctx context.Context, ten domain.Tenant, ro
 		return base + "/" + room
 	}
 	if configured {
-		if expanded := expandMeetBaseURL(joinTemplate, ten.Name); expanded != "" {
+		if expanded := expandMeetBaseURL(joinTemplate, ten.UID); expanded != "" {
 			return expanded + "/" + room
 		}
 	}
@@ -535,7 +535,7 @@ func (s *Server) sharedMeetingJoinURL(ctx context.Context, ten domain.Tenant, ro
 	if cached != "" {
 		return cached
 	}
-	return meetJoinURL(ten.Name, room)
+	return meetJoinURL(ten.UID, room)
 }
 
 func sharedMeetingRevokedKey(tenantUID, uid string) string {
@@ -786,7 +786,7 @@ func (s *Server) handleSharedMeetPatch(w http.ResponseWriter, r *http.Request) {
 			Password:          passwordForBackend,
 			ExpiresAt:         meeting.ExpiresAt,
 			MaxParticipants:   currentMeta.MaxParticipants,
-			JoinBaseURL:       expandMeetBaseURL(joinTemplate, ten.Name),
+			JoinBaseURL:       expandMeetBaseURL(joinTemplate, ten.UID),
 		})
 		if err != nil {
 			status, code, msg := meetAccessErrorStatus(err)

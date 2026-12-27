@@ -9,7 +9,7 @@ les lectures de lease et les erreurs ne contiennent jamais le mot de passe.
 
 Routes scopées à la ressource :
 
-- `POST /api/v1/tenants/{tenant}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/credentials:issue`
+- `POST /api/v1/tenants/{tenantUid}/projects/{project}/resourceGroups/{group}/providers/{provider}/{type}/{name}/credentials:issue`
   avec `{"user": "app", "ttlSeconds": 600}` (TTL par défaut 3600, bornes 30 à 86400 s).
 - `GET .../credentials` : liste les leases (UID, utilisateur, statut, expiration,
   `secretRef`, dates) sans mot de passe.
@@ -21,7 +21,7 @@ Routes scopées à la ressource :
   mot de passe une seule fois. Un lease déjà révoqué répond `409`.
 - `DELETE .../credentials/{leaseUID}` : révoque le lease et supprime l'utilisateur SQL.
 - `POST /api/v1/credentials/cleanup` (alias `/api/v1/admin/credentials/cleanup` et
-  `/api/v1/tenants/{tenant}/credentials/cleanup`) : déclenche une passe de nettoyage
+  `/api/v1/tenants/{tenantUid}/credentials/cleanup`) : déclenche une passe de nettoyage
   des leases expirés et répond `{"cleaned": n, "status": "Succeeded"}`.
 
 Permissions : `credentials/issue` pour émettre, faire tourner ou révoquer ;

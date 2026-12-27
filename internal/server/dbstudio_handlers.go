@@ -57,7 +57,7 @@ func (s *Server) dbstudioEffectiveURL(ten domain.Tenant, cfg dbstudio.TenantConf
 	if strings.TrimSpace(cfg.StudioURL) != "" {
 		return cfg.StudioURL
 	}
-	return dbstudio.DefaultStudioURL(ten.Name, s.dbstudioInternalDomain())
+	return dbstudio.DefaultStudioURL(ten.UID, s.dbstudioInternalDomain())
 }
 
 func (s *Server) ensureDBStudioOIDCClient(r *http.Request, ten domain.Tenant, cfg dbstudio.TenantConfig) (domain.OAuthClient, error) {
@@ -116,7 +116,7 @@ func (s *Server) handleDBStudioConfigGet(w http.ResponseWriter, r *http.Request)
 	w.Header().Set("ETag", `"`+itoa(version)+`"`)
 	writeJSON(w, 200, map[string]any{
 		"config": cfg, "version": version, "effectiveUrl": s.dbstudioEffectiveURL(ten, cfg),
-		"oidcIssuer": s.identityIssuer(r, ten.Name),
+		"oidcIssuer": s.identityIssuer(r, ten.UID),
 	})
 }
 
@@ -157,7 +157,7 @@ func (s *Server) handleDBStudioConfigPut(w http.ResponseWriter, r *http.Request)
 	w.Header().Set("ETag", `"`+itoa(version)+`"`)
 	writeJSON(w, 200, map[string]any{
 		"config": saved, "version": version, "effectiveUrl": s.dbstudioEffectiveURL(ten, saved),
-		"oidcIssuer": s.identityIssuer(r, ten.Name),
+		"oidcIssuer": s.identityIssuer(r, ten.UID),
 	})
 }
 
@@ -193,7 +193,7 @@ func (s *Server) handleDBStudioClientSecretRotate(w http.ResponseWriter, r *http
 	s.record(r, p, ten.UID, "", "dbstudio.client_secret.rotate", client.ClientID, "dbstudio", "Succeeded", nil)
 	writeJSON(w, 200, map[string]any{
 		"clientId": client.ClientID, "clientSecret": secret,
-		"issuer":      s.identityIssuer(r, ten.Name),
+		"issuer":      s.identityIssuer(r, ten.UID),
 		"redirectUri": strings.TrimRight(s.dbstudioEffectiveURL(ten, cfg), "/") + "/api/auth/oidc/callback",
 	})
 }
@@ -287,7 +287,7 @@ func (s *Server) handleDBStudioStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{
 		"config": cfg, "version": version, "effectiveUrl": s.dbstudioEffectiveURL(ten, cfg),
-		"oidcIssuer": s.identityIssuer(r, ten.Name), "status": status,
+		"oidcIssuer": s.identityIssuer(r, ten.UID), "status": status,
 	})
 }
 

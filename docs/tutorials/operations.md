@@ -247,7 +247,7 @@ les clients utilisent le bundle de confiance (`SSL_CERT_FILE`,
 ### 8.4 Compromission suspectée
 
 1. Désactiver les principals et révoquer les jetons via
-   `POST /identity/{tenant}/v1/revoke` ou l'API d'administration.
+   `POST /identity/{tenantUid}/v1/revoke` ou l'API d'administration.
 2. Faire tourner les secrets (KeyVault, Vault, Transit, mots de passe,
    certificats) et les secrets de service principal.
 3. Auditer `audit list`, les journaux systemd et les accès réseau.

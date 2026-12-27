@@ -5,7 +5,7 @@ des tenants sans déployer une ressource par souscription. Les droits effectifs 
 exposés par :
 
 ```http
-GET /api/v1/tenants/{tenant}/shared-services/access
+GET /api/v1/tenants/{tenantUid}/shared-services/access
 ```
 
 avec les booléens `canUse` (chat/drive), `canCreate` (meet), `canConnect` et
@@ -17,12 +17,12 @@ droits.
 Routes d'administration (permission `settings/read` pour lire, `settings/manage` pour
 modifier/resynchroniser, audit `shared.services.config.update` / `shared.services.resync`) :
 
-- `GET|PUT|DELETE /api/v1/tenants/{tenant}/shared-services/config`
-- `GET|PUT|DELETE /api/v1/tenants/{tenant}/shared-services/{service}/config`
+- `GET|PUT|DELETE /api/v1/tenants/{tenantUid}/shared-services/config`
+- `GET|PUT|DELETE /api/v1/tenants/{tenantUid}/shared-services/{service}/config`
   (`service` ∈ `chat`, `meet`, `drive`, `vpn`)
-- `POST /api/v1/tenants/{tenant}/shared-services/{service}/accounts/resync`
+- `POST /api/v1/tenants/{tenantUid}/shared-services/{service}/accounts/resync`
   (alias enregistrés : `.../accounts/reconcile`, `.../resync`, `.../reconcile`)
-- `POST /api/v1/tenants/{tenant}/shared-services/resync` (tous les services)
+- `POST /api/v1/tenants/{tenantUid}/shared-services/resync` (tous les services)
 - `GET|PUT /api/v1/platform/services/{service}` et
   `POST /api/v1/platform/services/{service}/resync`
 
@@ -44,7 +44,7 @@ Le mapping automatique dérive l'URL publique par défaut du host de `PublicURL`
 Si l'URL historique scopée tenant est disponible (`MINICLOUD_INTERNAL_DOMAIN` ou
 `internal_domain`), elle est exposée en alternative :
 
-- `https://<service>.<tenant>.<internalDomain>` — exemple `https://chat.homelab.ar-philipot.fr` ;
+- `https://<service>.<tenantUid>.<internalDomain>` — exemple `https://chat.<tenantUid>.ar-philipot.fr` ;
 - `alternativeEndpoints` contient les URLs non principales, sans doublon.
 
 Le champ `endpoint` de la configuration d'un service (`chat`, `meet`, `drive`, `vpn`)
@@ -94,7 +94,7 @@ Limites honnêtes :
 
 ## Comptes automatiques (Chat, Meet, Drive, VPN)
 
-- Endpoint : `GET /api/v1/tenants/{tenant}/shared-services/{service}/accounts`
+- Endpoint : `GET /api/v1/tenants/{tenantUid}/shared-services/{service}/accounts`
   (`service` ∈ `chat`, `meet`, `drive`, `vpn`).
 - La liste est en lecture seule et ne contient jamais de secret ni de clé privée.
 - Permission : `settings/read` pour lister le registre ; les droits d'usage par service
@@ -119,16 +119,16 @@ Limites honnêtes :
   lister ; le propriétaire ou `settings/read` peut consulter le détail, le propriétaire
   ou `settings/manage` peut révoquer.
 - Endpoints :
-  - `POST /api/v1/tenants/{tenant}/shared-services/meet/meetings` (titre, lobby,
+  - `POST /api/v1/tenants/{tenantUid}/shared-services/meet/meetings` (titre, lobby,
     mot de passe optionnel, durée 5 à 480 min, participants max selon configuration)
-  - `GET /api/v1/tenants/{tenant}/shared-services/meet/meetings`
-  - `GET /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}` (détail sans
+  - `GET /api/v1/tenants/{tenantUid}/shared-services/meet/meetings`
+  - `GET /api/v1/tenants/{tenantUid}/shared-services/meet/meetings/{uid}` (détail sans
     mot de passe ni JWT modérateur)
-  - `PATCH /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}` : modifie
+  - `PATCH /api/v1/tenants/{tenantUid}/shared-services/meet/meetings/{uid}` : modifie
     titre, lobby, expiration (5 à 480 min) et mot de passe (chaîne vide pour effacer) ;
     réservé aux utilisateurs actifs propriétaires ou disposant de `settings/manage` ;
     audit `shared.meet.meeting.update` sans secret.
-  - `DELETE /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}` (alias
+  - `DELETE /api/v1/tenants/{tenantUid}/shared-services/meet/meetings/{uid}` (alias
     `POST .../{uid}/revoke`) : révoque la salle via l'adaptateur si configuré et
     persiste un tombstone chiffré pour masquer la réunion après redémarrage.
 - La création renvoie le lien invité ; lorsque l'adaptateur Meet est configuré, la
@@ -166,14 +166,14 @@ Limites honnêtes :
 - Service partagé WireGuard ; permission RBAC : `shared/vpn/connect`.
 - Routes (montées dans `server.go` et présentes dans `/api/v1/openapi.json` pour les
   chemins principaux) :
-  - `GET /api/v1/tenants/{tenant}/shared-services/vpn/peers` : liste des pairs de
+  - `GET /api/v1/tenants/{tenantUid}/shared-services/vpn/peers` : liste des pairs de
     l'utilisateur courant, sans clé privée ni configuration ;
-  - `POST /api/v1/tenants/{tenant}/shared-services/vpn/peers` : crée un pair et renvoie
+  - `POST /api/v1/tenants/{tenantUid}/shared-services/vpn/peers` : crée un pair et renvoie
     `config` + `privateKey` une seule fois ;
-  - `GET /api/v1/tenants/{tenant}/shared-services/vpn/peers/{peer}/config` (alias
+  - `GET /api/v1/tenants/{tenantUid}/shared-services/vpn/peers/{peer}/config` (alias
     `GET .../shared-services/vpn/config/{peer}`) : renvoie la configuration du pair
     depuis le cache mémoire ou le secret chiffré persisté ;
-  - `DELETE /api/v1/tenants/{tenant}/shared-services/vpn/peers/{peer}` : révoque le
+  - `DELETE /api/v1/tenants/{tenantUid}/shared-services/vpn/peers/{peer}` : révoque le
     pair.
 - Chaque utilisateur ne voit, ne configure et ne révoque que ses propres pairs ; un
   pair d'un autre utilisateur répond `404`. La configuration et la clé privée ne

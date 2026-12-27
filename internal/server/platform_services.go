@@ -42,7 +42,7 @@ func platformServices() []platformServiceInfo {
 			Description: "Point d'entrée d'identité central : OIDC, connexion locale, sessions SSO, rôles, groupes, applications clientes, service principals et identités managées.",
 			Scope:       "platform", Shared: true, AlwaysOn: true,
 			Capabilities: []string{"openid-connect", "authorization-code", "client-credentials", "refresh-token", "pkce", "consent", "revocation", "introspection", "userinfo", "jwks", "sso", "scoped-access", "rbac", "service-principals", "managed-identity", "managed-identity-groups", "groups", "directory-crud", "group-role-mapping", "app-roles", "mfa-totp", "recovery-codes", "security-stamp"},
-			Endpoints:    []string{"/identity/{tenant}/v1/.well-known/openid-configuration", "/identity/{tenant}/v1/authorize", "/identity/{tenant}/v1/token", "/identity/{tenant}/v1/userinfo", "/identity/{tenant}/v1/jwks", "/identity/{tenant}/v1/revoke", "/identity/{tenant}/v1/introspect", "/auth/login", "/api/v1/tenants/{tenant}/applications", "/api/v1/tenants/{tenant}/applications/{clientId}/roles", "/api/v1/tenants/{tenant}/applications/{clientId}/roleMappings"},
+			Endpoints:    []string{"/identity/{tenantUid}/v1/.well-known/openid-configuration", "/identity/{tenantUid}/v1/authorize", "/identity/{tenantUid}/v1/token", "/identity/{tenantUid}/v1/userinfo", "/identity/{tenantUid}/v1/jwks", "/identity/{tenantUid}/v1/revoke", "/identity/{tenantUid}/v1/introspect", "/auth/login", "/api/v1/tenants/{tenantUid}/applications", "/api/v1/tenants/{tenantUid}/applications/{clientId}/roles", "/api/v1/tenants/{tenantUid}/applications/{clientId}/roleMappings"},
 		},
 		{
 			ID: "ingress", Name: "Ingress TLS partagé", Category: "Réseau & edge",
@@ -56,7 +56,7 @@ func platformServices() []platformServiceInfo {
 			Description: "Pool natif de secrets chiffrés AES-GCM et coffre de secret sets utilisateur avec AAD contextuelle, rotation de clé et historique.",
 			Scope:       "platform", Shared: true, AlwaysOn: true,
 			Capabilities: []string{"secrets", "secret-sets", "versions", "rotation", "aes-gcm", "chacha20-poly1305", "hkdf-sha3", "hkdf-sha256", "aad", "transit-encryption", "derived-keys", "convergent-encryption", "audit"},
-			Endpoints:    []string{"minicloud://vault", "/api/v1/tenants/{tenant}/vault/sets", "/api/v1/tenants/{tenant}/transit/keys", "/api/v1/tenants/{tenant}/transit/encrypt", "/api/v1/tenants/{tenant}/transit/decrypt"},
+			Endpoints:    []string{"minicloud://vault", "/api/v1/tenants/{tenantUid}/vault/sets", "/api/v1/tenants/{tenantUid}/transit/keys", "/api/v1/tenants/{tenantUid}/transit/encrypt", "/api/v1/tenants/{tenantUid}/transit/decrypt"},
 		},
 		{
 			ID: "dns-pool", Name: "MiniCloud DNS partagé", Category: "Réseau & edge",
@@ -77,35 +77,35 @@ func platformServices() []platformServiceInfo {
 			Description: "IDE SQL web LibreDB en mode gouvernance : bases PostgreSQL et MariaDB en lecture seule selon les droits RBAC de l'utilisateur.",
 			Scope:       "platform", Shared: true, AlwaysOn: false,
 			Capabilities: []string{"sql-ide", "postgresql", "mariadb", "read-only", "governance", "oidc", "audit"},
-			Endpoints:    []string{"https://db.{tenant}.{internalDomain}"},
+			Endpoints:    []string{"https://db.{tenantUid}.{internalDomain}"},
 		},
 		{
 			ID: "chat", Name: "MiniCloud Chat", Category: "Communication",
 			Description: "Messagerie instantanée et groupes partagés ; compte créé automatiquement pour chaque utilisateur actif.",
 			Scope:       "platform", Shared: true, AlwaysOn: true,
 			Capabilities: []string{"instant-messaging", "groups", "muc", "sso", "automatic-accounts", "tls"},
-			Endpoints:    []string{"https://chat.{tenant}.{internalDomain}"},
+			Endpoints:    []string{"https://chat.{tenantUid}.{internalDomain}"},
 		},
 		{
 			ID: "meet", Name: "MiniCloud Meet", Category: "Communication",
 			Description: "Visioconférence partagée ; création de réunion réservée aux utilisateurs actifs et partage par lien invité.",
 			Scope:       "platform", Shared: true, AlwaysOn: true,
 			Capabilities: []string{"video-conferencing", "meetings", "authenticated-creators-only", "share-link", "guest-lobby", "quotas", "tls"},
-			Endpoints:    []string{"https://meet.{tenant}.{internalDomain}"},
+			Endpoints:    []string{"https://meet.{tenantUid}.{internalDomain}"},
 		},
 		{
 			ID: "vpn", Name: "MiniCloud VPN", Category: "Réseau & edge",
 			Description: "Accès VPN personnel self-service pour les utilisateurs autorisés, configurable depuis le portail.",
 			Scope:       "platform", Shared: true, AlwaysOn: true,
 			Capabilities: []string{"wireguard", "personal-access", "self-service", "permissions", "tls"},
-			Endpoints:    []string{"https://vpn.{tenant}.{internalDomain}"},
+			Endpoints:    []string{"https://vpn.{tenantUid}.{internalDomain}"},
 		},
 		{
 			ID: "drive", Name: "MiniCloud Drive", Category: "Stockage & fichiers",
 			Description: "Espace personnel de fichiers synchronisé, avec compte et quota créés automatiquement pour chaque utilisateur actif.",
 			Scope:       "platform", Shared: true, AlwaysOn: true,
 			Capabilities: []string{"files", "webdav", "personal-drive", "sso", "automatic-accounts", "tls"},
-			Endpoints:    []string{"https://drive.{tenant}.{internalDomain}"},
+			Endpoints:    []string{"https://drive.{tenantUid}.{internalDomain}"},
 		},
 	}
 }
@@ -167,8 +167,8 @@ func (s *Server) platformServiceAutoEndpoint(serviceID string) string {
 	return parsed.Scheme + "://" + host
 }
 
-func (s *Server) platformServiceTenantEndpoint(serviceID, tenantName string) string {
-	tenant := strings.ToLower(strings.TrimSpace(tenantName))
+func (s *Server) platformServiceTenantEndpoint(serviceID, tenantUID string) string {
+	tenant := strings.ToLower(strings.TrimSpace(tenantUID))
 	domainName := strings.ToLower(strings.TrimSpace(s.platformServiceInternalDomain()))
 	if tenant == "" || domainName == "" {
 		return ""
@@ -176,7 +176,7 @@ func (s *Server) platformServiceTenantEndpoint(serviceID, tenantName string) str
 	return "https://" + serviceID + "." + tenant + "." + domainName
 }
 
-func (s *Server) resolvePlatformSharedServiceEndpoints(serviceID, tenantName string, cfg map[string]any) platformServiceEndpointResolution {
+func (s *Server) resolvePlatformSharedServiceEndpoints(serviceID, tenantUID string, cfg map[string]any) platformServiceEndpointResolution {
 	custom := ""
 	if cfg != nil {
 		if raw, ok := cfg["endpoint"].(string); ok {
@@ -187,7 +187,7 @@ func (s *Server) resolvePlatformSharedServiceEndpoints(serviceID, tenantName str
 		}
 	}
 	auto := s.platformServiceAutoEndpoint(serviceID)
-	tenantEndpoint := s.platformServiceTenantEndpoint(serviceID, tenantName)
+	tenantEndpoint := s.platformServiceTenantEndpoint(serviceID, tenantUID)
 	resolved := platformServiceEndpointResolution{Auto: auto, Tenant: tenantEndpoint}
 	switch {
 	case custom != "":
@@ -213,7 +213,7 @@ func (s *Server) resolvePlatformSharedServiceEndpoints(serviceID, tenantName str
 	return resolved
 }
 
-func (s *Server) resolvedPlatformServices(tenantName string, configs map[string]map[string]any) []platformServiceInfo {
+func (s *Server) resolvedPlatformServices(tenantUID string, configs map[string]map[string]any) []platformServiceInfo {
 	items := platformServices()
 	for i := range items {
 		if !platformSharedURLServiceIDs[items[i].ID] {
@@ -223,7 +223,7 @@ func (s *Server) resolvedPlatformServices(tenantName string, configs map[string]
 		if configs != nil {
 			cfg = configs[items[i].ID]
 		}
-		resolved := s.resolvePlatformSharedServiceEndpoints(items[i].ID, tenantName, cfg)
+		resolved := s.resolvePlatformSharedServiceEndpoints(items[i].ID, tenantUID, cfg)
 		if resolved.Primary == "" {
 			continue
 		}
@@ -236,28 +236,17 @@ func (s *Server) resolvedPlatformServices(tenantName string, configs map[string]
 	return items
 }
 
-func (s *Server) resolvedPlatformServiceByID(tenantName, serviceID string, cfg map[string]any) (platformServiceInfo, bool) {
+func (s *Server) resolvedPlatformServiceByID(tenantUID, serviceID string, cfg map[string]any) (platformServiceInfo, bool) {
 	var configs map[string]map[string]any
 	if cfg != nil {
 		configs = map[string]map[string]any{serviceID: cfg}
 	}
-	for _, info := range s.resolvedPlatformServices(tenantName, configs) {
+	for _, info := range s.resolvedPlatformServices(tenantUID, configs) {
 		if info.ID == serviceID {
 			return info, true
 		}
 	}
 	return platformServiceInfo{}, false
-}
-
-func (s *Server) platformServiceTenantName(ctx context.Context, tenantUID string) string {
-	if s == nil || s.deps.Store == nil || strings.TrimSpace(tenantUID) == "" {
-		return ""
-	}
-	tenant, err := s.deps.Store.GetTenant(ctx, tenantUID)
-	if err != nil {
-		return ""
-	}
-	return tenant.Name
 }
 
 func (s *Server) sharedServiceConfigFor(ctx context.Context, tenantUID, serviceID string) map[string]any {
@@ -274,12 +263,12 @@ func (s *Server) sharedServiceConfigFor(ctx context.Context, tenantUID, serviceI
 // sharedServiceBaseURL returns the custom URL when configured, otherwise the
 // automatic platform-domain URL. The legacy tenant-scoped URL is deliberately
 // not returned here so callers that have their own fallback keep it.
-func (s *Server) sharedServiceBaseURL(ctx context.Context, tenantUID, tenantName, serviceID string) string {
+func (s *Server) sharedServiceBaseURL(ctx context.Context, tenantUID, serviceID string) string {
 	if !platformSharedURLServiceIDs[serviceID] {
 		return ""
 	}
 	cfg := s.sharedServiceConfigFor(ctx, tenantUID, serviceID)
-	resolved := s.resolvePlatformSharedServiceEndpoints(serviceID, tenantName, cfg)
+	resolved := s.resolvePlatformSharedServiceEndpoints(serviceID, tenantUID, cfg)
 	if resolved.Source == "custom" || resolved.Source == "platform" {
 		return strings.TrimRight(resolved.Primary, "/")
 	}
@@ -297,6 +286,5 @@ func (s *Server) handlePlatformServices(w http.ResponseWriter, r *http.Request) 
 			configs = loaded
 		}
 	}
-	tenantName := s.platformServiceTenantName(r.Context(), p.TenantUID)
-	writeJSON(w, 200, map[string]any{"items": s.resolvedPlatformServices(tenantName, configs), "scope": "platform"})
+	writeJSON(w, 200, map[string]any{"items": s.resolvedPlatformServices(p.TenantUID, configs), "scope": "platform"})
 }

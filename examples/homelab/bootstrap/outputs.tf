@@ -40,7 +40,7 @@ output "public_hostnames" {
     git   = "git.${var.domain}"
     files = "files.${var.domain}"
     vpn   = "vpn.${var.domain}"
-    db    = "db.${var.tenant}.${var.domain}"
+    db    = "db.${minicloud_host_setup.this.tenant_uid}.${var.domain}"
     web   = var.domain
   }
   description = "Public hostnames for the homelab platform layer"

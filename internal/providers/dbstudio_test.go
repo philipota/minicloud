@@ -85,7 +85,7 @@ func TestDBStudioProviderDeploysStudioWithGovernancePostgres(t *testing.T) {
 		t.Fatalf("governance admin statements=%d closed=%v", len(admin.statements), admin.closed)
 	}
 	joined := strings.Join(admin.statements, "\n")
-	for _, want := range []string{"libredb_platform", "libredb_studio", "libredb_storage", "libredb_storage_acme", "CREATE SCHEMA", "GRANT USAGE, CREATE ON SCHEMA"} {
+	for _, want := range []string{"libredb_platform", "libredb_studio", "libredb_storage", "libredb_storage_t_" + strings.ReplaceAll(ten.UID, "-", "_"), "CREATE SCHEMA", "GRANT USAGE, CREATE ON SCHEMA"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("governance SQL missing %q", want)
 		}
@@ -124,7 +124,7 @@ func TestDBStudioProviderDeploysStudioWithGovernancePostgres(t *testing.T) {
 		t.Fatalf("host-network governance URL=%q", spec.SecretEnv["GOVERNANCE_POSTGRES_URL"])
 	}
 	if spec.Env["NEXT_PUBLIC_AUTH_PROVIDER"] != "oidc" || spec.Env["OIDC_CLIENT_ID"] != "minicloud-dbstudio" ||
-		spec.Env["GOVERNANCE_POSTGRES_SCHEMA"] != "bridge" || spec.Env["STORAGE_POSTGRES_SCHEMA"] != "libredb_storage_acme" ||
+		spec.Env["GOVERNANCE_POSTGRES_SCHEMA"] != "bridge" || spec.Env["STORAGE_POSTGRES_SCHEMA"] != "libredb_storage_t_"+strings.ReplaceAll(ten.UID, "-", "_") ||
 		spec.Env["ALLOW_CUSTOM_CONNECTIONS"] != "false" || spec.Env["LIBREDB_AGENT_ENABLED"] != "false" {
 		t.Fatalf("studio env=%v", spec.Env)
 	}

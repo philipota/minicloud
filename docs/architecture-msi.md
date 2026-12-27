@@ -95,7 +95,7 @@ Paramètres acceptés : `resource` ou `scope`, et au plus un sélecteur parmi
    urn:ietf:params:oauth:client-assertion-type:jwt-bearer`) avec en-tête
    `x5c`, `iss=sub=client_id`, `aud=<URL token>`, `jti` aléatoire et une durée
    courte (5 min par défaut, 10 min maximum).
-3. L'endpoint `POST /identity/{tenant}/v1/token` vérifie la chaîne contre le
+3. L'endpoint `POST /identity/{tenantUid}/v1/token` vérifie la chaîne contre le
    trust bundle interne, l'audience, la fenêtre temporelle, le `jti` (anti-rejeu
    persistant), l'empreinte stockée et l'état du principal. Pour une identité
    user-assigned sans certificat interne valide, il peut aussi vérifier une
@@ -125,7 +125,7 @@ chaque requête, le serveur :
 - **Suppression d'identité** : `DELETE .../identity` retire l'assignation ou
   l'identité, supprime le bundle et les feuilles associées ; les jetons ne
   résolvent plus et sont refusés.
-- **Révocation d'un jeton** : `POST /identity/{tenant}/v1/revoke` révoque le
+- **Révocation d'un jeton** : `POST /identity/{tenantUid}/v1/revoke` révoque le
   jeton ; `introspect` renvoie `active: false`. Les validateurs strictement
   hors ligne ne voient la révocation qu'à l'expiration (5 min par défaut) ;
   utiliser l'introspection pour une révocation immédiate.

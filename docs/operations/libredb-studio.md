@@ -106,7 +106,7 @@ surcharge locale :
 
 La configuration par tenant est écrite automatiquement par le provider. Elle
 reste modifiable pour un déploiement externe via l'API
-`/api/v1/tenants/{tenant}/dbstudio/config` ou la CLI
+`/api/v1/tenants/{tenantUid}/dbstudio/config` ou la CLI
 `minicloudctl platform dbstudio config set` (permission `settings/manage`) :
 `enabled`, `studioUrl`, `governanceSchema`, `instanceId`, `sealerKid`,
 `sealerPublicKey` (clé publique X25519 brute 32 octets en base64url sans
@@ -143,7 +143,7 @@ service est désactivé, la projection publiée devient vide (plus aucune
 connexion ni aucun grant) et les sessions Studio sont révoquées. Les mots de
 passe read-only ne sont jamais persistés dans cet état.
 
-`GET /api/v1/tenants/{tenant}/dbstudio/status` est accessible avec
+`GET /api/v1/tenants/{tenantUid}/dbstudio/status` est accessible avec
 `settings/read` (détails d'administration complets) ou `shared/dbstudio/use`
 (état synthétique sans diagnostic interne) afin que le portail puisse afficher
 le bouton d'ouverture et les connexions autorisées. `oidcClientId` est toujours
@@ -219,7 +219,7 @@ une variable d'environnement ni dans Git.
 
 1. Générer une nouvelle paire X25519 et ajouter la nouvelle clé privée au
    keyring Studio (en conservant l'ancienne), redémarrer Studio.
-2. Vérifier dans `GET /api/v1/tenants/{tenant}/dbstudio/status` que le heartbeat
+2. Vérifier dans `GET /api/v1/tenants/{tenantUid}/dbstudio/status` que le heartbeat
    liste les deux `kid` et que `canary` est `ok`.
 3. Mettre à jour `sealerKid`/`sealerPublicKey` dans la configuration MiniCloud.
 4. Lancer `minicloudctl platform dbstudio resync` : les nouvelles connexions sont
@@ -241,7 +241,7 @@ CA interne et `NODE_EXTRA_CA_CERTS`.
 ## Audit, limites et dépannage
 
 - Les événements de requête sont exposés par
-  `GET /api/v1/tenants/{tenant}/dbstudio/activity` (permission `audit/read`) et
+  `GET /api/v1/tenants/{tenantUid}/dbstudio/activity` (permission `audit/read`) et
   sur le portail ; la capture par défaut est `redacted` et
   `queryLog.onSinkFailure=refuse` refuse les requêtes si l'audit ne peut pas être
   enregistré.

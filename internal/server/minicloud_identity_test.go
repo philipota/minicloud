@@ -42,7 +42,7 @@ func TestMiniCloudIdentityOIDCFlowDirectoryUsersAndSSO(t *testing.T) {
 	}
 	rawDisc, _ := io.ReadAll(res.Body)
 	_ = res.Body.Close()
-	if res.StatusCode != 200 || !strings.Contains(string(rawDisc), "/identity/acme/v1/authorize") || !strings.Contains(string(rawDisc), `"S256"`) {
+	if res.StatusCode != 200 || !strings.Contains(string(rawDisc), "/identity/"+e.ten.UID+"/v1/authorize") || !strings.Contains(string(rawDisc), `"S256"`) {
 		t.Fatalf("discovery=%d %s", res.StatusCode, rawDisc)
 	}
 	res, err = http.Get(e.ts.URL + "/identity/acme/v1/jwks")
@@ -82,7 +82,7 @@ func TestMiniCloudIdentityOIDCFlowDirectoryUsersAndSSO(t *testing.T) {
 	}
 	form.Set("identifier", "alice@local.test")
 	form.Set("password", "wrong-password")
-	res, err = http.PostForm(e.ts.URL+"/identity/acme/v1/authorize", form)
+	res, err = http.PostForm(e.ts.URL+"/identity/"+e.ten.UID+"/v1/authorize", form)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestMiniCloudIdentityOIDCFlowDirectoryUsersAndSSO(t *testing.T) {
 	// Correct password redirects with code.
 	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}
 	form.Set("password", "password123")
-	res, err = client.PostForm(e.ts.URL+"/identity/acme/v1/authorize", form)
+	res, err = client.PostForm(e.ts.URL+"/identity/"+e.ten.UID+"/v1/authorize", form)
 	if err != nil {
 		t.Fatal(err)
 	}

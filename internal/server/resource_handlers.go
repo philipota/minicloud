@@ -41,7 +41,7 @@ func (s *Server) handleResourcePut(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 422, "validation_error", "nom invalide", nil)
 		return
 	}
-	existing, err := s.deps.Store.GetResourceByPath(r.Context(), ten.Name, proj.Name, rg.Name, provider, typ, name)
+	existing, err := s.deps.Store.GetResourceByPathByTenantUID(r.Context(), ten.UID, proj.Name, rg.Name, provider, typ, name)
 	cur := domain.Resource{Name: name, Provider: provider, Type: typ, APIVersion: "v1", Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: rg.Name, GroupUID: rg.UID, Plan: body.Plan, Tags: body.Tags, Location: body.Location, Spec: body.Spec}
 	if err == nil {
 		cur = existing
@@ -102,7 +102,7 @@ func (s *Server) handleResourcePut(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getResourceForRequest(w http.ResponseWriter, r *http.Request, p interface{}, ten domain.Tenant, proj domain.Project, rg domain.ResourceGroup) (domain.Resource, bool) {
-	res, err := s.deps.Store.GetResourceByPath(r.Context(), ten.Name, proj.Name, rg.Name, r.PathValue("provider"), r.PathValue("type"), r.PathValue("name"))
+	res, err := s.deps.Store.GetResourceByPathByTenantUID(r.Context(), ten.UID, proj.Name, rg.Name, r.PathValue("provider"), r.PathValue("type"), r.PathValue("name"))
 	if err != nil {
 		writeErr(w, 404, "not_found", "ressource introuvable", nil)
 		return domain.Resource{}, false

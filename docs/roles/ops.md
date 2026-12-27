@@ -101,7 +101,7 @@ sudo /opt/minicloud/current/bin/minicloudctl system rollback --restore-state --y
 1. **Identifier** le principal, la portée et les ressources concernées via
    l'audit et les journaux.
 2. **Contenir** : désactiver l'utilisateur/service principal ou l'identité
-   managée, révoquer les jetons (`/identity/{tenant}/v1/revoke`), retirer les
+   managée, révoquer les jetons (`/identity/{tenantUid}/v1/revoke`), retirer les
    attributions RBAC.
 3. **Éradiquer** : rotation des secrets concernés (KeyVault, Vault, Transit,
    mots de passe, certificats), mise à jour de la version vulnérable.

@@ -82,8 +82,8 @@ func TestConfigureDiscoversHostCredentials(t *testing.T) {
 	if m.client == nil {
 		t.Fatal("expected API client from discovered credentials")
 	}
-	if m.tenant != "acme" {
-		t.Fatalf("tenant = %q, want acme", m.tenant)
+	if m.tenant != "ten-1" {
+		t.Fatalf("tenant = %q, want ten-1 (immutable UID)", m.tenant)
 	}
 	tok, err := m.client.accessToken(context.Background())
 	if err != nil || tok != "tok-1" {

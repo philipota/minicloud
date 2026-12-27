@@ -36,13 +36,13 @@ func TestTenantConfigValidationAndRoundTrip(t *testing.T) {
 		t.Fatalf("defaults cfg=%+v version=%d err=%v", cfg, version, err)
 	}
 	cfg = TenantConfig{
-		Enabled: true, StudioURL: DefaultStudioURL(ten.Name, "home.lab") + "/",
+		Enabled: true, StudioURL: DefaultStudioURL(ten.UID, "home.lab") + "/",
 		GovernanceSchema: "bridge_acme", InstanceID: "studio-acme",
 		SealerKID:       "0123456789abcdef",
 		SealerPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
 	}
 	saved, version, err := SaveTenantConfig(ctx, st, ten.UID, cfg, 0, "tester")
-	if err != nil || version != 1 || saved.StudioURL != "https://db.acme.home.lab" {
+	if err != nil || version != 1 || saved.StudioURL != "https://db."+ten.UID+".home.lab" {
 		t.Fatalf("saved=%+v version=%d err=%v", saved, version, err)
 	}
 	if saved.OIDCClientID != "minicloud-dbstudio" {

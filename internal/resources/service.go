@@ -234,7 +234,11 @@ func (s *Service) Create(ctx context.Context, actor, tenant, project, group stri
 		desired.UID = uid
 	}
 	if desired.ID == "" {
-		desired.ID = domain.CanonicalResourceID(tenant, project, group, desired.Provider, desired.Type, desired.Name)
+		tenantRef := strings.TrimSpace(desired.TenantUID)
+		if tenantRef == "" {
+			tenantRef = tenant
+		}
+		desired.ID = domain.CanonicalResourceID(tenantRef, project, group, desired.Provider, desired.Type, desired.Name)
 	}
 	desired.Tenant, desired.Project, desired.ResourceGroup = tenant, project, group
 	if desired.SubscriptionUID == "" && s.store != nil {

@@ -45,6 +45,35 @@ func (s *Store) GetTenant(ctx context.Context, ref string) (domain.Tenant, error
 	return tenantFromEnt(t), nil
 }
 
+// RenameTenant updates only the mutable display name of a tenant. Its
+// immutable UID, canonical URLs, OAuth issuers and resource IDs stay stable.
+func (s *Store) RenameTenant(ctx context.Context, uid, name string) (domain.Tenant, error) {
+	tx, err := s.client.Tx(ctx)
+	if err != nil {
+		return domain.Tenant{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	now := nowUTC()
+	n, err := tx.Tenant.Update().Where(tenant.UIDEQ(uid)).SetName(name).SetUpdatedAt(now).Save(ctx)
+	if err != nil {
+		return domain.Tenant{}, mapConstraint(err)
+	}
+	if n == 0 {
+		return domain.Tenant{}, ErrNotFound
+	}
+	if _, err := tx.Resource.Update().Where(resource.TenantUIDEQ(uid)).SetTenantName(name).SetUpdatedAt(now).Save(ctx); err != nil {
+		return domain.Tenant{}, mapConstraint(err)
+	}
+	updated, err := tx.Tenant.Query().Where(tenant.UIDEQ(uid)).Only(ctx)
+	if err != nil {
+		return domain.Tenant{}, mapNotFound(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.Tenant{}, err
+	}
+	return tenantFromEnt(updated), nil
+}
+
 func (s *Store) ListTenants(ctx context.Context) ([]domain.Tenant, error) {
 	rows, err := s.client.Tenant.Query().Order(tenant.ByName()).All(ctx)
 	if err != nil {

@@ -58,7 +58,7 @@ output "public_hostnames" {
     files  = "files.${var.domain}"
     vpn    = "vpn.${var.domain}"
     portal = "portal.${var.domain}"
-    db     = "db.${var.tenant}.${var.domain}"
+    db     = "db.${data.minicloud_tenant.current.uid}.${var.domain}"
     web    = var.domain
   }
 }

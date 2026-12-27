@@ -271,7 +271,7 @@ TiDB reste réservé à la base de travail externe du control plane
 ## 4. API REST
 
 Toutes les opérations passent par `/api/v1` (identité OIDC sous
-`/identity/{tenant}/v1`).
+`/identity/{tenantUid}/v1`).
 
 - Découverte API : `GET /api/v1/openapi.json`
 - Santé : `GET /healthz`
@@ -280,7 +280,7 @@ Toutes les opérations passent par `/api/v1` (identité OIDC sous
 - Setup initial unique : `POST /api/v1/setup` (token, tenant, adminSubject,
   adminEmail)
 - Identité OIDC : découverte
-  `/identity/{tenant}/v1/.well-known/openid-configuration`, autorisation,
+  `/identity/{tenantUid}/v1/.well-known/openid-configuration`, autorisation,
   token (code + PKCE, refresh rotatif, client credentials), userinfo, revoke,
   introspect, jwks.
 
@@ -295,7 +295,7 @@ curl -sS -H "Authorization: Bearer $TOKEN" \
 ```
 
 Une ressource publique (`spec.exposure: "public"`, `spec.host`) expose dans
-`GET /api/v1/tenants/{tenant}/architecture` un endpoint `https://<spec.host>/...`
+`GET /api/v1/tenants/{tenantUid}/architecture` un endpoint `https://<spec.host>/...`
 utilisé par le portail et l'ingress.
 
 ## 5. Provider OpenTofu

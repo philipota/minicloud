@@ -25,7 +25,7 @@ func TestOAuthV2DiscoveryAndClientCertificateAssertion(t *testing.T) {
 	var disc map[string]any
 	_ = json.NewDecoder(res.Body).Decode(&disc)
 	_ = res.Body.Close()
-	if res.StatusCode != 200 || !strings.HasSuffix(disc["issuer"].(string), "/identity/acme/v2.0") || !strings.Contains(disc["token_endpoint"].(string), "/v2.0/token") {
+	if res.StatusCode != 200 || !strings.HasSuffix(disc["issuer"].(string), "/identity/"+e.ten.UID+"/v2.0") || !strings.Contains(disc["token_endpoint"].(string), "/v2.0/token") {
 		t.Fatalf("v2 discovery=%d %v", res.StatusCode, disc)
 	}
 	if !strings.Contains(mustJSON(disc["token_endpoint_auth_methods_supported"]), "private_key_jwt") {
@@ -65,7 +65,7 @@ func TestOAuthV2DiscoveryAndClientCertificateAssertion(t *testing.T) {
 	}
 	app := created["application"].(map[string]any)
 	clientID := app["clientId"].(string)
-	tokenURL := e.ts.URL + "/identity/acme/v2.0/token"
+	tokenURL := e.ts.URL + "/identity/" + e.ten.UID + "/v2.0/token"
 	assertion, err := msipkg.BuildAssertion(clientID, tokenURL, issued.FullChainPEM, issued.PrivateKeyPEM, time.Now().UTC(), 5*time.Minute)
 	if err != nil {
 		t.Fatal(err)

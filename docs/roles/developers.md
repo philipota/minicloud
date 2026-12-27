@@ -60,7 +60,7 @@ Deux modes d'authentification :
 | Mode | Usage | Endpoint |
 | --- | --- | --- |
 | Service principal | automatisation, scripts, SDK | `POST /api/v1/auth/token` avec `clientId`/`clientSecret` |
-| OIDC / application | utilisateurs, applications enregistrées, `client_credentials`/PKCE | `/identity/{tenant}/v1/token` |
+| OIDC / application | utilisateurs, applications enregistrées, `client_credentials`/PKCE | `/identity/{tenantUid}/v1/token` |
 | Managed Identity | code dans un pod MiniCloud | sidecar local `IDENTITY_ENDPOINT`/`MSI_ENDPOINT` |
 
 Le contrat d'API est consultable via `GET /api/v1/openapi.json`. Les exemples

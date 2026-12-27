@@ -133,10 +133,11 @@ func (s *Server) lookupOAuthClient(r *http.Request, ten domain.Tenant, clientID 
 }
 
 func (s *Server) handleIdentityDiscovery(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.identityTenant(w, r); !ok {
+	ten, ok := s.identityTenant(w, r)
+	if !ok {
 		return
 	}
-	issuer := s.identityIssuer(r, r.PathValue("tenant"))
+	issuer := s.identityIssuer(r, ten.UID)
 	base := issuer
 	writeJSON(w, 200, map[string]any{
 		"issuer":                                           issuer,
@@ -639,7 +640,7 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 	}
 	clientID, clientSecret := formClientCredentials(r)
 	grantType := strings.TrimSpace(r.FormValue("grant_type"))
-	issuer := s.identityIssuer(r, r.PathValue("tenant"))
+	issuer := s.identityIssuer(r, ten.UID)
 	switch grantType {
 	case "authorization_code":
 		client, err := s.lookupOAuthClient(r, ten, clientID)
@@ -931,7 +932,7 @@ func (s *Server) handleIdentityRevoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = r.ParseForm()
-	if !s.authorizeIdentityTokenManagement(w, r, ten, s.identityIssuer(r, r.PathValue("tenant"))) {
+	if !s.authorizeIdentityTokenManagement(w, r, ten, s.identityIssuer(r, ten.UID)) {
 		return
 	}
 	raw := firstNonEmpty(r.FormValue("token"))
@@ -958,7 +959,7 @@ func (s *Server) handleIdentityIntrospect(w http.ResponseWriter, r *http.Request
 		return
 	}
 	_ = r.ParseForm()
-	if !s.authorizeIdentityTokenManagement(w, r, ten, s.identityIssuer(r, r.PathValue("tenant"))) {
+	if !s.authorizeIdentityTokenManagement(w, r, ten, s.identityIssuer(r, ten.UID)) {
 		return
 	}
 	raw := firstNonEmpty(r.FormValue("token"))
@@ -1084,7 +1085,7 @@ func (s *Server) startBuiltinPortalFlow(w http.ResponseWriter, r *http.Request) 
 	q.Set("nonce", nonce)
 	q.Set("code_challenge", auth.PKCEChallenge(verifier))
 	q.Set("code_challenge_method", "S256")
-	http.Redirect(w, r, s.identityIssuer(r, ten.Name)+"/authorize?"+q.Encode(), http.StatusFound)
+	http.Redirect(w, r, s.identityIssuer(r, ten.UID)+"/authorize?"+q.Encode(), http.StatusFound)
 }
 
 func (s *Server) consumeBuiltinPortalFlow(r *http.Request, state, code string) (auth.Principal, error) {

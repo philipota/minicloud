@@ -566,7 +566,7 @@ func (b *StoreDNSBackend) CreateOrUpdateZone(ctx context.Context, scope cloudcom
 
 	org = groups[0]
 	resourceName := storeDNSZoneResourceName(zone.Name)
-	if collision, err := b.store.GetResourceByPath(ctx, org.tenant.Name, org.project.Name, org.group.Name, "network", "dns-zone", resourceName); err == nil && storeDNSResourceZoneName(collision) != zone.Name {
+	if collision, err := b.store.GetResourceByPathByTenantUID(ctx, org.tenant.UID, org.project.Name, org.group.Name, "network", "dns-zone", resourceName); err == nil && storeDNSResourceZoneName(collision) != zone.Name {
 		sum := sha256.Sum256([]byte(zone.Name))
 		resourceName = storeDNSZoneResourceName(zone.Name + "-" + hex.EncodeToString(sum[:4]))
 	}
@@ -585,7 +585,7 @@ func (b *StoreDNSBackend) CreateOrUpdateZone(ctx context.Context, scope cloudcom
 	}
 	resource := domain.Resource{
 		UID:             uid,
-		ID:              domain.CanonicalResourceID(org.tenant.Name, org.project.Name, org.group.Name, "network", "dns-zone", resourceName),
+		ID:              domain.CanonicalResourceID(org.tenant.UID, org.project.Name, org.group.Name, "network", "dns-zone", resourceName),
 		Name:            resourceName,
 		Provider:        "network",
 		Type:            "dns-zone",

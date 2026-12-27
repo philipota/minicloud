@@ -133,7 +133,7 @@ func TestSharedMeetMeetingCreationRequiresActiveUserAndShareLink(t *testing.T) {
 	}
 	room, _ := body["room"].(string)
 	join, _ := body["joinUrl"].(string)
-	if room == "" || !strings.Contains(join, "meet.acme.home.lab") || !strings.Contains(join, room) {
+	if room == "" || !strings.Contains(join, "meet."+e.ten.UID+".home.lab") || !strings.Contains(join, room) {
 		t.Fatalf("meeting response=%v", body)
 	}
 	raw := mustJSON(body)

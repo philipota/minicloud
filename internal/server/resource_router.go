@@ -125,7 +125,7 @@ func (s *Server) handleResourceAPIGet(w http.ResponseWriter, r *http.Request, p 
 	resourceName := id.NamePath()
 	matches := make([]resourceAPIMatch, 0, len(org.groups))
 	for _, candidate := range org.groups {
-		resource, err := s.deps.Store.GetResourceByPath(r.Context(), org.tenant.Name, candidate.project.Name, candidate.group.Name, provider, resourceType, resourceName)
+		resource, err := s.deps.Store.GetResourceByPathByTenantUID(r.Context(), org.tenant.UID, candidate.project.Name, candidate.group.Name, provider, resourceType, resourceName)
 		if err == nil {
 			matches = append(matches, resourceAPIMatch{project: candidate.project, group: candidate.group, resource: resource})
 		}

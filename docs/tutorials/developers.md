@@ -103,7 +103,7 @@ curl -fsS -H "Authorization: Bearer $TOKEN" \
 
 Le contrat OpenAPI est disponible sur `GET /api/v1/openapi.json`. Pour un
 parcours OIDC plus complet (PKCE, refresh, userinfo, révocation,
-introspection), utilisez `POST /identity/{tenant}/v1/token` ou le client Go
+introspection), utilisez `POST /identity/{tenantUid}/v1/token` ou le client Go
 `sdk/go/minicloudauth`.
 
 ## 4. Exécuter les clients d'exemple

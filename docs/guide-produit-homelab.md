@@ -473,7 +473,7 @@ public :
   au total avec les deux nouvelles ressources).
 - **Vault sets** (`minicloud_vault_set`, `/vault`) : non déclarés par le HCL ;
   seuls les secrets KeyVault de la ressource `security/keyvault` le sont.
-- **Transit keys** (`minicloud_transit_key`, `/api/v1/tenants/{tenant}/transit/*`) :
+- **Transit keys** (`minicloud_transit_key`, `/api/v1/tenants/{tenantUid}/transit/*`) :
   non déclarées.
 - **Gateways réseau SQL/cache** (`/api/v1/gateways...`) : surfaces API montées
   sans type catalogue dédié, non configurées par le HCL.

@@ -215,9 +215,9 @@ func randomStrongSecret() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
-func dbStudioStorageSchema(tenantName string) string {
+func dbStudioStorageSchema(tenantUID string) string {
 	var b strings.Builder
-	for _, r := range strings.ToLower(strings.TrimSpace(tenantName)) {
+	for _, r := range strings.ToLower(strings.TrimSpace(tenantUID)) {
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' {
 			b.WriteRune(r)
 		} else {
@@ -241,16 +241,11 @@ func dbStudioStorageSchema(tenantName string) string {
 	return prefix + name
 }
 
-func dbStudioTenantName(ctx context.Context, st *store.Store, r domain.Resource) string {
-	if value := strings.TrimSpace(r.Tenant); value != "" {
+func dbStudioTenantIdentifier(r domain.Resource) string {
+	if value := strings.TrimSpace(r.TenantUID); value != "" {
 		return value
 	}
-	if st != nil && strings.TrimSpace(r.TenantUID) != "" {
-		if ten, err := st.GetTenant(ctx, r.TenantUID); err == nil && strings.TrimSpace(ten.Name) != "" {
-			return ten.Name
-		}
-	}
-	return strings.TrimSpace(r.TenantUID)
+	return strings.TrimSpace(r.Tenant)
 }
 
 func dbStudioPublicBase(stateDir string) string {
@@ -270,13 +265,13 @@ func dbStudioPublicBase(stateDir string) string {
 	return "https://cloud." + providerInternalDomain(stateDir)
 }
 
-func dbStudioResolveStudioURL(spec dbStudioSpec, tenantName, stateDir string) (string, error) {
+func dbStudioResolveStudioURL(spec dbStudioSpec, tenantUID, stateDir string) (string, error) {
 	raw := strings.TrimSpace(spec.StudioURL)
 	if raw == "" {
 		host := strings.TrimSpace(spec.Host)
 		if host == "" {
 			domainName := providerInternalDomain(stateDir)
-			tenant := strings.ToLower(strings.TrimSpace(tenantName))
+			tenant := strings.ToLower(strings.TrimSpace(tenantUID))
 			if tenant == "" {
 				host = "db." + domainName
 			} else {
@@ -430,22 +425,22 @@ func (p *dbstudioProvider) prepare(ctx context.Context, r domain.Resource, env, 
 	sealerPublicB64 := base64.RawURLEncoding.EncodeToString(sealerPub)
 	keyringRaw, _ := json.Marshal(map[string]any{"version": 1, "keys": []string{base64.RawURLEncoding.EncodeToString(sealerPrivateRaw)}})
 
-	tenantName := dbStudioTenantName(ctx, p.st, r)
-	storageSchema := dbStudioStorageSchema(tenantName)
+	tenantUID := dbStudioTenantIdentifier(r)
+	storageSchema := dbStudioStorageSchema(tenantUID)
 	if !dbStudioIdentifierRE.MatchString(storageSchema) {
 		return nil, fmt.Errorf("dbstudio: schéma de stockage invalide %q", storageSchema)
 	}
 	instanceID := spec.InstanceID
 	if instanceID == "" {
-		instanceID = "studio-" + strings.ToLower(strings.TrimSpace(tenantName))
+		instanceID = "studio-" + strings.ToLower(strings.TrimSpace(tenantUID))
 	}
-	studioURL, err := dbStudioResolveStudioURL(spec, tenantName, p.stateDir)
+	studioURL, err := dbStudioResolveStudioURL(spec, tenantUID, p.stateDir)
 	if err != nil {
 		return nil, err
 	}
 	issuer := strings.TrimSpace(spec.OIDCIssuer)
 	if issuer == "" {
-		issuer = strings.TrimRight(dbStudioPublicBase(p.stateDir), "/") + "/identity/" + url.PathEscape(tenantName) + "/v1"
+		issuer = strings.TrimRight(dbStudioPublicBase(p.stateDir), "/") + "/identity/" + url.PathEscape(tenantUID) + "/v1"
 	}
 	redirectURI := studioURL + "/api/auth/oidc/callback"
 

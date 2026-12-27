@@ -48,7 +48,7 @@ func (s *Server) identityIssuerForTenant(tenant domain.Tenant) string {
 	if base == "" {
 		base = "http://localhost"
 	}
-	return base + "/identity/" + tenant.Name + "/v1"
+	return base + "/identity/" + tenant.UID + "/v1"
 }
 
 // ensureManagedIdentityCertificate issues (or reuses) the client certificate
