@@ -2,10 +2,9 @@ package controller
 
 import (
 	"context"
-	"regexp"
-	"strings"
 
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/jobs"
 )
 
 const (
@@ -43,25 +42,10 @@ type SharedServiceAccountError struct {
 	Error        string `json:"error"`
 }
 
-var (
-	sharedServiceSecretPattern = regexp.MustCompile(`(?i)\b(token|secret|password|passwd|pwd|api[_-]?key|private[_-]?key|credential|authorization|bearer)\b(\s*[:=]\s*|\s+)?([^\s,;]+)`)
-	sharedServiceBearerPattern = regexp.MustCompile(`(?i)bearer\s+[A-Za-z0-9._~+/=-]+`)
-)
-
 // sanitizeSharedServiceError caps and redacts common secret-bearing fragments
 // from adapter errors before they are stored in the report or audit log.
 func sanitizeSharedServiceError(err error) string {
-	if err == nil {
-		return ""
-	}
-	msg := strings.TrimSpace(err.Error())
-	msg = sharedServiceBearerPattern.ReplaceAllString(msg, "bearer [redacted]")
-	msg = sharedServiceSecretPattern.ReplaceAllString(msg, "$1=[redacted]")
-	const maxLen = 512
-	if len(msg) > maxLen {
-		msg = msg[:maxLen] + "…"
-	}
-	return msg
+	return jobs.SanitizeError(err)
 }
 
 func (e *Engine) listSharedServiceAccounts(ctx context.Context) ([]domain.SharedServiceAccount, error) {

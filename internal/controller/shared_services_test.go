@@ -13,6 +13,7 @@ import (
 	"github.com/philipota/minicloud/internal/audit"
 	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/jobs"
 	"github.com/philipota/minicloud/internal/operations"
 	"github.com/philipota/minicloud/internal/quota"
 	"github.com/philipota/minicloud/internal/resources"
@@ -337,5 +338,29 @@ func TestSharedServiceSyncAppliesLifecycleStatusesThroughRuntimeAdapter(t *testi
 	}
 	if len(adapter.ensured) != 1 || len(adapter.disabled) != 1 || len(adapter.deleted) != 1 {
 		t.Fatalf("adapter calls ensure=%v disable=%v delete=%v", adapter.ensured, adapter.disabled, adapter.deleted)
+	}
+}
+
+func TestSanitizeSharedServiceErrorDelegatesToJobsRedaction(t *testing.T) {
+	cases := []struct {
+		input  string
+		secret string
+	}{
+		{"access_token=abc123", "abc123"},
+		{"refresh_token=xyz", "xyz"},
+		{"client_secret=shh", "shh"},
+		{"GITHUB_TOKEN=" + "ghp_1234567890", "ghp_1234567890"},
+		{"Authorization: Basic " + "dXNlcjpwYXNz", "dXNlcjpwYXNz"},
+		{"password is abc", "abc"},
+	}
+	for _, tc := range cases {
+		err := errors.New(tc.input)
+		got := sanitizeSharedServiceError(err)
+		if got != jobs.SanitizeError(err) {
+			t.Fatalf("shared-services sanitizer diverges for %q: %q != %q", tc.input, got, jobs.SanitizeError(err))
+		}
+		if strings.Contains(got, tc.secret) || !strings.Contains(got, "[redacted]") {
+			t.Fatalf("shared-services sanitizer leaked %q for %q: %q", tc.secret, tc.input, got)
+		}
 	}
 }

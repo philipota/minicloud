@@ -3,10 +3,19 @@ package jobs
 import (
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 var (
-	secretPattern = regexp.MustCompile(`(?i)\b(token|secret|password|passwd|pwd|api[_-]?key|private[_-]?key|credential|authorization|bearer)\b(\s*[:=]\s*|\s+)?([^\s,;]+)`)
+	// authorizationPattern aggressively removes the value of Authorization
+	// headers/fields, including scheme-prefixed credentials such as
+	// "Authorization: Basic <token>".
+	authorizationPattern = regexp.MustCompile(`(?i)([A-Za-z0-9_-]*authorization)(\s*[:=]\s*|\s+)[^\r\n,;]+`)
+	// secretPattern matches common credential keywords with arbitrary
+	// snake/kebab/case prefixes or suffixes (access_token, GITHUB_TOKEN,
+	// client_secret, x-api-key, ...), explicit ":"/"=" separators, and
+	// whitespace-separated values including short copulas ("password is ...").
+	secretPattern = regexp.MustCompile(`(?i)([A-Za-z0-9_-]*(?:token|secret|password|passwd|pwd|api[_-]?key|private[_-]?key|credential)[A-Za-z0-9_-]*)(\s*[:=]\s*|\s+(?:(?:is|are|was|were|be|equals|as|to)\s+)?)("[^"]*"|'[^']*'|[^\s,;]+)`)
 	bearerPattern = regexp.MustCompile(`(?i)bearer\s+[A-Za-z0-9._~+/=-]+`)
 )
 
@@ -17,11 +26,16 @@ func SanitizeError(err error) string {
 		return ""
 	}
 	msg := strings.TrimSpace(err.Error())
-	msg = bearerPattern.ReplaceAllString(msg, "bearer [redacted]")
+	msg = bearerPattern.ReplaceAllString(msg, "bearer=[redacted]")
+	msg = authorizationPattern.ReplaceAllString(msg, "$1=[redacted]")
 	msg = secretPattern.ReplaceAllString(msg, "$1=[redacted]")
 	const maxLen = 512
 	if len(msg) > maxLen {
-		msg = msg[:maxLen] + "…"
+		cut := maxLen
+		for cut > 0 && !utf8.RuneStart(msg[cut]) {
+			cut--
+		}
+		msg = msg[:cut] + "…"
 	}
 	return msg
 }

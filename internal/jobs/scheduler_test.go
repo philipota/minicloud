@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/philipota/minicloud/internal/audit"
 	"github.com/philipota/minicloud/internal/domain"
@@ -645,26 +646,43 @@ func TestSanitizeError(t *testing.T) {
 	if got := SanitizeError(nil); got != "" {
 		t.Fatalf("nil error sanitized to %q", got)
 	}
-	cases := []string{
-		"Bearer super-secret",
-		"password=abc",
-		"token: " + "tokvalue",
-		"api_key=" + "keyvalue",
-		"authorization: " + "authvalue",
-		"private_key privatevalue",
-		"secret=shh",
-		"credential credvalue",
+	cases := []struct {
+		input  string
+		secret string
+	}{
+		{"Bearer super-secret", "super-secret"},
+		{"password=abc", "abc"},
+		{"token: " + "tokvalue", "tokvalue"},
+		{"api_key=" + "keyvalue", "keyvalue"},
+		{"authorization: " + "authvalue", "authvalue"},
+		{"private_key privatevalue", "privatevalue"},
+		{"secret=shh", "shh"},
+		{"credential credvalue", "credvalue"},
+		{"access_token=abc123", "abc123"},
+		{"refresh_token=xyz", "xyz"},
+		{"client_secret=shh", "shh"},
+		{"GITHUB_TOKEN=" + "ghp_1234567890", "ghp_1234567890"},
+		{"Authorization: Basic " + "dXNlcjpwYXNz", "dXNlcjpwYXNz"},
+		{"password is abc", "abc"},
+		{"x-api-key: " + "keyvalue", "keyvalue"},
+		{"password = \"two words\"", "two words"},
+		{"failed access_token=abc123 and refresh_token=xyz", "abc123"},
 	}
-	for _, input := range cases {
-		got := SanitizeError(errors.New(input))
+	for _, tc := range cases {
+		got := SanitizeError(errors.New(tc.input))
 		if !strings.Contains(got, "[redacted]") {
-			t.Fatalf("SanitizeError(%q) = %q, missing redaction marker", input, got)
+			t.Fatalf("SanitizeError(%q) = %q, missing redaction marker", tc.input, got)
 		}
-		for _, secret := range strings.Fields(strings.NewReplacer("Bearer", "", "Bearer:", "", "password=", "", "token:", "", "api_key=", "", "authorization:", "", "private_key", "", "secret=", "", "credential", "").Replace(input)) {
-			if secret != "" && strings.Contains(got, secret) {
-				t.Fatalf("SanitizeError(%q) = %q leaked %q", input, got, secret)
-			}
+		if strings.Contains(got, tc.secret) {
+			t.Fatalf("SanitizeError(%q) = %q leaked %q", tc.input, got, tc.secret)
 		}
+		if again := SanitizeError(errors.New(got)); again != got {
+			t.Fatalf("SanitizeError not idempotent for %q: %q -> %q", tc.input, got, again)
+		}
+	}
+	combined := SanitizeError(errors.New("failed access_token=abc123 and refresh_token=xyz"))
+	if strings.Contains(combined, "abc123") || strings.Contains(combined, "xyz") {
+		t.Fatalf("combined error leaked secret: %q", combined)
 	}
 	long := SanitizeError(errors.New(strings.Repeat("a", 600)))
 	if len(long) > 512+len("…") || !strings.HasSuffix(long, "…") {
@@ -672,5 +690,16 @@ func TestSanitizeError(t *testing.T) {
 	}
 	if len([]rune(long)) != 513 {
 		t.Fatalf("long error rune len = %d, want 513", len([]rune(long)))
+	}
+	multibyte := SanitizeError(errors.New(strings.Repeat("é", 300)))
+	if !utf8.ValidString(multibyte) {
+		t.Fatalf("multibyte truncation produced invalid UTF-8: %q", multibyte)
+	}
+	if len(multibyte) > 512+len("…") || !strings.HasSuffix(multibyte, "…") {
+		t.Fatalf("multibyte error not capped: len=%d", len(multibyte))
+	}
+	threeByte := SanitizeError(errors.New(strings.Repeat("€", 300)))
+	if !utf8.ValidString(threeByte) || len(threeByte) > 512+len("…") || !strings.HasSuffix(threeByte, "…") {
+		t.Fatalf("3-byte multibyte truncation invalid: valid=%v len=%d", utf8.ValidString(threeByte), len(threeByte))
 	}
 }
