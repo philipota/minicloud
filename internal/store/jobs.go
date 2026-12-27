@@ -64,6 +64,9 @@ func jobRunFromEnt(e *ent.JobRun) domain.JobRun {
 
 // EnsureJobDefinition inserts a job definition if the (job_name, scope_key)
 // pair does not exist yet. Existing runtime state is never overwritten.
+// New definitions are always created enabled: def.Enabled is ignored because a
+// zero-value bool cannot distinguish an omitted value from an explicit false.
+// Callers disable a definition explicitly through UpdateJobDefinition.
 func (s *Store) EnsureJobDefinition(ctx context.Context, def domain.JobDefinition) error {
 	if err := validateJobKey(def.JobName, def.ScopeKey); err != nil {
 		return err
@@ -105,7 +108,7 @@ func (s *Store) EnsureJobDefinition(ctx context.Context, def domain.JobDefinitio
 	_, err = s.client.JobDefinition.Create().
 		SetJobName(def.JobName).SetScopeKey(def.ScopeKey).
 		SetIntervalSeconds(def.IntervalSeconds).SetBatchSize(def.BatchSize).
-		SetEnabled(def.Enabled).SetCursor(def.Cursor).SetStatus(def.Status).
+		SetEnabled(true).SetCursor(def.Cursor).SetStatus(def.Status).
 		SetLastError(def.LastError).SetFailureCount(def.FailureCount).
 		SetNextRunAt(def.NextRunAt).
 		SetNillableLastRunAt(def.LastRunAt).
@@ -207,6 +210,9 @@ func (s *Store) UpdateJobDefinition(ctx context.Context, jobName, scopeKey strin
 		SetLastError(upd.LastError).
 		SetFailureCount(upd.FailureCount).
 		SetUpdatedAt(now)
+	if upd.Enabled != nil {
+		update.SetEnabled(*upd.Enabled)
+	}
 	if upd.LastRunAt != nil {
 		lastRunAt := *upd.LastRunAt
 		if lastRunAt.IsZero() {

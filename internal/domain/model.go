@@ -323,6 +323,7 @@ type JobDefinitionUpdate struct {
 	LastStatus      string
 	LastError       string
 	FailureCount    int
+	Enabled         *bool
 	LastRunAt       *time.Time
 	LastSucceededAt *time.Time
 }

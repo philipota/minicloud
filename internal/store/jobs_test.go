@@ -92,6 +92,86 @@ func TestJobDefinitionEnsureUpdateAndGet(t *testing.T) {
 	}
 }
 
+func TestJobDefinitionEnsureEnabledDefaultAndExplicitDisable(t *testing.T) {
+	ctx := context.Background()
+	st := openTest(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	// Omitting Enabled (zero-value false) must still create an enabled
+	// definition, matching the schema default.
+	def := domain.JobDefinition{
+		JobName: "default-enabled", ScopeKey: "platform", NextRunAt: now,
+	}
+	if err := st.EnsureJobDefinition(ctx, def); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GetJobDefinition(ctx, def.JobName, def.ScopeKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Enabled {
+		t.Fatalf("zero-value Enabled created disabled definition: %+v", got)
+	}
+	due, err := st.ListDueJobDefinitions(ctx, now, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 1 || due[0].JobName != def.JobName {
+		t.Fatalf("enabled-by-default definition not due: %+v", due)
+	}
+
+	// Explicit disablement goes through UpdateJobDefinition.
+	disabled := false
+	if err := st.UpdateJobDefinition(ctx, def.JobName, def.ScopeKey, domain.JobDefinitionUpdate{
+		NextRunAt: now, LastStatus: "pending", Enabled: &disabled,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = st.GetJobDefinition(ctx, def.JobName, def.ScopeKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Enabled {
+		t.Fatalf("explicit disable did not persist: %+v", got)
+	}
+	due, err = st.ListDueJobDefinitions(ctx, now, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 0 {
+		t.Fatalf("disabled definition should not be due: %+v", due)
+	}
+
+	// Nil Enabled in an update preserves the current value.
+	if err := st.UpdateJobDefinition(ctx, def.JobName, def.ScopeKey, domain.JobDefinitionUpdate{
+		NextRunAt: now, LastStatus: "pending", Cursor: "c1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = st.GetJobDefinition(ctx, def.JobName, def.ScopeKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Enabled || got.Cursor != "c1" {
+		t.Fatalf("nil Enabled should preserve disabled state: %+v", got)
+	}
+
+	// Re-enable through the same API.
+	enabled := true
+	if err := st.UpdateJobDefinition(ctx, def.JobName, def.ScopeKey, domain.JobDefinitionUpdate{
+		NextRunAt: now, LastStatus: "pending", Enabled: &enabled,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	due, err = st.ListDueJobDefinitions(ctx, now, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due) != 1 || due[0].JobName != def.JobName {
+		t.Fatalf("re-enabled definition not due: %+v", due)
+	}
+}
+
 func TestJobDefinitionValidationAndNotFound(t *testing.T) {
 	ctx := context.Background()
 	st := openTest(t)
@@ -134,7 +214,13 @@ func TestJobDefinitionListDueAndListAll(t *testing.T) {
 	mustEnsure(domain.JobDefinition{JobName: "a-job", ScopeKey: "scope-2", Enabled: true, NextRunAt: now.Add(-time.Minute)})
 	mustEnsure(domain.JobDefinition{JobName: "a-job", ScopeKey: "scope-1", Enabled: true, NextRunAt: now.Add(-2 * time.Minute)})
 	mustEnsure(domain.JobDefinition{JobName: "future", ScopeKey: "platform", Enabled: true, NextRunAt: now.Add(time.Minute)})
-	mustEnsure(domain.JobDefinition{JobName: "disabled", ScopeKey: "platform", Enabled: false, NextRunAt: now.Add(-time.Minute)})
+	mustEnsure(domain.JobDefinition{JobName: "disabled", ScopeKey: "platform", NextRunAt: now.Add(-time.Minute)})
+	disabled := false
+	if err := st.UpdateJobDefinition(ctx, "disabled", "platform", domain.JobDefinitionUpdate{
+		NextRunAt: now.Add(-time.Minute), LastStatus: "pending", Enabled: &disabled,
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	all, err := st.ListJobDefinitions(ctx)
 	if err != nil {
