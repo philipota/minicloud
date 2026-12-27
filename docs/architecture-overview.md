@@ -209,6 +209,11 @@ et la séquence complète d'émission/utilisation des jetons.
   via le bloc `host`.
 - **Export HCL** : l'API expose des exports Terraform/OpenTofu sans secret au
   niveau tenant, projet, groupe ou ressource.
+- **Socle d'intégration et jobs récurrents** : contrats génériques
+  `ServiceIntegration`/`IntegrationAdapter`, contrôleur de réconciliation,
+  scheduler persistant et handlers `directory-sync-shared`/`job-history-cleanup`.
+  Voir [Intégration des services et jobs récurrents](architecture-integration.md)
+  pour les schémas et le fonctionnement détaillé.
 
 ## 9. Portail et expérience utilisateur
 

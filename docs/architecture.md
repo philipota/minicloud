@@ -226,7 +226,8 @@ Documentation complète : [docs/](README.md)
   logique d'intégration ou d'annuaire spécifique à Git n'est ajoutée ici ; le
   design et le plan de référence pour la vague Git SaaS/PaaS sont
   ([spec](superpowers/specs/2026-12-27-platform-integration-jobs-design.md),
-  [plan](superpowers/plans/2026-12-27-platform-integration-jobs-foundation.md)).
+  [plan](superpowers/plans/2026-12-27-platform-integration-jobs-foundation.md),
+  [page architecture avec schémas](architecture-integration.md)).
 - **Contrats de service MiniCloud** : le catalogue public expose des services
   versionnés (`service`, `serviceVersion`, `description`, `capabilities`) et
   masque les backends internes/images (`Backend`, `BackendVersion`, `Hidden`

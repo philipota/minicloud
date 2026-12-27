@@ -43,7 +43,8 @@ Le dépôt contient :
   [Administrer et exploiter](docs/tutorials/operations.md) ·
   [Développer et contribuer](docs/tutorials/developers.md)
 - **Architecture** : [vue d'ensemble](docs/architecture-overview.md) ·
-  [référence technique détaillée](docs/architecture.md)
+  [référence technique détaillée](docs/architecture.md) ·
+  [intégration et jobs récurrents](docs/architecture-integration.md)
 - [Administration](docs/administration.md) : installation, releases,
   update/rollback, systemd, DNS/ingress/ACME, identité/RBAC, secrets,
   sauvegardes, diagnostic

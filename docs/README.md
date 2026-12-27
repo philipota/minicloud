@@ -89,6 +89,9 @@ et [Node](https://github.com/philipota/minicloud/tree/main/examples/node/msi-cli
   flux, modèle de données, runtime, identité, réseau, sécurité et limites.
 - [Architecture — référence détaillée](architecture.md) : inventaire exhaustif
   des capacités, contrats et choix d'implémentation.
+- [Intégration des services et jobs récurrents](architecture-integration.md) :
+  schémas du socle `ServiceController`/`IntegrationAdapter`, scheduler
+  persistant, tombstones, auto-réparation, API/CLI/portail des jobs.
 - [Architecture MSI](architecture-msi.md) : schéma et séquence du conteneur
   technique MSI dans le pod, des certificats et des jetons courts.
 - [Administration](administration.md) : installation, mises à jour,
@@ -146,6 +149,7 @@ MiniCloud est un control plane homelab générique écrit en **Go**, livré avec
 | --- | --- |
 | [Vue d'ensemble architecturale](architecture-overview.md) | Composants, flux, modèle multi-tenant, runtime, identité, réseau, sécurité et limites |
 | [Référence technique](architecture.md) | Inventaire détaillé des capacités, contrats et choix d'implémentation |
+| [Intégration des services et jobs](architecture-integration.md) | Socle générique SaaS/PaaS/natif, `ServiceController`, `IntegrationAdapter`, scheduler persistant, tombstones et jobs récurrents avec schémas |
 | [Guide complet en images](guide-produit-homelab.md) | Visite visuelle du produit et du homelab : catalogue complet des 15 types publics, services communs/partagés, MiniCloud Database Studio déployé, ressources du homelab, services non utilisés et captures réelles référencées |
 | [Administration](administration.md) | Installation, releases, update/rollback, systemd, DNS/ingress/ACME, identité/RBAC, secrets, sauvegardes, diagnostic |
 | [Utilisation](usage.md) | Connexion CLI, portail, API, provider OpenTofu, secrets et exemples de commandes |
