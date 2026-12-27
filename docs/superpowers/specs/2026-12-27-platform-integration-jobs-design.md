@@ -40,9 +40,9 @@ L'objectif est un **socle unique** qui :
 
 ## Schémas
 
-![Socle d'intégration unifié : sources de vérité MiniCloud, ServiceController, scheduler de jobs persistants, IntegrationAdapters par capacités et backends SaaS/PaaS/natifs](../../assets/diagrams/platform-service-integration.png)
+![Socle d'intégration unifié : sources de vérité MiniCloud, ServiceController, scheduler de jobs persistants, IntegrationAdapters par capacités et backends SaaS/PaaS/natifs](../../assets/diagrams/platform-service-integration.svg)
 
-![Cycle asynchrone : écriture découplée de l'état désiré, scheduler, ServiceController, IntegrationAdapter, retries/tombstones/auto-réparation, observabilité et familles de jobs récurrentes](../../assets/diagrams/platform-reconciliation-jobs.png)
+![Cycle asynchrone : écriture découplée de l'état désiré, scheduler, ServiceController, IntegrationAdapter, retries/tombstones/auto-réparation, observabilité et familles de jobs récurrentes](../../assets/diagrams/platform-reconciliation-jobs.svg)
 
 ## 2. Objectifs
 

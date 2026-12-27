@@ -12,7 +12,7 @@ et [plan d'implémentation](superpowers/plans/2026-12-27-platform-integration-jo
 
 ## 1. Vue d'ensemble — ServiceController et IntegrationAdapters
 
-![Socle d'intégration unifié : sources de vérité MiniCloud, ServiceController, scheduler de jobs persistants, IntegrationAdapters par capacités et backends SaaS/PaaS/natifs](assets/diagrams/platform-service-integration.png)
+![Socle d'intégration unifié : sources de vérité MiniCloud, ServiceController, scheduler de jobs persistants, IntegrationAdapters par capacités et backends SaaS/PaaS/natifs](assets/diagrams/platform-service-integration.svg)
 
 Le socle sépare trois responsabilités :
 
@@ -35,7 +35,7 @@ Le socle sépare trois responsabilités :
 
 ## 2. Cycle asynchrone, tombstones et auto-réparation
 
-![Cycle asynchrone : écriture découplée de l'état désiré, scheduler, ServiceController, IntegrationAdapter, retries/tombstones/auto-réparation, observabilité et familles de jobs récurrentes](assets/diagrams/platform-reconciliation-jobs.png)
+![Cycle asynchrone : écriture découplée de l'état désiré, scheduler, ServiceController, IntegrationAdapter, retries/tombstones/auto-réparation, observabilité et familles de jobs récurrentes](assets/diagrams/platform-reconciliation-jobs.svg)
 
 - **Écriture découplée** : les mutations utilisateur/groupe/rôle persistent
   l'état désiré et rendent la main ; les adaptateurs ne sont pas appelés
