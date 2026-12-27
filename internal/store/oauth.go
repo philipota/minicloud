@@ -33,6 +33,65 @@ func oauthRefreshFromEnt(e *ent.OAuthRefreshToken) domain.OAuthRefreshToken {
 	}
 }
 
+const GitManagedClientID = "minicloud-git"
+
+// EnsureGitClient returns the managed confidential OIDC application used by
+// the shared MiniCloud Git SaaS bridge. Default application roles are seeded
+// without overwriting existing roles or mappings.
+func (s *Store) EnsureGitClient(ctx context.Context, tenantUID string) (domain.OAuthClient, error) {
+	if c, err := s.GetOAuthClient(ctx, tenantUID, GitManagedClientID); err == nil {
+		if err := s.seedGitAppRoles(ctx, tenantUID); err != nil {
+			return domain.OAuthClient{}, err
+		}
+		c.SecretHash = ""
+		return c, nil
+	} else if !errors.Is(err, ErrNotFound) {
+		return domain.OAuthClient{}, err
+	}
+	now := nowUTC()
+	principalUID, err := s.createLinkedServicePrincipal(ctx, tenantUID, GitManagedClientID)
+	if err != nil {
+		if !errors.Is(err, ErrConflict) {
+			return domain.OAuthClient{}, err
+		}
+		principalUID, err = s.EnsureOAuthClientServicePrincipal(ctx, tenantUID, GitManagedClientID)
+		if err != nil {
+			return domain.OAuthClient{}, err
+		}
+	}
+	if _, err := s.client.OAuthClient.Create().
+		SetTenantUID(tenantUID).SetClientID(GitManagedClientID).SetName("MiniCloud Git").
+		SetPublic(false).SetPrincipalUID(principalUID).SetSecretHash("").SetClientCertificate("").
+		SetRedirectUris([]string{}).SetScopes([]string{"openid", "profile", "email", "groups"}).
+		SetTrusted(true).SetCreatedAt(now).SetUpdatedAt(now).Save(ctx); err != nil {
+		if !entIsConstraint(err) {
+			return domain.OAuthClient{}, err
+		}
+	}
+	if err := s.seedGitAppRoles(ctx, tenantUID); err != nil {
+		return domain.OAuthClient{}, err
+	}
+	created, err := s.GetOAuthClient(ctx, tenantUID, GitManagedClientID)
+	if err != nil {
+		return domain.OAuthClient{}, err
+	}
+	created.SecretHash = ""
+	return created, nil
+}
+
+func (s *Store) seedGitAppRoles(ctx context.Context, tenantUID string) error {
+	for _, role := range []domain.AppRole{
+		{Role: "read", Description: "Lecture des dépôts MiniCloud Git"},
+		{Role: "write", Description: "Écriture des dépôts MiniCloud Git"},
+		{Role: "admin", Description: "Administration Git du tenant"},
+	} {
+		if err := s.CreateAppRole(ctx, tenantUID, GitManagedClientID, role.Role, role.Description); err != nil && !errors.Is(err, ErrConflict) {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Store) EnsurePortalClient(ctx context.Context, tenantUID string) (domain.OAuthClient, error) {
 	if c, err := s.GetOAuthClient(ctx, tenantUID, "minicloud-portal"); err == nil {
 		return c, nil
@@ -252,7 +311,7 @@ func (s *Store) ListOAuthClients(ctx context.Context, tenantUID string) ([]domai
 }
 
 func (s *Store) DeleteOAuthClient(ctx context.Context, tenantUID, clientID string) error {
-	if clientID == "minicloud-portal" || clientID == "minicloud-cli" || clientID == "minicloud-dbstudio" {
+	if clientID == "minicloud-portal" || clientID == "minicloud-cli" || clientID == "minicloud-dbstudio" || clientID == "minicloud-git" {
 		return ErrConflict
 	}
 	tx, err := s.client.Tx(ctx)

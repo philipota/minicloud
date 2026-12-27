@@ -101,6 +101,13 @@ func platformServices() []platformServiceInfo {
 			Endpoints:    []string{"https://vpn.{tenantUid}.{internalDomain}"},
 		},
 		{
+			ID: "git", Name: "MiniCloud Git", Category: "Développement",
+			Description: "Forge Git partagée en SaaS soft multi-tenant (bridge Forgejo), comptes/groupes/rôles synchronisés depuis MiniCloud Identity.",
+			Scope:       "platform", Shared: true, AlwaysOn: true,
+			Capabilities: []string{"git", "web", "repositories", "oidc", "sso", "automatic-accounts", "tls"},
+			Endpoints:    []string{"https://git.{tenantUid}.{internalDomain}"},
+		},
+		{
 			ID: "drive", Name: "MiniCloud Drive", Category: "Stockage & fichiers",
 			Description: "Espace personnel de fichiers synchronisé, avec compte et quota créés automatiquement pour chaque utilisateur actif.",
 			Scope:       "platform", Shared: true, AlwaysOn: true,
@@ -111,7 +118,7 @@ func platformServices() []platformServiceInfo {
 }
 
 var platformSharedURLServiceIDs = map[string]bool{
-	"chat": true, "meet": true, "drive": true, "vpn": true,
+	"chat": true, "meet": true, "drive": true, "vpn": true, "git": true,
 }
 
 func validSharedServiceEndpoint(raw string) bool {

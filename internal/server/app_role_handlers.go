@@ -47,6 +47,9 @@ func (s *Server) applicationForRequest(w http.ResponseWriter, r *http.Request, a
 	if clientID == "minicloud-cli" {
 		_, _ = s.deps.Store.EnsureCLIClient(r.Context(), ten.UID)
 	}
+	if clientID == store.GitManagedClientID {
+		_, _ = s.deps.Store.EnsureGitClient(r.Context(), ten.UID)
+	}
 	client, err := s.deps.Store.GetOAuthClient(r.Context(), ten.UID, clientID)
 	if err != nil {
 		writeErr(w, 404, "not_found", "application introuvable", nil)

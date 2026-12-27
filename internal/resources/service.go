@@ -13,6 +13,7 @@ import (
 
 	"github.com/philipota/minicloud/internal/audit"
 	"github.com/philipota/minicloud/internal/catalog"
+	"github.com/philipota/minicloud/internal/directorysync"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/operations"
 	"github.com/philipota/minicloud/internal/quota"
@@ -102,6 +103,13 @@ type Observer interface {
 type Deprovisioner interface {
 	Deprovision(ctx context.Context, r domain.Resource) error
 }
+
+// DirectorySyncProvider is implemented by PaaS providers that can reconcile
+// MiniCloud directory accounts into a dedicated resource instance.
+type DirectorySyncProvider interface {
+	SyncDirectory(ctx context.Context, r domain.Resource, desired directorysync.DesiredState) (directorysync.ApplyResult, error)
+}
+
 type DeletionHook func(context.Context, domain.Resource)
 
 type Service struct {
@@ -187,6 +195,29 @@ func (s *Service) RegisterProvider(provider, kind string, p Provider) {
 func (s *Service) Provider(provider, kind string) (Provider, bool) {
 	p, ok := s.providers[provider+"/"+kind]
 	return p, ok
+}
+
+// SyncDirectory invokes a provider's optional directory sync capability.
+func (s *Service) SyncDirectory(ctx context.Context, r domain.Resource, desired directorysync.DesiredState) (directorysync.ApplyResult, error) {
+	p, ok := s.Provider(r.Provider, r.Type)
+	if !ok {
+		return directorysync.ApplyResult{}, errors.New("provider introuvable")
+	}
+	syncer, ok := p.(DirectorySyncProvider)
+	if !ok {
+		return directorysync.ApplyResult{}, fmt.Errorf("provider %s/%s ne supporte pas la synchronisation annuaire", r.Provider, r.Type)
+	}
+	return syncer.SyncDirectory(ctx, r, desired)
+}
+
+// SupportsDirectorySync reports whether a provider/type exposes directory sync.
+func (s *Service) SupportsDirectorySync(provider, kind string) bool {
+	p, ok := s.Provider(provider, kind)
+	if !ok {
+		return false
+	}
+	_, ok = p.(DirectorySyncProvider)
+	return ok
 }
 
 func (s *Service) checkLocks(ctx context.Context, r domain.Resource, write bool) error {

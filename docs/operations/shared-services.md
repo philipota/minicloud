@@ -19,7 +19,7 @@ modifier/resynchroniser, audit `shared.services.config.update` / `shared.service
 
 - `GET|PUT|DELETE /api/v1/tenants/{tenantUid}/shared-services/config`
 - `GET|PUT|DELETE /api/v1/tenants/{tenantUid}/shared-services/{service}/config`
-  (`service` ∈ `chat`, `meet`, `drive`, `vpn`)
+  (`service` ∈ `chat`, `meet`, `drive`, `vpn`, `git`)
 - `POST /api/v1/tenants/{tenantUid}/shared-services/{service}/accounts/resync`
   (alias enregistrés : `.../accounts/reconcile`, `.../resync`, `.../reconcile`)
 - `POST /api/v1/tenants/{tenantUid}/shared-services/resync` (tous les services)
@@ -98,7 +98,7 @@ Limites honnêtes :
 ## Comptes automatiques (Chat, Meet, Drive, VPN)
 
 - Endpoint : `GET /api/v1/tenants/{tenantUid}/shared-services/{service}/accounts`
-  (`service` ∈ `chat`, `meet`, `drive`, `vpn`).
+  (`service` ∈ `chat`, `meet`, `drive`, `vpn`, `git`).
 - La liste est en lecture seule et ne contient jamais de secret ni de clé privée.
 - Permission : `settings/read` pour lister le registre ; les droits d'usage par service
   restent contrôlés par les actions `shared/*`.
@@ -274,6 +274,22 @@ enregistre le handler `directory-sync-shared` :
   n'est renvoyé qu'à la création et n'est pas affiché par le portail ; homelab : une
   instance JVB, pas de HA multi-nœuds, pas d'enregistrement/transcription par défaut,
   UDP/10000 ou TURN/TCP 443.
+
+## MiniCloud Git
+
+- Service partagé `git` (SaaS soft multi-tenant via un pont Forgejo externe),
+  adaptateur `GitAdapter` sur le contrat HTTP standard (`PUT`/disable/`DELETE`/
+  health), variables `MINICLOUD_GIT_BACKEND_URL`, `MINICLOUD_GIT_BEARER_TOKEN`,
+  `MINICLOUD_GIT_CA_PEM`.
+- Permission RBAC : `shared/git/use` (`canUse`).
+- Application OIDC gérée `minicloud-git` par tenant avec rôles par défaut
+  `read`, `write`, `admin` ; les mappings groupe → rôle existants alimentent le
+  champ `roles` des comptes synchronisés.
+- URL : `https://git.<host-public-url>` (auto), alternative
+  `https://git.<tenantUid>.<internalDomain>`, endpoint personnalisé prioritaire.
+- Le mode PaaS `dev/git` reste disponible (Forgejo dédié) ; le job
+  `directory-sync-paas` synchronise comptes/groupes/rôles via l'API admin
+  Forgejo du provider (scope par tenant). Les deux modes coexistent.
 
 ## MiniCloud Drive
 

@@ -22,6 +22,7 @@ const (
 	ServiceMeet  = "meet"
 	ServiceDrive = "drive"
 	ServiceVPN   = "vpn"
+	ServiceGit   = "git"
 )
 
 var (
@@ -90,6 +91,7 @@ var (
 	_ Adapter = (*DriveAdapter)(nil)
 	_ Adapter = (*MeetAdapter)(nil)
 	_ Adapter = (*VPNAdapter)(nil)
+	_ Adapter = (*GitAdapter)(nil)
 )
 
 // accountPayload is the non-sensitive identity payload shared by all account

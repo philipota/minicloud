@@ -132,6 +132,10 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
+	if _, err := s.deps.Store.EnsureGitClient(r.Context(), tu); err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
 	u, err := s.deps.Store.UpsertUserBySubject(r.Context(), tu, req.AdminSubject, req.AdminEmail, req.AdminSubject, req.AdminGroups)
 	if err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)

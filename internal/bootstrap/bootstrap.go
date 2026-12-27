@@ -458,6 +458,7 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 			_, _ = st.EnsureDefaultSubscription(ctx, t.UID)
 			_, _ = st.EnsurePortalClient(ctx, t.UID)
 			_, _ = st.EnsureCLIClient(ctx, t.UID)
+			_, _ = st.EnsureGitClient(ctx, t.UID)
 		}
 	}
 	signingKey, err := loadOrCreateSigningKey(ctx, st, key, stateDir)
@@ -502,6 +503,10 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 	}
 	sched := jobs.NewScheduler(st, al)
 	if err := sched.Register(jobs.NewSharedDirectoryHandler(st, sharedRuntime)); err != nil {
+		_ = st.Close()
+		return nil, fmt.Errorf("jobs: %w", err)
+	}
+	if err := sched.Register(controller.NewPaasDirectoryHandler(st, rsvc)); err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("jobs: %w", err)
 	}
@@ -559,6 +564,10 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 	}
 	sched := jobs.NewScheduler(st, al)
 	if err := sched.Register(jobs.NewSharedDirectoryHandler(st, sharedRuntime)); err != nil {
+		_ = st.Close()
+		return nil, fmt.Errorf("jobs: %w", err)
+	}
+	if err := sched.Register(controller.NewPaasDirectoryHandler(st, rsvc)); err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("jobs: %w", err)
 	}
