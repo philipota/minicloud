@@ -131,8 +131,8 @@ enregistre le handler `directory-sync-shared` :
   le backfill global `BackfillSharedServiceAccounts`) ;
 - chaque compte est résolu avec son profil (`Name`, `Email`) et ses groupes
   effectifs (`EffectiveGroups` : groupes explicites, claims et groupes
-  imbriqués) ; le champ `roles` est transmis comme tableau, actuellement vide
-  par défaut (le calcul des rôles applicatifs par service relève des vagues
+  imbriqués) ; le champ `roles` est transmis comme tableau, toujours vide pour
+  l'instant (le calcul des rôles applicatifs par service relève des vagues
   suivantes) ; ces champs transitoires ne sont jamais sérialisés dans l'API
   des comptes et aucun `passwordHash`, secret ou clé privée n'est exposé ;
 - un service sans adaptateur configuré est ignoré (`skipped`) : son compte
@@ -150,8 +150,10 @@ enregistre le handler `directory-sync-shared` :
   audité ; les ticks planifiés réussis ou entièrement `skipped` répétés
   n'ajoutent aucun événement. Le déclenchement manuel est audité au moment de
   la mise en file (`jobs.run.manual`) et un run manuel en échec ajoute un
-  audit `jobs.run` (pas de doublon `jobs.run` pour un run manuel réussi). Tous
-  les audits sont expurgés de tout secret.
+  audit `jobs.run` (pas de doublon `jobs.run` pour un run manuel réussi). Un
+  run manuel met à jour le curseur, le statut et les compteurs de sa définition
+  sans déplacer `nextRunAt` ; en cas d'échec partiel, la progression partielle
+  du curseur est conservée. Tous les audits sont expurgés de tout secret.
 
 ### Tombstones de suppression
 
@@ -193,13 +195,17 @@ enregistre le handler `directory-sync-shared` :
   `trigger: "manual"`, `status: "queued"`, `tenantUid` additif) ; le run est
   exécuté par le contrôleur au tick suivant, jamais en concurrence avec un run
   du même scope. Un job/scope inexistant ou appartenant à un autre tenant
-  répond `404` ; `400` si le corps est invalide ; audit `jobs.trigger` sans
-  secret. Si le scheduler n'est pas monté, les routes répondent `503`.
+  répond `404` ; un job désactivé ou orphelin répond `409` ; `400` si le corps
+  est invalide ; le déclenchement est audité une seule fois par le scheduler
+  (`jobs.run.manual`) sans secret. Si le scheduler n'est pas monté, les routes
+  répondent `503`.
 - Fiabilité du scheduler : au début de chaque tick (sous lease leader), les
   runs `running` bloqués depuis plus de 10 min sont marqués `failed`
   (expurgé, `finishedAt` renseigné, audit `jobs.run`) et les runs `queued`
   de plus de 1 h sont expirés de la même façon ; ils deviennent ensuite
-  purgeables par `PurgeJobRuns`. Une définition dont le handler est retiré ou
+  purgeables par `PurgeJobRuns` ; le handler récurrent `job-history-cleanup`
+  (scope `platform`, intervalle 6 h, rétention 30 jours) exécute cette purge.
+  Une définition dont le handler est retiré ou
   dont le scope n'est plus retourné par `Scopes` est désactivée avec
   `status: "orphaned"` au lieu d'échouer/auditer à chaque tick, puis réactivée
   si le scope revient ; une erreur transitoire de `Scopes` saute simplement le

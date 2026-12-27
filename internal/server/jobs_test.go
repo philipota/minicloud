@@ -155,9 +155,23 @@ func TestJobsAPIStatusAndManualTrigger(t *testing.T) {
 		t.Fatalf("default scope run=%d %v", st, defaulted)
 	}
 
+	disabled := false
+	nowDefinition, err := e.st.GetJobDefinition(ctx, jobName, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.UpdateJobDefinition(ctx, jobName, scope, domain.JobDefinitionUpdate{
+		NextRunAt: nowDefinition.NextRunAt, Cursor: nowDefinition.Cursor, LastStatus: nowDefinition.Status, Enabled: &disabled,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if st, _, _ := e.do(http.MethodPost, "/api/v1/jobs/"+jobName+"/run", e.ownerToken, map[string]any{"scopeKey": scope}, nil); st != http.StatusConflict {
+		t.Fatalf("disabled job run=%d", st)
+	}
+
 	rawAudit := auditRaw(t, e)
-	if !strings.Contains(rawAudit, "jobs.trigger") || !strings.Contains(rawAudit, uid) {
-		t.Fatalf("jobs.trigger audit missing: %s", rawAudit)
+	if !strings.Contains(rawAudit, "jobs.run.manual") || !strings.Contains(rawAudit, uid) {
+		t.Fatalf("jobs.run.manual audit missing: %s", rawAudit)
 	}
 	if strings.Contains(rawAudit, leaked) {
 		t.Fatalf("jobs audit leaked secret: %s", rawAudit)

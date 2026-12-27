@@ -147,12 +147,14 @@ func (h *SharedDirectoryHandler) Run(ctx context.Context, scope Scope, cursor st
 		if count > len(accounts) {
 			count = len(accounts)
 		}
+		processedInBatch := 0
 		for i := 0; i < count; i++ {
 			if err := ctx.Err(); err != nil {
 				addFailure("shared directory: %v", err)
 				break
 			}
 			account := accounts[(start+i)%len(accounts)]
+			processedInBatch++
 			result.Processed++
 			if !h.Runtime.Configured(account.ServiceID) {
 				result.Skipped++
@@ -170,7 +172,7 @@ func (h *SharedDirectoryHandler) Run(ctx context.Context, scope Scope, cursor st
 			}
 			result.Succeeded++
 		}
-		result.Cursor = strconv.Itoa((start + count) % len(accounts))
+		result.Cursor = strconv.Itoa((start + processedInBatch) % len(accounts))
 	} else {
 		result.Cursor = "0"
 	}

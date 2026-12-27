@@ -1138,3 +1138,47 @@ func TestSchedulerRefreshesHandlerDefaultsPreservingState(t *testing.T) {
 		t.Fatalf("handler did not receive preserved cursor: %+v", calls)
 	}
 }
+
+func TestSchedulerManualRunUpdatesDefinitionAndRejectsDisabled(t *testing.T) {
+	ctx := context.Background()
+	st, _, sched := newTestScheduler(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	h := &fakeHandler{
+		name: "manual-state", interval: 30 * time.Second, batch: 10,
+		scopes: []Scope{{Key: "platform"}},
+		runFn: func(context.Context, Scope, string) (Result, error) {
+			return Result{Processed: 1, Succeeded: 1, Cursor: "manual-cursor"}, nil
+		},
+	}
+	if err := sched.Register(h); err != nil {
+		t.Fatal(err)
+	}
+	report, err := sched.RunOnce(ctx, now)
+	if err != nil || report.Runs != 1 {
+		t.Fatalf("seed report=%+v err=%v", report, err)
+	}
+	def, err := st.GetJobDefinition(ctx, h.name, "platform")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := sched.Trigger(ctx, h.name, "platform", "alice")
+	if err != nil || run.Status != "queued" {
+		t.Fatalf("trigger run=%+v err=%v", run, err)
+	}
+	if _, err := sched.RunOnce(ctx, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	def, err = st.GetJobDefinition(ctx, h.name, "platform")
+	if err != nil || def.Cursor != "manual-cursor" || def.Status != "succeeded" {
+		t.Fatalf("definition after manual run=%+v err=%v", def, err)
+	}
+	disabled := false
+	if err := st.UpdateJobDefinition(ctx, h.name, "platform", domain.JobDefinitionUpdate{
+		NextRunAt: def.NextRunAt, Cursor: def.Cursor, LastStatus: def.Status, Enabled: &disabled,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sched.Trigger(ctx, h.name, "platform", "alice"); !errors.Is(err, ErrJobDisabled) {
+		t.Fatalf("disabled trigger err=%v", err)
+	}
+}

@@ -558,3 +558,33 @@ func TestSanitizeSharedServiceErrorDelegatesToJobsRedaction(t *testing.T) {
 		}
 	}
 }
+
+func TestReconcileSharedServicesKeepsUnconfiguredTombstones(t *testing.T) {
+	ctx := context.Background()
+	rt := &fakeSharedRuntime{configured: map[string]bool{sharedservices.ServiceChat: true}}
+	eng, st, _ := newSharedServicesTestEngine(t, rt)
+	ten, user := seedSharedServiceTenantUser(t, st, "acme", "tombstone-unconfigured")
+	if err := st.DeletePrincipal(ctx, user.UID); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	report, err := eng.RunOnce(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.SharedServices.Failed != 0 || report.SharedServices.Skipped < 3 {
+		t.Fatalf("unconfigured tombstone report=%+v", report.SharedServices)
+	}
+	remaining, err := st.ListSharedServiceAccountsAll(ctx, ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 3 {
+		t.Fatalf("unexpected remaining tombstones=%+v", remaining)
+	}
+	for _, account := range remaining {
+		if account.Status != "Deleted" {
+			t.Fatalf("unconfigured tombstone purged or changed: %+v", account)
+		}
+	}
+}

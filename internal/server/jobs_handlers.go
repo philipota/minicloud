@@ -159,25 +159,18 @@ func (s *Server) handleJobRun(w http.ResponseWriter, r *http.Request) {
 	}
 	run, err := s.deps.Jobs.TriggerForTenant(r.Context(), p.TenantUID, jobName, scopeKey, p.UID)
 	if err != nil {
-		msg := err.Error()
-		if strings.Contains(msg, "job handler not registered") || strings.Contains(msg, "job definition not found") {
+		switch {
+		case errors.Is(err, jobs.ErrHandlerNotRegistered), errors.Is(err, jobs.ErrJobNotFound), errors.Is(err, jobs.ErrScopeUnavailable):
 			writeErr(w, http.StatusNotFound, "not_found", "job ou scope inconnu", nil)
-			return
-		}
-		if strings.Contains(msg, "tenant uid required") {
+		case errors.Is(err, jobs.ErrTenantRequired):
 			writeErr(w, http.StatusForbidden, "forbidden", "tenant requis", nil)
-			return
+		case errors.Is(err, jobs.ErrJobDisabled):
+			writeErr(w, http.StatusConflict, "conflict", "job désactivé ou orphelin", nil)
+		default:
+			writeErr(w, http.StatusInternalServerError, "internal_error", jobs.SanitizeError(err), nil)
 		}
-		writeErr(w, http.StatusInternalServerError, "internal_error", jobs.SanitizeError(err), nil)
 		return
 	}
-	s.record(r, p, p.TenantUID, "", "jobs.trigger", run.UID, "job_run", "Succeeded", map[string]any{
-		"jobName":  sanitizeJobText(run.JobName),
-		"scopeKey": sanitizeJobText(run.ScopeKey),
-		"runUid":   run.UID,
-		"trigger":  run.Trigger,
-		"status":   run.Status,
-	})
 	if run.Error != "" {
 		run.Error = sanitizeJobText(run.Error)
 	}

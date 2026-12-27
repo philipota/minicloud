@@ -486,6 +486,25 @@
       </tbody>
     </table></div>
   {/if}
+  {#if app.jobRuns?.length}
+    <h3 style="margin-top:1rem">Runs récents</h3>
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Run</th><th>Job</th><th>Portée</th><th>Déclencheur</th><th>Statut</th><th>Créé</th><th>Erreur</th></tr></thead>
+      <tbody>
+        {#each app.jobRuns.slice(0, 10) as run}
+          <tr>
+            <td class="mono small">{run.uid}</td>
+            <td class="mono small">{run.jobName}</td>
+            <td class="mono small">{run.scopeKey || "platform"}</td>
+            <td class="small">{run.trigger || "—"}</td>
+            <td><span class={`tag ${jobStatusClass(run.status)}`}>{run.status || "inconnu"}</span></td>
+            <td class="small muted">{formatDate(run.createdAt)}</td>
+            <td class="small muted break">{run.error || "—"}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table></div>
+  {/if}
 </section>
 
 <div class="grid cols-2" style="margin-top:1rem">

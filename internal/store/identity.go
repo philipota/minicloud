@@ -432,14 +432,16 @@ func (s *Store) DeletePrincipal(ctx context.Context, uid string) error {
 	if _, err := tx.ManagedIdentity.Delete().Where(managedidentity.PrincipalUIDEQ(uid)).Exec(ctx); err != nil {
 		return err
 	}
-	now := nowUTC()
-	sharedUpdate := tx.SharedServiceAccount.Update().
-		Where(sharedserviceaccount.PrincipalUIDEQ(uid))
 	if principalEntity != nil {
-		sharedUpdate = sharedUpdate.Where(sharedserviceaccount.TenantUIDEQ(principalEntity.TenantUID))
-	}
-	if _, err := sharedUpdate.SetStatus("Deleted").SetUpdatedAt(now).Save(ctx); err != nil {
-		return err
+		now := nowUTC()
+		sharedUpdate := tx.SharedServiceAccount.Update().
+			Where(
+				sharedserviceaccount.PrincipalUIDEQ(uid),
+				sharedserviceaccount.TenantUIDEQ(principalEntity.TenantUID),
+			)
+		if _, err := sharedUpdate.SetStatus("Deleted").SetUpdatedAt(now).Save(ctx); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Principal.Delete().Where(principal.UIDEQ(uid)).Exec(ctx); err != nil {
 		return err
@@ -505,6 +507,11 @@ func (s *Store) EffectiveGroups(ctx context.Context, tenantUID, principalUID str
 	if err != nil {
 		return nil, err
 	}
+	return s.effectiveGroupsForPrincipal(ctx, tenantUID, p)
+}
+
+func (s *Store) effectiveGroupsForPrincipal(ctx context.Context, tenantUID string, p domain.Principal) ([]string, error) {
+	principalUID := p.UID
 	set := map[string]bool{}
 	for _, g := range p.Groups {
 		if g = strings.TrimSpace(g); g != "" {

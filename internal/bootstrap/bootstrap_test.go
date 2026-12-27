@@ -122,7 +122,7 @@ func TestOpenControllerRegistersSharedDirectoryJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Jobs.Definitions != 4 || report.Jobs.Runs != 4 || report.Jobs.Succeeded != 4 ||
+	if report.Jobs.Definitions != 5 || report.Jobs.Runs != 5 || report.Jobs.Succeeded != 5 ||
 		report.Jobs.Failed != 0 || len(report.Jobs.Errors) != 0 {
 		t.Fatalf("unexpected jobs report=%+v", report.Jobs)
 	}
@@ -182,5 +182,21 @@ func TestBootstrapExposesIngressDNSConfig(t *testing.T) {
 	}
 	if cfg.ListenAddr != "127.0.0.1:9443" || cfg.DNSListen != "127.0.0.1:15353" || cfg.IngressHTTPListen != "127.0.0.1:18080" || cfg.IngressHTTPSListen != "127.0.0.1:18443" || cfg.ACMEEmail != "admin@example.test" || cfg.PublicIP != "203.0.113.10" {
 		t.Fatalf("config=%+v", cfg)
+	}
+}
+
+func TestOpenServerAndControllerPropagateRuntimeConfigErrors(t *testing.T) {
+	ctx := context.Background()
+	dir := filepath.Join(t.TempDir(), "state")
+	if _, err := Bootstrap(ctx, Options{StateDir: dir, ListenAddr: "127.0.0.1:0", PublicURL: "https://cloud.example"}); err != nil {
+		t.Fatal(err)
+	}
+	clearBootstrapSharedServiceEnv(t)
+	t.Setenv("MINICLOUD_MEET_BACKEND_URL", "https://meet.example.test")
+	if _, err := OpenServer(ctx, dir); err == nil {
+		t.Fatal("OpenServer accepted incomplete shared-service config")
+	}
+	if _, err := OpenController(ctx, dir); err == nil {
+		t.Fatal("OpenController accepted incomplete shared-service config")
 	}
 }

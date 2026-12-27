@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -198,7 +199,11 @@ func New(cfg Config, deps Deps) (*Server, error) {
 	}
 	rt := deps.SharedServices
 	if rt == nil {
-		rt = sharedServicesRuntimeFromEnv()
+		var err error
+		rt, err = sharedServicesRuntimeFromEnv()
+		if err != nil {
+			return nil, fmt.Errorf("sharedservices: %w", err)
+		}
 	}
 	if rt != nil {
 		s.AttachSharedServicesRuntime(rt)

@@ -64,14 +64,15 @@ func (c *Controller) ReconcileDirectory(ctx context.Context, integration Service
 		return result, sanitizeControllerError(fmt.Errorf("integration: directory adapter not configured for %s/%s", integration.ServiceID, integration.InstanceID))
 	}
 
+	effective := cloneServiceIntegration(binding.Integration)
 	desiredState := DirectoryDesiredState{
-		Integration: integration,
+		Integration: effective,
 		Accounts:    copyDirectoryAccounts(desired),
 	}
 	if binding.Observer != nil {
-		observed, err := binding.Observer.ObserveDirectory(ctx, integration)
+		observed, err := binding.Observer.ObserveDirectory(ctx, effective)
 		if err != nil {
-			return result, sanitizeControllerError(fmt.Errorf("integration: observe directory %s/%s: %w", integration.ServiceID, integration.InstanceID, err))
+			return result, sanitizeControllerError(fmt.Errorf("integration: observe directory %s/%s: %w", effective.ServiceID, effective.InstanceID, err))
 		}
 		if observed.Observed {
 			result.Observed = true
@@ -94,18 +95,45 @@ func (c *Controller) ReconcileDirectory(ctx context.Context, integration Service
 	applied, err := binding.Directory.ApplyDirectory(ctx, desiredState)
 	if err != nil {
 		result.Result = applied
-		return result, sanitizeControllerError(fmt.Errorf("integration: apply directory %s/%s: %w", integration.ServiceID, integration.InstanceID, err))
+		return result, sanitizeControllerError(fmt.Errorf("integration: apply directory %s/%s: %w", effective.ServiceID, effective.InstanceID, err))
 	}
 	result.Applied = true
 	result.Result = applied
 	return result, nil
 }
 
+type sanitizedError struct {
+	msg   string
+	cause error
+}
+
+func (e *sanitizedError) Error() string { return e.msg }
+func (e *sanitizedError) Unwrap() error { return e.cause }
+
 func sanitizeControllerError(err error) error {
 	if err == nil {
 		return nil
 	}
-	return errors.New(jobs.SanitizeError(err))
+	return &sanitizedError{msg: jobs.SanitizeError(err), cause: err}
+}
+
+func cloneServiceIntegration(in ServiceIntegration) ServiceIntegration {
+	out := in
+	out.Capabilities = append([]Capability(nil), in.Capabilities...)
+	out.Endpoints = append([]string(nil), in.Endpoints...)
+	if in.Config != nil {
+		out.Config = make(map[string]any, len(in.Config))
+		for k, v := range in.Config {
+			out.Config[k] = v
+		}
+	}
+	if in.SecretRefs != nil {
+		out.SecretRefs = make(map[string]string, len(in.SecretRefs))
+		for k, v := range in.SecretRefs {
+			out.SecretRefs[k] = v
+		}
+	}
+	return out
 }
 
 func copyDirectoryAccounts(accounts []DirectoryAccount) []DirectoryAccount {

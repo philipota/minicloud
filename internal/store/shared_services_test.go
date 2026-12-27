@@ -319,3 +319,46 @@ func TestDeletePrincipalTombstonesSharedServiceAccounts(t *testing.T) {
 		t.Fatalf("tombstones not purged: %+v", all)
 	}
 }
+
+func TestBackfillSkipsServicePrincipalsAndRecreatedUserPurgesStaleTombstone(t *testing.T) {
+	ctx := context.Background()
+	st := openTest(t)
+	ten, _, _ := seedOrg(t, st)
+	if err := st.CreateServicePrincipal(ctx, domain.Principal{UID: "sp-backfill", Kind: "service_principal", TenantUID: ten.UID, Name: "bot"}); err != nil {
+		t.Fatal(err)
+	}
+	created, err := st.BackfillSharedServiceAccounts(ctx)
+	if err != nil || created != 0 {
+		t.Fatalf("service principal backfill created=%d err=%v", created, err)
+	}
+	user, err := st.UpsertUserBySubject(ctx, ten.UID, "recreate-subject", "recreate@example.test", "Recreated", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstAccounts, err := st.ListSharedServiceAccounts(ctx, ten.UID, "")
+	if err != nil || len(firstAccounts) != 4 {
+		t.Fatalf("first accounts=%d err=%v", len(firstAccounts), err)
+	}
+	if err := st.DeletePrincipal(ctx, user.UID); err != nil {
+		t.Fatal(err)
+	}
+	recreated, err := st.UpsertUserBySubject(ctx, ten.UID, "recreate-subject", "recreate@example.test", "Recreated", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := st.ListSharedServiceAccountsAll(ctx, ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 4 {
+		t.Fatalf("stale tombstones not replaced: %+v", all)
+	}
+	for _, account := range all {
+		if account.PrincipalUID != recreated.UID || account.Status != "Active" {
+			t.Fatalf("unexpected recreated account=%+v", account)
+		}
+		if account.Groups == nil {
+			t.Fatalf("groups nil on account=%+v", account)
+		}
+	}
+}
