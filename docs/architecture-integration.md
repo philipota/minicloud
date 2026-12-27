@@ -91,12 +91,12 @@ Surfaces :
   **PaaS dédié** (`dev/git`, synchronisation `directory-sync-paas`) ; le pont
   Forgejo partagé et son déploiement restent externes au control plane.
 - **Classifications** : Notify et les services natifs (Identity, KeyVault, DNS)
-  sont portés par le control plane. DB Studio n'est pas un SaaS partagé via le
-  contrat `sharedservices` : il combine une projection/governance native dans
-  MiniCloud et un moteur LibreDB Studio + PostgreSQL déployés par tenant
-  (service plateforme gouverné/hybride). Les autres services SaaS/PaaS gardent
-  leurs adaptateurs existants ; le calcul des rôles par instance pour les
-  vagues suivantes reste à généraliser.
+  sont portés par le control plane. DB Studio est un **PaaS gouverné** par
+  MiniCloud : ressources `dbstudio/studio` + `sql/postgresql` déployées par
+  tenant, avec une projection/OIDC/RBAC native dans le control plane ; ce n'est
+  pas un SaaS partagé via le contrat `sharedservices`. Les autres services
+  SaaS/PaaS gardent leurs adaptateurs existants ; le calcul des rôles par
+  instance pour les vagues suivantes reste à généraliser.
 - Les routes de resynchronisation explicites existantes restent synchrones ;
   les mutations utilisateur et les jobs récurrents sont asynchrones.
 - Les opérations à revendication de sécurité distincte (par exemple SLA
