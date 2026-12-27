@@ -31,6 +31,9 @@ func resourceNotifyChannel() *schema.Resource {
 				"type":   d.Get("type").(string),
 				"target": d.Get("target").(string),
 			}
+			if tokenSecret, _ := d.Get("token_secret").(string); strings.TrimSpace(tokenSecret) != "" {
+				params["tokenSecret"] = strings.TrimSpace(tokenSecret)
+			}
 			if err := runResourceAction(ctx, m, d, "notify", "notify", resource, "put-channel", params); err != nil {
 				return diag.FromErr(err)
 			}
@@ -67,6 +70,11 @@ func resourceNotifyChannel() *schema.Resource {
 			if target, ok := channel["target"].(string); ok {
 				_ = d.Set("target", target)
 			}
+			if tokenSecret, ok := channel["tokenSecret"].(string); ok {
+				_ = d.Set("token_secret", tokenSecret)
+			} else {
+				_ = d.Set("token_secret", "")
+			}
 			return nil
 		},
 		UpdateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -78,6 +86,9 @@ func resourceNotifyChannel() *schema.Resource {
 				"name":   d.Get("name").(string),
 				"type":   d.Get("type").(string),
 				"target": d.Get("target").(string),
+			}
+			if tokenSecret, _ := d.Get("token_secret").(string); strings.TrimSpace(tokenSecret) != "" {
+				params["tokenSecret"] = strings.TrimSpace(tokenSecret)
 			}
 			if err := runResourceAction(ctx, m, d, "notify", "notify", d.Get("resource").(string), "put-channel", params); err != nil {
 				return diag.FromErr(err)
@@ -102,8 +113,9 @@ func resourceNotifyChannel() *schema.Resource {
 			"resource_group": {Type: schema.TypeString, Required: true, ForceNew: true},
 			"resource":       {Type: schema.TypeString, Required: true, ForceNew: true, Description: "Notify resource name"},
 			"name":           {Type: schema.TypeString, Required: true, ForceNew: true, Description: "Channel name"},
-			"type":           {Type: schema.TypeString, Required: true, Description: "Channel type (webhook, email, inbox, ...)"},
-			"target":         {Type: schema.TypeString, Required: true, Description: "Channel target"},
+			"type":           {Type: schema.TypeString, Required: true, Description: "Channel type (ntfy, webhook, email, inbox, ...)"},
+			"target":         {Type: schema.TypeString, Required: true, Description: "Channel target (for ntfy: topic URL, e.g. https://ntfy.example/topic)"},
+			"token_secret":   {Type: schema.TypeString, Optional: true, Description: "Optional KeyVault secret name containing the ntfy bearer token"},
 		},
 	}
 }
