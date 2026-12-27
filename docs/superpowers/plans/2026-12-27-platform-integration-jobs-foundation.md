@@ -199,7 +199,7 @@ git commit -m "feat(store): add persistent background job state"
 
 Using a real temp SQLite store and fake handler:
 - `TestSchedulerSeedsRunsAndAdvancesCursor`: handler Scopes returns `[{Key:"tenant:t1", TenantUID:"t1"}]`; first `RunOnce(now)` creates definition (`NextRunAt=now` initial not due? Define `EnsureJobDefinition` seeds with `NextRunAt = now.Add(-time.Second)` or scheduler treats zero next_run as due) and executes once preserving cursor `c1`; second `RunOnce(now+1s)` with interval 30s does not run; third at `now+31s` runs with cursor `c1`.
-- `TestSchedulerFailureBacksOffAndSanitizesError`: handler returns error containing `Bearer super-secret` and `password=abc`; `RunOnce` stores sanitized error without secrets, `FailureCount=1`, `NextRunAt=now+backoff`; next due attempt failure increments and backoff grows capped at 15m; success resets failure count/cursor.
+- `TestSchedulerFailureBacksOffAndSanitizesError`: handler returns an error containing a deliberately fake bearer token and credential assignment generated in the test (never a real secret); `RunOnce` stores sanitized error without secrets, `FailureCount=1`, `NextRunAt=now+backoff`; next due attempt failure increments and backoff grows capped at 15m; success resets failure count/cursor.
 - `TestSchedulerManualTriggerQueuesAndRuns`: `Trigger` creates queued `JobRun` with `Trigger:"manual"`; `RunOnce` executes queued run even when definition not due; queued run while another run same definition? test status ordering.
 - `TestSchedulerScopeIsolationAndLimit`: two scopes, one handler failure does not prevent the other scope from running; `DefaultBatchSize`/store limit respected; `Report` counters correct; audit has no secret.
 
