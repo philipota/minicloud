@@ -12,9 +12,9 @@ import (
 )
 
 // syncSharedServiceAccounts applies the MiniCloud user lifecycle to the
-// configured external shared-service adapters. It is best-effort at the HTTP
-// boundary: the control-plane registry remains the source of truth and
-// reconciliation can retry failures.
+// configured external shared-service adapters. It is retained as a legacy
+// helper for direct tests; HTTP directory handlers only persist desired state
+// and let the controller/jobs reconcile it asynchronously.
 func (s *Server) syncSharedServiceAccounts(ctx context.Context, tenantUID, principalUID string, accounts []domain.SharedServiceAccount) {
 	rt := s.SharedServicesRuntime()
 	if rt == nil {

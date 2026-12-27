@@ -33,6 +33,11 @@ func (s *Store) syncSharedServiceAccountsForPrincipalCount(ctx context.Context, 
 			sharedserviceaccount.ServiceIDEQ(serviceID),
 		).Only(ctx)
 		if err == nil {
+			// Tombstones are owned by deletion reconciliation until the backend
+			// confirms removal; ordinary user updates must not resurrect them.
+			if existing.Status == "Deleted" {
+				continue
+			}
 			if _, err := existing.Update().
 				SetExternalID(externalID).SetStatus(status).SetLastSyncedAt(now).
 				SetUpdatedAt(now).Save(ctx); err != nil {
@@ -68,10 +73,26 @@ func sharedServiceExternalID(p domain.Principal, serviceID string) string {
 	return p.TenantUID + ":" + local + "@" + serviceID + ".minicloud"
 }
 
+// ListSharedServiceAccounts returns active and disabled accounts for the API
+// and status surfaces; deletion tombstones stay hidden until purged.
 func (s *Store) ListSharedServiceAccounts(ctx context.Context, tenantUID, serviceID string) ([]domain.SharedServiceAccount, error) {
+	return s.listSharedServiceAccounts(ctx, tenantUID, serviceID, false)
+}
+
+// ListSharedServiceAccountsAll includes deletion tombstones for asynchronous
+// reconciliation while applying the same profile and effective-groups
+// enrichment as ListSharedServiceAccounts.
+func (s *Store) ListSharedServiceAccountsAll(ctx context.Context, tenantUID, serviceID string) ([]domain.SharedServiceAccount, error) {
+	return s.listSharedServiceAccounts(ctx, tenantUID, serviceID, true)
+}
+
+func (s *Store) listSharedServiceAccounts(ctx context.Context, tenantUID, serviceID string, includeDeleted bool) ([]domain.SharedServiceAccount, error) {
 	q := s.client.SharedServiceAccount.Query().Where(sharedserviceaccount.TenantUIDEQ(tenantUID))
 	if strings.TrimSpace(serviceID) != "" {
 		q = q.Where(sharedserviceaccount.ServiceIDEQ(strings.TrimSpace(serviceID)))
+	}
+	if !includeDeleted {
+		q = q.Where(sharedserviceaccount.StatusNEQ("Deleted"))
 	}
 	rows, err := q.Order(sharedserviceaccount.ByPrincipalUID(), sharedserviceaccount.ByServiceID()).All(ctx)
 	if err != nil {
@@ -86,6 +107,33 @@ func (s *Store) ListSharedServiceAccounts(ctx context.Context, tenantUID, servic
 		out = append(out, account)
 	}
 	return out, nil
+}
+
+// MarkSharedServiceAccountsDeleted turns a principal's shared-service registry
+// rows into deletion tombstones. Rows remain until the backend confirms the
+// delete through PurgeSharedServiceAccount.
+func (s *Store) MarkSharedServiceAccountsDeleted(ctx context.Context, tenantUID, principalUID string) error {
+	tenantUID = strings.TrimSpace(tenantUID)
+	principalUID = strings.TrimSpace(principalUID)
+	if tenantUID == "" || principalUID == "" {
+		return errors.New("store: tenantUID et principalUID requis")
+	}
+	_, err := s.client.SharedServiceAccount.Update().Where(
+		sharedserviceaccount.TenantUIDEQ(tenantUID),
+		sharedserviceaccount.PrincipalUIDEQ(principalUID),
+	).SetStatus("Deleted").SetUpdatedAt(nowUTC()).Save(ctx)
+	return err
+}
+
+// PurgeSharedServiceAccount removes a single confirmed account or tombstone.
+func (s *Store) PurgeSharedServiceAccount(ctx context.Context, uid string) error {
+	uid = strings.TrimSpace(uid)
+	if uid == "" {
+		return errors.New("store: uid de compte partagé requis")
+	}
+	_, err := s.client.SharedServiceAccount.Delete().
+		Where(sharedserviceaccount.UIDEQ(uid)).Exec(ctx)
+	return err
 }
 
 func (s *Store) enrichSharedServiceAccount(ctx context.Context, row *ent.SharedServiceAccount) (domain.SharedServiceAccount, error) {

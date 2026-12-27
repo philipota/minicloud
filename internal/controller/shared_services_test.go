@@ -22,9 +22,24 @@ import (
 )
 
 type fakeSharedRuntime struct {
-	mu       sync.Mutex
-	calls    []domain.SharedServiceAccount
-	failures map[string]error
+	mu         sync.Mutex
+	calls      []domain.SharedServiceAccount
+	failures   map[string]error
+	configured map[string]bool
+}
+
+func (f *fakeSharedRuntime) Configured(serviceID string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.configured == nil {
+		for _, id := range domain.DefaultSharedServiceIDs {
+			if id == serviceID {
+				return true
+			}
+		}
+		return false
+	}
+	return f.configured[serviceID]
 }
 
 func (f *fakeSharedRuntime) Sync(ctx context.Context, account domain.SharedServiceAccount) error {
@@ -222,7 +237,7 @@ func TestRunOnceRetriesSharedServiceFailuresIndependently(t *testing.T) {
 	}
 }
 
-func TestRunOnceSyncsDisabledAndSkipsDeletedSharedServiceAccounts(t *testing.T) {
+func TestRunOnceSyncsDisabledAndPurgesDeletedSharedServiceAccounts(t *testing.T) {
 	ctx := context.Background()
 	rt := &fakeSharedRuntime{}
 	eng, st, _ := newSharedServicesTestEngine(t, rt)
@@ -253,8 +268,8 @@ func TestRunOnceSyncsDisabledAndSkipsDeletedSharedServiceAccounts(t *testing.T) 
 		t.Fatal("disabled account was not synchronized")
 	}
 
-	// Deleting a principal removes their registry accounts; they are no longer
-	// synchronized on subsequent ticks while other accounts remain tracked.
+	// Deleting a principal tombstones their registry accounts: the next tick
+	// replays Delete through the backend then purges the confirmed rows.
 	rt.reset()
 	if err := st.DeletePrincipal(ctx, bob.UID); err != nil {
 		t.Fatal(err)
@@ -263,16 +278,195 @@ func TestRunOnceSyncsDisabledAndSkipsDeletedSharedServiceAccounts(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.SharedServices.Accounts != 4 || report.SharedServices.Synced != 4 || report.SharedServices.Failed != 0 {
+	if report.SharedServices.Accounts != 8 || report.SharedServices.Synced != 8 || report.SharedServices.Failed != 0 {
 		t.Fatalf("deleted report=%+v", report.SharedServices)
 	}
+	bobDeletedSeen := false
 	for _, account := range rt.snapshot() {
 		if account.PrincipalUID == bob.UID {
-			t.Fatalf("deleted principal account still synchronized: %+v", account)
+			bobDeletedSeen = true
+			if account.Status != "Deleted" {
+				t.Fatalf("tombstone account status=%q account=%+v", account.Status, account)
+			}
+			continue
 		}
-		if account.TenantUID != ten.UID || account.PrincipalUID != alice.UID {
+		if account.TenantUID != ten.UID || account.PrincipalUID != alice.UID || account.Status != "Disabled" {
 			t.Fatalf("unexpected account after delete: %+v", account)
 		}
+	}
+	if !bobDeletedSeen {
+		t.Fatal("deleted principal tombstones were not synchronized")
+	}
+	remaining, err := st.ListSharedServiceAccountsAll(ctx, ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 4 {
+		t.Fatalf("confirmed tombstones were not purged: %+v", remaining)
+	}
+	for _, account := range remaining {
+		if account.PrincipalUID != alice.UID {
+			t.Fatalf("unexpected surviving account=%+v", account)
+		}
+	}
+
+	rt.reset()
+	report, err = eng.RunOnce(ctx, now.Add(2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.SharedServices.Accounts != 4 || report.SharedServices.Synced != 4 || report.SharedServices.Failed != 0 {
+		t.Fatalf("post-purge report=%+v", report.SharedServices)
+	}
+}
+
+func TestReconcileSharedServicesSkipsUnconfiguredAdaptersWithoutAudit(t *testing.T) {
+	ctx := context.Background()
+	rt := &fakeSharedRuntime{configured: map[string]bool{sharedservices.ServiceChat: true}}
+	eng, st, al := newSharedServicesTestEngine(t, rt)
+	ten, user := seedSharedServiceTenantUser(t, st, "acme", "alice")
+	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+
+	for i := 0; i < 3; i++ {
+		report, err := eng.RunOnce(ctx, now.Add(time.Duration(i)*time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.SharedServices.Accounts != 4 || report.SharedServices.Synced != 1 ||
+			report.SharedServices.Skipped != 3 || report.SharedServices.Failed != 0 ||
+			len(report.SharedServices.Errors) != 0 {
+			t.Fatalf("tick %d unconfigured report=%+v", i, report.SharedServices)
+		}
+	}
+	calls := rt.snapshot()
+	if len(calls) != 3 {
+		t.Fatalf("sync calls=%d want=3", len(calls))
+	}
+	for _, account := range calls {
+		if account.ServiceID != sharedservices.ServiceChat || account.PrincipalUID != user.UID || account.TenantUID != ten.UID {
+			t.Fatalf("unexpected synced account=%+v", account)
+		}
+	}
+	events, err := al.List(ctx, ten.UID, "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 0 {
+		t.Fatalf("unconfigured skip must not audit: %+v", events)
+	}
+}
+
+func TestRunOncePurgesDeletedSharedServiceAccountsAfterBackendConfirmation(t *testing.T) {
+	ctx := context.Background()
+	rt := &fakeSharedRuntime{}
+	eng, st, _ := newSharedServicesTestEngine(t, rt)
+	ten, user := seedSharedServiceTenantUser(t, st, "acme", "alice")
+	if err := st.DeletePrincipal(ctx, user.UID); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+
+	report, err := eng.RunOnce(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.SharedServices.Accounts != 4 || report.SharedServices.Synced != 4 ||
+		report.SharedServices.Failed != 0 || report.SharedServices.Skipped != 0 {
+		t.Fatalf("tombstone report=%+v", report.SharedServices)
+	}
+	calls := rt.snapshot()
+	if len(calls) != 4 {
+		t.Fatalf("tombstone sync calls=%d want=4", len(calls))
+	}
+	for _, account := range calls {
+		if account.PrincipalUID != user.UID || account.Status != "Deleted" {
+			t.Fatalf("unexpected tombstone sync=%+v", account)
+		}
+	}
+	remaining, err := st.ListSharedServiceAccountsAll(ctx, ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 0 {
+		t.Fatalf("confirmed tombstones were not purged: %+v", remaining)
+	}
+	visible, err := st.ListSharedServiceAccounts(ctx, ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(visible) != 0 {
+		t.Fatalf("API list leaked tombstones: %+v", visible)
+	}
+}
+
+func TestRunOnceKeepsDeletedSharedServiceAccountTombstoneOnFailure(t *testing.T) {
+	ctx := context.Background()
+	rt := &fakeSharedRuntime{failures: map[string]error{}}
+	eng, st, al := newSharedServicesTestEngine(t, rt)
+	ten, user := seedSharedServiceTenantUser(t, st, "acme", "alice")
+	if err := st.DeletePrincipal(ctx, user.UID); err != nil {
+		t.Fatal(err)
+	}
+	secret := "backend-down-secret"
+	rt.failures[user.UID+"/"+sharedservices.ServiceChat] = errors.New("backend unavailable token=" + secret)
+	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+
+	report, err := eng.RunOnce(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.SharedServices.Accounts != 4 || report.SharedServices.Synced != 3 ||
+		report.SharedServices.Failed != 1 || report.SharedServices.Skipped != 0 {
+		t.Fatalf("failed tombstone report=%+v", report.SharedServices)
+	}
+	remaining, err := st.ListSharedServiceAccountsAll(ctx, ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 1 || remaining[0].ServiceID != sharedservices.ServiceChat || remaining[0].Status != "Deleted" {
+		t.Fatalf("tombstone not retained for retry: %+v", remaining)
+	}
+	visible, err := st.ListSharedServiceAccounts(ctx, ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(visible) != 0 {
+		t.Fatalf("API list leaked tombstone: %+v", visible)
+	}
+	events, err := al.List(ctx, ten.UID, "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].Action != "shared.services.resync" || events[0].Result != "Failed" {
+		t.Fatalf("tombstone failure audit=%+v", events)
+	}
+	rawEvents, _ := json.Marshal(events)
+	if strings.Contains(string(rawEvents), secret) || !strings.Contains(string(rawEvents), "[redacted]") {
+		t.Fatalf("tombstone failure audit not redacted: %s", rawEvents)
+	}
+
+	delete(rt.failures, user.UID+"/"+sharedservices.ServiceChat)
+	report, err = eng.RunOnce(ctx, now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.SharedServices.Accounts != 1 || report.SharedServices.Synced != 1 ||
+		report.SharedServices.Failed != 0 || len(report.SharedServices.Errors) != 0 {
+		t.Fatalf("retry tombstone report=%+v", report.SharedServices)
+	}
+	remaining, err = st.ListSharedServiceAccountsAll(ctx, ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 0 {
+		t.Fatalf("tombstone not purged after retry succeeded: %+v", remaining)
+	}
+	events, err = al.List(ctx, ten.UID, "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("unexpected additional failure audits=%+v", events)
 	}
 }
 
@@ -333,7 +527,7 @@ func TestSharedServiceSyncAppliesLifecycleStatusesThroughRuntimeAdapter(t *testi
 		{UID: "a3", TenantUID: "t1", PrincipalUID: "u3", ServiceID: sharedservices.ServiceChat, ExternalID: "t1:carol@chat", Status: "Deleted"},
 	}
 	report := eng.syncSharedServiceAccounts(context.Background(), accounts)
-	if report.Accounts != 3 || report.Synced != 3 || report.Failed != 0 {
+	if report.Accounts != 3 || report.Synced != 3 || report.Skipped != 0 || report.Failed != 0 {
 		t.Fatalf("report=%+v", report)
 	}
 	if len(adapter.ensured) != 1 || len(adapter.disabled) != 1 || len(adapter.deleted) != 1 {

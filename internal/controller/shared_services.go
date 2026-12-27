@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"strings"
 
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/jobs"
@@ -18,6 +19,7 @@ const (
 // controller. *sharedservices.Runtime satisfies it. Implementations must be
 // idempotent because every tick replays accounts that previously failed.
 type SharedServiceRuntime interface {
+	Configured(serviceID string) bool
 	Sync(ctx context.Context, account domain.SharedServiceAccount) error
 }
 
@@ -26,6 +28,7 @@ type SharedServiceRuntime interface {
 type SharedServicesReport struct {
 	Accounts int                         `json:"accounts"`
 	Synced   int                         `json:"synced"`
+	Skipped  int                         `json:"skipped"`
 	Failed   int                         `json:"failed"`
 	Errors   []SharedServiceAccountError `json:"errors,omitempty"`
 }
@@ -58,7 +61,7 @@ func (e *Engine) listSharedServiceAccounts(ctx context.Context) ([]domain.Shared
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		list, err := e.deps.Store.ListSharedServiceAccounts(ctx, tenant.UID, "")
+		list, err := e.deps.Store.ListSharedServiceAccountsAll(ctx, tenant.UID, "")
 		if err != nil {
 			return nil, err
 		}
@@ -106,6 +109,10 @@ func (e *Engine) syncSharedServiceAccounts(ctx context.Context, accounts []domai
 			break
 		}
 		account := accounts[(start+i)%len(accounts)]
+		if !rt.Configured(account.ServiceID) {
+			report.Skipped++
+			continue
+		}
 		if err := rt.Sync(ctx, account); err != nil {
 			safe := sanitizeSharedServiceError(err)
 			report.Failed++
@@ -119,6 +126,22 @@ func (e *Engine) syncSharedServiceAccounts(ctx context.Context, accounts []domai
 			})
 			e.auditSharedServiceFailure(ctx, account, safe)
 			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(account.Status), "deleted") && e.deps.Store != nil && strings.TrimSpace(account.UID) != "" {
+			if err := e.deps.Store.PurgeSharedServiceAccount(ctx, account.UID); err != nil {
+				safe := sanitizeSharedServiceError(err)
+				report.Failed++
+				report.Errors = append(report.Errors, SharedServiceAccountError{
+					AccountUID:   account.UID,
+					TenantUID:    account.TenantUID,
+					PrincipalUID: account.PrincipalUID,
+					ServiceID:    account.ServiceID,
+					Status:       account.Status,
+					Error:        safe,
+				})
+				e.auditSharedServiceFailure(ctx, account, safe)
+				continue
+			}
 		}
 		report.Synced++
 	}

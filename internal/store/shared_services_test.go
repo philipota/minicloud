@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/store/ent/sharedserviceaccount"
 )
 
@@ -135,5 +137,185 @@ func TestBackfillSharedServiceAccountsIsIdempotent(t *testing.T) {
 	}
 	if created != 0 {
 		t.Fatalf("second backfill created=%d, want 0", created)
+	}
+}
+
+func TestSharedServiceAccountTombstonesAreHiddenFromListButEnrichedInAll(t *testing.T) {
+	ctx := context.Background()
+	st := openTest(t)
+	ten, _, _ := seedOrg(t, st)
+	devs, err := st.CreateGroup(ctx, ten.UID, "devs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := st.UpsertUserBySubject(ctx, ten.UID, "sub-tombstone", "alice@example.test", "Alice Tombstone", []string{"admins"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddGroupMember(ctx, devs.UID, user.UID); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.MarkSharedServiceAccountsDeleted(ctx, ten.UID, user.UID); err != nil {
+		t.Fatal(err)
+	}
+	visible, err := st.ListSharedServiceAccounts(ctx, ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(visible) != 0 {
+		t.Fatalf("ListSharedServiceAccounts leaked tombstones: %+v", visible)
+	}
+	all, err := st.ListSharedServiceAccountsAll(ctx, ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 4 {
+		t.Fatalf("ListSharedServiceAccountsAll=%+v", all)
+	}
+	for _, account := range all {
+		if account.Status != "Deleted" || account.PrincipalUID != user.UID {
+			t.Fatalf("unexpected tombstone=%+v", account)
+		}
+		if account.Name != "Alice Tombstone" || account.Email != "alice@example.test" {
+			t.Fatalf("tombstone profile not enriched: %+v", account)
+		}
+		if strings.Join(account.Groups, ",") != "admins,devs" {
+			t.Fatalf("tombstone groups=%v", account.Groups)
+		}
+	}
+
+	// A profile update must not resurrect tombstoned rows.
+	if err := st.UpdateUserProfile(ctx, user.UID, "Alice Renamed", "alice2@example.test", false); err != nil {
+		t.Fatal(err)
+	}
+	all, err = st.ListSharedServiceAccountsAll(ctx, ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 4 {
+		t.Fatalf("accounts after profile update=%+v", all)
+	}
+	for _, account := range all {
+		if account.Status != "Deleted" {
+			t.Fatalf("profile update resurrected tombstone: %+v", account)
+		}
+	}
+
+	// Marking is tenant-scoped and purge removes only the targeted row.
+	otherTenUID, _ := domain.NewUID()
+	otherTen := domain.Tenant{UID: otherTenUID, Name: "globex"}
+	if err := st.CreateTenant(ctx, otherTen); err != nil {
+		t.Fatal(err)
+	}
+	otherUser, err := st.UpsertUserBySubject(ctx, otherTen.UID, "sub-other", "other@example.test", "Other", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.MarkSharedServiceAccountsDeleted(ctx, ten.UID, otherUser.UID); err != nil {
+		t.Fatal(err)
+	}
+	otherAll, err := st.ListSharedServiceAccountsAll(ctx, otherTen.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(otherAll) != 4 {
+		t.Fatalf("other tenant accounts=%+v", otherAll)
+	}
+	for _, account := range otherAll {
+		if account.Status != "Active" {
+			t.Fatalf("cross-tenant mark altered account=%+v", account)
+		}
+	}
+	purgeUID := all[0].UID
+	if err := st.PurgeSharedServiceAccount(ctx, purgeUID); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PurgeSharedServiceAccount(ctx, purgeUID); err != nil {
+		t.Fatalf("purge is not idempotent: %v", err)
+	}
+	all, err = st.ListSharedServiceAccountsAll(ctx, ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 3 {
+		t.Fatalf("accounts after purge=%+v", all)
+	}
+}
+
+func TestDeletePrincipalTombstonesSharedServiceAccounts(t *testing.T) {
+	ctx := context.Background()
+	st := openTest(t)
+	ten, _, _ := seedOrg(t, st)
+	user, err := st.UpsertUserBySubject(ctx, ten.UID, "sub-delete-tombstone", "delete@example.test", "Delete Tombstone", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := st.ListSharedServiceAccounts(ctx, ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before) != 4 {
+		t.Fatalf("accounts before delete=%+v", before)
+	}
+	createdAt := map[string]time.Time{}
+	for _, account := range before {
+		createdAt[account.UID] = account.CreatedAt
+	}
+	if err := st.DeletePrincipal(ctx, user.UID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GetPrincipal(ctx, user.UID); err == nil {
+		t.Fatal("principal still exists")
+	}
+	visible, err := st.ListSharedServiceAccounts(ctx, ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(visible) != 0 {
+		t.Fatalf("API list leaked deleted principal accounts: %+v", visible)
+	}
+	all, err := st.ListSharedServiceAccountsAll(ctx, ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 4 {
+		t.Fatalf("tombstones missing after DeletePrincipal: %+v", all)
+	}
+	for _, account := range all {
+		if account.Status != "Deleted" || account.PrincipalUID != user.UID {
+			t.Fatalf("unexpected tombstone=%+v", account)
+		}
+		if !account.CreatedAt.Equal(createdAt[account.UID]) {
+			t.Fatalf("tombstone changed createdAt: %+v", account)
+		}
+		if account.UpdatedAt.Before(account.CreatedAt) {
+			t.Fatalf("tombstone updatedAt invalid: %+v", account)
+		}
+	}
+	created, err := st.BackfillSharedServiceAccounts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created != 0 {
+		t.Fatalf("backfill recreated accounts for deleted principal: %d", created)
+	}
+	all, err = st.ListSharedServiceAccountsAll(ctx, ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 4 {
+		t.Fatalf("backfill altered tombstones: %+v", all)
+	}
+	for _, account := range all {
+		if err := st.PurgeSharedServiceAccount(ctx, account.UID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, err = st.ListSharedServiceAccountsAll(ctx, ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 0 {
+		t.Fatalf("tombstones not purged: %+v", all)
 	}
 }

@@ -120,6 +120,12 @@ func (r *Runtime) Adapter(serviceID string) (Adapter, bool) {
 	return adapter, ok
 }
 
+// Configured reports whether an adapter is configured for serviceID.
+func (r *Runtime) Configured(serviceID string) bool {
+	_, ok := r.Adapter(serviceID)
+	return ok
+}
+
 func (r *Runtime) adapterFor(account domain.SharedServiceAccount) (Adapter, error) {
 	serviceID := strings.TrimSpace(account.ServiceID)
 	if serviceID == "" {

@@ -432,7 +432,13 @@ func (s *Store) DeletePrincipal(ctx context.Context, uid string) error {
 	if _, err := tx.ManagedIdentity.Delete().Where(managedidentity.PrincipalUIDEQ(uid)).Exec(ctx); err != nil {
 		return err
 	}
-	if _, err := tx.SharedServiceAccount.Delete().Where(sharedserviceaccount.PrincipalUIDEQ(uid)).Exec(ctx); err != nil {
+	now := nowUTC()
+	sharedUpdate := tx.SharedServiceAccount.Update().
+		Where(sharedserviceaccount.PrincipalUIDEQ(uid))
+	if principalEntity != nil {
+		sharedUpdate = sharedUpdate.Where(sharedserviceaccount.TenantUIDEQ(principalEntity.TenantUID))
+	}
+	if _, err := sharedUpdate.SetStatus("Deleted").SetUpdatedAt(now).Save(ctx); err != nil {
 		return err
 	}
 	if _, err := tx.Principal.Delete().Where(principal.UIDEQ(uid)).Exec(ctx); err != nil {
