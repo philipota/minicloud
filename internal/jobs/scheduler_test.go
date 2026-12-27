@@ -198,6 +198,7 @@ func TestSchedulerFailureBacksOffAndSanitizesError(t *testing.T) {
 	ctx := context.Background()
 	st, al, sched := newTestScheduler(t)
 	base := time.Now().UTC().Truncate(time.Microsecond)
+	const failingSecret = "abc-s3cr3t"
 
 	fail := true
 	h := &fakeHandler{
@@ -207,7 +208,7 @@ func TestSchedulerFailureBacksOffAndSanitizesError(t *testing.T) {
 		runFn: func(_ context.Context, _ Scope, _ string) (Result, error) {
 			if fail {
 				return Result{Processed: 1, Failed: 1, Cursor: "must-not-advance"},
-					errors.New("upstream Bearer super-secret password=abc unavailable")
+					errors.New("upstream Bearer super-secret password=" + failingSecret + " unavailable")
 			}
 			return Result{Processed: 1, Succeeded: 1, Cursor: "cursor-ok"}, nil
 		},
@@ -225,7 +226,7 @@ func TestSchedulerFailureBacksOffAndSanitizesError(t *testing.T) {
 		if report.Runs != 1 || report.Failed != 1 || report.Succeeded != 0 || len(report.Errors) != 1 {
 			t.Fatalf("attempt %d report = %+v", i, report)
 		}
-		if strings.Contains(report.Errors[0], "super-secret") || strings.Contains(report.Errors[0], "abc") {
+		if strings.Contains(report.Errors[0], "super-secret") || strings.Contains(report.Errors[0], failingSecret) {
 			t.Fatalf("report error leaked secret: %q", report.Errors[0])
 		}
 		if !strings.Contains(report.Errors[0], "[redacted]") {
@@ -239,7 +240,7 @@ func TestSchedulerFailureBacksOffAndSanitizesError(t *testing.T) {
 		if def.FailureCount != i || def.Status != "failed" || def.LastError == "" {
 			t.Fatalf("attempt %d definition = %+v", i, def)
 		}
-		if strings.Contains(def.LastError, "super-secret") || strings.Contains(def.LastError, "abc") {
+		if strings.Contains(def.LastError, "super-secret") || strings.Contains(def.LastError, failingSecret) {
 			t.Fatalf("definition error leaked secret: %q", def.LastError)
 		}
 		if def.Cursor != "" {
@@ -287,7 +288,7 @@ func TestSchedulerFailureBacksOffAndSanitizesError(t *testing.T) {
 		t.Fatalf("expected 7 runs, got %d", len(runs))
 	}
 	for _, run := range runs {
-		if strings.Contains(run.Error, "super-secret") || strings.Contains(run.Error, "abc") {
+		if strings.Contains(run.Error, "super-secret") || strings.Contains(run.Error, failingSecret) {
 			t.Fatalf("run error leaked secret: %q", run.Error)
 		}
 		if run.Status == "failed" && run.CursorAfter != run.CursorBefore {
@@ -307,7 +308,7 @@ func TestSchedulerFailureBacksOffAndSanitizesError(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(payload), "super-secret") || strings.Contains(string(payload), "abc") {
+		if strings.Contains(string(payload), "super-secret") || strings.Contains(string(payload), failingSecret) {
 			t.Fatalf("audit event leaked secret: %s", payload)
 		}
 	}
