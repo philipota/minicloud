@@ -126,6 +126,16 @@ func TestRuntimeInjectedAdaptersAndErrors(t *testing.T) {
 	if _, ok := rt.Adapter(ServiceVPN); ok {
 		t.Fatal("unexpected vpn adapter")
 	}
+	if !rt.Configured(ServiceChat) {
+		t.Fatal("chat should be configured")
+	}
+	if rt.Configured(ServiceVPN) {
+		t.Fatal("vpn should not be configured")
+	}
+	var nilRuntime *Runtime
+	if nilRuntime.Configured(ServiceChat) {
+		t.Fatal("nil runtime should not report configured adapter")
+	}
 	if err := rt.Ensure(ctx, domain.SharedServiceAccount{
 		TenantUID: "t1", PrincipalUID: "u1", ServiceID: ServiceVPN, ExternalID: "t1:alice@vpn",
 	}); !errors.Is(err, ErrServiceNotConfigured) {

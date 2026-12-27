@@ -8,7 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/store"
 )
 
 func TestBootstrapAndFirstRunSetup(t *testing.T) {
@@ -51,6 +56,113 @@ func TestBootstrapAndFirstRunSetup(t *testing.T) {
 	defer resp2.Body.Close()
 	if resp2.StatusCode == 201 {
 		t.Fatal("setup replay allowed")
+	}
+}
+
+func clearBootstrapSharedServiceEnv(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{
+		"MINICLOUD_CHAT_BACKEND_URL", "MINICLOUD_CHAT_BEARER_TOKEN", "MINICLOUD_CHAT_CA_PEM", "MINICLOUD_CHAT_DOMAIN",
+		"MINICLOUD_DRIVE_BACKEND_URL", "MINICLOUD_DRIVE_BEARER_TOKEN", "MINICLOUD_DRIVE_CA_PEM",
+		"MINICLOUD_MEET_BACKEND_URL", "MINICLOUD_MEET_BEARER_TOKEN", "MINICLOUD_MEET_CA_PEM",
+		"MINICLOUD_MEET_AUDIENCE", "MINICLOUD_MEET_ISSUER", "MINICLOUD_MEET_DOMAIN",
+		"MINICLOUD_MEET_JWT_SECRET", "MINICLOUD_MEET_PUBLIC_URL",
+		"MINICLOUD_VPN_BACKEND_URL", "MINICLOUD_VPN_BEARER_TOKEN", "MINICLOUD_VPN_CA_PEM",
+		"MINICLOUD_VPN_ENDPOINT", "MINICLOUD_VPN_SERVER_PUBLIC_KEY", "MINICLOUD_VPN_DNS",
+		"MINICLOUD_VPN_ALLOWED_IPS", "MINICLOUD_VPN_MAX_PEERS", "MINICLOUD_VPN_KEEPALIVE",
+	} {
+		t.Setenv(key, "")
+	}
+}
+
+func TestOpenControllerRegistersSharedDirectoryJob(t *testing.T) {
+	ctx := context.Background()
+	dir := filepath.Join(t.TempDir(), "state")
+	if _, err := Bootstrap(ctx, Options{StateDir: dir, ListenAddr: "127.0.0.1:0", PublicURL: "https://cloud.example"}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open("file:" + filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenantUID, err := domain.NewUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateTenant(ctx, domain.Tenant{UID: tenantUID, Name: "acme"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpsertUserBySubject(ctx, tenantUID, "alice", "alice@example.test", "Alice", nil); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+
+	var mu sync.Mutex
+	puts := 0
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/api/v1/accounts/") {
+			mu.Lock()
+			puts++
+			mu.Unlock()
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer backend.Close()
+	clearBootstrapSharedServiceEnv(t)
+	t.Setenv("MINICLOUD_CHAT_BACKEND_URL", backend.URL)
+
+	eng, err := OpenController(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixedNow := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+	report, err := eng.RunOnce(ctx, fixedNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Jobs.Definitions != 4 || report.Jobs.Runs != 4 || report.Jobs.Succeeded != 4 ||
+		report.Jobs.Failed != 0 || len(report.Jobs.Errors) != 0 {
+		t.Fatalf("unexpected jobs report=%+v", report.Jobs)
+	}
+	mu.Lock()
+	gotPuts := puts
+	mu.Unlock()
+	if gotPuts != 1 {
+		t.Fatalf("chat backend PUT calls=%d want=1", gotPuts)
+	}
+
+	verify, err := store.Open("file:" + filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer verify.Close()
+	def, err := verify.GetJobDefinition(ctx, "directory-sync-shared", "tenant:"+tenantUID+"/service:chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if def.TenantUID != tenantUID || def.Status != "succeeded" || def.Cursor == "" {
+		t.Fatalf("unexpected definition=%+v", def)
+	}
+}
+
+func TestOpenServerAttachesSharedServiceRuntime(t *testing.T) {
+	ctx := context.Background()
+	dir := filepath.Join(t.TempDir(), "state")
+	if _, err := Bootstrap(ctx, Options{StateDir: dir, ListenAddr: "127.0.0.1:0", PublicURL: "https://cloud.example"}); err != nil {
+		t.Fatal(err)
+	}
+	clearBootstrapSharedServiceEnv(t)
+	t.Setenv("MINICLOUD_CHAT_BACKEND_URL", "https://chat.example.test")
+	srv, err := OpenServer(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	rt := srv.SharedServicesRuntime()
+	if rt == nil || !rt.Configured("chat") {
+		t.Fatalf("server shared runtime not attached: %+v", rt)
 	}
 }
 

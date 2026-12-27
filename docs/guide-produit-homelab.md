@@ -316,9 +316,14 @@ de permissions RBAC dédiées (`shared/chat/use`, `shared/meet/create`,
 `shared/drive/use`, `shared/vpn/connect`), d'un registre de comptes
 automatiquement synchronisés avec les utilisateurs actifs, d'une configuration
 persistée versionnée (avec `ETag`/`If-Match`, champs sensibles refusés) et
-d'actions de resynchronisation. Sans adaptateur backend configuré côté serveur,
-la resynchronisation renvoie `not_configured` et les opérations VPN/Meet
-spécifiques peuvent être indisponibles ou utiliser le fallback contrôlé.
+d'actions de resynchronisation. La projection des comptes vers les backends
+est asynchrone (job récurrent `directory-sync-shared`, voir
+[Services partagés](operations/shared-services.md)) : les suppressions laissent
+un tombstone `Deleted` rejoué jusqu'à confirmation du backend, et les services
+sans adaptateur configuré sont ignorés sans erreur. Sans adaptateur backend
+configuré côté serveur, la resynchronisation renvoie `not_configured` et les
+opérations VPN/Meet spécifiques peuvent être indisponibles ou utiliser le
+fallback contrôlé.
 `dbstudio` est un service plateforme à part : il n'a ni registre de comptes
 partagés ni configuration `shared-services`, mais utilise
 `shared/dbstudio/use` + `databases/read` et déploie son propre conteneur

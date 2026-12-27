@@ -105,6 +105,30 @@ func (f GroupMemberFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value,
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.GroupMemberMutation", m)
 }
 
+// The JobDefinitionFunc type is an adapter to allow the use of ordinary
+// function as JobDefinition mutator.
+type JobDefinitionFunc func(context.Context, *ent.JobDefinitionMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f JobDefinitionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.JobDefinitionMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.JobDefinitionMutation", m)
+}
+
+// The JobRunFunc type is an adapter to allow the use of ordinary
+// function as JobRun mutator.
+type JobRunFunc func(context.Context, *ent.JobRunMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f JobRunFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.JobRunMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.JobRunMutation", m)
+}
+
 // The LeaderLeaseFunc type is an adapter to allow the use of ordinary
 // function as LeaderLease mutator.
 type LeaderLeaseFunc func(context.Context, *ent.LeaderLeaseMutation) (ent.Value, error)

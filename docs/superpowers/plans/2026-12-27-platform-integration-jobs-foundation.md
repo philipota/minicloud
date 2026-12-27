@@ -179,6 +179,7 @@ git commit -m "feat(store): add persistent background job state"
 **Files:**
 - Create: `internal/jobs/handler.go`
 - Create: `internal/jobs/scheduler.go`
+- Create: `internal/jobs/redact.go`
 - Test: `internal/jobs/scheduler_test.go`
 
 **Interfaces:**
@@ -198,7 +199,7 @@ git commit -m "feat(store): add persistent background job state"
 
 Using a real temp SQLite store and fake handler:
 - `TestSchedulerSeedsRunsAndAdvancesCursor`: handler Scopes returns `[{Key:"tenant:t1", TenantUID:"t1"}]`; first `RunOnce(now)` creates definition (`NextRunAt=now` initial not due? Define `EnsureJobDefinition` seeds with `NextRunAt = now.Add(-time.Second)` or scheduler treats zero next_run as due) and executes once preserving cursor `c1`; second `RunOnce(now+1s)` with interval 30s does not run; third at `now+31s` runs with cursor `c1`.
-- `TestSchedulerFailureBacksOffAndSanitizesError`: handler returns error containing `Bearer super-secret` and `password=abc`; `RunOnce` stores sanitized error without secrets, `FailureCount=1`, `NextRunAt=now+backoff`; next due attempt failure increments and backoff grows capped at 15m; success resets failure count/cursor.
+- `TestSchedulerFailureBacksOffAndSanitizesError`: handler returns an error containing a deliberately fake bearer token and credential assignment generated in the test (never real credential material); `RunOnce` persists the redacted error and sets `FailureCount=1` and `NextRunAt=now+backoff`; next due attempt failure increments and backoff grows capped at 15m; success resets failure count/cursor.
 - `TestSchedulerManualTriggerQueuesAndRuns`: `Trigger` creates queued `JobRun` with `Trigger:"manual"`; `RunOnce` executes queued run even when definition not due; queued run while another run same definition? test status ordering.
 - `TestSchedulerScopeIsolationAndLimit`: two scopes, one handler failure does not prevent the other scope from running; `DefaultBatchSize`/store limit respected; `Report` counters correct; audit has no secret.
 
@@ -218,7 +219,7 @@ Expected: FAIL (package/symbols undefined).
    - failure: sanitized error, `Status:"failed"`, `FailureCount++`, backoff `= interval * 2^(FailureCount-1)` capped at `15 * time.Minute`, `NextRunAt=now+backoff`, `LastStatus="failed"`.
    - `Result` counters copied into run; `Processed/Succeeded/Failed/Skipped` report totals.
 5. `Trigger` validates handler exists and definition exists for job/scope; creates queued run with fresh UID, `CreatedAt=UpdatedAt=now`, `Trigger:"manual"`; returns it.
-6. Error sanitizer: reuse regex redaction logic from `internal/controller/shared_services.go` (do not import controller; duplicate small helper or move to `internal/jobs/redact.go`) and cap 512 chars. Audit `jobs.run.manual` on Trigger and `jobs.run` on terminal success/failure only when status transitions/action occurs; no secrets.
+6. Error sanitizer: implement `jobs.SanitizeError(err error) string` in `internal/jobs/redact.go` (same redaction rules as the shared-services sanitizer, 512-char cap, no duplicated regex block in scheduler); use it for all run/audit errors. Audit `jobs.run.manual` on Trigger and `jobs.run` on terminal success/failure only when status transitions/action occurs; no secrets.
 
 - [ ] **Step 4: Run tests and commit**
 
@@ -236,6 +237,7 @@ git commit -m "feat(jobs): add persistent scheduler with retries and manual runs
 
 **Files:**
 - Modify: `internal/controller/controller.go` (Deps add `Jobs *jobs.Scheduler`; Report add `Jobs jobs.Report`; call `RunOnce`)
+- Modify: `internal/controller/shared_services.go` (`sanitizeSharedServiceError` delegates to `jobs.SanitizeError` from Task 3; remove duplicate regex block)
 - Modify: `internal/bootstrap/bootstrap.go` (construct scheduler for server/controller; expose shared-services runtime builder to controller if needed in Task 7)
 - Modify: `internal/server/server.go` (Deps add `Jobs *jobs.Scheduler`; store for API in Task 8)
 - Test: `internal/controller/controller_jobs_test.go`
@@ -265,11 +267,11 @@ In `controller.Engine.RunOnce`, after shared/DBStudio and before or after resour
 
 - [ ] **Step 4: Run tests and commit**
 
-Run: `gofmt -w internal/controller/controller.go internal/bootstrap/bootstrap.go internal/server/server.go && go test ./internal/controller ./internal/server -run 'ControllerRuns|Server' -count=1`
+Run: `gofmt -w internal/controller/controller.go internal/controller/shared_services.go internal/bootstrap/bootstrap.go internal/server/server.go && go test ./internal/controller ./internal/server -run 'ControllerRuns|Server|Shared' -count=1`
 Expected: PASS.
 
 ```bash
-git add internal/controller/controller.go internal/controller/controller_jobs_test.go internal/bootstrap/bootstrap.go internal/server/server.go
+git add internal/controller/controller.go internal/controller/controller_jobs_test.go internal/controller/shared_services.go internal/bootstrap/bootstrap.go internal/server/server.go
 git commit -m "feat(controller): run persistent job scheduler in autonomy loop"
 ```
 
@@ -335,7 +337,7 @@ git commit -m "feat(sharedservices): enrich account profiles and add backfill"
   - `domain.SharedServiceAccount` tombstone uses `Status == "Deleted"`; existing `CreatedAt`/`UpdatedAt` remain.
   - `Store.MarkSharedServiceAccountsDeleted(ctx, tenantUID, principalUID string) error`
   - `Store.PurgeSharedServiceAccount(ctx, uid string) error`
-  - `Store.ListSharedServiceAccountsAll(ctx, tenantUID, serviceID string) ([]domain.SharedServiceAccount, error)` (includes `Deleted`); existing `ListSharedServiceAccounts` hides `Deleted` so API/list unchanged.
+  - `Store.ListSharedServiceAccountsAll(ctx, tenantUID, serviceID string) ([]domain.SharedServiceAccount, error)` (includes `Deleted` and applies the same profile/name/email/effective-groups enrichment as `ListSharedServiceAccounts`); existing `ListSharedServiceAccounts` hides `Deleted` so API/list unchanged.
   - `controller.SharedServicesReport` gains `Skipped int` (additive JSON).
 
 - [ ] **Step 1: Write failing tests**

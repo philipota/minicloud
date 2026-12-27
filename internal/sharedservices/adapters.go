@@ -51,6 +51,7 @@ type Account struct {
 	Name         string
 	Email        string
 	Groups       []string
+	Roles        []string
 	Quota        int64
 	Disabled     bool
 }
@@ -65,6 +66,10 @@ func AccountFromDomain(a domain.SharedServiceAccount) Account {
 		ServiceID:    a.ServiceID,
 		ExternalID:   a.ExternalID,
 		Status:       a.Status,
+		Name:         a.Name,
+		Email:        a.Email,
+		Groups:       append([]string(nil), a.Groups...),
+		Roles:        append([]string(nil), a.Roles...),
 	}
 }
 
@@ -97,6 +102,7 @@ type accountPayload struct {
 	Name         string   `json:"name,omitempty"`
 	Email        string   `json:"email,omitempty"`
 	Groups       []string `json:"groups,omitempty"`
+	Roles        []string `json:"roles"`
 	Disabled     bool     `json:"disabled"`
 }
 
@@ -104,8 +110,13 @@ func baseAccountPayload(service string, a Account, disabled bool) accountPayload
 	if a.Groups == nil {
 		a.Groups = []string{}
 	}
+	if a.Roles == nil {
+		a.Roles = []string{}
+	}
 	groups := make([]string, len(a.Groups))
 	copy(groups, a.Groups)
+	roles := make([]string, len(a.Roles))
+	copy(roles, a.Roles)
 	return accountPayload{
 		ServiceID:    service,
 		ExternalID:   strings.TrimSpace(a.ExternalID),
@@ -114,6 +125,7 @@ func baseAccountPayload(service string, a Account, disabled bool) accountPayload
 		Name:         strings.TrimSpace(a.Name),
 		Email:        strings.TrimSpace(a.Email),
 		Groups:       groups,
+		Roles:        roles,
 		Disabled:     disabled,
 	}
 }

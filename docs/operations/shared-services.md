@@ -86,10 +86,13 @@ Limites honnêtes :
   enregistrées dans `server.go` et présentes dans `/api/v1/openapi.json`.
 - La resynchronisation n'exécute un travail réel que si un adaptateur runtime est
   injecté/configure (`MINICLOUD_*_BACKEND_URL` ou `AttachSharedServicesRuntime`) ; sinon
-  elle renvoie `status: not_configured` sans échouer.
+  elle renvoie `status: not_configured` sans échouer. La projection continue
+  des comptes est assurée en arrière-plan par le job `directory-sync-shared`
+  (voir section dédiée).
 - Les comptes exposés par `GET /shared-services/{service}/accounts` restent en lecture
   seule : aucune route de création/mise à jour/désactivation manuelle n'existe ; le
-  cycle de vie suit les utilisateurs et la resynchronisation réconcilie les comptes
+  cycle de vie suit les utilisateurs de façon asynchrone (état désiré + job
+  `directory-sync-shared`) et la resynchronisation réconcilie les comptes
   existants.
 
 ## Comptes automatiques (Chat, Meet, Drive, VPN)
@@ -102,6 +105,117 @@ Limites honnêtes :
 - CLI : `minicloudctl platform shared-accounts [--service chat|meet|drive|vpn]`.
 - Terraform : data sources `minicloud_shared_service_accounts` et
   `minicloud_shared_service_access`.
+
+## Cycle de vie asynchrone, tombstones et job `directory-sync-shared`
+
+Les mutations utilisateur (création, mise à jour, désactivation, suppression,
+groupes, rôles) persistent l'état désiré dans le registre
+`SharedServiceAccount` et rendent la main immédiatement : aucune mutation
+utilisateur n'appelle synchroneusement un adaptateur de service partagé depuis
+un handler HTTP. Les routes d'administration explicites de resynchronisation
+(`POST .../shared-services/{service}/accounts/resync`, alias, et
+`POST .../shared-services/resync`) restent en revanche synchrones : elles
+appellent `rt.Sync` par compte puis `ReconcileService` pendant la requête et
+attendent le résultat avant de répondre. La projection continue vers les
+backends est assurée par le planificateur de jobs persistants (`internal/jobs`,
+modèles Ent `JobDefinition`/`JobRun`, tables `job_definitions`/`job_runs`) qui
+enregistre le handler `directory-sync-shared` :
+
+- un scope isolé par couple tenant/service
+  (`tenant:<tenantUid>/service:<chat|meet|drive|vpn>`) avec métadonnées
+  `TenantUID`/`InstanceUID`, intervalle par défaut 30 s et lot de 500 comptes
+  avec curseur rotatif ; un échec sur un service ou un tenant ne fait reculer
+  que le backoff de son propre scope ;
+- avant chaque passe, les comptes manquants du tenant/service sont backfillés
+  de façon idempotente (`BackfillSharedServiceAccountsFor`, utilisé aussi par
+  le backfill global `BackfillSharedServiceAccounts`) ;
+- chaque compte est résolu avec son profil (`Name`, `Email`) et ses groupes
+  effectifs (`EffectiveGroups` : groupes explicites, claims et groupes
+  imbriqués) ; le champ `roles` est transmis comme tableau, actuellement vide
+  par défaut (le calcul des rôles applicatifs par service relève des vagues
+  suivantes) ; ces champs transitoires ne sont jamais sérialisés dans l'API
+  des comptes et aucun `passwordHash`, secret ou clé privée n'est exposé ;
+- un service sans adaptateur configuré est ignoré (`skipped`) : son compte
+  reste enregistré, aucune erreur n'est émise et les ticks successifs répétés
+  n'ajoutent pas d'audit ; les routes de resynchronisation existantes
+  continuent de répondre `status: not_configured` sans échouer ;
+- un échec par compte est isolé et agrégé dans une erreur expurgée ; le run
+  passe en `failed`, le curseur conserve la progression partielle (au moins un
+  compte `succeeded` ou `skipped`) et le scheduler réessaie avec un backoff
+  exponentiel borné à 15 min ; une panne d'un scope ne bloque pas les autres ;
+- l'exécution est au moins une fois et idempotente ; le scheduler audite
+  `jobs.run` de façon anti-spam : un run planifié réussi n'est audité que lors
+  d'une transition de statut de la définition (par exemple premier succès
+  `pending → succeeded`, reprise `failed → succeeded`) et chaque échec est
+  audité ; les ticks planifiés réussis ou entièrement `skipped` répétés
+  n'ajoutent aucun événement. Le déclenchement manuel est audité au moment de
+  la mise en file (`jobs.run.manual`) et un run manuel en échec ajoute un
+  audit `jobs.run` (pas de doublon `jobs.run` pour un run manuel réussi). Tous
+  les audits sont expurgés de tout secret.
+
+### Tombstones de suppression
+
+- La suppression d'un utilisateur retire immédiatement ses jetons, refresh
+  tokens, attributions de rôles, appartenances aux groupes et son principal
+  MiniCloud (l'accès MiniCloud est donc révoqué immédiatement), et marque ses
+  lignes `SharedServiceAccount` en statut `Deleted` dans la même transaction.
+- Le tombstone reste masqué des surfaces de lecture (`GET .../accounts` filtre
+  `Deleted`) mais reste visible du réconciliateur asynchrone
+  (`ListSharedServiceAccountsAll`).
+- `directory-sync-shared` appelle l'opération `Delete` de l'adaptateur ; la
+  ligne n'est purgée qu'après confirmation du backend. Si le backend est
+  indisponible, le tombstone est conservé et rejoué aux ticks suivants avec
+  retry/backoff (chaque échec est audité, pas les ticks réussis répétés) ; les
+  mises à jour ordinaires d'un principal ne ressuscitent jamais un tombstone.
+- Aucun contenu ni donnée applicative (dépôts, fichiers, réunions) n'est
+  supprimé par le scheduler ; seule la suppression du compte backend est
+  demandée.
+- Limite actuelle : il n'existe pas encore d'état persisté dédié
+  `pendingRevocation` avec échéance/SLA de 30 s distinct des tombstones
+  `Deleted` ; la révocation immédiate de l'accès MiniCloud et le retry
+  asynchrone de la suppression backend sont couverts par le flux ci-dessus.
+
+### API, CLI et portail des jobs
+
+- `GET /api/v1/jobs` (`settings/read`, scope tenant) renvoie uniquement les
+  définitions et runs possédés par le tenant de l'appelant : définitions
+  persistées (`jobName`, `tenantUid` additif, `scopeKey`, `enabled`,
+  `intervalSeconds`, `cursor`, `status`, `lastError`, `failureCount`,
+  `nextRunAt`, `lastRunAt`, `lastSucceededAt`) et les 50 derniers runs (`uid`,
+  `jobName`, `tenantUid` additif, `scopeKey`, `trigger`, `status`, compteurs
+  `processed`/`succeeded`/`failed`/`skipped`, `error`, horodatages), avec
+  erreurs expurgées à la lecture. Les définitions `platform` sans
+  `tenant_uid` restent internes et ne sont pas exposées à cette route.
+- `POST /api/v1/jobs/{name}/run` (`settings/manage`, scope tenant) accepte un
+  corps optionnel `{"scopeKey":"platform"}` (défaut `platform` pour les jobs
+  génériques ; les scopes du job `directory-sync-shared` sont de la forme
+  `tenant:<tenantUid>/service:<service>`) et met un run en file (`202 Accepted`,
+  `trigger: "manual"`, `status: "queued"`, `tenantUid` additif) ; le run est
+  exécuté par le contrôleur au tick suivant, jamais en concurrence avec un run
+  du même scope. Un job/scope inexistant ou appartenant à un autre tenant
+  répond `404` ; `400` si le corps est invalide ; audit `jobs.trigger` sans
+  secret. Si le scheduler n'est pas monté, les routes répondent `503`.
+- Fiabilité du scheduler : au début de chaque tick (sous lease leader), les
+  runs `running` bloqués depuis plus de 10 min sont marqués `failed`
+  (expurgé, `finishedAt` renseigné, audit `jobs.run`) et les runs `queued`
+  de plus de 1 h sont expirés de la même façon ; ils deviennent ensuite
+  purgeables par `PurgeJobRuns`. Une définition dont le handler est retiré ou
+  dont le scope n'est plus retourné par `Scopes` est désactivée avec
+  `status: "orphaned"` au lieu d'échouer/auditer à chaque tick, puis réactivée
+  si le scope revient ; une erreur transitoire de `Scopes` saute simplement le
+  tick sans exécuter la définition ni l'orpheliner. `EnsureJobDefinition`
+  rafraîchit `interval_seconds`/`batch_size`/`tenant_uid` des définitions
+  existantes sans écraser curseur, compteurs, horodatages ni état runtime.
+- CLI : `minicloudctl platform jobs list [--output table|json]` et
+  `minicloudctl platform jobs run --name <job> [--scope <scope>]`.
+- Portail : **Plateforme → Services MiniCloud → Jobs récurrents** affiche
+  job, portée, statut, intervalle, prochaine exécution et dernière erreur, avec
+  rafraîchissement et bouton **Lancer**.
+- Le socle est générique (SaaS/PaaS/natif) et ne contient pas encore les vagues
+  d'intégration métier (Git SaaS/PaaS, credentials non-OIDC, services natifs) ;
+  la spec et le plan `2026-12-27-platform-integration-jobs-*` servent de
+  référence pour ces vagues. Le contrôleur conserve par ailleurs le rapport de
+  compatibilité `sharedServices` de son cycle d'autonomie en plus du scheduler.
 
 ## MiniCloud Chat
 

@@ -22,6 +22,8 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/directoryblock"
 	"github.com/philipota/minicloud/internal/store/ent/federatedidentitycredential"
 	"github.com/philipota/minicloud/internal/store/ent/groupmember"
+	"github.com/philipota/minicloud/internal/store/ent/jobdefinition"
+	"github.com/philipota/minicloud/internal/store/ent/jobrun"
 	"github.com/philipota/minicloud/internal/store/ent/leaderlease"
 	"github.com/philipota/minicloud/internal/store/ent/managedidentity"
 	"github.com/philipota/minicloud/internal/store/ent/oauthapprole"
@@ -78,6 +80,10 @@ type Client struct {
 	FederatedIdentityCredential *FederatedIdentityCredentialClient
 	// GroupMember is the client for interacting with the GroupMember builders.
 	GroupMember *GroupMemberClient
+	// JobDefinition is the client for interacting with the JobDefinition builders.
+	JobDefinition *JobDefinitionClient
+	// JobRun is the client for interacting with the JobRun builders.
+	JobRun *JobRunClient
 	// LeaderLease is the client for interacting with the LeaderLease builders.
 	LeaderLease *LeaderLeaseClient
 	// ManagedIdentity is the client for interacting with the ManagedIdentity builders.
@@ -163,6 +169,8 @@ func (c *Client) init() {
 	c.DirectoryBlock = NewDirectoryBlockClient(c.config)
 	c.FederatedIdentityCredential = NewFederatedIdentityCredentialClient(c.config)
 	c.GroupMember = NewGroupMemberClient(c.config)
+	c.JobDefinition = NewJobDefinitionClient(c.config)
+	c.JobRun = NewJobRunClient(c.config)
 	c.LeaderLease = NewLeaderLeaseClient(c.config)
 	c.ManagedIdentity = NewManagedIdentityClient(c.config)
 	c.OAuthAppRole = NewOAuthAppRoleClient(c.config)
@@ -296,6 +304,8 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		DirectoryBlock:              NewDirectoryBlockClient(cfg),
 		FederatedIdentityCredential: NewFederatedIdentityCredentialClient(cfg),
 		GroupMember:                 NewGroupMemberClient(cfg),
+		JobDefinition:               NewJobDefinitionClient(cfg),
+		JobRun:                      NewJobRunClient(cfg),
 		LeaderLease:                 NewLeaderLeaseClient(cfg),
 		ManagedIdentity:             NewManagedIdentityClient(cfg),
 		OAuthAppRole:                NewOAuthAppRoleClient(cfg),
@@ -356,6 +366,8 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		DirectoryBlock:              NewDirectoryBlockClient(cfg),
 		FederatedIdentityCredential: NewFederatedIdentityCredentialClient(cfg),
 		GroupMember:                 NewGroupMemberClient(cfg),
+		JobDefinition:               NewJobDefinitionClient(cfg),
+		JobRun:                      NewJobRunClient(cfg),
 		LeaderLease:                 NewLeaderLeaseClient(cfg),
 		ManagedIdentity:             NewManagedIdentityClient(cfg),
 		OAuthAppRole:                NewOAuthAppRoleClient(cfg),
@@ -419,15 +431,15 @@ func (c *Client) Close() error {
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.AuditEvent, c.AuthFlow, c.ClockTick, c.ControlKey, c.CredentialLease,
-		c.DirectoryBlock, c.FederatedIdentityCredential, c.GroupMember, c.LeaderLease,
-		c.ManagedIdentity, c.OAuthAppRole, c.OAuthAppRoleMapping, c.OAuthClient,
-		c.OAuthConsent, c.OAuthRefreshToken, c.Operation, c.OperationIdempotency,
-		c.Principal, c.PrincipalMFA, c.Project, c.RateLimitBucket, c.Resource,
-		c.ResourceBackup, c.ResourceGroup, c.ResourceIdentityAssignment,
-		c.ResourceLock, c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting,
-		c.SetupToken, c.SharedMeeting, c.SharedServiceAccount, c.Subscription,
-		c.Tenant, c.Token, c.TransitKey, c.TransitKeyVersion, c.VaultSet,
-		c.VaultSetVersion, c.WebSession,
+		c.DirectoryBlock, c.FederatedIdentityCredential, c.GroupMember,
+		c.JobDefinition, c.JobRun, c.LeaderLease, c.ManagedIdentity, c.OAuthAppRole,
+		c.OAuthAppRoleMapping, c.OAuthClient, c.OAuthConsent, c.OAuthRefreshToken,
+		c.Operation, c.OperationIdempotency, c.Principal, c.PrincipalMFA, c.Project,
+		c.RateLimitBucket, c.Resource, c.ResourceBackup, c.ResourceGroup,
+		c.ResourceIdentityAssignment, c.ResourceLock, c.RoleAssignment,
+		c.RoleDefinition, c.Secret, c.Setting, c.SetupToken, c.SharedMeeting,
+		c.SharedServiceAccount, c.Subscription, c.Tenant, c.Token, c.TransitKey,
+		c.TransitKeyVersion, c.VaultSet, c.VaultSetVersion, c.WebSession,
 	} {
 		n.Use(hooks...)
 	}
@@ -438,15 +450,15 @@ func (c *Client) Use(hooks ...Hook) {
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.AuditEvent, c.AuthFlow, c.ClockTick, c.ControlKey, c.CredentialLease,
-		c.DirectoryBlock, c.FederatedIdentityCredential, c.GroupMember, c.LeaderLease,
-		c.ManagedIdentity, c.OAuthAppRole, c.OAuthAppRoleMapping, c.OAuthClient,
-		c.OAuthConsent, c.OAuthRefreshToken, c.Operation, c.OperationIdempotency,
-		c.Principal, c.PrincipalMFA, c.Project, c.RateLimitBucket, c.Resource,
-		c.ResourceBackup, c.ResourceGroup, c.ResourceIdentityAssignment,
-		c.ResourceLock, c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting,
-		c.SetupToken, c.SharedMeeting, c.SharedServiceAccount, c.Subscription,
-		c.Tenant, c.Token, c.TransitKey, c.TransitKeyVersion, c.VaultSet,
-		c.VaultSetVersion, c.WebSession,
+		c.DirectoryBlock, c.FederatedIdentityCredential, c.GroupMember,
+		c.JobDefinition, c.JobRun, c.LeaderLease, c.ManagedIdentity, c.OAuthAppRole,
+		c.OAuthAppRoleMapping, c.OAuthClient, c.OAuthConsent, c.OAuthRefreshToken,
+		c.Operation, c.OperationIdempotency, c.Principal, c.PrincipalMFA, c.Project,
+		c.RateLimitBucket, c.Resource, c.ResourceBackup, c.ResourceGroup,
+		c.ResourceIdentityAssignment, c.ResourceLock, c.RoleAssignment,
+		c.RoleDefinition, c.Secret, c.Setting, c.SetupToken, c.SharedMeeting,
+		c.SharedServiceAccount, c.Subscription, c.Tenant, c.Token, c.TransitKey,
+		c.TransitKeyVersion, c.VaultSet, c.VaultSetVersion, c.WebSession,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -471,6 +483,10 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.FederatedIdentityCredential.mutate(ctx, m)
 	case *GroupMemberMutation:
 		return c.GroupMember.mutate(ctx, m)
+	case *JobDefinitionMutation:
+		return c.JobDefinition.mutate(ctx, m)
+	case *JobRunMutation:
+		return c.JobRun.mutate(ctx, m)
 	case *LeaderLeaseMutation:
 		return c.LeaderLease.mutate(ctx, m)
 	case *ManagedIdentityMutation:
@@ -1603,6 +1619,272 @@ func (c *GroupMemberClient) mutate(ctx context.Context, m *GroupMemberMutation) 
 		return (&GroupMemberDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown GroupMember mutation op: %q", m.Op())
+	}
+}
+
+// JobDefinitionClient is a client for the JobDefinition schema.
+type JobDefinitionClient struct {
+	config
+}
+
+// NewJobDefinitionClient returns a client for the JobDefinition from the given config.
+func NewJobDefinitionClient(c config) *JobDefinitionClient {
+	return &JobDefinitionClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `jobdefinition.Hooks(f(g(h())))`.
+func (c *JobDefinitionClient) Use(hooks ...Hook) {
+	c.hooks.JobDefinition = append(c.hooks.JobDefinition, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `jobdefinition.Intercept(f(g(h())))`.
+func (c *JobDefinitionClient) Intercept(interceptors ...Interceptor) {
+	c.inters.JobDefinition = append(c.inters.JobDefinition, interceptors...)
+}
+
+// Create returns a builder for creating a JobDefinition entity.
+func (c *JobDefinitionClient) Create() *JobDefinitionCreate {
+	mutation := newJobDefinitionMutation(c.config, OpCreate)
+	return &JobDefinitionCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of JobDefinition entities.
+func (c *JobDefinitionClient) CreateBulk(builders ...*JobDefinitionCreate) *JobDefinitionCreateBulk {
+	return &JobDefinitionCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *JobDefinitionClient) MapCreateBulk(slice any, setFunc func(*JobDefinitionCreate, int)) *JobDefinitionCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &JobDefinitionCreateBulk{err: fmt.Errorf("calling to JobDefinitionClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*JobDefinitionCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &JobDefinitionCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for JobDefinition.
+func (c *JobDefinitionClient) Update() *JobDefinitionUpdate {
+	mutation := newJobDefinitionMutation(c.config, OpUpdate)
+	return &JobDefinitionUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *JobDefinitionClient) UpdateOne(_m *JobDefinition) *JobDefinitionUpdateOne {
+	mutation := newJobDefinitionMutation(c.config, OpUpdateOne, withJobDefinition(_m))
+	return &JobDefinitionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *JobDefinitionClient) UpdateOneID(id int) *JobDefinitionUpdateOne {
+	mutation := newJobDefinitionMutation(c.config, OpUpdateOne, withJobDefinitionID(id))
+	return &JobDefinitionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for JobDefinition.
+func (c *JobDefinitionClient) Delete() *JobDefinitionDelete {
+	mutation := newJobDefinitionMutation(c.config, OpDelete)
+	return &JobDefinitionDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *JobDefinitionClient) DeleteOne(_m *JobDefinition) *JobDefinitionDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *JobDefinitionClient) DeleteOneID(id int) *JobDefinitionDeleteOne {
+	builder := c.Delete().Where(jobdefinition.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &JobDefinitionDeleteOne{builder}
+}
+
+// Query returns a query builder for JobDefinition.
+func (c *JobDefinitionClient) Query() *JobDefinitionQuery {
+	return &JobDefinitionQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeJobDefinition},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a JobDefinition entity by its id.
+func (c *JobDefinitionClient) Get(ctx context.Context, id int) (*JobDefinition, error) {
+	return c.Query().Where(jobdefinition.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *JobDefinitionClient) GetX(ctx context.Context, id int) *JobDefinition {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *JobDefinitionClient) Hooks() []Hook {
+	return c.hooks.JobDefinition
+}
+
+// Interceptors returns the client interceptors.
+func (c *JobDefinitionClient) Interceptors() []Interceptor {
+	return c.inters.JobDefinition
+}
+
+func (c *JobDefinitionClient) mutate(ctx context.Context, m *JobDefinitionMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&JobDefinitionCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&JobDefinitionUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&JobDefinitionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&JobDefinitionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown JobDefinition mutation op: %q", m.Op())
+	}
+}
+
+// JobRunClient is a client for the JobRun schema.
+type JobRunClient struct {
+	config
+}
+
+// NewJobRunClient returns a client for the JobRun from the given config.
+func NewJobRunClient(c config) *JobRunClient {
+	return &JobRunClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `jobrun.Hooks(f(g(h())))`.
+func (c *JobRunClient) Use(hooks ...Hook) {
+	c.hooks.JobRun = append(c.hooks.JobRun, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `jobrun.Intercept(f(g(h())))`.
+func (c *JobRunClient) Intercept(interceptors ...Interceptor) {
+	c.inters.JobRun = append(c.inters.JobRun, interceptors...)
+}
+
+// Create returns a builder for creating a JobRun entity.
+func (c *JobRunClient) Create() *JobRunCreate {
+	mutation := newJobRunMutation(c.config, OpCreate)
+	return &JobRunCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of JobRun entities.
+func (c *JobRunClient) CreateBulk(builders ...*JobRunCreate) *JobRunCreateBulk {
+	return &JobRunCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *JobRunClient) MapCreateBulk(slice any, setFunc func(*JobRunCreate, int)) *JobRunCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &JobRunCreateBulk{err: fmt.Errorf("calling to JobRunClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*JobRunCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &JobRunCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for JobRun.
+func (c *JobRunClient) Update() *JobRunUpdate {
+	mutation := newJobRunMutation(c.config, OpUpdate)
+	return &JobRunUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *JobRunClient) UpdateOne(_m *JobRun) *JobRunUpdateOne {
+	mutation := newJobRunMutation(c.config, OpUpdateOne, withJobRun(_m))
+	return &JobRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *JobRunClient) UpdateOneID(id int) *JobRunUpdateOne {
+	mutation := newJobRunMutation(c.config, OpUpdateOne, withJobRunID(id))
+	return &JobRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for JobRun.
+func (c *JobRunClient) Delete() *JobRunDelete {
+	mutation := newJobRunMutation(c.config, OpDelete)
+	return &JobRunDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *JobRunClient) DeleteOne(_m *JobRun) *JobRunDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *JobRunClient) DeleteOneID(id int) *JobRunDeleteOne {
+	builder := c.Delete().Where(jobrun.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &JobRunDeleteOne{builder}
+}
+
+// Query returns a query builder for JobRun.
+func (c *JobRunClient) Query() *JobRunQuery {
+	return &JobRunQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeJobRun},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a JobRun entity by its id.
+func (c *JobRunClient) Get(ctx context.Context, id int) (*JobRun, error) {
+	return c.Query().Where(jobrun.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *JobRunClient) GetX(ctx context.Context, id int) *JobRun {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *JobRunClient) Hooks() []Hook {
+	return c.hooks.JobRun
+}
+
+// Interceptors returns the client interceptors.
+func (c *JobRunClient) Interceptors() []Interceptor {
+	return c.inters.JobRun
+}
+
+func (c *JobRunClient) mutate(ctx context.Context, m *JobRunMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&JobRunCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&JobRunUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&JobRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&JobRunDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown JobRun mutation op: %q", m.Op())
 	}
 }
 
@@ -5999,8 +6281,8 @@ func (c *WebSessionClient) mutate(ctx context.Context, m *WebSessionMutation) (V
 type (
 	hooks struct {
 		AuditEvent, AuthFlow, ClockTick, ControlKey, CredentialLease, DirectoryBlock,
-		FederatedIdentityCredential, GroupMember, LeaderLease, ManagedIdentity,
-		OAuthAppRole, OAuthAppRoleMapping, OAuthClient, OAuthConsent,
+		FederatedIdentityCredential, GroupMember, JobDefinition, JobRun, LeaderLease,
+		ManagedIdentity, OAuthAppRole, OAuthAppRoleMapping, OAuthClient, OAuthConsent,
 		OAuthRefreshToken, Operation, OperationIdempotency, Principal, PrincipalMFA,
 		Project, RateLimitBucket, Resource, ResourceBackup, ResourceGroup,
 		ResourceIdentityAssignment, ResourceLock, RoleAssignment, RoleDefinition,
@@ -6010,8 +6292,8 @@ type (
 	}
 	inters struct {
 		AuditEvent, AuthFlow, ClockTick, ControlKey, CredentialLease, DirectoryBlock,
-		FederatedIdentityCredential, GroupMember, LeaderLease, ManagedIdentity,
-		OAuthAppRole, OAuthAppRoleMapping, OAuthClient, OAuthConsent,
+		FederatedIdentityCredential, GroupMember, JobDefinition, JobRun, LeaderLease,
+		ManagedIdentity, OAuthAppRole, OAuthAppRoleMapping, OAuthClient, OAuthConsent,
 		OAuthRefreshToken, Operation, OperationIdempotency, Principal, PrincipalMFA,
 		Project, RateLimitBucket, Resource, ResourceBackup, ResourceGroup,
 		ResourceIdentityAssignment, ResourceLock, RoleAssignment, RoleDefinition,

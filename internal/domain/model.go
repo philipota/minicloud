@@ -227,6 +227,10 @@ type SharedServiceAccount struct {
 	LastSyncedAt *time.Time `json:"lastSyncedAt,omitempty"`
 	CreatedAt    time.Time  `json:"createdAt"`
 	UpdatedAt    time.Time  `json:"updatedAt"`
+	Name         string     `json:"-"`
+	Email        string     `json:"-"`
+	Groups       []string   `json:"-"`
+	Roles        []string   `json:"-"`
 }
 
 type SharedMeeting struct {
@@ -298,6 +302,56 @@ type Secret struct {
 	Ciphertext []byte    `json:"-"`
 	Nonce      []byte    `json:"-"`
 	CreatedAt  time.Time `json:"createdAt"`
+}
+
+type JobDefinition struct {
+	JobName         string     `json:"jobName"`
+	TenantUID       string     `json:"tenantUid,omitempty"`
+	ScopeKey        string     `json:"scopeKey"`
+	Status          string     `json:"status"`
+	LastError       string     `json:"lastError,omitempty"`
+	Cursor          string     `json:"cursor"`
+	IntervalSeconds int        `json:"intervalSeconds"`
+	BatchSize       int        `json:"batchSize"`
+	FailureCount    int        `json:"failureCount"`
+	Enabled         bool       `json:"enabled"`
+	NextRunAt       time.Time  `json:"nextRunAt"`
+	LastRunAt       *time.Time `json:"lastRunAt,omitempty"`
+	LastSucceededAt *time.Time `json:"lastSucceededAt,omitempty"`
+	CreatedAt       time.Time  `json:"createdAt"`
+	UpdatedAt       time.Time  `json:"updatedAt"`
+}
+
+type JobDefinitionUpdate struct {
+	NextRunAt       time.Time
+	Cursor          string
+	LastStatus      string
+	LastError       string
+	FailureCount    int
+	Enabled         *bool
+	LastRunAt       *time.Time
+	LastSucceededAt *time.Time
+}
+
+type JobRun struct {
+	UID          string     `json:"uid"`
+	JobName      string     `json:"jobName"`
+	TenantUID    string     `json:"tenantUid,omitempty"`
+	ScopeKey     string     `json:"scopeKey"`
+	Trigger      string     `json:"trigger"`
+	Status       string     `json:"status"`
+	CursorBefore string     `json:"cursorBefore,omitempty"`
+	CursorAfter  string     `json:"cursorAfter,omitempty"`
+	Error        string     `json:"error,omitempty"`
+	Processed    int        `json:"processed"`
+	Succeeded    int        `json:"succeeded"`
+	Failed       int        `json:"failed"`
+	Skipped      int        `json:"skipped"`
+	Attempt      int        `json:"attempt"`
+	StartedAt    *time.Time `json:"startedAt,omitempty"`
+	FinishedAt   *time.Time `json:"finishedAt,omitempty"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	UpdatedAt    time.Time  `json:"updatedAt"`
 }
 
 type PrincipalMFA struct {

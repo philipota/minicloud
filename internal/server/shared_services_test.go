@@ -1,11 +1,13 @@
 package server
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/sharedservices"
 )
 
 func TestPlatformSharedServicesIncludeChatMeetAndDrive(t *testing.T) {
@@ -86,7 +88,8 @@ func TestSharedServiceAccountsFollowUserLifecycle(t *testing.T) {
 	for _, service := range []string{"chat", "meet", "drive", "vpn"} {
 		check(service, "Disabled")
 	}
-	// Deleting removes the registry entries; external adapters receive the same lifecycle event.
+	// Deleting removes the registry entries from the API list; desired deletion
+	// tombstones remain in the store for asynchronous reconciliation.
 	if st, _, _ := e.do("DELETE", "/api/v1/tenants/acme/directory/users/"+uid, e.ownerToken, nil, nil); st != 204 {
 		t.Fatalf("delete user=%d", st)
 	}
@@ -212,5 +215,88 @@ func TestSharedServicePermissionsControlMeetAndVPNAndPortalAccess(t *testing.T) 
 	}
 	if st, body, _ := e.do("POST", meetingPath, memberToken, map[string]any{"title": "Member call"}, nil); st != 201 {
 		t.Fatalf("member meeting create=%d %v", st, body)
+	}
+}
+
+func TestDirectoryUserLifecycleDoesNotCallSharedServiceAdapterSynchronously(t *testing.T) {
+	e := newEnv(t)
+	adapter := &countingSharedAdapter{serviceID: sharedservices.ServiceChat}
+	rt, err := sharedservices.NewRuntime(sharedservices.RuntimeConfig{
+		Adapters: map[string]sharedservices.Adapter{sharedservices.ServiceChat: adapter},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.srv.AttachSharedServicesRuntime(rt)
+	adapterCalls := func() int {
+		adapter.mu.Lock()
+		defer adapter.mu.Unlock()
+		return adapter.ensured
+	}
+
+	st, created, _ := e.do("POST", "/api/v1/tenants/acme/directory/users", e.ownerToken, map[string]any{
+		"name": "Async Alice", "email": "async.alice@example.test", "password": "password123",
+	}, nil)
+	if st != 201 {
+		t.Fatalf("create user=%d %v", st, created)
+	}
+	uid := created["uid"].(string)
+	if calls := adapterCalls(); calls != 0 {
+		t.Fatalf("create called shared-service adapter synchronously: %d", calls)
+	}
+	st, _, _ = e.do("PATCH", "/api/v1/tenants/acme/directory/users/"+uid, e.ownerToken, map[string]any{"disabled": true}, nil)
+	if st != 200 {
+		t.Fatalf("disable user=%d", st)
+	}
+	if calls := adapterCalls(); calls != 0 {
+		t.Fatalf("update called shared-service adapter synchronously: %d", calls)
+	}
+	visible, err := e.st.ListSharedServiceAccounts(context.Background(), e.ten.UID, "chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	disabledSeen := false
+	for _, account := range visible {
+		if account.PrincipalUID == uid {
+			disabledSeen = true
+			if account.Status != "Disabled" {
+				t.Fatalf("desired disabled status not stored: %+v", account)
+			}
+		}
+	}
+	if !disabledSeen {
+		t.Fatalf("chat account missing after disable: %+v", visible)
+	}
+	st, _, _ = e.do("DELETE", "/api/v1/tenants/acme/directory/users/"+uid, e.ownerToken, nil, nil)
+	if st != 204 {
+		t.Fatalf("delete user=%d", st)
+	}
+	if calls := adapterCalls(); calls != 0 {
+		t.Fatalf("delete called shared-service adapter synchronously: %d", calls)
+	}
+	visible, err = e.st.ListSharedServiceAccounts(context.Background(), e.ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, account := range visible {
+		if account.PrincipalUID == uid {
+			t.Fatalf("deleted user account still visible: %+v", account)
+		}
+	}
+	all, err := e.st.ListSharedServiceAccountsAll(context.Background(), e.ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tombstones := 0
+	for _, account := range all {
+		if account.PrincipalUID == uid {
+			tombstones++
+			if account.Status != "Deleted" {
+				t.Fatalf("expected deletion tombstone, got %+v", account)
+			}
+		}
+	}
+	if tombstones != len(domain.DefaultSharedServiceIDs) {
+		t.Fatalf("tombstones=%d want=%d", tombstones, len(domain.DefaultSharedServiceIDs))
 	}
 }

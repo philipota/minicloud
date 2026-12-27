@@ -14,6 +14,7 @@ import (
 	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/credentials"
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/jobs"
 	"github.com/philipota/minicloud/internal/operations"
 	"github.com/philipota/minicloud/internal/resources"
 	"github.com/philipota/minicloud/internal/settings"
@@ -30,6 +31,7 @@ type Deps struct {
 	Credentials    CredentialLeaseCleaner
 	SharedServices SharedServiceRuntime
 	DBStudio       DBStudioRuntime
+	Jobs           *jobs.Scheduler
 }
 
 // DBStudioRuntime is the optional controller seam used to publish the LibreDB
@@ -89,6 +91,7 @@ type Report struct {
 	CredentialsCleaned int                       `json:"credentialsCleaned"`
 	SharedServices     SharedServicesReport      `json:"sharedServices"`
 	DBStudio           DBStudioReport            `json:"dbStudio"`
+	Jobs               jobs.Report               `json:"jobs"`
 }
 
 func New(deps Deps) *Engine {
@@ -203,6 +206,12 @@ func (e *Engine) RunOnce(ctx context.Context, now time.Time) (Report, error) {
 	if e.deps.DBStudio != nil {
 		synced, failed, errs := e.deps.DBStudio.ReconcileAll(workCtx, now)
 		report.DBStudio = DBStudioReport{TenantsSynced: synced, TenantsFailed: failed, Errors: errs}
+	}
+	if leaseLost.Load() {
+		return report, nil
+	}
+	if e.deps.Jobs != nil {
+		report.Jobs, _ = e.deps.Jobs.RunOnce(workCtx, now)
 	}
 	if leaseLost.Load() {
 		return report, nil

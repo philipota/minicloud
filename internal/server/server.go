@@ -17,6 +17,7 @@ import (
 	"github.com/philipota/minicloud/internal/auth"
 	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/jobs"
 	"github.com/philipota/minicloud/internal/mfa"
 	"github.com/philipota/minicloud/internal/operations"
 	"github.com/philipota/minicloud/internal/pki"
@@ -25,6 +26,7 @@ import (
 	"github.com/philipota/minicloud/internal/resources"
 	"github.com/philipota/minicloud/internal/secrets"
 	"github.com/philipota/minicloud/internal/settings"
+	"github.com/philipota/minicloud/internal/sharedservices"
 	"github.com/philipota/minicloud/internal/store"
 	"github.com/philipota/minicloud/internal/transit"
 	"github.com/philipota/minicloud/internal/vault"
@@ -40,22 +42,24 @@ type Config struct {
 	AppGID         int
 }
 type Deps struct {
-	Store      *store.Store
-	Settings   *settings.Service
-	Secrets    *secrets.Service
-	Vault      *vault.Service
-	Transit    *transit.Service
-	MFA        *mfa.Service
-	Audit      *audit.Logger
-	Auth       auth.Authenticator
-	Tokens     *auth.TokenService
-	Catalog    *catalog.Registry
-	Quota      *quota.Service
-	Ops        *operations.Manager
-	Resources  *resources.Service
-	SetupToken string
-	SigningKey *rsa.PrivateKey
-	PKI        *pki.Manager
+	Store          *store.Store
+	Settings       *settings.Service
+	Secrets        *secrets.Service
+	Vault          *vault.Service
+	Transit        *transit.Service
+	MFA            *mfa.Service
+	Audit          *audit.Logger
+	Auth           auth.Authenticator
+	Tokens         *auth.TokenService
+	Catalog        *catalog.Registry
+	Quota          *quota.Service
+	Ops            *operations.Manager
+	Resources      *resources.Service
+	SetupToken     string
+	SigningKey     *rsa.PrivateKey
+	PKI            *pki.Manager
+	Jobs           *jobs.Scheduler
+	SharedServices *sharedservices.Runtime
 }
 type routeMux struct {
 	*http.ServeMux
@@ -192,7 +196,11 @@ func New(cfg Config, deps Deps) (*Server, error) {
 		_ = s.AttachMessagingArtemis()
 		s.deps.Resources.AddDeletionHook(s.cleanupDeletedResource)
 	}
-	if rt := sharedServicesRuntimeFromEnv(); rt != nil {
+	rt := deps.SharedServices
+	if rt == nil {
+		rt = sharedServicesRuntimeFromEnv()
+	}
+	if rt != nil {
 		s.AttachSharedServicesRuntime(rt)
 	}
 	if err := s.SyncManagedIdentityCertificates(context.Background()); err != nil {
@@ -564,6 +572,7 @@ func (s *Server) routes() {
 	s.RegisterSharedVPNRoutes()
 	s.RegisterSharedMeetRoutes()
 	s.RegisterSharedServicesAdminRoutes()
+	s.RegisterJobRoutes()
 	s.mux.HandleFunc("POST /api/v1/messaging/token", s.handleMessagingToken)
 	for _, method := range []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"} {
 		s.mux.HandleFunc(method+" /api/v1/messaging/{rest...}", s.auth(s.handleMessaging))

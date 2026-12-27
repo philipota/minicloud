@@ -200,6 +200,93 @@ var (
 			},
 		},
 	}
+	// JobDefinitionsColumns holds the columns for the "job_definitions" table.
+	JobDefinitionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "job_name", Type: field.TypeString, Size: 64},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64, Default: ""},
+		{Name: "scope_key", Type: field.TypeString, Size: 128},
+		{Name: "interval_seconds", Type: field.TypeInt, Default: 30},
+		{Name: "batch_size", Type: field.TypeInt, Default: 100},
+		{Name: "enabled", Type: field.TypeBool, Default: true},
+		{Name: "cursor", Type: field.TypeString, Size: 512, Default: ""},
+		{Name: "status", Type: field.TypeString, Size: 32, Default: "pending"},
+		{Name: "last_error", Type: field.TypeString, Size: 1024, Default: ""},
+		{Name: "failure_count", Type: field.TypeInt, Default: 0},
+		{Name: "next_run_at", Type: field.TypeTime},
+		{Name: "last_run_at", Type: field.TypeTime, Nullable: true},
+		{Name: "last_succeeded_at", Type: field.TypeTime, Nullable: true},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// JobDefinitionsTable holds the schema information for the "job_definitions" table.
+	JobDefinitionsTable = &schema.Table{
+		Name:       "job_definitions",
+		Columns:    JobDefinitionsColumns,
+		PrimaryKey: []*schema.Column{JobDefinitionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "jobdefinition_job_name_scope_key",
+				Unique:  true,
+				Columns: []*schema.Column{JobDefinitionsColumns[1], JobDefinitionsColumns[3]},
+			},
+			{
+				Name:    "jobdefinition_tenant_uid_job_name",
+				Unique:  false,
+				Columns: []*schema.Column{JobDefinitionsColumns[2], JobDefinitionsColumns[1]},
+			},
+			{
+				Name:    "jobdefinition_enabled_next_run_at",
+				Unique:  false,
+				Columns: []*schema.Column{JobDefinitionsColumns[6], JobDefinitionsColumns[11]},
+			},
+		},
+	}
+	// JobRunsColumns holds the columns for the "job_runs" table.
+	JobRunsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "uid", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "job_name", Type: field.TypeString, Size: 64},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64, Default: ""},
+		{Name: "scope_key", Type: field.TypeString, Size: 128},
+		{Name: "trigger", Type: field.TypeString, Size: 16},
+		{Name: "status", Type: field.TypeString, Size: 16, Default: "queued"},
+		{Name: "attempt", Type: field.TypeInt, Default: 1},
+		{Name: "cursor_before", Type: field.TypeString, Size: 512, Default: ""},
+		{Name: "cursor_after", Type: field.TypeString, Size: 512, Default: ""},
+		{Name: "processed", Type: field.TypeInt, Default: 0},
+		{Name: "succeeded", Type: field.TypeInt, Default: 0},
+		{Name: "failed", Type: field.TypeInt, Default: 0},
+		{Name: "skipped", Type: field.TypeInt, Default: 0},
+		{Name: "error", Type: field.TypeString, Size: 1024, Default: ""},
+		{Name: "started_at", Type: field.TypeTime, Nullable: true},
+		{Name: "finished_at", Type: field.TypeTime, Nullable: true},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// JobRunsTable holds the schema information for the "job_runs" table.
+	JobRunsTable = &schema.Table{
+		Name:       "job_runs",
+		Columns:    JobRunsColumns,
+		PrimaryKey: []*schema.Column{JobRunsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "jobrun_job_name_scope_key_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{JobRunsColumns[2], JobRunsColumns[4], JobRunsColumns[17]},
+			},
+			{
+				Name:    "jobrun_tenant_uid_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{JobRunsColumns[3], JobRunsColumns[17]},
+			},
+			{
+				Name:    "jobrun_status_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{JobRunsColumns[6], JobRunsColumns[17]},
+			},
+		},
+	}
 	// LeaderLeasesColumns holds the columns for the "leader_leases" table.
 	LeaderLeasesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -1018,6 +1105,8 @@ var (
 		DirectoryBlocksTable,
 		FederatedIdentityCredentialsTable,
 		GroupMembersTable,
+		JobDefinitionsTable,
+		JobRunsTable,
 		LeaderLeasesTable,
 		ManagedIdentitiesTable,
 		OauthAppRolesTable,
@@ -1078,6 +1167,12 @@ func init() {
 	}
 	GroupMembersTable.Annotation = &entsql.Annotation{
 		Table: "group_members",
+	}
+	JobDefinitionsTable.Annotation = &entsql.Annotation{
+		Table: "job_definitions",
+	}
+	JobRunsTable.Annotation = &entsql.Annotation{
+		Table: "job_runs",
 	}
 	LeaderLeasesTable.Annotation = &entsql.Annotation{
 		Table: "leader_leases",
