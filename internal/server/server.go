@@ -572,6 +572,7 @@ func (s *Server) routes() {
 	s.RegisterSharedVPNRoutes()
 	s.RegisterSharedMeetRoutes()
 	s.RegisterSharedServicesAdminRoutes()
+	s.RegisterJobRoutes()
 	s.mux.HandleFunc("POST /api/v1/messaging/token", s.handleMessagingToken)
 	for _, method := range []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"} {
 		s.mux.HandleFunc(method+" /api/v1/messaging/{rest...}", s.auth(s.handleMessaging))

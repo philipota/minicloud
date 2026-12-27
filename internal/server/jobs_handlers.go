@@ -1,0 +1,169 @@
+package server
+
+import (
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/jobs"
+	"github.com/philipota/minicloud/internal/rbac"
+)
+
+type jobDefinitionView struct {
+	JobName         string     `json:"jobName"`
+	ScopeKey        string     `json:"scopeKey"`
+	Enabled         bool       `json:"enabled"`
+	IntervalSeconds int        `json:"intervalSeconds"`
+	Cursor          string     `json:"cursor"`
+	Status          string     `json:"status"`
+	LastError       string     `json:"lastError"`
+	FailureCount    int        `json:"failureCount"`
+	NextRunAt       time.Time  `json:"nextRunAt"`
+	LastRunAt       *time.Time `json:"lastRunAt"`
+	LastSucceededAt *time.Time `json:"lastSucceededAt"`
+}
+
+type jobRunView struct {
+	UID        string     `json:"uid"`
+	JobName    string     `json:"jobName"`
+	ScopeKey   string     `json:"scopeKey"`
+	Trigger    string     `json:"trigger"`
+	Status     string     `json:"status"`
+	Processed  int        `json:"processed"`
+	Succeeded  int        `json:"succeeded"`
+	Failed     int        `json:"failed"`
+	Skipped    int        `json:"skipped"`
+	Error      string     `json:"error"`
+	StartedAt  *time.Time `json:"startedAt"`
+	FinishedAt *time.Time `json:"finishedAt"`
+	CreatedAt  time.Time  `json:"createdAt"`
+}
+
+func sanitizeJobText(v string) string {
+	if strings.TrimSpace(v) == "" {
+		return ""
+	}
+	return jobs.SanitizeError(errors.New(v))
+}
+
+func jobDefinitionToView(def domain.JobDefinition) jobDefinitionView {
+	return jobDefinitionView{
+		JobName:         def.JobName,
+		ScopeKey:        def.ScopeKey,
+		Enabled:         def.Enabled,
+		IntervalSeconds: def.IntervalSeconds,
+		Cursor:          def.Cursor,
+		Status:          def.Status,
+		LastError:       sanitizeJobText(def.LastError),
+		FailureCount:    def.FailureCount,
+		NextRunAt:       def.NextRunAt,
+		LastRunAt:       def.LastRunAt,
+		LastSucceededAt: def.LastSucceededAt,
+	}
+}
+
+func jobRunToView(run domain.JobRun) jobRunView {
+	return jobRunView{
+		UID:        run.UID,
+		JobName:    run.JobName,
+		ScopeKey:   run.ScopeKey,
+		Trigger:    run.Trigger,
+		Status:     run.Status,
+		Processed:  run.Processed,
+		Succeeded:  run.Succeeded,
+		Failed:     run.Failed,
+		Skipped:    run.Skipped,
+		Error:      sanitizeJobText(run.Error),
+		StartedAt:  run.StartedAt,
+		FinishedAt: run.FinishedAt,
+		CreatedAt:  run.CreatedAt,
+	}
+}
+
+// RegisterJobRoutes exposes persisted job definitions/runs and the queued
+// manual trigger endpoint.
+func (s *Server) RegisterJobRoutes() {
+	s.mux.HandleFunc("GET /api/v1/jobs", s.auth(s.handleJobsList))
+	s.mux.HandleFunc("POST /api/v1/jobs/{name}/run", s.auth(s.handleJobRun))
+}
+
+func (s *Server) handleJobsList(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	if s.forbid(w, p, rbac.ActionSettingsRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}) {
+		return
+	}
+	if s.deps.Jobs == nil {
+		writeErr(w, http.StatusServiceUnavailable, "unavailable", "planificateur de jobs indisponible", nil)
+		return
+	}
+	defs, err := s.deps.Jobs.List(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal_error", jobs.SanitizeError(err), nil)
+		return
+	}
+	runs, err := s.deps.Jobs.ListRuns(r.Context(), "", "", 50)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal_error", jobs.SanitizeError(err), nil)
+		return
+	}
+	items := make([]jobDefinitionView, 0, len(defs))
+	for _, def := range defs {
+		items = append(items, jobDefinitionToView(def))
+	}
+	recentRuns := make([]jobRunView, 0, len(runs))
+	for _, run := range runs {
+		recentRuns = append(recentRuns, jobRunToView(run))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "runs": recentRuns})
+}
+
+func (s *Server) handleJobRun(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	if s.forbid(w, p, rbac.ActionSettingsManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}) {
+		return
+	}
+	if s.deps.Jobs == nil {
+		writeErr(w, http.StatusServiceUnavailable, "unavailable", "planificateur de jobs indisponible", nil)
+		return
+	}
+	var req struct {
+		ScopeKey string `json:"scopeKey"`
+	}
+	if err := decodeJSON(r, &req); err != nil && !errors.Is(err, io.EOF) {
+		writeErr(w, http.StatusBadRequest, "invalid_json", "corps de requête invalide", nil)
+		return
+	}
+	scopeKey := strings.TrimSpace(req.ScopeKey)
+	if scopeKey == "" {
+		scopeKey = "platform"
+	}
+	jobName := strings.TrimSpace(r.PathValue("name"))
+	if jobName == "" {
+		writeErr(w, http.StatusNotFound, "not_found", "job ou scope inconnu", nil)
+		return
+	}
+	run, err := s.deps.Jobs.Trigger(r.Context(), jobName, scopeKey, p.UID)
+	if err != nil {
+		msg := err.Error()
+		if strings.Contains(msg, "job handler not registered") || strings.Contains(msg, "job definition not found") {
+			writeErr(w, http.StatusNotFound, "not_found", "job ou scope inconnu", nil)
+			return
+		}
+		writeErr(w, http.StatusInternalServerError, "internal_error", jobs.SanitizeError(err), nil)
+		return
+	}
+	s.record(r, p, p.TenantUID, "", "jobs.trigger", run.UID, "job_run", "Succeeded", map[string]any{
+		"jobName":  sanitizeJobText(run.JobName),
+		"scopeKey": sanitizeJobText(run.ScopeKey),
+		"runUid":   run.UID,
+		"trigger":  run.Trigger,
+		"status":   run.Status,
+	})
+	if run.Error != "" {
+		run.Error = sanitizeJobText(run.Error)
+	}
+	writeJSON(w, http.StatusAccepted, run)
+}

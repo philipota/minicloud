@@ -84,6 +84,33 @@ func newPlatformCLITestServer(t *testing.T) *platformCLITestServer {
 			})
 		case r.URL.Path == "/api/v1/tenants/acme/shared-services/vpn/peers/peer-2" && r.Method == http.MethodDelete:
 			w.WriteHeader(http.StatusNoContent)
+		case r.URL.Path == "/api/v1/jobs" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"items": []map[string]any{{
+					"jobName": "directory-sync-shared", "scopeKey": "platform", "enabled": true,
+					"intervalSeconds": 30, "cursor": "cur-1", "status": "succeeded",
+					"lastError": "", "failureCount": 0,
+					"nextRunAt": "2026-12-27T10:30:00Z", "lastRunAt": "2026-12-27T10:29:30Z",
+					"lastSucceededAt": "2026-12-27T10:29:30Z",
+				}},
+				"runs": []map[string]any{{
+					"uid": "run-existing", "jobName": "directory-sync-shared", "scopeKey": "platform",
+					"trigger": "schedule", "status": "succeeded", "createdAt": "2026-12-27T10:29:30Z",
+				}},
+			})
+		case strings.HasPrefix(r.URL.Path, "/api/v1/jobs/") && strings.HasSuffix(r.URL.Path, "/run") && r.Method == http.MethodPost:
+			name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/v1/jobs/"), "/run")
+			var body map[string]any
+			_ = json.Unmarshal(raw, &body)
+			scope, _ := body["scopeKey"].(string)
+			if scope == "" {
+				scope = "platform"
+			}
+			w.WriteHeader(http.StatusAccepted)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"uid": "run-1", "jobName": name, "scopeKey": scope,
+				"trigger": "manual", "status": "queued", "createdAt": "2026-12-27T10:31:00Z",
+			})
 		case r.URL.Path == "/api/v1/health" && r.Method == http.MethodGet:
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"status": "degraded",
@@ -294,6 +321,66 @@ func TestCLIPlatformMeetListCreate(t *testing.T) {
 	}
 	if len(srv.snapshot()) != before {
 		t.Fatal("meet create without title made an HTTP call")
+	}
+}
+
+func TestCLIPlatformJobsListAndRun(t *testing.T) {
+	srv := newPlatformCLITestServer(t)
+	env, out, errOut := cliEnvForServer(t, srv.ts)
+	if code := Run([]string{"platform", "jobs", "list", "--output", "table"}, env); code != 0 {
+		t.Fatalf("platform jobs list code=%d err=%s", code, errOut.String())
+	}
+	text := out.String()
+	for _, want := range []string{"JOB", "SCOPE", "STATUS", "INTERVAL", "NEXT RUN", "LAST RUN", "directory-sync-shared", "platform", "succeeded", "30", "2026-12-27T10:30:00Z", "2026-12-27T10:29:30Z"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("platform jobs list table missing %q:\n%s", want, text)
+		}
+	}
+	reqs := srv.snapshot()
+	if last := reqs[len(reqs)-1]; last.Method != http.MethodGet || last.Path != "/api/v1/jobs" {
+		t.Fatalf("platform jobs list request=%+v", last)
+	}
+	// Default JSON output preserves definitions and runs.
+	env, out, errOut = cliEnvForServer(t, srv.ts)
+	if code := Run([]string{"platform", "jobs", "list"}, env); code != 0 {
+		t.Fatalf("platform jobs list json code=%d err=%s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), `"jobName": "directory-sync-shared"`) || !strings.Contains(out.String(), `"uid": "run-existing"`) {
+		t.Fatalf("platform jobs list json=%s", out.String())
+	}
+
+	env, out, errOut = cliEnvForServer(t, srv.ts)
+	if code := Run([]string{"platform", "jobs", "run", "--name", "directory-sync-shared", "--scope", "platform"}, env); code != 0 {
+		t.Fatalf("platform jobs run code=%d err=%s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), `"uid": "run-1"`) || !strings.Contains(out.String(), `"status": "queued"`) || !strings.Contains(out.String(), `"trigger": "manual"`) {
+		t.Fatalf("platform jobs run out=%s", out.String())
+	}
+	reqs = srv.snapshot()
+	last := reqs[len(reqs)-1]
+	if last.Method != http.MethodPost || last.Path != "/api/v1/jobs/directory-sync-shared/run" || !strings.Contains(last.Body, `"scopeKey":"platform"`) {
+		t.Fatalf("platform jobs run request=%+v", last)
+	}
+	// Omitted scope defaults to platform and table output shows UID/status.
+	env, out, errOut = cliEnvForServer(t, srv.ts)
+	if code := Run([]string{"platform", "jobs", "run", "--name", "directory-sync-shared", "--output", "table"}, env); code != 0 {
+		t.Fatalf("platform jobs run table code=%d err=%s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), "UID") || !strings.Contains(out.String(), "STATUS") || !strings.Contains(out.String(), "run-1") || !strings.Contains(out.String(), "queued") {
+		t.Fatalf("platform jobs run table=%s", out.String())
+	}
+	reqs = srv.snapshot()
+	last = reqs[len(reqs)-1]
+	if !strings.Contains(last.Body, `"scopeKey":"platform"`) {
+		t.Fatalf("platform jobs run default scope body=%s", last.Body)
+	}
+	before := len(reqs)
+	env, _, errOut = cliEnvForServer(t, srv.ts)
+	if code := Run([]string{"platform", "jobs", "run"}, env); code != 1 || !strings.Contains(errOut.String(), "--name requis") {
+		t.Fatalf("platform jobs run missing name code=%d err=%s", code, errOut.String())
+	}
+	if len(srv.snapshot()) != before {
+		t.Fatal("platform jobs run without name made an HTTP call")
 	}
 }
 

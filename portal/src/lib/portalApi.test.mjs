@@ -87,6 +87,67 @@ test("Portal surfaces expose VPN self-service, DB credentials, health and PKI", 
   }
 });
 
+test("Portal exposes jobs status and manual trigger APIs", async () => {
+  const portal = readFileSync(new URL("./Portal.svelte", import.meta.url), "utf8");
+  const services = readFileSync(new URL("./screens/PlatformServicesScreen.svelte", import.meta.url), "utf8");
+  for (const marker of [
+    "/api/v1/jobs",
+    "/api/v1/jobs/${encodeURIComponent(jobName)}/run",
+    "async loadJobs",
+    "async triggerJob",
+    "jobs: []",
+  ]) {
+    assert.ok(portal.includes(marker), `Portal.svelte missing ${marker}`);
+  }
+  for (const marker of [
+    "Jobs récurrents",
+    "Lancer",
+    "job.lastError",
+    "actions.triggerJob",
+    "actions.loadJobs",
+    "app.jobs || []",
+  ]) {
+    assert.ok(services.includes(marker), `PlatformServicesScreen missing ${marker}`);
+  }
+
+  /** @type {Array<{ path: string, init: RequestInit }>} */
+  const calls = [];
+  const api = new PortalApi({
+    getToken: () => "token-value",
+    getCsrf: () => "csrf-value",
+    fetchImpl: async (path, init) => {
+      calls.push({ path: String(path), init: init || {} });
+      if (String(path) === "/api/v1/jobs") {
+        return new Response(JSON.stringify({
+          items: [{ jobName: "directory-sync-shared", scopeKey: "platform", status: "succeeded" }],
+          runs: [],
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      const runPath = `/api/v1/jobs/${encodeURIComponent("directory-sync-shared")}/run`;
+      if (String(path) === runPath && init?.method === "POST") {
+        return new Response(JSON.stringify({
+          uid: "run-1", jobName: "directory-sync-shared", scopeKey: "platform",
+          trigger: "manual", status: "queued",
+        }), { status: 202, headers: { "content-type": "application/json" } });
+      }
+      return new Response(JSON.stringify({ error: { code: "not_found", message: "not found" } }), {
+        status: 404, headers: { "content-type": "application/json" },
+      });
+    },
+  });
+  const listed = await api.get("/api/v1/jobs");
+  assert.equal(listed.items[0].jobName, "directory-sync-shared");
+  const runPath = `/api/v1/jobs/${encodeURIComponent("directory-sync-shared")}/run`;
+  const queued = await api.post(runPath, { scopeKey: "platform" });
+  assert.equal(queued.uid, "run-1");
+  assert.equal(queued.status, "queued");
+  assert.equal(calls[1].path, runPath);
+  assert.equal(calls[1].init.method, "POST");
+  assert.deepEqual(JSON.parse(String(calls[1].init.body)), { scopeKey: "platform" });
+  const headers = new Headers(calls[1].init.headers);
+  assert.equal(headers.get("X-CSRF-Token"), "csrf-value");
+});
+
 test("Portal exposes Meet detail/revoke, shared-service config/resync and messaging/DNS management", () => {
   const portal = readFileSync(new URL("./Portal.svelte", import.meta.url), "utf8");
   const services = readFileSync(new URL("./screens/PlatformServicesScreen.svelte", import.meta.url), "utf8");

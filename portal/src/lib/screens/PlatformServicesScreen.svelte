@@ -1,9 +1,14 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
   const sharedServiceIds = ["chat", "meet", "drive", "vpn"];
+  onMount(() => {
+    void actions.loadJobs();
+  });
+  const jobs = $derived(app.jobs || []);
   let selectedId = $state("");
   let selectedEndpoint = $state("");
   let meetingTitle = $state("");
@@ -108,6 +113,13 @@
     if (s === "ok") return "ok";
     if (s === "degraded") return "warn";
     if (s === "unavailable" || s === "failed") return "danger";
+    return "";
+  }
+  function jobStatusClass(status: string) {
+    const s = String(status || "").toLowerCase();
+    if (s === "succeeded") return "ok";
+    if (s === "failed") return "danger";
+    if (s === "pending" || s === "queued" || s === "running") return "warn";
     return "";
   }
 </script>
@@ -440,6 +452,41 @@
     {/if}
   </section>
 </div>
+
+<section class="panel panel-pad" style="margin-top:1rem">
+  <div class="section-head">
+    <div><p class="eyebrow">Planificateur</p><h2>Jobs récurrents</h2></div>
+    <div class="row" style="align-items:center">
+      <span class="tag">{jobs.length}</span>
+      <button class="btn btn-sm" disabled={app.busy} onclick={() => actions.loadJobs()}>Rafraîchir</button>
+    </div>
+  </div>
+  {#if !jobs.length}
+    <div class="empty">Aucun job récurrent ou permission <code>settings/read</code> requise.</div>
+  {:else}
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Job</th><th>Portée</th><th>Statut</th><th>Intervalle</th><th>Prochaine exécution</th><th>Dernière erreur</th><th></th></tr></thead>
+      <tbody>
+        {#each jobs as job}
+          <tr>
+            <td class="mono small">{job.jobName}</td>
+            <td class="mono small">{job.scopeKey || "platform"}</td>
+            <td>
+              <span class={`tag ${jobStatusClass(job.status)}`}>{job.status || "inconnu"}</span>
+              {#if job.failureCount}<div class="small muted">{job.failureCount} échec(s)</div>{/if}
+            </td>
+            <td class="small">{job.intervalSeconds ?? "—"} s</td>
+            <td class="small muted">{formatDate(job.nextRunAt)}</td>
+            <td class="small muted break">{job.lastError || "—"}</td>
+            <td>
+              <button class="btn btn-sm" disabled={app.busy} onclick={() => actions.triggerJob(job.jobName, job.scopeKey || "platform")}>Lancer</button>
+            </td>
+          </tr>
+        {/each}
+      </tbody>
+    </table></div>
+  {/if}
+</section>
 
 <div class="grid cols-2" style="margin-top:1rem">
   <section class="panel panel-pad">

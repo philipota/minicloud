@@ -31,7 +31,7 @@
     return {
       bearer: "", csrf: "", me: null, tenant: null,
       subscriptions: [], subscription: null, projects: [],
-      catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], sharedAccounts: {}, sharedConfigs: {}, sharedPrincipalUid: "", createdMeeting: null, selectedMeeting: null, resyncResult: null, settings: {}, roles: [],
+      catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], sharedAccounts: {}, sharedConfigs: {}, sharedPrincipalUid: "", createdMeeting: null, selectedMeeting: null, resyncResult: null, jobs: [], jobRuns: [], settings: {}, roles: [],
       messagingBrokerNamespace: "default", messagingBrokerQueues: [], messagingBrokerTopics: [], messagingBrokerSubscriptions: [], messagingBrokerMessages: [],
       dnsSubscription: "default", dnsGroup: "default", dnsZone: "", dnsZones: [], dnsRecords: [],
       platformHealth: null, pkiStatus: null, vpnPeers: [], vpnPeerConfig: null, dbstudio: null, dbstudioConnections: [],
@@ -412,6 +412,28 @@
         app.resyncResult = out;
         app.notice = `Resynchronisation ${service} : ${out.status || "terminée"}`;
         await actions.refreshSharedServices();
+        return out;
+      } catch (e: any) { setError(e); return null; }
+      finally { app.busy = false; }
+    },
+    async loadJobs() {
+      try {
+        const out = await api.get("/api/v1/jobs");
+        app.jobs = out?.items || [];
+        app.jobRuns = out?.runs || [];
+      } catch {
+        app.jobs = [];
+        app.jobRuns = [];
+      }
+    },
+    async triggerJob(jobName: string, scopeKey = "platform") {
+      if (!jobName) return null;
+      app.busy = true; clearError(); app.notice = "";
+      try {
+        const scope = scopeKey || "platform";
+        const out = await api.post(`/api/v1/jobs/${encodeURIComponent(jobName)}/run`, { scopeKey: scope });
+        app.notice = `Job ${jobName} déclenché (${out?.uid || "en file"})`;
+        await actions.loadJobs();
         return out;
       } catch (e: any) { setError(e); return null; }
       finally { app.busy = false; }
