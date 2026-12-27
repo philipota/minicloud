@@ -511,7 +511,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 	}
 	res.RegisterProvider("security", "keyvault", kv)
 
-	notifyProv := &notifyProvider{}
+	notifyProv := &notifyProvider{sec: sec, st: st}
 	notifyType := applyServiceMetadata(catalog.ResourceType{
 		Provider: "notify", Kind: "notify", Name: "MiniCloud Notify", Versions: []string{"v1"},
 		SpecSchema: serviceSpecSchema("notify", "notify", nil),
