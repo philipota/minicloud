@@ -144,11 +144,11 @@ func TestRunOnceBackfillsSharedServiceAccountsIdempotently(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.SharedServices.Accounts != 4 || report.SharedServices.Synced != 4 || report.SharedServices.Failed != 0 {
+	if report.SharedServices.Accounts != 5 || report.SharedServices.Synced != 5 || report.SharedServices.Failed != 0 {
 		t.Fatalf("second shared services report=%+v", report.SharedServices)
 	}
-	if calls := rt.snapshot(); len(calls) != 8 {
-		t.Fatalf("idempotent replay calls=%d want=8", len(calls))
+	if calls := rt.snapshot(); len(calls) != 10 {
+		t.Fatalf("idempotent replay calls=%d want=10", len(calls))
 	}
 
 	// Report JSON keeps the historical fields and adds sharedServices.
@@ -181,7 +181,7 @@ func TestRunOnceRetriesSharedServiceFailuresIndependently(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.SharedServices.Accounts != 8 || report.SharedServices.Synced != 7 || report.SharedServices.Failed != 1 {
+	if report.SharedServices.Accounts != 10 || report.SharedServices.Synced != 9 || report.SharedServices.Failed != 1 {
 		t.Fatalf("first shared services report=%+v", report.SharedServices)
 	}
 	if len(report.SharedServices.Errors) != 1 {
@@ -221,12 +221,12 @@ func TestRunOnceRetriesSharedServiceFailuresIndependently(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.SharedServices.Accounts != 8 || report.SharedServices.Synced != 8 ||
+	if report.SharedServices.Accounts != 10 || report.SharedServices.Synced != 10 ||
 		report.SharedServices.Failed != 0 || len(report.SharedServices.Errors) != 0 {
 		t.Fatalf("retry shared services report=%+v", report.SharedServices)
 	}
-	if calls := rt.snapshot(); len(calls) != 16 {
-		t.Fatalf("retry calls=%d want=16", len(calls))
+	if calls := rt.snapshot(); len(calls) != 20 {
+		t.Fatalf("retry calls=%d want=20", len(calls))
 	}
 	events, err = al.List(ctx, ten.UID, "", 50)
 	if err != nil {
@@ -252,7 +252,7 @@ func TestRunOnceSyncsDisabledAndPurgesDeletedSharedServiceAccounts(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.SharedServices.Accounts != 8 || report.SharedServices.Synced != 8 || report.SharedServices.Failed != 0 {
+	if report.SharedServices.Accounts != 10 || report.SharedServices.Synced != 10 || report.SharedServices.Failed != 0 {
 		t.Fatalf("disabled report=%+v", report.SharedServices)
 	}
 	aliceSeen := false
@@ -278,7 +278,7 @@ func TestRunOnceSyncsDisabledAndPurgesDeletedSharedServiceAccounts(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.SharedServices.Accounts != 8 || report.SharedServices.Synced != 8 || report.SharedServices.Failed != 0 {
+	if report.SharedServices.Accounts != 10 || report.SharedServices.Synced != 10 || report.SharedServices.Failed != 0 {
 		t.Fatalf("deleted report=%+v", report.SharedServices)
 	}
 	bobDeletedSeen := false
@@ -301,7 +301,7 @@ func TestRunOnceSyncsDisabledAndPurgesDeletedSharedServiceAccounts(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(remaining) != 4 {
+	if len(remaining) != 5 {
 		t.Fatalf("confirmed tombstones were not purged: %+v", remaining)
 	}
 	for _, account := range remaining {
@@ -315,7 +315,7 @@ func TestRunOnceSyncsDisabledAndPurgesDeletedSharedServiceAccounts(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.SharedServices.Accounts != 4 || report.SharedServices.Synced != 4 || report.SharedServices.Failed != 0 {
+	if report.SharedServices.Accounts != 5 || report.SharedServices.Synced != 5 || report.SharedServices.Failed != 0 {
 		t.Fatalf("post-purge report=%+v", report.SharedServices)
 	}
 }
@@ -332,8 +332,8 @@ func TestReconcileSharedServicesSkipsUnconfiguredAdaptersWithoutAudit(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		if report.SharedServices.Accounts != 4 || report.SharedServices.Synced != 1 ||
-			report.SharedServices.Skipped != 3 || report.SharedServices.Failed != 0 ||
+		if report.SharedServices.Accounts != 5 || report.SharedServices.Synced != 1 ||
+			report.SharedServices.Skipped != 4 || report.SharedServices.Failed != 0 ||
 			len(report.SharedServices.Errors) != 0 {
 			t.Fatalf("tick %d unconfigured report=%+v", i, report.SharedServices)
 		}
@@ -370,13 +370,13 @@ func TestRunOncePurgesDeletedSharedServiceAccountsAfterBackendConfirmation(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.SharedServices.Accounts != 4 || report.SharedServices.Synced != 4 ||
+	if report.SharedServices.Accounts != 5 || report.SharedServices.Synced != 5 ||
 		report.SharedServices.Failed != 0 || report.SharedServices.Skipped != 0 {
 		t.Fatalf("tombstone report=%+v", report.SharedServices)
 	}
 	calls := rt.snapshot()
-	if len(calls) != 4 {
-		t.Fatalf("tombstone sync calls=%d want=4", len(calls))
+	if len(calls) != 5 {
+		t.Fatalf("tombstone sync calls=%d want=5", len(calls))
 	}
 	for _, account := range calls {
 		if account.PrincipalUID != user.UID || account.Status != "Deleted" {
@@ -415,7 +415,7 @@ func TestRunOnceKeepsDeletedSharedServiceAccountTombstoneOnFailure(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.SharedServices.Accounts != 4 || report.SharedServices.Synced != 3 ||
+	if report.SharedServices.Accounts != 5 || report.SharedServices.Synced != 4 ||
 		report.SharedServices.Failed != 1 || report.SharedServices.Skipped != 0 {
 		t.Fatalf("failed tombstone report=%+v", report.SharedServices)
 	}
@@ -572,14 +572,14 @@ func TestReconcileSharedServicesKeepsUnconfiguredTombstones(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.SharedServices.Failed != 0 || report.SharedServices.Skipped < 3 {
+	if report.SharedServices.Failed != 0 || report.SharedServices.Skipped < 4 {
 		t.Fatalf("unconfigured tombstone report=%+v", report.SharedServices)
 	}
 	remaining, err := st.ListSharedServiceAccountsAll(ctx, ten.UID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(remaining) != 3 {
+	if len(remaining) != 4 {
 		t.Fatalf("unexpected remaining tombstones=%+v", remaining)
 	}
 	for _, account := range remaining {

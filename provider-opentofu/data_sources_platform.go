@@ -48,7 +48,7 @@ func caInfoValue(info CAInfo) []any {
 }
 
 // dataSourceSharedServiceAccounts exposes the tenant's automatic shared
-// service accounts (chat, meet, drive or vpn) without secret material.
+// service accounts (chat, meet, drive, vpn or git) without secret material.
 func dataSourceSharedServiceAccounts() *schema.Resource {
 	return &schema.Resource{
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {

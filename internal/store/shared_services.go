@@ -175,6 +175,15 @@ func (s *Store) listSharedServiceAccounts(ctx context.Context, tenantUID, servic
 				account.Name, account.Email, account.Groups = p.Name, p.Email, append([]string{}, groups...)
 			}
 		}
+		if row.ServiceID == "git" && len(account.Groups) > 0 {
+			roles, roleErr := s.AppRolesForGroups(ctx, row.TenantUID, GitManagedClientID, account.Groups)
+			if roleErr != nil {
+				return nil, roleErr
+			}
+			if roles != nil {
+				account.Roles = roles
+			}
+		}
 		out = append(out, account)
 	}
 	return out, nil
@@ -237,6 +246,15 @@ func (s *Store) enrichSharedServiceAccount(ctx context.Context, row *ent.SharedS
 	account.Name = p.Name
 	account.Email = p.Email
 	account.Groups = groups
+	if row.ServiceID == "git" && len(groups) > 0 {
+		roles, roleErr := s.AppRolesForGroups(ctx, row.TenantUID, GitManagedClientID, groups)
+		if roleErr != nil {
+			return domain.SharedServiceAccount{}, roleErr
+		}
+		if roles != nil {
+			account.Roles = roles
+		}
+	}
 	return account, nil
 }
 

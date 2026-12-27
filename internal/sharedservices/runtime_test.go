@@ -23,12 +23,13 @@ func TestRuntimeLifecycleAcrossAllSharedAdapters(t *testing.T) {
 			Endpoint: "vpn.example.test:51820", ServerPublicKey: testVPNServerKey(t),
 			Clock: func() time.Time { return now },
 		},
+		Git: GitConfig{HTTP: HTTPOptions{BaseURL: accountSrv.URL, BearerToken: "git-token"}},
 	})
 	if err != nil {
 		t.Fatalf("new runtime: %v", err)
 	}
 	ids := rt.ServiceIDs()
-	if len(ids) != 4 || ids[0] != ServiceChat || ids[1] != ServiceDrive || ids[2] != ServiceMeet || ids[3] != ServiceVPN {
+	if len(ids) != 5 || ids[0] != ServiceChat || ids[1] != ServiceDrive || ids[2] != ServiceGit || ids[3] != ServiceMeet || ids[4] != ServiceVPN {
 		t.Fatalf("service ids=%v", ids)
 	}
 
@@ -37,6 +38,7 @@ func TestRuntimeLifecycleAcrossAllSharedAdapters(t *testing.T) {
 		{UID: "a-drive", TenantUID: "t1", PrincipalUID: "u1", ServiceID: ServiceDrive, ExternalID: "t1:alice@drive.example.test", Status: "Active"},
 		{UID: "a-meet", TenantUID: "t1", PrincipalUID: "u1", ServiceID: ServiceMeet, ExternalID: "t1:alice@meet.example.test", Status: "Active"},
 		{UID: "a-vpn", TenantUID: "t1", PrincipalUID: "u1", ServiceID: ServiceVPN, ExternalID: "t1:alice@vpn.example.test", Status: "Active"},
+		{UID: "a-git", TenantUID: "t1", PrincipalUID: "u1", ServiceID: ServiceGit, ExternalID: "t1:alice@git.example.test", Status: "Active", Roles: []string{"write"}},
 	}
 	if err := rt.EnsureAll(ctx, accounts); err != nil {
 		t.Fatalf("ensure all: %v", err)

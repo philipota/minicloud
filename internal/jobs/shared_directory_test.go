@@ -325,7 +325,7 @@ func TestSharedDirectoryHandlerDeletesTombstonesAndPurgesOnlyAfterSuccess(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(remaining) != 4 {
+	if len(remaining) != 5 {
 		t.Fatalf("failed tombstone must be retained: %+v", remaining)
 	}
 
@@ -344,7 +344,7 @@ func TestSharedDirectoryHandlerDeletesTombstonesAndPurgesOnlyAfterSuccess(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(remaining) != 3 {
+	if len(remaining) != 4 {
 		t.Fatalf("confirmed chat tombstone was not purged: %+v", remaining)
 	}
 	for _, account := range remaining {

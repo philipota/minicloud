@@ -52,6 +52,9 @@ func RuntimeFromEnv() (*Runtime, error) {
 			PublicURL: envTrim("MINICLOUD_MEET_PUBLIC_URL"),
 			Clock:     time.Now,
 		},
+		Git: GitConfig{
+			HTTP: HTTPOptions{BaseURL: envTrim("MINICLOUD_GIT_BACKEND_URL"), BearerToken: envTrim("MINICLOUD_GIT_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_GIT_CA_PEM"))},
+		},
 		VPN: VPNConfig{
 			HTTP:            HTTPOptions{BaseURL: envTrim("MINICLOUD_VPN_BACKEND_URL"), BearerToken: envTrim("MINICLOUD_VPN_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_VPN_CA_PEM"))},
 			Endpoint:        envTrim("MINICLOUD_VPN_ENDPOINT"),

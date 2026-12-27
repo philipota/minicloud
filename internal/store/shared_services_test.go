@@ -89,7 +89,7 @@ func TestBackfillSharedServiceAccountsIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(before) != 4 {
+	if len(before) != len(domain.DefaultSharedServiceIDs) {
 		t.Fatalf("initial accounts=%+v", before)
 	}
 	keptUID := ""
@@ -116,7 +116,7 @@ func TestBackfillSharedServiceAccountsIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(after) != 4 {
+	if len(after) != len(domain.DefaultSharedServiceIDs) {
 		t.Fatalf("accounts after backfill=%+v", after)
 	}
 	foundDrive := false
@@ -169,7 +169,7 @@ func TestSharedServiceAccountTombstonesAreHiddenFromListButEnrichedInAll(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all) != 4 {
+	if len(all) != len(domain.DefaultSharedServiceIDs) {
 		t.Fatalf("ListSharedServiceAccountsAll=%+v", all)
 	}
 	for _, account := range all {
@@ -192,7 +192,7 @@ func TestSharedServiceAccountTombstonesAreHiddenFromListButEnrichedInAll(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all) != 4 {
+	if len(all) != len(domain.DefaultSharedServiceIDs) {
 		t.Fatalf("accounts after profile update=%+v", all)
 	}
 	for _, account := range all {
@@ -218,7 +218,7 @@ func TestSharedServiceAccountTombstonesAreHiddenFromListButEnrichedInAll(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(otherAll) != 4 {
+	if len(otherAll) != len(domain.DefaultSharedServiceIDs) {
 		t.Fatalf("other tenant accounts=%+v", otherAll)
 	}
 	for _, account := range otherAll {
@@ -237,7 +237,7 @@ func TestSharedServiceAccountTombstonesAreHiddenFromListButEnrichedInAll(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all) != 3 {
+	if len(all) != len(domain.DefaultSharedServiceIDs)-1 {
 		t.Fatalf("accounts after purge=%+v", all)
 	}
 }
@@ -254,7 +254,7 @@ func TestDeletePrincipalTombstonesSharedServiceAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(before) != 4 {
+	if len(before) != len(domain.DefaultSharedServiceIDs) {
 		t.Fatalf("accounts before delete=%+v", before)
 	}
 	createdAt := map[string]time.Time{}
@@ -278,7 +278,7 @@ func TestDeletePrincipalTombstonesSharedServiceAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all) != 4 {
+	if len(all) != len(domain.DefaultSharedServiceIDs) {
 		t.Fatalf("tombstones missing after DeletePrincipal: %+v", all)
 	}
 	for _, account := range all {
@@ -303,7 +303,7 @@ func TestDeletePrincipalTombstonesSharedServiceAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all) != 4 {
+	if len(all) != len(domain.DefaultSharedServiceIDs) {
 		t.Fatalf("backfill altered tombstones: %+v", all)
 	}
 	for _, account := range all {
@@ -336,7 +336,7 @@ func TestBackfillSkipsServicePrincipalsAndRecreatedUserPurgesStaleTombstone(t *t
 		t.Fatal(err)
 	}
 	firstAccounts, err := st.ListSharedServiceAccounts(ctx, ten.UID, "")
-	if err != nil || len(firstAccounts) != 4 {
+	if err != nil || len(firstAccounts) != len(domain.DefaultSharedServiceIDs) {
 		t.Fatalf("first accounts=%d err=%v", len(firstAccounts), err)
 	}
 	if err := st.DeletePrincipal(ctx, user.UID); err != nil {
@@ -350,7 +350,7 @@ func TestBackfillSkipsServicePrincipalsAndRecreatedUserPurgesStaleTombstone(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all) != 4 {
+	if len(all) != len(domain.DefaultSharedServiceIDs) {
 		t.Fatalf("stale tombstones not replaced: %+v", all)
 	}
 	for _, account := range all {

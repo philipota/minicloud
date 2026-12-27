@@ -23,6 +23,7 @@ type RuntimeConfig struct {
 	Drive    DriveConfig
 	Meet     MeetConfig
 	VPN      VPNConfig
+	Git      GitConfig
 	Adapters map[string]Adapter
 }
 
@@ -84,6 +85,13 @@ func NewRuntime(cfg RuntimeConfig) (*Runtime, error) {
 			return nil, err
 		}
 		r.adapters[ServiceVPN] = adapter
+	}
+	if _, ok := r.adapters[ServiceGit]; !ok && strings.TrimSpace(cfg.Git.HTTP.BaseURL) != "" {
+		adapter, err := NewGitAdapter(cfg.Git)
+		if err != nil {
+			return nil, err
+		}
+		r.adapters[ServiceGit] = adapter
 	}
 	return r, nil
 }

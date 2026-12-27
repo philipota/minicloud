@@ -3,9 +3,10 @@
 Cette page présente le **socle générique d'intégration des services** et le
 **moteur de jobs persistants** de MiniCloud (vague 0). Le socle est
 volontairement indépendant d'un backend particulier : il s'applique aux
-services SaaS partagés, aux instances PaaS et aux services natifs. Les vagues
-suivantes (Git SaaS/PaaS, Drive/DB Studio, SQL/S3/Messaging/VPN, natifs)
-s'appuient sur ces contrats sans ajouter de logique backend dans le contrôleur.
+services SaaS partagés, aux instances PaaS et aux services natifs. La vague Git
+SaaS/PaaS utilise ce socle ; les vagues suivantes (Drive/DB Studio,
+SQL/S3/Messaging/VPN, natifs) s'appuient sur les mêmes contrats sans ajouter de
+logique backend dans le contrôleur.
 
 Références : [design](superpowers/specs/2026-12-27-platform-integration-jobs-design.md)
 et [plan d'implémentation](superpowers/plans/2026-12-27-platform-integration-jobs-foundation.md).
@@ -64,6 +65,7 @@ Jobs enregistrés par le bootstrap :
 | Job | Scopes | Intervalle | Rôle |
 | --- | --- | --- | --- |
 | `directory-sync-shared` | un par tenant et service partagé | 30 s | backfill et projection des comptes/groupes effectifs/rôles vers les adaptateurs configurés ; suppression des tombstones après confirmation backend |
+| `directory-sync-paas` | un par tenant | 30 s | synchronise comptes/groupes/rôles des ressources `dev/git` dédiées via l'API admin Forgejo du provider |
 | `job-history-cleanup` | `platform` | 6 h | purge des runs terminés au-delà de la rétention (30 jours par défaut) |
 
 Surfaces :
@@ -84,12 +86,12 @@ Surfaces :
 
 ## 4. Limites et vagues suivantes
 
-- Le socle de la vague 0 ne contient **aucune logique Git/Forgejo** ; les
-  services SaaS et les instances PaaS continuent d'utiliser leurs adaptateurs
-  existants (`sharedservices`, providers PaaS).
-- La synchronisation des comptes partagés utilise les groupes effectifs et un
-  tableau `roles` encore vide ; le calcul des rôles applicatifs par instance
-  relève des vagues suivantes.
+- Git est disponible en **SaaS partagé** (`git`, adaptateur HTTP/Forgejo,
+  application OIDC gérée `minicloud-git`, rôles `read`/`write`/`admin`) et en
+  **PaaS dédié** (`dev/git`, synchronisation `directory-sync-paas`) ; le pont
+  Forgejo partagé et son déploiement restent externes au control plane.
+- Les autres services SaaS/PaaS gardent leurs adaptateurs existants ; le
+  calcul des rôles par instance pour les vagues suivantes reste à généraliser.
 - Les routes de resynchronisation explicites existantes restent synchrones ;
   les mutations utilisateur et les jobs récurrents sont asynchrones.
 - Les opérations à revendication de sécurité distincte (par exemple SLA
