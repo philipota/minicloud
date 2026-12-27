@@ -86,10 +86,13 @@ Limites honnêtes :
   enregistrées dans `server.go` et présentes dans `/api/v1/openapi.json`.
 - La resynchronisation n'exécute un travail réel que si un adaptateur runtime est
   injecté/configure (`MINICLOUD_*_BACKEND_URL` ou `AttachSharedServicesRuntime`) ; sinon
-  elle renvoie `status: not_configured` sans échouer.
+  elle renvoie `status: not_configured` sans échouer. La projection continue
+  des comptes est assurée en arrière-plan par le job `directory-sync-shared`
+  (voir section dédiée).
 - Les comptes exposés par `GET /shared-services/{service}/accounts` restent en lecture
   seule : aucune route de création/mise à jour/désactivation manuelle n'existe ; le
-  cycle de vie suit les utilisateurs et la resynchronisation réconcilie les comptes
+  cycle de vie suit les utilisateurs de façon asynchrone (état désiré + job
+  `directory-sync-shared`) et la resynchronisation réconcilie les comptes
   existants.
 
 ## Comptes automatiques (Chat, Meet, Drive, VPN)
@@ -102,6 +105,84 @@ Limites honnêtes :
 - CLI : `minicloudctl platform shared-accounts [--service chat|meet|drive|vpn]`.
 - Terraform : data sources `minicloud_shared_service_accounts` et
   `minicloud_shared_service_access`.
+
+## Cycle de vie asynchrone, tombstones et job `directory-sync-shared`
+
+Les mutations utilisateur (création, mise à jour, désactivation, suppression,
+groupes, rôles) persistent l'état désiré dans le registre
+`SharedServiceAccount` et rendent la main immédiatement : aucun adaptateur de
+service partagé n'est appelé synchroneusement depuis un handler HTTP. La
+projection vers les backends est assurée par le planificateur de jobs
+persistants (`internal/jobs`, tables Ent `job_definitions`/`job_runs`) qui
+enregistre le handler `directory-sync-shared` :
+
+- scope unique `platform` (tous les tenants), intervalle par défaut 30 s, lot
+  de 500 comptes avec curseur rotatif ;
+- avant chaque passe, les comptes manquants des utilisateurs existants sont
+  backfillés de façon idempotente (`BackfillSharedServiceAccounts`) ;
+- chaque compte est résolu avec son profil (`Name`, `Email`) et ses groupes
+  effectifs (`EffectiveGroups` : groupes explicites, claims et groupes
+  imbriqués) ; le payload transmet aussi `roles` (tableau, vide par défaut) ;
+  ces champs transitoires ne sont jamais sérialisés dans l'API des comptes et
+  aucun `passwordHash`, secret ou clé privée n'est exposé ;
+- un service sans adaptateur configuré est ignoré (`skipped`) : son compte
+  reste enregistré et aucune erreur ni audit n'est émis à chaque tick ; les
+  routes de resynchronisation existantes continuent de répondre
+  `status: not_configured` sans échouer ;
+- un échec par compte est isolé et agrégé dans une erreur expurgée ; le run
+  passe en `failed`, le curseur conserve la progression partielle (au moins un
+  compte `succeeded` ou `skipped`) et le scheduler réessaie avec un backoff
+  exponentiel borné à 15 min ; une panne d'un scope ne bloque pas les autres ;
+- l'exécution est au moins une fois et idempotente ; les transitions et échecs
+  sont audités (`jobs.run`, `jobs.run.manual`) sans secret.
+
+### Tombstones de suppression
+
+- La suppression d'un utilisateur retire immédiatement ses jetons, refresh
+  tokens, attributions de rôles, appartenances aux groupes et son principal
+  MiniCloud (l'accès MiniCloud est donc révoqué immédiatement), et marque ses
+  lignes `SharedServiceAccount` en statut `Deleted` dans la même transaction.
+- Le tombstone reste masqué des surfaces de lecture (`GET .../accounts` filtre
+  `Deleted`) mais reste visible du réconciliateur asynchrone
+  (`ListSharedServiceAccountsAll`).
+- `directory-sync-shared` appelle l'opération `Delete` de l'adaptateur ; la
+  ligne n'est purgée qu'après confirmation du backend. Si le backend est
+  indisponible, le tombstone est conservé et rejoué aux ticks suivants avec
+  retry/backoff ; les mises à jour ordinaires d'un principal ne ressuscitent
+  jamais un tombstone.
+- Aucun contenu ni donnée applicative (dépôts, fichiers, réunions) n'est
+  supprimé par le scheduler ; seule la suppression du compte backend est
+  demandée.
+- Limite actuelle : il n'existe pas encore d'état persisté dédié
+  `pendingRevocation` avec échéance/SLA de 30 s distinct des tombstones
+  `Deleted` ; la révocation immédiate de l'accès MiniCloud et le retry
+  asynchrone de la suppression backend sont couverts par le flux ci-dessus.
+
+### API, CLI et portail des jobs
+
+- `GET /api/v1/jobs` (`settings/read`, scope tenant) renvoie les définitions
+  persistées (`jobName`, `scopeKey`, `enabled`, `intervalSeconds`, `cursor`,
+  `status`, `lastError`, `failureCount`, `nextRunAt`, `lastRunAt`,
+  `lastSucceededAt`) et les 50 derniers runs (`uid`, `jobName`, `scopeKey`,
+  `trigger`, `status`, compteurs `processed`/`succeeded`/`failed`/`skipped`,
+  `error`, horodatages), avec erreurs expurgées à la lecture.
+- `POST /api/v1/jobs/{name}/run` (`settings/manage`, scope tenant) accepte un
+  corps optionnel `{"scopeKey":"platform"}` (défaut `platform`) et met un run
+  en file (`202 Accepted`, `trigger: "manual"`, `status: "queued"`) ; le run
+  est exécuté par le contrôleur au tick suivant, jamais en concurrence avec un
+  run du même scope. `404` si le job ou le scope est inconnu, `400` si le corps
+  est invalide ; audit `jobs.trigger` sans secret. Si le scheduler n'est pas
+  monté, les routes répondent `503`.
+- CLI : `minicloudctl platform jobs list [--output table|json]` et
+  `minicloudctl platform jobs run --name <job> [--scope <scope>]`.
+- Portail : **Plateforme → Services MiniCloud → Jobs récurrents** affiche
+  job, portée, statut, intervalle, prochaine exécution et dernière erreur, avec
+  rafraîchissement et bouton **Lancer**.
+- Le socle est générique (SaaS/PaaS/natif) et ne contient pas encore les vagues
+  d'intégration métier (Git SaaS/PaaS, credentials non-OIDC, services natifs) ;
+  la spec et le plan `2026-12-27-platform-integration-jobs-*` servent de
+  référence pour ces vagues. Le contrôleur conserve par ailleurs le rapport de
+  compatibilité `sharedServices` de son cycle d'autonomie en plus du scheduler.
 
 ## MiniCloud Chat
 

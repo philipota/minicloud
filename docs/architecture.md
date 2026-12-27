@@ -194,6 +194,28 @@ Documentation complète : [docs/](README.md)
   deux périmètres. Le vocabulaire produit reste neutre : aucun nom de
   fournisseur cloud commercial n'est utilisé dans l'interface, l'API ou la
   documentation MiniCloud.
+- **Socle d'intégration et jobs persistants (vague 0)** : contrats génériques
+  `internal/integration` (`ServiceIntegration` SaaS/PaaS/natif, capacités
+  `oidc`, `directory-sync`, `roles`, `credentials`, `policy`, `probe`, `backup`,
+  `reconcile`, `break-glass` ; adaptateurs `DirectoryApplier`,
+  `DirectoryObserver`, `ProbeAdapter` ; `Registry` et `ServiceController` sans
+  logique spécifique à un backend) et planificateur persistant `internal/jobs`
+  adossé aux tables Ent `job_definitions`/`job_runs` (curseurs, lots, retries
+  avec backoff exponentiel plafonné à 15 min, déclenchement manuel mis en file,
+  erreurs expurgées, audit `jobs.run`/`jobs.run.manual`). Le contrôleur exécute
+  un tick du scheduler (`Jobs.RunOnce`) et le bootstrap enregistre le handler
+  `directory-sync-shared` (scope `platform`, intervalle 30 s, lot 500) qui
+  backfill et projette les comptes des services partagés vers les adaptateurs
+  configurés. Le cycle de vie des comptes partagés est asynchrone : les
+  mutations utilisateur écrivent l'état désiré sans appel synchrone à
+  l'adaptateur, et les suppressions laissent un tombstone `Deleted` jusqu'à
+  confirmation backend. Surfaces : `GET /api/v1/jobs`,
+  `POST /api/v1/jobs/{name}/run`, CLI `minicloudctl platform jobs list|run`,
+  panneau portail **Jobs récurrents**. Ce socle reste générique : aucune
+  logique d'intégration ou d'annuaire spécifique à Git n'est ajoutée ici ; le
+  design et le plan de référence pour la vague Git SaaS/PaaS sont
+  ([spec](superpowers/specs/2026-12-27-platform-integration-jobs-design.md),
+  [plan](superpowers/plans/2026-12-27-platform-integration-jobs-foundation.md)).
 - **Contrats de service MiniCloud** : le catalogue public expose des services
   versionnés (`service`, `serviceVersion`, `description`, `capabilities`) et
   masque les backends internes/images (`Backend`, `BackendVersion`, `Hidden`
@@ -338,7 +360,8 @@ minicloudctl identity role-assignment create --principal <managedIdentityPrincip
   périodiques ; purge des opérations terminées au-delà de la rétention ;
   réglages par section `autonomy` (`reconcileIntervalSeconds`,
   `autoHeal`, `autoBackup`, `backupIntervalHours`, `operationRetentionDays`)
-  via API/portail.
+  via API/portail ; exécute aussi le planificateur de jobs persistants
+  (`jobs.RunOnce`).
 - **Ingress/TLS** : reverse proxy Go avec **certmagic** (ACME Let's Encrypt,
   renouvellement automatique, stockage persistant `certmagic/`, challenges
   HTTP-01/TLS-ALPN-01, ajout dynamique des hostnames publics via `ManageAsync`).
