@@ -31,13 +31,15 @@ type plannedSecret struct {
 	Value  string
 	Target string
 	Mode   os.FileMode
+	Scope  string
 }
 
-func containerName(uid string) string   { return "minicloud-" + uid }
-func sidecarName(uid string) string     { return "minicloud-" + uid + "-msi" }
-func tlsSidecarName(uid string) string  { return "minicloud-" + uid + "-tls" }
-func podName(uid string) string         { return "minicloud-" + uid + "-pod" }
-func unitServiceName(uid string) string { return "minicloud-" + uid + ".service" }
+func containerName(uid string) string             { return "minicloud-" + uid }
+func sidecarName(uid string) string               { return "minicloud-" + uid + "-msi" }
+func tlsSidecarName(uid string) string            { return "minicloud-" + uid + "-tls" }
+func workloadSidecarName(uid, name string) string { return "minicloud-" + uid + "-" + name }
+func podName(uid string) string                   { return "minicloud-" + uid + "-pod" }
+func unitServiceName(uid string) string           { return "minicloud-" + uid + ".service" }
 
 func secretName(uid, kind, id string) string {
 	candidate := "minicloud-" + uid + "-" + kind + "-" + id
@@ -107,12 +109,23 @@ func validateLocalSpec(spec cloudruntime.ServiceSpec) error {
 			return err
 		}
 	}
-	for _, v := range spec.Volumes {
-		if !volumeNameRE.MatchString(v.Name) || v.Name == "." || v.Name == ".." {
-			return fmt.Errorf("nom de volume invalide: %q", v.Name)
+	validateVolumes := func(volumes []cloudruntime.Volume) error {
+		for _, v := range volumes {
+			if !volumeNameRE.MatchString(v.Name) || v.Name == "." || v.Name == ".." {
+				return fmt.Errorf("nom de volume invalide: %q", v.Name)
+			}
+			if err := validateMountTarget("chemin de volume", v.ContainerPath); err != nil {
+				return err
+			}
 		}
-		if err := validateMountTarget("chemin de volume", v.ContainerPath); err != nil {
-			return err
+		return nil
+	}
+	if err := validateVolumes(spec.Volumes); err != nil {
+		return err
+	}
+	for _, sidecar := range spec.Sidecars {
+		if err := validateVolumes(sidecar.Volumes); err != nil {
+			return fmt.Errorf("sidecar %s: %w", sidecar.Name, err)
 		}
 	}
 	for _, p := range spec.Ports {
@@ -142,7 +155,7 @@ func buildSecretPlan(uid string, spec cloudruntime.ServiceSpec) []plannedSecret 
 	for _, key := range keys {
 		plan = append(plan, plannedSecret{
 			Name: secretName(uid, "env", key), Kind: "env", ID: key,
-			Value: spec.SecretEnv[key], Target: key,
+			Value: spec.SecretEnv[key], Target: key, Scope: "app",
 		})
 	}
 	for i, f := range spec.Files {
@@ -156,8 +169,21 @@ func buildSecretPlan(uid string, spec cloudruntime.ServiceSpec) []plannedSecret 
 		id := strconv.Itoa(i)
 		plan = append(plan, plannedSecret{
 			Name: secretName(uid, "file", id), Kind: "file", ID: id,
-			Value: f.Content, Target: f.Path, Mode: mode,
+			Value: f.Content, Target: f.Path, Mode: mode, Scope: "app",
 		})
+	}
+	for _, sidecar := range spec.Sidecars {
+		sidecarKeys := make([]string, 0, len(sidecar.SecretEnv))
+		for key := range sidecar.SecretEnv {
+			sidecarKeys = append(sidecarKeys, key)
+		}
+		sort.Strings(sidecarKeys)
+		for _, key := range sidecarKeys {
+			plan = append(plan, plannedSecret{
+				Name: secretName(uid, "sidecar-"+sidecar.Name+"-env", key), Kind: "env", ID: key,
+				Value: sidecar.SecretEnv[key], Target: key, Scope: "sidecar:" + sidecar.Name,
+			})
+		}
 	}
 	return plan
 }

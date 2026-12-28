@@ -99,6 +99,61 @@ func TestValidateServiceSpecHardeningFields(t *testing.T) {
 	}
 }
 
+func TestValidateServiceSpecSidecars(t *testing.T) {
+	base := ServiceSpec{
+		ResourceUID: "r", Image: testImage,
+		Sidecars: []Sidecar{{
+			Name: "db", Image: testImage,
+			Command:      []string{"/bin/sh"},
+			Args:         []string{"-c", "true"},
+			Env:          map[string]string{"DB_NAME": "app"},
+			SecretEnv:    map[string]string{"DB_PASSWORD": "s3cret"},
+			Volumes:      []Volume{{Name: "db", ContainerPath: "/var/lib/mysql"}},
+			Capabilities: []string{"CAP_CHOWN", "CAP_FOWNER"},
+		}},
+	}
+	if err := ValidateServiceSpec(base); err != nil {
+		t.Fatalf("valid sidecar rejected: %v", err)
+	}
+	badName := base
+	badName.Sidecars = append([]Sidecar(nil), base.Sidecars...)
+	for _, name := range []string{"", "Bad", "../db", "msi", "tls", "pod", "db/extra"} {
+		badName.Sidecars[0].Name = name
+		if err := ValidateServiceSpec(badName); err == nil {
+			t.Fatalf("sidecar name %q accepted", name)
+		}
+	}
+	dup := base
+	dup.Sidecars = []Sidecar{base.Sidecars[0], base.Sidecars[0]}
+	if err := ValidateServiceSpec(dup); err == nil {
+		t.Fatal("duplicate sidecar accepted")
+	}
+	badImage := base
+	badImage.Sidecars = []Sidecar{base.Sidecars[0]}
+	badImage.Sidecars[0].Image = "docker.io/library/mariadb:11.4"
+	if err := ValidateServiceSpec(badImage); err == nil {
+		t.Fatal("sidecar image without digest accepted")
+	}
+	badEnv := base
+	badEnv.Sidecars = []Sidecar{base.Sidecars[0]}
+	badEnv.Sidecars[0].SecretEnv = map[string]string{"DB_NAME": "duplicate"}
+	if err := ValidateServiceSpec(badEnv); err == nil {
+		t.Fatal("sidecar env/secret conflict accepted")
+	}
+	badValue := base
+	badValue.Sidecars = []Sidecar{base.Sidecars[0]}
+	badValue.Sidecars[0].Args = []string{"line1\nline2"}
+	if err := ValidateServiceSpec(badValue); err == nil {
+		t.Fatal("sidecar newline argument accepted")
+	}
+	badCap := base
+	badCap.Sidecars = []Sidecar{base.Sidecars[0]}
+	badCap.Sidecars[0].Capabilities = []string{"CHOWN,evil"}
+	if err := ValidateServiceSpec(badCap); err == nil {
+		t.Fatal("sidecar capability with comma accepted")
+	}
+}
+
 func TestValidateImageRefRequiresSHA256Digest(t *testing.T) {
 	if err := ValidateImageRef("docker.io/library/postgres:17@sha256:" + strings.Repeat("a", 64)); err != nil {
 		t.Fatalf("valid digest rejected: %v", err)

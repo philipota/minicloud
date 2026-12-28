@@ -58,9 +58,13 @@ type simpleProvider struct {
 	argsFn         func(r domain.Resource) []string
 	portFn         func(r domain.Resource) cloudruntime.Port
 	hostNetwork    bool
+	capabilities   []string
 	// prepare lets a specialized provider add env/files/secrets/outputs while
 	// reusing simpleProvider's runtime/TLS/file lifecycle.
 	prepare func(ctx context.Context, r domain.Resource, env, secretEnv map[string]string, files *[]cloudruntime.FileMount, refs map[string]string) (map[string]any, error)
+	// sidecars lets a provider attach auxiliary containers to the same pod
+	// (for example an embedded MariaDB for Sync-in).
+	sidecars func(ctx context.Context, r domain.Resource, env, secretEnv map[string]string, refs map[string]string) ([]cloudruntime.Sidecar, error)
 }
 
 func password() (string, error) {
@@ -367,7 +371,15 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 		args = append(args, tlsArgs...)
 		nativeTLS = true
 	}
-	spec := cloudruntime.ServiceSpec{ResourceUID: r.UID, Name: r.Name, Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files, Ports: []cloudruntime.Port{portSpec}, Volumes: []cloudruntime.Volume{p.volume}, CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB, NativeTLS: nativeTLS, HostNetwork: p.hostNetwork}
+	var sidecars []cloudruntime.Sidecar
+	if p.sidecars != nil {
+		var scErr error
+		sidecars, scErr = p.sidecars(ctx, r, env, secretEnv, refs)
+		if scErr != nil {
+			return domain.ResourceStatus{}, nil, nil, scErr
+		}
+	}
+	spec := cloudruntime.ServiceSpec{ResourceUID: r.UID, Name: r.Name, Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files, Ports: []cloudruntime.Port{portSpec}, Volumes: []cloudruntime.Volume{p.volume}, Sidecars: sidecars, Capabilities: append([]string(nil), p.capabilities...), CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB, NativeTLS: nativeTLS, HostNetwork: p.hostNetwork}
 	obs, err := p.rt.Ensure(ctx, spec)
 	if err != nil {
 		return domain.ResourceStatus{}, nil, nil, err

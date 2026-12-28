@@ -3,6 +3,7 @@ package local
 import (
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -200,6 +201,16 @@ func renderUnit(cfg unitConfig) (string, error) {
 	// Optional TLS terminator sidecar: it owns the published ports and the
 	// internal CA leaf, forwards plaintext only over the pod loopback to the
 	// application container, and reloads rotated certificates per handshake.
+	roOpt := "ro"
+	if cfg.SELinux {
+		roOpt = "ro,Z"
+	}
+	// The shared platform binary is read by every pod, so use the shared
+	// container label (:z) instead of a per-pod private label (:Z).
+	binaryOpt := "ro"
+	if cfg.SELinux {
+		binaryOpt = "ro,z"
+	}
 	var tlsQuoted []string
 	if cfg.TLSEnabled {
 		tlsName := cfg.TLSName
@@ -212,10 +223,6 @@ func renderUnit(cfg unitConfig) (string, error) {
 		if err := validateAbsolutePath("certificats sidecar TLS", cfg.TLSCertDir); err != nil {
 			return "", err
 		}
-		opt := "ro"
-		if cfg.SELinux {
-			opt = "ro,Z"
-		}
 		tlsArgs := []string{
 			"run", "-d", "--pod", pod, "--name", tlsName,
 			"--label", "minicloud.resource=" + cfg.Spec.ResourceUID,
@@ -224,9 +231,9 @@ func renderUnit(cfg unitConfig) (string, error) {
 			"--user", fmt.Sprintf("%d:%d", sidecarUID, sidecarGID),
 			"--memory", "64m", "--cpus", "0.050",
 			"--env", "MINICLOUD_TLS_PROXY_CONFIG=/run/minicloud/tls/config.json",
-			"--volume", sidecarBinary + ":" + tlssidecar.BinaryPath + ":ro",
-			"--volume", cfg.TLSConfigPath + ":/run/minicloud/tls/config.json:ro",
-			"--volume", cfg.TLSCertDir + ":/run/minicloud/tls/certs:" + opt,
+			"--volume", sidecarBinary + ":" + tlssidecar.BinaryPath + ":" + binaryOpt,
+			"--volume", cfg.TLSConfigPath + ":/run/minicloud/tls/config.json:" + roOpt,
+			"--volume", cfg.TLSCertDir + ":/run/minicloud/tls/certs:" + roOpt,
 			"--entrypoint", tlssidecar.BinaryPath,
 			cfg.Spec.Image, "tls",
 		}
@@ -255,7 +262,7 @@ func renderUnit(cfg unitConfig) (string, error) {
 			"--memory", "64m", "--cpus", "0.050",
 			"--env", "MINICLOUD_MSI_CONFIG_FILE=" + msipkg.CertMountDir + "/config.json",
 			"--env", "MINICLOUD_MSI_IDENTITY_HEADER=" + msipkg.SidecarIdentityHeader,
-			"--volume", sidecarBinary + ":" + msipkg.SidecarBinaryPath + ":ro",
+			"--volume", sidecarBinary + ":" + msipkg.SidecarBinaryPath + ":" + binaryOpt,
 			"--volume", msiDir + ":" + msipkg.CertMountDir + ":" + sidecarOpt,
 			"--entrypoint", msipkg.SidecarBinaryPath,
 		}
@@ -299,6 +306,9 @@ func renderUnit(cfg unitConfig) (string, error) {
 		args = append(args, "--env-file", cfg.EnvFile)
 	}
 	for _, secret := range cfg.Secrets {
+		if secret.Scope != "" && secret.Scope != "app" {
+			continue
+		}
 		var value string
 		switch secret.Kind {
 		case "env":
@@ -391,6 +401,18 @@ func renderUnit(cfg unitConfig) (string, error) {
 	if len(sidecarQuoted) > 0 {
 		sidecarExec = fmt.Sprintf("ExecStartPre=%s %s\n", bin, strings.Join(sidecarQuoted, " "))
 	}
+	var genericSidecarExec strings.Builder
+	for _, sidecar := range cfg.Spec.Sidecars {
+		scArgs, err := workloadSidecarArgs(cfg, pod, sidecar)
+		if err != nil {
+			return "", err
+		}
+		quoted, err := quoteArgs(scArgs)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&genericSidecarExec, "ExecStartPre=%s %s\n", bin, strings.Join(quoted, " "))
+	}
 	unit := fmt.Sprintf(`[Unit]
 Description=MiniCloud pod %s (%s)
 After=network-online.target
@@ -399,7 +421,7 @@ Wants=network-online.target
 [Service]
 Type=forking
 ExecStartPre=%s %s
-%s%sExecStart=%s %s
+%s%s%sExecStart=%s %s
 ExecStop=-%s pod stop --time 10 %s
 ExecStopPost=-%s pod rm -f %s
 Restart=always
@@ -409,6 +431,56 @@ TimeoutStopSec=30
 
 [Install]
 WantedBy=%s
-`, sanitizeDescription(cfg.Spec.Name), cfg.Spec.ResourceUID, bin, strings.Join(podQuoted, " "), tlsExec, sidecarExec, bin, strings.Join(quoted, " "), bin, pod, bin, pod, installTarget)
+`, sanitizeDescription(cfg.Spec.Name), cfg.Spec.ResourceUID, bin, strings.Join(podQuoted, " "), tlsExec, sidecarExec, genericSidecarExec.String(), bin, strings.Join(quoted, " "), bin, pod, bin, pod, installTarget)
 	return unit, nil
+}
+
+func workloadSidecarArgs(cfg unitConfig, pod string, sidecar cloudruntime.Sidecar) ([]string, error) {
+	args := []string{
+		"run", "-d", "--pod", pod, "--name", workloadSidecarName(cfg.Spec.ResourceUID, sidecar.Name),
+		"--label", "minicloud.resource=" + cfg.Spec.ResourceUID,
+		"--label", "minicloud.role=sidecar",
+		"--pull=missing", "--restart=always", "--cap-drop=ALL",
+	}
+	for _, capability := range sidecar.Capabilities {
+		args = append(args, "--cap-add", strings.TrimPrefix(strings.TrimSpace(capability), "CAP_"))
+	}
+	args = append(args, "--user", fmt.Sprintf("%d:%d", cfg.UID, cfg.GID))
+	if sidecar.MemoryMB > 0 {
+		args = append(args, "--memory", strconv.Itoa(sidecar.MemoryMB)+"m")
+	}
+	if sidecar.CPUMillicores > 0 {
+		args = append(args, "--cpus", strconv.FormatFloat(float64(sidecar.CPUMillicores)/1000, 'f', 3, 64))
+	}
+	envKeys := make([]string, 0, len(sidecar.Env))
+	for key := range sidecar.Env {
+		envKeys = append(envKeys, key)
+	}
+	sort.Strings(envKeys)
+	for _, key := range envKeys {
+		args = append(args, "--env", key+"="+sidecar.Env[key])
+	}
+	for _, secret := range cfg.Secrets {
+		if secret.Scope != "sidecar:"+sidecar.Name {
+			continue
+		}
+		args = append(args, "--secret", fmt.Sprintf("%s,type=env,target=%s", secret.Name, secret.Target))
+	}
+	for _, v := range sidecar.Volumes {
+		opt := "rw"
+		if cfg.SELinux {
+			opt += ",Z"
+		}
+		src := filepath.Join(cfg.DataDir, v.Name)
+		args = append(args, "--volume", src+":"+v.ContainerPath+":"+opt)
+	}
+	if len(sidecar.Command) > 0 {
+		args = append(args, "--entrypoint", sidecar.Command[0])
+	}
+	args = append(args, sidecar.Image)
+	if len(sidecar.Command) > 0 {
+		args = append(args, sidecar.Command[1:]...)
+	}
+	args = append(args, sidecar.Args...)
+	return args, nil
 }

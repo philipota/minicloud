@@ -40,6 +40,22 @@ type HostLoopbackProvider interface {
 	HostLoopbackHost() string
 }
 
+// Sidecar describes an auxiliary container sharing the workload pod network.
+// Sidecars use the same application UID/GID and rootless keep-id mapping as the
+// main workload, and can have their own persistent volumes and secret envs.
+type Sidecar struct {
+	Name          string            `json:"name"`
+	Image         string            `json:"image"`
+	Command       []string          `json:"command,omitempty"`
+	Args          []string          `json:"args,omitempty"`
+	Env           map[string]string `json:"env,omitempty"`
+	SecretEnv     map[string]string `json:"-"`
+	Volumes       []Volume          `json:"volumes,omitempty"`
+	Capabilities  []string          `json:"capabilities,omitempty"`
+	CPUMillicores int               `json:"cpuMillicores,omitempty"`
+	MemoryMB      int               `json:"memoryMb,omitempty"`
+}
+
 type ServiceSpec struct {
 	ResourceUID            string            `json:"resourceUid"`
 	Name                   string            `json:"name"`
@@ -53,6 +69,7 @@ type ServiceSpec struct {
 	User                   string            `json:"user,omitempty"`
 	Ports                  []Port            `json:"ports,omitempty"`
 	Volumes                []Volume          `json:"volumes,omitempty"`
+	Sidecars               []Sidecar         `json:"sidecars,omitempty"`
 	CPUMillicores          int               `json:"cpuMillicores,omitempty"`
 	MemoryMB               int               `json:"memoryMb,omitempty"`
 	HostNetwork            bool              `json:"hostNetwork,omitempty"`

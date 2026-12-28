@@ -355,8 +355,8 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		}, extra: func(r domain.Resource) map[string]any {
 			return map[string]any{"engine": "activemq-artemis", "protocols": "amqp,jms,mqtt5"}
 		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}, "tls": map[string]any{"type": "boolean"}}},
-		{provider: "storage", kind: "drive", name: "MiniCloud Drive", image: images.SyncInServer271, port: cloudruntime.Port{Name: "http", ContainerPort: 3000, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 500, MemoryMB: 512, StorageGB: 20}, {Name: "medium", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}, {Name: "large", CPUMillicores: 2000, MemoryMB: 2048, StorageGB: 500}}, secrets: map[string]string{"token": "SYNCIN_JWT_SECRET"}, env: func(r domain.Resource) map[string]string {
-			return map[string]string{"SYNCIN_PORT": "3000", "SYNCIN_URL": "http://127.0.0.1:3000", "SYNCIN_DATA_DIR": "/data"}
+		{provider: "storage", kind: "drive", name: "MiniCloud Drive", image: images.SyncInServer271, command: []string{"/bin/sh", "-c", "i=0; while ! node server/infrastructure/database/scripts/check-db.js; do i=$((i+1)); [ \"$i\" -ge 180 ] && exit 1; sleep 1; done; node server/infrastructure/database/scripts/migrate.js && exec node server/main.js"}, port: cloudruntime.Port{Name: "http", ContainerPort: 3000, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/app/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 500, MemoryMB: 512, StorageGB: 20}, {Name: "medium", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}, {Name: "large", CPUMillicores: 2000, MemoryMB: 2048, StorageGB: 500}}, secrets: map[string]string{"accessToken": "SYNCIN_AUTH_TOKEN_ACCESS_SECRET", "refreshToken": "SYNCIN_AUTH_TOKEN_REFRESH_SECRET"}, env: func(r domain.Resource) map[string]string {
+			return map[string]string{"SYNCIN_SERVER_HOST": "0.0.0.0", "SYNCIN_SERVER_PORT": "3000", "SYNCIN_APPLICATIONS_FILES_DATAPATH": "/app/data"}
 		}, extra: func(r domain.Resource) map[string]any {
 			return map[string]any{"engine": "sync-in", "docsUrl": "/", "webdavUrl": "/dav", "driveName": r.Name}
 		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}}},
@@ -377,11 +377,21 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			portFn                      func(r domain.Resource) cloudruntime.Port
 		}{
 			provider: "dev", kind: "git", name: "MiniCloud Git (Forgejo)", image: images.Forgejo13,
-			port: cloudruntime.Port{Name: "http", ContainerPort: 3000, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"},
+			// Run Forgejo directly as the mapped application UID instead of the
+			// image's root s6 supervisor, which cannot write its lock files as
+			// a non-root user. The wrapper creates the persistent layout and
+			// applies the FORGEJO__ environment through environment-to-ini.
+			command: []string{"/bin/sh", "-c", `mkdir -p /data/gitea/conf /data/gitea/log /data/git/.ssh && if [ ! -f /data/gitea/conf/app.ini ]; then APP_NAME='MiniCloud Git' RUN_MODE=prod DOMAIN=127.0.0.1 SSH_DOMAIN=127.0.0.1 HTTP_PORT=3000 ROOT_URL=http://127.0.0.1:3000/ DISABLE_SSH=true SSH_PORT=22 SSH_LISTEN_PORT=22 LFS_START_SERVER=false DB_TYPE=sqlite3 DB_HOST=localhost:3306 DB_NAME=gitea DB_USER=root DB_PASSWD='' INSTALL_LOCK=true DISABLE_REGISTRATION=false REQUIRE_SIGNIN_VIEW=false SECRET_KEY='' envsubst < /etc/templates/app.ini > /data/gitea/conf/app.ini; fi && environment-to-ini --config /data/gitea/conf/app.ini && exec /app/gitea/gitea web`},
+			port:    cloudruntime.Port{Name: "http", ContainerPort: 3000, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"},
 			plans:   []catalog.Plan{{Name: "small", CPUMillicores: 500, MemoryMB: 512, StorageGB: 20}, {Name: "medium", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}, {Name: "large", CPUMillicores: 2000, MemoryMB: 2048, StorageGB: 500}},
 			secrets: map[string]string{"secretKey": "FORGEJO__security__SECRET_KEY"},
 			env: func(r domain.Resource) map[string]string {
-				return map[string]string{"FORGEJO__server__HTTP_PORT": "3000", "FORGEJO__database__DB_TYPE": "sqlite3", "FORGEJO__security__INSTALL_LOCK": "true", "FORGEJO__server__ROOT_URL": "http://127.0.0.1:3000/"}
+				return map[string]string{
+					"HOME": "/data/git", "GITEA_WORK_DIR": "/data/gitea", "GITEA_CUSTOM": "/data/gitea",
+					"FORGEJO__server__HTTP_PORT": "3000", "FORGEJO__database__DB_TYPE": "sqlite3",
+					"FORGEJO__security__INSTALL_LOCK": "true", "FORGEJO__server__ROOT_URL": "http://127.0.0.1:3000/",
+					"FORGEJO__server__DISABLE_SSH": "true",
+				}
 			},
 			extra: func(r domain.Resource) map[string]any {
 				return map[string]any{"engine": "forgejo", "docsUrl": "/", "gitUrl": "/"}
@@ -456,8 +466,19 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		}{
 			provider: "network", kind: "vpn", name: "MiniCloud VPN (wg-easy)", image: images.WGEasy15,
 			port: cloudruntime.Port{Name: "http", ContainerPort: 51821, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/etc/wireguard"},
-			plans:     []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 128, StorageGB: 1}, {Name: "medium", CPUMillicores: 250, MemoryMB: 256, StorageGB: 5}},
-			secrets:   map[string]string{"password": "PASSWORD"},
+			plans:   []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 1}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 5}},
+			secrets: map[string]string{"password": "INIT_PASSWORD"},
+			env: func(r domain.Resource) map[string]string {
+				return map[string]string{
+					// The pod-local TLS sidecar terminates TLS, so wg-easy must
+					// speak plain HTTP inside the pod and mark cookies insecure.
+					"INSECURE": "true", "PORT": "51821", "HOST": "0.0.0.0",
+					"INIT_ENABLED": "true", "INIT_USERNAME": "admin",
+					"INIT_HOST": "127.0.0.1", "INIT_PORT": "51820",
+					"INIT_IPV4_CIDR": "10.8.0.0/24", "INIT_IPV6_CIDR": "fdcc:ad94:bacf:61a3::/64",
+					"DISABLE_IPV6": "true",
+				}
+			},
 			extra:     func(r domain.Resource) map[string]any { return map[string]any{"engine": "wg-easy", "docsUrl": "/"} },
 			actions:   []string{"backup", "restore", "rotate-secret", "restart"},
 			specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}},
@@ -490,12 +511,14 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			registered = &s3Provider{simpleProvider: sp, bucketFactory: openMinIOBucketAdmin}
 		}
 		if d.provider == "storage" && d.kind == "drive" {
+			configureSyncInRuntime(sp)
 			registered = &driveProvider{simpleProvider: sp, adminFactory: openDriveAdmin}
 		}
 		if d.provider == "messaging" {
 			registered = &messagingProvider{simpleProvider: sp, adminFactory: openMessagingAdmin}
 		}
 		if d.provider == "network" && d.kind == "vpn" {
+			configureVPNRuntime(sp)
 			registered = &vpnProvider{simpleProvider: sp, adminFactory: openVPNAdmin}
 		}
 		res.RegisterProvider(d.provider, d.kind, registered)

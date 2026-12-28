@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/images"
+	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 )
 
 type driveDecl struct {
@@ -102,6 +104,53 @@ func driveConfigHash(spec driveSpec, adminPass, oidcSecret string) string {
 	}
 	raw, _ := json.Marshal(payload)
 	return sha256Hex(string(raw))
+}
+
+func configureSyncInRuntime(sp *simpleProvider) {
+	if sp == nil {
+		return
+	}
+	// Sync-in 2.7 runs its entrypoint as root, requires a MySQL-compatible
+	// database and stores files under /app/data. Run the server directly as the
+	// mapped application UID with an embedded MariaDB sidecar so no host root
+	// privilege or external database is required.
+	sp.prepare = func(ctx context.Context, r domain.Resource, env, secretEnv map[string]string, files *[]cloudruntime.FileMount, refs map[string]string) (map[string]any, error) {
+		_, password, err := ensureDBStudioSecret(ctx, sp.sec, r, refs, "databasePassword", randomStrongSecret)
+		if err != nil {
+			return nil, err
+		}
+		secretEnv["SYNCIN_MYSQL_URL"] = "mysql://root:" + password + "@127.0.0.1:3306/syncin"
+		env["SYNCIN_SERVER_HOST"] = "0.0.0.0"
+		env["SYNCIN_SERVER_PORT"] = "3000"
+		env["SYNCIN_APPLICATIONS_FILES_DATAPATH"] = "/app/data"
+		return nil, nil
+	}
+	sp.sidecars = func(ctx context.Context, r domain.Resource, env, secretEnv map[string]string, refs map[string]string) ([]cloudruntime.Sidecar, error) {
+		ref := strings.TrimSpace(refs["databasePassword"])
+		if ref == "" {
+			return nil, errors.New("drive: secret de base de données interne introuvable")
+		}
+		raw, err := sp.sec.Reveal(ctx, r.TenantUID, ref)
+		if err != nil {
+			return nil, fmt.Errorf("drive: secret de base de données interne: %w", err)
+		}
+		return []cloudruntime.Sidecar{{
+			Name:    "db",
+			Image:   images.MariaDB114,
+			Command: []string{"/usr/local/bin/docker-entrypoint.sh"},
+			Args: []string{
+				"mariadbd", "--port=3306", "--bind-address=127.0.0.1",
+				"--innodb-buffer-pool-size=64M",
+			},
+			Env: map[string]string{"MARIADB_DATABASE": "syncin", "MARIADB_AUTO_UPGRADE": "1"},
+			SecretEnv: map[string]string{
+				"MARIADB_ROOT_PASSWORD": string(raw),
+			},
+			Volumes:       []cloudruntime.Volume{{Name: "db", ContainerPath: "/var/lib/mysql"}},
+			Capabilities:  []string{"CAP_CHOWN", "CAP_SETUID", "CAP_SETGID", "CAP_DAC_OVERRIDE", "CAP_FOWNER"},
+			CPUMillicores: 1000, MemoryMB: 512,
+		}}, nil
+	}
 }
 
 func (p *driveProvider) Apply(ctx context.Context, op domain.Operation, r domain.Resource) (domain.ResourceStatus, map[string]any, map[string]string, error) {

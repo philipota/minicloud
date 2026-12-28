@@ -12,6 +12,8 @@ var imageRefRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/@:+-]*$`)
 var imageDigestRE = regexp.MustCompile(`^sha256:[0-9a-fA-F]{64}$`)
 var volumeOwnerRE = regexp.MustCompile(`^[0-9]+:[0-9]+$`)
 var tmpfsRE = regexp.MustCompile(`^/[A-Za-z0-9._/-]+(:[A-Za-z0-9=.,-]+)?$`)
+var sidecarNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
+var capabilityRE = regexp.MustCompile(`^(CAP_)?[A-Z0-9_]+$`)
 
 // ValidateImageRef rejects image references that could be interpreted as Podman
 // options or contain whitespace/control characters. It requires an immutable
@@ -77,8 +79,48 @@ func ValidateServiceSpec(spec ServiceSpec) error {
 			}
 		}
 	}
-	for key := range spec.Env {
-		if _, dup := spec.SecretEnv[key]; dup {
+	for _, capability := range spec.Capabilities {
+		if !capabilityRE.MatchString(strings.TrimSpace(capability)) {
+			return fmt.Errorf("capacité invalide: %q", capability)
+		}
+	}
+	if err := validateEnvMaps("Env", "SecretEnv", spec.Env, spec.SecretEnv); err != nil {
+		return err
+	}
+	seenSidecars := map[string]bool{}
+	for _, sidecar := range spec.Sidecars {
+		name := strings.TrimSpace(sidecar.Name)
+		if !sidecarNameRE.MatchString(name) || name == "msi" || name == "tls" || name == "pod" {
+			return fmt.Errorf("nom de sidecar invalide: %q", sidecar.Name)
+		}
+		if seenSidecars[name] {
+			return fmt.Errorf("sidecar dupliqué: %q", name)
+		}
+		seenSidecars[name] = true
+		if err := ValidateImageRef(sidecar.Image); err != nil {
+			return fmt.Errorf("sidecar %s: %w", name, err)
+		}
+		if err := validateArgv("sidecar command", sidecar.Command); err != nil {
+			return err
+		}
+		if err := validateArgv("sidecar args", sidecar.Args); err != nil {
+			return err
+		}
+		if err := validateEnvMaps("sidecar "+name+" Env", "sidecar "+name+" SecretEnv", sidecar.Env, sidecar.SecretEnv); err != nil {
+			return err
+		}
+		for _, capability := range sidecar.Capabilities {
+			if !capabilityRE.MatchString(strings.TrimSpace(capability)) {
+				return fmt.Errorf("capacité sidecar invalide: %q", capability)
+			}
+		}
+	}
+	return nil
+}
+
+func validateEnvMaps(envLabel, secretLabel string, env, secretEnv map[string]string) error {
+	for key := range env {
+		if _, dup := secretEnv[key]; dup {
 			return fmt.Errorf("variable %q présente à la fois dans Env et SecretEnv", key)
 		}
 	}
@@ -86,8 +128,8 @@ func ValidateServiceSpec(spec ServiceSpec) error {
 		name   string
 		values map[string]string
 	}{
-		{name: "Env", values: spec.Env},
-		{name: "SecretEnv", values: spec.SecretEnv},
+		{name: envLabel, values: env},
+		{name: secretLabel, values: secretEnv},
 	} {
 		for key, value := range bucket.values {
 			if !envKeyRE.MatchString(key) {

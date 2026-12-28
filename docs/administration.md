@@ -91,9 +91,11 @@ Le backend d'exécution est toujours **`local-systemd-podman`** (non configurabl
 
 - unités systemd générées par MiniCloud créant un **Podman pod**
   `minicloud-<uid>-pod` (conteneur applicatif + sidecars
-  `minicloud-<uid>-msi` et `minicloud-<uid>-tls`), Podman secrets, volumes
-  hôtes sous `<state-dir>/resources/<uid>/data` et bundle de confiance interne
-  monté en lecture seule.
+  `minicloud-<uid>-msi` et `minicloud-<uid>-tls`, et sidecars applicatifs
+  optionnels partageant le réseau du pod, par exemple la base MariaDB interne
+  de Sync-in), Podman secrets scopés par conteneur, volumes hôtes sous
+  `<state-dir>/resources/<uid>/data` et bundle de confiance interne monté en
+  lecture seule.
 
 `MINICLOUD_SYSTEMD_DIR` surcharge le répertoire des unités générées pour les
 tests ou environnements particuliers. Les réflexions sur un futur mode k3s
@@ -166,14 +168,18 @@ lier ses ports internes 80/443 (aucun privilège sur les ports de l'hôte).
 ![Propriété des fichiers générés par les conteneurs : compte app, volumes hôtes, rootful, rootless, Corvus et override container-app](assets/diagrams/edge-ownership.svg)
 
 Tous les conteneurs passent par **Podman** : chaque ressource et chaque base
-managée possède une unité systemd classique `minicloud-<uid>.service` écrite
-par MiniCloud (sans Quadlet ni script wrapper). L'unité exécute directement
-`podman run --rm --replace --name minicloud-<uid>` en avant-plan, avec
-`ExecStop=-podman stop --time 10 minicloud-<uid>`,
-`ExecStopPost=-podman rm -f minicloud-<uid>`, `Restart=always` et
-`KillMode=mixed`. Les volumes sont montés depuis
+managée possède une unité systemd `minicloud-<uid>.service` écrite par
+MiniCloud (sans Quadlet ni script wrapper). L'unité crée le pod avec
+`podman pod create --replace`, démarre les sidecars en `ExecStartPre` puis le
+conteneur applicatif avec `podman run -d --pod ...`, et s'arrête via
+`ExecStop=-podman pod stop --time 10 minicloud-<uid>-pod`,
+`ExecStopPost=-podman pod rm -f minicloud-<uid>-pod`, `Restart=always`,
+`RestartSec=2s` et `KillMode=mixed`. Les volumes sont montés depuis
 `<state-dir>/resources/<uid>/data` (option SELinux `,Z` si active), et les
-ports sont publiés sur `127.0.0.1`.
+ports sont publiés sur `127.0.0.1` (ou sur les ports hauts configurés pour
+l'edge Corvus). Le binaire partagé `minicloud-sidecar` est monté avec le label
+SELinux partagé `,z` pour rester lisible par tous les pods ; les fichiers de
+configuration et certificats propres à un pod gardent le label privé `,Z`.
 
 Les variables non secrètes sont écrites dans
 `<state-dir>/resources/<uid>/env` (`0600`) et transmises par `--env-file`.
@@ -200,6 +206,30 @@ produire des fichiers possédés par cet UID.
 
 Le compte n'est jamais écrit dans les secrets ; seuls les noms de compte sont
 stockés dans `bootstrap.json` et `install.json`.
+
+**Adaptations rootless des services applicatifs** (validées par le test réel
+opt-in `MINICLOUD_TEST_ROOTLESS_SERVICES=1` sur Podman rootless) :
+
+- **Sync-in / `storage/drive`** : l'entrypoint amont exige root (`PUID`/`PGID`)
+  et une base MySQL/MariaDB. Le pod démarre donc le serveur Node direct sous
+  l'UID applicatif, attend la base et applique les migrations, stocke les
+  fichiers dans le volume `/app/data`, et embarque un sidecar MariaDB 11.4 dans
+  le même namespace réseau (`127.0.0.1:3306`, volume `db`, secret
+  `MARIADB_ROOT_PASSWORD`). Les secrets du sidecar sont scopés et ne sont pas
+  montés dans le conteneur applicatif.
+- **Forgejo / `dev/git`** : le superviseur s6 de l'image refuse d'écrire ses
+  verrous en non-root. Le conteneur démarre donc `gitea web` directement sous
+  l'UID applicatif après création de l'arborescence `/data` et application des
+  variables `FORGEJO__*` via `environment-to-ini` ; `HOME` pointe vers
+  `/data/git`.
+- **wg-easy / `network/vpn`** : l'image v15 est configurée avec `INIT_*` et
+  `INSECURE=true` derrière le terminateur TLS du pod. Le conteneur reçoit
+  `CAP_NET_ADMIN` limité au user namespace rootless du pod, un shim `wg-quick`
+  retire son ré-appel `sudo`, et les règles `iptables`/`ip6tables` internes
+  sont neutralisées car le namespace réseau rootless ne dispose pas de la table
+  NAT legacy et Podman pasta assure le NAT de l'hôte. L'interface WireGuard est
+  ainsi créée dans le namespace du pod sans privilège hôte. Le plan `small` a
+  été porté à 250 mCPU / 256 Mo pour l'initialisation argon2 de wg-easy 15.
 
 ### Continuité et résilience mono-nœud
 
@@ -1068,12 +1098,20 @@ curl -fsS http://127.0.0.1:8443/api/v1/openapi.json | head
   répartiteur devant ou étendre le serveur.
 - ACME suppose une exposition publique réelle ; en environnement fermé,
   utilisez un certificat statique ou un terminateur TLS externe.
+- Pour `storage/drive`, le service Sync-in (accès web, fichiers et volume
+  persistant) est validé en rootless avec sa base MariaDB embarquée. Les
+  opérations optionnelles de gestion d'espace, d'admin et d'OIDC du provider
+  reposent sur l'outil `drive-admin`, absent de l'image amont
+  `syncin/server:2.7.1` ; ces options restent à raccorder à l'API/configuration
+  Sync-in avant une utilisation en production.
 - Le runtime des Container Apps dépend des unités systemd/Podman de l'hôte et
-  nécessite donc root et systemd. La plateforme `local-systemd-podman` reste
-  mono-nœud : Podman n'est pas un orchestrateur et ne fournit pas de
-  `StatefulSet` multi-réplicas ni de rolling update Kubernetes ; la haute
-  disponibilité multi-nœuds reste hors périmètre. Le mode k3s n'est pas
-  supporté ; voir le [brouillon k3s](drafts/k3s-multinode.md).
+  nécessite donc systemd et Podman (rootless par défaut sous le compte
+  applicatif avec linger ; root uniquement pour une installation rootful
+  explicite). La plateforme `local-systemd-podman` reste mono-nœud : Podman
+  n'est pas un orchestrateur et ne fournit pas de `StatefulSet` multi-réplicas
+  ni de rolling update Kubernetes ; la haute disponibilité multi-nœuds reste
+  hors périmètre. Le mode k3s n'est pas supporté ; voir le
+  [brouillon k3s](drafts/k3s-multinode.md).
 - Le homelab est entièrement déclaratif via les deux couches OpenTofu
   (`bootstrap/` hôte et `platform/` tenant) : installation, comptes, bases,
   buckets, DNS, Forgejo admin/OIDC, fichiers, peers VPN, sauvegardes et réglages
