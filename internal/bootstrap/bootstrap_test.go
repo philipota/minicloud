@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/edge"
 	"github.com/philipota/minicloud/internal/store"
 )
 
@@ -226,8 +227,8 @@ func TestBootstrapEdgeConfigForcesInternalIngressAndPinnedDefaults(t *testing.T)
 	if cfg.IngressHTTPSListen != "" {
 		t.Fatalf("public HTTPS ingress must be disabled behind Corvus, got %q", cfg.IngressHTTPSListen)
 	}
-	if cfg.EdgeImage != "ghcr.io/corvus-gateway/gateway:1.12.2" {
-		t.Fatalf("edge image=%q", cfg.EdgeImage)
+	if cfg.EdgeImage != edge.DefaultCorvusImage || !strings.Contains(cfg.EdgeImage, "@sha256:") {
+		t.Fatalf("edge image=%q want pinned digest %q", cfg.EdgeImage, edge.DefaultCorvusImage)
 	}
 	if len(cfg.EdgeTrustedProxies) != 1 || cfg.EdgeTrustedProxies[0] != "10.0.0.0/8" {
 		t.Fatalf("edge trusted proxies=%v", cfg.EdgeTrustedProxies)

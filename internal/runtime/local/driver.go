@@ -234,16 +234,21 @@ func sortedEnvLines(values map[string]string) []string {
 	return lines
 }
 
+var unprivilegedPortStartPath = "/proc/sys/net/ipv4/ip_unprivileged_port_start"
+
 func (d *Driver) validateRootlessHostPorts(spec cloudruntime.ServiceSpec) error {
 	if !d.rootless || !spec.HostNetwork || len(spec.Ports) == 0 {
 		return nil
 	}
-	raw, err := os.ReadFile("/proc/sys/net/ipv4/ip_unprivileged_port_start")
+	raw, err := os.ReadFile(unprivilegedPortStartPath)
 	if err != nil {
-		return nil
+		return fmt.Errorf("podman rootless: lecture de net.ipv4.ip_unprivileged_port_start impossible: %w", err)
 	}
 	threshold, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil || threshold <= 0 {
+	if err != nil {
+		return fmt.Errorf("podman rootless: valeur invalide pour net.ipv4.ip_unprivileged_port_start: %q", strings.TrimSpace(string(raw)))
+	}
+	if threshold <= 0 {
 		return nil
 	}
 	for _, port := range spec.Ports {

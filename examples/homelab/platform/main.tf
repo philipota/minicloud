@@ -541,7 +541,7 @@ resource "minicloud_resource" "portal" {
     exposure = "public"
     host     = "portal.${var.domain}"
     files = {
-      "index.html" = "<!doctype html><html><body><h1>MiniCloud portal</h1></body></html>"
+      "usr/share/caddy/index.html" = "<!doctype html><html><body><h1>MiniCloud portal</h1></body></html>"
     }
   })
   tags = { role = "portal" }

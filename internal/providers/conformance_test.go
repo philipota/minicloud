@@ -135,7 +135,7 @@ func TestManagedServiceSpecSchemasAreStrict(t *testing.T) {
 		{provider: "storage", kind: "drive", spec: `{"storageGb":20,"admin":{"username":"root","email":"root@example.test","passwordSecret":"drive-admin"},"oidc":{"name":"minicloud","issuer":"https://cloud.example.test/identity/acme/v1","clientId":"portal","clientSecretSecret":"drive-oidc"}}`},
 		{provider: "messaging", kind: "broker", spec: `{"storageGb":10,"users":[{"name":"app","passwordSecret":"mq-user"}],"clients":[{"name":"mqtt","passwordSecret":"mqtt-secret"}],"addresses":[{"name":"events","permissions":"pubsub"}],"queues":[{"name":"jobs"}],"topics":["events"]}`},
 		{provider: "network", kind: "vpn", spec: `{"storageGb":1,"server":{"port":51820,"network":"10.8.0.0/24","dns":["1.1.1.1"]},"peers":[{"name":"laptop","addresses":["10.8.0.2"],"enabled":true}]}`},
-		{provider: "web", kind: "static", spec: `{"image":"nginx:1.29-alpine","storageGb":1,"files":{"index.html":"hello"}}`},
+		{provider: "web", kind: "static", spec: `{"image":"docker.io/library/caddy:2.10-alpine","storageGb":1,"files":{"index.html":"hello"}}`},
 		{provider: "compute", kind: "container-app", spec: `{"image":"nginx:1.29","exposure":"public","host":"portal.example.test","files":{"config/app.conf":{"content":"x=1","mode":420}}}`},
 	}
 	for _, sample := range samples {

@@ -578,8 +578,8 @@ func TestInstallDefaultsToAutomaticCorvusEdgeWithInternalIngress(t *testing.T) {
 	if st.Config.IngressHTTPListen != "127.0.0.1:18080" || st.Config.IngressHTTPSListen != "" {
 		t.Fatalf("ingress listen=%q https=%q", st.Config.IngressHTTPListen, st.Config.IngressHTTPSListen)
 	}
-	if st.Config.EdgeImage != "ghcr.io/corvus-gateway/gateway:1.12.2" {
-		t.Fatalf("edge image=%q", st.Config.EdgeImage)
+	if st.Config.EdgeImage != edge.DefaultCorvusImage || !strings.Contains(st.Config.EdgeImage, "@sha256:") {
+		t.Fatalf("edge image=%q want pinned digest %q", st.Config.EdgeImage, edge.DefaultCorvusImage)
 	}
 	if !strings.Contains(st.Config.ACMEEmail, "@") {
 		t.Fatalf("edge default install must have a valid ACME contact: %q", st.Config.ACMEEmail)

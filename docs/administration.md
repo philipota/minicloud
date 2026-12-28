@@ -463,8 +463,8 @@ Au démarrage, `minicloudd` lance :
 Lorsque `edgeEnabled` est actif (valeur par défaut des nouvelles installations
 `minicloudctl system install` et du provider OpenTofu), MiniCloud déploie et
 administre automatiquement le gateway open source **Corvus**
-(`ghcr.io/corvus-gateway/gateway:1.12.2`, version épinglée) comme unique point
-d'entrée public :
+(`ghcr.io/corvus-gateway/gateway:1.12.2@sha256:84d97daad8759dbeca34e343d501f727b20b6ed4c04cbe830720389c8a347550`,
+tag lisible + digest OCI épinglés) comme unique point d'entrée public :
 
 ```text
 Internet → Corvus (80/443, TLS/ACME, WAF, rate limits, autoban, challenge)
@@ -525,18 +525,30 @@ Internet → Corvus (80/443, TLS/ACME, WAF, rate limits, autoban, challenge)
 - **Sauvegarde/rollback** : le volume `/data` de Corvus est persistant ; les
   versions de configuration Corvus restent disponibles pour rollback.
 - **Durcissement S2 — ingress interne** : `ReadHeaderTimeout` 10 s,
-  `IdleTimeout` 2 min, `ReadTimeout` et `WriteTimeout` désactivés par défaut
-  pour ne pas couper les uploads volumineux, SSE et streams longs (surchargeables
-  dans `ingress.Config`), en-têtes limités à 1 MiB, corps limité à 512 MiB
+  `IdleTimeout` 2 min, en-têtes limités à 1 MiB, corps limité à 512 MiB
   (`MaxBytesReader`, réponse 413), transport amont avec
   `ResponseHeaderTimeout` 60 s, `IdleConnTimeout` 90 s et connexions keep-alive
-  bornées.
+  bornées. Les deadlines globales restent bornées (`ReadTimeout` 5 min,
+  `WriteTimeout` 10 min) et sont ajustées par profil de route : `static` 2 min,
+  `browser`/`api` 5 min, `service` 10 min, `upload` 30 min en lecture et 10 min
+  en écriture, `streaming` sans deadline (limité par le timeout amont Corvus de
+  3600 s) ; les upgrades WebSocket effacent aussi les deadlines. Une valeur
+  explicite `ReadTimeout`/`WriteTimeout` dans `ingress.Config` remplace les
+  profils. Les routes dérivent le même profil par défaut que Corvus
+  (`web/static` → `static`, `dev/git` → `service`, etc.).
 - **Durcissement S2 — métriques et alerting** : `/metrics` expose les jauges
   `minicloud_edge_available`, `minicloud_edge_setup_required`,
   `minicloud_edge_gateway_up`, `minicloud_edge_redis_up`,
   `minicloud_edge_sync_failed`, `minicloud_edge_bans`,
   `minicloud_edge_upstream_errors`, `minicloud_edge_certificates`,
-  `minicloud_edge_certificate_errors` et le timestamp de santé. Si le réglage
+  `minicloud_edge_certificate_errors` et le timestamp de santé **uniquement**
+  pour un scrape direct depuis la boucle locale (`127.0.0.1`/`::1`), sans
+  en-tête de proxy (`Forwarded`, `X-Forwarded-*`, `X-Real-IP`) et avec la
+  permission `settings/manage`. Les requêtes qui traversent Corvus ou l'ingress
+  (donc porteuses d'en-têtes de forwarding) ne reçoivent jamais ces jauges
+  plateforme. Les tentatives santé/sync sont horodatées dans `edge/activity` ;
+  `edge/status` et `edge/sync` ne sont réécrits que sur changement d'état réel
+  (pas de réécriture ni d'audit à chaque tick). Si le réglage
   `notifications` est activé avec une URL webhook HTTP(S), `edge-health` envoie
   une alerte JSON sans secret lors du passage en indisponible/dégradé (avec
   cooldown de 30 min) et une notification de rétablissement ; l'état est
@@ -552,7 +564,10 @@ Internet → Corvus (80/443, TLS/ACME, WAF, rate limits, autoban, challenge)
   la sauvegarde échouent explicitement sans écraser ni rendre orphelines les
   archives existantes. `RestoreBackupFile` déchiffre une archive locale, vérifie
   son format, l'envoie via `/api/backup/restore` + confirmation puis redémarre le
-  runtime pour que Corvus l'applique.
+  runtime pour que Corvus l'applique. L'opérateur dispose de la commande gardée
+  `minicloudctl system edge-restore --state-dir DIR --file FILE --yes`
+  (confirmation obligatoire, chemin limité à `<state-dir>/edge/backups`, audit
+  `edge.restore`).
 - **Rollback de migration edge** : lors d'une installation/mise à jour avec
   edge actif, l'installateur attend que `edge/status` et `edge/sync` confirment
   un runtime sain et une synchronisation réussie
@@ -561,6 +576,12 @@ Internet → Corvus (80/443, TLS/ACME, WAF, rate limits, autoban, challenge)
   service avec les listeners ingress publics précédents. Les déploiements
   rootless Podman refusent explicitement les ports hôtes privilégiés et le
   mappage de propriétaire du volume `/data` reste compatible `keep-id`.
+- **Chaîne d'approvisionnement** : image Corvus épinglée par tag + digest OCI,
+  image Caddy statique épinglée par tag + digest (`/usr/share/caddy` comme
+  racine des fichiers `web/static`), SBOM CycloneDX versionnées dans
+  `docs/supply-chain/` et procédure de mise à jour/validation documentée dans
+  `docs/supply-chain/images.md` (OpenResty `1.31.9.1`/nginx `1.31.9` embarqués
+  dans Corvus `1.12.2`, Caddy `2.10.2` pour les sites statiques).
 - **Jetgate reporté (décision 2026-12-28)** : le POC Jetgate isolé est
   abandonné pour le moment. Jetgate n'est ni déployé, ni généré, ni branché dans
   `EdgeChain` ou les jobs de production ; seul l'adaptateur réservé fail-closed

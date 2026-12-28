@@ -44,6 +44,30 @@ func TestRoutesFromStoreOnlyPublicHostResourcesWithPorts(t *testing.T) {
 	if len(routes) != 2 || routes["portal.example.test"] != "127.0.0.1:8080" || routes["git.example.test"] != "127.0.0.1:8081" {
 		t.Fatalf("routes=%v", routes)
 	}
+	profiles, err := RoutesFromStoreWithProfiles(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profiles["portal.example.test"].Profile != "browser" || profiles["git.example.test"].Profile != "browser" {
+		t.Fatalf("default route profiles=%v", profiles)
+	}
+	add("hooks", `{"image":"x","exposure":"public","host":"hooks.example.test"}`, `{"host":"127.0.0.1","port":8087}`)
+	profiles, err = RoutesFromStoreWithProfiles(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profiles["hooks.example.test"].Profile != "service" {
+		t.Fatalf("notify-style route must use service profile: %v", profiles)
+	}
+	add("stream", `{"image":"x","exposure":"public","host":"stream.example.test","edge":{"profile":"streaming"}}`, `{"host":"127.0.0.1","port":8085}`)
+	add("upload", `{"image":"x","exposure":"public","host":"upload.example.test","edge":{"profile":"upload"}}`, `{"host":"127.0.0.1","port":8086}`)
+	profiles, err = RoutesFromStoreWithProfiles(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profiles["stream.example.test"].Profile != "streaming" || profiles["upload.example.test"].Profile != "upload" {
+		t.Fatalf("explicit edge profiles not surfaced=%v", profiles)
+	}
 }
 
 func TestRoutesFromStoreAddsInternalRoutesWithoutBreakingPublic(t *testing.T) {

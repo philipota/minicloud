@@ -137,7 +137,12 @@ Le branchement HTTP existe dans `internal/server/health.go` et
 Limites : **les routes `/metrics`, `/api/v1/health/details` et
 `/api/v1/health/history` sont montées par défaut dans `server.go`** via
 `RegisterObservabilityRoutes()` (appelé par `server.New`) et exigent
-l'authentification/`settings/read`. Le rapport `GET /api/v1/health` n'a ni filtre
+l'authentification/`settings/read`. Les jauges plateforme `minicloud_edge_*`
+ne sont ajoutées que pour un scrape direct loopback disposant de
+`settings/manage` et sans en-tête de proxy ; les scrapes via Corvus/ingress ne
+les exposent pas. Les tentatives santé/sync sont horodatées dans
+`edge/activity` et les settings `edge/status`/`edge/sync` ne sont réécrits que
+sur changement d'état. Le rapport `GET /api/v1/health` n'a ni filtre
 par composant ni historique et ne remplace pas les sondes internes du contrôleur. Les compteurs métier (Key Vault, Blob, gateways,
 credentials, services partagés) sont injectables via
 `ConfigureObservabilityMetrics`/`Set*MetricsSource` et ne sont pas alimentés

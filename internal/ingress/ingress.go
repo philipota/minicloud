@@ -27,8 +27,16 @@ import (
 type route struct {
 	host     string
 	target   string
+	profile  string
 	proxy    *httputil.ReverseProxy
 	internal bool
+}
+
+// RouteConfig describes one ingress route. Profile selects the per-route
+// read/write deadline policy (browser, api, service, upload, streaming, static).
+type RouteConfig struct {
+	Target  string
+	Profile string
 }
 
 type certManager interface {
@@ -51,17 +59,30 @@ func (c *certmagicRuntime) RemoveManaged(subjects []certmagic.SubjectIssuer) {
 
 const (
 	DefaultReadHeaderTimeout = 10 * time.Second
-	// ReadTimeout and WriteTimeout stay disabled by default so large uploads,
-	// SSE and long-lived streams are not cut by a global ingress deadline.
-	// ReadHeaderTimeout, IdleTimeout, MaxBodyBytes and the upstream response
-	// header timeout bound the slow/size paths instead.
-	DefaultReadTimeout                   = 0
-	DefaultWriteTimeout                  = 0
+	// Global server deadlines remain bounded; the route handler then applies
+	// the profile-specific deadlines below (upload gets more read time,
+	// streaming clears write deadlines, WebSocket upgrades are never capped).
+	DefaultReadTimeout                   = 5 * time.Minute
+	DefaultWriteTimeout                  = 10 * time.Minute
 	DefaultIdleTimeout                   = 2 * time.Minute
 	DefaultMaxHeaderBytes                = 1 << 20
 	DefaultMaxBodyBytes                  = 512 << 20
 	DefaultUpstreamResponseHeaderTimeout = 60 * time.Second
 )
+
+type routeTimeouts struct {
+	Read  time.Duration
+	Write time.Duration
+}
+
+var defaultProfileTimeouts = map[string]routeTimeouts{
+	"browser":   {Read: 5 * time.Minute, Write: 5 * time.Minute},
+	"api":       {Read: 5 * time.Minute, Write: 5 * time.Minute},
+	"service":   {Read: 10 * time.Minute, Write: 10 * time.Minute},
+	"upload":    {Read: 30 * time.Minute, Write: 10 * time.Minute},
+	"streaming": {Read: 0, Write: 0},
+	"static":    {Read: 2 * time.Minute, Write: 2 * time.Minute},
+}
 
 type Server struct {
 	mu              sync.RWMutex
@@ -77,6 +98,8 @@ type Server struct {
 	staticRoutes    map[string]string
 	maxBodyBytes    int64
 	transport       http.RoundTripper
+	profileTimeouts map[string]routeTimeouts
+	customTimeouts  bool
 }
 
 type Config struct {
@@ -108,8 +131,9 @@ var hostRE = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
 func New() *Server {
 	return &Server{
 		routes: map[string]*route{}, managed: map[string]bool{}, internalCerts: map[string]*tls.Certificate{},
-		maxBodyBytes: DefaultMaxBodyBytes,
-		transport:    newProxyTransport(DefaultUpstreamResponseHeaderTimeout),
+		maxBodyBytes:    DefaultMaxBodyBytes,
+		transport:       newProxyTransport(DefaultUpstreamResponseHeaderTimeout),
+		profileTimeouts: defaultProfileTimeouts,
 	}
 }
 
@@ -187,6 +211,76 @@ func (s *Server) configureProxyTransport(timeout time.Duration) {
 		}
 	}
 	s.mu.Unlock()
+}
+
+func configureProfileTimeouts(s *Server, cfg Config) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if cfg.ReadTimeout > 0 || cfg.WriteTimeout > 0 {
+		// An explicit global timeout wins over profile defaults.
+		s.customTimeouts = true
+		return
+	}
+	s.customTimeouts = false
+	s.profileTimeouts = defaultProfileTimeouts
+}
+
+func (s *Server) timeoutForProfile(profile string) (routeTimeouts, bool) {
+	s.mu.RLock()
+	custom := s.customTimeouts
+	table := s.profileTimeouts
+	s.mu.RUnlock()
+	if custom {
+		return routeTimeouts{}, false
+	}
+	profile = strings.ToLower(strings.TrimSpace(profile))
+	if table != nil {
+		if t, ok := table[profile]; ok {
+			return t, true
+		}
+	}
+	if t, ok := defaultProfileTimeouts[profile]; ok {
+		return t, true
+	}
+	if t, ok := defaultProfileTimeouts["browser"]; ok {
+		return t, true
+	}
+	return routeTimeouts{}, false
+}
+
+func isUpgradeRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if strings.TrimSpace(r.Header.Get("Upgrade")) != "" {
+		return true
+	}
+	for _, value := range r.Header.Values("Connection") {
+		for _, part := range strings.Split(value, ",") {
+			switch strings.ToLower(strings.TrimSpace(part)) {
+			case "upgrade", "keep-alive-upgrade":
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func applyRouteDeadlines(w http.ResponseWriter, r *http.Request, timeouts routeTimeouts, ok bool) {
+	if !ok || isUpgradeRequest(r) {
+		return
+	}
+	controller := http.NewResponseController(w)
+	readDeadline := time.Time{}
+	if timeouts.Read > 0 {
+		readDeadline = time.Now().Add(timeouts.Read)
+	}
+	writeDeadline := time.Time{}
+	if timeouts.Write > 0 {
+		writeDeadline = time.Now().Add(timeouts.Write)
+	}
+	_ = controller.SetReadDeadline(readDeadline)
+	_ = controller.SetWriteDeadline(writeDeadline)
 }
 
 func (s *Server) proxyTransport() http.RoundTripper {
@@ -497,6 +591,10 @@ func newRoute(host, target string) (route, error) {
 }
 
 func newRouteWithTransport(host, target string, transport http.RoundTripper) (route, error) {
+	return newRouteWithProfile(host, target, "", transport)
+}
+
+func newRouteWithProfile(host, target, profile string, transport http.RoundTripper) (route, error) {
 	host, err := normalizeHost(host)
 	if err != nil {
 		return route{}, err
@@ -532,7 +630,7 @@ func newRouteWithTransport(host, target string, transport http.RoundTripper) (ro
 		}
 		http.Error(w, "service indisponible", http.StatusBadGateway)
 	}
-	return route{host: host, target: target, proxy: proxy}, nil
+	return route{host: host, target: target, profile: strings.ToLower(strings.TrimSpace(profile)), proxy: proxy}, nil
 }
 
 func (s *Server) applyCertChanges(ctx context.Context, manageHosts, unmanageHosts []string) error {
@@ -578,7 +676,11 @@ func (s *Server) applyCertChanges(ctx context.Context, manageHosts, unmanageHost
 }
 
 func (s *Server) AddRoute(host, target string) error {
-	rt, err := newRouteWithTransport(host, target, s.proxyTransport())
+	return s.AddRouteWithProfile(host, target, "")
+}
+
+func (s *Server) AddRouteWithProfile(host, target, profile string) error {
+	rt, err := newRouteWithProfile(host, target, profile, s.proxyTransport())
 	if err != nil {
 		return err
 	}
@@ -601,9 +703,17 @@ func (s *Server) AddRoute(host, target string) error {
 }
 
 func (s *Server) UpdateRoutes(ctx context.Context, routes map[string]string) error {
-	next := map[string]*route{}
+	configs := make(map[string]RouteConfig, len(routes))
 	for host, target := range routes {
-		rt, err := newRouteWithTransport(host, target, s.proxyTransport())
+		configs[host] = RouteConfig{Target: target}
+	}
+	return s.UpdateRouteConfigs(ctx, configs)
+}
+
+func (s *Server) UpdateRouteConfigs(ctx context.Context, routes map[string]RouteConfig) error {
+	next := map[string]*route{}
+	for host, cfg := range routes {
+		rt, err := newRouteWithProfile(host, cfg.Target, cfg.Profile, s.proxyTransport())
 		if err != nil {
 			return err
 		}
@@ -628,7 +738,7 @@ func (s *Server) UpdateRoutes(ctx context.Context, routes map[string]string) err
 	s.mu.Lock()
 	for host, rt := range next {
 		cur, exists := s.routes[host]
-		if exists && cur.target == rt.target && cur.internal == rt.internal {
+		if exists && cur.target == rt.target && cur.internal == rt.internal && cur.profile == rt.profile {
 			continue
 		}
 		s.routes[host] = rt
@@ -738,6 +848,8 @@ func (s *Server) Handler() http.Handler {
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
+		timeouts, hasTimeouts := s.timeoutForProfile(rt.profile)
+		applyRouteDeadlines(w, r, timeouts, hasTimeouts)
 		rt.proxy.ServeHTTP(w, r)
 	})
 }
@@ -764,6 +876,7 @@ func newACMEConfig(ctx context.Context, cfg Config) (*certmagic.Config, *certmag
 func (s *Server) Run(ctx context.Context, cfg Config) error {
 	s.SetMaxBodyBytes(cfg.MaxBodyBytes)
 	s.configureProxyTransport(cfg.UpstreamResponseHeaderTimeout)
+	configureProfileTimeouts(s, cfg)
 	handler := s.Handler()
 	useACME := cfg.ACMEEnabled || len(cfg.ACMEHosts) > 0
 	if cfg.HTTPSAddr == "" && !useACME && cfg.CertFile == "" {

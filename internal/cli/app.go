@@ -38,7 +38,7 @@ var cliUsage = `usage:
   minicloudctl login [options]
   minicloudctl logout [--profile NAME]
   minicloudctl version
-  minicloudctl system <install|update|rollback|status|provider|bootstrap|backup|backup-repo|restore> [options]
+  minicloudctl system <install|update|rollback|status|provider|bootstrap|backup|backup-repo|restore|edge-restore> [options]
   minicloudctl release build --version VERSION --output DIR [--os linux] [--arch amd64]
   minicloudctl vault list|show|create|update|reveal|rotate|delete|history
   minicloudctl transit keys create|list|get|rotate|delete | encrypt|decrypt|rewrap [options]

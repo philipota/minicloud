@@ -21,8 +21,13 @@ func TestCorvusContainerSpecIsHardened(t *testing.T) {
 	if spec.ResourceUID != "platform-edge-corvus" || spec.Image != DefaultCorvusImage {
 		t.Fatalf("identity/image=%q %q", spec.ResourceUID, spec.Image)
 	}
-	if !DefaultCorvusImagePinned(DefaultCorvusImage) {
-		t.Fatalf("default Corvus image must be pinned: %q", DefaultCorvusImage)
+	if !DefaultCorvusImagePinned(DefaultCorvusImage) || !strings.Contains(DefaultCorvusImage, "@sha256:") {
+		t.Fatalf("default Corvus image must be pinned by tag and digest: %q", DefaultCorvusImage)
+	}
+	for _, bad := range []string{"", "ghcr.io/corvus-gateway/gateway:latest", "ghcr.io/corvus-gateway/gateway@sha256:abc", "ghcr.io/corvus-gateway/gateway@sha512:" + strings.Repeat("a", 64)} {
+		if DefaultCorvusImagePinned(bad) {
+			t.Fatalf("unpinned/malformed image accepted: %q", bad)
+		}
 	}
 	if !spec.HostNetwork || !spec.NativeTLS || !spec.ReadOnlyRootFS || !spec.NoNewPrivileges || !spec.DisableIdentitySidecar {
 		t.Fatalf("hardening flags missing: %+v", spec)

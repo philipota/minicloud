@@ -7,17 +7,34 @@ import (
 )
 
 const (
-	// DefaultCorvusImage is pinned to the audited 1.12.2 release line.
-	DefaultCorvusImage = "ghcr.io/corvus-gateway/gateway:1.12.2"
-	CorvusResourceUID  = "platform-edge-corvus"
-	CorvusAdminListen  = "127.0.0.1:9443"
-	CorvusHealthListen = "127.0.0.1:9200"
+	// DefaultCorvusImage is pinned to the 1.12.2 release tag and its
+	// multiplatform OCI index digest (published 2026-12-23).
+	DefaultCorvusImageRepository = "ghcr.io/corvus-gateway/gateway"
+	DefaultCorvusImageTag        = "1.12.2"
+	DefaultCorvusImageDigest     = "sha256:84d97daad8759dbeca34e343d501f727b20b6ed4c04cbe830720389c8a347550"
+	DefaultCorvusImage           = DefaultCorvusImageRepository + ":" + DefaultCorvusImageTag + "@" + DefaultCorvusImageDigest
+	CorvusResourceUID            = "platform-edge-corvus"
+	CorvusAdminListen            = "127.0.0.1:9443"
+	CorvusHealthListen           = "127.0.0.1:9200"
 )
 
 func DefaultCorvusImagePinned(image string) bool {
 	image = strings.TrimSpace(image)
-	if image == "" || strings.Contains(image, "@sha256:") {
-		return strings.Contains(image, "@sha256:") && !strings.HasSuffix(image, "@sha256:")
+	if image == "" || strings.HasPrefix(image, "-") {
+		return false
+	}
+	if idx := strings.Index(image, "@"); idx >= 0 {
+		name := strings.TrimSpace(image[:idx])
+		digest := strings.TrimSpace(image[idx+1:])
+		if name == "" || strings.Contains(name, "@") || len(digest) != len("sha256:")+64 || !strings.HasPrefix(digest, "sha256:") {
+			return false
+		}
+		for _, r := range digest[len("sha256:"):] {
+			if (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') {
+				return false
+			}
+		}
+		return true
 	}
 	slash := strings.LastIndex(image, "/")
 	colon := strings.LastIndex(image, ":")

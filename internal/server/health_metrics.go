@@ -26,7 +26,9 @@ import (
 // The health details handler accepts ?component=<name> to filter components
 // and keeps a bounded in-memory history (DefaultHistoryLimit, 50 snapshots).
 // Metrics contain only statuses, latencies and non-secret counter labels;
-// component messages are never exported.
+// component messages are never exported. Platform-wide edge gauges are only
+// appended for direct loopback scrapes with settings/manage (never through the
+// public Corvus/ingress path, which carries forwarding headers).
 
 type observabilityServerState struct {
 	mu               sync.Mutex
@@ -224,7 +226,7 @@ func (s *Server) handleObservabilityMetrics(w http.ResponseWriter, r *http.Reque
 	}
 	report := s.observabilityHealthAggregator(r.Context(), p.TenantUID).Check(r.Context())
 	payload := s.observabilityExporter().Render(report)
-	if s.allowed(p, rbac.ActionSettingsManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}) {
+	if s.allowed(p, rbac.ActionSettingsManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}) && directLoopbackRequest(r) {
 		payload += s.edgeMetricsText(r.Context())
 	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")

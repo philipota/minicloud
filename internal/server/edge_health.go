@@ -5,12 +5,37 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/http"
 	"strings"
 
 	"github.com/philipota/minicloud/internal/edge"
 	"github.com/philipota/minicloud/internal/observability"
 	"github.com/philipota/minicloud/internal/store"
 )
+
+// directLoopbackRequest reports whether the request reached the control plane
+// directly from a loopback peer without reverse-proxy forwarding headers. It
+// is used to keep platform-wide edge gauges off the public Corvus/ingress path.
+func directLoopbackRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err != nil {
+		host = strings.TrimSpace(r.RemoteAddr)
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	if ip == nil || !ip.IsLoopback() {
+		return false
+	}
+	for _, name := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-IP", "CF-Connecting-IP", "True-Client-IP"} {
+		if strings.TrimSpace(r.Header.Get(name)) != "" {
+			return false
+		}
+	}
+	return true
+}
 
 func sanitizeEdgeHealthMessage(raw string) string {
 	raw = strings.Map(func(r rune) rune {
@@ -108,7 +133,9 @@ func (s *Server) edgeMetricsText(ctx context.Context) string {
 	redisUp := status.RedisUp != nil && *status.RedisUp
 	syncFailed := strings.EqualFold(strings.TrimSpace(status.SyncStatus), "Failed") || status.Error != ""
 	timestamp := int64(0)
-	if !status.CheckedAt.IsZero() {
+	if activity, ok := edge.ReadEdgeActivity(ctx, s.deps.Store); ok && !activity.HealthCheckedAt.IsZero() {
+		timestamp = activity.HealthCheckedAt.Unix()
+	} else if !status.CheckedAt.IsZero() {
 		timestamp = status.CheckedAt.Unix()
 	}
 	var b strings.Builder

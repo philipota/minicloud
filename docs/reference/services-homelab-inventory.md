@@ -43,7 +43,7 @@ Il distingue trois niveaux souvent confondus :
   pas un moteur OSS applicatif.
 - **Moteur OSS conteneurisé** : image conteneur gérée par le provider :
   PostgreSQL 17, MariaDB 11.4, Valkey 8, Memcached 1.6, MinIO, Sync-in,
-  ActiveMQ Artemis 2.57.0, Forgejo 13, nginx 1.29, wg-easy 15, LibreDB Studio 2.5.0.
+  ActiveMQ Artemis 2.57.0, Forgejo 13, Caddy 2.10, wg-easy 15, LibreDB Studio 2.5.0.
 - **Alias legacy** : type conservé pour compatibilité, `Hidden: true` dans les métadonnées :
   redirige vers le moteur courant ou un ancien prototype.
 - **Service partagé/common** : hors catalogue de souscription, voir section 3.
@@ -73,7 +73,7 @@ restent des surcharges par ressource (par exemple `sql_version = "17"` dans le h
 | Type `provider/kind` | Nom affiché | Contrat | Backend / nature | Plans (CPU/mémoire/disque) | Actions catalogue | Description / capacités |
 | --- | --- | --- | --- | --- | --- | --- |
 | `dev/git` | MiniCloud Git | `git@2026.1` | Forgejo 13, conteneur | `small` 500m/512MB/20GB ; `medium` 1000m/1024MB/100GB ; `large` 2000m/2048MB/500GB | `backup`, `restore`, `rotate-secret`, `restart` | Forge Git managée (dépôts, revues, interface web) ; `git`, `web`, `secrets`, `backup` |
-| `web/static` | MiniCloud Web | `web@2026.1` | nginx 1.29, conteneur | `small` 50m/64MB/1GB ; `medium` 100m/128MB/5GB | `backup`, `restore`, `restart` | Site statique managé ; `static-http`, `backup` |
+| `web/static` | MiniCloud Web | `web@2026.1` | Caddy 2.10, conteneur | `small` 50m/64MB/1GB ; `medium` 100m/128MB/5GB | `backup`, `restore`, `restart` | Site statique managé ; `static-http`, `backup` |
 | `messaging/broker` | MiniCloud Messaging | `messaging@2026.1` | ActiveMQ Artemis 2.57.0, conteneur | `small` 250m/512MB/10GB ; `medium` 500m/1024MB/50GB ; `large` 1000m/2048MB/100GB | `backup`, `restore`, `rotate-secret`, `restart` | Courtier files/événements/MQTT ; `mqtt5`, `amqp`, `queues`, `events`, `tls`, `backup` |
 | `network/dns-zone` | MiniCloud DNS | `dns@2026.1` | Natif Go, sans composant externe | `standard` 0/0/0 | `put-record`, `delete-record` | Zone DNS autoritaire du control plane ; `authoritative-dns`, `records`, `a`, `aaaa`, `cname`, `mx`, `txt` |
 | `network/vpn` | MiniCloud VPN | `vpn@2026.1` | wg-easy 15, conteneur | `small` 100m/128MB/1GB ; `medium` 250m/256MB/5GB | `backup`, `restore`, `rotate-secret`, `restart` | Passerelle VPN managée dédiée ; `wireguard`, `secrets`, `backup` |
@@ -381,8 +381,8 @@ gouvernance) et `dbstudio` (`dbstudio/studio`). Références :
 | `minicloud_resource.notify` | `notify` / `notify` | MiniCloud Notify | `apps` | `small` | `storageGb=2`, `exposure=private` ; canal `minicloud_notify_channel.ops` type `webhook` cible `https://hooks.<domain>/minicloud` | 378-399 |
 | `minicloud_resource.broker` | `messaging` / `broker` | MiniCloud Messaging (Artemis) | `apps` | `small` | `image/version` vars, `storageGb=10`, `exposure=private`, `tls=true`, `vault=secrets`, utilisateur `app` readwrite, client `device` readwrite, adresse `events` pubsub, file `jobs` read, topic `events` | 401-434 |
 | `minicloud_resource.vpn` | `network` / `vpn` | MiniCloud VPN (wg-easy) | `apps` | `small` | `image/version` vars, `storageGb=1`, `exposure=public`, `host=vpn.<domain>`, serveur `port=51820`, `network=10.8.0.0/24`, `dns=["1.1.1.1"]`, pair `laptop` `10.8.0.2` | 436-461 |
-| `minicloud_resource.web` | `web` / `static` | MiniCloud Web (nginx) | `apps` | `small` | `image/version` vars, `storageGb=1`, `exposure=public`, `host=var.domain`, fichiers `index.html`, `assets/app.js` | 463-482 |
-| `minicloud_resource.portal` | `compute` / `container-app` | MiniCloud Container App | `apps` | `small` | `image=var.portal_image` (`nginx`), `port=80`, `exposure=public`, `host=portal.<domain>`, fichier `index.html` | 484-504 |
+| `minicloud_resource.web` | `web` / `static` | MiniCloud Web (Caddy) | `apps` | `small` | `image/version` vars, `storageGb=1`, `exposure=public`, `host=var.domain`, fichiers `index.html`, `assets/app.js` | 463-482 |
+| `minicloud_resource.portal` | `compute` / `container-app` | MiniCloud Container App | `apps` | `small` | `image=var.portal_image` (`caddy`), `port=80`, `exposure=public`, `host=portal.<domain>`, fichier `usr/share/caddy/index.html` | 484-504 |
 
 #### DNS : zone et enregistrements réellement déclarés
 
@@ -413,7 +413,7 @@ Le HCL fait foi : **il n'y a pas d'enregistrement `www`** (le README de
 
 Les images/versions par défaut sont dans `examples/homelab/platform/variables.tf` :
 PostgreSQL 17, MinIO `RELEASE.2025-09-07T16-13-09Z`, Forgejo 13, Sync-in `latest`,
-Artemis 2.57.0, wg-easy 15, LibreDB Studio 2.5.0, nginx 1.29-alpine (Web et
+Artemis 2.57.0, wg-easy 15, LibreDB Studio 2.5.0, Caddy 2.10-alpine (Web et
 Container App). Test de garde du HCL : `provider-opentofu/example_test.go`
 (`TestHomelabExampleDeclarativeHCL`).
 

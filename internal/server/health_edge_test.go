@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -146,5 +147,22 @@ func TestMetricsExposeEdgeStatusGauges(t *testing.T) {
 	status, readerRaw, _ := observabilityRawRequest(t, http.MethodGet, e.ts.URL+"/metrics", e.readerToken)
 	if status != http.StatusOK || strings.Contains(readerRaw, "minicloud_edge_available") {
 		t.Fatalf("reader /metrics exposed global edge gauges: status=%d body=%s", status, readerRaw)
+	}
+	// A tenant principal forwarded through Corvus/ingress must not receive the
+	// platform-wide gauges even when it owns the tenant.
+	proxyReq, err := http.NewRequest(http.MethodGet, e.ts.URL+"/metrics", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxyReq.Header.Set("Authorization", "Bearer "+e.ownerToken)
+	proxyReq.Header.Set("X-Forwarded-For", "203.0.113.10")
+	proxyRes, err := http.DefaultClient.Do(proxyReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxiedBytes, _ := io.ReadAll(proxyRes.Body)
+	_ = proxyRes.Body.Close()
+	if proxyRes.StatusCode != http.StatusOK || strings.Contains(string(proxiedBytes), "minicloud_edge_available") {
+		t.Fatalf("proxied /metrics exposed global edge gauges: status=%d body=%s", proxyRes.StatusCode, proxiedBytes)
 	}
 }

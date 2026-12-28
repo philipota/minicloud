@@ -75,7 +75,7 @@ func parseServiceFileMounts(raw json.RawMessage, prefix string) ([]cloudruntime.
 }
 
 func parseWebFiles(raw json.RawMessage) ([]cloudruntime.FileMount, error) {
-	return parseServiceFileMounts(raw, "/usr/share/nginx/html/")
+	return parseServiceFileMounts(raw, "/usr/share/caddy/")
 }
 
 func parseContainerAppFiles(raw json.RawMessage) ([]cloudruntime.FileMount, error) {

@@ -167,7 +167,7 @@ Le catalogue n'a pas de champ catégorie : les regroupements ci-dessous sont
 | `storage/object` | MiniCloud Object Storage | MinIO conteneurisé (S3 + Blob REST) | Non (le homelab utilise l'alias `storage/s3`) |
 | `storage/drive` | MiniCloud Drive | Sync-in conteneurisé | Oui |
 | `dev/git` | MiniCloud Git | Forgejo 13 conteneurisé | Oui |
-| `web/static` | MiniCloud Web | nginx 1.29 conteneurisé | Oui |
+| `web/static` | MiniCloud Web | Caddy 2.10 conteneurisé | Oui |
 | `messaging/broker` | MiniCloud Messaging | ActiveMQ Artemis 2.57.0 | Oui |
 | `network/dns-zone` | MiniCloud DNS | Natif control plane | Oui |
 | `network/vpn` | MiniCloud VPN | wg-easy 15 / WireGuard | Oui |
@@ -243,7 +243,7 @@ admin initial et configuration OIDC. Utilisé par le homelab (`forgejo`).
 
 #### MiniCloud Web (`web/static`)
 
-Site statique managé derrière nginx avec fichiers déclarés dans la spec.
+Site statique managé derrière Caddy avec fichiers déclarés dans la spec.
 Utilisé par le homelab (`site`).
 
 ![Catalogue — MiniCloud Web](screenshots/minicloud-catalog-web-static.png)
@@ -514,8 +514,8 @@ L'exemple homelab est séparé en deux couches OpenTofu :
 | `notify` | `notify/notify` | `apps` | Canal `ops` webhook |
 | `broker` | `messaging/broker` | `apps` | Artemis, utilisateur/client/adresse/queue/topic |
 | `vpn` | `network/vpn` | `apps` | wg-easy, réseau `10.8.0.0/24`, pair `laptop` |
-| `site` | `web/static` | `apps` | nginx, fichiers statiques |
-| `portal` | `compute/container-app` | `apps` | nginx, fichier `index.html` |
+| `site` | `web/static` | `apps` | Caddy, fichiers statiques |
+| `portal` | `compute/container-app` | `apps` | Caddy, fichier `usr/share/caddy/index.html` |
 
 Identité déclarée : utilisateur `homelab-user`, groupes `admins`/`users`,
 rôle personnalisé `homelab-reader`, attributions `admins → owner` et

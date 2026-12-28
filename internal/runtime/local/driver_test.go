@@ -766,6 +766,13 @@ func TestDriverRootlessPrivilegedHostPortsAndVolumeOwnerMapping(t *testing.T) {
 	if err := d.validateRootlessHostPorts(spec); err != nil {
 		t.Fatalf("rootless high port rejected: %v", err)
 	}
+	oldPath := unprivilegedPortStartPath
+	unprivilegedPortStartPath = filepath.Join(t.TempDir(), "missing-sysctl")
+	t.Cleanup(func() { unprivilegedPortStartPath = oldPath })
+	if err := d.validateRootlessHostPorts(spec); err == nil || !strings.Contains(err.Error(), "ip_unprivileged_port_start") {
+		t.Fatalf("rootless unreadable sysctl must fail closed: %v", err)
+	}
+	unprivilegedPortStartPath = oldPath
 	owner := d.volumeOwnerFor(spec)
 	if owner.UID != d.owner.UID || owner.GID != d.owner.GID {
 		t.Fatalf("rootless volume owner=%+v want host app owner %+v", owner, d.owner)

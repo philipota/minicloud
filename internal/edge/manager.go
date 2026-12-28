@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
 	"time"
 
@@ -22,10 +23,11 @@ import (
 )
 
 const (
-	SettingEdgeRuntime = "edge/runtime"
-	SettingEdgeSync    = "edge/sync"
-	SettingEdgeStatus  = "edge/status"
-	SettingEdgeAlerts  = "edge/alerts"
+	SettingEdgeRuntime  = "edge/runtime"
+	SettingEdgeSync     = "edge/sync"
+	SettingEdgeStatus   = "edge/status"
+	SettingEdgeAlerts   = "edge/alerts"
+	SettingEdgeActivity = "edge/activity"
 )
 
 type ManagerConfig struct {
@@ -107,6 +109,31 @@ type syncSetting struct {
 	Error        string    `json:"error,omitempty"`
 	DeploymentID int64     `json:"deploymentId,omitempty"`
 	SyncedAt     time.Time `json:"syncedAt"`
+}
+
+// EdgeActivity stores lightweight last-attempt timestamps separately from the
+// state-change settings so frequent health/sync ticks do not rewrite
+// edge/status or edge/sync when nothing changed.
+type EdgeActivity struct {
+	HealthCheckedAt time.Time `json:"healthCheckedAt,omitempty"`
+	SyncAttemptedAt time.Time `json:"syncAttemptedAt,omitempty"`
+	SyncSucceededAt time.Time `json:"syncSucceededAt,omitempty"`
+	SyncRevision    string    `json:"syncRevision,omitempty"`
+}
+
+func ReadEdgeActivity(ctx context.Context, st *store.Store) (EdgeActivity, bool) {
+	if st == nil {
+		return EdgeActivity{}, false
+	}
+	raw, err := st.GetSetting(ctx, SettingEdgeActivity)
+	if err != nil {
+		return EdgeActivity{}, false
+	}
+	var activity EdgeActivity
+	if json.Unmarshal(raw.Value, &activity) != nil {
+		return EdgeActivity{}, false
+	}
+	return activity, true
 }
 
 type Manager struct {
@@ -228,6 +255,50 @@ func (m *Manager) saveSetting(ctx context.Context, section string, value any) er
 	return m.cfg.Store.SaveSetting(ctx, domain.Setting{Section: section, Value: raw, UpdatedBy: "edge"})
 }
 
+func (m *Manager) updateActivity(ctx context.Context, mutate func(*EdgeActivity)) {
+	if m == nil || m.cfg.Store == nil || mutate == nil {
+		return
+	}
+	activity, _ := ReadEdgeActivity(ctx, m.cfg.Store)
+	mutate(&activity)
+	_ = m.saveSetting(ctx, SettingEdgeActivity, activity)
+}
+
+func (m *Manager) recordSyncAttempt(ctx context.Context, at time.Time, succeeded bool, revision string) {
+	m.updateActivity(ctx, func(activity *EdgeActivity) {
+		activity.SyncAttemptedAt = at
+		if succeeded {
+			activity.SyncSucceededAt = at
+			activity.SyncRevision = revision
+		}
+	})
+}
+
+func edgeStatusChanged(previous, current EdgeStatus) bool {
+	normalize := func(s EdgeStatus) EdgeStatus {
+		s.CheckedAt = time.Time{}
+		s.Runtime.CheckedAt = time.Time{}
+		s.SyncAt = nil
+		return s
+	}
+	return !reflect.DeepEqual(normalize(previous), normalize(current))
+}
+
+// persistEdgeStatus writes edge/status only when its meaningful state changed.
+// Last health attempts are tracked in edge/activity instead.
+func (m *Manager) persistEdgeStatus(ctx context.Context, status EdgeStatus) (bool, error) {
+	previous := EdgeStatus{}
+	hasPrevious := false
+	if raw, err := m.cfg.Store.GetSetting(ctx, SettingEdgeStatus); err == nil {
+		hasPrevious = json.Unmarshal(raw.Value, &previous) == nil
+	}
+	changed := !hasPrevious || edgeStatusChanged(previous, status)
+	if !changed {
+		return false, nil
+	}
+	return true, m.saveSetting(ctx, SettingEdgeStatus, status)
+}
+
 // EnsureRuntime creates the hardened Corvus workload when needed and leaves it
 // untouched when the desired fingerprint matches and the workload is running.
 func (m *Manager) EnsureRuntime(ctx context.Context) (RuntimeState, error) {
@@ -340,44 +411,53 @@ func (m *Manager) Sync(ctx context.Context) (SyncOutcome, error) {
 	outcome.Runtime = runtimeState
 	desired, err := m.Desired(ctx)
 	if err != nil {
-		if changed, perr := m.persistSyncSetting(ctx, syncSetting{Provider: AdapterCorvus, Status: "Failed", Error: sanitizeCorvusMessage(err.Error()), SyncedAt: m.now()}); perr == nil && changed {
+		now := m.now()
+		if changed, perr := m.persistSyncSetting(ctx, syncSetting{Provider: AdapterCorvus, Status: "Failed", Error: sanitizeCorvusMessage(err.Error()), SyncedAt: now}); perr == nil && changed {
 			m.audit(ctx, "edge.sync", "Failed", map[string]any{"error": "desired state invalid"})
 		}
+		m.recordSyncAttempt(ctx, now, false, "")
 		return outcome, err
 	}
 	outcome.Desired = desired
 	results, err := m.chain.Sync(ctx, desired)
 	if errors.Is(err, ErrNotBootstrapped) {
 		if _, berr := m.Bootstrap(ctx); berr != nil {
-			if changed, perr := m.persistSyncSetting(ctx, syncSetting{Provider: AdapterCorvus, Revision: desired.Revision, Routes: len(desired.Routes), Exceptions: len(desired.Exceptions), Rejected: len(desired.Rejected), Status: "Failed", Error: sanitizeCorvusMessage(berr.Error()), SyncedAt: m.now()}); perr == nil && changed {
+			now := m.now()
+			if changed, perr := m.persistSyncSetting(ctx, syncSetting{Provider: AdapterCorvus, Revision: desired.Revision, Routes: len(desired.Routes), Exceptions: len(desired.Exceptions), Rejected: len(desired.Rejected), Status: "Failed", Error: sanitizeCorvusMessage(berr.Error()), SyncedAt: now}); perr == nil && changed {
 				m.audit(ctx, "edge.sync", "Failed", map[string]any{"revision": desired.Revision, "routes": len(desired.Routes), "rejected": len(desired.Rejected)})
 			}
+			m.recordSyncAttempt(ctx, now, false, "")
 			return outcome, berr
 		}
 		results, err = m.chain.Sync(ctx, desired)
 	}
 	if err != nil {
+		now := m.now()
 		if changed, perr := m.persistSyncSetting(ctx, syncSetting{
 			Provider: AdapterCorvus, Revision: desired.Revision, Routes: len(desired.Routes),
 			Exceptions: len(desired.Exceptions), Rejected: len(desired.Rejected),
-			Status: "Failed", Error: sanitizeCorvusMessage(err.Error()), SyncedAt: m.now(),
+			Status: "Failed", Error: sanitizeCorvusMessage(err.Error()), SyncedAt: now,
 		}); perr == nil && changed {
 			m.audit(ctx, "edge.sync", "Failed", map[string]any{"revision": desired.Revision, "routes": len(desired.Routes), "rejected": len(desired.Rejected)})
 		}
+		m.recordSyncAttempt(ctx, now, false, "")
 		return outcome, err
 	}
 	if len(results) == 0 {
+		m.recordSyncAttempt(ctx, m.now(), false, "")
 		return outcome, errors.New("edge: aucun gateway dans la chaîne")
 	}
 	outcome.Result = results[0]
+	now := m.now()
 	changed, err := m.persistSyncSetting(ctx, syncSetting{
 		Provider: outcome.Result.Provider, Revision: desired.Revision, Routes: len(desired.Routes),
 		Exceptions: len(desired.Exceptions), Rejected: len(desired.Rejected),
-		Status: "Succeeded", DeploymentID: outcome.Result.DeploymentID, SyncedAt: m.now(),
+		Status: "Succeeded", DeploymentID: outcome.Result.DeploymentID, SyncedAt: now,
 	})
 	if err != nil {
 		return outcome, err
 	}
+	m.recordSyncAttempt(ctx, now, true, desired.Revision)
 	if changed {
 		m.audit(ctx, "edge.sync", "Succeeded", map[string]any{
 			"revision": desired.Revision, "routes": len(desired.Routes), "rejected": len(desired.Rejected), "deploymentId": outcome.Result.DeploymentID,
@@ -385,7 +465,6 @@ func (m *Manager) Sync(ctx context.Context) (SyncOutcome, error) {
 	}
 	return outcome, nil
 }
-
 func (m *Manager) runtimeSnapshot(ctx context.Context) RuntimeState {
 	state := RuntimeState{Provider: AdapterCorvus, ResourceUID: CorvusResourceUID, Image: m.cfg.Image, CheckedAt: m.now()}
 	obs, err := m.cfg.Runtime.Observe(ctx, CorvusResourceUID)
@@ -533,6 +612,7 @@ func (m *Manager) evaluateAlert(ctx context.Context, status EdgeStatus) {
 
 func (m *Manager) Health(ctx context.Context) (EdgeHealth, error) {
 	status := EdgeStatus{Runtime: m.runtimeSnapshot(ctx)}
+	activity, hasActivity := ReadEdgeActivity(ctx, m.cfg.Store)
 	if raw, err := m.cfg.Store.GetSetting(ctx, SettingEdgeSync); err == nil {
 		var saved syncSetting
 		if json.Unmarshal(raw.Value, &saved) == nil {
@@ -545,43 +625,46 @@ func (m *Manager) Health(ctx context.Context) (EdgeHealth, error) {
 			}
 		}
 	}
+	if hasActivity && !activity.SyncSucceededAt.IsZero() {
+		if status.SyncAt == nil || activity.SyncSucceededAt.After(*status.SyncAt) {
+			at := activity.SyncSucceededAt
+			status.SyncAt = &at
+		}
+	}
+	now := m.now()
 	results, err := m.chain.Health(ctx)
 	if err != nil {
 		status.Provider = AdapterCorvus
 		status.Available = false
 		status.Error = sanitizeCorvusMessage(err.Error())
-		status.CheckedAt = m.now()
-		_ = m.saveSetting(ctx, SettingEdgeStatus, status)
+		status.CheckedAt = now
+		changed, _ := m.persistEdgeStatus(ctx, status)
+		m.updateActivity(ctx, func(activity *EdgeActivity) { activity.HealthCheckedAt = now })
 		m.evaluateAlert(ctx, status)
-		m.audit(ctx, "edge.health", "Failed", map[string]any{"error": status.Error})
+		if changed {
+			m.audit(ctx, "edge.health", "Failed", map[string]any{"error": status.Error})
+		}
 		return status.EdgeHealth, err
 	}
 	if len(results) == 0 {
 		err := errors.New("edge: aucun gateway dans la chaîne")
 		status.Provider = AdapterCorvus
 		status.Error = err.Error()
-		status.CheckedAt = m.now()
-		_ = m.saveSetting(ctx, SettingEdgeStatus, status)
+		status.CheckedAt = now
+		_, _ = m.persistEdgeStatus(ctx, status)
+		m.updateActivity(ctx, func(activity *EdgeActivity) { activity.HealthCheckedAt = now })
 		return status.EdgeHealth, err
 	}
 	status.EdgeHealth = results[0]
 	if status.CheckedAt.IsZero() {
-		status.CheckedAt = m.now()
+		status.CheckedAt = now
 	}
-	previous := EdgeStatus{}
-	hasPrevious := false
-	if raw, err := m.cfg.Store.GetSetting(ctx, SettingEdgeStatus); err == nil {
-		hasPrevious = json.Unmarshal(raw.Value, &previous) == nil
-	}
-	if err := m.saveSetting(ctx, SettingEdgeStatus, status); err != nil {
+	changed, err := m.persistEdgeStatus(ctx, status)
+	if err != nil {
 		return status.EdgeHealth, err
 	}
+	m.updateActivity(ctx, func(activity *EdgeActivity) { activity.HealthCheckedAt = now })
 	m.evaluateAlert(ctx, status)
-	changed := !hasPrevious || previous.Available != status.Available || previous.SetupRequired != status.SetupRequired ||
-		previous.Runtime.Running != status.Runtime.Running || previous.SyncStatus != status.SyncStatus ||
-		previous.Error != status.Error || previous.SyncError != status.SyncError ||
-		previous.Bans != status.Bans || previous.UpstreamErrors != status.UpstreamErrors ||
-		previous.CertificateErrors != status.CertificateErrors
 	if changed {
 		m.audit(ctx, "edge.health", "Succeeded", map[string]any{"available": status.Available, "bans": status.Bans})
 	}

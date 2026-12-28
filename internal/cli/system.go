@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/philipota/minicloud/internal/backup"
@@ -26,6 +27,7 @@ const systemUsage = `usage:
   minicloudctl system bootstrap --state-dir DIR [--listen ADDR] [--public-url URL] [--admin-email EMAIL] [--database MODE] [--systemd]
   minicloudctl system backup --state-dir DIR --output FILE --passphrase-file FILE
   minicloudctl system restore --archive FILE --state-dir DIR --passphrase-file FILE [--resource UID]
+  minicloudctl system edge-restore --state-dir DIR --file FILE [--yes]
   minicloudctl system backup-repo init|snapshot|list|restore|check|prune [options]
   minicloudctl release build --version VERSION --output DIR [--os linux] [--arch amd64]`
 
@@ -98,6 +100,31 @@ func RunSystem(args []string, env Env) int {
 			return 1
 		}
 		fmt.Fprintln(out, "sauvegarde créée:", *output)
+		return 0
+	case "edge-restore":
+		fs := flag.NewFlagSet("edge-restore", flag.ContinueOnError)
+		fs.SetOutput(errOut)
+		state := fs.String("state-dir", "/var/lib/minicloud", "state directory")
+		file := fs.String("file", "", "edge backup file (absolute or relative to <state-dir>/edge/backups)")
+		yes := fs.Bool("yes", false, "confirm destructive Corvus restore and runtime restart")
+		if err := fs.Parse(args[1:]); err != nil {
+			return 2
+		}
+		if strings.TrimSpace(*file) == "" || !*yes {
+			fmt.Fprintln(errOut, "usage: minicloudctl system edge-restore --state-dir DIR --file FILE --yes")
+			return 2
+		}
+		mgr, closeFn, err := bootstrap.OpenEdgeManager(context.Background(), *state)
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		defer func() { _ = closeFn() }()
+		if err := mgr.RestoreBackupFile(context.Background(), *file); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		fmt.Fprintln(out, "restauration edge terminée:", *file)
 		return 0
 	case "restore":
 		fs := flag.NewFlagSet("restore", flag.ContinueOnError)

@@ -695,3 +695,56 @@ func TestEdgeManagerAlertRecoveryRetriesAfterWebhookFailure(t *testing.T) {
 		t.Fatalf("recovery retry not attempted: recoveryAttempts=%d alerts=%d", recoveryAttempts, alerts)
 	}
 }
+
+func TestEdgeManagerTracksActivityWithoutRewritingStableSettings(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 28, 13, 0, 0, 0, time.UTC)
+	cfg, _, gw, st := testManagerConfig(t)
+	cfg.Now = func() time.Time { return now }
+	gw.notBootstrapped = false
+	gw.health = EdgeHealth{Provider: "fake-edge", Available: true, Version: "1.2.3", Bans: 1, CheckedAt: now}
+	mgr, err := NewManager(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Health(ctx); err != nil {
+		t.Fatal(err)
+	}
+	syncSetting, err := st.GetSetting(ctx, SettingEdgeSync)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statusSetting, err := st.GetSetting(ctx, SettingEdgeStatus)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(5 * time.Minute)
+	if _, err := mgr.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Health(ctx); err != nil {
+		t.Fatal(err)
+	}
+	syncSetting2, _ := st.GetSetting(ctx, SettingEdgeSync)
+	statusSetting2, _ := st.GetSetting(ctx, SettingEdgeStatus)
+	if syncSetting2.Version != syncSetting.Version || string(syncSetting2.Value) != string(syncSetting.Value) {
+		t.Fatalf("unchanged sync rewrote setting: v%d=%s -> v%d=%s", syncSetting.Version, syncSetting.Value, syncSetting2.Version, syncSetting2.Value)
+	}
+	if statusSetting2.Version != statusSetting.Version || string(statusSetting2.Value) != string(statusSetting.Value) {
+		t.Fatalf("unchanged health rewrote status: v%d=%s -> v%d=%s", statusSetting.Version, statusSetting.Value, statusSetting2.Version, statusSetting2.Value)
+	}
+	activity, ok := ReadEdgeActivity(ctx, st)
+	if !ok || !activity.HealthCheckedAt.Equal(now) || !activity.SyncAttemptedAt.Equal(now) || !activity.SyncSucceededAt.Equal(now) || activity.SyncRevision == "" {
+		t.Fatalf("activity timestamps not refreshed: %+v ok=%v", activity, ok)
+	}
+	status, err := mgr.Health(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Provider == "" {
+		t.Fatalf("health returned empty status: %+v", status)
+	}
+}

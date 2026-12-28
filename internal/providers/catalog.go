@@ -282,6 +282,10 @@ func serviceSpecSchema(provider, kind string, extra map[string]any) json.RawMess
 	return schema(props)
 }
 
+// DefaultStaticCaddyImage is pinned to the official Caddy 2.10 Alpine OCI
+// index digest so static-site workloads are reproducible.
+const DefaultStaticCaddyImage = "docker.io/library/caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d"
+
 func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.Runtime, sec *secrets.Service, st *store.Store, stateDirs ...string) error {
 	stateDir := ""
 	if len(stateDirs) > 0 {
@@ -398,12 +402,12 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			imageFn                     func(r domain.Resource) string
 			portFn                      func(r domain.Resource) cloudruntime.Port
 		}{
-			provider: "web", kind: "static", name: "MiniCloud Web Static", image: "docker.io/library/nginx:1.29-alpine",
+			provider: "web", kind: "static", name: "MiniCloud Web Static", image: DefaultStaticCaddyImage,
 			port: cloudruntime.Port{Name: "http", ContainerPort: 80, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/minicloud-web"},
 			plans:   []catalog.Plan{{Name: "small", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}, {Name: "medium", CPUMillicores: 100, MemoryMB: 128, StorageGB: 5}},
 			secrets: map[string]string{}, env: nil,
 			extra: func(r domain.Resource) map[string]any {
-				return map[string]any{"engine": "nginx-static", "docsUrl": "/"}
+				return map[string]any{"engine": "caddy-static", "docsUrl": "/"}
 			},
 			actions:   []string{"backup", "restore", "restart"},
 			specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}},
