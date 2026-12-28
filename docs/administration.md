@@ -545,13 +545,10 @@ Internet → Corvus (80/443, TLS/ACME, WAF, rate limits, autoban, challenge)
   (`secret://edge/corvus/backup-key`, en-tête `MCE1`), l'écrit en `0600` sous
   `<state-dir>/edge/backups/corvus-*.mcbackup` et applique une rétention de 7
   fichiers. Les archives et secrets ne sont jamais écrits en clair.
-- **POC Jetgate isolé (S2)** : `RenderJetgatePOCConfig` /
-  `WriteJetgatePOCConfig` génèrent uniquement une configuration loopback/privée
-  (`127.0.0.1:18090` par défaut, upstream loopback/RFC1918 obligatoire, ports
-  privilégiés et binds publics refusés) sous
-  `<state-dir>/jetgate-poc/jetgate.conf` (`0600`). Jetgate n'est pas branché
-  dans `EdgeChain` ni dans les jobs de production tant que le POC n'est pas
-  validé indépendamment.
+- **Jetgate reporté (décision 2026-12-28)** : le POC Jetgate isolé est
+  abandonné pour le moment. Jetgate n'est ni déployé, ni généré, ni branché dans
+  `EdgeChain` ou les jobs de production ; seul l'adaptateur réservé fail-closed
+  demeure dans le code pour la future phase S3.
 
 ## 5. Premier démarrage et administration
 
