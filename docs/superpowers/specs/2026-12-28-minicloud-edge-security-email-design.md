@@ -294,12 +294,8 @@ Obligations pratiques :
 - sync bans/parité politiques ;
 - migration progressive host par host.
 
-### Phase M1+ — Mail/email interne (reporté)
+### Hors plan d'implémentation actif
 
-Ne démarrer qu'après décision :
+Tout ce qui concerne **mail, email interne, Stalwart, Bulwark, OpenPGP, OIDC mail, DNS/DKIM/SPF/DMARC mail, domaines mail, chiffrement des volumes mail et réputation IP** est explicitement **hors du plan d'implémentation actif**.
 
-1. Stalwart Community soft multi-tenant vs instance par tenant.
-2. Validation Bulwark + OpenPGP v6 hybride côté client.
-3. Onboarding clés `pending_key` et absence d'escrow serveur.
-4. Mode mail interne vs externe + politique relais/IP.
-5. LUKS2/backup sauvegardes opérationnels.
+Ces éléments restent documentés dans les sections précédentes uniquement comme réflexion différée ; ils ne constituent pas des phases à engager dans le plan sécurité.
