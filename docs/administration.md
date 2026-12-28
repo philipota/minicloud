@@ -158,9 +158,10 @@ publie sur les ports hauts de l'hôte (`--edge-http-port`, `--edge-https-port`).
 Admin et health écoutent dans le pod et ne sont publiés que sur le loopback
 hôte `127.0.0.1:9443` / `127.0.0.1:9200`. Le réseau pasta est créé avec
 `--map-host-loopback=169.254.1.2` pour que Corvus joigne l'ingress MiniCloud
-`127.0.0.1:18080` sans exposer ce dernier. Aucune capacité privilégiée n'est
-nécessaire, la racine reste en lecture seule, `cap_drop: ALL`,
-`no-new-privileges` et tmpfs `/tmp` sont conservés.
+`127.0.0.1:18080` sans exposer ce dernier. La racine reste en lecture seule,
+`cap_drop: ALL`, `no-new-privileges` et tmpfs `/tmp` sont conservés ;
+`CAP_NET_BIND_SERVICE` reste limité au user namespace rootless du pod pour
+lier ses ports internes 80/443 (aucun privilège sur les ports de l'hôte).
 
 ![Propriété des fichiers générés par les conteneurs : compte app, volumes hôtes, rootful, rootless, Corvus et override container-app](assets/diagrams/edge-ownership.svg)
 
@@ -183,7 +184,11 @@ elles sont stockées via `podman secret create --replace` (fichier temporaire
 `--secret <nom>,type=env,target=<VAR>` ou
 `--secret <nom>,type=mount,target=<chemin>,uid=...,gid=...,mode=...`. Les
 secrets Podman sont recréés au prochain `Ensure` et ne sont pas inclus dans
-les sauvegardes de volumes MiniCloud. Par défaut, MiniCloud et son runtime
+les sauvegardes de volumes MiniCloud. En rootless, le driver ajoute
+automatiquement `CAP_NET_BIND_SERVICE` au user namespace du pod lorsqu'un
+conteneur écoute un port interne < 1024 (par exemple Caddy sur 80) : cette
+capacité reste confinée au namespace réseau du pod et n'accorde aucun accès
+aux ports privilégiés de l'hôte. Par défaut, MiniCloud et son runtime
 Podman tournent en rootless sous le compte configuré ; le driver ajoute
 `--userns=keep-id:uid=<uid>,gid=<gid>` et `--user <appUid>:<appGid>` pour que
 les fichiers du volume restent possédés par `app`. Les unités sont dans
@@ -522,7 +527,8 @@ tag lisible + digest OCI épinglés) comme unique point d'entrée public :
   le mot de passe admin et le token API `cvs_…` (stockés chiffrés dans le
   KeyVault interne), démarre Corvus durci en **pod rootless isolé** (compte
   applicatif configuré `app` par défaut via `keep-id`, racine en lecture seule,
-  `cap_drop: ALL`, sans capacité privilégiée, `no-new-privileges`, tmpfs `/tmp`
+  `cap_drop: ALL` avec `CAP_NET_BIND_SERVICE` limité au namespace du pod pour
+  ses ports internes, `no-new-privileges`, tmpfs `/tmp`
   contenant le secret de setup, volume `/data` persistant ; ports internes
   80/443 publiés sur les ports hauts de l'hôte `8080`/`8443` par défaut, admin
   et health publiés uniquement sur le loopback hôte), exécute `POST /api/setup`

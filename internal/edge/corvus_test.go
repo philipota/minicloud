@@ -39,8 +39,8 @@ func TestCorvusContainerSpecIsHardened(t *testing.T) {
 	if spec.User != "" || spec.VolumeOwner != "" {
 		t.Fatalf("Corvus must defer process and volume ownership to the configured app account, got user=%q volumeOwner=%q", spec.User, spec.VolumeOwner)
 	}
-	if len(spec.Capabilities) != 0 {
-		t.Fatalf("rootless Corvus must not require capabilities: %v", spec.Capabilities)
+	if len(spec.Capabilities) != 1 || spec.Capabilities[0] != "CAP_NET_BIND_SERVICE" {
+		t.Fatalf("rootless Corvus must receive only pod-local CAP_NET_BIND_SERVICE: %v", spec.Capabilities)
 	}
 	if len(spec.Tmpfs) != 1 || !strings.HasPrefix(spec.Tmpfs[0], "/tmp:size=256m") || !strings.Contains(spec.Tmpfs[0], "noexec") {
 		t.Fatalf("tmpfs=%v", spec.Tmpfs)

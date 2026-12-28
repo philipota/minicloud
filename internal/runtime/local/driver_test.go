@@ -652,7 +652,10 @@ func TestDriverCorvusRequiresRootlessAndUsesApplicationAccount(t *testing.T) {
 			t.Fatalf("Corvus rootless unit missing %q:\n%s", want, unit)
 		}
 	}
-	for _, forbidden := range []string{"--network host", "--cap-add", "--user 10001", "uid=10001", "gid=10001", "--publish 0.0.0.0:80:"} {
+	if !strings.Contains(unit, "--cap-add NET_BIND_SERVICE") {
+		t.Fatalf("Corvus rootless unit must keep pod-local CAP_NET_BIND_SERVICE for internal 80/443:\n%s", unit)
+	}
+	for _, forbidden := range []string{"--network host", "--user 10001", "uid=10001", "gid=10001", "--publish 0.0.0.0:80:"} {
 		if strings.Contains(unit, forbidden) {
 			t.Fatalf("Corvus rootless unit must not contain %q:\n%s", forbidden, unit)
 		}
@@ -663,6 +666,25 @@ func TestDriverCorvusRequiresRootlessAndUsesApplicationAccount(t *testing.T) {
 	dataDir := filepath.Join(dir, "resources", spec.ResourceUID, "data", "data")
 	if !account.Owns(dataDir, cur) {
 		t.Fatalf("Corvus /data volume %s is not owned by application account %s (%d:%d)", dataDir, cur.User, cur.UID, cur.GID)
+	}
+}
+
+func TestRenderUnitRootlessAddsNamespacedLowPortCapability(t *testing.T) {
+	spec := cloudruntime.ServiceSpec{
+		ResourceUID: "low-port-rootless", Name: "web", Image: testImage,
+		Ports: []cloudruntime.Port{{Name: "http", ContainerPort: 80, Protocol: "tcp"}},
+	}
+	if unit := renderTestUnit(t, spec, false, false); strings.Contains(unit, "NET_BIND_SERVICE") {
+		t.Fatalf("rootful unit must not auto-add NET_BIND_SERVICE:\n%s", unit)
+	}
+	unit := renderTestUnit(t, spec, true, false)
+	if !strings.Contains(unit, "--cap-add NET_BIND_SERVICE") {
+		t.Fatalf("rootless unit with internal port 80 must add namespaced CAP_NET_BIND_SERVICE:\n%s", unit)
+	}
+	spec.Capabilities = []string{"CAP_NET_BIND_SERVICE"}
+	unit = renderTestUnit(t, spec, true, false)
+	if strings.Count(unit, "--cap-add") != 1 {
+		t.Fatalf("NET_BIND_SERVICE must not be duplicated:\n%s", unit)
 	}
 }
 

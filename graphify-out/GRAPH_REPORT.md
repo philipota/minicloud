@@ -1,17 +1,17 @@
 # Graph Report - arp-homelab  (2026-12-28)
 
 ## Corpus Check
-- 982 files · ~1,456,512 words
+- 982 files · ~1,456,868 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 14 file(s) not represented in the graph (top: (none) 6, .example 4, .ico 2)
 
 ## Summary
-- 25205 nodes · 88212 edges · 670 communities (427 shown, 243 thin omitted)
-- Extraction: 79% EXTRACTED · 21% INFERRED · 0% AMBIGUOUS · INFERRED: 18273 edges (avg confidence: 0.85)
+- 25208 nodes · 88213 edges · 677 communities (440 shown, 237 thin omitted)
+- Extraction: 79% EXTRACTED · 21% INFERRED · 0% AMBIGUOUS · INFERRED: 18272 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `9abc610d`
+- Built from commit: `7be6880f`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -27,7 +27,7 @@
 - VaultScreen.svelte
 - IdentityRolesScreen.svelte
 - ScreenHeader.svelte
-- go_pkg_entgo_io_ent_dialect_entsql
+- go_pkg_entgo_io_ent_schema
 - Service
 - resource/where.go
 - operation/where.go
@@ -45,9 +45,9 @@
 - WriteErrorForRequest
 - config
 - IdentityApplicationScreen.svelte
-- lifecycle_test.go
+- go_pkg_context
 - vaultsetversion/where.go
-- .Install
+- NewUID
 - context.Context
 - GroupMemberMutation
 - auditevent/where.go
@@ -88,7 +88,7 @@
 - Portal.svelte
 - token/where.go
 - ResourceBackupClient
-- notifyProvider
+- resource_platform_surfaces.go
 - TransitKeyQuery
 - sharedmeeting/where.go
 - on
@@ -202,16 +202,16 @@
 - providers/drive.go
 - TransitKeyVersionQuery
 - Service
-- encoding/json.RawMessage
+- .reconcileBuckets
 - StreamGateway
 - context.Context
 - TransitKeyVersionMutation
 - time.Duration
-- .RecoverStaleJobRuns
+- .handleSharedMeetCreate
 - repo_test.go
 - TokenCreate
 - VaultSetVersionCreate
-- RateLimitBucketClient
+- repo
 - ResourceQuery
 - sdk_hosts.go
 - JobDefinitionQuery
@@ -238,13 +238,13 @@
 - PrincipalMFAUpdateOne
 - providers/vpn.go
 - SharedServiceAccountClient
-- Secret
+- TestIdentityTokensSettingsSecrets
 - TokenUpdate
 - ResourceBackupQuery
 - deploy
-- TransitKeyVersionCreate
+- OAuthAppRoleCreate
 - PrincipalUpdateOne
-- AuthFlowClient
+- OAuthConsentUpdate
 - ResourceBackupUpdate
 - .reconcileSQL
 - DNS01Router
@@ -258,7 +258,7 @@
 - ControlKeyMutation
 - OperationQuery
 - SubscriptionUpdateOne
-- DNSScope
+- metrics.go
 - VaultSetVersionClient
 - sshTestServer
 - PrincipalClient
@@ -270,7 +270,7 @@
 - OperationClient
 - VaultSetClient
 - Service
-- pki.go
+- OAuthAppRoleClient
 - xmlMetadata
 - PrincipalMFAUpdate
 - SubscriptionUpdateOne
@@ -279,52 +279,52 @@
 - Hook
 - cloneTags
 - OAuthAppRoleMappingMutation
-- NewUID
+- Open
 - resourcebackup/resourcebackup.go
 - net.Conn
-- TenantUpdate
+- ResourceIdentityAssignmentClient
 - CorvusAdapter
 - TransitKeyCreate
 - VPNAdapter
 - ResourceGroupMutation
-- Interceptor
+- ResourceIdentityAssignmentMutation
 - WireGuardPrivateKey
 - ContainerInfo
 - sync.Mutex
 - .sharedAdminTenant
-- AuthFlowCreate
-- BuildProjection
+- TestSharedDirectoryHandlerFailureDoesNotPinBatchCursor
+- .SyncTenant
 - TokenUpdateOne
 - PrincipalMFAUpdateOne
 - RoleDefinitionMutation
-- AuthFlowUpdateOne
+- AuthFlowMutation
 - github.com/philipota/minicloud/internal/store/ent.Hook
 - RoleAssignmentClient
 - OAuthRefreshTokenUpdateOne
 - OAuthAppRoleMappingClient
 - ResourceGroupUpdate
-- LeaderLeaseDelete
+- OAuthAppRoleMappingUpdate
 - MessagingMessage
 - Manager
 - Runtime
 - RoleAssignmentQuery
 - WebSessionUpdate
-- TransitKeyClient
+- Hook
 - RateLimitBucketCreate
 - entgo.io/ent.Value
 - JobDefinitionClient
 - OVHAPI
-- Client
-- ClockTick
+- MiniCloud — base de données du control plane : SQLite vs MariaDB/PostgreSQL
+- ComponentStatus
 - vaultset/vaultset.go
 - RoleAssignmentCreate
-- BlobHandler
+- lsb1_test.go
 - .sqlSave
 - CredentialLeaseClient
-- net/http.Client
+- OAuthConsentClient
 - JobDefinitionUpdate
 - KeyRef
-- RateLimitBucketCreateBulk
+- OperationIdempotencyClient
 - api_test.go
 - SharedServiceAccount
 - FederatedIdentityCredentialCreate
@@ -334,38 +334,39 @@
 - MiniCloudClient.java
 - client_messaging_dns.go
 - VaultSetUpdateOne
-- validateAccount
+- OperationIdempotencyUpdateOne
 - WebSessionClient
 - MiniCloud et homelab — guide complet en images
 - AuditEventUpdate
 - .RevokeCredentialLease
 - AuditEventUpdate
 - principalmfa/where.go
-- ControlKeyClient
-- AuthFlowMutation
+- .ReconcileDirectory
+- Reconciler
 - MiniCloud — MiniCloud Git SaaS/PaaS avec annuaire centralisé
-- .EnsureLeaf
+- CertificateRequest
 - execListLines
 - ManagedIdentityCreate
 - ManagedIdentity
 - txDriver
-- LeaderLeaseUpdate
+- OAuthAppRoleMappingClient
 - IdentityUsersScreen.svelte
 - TransitKeyVersionClient
 - .sqlSave
-- TenantClient
+- TestOperationsLocksAndAudit
 - RoleAssignmentUpdateOne
 - principal/principal.go
 - FederatedIdentityCredentialUpdate
 - VaultSet
-- LeaderLeaseClient
+- OAuthAppRoleUpdateOne
 - ResourceBackupUpdateOne
 - ResolveGitHubRelease
 - .GetSetting
 - Architecture MiniCloud — vue d'ensemble
-- GroupMemberClient
-- ContainerInfo
+- BuildUpdater
+- OAuthConsentUpdateOne
 - CredentialLeaseMutation
+- ResourceIdentityAssignmentCreate
 - WebSessionCreate
 - cloudcompat/messaging.go
 - ProjectUpdate
@@ -379,41 +380,42 @@
 - newACMEConfig
 - ResourceLockCreate
 - .handleIdentityAuthorize
+- .ClaimOperation
 - OIDCManager
 - SettingMutation
 - Server
-- metrics.go
-- TestLSB1Vectors
+- CounterSample
+- lsb1.go
 - CredentialLeaseCreate
 - PrincipalMFAClient
-- TenantUpdateOne
+- newTestSecretService
 - FederatedIdentityCredentialUpdateOne
 - Matrice de compatibilité (SDK, surfaces, limites)
 - MessagingArtemisBackend
 - compilerOptions
 - ManagedIdentityUpdateOne
-- GroupMemberUpdate
-- SetupTokenUpdate
+- OAuthAppRoleMappingCreate
+- entgo.io/ent/dialect/sql/sqlgraph.CreateSpec
 - WebSessionUpdateOne
 - TokenClient
-- .EnsureJobDefinition
+- openTest
 - Broker
 - doJSONRequest
 - .sqlSave
 - MessagingDNSScreen.svelte
-- DirectoryBlockClient
+- TransitKeyVersionUpdateOne
 - selector
 - DirectoryBlockUpdateOne
 - WebSessionClient
 - SubscriptionClient
 - ResourceLockMutation
-- TenantCreate
+- Architecture MiniCloud — vue d'ensemble
 - WebSessionCreate
 - OAuthConsentCreate
-- .CreateOrUpdateZone
-- DNSRecordSetProperties
+- dns.go
+- Local
 - SharedMeetingCreate
-- RateLimitBucketUpdate
+- .RevokeCredentialLease
 - sharedserviceaccount/sharedserviceaccount.go
 - oauthapprolemapping/oauthapprolemapping.go
 - vaultsetversion/vaultsetversion.go
@@ -421,30 +423,30 @@
 - AuditEventDelete
 - SecretRef
 - ResourceLockUpdateOne
-- LeaderLeaseMutation
-- .sqlSave
+- Op
 - net.IP
 - .KeyOperation
 - managedidentity/managedidentity.go
 - .prepare
+- OAuthAppRoleMappingUpdateOne
 - 5.2 Applications, messagerie, réseau et sécurité
-- LeaderLeaseCreate
+- OAuthAppRoleUpdate
 - clients/README.md
 - SharedMeetingUpdateOne
 - Proxy
-- entgo.io/ent.Schema
-- LeaderLeaseUpdateOne
-- fakeObjectBackend
+- schema/operation.go
+- OperationIdempotencyUpdate
+- MinIOObjectBackend
 - observability/health.go
-- NewRandomToken
+- Tenant
 - Provider
 - client.ts
 - ResourceLockClient
-- go_pkg_entgo_io_ent
-- RateLimitBucketUpdateOne
+- go_pkg_entgo_io_ent_dialect_entsql
+- .mutate
 - ResourceBackupCreate
 - auditevent/auditevent.go
-- GroupMemberCreate
+- OAuthConsentCreate
 - SecretDelete
 - oauthclient/oauthclient.go
 - ValidationError
@@ -464,112 +466,115 @@
 - client_platform.go
 - websession/websession.go
 - app.py
-- SetupTokenCreate
 - .SyncDirectory
-- Mini Cloud — plateforme mini-cloud générique (design)
+- ResourceType
 - transitkey/transitkey.go
 - resourcelock/resourcelock.go
 - MiniCloudClient.csproj
 - TestRoleDefinitionsAreTenantScopedWithLegacyFallback
 - credentiallease/credentiallease.go
 - OAuthConsentDelete
-- DirectoryBlockUpdate
+- volume
 - groupmember/groupmember.go
 - dev.minicloud:minicloud-api-client-example
 - token/token.go
 - OAuthConsentMutation
 - client.mjs
-- GroupMemberUpdateOne
+- 4. Architecture future explorée
 - ManagedIdentityDelete
-- Architecture MSI — conteneur technique dans le pod
+- 4. Détail des échanges
 - subscription/subscription.go
 - newHTTPServer
 - CertificateMaterial
-- validateAccount
+- httpService
 - ProjectDelete
 - ratelimitbucket/ratelimitbucket.go
 - volume
 - Inventaire des services MiniCloud et du homelab
 - New
-- keyRecord
+- OAuthAppRoleDelete
 - OrderOption
 - ResourceBackupDelete
 - deSECProvider
 - .Reconcile
 - secret/secret.go
-- DirectoryBlockDelete
+- OAuthAppRoleMappingDelete
 - AuthFlow
 - RoleAssignmentUpdate
-- FederatedIdentityCredential
+- OperationIdempotencyDelete
 - authflow/authflow.go
 - OrderOption
-- Handler
-- DNSRecordSet
+- mapNotFound
+- ResourceIdentityAssignmentDelete
 - ProjectCreate
 - OrderOption
 - ResourceClient
 - APIError
 - AuditEvent
-- host_config_test.go
+- resourceHostSetup
 - redactedError
-- MiniCloud — Socle d'intégration unifié des services et jobs récurrents
-- entgo.io/ent.Index
+- ResourceIdentityAssignmentUpdateOne
+- schema/project.go
+- pages.yml
 - leaderlease/leaderlease.go
-- entgo.io/ent/schema.Annotation
+- schema/roledefinition.go
 - .GetResourceByPath
 - ProjectUpdateOne
 - TransitKeyVersionUpdateOne
+- ResourceIdentityAssignmentUpdate
+- Env
 - OAuthClient
-- AuthFlowDelete
-- GroupMemberDelete
+- .vaultRequest
 - Review Focus
 - .listSharedServiceAccounts
-- Secret
-- SharedMeeting
+- contract.go
+- entgo.io/ent.Schema
 - PrincipalMFADelete
-- Op
+- OperationIdempotencyMutation
 - NewManager
 - TransitKey
 - ParseIfMatch
 - .mutate
 - go/main.go
 - environment
+- ReportHistory
 - blobStatusWriter
-- resolveMessagingArtemisResource
+- Review Focus
 - libredb-governance-db
 - OAuthRefreshTokenUpdate
 - mutation.go
-- .sqlSave
+- Review Focus
 - clocktick/clocktick.go
 - libredb-postgres-migrate
 - RoutesFromStoreWithProfiles
 - libredb-studio
-- PersistedSecretVersion
+- MiniCloud — enveloppe post-quantique et corpus de références crypto/messagerie
+- .Save
 - ResourceLockDelete
 - SharedMeetingDelete
 - OrderOption
 - SetupTokenDelete
 - transitkeyversion/transitkeyversion.go
-- SubscriptionDelete
 - SubscriptionUpdate
 - time.Duration
 - docker-compose.yml
-- TenantDelete
+- serverFakeBlobBackend
 - .SetProgress
 - schema/credentiallease.go
 - networks
 - schema/directoryblock.go
-- schema/jobrun.go
+- OAuthConsentDelete
 - directoryblock/directoryblock.go
-- schema/leaderlease.go
+- entgo.io/ent/schema.Annotation
 - UpstreamError
 - Service
-- Services partagés MiniCloud
+- bytes.Buffer
 - healthcheck
 - .ListBlobs
 - SharedServiceAccountCreate
 - newTestBlobHandler
 - libredb-governance-db
+- MiniCloud — stockage virtuel chiffré et chiffrement de configuration
 - FederatedIdentityCredentialDelete
 - FederatedIdentityCredential
 - OAuthAppRole
@@ -592,34 +597,44 @@
 - keyVaultBufferedResponse
 - schema/resourcegroup.go
 - principalmfa/principalmfa.go
-- Bootstrap
+- net/http.Client
 - Politique de sécurité
 - MiniCloud — dépôt produit
-- RateLimitBucketDelete
+- gitFakeRuntime
 - schema/resourceidentityassignment.go
 - Implémentation du homelab dans MiniCloud
+- client_vpn.go
 - schema/roleassignment.go
-- Sidebar.svelte
+- TokenCreateBulk
 - Platform Integration & Jobs Foundation Implementation Plan
 - Proxy
 - bootstrap.go
 - schema/federatedidentitycredential.go
 - federatedidentitycredential/federatedidentitycredential.go
 - APIError
-- .GetProject
+- BuildProjection
 - rotateTransitKey
 - .ListBlobs
 - .ListContainers
 - roleassignment/roleassignment.go
 - Resource
+- Santé et observabilité
 - schema/oauthconsent.go
+- TestDNSProvidersProbe
+- schema/resourcelock.go
+- schema/transitkeyversion.go
 - sync.Mutex
-- integration/controller.go
+- schema/vaultsetversion.go
+- sanitizedError
+- Topbar.svelte
+- mustPool
 - TransitKeyVersionDelete
 - resourcegroup/resourcegroup.go
+- os.FileMode
 - jobDefinitionToView
+- NotSingularError
 - MiniCloud Database Studio (LibreDB)
-- GatewayProtocol
+- validateGatewayConfig
 - setuptoken/setuptoken.go
 - tenant/tenant.go
 - groupmember/groupmember.go
@@ -628,12 +643,11 @@
 - Review Focus
 - resource_setting.go
 - endpoint.go
-- storeDNSRecordFromEntry
 - Env
 - schema/sharedserviceaccount.go
-- schema/subscription.go
+- entgo.io/ent.Index
 - schema/websession.go
-- commands_core.go
+- runSettings
 - ConstraintError
 - ValidationError
 - NotFoundError
@@ -654,29 +668,29 @@
 10. `JobDefinition` - 184 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Task 15: Phase 1 end-to-end integration and documentation` --references--> `Bootstrap()`  [INFERRED]
-  docs/superpowers/plans/2026-12-21-mini-cloud-foundation.md → internal/bootstrap/bootstrap.go
-- `Métadonnées et flux` --references--> `containerName()`  [INFERRED]
-  docs/superpowers/specs/2026-12-22-local-systemd-podman-runtime-design.md → internal/runtime/local/naming.go
 - `2.1 Classification` --references--> `ResourceType`  [INFERRED]
   docs/reference/services-homelab-inventory.md → internal/catalog/catalog.go
 - `Task 0: Matrice de conformité, matrice d’administration et harnais de tests croisés` --references--> `ResourceType`  [INFERRED]
   docs/superpowers/plans/2026-12-23-minicloud-mini-cloud-completion.md → internal/catalog/catalog.go
 - `6.4 Réglages et activité` --references--> `autonomy`  [INFERRED]
   docs/guide-produit-homelab.md → internal/controller/controller.go
+- `5. Configuration déclarative des services managés` --references--> `autonomy`  [INFERRED]
+  docs/superpowers/specs/2026-12-22-minicloud-full-opentofu-infrastructure-design.md → internal/controller/controller.go
+- `Réglages plateforme` --references--> `autonomy`  [INFERRED]
+  docs/superpowers/specs/2026-12-22-minicloud-full-opentofu-infrastructure-design.md → internal/controller/controller.go
 
 ## Import Cycles
 - None detected.
 
-## Communities (670 total, 243 thin omitted)
+## Communities (677 total, 237 thin omitted)
 
 ### Community 0 - ".routes"
 Cohesion: 0.07
-Nodes (28): Task 9: Expose jobs API, CLI and portal status/trigger, HashSecret(), NewServicePrincipalSecret(), ValidName(), applyRouteDeadlines(), isUpgradeRequest(), ValidRole(), validAppRole() (+20 more)
+Nodes (19): Task 9: Expose jobs API, CLI and portal status/trigger, ValidName(), validAppRole(), validMappingGroup(), architectureDependencies(), architectureNodeID(), decodeCredentialRotateJSON(), userAssignedIdentityResponse() (+11 more)
 
 ### Community 1 - "project/where.go"
 Cohesion: 0.04
-Nodes (95): And(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE(), CreatedAtIn(), CreatedAtLT(), CreatedAtLTE() (+87 more)
+Nodes (101): And(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE(), CreatedAtIn(), CreatedAtLT(), CreatedAtLTE() (+93 more)
 
 ### Community 2 - "websession/where.go"
 Cohesion: 0.04
@@ -687,16 +701,16 @@ Cohesion: 0.06
 Nodes (29): runs-on, steps, timeout-minutes, concurrency, cancel-in-progress, group, MINICLOUD_REQUIRE_MSAL, jobs (+21 more)
 
 ### Community 4 - "Tx"
-Cohesion: 0.05
-Nodes (11): CommitFunc, CommitHook, Committer, Rollbacker, RollbackFunc, RollbackHook, Tx, txDriver (+3 more)
+Cohesion: 0.04
+Nodes (16): CommitFunc, CommitHook, Committer, Rollbacker, RollbackFunc, RollbackHook, Tx, txDriver (+8 more)
 
 ### Community 5 - "time.Time"
-Cohesion: 0.04
+Cohesion: 0.05
 Nodes (80): And(), BlockedUntil(), BlockedUntilEQ(), BlockedUntilGT(), BlockedUntilGTE(), BlockedUntilIn(), BlockedUntilIsNil(), BlockedUntilLT() (+72 more)
 
 ### Community 6 - "oauthapprolemapping/where.go"
-Cohesion: 0.04
-Nodes (83): AppRole, TestAppRolesAndMappingsCRUD(), ClientIDEQ(), RoleEQ(), TenantUIDEQ(), And(), ClientID(), ClientIDContains() (+75 more)
+Cohesion: 0.05
+Nodes (77): And(), ClientID(), ClientIDContains(), ClientIDContainsFold(), ClientIDEQ(), ClientIDEqualFold(), ClientIDGT(), ClientIDGTE() (+69 more)
 
 ### Community 7 - "Architecture.svelte"
 Cohesion: 0.04
@@ -714,17 +728,17 @@ Nodes (21): { tabs, active, onselect }, actions, app, assign, assignOpen, canMan
 Cohesion: 0.05
 Nodes (35): svelte@5.63.0, { open = false, title = "Confirmer", message = "", confirmLabel = "Supprimer", onconfirm, oncancel }, panel, { open = false, title = "", onclose, children }, panel, { title = "Aucun élément", description = "", children }, { eyebrow = "", title, description = "", actionLabel = "", onaction, actionDisabled = false, children }, actions (+27 more)
 
-### Community 11 - "go_pkg_entgo_io_ent_dialect_entsql"
-Cohesion: 0.15
-Nodes (4): ControlKey, OAuthRefreshToken, OperationIdempotency, Tenant
+### Community 11 - "go_pkg_entgo_io_ent_schema"
+Cohesion: 0.17
+Nodes (3): ControlKey, ManagedIdentity, Tenant
 
 ### Community 12 - "Service"
-Cohesion: 0.08
-Nodes (27): Global Constraints, MiniCloud Declarative Service Contracts Implementation Plan, Review Focus, Task 1: Complete catalog schemas and enable strict spec validation, Task 2: Internal runtime Exec and artifact operations, Task 3: Image/version overrides and KeyVault secret references for managed services, Task 4: Declarative Forgejo admin and OIDC configuration, Task 5: Declarative SQL databases/users/grants (+19 more)
+Cohesion: 0.06
+Nodes (38): Plan, Global Constraints, MiniCloud Declarative Service Contracts Implementation Plan, Review Focus, Task 1: Complete catalog schemas and enable strict spec validation, Task 2: Internal runtime Exec and artifact operations, Task 3: Image/version overrides and KeyVault secret references for managed services, Task 4: Declarative Forgejo admin and OIDC configuration (+30 more)
 
 ### Community 13 - "resource/where.go"
 Cohesion: 0.01
-Nodes (279): And(), APIVersion(), APIVersionContains(), APIVersionContainsFold(), APIVersionEQ(), APIVersionEqualFold(), APIVersionGT(), APIVersionGTE() (+271 more)
+Nodes (280): And(), APIVersion(), APIVersionContains(), APIVersionContainsFold(), APIVersionEQ(), APIVersionEqualFold(), APIVersionGT(), APIVersionGTE() (+272 more)
 
 ### Community 14 - "operation/where.go"
 Cohesion: 0.02
@@ -736,11 +750,11 @@ Nodes (19): actionError, actionName, actionOpen, actionParams, actions, app, can
 
 ### Community 16 - "testing.T"
 Cohesion: 0.02
-Nodes (277): mfaRecorded, transitRecorded, vaultRecorded, ErrorResponse, TokenVerifierFunc, Surface serveur et administration actuelles, Matrice d'administration API / CLI / portail / Terraform, Task 4: API rôles/mappings d'application, claims `roles` et client OIDC `minicloud-cli` (+269 more)
+Nodes (267): ErrorResponse, TokenVerifierFunc, Surface serveur et administration actuelles, Matrice d'administration API / CLI / portail / Terraform, Exploitation : sauvegarde et réglages, Task 4: API rôles/mappings d'application, claims `roles` et client OIDC `minicloud-cli`, PKCEChallenge(), TestBootstrapAndFirstRunSetup() (+259 more)
 
 ### Community 17 - "sharedserviceaccount/where.go"
 Cohesion: 0.03
-Nodes (133): And(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE(), CreatedAtIn(), CreatedAtLT(), CreatedAtLTE() (+125 more)
+Nodes (134): And(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE(), CreatedAtIn(), CreatedAtLT(), CreatedAtLTE() (+126 more)
 
 ### Community 18 - "PortalApi"
 Cohesion: 0.13
@@ -760,7 +774,7 @@ Nodes (6): base64Url(), createPkcePair(), MiniCloudAuthClient, MiniCloudAuthConf
 
 ### Community 22 - "net/http.Client"
 Cohesion: 0.11
-Nodes (33): Task 5: `minicloud_host_installation` resource, Task 7: Host backup resources, TestProviderHostBootstrapLifecycle(), backupRun, backupTransport, fakeRun, fakeTransport, newBackupTransport() (+25 more)
+Nodes (38): Global Constraints, MiniCloud Host OpenTofu Support Implementation Plan, Review Focus, Task 5: `minicloud_host_installation` resource, Task 7: Host backup resources, headerTime(), WriteArchive(), TestProviderHostBootstrapLifecycle() (+30 more)
 
 ### Community 23 - "hooks"
 Cohesion: 0.14
@@ -771,36 +785,40 @@ Cohesion: 0.04
 Nodes (102): And(), Ciphertext(), CiphertextEQ(), CiphertextGT(), CiphertextGTE(), CiphertextIn(), CiphertextLT(), CiphertextLTE() (+94 more)
 
 ### Community 25 - "TransitKey"
-Cohesion: 0.12
-Nodes (24): TransitKey, TransitKeyDetail, TransitKeyVersion, TenantUIDEQ(), transitKeyFromEnt(), transitVersionFromEnt(), aeadForKeyType(), deriveEncryptionMaterial() (+16 more)
+Cohesion: 0.11
+Nodes (27): TransitKey, TransitKeyDetail, TransitKeyVersion, TenantUIDEQ(), KeyUIDEQ(), TenantUIDEQ(), VersionEQ(), transitKeyFromEnt() (+19 more)
 
 ### Community 26 - "WriteErrorForRequest"
 Cohesion: 0.06
-Nodes (54): DNSBackend, DNSRoute, ErrorDetail, InnerError, ParseDNSPath(), APIVersion(), ensureErrorHeaders(), NewRequestID() (+46 more)
+Nodes (54): DNSBackend, DNSRoute, ErrorDetail, InnerError, BearerToken(), APIVersion(), ensureErrorHeaders(), NewRequestID() (+46 more)
 
 ### Community 27 - "config"
 Cohesion: 0.01
-Nodes (116): Task 4: Store for resources, operations, locks and audit, CLI, Corpus indexé avec Graphify, Enveloppe post-quantique MiniCloud (`cloud/internal/pq`), Format d'enveloppe, Identité, Limites, MiniCloud — enveloppe post-quantique et corpus de références crypto/messagerie (+108 more)
+Nodes (92): AuditEvent, AuthFlow, Client, config, ControlKey, CredentialLease, DirectoryBlock, FederatedIdentityCredential (+84 more)
 
 ### Community 28 - "IdentityApplicationScreen.svelte"
 Cohesion: 0.02
-Nodes (208): Attempt(), AttemptEQ(), AttemptGT(), AttemptGTE(), AttemptIn(), AttemptLT(), AttemptLTE(), AttemptNEQ() (+200 more)
+Nodes (223): And(), Attempt(), AttemptEQ(), AttemptGT(), AttemptGTE(), AttemptIn(), AttemptLT(), AttemptLTE() (+215 more)
 
-### Community 29 - "lifecycle_test.go"
-Cohesion: 0.12
-Nodes (7): CorvusAPIError, corvusVersion, fileOwner(), fileOwner(), GitHubRelease, ReleaseAsset, Execer
+### Community 29 - "go_pkg_context"
+Cohesion: 0.06
+Nodes (6): adminCapability, fileOwner(), fileOwner(), GitHubRelease, ReleaseAsset, Execer
 
 ### Community 30 - "vaultsetversion/where.go"
 Cohesion: 0.02
 Nodes (164): And(), Ciphertext(), CiphertextEQ(), CiphertextGT(), CiphertextGTE(), CiphertextIn(), CiphertextLT(), CiphertextLTE() (+156 more)
 
-### Community 31 - ".Install"
+### Community 31 - "NewUID"
 Cohesion: 0.06
-Nodes (66): Result, commandRunner, cliLifecycleManager(), lifecycleFlags(), printJSON(), printStatus(), runSystemLifecycle(), IsManagedLocalMode() (+58 more)
+Nodes (56): Matrice de conformité des ressources MiniCloud, TestResolveGovernanceDSNFromDeployedStudio(), CanonicalResourceID(), NewUID(), TestCanonicalResourceID(), TestNewUIDFormatAndUniqueness(), stopAllNativeTLSReloads(), mustProvider() (+48 more)
 
 ### Community 32 - "context.Context"
 Cohesion: 0.02
-Nodes (79): nopRunner, applyFakeAdmin, Task 1: Host transport contract and local implementation, AuditEventFunc, AuthFlowFunc, ClockTickFunc, ControlKeyFunc, CredentialLeaseFunc (+71 more)
+Nodes (74): nopRunner, applyFakeAdmin, AuditEventFunc, AuthFlowFunc, ClockTickFunc, ControlKeyFunc, CredentialLeaseFunc, DirectoryBlockFunc (+66 more)
+
+### Community 33 - "GroupMemberMutation"
+Cohesion: 0.03
+Nodes (15): GroupMember, GroupMemberClient, GroupMemberCreate, GroupMemberCreateBulk, GroupMemberDelete, GroupMemberDeleteOne, GroupMemberMutation, groupmemberOption (+7 more)
 
 ### Community 34 - "auditevent/where.go"
 Cohesion: 0.02
@@ -808,7 +826,7 @@ Nodes (162): Action(), ActionContains(), ActionContainsFold(), ActionEQ(), Actio
 
 ### Community 35 - "resourcebackup/where.go"
 Cohesion: 0.03
-Nodes (113): And(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE(), CreatedAtIn(), CreatedAtLT(), CreatedAtLTE() (+105 more)
+Nodes (114): And(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE(), CreatedAtIn(), CreatedAtLT(), CreatedAtLTE() (+106 more)
 
 ### Community 37 - "federatedidentitycredential/where.go"
 Cohesion: 0.04
@@ -822,9 +840,13 @@ Nodes (49): readPQAssociatedData(), readPQInput(), runPQ(), writePQOutput(), aea
 Cohesion: 0.02
 Nodes (158): And(), Ciphertext(), CiphertextEQ(), CiphertextGT(), CiphertextGTE(), CiphertextIn(), CiphertextLT(), CiphertextLTE() (+150 more)
 
+### Community 41 - "WebSessionMutation"
+Cohesion: 0.07
+Nodes (4): WebSessionMutation, websessionOption, withWebSession(), withWebSessionID()
+
 ### Community 42 - "credentiallease/where.go"
 Cohesion: 0.03
-Nodes (124): And(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE(), CreatedAtIn(), CreatedAtLT(), CreatedAtLTE() (+116 more)
+Nodes (117): And(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE(), CreatedAtIn(), CreatedAtLT(), CreatedAtLTE() (+109 more)
 
 ### Community 43 - "PlatformSettingsScreen.svelte"
 Cohesion: 0.11
@@ -840,11 +862,11 @@ Nodes (184): Global Constraints, 7.2 Calcul d'un grant, And(), CreatedAt(), Crea
 
 ### Community 46 - "metaOf"
 Cohesion: 0.06
-Nodes (81): dataSourceDatabaseCredentials(), dataSourceCatalog(), dataSourceResource(), dataSourceResourceSecret(), caInfoDataSourceSchema(), caInfoValue(), dataSourceHealth(), dataSourceMeetMeetings() (+73 more)
+Nodes (81): Task 4: Provider host configuration and credentials discovery, dataSourceDatabaseCredentials(), dataSourceCatalog(), dataSourceResource(), dataSourceResourceSecret(), caInfoDataSourceSchema(), caInfoValue(), dataSourceHealth() (+73 more)
 
 ### Community 47 - "resourceidentityassignment/where.go"
-Cohesion: 0.05
-Nodes (63): And(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE(), CreatedAtIn(), CreatedAtLT(), CreatedAtLTE() (+55 more)
+Cohesion: 0.06
+Nodes (62): And(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE(), CreatedAtIn(), CreatedAtLT(), CreatedAtLTE() (+54 more)
 
 ### Community 48 - "SubscriptionQuery"
 Cohesion: 0.09
@@ -856,23 +878,23 @@ Nodes (16): Application, AppRole, AppRoleMapping, Group, ManagedIdentity, Platfo
 
 ### Community 51 - "logical_backup.go"
 Cohesion: 0.09
-Nodes (48): AuditEvents, AuthFlows, clientCtxKey, ClockTicks, ControlKeys, CredentialLeases, DirectoryBlocks, FederatedIdentityCredentials (+40 more)
+Nodes (45): AuditEvents, AuthFlows, clientCtxKey, ClockTicks, ControlKeys, CredentialLeases, DirectoryBlocks, FederatedIdentityCredentials (+37 more)
 
 ### Community 52 - "Store"
-Cohesion: 0.03
-Nodes (76): TokenService, Task 10: Auth: service principals, tokens and bearer authentication, Task 1: Migration 0008, modèles et store des rôles applicatifs, Task 2: Groupes effectifs, imbrication/cycles et opérations annuaire bas niveau, Task 3: API annuaire complète, identités managées et validation RBAC, ManagedIdentity, OAuthClient, OAuthRefreshToken (+68 more)
+Cohesion: 0.05
+Nodes (34): Task 1: Migration 0008, modèles et store des rôles applicatifs, AppRole, FederatedIdentityCredential, ManagedIdentity, OAuthClient, SharedMeeting, Subscription, TestAppRolesAndMappingsCRUD() (+26 more)
 
 ### Community 54 - "DirectoryBlockQuery"
 Cohesion: 0.02
-Nodes (175): And(), BatchSize(), BatchSizeEQ(), BatchSizeGT(), BatchSizeGTE(), BatchSizeIn(), BatchSizeLT(), BatchSizeLTE() (+167 more)
+Nodes (173): And(), BatchSize(), BatchSizeEQ(), BatchSizeGT(), BatchSizeGTE(), BatchSizeIn(), BatchSizeLT(), BatchSizeLTE() (+165 more)
 
 ### Community 55 - "endpoints.go"
 Cohesion: 0.06
-Nodes (79): convergenceMQTTCredentials, redactedValue(), redactPattern(), aclMatchesIdentity(), AdditiveEndpointOutputs(), anyIntValue(), authFromOutputs(), BuildBrokerEndpoints() (+71 more)
+Nodes (82): convergenceMQTTCredentials, redactedValue(), redactPattern(), aclMatchesIdentity(), AdditiveEndpointOutputs(), anyIntValue(), authFromOutputs(), BuildBrokerEndpoints() (+74 more)
 
 ### Community 56 - "Publisher"
-Cohesion: 0.08
-Nodes (21): existingConnection, fakeGovernancePublisher, GovernanceConfig, GrantSpec, Projection, ProjectionSkip, Publisher, QueryEvent (+13 more)
+Cohesion: 0.09
+Nodes (17): existingConnection, GovernanceConfig, Publisher, QueryEvent, Status, 8. Gouvernance et synchronisation, TestGovernanceContractIntegration(), envelopeKID() (+9 more)
 
 ### Community 57 - "ResourcesScreen.svelte"
 Cohesion: 0.09
@@ -883,12 +905,12 @@ Cohesion: 0.09
 Nodes (3): ResourceGroupBy, ResourceQuery, ResourceSelect
 
 ### Community 60 - "Operation"
-Cohesion: 0.09
-Nodes (14): DBStudioRuntime, Operation, redact(), TestEdgePolicyAdmissionRejectsInvalidPublicResourcesAndOverlappingZones(), normalizeResourceHost(), resourceHostWithin(), GenerationEQ(), UIDEQ() (+6 more)
+Cohesion: 0.08
+Nodes (18): Operation, redact(), key(), TestEdgePolicyAdmissionRejectsInvalidPublicResourcesAndOverlappingZones(), dnsZoneDomain(), normalizeResourceHost(), resourceHostWithin(), specReferencesSecret() (+10 more)
 
 ### Community 61 - "github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema.ResourceData"
 Cohesion: 0.05
-Nodes (100): Transport, Status, applyResourceDataSourceState(), dialFunc, configureProvider(), discoverHostCredentials(), hostBlockConfigured(), hostConfigFromData() (+92 more)
+Nodes (84): Transport, Status, applyResourceDataSourceState(), dialFunc, configureProvider(), discoverHostCredentials(), hostBlockConfigured(), hostConfigFromData() (+76 more)
 
 ### Community 62 - "steps"
 Cohesion: 0.44
@@ -908,23 +930,23 @@ Nodes (3): SettingGroupBy, SettingQuery, SettingSelect
 
 ### Community 68 - "domain/model.go"
 Cohesion: 0.15
-Nodes (9): sensitiveSharedConfigKey(), validateSharedConfigValue(), Handler, gotifyHTTPError, serviceFileObject, serviceMetadata, sqlAdminConn, aiRole (+1 more)
+Nodes (7): CorvusAPIError, corvusVersion, Handler, gotifyHTTPError, serviceFileObject, serviceMetadata, sqlAdminConn
 
 ### Community 69 - "Portal.svelte"
-Cohesion: 0.05
-Nodes (36): Task 9: Portail — shell épuré, 5 entrées, routeur, API client et composants partagés, { title, description = "Écran en cours de migration." }, menuOpen, { title, query = "", tenantName = "", subscriptions = [], subscriptionUid = "", me, onsearch, onsubscription, onlogout, onmenu }, value, actions, api, app (+28 more)
+Cohesion: 0.06
+Nodes (35): { title, description = "Écran en cours de migration." }, { active = "overview", route = "", open = false, onnavigate, onclose }, activeKey, items, actions, api, app, base() (+27 more)
 
 ### Community 70 - "token/where.go"
 Cohesion: 0.03
-Nodes (125): And(), ClientID(), ClientIDContains(), ClientIDContainsFold(), ClientIDEQ(), ClientIDEqualFold(), ClientIDGT(), ClientIDGTE() (+117 more)
+Nodes (124): And(), ClientID(), ClientIDContains(), ClientIDContainsFold(), ClientIDEQ(), ClientIDEqualFold(), ClientIDGT(), ClientIDGTE() (+116 more)
 
 ### Community 71 - "ResourceBackupClient"
-Cohesion: 0.18
+Cohesion: 0.15
 Nodes (6): ResourceBackupClient, resourcebackupOption, newResourceBackupMutation(), withResourceBackup(), withResourceBackupID(), ID()
 
-### Community 72 - "notifyProvider"
-Cohesion: 0.24
-Nodes (7): TestNotifyGotifyPutChannelValidation(), gotifyBootstrapConfigured(), gotifyURLs(), notifyMaps(), notifyOutputs(), TestNotifyNtfyDeliveryAndFailure(), notifyProvider
+### Community 72 - "resource_platform_surfaces.go"
+Cohesion: 0.11
+Nodes (25): buildDNSRecordProperties(), importSharedServiceState(), listOfMaps(), resourceDNSRecordSet(), resourceDNSZone(), resourceMessagingQueue(), resourceMessagingSubscription(), resourceMessagingTopic() (+17 more)
 
 ### Community 73 - "TransitKeyQuery"
 Cohesion: 0.09
@@ -940,31 +962,35 @@ Nodes (7): on, pull_request, push, schedule, workflow_dispatch, branches, cron
 
 ### Community 76 - "transitkey/where.go"
 Cohesion: 0.03
-Nodes (123): And(), Convergent(), ConvergentEQ(), ConvergentNEQ(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE() (+115 more)
+Nodes (124): And(), Convergent(), ConvergentEQ(), ConvergentNEQ(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE() (+116 more)
 
 ### Community 77 - "tsconfig.json"
 Cohesion: 0.29
 Nodes (6): compilerOptions, paths, contentMappers, extends, include, $app/tsconfig
 
+### Community 78 - "TenantMutation"
+Cohesion: 0.04
+Nodes (6): TenantCreate, TenantCreateBulk, TenantMutation, TenantUpdate, TenantUpdateOne, ValidColumn()
+
 ### Community 79 - "ETag"
-Cohesion: 0.09
-Nodes (23): ETag, Actions d'audit, Ce qui reste volontairement compatible wire, Checklist sauvegarde et vérification, Chemins API, CLI, Clé persistée DNS (`azureProperties` → `dnsProperties`), Contrat MSAL/MSI et variables d'environnement (+15 more)
+Cohesion: 0.06
+Nodes (32): ETag, 6.1 Communication — Chat, Meet, Drive et VPN, 6.2 MiniCloud Database Studio — LibreDB déployé par MiniCloud, 6.3 Messagerie & DNS (surfaces de management HTTP), 6.4 Réglages et activité, 6. Services communs et services partagés, Actions d'audit, Ce qui reste volontairement compatible wire (+24 more)
 
 ### Community 80 - "OAuthConsentQuery"
 Cohesion: 0.09
-Nodes (4): OAuthConsentGroupBy, OAuthConsentQuery, OAuthConsentSelect, IsNotFound()
+Nodes (3): OAuthConsentGroupBy, OAuthConsentQuery, OAuthConsentSelect
 
 ### Community 81 - ".reconcileSQL"
 Cohesion: 0.04
-Nodes (52): fakeEnsureCall, fakeLifecycleAdmin, fakeRevokeCall, readOnlyDatabaseProvider, Task 3: Provision read-only database users through SQL providers, retryTransient(), startNativeTLSReload(), redactSQLCredentialError() (+44 more)
+Nodes (49): fakeEnsureCall, fakeLifecycleAdmin, fakeRevokeCall, Task 3: Provision read-only database users through SQL providers, retryTransient(), startNativeTLSReload(), redactSQLCredentialError(), TestSQLProviderCredentialDatabaseAdminRedactsPasswordsFromErrors() (+41 more)
 
 ### Community 82 - "api.go"
-Cohesion: 0.08
-Nodes (40): applyAttributes(), applyKeyAttributes(), cloneCertificatePolicy(), cloneCertificateRecord(), cloneKeyRecord(), cloneStringSlice(), decodeCertificateBase64(), defaultKeyOps() (+32 more)
+Cohesion: 0.07
+Nodes (42): Task 8: API Key Vault alignée Cloud et extinction de Vaultwarden, applyKeyAttributes(), decodeCertificateBase64(), defaultKeyOps(), defaultMessage(), New(), NewDefaultKeyBackend(), NewDefaultSecretBackend() (+34 more)
 
 ### Community 83 - "Env"
-Cohesion: 0.23
-Nodes (50): APIClient, Env, Globals, asItems(), asObject(), newCoreClient(), parseFlags(), requireYes() (+42 more)
+Cohesion: 0.19
+Nodes (58): APIClient, commandRun, credentialTarget, Globals, asItems(), asObject(), esc(), groupPath() (+50 more)
 
 ### Community 85 - "oauthrefreshtoken/where.go"
 Cohesion: 0.04
@@ -988,7 +1014,11 @@ Nodes (4): name, runs-on, timeout-minutes, gitleaks
 
 ### Community 91 - "subscription/where.go"
 Cohesion: 0.04
-Nodes (100): And(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE(), CreatedAtIn(), CreatedAtLT(), CreatedAtLTE() (+92 more)
+Nodes (99): And(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE(), CreatedAtIn(), CreatedAtLT(), CreatedAtLTE() (+91 more)
+
+### Community 92 - "RateLimitBucketMutation"
+Cohesion: 0.03
+Nodes (13): RateLimitBucketClient, RateLimitBucketCreate, RateLimitBucketCreateBulk, RateLimitBucketDelete, RateLimitBucketDeleteOne, RateLimitBucketMutation, ratelimitbucketOption, RateLimitBucketUpdate (+5 more)
 
 ### Community 93 - "lint"
 Cohesion: 0.50
@@ -1003,52 +1033,52 @@ Cohesion: 0.08
 Nodes (32): devDependencies, svelte-check@4.8.1, @sveltejs/adapter-static@4.0.1, @sveltejs/kit@3.5.3, @sveltejs/ts-content-mapper@^0.2.1, @sveltejs/vite-plugin-svelte@7.3.3, tailwindcss@4.3.5, @tailwindcss/vite@4.3.5 (+24 more)
 
 ### Community 96 - "CorvusAdapter"
-Cohesion: 0.07
-Nodes (34): CorvusAdapter, corvusAuth, CorvusConfig, fakeCorvusState, SecretStore, corvusConfirms(), corvusExceptionKey(), corvusManagedException() (+26 more)
+Cohesion: 0.03
+Nodes (65): CorvusAdapter, corvusAuth, CorvusConfig, EdgeBackupGateway, EdgeBootstrapResult, EdgeChain, EdgeDesired, EdgeException (+57 more)
 
 ### Community 97 - "trivy"
 Cohesion: 0.50
 Nodes (4): trivy, name, runs-on, timeout-minutes
 
 ### Community 102 - "time.Time"
-Cohesion: 0.02
-Nodes (7): persistedState, Condition, edgeAlertState, deadlineRecorder, builtinFlow, loginAttempt, meetPolicyPayload
+Cohesion: 0.01
+Nodes (12): RepoConfig, persistedState, Condition, edgeAlertState, deadlineRecorder, newRepoConfig(), CAInfo, LeafInfo (+4 more)
 
 ### Community 103 - "Principal"
-Cohesion: 0.08
-Nodes (32): Authenticator, Chain, Principal, TestHashAndTokensAndServicePrincipal(), ScopeAllowsAction(), VerifySecret(), AuthenticateServicePrincipal(), BearerToken() (+24 more)
+Cohesion: 0.07
+Nodes (33): Principal, ScopeType, Manager, ScopeAllowsAction(), ValidateScope(), Authorize(), AuthorizeWithRoles(), hasPermission() (+25 more)
 
 ### Community 104 - "oauthclient/where.go"
 Cohesion: 0.03
 Nodes (122): And(), ClientCertificate(), ClientCertificateContains(), ClientCertificateContainsFold(), ClientCertificateEQ(), ClientCertificateEqualFold(), ClientCertificateGT(), ClientCertificateGTE() (+114 more)
 
 ### Community 105 - "authflow/where.go"
-Cohesion: 0.05
-Nodes (74): And(), Attempts(), AttemptsEQ(), AttemptsGT(), AttemptsGTE(), AttemptsIn(), AttemptsLT(), AttemptsLTE() (+66 more)
+Cohesion: 0.04
+Nodes (80): And(), Attempts(), AttemptsEQ(), AttemptsGT(), AttemptsGTE(), AttemptsIn(), AttemptsLT(), AttemptsLTE() (+72 more)
 
 ### Community 106 - "newClient"
 Cohesion: 0.08
-Nodes (50): newClient(), strPtr(), TestClientExtendedApplications(), TestClientExtendedErrorMapping(), TestClientExtendedGetResourceUID(), TestClientExtendedGroupMembers(), TestClientExtendedLocks(), TestClientExtendedManagedIdentity() (+42 more)
+Nodes (53): newClient(), strPtr(), TestClientExtendedApplications(), TestClientExtendedErrorMapping(), TestClientExtendedGetResourceUID(), TestClientExtendedGroupMembers(), TestClientExtendedLocks(), TestClientExtendedManagedIdentity() (+45 more)
 
 ### Community 107 - "controlkey/where.go"
 Cohesion: 0.06
 Nodes (63): And(), Ciphertext(), CiphertextEQ(), CiphertextGT(), CiphertextGTE(), CiphertextIn(), CiphertextLT(), CiphertextLTE() (+55 more)
 
 ### Community 110 - "leaderlease/where.go"
-Cohesion: 0.04
-Nodes (70): And(), ExpiresAt(), ExpiresAtEQ(), ExpiresAtGT(), ExpiresAtGTE(), ExpiresAtIn(), ExpiresAtLT(), ExpiresAtLTE() (+62 more)
+Cohesion: 0.06
+Nodes (59): And(), ExpiresAt(), ExpiresAtEQ(), ExpiresAtGT(), ExpiresAtGTE(), ExpiresAtIn(), ExpiresAtLT(), ExpiresAtLTE() (+51 more)
 
 ### Community 111 - "ControlKeyQuery"
 Cohesion: 0.39
 Nodes (6): OrderOption, ByCreatedAt(), ByID(), ByName(), ByUpdatedAt(), ValidColumn()
 
 ### Community 112 - "setuptoken/where.go"
-Cohesion: 0.05
-Nodes (63): And(), ConsumedAt(), ConsumedAtEQ(), ConsumedAtGT(), ConsumedAtGTE(), ConsumedAtIn(), ConsumedAtIsNil(), ConsumedAtLT() (+55 more)
+Cohesion: 0.06
+Nodes (61): And(), ConsumedAt(), ConsumedAtEQ(), ConsumedAtGT(), ConsumedAtGTE(), ConsumedAtIn(), ConsumedAtIsNil(), ConsumedAtLT() (+53 more)
 
 ### Community 113 - "execDriveAdmin"
-Cohesion: 0.07
-Nodes (27): adminUserOf(), copyDriveMetadata(), driveConfigHash(), driveDesired(), driveNameOf(), openDriveAdmin(), parseDriveSpec(), authSourceID() (+19 more)
+Cohesion: 0.06
+Nodes (29): adminUserOf(), copyDriveMetadata(), driveConfigHash(), driveDesired(), driveNameOf(), execListLines(), openDriveAdmin(), parseDriveSpec() (+21 more)
 
 ### Community 114 - "steps"
 Cohesion: 0.06
@@ -1059,8 +1089,8 @@ Cohesion: 0.11
 Nodes (42): metadata, yamlPathFrame, yamlPathState, readConfigPassFile(), runConfigCrypto(), writeConfigOutput(), decodeMetaLine(), Decrypt() (+34 more)
 
 ### Community 117 - "Account"
-Cohesion: 0.11
-Nodes (6): controllerDirectoryAdapter, recordingSharedAdapter, sharedDirectoryFakeAdapter, countingSharedAdapter, Account, Adapter
+Cohesion: 0.10
+Nodes (16): controllerDirectoryAdapter, Task 5: Enrich shared-service profiles and add roles plumbing/backfill, accountIsDisabled(), baseAccountPayload(), TestAccountPayloadRolesAlwaysArray(), validateAccount(), sharedDirectoryFakeAdapter, Account (+8 more)
 
 ### Community 119 - "managedidentity/where.go"
 Cohesion: 0.03
@@ -1072,11 +1102,15 @@ Nodes (26): ResourceCollection, ResourceID, ResourceSegment, appendSegment(), Bu
 
 ### Community 121 - "transitkeyversion/where.go"
 Cohesion: 0.04
-Nodes (90): And(), Ciphertext(), CiphertextEQ(), CiphertextGT(), CiphertextGTE(), CiphertextIn(), CiphertextLT(), CiphertextLTE() (+82 more)
+Nodes (87): And(), Ciphertext(), CiphertextEQ(), CiphertextGT(), CiphertextGTE(), CiphertextIn(), CiphertextLT(), CiphertextLTE() (+79 more)
 
 ### Community 122 - "GroupMemberQuery"
 Cohesion: 0.09
 Nodes (3): GroupMemberGroupBy, GroupMemberQuery, GroupMemberSelect
+
+### Community 123 - "DirectoryBlockMutation"
+Cohesion: 0.03
+Nodes (12): DirectoryBlockClient, DirectoryBlockCreate, DirectoryBlockCreateBulk, DirectoryBlockDelete, DirectoryBlockDeleteOne, DirectoryBlockMutation, directoryblockOption, DirectoryBlockUpdate (+4 more)
 
 ### Community 125 - "PrincipalMFAQuery"
 Cohesion: 0.09
@@ -1087,8 +1121,8 @@ Cohesion: 0.05
 Nodes (73): And(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE(), CreatedAtIn(), CreatedAtLT(), CreatedAtLTE() (+65 more)
 
 ### Community 127 - "operationidempotency/where.go"
-Cohesion: 0.06
-Nodes (52): IDGT(), And(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE(), CreatedAtIn(), CreatedAtLT() (+44 more)
+Cohesion: 0.08
+Nodes (49): And(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE(), CreatedAtIn(), CreatedAtLT(), CreatedAtLTE() (+41 more)
 
 ### Community 128 - "Tenant"
 Cohesion: 0.06
@@ -1100,15 +1134,15 @@ Nodes (3): AuditEventGroupBy, AuditEventQuery, AuditEventSelect
 
 ### Community 130 - "providers/messaging.go"
 Cohesion: 0.04
-Nodes (31): execListLines(), appendMessagingPermissionArgs(), appendMessagingPrincipalArgs(), TestMessagingArtemisProviderBridgeUsesMessagingAdmin(), deleteMessagingSecretRef(), makeNameList(), messagingConfigHash(), openMessagingAdmin() (+23 more)
+Nodes (35): oidcFlowClaims, OIDCIdentity, resourcePublicSpec, parseGroups(), appendMessagingPermissionArgs(), appendMessagingPrincipalArgs(), TestMessagingArtemisProviderBridgeUsesMessagingAdmin(), deleteMessagingSecretRef() (+27 more)
 
 ### Community 132 - "RoleDefinition"
 Cohesion: 0.06
-Nodes (59): And(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE(), CreatedAtIn(), CreatedAtLT(), CreatedAtLTE() (+51 more)
+Nodes (62): IDGT(), And(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE(), CreatedAtIn(), CreatedAtLT() (+54 more)
 
 ### Community 133 - "AggregateFunc"
-Cohesion: 0.08
-Nodes (11): AggregateFunc, AuthFlowGroupBy, AuthFlowQuery, AuthFlowSelect, As(), checkColumn(), Count(), Max() (+3 more)
+Cohesion: 0.09
+Nodes (3): AuthFlowGroupBy, AuthFlowQuery, AuthFlowSelect
 
 ### Community 134 - "oauthapprole/where.go"
 Cohesion: 0.05
@@ -1123,16 +1157,16 @@ Cohesion: 0.09
 Nodes (3): OAuthRefreshTokenGroupBy, OAuthRefreshTokenQuery, OAuthRefreshTokenSelect
 
 ### Community 137 - "directoryblock/where.go"
-Cohesion: 0.06
-Nodes (63): And(), BlockedAt(), BlockedAtEQ(), BlockedAtGT(), BlockedAtGTE(), BlockedAtIn(), BlockedAtLT(), BlockedAtLTE() (+55 more)
+Cohesion: 0.05
+Nodes (65): TestDirectoryBlocks(), And(), BlockedAt(), BlockedAtEQ(), BlockedAtGT(), BlockedAtGTE(), BlockedAtIn(), BlockedAtLT() (+57 more)
 
 ### Community 140 - "oauthconsent/where.go"
 Cohesion: 0.05
-Nodes (72): And(), ClientID(), ClientIDContains(), ClientIDContainsFold(), ClientIDEqualFold(), ClientIDGT(), ClientIDGTE(), ClientIDHasPrefix() (+64 more)
+Nodes (74): And(), ClientID(), ClientIDContains(), ClientIDContainsFold(), ClientIDEQ(), ClientIDEqualFold(), ClientIDGT(), ClientIDGTE() (+66 more)
 
 ### Community 141 - "Run"
-Cohesion: 0.07
-Nodes (49): cliTestServer, identityRecorded, identityServer, platformCLITestServer, recordedRequest, reviewCLIServer, surfaceCLITestServer, main() (+41 more)
+Cohesion: 0.06
+Nodes (59): cliTestServer, identityRecorded, identityServer, mfaRecorded, platformCLITestServer, recordedRequest, reviewCLIServer, surfaceCLITestServer (+51 more)
 
 ### Community 142 - "SettingClient"
 Cohesion: 0.11
@@ -1144,7 +1178,7 @@ Nodes (3): ResourceCreate, ResourceCreateBulk, ResourceUpdate
 
 ### Community 146 - "setting/where.go"
 Cohesion: 0.06
-Nodes (60): And(), ID(), IDEQ(), IDGT(), IDGTE(), IDIn(), IDLT(), IDLTE() (+52 more)
+Nodes (61): And(), ID(), IDEQ(), IDGT(), IDGTE(), IDIn(), IDLT(), IDLTE() (+53 more)
 
 ### Community 149 - "OAuthAppRoleQuery"
 Cohesion: 0.09
@@ -1163,28 +1197,28 @@ Cohesion: 0.04
 Nodes (96): And(), IDEQ(), IDGT(), IDGTE(), IDIn(), IDLT(), IDLTE(), IDNEQ() (+88 more)
 
 ### Community 154 - "AuditEventCreate"
-Cohesion: 0.08
-Nodes (6): DirectoryBlockGroupBy, DirectoryBlockQuery, DirectoryBlockSelect, querierAll(), scanWithInterceptors(), withInterceptors()
+Cohesion: 0.09
+Nodes (3): DirectoryBlockGroupBy, DirectoryBlockQuery, DirectoryBlockSelect
 
 ### Community 155 - "groupmember/where.go"
-Cohesion: 0.07
-Nodes (49): And(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE(), CreatedAtIn(), CreatedAtLT(), CreatedAtLTE() (+41 more)
+Cohesion: 0.08
+Nodes (47): And(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE(), CreatedAtIn(), CreatedAtLT(), CreatedAtLTE() (+39 more)
 
 ### Community 156 - "volume.go"
-Cohesion: 0.09
-Nodes (46): Chiffrement de configuration (`cloud/internal/configcrypt`), CLI, Format du volume, Garanties, Intention, MiniCloud — stockage virtuel chiffré et chiffrement de configuration, Opérations, Stockage virtuel (`cloud/internal/vfs`) (+38 more)
+Cohesion: 0.19
+Nodes (31): Opérations, runStorage(), atomicWrite(), Check(), countObjectFiles(), ExportPath(), GC(), InitVolume() (+23 more)
 
 ### Community 159 - "TenantQuery"
 Cohesion: 0.09
-Nodes (3): ClockTickGroupBy, ClockTickQuery, ClockTickSelect
+Nodes (4): ClockTickGroupBy, ClockTickQuery, ClockTickSelect, queryHook
 
 ### Community 160 - "WebSessionQuery"
 Cohesion: 0.09
 Nodes (3): WebSessionGroupBy, WebSessionQuery, WebSessionSelect
 
 ### Community 162 - "driver_test.go"
-Cohesion: 0.02
-Nodes (115): Owner, fakeRuntime, Task 2: Backend local — validation, nommage des secrets, rendu d'unité, Task 3: Driver local, secrets Podman, backup/restore, Task 4: Migration depuis l'ancien runtime OCI, Task 5: Package `backends` (local-systemd-podman / k3s), Task 8: Test d'intégration Podman réel pour bases managées, 9. Identité, permissions et multi-tenant (+107 more)
+Cohesion: 0.03
+Nodes (115): Owner, fakeRuntime, 3. Audit de l'ancien POC k3s retiré, 4.2 Runtime k3s futur, Task 1: Contrats runtime et validation commune, Task 2: Backend local — validation, nommage des secrets, rendu d'unité, Task 3: Driver local, secrets Podman, backup/restore, Task 4: Migration depuis l'ancien runtime OCI (+107 more)
 
 ### Community 165 - "SharedMeetingClient"
 Cohesion: 0.15
@@ -1203,12 +1237,12 @@ Cohesion: 0.09
 Nodes (3): OAuthClientGroupBy, OAuthClientQuery, OAuthClientSelect
 
 ### Community 173 - "Server"
-Cohesion: 0.08
-Nodes (31): Config, route, routeTimeouts, Server, TestIngressChunkedBodyOverLimitReturns413(), TestIngressHandlerAppliesProfileDeadlines(), TestIngressRejectsBodiesOverLimitAndKeepsSmallRequestsWorking(), TestIngressServerTimeoutsAndLimitsDefaultsAndOverrides() (+23 more)
+Cohesion: 0.07
+Nodes (32): internalControlPlaneTarget(), main(), publicHostname(), splitInternalDomains(), Config, route, routeTimeouts, Server (+24 more)
 
 ### Community 174 - "CredentialLeaseQuery"
-Cohesion: 0.10
-Nodes (4): ManagedIdentityGroupBy, ManagedIdentityQuery, ManagedIdentitySelect, setContextOp()
+Cohesion: 0.09
+Nodes (5): ManagedIdentityGroupBy, ManagedIdentityQuery, ManagedIdentitySelect, IsNotFound(), MaskNotFound()
 
 ### Community 176 - "ResourceGroupQuery"
 Cohesion: 0.09
@@ -1226,12 +1260,8 @@ Nodes (3): SharedMeetingGroupBy, SharedMeetingQuery, SharedMeetingSelect
 Cohesion: 0.09
 Nodes (3): PrincipalGroupBy, PrincipalQuery, PrincipalSelect
 
-### Community 180 - "OAuthAppRoleMutation"
-Cohesion: 0.03
-Nodes (12): OAuthAppRoleClient, OAuthAppRoleCreate, OAuthAppRoleCreateBulk, OAuthAppRoleDelete, OAuthAppRoleDeleteOne, OAuthAppRoleMutation, oauthapproleOption, OAuthAppRoleUpdate (+4 more)
-
 ### Community 181 - "OAuthClientClient"
-Cohesion: 0.10
+Cohesion: 0.09
 Nodes (8): OAuthClientClient, OAuthClientDelete, OAuthClientDeleteOne, oauthclientOption, newOAuthClientMutation(), withOAuthClient(), withOAuthClientID(), ID()
 
 ### Community 184 - "TransitKeyVersionQuery"
@@ -1240,55 +1270,55 @@ Nodes (3): TransitKeyVersionGroupBy, TransitKeyVersionQuery, TransitKeyVersionSe
 
 ### Community 185 - "Service"
 Cohesion: 0.14
-Nodes (17): API, Task 8: Settings service with schema validation, dry-run and versioning, PrincipalMFA, ConsumeRecoveryHash(), GenerateRecoveryCodes(), GenerateTOTPSecret(), HashRecoveryCode(), hotp() (+9 more)
+Nodes (16): API, Task 8: Settings service with schema validation, dry-run and versioning, PrincipalMFA, ConsumeRecoveryHash(), GenerateRecoveryCodes(), GenerateTOTPSecret(), HashRecoveryCode(), hotp() (+8 more)
 
-### Community 186 - "encoding/json.RawMessage"
-Cohesion: 0.08
-Nodes (28): oidcFlowClaims, OIDCIdentity, resourcePublicSpec, parseGroups(), projExtractDatabases(), projExtractSpecDatabases(), projStringFromAny(), projStringsFromAny() (+20 more)
+### Community 186 - ".reconcileBuckets"
+Cohesion: 0.26
+Nodes (8): stringSliceFromAny(), parseBucketVersioning(), parseS3Spec(), preserveS3OutputMetadata(), bucketAdminFactory, bucketDecl, s3Provider, s3Spec
 
 ### Community 187 - "StreamGateway"
 Cohesion: 0.08
-Nodes (8): gatewayConn, gatewayHarness, StreamGateway, cleanupFakeCleaner, testWriter, closeWrite(), startExistingGatewayHarness(), apiGatewayEchoBackend
+Nodes (9): gatewayConn, gatewayHarness, StreamGateway, cleanupFakeCleaner, testWriter, managedGateway, closeWrite(), startExistingGatewayHarness() (+1 more)
 
 ### Community 188 - "context.Context"
 Cohesion: 0.03
-Nodes (65): 6. Concepts clés et modèle de domaine, Service principals et automatisation, Application, ApplicationCreated, ApplicationRole, ApplicationRoleMapping, ApplicationUpdate, CatalogType (+57 more)
+Nodes (52): Application, ApplicationCreated, ApplicationRole, ApplicationRoleMapping, ApplicationUpdate, CatalogType, Client, databaseCredentialPath() (+44 more)
 
 ### Community 190 - "time.Duration"
-Cohesion: 0.03
-Nodes (63): Operation, controllerFakeJobHandler, PaasDirectoryHandler, JobRun, BackupJob, BootstrapJob, HealthJob, SyncJob (+55 more)
+Cohesion: 0.04
+Nodes (35): Operation, controllerFakeJobHandler, PaasDirectoryHandler, BackupJob, BootstrapJob, HealthJob, SyncJob, NewSessionStore() (+27 more)
 
-### Community 191 - ".RecoverStaleJobRuns"
-Cohesion: 0.10
-Nodes (24): And(), CreatedAtLT(), FinishedAtIsNil(), FinishedAtLT(), FinishedAtNotNil(), JobNameEQ(), Or(), ScopeKeyEQ() (+16 more)
+### Community 191 - ".handleSharedMeetCreate"
+Cohesion: 0.15
+Nodes (10): expandMeetBaseURL(), meetAccessErrorStatus(), meetJoinBaseURL(), meetJoinURL(), sharedInternalDomain(), sharedMeetingMetadataRef(), sharedMeetingPasswordRef(), sharedMeetingRevokedKey() (+2 more)
 
 ### Community 192 - "repo_test.go"
-Cohesion: 0.06
-Nodes (57): Manifest, PruneOptions, PruneReport, repo, RepoConfig, Snapshot, SnapshotFile, SnapshotSummary (+49 more)
-
-### Community 195 - "RateLimitBucketClient"
 Cohesion: 0.16
-Nodes (5): RateLimitBucketClient, ratelimitbucketOption, newRateLimitBucketMutation(), withRateLimitBucket(), withRateLimitBucketID()
+Nodes (29): PruneOptions, PruneReport, SnapshotSummary, VerifyReport, fileExistsPath(), isProtectedTargetConfig(), readPassphrase(), Restore() (+21 more)
+
+### Community 195 - "repo"
+Cohesion: 0.15
+Nodes (14): Manifest, repo, Snapshot, SnapshotFile, safeJoin(), TestRestoreRejectsManifestPathTraversal(), writeTestBackupArchive(), atomicWriteFile() (+6 more)
 
 ### Community 196 - "ResourceQuery"
 Cohesion: 0.06
 Nodes (35): autonomy, 6. Sauvegardes et restauration, Chiffrement de configuration par champs, Dépôt de sauvegardes content-addressed natif, Stockage virtuel chiffré, 6. Runtime et cycle de vie des workloads, 5.1 Services utilisés et non utilisés par le homelab, 5.2 Captures réelles du homelab (+27 more)
 
 ### Community 197 - "sdk_hosts.go"
-Cohesion: 0.09
-Nodes (29): blobAction(), blobAuditDetails(), blobRequestPath(), blobTarget(), configuredBlobAccount(), serverBlobServiceEndpoint(), withBlobTenant(), keyVaultBaseURL() (+21 more)
+Cohesion: 0.07
+Nodes (34): blobAction(), blobAuditDetails(), blobRequestPath(), blobTarget(), configuredBlobAccount(), serverBlobServiceEndpoint(), withBlobTenant(), keyVaultBaseURL() (+26 more)
 
 ### Community 198 - "JobDefinitionQuery"
 Cohesion: 0.09
-Nodes (3): JobDefinitionGroupBy, JobDefinitionQuery, JobDefinitionSelect
+Nodes (6): AggregateFunc, JobDefinitionGroupBy, JobDefinitionQuery, JobDefinitionSelect, As(), Count()
 
 ### Community 199 - ".ApplyPassword"
-Cohesion: 0.15
-Nodes (17): applyFakeExec, applyFakeResult, SQLDatabaseAdmin, SQLExecutor, isUndefinedRoleError(), NewSQLDatabaseAdmin(), normalizeSQLEngine(), quoteMariaDBString() (+9 more)
+Cohesion: 0.16
+Nodes (16): applyFakeExec, applyFakeResult, SQLDatabaseAdmin, SQLExecutor, isUndefinedRoleError(), NewSQLDatabaseAdmin(), normalizeSQLEngine(), quoteMariaDBString() (+8 more)
 
 ### Community 200 - "JobRunClient"
-Cohesion: 0.10
-Nodes (8): JobRunClient, JobRunCreateBulk, JobRunDelete, JobRunDeleteOne, jobrunOption, newJobRunMutation(), withJobRun(), withJobRunID()
+Cohesion: 0.09
+Nodes (8): JobRunClient, JobRunDelete, JobRunDeleteOne, jobrunOption, ID(), newJobRunMutation(), withJobRun(), withJobRunID()
 
 ### Community 201 - "ResourceIdentityAssignmentQuery"
 Cohesion: 0.09
@@ -1299,8 +1329,8 @@ Cohesion: 0.09
 Nodes (3): SetupTokenGroupBy, SetupTokenQuery, SetupTokenSelect
 
 ### Community 203 - "migrations_test.go"
-Cohesion: 0.09
-Nodes (4): CredentialLeaseGroupBy, CredentialLeaseQuery, CredentialLeaseSelect, queryHook
+Cohesion: 0.08
+Nodes (7): CredentialLeaseGroupBy, CredentialLeaseQuery, CredentialLeaseSelect, querierAll(), querierCount(), scanWithInterceptors(), withInterceptors()
 
 ### Community 204 - "entgo.io/ent/dialect/sql.Selector"
 Cohesion: 0.09
@@ -1328,43 +1358,39 @@ Nodes (3): OAuthAppRoleMappingGroupBy, OAuthAppRoleMappingQuery, OAuthAppRoleMap
 
 ### Community 220 - "providers/vpn.go"
 Cohesion: 0.11
-Nodes (21): Task 7: Declarative Drive, Messaging, VPN and Web/Container App files, sha256Hex(), openVPNAdmin(), parseVPNSpec(), preserveVPNMetadata(), stringMapFromAny(), vpnConfigHash(), vpnPeerHashes() (+13 more)
+Nodes (22): Task 7: Declarative Drive, Messaging, VPN and Web/Container App files, sha256Hex(), mergeRefs(), openVPNAdmin(), parseVPNSpec(), preserveVPNMetadata(), stringMapFromAny(), vpnConfigHash() (+14 more)
 
 ### Community 221 - "SharedServiceAccountClient"
-Cohesion: 0.11
+Cohesion: 0.09
 Nodes (8): SharedServiceAccountClient, SharedServiceAccountDelete, SharedServiceAccountDeleteOne, sharedserviceaccountOption, newSharedServiceAccountMutation(), withSharedServiceAccount(), withSharedServiceAccountID(), ID()
 
-### Community 222 - "Secret"
-Cohesion: 0.10
-Nodes (19): controllerCredentialSecrets, Roadmap (separate plans), Task 11: Catalog registry, quota admission and generic resource service, Task 12: HTTP API foundation with Huma/OpenAPI and organization/settings endpoints, Task 13: HTTP API for generic resources, operations, locks and secrets, Task 14: `cloudctl bootstrap` and local state bootstrap service, Task 15: Phase 1 end-to-end integration and documentation, Task 1: Go module, binaries and test harness (+11 more)
+### Community 222 - "TestIdentityTokensSettingsSecrets"
+Cohesion: 0.07
+Nodes (27): TokenService, Roadmap (separate plans), Task 10: Auth: service principals, tokens and bearer authentication, Task 11: Catalog registry, quota admission and generic resource service, Task 12: HTTP API foundation with Huma/OpenAPI and organization/settings endpoints, Task 13: HTTP API for generic resources, operations, locks and secrets, Task 14: `cloudctl bootstrap` and local state bootstrap service, Task 15: Phase 1 end-to-end integration and documentation (+19 more)
 
 ### Community 224 - "ResourceBackupQuery"
 Cohesion: 0.09
 Nodes (3): ResourceBackupGroupBy, ResourceBackupQuery, ResourceBackupSelect
 
 ### Community 225 - "deploy"
-Cohesion: 0.06
-Nodes (35): runs-on, steps, timeout-minutes, concurrency, cancel-in-progress, group, environment, needs (+27 more)
-
-### Community 228 - "AuthFlowClient"
-Cohesion: 0.17
-Nodes (5): AuthFlowClient, authflowOption, newAuthFlowMutation(), withAuthFlow(), withAuthFlowID()
+Cohesion: 0.10
+Nodes (22): runs-on, steps, timeout-minutes, environment, needs, runs-on, steps, timeout-minutes (+14 more)
 
 ### Community 230 - ".reconcileSQL"
-Cohesion: 0.09
-Nodes (3): OperationIdempotencyGroupBy, OperationIdempotencyQuery, OperationIdempotencySelect
+Cohesion: 0.10
+Nodes (4): OperationIdempotencyGroupBy, OperationIdempotencyQuery, OperationIdempotencySelect, setContextOp()
 
 ### Community 231 - "DNS01Router"
 Cohesion: 0.15
-Nodes (12): Phase 4 — PKI, ACME, DNS/DDNS et configuration déclarative, Task 10: Data-plane compatible — SQL, cache et stockage objet unifié, Task 11: Data-plane compatible — messagerie Artemis, DNS, edge et observabilité, Task 12: Gestion API/UI des providers DNS/ACME et de la PKI, Task 13: Couverture DNS/ACME/DDNS et durcissement production, Task 9: Socle transverse de compatibilité Cloud (auth universelle MSI/SPN, ARM-like, protocole), DNS01Provider, DNS01Route (+4 more)
+Nodes (12): 1. PKI interne et rotation, 2. TLS interne, ingress et ACME, 3. DNS, IP publique dynamique et DDNS OVH, 4. Managed System Identity façon Cloud, 5. Compléments livrés et limites résiduelles, MiniCloud — PKI interne, TLS, ACME, DNS/DDNS et Managed Identity (état d'implémentation), DNS01Provider, DNS01Route (+4 more)
 
 ### Community 233 - "newTestBroker"
 Cohesion: 0.06
 Nodes (31): 1. Modèle du provider, 2. Transport hôte et moteur partagé, 3. Ressources hôte (`minicloud_host_*`), 4. Couverture complète de l'API plateforme, 5. Configuration déclarative des services managés, 6. Exemple homelab entièrement déclaratif, 7. Documentation, Actions génériques pour tout (+23 more)
 
 ### Community 237 - "BlobInfo"
-Cohesion: 0.19
-Nodes (8): BlobInfo, PutBlobOptions, SetBlobPropertiesOptions, integrationBlobBackend, mapMinIOError(), metadataHeader(), minIOBlobInfo(), newIntegrationBlobBackend()
+Cohesion: 0.15
+Nodes (12): BlobInfo, fakeBlobContainer, fakeBlobObject, fakeObjectBackend, PutBlobOptions, SetBlobPropertiesOptions, integrationBlobBackend, matchPreconditions() (+4 more)
 
 ### Community 238 - "ProjectClient"
 Cohesion: 0.18
@@ -1372,7 +1398,7 @@ Nodes (6): ProjectClient, projectOption, newProjectMutation(), withProject(), wi
 
 ### Community 239 - "ControlKeyMutation"
 Cohesion: 0.03
-Nodes (12): ControlKeyClient, ControlKeyCreate, ControlKeyCreateBulk, ControlKeyDelete, ControlKeyDeleteOne, ControlKeyMutation, controlkeyOption, ControlKeyUpdate (+4 more)
+Nodes (13): ControlKeyClient, ControlKeyCreate, ControlKeyCreateBulk, ControlKeyDelete, ControlKeyDeleteOne, ControlKeyMutation, controlkeyOption, ControlKeyUpdate (+5 more)
 
 ### Community 240 - "OperationQuery"
 Cohesion: 0.09
@@ -1382,16 +1408,16 @@ Nodes (3): OperationGroupBy, OperationQuery, OperationSelect
 Cohesion: 0.09
 Nodes (3): SharedServiceAccountGroupBy, SharedServiceAccountQuery, SharedServiceAccountSelect
 
-### Community 242 - "DNSScope"
-Cohesion: 0.17
-Nodes (13): DNSListOptions, DNSScope, DNSZone, DNSZonePatch, memoryDNSZone, cloneCloudStringMap(), cloneDNSZone(), DNSRecordSetID() (+5 more)
+### Community 242 - "metrics.go"
+Cohesion: 0.15
+Nodes (18): boolInt(), callCounterSource(), NewExporter(), normalizeStatus(), prometheusLabelValue(), prometheusTimestamp(), TestMetricsExporterEscapingDuplicatesNilAndPanic(), TestMetricsExporterPrometheusTextAndNoSecrets() (+10 more)
 
 ### Community 243 - "VaultSetVersionClient"
 Cohesion: 0.12
 Nodes (8): VaultSetVersionClient, VaultSetVersionDelete, VaultSetVersionDeleteOne, vaultsetversionOption, newVaultSetVersionMutation(), withVaultSetVersion(), withVaultSetVersionID(), ID()
 
 ### Community 244 - "sshTestServer"
-Cohesion: 0.14
+Cohesion: 0.15
 Nodes (16): Task 2: Strict SSH transport, SSHConfig, sshTestServer, NewSSH(), sshAgentAuth(), sshAuth(), clientKeyPEM(), runRemote() (+8 more)
 
 ### Community 245 - "PrincipalClient"
@@ -1399,28 +1425,28 @@ Cohesion: 0.11
 Nodes (7): PrincipalClient, PrincipalDelete, PrincipalDeleteOne, principalOption, newPrincipalMutation(), withPrincipal(), withPrincipalID()
 
 ### Community 246 - "MiniCloud — annuaire unifié, rôles applicatifs, CLI `minicloud` et portail épuré"
-Cohesion: 0.07
-Nodes (29): 1. Modèle d'identité et d'annuaire, 2. Rôles applicatifs et mapping groupes, 3. Contrats de service et composants externes remplaçables, 4. CLI `minicloud` unifié, 5. Portail épuré, Annuaire et groupes, API annuaire, Approches considérées (+21 more)
+Cohesion: 0.06
+Nodes (30): 1. Modèle d'identité et d'annuaire, 2. Rôles applicatifs et mapping groupes, 3. Contrats de service et composants externes remplaçables, 4. CLI `minicloud` unifié, 5. Portail épuré, Annuaire et groupes, API annuaire, Approches considérées (+22 more)
 
 ### Community 247 - "OAuthRefreshTokenClient"
-Cohesion: 0.12
+Cohesion: 0.11
 Nodes (7): OAuthRefreshTokenClient, OAuthRefreshTokenDelete, OAuthRefreshTokenDeleteOne, oauthrefreshtokenOption, newOAuthRefreshTokenMutation(), withOAuthRefreshToken(), withOAuthRefreshTokenID()
 
 ### Community 250 - "testIdentityCert"
-Cohesion: 0.10
-Nodes (32): AgentConfigFromEnv(), configForIdentity(), effectiveIdentities(), envOr(), firstNonEmpty(), firstPositive(), identityCertStamp(), intValue() (+24 more)
+Cohesion: 0.07
+Nodes (44): 1. Vue macroscopique, 2. Vue d'ensemble — implémentation locale, 3. Séquence complète, 5. Révocation, rotation et limites, 6. Références de code, Architecture MSI — conteneur technique dans le pod, Ce que contient le pod, AgentConfigFromEnv() (+36 more)
 
 ### Community 251 - "OperationClient"
-Cohesion: 0.11
-Nodes (7): OperationClient, OperationDelete, OperationDeleteOne, operationOption, newOperationMutation(), withOperation(), withOperationID()
+Cohesion: 0.09
+Nodes (8): OperationClient, OperationDelete, OperationDeleteOne, operationOption, newOperationMutation(), withOperation(), withOperationID(), ID()
 
 ### Community 252 - "VaultSetClient"
 Cohesion: 0.09
 Nodes (8): VaultSetClient, VaultSetDelete, VaultSetDeleteOne, vaultsetOption, newVaultSetMutation(), withVaultSet(), withVaultSetID(), ID()
 
-### Community 255 - "pki.go"
-Cohesion: 0.12
-Nodes (21): BuildAssertion(), parseCertificatesPEM(), parseECKeyPEM(), TestBuildAndVerifyAssertion(), decodePrivateKey(), encodeKey(), KeyFingerprint(), newCAKey() (+13 more)
+### Community 255 - "OAuthAppRoleClient"
+Cohesion: 0.15
+Nodes (6): OAuthAppRoleClient, oauthapproleOption, newOAuthAppRoleMutation(), withOAuthAppRole(), withOAuthAppRoleID(), ID()
 
 ### Community 257 - "xmlMetadata"
 Cohesion: 0.10
@@ -1439,64 +1465,68 @@ Cohesion: 0.09
 Nodes (8): AuditEventClient, AuditEventDelete, AuditEventDeleteOne, auditeventOption, ID(), newAuditEventMutation(), withAuditEvent(), withAuditEventID()
 
 ### Community 263 - "cloneTags"
-Cohesion: 0.14
-Nodes (16): Task 8: API Key Vault alignée Cloud et extinction de Vaultwarden, checkIfMatch(), clonePtr(), cloneSecretRecord(), cloneTags(), mapSecretBackendError(), normalizeVaultURL(), validateName() (+8 more)
+Cohesion: 0.12
+Nodes (14): cloneCertificatePolicy(), cloneCertificateRecord(), cloneKeyRecord(), clonePtr(), cloneSecretRecord(), cloneStringSlice(), cloneTags(), TestRestoreSecretVersionsValidatesBeforeMutating() (+6 more)
 
-### Community 264 - "OAuthAppRoleMappingMutation"
+### Community 265 - "Open"
 Cohesion: 0.03
-Nodes (13): OAuthAppRoleMappingClient, OAuthAppRoleMappingCreate, OAuthAppRoleMappingCreateBulk, OAuthAppRoleMappingDelete, OAuthAppRoleMappingDeleteOne, OAuthAppRoleMappingMutation, oauthapprolemappingOption, OAuthAppRoleMappingUpdate (+5 more)
-
-### Community 265 - "NewUID"
-Cohesion: 0.03
-Nodes (168): Logger, Plan, Registry, ResourceType, Service, Deps, Engine, SharedServiceRuntime (+160 more)
+Nodes (133): Logger, stateSource, Registry, Service, Deps, 1. Vue d'ensemble des nombres, Task 4: Wire the scheduler into controller and bootstrap, ManagerConfig (+125 more)
 
 ### Community 266 - "resourcebackup/resourcebackup.go"
 Cohesion: 0.27
 Nodes (11): ByCreatedAt(), ByID(), ByOperationUID(), ByPath(), ByProjectUID(), ByResourceUID(), BySizeBytes(), ByTenantUID() (+3 more)
 
 ### Community 267 - "net.Conn"
-Cohesion: 0.07
-Nodes (65): GatewayAuthorizerFunc, gatewayEchoBackend, pgWireMessage, PostgreSQLHandshake, StreamHandshakeFunc, TokenVerifier, ValkeyHandshake, errorsIsMalformed() (+57 more)
+Cohesion: 0.05
+Nodes (77): GatewayAuthorizerFunc, GatewayCredential, gatewayEchoBackend, GatewaySession, MariaDBHandshake, pgWireMessage, PostgreSQLHandshake, StreamHandshakeFunc (+69 more)
+
+### Community 268 - "ResourceIdentityAssignmentClient"
+Cohesion: 0.15
+Nodes (6): ResourceIdentityAssignmentClient, resourceidentityassignmentOption, newResourceIdentityAssignmentMutation(), withResourceIdentityAssignment(), withResourceIdentityAssignmentID(), ID()
 
 ### Community 269 - "CorvusAdapter"
-Cohesion: 0.03
-Nodes (90): BackupResult, BootstrapOutcome, DesiredOptions, EdgeActivity, EdgeBootstrapResult, EdgeChain, EdgeDesired, EdgeException (+82 more)
+Cohesion: 0.07
+Nodes (46): BackupResult, BootstrapOutcome, DesiredOptions, EdgeActivity, EdgeStatus, Manager, runtimeSetting, RuntimeState (+38 more)
 
 ### Community 271 - "VPNAdapter"
-Cohesion: 0.12
-Nodes (30): newTestVPNAdapter(), safeLine(), isHTTPStatus(), vpnConfigured(), GenerateWireGuardKeyPair(), NewVPNAdapter(), newWireGuardPrivateKey(), normalizeAllowedIPs() (+22 more)
+Cohesion: 0.08
+Nodes (39): envInt(), sharedVPNSecretRef(), sharedVPNConfigCacheKey(), splitEnvList(), newTestVPNAdapter(), safeLine(), isHTTPStatus(), vpnConfigured() (+31 more)
 
 ### Community 272 - "ResourceGroupMutation"
 Cohesion: 0.03
-Nodes (13): ResourceGroupClient, ResourceGroupCreate, ResourceGroupCreateBulk, ResourceGroupDelete, ResourceGroupDeleteOne, ResourceGroupMutation, resourcegroupOption, ResourceGroupUpdate (+5 more)
-
-### Community 273 - "Interceptor"
-Cohesion: 0.03
-Nodes (12): ResourceIdentityAssignmentClient, ResourceIdentityAssignmentCreate, ResourceIdentityAssignmentCreateBulk, ResourceIdentityAssignmentDelete, ResourceIdentityAssignmentDeleteOne, ResourceIdentityAssignmentMutation, resourceidentityassignmentOption, ResourceIdentityAssignmentUpdate (+4 more)
+Nodes (15): ResourceGroup, ResourceGroupClient, ResourceGroupCreate, ResourceGroupCreateBulk, ResourceGroupDelete, ResourceGroupDeleteOne, ResourceGroupMutation, resourcegroupOption (+7 more)
 
 ### Community 276 - "WireGuardPrivateKey"
 Cohesion: 0.11
-Nodes (5): buildWireGuardConfig(), MeetingAccess, PeerAccess, WireGuardKeyPair, WireGuardPrivateKey
+Nodes (4): MeetingAccess, PeerAccess, WireGuardKeyPair, WireGuardPrivateKey
 
 ### Community 277 - "ContainerInfo"
-Cohesion: 0.19
-Nodes (5): ContainerInfo, cloneServerStringMap(), serverFakeBlobBackend, serverFakeBlobContainer, serverFakeBlobObj
+Cohesion: 0.14
+Nodes (6): ContainerInfo, ObjectBackend, mapMinIOError(), blobTenantPrefix(), blobServerState, tenantBlobBackend
 
 ### Community 278 - "sync.Mutex"
 Cohesion: 0.09
-Nodes (35): ScopeMapping, TokenClaims, tokenValidationConfig, cacheScopeMapping(), normalizeCacheAudience(), messagingScopeMapping(), AuthorizeScope(), cloneMapping() (+27 more)
+Nodes (35): ScopeMapping, TokenClaims, tokenValidationConfig, normalizeCacheAudience(), messagingScopeMapping(), normalizeMessagingAudience(), AuthorizeScope(), cloneMapping() (+27 more)
 
 ### Community 279 - ".sharedAdminTenant"
-Cohesion: 0.12
-Nodes (17): 6.1 Service plateforme et catalogue, directLoopbackRequest(), edgeMetricBool(), sanitizeEdgeHealthMessage(), itoa(), platformServices(), cloneSharedConfigValue(), cloneSharedServiceConfig() (+9 more)
+Cohesion: 0.10
+Nodes (22): Task 9: Portail — shell épuré, 5 entrées, routeur, API client et composants partagés, Task 8: Expose DB Studio APIs, platform service entry and portal/CLI surfaces, 6.1 Service plateforme et catalogue, 6.3 Profil utilisateur dans les comptes synchronisés, 6.4 RBAC et accès, 6.5 Surfaces uniformes, 6.6 PaaS et SaaS côte à côte, annuaire unifié, 6.7 Backfill et compatibilité (+14 more)
 
-### Community 281 - "BuildProjection"
-Cohesion: 0.07
-Nodes (63): connectionLifecycleState, ConnectionSpec, governancePublisher, ProjectionOptions, Reconciler, staleReadOnlyUser, TestReconcilerWithoutGovernanceIsNotConfigured(), BuildProjection() (+55 more)
+### Community 280 - "TestSharedDirectoryHandlerFailureDoesNotPinBatchCursor"
+Cohesion: 0.21
+Nodes (14): NewSharedDirectoryHandler(), sharedDirectoryScopeKey(), directoryScope(), newChatOnlyRuntime(), newSharedDirectoryStore(), seedSharedDirectoryUser(), TestSharedDirectoryFailureIsolatedPerServiceAndTenant(), TestSharedDirectoryHandlerAggregatesSanitizedAdapterErrors() (+6 more)
+
+### Community 281 - ".SyncTenant"
+Cohesion: 0.16
+Nodes (31): DBStudioRuntime, connectionLifecycleState, ConnectionSpec, staleReadOnlyUser, TestReconcilerWithoutGovernanceIsNotConfigured(), ConnectionID(), lifecycleSetGovernanceDSN(), lifecycleTestConfig() (+23 more)
 
 ### Community 284 - "RoleDefinitionMutation"
 Cohesion: 0.03
-Nodes (12): RoleDefinitionClient, RoleDefinitionCreate, RoleDefinitionCreateBulk, RoleDefinitionDelete, RoleDefinitionDeleteOne, RoleDefinitionMutation, roledefinitionOption, RoleDefinitionUpdate (+4 more)
+Nodes (14): RoleDefinition, RoleDefinitionClient, RoleDefinitionCreate, RoleDefinitionCreateBulk, RoleDefinitionDelete, RoleDefinitionDeleteOne, RoleDefinitionMutation, roledefinitionOption (+6 more)
+
+### Community 285 - "AuthFlowMutation"
+Cohesion: 0.03
+Nodes (12): AuthFlowClient, AuthFlowCreate, AuthFlowCreateBulk, AuthFlowDelete, AuthFlowDeleteOne, AuthFlowMutation, authflowOption, AuthFlowUpdate (+4 more)
 
 ### Community 286 - "github.com/philipota/minicloud/internal/store/ent.Hook"
 Cohesion: 0.17
@@ -1507,8 +1537,8 @@ Cohesion: 0.11
 Nodes (8): RoleAssignmentClient, RoleAssignmentDelete, RoleAssignmentDeleteOne, roleassignmentOption, newRoleAssignmentMutation(), withRoleAssignment(), withRoleAssignmentID(), ID()
 
 ### Community 289 - "OAuthAppRoleMappingClient"
-Cohesion: 0.04
-Nodes (47): 1. Pourquoi ce document existe, 2. Décisions actées pendant la réflexion, 3. Audit de l'ancien POC k3s retiré, 4.1 Binaire unique et CLI, 4.2 Runtime k3s futur, 4.3 Stockage Ceph/Proxmox, 4.4 Modèle HA envisagé, 4.5 Silo (S3) et Artemis (+39 more)
+Cohesion: 0.07
+Nodes (28): Admin status, API codes, Boot checks, Change notification, Conformance files, Contents, Engine catalog, Fleet view (+20 more)
 
 ### Community 291 - "ResourceGroupUpdate"
 Cohesion: 0.09
@@ -1516,15 +1546,15 @@ Nodes (3): VaultSetVersionGroupBy, VaultSetVersionQuery, VaultSetVersionSelect
 
 ### Community 293 - "MessagingMessage"
 Cohesion: 0.08
-Nodes (20): fakeMessagingBroker, fakeMessagingQueue, fakeMessagingTopic, MessagingMessage, MessagingQueue, MessagingReceiveOptions, MessagingSendRequest, MessagingSettleCommand (+12 more)
+Nodes (18): fakeMessagingBroker, fakeMessagingQueue, fakeMessagingTopic, MessagingMessage, MessagingQueue, MessagingReceiveOptions, MessagingSettleCommand, MessagingTopic (+10 more)
 
 ### Community 294 - "Manager"
-Cohesion: 0.18
-Nodes (11): mustPool(), atomicWrite(), certsFromPEM(), decodeCertificate(), encodeCert(), TestCARotationOverlapKeepsExistingLeavesValid(), TestManagerInitializesAlignedProfilesAndTrustBundle(), TestShouldRenewThreshold() (+3 more)
+Cohesion: 0.10
+Nodes (26): postgresTLSFiles(), atomicWrite(), certsFromPEM(), decodeCertificate(), decodePrivateKey(), encodeCert(), encodeKey(), newCAKey() (+18 more)
 
 ### Community 295 - "Runtime"
-Cohesion: 0.04
-Nodes (69): DBStudioReport, fakeSharedRuntime, Report, SharedServiceAccountError, SharedServicesReport, Review Focus, Task 10: Documentation, docs validation and final regression pass, Task 1: Add generic integration descriptors and capability contracts (+61 more)
+Cohesion: 0.03
+Nodes (77): DBStudioReport, Engine, fakeSharedRuntime, Report, SharedServiceAccountError, SharedServiceRuntime, SharedServicesReport, Review Focus (+69 more)
 
 ### Community 296 - "RoleAssignmentQuery"
 Cohesion: 0.09
@@ -1534,105 +1564,113 @@ Nodes (3): RoleAssignmentGroupBy, RoleAssignmentQuery, RoleAssignmentSelect
 Cohesion: 0.09
 Nodes (3): TokenGroupBy, TokenQuery, TokenSelect
 
-### Community 298 - "TransitKeyClient"
-Cohesion: 0.10
-Nodes (6): TransitKeyClient, transitkeyOption, newTransitKeyMutation(), withTransitKey(), withTransitKeyID(), ID()
+### Community 298 - "Hook"
+Cohesion: 0.05
+Nodes (12): TenantClient, TenantDelete, TenantDeleteOne, tenantOption, TransitKeyClient, transitkeyOption, newTenantMutation(), newTransitKeyMutation() (+4 more)
 
 ### Community 300 - "entgo.io/ent.Value"
 Cohesion: 0.03
-Nodes (12): ClockTickClient, ClockTickCreate, ClockTickCreateBulk, ClockTickDelete, ClockTickDeleteOne, ClockTickMutation, clocktickOption, ClockTickUpdate (+4 more)
+Nodes (36): ClockTick, ClockTickClient, ClockTickCreate, ClockTickCreateBulk, ClockTickDelete, ClockTickDeleteOne, ClockTickMutation, clocktickOption (+28 more)
 
 ### Community 301 - "JobDefinitionClient"
 Cohesion: 0.11
 Nodes (8): JobDefinitionClient, JobDefinitionDelete, JobDefinitionDeleteOne, jobdefinitionOption, ID(), newJobDefinitionMutation(), withJobDefinition(), withJobDefinitionID()
 
 ### Community 303 - "OVHAPI"
-Cohesion: 0.25
-Nodes (5): OVHAPI, ovhRecord, fmtSscan(), TestOVHAPIUpdatesRecordWithSignature(), absoluteName()
+Cohesion: 0.27
+Nodes (4): OVHAPI, ovhRecord, fmtSscan(), TestOVHAPIUpdatesRecordWithSignature()
 
-### Community 304 - "Client"
-Cohesion: 0.08
-Nodes (20): Contraintes constatées dans MiniCloud, Durcissements SQLite/Ent retenus, Décision, Déclencheurs d'une migration future vers PostgreSQL/MariaDB, MiniCloud — base de données du control plane : SQLite vs MariaDB/PostgreSQL, Options évaluées, Prérequis d'une telle migration, Question (+12 more)
+### Community 304 - "MiniCloud — base de données du control plane : SQLite vs MariaDB/PostgreSQL"
+Cohesion: 0.22
+Nodes (8): Contraintes constatées dans MiniCloud, Durcissements SQLite/Ent retenus, Décision, Déclencheurs d'une migration future vers PostgreSQL/MariaDB, MiniCloud — base de données du control plane : SQLite vs MariaDB/PostgreSQL, Options évaluées, Prérequis d'une telle migration, Question
 
-### Community 305 - "ClockTick"
-Cohesion: 0.12
-Nodes (22): And(), ID(), IDEQ(), IDGT(), IDGTE(), IDIn(), IDLT(), IDLTE() (+14 more)
+### Community 305 - "ComponentStatus"
+Cohesion: 0.15
+Nodes (10): NewStoreProbe(), RedactSecrets(), TestRedactSecrets(), TestStoreProbePingAndQuery(), blockingProbe, ComponentStatus, fakeProbe, panickingProbe (+2 more)
 
 ### Community 306 - "vaultset/vaultset.go"
 Cohesion: 0.23
 Nodes (14): ByCreatedAt(), ByCreatedBy(), ByEntryCount(), ByID(), ByKeyFingerprint(), ByKeyVersion(), ByName(), ByTenantUID() (+6 more)
 
-### Community 309 - ".sqlSave"
+### Community 308 - "lsb1_test.go"
 Cohesion: 0.17
+Nodes (18): Keyring, lsb1KeyringFixture, lsb1VectorFileFixture, lsb1VectorFixture, GenerateKeyPair(), LoadKeyring(), CanonicalDefinitionJCS(), KIDFromPublicKey() (+10 more)
+
+### Community 309 - ".sqlSave"
+Cohesion: 0.15
 Nodes (6): SecretClient, secretOption, newSecretMutation(), withSecret(), withSecretID(), ID()
 
 ### Community 310 - "CredentialLeaseClient"
 Cohesion: 0.11
-Nodes (7): CredentialLeaseClient, CredentialLeaseDelete, CredentialLeaseDeleteOne, credentialleaseOption, newCredentialLeaseMutation(), withCredentialLease(), withCredentialLeaseID()
+Nodes (8): CredentialLeaseClient, CredentialLeaseDelete, CredentialLeaseDeleteOne, credentialleaseOption, ID(), newCredentialLeaseMutation(), withCredentialLease(), withCredentialLeaseID()
 
-### Community 311 - "net/http.Client"
-Cohesion: 0.16
-Nodes (22): lifecycleWriteArchive(), TestArchiveWriteExtractChecksumAndTraversal(), TestResolveGitHubReleaseLatestFilterAndChecksum(), ArchiveName(), BuildRelease(), ChecksumFor(), ChecksumsName(), ExtractArchive() (+14 more)
+### Community 311 - "OAuthConsentClient"
+Cohesion: 0.17
+Nodes (5): OAuthConsentClient, oauthconsentOption, newOAuthConsentMutation(), withOAuthConsent(), withOAuthConsentID()
 
 ### Community 313 - "KeyRef"
 Cohesion: 0.16
 Nodes (8): gcmKeyBytes(), keyStorageID(), DefaultKeyBackend, fakeKeyBackend, KeyBackend, KeyCreateRequest, KeyPublicMaterial, KeyRef
 
+### Community 314 - "OperationIdempotencyClient"
+Cohesion: 0.17
+Nodes (6): OperationIdempotencyClient, operationidempotencyOption, newOperationIdempotencyMutation(), withOperationIdempotency(), withOperationIdempotencyID(), ID()
+
 ### Community 315 - "api_test.go"
-Cohesion: 0.25
-Nodes (17): assertNotContains(), b64url(), fixedClock(), makePrivateKeyPEM(), makePublicCertPEM(), mustCloudError(), newTestService(), newVersionSeq() (+9 more)
+Cohesion: 0.24
+Nodes (23): assertNotContains(), b64url(), decodeJSON(), fixedClock(), makePrivateKeyPEM(), makePublicCertPEM(), mustCloudError(), newFakeSecretBackend() (+15 more)
 
 ### Community 316 - "SharedServiceAccount"
-Cohesion: 0.11
-Nodes (28): CacheAuthRequest, CacheCredential, CacheEngine, CacheTokenGatewayConfig, SQLAuthRequest, SQLCredential, SQLEngine, SQLTokenGateway (+20 more)
+Cohesion: 0.07
+Nodes (46): CacheAuthRequest, CacheCredential, CacheEngine, CacheTokenGateway, CacheTokenGatewayConfig, GatewayAuthorizer, GatewayProtocol, SQLAuthRequest (+38 more)
 
 ### Community 318 - "BuildUpdater"
-Cohesion: 0.17
-Nodes (22): Config, buildDNSProviders(), loadDNSProviderConfigs(), ProviderConfig, Target, Updater, isLoopbackHost(), validateHTTPURL() (+14 more)
+Cohesion: 0.30
+Nodes (13): ProviderConfig, isLoopbackHost(), validateHTTPURL(), BuildRecordProvider(), LoadProviderConfigs(), readCredential(), buildDynDNS2Provider(), configHostname() (+5 more)
 
 ### Community 320 - "SetupTokenMutation"
 Cohesion: 0.03
-Nodes (13): SetupTokenClient, SetupTokenCreate, SetupTokenCreateBulk, SetupTokenDelete, SetupTokenDeleteOne, SetupTokenMutation, setuptokenOption, SetupTokenUpdate (+5 more)
+Nodes (13): RateLimitBucket, SetupTokenClient, SetupTokenCreate, SetupTokenCreateBulk, SetupTokenDelete, SetupTokenDeleteOne, SetupTokenMutation, setuptokenOption (+5 more)
 
 ### Community 322 - "client_messaging_dns.go"
-Cohesion: 0.15
-Nodes (12): apiPage, dnsPath(), dnsPathWithQuery(), dnsRecordPath(), dnsVersionQuery(), formatCloudETag(), listCloudPages(), DNSRecordSet (+4 more)
-
-### Community 324 - "validateAccount"
-Cohesion: 0.14
-Nodes (12): Task 5: Enrich shared-service profiles and add roles plumbing/backfill, accountIsDisabled(), baseAccountPayload(), TestAccountPayloadRolesAlwaysArray(), accountPayload, chatAccountPayload, ChatAdapter, driveAccountPayload (+4 more)
+Cohesion: 0.12
+Nodes (16): apiPage, cloudListQuery(), dnsPath(), dnsRecordPath(), dnsVersionQuery(), formatCloudETag(), listCloudPages(), messagingBrokerPath() (+8 more)
 
 ### Community 325 - "WebSessionClient"
 Cohesion: 0.08
 Nodes (25): 1. Prérequis et permissions, 2. Construire une release, 3. Installer, mettre à jour et restaurer, 4. Configuration de `minicloudd`, 5. Premier démarrage et administration, 7. Diagnostic et exploitation, 8. Limites connues, Administration MiniCloud (+17 more)
 
 ### Community 326 - "MiniCloud et homelab — guide complet en images"
-Cohesion: 0.08
-Nodes (25): 10. Index des captures, 1. Vue d'ensemble du produit, 2. Connexion et vue d'ensemble du portail, 3.1 Explorateur et création, 3.2 Fiche ressource et actions, 3.3 Architecture logique et vue cloud, 3. Exploiter les ressources, 4.1 Organisation (+17 more)
+Cohesion: 0.10
+Nodes (20): 10. Index des captures, 1. Vue d'ensemble du produit, 2. Connexion et vue d'ensemble du portail, 3.1 Explorateur et création, 3.2 Fiche ressource et actions, 3.3 Architecture logique et vue cloud, 3. Exploiter les ressources, 4.1 Organisation (+12 more)
 
 ### Community 327 - "AuditEventUpdate"
 Cohesion: 0.08
 Nodes (24): 1. Organisation du dépôt et documentation, 2. Homelab OpenTofu, 3. Releases et cycle de vie MiniCloud (Go pur), 4. Documentation et captures, Approches considérées, Architecture retenue, Commandes, Contraintes (+16 more)
 
 ### Community 328 - ".RevokeCredentialLease"
-Cohesion: 0.09
-Nodes (20): File Structure, Global Constraints, MiniCloud Repository Restructure Implementation Plan, Review Focus, Task 1: Archive legacy + déplacer le produit, l'exemple et les docs, Task 2: Nettoyer scripts, CI, sécurité et configuration racine, Task 3: Documentation, exemple, packaging et validation finale, Code et modules Go (+12 more)
+Cohesion: 0.08
+Nodes (22): File Structure, Global Constraints, MiniCloud Repository Restructure Implementation Plan, Review Focus, Task 1: Archive legacy + déplacer le produit, l'exemple et les docs, Task 2: Nettoyer scripts, CI, sécurité et configuration racine, Task 3: Documentation, exemple, packaging et validation finale, Code et modules Go (+14 more)
 
 ### Community 330 - "principalmfa/where.go"
 Cohesion: 0.05
 Nodes (80): And(), Confirmed(), ConfirmedEQ(), ConfirmedNEQ(), CreatedAt(), CreatedAtEQ(), CreatedAtGT(), CreatedAtGTE() (+72 more)
 
-### Community 331 - "ControlKeyClient"
-Cohesion: 0.23
-Nodes (24): Binding, Controller, DirectoryAccount, Registry, copyDirectoryAccounts(), NewController(), assertNoControllerSecrets(), cloneControllerAccounts() (+16 more)
+### Community 331 - ".ReconcileDirectory"
+Cohesion: 0.06
+Nodes (66): Développement, Installation, releases et cycle de vie, MiniCloud, État actuel, 1. Intention et pourquoi, 2. Objectifs, 3. Non-objectifs, 4. État actuel constaté (preuves code) (+58 more)
+
+### Community 332 - "Reconciler"
+Cohesion: 0.17
+Nodes (9): fakeGovernancePublisher, governancePublisher, GrantSpec, Projection, ProjectionSkip, ReadCredential, ReadCredentialBinding, Reconciler (+1 more)
 
 ### Community 333 - "MiniCloud — MiniCloud Git SaaS/PaaS avec annuaire centralisé"
 Cohesion: 0.20
 Nodes (9): 1. Intention et pourquoi, 2. Objectifs, 3. Non-objectifs, 4. Contraintes, 5. Approches considérées, 7. Documentation et tests, 8. Limites et décisions laissées au plan, 9. Décisions issues de la revue de design (+1 more)
 
-### Community 334 - ".EnsureLeaf"
-Cohesion: 0.17
-Nodes (13): certMatchesRequest(), metadataFromRequest(), normalizeDNSNames(), normalizeIPs(), ServerLeafRequest(), TestLeafStoreAtomicPermissionsAndRenewal(), TestRenewDueLeavesRenewsMetadataBackedLeaf(), freePort() (+5 more)
+### Community 334 - "CertificateRequest"
+Cohesion: 0.25
+Nodes (9): certMatchesRequest(), metadataFromRequest(), normalizeDNSNames(), normalizeIPs(), requestFromMetadata(), NewHTTPClient(), sameOrigin(), CertificateRequest (+1 more)
 
 ### Community 335 - "execListLines"
 Cohesion: 0.09
@@ -1642,61 +1680,57 @@ Nodes (22): 10. Ce qui reste à décider par le builder / au plan, 11. Notes d'i
 Cohesion: 0.09
 Nodes (22): 10. Surfaces fonctionnelles, 11. Sécurité, exploitation et limites, 12. Critères d'acceptation, 1. Intention, 2. Objectifs, 3. Non-objectifs, 4. Contraintes et limites de LibreDB Studio, 5. Approches considérées (+14 more)
 
+### Community 339 - "OAuthAppRoleMappingClient"
+Cohesion: 0.18
+Nodes (6): OAuthAppRoleMappingClient, oauthapprolemappingOption, newOAuthAppRoleMappingMutation(), withOAuthAppRoleMapping(), withOAuthAppRoleMappingID(), ID()
+
 ### Community 340 - "IdentityUsersScreen.svelte"
 Cohesion: 0.12
 Nodes (9): actions, app, canManage, createOpen, { ctrl }, editUser, newUser, resetPassword (+1 more)
 
 ### Community 341 - "TransitKeyVersionClient"
-Cohesion: 0.18
+Cohesion: 0.15
 Nodes (6): TransitKeyVersionClient, transitkeyversionOption, newTransitKeyVersionMutation(), withTransitKeyVersion(), withTransitKeyVersionID(), ID()
 
 ### Community 342 - ".sqlSave"
-Cohesion: 0.13
-Nodes (26): StreamGatewaySnapshot, GatewayStatus, pgMessage, testEchoBackend, firstClock(), firstDialer(), firstDuration(), firstInt() (+18 more)
+Cohesion: 0.14
+Nodes (23): StreamGatewaySnapshot, GatewayStatus, pgMessage, testEchoBackend, firstClock(), firstInt(), NewManager(), dialTestGateway() (+15 more)
 
-### Community 343 - "TenantClient"
+### Community 343 - "TestOperationsLocksAndAudit"
 Cohesion: 0.19
-Nodes (5): TenantClient, tenantOption, newTenantMutation(), withTenant(), withTenantID()
+Nodes (10): Task 4: Store for resources, operations, locks and audit, AuditEvent, ResourceLock, auditEventFromEnt(), NameEQ(), ScopeTypeEQ(), ScopeUIDEQ(), lockFromEnt() (+2 more)
 
 ### Community 346 - "principal/principal.go"
 Cohesion: 0.21
 Nodes (15): ByDisabled(), ByEmail(), ByExternalIdentityKey(), ByExternalIssuer(), ByExternalSubject(), ByID(), ByKind(), BySecretHash() (+7 more)
 
 ### Community 348 - "VaultSet"
-Cohesion: 0.08
-Nodes (25): AuditEvent, CredentialLease, VaultSet, VaultSetVersion, VaultSetWithEntries, CredentialLease, auditEventFromEnt(), credentialLeaseFromEnt() (+17 more)
-
-### Community 349 - "LeaderLeaseClient"
-Cohesion: 0.17
-Nodes (5): LeaderLeaseClient, leaderleaseOption, newLeaderLeaseMutation(), withLeaderLease(), withLeaderLeaseID()
+Cohesion: 0.09
+Nodes (25): ResourceBackup, VaultSet, VaultSetVersion, VaultSetWithEntries, Asc(), checkColumn(), Desc(), Max() (+17 more)
 
 ### Community 352 - ".GetSetting"
-Cohesion: 0.16
-Nodes (20): Setting, loadSpecSchema(), compile(), decodeMap(), defaultsObj(), Definitions(), Find(), mergeDefaults() (+12 more)
+Cohesion: 0.21
+Nodes (15): Setting, loadSpecSchema(), compile(), decodeMap(), defaultsObj(), Definitions(), Find(), mergeDefaults() (+7 more)
 
 ### Community 353 - "Architecture MiniCloud — vue d'ensemble"
-Cohesion: 0.06
-Nodes (35): 10. Sécurité : frontières et menaces, 11. Déploiement, exploitation et observabilité, 12. Limites et évolutions, 1. Objectifs et principes, 2. Vue d'ensemble des composants, 3. Modèle multi-tenant et domaine, 4. Flux d'une requête de bout en bout, 5. Identité, accès et secrets (+27 more)
+Cohesion: 0.11
+Nodes (18): 4. Flux d'une requête de bout en bout, Global Constraints, Mini Cloud Foundation Implementation Plan, Review Focus, Self-review notes, Global Constraints, MiniCloud Platform API and Provider Coverage Implementation Plan, Review Focus (+10 more)
 
-### Community 354 - "GroupMemberClient"
-Cohesion: 0.20
-Nodes (5): GroupMemberClient, groupmemberOption, ID(), newGroupMemberMutation(), withGroupMember()
-
-### Community 356 - "ContainerInfo"
-Cohesion: 0.18
-Nodes (6): MinIOObjectBackend, ObjectBackend, NewMinIOObjectBackend(), NewBlobBackendFromEnv(), TestBlobBackendFromEnvDoesNotLeakSecret(), blobServerState
+### Community 354 - "BuildUpdater"
+Cohesion: 0.22
+Nodes (15): buildDNSProviders(), loadDNSProviderConfigs(), DNS01Adapter, Target, Updater, BuildDNS01Provider(), BuildUpdater(), isDynDNSPreset() (+7 more)
 
 ### Community 361 - "cloudcompat/messaging.go"
-Cohesion: 0.11
-Nodes (27): MessagingAdministrator, MessagingBroker, MessagingCBSPutTokenRequest, MessagingOperation, MessagingReceiveRequest, MessagingService, MessagingServiceConfig, MessagingSettleAction (+19 more)
+Cohesion: 0.10
+Nodes (29): MessagingAdministrator, MessagingBroker, MessagingCBSPutTokenRequest, MessagingOperation, MessagingReceiveRequest, MessagingSendRequest, MessagingService, MessagingServiceConfig (+21 more)
 
 ### Community 363 - "oauthconsent/oauthconsent.go"
 Cohesion: 0.33
 Nodes (8): ByClientID(), ByCreatedAt(), ByID(), ByPrincipalUID(), ByTenantUID(), ByUpdatedAt(), ValidColumn(), OrderOption
 
 ### Community 364 - "Hook"
-Cohesion: 0.07
-Nodes (24): Authentification et identité, Scopes mappés par `internal/cloudcompat`, Autorités MiniCloud Identity, Compatibilité MSAL, OIDC et identité, Formes de jetons MSI, Managed Identity avec MSAL — contrat vérifié sur les dépôts upstream, Scopes et surfaces data plane exposées, Sécurité, révocation et moindre privilège (+16 more)
+Cohesion: 0.10
+Nodes (16): Authentification et identité, Scopes mappés par `internal/cloudcompat`, Autorités MiniCloud Identity, Compatibilité MSAL, OIDC et identité, Formes de jetons MSI, Managed Identity avec MSAL — contrat vérifié sur les dépôts upstream, Scopes et surfaces data plane exposées, Sécurité, révocation et moindre privilège (+8 more)
 
 ### Community 365 - "CertificateMaterial"
 Cohesion: 0.09
@@ -1707,8 +1741,8 @@ Cohesion: 0.18
 Nodes (12): devDependencies, @types/node@^22.0.0, typescript@^5.7.0, @types/node, typescript, license, name, private (+4 more)
 
 ### Community 369 - "migrations_test.go"
-Cohesion: 0.11
-Nodes (25): manifestColumnV1, manifestConstraint, manifestNotifyV1, manifestObjV1, manifestV1, ContractV1(), Governance(), LSB1Vectors() (+17 more)
+Cohesion: 0.19
+Nodes (17): manifestColumnV1, manifestConstraint, manifestNotifyV1, manifestObjV1, manifestV1, MigrationSQL(), MigrationSQL(), hasIdentifier() (+9 more)
 
 ### Community 370 - "newACMEConfig"
 Cohesion: 0.11
@@ -1716,7 +1750,11 @@ Nodes (19): 1. Vérifier la santé, 2. Mettre à jour et revenir en arrière, 3.
 
 ### Community 372 - ".handleIdentityAuthorize"
 Cohesion: 0.04
-Nodes (42): authorizationCode, IdentityProvider, oidcFlow, OIDCManager, OIDCVerifier, SessionStore, WebSession, audienceMatches() (+34 more)
+Nodes (38): Authenticator, authorizationCode, Chain, IdentityProvider, oidcFlow, OIDCManager, OIDCVerifier, SessionStore (+30 more)
+
+### Community 373 - ".ClaimOperation"
+Cohesion: 0.20
+Nodes (11): And(), LeaseExpiresAtIsNil(), LeaseExpiresAtLT(), LeaseOwnerEQ(), Or(), StatusEQ(), StatusNotIn(), UIDEQ() (+3 more)
 
 ### Community 374 - "OIDCManager"
 Cohesion: 0.14
@@ -1728,83 +1766,83 @@ Nodes (5): SettingCreate, SettingCreateBulk, SettingMutation, SettingUpdate, Set
 
 ### Community 377 - "Server"
 Cohesion: 0.03
-Nodes (45): SharedMeeting, ScopeLabel(), EnsureCertDir(), IdentityLeafName(), LeafName(), redirectWithCode(), redirectWithOAuthError(), renderIdentityLogin() (+37 more)
+Nodes (32): ScopeLabel(), VerifySecret(), TestCertDirSafePath(), CertDir(), EnsureCertDir(), IdentityLeafName(), LeafName(), KeyFingerprint() (+24 more)
 
-### Community 378 - "metrics.go"
-Cohesion: 0.05
-Nodes (40): boolInt(), callCounterSource(), cloneHealthReport(), FilterReportComponent(), NewExporter(), NewReportHistory(), normalizeStatus(), prometheusLabelValue() (+32 more)
+### Community 378 - "CounterSample"
+Cohesion: 0.10
+Nodes (16): BlobCounterSource, CounterSample, fakeBlobCounterSource, fakeCredentialsCounterSource, fakeGatewayCounterSource, fakeKeyVaultCounterSource, fakeSharedServicesCounterSource, GatewayCounterSource (+8 more)
 
-### Community 379 - "TestLSB1Vectors"
-Cohesion: 0.07
-Nodes (50): Keyring, lsb1ContractPolicy, SealBinding, MiniCloud Database Studio (LibreDB) Integration Plan, Review Focus, Task 10: End-to-end verification and hardening tests, Task 1: Add RBAC actions for DB Studio and database reads, Task 2: Add a managed OIDC client for LibreDB with default user/admin roles (+42 more)
+### Community 379 - "lsb1.go"
+Cohesion: 0.23
+Nodes (18): EnvelopeError, lsb1ContractPolicy, SealBinding, BindingAAD(), decodeCredentialPlaintext(), dhkemExtractAndExpand(), encodeCredentialPlaintext(), envelopeError() (+10 more)
 
 ### Community 382 - "PrincipalMFAClient"
-Cohesion: 0.17
+Cohesion: 0.15
 Nodes (6): PrincipalMFAClient, principalmfaOption, newPrincipalMFAMutation(), withPrincipalMFA(), withPrincipalMFAID(), ID()
+
+### Community 383 - "newTestSecretService"
+Cohesion: 0.26
+Nodes (15): fakeCorvusState, NewCorvusAdapter(), newFakeCorvus(), newTestSecretService(), TestCorvusAdapterBackupRestoreAndTruncationGuard(), TestCorvusAdapterBootstrapDoesNotRotateTokenOnTransientVerifyError(), TestCorvusAdapterBootstrapStoresSecretsAndIsIdempotent(), TestCorvusAdapterHealthReportsSetupRequiredAsNotAvailable() (+7 more)
 
 ### Community 385 - "Matrice de compatibilité (SDK, surfaces, limites)"
 Cohesion: 0.15
 Nodes (15): Contrats transverses et refus propres, Légende, Matrice de compatibilité (SDK, surfaces, limites), Matrice services × surfaces, Messagerie multi-protocoles — matrice réelle (Artemis reste le moteur), Non supporté / hors périmètre explicite, Surfaces d'administration MiniCloud liées aux briques de compatibilité, Adaptateurs et tests (+7 more)
 
 ### Community 387 - "MessagingArtemisBackend"
-Cohesion: 0.08
-Nodes (30): MessagingListOptions, MessagingQueueInfo, MessagingSubscriptionInfo, MessagingTopicInfo, messagingArtemisAdminUnavailable(), messagingNamespaceKey(), NewMessagingArtemisBackend(), newMessagingArtemisBackend() (+22 more)
+Cohesion: 0.07
+Nodes (33): MessagingListOptions, MessagingQueueInfo, MessagingSubscriptionInfo, MessagingTopicInfo, messagingArtemisAdminUnavailable(), messagingArtemisBrokerUnavailable(), messagingNamespaceKey(), MessagingTenantFromContext() (+25 more)
 
 ### Community 388 - "compilerOptions"
 Cohesion: 0.20
 Nodes (9): compilerOptions, module, moduleResolution, noEmit, skipLibCheck, strict, target, types (+1 more)
 
-### Community 391 - "SetupTokenUpdate"
-Cohesion: 0.11
-Nodes (20): Développement, Installation, releases et cycle de vie, MiniCloud, État actuel, 6.1 Vocabulaire et responsabilités, Capability, DirectoryApplier, DirectoryApplyResult (+12 more)
-
 ### Community 393 - "TokenClient"
-Cohesion: 0.11
-Nodes (7): TokenClient, TokenDelete, TokenDeleteOne, tokenOption, newTokenMutation(), withToken(), withTokenID()
+Cohesion: 0.18
+Nodes (5): TokenClient, tokenOption, newTokenMutation(), withToken(), withTokenID()
 
-### Community 394 - ".EnsureJobDefinition"
-Cohesion: 0.23
-Nodes (11): JobDefinition, JobDefinitionUpdate, ByJobName(), ByScopeKey(), jobDefinitionFromEnt(), TestJobDefinitionEnsureEnabledDefaultAndExplicitDisable(), TestJobDefinitionEnsureRefreshesDefaultsAndPreservesRuntimeState(), TestJobDefinitionEnsureUpdateAndGet() (+3 more)
+### Community 394 - "openTest"
+Cohesion: 0.09
+Nodes (31): JobDefinition, JobDefinitionUpdate, JobRun, sanitizeSharedServiceError(), TestSanitizeSharedServiceErrorDelegatesToJobsRedaction(), sanitizeControllerError(), SanitizeError(), isNilHandler() (+23 more)
 
 ### Community 395 - "Broker"
-Cohesion: 0.06
-Nodes (42): cleanupSecretStore, CredentialLeaseCleaner, CredentialsCleanupHook, Applier, Broker, DatabaseAdminResolver, IssuedCredential, memorySecretStore (+34 more)
+Cohesion: 0.05
+Nodes (45): cleanupSecretStore, controllerCredentialSecrets, CredentialLeaseCleaner, CredentialsCleanupHook, Applier, Broker, DatabaseAdminResolver, IssuedCredential (+37 more)
 
 ### Community 396 - "doJSONRequest"
-Cohesion: 0.30
-Nodes (6): cloudflareProvider, hetznerProvider, subdomainForZone(), deSECID(), doJSONRequest(), normalizeRecordName()
+Cohesion: 0.36
+Nodes (4): cloudflareProvider, hetznerProvider, doJSONRequest(), normalizeRecordName()
 
 ### Community 398 - "MessagingDNSScreen.svelte"
 Cohesion: 0.11
 Nodes (17): actions, app, { ctrl }, queueName, queues, recordName, records, recordTtl (+9 more)
 
-### Community 399 - "DirectoryBlockClient"
-Cohesion: 0.18
-Nodes (5): DirectoryBlockClient, directoryblockOption, ID(), newDirectoryBlockMutation(), withDirectoryBlock()
-
 ### Community 402 - "DirectoryBlockUpdateOne"
 Cohesion: 0.11
 Nodes (17): 10. Safety, accessibility, and responsiveness, 1. Ground the design in the actual contract, 2. Define the status vocabulary, 3. Shape the information architecture, 4. Overview page, 5. Inventory / catalog page, 6. Resource detail page, 7. Architecture / topology page (+9 more)
 
-### Community 403 - "WebSessionClient"
-Cohesion: 0.16
-Nodes (5): WebSessionClient, websessionOption, newWebSessionMutation(), withWebSession(), withWebSessionID()
-
 ### Community 404 - "SubscriptionClient"
-Cohesion: 0.15
-Nodes (6): SubscriptionClient, subscriptionOption, newSubscriptionMutation(), withSubscription(), withSubscriptionID(), ID()
+Cohesion: 0.11
+Nodes (8): SubscriptionClient, SubscriptionDelete, SubscriptionDeleteOne, subscriptionOption, newSubscriptionMutation(), withSubscription(), withSubscriptionID(), ID()
+
+### Community 406 - "Architecture MiniCloud — vue d'ensemble"
+Cohesion: 0.12
+Nodes (16): 10. Sécurité : frontières et menaces, 11. Déploiement, exploitation et observabilité, 12. Limites et évolutions, 1. Objectifs et principes, 2. Vue d'ensemble des composants, 3. Modèle multi-tenant et domaine, 5. Identité, accès et secrets, 7. Réseau, DNS, TLS et PKI (+8 more)
 
 ### Community 410 - "OAuthConsentCreate"
 Cohesion: 0.12
 Nodes (16): API et backend Go, Approches considérées, Arborescence cible, Architecture retenue, Build, déploiement et CI, Captures d'écran, Ce qui reste à décider par le constructeur, Contraintes et anti-objectifs (+8 more)
 
-### Community 411 - ".CreateOrUpdateZone"
-Cohesion: 0.21
-Nodes (19): cloneStoreAnyMap(), cloneStoreStringMap(), normalizeStoreDNSRecordName(), storeDNSEntryIdentity(), storeDNSFindRecord(), storeDNSNameServers(), storeDNSNotFound(), storeDNSPaginate() (+11 more)
+### Community 411 - "dns.go"
+Cohesion: 0.06
+Nodes (77): DNSAAAARecord, DNSARecord, DNSCAARecord, DNSCNAMERecord, DNSListOptions, DNSMXRecord, DNSNSRecord, DNSPTRRecord (+69 more)
 
-### Community 412 - "DNSRecordSetProperties"
-Cohesion: 0.16
-Nodes (19): DNSAAAARecord, DNSARecord, DNSCAARecord, DNSCNAMERecord, DNSMXRecord, DNSNSRecord, DNSPTRRecord, DNSRecordSetProperties (+11 more)
+### Community 412 - "Local"
+Cohesion: 0.25
+Nodes (7): Task 1: Host transport contract and local implementation, Local, NewLocal(), TestLocalExistsMissing(), TestLocalRunArgv(), TestLocalSymlinkReadlinkRemove(), TestLocalWriteFileModeAndAtomicRename()
+
+### Community 414 - ".RevokeCredentialLease"
+Cohesion: 0.24
+Nodes (10): CredentialLease, credentialLeaseFromEnt(), TestCredentialLeaseReissueAndRevokeCycle(), TestCredentialLeaseStoreCRUD(), ExpiresAtLTE(), ResourceUIDEQ(), StatusEQ(), UIDEQ() (+2 more)
 
 ### Community 415 - "sharedserviceaccount/sharedserviceaccount.go"
 Cohesion: 0.24
@@ -1819,8 +1857,8 @@ Cohesion: 0.23
 Nodes (14): ByCreatedAt(), ByCreatedBy(), ByEntryCount(), ByID(), ByKeyFingerprint(), ByKeyVersion(), ByName(), ByReason() (+6 more)
 
 ### Community 418 - "fqdn"
-Cohesion: 0.14
-Nodes (19): digitalOceanProvider, DNS01Adapter, memoryProvider, Record, RecordProvider, rfc2136Provider, rfc2136RecordID, BuildDNS01Provider() (+11 more)
+Cohesion: 0.17
+Nodes (13): digitalOceanProvider, memoryProvider, Record, RecordProvider, rfc2136Provider, rfc2136RecordID, absoluteName(), fqdn() (+5 more)
 
 ### Community 419 - "AuditEventDelete"
 Cohesion: 0.12
@@ -1828,7 +1866,11 @@ Nodes (16): 1. But et principes, 2.1 Identité, PKI, TLS et identités managées
 
 ### Community 420 - "SecretRef"
 Cohesion: 0.07
-Nodes (33): New(), NewDefaultKeyBackend(), NewDefaultSecretBackend(), NewService(), secretStorageID(), newFakeSecretBackend(), newRequestIDSeq(), TestSecretBackendInjectionAndErrorSanitization() (+25 more)
+Nodes (25): secretStorageID(), decodeEnvelope(), encodeEntry(), LoadSecretSnapshot(), NewEncryptedFileSecretBackend(), NewEncryptedSecretBackend(), newGCM(), NewInMemoryEncryptedSecretBackend() (+17 more)
+
+### Community 422 - "Op"
+Cohesion: 0.02
+Nodes (14): LeaderLease, LeaderLeaseClient, LeaderLeaseCreate, LeaderLeaseCreateBulk, LeaderLeaseDelete, LeaderLeaseDeleteOne, LeaderLeaseMutation, leaderleaseOption (+6 more)
 
 ### Community 424 - "net.IP"
 Cohesion: 0.16
@@ -1851,28 +1893,24 @@ Cohesion: 0.12
 Nodes (17): 5.1 Données, cache et stockage, 5.2 Applications, messagerie, réseau et sécurité, 5. Tous les services disponibles dans le catalogue, MiniCloud Cache Valkey (`cache/valkey`), MiniCloud Container App (`compute/container-app`), MiniCloud DNS (`network/dns-zone`), MiniCloud Drive (`storage/drive`), MiniCloud Git (`dev/git`) (+9 more)
 
 ### Community 432 - "clients/README.md"
-Cohesion: 0.10
-Nodes (12): Client API MiniCloud — C# / .NET 8+, Client API MiniCloud — Go, Client API MiniCloud — Java 17+, Client API MiniCloud — Python, Exemples clients API MiniCloud, Client API MiniCloud — TypeScript / Node 22+, MiniCloud MSI — exemple Node, Clients API (service principal) (+4 more)
+Cohesion: 0.09
+Nodes (15): Client API MiniCloud — C# / .NET 8+, Client API MiniCloud — Go, Client API MiniCloud — Java 17+, Client API MiniCloud — Python, Exemples clients API MiniCloud, Client API MiniCloud — TypeScript / Node 22+, MiniCloud MSI — exemple Node, Exécution (+7 more)
 
-### Community 435 - "entgo.io/ent.Schema"
-Cohesion: 0.17
-Nodes (3): Operation, PrincipalMFA, TransitKeyVersion
-
-### Community 437 - "fakeObjectBackend"
-Cohesion: 0.23
-Nodes (6): DeleteBlobOptions, fakeBlobContainer, fakeBlobObject, fakeObjectBackend, matchPreconditions(), cloneStringMap()
+### Community 437 - "MinIOObjectBackend"
+Cohesion: 0.26
+Nodes (5): DeleteBlobOptions, MinIOObjectBackend, NewMinIOObjectBackend(), NewBlobBackendFromEnv(), TestBlobBackendFromEnvDoesNotLeakSecret()
 
 ### Community 438 - "observability/health.go"
-Cohesion: 0.06
-Nodes (50): Rapport, Runbook d'exploitation, Santé et observabilité, Secrets et messages, Sondes prêtes, Statuts, aggregateStatus(), NewAggregator() (+42 more)
+Cohesion: 0.10
+Nodes (30): aggregateStatus(), NewAggregator(), NewBackupsProbe(), NewOAuthJWKSProbe(), NewPKIProbe(), NewRuntimeProbe(), normalizeResult(), probeName() (+22 more)
 
-### Community 439 - "NewRandomToken"
-Cohesion: 0.11
-Nodes (23): TenantConfig, Task 3: SQLite store infrastructure and organization hierarchy, Project, ResourceGroup, ScopeType, Tenant, convergenceEnv, configSection() (+15 more)
+### Community 439 - "Tenant"
+Cohesion: 0.07
+Nodes (29): TenantConfig, Task 3: SQLite store infrastructure and organization hierarchy, Project, ResourceGroup, Tenant, HasAllScopes(), IsKnownScope(), NormalizeScopes() (+21 more)
 
 ### Community 440 - "Provider"
-Cohesion: 0.16
-Nodes (17): Task 8: Provider acceptance coverage for bootstrap, mustProvider(), TestDeclarativeServiceContractsAndDefaultSpecs(), NewNotifyProvider(), TestProviderHostResourcesSchema(), TestProviderPlatformResourcesSchema(), BrokerBackend, DNSBackend (+9 more)
+Cohesion: 0.21
+Nodes (15): Task 8: Provider acceptance coverage for bootstrap, NewNotifyProvider(), TestProviderHostResourcesSchema(), TestProviderPlatformResourcesSchema(), BrokerBackend, DNSBackend, DriveBackend, GitBackend (+7 more)
 
 ### Community 441 - "client.ts"
 Cohesion: 0.12
@@ -1911,8 +1949,8 @@ Cohesion: 0.31
 Nodes (5): stringListFlag, joinAnyList(), readPasswordInput(), runIdentityUser(), splitCSV()
 
 ### Community 458 - "go_pkg_entgo_io_ent_schema_index"
-Cohesion: 0.13
-Nodes (3): ClockTick, JobDefinition, ResourceLock
+Cohesion: 0.12
+Nodes (3): ClockTick, ResourceBackup, Secret
 
 ### Community 459 - "IdentityApplicationScreen.svelte"
 Cohesion: 0.12
@@ -1923,8 +1961,8 @@ Cohesion: 0.16
 Nodes (21): ByActor(), ByCreatedAt(), ByError(), ByFinishedAt(), ByID(), ByIdempotencyKey(), ByKind(), ByLeaseExpiresAt() (+13 more)
 
 ### Community 461 - "entgo.io/ent.Field"
-Cohesion: 0.14
-Nodes (5): init(), ManagedIdentity, Setting, SetupToken, Token
+Cohesion: 0.12
+Nodes (6): init(), JobRun, OperationIdempotency, PrincipalMFA, Resource, Token
 
 ### Community 462 - "StreamGateway"
 Cohesion: 0.16
@@ -1954,9 +1992,9 @@ Nodes (4): main(), request_json(), main(), main()
 Cohesion: 0.20
 Nodes (9): Account, ApplyResult, DesiredState, gitDirectoryOrg(), gitDirectoryRole(), gitDirectoryUsername(), newForgejoDirectoryClient(), forgejoDirectoryClient (+1 more)
 
-### Community 470 - "Mini Cloud — plateforme mini-cloud générique (design)"
-Cohesion: 0.11
-Nodes (17): 11. Catalogue initial de services, 12. Portail cloud, 14. Installation, exploitation et sécurité, 15. Tests et critères d'acceptation, 16. Découpage proposé, 17. Décisions de cadrage issues de la revue builder, 18. Ce qui reste au builder au moment du plan, 1. Intention et pourquoi (+9 more)
+### Community 470 - "ResourceType"
+Cohesion: 0.06
+Nodes (29): ResourceType, Global Constraints, Mini Cloud Runtime & Providers Implementation Plan, Review Focus, Self-review notes, Task 1: Runtime contract and Unix OCI driver, Task 2: Service providers (PostgreSQL, Redis, MQTT, S3), Task 3: Wire runtime/providers into bootstrap and document (+21 more)
 
 ### Community 471 - "transitkey/transitkey.go"
 Cohesion: 0.23
@@ -1967,7 +2005,7 @@ Cohesion: 0.29
 Nodes (10): ByCreatedAt(), ByCreatedBy(), ByID(), ByKind(), ByName(), ByScopeType(), ByScopeUID(), ByUID() (+2 more)
 
 ### Community 476 - "TestRoleDefinitionsAreTenantScopedWithLegacyFallback"
-Cohesion: 0.28
+Cohesion: 0.26
 Nodes (6): RoleDefinition, projTestRole(), NameEQ(), TenantUIDEQ(), roleDefinitionFromEnt(), TestRoleDefinitionsAreTenantScopedWithLegacyFallback()
 
 ### Community 477 - "credentiallease/credentiallease.go"
@@ -1978,6 +2016,10 @@ Nodes (12): OrderOption, ByCreatedAt(), ByExpiresAt(), ByID(), ByResourceUID(), 
 Cohesion: 0.14
 Nodes (13): 1. List the verification surface first, 2. Run the production-like build, 3. Check runtime health before screenshots, 4. Capture and inspect every required screenshot, 5. Exercise interactions and accessibility, 6. Report the evidence, Common Mistakes, Overview (+5 more)
 
+### Community 480 - "volume"
+Cohesion: 0.25
+Nodes (6): deriveKey(), validHexID(), Entry, Index, volume, VolumeConfig
+
 ### Community 481 - "groupmember/groupmember.go"
 Cohesion: 0.15
 Nodes (13): 10. Publier une release (mainteneurs), 1. Préparer l'environnement, 2.1 Sans root, 2.2 Avec une release locale, 2. Lancer un MiniCloud local, 3. Tester l'API à la main, 4. Exécuter les clients d'exemple, 5. Tester le portail et les sidecars (+5 more)
@@ -1986,13 +2028,13 @@ Nodes (13): 10. Publier une release (mainteneurs), 1. Préparer l'environnement,
 Cohesion: 0.25
 Nodes (12): ByClientID(), ByCreatedAt(), ByExpiresAt(), ByID(), ByLastUsedAt(), ByName(), ByPrincipalUID(), ByRevokedAt() (+4 more)
 
-### Community 484 - "OAuthConsentMutation"
-Cohesion: 0.03
-Nodes (12): OAuthConsentClient, OAuthConsentCreate, OAuthConsentCreateBulk, OAuthConsentDelete, OAuthConsentDeleteOne, OAuthConsentMutation, oauthconsentOption, OAuthConsentUpdate (+4 more)
+### Community 486 - "4. Architecture future explorée"
+Cohesion: 0.14
+Nodes (14): 1. Pourquoi ce document existe, 2. Décisions actées pendant la réflexion, 4.1 Binaire unique et CLI, 4.3 Stockage Ceph/Proxmox, 4.4 Modèle HA envisagé, 4.5 Silo (S3) et Artemis, 4.6 Réseau k3s sans VIP, 4.7 Control plane HA futur (+6 more)
 
-### Community 489 - "Architecture MSI — conteneur technique dans le pod"
-Cohesion: 0.17
-Nodes (12): 1. Vue macroscopique, 2. Vue d'ensemble — implémentation locale, 3. Séquence complète, 4.1 Émission et montage du certificat, 4.2 Sélection de l'identité par le sidecar, 4.3 Assertion et jeton, 4.4 Utilisation par l'application, 4. Détail des échanges (+4 more)
+### Community 489 - "4. Détail des échanges"
+Cohesion: 0.40
+Nodes (5): 4.1 Émission et montage du certificat, 4.2 Sélection de l'identité par le sidecar, 4.3 Assertion et jeton, 4.4 Utilisation par l'application, 4. Détail des échanges
 
 ### Community 490 - "subscription/subscription.go"
 Cohesion: 0.29
@@ -2015,36 +2057,28 @@ Cohesion: 0.17
 Nodes (12): 1. Comprendre ce que vous exploitez, 2. Routine d'exploitation, 3. Cycle de vie logiciel, 4. Incidents fréquents, 5. Runbook de sécurité, 6. Supervision recommandée, 7. Documents liés, Identité et accès (+4 more)
 
 ### Community 497 - "Inventaire des services MiniCloud et du homelab"
-Cohesion: 0.08
-Nodes (24): 2.1 Classification, 2.2 Types publics visibles (15), 2.4 Contrats de service publics (`GET /api/v1/services`), 2. Catalogue des types de ressources, 4.1 Couche `bootstrap/`, 4.2 Couche `platform/`, 4.3 Ce que le homelab ne déclare pas, 4. Ce que déclare et utilise exactement le homelab (+16 more)
+Cohesion: 0.06
+Nodes (31): 2.1 Classification, 2.2 Types publics visibles (15), 2.3 Alias legacy masqués (8), 2.4 Contrats de service publics (`GET /api/v1/services`), 2. Catalogue des types de ressources, 3.1 Les 11 services plateforme (`/api/v1/platform/services`), 3.2 Les 4 services partagés avec droits dédiés, 3.3 Comptes, configuration et réconciliation des services partagés (+23 more)
 
 ### Community 498 - "New"
-Cohesion: 0.10
-Nodes (23): EncodeSigningKeyPEM(), keyIDFor(), LoadOrCreateSigningKey(), NewIdentityProvider(), NewIdentityProviderWithStore(), ParseSigningKeyPEM(), NewSessionStore(), NewSessionStoreWithStore() (+15 more)
-
-### Community 499 - "keyRecord"
-Cohesion: 0.23
-Nodes (6): KeyAttributes, KeyBundle, KeyData, KeyItem, KeyListResult, keyRecord
+Cohesion: 0.12
+Nodes (20): EncodeSigningKeyPEM(), keyIDFor(), LoadOrCreateSigningKey(), NewIdentityProvider(), NewIdentityProviderWithStore(), ParseSigningKeyPEM(), loadOrCreateSigningKey(), TestStaticPlatformRouteSurvivesStoreSync() (+12 more)
 
 ### Community 500 - "OrderOption"
 Cohesion: 0.17
 Nodes (12): 1. Prérequis, 2. Option A — essai local sans root, 3.1 Construire une release versionnée, 3.2 Installer le service, 3.3 Vérifier le service, 3. Option B — installation système (recommandée pour un hôte), 4. Premier démarrage (setup unique), 5. Se connecter avec le CLI et créer une première ressource (+4 more)
 
 ### Community 502 - "deSECProvider"
-Cohesion: 0.37
-Nodes (4): deSECProvider, deSECRRset, normalizeTXT(), parseDeSECID()
+Cohesion: 0.31
+Nodes (6): deSECProvider, deSECRRset, normalizeTXT(), subdomainForZone(), deSECID(), parseDeSECID()
 
 ### Community 503 - ".Reconcile"
-Cohesion: 0.33
+Cohesion: 0.36
 Nodes (7): ByCreatedAt(), ByID(), ByName(), ByTenantUID(), ByUpdatedAt(), ValidColumn(), OrderOption
 
 ### Community 504 - "secret/secret.go"
 Cohesion: 0.31
 Nodes (9): ByCreatedAt(), ByID(), ByRef(), ByScopeUID(), ByTenantUID(), ByUID(), ByVersion(), ValidColumn() (+1 more)
-
-### Community 509 - "FederatedIdentityCredential"
-Cohesion: 0.20
-Nodes (4): FederatedIdentityCredential, FederatedIdentityCredential, NewFederatedIdentityCredentialClient(), federatedFromEnt()
 
 ### Community 510 - "authflow/authflow.go"
 Cohesion: 0.33
@@ -2054,13 +2088,9 @@ Nodes (8): OrderOption, ByAttempts(), ByCreatedAt(), ByExpiresAt(), ByFlowKey(),
 Cohesion: 0.29
 Nodes (10): ByClientID(), ByCreatedAt(), ByExpiresAt(), ByID(), ByPrincipalUID(), ByRevokedAt(), ByTenantUID(), ByTokenHash() (+2 more)
 
-### Community 512 - "Handler"
-Cohesion: 0.25
-Nodes (4): Handler, 3. DNS, IP publique dynamique et DDNS OVH, jsonUnmarshal(), normalizeName()
-
-### Community 513 - "DNSRecordSet"
-Cohesion: 0.22
-Nodes (16): DNSRecordSet, InMemoryDNSBackend, memoryDNSRecord, cloneDNSRecordSet(), dnsRecordKey(), DNSRecordSetResourceType(), dnsZoneKey(), NewInMemoryDNSBackend() (+8 more)
+### Community 512 - "mapNotFound"
+Cohesion: 0.06
+Nodes (51): Handler, Options, Task 2: Groupes effectifs, imbrication/cycles et opérations annuaire bas niveau, Task 3: API annuaire complète, identités managées et validation RBAC, Principal, TestHashAndTokensAndServicePrincipal(), AuthenticateServicePrincipal(), projTestUser() (+43 more)
 
 ### Community 515 - "OrderOption"
 Cohesion: 0.36
@@ -2071,48 +2101,60 @@ Cohesion: 0.11
 Nodes (7): ResourceClient, ResourceDelete, ResourceDeleteOne, resourceOption, newResourceMutation(), withResource(), withResourceID()
 
 ### Community 517 - "APIError"
-Cohesion: 0.20
-Nodes (16): ByBatchSize(), ByCreatedAt(), ByCursor(), ByEnabled(), ByFailureCount(), ByID(), ByIntervalSeconds(), ByLastError() (+8 more)
+Cohesion: 0.18
+Nodes (18): ByBatchSize(), ByCreatedAt(), ByCursor(), ByEnabled(), ByFailureCount(), ByID(), ByIntervalSeconds(), ByJobName() (+10 more)
 
-### Community 519 - "host_config_test.go"
-Cohesion: 0.13
-Nodes (23): Global Constraints, MiniCloud Host OpenTofu Support Implementation Plan, Review Focus, Task 3: CLI JSON outputs and reconfigure support, Task 4: Provider host configuration and credentials discovery, Task 6: `minicloud_host_setup` resource, TestAPIResourceRejectsHostOnlyMeta(), TestConfigureDiscoversHostCredentials() (+15 more)
+### Community 519 - "resourceHostSetup"
+Cohesion: 0.49
+Nodes (10): Task 6: `minicloud_host_setup` resource, resourceHostSetup(), newSetupTransport(), setupData(), setupInstallJSON(), TestHostSetupCreatesTenantAndCredentialsFile(), TestHostSetupDeletePreservesTenant(), TestHostSetupImportReadsCredentialsFile() (+2 more)
 
-### Community 521 - "MiniCloud — Socle d'intégration unifié des services et jobs récurrents"
-Cohesion: 0.12
-Nodes (15): 1. Intention et pourquoi, 2. Objectifs, 3. Non-objectifs, 4. État actuel constaté (preuves code), 5. Approches considérées, 6.2 Modèle annuaire et droits centralisés, 6.3 Moteur de jobs persistants et asynchrones, 6.4 Surfaces uniformes (+7 more)
-
-### Community 522 - "entgo.io/ent.Index"
-Cohesion: 0.12
-Nodes (3): Project, Resource, VaultSetVersion
+### Community 523 - "pages.yml"
+Cohesion: 0.14
+Nodes (13): concurrency, cancel-in-progress, group, name, on, push, workflow_dispatch, permissions (+5 more)
 
 ### Community 524 - "leaderlease/leaderlease.go"
 Cohesion: 0.36
 Nodes (7): ByExpiresAt(), ByHolder(), ByID(), ByName(), ByUpdatedAt(), ValidColumn(), OrderOption
 
 ### Community 526 - ".GetResourceByPath"
-Cohesion: 0.31
-Nodes (8): GroupNameEQ(), NameEQ(), ProjectNameEQ(), ProviderEQ(), TenantNameEQ(), TenantUIDEQ(), TypeEQ(), resourceFromEnt()
+Cohesion: 0.33
+Nodes (7): GroupNameEQ(), NameEQ(), ProjectNameEQ(), ProviderEQ(), TenantNameEQ(), TenantUIDEQ(), TypeEQ()
+
+### Community 529 - "TransitKeyVersionUpdateOne"
+Cohesion: 0.07
+Nodes (3): TransitKeyVersionCreate, TransitKeyVersionCreateBulk, TransitKeyVersionUpdate
+
+### Community 531 - "Env"
+Cohesion: 0.30
+Nodes (11): Env, DefaultEnv(), envConfigPath(), envHTTP(), NewAPIClient(), newCoreClient(), readTransitText(), runTransit() (+3 more)
+
+### Community 535 - ".vaultRequest"
+Cohesion: 0.36
+Nodes (3): expectedVaultVersion(), setVaultETag(), writeVaultError()
 
 ### Community 536 - "Review Focus"
 Cohesion: 0.11
 Nodes (21): Table, Task 2: Domain entities, IDs, canonical paths and state, Annuaire MiniCloud, rôles applicatifs, CLI `minicloud` et portail épuré — Implementation Plan, Global Constraints, Review Focus, Self-Review notes, Task 10: Portail — écrans Accueil, Ressources et Organisation, Task 11: Portail — écrans Identité & accès (utilisateurs, groupes, applications, rôles, identités managées) (+13 more)
 
 ### Community 537 - ".listSharedServiceAccounts"
-Cohesion: 0.24
-Nodes (7): ExternalIDEQ(), PrincipalUIDEQ(), ServiceIDEQ(), StatusEQ(), StatusNEQ(), TenantUIDEQ(), sharedServiceExternalID()
+Cohesion: 0.29
+Nodes (6): ExternalIDEQ(), PrincipalUIDEQ(), ServiceIDEQ(), StatusEQ(), TenantUIDEQ(), sharedServiceExternalID()
 
-### Community 542 - "Op"
-Cohesion: 0.03
-Nodes (13): OperationIdempotencyClient, OperationIdempotencyCreate, OperationIdempotencyCreateBulk, OperationIdempotencyDelete, OperationIdempotencyDeleteOne, OperationIdempotencyMutation, operationidempotencyOption, OperationIdempotencyUpdate (+5 more)
+### Community 539 - "contract.go"
+Cohesion: 0.24
+Nodes (7): ContractV1(), Governance(), LSB1Vectors(), VersionNote(), TestContractFilesPinned(), TestContractManifestV1(), TestLSB1VectorsFileFormat()
+
+### Community 540 - "entgo.io/ent.Schema"
+Cohesion: 0.18
+Nodes (3): Setting, SetupToken, SharedMeeting
 
 ### Community 543 - "NewManager"
-Cohesion: 0.18
-Nodes (16): Reloader, Phase 2 — Réseau, service discovery et TLS privé de bout en bout, Task 3: Service discovery interne et endpoints privés, Task 4: TLS native et rechargement automatique des certificats de moteurs, fingerprint(), New(), TestReloaderCallsHookOncePerCertificateChange(), postgresTLSFiles() (+8 more)
+Cohesion: 0.16
+Nodes (18): Reloader, Phase 2 — Réseau, service discovery et TLS privé de bout en bout, Task 3: Service discovery interne et endpoints privés, Task 4: TLS native et rechargement automatique des certificats de moteurs, fingerprint(), New(), TestReloaderCallsHookOncePerCertificateChange(), NewManager() (+10 more)
 
 ### Community 545 - "ParseIfMatch"
-Cohesion: 0.40
-Nodes (8): IfMatch, IfMatchFromRequest(), MatchesIfMatch(), NormalizeETag(), ParseETag(), ParseIfMatch(), TestETagParsingAndFormatting(), TestParseIfMatchAndMatches()
+Cohesion: 0.20
+Nodes (14): IfMatch, Phase 4 — PKI, ACME, DNS/DDNS et configuration déclarative, Task 10: Data-plane compatible — SQL, cache et stockage objet unifié, Task 11: Data-plane compatible — messagerie Artemis, DNS, edge et observabilité, Task 12: Gestion API/UI des providers DNS/ACME et de la PKI, Task 13: Couverture DNS/ACME/DDNS et durcissement production, Task 9: Socle transverse de compatibilité Cloud (auth universelle MSI/SPN, ARM-like, protocole), IfMatchFromRequest() (+6 more)
 
 ### Community 546 - ".mutate"
 Cohesion: 0.20
@@ -2126,9 +2168,13 @@ Nodes (7): env(), main(), requestJSON(), listResponse, meResponse, summary, toke
 Cohesion: 0.20
 Nodes (10): ALLOW_CUSTOM_CONNECTIONS, AUTH_COOKIE_SECURE, GOVERNANCE_ALLOWED_ENGINES, GOVERNANCE_SOURCE, LIBREDB_AGENT_ENABLED, LIBREDB_EMBEDDED_SAMPLE, LIBREDB_MCP_ENABLED, NEXT_PUBLIC_AUTH_PROVIDER (+2 more)
 
-### Community 552 - "resolveMessagingArtemisResource"
-Cohesion: 0.29
-Nodes (6): MessagingTenantFromContext(), messagingBrokerArtemisUnavailable(), messagingBrokerResourceMatchesNamespace(), normalizeMessagingNamespaceMatch(), resolveMessagingArtemisResource(), MessagingArtemisConfig
+### Community 549 - "ReportHistory"
+Cohesion: 0.44
+Nodes (5): cloneHealthReport(), FilterReportComponent(), NewReportHistory(), TestHealthReportFilterAndHistoryBounded(), ReportHistory
+
+### Community 552 - "Review Focus"
+Cohesion: 0.20
+Nodes (9): Global Constraints, MiniCloud distribution, homelab séparé et documentation — Implementation Plan, Review Focus, Task 2: Provider OpenTofu — secrets KeyVault et applications/rôles/mappings, Task 3: CLI Go pur — release build, install, status, provider install, Task 4: CLI Go pur — update, rollback, snapshots d'état et rollback automatique, Task 5: Séparation `homelab/` et réécriture OpenTofu, Task 6: Documentation complète, captures et screenshots CLI/portail (+1 more)
 
 ### Community 553 - "libredb-governance-db"
 Cohesion: 0.22
@@ -2137,6 +2183,10 @@ Nodes (9): POSTGRES_DB, POSTGRES_PASSWORD_FILE, POSTGRES_USER, environment, imag
 ### Community 555 - "mutation.go"
 Cohesion: 0.36
 Nodes (7): ByCreatedAt(), ByID(), ByIdentityPrincipalUID(), ByResourceUID(), ByTenantUID(), ValidColumn(), OrderOption
+
+### Community 556 - "Review Focus"
+Cohesion: 0.20
+Nodes (9): MiniCloud Database Studio (LibreDB) Integration Plan, Review Focus, Task 10: End-to-end verification and hardening tests, Task 1: Add RBAC actions for DB Studio and database reads, Task 2: Add a managed OIDC client for LibreDB with default user/admin roles, Task 5: Vendor LibreDB governance contract and implement `lsb1` sealer, Task 6: Implement governance publisher, tenant config and status/read models, Task 7: Wire controller synchronization and revocation lifecycle (+1 more)
 
 ### Community 558 - "clocktick/clocktick.go"
 Cohesion: 0.47
@@ -2147,12 +2197,16 @@ Cohesion: 0.25
 Nodes (8): command, entrypoint, env_file, image, networks, profiles, volumes, libredb-postgres-migrate
 
 ### Community 560 - "RoutesFromStoreWithProfiles"
-Cohesion: 0.47
-Nodes (6): RouteConfig, normalizeHost(), internalRoute(), outputPort(), resourceRouteProfile(), RoutesFromStoreWithProfiles()
+Cohesion: 0.27
+Nodes (8): RouteConfig, normalizeHost(), internalRoute(), outputPort(), resourceRouteProfile(), RoutesFromStoreWithProfiles(), SyncLoop(), SyncOnce()
 
 ### Community 561 - "libredb-studio"
 Cohesion: 0.20
 Nodes (10): env_file, expose, image, networks, restart, secrets, security_opt, user (+2 more)
+
+### Community 562 - "MiniCloud — enveloppe post-quantique et corpus de références crypto/messagerie"
+Cohesion: 0.20
+Nodes (9): CLI, Corpus indexé avec Graphify, Enveloppe post-quantique MiniCloud (`cloud/internal/pq`), Format d'enveloppe, Identité, Limites, MiniCloud — enveloppe post-quantique et corpus de références crypto/messagerie, Patterns retenus des messageries (+1 more)
 
 ### Community 568 - "OrderOption"
 Cohesion: 0.29
@@ -2163,8 +2217,8 @@ Cohesion: 0.25
 Nodes (8): C# / .NET, Configuration commune, Erreurs et bonnes pratiques, Exemples clients API — Python, Java, C#, Go, TypeScript, Go, Java, Python, TypeScript
 
 ### Community 570 - "transitkeyversion/transitkeyversion.go"
-Cohesion: 0.39
-Nodes (7): ByCreatedAt(), ByID(), ByKeyFingerprint(), ByKeyUID(), ByTenantUID(), ByVersion(), OrderOption
+Cohesion: 0.33
+Nodes (8): ByCreatedAt(), ByID(), ByKeyFingerprint(), ByKeyUID(), ByTenantUID(), ByVersion(), ValidColumn(), OrderOption
 
 ### Community 573 - "time.Duration"
 Cohesion: 0.25
@@ -2173,6 +2227,10 @@ Nodes (8): Carte du dépôt, Démarrage rapide, Guides, Index détaillé et dém
 ### Community 574 - "docker-compose.yml"
 Cohesion: 0.29
 Nodes (6): file, secrets, libredb_postgres_admin_password, services, volumes, libredb-governance-data
+
+### Community 575 - "serverFakeBlobBackend"
+Cohesion: 0.36
+Nodes (4): cloneServerStringMap(), serverFakeBlobBackend, serverFakeBlobContainer, serverFakeBlobObj
 
 ### Community 576 - ".SetProgress"
 Cohesion: 0.25
@@ -2187,12 +2245,12 @@ Cohesion: 0.36
 Nodes (7): OrderOption, ByBlockedAt(), ByEmail(), ByID(), BySubject(), ByTenantUID(), ValidColumn()
 
 ### Community 584 - "Service"
-Cohesion: 0.18
-Nodes (9): decodeJSONBody(), encodeSkipToken(), NewError(), pageBounds(), ParseAPIVersion(), requestIfMatch(), setETagFromID(), writeJSON() (+1 more)
+Cohesion: 0.12
+Nodes (20): applyAttributes(), checkIfMatch(), decodeJSONBody(), encodeSkipToken(), mapCertificateBackendError(), mapKeyBackendError(), mapSecretBackendError(), NewError() (+12 more)
 
-### Community 585 - "Services partagés MiniCloud"
-Cohesion: 0.20
-Nodes (10): API, CLI et portail des jobs, Comptes automatiques (Chat, Meet, Drive, VPN), Cycle de vie asynchrone, tombstones et job `directory-sync-shared`, MiniCloud Chat, MiniCloud Drive, MiniCloud Meet, MiniCloud VPN self-service, Permissions et administration (+2 more)
+### Community 585 - "bytes.Buffer"
+Cohesion: 0.50
+Nodes (8): compareUTF16(), writeJCSFloat(), writeJCSInt64(), writeJCSJSONNumber(), writeJCSObject(), writeJCSQWord(), writeJCSString(), writeJCSValue()
 
 ### Community 586 - "healthcheck"
 Cohesion: 0.40
@@ -2210,8 +2268,12 @@ Nodes (9): BlobHandlerConfig, NewBlobHandler(), blobRequest(), decodeBlobError()
 Cohesion: 0.50
 Nodes (4): libredb-governance-db, condition, depends_on, depends_on
 
+### Community 592 - "MiniCloud — stockage virtuel chiffré et chiffrement de configuration"
+Cohesion: 0.25
+Nodes (7): Chiffrement de configuration (`cloud/internal/configcrypt`), CLI, Format du volume, Garanties, Intention, MiniCloud — stockage virtuel chiffré et chiffrement de configuration, Stockage virtuel (`cloud/internal/vfs`)
+
 ### Community 594 - "FederatedIdentityCredential"
-Cohesion: 0.23
+Cohesion: 0.25
 Nodes (12): ByCreatedAt(), ByExpiresAt(), ByID(), ByLobby(), ByOwnerPrincipalUID(), ByPasswordHash(), ByRoom(), ByTenantUID() (+4 more)
 
 ### Community 595 - "OAuthAppRole"
@@ -2231,8 +2293,8 @@ Cohesion: 0.33
 Nodes (6): Contribuer à MiniCloud, Conventions de contribution, Mise en route, Organisation du dépôt, Prérequis de développement, Signaler un problème
 
 ### Community 600 - "sync.Mutex"
-Cohesion: 0.19
-Nodes (14): randomHex(), SignJitsiJWT(), decodeJWT(), TestJitsiJWTHS256ClaimsAndVerification(), TestMeetAdapterCreateMeetingPolicyAndRevocation(), VerifyJitsiJWT(), SharedMeetConfig, JitsiClaims (+6 more)
+Cohesion: 0.18
+Nodes (13): randomHex(), SignJitsiJWT(), decodeJWT(), TestJitsiJWTHS256ClaimsAndVerification(), VerifyJitsiJWT(), SharedMeetConfig, JitsiClaims, JitsiContext (+5 more)
 
 ### Community 602 - "TransitKeyVersion"
 Cohesion: 0.33
@@ -2266,61 +2328,69 @@ Nodes (5): Couche 1 — `bootstrap/`, Couche 2 — `platform/`, Homelab MiniClou
 Cohesion: 0.29
 Nodes (10): ByConfirmed(), ByCreatedAt(), ByID(), ByLastUsedStep(), ByPrincipalUID(), ByRevision(), ByTotpRef(), ByUpdatedAt() (+2 more)
 
-### Community 615 - "Bootstrap"
-Cohesion: 0.03
-Nodes (127): Options, stateSource, Options, internalControlPlaneTarget(), main(), publicHostname(), splitInternalDomains(), managedCredentials (+119 more)
+### Community 615 - "net/http.Client"
+Cohesion: 0.02
+Nodes (171): Options, Config, Options, Result, commandRunner, managedCredentials, ManagedState, ModeInfo (+163 more)
 
 ### Community 616 - "Politique de sécurité"
 Cohesion: 0.40
 Nodes (5): Bonnes pratiques de déclaration, Politique de sécurité, Périmètre, Signaler une vulnérabilité, Versions supportées
 
+### Community 618 - "gitFakeRuntime"
+Cohesion: 0.29
+Nodes (4): gitAuthState, gitExecCall, gitFakeRuntime, gitUserState
+
 ### Community 620 - "Implémentation du homelab dans MiniCloud"
 Cohesion: 0.18
 Nodes (11): 1. Ce que déploient les deux couches, 2. Prérequis réels, 3. Configurer le provider vers l'hôte, 4. Déployer la couche bootstrap, 6. Mise à jour, sauvegardes et rollback, 7. Adoption et imports, 8. Suppression, 9. Limites réelles (+3 more)
 
-### Community 623 - "Sidebar.svelte"
-Cohesion: 0.40
-Nodes (3): { active = "overview", route = "", open = false, onnavigate, onclose }, activeKey, items
+### Community 621 - "client_vpn.go"
+Cohesion: 0.39
+Nodes (4): vpnPeersPath(), applyVPNPeerSummary(), VPNPeerAccess, VPNPeerSummary
 
 ### Community 624 - "Platform Integration & Jobs Foundation Implementation Plan"
 Cohesion: 0.50
 Nodes (3): Global Constraints, Plan Scope and Follow-up Plans, Platform Integration & Jobs Foundation Implementation Plan
 
 ### Community 625 - "Proxy"
-Cohesion: 0.17
-Nodes (9): main(), testTLSConfig(), LoadConfigFile(), New(), RunFromEnv(), certLoader, Config, Listener (+1 more)
+Cohesion: 0.23
+Nodes (8): main(), LoadConfigFile(), New(), RunFromEnv(), certLoader, Config, Listener, Proxy
 
 ### Community 626 - "bootstrap.go"
-Cohesion: 0.05
-Nodes (32): oidcClaims, Page, EnvelopeError, lsb1KeyringFixture, lsb1VectorFileFixture, lsb1VectorFixture, adminCapability, extendedAdminCapability (+24 more)
+Cohesion: 0.06
+Nodes (31): oidcClaims, Page, extendedAdminCapability, keyVaultResponseURLField(), rewriteKeyVaultResponseBaseURLs(), rewriteKeyVaultURLValue(), dnsProvidersCatalog(), sensitiveSharedConfigKey() (+23 more)
 
 ### Community 628 - "federatedidentitycredential/federatedidentitycredential.go"
 Cohesion: 0.31
 Nodes (9): OrderOption, ByCreatedAt(), ByID(), ByIdentityPrincipalUID(), ByIssuer(), ByName(), BySubject(), ByTenantUID() (+1 more)
 
-### Community 630 - ".GetProject"
-Cohesion: 0.28
-Nodes (6): NameEQ(), Or(), SubscriptionUIDEQ(), TenantUIDEQ(), UIDEQ(), projectFromEnt()
-
-### Community 633 - ".ListContainers"
-Cohesion: 0.35
-Nodes (4): ContainerPage, ListContainersOptions, blobTenantPrefix(), tenantBlobBackend
+### Community 630 - "BuildProjection"
+Cohesion: 0.09
+Nodes (35): ProjectionOptions, RoleAssignment, BuildProjection(), EffectiveSubject(), projAllowedEnvironment(), projAllowLoopback(), projConnectionName(), projEnvironment() (+27 more)
 
 ### Community 635 - "roleassignment/roleassignment.go"
 Cohesion: 0.31
 Nodes (9): ByID(), ByPrincipalUID(), ByRole(), ByScopeType(), ByScopeUID(), ByTenantUID(), ByUID(), ValidColumn() (+1 more)
 
 ### Community 636 - "Resource"
-Cohesion: 0.04
-Nodes (43): testProvider, DatabaseAdmin, fakeLifecycleProvider, Resource, ResourceStatus, convergenceCredentialProvider, integrationDBProvider, specString() (+35 more)
+Cohesion: 0.03
+Nodes (50): testProvider, DatabaseAdmin, fakeLifecycleProvider, readOnlyDatabaseProvider, Resource, ResourceStatus, convergenceCredentialProvider, integrationDBProvider (+42 more)
+
+### Community 637 - "Santé et observabilité"
+Cohesion: 0.33
+Nodes (6): Rapport, Runbook d'exploitation, Santé et observabilité, Secrets et messages, Sondes prêtes, Statuts
+
+### Community 641 - "TestDNSProvidersProbe"
+Cohesion: 0.60
+Nodes (4): NewDNSProvidersProbe(), TestDNSProvidersProbe(), DNSProvidersFunc, DNSProvidersProbe
 
 ### Community 644 - "sync.Mutex"
-Cohesion: 0.05
-Nodes (23): managedGateway, Manager, keyVaultSecretMutation(), newPersistentKeyVaultService(), decodeGatewayJSON(), gatewayHTTPError(), gatewayRequestPath(), gatewayResourceScope() (+15 more)
+Cohesion: 0.08
+Nodes (8): recordingSharedAdapter, vpnPeerItem(), countingSharedAdapter, meetServerState, sharedServicesAdminState, testMeetService, fakeVPNBackend, fakeVPNPeer
 
-### Community 646 - "integration/controller.go"
-Cohesion: 0.33
-Nodes (8): comparableAccount, sanitizedError, canonicalDirectoryAccounts(), canonicalDirectorySet(), compareDirectoryAccounts(), differingDirectoryFields(), directoryAccountLabel(), equalDirectoryStrings()
+### Community 647 - "Topbar.svelte"
+Cohesion: 0.40
+Nodes (3): menuOpen, { title, query = "", tenantName = "", subscriptions = [], subscriptionUid = "", me, onsearch, onsubscription, onlogout, onmenu }, value
 
 ### Community 650 - "resourcegroup/resourcegroup.go"
 Cohesion: 0.33
@@ -2334,17 +2404,17 @@ Nodes (5): jobDefinitionToView(), jobRunToView(), sanitizeJobText(), jobDefiniti
 Cohesion: 0.25
 Nodes (8): Audit, limites et dépannage, Autorisations et permissions, Configuration côté MiniCloud, Déploiement externe autonome (optionnel), Déploiement géré par MiniCloud (mode par défaut), Fonctionnement, MiniCloud Database Studio (LibreDB), Rotation de clé et sauvegardes
 
-### Community 655 - "GatewayProtocol"
-Cohesion: 0.09
-Nodes (31): CacheTokenGateway, GatewayAuthorizer, GatewayCredential, GatewayProtocol, GatewaySession, MariaDBHandshake, StreamGatewayConfig, StreamHandshake (+23 more)
+### Community 655 - "validateGatewayConfig"
+Cohesion: 0.29
+Nodes (5): isLoopbackHost(), TestValidateGatewayConfigRejectsPublicListenerAndLinkLocalBackend(), validateGatewayConfig(), gatewayConfigRequest, gatewayDuration
 
 ### Community 656 - "setuptoken/setuptoken.go"
-Cohesion: 0.43
-Nodes (6): ByConsumedAt(), ByCreatedAt(), ByID(), BySlot(), ByTokenHash(), OrderOption
+Cohesion: 0.36
+Nodes (7): ByConsumedAt(), ByCreatedAt(), ByID(), BySlot(), ByTokenHash(), ValidColumn(), OrderOption
 
 ### Community 657 - "tenant/tenant.go"
-Cohesion: 0.36
-Nodes (7): ByCreatedAt(), ByID(), ByName(), ByUID(), ByUpdatedAt(), ValidColumn(), OrderOption
+Cohesion: 0.43
+Nodes (6): ByCreatedAt(), ByID(), ByName(), ByUID(), ByUpdatedAt(), OrderOption
 
 ### Community 660 - "groupmember/groupmember.go"
 Cohesion: 0.39
@@ -2359,44 +2429,40 @@ Cohesion: 0.25
 Nodes (7): Global Constraints, MiniCloud Multi-Database + HA Implementation Plan, Review Focus, Task 1: Multi-dialect Store and schema extensions, Task 2: Shared HA server/auth state and leader election, Task 3: Installation modes and managed local databases, Task 4: Backups, lifecycle snapshots, docs and full verification
 
 ### Community 672 - "resource_setting.go"
-Cohesion: 0.57
-Nodes (6): isSettingSecretField(), jsonValueEqual(), resourceSetting(), sanitizeSettingValue(), settingSectionOf(), settingStateValue()
+Cohesion: 0.60
+Nodes (5): isSettingSecretField(), jsonValueEqual(), sanitizeSettingValue(), settingSectionOf(), settingStateValue()
 
 ### Community 673 - "endpoint.go"
 Cohesion: 0.47
 Nodes (4): Build(), NormalizeLabel(), TestBuildStableInternalHostAndURL(), Endpoint
 
-### Community 674 - "storeDNSRecordFromEntry"
-Cohesion: 0.25
-Nodes (8): FormatETag(), storeDNSDecodeProperties(), storeDNSNumberInt64(), storeDNSRecordETag(), storeDNSRecordFromEntry(), storeDNSResourceETag(), storeDNSSplitValues(), storeDNSStringMap()
-
 ### Community 676 - "Env"
-Cohesion: 0.08
-Nodes (32): APIError, Config, Profile, Task 6: CLI authentification, profils et client API avec refresh, DefaultEnv(), envConfigPath(), envHTTP(), envNow() (+24 more)
+Cohesion: 0.11
+Nodes (25): Config, Profile, Task 6: CLI authentification, profils et client API avec refresh, envNow(), sdkClient(), netListen(), TestLoopbackLoginFlowAndLogout(), TestServicePrincipalLoginRefreshAndAPIError() (+17 more)
 
-### Community 681 - "commands_core.go"
-Cohesion: 0.23
-Nodes (17): commandRun, credentialTarget, esc(), groupPath(), isTerminalOperationStatus(), nestedString(), parseJSONInput(), projectPath() (+9 more)
+### Community 681 - "runSettings"
+Cohesion: 0.29
+Nodes (4): APIError, parseAPIError(), readJSONFile(), runSettings()
 
 ## Knowledge Gaps
 - **6 isolated node(s):** `github.com/philipota/minicloud`, `github.com/philipota/minicloud/provider-opentofu`, `net8.0`, `Microsoft.NET.Sdk`, `dev.minicloud:minicloud-api-client-example` (+1 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2517 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **243 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **237 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `config` connect `config` to `Tx`, `GroupMemberMutation`, `SharedServiceAccountUpdate`, `ManagedIdentityMutation`, `WebSessionMutation`, `SecretQuery`, `SubscriptionQuery`, `ResourceBackupMutation`, `logical_backup.go`, `ResourceUpdateOne`, `ResourceUpdateOne`, `OAuthClientQuery`, `SharedServiceAccountQuery`, `OperationQuery`, `ResourceBackupClient`, `TransitKeyQuery`, `TenantMutation`, `ETag`, `OAuthConsentQuery`, `FederatedIdentityCredentialMutation`, `ProjectQuery`, `PrincipalMutation`, `RateLimitBucketMutation`, `TokenMutation`, `ServiceSpec`, `AuditEventMutation`, `RoleDefinitionQuery`, `GroupMemberQuery`, `DirectoryBlockMutation`, `TokenQuery`, `PrincipalMFAQuery`, `AuditEventQuery`, `OAuthClientCreate`, `AggregateFunc`, `ControlKeyQuery`, `OAuthRefreshTokenQuery`, `SharedServiceAccountMutation`, `OAuthConsentUpdate`, `SettingClient`, `ResourceUpdate`, `ResourceMutation`, `ManagedIdentityQuery`, `JobRunUpdate`, `OperationCreate`, `OAuthAppRoleQuery`, `OAuthClientUpdate`, `VaultSetQuery`, `AuditEventCreate`, `volume.go`, `OperationMutation`, `OAuthRefreshTokenQuery`, `TenantQuery`, `WebSessionQuery`, `VaultSetVersionUpdateOne`, `ResourceLockMutation`, `RoleAssignmentMutation`, `SharedMeetingClient`, `SubscriptionCreate`, `PrincipalCreate`, `NewUID`, `selector`, `ResourceLockQuery`, `SecretUpdate`, `VaultSetMutation`, `CredentialLeaseQuery`, `TransitKeyMutation`, `ResourceGroupQuery`, `SecretQuery`, `SharedMeetingQuery`, `PrincipalQuery`, `OAuthAppRoleMutation`, `OAuthClientClient`, `VaultSetVersionMutation`, `providers/drive.go`, `TransitKeyVersionQuery`, `TransitKeyVersionMutation`, `TokenCreate`, `VaultSetVersionCreate`, `RateLimitBucketClient`, `JobDefinitionQuery`, `JobRunClient`, `ResourceIdentityAssignmentQuery`, `SetupTokenQuery`, `migrations_test.go`, `entgo.io/ent/dialect/sql.Selector`, `FederatedIdentityCredentialClient`, `CredentialLeaseUpdate`, `WebSessionUpdate`, `ProjectMutation`, `FederatedIdentityCredentialClient`, `PrincipalMFACreate`, `TransitKeyUpdateOne`, `ManagedIdentityUpdate`, `AuditEventUpdateOne`, `SharedMeetingMutation`, `TransitKeyCreate`, `SubscriptionMutation`, `PrincipalMFAUpdateOne`, `SharedServiceAccountClient`, `TokenUpdate`, `ResourceBackupQuery`, `TransitKeyVersionCreate`, `PrincipalUpdateOne`, `AuthFlowClient`, `ResourceBackupUpdate`, `.reconcileSQL`, `PrincipalMFAMutation`, `OAuthRefreshTokenMutation`, `.Mutate`, `ProjectClient`, `ControlKeyMutation`, `OperationQuery`, `SubscriptionUpdateOne`, `VaultSetVersionClient`, `PrincipalClient`, `OAuthRefreshTokenClient`, `time.Duration`, `VaultSetVersionUpdate`, `OperationClient`, `VaultSetClient`, `Service`, `PrincipalMFAUpdate`, `SubscriptionUpdateOne`, `SharedServiceAccountCreate`, `Hook`, `OAuthAppRoleMappingMutation`, `TenantUpdate`, `TransitKeyCreate`, `ResourceGroupMutation`, `Interceptor`, `AuthFlowCreate`, `TokenUpdateOne`, `PrincipalMFAUpdateOne`, `RoleDefinitionMutation`, `AuthFlowUpdateOne`, `RoleAssignmentClient`, `OAuthRefreshTokenUpdateOne`, `ResourceGroupUpdate`, `LeaderLeaseDelete`, `RoleAssignmentQuery`, `WebSessionUpdate`, `TransitKeyClient`, `RateLimitBucketCreate`, `entgo.io/ent.Value`, `JobDefinitionClient`, `RoleAssignmentCreate`, `BlobHandler`, `.sqlSave`, `CredentialLeaseClient`, `JobDefinitionUpdate`, `RateLimitBucketCreateBulk`, `FederatedIdentityCredentialCreate`, `.sqlSave`, `SetupTokenMutation`, `VaultSetUpdateOne`, `.RevokeCredentialLease`, `AuditEventUpdate`, `AuthFlowMutation`, `ManagedIdentityCreate`, `ManagedIdentity`, `LeaderLeaseUpdate`, `TransitKeyVersionClient`, `TenantClient`, `RoleAssignmentUpdateOne`, `FederatedIdentityCredentialUpdate`, `VaultSet`, `LeaderLeaseClient`, `ResourceBackupUpdateOne`, `ResolveGitHubRelease`, `GroupMemberClient`, `CredentialLeaseMutation`, `WebSessionCreate`, `ProjectUpdate`, `Hook`, `SharedMeetingUpdate`, `OAuthRefreshTokenCreate`, `ResourceLockCreate`, `SettingMutation`, `CredentialLeaseCreate`, `PrincipalMFAClient`, `TenantUpdateOne`, `FederatedIdentityCredentialUpdateOne`, `ManagedIdentityUpdateOne`, `GroupMemberUpdate`, `WebSessionUpdateOne`, `TokenClient`, `.sqlSave`, `DirectoryBlockClient`, `WebSessionClient`, `SubscriptionClient`, `ResourceLockMutation`, `TenantCreate`, `WebSessionCreate`, `SharedMeetingCreate`, `RateLimitBucketUpdate`, `ResourceLockUpdateOne`, `LeaderLeaseMutation`, `LeaderLeaseCreate`, `SharedMeetingUpdateOne`, `Proxy`, `LeaderLeaseUpdateOne`, `ResourceLockClient`, `RateLimitBucketUpdateOne`, `ResourceBackupCreate`, `GroupMemberCreate`, `SecretDelete`, `ResourceLockUpdate`, `SetupTokenCreate`, `DirectoryBlockUpdate`, `OAuthConsentMutation`, `GroupMemberUpdateOne`, `ManagedIdentityDelete`, `ProjectDelete`, `ResourceBackupDelete`, `DirectoryBlockDelete`, `RoleAssignmentUpdate`, `FederatedIdentityCredential`, `ProjectCreate`, `ResourceClient`, `ProjectUpdateOne`, `TransitKeyVersionUpdateOne`, `AuthFlowDelete`, `GroupMemberDelete`, `PrincipalMFADelete`, `Op`, `OAuthRefreshTokenUpdate`, `.sqlSave`, `ResourceLockDelete`, `SharedMeetingDelete`, `SubscriptionDelete`, `SubscriptionUpdate`, `TenantDelete`, `Services partagés MiniCloud`, `SharedServiceAccountCreate`, `FederatedIdentityCredentialDelete`, `TransitKeyDelete`, `.mutate`, `RateLimitBucketDelete`, `TransitKeyVersionDelete`?**
-  _High betweenness centrality (0.077) - this node is a cross-community bridge._
+- **Why does `config` connect `config` to `Tx`, `GroupMemberMutation`, `SharedServiceAccountUpdate`, `ManagedIdentityMutation`, `WebSessionMutation`, `SecretQuery`, `SubscriptionQuery`, `ResourceBackupMutation`, `logical_backup.go`, `ResourceUpdateOne`, `ResourceUpdateOne`, `OAuthClientQuery`, `SharedServiceAccountQuery`, `OperationQuery`, `ResourceBackupClient`, `TransitKeyQuery`, `TenantMutation`, `ETag`, `OAuthConsentQuery`, `FederatedIdentityCredentialMutation`, `ProjectQuery`, `PrincipalMutation`, `RateLimitBucketMutation`, `TokenMutation`, `ServiceSpec`, `AuditEventMutation`, `RoleDefinitionQuery`, `GroupMemberQuery`, `DirectoryBlockMutation`, `TokenQuery`, `PrincipalMFAQuery`, `AuditEventQuery`, `OAuthClientCreate`, `AggregateFunc`, `ControlKeyQuery`, `OAuthRefreshTokenQuery`, `SharedServiceAccountMutation`, `OAuthConsentUpdate`, `SettingClient`, `ResourceUpdate`, `ResourceMutation`, `ManagedIdentityQuery`, `JobRunUpdate`, `OperationCreate`, `OAuthAppRoleQuery`, `OAuthClientUpdate`, `VaultSetQuery`, `AuditEventCreate`, `OperationMutation`, `OAuthRefreshTokenQuery`, `TenantQuery`, `WebSessionQuery`, `VaultSetVersionUpdateOne`, `ResourceLockMutation`, `RoleAssignmentMutation`, `SharedMeetingClient`, `SubscriptionCreate`, `PrincipalCreate`, `NewUID`, `selector`, `ResourceLockQuery`, `SecretUpdate`, `VaultSetMutation`, `CredentialLeaseQuery`, `TransitKeyMutation`, `ResourceGroupQuery`, `SecretQuery`, `SharedMeetingQuery`, `PrincipalQuery`, `OAuthAppRoleMutation`, `OAuthClientClient`, `VaultSetVersionMutation`, `providers/drive.go`, `TransitKeyVersionQuery`, `TransitKeyVersionMutation`, `TokenCreate`, `VaultSetVersionCreate`, `JobDefinitionQuery`, `JobRunClient`, `ResourceIdentityAssignmentQuery`, `SetupTokenQuery`, `migrations_test.go`, `entgo.io/ent/dialect/sql.Selector`, `FederatedIdentityCredentialClient`, `CredentialLeaseUpdate`, `WebSessionUpdate`, `ProjectMutation`, `FederatedIdentityCredentialClient`, `PrincipalMFACreate`, `TransitKeyUpdateOne`, `ManagedIdentityUpdate`, `AuditEventUpdateOne`, `SharedMeetingMutation`, `TransitKeyCreate`, `SubscriptionMutation`, `PrincipalMFAUpdateOne`, `SharedServiceAccountClient`, `TokenUpdate`, `ResourceBackupQuery`, `OAuthAppRoleCreate`, `PrincipalUpdateOne`, `OAuthConsentUpdate`, `ResourceBackupUpdate`, `.reconcileSQL`, `PrincipalMFAMutation`, `OAuthRefreshTokenMutation`, `.Mutate`, `ProjectClient`, `ControlKeyMutation`, `OperationQuery`, `SubscriptionUpdateOne`, `VaultSetVersionClient`, `PrincipalClient`, `OAuthRefreshTokenClient`, `time.Duration`, `VaultSetVersionUpdate`, `OperationClient`, `VaultSetClient`, `Service`, `OAuthAppRoleClient`, `PrincipalMFAUpdate`, `SubscriptionUpdateOne`, `SharedServiceAccountCreate`, `Hook`, `OAuthAppRoleMappingMutation`, `ResourceIdentityAssignmentClient`, `TransitKeyCreate`, `ResourceGroupMutation`, `ResourceIdentityAssignmentMutation`, `TokenUpdateOne`, `PrincipalMFAUpdateOne`, `RoleDefinitionMutation`, `AuthFlowMutation`, `RoleAssignmentClient`, `OAuthRefreshTokenUpdateOne`, `ResourceGroupUpdate`, `OAuthAppRoleMappingUpdate`, `RoleAssignmentQuery`, `WebSessionUpdate`, `Hook`, `RateLimitBucketCreate`, `entgo.io/ent.Value`, `JobDefinitionClient`, `RoleAssignmentCreate`, `.sqlSave`, `CredentialLeaseClient`, `OAuthConsentClient`, `JobDefinitionUpdate`, `OperationIdempotencyClient`, `FederatedIdentityCredentialCreate`, `.sqlSave`, `SetupTokenMutation`, `VaultSetUpdateOne`, `OperationIdempotencyUpdateOne`, `.RevokeCredentialLease`, `AuditEventUpdate`, `ManagedIdentityCreate`, `ManagedIdentity`, `OAuthAppRoleMappingClient`, `TransitKeyVersionClient`, `RoleAssignmentUpdateOne`, `FederatedIdentityCredentialUpdate`, `OAuthAppRoleUpdateOne`, `ResourceBackupUpdateOne`, `ResolveGitHubRelease`, `OAuthConsentUpdateOne`, `CredentialLeaseMutation`, `ResourceIdentityAssignmentCreate`, `WebSessionCreate`, `ProjectUpdate`, `Hook`, `SharedMeetingUpdate`, `OAuthRefreshTokenCreate`, `ResourceLockCreate`, `SettingMutation`, `CredentialLeaseCreate`, `PrincipalMFAClient`, `FederatedIdentityCredentialUpdateOne`, `ManagedIdentityUpdateOne`, `OAuthAppRoleMappingCreate`, `entgo.io/ent/dialect/sql/sqlgraph.CreateSpec`, `WebSessionUpdateOne`, `TokenClient`, `.sqlSave`, `TransitKeyVersionUpdateOne`, `WebSessionClient`, `SubscriptionClient`, `ResourceLockMutation`, `WebSessionCreate`, `SharedMeetingCreate`, `ResourceLockUpdateOne`, `Op`, `OAuthAppRoleMappingUpdateOne`, `OAuthAppRoleUpdate`, `SharedMeetingUpdateOne`, `Proxy`, `OperationIdempotencyUpdate`, `ResourceLockClient`, `.mutate`, `ResourceBackupCreate`, `OAuthConsentCreate`, `SecretDelete`, `ResourceLockUpdate`, `OAuthConsentMutation`, `ManagedIdentityDelete`, `ProjectDelete`, `Inventaire des services MiniCloud et du homelab`, `OAuthAppRoleDelete`, `ResourceBackupDelete`, `OAuthAppRoleMappingDelete`, `RoleAssignmentUpdate`, `OperationIdempotencyDelete`, `ResourceIdentityAssignmentDelete`, `ProjectCreate`, `ResourceClient`, `ResourceIdentityAssignmentUpdateOne`, `ProjectUpdateOne`, `TransitKeyVersionUpdateOne`, `ResourceIdentityAssignmentUpdate`, `PrincipalMFADelete`, `OperationIdempotencyMutation`, `OAuthRefreshTokenUpdate`, `MiniCloud — enveloppe post-quantique et corpus de références crypto/messagerie`, `.Save`, `ResourceLockDelete`, `SharedMeetingDelete`, `SubscriptionUpdate`, `OAuthConsentDelete`, `SharedServiceAccountCreate`, `MiniCloud — stockage virtuel chiffré et chiffrement de configuration`, `FederatedIdentityCredentialDelete`, `TransitKeyDelete`, `.mutate`, `TokenCreateBulk`, `TransitKeyVersionDelete`?**
+  _High betweenness centrality (0.086) - this node is a cross-community bridge._
 - **Are the 4 inferred relationships involving `config` (e.g. with `MiniCloud VPN self-service` and `3.2 Les 4 services partagés avec droits dédiés`) actually correct?**
   _`config` has 4 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `github.com/philipota/minicloud`, `github.com/philipota/minicloud/provider-opentofu`, `net8.0` to the rest of the system?**
   _6 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `.routes` be split into smaller, more focused modules?**
-  _Cohesion score 0.06609239604163462 - nodes in this community are weakly interconnected._
-- **Why does `ResourceMutation` connect `ResourceMutation` to `Tx`, `resource/where.go`, `config`, `context.Context`, `logical_backup.go`, `ResourceUpdateOne`, `time.Time`, `ResourceUpdate`, `.sqlSave`, `entgo.io/ent.Value`, `encoding/json/jsontext.Value`, `ResourceClient`, `.Where`, `Resource`?**
-  _High betweenness centrality (0.034) - this node is a cross-community bridge._
+  _Cohesion score 0.07091945830363507 - nodes in this community are weakly interconnected._
+- **Why does `Self-Review notes` connect `Review Focus` to `Portal.svelte`, `Env`?**
+  _High betweenness centrality (0.050) - this node is a cross-community bridge._
 - **Should `project/where.go` be split into smaller, more focused modules?**
-  _Cohesion score 0.04059278350515464 - nodes in this community are weakly interconnected._
-- **Why does `Server` connect `Server` to `.routes`, `testing.T`, `WriteErrorForRequest`, `domain/model.go`, `time.Time`, `Principal`, `sdk_hosts.go`, `NewUID`, `.sharedAdminTenant`, `Manager`, `Runtime`, `ContainerInfo`, `cloudcompat/messaging.go`, `.handleIdentityAuthorize`, `metrics.go`, `Matrice de compatibilité (SDK, surfaces, limites)`, `NewRandomToken`, `New`, `resolveMessagingArtemisResource`, `Bootstrap`, `sync.Mutex`?**
-  _High betweenness centrality (0.031) - this node is a cross-community bridge._
+  _Cohesion score 0.03791208791208791 - nodes in this community are weakly interconnected._
+- **Why does `parseLocation()` connect `Portal.svelte` to `Review Focus`?**
+  _High betweenness centrality (0.050) - this node is a cross-community bridge._

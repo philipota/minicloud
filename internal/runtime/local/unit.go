@@ -92,6 +92,25 @@ func quoteArgs(args []string) ([]string, error) {
 	return out, nil
 }
 
+func specNeedsLowPortCapability(spec cloudruntime.ServiceSpec) bool {
+	for _, port := range spec.Ports {
+		if port.ContainerPort > 0 && port.ContainerPort < 1024 {
+			return true
+		}
+	}
+	return false
+}
+
+func hasCapability(capabilities []string, want string) bool {
+	want = strings.ToUpper(strings.TrimPrefix(strings.TrimSpace(want), "CAP_"))
+	for _, capability := range capabilities {
+		if strings.ToUpper(strings.TrimPrefix(strings.TrimSpace(capability), "CAP_")) == want {
+			return true
+		}
+	}
+	return false
+}
+
 func renderUnit(cfg unitConfig) (string, error) {
 	if err := validateLocalSpec(cfg.Spec); err != nil {
 		return "", err
@@ -250,7 +269,14 @@ func renderUnit(cfg unitConfig) (string, error) {
 		"--label", "minicloud.role=app",
 		"--pull=missing", "--restart=always", "--cap-drop=ALL",
 	}
-	for _, capability := range cfg.Spec.Capabilities {
+	capabilities := append([]string(nil), cfg.Spec.Capabilities...)
+	// Rootless pods still need CAP_NET_BIND_SERVICE to listen on privileged
+	// ports inside their own network namespace. The capability is namespaced
+	// to the pod user namespace and grants no privilege on host ports.
+	if cfg.Rootless && specNeedsLowPortCapability(cfg.Spec) && !hasCapability(capabilities, "NET_BIND_SERVICE") {
+		capabilities = append(capabilities, "CAP_NET_BIND_SERVICE")
+	}
+	for _, capability := range capabilities {
 		args = append(args, "--cap-add", strings.TrimPrefix(strings.TrimSpace(capability), "CAP_"))
 	}
 	if cfg.Spec.ReadOnlyRootFS {

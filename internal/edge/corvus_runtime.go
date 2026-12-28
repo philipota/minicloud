@@ -55,8 +55,10 @@ type CorvusRuntimeConfig struct {
 // CorvusContainerSpec returns the hardened rootless platform workload
 // definition for the public Corvus gateway. Corvus keeps its native 80/443
 // listeners inside an isolated pasta pod network; Podman publishes them on
-// unprivileged host ports (8080/8443 by default) so no host 80/443 or
-// CAP_NET_BIND_SERVICE is needed. Admin and health listen on the pod interface
+// unprivileged host ports (8080/8443 by default) so no host 80/443 is needed.
+// CAP_NET_BIND_SERVICE stays namespaced to the rootless pod user namespace so
+// nginx can bind its internal pod-local 80/443 listeners. Admin and health
+// listen on the pod interface
 // and are published only on host loopback. HostLoopback maps the dedicated
 // pasta address to the host loopback so Corvus reaches the MiniCloud internal
 // ingress without exposing it. User and VolumeOwner stay empty so the
@@ -89,6 +91,7 @@ func CorvusContainerSpec(cfg CorvusRuntimeConfig) cloudruntime.ServiceSpec {
 		Image:                  image,
 		NativeTLS:              true,
 		HostLoopback:           true,
+		Capabilities:           []string{"CAP_NET_BIND_SERVICE"},
 		ReadOnlyRootFS:         true,
 		NoNewPrivileges:        true,
 		DisableIdentitySidecar: true,
