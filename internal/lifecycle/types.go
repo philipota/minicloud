@@ -28,6 +28,7 @@ type InstallConfig struct {
 	SystemdDir                     string   `json:"systemdDir"`
 	AdminEmail                     string   `json:"adminEmail,omitempty"`
 	NoSystemd                      bool     `json:"noSystemd,omitempty"`
+	Rootless                       bool     `json:"rootless,omitempty"`
 	DNSListen                      string   `json:"dnsListen,omitempty"`
 	IngressHTTPListen              string   `json:"ingressHttpListen,omitempty"`
 	IngressHTTPSListen             string   `json:"ingressHttpsListen,omitempty"`
@@ -55,6 +56,8 @@ type InstallConfig struct {
 	AppGroup                       string   `json:"appGroup,omitempty"`
 	EdgeEnabled                    bool     `json:"edgeEnabled,omitempty"`
 	EdgeImage                      string   `json:"edgeImage,omitempty"`
+	EdgeHTTPPort                   int      `json:"edgeHttpPort,omitempty"`
+	EdgeHTTPSPort                  int      `json:"edgeHttpsPort,omitempty"`
 	EdgeTrustedProxies             []string `json:"edgeTrustedProxies,omitempty"`
 	EdgeAdminEmail                 string   `json:"edgeAdminEmail,omitempty"`
 	EdgePreviousIngressHTTPListen  string   `json:"edgePreviousIngressHttpListen,omitempty"`

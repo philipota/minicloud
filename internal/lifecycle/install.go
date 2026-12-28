@@ -51,6 +51,7 @@ type InstallOptions struct {
 	GitHubRepo                  string
 	Version                     string
 	NoSystemd                   bool
+	Rootless                    bool
 	NoStart                     bool
 	DryRun                      bool
 	Update                      bool
@@ -63,6 +64,8 @@ type InstallOptions struct {
 	AppGroup                    string
 	NoEdge                      bool
 	EdgeImage                   string
+	EdgeHTTPPort                int
+	EdgeHTTPSPort               int
 	EdgeTrustedProxies          []string
 	EdgeAdminEmail              string
 }
@@ -113,6 +116,11 @@ func (m *Manager) checkHealth(ctx context.Context, listen string) error {
 
 func defaultPrefix(prefix string) string {
 	if strings.TrimSpace(prefix) == "" {
+		if os.Geteuid() != 0 {
+			if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+				return filepath.Join(home, ".local", "opt", "minicloud")
+			}
+		}
 		return "/opt/minicloud"
 	}
 	return filepath.Clean(prefix)
@@ -197,10 +205,24 @@ func (opts InstallOptions) configFrom(existing *InstallConfig) InstallConfig {
 		cfg = *existing
 	}
 	cfg.Prefix = defaultPrefix(firstNonEmpty(opts.Prefix, cfg.Prefix))
-	cfg.StateDir = firstNonEmpty(opts.StateDir, cfg.StateDir, "/var/lib/minicloud")
+	cfg.Rootless = cfg.Rootless || opts.Rootless || os.Geteuid() != 0
+	defaultStateDir := "/var/lib/minicloud"
+	if cfg.Rootless {
+		if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+			defaultStateDir = filepath.Join(home, ".local", "share", "minicloud")
+		}
+	}
+	cfg.StateDir = firstNonEmpty(opts.StateDir, cfg.StateDir, defaultStateDir)
 	cfg.Listen = firstNonEmpty(opts.Listen, cfg.Listen, "127.0.0.1:8443")
 	cfg.PublicURL = firstNonEmpty(opts.PublicURL, cfg.PublicURL, "https://localhost")
 	cfg.AdminEmail = firstNonEmpty(opts.AdminEmail, cfg.AdminEmail)
+	if strings.TrimSpace(cfg.SystemdDir) == "" && strings.TrimSpace(opts.SystemdDir) == "" {
+		if cfg.Rootless {
+			if base, err := os.UserConfigDir(); err == nil {
+				cfg.SystemdDir = filepath.Join(base, "systemd", "user")
+			}
+		}
+	}
 	cfg.SystemdDir = firstNonEmpty(opts.SystemdDir, cfg.SystemdDir, "/etc/systemd/system")
 	cfg.DNSListen = firstNonEmpty(opts.DNSListen, cfg.DNSListen)
 	cfg.IngressHTTPListen = firstNonEmpty(opts.IngressHTTPListen, cfg.IngressHTTPListen)
@@ -213,6 +235,18 @@ func (opts InstallOptions) configFrom(existing *InstallConfig) InstallConfig {
 	rawHTTPS := firstNonEmpty(opts.IngressHTTPSListen, cfg.IngressHTTPSListen)
 	cfg.EdgeEnabled = !opts.NoEdge
 	cfg.EdgeImage = firstNonEmpty(opts.EdgeImage, cfg.EdgeImage, edge.DefaultCorvusImage)
+	if opts.EdgeHTTPPort > 0 {
+		cfg.EdgeHTTPPort = opts.EdgeHTTPPort
+	}
+	if opts.EdgeHTTPSPort > 0 {
+		cfg.EdgeHTTPSPort = opts.EdgeHTTPSPort
+	}
+	if cfg.EdgeHTTPPort == 0 {
+		cfg.EdgeHTTPPort = edge.DefaultCorvusHTTPPort
+	}
+	if cfg.EdgeHTTPSPort == 0 {
+		cfg.EdgeHTTPSPort = edge.DefaultCorvusHTTPSPort
+	}
 	if len(opts.EdgeTrustedProxies) > 0 {
 		cfg.EdgeTrustedProxies = append([]string(nil), opts.EdgeTrustedProxies...)
 	}
@@ -375,6 +409,7 @@ func (m *Manager) bootstrapState(ctx context.Context, cfg InstallConfig, dsnOver
 		DatabaseMode: cfg.DatabaseMode, DatabaseDSN: dsnOverride,
 		AppUser: cfg.AppUser, AppGroup: cfg.AppGroup,
 		EdgeEnabled: cfg.EdgeEnabled, EdgeImage: cfg.EdgeImage,
+		EdgeHTTPPort: cfg.EdgeHTTPPort, EdgeHTTPSPort: cfg.EdgeHTTPSPort,
 		EdgeTrustedProxies: append([]string(nil), cfg.EdgeTrustedProxies...), EdgeAdminEmail: cfg.EdgeAdminEmail,
 	})
 }
@@ -383,23 +418,28 @@ func (m *Manager) startService(ctx context.Context, cfg InstallConfig, noStart b
 	if cfg.NoSystemd {
 		return nil
 	}
-	if err := systemctl(ctx, m.runner(), "daemon-reload"); err != nil {
+	if cfg.Rootless {
+		if err := enableLinger(ctx, m.runner(), cfg.AppUser); err != nil {
+			return err
+		}
+	}
+	if err := systemctlMode(ctx, m.runner(), cfg.Rootless, "daemon-reload"); err != nil {
 		return err
 	}
-	if err := systemctl(ctx, m.runner(), "enable", "minicloudd.service"); err != nil {
+	if err := systemctlMode(ctx, m.runner(), cfg.Rootless, "enable", "minicloudd.service"); err != nil {
 		return err
 	}
 	if noStart {
 		return nil
 	}
-	return systemctl(ctx, m.runner(), "restart", "minicloudd.service")
+	return systemctlMode(ctx, m.runner(), cfg.Rootless, "restart", "minicloudd.service")
 }
 
 func (m *Manager) stopService(ctx context.Context, cfg InstallConfig) {
 	if cfg.NoSystemd {
 		return
 	}
-	_ = systemctl(ctx, m.runner(), "stop", "minicloudd.service")
+	_ = systemctlMode(ctx, m.runner(), cfg.Rootless, "stop", "minicloudd.service")
 }
 
 func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, error) {
@@ -416,6 +456,9 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 		}
 	}
 	cfg := opts.configFrom(existing)
+	if opts.Rootless && os.Geteuid() == 0 {
+		return Status{}, fmt.Errorf("mode rootless: exécuter minicloudctl sans root en tant que compte applicatif (linger activé automatiquement)")
+	}
 	if _, err := database.Parse(cfg.DatabaseMode); err != nil {
 		return Status{}, err
 	}
@@ -462,7 +505,7 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 			}
 		}
 		if existing == nil && !cfg.NoSystemd && unitErr != nil {
-			_ = systemctl(ctx, m.runner(), "disable", "minicloudd.service")
+			_ = systemctlMode(ctx, m.runner(), cfg.Rootless, "disable", "minicloudd.service")
 		}
 		if oldCurrent != "" {
 			_ = setLink(prefix, "current", oldCurrent)
@@ -555,7 +598,7 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 		return Status{}, err
 	}
 	if !cfg.NoSystemd {
-		if _, err := WriteSystemdUnitWithDatabase(cfg.SystemdDir, prefix, cfg.StateDir, cfg.DatabaseMode); err != nil {
+		if _, err := WriteSystemdUnitFor(cfg.SystemdDir, prefix, cfg.StateDir, cfg.DatabaseMode, cfg.Rootless); err != nil {
 			rollback()
 			return Status{}, err
 		}
@@ -622,7 +665,11 @@ func (m *Manager) Status(ctx context.Context, prefix string) (Status, error) {
 		}
 	}
 	if !cfg.NoSystemd {
-		if raw, err := m.runner().Run(ctx, "systemctl", "is-active", "minicloudd.service"); err == nil {
+		args := []string{"is-active", "minicloudd.service"}
+		if cfg.Rootless {
+			args = append([]string{"--user"}, args...)
+		}
+		if raw, err := m.runner().Run(ctx, "systemctl", args...); err == nil {
 			st.ServiceState = strings.TrimSpace(string(raw))
 		} else {
 			st.ServiceState = "inactive"

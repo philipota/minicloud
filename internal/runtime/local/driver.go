@@ -257,10 +257,20 @@ func (d *Driver) validateRootlessHostPorts(spec cloudruntime.ServiceSpec) error 
 			hostPort = port.ContainerPort
 		}
 		if hostPort > 0 && hostPort < threshold {
-			return fmt.Errorf("podman rootless: port hôte privilégié %d requis (net.ipv4.ip_unprivileged_port_start=%d); utiliser une installation systemd rootful", hostPort, threshold)
+			return fmt.Errorf("podman rootless: port hôte privilégié %d requis (net.ipv4.ip_unprivileged_port_start=%d); utiliser des ports hauts ou une installation systemd rootful explicite", hostPort, threshold)
 		}
 	}
 	return nil
+}
+
+// HostLoopbackHost implements cloudruntime.HostLoopbackProvider. Rootless
+// workloads in isolated pasta pods reach the host loopback through this
+// address; rootful pods use the loopback directly and need no translation.
+func (d *Driver) HostLoopbackHost() string {
+	if d.rootless {
+		return cloudruntime.RootlessHostLoopbackAddr
+	}
+	return ""
 }
 
 func (d *Driver) volumeOwnerFor(spec cloudruntime.ServiceSpec) account.Owner {
@@ -282,6 +292,9 @@ func (d *Driver) volumeOwnerFor(spec cloudruntime.ServiceSpec) account.Owner {
 func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (cloudruntime.ObservedState, error) {
 	if err := validateLocalSpec(spec); err != nil {
 		return cloudruntime.ObservedState{}, err
+	}
+	if spec.HostLoopback && !d.rootless {
+		return cloudruntime.ObservedState{}, fmt.Errorf("pod host loopback nécessite Podman rootless")
 	}
 	if err := d.validateRootlessHostPorts(spec); err != nil {
 		return cloudruntime.ObservedState{}, err

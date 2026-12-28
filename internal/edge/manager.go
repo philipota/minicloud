@@ -43,6 +43,8 @@ type ManagerConfig struct {
 	Image                 string
 	InternalDomain        string
 	InternalIngressListen string
+	HTTPPort              int
+	HTTPSPort             int
 	TrustedProxies        []string
 	StateDir              string
 	BackupRetention       int
@@ -181,6 +183,23 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 	if ip := net.ParseIP(strings.TrimSpace(host)); ip == nil || !ip.IsLoopback() {
 		return nil, fmt.Errorf("edge: ingress interne doit être loopback, reçu %q", host)
 	}
+	if cfg.HTTPPort == 0 {
+		cfg.HTTPPort = DefaultCorvusHTTPPort
+	}
+	if cfg.HTTPSPort == 0 {
+		cfg.HTTPSPort = DefaultCorvusHTTPSPort
+	}
+	if cfg.HTTPPort < 1024 || cfg.HTTPPort > 65535 || cfg.HTTPSPort < 1024 || cfg.HTTPSPort > 65535 {
+		return nil, fmt.Errorf("edge: ports publics invalides (http=%d https=%d); ports >= 1024 requis", cfg.HTTPPort, cfg.HTTPSPort)
+	}
+	if cfg.HTTPPort == cfg.HTTPSPort {
+		return nil, fmt.Errorf("edge: ports publics HTTP et HTTPS identiques (%d)", cfg.HTTPPort)
+	}
+	for name, candidate := range map[string]int{"http": cfg.HTTPPort, "https": cfg.HTTPSPort} {
+		if candidate == 9443 || candidate == 9200 || candidate == port {
+			return nil, fmt.Errorf("edge: port public %s %d en conflit avec admin/health/ingress interne", name, candidate)
+		}
+	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
@@ -310,7 +329,10 @@ func (m *Manager) EnsureRuntime(ctx context.Context) (RuntimeState, error) {
 	if _, err := ensureEdgeSecret(ctx, m.cfg.Secrets, SecretRefCorvusAdminPassword, 32); err != nil {
 		return state, err
 	}
-	spec := CorvusContainerSpec(CorvusRuntimeConfig{SetupToken: setupToken, Image: m.cfg.Image})
+	spec := CorvusContainerSpec(CorvusRuntimeConfig{
+		SetupToken: setupToken, Image: m.cfg.Image,
+		HTTPPort: m.cfg.HTTPPort, HTTPSPort: m.cfg.HTTPSPort,
+	})
 	fingerprint := runtimeFingerprint(spec, setupToken)
 	existing, hasExisting, err := m.loadRuntimeSetting(ctx)
 	if err != nil {
@@ -377,9 +399,15 @@ func (m *Manager) Bootstrap(ctx context.Context) (BootstrapOutcome, error) {
 }
 
 func (m *Manager) Desired(ctx context.Context) (EdgeDesired, error) {
+	upstreamHost := m.ingressHost
+	if provider, ok := m.cfg.Runtime.(cloudruntime.HostLoopbackProvider); ok {
+		if mapped := strings.TrimSpace(provider.HostLoopbackHost()); mapped != "" {
+			upstreamHost = mapped
+		}
+	}
 	return desiredFromStore(ctx, m.cfg.Store, DesiredOptions{
 		PublicURL: m.cfg.PublicURL, InternalDomain: m.cfg.InternalDomain,
-		InternalUpstreamHost: m.ingressHost, InternalUpstreamPort: m.ingressPort,
+		InternalUpstreamHost: upstreamHost, InternalUpstreamPort: m.ingressPort,
 		ACMEEmail: m.cfg.ACMEEmail, TrustedProxies: m.cfg.TrustedProxies,
 		PlatformAdminEmail: m.cfg.AdminEmail,
 	}, true)

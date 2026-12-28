@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/philipota/minicloud/internal/domain"
+	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/store"
 )
 
@@ -209,8 +210,9 @@ func desiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions,
 		AutobanExempt:    []string{"127.0.0.1/32", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"},
 		AdminEmail:       strings.TrimSpace(opts.PlatformAdminEmail),
 	}
-	if ip := net.ParseIP(desired.InternalUpstream.Host); ip == nil || !ip.IsLoopback() {
-		return desired, fmt.Errorf("upstream edge invalide: l'ingress interne doit être loopback, reçu %q", opts.InternalUpstreamHost)
+	upstreamHost := strings.TrimSpace(desired.InternalUpstream.Host)
+	if ip := net.ParseIP(upstreamHost); upstreamHost != cloudruntime.RootlessHostLoopbackAddr && (ip == nil || !ip.IsLoopback()) {
+		return desired, fmt.Errorf("upstream edge invalide: l'ingress interne doit être loopback ou %s en rootless, reçu %q", cloudruntime.RootlessHostLoopbackAddr, opts.InternalUpstreamHost)
 	}
 	if desired.InternalUpstream.Port <= 0 || desired.InternalUpstream.Port > 65535 {
 		return desired, fmt.Errorf("port ingress interne invalide: %d", opts.InternalUpstreamPort)

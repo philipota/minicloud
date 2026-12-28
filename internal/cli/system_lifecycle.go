@@ -52,8 +52,8 @@ func printJSON(w interface{ Write([]byte) (int, error) }, v any) error {
 func lifecycleFlags(env *Env, name string, args []string, opts *lifecycle.InstallOptions, repo *string, jsonOut *bool, tfrc *string) error {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(env.Stderr)
-	fs.StringVar(&opts.Prefix, "prefix", "/opt/minicloud", "installation prefix")
-	fs.StringVar(&opts.StateDir, "state-dir", "", "state directory")
+	fs.StringVar(&opts.Prefix, "prefix", "", "installation prefix (default /opt/minicloud; rootless ~/.local/opt/minicloud)")
+	fs.StringVar(&opts.StateDir, "state-dir", "", "state directory (rootless default ~/.local/share/minicloud)")
 	fs.StringVar(&opts.Listen, "listen", "", "HTTP listen address")
 	fs.StringVar(&opts.PublicURL, "public-url", "", "public URL")
 	fs.StringVar(&opts.AdminEmail, "admin-email", "", "admin email")
@@ -90,6 +90,8 @@ func lifecycleFlags(env *Env, name string, args []string, opts *lifecycle.Instal
 	fs.StringVar(&opts.AppGroup, "app-group", "", "Unix group owning container-generated files (default primary group)")
 	fs.BoolVar(&opts.NoEdge, "no-edge", false, "disable automatic Corvus public edge (not recommended)")
 	fs.StringVar(&opts.EdgeImage, "edge-image", "", "pinned Corvus gateway image")
+	fs.IntVar(&opts.EdgeHTTPPort, "edge-http-port", 0, "published edge HTTP port (unprivileged, default 8080)")
+	fs.IntVar(&opts.EdgeHTTPSPort, "edge-https-port", 0, "published edge HTTPS port (unprivileged, default 8443)")
 	fs.Func("edge-trusted-proxy", "trusted upstream proxy IP/CIDR forwarding client IPs to Corvus (repeatable)", func(v string) error {
 		if s := strings.TrimSpace(v); s != "" {
 			opts.EdgeTrustedProxies = append(opts.EdgeTrustedProxies, s)
@@ -102,6 +104,7 @@ func lifecycleFlags(env *Env, name string, args []string, opts *lifecycle.Instal
 	fs.StringVar(repo, "github-repo", "", "GitHub repository owner/repo")
 	fs.StringVar(&opts.Version, "version", "latest", "release version or latest")
 	fs.BoolVar(&opts.NoSystemd, "no-systemd", false, "do not install/control systemd unit")
+	fs.BoolVar(&opts.Rootless, "rootless", false, "install as a rootless user systemd service (requires running without root)")
 	fs.BoolVar(&opts.NoStart, "no-start", false, "do not start/restart service")
 	fs.BoolVar(&opts.DryRun, "dry-run", false, "print plan without modifying files")
 	fs.BoolVar(&opts.RestoreState, "restore-state", false, "restore latest pre-update state snapshot on rollback")

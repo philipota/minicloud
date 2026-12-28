@@ -174,6 +174,30 @@ func testManagerConfig(t *testing.T) (ManagerConfig, *fakeRuntime, *fakeGateway,
 	return cfg, rt, gw, secStore.st
 }
 
+type hostLoopbackRuntime struct {
+	*fakeRuntime
+	host string
+}
+
+func (r hostLoopbackRuntime) HostLoopbackHost() string { return r.host }
+
+func TestEdgeManagerDesiredUsesRootlessHostLoopbackUpstream(t *testing.T) {
+	ctx := context.Background()
+	cfg, rt, _, _ := testManagerConfig(t)
+	cfg.Runtime = hostLoopbackRuntime{fakeRuntime: rt, host: cloudruntime.RootlessHostLoopbackAddr}
+	mgr, err := NewManager(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	desired, err := mgr.Desired(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if desired.InternalUpstream.Host != cloudruntime.RootlessHostLoopbackAddr || desired.InternalUpstream.Port != 18080 {
+		t.Fatalf("rootless upstream=%+v", desired.InternalUpstream)
+	}
+}
+
 func TestEdgeManagerBootstrapDeploysHardenedRuntimeOnceAndStoresSecrets(t *testing.T) {
 	ctx := context.Background()
 	cfg, rt, gw, st := testManagerConfig(t)
@@ -192,8 +216,8 @@ func TestEdgeManagerBootstrapDeploysHardenedRuntimeOnceAndStoresSecrets(t *testi
 		t.Fatalf("bootstrap calls: gateway=%d runtime=%d", gw.bootstrapCalls, rt.ensures)
 	}
 	spec := rt.lastSpec
-	if !spec.ReadOnlyRootFS || !spec.NoNewPrivileges || !spec.DisableIdentitySidecar || !spec.HostNetwork || spec.User != "10001:10001" {
-		t.Fatalf("deployed spec is not hardened: %+v", spec)
+	if !spec.ReadOnlyRootFS || !spec.NoNewPrivileges || !spec.DisableIdentitySidecar || spec.HostNetwork || !spec.HostLoopback || spec.User != "" || spec.VolumeOwner != "" {
+		t.Fatalf("deployed spec is not hardened rootless or does not use the configured app account: %+v", spec)
 	}
 	setupToken, err := cfg.Secrets.Reveal(ctx, "", SecretRefCorvusSetupToken)
 	if err != nil || len(setupToken) < 12 {
@@ -234,6 +258,16 @@ func TestEdgeManagerBootstrapDeploysHardenedRuntimeOnceAndStoresSecrets(t *testi
 		t.Fatalf("stopped runtime was not reconciled: ensures=%d state=%+v", rt.ensures, res3.Runtime)
 	}
 	_ = st
+}
+
+func TestEdgeManagerRejectsPublicPortCollisions(t *testing.T) {
+	for _, ports := range [][2]int{{9443, 8443}, {8080, 9200}, {18080, 8443}, {8080, 8080}} {
+		cfg, _, _, _ := testManagerConfig(t)
+		cfg.HTTPPort, cfg.HTTPSPort = ports[0], ports[1]
+		if _, err := NewManager(cfg); err == nil {
+			t.Fatalf("public edge port collision accepted: %v", ports)
+		}
+	}
 }
 
 func TestEdgeManagerRejectsPublicOrPrivilegedIngressPort(t *testing.T) {
