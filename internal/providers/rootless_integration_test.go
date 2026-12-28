@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -719,7 +720,8 @@ func assertMQTTWebSocketConnect(t *testing.T, addr, path, username, password str
 		t.Fatalf("MQTT WS TLS handshake %s: %v", addr, err)
 	}
 	reader := bufio.NewReader(tlsConn)
-	request := "GET " + path + " HTTP/1.1\r\nHost: " + addr + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+	wsKey := base64.StdEncoding.EncodeToString([]byte("minicloud-ws-16!"))
+	request := "GET " + path + " HTTP/1.1\r\nHost: " + addr + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + wsKey + "\r\nSec-WebSocket-Version: 13\r\n\r\n"
 	if _, err := tlsConn.Write([]byte(request)); err != nil {
 		t.Fatalf("write WebSocket upgrade: %v", err)
 	}
