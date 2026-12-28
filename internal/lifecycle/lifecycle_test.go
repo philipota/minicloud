@@ -580,6 +580,9 @@ func TestInstallDefaultsToAutomaticCorvusEdgeWithInternalIngress(t *testing.T) {
 	if st.Config.EdgeImage != "ghcr.io/corvus-gateway/gateway:1.12.2" {
 		t.Fatalf("edge image=%q", st.Config.EdgeImage)
 	}
+	if !strings.Contains(st.Config.ACMEEmail, "@") {
+		t.Fatalf("edge default install must have a valid ACME contact: %q", st.Config.ACMEEmail)
+	}
 	cfg, err := bootstrap.LoadConfig(state)
 	if err != nil {
 		t.Fatal(err)
@@ -606,6 +609,9 @@ func TestInstallCanExplicitlyDisableEdge(t *testing.T) {
 	if st.Config.EdgeEnabled {
 		t.Fatalf("--no-edge still enabled edge: %+v", st.Config)
 	}
+	if st.Config.IngressHTTPListen != "127.0.0.1:18080" {
+		t.Fatalf("explicit ingress listen should remain when --no-edge: %+v", st.Config)
+	}
 }
 
 func TestInstallUpgradeEnablesEdgeUnlessExplicitlyDisabled(t *testing.T) {
@@ -631,5 +637,17 @@ func TestInstallUpgradeEnablesEdgeUnlessExplicitlyDisabled(t *testing.T) {
 	}
 	if !st.Config.EdgeEnabled || st.Config.IngressHTTPListen != "127.0.0.1:18080" || st.Config.IngressHTTPSListen != "" {
 		t.Fatalf("upgrade did not migrate to edge: %+v", st.Config)
+	}
+	// Explicit --no-edge must restore a public ingress listener instead of
+	// leaving the internal loopback listener with no public TLS endpoint.
+	rolled, err := mgr.Install(context.Background(), InstallOptions{
+		Prefix: prefix, StateDir: state, SystemdDir: filepath.Join(dir, "systemd"), Archive: archive,
+		Listen: "127.0.0.1:19443", PublicURL: "https://cloud.example.test", NoStart: true, NoEdge: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rolled.Config.EdgeEnabled || rolled.Config.IngressHTTPListen != "0.0.0.0:80" || rolled.Config.IngressHTTPSListen != "0.0.0.0:443" {
+		t.Fatalf("--no-edge did not restore public ingress: %+v", rolled.Config)
 	}
 }

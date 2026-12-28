@@ -247,7 +247,11 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 func writeErr(w http.ResponseWriter, status int, code, msg string, fields map[string]string) {
-	writeJSON(w, status, map[string]any{"error": map[string]any{"code": code, "message": msg, "fields": fields, "requestId": ""}})
+	requestID := ""
+	if w != nil {
+		requestID = w.Header().Get("X-Request-ID")
+	}
+	writeJSON(w, status, map[string]any{"error": map[string]any{"code": code, "message": msg, "fields": fields, "requestId": requestID}})
 }
 func decodeJSON(r *http.Request, dst any) error {
 	if ct := r.Header.Get("Content-Type"); ct != "" && !strings.HasPrefix(strings.ToLower(ct), "application/json") {
@@ -386,12 +390,14 @@ func (s *Server) record(r *http.Request, p auth.Principal, tenantUID, projectUID
 	for k, v := range details {
 		auditDetails[k] = v
 	}
-	if _, exists := auditDetails["requestId"]; !exists {
-		if id := requestIDFromContext(r.Context()); id != "" {
-			auditDetails["requestId"] = id
-		}
+	requestID := requestIDFromContext(r.Context())
+	if requestID == "" {
+		requestID = r.Header.Get("X-Request-ID")
 	}
-	_ = s.deps.Audit.Record(r.Context(), domain.AuditEvent{TenantUID: tenantUID, ProjectUID: projectUID, ActorUID: p.UID, Action: action, TargetUID: targetUID, TargetKind: targetKind, Result: result, Details: auditDetails})
+	if _, exists := auditDetails["requestId"]; !exists && requestID != "" {
+		auditDetails["requestId"] = requestID
+	}
+	_ = s.deps.Audit.Record(r.Context(), domain.AuditEvent{TenantUID: tenantUID, ProjectUID: projectUID, ActorUID: p.UID, Action: action, TargetUID: targetUID, TargetKind: targetKind, Result: result, RequestID: requestID, Details: auditDetails})
 }
 
 func (s *Server) routes() {

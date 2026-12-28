@@ -160,12 +160,25 @@ func TestDesiredFromStoreEnforcesDomainOwnershipAndPlatformReservation(t *testin
 		t.Fatalf("cross-tenant domain ownership err=%v", err)
 	}
 
-	ts2 := newEdgeTestStore(t)
-	ts2.addTenant(t, "acme")
-	ts2.addResource(t, "acme", "zone-acme", "network", "dns-zone", "zone", `{"domain":"example.test"}`, map[string]any{"zone": "example.test"})
-	ts2.addResource(t, "acme", "app-acme", "compute", "container-app", "web", `{"image":"nginx:1.29","exposure":"public","host":"minicloud.example.test"}`, map[string]any{"host": "127.0.0.1", "port": float64(20001)})
-	if _, err := DesiredFromStore(context.Background(), ts2.st, testDesiredOptions()); err == nil || !strings.Contains(err.Error(), "plateforme") {
-		t.Fatalf("platform host reservation err=%v", err)
+	for _, host := range []string{"minicloud.example.test", "evil.minicloud.example.test"} {
+		ts2 := newEdgeTestStore(t)
+		ts2.addTenant(t, "acme")
+		ts2.addResource(t, "acme", "zone-acme", "network", "dns-zone", "zone", `{"domain":"example.test"}`, map[string]any{"zone": "example.test"})
+		ts2.addResource(t, "acme", "app-acme", "compute", "container-app", "web", `{"image":"nginx:1.29","exposure":"public","host":"`+host+`"}`, map[string]any{"host": "127.0.0.1", "port": float64(20001)})
+		if _, err := DesiredFromStore(context.Background(), ts2.st, testDesiredOptions()); err == nil || !strings.Contains(err.Error(), "plateforme") {
+			t.Fatalf("platform host/suffix reservation for %s err=%v", host, err)
+		}
+	}
+
+	// A host covered by zones from two different tenants is ambiguous and rejected.
+	ts3 := newEdgeTestStore(t)
+	ts3.addTenant(t, "acme")
+	ts3.addTenant(t, "globex")
+	ts3.addResource(t, "acme", "zone-acme", "network", "dns-zone", "zone", `{"domain":"example.test"}`, map[string]any{"zone": "example.test"})
+	ts3.addResource(t, "globex", "zone-globex", "network", "dns-zone", "zone", `{"domain":"example.test"}`, map[string]any{"zone": "example.test"})
+	ts3.addResource(t, "acme", "app-acme", "compute", "container-app", "web", `{"image":"nginx:1.29","exposure":"public","host":"app.example.test"}`, map[string]any{"host": "127.0.0.1", "port": float64(20001)})
+	if _, err := DesiredFromStore(context.Background(), ts3.st, testDesiredOptions()); err == nil || !strings.Contains(err.Error(), "tenants") {
+		t.Fatalf("ambiguous multi-tenant domain ownership err=%v", err)
 	}
 }
 
@@ -208,6 +221,7 @@ func TestDesiredFromStoreAppliesProfilesAndSecureTenantOverrides(t *testing.T) {
 		`{"image":"x","exposure":"public","host":"bad.acme.example","edge":{"profile":"browser","exceptions":[{"category":"ratelimit","path":"/"}]}}`,
 		`{"image":"x","exposure":"public","host":"bad.acme.example","edge":{"profile":"browser","exceptions":[{"category":"sqli","path":"/../etc"}]}}`,
 		`{"image":"x","exposure":"public","host":"bad.acme.example","edge":{"profile":"browser","exceptions":[{"category":"sqli","path":"/search","skipTls":true}]}}`,
+		`{"image":"x","exposure":"public","host":"bad.acme.example","edge":{"profile":"browser","exceptions":[{"category":"sqli"}]}}`,
 	} {
 		tsBad := newEdgeTestStore(t)
 		tsBad.addTenant(t, "acme")

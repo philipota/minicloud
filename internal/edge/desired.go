@@ -8,10 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/url"
 	"sort"
 	"strings"
 
+	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/store"
 )
 
@@ -145,10 +145,11 @@ func resolvePolicy(profile EdgeProfile, override resourceEdgeSpec) (EdgePolicy, 
 			return EdgePolicy{}, fmt.Errorf("exception WAF refusée: %q", ex.Category)
 		}
 		path := strings.TrimSpace(ex.Path)
-		if path != "" {
-			if err := validateBypassPath(path); err != nil {
-				return EdgePolicy{}, err
-			}
+		if path == "" {
+			return EdgePolicy{}, fmt.Errorf("chemin d'exception WAF requis pour %s", category)
+		}
+		if err := validateBypassPath(path); err != nil {
+			return EdgePolicy{}, err
 		}
 		exemptions = append(exemptions, EdgeExploitExemption{Category: category, Path: path})
 	}
@@ -173,7 +174,7 @@ func resolvePolicy(profile EdgeProfile, override resourceEdgeSpec) (EdgePolicy, 
 
 func rateLimitName(tenantUID, host string) string {
 	sum := sha256.Sum256([]byte(strings.TrimSpace(tenantUID) + "|" + strings.ToLower(strings.TrimSpace(host))))
-	return "mc-" + hex.EncodeToString(sum[:8])
+	return corvusManagedPrefix + hex.EncodeToString(sum[:8])
 }
 
 func outputPort(value any) int {
@@ -197,6 +198,10 @@ func outputPort(value any) int {
 }
 
 func DesiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions) (EdgeDesired, error) {
+	return desiredFromStore(ctx, st, opts, false)
+}
+
+func desiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions, lenient bool) (EdgeDesired, error) {
 	desired := EdgeDesired{
 		InternalUpstream: EdgeUpstream{Scheme: "http", Host: strings.TrimSpace(opts.InternalUpstreamHost), Port: opts.InternalUpstreamPort},
 		TrustedProxies:   uniqueSorted(opts.TrustedProxies),
@@ -219,17 +224,7 @@ func DesiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions)
 		return desired, err
 	}
 	zones := map[string][]string{}
-	platformHost := ""
-	if raw := strings.TrimSpace(opts.PublicURL); raw != "" {
-		u, err := url.Parse(raw)
-		if err != nil || u.Hostname() == "" {
-			return desired, fmt.Errorf("publicUrl invalide: %q", raw)
-		}
-		host, herr := normalizeEdgeHost(u.Hostname())
-		if herr == nil && host != "localhost" && !strings.HasSuffix(host, ".localhost") {
-			platformHost = host
-		}
-	}
+	platformHost := PublicHost(opts.PublicURL)
 	seenHosts := map[string]string{}
 	if platformHost != "" {
 		seenHosts[platformHost] = "plateforme"
@@ -263,14 +258,22 @@ func DesiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions)
 		if err != nil {
 			return desired, err
 		}
-		platformPolicy := policy
-		platformPolicy.BypassPaths = uniqueSorted(append([]string(nil), policy.BypassPaths...))
 		desired.Routes = append(desired.Routes, EdgeRoute{
-			Host: platformHost, Kind: "platform", Platform: true, Profile: "browser", Policy: platformPolicy,
-			RateLimit:      EdgeRateLimit{Name: rateLimitName("", platformHost), RequestsPerMinute: platformPolicy.RequestsPerMinute, Burst: platformPolicy.Burst, MaxConnections: platformPolicy.MaxConnections, Host: platformHost},
+			Host: platformHost, Kind: "platform", Platform: true, Profile: "browser", Policy: policy,
+			RateLimit:      EdgeRateLimit{Name: rateLimitName("", platformHost), RequestsPerMinute: policy.RequestsPerMinute, Burst: policy.Burst, MaxConnections: policy.MaxConnections, Host: platformHost},
 			UpstreamScheme: desired.InternalUpstream.Scheme, UpstreamHost: desired.InternalUpstream.Host, UpstreamPort: desired.InternalUpstream.Port,
 			ACMEEmail: strings.TrimSpace(opts.ACMEEmail),
 		})
+	}
+
+	reject := func(r domain.Resource, host string, reason error) error {
+		if !lenient {
+			return reason
+		}
+		desired.Rejected = append(desired.Rejected, EdgeRejected{
+			ResourceUID: r.UID, TenantUID: r.TenantUID, Host: host, Reason: reason.Error(),
+		})
+		return nil
 	}
 
 	for _, r := range items {
@@ -280,15 +283,22 @@ func DesiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions)
 		var spec resourcePublicSpec
 		if len(r.Spec) > 0 {
 			if err := json.Unmarshal(r.Spec, &spec); err != nil {
-				return desired, fmt.Errorf("spec ressource %s invalide: %w", r.UID, err)
+				if rerr := reject(r, "", fmt.Errorf("spec ressource %s invalide: %w", r.UID, err)); rerr != nil {
+					return desired, rerr
+				}
+				continue
 			}
 		}
 		if !strings.EqualFold(strings.TrimSpace(spec.Exposure), "public") {
 			continue
 		}
-		host, err := normalizeEdgeHost(spec.Host)
+		rawHost := strings.TrimSpace(spec.Host)
+		host, err := normalizeEdgeHost(rawHost)
 		if err != nil {
-			return desired, fmt.Errorf("ressource publique %s: %w", r.UID, err)
+			if rerr := reject(r, rawHost, fmt.Errorf("ressource publique %s: %w", r.UID, err)); rerr != nil {
+				return desired, rerr
+			}
+			continue
 		}
 		port := outputPort(r.Outputs["port"])
 		if port <= 0 {
@@ -296,29 +306,56 @@ func DesiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions)
 			continue
 		}
 		if port > 65535 {
-			return desired, fmt.Errorf("port public invalide pour %s: %d", host, port)
+			if rerr := reject(r, host, fmt.Errorf("port public invalide pour %s: %d", host, port)); rerr != nil {
+				return desired, rerr
+			}
+			continue
+		}
+		if IsReservedPlatformHost(host, platformHost) {
+			if rerr := reject(r, host, fmt.Errorf("hôte réservé à la plateforme: %s", host)); rerr != nil {
+				return desired, rerr
+			}
+			continue
 		}
 		if owner, exists := seenHosts[host]; exists {
 			if owner == "plateforme" || owner == "" {
-				return desired, fmt.Errorf("hôte réservé à la plateforme: %s", host)
+				if rerr := reject(r, host, fmt.Errorf("hôte réservé à la plateforme: %s", host)); rerr != nil {
+					return desired, rerr
+				}
+				continue
 			}
-			return desired, fmt.Errorf("hôte déjà utilisé par une autre ressource: %s", host)
-		}
-		if platformHost != "" && host == platformHost {
-			return desired, fmt.Errorf("hôte réservé à la plateforme: %s", host)
+			if rerr := reject(r, host, fmt.Errorf("hôte déjà utilisé par une autre ressource: %s", host)); rerr != nil {
+				return desired, rerr
+			}
+			continue
 		}
 		if !domainOwnedByTenant(host, zones[r.TenantUID]) {
-			return desired, fmt.Errorf("domaine non possédé par le tenant %s: %s", r.TenantUID, host)
+			if rerr := reject(r, host, fmt.Errorf("domaine non possédé par le tenant %s: %s", r.TenantUID, host)); rerr != nil {
+				return desired, rerr
+			}
+			continue
+		}
+		if ambiguousDomain(host, r.TenantUID, zones) {
+			if rerr := reject(r, host, fmt.Errorf("domaine revendiqué par plusieurs tenants: %s", host)); rerr != nil {
+				return desired, rerr
+			}
+			continue
 		}
 		override, err := parseResourceEdgeSpec(spec.Edge)
 		if err != nil {
-			return desired, fmt.Errorf("ressource %s: %w", r.UID, err)
+			if rerr := reject(r, host, fmt.Errorf("ressource %s: %w", r.UID, err)); rerr != nil {
+				return desired, rerr
+			}
+			continue
 		}
 		profileName := defaultProfileFor(r.Provider, r.Type, r.Name)
 		profile, _ := LookupProfile(profileName)
 		policy, err := resolvePolicy(profile, override)
 		if err != nil {
-			return desired, fmt.Errorf("ressource %s: %w", r.UID, err)
+			if rerr := reject(r, host, fmt.Errorf("ressource %s: %w", r.UID, err)); rerr != nil {
+				return desired, rerr
+			}
+			continue
 		}
 		seenHosts[host] = r.TenantUID
 		desired.Routes = append(desired.Routes, EdgeRoute{
@@ -337,12 +374,22 @@ func DesiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions)
 	// Generate per-host explicit bypass exceptions for non-capacity checks.
 	skipSet := []string{"under_attack", "challenge", "body"}
 	for _, route := range desired.Routes {
+		hostSum := sha256.Sum256([]byte(route.Host))
+		hostTag := hex.EncodeToString(hostSum[:4])
 		for _, path := range route.Policy.BypassPaths {
 			if err := validateBypassPath(path); err != nil {
 				return desired, err
 			}
+			slug := strings.Trim(strings.ReplaceAll(strings.TrimPrefix(path, "/"), "/", "-"), "-")
+			if len(slug) > 64 {
+				slug = slug[:64]
+			}
+			name := corvusManagedPrefix + "bypass-" + hostTag
+			if slug != "" {
+				name += "-" + slug
+			}
 			desired.Exceptions = append(desired.Exceptions, EdgeException{
-				Name:      "mc-bypass-" + strings.ReplaceAll(strings.TrimPrefix(path, "/"), "/", "-"),
+				Name:      name,
 				Reason:    "MiniCloud platform bypass for " + path + " (" + route.Profile + ")",
 				Host:      route.Host,
 				TenantUID: route.TenantUID,
@@ -359,6 +406,18 @@ func DesiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions)
 	})
 	desired.Revision = desiredRevision(desired)
 	return desired, nil
+}
+
+func ambiguousDomain(host, tenantUID string, zones map[string][]string) bool {
+	for other, domains := range zones {
+		if other == tenantUID {
+			continue
+		}
+		if domainOwnedByTenant(host, domains) {
+			return true
+		}
+	}
+	return false
 }
 
 func domainOwnedByTenant(host string, domains []string) bool {

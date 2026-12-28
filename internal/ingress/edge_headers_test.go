@@ -197,3 +197,41 @@ func TestStaticPlatformRouteSurvivesStoreSync(t *testing.T) {
 		t.Fatal("invalid static host accepted")
 	}
 }
+
+func TestStaticPlatformRouteWinsOverLegacyConflictingResource(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open("file:" + t.TempDir() + "/s.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	staticUp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("platform")) }))
+	defer staticUp.Close()
+	tenantUp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("tenant")) }))
+	defer tenantUp.Close()
+	ten, proj, grp := "t1", "p1", "g1"
+	_ = st.CreateTenant(ctx, domain.Tenant{UID: ten, Name: "acme"})
+	_ = st.CreateProject(ctx, domain.Project{UID: proj, TenantUID: ten, Name: "prod"})
+	_ = st.CreateResourceGroup(ctx, domain.ResourceGroup{UID: grp, ProjectUID: proj, Name: "apps"})
+	res := domain.Resource{UID: "u-conflict", ID: "acme/prod/apps/compute/container-app/x", Name: "x", Provider: "compute", Type: "container-app", APIVersion: "v1", Tenant: "acme", TenantUID: ten, Project: "prod", ProjectUID: proj, ResourceGroup: "apps", GroupUID: grp, Location: "local", Plan: "small", Spec: json.RawMessage(`{"image":"x","exposure":"public","host":"minicloud.example.test"}`), Outputs: map[string]any{"host": "127.0.0.1", "port": float64(20001)}}
+	if err := st.CreateResource(ctx, res); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	if err := s.SetStaticRoutes(map[string]string{"minicloud.example.test": strings.TrimPrefix(staticUp.URL, "http://")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SyncOnce(ctx, st, s); err != nil {
+		t.Fatalf("legacy conflict stalled ingress sync: %v", err)
+	}
+	req := httptest.NewRequest("GET", "http://minicloud.example.test/", nil)
+	req.Host = "minicloud.example.test"
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != 200 || rec.Body.String() != "platform" {
+		t.Fatalf("static platform route lost conflict: %d %q", rec.Code, rec.Body.String())
+	}
+}

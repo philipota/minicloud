@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -204,7 +205,11 @@ func (opts InstallOptions) configFrom(existing *InstallConfig) InstallConfig {
 	cfg.IngressHTTPListen = firstNonEmpty(opts.IngressHTTPListen, cfg.IngressHTTPListen)
 	cfg.IngressHTTPSListen = firstNonEmpty(opts.IngressHTTPSListen, cfg.IngressHTTPSListen)
 	// New installs, updates and legacy-config migrations activate the edge
-	// automatically. --no-edge is an explicit per-operation opt-out.
+	// automatically. --no-edge is an explicit per-operation opt-out and restores
+	// the pre-edge public ingress listeners.
+	previousEdge := existing != nil && existing.EdgeEnabled
+	rawHTTP := firstNonEmpty(opts.IngressHTTPListen, cfg.IngressHTTPListen)
+	rawHTTPS := firstNonEmpty(opts.IngressHTTPSListen, cfg.IngressHTTPSListen)
 	cfg.EdgeEnabled = !opts.NoEdge
 	cfg.EdgeImage = firstNonEmpty(opts.EdgeImage, cfg.EdgeImage, edge.DefaultCorvusImage)
 	if len(opts.EdgeTrustedProxies) > 0 {
@@ -212,8 +217,27 @@ func (opts InstallOptions) configFrom(existing *InstallConfig) InstallConfig {
 	}
 	cfg.EdgeAdminEmail = firstNonEmpty(opts.EdgeAdminEmail, cfg.EdgeAdminEmail, edge.DefaultEdgeAdminEmail)
 	if cfg.EdgeEnabled {
-		cfg.IngressHTTPListen = edge.NormalizeInternalIngressListen(cfg.IngressHTTPListen)
+		if existing == nil || !previousEdge {
+			prevHTTP := rawHTTP
+			if prevHTTP == "" || edge.IsInternalIngressListen(prevHTTP) {
+				prevHTTP = "0.0.0.0:80"
+			}
+			prevHTTPS := rawHTTPS
+			if prevHTTPS == "" || edge.IsInternalIngressListen(prevHTTPS) || isLoopbackHTTPSListen(prevHTTPS) {
+				prevHTTPS = "0.0.0.0:443"
+			}
+			cfg.EdgePreviousIngressHTTPListen = prevHTTP
+			cfg.EdgePreviousIngressHTTPSListen = prevHTTPS
+		}
+		cfg.IngressHTTPListen = edge.NormalizeInternalIngressListen(rawHTTP)
 		cfg.IngressHTTPSListen = ""
+		cfg.ACMEEmail = edge.NormalizeACMEEmail(cfg.ACMEEmail, cfg.AdminEmail, cfg.EdgeAdminEmail)
+	} else if previousEdge {
+		cfg.IngressHTTPListen = firstNonEmpty(opts.IngressHTTPListen, existing.EdgePreviousIngressHTTPListen, "0.0.0.0:80")
+		cfg.IngressHTTPSListen = firstNonEmpty(opts.IngressHTTPSListen, existing.EdgePreviousIngressHTTPSListen, "0.0.0.0:443")
+	} else {
+		cfg.IngressHTTPListen = rawHTTP
+		cfg.IngressHTTPSListen = rawHTTPS
 	}
 	cfg.ACMEEmail = firstNonEmpty(opts.ACMEEmail, cfg.ACMEEmail)
 	cfg.TLSCertFile = firstNonEmpty(opts.TLSCertFile, cfg.TLSCertFile)
@@ -252,6 +276,15 @@ func (opts InstallOptions) configFrom(existing *InstallConfig) InstallConfig {
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+func isLoopbackHTTPSListen(listen string) bool {
+	host, port, err := net.SplitHostPort(strings.TrimSpace(listen))
+	if err != nil || port == "" {
+		return false
+	}
+	ip := net.ParseIP(strings.TrimSpace(host))
+	return ip != nil && ip.IsLoopback()
 }
 
 func firstNonEmpty(values ...string) string {

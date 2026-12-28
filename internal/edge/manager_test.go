@@ -257,6 +257,65 @@ func TestEdgeManagerSyncBuildsDesiredStateAndBootstrapsOnDemand(t *testing.T) {
 	}
 }
 
+func TestEdgeManagerSyncQuarantinesInvalidPublicResourceAndContinues(t *testing.T) {
+	ctx := context.Background()
+	cfg, _, gw, st := testManagerConfig(t)
+	gw.notBootstrapped = false
+	ts := &testStore{st: st, tenantUIDs: map[string]string{}}
+	ts.addTenant(t, "acme")
+	ts.addResource(t, "acme", "zone-acme", "network", "dns-zone", "zone", `{"domain":"acme.example"}`, map[string]any{"zone": "acme.example"})
+	ts.addResource(t, "acme", "bad-acme", "compute", "container-app", "bad", `{"image":"nginx","exposure":"public","host":"evil.other.example"}`, map[string]any{"host": "127.0.0.1", "port": float64(20001)})
+	ts.addResource(t, "acme", "ok-acme", "compute", "container-app", "ok", `{"image":"nginx","exposure":"public","host":"ok.acme.example"}`, map[string]any{"host": "127.0.0.1", "port": float64(20002)})
+	mgr, err := NewManager(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outcome, err := mgr.Sync(ctx)
+	if err != nil {
+		t.Fatalf("one invalid tenant resource must not stall global sync: %v", err)
+	}
+	if len(outcome.Desired.Rejected) != 1 || outcome.Desired.Rejected[0].ResourceUID != "bad-acme" {
+		t.Fatalf("rejected resources=%+v", outcome.Desired.Rejected)
+	}
+	if len(gw.lastDesired.Routes) != 2 {
+		t.Fatalf("valid routes not synchronized: %+v", gw.lastDesired.Routes)
+	}
+}
+
+func TestEdgeManagerSyncFailureIsVisibleInHealthStatus(t *testing.T) {
+	ctx := context.Background()
+	cfg, _, gw, st := testManagerConfig(t)
+	gw.notBootstrapped = false
+	gw.syncErr = ErrUnavailable
+	ts := &testStore{st: st, tenantUIDs: map[string]string{}}
+	ts.addTenant(t, "acme")
+	mgr, err := NewManager(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Sync(ctx); err == nil {
+		t.Fatal("expected sync failure")
+	}
+	raw, err := st.GetSetting(ctx, SettingEdgeSync)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw.Value), `"status":"Failed"`) || !strings.Contains(string(raw.Value), "edge gateway unavailable") {
+		t.Fatalf("sync failure not stored: %s", raw.Value)
+	}
+	gw.health = EdgeHealth{Provider: "fake-edge", Available: true, Version: "1.2.3", CheckedAt: time.Now().UTC()}
+	if _, err := mgr.Health(ctx); err != nil {
+		t.Fatal(err)
+	}
+	statusRaw, err := st.GetSetting(ctx, SettingEdgeStatus)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(statusRaw.Value), `"syncStatus":"Failed"`) {
+		t.Fatalf("health status hides failed sync: %s", statusRaw.Value)
+	}
+}
+
 func TestEdgeManagerHealthAndJobsStoreStatus(t *testing.T) {
 	ctx := context.Background()
 	cfg, _, gw, st := testManagerConfig(t)

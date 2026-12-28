@@ -44,6 +44,23 @@ func TestHealthAggregatesEdgeStatusWhenConfigured(t *testing.T) {
 	if got := body["status"]; got != "unavailable" && got != "degraded" {
 		t.Fatalf("overall health status=%v want degraded/unavailable: %s", got, mustJSON(body))
 	}
+	for _, tc := range []struct {
+		name, value string
+	}{
+		{"setup required", `{"provider":"corvus","available":true,"setupRequired":true,"runtime":{"running":true}}`},
+		{"failed sync", `{"provider":"corvus","available":true,"version":"1.12.2","syncStatus":"Failed","syncError":"config_rejected","runtime":{"running":true}}`},
+	} {
+		if err := e.st.SaveSetting(ctx, domain.Setting{Section: "edge/status", UpdatedBy: "edge", Value: json.RawMessage(tc.value)}); err != nil {
+			t.Fatal(err)
+		}
+		st, body, _ := e.do("GET", "/api/v1/health", e.ownerToken, nil, nil)
+		if st != 200 {
+			t.Fatalf("%s: health=%d %v", tc.name, st, body)
+		}
+		if got := body["status"]; got != "degraded" && got != "unavailable" {
+			t.Fatalf("%s: health status=%v want degraded/unavailable: %s", tc.name, got, mustJSON(body))
+		}
+	}
 }
 
 func TestServerPropagatesRequestIDToResponseAndAudit(t *testing.T) {
@@ -64,6 +81,9 @@ func TestServerPropagatesRequestIDToResponseAndAudit(t *testing.T) {
 	for _, ev := range events {
 		if ev.Action == "projects.create" {
 			found = true
+			if ev.RequestID != rid {
+				t.Fatalf("audit event RequestID=%q want %q", ev.RequestID, rid)
+			}
 			if got, _ := ev.Details["requestId"].(string); got != rid {
 				t.Fatalf("audit requestId=%q want %q details=%v", got, rid, ev.Details)
 			}
@@ -71,5 +91,21 @@ func TestServerPropagatesRequestIDToResponseAndAudit(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("projects.create audit event missing: %+v", events)
+	}
+}
+
+func TestServerErrorBodyIncludesRequestID(t *testing.T) {
+	e := newEnv(t)
+	const rid = "fedcba9876543210fedcba9876543210"
+	st, body, header := e.do("GET", "/api/v1/health", "", nil, map[string]string{"X-Request-ID": rid})
+	if st != 401 {
+		t.Fatalf("unauthenticated status=%d", st)
+	}
+	if header.Get("X-Request-ID") != rid {
+		t.Fatalf("response request id=%q", header.Get("X-Request-ID"))
+	}
+	errObj, _ := body["error"].(map[string]any)
+	if errObj["requestId"] != rid {
+		t.Fatalf("error body requestId=%v want %q: %v", errObj["requestId"], rid, body)
 	}
 }

@@ -47,6 +47,9 @@ func (s *Server) edgeHealthProbe(ctx context.Context) (healthProbe, bool) {
 		if err := json.Unmarshal(raw.Value, &status); err != nil {
 			return observability.ComponentStatus{Status: observability.StatusDegraded, Message: "statut edge invalide"}
 		}
+		if status.SetupRequired {
+			return observability.ComponentStatus{Status: observability.StatusDegraded, Message: "configuration edge requise"}
+		}
 		if status.Error != "" || !status.Available {
 			message := sanitizeEdgeHealthMessage(status.Error)
 			if message == "" {
@@ -56,6 +59,13 @@ func (s *Server) edgeHealthProbe(ctx context.Context) (healthProbe, bool) {
 		}
 		if !status.Runtime.Running {
 			return observability.ComponentStatus{Status: observability.StatusDegraded, Message: "runtime edge arrêté"}
+		}
+		if strings.EqualFold(strings.TrimSpace(status.SyncStatus), "Failed") {
+			message := "synchronisation edge en échec"
+			if detail := sanitizeEdgeHealthMessage(status.SyncError); detail != "" {
+				message += ": " + detail
+			}
+			return observability.ComponentStatus{Status: observability.StatusDegraded, Message: message}
 		}
 		provider := strings.TrimSpace(status.Provider)
 		if provider == "" {

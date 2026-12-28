@@ -57,7 +57,10 @@ func RoutesFromStore(ctx context.Context, st *store.Store) (map[string]string, e
 			if host, herr := normalizeHost(spec.Host); herr == nil {
 				if port := outputPort(r.Outputs["port"]); port > 0 {
 					if _, exists := routes[host]; exists {
-						return nil, fmt.Errorf("hôte déjà utilisé par une autre ressource: %s", host)
+						// Legacy duplicate resource: keep the first valid route instead of
+						// stalling every ingress reconciliation. New admission checks reject
+						// duplicates at resource creation/update.
+						continue
 					}
 					routes[host] = net.JoinHostPort(targetHost, fmt.Sprintf("%d", port))
 				}
@@ -109,9 +112,7 @@ func SyncOnce(ctx context.Context, st *store.Store, srv *Server) error {
 		return err
 	}
 	for host, target := range srv.staticRoutesSnapshot() {
-		if existing, exists := routes[host]; exists && existing != target {
-			return fmt.Errorf("hôte déjà utilisé par une route statique et une ressource: %s", host)
-		}
+		// Platform static routes always win over legacy conflicting resources.
 		routes[host] = target
 	}
 	return srv.UpdateRoutes(ctx, routes)

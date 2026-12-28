@@ -97,12 +97,22 @@ type EdgeException struct {
 type EdgeDesired struct {
 	Routes           []EdgeRoute     `json:"routes"`
 	Exceptions       []EdgeException `json:"exceptions"`
+	Rejected         []EdgeRejected  `json:"rejected,omitempty"`
 	TrustedProxies   []string        `json:"trustedProxies,omitempty"`
 	RealIPHeader     string          `json:"realIpHeader"`
 	AutobanExempt    []string        `json:"autobanExempt"`
 	AdminEmail       string          `json:"adminEmail,omitempty"`
 	InternalUpstream EdgeUpstream    `json:"internalUpstream"`
 	Revision         string          `json:"revision"`
+}
+
+// EdgeRejected records a public resource quarantined during lenient
+// reconciliation because its host/domain/edge override is invalid.
+type EdgeRejected struct {
+	ResourceUID string `json:"resourceUid"`
+	TenantUID   string `json:"tenantUid,omitempty"`
+	Host        string `json:"host,omitempty"`
+	Reason      string `json:"reason"`
 }
 
 type EdgeUpstream struct {

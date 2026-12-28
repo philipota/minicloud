@@ -166,9 +166,9 @@ func edgeSpecProp() map[string]any {
 					"type": "object", "additionalProperties": false,
 					"properties": map[string]any{
 						"category": map[string]any{"type": "string", "enum": categories},
-						"path":     map[string]any{"type": "string", "maxLength": 200, "pattern": `^(/[A-Za-z0-9._~/-]*)?$`},
+						"path":     map[string]any{"type": "string", "minLength": 1, "maxLength": 200, "pattern": `^/[A-Za-z0-9._~/-]+$`},
 					},
-					"required": []string{"category"},
+					"required": []string{"category", "path"},
 				},
 			},
 		},

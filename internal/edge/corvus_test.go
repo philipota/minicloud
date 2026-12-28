@@ -358,6 +358,7 @@ func (f *fakeCorvusState) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		write(200, f.network)
 	case r.Method == http.MethodGet && path == "/api/settings/network":
+		if !requireSession() { return }
 		write(200, f.network)
 	case r.Method == http.MethodGet && path == "/api/settings/autoban":
 		if !requireBearer() {
@@ -604,6 +605,9 @@ func TestCorvusAdapterSyncAppliesPoliciesExceptionsAndRollsBack(t *testing.T) {
 		}
 	}
 	app := hostsByDomain["app.acme.example"]
+	if cr, _ := app["certificate_request"].(map[string]any); cr["email"] != "admin@example.test" {
+		t.Fatalf("certificate_request missing/wrong: %v", app["certificate_request"])
+	}
 	exempt, _ := app["exploit_exempt"].([]any)
 	if len(exempt) != 1 {
 		t.Fatalf("app exploit_exempt=%v", app["exploit_exempt"])
@@ -688,6 +692,66 @@ func TestCorvusAdapterSyncAppliesPoliciesExceptionsAndRollsBack(t *testing.T) {
 	if fake.rollbackTarget != res2.DeploymentID {
 		t.Fatalf("rollback target=%d want previous deployment %d", fake.rollbackTarget, res2.DeploymentID)
 	}
+}
+
+func TestCorvusAdapterHealthReportsSetupRequiredAsNotAvailable(t *testing.T) {
+	ctx := context.Background()
+	_, ts := newFakeCorvus(t)
+	sec := newTestSecretService(t)
+	adapter, err := NewCorvusAdapter(CorvusConfig{BaseURL: ts.URL, AdminEmail: "edge@example.test", SecretStore: sec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	health, err := adapter.Health(ctx)
+	if err != nil {
+		t.Fatalf("health setup required: %v", err)
+	}
+	if !health.SetupRequired || health.Available {
+		t.Fatalf("setup_required must not report available: %+v", health)
+	}
+}
+
+func TestCorvusAdapterSyncPreservesUnmanagedManualObjects(t *testing.T) {
+	ctx := context.Background()
+	fake, ts := newFakeCorvus(t)
+	fake.setupToken = "__accept_posted__"
+	fake.nextID = 20
+	fake.rateLimits = []map[string]any{{"id": float64(99), "name": "mc-manual", "requests_per_minute": float64(10), "burst": float64(1)}}
+	fake.exceptions = []map[string]any{{
+		"id": float64(98), "name": "mc-manual", "reason": "manual", "enabled": true, "scope": "hosts",
+		"host_ids": []any{float64(123)}, "origin": map[string]any{"kind": "manual"},
+		"match": map[string]any{"groups": []any{[]any{map[string]any{"field": "http.path_normalized", "operator": "under", "value": []any{"/manual"}}}}},
+		"skips": []any{"challenge"},
+	}}
+	sec := newTestSecretService(t)
+	adapter, err := NewCorvusAdapter(CorvusConfig{BaseURL: ts.URL, AdminEmail: "edge@example.test", SecretStore: sec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.Bootstrap(ctx); err != nil {
+		t.Fatal(err)
+	}
+	desired := EdgeDesired{
+		Revision: "rev-manual", RealIPHeader: "X-Forwarded-For",
+		InternalUpstream: EdgeUpstream{Scheme: "http", Host: "127.0.0.1", Port: 18080},
+		Routes: []EdgeRoute{{Host: "app.acme.example", TenantUID: "t-acme", Kind: "tenant-resource", Profile: "browser",
+			Policy: EdgePolicy{Profile: "browser", TLSForced: true, WAFEnabled: true, RequestsPerMinute: 600, Burst: 120, MaxConnections: 100, MaxUploadMB: 64, BodyInspection: "block", UnderAttack: "auto", SecurityHeaders: "basic", UpstreamTimeoutSeconds: 60, WebSocket: true},
+			RateLimit: EdgeRateLimit{Name: "mc-edge-managed", RequestsPerMinute: 600, Burst: 120, MaxConnections: 100, Host: "app.acme.example"},
+			UpstreamScheme: "http", UpstreamHost: "127.0.0.1", UpstreamPort: 18080, ACMEEmail: "admin@example.test"}},
+	}
+	if _, err := adapter.Sync(ctx, desired); err != nil {
+		t.Fatal(err)
+	}
+	foundRate := false
+	for _, rl := range fake.rateLimits {
+		if rl["name"] == "mc-manual" { foundRate = true }
+	}
+	if !foundRate { t.Fatal("unmanaged mc- rate limit was deleted") }
+	foundExc := false
+	for _, ex := range fake.exceptions {
+		if ex["name"] == "mc-manual" { foundExc = true }
+	}
+	if !foundExc { t.Fatal("unmanaged mc- exception was deleted") }
 }
 
 func TestCorvusAdapterHealthSummarizesGatewayState(t *testing.T) {

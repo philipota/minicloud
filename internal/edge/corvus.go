@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/philipota/minicloud/internal/domain"
@@ -61,6 +62,9 @@ type CorvusAdapter struct {
 	adminEmail string
 	secrets    SecretStore
 	client     *http.Client
+
+	sessionMu     sync.Mutex
+	sessionCookie string
 }
 
 func NewCorvusAdapter(cfg CorvusConfig) (*CorvusAdapter, error) {
@@ -259,6 +263,49 @@ func (a *CorvusAdapter) storeAPIToken(ctx context.Context, token string) error {
 	return nil
 }
 
+func (a *CorvusAdapter) setSessionCookie(cookie string) {
+	a.sessionMu.Lock()
+	a.sessionCookie = cookie
+	a.sessionMu.Unlock()
+}
+
+func (a *CorvusAdapter) cachedSessionCookie() string {
+	a.sessionMu.Lock()
+	defer a.sessionMu.Unlock()
+	return a.sessionCookie
+}
+
+// sessionRequestJSON performs a session-authenticated call, including for
+// GET /api/settings/network which the security spec classifies as admin
+// session-only even though some Corvus versions accept viewer tokens on GET.
+func (a *CorvusAdapter) sessionRequestJSON(ctx context.Context, method, path string, body any, out any) error {
+	cookie := a.cachedSessionCookie()
+	if cookie == "" {
+		var err error
+		cookie, err = a.loginSession(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		_, err := a.doJSON(ctx, method, path, body, corvusAuth{Cookie: cookie, CSRF: method != http.MethodGet && method != http.MethodHead}, out)
+		if err == nil {
+			return nil
+		}
+		var apiErr *CorvusAPIError
+		if attempt == 0 && errors.As(err, &apiErr) && (apiErr.StatusCode == http.StatusUnauthorized || apiErr.Code == "session_required" || apiErr.Code == "unauthorized") {
+			a.setSessionCookie("")
+			cookie, err = a.loginSession(ctx)
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		return err
+	}
+	return errors.New("corvus: session admin refusée")
+}
+
 func (a *CorvusAdapter) loginSession(ctx context.Context) (string, error) {
 	password, err := a.ensureSecret(ctx, SecretRefCorvusAdminPassword, 32)
 	if err != nil {
@@ -275,6 +322,7 @@ func (a *CorvusAdapter) loginSession(ctx context.Context) (string, error) {
 	if cookie == "" {
 		return "", errors.New("corvus: session admin absente après login")
 	}
+	a.setSessionCookie(cookie)
 	return cookie, nil
 }
 
@@ -357,6 +405,9 @@ func (a *CorvusAdapter) Bootstrap(ctx context.Context) (EdgeBootstrapResult, err
 		if err != nil {
 			return result, err
 		}
+	}
+	if cookie != "" {
+		a.setSessionCookie(cookie)
 	}
 	token, err := a.createAPIToken(ctx, cookie)
 	if err != nil {
@@ -501,7 +552,7 @@ func (a *CorvusAdapter) Sync(ctx context.Context, desired EdgeDesired) (EdgeSync
 		return result, err
 	}
 	var network map[string]any
-	if _, err := a.doJSON(ctx, http.MethodGet, "/api/settings/network", nil, bearerAuth, &network); err != nil {
+	if err := a.sessionRequestJSON(ctx, http.MethodGet, "/api/settings/network", nil, &network); err != nil {
 		return result, err
 	}
 	var autoban map[string]any
@@ -697,12 +748,8 @@ func (a *CorvusAdapter) Sync(ctx context.Context, desired EdgeDesired) (EdgeSync
 	// 4) Network/trusted proxy settings (session-only endpoint, only touched on drift).
 	wantProxies := append([]string(nil), desired.TrustedProxies...)
 	if !valuesEqual(network["trusted_proxies"], wantProxies) || !strings.EqualFold(fmt.Sprint(network["real_ip_header"]), desired.RealIPHeader) {
-		cookie, err := a.loginSession(ctx)
-		if err != nil {
-			return failWithRollback("session admin pour réglages réseau", err)
-		}
 		payload := map[string]any{"trusted_proxies": wantProxies, "real_ip_header": desired.RealIPHeader}
-		if _, err := a.doJSON(ctx, http.MethodPut, "/api/settings/network", payload, corvusAuth{Cookie: cookie, CSRF: true}, nil); err != nil {
+		if err := a.sessionRequestJSON(ctx, http.MethodPut, "/api/settings/network", payload, nil); err != nil {
 			return failWithRollback("mise à jour réglages réseau Corvus", err)
 		}
 		changed = true
@@ -748,19 +795,8 @@ func (a *CorvusAdapter) Sync(ctx context.Context, desired EdgeDesired) (EdgeSync
 	for _, ex := range exceptions {
 		name, _ := ex["name"].(string)
 		key, ok := corvusExceptionKey(ex)
-		if !ok || !strings.HasPrefix(name, "mc-") || desiredExceptionKeys[key] {
+		if !ok || !strings.HasPrefix(name, corvusManagedPrefix) || !corvusManagedException(ex) || desiredExceptionKeys[key] {
 			continue
-		}
-		// Exception belonging to a host that was removed or no longer desired.
-		stillHost := false
-		for _, id := range hostIDs {
-			if id == key.hostID {
-				stillHost = true
-				break
-			}
-		}
-		if stillHost {
-			// Same host still exists but bypass removed: delete by key absence.
 		}
 		if _, err := a.doJSON(ctx, http.MethodDelete, "/api/security-exceptions/"+strconv.FormatInt(mapInt64(ex["id"]), 10), nil, bearerAuth, nil); err != nil {
 			return failWithRollback("suppression exception obsolète", err)
@@ -769,7 +805,7 @@ func (a *CorvusAdapter) Sync(ctx context.Context, desired EdgeDesired) (EdgeSync
 	}
 	for _, rl := range rateLimits {
 		name, _ := rl["name"].(string)
-		if !strings.HasPrefix(name, "mc-") || desiredRates[name] {
+		if !strings.HasPrefix(name, corvusManagedPrefix) || desiredRates[name] {
 			continue
 		}
 		if _, err := a.doJSON(ctx, http.MethodDelete, "/api/rate-limits/"+strconv.FormatInt(mapInt64(rl["id"]), 10), nil, bearerAuth, nil); err != nil {
@@ -891,6 +927,12 @@ func corvusExceptionKey(ex map[string]any) (struct {
 	return key, key.name != "" && key.hostID > 0 && key.path != ""
 }
 
+func corvusManagedException(ex map[string]any) bool {
+	origin, _ := ex["origin"].(map[string]any)
+	kind, _ := origin["kind"].(string)
+	return kind == corvusExceptionOriginKind
+}
+
 func exceptionMatches(existing, payload map[string]any) bool {
 	for _, key := range []string{"name", "reason", "enabled", "scope", "host_ids", "match", "skips"} {
 		want, ok := payload[key]
@@ -913,8 +955,8 @@ func (a *CorvusAdapter) Health(ctx context.Context) (EdgeHealth, error) {
 	if _, err := a.doJSON(ctx, http.MethodGet, "/api/status", nil, corvusAuth{}, &status); err != nil {
 		return health, err
 	}
-	health.Available = true
 	health.SetupRequired = status.SetupRequired
+	health.Available = !status.SetupRequired
 	health.Version = status.Version
 	if status.SetupRequired {
 		return health, nil

@@ -484,8 +484,10 @@ Internet → Corvus (80/443, TLS/ACME, WAF, rate limits, autoban, challenge)
   la possession du domaine via les ressources `network/dns-zone` du tenant,
   pousse les hôtes, politiques et exceptions via l'API REST, déploie via
   `/api/deployments` et **rollback automatiquement** vers le dernier déploiement
-  actif en cas de configuration invalide. `edge-health` publie l'état
-  (version, bans, certificats, erreurs upstream, métriques) dans
+  actif en cas de configuration invalide. Un contact ACME valide est dérivé
+  automatiquement de `adminEmail`/`edgeAdminEmail` si `acmeEmail` est vide.
+  `edge-health` publie l'état (version, bans, certificats, erreurs upstream,
+  métriques, configuration requise, dernier sync réussi/échoué) dans
   `edge/status`, agrégé par `/api/v1/health`, `/api/v1/health/details` et
   `/metrics`.
 - **Ingress interne** : en mode edge, `ingressHttpListen` est normalisé sur
@@ -502,13 +504,20 @@ Internet → Corvus (80/443, TLS/ACME, WAF, rate limits, autoban, challenge)
   générées par MiniCloud, jamais configurées manuellement dans Corvus. Un tenant
   peut choisir un profil et des réglages dans les limites autorisées via
   `spec.edge` d'une ressource publique : `profile`, `rateLimitPerMinute`,
-  `maxUploadMb` et `exceptions` WAF (`category`, `path`).
+  `maxUploadMb` et `exceptions` WAF (`category` et `path` obligatoires, chemin
+  absolu ciblé ; aucune exception à l'échelle de l'hôte). Les ressources
+  publiques invalides sont refusées à l'admission (hôte requis, domaine possédé
+  par un `network/dns-zone` du tenant, sous-domaines de la plateforme réservés,
+  chevauchement de zones inter-tenants interdit) et les éventuelles ressources
+  legacy invalides sont quarantinées sans bloquer la réconciliation des routes
+  valides.
 - **Options d'installation** : `--no-edge` / `edge_enabled = false` désactivent
-  explicitement l'edge (déconseillé) ; `--edge-image`, `--edge-trusted-proxy`
-  (répétable, proxies amont de confiance devant Corvus) et `--edge-admin-email`
-  sont exposés par `minicloudctl` et `minicloud_host_installation`. Une mise à
-  niveau sans `--no-edge` migre automatiquement une ancienne configuration
-  d'ingress public derrière Corvus.
+  explicitement l'edge (déconseillé) et restaurent les anciens listeners
+  publics (`0.0.0.0:80`/`443` par défaut) pour le rollback d'exploitation ;
+  `--edge-image`, `--edge-trusted-proxy` (répétable, proxies amont de confiance
+  devant Corvus) et `--edge-admin-email` sont exposés par `minicloudctl` et
+  `minicloud_host_installation`. Une mise à niveau sans `--no-edge` migre
+  automatiquement une ancienne configuration d'ingress public derrière Corvus.
 - **Sauvegarde/rollback** : le volume `/data` de Corvus est persistant ; les
   versions de configuration Corvus restent disponibles pour rollback. La
   sauvegarde chiffrée dédiée et les timeouts/limites complémentaires de

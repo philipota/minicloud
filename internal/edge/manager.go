@@ -65,8 +65,12 @@ type SyncOutcome struct {
 
 type EdgeStatus struct {
 	EdgeHealth
-	Runtime RuntimeState `json:"runtime"`
-	Error   string       `json:"error,omitempty"`
+	Runtime      RuntimeState `json:"runtime"`
+	Error        string       `json:"error,omitempty"`
+	SyncStatus   string       `json:"syncStatus,omitempty"`
+	SyncError    string       `json:"syncError,omitempty"`
+	SyncRevision string       `json:"syncRevision,omitempty"`
+	SyncAt       *time.Time   `json:"syncAt,omitempty"`
 }
 
 type runtimeSetting struct {
@@ -81,6 +85,9 @@ type syncSetting struct {
 	Revision     string    `json:"revision"`
 	Routes       int       `json:"routes"`
 	Exceptions   int       `json:"exceptions"`
+	Rejected     int       `json:"rejected,omitempty"`
+	Status       string    `json:"status,omitempty"`
+	Error        string    `json:"error,omitempty"`
 	DeploymentID int64     `json:"deploymentId,omitempty"`
 	SyncedAt     time.Time `json:"syncedAt"`
 }
@@ -257,12 +264,12 @@ func (m *Manager) Bootstrap(ctx context.Context) (BootstrapOutcome, error) {
 }
 
 func (m *Manager) Desired(ctx context.Context) (EdgeDesired, error) {
-	return DesiredFromStore(ctx, m.cfg.Store, DesiredOptions{
+	return desiredFromStore(ctx, m.cfg.Store, DesiredOptions{
 		PublicURL: m.cfg.PublicURL, InternalDomain: m.cfg.InternalDomain,
 		InternalUpstreamHost: m.ingressHost, InternalUpstreamPort: m.ingressPort,
 		ACMEEmail: m.cfg.ACMEEmail, TrustedProxies: m.cfg.TrustedProxies,
 		PlatformAdminEmail: m.cfg.AdminEmail,
-	})
+	}, true)
 }
 
 func (m *Manager) Sync(ctx context.Context) (SyncOutcome, error) {
@@ -274,6 +281,7 @@ func (m *Manager) Sync(ctx context.Context) (SyncOutcome, error) {
 	outcome.Runtime = runtimeState
 	desired, err := m.Desired(ctx)
 	if err != nil {
+		_ = m.saveSetting(ctx, SettingEdgeSync, syncSetting{Provider: AdapterCorvus, Status: "Failed", Error: sanitizeCorvusMessage(err.Error()), SyncedAt: m.now()})
 		m.audit(ctx, "edge.sync", "Failed", map[string]any{"error": "desired state invalid"})
 		return outcome, err
 	}
@@ -281,12 +289,18 @@ func (m *Manager) Sync(ctx context.Context) (SyncOutcome, error) {
 	results, err := m.chain.Sync(ctx, desired)
 	if errors.Is(err, ErrNotBootstrapped) {
 		if _, berr := m.Bootstrap(ctx); berr != nil {
+			_ = m.saveSetting(ctx, SettingEdgeSync, syncSetting{Provider: AdapterCorvus, Revision: desired.Revision, Routes: len(desired.Routes), Exceptions: len(desired.Exceptions), Rejected: len(desired.Rejected), Status: "Failed", Error: sanitizeCorvusMessage(berr.Error()), SyncedAt: m.now()})
 			return outcome, berr
 		}
 		results, err = m.chain.Sync(ctx, desired)
 	}
 	if err != nil {
-		m.audit(ctx, "edge.sync", "Failed", map[string]any{"revision": desired.Revision, "routes": len(desired.Routes)})
+		_ = m.saveSetting(ctx, SettingEdgeSync, syncSetting{
+			Provider: AdapterCorvus, Revision: desired.Revision, Routes: len(desired.Routes),
+			Exceptions: len(desired.Exceptions), Rejected: len(desired.Rejected),
+			Status: "Failed", Error: sanitizeCorvusMessage(err.Error()), SyncedAt: m.now(),
+		})
+		m.audit(ctx, "edge.sync", "Failed", map[string]any{"revision": desired.Revision, "routes": len(desired.Routes), "rejected": len(desired.Rejected)})
 		return outcome, err
 	}
 	if len(results) == 0 {
@@ -295,12 +309,13 @@ func (m *Manager) Sync(ctx context.Context) (SyncOutcome, error) {
 	outcome.Result = results[0]
 	if err := m.saveSetting(ctx, SettingEdgeSync, syncSetting{
 		Provider: outcome.Result.Provider, Revision: desired.Revision, Routes: len(desired.Routes),
-		Exceptions: len(desired.Exceptions), DeploymentID: outcome.Result.DeploymentID, SyncedAt: m.now(),
+		Exceptions: len(desired.Exceptions), Rejected: len(desired.Rejected),
+		Status: "Succeeded", DeploymentID: outcome.Result.DeploymentID, SyncedAt: m.now(),
 	}); err != nil {
 		return outcome, err
 	}
 	m.audit(ctx, "edge.sync", "Succeeded", map[string]any{
-		"revision": desired.Revision, "routes": len(desired.Routes), "deploymentId": outcome.Result.DeploymentID,
+		"revision": desired.Revision, "routes": len(desired.Routes), "rejected": len(desired.Rejected), "deploymentId": outcome.Result.DeploymentID,
 	})
 	return outcome, nil
 }
@@ -317,6 +332,18 @@ func (m *Manager) runtimeSnapshot(ctx context.Context) RuntimeState {
 
 func (m *Manager) Health(ctx context.Context) (EdgeHealth, error) {
 	status := EdgeStatus{Runtime: m.runtimeSnapshot(ctx)}
+	if raw, err := m.cfg.Store.GetSetting(ctx, SettingEdgeSync); err == nil {
+		var saved syncSetting
+		if json.Unmarshal(raw.Value, &saved) == nil {
+			status.SyncStatus = saved.Status
+			status.SyncError = sanitizeCorvusMessage(saved.Error)
+			status.SyncRevision = saved.Revision
+			if !saved.SyncedAt.IsZero() {
+				at := saved.SyncedAt
+				status.SyncAt = &at
+			}
+		}
+	}
 	results, err := m.chain.Health(ctx)
 	if err != nil {
 		status.Provider = AdapterCorvus

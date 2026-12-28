@@ -23,6 +23,7 @@ func TestServiceSpecSchemaAllowsScopedEdgeOverrides(t *testing.T) {
 		`{"image":"x","edge":{"maxUploadMb":5000}}`,
 		`{"image":"x","edge":{"exceptions":[{"category":"ratelimit","path":"/"}]}}`,
 		`{"image":"x","edge":{"exceptions":[{"category":"sqli","path":"relative"}]}}`,
+		`{"image":"x","edge":{"exceptions":[{"category":"sqli"}]}}`,
 	} {
 		if err := resources.ValidateSpec(rt, json.RawMessage(invalid)); err == nil {
 			t.Fatalf("invalid edge spec accepted: %s", invalid)

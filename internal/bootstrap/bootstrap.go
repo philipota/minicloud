@@ -161,11 +161,11 @@ func LoadConfig(stateDir string) (Config, error) {
 	if strings.TrimSpace(cfg.DNSProvidersFile) == "" {
 		cfg.DNSProvidersFile = strings.TrimSpace(os.Getenv("MINICLOUD_DNS_PROVIDERS_FILE"))
 	}
-	normalizeEdgeConfig(&cfg)
+	normalizeEdgeConfig(&cfg, "")
 	return cfg, nil
 }
 
-func normalizeEdgeConfig(cfg *Config) {
+func normalizeEdgeConfig(cfg *Config, adminEmail string) {
 	if cfg == nil || !cfg.EdgeEnabled {
 		return
 	}
@@ -177,6 +177,7 @@ func normalizeEdgeConfig(cfg *Config) {
 	if strings.TrimSpace(cfg.EdgeAdminEmail) == "" {
 		cfg.EdgeAdminEmail = edge.DefaultEdgeAdminEmail
 	}
+	cfg.ACMEEmail = edge.NormalizeACMEEmail(cfg.ACMEEmail, adminEmail, cfg.EdgeAdminEmail)
 	var proxies []string
 	for _, proxy := range cfg.EdgeTrustedProxies {
 		if v := strings.TrimSpace(proxy); v != "" {
@@ -389,7 +390,7 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 		EdgeEnabled: opts.EdgeEnabled, EdgeImage: opts.EdgeImage,
 		EdgeTrustedProxies: append([]string(nil), opts.EdgeTrustedProxies...), EdgeAdminEmail: opts.EdgeAdminEmail,
 	}
-	normalizeEdgeConfig(&cfg)
+	normalizeEdgeConfig(&cfg, opts.AdminEmail)
 	if cfg.EdgeEnabled && !edge.DefaultCorvusImagePinned(cfg.EdgeImage) {
 		return Result{}, fmt.Errorf("image edge non épinglée: %q", cfg.EdgeImage)
 	}
@@ -529,6 +530,9 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 	}
 	q := quota.NewService(st)
 	rsvc := resources.NewService(st, cat, ops, al, q)
+	if cfg.EdgeEnabled {
+		rsvc.EnableEdgePolicy(edge.PublicHost(cfg.PublicURL))
+	}
 	if err := providers.RegisterAll(cat, rsvc, rtDriver, secSvc, st, stateDir); err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("providers: %w", err)
@@ -608,6 +612,9 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 	}
 	q := quota.NewService(st)
 	rsvc := resources.NewService(st, cat, ops, al, q)
+	if cfg.EdgeEnabled {
+		rsvc.EnableEdgePolicy(edge.PublicHost(cfg.PublicURL))
+	}
 	if err := providers.RegisterAll(cat, rsvc, rtDriver, secSvc, st, stateDir); err != nil {
 		_ = st.Close()
 		return nil, err
