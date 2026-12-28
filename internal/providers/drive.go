@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/philipota/minicloud/internal/domain"
@@ -21,6 +20,7 @@ type driveDecl struct {
 
 type driveSpec struct {
 	Vault     string        `json:"vault"`
+	Host      string        `json:"host"`
 	Drive     *driveDecl    `json:"drive"`
 	DriveName string        `json:"driveName"`
 	QuotaGb   int           `json:"quotaGb"`
@@ -67,6 +67,44 @@ func parseDriveSpec(raw json.RawMessage) (driveSpec, error) {
 	return spec, nil
 }
 
+func withSyncInOIDCSecret(r domain.Resource, spec driveSpec) (domain.Resource, error) {
+	if spec.OIDC == nil {
+		return r, nil
+	}
+	doc := map[string]any{}
+	if len(r.Spec) > 0 {
+		if err := json.Unmarshal(r.Spec, &doc); err != nil {
+			return r, fmt.Errorf("spec drive invalide: %w", err)
+		}
+	}
+	var secrets []any
+	if raw, ok := doc["secrets"]; ok && raw != nil {
+		list, ok := raw.([]any)
+		if !ok {
+			return r, errors.New("spec.secrets drive invalide")
+		}
+		for _, entry := range list {
+			if m, ok := entry.(map[string]any); ok {
+				if envName, _ := m["env"].(string); envName == "SYNCIN_AUTH_OIDC_CLIENTSECRET" {
+					continue
+				}
+			}
+			secrets = append(secrets, entry)
+		}
+	}
+	secrets = append(secrets, map[string]any{
+		"name": spec.OIDC.ClientSecretSecret,
+		"env":  "SYNCIN_AUTH_OIDC_CLIENTSECRET",
+	})
+	doc["secrets"] = secrets
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		return r, err
+	}
+	r.Spec = raw
+	return r, nil
+}
+
 func driveDesired(spec driveSpec, r domain.Resource) (name string, quotaGB int, hasDrive bool) {
 	if spec.Drive != nil {
 		name = spec.Drive.Name
@@ -110,6 +148,41 @@ func configureSyncInRuntime(sp *simpleProvider) {
 	if sp == nil {
 		return
 	}
+	baseEnv := sp.env
+	// Render OIDC settings into Sync-in's documented SYNCIN_* environment
+	// contract; Sync-in supports a single OIDC provider configured at startup.
+	sp.env = func(r domain.Resource) map[string]string {
+		env := map[string]string{}
+		if baseEnv != nil {
+			for key, value := range baseEnv(r) {
+				env[key] = value
+			}
+		}
+		spec, err := parseDriveSpec(r.Spec)
+		if err != nil || spec.OIDC == nil {
+			return env
+		}
+		env["SYNCIN_AUTH_PROVIDER"] = "oidc"
+		env["SYNCIN_AUTH_OIDC_ISSUERURL"] = spec.OIDC.Issuer
+		env["SYNCIN_AUTH_OIDC_CLIENTID"] = spec.OIDC.ClientID
+		host := strings.TrimSpace(spec.Host)
+		if host == "" {
+			host = strings.ToLower(strings.TrimSpace(r.Name)) + "." + providerInternalDomain(sp.stateDir)
+		}
+		if !strings.Contains(host, "://") {
+			host = "https://" + host
+		}
+		env["SYNCIN_AUTH_OIDC_REDIRECTURI"] = strings.TrimRight(host, "/") + "/api/auth/oidc/callback"
+		scopes := strings.TrimSpace(strings.Join(spec.OIDC.Scopes, " "))
+		if scopes == "" {
+			scopes = "openid email profile"
+		}
+		env["SYNCIN_AUTH_OIDC_SECURITY_SCOPE"] = scopes
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(spec.OIDC.Issuer)), "http://") {
+			env["SYNCIN_AUTH_OIDC_SECURITY_ALLOWINSECUREREQUESTS"] = "true"
+		}
+		return env
+	}
 	// Sync-in 2.7 runs its entrypoint as root, requires a MySQL-compatible
 	// database and stores files under /app/data. Run the server directly as the
 	// mapped application UID with an embedded MariaDB sidecar so no host root
@@ -120,6 +193,11 @@ func configureSyncInRuntime(sp *simpleProvider) {
 			return nil, err
 		}
 		secretEnv["SYNCIN_MYSQL_URL"] = "mysql://root:" + password + "@127.0.0.1:3306/syncin"
+		_, internalAdminPassword, err := ensureDBStudioSecret(ctx, sp.sec, r, refs, "internalAdminPassword", randomStrongSecret)
+		if err != nil {
+			return nil, err
+		}
+		secretEnv["MINICLOUD_INTERNAL_ADMIN_PASSWORD"] = internalAdminPassword
 		env["SYNCIN_SERVER_HOST"] = "0.0.0.0"
 		env["SYNCIN_SERVER_PORT"] = "3000"
 		env["SYNCIN_APPLICATIONS_FILES_DATAPATH"] = "/app/data"
@@ -177,7 +255,11 @@ func (p *driveProvider) Apply(ctx context.Context, op domain.Operation, r domain
 			}
 		}
 	}
-	status, out, refs, err := p.simpleProvider.Apply(ctx, op, r)
+	runtimeRes, err := withSyncInOIDCSecret(r, spec)
+	if err != nil {
+		return domain.ResourceStatus{}, nil, nil, err
+	}
+	status, out, refs, err := p.simpleProvider.Apply(ctx, op, runtimeRes)
 	if err != nil {
 		return status, out, refs, err
 	}
@@ -207,27 +289,19 @@ func (p *driveProvider) Apply(ctx context.Context, op domain.Operation, r domain
 	if factory == nil {
 		factory = openDriveAdmin
 	}
+	serverRes := r
+	serverRes.Outputs = outputs
+	serverRes.SecretRefs = mergedRefs
 	var admin driveAdmin
 	if err := retryTransient(ctx, func() error {
 		var openErr error
-		admin, openErr = factory(ctx, p.simpleProvider, r, outputs)
+		admin, openErr = factory(ctx, p.simpleProvider, serverRes, outputs)
 		return openErr
 	}); err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
 	}
 	desiredDriveName, desiredQuota, hasDrive := driveDesired(spec, r)
-	if hasDrive && (prevDriveName != desiredDriveName || prevDriveQuota != desiredQuota) {
-		if err := admin.EnsureDrive(ctx, desiredDriveName, desiredQuota); err != nil {
-			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("drive %q: %w", desiredDriveName, err)
-		}
-	}
-	if hasDrive {
-		outputs["driveManagedName"] = desiredDriveName
-		outputs["driveManagedQuotaGB"] = desiredQuota
-	} else if prevDriveName != "" {
-		delete(outputs, "driveManagedName")
-		delete(outputs, "driveManagedQuotaGB")
-	}
+	adminNeedsEnsure := false
 	if spec.Admin != nil {
 		if prevAdminUser != "" && prevAdminUser != spec.Admin.Username {
 			if err := admin.DeleteAdmin(ctx, prevAdminUser); err != nil {
@@ -239,6 +313,7 @@ func (p *driveProvider) Apply(ctx context.Context, op domain.Operation, r domain
 			if err := admin.EnsureAdmin(ctx, *spec.Admin, adminPass); err != nil {
 				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("admin drive %q: %w", spec.Admin.Username, err)
 			}
+			adminNeedsEnsure = true
 		}
 		outputs["driveManagedAdminUser"] = spec.Admin.Username
 		outputs["driveManagedAdminEmail"] = spec.Admin.Email
@@ -250,6 +325,18 @@ func (p *driveProvider) Apply(ctx context.Context, op domain.Operation, r domain
 		delete(outputs, "driveManagedAdminUser")
 		delete(outputs, "driveManagedAdminEmail")
 		delete(outputs, "driveManagedAdminPasswordHash")
+	}
+	if hasDrive && (prevDriveName != desiredDriveName || prevDriveQuota != desiredQuota || adminNeedsEnsure) {
+		if err := admin.EnsureDrive(ctx, desiredDriveName, desiredQuota); err != nil {
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("drive %q: %w", desiredDriveName, err)
+		}
+	}
+	if hasDrive {
+		outputs["driveManagedName"] = desiredDriveName
+		outputs["driveManagedQuotaGB"] = desiredQuota
+	} else if prevDriveName != "" {
+		delete(outputs, "driveManagedName")
+		delete(outputs, "driveManagedQuotaGB")
 	}
 	if spec.OIDC != nil {
 		if prevOIDCName != "" && prevOIDCName != spec.OIDC.Name {
@@ -338,6 +425,11 @@ func (p *driveProvider) Observe(ctx context.Context, r domain.Resource) (domain.
 			status.Health = "Degraded"
 		}
 	}
+	if spec.Admin == nil && spec.OIDC == nil {
+		if _, _, hasDrive := driveDesired(spec, r); !hasDrive {
+			return status, nil
+		}
+	}
 	factory := p.adminFactory
 	if factory == nil {
 		factory = openDriveAdmin
@@ -380,16 +472,6 @@ func (p *driveProvider) Observe(ctx context.Context, r domain.Resource) (domain.
 	return status, nil
 }
 
-func (p *execDriveAdmin) ListDrives(ctx context.Context) ([]string, error) {
-	return execListLines(ctx, p.p, p.r, []string{"drive-admin", "list-drives"})
-}
-func (p *execDriveAdmin) ListAdmins(ctx context.Context) ([]string, error) {
-	return execListLines(ctx, p.p, p.r, []string{"drive-admin", "list-admins"})
-}
-func (p *execDriveAdmin) ListOIDC(ctx context.Context) ([]string, error) {
-	return execListLines(ctx, p.p, p.r, []string{"drive-admin", "list-oidc"})
-}
-
 func execListLines(ctx context.Context, p *simpleProvider, r domain.Resource, command []string) ([]string, error) {
 	out, err := p.execInResource(ctx, r, command, nil, nil)
 	if err != nil {
@@ -417,36 +499,4 @@ func (p *driveProvider) ActionWithParams(ctx context.Context, op domain.Operatio
 		return p.Apply(ctx, op, rCopy)
 	}
 	return p.simpleProvider.ActionWithParams(ctx, op, r, action, params)
-}
-
-func openDriveAdmin(ctx context.Context, p *simpleProvider, r domain.Resource, outputs map[string]any) (driveAdmin, error) {
-	return &execDriveAdmin{p: p, r: r}, nil
-}
-
-type execDriveAdmin struct {
-	p *simpleProvider
-	r domain.Resource
-}
-
-func (a *execDriveAdmin) EnsureDrive(ctx context.Context, name string, quotaGB int) error {
-	_, err := a.p.execInResource(ctx, a.r, []string{"drive-admin", "ensure-drive", "--name", name, "--quota-gb", strconv.Itoa(quotaGB)}, nil, nil)
-	return err
-}
-func (a *execDriveAdmin) EnsureAdmin(ctx context.Context, admin gitAdminSpec, password string) error {
-	cmd := []string{"drive-admin", "ensure-admin", "--username", admin.Username, "--email", admin.Email}
-	_, err := a.p.execInResource(ctx, a.r, cmd, map[string]string{"DRIVE_ADMIN_PASSWORD": password}, []byte(password))
-	return err
-}
-func (a *execDriveAdmin) DeleteAdmin(ctx context.Context, username string) error {
-	_, err := a.p.execInResource(ctx, a.r, []string{"drive-admin", "delete-admin", "--username", username}, nil, nil)
-	return err
-}
-func (a *execDriveAdmin) EnsureOIDC(ctx context.Context, oidc gitOIDCSpec, secret string) error {
-	cmd := []string{"drive-admin", "ensure-oidc", "--name", oidc.Name, "--issuer", oidc.Issuer, "--client-id", oidc.ClientID, "--scopes", strings.Join(oidc.Scopes, ",")}
-	_, err := a.p.execInResource(ctx, a.r, cmd, map[string]string{"DRIVE_OIDC_CLIENT_SECRET": secret}, []byte(secret))
-	return err
-}
-func (a *execDriveAdmin) DeleteOIDC(ctx context.Context, name string) error {
-	_, err := a.p.execInResource(ctx, a.r, []string{"drive-admin", "delete-oidc", "--name", name}, nil, nil)
-	return err
 }

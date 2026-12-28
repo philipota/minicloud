@@ -216,7 +216,14 @@ opt-in `MINICLOUD_TEST_ROOTLESS_SERVICES=1` sur Podman rootless) :
   fichiers dans le volume `/app/data`, et embarque un sidecar MariaDB 11.4 dans
   le même namespace réseau (`127.0.0.1:3306`, volume `db`, secret
   `MARIADB_ROOT_PASSWORD`). Les secrets du sidecar sont scopés et ne sont pas
-  montés dans le conteneur applicatif.
+  montés dans le conteneur applicatif. La gestion des espaces, des
+  administrateurs et de l'OIDC n'utilise plus d'outil `drive-admin` absent de
+  l'image : le provider crée un compte de contrôle interne (`minicloud-internal`,
+  mot de passe généré stocké comme secret Podman) puis pilote l'API HTTP
+  officielle Sync-in (utilisateurs, espaces/quotas, listes de contrôle) derrière
+  le terminateur TLS interne, avec CSRF et vérification 2FA pour les suppressions.
+  La configuration OIDC (`SYNCIN_AUTH_PROVIDER=oidc`, issuer, client, secret,
+  redirect URI et scopes) est rendue dans l'environnement Sync-in au démarrage.
 - **Forgejo / `dev/git`** : le superviseur s6 de l'image refuse d'écrire ses
   verrous en non-root. Le conteneur démarre donc `gitea web` directement sous
   l'UID applicatif après création de l'arborescence `/data` et application des
@@ -1098,12 +1105,6 @@ curl -fsS http://127.0.0.1:8443/api/v1/openapi.json | head
   répartiteur devant ou étendre le serveur.
 - ACME suppose une exposition publique réelle ; en environnement fermé,
   utilisez un certificat statique ou un terminateur TLS externe.
-- Pour `storage/drive`, le service Sync-in (accès web, fichiers et volume
-  persistant) est validé en rootless avec sa base MariaDB embarquée. Les
-  opérations optionnelles de gestion d'espace, d'admin et d'OIDC du provider
-  reposent sur l'outil `drive-admin`, absent de l'image amont
-  `syncin/server:2.7.1` ; ces options restent à raccorder à l'API/configuration
-  Sync-in avant une utilisation en production.
 - Le runtime des Container Apps dépend des unités systemd/Podman de l'hôte et
   nécessite donc systemd et Podman (rootless par défaut sous le compte
   applicatif avec linger ; root uniquement pour une installation rootful

@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -155,6 +156,108 @@ func TestRootlessServicesRealPodman(t *testing.T) {
 			}
 		})
 	}
+	t.Run("storage/drive-admin-oidc", func(t *testing.T) {
+		vaultUID, _ := domain.NewUID()
+		adminRef := "secret://" + vaultUID + "/drive-admin-password"
+		oidcRef := "secret://" + vaultUID + "/drive-oidc-secret"
+		if _, err := sec.Put(ctx, tu, vaultUID, adminRef, []byte("drive-admin-secret-123")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := sec.Put(ctx, tu, vaultUID, oidcRef, []byte("drive-oidc-secret-123")); err != nil {
+			t.Fatal(err)
+		}
+		vault := domain.Resource{
+			UID: vaultUID, ID: domain.CanonicalResourceID("acme", "prod", "data", "security", "keyvault", "drive-secrets"),
+			Name: "drive-secrets", Provider: "security", Type: "keyvault", Tenant: "acme", TenantUID: tu,
+			Project: "prod", ProjectUID: pu, ResourceGroup: "data", GroupUID: gu,
+			Location: "local", Plan: "standard", Spec: json.RawMessage(`{"tier":"standard"}`),
+			SecretRefs: map[string]string{"drive-admin-password": adminRef, "drive-oidc-secret": oidcRef},
+		}
+		if err := st.CreateResource(ctx, vault); err != nil {
+			t.Fatal(err)
+		}
+		rtType, err := cat.Get("storage", "drive")
+		if err != nil {
+			t.Fatal(err)
+		}
+		uid, _ := domain.NewUID()
+		specRaw, _ := json.Marshal(map[string]any{
+			"storageGb": 10, "vault": "drive-secrets", "exposure": "public", "host": "files.acme.home.lab",
+			"drive": map[string]any{"name": "team-files", "quotaGb": 5},
+			"admin": map[string]any{"username": "root", "email": "root@example.test", "passwordSecret": "drive-admin-password"},
+			"oidc": map[string]any{
+				"name": "minicloud", "issuer": "https://cloud.acme.home.lab/identity/" + tu + "/v1",
+				"clientId": "portal", "clientSecretSecret": "drive-oidc-secret",
+				"scopes": []string{"openid", "profile", "email", "groups"},
+			},
+		})
+		r := domain.Resource{
+			UID: uid, ID: "acme/prod/data/storage/drive/drive-admin", Name: "driveadmin",
+			Provider: "storage", Type: "drive", Tenant: "acme", TenantUID: tu,
+			Project: "prod", ProjectUID: pu, ResourceGroup: "data", GroupUID: gu,
+			Location: "local", Plan: rtType.Plans[0].Name, Spec: specRaw,
+		}
+		prov, ok := rsvc.Provider("storage", "drive")
+		if !ok {
+			t.Fatal("provider storage/drive absent")
+		}
+		cleanup := func() {
+			_ = rt.Delete(context.Background(), uid)
+			_ = os.Remove(filepath.Join(os.Getenv("HOME"), ".config", "systemd", "user", "minicloud-"+uid+".service"))
+		}
+		defer cleanup()
+		status, outputs, refs, err := prov.Apply(ctx, domain.Operation{UID: "op-" + uid}, r)
+		if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded {
+			t.Fatalf("apply drive admin/oidc: status=%+v err=%v\n%s", status, err, resourceLogs(ctx, "minicloud-"+uid))
+		}
+		port := outputPortForTest(outputs["port"])
+		if port <= 0 {
+			t.Fatalf("port de sortie drive absent: %v", outputs)
+		}
+		if outputs["driveManagedName"] != "team-files" || outputs["driveManagedAdminUser"] != "root" || outputs["driveManagedOIDCName"] != "minicloud" {
+			t.Fatalf("métadonnées drive inattendues: %v", outputs)
+		}
+		container := "minicloud-" + uid
+		waitContainerUp(t, ctx, container, 60*time.Second)
+		waitHTTP(t, ctx, "https://127.0.0.1:"+strconv.Itoa(port)+"/", 90*time.Second, container)
+
+		baseURL := "https://127.0.0.1:" + strconv.Itoa(port)
+		httpClient := providerHTTPClient(stateDir, 10*time.Second)
+		resp, err := httpClient.Get(baseURL + "/api/auth/settings")
+		if err != nil {
+			t.Fatalf("auth settings: %v", err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "/api/auth/oidc/login") {
+			t.Fatalf("OIDC non configuré: HTTP %d body=%s", resp.StatusCode, body)
+		}
+		rootClient := newSyncInAdminClient(baseURL, "root", "drive-admin-secret-123", providerHTTPClient(stateDir, 10*time.Second))
+		if userID, err := rootClient.login(ctx); err != nil || userID <= 0 {
+			t.Fatalf("login admin drive échoué: userID=%d err=%v", userID, err)
+		}
+		r.Outputs, r.SecretRefs, r.Status = outputs, refs, status
+		observer, ok := prov.(resources.Observer)
+		if !ok {
+			t.Fatal("drive provider ne satisfait pas resources.Observer")
+		}
+		observed, err := observer.Observe(ctx, r)
+		if err != nil || observed.Health != "Healthy" {
+			t.Fatalf("observe drive admin/oidc: status=%+v err=%v", observed, err)
+		}
+		var updatedSpec map[string]any
+		_ = json.Unmarshal(specRaw, &updatedSpec)
+		updatedSpec["drive"].(map[string]any)["quotaGb"] = 8
+		r.Spec, _ = json.Marshal(updatedSpec)
+		status, outputs, refs, err = prov.Apply(ctx, domain.Operation{UID: "op-update-" + uid}, r)
+		if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded || sqlPort(outputs["driveManagedQuotaGB"]) != 8 {
+			t.Fatalf("update quota drive: status=%+v outputs=%v err=%v", status, outputs, err)
+		}
+		r.Outputs, r.SecretRefs, r.Status = outputs, refs, status
+		if observed, err = observer.Observe(ctx, r); err != nil || observed.Health != "Healthy" {
+			t.Fatalf("observe drive après quota: status=%+v err=%v", observed, err)
+		}
+	})
 	t.Run("dbstudio/studio", func(t *testing.T) {
 		// Deploy a real PostgreSQL governance database first, then LibreDB Studio.
 		sqlType, err := cat.Get("sql", "postgresql")
