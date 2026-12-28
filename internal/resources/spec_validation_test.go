@@ -96,7 +96,7 @@ func TestSpecValidationServiceCreateUpdateLegacyReadDelete(t *testing.T) {
 	// Create accepts valid spec.
 	created, _, err := svc.Create(ctx, "u1", "acme", "prod", "data", domain.Resource{
 		Name: "ok", Provider: "sql", Type: "postgresql", TenantUID: tu, ProjectUID: pu, GroupUID: gu,
-		Plan: "small", Spec: json.RawMessage(`{"storageGb":10,"image":"postgres:17"}`),
+		Plan: "small", Spec: json.RawMessage(`{"storageGb":10,"image":"docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57"}`),
 	}, "create-ok")
 	if err != nil {
 		t.Fatalf("create valid spec: %v", err)

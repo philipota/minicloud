@@ -26,7 +26,7 @@ func TestContainerAppProbePathRejectsSSRFInputs(t *testing.T) {
 		"/healthz\\..\\admin",
 	} {
 		raw, _ := json.Marshal(map[string]any{
-			"image":  "nginx:1.29",
+			"image":  "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea",
 			"probes": map[string]any{"path": path},
 		})
 		if _, err := p.parse(domain.Resource{Spec: raw}); err == nil {
@@ -62,7 +62,7 @@ func TestContainerAppInvalidProbeDoesNotDial(t *testing.T) {
 	}()
 
 	raw, _ := json.Marshal(map[string]any{
-		"image":  "nginx:1.29",
+		"image":  "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea",
 		"probes": map[string]any{"path": "http://169.254.169.254/latest"},
 	})
 	p := &containerAppProvider{rt: &fakeRuntime{}}
@@ -83,7 +83,7 @@ func TestContainerAppInvalidProbeDoesNotDial(t *testing.T) {
 
 func TestContainerAppValidProbePathAllowed(t *testing.T) {
 	raw, _ := json.Marshal(map[string]any{
-		"image":  "nginx:1.29",
+		"image":  "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea",
 		"probes": map[string]any{"path": "/healthz"},
 	})
 	p := &containerAppProvider{}

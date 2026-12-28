@@ -117,7 +117,7 @@ func TestDBStudioProviderDeploysStudioWithGovernancePostgres(t *testing.T) {
 		t.Fatal("studio container not applied through runtime")
 	}
 	spec := rt.specs[len(rt.specs)-1]
-	if spec.Image != "ghcr.io/libredb/libredb-studio:2.5.0" || spec.Ports[0].ContainerPort != 3000 || !spec.HostNetwork {
+	if spec.Image != "ghcr.io/libredb/libredb-studio:2.5.0@sha256:50ced4daf2d0f424b4a528a7f9033778fe28129ac4ff79dfe92a1f587fbd2984" || spec.Ports[0].ContainerPort != 3000 || !spec.HostNetwork {
 		t.Fatalf("studio runtime spec=%+v", spec)
 	}
 	if !strings.Contains(spec.SecretEnv["GOVERNANCE_POSTGRES_URL"], "127.0.0.1:15432") {

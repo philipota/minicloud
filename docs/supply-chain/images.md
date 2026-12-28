@@ -1,41 +1,56 @@
-# Chaîne d'approvisionnement Corvus et Caddy statique
+# Chaîne d'approvisionnement des images OCI
 
-MiniCloud traite les images OCI de l'edge et des sites statiques comme des
-composants critiques : tag lisible + digest épinglé, SBOM CycloneDX versionnée
-dans le dépôt, et validation live obligatoire avant mise à jour.
+MiniCloud applique une politique **stricte digest-only** : chaque image de
+conteneur utilisée par le produit, les bases managées, les providers et les
+exemples est référencée sous la forme `nom:tag@sha256:<64 hex>`. Un tag seul,
+`latest` ou un digest malformé est refusé au niveau runtime, admission provider
+et schéma de spécification (`container-app`, overrides d'image, images par
+défaut).
+
+## Politique et validation
+
+- `internal/images/images.go` centralise les références par défaut.
+- `runtime.ValidateImageRef` et `runtime.ValidateServiceSpec` exigent un digest
+  SHA-256 valide ; `providers` applique le même contrôle avant tout déploiement.
+- Le schéma JSON `image` des ressources impose le motif
+  `...@sha256:[0-9a-fA-F]{64}`.
+- `DefaultCorvusImagePinned` exige également un digest pour l'edge.
+- Les tests CI vérifient toutes les constantes par défaut et le fait que les
+  providers refusent une image non épinglée.
 
 ## Images épinglées
 
-| Usage | Référence épinglée | Digest index multi-arch |
-|---|---|---|
-| Edge public (Corvus) | `ghcr.io/corvus-gateway/gateway:1.12.2@sha256:84d97daad8759dbeca34e343d501f727b20b6ed4c04cbe830720389c8a347550` | `sha256:84d97daad8759dbeca34e343d501f727b20b6ed4c04cbe830720389c8a347550` |
-| `web/static` et portail d'exemple (Caddy) | `docker.io/library/caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d` | `sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d` |
+| Usage | Référence épinglée |
+|---|---|
+| Edge public (Corvus) | `ghcr.io/corvus-gateway/gateway:1.12.2@sha256:84d97daad8759dbeca34e343d501f727b20b6ed4c04cbe830720389c8a347550` |
+| `web/static` et portail d'exemple (Caddy) | `docker.io/library/caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d` |
+| PostgreSQL 17 / 17-alpine | `docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57` · `docker.io/library/postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325` |
+| MariaDB 11.4 | `docker.io/library/mariadb:11.4@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0` |
+| Valkey 8 | `docker.io/valkey/valkey:8@sha256:77155c89fcd7fd7a2c129f308630ca0807dc152b913897c7b03e5cfc29197dc0` |
+| Memcached 1.6 | `docker.io/library/memcached:1.6@sha256:7556bda7586467eb8af585e31bb15d105885ca3aab93e4f60c05178e3ca733ea` |
+| ActiveMQ Artemis 2.57.0 | `docker.io/apache/artemis:2.57.0@sha256:e9e3b52cc887c571f5966dc4b9a5c179e2b686bedde90a687290e144ce4b02bc` |
+| MinIO `RELEASE.2025-09-07T16-13-09Z` | `docker.io/dappros/minio:RELEASE.2025-09-07T16-13-09Z@sha256:624bad2fe79a8613aa3c5c9b765ebcab365080b8445cf1b05c357cc7753725f0` |
+| Sync-in serveur 2.7.1 | `docker.io/syncin/server:2.7.1@sha256:86c2d435a64b5e3f45cd953417fce3b8c3a56e8a121eb805f47cf334afe7eb95` |
+| Forgejo 13 | `codeberg.org/forgejo/forgejo:13@sha256:d05b9e587f02a746784d42c815c486b1d4f138646128f990a841833f513fe088` |
+| wg-easy 15 | `ghcr.io/wg-easy/wg-easy:15@sha256:071f79a639e9361123a5e57733107320207b844ddbbd92dfa6962f541fe8aac8` |
+| LibreDB Studio 2.5.0 | `ghcr.io/libredb/libredb-studio:2.5.0@sha256:50ced4daf2d0f424b4a528a7f9033778fe28129ac4ff79dfe92a1f587fbd2984` |
 
-Les constantes correspondantes sont `edge.DefaultCorvusImage` et
-`providers.DefaultStaticCaddyImage`. Des tests CI vérifient que l'image Corvus
-par défaut contient un digest `sha256` valide et que l'image Caddy statique
-reste épinglée par tag et digest. La validation de Corvus refuse `latest` et
-les digests malformés ; une image personnalisée doit conserver un tag ou un
-digest immuable.
+> **MinIO** : les dépôts Docker Hub officiels `minio/minio` ont été retirés et
+> `quay.io/minio/minio` n'est plus accessible anonymement. MiniCloud utilise la
+> copie publique déclarée non modifiée `docker.io/dappros/minio` du dernier
+> release communautaire, épinglée par digest multi-arch.
+>
+> **Sync-in** : l'image officielle est publiée sous `syncin/server` ; la
+> référence précédente `syncin/sync-in:latest` n'existait pas sur le registre.
+> La référence corrigée est `syncin/server:2.7.1`, épinglée par digest.
 
-```mermaid
-flowchart LR
-    REG["Registre OCI<br/>GHCR · Docker Hub"] --> PIN["Image épinglée<br/>tag lisible + digest sha256"]
-    REG --> ATT["Attestations OCI<br/>SPDX + provenance SLSA"]
-    ATT --> SBOM["SBOM CycloneDX 1.5<br/>docs/supply-chain/*.cdx.json"]
-    PIN --> CI["Contrôles CI<br/>digest · go test · go vet · anti-secrets"]
-    SBOM --> REVIEW["Suivi CVE et changelog<br/>OpenResty-nginx embarqué dans Corvus"]
-    CI --> LIVE["Test conteneur réel opt-in<br/>TestCorvusLiveIntegration"]
-    BR["PR revue et fusion"] --> PROD["Déploiement MiniCloud<br/>Corvus edge + Caddy static"]
+Les constantes correspondantes sont `edge.DefaultCorvusImage`,
+`providers.DefaultStaticCaddyImage` et `internal/images`. Des tests CI
+vérifient que toutes les images par défaut contiennent un digest `sha256`
+valide, que Caddy/Corvus restent épinglés par tag et digest, et que les
+providers refusent une image non épinglée.
 
-    style REG fill:#f1f5f9,stroke:#64748b,color:#0f172a
-    style PIN fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
-    style ATT fill:#f3e8ff,stroke:#9333ea,color:#581c87
-    style SBOM fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
-    style CI fill:#dcfce7,stroke:#16a34a,color:#14532d
-    style LIVE fill:#fef3c7,stroke:#d97706,color:#78350f
-    style PROD fill:#ccfbf1,stroke:#0d9488,color:#134e4a
-```
+![Chaîne d’approvisionnement des images OCI : registres, digest SHA-256, attestations, SBOM, contrôles CI, test réel et déploiement](../assets/diagrams/supply-chain-images.svg)
 
 ## Composants embarqués
 
@@ -89,10 +104,10 @@ des fins de suivi CVE ; ils ne remplacent pas un scan Trivy/OSV à chaque build.
 2. Vérifier l'attestation SPDX/provenance et contrôler les versions embarquées
    (pour Corvus, OpenResty/nginx via la couche `usr/local/openresty/BUILD-ENV`
    ou la SBOM).
-3. Mettre à jour `DefaultCorvusImageRepository`/`Tag`/`Digest` dans
-   `internal/edge/corvus_runtime.go` ou `DefaultStaticCaddyImage` dans
-   `internal/providers/catalog.go`, puis régénérer la SBOM correspondante dans
-   `docs/supply-chain/`.
+3. Mettre à jour les constantes dans `internal/images/images.go` (ou
+   `DefaultCorvusImageRepository`/`Tag`/`Digest` et
+   `providers.DefaultStaticCaddyImage`), puis régénérer la SBOM correspondante
+   dans `docs/supply-chain/`.
 4. Vérifier que les montages `web/static` pointent toujours vers
    `/usr/share/caddy/`.
 5. Exécuter `go test ./...`, `go vet ./...`, le scan anti-secrets, puis le test

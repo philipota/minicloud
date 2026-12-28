@@ -96,6 +96,26 @@ multi-nœuds sont conservées comme [brouillon non supporté](drafts/k3s-multino
 > distribué (k3s/Kubernetes ou équivalent), du placement de workloads et un
 > stockage partagé, ce qui est hors scope actuellement.
 
+### Images OCI épinglées par digest SHA-256
+
+Toutes les images de conteneurs utilisées ou déclarées dans MiniCloud doivent
+être immuables : `registre/nom:tag@sha256:<64 caractères hexadécimaux>` (ou
+`registre/nom@sha256:<64 hex>`). Les tags seuls, `latest`, les digests
+malformés et les images sans digest sont refusés au niveau du runtime, de
+l’admission des providers et du schéma JSON des ressources — y compris pour
+une `container-app` personnalisée ou un override d’image dans une spec.
+
+Les références par défaut sont centralisées dans `internal/images/images.go` et
+couvrent PostgreSQL/MariaDB, Valkey, Memcached, ActiveMQ Artemis, MinIO,
+Forgejo, Sync-in (`syncin/server:2.7.1`), wg-easy, LibreDB Studio, Caddy et
+Corvus. Le détail des digests, les attestations et les SBOM sont documentés
+dans [la chaîne d'approvisionnement](supply-chain/images.md). Un exemple
+minimal pour une `container-app` :
+
+```json
+{"image":"docker.io/library/caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d","port":80}
+```
+
 ### Propriétaire des fichiers générés par les conteneurs
 
 MiniCloud exécute les processus conteneur avec l'UID/GID du compte Unix
@@ -123,32 +143,7 @@ Deux exceptions sont à connaître :
   utilise l'UID/GID demandé et peut créer des fichiers sous cet UID. Sans
   override (cas nominal et exemple homelab), il reste sur `app`.
 
-```mermaid
-flowchart TD
-    CFG["system install<br/>--app-user app · --app-group app"] --> OWN["Compte propriétaire résolu<br/>UID/GID app par défaut"]
-    OWN --> VOL["Volumes hôtes<br/>state-dir/resources/uid/data<br/>chown app avant démarrage"]
-    OWN --> FILES["Fichiers montés en lecture seule<br/>state-dir/resources/uid/files<br/>chown app"]
-    OWN --> BKP["Sauvegardes et restaurations Runtime<br/>ChownTree récursif vers app"]
-
-    subgraph ROOTFUL["Podman rootful — service système"]
-      APP["Conteneurs standards<br/>--user appUid:appGid"] -->|écriture dans le volume| VOL
-      DBM["MariaDB / PostgreSQL managé<br/>--user appUid:appGid"] -->|écriture dans /data| VOL
-      WEB["web/static Caddy 2.10<br/>--user appUid:appGid"] -->|lecture /usr/share/caddy| FILES
-      CORVUS["Corvus edge durci<br/>--user 10001:10001"] -->|volume /data| CVDATA["Volume Corvus<br/>10001:10001<br/>exception rootful"]
-    end
-
-    subgraph ROOTLESS["Podman rootless — POC / développement"]
-      KEEP["--userns=keep-id:uid=uid,gid=gid<br/>mappe l'UID conteneur vers app"] --> HOSTAPP["Fichiers hôtes<br/>possédés par app"]
-    end
-
-    style CFG fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
-    style OWN fill:#dcfce7,stroke:#16a34a,color:#14532d
-    style VOL fill:#fef3c7,stroke:#d97706,color:#78350f
-    style FILES fill:#fef3c7,stroke:#d97706,color:#78350f
-    style BKP fill:#fef3c7,stroke:#d97706,color:#78350f
-    style CVDATA fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
-    style HOSTAPP fill:#dcfce7,stroke:#16a34a,color:#14532d
-```
+![Propriété des fichiers générés par les conteneurs : compte app, volumes hôtes, rootful, rootless, exception Corvus et override container-app](assets/diagrams/edge-ownership.svg)
 
 Tous les conteneurs passent par **Podman** : chaque ressource et chaque base
 managée possède une unité systemd classique `minicloud-<uid>.service` écrite
@@ -501,44 +496,7 @@ administre automatiquement le gateway open source **Corvus**
 (`ghcr.io/corvus-gateway/gateway:1.12.2@sha256:84d97daad8759dbeca34e343d501f727b20b6ed4c04cbe830720389c8a347550`,
 tag lisible + digest OCI épinglés) comme unique point d'entrée public :
 
-```mermaid
-flowchart LR
-    CLIENT["Clients Internet"] -->|HTTPS 443 / HTTP 80| CORVUS
-    subgraph HOST["Hôte MiniCloud"]
-      subgraph EDGE["Edge public — Podman host network · UID 10001"]
-        CORVUS["Corvus 1.12.2<br/>TLS/ACME · WAF · rate limits<br/>autoban · challenge"]
-        DATA[("Volume /data persistant<br/>sauvegarde chiffrée MCE1")]
-        ADMIN["Admin 127.0.0.1:9443<br/>Health 127.0.0.1:9200"]
-        CORVUS --- DATA
-        CORVUS --- ADMIN
-      end
-      subgraph CORE["MiniCloud interne — loopback uniquement"]
-        ING["Ingress Go interne<br/>127.0.0.1:18080<br/>timeouts par profil · corps max 512 MiB"]
-        API["Control plane<br/>API · portail · jobs"]
-        WORK["Ressources tenants<br/>conteneurs · volumes app"]
-        STATIC["web/static Caddy 2.10<br/>/usr/share/caddy"]
-        DB[("DB control plane<br/>SQLite ou MariaDB/PostgreSQL")]
-        ING -->|X-Forwarded-* · X-Request-ID| API
-        ING --> WORK
-        ING --> STATIC
-        API --- DB
-      end
-      CORVUS -->|HTTP loopback| ING
-      JOBS["Jobs edge<br/>bootstrap · sync · health · backup"]-. API admin loopback .-> CORVUS
-      JOBS-. état désiré et santé .-> ING
-      OBS["Scrape local /metrics<br/>loopback · settings/manage"]-.-> API
-    end
-
-    style CLIENT fill:#f1f5f9,stroke:#64748b,color:#0f172a
-    style CORVUS fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
-    style DATA fill:#fef3c7,stroke:#d97706,color:#78350f
-    style ADMIN fill:#f3e8ff,stroke:#9333ea,color:#581c87
-    style ING fill:#ccfbf1,stroke:#0d9488,color:#134e4a
-    style API fill:#dcfce7,stroke:#16a34a,color:#14532d
-    style WORK fill:#fae8ff,stroke:#c026d3,color:#701a75
-    style STATIC fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
-    style JOBS fill:#ffedd5,stroke:#ea580c,color:#7c2d12
-```
+![Architecture de l’edge public Corvus : Internet, Corvus, ingress loopback, control plane, ressources tenants et Caddy](assets/diagrams/edge-architecture.svg)
 
 - **Aucune opération manuelle** : le job `edge-bootstrap` génère le setup token,
   le mot de passe admin et le token API `cvs_…` (stockés chiffrés dans le
@@ -637,23 +595,7 @@ flowchart LR
   (confirmation obligatoire, chemin limité à `<state-dir>/edge/backups`, audit
   `edge.restore`).
 
-```mermaid
-flowchart LR
-    J["Job edge-backup<br/>24 h · scope platform"] --> API["API admin Corvus<br/>export /data"]
-    API --> VAL["Validation archive<br/>gzip/tar + manifest.json<br/>limite 256 MiB"]
-    VAL --> ENC["Chiffrement AES-256-GCM<br/>clé KeyVault dédiée · en-tête MCE1"]
-    ENC --> STORE[("state-dir/edge/backups<br/>0600 · rétention 7")]
-    STORE --> CLI["minicloudctl system edge-restore<br/>--file … --yes"]
-    CLI --> DEC["Déchiffrement + validation<br/>chemin limité au dossier backups"]
-    DEC --> UP["Corvus /api/backup/restore<br/>+ confirmation"]
-    UP --> RST["Redémarrage runtime Podman<br/>Corvus applique la sauvegarde"]
-
-    style J fill:#ffedd5,stroke:#ea580c,color:#7c2d12
-    style ENC fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
-    style STORE fill:#fef3c7,stroke:#d97706,color:#78350f
-    style CLI fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
-    style RST fill:#dcfce7,stroke:#16a34a,color:#14532d
-```
+![Sauvegarde chiffrée et restauration opérateur de Corvus : export, validation, chiffrement MCE1, stockage et commande edge-restore](assets/diagrams/edge-backup-restore.svg)
 - **Rollback de migration edge** : lors d'une installation/mise à jour avec
   edge actif, l'installateur attend que `edge/status` et `edge/sync` confirment
   un runtime sain et une synchronisation réussie
@@ -663,33 +605,15 @@ flowchart LR
   rootless Podman refusent explicitement les ports hôtes privilégiés et le
   mappage de propriétaire du volume `/data` reste compatible `keep-id`.
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant Op as Installateur / minicloudctl
-    participant Svc as minicloudd
-    participant Edge as Jobs edge
-    participant C as Corvus
-    Op->>Svc: Invalide edge/status et edge/sync (markEdgeStarting)
-    Op->>Svc: Démarre ou redémarre le service
-    Svc->>Edge: edge-bootstrap, edge-sync, edge-health
-    Edge->>C: Setup, synchronisation désirée, health
-    C-->>Edge: Déploiement actif et santé
-    Op->>Svc: Attend runtime sain et sync Succeeded (2 min max)
-    alt Edge prêt
-      Op-->>Op: Installation ou mise à jour réussie
-    else Échec ou timeout
-      Op->>C: Supprime unité et pod Corvus
-      Op->>Svc: Restaure l'ancien ingress public
-      Op-->>Op: Rollback transactionnel
-    end
-```
-- **Chaîne d'approvisionnement** : image Corvus épinglée par tag + digest OCI,
-  image Caddy statique épinglée par tag + digest (`/usr/share/caddy` comme
-  racine des fichiers `web/static`), SBOM CycloneDX versionnées dans
-  `docs/supply-chain/` et procédure de mise à jour/validation documentée dans
-  `docs/supply-chain/images.md` (OpenResty `1.31.9.1`/nginx `1.31.9` embarqués
-  dans Corvus `1.12.2`, Caddy `2.10.2` pour les sites statiques).
+![Cycle de vie edge : installation, invalidation readiness, bootstrap/sync/health, décision et rollback transactionnel](assets/diagrams/edge-lifecycle.svg)
+- **Chaîne d'approvisionnement** : toutes les images par défaut (Corvus, Caddy,
+  PostgreSQL, MariaDB, Valkey, Memcached, Artemis, MinIO, Sync-in, Forgejo,
+  wg-easy, LibreDB Studio) sont épinglées par tag lisible + digest SHA-256 dans
+  `internal/images/images.go` ; toute image sans digest est refusée. Corvus et
+  Caddy disposent en plus de SBOM CycloneDX versionnées dans
+  `docs/supply-chain/` et la procédure de mise à jour/validation est documentée
+  dans `docs/supply-chain/images.md` (OpenResty `1.31.9.1`/nginx `1.31.9`
+  embarqués dans Corvus `1.12.2`, Caddy `2.10.2` pour les sites statiques).
 - **Jetgate reporté (décision 2026-12-28)** : le POC Jetgate isolé est
   abandonné pour le moment. Jetgate n'est ni déployé, ni généré, ni branché dans
   `EdgeChain` ou les jobs de production ; seul l'adaptateur réservé fail-closed

@@ -24,6 +24,7 @@ import (
 	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/dbstudio/contract"
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/images"
 	"github.com/philipota/minicloud/internal/resources"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/secrets"
@@ -82,7 +83,7 @@ func newDBStudioProvider(rt cloudruntime.Runtime, sec *secrets.Service, st *stor
 		sec:      sec,
 		st:       st,
 		stateDir: stateDir,
-		image:    "ghcr.io/libredb/libredb-studio:2.5.0",
+		image:    images.LibreDBStudio250,
 		port:     cloudruntime.Port{Name: "http", ContainerPort: 3000, Protocol: "tcp"},
 		volume:   cloudruntime.Volume{Name: "data", ContainerPath: "/data"},
 		plans:    plans,

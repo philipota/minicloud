@@ -202,7 +202,7 @@ func TestServiceVerticalsCatalogAndDNS(t *testing.T) {
 		uid, _ := domain.NewUID()
 		spec := json.RawMessage(`{"storageGb":10}`)
 		if k[1] == "container-app" {
-			spec = json.RawMessage(`{"image":"docker.io/library/nginx:1.29","port":8080}`)
+			spec = json.RawMessage(`{"image":"docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea","port":8080}`)
 		}
 		r := domain.Resource{UID: uid, Name: "svc", Provider: k[0], Type: k[1], TenantUID: "t1", Plan: rtType.Plans[0].Name, Spec: spec}
 		st, out, refs, err := prov.Apply(context.Background(), domain.Operation{UID: "op"}, r)
@@ -260,7 +260,7 @@ func TestContainerAppSecretsEnvAndFileMounts(t *testing.T) {
 	}
 	appUID, _ := domain.NewUID()
 	spec := map[string]any{
-		"image": "docker.io/library/nginx:1.29", "port": 8080, "command": []string{"/bin/sh"}, "args": []string{"-c", "nginx -g 'daemon off;'"},
+		"image": "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea", "port": 8080, "command": []string{"/bin/sh"}, "args": []string{"-c", "nginx -g 'daemon off;'"},
 		"env": map[string]string{"APP_ENV": "prod"}, "workingDir": "/app", "user": "1000:1000", "vault": "secrets",
 		"secrets": []map[string]any{{"name": "db-password", "env": "DB_PASSWORD"}, {"name": "cert", "path": "/etc/app/cert.pem", "mode": 384}},
 		"probes":  map[string]any{"path": "/healthz"},
@@ -279,7 +279,7 @@ func TestContainerAppSecretsEnvAndFileMounts(t *testing.T) {
 		t.Fatalf("outputs=%v", outputs)
 	}
 	last := rt.specs[len(rt.specs)-1]
-	if last.Image != "docker.io/library/nginx:1.29" || last.WorkingDir != "/app" || last.User != "1000:1000" {
+	if last.Image != "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea" || last.WorkingDir != "/app" || last.User != "1000:1000" {
 		t.Fatalf("spec=%+v", last)
 	}
 	if last.Env["APP_ENV"] != "prod" || last.SecretEnv["DB_PASSWORD"] != "db-secret-value" {
@@ -292,7 +292,7 @@ func TestContainerAppSecretsEnvAndFileMounts(t *testing.T) {
 		t.Fatalf("secret leaked in outputs: %s", rawOut)
 	}
 	// A secret referencing an unknown KeyVault secret must fail cleanly.
-	badSpec := map[string]any{"image": "nginx:1.29", "vault": "secrets", "secrets": []map[string]any{{"name": "missing", "env": "X"}}}
+	badSpec := map[string]any{"image": "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea", "vault": "secrets", "secrets": []map[string]any{{"name": "missing", "env": "X"}}}
 	badRaw, _ := json.Marshal(badSpec)
 	app.Spec = badRaw
 	if _, _, _, err := prov.Apply(ctx, domain.Operation{UID: "op2"}, app); err == nil {
@@ -322,7 +322,7 @@ func TestKeyVaultUpdatePropagatesToContainerApp(t *testing.T) {
 	}
 	// Container app referencing the vault secret.
 	appUID, _ := domain.NewUID()
-	appSpec, _ := json.Marshal(map[string]any{"image": "nginx:1.29", "vault": "secrets", "secrets": []map[string]any{{"name": "db-password", "env": "DB_PASSWORD"}}})
+	appSpec, _ := json.Marshal(map[string]any{"image": "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea", "vault": "secrets", "secrets": []map[string]any{{"name": "db-password", "env": "DB_PASSWORD"}}})
 	app := domain.Resource{UID: appUID, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "compute", "container-app", "web"), Name: "web", Provider: "compute", Type: "container-app", APIVersion: "v1", Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID, Location: "local", Plan: "small", Spec: appSpec}
 	if err := st.CreateResource(ctx, app); err != nil {
 		t.Fatal(err)
@@ -348,19 +348,19 @@ func TestImageOverrideVersionValidation(t *testing.T) {
 	uid, _ := domain.NewUID()
 	r := domain.Resource{
 		UID: uid, Name: "db", Provider: "sql", Type: "postgresql", TenantUID: "t1", Plan: "small",
-		Spec: json.RawMessage(`{"image":"registry.example/postgres:16","version":"16","storageGb":10}`),
+		Spec: json.RawMessage(`{"image":"registry.example/postgres:16@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","version":"16","storageGb":10}`),
 	}
 	if _, _, _, err := prov.Apply(context.Background(), domain.Operation{UID: "op-img"}, r); err != nil {
 		t.Fatalf("apply override image: %v", err)
 	}
-	if got := rt.specs[len(rt.specs)-1].Image; got != "registry.example/postgres:16" {
+	if got := rt.specs[len(rt.specs)-1].Image; got != "registry.example/postgres:16@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
 		t.Fatalf("override image=%q", got)
 	}
 	r.Spec = json.RawMessage(`{"version":"17","storageGb":10}`)
 	if _, _, _, err := prov.Apply(context.Background(), domain.Operation{UID: "op-default"}, r); err != nil {
 		t.Fatalf("apply default image: %v", err)
 	}
-	if got := rt.specs[len(rt.specs)-1].Image; got != "docker.io/library/postgres:17" {
+	if got := rt.specs[len(rt.specs)-1].Image; got != "docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57" {
 		t.Fatalf("default image=%q", got)
 	}
 	r.Spec = json.RawMessage(`{"version":"","storageGb":10}`)

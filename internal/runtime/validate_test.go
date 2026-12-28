@@ -5,9 +5,11 @@ import (
 	"testing"
 )
 
+const testImage = "docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57"
+
 func TestValidateServiceSpecAcceptsValidSpec(t *testing.T) {
 	spec := ServiceSpec{
-		ResourceUID: "orders-1", Name: "orders", Image: "docker.io/library/postgres:17",
+		ResourceUID: "orders-1", Name: "orders", Image: "docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57",
 		Env:       map[string]string{"POSTGRES_DB": "orders"},
 		SecretEnv: map[string]string{"POSTGRES_PASSWORD": "s3cret"},
 		Files:     []FileMount{{Path: "/etc/app.conf", Content: "ok", Mode: 0o600, Secret: true}},
@@ -20,7 +22,7 @@ func TestValidateServiceSpecAcceptsValidSpec(t *testing.T) {
 
 func TestValidateServiceSpecRejectsDuplicateEnvAndSecretKey(t *testing.T) {
 	err := ValidateServiceSpec(ServiceSpec{
-		ResourceUID: "r", Image: "img",
+		ResourceUID: "r", Image: testImage,
 		Env:       map[string]string{"TOKEN": "a"},
 		SecretEnv: map[string]string{"TOKEN": "b"},
 	})
@@ -30,13 +32,13 @@ func TestValidateServiceSpecRejectsDuplicateEnvAndSecretKey(t *testing.T) {
 }
 
 func TestValidateServiceSpecRejectsInvalidEnvKeyAndValue(t *testing.T) {
-	if err := ValidateServiceSpec(ServiceSpec{ResourceUID: "r", Image: "img", Env: map[string]string{"BAD-KEY": "x"}}); err == nil {
+	if err := ValidateServiceSpec(ServiceSpec{ResourceUID: "r", Image: testImage, Env: map[string]string{"BAD-KEY": "x"}}); err == nil {
 		t.Fatal("bad key accepted")
 	}
-	if err := ValidateServiceSpec(ServiceSpec{ResourceUID: "r", Image: "img", SecretEnv: map[string]string{"OK": "line1\nline2"}}); err == nil {
+	if err := ValidateServiceSpec(ServiceSpec{ResourceUID: "r", Image: testImage, SecretEnv: map[string]string{"OK": "line1\nline2"}}); err == nil {
 		t.Fatal("newline accepted")
 	}
-	if err := ValidateServiceSpec(ServiceSpec{ResourceUID: "", Image: "img"}); err == nil {
+	if err := ValidateServiceSpec(ServiceSpec{ResourceUID: "", Image: testImage}); err == nil {
 		t.Fatal("empty resource uid accepted")
 	}
 	if err := ValidateServiceSpec(ServiceSpec{ResourceUID: "r", Image: ""}); err == nil {
@@ -50,17 +52,17 @@ func TestValidateServiceSpecRejectsPodmanOptionInjection(t *testing.T) {
 			t.Fatalf("image %q accepted", image)
 		}
 	}
-	if err := ValidateServiceSpec(ServiceSpec{ResourceUID: "r", Image: "docker.io/library/postgres:17", Args: []string{"--volume", "/:/host"}}); err != nil {
+	if err := ValidateServiceSpec(ServiceSpec{ResourceUID: "r", Image: "docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57", Args: []string{"--volume", "/:/host"}}); err != nil {
 		t.Fatalf("valid args rejected: %v", err)
 	}
-	if err := ValidateServiceSpec(ServiceSpec{ResourceUID: "r", Image: "img", Args: []string{"line1\nline2"}}); err == nil {
+	if err := ValidateServiceSpec(ServiceSpec{ResourceUID: "r", Image: testImage, Args: []string{"line1\nline2"}}); err == nil {
 		t.Fatal("newline in args accepted")
 	}
 }
 
 func TestValidateServiceSpecHardeningFields(t *testing.T) {
 	base := ServiceSpec{
-		ResourceUID: "r", Image: "img",
+		ResourceUID: "r", Image: testImage,
 		Ports:       []Port{{Name: "http", ContainerPort: 80, BindAddress: "0.0.0.0"}},
 		Tmpfs:       []string{"/tmp:size=64m,mode=1777"},
 		User:        "10001:10001",
@@ -88,5 +90,23 @@ func TestValidateServiceSpecHardeningFields(t *testing.T) {
 	bad.VolumeOwner = "not-a-uid"
 	if err := ValidateServiceSpec(bad); err == nil {
 		t.Fatal("invalid volume owner accepted")
+	}
+}
+
+func TestValidateImageRefRequiresSHA256Digest(t *testing.T) {
+	if err := ValidateImageRef("docker.io/library/postgres:17@sha256:" + strings.Repeat("a", 64)); err != nil {
+		t.Fatalf("valid digest rejected: %v", err)
+	}
+	for _, image := range []string{
+		"docker.io/library/postgres:17",
+		"postgres:latest",
+		"postgres@sha256:abc",
+		"postgres:17@sha512:" + strings.Repeat("a", 64),
+		"postgres:17@sha256:" + strings.Repeat("g", 64),
+		"@sha256:" + strings.Repeat("a", 64),
+	} {
+		if err := ValidateImageRef(image); err == nil {
+			t.Fatalf("image without valid sha256 digest accepted: %q", image)
+		}
 	}
 }

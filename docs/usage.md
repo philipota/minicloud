@@ -119,7 +119,7 @@ Créer une ressource générique :
 minicloudctl resource create \
   --project homelab --group apps \
   --provider compute --type container-app --name demo \
-  --plan small --spec '{"image":"caddy:2.10-alpine","port":80,"exposure":"private"}'
+  --plan small --spec '{"image":"docker.io/library/caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d","port":80,"exposure":"private"}'
 ```
 
 ### Domaine personnalisé d’un service exposé

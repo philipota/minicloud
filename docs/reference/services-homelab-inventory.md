@@ -66,7 +66,7 @@ restent des surcharges par ressource (par exemple `sql_version = "17"` dans le h
 | `cache/valkey` | MiniCloud Cache Valkey | `cache@2026.1` | Valkey 8, conteneur | `small` 100m/128MB/2GB ; `medium` 250m/512MB/10GB ; `large` 500m/1024MB/50GB | `backup`, `restore`, `rotate-secret`, `restart` | Cache clé/valeur persistant AOF ; `cache`, `valkey`, `persistence`, `secrets`, `tls`, `backup` |
 | `cache/memcached` | MiniCloud Memcached | `cache@2026.1` | Memcached 1.6, conteneur | `small` 50m/64MB/1GB ; `medium` 100m/256MB/1GB | `restart` | Cache mémoire éphémère, TLS interne ; `cache`, `memcached`, `ephemeral`, `tls` |
 | `storage/object` | MiniCloud Object Storage | `s3@2026.1` | MinIO, conteneur | `small` 100m/256MB/50GB ; `medium` 250m/512MB/250GB | `backup`, `restore`, `rotate-secret`, `restart` | Stockage objet unifié S3 + Blob REST sur les mêmes buckets ; `object-storage`, `s3`, `blob-rest`, `tls`, `secrets`, `backup` |
-| `storage/drive` | MiniCloud Drive | `drive@2026.1` | Sync-in, conteneur | `small` 500m/512MB/20GB ; `medium` 1000m/1024MB/100GB ; `large` 2000m/2048MB/500GB | `backup`, `restore`, `rotate-secret`, `restart` | Drive dédié avec API documentaire et WebDAV ; `files`, `webdav`, `sync`, `backup` |
+| `storage/drive` | MiniCloud Drive | `drive@2026.1` | Sync-in 2.7.1, conteneur | `small` 500m/512MB/20GB ; `medium` 1000m/1024MB/100GB ; `large` 2000m/2048MB/500GB | `backup`, `restore`, `rotate-secret`, `restart` | Drive dédié avec API documentaire et WebDAV ; `files`, `webdav`, `sync`, `backup` |
 
 #### Applications, messagerie, réseau et sécurité
 
@@ -412,7 +412,7 @@ Le HCL fait foi : **il n'y a pas d'enregistrement `www`** (le README de
 | `minicloud_setting.quotas` | Section `quotas` : `maxResources=100`, `maxCPUMillicores=4000`, `maxMemoryMB=8192`, `maxStorageGB=500` | 536-545 |
 
 Les images/versions par défaut sont dans `examples/homelab/platform/variables.tf` :
-PostgreSQL 17, MinIO `RELEASE.2025-09-07T16-13-09Z`, Forgejo 13, Sync-in `latest`,
+PostgreSQL 17, MinIO `RELEASE.2025-09-07T16-13-09Z`, Forgejo 13, Sync-in `2.7.1`,
 Artemis 2.57.0, wg-easy 15, LibreDB Studio 2.5.0, Caddy 2.10-alpine (Web et
 Container App). Test de garde du HCL : `provider-opentofu/example_test.go`
 (`TestHomelabExampleDeclarativeHCL`).

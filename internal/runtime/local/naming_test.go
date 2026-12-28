@@ -37,13 +37,13 @@ func TestBuildSecretPlanIsDeterministicAndTargetsSecrets(t *testing.T) {
 }
 
 func TestValidateLocalSpecRejectsUnsafePathsAndVolumeNames(t *testing.T) {
-	base := cloudruntime.ServiceSpec{ResourceUID: "r", Image: "img"}
+	base := cloudruntime.ServiceSpec{ResourceUID: "r", Image: testImage}
 	cases := []cloudruntime.ServiceSpec{
-		{ResourceUID: "r", Image: "img", Files: []cloudruntime.FileMount{{Path: "relative", Content: "x"}}},
-		{ResourceUID: "r", Image: "img", Files: []cloudruntime.FileMount{{Path: "/etc/x:y", Content: "x"}}},
-		{ResourceUID: "r", Image: "img", Volumes: []cloudruntime.Volume{{Name: "../escape", ContainerPath: "/data"}}},
-		{ResourceUID: "r", Image: "img", Volumes: []cloudruntime.Volume{{Name: "data", ContainerPath: "/data,bad"}}},
-		{ResourceUID: "r", Image: "img", WorkingDir: "relative"},
+		{ResourceUID: "r", Image: testImage, Files: []cloudruntime.FileMount{{Path: "relative", Content: "x"}}},
+		{ResourceUID: "r", Image: testImage, Files: []cloudruntime.FileMount{{Path: "/etc/x:y", Content: "x"}}},
+		{ResourceUID: "r", Image: testImage, Volumes: []cloudruntime.Volume{{Name: "../escape", ContainerPath: "/data"}}},
+		{ResourceUID: "r", Image: testImage, Volumes: []cloudruntime.Volume{{Name: "data", ContainerPath: "/data,bad"}}},
+		{ResourceUID: "r", Image: testImage, WorkingDir: "relative"},
 	}
 	for i, spec := range cases {
 		if err := validateLocalSpec(spec); err == nil {

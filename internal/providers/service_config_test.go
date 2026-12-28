@@ -500,7 +500,7 @@ func TestContainerAppFilesProviderMapsMounts(t *testing.T) {
 	ctx := context.Background()
 	r := domain.Resource{
 		UID: "uid-app-1", Name: "portal", Provider: "compute", Type: "container-app", TenantUID: "t1", Plan: "small",
-		Spec: json.RawMessage(`{"image":"nginx:1.29","files":{"config/app.conf":{"content":"x=1","mode":420},"index.html":"hello"}}`),
+		Spec: json.RawMessage(`{"image":"docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea","files":{"config/app.conf":{"content":"x=1","mode":420},"index.html":"hello"}}`),
 	}
 	if _, _, _, err := prov.Apply(ctx, domain.Operation{UID: "op-app-1"}, r); err != nil {
 		t.Fatalf("container app files apply: %v", err)
@@ -510,7 +510,7 @@ func TestContainerAppFilesProviderMapsMounts(t *testing.T) {
 	if len(files) != 2 || files[0].Path != "/config/app.conf" || files[0].Content != "x=1" || files[0].Mode != 420 || files[0].Secret || files[1].Path != "/index.html" || files[1].Content != "hello" {
 		t.Fatalf("container app files=%+v", files)
 	}
-	r.Spec = json.RawMessage(`{"image":"nginx:1.29","files":{"config/app.conf":{"content":"x=1","mode":420}}}`)
+	r.Spec = json.RawMessage(`{"image":"docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea","files":{"config/app.conf":{"content":"x=1","mode":420}}}`)
 	if _, _, _, err := prov.Apply(ctx, domain.Operation{UID: "op-app-2"}, r); err != nil {
 		t.Fatalf("container app files update: %v", err)
 	}

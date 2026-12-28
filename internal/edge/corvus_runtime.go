@@ -23,26 +23,20 @@ func DefaultCorvusImagePinned(image string) bool {
 	if image == "" || strings.HasPrefix(image, "-") {
 		return false
 	}
-	if idx := strings.Index(image, "@"); idx >= 0 {
-		name := strings.TrimSpace(image[:idx])
-		digest := strings.TrimSpace(image[idx+1:])
-		if name == "" || strings.Contains(name, "@") || len(digest) != len("sha256:")+64 || !strings.HasPrefix(digest, "sha256:") {
-			return false
-		}
-		for _, r := range digest[len("sha256:"):] {
-			if (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') {
-				return false
-			}
-		}
-		return true
-	}
-	slash := strings.LastIndex(image, "/")
-	colon := strings.LastIndex(image, ":")
-	if colon <= slash {
+	at := strings.LastIndex(image, "@")
+	if at <= 0 || strings.Contains(image[:at], "@") {
 		return false
 	}
-	tag := strings.TrimSpace(image[colon+1:])
-	return tag != "" && !strings.EqualFold(tag, "latest")
+	digest := strings.TrimSpace(image[at+1:])
+	if len(digest) != len("sha256:")+64 || !strings.HasPrefix(digest, "sha256:") {
+		return false
+	}
+	for _, r := range digest[len("sha256:"):] {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 type CorvusRuntimeConfig struct {

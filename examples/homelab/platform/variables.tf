@@ -181,13 +181,13 @@ variable "sql_version" {
 
 variable "sql_image" {
   type        = string
-  default     = "docker.io/library/postgres:17"
+  default     = "docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57"
   description = "PostgreSQL image override"
 }
 
 variable "s3_image" {
   type        = string
-  default     = "docker.io/minio/minio:RELEASE.2025-09-07T16-13-09Z"
+  default     = "docker.io/dappros/minio:RELEASE.2025-09-07T16-13-09Z@sha256:624bad2fe79a8613aa3c5c9b765ebcab365080b8445cf1b05c357cc7753725f0"
   description = "S3 image override"
 }
 
@@ -199,7 +199,7 @@ variable "git_version" {
 
 variable "git_image" {
   type        = string
-  default     = "codeberg.org/forgejo/forgejo:13"
+  default     = "codeberg.org/forgejo/forgejo:13@sha256:d05b9e587f02a746784d42c815c486b1d4f138646128f990a841833f513fe088"
   description = "Forgejo image override"
 }
 
@@ -211,7 +211,7 @@ variable "drive_version" {
 
 variable "drive_image" {
   type        = string
-  default     = "docker.io/syncin/sync-in:latest"
+  default     = "docker.io/syncin/server:2.7.1@sha256:86c2d435a64b5e3f45cd953417fce3b8c3a56e8a121eb805f47cf334afe7eb95"
   description = "Drive image override"
 }
 
@@ -223,7 +223,7 @@ variable "messaging_version" {
 
 variable "messaging_image" {
   type        = string
-  default     = "docker.io/apache/artemis:2.57.0"
+  default     = "docker.io/apache/artemis:2.57.0@sha256:e9e3b52cc887c571f5966dc4b9a5c179e2b686bedde90a687290e144ce4b02bc"
   description = "Messaging image override"
 }
 
@@ -235,7 +235,7 @@ variable "vpn_version" {
 
 variable "vpn_image" {
   type        = string
-  default     = "ghcr.io/wg-easy/wg-easy:15"
+  default     = "ghcr.io/wg-easy/wg-easy:15@sha256:071f79a639e9361123a5e57733107320207b844ddbbd92dfa6962f541fe8aac8"
   description = "VPN image override"
 }
 
@@ -265,7 +265,7 @@ variable "dbstudio_version" {
 
 variable "dbstudio_image" {
   type        = string
-  default     = "ghcr.io/libredb/libredb-studio:2.5.0"
+  default     = "ghcr.io/libredb/libredb-studio:2.5.0@sha256:50ced4daf2d0f424b4a528a7f9033778fe28129ac4ff79dfe92a1f587fbd2984"
   description = "MiniCloud Database Studio (LibreDB) image override"
 }
 

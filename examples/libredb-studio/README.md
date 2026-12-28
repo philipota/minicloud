@@ -13,7 +13,7 @@ Prérequis :
 
 - PostgreSQL 15+ pour le schéma de gouvernance LibreDB (`bridge`) et le stockage
   interne de Studio ;
-- image LibreDB Studio épinglée (`ghcr.io/libredb/libredb-studio:2.5.0` pour le
+- image LibreDB Studio épinglée (`ghcr.io/libredb/libredb-studio:2.5.0@sha256:50ced4daf2d0f424b4a528a7f9033778fe28129ac4ff79dfe92a1f587fbd2984` pour le
   contrat v1), multi-arch amd64/arm64 ;
 - accès réseau interne de Studio vers PostgreSQL/MariaDB/TiDB et CA interne
   MiniCloud ;

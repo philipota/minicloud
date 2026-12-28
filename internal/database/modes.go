@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/philipota/minicloud/internal/images"
 )
 
 const (
@@ -120,9 +122,9 @@ func ReadDSN(path string) (string, error) {
 func ManagedImage(engine string) string {
 	switch engine {
 	case "postgresql":
-		return "docker.io/library/postgres:17"
+		return images.Postgres17
 	case "mariadb":
-		return "docker.io/library/mariadb:11.4"
+		return images.MariaDB114
 	default:
 		return ""
 	}

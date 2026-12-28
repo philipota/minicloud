@@ -7,6 +7,7 @@ import (
 
 	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/images"
 	"github.com/philipota/minicloud/internal/resources"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/secrets"
@@ -177,7 +178,7 @@ func edgeSpecProp() map[string]any {
 
 func serviceSpecSchema(provider, kind string, extra map[string]any) json.RawMessage {
 	props := map[string]any{
-		"image":     map[string]any{"type": "string"},
+		"image":     map[string]any{"type": "string", "pattern": `^[A-Za-z0-9][A-Za-z0-9._/:+-]*@sha256:[0-9a-fA-F]{64}$`},
 		"edge":      edgeSpecProp(),
 		"version":   map[string]any{"type": "string"},
 		"exposure":  map[string]any{"type": "string"},
@@ -284,7 +285,7 @@ func serviceSpecSchema(provider, kind string, extra map[string]any) json.RawMess
 
 // DefaultStaticCaddyImage is pinned to the official Caddy 2.10 Alpine OCI
 // index digest so static-site workloads are reproducible.
-const DefaultStaticCaddyImage = "docker.io/library/caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d"
+const DefaultStaticCaddyImage = images.Caddy210Alpine
 
 func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.Runtime, sec *secrets.Service, st *store.Store, stateDirs ...string) error {
 	stateDir := ""
@@ -295,14 +296,14 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		return cat.Register(applyServiceMetadata(rt))
 	}
 	defs := []*simpleProvider{
-		{rt: rt, sec: sec, image: "docker.io/library/postgres:17", port: cloudruntime.Port{Name: "postgres", ContainerPort: 5432, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/postgresql/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secretEnvNames: map[string]string{"password": "POSTGRES_PASSWORD"}, env: func(r domain.Resource) map[string]string {
+		{rt: rt, sec: sec, image: images.Postgres17, port: cloudruntime.Port{Name: "postgres", ContainerPort: 5432, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/postgresql/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secretEnvNames: map[string]string{"password": "POSTGRES_PASSWORD"}, env: func(r domain.Resource) map[string]string {
 			return map[string]string{"POSTGRES_DB": r.Name, "POSTGRES_USER": "app"}
 		}, extra: func(r domain.Resource) map[string]any { return map[string]any{"database": r.Name, "username": "app"} }},
-		{rt: rt, sec: sec, image: "docker.io/valkey/valkey:8", command: []string{"/bin/sh", "-c", "exec valkey-server --requirepass \"$VALKEY_PASSWORD\" --appendonly yes"}, port: cloudruntime.Port{Name: "valkey", ContainerPort: 6379, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 128, StorageGB: 2}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}}, secretEnvNames: map[string]string{"password": "VALKEY_PASSWORD"}},
-		{rt: rt, sec: sec, image: "docker.io/apache/artemis:2.57.0", port: cloudruntime.Port{Name: "mqtt", ContainerPort: 1883, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/artemis-instance"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 1024, StorageGB: 50}}, secretEnvNames: map[string]string{"password": "ARTEMIS_PASSWORD"}, env: func(r domain.Resource) map[string]string {
+		{rt: rt, sec: sec, image: images.Valkey8, command: []string{"/bin/sh", "-c", "exec valkey-server --requirepass \"$VALKEY_PASSWORD\" --appendonly yes"}, port: cloudruntime.Port{Name: "valkey", ContainerPort: 6379, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 128, StorageGB: 2}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}}, secretEnvNames: map[string]string{"password": "VALKEY_PASSWORD"}},
+		{rt: rt, sec: sec, image: images.ActiveMQArtemis2570, port: cloudruntime.Port{Name: "mqtt", ContainerPort: 1883, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/artemis-instance"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 1024, StorageGB: 50}}, secretEnvNames: map[string]string{"password": "ARTEMIS_PASSWORD"}, env: func(r domain.Resource) map[string]string {
 			return map[string]string{"ARTEMIS_USER": "admin", "ARTEMIS_ANONYMOUS_LOGIN": "false"}
 		}},
-		{rt: rt, sec: sec, image: "docker.io/minio/minio:RELEASE.2025-09-07T16-13-09Z", command: []string{"minio", "server", "/data", "--console-address", ":9001"}, port: cloudruntime.Port{Name: "s3", ContainerPort: 9000, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 256, StorageGB: 50}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 250}}, secretEnvNames: map[string]string{"password": "MINIO_ROOT_PASSWORD"}, env: func(r domain.Resource) map[string]string { return map[string]string{"MINIO_ROOT_USER": "app"} }, extra: func(r domain.Resource) map[string]any { return map[string]any{"accessKey": "app"} }},
+		{rt: rt, sec: sec, image: images.MinIO, command: []string{"minio", "server", "/data", "--console-address", ":9001"}, port: cloudruntime.Port{Name: "s3", ContainerPort: 9000, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 256, StorageGB: 50}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 250}}, secretEnvNames: map[string]string{"password": "MINIO_ROOT_PASSWORD"}, env: func(r domain.Resource) map[string]string { return map[string]string{"MINIO_ROOT_USER": "app"} }, extra: func(r domain.Resource) map[string]any { return map[string]any{"accessKey": "app"} }},
 	}
 	meta := []struct {
 		provider, kind, name string
@@ -328,33 +329,33 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		imageFn                     func(r domain.Resource) string
 		portFn                      func(r domain.Resource) cloudruntime.Port
 	}{
-		{provider: "cache", kind: "valkey", name: "MiniCloud Cache Valkey", image: "docker.io/valkey/valkey:8", command: []string{"/bin/sh", "-c", "exec valkey-server --requirepass \"$VALKEY_PASSWORD\" --appendonly yes"}, port: cloudruntime.Port{Name: "valkey", ContainerPort: 6379, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 128, StorageGB: 2}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}, {Name: "large", CPUMillicores: 500, MemoryMB: 1024, StorageGB: 50}}, secrets: map[string]string{"password": "VALKEY_PASSWORD"}, env: func(r domain.Resource) map[string]string {
+		{provider: "cache", kind: "valkey", name: "MiniCloud Cache Valkey", image: images.Valkey8, command: []string{"/bin/sh", "-c", "exec valkey-server --requirepass \"$VALKEY_PASSWORD\" --appendonly yes"}, port: cloudruntime.Port{Name: "valkey", ContainerPort: 6379, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 128, StorageGB: 2}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}, {Name: "large", CPUMillicores: 500, MemoryMB: 1024, StorageGB: 50}}, secrets: map[string]string{"password": "VALKEY_PASSWORD"}, env: func(r domain.Resource) map[string]string {
 			return map[string]string{"VALKEY_APPENDONLY": "yes"}
 		}, extra: func(r domain.Resource) map[string]any {
 			return map[string]any{"engine": "valkey", "protocol": "resp", "persistence": "aof"}
 		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}, "tls": map[string]any{"type": "boolean"}}},
-		{provider: "cache", kind: "memcached", name: "MiniCloud Memcached", image: "docker.io/library/memcached:1.6", port: cloudruntime.Port{Name: "memcached", ContainerPort: 11211, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}, {Name: "medium", CPUMillicores: 100, MemoryMB: 256, StorageGB: 1}}, secrets: map[string]string{}, env: nil, extra: func(r domain.Resource) map[string]any {
+		{provider: "cache", kind: "memcached", name: "MiniCloud Memcached", image: images.Memcached16, port: cloudruntime.Port{Name: "memcached", ContainerPort: 11211, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}, {Name: "medium", CPUMillicores: 100, MemoryMB: 256, StorageGB: 1}}, secrets: map[string]string{}, env: nil, extra: func(r domain.Resource) map[string]any {
 			return map[string]any{"engine": "memcached", "ephemeral": true, "tls": "sidecar"}
 		}, actions: []string{"restart"}, specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}, "tls": map[string]any{"type": "boolean"}}},
-		{provider: "storage", kind: "object", name: "MiniCloud Object Storage", image: "docker.io/minio/minio:RELEASE.2025-09-07T16-13-09Z", command: []string{"minio", "server", "/data", "--console-address", ":9001"}, port: cloudruntime.Port{Name: "s3", ContainerPort: 9000, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 256, StorageGB: 50}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 250}}, secrets: map[string]string{"password": "MINIO_ROOT_PASSWORD"}, env: func(r domain.Resource) map[string]string { return map[string]string{"MINIO_ROOT_USER": "app"} }, extra: func(r domain.Resource) map[string]any {
+		{provider: "storage", kind: "object", name: "MiniCloud Object Storage", image: images.MinIO, command: []string{"minio", "server", "/data", "--console-address", ":9001"}, port: cloudruntime.Port{Name: "s3", ContainerPort: 9000, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 256, StorageGB: 50}, {Name: "medium", CPUMillicores: 250, MemoryMB: 512, StorageGB: 250}}, secrets: map[string]string{"password": "MINIO_ROOT_PASSWORD"}, env: func(r domain.Resource) map[string]string { return map[string]string{"MINIO_ROOT_USER": "app"} }, extra: func(r domain.Resource) map[string]any {
 			return map[string]any{"engine": "minio", "accessKey": "app", "protocols": []string{"s3", "blob-rest"}}
 		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}, "tls": map[string]any{"type": "boolean"}, "protocols": stringArrayProp(), "versioning": anyOfProp(map[string]any{"type": "boolean"}, map[string]any{"type": "string"})}},
-		{provider: "sql", kind: "postgresql", name: "MiniCloud SQL PostgreSQL", image: "docker.io/library/postgres:17", port: cloudruntime.Port{Name: "postgres", ContainerPort: 5432, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/postgresql/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secrets: map[string]string{"password": "POSTGRES_PASSWORD"}, env: func(r domain.Resource) map[string]string {
+		{provider: "sql", kind: "postgresql", name: "MiniCloud SQL PostgreSQL", image: images.Postgres17, port: cloudruntime.Port{Name: "postgres", ContainerPort: 5432, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/postgresql/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secrets: map[string]string{"password": "POSTGRES_PASSWORD"}, env: func(r domain.Resource) map[string]string {
 			return map[string]string{"POSTGRES_DB": r.Name, "POSTGRES_USER": "app"}
 		}, extra: func(r domain.Resource) map[string]any {
 			return map[string]any{"engine": "postgresql", "database": r.Name, "username": "app"}
 		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"version": map[string]any{"type": "string"}, "storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}}},
-		{provider: "sql", kind: "mariadb", name: "MiniCloud SQL MariaDB", image: "docker.io/library/mariadb:11.4", port: cloudruntime.Port{Name: "mariadb", ContainerPort: 3306, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/mysql"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secrets: map[string]string{"password": "MARIADB_ROOT_PASSWORD"}, env: func(r domain.Resource) map[string]string {
+		{provider: "sql", kind: "mariadb", name: "MiniCloud SQL MariaDB", image: images.MariaDB114, port: cloudruntime.Port{Name: "mariadb", ContainerPort: 3306, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/mysql"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 256, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 512, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}}, secrets: map[string]string{"password": "MARIADB_ROOT_PASSWORD"}, env: func(r domain.Resource) map[string]string {
 			return map[string]string{"MARIADB_DATABASE": r.Name}
 		}, extra: func(r domain.Resource) map[string]any {
 			return map[string]any{"engine": "mariadb", "database": r.Name, "username": "root"}
 		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"version": map[string]any{"type": "string"}, "storageGb": map[string]any{"type": "integer"}}},
-		{provider: "messaging", kind: "eventbroker", name: "MiniCloud Messaging (legacy)", image: "docker.io/apache/artemis:2.57.0", port: cloudruntime.Port{Name: "amqp", ContainerPort: 5672, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/artemis-instance"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 1024, StorageGB: 50}}, secrets: map[string]string{"password": "ARTEMIS_PASSWORD"}, env: func(r domain.Resource) map[string]string {
+		{provider: "messaging", kind: "eventbroker", name: "MiniCloud Messaging (legacy)", image: images.ActiveMQArtemis2570, port: cloudruntime.Port{Name: "amqp", ContainerPort: 5672, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/artemis-instance"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 1024, StorageGB: 50}}, secrets: map[string]string{"password": "ARTEMIS_PASSWORD"}, env: func(r domain.Resource) map[string]string {
 			return map[string]string{"ARTEMIS_USER": "admin", "ARTEMIS_ANONYMOUS_LOGIN": "false"}
 		}, extra: func(r domain.Resource) map[string]any {
 			return map[string]any{"engine": "activemq-artemis", "protocols": "amqp,jms,mqtt5"}
 		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}, "tls": map[string]any{"type": "boolean"}}},
-		{provider: "storage", kind: "drive", name: "MiniCloud Drive", image: "docker.io/syncin/sync-in:latest", port: cloudruntime.Port{Name: "http", ContainerPort: 3000, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 500, MemoryMB: 512, StorageGB: 20}, {Name: "medium", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}, {Name: "large", CPUMillicores: 2000, MemoryMB: 2048, StorageGB: 500}}, secrets: map[string]string{"token": "SYNCIN_JWT_SECRET"}, env: func(r domain.Resource) map[string]string {
+		{provider: "storage", kind: "drive", name: "MiniCloud Drive", image: images.SyncInServer271, port: cloudruntime.Port{Name: "http", ContainerPort: 3000, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 500, MemoryMB: 512, StorageGB: 20}, {Name: "medium", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}, {Name: "large", CPUMillicores: 2000, MemoryMB: 2048, StorageGB: 500}}, secrets: map[string]string{"token": "SYNCIN_JWT_SECRET"}, env: func(r domain.Resource) map[string]string {
 			return map[string]string{"SYNCIN_PORT": "3000", "SYNCIN_URL": "http://127.0.0.1:3000", "SYNCIN_DATA_DIR": "/data"}
 		}, extra: func(r domain.Resource) map[string]any {
 			return map[string]any{"engine": "sync-in", "docsUrl": "/", "webdavUrl": "/dav", "driveName": r.Name}
@@ -375,7 +376,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			imageFn                     func(r domain.Resource) string
 			portFn                      func(r domain.Resource) cloudruntime.Port
 		}{
-			provider: "dev", kind: "git", name: "MiniCloud Git (Forgejo)", image: "codeberg.org/forgejo/forgejo:13",
+			provider: "dev", kind: "git", name: "MiniCloud Git (Forgejo)", image: images.Forgejo13,
 			port: cloudruntime.Port{Name: "http", ContainerPort: 3000, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"},
 			plans:   []catalog.Plan{{Name: "small", CPUMillicores: 500, MemoryMB: 512, StorageGB: 20}, {Name: "medium", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}, {Name: "large", CPUMillicores: 2000, MemoryMB: 2048, StorageGB: 500}},
 			secrets: map[string]string{"secretKey": "FORGEJO__security__SECRET_KEY"},
@@ -426,7 +427,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			imageFn                     func(r domain.Resource) string
 			portFn                      func(r domain.Resource) cloudruntime.Port
 		}{
-			provider: "messaging", kind: "broker", name: "MiniCloud MQTT / EventBroker (ActiveMQ Artemis)", image: "docker.io/apache/artemis:2.57.0",
+			provider: "messaging", kind: "broker", name: "MiniCloud MQTT / EventBroker (ActiveMQ Artemis)", image: images.ActiveMQArtemis2570,
 			port: cloudruntime.Port{Name: "mqtt", ContainerPort: 1883, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/var/lib/artemis-instance"},
 			plans:   []catalog.Plan{{Name: "small", CPUMillicores: 250, MemoryMB: 512, StorageGB: 10}, {Name: "medium", CPUMillicores: 500, MemoryMB: 1024, StorageGB: 50}, {Name: "large", CPUMillicores: 1000, MemoryMB: 2048, StorageGB: 100}},
 			secrets: map[string]string{"password": "ARTEMIS_PASSWORD"},
@@ -453,7 +454,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			imageFn                     func(r domain.Resource) string
 			portFn                      func(r domain.Resource) cloudruntime.Port
 		}{
-			provider: "network", kind: "vpn", name: "MiniCloud VPN (wg-easy)", image: "ghcr.io/wg-easy/wg-easy:15",
+			provider: "network", kind: "vpn", name: "MiniCloud VPN (wg-easy)", image: images.WGEasy15,
 			port: cloudruntime.Port{Name: "http", ContainerPort: 51821, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/etc/wireguard"},
 			plans:     []catalog.Plan{{Name: "small", CPUMillicores: 100, MemoryMB: 128, StorageGB: 1}, {Name: "medium", CPUMillicores: 250, MemoryMB: 256, StorageGB: 5}},
 			secrets:   map[string]string{"password": "PASSWORD"},

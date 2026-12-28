@@ -34,7 +34,7 @@ func TestTenantArchitectureGraphRelationshipsAndRBAC(t *testing.T) {
 	put("/api/v1/tenants/acme/projects/prod/resourceGroups/data/providers/db/postgresql/orders", "small", map[string]any{"storageGb": 10, "exposure": "private"})
 	put("/api/v1/tenants/acme/projects/prod/resourceGroups/security/providers/security/keyvault/secrets", "standard", map[string]any{"tier": "standard"})
 	put("/api/v1/tenants/acme/projects/prod/resourceGroups/apps/providers/compute/container-app/portal", "small", map[string]any{
-		"image": "nginx:1.29", "vault": "secrets", "secrets": []map[string]any{{"name": "api-token", "env": "API_TOKEN"}},
+		"image": "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea", "vault": "secrets", "secrets": []map[string]any{{"name": "api-token", "env": "API_TOKEN"}},
 	})
 	ctx := context.Background()
 	observe := func(group, provider, typ, name string, outputs map[string]any) {
