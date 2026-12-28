@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/philipota/minicloud/internal/lifecycle"
 	"github.com/philipota/minicloud/internal/version"
 )
 
@@ -45,7 +46,7 @@ func TestSystemCommandsExposedInUnifiedCLI(t *testing.T) {
 		t.Fatalf("system help code=%d err=%s", code, errBuf.String())
 	}
 	help := out.String()
-	for _, want := range []string{"bootstrap", "backup", "backup-repo", "restore"} {
+	for _, want := range []string{"bootstrap", "backup", "backup-repo", "restore", "edge-restore"} {
 		if !strings.Contains(help, want) {
 			t.Fatalf("system help missing %s: %s", want, help)
 		}
@@ -67,5 +68,28 @@ func TestSystemCommandsExposedInUnifiedCLI(t *testing.T) {
 	env, _, errBuf = testEnv()
 	if code := Run([]string{"system", "unknown"}, env); code != 2 || errBuf.Len() == 0 {
 		t.Fatalf("system unknown code=%d err=%q", code, errBuf.String())
+	}
+	env, _, errBuf = testEnv()
+	if code := Run([]string{"system", "edge-restore", "--state-dir", dir, "--file", "corvus.mcbackup"}, env); code != 2 || !strings.Contains(errBuf.String(), "--yes") {
+		t.Fatalf("edge-restore without --yes code=%d err=%q", code, errBuf.String())
+	}
+	env, _, errBuf = testEnv()
+	if code := Run([]string{"system", "edge-restore", "--state-dir", dir, "--file", "corvus.mcbackup", "--yes"}, env); code != 1 || !strings.Contains(errBuf.String(), "edge public Corvus désactivé") {
+		t.Fatalf("edge-restore on edge-disabled state code=%d err=%q", code, errBuf.String())
+	}
+}
+
+func TestLifecycleFlagsExposeEdgeOptions(t *testing.T) {
+	env, _, _ := testEnv()
+	var opts lifecycle.InstallOptions
+	var repo string
+	if err := lifecycleFlags(&env, "system install", []string{
+		"--no-edge", "--edge-image", "ghcr.io/corvus-gateway/gateway:1.12.3",
+		"--edge-trusted-proxy", "10.0.0.0/8", "--edge-admin-email", "edge@example.test",
+	}, &opts, &repo, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !opts.NoEdge || opts.EdgeImage != "ghcr.io/corvus-gateway/gateway:1.12.3" || len(opts.EdgeTrustedProxies) != 1 || opts.EdgeAdminEmail != "edge@example.test" {
+		t.Fatalf("parsed edge options=%+v", opts)
 	}
 }

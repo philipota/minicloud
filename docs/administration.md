@@ -110,10 +110,45 @@ Cette règle couvre :
   montés en lecture seule et les secrets de conteneur, qui sont `chown`és vers
   le compte configuré avant le démarrage ;
 - les bases managées MariaDB/PostgreSQL : le processus de base tourne avec ce
-  compte et le volume `<state-dir>/resources/control-plane-db-*/data` lui
-  appartient ;
+  compte et le volume `resources/control-plane-db-*/data` lui appartient ;
 - les archives de sauvegarde Runtime et la restauration des volumes, qui
   réappliquent ce propriétaire.
+
+Deux exceptions sont à connaître :
+
+- **Corvus edge en rootful** tourne volontairement avec `10001:10001` et son
+  volume `/data` appartient à `10001:10001` (image durcie). En rootless,
+  `keep-id` ramène ce volume sur le compte hôte `app`.
+- **`container-app` avec `spec.User` explicite** en rootful : le processus
+  utilise l'UID/GID demandé et peut créer des fichiers sous cet UID. Sans
+  override (cas nominal et exemple homelab), il reste sur `app`.
+
+```mermaid
+flowchart TD
+    CFG["system install<br/>--app-user app · --app-group app"] --> OWN["Compte propriétaire résolu<br/>UID/GID app par défaut"]
+    OWN --> VOL["Volumes hôtes<br/>state-dir/resources/uid/data<br/>chown app avant démarrage"]
+    OWN --> FILES["Fichiers montés en lecture seule<br/>state-dir/resources/uid/files<br/>chown app"]
+    OWN --> BKP["Sauvegardes et restaurations Runtime<br/>ChownTree récursif vers app"]
+
+    subgraph ROOTFUL["Podman rootful — service système"]
+      APP["Conteneurs standards<br/>--user appUid:appGid"] -->|écriture dans le volume| VOL
+      DBM["MariaDB / PostgreSQL managé<br/>--user appUid:appGid"] -->|écriture dans /data| VOL
+      WEB["web/static Caddy 2.10<br/>--user appUid:appGid"] -->|lecture /usr/share/caddy| FILES
+      CORVUS["Corvus edge durci<br/>--user 10001:10001"] -->|volume /data| CVDATA["Volume Corvus<br/>10001:10001<br/>exception rootful"]
+    end
+
+    subgraph ROOTLESS["Podman rootless — POC / développement"]
+      KEEP["--userns=keep-id:uid=uid,gid=gid<br/>mappe l'UID conteneur vers app"] --> HOSTAPP["Fichiers hôtes<br/>possédés par app"]
+    end
+
+    style CFG fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
+    style OWN fill:#dcfce7,stroke:#16a34a,color:#14532d
+    style VOL fill:#fef3c7,stroke:#d97706,color:#78350f
+    style FILES fill:#fef3c7,stroke:#d97706,color:#78350f
+    style BKP fill:#fef3c7,stroke:#d97706,color:#78350f
+    style CVDATA fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+    style HOSTAPP fill:#dcfce7,stroke:#16a34a,color:#14532d
+```
 
 Tous les conteneurs passent par **Podman** : chaque ressource et chaque base
 managée possède une unité systemd classique `minicloud-<uid>.service` écrite
@@ -457,6 +492,208 @@ Au démarrage, `minicloudd` lance :
   user-assigned si elle est seule (comme Azure). Les rôles `owner` ou contenant `rbac/manage`,
   `providers/manage`, `serviceprincipals/manage` ou `settings/manage` sont
   refusés pour les identités managées (moindre privilège).
+
+### Edge public Corvus (phase 1, automatique)
+
+Lorsque `edgeEnabled` est actif (valeur par défaut des nouvelles installations
+`minicloudctl system install` et du provider OpenTofu), MiniCloud déploie et
+administre automatiquement le gateway open source **Corvus**
+(`ghcr.io/corvus-gateway/gateway:1.12.2@sha256:84d97daad8759dbeca34e343d501f727b20b6ed4c04cbe830720389c8a347550`,
+tag lisible + digest OCI épinglés) comme unique point d'entrée public :
+
+```mermaid
+flowchart LR
+    CLIENT["Clients Internet"] -->|HTTPS 443 / HTTP 80| CORVUS
+    subgraph HOST["Hôte MiniCloud"]
+      subgraph EDGE["Edge public — Podman host network · UID 10001"]
+        CORVUS["Corvus 1.12.2<br/>TLS/ACME · WAF · rate limits<br/>autoban · challenge"]
+        DATA[("Volume /data persistant<br/>sauvegarde chiffrée MCE1")]
+        ADMIN["Admin 127.0.0.1:9443<br/>Health 127.0.0.1:9200"]
+        CORVUS --- DATA
+        CORVUS --- ADMIN
+      end
+      subgraph CORE["MiniCloud interne — loopback uniquement"]
+        ING["Ingress Go interne<br/>127.0.0.1:18080<br/>timeouts par profil · corps max 512 MiB"]
+        API["Control plane<br/>API · portail · jobs"]
+        WORK["Ressources tenants<br/>conteneurs · volumes app"]
+        STATIC["web/static Caddy 2.10<br/>/usr/share/caddy"]
+        DB[("DB control plane<br/>SQLite ou MariaDB/PostgreSQL")]
+        ING -->|X-Forwarded-* · X-Request-ID| API
+        ING --> WORK
+        ING --> STATIC
+        API --- DB
+      end
+      CORVUS -->|HTTP loopback| ING
+      JOBS["Jobs edge<br/>bootstrap · sync · health · backup"]-. API admin loopback .-> CORVUS
+      JOBS-. état désiré et santé .-> ING
+      OBS["Scrape local /metrics<br/>loopback · settings/manage"]-.-> API
+    end
+
+    style CLIENT fill:#f1f5f9,stroke:#64748b,color:#0f172a
+    style CORVUS fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style DATA fill:#fef3c7,stroke:#d97706,color:#78350f
+    style ADMIN fill:#f3e8ff,stroke:#9333ea,color:#581c87
+    style ING fill:#ccfbf1,stroke:#0d9488,color:#134e4a
+    style API fill:#dcfce7,stroke:#16a34a,color:#14532d
+    style WORK fill:#fae8ff,stroke:#c026d3,color:#701a75
+    style STATIC fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
+    style JOBS fill:#ffedd5,stroke:#ea580c,color:#7c2d12
+```
+
+- **Aucune opération manuelle** : le job `edge-bootstrap` génère le setup token,
+  le mot de passe admin et le token API `cvs_…` (stockés chiffrés dans le
+  KeyVault interne), démarre Corvus durci (UID `10001:10001`, racine en lecture
+  seule, `cap_drop: ALL` avec uniquement `CAP_NET_BIND_SERVICE` pour lier 80/443
+  en non-root, `no-new-privileges`, tmpfs `/tmp` contenant le secret de setup,
+  volume `/data` persistant, admin/health sur loopback uniquement), exécute
+  `POST /api/setup`
+  puis crée le token API.
+- **Synchronisation continue** : `edge-sync` dérive l'état désiré des ressources
+  `exposure: "public"` de tous les tenants (hôte + port uniquement, upstream
+  toujours l'ingress interne MiniCloud), vérifie l'unicité globale des hôtes et
+  la possession du domaine via les ressources `network/dns-zone` du tenant,
+  pousse les hôtes, politiques et exceptions via l'API REST, déploie via
+  `/api/deployments` et **rollback automatiquement** vers le dernier déploiement
+  actif en cas de configuration invalide. Un contact ACME valide est dérivé
+  automatiquement de `adminEmail`/`edgeAdminEmail` si `acmeEmail` est vide.
+  `edge-health` publie l'état (version, bans, certificats, erreurs upstream,
+  métriques, configuration requise, dernier sync réussi/échoué) dans
+  `edge/status`, agrégé par `/api/v1/health`, `/api/v1/health/details` et
+  `/metrics`.
+- **Ingress interne** : en mode edge, `ingressHttpListen` est normalisé sur
+  `127.0.0.1:18080` (ou un loopback explicite sûr) et `ingressHttpsListen` est
+  vidé ; Corvus confine l'ingress à loopback. L'ingress déclare le proxy edge
+  de confiance, propage l'IP client réelle (`X-Forwarded-For`, `X-Real-IP`) et
+  `X-Request-ID` vers les services et les événements d'audit, et rejette les
+  en-têtes falsifiés des clients directs. Les plages internes/loopback sont
+  exemptées d'autoban Corvus.
+- **Profils de sécurité** (`browser`, `api`, `service`, `upload`, `streaming`,
+  `static`) : TLS forcé, WAF et rate limits sont des planchers plateforme non
+  désactivables. Les exceptions de contournement explicites (API/CLI/OIDC,
+  health/métriques, webhooks, uploads/streams, challenge navigateur) sont
+  générées par MiniCloud, jamais configurées manuellement dans Corvus. Un tenant
+  peut choisir un profil et des réglages dans les limites autorisées via
+  `spec.edge` d'une ressource publique : `profile`, `rateLimitPerMinute`,
+  `maxUploadMb` et `exceptions` WAF (`category` et `path` obligatoires, chemin
+  absolu ciblé ; aucune exception à l'échelle de l'hôte). Les ressources
+  publiques invalides sont refusées à l'admission (hôte requis, domaine possédé
+  par un `network/dns-zone` du tenant, hôte public et sous-domaines réservés,
+  `internalDomain` et sous-domaines réservés, zones DNS parentes ou chevauchant
+  le domaine public/interne de la plateforme interdites, chevauchement de zones
+  inter-tenants interdit) et les éventuelles ressources
+  legacy invalides sont quarantinées sans bloquer la réconciliation des routes
+  valides.
+- **Options d'installation** : `--no-edge` / `edge_enabled = false` désactivent
+  explicitement l'edge (déconseillé) et restaurent les anciens listeners
+  publics (`0.0.0.0:80`/`443` par défaut) pour le rollback d'exploitation ;
+  `--edge-image`, `--edge-trusted-proxy` (répétable, proxies amont de confiance
+  devant Corvus) et `--edge-admin-email` sont exposés par `minicloudctl` et
+  `minicloud_host_installation`. Une mise à niveau sans `--no-edge` migre
+  automatiquement une ancienne configuration d'ingress public derrière Corvus.
+- **Sauvegarde/rollback** : le volume `/data` de Corvus est persistant ; les
+  versions de configuration Corvus restent disponibles pour rollback.
+- **Durcissement S2 — ingress interne** : `ReadHeaderTimeout` 10 s,
+  `IdleTimeout` 2 min, en-têtes limités à 1 MiB, corps limité à 512 MiB
+  (`MaxBytesReader`, réponse 413), transport amont avec
+  `ResponseHeaderTimeout` 60 s, `IdleConnTimeout` 90 s et connexions keep-alive
+  bornées. Les deadlines globales restent bornées (`ReadTimeout` 5 min,
+  `WriteTimeout` 10 min) et sont ajustées par profil de route : `static` 2 min,
+  `browser`/`api` 5 min, `service` 10 min, `upload` 30 min en lecture et 10 min
+  en écriture, `streaming` sans deadline (limité par le timeout amont Corvus de
+  3600 s) ; les upgrades WebSocket effacent aussi les deadlines. Une valeur
+  explicite `ReadTimeout`/`WriteTimeout` dans `ingress.Config` remplace les
+  profils. Les routes dérivent le même profil par défaut que Corvus
+  (`web/static` → `static`, `dev/git` → `service`, etc.).
+- **Durcissement S2 — métriques et alerting** : `/metrics` expose les jauges
+  `minicloud_edge_available`, `minicloud_edge_setup_required`,
+  `minicloud_edge_gateway_up`, `minicloud_edge_redis_up`,
+  `minicloud_edge_sync_failed`, `minicloud_edge_bans`,
+  `minicloud_edge_upstream_errors`, `minicloud_edge_certificates`,
+  `minicloud_edge_certificate_errors` et le timestamp de santé **uniquement**
+  pour un scrape direct depuis la boucle locale (`127.0.0.1`/`::1`), sans
+  en-tête de proxy (`Forwarded`, `X-Forwarded-*`, `X-Real-IP`) et avec la
+  permission `settings/manage`. Les requêtes qui traversent Corvus ou l'ingress
+  (donc porteuses d'en-têtes de forwarding) ne reçoivent jamais ces jauges
+  plateforme. Les tentatives santé/sync sont horodatées dans `edge/activity` ;
+  `edge/status` et `edge/sync` ne sont réécrits que sur changement d'état réel
+  (pas de réécriture ni d'audit à chaque tick). Si le réglage
+  `notifications` est activé avec une URL webhook HTTP(S), `edge-health` envoie
+  une alerte JSON sans secret lors du passage en indisponible/dégradé (avec
+  cooldown de 30 min) et une notification de rétablissement ; l'état est
+  persisté dans `edge/alerts`.
+- **Durcissement S2 — sauvegarde chiffrée Corvus** : le job `edge-backup`
+  (24 h, scope `platform`) exporte `/data` via l'API admin Corvus, vérifie que
+  l'archive gzip/tar contient un `manifest.json` valide (taille maximale 256 MiB,
+  troncature refusée), la chiffre en AES-256-GCM avec une clé dédiée provisionnée
+  au bootstrap dans le KeyVault interne (`secret://edge/corvus/backup-key`,
+  en-tête `MCE1`), l'écrit en `0600` sous
+  `<state-dir>/edge/backups/corvus-*.mcbackup` et applique une rétention de 7
+  fichiers. Si la clé disparaît alors que des archives existent, le bootstrap et
+  la sauvegarde échouent explicitement sans écraser ni rendre orphelines les
+  archives existantes. `RestoreBackupFile` déchiffre une archive locale, vérifie
+  son format, l'envoie via `/api/backup/restore` + confirmation puis redémarre le
+  runtime pour que Corvus l'applique. L'opérateur dispose de la commande gardée
+  `minicloudctl system edge-restore --state-dir DIR --file FILE --yes`
+  (confirmation obligatoire, chemin limité à `<state-dir>/edge/backups`, audit
+  `edge.restore`).
+
+```mermaid
+flowchart LR
+    J["Job edge-backup<br/>24 h · scope platform"] --> API["API admin Corvus<br/>export /data"]
+    API --> VAL["Validation archive<br/>gzip/tar + manifest.json<br/>limite 256 MiB"]
+    VAL --> ENC["Chiffrement AES-256-GCM<br/>clé KeyVault dédiée · en-tête MCE1"]
+    ENC --> STORE[("state-dir/edge/backups<br/>0600 · rétention 7")]
+    STORE --> CLI["minicloudctl system edge-restore<br/>--file … --yes"]
+    CLI --> DEC["Déchiffrement + validation<br/>chemin limité au dossier backups"]
+    DEC --> UP["Corvus /api/backup/restore<br/>+ confirmation"]
+    UP --> RST["Redémarrage runtime Podman<br/>Corvus applique la sauvegarde"]
+
+    style J fill:#ffedd5,stroke:#ea580c,color:#7c2d12
+    style ENC fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+    style STORE fill:#fef3c7,stroke:#d97706,color:#78350f
+    style CLI fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
+    style RST fill:#dcfce7,stroke:#16a34a,color:#14532d
+```
+- **Rollback de migration edge** : lors d'une installation/mise à jour avec
+  edge actif, l'installateur attend que `edge/status` et `edge/sync` confirment
+  un runtime sain et une synchronisation réussie
+  (`MINICLOUD_EDGE_READY_TIMEOUT`, 2 min par défaut) ; en cas d'échec, le
+  rollback transactionnel restaure `install.json`, `bootstrap.json` et l'ancien
+  service avec les listeners ingress publics précédents. Les déploiements
+  rootless Podman refusent explicitement les ports hôtes privilégiés et le
+  mappage de propriétaire du volume `/data` reste compatible `keep-id`.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Op as Installateur / minicloudctl
+    participant Svc as minicloudd
+    participant Edge as Jobs edge
+    participant C as Corvus
+    Op->>Svc: Invalide edge/status et edge/sync (markEdgeStarting)
+    Op->>Svc: Démarre ou redémarre le service
+    Svc->>Edge: edge-bootstrap, edge-sync, edge-health
+    Edge->>C: Setup, synchronisation désirée, health
+    C-->>Edge: Déploiement actif et santé
+    Op->>Svc: Attend runtime sain et sync Succeeded (2 min max)
+    alt Edge prêt
+      Op-->>Op: Installation ou mise à jour réussie
+    else Échec ou timeout
+      Op->>C: Supprime unité et pod Corvus
+      Op->>Svc: Restaure l'ancien ingress public
+      Op-->>Op: Rollback transactionnel
+    end
+```
+- **Chaîne d'approvisionnement** : image Corvus épinglée par tag + digest OCI,
+  image Caddy statique épinglée par tag + digest (`/usr/share/caddy` comme
+  racine des fichiers `web/static`), SBOM CycloneDX versionnées dans
+  `docs/supply-chain/` et procédure de mise à jour/validation documentée dans
+  `docs/supply-chain/images.md` (OpenResty `1.31.9.1`/nginx `1.31.9` embarqués
+  dans Corvus `1.12.2`, Caddy `2.10.2` pour les sites statiques).
+- **Jetgate reporté (décision 2026-12-28)** : le POC Jetgate isolé est
+  abandonné pour le moment. Jetgate n'est ni déployé, ni généré, ni branché dans
+  `EdgeChain` ou les jobs de production ; seul l'adaptateur réservé fail-closed
+  demeure dans le code pour la future phase S3.
 
 ## 5. Premier démarrage et administration
 

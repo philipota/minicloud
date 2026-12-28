@@ -348,3 +348,39 @@ func TestResourceGroupImportReadAndDrift(t *testing.T) {
 	}
 
 }
+
+func TestHostInstallationEdgeSchemaAndArgs(t *testing.T) {
+	res := resourceHostInstallation()
+	for _, field := range []string{"edge_enabled", "edge_image", "edge_trusted_proxies", "edge_admin_email"} {
+		if res.Schema[field] == nil {
+			t.Fatalf("minicloud_host_installation schema missing %s", field)
+		}
+	}
+	if res.Schema["edge_enabled"].Default != true {
+		t.Fatalf("edge_enabled default=%v want true", res.Schema["edge_enabled"].Default)
+	}
+	d := schema.TestResourceDataRaw(t, res.Schema, map[string]any{
+		"edge_enabled":         true,
+		"edge_image":           "ghcr.io/corvus-gateway/gateway:1.12.3",
+		"edge_trusted_proxies": []any{"10.0.0.0/8"},
+		"edge_admin_email":     "edge@example.test",
+	})
+	args := hostInstallationArgs(d, "/tmp/minicloud.tar.gz", "1.0.0", "deadbeef")
+	if hasFlag(args, "--no-edge") {
+		t.Fatalf("edge_enabled=true emitted --no-edge: %v", args)
+	}
+	for _, want := range [][2]string{
+		{"--edge-image", "ghcr.io/corvus-gateway/gateway:1.12.3"},
+		{"--edge-trusted-proxy", "10.0.0.0/8"},
+		{"--edge-admin-email", "edge@example.test"},
+	} {
+		if v, ok := argValue(args, want[0]); !ok || v != want[1] {
+			t.Fatalf("%s=%q ok=%v want %q; args=%v", want[0], v, ok, want[1], args)
+		}
+	}
+	d2 := schema.TestResourceDataRaw(t, res.Schema, map[string]any{"edge_enabled": false})
+	args2 := hostInstallationArgs(d2, "/tmp/minicloud.tar.gz", "1.0.0", "deadbeef")
+	if !hasFlag(args2, "--no-edge") {
+		t.Fatalf("edge_enabled=false missing --no-edge: %v", args2)
+	}
+}

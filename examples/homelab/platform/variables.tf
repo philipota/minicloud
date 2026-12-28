@@ -241,19 +241,19 @@ variable "vpn_image" {
 
 variable "web_version" {
   type        = string
-  default     = "1.29"
+  default     = "2.10"
   description = "Web static contract version"
 }
 
 variable "web_image" {
   type        = string
-  default     = "docker.io/library/nginx:1.29-alpine"
+  default     = "docker.io/library/caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d"
   description = "Web static image override"
 }
 
 variable "portal_image" {
   type        = string
-  default     = "docker.io/library/nginx:1.29-alpine"
+  default     = "docker.io/library/caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d"
   description = "Container App portal image override"
 }
 

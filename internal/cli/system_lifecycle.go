@@ -88,6 +88,15 @@ func lifecycleFlags(env *Env, name string, args []string, opts *lifecycle.Instal
 	fs.StringVar(&opts.DatabaseDSNFile, "database-dsn-file", "", "file containing external database DSN")
 	fs.StringVar(&opts.AppUser, "app-user", "", "Unix account owning container-generated files (default app)")
 	fs.StringVar(&opts.AppGroup, "app-group", "", "Unix group owning container-generated files (default primary group)")
+	fs.BoolVar(&opts.NoEdge, "no-edge", false, "disable automatic Corvus public edge (not recommended)")
+	fs.StringVar(&opts.EdgeImage, "edge-image", "", "pinned Corvus gateway image")
+	fs.Func("edge-trusted-proxy", "trusted upstream proxy IP/CIDR forwarding client IPs to Corvus (repeatable)", func(v string) error {
+		if s := strings.TrimSpace(v); s != "" {
+			opts.EdgeTrustedProxies = append(opts.EdgeTrustedProxies, s)
+		}
+		return nil
+	})
+	fs.StringVar(&opts.EdgeAdminEmail, "edge-admin-email", "", "Corvus bootstrap admin email")
 	fs.StringVar(&opts.Archive, "archive", "", "release archive path or URL")
 	fs.StringVar(&opts.SHA256, "sha256", "", "expected archive SHA-256")
 	fs.StringVar(repo, "github-repo", "", "GitHub repository owner/repo")

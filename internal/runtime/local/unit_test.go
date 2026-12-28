@@ -32,14 +32,16 @@ func fullUnitSpec() cloudruntime.ServiceSpec {
 
 func renderTestUnit(t *testing.T, spec cloudruntime.ServiceSpec, rootless, selinux bool) string {
 	t.Helper()
+	uid, gid := parseUserSpec(spec.User, 1001, 1001)
+	hostPorts := map[string]int{"postgres": 15000, "http": 15000}
 	unit, err := renderUnit(unitConfig{
 		PodmanBin: "/usr/bin/podman",
 		Spec:      spec,
 		Rootless:  rootless,
 		SELinux:   selinux,
-		UID:       1001,
-		GID:       1001,
-		HostPorts: map[string]int{"postgres": 15000},
+		UID:       uid,
+		GID:       gid,
+		HostPorts: hostPorts,
 		EnvFile:   "/state/env",
 		FilesDir:  "/state/files",
 		DataDir:   "/state/data",
@@ -165,3 +167,48 @@ func TestRenderUnitRootlessSELinuxHostNetworkAndEscaping(t *testing.T) {
 }
 
 func unitHostPorts() map[string]int { return map[string]int{"postgres": 15000} }
+
+func TestRenderUnitHardenedEdgeWithoutIdentitySidecar(t *testing.T) {
+	spec := fullUnitSpec()
+	spec.HostNetwork = true
+	spec.NativeTLS = true
+	spec.ReadOnlyRootFS = true
+	spec.NoNewPrivileges = true
+	spec.DisableIdentitySidecar = true
+	spec.Tmpfs = []string{"/tmp:size=256m,mode=1777,noexec,nosuid,nodev"}
+	spec.Ports = nil
+	spec.VolumeOwner = "10001:10001"
+	spec.User = "10001:10001"
+	unit := renderTestUnit(t, spec, false, false)
+	for _, want := range []string{
+		"--network host",
+		"--read-only",
+		"--security-opt no-new-privileges:true",
+		"--tmpfs /tmp:size=256m,mode=1777,noexec,nosuid,nodev",
+		"--user 10001:10001",
+		"/state/data/data:/var/lib/postgresql/data:rw",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("hardened unit missing %q:\n%s", want, unit)
+		}
+	}
+	if strings.Contains(unit, "minicloud-"+spec.ResourceUID+"-msi") || strings.Contains(unit, "minicloud-sidecar") {
+		t.Fatalf("disabled identity sidecar still rendered:\n%s", unit)
+	}
+	if strings.Contains(unit, "s3cret") || strings.Contains(unit, "top-secret") {
+		t.Fatalf("secret leaked in hardened unit:\n%s", unit)
+	}
+}
+
+func TestRenderUnitUsesExplicitPortBindAddress(t *testing.T) {
+	spec := fullUnitSpec()
+	spec.Ports = []cloudruntime.Port{{Name: "http", ContainerPort: 80, Protocol: "tcp", BindAddress: "0.0.0.0"}}
+	unit := renderTestUnit(t, spec, false, false)
+	if !strings.Contains(unit, "--publish 0.0.0.0:15000:80/tcp") {
+		t.Fatalf("explicit bind address not used:\n%s", unit)
+	}
+	spec.Ports = []cloudruntime.Port{{Name: "http", ContainerPort: 80, Protocol: "tcp", BindAddress: "bad\naddress"}}
+	if _, err := renderUnit(unitConfig{PodmanBin: "/usr/bin/podman", Spec: spec, UID: 1, GID: 1, HostPorts: map[string]int{"http": 15000}, EnvFile: "/state/env", FilesDir: "/state/files", DataDir: "/state/data", Secrets: buildSecretPlan(spec.ResourceUID, spec)}); err == nil {
+		t.Fatal("invalid bind address accepted")
+	}
+}

@@ -119,7 +119,7 @@ Créer une ressource générique :
 minicloudctl resource create \
   --project homelab --group apps \
   --provider compute --type container-app --name demo \
-  --plan small --spec '{"image":"nginx:stable","port":80,"exposure":"private"}'
+  --plan small --spec '{"image":"caddy:2.10-alpine","port":80,"exposure":"private"}'
 ```
 
 ### Domaine personnalisé d’un service exposé

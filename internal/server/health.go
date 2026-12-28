@@ -61,6 +61,10 @@ func (s *Server) handleAPIHealth(w http.ResponseWriter, r *http.Request) {
 		}
 		return observability.ComponentStatus{Status: observability.StatusOK, Message: "comptes partagés actifs: " + itoa(int64(len(accounts)))}
 	}}
-	ag := observability.NewAggregator(observability.Options{Timeout: 2 * time.Second}, pkiProbe, storeProbe, sharedProbe)
+	probes := []observability.Probe{pkiProbe, storeProbe, sharedProbe}
+	if edgeProbe, ok := s.edgeHealthProbe(r.Context()); ok {
+		probes = append(probes, edgeProbe)
+	}
+	ag := observability.NewAggregator(observability.Options{Timeout: 2 * time.Second}, probes...)
 	writeJSON(w, 200, ag.Check(r.Context()))
 }

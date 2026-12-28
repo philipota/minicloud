@@ -1,0 +1,83 @@
+package resources
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/store"
+)
+
+func TestEdgePolicyAdmissionRejectsInvalidPublicResourcesAndOverlappingZones(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open("file:" + t.TempDir() + "/s.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"acme", "globex"} {
+		_ = st.CreateTenant(ctx, domain.Tenant{UID: "t-" + name, Name: name})
+		_ = st.CreateProject(ctx, domain.Project{UID: "p-" + name, TenantUID: "t-" + name, Name: "prod"})
+		_ = st.CreateResourceGroup(ctx, domain.ResourceGroup{UID: "g-" + name, ProjectUID: "p-" + name, Name: "apps"})
+	}
+	existingZone := domain.Resource{
+		UID: "zone-globex", ID: "globex/prod/apps/network/dns-zone/zone", Name: "zone",
+		Provider: "network", Type: "dns-zone", APIVersion: "v1", Tenant: "globex", TenantUID: "t-globex",
+		Project: "prod", ProjectUID: "p-globex", ResourceGroup: "apps", GroupUID: "g-globex",
+		Spec: json.RawMessage(`{"domain":"globex.example"}`),
+	}
+	if err := st.CreateResource(ctx, existingZone); err != nil {
+		t.Fatal(err)
+	}
+	acmeZone := domain.Resource{
+		UID: "zone-acme", ID: "acme/prod/apps/network/dns-zone/zone", Name: "zone",
+		Provider: "network", Type: "dns-zone", APIVersion: "v1", Tenant: "acme", TenantUID: "t-acme",
+		Project: "prod", ProjectUID: "p-acme", ResourceGroup: "apps", GroupUID: "g-acme",
+		Spec: json.RawMessage(`{"domain":"acme.example"}`),
+	}
+	if err := st.CreateResource(ctx, acmeZone); err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{store: st}
+	svc.EnableEdgePolicy("cloud.example.test", "home.lab")
+
+	check := func(tenantUID, provider, kind, spec string, wantErr string) {
+		t.Helper()
+		res := domain.Resource{
+			UID: "r-check", Provider: provider, Type: kind, TenantUID: tenantUID,
+			Spec: json.RawMessage(spec),
+		}
+		err := svc.validateResourceHost(ctx, res)
+		if wantErr == "" {
+			if err != nil {
+				t.Fatalf("%s/%s %s rejected: %v", provider, kind, spec, err)
+			}
+			return
+		}
+		if err == nil || !strings.Contains(err.Error(), wantErr) {
+			t.Fatalf("%s/%s %s err=%v want containing %q", provider, kind, spec, err, wantErr)
+		}
+	}
+
+	// Public resources must have a valid host and cannot use the internal domain.
+	check("t-acme", "compute", "container-app", `{"exposure":"public"}`, "hôte")
+	check("t-acme", "compute", "container-app", `{"exposure":"public","host":"app.home.lab"}`, "plateforme")
+	check("t-acme", "network", "dns-zone", `{"domain":"example.test"}`, "plateforme")
+	check("t-acme", "network", "dns-zone", `{"domain":"home.lab"}`, "plateforme")
+	check("t-acme", "network", "dns-zone", `{"domain":"lab"}`, "plateforme")
+	// Platform host and subdomains are reserved.
+	check("t-acme", "compute", "container-app", `{"exposure":"public","host":"cloud.example.test"}`, "plateforme")
+	check("t-acme", "compute", "container-app", `{"exposure":"public","host":"evil.cloud.example.test"}`, "plateforme")
+	// Domain ownership requires a zone owned by the same tenant.
+	check("t-acme", "compute", "container-app", `{"exposure":"public","host":"app.globex.example"}`, "domaine")
+	// Cross-tenant overlapping DNS zone claims are rejected.
+	check("t-acme", "network", "dns-zone", `{"domain":"globex.example"}`, "domaine")
+	check("t-acme", "network", "dns-zone", `{"domain":"sub.globex.example"}`, "domaine")
+	// Invalid edge override is rejected at admission even outside provider schema tests.
+	check("t-acme", "compute", "container-app", `{"exposure":"public","host":"app.acme.example","edge":{"profile":"api","exceptions":[{"category":"sqli"}]}}`, "edge")
+}

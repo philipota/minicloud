@@ -146,7 +146,7 @@ var serviceMetadataByType = map[string]serviceMetadata{
 		Service: "web", ServiceVersion: serviceVersion2026, Name: "MiniCloud Web",
 		Description:  "Site statique managé derrière le contrat Web MiniCloud.",
 		Capabilities: []string{"static-http", "backup"},
-		Backend:      "nginx", BackendVersion: "1.29",
+		Backend:      "caddy", BackendVersion: "2.10",
 	},
 	"dbstudio/studio": {
 		Service: "dbstudio", ServiceVersion: serviceVersion2026, Name: "MiniCloud Database Studio",

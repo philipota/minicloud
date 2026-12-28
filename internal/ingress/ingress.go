@@ -2,12 +2,14 @@ package ingress
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -25,8 +27,16 @@ import (
 type route struct {
 	host     string
 	target   string
+	profile  string
 	proxy    *httputil.ReverseProxy
 	internal bool
+}
+
+// RouteConfig describes one ingress route. Profile selects the per-route
+// read/write deadline policy (browser, api, service, upload, streaming, static).
+type RouteConfig struct {
+	Target  string
+	Profile string
 }
 
 type certManager interface {
@@ -47,6 +57,33 @@ func (c *certmagicRuntime) RemoveManaged(subjects []certmagic.SubjectIssuer) {
 	c.cache.RemoveManaged(subjects)
 }
 
+const (
+	DefaultReadHeaderTimeout = 10 * time.Second
+	// Global server deadlines remain bounded; the route handler then applies
+	// the profile-specific deadlines below (upload gets more read time,
+	// streaming clears write deadlines, WebSocket upgrades are never capped).
+	DefaultReadTimeout                   = 5 * time.Minute
+	DefaultWriteTimeout                  = 10 * time.Minute
+	DefaultIdleTimeout                   = 2 * time.Minute
+	DefaultMaxHeaderBytes                = 1 << 20
+	DefaultMaxBodyBytes                  = 512 << 20
+	DefaultUpstreamResponseHeaderTimeout = 60 * time.Second
+)
+
+type routeTimeouts struct {
+	Read  time.Duration
+	Write time.Duration
+}
+
+var defaultProfileTimeouts = map[string]routeTimeouts{
+	"browser":   {Read: 5 * time.Minute, Write: 5 * time.Minute},
+	"api":       {Read: 5 * time.Minute, Write: 5 * time.Minute},
+	"service":   {Read: 10 * time.Minute, Write: 10 * time.Minute},
+	"upload":    {Read: 30 * time.Minute, Write: 10 * time.Minute},
+	"streaming": {Read: 0, Write: 0},
+	"static":    {Read: 2 * time.Minute, Write: 2 * time.Minute},
+}
+
 type Server struct {
 	mu              sync.RWMutex
 	routeMu         sync.Mutex
@@ -57,6 +94,12 @@ type Server struct {
 	internalDomains []string
 	pki             *pki.Manager
 	ctx             context.Context
+	trustedProxies  []*net.IPNet
+	staticRoutes    map[string]string
+	maxBodyBytes    int64
+	transport       http.RoundTripper
+	profileTimeouts map[string]routeTimeouts
+	customTimeouts  bool
 }
 
 type Config struct {
@@ -72,12 +115,351 @@ type Config struct {
 	InternalDomains   []string
 	CertRenewInterval time.Duration
 	DNS01Solver       acmez.Solver
+
+	// Hardening limits. Zero values use safe defaults.
+	ReadHeaderTimeout             time.Duration
+	ReadTimeout                   time.Duration
+	WriteTimeout                  time.Duration
+	IdleTimeout                   time.Duration
+	MaxHeaderBytes                int
+	MaxBodyBytes                  int64
+	UpstreamResponseHeaderTimeout time.Duration
 }
 
 var hostRE = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
 
 func New() *Server {
-	return &Server{routes: map[string]*route{}, managed: map[string]bool{}, internalCerts: map[string]*tls.Certificate{}}
+	return &Server{
+		routes: map[string]*route{}, managed: map[string]bool{}, internalCerts: map[string]*tls.Certificate{},
+		maxBodyBytes:    DefaultMaxBodyBytes,
+		transport:       newProxyTransport(DefaultUpstreamResponseHeaderTimeout),
+		profileTimeouts: defaultProfileTimeouts,
+	}
+}
+
+func durationOrDefault(value, fallback time.Duration) time.Duration {
+	if value <= 0 {
+		return fallback
+	}
+	return value
+}
+
+func maxHeaderBytesOrDefault(value int) int {
+	if value <= 0 {
+		return DefaultMaxHeaderBytes
+	}
+	return value
+}
+
+func maxBodyBytesOrDefault(value int64) int64 {
+	if value <= 0 {
+		return DefaultMaxBodyBytes
+	}
+	return value
+}
+
+func upstreamResponseHeaderTimeoutOrDefault(value time.Duration) time.Duration {
+	return durationOrDefault(value, DefaultUpstreamResponseHeaderTimeout)
+}
+
+func newHTTPServer(addr string, handler http.Handler, tlsCfg *tls.Config, cfg Config) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		TLSConfig:         tlsCfg,
+		ReadHeaderTimeout: durationOrDefault(cfg.ReadHeaderTimeout, DefaultReadHeaderTimeout),
+		ReadTimeout:       durationOrDefault(cfg.ReadTimeout, DefaultReadTimeout),
+		WriteTimeout:      durationOrDefault(cfg.WriteTimeout, DefaultWriteTimeout),
+		IdleTimeout:       durationOrDefault(cfg.IdleTimeout, DefaultIdleTimeout),
+		MaxHeaderBytes:    maxHeaderBytesOrDefault(cfg.MaxHeaderBytes),
+	}
+}
+
+func newProxyTransport(responseHeaderTimeout time.Duration) *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	transport.ResponseHeaderTimeout = responseHeaderTimeout
+	transport.IdleConnTimeout = 90 * time.Second
+	transport.MaxIdleConns = 100
+	transport.MaxIdleConnsPerHost = 32
+	transport.TLSHandshakeTimeout = 10 * time.Second
+	transport.ExpectContinueTimeout = time.Second
+	transport.ForceAttemptHTTP2 = true
+	return transport
+}
+
+func (s *Server) SetMaxBodyBytes(limit int64) {
+	s.mu.Lock()
+	s.maxBodyBytes = maxBodyBytesOrDefault(limit)
+	s.mu.Unlock()
+}
+
+func (s *Server) currentMaxBodyBytes() int64 {
+	s.mu.RLock()
+	limit := s.maxBodyBytes
+	s.mu.RUnlock()
+	return maxBodyBytesOrDefault(limit)
+}
+
+func (s *Server) configureProxyTransport(timeout time.Duration) {
+	transport := newProxyTransport(upstreamResponseHeaderTimeoutOrDefault(timeout))
+	s.mu.Lock()
+	s.transport = transport
+	for _, rt := range s.routes {
+		if rt != nil && rt.proxy != nil {
+			rt.proxy.Transport = transport
+		}
+	}
+	s.mu.Unlock()
+}
+
+func configureProfileTimeouts(s *Server, cfg Config) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if cfg.ReadTimeout > 0 || cfg.WriteTimeout > 0 {
+		// An explicit global timeout wins over profile defaults.
+		s.customTimeouts = true
+		return
+	}
+	s.customTimeouts = false
+	s.profileTimeouts = defaultProfileTimeouts
+}
+
+func (s *Server) timeoutForProfile(profile string) (routeTimeouts, bool) {
+	s.mu.RLock()
+	custom := s.customTimeouts
+	table := s.profileTimeouts
+	s.mu.RUnlock()
+	if custom {
+		return routeTimeouts{}, false
+	}
+	profile = strings.ToLower(strings.TrimSpace(profile))
+	if table != nil {
+		if t, ok := table[profile]; ok {
+			return t, true
+		}
+	}
+	if t, ok := defaultProfileTimeouts[profile]; ok {
+		return t, true
+	}
+	if t, ok := defaultProfileTimeouts["browser"]; ok {
+		return t, true
+	}
+	return routeTimeouts{}, false
+}
+
+func isUpgradeRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if strings.TrimSpace(r.Header.Get("Upgrade")) != "" {
+		return true
+	}
+	for _, value := range r.Header.Values("Connection") {
+		for _, part := range strings.Split(value, ",") {
+			switch strings.ToLower(strings.TrimSpace(part)) {
+			case "upgrade", "keep-alive-upgrade":
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func applyRouteDeadlines(w http.ResponseWriter, r *http.Request, timeouts routeTimeouts, ok bool) {
+	if !ok || isUpgradeRequest(r) {
+		return
+	}
+	controller := http.NewResponseController(w)
+	readDeadline := time.Time{}
+	if timeouts.Read > 0 {
+		readDeadline = time.Now().Add(timeouts.Read)
+	}
+	writeDeadline := time.Time{}
+	if timeouts.Write > 0 {
+		writeDeadline = time.Now().Add(timeouts.Write)
+	}
+	_ = controller.SetReadDeadline(readDeadline)
+	_ = controller.SetWriteDeadline(writeDeadline)
+}
+
+func (s *Server) proxyTransport() http.RoundTripper {
+	s.mu.RLock()
+	transport := s.transport
+	s.mu.RUnlock()
+	if transport == nil {
+		return newProxyTransport(DefaultUpstreamResponseHeaderTimeout)
+	}
+	return transport
+}
+
+// ConfigureTrustedProxies declares the proxy networks whose X-Forwarded-* and
+// X-Request-ID headers are trusted. Loopback is appropriate when the only
+// caller is the local Corvus edge; direct clients never get to spoof headers.
+func (s *Server) ConfigureTrustedProxies(entries []string) error {
+	nets := make([]*net.IPNet, 0, len(entries))
+	for _, raw := range entries {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		if strings.Contains(raw, "/") {
+			_, ipnet, err := net.ParseCIDR(raw)
+			if err != nil || ipnet == nil {
+				return fmt.Errorf("proxy de confiance invalide: %q", raw)
+			}
+			nets = append(nets, ipnet)
+			continue
+		}
+		ip := net.ParseIP(raw)
+		if ip == nil {
+			return fmt.Errorf("proxy de confiance invalide: %q", raw)
+		}
+		bits := 128
+		if v4 := ip.To4(); v4 != nil {
+			ip = v4
+			bits = 32
+		}
+		nets = append(nets, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
+	}
+	s.mu.Lock()
+	s.trustedProxies = nets
+	s.mu.Unlock()
+	return nil
+}
+
+// SetStaticRoutes registers platform hosts (for example the control-plane
+// public URL) that are merged with store-derived routes on every sync.
+func (s *Server) SetStaticRoutes(routes map[string]string) error {
+	validated := map[string]string{}
+	for host, target := range routes {
+		rt, err := newRoute(host, target)
+		if err != nil {
+			return err
+		}
+		if _, exists := validated[rt.host]; exists {
+			return fmt.Errorf("hôte statique dupliqué: %q", rt.host)
+		}
+		validated[rt.host] = target
+	}
+	s.mu.Lock()
+	s.staticRoutes = validated
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *Server) staticRoutesSnapshot() map[string]string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make(map[string]string, len(s.staticRoutes))
+	for host, target := range s.staticRoutes {
+		out[host] = target
+	}
+	return out
+}
+
+func (s *Server) isTrustedProxy(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, network := range s.trustedProxies {
+		if network.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+var requestIDRE = regexp.MustCompile(`^[A-Za-z0-9._-]{8,128}$`)
+
+func isValidRequestID(id string) bool { return requestIDRE.MatchString(id) }
+
+func newRequestID() string {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return fmt.Sprintf("mc-%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(buf)
+}
+
+func remoteIPFrom(addr string) net.IP {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(addr))
+	if err != nil {
+		host = strings.TrimSpace(addr)
+	}
+	return net.ParseIP(strings.Trim(host, "[]"))
+}
+
+// prepareForwardedHeaders enforces the ingress trust boundary and returns the
+// request id propagated to the upstream and audit trail.
+func (s *Server) prepareForwardedHeaders(r *http.Request) string {
+	remoteIP := remoteIPFrom(r.RemoteAddr)
+	trusted := remoteIP != nil && s.isTrustedProxy(remoteIP)
+	requestID := ""
+	if trusted {
+		if candidate := strings.TrimSpace(r.Header.Get("X-Request-ID")); isValidRequestID(candidate) {
+			requestID = candidate
+		}
+	}
+	if requestID == "" {
+		requestID = newRequestID()
+	}
+	r.Header.Set("X-Request-ID", requestID)
+	r.Header.Del("Forwarded")
+
+	if trusted {
+		chain := splitAndValidateIPs(r.Header.Get("X-Forwarded-For"))
+		if len(chain) == 0 {
+			chain = []string{remoteIP.String()}
+		}
+		r.Header.Set("X-Forwarded-For", strings.Join(chain, ", "))
+		r.Header.Set("X-Real-IP", chain[0])
+		proto := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")))
+		if proto != "http" && proto != "https" {
+			proto = "http"
+			if r.TLS != nil {
+				proto = "https"
+			}
+		}
+		r.Header.Set("X-Forwarded-Proto", proto)
+		host := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
+		if host == "" || strings.ContainsAny(host, "\r\n") {
+			host = r.Host
+		}
+		r.Header.Set("X-Forwarded-Host", host)
+		return requestID
+	}
+	clientIP := ""
+	if remoteIP != nil {
+		clientIP = remoteIP.String()
+	}
+	r.Header.Set("X-Forwarded-For", clientIP)
+	r.Header.Set("X-Real-IP", clientIP)
+	proto := "http"
+	if r.TLS != nil {
+		proto = "https"
+	}
+	r.Header.Set("X-Forwarded-Proto", proto)
+	r.Header.Set("X-Forwarded-Host", r.Host)
+	return requestID
+}
+
+func splitAndValidateIPs(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		ip := net.ParseIP(strings.TrimSpace(part))
+		if ip == nil {
+			return nil
+		}
+		out = append(out, ip.String())
+	}
+	return out
 }
 
 // ConfigureInternalCA enables control-plane TLS for hosts matching one of the
@@ -205,6 +587,14 @@ func normalizeHost(host string) (string, error) {
 }
 
 func newRoute(host, target string) (route, error) {
+	return newRouteWithTransport(host, target, nil)
+}
+
+func newRouteWithTransport(host, target string, transport http.RoundTripper) (route, error) {
+	return newRouteWithProfile(host, target, "", transport)
+}
+
+func newRouteWithProfile(host, target, profile string, transport http.RoundTripper) (route, error) {
 	host, err := normalizeHost(host)
 	if err != nil {
 		return route{}, err
@@ -216,11 +606,33 @@ func newRoute(host, target string) (route, error) {
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Fragment != "" {
 		return route{}, fmt.Errorf("cible invalide: %q", target)
 	}
-	proxy := httputil.NewSingleHostReverseProxy(u)
+	// Construire ReverseProxy directement avec Rewrite (sans Director déprécié)
+	// garantit que les en-têtes sanitizés ne sont pas supprimés après coup.
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(u)
+			pr.Out.Host = pr.In.Host
+			// ReverseProxy deletes these headers before calling Rewrite; restore the
+			// sanitized values prepared by the ingress trust-boundary handler.
+			for _, name := range []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-IP", "X-Request-ID"} {
+				if values := pr.In.Header.Values(name); len(values) > 0 {
+					pr.Out.Header[name] = append([]string(nil), values...)
+				}
+			}
+		},
+	}
+	if transport != nil {
+		proxy.Transport = transport
+	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, "service indisponible", http.StatusBadGateway)
 	}
-	return route{host: host, target: target, proxy: proxy}, nil
+	return route{host: host, target: target, profile: strings.ToLower(strings.TrimSpace(profile)), proxy: proxy}, nil
 }
 
 func (s *Server) applyCertChanges(ctx context.Context, manageHosts, unmanageHosts []string) error {
@@ -266,7 +678,11 @@ func (s *Server) applyCertChanges(ctx context.Context, manageHosts, unmanageHost
 }
 
 func (s *Server) AddRoute(host, target string) error {
-	rt, err := newRoute(host, target)
+	return s.AddRouteWithProfile(host, target, "")
+}
+
+func (s *Server) AddRouteWithProfile(host, target, profile string) error {
+	rt, err := newRouteWithProfile(host, target, profile, s.proxyTransport())
 	if err != nil {
 		return err
 	}
@@ -289,9 +705,17 @@ func (s *Server) AddRoute(host, target string) error {
 }
 
 func (s *Server) UpdateRoutes(ctx context.Context, routes map[string]string) error {
-	next := map[string]*route{}
+	configs := make(map[string]RouteConfig, len(routes))
 	for host, target := range routes {
-		rt, err := newRoute(host, target)
+		configs[host] = RouteConfig{Target: target}
+	}
+	return s.UpdateRouteConfigs(ctx, configs)
+}
+
+func (s *Server) UpdateRouteConfigs(ctx context.Context, routes map[string]RouteConfig) error {
+	next := map[string]*route{}
+	for host, cfg := range routes {
+		rt, err := newRouteWithProfile(host, cfg.Target, cfg.Profile, s.proxyTransport())
 		if err != nil {
 			return err
 		}
@@ -316,7 +740,7 @@ func (s *Server) UpdateRoutes(ctx context.Context, routes map[string]string) err
 	s.mu.Lock()
 	for host, rt := range next {
 		cur, exists := s.routes[host]
-		if exists && cur.target == rt.target && cur.internal == rt.internal {
+		if exists && cur.target == rt.target && cur.internal == rt.internal && cur.profile == rt.profile {
 			continue
 		}
 		s.routes[host] = rt
@@ -402,6 +826,8 @@ func (s *Server) RemoveRoute(host string) error {
 
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestID := s.prepareForwardedHeaders(r)
+		w.Header().Set("X-Request-ID", requestID)
 		if r.URL.Path == "/healthz" {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(200)
@@ -416,6 +842,16 @@ func (s *Server) Handler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		if r.Body != nil {
+			limit := s.currentMaxBodyBytes()
+			if r.ContentLength > limit {
+				http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
+		}
+		timeouts, hasTimeouts := s.timeoutForProfile(rt.profile)
+		applyRouteDeadlines(w, r, timeouts, hasTimeouts)
 		rt.proxy.ServeHTTP(w, r)
 	})
 }
@@ -440,10 +876,13 @@ func newACMEConfig(ctx context.Context, cfg Config) (*certmagic.Config, *certmag
 }
 
 func (s *Server) Run(ctx context.Context, cfg Config) error {
+	s.SetMaxBodyBytes(cfg.MaxBodyBytes)
+	s.configureProxyTransport(cfg.UpstreamResponseHeaderTimeout)
+	configureProfileTimeouts(s, cfg)
 	handler := s.Handler()
 	useACME := cfg.ACMEEnabled || len(cfg.ACMEHosts) > 0
 	if cfg.HTTPSAddr == "" && !useACME && cfg.CertFile == "" {
-		srv := &http.Server{Addr: cfg.HTTPAddr, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+		srv := newHTTPServer(cfg.HTTPAddr, handler, nil, cfg)
 		go func() {
 			<-ctx.Done()
 			c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -499,7 +938,7 @@ func (s *Server) Run(ctx context.Context, cfg Config) error {
 				// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 				http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusMovedPermanently)
 			}))
-			httpSrv = &http.Server{Addr: cfg.HTTPAddr, Handler: httpHandler, ReadHeaderTimeout: 5 * time.Second}
+			httpSrv = newHTTPServer(cfg.HTTPAddr, httpHandler, nil, cfg)
 			errCh := make(chan error, 1)
 			go func() { errCh <- httpSrv.ListenAndServe() }()
 			defer func() {
@@ -574,7 +1013,7 @@ func (s *Server) Run(ctx context.Context, cfg Config) error {
 			}
 		}()
 	}
-	srv := &http.Server{Addr: cfg.HTTPSAddr, Handler: handler, TLSConfig: tlsCfg, ReadHeaderTimeout: 5 * time.Second}
+	srv := newHTTPServer(cfg.HTTPSAddr, handler, tlsCfg, cfg)
 	go func() {
 		<-ctx.Done()
 		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)

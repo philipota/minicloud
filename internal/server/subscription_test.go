@@ -103,7 +103,7 @@ func TestPlatformServicesAreSeparateFromSubscriptionServices(t *testing.T) {
 		svc := raw.(map[string]any)
 		ids[svc["id"].(string)] = svc["scope"] == "platform" && svc["shared"] == true
 	}
-	for _, id := range []string{"control-plane", "identity", "ingress", "vault-pool", "dns-pool", "notify-pool"} {
+	for _, id := range []string{"control-plane", "identity", "edge", "ingress", "vault-pool", "dns-pool", "notify-pool"} {
 		if !ids[id] {
 			t.Fatalf("platform service %s missing or not shared: %v", id, items)
 		}

@@ -45,10 +45,17 @@ func platformServices() []platformServiceInfo {
 			Endpoints:    []string{"/identity/{tenantUid}/v1/.well-known/openid-configuration", "/identity/{tenantUid}/v1/authorize", "/identity/{tenantUid}/v1/token", "/identity/{tenantUid}/v1/userinfo", "/identity/{tenantUid}/v1/jwks", "/identity/{tenantUid}/v1/revoke", "/identity/{tenantUid}/v1/introspect", "/auth/login", "/api/v1/tenants/{tenantUid}/applications", "/api/v1/tenants/{tenantUid}/applications/{clientId}/roles", "/api/v1/tenants/{tenantUid}/applications/{clientId}/roleMappings"},
 		},
 		{
-			ID: "ingress", Name: "Ingress TLS partagé", Category: "Réseau & edge",
-			Description: "Reverse proxy Go partagé avec certificats ACME certmagic, HTTP-01 et TLS-ALPN-01.",
+			ID: "edge", Name: "Corvus Edge public", Category: "Réseau & edge",
+			Description: "Edge public automatique Corvus : TLS/ACME, WAF, rate limits, autoban, bot challenge et rollback versionné devant l'ingress interne.",
 			Scope:       "platform", Shared: true, AlwaysOn: true,
-			Capabilities: []string{"tls", "acme", "reverse-proxy", "http-01", "tls-alpn-01"},
+			Capabilities: []string{"tls", "acme", "waf", "rate-limit", "autoban", "bot-challenge", "rollback", "metrics"},
+			Endpoints:    []string{"minicloud://edge"},
+		},
+		{
+			ID: "ingress", Name: "Ingress TLS partagé", Category: "Réseau & edge",
+			Description: "Reverse proxy Go interne derrière Corvus ; routage par hôte, certificats internes et ACME en mode autonome.",
+			Scope:       "platform", Shared: true, AlwaysOn: true,
+			Capabilities: []string{"tls", "acme", "reverse-proxy", "http-01", "tls-alpn-01", "headers"},
 			Endpoints:    []string{"minicloud://ingress"},
 		},
 		{

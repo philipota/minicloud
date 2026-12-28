@@ -38,15 +38,30 @@ func outputPort(value any) int {
 // publishing an internalHost/internalPort/internalUrl endpoint also gets a
 // private route resolved through the internal ingress certificate authority.
 func RoutesFromStore(ctx context.Context, st *store.Store) (map[string]string, error) {
+	configs, err := RoutesFromStoreWithProfiles(ctx, st)
+	if err != nil {
+		return nil, err
+	}
+	routes := make(map[string]string, len(configs))
+	for host, cfg := range configs {
+		routes[host] = cfg.Target
+	}
+	return routes, nil
+}
+
+// RoutesFromStoreWithProfiles is RoutesFromStore plus the edge traffic profile
+// used to select per-route ingress read/write deadlines.
+func RoutesFromStoreWithProfiles(ctx context.Context, st *store.Store) (map[string]RouteConfig, error) {
 	items, err := st.ListResources(ctx, "", "", "")
 	if err != nil {
 		return nil, err
 	}
-	routes := map[string]string{}
+	routes := map[string]RouteConfig{}
 	for _, r := range items {
 		var spec struct {
-			Exposure string `json:"exposure"`
-			Host     string `json:"host"`
+			Exposure string          `json:"exposure"`
+			Host     string          `json:"host"`
+			Edge     json.RawMessage `json:"edge"`
 		}
 		_ = json.Unmarshal(r.Spec, &spec)
 		targetHost := "127.0.0.1"
@@ -57,17 +72,54 @@ func RoutesFromStore(ctx context.Context, st *store.Store) (map[string]string, e
 			if host, herr := normalizeHost(spec.Host); herr == nil {
 				if port := outputPort(r.Outputs["port"]); port > 0 {
 					if _, exists := routes[host]; exists {
-						return nil, fmt.Errorf("hôte déjà utilisé par une autre ressource: %s", host)
+						// Legacy duplicate resource: keep the first valid route instead of
+						// stalling every ingress reconciliation. New admission checks reject
+						// duplicates at resource creation/update.
+						continue
 					}
-					routes[host] = net.JoinHostPort(targetHost, fmt.Sprintf("%d", port))
+					routes[host] = RouteConfig{
+						Target:  net.JoinHostPort(targetHost, fmt.Sprintf("%d", port)),
+						Profile: resourceRouteProfile(spec.Edge, r.Provider, r.Type, r.Name),
+					}
 				}
 			}
 		}
 		if host, target, ok := internalRoute(r.Outputs, targetHost); ok {
-			routes[host] = target
+			routes[host] = RouteConfig{Target: target, Profile: "browser"}
 		}
 	}
 	return routes, nil
+}
+
+// resourceRouteProfile mirrors internal/edge defaultProfileFor so ingress
+// deadlines match the profile pushed to Corvus even without an explicit
+// spec.edge.profile override. Keep both mappings in sync.
+func resourceRouteProfile(edgeSpec json.RawMessage, provider, kind, name string) string {
+	if len(strings.TrimSpace(string(edgeSpec))) > 0 && string(edgeSpec) != "null" {
+		var override struct {
+			Profile string `json:"profile"`
+		}
+		if json.Unmarshal(edgeSpec, &override) == nil {
+			if p := strings.ToLower(strings.TrimSpace(override.Profile)); p != "" {
+				return p
+			}
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(provider)) + "/" + strings.ToLower(strings.TrimSpace(kind)) {
+	case "web/static":
+		return "static"
+	case "dev/git":
+		return "service"
+	case "dbstudio/studio":
+		return "browser"
+	}
+	lowerName := strings.ToLower(strings.TrimSpace(name))
+	for _, fragment := range []string{"ntfy", "gotify", "webhook", "hook"} {
+		if strings.Contains(lowerName, fragment) {
+			return "service"
+		}
+	}
+	return "browser"
 }
 
 // internalRoute derives the private route from the additive endpoint outputs
@@ -104,11 +156,15 @@ func internalRoute(outputs map[string]any, fallbackHost string) (string, string,
 }
 
 func SyncOnce(ctx context.Context, st *store.Store, srv *Server) error {
-	routes, err := RoutesFromStore(ctx, st)
+	routes, err := RoutesFromStoreWithProfiles(ctx, st)
 	if err != nil {
 		return err
 	}
-	return srv.UpdateRoutes(ctx, routes)
+	for host, target := range srv.staticRoutesSnapshot() {
+		// Platform static routes always win over legacy conflicting resources.
+		routes[host] = RouteConfig{Target: target, Profile: "browser"}
+	}
+	return srv.UpdateRouteConfigs(ctx, routes)
 }
 
 func SyncLoop(ctx context.Context, st *store.Store, srv *Server, interval time.Duration) {

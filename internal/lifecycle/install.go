@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/philipota/minicloud/internal/bootstrap"
 	"github.com/philipota/minicloud/internal/database"
+	"github.com/philipota/minicloud/internal/edge"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/runtime/backends"
 )
@@ -59,16 +61,21 @@ type InstallOptions struct {
 	DatabaseDSNFile             string
 	AppUser                     string
 	AppGroup                    string
+	NoEdge                      bool
+	EdgeImage                   string
+	EdgeTrustedProxies          []string
+	EdgeAdminEmail              string
 }
 
 type Manager struct {
-	Runner      Runner
-	HTTP        *http.Client
-	HealthCheck func(ctx context.Context, listen string) error
-	Now         func() time.Time
-	Out         io.Writer
-	HealthTries int
-	HealthDelay time.Duration
+	Runner         Runner
+	HTTP           *http.Client
+	HealthCheck    func(ctx context.Context, listen string) error
+	EdgeReadyCheck func(ctx context.Context, stateDir string) error
+	Now            func() time.Time
+	Out            io.Writer
+	HealthTries    int
+	HealthDelay    time.Duration
 }
 
 func NewManager() *Manager {
@@ -198,6 +205,41 @@ func (opts InstallOptions) configFrom(existing *InstallConfig) InstallConfig {
 	cfg.DNSListen = firstNonEmpty(opts.DNSListen, cfg.DNSListen)
 	cfg.IngressHTTPListen = firstNonEmpty(opts.IngressHTTPListen, cfg.IngressHTTPListen)
 	cfg.IngressHTTPSListen = firstNonEmpty(opts.IngressHTTPSListen, cfg.IngressHTTPSListen)
+	// New installs, updates and legacy-config migrations activate the edge
+	// automatically. --no-edge is an explicit per-operation opt-out and restores
+	// the pre-edge public ingress listeners.
+	previousEdge := existing != nil && existing.EdgeEnabled
+	rawHTTP := firstNonEmpty(opts.IngressHTTPListen, cfg.IngressHTTPListen)
+	rawHTTPS := firstNonEmpty(opts.IngressHTTPSListen, cfg.IngressHTTPSListen)
+	cfg.EdgeEnabled = !opts.NoEdge
+	cfg.EdgeImage = firstNonEmpty(opts.EdgeImage, cfg.EdgeImage, edge.DefaultCorvusImage)
+	if len(opts.EdgeTrustedProxies) > 0 {
+		cfg.EdgeTrustedProxies = append([]string(nil), opts.EdgeTrustedProxies...)
+	}
+	cfg.EdgeAdminEmail = firstNonEmpty(opts.EdgeAdminEmail, cfg.EdgeAdminEmail, edge.DefaultEdgeAdminEmail)
+	if cfg.EdgeEnabled {
+		if existing == nil || !previousEdge {
+			prevHTTP := rawHTTP
+			if prevHTTP == "" || edge.IsInternalIngressListen(prevHTTP) {
+				prevHTTP = "0.0.0.0:80"
+			}
+			prevHTTPS := rawHTTPS
+			if prevHTTPS == "" || edge.IsInternalIngressListen(prevHTTPS) || isLoopbackHTTPSListen(prevHTTPS) {
+				prevHTTPS = "0.0.0.0:443"
+			}
+			cfg.EdgePreviousIngressHTTPListen = prevHTTP
+			cfg.EdgePreviousIngressHTTPSListen = prevHTTPS
+		}
+		cfg.IngressHTTPListen = edge.NormalizeInternalIngressListen(rawHTTP)
+		cfg.IngressHTTPSListen = ""
+		cfg.ACMEEmail = edge.NormalizeACMEEmail(cfg.ACMEEmail, cfg.AdminEmail, cfg.EdgeAdminEmail)
+	} else if previousEdge {
+		cfg.IngressHTTPListen = firstNonEmpty(opts.IngressHTTPListen, existing.EdgePreviousIngressHTTPListen, "0.0.0.0:80")
+		cfg.IngressHTTPSListen = firstNonEmpty(opts.IngressHTTPSListen, existing.EdgePreviousIngressHTTPSListen, "0.0.0.0:443")
+	} else {
+		cfg.IngressHTTPListen = rawHTTP
+		cfg.IngressHTTPSListen = rawHTTPS
+	}
 	cfg.ACMEEmail = firstNonEmpty(opts.ACMEEmail, cfg.ACMEEmail)
 	cfg.TLSCertFile = firstNonEmpty(opts.TLSCertFile, cfg.TLSCertFile)
 	cfg.TLSKeyFile = firstNonEmpty(opts.TLSKeyFile, cfg.TLSKeyFile)
@@ -235,6 +277,15 @@ func (opts InstallOptions) configFrom(existing *InstallConfig) InstallConfig {
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+func isLoopbackHTTPSListen(listen string) bool {
+	host, port, err := net.SplitHostPort(strings.TrimSpace(listen))
+	if err != nil || port == "" {
+		return false
+	}
+	ip := net.ParseIP(strings.TrimSpace(host))
+	return ip != nil && ip.IsLoopback()
 }
 
 func firstNonEmpty(values ...string) string {
@@ -323,6 +374,8 @@ func (m *Manager) bootstrapState(ctx context.Context, cfg InstallConfig, dsnOver
 		OVHAPIConsumerKeyFile: cfg.OVHAPIConsumerKeyFile, DNSProvidersFile: cfg.DNSProvidersFile,
 		DatabaseMode: cfg.DatabaseMode, DatabaseDSN: dsnOverride,
 		AppUser: cfg.AppUser, AppGroup: cfg.AppGroup,
+		EdgeEnabled: cfg.EdgeEnabled, EdgeImage: cfg.EdgeImage,
+		EdgeTrustedProxies: append([]string(nil), cfg.EdgeTrustedProxies...), EdgeAdminEmail: cfg.EdgeAdminEmail,
 	})
 }
 
@@ -400,8 +453,14 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 	bootstrapRaw, bootstrapErr := os.ReadFile(filepath.Join(cfg.StateDir, "bootstrap.json"))
 	unitPath := filepath.Join(cfg.SystemdDir, "minicloudd.service")
 	unitRaw, unitErr := os.ReadFile(unitPath)
+	cleanupEdgeOnRollback := cfg.EdgeEnabled && !cfg.NoSystemd && (existing == nil || !existing.EdgeEnabled)
 	rollback := func() {
 		m.stopService(ctx, cfg)
+		if cleanupEdgeOnRollback {
+			if rt, rerr := m.runtimeFor(cfg); rerr == nil {
+				_ = rt.Delete(ctx, edge.CorvusResourceUID)
+			}
+		}
 		if existing == nil && !cfg.NoSystemd && unitErr != nil {
 			_ = systemctl(ctx, m.runner(), "disable", "minicloudd.service")
 		}
@@ -500,6 +559,15 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 			rollback()
 			return Status{}, err
 		}
+		if cfg.EdgeEnabled && !opts.NoStart {
+			if existing != nil && !cfg.NoSystemd {
+				m.stopService(ctx, cfg)
+			}
+			if err := markEdgeStarting(ctx, cfg.StateDir); err != nil {
+				rollback()
+				return Status{}, err
+			}
+		}
 		if err := m.startService(ctx, cfg, opts.NoStart); err != nil {
 			rollback()
 			return Status{}, err
@@ -508,6 +576,18 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 			if err := m.checkHealth(ctx, cfg.Listen); err != nil {
 				rollback()
 				return Status{}, err
+			}
+			if cfg.EdgeEnabled {
+				edgeCheck := m.EdgeReadyCheck
+				if edgeCheck == nil && m.HealthCheck == nil {
+					edgeCheck = defaultEdgeReadyCheck
+				}
+				if edgeCheck != nil {
+					if err := edgeCheck(ctx, cfg.StateDir); err != nil {
+						rollback()
+						return Status{}, fmt.Errorf("edge non prête: %w", err)
+					}
+				}
 			}
 		}
 	}

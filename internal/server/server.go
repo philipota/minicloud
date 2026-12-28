@@ -216,6 +216,12 @@ func New(cfg Config, deps Deps) (*Server, error) {
 func (s *Server) Handler() http.Handler { return s.cloudSDKRouting(s.security(s.mux)) }
 func (s *Server) security(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestID := sanitizeRequestID(r.Header.Get("X-Request-ID"))
+		if requestID == "" {
+			requestID = newServerRequestID()
+		}
+		r = r.WithContext(context.WithValue(r.Context(), requestIDContextKey{}, requestID))
+		w.Header().Set("X-Request-ID", requestID)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
@@ -241,7 +247,11 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 func writeErr(w http.ResponseWriter, status int, code, msg string, fields map[string]string) {
-	writeJSON(w, status, map[string]any{"error": map[string]any{"code": code, "message": msg, "fields": fields, "requestId": ""}})
+	requestID := ""
+	if w != nil {
+		requestID = w.Header().Get("X-Request-ID")
+	}
+	writeJSON(w, status, map[string]any{"error": map[string]any{"code": code, "message": msg, "fields": fields, "requestId": requestID}})
 }
 func decodeJSON(r *http.Request, dst any) error {
 	if ct := r.Header.Get("Content-Type"); ct != "" && !strings.HasPrefix(strings.ToLower(ct), "application/json") {
@@ -373,9 +383,21 @@ func (s *Server) forbid(w http.ResponseWriter, p auth.Principal, action rbac.Act
 	return true
 }
 func (s *Server) record(r *http.Request, p auth.Principal, tenantUID, projectUID, action, targetUID, targetKind, result string, details map[string]any) {
-	if s.deps.Audit != nil {
-		_ = s.deps.Audit.Record(r.Context(), domain.AuditEvent{TenantUID: tenantUID, ProjectUID: projectUID, ActorUID: p.UID, Action: action, TargetUID: targetUID, TargetKind: targetKind, Result: result, Details: details})
+	if s.deps.Audit == nil {
+		return
 	}
+	auditDetails := map[string]any{}
+	for k, v := range details {
+		auditDetails[k] = v
+	}
+	requestID := requestIDFromContext(r.Context())
+	if requestID == "" {
+		requestID = r.Header.Get("X-Request-ID")
+	}
+	if _, exists := auditDetails["requestId"]; !exists && requestID != "" {
+		auditDetails["requestId"] = requestID
+	}
+	_ = s.deps.Audit.Record(r.Context(), domain.AuditEvent{TenantUID: tenantUID, ProjectUID: projectUID, ActorUID: p.UID, Action: action, TargetUID: targetUID, TargetKind: targetKind, Result: result, RequestID: requestID, Details: auditDetails})
 }
 
 func (s *Server) routes() {

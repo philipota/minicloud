@@ -57,3 +57,36 @@ func TestValidateServiceSpecRejectsPodmanOptionInjection(t *testing.T) {
 		t.Fatal("newline in args accepted")
 	}
 }
+
+func TestValidateServiceSpecHardeningFields(t *testing.T) {
+	base := ServiceSpec{
+		ResourceUID: "r", Image: "img",
+		Ports:       []Port{{Name: "http", ContainerPort: 80, BindAddress: "0.0.0.0"}},
+		Tmpfs:       []string{"/tmp:size=64m,mode=1777"},
+		User:        "10001:10001",
+		VolumeOwner: "10001:10001",
+	}
+	if err := ValidateServiceSpec(base); err != nil {
+		t.Fatalf("valid hardened spec rejected: %v", err)
+	}
+	bad := base
+	bad.Ports = []Port{{Name: "http", ContainerPort: 80, BindAddress: "bad address"}}
+	if err := ValidateServiceSpec(bad); err == nil {
+		t.Fatal("invalid bind address accepted")
+	}
+	bad = base
+	bad.Tmpfs = []string{"relative/path"}
+	if err := ValidateServiceSpec(bad); err == nil {
+		t.Fatal("invalid tmpfs accepted")
+	}
+	bad = base
+	bad.Tmpfs = []string{"/tmp:size=1m,evil\nline"}
+	if err := ValidateServiceSpec(bad); err == nil {
+		t.Fatal("tmpfs with control character accepted")
+	}
+	bad = base
+	bad.VolumeOwner = "not-a-uid"
+	if err := ValidateServiceSpec(bad); err == nil {
+		t.Fatal("invalid volume owner accepted")
+	}
+}

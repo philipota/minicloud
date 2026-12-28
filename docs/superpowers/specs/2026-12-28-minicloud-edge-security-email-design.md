@@ -14,7 +14,7 @@
 
 1. **Phase 1 : une seule couche Corvus** comme edge public, MiniCloud ingress en écoute interne.
 2. **Jetgate** reste un POC/phase ultérieure (version 0.0.1, pas d'audit indépendant).
-3. **Double couche** Jetgate public → Corvus interne → MiniCloud ingress : cible différée après validation Jetgate.
+3. **Double couche** Jetgate public → Corvus interne → MiniCloud ingress : cible différée après validation Jetgate ; **POC Jetgate abandonné pour le moment (2026-12-28)**.
 4. Protection anti-DDoS L3/L4 : prérequis fournisseur externe.
 5. Pas de CrowdSec/fail2ban dans la première itération ; Stalwart/Corvus fournissent déjà rate limits/bans côté applicatif.
 6. Pas de changement du modèle utilisateur (username/UUID) dans cette phase.
@@ -286,7 +286,7 @@ Obligations pratiques :
 - timeouts/limites ingress interne ;
 - métriques/alerting ;
 - backup chiffré Corvus ;
-- POC Jetgate isolé (sans exposition production).
+- ~~POC Jetgate isolé (sans exposition production)~~ — **abandonné pour le moment (décision 2026-12-28)** ; Jetgate reste hors production et seul l'adaptateur réservé fail-closed est conservé.
 
 ### Phase S3 — Double couche (si POC validé)
 

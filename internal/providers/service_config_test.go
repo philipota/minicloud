@@ -477,7 +477,7 @@ func TestWebFilesProviderMapsMounts(t *testing.T) {
 		mounts[f.Path] = f.Content
 		modes[f.Path] = f.Mode
 	}
-	if mounts["/usr/share/nginx/html/index.html"] != "<h1>hi</h1>" || mounts["/usr/share/nginx/html/assets/app.js"] != "console.log('x')" || modes["/usr/share/nginx/html/assets/app.js"] != 420 {
+	if mounts["/usr/share/caddy/index.html"] != "<h1>hi</h1>" || mounts["/usr/share/caddy/assets/app.js"] != "console.log('x')" || modes["/usr/share/caddy/assets/app.js"] != 420 {
 		t.Fatalf("web mounts=%v modes=%v", mounts, modes)
 	}
 	r.Spec = json.RawMessage(`{"storageGb":1,"files":{"assets/app.js":{"content":"console.log('x')","mode":420}}}`)
@@ -485,7 +485,7 @@ func TestWebFilesProviderMapsMounts(t *testing.T) {
 		t.Fatalf("web update apply: %v", err)
 	}
 	last := rt.specs[len(rt.specs)-1].Files
-	if len(last) != 1 || last[0].Path != "/usr/share/nginx/html/assets/app.js" {
+	if len(last) != 1 || last[0].Path != "/usr/share/caddy/assets/app.js" {
 		t.Fatalf("web files after removal=%+v", last)
 	}
 	r.Spec = json.RawMessage(`{"storageGb":1,"files":{"../evil.txt":"bad"}}`)

@@ -44,6 +44,30 @@ func TestRoutesFromStoreOnlyPublicHostResourcesWithPorts(t *testing.T) {
 	if len(routes) != 2 || routes["portal.example.test"] != "127.0.0.1:8080" || routes["git.example.test"] != "127.0.0.1:8081" {
 		t.Fatalf("routes=%v", routes)
 	}
+	profiles, err := RoutesFromStoreWithProfiles(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profiles["portal.example.test"].Profile != "browser" || profiles["git.example.test"].Profile != "browser" {
+		t.Fatalf("default route profiles=%v", profiles)
+	}
+	add("hooks", `{"image":"x","exposure":"public","host":"hooks.example.test"}`, `{"host":"127.0.0.1","port":8087}`)
+	profiles, err = RoutesFromStoreWithProfiles(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profiles["hooks.example.test"].Profile != "service" {
+		t.Fatalf("notify-style route must use service profile: %v", profiles)
+	}
+	add("stream", `{"image":"x","exposure":"public","host":"stream.example.test","edge":{"profile":"streaming"}}`, `{"host":"127.0.0.1","port":8085}`)
+	add("upload", `{"image":"x","exposure":"public","host":"upload.example.test","edge":{"profile":"upload"}}`, `{"host":"127.0.0.1","port":8086}`)
+	profiles, err = RoutesFromStoreWithProfiles(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profiles["stream.example.test"].Profile != "streaming" || profiles["upload.example.test"].Profile != "upload" {
+		t.Fatalf("explicit edge profiles not surfaced=%v", profiles)
+	}
 }
 
 func TestRoutesFromStoreAddsInternalRoutesWithoutBreakingPublic(t *testing.T) {
@@ -92,5 +116,38 @@ func TestRoutesFromStoreAddsInternalRoutesWithoutBreakingPublic(t *testing.T) {
 	}
 	if _, exists := routes["bad host"]; exists {
 		t.Fatalf("invalid internal host accepted: %v", routes)
+	}
+}
+
+func TestRoutesFromStoreSkipsDuplicateHostInsteadOfStallingAllRoutes(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open("file:" + t.TempDir() + "/s.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ten, proj, grp := "t1", "p1", "g1"
+	_ = st.CreateTenant(ctx, domain.Tenant{UID: ten, Name: "acme"})
+	_ = st.CreateProject(ctx, domain.Project{UID: proj, TenantUID: ten, Name: "prod"})
+	_ = st.CreateResourceGroup(ctx, domain.ResourceGroup{UID: grp, ProjectUID: proj, Name: "apps"})
+	for _, name := range []string{"one", "two", "other"} {
+		host, port := "dup.example.test", 8080
+		if name == "other" {
+			host, port = "ok.example.test", 8081
+		}
+		res := domain.Resource{UID: "u-" + name, ID: "acme/prod/apps/compute/container-app/" + name, Name: name, Provider: "compute", Type: "container-app", APIVersion: "v1", Tenant: "acme", TenantUID: ten, Project: "prod", ProjectUID: proj, ResourceGroup: "apps", GroupUID: grp, Location: "local", Plan: "small", Spec: json.RawMessage(`{"image":"x","exposure":"public","host":"` + host + `"}`), Outputs: map[string]any{"host": "127.0.0.1", "port": float64(port)}}
+		if err := st.CreateResource(ctx, res); err != nil {
+			t.Fatal(err)
+		}
+	}
+	routes, err := RoutesFromStore(ctx, st)
+	if err != nil {
+		t.Fatalf("duplicate legacy host stalled all routes: %v", err)
+	}
+	if routes["ok.example.test"] != "127.0.0.1:8081" || routes["dup.example.test"] == "" {
+		t.Fatalf("valid routes missing: %v", routes)
 	}
 }

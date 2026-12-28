@@ -6,7 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/philipota/minicloud/internal/bootstrap"
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/edge"
 	"github.com/philipota/minicloud/internal/store"
 	"net/http"
 	"net/http/httptest"
@@ -553,5 +555,208 @@ func TestUpdatePreStartFailureRollsBackAndRestartsOld(t *testing.T) {
 	_, err := mgr.Update(context.Background(), InstallOptions{Prefix: prefix, Archive: a2})
 	if err == nil || !strings.Contains(err.Error(), "rollback incomplet") {
 		t.Fatalf("expected incomplete rollback error, got %v", err)
+	}
+}
+
+func TestInstallDefaultsToAutomaticCorvusEdgeWithInternalIngress(t *testing.T) {
+	dir := t.TempDir()
+	archive := makeRelease(t, filepath.Join(dir, "release"), "1.2.3")
+	prefix := filepath.Join(dir, "opt")
+	state := filepath.Join(dir, "state")
+	unitDir := filepath.Join(dir, "systemd")
+	mgr := &Manager{Runner: &fakeRunner{}}
+	st, err := mgr.Install(context.Background(), InstallOptions{
+		Prefix: prefix, StateDir: state, SystemdDir: unitDir, Archive: archive,
+		Listen: "127.0.0.1:19443", PublicURL: "https://cloud.example.test", NoStart: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Config.EdgeEnabled {
+		t.Fatalf("install must enable edge automatically: %+v", st.Config)
+	}
+	if st.Config.IngressHTTPListen != "127.0.0.1:18080" || st.Config.IngressHTTPSListen != "" {
+		t.Fatalf("ingress listen=%q https=%q", st.Config.IngressHTTPListen, st.Config.IngressHTTPSListen)
+	}
+	if st.Config.EdgeImage != edge.DefaultCorvusImage || !strings.Contains(st.Config.EdgeImage, "@sha256:") {
+		t.Fatalf("edge image=%q want pinned digest %q", st.Config.EdgeImage, edge.DefaultCorvusImage)
+	}
+	if !strings.Contains(st.Config.ACMEEmail, "@") {
+		t.Fatalf("edge default install must have a valid ACME contact: %q", st.Config.ACMEEmail)
+	}
+	cfg, err := bootstrap.LoadConfig(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.EdgeEnabled || cfg.IngressHTTPListen != "127.0.0.1:18080" || cfg.IngressHTTPSListen != "" {
+		t.Fatalf("bootstrap edge config=%+v", cfg)
+	}
+}
+
+func TestInstallCanExplicitlyDisableEdge(t *testing.T) {
+	dir := t.TempDir()
+	archive := makeRelease(t, filepath.Join(dir, "release"), "1.2.3")
+	prefix := filepath.Join(dir, "opt")
+	state := filepath.Join(dir, "state")
+	mgr := &Manager{Runner: &fakeRunner{}}
+	st, err := mgr.Install(context.Background(), InstallOptions{
+		Prefix: prefix, StateDir: state, SystemdDir: filepath.Join(dir, "systemd"), Archive: archive,
+		Listen: "127.0.0.1:19443", PublicURL: "http://127.0.0.1:19443", IngressHTTPListen: "127.0.0.1:18080",
+		NoStart: true, NoEdge: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Config.EdgeEnabled {
+		t.Fatalf("--no-edge still enabled edge: %+v", st.Config)
+	}
+	if st.Config.IngressHTTPListen != "127.0.0.1:18080" {
+		t.Fatalf("explicit ingress listen should remain when --no-edge: %+v", st.Config)
+	}
+}
+
+func TestInstallUpgradeEnablesEdgeUnlessExplicitlyDisabled(t *testing.T) {
+	dir := t.TempDir()
+	archive := makeRelease(t, filepath.Join(dir, "release"), "1.2.3")
+	prefix := filepath.Join(dir, "opt")
+	state := filepath.Join(dir, "state")
+	mgr := &Manager{Runner: &fakeRunner{}}
+	if _, err := mgr.Install(context.Background(), InstallOptions{
+		Prefix: prefix, StateDir: state, SystemdDir: filepath.Join(dir, "systemd"), Archive: archive,
+		Listen: "127.0.0.1:19443", PublicURL: "https://cloud.example.test", NoStart: true, NoEdge: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// A subsequent reconfigure/upgrade without --no-edge migrates the legacy
+	// public ingress behind the automatic Corvus edge.
+	st, err := mgr.Install(context.Background(), InstallOptions{
+		Prefix: prefix, StateDir: state, SystemdDir: filepath.Join(dir, "systemd"), Archive: archive,
+		Listen: "127.0.0.1:19443", PublicURL: "https://cloud.example.test", NoStart: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Config.EdgeEnabled || st.Config.IngressHTTPListen != "127.0.0.1:18080" || st.Config.IngressHTTPSListen != "" {
+		t.Fatalf("upgrade did not migrate to edge: %+v", st.Config)
+	}
+	// Explicit --no-edge must restore a public ingress listener instead of
+	// leaving the internal loopback listener with no public TLS endpoint.
+	rolled, err := mgr.Install(context.Background(), InstallOptions{
+		Prefix: prefix, StateDir: state, SystemdDir: filepath.Join(dir, "systemd"), Archive: archive,
+		Listen: "127.0.0.1:19443", PublicURL: "https://cloud.example.test", NoStart: true, NoEdge: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rolled.Config.EdgeEnabled || rolled.Config.IngressHTTPListen != "0.0.0.0:80" || rolled.Config.IngressHTTPSListen != "0.0.0.0:443" {
+		t.Fatalf("--no-edge did not restore public ingress: %+v", rolled.Config)
+	}
+}
+
+func TestInstallEdgeReadinessFailureRollsBackMigration(t *testing.T) {
+	dir := t.TempDir()
+	archive := makeRelease(t, filepath.Join(dir, "release"), "1.2.3")
+	prefix := filepath.Join(dir, "opt")
+	state := filepath.Join(dir, "state")
+	unitDir := filepath.Join(dir, "systemd")
+	runner := &fakeRunner{}
+	mgr := &Manager{Runner: runner, HealthCheck: func(ctx context.Context, listen string) error { return nil }}
+	if _, err := mgr.Install(context.Background(), InstallOptions{
+		Prefix: prefix, StateDir: state, SystemdDir: unitDir, Archive: archive,
+		Listen: "127.0.0.1:19443", PublicURL: "https://cloud.example.test",
+		IngressHTTPListen: "0.0.0.0:80", IngressHTTPSListen: "0.0.0.0:443", NoEdge: true, NoStart: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	corvusResDir := filepath.Join(state, "resources", edge.CorvusResourceUID)
+	if err := os.MkdirAll(corvusResDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	meta := `{"uid":"platform-edge-corvus","name":"edge","image":"corvus","unit":"` + filepath.Join(unitDir, "minicloud-platform-edge-corvus.service") + `","containerName":"minicloud-platform-edge-corvus"}`
+	if err := os.WriteFile(filepath.Join(corvusResDir, "resource.json"), []byte(meta), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mgr.EdgeReadyCheck = func(ctx context.Context, stateDir string) error {
+		return errors.New("edge bootstrap failed")
+	}
+	_, err := mgr.Install(context.Background(), InstallOptions{
+		Prefix: prefix, StateDir: state, SystemdDir: unitDir, Archive: archive,
+		Listen: "127.0.0.1:19443", PublicURL: "https://cloud.example.test",
+	})
+	if err == nil || !strings.Contains(err.Error(), "edge bootstrap failed") {
+		t.Fatalf("expected edge readiness failure, got %v", err)
+	}
+	cfg, err := LoadInstallConfig(prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.EdgeEnabled || cfg.IngressHTTPListen != "0.0.0.0:80" || cfg.IngressHTTPSListen != "0.0.0.0:443" {
+		t.Fatalf("failed edge migration did not restore previous public ingress: %+v", cfg)
+	}
+	boot, err := bootstrap.LoadConfig(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if boot.EdgeEnabled || boot.IngressHTTPListen != "0.0.0.0:80" || boot.IngressHTTPSListen != "0.0.0.0:443" {
+		t.Fatalf("failed edge migration left internal bootstrap ingress: %+v", boot)
+	}
+	joined := strings.Join(runner.cmds, "\n")
+	if !strings.Contains(joined, "disable --now minicloud-platform-edge-corvus.service") {
+		t.Fatalf("failed edge migration left Corvus unit running: %v", runner.cmds)
+	}
+	if !strings.Contains(joined, "podman pod rm -f minicloud-platform-edge-corvus-pod") {
+		t.Fatalf("failed edge migration left Corvus pod running: %v", runner.cmds)
+	}
+}
+
+func TestDefaultEdgeReadyCheckRequiresRuntimeAndSync(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	st, err := store.Open("file:" + filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	t.Setenv("MINICLOUD_EDGE_READY_TIMEOUT", "40ms")
+	if err := defaultEdgeReadyCheck(ctx, dir); err == nil {
+		t.Fatal("missing edge status accepted")
+	}
+	if err := st.SaveSetting(ctx, domain.Setting{Section: "edge/status", Value: json.RawMessage(`{"provider":"corvus","available":true,"setupRequired":false,"runtime":{"running":true}}`), UpdatedBy: "edge"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveSetting(ctx, domain.Setting{Section: "edge/sync", Value: json.RawMessage(`{"status":"Succeeded","revision":"r1"}`), UpdatedBy: "edge"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := defaultEdgeReadyCheck(ctx, dir); err != nil {
+		t.Fatalf("ready edge rejected: %v", err)
+	}
+}
+
+func TestMarkEdgeStartingInvalidatesStaleReadiness(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	st, err := store.Open("file:" + filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveSetting(ctx, domain.Setting{Section: "edge/status", Value: json.RawMessage(`{"provider":"corvus","available":true,"runtime":{"running":true}}`), UpdatedBy: "edge"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveSetting(ctx, domain.Setting{Section: "edge/sync", Value: json.RawMessage(`{"status":"Succeeded","revision":"old"}`), UpdatedBy: "edge"}); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+	if err := markEdgeStarting(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MINICLOUD_EDGE_READY_TIMEOUT", "40ms")
+	if err := defaultEdgeReadyCheck(ctx, dir); err == nil {
+		t.Fatal("stale pre-upgrade edge readiness accepted")
 	}
 }

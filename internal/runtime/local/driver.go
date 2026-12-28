@@ -234,8 +234,56 @@ func sortedEnvLines(values map[string]string) []string {
 	return lines
 }
 
+var unprivilegedPortStartPath = "/proc/sys/net/ipv4/ip_unprivileged_port_start"
+
+func (d *Driver) validateRootlessHostPorts(spec cloudruntime.ServiceSpec) error {
+	if !d.rootless || !spec.HostNetwork || len(spec.Ports) == 0 {
+		return nil
+	}
+	raw, err := os.ReadFile(unprivilegedPortStartPath)
+	if err != nil {
+		return fmt.Errorf("podman rootless: lecture de net.ipv4.ip_unprivileged_port_start impossible: %w", err)
+	}
+	threshold, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		return fmt.Errorf("podman rootless: valeur invalide pour net.ipv4.ip_unprivileged_port_start: %q", strings.TrimSpace(string(raw)))
+	}
+	if threshold <= 0 {
+		return nil
+	}
+	for _, port := range spec.Ports {
+		hostPort := port.HostPort
+		if hostPort == 0 {
+			hostPort = port.ContainerPort
+		}
+		if hostPort > 0 && hostPort < threshold {
+			return fmt.Errorf("podman rootless: port hôte privilégié %d requis (net.ipv4.ip_unprivileged_port_start=%d); utiliser une installation systemd rootful", hostPort, threshold)
+		}
+	}
+	return nil
+}
+
+func (d *Driver) volumeOwnerFor(spec cloudruntime.ServiceSpec) account.Owner {
+	if d.rootless {
+		// Rootless keep-id maps the container UID back to the host app user;
+		// chowning to the raw container UID would make the volume unwritable.
+		return d.owner
+	}
+	raw := strings.TrimSpace(spec.VolumeOwner)
+	if raw == "" {
+		return d.owner
+	}
+	parts := strings.SplitN(raw, ":", 2)
+	uid, _ := strconv.Atoi(parts[0])
+	gid, _ := strconv.Atoi(parts[1])
+	return account.Owner{User: parts[0], Group: parts[1], UID: uid, GID: gid}
+}
+
 func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (cloudruntime.ObservedState, error) {
 	if err := validateLocalSpec(spec); err != nil {
+		return cloudruntime.ObservedState{}, err
+	}
+	if err := d.validateRootlessHostPorts(spec); err != nil {
 		return cloudruntime.ObservedState{}, err
 	}
 	resDir, err := d.resourceDir(spec.ResourceUID)
@@ -285,15 +333,19 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	if err := os.Chown(secretDir, d.owner.UID, d.owner.GID); err != nil {
 		return cloudruntime.ObservedState{}, err
 	}
-	msiDir, err := msipkg.EnsureCertDir(d.cfg.StateDir, spec.ResourceUID)
-	if err != nil {
-		return cloudruntime.ObservedState{}, err
-	}
-	if err := os.Chown(msiDir, d.owner.UID, d.owner.GID); err != nil {
-		return cloudruntime.ObservedState{}, err
-	}
-	if err := chownTree(msiDir, d.owner.UID, d.owner.GID); err != nil {
-		return cloudruntime.ObservedState{}, err
+	msiDir := ""
+	if !spec.DisableIdentitySidecar {
+		var err error
+		msiDir, err = msipkg.EnsureCertDir(d.cfg.StateDir, spec.ResourceUID)
+		if err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		if err := os.Chown(msiDir, d.owner.UID, d.owner.GID); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		if err := chownTree(msiDir, d.owner.UID, d.owner.GID); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
 	}
 	tlsEnabled := !spec.HostNetwork && !spec.NativeTLS && len(spec.Ports) > 0
 	var tlsCertDir, tlsConfigPath string
@@ -345,11 +397,13 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	// is explicitly read by MSAL Python/TypeScript/Java/C# for their IMDS/VM
 	// fallback source; it is therefore part of the compatibility contract and
 	// is kept in addition to the neutral App Service/MSI variables.
-	env["IDENTITY_ENDPOINT"] = msipkg.SidecarAuthorityURL + "/msi/token"
-	env["IDENTITY_HEADER"] = msipkg.SidecarIdentityHeader
-	env["MSI_ENDPOINT"] = msipkg.SidecarAuthorityURL + "/msi/token"
-	env["MSI_SECRET"] = msipkg.SidecarIdentityHeader
-	env["AZURE_POD_IDENTITY_AUTHORITY_HOST"] = msipkg.SidecarAuthorityURL
+	if !spec.DisableIdentitySidecar {
+		env["IDENTITY_ENDPOINT"] = msipkg.SidecarAuthorityURL + "/msi/token"
+		env["IDENTITY_HEADER"] = msipkg.SidecarIdentityHeader
+		env["MSI_ENDPOINT"] = msipkg.SidecarAuthorityURL + "/msi/token"
+		env["MSI_SECRET"] = msipkg.SidecarIdentityHeader
+		env["AZURE_POD_IDENTITY_AUTHORITY_HOST"] = msipkg.SidecarAuthorityURL
+	}
 	// Shared internal CA trust bundle for every workload.
 	trustPath := "/etc/minicloud/ca/trust-bundle.pem"
 	env["SSL_CERT_FILE"] = trustPath
@@ -411,12 +465,13 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 			return cloudruntime.ObservedState{}, err
 		}
 	}
+	volumeOwner := d.volumeOwnerFor(spec)
 	for _, v := range spec.Volumes {
 		src := filepath.Join(dataDir, v.Name)
 		if err := os.MkdirAll(src, 0o700); err != nil {
 			return cloudruntime.ObservedState{}, err
 		}
-		if err := account.EnsureOwned(src, d.owner); err != nil {
+		if err := account.EnsureOwned(src, volumeOwner); err != nil {
 			return cloudruntime.ObservedState{}, err
 		}
 	}
@@ -432,9 +487,13 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		hostPorts[p.Name] = port
 	}
 	uid, gid := parseUserSpec(spec.User, d.owner.UID, d.owner.GID)
-	sidecarBin, sidecarErr := d.sidecarBinary()
-	if sidecarErr != nil {
-		return cloudruntime.ObservedState{}, sidecarErr
+	sidecarBin := ""
+	if !spec.DisableIdentitySidecar {
+		var sidecarErr error
+		sidecarBin, sidecarErr = d.sidecarBinary()
+		if sidecarErr != nil {
+			return cloudruntime.ObservedState{}, sidecarErr
+		}
 	}
 	unitContent, err := renderUnit(unitConfig{
 		PodmanBin: d.cfg.RuntimeBin, Spec: spec, Rootless: d.rootless, SELinux: selinuxEnabled(),
@@ -497,6 +556,26 @@ func (d *Driver) Observe(ctx context.Context, resourceUID string) (cloudruntime.
 	out, err := d.systemctl(ctx, "is-active", filepath.Base(meta.Unit))
 	active := err == nil && strings.TrimSpace(string(out)) == "active"
 	return cloudruntime.ObservedState{Running: active, HostPorts: meta.Ports, Unit: meta.Unit}, nil
+}
+
+// Restart restarts the systemd unit of an existing resource without applying a
+// new specification (used by edge backup restore).
+func (d *Driver) Restart(ctx context.Context, resourceUID string) error {
+	if _, err := d.resourceDir(resourceUID); err != nil {
+		return err
+	}
+	meta, _, err := d.loadMeta(resourceUID)
+	if err != nil {
+		return err
+	}
+	unit := strings.TrimSpace(meta.Unit)
+	if unit == "" {
+		unit = filepath.Join(d.cfg.SystemdDir, unitServiceName(resourceUID))
+	}
+	if out, err := d.systemctl(ctx, "restart", filepath.Base(unit)); err != nil {
+		return fmt.Errorf("systemctl restart: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 func (d *Driver) Delete(ctx context.Context, resourceUID string) error {

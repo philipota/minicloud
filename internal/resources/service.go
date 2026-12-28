@@ -15,6 +15,7 @@ import (
 	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/directorysync"
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/edge"
 	"github.com/philipota/minicloud/internal/operations"
 	"github.com/philipota/minicloud/internal/quota"
 	"github.com/philipota/minicloud/internal/store"
@@ -41,15 +42,28 @@ func normalizeResourceHost(raw string) (string, error) {
 
 func (s *Service) validateResourceHost(ctx context.Context, desired domain.Resource) error {
 	var spec struct {
-		Host string `json:"host"`
+		Exposure string          `json:"exposure"`
+		Host     string          `json:"host"`
+		Domain   string          `json:"domain"`
+		Edge     json.RawMessage `json:"edge"`
 	}
-	if len(desired.Spec) == 0 {
-		return nil
+	if len(desired.Spec) > 0 {
+		if err := json.Unmarshal(desired.Spec, &spec); err != nil {
+			return fmt.Errorf("spec invalide: %w", err)
+		}
 	}
-	_ = json.Unmarshal(desired.Spec, &spec)
 	host, err := normalizeResourceHost(spec.Host)
-	if err != nil || host == "" {
+	if err != nil {
 		return err
+	}
+	s.edgePolicyMu.RLock()
+	edgeEnabled := s.edgePolicyEnabled
+	platformHost := s.edgePlatformHost
+	internalDomain := s.edgeInternalDomain
+	s.edgePolicyMu.RUnlock()
+	public := strings.EqualFold(strings.TrimSpace(spec.Exposure), "public")
+	if edgeEnabled && public && host == "" {
+		return errors.New("hôte requis pour une ressource publique")
 	}
 	if s.store == nil {
 		return nil
@@ -58,23 +72,112 @@ func (s *Service) validateResourceHost(ctx context.Context, desired domain.Resou
 	if err != nil {
 		return err
 	}
-	for _, item := range items {
-		if item.UID == desired.UID || len(item.Spec) == 0 {
-			continue
+	if host != "" {
+		for _, item := range items {
+			if item.UID == desired.UID || len(item.Spec) == 0 {
+				continue
+			}
+			var other struct {
+				Host string `json:"host"`
+			}
+			_ = json.Unmarshal(item.Spec, &other)
+			otherHost, herr := normalizeResourceHost(other.Host)
+			if herr != nil {
+				continue
+			}
+			if otherHost == host {
+				return fmt.Errorf("%w: %s", ErrHostConflict, host)
+			}
 		}
-		var other struct {
-			Host string `json:"host"`
+	}
+	if !edgeEnabled {
+		return nil
+	}
+	if public {
+		if edge.IsReservedEdgeDomain(host, platformHost, internalDomain) {
+			return fmt.Errorf("hôte réservé à la plateforme: %s", host)
 		}
-		_ = json.Unmarshal(item.Spec, &other)
-		otherHost, herr := normalizeResourceHost(other.Host)
-		if herr != nil {
-			continue
+		if err := edge.ValidateEdgeOverride(spec.Edge); err != nil {
+			return fmt.Errorf("spec edge invalide: %w", err)
 		}
-		if otherHost == host {
-			return fmt.Errorf("%w: %s", ErrHostConflict, host)
+		owned := false
+		otherTenant := false
+		for _, item := range items {
+			if item.Provider != "network" || item.Type != "dns-zone" {
+				continue
+			}
+			domain := dnsZoneDomain(item)
+			if domain == "" || !resourceHostWithin(host, domain) {
+				continue
+			}
+			if item.TenantUID == desired.TenantUID {
+				owned = true
+			} else {
+				otherTenant = true
+			}
+		}
+		if otherTenant {
+			return fmt.Errorf("domaine revendiqué par plusieurs tenants: %s", host)
+		}
+		if !owned {
+			return fmt.Errorf("domaine non possédé par le tenant %s: %s", desired.TenantUID, host)
+		}
+	}
+	if desired.Provider == "network" && desired.Type == "dns-zone" {
+		domain, derr := normalizeResourceHost(spec.Domain)
+		if derr != nil {
+			return derr
+		}
+		if domain == "" {
+			return errors.New("domaine DNS requis")
+		}
+		if edge.OverlapsDomain(domain, platformHost) || edge.OverlapsDomain(domain, internalDomain) {
+			return fmt.Errorf("domaine réservé à la plateforme: %s", domain)
+		}
+		for _, item := range items {
+			if item.UID == desired.UID || item.Provider != "network" || item.Type != "dns-zone" || item.TenantUID == desired.TenantUID {
+				continue
+			}
+			other := dnsZoneDomain(item)
+			if other == "" {
+				continue
+			}
+			if resourceHostWithin(domain, other) || resourceHostWithin(other, domain) {
+				return fmt.Errorf("domaine déjà revendiqué par un autre tenant: %s", domain)
+			}
 		}
 	}
 	return nil
+}
+
+// EnableEdgePolicy activates admission checks for public hosts, tenant domain
+// ownership, platform host reservation and cross-tenant DNS zone claims.
+func (s *Service) EnableEdgePolicy(platformHost, internalDomain string) {
+	if s == nil {
+		return
+	}
+	s.edgePolicyMu.Lock()
+	s.edgePolicyEnabled = true
+	s.edgePlatformHost = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(platformHost)), ".")
+	s.edgeInternalDomain = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(internalDomain)), ".")
+	s.edgePolicyMu.Unlock()
+}
+
+func dnsZoneDomain(item domain.Resource) string {
+	var spec struct {
+		Domain string `json:"domain"`
+	}
+	_ = json.Unmarshal(item.Spec, &spec)
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(spec.Domain)), ".")
+}
+
+func resourceHostWithin(host, domain string) bool {
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	domain = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(domain)), ".")
+	if host == "" || domain == "" {
+		return false
+	}
+	return host == domain || strings.HasSuffix(host, "."+domain)
 }
 
 type UpdateDecision struct {
@@ -123,6 +226,11 @@ type Service struct {
 	leaseTTL      time.Duration
 	cleanupMu     sync.Mutex
 	deletionHooks []DeletionHook
+
+	edgePolicyMu       sync.RWMutex
+	edgePolicyEnabled  bool
+	edgePlatformHost   string
+	edgeInternalDomain string
 }
 
 // AddDeletionHook registers a best-effort cleanup callback invoked after a
