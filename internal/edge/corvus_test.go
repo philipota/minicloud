@@ -36,8 +36,8 @@ func TestCorvusContainerSpecIsHardened(t *testing.T) {
 	if !spec.HostNetwork || !spec.NativeTLS || !spec.ReadOnlyRootFS || !spec.NoNewPrivileges || !spec.DisableIdentitySidecar {
 		t.Fatalf("hardening flags missing: %+v", spec)
 	}
-	if spec.User != "10001:10001" || spec.VolumeOwner != "10001:10001" {
-		t.Fatalf("user/volume owner=%q/%q", spec.User, spec.VolumeOwner)
+	if spec.User != "" || spec.VolumeOwner != "" {
+		t.Fatalf("Corvus must defer process and volume ownership to the configured app account, got user=%q volumeOwner=%q", spec.User, spec.VolumeOwner)
 	}
 	if len(spec.Capabilities) != 1 || spec.Capabilities[0] != "CAP_NET_BIND_SERVICE" {
 		t.Fatalf("Corvus must receive only CAP_NET_BIND_SERVICE (hardened cap-drop ALL baseline): %v", spec.Capabilities)

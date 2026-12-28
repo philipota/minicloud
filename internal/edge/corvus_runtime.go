@@ -49,7 +49,12 @@ type CorvusRuntimeConfig struct {
 // CorvusContainerSpec returns the hardened platform workload definition for
 // the public Corvus gateway. It uses host networking so it can bind public
 // 80/443 itself while its admin/health listeners stay on loopback and the
-// internal MiniCloud ingress remains on loopback.
+// internal MiniCloud ingress remains on loopback. User and VolumeOwner are
+// intentionally left empty so rootful Podman runs Corvus and owns /data with
+// the configured application account (app, 1001 by default). A rootful
+// --uidmap user namespace would lose CAP_NET_BIND_SERVICE on the host network
+// namespace, and rootful keep-id is not supported, so projecting the process to
+// the application account directly is the only hardening-compatible option.
 func CorvusContainerSpec(cfg CorvusRuntimeConfig) cloudruntime.ServiceSpec {
 	image := strings.TrimSpace(cfg.Image)
 	if image == "" {
@@ -69,9 +74,7 @@ func CorvusContainerSpec(cfg CorvusRuntimeConfig) cloudruntime.ServiceSpec {
 		Image:                  image,
 		HostNetwork:            true,
 		NativeTLS:              true,
-		User:                   "10001:10001",
 		Capabilities:           []string{"CAP_NET_BIND_SERVICE"},
-		VolumeOwner:            "10001:10001",
 		ReadOnlyRootFS:         true,
 		NoNewPrivileges:        true,
 		DisableIdentitySidecar: true,

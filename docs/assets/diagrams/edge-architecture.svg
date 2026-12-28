@@ -224,7 +224,7 @@
   <text x="296" y="296" class="zone-title">EDGE PUBLIC — PODMAN HOST NETWORK</text>
   <use href="#ic-globe-lock" x="296" y="312" width="44" height="44"/>
   <text x="354" y="332" class="card-title">Corvus 1.12.2</text>
-  <text x="354" y="352" class="card-sub">UID 10001 · rootfs read-only</text>
+  <text x="354" y="352" class="card-sub">Compte app · rootfs read-only</text>
   <rect x="296" y="368" width="74" height="22" rx="11" fill="#bfdbfe" stroke="#2563eb" stroke-width="1.2"/><text x="333.0" y="383" text-anchor="middle" class="pill" fill="#1e3a8a">TLS/ACME</text>
   <rect x="376" y="368" width="54" height="22" rx="11" fill="#bfdbfe" stroke="#2563eb" stroke-width="1.2"/><text x="403.0" y="383" text-anchor="middle" class="pill" fill="#1e3a8a">WAF</text>
   <rect x="436" y="368" width="92" height="22" rx="11" fill="#bfdbfe" stroke="#2563eb" stroke-width="1.2"/><text x="482.0" y="383" text-anchor="middle" class="pill" fill="#1e3a8a">rate limits</text>

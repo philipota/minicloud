@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/philipota/minicloud/internal/account"
+	"github.com/philipota/minicloud/internal/edge"
 	"github.com/philipota/minicloud/internal/pki"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 )
@@ -611,6 +612,57 @@ func TestDriverDefaultsContainerProcessAndFilesToOwner(t *testing.T) {
 		if !account.Owns(path, cur) {
 			t.Fatalf("%s is not owned by %s (%d:%d)", path, cur.User, cur.UID, cur.GID)
 		}
+	}
+}
+
+func TestDriverRootfulCorvusUsesApplicationAccountForProcessAndVolume(t *testing.T) {
+	cur, err := account.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &fakeRunner{}
+	d, dir := newTestDriver(t, cur.User, cur.Group, runner)
+	d.rootless = false
+	spec := edge.CorvusContainerSpec(edge.CorvusRuntimeConfig{SetupToken: "setup-token-test-0123456789"})
+	obs, err := d.Ensure(context.Background(), spec)
+	if err != nil {
+		t.Fatalf("Corvus rootful Ensure: %v", err)
+	}
+	unit := readFile(t, obs.Unit)
+	wantUser := strconv.Itoa(cur.UID) + ":" + strconv.Itoa(cur.GID)
+	wantSecret := "--secret minicloud-" + spec.ResourceUID + "-file-0,type=mount,target=/tmp/corvus_setup_token,uid=" + strconv.Itoa(cur.UID) + ",gid=" + strconv.Itoa(cur.GID) + ",mode=0600"
+	if !strings.Contains(unit, "--user "+wantUser) {
+		t.Fatalf("Corvus rootful unit must run as application account %s:\n%s", wantUser, unit)
+	}
+	if !strings.Contains(unit, wantSecret) {
+		t.Fatalf("Corvus setup secret must be readable by application account %s:\n%s", wantUser, unit)
+	}
+	for _, forbidden := range []string{"--userns", "--uidmap", "--gidmap", "idmap", "--user 10001", "uid=10001", "gid=10001"} {
+		if strings.Contains(unit, forbidden) {
+			t.Fatalf("Corvus rootful unit must not use %q (host-network CAP_NET_BIND_SERVICE requires the initial user namespace):\n%s", forbidden, unit)
+		}
+	}
+	dataDir := filepath.Join(dir, "resources", spec.ResourceUID, "data", "data")
+	if !account.Owns(dataDir, cur) {
+		t.Fatalf("Corvus /data volume %s is not owned by application account %s (%d:%d)", dataDir, cur.User, cur.UID, cur.GID)
+	}
+}
+
+func TestRenderUnitCorvusRootlessMapsApplicationAccountWithKeepID(t *testing.T) {
+	spec := edge.CorvusContainerSpec(edge.CorvusRuntimeConfig{SetupToken: "setup-token-test-0123456789"})
+	unit := renderTestUnit(t, spec, true, false)
+	for _, want := range []string{
+		"--userns=keep-id:uid=1001,gid=1001",
+		"--network host",
+		"--user 1001:1001",
+		"--secret minicloud-" + spec.ResourceUID + "-file-0,type=mount,target=/tmp/corvus_setup_token,uid=1001,gid=1001,mode=0600",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("Corvus rootless unit missing %q:\n%s", want, unit)
+		}
+	}
+	if strings.Contains(unit, "10001") {
+		t.Fatalf("Corvus rootless unit still references image-default UID 10001:\n%s", unit)
 	}
 }
 

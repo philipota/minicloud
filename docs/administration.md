@@ -134,16 +134,23 @@ Cette règle couvre :
 - les archives de sauvegarde Runtime et la restauration des volumes, qui
   réappliquent ce propriétaire.
 
-Deux exceptions sont à connaître :
+Une seule exception est à connaître :
 
-- **Corvus edge en rootful** tourne volontairement avec `10001:10001` et son
-  volume `/data` appartient à `10001:10001` (image durcie). En rootless,
-  `keep-id` ramène ce volume sur le compte hôte `app`.
 - **`container-app` avec `spec.User` explicite** en rootful : le processus
   utilise l'UID/GID demandé et peut créer des fichiers sous cet UID. Sans
   override (cas nominal et exemple homelab), il reste sur `app`.
 
-![Propriété des fichiers générés par les conteneurs : compte app, volumes hôtes, rootful, rootless, exception Corvus et override container-app](assets/diagrams/edge-ownership.svg)
+**Corvus edge** ne fait plus exception : en rootful comme en rootless, le
+processus et le volume `/data` utilisent le compte applicatif configuré (`app`,
+`1001:1001` par défaut), sans `--userns`, `--uidmap` ni `keep-id` forcé en
+rootful. C'est volontaire : avec `--network host`, un espace de noms
+utilisateur imbriqué perd `CAP_NET_BIND_SERVICE` sur le réseau de l'hôte et ne
+peut plus lier 80/443, tandis que `keep-id` rootful n'est pas supporté. Corvus
+est donc lancé directement en non-root avec l'UID/GID applicatif ; l'image
+durcie reste en racine lecture seule, `cap_drop: ALL` +
+`CAP_NET_BIND_SERVICE`, `no-new-privileges` et tmpfs `/tmp`.
+
+![Propriété des fichiers générés par les conteneurs : compte app, volumes hôtes, rootful, rootless, Corvus et override container-app](assets/diagrams/edge-ownership.svg)
 
 Tous les conteneurs passent par **Podman** : chaque ressource et chaque base
 managée possède une unité systemd classique `minicloud-<uid>.service` écrite
@@ -500,7 +507,9 @@ tag lisible + digest OCI épinglés) comme unique point d'entrée public :
 
 - **Aucune opération manuelle** : le job `edge-bootstrap` génère le setup token,
   le mot de passe admin et le token API `cvs_…` (stockés chiffrés dans le
-  KeyVault interne), démarre Corvus durci (UID `10001:10001`, racine en lecture
+  KeyVault interne), démarre Corvus durci (compte applicatif configuré, `app`
+  soit `1001:1001` par défaut, sans espace de noms utilisateur en rootful pour
+  conserver `CAP_NET_BIND_SERVICE` sur le réseau hôte ; racine en lecture
   seule, `cap_drop: ALL` avec uniquement `CAP_NET_BIND_SERVICE` pour lier 80/443
   en non-root, `no-new-privileges`, tmpfs `/tmp` contenant le secret de setup,
   volume `/data` persistant, admin/health sur loopback uniquement), exécute

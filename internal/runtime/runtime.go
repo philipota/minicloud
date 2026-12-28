@@ -48,8 +48,8 @@ type ServiceSpec struct {
 	Tmpfs                  []string          `json:"tmpfs,omitempty"`
 	DisableIdentitySidecar bool              `json:"disableIdentitySidecar,omitempty"`
 	// VolumeOwner optionally overrides the owner of persistent volume
-	// directories using a numeric uid:gid pair (for hardened images such as
-	// Corvus running as 10001:10001).
+	// directories using a numeric uid:gid pair. Empty keeps the configured
+	// application account (app by default), including Corvus.
 	VolumeOwner string `json:"volumeOwner,omitempty"`
 }
 

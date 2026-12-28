@@ -192,8 +192,8 @@ func TestEdgeManagerBootstrapDeploysHardenedRuntimeOnceAndStoresSecrets(t *testi
 		t.Fatalf("bootstrap calls: gateway=%d runtime=%d", gw.bootstrapCalls, rt.ensures)
 	}
 	spec := rt.lastSpec
-	if !spec.ReadOnlyRootFS || !spec.NoNewPrivileges || !spec.DisableIdentitySidecar || !spec.HostNetwork || spec.User != "10001:10001" {
-		t.Fatalf("deployed spec is not hardened: %+v", spec)
+	if !spec.ReadOnlyRootFS || !spec.NoNewPrivileges || !spec.DisableIdentitySidecar || !spec.HostNetwork || spec.User != "" || spec.VolumeOwner != "" {
+		t.Fatalf("deployed spec is not hardened or does not use the configured app account: %+v", spec)
 	}
 	setupToken, err := cfg.Secrets.Reveal(ctx, "", SecretRefCorvusSetupToken)
 	if err != nil || len(setupToken) < 12 {
