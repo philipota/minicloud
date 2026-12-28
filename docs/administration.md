@@ -141,13 +141,6 @@ flowchart TD
       KEEP["--userns=keep-id:uid=uid,gid=gid<br/>mappe l'UID conteneur vers app"] --> HOSTAPP["Fichiers hôtes<br/>possédés par app"]
     end
 
-    style CFG fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
-    style OWN fill:#dcfce7,stroke:#16a34a,color:#14532d
-    style VOL fill:#fef3c7,stroke:#d97706,color:#78350f
-    style FILES fill:#fef3c7,stroke:#d97706,color:#78350f
-    style BKP fill:#fef3c7,stroke:#d97706,color:#78350f
-    style CVDATA fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
-    style HOSTAPP fill:#dcfce7,stroke:#16a34a,color:#14532d
 ```
 
 Tous les conteneurs passent par **Podman** : chaque ressource et chaque base
@@ -529,15 +522,6 @@ flowchart LR
       OBS["Scrape local /metrics<br/>loopback · settings/manage"]-.-> API
     end
 
-    style CLIENT fill:#f1f5f9,stroke:#64748b,color:#0f172a
-    style CORVUS fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
-    style DATA fill:#fef3c7,stroke:#d97706,color:#78350f
-    style ADMIN fill:#f3e8ff,stroke:#9333ea,color:#581c87
-    style ING fill:#ccfbf1,stroke:#0d9488,color:#134e4a
-    style API fill:#dcfce7,stroke:#16a34a,color:#14532d
-    style WORK fill:#fae8ff,stroke:#c026d3,color:#701a75
-    style STATIC fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
-    style JOBS fill:#ffedd5,stroke:#ea580c,color:#7c2d12
 ```
 
 - **Aucune opération manuelle** : le job `edge-bootstrap` génère le setup token,
@@ -648,11 +632,6 @@ flowchart LR
     DEC --> UP["Corvus /api/backup/restore<br/>+ confirmation"]
     UP --> RST["Redémarrage runtime Podman<br/>Corvus applique la sauvegarde"]
 
-    style J fill:#ffedd5,stroke:#ea580c,color:#7c2d12
-    style ENC fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
-    style STORE fill:#fef3c7,stroke:#d97706,color:#78350f
-    style CLI fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
-    style RST fill:#dcfce7,stroke:#16a34a,color:#14532d
 ```
 - **Rollback de migration edge** : lors d'une installation/mise à jour avec
   edge actif, l'installateur attend que `edge/status` et `edge/sync` confirment

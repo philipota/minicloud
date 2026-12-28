@@ -28,13 +28,6 @@ flowchart LR
     CI --> LIVE["Test conteneur réel opt-in<br/>TestCorvusLiveIntegration"]
     BR["PR revue et fusion"] --> PROD["Déploiement MiniCloud<br/>Corvus edge + Caddy static"]
 
-    style REG fill:#f1f5f9,stroke:#64748b,color:#0f172a
-    style PIN fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
-    style ATT fill:#f3e8ff,stroke:#9333ea,color:#581c87
-    style SBOM fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
-    style CI fill:#dcfce7,stroke:#16a34a,color:#14532d
-    style LIVE fill:#fef3c7,stroke:#d97706,color:#78350f
-    style PROD fill:#ccfbf1,stroke:#0d9488,color:#134e4a
 ```
 
 ## Composants embarqués
