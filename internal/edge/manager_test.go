@@ -642,6 +642,7 @@ func TestEdgeManagerBackupRejectsInvalidArchiveAndKeyLoss(t *testing.T) {
 
 func TestEdgeManagerAlertRecoveryRetriesAfterWebhookFailure(t *testing.T) {
 	ctx := context.Background()
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
 	var mu sync.Mutex
 	recoveryAttempts := 0
 	alerts := 0
@@ -664,6 +665,7 @@ func TestEdgeManagerAlertRecoveryRetriesAfterWebhookFailure(t *testing.T) {
 	defer webhook.Close()
 	cfg, _, gw, st := testManagerConfig(t)
 	cfg.AlertClient = webhook.Client()
+	cfg.Now = func() time.Time { return now }
 	gw.notBootstrapped = false
 	if err := st.SaveSetting(ctx, domain.Setting{Section: "notifications", UpdatedBy: "test", Value: json.RawMessage(`{"enabled":true,"url":"` + webhook.URL + `"}`)}); err != nil {
 		t.Fatal(err)
@@ -675,14 +677,15 @@ func TestEdgeManagerAlertRecoveryRetriesAfterWebhookFailure(t *testing.T) {
 	if _, err := mgr.EnsureRuntime(ctx); err != nil {
 		t.Fatal(err)
 	}
-	gw.health = EdgeHealth{Provider: "fake-edge", Available: false, CheckedAt: time.Now().UTC()}
+	gw.health = EdgeHealth{Provider: "fake-edge", Available: false, CheckedAt: now}
 	if _, err := mgr.Health(ctx); err != nil {
 		t.Fatal(err)
 	}
-	gw.health = EdgeHealth{Provider: "fake-edge", Available: true, Version: "1.0.0", CheckedAt: time.Now().UTC()}
+	gw.health = EdgeHealth{Provider: "fake-edge", Available: true, Version: "1.0.0", CheckedAt: now}
 	if _, err := mgr.Health(ctx); err != nil {
 		t.Fatal(err)
 	}
+	now = now.Add(31 * time.Minute)
 	if _, err := mgr.Health(ctx); err != nil {
 		t.Fatal(err)
 	}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"github.com/philipota/minicloud/internal/bootstrap"
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/edge"
 	"github.com/philipota/minicloud/internal/store"
 	"net/http"
 	"net/http/httptest"
@@ -667,6 +668,14 @@ func TestInstallEdgeReadinessFailureRollsBackMigration(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	corvusResDir := filepath.Join(state, "resources", edge.CorvusResourceUID)
+	if err := os.MkdirAll(corvusResDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	meta := `{"uid":"platform-edge-corvus","name":"edge","image":"corvus","unit":"` + filepath.Join(unitDir, "minicloud-platform-edge-corvus.service") + `","containerName":"minicloud-platform-edge-corvus"}`
+	if err := os.WriteFile(filepath.Join(corvusResDir, "resource.json"), []byte(meta), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	mgr.EdgeReadyCheck = func(ctx context.Context, stateDir string) error {
 		return errors.New("edge bootstrap failed")
 	}
@@ -690,6 +699,13 @@ func TestInstallEdgeReadinessFailureRollsBackMigration(t *testing.T) {
 	}
 	if boot.EdgeEnabled || boot.IngressHTTPListen != "0.0.0.0:80" || boot.IngressHTTPSListen != "0.0.0.0:443" {
 		t.Fatalf("failed edge migration left internal bootstrap ingress: %+v", boot)
+	}
+	joined := strings.Join(runner.cmds, "\n")
+	if !strings.Contains(joined, "disable --now minicloud-platform-edge-corvus.service") {
+		t.Fatalf("failed edge migration left Corvus unit running: %v", runner.cmds)
+	}
+	if !strings.Contains(joined, "podman pod rm -f minicloud-platform-edge-corvus-pod") {
+		t.Fatalf("failed edge migration left Corvus pod running: %v", runner.cmds)
 	}
 }
 
@@ -716,5 +732,31 @@ func TestDefaultEdgeReadyCheckRequiresRuntimeAndSync(t *testing.T) {
 	}
 	if err := defaultEdgeReadyCheck(ctx, dir); err != nil {
 		t.Fatalf("ready edge rejected: %v", err)
+	}
+}
+
+func TestMarkEdgeStartingInvalidatesStaleReadiness(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	st, err := store.Open("file:" + filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveSetting(ctx, domain.Setting{Section: "edge/status", Value: json.RawMessage(`{"provider":"corvus","available":true,"runtime":{"running":true}}`), UpdatedBy: "edge"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveSetting(ctx, domain.Setting{Section: "edge/sync", Value: json.RawMessage(`{"status":"Succeeded","revision":"old"}`), UpdatedBy: "edge"}); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+	if err := markEdgeStarting(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MINICLOUD_EDGE_READY_TIMEOUT", "40ms")
+	if err := defaultEdgeReadyCheck(ctx, dir); err == nil {
+		t.Fatal("stale pre-upgrade edge readiness accepted")
 	}
 }

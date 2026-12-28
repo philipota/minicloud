@@ -131,7 +131,7 @@ func (s *Service) validateResourceHost(ctx context.Context, desired domain.Resou
 		if domain == "" {
 			return errors.New("domaine DNS requis")
 		}
-		if edge.IsReservedPlatformHost(domain, platformHost) || edge.OverlapsDomain(domain, internalDomain) {
+		if edge.OverlapsDomain(domain, platformHost) || edge.OverlapsDomain(domain, internalDomain) {
 			return fmt.Errorf("domaine réservé à la plateforme: %s", domain)
 		}
 		for _, item := range items {

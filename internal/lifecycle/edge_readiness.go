@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/philipota/minicloud/internal/database"
+	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/edge"
 	"github.com/philipota/minicloud/internal/store"
 )
@@ -68,6 +69,30 @@ func checkEdgeReadyOnce(ctx context.Context, st *store.Store) error {
 	}
 	if err := json.Unmarshal(rawSync.Value, &sync); err != nil || !strings.EqualFold(strings.TrimSpace(sync.Status), "Succeeded") {
 		return errors.New("synchronisation edge non réussie")
+	}
+	return nil
+}
+
+// markEdgeStarting invalidates any persisted edge readiness from a previous
+// process before the service is restarted, so the installer gate only accepts
+// status/sync produced by the new process.
+func markEdgeStarting(ctx context.Context, stateDir string) error {
+	st, _, err := database.OpenStateStore(ctx, stateDir)
+	if err != nil {
+		return fmt.Errorf("ouverture état edge: %w", err)
+	}
+	defer st.Close()
+	if err := st.SaveSetting(ctx, domain.Setting{
+		Section: edge.SettingEdgeStatus, UpdatedBy: "lifecycle",
+		Value: json.RawMessage(`{"provider":"corvus","available":false,"setupRequired":true,"runtime":{"running":false}}`),
+	}); err != nil {
+		return err
+	}
+	if err := st.SaveSetting(ctx, domain.Setting{
+		Section: edge.SettingEdgeSync, UpdatedBy: "lifecycle",
+		Value: json.RawMessage(`{"provider":"corvus","status":"Starting"}`),
+	}); err != nil {
+		return err
 	}
 	return nil
 }

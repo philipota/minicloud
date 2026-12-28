@@ -453,8 +453,14 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 	bootstrapRaw, bootstrapErr := os.ReadFile(filepath.Join(cfg.StateDir, "bootstrap.json"))
 	unitPath := filepath.Join(cfg.SystemdDir, "minicloudd.service")
 	unitRaw, unitErr := os.ReadFile(unitPath)
+	cleanupEdgeOnRollback := cfg.EdgeEnabled && !cfg.NoSystemd && (existing == nil || !existing.EdgeEnabled)
 	rollback := func() {
 		m.stopService(ctx, cfg)
+		if cleanupEdgeOnRollback {
+			if rt, rerr := m.runtimeFor(cfg); rerr == nil {
+				_ = rt.Delete(ctx, edge.CorvusResourceUID)
+			}
+		}
 		if existing == nil && !cfg.NoSystemd && unitErr != nil {
 			_ = systemctl(ctx, m.runner(), "disable", "minicloudd.service")
 		}
@@ -552,6 +558,15 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 		if _, err := WriteSystemdUnitWithDatabase(cfg.SystemdDir, prefix, cfg.StateDir, cfg.DatabaseMode); err != nil {
 			rollback()
 			return Status{}, err
+		}
+		if cfg.EdgeEnabled && !opts.NoStart {
+			if existing != nil && !cfg.NoSystemd {
+				m.stopService(ctx, cfg)
+			}
+			if err := markEdgeStarting(ctx, cfg.StateDir); err != nil {
+				rollback()
+				return Status{}, err
+			}
 		}
 		if err := m.startService(ctx, cfg, opts.NoStart); err != nil {
 			rollback()

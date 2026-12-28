@@ -510,7 +510,8 @@ Internet → Corvus (80/443, TLS/ACME, WAF, rate limits, autoban, challenge)
   absolu ciblé ; aucune exception à l'échelle de l'hôte). Les ressources
   publiques invalides sont refusées à l'admission (hôte requis, domaine possédé
   par un `network/dns-zone` du tenant, hôte public et sous-domaines réservés,
-  `internalDomain` et sous-domaines réservés, chevauchement de zones
+  `internalDomain` et sous-domaines réservés, zones DNS parentes ou chevauchant
+  le domaine public/interne de la plateforme interdites, chevauchement de zones
   inter-tenants interdit) et les éventuelles ressources
   legacy invalides sont quarantinées sans bloquer la réconciliation des routes
   valides.

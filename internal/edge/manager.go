@@ -471,6 +471,9 @@ func (m *Manager) evaluateAlert(ctx context.Context, status EdgeStatus) {
 		if !state.Active {
 			return
 		}
+		if state.LastStatus == "recovery_failed" && now.Sub(state.LastAttemptAt) < m.cfg.AlertMinInterval {
+			return
+		}
 		payload := map[string]any{
 			"type": "edge.health", "status": "recovered", "provider": status.Provider,
 			"version": status.Version, "available": status.Available,

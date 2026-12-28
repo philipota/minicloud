@@ -554,15 +554,23 @@ type corvusVersion struct {
 }
 
 func (a *CorvusAdapter) latestDeployment(ctx context.Context, token string) (int64, error) {
-	var out struct {
-		Versions []corvusVersion `json:"versions"`
-	}
-	if _, err := a.doJSON(ctx, http.MethodGet, "/api/deployments?limit=20", nil, corvusAuth{Bearer: token}, &out); err != nil {
-		return 0, err
-	}
-	for _, version := range out.Versions {
-		if strings.EqualFold(strings.TrimSpace(version.Status), "active") {
-			return version.ID, nil
+	const pageSize = 200
+	for offset, pages := 0, 0; pages < 20; offset, pages = offset+pageSize, pages+1 {
+		var out struct {
+			Versions []corvusVersion `json:"versions"`
+			Total    int             `json:"total"`
+		}
+		path := fmt.Sprintf("/api/deployments?limit=%d&offset=%d", pageSize, offset)
+		if _, err := a.doJSON(ctx, http.MethodGet, path, nil, corvusAuth{Bearer: token}, &out); err != nil {
+			return 0, err
+		}
+		for _, version := range out.Versions {
+			if strings.EqualFold(strings.TrimSpace(version.Status), "active") {
+				return version.ID, nil
+			}
+		}
+		if len(out.Versions) < pageSize || (out.Total > 0 && offset+len(out.Versions) >= out.Total) {
+			break
 		}
 	}
 	return 0, nil
@@ -577,7 +585,7 @@ func (a *CorvusAdapter) rollbackTo(ctx context.Context, token string, versionID 
 	if err != nil {
 		return err
 	}
-	if out.Status != "" && !strings.EqualFold(strings.TrimSpace(out.Status), "active") {
+	if !strings.EqualFold(strings.TrimSpace(out.Status), "active") {
 		return fmt.Errorf("corvus: rollback %d non actif (statut %q)", versionID, out.Status)
 	}
 	return nil
