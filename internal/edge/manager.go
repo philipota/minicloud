@@ -195,6 +195,11 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 	if cfg.HTTPPort == cfg.HTTPSPort {
 		return nil, fmt.Errorf("edge: ports publics HTTP et HTTPS identiques (%d)", cfg.HTTPPort)
 	}
+	for name, candidate := range map[string]int{"http": cfg.HTTPPort, "https": cfg.HTTPSPort} {
+		if candidate == 9443 || candidate == 9200 || candidate == port {
+			return nil, fmt.Errorf("edge: port public %s %d en conflit avec admin/health/ingress interne", name, candidate)
+		}
+	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}

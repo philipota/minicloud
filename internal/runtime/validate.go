@@ -59,6 +59,9 @@ func ValidateServiceSpec(spec ServiceSpec) error {
 	if err := validateArgv("args", spec.Args); err != nil {
 		return err
 	}
+	if spec.HostNetwork && spec.HostLoopback {
+		return fmt.Errorf("HostNetwork et HostLoopback sont incompatibles")
+	}
 	if strings.TrimSpace(spec.VolumeOwner) != "" && !volumeOwnerRE.MatchString(strings.TrimSpace(spec.VolumeOwner)) {
 		return fmt.Errorf("propriétaire de volume invalide: %q", spec.VolumeOwner)
 	}

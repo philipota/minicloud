@@ -91,6 +91,12 @@ func TestValidateServiceSpecHardeningFields(t *testing.T) {
 	if err := ValidateServiceSpec(bad); err == nil {
 		t.Fatal("invalid volume owner accepted")
 	}
+	bad = base
+	bad.HostNetwork = true
+	bad.HostLoopback = true
+	if err := ValidateServiceSpec(bad); err == nil || !strings.Contains(err.Error(), "incompatibles") {
+		t.Fatalf("HostNetwork+HostLoopback accepted: %v", err)
+	}
 }
 
 func TestValidateImageRefRequiresSHA256Digest(t *testing.T) {

@@ -260,6 +260,16 @@ func TestEdgeManagerBootstrapDeploysHardenedRuntimeOnceAndStoresSecrets(t *testi
 	_ = st
 }
 
+func TestEdgeManagerRejectsPublicPortCollisions(t *testing.T) {
+	for _, ports := range [][2]int{{9443, 8443}, {8080, 9200}, {18080, 8443}, {8080, 8080}} {
+		cfg, _, _, _ := testManagerConfig(t)
+		cfg.HTTPPort, cfg.HTTPSPort = ports[0], ports[1]
+		if _, err := NewManager(cfg); err == nil {
+			t.Fatalf("public edge port collision accepted: %v", ports)
+		}
+	}
+}
+
 func TestEdgeManagerRejectsPublicOrPrivilegedIngressPort(t *testing.T) {
 	for _, listen := range []string{"127.0.0.1:80", "127.0.0.1:443", "0.0.0.0:18080"} {
 		cfg, _, _, _ := testManagerConfig(t)
