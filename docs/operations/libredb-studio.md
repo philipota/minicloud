@@ -73,7 +73,7 @@ Le homelab déclare deux ressources dans le groupe `data`/`apps` :
   `dbstudio-db`) : base de gouvernance et de stockage interne LibreDB ; cette
   base est exclue de la projection DB Studio (jamais exposée aux utilisateurs) ;
 - `minicloud_resource.dbstudio` (`dbstudio/studio`, image
-  `ghcr.io/libredb/libredb-studio:2.5.0`, `host = db.<tenant>.<domaine>`,
+  `ghcr.io/libredb/libredb-studio:2.5.0@sha256:50ced4daf2d0f424b4a528a7f9033778fe28129ac4ff79dfe92a1f587fbd2984`, `host = db.<tenant>.<domaine>`,
   `governanceDatabase = dbstudio-db`) avec un enregistrement DNS
   `db.<tenant>` et la route d'ingress publique.
 
@@ -158,7 +158,7 @@ sans secret enregistré refuse l'authentification.
 > décrit le mode autonome pour un Studio hors MiniCloud ou pour le développement.
 
 Prérequis : PostgreSQL 15+ pour la gouvernance et le stockage interne Studio,
-image LibreDB épinglée (`ghcr.io/libredb/libredb-studio:<version>`), accès
+image LibreDB épinglée (`ghcr.io/libredb/libredb-studio:<version>@sha256:<digest>`), accès
 réseau interne aux bases MiniCloud et TLS vérifié avec la CA interne.
 
 Appliquer le schéma de gouvernance (`examples/libredb-studio/governance.sql`,

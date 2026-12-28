@@ -204,7 +204,7 @@ func TestDriverEnsureObserveDeleteIsolation(t *testing.T) {
 	d, dir := newTestDriver(t, "", "", runner)
 	uid := "0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d"
 	spec := cloudruntime.ServiceSpec{
-		ResourceUID: uid, Name: "orders", Image: "docker.io/library/postgres:17",
+		ResourceUID: uid, Name: "orders", Image: "docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57",
 		Command: []string{"/usr/local/bin/docker-entrypoint.sh"},
 		Args:    []string{"postgres", "-p", "15432"},
 		Env:     map[string]string{"POSTGRES_DB": "orders"}, SecretEnv: map[string]string{"POSTGRES_PASSWORD": "s3cret"},
@@ -357,7 +357,7 @@ func TestDriverPortStabilityAndDistinctResources(t *testing.T) {
 		return d
 	}
 	d := mk()
-	base := cloudruntime.ServiceSpec{Image: "docker.io/library/postgres:17", Ports: []cloudruntime.Port{{Name: "p", ContainerPort: 5432}}}
+	base := cloudruntime.ServiceSpec{Image: "docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57", Ports: []cloudruntime.Port{{Name: "p", ContainerPort: 5432}}}
 	a := base
 	a.ResourceUID = "11111111-1111-7111-8111-111111111111"
 	b := base
@@ -391,7 +391,7 @@ func TestDriverMountsFilesAndSecretFiles(t *testing.T) {
 	d, dir := newTestDriver(t, cur.User, cur.Group, runner)
 	uid := "11111111-1111-7111-8111-111111111111"
 	spec := cloudruntime.ServiceSpec{
-		ResourceUID: uid, Name: "app", Image: "docker.io/library/nginx:1.29", User: "1000:2000", WorkingDir: "/app",
+		ResourceUID: uid, Name: "app", Image: "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea", User: "1000:2000", WorkingDir: "/app",
 		Files: []cloudruntime.FileMount{
 			{Path: "/etc/app/config.txt", Content: "mode=prod", Mode: 0o644},
 			{Path: "/run/secrets/token", Content: "top-secret", Secret: true},
@@ -436,7 +436,7 @@ func TestDriverSecretFilePreservesContentVerbatim(t *testing.T) {
 	uid := "11111111-1111-7111-8111-111111111111"
 	content := "line1\nline2\n%n $HOME \"quoted\""
 	spec := cloudruntime.ServiceSpec{
-		ResourceUID: uid, Name: "app", Image: "docker.io/library/nginx:1.29",
+		ResourceUID: uid, Name: "app", Image: "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea",
 		Files: []cloudruntime.FileMount{{Path: "/run/secrets/token", Content: content, Secret: true}},
 	}
 	obs, err := d.Ensure(context.Background(), spec)
@@ -457,7 +457,7 @@ func TestEnsureReplacesAndPrunesSecrets(t *testing.T) {
 	runner := &fakeRunner{}
 	d, dir := newTestDriver(t, "", "", runner)
 	uid := "11111111-1111-7111-8111-111111111111"
-	spec := cloudruntime.ServiceSpec{ResourceUID: uid, Name: "app", Image: "docker.io/library/nginx:1.29",
+	spec := cloudruntime.ServiceSpec{ResourceUID: uid, Name: "app", Image: "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea",
 		SecretEnv: map[string]string{"A": "one", "B": "two"}}
 	if _, err := d.Ensure(context.Background(), spec); err != nil {
 		t.Fatal(err)
@@ -506,7 +506,7 @@ func TestEnsureSecretCreateFailureRemovesTempFile(t *testing.T) {
 	runner := &fakeRunner{failSecretCreate: true}
 	d, dir := newTestDriver(t, cur.User, cur.Group, runner)
 	uid := "11111111-1111-7111-8111-111111111111"
-	spec := cloudruntime.ServiceSpec{ResourceUID: uid, Name: "app", Image: "docker.io/library/nginx:1.29",
+	spec := cloudruntime.ServiceSpec{ResourceUID: uid, Name: "app", Image: "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea",
 		SecretEnv: map[string]string{"TOKEN": "s3cret"}}
 	if _, err := d.Ensure(context.Background(), spec); err == nil {
 		t.Fatal("expected secret create failure")
@@ -533,7 +533,7 @@ func TestDeleteCleansLabelOrphans(t *testing.T) {
 	runner := &fakeRunner{}
 	d, dir := newTestDriver(t, "", "", runner)
 	uid := "11111111-1111-7111-8111-111111111111"
-	spec := cloudruntime.ServiceSpec{ResourceUID: uid, Name: "app", Image: "docker.io/library/nginx:1.29",
+	spec := cloudruntime.ServiceSpec{ResourceUID: uid, Name: "app", Image: "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea",
 		SecretEnv: map[string]string{"A": "one"}}
 	if _, err := d.Ensure(context.Background(), spec); err != nil {
 		t.Fatal(err)
@@ -558,7 +558,7 @@ func TestDriverHostNetworkCapabilitiesConfig(t *testing.T) {
 	runner := &fakeRunner{}
 	d, _ := newTestDriver(t, "", "", runner)
 	spec := cloudruntime.ServiceSpec{
-		ResourceUID: "control-plane-db-test", Name: "db", Image: "docker.io/library/postgres:17",
+		ResourceUID: "control-plane-db-test", Name: "db", Image: "docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57",
 		HostNetwork: true, Capabilities: []string{"CAP_CHOWN", "CAP_SETUID", "CAP_SETGID"},
 		Ports: []cloudruntime.Port{{Name: "db", ContainerPort: 5432, HostPort: 25433}},
 	}
@@ -585,7 +585,7 @@ func TestDriverDefaultsContainerProcessAndFilesToOwner(t *testing.T) {
 	runner := &fakeRunner{}
 	d, dir := newTestDriver(t, cur.User, cur.Group, runner)
 	spec := cloudruntime.ServiceSpec{
-		ResourceUID: "owner-test", Name: "app", Image: "docker.io/library/nginx:1.29",
+		ResourceUID: "owner-test", Name: "app", Image: "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea",
 		Env:     map[string]string{"APP_MODE": "prod"},
 		Volumes: []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},
 		Files:   []cloudruntime.FileMount{{Path: "/etc/app.conf", Content: "ok", Mode: 0o600}},
@@ -617,7 +617,7 @@ func TestDriverDefaultsContainerProcessAndFilesToOwner(t *testing.T) {
 func TestDriverBackupRestoreDataDir(t *testing.T) {
 	d, dir := newTestDriver(t, "", "", &fakeRunner{})
 	uid := "11111111-1111-7111-8111-111111111111"
-	spec := cloudruntime.ServiceSpec{ResourceUID: uid, Name: "orders", Image: "docker.io/library/postgres:17",
+	spec := cloudruntime.ServiceSpec{ResourceUID: uid, Name: "orders", Image: "docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57",
 		Volumes: []cloudruntime.Volume{{Name: "data", ContainerPath: "/var/lib/postgresql/data"}},
 		Ports:   []cloudruntime.Port{{Name: "p", ContainerPort: 5432}}}
 	if _, err := d.Ensure(context.Background(), spec); err != nil {
@@ -649,7 +649,7 @@ func TestDriverBackupRestoreDataDir(t *testing.T) {
 func TestBackupArtifactManagerPathValidation(t *testing.T) {
 	d, dir := newTestDriver(t, "", "", &fakeRunner{})
 	uid := "11111111-1111-7111-8111-111111111111"
-	spec := cloudruntime.ServiceSpec{ResourceUID: uid, Name: "orders", Image: "docker.io/library/postgres:17",
+	spec := cloudruntime.ServiceSpec{ResourceUID: uid, Name: "orders", Image: "docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57",
 		Volumes: []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}}}
 	if _, err := d.Ensure(context.Background(), spec); err != nil {
 		t.Fatal(err)
@@ -715,7 +715,7 @@ func TestDriverInternalAliasAndNativeTLSLiveMount(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := cloudruntime.ServiceSpec{
-		ResourceUID: uid, Name: "orders", Image: "docker.io/library/postgres:17", NativeTLS: true,
+		ResourceUID: uid, Name: "orders", Image: "docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57", NativeTLS: true,
 		Env: map[string]string{"MINICLOUD_INTERNAL_HOST": "orders.prod.acme.home.lab"},
 		Files: []cloudruntime.FileMount{
 			{Path: "/etc/minicloud/pg/tls/fullchain.pem", Content: "old-cert", Mode: 0o644},
@@ -755,7 +755,7 @@ func TestDriverRootlessPrivilegedHostPortsAndVolumeOwnerMapping(t *testing.T) {
 	d, _ := newTestDriver(t, "", "", runner)
 	d.rootless = true
 	spec := cloudruntime.ServiceSpec{
-		ResourceUID: "r-rootless", Image: "img", HostNetwork: true,
+		ResourceUID: "r-rootless", Image: testImage, HostNetwork: true,
 		User: "10001:10001", VolumeOwner: "10001:10001",
 		Ports: []cloudruntime.Port{{Name: "http", ContainerPort: 80, HostPort: 80}},
 	}

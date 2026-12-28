@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/philipota/minicloud/internal/images"
 	"github.com/philipota/minicloud/internal/secrets"
 	"github.com/philipota/minicloud/internal/store"
 )
@@ -24,7 +25,10 @@ func TestCorvusContainerSpecIsHardened(t *testing.T) {
 	if !DefaultCorvusImagePinned(DefaultCorvusImage) || !strings.Contains(DefaultCorvusImage, "@sha256:") {
 		t.Fatalf("default Corvus image must be pinned by tag and digest: %q", DefaultCorvusImage)
 	}
-	for _, bad := range []string{"", "ghcr.io/corvus-gateway/gateway:latest", "ghcr.io/corvus-gateway/gateway@sha256:abc", "ghcr.io/corvus-gateway/gateway@sha512:" + strings.Repeat("a", 64)} {
+	if DefaultCorvusImage != images.CorvusGateway1122 {
+		t.Fatalf("default Corvus image drifted from internal/images: %q != %q", DefaultCorvusImage, images.CorvusGateway1122)
+	}
+	for _, bad := range []string{"", "ghcr.io/corvus-gateway/gateway:1.12.2", "ghcr.io/corvus-gateway/gateway:latest", "ghcr.io/corvus-gateway/gateway@sha256:abc", "ghcr.io/corvus-gateway/gateway@sha512:" + strings.Repeat("a", 64)} {
 		if DefaultCorvusImagePinned(bad) {
 			t.Fatalf("unpinned/malformed image accepted: %q", bad)
 		}

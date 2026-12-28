@@ -128,15 +128,15 @@ func TestManagedServiceSpecSchemasAreStrict(t *testing.T) {
 		provider, kind string
 		spec           string
 	}{
-		{provider: "dev", kind: "git", spec: `{"version":"13","image":"codeberg.org/forgejo/forgejo:13","storageGb":20,"admin":{"username":"root","email":"root@example.test","passwordSecret":"forgejo-admin-password"},"oidc":{"name":"minicloud","issuer":"https://cloud.example.test/identity/acme/v1","clientId":"portal","clientSecretSecret":"forgejo-client-secret","scopes":["openid","profile","email","groups"]}}`},
+		{provider: "dev", kind: "git", spec: `{"version":"13","image":"codeberg.org/forgejo/forgejo:13@sha256:d05b9e587f02a746784d42c815c486b1d4f138646128f990a841833f513fe088","storageGb":20,"admin":{"username":"root","email":"root@example.test","passwordSecret":"forgejo-admin-password"},"oidc":{"name":"minicloud","issuer":"https://cloud.example.test/identity/acme/v1","clientId":"portal","clientSecretSecret":"forgejo-client-secret","scopes":["openid","profile","email","groups"]}}`},
 		{provider: "sql", kind: "postgresql", spec: `{"version":"17","storageGb":10,"databases":[{"name":"app","owner":"app","encoding":"UTF8"}],"users":[{"name":"app","databases":["app"],"privileges":["ALL"],"passwordSecret":"db-password"}]}`},
 		{provider: "sql", kind: "mariadb", spec: `{"version":"11.4","storageGb":10,"databases":[{"name":"app","collation":"utf8mb4_general_ci"}],"users":[{"name":"app","databases":["app"],"privileges":"ALL","passwordSecret":"db-password"}]}`},
-		{provider: "storage", kind: "s3", spec: `{"image":"minio/minio:latest","storageGb":50,"buckets":[{"name":"assets","versioning":true}]}`},
+		{provider: "storage", kind: "s3", spec: `{"image":"docker.io/dappros/minio:RELEASE.2025-09-07T16-13-09Z@sha256:624bad2fe79a8613aa3c5c9b765ebcab365080b8445cf1b05c357cc7753725f0","storageGb":50,"buckets":[{"name":"assets","versioning":true}]}`},
 		{provider: "storage", kind: "drive", spec: `{"storageGb":20,"admin":{"username":"root","email":"root@example.test","passwordSecret":"drive-admin"},"oidc":{"name":"minicloud","issuer":"https://cloud.example.test/identity/acme/v1","clientId":"portal","clientSecretSecret":"drive-oidc"}}`},
 		{provider: "messaging", kind: "broker", spec: `{"storageGb":10,"users":[{"name":"app","passwordSecret":"mq-user"}],"clients":[{"name":"mqtt","passwordSecret":"mqtt-secret"}],"addresses":[{"name":"events","permissions":"pubsub"}],"queues":[{"name":"jobs"}],"topics":["events"]}`},
 		{provider: "network", kind: "vpn", spec: `{"storageGb":1,"server":{"port":51820,"network":"10.8.0.0/24","dns":["1.1.1.1"]},"peers":[{"name":"laptop","addresses":["10.8.0.2"],"enabled":true}]}`},
-		{provider: "web", kind: "static", spec: `{"image":"docker.io/library/caddy:2.10-alpine","storageGb":1,"files":{"index.html":"hello"}}`},
-		{provider: "compute", kind: "container-app", spec: `{"image":"nginx:1.29","exposure":"public","host":"portal.example.test","files":{"config/app.conf":{"content":"x=1","mode":420}}}`},
+		{provider: "web", kind: "static", spec: `{"image":"docker.io/library/caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d","storageGb":1,"files":{"index.html":"hello"}}`},
+		{provider: "compute", kind: "container-app", spec: `{"image":"docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea","exposure":"public","host":"portal.example.test","files":{"config/app.conf":{"content":"x=1","mode":420}}}`},
 	}
 	for _, sample := range samples {
 		rt, err := cat.Get(sample.provider, sample.kind)

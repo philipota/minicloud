@@ -78,8 +78,8 @@ func TestDesiredFromStoreProtectsAllTenantPublicHostsViaInternalIngress(t *testi
 	ts := newEdgeTestStore(t)
 	ts.addTenant(t, "acme")
 	ts.addResource(t, "acme", "zone-acme", "network", "dns-zone", "acme-zone", `{"domain":"acme.example"}`, map[string]any{"zone": "acme.example"})
-	ts.addResource(t, "acme", "app-acme", "compute", "container-app", "web", `{"image":"nginx:1.29","exposure":"public","host":"app.acme.example"}`, map[string]any{"host": "127.0.0.1", "port": float64(20001), "internalHost": "web.acme.home.lab", "internalPort": float64(20001)})
-	ts.addResource(t, "acme", "private-acme", "compute", "container-app", "db", `{"image":"postgres:17","exposure":"private"}`, map[string]any{"host": "127.0.0.1", "port": float64(20002)})
+	ts.addResource(t, "acme", "app-acme", "compute", "container-app", "web", `{"image":"docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea","exposure":"public","host":"app.acme.example"}`, map[string]any{"host": "127.0.0.1", "port": float64(20001), "internalHost": "web.acme.home.lab", "internalPort": float64(20001)})
+	ts.addResource(t, "acme", "private-acme", "compute", "container-app", "db", `{"image":"docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57","exposure":"private"}`, map[string]any{"host": "127.0.0.1", "port": float64(20002)})
 	ts.addResource(t, "acme", "static-acme", "web", "static", "site", `{"storageGb":1,"exposure":"public","host":"www.acme.example"}`, map[string]any{"host": "127.0.0.1", "port": float64(20003)})
 
 	desired, err := DesiredFromStore(context.Background(), ts.st, testDesiredOptions())
@@ -140,7 +140,7 @@ func TestDesiredFromStoreRejectsDuplicateHostAcrossTenants(t *testing.T) {
 	for _, name := range []string{"acme", "globex"} {
 		ts.addTenant(t, name)
 		ts.addResource(t, name, "zone-"+name, "network", "dns-zone", "zone", `{"domain":"shared.example"}`, map[string]any{"zone": "shared.example"})
-		ts.addResource(t, name, "app-"+name, "compute", "container-app", "web", `{"image":"nginx:1.29","exposure":"public","host":"same.shared.example"}`, map[string]any{"host": "127.0.0.1", "port": float64(20001)})
+		ts.addResource(t, name, "app-"+name, "compute", "container-app", "web", `{"image":"docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea","exposure":"public","host":"same.shared.example"}`, map[string]any{"host": "127.0.0.1", "port": float64(20001)})
 	}
 	_, err := DesiredFromStore(context.Background(), ts.st, testDesiredOptions())
 	if err == nil || !strings.Contains(err.Error(), "same.shared.example") {
@@ -154,7 +154,7 @@ func TestDesiredFromStoreEnforcesDomainOwnershipAndPlatformReservation(t *testin
 	ts.addTenant(t, "globex")
 	ts.addResource(t, "acme", "zone-acme", "network", "dns-zone", "zone", `{"domain":"acme.example"}`, map[string]any{"zone": "acme.example"})
 	ts.addResource(t, "globex", "zone-globex", "network", "dns-zone", "zone", `{"domain":"globex.example"}`, map[string]any{"zone": "globex.example"})
-	ts.addResource(t, "acme", "app-acme", "compute", "container-app", "web", `{"image":"nginx:1.29","exposure":"public","host":"evil.globex.example"}`, map[string]any{"host": "127.0.0.1", "port": float64(20001)})
+	ts.addResource(t, "acme", "app-acme", "compute", "container-app", "web", `{"image":"docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea","exposure":"public","host":"evil.globex.example"}`, map[string]any{"host": "127.0.0.1", "port": float64(20001)})
 
 	if _, err := DesiredFromStore(context.Background(), ts.st, testDesiredOptions()); err == nil || !strings.Contains(err.Error(), "domaine") {
 		t.Fatalf("cross-tenant domain ownership err=%v", err)
@@ -163,7 +163,7 @@ func TestDesiredFromStoreEnforcesDomainOwnershipAndPlatformReservation(t *testin
 	tsInternal := newEdgeTestStore(t)
 	tsInternal.addTenant(t, "acme")
 	tsInternal.addResource(t, "acme", "zone-internal", "network", "dns-zone", "zone", `{"domain":"home.lab"}`, map[string]any{"zone": "home.lab"})
-	tsInternal.addResource(t, "acme", "app-internal", "compute", "container-app", "web", `{"image":"nginx:1.29","exposure":"public","host":"app.home.lab"}`, map[string]any{"host": "127.0.0.1", "port": float64(20001)})
+	tsInternal.addResource(t, "acme", "app-internal", "compute", "container-app", "web", `{"image":"docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea","exposure":"public","host":"app.home.lab"}`, map[string]any{"host": "127.0.0.1", "port": float64(20001)})
 	if _, err := DesiredFromStore(context.Background(), tsInternal.st, testDesiredOptions()); err == nil || !strings.Contains(err.Error(), "plateforme") {
 		t.Fatalf("internal platform domain reservation err=%v", err)
 	}
@@ -172,7 +172,7 @@ func TestDesiredFromStoreEnforcesDomainOwnershipAndPlatformReservation(t *testin
 		ts2 := newEdgeTestStore(t)
 		ts2.addTenant(t, "acme")
 		ts2.addResource(t, "acme", "zone-acme", "network", "dns-zone", "zone", `{"domain":"example.test"}`, map[string]any{"zone": "example.test"})
-		ts2.addResource(t, "acme", "app-acme", "compute", "container-app", "web", `{"image":"nginx:1.29","exposure":"public","host":"`+host+`"}`, map[string]any{"host": "127.0.0.1", "port": float64(20001)})
+		ts2.addResource(t, "acme", "app-acme", "compute", "container-app", "web", `{"image":"docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea","exposure":"public","host":"`+host+`"}`, map[string]any{"host": "127.0.0.1", "port": float64(20001)})
 		if _, err := DesiredFromStore(context.Background(), ts2.st, testDesiredOptions()); err == nil || !strings.Contains(err.Error(), "plateforme") {
 			t.Fatalf("platform host/suffix reservation for %s err=%v", host, err)
 		}
@@ -184,7 +184,7 @@ func TestDesiredFromStoreEnforcesDomainOwnershipAndPlatformReservation(t *testin
 	ts3.addTenant(t, "globex")
 	ts3.addResource(t, "acme", "zone-acme", "network", "dns-zone", "zone", `{"domain":"example.test"}`, map[string]any{"zone": "example.test"})
 	ts3.addResource(t, "globex", "zone-globex", "network", "dns-zone", "zone", `{"domain":"example.test"}`, map[string]any{"zone": "example.test"})
-	ts3.addResource(t, "acme", "app-acme", "compute", "container-app", "web", `{"image":"nginx:1.29","exposure":"public","host":"app.example.test"}`, map[string]any{"host": "127.0.0.1", "port": float64(20001)})
+	ts3.addResource(t, "acme", "app-acme", "compute", "container-app", "web", `{"image":"docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea","exposure":"public","host":"app.example.test"}`, map[string]any{"host": "127.0.0.1", "port": float64(20001)})
 	if _, err := DesiredFromStore(context.Background(), ts3.st, testDesiredOptions()); err == nil || !strings.Contains(err.Error(), "tenants") {
 		t.Fatalf("ambiguous multi-tenant domain ownership err=%v", err)
 	}

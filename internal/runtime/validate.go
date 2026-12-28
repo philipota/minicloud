@@ -9,12 +9,13 @@ import (
 
 var envKeyRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 var imageRefRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/@:+-]*$`)
+var imageDigestRE = regexp.MustCompile(`^sha256:[0-9a-fA-F]{64}$`)
 var volumeOwnerRE = regexp.MustCompile(`^[0-9]+:[0-9]+$`)
 var tmpfsRE = regexp.MustCompile(`^/[A-Za-z0-9._/-]+(:[A-Za-z0-9=.,-]+)?$`)
 
 // ValidateImageRef rejects image references that could be interpreted as Podman
-// options or contain whitespace/control characters. It deliberately stays
-// compatible with registry/name:tag@sha256 references.
+// options or contain whitespace/control characters. It requires an immutable
+// SHA-256 digest (registry/name[:tag]@sha256:<64 hex>) for every container image.
 func ValidateImageRef(image string) error {
 	image = strings.TrimSpace(image)
 	if image == "" {
@@ -25,6 +26,13 @@ func ValidateImageRef(image string) error {
 	}
 	if !imageRefRE.MatchString(image) || strings.HasPrefix(image, "/") || strings.HasSuffix(image, "/") || strings.Contains(image, "//") {
 		return fmt.Errorf("référence d'image invalide: %q", image)
+	}
+	at := strings.LastIndex(image, "@")
+	if at <= 0 || strings.Contains(image[:at], "@") {
+		return fmt.Errorf("image non épinglée: digest sha256 requis (format nom:tag@sha256:<64 hex>): %q", image)
+	}
+	if !imageDigestRE.MatchString(image[at+1:]) {
+		return fmt.Errorf("digest sha256 invalide pour l'image: %q", image)
 	}
 	return nil
 }

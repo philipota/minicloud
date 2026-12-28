@@ -84,12 +84,12 @@ func TestLifecycleFlagsExposeEdgeOptions(t *testing.T) {
 	var opts lifecycle.InstallOptions
 	var repo string
 	if err := lifecycleFlags(&env, "system install", []string{
-		"--no-edge", "--edge-image", "ghcr.io/corvus-gateway/gateway:1.12.3",
+		"--no-edge", "--edge-image", "ghcr.io/corvus-gateway/gateway:1.12.3@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		"--edge-trusted-proxy", "10.0.0.0/8", "--edge-admin-email", "edge@example.test",
 	}, &opts, &repo, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if !opts.NoEdge || opts.EdgeImage != "ghcr.io/corvus-gateway/gateway:1.12.3" || len(opts.EdgeTrustedProxies) != 1 || opts.EdgeAdminEmail != "edge@example.test" {
+	if !opts.NoEdge || opts.EdgeImage != "ghcr.io/corvus-gateway/gateway:1.12.3@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" || len(opts.EdgeTrustedProxies) != 1 || opts.EdgeAdminEmail != "edge@example.test" {
 		t.Fatalf("parsed edge options=%+v", opts)
 	}
 }

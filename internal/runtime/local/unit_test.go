@@ -11,7 +11,7 @@ func fullUnitSpec() cloudruntime.ServiceSpec {
 	return cloudruntime.ServiceSpec{
 		ResourceUID: "0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d",
 		Name:        "orders",
-		Image:       "docker.io/library/postgres:17",
+		Image:       "docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57",
 		Command:     []string{"/bin/sh"},
 		Args:        []string{"-c", "postgres"},
 		Env:         map[string]string{"POSTGRES_DB": "orders"},
@@ -75,7 +75,7 @@ func TestRenderUnitMapsAllFieldsInOrder(t *testing.T) {
 		"--name", "minicloud-" + uid + "-msi", "--memory", "64m",
 		"--env", "MINICLOUD_MSI_CONFIG_FILE=/run/minicloud/msi/config.json",
 		"--env", "MINICLOUD_MSI_IDENTITY_HEADER=minicloud",
-		"--entrypoint", "/usr/local/bin/minicloud-sidecar", "docker.io/library/postgres:17", "msi",
+		"--entrypoint", "/usr/local/bin/minicloud-sidecar", "docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57", "msi",
 		"ExecStart=", "/usr/bin/podman", "run", "-d", "--pod", "minicloud-" + uid + "-pod",
 		"--name", "minicloud-" + uid, "--label", "minicloud.resource=" + uid, "--pull=missing", "--cap-drop=ALL", "--cap-add", "CHOWN",
 		"--user", "1001:1001", "--memory", "256m", "--cpus", "0.250",
@@ -85,7 +85,7 @@ func TestRenderUnitMapsAllFieldsInOrder(t *testing.T) {
 		"--workdir", "/app",
 		"--volume", "/state/files/0:/etc/app.conf:ro",
 		"--volume", "/state/data/data:/var/lib/postgresql/data:rw",
-		"--entrypoint", "/bin/sh", "docker.io/library/postgres:17", "-c", "postgres",
+		"--entrypoint", "/bin/sh", "docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57", "-c", "postgres",
 	})
 	for _, want := range []string{
 		"After=network-online.target",

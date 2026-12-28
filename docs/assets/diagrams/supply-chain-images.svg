@@ -1,0 +1,268 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 690" width="1200" height="690" role="img" aria-labelledby="diagram-title diagram-desc">
+  <title id="diagram-title">Chaîne d'approvisionnement des images OCI</title>
+  <desc id="diagram-desc">Registres, digest SHA-256, attestations, SBOM, contrôles CI, validation réelle et déploiement</desc>
+  <defs>
+
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-sm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+    </marker>
+
+    <symbol id="ic-users" viewBox="0 0 64 64">
+      <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="21" cy="21" r="7.5" fill="#e2e8f0" stroke="#334155" stroke-width="3.5"/>
+        <path d="M7 50c0-8 6-14 14-14s14 6 14 14" fill="#e2e8f0" stroke="#334155" stroke-width="3.5"/>
+        <path d="M45 21l-7 11 7 11M52 21l7 11-7 11" stroke="#475569" stroke-width="3.5"/>
+      </g>
+    </symbol>
+    <symbol id="ic-control-plane" viewBox="0 0 64 64">
+      <g fill="#bfdbfe" stroke="#1d4ed8" stroke-width="3.5" stroke-linejoin="round">
+        <rect x="9" y="9" width="46" height="13" rx="4"/>
+        <rect x="9" y="25.5" width="46" height="13" rx="4"/>
+        <rect x="9" y="42" width="46" height="13" rx="4"/>
+      </g>
+      <g fill="#1d4ed8">
+        <circle cx="18" cy="15.5" r="2"/><circle cx="18" cy="32" r="2"/><circle cx="18" cy="48.5" r="2"/>
+      </g>
+      <path d="M28 15.5h19M28 32h19M28 48.5h19" fill="none" stroke="#1d4ed8" stroke-width="3.5" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="ic-identity" viewBox="0 0 64 64">
+      <path d="M32 7l19 6.5V28c0 12.5-8 21-19 27-11-6-19-14.5-19-27V13.5L32 7z" fill="#ddd6fe" stroke="#6d28d9" stroke-width="3.5" stroke-linejoin="round"/>
+      <circle cx="32" cy="27.5" r="5" fill="none" stroke="#4c1d95" stroke-width="3.5"/>
+      <path d="M32 32.5v11m0-4.5h5" fill="none" stroke="#4c1d95" stroke-width="3.5" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="ic-app" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <rect x="8" y="12" width="48" height="40" rx="7" fill="#bbf7d0" stroke="#15803d" stroke-width="3.5"/>
+        <path d="M8 24h48" stroke="#15803d" stroke-width="3.5"/>
+        <circle cx="16.5" cy="18" r="2" fill="#15803d"/><circle cx="23" cy="18" r="2" fill="#15803d"/>
+        <path d="M20 33l6 4-6 4M31 41h11" stroke="#14532d" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-msi" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <rect x="6" y="9" width="34" height="34" rx="7" fill="#ffedd5" stroke="#c2410c" stroke-width="3.5"/>
+        <rect x="22" y="20" width="36" height="36" rx="7" fill="#fff7ed" stroke="#c2410c" stroke-width="3.5"/>
+        <circle cx="34" cy="36" r="4.5" stroke="#7c2d12" stroke-width="3.5"/>
+        <path d="M38.5 36h12M44.5 36v4.5M49 36v3.5" stroke="#7c2d12" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-terminal" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <rect x="8" y="12" width="48" height="40" rx="7" fill="#e2e8f0" stroke="#475569" stroke-width="3.5"/>
+        <path d="M8 24h48" stroke="#475569" stroke-width="3.5"/>
+        <circle cx="16.5" cy="18" r="2" fill="#475569"/><circle cx="23" cy="18" r="2" fill="#475569"/>
+        <path d="M20 33l6 4-6 4M31 41h11" stroke="#1e293b" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-portal" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <rect x="8" y="12" width="48" height="40" rx="7" fill="#e2e8f0" stroke="#475569" stroke-width="3.5"/>
+        <path d="M8 24h48" stroke="#475569" stroke-width="3.5"/>
+        <circle cx="16.5" cy="18" r="2" fill="#475569"/><circle cx="23" cy="18" r="2" fill="#475569"/>
+        <rect x="15" y="30" width="13" height="14" rx="2" fill="#cbd5e1" stroke="#475569" stroke-width="3"/>
+        <path d="M34 33h14M34 40h10" stroke="#475569" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-api" viewBox="0 0 64 64">
+      <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="8" y="10" width="48" height="44" rx="9" fill="#cbd5e1" stroke="#475569" stroke-width="3.5"/>
+        <path d="M25 24l-7 8 7 8M39 24l7 8-7 8M35 20l-6 24" stroke="#1e293b" stroke-width="3.5"/>
+      </g>
+    </symbol>
+    <symbol id="ic-cube" viewBox="0 0 64 64">
+      <g fill="none" stroke="#b45309" stroke-width="3.5" stroke-linejoin="round">
+        <path d="M32 7l20 11v28L32 57 12 46V18L32 7z" fill="#fde68a"/>
+        <path d="M12 18l20 11 20-11M32 29v28" stroke="#92400e"/>
+      </g>
+    </symbol>
+    <symbol id="ic-cert" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <rect x="12" y="7" width="40" height="50" rx="6" fill="#ddd6fe" stroke="#6d28d9" stroke-width="3.5"/>
+        <path d="M21 19h22M21 27h16" stroke="#6d28d9" stroke-width="3.5" stroke-linecap="round"/>
+        <circle cx="38" cy="42" r="7" fill="#c4b5fd" stroke="#4c1d95" stroke-width="3.5"/>
+        <path d="M34 48l-2 9 6-3 6 3-2-9" fill="#c4b5fd" stroke="#4c1d95" stroke-width="3.5" stroke-linejoin="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-lock" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <rect x="12" y="28" width="40" height="28" rx="7" fill="#fde68a" stroke="#b45309" stroke-width="3.5"/>
+        <path d="M21 28v-8a11 11 0 0 1 22 0v8" stroke="#92400e" stroke-width="3.5" stroke-linecap="round"/>
+        <circle cx="32" cy="40" r="4" fill="#92400e"/><path d="M32 44v5" stroke="#92400e" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-db" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <ellipse cx="32" cy="15" rx="21" ry="8" fill="#fde68a" stroke="#b45309" stroke-width="3.5"/>
+        <path d="M11 15v16c0 4.5 9.5 8 21 8s21-3.5 21-8V15" fill="#fef3c7" stroke="#b45309" stroke-width="3.5"/>
+        <path d="M11 31v16c0 4.5 9.5 8 21 8s21-3.5 21-8V31" fill="#fef3c7" stroke="#b45309" stroke-width="3.5"/>
+        <path d="M11 31c0 4.5 9.5 8 21 8s21-3.5 21-8" stroke="#b45309" stroke-width="3.5"/>
+      </g>
+    </symbol>
+    <symbol id="ic-gear" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <path d="M27 8h10l2 7 6 3 7-2 5 9-5 6v7l5 6-5 9-7-2-6 3-2 7H27l-2-7-6-3-7 2-5-9 5-6v-7l-5-6 5-9 7 2 6-3 2-7z" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="3.5"/>
+        <circle cx="32" cy="32" r="8" fill="#dbeafe" stroke="#1e3a8a" stroke-width="3.5"/>
+      </g>
+    </symbol>
+    <symbol id="ic-globe" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <circle cx="32" cy="32" r="23" fill="#ccfbf1" stroke="#0f766e" stroke-width="3.5"/>
+        <ellipse cx="32" cy="32" rx="10" ry="23" stroke="#0f766e" stroke-width="3"/>
+        <path d="M10 24h44M10 40h44" stroke="#0f766e" stroke-width="3"/>
+      </g>
+    </symbol>
+    <symbol id="ic-cloud" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <path d="M19 49h27a11 11 0 0 0 1-22 16 16 0 0 0-30-4A13 13 0 0 0 19 49z" fill="#ccfbf1" stroke="#0f766e" stroke-width="3.5"/>
+        <path d="M24 34h16M32 26v16" stroke="#0f766e" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-layers" viewBox="0 0 64 64">
+      <g fill="none" stroke="#1d4ed8" stroke-width="3.5" stroke-linejoin="round">
+        <path d="M32 9l24 11-24 11L8 20 32 9z" fill="#bfdbfe"/>
+        <path d="M8 31l24 11 24-11" fill="none"/>
+        <path d="M8 42l24 11 24-11" fill="none"/>
+      </g>
+    </symbol>
+    <symbol id="ic-folder" viewBox="0 0 64 64">
+      <path d="M8 16c0-3 2-6 6-6h13l6 7h17c4 0 6 3 6 6v25c0 3-2 6-6 6H14c-4 0-6-3-6-6V16z" fill="#fde68a" stroke="#b45309" stroke-width="3.5" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="ic-building" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <rect x="13" y="11" width="38" height="46" rx="5" fill="#e2e8f0" stroke="#475569" stroke-width="3.5"/>
+        <path d="M23 21h5M36 21h5M23 31h5M36 31h5M23 41h5M36 41h5" stroke="#475569" stroke-width="3.5" stroke-linecap="round"/>
+        <path d="M27 57V46h10v11" fill="#cbd5e1" stroke="#475569" stroke-width="3.5"/>
+      </g>
+    </symbol>
+    <symbol id="ic-audit" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <rect x="13" y="9" width="38" height="46" rx="6" fill="#ede9fe" stroke="#6d28d9" stroke-width="3.5"/>
+        <path d="M22 21h20M22 30h20M22 39h12" stroke="#6d28d9" stroke-width="3.5" stroke-linecap="round"/>
+        <circle cx="43" cy="44" r="7" fill="#c4b5fd" stroke="#4c1d95" stroke-width="3.5"/>
+        <path d="M43 40v4l3 2" stroke="#4c1d95" stroke-width="3" stroke-linecap="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-volume" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <rect x="9" y="16" width="46" height="32" rx="7" fill="#bbf7d0" stroke="#15803d" stroke-width="3.5"/>
+        <circle cx="45" cy="32" r="5" fill="#86efac" stroke="#15803d" stroke-width="3"/>
+        <path d="M18 26h18M18 34h12" stroke="#166534" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-file" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <path d="M16 8h22l11 11v37c0 3-2 5-5 5H16c-3 0-6-2-6-5V14c0-4 3-6 6-6z" fill="#fef3c7" stroke="#b45309" stroke-width="3.5"/>
+        <path d="M38 8v12h11" fill="none" stroke="#b45309" stroke-width="3.5"/>
+        <path d="M20 34h24M20 43h18" stroke="#b45309" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-key" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <circle cx="21" cy="32" r="10" fill="#fde68a" stroke="#b45309" stroke-width="3.5"/>
+        <path d="M31 32h25M45 32v9M53 32v7" stroke="#b45309" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+    </symbol>
+    <symbol id="ic-globe-lock" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <circle cx="28" cy="28" r="20" fill="#ccfbf1" stroke="#0f766e" stroke-width="3.5"/>
+        <ellipse cx="28" cy="28" rx="9" ry="20" stroke="#0f766e" stroke-width="3"/>
+        <path d="M8 22h40M8 34h40" stroke="#0f766e" stroke-width="3"/>
+        <rect x="38" y="39" width="20" height="16" rx="4" fill="#fde68a" stroke="#b45309" stroke-width="3"/>
+        <path d="M43 39v-4a5 5 0 0 1 10 0v4" stroke="#92400e" stroke-width="3"/>
+      </g>
+    </symbol>
+    <symbol id="ic-file-lock" viewBox="0 0 64 64">
+      <g fill="none" stroke-linejoin="round">
+        <path d="M16 8h22l11 11v37c0 3-2 5-5 5H16c-3 0-6-2-6-5V14c0-4 3-6 6-6z" fill="#fef3c7" stroke="#b45309" stroke-width="3.5"/>
+        <path d="M38 8v12h11" stroke="#b45309" stroke-width="3.5"/>
+        <rect x="26" y="34" width="18" height="16" rx="4" fill="#fde68a" stroke="#92400e" stroke-width="3"/>
+        <path d="M30 34v-4a5 5 0 0 1 10 0v4" stroke="#92400e" stroke-width="3"/>
+      </g>
+    </symbol>
+
+  
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb"/></marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#16a34a"/></marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#dc2626"/></marker>
+    <marker id="arrow-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#ea580c"/></marker>
+  </defs>
+  <style>
+    text { font-family: Roboto, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .title { font-size: 24px; font-weight: 800; fill: #0f172a; }
+    .subtitle { font-size: 14px; font-weight: 500; fill: #475569; }
+    .zone-title { font-size: 12px; font-weight: 800; letter-spacing: .9px; fill: #334155; }
+    .card-title { font-size: 15.5px; font-weight: 700; fill: #0f172a; }
+    .card-title-sm { font-size: 13.5px; font-weight: 700; fill: #0f172a; }
+    .card-sub { font-size: 12px; font-weight: 500; fill: #334155; }
+    .card-sub-sm { font-size: 11px; font-weight: 500; fill: #475569; }
+    .pill { font-size: 10.5px; font-weight: 700; }
+    .edge-label { font-size: 11.5px; font-weight: 700; fill: #334155; paint-order: stroke; stroke: #f8fafc; stroke-width: 4px; stroke-linejoin: round; }
+    .footer { font-size: 12px; font-weight: 600; fill: #475569; }
+  </style>
+  <rect x="0" y="0" width="1200" height="690" fill="#f8fafc"/>
+  <text x="30" y="44" class="title">Chaîne d'approvisionnement des images OCI</text>
+  <text x="30" y="68" class="subtitle">Chaque image est épinglée par digest SHA-256, tracée par attestations/SBOM et validée avant déploiement</text>
+  <rect x="30" y="112" width="220" height="398" rx="18" fill="#e2e8f0" stroke="#64748b" stroke-width="2"/>
+  <text x="48" y="140" class="zone-title">REGISTRES OCI</text>
+  <rect x="48" y="166" width="184" height="82" rx="14" fill="#ffffff" stroke="#94a3b8" stroke-width="2.2"/>
+  <use href="#ic-cloud" x="60" y="178" width="38" height="38"/>
+  <text x="106" y="196" class="card-title-sm">GHCR</text>
+  <text x="106" y="216" class="card-sub">ghcr.io</text>
+  <rect x="48" y="266" width="184" height="82" rx="14" fill="#ffffff" stroke="#94a3b8" stroke-width="2.2"/>
+  <use href="#ic-layers" x="60" y="278" width="38" height="38"/>
+  <text x="106" y="296" class="card-title-sm">Docker Hub</text>
+  <text x="106" y="316" class="card-sub">docker.io</text>
+  <rect x="48" y="366" width="184" height="82" rx="14" fill="#ffffff" stroke="#94a3b8" stroke-width="2.2"/>
+  <use href="#ic-globe" x="60" y="378" width="38" height="38"/>
+  <text x="106" y="396" class="card-title-sm">Codeberg</text>
+  <text x="106" y="416" class="card-sub">codeberg.org</text>
+  <path d="M 250 230 L 292 230" fill="none" stroke="#2563eb" stroke-width="2.4" marker-end="url(#arrow-blue)"/>
+  <path d="M 250 307 L 292 307" fill="none" stroke="#2563eb" stroke-width="2.4" marker-end="url(#arrow-blue)"/>
+  <path d="M 250 398 L 292 398 L 292 340 L 304 340" fill="none" stroke="#2563eb" stroke-width="2.4" marker-end="url(#arrow-blue)"/>
+  <rect x="310" y="196" width="310" height="180" rx="18" fill="#dbeafe" stroke="#2563eb" stroke-width="2.2"/>
+  <use href="#ic-lock" x="328" y="212" width="44" height="44"/>
+  <text x="384" y="234" class="card-title">Image épinglée</text>
+  <text x="384" y="256" class="card-sub">nom:tag@sha256:&lt;64 hex&gt;</text>
+  <rect x="328" y="276" width="274" height="34" rx="8" fill="#eff6ff" stroke="#93c5fd"/>
+  <text x="348" y="298" class="card-sub">runtime.ValidateImageRef — obligatoire</text>
+  <rect x="328" y="324" width="118" height="22" rx="11" fill="#dcfce7" stroke="#16a34a" stroke-width="1.2"/><text x="387.0" y="339" text-anchor="middle" class="pill" fill="#166534">digest immuable</text>
+  <rect x="454" y="324" width="126" height="22" rx="11" fill="#fee2e2" stroke="#dc2626" stroke-width="1.2"/><text x="517.0" y="339" text-anchor="middle" class="pill" fill="#991b1b">aucun tag mutable</text>
+  <path d="M 620 260 L 660 260 L 660 176 L 690 176" fill="none" stroke="#9333ea" stroke-width="2.4" marker-end="url(#arrow)"/>
+  <path d="M 620 312 L 660 312 L 660 390 L 690 390" fill="none" stroke="#0284c7" stroke-width="2.4" marker-end="url(#arrow)"/>
+  <rect x="694" y="122" width="206" height="112" rx="14" fill="#f3e8ff" stroke="#9333ea" stroke-width="2.2"/>
+  <use href="#ic-cert" x="708" y="134" width="38" height="38"/>
+  <text x="752" y="152" class="card-title-sm">Attestations OCI</text>
+  <text x="752" y="172" class="card-sub">SPDX + provenance SLSA</text>
+  <text x="752" y="190" class="card-sub">vérifiées à la MAJ</text>
+  <rect x="694" y="334" width="206" height="112" rx="14" fill="#e0f2fe" stroke="#0284c7" stroke-width="2.2"/>
+  <use href="#ic-file" x="708" y="346" width="38" height="38"/>
+  <text x="752" y="364" class="card-title-sm">SBOM CycloneDX 1.5</text>
+  <text x="752" y="384" class="card-sub">docs/supply-chain/</text>
+  <text x="752" y="402" class="card-sub">suivi CVE des composants</text>
+  <path d="M 900 390 L 920 390" fill="none" stroke="#0284c7" stroke-width="2.4" marker-end="url(#arrow)"/>
+  <rect x="924" y="334" width="246" height="112" rx="14" fill="#dcfce7" stroke="#16a34a" stroke-width="2.2"/>
+  <use href="#ic-gear" x="938" y="346" width="38" height="38"/>
+  <text x="982" y="364" class="card-title-sm">Contrôles CI</text>
+  <text x="982" y="384" class="card-sub">go test · go vet</text>
+  <text x="982" y="402" class="card-sub">Semgrep · anti-secrets</text>
+  <text x="982" y="420" class="card-sub">digest &amp; defaults vérifiés</text>
+  <path d="M 1046 446 L 1046 470" fill="none" stroke="#16a34a" stroke-width="2.4" marker-end="url(#arrow-green)"/>
+  <rect x="884" y="474" width="286" height="108" rx="14" fill="#fef3c7" stroke="#d97706" stroke-width="2.2"/>
+  <use href="#ic-cube" x="900" y="486" width="38" height="38"/>
+  <text x="942" y="504" class="card-title-sm">Test conteneur réel opt-in</text>
+  <text x="942" y="524" class="card-sub">Corvus 1.12.2 + Caddy 2.10</text>
+  <text x="942" y="542" class="card-sub">bootstrap · WAF · backup · restore</text>
+  <path d="M 1026 582 L 1026 602" fill="none" stroke="#d97706" stroke-width="2.4" marker-end="url(#arrow)"/>
+  <rect x="700" y="608" width="470" height="58" rx="14" fill="#ccfbf1" stroke="#0d9488" stroke-width="2.2"/>
+  <use href="#ic-globe-lock" x="714" y="616" width="38" height="38"/>
+  <text x="758" y="634" class="card-title-sm">Déploiement MiniCloud — image épinglée active</text>
+  <rect x="30" y="540" width="220" height="126" rx="16" fill="#fff1f2" stroke="#e11d48" stroke-width="2"/>
+  <use href="#ic-lock" x="44" y="552" width="34" height="34"/>
+  <text x="88" y="574" class="card-title-sm">Refus fail-closed</text>
+  <text x="44" y="600" class="card-sub">Tag seul, latest, digest</text>
+  <text x="44" y="618" class="card-sub">malformé ou image sans</text>
+  <text x="44" y="636" class="card-sub">digest SHA-256.</text>
+</svg>

@@ -361,7 +361,7 @@ func TestHostInstallationEdgeSchemaAndArgs(t *testing.T) {
 	}
 	d := schema.TestResourceDataRaw(t, res.Schema, map[string]any{
 		"edge_enabled":         true,
-		"edge_image":           "ghcr.io/corvus-gateway/gateway:1.12.3",
+		"edge_image":           "ghcr.io/corvus-gateway/gateway:1.12.3@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		"edge_trusted_proxies": []any{"10.0.0.0/8"},
 		"edge_admin_email":     "edge@example.test",
 	})
@@ -370,7 +370,7 @@ func TestHostInstallationEdgeSchemaAndArgs(t *testing.T) {
 		t.Fatalf("edge_enabled=true emitted --no-edge: %v", args)
 	}
 	for _, want := range [][2]string{
-		{"--edge-image", "ghcr.io/corvus-gateway/gateway:1.12.3"},
+		{"--edge-image", "ghcr.io/corvus-gateway/gateway:1.12.3@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
 		{"--edge-trusted-proxy", "10.0.0.0/8"},
 		{"--edge-admin-email", "edge@example.test"},
 	} {

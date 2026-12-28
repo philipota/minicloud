@@ -64,7 +64,7 @@ nav:
       - MiniCloud Database Studio: operations/libredb-studio.md
       - Surfaces compatibilité cloud: operations/cloud-compat-surfaces.md
       - Migration vendor-neutral: operations/migration-vendor-neutral.md
-      - Chaîne d'approvisionnement (Corvus/Caddy): supply-chain/images.md
+      - Chaîne d'approvisionnement OCI: supply-chain/images.md
   - Référence:
       - Matrice d'administration: reference/admin-surface-matrix.md
       - Conformité des ressources: reference/resource-conformance-matrix.md

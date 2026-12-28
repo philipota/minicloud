@@ -74,7 +74,7 @@ var serviceMetadataByType = map[string]serviceMetadata{
 		Service: "drive", ServiceVersion: serviceVersion2026, Name: "MiniCloud Drive",
 		Description:  "Espace de fichiers synchronisé avec API documentaire et WebDAV.",
 		Capabilities: []string{"files", "webdav", "sync", "backup"},
-		Backend:      "sync-in", BackendVersion: "latest",
+		Backend:      "sync-in", BackendVersion: "2.7.1",
 	},
 	"messaging/broker": {
 		Service: "messaging", ServiceVersion: serviceVersion2026, Name: "MiniCloud Messaging",

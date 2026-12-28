@@ -111,6 +111,9 @@ func TestHomelabExampleDeclarativeHCL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if strings.Count(string(vars), "@sha256:") < 9 {
+		t.Fatalf("all example image variables must be pinned with @sha256 digests, got %d", strings.Count(string(vars), "@sha256:"))
+	}
 	for _, secretVar := range []string{"admin_password", "forgejo_admin_password", "drive_admin_password", "sql_app_password", "messaging_app_password", "messaging_client_secret"} {
 		if !strings.Contains(string(vars), `variable "`+secretVar+`"`) {
 			t.Fatalf("platform variables missing sensitive variable %q", secretVar)

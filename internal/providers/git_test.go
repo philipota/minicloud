@@ -317,7 +317,7 @@ func TestGitProviderAdminOIDCIdempotentAndUpdates(t *testing.T) {
 	gitProv.apiBase = func(r domain.Resource, outputs map[string]any) string { return emailServer.URL }
 	uid, _ := domain.NewUID()
 	baseSpec := map[string]any{
-		"storageGb": 10, "image": "codeberg.org/forgejo/forgejo:13", "vault": "secrets",
+		"storageGb": 10, "image": "codeberg.org/forgejo/forgejo:13@sha256:d05b9e587f02a746784d42c815c486b1d4f138646128f990a841833f513fe088", "vault": "secrets",
 		"admin": map[string]any{"username": "root", "email": "root@example.test", "passwordSecret": "forgejo-admin-password"},
 		"oidc":  map[string]any{"name": "minicloud", "issuer": "https://cloud.example.test/identity/acme/v1", "clientId": "portal", "clientSecretSecret": "forgejo-client-secret", "scopes": []string{"openid", "profile", "email", "groups"}},
 	}
@@ -409,7 +409,7 @@ func TestGitProviderAdminOIDCIdempotentAndUpdates(t *testing.T) {
 	// Removing admin and OIDC blocks deletes the previously managed backend
 	// configuration and clears its metadata.
 	r.Outputs, r.SecretRefs = out3, refs3
-	r.Spec = json.RawMessage(`{"storageGb":10,"image":"codeberg.org/forgejo/forgejo:13","vault":"secrets"}`)
+	r.Spec = json.RawMessage(`{"storageGb":10,"image":"codeberg.org/forgejo/forgejo:13@sha256:d05b9e587f02a746784d42c815c486b1d4f138646128f990a841833f513fe088","vault":"secrets"}`)
 	_, out4, refs4, err := prov.Apply(ctx, domain.Operation{UID: "op-git-4"}, r)
 	if err != nil {
 		t.Fatalf("removal git apply: %v", err)

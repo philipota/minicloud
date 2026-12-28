@@ -262,7 +262,7 @@ func TestEdgeManagerRuntimeFingerprintChangesWithImageAndSecretRotation(t *testi
 	if rt.ensures != 1 {
 		t.Fatalf("ensures=%d want 1", rt.ensures)
 	}
-	cfg.Image = "ghcr.io/corvus-gateway/gateway:1.12.3"
+	cfg.Image = "ghcr.io/corvus-gateway/gateway:1.12.3@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	cfg2 := cfg
 	mgr2, err := NewManager(cfg2)
 	if err != nil {
@@ -285,7 +285,7 @@ func TestEdgeManagerSyncBuildsDesiredStateAndBootstrapsOnDemand(t *testing.T) {
 	ts := &testStore{st: st, tenantUIDs: map[string]string{}}
 	ts.addTenant(t, "acme")
 	ts.addResource(t, "acme", "zone-acme", "network", "dns-zone", "zone", `{"domain":"acme.example"}`, map[string]any{"zone": "acme.example"})
-	ts.addResource(t, "acme", "app-acme", "compute", "container-app", "web", `{"image":"nginx:1.29","exposure":"public","host":"app.acme.example"}`, map[string]any{"host": "127.0.0.1", "port": float64(20001)})
+	ts.addResource(t, "acme", "app-acme", "compute", "container-app", "web", `{"image":"docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea","exposure":"public","host":"app.acme.example"}`, map[string]any{"host": "127.0.0.1", "port": float64(20001)})
 	mgr, err := NewManager(cfg)
 	if err != nil {
 		t.Fatal(err)

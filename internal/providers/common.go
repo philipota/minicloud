@@ -330,6 +330,9 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 	if image == "" {
 		image = p.image
 	}
+	if err := cloudruntime.ValidateImageRef(image); err != nil {
+		return domain.ResourceStatus{}, nil, nil, err
+	}
 	command, args := p.command, p.args
 	if p.commandFn != nil {
 		command = p.commandFn(r)

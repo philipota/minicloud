@@ -39,7 +39,7 @@ func writeLegacyResource(t *testing.T, dir, uid string) (string, string) {
 		}
 	}
 	meta := resourceMeta{
-		UID: uid, Name: "orders", Image: "docker.io/library/postgres:17",
+		UID: uid, Name: "orders", Image: "docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57",
 		Unit: oldUnitPath, Ports: map[string]int{"postgres": 15000},
 	}
 	raw, _ := json.Marshal(meta)
@@ -69,7 +69,7 @@ func TestEnsureMigratesLegacyWithoutTouchingData(t *testing.T) {
 	uid := "11111111-1111-7111-8111-111111111111"
 	oldUnitPath, resDir := writeLegacyResource(t, dir, uid)
 	spec := cloudruntime.ServiceSpec{
-		ResourceUID: uid, Name: "orders", Image: "docker.io/library/postgres:17",
+		ResourceUID: uid, Name: "orders", Image: "docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57",
 		SecretEnv: map[string]string{"TOKEN": "new"},
 		Ports:     []cloudruntime.Port{{Name: "postgres", ContainerPort: 5432}},
 		Volumes:   []cloudruntime.Volume{{Name: "data", ContainerPath: "/var/lib/postgresql/data"}},
