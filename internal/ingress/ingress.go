@@ -606,18 +606,20 @@ func newRouteWithProfile(host, target, profile string, transport http.RoundTripp
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Fragment != "" {
 		return route{}, fmt.Errorf("cible invalide: %q", target)
 	}
-	proxy := httputil.NewSingleHostReverseProxy(u)
-	proxy.Director = nil
-	proxy.Rewrite = func(pr *httputil.ProxyRequest) {
-		pr.SetURL(u)
-		pr.Out.Host = pr.In.Host
-		// ReverseProxy deletes these headers before calling Rewrite; restore the
-		// sanitized values prepared by the ingress trust-boundary handler.
-		for _, name := range []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-IP", "X-Request-ID"} {
-			if values := pr.In.Header.Values(name); len(values) > 0 {
-				pr.Out.Header[name] = append([]string(nil), values...)
+	// Construire ReverseProxy directement avec Rewrite (sans Director déprécié)
+	// garantit que les en-têtes sanitizés ne sont pas supprimés après coup.
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(u)
+			pr.Out.Host = pr.In.Host
+			// ReverseProxy deletes these headers before calling Rewrite; restore the
+			// sanitized values prepared by the ingress trust-boundary handler.
+			for _, name := range []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-IP", "X-Request-ID"} {
+				if values := pr.In.Header.Values(name); len(values) > 0 {
+					pr.Out.Header[name] = append([]string(nil), values...)
+				}
 			}
-		}
+		},
 	}
 	if transport != nil {
 		proxy.Transport = transport
