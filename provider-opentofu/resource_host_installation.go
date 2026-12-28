@@ -78,8 +78,11 @@ func resourceHostInstallation() *schema.Resource {
 			"database_dsn_file": {Type: schema.TypeString, Optional: true, ForceNew: true, Description: "File containing the external database DSN"},
 			"app_user":          {Type: schema.TypeString, Optional: true, Description: "Unix account owning container-generated files"},
 			"app_group":         {Type: schema.TypeString, Optional: true, Description: "Unix group owning container-generated files"},
+			"rootless":          {Type: schema.TypeBool, Optional: true, Default: false, Description: "Install as a rootless user systemd service (requires a non-root account; enables linger)"},
 			"edge_enabled":      {Type: schema.TypeBool, Optional: true, Default: true, Description: "Enable automatic Corvus public edge protecting all public services"},
 			"edge_image":        {Type: schema.TypeString, Optional: true, Description: "Pinned Corvus gateway container image"},
+			"edge_http_port":    {Type: schema.TypeInt, Optional: true, Description: "Published Corvus edge HTTP port (unprivileged, default 8080)"},
+			"edge_https_port":   {Type: schema.TypeInt, Optional: true, Description: "Published Corvus edge HTTPS port (unprivileged, default 8443)"},
 			"edge_trusted_proxies": {
 				Type: schema.TypeList, Optional: true, Elem: &schema.Schema{Type: schema.TypeString},
 				Description: "Trusted upstream proxy IP/CIDR forwarding real client IPs to Corvus",
@@ -242,6 +245,16 @@ func hostInstallationValidate(d *schema.ResourceData) diag.Diagnostics {
 	if !d.Get("systemd").(bool) && d.Get("service_state").(string) == "running" {
 		return diag.Errorf(`service_state = "running" requires systemd = true`)
 	}
+	httpPort, _ := d.Get("edge_http_port").(int)
+	httpsPort, _ := d.Get("edge_https_port").(int)
+	for name, port := range map[string]int{"edge_http_port": httpPort, "edge_https_port": httpsPort} {
+		if port != 0 && (port < 1024 || port > 65535) {
+			return diag.Errorf("%s must be an unprivileged port between 1024 and 65535", name)
+		}
+	}
+	if httpPort > 0 && httpsPort > 0 && httpPort == httpsPort {
+		return diag.Errorf("edge_http_port and edge_https_port must be distinct")
+	}
 	return nil
 }
 
@@ -383,10 +396,19 @@ func hostInstallationArgs(d *schema.ResourceData, archivePath, version, sha stri
 	add("--database-dsn-file", d.Get("database_dsn_file"))
 	add("--app-user", d.Get("app_user"))
 	add("--app-group", d.Get("app_group"))
+	if rootless, ok := d.Get("rootless").(bool); ok && rootless {
+		args = append(args, "--rootless")
+	}
 	if enabled, ok := d.Get("edge_enabled").(bool); ok && !enabled {
 		args = append(args, "--no-edge")
 	}
 	add("--edge-image", d.Get("edge_image"))
+	if port, ok := d.Get("edge_http_port").(int); ok && port > 0 {
+		add("--edge-http-port", fmt.Sprintf("%d", port))
+	}
+	if port, ok := d.Get("edge_https_port").(int); ok && port > 0 {
+		add("--edge-https-port", fmt.Sprintf("%d", port))
+	}
 	if list, ok := d.Get("edge_trusted_proxies").([]any); ok {
 		for _, item := range list {
 			if v, ok := item.(string); ok && strings.TrimSpace(v) != "" {
