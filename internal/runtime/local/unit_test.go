@@ -201,6 +201,94 @@ func TestRenderUnitHardenedEdgeWithoutIdentitySidecar(t *testing.T) {
 	}
 }
 
+func TestRenderUnitWorkloadSidecarUsesScopedSecretsAndVolumes(t *testing.T) {
+	spec := fullUnitSpec()
+	spec.SecretEnv = map[string]string{"POSTGRES_PASSWORD": "app-secret"}
+	spec.Sidecars = []cloudruntime.Sidecar{{
+		Name:    "db",
+		Image:   "docker.io/library/mariadb:11.4@sha256:" + strings.Repeat("a", 64),
+		Command: []string{"/usr/local/bin/docker-entrypoint.sh"},
+		Args:    []string{"mariadbd", "--port=3306"},
+		Env:     map[string]string{"MARIADB_DATABASE": "syncin"},
+		SecretEnv: map[string]string{
+			"MARIADB_ROOT_PASSWORD": "db-secret",
+		},
+		Volumes:       []cloudruntime.Volume{{Name: "db", ContainerPath: "/var/lib/mysql"}},
+		Capabilities:  []string{"CAP_CHOWN", "CAP_FOWNER"},
+		CPUMillicores: 1000,
+		MemoryMB:      512,
+	}}
+	unit := renderTestUnit(t, spec, true, true)
+	uid := spec.ResourceUID
+	assertOrdered(t, unit, []string{
+		"ExecStartPre=", "--name", "minicloud-" + uid + "-msi",
+		"ExecStartPre=", "podman", "run", "-d", "--pod", "minicloud-" + uid + "-pod",
+		"--name", "minicloud-" + uid + "-db",
+		"--label", "minicloud.resource=" + uid, "--label", "minicloud.role=sidecar",
+		"--cap-drop=ALL", "--cap-add", "CHOWN", "--cap-add", "FOWNER",
+		"--user", "1001:1001", "--memory", "512m", "--cpus", "1.000",
+		"--env", "MARIADB_DATABASE=syncin",
+		"--secret", "minicloud-" + uid + "-sidecar-db-env-MARIADB_ROOT_PASSWORD,type=env,target=MARIADB_ROOT_PASSWORD",
+		"--volume", "/state/data/db:/var/lib/mysql:rw,Z",
+		"--entrypoint", "/usr/local/bin/docker-entrypoint.sh",
+		"docker.io/library/mariadb:11.4@sha256:" + strings.Repeat("a", 64),
+		"mariadbd", "--port=3306",
+		"ExecStart=", "/usr/bin/podman", "run", "-d",
+		"--secret", "minicloud-" + uid + "-env-POSTGRES_PASSWORD,type=env,target=POSTGRES_PASSWORD",
+	})
+	appPart := unit[strings.Index(unit, "ExecStart="):]
+	if strings.Contains(appPart, "sidecar-db-env-MARIADB_ROOT_PASSWORD") {
+		t.Fatalf("sidecar secret mounted in application container:\n%s", appPart)
+	}
+	prePart := unit[:strings.Index(unit, "ExecStart=")]
+	if strings.Contains(prePart, "-env-POSTGRES_PASSWORD") {
+		t.Fatalf("application secret mounted in sidecar:\n%s", prePart)
+	}
+	for _, secret := range []string{"app-secret", "db-secret"} {
+		if strings.Contains(unit, secret) {
+			t.Fatalf("secret %q leaked in unit:\n%s", secret, unit)
+		}
+	}
+}
+
+func TestRenderUnitSELinuxLabelsSidecarBinaryAndTLSConfig(t *testing.T) {
+	spec := fullUnitSpec()
+	uid, gid := parseUserSpec(spec.User, 1001, 1001)
+	unit, err := renderUnit(unitConfig{
+		PodmanBin:     "/usr/bin/podman",
+		Spec:          spec,
+		Rootless:      true,
+		SELinux:       true,
+		UID:           uid,
+		GID:           gid,
+		HostPorts:     map[string]int{"postgres": 15000},
+		EnvFile:       "/state/env",
+		FilesDir:      "/state/files",
+		DataDir:       "/state/data",
+		Secrets:       buildSecretPlan(spec.ResourceUID, spec),
+		TLSEnabled:    true,
+		TLSConfigPath: "/state/tls/config.json",
+		TLSCertDir:    "/state/pki/leaf",
+		TLSName:       "minicloud-" + spec.ResourceUID + "-tls",
+		SidecarBinary: "/usr/local/bin/minicloud-sidecar",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"--volume /usr/local/bin/minicloud-sidecar:/usr/local/bin/minicloud-sidecar:ro,z",
+		"--volume /state/tls/config.json:/run/minicloud/tls/config.json:ro,Z",
+		"--volume /state/pki/leaf:/run/minicloud/tls/certs:ro,Z",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("unit missing %q:\n%s", want, unit)
+		}
+	}
+	if strings.Contains(unit, "minicloud-sidecar:ro ") || strings.Contains(unit, "config.json:ro ") {
+		t.Fatalf("sidecar mount missing SELinux labels:\n%s", unit)
+	}
+}
+
 func TestRenderUnitUsesExplicitPortBindAddress(t *testing.T) {
 	spec := fullUnitSpec()
 	spec.Ports = []cloudruntime.Port{{Name: "http", ContainerPort: 80, Protocol: "tcp", BindAddress: "0.0.0.0"}}

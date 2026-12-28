@@ -37,7 +37,8 @@ func TestManagedDatabaseContainersWithPodman(t *testing.T) {
 			port := ln.Addr().(*net.TCPAddr).Port
 			_ = ln.Close()
 			creds := managedCredentials{App: "apppasswordtest", Root: "rootpasswordtest"}
-			spec, err := BuildManagedSpec(t.TempDir(), parsed, port, creds)
+			stateDir := t.TempDir()
+			spec, err := BuildManagedSpec(stateDir, parsed, port, creds)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -105,6 +106,20 @@ func TestManagedDatabaseContainersWithPodman(t *testing.T) {
 			for _, vol := range spec.Volumes {
 				args = append(args, "-v", dataDir+":"+vol.ContainerPath+":Z")
 			}
+			for i, f := range spec.Files {
+				mode := os.FileMode(f.Mode)
+				if mode == 0 {
+					mode = 0o644
+				}
+				src := filepath.Join(t.TempDir(), "file-"+strconv.Itoa(i))
+				if err := os.WriteFile(src, []byte(f.Content), mode); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(src, mode); err != nil {
+					t.Fatal(err)
+				}
+				args = append(args, "-v", src+":"+f.Path+":ro,Z")
+			}
 			if len(spec.Command) > 0 {
 				args = append(args, "--entrypoint", spec.Command[0])
 			}
@@ -122,7 +137,11 @@ func TestManagedDatabaseContainersWithPodman(t *testing.T) {
 				t.Fatalf("podman run: %v: %s", err, out)
 			}
 			defer exec.Command("podman", "rm", "-f", name).Run()
-			dsn := ManagedDSN(parsed.Info.Engine, port, creds.App)
+			rootCert := ""
+			if parsed.Info.Engine == "postgresql" {
+				rootCert = filepath.Join(stateDir, "pki", "trust-bundle.pem")
+			}
+			dsn := managedDSN(parsed.Info.Engine, port, creds.App, rootCert)
 			deadline := time.Now().Add(90 * time.Second)
 			var lastErr error
 			for time.Now().Before(deadline) {

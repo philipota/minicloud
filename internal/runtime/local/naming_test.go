@@ -36,6 +36,50 @@ func TestBuildSecretPlanIsDeterministicAndTargetsSecrets(t *testing.T) {
 	}
 }
 
+func TestBuildSecretPlanScopesSidecarSecrets(t *testing.T) {
+	spec := cloudruntime.ServiceSpec{
+		SecretEnv: map[string]string{"APP_TOKEN": "app-secret"},
+		Sidecars: []cloudruntime.Sidecar{{
+			Name:      "db",
+			Env:       map[string]string{"MARIADB_DATABASE": "syncin"},
+			SecretEnv: map[string]string{"MARIADB_ROOT_PASSWORD": "db-secret"},
+		}},
+	}
+	plan := buildSecretPlan("uid-1", spec)
+	if len(plan) != 2 {
+		t.Fatalf("plan=%+v", plan)
+	}
+	if plan[0].Name != "minicloud-uid-1-env-APP_TOKEN" || plan[0].Scope != "app" || plan[0].Target != "APP_TOKEN" {
+		t.Fatalf("app secret=%+v", plan[0])
+	}
+	if plan[1].Name != "minicloud-uid-1-sidecar-db-env-MARIADB_ROOT_PASSWORD" || plan[1].Scope != "sidecar:db" || plan[1].Target != "MARIADB_ROOT_PASSWORD" || plan[1].Value != "db-secret" {
+		t.Fatalf("sidecar secret=%+v", plan[1])
+	}
+}
+
+func TestValidateLocalSpecRejectsUnsafeSidecarVolumes(t *testing.T) {
+	base := cloudruntime.ServiceSpec{
+		ResourceUID: "r", Image: testImage,
+		Sidecars: []cloudruntime.Sidecar{{
+			Name: "db", Image: testImage,
+			Volumes: []cloudruntime.Volume{{Name: "db", ContainerPath: "/var/lib/mysql"}},
+		}},
+	}
+	if err := validateLocalSpec(base); err != nil {
+		t.Fatalf("valid sidecar rejected: %v", err)
+	}
+	badName := base
+	badName.Sidecars = []cloudruntime.Sidecar{{Name: "db", Image: testImage, Volumes: []cloudruntime.Volume{{Name: "../escape", ContainerPath: "/data"}}}}
+	if err := validateLocalSpec(badName); err == nil {
+		t.Fatal("sidecar volume traversal accepted")
+	}
+	badPath := base
+	badPath.Sidecars = []cloudruntime.Sidecar{{Name: "db", Image: testImage, Volumes: []cloudruntime.Volume{{Name: "db", ContainerPath: "/data,bad"}}}}
+	if err := validateLocalSpec(badPath); err == nil {
+		t.Fatal("sidecar volume separator accepted")
+	}
+}
+
 func TestValidateLocalSpecRejectsUnsafePathsAndVolumeNames(t *testing.T) {
 	base := cloudruntime.ServiceSpec{ResourceUID: "r", Image: testImage}
 	cases := []cloudruntime.ServiceSpec{

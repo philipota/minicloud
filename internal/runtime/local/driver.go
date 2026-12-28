@@ -479,7 +479,11 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		}
 	}
 	volumeOwner := d.volumeOwnerFor(spec)
-	for _, v := range spec.Volumes {
+	allVolumes := append([]cloudruntime.Volume(nil), spec.Volumes...)
+	for _, sidecar := range spec.Sidecars {
+		allVolumes = append(allVolumes, sidecar.Volumes...)
+	}
+	for _, v := range allVolumes {
 		src := filepath.Join(dataDir, v.Name)
 		if err := os.MkdirAll(src, 0o700); err != nil {
 			return cloudruntime.ObservedState{}, err

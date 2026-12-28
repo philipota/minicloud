@@ -10,7 +10,39 @@ import (
 	"strings"
 
 	"github.com/philipota/minicloud/internal/domain"
+	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 )
+
+const vpnWGQuickShim = `#!/bin/sh
+# wg-quick refuses to run as non-root even when the process already has
+# CAP_NET_ADMIN in the rootless pod user namespace. Strip its sudo re-exec and
+# execute the original script unchanged otherwise.
+sed 's/^[[:space:]]*auto_su$//' /usr/bin/wg-quick > /tmp/wg-quick.sh
+exec /bin/bash /tmp/wg-quick.sh "$@"
+`
+
+const vpnIPTablesShim = `#!/bin/sh
+# Rootless pod network namespaces lack the legacy iptables NAT table; Podman
+# pasta already provides host networking/NAT for the isolated pod.
+exit 0
+`
+
+func configureVPNRuntime(sp *simpleProvider) {
+	if sp == nil {
+		return
+	}
+	sp.capabilities = []string{"CAP_NET_ADMIN"}
+	sp.prepare = func(ctx context.Context, r domain.Resource, env, secretEnv map[string]string, files *[]cloudruntime.FileMount, refs map[string]string) (map[string]any, error) {
+		env["PATH"] = "/tmp:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+		env["XTABLES_LOCKFILE"] = "/tmp/xtables.lock"
+		*files = append(*files,
+			cloudruntime.FileMount{Path: "/tmp/wg-quick", Content: vpnWGQuickShim, Mode: 0o755},
+			cloudruntime.FileMount{Path: "/tmp/iptables", Content: vpnIPTablesShim, Mode: 0o755},
+			cloudruntime.FileMount{Path: "/tmp/ip6tables", Content: vpnIPTablesShim, Mode: 0o755},
+		)
+		return nil, nil
+	}
+}
 
 type vpnServerDecl struct {
 	Port    int      `json:"port,omitempty"`
