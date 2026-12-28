@@ -16,6 +16,10 @@ const (
 	CorvusResourceUID            = "platform-edge-corvus"
 	CorvusAdminListen            = "127.0.0.1:9443"
 	CorvusHealthListen           = "127.0.0.1:9200"
+	CorvusAdminContainerListen   = "0.0.0.0:9443"
+	CorvusHealthContainerListen  = "0.0.0.0:9200"
+	DefaultCorvusHTTPPort        = 8080
+	DefaultCorvusHTTPSPort       = 8443
 )
 
 func DefaultCorvusImagePinned(image string) bool {
@@ -44,17 +48,20 @@ type CorvusRuntimeConfig struct {
 	Image         string
 	CPUMillicores int
 	MemoryMB      int
+	HTTPPort      int
+	HTTPSPort     int
 }
 
-// CorvusContainerSpec returns the hardened platform workload definition for
-// the public Corvus gateway. It uses host networking so it can bind public
-// 80/443 itself while its admin/health listeners stay on loopback and the
-// internal MiniCloud ingress remains on loopback. User and VolumeOwner are
-// intentionally left empty so rootful Podman runs Corvus and owns /data with
-// the configured application account (app, 1001 by default). A rootful
-// --uidmap user namespace would lose CAP_NET_BIND_SERVICE on the host network
-// namespace, and rootful keep-id is not supported, so projecting the process to
-// the application account directly is the only hardening-compatible option.
+// CorvusContainerSpec returns the hardened rootless platform workload
+// definition for the public Corvus gateway. Corvus keeps its native 80/443
+// listeners inside an isolated pasta pod network; Podman publishes them on
+// unprivileged host ports (8080/8443 by default) so no host 80/443 or
+// CAP_NET_BIND_SERVICE is needed. Admin and health listen on the pod interface
+// and are published only on host loopback. HostLoopback maps the dedicated
+// pasta address to the host loopback so Corvus reaches the MiniCloud internal
+// ingress without exposing it. User and VolumeOwner stay empty so the
+// configured application account (app, 1001 by default) owns the process and
+// /data through rootless keep-id.
 func CorvusContainerSpec(cfg CorvusRuntimeConfig) cloudruntime.ServiceSpec {
 	image := strings.TrimSpace(cfg.Image)
 	if image == "" {
@@ -68,13 +75,20 @@ func CorvusContainerSpec(cfg CorvusRuntimeConfig) cloudruntime.ServiceSpec {
 	if mem <= 0 {
 		mem = 512
 	}
+	httpPort := cfg.HTTPPort
+	if httpPort <= 0 {
+		httpPort = DefaultCorvusHTTPPort
+	}
+	httpsPort := cfg.HTTPSPort
+	if httpsPort <= 0 {
+		httpsPort = DefaultCorvusHTTPSPort
+	}
 	return cloudruntime.ServiceSpec{
 		ResourceUID:            CorvusResourceUID,
 		Name:                   "MiniCloud Edge Corvus",
 		Image:                  image,
-		HostNetwork:            true,
 		NativeTLS:              true,
-		Capabilities:           []string{"CAP_NET_BIND_SERVICE"},
+		HostLoopback:           true,
 		ReadOnlyRootFS:         true,
 		NoNewPrivileges:        true,
 		DisableIdentitySidecar: true,
@@ -82,10 +96,11 @@ func CorvusContainerSpec(cfg CorvusRuntimeConfig) cloudruntime.ServiceSpec {
 		CPUMillicores:          cpu,
 		MemoryMB:               mem,
 		Ports: []cloudruntime.Port{
-			{Name: "http", ContainerPort: 80, HostPort: 80, Protocol: "tcp", BindAddress: "0.0.0.0"},
-			{Name: "https", ContainerPort: 443, HostPort: 443, Protocol: "tcp", BindAddress: "0.0.0.0"},
-			{Name: "https-udp", ContainerPort: 443, HostPort: 443, Protocol: "udp", BindAddress: "0.0.0.0"},
+			{Name: "http", ContainerPort: 80, HostPort: httpPort, Protocol: "tcp", BindAddress: "0.0.0.0"},
+			{Name: "https", ContainerPort: 443, HostPort: httpsPort, Protocol: "tcp", BindAddress: "0.0.0.0"},
+			{Name: "https-udp", ContainerPort: 443, HostPort: httpsPort, Protocol: "udp", BindAddress: "0.0.0.0"},
 			{Name: "admin", ContainerPort: 9443, HostPort: 9443, Protocol: "tcp", BindAddress: "127.0.0.1"},
+			{Name: "health", ContainerPort: 9200, HostPort: 9200, Protocol: "tcp", BindAddress: "127.0.0.1"},
 		},
 		Volumes: []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},
 		Files: []cloudruntime.FileMount{{
@@ -93,8 +108,8 @@ func CorvusContainerSpec(cfg CorvusRuntimeConfig) cloudruntime.ServiceSpec {
 		}},
 		Env: map[string]string{
 			"CORVUS_SETUP_TOKEN_FILE": "/tmp/corvus_setup_token",
-			"CORVUS_ADMIN_LISTEN":     CorvusAdminListen,
-			"CORVUS_HEALTH_LISTEN":    CorvusHealthListen,
+			"CORVUS_ADMIN_LISTEN":     CorvusAdminContainerListen,
+			"CORVUS_HEALTH_LISTEN":    CorvusHealthContainerListen,
 			"CORVUS_ADMIN_HOSTS":      "localhost,127.0.0.1",
 			"CORVUS_UPDATE_CHECK":     "false",
 		},

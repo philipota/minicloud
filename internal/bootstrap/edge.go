@@ -52,8 +52,8 @@ func OpenEdgeManager(ctx context.Context, stateDir string) (*edge.Manager, func(
 		Store: st, Secrets: secSvc, Runtime: rtDriver, Audit: audit.NewLogger(st),
 		PublicURL: cfg.PublicURL, AdminEmail: cfg.EdgeAdminEmail, ACMEEmail: cfg.ACMEEmail,
 		Image: cfg.EdgeImage, InternalDomain: cfg.InternalDomain,
-		InternalIngressListen: cfg.IngressHTTPListen, TrustedProxies: cfg.EdgeTrustedProxies,
-		StateDir: stateDir,
+		InternalIngressListen: cfg.IngressHTTPListen, HTTPPort: cfg.EdgeHTTPPort, HTTPSPort: cfg.EdgeHTTPSPort,
+		TrustedProxies: cfg.EdgeTrustedProxies, StateDir: stateDir,
 	})
 	if err != nil {
 		_ = closeStore()

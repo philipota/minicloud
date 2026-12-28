@@ -174,6 +174,30 @@ func testManagerConfig(t *testing.T) (ManagerConfig, *fakeRuntime, *fakeGateway,
 	return cfg, rt, gw, secStore.st
 }
 
+type hostLoopbackRuntime struct {
+	*fakeRuntime
+	host string
+}
+
+func (r hostLoopbackRuntime) HostLoopbackHost() string { return r.host }
+
+func TestEdgeManagerDesiredUsesRootlessHostLoopbackUpstream(t *testing.T) {
+	ctx := context.Background()
+	cfg, rt, _, _ := testManagerConfig(t)
+	cfg.Runtime = hostLoopbackRuntime{fakeRuntime: rt, host: cloudruntime.RootlessHostLoopbackAddr}
+	mgr, err := NewManager(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	desired, err := mgr.Desired(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if desired.InternalUpstream.Host != cloudruntime.RootlessHostLoopbackAddr || desired.InternalUpstream.Port != 18080 {
+		t.Fatalf("rootless upstream=%+v", desired.InternalUpstream)
+	}
+}
+
 func TestEdgeManagerBootstrapDeploysHardenedRuntimeOnceAndStoresSecrets(t *testing.T) {
 	ctx := context.Background()
 	cfg, rt, gw, st := testManagerConfig(t)
@@ -192,8 +216,8 @@ func TestEdgeManagerBootstrapDeploysHardenedRuntimeOnceAndStoresSecrets(t *testi
 		t.Fatalf("bootstrap calls: gateway=%d runtime=%d", gw.bootstrapCalls, rt.ensures)
 	}
 	spec := rt.lastSpec
-	if !spec.ReadOnlyRootFS || !spec.NoNewPrivileges || !spec.DisableIdentitySidecar || !spec.HostNetwork || spec.User != "" || spec.VolumeOwner != "" {
-		t.Fatalf("deployed spec is not hardened or does not use the configured app account: %+v", spec)
+	if !spec.ReadOnlyRootFS || !spec.NoNewPrivileges || !spec.DisableIdentitySidecar || spec.HostNetwork || !spec.HostLoopback || spec.User != "" || spec.VolumeOwner != "" {
+		t.Fatalf("deployed spec is not hardened rootless or does not use the configured app account: %+v", spec)
 	}
 	setupToken, err := cfg.Secrets.Reveal(ctx, "", SecretRefCorvusSetupToken)
 	if err != nil || len(setupToken) < 12 {

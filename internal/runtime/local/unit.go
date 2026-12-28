@@ -140,12 +140,18 @@ func renderUnit(cfg unitConfig) (string, error) {
 	for _, host := range internalHostAliases(cfg.Spec) {
 		podArgs = append(podArgs, "--add-host", host+":host-gateway")
 	}
+	if cfg.Spec.HostLoopback && !cfg.Rootless {
+		return "", fmt.Errorf("pod host loopback nécessite Podman rootless")
+	}
 	if cfg.Rootless {
 		podArgs = append(podArgs, "--userns=keep-id:uid="+strconv.Itoa(cfg.UID)+",gid="+strconv.Itoa(cfg.GID))
 	}
 	if cfg.Spec.HostNetwork {
 		podArgs = append(podArgs, "--network", "host")
 	} else {
+		if cfg.Spec.HostLoopback {
+			podArgs = append(podArgs, "--network", "pasta:--map-host-loopback="+cloudruntime.RootlessHostLoopbackAddr)
+		}
 		for i, p := range cfg.Spec.Ports {
 			hostPort := cfg.HostPorts[p.Name]
 			if hostPort <= 0 {

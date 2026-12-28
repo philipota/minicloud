@@ -221,10 +221,10 @@
   <text x="762" y="168" class="card-title-sm">Scrape local /metrics</text>
   <text x="762" y="188" class="card-sub">loopback · settings/manage</text>
   <rect x="276" y="270" width="360" height="304" rx="16" fill="#dbeafe" stroke="#2563eb" stroke-width="2.2"/>
-  <text x="296" y="296" class="zone-title">EDGE PUBLIC — PODMAN HOST NETWORK</text>
+  <text x="296" y="296" class="zone-title">EDGE PUBLIC — PODMAN ROOTLESS (PASTA)</text>
   <use href="#ic-globe-lock" x="296" y="312" width="44" height="44"/>
   <text x="354" y="332" class="card-title">Corvus 1.12.2</text>
-  <text x="354" y="352" class="card-sub">Compte app · rootfs read-only</text>
+  <text x="354" y="352" class="card-sub">Compte app · rootless · 8080/8443</text>
   <rect x="296" y="368" width="74" height="22" rx="11" fill="#bfdbfe" stroke="#2563eb" stroke-width="1.2"/><text x="333.0" y="383" text-anchor="middle" class="pill" fill="#1e3a8a">TLS/ACME</text>
   <rect x="376" y="368" width="54" height="22" rx="11" fill="#bfdbfe" stroke="#2563eb" stroke-width="1.2"/><text x="403.0" y="383" text-anchor="middle" class="pill" fill="#1e3a8a">WAF</text>
   <rect x="436" y="368" width="92" height="22" rx="11" fill="#bfdbfe" stroke="#2563eb" stroke-width="1.2"/><text x="482.0" y="383" text-anchor="middle" class="pill" fill="#1e3a8a">rate limits</text>
@@ -269,8 +269,8 @@
   <path d="M 656 174 L 656 242 L 456 242 L 456 268" fill="none" stroke="#ea580c" stroke-width="2.2" stroke-dasharray="6 5" marker-end="url(#arrow-orange)"/>
   <path d="M 656 242 L 778 242 L 778 312" fill="none" stroke="#ea580c" stroke-width="2.2" stroke-dasharray="6 5" marker-end="url(#arrow-orange)"/>
   <path d="M 834 174 L 834 240 L 1026 240 L 1026 256" fill="none" stroke="#64748b" stroke-width="2" stroke-dasharray="5 5" marker-end="url(#arrow)"/>
-  <text x="205" y="348" text-anchor="middle" class="edge-label" style="font-size:9px">HTTPS 443</text>
-  <text x="205" y="384" text-anchor="middle" class="edge-label" style="font-size:9.5px">HTTP 80</text>
+  <text x="205" y="348" text-anchor="middle" class="edge-label" style="font-size:9px">HTTPS 8443</text>
+  <text x="205" y="384" text-anchor="middle" class="edge-label" style="font-size:9.5px">HTTP 8080</text>
   <text x="663" y="430" text-anchor="middle" class="edge-label" style="font-size:9.5px">HTTP</text>
   <text x="663" y="456" text-anchor="middle" class="edge-label" style="font-size:9px">loopback</text>
   <text x="36" y="724" class="footer">Corvus reste le seul point d'entrée public · MiniCloud ingress n'écoute que sur boucle locale · tout tenant public est protégé automatiquement</text>

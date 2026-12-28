@@ -7,26 +7,37 @@ diagnostic de MiniCloud.
 ## 1. Prérequis et permissions
 
 - Linux avec **systemd** et **Podman** (`podman` dans le `PATH`, sans
-  dépendance Quadlet ; version testée 6.2.1, mode rootful pour le service
-  `minicloudd.service`) ; chaque charge (et base managée locale) est un
-  **Podman pod** écrit par MiniCloud dans une unité systemd, contenant le
-  conteneur applicatif et le **sidecar MSI** jumeau (même namespace réseau,
-  aucun port sidecar publié), avec des **Podman secrets** (`podman secret`).
-  En mode rootless de
-  développement/POC, les unités sont des unités utilisateur (`systemctl --user`)
-  et `loginctl enable-linger <compte>` est nécessaire pour un démarrage au boot
-  (non automatisé par MiniCloud).
-- Le service tourne en **root** car il pilote systemd et les conteneurs. Les
-  répertoires d'état sont en `0700`, les fichiers sensibles (`secrets.key`,
+  dépendance Quadlet ; version testée 6.2.1), avec **cgroups v2**, les
+  namespaces utilisateur et `subuid`/`subgid` configurés pour le compte
+  applicatif. Chaque charge (et base managée locale) est un **Podman pod
+  rootless** écrit par MiniCloud dans une unité systemd utilisateur
+  (`systemctl --user`), contenant le conteneur applicatif et le **sidecar MSI**
+  jumeau (même namespace réseau, aucun port sidecar publié), avec des **Podman
+  secrets** (`podman secret`).
+- `minicloudctl system install` lancé **sans root** installe le service
+  utilisateur `minicloudd.service` (`WantedBy=default.target`), active
+  automatiquement `loginctl enable-linger <compte>` pour que le service et les
+  pods démarrent sans session utilisateur ouverte, et utilise
+  `--userns=keep-id`. Le mode rootful reste disponible uniquement comme
+  compatibilité explicite ; les conteneurs par défaut sont rootless.
+- Les répertoires d'état sont en `0700`, les fichiers sensibles (`secrets.key`,
   `bootstrap.json`, `setup.token`, `install.json`, clés TLS privées) en `0600`.
+  En rootless, le state-dir et le préfixe d'installation doivent appartenir au
+  compte applicatif (par exemple `~/.local/share/minicloud` et
+  `~/.local/opt/minicloud`).
 - Les fichiers générés par les conteneurs (volumes de données, fichiers montés,
   données des bases managées, sauvegardes/restaurations) appartiennent au compte
   Unix configurable **`app`** par défaut (`--app-user`/`--app-group`).
-- Ports typiques : API `127.0.0.1:8443` (derrière un reverse proxy ou exposée
-  volontairement), DNS `53/udp`, ingress `80/tcp` et `443/tcp`.
-- Pour ACME : ports `80` et `443` joignables depuis Internet et enregistrements
-  DNS publics pointant vers le serveur. Sinon, utilisez un certificat statique
-  (`--tls-cert`/`--tls-key`) ou un terminateur TLS devant l'API.
+- Ports typiques en rootless : API `127.0.0.1:8443`, ingress interne
+  `127.0.0.1:18080`, edge Corvus publié sur des ports hauts (`8080/tcp` HTTP et
+  `8443/tcp+udp` HTTPS par défaut, configurables via `--edge-http-port` /
+  `--edge-https-port`), admin/health uniquement sur `127.0.0.1:9443` et
+  `127.0.0.1:9200`. Aucun port hôte `80` ou `443` n'est requis ; si le DNS est
+  activé sur le port `53`, utilisez un port haut, un forwarder, ou une
+  exception privilégiée explicite.
+- Pour ACME : si l'hôte n'expose pas `80`/`443`, configurez un provider
+  **DNS-01**, un certificat statique (`--tls-cert`/`--tls-key`) ou un terminateur
+  TLS/NAT devant les ports hauts de Corvus.
 - Ne placez jamais de secret dans Git, un fichier `terraform.tfvars.example`,
   une capture ou un ticket. Utilisez des variables d'environnement ou des
   fichiers `0600` hors dépôt.
@@ -136,19 +147,20 @@ Cette règle couvre :
 
 Une seule exception est à connaître :
 
-- **`container-app` avec `spec.User` explicite** en rootful : le processus
-  utilise l'UID/GID demandé et peut créer des fichiers sous cet UID. Sans
-  override (cas nominal et exemple homelab), il reste sur `app`.
+- **`container-app` avec `spec.User` explicite** : le processus utilise l'UID/GID
+  demandé et peut créer des fichiers sous cet UID. Sans override (cas nominal
+  et exemple homelab), il reste sur `app`.
 
-**Corvus edge** ne fait plus exception : en rootful comme en rootless, le
-processus et le volume `/data` utilisent le compte applicatif configuré (`app`,
-`1001:1001` par défaut), sans `--userns`, `--uidmap` ni `keep-id` forcé en
-rootful. C'est volontaire : avec `--network host`, un espace de noms
-utilisateur imbriqué perd `CAP_NET_BIND_SERVICE` sur le réseau de l'hôte et ne
-peut plus lier 80/443, tandis que `keep-id` rootful n'est pas supporté. Corvus
-est donc lancé directement en non-root avec l'UID/GID applicatif ; l'image
-durcie reste en racine lecture seule, `cap_drop: ALL` +
-`CAP_NET_BIND_SERVICE`, `no-new-privileges` et tmpfs `/tmp`.
+**Corvus edge** tourne en pod rootless isolé : `--userns=keep-id` ramène le
+compte applicatif et le volume `/data` sur `app:app`. Corvus conserve ses
+écouteurs internes 80/443 dans le namespace réseau dédié du pod ; Podman les
+publie sur les ports hauts de l'hôte (`--edge-http-port`, `--edge-https-port`).
+Admin et health écoutent dans le pod et ne sont publiés que sur le loopback
+hôte `127.0.0.1:9443` / `127.0.0.1:9200`. Le réseau pasta est créé avec
+`--map-host-loopback=169.254.1.2` pour que Corvus joigne l'ingress MiniCloud
+`127.0.0.1:18080` sans exposer ce dernier. Aucune capacité privilégiée n'est
+nécessaire, la racine reste en lecture seule, `cap_drop: ALL`,
+`no-new-privileges` et tmpfs `/tmp` sont conservés.
 
 ![Propriété des fichiers générés par les conteneurs : compte app, volumes hôtes, rootful, rootless, Corvus et override container-app](assets/diagrams/edge-ownership.svg)
 
@@ -171,16 +183,15 @@ elles sont stockées via `podman secret create --replace` (fichier temporaire
 `--secret <nom>,type=env,target=<VAR>` ou
 `--secret <nom>,type=mount,target=<chemin>,uid=...,gid=...,mode=...`. Les
 secrets Podman sont recréés au prochain `Ensure` et ne sont pas inclus dans
-les sauvegardes de volumes MiniCloud. Podman est lancé en rootful par le
-service systemd ; le processus conteneur reçoit `--user <appUid>:<appGid>` et
-les volumes/fichiers sont `chown`és vers le compte configuré. Si MiniCloud est
-lancé en rootless (POC), le driver ajoute
-`--userns=keep-id:uid=<uid>,gid=<gid>` pour que les fichiers du volume restent
-possédés par le compte `app` et non par `root` ou des UID subordonnés ; les
-unités sont alors dans `~/.config/systemd/user` et pilotées par
-`systemctl --user`. Un `spec.User` explicite dans une `container-app` reste
-prioritaire pour ce conteneur et peut produire des fichiers possédés par cet
-UID.
+les sauvegardes de volumes MiniCloud. Par défaut, MiniCloud et son runtime
+Podman tournent en rootless sous le compte configuré ; le driver ajoute
+`--userns=keep-id:uid=<uid>,gid=<gid>` et `--user <appUid>:<appGid>` pour que
+les fichiers du volume restent possédés par `app`. Les unités sont dans
+`~/.config/systemd/user`, pilotées par `systemctl --user`, et le service
+`minicloudd.service` comme ses pods survivent à la fermeture de session grâce
+à `loginctl enable-linger <compte>` activé par l'installateur. Un `spec.User`
+explicite dans une `container-app` reste prioritaire pour ce conteneur et peut
+produire des fichiers possédés par cet UID.
 
 Le compte n'est jamais écrit dans les secrets ; seuls les noms de compte sont
 stockés dans `bootstrap.json` et `install.json`.
@@ -251,13 +262,13 @@ Deux sources possibles :
   pour une URL distante.
 
 ```bash
-sudo /tmp/minicloudctl system install \
+# Rootless recommandé : exécuter sans sudo avec le compte applicatif (app).
+# Le service utilisateur et loginctl enable-linger sont installés automatiquement.
+/tmp/minicloudctl system install \
   --github-repo philipota/minicloud --version latest \
-  --prefix /opt/minicloud --state-dir /var/lib/minicloud \
-  --listen 127.0.0.1:8443 --public-url https://cloud.example.test \
+  --listen 127.0.0.1:8443 --public-url https://cloud.example.test:8443 \
   --admin-email admin@example.test \
-  --dns-listen 0.0.0.0:53 \
-  --ingress-http 0.0.0.0:80 --ingress-https 0.0.0.0:443 \
+  --edge-http-port 8080 --edge-https-port 8443 \
   --acme-email admin@example.test --public-ip 203.0.113.10
 ```
 
@@ -267,8 +278,10 @@ Options importantes :
 | --- | --- |
 | `--archive PATH\|URL`, `--sha256 HEX` | Source explicite ; SHA-256 vérifié avant extraction |
 | `--github-repo OWNER/REPO`, `--version latest\|VERSION` | Sélection d'une release taguée `minicloud-v*` et vérification de `minicloud-SHA256SUMS` |
-| `--prefix DIR` | Préfixe d'installation (défaut `/opt/minicloud`) |
-| `--state-dir DIR` | État persistant (défaut `/var/lib/minicloud`) |
+| `--rootless` | Force le service systemd utilisateur rootless (défaut hors root) et active `linger` |
+| `--prefix DIR` | Préfixe d'installation (défaut `/opt/minicloud`, ou `~/.local/opt/minicloud` en rootless) |
+| `--state-dir DIR` | État persistant (défaut `/var/lib/minicloud`, ou `~/.local/share/minicloud` en rootless) |
+| `--edge-http-port PORT`, `--edge-https-port PORT` | Ports hauts publiés par Corvus (défaut `8080`/`8443`, jamais 80/443 en rootless) |
 | `--listen ADDR`, `--public-url URL` | Adresse API et URL publique portail/API |
 | `--dns-listen ADDR`, `--public-ip IP` | Serveur DNS autoritaire (UDP+TCP) et IP publique statique des réponses dynamiques |
 | `--internal-domain DOMAIN` | Domaine interne servi avec la CA interne (défaut `home.lab`) |
@@ -507,13 +520,12 @@ tag lisible + digest OCI épinglés) comme unique point d'entrée public :
 
 - **Aucune opération manuelle** : le job `edge-bootstrap` génère le setup token,
   le mot de passe admin et le token API `cvs_…` (stockés chiffrés dans le
-  KeyVault interne), démarre Corvus durci (compte applicatif configuré, `app`
-  soit `1001:1001` par défaut, sans espace de noms utilisateur en rootful pour
-  conserver `CAP_NET_BIND_SERVICE` sur le réseau hôte ; racine en lecture
-  seule, `cap_drop: ALL` avec uniquement `CAP_NET_BIND_SERVICE` pour lier 80/443
-  en non-root, `no-new-privileges`, tmpfs `/tmp` contenant le secret de setup,
-  volume `/data` persistant, admin/health sur loopback uniquement), exécute
-  `POST /api/setup`
+  KeyVault interne), démarre Corvus durci en **pod rootless isolé** (compte
+  applicatif configuré `app` par défaut via `keep-id`, racine en lecture seule,
+  `cap_drop: ALL`, sans capacité privilégiée, `no-new-privileges`, tmpfs `/tmp`
+  contenant le secret de setup, volume `/data` persistant ; ports internes
+  80/443 publiés sur les ports hauts de l'hôte `8080`/`8443` par défaut, admin
+  et health publiés uniquement sur le loopback hôte), exécute `POST /api/setup`
   puis crée le token API.
 - **Synchronisation continue** : `edge-sync` dérive l'état désiré des ressources
   `exposure: "public"` de tous les tenants (hôte + port uniquement, upstream
@@ -611,8 +623,9 @@ tag lisible + digest OCI épinglés) comme unique point d'entrée public :
   (`MINICLOUD_EDGE_READY_TIMEOUT`, 2 min par défaut) ; en cas d'échec, le
   rollback transactionnel restaure `install.json`, `bootstrap.json` et l'ancien
   service avec les listeners ingress publics précédents. Les déploiements
-  rootless Podman refusent explicitement les ports hôtes privilégiés et le
-  mappage de propriétaire du volume `/data` reste compatible `keep-id`.
+  rootless Podman refusent explicitement les ports hôtes privilégiés ; Corvus
+  n'en utilise aucun (ports publics hauts + admin/health en loopback) et le
+  volume `/data` reste possédé par `app` via `keep-id`.
 
 ![Cycle de vie edge : installation, invalidation readiness, bootstrap/sync/health, décision et rollback transactionnel](assets/diagrams/edge-lifecycle.svg)
 - **Chaîne d'approvisionnement** : toutes les images par défaut (Corvus, Caddy,
@@ -1030,8 +1043,9 @@ curl -fsS http://127.0.0.1:8443/api/v1/openapi.json | head
   et `spec.host` des ressources publiques ; tester avec `dig @127.0.0.1 ...`.
 - **Ingress** : vérifier qu'une ressource a bien `spec.exposure: "public"`,
   `spec.host` et une sortie `port`, que le port cible écoute, et consulter les
-  logs `ingress:` de `minicloudd`. Pour ACME, vérifier l'email, les ports 80/443 et
-  le stockage `certmagic/`.
+  logs `ingress:` de `minicloudd`. Pour ACME sans ports hôte 80/443, vérifier le
+  provider DNS-01, le certificat statique ou le terminateur TLS devant Corvus
+  ainsi que le stockage `certmagic/`.
 - **Ports occupés** : `ss -lntup` ; ajuster `--listen`, `--dns-listen`,
   `--ingress-http`/`--ingress-https`.
 - **Premier démarrage bloqué** : le `setupToken` n'est affiché qu'à la création

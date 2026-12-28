@@ -33,14 +33,14 @@ func TestCorvusContainerSpecIsHardened(t *testing.T) {
 			t.Fatalf("unpinned/malformed image accepted: %q", bad)
 		}
 	}
-	if !spec.HostNetwork || !spec.NativeTLS || !spec.ReadOnlyRootFS || !spec.NoNewPrivileges || !spec.DisableIdentitySidecar {
-		t.Fatalf("hardening flags missing: %+v", spec)
+	if spec.HostNetwork || !spec.HostLoopback || !spec.NativeTLS || !spec.ReadOnlyRootFS || !spec.NoNewPrivileges || !spec.DisableIdentitySidecar {
+		t.Fatalf("rootless hardening flags missing: %+v", spec)
 	}
 	if spec.User != "" || spec.VolumeOwner != "" {
 		t.Fatalf("Corvus must defer process and volume ownership to the configured app account, got user=%q volumeOwner=%q", spec.User, spec.VolumeOwner)
 	}
-	if len(spec.Capabilities) != 1 || spec.Capabilities[0] != "CAP_NET_BIND_SERVICE" {
-		t.Fatalf("Corvus must receive only CAP_NET_BIND_SERVICE (hardened cap-drop ALL baseline): %v", spec.Capabilities)
+	if len(spec.Capabilities) != 0 {
+		t.Fatalf("rootless Corvus must not require capabilities: %v", spec.Capabilities)
 	}
 	if len(spec.Tmpfs) != 1 || !strings.HasPrefix(spec.Tmpfs[0], "/tmp:size=256m") || !strings.Contains(spec.Tmpfs[0], "noexec") {
 		t.Fatalf("tmpfs=%v", spec.Tmpfs)
@@ -48,8 +48,8 @@ func TestCorvusContainerSpecIsHardened(t *testing.T) {
 	if len(spec.Volumes) != 1 || spec.Volumes[0].Name != "data" || spec.Volumes[0].ContainerPath != "/data" {
 		t.Fatalf("volumes=%+v", spec.Volumes)
 	}
-	if spec.Env["CORVUS_ADMIN_LISTEN"] != "127.0.0.1:9443" || spec.Env["CORVUS_HEALTH_LISTEN"] != "127.0.0.1:9200" {
-		t.Fatalf("admin/health listeners not private: %+v", spec.Env)
+	if spec.Env["CORVUS_ADMIN_LISTEN"] != CorvusAdminContainerListen || spec.Env["CORVUS_HEALTH_LISTEN"] != CorvusHealthContainerListen {
+		t.Fatalf("admin/health must listen on the isolated pod interface: %+v", spec.Env)
 	}
 	if spec.Env["CORVUS_SETUP_TOKEN_FILE"] != "/tmp/corvus_setup_token" || spec.Env["CORVUS_SETUP_TOKEN"] != "" {
 		t.Fatalf("setup token must only come from secret file: %+v", spec.Env)
@@ -73,8 +73,15 @@ func TestCorvusContainerSpecIsHardened(t *testing.T) {
 	for _, p := range spec.Ports {
 		ports[p.Name] = p.HostPort
 	}
-	if ports["http"] != 80 || ports["https"] != 443 || ports["https-udp"] != 443 || ports["admin"] != 9443 {
+	if ports["http"] != DefaultCorvusHTTPPort || ports["https"] != DefaultCorvusHTTPSPort || ports["https-udp"] != DefaultCorvusHTTPSPort || ports["admin"] != 9443 || ports["health"] != 9200 {
 		t.Fatalf("ports=%+v", spec.Ports)
+	}
+	binds := map[string]string{}
+	for _, p := range spec.Ports {
+		binds[p.Name] = p.BindAddress
+	}
+	if binds["admin"] != "127.0.0.1" || binds["health"] != "127.0.0.1" {
+		t.Fatalf("admin/health must only be published on host loopback: %+v", binds)
 	}
 }
 

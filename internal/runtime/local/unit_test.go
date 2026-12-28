@@ -170,7 +170,8 @@ func unitHostPorts() map[string]int { return map[string]int{"postgres": 15000} }
 
 func TestRenderUnitHardenedEdgeWithoutIdentitySidecar(t *testing.T) {
 	spec := fullUnitSpec()
-	spec.HostNetwork = true
+	spec.HostNetwork = false
+	spec.HostLoopback = true
 	spec.NativeTLS = true
 	spec.ReadOnlyRootFS = true
 	spec.NoNewPrivileges = true
@@ -179,9 +180,9 @@ func TestRenderUnitHardenedEdgeWithoutIdentitySidecar(t *testing.T) {
 	spec.Ports = nil
 	spec.VolumeOwner = "10001:10001"
 	spec.User = "10001:10001"
-	unit := renderTestUnit(t, spec, false, false)
+	unit := renderTestUnit(t, spec, true, false)
 	for _, want := range []string{
-		"--network host",
+		"--network pasta:--map-host-loopback=169.254.1.2",
 		"--read-only",
 		"--security-opt no-new-privileges:true",
 		"--tmpfs /tmp:size=256m,mode=1777,noexec,nosuid,nodev",

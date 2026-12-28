@@ -66,6 +66,8 @@ type Options struct {
 	AppGroup                                         string
 	EdgeEnabled                                      bool
 	EdgeImage                                        string
+	EdgeHTTPPort                                     int
+	EdgeHTTPSPort                                    int
 	EdgeTrustedProxies                               []string
 	EdgeAdminEmail                                   string
 }
@@ -106,6 +108,8 @@ type Config struct {
 	AppGroup                    string                `json:"appGroup,omitempty"`
 	EdgeEnabled                 bool                  `json:"edgeEnabled,omitempty"`
 	EdgeImage                   string                `json:"edgeImage,omitempty"`
+	EdgeHTTPPort                int                   `json:"edgeHttpPort,omitempty"`
+	EdgeHTTPSPort               int                   `json:"edgeHttpsPort,omitempty"`
 	EdgeTrustedProxies          []string              `json:"edgeTrustedProxies,omitempty"`
 	EdgeAdminEmail              string                `json:"edgeAdminEmail,omitempty"`
 }
@@ -177,6 +181,12 @@ func normalizeEdgeConfig(cfg *Config, adminEmail string) {
 	}
 	if strings.TrimSpace(cfg.EdgeAdminEmail) == "" {
 		cfg.EdgeAdminEmail = edge.DefaultEdgeAdminEmail
+	}
+	if cfg.EdgeHTTPPort == 0 {
+		cfg.EdgeHTTPPort = edge.DefaultCorvusHTTPPort
+	}
+	if cfg.EdgeHTTPSPort == 0 {
+		cfg.EdgeHTTPSPort = edge.DefaultCorvusHTTPSPort
 	}
 	cfg.ACMEEmail = edge.NormalizeACMEEmail(cfg.ACMEEmail, adminEmail, cfg.EdgeAdminEmail)
 	var proxies []string
@@ -389,11 +399,15 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 		DatabaseMode:          parsed.Requested, DatabaseDSNFile: configDSNRel,
 		AppUser: owner.User, AppGroup: owner.Group,
 		EdgeEnabled: opts.EdgeEnabled, EdgeImage: opts.EdgeImage,
+		EdgeHTTPPort: opts.EdgeHTTPPort, EdgeHTTPSPort: opts.EdgeHTTPSPort,
 		EdgeTrustedProxies: append([]string(nil), opts.EdgeTrustedProxies...), EdgeAdminEmail: opts.EdgeAdminEmail,
 	}
 	normalizeEdgeConfig(&cfg, opts.AdminEmail)
 	if cfg.EdgeEnabled && !edge.DefaultCorvusImagePinned(cfg.EdgeImage) {
 		return Result{}, fmt.Errorf("image edge non épinglée: %q", cfg.EdgeImage)
+	}
+	if cfg.EdgeEnabled && (cfg.EdgeHTTPPort < 1024 || cfg.EdgeHTTPPort > 65535 || cfg.EdgeHTTPSPort < 1024 || cfg.EdgeHTTPSPort > 65535 || cfg.EdgeHTTPPort == cfg.EdgeHTTPSPort) {
+		return Result{}, fmt.Errorf("ports edge invalides: http=%d https=%d (ports >= 1024 distincts requis)", cfg.EdgeHTTPPort, cfg.EdgeHTTPSPort)
 	}
 	raw, _ := json.MarshalIndent(cfg, "", "  ")
 	if err := os.WriteFile(filepath.Join(opts.StateDir, "bootstrap.json"), raw, 0o600); err != nil {
@@ -561,8 +575,8 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 			Store: st, Secrets: secSvc, Runtime: rtDriver, Audit: al,
 			PublicURL: cfg.PublicURL, AdminEmail: cfg.EdgeAdminEmail, ACMEEmail: cfg.ACMEEmail,
 			Image: cfg.EdgeImage, InternalDomain: cfg.InternalDomain,
-			InternalIngressListen: cfg.IngressHTTPListen, TrustedProxies: cfg.EdgeTrustedProxies,
-			StateDir: stateDir,
+			InternalIngressListen: cfg.IngressHTTPListen, HTTPPort: cfg.EdgeHTTPPort, HTTPSPort: cfg.EdgeHTTPSPort,
+			TrustedProxies: cfg.EdgeTrustedProxies, StateDir: stateDir,
 		})
 		if err != nil {
 			_ = st.Close()
@@ -644,8 +658,8 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 			Store: st, Secrets: secSvc, Runtime: rtDriver, Audit: al,
 			PublicURL: cfg.PublicURL, AdminEmail: cfg.EdgeAdminEmail, ACMEEmail: cfg.ACMEEmail,
 			Image: cfg.EdgeImage, InternalDomain: cfg.InternalDomain,
-			InternalIngressListen: cfg.IngressHTTPListen, TrustedProxies: cfg.EdgeTrustedProxies,
-			StateDir: stateDir,
+			InternalIngressListen: cfg.IngressHTTPListen, HTTPPort: cfg.EdgeHTTPPort, HTTPSPort: cfg.EdgeHTTPSPort,
+			TrustedProxies: cfg.EdgeTrustedProxies, StateDir: stateDir,
 		})
 		if err != nil {
 			_ = st.Close()

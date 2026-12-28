@@ -255,7 +255,7 @@
   <rect x="670" y="448" width="470" height="70" rx="14" fill="#ffffff" stroke="#fda4af" stroke-width="2.2"/>
   <use href="#ic-globe" x="684" y="460" width="38" height="38"/>
   <text x="728" y="478" class="card-title-sm">2 · Restaure l’ancien ingress public</text>
-  <text x="728" y="498" class="card-sub">listeners 0.0.0.0:80 / 443 · configuration précédente</text>
+  <text x="728" y="498" class="card-sub">listeners edge 8080 / 8443 · configuration précédente</text>
   <rect x="670" y="532" width="470" height="70" rx="14" fill="#ffffff" stroke="#fda4af" stroke-width="2.2"/>
   <use href="#ic-gear" x="684" y="544" width="38" height="38"/>
   <text x="728" y="562" class="card-title-sm">3 · Redémarre le service précédent</text>

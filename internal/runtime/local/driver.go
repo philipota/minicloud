@@ -263,6 +263,16 @@ func (d *Driver) validateRootlessHostPorts(spec cloudruntime.ServiceSpec) error 
 	return nil
 }
 
+// HostLoopbackHost implements cloudruntime.HostLoopbackProvider. Rootless
+// workloads in isolated pasta pods reach the host loopback through this
+// address; rootful pods use the loopback directly and need no translation.
+func (d *Driver) HostLoopbackHost() string {
+	if d.rootless {
+		return cloudruntime.RootlessHostLoopbackAddr
+	}
+	return ""
+}
+
 func (d *Driver) volumeOwnerFor(spec cloudruntime.ServiceSpec) account.Owner {
 	if d.rootless {
 		// Rootless keep-id maps the container UID back to the host app user;

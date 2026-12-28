@@ -25,6 +25,21 @@ type FileMount struct {
 	Secret  bool   `json:"secret,omitempty"`
 }
 
+const (
+	// RootlessHostLoopbackAddr is a link-local address mapped by rootless
+	// Podman pasta (--map-host-loopback) to the host loopback. Workloads in
+	// isolated rootless pods use it to reach loopback-only services on the
+	// host, such as the MiniCloud internal ingress.
+	RootlessHostLoopbackAddr = "169.254.1.2"
+)
+
+// HostLoopbackProvider is implemented by runtimes that can expose host
+// loopback to isolated rootless pods. It returns the address workloads inside
+// the pod must use, or an empty string when the runtime does not need one.
+type HostLoopbackProvider interface {
+	HostLoopbackHost() string
+}
+
 type ServiceSpec struct {
 	ResourceUID            string            `json:"resourceUid"`
 	Name                   string            `json:"name"`
@@ -47,6 +62,10 @@ type ServiceSpec struct {
 	NoNewPrivileges        bool              `json:"noNewPrivileges,omitempty"`
 	Tmpfs                  []string          `json:"tmpfs,omitempty"`
 	DisableIdentitySidecar bool              `json:"disableIdentitySidecar,omitempty"`
+	// HostLoopback puts a rootless workload in an isolated pasta pod whose
+	// RootlessHostLoopbackAddr maps to the host loopback. It is rejected in
+	// rootful mode: a rootful pod has no equivalent host-loopback mapping.
+	HostLoopback bool `json:"hostLoopback,omitempty"`
 	// VolumeOwner optionally overrides the owner of persistent volume
 	// directories using a numeric uid:gid pair. Empty keeps the configured
 	// application account (app by default), including Corvus.

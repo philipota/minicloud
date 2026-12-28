@@ -49,6 +49,30 @@ func makeRelease(t *testing.T, dir, version string) string {
 	return archive
 }
 
+func TestRootlessSystemdUnitEnablesLingerAndUserSystemctl(t *testing.T) {
+	unit := RenderSystemdUnitFor("/opt/minicloud", "/var/lib/minicloud", "", true)
+	if !strings.Contains(unit, "WantedBy=default.target") || strings.Contains(unit, "multi-user.target") {
+		t.Fatalf("rootless unit must target default.target:\n%s", unit)
+	}
+	runner := &fakeRunner{}
+	m := NewManager()
+	m.Runner = runner
+	cfg := InstallConfig{NoSystemd: false, Rootless: true, AppUser: "app", SystemdDir: t.TempDir()}
+	if err := m.startService(context.Background(), cfg, true); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(runner.cmds, "\n")
+	for _, want := range []string{
+		"loginctl enable-linger app",
+		"systemctl --user daemon-reload",
+		"systemctl --user enable minicloudd.service",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("rootless start missing %q:\n%s", want, joined)
+		}
+	}
+}
+
 func TestArchiveWriteExtractChecksumAndTraversal(t *testing.T) {
 	dir := t.TempDir()
 	archive := makeRelease(t, dir, "1.2.3")

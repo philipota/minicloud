@@ -59,7 +59,7 @@ Internet
 | Volume | `/data` : SQLite, certificats, secrets, cache ; sauvegardé/chiffré |
 | Bootstrap | `CORVUS_SETUP_TOKEN_FILE` généré par MiniCloud, `POST /api/setup`, session admin, token API `cvs_…` stocké dans KeyVault |
 | Config | sync via API REST ; déploiements versionnés + rollback |
-| Durcissement | Compte applicatif (`app`, `1001:1001` par défaut), sans userns en rootful, `read_only`, `cap_drop: ALL`, `no-new-privileges`, tmpfs |
+| Durcissement | Pod rootless (`keep-id`, compte `app`), `read_only`, `cap_drop: ALL`, `no-new-privileges`, tmpfs ; ports publics hauts 8080/8443, admin/health en loopback |
 | Secrets | setup token, mot de passe admin, token API, credentials DNS/ACME dans KeyVault |
 
 ### 2.3 Bootstrap et synchronisation sans opération manuelle

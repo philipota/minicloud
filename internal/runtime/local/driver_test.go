@@ -615,32 +615,50 @@ func TestDriverDefaultsContainerProcessAndFilesToOwner(t *testing.T) {
 	}
 }
 
-func TestDriverRootfulCorvusUsesApplicationAccountForProcessAndVolume(t *testing.T) {
+func TestDriverCorvusRequiresRootlessAndUsesApplicationAccount(t *testing.T) {
 	cur, err := account.Current()
 	if err != nil {
 		t.Fatal(err)
 	}
+	spec := edge.CorvusContainerSpec(edge.CorvusRuntimeConfig{SetupToken: "setup-token-test-0123456789"})
+	rootful, _ := newTestDriver(t, cur.User, cur.Group, &fakeRunner{})
+	rootful.rootless = false
+	if _, err := rootful.Ensure(context.Background(), spec); err == nil || !strings.Contains(err.Error(), "rootless") {
+		t.Fatalf("rootful Corvus must fail closed, got %v", err)
+	}
+
 	runner := &fakeRunner{}
 	d, dir := newTestDriver(t, cur.User, cur.Group, runner)
-	d.rootless = false
-	spec := edge.CorvusContainerSpec(edge.CorvusRuntimeConfig{SetupToken: "setup-token-test-0123456789"})
+	d.rootless = true
 	obs, err := d.Ensure(context.Background(), spec)
 	if err != nil {
-		t.Fatalf("Corvus rootful Ensure: %v", err)
+		t.Fatalf("Corvus rootless Ensure: %v", err)
 	}
 	unit := readFile(t, obs.Unit)
 	wantUser := strconv.Itoa(cur.UID) + ":" + strconv.Itoa(cur.GID)
 	wantSecret := "--secret minicloud-" + spec.ResourceUID + "-file-0,type=mount,target=/tmp/corvus_setup_token,uid=" + strconv.Itoa(cur.UID) + ",gid=" + strconv.Itoa(cur.GID) + ",mode=0600"
-	if !strings.Contains(unit, "--user "+wantUser) {
-		t.Fatalf("Corvus rootful unit must run as application account %s:\n%s", wantUser, unit)
-	}
-	if !strings.Contains(unit, wantSecret) {
-		t.Fatalf("Corvus setup secret must be readable by application account %s:\n%s", wantUser, unit)
-	}
-	for _, forbidden := range []string{"--userns", "--uidmap", "--gidmap", "idmap", "--user 10001", "uid=10001", "gid=10001"} {
-		if strings.Contains(unit, forbidden) {
-			t.Fatalf("Corvus rootful unit must not use %q (host-network CAP_NET_BIND_SERVICE requires the initial user namespace):\n%s", forbidden, unit)
+	for _, want := range []string{
+		"--userns=keep-id:uid=" + strconv.Itoa(cur.UID) + ",gid=" + strconv.Itoa(cur.GID),
+		"--network pasta:--map-host-loopback=" + cloudruntime.RootlessHostLoopbackAddr,
+		"--publish 0.0.0.0:" + strconv.Itoa(edge.DefaultCorvusHTTPPort) + ":80/tcp",
+		"--publish 0.0.0.0:" + strconv.Itoa(edge.DefaultCorvusHTTPSPort) + ":443/tcp",
+		"--publish 0.0.0.0:" + strconv.Itoa(edge.DefaultCorvusHTTPSPort) + ":443/udp",
+		"--publish 127.0.0.1:9443:9443/tcp",
+		"--publish 127.0.0.1:9200:9200/tcp",
+		"--user " + wantUser,
+		wantSecret,
+	} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("Corvus rootless unit missing %q:\n%s", want, unit)
 		}
+	}
+	for _, forbidden := range []string{"--network host", "--cap-add", "--user 10001", "uid=10001", "gid=10001", "--publish 0.0.0.0:80:"} {
+		if strings.Contains(unit, forbidden) {
+			t.Fatalf("Corvus rootless unit must not contain %q:\n%s", forbidden, unit)
+		}
+	}
+	if d.HostLoopbackHost() != cloudruntime.RootlessHostLoopbackAddr || rootful.HostLoopbackHost() != "" {
+		t.Fatalf("host loopback mapping rootless=%q rootful=%q", d.HostLoopbackHost(), rootful.HostLoopbackHost())
 	}
 	dataDir := filepath.Join(dir, "resources", spec.ResourceUID, "data", "data")
 	if !account.Owns(dataDir, cur) {
@@ -650,10 +668,24 @@ func TestDriverRootfulCorvusUsesApplicationAccountForProcessAndVolume(t *testing
 
 func TestRenderUnitCorvusRootlessMapsApplicationAccountWithKeepID(t *testing.T) {
 	spec := edge.CorvusContainerSpec(edge.CorvusRuntimeConfig{SetupToken: "setup-token-test-0123456789"})
-	unit := renderTestUnit(t, spec, true, false)
+	uid, gid := parseUserSpec(spec.User, 1001, 1001)
+	unit, err := renderUnit(unitConfig{
+		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: true,
+		UID: uid, GID: gid, HostPorts: map[string]int{"http": 8080, "https": 8443, "https-udp": 8443, "admin": 9443, "health": 9200},
+		EnvFile: "/state/env", FilesDir: "/state/files", DataDir: "/state/data",
+		Secrets: buildSecretPlan(spec.ResourceUID, spec),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, want := range []string{
 		"--userns=keep-id:uid=1001,gid=1001",
-		"--network host",
+		"--network pasta:--map-host-loopback=169.254.1.2",
+		"--publish 0.0.0.0:8080:80/tcp",
+		"--publish 0.0.0.0:8443:443/tcp",
+		"--publish 0.0.0.0:8443:443/udp",
+		"--publish 127.0.0.1:9443:9443/tcp",
+		"--publish 127.0.0.1:9200:9200/tcp",
 		"--user 1001:1001",
 		"--secret minicloud-" + spec.ResourceUID + "-file-0,type=mount,target=/tmp/corvus_setup_token,uid=1001,gid=1001,mode=0600",
 	} {
