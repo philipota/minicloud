@@ -643,6 +643,7 @@ func TestDriverCorvusRequiresRootlessAndUsesApplicationAccount(t *testing.T) {
 		"--publish 0.0.0.0:" + strconv.Itoa(edge.DefaultCorvusHTTPPort) + ":80/tcp",
 		"--publish 0.0.0.0:" + strconv.Itoa(edge.DefaultCorvusHTTPSPort) + ":443/tcp",
 		"--publish 0.0.0.0:" + strconv.Itoa(edge.DefaultCorvusHTTPSPort) + ":443/udp",
+		"--publish 0.0.0.0:" + strconv.Itoa(edge.DefaultCorvusMQTTTLSHostPort) + ":" + strconv.Itoa(edge.DefaultCorvusMQTTTLSContainerPort) + "/tcp",
 		"--publish 127.0.0.1:9443:9443/tcp",
 		"--publish 127.0.0.1:9200:9200/tcp",
 		"--user " + wantUser,
@@ -693,7 +694,7 @@ func TestRenderUnitCorvusRootlessMapsApplicationAccountWithKeepID(t *testing.T) 
 	uid, gid := parseUserSpec(spec.User, 1001, 1001)
 	unit, err := renderUnit(unitConfig{
 		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: true,
-		UID: uid, GID: gid, HostPorts: map[string]int{"http": 8080, "https": 8443, "https-udp": 8443, "admin": 9443, "health": 9200},
+		UID: uid, GID: gid, HostPorts: map[string]int{"http": 8080, "https": 8443, "https-udp": 8443, "mqtt-tls": edge.DefaultCorvusMQTTTLSHostPort, "admin": 9443, "health": 9200},
 		EnvFile: "/state/env", FilesDir: "/state/files", DataDir: "/state/data",
 		Secrets: buildSecretPlan(spec.ResourceUID, spec),
 	})
@@ -706,6 +707,7 @@ func TestRenderUnitCorvusRootlessMapsApplicationAccountWithKeepID(t *testing.T) 
 		"--publish 0.0.0.0:8080:80/tcp",
 		"--publish 0.0.0.0:8443:443/tcp",
 		"--publish 0.0.0.0:8443:443/udp",
+		"--publish 0.0.0.0:18883:8883/tcp",
 		"--publish 127.0.0.1:9443:9443/tcp",
 		"--publish 127.0.0.1:9200:9200/tcp",
 		"--user 1001:1001",

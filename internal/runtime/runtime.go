@@ -11,6 +11,10 @@ type Port struct {
 	// keeps the safe default 127.0.0.1; public edge workloads may explicitly
 	// bind 0.0.0.0.
 	BindAddress string `json:"bindAddress,omitempty"`
+	// NoTLS publishes this port directly to the application container instead
+	// of through the pod-local TLS terminator sidecar. It is intended for
+	// loopback-only upstream ports consumed by a TLS-terminating edge listener.
+	NoTLS bool `json:"noTls,omitempty"`
 }
 
 type Volume struct {

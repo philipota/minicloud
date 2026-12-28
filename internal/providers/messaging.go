@@ -31,6 +31,8 @@ type messagingDestinationDecl struct {
 
 type messagingSpec struct {
 	Vault     string                   `json:"vault"`
+	Host      string                   `json:"host"`
+	Exposure  string                   `json:"exposure"`
 	Users     []messagingPrincipalDecl `json:"users"`
 	Clients   []messagingPrincipalDecl `json:"clients"`
 	Addresses json.RawMessage          `json:"addresses"`
@@ -56,6 +58,7 @@ type messagingAdminFactory func(ctx context.Context, p *simpleProvider, r domain
 type messagingProvider struct {
 	*simpleProvider
 	adminFactory messagingAdminFactory
+	declarative  bool
 }
 
 func validateMessagingName(kind, name string) error {
@@ -194,6 +197,10 @@ func (p *messagingProvider) validateVaultSecrets(ctx context.Context, r domain.R
 }
 
 func (p *messagingProvider) resolvePrincipals(ctx context.Context, r domain.Resource, spec messagingSpec, refs map[string]string) (map[string]string, map[string]string, error) {
+	return resolveMessagingPrincipals(ctx, p.simpleProvider, r, spec, refs)
+}
+
+func resolveMessagingPrincipals(ctx context.Context, p *simpleProvider, r domain.Resource, spec messagingSpec, refs map[string]string) (map[string]string, map[string]string, error) {
 	var vault *domain.Resource
 	needsVault := false
 	for _, list := range [][]messagingPrincipalDecl{spec.Users, spec.Clients} {
@@ -222,6 +229,9 @@ func (p *messagingProvider) resolvePrincipals(ctx context.Context, r domain.Reso
 				continue
 			}
 			key := kind + "-" + principal.Name
+			if refs[key] == "" && r.SecretRefs[key] != "" {
+				refs[key] = r.SecretRefs[key]
+			}
 			if ref := refs[key]; ref != "" {
 				plain, err := p.sec.Reveal(ctx, r.TenantUID, ref)
 				if err != nil {
@@ -320,6 +330,15 @@ func (p *messagingProvider) Apply(ctx context.Context, op domain.Operation, r do
 		return status, outputs, mergedRefs, nil
 	}
 	if len(spec.Users) == 0 && len(spec.Clients) == 0 && len(addresses) == 0 && len(queues) == 0 && len(topics) == 0 && len(prevUsers) == 0 && len(prevClients) == 0 && len(prevAddresses) == 0 && len(prevQueues) == 0 && len(prevTopics) == 0 {
+		outputs["messagingConfigHash"] = hash
+		return status, outputs, mergedRefs, nil
+	}
+	if p.declarative && usesDefaultMessagingAdminFactory(p) {
+		outputs["messagingManagedUsers"] = makeNameList(spec.Users, func(u messagingPrincipalDecl) string { return u.Name })
+		outputs["messagingManagedClients"] = makeNameList(spec.Clients, func(c messagingPrincipalDecl) string { return c.Name })
+		outputs["messagingManagedAddresses"] = makeNameList(addresses, func(d messagingDestinationDecl) string { return d.Name })
+		outputs["messagingManagedQueues"] = makeNameList(queues, func(d messagingDestinationDecl) string { return d.Name })
+		outputs["messagingManagedTopics"] = makeNameList(topics, func(d messagingDestinationDecl) string { return d.Name })
 		outputs["messagingConfigHash"] = hash
 		return status, outputs, mergedRefs, nil
 	}
@@ -430,6 +449,9 @@ func (p *messagingProvider) Observe(ctx context.Context, r domain.Resource) (dom
 	status, err := p.simpleProvider.Observe(ctx, r)
 	if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded || status.Health != "Healthy" {
 		return status, err
+	}
+	if p.declarative && usesDefaultMessagingAdminFactory(p) {
+		return status, nil
 	}
 	spec, addresses, queues, topics, err := parseMessagingSpec(r.Spec)
 	if err != nil {

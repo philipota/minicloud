@@ -94,6 +94,8 @@ func defaultProfileFor(provider, kind, name string) string {
 		return "service"
 	case "dbstudio/studio":
 		return "browser"
+	case "messaging/broker":
+		return "streaming"
 	}
 	// Mobile/API consumers of notify bridges must not receive browser challenges.
 	lowerName := strings.ToLower(strings.TrimSpace(name))

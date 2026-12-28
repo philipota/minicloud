@@ -515,7 +515,8 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			registered = &driveProvider{simpleProvider: sp, adminFactory: openDriveAdmin}
 		}
 		if d.provider == "messaging" {
-			registered = &messagingProvider{simpleProvider: sp, adminFactory: openMessagingAdmin}
+			configureArtemisRuntime(sp)
+			registered = &messagingProvider{simpleProvider: sp, adminFactory: openMessagingAdmin, declarative: true}
 		}
 		if d.provider == "network" && d.kind == "vpn" {
 			configureVPNRuntime(sp)
@@ -563,7 +564,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 	}
 	res.RegisterProvider("compute", "container-app", ca)
 
-	kv := &keyVaultProvider{sec: sec}
+	kv := &keyVaultProvider{sec: sec, stateDir: stateDir}
 	kvType := catalog.ResourceType{Provider: "security", Kind: "keyvault", Name: "KeyVault", Versions: []string{"v1"}, SpecSchema: serviceSpecSchema("security", "keyvault", map[string]any{"tier": map[string]any{"type": "string"}}), Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}}, Actions: []string{"put-secret", "rotate-secret"}}
 	if err := registerType(kvType); err != nil {
 		return err
@@ -608,7 +609,8 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			registered = &s3Provider{simpleProvider: p, bucketFactory: openMinIOBucketAdmin}
 		}
 		if m.provider == "messaging" {
-			registered = &messagingProvider{simpleProvider: p, adminFactory: openMessagingAdmin}
+			configureArtemisRuntime(p)
+			registered = &messagingProvider{simpleProvider: p, adminFactory: openMessagingAdmin, declarative: true}
 		}
 		res.RegisterProvider(m.provider, m.kind, registered)
 	}

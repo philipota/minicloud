@@ -1,8 +1,10 @@
 package providers
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -257,6 +259,73 @@ func TestRootlessServicesRealPodman(t *testing.T) {
 		if observed, err = observer.Observe(ctx, r); err != nil || observed.Health != "Healthy" {
 			t.Fatalf("observe drive après quota: status=%+v err=%v", observed, err)
 		}
+	})
+	t.Run("messaging/broker-mqtt-tls-websocket", func(t *testing.T) {
+		vaultUID, _ := domain.NewUID()
+		userRef := "secret://" + vaultUID + "/mqtt-app-password"
+		if _, err := sec.Put(ctx, tu, vaultUID, userRef, []byte("mqtt-app-secret-123")); err != nil {
+			t.Fatal(err)
+		}
+		vault := domain.Resource{
+			UID: vaultUID, ID: domain.CanonicalResourceID("acme", "prod", "data", "security", "keyvault", "mqtt-secrets"),
+			Name: "mqtt-secrets", Provider: "security", Type: "keyvault", Tenant: "acme", TenantUID: tu,
+			Project: "prod", ProjectUID: pu, ResourceGroup: "data", GroupUID: gu,
+			Location: "local", Plan: "standard", Spec: json.RawMessage(`{"tier":"standard"}`),
+			SecretRefs: map[string]string{"mqtt-app-password": userRef},
+		}
+		if err := st.CreateResource(ctx, vault); err != nil {
+			t.Fatal(err)
+		}
+		rtType, err := cat.Get("messaging", "broker")
+		if err != nil {
+			t.Fatal(err)
+		}
+		uid, _ := domain.NewUID()
+		specRaw, _ := json.Marshal(map[string]any{
+			"storageGb": 10, "vault": "mqtt-secrets",
+			"exposure": "public", "host": "mqtt.acme.home.lab", "tls": true,
+			"users":     []map[string]any{{"name": "app", "passwordSecret": "mqtt-app-password", "permissions": "readwrite"}},
+			"clients":   []map[string]any{{"name": "device", "permissions": "readwrite"}},
+			"addresses": []map[string]any{{"name": "events", "permissions": "pubsub"}},
+			"queues":    []map[string]any{{"name": "jobs", "permissions": "read"}},
+			"topics":    []string{"audit"},
+		})
+		r := domain.Resource{
+			UID: uid, ID: "acme/prod/apps/messaging/broker/broker-mqtt", Name: "broker-mqtt",
+			Provider: "messaging", Type: "broker", Tenant: "acme", TenantUID: tu,
+			Project: "prod", ProjectUID: pu, ResourceGroup: "apps", GroupUID: gu,
+			Location: "local", Plan: rtType.Plans[0].Name, Spec: specRaw,
+		}
+		prov, ok := rsvc.Provider("messaging", "broker")
+		if !ok {
+			t.Fatal("provider messaging/broker absent")
+		}
+		cleanup := func() {
+			_ = rt.Delete(context.Background(), uid)
+			_ = os.Remove(filepath.Join(os.Getenv("HOME"), ".config", "systemd", "user", "minicloud-"+uid+".service"))
+		}
+		defer cleanup()
+		status, outputs, _, err := prov.Apply(ctx, domain.Operation{UID: "op-" + uid}, r)
+		if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded {
+			t.Fatalf("apply mqtt broker: status=%+v err=%v", status, err)
+		}
+		container := "minicloud-" + uid
+		waitContainerUp(t, ctx, container, 60*time.Second)
+		waitContainerLog(t, ctx, container, "Server is now active", 120*time.Second)
+		tlsPort := outputPortForTest(outputs["port"])
+		streamPort := outputPortForTest(outputs["mqttStreamPort"])
+		if tlsPort <= 0 || streamPort <= 0 || tlsPort == streamPort {
+			t.Fatalf("mqtt ports missing: %v", outputs)
+		}
+		if outputs["mqttTlsUrl"] != "mqtts://mqtt.acme.home.lab:8883" || outputs["mqttWebSocketTlsUrl"] != "wss://mqtt.acme.home.lab/mqtt" {
+			t.Fatalf("mqtt public urls=%v", outputs)
+		}
+		// MQTT TLS through the pod-local TLS sidecar.
+		assertMQTTConnect(t, "tcp", "127.0.0.1:"+strconv.Itoa(tlsPort), true, "app", "mqtt-app-secret-123")
+		// Plain upstream port used by Corvus after public TLS termination.
+		assertMQTTConnect(t, "tcp", "127.0.0.1:"+strconv.Itoa(streamPort), false, "app", "mqtt-app-secret-123")
+		// MQTT over WebSocket TLS through the same TLS sidecar.
+		assertMQTTWebSocketConnect(t, "127.0.0.1:"+strconv.Itoa(tlsPort), "/mqtt", "app", "mqtt-app-secret-123")
 	})
 	t.Run("dbstudio/studio", func(t *testing.T) {
 		// Deploy a real PostgreSQL governance database first, then LibreDB Studio.
@@ -575,6 +644,137 @@ func waitTLSOrTCP(t *testing.T, ctx context.Context, addr string, timeout time.D
 		time.Sleep(300 * time.Millisecond)
 	}
 	t.Fatalf("service %s TLS handshake failed on %s: %v\n%s", container, addr, lastErr, resourceLogs(ctx, container))
+}
+
+func mqttConnectPacket(clientID, username, password string) []byte {
+	var payload []byte
+	payload = append(payload, 0x00, 0x04, 'M', 'Q', 'T', 'T', 0x04)
+	if username != "" {
+		payload = append(payload, 0xc2)
+	} else {
+		payload = append(payload, 0x02)
+	}
+	payload = append(payload, 0x00, 0x3c)
+	appendField := func(value string) {
+		payload = append(payload, byte(len(value)>>8), byte(len(value)))
+		payload = append(payload, value...)
+	}
+	appendField(clientID)
+	if username != "" {
+		appendField(username)
+		appendField(password)
+	}
+	packet := []byte{0x10}
+	if len(payload) < 128 {
+		packet = append(packet, byte(len(payload)))
+	} else {
+		packet = append(packet, byte(0x80|(len(payload)&0x7f)), byte(len(payload)>>7))
+	}
+	return append(packet, payload...)
+}
+
+func assertMQTTConnack(t *testing.T, reader io.Reader) {
+	t.Helper()
+	var header [4]byte
+	if _, err := io.ReadFull(reader, header[:]); err != nil {
+		t.Fatalf("read MQTT CONNACK: %v", err)
+	}
+	if header[0] != 0x20 || header[1] != 0x02 || header[2] != 0x00 || header[3] != 0x00 {
+		t.Fatalf("unexpected MQTT CONNACK: %x", header)
+	}
+}
+
+func assertMQTTConnect(t *testing.T, network, addr string, useTLS bool, username, password string) {
+	t.Helper()
+	raw, err := net.DialTimeout(network, addr, 3*time.Second)
+	if err != nil {
+		t.Fatalf("dial MQTT %s: %v", addr, err)
+	}
+	defer raw.Close()
+	var conn net.Conn = raw
+	if useTLS {
+		tlsConn := tls.Client(raw, &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true}) //nolint:gosec // internal test sidecar
+		_ = tlsConn.SetDeadline(time.Now().Add(5 * time.Second))
+		if err := tlsConn.Handshake(); err != nil {
+			t.Fatalf("MQTT TLS handshake %s: %v", addr, err)
+		}
+		conn = tlsConn
+	}
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := conn.Write(mqttConnectPacket("minicloud-probe-"+strconv.FormatInt(time.Now().UnixNano(), 10), username, password)); err != nil {
+		t.Fatalf("write MQTT CONNECT: %v", err)
+	}
+	assertMQTTConnack(t, conn)
+}
+
+func assertMQTTWebSocketConnect(t *testing.T, addr, path, username, password string) {
+	t.Helper()
+	raw, err := net.DialTimeout("tcp", addr, 3*time.Second)
+	if err != nil {
+		t.Fatalf("dial MQTT WS %s: %v", addr, err)
+	}
+	defer raw.Close()
+	tlsConn := tls.Client(raw, &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true}) //nolint:gosec // internal test sidecar
+	_ = tlsConn.SetDeadline(time.Now().Add(5 * time.Second))
+	if err := tlsConn.Handshake(); err != nil {
+		t.Fatalf("MQTT WS TLS handshake %s: %v", addr, err)
+	}
+	reader := bufio.NewReader(tlsConn)
+	wsKey := base64.StdEncoding.EncodeToString([]byte("minicloud-ws-16!"))
+	request := "GET " + path + " HTTP/1.1\r\nHost: " + addr + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + wsKey + "\r\nSec-WebSocket-Version: 13\r\n\r\n"
+	if _, err := tlsConn.Write([]byte(request)); err != nil {
+		t.Fatalf("write WebSocket upgrade: %v", err)
+	}
+	status, err := reader.ReadString('\n')
+	if err != nil || !strings.Contains(status, "101") {
+		t.Fatalf("WebSocket upgrade status=%q err=%v", status, err)
+	}
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			t.Fatalf("read WebSocket headers: %v", err)
+		}
+		if line == "\r\n" {
+			break
+		}
+	}
+	payload := mqttConnectPacket("minicloud-ws-"+strconv.FormatInt(time.Now().UnixNano(), 10), username, password)
+	mask := [4]byte{0x12, 0x34, 0x56, 0x78}
+	frame := []byte{0x82}
+	if len(payload) < 126 {
+		frame = append(frame, byte(0x80|len(payload)))
+	} else {
+		frame = append(frame, 0x80|126, byte(len(payload)>>8), byte(len(payload)))
+	}
+	frame = append(frame, mask[:]...)
+	for i, b := range payload {
+		frame = append(frame, b^mask[i%4])
+	}
+	if _, err := tlsConn.Write(frame); err != nil {
+		t.Fatalf("write WebSocket MQTT frame: %v", err)
+	}
+	header := make([]byte, 2)
+	if _, err := io.ReadFull(reader, header); err != nil {
+		t.Fatalf("read WebSocket frame header: %v", err)
+	}
+	if header[0] != 0x82 {
+		t.Fatalf("unexpected WebSocket opcode/frame: %x", header)
+	}
+	length := int(header[1] & 0x7f)
+	if length == 126 {
+		var ext [2]byte
+		if _, err := io.ReadFull(reader, ext[:]); err != nil {
+			t.Fatal(err)
+		}
+		length = int(ext[0])<<8 | int(ext[1])
+	}
+	body := make([]byte, length)
+	if _, err := io.ReadFull(reader, body); err != nil {
+		t.Fatalf("read WebSocket MQTT payload: %v", err)
+	}
+	if len(body) != 4 || body[0] != 0x20 || body[1] != 0x02 || body[2] != 0x00 || body[3] != 0x00 {
+		t.Fatalf("unexpected WebSocket MQTT CONNACK: %x", body)
+	}
 }
 
 func waitTCP(t *testing.T, ctx context.Context, addr string, timeout time.Duration, container string) {

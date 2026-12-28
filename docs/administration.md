@@ -29,12 +29,12 @@ diagnostic de MiniCloud.
   données des bases managées, sauvegardes/restaurations) appartiennent au compte
   Unix configurable **`app`** par défaut (`--app-user`/`--app-group`).
 - Ports typiques en rootless : API `127.0.0.1:8443`, ingress interne
-  `127.0.0.1:18080`, edge Corvus publié sur des ports hauts (`8080/tcp` HTTP et
+  `127.0.0.1:18080`, edge Corvus publié sur des ports hauts (`8080/tcp` HTTP,
   `8443/tcp+udp` HTTPS par défaut, configurables via `--edge-http-port` /
-  `--edge-https-port`), admin/health uniquement sur `127.0.0.1:9443` et
-  `127.0.0.1:9200`. Aucun port hôte `80` ou `443` n'est requis ; si le DNS est
-  activé sur le port `53`, utilisez un port haut, un forwarder, ou une
-  exception privilégiée explicite.
+  `--edge-https-port`, et `18883/tcp` pour le stream MQTT TLS public),
+  admin/health uniquement sur `127.0.0.1:9443` et `127.0.0.1:9200`. Aucun
+  port hôte `80` ou `443` n'est requis ; si le DNS est activé sur le port `53`,
+  utilisez un port haut, un forwarder, ou une exception privilégiée explicite.
 - Pour ACME : si l'hôte n'expose pas `80`/`443`, configurez un provider
   **DNS-01**, un certificat statique (`--tls-cert`/`--tls-key`) ou un terminateur
   TLS/NAT devant les ports hauts de Corvus.
@@ -157,8 +157,10 @@ Une seule exception est à connaître :
 compte applicatif et le volume `/data` sur `app:app`. Corvus conserve ses
 écouteurs internes 80/443 dans le namespace réseau dédié du pod ; Podman les
 publie sur les ports hauts de l'hôte (`--edge-http-port`, `--edge-https-port`).
-Admin et health écoutent dans le pod et ne sont publiés que sur le loopback
-hôte `127.0.0.1:9443` / `127.0.0.1:9200`. Le réseau pasta est créé avec
+Le port interne `8883` est publié sur `0.0.0.0:18883/tcp` pour les streams
+MQTT TLS (NAT externe `8883 → 18883` côté box). Admin et health écoutent dans
+le pod et ne sont publiés que sur le loopback hôte `127.0.0.1:9443` /
+`127.0.0.1:9200`. Le réseau pasta est créé avec
 `--map-host-loopback=169.254.1.2` pour que Corvus joigne l'ingress MiniCloud
 `127.0.0.1:18080` sans exposer ce dernier. La racine reste en lecture seule,
 `cap_drop: ALL`, `no-new-privileges` et tmpfs `/tmp` sont conservés ;
@@ -323,7 +325,7 @@ Options importantes :
 | `--rootless` | Force le service systemd utilisateur rootless (défaut hors root) et active `linger` |
 | `--prefix DIR` | Préfixe d'installation (défaut `/opt/minicloud`, ou `~/.local/opt/minicloud` en rootless) |
 | `--state-dir DIR` | État persistant (défaut `/var/lib/minicloud`, ou `~/.local/share/minicloud` en rootless) |
-| `--edge-http-port PORT`, `--edge-https-port PORT` | Ports hauts publiés par Corvus (défaut `8080`/`8443`, jamais 80/443 en rootless) |
+| `--edge-http-port PORT`, `--edge-https-port PORT` | Ports hauts publiés par Corvus (défaut `8080`/`8443`, jamais 80/443 en rootless) ; le stream MQTT TLS utilise `18883/tcp` |
 | `--listen ADDR`, `--public-url URL` | Adresse API et URL publique portail/API |
 | `--dns-listen ADDR`, `--public-ip IP` | Serveur DNS autoritaire (UDP+TCP) et IP publique statique des réponses dynamiques |
 | `--internal-domain DOMAIN` | Domaine interne servi avec la CA interne (défaut `home.lab`) |
@@ -591,7 +593,8 @@ tag lisible + digest OCI épinglés) comme unique point d'entrée public :
   exemptées d'autoban Corvus.
 - **Profils de sécurité** (`browser`, `api`, `service`, `upload`, `streaming`,
   `static`) : TLS forcé, WAF et rate limits sont des planchers plateforme non
-  désactivables. Les exceptions de contournement explicites (API/CLI/OIDC,
+  désactivables. `messaging/broker` utilise par défaut le profil `streaming`
+  pour MQTT over WebSocket TLS. Les exceptions de contournement explicites (API/CLI/OIDC,
   health/métriques, webhooks, uploads/streams, challenge navigateur) sont
   générées par MiniCloud, jamais configurées manuellement dans Corvus. Un tenant
   peut choisir un profil et des réglages dans les limites autorisées via
@@ -612,6 +615,16 @@ tag lisible + digest OCI épinglés) comme unique point d'entrée public :
   devant Corvus) et `--edge-admin-email` sont exposés par `minicloudctl` et
   `minicloud_host_installation`. Une mise à niveau sans `--no-edge` migre
   automatiquement une ancienne configuration d'ingress public derrière Corvus.
+- **Streams TCP publics (MQTT TLS)** : une ressource `messaging/broker`
+  publique (`exposure: "public"`, `host` défini) expose en plus un stream TCP
+  Corvus sur le port conteneur `8883`, publié sur le port hôte non privilégié
+  `18883/tcp`. Le stream termine TLS avec le certificat ACME de l'hôte (créé
+  par le proxy host HTTP du même domaine) et relaie en clair vers le port
+  loopback interne Artemis ; tant que le certificat n'est pas `valid`,
+  `edge-sync` diffère la création du stream sans échouer. Le même hôte sert
+  MQTT over WebSocket TLS via le proxy HTTP (profil `streaming`, chemin
+  `/mqtt`), routé par l'ingress vers le sidecar TLS interne. L'ingress fait
+  confiance à la PKI interne pour ses upstreams HTTPS.
 - **Sauvegarde/rollback** : le volume `/data` de Corvus est persistant ; les
   versions de configuration Corvus restent disponibles pour rollback.
 - **Durcissement S2 — ingress interne** : `ReadHeaderTimeout` 10 s,

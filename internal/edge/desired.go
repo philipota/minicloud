@@ -228,6 +228,7 @@ func desiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions,
 	zones := map[string][]string{}
 	platformHost := PublicHost(opts.PublicURL)
 	seenHosts := map[string]string{}
+	seenStreamPorts := map[int]string{}
 	if platformHost != "" {
 		seenHosts[platformHost] = "plateforme"
 	}
@@ -359,6 +360,42 @@ func desiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions,
 			}
 			continue
 		}
+		var stream *EdgeStream
+		if strings.EqualFold(strings.TrimSpace(r.Provider), "messaging") && strings.EqualFold(strings.TrimSpace(r.Type), "broker") {
+			if streamPort := outputPort(r.Outputs["mqttStreamPort"]); streamPort > 0 {
+				if streamPort > 65535 {
+					if rerr := reject(r, host, fmt.Errorf("port stream MQTT TLS invalide pour %s: %d", host, streamPort)); rerr != nil {
+						return desired, rerr
+					}
+					continue
+				}
+				targetHost := "127.0.0.1"
+				if value, ok := r.Outputs["host"].(string); ok && strings.TrimSpace(value) != "" {
+					targetHost = strings.TrimSpace(value)
+				}
+				ip := net.ParseIP(targetHost)
+				if targetHost == "127.0.0.1" || targetHost == "localhost" || (ip != nil && ip.IsLoopback()) {
+					targetHost = desired.InternalUpstream.Host
+				} else {
+					if rerr := reject(r, host, fmt.Errorf("cible stream MQTT TLS non loopback pour %s: %s", host, targetHost)); rerr != nil {
+						return desired, rerr
+					}
+					continue
+				}
+				if owner, exists := seenStreamPorts[DefaultCorvusMQTTTLSContainerPort]; exists {
+					if rerr := reject(r, host, fmt.Errorf("port stream MQTT TLS %d déjà utilisé par %s", DefaultCorvusMQTTTLSContainerPort, owner)); rerr != nil {
+						return desired, rerr
+					}
+					continue
+				}
+				seenStreamPorts[DefaultCorvusMQTTTLSContainerPort] = host
+				stream = &EdgeStream{
+					Host: host, TenantUID: r.TenantUID, ResourceUID: r.UID,
+					IncomingPort: DefaultCorvusMQTTTLSContainerPort,
+					ForwardHost:  targetHost, ForwardPort: streamPort, TLS: true,
+				}
+			}
+		}
 		seenHosts[host] = r.TenantUID
 		desired.Routes = append(desired.Routes, EdgeRoute{
 			Host: host, TenantUID: r.TenantUID, ResourceUID: r.UID, Kind: "tenant-resource",
@@ -370,9 +407,13 @@ func desiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions,
 			UpstreamScheme: desired.InternalUpstream.Scheme, UpstreamHost: desired.InternalUpstream.Host, UpstreamPort: desired.InternalUpstream.Port,
 			ACMEEmail: strings.TrimSpace(opts.ACMEEmail),
 		})
+		if stream != nil {
+			desired.Streams = append(desired.Streams, *stream)
+		}
 	}
 
 	sort.Slice(desired.Routes, func(i, j int) bool { return desired.Routes[i].Host < desired.Routes[j].Host })
+	sort.Slice(desired.Streams, func(i, j int) bool { return desired.Streams[i].Host < desired.Streams[j].Host })
 	// Generate per-host explicit bypass exceptions for non-capacity checks.
 	skipSet := []string{"under_attack", "challenge", "body"}
 	for _, route := range desired.Routes {

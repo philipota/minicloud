@@ -101,10 +101,10 @@ func TestRoutesFromStoreAddsInternalRoutesWithoutBreakingPublic(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"portal.example.test":         "127.0.0.1:8080",
-		"orders.prod.acme.home.lab":   "127.0.0.1:16000",
-		"portal.prod.acme.home.lab":   "127.0.0.1:8080",
-		"fallback.prod.acme.home.lab": "10.0.0.5:16003",
+		"portal.example.test":         "https://127.0.0.1:8080",
+		"orders.prod.acme.home.lab":   "https://127.0.0.1:16000",
+		"portal.prod.acme.home.lab":   "https://127.0.0.1:8080",
+		"fallback.prod.acme.home.lab": "https://10.0.0.5:16003",
 	}
 	if len(routes) != len(want) {
 		t.Fatalf("routes=%v want=%v", routes, want)

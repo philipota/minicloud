@@ -182,7 +182,7 @@ func renderUnit(cfg unitConfig) (string, error) {
 				proto = "tcp"
 			}
 			targetPort := p.ContainerPort
-			if cfg.TLSEnabled {
+			if cfg.TLSEnabled && !p.NoTLS {
 				targetPort = tlssidecar.DefaultFirstPort + i
 			}
 			bindAddress := strings.TrimSpace(p.BindAddress)

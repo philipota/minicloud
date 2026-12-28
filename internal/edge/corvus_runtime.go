@@ -20,6 +20,10 @@ const (
 	CorvusHealthContainerListen  = "0.0.0.0:9200"
 	DefaultCorvusHTTPPort        = 8080
 	DefaultCorvusHTTPSPort       = 8443
+	// DefaultCorvusMQTTTLSContainerPort is the Corvus stream listener port in
+	// its pod; it is published on the unprivileged host port below.
+	DefaultCorvusMQTTTLSContainerPort = 8883
+	DefaultCorvusMQTTTLSHostPort      = 18883
 )
 
 func DefaultCorvusImagePinned(image string) bool {
@@ -102,6 +106,7 @@ func CorvusContainerSpec(cfg CorvusRuntimeConfig) cloudruntime.ServiceSpec {
 			{Name: "http", ContainerPort: 80, HostPort: httpPort, Protocol: "tcp", BindAddress: "0.0.0.0"},
 			{Name: "https", ContainerPort: 443, HostPort: httpsPort, Protocol: "tcp", BindAddress: "0.0.0.0"},
 			{Name: "https-udp", ContainerPort: 443, HostPort: httpsPort, Protocol: "udp", BindAddress: "0.0.0.0"},
+			{Name: "mqtt-tls", ContainerPort: DefaultCorvusMQTTTLSContainerPort, HostPort: DefaultCorvusMQTTTLSHostPort, Protocol: "tcp", BindAddress: "0.0.0.0"},
 			{Name: "admin", ContainerPort: 9443, HostPort: 9443, Protocol: "tcp", BindAddress: "127.0.0.1"},
 			{Name: "health", ContainerPort: 9200, HostPort: 9200, Protocol: "tcp", BindAddress: "127.0.0.1"},
 		},
