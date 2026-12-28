@@ -285,15 +285,19 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	if err := os.Chown(secretDir, d.owner.UID, d.owner.GID); err != nil {
 		return cloudruntime.ObservedState{}, err
 	}
-	msiDir, err := msipkg.EnsureCertDir(d.cfg.StateDir, spec.ResourceUID)
-	if err != nil {
-		return cloudruntime.ObservedState{}, err
-	}
-	if err := os.Chown(msiDir, d.owner.UID, d.owner.GID); err != nil {
-		return cloudruntime.ObservedState{}, err
-	}
-	if err := chownTree(msiDir, d.owner.UID, d.owner.GID); err != nil {
-		return cloudruntime.ObservedState{}, err
+	msiDir := ""
+	if !spec.DisableIdentitySidecar {
+		var err error
+		msiDir, err = msipkg.EnsureCertDir(d.cfg.StateDir, spec.ResourceUID)
+		if err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		if err := os.Chown(msiDir, d.owner.UID, d.owner.GID); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		if err := chownTree(msiDir, d.owner.UID, d.owner.GID); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
 	}
 	tlsEnabled := !spec.HostNetwork && !spec.NativeTLS && len(spec.Ports) > 0
 	var tlsCertDir, tlsConfigPath string
@@ -345,11 +349,13 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	// is explicitly read by MSAL Python/TypeScript/Java/C# for their IMDS/VM
 	// fallback source; it is therefore part of the compatibility contract and
 	// is kept in addition to the neutral App Service/MSI variables.
-	env["IDENTITY_ENDPOINT"] = msipkg.SidecarAuthorityURL + "/msi/token"
-	env["IDENTITY_HEADER"] = msipkg.SidecarIdentityHeader
-	env["MSI_ENDPOINT"] = msipkg.SidecarAuthorityURL + "/msi/token"
-	env["MSI_SECRET"] = msipkg.SidecarIdentityHeader
-	env["AZURE_POD_IDENTITY_AUTHORITY_HOST"] = msipkg.SidecarAuthorityURL
+	if !spec.DisableIdentitySidecar {
+		env["IDENTITY_ENDPOINT"] = msipkg.SidecarAuthorityURL + "/msi/token"
+		env["IDENTITY_HEADER"] = msipkg.SidecarIdentityHeader
+		env["MSI_ENDPOINT"] = msipkg.SidecarAuthorityURL + "/msi/token"
+		env["MSI_SECRET"] = msipkg.SidecarIdentityHeader
+		env["AZURE_POD_IDENTITY_AUTHORITY_HOST"] = msipkg.SidecarAuthorityURL
+	}
 	// Shared internal CA trust bundle for every workload.
 	trustPath := "/etc/minicloud/ca/trust-bundle.pem"
 	env["SSL_CERT_FILE"] = trustPath
@@ -411,12 +417,19 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 			return cloudruntime.ObservedState{}, err
 		}
 	}
+	volumeOwner := d.owner
+	if raw := strings.TrimSpace(spec.VolumeOwner); raw != "" {
+		parts := strings.SplitN(raw, ":", 2)
+		uid, _ := strconv.Atoi(parts[0])
+		gid, _ := strconv.Atoi(parts[1])
+		volumeOwner = account.Owner{User: parts[0], Group: parts[1], UID: uid, GID: gid}
+	}
 	for _, v := range spec.Volumes {
 		src := filepath.Join(dataDir, v.Name)
 		if err := os.MkdirAll(src, 0o700); err != nil {
 			return cloudruntime.ObservedState{}, err
 		}
-		if err := account.EnsureOwned(src, d.owner); err != nil {
+		if err := account.EnsureOwned(src, volumeOwner); err != nil {
 			return cloudruntime.ObservedState{}, err
 		}
 	}
@@ -432,9 +445,13 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		hostPorts[p.Name] = port
 	}
 	uid, gid := parseUserSpec(spec.User, d.owner.UID, d.owner.GID)
-	sidecarBin, sidecarErr := d.sidecarBinary()
-	if sidecarErr != nil {
-		return cloudruntime.ObservedState{}, sidecarErr
+	sidecarBin := ""
+	if !spec.DisableIdentitySidecar {
+		var sidecarErr error
+		sidecarBin, sidecarErr = d.sidecarBinary()
+		if sidecarErr != nil {
+			return cloudruntime.ObservedState{}, sidecarErr
+		}
 	}
 	unitContent, err := renderUnit(unitConfig{
 		PodmanBin: d.cfg.RuntimeBin, Spec: spec, Rootless: d.rootless, SELinux: selinuxEnabled(),

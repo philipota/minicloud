@@ -12,6 +12,7 @@ import (
 
 	"github.com/philipota/minicloud/internal/bootstrap"
 	"github.com/philipota/minicloud/internal/database"
+	"github.com/philipota/minicloud/internal/edge"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/runtime/backends"
 )
@@ -59,6 +60,10 @@ type InstallOptions struct {
 	DatabaseDSNFile             string
 	AppUser                     string
 	AppGroup                    string
+	NoEdge                      bool
+	EdgeImage                   string
+	EdgeTrustedProxies          []string
+	EdgeAdminEmail              string
 }
 
 type Manager struct {
@@ -198,6 +203,18 @@ func (opts InstallOptions) configFrom(existing *InstallConfig) InstallConfig {
 	cfg.DNSListen = firstNonEmpty(opts.DNSListen, cfg.DNSListen)
 	cfg.IngressHTTPListen = firstNonEmpty(opts.IngressHTTPListen, cfg.IngressHTTPListen)
 	cfg.IngressHTTPSListen = firstNonEmpty(opts.IngressHTTPSListen, cfg.IngressHTTPSListen)
+	// New installs, updates and legacy-config migrations activate the edge
+	// automatically. --no-edge is an explicit per-operation opt-out.
+	cfg.EdgeEnabled = !opts.NoEdge
+	cfg.EdgeImage = firstNonEmpty(opts.EdgeImage, cfg.EdgeImage, edge.DefaultCorvusImage)
+	if len(opts.EdgeTrustedProxies) > 0 {
+		cfg.EdgeTrustedProxies = append([]string(nil), opts.EdgeTrustedProxies...)
+	}
+	cfg.EdgeAdminEmail = firstNonEmpty(opts.EdgeAdminEmail, cfg.EdgeAdminEmail, edge.DefaultEdgeAdminEmail)
+	if cfg.EdgeEnabled {
+		cfg.IngressHTTPListen = edge.NormalizeInternalIngressListen(cfg.IngressHTTPListen)
+		cfg.IngressHTTPSListen = ""
+	}
 	cfg.ACMEEmail = firstNonEmpty(opts.ACMEEmail, cfg.ACMEEmail)
 	cfg.TLSCertFile = firstNonEmpty(opts.TLSCertFile, cfg.TLSCertFile)
 	cfg.TLSKeyFile = firstNonEmpty(opts.TLSKeyFile, cfg.TLSKeyFile)
@@ -323,6 +340,8 @@ func (m *Manager) bootstrapState(ctx context.Context, cfg InstallConfig, dsnOver
 		OVHAPIConsumerKeyFile: cfg.OVHAPIConsumerKeyFile, DNSProvidersFile: cfg.DNSProvidersFile,
 		DatabaseMode: cfg.DatabaseMode, DatabaseDSN: dsnOverride,
 		AppUser: cfg.AppUser, AppGroup: cfg.AppGroup,
+		EdgeEnabled: cfg.EdgeEnabled, EdgeImage: cfg.EdgeImage,
+		EdgeTrustedProxies: append([]string(nil), cfg.EdgeTrustedProxies...), EdgeAdminEmail: cfg.EdgeAdminEmail,
 	})
 }
 

@@ -145,9 +145,40 @@ func filesSpecProp() map[string]any {
 	}
 }
 
+func edgeSpecProp() map[string]any {
+	categories := make([]any, 0, 9)
+	for _, c := range []string{"traversal", "dotfile", "scanner", "sqli", "xss", "lfi", "php-cgi", "php-code", "log4shell"} {
+		categories = append(categories, c)
+	}
+	profiles := make([]any, 0, 6)
+	for _, p := range []string{"browser", "api", "service", "upload", "streaming", "static"} {
+		profiles = append(profiles, p)
+	}
+	return map[string]any{
+		"type": "object", "additionalProperties": false,
+		"properties": map[string]any{
+			"profile":            map[string]any{"type": "string", "enum": profiles},
+			"rateLimitPerMinute": map[string]any{"type": "integer", "minimum": 1, "maximum": 100000},
+			"maxUploadMb":        map[string]any{"type": "integer", "minimum": 1, "maximum": 2048},
+			"exceptions": map[string]any{
+				"type": "array", "maxItems": 20,
+				"items": map[string]any{
+					"type": "object", "additionalProperties": false,
+					"properties": map[string]any{
+						"category": map[string]any{"type": "string", "enum": categories},
+						"path":     map[string]any{"type": "string", "maxLength": 200, "pattern": `^(/[A-Za-z0-9._~/-]*)?$`},
+					},
+					"required": []string{"category"},
+				},
+			},
+		},
+	}
+}
+
 func serviceSpecSchema(provider, kind string, extra map[string]any) json.RawMessage {
 	props := map[string]any{
 		"image":     map[string]any{"type": "string"},
+		"edge":      edgeSpecProp(),
 		"version":   map[string]any{"type": "string"},
 		"exposure":  map[string]any{"type": "string"},
 		"host":      map[string]any{"type": "string"},

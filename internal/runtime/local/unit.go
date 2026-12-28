@@ -113,18 +113,22 @@ func renderUnit(cfg unitConfig) (string, error) {
 		sidecar = sidecarName(cfg.Spec.ResourceUID)
 	}
 	sidecarBinary := strings.TrimSpace(cfg.SidecarBinary)
-	if sidecarBinary == "" {
-		sidecarBinary = msipkg.SidecarBinaryPath
-	}
-	if err := validateAbsolutePath("binaire sidecar", sidecarBinary); err != nil {
-		return "", err
+	if !cfg.Spec.DisableIdentitySidecar {
+		if sidecarBinary == "" {
+			sidecarBinary = msipkg.SidecarBinaryPath
+		}
+		if err := validateAbsolutePath("binaire sidecar", sidecarBinary); err != nil {
+			return "", err
+		}
 	}
 	msiDir := strings.TrimSpace(cfg.MSIDir)
 	if msiDir == "" {
 		msiDir = "/var/lib/minicloud/pki/leaves/" + msipkg.LeafName(cfg.Spec.ResourceUID)
 	}
-	if err := validateAbsolutePath("répertoire certificat MSI", msiDir); err != nil {
-		return "", err
+	if !cfg.Spec.DisableIdentitySidecar {
+		if err := validateAbsolutePath("répertoire certificat MSI", msiDir); err != nil {
+			return "", err
+		}
 	}
 	// Pod creation owns publishing and network namespace; every deployment is
 	// a pod containing the application container and its MSI sidecar.
@@ -155,7 +159,11 @@ func renderUnit(cfg unitConfig) (string, error) {
 			if cfg.TLSEnabled {
 				targetPort = tlssidecar.DefaultFirstPort + i
 			}
-			podArgs = append(podArgs, "--publish", fmt.Sprintf("127.0.0.1:%d:%d/%s", hostPort, targetPort, proto))
+			bindAddress := strings.TrimSpace(p.BindAddress)
+			if bindAddress == "" {
+				bindAddress = "127.0.0.1"
+			}
+			podArgs = append(podArgs, "--publish", fmt.Sprintf("%s:%d:%d/%s", bindAddress, hostPort, targetPort, proto))
 		}
 	}
 
@@ -207,24 +215,27 @@ func renderUnit(cfg unitConfig) (string, error) {
 	// The sidecar receives only the identity certificate directory and the
 	// platform agent binary. It shares the pod network namespace so the
 	// workload reaches it on 127.0.0.1, and nothing is published externally.
-	sidecarOpt := "ro"
-	if cfg.SELinux {
-		sidecarOpt += ",Z"
+	var sidecarArgs []string
+	if !cfg.Spec.DisableIdentitySidecar {
+		sidecarOpt := "ro"
+		if cfg.SELinux {
+			sidecarOpt += ",Z"
+		}
+		sidecarArgs = []string{
+			"run", "-d", "--pod", pod, "--name", sidecar,
+			"--label", "minicloud.resource=" + cfg.Spec.ResourceUID,
+			"--label", "minicloud.role=msi-sidecar",
+			"--pull=missing", "--restart=always", "--cap-drop=ALL",
+			"--user", fmt.Sprintf("%d:%d", sidecarUID, sidecarGID),
+			"--memory", "64m", "--cpus", "0.050",
+			"--env", "MINICLOUD_MSI_CONFIG_FILE=" + msipkg.CertMountDir + "/config.json",
+			"--env", "MINICLOUD_MSI_IDENTITY_HEADER=" + msipkg.SidecarIdentityHeader,
+			"--volume", sidecarBinary + ":" + msipkg.SidecarBinaryPath + ":ro",
+			"--volume", msiDir + ":" + msipkg.CertMountDir + ":" + sidecarOpt,
+			"--entrypoint", msipkg.SidecarBinaryPath,
+		}
+		sidecarArgs = append(sidecarArgs, cfg.Spec.Image, "msi")
 	}
-	sidecarArgs := []string{
-		"run", "-d", "--pod", pod, "--name", sidecar,
-		"--label", "minicloud.resource=" + cfg.Spec.ResourceUID,
-		"--label", "minicloud.role=msi-sidecar",
-		"--pull=missing", "--restart=always", "--cap-drop=ALL",
-		"--user", fmt.Sprintf("%d:%d", sidecarUID, sidecarGID),
-		"--memory", "64m", "--cpus", "0.050",
-		"--env", "MINICLOUD_MSI_CONFIG_FILE=" + msipkg.CertMountDir + "/config.json",
-		"--env", "MINICLOUD_MSI_IDENTITY_HEADER=" + msipkg.SidecarIdentityHeader,
-		"--volume", sidecarBinary + ":" + msipkg.SidecarBinaryPath + ":ro",
-		"--volume", msiDir + ":" + msipkg.CertMountDir + ":" + sidecarOpt,
-		"--entrypoint", msipkg.SidecarBinaryPath,
-	}
-	sidecarArgs = append(sidecarArgs, cfg.Spec.Image, "msi")
 
 	// Application container arguments.
 	args := []string{
@@ -235,6 +246,15 @@ func renderUnit(cfg unitConfig) (string, error) {
 	}
 	for _, capability := range cfg.Spec.Capabilities {
 		args = append(args, "--cap-add", strings.TrimPrefix(strings.TrimSpace(capability), "CAP_"))
+	}
+	if cfg.Spec.ReadOnlyRootFS {
+		args = append(args, "--read-only")
+	}
+	if cfg.Spec.NoNewPrivileges {
+		args = append(args, "--security-opt", "no-new-privileges:true")
+	}
+	for _, mount := range cfg.Spec.Tmpfs {
+		args = append(args, "--tmpfs", mount)
 	}
 	args = append(args, "--user", fmt.Sprintf("%d:%d", cfg.UID, cfg.GID))
 	if cfg.Spec.MemoryMB > 0 {
@@ -316,9 +336,12 @@ func renderUnit(cfg unitConfig) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sidecarQuoted, err := quoteArgs(sidecarArgs)
-	if err != nil {
-		return "", err
+	var sidecarQuoted []string
+	if len(sidecarArgs) > 0 {
+		sidecarQuoted, err = quoteArgs(sidecarArgs)
+		if err != nil {
+			return "", err
+		}
 	}
 	quoted, err := quoteArgs(args)
 	if err != nil {
@@ -332,6 +355,10 @@ func renderUnit(cfg unitConfig) (string, error) {
 	if len(tlsQuoted) > 0 {
 		tlsExec = fmt.Sprintf("ExecStartPre=%s %s\n", bin, strings.Join(tlsQuoted, " "))
 	}
+	sidecarExec := ""
+	if len(sidecarQuoted) > 0 {
+		sidecarExec = fmt.Sprintf("ExecStartPre=%s %s\n", bin, strings.Join(sidecarQuoted, " "))
+	}
 	unit := fmt.Sprintf(`[Unit]
 Description=MiniCloud pod %s (%s)
 After=network-online.target
@@ -340,8 +367,7 @@ Wants=network-online.target
 [Service]
 Type=forking
 ExecStartPre=%s %s
-%sExecStartPre=%s %s
-ExecStart=%s %s
+%s%sExecStart=%s %s
 ExecStop=-%s pod stop --time 10 %s
 ExecStopPost=-%s pod rm -f %s
 Restart=always
@@ -351,6 +377,6 @@ TimeoutStopSec=30
 
 [Install]
 WantedBy=%s
-`, sanitizeDescription(cfg.Spec.Name), cfg.Spec.ResourceUID, bin, strings.Join(podQuoted, " "), tlsExec, bin, strings.Join(sidecarQuoted, " "), bin, strings.Join(quoted, " "), bin, pod, bin, pod, installTarget)
+`, sanitizeDescription(cfg.Spec.Name), cfg.Spec.ResourceUID, bin, strings.Join(podQuoted, " "), tlsExec, sidecarExec, bin, strings.Join(quoted, " "), bin, pod, bin, pod, installTarget)
 	return unit, nil
 }

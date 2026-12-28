@@ -108,6 +108,12 @@ func SyncOnce(ctx context.Context, st *store.Store, srv *Server) error {
 	if err != nil {
 		return err
 	}
+	for host, target := range srv.staticRoutesSnapshot() {
+		if existing, exists := routes[host]; exists && existing != target {
+			return fmt.Errorf("hôte déjà utilisé par une route statique et une ressource: %s", host)
+		}
+		routes[host] = target
+	}
 	return srv.UpdateRoutes(ctx, routes)
 }
 

@@ -458,6 +458,62 @@ Au démarrage, `minicloudd` lance :
   `providers/manage`, `serviceprincipals/manage` ou `settings/manage` sont
   refusés pour les identités managées (moindre privilège).
 
+### Edge public Corvus (phase 1, automatique)
+
+Lorsque `edgeEnabled` est actif (valeur par défaut des nouvelles installations
+`minicloudctl system install` et du provider OpenTofu), MiniCloud déploie et
+administre automatiquement le gateway open source **Corvus**
+(`ghcr.io/corvus-gateway/gateway:1.12.2`, version épinglée) comme unique point
+d'entrée public :
+
+```text
+Internet → Corvus (80/443, TLS/ACME, WAF, rate limits, autoban, challenge)
+         → ingress MiniCloud interne (loopback, HTTP)
+         → ressources publiques des tenants et control plane
+```
+
+- **Aucune opération manuelle** : le job `edge-bootstrap` génère le setup token,
+  le mot de passe admin et le token API `cvs_…` (stockés chiffrés dans le
+  KeyVault interne), démarre Corvus durci (UID `10001:10001`, racine en lecture
+  seule, `cap_drop: ALL`, `no-new-privileges`, tmpfs `/tmp`, volume `/data`
+  persistant, admin/health sur loopback uniquement), exécute `POST /api/setup`
+  puis crée le token API.
+- **Synchronisation continue** : `edge-sync` dérive l'état désiré des ressources
+  `exposure: "public"` de tous les tenants (hôte + port uniquement, upstream
+  toujours l'ingress interne MiniCloud), vérifie l'unicité globale des hôtes et
+  la possession du domaine via les ressources `network/dns-zone` du tenant,
+  pousse les hôtes, politiques et exceptions via l'API REST, déploie via
+  `/api/deployments` et **rollback automatiquement** vers le dernier déploiement
+  actif en cas de configuration invalide. `edge-health` publie l'état
+  (version, bans, certificats, erreurs upstream, métriques) dans
+  `edge/status`, agrégé par `/api/v1/health`, `/api/v1/health/details` et
+  `/metrics`.
+- **Ingress interne** : en mode edge, `ingressHttpListen` est normalisé sur
+  `127.0.0.1:18080` (ou un loopback explicite sûr) et `ingressHttpsListen` est
+  vidé ; Corvus confine l'ingress à loopback. L'ingress déclare le proxy edge
+  de confiance, propage l'IP client réelle (`X-Forwarded-For`, `X-Real-IP`) et
+  `X-Request-ID` vers les services et les événements d'audit, et rejette les
+  en-têtes falsifiés des clients directs. Les plages internes/loopback sont
+  exemptées d'autoban Corvus.
+- **Profils de sécurité** (`browser`, `api`, `service`, `upload`, `streaming`,
+  `static`) : TLS forcé, WAF et rate limits sont des planchers plateforme non
+  désactivables. Les exceptions de contournement explicites (API/CLI/OIDC,
+  health/métriques, webhooks, uploads/streams, challenge navigateur) sont
+  générées par MiniCloud, jamais configurées manuellement dans Corvus. Un tenant
+  peut choisir un profil et des réglages dans les limites autorisées via
+  `spec.edge` d'une ressource publique : `profile`, `rateLimitPerMinute`,
+  `maxUploadMb` et `exceptions` WAF (`category`, `path`).
+- **Options d'installation** : `--no-edge` / `edge_enabled = false` désactivent
+  explicitement l'edge (déconseillé) ; `--edge-image`, `--edge-trusted-proxy`
+  (répétable, proxies amont de confiance devant Corvus) et `--edge-admin-email`
+  sont exposés par `minicloudctl` et `minicloud_host_installation`. Une mise à
+  niveau sans `--no-edge` migre automatiquement une ancienne configuration
+  d'ingress public derrière Corvus.
+- **Sauvegarde/rollback** : le volume `/data` de Corvus est persistant ; les
+  versions de configuration Corvus restent disponibles pour rollback. La
+  sauvegarde chiffrée dédiée et les timeouts/limites complémentaires de
+  l'ingress relèvent de la phase S2.
+
 ## 5. Premier démarrage et administration
 
 L'installation initiale affiche `setupToken`. Échangez-le une seule fois :

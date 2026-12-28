@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/philipota/minicloud/internal/lifecycle"
 	"github.com/philipota/minicloud/internal/version"
 )
 
@@ -67,5 +68,20 @@ func TestSystemCommandsExposedInUnifiedCLI(t *testing.T) {
 	env, _, errBuf = testEnv()
 	if code := Run([]string{"system", "unknown"}, env); code != 2 || errBuf.Len() == 0 {
 		t.Fatalf("system unknown code=%d err=%q", code, errBuf.String())
+	}
+}
+
+func TestLifecycleFlagsExposeEdgeOptions(t *testing.T) {
+	env, _, _ := testEnv()
+	var opts lifecycle.InstallOptions
+	var repo string
+	if err := lifecycleFlags(&env, "system install", []string{
+		"--no-edge", "--edge-image", "ghcr.io/corvus-gateway/gateway:1.12.3",
+		"--edge-trusted-proxy", "10.0.0.0/8", "--edge-admin-email", "edge@example.test",
+	}, &opts, &repo, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !opts.NoEdge || opts.EdgeImage != "ghcr.io/corvus-gateway/gateway:1.12.3" || len(opts.EdgeTrustedProxies) != 1 || opts.EdgeAdminEmail != "edge@example.test" {
+		t.Fatalf("parsed edge options=%+v", opts)
 	}
 }

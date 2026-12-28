@@ -21,6 +21,7 @@ import (
 	"github.com/philipota/minicloud/internal/database"
 	"github.com/philipota/minicloud/internal/dbstudio"
 	"github.com/philipota/minicloud/internal/ddns"
+	"github.com/philipota/minicloud/internal/edge"
 	"github.com/philipota/minicloud/internal/jobs"
 	"github.com/philipota/minicloud/internal/mfa"
 	"github.com/philipota/minicloud/internal/operations"
@@ -63,6 +64,10 @@ type Options struct {
 	DatabaseDSNFile                                  string
 	AppUser                                          string
 	AppGroup                                         string
+	EdgeEnabled                                      bool
+	EdgeImage                                        string
+	EdgeTrustedProxies                               []string
+	EdgeAdminEmail                                   string
 }
 type Result struct {
 	StateDir, SetupToken, ListenAddr, PublicURL, SystemdUnitPath string
@@ -98,6 +103,10 @@ type Config struct {
 	DatabaseDSNFile             string                `json:"databaseDsnFile,omitempty"`
 	AppUser                     string                `json:"appUser,omitempty"`
 	AppGroup                    string                `json:"appGroup,omitempty"`
+	EdgeEnabled                 bool                  `json:"edgeEnabled,omitempty"`
+	EdgeImage                   string                `json:"edgeImage,omitempty"`
+	EdgeTrustedProxies          []string              `json:"edgeTrustedProxies,omitempty"`
+	EdgeAdminEmail              string                `json:"edgeAdminEmail,omitempty"`
 }
 
 func LoadConfig(stateDir string) (Config, error) {
@@ -152,7 +161,29 @@ func LoadConfig(stateDir string) (Config, error) {
 	if strings.TrimSpace(cfg.DNSProvidersFile) == "" {
 		cfg.DNSProvidersFile = strings.TrimSpace(os.Getenv("MINICLOUD_DNS_PROVIDERS_FILE"))
 	}
+	normalizeEdgeConfig(&cfg)
 	return cfg, nil
+}
+
+func normalizeEdgeConfig(cfg *Config) {
+	if cfg == nil || !cfg.EdgeEnabled {
+		return
+	}
+	cfg.IngressHTTPListen = edge.NormalizeInternalIngressListen(cfg.IngressHTTPListen)
+	cfg.IngressHTTPSListen = ""
+	if strings.TrimSpace(cfg.EdgeImage) == "" {
+		cfg.EdgeImage = edge.DefaultCorvusImage
+	}
+	if strings.TrimSpace(cfg.EdgeAdminEmail) == "" {
+		cfg.EdgeAdminEmail = edge.DefaultEdgeAdminEmail
+	}
+	var proxies []string
+	for _, proxy := range cfg.EdgeTrustedProxies {
+		if v := strings.TrimSpace(proxy); v != "" {
+			proxies = append(proxies, v)
+		}
+	}
+	cfg.EdgeTrustedProxies = proxies
 }
 
 func stringFieldEmpty(v string) bool { return strings.TrimSpace(v) == "" }
@@ -355,6 +386,12 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 		OVHAPIConsumerKeyFile: opts.OVHAPIConsumerKeyFile,
 		DatabaseMode:          parsed.Requested, DatabaseDSNFile: configDSNRel,
 		AppUser: owner.User, AppGroup: owner.Group,
+		EdgeEnabled: opts.EdgeEnabled, EdgeImage: opts.EdgeImage,
+		EdgeTrustedProxies: append([]string(nil), opts.EdgeTrustedProxies...), EdgeAdminEmail: opts.EdgeAdminEmail,
+	}
+	normalizeEdgeConfig(&cfg)
+	if cfg.EdgeEnabled && !edge.DefaultCorvusImagePinned(cfg.EdgeImage) {
+		return Result{}, fmt.Errorf("image edge non épinglée: %q", cfg.EdgeImage)
 	}
 	raw, _ := json.MarshalIndent(cfg, "", "  ")
 	if err := os.WriteFile(filepath.Join(opts.StateDir, "bootstrap.json"), raw, 0o600); err != nil {
@@ -514,6 +551,24 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 		_ = st.Close()
 		return nil, fmt.Errorf("jobs: %w", err)
 	}
+	if cfg.EdgeEnabled {
+		edgeManager, err := edge.NewManager(edge.ManagerConfig{
+			Store: st, Secrets: secSvc, Runtime: rtDriver, Audit: al,
+			PublicURL: cfg.PublicURL, AdminEmail: cfg.EdgeAdminEmail, ACMEEmail: cfg.ACMEEmail,
+			Image: cfg.EdgeImage, InternalDomain: cfg.InternalDomain,
+			InternalIngressListen: cfg.IngressHTTPListen, TrustedProxies: cfg.EdgeTrustedProxies,
+		})
+		if err != nil {
+			_ = st.Close()
+			return nil, fmt.Errorf("edge: %w", err)
+		}
+		for _, h := range []jobs.Handler{edge.NewBootstrapJob(edgeManager), edge.NewSyncJob(edgeManager), edge.NewHealthJob(edgeManager)} {
+			if err := sched.Register(h); err != nil {
+				_ = st.Close()
+				return nil, fmt.Errorf("jobs: %w", err)
+			}
+		}
+	}
 	tokSvc := auth.NewTokenService(st)
 	owner, ownerErr := account.Resolve(cfg.AppUser, cfg.AppGroup)
 	if ownerErr != nil {
@@ -574,6 +629,24 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 	if err := sched.Register(jobs.NewJobHistoryCleanupHandler(st, 30*24*time.Hour)); err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("jobs: %w", err)
+	}
+	if cfg.EdgeEnabled {
+		edgeManager, err := edge.NewManager(edge.ManagerConfig{
+			Store: st, Secrets: secSvc, Runtime: rtDriver, Audit: al,
+			PublicURL: cfg.PublicURL, AdminEmail: cfg.EdgeAdminEmail, ACMEEmail: cfg.ACMEEmail,
+			Image: cfg.EdgeImage, InternalDomain: cfg.InternalDomain,
+			InternalIngressListen: cfg.IngressHTTPListen, TrustedProxies: cfg.EdgeTrustedProxies,
+		})
+		if err != nil {
+			_ = st.Close()
+			return nil, fmt.Errorf("edge: %w", err)
+		}
+		for _, h := range []jobs.Handler{edge.NewBootstrapJob(edgeManager), edge.NewSyncJob(edgeManager), edge.NewHealthJob(edgeManager)} {
+			if err := sched.Register(h); err != nil {
+				_ = st.Close()
+				return nil, fmt.Errorf("jobs: %w", err)
+			}
+		}
 	}
 	return controller.New(controller.Deps{Store: st, Settings: setSvc, Audit: al, Ops: ops, Resources: rsvc, Catalog: cat, DBStudio: dbstudio.NewReconciler(st, rsvc, secSvc), Jobs: sched}), nil
 }

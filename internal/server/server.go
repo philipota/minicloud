@@ -216,6 +216,12 @@ func New(cfg Config, deps Deps) (*Server, error) {
 func (s *Server) Handler() http.Handler { return s.cloudSDKRouting(s.security(s.mux)) }
 func (s *Server) security(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestID := sanitizeRequestID(r.Header.Get("X-Request-ID"))
+		if requestID == "" {
+			requestID = newServerRequestID()
+		}
+		r = r.WithContext(context.WithValue(r.Context(), requestIDContextKey{}, requestID))
+		w.Header().Set("X-Request-ID", requestID)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
@@ -373,9 +379,19 @@ func (s *Server) forbid(w http.ResponseWriter, p auth.Principal, action rbac.Act
 	return true
 }
 func (s *Server) record(r *http.Request, p auth.Principal, tenantUID, projectUID, action, targetUID, targetKind, result string, details map[string]any) {
-	if s.deps.Audit != nil {
-		_ = s.deps.Audit.Record(r.Context(), domain.AuditEvent{TenantUID: tenantUID, ProjectUID: projectUID, ActorUID: p.UID, Action: action, TargetUID: targetUID, TargetKind: targetKind, Result: result, Details: details})
+	if s.deps.Audit == nil {
+		return
 	}
+	auditDetails := map[string]any{}
+	for k, v := range details {
+		auditDetails[k] = v
+	}
+	if _, exists := auditDetails["requestId"]; !exists {
+		if id := requestIDFromContext(r.Context()); id != "" {
+			auditDetails["requestId"] = id
+		}
+	}
+	_ = s.deps.Audit.Record(r.Context(), domain.AuditEvent{TenantUID: tenantUID, ProjectUID: projectUID, ActorUID: p.UID, Action: action, TargetUID: targetUID, TargetKind: targetKind, Result: result, Details: auditDetails})
 }
 
 func (s *Server) routes() {

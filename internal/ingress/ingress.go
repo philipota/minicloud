@@ -2,12 +2,14 @@ package ingress
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -57,6 +59,8 @@ type Server struct {
 	internalDomains []string
 	pki             *pki.Manager
 	ctx             context.Context
+	trustedProxies  []*net.IPNet
+	staticRoutes    map[string]string
 }
 
 type Config struct {
@@ -78,6 +82,175 @@ var hostRE = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
 
 func New() *Server {
 	return &Server{routes: map[string]*route{}, managed: map[string]bool{}, internalCerts: map[string]*tls.Certificate{}}
+}
+
+// ConfigureTrustedProxies declares the proxy networks whose X-Forwarded-* and
+// X-Request-ID headers are trusted. Loopback is appropriate when the only
+// caller is the local Corvus edge; direct clients never get to spoof headers.
+func (s *Server) ConfigureTrustedProxies(entries []string) error {
+	nets := make([]*net.IPNet, 0, len(entries))
+	for _, raw := range entries {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		if strings.Contains(raw, "/") {
+			_, ipnet, err := net.ParseCIDR(raw)
+			if err != nil || ipnet == nil {
+				return fmt.Errorf("proxy de confiance invalide: %q", raw)
+			}
+			nets = append(nets, ipnet)
+			continue
+		}
+		ip := net.ParseIP(raw)
+		if ip == nil {
+			return fmt.Errorf("proxy de confiance invalide: %q", raw)
+		}
+		bits := 128
+		if v4 := ip.To4(); v4 != nil {
+			ip = v4
+			bits = 32
+		}
+		nets = append(nets, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
+	}
+	s.mu.Lock()
+	s.trustedProxies = nets
+	s.mu.Unlock()
+	return nil
+}
+
+// SetStaticRoutes registers platform hosts (for example the control-plane
+// public URL) that are merged with store-derived routes on every sync.
+func (s *Server) SetStaticRoutes(routes map[string]string) error {
+	validated := map[string]string{}
+	for host, target := range routes {
+		rt, err := newRoute(host, target)
+		if err != nil {
+			return err
+		}
+		if _, exists := validated[rt.host]; exists {
+			return fmt.Errorf("hôte statique dupliqué: %q", rt.host)
+		}
+		validated[rt.host] = target
+	}
+	s.mu.Lock()
+	s.staticRoutes = validated
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *Server) staticRoutesSnapshot() map[string]string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make(map[string]string, len(s.staticRoutes))
+	for host, target := range s.staticRoutes {
+		out[host] = target
+	}
+	return out
+}
+
+func (s *Server) isTrustedProxy(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, network := range s.trustedProxies {
+		if network.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+var requestIDRE = regexp.MustCompile(`^[A-Za-z0-9._-]{8,128}$`)
+
+func isValidRequestID(id string) bool { return requestIDRE.MatchString(id) }
+
+func newRequestID() string {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return fmt.Sprintf("mc-%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(buf)
+}
+
+func remoteIPFrom(addr string) net.IP {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(addr))
+	if err != nil {
+		host = strings.TrimSpace(addr)
+	}
+	return net.ParseIP(strings.Trim(host, "[]"))
+}
+
+// prepareForwardedHeaders enforces the ingress trust boundary and returns the
+// request id propagated to the upstream and audit trail.
+func (s *Server) prepareForwardedHeaders(r *http.Request) string {
+	remoteIP := remoteIPFrom(r.RemoteAddr)
+	trusted := remoteIP != nil && s.isTrustedProxy(remoteIP)
+	requestID := ""
+	if trusted {
+		if candidate := strings.TrimSpace(r.Header.Get("X-Request-ID")); isValidRequestID(candidate) {
+			requestID = candidate
+		}
+	}
+	if requestID == "" {
+		requestID = newRequestID()
+	}
+	r.Header.Set("X-Request-ID", requestID)
+	r.Header.Del("Forwarded")
+
+	if trusted {
+		chain := splitAndValidateIPs(r.Header.Get("X-Forwarded-For"))
+		if len(chain) == 0 {
+			chain = []string{remoteIP.String()}
+		}
+		r.Header.Set("X-Forwarded-For", strings.Join(chain, ", "))
+		r.Header.Set("X-Real-IP", chain[0])
+		proto := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")))
+		if proto != "http" && proto != "https" {
+			proto = "http"
+			if r.TLS != nil {
+				proto = "https"
+			}
+		}
+		r.Header.Set("X-Forwarded-Proto", proto)
+		host := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
+		if host == "" || strings.ContainsAny(host, "\r\n") {
+			host = r.Host
+		}
+		r.Header.Set("X-Forwarded-Host", host)
+		return requestID
+	}
+	clientIP := ""
+	if remoteIP != nil {
+		clientIP = remoteIP.String()
+	}
+	r.Header.Set("X-Forwarded-For", clientIP)
+	r.Header.Set("X-Real-IP", clientIP)
+	proto := "http"
+	if r.TLS != nil {
+		proto = "https"
+	}
+	r.Header.Set("X-Forwarded-Proto", proto)
+	r.Header.Set("X-Forwarded-Host", r.Host)
+	return requestID
+}
+
+func splitAndValidateIPs(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		ip := net.ParseIP(strings.TrimSpace(part))
+		if ip == nil {
+			return nil
+		}
+		out = append(out, ip.String())
+	}
+	return out
 }
 
 // ConfigureInternalCA enables control-plane TLS for hosts matching one of the
@@ -217,6 +390,18 @@ func newRoute(host, target string) (route, error) {
 		return route{}, fmt.Errorf("cible invalide: %q", target)
 	}
 	proxy := httputil.NewSingleHostReverseProxy(u)
+	proxy.Director = nil
+	proxy.Rewrite = func(pr *httputil.ProxyRequest) {
+		pr.SetURL(u)
+		pr.Out.Host = pr.In.Host
+		// ReverseProxy deletes these headers before calling Rewrite; restore the
+		// sanitized values prepared by the ingress trust-boundary handler.
+		for _, name := range []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-IP", "X-Request-ID"} {
+			if values := pr.In.Header.Values(name); len(values) > 0 {
+				pr.Out.Header[name] = append([]string(nil), values...)
+			}
+		}
+	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		http.Error(w, "service indisponible", http.StatusBadGateway)
 	}
@@ -402,6 +587,8 @@ func (s *Server) RemoveRoute(host string) error {
 
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestID := s.prepareForwardedHeaders(r)
+		w.Header().Set("X-Request-ID", requestID)
 		if r.URL.Path == "/healthz" {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(200)

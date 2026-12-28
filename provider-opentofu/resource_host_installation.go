@@ -78,6 +78,13 @@ func resourceHostInstallation() *schema.Resource {
 			"database_dsn_file": {Type: schema.TypeString, Optional: true, ForceNew: true, Description: "File containing the external database DSN"},
 			"app_user":          {Type: schema.TypeString, Optional: true, Description: "Unix account owning container-generated files"},
 			"app_group":         {Type: schema.TypeString, Optional: true, Description: "Unix group owning container-generated files"},
+			"edge_enabled":      {Type: schema.TypeBool, Optional: true, Default: true, Description: "Enable automatic Corvus public edge protecting all public services"},
+			"edge_image":        {Type: schema.TypeString, Optional: true, Description: "Pinned Corvus gateway container image"},
+			"edge_trusted_proxies": {
+				Type: schema.TypeList, Optional: true, Elem: &schema.Schema{Type: schema.TypeString},
+				Description: "Trusted upstream proxy IP/CIDR forwarding real client IPs to Corvus",
+			},
+			"edge_admin_email": {Type: schema.TypeString, Optional: true, Description: "Corvus bootstrap admin email"},
 			"service_state": {
 				Type:         schema.TypeString,
 				Optional:     true,
@@ -376,6 +383,18 @@ func hostInstallationArgs(d *schema.ResourceData, archivePath, version, sha stri
 	add("--database-dsn-file", d.Get("database_dsn_file"))
 	add("--app-user", d.Get("app_user"))
 	add("--app-group", d.Get("app_group"))
+	if enabled, ok := d.Get("edge_enabled").(bool); ok && !enabled {
+		args = append(args, "--no-edge")
+	}
+	add("--edge-image", d.Get("edge_image"))
+	if list, ok := d.Get("edge_trusted_proxies").([]any); ok {
+		for _, item := range list {
+			if v, ok := item.(string); ok && strings.TrimSpace(v) != "" {
+				args = append(args, "--edge-trusted-proxy", strings.TrimSpace(v))
+			}
+		}
+	}
+	add("--edge-admin-email", d.Get("edge_admin_email"))
 	add("--archive", archivePath)
 	add("--sha256", sha)
 	add("--version", version)

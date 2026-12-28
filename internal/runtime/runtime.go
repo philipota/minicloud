@@ -7,6 +7,10 @@ type Port struct {
 	ContainerPort int    `json:"containerPort"`
 	HostPort      int    `json:"hostPort,omitempty"`
 	Protocol      string `json:"protocol,omitempty"`
+	// BindAddress is the host interface used when publishing the port. Empty
+	// keeps the safe default 127.0.0.1; public edge workloads may explicitly
+	// bind 0.0.0.0.
+	BindAddress string `json:"bindAddress,omitempty"`
 }
 
 type Volume struct {
@@ -22,23 +26,31 @@ type FileMount struct {
 }
 
 type ServiceSpec struct {
-	ResourceUID   string            `json:"resourceUid"`
-	Name          string            `json:"name"`
-	Image         string            `json:"image"`
-	Command       []string          `json:"command,omitempty"`
-	Args          []string          `json:"args,omitempty"`
-	Env           map[string]string `json:"env,omitempty"`
-	SecretEnv     map[string]string `json:"-"`
-	Files         []FileMount       `json:"-"`
-	WorkingDir    string            `json:"workingDir,omitempty"`
-	User          string            `json:"user,omitempty"`
-	Ports         []Port            `json:"ports,omitempty"`
-	Volumes       []Volume          `json:"volumes,omitempty"`
-	CPUMillicores int               `json:"cpuMillicores,omitempty"`
-	MemoryMB      int               `json:"memoryMb,omitempty"`
-	HostNetwork   bool              `json:"hostNetwork,omitempty"`
-	NativeTLS     bool              `json:"nativeTls,omitempty"`
-	Capabilities  []string          `json:"capabilities,omitempty"`
+	ResourceUID            string            `json:"resourceUid"`
+	Name                   string            `json:"name"`
+	Image                  string            `json:"image"`
+	Command                []string          `json:"command,omitempty"`
+	Args                   []string          `json:"args,omitempty"`
+	Env                    map[string]string `json:"env,omitempty"`
+	SecretEnv              map[string]string `json:"-"`
+	Files                  []FileMount       `json:"-"`
+	WorkingDir             string            `json:"workingDir,omitempty"`
+	User                   string            `json:"user,omitempty"`
+	Ports                  []Port            `json:"ports,omitempty"`
+	Volumes                []Volume          `json:"volumes,omitempty"`
+	CPUMillicores          int               `json:"cpuMillicores,omitempty"`
+	MemoryMB               int               `json:"memoryMb,omitempty"`
+	HostNetwork            bool              `json:"hostNetwork,omitempty"`
+	NativeTLS              bool              `json:"nativeTls,omitempty"`
+	Capabilities           []string          `json:"capabilities,omitempty"`
+	ReadOnlyRootFS         bool              `json:"readOnlyRootfs,omitempty"`
+	NoNewPrivileges        bool              `json:"noNewPrivileges,omitempty"`
+	Tmpfs                  []string          `json:"tmpfs,omitempty"`
+	DisableIdentitySidecar bool              `json:"disableIdentitySidecar,omitempty"`
+	// VolumeOwner optionally overrides the owner of persistent volume
+	// directories using a numeric uid:gid pair (for hardened images such as
+	// Corvus running as 10001:10001).
+	VolumeOwner string `json:"volumeOwner,omitempty"`
 }
 
 type ObservedState struct {

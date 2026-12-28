@@ -200,3 +200,70 @@ func TestOpenServerAndControllerPropagateRuntimeConfigErrors(t *testing.T) {
 		t.Fatal("OpenController accepted incomplete shared-service config")
 	}
 }
+
+func TestBootstrapEdgeConfigForcesInternalIngressAndPinnedDefaults(t *testing.T) {
+	ctx := context.Background()
+	dir := filepath.Join(t.TempDir(), "state")
+	_, err := Bootstrap(ctx, Options{
+		StateDir: dir, ListenAddr: "127.0.0.1:9443", PublicURL: "https://cloud.example.test",
+		EdgeEnabled: true, IngressHTTPListen: "0.0.0.0:80", IngressHTTPSListen: "0.0.0.0:443",
+		ACMEEmail:          "admin@example.test",
+		EdgeTrustedProxies: []string{"10.0.0.0/8"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.EdgeEnabled {
+		t.Fatal("edgeEnabled not persisted")
+	}
+	if cfg.IngressHTTPListen != "127.0.0.1:18080" {
+		t.Fatalf("public ingress must be moved to internal loopback, got %q", cfg.IngressHTTPListen)
+	}
+	if cfg.IngressHTTPSListen != "" {
+		t.Fatalf("public HTTPS ingress must be disabled behind Corvus, got %q", cfg.IngressHTTPSListen)
+	}
+	if cfg.EdgeImage != "ghcr.io/corvus-gateway/gateway:1.12.2" {
+		t.Fatalf("edge image=%q", cfg.EdgeImage)
+	}
+	if len(cfg.EdgeTrustedProxies) != 1 || cfg.EdgeTrustedProxies[0] != "10.0.0.0/8" {
+		t.Fatalf("edge trusted proxies=%v", cfg.EdgeTrustedProxies)
+	}
+	if cfg.EdgeAdminEmail == "" || !strings.Contains(cfg.EdgeAdminEmail, "@") {
+		t.Fatalf("edge admin email=%q", cfg.EdgeAdminEmail)
+	}
+}
+
+func TestBootstrapEdgeConfigPreservesExplicitInternalLoopbackIngress(t *testing.T) {
+	ctx := context.Background()
+	dir := filepath.Join(t.TempDir(), "state")
+	_, err := Bootstrap(ctx, Options{
+		StateDir: dir, ListenAddr: "127.0.0.1:9443", PublicURL: "https://cloud.example.test",
+		EdgeEnabled: true, IngressHTTPListen: "127.0.0.1:18081",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.IngressHTTPListen != "127.0.0.1:18081" {
+		t.Fatalf("internal ingress listen changed to %q", cfg.IngressHTTPListen)
+	}
+}
+
+func TestBootstrapRejectsUnpinnedEdgeImage(t *testing.T) {
+	ctx := context.Background()
+	dir := filepath.Join(t.TempDir(), "state")
+	_, err := Bootstrap(ctx, Options{
+		StateDir: dir, ListenAddr: "127.0.0.1:9443", PublicURL: "https://cloud.example.test",
+		EdgeEnabled: true, EdgeImage: "ghcr.io/corvus-gateway/gateway:latest",
+	})
+	if err == nil || !strings.Contains(err.Error(), "épingl") {
+		t.Fatalf("unpinned edge image accepted: %v", err)
+	}
+}

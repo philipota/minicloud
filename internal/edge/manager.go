@@ -1,0 +1,347 @@
+package edge
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/philipota/minicloud/internal/audit"
+	"github.com/philipota/minicloud/internal/domain"
+	cloudruntime "github.com/philipota/minicloud/internal/runtime"
+	"github.com/philipota/minicloud/internal/store"
+)
+
+const (
+	SettingEdgeRuntime = "edge/runtime"
+	SettingEdgeSync    = "edge/sync"
+	SettingEdgeStatus  = "edge/status"
+)
+
+type ManagerConfig struct {
+	Store                 *store.Store
+	Secrets               SecretStore
+	Runtime               cloudruntime.Runtime
+	Adapter               EdgeGateway
+	Audit                 *audit.Logger
+	PublicURL             string
+	AdminURL              string
+	AdminEmail            string
+	ACMEEmail             string
+	Image                 string
+	InternalDomain        string
+	InternalIngressListen string
+	TrustedProxies        []string
+	HTTPClient            *http.Client
+	Now                   func() time.Time
+}
+
+type RuntimeState struct {
+	Provider    string    `json:"provider"`
+	ResourceUID string    `json:"resourceUid"`
+	Image       string    `json:"image,omitempty"`
+	Deployed    bool      `json:"deployed"`
+	Running     bool      `json:"running"`
+	Skipped     bool      `json:"skipped,omitempty"`
+	CheckedAt   time.Time `json:"checkedAt"`
+}
+
+type BootstrapOutcome struct {
+	Runtime  RuntimeState          `json:"runtime"`
+	Gateways []EdgeBootstrapResult `json:"gateways"`
+}
+
+type SyncOutcome struct {
+	Runtime RuntimeState   `json:"runtime"`
+	Desired EdgeDesired    `json:"desired"`
+	Result  EdgeSyncResult `json:"result"`
+}
+
+type EdgeStatus struct {
+	EdgeHealth
+	Runtime RuntimeState `json:"runtime"`
+	Error   string       `json:"error,omitempty"`
+}
+
+type runtimeSetting struct {
+	Fingerprint string    `json:"fingerprint"`
+	ResourceUID string    `json:"resourceUid"`
+	Image       string    `json:"image,omitempty"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+}
+
+type syncSetting struct {
+	Provider     string    `json:"provider"`
+	Revision     string    `json:"revision"`
+	Routes       int       `json:"routes"`
+	Exceptions   int       `json:"exceptions"`
+	DeploymentID int64     `json:"deploymentId,omitempty"`
+	SyncedAt     time.Time `json:"syncedAt"`
+}
+
+type Manager struct {
+	cfg         ManagerConfig
+	chain       EdgeChain
+	ingressHost string
+	ingressPort int
+}
+
+func NewManager(cfg ManagerConfig) (*Manager, error) {
+	if cfg.Store == nil {
+		return nil, errors.New("edge: store requis")
+	}
+	if cfg.Secrets == nil {
+		return nil, errors.New("edge: secret store requis")
+	}
+	if cfg.Runtime == nil {
+		return nil, errors.New("edge: runtime requis")
+	}
+	if strings.TrimSpace(cfg.Image) == "" {
+		cfg.Image = DefaultCorvusImage
+	}
+	if !DefaultCorvusImagePinned(cfg.Image) {
+		return nil, fmt.Errorf("edge: image Corvus non épinglée: %q", cfg.Image)
+	}
+	if err := cloudruntime.ValidateImageRef(cfg.Image); err != nil {
+		return nil, fmt.Errorf("edge: %w", err)
+	}
+	if strings.TrimSpace(cfg.AdminEmail) == "" {
+		cfg.AdminEmail = "edge@minicloud.local"
+	}
+	listen := strings.TrimSpace(cfg.InternalIngressListen)
+	if listen == "" {
+		listen = "127.0.0.1:18080"
+	}
+	host, portText, err := net.SplitHostPort(listen)
+	if err != nil {
+		return nil, fmt.Errorf("edge: ingress interne invalide %q: %w", listen, err)
+	}
+	port := outputPort(portText)
+	if port <= 0 || port > 65535 || port == 80 || port == 443 {
+		return nil, fmt.Errorf("edge: port ingress interne invalide %q", listen)
+	}
+	if ip := net.ParseIP(strings.TrimSpace(host)); ip == nil || !ip.IsLoopback() {
+		return nil, fmt.Errorf("edge: ingress interne doit être loopback, reçu %q", host)
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	adapter := cfg.Adapter
+	if adapter == nil {
+		adminURL := strings.TrimSpace(cfg.AdminURL)
+		if adminURL == "" {
+			adminURL = "https://" + CorvusAdminListen
+		}
+		adapter, err = NewCorvusAdapter(CorvusConfig{
+			BaseURL: adminURL, AdminEmail: cfg.AdminEmail, SecretStore: cfg.Secrets, HTTPClient: cfg.HTTPClient,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	chain := EdgeChain{Gateways: []EdgeGateway{adapter}}
+	return &Manager{cfg: cfg, chain: chain, ingressHost: host, ingressPort: port}, nil
+}
+
+func (m *Manager) audit(ctx context.Context, action, result string, details map[string]any) {
+	if m == nil || m.cfg.Audit == nil {
+		return
+	}
+	_ = m.cfg.Audit.Record(ctx, domain.AuditEvent{
+		ActorUID: "system", Action: action, TargetUID: CorvusResourceUID, TargetKind: "edge", Result: result, Details: details,
+	})
+}
+
+func (m *Manager) now() time.Time {
+	if m != nil && m.cfg.Now != nil {
+		return m.cfg.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func runtimeFingerprint(spec cloudruntime.ServiceSpec, setupToken string) string {
+	raw, _ := json.Marshal(spec)
+	h := sha256.New()
+	_, _ = h.Write(raw)
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(setupToken))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func (m *Manager) loadRuntimeSetting(ctx context.Context) (runtimeSetting, bool, error) {
+	raw, err := m.cfg.Store.GetSetting(ctx, SettingEdgeRuntime)
+	if errors.Is(err, store.ErrNotFound) {
+		return runtimeSetting{}, false, nil
+	}
+	if err != nil {
+		return runtimeSetting{}, false, err
+	}
+	var setting runtimeSetting
+	if err := json.Unmarshal(raw.Value, &setting); err != nil {
+		return setting, false, nil
+	}
+	return setting, true, nil
+}
+
+func (m *Manager) saveSetting(ctx context.Context, section string, value any) error {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return m.cfg.Store.SaveSetting(ctx, domain.Setting{Section: section, Value: raw, UpdatedBy: "edge"})
+}
+
+// EnsureRuntime creates the hardened Corvus workload when needed and leaves it
+// untouched when the desired fingerprint matches and the workload is running.
+func (m *Manager) EnsureRuntime(ctx context.Context) (RuntimeState, error) {
+	state := RuntimeState{Provider: AdapterCorvus, ResourceUID: CorvusResourceUID, Image: m.cfg.Image, CheckedAt: m.now()}
+	setupToken, err := ensureEdgeSecret(ctx, m.cfg.Secrets, SecretRefCorvusSetupToken, 32)
+	if err != nil {
+		return state, err
+	}
+	if _, err := ensureEdgeSecret(ctx, m.cfg.Secrets, SecretRefCorvusAdminPassword, 32); err != nil {
+		return state, err
+	}
+	spec := CorvusContainerSpec(CorvusRuntimeConfig{SetupToken: setupToken, Image: m.cfg.Image})
+	fingerprint := runtimeFingerprint(spec, setupToken)
+	existing, hasExisting, err := m.loadRuntimeSetting(ctx)
+	if err != nil {
+		return state, err
+	}
+	if hasExisting && existing.Fingerprint == fingerprint {
+		obs, observeErr := m.cfg.Runtime.Observe(ctx, CorvusResourceUID)
+		if observeErr == nil && obs.Running {
+			state.Deployed = true
+			state.Running = true
+			state.Skipped = true
+			return state, nil
+		}
+	}
+	obs, err := m.cfg.Runtime.Ensure(ctx, spec)
+	if err != nil {
+		m.audit(ctx, "edge.runtime.deploy", "Failed", map[string]any{"image": m.cfg.Image, "error": "runtime ensure failed"})
+		return state, fmt.Errorf("edge: déploiement runtime Corvus: %w", err)
+	}
+	state.Deployed = true
+	state.Running = obs.Running
+	if err := m.saveSetting(ctx, SettingEdgeRuntime, runtimeSetting{
+		Fingerprint: fingerprint, ResourceUID: CorvusResourceUID, Image: m.cfg.Image, UpdatedAt: m.now(),
+	}); err != nil {
+		return state, err
+	}
+	m.audit(ctx, "edge.runtime.deploy", "Succeeded", map[string]any{"image": m.cfg.Image, "resourceUid": CorvusResourceUID})
+	return state, nil
+}
+
+func (m *Manager) Bootstrap(ctx context.Context) (BootstrapOutcome, error) {
+	outcome := BootstrapOutcome{}
+	runtimeState, err := m.EnsureRuntime(ctx)
+	if err != nil {
+		return outcome, err
+	}
+	outcome.Runtime = runtimeState
+	results, err := m.chain.Bootstrap(ctx)
+	if err != nil {
+		m.audit(ctx, "edge.bootstrap", "Failed", map[string]any{"error": "gateway bootstrap failed"})
+		return outcome, err
+	}
+	outcome.Gateways = results
+	m.audit(ctx, "edge.bootstrap", "Succeeded", map[string]any{"gateways": len(results)})
+	return outcome, nil
+}
+
+func (m *Manager) Desired(ctx context.Context) (EdgeDesired, error) {
+	return DesiredFromStore(ctx, m.cfg.Store, DesiredOptions{
+		PublicURL: m.cfg.PublicURL, InternalDomain: m.cfg.InternalDomain,
+		InternalUpstreamHost: m.ingressHost, InternalUpstreamPort: m.ingressPort,
+		ACMEEmail: m.cfg.ACMEEmail, TrustedProxies: m.cfg.TrustedProxies,
+		PlatformAdminEmail: m.cfg.AdminEmail,
+	})
+}
+
+func (m *Manager) Sync(ctx context.Context) (SyncOutcome, error) {
+	outcome := SyncOutcome{}
+	runtimeState, err := m.EnsureRuntime(ctx)
+	if err != nil {
+		return outcome, err
+	}
+	outcome.Runtime = runtimeState
+	desired, err := m.Desired(ctx)
+	if err != nil {
+		m.audit(ctx, "edge.sync", "Failed", map[string]any{"error": "desired state invalid"})
+		return outcome, err
+	}
+	outcome.Desired = desired
+	results, err := m.chain.Sync(ctx, desired)
+	if errors.Is(err, ErrNotBootstrapped) {
+		if _, berr := m.Bootstrap(ctx); berr != nil {
+			return outcome, berr
+		}
+		results, err = m.chain.Sync(ctx, desired)
+	}
+	if err != nil {
+		m.audit(ctx, "edge.sync", "Failed", map[string]any{"revision": desired.Revision, "routes": len(desired.Routes)})
+		return outcome, err
+	}
+	if len(results) == 0 {
+		return outcome, errors.New("edge: aucun gateway dans la chaîne")
+	}
+	outcome.Result = results[0]
+	if err := m.saveSetting(ctx, SettingEdgeSync, syncSetting{
+		Provider: outcome.Result.Provider, Revision: desired.Revision, Routes: len(desired.Routes),
+		Exceptions: len(desired.Exceptions), DeploymentID: outcome.Result.DeploymentID, SyncedAt: m.now(),
+	}); err != nil {
+		return outcome, err
+	}
+	m.audit(ctx, "edge.sync", "Succeeded", map[string]any{
+		"revision": desired.Revision, "routes": len(desired.Routes), "deploymentId": outcome.Result.DeploymentID,
+	})
+	return outcome, nil
+}
+
+func (m *Manager) runtimeSnapshot(ctx context.Context) RuntimeState {
+	state := RuntimeState{Provider: AdapterCorvus, ResourceUID: CorvusResourceUID, Image: m.cfg.Image, CheckedAt: m.now()}
+	obs, err := m.cfg.Runtime.Observe(ctx, CorvusResourceUID)
+	if err == nil {
+		state.Running = obs.Running
+		state.Deployed = obs.Running
+	}
+	return state
+}
+
+func (m *Manager) Health(ctx context.Context) (EdgeHealth, error) {
+	status := EdgeStatus{Runtime: m.runtimeSnapshot(ctx)}
+	results, err := m.chain.Health(ctx)
+	if err != nil {
+		status.Provider = AdapterCorvus
+		status.Available = false
+		status.Error = sanitizeCorvusMessage(err.Error())
+		status.CheckedAt = m.now()
+		_ = m.saveSetting(ctx, SettingEdgeStatus, status)
+		m.audit(ctx, "edge.health", "Failed", map[string]any{"error": status.Error})
+		return status.EdgeHealth, err
+	}
+	if len(results) == 0 {
+		err := errors.New("edge: aucun gateway dans la chaîne")
+		status.Provider = AdapterCorvus
+		status.Error = err.Error()
+		status.CheckedAt = m.now()
+		_ = m.saveSetting(ctx, SettingEdgeStatus, status)
+		return status.EdgeHealth, err
+	}
+	status.EdgeHealth = results[0]
+	if status.CheckedAt.IsZero() {
+		status.CheckedAt = m.now()
+	}
+	if err := m.saveSetting(ctx, SettingEdgeStatus, status); err != nil {
+		return status.EdgeHealth, err
+	}
+	m.audit(ctx, "edge.health", "Succeeded", map[string]any{"available": status.Available, "bans": status.Bans})
+	return status.EdgeHealth, nil
+}

@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -228,6 +229,16 @@ func main() {
 	}
 	if useIngress {
 		ing := ingress.New()
+		if cfg.EdgeEnabled {
+			if err := ing.ConfigureTrustedProxies([]string{"127.0.0.1/32", "::1/128"}); err != nil {
+				log.Printf("ingress: trusted proxies edge: %v", err)
+			}
+			if host := publicHostname(cfg.PublicURL); host != "" {
+				if err := ing.SetStaticRoutes(map[string]string{host: internalControlPlaneTarget(cfg.ListenAddr)}); err != nil {
+					log.Printf("ingress: route plateforme: %v", err)
+				}
+			}
+		}
 		internalDomains := splitInternalDomains(cfg.InternalDomain)
 		if pkiMgr != nil {
 			ing.ConfigureInternalCA(pkiMgr, internalDomains)
@@ -249,7 +260,11 @@ func main() {
 			}
 		}()
 		go ingress.SyncLoop(ctx, sharedStore, ing, 10*time.Second)
-		log.Printf("MiniCloud ingress listening (http=%s https=%s)", cfg.IngressHTTPListen, cfg.IngressHTTPSListen)
+		if cfg.EdgeEnabled {
+			log.Printf("MiniCloud ingress internal listening (http=%s) behind Corvus edge", cfg.IngressHTTPListen)
+		} else {
+			log.Printf("MiniCloud ingress listening (http=%s https=%s)", cfg.IngressHTTPListen, cfg.IngressHTTPSListen)
+		}
 	}
 	go func() {
 		<-ctx.Done()
@@ -264,4 +279,28 @@ func main() {
 	if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
+}
+
+func publicHostname(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if host == "localhost" || net.ParseIP(host) != nil {
+		return ""
+	}
+	return host
+}
+
+func internalControlPlaneTarget(listen string) string {
+	host, port, err := net.SplitHostPort(strings.TrimSpace(listen))
+	if err != nil || port == "" {
+		return "http://" + strings.TrimSpace(listen)
+	}
+	ip := net.ParseIP(host)
+	if host == "" || (ip != nil && ip.IsUnspecified()) || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port)
 }

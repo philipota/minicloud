@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/philipota/minicloud/internal/bootstrap"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/store"
 	"net/http"
@@ -553,5 +554,82 @@ func TestUpdatePreStartFailureRollsBackAndRestartsOld(t *testing.T) {
 	_, err := mgr.Update(context.Background(), InstallOptions{Prefix: prefix, Archive: a2})
 	if err == nil || !strings.Contains(err.Error(), "rollback incomplet") {
 		t.Fatalf("expected incomplete rollback error, got %v", err)
+	}
+}
+
+func TestInstallDefaultsToAutomaticCorvusEdgeWithInternalIngress(t *testing.T) {
+	dir := t.TempDir()
+	archive := makeRelease(t, filepath.Join(dir, "release"), "1.2.3")
+	prefix := filepath.Join(dir, "opt")
+	state := filepath.Join(dir, "state")
+	unitDir := filepath.Join(dir, "systemd")
+	mgr := &Manager{Runner: &fakeRunner{}}
+	st, err := mgr.Install(context.Background(), InstallOptions{
+		Prefix: prefix, StateDir: state, SystemdDir: unitDir, Archive: archive,
+		Listen: "127.0.0.1:19443", PublicURL: "https://cloud.example.test", NoStart: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Config.EdgeEnabled {
+		t.Fatalf("install must enable edge automatically: %+v", st.Config)
+	}
+	if st.Config.IngressHTTPListen != "127.0.0.1:18080" || st.Config.IngressHTTPSListen != "" {
+		t.Fatalf("ingress listen=%q https=%q", st.Config.IngressHTTPListen, st.Config.IngressHTTPSListen)
+	}
+	if st.Config.EdgeImage != "ghcr.io/corvus-gateway/gateway:1.12.2" {
+		t.Fatalf("edge image=%q", st.Config.EdgeImage)
+	}
+	cfg, err := bootstrap.LoadConfig(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.EdgeEnabled || cfg.IngressHTTPListen != "127.0.0.1:18080" || cfg.IngressHTTPSListen != "" {
+		t.Fatalf("bootstrap edge config=%+v", cfg)
+	}
+}
+
+func TestInstallCanExplicitlyDisableEdge(t *testing.T) {
+	dir := t.TempDir()
+	archive := makeRelease(t, filepath.Join(dir, "release"), "1.2.3")
+	prefix := filepath.Join(dir, "opt")
+	state := filepath.Join(dir, "state")
+	mgr := &Manager{Runner: &fakeRunner{}}
+	st, err := mgr.Install(context.Background(), InstallOptions{
+		Prefix: prefix, StateDir: state, SystemdDir: filepath.Join(dir, "systemd"), Archive: archive,
+		Listen: "127.0.0.1:19443", PublicURL: "http://127.0.0.1:19443", IngressHTTPListen: "127.0.0.1:18080",
+		NoStart: true, NoEdge: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Config.EdgeEnabled {
+		t.Fatalf("--no-edge still enabled edge: %+v", st.Config)
+	}
+}
+
+func TestInstallUpgradeEnablesEdgeUnlessExplicitlyDisabled(t *testing.T) {
+	dir := t.TempDir()
+	archive := makeRelease(t, filepath.Join(dir, "release"), "1.2.3")
+	prefix := filepath.Join(dir, "opt")
+	state := filepath.Join(dir, "state")
+	mgr := &Manager{Runner: &fakeRunner{}}
+	if _, err := mgr.Install(context.Background(), InstallOptions{
+		Prefix: prefix, StateDir: state, SystemdDir: filepath.Join(dir, "systemd"), Archive: archive,
+		Listen: "127.0.0.1:19443", PublicURL: "https://cloud.example.test", NoStart: true, NoEdge: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// A subsequent reconfigure/upgrade without --no-edge migrates the legacy
+	// public ingress behind the automatic Corvus edge.
+	st, err := mgr.Install(context.Background(), InstallOptions{
+		Prefix: prefix, StateDir: state, SystemdDir: filepath.Join(dir, "systemd"), Archive: archive,
+		Listen: "127.0.0.1:19443", PublicURL: "https://cloud.example.test", NoStart: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Config.EdgeEnabled || st.Config.IngressHTTPListen != "127.0.0.1:18080" || st.Config.IngressHTTPSListen != "" {
+		t.Fatalf("upgrade did not migrate to edge: %+v", st.Config)
 	}
 }

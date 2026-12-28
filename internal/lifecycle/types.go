@@ -53,6 +53,10 @@ type InstallConfig struct {
 	DatabaseDSNFile             string   `json:"databaseDsnFile,omitempty"`
 	AppUser                     string   `json:"appUser,omitempty"`
 	AppGroup                    string   `json:"appGroup,omitempty"`
+	EdgeEnabled                 bool     `json:"edgeEnabled,omitempty"`
+	EdgeImage                   string   `json:"edgeImage,omitempty"`
+	EdgeTrustedProxies          []string `json:"edgeTrustedProxies,omitempty"`
+	EdgeAdminEmail              string   `json:"edgeAdminEmail,omitempty"`
 	Version                     string   `json:"version"`
 	InstalledAt                 string   `json:"installedAt,omitempty"`
 	UpdatedAt                   string   `json:"updatedAt,omitempty"`

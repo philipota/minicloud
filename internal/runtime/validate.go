@@ -2,12 +2,15 @@ package runtime
 
 import (
 	"fmt"
+	"net"
 	"regexp"
 	"strings"
 )
 
 var envKeyRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 var imageRefRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/@:+-]*$`)
+var volumeOwnerRE = regexp.MustCompile(`^[0-9]+:[0-9]+$`)
+var tmpfsRE = regexp.MustCompile(`^/[A-Za-z0-9._/-]+(:[A-Za-z0-9=.,-]+)?$`)
 
 // ValidateImageRef rejects image references that could be interpreted as Podman
 // options or contain whitespace/control characters. It deliberately stays
@@ -47,6 +50,21 @@ func ValidateServiceSpec(spec ServiceSpec) error {
 	}
 	if err := validateArgv("args", spec.Args); err != nil {
 		return err
+	}
+	if strings.TrimSpace(spec.VolumeOwner) != "" && !volumeOwnerRE.MatchString(strings.TrimSpace(spec.VolumeOwner)) {
+		return fmt.Errorf("propriétaire de volume invalide: %q", spec.VolumeOwner)
+	}
+	for _, mount := range spec.Tmpfs {
+		if len(mount) > 256 || !tmpfsRE.MatchString(mount) || strings.Contains(mount, "..") {
+			return fmt.Errorf("tmpfs invalide: %q", mount)
+		}
+	}
+	for _, port := range spec.Ports {
+		if bind := strings.TrimSpace(port.BindAddress); bind != "" {
+			if net.ParseIP(bind) == nil {
+				return fmt.Errorf("adresse d'écoute de port invalide: %q", port.BindAddress)
+			}
+		}
 	}
 	for key := range spec.Env {
 		if _, dup := spec.SecretEnv[key]; dup {

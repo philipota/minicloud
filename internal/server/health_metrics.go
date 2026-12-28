@@ -140,7 +140,7 @@ func (s *Server) observabilityHistory() *observability.ReportHistory {
 	return state.history
 }
 
-func (s *Server) observabilityHealthAggregator(tenantUID string) *observability.Aggregator {
+func (s *Server) observabilityHealthAggregator(ctx context.Context, tenantUID string) *observability.Aggregator {
 	pkiProbe := observability.NewPKIProbe(func(context.Context) ([]observability.CertificateMetadata, error) {
 		if s == nil || s.pki == nil {
 			return nil, context.Canceled
@@ -174,7 +174,11 @@ func (s *Server) observabilityHealthAggregator(tenantUID string) *observability.
 		}
 		return observability.ComponentStatus{Status: observability.StatusOK, Message: "comptes partagés actifs: " + itoa(int64(len(accounts)))}
 	}}
-	return observability.NewAggregator(observability.Options{Timeout: 2 * time.Second}, pkiProbe, storeProbe, sharedProbe)
+	probes := []observability.Probe{pkiProbe, storeProbe, sharedProbe}
+	if edgeProbe, ok := s.edgeHealthProbe(ctx); ok {
+		probes = append(probes, edgeProbe)
+	}
+	return observability.NewAggregator(observability.Options{Timeout: 2 * time.Second}, probes...)
 }
 
 // ObservabilityMetricsHandler returns the authenticated Prometheus text
@@ -218,7 +222,7 @@ func (s *Server) handleObservabilityMetrics(w http.ResponseWriter, r *http.Reque
 	if s.forbid(w, p, rbac.ActionSettingsRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}) {
 		return
 	}
-	report := s.observabilityHealthAggregator(p.TenantUID).Check(r.Context())
+	report := s.observabilityHealthAggregator(r.Context(), p.TenantUID).Check(r.Context())
 	payload := s.observabilityExporter().Render(report)
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -244,7 +248,7 @@ func (s *Server) handleHealthDetails(w http.ResponseWriter, r *http.Request) {
 	}
 
 	component := strings.TrimSpace(r.URL.Query().Get("component"))
-	report := s.observabilityHealthAggregator(p.TenantUID).Check(r.Context())
+	report := s.observabilityHealthAggregator(r.Context(), p.TenantUID).Check(r.Context())
 	history := s.observabilityHistory()
 	history.Add(report)
 

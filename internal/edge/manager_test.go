@@ -1,0 +1,310 @@
+package edge
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/philipota/minicloud/internal/jobs"
+	cloudruntime "github.com/philipota/minicloud/internal/runtime"
+	"github.com/philipota/minicloud/internal/store"
+)
+
+type fakeRuntime struct {
+	mu        sync.Mutex
+	ensures   int
+	observes  int
+	running   bool
+	lastSpec  cloudruntime.ServiceSpec
+	ensureErr error
+}
+
+func (f *fakeRuntime) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (cloudruntime.ObservedState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ensures++
+	f.lastSpec = spec
+	if f.ensureErr != nil {
+		return cloudruntime.ObservedState{}, f.ensureErr
+	}
+	f.running = true
+	return cloudruntime.ObservedState{Running: true, Unit: "minicloud-platform-edge-corvus.service"}, nil
+}
+
+func (f *fakeRuntime) Observe(ctx context.Context, resourceUID string) (cloudruntime.ObservedState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.observes++
+	return cloudruntime.ObservedState{Running: f.running}, nil
+}
+
+func (f *fakeRuntime) Delete(ctx context.Context, resourceUID string) error { return nil }
+func (f *fakeRuntime) Logs(ctx context.Context, resourceUID string, lines int) ([]string, error) {
+	return nil, nil
+}
+
+type fakeGateway struct {
+	mu              sync.Mutex
+	bootstrapCalls  int
+	syncCalls       int
+	healthCalls     int
+	lastDesired     EdgeDesired
+	bootstrapErr    error
+	syncErr         error
+	healthErr       error
+	health          EdgeHealth
+	notBootstrapped bool
+}
+
+func (f *fakeGateway) Provider() string { return "fake-edge" }
+func (f *fakeGateway) Bootstrap(ctx context.Context) (EdgeBootstrapResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.bootstrapCalls++
+	f.notBootstrapped = false
+	return EdgeBootstrapResult{Provider: "fake-edge", TokenVerified: true}, f.bootstrapErr
+}
+func (f *fakeGateway) Sync(ctx context.Context, desired EdgeDesired) (EdgeSyncResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.syncCalls++
+	f.lastDesired = desired
+	if f.notBootstrapped {
+		return EdgeSyncResult{}, ErrNotBootstrapped
+	}
+	return EdgeSyncResult{Provider: "fake-edge", Revision: desired.Revision, Routes: len(desired.Routes), Exceptions: len(desired.Exceptions), DeploymentID: 42}, f.syncErr
+}
+func (f *fakeGateway) Health(ctx context.Context) (EdgeHealth, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.healthCalls++
+	h := f.health
+	if h.Provider == "" {
+		h = EdgeHealth{Provider: "fake-edge", Available: true, Version: "1.0.0", CheckedAt: time.Now().UTC()}
+	}
+	return h, f.healthErr
+}
+func (f *fakeGateway) Rollback(ctx context.Context, versionID int64) error { return nil }
+
+func testManagerConfig(t *testing.T) (ManagerConfig, *fakeRuntime, *fakeGateway, *store.Store) {
+	t.Helper()
+	secStore := newEdgeTestStore(t)
+	sec := newTestSecretService(t)
+	rt := &fakeRuntime{running: false}
+	gw := &fakeGateway{notBootstrapped: true}
+	cfg := ManagerConfig{
+		Store: secStore.st, Secrets: sec, Runtime: rt, Adapter: gw,
+		PublicURL: "https://minicloud.example.test", InternalDomain: "home.lab",
+		InternalIngressListen: "127.0.0.1:18080", ACMEEmail: "admin@example.test",
+		AdminEmail: "edge@example.test", TrustedProxies: []string{"10.0.0.0/8"},
+	}
+	return cfg, rt, gw, secStore.st
+}
+
+func TestEdgeManagerBootstrapDeploysHardenedRuntimeOnceAndStoresSecrets(t *testing.T) {
+	ctx := context.Background()
+	cfg, rt, gw, st := testManagerConfig(t)
+	mgr, err := NewManager(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := mgr.Bootstrap(ctx)
+	if err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	if res.Runtime.ResourceUID != CorvusResourceUID || !res.Runtime.Deployed {
+		t.Fatalf("runtime state=%+v", res.Runtime)
+	}
+	if gw.bootstrapCalls != 1 || rt.ensures != 1 {
+		t.Fatalf("bootstrap calls: gateway=%d runtime=%d", gw.bootstrapCalls, rt.ensures)
+	}
+	spec := rt.lastSpec
+	if !spec.ReadOnlyRootFS || !spec.NoNewPrivileges || !spec.DisableIdentitySidecar || !spec.HostNetwork || spec.User != "10001:10001" {
+		t.Fatalf("deployed spec is not hardened: %+v", spec)
+	}
+	setupToken, err := cfg.Secrets.Reveal(ctx, "", SecretRefCorvusSetupToken)
+	if err != nil || len(setupToken) < 12 {
+		t.Fatalf("setup token missing len=%d err=%v", len(setupToken), err)
+	}
+	if _, err := cfg.Secrets.Reveal(ctx, "", SecretRefCorvusAdminPassword); err != nil {
+		t.Fatalf("admin password missing: %v", err)
+	}
+	content := ""
+	for _, f := range spec.Files {
+		if f.Path == "/run/secrets/corvus_setup_token" {
+			content = f.Content
+		}
+	}
+	if content != string(setupToken) {
+		t.Fatalf("deployed secret file does not match KeyVault setup token")
+	}
+	// Second bootstrap is idempotent: no restart/redeploy while running with same fingerprint.
+	res2, err := mgr.Bootstrap(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt.ensures != 1 || !res2.Runtime.Skipped {
+		t.Fatalf("second bootstrap redeployed: ensures=%d state=%+v", rt.ensures, res2.Runtime)
+	}
+	if gw.bootstrapCalls != 2 {
+		t.Fatalf("gateway bootstrap should still verify token: calls=%d", gw.bootstrapCalls)
+	}
+	// Drift: runtime stopped -> Ensure is called again.
+	rt.mu.Lock()
+	rt.running = false
+	rt.mu.Unlock()
+	res3, err := mgr.Bootstrap(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt.ensures != 2 || res3.Runtime.Skipped {
+		t.Fatalf("stopped runtime was not reconciled: ensures=%d state=%+v", rt.ensures, res3.Runtime)
+	}
+	_ = st
+}
+
+func TestEdgeManagerRejectsPublicOrPrivilegedIngressPort(t *testing.T) {
+	for _, listen := range []string{"127.0.0.1:80", "127.0.0.1:443", "0.0.0.0:18080"} {
+		cfg, _, _, _ := testManagerConfig(t)
+		cfg.InternalIngressListen = listen
+		if _, err := NewManager(cfg); err == nil {
+			t.Fatalf("unsafe internal ingress listen accepted: %q", listen)
+		}
+	}
+}
+
+func TestEdgeManagerRuntimeFingerprintChangesWithImageAndSecretRotation(t *testing.T) {
+	ctx := context.Background()
+	cfg, rt, _, _ := testManagerConfig(t)
+	mgr, err := NewManager(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.EnsureRuntime(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.EnsureRuntime(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if rt.ensures != 1 {
+		t.Fatalf("ensures=%d want 1", rt.ensures)
+	}
+	cfg.Image = "ghcr.io/corvus-gateway/gateway:1.12.3"
+	cfg2 := cfg
+	mgr2, err := NewManager(cfg2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr2.EnsureRuntime(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if rt.ensures != 2 {
+		t.Fatalf("image change did not redeploy: ensures=%d", rt.ensures)
+	}
+	if rt.lastSpec.Image != cfg.Image {
+		t.Fatalf("image=%q want %q", rt.lastSpec.Image, cfg.Image)
+	}
+}
+
+func TestEdgeManagerSyncBuildsDesiredStateAndBootstrapsOnDemand(t *testing.T) {
+	ctx := context.Background()
+	cfg, rt, gw, st := testManagerConfig(t)
+	ts := &testStore{st: st, tenantUIDs: map[string]string{}}
+	ts.addTenant(t, "acme")
+	ts.addResource(t, "acme", "zone-acme", "network", "dns-zone", "zone", `{"domain":"acme.example"}`, map[string]any{"zone": "acme.example"})
+	ts.addResource(t, "acme", "app-acme", "compute", "container-app", "web", `{"image":"nginx:1.29","exposure":"public","host":"app.acme.example"}`, map[string]any{"host": "127.0.0.1", "port": float64(20001)})
+	mgr, err := NewManager(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := mgr.Sync(ctx)
+	if err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if rt.ensures != 1 {
+		t.Fatalf("sync should ensure runtime: ensures=%d", rt.ensures)
+	}
+	// First sync hit ErrNotBootstrapped, so manager bootstrapped then retried.
+	if gw.bootstrapCalls != 1 || gw.syncCalls != 2 {
+		t.Fatalf("calls bootstrap=%d sync=%d", gw.bootstrapCalls, gw.syncCalls)
+	}
+	desired := gw.lastDesired
+	if len(desired.Routes) != 2 {
+		t.Fatalf("routes=%+v", desired.Routes)
+	}
+	for _, r := range desired.Routes {
+		if r.UpstreamHost != "127.0.0.1" || r.UpstreamPort != 18080 {
+			t.Fatalf("route %s upstream=%s:%d", r.Host, r.UpstreamHost, r.UpstreamPort)
+		}
+	}
+	if res.Result.Routes != 2 || res.Result.DeploymentID != 42 {
+		t.Fatalf("sync result=%+v", res)
+	}
+	// Persist last sync metadata for observability.
+	raw, err := st.GetSetting(ctx, SettingEdgeSync)
+	if err != nil {
+		t.Fatalf("sync setting: %v", err)
+	}
+	var saved map[string]any
+	if err := json.Unmarshal(raw.Value, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved["revision"] != desired.Revision {
+		t.Fatalf("saved sync=%v", saved)
+	}
+}
+
+func TestEdgeManagerHealthAndJobsStoreStatus(t *testing.T) {
+	ctx := context.Background()
+	cfg, _, gw, st := testManagerConfig(t)
+	gw.notBootstrapped = false
+	gw.health = EdgeHealth{Provider: "fake-edge", Available: true, Version: "1.2.3", Bans: 4, Certificates: 2, ConfigVersion: "7", CheckedAt: time.Now().UTC()}
+	mgr, err := NewManager(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bootstrapJob := NewBootstrapJob(mgr)
+	syncJob := NewSyncJob(mgr)
+	healthJob := NewHealthJob(mgr)
+	for _, h := range []interface {
+		Name() string
+		DefaultInterval() time.Duration
+		Scopes(context.Context) ([]jobs.Scope, error)
+	}{bootstrapJob, syncJob, healthJob} {
+		scopes, err := h.Scopes(ctx)
+		if err != nil || len(scopes) != 1 || scopes[0].Key != "platform" {
+			t.Fatalf("%s scopes=%v err=%v", h.Name(), scopes, err)
+		}
+	}
+	if bootstrapJob.Name() != "edge-bootstrap" || syncJob.Name() != "edge-sync" || healthJob.Name() != "edge-health" {
+		t.Fatalf("job names=%q %q %q", bootstrapJob.Name(), syncJob.Name(), healthJob.Name())
+	}
+	if _, err := bootstrapJob.Run(ctx, jobs.Scope{Key: "platform"}, ""); err != nil {
+		t.Fatalf("bootstrap job: %v", err)
+	}
+	if _, err := syncJob.Run(ctx, jobs.Scope{Key: "platform"}, ""); err != nil {
+		t.Fatalf("sync job: %v", err)
+	}
+	res, err := healthJob.Run(ctx, jobs.Scope{Key: "platform"}, "")
+	if err != nil || res.Succeeded != 1 {
+		t.Fatalf("health job res=%+v err=%v", res, err)
+	}
+	setting, err := st.GetSetting(ctx, SettingEdgeStatus)
+	if err != nil {
+		t.Fatalf("health setting: %v", err)
+	}
+	if !strings.Contains(string(setting.Value), `"version":"1.2.3"`) || !strings.Contains(string(setting.Value), `"bans":4`) {
+		t.Fatalf("stored health=%s", setting.Value)
+	}
+	if strings.Contains(string(setting.Value), "cvs_") {
+		t.Fatalf("health setting leaked token material: %s", setting.Value)
+	}
+	// Health failure must be surfaced and stored as unavailable, not panic.
+	gw.healthErr = ErrUnavailable
+	if res, err := healthJob.Run(ctx, jobs.Scope{Key: "platform"}, ""); err == nil || res.Failed != 1 {
+		t.Fatalf("health failure res=%+v err=%v", res, err)
+	}
+}
