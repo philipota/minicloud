@@ -218,8 +218,10 @@ func TestNotifyChannelResource(t *testing.T) {
 			t.Fatalf("notify %s schema=%+v", field, res.Schema[field])
 		}
 	}
-	if res.Schema["token_secret"] == nil || res.Schema["token_secret"].ForceNew {
-		t.Fatalf("notify token_secret schema=%+v", res.Schema["token_secret"])
+	for _, field := range []string{"token_secret", "admin_user", "admin_secret", "app_name"} {
+		if res.Schema[field] == nil || res.Schema[field].ForceNew {
+			t.Fatalf("notify %s schema=%+v", field, res.Schema[field])
+		}
 	}
 
 	var mu sync.Mutex
@@ -255,8 +257,10 @@ func TestNotifyChannelResource(t *testing.T) {
 		kind, _ := body["type"].(string)
 		target, _ := body["target"].(string)
 		ch := map[string]any{"name": name, "type": kind, "target": target}
-		if tokenSecret, _ := body["tokenSecret"].(string); tokenSecret != "" {
-			ch["tokenSecret"] = tokenSecret
+		for _, key := range []string{"tokenSecret", "adminUser", "adminSecret", "appName"} {
+			if value, _ := body[key].(string); value != "" {
+				ch[key] = value
+			}
 		}
 		channels[name] = ch
 		mu.Unlock()
@@ -285,7 +289,8 @@ func TestNotifyChannelResource(t *testing.T) {
 	d := schema.TestResourceDataRaw(t, res.Schema, map[string]any{
 		"project": "prod", "resource_group": "data", "resource": "alerts",
 		"name": "ops", "type": "webhook", "target": "https://example.test/hook",
-		"token_secret": "ntfy-token",
+		"token_secret": "ntfy-token", "admin_user": "minicloud",
+		"admin_secret": "gotify-admin-password", "app_name": "minicloud",
 	})
 	if diags := res.CreateContext(ctx, d, meta); diags.HasError() {
 		t.Fatalf("notify create diags=%v", diags)
@@ -294,22 +299,22 @@ func TestNotifyChannelResource(t *testing.T) {
 		t.Fatalf("notify create id=%q", d.Id())
 	}
 	mu.Lock()
-	if len(putParams) != 1 || putParams[0]["name"] != "ops" || putParams[0]["type"] != "webhook" || putParams[0]["target"] != "https://example.test/hook" || putParams[0]["tokenSecret"] != "ntfy-token" {
+	if len(putParams) != 1 || putParams[0]["name"] != "ops" || putParams[0]["type"] != "webhook" || putParams[0]["target"] != "https://example.test/hook" || putParams[0]["tokenSecret"] != "ntfy-token" || putParams[0]["adminUser"] != "minicloud" || putParams[0]["adminSecret"] != "gotify-admin-password" || putParams[0]["appName"] != "minicloud" {
 		mu.Unlock()
 		t.Fatalf("notify put params=%v", putParams)
 	}
 	mu.Unlock()
 
-	if diags := res.ReadContext(ctx, d, meta); diags.HasError() || d.Id() == "" || d.Get("type") != "webhook" || d.Get("target") != "https://example.test/hook" || d.Get("token_secret") != "ntfy-token" {
-		t.Fatalf("notify read id=%q type=%q target=%q token_secret=%q diags=%v", d.Id(), d.Get("type"), d.Get("target"), d.Get("token_secret"), diags)
+	if diags := res.ReadContext(ctx, d, meta); diags.HasError() || d.Id() == "" || d.Get("type") != "webhook" || d.Get("target") != "https://example.test/hook" || d.Get("token_secret") != "ntfy-token" || d.Get("admin_user") != "minicloud" || d.Get("admin_secret") != "gotify-admin-password" || d.Get("app_name") != "minicloud" {
+		t.Fatalf("notify read id=%q type=%q target=%q token_secret=%q admin_user=%q admin_secret=%q app_name=%q diags=%v", d.Id(), d.Get("type"), d.Get("target"), d.Get("token_secret"), d.Get("admin_user"), d.Get("admin_secret"), d.Get("app_name"), diags)
 	}
 
 	// Server-side drift of channel target is reflected by Read.
 	mu.Lock()
 	channels["ops"] = map[string]any{"name": "ops", "type": "email", "target": "ops@example.test"}
 	mu.Unlock()
-	if diags := res.ReadContext(ctx, d, meta); diags.HasError() || d.Get("type") != "email" || d.Get("target") != "ops@example.test" || d.Get("token_secret") != "" {
-		t.Fatalf("notify drift read type=%q target=%q token_secret=%q diags=%v", d.Get("type"), d.Get("target"), d.Get("token_secret"), diags)
+	if diags := res.ReadContext(ctx, d, meta); diags.HasError() || d.Get("type") != "email" || d.Get("target") != "ops@example.test" || d.Get("token_secret") != "" || d.Get("admin_user") != "" || d.Get("admin_secret") != "" || d.Get("app_name") != "" {
+		t.Fatalf("notify drift read type=%q target=%q token_secret=%q admin_user=%q admin_secret=%q app_name=%q diags=%v", d.Get("type"), d.Get("target"), d.Get("token_secret"), d.Get("admin_user"), d.Get("admin_secret"), d.Get("app_name"), diags)
 	}
 
 	// Update in place via put-channel.

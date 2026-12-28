@@ -268,9 +268,14 @@ Documentation complète : [docs/](README.md)
   `clear-messages`, API `GET/POST /api/v1/notify/{uid}/messages` avec RBAC et
   audit. Les canaux `ntfy` sont livrés en HTTP vers un backend ntfy (titre,
   message, jeton optionnel `tokenSecret` résolu depuis le KeyVault, exposé
-  côté OpenTofu par `minicloud_notify_channel.token_secret`) ; les
-  canaux `webhook` restent stockés sans livraison sortante. L'ancien alias
-  `notify/gotify` résout vers ce même backend natif.
+  côté OpenTofu par `minicloud_notify_channel.token_secret`). Les canaux
+  `gotify` publient en JSON vers `/message` avec l'en-tête `X-Gotify-Key` :
+  si `tokenSecret` n'existe pas encore, MiniCloud crée ou régénère
+  l'application Gotify via l'API admin (`adminUser` + `adminSecret` KeyVault,
+  action `bootstrap-gotify`), stocke le jeton chiffré dans les secrets de la
+  ressource Notify puis réessaie en cas de jeton révoqué. Les canaux `webhook`
+  restent stockés sans livraison sortante. L'ancien alias `notify/gotify`
+  résout vers ce même backend natif.
 - **MiniCloud KeyVault** (`security/keyvault`, backend natif sans conteneur) :
   coffre chiffré AES-GCM, actions `put-secret`/`rotate-secret` (nom + valeur),
   secrets versionnés consultables via `secrets/{nom}/reveal`,

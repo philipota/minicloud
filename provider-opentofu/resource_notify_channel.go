@@ -31,8 +31,10 @@ func resourceNotifyChannel() *schema.Resource {
 				"type":   d.Get("type").(string),
 				"target": d.Get("target").(string),
 			}
-			if tokenSecret, _ := d.Get("token_secret").(string); strings.TrimSpace(tokenSecret) != "" {
-				params["tokenSecret"] = strings.TrimSpace(tokenSecret)
+			for _, field := range [][2]string{{"token_secret", "tokenSecret"}, {"admin_user", "adminUser"}, {"admin_secret", "adminSecret"}, {"app_name", "appName"}} {
+				if value, _ := d.Get(field[0]).(string); strings.TrimSpace(value) != "" {
+					params[field[1]] = strings.TrimSpace(value)
+				}
 			}
 			if err := runResourceAction(ctx, m, d, "notify", "notify", resource, "put-channel", params); err != nil {
 				return diag.FromErr(err)
@@ -70,10 +72,9 @@ func resourceNotifyChannel() *schema.Resource {
 			if target, ok := channel["target"].(string); ok {
 				_ = d.Set("target", target)
 			}
-			if tokenSecret, ok := channel["tokenSecret"].(string); ok {
-				_ = d.Set("token_secret", tokenSecret)
-			} else {
-				_ = d.Set("token_secret", "")
+			for _, field := range [][2]string{{"tokenSecret", "token_secret"}, {"adminUser", "admin_user"}, {"adminSecret", "admin_secret"}, {"appName", "app_name"}} {
+				value, _ := channel[field[0]].(string)
+				_ = d.Set(field[1], value)
 			}
 			return nil
 		},
@@ -87,8 +88,10 @@ func resourceNotifyChannel() *schema.Resource {
 				"type":   d.Get("type").(string),
 				"target": d.Get("target").(string),
 			}
-			if tokenSecret, _ := d.Get("token_secret").(string); strings.TrimSpace(tokenSecret) != "" {
-				params["tokenSecret"] = strings.TrimSpace(tokenSecret)
+			for _, field := range [][2]string{{"token_secret", "tokenSecret"}, {"admin_user", "adminUser"}, {"admin_secret", "adminSecret"}, {"app_name", "appName"}} {
+				if value, _ := d.Get(field[0]).(string); strings.TrimSpace(value) != "" {
+					params[field[1]] = strings.TrimSpace(value)
+				}
 			}
 			if err := runResourceAction(ctx, m, d, "notify", "notify", d.Get("resource").(string), "put-channel", params); err != nil {
 				return diag.FromErr(err)
@@ -113,9 +116,12 @@ func resourceNotifyChannel() *schema.Resource {
 			"resource_group": {Type: schema.TypeString, Required: true, ForceNew: true},
 			"resource":       {Type: schema.TypeString, Required: true, ForceNew: true, Description: "Notify resource name"},
 			"name":           {Type: schema.TypeString, Required: true, ForceNew: true, Description: "Channel name"},
-			"type":           {Type: schema.TypeString, Required: true, Description: "Channel type (ntfy, webhook, email, inbox, ...)"},
-			"target":         {Type: schema.TypeString, Required: true, Description: "Channel target (for ntfy: topic URL, e.g. https://ntfy.example/topic)"},
-			"token_secret":   {Type: schema.TypeString, Optional: true, Description: "Optional KeyVault secret name containing the ntfy bearer token"},
+			"type":           {Type: schema.TypeString, Required: true, Description: "Channel type (ntfy, gotify, webhook, email, inbox, ...)"},
+			"target":         {Type: schema.TypeString, Required: true, Description: "Channel target (ntfy: topic URL; gotify: base URL or .../message URL)"},
+			"token_secret":   {Type: schema.TypeString, Optional: true, Description: "Secret name for the delivery token (ntfy KeyVault secret; gotify generated app token stored in the Notify resource)"},
+			"admin_user":     {Type: schema.TypeString, Optional: true, Description: "Gotify admin username used to auto-provision the application token"},
+			"admin_secret":   {Type: schema.TypeString, Optional: true, Description: "KeyVault secret name containing the Gotify admin password"},
+			"app_name":       {Type: schema.TypeString, Optional: true, Description: "Gotify application name created/reused for this channel (default minicloud)"},
 		},
 	}
 }
