@@ -110,10 +110,45 @@ Cette règle couvre :
   montés en lecture seule et les secrets de conteneur, qui sont `chown`és vers
   le compte configuré avant le démarrage ;
 - les bases managées MariaDB/PostgreSQL : le processus de base tourne avec ce
-  compte et le volume `<state-dir>/resources/control-plane-db-*/data` lui
-  appartient ;
+  compte et le volume `resources/control-plane-db-*/data` lui appartient ;
 - les archives de sauvegarde Runtime et la restauration des volumes, qui
   réappliquent ce propriétaire.
+
+Deux exceptions sont à connaître :
+
+- **Corvus edge en rootful** tourne volontairement avec `10001:10001` et son
+  volume `/data` appartient à `10001:10001` (image durcie). En rootless,
+  `keep-id` ramène ce volume sur le compte hôte `app`.
+- **`container-app` avec `spec.User` explicite** en rootful : le processus
+  utilise l'UID/GID demandé et peut créer des fichiers sous cet UID. Sans
+  override (cas nominal et exemple homelab), il reste sur `app`.
+
+```mermaid
+flowchart TD
+    CFG["system install<br/>--app-user app · --app-group app"] --> OWN["Compte propriétaire résolu<br/>UID/GID app par défaut"]
+    OWN --> VOL["Volumes hôtes<br/>state-dir/resources/uid/data<br/>chown app avant démarrage"]
+    OWN --> FILES["Fichiers montés en lecture seule<br/>state-dir/resources/uid/files<br/>chown app"]
+    OWN --> BKP["Sauvegardes et restaurations Runtime<br/>ChownTree récursif vers app"]
+
+    subgraph ROOTFUL["Podman rootful — service système"]
+      APP["Conteneurs standards<br/>--user appUid:appGid"] -->|écriture dans le volume| VOL
+      DBM["MariaDB / PostgreSQL managé<br/>--user appUid:appGid"] -->|écriture dans /data| VOL
+      WEB["web/static Caddy 2.10<br/>--user appUid:appGid"] -->|lecture /usr/share/caddy| FILES
+      CORVUS["Corvus edge durci<br/>--user 10001:10001"] -->|volume /data| CVDATA["Volume Corvus<br/>10001:10001<br/>exception rootful"]
+    end
+
+    subgraph ROOTLESS["Podman rootless — POC / développement"]
+      KEEP["--userns=keep-id:uid=uid,gid=gid<br/>mappe l'UID conteneur vers app"] --> HOSTAPP["Fichiers hôtes<br/>possédés par app"]
+    end
+
+    style CFG fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
+    style OWN fill:#dcfce7,stroke:#16a34a,color:#14532d
+    style VOL fill:#fef3c7,stroke:#d97706,color:#78350f
+    style FILES fill:#fef3c7,stroke:#d97706,color:#78350f
+    style BKP fill:#fef3c7,stroke:#d97706,color:#78350f
+    style CVDATA fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+    style HOSTAPP fill:#dcfce7,stroke:#16a34a,color:#14532d
+```
 
 Tous les conteneurs passent par **Podman** : chaque ressource et chaque base
 managée possède une unité systemd classique `minicloud-<uid>.service` écrite
@@ -466,10 +501,43 @@ administre automatiquement le gateway open source **Corvus**
 (`ghcr.io/corvus-gateway/gateway:1.12.2@sha256:84d97daad8759dbeca34e343d501f727b20b6ed4c04cbe830720389c8a347550`,
 tag lisible + digest OCI épinglés) comme unique point d'entrée public :
 
-```text
-Internet → Corvus (80/443, TLS/ACME, WAF, rate limits, autoban, challenge)
-         → ingress MiniCloud interne (loopback, HTTP)
-         → ressources publiques des tenants et control plane
+```mermaid
+flowchart LR
+    CLIENT["Clients Internet"] -->|HTTPS 443 / HTTP 80| CORVUS
+    subgraph HOST["Hôte MiniCloud"]
+      subgraph EDGE["Edge public — Podman host network · UID 10001"]
+        CORVUS["Corvus 1.12.2<br/>TLS/ACME · WAF · rate limits<br/>autoban · challenge"]
+        DATA[("Volume /data persistant<br/>sauvegarde chiffrée MCE1")]
+        ADMIN["Admin 127.0.0.1:9443<br/>Health 127.0.0.1:9200"]
+        CORVUS --- DATA
+        CORVUS --- ADMIN
+      end
+      subgraph CORE["MiniCloud interne — loopback uniquement"]
+        ING["Ingress Go interne<br/>127.0.0.1:18080<br/>timeouts par profil · corps max 512 MiB"]
+        API["Control plane<br/>API · portail · jobs"]
+        WORK["Ressources tenants<br/>conteneurs · volumes app"]
+        STATIC["web/static Caddy 2.10<br/>/usr/share/caddy"]
+        DB[("DB control plane<br/>SQLite ou MariaDB/PostgreSQL")]
+        ING -->|X-Forwarded-* · X-Request-ID| API
+        ING --> WORK
+        ING --> STATIC
+        API --- DB
+      end
+      CORVUS -->|HTTP loopback| ING
+      JOBS["Jobs edge<br/>bootstrap · sync · health · backup"]-. API admin loopback .-> CORVUS
+      JOBS-. état désiré et santé .-> ING
+      OBS["Scrape local /metrics<br/>loopback · settings/manage"]-.-> API
+    end
+
+    style CLIENT fill:#f1f5f9,stroke:#64748b,color:#0f172a
+    style CORVUS fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style DATA fill:#fef3c7,stroke:#d97706,color:#78350f
+    style ADMIN fill:#f3e8ff,stroke:#9333ea,color:#581c87
+    style ING fill:#ccfbf1,stroke:#0d9488,color:#134e4a
+    style API fill:#dcfce7,stroke:#16a34a,color:#14532d
+    style WORK fill:#fae8ff,stroke:#c026d3,color:#701a75
+    style STATIC fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
+    style JOBS fill:#ffedd5,stroke:#ea580c,color:#7c2d12
 ```
 
 - **Aucune opération manuelle** : le job `edge-bootstrap` génère le setup token,
@@ -568,6 +636,24 @@ Internet → Corvus (80/443, TLS/ACME, WAF, rate limits, autoban, challenge)
   `minicloudctl system edge-restore --state-dir DIR --file FILE --yes`
   (confirmation obligatoire, chemin limité à `<state-dir>/edge/backups`, audit
   `edge.restore`).
+
+```mermaid
+flowchart LR
+    J["Job edge-backup<br/>24 h · scope platform"] --> API["API admin Corvus<br/>export /data"]
+    API --> VAL["Validation archive<br/>gzip/tar + manifest.json<br/>limite 256 MiB"]
+    VAL --> ENC["Chiffrement AES-256-GCM<br/>clé KeyVault dédiée · en-tête MCE1"]
+    ENC --> STORE[("state-dir/edge/backups<br/>0600 · rétention 7")]
+    STORE --> CLI["minicloudctl system edge-restore<br/>--file … --yes"]
+    CLI --> DEC["Déchiffrement + validation<br/>chemin limité au dossier backups"]
+    DEC --> UP["Corvus /api/backup/restore<br/>+ confirmation"]
+    UP --> RST["Redémarrage runtime Podman<br/>Corvus applique la sauvegarde"]
+
+    style J fill:#ffedd5,stroke:#ea580c,color:#7c2d12
+    style ENC fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+    style STORE fill:#fef3c7,stroke:#d97706,color:#78350f
+    style CLI fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
+    style RST fill:#dcfce7,stroke:#16a34a,color:#14532d
+```
 - **Rollback de migration edge** : lors d'une installation/mise à jour avec
   edge actif, l'installateur attend que `edge/status` et `edge/sync` confirment
   un runtime sain et une synchronisation réussie
@@ -576,6 +662,28 @@ Internet → Corvus (80/443, TLS/ACME, WAF, rate limits, autoban, challenge)
   service avec les listeners ingress publics précédents. Les déploiements
   rootless Podman refusent explicitement les ports hôtes privilégiés et le
   mappage de propriétaire du volume `/data` reste compatible `keep-id`.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Op as Installateur / minicloudctl
+    participant Svc as minicloudd
+    participant Edge as Jobs edge
+    participant C as Corvus
+    Op->>Svc: Invalide edge/status et edge/sync (markEdgeStarting)
+    Op->>Svc: Démarre ou redémarre le service
+    Svc->>Edge: edge-bootstrap, edge-sync, edge-health
+    Edge->>C: Setup, synchronisation désirée, health
+    C-->>Edge: Déploiement actif et santé
+    Op->>Svc: Attend runtime sain et sync Succeeded (2 min max)
+    alt Edge prêt
+      Op-->>Op: Installation ou mise à jour réussie
+    else Échec ou timeout
+      Op->>C: Supprime unité et pod Corvus
+      Op->>Svc: Restaure l'ancien ingress public
+      Op-->>Op: Rollback transactionnel
+    end
+```
 - **Chaîne d'approvisionnement** : image Corvus épinglée par tag + digest OCI,
   image Caddy statique épinglée par tag + digest (`/usr/share/caddy` comme
   racine des fichiers `web/static`), SBOM CycloneDX versionnées dans
