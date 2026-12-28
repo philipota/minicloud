@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -203,6 +204,17 @@ func (s *Server) currentMaxBodyBytes() int64 {
 
 func (s *Server) configureProxyTransport(timeout time.Duration) {
 	transport := newProxyTransport(upstreamResponseHeaderTimeoutOrDefault(timeout))
+	s.mu.RLock()
+	m := s.pki
+	s.mu.RUnlock()
+	if m != nil {
+		if raw, err := m.TrustBundlePEM(); err == nil {
+			pool := x509.NewCertPool()
+			if pool.AppendCertsFromPEM(raw) {
+				transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}
+			}
+		}
+	}
 	s.mu.Lock()
 	s.transport = transport
 	for _, rt := range s.routes {
@@ -477,6 +489,7 @@ func (s *Server) ConfigureInternalCA(m *pki.Manager, domains []string) {
 	s.pki = m
 	s.internalDomains = normalized
 	s.mu.Unlock()
+	s.configureProxyTransport(DefaultUpstreamResponseHeaderTimeout)
 }
 
 func (s *Server) isInternalHost(host string) bool {
@@ -877,8 +890,11 @@ func newACMEConfig(ctx context.Context, cfg Config) (*certmagic.Config, *certmag
 
 func (s *Server) Run(ctx context.Context, cfg Config) error {
 	s.SetMaxBodyBytes(cfg.MaxBodyBytes)
-	s.configureProxyTransport(cfg.UpstreamResponseHeaderTimeout)
 	configureProfileTimeouts(s, cfg)
+	if cfg.PKI != nil || len(cfg.InternalDomains) > 0 {
+		s.ConfigureInternalCA(cfg.PKI, cfg.InternalDomains)
+	}
+	s.configureProxyTransport(cfg.UpstreamResponseHeaderTimeout)
 	handler := s.Handler()
 	useACME := cfg.ACMEEnabled || len(cfg.ACMEHosts) > 0
 	if cfg.HTTPSAddr == "" && !useACME && cfg.CertFile == "" {
@@ -893,9 +909,6 @@ func (s *Server) Run(ctx context.Context, cfg Config) error {
 			return err
 		}
 		return nil
-	}
-	if cfg.PKI != nil || len(cfg.InternalDomains) > 0 {
-		s.ConfigureInternalCA(cfg.PKI, cfg.InternalDomains)
 	}
 	s.mu.RLock()
 	hasInternal := s.pki != nil

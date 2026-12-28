@@ -360,7 +360,15 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 			return cloudruntime.ObservedState{}, err
 		}
 	}
-	tlsEnabled := !spec.HostNetwork && !spec.NativeTLS && len(spec.Ports) > 0
+	tlsEnabled := false
+	if !spec.HostNetwork && !spec.NativeTLS {
+		for _, p := range spec.Ports {
+			if !p.NoTLS {
+				tlsEnabled = true
+				break
+			}
+		}
+	}
 	var tlsCertDir, tlsConfigPath string
 	if tlsEnabled {
 		req := pki.ServerLeafRequest(spec.ResourceUID, d.internalDomain)
@@ -375,6 +383,9 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		}
 		var mappings []tlssidecar.Listener
 		for i, p := range spec.Ports {
+			if p.NoTLS {
+				continue
+			}
 			mappings = append(mappings, tlssidecar.Listener{
 				Listen: fmt.Sprintf("0.0.0.0:%d", tlssidecar.DefaultFirstPort+i),
 				Target: fmt.Sprintf("127.0.0.1:%d", p.ContainerPort),

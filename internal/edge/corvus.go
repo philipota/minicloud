@@ -656,7 +656,7 @@ func mapStrings(v any) []string {
 }
 
 func (a *CorvusAdapter) Sync(ctx context.Context, desired EdgeDesired) (EdgeSyncResult, error) {
-	result := EdgeSyncResult{Provider: AdapterCorvus, Revision: desired.Revision, Routes: len(desired.Routes), Exceptions: len(desired.Exceptions)}
+	result := EdgeSyncResult{Provider: AdapterCorvus, Revision: desired.Revision, Routes: len(desired.Routes), Streams: len(desired.Streams), Exceptions: len(desired.Exceptions)}
 	token, err := a.bearer(ctx)
 	if err != nil {
 		return result, err
@@ -846,6 +846,104 @@ func (a *CorvusAdapter) Sync(ctx context.Context, desired EdgeDesired) (EdgeSync
 		}
 	}
 
+	// 2b) Public TCP streams (MQTT TLS termination) use a certificate managed by
+	// the corresponding HTTP proxy host. Skip creation until that certificate
+	// has been issued; the recurring edge-sync job retries automatically.
+	var existingStreams []map[string]any
+	if _, err := a.doJSON(ctx, http.MethodGet, "/api/streams", nil, bearerAuth, &existingStreams); err != nil {
+		return failWithRollback("lecture des streams Corvus", err)
+	}
+	var certificates []map[string]any
+	if _, err := a.doJSON(ctx, http.MethodGet, "/api/certificates", nil, bearerAuth, &certificates); err != nil {
+		return failWithRollback("lecture des certificats Corvus", err)
+	}
+	validCertByDomain := map[string]int64{}
+	for _, cert := range certificates {
+		if status, _ := cert["status"].(string); !strings.EqualFold(strings.TrimSpace(status), "valid") {
+			continue
+		}
+		id := mapInt64(cert["id"])
+		if id <= 0 {
+			continue
+		}
+		for _, domain := range mapStrings(cert["domains"]) {
+			validCertByDomain[strings.ToLower(strings.TrimSpace(domain))] = id
+		}
+	}
+	streamByPort := map[int]map[string]any{}
+	for _, stream := range existingStreams {
+		notes, _ := stream["notes"].(string)
+		if !strings.Contains(notes, corvusManagedMarker) {
+			continue
+		}
+		if port := int(mapInt64(stream["incoming_port"])); port > 0 {
+			streamByPort[port] = stream
+		}
+	}
+	desiredStreamPorts := map[int]bool{}
+	for _, stream := range desired.Streams {
+		if stream.IncomingPort <= 0 || stream.IncomingPort > 65535 || stream.ForwardPort <= 0 || stream.ForwardPort > 65535 {
+			return failWithRollback("stream MQTT TLS invalide", fmt.Errorf("ports invalides pour %s: %d -> %d", stream.Host, stream.IncomingPort, stream.ForwardPort))
+		}
+		if desiredStreamPorts[stream.IncomingPort] {
+			return failWithRollback("stream MQTT TLS dupliqué", fmt.Errorf("port %d demandé plusieurs fois", stream.IncomingPort))
+		}
+		desiredStreamPorts[stream.IncomingPort] = true
+		certID := validCertByDomain[strings.ToLower(strings.TrimSpace(stream.Host))]
+		if stream.TLS && certID == 0 {
+			// Keep an existing managed stream in place while certificate issuance
+			// is pending; a new stream waits for the next reconciliation cycle.
+			continue
+		}
+		payload := map[string]any{
+			"incoming_port":      stream.IncomingPort,
+			"tcp_forwarding":     true,
+			"udp_forwarding":     false,
+			"forward_host":       stream.ForwardHost,
+			"forward_port":       stream.ForwardPort,
+			"certificate_id":     certID,
+			"enabled":            true,
+			"proxy_protocol_in":  false,
+			"proxy_protocol_out": false,
+			"ignore_bans":        false,
+			"notes":              fmt.Sprintf("%s tenant=%s resource=%s host=%s revision=%s", corvusManagedMarker, stream.TenantUID, stream.ResourceUID, stream.Host, desired.Revision),
+		}
+		if certID == 0 {
+			payload["certificate_id"] = nil
+		}
+		if existing := streamByPort[stream.IncomingPort]; existing != nil {
+			id := mapInt64(existing["id"])
+			if id <= 0 {
+				return failWithRollback("stream existant sans identifiant", fmt.Errorf("port %d", stream.IncomingPort))
+			}
+			if streamMatches(existing, payload) {
+				continue
+			}
+			if _, err := a.doJSON(ctx, http.MethodPut, "/api/streams/"+strconv.FormatInt(id, 10), payload, bearerAuth, nil); err != nil {
+				return failWithRollback("mise à jour stream MQTT TLS "+stream.Host, err)
+			}
+			changed = true
+			continue
+		}
+		if _, err := a.doJSON(ctx, http.MethodPost, "/api/streams", payload, bearerAuth, nil); err != nil {
+			return failWithRollback("création stream MQTT TLS "+stream.Host, err)
+		}
+		changed = true
+	}
+	for _, stream := range existingStreams {
+		notes, _ := stream["notes"].(string)
+		if !strings.Contains(notes, corvusManagedMarker) {
+			continue
+		}
+		if desiredStreamPorts[int(mapInt64(stream["incoming_port"]))] {
+			continue
+		}
+		if _, err := a.doJSON(ctx, http.MethodDelete, "/api/streams/"+strconv.FormatInt(mapInt64(stream["id"]), 10), nil, bearerAuth, nil); err != nil {
+			return failWithRollback("suppression stream obsolète", err)
+		}
+		changed = true
+	}
+
 	// 3) Security exceptions for explicit API/CLI/OIDC/Git/webhook bypasses.
 	type exceptionKey struct {
 		name   string
@@ -984,6 +1082,19 @@ func (a *CorvusAdapter) Sync(ctx context.Context, desired EdgeDesired) (EdgeSync
 		result.DeploymentID = mapInt64(dep["id"])
 	}
 	return result, nil
+}
+
+func streamMatches(existing, payload map[string]any) bool {
+	for _, key := range []string{"incoming_port", "tcp_forwarding", "udp_forwarding", "forward_host", "forward_port", "certificate_id", "enabled", "notes"} {
+		want, ok := payload[key]
+		if !ok {
+			continue
+		}
+		if !valuesEqual(existing[key], want) {
+			return false
+		}
+	}
+	return true
 }
 
 func rateLimitMatches(existing, payload map[string]any) bool {

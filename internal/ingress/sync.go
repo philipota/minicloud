@@ -13,6 +13,16 @@ import (
 	"github.com/philipota/minicloud/internal/store"
 )
 
+func outputTarget(outputs map[string]any, host string, port int) string {
+	target := net.JoinHostPort(host, fmt.Sprintf("%d", port))
+	if rawURL, ok := outputs["internalUrl"].(string); ok {
+		if u, err := url.Parse(strings.TrimSpace(rawURL)); err == nil && u.Scheme == "https" {
+			return "https://" + target
+		}
+	}
+	return target
+}
+
 func outputPort(value any) int {
 	switch v := value.(type) {
 	case float64:
@@ -78,7 +88,7 @@ func RoutesFromStoreWithProfiles(ctx context.Context, st *store.Store) (map[stri
 						continue
 					}
 					routes[host] = RouteConfig{
-						Target:  net.JoinHostPort(targetHost, fmt.Sprintf("%d", port)),
+						Target:  outputTarget(r.Outputs, targetHost, port),
 						Profile: resourceRouteProfile(spec.Edge, r.Provider, r.Type, r.Name),
 					}
 				}
@@ -112,6 +122,8 @@ func resourceRouteProfile(edgeSpec json.RawMessage, provider, kind, name string)
 		return "service"
 	case "dbstudio/studio":
 		return "browser"
+	case "messaging/broker":
+		return "streaming"
 	}
 	lowerName := strings.ToLower(strings.TrimSpace(name))
 	for _, fragment := range []string{"ntfy", "gotify", "webhook", "hook"} {
@@ -152,7 +164,7 @@ func internalRoute(outputs map[string]any, fallbackHost string) (string, string,
 	if targetHost == "" {
 		targetHost = "127.0.0.1"
 	}
-	return host, net.JoinHostPort(targetHost, fmt.Sprintf("%d", port)), true
+	return host, outputTarget(outputs, targetHost, port), true
 }
 
 func SyncOnce(ctx context.Context, st *store.Store, srv *Server) error {

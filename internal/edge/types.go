@@ -96,6 +96,7 @@ type EdgeException struct {
 // MiniCloud state.
 type EdgeDesired struct {
 	Routes           []EdgeRoute     `json:"routes"`
+	Streams          []EdgeStream    `json:"streams,omitempty"`
 	Exceptions       []EdgeException `json:"exceptions"`
 	Rejected         []EdgeRejected  `json:"rejected,omitempty"`
 	TrustedProxies   []string        `json:"trustedProxies,omitempty"`
@@ -113,6 +114,19 @@ type EdgeRejected struct {
 	TenantUID   string `json:"tenantUid,omitempty"`
 	Host        string `json:"host,omitempty"`
 	Reason      string `json:"reason"`
+}
+
+// EdgeStream is one public TCP stream forwarded by the edge. Host is the
+// public DNS name whose TLS certificate terminates the client connection;
+// ForwardHost/ForwardPort point at the internal plaintext upstream.
+type EdgeStream struct {
+	Host         string `json:"host"`
+	TenantUID    string `json:"tenantUid,omitempty"`
+	ResourceUID  string `json:"resourceUid,omitempty"`
+	IncomingPort int    `json:"incomingPort"`
+	ForwardHost  string `json:"forwardHost"`
+	ForwardPort  int    `json:"forwardPort"`
+	TLS          bool   `json:"tls"`
 }
 
 type EdgeUpstream struct {
@@ -150,6 +164,7 @@ type EdgeSyncResult struct {
 	Provider       string `json:"provider"`
 	Revision       string `json:"revision"`
 	Routes         int    `json:"routes"`
+	Streams        int    `json:"streams,omitempty"`
 	RateLimits     int    `json:"rateLimits"`
 	Exceptions     int    `json:"exceptions"`
 	DeploymentID   int64  `json:"deploymentId,omitempty"`

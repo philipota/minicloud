@@ -76,6 +76,52 @@ func TestInternalDomainRoutesUseInternalCAAndNeverACME(t *testing.T) {
 	}
 }
 
+func TestIngressHTTPSUpstreamTrustsInternalCA(t *testing.T) {
+	ctx := context.Background()
+	m, err := pki.NewManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	issued, err := m.IssueCertificate(pki.ServerLeafRequest("ingress-upstream", "home.lab"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := tls.X509KeyPair(issued.FullChainPEM, issued.PrivateKeyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	upstream := &http.Server{
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("internal-tls-ok"))
+		}),
+		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}},
+	}
+	go func() { _ = upstream.ServeTLS(ln, "", "") }()
+	defer upstream.Close()
+	s := New()
+	s.ConfigureInternalCA(m, []string{"home.lab"})
+	if err := s.UpdateRoutes(ctx, map[string]string{
+		"portal.example.test": "https://" + ln.Addr().String(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "http://portal.example.test/", nil)
+	req.Host = "portal.example.test"
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.String() != "internal-tls-ok" {
+		t.Fatalf("HTTPS upstream through internal CA failed: status=%d body=%q", rec.Code, rec.Body.String())
+	}
+}
+
 func TestInternalCertsRenewOnScheduleAndCAOverlap(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	m, err := pki.NewManagerWithConfig(t.TempDir(), pki.Config{Now: func() time.Time { return now }})

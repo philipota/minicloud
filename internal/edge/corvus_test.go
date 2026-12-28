@@ -96,6 +96,8 @@ type fakeCorvusState struct {
 	nextID        int64
 	// stateful API resources
 	proxyHosts       []map[string]any
+	streams          []map[string]any
+	certificates     []map[string]any
 	rateLimits       []map[string]any
 	exceptions       []map[string]any
 	exceptionInputs  []map[string]any
@@ -501,7 +503,58 @@ func (f *fakeCorvusState) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		if !requireBearer() {
 			return
 		}
-		write(200, []map[string]any{{"id": 1, "status": "valid"}, {"id": 2, "status": "error"}})
+		certs := f.certificates
+		if certs == nil {
+			certs = []map[string]any{{"id": 1, "status": "valid"}, {"id": 2, "status": "error"}}
+		}
+		write(200, certs)
+	case r.Method == http.MethodGet && path == "/api/streams":
+		if !requireBearer() {
+			return
+		}
+		write(200, f.streams)
+	case r.Method == http.MethodPost && path == "/api/streams":
+		if !requireBearer() {
+			return
+		}
+		var in map[string]any
+		if !decode(&in) {
+			return
+		}
+		in["id"] = float64(f.id())
+		f.streams = append(f.streams, in)
+		write(201, map[string]any{"stream": in, "version": 1})
+	case strings.HasPrefix(path, "/api/streams/"):
+		if !requireBearer() {
+			return
+		}
+		id := strings.TrimPrefix(path, "/api/streams/")
+		switch r.Method {
+		case http.MethodPut:
+			var in map[string]any
+			if !decode(&in) {
+				return
+			}
+			for i, stream := range f.streams {
+				if fmt.Sprint(int64(stream["id"].(float64))) == id {
+					in["id"] = stream["id"]
+					f.streams[i] = in
+					write(200, map[string]any{"stream": in, "version": 2})
+					return
+				}
+			}
+			fail(404, "not_found", "stream not found")
+		case http.MethodDelete:
+			f.deleted = append(f.deleted, path)
+			for i, stream := range f.streams {
+				if fmt.Sprint(int64(stream["id"].(float64))) == id {
+					f.streams = append(f.streams[:i], f.streams[i+1:]...)
+					write(200, map[string]any{"status": "ok"})
+					return
+				}
+			}
+			fail(404, "not_found", "stream not found")
+		}
 	case r.Method == http.MethodGet && path == "/metrics":
 		if !requireBearer() {
 			return
@@ -780,6 +833,131 @@ func TestCorvusAdapterSyncAppliesPoliciesExceptionsAndRollsBack(t *testing.T) {
 	}
 	if fake.rollbackTarget != res2.DeploymentID {
 		t.Fatalf("rollback target=%d want previous deployment %d", fake.rollbackTarget, res2.DeploymentID)
+	}
+}
+
+func TestCorvusAdapterSyncReconcilesMQTTTLSStreamWithCertificate(t *testing.T) {
+	ctx := context.Background()
+	fake, ts := newFakeCorvus(t)
+	fake.setupToken = "__accept_posted__"
+	fake.nextID = 100
+	fake.deployments = []map[string]any{{"id": float64(1), "status": "active"}}
+	fake.certificates = []map[string]any{
+		{"id": float64(7), "status": "valid", "domains": []any{"mqtt.acme.example"}},
+	}
+	fake.streams = []map[string]any{
+		{"id": float64(50), "incoming_port": float64(2222), "notes": "managed-by:minicloud tenant=old", "forward_host": "127.0.0.1", "forward_port": float64(9999)},
+		{"id": float64(51), "incoming_port": float64(2223), "notes": "manual stream", "forward_host": "127.0.0.1", "forward_port": float64(9998)},
+	}
+	sec := newTestSecretService(t)
+	adapter, err := NewCorvusAdapter(CorvusConfig{BaseURL: ts.URL, AdminEmail: "edge@example.test", SecretStore: sec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.Bootstrap(ctx); err != nil {
+		t.Fatal(err)
+	}
+	desired := EdgeDesired{
+		Revision: "rev-mqtt-1", RealIPHeader: "X-Forwarded-For",
+		InternalUpstream: EdgeUpstream{Scheme: "http", Host: "169.254.1.2", Port: 18080},
+		Routes: []EdgeRoute{{
+			Host: "mqtt.acme.example", TenantUID: "t-acme", ResourceUID: "r-broker", Kind: "tenant-resource", Profile: "streaming",
+			Policy: EdgePolicy{Profile: "streaming", TLSForced: true, WAFEnabled: true, RequestsPerMinute: 600, Burst: 120,
+				MaxConnections: 100, MaxUploadMB: 64, BodyInspection: "off", UnderAttack: "off", SecurityHeaders: "", UpstreamTimeoutSeconds: 3600, WebSocket: true},
+			RateLimit:      EdgeRateLimit{Name: "mc-mqtt", RequestsPerMinute: 600, Burst: 120, MaxConnections: 100, Host: "mqtt.acme.example", TenantUID: "t-acme"},
+			UpstreamScheme: "http", UpstreamHost: "169.254.1.2", UpstreamPort: 18080, ACMEEmail: "admin@example.test",
+		}},
+		Streams: []EdgeStream{{
+			Host: "mqtt.acme.example", TenantUID: "t-acme", ResourceUID: "r-broker",
+			IncomingPort: DefaultCorvusMQTTTLSContainerPort,
+			ForwardHost:  "169.254.1.2", ForwardPort: 20011, TLS: true,
+		}},
+	}
+	if _, err := adapter.Sync(ctx, desired); err != nil {
+		t.Fatalf("sync stream: %v", err)
+	}
+	if len(fake.streams) != 2 {
+		t.Fatalf("streams after sync=%+v", fake.streams)
+	}
+	var managed, manual map[string]any
+	for _, stream := range fake.streams {
+		notes, _ := stream["notes"].(string)
+		if strings.Contains(notes, "managed-by:minicloud") {
+			managed = stream
+		} else if notes == "manual stream" {
+			manual = stream
+		}
+	}
+	if managed == nil || manual == nil {
+		t.Fatalf("managed stream missing or manual stream deleted: %+v", fake.streams)
+	}
+	if managed["incoming_port"] != float64(DefaultCorvusMQTTTLSContainerPort) ||
+		managed["forward_host"] != "169.254.1.2" || managed["forward_port"] != float64(20011) ||
+		managed["certificate_id"] != float64(7) || managed["tcp_forwarding"] != true ||
+		managed["udp_forwarding"] != false || managed["enabled"] != true {
+		t.Fatalf("managed stream payload=%+v", managed)
+	}
+	if _, stale := fake.streams[0]["notes"].(string); stale && strings.Contains(fake.streams[0]["notes"].(string), "tenant=old") {
+		t.Fatalf("stale managed stream not deleted: %+v", fake.streams)
+	}
+
+	deploymentsBefore := len(fake.deployments)
+	if _, err := adapter.Sync(ctx, desired); err != nil {
+		t.Fatalf("second sync: %v", err)
+	}
+	if len(fake.streams) != 2 || len(fake.deployments) != deploymentsBefore {
+		t.Fatalf("idempotent sync changed streams=%d deployments=%d->%d", len(fake.streams), deploymentsBefore, len(fake.deployments))
+	}
+
+	desired.Revision = "rev-mqtt-2"
+	desired.Streams = nil
+	if _, err := adapter.Sync(ctx, desired); err != nil {
+		t.Fatalf("removal sync: %v", err)
+	}
+	if len(fake.streams) != 1 || fake.streams[0]["notes"] != "manual stream" {
+		t.Fatalf("managed stream not removed cleanly: %+v", fake.streams)
+	}
+}
+
+func TestCorvusAdapterSyncSkipsMQTTTLSStreamUntilCertificateIsValid(t *testing.T) {
+	ctx := context.Background()
+	fake, ts := newFakeCorvus(t)
+	fake.setupToken = "__accept_posted__"
+	fake.nextID = 200
+	fake.deployments = []map[string]any{{"id": float64(1), "status": "active"}}
+	fake.certificates = []map[string]any{
+		{"id": float64(8), "status": "pending", "domains": []any{"mqtt.acme.example"}},
+	}
+	sec := newTestSecretService(t)
+	adapter, err := NewCorvusAdapter(CorvusConfig{BaseURL: ts.URL, AdminEmail: "edge@example.test", SecretStore: sec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.Bootstrap(ctx); err != nil {
+		t.Fatal(err)
+	}
+	desired := EdgeDesired{
+		Revision: "rev-mqtt-pending", RealIPHeader: "X-Forwarded-For",
+		InternalUpstream: EdgeUpstream{Scheme: "http", Host: "127.0.0.1", Port: 18080},
+		Routes: []EdgeRoute{{
+			Host: "mqtt.acme.example", Kind: "tenant-resource", Profile: "streaming",
+			Policy:         EdgePolicy{Profile: "streaming", TLSForced: true, WAFEnabled: true, RequestsPerMinute: 600, Burst: 120, WebSocket: true},
+			RateLimit:      EdgeRateLimit{Name: "mc-mqtt", RequestsPerMinute: 600, Burst: 120, Host: "mqtt.acme.example"},
+			UpstreamScheme: "http", UpstreamHost: "127.0.0.1", UpstreamPort: 18080, ACMEEmail: "admin@example.test",
+		}},
+		Streams: []EdgeStream{{
+			Host: "mqtt.acme.example", IncomingPort: DefaultCorvusMQTTTLSContainerPort,
+			ForwardHost: "127.0.0.1", ForwardPort: 20011, TLS: true,
+		}},
+	}
+	if _, err := adapter.Sync(ctx, desired); err != nil {
+		t.Fatalf("sync with pending cert must not fail: %v", err)
+	}
+	if len(fake.streams) != 0 {
+		t.Fatalf("stream published before valid cert: %+v", fake.streams)
+	}
+	if len(fake.proxyHosts) != 1 {
+		t.Fatalf("proxy host should still be provisioned: %+v", fake.proxyHosts)
 	}
 }
 

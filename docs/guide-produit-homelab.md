@@ -252,7 +252,13 @@ Utilisé par le homelab (`site`).
 
 Courtier managé ActiveMQ Artemis pour files, événements et MQTT, avec comptes,
 clients, adresses, queues, topics, TLS et sauvegardes. Utilisé par le homelab
-(`broker`).
+(`broker`). La configuration Artemis est déclarative (journal NIO compatible
+rootless, comptes/clients dans `artemis-users.properties`, adresses/queues/
+topics dans `broker.xml`) ; l'accepteur MQTT interne accepte MQTT brut et MQTT
+over WebSocket. Les sorties exposent `mqttPort`/`mqttWsPort` (sidecar TLS
+interne), `mqttStreamPort` (upstream clair loopback pour terminaison TLS
+Corvus) et, si `host` est défini, les URLs publiques `mqttTlsUrl`
+(`mqtts://<host>:8883`) et `mqttWebSocketTlsUrl` (`wss://<host>/mqtt`).
 
 ![Catalogue — MiniCloud Messaging](screenshots/minicloud-catalog-messaging-broker.png)
 

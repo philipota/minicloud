@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -12,7 +13,23 @@ import (
 	"github.com/philipota/minicloud/internal/secrets"
 )
 
-type keyVaultProvider struct{ sec *secrets.Service }
+type keyVaultProvider struct {
+	sec      *secrets.Service
+	stateDir string
+}
+
+func (p *keyVaultProvider) outputs(r domain.Resource, refs map[string]string) map[string]any {
+	base := strings.TrimRight(dbStudioPublicBase(p.stateDir), "/")
+	if base == "" {
+		base = "https://cloud." + providerInternalDomain(p.stateDir)
+	}
+	return map[string]any{
+		"vaultUri":       base + "/api/v1/keyvault/" + url.PathEscape(r.Name),
+		"vaultPortalUrl": base + "/vault",
+		"vaultId":        r.UID,
+		"secretCount":    float64(len(refs)),
+	}
+}
 
 var vaultSecretNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`)
 
@@ -25,8 +42,7 @@ func (p *keyVaultProvider) Apply(ctx context.Context, op domain.Operation, r dom
 	for k, v := range r.SecretRefs {
 		refs[k] = v
 	}
-	outputs := map[string]any{"vaultUri": "https://" + r.Name + ".vault.minicloud.local", "vaultId": r.UID, "secretCount": float64(len(refs))}
-	return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy"}, outputs, refs, nil
+	return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy"}, p.outputs(r, refs), refs, nil
 }
 
 func (p *keyVaultProvider) ActionWithParams(ctx context.Context, op domain.Operation, r domain.Resource, action string, params map[string]any) (domain.ResourceStatus, map[string]any, map[string]string, error) {
@@ -58,9 +74,9 @@ func (p *keyVaultProvider) ActionWithParams(ctx context.Context, op domain.Opera
 		for k, v := range r.Outputs {
 			outputs[k] = v
 		}
-		outputs["vaultUri"] = "https://" + r.Name + ".vault.minicloud.local"
-		outputs["vaultId"] = r.UID
-		outputs["secretCount"] = float64(len(refs))
+		for k, v := range p.outputs(r, refs) {
+			outputs[k] = v
+		}
 		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy"}, outputs, refs, nil
 	case "delete-secret":
 		name, _ := params["name"].(string)
@@ -81,9 +97,9 @@ func (p *keyVaultProvider) ActionWithParams(ctx context.Context, op domain.Opera
 		for k, v := range r.Outputs {
 			outputs[k] = v
 		}
-		outputs["vaultUri"] = "https://" + r.Name + ".vault.minicloud.local"
-		outputs["vaultId"] = r.UID
-		outputs["secretCount"] = float64(len(refs))
+		for k, v := range p.outputs(r, refs) {
+			outputs[k] = v
+		}
 		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy"}, outputs, refs, nil
 	default:
 		return domain.ResourceStatus{}, nil, nil, fmt.Errorf("action non supportée pour KeyVault: %s", action)

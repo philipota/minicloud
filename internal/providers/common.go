@@ -57,6 +57,8 @@ type simpleProvider struct {
 	commandFn      func(r domain.Resource) []string
 	argsFn         func(r domain.Resource) []string
 	portFn         func(r domain.Resource) cloudruntime.Port
+	portsFn        func(r domain.Resource) []cloudruntime.Port
+	portOutputFn   func(r domain.Resource, ports map[string]int) map[string]any
 	hostNetwork    bool
 	capabilities   []string
 	// prepare lets a specialized provider add env/files/secrets/outputs while
@@ -354,6 +356,18 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 	if portSpec.Name == "" {
 		portSpec.Name = "service"
 	}
+	portSpecs := []cloudruntime.Port{portSpec}
+	if p.portsFn != nil {
+		portSpecs = p.portsFn(r)
+		if len(portSpecs) == 0 {
+			return domain.ResourceStatus{}, nil, nil, errors.New("au moins un port est requis")
+		}
+		for i := range portSpecs {
+			if portSpecs[i].Name == "" {
+				portSpecs[i].Name = fmt.Sprintf("port%d", i+1)
+			}
+		}
+	}
 	nativeTLS := false
 	if p.stateDir != "" && (p.typ.Kind == "postgresql" || p.typ.Kind == "mysql" || p.typ.Kind == "mariadb") {
 		var tlsMounts []cloudruntime.FileMount
@@ -379,7 +393,7 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 			return domain.ResourceStatus{}, nil, nil, scErr
 		}
 	}
-	spec := cloudruntime.ServiceSpec{ResourceUID: r.UID, Name: r.Name, Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files, Ports: []cloudruntime.Port{portSpec}, Volumes: []cloudruntime.Volume{p.volume}, Sidecars: sidecars, Capabilities: append([]string(nil), p.capabilities...), CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB, NativeTLS: nativeTLS, HostNetwork: p.hostNetwork}
+	spec := cloudruntime.ServiceSpec{ResourceUID: r.UID, Name: r.Name, Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files, Ports: portSpecs, Volumes: []cloudruntime.Volume{p.volume}, Sidecars: sidecars, Capabilities: append([]string(nil), p.capabilities...), CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB, NativeTLS: nativeTLS, HostNetwork: p.hostNetwork}
 	obs, err := p.rt.Ensure(ctx, spec)
 	if err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
@@ -397,6 +411,11 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 	}
 	for k, v := range preparedOutputs {
 		outputs[k] = v
+	}
+	if p.portOutputFn != nil {
+		for k, v := range p.portOutputFn(r, obs.HostPorts) {
+			outputs[k] = v
+		}
 	}
 	if nativeTLS && p.typ.Provider != "sql" {
 		startNativeTLSReload(p.stateDir, r, p.sec, p.typ.Kind, outputs, refs, nil)

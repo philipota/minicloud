@@ -289,6 +289,41 @@ func TestRenderUnitSELinuxLabelsSidecarBinaryAndTLSConfig(t *testing.T) {
 	}
 }
 
+func TestRenderUnitPublishesPlainPortWithoutTLSSidecarTarget(t *testing.T) {
+	spec := fullUnitSpec()
+	spec.Ports = []cloudruntime.Port{
+		{Name: "mqtt", ContainerPort: 1883, Protocol: "tcp"},
+		{Name: "mqtt-stream", ContainerPort: 1883, Protocol: "tcp", BindAddress: "127.0.0.1", NoTLS: true},
+	}
+	unit, err := renderUnit(unitConfig{
+		PodmanBin:     "/usr/bin/podman",
+		Spec:          spec,
+		Rootless:      true,
+		UID:           1001,
+		GID:           1001,
+		HostPorts:     map[string]int{"mqtt": 15000, "mqtt-stream": 15001},
+		EnvFile:       "/state/env",
+		FilesDir:      "/state/files",
+		DataDir:       "/state/data",
+		Secrets:       buildSecretPlan(spec.ResourceUID, spec),
+		TLSEnabled:    true,
+		TLSConfigPath: "/state/tls/config.json",
+		TLSCertDir:    "/state/pki/leaf",
+		SidecarBinary: "/usr/local/bin/minicloud-sidecar",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"--publish 127.0.0.1:15000:41000/tcp",
+		"--publish 127.0.0.1:15001:1883/tcp",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("unit missing %q:\n%s", want, unit)
+		}
+	}
+}
+
 func TestRenderUnitUsesExplicitPortBindAddress(t *testing.T) {
 	spec := fullUnitSpec()
 	spec.Ports = []cloudruntime.Port{{Name: "http", ContainerPort: 80, Protocol: "tcp", BindAddress: "0.0.0.0"}}

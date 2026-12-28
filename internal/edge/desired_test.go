@@ -294,6 +294,43 @@ func TestDesiredFromStoreRejectsNonInternalUpstream(t *testing.T) {
 	}
 }
 
+func TestDesiredFromStoreAddsMessagingMQTTTLSStreamAndStreamingProfile(t *testing.T) {
+	ts := newEdgeTestStore(t)
+	ts.addTenant(t, "acme")
+	ts.addResource(t, "acme", "zone-acme", "network", "dns-zone", "zone", `{"domain":"acme.example"}`, map[string]any{"zone": "acme.example"})
+	ts.addResource(t, "acme", "broker-acme", "messaging", "broker", "broker",
+		`{"exposure":"public","host":"mqtt.acme.example","tls":true}`,
+		map[string]any{
+			"host": "127.0.0.1", "port": float64(20010),
+			"mqttPort": float64(20010), "mqttWsPort": float64(20010), "mqttStreamPort": float64(20011),
+		})
+	opts := testDesiredOptions()
+	opts.InternalUpstreamHost = "169.254.1.2"
+	desired, err := DesiredFromStore(context.Background(), ts.st, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(desired.Streams) != 1 {
+		t.Fatalf("streams=%+v", desired.Streams)
+	}
+	stream := desired.Streams[0]
+	if stream.Host != "mqtt.acme.example" || stream.TenantUID != "t-acme" || stream.ResourceUID != "broker-acme" {
+		t.Fatalf("stream metadata=%+v", stream)
+	}
+	if stream.IncomingPort != DefaultCorvusMQTTTLSContainerPort || stream.ForwardHost != "169.254.1.2" || stream.ForwardPort != 20011 || !stream.TLS {
+		t.Fatalf("stream target=%+v", stream)
+	}
+	route := EdgeRoute{}
+	for _, r := range desired.Routes {
+		if r.Host == "mqtt.acme.example" {
+			route = r
+		}
+	}
+	if route.Profile != "streaming" || !route.Policy.WebSocket {
+		t.Fatalf("route=%+v", route)
+	}
+}
+
 func containsString(values []string, want string) bool {
 	for _, v := range values {
 		if v == want {
