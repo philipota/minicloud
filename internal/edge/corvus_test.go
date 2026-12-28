@@ -29,8 +29,8 @@ func TestCorvusContainerSpecIsHardened(t *testing.T) {
 	if spec.User != "10001:10001" || spec.VolumeOwner != "10001:10001" {
 		t.Fatalf("user/volume owner=%q/%q", spec.User, spec.VolumeOwner)
 	}
-	if len(spec.Capabilities) != 0 {
-		t.Fatalf("Corvus must not receive capabilities: %v", spec.Capabilities)
+	if len(spec.Capabilities) != 1 || spec.Capabilities[0] != "CAP_NET_BIND_SERVICE" {
+		t.Fatalf("Corvus must receive only CAP_NET_BIND_SERVICE (hardened cap-drop ALL baseline): %v", spec.Capabilities)
 	}
 	if len(spec.Tmpfs) != 1 || !strings.HasPrefix(spec.Tmpfs[0], "/tmp:size=256m") || !strings.Contains(spec.Tmpfs[0], "noexec") {
 		t.Fatalf("tmpfs=%v", spec.Tmpfs)
@@ -41,7 +41,7 @@ func TestCorvusContainerSpecIsHardened(t *testing.T) {
 	if spec.Env["CORVUS_ADMIN_LISTEN"] != "127.0.0.1:9443" || spec.Env["CORVUS_HEALTH_LISTEN"] != "127.0.0.1:9200" {
 		t.Fatalf("admin/health listeners not private: %+v", spec.Env)
 	}
-	if spec.Env["CORVUS_SETUP_TOKEN_FILE"] != "/run/secrets/corvus_setup_token" || spec.Env["CORVUS_SETUP_TOKEN"] != "" {
+	if spec.Env["CORVUS_SETUP_TOKEN_FILE"] != "/tmp/corvus_setup_token" || spec.Env["CORVUS_SETUP_TOKEN"] != "" {
 		t.Fatalf("setup token must only come from secret file: %+v", spec.Env)
 	}
 	if spec.Env["CORVUS_UPDATE_CHECK"] != "false" {
@@ -49,7 +49,7 @@ func TestCorvusContainerSpecIsHardened(t *testing.T) {
 	}
 	foundSecret := false
 	for _, f := range spec.Files {
-		if f.Path == "/run/secrets/corvus_setup_token" {
+		if f.Path == "/tmp/corvus_setup_token" {
 			foundSecret = true
 			if !f.Secret || f.Content != "setup-token-very-secret" || f.Mode != 0o600 {
 				t.Fatalf("setup token mount=%+v", f)
@@ -152,6 +152,10 @@ func (f *fakeCorvusState) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && path == "/api/status":
 		write(200, map[string]any{"setup_required": f.setupRequired, "version": "1.12.2"})
 	case r.Method == http.MethodPost && path == "/api/setup":
+		if r.Header.Get("X-Corvus-Request") != "1" {
+			fail(403, "csrf", "missing X-Corvus-Request header")
+			return
+		}
 		var in struct{ Token, Email, Name, Password string }
 		if !decode(&in) {
 			return
@@ -176,6 +180,10 @@ func (f *fakeCorvusState) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: "corvus_session", Value: f.session, Path: "/", HttpOnly: true})
 		write(201, map[string]any{"email": f.adminEmail, "role": "admin"})
 	case r.Method == http.MethodPost && path == "/api/auth/login":
+		if r.Header.Get("X-Corvus-Request") != "1" {
+			fail(403, "csrf", "missing X-Corvus-Request header")
+			return
+		}
 		var in struct{ Email, Password string }
 		if !decode(&in) {
 			return
@@ -358,7 +366,9 @@ func (f *fakeCorvusState) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		write(200, f.network)
 	case r.Method == http.MethodGet && path == "/api/settings/network":
-		if !requireSession() { return }
+		if !requireSession() {
+			return
+		}
 		write(200, f.network)
 	case r.Method == http.MethodGet && path == "/api/settings/autoban":
 		if !requireBearer() {
@@ -596,6 +606,12 @@ func TestCorvusAdapterSyncAppliesPoliciesExceptionsAndRollsBack(t *testing.T) {
 		if h["ssl_forced"] != true || h["block_exploits"] != true || h["body_inspection"] != "block" || h["under_attack"] != "auto" {
 			t.Fatalf("host %s security fields=%v", host, h)
 		}
+		if ac, _ := h["advanced_config"].(string); !strings.Contains(ac, `more_set_input_headers "X-Request-ID: $request_id";`) {
+			t.Fatalf("host %s missing Corvus X-Request-ID propagation advanced_config: %q", host, ac)
+		}
+		if _, ok := h["body_oversize_pass"].([]any); !ok {
+			t.Fatalf("host %s body_oversize_pass must be an empty JSON array, got %#v", host, h["body_oversize_pass"])
+		}
 		if h["rate_limit_id"] == nil || h["websocket"] != true || h["security_headers"] != "basic" || h["body_max_kb"] == nil {
 			t.Fatalf("host %s policy fields missing=%v", host, h)
 		}
@@ -735,8 +751,8 @@ func TestCorvusAdapterSyncPreservesUnmanagedManualObjects(t *testing.T) {
 		Revision: "rev-manual", RealIPHeader: "X-Forwarded-For",
 		InternalUpstream: EdgeUpstream{Scheme: "http", Host: "127.0.0.1", Port: 18080},
 		Routes: []EdgeRoute{{Host: "app.acme.example", TenantUID: "t-acme", Kind: "tenant-resource", Profile: "browser",
-			Policy: EdgePolicy{Profile: "browser", TLSForced: true, WAFEnabled: true, RequestsPerMinute: 600, Burst: 120, MaxConnections: 100, MaxUploadMB: 64, BodyInspection: "block", UnderAttack: "auto", SecurityHeaders: "basic", UpstreamTimeoutSeconds: 60, WebSocket: true},
-			RateLimit: EdgeRateLimit{Name: "mc-edge-managed", RequestsPerMinute: 600, Burst: 120, MaxConnections: 100, Host: "app.acme.example"},
+			Policy:         EdgePolicy{Profile: "browser", TLSForced: true, WAFEnabled: true, RequestsPerMinute: 600, Burst: 120, MaxConnections: 100, MaxUploadMB: 64, BodyInspection: "block", UnderAttack: "auto", SecurityHeaders: "basic", UpstreamTimeoutSeconds: 60, WebSocket: true},
+			RateLimit:      EdgeRateLimit{Name: "mc-edge-managed", RequestsPerMinute: 600, Burst: 120, MaxConnections: 100, Host: "app.acme.example"},
 			UpstreamScheme: "http", UpstreamHost: "127.0.0.1", UpstreamPort: 18080, ACMEEmail: "admin@example.test"}},
 	}
 	if _, err := adapter.Sync(ctx, desired); err != nil {
@@ -744,14 +760,22 @@ func TestCorvusAdapterSyncPreservesUnmanagedManualObjects(t *testing.T) {
 	}
 	foundRate := false
 	for _, rl := range fake.rateLimits {
-		if rl["name"] == "mc-manual" { foundRate = true }
+		if rl["name"] == "mc-manual" {
+			foundRate = true
+		}
 	}
-	if !foundRate { t.Fatal("unmanaged mc- rate limit was deleted") }
+	if !foundRate {
+		t.Fatal("unmanaged mc- rate limit was deleted")
+	}
 	foundExc := false
 	for _, ex := range fake.exceptions {
-		if ex["name"] == "mc-manual" { foundExc = true }
+		if ex["name"] == "mc-manual" {
+			foundExc = true
+		}
 	}
-	if !foundExc { t.Fatal("unmanaged mc- exception was deleted") }
+	if !foundExc {
+		t.Fatal("unmanaged mc- exception was deleted")
+	}
 }
 
 func TestCorvusAdapterHealthSummarizesGatewayState(t *testing.T) {

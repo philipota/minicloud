@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -107,5 +108,38 @@ func TestServerErrorBodyIncludesRequestID(t *testing.T) {
 	errObj, _ := body["error"].(map[string]any)
 	if errObj["requestId"] != rid {
 		t.Fatalf("error body requestId=%v want %q: %v", errObj["requestId"], rid, body)
+	}
+}
+
+func TestMetricsExposeEdgeStatusGauges(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	if err := e.st.SaveSetting(ctx, domain.Setting{
+		Section: "edge/status", UpdatedBy: "edge",
+		Value: json.RawMessage(`{"provider":"corvus","available":true,"version":"1.12.2","gatewayUp":true,"redisUp":true,"bans":3,"upstreamErrors":2,"certificates":5,"certificateErrors":1,"syncStatus":"Succeeded","runtime":{"running":true}}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	status, raw, _ := observabilityRawRequest(t, http.MethodGet, e.ts.URL+"/metrics", e.ownerToken)
+	if status != http.StatusOK {
+		t.Fatalf("/metrics status=%d", status)
+	}
+	for _, want := range []string{
+		"minicloud_edge_available 1",
+		"minicloud_edge_setup_required 0",
+		"minicloud_edge_gateway_up 1",
+		"minicloud_edge_redis_up 1",
+		"minicloud_edge_bans 3",
+		"minicloud_edge_upstream_errors 2",
+		"minicloud_edge_certificates 5",
+		"minicloud_edge_certificate_errors 1",
+		"minicloud_edge_sync_failed 0",
+	} {
+		if !strings.Contains(raw, want) {
+			t.Fatalf("/metrics missing %q:\n%s", want, raw)
+		}
+	}
+	if strings.Contains(raw, "cvs_") || strings.Contains(raw, "PRIVATE KEY") {
+		t.Fatalf("/metrics leaked secret material:\n%s", raw)
 	}
 }

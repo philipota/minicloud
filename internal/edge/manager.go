@@ -1,14 +1,17 @@
 package edge
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -22,6 +25,7 @@ const (
 	SettingEdgeRuntime = "edge/runtime"
 	SettingEdgeSync    = "edge/sync"
 	SettingEdgeStatus  = "edge/status"
+	SettingEdgeAlerts  = "edge/alerts"
 )
 
 type ManagerConfig struct {
@@ -38,7 +42,11 @@ type ManagerConfig struct {
 	InternalDomain        string
 	InternalIngressListen string
 	TrustedProxies        []string
+	StateDir              string
+	BackupRetention       int
 	HTTPClient            *http.Client
+	AlertClient           *http.Client
+	AlertMinInterval      time.Duration
 	Now                   func() time.Time
 }
 
@@ -61,6 +69,15 @@ type SyncOutcome struct {
 	Runtime RuntimeState   `json:"runtime"`
 	Desired EdgeDesired    `json:"desired"`
 	Result  EdgeSyncResult `json:"result"`
+}
+
+type edgeAlertState struct {
+	Active        bool      `json:"active"`
+	LastStatus    string    `json:"lastStatus,omitempty"`
+	LastReason    string    `json:"lastReason,omitempty"`
+	LastAttemptAt time.Time `json:"lastAttemptAt,omitempty"`
+	LastSuccess   bool      `json:"lastSuccess"`
+	LastError     string    `json:"lastError,omitempty"`
 }
 
 type EdgeStatus struct {
@@ -94,6 +111,7 @@ type syncSetting struct {
 
 type Manager struct {
 	cfg         ManagerConfig
+	adapter     EdgeGateway
 	chain       EdgeChain
 	ingressHost string
 	ingressPort int
@@ -139,6 +157,12 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
+	if cfg.AlertMinInterval <= 0 {
+		cfg.AlertMinInterval = 30 * time.Minute
+	}
+	if cfg.AlertClient == nil {
+		cfg.AlertClient = &http.Client{Timeout: 10 * time.Second}
+	}
 	adapter := cfg.Adapter
 	if adapter == nil {
 		adminURL := strings.TrimSpace(cfg.AdminURL)
@@ -153,7 +177,7 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 		}
 	}
 	chain := EdgeChain{Gateways: []EdgeGateway{adapter}}
-	return &Manager{cfg: cfg, chain: chain, ingressHost: host, ingressPort: port}, nil
+	return &Manager{cfg: cfg, adapter: adapter, chain: chain, ingressHost: host, ingressPort: port}, nil
 }
 
 func (m *Manager) audit(ctx context.Context, action, result string, details map[string]any) {
@@ -330,6 +354,136 @@ func (m *Manager) runtimeSnapshot(ctx context.Context) RuntimeState {
 	return state
 }
 
+func edgeUnhealthyReason(status EdgeStatus) string {
+	switch {
+	case status.Error != "":
+		return "health_error"
+	case status.SetupRequired:
+		return "setup_required"
+	case !status.Available:
+		return "unavailable"
+	case !status.Runtime.Running:
+		return "runtime_stopped"
+	case strings.EqualFold(strings.TrimSpace(status.SyncStatus), "Failed"):
+		return "sync_failed"
+	default:
+		return ""
+	}
+}
+
+func (m *Manager) alertWebhookURL(ctx context.Context) (string, bool) {
+	raw, err := m.cfg.Store.GetSetting(ctx, "notifications")
+	if err != nil {
+		return "", false
+	}
+	var cfg struct {
+		URL     string `json:"url"`
+		Enabled bool   `json:"enabled"`
+	}
+	if json.Unmarshal(raw.Value, &cfg) != nil || !cfg.Enabled {
+		return "", false
+	}
+	parsed, err := url.Parse(strings.TrimSpace(cfg.URL))
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil {
+		return "", false
+	}
+	return parsed.String(), true
+}
+
+func (m *Manager) sendEdgeAlert(ctx context.Context, target string, payload map[string]any) error {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := m.cfg.AlertClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("webhook status %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// evaluateAlert sends one webhook alert on unhealthy transition (with a
+// cooldown), and one recovery notification when healthy again.
+func (m *Manager) evaluateAlert(ctx context.Context, status EdgeStatus) {
+	target, ok := m.alertWebhookURL(ctx)
+	if !ok {
+		return
+	}
+	state := edgeAlertState{}
+	if raw, err := m.cfg.Store.GetSetting(ctx, SettingEdgeAlerts); err == nil {
+		_ = json.Unmarshal(raw.Value, &state)
+	}
+	reason := edgeUnhealthyReason(status)
+	now := m.now()
+	if reason == "" {
+		if !state.Active {
+			return
+		}
+		payload := map[string]any{
+			"type": "edge.health", "status": "recovered", "provider": status.Provider,
+			"version": status.Version, "available": status.Available,
+		}
+		err := m.sendEdgeAlert(ctx, target, payload)
+		state.Active = false
+		state.LastStatus = "recovered"
+		state.LastReason = ""
+		state.LastAttemptAt = now
+		state.LastSuccess = err == nil
+		state.LastError = ""
+		if err != nil {
+			state.LastError = sanitizeCorvusMessage(err.Error())
+		}
+		_ = m.saveSetting(ctx, SettingEdgeAlerts, state)
+		result := "Succeeded"
+		if err != nil {
+			result = "Failed"
+		}
+		m.audit(ctx, "edge.alert", result, map[string]any{"status": "recovered", "reason": "healthy"})
+		return
+	}
+	if state.Active && state.LastReason == reason && now.Sub(state.LastAttemptAt) < m.cfg.AlertMinInterval {
+		return
+	}
+	payload := map[string]any{
+		"type": "edge.health", "status": "alert", "provider": status.Provider,
+		"version": status.Version, "reason": reason, "available": status.Available,
+		"setupRequired": status.SetupRequired, "runtimeRunning": status.Runtime.Running,
+		"syncStatus": status.SyncStatus,
+	}
+	if detail := sanitizeCorvusMessage(status.Error); detail != "" {
+		payload["error"] = detail
+	}
+	if detail := sanitizeCorvusMessage(status.SyncError); detail != "" {
+		payload["syncError"] = detail
+	}
+	err := m.sendEdgeAlert(ctx, target, payload)
+	state.Active = true
+	state.LastStatus = "alert"
+	state.LastReason = reason
+	state.LastAttemptAt = now
+	state.LastSuccess = err == nil
+	state.LastError = ""
+	if err != nil {
+		state.LastError = sanitizeCorvusMessage(err.Error())
+	}
+	_ = m.saveSetting(ctx, SettingEdgeAlerts, state)
+	result := "Succeeded"
+	if err != nil {
+		result = "Failed"
+	}
+	m.audit(ctx, "edge.alert", result, map[string]any{"status": "alert", "reason": reason})
+}
+
 func (m *Manager) Health(ctx context.Context) (EdgeHealth, error) {
 	status := EdgeStatus{Runtime: m.runtimeSnapshot(ctx)}
 	if raw, err := m.cfg.Store.GetSetting(ctx, SettingEdgeSync); err == nil {
@@ -351,6 +505,7 @@ func (m *Manager) Health(ctx context.Context) (EdgeHealth, error) {
 		status.Error = sanitizeCorvusMessage(err.Error())
 		status.CheckedAt = m.now()
 		_ = m.saveSetting(ctx, SettingEdgeStatus, status)
+		m.evaluateAlert(ctx, status)
 		m.audit(ctx, "edge.health", "Failed", map[string]any{"error": status.Error})
 		return status.EdgeHealth, err
 	}
@@ -369,6 +524,7 @@ func (m *Manager) Health(ctx context.Context) (EdgeHealth, error) {
 	if err := m.saveSetting(ctx, SettingEdgeStatus, status); err != nil {
 		return status.EdgeHealth, err
 	}
+	m.evaluateAlert(ctx, status)
 	m.audit(ctx, "edge.health", "Succeeded", map[string]any{"available": status.Available, "bans": status.Bans})
 	return status.EdgeHealth, nil
 }

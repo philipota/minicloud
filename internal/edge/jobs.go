@@ -12,12 +12,14 @@ const (
 	JobNameEdgeBootstrap = "edge-bootstrap"
 	JobNameEdgeSync      = "edge-sync"
 	JobNameEdgeHealth    = "edge-health"
+	JobNameEdgeBackup    = "edge-backup"
 )
 
 var (
 	_ jobs.Handler = (*BootstrapJob)(nil)
 	_ jobs.Handler = (*SyncJob)(nil)
 	_ jobs.Handler = (*HealthJob)(nil)
+	_ jobs.Handler = (*BackupJob)(nil)
 )
 
 type BootstrapJob struct{ Manager *Manager }
@@ -78,4 +80,24 @@ func (j *HealthJob) Run(ctx context.Context, _ jobs.Scope, _ string) (jobs.Resul
 		return jobs.Result{Failed: 1}, err
 	}
 	return jobs.Result{Processed: 1, Succeeded: 1, Cursor: "healthy"}, nil
+}
+
+type BackupJob struct{ Manager *Manager }
+
+func NewBackupJob(m *Manager) *BackupJob { return &BackupJob{Manager: m} }
+
+func (*BackupJob) Name() string                   { return JobNameEdgeBackup }
+func (*BackupJob) DefaultInterval() time.Duration { return 24 * time.Hour }
+func (*BackupJob) DefaultBatchSize() int          { return 1 }
+func (*BackupJob) Scopes(context.Context) ([]jobs.Scope, error) {
+	return []jobs.Scope{{Key: "platform"}}, nil
+}
+func (j *BackupJob) Run(ctx context.Context, _ jobs.Scope, _ string) (jobs.Result, error) {
+	if j == nil || j.Manager == nil {
+		return jobs.Result{Failed: 1}, errors.New("edge-backup: manager requis")
+	}
+	if _, err := j.Manager.Backup(ctx); err != nil {
+		return jobs.Result{Failed: 1}, err
+	}
+	return jobs.Result{Processed: 1, Succeeded: 1, Cursor: "backed-up"}, nil
 }

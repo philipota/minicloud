@@ -475,8 +475,10 @@ Internet → Corvus (80/443, TLS/ACME, WAF, rate limits, autoban, challenge)
 - **Aucune opération manuelle** : le job `edge-bootstrap` génère le setup token,
   le mot de passe admin et le token API `cvs_…` (stockés chiffrés dans le
   KeyVault interne), démarre Corvus durci (UID `10001:10001`, racine en lecture
-  seule, `cap_drop: ALL`, `no-new-privileges`, tmpfs `/tmp`, volume `/data`
-  persistant, admin/health sur loopback uniquement), exécute `POST /api/setup`
+  seule, `cap_drop: ALL` avec uniquement `CAP_NET_BIND_SERVICE` pour lier 80/443
+  en non-root, `no-new-privileges`, tmpfs `/tmp` contenant le secret de setup,
+  volume `/data` persistant, admin/health sur loopback uniquement), exécute
+  `POST /api/setup`
   puis crée le token API.
 - **Synchronisation continue** : `edge-sync` dérive l'état désiré des ressources
   `exposure: "public"` de tous les tenants (hôte + port uniquement, upstream
@@ -519,9 +521,37 @@ Internet → Corvus (80/443, TLS/ACME, WAF, rate limits, autoban, challenge)
   `minicloud_host_installation`. Une mise à niveau sans `--no-edge` migre
   automatiquement une ancienne configuration d'ingress public derrière Corvus.
 - **Sauvegarde/rollback** : le volume `/data` de Corvus est persistant ; les
-  versions de configuration Corvus restent disponibles pour rollback. La
-  sauvegarde chiffrée dédiée et les timeouts/limites complémentaires de
-  l'ingress relèvent de la phase S2.
+  versions de configuration Corvus restent disponibles pour rollback.
+- **Durcissement S2 — ingress interne** : timeouts HTTP par défaut
+  (`ReadHeaderTimeout` 10 s, `ReadTimeout` 5 min, `WriteTimeout` 30 min,
+  `IdleTimeout` 2 min), en-têtes limités à 1 MiB, corps limité à 512 MiB
+  (`MaxBytesReader`, réponse 413), transport amont avec
+  `ResponseHeaderTimeout` 60 s, `IdleConnTimeout` 90 s et connexions keep-alive
+  bornées. Les valeurs sont surchargeables dans `ingress.Config` sans
+  exposition manuelle du edge.
+- **Durcissement S2 — métriques et alerting** : `/metrics` expose les jauges
+  `minicloud_edge_available`, `minicloud_edge_setup_required`,
+  `minicloud_edge_gateway_up`, `minicloud_edge_redis_up`,
+  `minicloud_edge_sync_failed`, `minicloud_edge_bans`,
+  `minicloud_edge_upstream_errors`, `minicloud_edge_certificates`,
+  `minicloud_edge_certificate_errors` et le timestamp de santé. Si le réglage
+  `notifications` est activé avec une URL webhook HTTP(S), `edge-health` envoie
+  une alerte JSON sans secret lors du passage en indisponible/dégradé (avec
+  cooldown de 30 min) et une notification de rétablissement ; l'état est
+  persisté dans `edge/alerts`.
+- **Durcissement S2 — sauvegarde chiffrée Corvus** : le job `edge-backup`
+  (24 h, scope `platform`) exporte `/data` via l'API admin Corvus, chiffre
+  l'archive en AES-256-GCM avec une clé dédiée stockée dans le KeyVault interne
+  (`secret://edge/corvus/backup-key`, en-tête `MCE1`), l'écrit en `0600` sous
+  `<state-dir>/edge/backups/corvus-*.mcbackup` et applique une rétention de 7
+  fichiers. Les archives et secrets ne sont jamais écrits en clair.
+- **POC Jetgate isolé (S2)** : `RenderJetgatePOCConfig` /
+  `WriteJetgatePOCConfig` génèrent uniquement une configuration loopback/privée
+  (`127.0.0.1:18090` par défaut, upstream loopback/RFC1918 obligatoire, ports
+  privilégiés et binds publics refusés) sous
+  `<state-dir>/jetgate-poc/jetgate.conf` (`0600`). Jetgate n'est pas branché
+  dans `EdgeChain` ni dans les jobs de production tant que le POC n'est pas
+  validé indépendamment.
 
 ## 5. Premier démarrage et administration
 

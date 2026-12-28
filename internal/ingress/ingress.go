@@ -49,6 +49,16 @@ func (c *certmagicRuntime) RemoveManaged(subjects []certmagic.SubjectIssuer) {
 	c.cache.RemoveManaged(subjects)
 }
 
+const (
+	DefaultReadHeaderTimeout             = 10 * time.Second
+	DefaultReadTimeout                   = 5 * time.Minute
+	DefaultWriteTimeout                  = 30 * time.Minute
+	DefaultIdleTimeout                   = 2 * time.Minute
+	DefaultMaxHeaderBytes                = 1 << 20
+	DefaultMaxBodyBytes                  = 512 << 20
+	DefaultUpstreamResponseHeaderTimeout = 60 * time.Second
+)
+
 type Server struct {
 	mu              sync.RWMutex
 	routeMu         sync.Mutex
@@ -61,6 +71,8 @@ type Server struct {
 	ctx             context.Context
 	trustedProxies  []*net.IPNet
 	staticRoutes    map[string]string
+	maxBodyBytes    int64
+	transport       http.RoundTripper
 }
 
 type Config struct {
@@ -76,12 +88,111 @@ type Config struct {
 	InternalDomains   []string
 	CertRenewInterval time.Duration
 	DNS01Solver       acmez.Solver
+
+	// Hardening limits. Zero values use safe defaults.
+	ReadHeaderTimeout             time.Duration
+	ReadTimeout                   time.Duration
+	WriteTimeout                  time.Duration
+	IdleTimeout                   time.Duration
+	MaxHeaderBytes                int
+	MaxBodyBytes                  int64
+	UpstreamResponseHeaderTimeout time.Duration
 }
 
 var hostRE = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
 
 func New() *Server {
-	return &Server{routes: map[string]*route{}, managed: map[string]bool{}, internalCerts: map[string]*tls.Certificate{}}
+	return &Server{
+		routes: map[string]*route{}, managed: map[string]bool{}, internalCerts: map[string]*tls.Certificate{},
+		maxBodyBytes: DefaultMaxBodyBytes,
+		transport:    newProxyTransport(DefaultUpstreamResponseHeaderTimeout),
+	}
+}
+
+func durationOrDefault(value, fallback time.Duration) time.Duration {
+	if value <= 0 {
+		return fallback
+	}
+	return value
+}
+
+func maxHeaderBytesOrDefault(value int) int {
+	if value <= 0 {
+		return DefaultMaxHeaderBytes
+	}
+	return value
+}
+
+func maxBodyBytesOrDefault(value int64) int64 {
+	if value <= 0 {
+		return DefaultMaxBodyBytes
+	}
+	return value
+}
+
+func upstreamResponseHeaderTimeoutOrDefault(value time.Duration) time.Duration {
+	return durationOrDefault(value, DefaultUpstreamResponseHeaderTimeout)
+}
+
+func newHTTPServer(addr string, handler http.Handler, tlsCfg *tls.Config, cfg Config) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		TLSConfig:         tlsCfg,
+		ReadHeaderTimeout: durationOrDefault(cfg.ReadHeaderTimeout, DefaultReadHeaderTimeout),
+		ReadTimeout:       durationOrDefault(cfg.ReadTimeout, DefaultReadTimeout),
+		WriteTimeout:      durationOrDefault(cfg.WriteTimeout, DefaultWriteTimeout),
+		IdleTimeout:       durationOrDefault(cfg.IdleTimeout, DefaultIdleTimeout),
+		MaxHeaderBytes:    maxHeaderBytesOrDefault(cfg.MaxHeaderBytes),
+	}
+}
+
+func newProxyTransport(responseHeaderTimeout time.Duration) *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	transport.ResponseHeaderTimeout = responseHeaderTimeout
+	transport.IdleConnTimeout = 90 * time.Second
+	transport.MaxIdleConns = 100
+	transport.MaxIdleConnsPerHost = 32
+	transport.TLSHandshakeTimeout = 10 * time.Second
+	transport.ExpectContinueTimeout = time.Second
+	transport.ForceAttemptHTTP2 = true
+	return transport
+}
+
+func (s *Server) SetMaxBodyBytes(limit int64) {
+	s.mu.Lock()
+	s.maxBodyBytes = maxBodyBytesOrDefault(limit)
+	s.mu.Unlock()
+}
+
+func (s *Server) currentMaxBodyBytes() int64 {
+	s.mu.RLock()
+	limit := s.maxBodyBytes
+	s.mu.RUnlock()
+	return maxBodyBytesOrDefault(limit)
+}
+
+func (s *Server) configureProxyTransport(timeout time.Duration) {
+	transport := newProxyTransport(upstreamResponseHeaderTimeoutOrDefault(timeout))
+	s.mu.Lock()
+	s.transport = transport
+	for _, rt := range s.routes {
+		if rt != nil && rt.proxy != nil {
+			rt.proxy.Transport = transport
+		}
+	}
+	s.mu.Unlock()
+}
+
+func (s *Server) proxyTransport() http.RoundTripper {
+	s.mu.RLock()
+	transport := s.transport
+	s.mu.RUnlock()
+	if transport == nil {
+		return newProxyTransport(DefaultUpstreamResponseHeaderTimeout)
+	}
+	return transport
 }
 
 // ConfigureTrustedProxies declares the proxy networks whose X-Forwarded-* and
@@ -378,6 +489,10 @@ func normalizeHost(host string) (string, error) {
 }
 
 func newRoute(host, target string) (route, error) {
+	return newRouteWithTransport(host, target, nil)
+}
+
+func newRouteWithTransport(host, target string, transport http.RoundTripper) (route, error) {
 	host, err := normalizeHost(host)
 	if err != nil {
 		return route{}, err
@@ -402,7 +517,15 @@ func newRoute(host, target string) (route, error) {
 			}
 		}
 	}
+	if transport != nil {
+		proxy.Transport = transport
+	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, "service indisponible", http.StatusBadGateway)
 	}
 	return route{host: host, target: target, proxy: proxy}, nil
@@ -451,7 +574,7 @@ func (s *Server) applyCertChanges(ctx context.Context, manageHosts, unmanageHost
 }
 
 func (s *Server) AddRoute(host, target string) error {
-	rt, err := newRoute(host, target)
+	rt, err := newRouteWithTransport(host, target, s.proxyTransport())
 	if err != nil {
 		return err
 	}
@@ -476,7 +599,7 @@ func (s *Server) AddRoute(host, target string) error {
 func (s *Server) UpdateRoutes(ctx context.Context, routes map[string]string) error {
 	next := map[string]*route{}
 	for host, target := range routes {
-		rt, err := newRoute(host, target)
+		rt, err := newRouteWithTransport(host, target, s.proxyTransport())
 		if err != nil {
 			return err
 		}
@@ -603,6 +726,14 @@ func (s *Server) Handler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		if r.Body != nil {
+			limit := s.currentMaxBodyBytes()
+			if r.ContentLength > limit {
+				http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
+		}
 		rt.proxy.ServeHTTP(w, r)
 	})
 }
@@ -627,10 +758,12 @@ func newACMEConfig(ctx context.Context, cfg Config) (*certmagic.Config, *certmag
 }
 
 func (s *Server) Run(ctx context.Context, cfg Config) error {
+	s.SetMaxBodyBytes(cfg.MaxBodyBytes)
+	s.configureProxyTransport(cfg.UpstreamResponseHeaderTimeout)
 	handler := s.Handler()
 	useACME := cfg.ACMEEnabled || len(cfg.ACMEHosts) > 0
 	if cfg.HTTPSAddr == "" && !useACME && cfg.CertFile == "" {
-		srv := &http.Server{Addr: cfg.HTTPAddr, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+		srv := newHTTPServer(cfg.HTTPAddr, handler, nil, cfg)
 		go func() {
 			<-ctx.Done()
 			c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -686,7 +819,7 @@ func (s *Server) Run(ctx context.Context, cfg Config) error {
 				// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 				http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusMovedPermanently)
 			}))
-			httpSrv = &http.Server{Addr: cfg.HTTPAddr, Handler: httpHandler, ReadHeaderTimeout: 5 * time.Second}
+			httpSrv = newHTTPServer(cfg.HTTPAddr, httpHandler, nil, cfg)
 			errCh := make(chan error, 1)
 			go func() { errCh <- httpSrv.ListenAndServe() }()
 			defer func() {
@@ -761,7 +894,7 @@ func (s *Server) Run(ctx context.Context, cfg Config) error {
 			}
 		}()
 	}
-	srv := &http.Server{Addr: cfg.HTTPSAddr, Handler: handler, TLSConfig: tlsCfg, ReadHeaderTimeout: 5 * time.Second}
+	srv := newHTTPServer(cfg.HTTPSAddr, handler, tlsCfg, cfg)
 	go func() {
 		<-ctx.Done()
 		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)

@@ -561,12 +561,13 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 			PublicURL: cfg.PublicURL, AdminEmail: cfg.EdgeAdminEmail, ACMEEmail: cfg.ACMEEmail,
 			Image: cfg.EdgeImage, InternalDomain: cfg.InternalDomain,
 			InternalIngressListen: cfg.IngressHTTPListen, TrustedProxies: cfg.EdgeTrustedProxies,
+			StateDir: stateDir,
 		})
 		if err != nil {
 			_ = st.Close()
 			return nil, fmt.Errorf("edge: %w", err)
 		}
-		for _, h := range []jobs.Handler{edge.NewBootstrapJob(edgeManager), edge.NewSyncJob(edgeManager), edge.NewHealthJob(edgeManager)} {
+		for _, h := range []jobs.Handler{edge.NewBootstrapJob(edgeManager), edge.NewSyncJob(edgeManager), edge.NewHealthJob(edgeManager), edge.NewBackupJob(edgeManager)} {
 			if err := sched.Register(h); err != nil {
 				_ = st.Close()
 				return nil, fmt.Errorf("jobs: %w", err)
@@ -643,12 +644,13 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 			PublicURL: cfg.PublicURL, AdminEmail: cfg.EdgeAdminEmail, ACMEEmail: cfg.ACMEEmail,
 			Image: cfg.EdgeImage, InternalDomain: cfg.InternalDomain,
 			InternalIngressListen: cfg.IngressHTTPListen, TrustedProxies: cfg.EdgeTrustedProxies,
+			StateDir: stateDir,
 		})
 		if err != nil {
 			_ = st.Close()
 			return nil, fmt.Errorf("edge: %w", err)
 		}
-		for _, h := range []jobs.Handler{edge.NewBootstrapJob(edgeManager), edge.NewSyncJob(edgeManager), edge.NewHealthJob(edgeManager)} {
+		for _, h := range []jobs.Handler{edge.NewBootstrapJob(edgeManager), edge.NewSyncJob(edgeManager), edge.NewHealthJob(edgeManager), edge.NewBackupJob(edgeManager)} {
 			if err := sched.Register(h); err != nil {
 				_ = st.Close()
 				return nil, fmt.Errorf("jobs: %w", err)

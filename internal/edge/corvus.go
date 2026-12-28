@@ -120,6 +120,10 @@ func sanitizeCorvusMessage(msg string) string {
 }
 
 func (a *CorvusAdapter) doRaw(ctx context.Context, method, path string, body any, auth corvusAuth) (int, http.Header, []byte, error) {
+	return a.doRawLimit(ctx, method, path, body, auth, 4<<20)
+}
+
+func (a *CorvusAdapter) doRawLimit(ctx context.Context, method, path string, body any, auth corvusAuth, limit int64) (int, http.Header, []byte, error) {
 	var reader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -141,16 +145,21 @@ func (a *CorvusAdapter) doRaw(ctx context.Context, method, path string, body any
 	}
 	if auth.Cookie != "" {
 		req.Header.Set("Cookie", auth.Cookie)
-		if auth.CSRF && method != http.MethodGet && method != http.MethodHead {
-			req.Header.Set("X-Corvus-Request", "1")
-		}
+	}
+	if auth.CSRF && method != http.MethodGet && method != http.MethodHead {
+		// Corvus requires X-Corvus-Request on every non-bearer state-changing
+		// API call, including public setup and login requests.
+		req.Header.Set("X-Corvus-Request", "1")
 	}
 	resp, err := a.client.Do(req)
 	if err != nil {
 		return 0, nil, nil, fmt.Errorf("corvus: requête %s %s: %w", method, path, err)
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if limit <= 0 {
+		limit = 4 << 20
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
 		return resp.StatusCode, resp.Header, nil, fmt.Errorf("corvus: lecture réponse: %w", err)
 	}
@@ -278,32 +287,57 @@ func (a *CorvusAdapter) cachedSessionCookie() string {
 // sessionRequestJSON performs a session-authenticated call, including for
 // GET /api/settings/network which the security spec classifies as admin
 // session-only even though some Corvus versions accept viewer tokens on GET.
-func (a *CorvusAdapter) sessionRequestJSON(ctx context.Context, method, path string, body any, out any) error {
+func (a *CorvusAdapter) sessionRequestRaw(ctx context.Context, method, path string, body any, limit int64) ([]byte, error) {
 	cookie := a.cachedSessionCookie()
 	if cookie == "" {
 		var err error
 		cookie, err = a.loginSession(ctx)
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
 	for attempt := 0; attempt < 2; attempt++ {
-		_, err := a.doJSON(ctx, method, path, body, corvusAuth{Cookie: cookie, CSRF: method != http.MethodGet && method != http.MethodHead}, out)
+		_, _, raw, err := a.doRawLimit(ctx, method, path, body, corvusAuth{Cookie: cookie, CSRF: method != http.MethodGet && method != http.MethodHead}, limit)
 		if err == nil {
-			return nil
+			return raw, nil
 		}
 		var apiErr *CorvusAPIError
 		if attempt == 0 && errors.As(err, &apiErr) && (apiErr.StatusCode == http.StatusUnauthorized || apiErr.Code == "session_required" || apiErr.Code == "unauthorized") {
 			a.setSessionCookie("")
 			cookie, err = a.loginSession(ctx)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			continue
 		}
+		return nil, err
+	}
+	return nil, errors.New("corvus: session admin refusée")
+}
+
+func (a *CorvusAdapter) sessionRequestJSON(ctx context.Context, method, path string, body any, out any) error {
+	raw, err := a.sessionRequestRaw(ctx, method, path, body, 4<<20)
+	if err != nil {
 		return err
 	}
-	return errors.New("corvus: session admin refusée")
+	if out != nil && len(bytes.TrimSpace(raw)) > 0 {
+		if err := json.Unmarshal(raw, out); err != nil {
+			return fmt.Errorf("corvus: réponse JSON invalide pour %s: %w", path, err)
+		}
+	}
+	return nil
+}
+
+// Backup downloads the Corvus archive through the admin session endpoint.
+func (a *CorvusAdapter) Backup(ctx context.Context) ([]byte, error) {
+	raw, err := a.sessionRequestRaw(ctx, http.MethodGet, "/api/backup", nil, 256<<20)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) == 0 {
+		return nil, errors.New("corvus: sauvegarde vide")
+	}
+	return raw, nil
 }
 
 func (a *CorvusAdapter) loginSession(ctx context.Context) (string, error) {
@@ -314,7 +348,7 @@ func (a *CorvusAdapter) loginSession(ctx context.Context) (string, error) {
 	var user map[string]any
 	header, err := a.doJSON(ctx, http.MethodPost, "/api/auth/login", map[string]any{
 		"email": a.adminEmail, "password": password,
-	}, corvusAuth{}, &user)
+	}, corvusAuth{CSRF: true}, &user)
 	if err != nil {
 		return "", err
 	}
@@ -380,7 +414,7 @@ func (a *CorvusAdapter) Bootstrap(ctx context.Context) (EdgeBootstrapResult, err
 	if status.SetupRequired {
 		header, setupErr := a.doJSON(ctx, http.MethodPost, "/api/setup", map[string]any{
 			"token": setupToken, "email": a.adminEmail, "name": "MiniCloud Edge", "password": adminPassword,
-		}, corvusAuth{}, nil)
+		}, corvusAuth{CSRF: true}, nil)
 		if setupErr != nil {
 			var apiErr *CorvusAPIError
 			if !errors.As(setupErr, &apiErr) || apiErr.Code != "already_setup" {
@@ -634,13 +668,14 @@ func (a *CorvusAdapter) Sync(ctx context.Context, desired EdgeDesired) (EdgeSync
 			"forward_port":       route.UpstreamPort,
 			"websocket":          route.Policy.WebSocket,
 			"block_exploits":     true,
+			"advanced_config":    `more_set_input_headers "X-Request-ID: $request_id";`,
 			"ssl_forced":         route.Policy.TLSForced,
 			"http2":              true,
 			"gzip":               true,
 			"body_inspection":    route.Policy.BodyInspection,
 			"body_max_kb":        1024,
 			"body_oversize":      "block",
-			"body_oversize_pass": append([]string(nil), route.Policy.BodyOversizePass...),
+			"body_oversize_pass": append([]string{}, route.Policy.BodyOversizePass...),
 			"under_attack":       route.Policy.UnderAttack,
 			"security_headers":   route.Policy.SecurityHeaders,
 			"max_upload_mb":      route.Policy.MaxUploadMB,
@@ -746,7 +781,8 @@ func (a *CorvusAdapter) Sync(ctx context.Context, desired EdgeDesired) (EdgeSync
 	_ = createdExceptions
 
 	// 4) Network/trusted proxy settings (session-only endpoint, only touched on drift).
-	wantProxies := append([]string(nil), desired.TrustedProxies...)
+	wantProxies := make([]string, 0, len(desired.TrustedProxies))
+	wantProxies = append(wantProxies, desired.TrustedProxies...)
 	if !valuesEqual(network["trusted_proxies"], wantProxies) || !strings.EqualFold(fmt.Sprint(network["real_ip_header"]), desired.RealIPHeader) {
 		payload := map[string]any{"trusted_proxies": wantProxies, "real_ip_header": desired.RealIPHeader}
 		if err := a.sessionRequestJSON(ctx, http.MethodPut, "/api/settings/network", payload, nil); err != nil {
@@ -756,7 +792,8 @@ func (a *CorvusAdapter) Sync(ctx context.Context, desired EdgeDesired) (EdgeSync
 	}
 
 	// 5) Automatic bans remain active but never ban loopback/internal proxy ranges.
-	wantExempt := append([]string(nil), desired.AutobanExempt...)
+	wantExempt := make([]string, 0, len(desired.AutobanExempt))
+	wantExempt = append(wantExempt, desired.AutobanExempt...)
 	if !valuesEqual(autoban["exempt"], wantExempt) {
 		payload := map[string]any{}
 		for k, v := range autoban {

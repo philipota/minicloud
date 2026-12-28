@@ -59,6 +59,7 @@ func CorvusContainerSpec(cfg CorvusRuntimeConfig) cloudruntime.ServiceSpec {
 		HostNetwork:            true,
 		NativeTLS:              true,
 		User:                   "10001:10001",
+		Capabilities:           []string{"CAP_NET_BIND_SERVICE"},
 		VolumeOwner:            "10001:10001",
 		ReadOnlyRootFS:         true,
 		NoNewPrivileges:        true,
@@ -74,10 +75,10 @@ func CorvusContainerSpec(cfg CorvusRuntimeConfig) cloudruntime.ServiceSpec {
 		},
 		Volumes: []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},
 		Files: []cloudruntime.FileMount{{
-			Path: "/run/secrets/corvus_setup_token", Content: cfg.SetupToken, Mode: 0o600, Secret: true,
+			Path: "/tmp/corvus_setup_token", Content: cfg.SetupToken, Mode: 0o600, Secret: true,
 		}},
 		Env: map[string]string{
-			"CORVUS_SETUP_TOKEN_FILE": "/run/secrets/corvus_setup_token",
+			"CORVUS_SETUP_TOKEN_FILE": "/tmp/corvus_setup_token",
 			"CORVUS_ADMIN_LISTEN":     CorvusAdminListen,
 			"CORVUS_HEALTH_LISTEN":    CorvusHealthListen,
 			"CORVUS_ADMIN_HOSTS":      "localhost,127.0.0.1",

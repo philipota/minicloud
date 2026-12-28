@@ -2,12 +2,18 @@ package edge
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/jobs"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/store"
@@ -57,6 +63,9 @@ type fakeGateway struct {
 	healthErr       error
 	health          EdgeHealth
 	notBootstrapped bool
+	backupCalls     int
+	backupData      []byte
+	backupErr       error
 }
 
 func (f *fakeGateway) Provider() string { return "fake-edge" }
@@ -88,6 +97,15 @@ func (f *fakeGateway) Health(ctx context.Context) (EdgeHealth, error) {
 	return h, f.healthErr
 }
 func (f *fakeGateway) Rollback(ctx context.Context, versionID int64) error { return nil }
+func (f *fakeGateway) Backup(ctx context.Context) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.backupCalls++
+	if f.backupErr != nil {
+		return nil, f.backupErr
+	}
+	return append([]byte(nil), f.backupData...), nil
+}
 
 func testManagerConfig(t *testing.T) (ManagerConfig, *fakeRuntime, *fakeGateway, *store.Store) {
 	t.Helper()
@@ -134,7 +152,7 @@ func TestEdgeManagerBootstrapDeploysHardenedRuntimeOnceAndStoresSecrets(t *testi
 	}
 	content := ""
 	for _, f := range spec.Files {
-		if f.Path == "/run/secrets/corvus_setup_token" {
+		if f.Path == "/tmp/corvus_setup_token" {
 			content = f.Content
 		}
 	}
@@ -365,5 +383,149 @@ func TestEdgeManagerHealthAndJobsStoreStatus(t *testing.T) {
 	gw.healthErr = ErrUnavailable
 	if res, err := healthJob.Run(ctx, jobs.Scope{Key: "platform"}, ""); err == nil || res.Failed != 1 {
 		t.Fatalf("health failure res=%+v err=%v", res, err)
+	}
+}
+
+func TestEdgeManagerAlertsOnUnhealthyAndRecoveryWithCooldown(t *testing.T) {
+	ctx := context.Background()
+	var mu sync.Mutex
+	var alerts []map[string]any
+	webhook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		mu.Lock()
+		alerts = append(alerts, payload)
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer webhook.Close()
+	cfg, _, gw, st := testManagerConfig(t)
+	cfg.AlertClient = webhook.Client()
+	gw.notBootstrapped = false
+	if err := st.SaveSetting(ctx, domain.Setting{Section: "notifications", UpdatedBy: "test", Value: json.RawMessage(`{"enabled":true,"url":"` + webhook.URL + `"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	mgr, err := NewManager(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.EnsureRuntime(ctx); err != nil {
+		t.Fatal(err)
+	}
+	gw.health = EdgeHealth{Provider: "fake-edge", Available: false, CheckedAt: time.Now().UTC()}
+	if _, err := mgr.Health(ctx); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	count := len(alerts)
+	var first map[string]any
+	if count > 0 {
+		first = alerts[0]
+	}
+	mu.Unlock()
+	if count != 1 || first["status"] != "alert" || first["reason"] != "unavailable" {
+		t.Fatalf("alerts after unhealthy=%d first=%v", count, first)
+	}
+	raw, _ := json.Marshal(first)
+	if strings.Contains(string(raw), "cvs_") || strings.Contains(string(raw), "PRIVATE KEY") {
+		t.Fatalf("alert payload leaked secret: %s", raw)
+	}
+	// Repeated unhealthy health checks must respect the cooldown.
+	if _, err := mgr.Health(ctx); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	count = len(alerts)
+	mu.Unlock()
+	if count != 1 {
+		t.Fatalf("alert cooldown not applied: %d alerts", count)
+	}
+	// Recovery alert is sent once and clears active state.
+	gw.health = EdgeHealth{Provider: "fake-edge", Available: true, Version: "1.0.0", CheckedAt: time.Now().UTC()}
+	if _, err := mgr.Health(ctx); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	count = len(alerts)
+	var last map[string]any
+	if count > 0 {
+		last = alerts[len(alerts)-1]
+	}
+	mu.Unlock()
+	if count != 2 || last["status"] != "recovered" {
+		t.Fatalf("recovery alerts count=%d last=%v", count, last)
+	}
+}
+
+func TestEdgeManagerEncryptedBackupRetentionAndJob(t *testing.T) {
+	ctx := context.Background()
+	cfg, _, gw, _ := testManagerConfig(t)
+	cfg.StateDir = t.TempDir()
+	cfg.BackupRetention = 2
+	now := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
+	cfg.Now = func() time.Time { return now }
+	gw.notBootstrapped = false
+	payload := []byte("corvus-encrypted-backup-payload-0123456789")
+	gw.backupData = payload
+	mgr, err := NewManager(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var last BackupResult
+	for i := 0; i < 3; i++ {
+		now = now.Add(time.Minute)
+		last, err = mgr.Backup(ctx)
+		if err != nil {
+			t.Fatalf("backup %d: %v", i, err)
+		}
+		if !last.Encrypted || last.Size == 0 || last.Path == "" {
+			t.Fatalf("backup result=%+v", last)
+		}
+	}
+	if gw.backupCalls != 3 {
+		t.Fatalf("backup calls=%d", gw.backupCalls)
+	}
+	entries, err := os.ReadDir(filepath.Join(cfg.StateDir, "edge", "backups"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("retention kept %d files, want 2", len(entries))
+	}
+	blob, err := os.ReadFile(last.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, _ := os.Stat(last.Path)
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("backup mode=%o", info.Mode().Perm())
+	}
+	if !strings.HasPrefix(string(blob), "MCE1") || strings.Contains(string(blob), string(payload)) {
+		t.Fatalf("backup is not encrypted with MCE1 header")
+	}
+	keyRaw, err := cfg.Secrets.Reveal(ctx, "", SecretRefCorvusBackupKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := decryptEdgeBackup(blob, sha256.Sum256([]byte(keyRaw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(plain) != string(payload) {
+		t.Fatalf("decrypted backup mismatch")
+	}
+	// Backup job contract.
+	job := NewBackupJob(mgr)
+	if job.Name() != "edge-backup" {
+		t.Fatalf("backup job name=%q", job.Name())
+	}
+	scopes, err := job.Scopes(ctx)
+	if err != nil || len(scopes) != 1 || scopes[0].Key != "platform" {
+		t.Fatalf("backup job scopes=%v err=%v", scopes, err)
+	}
+	now = now.Add(time.Minute)
+	res, err := job.Run(ctx, jobs.Scope{Key: "platform"}, "")
+	if err != nil || res.Succeeded != 1 {
+		t.Fatalf("backup job res=%+v err=%v", res, err)
 	}
 }
