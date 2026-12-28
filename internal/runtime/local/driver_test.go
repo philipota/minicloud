@@ -749,3 +749,33 @@ func TestDriverInternalAliasAndNativeTLSLiveMount(t *testing.T) {
 		t.Fatalf("native TLS key must be mounted live, not copied into a podman secret: %v", runner.secrets)
 	}
 }
+
+func TestDriverRootlessPrivilegedHostPortsAndVolumeOwnerMapping(t *testing.T) {
+	runner := &fakeRunner{}
+	d, _ := newTestDriver(t, "", "", runner)
+	d.rootless = true
+	spec := cloudruntime.ServiceSpec{
+		ResourceUID: "r-rootless", Image: "img", HostNetwork: true,
+		User: "10001:10001", VolumeOwner: "10001:10001",
+		Ports: []cloudruntime.Port{{Name: "http", ContainerPort: 80, HostPort: 80}},
+	}
+	if err := d.validateRootlessHostPorts(spec); err == nil {
+		t.Fatal("rootless privileged host port accepted")
+	}
+	spec.Ports[0].HostPort = 18080
+	if err := d.validateRootlessHostPorts(spec); err != nil {
+		t.Fatalf("rootless high port rejected: %v", err)
+	}
+	owner := d.volumeOwnerFor(spec)
+	if owner.UID != d.owner.UID || owner.GID != d.owner.GID {
+		t.Fatalf("rootless volume owner=%+v want host app owner %+v", owner, d.owner)
+	}
+	d.rootless = false
+	if err := d.validateRootlessHostPorts(spec); err != nil {
+		t.Fatalf("rootful validation failed: %v", err)
+	}
+	owner = d.volumeOwnerFor(spec)
+	if owner.UID != 10001 || owner.GID != 10001 {
+		t.Fatalf("rootful volume owner=%+v want 10001:10001", owner)
+	}
+}

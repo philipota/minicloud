@@ -651,3 +651,70 @@ func TestInstallUpgradeEnablesEdgeUnlessExplicitlyDisabled(t *testing.T) {
 		t.Fatalf("--no-edge did not restore public ingress: %+v", rolled.Config)
 	}
 }
+
+func TestInstallEdgeReadinessFailureRollsBackMigration(t *testing.T) {
+	dir := t.TempDir()
+	archive := makeRelease(t, filepath.Join(dir, "release"), "1.2.3")
+	prefix := filepath.Join(dir, "opt")
+	state := filepath.Join(dir, "state")
+	unitDir := filepath.Join(dir, "systemd")
+	runner := &fakeRunner{}
+	mgr := &Manager{Runner: runner, HealthCheck: func(ctx context.Context, listen string) error { return nil }}
+	if _, err := mgr.Install(context.Background(), InstallOptions{
+		Prefix: prefix, StateDir: state, SystemdDir: unitDir, Archive: archive,
+		Listen: "127.0.0.1:19443", PublicURL: "https://cloud.example.test",
+		IngressHTTPListen: "0.0.0.0:80", IngressHTTPSListen: "0.0.0.0:443", NoEdge: true, NoStart: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mgr.EdgeReadyCheck = func(ctx context.Context, stateDir string) error {
+		return errors.New("edge bootstrap failed")
+	}
+	_, err := mgr.Install(context.Background(), InstallOptions{
+		Prefix: prefix, StateDir: state, SystemdDir: unitDir, Archive: archive,
+		Listen: "127.0.0.1:19443", PublicURL: "https://cloud.example.test",
+	})
+	if err == nil || !strings.Contains(err.Error(), "edge bootstrap failed") {
+		t.Fatalf("expected edge readiness failure, got %v", err)
+	}
+	cfg, err := LoadInstallConfig(prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.EdgeEnabled || cfg.IngressHTTPListen != "0.0.0.0:80" || cfg.IngressHTTPSListen != "0.0.0.0:443" {
+		t.Fatalf("failed edge migration did not restore previous public ingress: %+v", cfg)
+	}
+	boot, err := bootstrap.LoadConfig(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if boot.EdgeEnabled || boot.IngressHTTPListen != "0.0.0.0:80" || boot.IngressHTTPSListen != "0.0.0.0:443" {
+		t.Fatalf("failed edge migration left internal bootstrap ingress: %+v", boot)
+	}
+}
+
+func TestDefaultEdgeReadyCheckRequiresRuntimeAndSync(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	st, err := store.Open("file:" + filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	t.Setenv("MINICLOUD_EDGE_READY_TIMEOUT", "40ms")
+	if err := defaultEdgeReadyCheck(ctx, dir); err == nil {
+		t.Fatal("missing edge status accepted")
+	}
+	if err := st.SaveSetting(ctx, domain.Setting{Section: "edge/status", Value: json.RawMessage(`{"provider":"corvus","available":true,"setupRequired":false,"runtime":{"running":true}}`), UpdatedBy: "edge"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveSetting(ctx, domain.Setting{Section: "edge/sync", Value: json.RawMessage(`{"status":"Succeeded","revision":"r1"}`), UpdatedBy: "edge"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := defaultEdgeReadyCheck(ctx, dir); err != nil {
+		t.Fatalf("ready edge rejected: %v", err)
+	}
+}

@@ -223,7 +223,10 @@ func (s *Server) handleObservabilityMetrics(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	report := s.observabilityHealthAggregator(r.Context(), p.TenantUID).Check(r.Context())
-	payload := s.observabilityExporter().Render(report) + s.edgeMetricsText(r.Context())
+	payload := s.observabilityExporter().Render(report)
+	if s.allowed(p, rbac.ActionSettingsManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}) {
+		payload += s.edgeMetricsText(r.Context())
+	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)

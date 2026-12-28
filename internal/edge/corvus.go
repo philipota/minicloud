@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/url"
@@ -124,21 +125,31 @@ func (a *CorvusAdapter) doRaw(ctx context.Context, method, path string, body any
 }
 
 func (a *CorvusAdapter) doRawLimit(ctx context.Context, method, path string, body any, auth corvusAuth, limit int64) (int, http.Header, []byte, error) {
-	var reader io.Reader
+	var raw []byte
+	contentType := ""
 	if body != nil {
-		raw, err := json.Marshal(body)
+		encoded, err := json.Marshal(body)
 		if err != nil {
 			return 0, nil, nil, errors.New("corvus: encodage requête invalide")
 		}
-		reader = bytes.NewReader(raw)
+		raw = encoded
+		contentType = "application/json"
+	}
+	return a.doRawBytesLimit(ctx, method, path, raw, contentType, auth, limit)
+}
+
+func (a *CorvusAdapter) doRawBytesLimit(ctx context.Context, method, path string, body []byte, contentType string, auth corvusAuth, limit int64) (int, http.Header, []byte, error) {
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, a.baseURL+path, reader)
 	if err != nil {
 		return 0, nil, nil, err
 	}
 	req.Header.Set("Accept", "application/json")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	if auth.Bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+auth.Bearer)
@@ -159,9 +170,12 @@ func (a *CorvusAdapter) doRawLimit(ctx context.Context, method, path string, bod
 	if limit <= 0 {
 		limit = 4 << 20
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return resp.StatusCode, resp.Header, nil, fmt.Errorf("corvus: lecture réponse: %w", err)
+	}
+	if int64(len(raw)) > limit {
+		return resp.StatusCode, resp.Header, nil, fmt.Errorf("corvus: réponse trop volumineuse (limite %d octets dépassée)", limit)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		var apiErr struct {
@@ -242,8 +256,11 @@ func (a *CorvusAdapter) ensureSecret(ctx context.Context, ref string, nBytes int
 	return ensureEdgeSecret(ctx, a.secrets, ref, nBytes)
 }
 
-func (a *CorvusAdapter) secretOrNotFound(ctx context.Context, ref string) (string, bool, error) {
-	raw, err := a.secrets.Reveal(ctx, "", ref)
+func readEdgeSecret(ctx context.Context, secrets SecretStore, ref string) (string, bool, error) {
+	if secrets == nil {
+		return "", false, errors.New("edge: secret store requis")
+	}
+	raw, err := secrets.Reveal(ctx, "", ref)
 	if errors.Is(err, store.ErrNotFound) {
 		return "", false, nil
 	}
@@ -254,6 +271,10 @@ func (a *CorvusAdapter) secretOrNotFound(ctx context.Context, ref string) (strin
 		return "", false, nil
 	}
 	return string(raw), true, nil
+}
+
+func (a *CorvusAdapter) secretOrNotFound(ctx context.Context, ref string) (string, bool, error) {
+	return readEdgeSecret(ctx, a.secrets, ref)
 }
 
 func (a *CorvusAdapter) storeAPIToken(ctx context.Context, token string) error {
@@ -287,7 +308,7 @@ func (a *CorvusAdapter) cachedSessionCookie() string {
 // sessionRequestJSON performs a session-authenticated call, including for
 // GET /api/settings/network which the security spec classifies as admin
 // session-only even though some Corvus versions accept viewer tokens on GET.
-func (a *CorvusAdapter) sessionRequestRaw(ctx context.Context, method, path string, body any, limit int64) ([]byte, error) {
+func (a *CorvusAdapter) sessionRequestRawBytes(ctx context.Context, method, path string, body []byte, contentType string, limit int64) ([]byte, error) {
 	cookie := a.cachedSessionCookie()
 	if cookie == "" {
 		var err error
@@ -297,7 +318,7 @@ func (a *CorvusAdapter) sessionRequestRaw(ctx context.Context, method, path stri
 		}
 	}
 	for attempt := 0; attempt < 2; attempt++ {
-		_, _, raw, err := a.doRawLimit(ctx, method, path, body, corvusAuth{Cookie: cookie, CSRF: method != http.MethodGet && method != http.MethodHead}, limit)
+		_, _, raw, err := a.doRawBytesLimit(ctx, method, path, body, contentType, corvusAuth{Cookie: cookie, CSRF: method != http.MethodGet && method != http.MethodHead}, limit)
 		if err == nil {
 			return raw, nil
 		}
@@ -313,6 +334,20 @@ func (a *CorvusAdapter) sessionRequestRaw(ctx context.Context, method, path stri
 		return nil, err
 	}
 	return nil, errors.New("corvus: session admin refusée")
+}
+
+func (a *CorvusAdapter) sessionRequestRaw(ctx context.Context, method, path string, body any, limit int64) ([]byte, error) {
+	var raw []byte
+	contentType := ""
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return nil, errors.New("corvus: encodage requête invalide")
+		}
+		raw = encoded
+		contentType = "application/json"
+	}
+	return a.sessionRequestRawBytes(ctx, method, path, raw, contentType, limit)
 }
 
 func (a *CorvusAdapter) sessionRequestJSON(ctx context.Context, method, path string, body any, out any) error {
@@ -338,6 +373,33 @@ func (a *CorvusAdapter) Backup(ctx context.Context) ([]byte, error) {
 		return nil, errors.New("corvus: sauvegarde vide")
 	}
 	return raw, nil
+}
+
+// Restore uploads a Corvus archive through the admin session endpoints and
+// confirms it for application on the next gateway restart.
+func (a *CorvusAdapter) Restore(ctx context.Context, archive []byte) error {
+	if len(archive) == 0 {
+		return errors.New("corvus: archive de restauration vide")
+	}
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("file", "corvus-backup.tar.gz")
+	if err != nil {
+		return err
+	}
+	if _, err := part.Write(archive); err != nil {
+		return err
+	}
+	if err := writer.Close(); err != nil {
+		return err
+	}
+	if _, err := a.sessionRequestRawBytes(ctx, http.MethodPost, "/api/backup/restore", body.Bytes(), writer.FormDataContentType(), 4<<20); err != nil {
+		return err
+	}
+	if _, err := a.sessionRequestRawBytes(ctx, http.MethodPost, "/api/backup/restore/confirm", nil, "", 4<<20); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (a *CorvusAdapter) loginSession(ctx context.Context) (string, error) {
@@ -376,12 +438,19 @@ func (a *CorvusAdapter) createAPIToken(ctx context.Context, cookie string) (stri
 	return out.Token, nil
 }
 
-func (a *CorvusAdapter) apiTokenVerified(ctx context.Context, token string) bool {
+func (a *CorvusAdapter) verifyAPIToken(ctx context.Context, token string) (bool, error) {
 	if strings.TrimSpace(token) == "" {
-		return false
+		return false, nil
 	}
 	_, err := a.doJSON(ctx, http.MethodGet, "/api/auth/me", nil, corvusAuth{Bearer: token}, nil)
-	return err == nil
+	if err == nil {
+		return true, nil
+	}
+	var apiErr *CorvusAPIError
+	if errors.As(err, &apiErr) && (apiErr.StatusCode == http.StatusUnauthorized || apiErr.StatusCode == http.StatusForbidden) {
+		return false, nil
+	}
+	return false, err
 }
 
 func (a *CorvusAdapter) Bootstrap(ctx context.Context) (EdgeBootstrapResult, error) {
@@ -405,9 +474,15 @@ func (a *CorvusAdapter) Bootstrap(ctx context.Context) (EdgeBootstrapResult, err
 	if err != nil {
 		return result, err
 	}
-	if !status.SetupRequired && hasToken && a.apiTokenVerified(ctx, existingToken) {
-		result.TokenVerified = true
-		return result, nil
+	if !status.SetupRequired && hasToken {
+		verified, verifyErr := a.verifyAPIToken(ctx, existingToken)
+		if verifyErr != nil {
+			return result, verifyErr
+		}
+		if verified {
+			result.TokenVerified = true
+			return result, nil
+		}
 	}
 
 	var cookie string
@@ -451,7 +526,14 @@ func (a *CorvusAdapter) Bootstrap(ctx context.Context) (EdgeBootstrapResult, err
 		return result, err
 	}
 	result.APITokenStored = true
-	result.TokenVerified = a.apiTokenVerified(ctx, token)
+	verified, verifyErr := a.verifyAPIToken(ctx, token)
+	if verifyErr != nil {
+		return result, verifyErr
+	}
+	if !verified {
+		return result, errors.New("corvus: token API créé non vérifié")
+	}
+	result.TokenVerified = true
 	return result, nil
 }
 
@@ -475,13 +557,30 @@ func (a *CorvusAdapter) latestDeployment(ctx context.Context, token string) (int
 	var out struct {
 		Versions []corvusVersion `json:"versions"`
 	}
-	if _, err := a.doJSON(ctx, http.MethodGet, "/api/deployments?limit=1", nil, corvusAuth{Bearer: token}, &out); err != nil {
+	if _, err := a.doJSON(ctx, http.MethodGet, "/api/deployments?limit=20", nil, corvusAuth{Bearer: token}, &out); err != nil {
 		return 0, err
 	}
-	if len(out.Versions) == 0 {
-		return 0, nil
+	for _, version := range out.Versions {
+		if strings.EqualFold(strings.TrimSpace(version.Status), "active") {
+			return version.ID, nil
+		}
 	}
-	return out.Versions[0].ID, nil
+	return 0, nil
+}
+
+func (a *CorvusAdapter) rollbackTo(ctx context.Context, token string, versionID int64) error {
+	var out struct {
+		ID     int64  `json:"id"`
+		Status string `json:"status"`
+	}
+	_, err := a.doJSON(ctx, http.MethodPost, "/api/deployments/"+strconv.FormatInt(versionID, 10)+"/rollback", nil, corvusAuth{Bearer: token}, &out)
+	if err != nil {
+		return err
+	}
+	if out.Status != "" && !strings.EqualFold(strings.TrimSpace(out.Status), "active") {
+		return fmt.Errorf("corvus: rollback %d non actif (statut %q)", versionID, out.Status)
+	}
+	return nil
 }
 
 func (a *CorvusAdapter) Rollback(ctx context.Context, versionID int64) error {
@@ -492,16 +591,14 @@ func (a *CorvusAdapter) Rollback(ctx context.Context, versionID int64) error {
 	if versionID <= 0 {
 		return errors.New("corvus: version de rollback invalide")
 	}
-	_, err = a.doJSON(ctx, http.MethodPost, "/api/deployments/"+strconv.FormatInt(versionID, 10)+"/rollback", nil, corvusAuth{Bearer: token}, nil)
-	return err
+	return a.rollbackTo(ctx, token, versionID)
 }
 
 func (a *CorvusAdapter) rollbackBestEffort(ctx context.Context, token string, versionID int64) error {
 	if versionID <= 0 {
 		return nil
 	}
-	_, err := a.doJSON(ctx, http.MethodPost, "/api/deployments/"+strconv.FormatInt(versionID, 10)+"/rollback", nil, corvusAuth{Bearer: token}, nil)
-	return err
+	return a.rollbackTo(ctx, token, versionID)
 }
 
 func jsonNormalized(v any) string {
@@ -623,6 +720,9 @@ func (a *CorvusAdapter) Sync(ctx context.Context, desired EdgeDesired) (EdgeSync
 		}
 		if existing, ok := rateByName[rl.Name]; ok {
 			id := mapInt64(existing["id"])
+			if id == 0 {
+				return failWithRollback("rate limit existant sans identifiant: "+rl.Name, errors.New("identifiant rate limit introuvable"))
+			}
 			rateIDs[rl.Name] = id
 			if rateLimitMatches(existing, payload) {
 				continue
@@ -643,7 +743,19 @@ func (a *CorvusAdapter) Sync(ctx context.Context, desired EdgeDesired) (EdgeSync
 			}
 			id := mapInt64(out.RateLimit["id"])
 			if id == 0 {
-				id = mapInt64(out.RateLimit["id"])
+				var listed []map[string]any
+				if _, lerr := a.doJSON(ctx, http.MethodGet, "/api/rate-limits", nil, bearerAuth, &listed); lerr != nil {
+					return failWithRollback("résolution rate limit "+rl.Name, lerr)
+				}
+				for _, item := range listed {
+					if name, _ := item["name"].(string); name == rl.Name {
+						id = mapInt64(item["id"])
+						break
+					}
+				}
+			}
+			if id == 0 {
+				return failWithRollback("création rate limit "+rl.Name, errors.New("identifiant rate limit introuvable"))
 			}
 			rateIDs[rl.Name] = id
 			changed = true
@@ -684,7 +796,11 @@ func (a *CorvusAdapter) Sync(ctx context.Context, desired EdgeDesired) (EdgeSync
 			"enabled":            true,
 			"notes":              fmt.Sprintf("%s tenant=%s resource=%s profile=%s revision=%s", corvusManagedMarker, route.TenantUID, route.ResourceUID, route.Profile, desired.Revision),
 		}
-		if id := rateIDs[route.RateLimit.Name]; id > 0 {
+		if route.RateLimit.Name != "" {
+			id := rateIDs[route.RateLimit.Name]
+			if id <= 0 {
+				return failWithRollback("rate limit manquant pour "+route.Host, fmt.Errorf("politique %q non résolue", route.RateLimit.Name))
+			}
 			payload["rate_limit_id"] = id
 		}
 		existing := hostByDomain[strings.ToLower(route.Host)]
@@ -807,7 +923,18 @@ func (a *CorvusAdapter) Sync(ctx context.Context, desired EdgeDesired) (EdgeSync
 		changed = true
 	}
 
-	// 6) Remove stale managed hosts/rate limits/exceptions after new state is in place.
+	// 6) Remove dependent managed exceptions first, then hosts, then rate limits.
+	for _, ex := range exceptions {
+		name, _ := ex["name"].(string)
+		key, ok := corvusExceptionKey(ex)
+		if !ok || !strings.HasPrefix(name, corvusManagedPrefix) || !corvusManagedException(ex) || desiredExceptionKeys[key] {
+			continue
+		}
+		if _, err := a.doJSON(ctx, http.MethodDelete, "/api/security-exceptions/"+strconv.FormatInt(mapInt64(ex["id"]), 10), nil, bearerAuth, nil); err != nil {
+			return failWithRollback("suppression exception obsolète", err)
+		}
+		changed = true
+	}
 	for _, h := range hosts {
 		notes, _ := h["notes"].(string)
 		if !strings.Contains(notes, corvusManagedMarker) {
@@ -826,17 +953,6 @@ func (a *CorvusAdapter) Sync(ctx context.Context, desired EdgeDesired) (EdgeSync
 		}
 		if _, err := a.doJSON(ctx, http.MethodDelete, "/api/proxy-hosts/"+strconv.FormatInt(mapInt64(h["id"]), 10), nil, bearerAuth, nil); err != nil {
 			return failWithRollback("suppression hôte obsolète", err)
-		}
-		changed = true
-	}
-	for _, ex := range exceptions {
-		name, _ := ex["name"].(string)
-		key, ok := corvusExceptionKey(ex)
-		if !ok || !strings.HasPrefix(name, corvusManagedPrefix) || !corvusManagedException(ex) || desiredExceptionKeys[key] {
-			continue
-		}
-		if _, err := a.doJSON(ctx, http.MethodDelete, "/api/security-exceptions/"+strconv.FormatInt(mapInt64(ex["id"]), 10), nil, bearerAuth, nil); err != nil {
-			return failWithRollback("suppression exception obsolète", err)
 		}
 		changed = true
 	}

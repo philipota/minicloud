@@ -68,13 +68,14 @@ type InstallOptions struct {
 }
 
 type Manager struct {
-	Runner      Runner
-	HTTP        *http.Client
-	HealthCheck func(ctx context.Context, listen string) error
-	Now         func() time.Time
-	Out         io.Writer
-	HealthTries int
-	HealthDelay time.Duration
+	Runner         Runner
+	HTTP           *http.Client
+	HealthCheck    func(ctx context.Context, listen string) error
+	EdgeReadyCheck func(ctx context.Context, stateDir string) error
+	Now            func() time.Time
+	Out            io.Writer
+	HealthTries    int
+	HealthDelay    time.Duration
 }
 
 func NewManager() *Manager {
@@ -560,6 +561,18 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 			if err := m.checkHealth(ctx, cfg.Listen); err != nil {
 				rollback()
 				return Status{}, err
+			}
+			if cfg.EdgeEnabled {
+				edgeCheck := m.EdgeReadyCheck
+				if edgeCheck == nil && m.HealthCheck == nil {
+					edgeCheck = defaultEdgeReadyCheck
+				}
+				if edgeCheck != nil {
+					if err := edgeCheck(ctx, cfg.StateDir); err != nil {
+						rollback()
+						return Status{}, fmt.Errorf("edge non prête: %w", err)
+					}
+				}
 			}
 		}
 	}

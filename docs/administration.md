@@ -509,8 +509,9 @@ Internet → Corvus (80/443, TLS/ACME, WAF, rate limits, autoban, challenge)
   `maxUploadMb` et `exceptions` WAF (`category` et `path` obligatoires, chemin
   absolu ciblé ; aucune exception à l'échelle de l'hôte). Les ressources
   publiques invalides sont refusées à l'admission (hôte requis, domaine possédé
-  par un `network/dns-zone` du tenant, sous-domaines de la plateforme réservés,
-  chevauchement de zones inter-tenants interdit) et les éventuelles ressources
+  par un `network/dns-zone` du tenant, hôte public et sous-domaines réservés,
+  `internalDomain` et sous-domaines réservés, chevauchement de zones
+  inter-tenants interdit) et les éventuelles ressources
   legacy invalides sont quarantinées sans bloquer la réconciliation des routes
   valides.
 - **Options d'installation** : `--no-edge` / `edge_enabled = false` désactivent
@@ -522,13 +523,13 @@ Internet → Corvus (80/443, TLS/ACME, WAF, rate limits, autoban, challenge)
   automatiquement une ancienne configuration d'ingress public derrière Corvus.
 - **Sauvegarde/rollback** : le volume `/data` de Corvus est persistant ; les
   versions de configuration Corvus restent disponibles pour rollback.
-- **Durcissement S2 — ingress interne** : timeouts HTTP par défaut
-  (`ReadHeaderTimeout` 10 s, `ReadTimeout` 5 min, `WriteTimeout` 30 min,
-  `IdleTimeout` 2 min), en-têtes limités à 1 MiB, corps limité à 512 MiB
+- **Durcissement S2 — ingress interne** : `ReadHeaderTimeout` 10 s,
+  `IdleTimeout` 2 min, `ReadTimeout` et `WriteTimeout` désactivés par défaut
+  pour ne pas couper les uploads volumineux, SSE et streams longs (surchargeables
+  dans `ingress.Config`), en-têtes limités à 1 MiB, corps limité à 512 MiB
   (`MaxBytesReader`, réponse 413), transport amont avec
   `ResponseHeaderTimeout` 60 s, `IdleConnTimeout` 90 s et connexions keep-alive
-  bornées. Les valeurs sont surchargeables dans `ingress.Config` sans
-  exposition manuelle du edge.
+  bornées.
 - **Durcissement S2 — métriques et alerting** : `/metrics` expose les jauges
   `minicloud_edge_available`, `minicloud_edge_setup_required`,
   `minicloud_edge_gateway_up`, `minicloud_edge_redis_up`,
@@ -540,11 +541,25 @@ Internet → Corvus (80/443, TLS/ACME, WAF, rate limits, autoban, challenge)
   cooldown de 30 min) et une notification de rétablissement ; l'état est
   persisté dans `edge/alerts`.
 - **Durcissement S2 — sauvegarde chiffrée Corvus** : le job `edge-backup`
-  (24 h, scope `platform`) exporte `/data` via l'API admin Corvus, chiffre
-  l'archive en AES-256-GCM avec une clé dédiée stockée dans le KeyVault interne
-  (`secret://edge/corvus/backup-key`, en-tête `MCE1`), l'écrit en `0600` sous
+  (24 h, scope `platform`) exporte `/data` via l'API admin Corvus, vérifie que
+  l'archive gzip/tar contient un `manifest.json` valide (taille maximale 256 MiB,
+  troncature refusée), la chiffre en AES-256-GCM avec une clé dédiée provisionnée
+  au bootstrap dans le KeyVault interne (`secret://edge/corvus/backup-key`,
+  en-tête `MCE1`), l'écrit en `0600` sous
   `<state-dir>/edge/backups/corvus-*.mcbackup` et applique une rétention de 7
-  fichiers. Les archives et secrets ne sont jamais écrits en clair.
+  fichiers. Si la clé disparaît alors que des archives existent, le bootstrap et
+  la sauvegarde échouent explicitement sans écraser ni rendre orphelines les
+  archives existantes. `RestoreBackupFile` déchiffre une archive locale, vérifie
+  son format, l'envoie via `/api/backup/restore` + confirmation puis redémarre le
+  runtime pour que Corvus l'applique.
+- **Rollback de migration edge** : lors d'une installation/mise à jour avec
+  edge actif, l'installateur attend que `edge/status` et `edge/sync` confirment
+  un runtime sain et une synchronisation réussie
+  (`MINICLOUD_EDGE_READY_TIMEOUT`, 2 min par défaut) ; en cas d'échec, le
+  rollback transactionnel restaure `install.json`, `bootstrap.json` et l'ancien
+  service avec les listeners ingress publics précédents. Les déploiements
+  rootless Podman refusent explicitement les ports hôtes privilégiés et le
+  mappage de propriétaire du volume `/data` reste compatible `keep-id`.
 - **Jetgate reporté (décision 2026-12-28)** : le POC Jetgate isolé est
   abandonné pour le moment. Jetgate n'est ni déployé, ni généré, ni branché dans
   `EdgeChain` ou les jobs de production ; seul l'adaptateur réservé fail-closed

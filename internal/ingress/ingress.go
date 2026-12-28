@@ -50,9 +50,13 @@ func (c *certmagicRuntime) RemoveManaged(subjects []certmagic.SubjectIssuer) {
 }
 
 const (
-	DefaultReadHeaderTimeout             = 10 * time.Second
-	DefaultReadTimeout                   = 5 * time.Minute
-	DefaultWriteTimeout                  = 30 * time.Minute
+	DefaultReadHeaderTimeout = 10 * time.Second
+	// ReadTimeout and WriteTimeout stay disabled by default so large uploads,
+	// SSE and long-lived streams are not cut by a global ingress deadline.
+	// ReadHeaderTimeout, IdleTimeout, MaxBodyBytes and the upstream response
+	// header timeout bound the slow/size paths instead.
+	DefaultReadTimeout                   = 0
+	DefaultWriteTimeout                  = 0
 	DefaultIdleTimeout                   = 2 * time.Minute
 	DefaultMaxHeaderBytes                = 1 << 20
 	DefaultMaxBodyBytes                  = 512 << 20

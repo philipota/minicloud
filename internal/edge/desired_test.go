@@ -160,6 +160,14 @@ func TestDesiredFromStoreEnforcesDomainOwnershipAndPlatformReservation(t *testin
 		t.Fatalf("cross-tenant domain ownership err=%v", err)
 	}
 
+	tsInternal := newEdgeTestStore(t)
+	tsInternal.addTenant(t, "acme")
+	tsInternal.addResource(t, "acme", "zone-internal", "network", "dns-zone", "zone", `{"domain":"home.lab"}`, map[string]any{"zone": "home.lab"})
+	tsInternal.addResource(t, "acme", "app-internal", "compute", "container-app", "web", `{"image":"nginx:1.29","exposure":"public","host":"app.home.lab"}`, map[string]any{"host": "127.0.0.1", "port": float64(20001)})
+	if _, err := DesiredFromStore(context.Background(), tsInternal.st, testDesiredOptions()); err == nil || !strings.Contains(err.Error(), "plateforme") {
+		t.Fatalf("internal platform domain reservation err=%v", err)
+	}
+
 	for _, host := range []string{"minicloud.example.test", "evil.minicloud.example.test"} {
 		ts2 := newEdgeTestStore(t)
 		ts2.addTenant(t, "acme")
@@ -222,6 +230,7 @@ func TestDesiredFromStoreAppliesProfilesAndSecureTenantOverrides(t *testing.T) {
 		`{"image":"x","exposure":"public","host":"bad.acme.example","edge":{"profile":"browser","exceptions":[{"category":"sqli","path":"/../etc"}]}}`,
 		`{"image":"x","exposure":"public","host":"bad.acme.example","edge":{"profile":"browser","exceptions":[{"category":"sqli","path":"/search","skipTls":true}]}}`,
 		`{"image":"x","exposure":"public","host":"bad.acme.example","edge":{"profile":"browser","exceptions":[{"category":"sqli"}]}}`,
+		`{"image":"x","exposure":"public","host":"bad.acme.example","edge":{"profile":"browser","exceptions":[{"category":"sqli","path":"/search%2f.."}]}}`,
 	} {
 		tsBad := newEdgeTestStore(t)
 		tsBad.addTenant(t, "acme")

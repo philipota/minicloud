@@ -234,8 +234,51 @@ func sortedEnvLines(values map[string]string) []string {
 	return lines
 }
 
+func (d *Driver) validateRootlessHostPorts(spec cloudruntime.ServiceSpec) error {
+	if !d.rootless || !spec.HostNetwork || len(spec.Ports) == 0 {
+		return nil
+	}
+	raw, err := os.ReadFile("/proc/sys/net/ipv4/ip_unprivileged_port_start")
+	if err != nil {
+		return nil
+	}
+	threshold, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || threshold <= 0 {
+		return nil
+	}
+	for _, port := range spec.Ports {
+		hostPort := port.HostPort
+		if hostPort == 0 {
+			hostPort = port.ContainerPort
+		}
+		if hostPort > 0 && hostPort < threshold {
+			return fmt.Errorf("podman rootless: port hôte privilégié %d requis (net.ipv4.ip_unprivileged_port_start=%d); utiliser une installation systemd rootful", hostPort, threshold)
+		}
+	}
+	return nil
+}
+
+func (d *Driver) volumeOwnerFor(spec cloudruntime.ServiceSpec) account.Owner {
+	if d.rootless {
+		// Rootless keep-id maps the container UID back to the host app user;
+		// chowning to the raw container UID would make the volume unwritable.
+		return d.owner
+	}
+	raw := strings.TrimSpace(spec.VolumeOwner)
+	if raw == "" {
+		return d.owner
+	}
+	parts := strings.SplitN(raw, ":", 2)
+	uid, _ := strconv.Atoi(parts[0])
+	gid, _ := strconv.Atoi(parts[1])
+	return account.Owner{User: parts[0], Group: parts[1], UID: uid, GID: gid}
+}
+
 func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (cloudruntime.ObservedState, error) {
 	if err := validateLocalSpec(spec); err != nil {
+		return cloudruntime.ObservedState{}, err
+	}
+	if err := d.validateRootlessHostPorts(spec); err != nil {
 		return cloudruntime.ObservedState{}, err
 	}
 	resDir, err := d.resourceDir(spec.ResourceUID)
@@ -417,13 +460,7 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 			return cloudruntime.ObservedState{}, err
 		}
 	}
-	volumeOwner := d.owner
-	if raw := strings.TrimSpace(spec.VolumeOwner); raw != "" {
-		parts := strings.SplitN(raw, ":", 2)
-		uid, _ := strconv.Atoi(parts[0])
-		gid, _ := strconv.Atoi(parts[1])
-		volumeOwner = account.Owner{User: parts[0], Group: parts[1], UID: uid, GID: gid}
-	}
+	volumeOwner := d.volumeOwnerFor(spec)
 	for _, v := range spec.Volumes {
 		src := filepath.Join(dataDir, v.Name)
 		if err := os.MkdirAll(src, 0o700); err != nil {
@@ -514,6 +551,26 @@ func (d *Driver) Observe(ctx context.Context, resourceUID string) (cloudruntime.
 	out, err := d.systemctl(ctx, "is-active", filepath.Base(meta.Unit))
 	active := err == nil && strings.TrimSpace(string(out)) == "active"
 	return cloudruntime.ObservedState{Running: active, HostPorts: meta.Ports, Unit: meta.Unit}, nil
+}
+
+// Restart restarts the systemd unit of an existing resource without applying a
+// new specification (used by edge backup restore).
+func (d *Driver) Restart(ctx context.Context, resourceUID string) error {
+	if _, err := d.resourceDir(resourceUID); err != nil {
+		return err
+	}
+	meta, _, err := d.loadMeta(resourceUID)
+	if err != nil {
+		return err
+	}
+	unit := strings.TrimSpace(meta.Unit)
+	if unit == "" {
+		unit = filepath.Join(d.cfg.SystemdDir, unitServiceName(resourceUID))
+	}
+	if out, err := d.systemctl(ctx, "restart", filepath.Base(unit)); err != nil {
+		return fmt.Errorf("systemctl restart: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 func (d *Driver) Delete(ctx context.Context, resourceUID string) error {

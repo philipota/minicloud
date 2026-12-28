@@ -12,8 +12,8 @@ import (
 
 func TestIngressServerTimeoutsAndLimitsDefaultsAndOverrides(t *testing.T) {
 	srv := newHTTPServer("127.0.0.1:18080", http.NotFoundHandler(), nil, Config{})
-	if srv.ReadHeaderTimeout < 5*time.Second || srv.ReadTimeout <= 0 || srv.WriteTimeout <= 0 || srv.IdleTimeout <= 0 {
-		t.Fatalf("default server timeouts incomplete: %+v", srv)
+	if srv.ReadHeaderTimeout < 5*time.Second || srv.IdleTimeout <= 0 || srv.ReadTimeout != 0 || srv.WriteTimeout != 0 {
+		t.Fatalf("default server timeouts unexpected (read/write disabled for uploads/streaming): %+v", srv)
 	}
 	if srv.MaxHeaderBytes < 1<<20 {
 		t.Fatalf("default MaxHeaderBytes=%d", srv.MaxHeaderBytes)

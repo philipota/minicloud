@@ -77,6 +77,7 @@ type Config struct {
 	ListenAddr                  string                `json:"listenAddr"`
 	StateDir                    string                `json:"stateDir"`
 	PublicURL                   string                `json:"publicUrl"`
+	AdminEmail                  string                `json:"adminEmail,omitempty"`
 	DNSListen                   string                `json:"dnsListen,omitempty"`
 	IngressHTTPListen           string                `json:"ingressHttpListen,omitempty"`
 	IngressHTTPSListen          string                `json:"ingressHttpsListen,omitempty"`
@@ -161,7 +162,7 @@ func LoadConfig(stateDir string) (Config, error) {
 	if strings.TrimSpace(cfg.DNSProvidersFile) == "" {
 		cfg.DNSProvidersFile = strings.TrimSpace(os.Getenv("MINICLOUD_DNS_PROVIDERS_FILE"))
 	}
-	normalizeEdgeConfig(&cfg, "")
+	normalizeEdgeConfig(&cfg, cfg.AdminEmail)
 	return cfg, nil
 }
 
@@ -376,7 +377,7 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 		return Result{}, err
 	}
 	cfg := Config{
-		ListenAddr: opts.ListenAddr, StateDir: opts.StateDir, PublicURL: opts.PublicURL,
+		ListenAddr: opts.ListenAddr, StateDir: opts.StateDir, PublicURL: opts.PublicURL, AdminEmail: opts.AdminEmail,
 		DNSListen: opts.DNSListen, IngressHTTPListen: opts.IngressHTTPListen, IngressHTTPSListen: opts.IngressHTTPSListen,
 		ACMEEmail: opts.ACMEEmail, TLSCertFile: opts.TLSCertFile, TLSKeyFile: opts.TLSKeyFile, PublicIP: opts.PublicIP,
 		InternalDomain: opts.InternalDomain, PublicIPResolvers: opts.PublicIPResolvers, DDNSIntervalSeconds: opts.DDNSIntervalSeconds,
@@ -531,7 +532,7 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 	q := quota.NewService(st)
 	rsvc := resources.NewService(st, cat, ops, al, q)
 	if cfg.EdgeEnabled {
-		rsvc.EnableEdgePolicy(edge.PublicHost(cfg.PublicURL))
+		rsvc.EnableEdgePolicy(edge.PublicHost(cfg.PublicURL), cfg.InternalDomain)
 	}
 	if err := providers.RegisterAll(cat, rsvc, rtDriver, secSvc, st, stateDir); err != nil {
 		_ = st.Close()
@@ -614,7 +615,7 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 	q := quota.NewService(st)
 	rsvc := resources.NewService(st, cat, ops, al, q)
 	if cfg.EdgeEnabled {
-		rsvc.EnableEdgePolicy(edge.PublicHost(cfg.PublicURL))
+		rsvc.EnableEdgePolicy(edge.PublicHost(cfg.PublicURL), cfg.InternalDomain)
 	}
 	if err := providers.RegisterAll(cat, rsvc, rtDriver, secSvc, st, stateDir); err != nil {
 		_ = st.Close()

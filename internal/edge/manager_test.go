@@ -1,6 +1,9 @@
 package edge
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -26,6 +29,7 @@ type fakeRuntime struct {
 	running   bool
 	lastSpec  cloudruntime.ServiceSpec
 	ensureErr error
+	restarts  int
 }
 
 func (f *fakeRuntime) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (cloudruntime.ObservedState, error) {
@@ -47,6 +51,13 @@ func (f *fakeRuntime) Observe(ctx context.Context, resourceUID string) (cloudrun
 	return cloudruntime.ObservedState{Running: f.running}, nil
 }
 
+func (f *fakeRuntime) Restart(ctx context.Context, resourceUID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.restarts++
+	return nil
+}
+
 func (f *fakeRuntime) Delete(ctx context.Context, resourceUID string) error { return nil }
 func (f *fakeRuntime) Logs(ctx context.Context, resourceUID string, lines int) ([]string, error) {
 	return nil, nil
@@ -66,6 +77,9 @@ type fakeGateway struct {
 	backupCalls     int
 	backupData      []byte
 	backupErr       error
+	restoreCalls    int
+	restoreData     []byte
+	restoreErr      error
 }
 
 func (f *fakeGateway) Provider() string { return "fake-edge" }
@@ -105,6 +119,44 @@ func (f *fakeGateway) Backup(ctx context.Context) ([]byte, error) {
 		return nil, f.backupErr
 	}
 	return append([]byte(nil), f.backupData...), nil
+}
+
+func (f *fakeGateway) Restore(ctx context.Context, archive []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.restoreCalls++
+	if f.restoreErr != nil {
+		return f.restoreErr
+	}
+	f.restoreData = append([]byte(nil), archive...)
+	return nil
+}
+
+func makeTestCorvusBackupArchive(t *testing.T, content string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	manifest := []byte(`{"format":1,"files":[{"path":"corvus.db"}]}`)
+	if err := tw.WriteHeader(&tar.Header{Name: "manifest.json", Mode: 0o600, Size: int64(len(manifest))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(manifest); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.WriteHeader(&tar.Header{Name: "corvus.db", Mode: 0o600, Size: int64(len(content))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write([]byte(content)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
 }
 
 func testManagerConfig(t *testing.T) (ManagerConfig, *fakeRuntime, *fakeGateway, *store.Store) {
@@ -459,13 +511,13 @@ func TestEdgeManagerAlertsOnUnhealthyAndRecoveryWithCooldown(t *testing.T) {
 
 func TestEdgeManagerEncryptedBackupRetentionAndJob(t *testing.T) {
 	ctx := context.Background()
-	cfg, _, gw, _ := testManagerConfig(t)
+	cfg, rt, gw, _ := testManagerConfig(t)
 	cfg.StateDir = t.TempDir()
 	cfg.BackupRetention = 2
 	now := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
 	cfg.Now = func() time.Time { return now }
 	gw.notBootstrapped = false
-	payload := []byte("corvus-encrypted-backup-payload-0123456789")
+	payload := makeTestCorvusBackupArchive(t, "corvus-encrypted-backup-payload-0123456789")
 	gw.backupData = payload
 	mgr, err := NewManager(cfg)
 	if err != nil {
@@ -511,8 +563,18 @@ func TestEdgeManagerEncryptedBackupRetentionAndJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(plain) != string(payload) {
+	if !bytes.Equal(plain, payload) {
 		t.Fatalf("decrypted backup mismatch")
+	}
+	// Restore decrypts and uploads the archive, then restarts the runtime.
+	if err := mgr.RestoreBackupFile(ctx, last.Path); err != nil {
+		t.Fatalf("restore backup: %v", err)
+	}
+	if gw.restoreCalls != 1 || !bytes.Equal(gw.restoreData, payload) {
+		t.Fatalf("restore calls=%d dataMatch=%v", gw.restoreCalls, bytes.Equal(gw.restoreData, payload))
+	}
+	if rt.restarts != 1 {
+		t.Fatalf("restore restarts=%d want 1", rt.restarts)
 	}
 	// Backup job contract.
 	job := NewBackupJob(mgr)
@@ -527,5 +589,106 @@ func TestEdgeManagerEncryptedBackupRetentionAndJob(t *testing.T) {
 	res, err := job.Run(ctx, jobs.Scope{Key: "platform"}, "")
 	if err != nil || res.Succeeded != 1 {
 		t.Fatalf("backup job res=%+v err=%v", res, err)
+	}
+}
+
+func TestEdgeManagerBackupRejectsInvalidArchiveAndKeyLoss(t *testing.T) {
+	ctx := context.Background()
+	cfg, _, gw, _ := testManagerConfig(t)
+	cfg.StateDir = t.TempDir()
+	gw.notBootstrapped = false
+	mgr, err := NewManager(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Bootstrap provisions the backup key in KeyVault.
+	if _, err := mgr.Bootstrap(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg.Secrets.Reveal(ctx, "", SecretRefCorvusBackupKey); err != nil {
+		t.Fatalf("backup key not provisioned by bootstrap: %v", err)
+	}
+	gw.backupData = []byte("not a gzip tar archive")
+	if _, err := mgr.Backup(ctx); err == nil {
+		t.Fatal("invalid backup archive accepted")
+	}
+	dir := filepath.Join(cfg.StateDir, "edge", "backups")
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("invalid archive wrote backup files: %v", entries)
+	}
+	gw.backupData = makeTestCorvusBackupArchive(t, "good")
+	first, err := mgr.Backup(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadDir(dir)
+	if err := cfg.Secrets.Delete(ctx, "", SecretRefCorvusBackupKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Backup(ctx); err == nil || !strings.Contains(strings.ToLower(err.Error()), "clé") {
+		t.Fatalf("backup with lost key should fail explicitly: %v", err)
+	}
+	after, _ := os.ReadDir(dir)
+	if len(after) != len(before) {
+		t.Fatalf("lost-key backup changed files: before=%d after=%d", len(before), len(after))
+	}
+	if _, err := os.Stat(first.Path); err != nil {
+		t.Fatalf("existing backup removed: %v", err)
+	}
+	if err := mgr.RestoreBackupFile(ctx, "/etc/passwd"); err == nil {
+		t.Fatal("restore outside backup directory accepted")
+	}
+}
+
+func TestEdgeManagerAlertRecoveryRetriesAfterWebhookFailure(t *testing.T) {
+	ctx := context.Background()
+	var mu sync.Mutex
+	recoveryAttempts := 0
+	alerts := 0
+	webhook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		mu.Lock()
+		alerts++
+		if payload["status"] == "recovered" {
+			recoveryAttempts++
+			if recoveryAttempts == 1 {
+				mu.Unlock()
+				http.Error(w, "temporary webhook outage", http.StatusInternalServerError)
+				return
+			}
+		}
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer webhook.Close()
+	cfg, _, gw, st := testManagerConfig(t)
+	cfg.AlertClient = webhook.Client()
+	gw.notBootstrapped = false
+	if err := st.SaveSetting(ctx, domain.Setting{Section: "notifications", UpdatedBy: "test", Value: json.RawMessage(`{"enabled":true,"url":"` + webhook.URL + `"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	mgr, err := NewManager(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.EnsureRuntime(ctx); err != nil {
+		t.Fatal(err)
+	}
+	gw.health = EdgeHealth{Provider: "fake-edge", Available: false, CheckedAt: time.Now().UTC()}
+	if _, err := mgr.Health(ctx); err != nil {
+		t.Fatal(err)
+	}
+	gw.health = EdgeHealth{Provider: "fake-edge", Available: true, Version: "1.0.0", CheckedAt: time.Now().UTC()}
+	if _, err := mgr.Health(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Health(ctx); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if recoveryAttempts != 2 || alerts != 3 {
+		t.Fatalf("recovery retry not attempted: recoveryAttempts=%d alerts=%d", recoveryAttempts, alerts)
 	}
 }

@@ -2,8 +2,11 @@ package edge
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
+
+var edgePathRE = regexp.MustCompile(`^/[A-Za-z0-9._~/-]+$`)
 
 // EdgeProfile defines the platform default policy for a traffic class.
 type EdgeProfile struct {
@@ -114,7 +117,7 @@ func validateBypassPath(path string) error {
 	if strings.Contains(path, "..") || strings.Contains(path, "//") || strings.HasPrefix(path, "/__corvus") {
 		return fmt.Errorf("chemin de bypass interdit: %q", path)
 	}
-	if len(path) > 200 || strings.ContainsAny(path, " \t\r\n\x00?#") {
+	if len(path) > 200 || strings.ContainsAny(path, " \t\r\n\x00?#") || !edgePathRE.MatchString(path) {
 		return fmt.Errorf("chemin de bypass invalide: %q", path)
 	}
 	return nil

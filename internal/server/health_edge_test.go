@@ -142,4 +142,9 @@ func TestMetricsExposeEdgeStatusGauges(t *testing.T) {
 	if strings.Contains(raw, "cvs_") || strings.Contains(raw, "PRIVATE KEY") {
 		t.Fatalf("/metrics leaked secret material:\n%s", raw)
 	}
+	// Reader role without settings/manage must not see platform-wide edge gauges.
+	status, readerRaw, _ := observabilityRawRequest(t, http.MethodGet, e.ts.URL+"/metrics", e.readerToken)
+	if status != http.StatusOK || strings.Contains(readerRaw, "minicloud_edge_available") {
+		t.Fatalf("reader /metrics exposed global edge gauges: status=%d body=%s", status, readerRaw)
+	}
 }

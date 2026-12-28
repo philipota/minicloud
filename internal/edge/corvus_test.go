@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -78,17 +79,25 @@ type fakeCorvusState struct {
 	apiToken      string
 	nextID        int64
 	// stateful API resources
-	proxyHosts      []map[string]any
-	rateLimits      []map[string]any
-	exceptions      []map[string]any
-	exceptionInputs []map[string]any
-	deployments     []map[string]any
-	network         map[string]any
-	autoban         map[string]any
-	failDeploy      bool
-	rollbackTarget  int64
-	rollbackCalls   []int64
-	unauthorized    []string
+	proxyHosts       []map[string]any
+	rateLimits       []map[string]any
+	exceptions       []map[string]any
+	exceptionInputs  []map[string]any
+	deployments      []map[string]any
+	network          map[string]any
+	autoban          map[string]any
+	failDeploy       bool
+	rollbackTarget   int64
+	rollbackCalls    []int64
+	rollbackStatus   string
+	unauthorized     []string
+	omitRateLimitID  bool
+	tokenCreates     int
+	meFail           bool
+	deleted          []string
+	backupBytes      []byte
+	restoreUploaded  []byte
+	restoreConfirmed bool
 }
 
 func newFakeCorvus(t *testing.T) (*fakeCorvusState, *httptest.Server) {
@@ -96,6 +105,7 @@ func newFakeCorvus(t *testing.T) (*fakeCorvusState, *httptest.Server) {
 	st := &fakeCorvusState{
 		setupRequired: true, session: "session-test", apiToken: "cvs_testtoken123",
 		nextID: 1, network: map[string]any{}, autoban: map[string]any{},
+		backupBytes: []byte("fake-corvus-archive"),
 	}
 	srv := httptest.NewServer(http.HandlerFunc(st.serveHTTP))
 	t.Cleanup(srv.Close)
@@ -111,6 +121,12 @@ func (f *fakeCorvusState) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	write := func(code int, v any) {
+		if b, ok := v.([]byte); ok {
+			w.Header().Set("Content-Type", "application/gzip")
+			w.WriteHeader(code)
+			_, _ = w.Write(b)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(code)
 		if s, ok := v.(string); ok {
@@ -149,6 +165,34 @@ func (f *fakeCorvusState) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	path := r.URL.Path
 	switch {
+	case r.Method == http.MethodGet && path == "/api/backup":
+		if !requireSession() {
+			return
+		}
+		write(200, append([]byte(nil), f.backupBytes...))
+	case r.Method == http.MethodPost && path == "/api/backup/restore":
+		if !requireSession() {
+			return
+		}
+		if err := r.ParseMultipartForm(8 << 20); err != nil {
+			fail(400, "bad_request", "invalid multipart")
+			return
+		}
+		file, _, err := r.FormFile("file")
+		if err != nil {
+			fail(400, "bad_request", "missing file")
+			return
+		}
+		raw, _ := io.ReadAll(file)
+		_ = file.Close()
+		f.restoreUploaded = append([]byte(nil), raw...)
+		write(200, map[string]any{"state": "uploaded"})
+	case r.Method == http.MethodPost && path == "/api/backup/restore/confirm":
+		if !requireSession() {
+			return
+		}
+		f.restoreConfirmed = true
+		write(200, map[string]any{"state": "pending"})
 	case r.Method == http.MethodGet && path == "/api/status":
 		write(200, map[string]any{"setup_required": f.setupRequired, "version": "1.12.2"})
 	case r.Method == http.MethodPost && path == "/api/setup":
@@ -195,6 +239,10 @@ func (f *fakeCorvusState) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: "corvus_session", Value: f.session, Path: "/", HttpOnly: true})
 		write(200, map[string]any{"email": f.adminEmail, "role": "admin"})
 	case r.Method == http.MethodGet && path == "/api/auth/me":
+		if f.meFail {
+			fail(500, "internal", "temporary verification failure")
+			return
+		}
 		if r.Header.Get("Authorization") != "Bearer "+f.apiToken {
 			fail(401, "unauthorized", "bad token")
 			return
@@ -204,6 +252,7 @@ func (f *fakeCorvusState) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		if !requireSession() {
 			return
 		}
+		f.tokenCreates++
 		write(201, map[string]any{"id": 1, "token": f.apiToken, "name": "minicloud-edge", "role": "admin"})
 	case r.Method == http.MethodGet && path == "/api/proxy-hosts":
 		if !requireBearer() {
@@ -242,6 +291,7 @@ func (f *fakeCorvusState) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			fail(404, "not_found", "host not found")
 		case http.MethodDelete:
+			f.deleted = append(f.deleted, path)
 			for i, h := range f.proxyHosts {
 				if fmt.Sprint(int64(h["id"].(float64))) == id {
 					f.proxyHosts = append(f.proxyHosts[:i], f.proxyHosts[i+1:]...)
@@ -288,6 +338,7 @@ func (f *fakeCorvusState) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			fail(404, "not_found", "rate limit not found")
 		case http.MethodDelete:
+			f.deleted = append(f.deleted, path)
 			for i, rl := range f.rateLimits {
 				if fmt.Sprint(int64(rl["id"].(float64))) == id {
 					f.rateLimits = append(f.rateLimits[:i], f.rateLimits[i+1:]...)
@@ -344,6 +395,7 @@ func (f *fakeCorvusState) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			fail(404, "not_found", "exception not found")
 		case http.MethodDelete:
+			f.deleted = append(f.deleted, path)
 			for i, ex := range f.exceptions {
 				if fmt.Sprint(int64(ex["id"].(float64))) == id {
 					f.exceptions = append(f.exceptions[:i], f.exceptions[i+1:]...)
@@ -412,7 +464,11 @@ func (f *fakeCorvusState) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Sscanf(parts[0], "%d", &id)
 		f.rollbackTarget = id
 		f.rollbackCalls = append(f.rollbackCalls, id)
-		dep := map[string]any{"id": float64(f.id()), "status": "active", "rollback_of": float64(id)}
+		status := "active"
+		if f.rollbackStatus != "" {
+			status = f.rollbackStatus
+		}
+		dep := map[string]any{"id": float64(f.id()), "status": status, "rollback_of": float64(id)}
 		f.deployments = append([]map[string]any{dep}, f.deployments...)
 		write(201, dep)
 	case r.Method == http.MethodGet && path == "/api/bans":
@@ -544,6 +600,7 @@ func TestCorvusAdapterSyncAppliesPoliciesExceptionsAndRollsBack(t *testing.T) {
 	fake, ts := newFakeCorvus(t)
 	fake.setupToken = "__accept_posted__"
 	fake.nextID = 10
+	fake.omitRateLimitID = true
 	fake.deployments = []map[string]any{{"id": float64(1), "status": "active"}}
 	sec := newTestSecretService(t)
 	adapter, err := NewCorvusAdapter(CorvusConfig{BaseURL: ts.URL, AdminEmail: "edge@example.test", SecretStore: sec})
@@ -707,6 +764,165 @@ func TestCorvusAdapterSyncAppliesPoliciesExceptionsAndRollsBack(t *testing.T) {
 	}
 	if fake.rollbackTarget != res2.DeploymentID {
 		t.Fatalf("rollback target=%d want previous deployment %d", fake.rollbackTarget, res2.DeploymentID)
+	}
+}
+
+func TestCorvusAdapterRollbackSelectsActiveBaselineNotFailedLatest(t *testing.T) {
+	ctx := context.Background()
+	fake, ts := newFakeCorvus(t)
+	fake.setupToken = "__accept_posted__"
+	fake.nextID = 40
+	fake.failDeploy = true
+	fake.deployments = []map[string]any{
+		{"id": float64(30), "status": "failed"},
+		{"id": float64(29), "status": "superseded"},
+		{"id": float64(28), "status": "active"},
+	}
+	sec := newTestSecretService(t)
+	adapter, err := NewCorvusAdapter(CorvusConfig{BaseURL: ts.URL, AdminEmail: "edge@example.test", SecretStore: sec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.Bootstrap(ctx); err != nil {
+		t.Fatal(err)
+	}
+	desired := EdgeDesired{
+		Revision: "rev-baseline", RealIPHeader: "X-Forwarded-For",
+		InternalUpstream: EdgeUpstream{Scheme: "http", Host: "127.0.0.1", Port: 18080},
+		Routes: []EdgeRoute{{Host: "app.acme.example", Kind: "tenant-resource", Profile: "api",
+			Policy:         EdgePolicy{Profile: "api", TLSForced: true, WAFEnabled: true, RequestsPerMinute: 600, Burst: 60, BodyInspection: "log", UnderAttack: "off", SecurityHeaders: "off"},
+			RateLimit:      EdgeRateLimit{Name: "mc-edge-baseline", RequestsPerMinute: 600, Burst: 60, Host: "app.acme.example"},
+			UpstreamScheme: "http", UpstreamHost: "127.0.0.1", UpstreamPort: 18080}},
+	}
+	if _, err := adapter.Sync(ctx, desired); err == nil {
+		t.Fatal("expected failed deployment")
+	}
+	if fake.rollbackTarget != 28 {
+		t.Fatalf("rollback target=%d want active baseline 28", fake.rollbackTarget)
+	}
+}
+
+func TestCorvusAdapterRollbackRejectsNonActiveResponse(t *testing.T) {
+	ctx := context.Background()
+	fake, ts := newFakeCorvus(t)
+	fake.setupToken = "__accept_posted__"
+	fake.rollbackStatus = "failed"
+	sec := newTestSecretService(t)
+	adapter, err := NewCorvusAdapter(CorvusConfig{BaseURL: ts.URL, AdminEmail: "edge@example.test", SecretStore: sec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.Bootstrap(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.Rollback(ctx, 1); err == nil || !strings.Contains(err.Error(), "rollback") {
+		t.Fatalf("non-active rollback response accepted: %v", err)
+	}
+}
+
+func TestCorvusAdapterBootstrapDoesNotRotateTokenOnTransientVerifyError(t *testing.T) {
+	ctx := context.Background()
+	fake, ts := newFakeCorvus(t)
+	fake.setupToken = "__accept_posted__"
+	sec := newTestSecretService(t)
+	adapter, err := NewCorvusAdapter(CorvusConfig{BaseURL: ts.URL, AdminEmail: "edge@example.test", SecretStore: sec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.Bootstrap(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if fake.tokenCreates != 1 {
+		t.Fatalf("initial token creates=%d want 1", fake.tokenCreates)
+	}
+	fake.meFail = true
+	if _, err := adapter.Bootstrap(ctx); err == nil {
+		t.Fatal("transient verify failure should be returned")
+	}
+	if fake.tokenCreates != 1 {
+		t.Fatalf("transient verify failure rotated token: creates=%d", fake.tokenCreates)
+	}
+}
+
+func TestCorvusAdapterBackupRestoreAndTruncationGuard(t *testing.T) {
+	ctx := context.Background()
+	fake, ts := newFakeCorvus(t)
+	fake.setupToken = "__accept_posted__"
+	sec := newTestSecretService(t)
+	adapter, err := NewCorvusAdapter(CorvusConfig{BaseURL: ts.URL, AdminEmail: "edge@example.test", SecretStore: sec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.Bootstrap(ctx); err != nil {
+		t.Fatal(err)
+	}
+	archive, err := adapter.Backup(ctx)
+	if err != nil || string(archive) != "fake-corvus-archive" {
+		t.Fatalf("backup=%q err=%v", archive, err)
+	}
+	if err := adapter.Restore(ctx, archive); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	if string(fake.restoreUploaded) != string(archive) || !fake.restoreConfirmed {
+		t.Fatalf("restore upload=%q confirmed=%v", fake.restoreUploaded, fake.restoreConfirmed)
+	}
+	// A response above the read cap must fail instead of silently truncating.
+	big := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("x", 64)))
+	}))
+	defer big.Close()
+	truncAdapter, err := NewCorvusAdapter(CorvusConfig{BaseURL: big.URL, AdminEmail: "edge@example.test", SecretStore: sec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := truncAdapter.doRawLimit(ctx, http.MethodGet, "/", nil, corvusAuth{}, 16); err == nil || !strings.Contains(err.Error(), "volumineuse") {
+		t.Fatalf("truncated response accepted: %v", err)
+	}
+}
+
+func TestCorvusAdapterSyncDeletesManagedExceptionBeforeHost(t *testing.T) {
+	ctx := context.Background()
+	fake, ts := newFakeCorvus(t)
+	fake.setupToken = "__accept_posted__"
+	fake.nextID = 60
+	fake.deployments = []map[string]any{{"id": float64(1), "status": "active"}}
+	fake.proxyHosts = []map[string]any{{
+		"id": float64(500), "domains": []any{"stale.acme.example"},
+		"notes": "managed-by:minicloud tenant=t-old resource=r-old profile=api revision=old",
+	}}
+	fake.exceptions = []map[string]any{{
+		"id": float64(501), "name": "mc-edge-bypass-old", "reason": "old", "enabled": true, "scope": "hosts",
+		"host_ids": []any{float64(500)}, "origin": map[string]any{"kind": "minicloud"},
+		"match": map[string]any{"groups": []any{[]any{map[string]any{"field": "http.path_normalized", "operator": "under", "value": []any{"/old"}}}}},
+		"skips": []any{"challenge"},
+	}}
+	sec := newTestSecretService(t)
+	adapter, err := NewCorvusAdapter(CorvusConfig{BaseURL: ts.URL, AdminEmail: "edge@example.test", SecretStore: sec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.Bootstrap(ctx); err != nil {
+		t.Fatal(err)
+	}
+	desired := EdgeDesired{
+		Revision: "rev-cleanup", RealIPHeader: "X-Forwarded-For",
+		InternalUpstream: EdgeUpstream{Scheme: "http", Host: "127.0.0.1", Port: 18080},
+	}
+	if _, err := adapter.Sync(ctx, desired); err != nil {
+		t.Fatal(err)
+	}
+	deleteException := -1
+	deleteHost := -1
+	for i, path := range fake.deleted {
+		if path == "/api/security-exceptions/501" {
+			deleteException = i
+		}
+		if path == "/api/proxy-hosts/500" {
+			deleteHost = i
+		}
+	}
+	if deleteException < 0 || deleteHost < 0 || deleteException > deleteHost {
+		t.Fatalf("stale deletion order wrong: exception=%d host=%d deleted=%v", deleteException, deleteHost, fake.deleted)
 	}
 }
 

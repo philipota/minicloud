@@ -59,6 +59,7 @@ func (s *Service) validateResourceHost(ctx context.Context, desired domain.Resou
 	s.edgePolicyMu.RLock()
 	edgeEnabled := s.edgePolicyEnabled
 	platformHost := s.edgePlatformHost
+	internalDomain := s.edgeInternalDomain
 	s.edgePolicyMu.RUnlock()
 	public := strings.EqualFold(strings.TrimSpace(spec.Exposure), "public")
 	if edgeEnabled && public && host == "" {
@@ -93,7 +94,7 @@ func (s *Service) validateResourceHost(ctx context.Context, desired domain.Resou
 		return nil
 	}
 	if public {
-		if edge.IsReservedPlatformHost(host, platformHost) {
+		if edge.IsReservedEdgeDomain(host, platformHost, internalDomain) {
 			return fmt.Errorf("hôte réservé à la plateforme: %s", host)
 		}
 		if err := edge.ValidateEdgeOverride(spec.Edge); err != nil {
@@ -130,7 +131,7 @@ func (s *Service) validateResourceHost(ctx context.Context, desired domain.Resou
 		if domain == "" {
 			return errors.New("domaine DNS requis")
 		}
-		if edge.IsReservedPlatformHost(domain, platformHost) {
+		if edge.IsReservedPlatformHost(domain, platformHost) || edge.OverlapsDomain(domain, internalDomain) {
 			return fmt.Errorf("domaine réservé à la plateforme: %s", domain)
 		}
 		for _, item := range items {
@@ -151,13 +152,14 @@ func (s *Service) validateResourceHost(ctx context.Context, desired domain.Resou
 
 // EnableEdgePolicy activates admission checks for public hosts, tenant domain
 // ownership, platform host reservation and cross-tenant DNS zone claims.
-func (s *Service) EnableEdgePolicy(platformHost string) {
+func (s *Service) EnableEdgePolicy(platformHost, internalDomain string) {
 	if s == nil {
 		return
 	}
 	s.edgePolicyMu.Lock()
 	s.edgePolicyEnabled = true
 	s.edgePlatformHost = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(platformHost)), ".")
+	s.edgeInternalDomain = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(internalDomain)), ".")
 	s.edgePolicyMu.Unlock()
 }
 
@@ -225,9 +227,10 @@ type Service struct {
 	cleanupMu     sync.Mutex
 	deletionHooks []DeletionHook
 
-	edgePolicyMu      sync.RWMutex
-	edgePolicyEnabled bool
-	edgePlatformHost  string
+	edgePolicyMu       sync.RWMutex
+	edgePolicyEnabled  bool
+	edgePlatformHost   string
+	edgeInternalDomain string
 }
 
 // AddDeletionHook registers a best-effort cleanup callback invoked after a

@@ -275,6 +275,15 @@ func TestCorvusLiveIntegration(t *testing.T) {
 	if health.GatewayUp == nil || !*health.GatewayUp || health.RedisUp == nil || !*health.RedisUp {
 		t.Fatalf("live health components=%+v", health)
 	}
+	// Invalid desired config must fail and automatically roll back to the active baseline.
+	invalid := desired
+	invalid.Revision = "live-rev-invalid"
+	invalid.Routes = append([]EdgeRoute(nil), desired.Routes...)
+	invalid.Routes[0].Host = "bad host"
+	invalidResult, err := adapter.Sync(ctx, invalid)
+	if err == nil || !invalidResult.RollbackUsed || invalidResult.RollbackTarget != syncRes.DeploymentID {
+		t.Fatalf("live invalid config not rolled back: result=%+v err=%v", invalidResult, err)
+	}
 	if err := adapter.Rollback(ctx, syncRes.DeploymentID); err != nil {
 		t.Fatalf("live rollback to deployment %d: %v", syncRes.DeploymentID, err)
 	}
@@ -309,6 +318,12 @@ func TestCorvusLiveIntegration(t *testing.T) {
 	}
 	if !foundManifest {
 		t.Fatal("live backup missing manifest.json")
+	}
+	if err := validateCorvusBackupArchive(backup); err != nil {
+		t.Fatalf("live backup rejected by production validator: %v", err)
+	}
+	if err := adapter.Restore(ctx, backup); err != nil {
+		t.Fatalf("live restore upload/confirm: %v", err)
 	}
 	t.Logf("live Corvus OK: route=%s rate=%s deployment=%d version=%s bans=%d backupBytes=%d ingress=%v", wafHost, rateHost, syncRes.DeploymentID, health.Version, health.Bans, len(backup), useIngress)
 }

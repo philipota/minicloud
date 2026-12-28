@@ -267,3 +267,21 @@ func TestBootstrapRejectsUnpinnedEdgeImage(t *testing.T) {
 		t.Fatalf("unpinned edge image accepted: %v", err)
 	}
 }
+
+func TestLoadConfigUsesStoredAdminEmailForEdgeACMEFallback(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	raw := `{"stateDir":"` + dir + `","publicUrl":"https://cloud.example.test","edgeEnabled":true,"adminEmail":"ops@example.test","edgeAdminEmail":"edge@example.test"}`
+	if err := os.WriteFile(filepath.Join(dir, "bootstrap.json"), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ACMEEmail != "ops@example.test" {
+		t.Fatalf("ACME email fallback=%q want stored admin email", cfg.ACMEEmail)
+	}
+}

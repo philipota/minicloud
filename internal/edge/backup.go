@@ -1,13 +1,18 @@
 package edge
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -21,10 +26,11 @@ const (
 	edgeBackupMagic          = "MCE1"
 )
 
-// EdgeBackupGateway is implemented by gateways that can export a restorable
-// configuration/data archive.
+// EdgeBackupGateway is implemented by gateways that can export and import a
+// restorable configuration/data archive.
 type EdgeBackupGateway interface {
 	Backup(ctx context.Context) ([]byte, error)
+	Restore(ctx context.Context, archive []byte) error
 }
 
 type BackupResult struct {
@@ -77,6 +83,65 @@ func decryptEdgeBackup(blob []byte, key [32]byte) ([]byte, error) {
 	return gcm.Open(nil, nonce, ciphertext, []byte(edgeBackupMagic))
 }
 
+func validateCorvusBackupArchive(data []byte) error {
+	if len(data) < 2 || data[0] != 0x1f || data[1] != 0x8b {
+		return errors.New("archive de sauvegarde Corvus invalide (gzip attendu)")
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return fmt.Errorf("archive de sauvegarde Corvus invalide: %w", err)
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	manifestFound := false
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("archive de sauvegarde Corvus illisible: %w", err)
+		}
+		name := strings.TrimSpace(hdr.Name)
+		clean := filepath.ToSlash(filepath.Clean(name))
+		if name == "" || strings.HasPrefix(clean, "/") || clean == ".." || strings.HasPrefix(clean, "../") {
+			return errors.New("archive de sauvegarde Corvus: chemin invalide")
+		}
+		if clean == "manifest.json" {
+			raw, err := io.ReadAll(io.LimitReader(tr, 1<<20))
+			if err != nil {
+				return fmt.Errorf("manifest de sauvegarde illisible: %w", err)
+			}
+			var manifest struct {
+				Format int   `json:"format"`
+				Files  []any `json:"files"`
+			}
+			if err := json.Unmarshal(raw, &manifest); err != nil || manifest.Format <= 0 || manifest.Files == nil {
+				return errors.New("manifest de sauvegarde invalide")
+			}
+			manifestFound = true
+		}
+	}
+	if !manifestFound {
+		return errors.New("archive de sauvegarde Corvus sans manifest.json")
+	}
+	return nil
+}
+
+func (m *Manager) hasBackups() bool {
+	dir := filepath.Join(strings.TrimSpace(m.cfg.StateDir), "edge", "backups")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasPrefix(entry.Name(), "corvus-") && strings.HasSuffix(entry.Name(), ".mcbackup") {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Manager) backupDir() (string, error) {
 	stateDir := strings.TrimSpace(m.cfg.StateDir)
 	if stateDir == "" {
@@ -114,9 +179,17 @@ func (m *Manager) Backup(ctx context.Context) (BackupResult, error) {
 			plain[i] = 0
 		}
 	}()
-	keyRaw, err := ensureEdgeSecret(ctx, m.cfg.Secrets, SecretRefCorvusBackupKey, 32)
+	if err := validateCorvusBackupArchive(plain); err != nil {
+		m.audit(ctx, "edge.backup", "Failed", map[string]any{"error": "invalid archive"})
+		return result, fmt.Errorf("edge backup: %w", err)
+	}
+	keyRaw, exists, err := readEdgeSecret(ctx, m.cfg.Secrets, SecretRefCorvusBackupKey)
 	if err != nil {
 		return result, err
+	}
+	if !exists {
+		m.audit(ctx, "edge.backup", "Failed", map[string]any{"error": "backup key missing"})
+		return result, errors.New("edge backup: clé de sauvegarde absente du KeyVault (archives existantes potentiellement orphelines)")
 	}
 	key := sha256.Sum256([]byte(keyRaw))
 	blob, err := encryptEdgeBackup(plain, key)
@@ -168,6 +241,79 @@ func (m *Manager) Backup(ctx context.Context) (BackupResult, error) {
 	}
 	m.audit(ctx, "edge.backup", "Succeeded", map[string]any{"size": result.Size, "encrypted": true})
 	return result, nil
+}
+
+type runtimeRestarter interface {
+	Restart(ctx context.Context, resourceUID string) error
+}
+
+func (m *Manager) resolveBackupPath(path string) (string, error) {
+	dir, err := m.backupDir()
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	abs := filepath.Clean(path)
+	rel, err := filepath.Rel(dir, abs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return "", errors.New("edge restore: chemin de sauvegarde hors du répertoire autorisé")
+	}
+	return abs, nil
+}
+
+// RestoreBackupFile decrypts a local MCE1 archive, uploads it through the
+// gateway restore API and restarts the runtime so Corvus applies it.
+func (m *Manager) RestoreBackupFile(ctx context.Context, path string) error {
+	abs, err := m.resolveBackupPath(path)
+	if err != nil {
+		return err
+	}
+	blob, err := os.ReadFile(abs)
+	if err != nil {
+		return fmt.Errorf("edge restore: lecture sauvegarde: %w", err)
+	}
+	keyRaw, exists, err := readEdgeSecret(ctx, m.cfg.Secrets, SecretRefCorvusBackupKey)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return errors.New("edge restore: clé de sauvegarde absente du KeyVault")
+	}
+	plain, err := decryptEdgeBackup(blob, sha256.Sum256([]byte(keyRaw)))
+	if err != nil {
+		m.audit(ctx, "edge.restore", "Failed", map[string]any{"error": "decrypt failed"})
+		return fmt.Errorf("edge restore: déchiffrement: %w", err)
+	}
+	defer func() {
+		for i := range plain {
+			plain[i] = 0
+		}
+	}()
+	if err := validateCorvusBackupArchive(plain); err != nil {
+		m.audit(ctx, "edge.restore", "Failed", map[string]any{"error": "invalid archive"})
+		return fmt.Errorf("edge restore: %w", err)
+	}
+	gateway, ok := m.adapter.(EdgeBackupGateway)
+	if !ok {
+		return ErrNotSupported
+	}
+	if err := gateway.Restore(ctx, plain); err != nil {
+		m.audit(ctx, "edge.restore", "Failed", map[string]any{"error": "gateway restore failed"})
+		return fmt.Errorf("edge restore: %w", err)
+	}
+	restarter, ok := m.cfg.Runtime.(runtimeRestarter)
+	if !ok {
+		m.audit(ctx, "edge.restore", "Failed", map[string]any{"error": "runtime restart unsupported"})
+		return errors.New("edge restore: runtime ne supporte pas le redémarrage")
+	}
+	if err := restarter.Restart(ctx, CorvusResourceUID); err != nil {
+		m.audit(ctx, "edge.restore", "Failed", map[string]any{"error": "runtime restart failed"})
+		return fmt.Errorf("edge restore: redémarrage runtime: %w", err)
+	}
+	m.audit(ctx, "edge.restore", "Succeeded", map[string]any{"file": filepath.Base(abs)})
+	return nil
 }
 
 func (m *Manager) pruneBackups(dir string) error {

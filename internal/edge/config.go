@@ -55,6 +55,23 @@ func IsReservedPlatformHost(host, platformHost string) bool {
 	return host == platformHost || strings.HasSuffix(host, "."+platformHost)
 }
 
+// IsReservedEdgeDomain reports whether host is covered by the public platform
+// host or by the platform internal domain (both reserved for platform use).
+func IsReservedEdgeDomain(host, platformHost, internalDomain string) bool {
+	return IsReservedPlatformHost(host, platformHost) || IsReservedPlatformHost(host, internalDomain)
+}
+
+// OverlapsDomain reports whether a or b is equal to, or a parent/child of, the
+// other. Used to prevent tenant DNS zones from claiming the internal domain.
+func OverlapsDomain(a, b string) bool {
+	a = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(a)), ".")
+	b = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(b)), ".")
+	if a == "" || b == "" {
+		return false
+	}
+	return a == b || strings.HasSuffix(a, "."+b) || strings.HasSuffix(b, "."+a)
+}
+
 // ValidateEdgeOverride validates a resource spec.edge object without resolving
 // its profile defaults. It is used at resource admission time.
 func ValidateEdgeOverride(raw json.RawMessage) error {

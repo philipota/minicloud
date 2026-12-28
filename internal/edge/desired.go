@@ -311,7 +311,7 @@ func desiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions,
 			}
 			continue
 		}
-		if IsReservedPlatformHost(host, platformHost) {
+		if IsReservedEdgeDomain(host, platformHost, opts.InternalDomain) {
 			if rerr := reject(r, host, fmt.Errorf("hôte réservé à la plateforme: %s", host)); rerr != nil {
 				return desired, rerr
 			}

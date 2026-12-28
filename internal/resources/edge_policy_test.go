@@ -44,7 +44,7 @@ func TestEdgePolicyAdmissionRejectsInvalidPublicResourcesAndOverlappingZones(t *
 		t.Fatal(err)
 	}
 	svc := &Service{store: st}
-	svc.EnableEdgePolicy("cloud.example.test")
+	svc.EnableEdgePolicy("cloud.example.test", "home.lab")
 
 	check := func(tenantUID, provider, kind, spec string, wantErr string) {
 		t.Helper()
@@ -64,8 +64,11 @@ func TestEdgePolicyAdmissionRejectsInvalidPublicResourcesAndOverlappingZones(t *
 		}
 	}
 
-	// Public resources must have a valid host.
+	// Public resources must have a valid host and cannot use the internal domain.
 	check("t-acme", "compute", "container-app", `{"exposure":"public"}`, "hôte")
+	check("t-acme", "compute", "container-app", `{"exposure":"public","host":"app.home.lab"}`, "plateforme")
+	check("t-acme", "network", "dns-zone", `{"domain":"home.lab"}`, "plateforme")
+	check("t-acme", "network", "dns-zone", `{"domain":"lab"}`, "plateforme")
 	// Platform host and subdomains are reserved.
 	check("t-acme", "compute", "container-app", `{"exposure":"public","host":"cloud.example.test"}`, "plateforme")
 	check("t-acme", "compute", "container-app", `{"exposure":"public","host":"evil.cloud.example.test"}`, "plateforme")
