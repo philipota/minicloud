@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import { normalizeWireGuardConfig, validateWireGuardConfig, wireGuardQrSvg } from "../wireguard";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -103,6 +104,9 @@
   const vpnAccess = $derived((app.sharedAccess || []).find((a: any) => a.serviceId === "vpn"));
   const vpnAccounts = $derived((app.sharedAccounts && app.sharedAccounts.vpn) || []);
   const vpnPeers = $derived(app.vpnPeers || []);
+  const vpnConfigText = $derived(app.vpnPeerConfig?.config ? normalizeWireGuardConfig(app.vpnPeerConfig.config) : "");
+  const vpnConfigError = $derived(vpnConfigText ? validateWireGuardConfig(vpnConfigText) : "configuration absente");
+  const vpnQrSvg = $derived(!vpnConfigError ? wireGuardQrSvg(vpnConfigText) : "");
   let vpnPeerName = $state("");
   async function createVPNPeer() {
     const out = await actions.createVPNPeer(vpnPeerName.trim());
@@ -450,13 +454,24 @@
               {#if app.vpnPeerConfig}
                 <div class="panel panel-pad" style="margin-top:.75rem">
                   <div class="section-head">
-                    <div><strong>Configuration {app.vpnPeerConfig.name || app.vpnPeerConfig.id}</strong><div class="small muted">Contient la clé privée : affichée uniquement ici, jamais dans les listes.</div></div>
+                    <div><strong>Configuration {app.vpnPeerConfig.name || app.vpnPeerConfig.id}</strong><div class="small muted">Contient la clé privée : affichée uniquement ici, jamais dans les listes. Ne partagez ni le QR code ni le fichier .conf.</div></div>
                     <div class="actions-row">
-                      <button class="btn btn-sm" onclick={() => actions.copy(app.vpnPeerConfig.config, "Configuration WireGuard")}>Copier</button>
+                      <button class="btn btn-sm" disabled={!!vpnConfigError} onclick={() => actions.downloadVPNPeerConfig()}>Télécharger .conf</button>
+                      <button class="btn btn-sm" disabled={!!vpnConfigError} onclick={() => actions.copy(vpnConfigText, "Configuration WireGuard")}>Copier</button>
                       <button class="btn btn-sm" onclick={() => actions.clearVPNPeerConfig()}>Masquer</button>
                     </div>
                   </div>
-                  <pre class="log" style="margin-top:.5rem">{app.vpnPeerConfig.config}</pre>
+                  {#if vpnConfigError}
+                    <p class="small" style="color:var(--danger);margin-top:.75rem">Configuration WireGuard invalide : {vpnConfigError}. Le QR code et le téléchargement sont désactivés pour éviter une connexion incorrecte.</p>
+                  {:else}
+                    <div class="vpn-config-grid" style="margin-top:.75rem">
+                      <div>
+                        <div class="vpn-qr-image" role="img" aria-label="QR code de configuration WireGuard">{@html vpnQrSvg}</div>
+                        <p class="small muted" style="text-align:center;margin-top:.5rem">Scannez ce QR code avec l'application WireGuard sur mobile.</p>
+                      </div>
+                      <pre class="log" style="margin:0">{vpnConfigText}</pre>
+                    </div>
+                  {/if}
                 </div>
               {/if}
               <p class="small muted" style="margin-top:.75rem">Les clés privées et configurations de pairs ne sont jamais listées ; elles ne sont renvoyées qu'à la création ou via la récupération de configuration autorisée.</p>

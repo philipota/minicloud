@@ -373,3 +373,8 @@ pre.log { background: #07101d; border: 1px solid var(--border); border-radius: 1
 @media (max-width: 860px) {
   .btn.mobile-menu { display: inline-flex; }
 }
+
+.vpn-config-grid { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: var(--space-2); align-items: start; }
+.vpn-qr-image { background: #fff; padding: 8px; border-radius: 8px; width: min(280px, 100%); margin-inline: auto; }
+.vpn-qr-image svg { display: block; width: 100%; height: auto; }
+@media (max-width: 720px) { .vpn-config-grid { grid-template-columns: 1fr; } }

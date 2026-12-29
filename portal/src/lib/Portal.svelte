@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { pushState, replaceState } from "$app/navigation";
   import { PortalApi } from "./portalApi";
+  import { normalizeWireGuardConfig, validateWireGuardConfig, wireGuardConfigFilename } from "./wireguard";
   import { legacyRedirect, parseLocation, routeTitle, routeToPath, sectionForRoute, type Route } from "./portalRoutes";
   import Sidebar from "./components/Sidebar.svelte";
   import Topbar from "./components/Topbar.svelte";
@@ -327,6 +328,29 @@
       actions.askConfirm("Révoquer le pair VPN", `Révoquer l'accès WireGuard ${label} ? La clé privée ne sera plus valide.`, async () => { await actions.revokeVPNPeer(peer.id); }, "Révoquer");
     },
     clearVPNPeerConfig() { app.vpnPeerConfig = null; },
+    async downloadVPNPeerConfig() {
+      const peerConfig = app.vpnPeerConfig;
+      if (!peerConfig?.config) {
+        setError("Aucune configuration WireGuard à télécharger");
+        return;
+      }
+      const invalid = validateWireGuardConfig(peerConfig.config);
+      if (invalid) {
+        setError(`Configuration WireGuard invalide : ${invalid}`);
+        return;
+      }
+      const text = normalizeWireGuardConfig(peerConfig.config);
+      const filename = wireGuardConfigFilename(peerConfig, app.tenant?.name || "");
+      const url = URL.createObjectURL(new Blob([text], { type: "application/x-wireguard-profile;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      app.notice = `Configuration WireGuard ${filename} téléchargée`;
+    },
     async createSharedMeeting(title: string) {
       if (!app.tenant) return null;
       app.busy = true;
