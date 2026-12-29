@@ -18,7 +18,8 @@ Documentation complète : [docs/](README.md)
   localement, `mariadb-external`/`postgresql-external`/`tidb-external` pour la
   HA) ; accès via l'ORM typé **Ent** avec schémas Go et migration
   `Schema.Create` ; `secrets.key`, `bootstrap.json`, `setup.token`,
-  `database.dsn`/`database.json` (`0600`), répertoires `resources/`
+  `database.dsn`/`database.json` (`0600`), répertoires `resources/` (legacy /
+  base de contrôle locale) et `pods/<type>/<tenant>/<service>-<instance>-<uid-court>/`
   (permissions `0700`/`0600`). Sessions, flux OIDC/IdP/MFA, rate limits et
   bail de leader sont persistés en base pour le multi-processus local.
 - API : `/healthz`, `/api/v1/openapi.json`, `/api/v1/setup`, `/api/v1/auth/token`,
@@ -28,8 +29,10 @@ Documentation complète : [docs/](README.md)
   resource groups, ressources génériques, locks, secrets/reveal, opérations,
   RBAC, service principals, audit.
 - Runtime conteneur **Podman** pour tous les conteneurs (workloads et bases
-  managées locales) : chaque charge est un **Podman pod** (`minicloud-<uid>-pod`)
-  lancé par une unité systemd générée par MiniCloud, avec le conteneur
+  managées locales) : chaque charge est un **Podman pod** lisible
+  `minicloud-<type>-<tenant>-<service>-<instance>-<uid-court>-pod`
+  (le nom historique `minicloud-<uid>-pod` reste utilisé pour les specs sans
+  métadonnées de déploiement), lancé par une unité systemd générée par MiniCloud, avec le conteneur
   applicatif, un conteneur jumeau **sidecar MSI** et un **sidecar TLS**
   partageant le namespace réseau du pod, et des **Podman secrets** natifs
   (`--secret`). Le sidecar TLS possède les ports publiés et termine TLS avec

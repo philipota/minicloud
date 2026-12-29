@@ -13,7 +13,8 @@ MiniCloud au quotidien. Les tutoriels pas-à-pas sont dans
   - `/opt/minicloud/current` : release active (liens `current`/`previous`) ;
   - `/var/lib/minicloud` (`state-dir`) : base, `secrets.key`, `bootstrap.json`,
     `install.json`, `setup.token` avant usage, `pki/`, `backups/`,
-    `resources/`, `certmagic/` ;
+    `resources/` (legacy/base locale), `pods/` (volumes lisibles par type,
+    tenant, service, instance), `certmagic/` ;
   - `/etc/systemd/system/minicloudd.service` et unités générées des pods/bases
     managées.
 - **Secrets et permissions** : répertoires `0700`, fichiers sensibles `0600`,
@@ -94,7 +95,7 @@ sudo /opt/minicloud/current/bin/minicloudctl system rollback --restore-state --y
 | Erreur base de données | mode (`sqlite`/managé/externe), espace disque, `database.dsn` `0600`, connectivité, migrations |
 | Accès refusé inattendu | `minicloudctl identity role-assignment list`, scope, groupe, jeton expiré/révoqué, logs d'audit |
 | Secret compromis | révoquer/rotationner le secret dans KeyVault/Vault/Transit, faire tourner l'identité ou le service principal, révoquer les jetons, auditer les accès |
-| Disque plein | volumes `resources/`, `backups/`, `pki/`, images Podman ; purger avec `backup-repo prune`, `podman system prune` après sauvegarde |
+| Disque plein | volumes `pods/` (et ancien `resources/`), `backups/`, `pki/`, images Podman ; purger avec `backup-repo prune`, `podman system prune` après sauvegarde |
 
 ## 5. Runbook de sécurité
 

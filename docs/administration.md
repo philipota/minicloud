@@ -101,13 +101,23 @@ Le mode k3s n'est pas supporté actuellement (voir le
 
 Le backend d'exécution est toujours **`local-systemd-podman`** (non configurable) :
 
-- unités systemd générées par MiniCloud créant un **Podman pod**
-  `minicloud-<uid>-pod` (conteneur applicatif + sidecars
-  `minicloud-<uid>-msi` et `minicloud-<uid>-tls`, et sidecars applicatifs
-  optionnels partageant le réseau du pod, par exemple la base MariaDB interne
-  de Sync-in), Podman secrets scopés par conteneur, volumes hôtes sous
-  `<state-dir>/resources/<uid>/data` et bundle de confiance interne monté en
-  lecture seule.
+- unités systemd générées par MiniCloud créant un **Podman pod** aux noms
+  lisibles par l'ops : `minicloud-<type>-<tenant>-<service>-<instance>-<uid-court>`
+  pour le conteneur applicatif, suffixe `-pod` pour le pod, `-msi` et `-tls`
+  pour les sidecars, `.service` pour l'unité systemd (par exemple
+  `minicloud-paas-homelab-postgresql-orders-0193f4c2-pod`). Les sidecars
+  applicatifs optionnels partagent le réseau du pod (par exemple la base
+  MariaDB interne de Sync-in). Podman secrets scopés par conteneur, volumes
+  hôtes lisibles sous
+  `<state-dir>/pods/<type>/<tenant>/<service>-<instance>-<uid-court>/volumes/...`
+  et bundle de confiance interne monté en lecture seule. Les pods portent les
+  labels `minicloud.resource`, `minicloud.role`, `minicloud.deployment`,
+  `minicloud.tenant`, `minicloud.service.type`, `minicloud.service` et
+  `minicloud.instance`. Les specs sans métadonnées de déploiement (base de
+  contrôle locale) conservent le nom historique `minicloud-<uid>` ; les
+  anciens déploiements `resources/<uid>` sont migrés au prochain `Ensure` vers
+  le nouveau nom et le nouveau dossier, avec arrêt/suppression de l'ancienne
+  unité et du pod précédents et conservation des volumes.
 
 `MINICLOUD_SYSTEMD_DIR` surcharge le répertoire des unités générées pour les
 tests ou environnements particuliers. Les réflexions sur un futur mode k3s
@@ -151,9 +161,10 @@ défaut, à l'installation, ce compte est **`app`** (son groupe primaire si
 est retournée s'il n'existe pas.
 
 Cette règle couvre :
-- les répertoires `resources/<uid>/data`, les volumes montés, les fichiers
-  montés en lecture seule et les secrets de conteneur, qui sont `chown`és vers
-  le compte configuré avant le démarrage ;
+- les volumes lisibles `pods/<type>/<tenant>/<service>-<instance>-<uid-court>/volumes/...`
+  (et l'ancien emplacement `resources/<uid>/data` lorsqu'il est encore
+  présent), les fichiers montés en lecture seule et les secrets de conteneur,
+  qui sont `chown`és vers le compte configuré avant le démarrage ;
 - les bases managées MariaDB/PostgreSQL : le processus de base tourne avec ce
   compte et le volume `resources/control-plane-db-*/data` lui appartient ;
 - les archives de sauvegarde Runtime et la restauration des volumes, qui
@@ -1037,6 +1048,11 @@ sudo /opt/minicloud/current/bin/minicloudctl system backup-repo prune ... --yes
   clé-dérivée du contenu clair) et `snapshots/<id>.age` (manifeste chiffré).
 - Les chunks identiques ne sont stockés qu'une fois ; les snapshots ne
   contiennent ni chemins ni noms de fichiers en clair.
+- Les sauvegardes complètes incluent `pods/` ; une restauration sélective
+  (`--resource <uid>`) retrouve le déploiement lisible via son
+  `resource.json` et restaure ses volumes dans le dossier courant (y compris
+  après renommage), ou dans l'ancien emplacement `resources/<uid>` pour les
+  archives historiques.
 - `check` déchiffre chaque chunk référencé et vérifie les hash de chunk et de
   fichier ; `restore` vérifie l'intégrité avant d'écrire et accepte
   `--resource <uid>` pour une ressource isolée.

@@ -84,6 +84,10 @@ type TCPTLSBridge struct {
 type ServiceSpec struct {
 	ResourceUID            string            `json:"resourceUid"`
 	Name                   string            `json:"name"`
+	Tenant                 string            `json:"tenant,omitempty"`
+	ServiceType            string            `json:"serviceType,omitempty"`
+	Service                string            `json:"service,omitempty"`
+	Instance               string            `json:"instance,omitempty"`
 	Image                  string            `json:"image"`
 	Command                []string          `json:"command,omitempty"`
 	Args                   []string          `json:"args,omitempty"`

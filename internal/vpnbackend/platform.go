@@ -206,6 +206,10 @@ func PlatformContainerSpec(uid, token string, cfg PlatformConfig) cloudruntime.S
 	return cloudruntime.ServiceSpec{
 		ResourceUID:        uid,
 		Name:               "MiniCloud VPN backend",
+		Tenant:             "global",
+		ServiceType:        "saas",
+		Service:            "vpn",
+		Instance:           "backend",
 		Image:              image,
 		Command:            []string{PlatformSidecarBinaryPath, "vpn-backend"},
 		MountSidecarBinary: PlatformSidecarBinaryPath,
@@ -284,9 +288,13 @@ func (m *PlatformManager) Ensure(ctx context.Context) (PlatformResult, error) {
 	}
 	spec := PlatformContainerSpec(uid, token, m.cfg)
 	fingerprint := platformFingerprint(spec, token)
+	shortID := strings.ToLower(uid)
+	if len(shortID) >= 8 {
+		shortID = shortID[:8]
+	}
 	result := PlatformResult{
 		ResourceUID: uid,
-		PodName:     "minicloud-" + uid + "-pod",
+		PodName:     "minicloud-saas-global-vpn-backend-" + shortID + "-pod",
 		BackendURL:  fmt.Sprintf("https://127.0.0.1:%d", PlatformBackendHostPort),
 		CAFile:      filepath.Join(m.cfg.StateDir, "pki", "trust-bundle.pem"),
 		BearerToken: token,

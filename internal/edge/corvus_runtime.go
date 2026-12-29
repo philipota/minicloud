@@ -136,6 +136,10 @@ func CorvusContainerSpec(cfg CorvusRuntimeConfig) cloudruntime.ServiceSpec {
 	spec := cloudruntime.ServiceSpec{
 		ResourceUID:            CorvusResourceUID,
 		Name:                   "MiniCloud Edge Corvus",
+		Tenant:                 "global",
+		ServiceType:            "platform",
+		Service:                "edge",
+		Instance:               "corvus",
 		Image:                  image,
 		NativeTLS:              true,
 		HostLoopback:           true,

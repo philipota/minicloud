@@ -29,6 +29,15 @@ import (
 	"github.com/philipota/minicloud/internal/store"
 )
 
+func integrationContainerName(t *testing.T, rt *local.Driver, uid string) string {
+	t.Helper()
+	pod := strings.TrimSpace(rt.PodHost(uid))
+	if !strings.HasSuffix(pod, "-pod") {
+		t.Fatalf("pod lisible introuvable pour %s: %q", uid, pod)
+	}
+	return strings.TrimSuffix(pod, "-pod")
+}
+
 // TestRootlessServicesRealPodman validates that every canonical catalog
 // service (container-backed and native) can actually be created, started and
 // exercised by the real providers and the rootless local Podman runtime. It is
@@ -139,7 +148,7 @@ func TestRootlessServicesRealPodman(t *testing.T) {
 			if status.ProvisioningState != domain.ProvisioningSucceeded {
 				t.Fatalf("status=%+v", status)
 			}
-			container := "minicloud-" + uid
+			container := integrationContainerName(t, rt, uid)
 			waitContainerUp(t, ctx, container, 60*time.Second)
 			if tc.logWait != "" {
 				waitContainerLog(t, ctx, container, tc.logWait, 90*time.Second)
@@ -210,7 +219,7 @@ func TestRootlessServicesRealPodman(t *testing.T) {
 		defer cleanup()
 		status, outputs, refs, err := prov.Apply(ctx, domain.Operation{UID: "op-" + uid}, r)
 		if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded {
-			t.Fatalf("apply drive admin/oidc: status=%+v err=%v\n%s", status, err, resourceLogs(ctx, "minicloud-"+uid))
+			t.Fatalf("apply drive admin/oidc: status=%+v err=%v\n%s", status, err, resourceLogs(ctx, integrationContainerName(t, rt, uid)))
 		}
 		port := outputPortForTest(outputs["port"])
 		if port <= 0 {
@@ -219,7 +228,7 @@ func TestRootlessServicesRealPodman(t *testing.T) {
 		if outputs["driveManagedName"] != "team-files" || outputs["driveManagedAdminUser"] != "root" || outputs["driveManagedOIDCName"] != "minicloud" {
 			t.Fatalf("métadonnées drive inattendues: %v", outputs)
 		}
-		container := "minicloud-" + uid
+		container := integrationContainerName(t, rt, uid)
 		waitContainerUp(t, ctx, container, 60*time.Second)
 		waitHTTP(t, ctx, "https://127.0.0.1:"+strconv.Itoa(port)+"/", 90*time.Second, container)
 
@@ -309,7 +318,7 @@ func TestRootlessServicesRealPodman(t *testing.T) {
 		if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded {
 			t.Fatalf("apply mqtt broker: status=%+v err=%v", status, err)
 		}
-		container := "minicloud-" + uid
+		container := integrationContainerName(t, rt, uid)
 		waitContainerUp(t, ctx, container, 60*time.Second)
 		waitContainerLog(t, ctx, container, "Server is now active", 120*time.Second)
 		tlsPort := outputPortForTest(outputs["port"])
@@ -348,8 +357,9 @@ func TestRootlessServicesRealPodman(t *testing.T) {
 		if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded {
 			t.Fatalf("governance postgresql: status=%+v err=%v", status, err)
 		}
-		waitContainerUp(t, ctx, "minicloud-"+dbUID, 30*time.Second)
-		waitPostgresReady(t, ctx, "minicloud-"+dbUID, 60*time.Second)
+		dbContainer := integrationContainerName(t, rt, dbUID)
+		waitContainerUp(t, ctx, dbContainer, 30*time.Second)
+		waitPostgresReady(t, ctx, dbContainer, 60*time.Second)
 		dbRes.Outputs = dbOutputs
 		dbRes.SecretRefs = dbRefs
 		dbRes.Status = status
@@ -377,15 +387,16 @@ func TestRootlessServicesRealPodman(t *testing.T) {
 		defer cleanup()
 		status, studioOutputs, _, err := prov.Apply(ctx, domain.Operation{UID: "op-" + uid}, studio)
 		if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded {
-			logs, _ := exec.CommandContext(ctx, "podman", "logs", "minicloud-"+dbUID).CombinedOutput()
+			logs, _ := exec.CommandContext(ctx, "podman", "logs", integrationContainerName(t, rt, dbUID)).CombinedOutput()
 			t.Fatalf("apply studio: status=%+v err=%v\ngovernance log:\n%s", status, err, logs)
 		}
-		waitContainerUp(t, ctx, "minicloud-"+uid, 60*time.Second)
+		studioContainer := integrationContainerName(t, rt, uid)
+		waitContainerUp(t, ctx, studioContainer, 60*time.Second)
 		studioPort := outputPortForTest(studioOutputs["port"])
 		if studioPort <= 0 || !strings.HasPrefix(fmt.Sprint(studioOutputs["internalUrl"]), "https://") {
 			t.Fatalf("endpoint studio interne TLS absent: %v", studioOutputs)
 		}
-		waitHTTP(t, ctx, "https://127.0.0.1:"+strconv.Itoa(studioPort)+"/", 90*time.Second, "minicloud-"+uid)
+		waitHTTP(t, ctx, "https://127.0.0.1:"+strconv.Itoa(studioPort)+"/", 90*time.Second, studioContainer)
 	})
 	t.Run("network/dns-zone", func(t *testing.T) {
 		rtType, err := cat.Get("network", "dns-zone")

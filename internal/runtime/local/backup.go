@@ -17,10 +17,16 @@ import (
 )
 
 func (d *Driver) Backup(ctx context.Context, resourceUID string) (string, error) {
-	if _, _, err := d.loadMeta(resourceUID); err != nil {
+	meta, resDir, err := d.loadMeta(resourceUID)
+	if err != nil {
 		return "", err
 	}
-	dataDir := filepath.Join(d.cfg.StateDir, "resources", resourceUID, "data")
+	names := namesFromMeta(meta)
+	dataDir := filepath.Join(resDir, dataRootNameFor(names))
+	unitName := names.Unit
+	if meta.Unit != "" {
+		unitName = filepath.Base(meta.Unit)
+	}
 	backupDir := filepath.Join(d.cfg.StateDir, "backups", resourceUID)
 	if err := os.MkdirAll(backupDir, 0o700); err != nil {
 		return "", err
@@ -38,8 +44,8 @@ func (d *Driver) Backup(ctx context.Context, resourceUID string) (string, error)
 	}
 	// Quiesce the workload while reading its data directory; failures are
 	// best-effort so backups remain possible in test/offline environments.
-	_, _ = d.systemctl(ctx, "stop", unitServiceName(resourceUID))
-	defer func() { _, _ = d.systemctl(ctx, "start", unitServiceName(resourceUID)) }()
+	_, _ = d.systemctl(ctx, "stop", unitName)
+	defer func() { _, _ = d.systemctl(ctx, "start", unitName) }()
 	gz := gzip.NewWriter(f)
 	tw := tar.NewWriter(gz)
 	walkErr := filepath.Walk(dataDir, func(p string, info os.FileInfo, err error) error {
@@ -191,8 +197,16 @@ func (d *Driver) restoreFromPath(ctx context.Context, resourceUID, path string) 
 		return err
 	}
 	defer gz.Close()
-	resDir := filepath.Join(d.cfg.StateDir, "resources", resourceUID)
-	dataDir := filepath.Join(resDir, "data")
+	meta, resDir, err := d.loadMeta(resourceUID)
+	if err != nil {
+		return err
+	}
+	names := namesFromMeta(meta)
+	dataDir := filepath.Join(resDir, dataRootNameFor(names))
+	unitName := names.Unit
+	if meta.Unit != "" {
+		unitName = filepath.Base(meta.Unit)
+	}
 	if err := os.MkdirAll(resDir, 0o700); err != nil {
 		return err
 	}
@@ -253,8 +267,8 @@ func (d *Driver) restoreFromPath(ctx context.Context, resourceUID, path string) 
 	if err := account.ChownTree(staging, d.owner); err != nil {
 		return err
 	}
-	_, _ = d.systemctl(ctx, "stop", unitServiceName(resourceUID))
-	defer func() { _, _ = d.systemctl(ctx, "start", unitServiceName(resourceUID)) }()
+	_, _ = d.systemctl(ctx, "stop", unitName)
+	defer func() { _, _ = d.systemctl(ctx, "start", unitName) }()
 	oldDir := dataDir + ".old"
 	_ = os.RemoveAll(oldDir)
 	hadOld := false

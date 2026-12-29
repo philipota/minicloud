@@ -125,14 +125,15 @@ func renderUnit(cfg unitConfig) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	uidName := containerName(cfg.Spec.ResourceUID)
+	names := deploymentNamesFor(cfg.Spec)
+	uidName := names.App
 	pod := cfg.PodName
 	if strings.TrimSpace(pod) == "" {
-		pod = podName(cfg.Spec.ResourceUID)
+		pod = names.Pod
 	}
 	sidecar := cfg.SidecarName
 	if strings.TrimSpace(sidecar) == "" {
-		sidecar = sidecarName(cfg.Spec.ResourceUID)
+		sidecar = names.MSI
 	}
 	sidecarBinary := strings.TrimSpace(cfg.SidecarBinary)
 	if !cfg.Spec.DisableIdentitySidecar || strings.TrimSpace(cfg.Spec.MountSidecarBinary) != "" {
@@ -154,11 +155,8 @@ func renderUnit(cfg unitConfig) (string, error) {
 	}
 	// Pod creation owns publishing and network namespace; every deployment is
 	// a pod containing the application container and its MSI sidecar.
-	podArgs := []string{
-		"pod", "create", "--replace", "--name", pod,
-		"--label", "minicloud.resource=" + cfg.Spec.ResourceUID,
-		"--label", "minicloud.role=pod",
-	}
+	podArgs := []string{"pod", "create", "--replace", "--name", pod}
+	podArgs = append(podArgs, deploymentLabels(names, cfg.Spec.ResourceUID, "pod")...)
 	for _, host := range internalHostAliases(cfg.Spec) {
 		podArgs = append(podArgs, "--add-host", host+":host-gateway")
 	}
@@ -217,7 +215,7 @@ func renderUnit(cfg unitConfig) (string, error) {
 	if cfg.TLSEnabled {
 		tlsName := cfg.TLSName
 		if tlsName == "" {
-			tlsName = tlsSidecarName(cfg.Spec.ResourceUID)
+			tlsName = names.TLS
 		}
 		if err := validateAbsolutePath("config sidecar TLS", cfg.TLSConfigPath); err != nil {
 			return "", err
@@ -225,20 +223,19 @@ func renderUnit(cfg unitConfig) (string, error) {
 		if err := validateAbsolutePath("certificats sidecar TLS", cfg.TLSCertDir); err != nil {
 			return "", err
 		}
-		tlsArgs := []string{
-			"run", "-d", "--pod", pod, "--name", tlsName,
-			"--label", "minicloud.resource=" + cfg.Spec.ResourceUID,
-			"--label", "minicloud.role=tls-sidecar",
+		tlsArgs := []string{"run", "-d", "--pod", pod, "--name", tlsName}
+		tlsArgs = append(tlsArgs, deploymentLabels(names, cfg.Spec.ResourceUID, "tls-sidecar")...)
+		tlsArgs = append(tlsArgs,
 			"--pull=missing", "--restart=always", "--cap-drop=ALL",
 			"--user", fmt.Sprintf("%d:%d", sidecarUID, sidecarGID),
 			"--memory", "64m", "--cpus", "0.050",
 			"--env", "MINICLOUD_TLS_PROXY_CONFIG=/run/minicloud/tls/config.json",
-			"--volume", sidecarBinary + ":" + tlssidecar.BinaryPath + ":" + binaryOpt,
-			"--volume", cfg.TLSConfigPath + ":/run/minicloud/tls/config.json:" + roOpt,
-			"--volume", cfg.TLSCertDir + ":/run/minicloud/tls/certs:" + roOpt,
+			"--volume", sidecarBinary+":"+tlssidecar.BinaryPath+":"+binaryOpt,
+			"--volume", cfg.TLSConfigPath+":/run/minicloud/tls/config.json:"+roOpt,
+			"--volume", cfg.TLSCertDir+":/run/minicloud/tls/certs:"+roOpt,
 			"--entrypoint", tlssidecar.BinaryPath,
 			cfg.Spec.Image, "tls",
-		}
+		)
 		var qerr error
 		tlsQuoted, qerr = quoteArgs(tlsArgs)
 		if qerr != nil {
@@ -255,29 +252,25 @@ func renderUnit(cfg unitConfig) (string, error) {
 		if cfg.SELinux {
 			sidecarOpt += ",Z"
 		}
-		sidecarArgs = []string{
-			"run", "-d", "--pod", pod, "--name", sidecar,
-			"--label", "minicloud.resource=" + cfg.Spec.ResourceUID,
-			"--label", "minicloud.role=msi-sidecar",
+		sidecarArgs = []string{"run", "-d", "--pod", pod, "--name", sidecar}
+		sidecarArgs = append(sidecarArgs, deploymentLabels(names, cfg.Spec.ResourceUID, "msi-sidecar")...)
+		sidecarArgs = append(sidecarArgs,
 			"--pull=missing", "--restart=always", "--cap-drop=ALL",
 			"--user", fmt.Sprintf("%d:%d", sidecarUID, sidecarGID),
 			"--memory", "64m", "--cpus", "0.050",
-			"--env", "MINICLOUD_MSI_CONFIG_FILE=" + msipkg.CertMountDir + "/config.json",
-			"--env", "MINICLOUD_MSI_IDENTITY_HEADER=" + msipkg.SidecarIdentityHeader,
-			"--volume", sidecarBinary + ":" + msipkg.SidecarBinaryPath + ":" + binaryOpt,
-			"--volume", msiDir + ":" + msipkg.CertMountDir + ":" + sidecarOpt,
+			"--env", "MINICLOUD_MSI_CONFIG_FILE="+msipkg.CertMountDir+"/config.json",
+			"--env", "MINICLOUD_MSI_IDENTITY_HEADER="+msipkg.SidecarIdentityHeader,
+			"--volume", sidecarBinary+":"+msipkg.SidecarBinaryPath+":"+binaryOpt,
+			"--volume", msiDir+":"+msipkg.CertMountDir+":"+sidecarOpt,
 			"--entrypoint", msipkg.SidecarBinaryPath,
-		}
+		)
 		sidecarArgs = append(sidecarArgs, cfg.Spec.Image, "msi")
 	}
 
 	// Application container arguments.
-	args := []string{
-		"run", "-d", "--pod", pod, "--name", uidName,
-		"--label", "minicloud.resource=" + cfg.Spec.ResourceUID,
-		"--label", "minicloud.role=app",
-		"--pull=missing", "--restart=always", "--cap-drop=ALL",
-	}
+	args := []string{"run", "-d", "--pod", pod, "--name", uidName}
+	args = append(args, deploymentLabels(names, cfg.Spec.ResourceUID, "app")...)
+	args = append(args, "--pull=missing", "--restart=always", "--cap-drop=ALL")
 	capabilities := append([]string(nil), cfg.Spec.Capabilities...)
 	// Rootless pods still need CAP_NET_BIND_SERVICE to listen on privileged
 	// ports inside their own network namespace. The capability is namespaced
@@ -472,31 +465,29 @@ func tlsBridgeArgs(cfg unitConfig, pod string, bridge cloudruntime.TCPTLSBridge,
 	}
 	listen := fmt.Sprintf("0.0.0.0:%d", bridge.ListenPort)
 	target := net.JoinHostPort(strings.TrimSpace(bridge.TargetHost), strconv.Itoa(bridge.TargetPort))
-	return []string{
-		"run", "-d", "--pod", pod, "--name", tlsBridgeName(cfg.Spec.ResourceUID, bridge.Name),
-		"--label", "minicloud.resource=" + cfg.Spec.ResourceUID,
-		"--label", "minicloud.role=tls-bridge",
+	names := deploymentNamesFor(cfg.Spec)
+	args := []string{"run", "-d", "--pod", pod, "--name", names.bridgeName(bridge.Name)}
+	args = append(args, deploymentLabels(names, cfg.Spec.ResourceUID, "tls-bridge")...)
+	return append(args,
 		"--pull=missing", "--restart=always", "--cap-drop=ALL",
 		"--user", fmt.Sprintf("%d:%d", cfg.OwnerUID, cfg.OwnerGID),
 		"--memory", "64m", "--cpus", "0.050",
-		"--env", tlsbridge.EnvListen + "=" + listen,
-		"--env", tlsbridge.EnvTarget + "=" + target,
-		"--env", tlsbridge.EnvServerName + "=" + strings.TrimSpace(bridge.ServerName),
-		"--env", tlsbridge.EnvCAFile + "=/etc/minicloud/ca/" + filepath.Base(trust),
-		"--volume", binary + ":" + tlssidecar.BinaryPath + ":" + binaryOpt,
-		"--volume", filepath.Dir(trust) + ":/etc/minicloud/ca:" + roOpt,
+		"--env", tlsbridge.EnvListen+"="+listen,
+		"--env", tlsbridge.EnvTarget+"="+target,
+		"--env", tlsbridge.EnvServerName+"="+strings.TrimSpace(bridge.ServerName),
+		"--env", tlsbridge.EnvCAFile+"=/etc/minicloud/ca/"+filepath.Base(trust),
+		"--volume", binary+":"+tlssidecar.BinaryPath+":"+binaryOpt,
+		"--volume", filepath.Dir(trust)+":/etc/minicloud/ca:"+roOpt,
 		"--entrypoint", tlssidecar.BinaryPath,
 		cfg.Spec.Image, "tcp-tls",
-	}, nil
+	), nil
 }
 
 func workloadSidecarArgs(cfg unitConfig, pod string, sidecar cloudruntime.Sidecar) ([]string, error) {
-	args := []string{
-		"run", "-d", "--pod", pod, "--name", workloadSidecarName(cfg.Spec.ResourceUID, sidecar.Name),
-		"--label", "minicloud.resource=" + cfg.Spec.ResourceUID,
-		"--label", "minicloud.role=sidecar",
-		"--pull=missing", "--restart=always", "--cap-drop=ALL",
-	}
+	names := deploymentNamesFor(cfg.Spec)
+	args := []string{"run", "-d", "--pod", pod, "--name", names.workloadSidecar(sidecar.Name)}
+	args = append(args, deploymentLabels(names, cfg.Spec.ResourceUID, "sidecar")...)
+	args = append(args, "--pull=missing", "--restart=always", "--cap-drop=ALL")
 	for _, capability := range sidecar.Capabilities {
 		args = append(args, "--cap-add", strings.TrimPrefix(strings.TrimSpace(capability), "CAP_"))
 	}

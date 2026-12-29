@@ -85,6 +85,9 @@ func TestPlatformContainerSpecUsesStandardPodSidecarsAndUUID(t *testing.T) {
 	if spec.ResourceUID != uid || spec.Image != images.WGEasy15 {
 		t.Fatalf("spec id/image=%s %s", spec.ResourceUID, spec.Image)
 	}
+	if spec.Tenant != "global" || spec.ServiceType != "saas" || spec.Service != "vpn" || spec.Instance != "backend" {
+		t.Fatalf("deployment metadata=%q/%q/%q/%q", spec.Tenant, spec.ServiceType, spec.Service, spec.Instance)
+	}
 	if spec.MountSidecarBinary != PlatformSidecarBinaryPath || len(spec.Command) != 2 || spec.Command[1] != "vpn-backend" {
 		t.Fatalf("sidecar binary mount/command=%+v", spec)
 	}
@@ -128,7 +131,7 @@ func TestPlatformManagerDeploysOnceAndPersistsUUID(t *testing.T) {
 	if !result.Deployed || result.Skipped || !platformUIDRE.MatchString(result.ResourceUID) {
 		t.Fatalf("result=%+v", result)
 	}
-	if result.PodName != "minicloud-"+result.ResourceUID+"-pod" {
+	if result.PodName != "minicloud-saas-global-vpn-backend-"+result.ResourceUID[:8]+"-pod" {
 		t.Fatalf("pod name=%q", result.PodName)
 	}
 	if result.BackendURL != "https://127.0.0.1:18090" || result.BearerToken == "" || !strings.HasSuffix(result.CAFile, "pki/trust-bundle.pem") {

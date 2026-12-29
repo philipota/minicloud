@@ -628,15 +628,16 @@ func TestDriverCorvusRequiresRootlessAndUsesApplicationAccount(t *testing.T) {
 	}
 
 	runner := &fakeRunner{}
-	d, dir := newTestDriver(t, cur.User, cur.Group, runner)
+	d, _ := newTestDriver(t, cur.User, cur.Group, runner)
 	d.rootless = true
 	obs, err := d.Ensure(context.Background(), spec)
 	if err != nil {
 		t.Fatalf("Corvus rootless Ensure: %v", err)
 	}
 	unit := readFile(t, obs.Unit)
+	names := deploymentNamesFor(spec)
 	wantUser := strconv.Itoa(cur.UID) + ":" + strconv.Itoa(cur.GID)
-	wantSecret := "--secret minicloud-" + spec.ResourceUID + "-file-0,type=mount,target=/tmp/corvus_setup_token,uid=" + strconv.Itoa(cur.UID) + ",gid=" + strconv.Itoa(cur.GID) + ",mode=0600"
+	wantSecret := "--secret " + names.Base + "-file-0,type=mount,target=/tmp/corvus_setup_token,uid=" + strconv.Itoa(cur.UID) + ",gid=" + strconv.Itoa(cur.GID) + ",mode=0600"
 	for _, want := range []string{
 		"--userns=keep-id:uid=" + strconv.Itoa(cur.UID) + ",gid=" + strconv.Itoa(cur.GID),
 		"--network pasta:--map-host-loopback=" + cloudruntime.RootlessHostLoopbackAddr,
@@ -664,7 +665,7 @@ func TestDriverCorvusRequiresRootlessAndUsesApplicationAccount(t *testing.T) {
 	if d.HostLoopbackHost() != cloudruntime.RootlessHostLoopbackAddr || rootful.HostLoopbackHost() != "" {
 		t.Fatalf("host loopback mapping rootless=%q rootful=%q", d.HostLoopbackHost(), rootful.HostLoopbackHost())
 	}
-	dataDir := filepath.Join(dir, "resources", spec.ResourceUID, "data", "data")
+	dataDir := filepath.Join(d.resourceDirFor(names), "volumes", "data")
 	if !account.Owns(dataDir, cur) {
 		t.Fatalf("Corvus /data volume %s is not owned by application account %s (%d:%d)", dataDir, cur.User, cur.UID, cur.GID)
 	}
@@ -692,11 +693,12 @@ func TestRenderUnitRootlessAddsNamespacedLowPortCapability(t *testing.T) {
 func TestRenderUnitCorvusRootlessMapsApplicationAccountWithKeepID(t *testing.T) {
 	spec := edge.CorvusContainerSpec(edge.CorvusRuntimeConfig{SetupToken: "setup-token-test-0123456789"})
 	uid, gid := parseUserSpec(spec.User, 1001, 1001)
+	names := deploymentNamesFor(spec)
 	unit, err := renderUnit(unitConfig{
 		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: true,
 		UID: uid, GID: gid, HostPorts: map[string]int{"http": 8080, "https": 8443, "https-udp": 8443, "mqtt-tls": edge.DefaultCorvusMQTTTLSHostPort, "admin": 9443, "health": 9200},
 		EnvFile: "/state/env", FilesDir: "/state/files", DataDir: "/state/data",
-		Secrets: buildSecretPlan(spec.ResourceUID, spec),
+		Secrets: buildSecretPlan(names.SecretPrefix, spec),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -711,7 +713,7 @@ func TestRenderUnitCorvusRootlessMapsApplicationAccountWithKeepID(t *testing.T) 
 		"--publish 127.0.0.1:9443:9443/tcp",
 		"--publish 127.0.0.1:9200:9200/tcp",
 		"--user 1001:1001",
-		"--secret minicloud-" + spec.ResourceUID + "-file-0,type=mount,target=/tmp/corvus_setup_token,uid=1001,gid=1001,mode=0600",
+		"--secret " + names.Base + "-file-0,type=mount,target=/tmp/corvus_setup_token,uid=1001,gid=1001,mode=0600",
 	} {
 		if !strings.Contains(unit, want) {
 			t.Fatalf("Corvus rootless unit missing %q:\n%s", want, unit)
@@ -892,5 +894,95 @@ func TestDriverRootlessPrivilegedHostPortsAndVolumeOwnerMapping(t *testing.T) {
 	owner = d.volumeOwnerFor(spec)
 	if owner.UID != 10001 || owner.GID != 10001 {
 		t.Fatalf("rootful volume owner=%+v want 10001:10001", owner)
+	}
+}
+
+func TestDriverReadableLayoutRenameAndZombieCleanup(t *testing.T) {
+	runner := &fakeRunner{}
+	d, dir := newTestDriver(t, "", "", runner)
+	uid := "0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d"
+	spec := cloudruntime.ServiceSpec{
+		ResourceUID: uid, Name: "homelab-db",
+		Tenant: "Homelab", ServiceType: "paas", Service: "postgresql", Instance: "homelab-db",
+		Image:   testImage,
+		Ports:   []cloudruntime.Port{{Name: "postgres", ContainerPort: 5432, Protocol: "tcp"}},
+		Volumes: []cloudruntime.Volume{{Name: "data", ContainerPath: "/var/lib/postgresql/data"}},
+	}
+	obs, err := d.Ensure(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := deploymentNamesFor(spec)
+	resDir := filepath.Join(dir, "pods", "paas", "homelab", "postgresql-homelab-db-0193f4c2")
+	if obs.Unit != filepath.Join(dir, "systemd", names.Unit) {
+		t.Fatalf("unit=%q want=%q", obs.Unit, filepath.Join(dir, "systemd", names.Unit))
+	}
+	unit := readFile(t, obs.Unit)
+	for _, want := range []string{
+		"--name " + names.Pod,
+		"--name " + names.App,
+		"--name " + names.MSI,
+		"--name " + names.TLS,
+		"minicloud.tenant=homelab",
+		"minicloud.service.type=paas",
+		"minicloud.service=postgresql",
+		"minicloud.instance=homelab-db",
+		filepath.Join(resDir, "volumes", "data") + ":/var/lib/postgresql/data:rw",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("unit missing %q:\n%s", want, unit)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "resources", uid)); !os.IsNotExist(err) {
+		t.Fatalf("legacy UUID directory should not be used for new deployments: %v", err)
+	}
+	dataFile := filepath.Join(resDir, "volumes", "data", "orders.txt")
+	if err := os.WriteFile(dataFile, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Rename the resource instance: old unit/pod/container must be removed and
+	// data preserved under the new readable path (no zombie deployment).
+	renamed := spec
+	renamed.Name = "orders"
+	renamed.Instance = "orders"
+	if _, err := d.Ensure(context.Background(), renamed); err != nil {
+		t.Fatal(err)
+	}
+	newNames := deploymentNamesFor(renamed)
+	newDir := filepath.Join(dir, "pods", "paas", "homelab", "postgresql-orders-0193f4c2")
+	if readFile(t, filepath.Join(newDir, "volumes", "data", "orders.txt")) != "keep" {
+		t.Fatal("data not preserved across readable rename migration")
+	}
+	if _, err := os.Stat(resDir); !os.IsNotExist(err) {
+		t.Fatalf("old deployment directory still exists: %v", err)
+	}
+	for _, want := range []string{
+		systemctlLine("disable", "--now", names.Unit),
+		"/usr/bin/podman pod rm -f " + names.Pod,
+		"/usr/bin/podman rm -f " + names.App,
+	} {
+		if !runner.hasCall(want) {
+			t.Fatalf("rename cleanup missing %q:\n%s", want, runner.joined())
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "systemd", names.Unit)); !os.IsNotExist(err) {
+		t.Fatalf("old unit not removed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "systemd", newNames.Unit)); err != nil {
+		t.Fatalf("new unit missing: %v", err)
+	}
+	// Delete removes metadata but preserves readable volume data.
+	if err := d.Delete(context.Background(), uid); err != nil {
+		t.Fatal(err)
+	}
+	if readFile(t, filepath.Join(newDir, "volumes", "data", "orders.txt")) != "keep" {
+		t.Fatal("data not preserved after delete")
+	}
+	if _, err := os.Stat(filepath.Join(newDir, "resource.json")); !os.IsNotExist(err) {
+		t.Fatalf("metadata not removed on delete: %v", err)
+	}
+	if !runner.hasCall("/usr/bin/podman pod rm -f " + newNames.Pod) {
+		t.Fatalf("delete did not remove readable pod:\n%s", runner.joined())
 	}
 }

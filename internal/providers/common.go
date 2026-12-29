@@ -394,7 +394,14 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 			return domain.ResourceStatus{}, nil, nil, scErr
 		}
 	}
-	spec := cloudruntime.ServiceSpec{ResourceUID: r.UID, Name: r.Name, Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files, Ports: portSpecs, Volumes: []cloudruntime.Volume{p.volume}, Sidecars: sidecars, Capabilities: append([]string(nil), p.capabilities...), CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB, NativeTLS: nativeTLS, HostNetwork: p.hostNetwork, HostLoopback: p.hostLoopback}
+	spec := cloudruntime.ServiceSpec{
+		ResourceUID: r.UID, Name: r.Name,
+		Tenant: r.Tenant, ServiceType: "paas", Service: r.Type, Instance: r.Name,
+		Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files,
+		Ports: portSpecs, Volumes: []cloudruntime.Volume{p.volume}, Sidecars: sidecars,
+		Capabilities: append([]string(nil), p.capabilities...), CPUMillicores: plan.CPUMillicores,
+		MemoryMB: plan.MemoryMB, NativeTLS: nativeTLS, HostNetwork: p.hostNetwork, HostLoopback: p.hostLoopback,
+	}
 	obs, err := p.rt.Ensure(ctx, spec)
 	if err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
