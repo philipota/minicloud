@@ -565,7 +565,10 @@ func (s *Service) RunOperation(ctx context.Context, opUID string) error {
 	}
 	status, outputs, refs, err := p.Apply(leaseCtx, op, r)
 	if err != nil {
-		_, _ = s.store.UpdateResourceObserved(leaseCtx, r.UID, r.Generation, domain.ResourceStatus{ProvisioningState: domain.ProvisioningFailed, Health: "Degraded", Conditions: []domain.Condition{{Type: "Ready", Status: "False", Message: err.Error(), LastTransition: time.Now().UTC()}}}, nil, nil)
+		// Preserve previously observed outputs and secret refs on a failed
+		// update so a retry can reconcile against existing credentials and
+		// admin identity instead of losing them.
+		_, _ = s.store.UpdateResourceObserved(leaseCtx, r.UID, r.Generation, domain.ResourceStatus{ProvisioningState: domain.ProvisioningFailed, Health: "Degraded", Conditions: []domain.Condition{{Type: "Ready", Status: "False", Message: err.Error(), LastTransition: time.Now().UTC()}}}, r.Outputs, r.SecretRefs)
 		return fail(20, err)
 	}
 	status.ObservedGeneration = r.Generation

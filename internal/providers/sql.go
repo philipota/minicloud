@@ -341,14 +341,11 @@ func (p *sqlProvider) reconcileSQL(ctx context.Context, r domain.Resource, out m
 			return openSQLAdminWithRoot(ctx, engine, addr, user, password, root)
 		}
 	}
-	var admin sqlAdmin
-	if err := retryTransient(ctx, func() error {
-		var openErr error
-		admin, openErr = factory(ctx, p.typ.Kind, net.JoinHostPort(host, strconv.Itoa(port)), adminUser, string(adminPassPlain))
-		return openErr
-	}); err != nil {
+	admin, connectedUser, err := openSQLAdminForResource(ctx, factory, p.typ.Kind, net.JoinHostPort(host, strconv.Itoa(port)), adminUser, string(adminPassPlain))
+	if err != nil {
 		return nil, nil, err
 	}
+	adminUser = connectedUser
 	if updater, ok := admin.(interface {
 		EnsureSuperuser(context.Context, string, string) error
 	}); ok && adminUser != "minicloud_admin" {
@@ -362,8 +359,10 @@ func (p *sqlProvider) reconcileSQL(ctx context.Context, r domain.Resource, out m
 		if err != nil {
 			return nil, nil, fmt.Errorf("connexion administrateur SQL dédié: %w", err)
 		}
-		outputs["adminUsername"] = "minicloud_admin"
 		adminUser = "minicloud_admin"
+	}
+	if adminUser == "minicloud_admin" {
+		outputs["adminUsername"] = "minicloud_admin"
 	}
 	if closer, ok := admin.(io.Closer); ok {
 		defer closer.Close()
@@ -489,12 +488,8 @@ func (p *sqlProvider) Observe(ctx context.Context, r domain.Resource) (domain.Re
 			return openSQLAdminWithRoot(ctx, engine, addr, user, password, root)
 		}
 	}
-	var admin sqlAdmin
-	if err := retryTransient(ctx, func() error {
-		var openErr error
-		admin, openErr = factory(ctx, p.typ.Kind, net.JoinHostPort(host, strconv.Itoa(port)), adminUser, string(adminPass))
-		return openErr
-	}); err != nil {
+	admin, _, err := openSQLAdminForResource(ctx, factory, p.typ.Kind, net.JoinHostPort(host, strconv.Itoa(port)), adminUser, string(adminPass))
+	if err != nil {
 		return status, err
 	}
 	if closer, ok := admin.(io.Closer); ok {
@@ -563,6 +558,57 @@ func reloadNativeSQLTLS(ctx context.Context, factory sqlAdminFactory, engine, ad
 	reloadCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	return reloader.ReloadTLS(reloadCtx)
+}
+
+func isPermanentSQLAuthError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "password authentication failed") ||
+		strings.Contains(msg, "authentication failed") ||
+		strings.Contains(msg, "does not exist") ||
+		strings.Contains(msg, "role") && strings.Contains(msg, "not found")
+}
+
+// openSQLAdminForResource connects with the resource's recorded admin identity
+// and falls back to the dedicated minicloud_admin role when older/partial state
+// lost the adminUsername output. Dedicated admin uses the same secret ref as
+// the initial bootstrap administrator.
+func openSQLAdminForResource(ctx context.Context, factory sqlAdminFactory, engine, addr, adminUser, password string) (sqlAdmin, string, error) {
+	candidates := []string{adminUser}
+	if engine == "postgresql" || engine == "postgres" || engine == "" {
+		if adminUser != "minicloud_admin" {
+			candidates = append(candidates, "minicloud_admin")
+		}
+	}
+	var lastErr error
+	for _, candidate := range candidates {
+		var admin sqlAdmin
+		err := retryTransient(ctx, func() error {
+			opened, openErr := factory(ctx, engine, addr, candidate, password)
+			if openErr != nil {
+				if isPermanentSQLAuthError(openErr) {
+					return permanentError{openErr}
+				}
+				return openErr
+			}
+			admin = opened
+			return nil
+		})
+		if err == nil && admin != nil {
+			return admin, candidate, nil
+		}
+		lastErr = err
+		if err == nil {
+			err = errors.New("connexion SQL vide")
+			lastErr = err
+		}
+		if !isPermanentSQLAuthError(err) || candidate == candidates[len(candidates)-1] {
+			return nil, candidate, lastErr
+		}
+	}
+	return nil, adminUser, lastErr
 }
 
 func openSQLAdmin(ctx context.Context, engine, addr, user, password string) (sqlAdmin, error) {

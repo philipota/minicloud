@@ -87,6 +87,13 @@ func (p *simpleProvider) plan(name string) (catalog.Plan, bool) {
 	return catalog.Plan{}, false
 }
 
+// permanentError marks a deterministic failure that must not be retried by
+// retryTransient (for example invalid SQL credentials).
+type permanentError struct{ err error }
+
+func (e permanentError) Error() string { return e.err.Error() }
+func (e permanentError) Unwrap() error { return e.err }
+
 // execInResource runs a typed internal admin command inside the resource
 // container when the runtime exposes the optional Exec capability.
 func retryTransient(ctx context.Context, fn func() error) error {
@@ -95,6 +102,10 @@ func retryTransient(ctx context.Context, fn func() error) error {
 	for attempt := 0; attempt < 45; attempt++ {
 		if err = fn(); err == nil {
 			return nil
+		}
+		var permanent permanentError
+		if errors.As(err, &permanent) {
+			return permanent.err
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()

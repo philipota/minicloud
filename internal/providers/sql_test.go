@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -72,6 +73,25 @@ func (f *fakeSQLAdmin) Grant(ctx context.Context, user, database string, privile
 func (f *fakeSQLAdmin) ReloadTLS(ctx context.Context) error {
 	f.reloadCalls.Add(1)
 	return nil
+}
+
+func TestOpenSQLAdminForResourceFallsBackToDedicatedAdmin(t *testing.T) {
+	fake := newFakeSQLAdmin()
+	attempts := []string{}
+	factory := func(_ context.Context, _ string, _, user, _ string) (sqlAdmin, error) {
+		attempts = append(attempts, user)
+		if user == "app" {
+			return nil, errors.New("failed SASL auth: FATAL: password authentication failed for user \"app\" (SQLSTATE 28P01)")
+		}
+		return fake, nil
+	}
+	admin, user, err := openSQLAdminForResource(context.Background(), factory, "postgresql", "127.0.0.1:5432", "app", "admin-secret")
+	if err != nil || admin == nil || user != "minicloud_admin" {
+		t.Fatalf("fallback admin=%v user=%q err=%v", admin, user, err)
+	}
+	if strings.Join(attempts, ",") != "app,minicloud_admin" {
+		t.Fatalf("attempts=%v", attempts)
+	}
 }
 
 func TestSQLProviderApplyReconcileAndRemoval(t *testing.T) {
