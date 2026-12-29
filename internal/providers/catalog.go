@@ -408,6 +408,8 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 					"FORGEJO__security__INSTALL_LOCK": "true", "FORGEJO__server__ROOT_URL": rootURL,
 					"FORGEJO__server__DOMAIN": domainName, "FORGEJO__server__SSH_DOMAIN": domainName,
 					"FORGEJO__server__DISABLE_SSH": "true", "FORGEJO__service__DISABLE_REGISTRATION": "true",
+					"FORGEJO__oauth2_client__ENABLE_AUTO_REGISTRATION": "true",
+					"FORGEJO__oauth2_client__ACCOUNT_LINKING":          "auto",
 				}
 			},
 			extra: func(r domain.Resource) map[string]any {

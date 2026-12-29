@@ -334,7 +334,7 @@ func TestGitProviderAdminOIDCIdempotentAndUpdates(t *testing.T) {
 		t.Fatalf("git apply status=%+v err=%v", status, err)
 	}
 	gitSpec := rt.specs[len(rt.specs)-1]
-	if gitSpec.Env["FORGEJO__server__ROOT_URL"] != "https://git.acme.example/" || gitSpec.Env["FORGEJO__server__DOMAIN"] != "git.acme.example" || gitSpec.Env["FORGEJO__service__DISABLE_REGISTRATION"] != "true" {
+	if gitSpec.Env["FORGEJO__server__ROOT_URL"] != "https://git.acme.example/" || gitSpec.Env["FORGEJO__server__DOMAIN"] != "git.acme.example" || gitSpec.Env["FORGEJO__service__DISABLE_REGISTRATION"] != "true" || gitSpec.Env["FORGEJO__oauth2_client__ENABLE_AUTO_REGISTRATION"] != "true" || gitSpec.Env["FORGEJO__oauth2_client__ACCOUNT_LINKING"] != "auto" {
 		t.Fatalf("forgejo public env/registration mismatch: %v", gitSpec.Env)
 	}
 	if len(rt.callsMatching("forgejo admin user create")) != 1 || len(rt.callsMatching("forgejo admin auth add-oauth")) != 1 {
