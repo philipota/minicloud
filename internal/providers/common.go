@@ -91,7 +91,8 @@ func (p *simpleProvider) plan(name string) (catalog.Plan, bool) {
 // container when the runtime exposes the optional Exec capability.
 func retryTransient(ctx context.Context, fn func() error) error {
 	var err error
-	for attempt := 0; attempt < 3; attempt++ {
+	delay := 200 * time.Millisecond
+	for attempt := 0; attempt < 15; attempt++ {
 		if err = fn(); err == nil {
 			return nil
 		}
@@ -101,7 +102,10 @@ func retryTransient(ctx context.Context, fn func() error) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(time.Duration(attempt+1) * 100 * time.Millisecond):
+		case <-time.After(delay):
+		}
+		if delay < 500*time.Millisecond {
+			delay += 100 * time.Millisecond
 		}
 	}
 	return err
