@@ -755,6 +755,20 @@ func resourceRole() *schema.Resource {
 			d.SetId("")
 			return nil
 		},
+		UpdateContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			m := metaOf(meta)
+			if diags := m.requireAPIClient(); diags.HasError() {
+				return diags
+			}
+			var perms []string
+			for _, v := range d.Get("permissions").([]any) {
+				perms = append(perms, v.(string))
+			}
+			if _, err := m.client.UpdateRole(ctx, d.Id(), perms); err != nil {
+				return diag.FromErr(err)
+			}
+			return nil
+		},
 		DeleteContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 			m := metaOf(meta)
 			if diags := m.requireAPIClient(); diags.HasError() {
@@ -768,7 +782,7 @@ func resourceRole() *schema.Resource {
 		Importer: &schema.ResourceImporter{StateContext: importPassthrough},
 		Schema: map[string]*schema.Schema{
 			"name":        {Type: schema.TypeString, Required: true, ForceNew: true},
-			"permissions": {Type: schema.TypeList, Required: true, ForceNew: true, Elem: &schema.Schema{Type: schema.TypeString}},
+			"permissions": {Type: schema.TypeList, Required: true, Elem: &schema.Schema{Type: schema.TypeString}},
 			"builtin":     {Type: schema.TypeBool, Computed: true},
 		},
 	}

@@ -45,6 +45,49 @@ func (s *Server) handleRoleCreate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 201, def)
 }
 
+func (s *Server) handleRoleUpdate(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	if s.forbid(w, p, rbac.ActionRBACManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}) {
+		return
+	}
+	name := r.PathValue("name")
+	if rbac.ValidRole(name) {
+		writeErr(w, 403, "builtin_role", "un rôle intégré ne peut pas être modifié", nil)
+		return
+	}
+	var req struct {
+		Permissions []string `json:"permissions"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, 422, "validation_error", err.Error(), nil)
+		return
+	}
+	if len(req.Permissions) == 0 {
+		writeErr(w, 422, "validation_error", "permissions requises", nil)
+		return
+	}
+	for _, perm := range req.Permissions {
+		if !rbac.PermissionForAction(rbac.Action(perm)) {
+			writeErr(w, 422, "validation_error", "permission inconnue: "+perm, nil)
+			return
+		}
+	}
+	def, err := s.deps.Store.UpdateRoleDefinitionForTenant(r.Context(), p.TenantUID, name, req.Permissions)
+	if errors.Is(err, store.ErrNotFound) {
+		if legacy, derr := s.deps.Store.GetRoleDefinitionForTenant(r.Context(), p.TenantUID, name); derr == nil && legacy.Legacy {
+			writeErr(w, 409, "legacy_role", "rôle hérité non modifiable ; recréez-le pour ce tenant", nil)
+			return
+		}
+		writeErr(w, 404, "not_found", "rôle introuvable", nil)
+		return
+	} else if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	s.record(r, p, p.TenantUID, "", "roles.update", def.Name, "role", "Succeeded", map[string]any{"permissions": def.Permissions})
+	writeJSON(w, 200, def)
+}
+
 func (s *Server) handleRoleDelete(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.principal(r)
 	if s.forbid(w, p, rbac.ActionRBACManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}) {

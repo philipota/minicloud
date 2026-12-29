@@ -36,6 +36,19 @@ func TestFirstClassGroupsAndCustomRoles(t *testing.T) {
 	if st != 201 || role["name"] != "catalog-reader" {
 		t.Fatalf("role create=%d %v", st, role)
 	}
+	st, body, _ := e.do("PUT", "/api/v1/roles/catalog-reader", e.ownerToken, map[string]any{"permissions": []string{"resources/read", "quotas/read"}}, nil)
+	if st != 200 {
+		t.Fatalf("role update=%d %v", st, body)
+	}
+	if perms, _ := body["permissions"].([]any); len(perms) != 2 || perms[1] != "quotas/read" {
+		t.Fatalf("updated permissions=%v", perms)
+	}
+	if st, _, _ := e.do("PUT", "/api/v1/roles/owner", e.ownerToken, map[string]any{"permissions": []string{"resources/read"}}, nil); st != 403 {
+		t.Fatalf("update builtin=%d", st)
+	}
+	if st, _, _ := e.do("PUT", "/api/v1/roles/catalog-reader", e.ownerToken, map[string]any{"permissions": []string{"does/not/exist"}}, nil); st != 422 {
+		t.Fatalf("update bad perms=%d", st)
+	}
 	st, roles, _ := e.do("GET", "/api/v1/roles", e.ownerToken, nil, nil)
 	if st != 200 {
 		t.Fatalf("roles=%d", st)

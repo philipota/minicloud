@@ -1145,6 +1145,31 @@ func (s *Store) createRoleDefinition(ctx context.Context, tenantUID string, def 
 	return mapConstraint(err)
 }
 
+// UpdateRoleDefinitionForTenant met à jour les permissions d'un rôle
+// personnalisé scopé au tenant sans interrompre les attributions existantes.
+func (s *Store) UpdateRoleDefinitionForTenant(ctx context.Context, tenantUID, name string, permissions []string) (domain.RoleDefinition, error) {
+	tenantUID = strings.TrimSpace(tenantUID)
+	name = strings.TrimSpace(name)
+	if tenantUID == "" || name == "" {
+		return domain.RoleDefinition{}, ErrNotFound
+	}
+	row, err := s.client.RoleDefinition.Query().Where(
+		roledefinition.TenantUIDEQ(tenantUID), roledefinition.NameEQ(name),
+	).Only(ctx)
+	if err != nil {
+		return domain.RoleDefinition{}, mapNotFound(err)
+	}
+	perms := permissions
+	if perms == nil {
+		perms = []string{}
+	}
+	updated, err := row.Update().SetPermissions(perms).SetUpdatedAt(nowUTC()).Save(ctx)
+	if err != nil {
+		return domain.RoleDefinition{}, err
+	}
+	return roleDefinitionFromEnt(updated), nil
+}
+
 // ListRoleDefinitions retourne toutes les définitions personnalisées sans
 // filtre de tenant. Réservé aux usages administratifs/sauvegarde ; les
 // chemins applicatifs doivent utiliser ListRoleDefinitionsForTenant.

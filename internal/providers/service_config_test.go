@@ -81,7 +81,7 @@ func (f *fakeDriveAdmin) ListOIDC(ctx context.Context) ([]string, error) {
 }
 
 func TestDriveProviderApplyReconcileAndRemoval(t *testing.T) {
-	_, rsvc, sec, _, st := setup(t)
+	_, rsvc, sec, rt, st := setup(t)
 	ctx := context.Background()
 	tens, _ := st.ListTenants(ctx)
 	ten := tens[0]
@@ -137,6 +137,17 @@ func TestDriveProviderApplyReconcileAndRemoval(t *testing.T) {
 	}
 	if state.drives["team-drive"] != 15 || state.admins["root"] != "drive-admin-secret" || state.oidcs["minicloud"] != "drive-oidc-secret-value" {
 		t.Fatalf("drive state=%+v", state)
+	}
+	foundOverlay := false
+	if len(rt.specs) > 0 {
+		for _, f := range rt.specs[len(rt.specs)-1].Files {
+			if f.Path == "/app/environment/environment.yaml" && strings.Contains(f.Content, "autoCreatePermissions") && strings.Contains(f.Content, "personal_space") && strings.Contains(f.Content, "webdav_access") {
+				foundOverlay = true
+			}
+		}
+	}
+	if !foundOverlay {
+		t.Fatalf("drive OIDC permission overlay missing: %+v", rt.specs)
 	}
 	rawOut, _ := json.Marshal(out)
 	if strings.Contains(string(rawOut), "drive-admin-secret") || strings.Contains(string(rawOut), "drive-oidc-secret-value") {

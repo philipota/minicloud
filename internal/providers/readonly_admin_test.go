@@ -134,6 +134,15 @@ func TestReadOnlyDatabaseAdminPostgreSQL(t *testing.T) {
 		t.Fatalf("repeat ensure databases=%v", got.Databases)
 	}
 
+	// Dedicated SQL admin output takes precedence over the legacy app username.
+	resource.Outputs["adminUsername"] = "minicloud_admin"
+	if err := admin.EnsureReadOnlyUser(ctx, resource, username, readOnlyPass, databases); err != nil {
+		t.Fatal(err)
+	}
+	if got := connections[len(connections)-1]; got.User != "minicloud_admin" {
+		t.Fatalf("dedicated admin not used: %+v", got)
+	}
+
 	// Resource type aliases and the provider-level capability both work.
 	for _, typ := range []string{"sql/postgresql", "db/postgresql"} {
 		alias := resource

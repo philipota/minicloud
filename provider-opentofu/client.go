@@ -411,6 +411,12 @@ func (c *Client) CreateRole(ctx context.Context, name string, permissions []stri
 	_, _, err := c.do(ctx, http.MethodPost, "/api/v1/roles", map[string]any{"name": name, "permissions": permissions}, nil, &out)
 	return out, err
 }
+
+func (c *Client) UpdateRole(ctx context.Context, name string, permissions []string) (RoleDef, error) {
+	var out RoleDef
+	_, _, err := c.do(ctx, http.MethodPut, "/api/v1/roles/"+url.PathEscape(name), map[string]any{"permissions": permissions}, nil, &out)
+	return out, err
+}
 func (c *Client) ListRoles(ctx context.Context) ([]RoleDef, error) {
 	var out struct {
 		Items []RoleDef `json:"items"`

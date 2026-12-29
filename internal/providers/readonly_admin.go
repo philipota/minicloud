@@ -186,8 +186,12 @@ func (p *sqlProvider) resolveReadOnlySQLConfig(ctx context.Context, r domain.Res
 	if port <= 0 || port > 65535 {
 		return readOnlySQLConfig{}, fmt.Errorf("%w: invalid SQL port", credentials.ErrDatabaseAdminUnavailable)
 	}
-	adminUser, _ := r.Outputs["username"].(string)
+	adminUser, _ := r.Outputs["adminUsername"].(string)
 	adminUser = strings.TrimSpace(adminUser)
+	if adminUser == "" {
+		adminUser, _ = r.Outputs["username"].(string)
+		adminUser = strings.TrimSpace(adminUser)
+	}
 	if adminUser == "" {
 		if isPostgresReadOnlyEngine(engine) {
 			adminUser = "app"
