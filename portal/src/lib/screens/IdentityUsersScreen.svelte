@@ -1,6 +1,7 @@
 <script lang="ts">
   import Drawer from "../components/Drawer.svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import Pagination from "../components/Pagination.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -46,6 +47,7 @@
 <ScreenHeader eyebrow="Identité & accès" title="Utilisateurs" description="Comptes locaux et fédérés de MiniCloud Identity." actionLabel={canManage ? "Créer un utilisateur" : ""} onaction={canManage ? () => (createOpen = true) : undefined} />
 
 <section class="panel panel-pad">
+  {#if app.sectionLoading?.identityUsers}<p class="muted">Chargement des utilisateurs…</p>{/if}
   {#if !app.localUsers.length}
     <EmptyState title="Aucun utilisateur" description="Créez un compte local ou connectez un fournisseur OIDC fédéré.">{#if canManage}<button class="btn btn-primary" onclick={() => (createOpen = true)}>Créer un utilisateur</button>{/if}</EmptyState>
   {:else}
@@ -62,6 +64,7 @@
         {/each}
       </tbody>
     </table></div>
+    <Pagination page={1} pageSize={app.usersPage?.limit ?? 10} loaded={(app.localUsers || []).length} total={app.usersPage?.total ?? (app.localUsers || []).length} hasMore={!!app.usersPage?.hasMore} loading={!!app.sectionLoading?.identityUsers} label="utilisateurs" onloadmore={() => actions.loadMoreUsers()} />
   {/if}
 </section>
 

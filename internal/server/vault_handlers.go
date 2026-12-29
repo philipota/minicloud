@@ -70,12 +70,20 @@ func (s *Server) handleVaultList(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	page, err := parsePageRequest(r)
+	if err != nil {
+		writeErr(w, 400, "invalid_request", err.Error(), nil)
+		return
+	}
 	items, err := s.deps.Vault.List(r.Context(), ten.UID)
 	if err != nil {
 		writeVaultError(w, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"items": items})
+	window, total := pageSlice(items, page)
+	resp := map[string]any{"items": window}
+	applyPageMeta(resp, page, len(window), total)
+	writeJSON(w, 200, resp)
 }
 
 func (s *Server) handleVaultCreate(w http.ResponseWriter, r *http.Request) {

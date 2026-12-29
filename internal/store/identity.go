@@ -250,7 +250,7 @@ func (s *Store) GetServicePrincipalByName(ctx context.Context, tenantUID, name s
 }
 
 func (s *Store) ListPrincipals(ctx context.Context, tenantUID string) ([]domain.Principal, error) {
-	rows, err := s.client.Principal.Query().Where(principal.TenantUIDEQ(tenantUID)).Order(principal.ByKind(), principal.ByName()).All(ctx)
+	rows, err := s.client.Principal.Query().Where(principal.TenantUIDEQ(tenantUID)).Order(principal.ByKind(), principal.ByName(), principal.ByUID()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -305,7 +305,7 @@ func (s *Store) CreateRoleAssignment(ctx context.Context, a domain.RoleAssignmen
 }
 
 func (s *Store) ListRoleAssignmentsFor(ctx context.Context, principalUID string) ([]domain.RoleAssignment, error) {
-	rows, err := s.client.RoleAssignment.Query().Where(roleassignment.PrincipalUIDEQ(principalUID)).All(ctx)
+	rows, err := s.client.RoleAssignment.Query().Where(roleassignment.PrincipalUIDEQ(principalUID)).Order(roleassignment.ByUID()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -319,7 +319,7 @@ func (s *Store) ListRoleAssignmentsFor(ctx context.Context, principalUID string)
 func (s *Store) ListRoleAssignments(ctx context.Context, tenantUID string) ([]domain.RoleAssignment, error) {
 	rows, err := s.client.RoleAssignment.Query().Where(
 		roleassignment.Or(roleassignment.TenantUIDEQ(tenantUID), roleassignment.TenantUIDEQ("")),
-	).All(ctx)
+	).Order(roleassignment.ByUID()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -996,7 +996,7 @@ func (s *Store) CreateGroup(ctx context.Context, tenantUID, name string) (domain
 func (s *Store) ListGroups(ctx context.Context, tenantUID string) ([]domain.Principal, error) {
 	rows, err := s.client.Principal.Query().Where(
 		principal.TenantUIDEQ(tenantUID), principal.KindEQ("group"),
-	).Order(principal.ByName()).All(ctx)
+	).Order(principal.ByName(), principal.ByUID()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -1066,6 +1066,28 @@ func (s *Store) RemoveGroupMember(ctx context.Context, groupUID, principalUID st
 		return ErrNotFound
 	}
 	return nil
+}
+
+// GroupMemberEdge is a raw group membership edge used by list endpoints to
+// avoid one query per group/principal.
+type GroupMemberEdge struct {
+	GroupUID     string
+	PrincipalUID string
+}
+
+// ListGroupMemberEdges returns all membership edges in one query. Handlers use
+// it together with ListPrincipals to resolve members/effective groups without
+// N+1 queries.
+func (s *Store) ListGroupMemberEdges(ctx context.Context) ([]GroupMemberEdge, error) {
+	rows, err := s.client.GroupMember.Query().All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]GroupMemberEdge, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, GroupMemberEdge{GroupUID: row.GroupUID, PrincipalUID: row.PrincipalUID})
+	}
+	return out, nil
 }
 
 func (s *Store) ListGroupMembers(ctx context.Context, groupUID string) ([]domain.Principal, error) {
@@ -1303,7 +1325,7 @@ func (s *Store) FindLocalUserByIdentifier(ctx context.Context, tenantUID, identi
 
 func (s *Store) ListManagedIdentities(ctx context.Context, tenantUID string) ([]domain.ManagedIdentity, error) {
 	rows, err := s.client.ManagedIdentity.Query().Where(managedidentity.TenantUIDEQ(tenantUID)).
-		Order(managedidentity.ByCreatedAt()).All(ctx)
+		Order(managedidentity.ByCreatedAt(), managedidentity.ByPrincipalUID()).All(ctx)
 	if err != nil {
 		return nil, err
 	}

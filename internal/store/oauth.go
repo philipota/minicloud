@@ -305,7 +305,7 @@ func (s *Store) GetOAuthClient(ctx context.Context, tenantUID, clientID string) 
 }
 
 func (s *Store) ListOAuthClients(ctx context.Context, tenantUID string) ([]domain.OAuthClient, error) {
-	rows, err := s.client.OAuthClient.Query().Where(oauthclient.TenantUIDEQ(tenantUID)).Order(oauthclient.ByName()).All(ctx)
+	rows, err := s.client.OAuthClient.Query().Where(oauthclient.TenantUIDEQ(tenantUID)).Order(oauthclient.ByName(), oauthclient.ByClientID()).All(ctx)
 	if err != nil {
 		return nil, err
 	}

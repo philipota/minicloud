@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sort"
 	"strings"
 
 	"github.com/philipota/minicloud/internal/auth"
@@ -71,6 +72,107 @@ func (s *Server) ensureLocalGroup(ctx context.Context, tenantUID, name string) (
 	return group, false, nil
 }
 
+// directoryBatch preloads all principals, group edges and MFA records once so
+// user/group list views do not issue per-row queries.
+type directoryBatch struct {
+	principals map[string]domain.Principal
+	parentBy   map[string][]string
+	mfaBy      map[string]domain.PrincipalMFA
+}
+
+func (s *Server) loadDirectoryBatch(ctx context.Context, tenantUID string, all []domain.Principal) (*directoryBatch, error) {
+	batch := &directoryBatch{
+		principals: make(map[string]domain.Principal, len(all)),
+		parentBy:   map[string][]string{},
+		mfaBy:      map[string]domain.PrincipalMFA{},
+	}
+	for _, p := range all {
+		batch.principals[p.UID] = p
+	}
+	edges, err := s.deps.Store.ListGroupMemberEdges(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, edge := range edges {
+		// Keep only edges whose group belongs to this tenant.
+		if g, ok := batch.principals[edge.GroupUID]; !ok || g.Kind != "group" {
+			continue
+		}
+		batch.parentBy[edge.PrincipalUID] = append(batch.parentBy[edge.PrincipalUID], edge.GroupUID)
+	}
+	mfas, err := s.deps.Store.ListPrincipalMFAs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, rec := range mfas {
+		batch.mfaBy[rec.PrincipalUID] = rec
+	}
+	return batch, nil
+}
+
+func (b *directoryBatch) effectiveGroups(p domain.Principal) []string {
+	set := map[string]bool{}
+	for _, g := range p.Groups {
+		if g = strings.TrimSpace(g); g != "" {
+			set[g] = true
+		}
+	}
+	visited := map[string]bool{p.UID: true}
+	queue := []string{p.UID}
+	for len(queue) > 0 {
+		current := queue[0]
+		queue = queue[1:]
+		for _, groupUID := range b.parentBy[current] {
+			if visited[groupUID] {
+				continue
+			}
+			visited[groupUID] = true
+			if group, ok := b.principals[groupUID]; ok && group.Kind == "group" {
+				if name := strings.TrimSpace(group.Name); name != "" {
+					set[name] = true
+				}
+			}
+			queue = append(queue, groupUID)
+		}
+	}
+	out := make([]string, 0, len(set))
+	for name := range set {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (b *directoryBatch) localGroupNames(p domain.Principal) []string {
+	names := []string{}
+	for _, groupUID := range b.parentBy[p.UID] {
+		if group, ok := b.principals[groupUID]; ok && group.Kind == "group" {
+			names = append(names, group.Name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+func (b *directoryBatch) view(p domain.Principal) localUserView {
+	groups := b.effectiveGroups(p)
+	localGroups := b.localGroupNames(p)
+	authSource := "federated"
+	if p.SecretHash != "" {
+		authSource = "local"
+	}
+	view := localUserView{
+		UID: p.UID, TenantUID: p.TenantUID, Kind: p.Kind, Subject: p.Subject, Name: p.Name, Email: p.Email,
+		AuthSource: authSource, Groups: groups, LocalGroups: localGroups, Disabled: p.Disabled, HasPassword: p.SecretHash != "",
+	}
+	if rec, ok := b.mfaBy[p.UID]; ok {
+		view.MFAEnabled = rec.Confirmed
+		view.MFAPending = rec.TotpRef != "" && !rec.Confirmed
+		view.RecoveryCodesRemaining = rec.RecoveryCodesRemaining
+	}
+	return view
+}
+
 func (s *Server) handleDirectoryUsersList(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.principal(r)
 	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
@@ -81,18 +183,35 @@ func (s *Server) handleDirectoryUsersList(w http.ResponseWriter, r *http.Request
 	if s.forbid(w, p, rbac.ActionSettingsRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
 		return
 	}
+	page, err := parsePageRequest(r)
+	if err != nil {
+		writeErr(w, 400, "invalid_request", err.Error(), nil)
+		return
+	}
 	all, err := s.deps.Store.ListPrincipals(r.Context(), ten.UID)
 	if err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
-	out := []localUserView{}
+	users := make([]domain.Principal, 0, len(all))
 	for _, principal := range all {
 		if principal.Kind == "user" {
-			out = append(out, s.localUserView(r.Context(), principal))
+			users = append(users, principal)
 		}
 	}
-	writeJSON(w, 200, map[string]any{"items": out})
+	window, total := pageSlice(users, page)
+	batch, err := s.loadDirectoryBatch(r.Context(), ten.UID, all)
+	if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	out := make([]localUserView, 0, len(window))
+	for _, principal := range window {
+		out = append(out, batch.view(principal))
+	}
+	resp := map[string]any{"items": out}
+	applyPageMeta(resp, page, len(out), total)
+	writeJSON(w, 200, resp)
 }
 
 func (s *Server) handleDirectoryUserGet(w http.ResponseWriter, r *http.Request) {

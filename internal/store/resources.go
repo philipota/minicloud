@@ -119,7 +119,7 @@ func (s *Store) ListResources(ctx context.Context, tenantUID, projectUID, groupU
 	if groupUID != "" {
 		query = query.Where(resource.GroupUIDEQ(groupUID))
 	}
-	rows, err := query.Order(resource.ByName()).All(ctx)
+	rows, err := query.Order(resource.ByName(), resource.ByUID()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +200,7 @@ func (s *Store) DeleteResource(ctx context.Context, uid string) error {
 }
 
 func (s *Store) ListResourcesByProviderType(ctx context.Context, provider, typ string) ([]domain.Resource, error) {
-	rows, err := s.client.Resource.Query().Where(resource.ProviderEQ(provider), resource.TypeEQ(typ)).Order(resource.ByName()).All(ctx)
+	rows, err := s.client.Resource.Query().Where(resource.ProviderEQ(provider), resource.TypeEQ(typ)).Order(resource.ByName(), resource.ByUID()).All(ctx)
 	if err != nil {
 		return nil, err
 	}

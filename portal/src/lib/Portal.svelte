@@ -3,7 +3,9 @@
   import { pushState, replaceState } from "$app/navigation";
   import { PortalApi } from "./portalApi";
   import { normalizeWireGuardConfig, validateWireGuardConfig, wireGuardConfigFilename } from "./wireguard";
-  import { legacyRedirect, parseLocation, routeTitle, routeToPath, sectionForRoute, type Route } from "./portalRoutes";
+  import { resolveLocation, routeTitle, routeToPath, sectionForRoute, type Route } from "./portalRoutes";
+  import { createPageMeta, pageRequestParams, updatePageMeta } from "./portalPagination";
+  import { createResourcePage, resourceFilterChanged, resourcePageFromResponse, resourceRequestParams } from "./portalResourceSearch";
   import Sidebar from "./components/Sidebar.svelte";
   import Topbar from "./components/Topbar.svelte";
   import ConfirmDialog from "./components/ConfirmDialog.svelte";
@@ -23,12 +25,14 @@
   import IdentityRolesScreen from "./screens/IdentityRolesScreen.svelte";
   import IdentityManagedIdentitiesScreen from "./screens/IdentityManagedIdentitiesScreen.svelte";
   import VaultScreen from "./screens/VaultScreen.svelte";
+  import VpnScreen from "./screens/VpnScreen.svelte";
   import PlatformServicesScreen from "./screens/PlatformServicesScreen.svelte";
   import MessagingDNSScreen from "./screens/MessagingDNSScreen.svelte";
   import PlatformSettingsScreen from "./screens/PlatformSettingsScreen.svelte";
   import PlatformActivityScreen from "./screens/PlatformActivityScreen.svelte";
   import AccountScreen from "./screens/AccountScreen.svelte";
   import { passkeysSupported, prepareRequestOptions, credentialToJSON } from "./webauthn";
+  import { AsyncCache } from "./portalCache";
 
   function initialAppState() {
     return {
@@ -37,11 +41,25 @@
       catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], sharedAccounts: {}, sharedConfigs: {}, sharedPrincipalUid: "", createdMeeting: null, selectedMeeting: null, resyncResult: null, jobs: [], jobRuns: [], settings: {}, roles: [],
       messagingBrokerNamespace: "default", messagingBrokerQueues: [], messagingBrokerTopics: [], messagingBrokerSubscriptions: [], messagingBrokerMessages: [],
       dnsSubscription: "default", dnsGroup: "default", dnsZone: "", dnsZones: [], dnsRecords: [],
-      platformHealth: null, pkiStatus: null, vpnPeers: [], vpnPeerConfig: null, dbstudio: null, dbstudioConnections: [],
+      platformHealth: null, pkiStatus: null, vpnPeers: [], vpnPeerConfig: null, vpnLoaded: false, dbstudio: null, dbstudioConnections: [],
       resourceCredentials: [], issuedCredential: null,
       servicePrincipals: [], localUsers: [], applications: [], principalGroups: [],
       principals: [], managedIdentities: [], assignments: [], vaultSets: [],
       tenantResources: [], allGroups: [], operations: [],
+      sectionLoading: {} as Record<string, boolean>,
+      resourcePage: createResourcePage(25),
+      usersPage: createPageMeta(10),
+      groupsPage: createPageMeta(10),
+      applicationsPage: createPageMeta(10),
+      assignmentsPage: createPageMeta(10),
+      managedIdentitiesPage: createPageMeta(10),
+      vaultPage: createPageMeta(10),
+      sharedMeetingsPage: createPageMeta(10),
+      jobsRunsPage: createPageMeta(10),
+      sharedAccountsPages: {} as Record<string, any>,
+      activityOpsPage: { limit: 25, offset: 0, total: 0, hasMore: false, nextCursor: "" },
+      activityAuditPage: { limit: 25, offset: 0, total: 0, hasMore: false, nextCursor: "" },
+      resourceActivityPages: { operations: { limit: 25, offset: 0, total: 0, hasMore: false, nextCursor: "" }, audit: { limit: 25, offset: 0, total: 0, hasMore: false, nextCursor: "" } },
       loading: true, busy: false, error: "", errorStatus: 0, notice: "", loginError: "", loginNote: "",
       clientId: "", clientSecret: "",
       route: { name: "overview" } as Route,
@@ -141,36 +159,478 @@
   }
 
   function projectRef(p: any) { return p?.uid || p?.name || p; }
+  const cache = new AsyncCache();
+  function cachedGet(path: string, ttl = 15000) {
+    return cache.get(path, () => api.get(path), ttl);
+  }
+  function invalidateCache(prefix = "") { cache.invalidate(prefix); }
+  function setSectionLoading(key: string, value: boolean) {
+    app.sectionLoading = { ...(app.sectionLoading || {}), [key]: value };
+  }
+  function jobsRunsPageFromResponse(out: any, previous: any, append: boolean) {
+    const page = previous || createPageMeta(10);
+    return updatePageMeta({
+      page: {
+        limit: out?.runsLimit ?? page.limit,
+        offset: out?.runsOffset ?? (append ? (page.offset || 0) + (page.limit || 10) : 0),
+        total: out?.runsTotal ?? 0,
+        hasMore: !!out?.runsHasMore,
+        nextCursor: out?.runsNextCursor || "",
+      },
+    }, page, append, 10);
+  }
+  let resourceSearchTimer: any = null;
+  let resourceSearchAbort: AbortController | null = null;
+  let resourceSearchSeq = 0;
+  let activitySeq = 0;
 
   async function reloadUsers() {
     const t = encodeURIComponent(app.tenant.name);
-    app.localUsers = (await api.get(`/api/v1/tenants/${t}/directory/users`)).items || [];
-    app.principals = (await api.get(`/api/v1/tenants/${t}/directory/principals`)).items || [];
+    invalidateCache(`/api/v1/tenants/${t}/directory/users`);
+    invalidateCache(`/api/v1/tenants/${t}/directory/principals`);
+    invalidateCache(`/api/v1/tenants/${t}/groups`);
+    invalidateCache(`/api/v1/tenants/${t}/managedIdentities`);
+    invalidateCache(`/api/v1/tenants/${t}/roleAssignments`);
+    const page = createPageMeta(app.usersPage?.limit || 10);
+    const [users, principals] = await Promise.allSettled([
+      cachedGet(`/api/v1/tenants/${t}/directory/users?${pageRequestParams(page).toString()}`),
+      cachedGet(`/api/v1/tenants/${t}/directory/principals?limit=200`),
+    ]);
+    if (users.status === "fulfilled") {
+      app.localUsers = users.value?.items || [];
+      app.usersPage = updatePageMeta(users.value, page, false, 10);
+    }
+    if (principals.status === "fulfilled") app.principals = principals.value?.items || [];
   }
   async function reloadGroups() {
     const t = encodeURIComponent(app.tenant.name);
-    app.principalGroups = (await api.get(`/api/v1/tenants/${t}/groups`)).items || [];
-    app.principals = (await api.get(`/api/v1/tenants/${t}/directory/principals`)).items || [];
-    app.managedIdentities = (await api.get(`/api/v1/tenants/${t}/managedIdentities`)).items || [];
-    app.assignments = (await api.get(`/api/v1/tenants/${t}/roleAssignments`)).items || [];
+    invalidateCache(`/api/v1/tenants/${t}/groups`);
+    invalidateCache(`/api/v1/tenants/${t}/directory/principals`);
+    invalidateCache(`/api/v1/tenants/${t}/directory/users`);
+    invalidateCache(`/api/v1/tenants/${t}/managedIdentities`);
+    invalidateCache(`/api/v1/tenants/${t}/roleAssignments`);
+    const groupsPage = createPageMeta(app.groupsPage?.limit || 10);
+    const identitiesPage = createPageMeta(app.managedIdentitiesPage?.limit || 10);
+    const assignmentsPage = createPageMeta(app.assignmentsPage?.limit || 10);
+    const [groups, principals, identities, assignments] = await Promise.allSettled([
+      cachedGet(`/api/v1/tenants/${t}/groups?${pageRequestParams(groupsPage).toString()}`),
+      cachedGet(`/api/v1/tenants/${t}/directory/principals?limit=200`),
+      cachedGet(`/api/v1/tenants/${t}/managedIdentities?${pageRequestParams(identitiesPage).toString()}`),
+      cachedGet(`/api/v1/tenants/${t}/roleAssignments?${pageRequestParams(assignmentsPage).toString()}`),
+    ]);
+    if (groups.status === "fulfilled") {
+      app.principalGroups = groups.value?.items || [];
+      app.groupsPage = updatePageMeta(groups.value, groupsPage, false, 10);
+    }
+    if (principals.status === "fulfilled") app.principals = principals.value?.items || [];
+    if (identities.status === "fulfilled") {
+      app.managedIdentities = identities.value?.items || [];
+      app.managedIdentitiesPage = updatePageMeta(identities.value, identitiesPage, false, 10);
+    }
+    if (assignments.status === "fulfilled") {
+      app.assignments = assignments.value?.items || [];
+      app.assignmentsPage = updatePageMeta(assignments.value, assignmentsPage, false, 10);
+    }
   }
   async function loadSharedAccounts(encodedTenant: string) {
     const entries = await Promise.all(sharedServiceIds.map(async (serviceId) => {
       try {
-        const out = await api.get(`/api/v1/tenants/${encodedTenant}/shared-services/${encodeURIComponent(serviceId)}/accounts`);
+        const page = createPageMeta(app.sharedAccountsPages?.[serviceId]?.limit || 10);
+        const out = await cachedGet(`/api/v1/tenants/${encodedTenant}/shared-services/${encodeURIComponent(serviceId)}/accounts?${pageRequestParams(page).toString()}`);
+        app.sharedAccountsPages = { ...(app.sharedAccountsPages || {}), [serviceId]: updatePageMeta(out, page, false, 10) };
         return [serviceId, out?.items || []] as const;
       } catch { return [serviceId, []] as const; }
     }));
     return Object.fromEntries(entries);
   }
+  async function loadMoreSharedAccountsPage(serviceId: string) {
+    if (!app.tenant || !serviceId) return;
+    const t = encodeURIComponent(app.tenant.name);
+    const page = app.sharedAccountsPages?.[serviceId];
+    if (!page?.hasMore || app.sectionLoading?.platform) return;
+    setSectionLoading("platform", true);
+    try {
+      const out = await cachedGet(`/api/v1/tenants/${t}/shared-services/${encodeURIComponent(serviceId)}/accounts?${pageRequestParams(page, true).toString()}`);
+      const items = out?.items || [];
+      app.sharedAccounts = { ...(app.sharedAccounts || {}), [serviceId]: [...((app.sharedAccounts || {})[serviceId] || []), ...items] };
+      app.sharedAccountsPages = { ...(app.sharedAccountsPages || {}), [serviceId]: updatePageMeta(out, page, true, 10) };
+    } catch (e: any) { setError(e); }
+    finally { setSectionLoading("platform", false); }
+  }
   async function reloadApplications() {
     const t = encodeURIComponent(app.tenant.name);
-    app.applications = (await api.get(`/api/v1/tenants/${t}/applications`)).items || [];
+    invalidateCache(`/api/v1/tenants/${t}/applications`);
+    const page = createPageMeta(app.applicationsPage?.limit || 10);
+    const out = await cachedGet(`/api/v1/tenants/${t}/applications?${pageRequestParams(page).toString()}`).catch(() => ({ items: [] }));
+    app.applications = out?.items || [];
+    app.applicationsPage = updatePageMeta(out, page, false, 10);
   }
   async function reloadAssignments() {
     const t = encodeURIComponent(app.tenant.name);
-    app.assignments = (await api.get(`/api/v1/tenants/${t}/roleAssignments`)).items || [];
-    app.managedIdentities = (await api.get(`/api/v1/tenants/${t}/managedIdentities`)).items || [];
+    invalidateCache(`/api/v1/tenants/${t}/roleAssignments`);
+    invalidateCache(`/api/v1/tenants/${t}/managedIdentities`);
+    const assignmentsPage = createPageMeta(app.assignmentsPage?.limit || 10);
+    const identitiesPage = createPageMeta(app.managedIdentitiesPage?.limit || 10);
+    const [assignments, identities] = await Promise.allSettled([
+      cachedGet(`/api/v1/tenants/${t}/roleAssignments?${pageRequestParams(assignmentsPage).toString()}`),
+      cachedGet(`/api/v1/tenants/${t}/managedIdentities?${pageRequestParams(identitiesPage).toString()}`),
+    ]);
+    if (assignments.status === "fulfilled") {
+      app.assignments = assignments.value?.items || [];
+      app.assignmentsPage = updatePageMeta(assignments.value, assignmentsPage, false, 10);
+    }
+    if (identities.status === "fulfilled") {
+      app.managedIdentities = identities.value?.items || [];
+      app.managedIdentitiesPage = updatePageMeta(identities.value, identitiesPage, false, 10);
+    }
+  }
+
+  function parseSharedConfigs(out: any) {
+    const configs: Record<string, any> = {};
+    for (const item of out?.items || []) {
+      if (item?.service) configs[item.service] = item;
+    }
+    for (const [serviceId, value] of Object.entries(out?.services || {})) {
+      if (!configs[serviceId]) {
+        configs[serviceId] = { service: serviceId, config: value, version: out?.version || 0, ...(value as any) };
+      }
+    }
+    return configs;
+  }
+  async function fetchAllGroups(t: string) {
+    const lists = await Promise.all((app.projects || []).map(async (p: any) => {
+      try {
+        const out = await cachedGet(`/api/v1/tenants/${t}/projects/${encodeURIComponent(projectRef(p))}/resourceGroups`);
+        return (out?.items || []).map((g: any) => ({ ...g, project: p.name, projectUid: p.uid }));
+      } catch { return []; }
+    }));
+    return lists.flat();
+  }
+  async function fetchTenantResources(t: string) {
+    const params = new URLSearchParams();
+    if (app.subscription) params.set("subscription", app.subscription.uid);
+    params.set("summary", "true");
+    const out = await cachedGet(`/api/v1/tenants/${t}/resources?${params.toString()}`);
+    return out?.items || [];
+  }
+  async function ensureOrgData() {
+    if (!app.tenant) return;
+    const t = encodeURIComponent(app.tenant.name);
+    setSectionLoading("organization", true);
+    try {
+      const [groups, resources] = await Promise.allSettled([fetchAllGroups(t), fetchTenantResources(t)]);
+      if (groups.status === "fulfilled") app.allGroups = groups.value;
+      if (resources.status === "fulfilled") app.tenantResources = resources.value;
+    } finally { setSectionLoading("organization", false); }
+  }
+  async function ensureUsersData(append = false) {
+    if (!app.tenant) return;
+    if (append && (!app.usersPage?.hasMore || app.sectionLoading?.identityUsers)) return;
+    const t = encodeURIComponent(app.tenant.name);
+    const limit = app.usersPage?.limit || 10;
+    const page = append ? app.usersPage : createPageMeta(limit);
+    if (!append) app.usersPage = page;
+    setSectionLoading("identityUsers", true);
+    try {
+      const out = await cachedGet(`/api/v1/tenants/${t}/directory/users?${pageRequestParams(page, append).toString()}`);
+      const items = out?.items || [];
+      app.localUsers = append ? [...(app.localUsers || []), ...items] : items;
+      app.usersPage = updatePageMeta(out, page, append, 10);
+    } catch {
+      if (!append) { app.localUsers = []; app.usersPage = createPageMeta(limit); }
+    } finally { setSectionLoading("identityUsers", false); }
+  }
+  async function ensureGroupsData(append = false) {
+    if (!app.tenant) return;
+    if (append && (!app.groupsPage?.hasMore || app.sectionLoading?.identityGroups)) return;
+    const t = encodeURIComponent(app.tenant.name);
+    const limit = app.groupsPage?.limit || 10;
+    const page = append ? app.groupsPage : createPageMeta(limit);
+    if (!append) app.groupsPage = page;
+    setSectionLoading("identityGroups", true);
+    try {
+      const [groups, principals] = await Promise.allSettled([
+        cachedGet(`/api/v1/tenants/${t}/groups?${pageRequestParams(page, append).toString()}`),
+        append ? Promise.resolve({ items: app.principals || [] }) : cachedGet(`/api/v1/tenants/${t}/directory/principals?limit=200`),
+      ]);
+      if (groups.status === "fulfilled") {
+        const items = groups.value?.items || [];
+        app.principalGroups = append ? [...(app.principalGroups || []), ...items] : items;
+        app.groupsPage = updatePageMeta(groups.value, page, append, 10);
+      } else if (!append) {
+        app.principalGroups = []; app.groupsPage = createPageMeta(limit);
+      }
+      if (principals.status === "fulfilled") app.principals = principals.value?.items || [];
+    } finally { setSectionLoading("identityGroups", false); }
+  }
+  async function ensureApplicationsData(append = false) {
+    if (!app.tenant) return;
+    if (append && (!app.applicationsPage?.hasMore || app.sectionLoading?.identityApplications)) return;
+    const t = encodeURIComponent(app.tenant.name);
+    const limit = app.applicationsPage?.limit || 10;
+    const page = append ? app.applicationsPage : createPageMeta(limit);
+    if (!append) app.applicationsPage = page;
+    setSectionLoading("identityApplications", true);
+    try {
+      const out = await cachedGet(`/api/v1/tenants/${t}/applications?${pageRequestParams(page, append).toString()}`);
+      const items = out?.items || [];
+      app.applications = append ? [...(app.applications || []), ...items] : items;
+      app.applicationsPage = updatePageMeta(out, page, append, 10);
+    } catch {
+      if (!append) { app.applications = []; app.applicationsPage = createPageMeta(limit); }
+    } finally { setSectionLoading("identityApplications", false); }
+  }
+  async function ensureRolesData(append = false) {
+    if (!app.tenant) return;
+    if (append && (!app.assignmentsPage?.hasMore || app.sectionLoading?.identityRoles)) return;
+    const t = encodeURIComponent(app.tenant.name);
+    const limit = app.assignmentsPage?.limit || 10;
+    const page = append ? app.assignmentsPage : createPageMeta(limit);
+    if (!append) app.assignmentsPage = page;
+    setSectionLoading("identityRoles", true);
+    try {
+      const [assignments, roles, principals, groups, resources] = await Promise.allSettled([
+        cachedGet(`/api/v1/tenants/${t}/roleAssignments?${pageRequestParams(page, append).toString()}`),
+        append ? Promise.resolve(null) : cachedGet("/api/v1/roles"),
+        append ? Promise.resolve(null) : cachedGet(`/api/v1/tenants/${t}/directory/principals?limit=200`),
+        append ? Promise.resolve(null) : fetchAllGroups(t),
+        append ? Promise.resolve(null) : fetchTenantResources(t),
+      ]);
+      if (assignments.status === "fulfilled") {
+        const items = assignments.value?.items || [];
+        app.assignments = append ? [...(app.assignments || []), ...items] : items;
+        app.assignmentsPage = updatePageMeta(assignments.value, page, append, 10);
+      } else if (!append) {
+        app.assignments = []; app.assignmentsPage = createPageMeta(limit);
+      }
+      if (roles.status === "fulfilled" && roles.value) app.roles = roles.value?.items || [];
+      if (principals.status === "fulfilled" && principals.value) app.principals = principals.value?.items || [];
+      if (groups.status === "fulfilled" && groups.value) app.allGroups = groups.value;
+      if (resources.status === "fulfilled" && resources.value) app.tenantResources = resources.value;
+    } finally { setSectionLoading("identityRoles", false); }
+  }
+  async function ensureManagedIdentitiesData(append = false) {
+    if (!app.tenant) return;
+    if (append && (!app.managedIdentitiesPage?.hasMore || app.sectionLoading?.identityManagedIdentities)) return;
+    const t = encodeURIComponent(app.tenant.name);
+    const limit = app.managedIdentitiesPage?.limit || 10;
+    const page = append ? app.managedIdentitiesPage : createPageMeta(limit);
+    if (!append) app.managedIdentitiesPage = page;
+    setSectionLoading("identityManagedIdentities", true);
+    try {
+      const [ids, groups, roles, orgGroups, resources] = await Promise.allSettled([
+        cachedGet(`/api/v1/tenants/${t}/managedIdentities?${pageRequestParams(page, append).toString()}`),
+        append ? Promise.resolve(null) : cachedGet(`/api/v1/tenants/${t}/groups?limit=200`),
+        append ? Promise.resolve(null) : cachedGet("/api/v1/roles"),
+        append ? Promise.resolve(null) : fetchAllGroups(t),
+        append ? Promise.resolve(null) : fetchTenantResources(t),
+      ]);
+      if (ids.status === "fulfilled") {
+        const items = ids.value?.items || [];
+        app.managedIdentities = append ? [...(app.managedIdentities || []), ...items] : items;
+        app.managedIdentitiesPage = updatePageMeta(ids.value, page, append, 10);
+      } else if (!append) {
+        app.managedIdentities = []; app.managedIdentitiesPage = createPageMeta(limit);
+      }
+      if (groups.status === "fulfilled" && groups.value) app.principalGroups = groups.value?.items || [];
+      if (roles.status === "fulfilled" && roles.value) app.roles = roles.value?.items || [];
+      if (orgGroups.status === "fulfilled" && orgGroups.value) app.allGroups = orgGroups.value;
+      if (resources.status === "fulfilled" && resources.value) app.tenantResources = resources.value;
+    } finally { setSectionLoading("identityManagedIdentities", false); }
+  }
+  async function ensureVaultData(append = false) {
+    if (!app.tenant) return;
+    if (append && (!app.vaultPage?.hasMore || app.sectionLoading?.vault)) return;
+    const t = encodeURIComponent(app.tenant.name);
+    const limit = app.vaultPage?.limit || 10;
+    const page = append ? app.vaultPage : createPageMeta(limit);
+    if (!append) app.vaultPage = page;
+    setSectionLoading("vault", true);
+    try {
+      const out = await cachedGet(`/api/v1/tenants/${t}/vault/sets?${pageRequestParams(page, append).toString()}`);
+      const items = out?.items || [];
+      app.vaultSets = append ? [...(app.vaultSets || []), ...items] : items;
+      app.vaultPage = updatePageMeta(out, page, append, 10);
+    } catch {
+      if (!append) { app.vaultSets = []; app.vaultPage = createPageMeta(limit); }
+    } finally { setSectionLoading("vault", false); }
+  }
+  async function ensureSettingsData() {
+    setSectionLoading("platformSettings", true);
+    try {
+      const out = await cachedGet("/api/v1/settings");
+      app.settings = out?.sections || {};
+    } catch { app.settings = {}; }
+    finally { setSectionLoading("platformSettings", false); }
+  }
+  async function ensurePlatformData() {
+    if (!app.tenant) return;
+    const t = encodeURIComponent(app.tenant.name);
+    const meetingsPage = createPageMeta(app.sharedMeetingsPage?.limit || 10);
+    app.sharedMeetingsPage = meetingsPage;
+    setSectionLoading("platform", true);
+    try {
+      const [services, access, meetings, configs, accounts, health, pki, dbStatus] = await Promise.allSettled([
+        cachedGet("/api/v1/platform/services"),
+        cachedGet(`/api/v1/tenants/${t}/shared-services/access`),
+        cachedGet(`/api/v1/tenants/${t}/shared-services/meet/meetings?${pageRequestParams(meetingsPage).toString()}`),
+        cachedGet(`/api/v1/tenants/${t}/shared-services/config`),
+        loadSharedAccounts(t),
+        cachedGet("/api/v1/health"),
+        cachedGet("/api/v1/pki/status"),
+        cachedGet(`/api/v1/tenants/${t}/dbstudio/status`),
+      ]);
+      if (services.status === "fulfilled") app.platformServices = services.value?.items || [];
+      if (access.status === "fulfilled") {
+        app.sharedAccess = access.value?.items || [];
+        app.sharedPrincipalUid = access.value?.principalUid || "";
+      } else { app.sharedAccess = []; app.sharedPrincipalUid = ""; }
+      if (meetings.status === "fulfilled") {
+        app.sharedMeetings = meetings.value?.items || [];
+        app.sharedMeetingsPage = updatePageMeta(meetings.value, meetingsPage, false, 10);
+      } else {
+        app.sharedMeetings = []; app.sharedMeetingsPage = createPageMeta(10);
+      }
+      if (configs.status === "fulfilled") app.sharedConfigs = parseSharedConfigs(configs.value);
+      if (accounts.status === "fulfilled") app.sharedAccounts = accounts.value || {};
+      if (health.status === "fulfilled") app.platformHealth = health.value || null;
+      if (pki.status === "fulfilled") app.pkiStatus = pki.value || null;
+      if (dbStatus.status === "fulfilled") app.dbstudio = dbStatus.value || null;
+      app.dbstudioConnections = [];
+      if (app.dbstudio?.config?.enabled && (app.sharedAccess || []).some((a: any) => a.serviceId === "dbstudio" && a.canUse)) {
+        try {
+          app.dbstudioConnections = (await cachedGet(`/api/v1/tenants/${t}/dbstudio/connections`))?.items || [];
+        } catch { app.dbstudioConnections = []; }
+      }
+    } finally { setSectionLoading("platform", false); }
+  }
+  async function ensureVpnData() {
+    if (!app.tenant) return;
+    if (app.sectionLoading?.vpn) return;
+    const t = encodeURIComponent(app.tenant.name);
+    const accountsPage = createPageMeta(app.sharedAccountsPages?.vpn?.limit || 10);
+    app.sharedAccountsPages = { ...(app.sharedAccountsPages || {}), vpn: accountsPage };
+    setSectionLoading("vpn", true);
+    try {
+      const [services, access, accounts] = await Promise.allSettled([
+        cachedGet("/api/v1/platform/services"),
+        cachedGet(`/api/v1/tenants/${t}/shared-services/access`),
+        cachedGet(`/api/v1/tenants/${t}/shared-services/vpn/accounts?${pageRequestParams(accountsPage).toString()}`),
+      ]);
+      if (services.status === "fulfilled") app.platformServices = services.value?.items || [];
+      if (access.status === "fulfilled") {
+        app.sharedAccess = access.value?.items || [];
+        app.sharedPrincipalUid = access.value?.principalUid || "";
+      } else { app.sharedAccess = []; app.sharedPrincipalUid = ""; }
+      if (accounts.status === "fulfilled") {
+        app.sharedAccounts = { ...(app.sharedAccounts || {}), vpn: accounts.value?.items || [] };
+        app.sharedAccountsPages = { ...(app.sharedAccountsPages || {}), vpn: updatePageMeta(accounts.value, accountsPage, false, 10) };
+      }
+      const vpnAccess = (app.sharedAccess || []).find((a: any) => a.serviceId === "vpn");
+      if (app.me?.kind === "user" && vpnAccess?.canConnect) {
+        try { app.vpnPeers = (await cachedGet(`/api/v1/tenants/${t}/shared-services/vpn/peers`))?.items || []; }
+        catch { app.vpnPeers = []; }
+      } else {
+        app.vpnPeers = [];
+      }
+      app.vpnLoaded = true;
+    } finally { setSectionLoading("vpn", false); }
+  }
+  async function runResourceSearch(query = app.resourceQuery, type = app.resourceTypeFilter, append = false) {
+    if (!app.tenant) return;
+    const nextQuery = String(query ?? "");
+    const nextType = String(type ?? "");
+    if (append) {
+      if (resourceSearchTimer || app.resourcesLoading) return;
+      if ((app.resourcePage?.query ?? "") !== nextQuery || (app.resourcePage?.type ?? "") !== nextType) return;
+    } else if (resourceSearchTimer) {
+      clearTimeout(resourceSearchTimer);
+      resourceSearchTimer = null;
+    }
+    const limit = app.resourcePage?.limit || 25;
+    if (!append) app.resourcePage = createResourcePage(limit, nextQuery, nextType);
+    const params = resourceRequestParams({
+      page: app.resourcePage,
+      append,
+      query: nextQuery,
+      type: nextType,
+      subscriptionUid: app.subscription?.uid,
+      limit,
+    });
+    if (!params) return;
+    resourceSearchAbort?.abort();
+    const controller = new AbortController();
+    resourceSearchAbort = controller;
+    const seq = ++resourceSearchSeq;
+    app.resourceQuery = nextQuery;
+    app.resourceTypeFilter = nextType;
+    app.resourcesLoading = true;
+    const previousPage = app.resourcePage;
+    try {
+      const out = await api.get(`${base()}/resources?${params.toString()}`, { signal: controller.signal });
+      if (seq !== resourceSearchSeq) return;
+      const items = out?.items || [];
+      app.resourceResults = append ? [...(app.resourceResults || []), ...items] : items;
+      app.resourcePage = resourcePageFromResponse(out, { previous: previousPage, append, query: nextQuery, type: nextType, limit });
+    } catch (e: any) {
+      if (e?.name === "AbortError") return;
+      if (seq === resourceSearchSeq) setError(e);
+    } finally {
+      if (seq === resourceSearchSeq) app.resourcesLoading = false;
+    }
+  }
+  async function loadRouteData() {
+    const name = app.route.name;
+    if (name === "overview") {
+      await ensureOrgData();
+      if (app.projects?.[0]) {
+        try {
+          const t = encodeURIComponent(app.tenant.name);
+          const out = await cachedGet(`/api/v1/tenants/${t}/projects/${encodeURIComponent(projectRef(app.projects[0]))}/operations?limit=10`);
+          app.operations = out?.items || [];
+        } catch { app.operations = []; }
+      }
+    } else if (name === "resources") {
+      app.resourceQuery = app.route.q || "";
+      app.resourceTypeFilter = app.route.type || "";
+      app.globalQuery = app.resourceQuery;
+      await actions.searchResourcesNow(app.resourceQuery, app.resourceTypeFilter);
+    } else if (name === "resource" && app.route.uid) {
+      await actions.loadResourceDetail(app.route.uid);
+    } else if (name === "resourceCreate" || name === "projects" || name === "project") {
+      await ensureOrgData();
+    } else if (name === "architecture") {
+      app.architectureSelectedId = app.route.select || "";
+      app.architectureMode = app.route.mode || "logical";
+      await actions.loadArchitecture();
+    } else if (name === "identityUsers") {
+      await ensureUsersData();
+    } else if (name === "identityGroups") {
+      await ensureGroupsData();
+    } else if (name === "identityApplications") {
+      await ensureApplicationsData();
+    } else if (name === "identityApplication" && app.route.clientId) {
+      app.selectedApplication = null;
+      await actions.loadApplication(app.route.clientId);
+    } else if (name === "identityRoles") {
+      await ensureRolesData();
+    } else if (name === "identityManagedIdentities") {
+      await ensureManagedIdentitiesData();
+    } else if (name === "vault") {
+      await ensureVaultData();
+    } else if (name === "vpn") {
+      await ensureVpnData();
+    } else if (name === "platformServices") {
+      await ensurePlatformData();
+      if (app.route.service === "vpn") await ensureVpnData();
+    } else if (name === "platformSettings") {
+      await ensureSettingsData();
+    } else if (name === "platformActivity") {
+      if (!app.activityProject || !(app.projects || []).some((p: any) => p.name === app.activityProject)) {
+        app.activityProject = app.projects?.[0]?.name || "";
+      }
+      if (app.activityProject) await actions.loadActivity(app.activityProject);
+    }
   }
 
   const actions = {
@@ -236,6 +696,7 @@
     },
     async refreshAll() {
       app.loading = true; clearError();
+      invalidateCache();
       try {
         const meResponse = await fetch("/api/v1/me", { headers: app.bearer ? { Authorization: `Bearer ${app.bearer}` } : {} });
         if (!meResponse.ok) {
@@ -250,46 +711,23 @@
         app.tenant = (tenants.items || []).find((t: any) => t.uid === app.me.tenantUid) || tenants.items?.[0] || null;
         if (!app.tenant) throw new Error("Aucun tenant disponible");
         const t = encodeURIComponent(app.tenant.name);
-        app.subscriptions = (await api.get(`/api/v1/tenants/${t}/subscriptions`)).items || [];
+        const [subsRes, catalogRes] = await Promise.allSettled([
+          api.get(`/api/v1/tenants/${t}/subscriptions`),
+          api.get("/api/v1/catalog"),
+        ]);
+        app.subscriptions = subsRes.status === "fulfilled" ? (subsRes.value?.items || []) : [];
+        app.catalog = catalogRes.status === "fulfilled" ? (catalogRes.value?.items || []) : [];
         if (!app.subscription || !app.subscriptions.some((s: any) => s.uid === app.subscription.uid)) {
           app.subscription = app.subscriptions.find((s: any) => s.name === "default") || app.subscriptions[0] || null;
         }
-        app.projects = app.subscription ? (await api.get(`/api/v1/tenants/${t}/subscriptions/${encodeURIComponent(app.subscription.uid)}/projects`)).items || [] : [];
-        const safeItems = async (path: string) => {
-          try { const out = await api.get(path); return out?.items || []; } catch { return []; }
-        };
-        app.platformServices = await safeItems("/api/v1/platform/services");
-        try {
-          const access = await api.get(`/api/v1/tenants/${t}/shared-services/access`);
-          app.sharedAccess = access?.items || [];
-          app.sharedPrincipalUid = access?.principalUid || "";
-        } catch { app.sharedAccess = []; app.sharedPrincipalUid = ""; }
-        app.sharedMeetings = await safeItems(`/api/v1/tenants/${t}/shared-services/meet/meetings`);
-        app.sharedAccounts = await loadSharedAccounts(t);
-        await actions.loadSharedConfigs();
-        app.platformHealth = await api.get("/api/v1/health").catch(() => null);
-        app.pkiStatus = await api.get("/api/v1/pki/status").catch(() => null);
-        app.dbstudio = await api.get(`/api/v1/tenants/${t}/dbstudio/status`).catch(() => null);
-        app.dbstudioConnections = [];
-        if (app.dbstudio?.config?.enabled && (app.sharedAccess || []).some((a: any) => a.serviceId === "dbstudio" && a.canUse)) {
-          try { app.dbstudioConnections = (await api.get(`/api/v1/tenants/${t}/dbstudio/connections`)).items || []; } catch { app.dbstudioConnections = []; }
+        if (app.subscription) {
+          try {
+            app.projects = (await api.get(`/api/v1/tenants/${t}/subscriptions/${encodeURIComponent(app.subscription.uid)}/projects`)).items || [];
+          } catch { app.projects = []; }
+        } else {
+          app.projects = [];
         }
-        app.vpnPeers = [];
-        if (app.me?.kind === "user" && (app.sharedAccess || []).some((a: any) => a.serviceId === "vpn" && a.canConnect)) {
-          try { app.vpnPeers = (await api.get(`/api/v1/tenants/${t}/shared-services/vpn/peers`)).items || []; } catch { app.vpnPeers = []; }
-        }
-        app.catalog = await safeItems("/api/v1/catalog");
-        try { app.settings = (await api.get("/api/v1/settings")).sections || {}; } catch { app.settings = {}; }
-        app.roles = await safeItems("/api/v1/roles");
-        app.servicePrincipals = await safeItems(`/api/v1/tenants/${t}/servicePrincipals`);
-        app.localUsers = await safeItems(`/api/v1/tenants/${t}/directory/users`);
-        app.applications = await safeItems(`/api/v1/tenants/${t}/applications`);
-        app.principalGroups = await safeItems(`/api/v1/tenants/${t}/groups`);
-        app.principals = await safeItems(`/api/v1/tenants/${t}/directory/principals`);
-        app.managedIdentities = await safeItems(`/api/v1/tenants/${t}/managedIdentities`);
-        app.assignments = await safeItems(`/api/v1/tenants/${t}/roleAssignments`);
-        app.vaultSets = await safeItems(`/api/v1/tenants/${t}/vault/sets`);
-        await actions.refreshCollections();
+        app.loading = false;
         await actions.applyLocation();
       } catch (e: any) { setError(e); }
       finally { app.loading = false; }
@@ -297,24 +735,57 @@
     async refreshSharedServices() {
       if (!app.tenant) return;
       const t = encodeURIComponent(app.tenant.name);
-      try {
-        const access = await api.get(`/api/v1/tenants/${t}/shared-services/access`);
-        app.sharedAccess = access?.items || [];
-        app.sharedPrincipalUid = access?.principalUid || "";
-      } catch { app.sharedAccess = []; app.sharedPrincipalUid = ""; }
-      try { app.sharedMeetings = (await api.get(`/api/v1/tenants/${t}/shared-services/meet/meetings`)).items || []; } catch { app.sharedMeetings = []; }
-      app.sharedAccounts = await loadSharedAccounts(t);
-      await actions.loadSharedConfigs();
+      invalidateCache(`/api/v1/tenants/${t}/shared-services`);
+      invalidateCache("/api/v1/platform/services");
+      const meetingsPage = createPageMeta(app.sharedMeetingsPage?.limit || 10);
+      app.sharedMeetingsPage = meetingsPage;
+      const [accessRes, meetingsRes, accountsRes, configsRes, peersRes] = await Promise.allSettled([
+        cachedGet(`/api/v1/tenants/${t}/shared-services/access`),
+        cachedGet(`/api/v1/tenants/${t}/shared-services/meet/meetings?${pageRequestParams(meetingsPage).toString()}`),
+        loadSharedAccounts(t),
+        cachedGet(`/api/v1/tenants/${t}/shared-services/config`),
+        app.me?.kind === "user" ? cachedGet(`/api/v1/tenants/${t}/shared-services/vpn/peers`) : Promise.resolve({ items: [] }),
+      ]);
+      if (accessRes.status === "fulfilled") {
+        app.sharedAccess = accessRes.value?.items || [];
+        app.sharedPrincipalUid = accessRes.value?.principalUid || "";
+      } else { app.sharedAccess = []; app.sharedPrincipalUid = ""; }
+      if (meetingsRes.status === "fulfilled") {
+        app.sharedMeetings = meetingsRes.value?.items || [];
+        app.sharedMeetingsPage = updatePageMeta(meetingsRes.value, meetingsPage, false, 10);
+      } else { app.sharedMeetings = []; app.sharedMeetingsPage = createPageMeta(10); }
+      if (accountsRes.status === "fulfilled") app.sharedAccounts = accountsRes.value || {};
+      app.sharedConfigs = configsRes.status === "fulfilled" ? parseSharedConfigs(configsRes.value) : {};
       if (app.me?.kind === "user" && (app.sharedAccess || []).some((a: any) => a.serviceId === "vpn" && a.canConnect)) {
-        try { app.vpnPeers = (await api.get(`/api/v1/tenants/${t}/shared-services/vpn/peers`)).items || []; } catch { app.vpnPeers = []; }
+        app.vpnPeers = peersRes.status === "fulfilled" ? (peersRes.value?.items || []) : [];
       } else {
         app.vpnPeers = [];
       }
+      app.vpnLoaded = true;
+    },
+    async loadVpn() {
+      if (!app.tenant) return;
+      if (app.vpnLoaded && !app.sectionLoading?.vpn) return;
+      await ensureVpnData();
+    },
+    async loadMoreSharedMeetings() {
+      if (!app.tenant) return;
+      const page = app.sharedMeetingsPage;
+      if (!page?.hasMore || app.sectionLoading?.platform) return;
+      const t = encodeURIComponent(app.tenant.name);
+      setSectionLoading("platform", true);
+      try {
+        const out = await cachedGet(`/api/v1/tenants/${t}/shared-services/meet/meetings?${pageRequestParams(page, true).toString()}`);
+        app.sharedMeetings = [...(app.sharedMeetings || []), ...(out?.items || [])];
+        app.sharedMeetingsPage = updatePageMeta(out, page, true, 10);
+      } catch (e: any) { setError(e); }
+      finally { setSectionLoading("platform", false); }
     },
     async refreshVPNPeers() {
       if (!app.tenant) return;
       const t = encodeURIComponent(app.tenant.name);
-      try { app.vpnPeers = (await api.get(`/api/v1/tenants/${t}/shared-services/vpn/peers`)).items || []; }
+      invalidateCache(`/api/v1/tenants/${t}/shared-services/vpn/peers`);
+      try { app.vpnPeers = (await cachedGet(`/api/v1/tenants/${t}/shared-services/vpn/peers`)).items || []; app.vpnLoaded = true; }
       catch (e: any) { app.vpnPeers = []; setError(e); }
     },
     async createVPNPeer(name: string, expiresAt = "") {
@@ -328,6 +799,8 @@
         const out = await api.post(`/api/v1/tenants/${t}/shared-services/vpn/peers`, body);
         app.vpnPeerConfig = out;
         app.notice = "Pair VPN créé : configuration affichée une seule fois dans cette vue";
+        invalidateCache(`/api/v1/tenants/${t}/shared-services/vpn/peers`);
+        invalidateCache(`/api/v1/tenants/${t}/shared-services/vpn/accounts`);
         await actions.refreshVPNPeers();
         return out;
       } catch (e: any) { setError(e); return null; }
@@ -351,6 +824,7 @@
         await api.del(`/api/v1/tenants/${t}/shared-services/vpn/peers/${encodeURIComponent(peerId)}`);
         if (app.vpnPeerConfig?.id === peerId) app.vpnPeerConfig = null;
         app.notice = `Pair VPN ${peerId} révoqué`;
+        invalidateCache(`/api/v1/tenants/${t}/shared-services/vpn/peers`);
         await actions.refreshVPNPeers();
       } catch (e: any) { setError(e); }
       finally { app.busy = false; }
@@ -428,17 +902,8 @@
       if (!app.tenant) return;
       const t = encodeURIComponent(app.tenant.name);
       try {
-        const out = await api.get(`/api/v1/tenants/${t}/shared-services/config`);
-        const configs: Record<string, any> = {};
-        for (const item of out?.items || []) {
-          if (item?.service) configs[item.service] = item;
-        }
-        for (const [serviceId, value] of Object.entries(out?.services || {})) {
-          if (!configs[serviceId]) {
-            configs[serviceId] = { service: serviceId, config: value, version: out?.version || 0, ...(value as any) };
-          }
-        }
-        app.sharedConfigs = configs;
+        const out = await cachedGet(`/api/v1/tenants/${t}/shared-services/config`);
+        app.sharedConfigs = parseSharedConfigs(out);
       } catch { app.sharedConfigs = {}; }
     },
     async saveSharedServiceConfig(service: string, payload: Record<string, any>) {
@@ -450,7 +915,9 @@
         const headers: Record<string, string> = version > 0 ? { "If-Match": `"${version}"` } : {};
         const out = await api.putHeaders(`/api/v1/tenants/${t}/shared-services/${encodeURIComponent(service)}/config`, payload, headers);
         app.sharedConfigs = { ...app.sharedConfigs, [service]: out };
-        try { app.platformServices = (await api.get("/api/v1/platform/services"))?.items || app.platformServices; } catch { /* endpoints mis à jour au prochain chargement */ }
+        invalidateCache(`/api/v1/tenants/${t}/shared-services/config`);
+        invalidateCache("/api/v1/platform/services");
+        try { app.platformServices = (await cachedGet("/api/v1/platform/services"))?.items || app.platformServices; } catch { /* endpoints mis à jour au prochain chargement */ }
         app.notice = `Configuration ${service} enregistrée (v${out.version})`;
         return true;
       } catch (e: any) { setError(e); return false; }
@@ -467,20 +934,40 @@
         const out = await api.post(path, {});
         app.resyncResult = out;
         app.notice = `Resynchronisation ${service} : ${out.status || "terminée"}`;
+        invalidateCache(`/api/v1/tenants/${t}/shared-services`);
         await actions.refreshSharedServices();
         return out;
       } catch (e: any) { setError(e); return null; }
       finally { app.busy = false; }
     },
     async loadJobs() {
+      const page = createPageMeta(app.jobsRunsPage?.limit || 10);
+      app.jobsRunsPage = page;
+      const params = new URLSearchParams();
+      params.set("runsLimit", String(page.limit));
       try {
-        const out = await api.get("/api/v1/jobs");
+        const out = await cachedGet(`/api/v1/jobs?${params.toString()}`, 5000);
         app.jobs = out?.items || [];
         app.jobRuns = out?.runs || [];
+        app.jobsRunsPage = jobsRunsPageFromResponse(out, page, false);
       } catch {
         app.jobs = [];
         app.jobRuns = [];
+        app.jobsRunsPage = createPageMeta(10);
       }
+    },
+    async loadMoreJobRuns() {
+      const page = app.jobsRunsPage;
+      if (!page?.hasMore || app.sectionLoading?.platform) return;
+      const params = new URLSearchParams();
+      params.set("runsLimit", String(page.limit || 10));
+      if (page.nextCursor) params.set("runsCursor", page.nextCursor);
+      else params.set("runsOffset", String((page.offset || 0) + (page.limit || 10)));
+      try {
+        const out = await cachedGet(`/api/v1/jobs?${params.toString()}`, 5000);
+        app.jobRuns = [...(app.jobRuns || []), ...(out?.runs || [])];
+        app.jobsRunsPage = jobsRunsPageFromResponse(out, page, true);
+      } catch (e: any) { setError(e); }
     },
     async triggerJob(jobName: string, scopeKey = "platform") {
       if (!jobName) return null;
@@ -489,6 +976,7 @@
         const scope = scopeKey || "platform";
         const out = await api.post(`/api/v1/jobs/${encodeURIComponent(jobName)}/run`, { scopeKey: scope });
         app.notice = `Job ${jobName} déclenché (${out?.uid || "en file"})`;
+        invalidateCache("/api/v1/jobs");
         await actions.loadJobs();
         return out;
       } catch (e: any) { setError(e); return null; }
@@ -639,66 +1127,33 @@
     async refreshCollections() {
       if (!app.tenant) return;
       const t = encodeURIComponent(app.tenant.name);
-      const params = new URLSearchParams();
-      if (app.subscription) params.set("subscription", app.subscription.uid);
-      try { app.tenantResources = (await api.get(`/api/v1/tenants/${t}/resources${params.toString() ? `?${params}` : ""}`)).items || []; } catch { app.tenantResources = []; }
-      app.allGroups = (await Promise.all((app.projects || []).map(async (p: any) => {
-        try {
-          const out = await api.get(`/api/v1/tenants/${t}/projects/${encodeURIComponent(projectRef(p))}/resourceGroups`);
-          return (out.items || []).map((g: any) => ({ ...g, project: p.name, projectUid: p.uid }));
-        } catch { return []; }
-      }))).flat();
-      const operationLists = await Promise.all((app.projects || []).map(async (p: any) => {
-        try {
-          const out = await api.get(`/api/v1/tenants/${t}/projects/${encodeURIComponent(projectRef(p))}/operations`);
-          return out.items || [];
-        } catch { return []; }
-      }));
-      app.operations = operationLists.flat().sort((a: any, b: any) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+      invalidateCache(`/api/v1/tenants/${t}/resources`);
+      invalidateCache(`/api/v1/tenants/${t}/projects`);
+      const [resources, groups] = await Promise.allSettled([fetchTenantResources(t), fetchAllGroups(t)]);
+      if (resources.status === "fulfilled") app.tenantResources = resources.value;
+      else app.tenantResources = [];
+      if (groups.status === "fulfilled") app.allGroups = groups.value;
     },
     async applyLocation(overridePath?: string) {
       if (typeof window === "undefined" && !overridePath) return;
       const rawTarget = overridePath || (window.location.pathname + window.location.search);
       const qIndex = rawTarget.indexOf("?");
-      let pathname = qIndex >= 0 ? rawTarget.slice(0, qIndex) : rawTarget;
-      let search = qIndex >= 0 ? rawTarget.slice(qIndex) : "";
-      const redirect = legacyRedirect(pathname, search);
-      if (redirect) {
-        replaceState(redirect, {});
-        const [newPath, query] = redirect.split("?");
-        pathname = newPath;
-        search = query ? `?${query}` : "";
-      }
-      const nextRoute = parseLocation(pathname, search);
+      const pathname = qIndex >= 0 ? rawTarget.slice(0, qIndex) : rawTarget;
+      const search = qIndex >= 0 ? rawTarget.slice(qIndex) : "";
+      const resolved = resolveLocation(pathname, search);
+      if (resolved.redirect) replaceState(resolved.redirect, {});
+      const nextRoute = resolved.route;
       const previousRoute = app.route;
       const routeChanged = previousRoute.name !== nextRoute.name
         || previousRoute.uid !== nextRoute.uid
         || previousRoute.clientId !== nextRoute.clientId
         || previousRoute.project !== nextRoute.project
         || previousRoute.select !== nextRoute.select
-        || previousRoute.mode !== nextRoute.mode;
+        || previousRoute.mode !== nextRoute.mode
+        || previousRoute.service !== nextRoute.service;
       if (routeChanged) { purgeSecrets(); clearError(); }
       app.route = nextRoute;
-      if (app.route.name === "resources") {
-        app.resourceQuery = app.route.q || "";
-        app.resourceTypeFilter = app.route.type || "";
-        app.globalQuery = app.resourceQuery;
-        await actions.searchResources(app.resourceQuery, app.resourceTypeFilter);
-      } else if (app.route.name === "resource" && app.route.uid) {
-        await actions.loadResourceDetail(app.route.uid);
-      } else if (app.route.name === "architecture") {
-        app.architectureSelectedId = app.route.select || "";
-        app.architectureMode = app.route.mode || "logical";
-        await actions.loadArchitecture();
-      } else if (app.route.name === "identityApplication" && app.route.clientId) {
-        app.selectedApplication = null;
-        await actions.loadApplication(app.route.clientId);
-      } else if (app.route.name === "platformActivity") {
-        if (!app.activityProject || !(app.projects || []).some((p: any) => p.name === app.activityProject)) {
-          app.activityProject = app.projects?.[0]?.name || "";
-        }
-        if (app.activityProject) await actions.loadActivity(app.activityProject);
-      }
+      await loadRouteData();
     },
     async switchSubscription(uid: string) {
       const next = app.subscriptions.find((s: any) => s.uid === uid);
@@ -714,24 +1169,50 @@
     async copy(value: string, label: string) {
       try { await navigator.clipboard.writeText(value); app.notice = `${label} copié`; } catch { setError("Copie impossible dans ce navigateur"); }
     },
-    async searchResources(query = app.resourceQuery, type = app.resourceTypeFilter) {
-      app.resourceQuery = query;
-      app.resourceTypeFilter = type;
-      app.resourcesLoading = true;
-      try {
-        const params = new URLSearchParams();
-        if (app.subscription) params.set("subscription", app.subscription.uid);
-        if (query.trim()) params.set("q", query.trim());
-        if (type.trim()) params.set("type", type.trim());
-        const out = await api.get(`${base()}/resources${params.toString() ? `?${params}` : ""}`);
-        app.resourceResults = out.items || [];
-      } catch (e: any) { setError(e); }
-      finally { app.resourcesLoading = false; }
+    async searchResources(query = app.resourceQuery, type = app.resourceTypeFilter, options: { debounce?: boolean } = {}) {
+      const nextQuery = String(query ?? "");
+      const nextType = String(type ?? "");
+      const changed = resourceFilterChanged(app.resourcePage, app.resourceQuery, app.resourceTypeFilter, nextQuery, nextType);
+      if (resourceSearchTimer) { clearTimeout(resourceSearchTimer); resourceSearchTimer = null; }
+      if (changed) {
+        resourceSearchAbort?.abort();
+        resourceSearchSeq++;
+        app.resourceResults = [];
+        app.resourcePage = createResourcePage(app.resourcePage?.limit || 25, nextQuery, nextType);
+        app.resourcesLoading = true;
+      }
+      app.resourceQuery = nextQuery;
+      app.resourceTypeFilter = nextType;
+      if (options.debounce === false) {
+        await runResourceSearch(nextQuery, nextType, false);
+        return;
+      }
+      resourceSearchTimer = setTimeout(() => {
+        resourceSearchTimer = null;
+        void runResourceSearch(nextQuery, nextType, false);
+      }, 250);
+    },
+    async searchResourcesNow(query = app.resourceQuery, type = app.resourceTypeFilter) {
+      if (resourceSearchTimer) { clearTimeout(resourceSearchTimer); resourceSearchTimer = null; }
+      await runResourceSearch(query, type, false);
+    },
+    async loadMoreResources() {
+      if (resourceSearchTimer || app.resourcesLoading) return;
+      const page = app.resourcePage;
+      if (!page?.hasMore) return;
+      const query = String(page.query ?? "");
+      const type = String(page.type ?? "");
+      if (query !== String(app.resourceQuery ?? "") || type !== String(app.resourceTypeFilter ?? "")) return;
+      await runResourceSearch(query, type, true);
     },
     async clearResourceFilters() {
       app.resourceStateFilter = ""; app.resourceProjectFilter = ""; app.resourceGroupFilter = "";
       setURL("/resources", true);
-      await actions.searchResources("", "");
+      await actions.searchResourcesNow("", "");
+    },
+    selectPlatformService(serviceId: string) {
+      app.route = { ...app.route, service: serviceId };
+      setURL(routeToPath({ name: "platformServices", service: serviceId }), true);
     },
     openResource(uid: string) {
       app.resourceDetailSeq = (app.resourceDetailSeq || 0) + 1;
@@ -740,6 +1221,7 @@
       app.resourceTab = "overview";
       app.reveal = {};
       app.resourceActivity = { operations: [], audit: [] };
+      app.resourceActivityPages = { operations: { limit: 25, offset: 0, total: 0, hasMore: false, nextCursor: "" }, audit: { limit: 25, offset: 0, total: 0, hasMore: false, nextCursor: "" } };
       app.resourceIdentity = null;
       app.identityNotice = null;
       app.resourceCredentials = [];
@@ -763,8 +1245,43 @@
       if (!uid) return;
       app.activityLoading = true;
       try {
-        const out = await api.get(`${base()}/resources/${encodeURIComponent(uid)}/activity`);
+        const out = await api.get(`${base()}/resources/${encodeURIComponent(uid)}/activity?operationsLimit=25&auditLimit=25`);
         app.resourceActivity = { operations: out.operations || [], audit: out.audit || [] };
+        app.resourceActivityPages = {
+          operations: { limit: out.operationsLimit ?? 25, offset: out.operationsOffset ?? 0, total: out.operationsTotal ?? (out.operations || []).length, hasMore: !!out.operationsHasMore, nextCursor: out.operationsNextCursor || "" },
+          audit: { limit: out.auditLimit ?? 25, offset: out.auditOffset ?? 0, total: out.auditTotal ?? (out.audit || []).length, hasMore: !!out.auditHasMore, nextCursor: out.auditNextCursor || "" },
+        };
+      } catch (e: any) { setError(e); }
+      finally { app.activityLoading = false; }
+    },
+    async loadMoreResourceActivity(kind: "operations" | "audit") {
+      const uid = app.selectedResourceUid;
+      if (!uid) return;
+      const page = app.resourceActivityPages?.[kind];
+      if (!page?.hasMore || app.activityLoading) return;
+      app.activityLoading = true;
+      try {
+        const params = new URLSearchParams();
+        const prefix = kind === "operations" ? "operations" : "audit";
+        const other = kind === "operations" ? "audit" : "operations";
+        params.set(`${prefix}Limit`, String(page.limit || 25));
+        if (page.nextCursor) params.set(`${prefix}Cursor`, page.nextCursor);
+        else params.set(`${prefix}Offset`, String((page.offset || 0) + (page.limit || 25)));
+        params.set(`${other}Limit`, "1");
+        const out = await api.get(`${base()}/resources/${encodeURIComponent(uid)}/activity?${params.toString()}`);
+        const items = out?.[kind] || [];
+        app.resourceActivity = {
+          ...app.resourceActivity,
+          [kind]: [...(app.resourceActivity?.[kind] || []), ...items],
+        };
+        const nextPage = {
+          limit: out?.[`${prefix}Limit`] ?? page.limit,
+          offset: out?.[`${prefix}Offset`] ?? ((page.offset || 0) + (page.limit || 25)),
+          total: out?.[`${prefix}Total`] ?? page.total,
+          hasMore: !!out?.[`${prefix}HasMore`],
+          nextCursor: out?.[`${prefix}NextCursor`] || "",
+        };
+        app.resourceActivityPages = { ...app.resourceActivityPages, [kind]: nextPage };
       } catch (e: any) { setError(e); }
       finally { app.activityLoading = false; }
     },
@@ -871,6 +1388,13 @@
         app.identityNotice = out;
         app.resourceIdentity = out;
         app.notice = `Identité managée active pour ${r.name}`;
+        if (app.tenant) {
+          const t = encodeURIComponent(app.tenant.name);
+          invalidateCache(`/api/v1/tenants/${t}/managedIdentities`);
+          invalidateCache(`/api/v1/tenants/${t}/directory/principals`);
+          invalidateCache(`/api/v1/tenants/${t}/directory/users`);
+          invalidateCache(`/api/v1/tenants/${t}/groups`);
+        }
         await actions.loadResourceDetail(r.uid);
       } catch (e: any) { setError(e); }
       finally { app.busy = false; }
@@ -881,6 +1405,13 @@
         await api.del(resourcePath(r) + "/identity");
         app.resourceIdentity = null; app.identityNotice = null;
         app.notice = `Identité managée supprimée pour ${r.name}`;
+        if (app.tenant) {
+          const t = encodeURIComponent(app.tenant.name);
+          invalidateCache(`/api/v1/tenants/${t}/managedIdentities`);
+          invalidateCache(`/api/v1/tenants/${t}/directory/principals`);
+          invalidateCache(`/api/v1/tenants/${t}/directory/users`);
+          invalidateCache(`/api/v1/tenants/${t}/groups`);
+        }
         await actions.loadResourceDetail(r.uid);
       } catch (e: any) { setError(e); }
       finally { app.busy = false; }
@@ -1147,9 +1678,18 @@
     },
     openApplication(clientId: string) { navigatePath(`/identity/applications/${encodeURIComponent(clientId)}`); },
     async reloadVault() {
+      if (!app.tenant) return;
       const t = encodeURIComponent(app.tenant.name);
-      app.vaultSets = (await api.get(`/api/v1/tenants/${t}/vault/sets`)).items || [];
+      invalidateCache(`/api/v1/tenants/${t}/vault`);
+      await ensureVaultData(false);
     },
+    loadMoreUsers() { return ensureUsersData(true); },
+    loadMoreGroups() { return ensureGroupsData(true); },
+    loadMoreApplications() { return ensureApplicationsData(true); },
+    loadMoreAssignments() { return ensureRolesData(true); },
+    loadMoreManagedIdentities() { return ensureManagedIdentitiesData(true); },
+    loadMoreVault() { return ensureVaultData(true); },
+    loadMoreSharedAccounts(serviceId: string) { return loadMoreSharedAccountsPage(serviceId); },
     async createVaultSet(data: any) {
       app.busy = true; clearError(); app.notice = "";
       try {
@@ -1213,14 +1753,21 @@
       try {
         const t = encodeURIComponent(app.tenant.name);
         const cid = encodeURIComponent(clientId);
-        const [client, roles, mappings] = await Promise.all([
+        const [client, roles, mappings, groups, users] = await Promise.allSettled([
           api.get(`${base()}/applications/${cid}`),
           api.get(`${base()}/applications/${cid}/roles`),
           api.get(`${base()}/applications/${cid}/roleMappings`),
+          cachedGet(`/api/v1/tenants/${t}/groups?limit=200`),
+          cachedGet(`/api/v1/tenants/${t}/directory/users?limit=200`),
         ]);
-        app.selectedApplication = client;
-        app.applicationRoles = roles.items || [];
-        app.applicationMappings = mappings.items || [];
+        if (client.status === "rejected") throw client.reason;
+        if (roles.status === "rejected") throw roles.reason;
+        if (mappings.status === "rejected") throw mappings.reason;
+        app.selectedApplication = client.value;
+        app.applicationRoles = roles.value?.items || [];
+        app.applicationMappings = mappings.value?.items || [];
+        if (groups.status === "fulfilled") app.principalGroups = groups.value?.items || [];
+        if (users.status === "fulfilled") app.localUsers = users.value?.items || [];
         return true;
       } catch (e: any) { app.selectedApplication = null; setError(e); return false; }
       finally { app.applicationLoading = false; }
@@ -1273,7 +1820,8 @@
       app.busy = true; clearError(); app.notice = "";
       try {
         await api.post("/api/v1/roles", { name, permissions });
-        app.roles = (await api.get("/api/v1/roles")).items || [];
+        invalidateCache("/api/v1/roles");
+        app.roles = (await cachedGet("/api/v1/roles")).items || [];
         app.notice = `Rôle ${name} créé`;
         return true;
       } catch (e: any) { setError(e); return false; }
@@ -1284,7 +1832,8 @@
         clearError(); app.notice = "";
         try {
           await api.del(`/api/v1/roles/${encodeURIComponent(role.name)}`);
-          app.roles = (await api.get("/api/v1/roles")).items || [];
+          invalidateCache("/api/v1/roles");
+          app.roles = (await cachedGet("/api/v1/roles")).items || [];
           app.notice = `Rôle ${role.name} supprimé`;
         } catch (e: any) { setError(e); }
       });
@@ -1356,20 +1905,77 @@
     },
     async loadActivity(project = app.activityProject) {
       if (!project) return;
+      const seq = ++activitySeq;
       app.activityLoading = true;
       try {
-        const [ops, audit] = await Promise.all([
-          api.get(`${base()}/projects/${encodeURIComponent(project)}/operations`),
-          api.get(`${base()}/projects/${encodeURIComponent(project)}/audit`).catch(() => ({ items: [] })),
+        const projectPath = `${base()}/projects/${encodeURIComponent(project)}`;
+        const [opsRes, auditRes] = await Promise.allSettled([
+          api.get(`${projectPath}/operations?limit=25`),
+          api.get(`${projectPath}/audit?limit=25`),
         ]);
-        app.activityOperations = ops.items || [];
-        app.activityAudit = audit.items || [];
-      } catch (e: any) { setError(e); }
-      finally { app.activityLoading = false; }
+        if (seq !== activitySeq) return;
+        if (opsRes.status === "fulfilled") {
+          const ops = opsRes.value || {};
+          app.activityOperations = ops.items || [];
+          app.activityOpsPage = { limit: ops.limit ?? 25, offset: ops.offset ?? 0, total: ops.total ?? (ops.items || []).length, hasMore: !!ops.hasMore, nextCursor: ops.nextCursor || "" };
+        } else {
+          app.activityOperations = [];
+          app.activityOpsPage = { limit: 25, offset: 0, total: 0, hasMore: false, nextCursor: "" };
+        }
+        if (auditRes.status === "fulfilled") {
+          const audit = auditRes.value || {};
+          app.activityAudit = audit.items || [];
+          app.activityAuditPage = { limit: audit.limit ?? 25, offset: audit.offset ?? 0, total: audit.total ?? (audit.items || []).length, hasMore: !!audit.hasMore, nextCursor: audit.nextCursor || "" };
+        } else {
+          app.activityAudit = [];
+          app.activityAuditPage = { limit: 25, offset: 0, total: 0, hasMore: false, nextCursor: "" };
+        }
+      } catch (e: any) {
+        if (seq === activitySeq) setError(e);
+      } finally {
+        if (seq === activitySeq) app.activityLoading = false;
+      }
+    },
+    async loadMoreActivity(kind: "operations" | "audit") {
+      const project = app.activityProject;
+      if (!project || app.activityLoading) return;
+      const page = kind === "operations" ? app.activityOpsPage : app.activityAuditPage;
+      if (!page?.hasMore) return;
+      const seq = ++activitySeq;
+      app.activityLoading = true;
+      try {
+        const basePath = kind === "operations" ? "operations" : "audit";
+        const params = new URLSearchParams();
+        params.set("limit", String(page.limit || 25));
+        if (page.nextCursor) params.set("cursor", page.nextCursor);
+        else params.set("offset", String((page.offset || 0) + (page.limit || 25)));
+        const out = await api.get(`${base()}/projects/${encodeURIComponent(project)}/${basePath}?${params.toString()}`);
+        if (seq !== activitySeq || project !== app.activityProject) return;
+        const items = out?.items || [];
+        if (kind === "operations") app.activityOperations = [...(app.activityOperations || []), ...items];
+        else app.activityAudit = [...(app.activityAudit || []), ...items];
+        const nextPage = {
+          limit: out?.limit ?? page.limit,
+          offset: out?.offset ?? ((page.offset || 0) + (page.limit || 25)),
+          total: out?.total ?? page.total,
+          hasMore: !!out?.hasMore,
+          nextCursor: out?.nextCursor || "",
+        };
+        if (kind === "operations") app.activityOpsPage = nextPage;
+        else app.activityAuditPage = nextPage;
+      } catch (e: any) {
+        if (seq === activitySeq) setError(e);
+      } finally {
+        if (seq === activitySeq) app.activityLoading = false;
+      }
     },
     async setActivityProject(project: string) {
       app.activityProject = project;
       app.selectedOperation = null;
+      app.activityOperations = [];
+      app.activityAudit = [];
+      app.activityOpsPage = createPageMeta(25);
+      app.activityAuditPage = createPageMeta(25);
       await actions.loadActivity(project);
     },
     setActivityTab(tab: string) { app.activityTab = tab; },
@@ -1469,6 +2075,8 @@
         <IdentityManagedIdentitiesScreen {ctrl} />
       {:else if app.route.name === "vault"}
         <VaultScreen {ctrl} />
+      {:else if app.route.name === "vpn"}
+        <VpnScreen {ctrl} />
       {:else if app.route.name === "platformServices"}
         <PlatformServicesScreen {ctrl} />
       {:else if app.route.name === "platformMessagingDNS"}

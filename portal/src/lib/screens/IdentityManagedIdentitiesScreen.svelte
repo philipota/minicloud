@@ -1,6 +1,7 @@
 <script lang="ts">
   import Drawer from "../components/Drawer.svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import Pagination from "../components/Pagination.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -54,6 +55,7 @@
 <ScreenHeader eyebrow="Identité & accès" title="Identités managées" description="Identités système des ressources, leurs groupes et droits directs." actionLabel={canManage ? "Ajouter un accès" : ""} onaction={canManage ? () => openAccess() : undefined} actionDisabled={!app.managedIdentities?.length} />
 
 <section class="panel panel-pad">
+  {#if app.sectionLoading?.identityManagedIdentities}<p class="muted">Chargement des identités managées…</p>{/if}
   {#if !app.managedIdentities?.length}
     <EmptyState title="Aucune identité managée" description="Activez l'identité managée d'une ressource dans sa fiche, puis ajoutez-lui des accès ici." />
   {:else}
@@ -70,6 +72,7 @@
         {/each}
       </tbody>
     </table></div>
+    <Pagination page={1} pageSize={app.managedIdentitiesPage?.limit ?? 10} loaded={(app.managedIdentities || []).length} total={app.managedIdentitiesPage?.total ?? (app.managedIdentities || []).length} hasMore={!!app.managedIdentitiesPage?.hasMore} loading={!!app.sectionLoading?.identityManagedIdentities} label="identités" onloadmore={() => actions.loadMoreManagedIdentities()} />
   {/if}
 </section>
 

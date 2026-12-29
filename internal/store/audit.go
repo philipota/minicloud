@@ -35,20 +35,44 @@ func (s *Store) ListAudit(ctx context.Context, tenantUID, projectUID string, lim
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	query := s.client.AuditEvent.Query()
+	items, _, err := s.ListAuditFilteredPage(ctx, tenantUID, projectUID, "", limit, 0)
+	return items, err
+}
+
+// ListAuditFilteredPage lists audit events newest first with an optional
+// targetUID filter and offset pagination. limit<=0 defaults to 100; limit>500
+// is capped. The returned total counts all matching rows before pagination.
+func (s *Store) ListAuditFilteredPage(ctx context.Context, tenantUID, projectUID, targetUID string, limit, offset int) ([]domain.AuditEvent, int, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	base := s.client.AuditEvent.Query()
 	if tenantUID != "" {
-		query = query.Where(auditevent.TenantUIDEQ(tenantUID))
+		base = base.Where(auditevent.TenantUIDEQ(tenantUID))
 	}
 	if projectUID != "" {
-		query = query.Where(auditevent.ProjectUIDEQ(projectUID))
+		base = base.Where(auditevent.ProjectUIDEQ(projectUID))
 	}
-	rows, err := query.Order(ent.Desc(auditevent.FieldCreatedAt)).Limit(limit).All(ctx)
+	if targetUID != "" {
+		base = base.Where(auditevent.TargetUIDEQ(targetUID))
+	}
+	total, err := base.Clone().Count(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	rows, err := base.Order(ent.Desc(auditevent.FieldCreatedAt), ent.Desc(auditevent.FieldUID)).Limit(limit).Offset(offset).All(ctx)
+	if err != nil {
+		return nil, 0, err
 	}
 	out := make([]domain.AuditEvent, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, auditEventFromEnt(row))
 	}
-	return out, nil
+	return out, total, nil
 }

@@ -494,22 +494,30 @@ func (s *Server) handleSharedMeetList(w http.ResponseWriter, r *http.Request) {
 	if s.forbid(w, p, rbac.ActionSettingsRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
 		return
 	}
+	page, err := parsePageRequest(r)
+	if err != nil {
+		writeErr(w, 400, "invalid_request", err.Error(), nil)
+		return
+	}
 	items, err := s.deps.Store.ListSharedMeetings(r.Context(), ten.UID)
 	if err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
 	_, joinTemplate, configured, _ := s.resolveMeetAdapter()
-	out := make([]domain.SharedMeeting, 0, len(items))
+	all := make([]domain.SharedMeeting, 0, len(items))
 	for _, item := range items {
 		if s.sharedMeetingRevoked(r.Context(), ten.UID, item.UID) {
 			continue
 		}
 		item = s.applySharedMeetingMetadata(r.Context(), ten.UID, item)
 		item.JoinURL = s.sharedMeetingJoinURL(r.Context(), ten, item.Room, joinTemplate, configured)
-		out = append(out, item)
+		all = append(all, item)
 	}
-	writeJSON(w, 200, map[string]any{"items": out})
+	out, total := pageSlice(all, page)
+	resp := map[string]any{"items": out}
+	applyPageMeta(resp, page, len(out), total)
+	writeJSON(w, 200, resp)
 }
 
 func (s *Server) sharedMeetingBaseURL(ctx context.Context, ten domain.Tenant, joinTemplate string) string {

@@ -36,13 +36,19 @@ func (s *Server) handleDirectoryPrincipalsList(w http.ResponseWriter, r *http.Re
 	if s.forbid(w, p, rbac.ActionSettingsRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
 		return
 	}
+	page, err := parsePageRequest(r)
+	if err != nil {
+		writeErr(w, 400, "invalid_request", err.Error(), nil)
+		return
+	}
 	all, err := s.deps.Store.ListPrincipals(r.Context(), ten.UID)
 	if err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
-	out := make([]principalSummary, 0, len(all))
-	for _, item := range all {
+	window, total := pageSlice(all, page)
+	out := make([]principalSummary, 0, len(window))
+	for _, item := range window {
 		summary := principalSummary{UID: item.UID, Kind: item.Kind, Name: item.Name, Email: item.Email}
 		switch item.Kind {
 		case "group":
@@ -54,7 +60,9 @@ func (s *Server) handleDirectoryPrincipalsList(w http.ResponseWriter, r *http.Re
 		}
 		out = append(out, summary)
 	}
-	writeJSON(w, 200, map[string]any{"items": out})
+	resp := map[string]any{"items": out}
+	applyPageMeta(resp, page, len(out), total)
+	writeJSON(w, 200, resp)
 }
 
 func (s *Server) handleManagedIdentitiesList(w http.ResponseWriter, r *http.Request) {
@@ -67,31 +75,64 @@ func (s *Server) handleManagedIdentitiesList(w http.ResponseWriter, r *http.Requ
 	if s.forbid(w, p, rbac.ActionSettingsRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
 		return
 	}
+	page, err := parsePageRequest(r)
+	if err != nil {
+		writeErr(w, 400, "invalid_request", err.Error(), nil)
+		return
+	}
 	list, err := s.deps.Store.ListManagedIdentities(r.Context(), ten.UID)
 	if err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
-	out := make([]managedIdentityView, 0, len(list))
-	for _, mi := range list {
-		principal, _ := s.deps.Store.GetPrincipal(r.Context(), mi.PrincipalUID)
-		resourceName := ""
-		if res, err := s.deps.Store.GetResource(r.Context(), mi.ResourceUID); err == nil {
-			resourceName = res.Name
-		}
-		groups, _ := s.deps.Store.EffectiveGroups(r.Context(), ten.UID, mi.PrincipalUID)
+	window, total := pageSlice(list, page)
+	// Batch-load principals, resources, assignments and group edges once.
+	allPrincipals, err := s.deps.Store.ListPrincipals(r.Context(), ten.UID)
+	if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	batch, err := s.loadDirectoryBatch(r.Context(), ten.UID, allPrincipals)
+	if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	resources, err := s.deps.Store.ListResources(r.Context(), ten.UID, "", "")
+	if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	resourceNames := make(map[string]string, len(resources))
+	for _, res := range resources {
+		resourceNames[res.UID] = res.Name
+	}
+	assignments, err := s.deps.Store.ListRoleAssignments(r.Context(), ten.UID)
+	if err != nil {
+		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	assignmentsByPrincipal := map[string][]domain.RoleAssignment{}
+	for _, a := range assignments {
+		assignmentsByPrincipal[a.PrincipalUID] = append(assignmentsByPrincipal[a.PrincipalUID], a)
+	}
+	out := make([]managedIdentityView, 0, len(window))
+	for _, mi := range window {
+		principal := batch.principals[mi.PrincipalUID]
+		groups := batch.effectiveGroups(principal)
 		if groups == nil {
 			groups = []string{}
 		}
-		assignments, _ := s.deps.Store.ListRoleAssignmentsFor(r.Context(), mi.PrincipalUID)
-		if assignments == nil {
-			assignments = []domain.RoleAssignment{}
+		direct := assignmentsByPrincipal[mi.PrincipalUID]
+		if direct == nil {
+			direct = []domain.RoleAssignment{}
 		}
 		out = append(out, managedIdentityView{
 			PrincipalID: mi.PrincipalUID, TenantID: mi.TenantUID, ResourceUID: mi.ResourceUID,
-			ResourceName: resourceName, ClientID: mi.ClientID, Name: principal.Name,
-			Groups: groups, RoleAssignments: assignments,
+			ResourceName: resourceNames[mi.ResourceUID], ClientID: mi.ClientID, Name: principal.Name,
+			Groups: groups, RoleAssignments: direct,
 		})
 	}
-	writeJSON(w, 200, map[string]any{"items": out})
+	resp := map[string]any{"items": out}
+	applyPageMeta(resp, page, len(out), total)
+	writeJSON(w, 200, resp)
 }

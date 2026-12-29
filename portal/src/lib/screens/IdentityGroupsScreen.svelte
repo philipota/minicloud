@@ -1,6 +1,7 @@
 <script lang="ts">
   import Drawer from "../components/Drawer.svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import Pagination from "../components/Pagination.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -37,6 +38,7 @@
 <ScreenHeader eyebrow="Identité & accès" title="Groupes" description="Groupes locaux MiniCloud et groupes de claims OIDC." actionLabel={canManage ? "Créer un groupe" : ""} onaction={canManage ? () => (createOpen = true) : undefined} />
 
 <section class="panel panel-pad">
+  {#if app.sectionLoading?.identityGroups}<p class="muted">Chargement des groupes…</p>{/if}
   {#if !app.principalGroups.length}
     <EmptyState title="Aucun groupe" description="Créez un groupe local pour regrouper utilisateurs, services et identités managées.">{#if canManage}<button class="btn btn-primary" onclick={() => (createOpen = true)}>Créer un groupe</button>{/if}</EmptyState>
   {:else}
@@ -53,6 +55,7 @@
         {/each}
       </tbody>
     </table></div>
+    <Pagination page={1} pageSize={app.groupsPage?.limit ?? 10} loaded={(app.principalGroups || []).length} total={app.groupsPage?.total ?? (app.principalGroups || []).length} hasMore={!!app.groupsPage?.hasMore} loading={!!app.sectionLoading?.identityGroups} label="groupes" onloadmore={() => actions.loadMoreGroups()} />
   {/if}
 </section>
 

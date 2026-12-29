@@ -1,6 +1,7 @@
 <script lang="ts">
   import Drawer from "../components/Drawer.svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import Pagination from "../components/Pagination.svelte";
   import Tabs from "../components/Tabs.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -11,6 +12,14 @@
   let roleOpen = $state(false);
   let assign = $state({ principalUid: "", role: "reader", scopeType: "tenant", scopeUid: "" });
   let roleDraft = $state({ name: "", permissions: "resources/read" });
+  let rolesPage = $state(1);
+  const rolesPageSize = 10;
+  // The role catalog /api/v1/roles is bounded (built-ins + tenant custom roles)
+  // and not server-paginated; assignments are paginated by the API.
+  const pagedRoles = $derived((app.roles || []).slice((rolesPage - 1) * rolesPageSize, rolesPage * rolesPageSize));
+  $effect(() => {
+    if (rolesPage > 1 && (rolesPage - 1) * rolesPageSize >= (app.roles || []).length) rolesPage = 1;
+  });
   const tabs = [{ id: "assignments", label: "Attributions" }, { id: "roles", label: "Rôles" }];
   const scopeOptions = $derived.by(() => {
     if (assign.scopeType === "tenant") return [{ value: app.tenant?.uid || "", label: app.tenant?.name || "Tenant" }];
@@ -51,6 +60,7 @@
 
 {#if tab === "assignments"}
   <section class="panel panel-pad">
+    {#if app.sectionLoading?.identityRoles}<p class="muted">Chargement des attributions…</p>{/if}
     {#if !app.assignments.length}<div class="empty">Aucune attribution RBAC.</div>
     {:else}
       <div class="table-wrap"><table class="table">
@@ -66,6 +76,7 @@
           {/each}
         </tbody>
       </table></div>
+      <Pagination page={1} pageSize={app.assignmentsPage?.limit ?? 10} loaded={(app.assignments || []).length} total={app.assignmentsPage?.total ?? (app.assignments || []).length} hasMore={!!app.assignmentsPage?.hasMore} loading={!!app.sectionLoading?.identityRoles} label="attributions" onloadmore={() => actions.loadMoreAssignments()} />
     {/if}
   </section>
 {:else}
@@ -74,7 +85,7 @@
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Nom</th><th>Type</th><th>Permissions</th><th></th></tr></thead>
       <tbody>
-        {#each app.roles as role}
+        {#each pagedRoles as role}
           <tr>
             <td><strong>{role.name}</strong></td>
             <td><span class="tag">{role.builtIn ? "Intégré" : "Personnalisé"}</span></td>
@@ -84,6 +95,7 @@
         {/each}
       </tbody>
     </table></div>
+    <Pagination page={rolesPage} pageSize={rolesPageSize} total={(app.roles || []).length} label="rôles" onprev={() => (rolesPage = Math.max(1, rolesPage - 1))} onnext={() => (rolesPage += 1)} />
   </section>
 {/if}
 

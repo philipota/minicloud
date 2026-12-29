@@ -31,6 +31,20 @@ func (s *Store) GetPrincipalMFA(ctx context.Context, principalUID string) (domai
 	return principalMFAFromEnt(m), nil
 }
 
+// ListPrincipalMFAs returns every MFA record in one query so directory list
+// handlers can enrich users without per-user lookups.
+func (s *Store) ListPrincipalMFAs(ctx context.Context) ([]domain.PrincipalMFA, error) {
+	rows, err := s.client.PrincipalMFA.Query().All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.PrincipalMFA, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, principalMFAFromEnt(row))
+	}
+	return out, nil
+}
+
 func (s *Store) SavePrincipalMFA(ctx context.Context, m domain.PrincipalMFA) error {
 	now := nowUTC()
 	if m.CreatedAt.IsZero() {

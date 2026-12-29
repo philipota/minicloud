@@ -1,6 +1,7 @@
 <script lang="ts">
   import Drawer from "../components/Drawer.svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import Pagination from "../components/Pagination.svelte";
   import EmptyState from "../components/EmptyState.svelte";
 
   let { ctrl }: { ctrl: any } = $props();
@@ -89,6 +90,7 @@
 <ScreenHeader eyebrow="Coffre" title="Coffre de secrets" description="Secret sets chiffrés par MiniCloud : AES-256-GCM, AAD liée au coffre, rotation de clé et historique versionné." actionLabel={canWrite ? "Créer un coffre" : ""} onaction={canWrite ? () => (createOpen = true) : undefined} />
 
 <section class="panel panel-pad">
+  {#if app.sectionLoading?.vault}<p class="muted">Chargement du coffre…</p>{/if}
   {#if !app.vaultSets.length}
     <EmptyState title="Aucun coffre" description="Créez un secret set pour stocker des identifiants, jetons ou notes structurées.">{#if canWrite}<button class="btn btn-primary" onclick={() => (createOpen = true)}>Créer un coffre</button>{/if}</EmptyState>
   {:else}
@@ -112,6 +114,7 @@
         {/each}
       </tbody>
     </table></div>
+    <Pagination page={1} pageSize={app.vaultPage?.limit ?? 10} loaded={(app.vaultSets || []).length} total={app.vaultPage?.total ?? (app.vaultSets || []).length} hasMore={!!app.vaultPage?.hasMore} loading={!!app.sectionLoading?.vault} label="coffres" onloadmore={() => actions.loadMoreVault()} />
   {/if}
 </section>
 

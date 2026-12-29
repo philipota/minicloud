@@ -1,6 +1,7 @@
 <script lang="ts">
   import Drawer from "../components/Drawer.svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import Pagination from "../components/Pagination.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -31,6 +32,7 @@
 {/if}
 
 <section class="panel panel-pad">
+  {#if app.sectionLoading?.identityApplications}<p class="muted">Chargement des applications…</p>{/if}
   {#if !app.applications.length}
     <EmptyState title="Aucune application" description="Enregistrez une application pour utiliser MiniCloud Identity.">{#if canManage}<button class="btn btn-primary" onclick={() => (createOpen = true)}>Enregistrer une application</button>{/if}</EmptyState>
   {:else}
@@ -47,6 +49,7 @@
         {/each}
       </tbody>
     </table></div>
+    <Pagination page={1} pageSize={app.applicationsPage?.limit ?? 10} loaded={(app.applications || []).length} total={app.applicationsPage?.total ?? (app.applications || []).length} hasMore={!!app.applicationsPage?.hasMore} loading={!!app.sectionLoading?.identityApplications} label="applications" onloadmore={() => actions.loadMoreApplications()} />
   {/if}
 </section>
 

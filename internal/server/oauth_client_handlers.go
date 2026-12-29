@@ -45,6 +45,11 @@ func (s *Server) handleApplicationsList(w http.ResponseWriter, r *http.Request) 
 	if s.forbid(w, p, rbac.ActionSettingsRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
 		return
 	}
+	page, err := parsePageRequest(r)
+	if err != nil {
+		writeErr(w, 400, "invalid_request", err.Error(), nil)
+		return
+	}
 	_, _ = s.deps.Store.EnsurePortalClient(r.Context(), ten.UID)
 	_, _ = s.deps.Store.EnsureCLIClient(r.Context(), ten.UID)
 	items, err := s.deps.Store.ListOAuthClients(r.Context(), ten.UID)
@@ -52,7 +57,10 @@ func (s *Server) handleApplicationsList(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"items": items})
+	window, total := pageSlice(items, page)
+	resp := map[string]any{"items": window}
+	applyPageMeta(resp, page, len(window), total)
+	writeJSON(w, 200, resp)
 }
 
 func (s *Server) handleApplicationGet(w http.ResponseWriter, r *http.Request) {

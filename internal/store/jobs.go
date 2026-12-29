@@ -434,34 +434,49 @@ func (s *Store) ListJobRuns(ctx context.Context, jobName, scopeKey string, limit
 // ListJobRunsForTenant returns job runs owned by one tenant, filtered by
 // optional job/scope, newest first.
 func (s *Store) ListJobRunsForTenant(ctx context.Context, tenantUID, jobName, scopeKey string, limit int) ([]domain.JobRun, error) {
+	items, _, err := s.ListJobRunsForTenantPage(ctx, tenantUID, jobName, scopeKey, clampJobLimit(limit), 0)
+	return items, err
+}
+
+// ListJobRunsForTenantPage returns one page of tenant job runs newest first
+// along with the total number of matching runs.
+func (s *Store) ListJobRunsForTenantPage(ctx context.Context, tenantUID, jobName, scopeKey string, limit, offset int) ([]domain.JobRun, int, error) {
 	tenantUID = strings.TrimSpace(tenantUID)
 	if tenantUID == "" {
-		return nil, errors.New("tenant uid required")
+		return nil, 0, errors.New("tenant uid required")
 	}
-	query := s.client.JobRun.Query().Where(jobrun.TenantUIDEQ(tenantUID))
+	if offset < 0 {
+		offset = 0
+	}
+	base := s.client.JobRun.Query().Where(jobrun.TenantUIDEQ(tenantUID))
 	jobName = strings.TrimSpace(jobName)
 	scopeKey = strings.TrimSpace(scopeKey)
 	if jobName != "" {
-		query = query.Where(jobrun.JobNameEQ(jobName))
+		base = base.Where(jobrun.JobNameEQ(jobName))
 	}
 	if scopeKey != "" {
-		query = query.Where(jobrun.ScopeKeyEQ(scopeKey))
+		base = base.Where(jobrun.ScopeKeyEQ(scopeKey))
 	}
-	rows, err := query.
-		Order(
-			ent.Desc(jobrun.FieldCreatedAt),
-			ent.Desc(jobrun.FieldUID),
-		).
-		Limit(clampJobLimit(limit)).
-		All(ctx)
+	total, err := base.Clone().Count(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	query := base.Order(
+		ent.Desc(jobrun.FieldCreatedAt),
+		ent.Desc(jobrun.FieldUID),
+	)
+	if limit > 0 {
+		query = query.Limit(clampJobLimit(limit)).Offset(offset)
+	}
+	rows, err := query.All(ctx)
+	if err != nil {
+		return nil, 0, err
 	}
 	out := make([]domain.JobRun, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, jobRunFromEnt(row))
 	}
-	return out, nil
+	return out, total, nil
 }
 
 const (

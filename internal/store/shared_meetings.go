@@ -26,7 +26,7 @@ func (s *Store) CreateSharedMeeting(ctx context.Context, m domain.SharedMeeting)
 }
 
 func (s *Store) ListSharedMeetings(ctx context.Context, tenantUID string) ([]domain.SharedMeeting, error) {
-	rows, err := s.client.SharedMeeting.Query().Where(sharedmeeting.TenantUIDEQ(tenantUID)).Order(sharedmeeting.ByCreatedAt()).All(ctx)
+	rows, err := s.client.SharedMeeting.Query().Where(sharedmeeting.TenantUIDEQ(tenantUID)).Order(sharedmeeting.ByCreatedAt(), sharedmeeting.ByUID()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
