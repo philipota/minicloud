@@ -360,6 +360,40 @@ func TestUpdateNoSystemdSkipsHealthcheck(t *testing.T) {
 	}
 }
 
+func TestUpdateAppliesConfigurationChanges(t *testing.T) {
+	dir := t.TempDir()
+	a1 := makeRelease(t, filepath.Join(dir, "r1"), "1.0.0")
+	a2 := makeRelease(t, filepath.Join(dir, "r2"), "2.0.0")
+	prefix := filepath.Join(dir, "opt")
+	state := filepath.Join(dir, "state")
+	mgr := &Manager{Runner: &fakeRunner{}}
+	if _, err := mgr.Install(context.Background(), InstallOptions{
+		Prefix: prefix, StateDir: state, Archive: a1, NoSystemd: true, Listen: "127.0.0.1:19443",
+		InternalDomain: "home.lab", TLSTermination: "corvus",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Update(context.Background(), InstallOptions{
+		Prefix: prefix, Archive: a2, InternalDomain: "internal.example", TLSTermination: "minicloud", EdgeMQTTTLSPort: 9883,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	installed, err := LoadInstallConfig(prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if installed.InternalDomain != "internal.example" || installed.TLSTermination != "minicloud" || installed.EdgeMQTTTLSPort != 9883 {
+		t.Fatalf("install.json did not apply update config: %+v", installed)
+	}
+	boot, err := bootstrap.LoadConfig(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if boot.InternalDomain != "internal.example" || boot.TLSTermination != "minicloud" || boot.EdgeMQTTTLSPort != 9883 {
+		t.Fatalf("bootstrap.json did not apply update config: %+v", boot)
+	}
+}
+
 func TestUpdateSameLocalArchiveRefused(t *testing.T) {
 	dir := t.TempDir()
 	a1 := makeRelease(t, filepath.Join(dir, "r1"), "1.0.0")
