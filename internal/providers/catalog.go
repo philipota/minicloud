@@ -508,7 +508,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			registered = &sqlProvider{simpleProvider: sp, postgresRootCert: root}
 		}
 		if d.provider == "storage" && (d.kind == "s3" || d.kind == "object") {
-			registered = &s3Provider{simpleProvider: sp, bucketFactory: openMinIOBucketAdmin}
+			registered = &s3Provider{simpleProvider: sp}
 		}
 		if d.provider == "storage" && d.kind == "drive" {
 			configureSyncInRuntime(sp)
@@ -606,7 +606,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		p.typ = rtType
 		var registered resources.Provider = p
 		if m.provider == "storage" && m.kind == "s3" {
-			registered = &s3Provider{simpleProvider: p, bucketFactory: openMinIOBucketAdmin}
+			registered = &s3Provider{simpleProvider: p}
 		}
 		if m.provider == "messaging" {
 			configureArtemisRuntime(p)
