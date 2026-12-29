@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -314,9 +315,35 @@ func (o *OVHAPI) listRecords(ctx context.Context, zone, fieldType, subDomain str
 	query := url.Values{}
 	query.Set("fieldType", fieldType)
 	query.Set("subDomain", subDomain)
-	var records []ovhRecord
-	if err := o.do(ctx, http.MethodGet, "/domain/zone/"+url.PathEscape(zone)+"/record?"+query.Encode(), nil, &records); err != nil {
+	var raw json.RawMessage
+	if err := o.do(ctx, http.MethodGet, "/domain/zone/"+url.PathEscape(zone)+"/record?"+query.Encode(), nil, &raw); err != nil {
 		return nil, err
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return []ovhRecord{}, nil
+	}
+	// The OVH API returns a list of record identifiers for the collection
+	// endpoint; each record must then be fetched individually. Some test
+	// doubles and compatible proxies return full objects directly.
+	var ids []int64
+	if err := json.Unmarshal(raw, &ids); err == nil {
+		records := make([]ovhRecord, 0, len(ids))
+		for _, id := range ids {
+			var rec ovhRecord
+			path := "/domain/zone/" + url.PathEscape(zone) + "/record/" + strconv.FormatInt(id, 10)
+			if err := o.do(ctx, http.MethodGet, path, nil, &rec); err != nil {
+				return nil, err
+			}
+			if rec.ID == 0 {
+				rec.ID = id
+			}
+			records = append(records, rec)
+		}
+		return records, nil
+	}
+	var records []ovhRecord
+	if err := json.Unmarshal(raw, &records); err != nil {
+		return nil, fmt.Errorf("réponse API OVH invalide: %w", err)
 	}
 	return records, nil
 }

@@ -222,3 +222,38 @@ func TestServicePublishesChangesAndPersistsState(t *testing.T) {
 		t.Fatalf("state persisted after failed update: %v", err)
 	}
 }
+
+func TestOVHAPIListRecordsFetchesRecordIDs(t *testing.T) {
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		switch r.URL.Path {
+		case "/domain/zone/example.test/record":
+			if r.URL.Query().Get("fieldType") != "A" || r.URL.Query().Get("subDomain") != "vpn.minicloud" {
+				t.Errorf("unexpected query: %s", r.URL.RawQuery)
+			}
+			_ = json.NewEncoder(w).Encode([]int64{7, 9})
+		case "/domain/zone/example.test/record/7":
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 7, "target": "198.51.100.7", "ttl": 60, "subDomain": "vpn.minicloud", "fieldType": "A"})
+		case "/domain/zone/example.test/record/9":
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 9, "target": "198.51.100.9", "ttl": 60, "subDomain": "vpn.minicloud", "fieldType": "A"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	api := &OVHAPI{
+		Endpoint: srv.URL, ApplicationKey: "app-key", ApplicationSecret: "app-secret", ConsumerKey: "consumer-key",
+		Zone: "example.test",
+	}
+	records, err := api.ListRecords(context.Background(), "example.test", "A", "vpn.minicloud.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 2 || records[0].Content != "198.51.100.7" || records[1].ID != "9" {
+		t.Fatalf("records=%+v", records)
+	}
+	if len(paths) != 3 || paths[0] != "GET /domain/zone/example.test/record" {
+		t.Fatalf("paths=%v", paths)
+	}
+}
