@@ -1068,6 +1068,28 @@ func (s *Store) RemoveGroupMember(ctx context.Context, groupUID, principalUID st
 	return nil
 }
 
+// GroupMemberEdge is a raw group membership edge used by list endpoints to
+// avoid one query per group/principal.
+type GroupMemberEdge struct {
+	GroupUID     string
+	PrincipalUID string
+}
+
+// ListGroupMemberEdges returns all membership edges in one query. Handlers use
+// it together with ListPrincipals to resolve members/effective groups without
+// N+1 queries.
+func (s *Store) ListGroupMemberEdges(ctx context.Context) ([]GroupMemberEdge, error) {
+	rows, err := s.client.GroupMember.Query().All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]GroupMemberEdge, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, GroupMemberEdge{GroupUID: row.GroupUID, PrincipalUID: row.PrincipalUID})
+	}
+	return out, nil
+}
+
 func (s *Store) ListGroupMembers(ctx context.Context, groupUID string) ([]domain.Principal, error) {
 	members, err := s.client.GroupMember.Query().Where(groupmember.GroupUIDEQ(groupUID)).All(ctx)
 	if err != nil {

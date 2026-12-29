@@ -1,6 +1,7 @@
 <script lang="ts">
   import Drawer from "../components/Drawer.svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import Pagination from "../components/Pagination.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -13,6 +14,12 @@
   let assignRole = $state("reader");
   let scopeType = $state("tenant");
   let scopeUid = $state("");
+  let identitiesPage = $state(1);
+  const identitiesPageSize = 10;
+  const pagedIdentities = $derived((app.managedIdentities || []).slice((identitiesPage - 1) * identitiesPageSize, identitiesPage * identitiesPageSize));
+  $effect(() => {
+    if (identitiesPage > 1 && (identitiesPage - 1) * identitiesPageSize >= (app.managedIdentities || []).length) identitiesPage = 1;
+  });
   const scopeOptions = $derived.by(() => {
     if (scopeType === "tenant") return [{ value: app.tenant?.uid || "", label: app.tenant?.name || "Tenant" }];
     if (scopeType === "project") return (app.projects || []).map((p: any) => ({ value: p.uid, label: p.name }));
@@ -54,13 +61,14 @@
 <ScreenHeader eyebrow="Identité & accès" title="Identités managées" description="Identités système des ressources, leurs groupes et droits directs." actionLabel={canManage ? "Ajouter un accès" : ""} onaction={canManage ? () => openAccess() : undefined} actionDisabled={!app.managedIdentities?.length} />
 
 <section class="panel panel-pad">
+  {#if app.sectionLoading?.identityManagedIdentities}<p class="muted">Chargement des identités managées…</p>{/if}
   {#if !app.managedIdentities?.length}
     <EmptyState title="Aucune identité managée" description="Activez l'identité managée d'une ressource dans sa fiche, puis ajoutez-lui des accès ici." />
   {:else}
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Ressource</th><th>Identité</th><th>Groupes</th><th>Attributions directes</th></tr></thead>
       <tbody>
-        {#each app.managedIdentities as mi}
+        {#each pagedIdentities as mi}
           <tr>
             <td><strong>{mi.resourceName || "—"}</strong><div class="mono small muted">{mi.resourceUid}</div></td>
             <td>{mi.name}<div class="mono small muted">{mi.principalId}</div></td>
@@ -70,6 +78,7 @@
         {/each}
       </tbody>
     </table></div>
+    <Pagination page={identitiesPage} pageSize={identitiesPageSize} total={(app.managedIdentities || []).length} label="identités" onprev={() => (identitiesPage = Math.max(1, identitiesPage - 1))} onnext={() => (identitiesPage += 1)} />
   {/if}
 </section>
 

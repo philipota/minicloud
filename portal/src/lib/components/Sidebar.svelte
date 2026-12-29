@@ -19,6 +19,7 @@
     { key: "identityRoles", label: "Rôles & attributions", path: "/identity/roles", routes: ["identityRoles"], sub: true },
     { key: "identityManagedIdentities", label: "Identités managées", path: "/identity/managed-identities", routes: ["identityManagedIdentities"], sub: true },
     { key: "vault", label: "Coffre", path: "/vault", routes: ["vault"], sub: false },
+    { key: "vpn", label: "VPN", path: "/vpn", routes: ["vpn"], sub: false },
     { key: "platform", label: "Plateforme", path: "/platform/services", routes: ["platformServices"], sub: false },
     { key: "platformMessagingDNS", label: "Messagerie & DNS", path: "/platform/messaging-dns", routes: ["platformMessagingDNS"], sub: true },
     { key: "platformSettings", label: "Réglages", path: "/platform/settings", routes: ["platformSettings"], sub: true },

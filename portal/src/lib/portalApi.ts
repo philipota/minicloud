@@ -57,7 +57,7 @@ export class PortalApi {
     return data as T;
   }
 
-  get<T = any>(path: string): Promise<T> { return this.request<T>(path); }
+  get<T = any>(path: string, init?: RequestInit): Promise<T> { return this.request<T>(path, init); }
   post<T = any>(path: string, body?: any): Promise<T> { return this.request<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) }); }
   put<T = any>(path: string, body?: any): Promise<T> { return this.request<T>(path, { method: "PUT", body: body === undefined ? undefined : JSON.stringify(body) }); }
   patch<T = any>(path: string, body?: any): Promise<T> { return this.request<T>(path, { method: "PATCH", body: body === undefined ? undefined : JSON.stringify(body) }); }

@@ -2,6 +2,7 @@
   import ScreenHeader from "../components/ScreenHeader.svelte";
   import Tabs from "../components/Tabs.svelte";
   import Drawer from "../components/Drawer.svelte";
+  import Pagination from "../components/Pagination.svelte";
   import ErrorState from "../components/ErrorState.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -239,9 +240,11 @@
       <h3>Opérations</h3>
       {#if !app.resourceActivity.operations?.length}<div class="empty">Aucune opération.</div>
       {:else}<div class="table-wrap"><table class="table"><thead><tr><th>Type</th><th>Statut</th><th>Erreur</th></tr></thead><tbody>{#each app.resourceActivity.operations as op}<tr><td class="mono small">{op.kind}</td><td><span class="tag">{op.status}</span></td><td class="small">{op.error || "—"}</td></tr>{/each}</tbody></table></div>{/if}
+      <Pagination page={1} pageSize={app.resourceActivityPages?.operations?.limit ?? 25} total={app.resourceActivityPages?.operations?.total ?? app.resourceActivity.operations?.length ?? 0} hasMore={!!app.resourceActivityPages?.operations?.hasMore} loading={app.activityLoading} label="opérations" onloadmore={() => actions.loadMoreResourceActivity("operations")} />
       <h3 style="margin-top:1rem">Audit</h3>
       {#if !app.resourceActivity.audit?.length}<div class="empty">Aucun événement d'audit.</div>
       {:else}<div class="table-wrap"><table class="table"><thead><tr><th>Action</th><th>Résultat</th><th>Date</th></tr></thead><tbody>{#each app.resourceActivity.audit as ev}<tr><td class="mono small">{ev.action}</td><td><span class="tag">{ev.result}</span></td><td class="small">{ev.createdAt ? new Date(ev.createdAt).toLocaleString("fr-FR") : "—"}</td></tr>{/each}</tbody></table></div>{/if}
+      <Pagination page={1} pageSize={app.resourceActivityPages?.audit?.limit ?? 25} total={app.resourceActivityPages?.audit?.total ?? app.resourceActivity.audit?.length ?? 0} hasMore={!!app.resourceActivityPages?.audit?.hasMore} loading={app.activityLoading} label="événements" onloadmore={() => actions.loadMoreResourceActivity("audit")} />
     </section>
   {/if}
 {/if}

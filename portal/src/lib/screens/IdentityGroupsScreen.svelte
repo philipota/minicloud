@@ -1,6 +1,7 @@
 <script lang="ts">
   import Drawer from "../components/Drawer.svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import Pagination from "../components/Pagination.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -10,6 +11,12 @@
   let newGroup = $state("");
   let selectedGroup = $state<any>(null);
   let principalToAdd = $state("");
+  let groupsPage = $state(1);
+  const groupsPageSize = 10;
+  const pagedGroups = $derived((app.principalGroups || []).slice((groupsPage - 1) * groupsPageSize, groupsPage * groupsPageSize));
+  $effect(() => {
+    if (groupsPage > 1 && (groupsPage - 1) * groupsPageSize >= (app.principalGroups || []).length) groupsPage = 1;
+  });
   const selectedMembers = $derived(selectedGroup ? (app.principalGroups.find((g: any) => g.uid === selectedGroup.uid)?.members || selectedGroup.members || []) : []);
   async function create() {
     if (!newGroup.trim()) return;
@@ -37,13 +44,14 @@
 <ScreenHeader eyebrow="Identité & accès" title="Groupes" description="Groupes locaux MiniCloud et groupes de claims OIDC." actionLabel={canManage ? "Créer un groupe" : ""} onaction={canManage ? () => (createOpen = true) : undefined} />
 
 <section class="panel panel-pad">
+  {#if app.sectionLoading?.identityGroups}<p class="muted">Chargement des groupes…</p>{/if}
   {#if !app.principalGroups.length}
     <EmptyState title="Aucun groupe" description="Créez un groupe local pour regrouper utilisateurs, services et identités managées.">{#if canManage}<button class="btn btn-primary" onclick={() => (createOpen = true)}>Créer un groupe</button>{/if}</EmptyState>
   {:else}
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Nom</th><th>Membres</th><th>Source</th><th></th></tr></thead>
       <tbody>
-        {#each app.principalGroups as group}
+        {#each pagedGroups as group}
           <tr>
             <td><strong>{group.name}</strong><div class="mono small muted">{group.uid}</div></td>
             <td>{(group.members || []).length}</td>
@@ -53,6 +61,7 @@
         {/each}
       </tbody>
     </table></div>
+    <Pagination page={groupsPage} pageSize={groupsPageSize} total={(app.principalGroups || []).length} label="groupes" onprev={() => (groupsPage = Math.max(1, groupsPage - 1))} onnext={() => (groupsPage += 1)} />
   {/if}
 </section>
 

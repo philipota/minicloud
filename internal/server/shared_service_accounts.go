@@ -30,10 +30,18 @@ func (s *Server) handleSharedServiceAccountsList(w http.ResponseWriter, r *http.
 		writeErr(w, 404, "not_found", "service partagé introuvable", nil)
 		return
 	}
+	page, err := parsePageRequest(r)
+	if err != nil {
+		writeErr(w, 400, "invalid_request", err.Error(), nil)
+		return
+	}
 	accounts, err := s.deps.Store.ListSharedServiceAccounts(r.Context(), ten.UID, serviceID)
 	if err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"service": serviceID, "items": accounts})
+	window, total := pageSlice(accounts, page)
+	resp := map[string]any{"service": serviceID, "items": window}
+	applyPageMeta(resp, page, len(window), total)
+	writeJSON(w, 200, resp)
 }

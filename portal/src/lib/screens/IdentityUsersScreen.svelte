@@ -1,6 +1,7 @@
 <script lang="ts">
   import Drawer from "../components/Drawer.svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import Pagination from "../components/Pagination.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -11,6 +12,12 @@
   let selectedUser = $state<any>(null);
   let editUser = $state({ name: "", email: "", disabled: false });
   let resetPassword = $state("");
+  let usersPage = $state(1);
+  const usersPageSize = 10;
+  const pagedUsers = $derived((app.localUsers || []).slice((usersPage - 1) * usersPageSize, usersPage * usersPageSize));
+  $effect(() => {
+    if (usersPage > 1 && (usersPage - 1) * usersPageSize >= (app.localUsers || []).length) usersPage = 1;
+  });
   function openUser(user: any) {
     selectedUser = user;
     editUser = { name: user.name || "", email: user.email || "", disabled: !!user.disabled };
@@ -46,13 +53,14 @@
 <ScreenHeader eyebrow="Identité & accès" title="Utilisateurs" description="Comptes locaux et fédérés de MiniCloud Identity." actionLabel={canManage ? "Créer un utilisateur" : ""} onaction={canManage ? () => (createOpen = true) : undefined} />
 
 <section class="panel panel-pad">
+  {#if app.sectionLoading?.identityUsers}<p class="muted">Chargement des utilisateurs…</p>{/if}
   {#if !app.localUsers.length}
     <EmptyState title="Aucun utilisateur" description="Créez un compte local ou connectez un fournisseur OIDC fédéré.">{#if canManage}<button class="btn btn-primary" onclick={() => (createOpen = true)}>Créer un utilisateur</button>{/if}</EmptyState>
   {:else}
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Utilisateur</th><th>Groupes</th><th>Type</th><th></th></tr></thead>
       <tbody>
-        {#each app.localUsers as user}
+        {#each pagedUsers as user}
           <tr>
             <td><strong>{user.name}</strong><div class="small muted">{user.email}</div></td>
             <td class="small">{(user.groups || []).join(", ") || "—"}</td>
@@ -62,6 +70,7 @@
         {/each}
       </tbody>
     </table></div>
+    <Pagination page={usersPage} pageSize={usersPageSize} total={(app.localUsers || []).length} label="utilisateurs" onprev={() => (usersPage = Math.max(1, usersPage - 1))} onnext={() => (usersPage += 1)} />
   {/if}
 </section>
 

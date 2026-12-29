@@ -119,19 +119,44 @@ func (s *Store) GetOperationByIdempotency(ctx context.Context, actor, targetUID,
 }
 
 func (s *Store) ListOperations(ctx context.Context, projectUID string) ([]domain.Operation, error) {
-	query := s.client.Operation.Query()
+	items, _, err := s.ListOperationsFilteredPage(ctx, projectUID, "", "", 0, 0)
+	return items, err
+}
+
+// ListOperationsFilteredPage lists operations newest first with optional
+// target/status filters. limit<=0 returns all matching rows; offset applies
+// when limit>0. total counts all matching rows before pagination.
+func (s *Store) ListOperationsFilteredPage(ctx context.Context, projectUID, targetUID, status string, limit, offset int) ([]domain.Operation, int, error) {
+	base := s.client.Operation.Query()
 	if projectUID != "" {
-		query = query.Where(operation.ProjectUIDEQ(projectUID))
+		base = base.Where(operation.ProjectUIDEQ(projectUID))
 	}
-	rows, err := query.Order(ent.Desc(operation.FieldCreatedAt)).All(ctx)
+	if targetUID != "" {
+		base = base.Where(operation.TargetUIDEQ(targetUID))
+	}
+	if status != "" {
+		base = base.Where(operation.StatusEQ(status))
+	}
+	total, err := base.Clone().Count(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	query := base.Order(ent.Desc(operation.FieldCreatedAt), ent.Desc(operation.FieldUID))
+	if limit > 0 {
+		if offset < 0 {
+			offset = 0
+		}
+		query = query.Limit(limit).Offset(offset)
+	}
+	rows, err := query.All(ctx)
+	if err != nil {
+		return nil, 0, err
 	}
 	out := make([]domain.Operation, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, operationFromEnt(row))
 	}
-	return out, nil
+	return out, total, nil
 }
 
 func (s *Store) UpdateOperationStatus(ctx context.Context, uid, status string, progress int, errText string) error {

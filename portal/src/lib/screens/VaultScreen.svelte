@@ -1,6 +1,7 @@
 <script lang="ts">
   import Drawer from "../components/Drawer.svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import Pagination from "../components/Pagination.svelte";
   import EmptyState from "../components/EmptyState.svelte";
 
   let { ctrl }: { ctrl: any } = $props();
@@ -24,6 +25,12 @@
   let historyOpen = $state(false);
   let historySet = $state<any>(null);
   let historyItems = $state<any[]>([]);
+  let vaultPage = $state(1);
+  const vaultPageSize = 10;
+  const pagedVaultSets = $derived((app.vaultSets || []).slice((vaultPage - 1) * vaultPageSize, vaultPage * vaultPageSize));
+  $effect(() => {
+    if (vaultPage > 1 && (vaultPage - 1) * vaultPageSize >= (app.vaultSets || []).length) vaultPage = 1;
+  });
 
   function entriesToRows(entries: Record<string, string> | undefined) {
     const rows = Object.entries(entries || {}).map(([key, value]) => ({ key, value: String(value) }));
@@ -89,13 +96,14 @@
 <ScreenHeader eyebrow="Coffre" title="Coffre de secrets" description="Secret sets chiffrés par MiniCloud : AES-256-GCM, AAD liée au coffre, rotation de clé et historique versionné." actionLabel={canWrite ? "Créer un coffre" : ""} onaction={canWrite ? () => (createOpen = true) : undefined} />
 
 <section class="panel panel-pad">
+  {#if app.sectionLoading?.vault}<p class="muted">Chargement du coffre…</p>{/if}
   {#if !app.vaultSets.length}
     <EmptyState title="Aucun coffre" description="Créez un secret set pour stocker des identifiants, jetons ou notes structurées.">{#if canWrite}<button class="btn btn-primary" onclick={() => (createOpen = true)}>Créer un coffre</button>{/if}</EmptyState>
   {:else}
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Coffre</th><th>Entrées</th><th>Clé</th><th>Version</th><th>Mis à jour</th><th></th></tr></thead>
       <tbody>
-        {#each app.vaultSets as v}
+        {#each pagedVaultSets as v}
           <tr>
             <td><strong>{v.name}</strong><div class="small muted mono">{v.uid}</div></td>
             <td>{v.entryCount}</td>
@@ -112,6 +120,7 @@
         {/each}
       </tbody>
     </table></div>
+    <Pagination page={vaultPage} pageSize={vaultPageSize} total={(app.vaultSets || []).length} label="coffres" onprev={() => (vaultPage = Math.max(1, vaultPage - 1))} onnext={() => (vaultPage += 1)} />
   {/if}
 </section>
 

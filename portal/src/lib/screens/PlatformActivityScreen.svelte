@@ -2,6 +2,7 @@
   import Drawer from "../components/Drawer.svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
   import Tabs from "../components/Tabs.svelte";
+  import Pagination from "../components/Pagination.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -40,6 +41,7 @@
             {/each}
           </tbody>
         </table></div>
+        <Pagination page={1} pageSize={app.activityOpsPage?.limit ?? 25} total={app.activityOpsPage?.total ?? operations.length} hasMore={!!app.activityOpsPage?.hasMore} loading={app.activityLoading} label="opérations" onloadmore={() => actions.loadMoreActivity("operations")} />
       {/if}
     {:else}
       {#if !audit.length}<div class="empty">Aucun événement d'audit.</div>
@@ -52,6 +54,7 @@
             {/each}
           </tbody>
         </table></div>
+        <Pagination page={1} pageSize={app.activityAuditPage?.limit ?? 25} total={app.activityAuditPage?.total ?? audit.length} hasMore={!!app.activityAuditPage?.hasMore} loading={app.activityLoading} label="événements" onloadmore={() => actions.loadMoreActivity("audit")} />
       {/if}
     {/if}
   {/if}

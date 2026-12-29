@@ -1,5 +1,6 @@
 <script lang="ts">
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import Pagination from "../components/Pagination.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -29,6 +30,8 @@
     return s === "succeeded" ? "ok" : s === "failed" ? "danger" : "warn";
   }
   function runSearch() { void actions.searchResources(query, app.resourceTypeFilter); }
+  const pageTotal = $derived(app.resourcePage?.total ?? rows.length);
+  const pageLimit = $derived(app.resourcePage?.limit ?? 25);
 </script>
 
 <ScreenHeader eyebrow="Ressources" title="Explorateur" description="Rechercher, filtrer et ouvrir une ressource." actionLabel={canWrite ? "Créer une ressource" : ""} onaction={canWrite ? () => actions.navigate("/resources/new") : undefined} />
@@ -36,7 +39,7 @@
 <section class="panel panel-pad">
   <div class="row" style="margin-bottom:1rem">
     <input class="input" style="max-width:320px" placeholder="Rechercher par nom ou UUID…" bind:value={query} oninput={runSearch} aria-label="Rechercher une ressource" />
-    <select class="input" style="max-width:220px" aria-label="Filtrer par type" value={app.resourceTypeFilter} onchange={(e) => actions.searchResources(query, (e.currentTarget as HTMLSelectElement).value)}>
+    <select class="input" style="max-width:220px" aria-label="Filtrer par type" value={app.resourceTypeFilter} onchange={(e) => actions.searchResources(query, (e.currentTarget as HTMLSelectElement).value, { debounce: false })}>
       <option value="">Tous les types</option>
       {#each types as t}<option value={t.value}>{t.label}</option>{/each}
     </select>
@@ -80,5 +83,6 @@
         {/each}
       </tbody>
     </table></div>
+    <Pagination page={1} pageSize={pageLimit} total={pageTotal} hasMore={!!app.resourcePage?.hasMore} loading={app.resourcesLoading} label="ressources" onloadmore={() => actions.loadMoreResources()} />
   {/if}
 </section>

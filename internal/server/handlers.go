@@ -565,8 +565,27 @@ func (s *Server) handleOperationsList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = ten
-	list, _ := s.deps.Ops.List(r.Context(), proj.UID)
-	writeJSON(w, 200, map[string]any{"items": list})
+	page, err := parsePageRequest(r)
+	if err != nil {
+		writeErr(w, 400, "invalid_request", err.Error(), nil)
+		return
+	}
+	q := r.URL.Query()
+	targetUID := strings.TrimSpace(q.Get("targetUid"))
+	status := strings.TrimSpace(q.Get("status"))
+	if !page.Enabled && targetUID == "" && status == "" {
+		list, _ := s.deps.Ops.List(r.Context(), proj.UID)
+		writeJSON(w, 200, map[string]any{"items": list})
+		return
+	}
+	limit, offset := 0, 0
+	if page.Enabled {
+		limit, offset = page.Limit, page.Offset
+	}
+	list, total, _ := s.deps.Store.ListOperationsFilteredPage(r.Context(), proj.UID, targetUID, status, limit, offset)
+	resp := map[string]any{"items": list}
+	applyPageMeta(resp, page, len(list), total)
+	writeJSON(w, 200, resp)
 }
 func (s *Server) handleAuditList(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.principal(r)
@@ -577,8 +596,21 @@ func (s *Server) handleAuditList(w http.ResponseWriter, r *http.Request) {
 	if s.forbid(w, p, rbac.ActionAuditRead, rbac.Scope{Type: domain.ScopeProject, TenantUID: ten.UID, ProjectUID: proj.UID}) {
 		return
 	}
-	list, _ := s.deps.Audit.List(r.Context(), ten.UID, proj.UID, 100)
-	writeJSON(w, 200, map[string]any{"items": list})
+	page, err := parsePageRequest(r)
+	if err != nil {
+		writeErr(w, 400, "invalid_request", err.Error(), nil)
+		return
+	}
+	targetUID := strings.TrimSpace(r.URL.Query().Get("targetUid"))
+	if !page.Enabled {
+		list, _, _ := s.deps.Store.ListAuditFilteredPage(r.Context(), ten.UID, proj.UID, targetUID, 100, 0)
+		writeJSON(w, 200, map[string]any{"items": list})
+		return
+	}
+	list, total, _ := s.deps.Store.ListAuditFilteredPage(r.Context(), ten.UID, proj.UID, targetUID, page.Limit, page.Offset)
+	resp := map[string]any{"items": list}
+	applyPageMeta(resp, page, len(list), total)
+	writeJSON(w, 200, resp)
 }
 func (s *Server) handleSPCreate(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.principal(r)
@@ -823,7 +855,15 @@ func (s *Server) handleSPList(w http.ResponseWriter, r *http.Request) {
 			out = append(out, pr)
 		}
 	}
-	writeJSON(w, 200, map[string]any{"items": out})
+	page, err := parsePageRequest(r)
+	if err != nil {
+		writeErr(w, 400, "invalid_request", err.Error(), nil)
+		return
+	}
+	sliced, total := pageSlice(out, page)
+	resp := map[string]any{"items": sliced}
+	applyPageMeta(resp, page, len(sliced), total)
+	writeJSON(w, 200, resp)
 }
 func (s *Server) handleSPDelete(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.principal(r)
@@ -856,8 +896,16 @@ func (s *Server) handleRoleAssignList(w http.ResponseWriter, r *http.Request) {
 	if s.forbid(w, p, rbac.ActionRBACManage, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
 		return
 	}
+	page, err := parsePageRequest(r)
+	if err != nil {
+		writeErr(w, 400, "invalid_request", err.Error(), nil)
+		return
+	}
 	list, _ := s.deps.Store.ListRoleAssignments(r.Context(), ten.UID)
-	writeJSON(w, 200, map[string]any{"items": list})
+	sliced, total := pageSlice(list, page)
+	resp := map[string]any{"items": sliced}
+	applyPageMeta(resp, page, len(sliced), total)
+	writeJSON(w, 200, resp)
 }
 func (s *Server) handleRoleAssignDelete(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.principal(r)

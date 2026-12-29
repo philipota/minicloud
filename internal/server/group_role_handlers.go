@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"net/http"
+	"sort"
 	"strings"
 
 	"github.com/philipota/minicloud/internal/domain"
@@ -132,6 +133,11 @@ func (s *Server) handlePrincipalGroupsList(w http.ResponseWriter, r *http.Reques
 	if s.forbid(w, p, rbac.ActionSettingsRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
 		return
 	}
+	page, err := parsePageRequest(r)
+	if err != nil {
+		writeErr(w, 400, "invalid_request", err.Error(), nil)
+		return
+	}
 	groups, err := s.deps.Store.ListGroups(r.Context(), ten.UID)
 	if err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
@@ -142,27 +148,49 @@ func (s *Server) handlePrincipalGroupsList(w http.ResponseWriter, r *http.Reques
 		Members []domain.Principal `json:"members"`
 		Source  string             `json:"source"`
 	}
+	principals, _ := s.deps.Store.ListPrincipals(r.Context(), ten.UID)
+	byUID := make(map[string]domain.Principal, len(principals))
 	claimGroups := map[string]bool{}
-	if principals, err := s.deps.Store.ListPrincipals(r.Context(), ten.UID); err == nil {
-		for _, principal := range principals {
-			if principal.Kind == "group" {
-				continue
-			}
-			for _, name := range principal.Groups {
-				claimGroups[strings.TrimSpace(name)] = true
-			}
+	for _, principal := range principals {
+		byUID[principal.UID] = principal
+		if principal.Kind == "group" {
+			continue
+		}
+		for _, name := range principal.Groups {
+			claimGroups[strings.TrimSpace(name)] = true
 		}
 	}
-	out := make([]groupView, 0, len(groups))
-	for _, g := range groups {
-		members, _ := s.deps.Store.ListGroupMembers(r.Context(), g.UID)
+	edges, _ := s.deps.Store.ListGroupMemberEdges(r.Context())
+	membersByGroup := map[string][]domain.Principal{}
+	for _, edge := range edges {
+		if g, ok := byUID[edge.GroupUID]; !ok || g.Kind != "group" {
+			continue
+		}
+		member, ok := byUID[edge.PrincipalUID]
+		if !ok {
+			continue
+		}
+		membersByGroup[edge.GroupUID] = append(membersByGroup[edge.GroupUID], member)
+	}
+	for uid := range membersByGroup {
+		sort.Slice(membersByGroup[uid], func(i, j int) bool { return membersByGroup[uid][i].Name < membersByGroup[uid][j].Name })
+	}
+	window, total := pageSlice(groups, page)
+	out := make([]groupView, 0, len(window))
+	for _, g := range window {
+		members := membersByGroup[g.UID]
+		if members == nil {
+			members = []domain.Principal{}
+		}
 		source := "local"
 		if claimGroups[g.Name] {
 			source = "mixed"
 		}
 		out = append(out, groupView{Principal: g, Members: members, Source: source})
 	}
-	writeJSON(w, 200, map[string]any{"items": out})
+	resp := map[string]any{"items": out}
+	applyPageMeta(resp, page, len(out), total)
+	writeJSON(w, 200, resp)
 }
 
 func (s *Server) handlePrincipalGroupCreate(w http.ResponseWriter, r *http.Request) {

@@ -14,6 +14,7 @@ export type RouteName =
   | "identityRoles"
   | "identityManagedIdentities"
   | "vault"
+  | "vpn"
   | "platformServices"
   | "platformMessagingDNS"
   | "platformSettings"
@@ -29,6 +30,7 @@ export type Route = {
   mode?: "logical" | "cloud";
   q?: string;
   type?: string;
+  service?: string;
 };
 
 function safeDecode(value: string): string {
@@ -53,7 +55,8 @@ export function parseLocation(pathname: string, search = ""): Route {
   if (path === "/identity/roles") return { name: "identityRoles" };
   if (path === "/identity/managed-identities") return { name: "identityManagedIdentities" };
   if (path === "/vault" || path === "/vault/sets") return { name: "vault" };
-  if (path === "/platform/services") return { name: "platformServices" };
+  if (path === "/vpn" || path === "/platform/vpn") return { name: "vpn" };
+  if (path === "/platform/services") return { name: "platformServices", service: params.get("service") || "" };
   if (path === "/platform/messaging-dns") return { name: "platformMessagingDNS" };
   if (path === "/platform/settings") return { name: "platformSettings" };
   if (path === "/platform/activity") return { name: "platformActivity" };
@@ -85,7 +88,10 @@ export function routeToPath(route: Route): string {
     case "identityRoles": return "/identity/roles";
     case "identityManagedIdentities": return "/identity/managed-identities";
     case "vault": return "/vault";
-    case "platformServices": return "/platform/services";
+    case "vpn": return "/vpn";
+    case "platformServices":
+      if (route.service) params.set("service", route.service);
+      return params.toString() ? `/platform/services?${params.toString()}` : "/platform/services";
     case "platformMessagingDNS": return "/platform/messaging-dns";
     case "platformSettings": return "/platform/settings";
     case "platformActivity": return "/platform/activity";
@@ -101,6 +107,7 @@ export function legacyRedirect(pathname: string, search = ""): string | null {
     "/projects": "/organization/projects",
     "/catalog": "/resources/new",
     "/platform": "/platform/services",
+    "/platform/vpn": "/vpn",
     "/settings": "/platform/settings",
     "/identity": "/identity/users",
     "/activity": "/platform/activity",
@@ -127,6 +134,7 @@ export function sectionForRoute(name: RouteName): string {
     case "identityRoles":
     case "identityManagedIdentities": return "identity";
     case "vault": return "vault";
+    case "vpn": return "vpn";
     case "platformMessagingDNS": return "platformMessagingDNS";
     case "account": return "account";
     default: return "platform";
@@ -150,6 +158,7 @@ export function routeTitle(name: RouteName): string {
     identityRoles: "Rôles & attributions",
     identityManagedIdentities: "Identités managées",
     vault: "Coffre",
+    vpn: "VPN",
     platformServices: "Services MiniCloud",
     platformMessagingDNS: "Messagerie & DNS",
     platformSettings: "Réglages",

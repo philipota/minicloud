@@ -107,12 +107,31 @@ func (s *Server) handleJobsList(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "unavailable", "planificateur de jobs indisponible", nil)
 		return
 	}
+	runsPage, err := parsePageRequestWith(r, "runsLimit", "runsOffset", "runsCursor")
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid_request", err.Error(), nil)
+		return
+	}
+	if !runsPage.Enabled {
+		runsPage, err = parsePageRequest(r)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid_request", err.Error(), nil)
+			return
+		}
+	}
 	defs, err := s.deps.Jobs.ListForTenant(r.Context(), p.TenantUID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal_error", jobs.SanitizeError(err), nil)
 		return
 	}
-	runs, err := s.deps.Jobs.ListRunsForTenant(r.Context(), p.TenantUID, "", "", 50)
+	q := r.URL.Query()
+	jobName := strings.TrimSpace(q.Get("job"))
+	scopeKey := strings.TrimSpace(q.Get("scope"))
+	runsLimit, runsOffset := 50, 0
+	if runsPage.Enabled {
+		runsLimit, runsOffset = runsPage.Limit, runsPage.Offset
+	}
+	runs, runsTotal, err := s.deps.Store.ListJobRunsForTenantPage(r.Context(), p.TenantUID, jobName, scopeKey, runsLimit, runsOffset)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal_error", jobs.SanitizeError(err), nil)
 		return
@@ -125,7 +144,21 @@ func (s *Server) handleJobsList(w http.ResponseWriter, r *http.Request) {
 	for _, run := range runs {
 		recentRuns = append(recentRuns, jobRunToView(run))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "runs": recentRuns})
+	resp := map[string]any{"items": items, "runs": recentRuns}
+	if runsPage.Enabled {
+		hasMore := runsPage.Offset+len(runs) < runsTotal
+		resp["runsTotal"] = runsTotal
+		resp["runsHasMore"] = hasMore
+		resp["runsLimit"] = runsPage.Limit
+		resp["runsOffset"] = runsPage.Offset
+		if hasMore {
+			resp["runsNextCursor"] = encodePageCursor(runsPage.Offset + len(runs))
+		}
+		resp["runsPage"] = map[string]any{
+			"limit": runsPage.Limit, "offset": runsPage.Offset, "count": len(runs), "hasMore": hasMore,
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleJobRun(w http.ResponseWriter, r *http.Request) {

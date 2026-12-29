@@ -350,64 +350,7 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 func (s *Server) allowed(p auth.Principal, action rbac.Action, scope rbac.Scope) bool {
-	if p.Kind == "managed_identity" && rbac.IsForbiddenForManagedIdentity(action) {
-		return false
-	}
-	// App-only managed-identity tokens authorize through RBAC assignments and
-	// not through delegated OAuth scopes.
-	if p.ClientID != "" && p.Kind != "managed_identity" && !auth.ScopeAllowsAction(p.Scopes, string(action)) {
-		return false
-	}
-	ctx := context.Background()
-	if pr, err := s.deps.Store.GetPrincipal(ctx, p.UID); err != nil || pr.Disabled {
-		return false
-	}
-	assignments, err := s.deps.Store.ListRoleAssignmentsFor(ctx, p.UID)
-	if err != nil {
-		return false
-	}
-	seen := map[string]bool{}
-	for _, a := range assignments {
-		seen[a.UID] = true
-	}
-	addAssignments := func(uid string) {
-		list, _ := s.deps.Store.ListRoleAssignmentsFor(ctx, uid)
-		for _, a := range list {
-			if !seen[a.UID] {
-				assignments = append(assignments, a)
-				seen[a.UID] = true
-			}
-		}
-	}
-	effectiveGroups, gerr := s.deps.Store.EffectiveGroups(ctx, p.TenantUID, p.UID)
-	if gerr != nil {
-		effectiveGroups = p.Groups
-	}
-	for _, g := range effectiveGroups {
-		if local, err := s.deps.Store.GetGroupByName(ctx, p.TenantUID, g); err == nil {
-			addAssignments(local.UID)
-		}
-		// Compatibilité avec les assignments historiques stockés par nom de groupe.
-		if all, err := s.deps.Store.ListRoleAssignments(ctx, p.TenantUID); err == nil {
-			for _, a := range all {
-				if a.PrincipalUID == g && !seen[a.UID] {
-					assignments = append(assignments, a)
-					seen[a.UID] = true
-				}
-			}
-		}
-	}
-	customRoles := map[string][]rbac.Action{}
-	if defs, err := s.deps.Store.ListRoleDefinitionsForTenant(ctx, p.TenantUID); err == nil {
-		for _, d := range defs {
-			perms := make([]rbac.Action, 0, len(d.Permissions))
-			for _, perm := range d.Permissions {
-				perms = append(perms, rbac.Action(perm))
-			}
-			customRoles[d.Name] = perms
-		}
-	}
-	return rbac.AuthorizeWithRoles(assignments, p.Groups, action, scope, customRoles)
+	return s.loadAuthz(context.Background(), p).can(action, scope)
 }
 func (s *Server) forbid(w http.ResponseWriter, p auth.Principal, action rbac.Action, scope rbac.Scope) bool {
 	if s.allowed(p, action, scope) {

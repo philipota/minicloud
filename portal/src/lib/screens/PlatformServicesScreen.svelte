@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import Pagination from "../components/Pagination.svelte";
   import { normalizeWireGuardConfig, validateWireGuardConfig, wireGuardQrSvg } from "../wireguard";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -9,10 +10,21 @@
   onMount(() => {
     void actions.loadJobs();
   });
-  const jobs = $derived(app.jobs || []);
   let selectedId = $state("");
   let selectedEndpoint = $state("");
   let meetingTitle = $state("");
+  let accountsPage = $state(1);
+  let meetingsPage = $state(1);
+  let jobsPage = $state(1);
+  let runsPage = $state(1);
+  const accountsPageSize = 10;
+  const meetingsPageSize = 10;
+  const jobsPageSize = 10;
+  const runsPageSize = 10;
+  const jobs = $derived(app.jobs || []);
+  const pagedJobs = $derived(jobs.slice((jobsPage - 1) * jobsPageSize, jobsPage * jobsPageSize));
+  const runs = $derived(app.jobRuns || []);
+  const pagedRuns = $derived(runs.slice((runsPage - 1) * runsPageSize, runsPage * runsPageSize));
   const selectedConfig = $derived((app.sharedConfigs && selectedId ? app.sharedConfigs[selectedId] : null) || null);
   let configEnabled = $state(true);
   let configAutoProvision = $state(true);
@@ -53,21 +65,38 @@
   const selectedAccounts = $derived((app.sharedAccounts && selectedId ? app.sharedAccounts[selectedId] : []) || []);
   const sharedAccessItems = $derived(app.sharedAccess || []);
   const meetings = $derived(app.sharedMeetings || []);
+  const pagedMeetings = $derived(meetings.slice((meetingsPage - 1) * meetingsPageSize, meetingsPage * meetingsPageSize));
+  const pagedAccounts = $derived(selectedAccounts.slice((accountsPage - 1) * accountsPageSize, accountsPage * accountsPageSize));
   const isSharedService = $derived(sharedServiceIds.includes(selectedId));
+  $effect(() => {
+    selectedId;
+    accountsPage = 1;
+  });
+  $effect(() => {
+    if (selectedId === "vpn") void actions.loadVpn();
+  });
   const allowedLabel = $derived.by(() => accessLabel(selectedAccess));
   const rights = $derived.by(() => rightLabels(selectedAccess));
   $effect(() => {
-    if (!selectedId && app.platformServices?.length) {
-      const requested = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("service") || "" : "";
+    if (!app.platformServices?.length) return;
+    const requested = app.route?.service || (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("service") || "" : "");
+    if (!selectedId) {
       const matched = requested ? app.platformServices.find((s: any) => s.id === requested) : null;
       const first = matched || app.platformServices[0];
       selectedId = first.id;
       selectedEndpoint = first.endpoints?.[0] || "";
+    } else if (requested && requested !== selectedId) {
+      const matched = app.platformServices.find((s: any) => s.id === requested);
+      if (matched) {
+        selectedId = matched.id;
+        selectedEndpoint = matched.endpoints?.[0] || "";
+      }
     }
   });
   function selectService(svc: any) {
     selectedId = svc.id;
     selectedEndpoint = svc.endpoints?.[0] || "";
+    actions.selectPlatformService?.(svc.id);
   }
   function selectAccessService(serviceId: string) {
     const svc = (app.platformServices || []).find((s: any) => s.id === serviceId);
@@ -135,6 +164,7 @@
 
 <div class="row" style="margin-bottom:1rem">
   <button class="btn" onclick={() => actions.navigate("/platform/messaging-dns")}>Messagerie &amp; DNS</button>
+  <button class="btn" onclick={() => actions.navigate("/vpn")}>VPN</button>
 </div>
 
 <div class="grid cols-2">
@@ -280,7 +310,7 @@
             <div class="table-wrap"><table class="table">
               <thead><tr><th>Principal</th><th>Identifiant externe</th><th>État</th><th>Dernière synchro</th></tr></thead>
               <tbody>
-                {#each selectedAccounts as account}
+                {#each pagedAccounts as account}
                   <tr>
                     <td class="mono small">{account.principalUid || "—"}</td>
                     <td class="mono small break">{account.externalId || "—"}</td>
@@ -290,6 +320,7 @@
                 {/each}
               </tbody>
             </table></div>
+            <Pagination page={accountsPage} pageSize={accountsPageSize} total={selectedAccounts.length} label="comptes" onprev={() => (accountsPage = Math.max(1, accountsPage - 1))} onnext={() => (accountsPage += 1)} />
           {/if}
         </div>
       {/if}
@@ -332,7 +363,7 @@
             <div class="empty">Aucune réunion pour ce tenant.</div>
           {:else}
             <div class="stack" style="gap:8px">
-              {#each meetings as meeting}
+              {#each pagedMeetings as meeting}
                 <div class="panel panel-pad">
                   <div class="row" style="justify-content:space-between;align-items:center">
                     <strong>{meeting.title || meeting.room}</strong>
@@ -355,6 +386,7 @@
                 </div>
               {/each}
             </div>
+            <Pagination page={meetingsPage} pageSize={meetingsPageSize} total={meetings.length} label="réunions" onprev={() => (meetingsPage = Math.max(1, meetingsPage - 1))} onnext={() => (meetingsPage += 1)} />
           {/if}
           {#if app.selectedMeeting}
             <div class="panel panel-pad" style="margin-top:.75rem">
@@ -409,8 +441,10 @@
 
       {#if selected.id === "vpn"}
         <div class="panel panel-pad" style="margin-top:1rem">
-          <p class="eyebrow">Accès VPN self-service</p>
-          <h3>État VPN</h3>
+          <div class="section-head">
+            <div><p class="eyebrow">Accès VPN self-service</p><h3>État VPN</h3></div>
+            <button class="btn btn-sm" onclick={() => actions.navigate("/vpn")}>Ouvrir l'écran VPN dédié</button>
+          </div>
           <dl class="kv">
             <dt>Permission</dt><dd><span class={`tag ${accessAllowed(vpnAccess) ? "ok" : "warn"}`}>{accessAllowed(vpnAccess) ? "Autorisée" : "Requise"}</span></dd>
             <dt>Connexion</dt><dd><span class={`tag ${vpnAccess?.canConnect ? "ok" : "warn"}`}>{vpnAccess?.canConnect ? "Autorisée" : "Refusée"}</span></dd>
@@ -420,7 +454,11 @@
           {#if vpnAccounts.length}
             <p class="small muted mono" style="margin-top:.5rem">{vpnAccounts[0].externalId || "—"}</p>
           {/if}
-          {#if vpnAccess?.canConnect}
+          {#if app.me?.kind !== "user"}
+            <div class="alert" role="status" style="margin-top:.75rem">
+              <strong>Compte de service</strong> — la gestion des pairs VPN personnels est réservée aux comptes utilisateur. Ouvrez l'écran VPN pour plus de détails.
+            </div>
+          {:else if vpnAccess?.canConnect}
             <div class="panel panel-pad" style="margin-top:1rem">
               <div class="section-head">
                 <div><p class="eyebrow">WireGuard</p><h4>Mes pairs personnels</h4></div>
@@ -502,7 +540,7 @@
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Job</th><th>Portée</th><th>Statut</th><th>Intervalle</th><th>Prochaine exécution</th><th>Dernière erreur</th><th></th></tr></thead>
       <tbody>
-        {#each jobs as job}
+        {#each pagedJobs as job}
           <tr>
             <td class="mono small">{job.jobName}</td>
             <td class="mono small">{job.scopeKey || "platform"}</td>
@@ -520,13 +558,14 @@
         {/each}
       </tbody>
     </table></div>
+    <Pagination page={jobsPage} pageSize={jobsPageSize} total={jobs.length} label="jobs" onprev={() => (jobsPage = Math.max(1, jobsPage - 1))} onnext={() => (jobsPage += 1)} />
   {/if}
   {#if app.jobRuns?.length}
     <h3 style="margin-top:1rem">Runs récents</h3>
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Run</th><th>Job</th><th>Portée</th><th>Déclencheur</th><th>Statut</th><th>Créé</th><th>Erreur</th></tr></thead>
       <tbody>
-        {#each app.jobRuns.slice(0, 10) as run}
+        {#each pagedRuns as run}
           <tr>
             <td class="mono small">{run.uid}</td>
             <td class="mono small">{run.jobName}</td>
@@ -539,6 +578,7 @@
         {/each}
       </tbody>
     </table></div>
+    <Pagination page={runsPage} pageSize={runsPageSize} total={runs.length} label="runs" onprev={() => (runsPage = Math.max(1, runsPage - 1))} onnext={() => (runsPage += 1)} />
   {/if}
 </section>
 
