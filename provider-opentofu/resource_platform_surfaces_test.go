@@ -92,6 +92,12 @@ func TestSharedServiceMeetAndCloudProviderSurfaces(t *testing.T) {
 	mux.HandleFunc("/api/v1/tenants/acme/shared-services/vpn/config", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(t, w, 200, map[string]any{"service": "vpn", "version": 1, "enabled": true, "autoProvision": true, "config": map[string]any{"enabled": true, "autoProvision": true}})
 	})
+	mux.HandleFunc("/api/v1/tenants/acme/shared-services/gotify/config", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(t, w, 200, map[string]any{"service": "gotify", "version": 1, "enabled": true, "autoProvision": true, "config": map[string]any{"enabled": true, "autoProvision": true}})
+	})
+	mux.HandleFunc("/api/v1/tenants/acme/shared-services/ntfy/config", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(t, w, 200, map[string]any{"service": "ntfy", "version": 1, "enabled": true, "autoProvision": true, "config": map[string]any{"enabled": true, "autoProvision": true}})
+	})
 	mux.HandleFunc("/api/v1/tenants/acme/shared-services/meet/meetings", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			raw, _ := io.ReadAll(r.Body)
@@ -265,7 +271,7 @@ func TestSharedServiceMeetAndCloudProviderSurfaces(t *testing.T) {
 	// Shared service configs data source.
 	ds := p.DataSourcesMap["minicloud_shared_service_configs"]
 	dd := schema.TestResourceDataRaw(t, ds.Schema, map[string]any{})
-	if diags := ds.ReadContext(ctx, dd, meta); diags.HasError() || len(dd.Get("services").([]any)) != 4 {
+	if diags := ds.ReadContext(ctx, dd, meta); diags.HasError() || len(dd.Get("services").([]any)) != 6 {
 		t.Fatalf("configs ds id=%q diags=%v", dd.Id(), diags)
 	}
 

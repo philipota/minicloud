@@ -18,6 +18,7 @@ import (
 	"github.com/philipota/minicloud/internal/operations"
 	"github.com/philipota/minicloud/internal/resources"
 	"github.com/philipota/minicloud/internal/settings"
+	"github.com/philipota/minicloud/internal/sharedservices"
 	"github.com/philipota/minicloud/internal/store"
 )
 
@@ -30,6 +31,7 @@ type Deps struct {
 	Catalog        *catalog.Registry
 	Credentials    CredentialLeaseCleaner
 	SharedServices SharedServiceRuntime
+	Secrets        sharedservices.SecretDeleter
 	DBStudio       DBStudioRuntime
 	Jobs           *jobs.Scheduler
 }

@@ -31,6 +31,23 @@ func envCSV(key string) []string {
 	return out
 }
 
+// envSecret reads a secret from the environment or from <KEY>_FILE. Values
+// read here are never logged or embedded into error messages.
+func envSecret(key string) string {
+	if value := envTrim(key); value != "" {
+		return value
+	}
+	path := envTrim(key + "_FILE")
+	if path == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
+}
+
 // RuntimeConfigFromEnv builds the shared-service adapter configuration from
 // the deployment environment. Callers that inject an embedded backend can
 // override a service block before passing it to NewRuntime.
@@ -54,6 +71,20 @@ func RuntimeConfigFromEnv() RuntimeConfig {
 		},
 		Git: GitConfig{
 			HTTP: HTTPOptions{BaseURL: envTrim("MINICLOUD_GIT_BACKEND_URL"), BearerToken: envTrim("MINICLOUD_GIT_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_GIT_CA_PEM"))},
+		},
+		Gotify: GotifyConfig{
+			HTTP:                HTTPOptions{BaseURL: envTrim("MINICLOUD_GOTIFY_BACKEND_URL"), CAPEM: []byte(envTrim("MINICLOUD_GOTIFY_CA_PEM")), CAFile: envTrim("MINICLOUD_GOTIFY_CA_FILE")},
+			AdminUser:           envTrim("MINICLOUD_GOTIFY_ADMIN_USER"),
+			AdminPassword:       envSecret("MINICLOUD_GOTIFY_ADMIN_PASSWORD"),
+			AdminPasswordSecret: envTrim("MINICLOUD_GOTIFY_ADMIN_PASSWORD_SECRET"),
+			PublicURL:           envTrim("MINICLOUD_GOTIFY_PUBLIC_URL"),
+		},
+		Ntfy: NtfyConfig{
+			HTTP:                HTTPOptions{BaseURL: envTrim("MINICLOUD_NTFY_BACKEND_URL"), CAPEM: []byte(envTrim("MINICLOUD_NTFY_CA_PEM")), CAFile: envTrim("MINICLOUD_NTFY_CA_FILE")},
+			AdminUser:           envTrim("MINICLOUD_NTFY_ADMIN_USER"),
+			AdminPassword:       envSecret("MINICLOUD_NTFY_ADMIN_PASSWORD"),
+			AdminPasswordSecret: envTrim("MINICLOUD_NTFY_ADMIN_PASSWORD_SECRET"),
+			PublicURL:           envTrim("MINICLOUD_NTFY_PUBLIC_URL"),
 		},
 		VPN: VPNConfig{
 			HTTP:            HTTPOptions{BaseURL: envTrim("MINICLOUD_VPN_BACKEND_URL"), BearerToken: envTrim("MINICLOUD_VPN_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_VPN_CA_PEM")), CAFile: envTrim("MINICLOUD_VPN_CA_FILE")},

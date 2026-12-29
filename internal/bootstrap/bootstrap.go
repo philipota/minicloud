@@ -585,13 +585,13 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 		_ = st.Close()
 		return nil, fmt.Errorf("providers: %w", err)
 	}
-	sharedRuntime, err := openSharedServicesRuntime(ctx, stateDir, rtDriver, secSvc)
+	sharedRuntime, err := openSharedServicesRuntimeWithStore(ctx, stateDir, rtDriver, secSvc, st)
 	if err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("sharedservices: %w", err)
 	}
 	sched := jobs.NewScheduler(st, al)
-	if err := sched.Register(jobs.NewSharedDirectoryHandler(st, sharedRuntime)); err != nil {
+	if err := sched.Register(jobs.NewSharedDirectoryHandler(st, sharedRuntime, secSvc)); err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("jobs: %w", err)
 	}
@@ -671,13 +671,13 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 		_ = st.Close()
 		return nil, err
 	}
-	sharedRuntime, err := openSharedServicesRuntime(ctx, stateDir, rtDriver, secSvc)
+	sharedRuntime, err := openSharedServicesRuntimeWithStore(ctx, stateDir, rtDriver, secSvc, st)
 	if err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("sharedservices: %w", err)
 	}
 	sched := jobs.NewScheduler(st, al)
-	if err := sched.Register(jobs.NewSharedDirectoryHandler(st, sharedRuntime)); err != nil {
+	if err := sched.Register(jobs.NewSharedDirectoryHandler(st, sharedRuntime, secSvc)); err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("jobs: %w", err)
 	}
@@ -710,5 +710,5 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 			}
 		}
 	}
-	return controller.New(controller.Deps{Store: st, Settings: setSvc, Audit: al, Ops: ops, Resources: rsvc, Catalog: cat, DBStudio: dbstudio.NewReconciler(st, rsvc, secSvc), Jobs: sched}), nil
+	return controller.New(controller.Deps{Store: st, Settings: setSvc, Audit: al, Ops: ops, Resources: rsvc, Catalog: cat, Secrets: secSvc, DBStudio: dbstudio.NewReconciler(st, rsvc, secSvc), Jobs: sched}), nil
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/philipota/minicloud/internal/operations"
 	"github.com/philipota/minicloud/internal/quota"
 	"github.com/philipota/minicloud/internal/resources"
+	"github.com/philipota/minicloud/internal/secrets"
 	"github.com/philipota/minicloud/internal/sharedservices"
 	"github.com/philipota/minicloud/internal/store"
 )
@@ -82,7 +83,15 @@ func newSharedServicesTestEngine(t *testing.T, rt SharedServiceRuntime) (*Engine
 	ops := operations.NewManager(st, al)
 	cat := catalog.NewRegistry()
 	rsvc := resources.NewService(st, cat, ops, al, quota.NewService(st))
-	eng := New(Deps{Store: st, Audit: al, Ops: ops, Resources: rsvc, Catalog: cat, SharedServices: rt})
+	key, err := secrets.LoadOrCreateKey(filepath.Join(dir, "master.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	secSvc, err := secrets.NewService(st, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng := New(Deps{Store: st, Audit: al, Ops: ops, Resources: rsvc, Catalog: cat, SharedServices: rt, Secrets: secSvc})
 	return eng, st, al
 }
 
@@ -144,11 +153,11 @@ func TestRunOnceBackfillsSharedServiceAccountsIdempotently(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.SharedServices.Accounts != 5 || report.SharedServices.Synced != 5 || report.SharedServices.Failed != 0 {
+	if report.SharedServices.Accounts != len(domain.DefaultSharedServiceIDs) || report.SharedServices.Synced != len(domain.DefaultSharedServiceIDs) || report.SharedServices.Failed != 0 {
 		t.Fatalf("second shared services report=%+v", report.SharedServices)
 	}
-	if calls := rt.snapshot(); len(calls) != 10 {
-		t.Fatalf("idempotent replay calls=%d want=10", len(calls))
+	if calls := rt.snapshot(); len(calls) != 2*len(domain.DefaultSharedServiceIDs) {
+		t.Fatalf("idempotent replay calls=%d want=%d", len(calls), 2*len(domain.DefaultSharedServiceIDs))
 	}
 
 	// Report JSON keeps the historical fields and adds sharedServices.
@@ -181,7 +190,7 @@ func TestRunOnceRetriesSharedServiceFailuresIndependently(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.SharedServices.Accounts != 10 || report.SharedServices.Synced != 9 || report.SharedServices.Failed != 1 {
+	if report.SharedServices.Accounts != 2*len(domain.DefaultSharedServiceIDs) || report.SharedServices.Synced != 2*len(domain.DefaultSharedServiceIDs)-1 || report.SharedServices.Failed != 1 {
 		t.Fatalf("first shared services report=%+v", report.SharedServices)
 	}
 	if len(report.SharedServices.Errors) != 1 {
@@ -221,12 +230,12 @@ func TestRunOnceRetriesSharedServiceFailuresIndependently(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.SharedServices.Accounts != 10 || report.SharedServices.Synced != 10 ||
+	if report.SharedServices.Accounts != 2*len(domain.DefaultSharedServiceIDs) || report.SharedServices.Synced != 2*len(domain.DefaultSharedServiceIDs) ||
 		report.SharedServices.Failed != 0 || len(report.SharedServices.Errors) != 0 {
 		t.Fatalf("retry shared services report=%+v", report.SharedServices)
 	}
-	if calls := rt.snapshot(); len(calls) != 20 {
-		t.Fatalf("retry calls=%d want=20", len(calls))
+	if calls := rt.snapshot(); len(calls) != 4*len(domain.DefaultSharedServiceIDs) {
+		t.Fatalf("retry calls=%d want=%d", len(calls), 4*len(domain.DefaultSharedServiceIDs))
 	}
 	events, err = al.List(ctx, ten.UID, "", 50)
 	if err != nil {
@@ -252,7 +261,7 @@ func TestRunOnceSyncsDisabledAndPurgesDeletedSharedServiceAccounts(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.SharedServices.Accounts != 10 || report.SharedServices.Synced != 10 || report.SharedServices.Failed != 0 {
+	if report.SharedServices.Accounts != 2*len(domain.DefaultSharedServiceIDs) || report.SharedServices.Synced != 2*len(domain.DefaultSharedServiceIDs) || report.SharedServices.Failed != 0 {
 		t.Fatalf("disabled report=%+v", report.SharedServices)
 	}
 	aliceSeen := false
@@ -278,7 +287,7 @@ func TestRunOnceSyncsDisabledAndPurgesDeletedSharedServiceAccounts(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.SharedServices.Accounts != 10 || report.SharedServices.Synced != 10 || report.SharedServices.Failed != 0 {
+	if report.SharedServices.Accounts != 2*len(domain.DefaultSharedServiceIDs) || report.SharedServices.Synced != 2*len(domain.DefaultSharedServiceIDs) || report.SharedServices.Failed != 0 {
 		t.Fatalf("deleted report=%+v", report.SharedServices)
 	}
 	bobDeletedSeen := false
@@ -301,7 +310,7 @@ func TestRunOnceSyncsDisabledAndPurgesDeletedSharedServiceAccounts(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(remaining) != 5 {
+	if len(remaining) != len(domain.DefaultSharedServiceIDs) {
 		t.Fatalf("confirmed tombstones were not purged: %+v", remaining)
 	}
 	for _, account := range remaining {
@@ -315,7 +324,7 @@ func TestRunOnceSyncsDisabledAndPurgesDeletedSharedServiceAccounts(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.SharedServices.Accounts != 5 || report.SharedServices.Synced != 5 || report.SharedServices.Failed != 0 {
+	if report.SharedServices.Accounts != len(domain.DefaultSharedServiceIDs) || report.SharedServices.Synced != len(domain.DefaultSharedServiceIDs) || report.SharedServices.Failed != 0 {
 		t.Fatalf("post-purge report=%+v", report.SharedServices)
 	}
 }
@@ -332,8 +341,8 @@ func TestReconcileSharedServicesSkipsUnconfiguredAdaptersWithoutAudit(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		if report.SharedServices.Accounts != 5 || report.SharedServices.Synced != 1 ||
-			report.SharedServices.Skipped != 4 || report.SharedServices.Failed != 0 ||
+		if report.SharedServices.Accounts != len(domain.DefaultSharedServiceIDs) || report.SharedServices.Synced != 1 ||
+			report.SharedServices.Skipped != len(domain.DefaultSharedServiceIDs)-1 || report.SharedServices.Failed != 0 ||
 			len(report.SharedServices.Errors) != 0 {
 			t.Fatalf("tick %d unconfigured report=%+v", i, report.SharedServices)
 		}
@@ -370,12 +379,12 @@ func TestRunOncePurgesDeletedSharedServiceAccountsAfterBackendConfirmation(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.SharedServices.Accounts != 5 || report.SharedServices.Synced != 5 ||
+	if report.SharedServices.Accounts != len(domain.DefaultSharedServiceIDs) || report.SharedServices.Synced != len(domain.DefaultSharedServiceIDs) ||
 		report.SharedServices.Failed != 0 || report.SharedServices.Skipped != 0 {
 		t.Fatalf("tombstone report=%+v", report.SharedServices)
 	}
 	calls := rt.snapshot()
-	if len(calls) != 5 {
+	if len(calls) != len(domain.DefaultSharedServiceIDs) {
 		t.Fatalf("tombstone sync calls=%d want=5", len(calls))
 	}
 	for _, account := range calls {
@@ -415,7 +424,7 @@ func TestRunOnceKeepsDeletedSharedServiceAccountTombstoneOnFailure(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.SharedServices.Accounts != 5 || report.SharedServices.Synced != 4 ||
+	if report.SharedServices.Accounts != len(domain.DefaultSharedServiceIDs) || report.SharedServices.Synced != len(domain.DefaultSharedServiceIDs)-1 ||
 		report.SharedServices.Failed != 1 || report.SharedServices.Skipped != 0 {
 		t.Fatalf("failed tombstone report=%+v", report.SharedServices)
 	}
@@ -572,19 +581,76 @@ func TestReconcileSharedServicesKeepsUnconfiguredTombstones(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.SharedServices.Failed != 0 || report.SharedServices.Skipped < 4 {
+	if report.SharedServices.Failed != 0 || report.SharedServices.Skipped < len(domain.DefaultSharedServiceIDs)-1 {
 		t.Fatalf("unconfigured tombstone report=%+v", report.SharedServices)
 	}
 	remaining, err := st.ListSharedServiceAccountsAll(ctx, ten.UID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(remaining) != 4 {
+	if len(remaining) != len(domain.DefaultSharedServiceIDs)-1 {
 		t.Fatalf("unexpected remaining tombstones=%+v", remaining)
 	}
 	for _, account := range remaining {
 		if account.Status != "Deleted" {
 			t.Fatalf("unconfigured tombstone purged or changed: %+v", account)
+		}
+	}
+}
+
+func TestReconcileSharedServicesDeletesNotifyStateOnDisableAndDelete(t *testing.T) {
+	ctx := context.Background()
+	rt := &fakeSharedRuntime{}
+	eng, st, _ := newSharedServicesTestEngine(t, rt)
+	secSvc, ok := eng.deps.Secrets.(*secrets.Service)
+	if !ok {
+		t.Fatal("controller test secrets service not wired")
+	}
+	ten, alice := seedSharedServiceTenantUser(t, st, "acme", "alice-notify")
+	bob := seedSharedServiceUser(t, st, ten.UID, "bob-notify")
+	putState := func(principalUID string) {
+		for _, serviceID := range sharedservices.NotifyStateServices {
+			ref := sharedservices.NotifyAccountStateRef(serviceID, ten.UID, principalUID)
+			if _, err := secSvc.Put(ctx, ten.UID, "scope", ref, []byte(`{"tokens":[{"id":"stale"}]}`)); err != nil {
+				t.Fatalf("seed %s state: %v", serviceID, err)
+			}
+		}
+	}
+	putState(alice.UID)
+	putState(bob.UID)
+	if err := st.UpdateUserProfile(ctx, alice.UID, alice.Name, alice.Email, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeletePrincipal(ctx, bob.UID); err != nil {
+		t.Fatal(err)
+	}
+	report, err := eng.RunOnce(ctx, time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.SharedServices.Failed != 0 || len(report.SharedServices.Errors) != 0 {
+		t.Fatalf("shared services report=%+v", report.SharedServices)
+	}
+	for _, principalUID := range []string{alice.UID, bob.UID} {
+		for _, serviceID := range sharedservices.NotifyStateServices {
+			ref := sharedservices.NotifyAccountStateRef(serviceID, ten.UID, principalUID)
+			if _, err := st.GetSecretForTenant(ctx, ten.UID, ref); !errors.Is(err, store.ErrNotFound) {
+				t.Fatalf("notify state %s/%s still present after lifecycle cleanup: err=%v", serviceID, principalUID, err)
+			}
+		}
+	}
+	// The deleted principal's tombstones are purged; the disabled principal's
+	// accounts remain registered in Disabled state.
+	remaining, err := st.ListSharedServiceAccountsAll(ctx, ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != len(domain.DefaultSharedServiceIDs) {
+		t.Fatalf("unexpected remaining accounts: %+v", remaining)
+	}
+	for _, account := range remaining {
+		if account.PrincipalUID != alice.UID || account.Status != "Disabled" {
+			t.Fatalf("unexpected surviving account=%+v", account)
 		}
 	}
 }

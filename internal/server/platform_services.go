@@ -121,11 +121,25 @@ func platformServices() []platformServiceInfo {
 			Capabilities: []string{"files", "webdav", "personal-drive", "sso", "automatic-accounts", "tls"},
 			Endpoints:    []string{"https://drive.{tenantUid}.{internalDomain}"},
 		},
+		{
+			ID: "gotify", Name: "MiniCloud Notify Gotify", Category: "Notifications",
+			Description: "Service de notifications push Gotify fédéré : comptes provisionnés automatiquement, SSO OIDC natif MiniCloud Identity et jetons d'application personnels.",
+			Scope:       "platform", Shared: true, AlwaysOn: true,
+			Capabilities: []string{"notifications", "push", "oidc", "sso", "automatic-accounts", "personal-tokens", "tls"},
+			Endpoints:    []string{"https://gotify.{tenantUid}.{internalDomain}"},
+		},
+		{
+			ID: "ntfy", Name: "MiniCloud Notify ntfy", Category: "Notifications",
+			Description: "Service de notifications push ntfy fédéré : comptes et ACL de topics personnels provisionnés automatiquement, jetons personnels et isolation stricte par utilisateur.",
+			Scope:       "platform", Shared: true, AlwaysOn: true,
+			Capabilities: []string{"notifications", "push", "automatic-accounts", "personal-topics", "acl", "personal-tokens", "tls"},
+			Endpoints:    []string{"https://ntfy.{tenantUid}.{internalDomain}"},
+		},
 	}
 }
 
 var platformSharedURLServiceIDs = map[string]bool{
-	"chat": true, "meet": true, "drive": true, "vpn": true, "git": true,
+	"chat": true, "meet": true, "drive": true, "vpn": true, "git": true, "gotify": true, "ntfy": true,
 }
 
 func validSharedServiceEndpoint(raw string) bool {

@@ -116,7 +116,7 @@ func (s *Server) handleTenantResourcesList(w http.ResponseWriter, r *http.Reques
 		if !matchesResourceQuery(res, q) {
 			continue
 		}
-		filtered = append(filtered, res)
+		filtered = append(filtered, redactResourceForAPI(res))
 	}
 	window, total := pageSlice(filtered, page)
 	summary := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("summary")), "true")
@@ -170,7 +170,7 @@ func (s *Server) handleTenantResourceGet(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	writeJSON(w, 200, res)
+	writeJSON(w, 200, redactResourceForAPI(res))
 }
 
 func activityPageMeta(resp map[string]any, prefix string, page pageRequest, count, total int) {

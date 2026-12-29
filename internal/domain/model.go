@@ -247,7 +247,7 @@ type SharedMeeting struct {
 	PasswordHash      string    `json:"-"`
 }
 
-var DefaultSharedServiceIDs = []string{"chat", "meet", "drive", "vpn", "git"}
+var DefaultSharedServiceIDs = []string{"chat", "meet", "drive", "vpn", "git", "gotify", "ntfy"}
 
 type AppRole struct {
 	Role        string `json:"role"`
