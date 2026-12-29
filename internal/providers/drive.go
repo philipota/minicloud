@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/philipota/minicloud/internal/domain"
@@ -18,15 +19,31 @@ type driveDecl struct {
 	QuotaMb int    `json:"quotaMb,omitempty"`
 }
 
+type driveEditorOnlyOfficeSpec struct {
+	ExternalServer string `json:"externalServer"`
+	SecretSecret   string `json:"secretSecret"`
+	VerifySSL      *bool  `json:"verifySSL,omitempty"`
+}
+
+type driveEditorDrawioSpec struct {
+	ExternalServer string `json:"externalServer"`
+}
+
+type driveEditorsSpec struct {
+	OnlyOffice *driveEditorOnlyOfficeSpec `json:"onlyoffice,omitempty"`
+	Drawio     *driveEditorDrawioSpec     `json:"drawio,omitempty"`
+}
+
 type driveSpec struct {
-	Vault     string        `json:"vault"`
-	Host      string        `json:"host"`
-	Drive     *driveDecl    `json:"drive"`
-	DriveName string        `json:"driveName"`
-	QuotaGb   int           `json:"quotaGb"`
-	QuotaMb   int           `json:"quotaMb"`
-	Admin     *gitAdminSpec `json:"admin"`
-	OIDC      *gitOIDCSpec  `json:"oidc"`
+	Vault     string            `json:"vault"`
+	Host      string            `json:"host"`
+	Drive     *driveDecl        `json:"drive"`
+	DriveName string            `json:"driveName"`
+	QuotaGb   int               `json:"quotaGb"`
+	QuotaMb   int               `json:"quotaMb"`
+	Admin     *gitAdminSpec     `json:"admin"`
+	OIDC      *gitOIDCSpec      `json:"oidc"`
+	Editors   *driveEditorsSpec `json:"editors"`
 }
 
 type driveAdmin interface {
@@ -80,11 +97,71 @@ func parseDriveSpec(raw json.RawMessage) (driveSpec, error) {
 			return spec, errors.New("spec.oidc requiert name, issuer, clientId et clientSecretSecret")
 		}
 	}
+	if spec.Editors != nil {
+		if spec.Editors.OnlyOffice != nil {
+			editor := spec.Editors.OnlyOffice
+			server, err := normalizeDriveEditorURL("onlyoffice", editor.ExternalServer)
+			if err != nil {
+				return spec, err
+			}
+			editor.ExternalServer = server
+			editor.SecretSecret = strings.TrimSpace(editor.SecretSecret)
+			if editor.SecretSecret == "" || !vaultSecretNameRE.MatchString(editor.SecretSecret) {
+				return spec, errors.New("spec.editors.onlyoffice requiert secretSecret valide")
+			}
+			if editor.VerifySSL == nil {
+				verify := true
+				editor.VerifySSL = &verify
+			}
+		}
+		if spec.Editors.Drawio != nil {
+			editor := spec.Editors.Drawio
+			server, err := normalizeDriveEditorURL("drawio", editor.ExternalServer)
+			if err != nil {
+				return spec, err
+			}
+			editor.ExternalServer = server
+		}
+	}
 	return spec, nil
 }
 
-func withSyncInOIDCSecret(r domain.Resource, spec driveSpec) (domain.Resource, error) {
-	if spec.OIDC == nil {
+func normalizeDriveEditorURL(editor, raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", fmt.Errorf("spec.editors.%s.externalServer requis", editor)
+	}
+	if strings.ContainsAny(trimmed, " \t\r\n\x00") {
+		return "", fmt.Errorf("spec.editors.%s.externalServer invalide", editor)
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", fmt.Errorf("spec.editors.%s.externalServer invalide: URL http(s) requise", editor)
+	}
+	return strings.TrimRight(trimmed, "/"), nil
+}
+
+func drivePublicURL(host string) string {
+	host = strings.TrimSpace(host)
+	if host == "" {
+		return ""
+	}
+	if !strings.Contains(host, "://") {
+		host = "https://" + host
+	}
+	return strings.TrimRight(host, "/")
+}
+
+func withSyncInSecrets(r domain.Resource, spec driveSpec) (domain.Resource, error) {
+	oidcSecret := ""
+	onlyOfficeSecret := ""
+	if spec.OIDC != nil {
+		oidcSecret = spec.OIDC.ClientSecretSecret
+	}
+	if spec.Editors != nil && spec.Editors.OnlyOffice != nil {
+		onlyOfficeSecret = spec.Editors.OnlyOffice.SecretSecret
+	}
+	if oidcSecret == "" && onlyOfficeSecret == "" {
 		return r, nil
 	}
 	doc := map[string]any{}
@@ -101,17 +178,25 @@ func withSyncInOIDCSecret(r domain.Resource, spec driveSpec) (domain.Resource, e
 		}
 		for _, entry := range list {
 			if m, ok := entry.(map[string]any); ok {
-				if envName, _ := m["env"].(string); envName == "SYNCIN_AUTH_OIDC_CLIENTSECRET" {
+				if envName, _ := m["env"].(string); envName == "SYNCIN_AUTH_OIDC_CLIENTSECRET" || envName == "SYNCIN_APPLICATIONS_FILES_EDITORS_ONLYOFFICE_SECRET" {
 					continue
 				}
 			}
 			secrets = append(secrets, entry)
 		}
 	}
-	secrets = append(secrets, map[string]any{
-		"name": spec.OIDC.ClientSecretSecret,
-		"env":  "SYNCIN_AUTH_OIDC_CLIENTSECRET",
-	})
+	if oidcSecret != "" {
+		secrets = append(secrets, map[string]any{
+			"name": oidcSecret,
+			"env":  "SYNCIN_AUTH_OIDC_CLIENTSECRET",
+		})
+	}
+	if onlyOfficeSecret != "" {
+		secrets = append(secrets, map[string]any{
+			"name": onlyOfficeSecret,
+			"env":  "SYNCIN_APPLICATIONS_FILES_EDITORS_ONLYOFFICE_SECRET",
+		})
+	}
 	doc["secrets"] = secrets
 	raw, err := json.Marshal(doc)
 	if err != nil {
@@ -150,11 +235,12 @@ func driveDesired(spec driveSpec, r domain.Resource) (name string, quotaGB int, 
 	return name, quotaGB, true
 }
 
-func driveConfigHash(spec driveSpec, adminPass, oidcSecret string) string {
+func driveConfigHash(spec driveSpec, adminPass, oidcSecret, editorSecret string) string {
 	payload := map[string]any{
 		"drive": spec.Drive, "driveName": spec.DriveName, "quotaGb": spec.QuotaGb, "quotaMb": spec.QuotaMb,
 		"admin": spec.Admin, "adminPasswordHash": sha256Hex(adminPass),
 		"oidc": spec.OIDC, "oidcSecretHash": sha256Hex(oidcSecret),
+		"editors": spec.Editors, "editorSecretHash": sha256Hex(editorSecret),
 	}
 	raw, _ := json.Marshal(payload)
 	return sha256Hex(string(raw))
@@ -175,27 +261,47 @@ func configureSyncInRuntime(sp *simpleProvider) {
 			}
 		}
 		spec, err := parseDriveSpec(r.Spec)
-		if err != nil || spec.OIDC == nil {
+		if err != nil {
 			return env
 		}
-		env["SYNCIN_AUTH_PROVIDER"] = "oidc"
-		env["SYNCIN_AUTH_OIDC_ISSUERURL"] = spec.OIDC.Issuer
-		env["SYNCIN_AUTH_OIDC_CLIENTID"] = spec.OIDC.ClientID
-		host := strings.TrimSpace(spec.Host)
-		if host == "" {
-			host = strings.ToLower(strings.TrimSpace(r.Name)) + "." + providerInternalDomain(sp.stateDir)
+		if publicURL := drivePublicURL(spec.Host); publicURL != "" {
+			env["SYNCIN_SERVER_PUBLICURL"] = publicURL
 		}
-		if !strings.Contains(host, "://") {
-			host = "https://" + host
+		if spec.OIDC != nil {
+			env["SYNCIN_AUTH_PROVIDER"] = "oidc"
+			env["SYNCIN_AUTH_OIDC_ISSUERURL"] = spec.OIDC.Issuer
+			env["SYNCIN_AUTH_OIDC_CLIENTID"] = spec.OIDC.ClientID
+			host := strings.TrimSpace(spec.Host)
+			if host == "" {
+				host = strings.ToLower(strings.TrimSpace(r.Name)) + "." + providerInternalDomain(sp.stateDir)
+			}
+			if !strings.Contains(host, "://") {
+				host = "https://" + host
+			}
+			env["SYNCIN_AUTH_OIDC_REDIRECTURI"] = strings.TrimRight(host, "/") + "/api/auth/oidc/callback"
+			scopes := strings.TrimSpace(strings.Join(spec.OIDC.Scopes, " "))
+			if scopes == "" {
+				scopes = "openid email profile"
+			}
+			env["SYNCIN_AUTH_OIDC_SECURITY_SCOPE"] = scopes
+			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(spec.OIDC.Issuer)), "http://") {
+				env["SYNCIN_AUTH_OIDC_SECURITY_ALLOWINSECUREREQUESTS"] = "true"
+			}
 		}
-		env["SYNCIN_AUTH_OIDC_REDIRECTURI"] = strings.TrimRight(host, "/") + "/api/auth/oidc/callback"
-		scopes := strings.TrimSpace(strings.Join(spec.OIDC.Scopes, " "))
-		if scopes == "" {
-			scopes = "openid email profile"
-		}
-		env["SYNCIN_AUTH_OIDC_SECURITY_SCOPE"] = scopes
-		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(spec.OIDC.Issuer)), "http://") {
-			env["SYNCIN_AUTH_OIDC_SECURITY_ALLOWINSECUREREQUESTS"] = "true"
+		if spec.Editors != nil {
+			if editor := spec.Editors.OnlyOffice; editor != nil {
+				env["SYNCIN_APPLICATIONS_FILES_EDITORS_ONLYOFFICE_ENABLED"] = "true"
+				env["SYNCIN_APPLICATIONS_FILES_EDITORS_ONLYOFFICE_EXTERNALSERVER"] = editor.ExternalServer
+				verifySSL := "true"
+				if editor.VerifySSL != nil && !*editor.VerifySSL {
+					verifySSL = "false"
+				}
+				env["SYNCIN_APPLICATIONS_FILES_EDITORS_ONLYOFFICE_VERIFYSSL"] = verifySSL
+			}
+			if editor := spec.Editors.Drawio; editor != nil {
+				env["SYNCIN_APPLICATIONS_FILES_EDITORS_DRAWIO_ENABLED"] = "true"
+				env["SYNCIN_APPLICATIONS_FILES_EDITORS_DRAWIO_EXTERNALSERVER"] = editor.ExternalServer
+			}
 		}
 		return env
 	}
@@ -264,8 +370,9 @@ func (p *driveProvider) Apply(ctx context.Context, op domain.Operation, r domain
 	if err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
 	}
-	var adminPass, oidcSecret string
-	if spec.Admin != nil || spec.OIDC != nil {
+	var adminPass, oidcSecret, editorSecret string
+	needsEditorSecret := spec.Editors != nil && spec.Editors.OnlyOffice != nil
+	if spec.Admin != nil || spec.OIDC != nil || needsEditorSecret {
 		vault, err := p.findVaultResource(ctx, r, spec.Vault)
 		if err != nil {
 			return domain.ResourceStatus{}, nil, nil, err
@@ -282,8 +389,14 @@ func (p *driveProvider) Apply(ctx context.Context, op domain.Operation, r domain
 				return domain.ResourceStatus{}, nil, nil, err
 			}
 		}
+		if needsEditorSecret {
+			editorSecret, err = revealVaultNamedSecret(ctx, p.sec, r, vault, spec.Editors.OnlyOffice.SecretSecret)
+			if err != nil {
+				return domain.ResourceStatus{}, nil, nil, err
+			}
+		}
 	}
-	runtimeRes, err := withSyncInOIDCSecret(r, spec)
+	runtimeRes, err := withSyncInSecrets(r, spec)
 	if err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
 	}
@@ -293,7 +406,7 @@ func (p *driveProvider) Apply(ctx context.Context, op domain.Operation, r domain
 	}
 	outputs := copyOutputs(out)
 	mergedRefs := mergeRefs(r.SecretRefs, refs)
-	hash := driveConfigHash(spec, adminPass, oidcSecret)
+	hash := driveConfigHash(spec, adminPass, oidcSecret, editorSecret)
 	if spec.Admin == nil && spec.OIDC == nil && !func() bool { _, _, ok := driveDesired(spec, r); return ok }() && r.Outputs["driveConfigHash"] == nil {
 		outputs["driveConfigHash"] = hash
 		return status, outputs, mergedRefs, nil

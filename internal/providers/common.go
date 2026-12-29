@@ -49,6 +49,8 @@ type simpleProvider struct {
 	args           []string
 	port           cloudruntime.Port
 	volume         cloudruntime.Volume
+	volumes        []cloudruntime.Volume
+	user           string
 	env            func(r domain.Resource) map[string]string
 	extra          func(r domain.Resource) map[string]any
 	secretEnvNames map[string]string
@@ -62,6 +64,9 @@ type simpleProvider struct {
 	hostNetwork    bool
 	hostLoopback   bool
 	capabilities   []string
+	// validate lets a specialized provider reject invalid specs before secrets
+	// are resolved or the runtime is touched.
+	validate func(r domain.Resource) error
 	// prepare lets a specialized provider add env/files/secrets/outputs while
 	// reusing simpleProvider's runtime/TLS/file lifecycle.
 	prepare func(ctx context.Context, r domain.Resource, env, secretEnv map[string]string, files *[]cloudruntime.FileMount, refs map[string]string) (map[string]any, error)
@@ -264,6 +269,11 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 	if !ok {
 		return domain.ResourceStatus{}, nil, nil, fmt.Errorf("plan inconnu: %s", r.Plan)
 	}
+	if p.validate != nil {
+		if err := p.validate(r); err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+	}
 	var common simpleCommonSpec
 	if len(r.Spec) > 0 {
 		if err := json.Unmarshal(r.Spec, &common); err != nil {
@@ -421,11 +431,15 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 			return domain.ResourceStatus{}, nil, nil, brErr
 		}
 	}
+	volumes := append([]cloudruntime.Volume(nil), p.volumes...)
+	if len(volumes) == 0 {
+		volumes = []cloudruntime.Volume{p.volume}
+	}
 	spec := cloudruntime.ServiceSpec{
 		ResourceUID: r.UID, Name: r.Name,
 		Tenant: r.Tenant, ServiceType: "paas", Service: r.Type, Instance: r.Name,
 		Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files,
-		Ports: portSpecs, Volumes: []cloudruntime.Volume{p.volume}, Sidecars: sidecars, TCPTLSBridges: bridges,
+		User: p.user, Ports: portSpecs, Volumes: volumes, Sidecars: sidecars, TCPTLSBridges: bridges,
 		Capabilities: append([]string(nil), p.capabilities...), CPUMillicores: plan.CPUMillicores,
 		MemoryMB: plan.MemoryMB, NativeTLS: nativeTLS, HostNetwork: p.hostNetwork, HostLoopback: p.hostLoopback,
 	}
