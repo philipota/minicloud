@@ -322,11 +322,15 @@ func renderUnit(cfg unitConfig) (string, error) {
 		if err := validateAbsolutePath("bundle de confiance", trust); err != nil {
 			return "", err
 		}
+		// Mount only the public trust bundle with the shared SELinux label
+		// (:z). Mounting its parent directory with :Z would relabel the PKI
+		// tree (including private leaf keys) to each pod's private label and
+		// break TLS sidecars of other pods.
 		opt := "ro"
 		if cfg.SELinux {
-			opt += ",Z"
+			opt += ",z"
 		}
-		args = append(args, "--volume", filepath.Dir(trust)+":/etc/minicloud/ca:"+opt)
+		args = append(args, "--volume", trust+":/etc/minicloud/ca/"+filepath.Base(trust)+":"+opt)
 	}
 	if mount := strings.TrimSpace(cfg.Spec.MountSidecarBinary); mount != "" {
 		if sidecarBinary == "" {
@@ -477,7 +481,7 @@ func tlsBridgeArgs(cfg unitConfig, pod string, bridge cloudruntime.TCPTLSBridge,
 		"--env", tlsbridge.EnvServerName+"="+strings.TrimSpace(bridge.ServerName),
 		"--env", tlsbridge.EnvCAFile+"=/etc/minicloud/ca/"+filepath.Base(trust),
 		"--volume", binary+":"+tlssidecar.BinaryPath+":"+binaryOpt,
-		"--volume", filepath.Dir(trust)+":/etc/minicloud/ca:"+roOpt,
+		"--volume", trust+":/etc/minicloud/ca/"+filepath.Base(trust)+":"+binaryOpt,
 		"--entrypoint", tlssidecar.BinaryPath,
 		cfg.Spec.Image, "tcp-tls",
 	), nil
