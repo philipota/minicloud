@@ -54,7 +54,7 @@ func TestDriverExecArgvAndStdin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("exec: %v", err)
 	}
-	want := "/usr/bin/podman exec -i --env FORGEJO_TOKEN minicloud-" + uid + " -- forgejo admin user list"
+	want := "/usr/bin/podman exec -i --env FORGEJO_TOKEN minicloud-" + uid + " forgejo admin user list"
 	if !runner.hasCall(want) {
 		t.Fatalf("exec args mismatch, calls=%v want=%q", runner.calls, want)
 	}

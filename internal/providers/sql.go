@@ -323,7 +323,10 @@ func (p *sqlProvider) reconcileSQL(ctx context.Context, r domain.Resource, out m
 	if port <= 0 {
 		return nil, nil, errors.New("port SQL introuvable dans les sorties")
 	}
-	adminUser, _ := outputs["username"].(string)
+	adminUser, _ := outputs["adminUsername"].(string)
+	if adminUser == "" {
+		adminUser, _ = outputs["username"].(string)
+	}
 	if adminUser == "" {
 		if p.typ.Kind == "mysql" || p.typ.Kind == "mariadb" {
 			adminUser = "root"
@@ -345,6 +348,22 @@ func (p *sqlProvider) reconcileSQL(ctx context.Context, r domain.Resource, out m
 		return openErr
 	}); err != nil {
 		return nil, nil, err
+	}
+	if updater, ok := admin.(interface {
+		EnsureSuperuser(context.Context, string, string) error
+	}); ok && adminUser != "minicloud_admin" {
+		if err := updater.EnsureSuperuser(ctx, "minicloud_admin", string(adminPassPlain)); err != nil {
+			return nil, nil, fmt.Errorf("création administrateur SQL dédié: %w", err)
+		}
+		if closer, ok := admin.(io.Closer); ok {
+			_ = closer.Close()
+		}
+		admin, err = factory(ctx, p.typ.Kind, net.JoinHostPort(host, strconv.Itoa(port)), "minicloud_admin", string(adminPassPlain))
+		if err != nil {
+			return nil, nil, fmt.Errorf("connexion administrateur SQL dédié: %w", err)
+		}
+		outputs["adminUsername"] = "minicloud_admin"
+		adminUser = "minicloud_admin"
 	}
 	if closer, ok := admin.(io.Closer); ok {
 		defer closer.Close()
@@ -452,7 +471,10 @@ func (p *sqlProvider) Observe(ctx context.Context, r domain.Resource) (domain.Re
 		status.Health = "Degraded"
 		return status, nil
 	}
-	adminUser, _ := r.Outputs["username"].(string)
+	adminUser, _ := r.Outputs["adminUsername"].(string)
+	if adminUser == "" {
+		adminUser, _ = r.Outputs["username"].(string)
+	}
 	if adminUser == "" {
 		if p.typ.Kind == "mysql" || p.typ.Kind == "mariadb" {
 			adminUser = "root"
@@ -575,6 +597,18 @@ type postgresAdmin struct {
 	conn             *pgx.Conn
 	addr, user, pass string
 	rootCert         string
+}
+
+func (a *postgresAdmin) EnsureSuperuser(ctx context.Context, name, password string) error {
+	if err := validateSQLIdentifier("nom d'administrateur", name); err != nil {
+		return err
+	}
+	stmt := "DO $$ BEGIN " +
+		"IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '" + strings.ReplaceAll(name, "'", "''") + "') THEN " +
+		"CREATE ROLE " + quotePGIdent(name) + " WITH LOGIN SUPERUSER PASSWORD " + quoteSQLLiteral(password) + "; " +
+		"ELSE ALTER ROLE " + quotePGIdent(name) + " WITH LOGIN SUPERUSER PASSWORD " + quoteSQLLiteral(password) + "; END IF; END $$;"
+	_, err := a.conn.Exec(ctx, stmt)
+	return err
 }
 
 func postgresAdminDSN(addr, user, password, database, rootCert string) string {

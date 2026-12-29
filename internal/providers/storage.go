@@ -178,8 +178,12 @@ func (p *s3Provider) reconcileBuckets(ctx context.Context, r domain.Resource, ou
 	if closer, ok := admin.(io.Closer); ok {
 		defer closer.Close()
 	}
-	existingList, err := admin.ListBuckets(ctx)
-	if err != nil {
+	var existingList []string
+	if err := retryTransient(ctx, func() error {
+		var listErr error
+		existingList, listErr = admin.ListBuckets(ctx)
+		return listErr
+	}); err != nil {
 		return nil, nil, err
 	}
 	existing := stringSet(existingList)
@@ -198,14 +202,14 @@ func (p *s3Provider) reconcileBuckets(ctx context.Context, r domain.Resource, ou
 		}
 		wasVersioned := prevVersioned[bucket.Name]
 		if !existing[bucket.Name] || !prevManaged[bucket.Name] || wasVersioned != versioned {
-			if err := admin.EnsureBucket(ctx, bucket.Name, versioned); err != nil {
+			if err := retryTransient(ctx, func() error { return admin.EnsureBucket(ctx, bucket.Name, versioned) }); err != nil {
 				return nil, nil, fmt.Errorf("bucket S3 %q: %w", bucket.Name, err)
 			}
 		}
 	}
 	for _, old := range prevNames {
 		if _, keep := desired[old]; !keep {
-			if err := admin.DeleteBucket(ctx, old); err != nil {
+			if err := retryTransient(ctx, func() error { return admin.DeleteBucket(ctx, old) }); err != nil {
 				return nil, nil, fmt.Errorf("suppression bucket S3 %q: %w", old, err)
 			}
 		}
@@ -250,8 +254,12 @@ func (p *s3Provider) Observe(ctx context.Context, r domain.Resource) (domain.Res
 	if closer, ok := admin.(io.Closer); ok {
 		defer closer.Close()
 	}
-	list, err := admin.ListBuckets(ctx)
-	if err != nil {
+	var list []string
+	if err := retryTransient(ctx, func() error {
+		var listErr error
+		list, listErr = admin.ListBuckets(ctx)
+		return listErr
+	}); err != nil {
 		return status, err
 	}
 	existing := stringSet(list)
