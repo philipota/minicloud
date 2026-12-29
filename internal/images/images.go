@@ -14,10 +14,12 @@ const (
 	// unmodified copy of the last community release, pinned by multi-arch digest.
 	MinIO = "docker.io/dappros/minio:RELEASE.2025-09-07T16-13-09Z@sha256:624bad2fe79a8613aa3c5c9b765ebcab365080b8445cf1b05c357cc7753725f0"
 	// Sync-in publishes its official server image as syncin/server.
-	SyncInServer271   = "docker.io/syncin/server:2.7.1@sha256:86c2d435a64b5e3f45cd953417fce3b8c3a56e8a121eb805f47cf334afe7eb95"
-	Forgejo13         = "codeberg.org/forgejo/forgejo:13@sha256:d05b9e587f02a746784d42c815c486b1d4f138646128f990a841833f513fe088"
-	WGEasy15          = "ghcr.io/wg-easy/wg-easy:15@sha256:071f79a639e9361123a5e57733107320207b844ddbbd92dfa6962f541fe8aac8"
-	LibreDBStudio250  = "ghcr.io/libredb/libredb-studio:2.5.0@sha256:50ced4daf2d0f424b4a528a7f9033778fe28129ac4ff79dfe92a1f587fbd2984"
-	Caddy210Alpine    = "docker.io/library/caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d"
-	CorvusGateway1122 = "ghcr.io/corvus-gateway/gateway:1.12.2@sha256:84d97daad8759dbeca34e343d501f727b20b6ed4c04cbe830720389c8a347550"
+	SyncInServer271                = "docker.io/syncin/server:2.7.1@sha256:86c2d435a64b5e3f45cd953417fce3b8c3a56e8a121eb805f47cf334afe7eb95"
+	OnlyOfficeDocumentserver100001 = "docker.io/onlyoffice/documentserver:10.0.0.1@sha256:ca17889f10b11141cc6441836aebdd2835cf3e1b49681b2fd6e155c94b7850b3"
+	Drawio3309                     = "docker.io/jgraph/drawio:33.0.9@sha256:cd0eb69925067802fb74735e7730a6d5044f5d6c0405901061981c8617d51626"
+	Forgejo13                      = "codeberg.org/forgejo/forgejo:13@sha256:d05b9e587f02a746784d42c815c486b1d4f138646128f990a841833f513fe088"
+	WGEasy15                       = "ghcr.io/wg-easy/wg-easy:15@sha256:071f79a639e9361123a5e57733107320207b844ddbbd92dfa6962f541fe8aac8"
+	LibreDBStudio250               = "ghcr.io/libredb/libredb-studio:2.5.0@sha256:50ced4daf2d0f424b4a528a7f9033778fe28129ac4ff79dfe92a1f587fbd2984"
+	Caddy210Alpine                 = "docker.io/library/caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d"
+	CorvusGateway1122              = "ghcr.io/corvus-gateway/gateway:1.12.2@sha256:84d97daad8759dbeca34e343d501f727b20b6ed4c04cbe830720389c8a347550"
 )

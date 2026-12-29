@@ -76,6 +76,12 @@ var serviceMetadataByType = map[string]serviceMetadata{
 		Capabilities: []string{"files", "webdav", "sync", "backup"},
 		Backend:      "sync-in", BackendVersion: "2.7.1",
 	},
+	"office/documentserver": {
+		Service: "office", ServiceVersion: serviceVersion2026, Name: "MiniCloud Office Document Server",
+		Description:  "Serveur d'édition de documents bureautiques pour le Drive, avec secrets et stockage persistant.",
+		Capabilities: []string{"documents", "office", "editors", "secrets", "backup"},
+		Backend:      "onlyoffice", BackendVersion: "10.0.0.1",
+	},
 	"messaging/broker": {
 		Service: "messaging", ServiceVersion: serviceVersion2026, Name: "MiniCloud Messaging",
 		Description:  "Courtier de messages managé pour files, événements et MQTT.",

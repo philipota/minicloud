@@ -13,18 +13,20 @@ import (
 
 func TestPinnedImageConstantsAreValid(t *testing.T) {
 	cases := map[string]string{
-		"postgres":  images.Postgres17,
-		"mariadb":   images.MariaDB114,
-		"valkey":    images.Valkey8,
-		"memcached": images.Memcached16,
-		"artemis":   images.ActiveMQArtemis2570,
-		"minio":     images.MinIO,
-		"sync-in":   images.SyncInServer271,
-		"forgejo":   images.Forgejo13,
-		"wg-easy":   images.WGEasy15,
-		"libredb":   images.LibreDBStudio250,
-		"caddy":     images.Caddy210Alpine,
-		"corvus":    images.CorvusGateway1122,
+		"postgres":   images.Postgres17,
+		"mariadb":    images.MariaDB114,
+		"valkey":     images.Valkey8,
+		"memcached":  images.Memcached16,
+		"artemis":    images.ActiveMQArtemis2570,
+		"minio":      images.MinIO,
+		"sync-in":    images.SyncInServer271,
+		"onlyoffice": images.OnlyOfficeDocumentserver100001,
+		"drawio":     images.Drawio3309,
+		"forgejo":    images.Forgejo13,
+		"wg-easy":    images.WGEasy15,
+		"libredb":    images.LibreDBStudio250,
+		"caddy":      images.Caddy210Alpine,
+		"corvus":     images.CorvusGateway1122,
 	}
 	for name, ref := range cases {
 		if !strings.Contains(ref, "@sha256:") || !strings.Contains(ref, ":") {
