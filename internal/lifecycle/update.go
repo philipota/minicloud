@@ -47,10 +47,13 @@ func restoreUnitFile(unitPath string, raw []byte, readErr error) error {
 
 func (m *Manager) Update(ctx context.Context, opts InstallOptions) (Status, error) {
 	prefix := defaultPrefix(opts.Prefix)
-	cfg, err := LoadInstallConfig(prefix)
+	existing, err := LoadInstallConfig(prefix)
 	if err != nil {
 		return Status{}, fmt.Errorf("MiniCloud n'est pas installé dans %s: %w", prefix, err)
 	}
+	oldCfg := existing
+	cfg := opts.configFrom(&existing)
+	oldBootstrapRaw, oldBootstrapErr := os.ReadFile(filepath.Join(cfg.StateDir, "bootstrap.json"))
 	oldCurrent, _ := currentVersionLink(prefix, "current")
 	if oldCurrent == "" {
 		oldCurrent = cfg.Version
@@ -75,7 +78,6 @@ func (m *Manager) Update(ctx context.Context, opts InstallOptions) (Status, erro
 		return Status{}, fmt.Errorf("la version %s est déjà installée", version)
 	}
 	serviceActive := !cfg.NoSystemd && !opts.NoStart
-	oldCfg := cfg
 	unitPath := filepath.Join(cfg.SystemdDir, "minicloudd.service")
 	oldUnitRaw, oldUnitErr := os.ReadFile(unitPath)
 	if serviceActive {
@@ -103,6 +105,14 @@ func (m *Manager) Update(ctx context.Context, opts InstallOptions) (Status, erro
 		}
 		if err := SaveInstallConfig(oldCfg); err != nil {
 			problems = append(problems, "install.json: "+err.Error())
+		}
+		bootstrapPath := filepath.Join(oldCfg.StateDir, "bootstrap.json")
+		if oldBootstrapErr == nil {
+			if err := os.WriteFile(bootstrapPath, oldBootstrapRaw, 0o600); err != nil {
+				problems = append(problems, "bootstrap.json: "+err.Error())
+			}
+		} else if !os.IsNotExist(oldBootstrapErr) {
+			problems = append(problems, "bootstrap.json: "+oldBootstrapErr.Error())
 		}
 		if err := restoreUnitFile(unitPath, oldUnitRaw, oldUnitErr); err != nil {
 			problems = append(problems, "unité: "+err.Error())
@@ -143,17 +153,15 @@ func (m *Manager) Update(ctx context.Context, opts InstallOptions) (Status, erro
 	}
 	cfg.Version = installedVersion
 	cfg.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-	if err := SaveInstallConfig(cfg); err != nil {
+	dsnOverride, err := m.prepareDatabase(ctx, cfg, opts)
+	if err != nil {
 		return Status{}, rollback(err)
 	}
-	if database.IsManagedLocalMode(cfg.DatabaseMode) && !cfg.NoSystemd {
-		ropts, err := m.managedRuntimeOptions(cfg)
-		if err != nil {
-			return Status{}, rollback(err)
-		}
-		if _, err := database.EnsureManaged(ctx, ropts, cfg.DatabaseMode); err != nil {
-			return Status{}, rollback(err)
-		}
+	if _, err := m.bootstrapState(ctx, cfg, dsnOverride); err != nil {
+		return Status{}, rollback(err)
+	}
+	if err := SaveInstallConfig(cfg); err != nil {
+		return Status{}, rollback(err)
 	}
 	if !cfg.NoSystemd {
 		if _, err := WriteSystemdUnitFor(cfg.SystemdDir, prefix, cfg.StateDir, cfg.DatabaseMode, cfg.Rootless); err != nil {
