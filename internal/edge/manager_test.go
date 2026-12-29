@@ -179,7 +179,8 @@ type hostLoopbackRuntime struct {
 	host string
 }
 
-func (r hostLoopbackRuntime) HostLoopbackHost() string { return r.host }
+func (r hostLoopbackRuntime) HostLoopbackHost() string  { return r.host }
+func (r hostLoopbackRuntime) PodHost(uid string) string { return "minicloud-" + uid + "-pod" }
 
 func TestEdgeManagerDesiredUsesRootlessHostLoopbackUpstream(t *testing.T) {
 	ctx := context.Background()
@@ -780,5 +781,57 @@ func TestEdgeManagerTracksActivityWithoutRewritingStableSettings(t *testing.T) {
 	}
 	if status.Provider == "" {
 		t.Fatalf("health returned empty status: %+v", status)
+	}
+}
+
+func TestEdgeManagerEnsureRuntimeWiresMQTTBridgeOnlyInCorvusMode(t *testing.T) {
+	ctx := context.Background()
+	cfg, rt, _, st := testManagerConfig(t)
+	cfg.Runtime = hostLoopbackRuntime{fakeRuntime: rt, host: cloudruntime.RootlessHostLoopbackAddr}
+	ts := &testStore{st: st, tenantUIDs: map[string]string{}}
+	ts.addTenant(t, "acme")
+	ts.addResource(t, "acme", "zone-acme", "network", "dns-zone", "zone", `{"domain":"acme.example"}`, map[string]any{"zone": "acme.example"})
+	ts.addResource(t, "acme", "broker-acme", "messaging", "broker", "broker",
+		`{"exposure":"public","host":"mqtt.acme.example","tls":true}`,
+		map[string]any{
+			"host": "127.0.0.1", "port": float64(20010),
+			"internalHost": "broker.prod.acme.home.lab", "internalPort": float64(20010),
+			"mqttPort": float64(20010), "mqttStreamPort": float64(20010),
+		})
+	mgr, err := NewManager(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.EnsureRuntime(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(rt.lastSpec.TCPTLSBridges) != 1 {
+		t.Fatalf("Corvus mode must start MQTT TLS bridge: %+v", rt.lastSpec.TCPTLSBridges)
+	}
+	bridge := rt.lastSpec.TCPTLSBridges[0]
+	if bridge.TargetHost != cloudruntime.RootlessHostLoopbackAddr || bridge.TargetPort != 20010 || bridge.ServerName != "broker.prod.acme.home.lab" {
+		t.Fatalf("bridge=%+v", bridge)
+	}
+
+	cfg2, rt2, _, _ := testManagerConfig(t)
+	cfg2.Store = st
+	cfg2.Runtime = hostLoopbackRuntime{fakeRuntime: rt2, host: cloudruntime.RootlessHostLoopbackAddr}
+	cfg2.TLSProvider = TLSTerminationMinicloud
+	mgr2, err := NewManager(cfg2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr2.EnsureRuntime(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(rt2.lastSpec.TCPTLSBridges) != 0 {
+		t.Fatalf("minicloud mode must not start Corvus bridge: %+v", rt2.lastSpec.TCPTLSBridges)
+	}
+	byName := map[string]cloudruntime.Port{}
+	for _, p := range rt2.lastSpec.Ports {
+		byName[p.Name] = p
+	}
+	if byName["http"].ContainerPort != DefaultCorvusPassthroughHTTPPort || byName["https"].ContainerPort != DefaultCorvusPassthroughHTTPSPort {
+		t.Fatalf("minicloud passthrough ports=%+v", rt2.lastSpec.Ports)
 	}
 }

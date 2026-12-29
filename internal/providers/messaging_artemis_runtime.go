@@ -52,17 +52,18 @@ func configureArtemisRuntime(sp *simpleProvider) {
 	sp.portsFn = func(r domain.Resource) []cloudruntime.Port {
 		return []cloudruntime.Port{
 			{Name: "mqtt", ContainerPort: 1883, Protocol: "tcp"},
-			{Name: "mqtt-stream", ContainerPort: 1883, Protocol: "tcp", BindAddress: "127.0.0.1", NoTLS: true},
 		}
 	}
 	sp.portOutputFn = func(r domain.Resource, ports map[string]int) map[string]any {
 		spec, _, _, _, _ := parseMessagingSpec(r.Spec)
 		out := map[string]any{
-			"mqttPort":       ports["mqtt"],
-			"mqttTLSPort":    ports["mqtt"],
-			"mqttWsPort":     ports["mqtt"],
-			"mqttWssPort":    ports["mqtt"],
-			"mqttStreamPort": ports["mqtt-stream"],
+			"mqttPort":    ports["mqtt"],
+			"mqttTLSPort": ports["mqtt"],
+			"mqttWsPort":  ports["mqtt"],
+			"mqttWssPort": ports["mqtt"],
+			// Kept for output compatibility: streams now target the internal TLS
+			// sidecar port, never a plaintext application port.
+			"mqttStreamPort": ports["mqtt"],
 		}
 		if host := strings.TrimSpace(spec.Host); host != "" {
 			out["mqttTlsUrl"] = "mqtts://" + host + ":8883"

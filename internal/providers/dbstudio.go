@@ -90,7 +90,10 @@ func newDBStudioProvider(rt cloudruntime.Runtime, sec *secrets.Service, st *stor
 	}
 	dp := &dbstudioProvider{simpleProvider: sp, connect: defaultDBStudioConnect}
 	sp.prepare = dp.prepare
-	sp.hostNetwork = true
+	// The studio runs in the isolated rootless pod. It reaches the governance
+	// PostgreSQL through the rootless host-loopback mapping and is published
+	// through the pod TLS sidecar with an internal-CA certificate.
+	sp.hostLoopback = true
 	rtType := applyServiceMetadata(catalog.ResourceType{
 		Provider: "dbstudio", Kind: "studio", Name: "MiniCloud Database Studio",
 		Versions: []string{"v1"},
@@ -449,7 +452,11 @@ func (p *dbstudioProvider) prepare(ctx context.Context, r domain.Resource, env, 
 	if strings.TrimSpace(p.stateDir) != "" {
 		hostRootCert = filepath.Join(p.stateDir, "pki", "trust-bundle.pem")
 	}
-	adminAddr := net.JoinHostPort(secHost, strconv.Itoa(secPort))
+	governanceHost := secHost
+	if ip := net.ParseIP(secHost); secHost == "localhost" || (ip != nil && ip.IsLoopback()) {
+		governanceHost = cloudruntime.RootlessHostLoopbackAddr
+	}
+	adminAddr := net.JoinHostPort(governanceHost, strconv.Itoa(secPort))
 	adminDSN := postgresAdminDSN(adminAddr, adminUser, adminPass, dbName, hostRootCert)
 	connect := p.connect
 	if connect == nil {
@@ -495,19 +502,15 @@ END $$;`,
 		}
 	}
 
-	hostGovernanceDSN := dbStudioPostgresURL(secHost, secPort, "libredb_platform", platformPass, dbName, hostRootCert)
+	hostGovernanceDSN := dbStudioPostgresURL(governanceHost, secPort, "libredb_platform", platformPass, dbName, hostRootCert)
 	if _, err := ensureDBStudioSecretValue(ctx, p.sec, r, refs, "governanceDsn", hostGovernanceDSN); err != nil {
 		return nil, err
 	}
 	studioRootCert := "/etc/minicloud/ca/trust-bundle.pem"
-	studioHost, studioPort := internalHost, internalPort
-	hostNetwork := true
-	if hostNetwork {
-		// The local runtime publishes the governance PostgreSQL on 127.0.0.1:<hostPort>.
-		studioHost, studioPort = secHost, secPort
-	}
-	studioGovURL := dbStudioPostgresURL(studioHost, studioPort, "libredb_studio", studioPass, dbName, studioRootCert)
-	studioStorageURL := dbStudioPostgresURL(studioHost, studioPort, "libredb_storage", storagePass, dbName, studioRootCert)
+	_ = internalHost
+	_ = internalPort
+	studioGovURL := dbStudioPostgresURL(governanceHost, secPort, "libredb_studio", studioPass, dbName, studioRootCert)
+	studioStorageURL := dbStudioPostgresURL(governanceHost, secPort, "libredb_storage", storagePass, dbName, studioRootCert)
 
 	// Managed OIDC client used by LibreDB Studio.
 	hash, err := auth.HashSecret(oidcSecret)
@@ -573,13 +576,7 @@ END $$;`,
 	env["LIBREDB_MCP_ENABLED"] = "false"
 	env["LIBREDB_EMBEDDED_SAMPLE"] = "false"
 	env["NODE_EXTRA_CA_CERTS"] = studioRootCert
-	if hostNetwork {
-		// Bind loopback only when using the host network: ingress reaches it on
-		// 127.0.0.1 and the Studio port is never exposed on external interfaces.
-		env["HOSTNAME"] = "127.0.0.1"
-	} else {
-		env["HOSTNAME"] = "0.0.0.0"
-	}
+	env["HOSTNAME"] = "0.0.0.0"
 	env["PORT"] = "3000"
 
 	secretEnv["OIDC_CLIENT_SECRET"] = oidcSecret
@@ -597,13 +594,6 @@ END $$;`,
 		"sealerKid": sealerKid, "sealerPublicKey": sealerPublicB64,
 		"governanceSchema": spec.Schema, "storageSchema": storageSchema,
 		"instanceId": instanceID,
-	}
-	if hostNetwork {
-		// Host-network containers bind their configured PORT directly; the
-		// simpleProvider would otherwise publish a random host port.
-		outputs["port"] = 3000
-		outputs["internalPort"] = 3000
-		outputs["internalUrl"] = "http://" + env["MINICLOUD_INTERNAL_HOST"] + ":3000"
 	}
 	return outputs, nil
 }

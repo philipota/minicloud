@@ -336,3 +336,34 @@ func TestRenderUnitUsesExplicitPortBindAddress(t *testing.T) {
 		t.Fatal("invalid bind address accepted")
 	}
 }
+
+func TestRenderUnitTCPTLSBridgeUsesSidecarBinaryAndTrustBundle(t *testing.T) {
+	spec := fullUnitSpec()
+	spec.DisableIdentitySidecar = true
+	spec.TCPTLSBridges = []cloudruntime.TCPTLSBridge{{
+		Name: "mqtt", ListenPort: 18884, TargetHost: "169.254.1.2", TargetPort: 20011, ServerName: "broker.prod.acme.home.lab",
+	}}
+	uid, gid := parseUserSpec(spec.User, 1001, 1001)
+	unit, err := renderUnit(unitConfig{
+		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: true,
+		UID: uid, GID: gid, HostPorts: map[string]int{"postgres": 15000},
+		EnvFile: "/state/env", FilesDir: "/state/files", DataDir: "/state/data",
+		Secrets:       buildSecretPlan(spec.ResourceUID, spec),
+		SidecarBinary: "/usr/local/bin/minicloud-sidecar",
+		TrustBundle:   "/state/ca/trust-bundle.pem",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertOrdered(t, unit, []string{
+		"ExecStartPre=", "--name", "minicloud-" + spec.ResourceUID + "-bridge-mqtt",
+		"--env", "MINICLOUD_TLS_BRIDGE_LISTEN=0.0.0.0:18884",
+		"--env", "MINICLOUD_TLS_BRIDGE_TARGET=169.254.1.2:20011",
+		"--env", "MINICLOUD_TLS_BRIDGE_SERVER_NAME=broker.prod.acme.home.lab",
+		"--env", "MINICLOUD_TLS_BRIDGE_CA_FILE=/etc/minicloud/ca/trust-bundle.pem",
+		"--volume", "/usr/local/bin/minicloud-sidecar:/usr/local/bin/minicloud-sidecar",
+		"--volume", "/state/ca:/etc/minicloud/ca",
+		"--entrypoint", "/usr/local/bin/minicloud-sidecar", spec.Image, "tcp-tls",
+		"ExecStart=",
+	})
+}

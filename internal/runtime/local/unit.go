@@ -2,6 +2,7 @@ package local
 
 import (
 	"fmt"
+	"net"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 
 	msipkg "github.com/philipota/minicloud/internal/msi"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
+	"github.com/philipota/minicloud/internal/tlsbridge"
 	"github.com/philipota/minicloud/internal/tlssidecar"
 )
 
@@ -331,7 +333,7 @@ func renderUnit(cfg unitConfig) (string, error) {
 		if cfg.SELinux {
 			opt += ",Z"
 		}
-		args = append(args, "--volume", trust+":/etc/minicloud/ca/trust-bundle.pem:"+opt)
+		args = append(args, "--volume", filepath.Dir(trust)+":/etc/minicloud/ca:"+opt)
 	}
 	for i, f := range cfg.Spec.Files {
 		if f.Secret || isLiveTLSFile(cfg.LiveTLSDirIn, f.Path) {
@@ -401,6 +403,18 @@ func renderUnit(cfg unitConfig) (string, error) {
 	if len(sidecarQuoted) > 0 {
 		sidecarExec = fmt.Sprintf("ExecStartPre=%s %s\n", bin, strings.Join(sidecarQuoted, " "))
 	}
+	var bridgeExec strings.Builder
+	for _, bridge := range cfg.Spec.TCPTLSBridges {
+		brArgs, err := tlsBridgeArgs(cfg, pod, bridge, binaryOpt, roOpt)
+		if err != nil {
+			return "", err
+		}
+		quoted, err := quoteArgs(brArgs)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&bridgeExec, "ExecStartPre=%s %s\n", bin, strings.Join(quoted, " "))
+	}
 	var genericSidecarExec strings.Builder
 	for _, sidecar := range cfg.Spec.Sidecars {
 		scArgs, err := workloadSidecarArgs(cfg, pod, sidecar)
@@ -421,7 +435,7 @@ Wants=network-online.target
 [Service]
 Type=forking
 ExecStartPre=%s %s
-%s%s%sExecStart=%s %s
+%s%s%s%sExecStart=%s %s
 ExecStop=-%s pod stop --time 10 %s
 ExecStopPost=-%s pod rm -f %s
 Restart=always
@@ -431,8 +445,43 @@ TimeoutStopSec=30
 
 [Install]
 WantedBy=%s
-`, sanitizeDescription(cfg.Spec.Name), cfg.Spec.ResourceUID, bin, strings.Join(podQuoted, " "), tlsExec, sidecarExec, genericSidecarExec.String(), bin, strings.Join(quoted, " "), bin, pod, bin, pod, installTarget)
+`, sanitizeDescription(cfg.Spec.Name), cfg.Spec.ResourceUID, bin, strings.Join(podQuoted, " "), tlsExec, sidecarExec, bridgeExec.String(), genericSidecarExec.String(), bin, strings.Join(quoted, " "), bin, pod, bin, pod, installTarget)
 	return unit, nil
+}
+
+func tlsBridgeArgs(cfg unitConfig, pod string, bridge cloudruntime.TCPTLSBridge, binaryOpt, roOpt string) ([]string, error) {
+	binary := strings.TrimSpace(cfg.SidecarBinary)
+	if binary == "" {
+		return nil, fmt.Errorf("binaire minicloud-sidecar requis pour le bridge TLS %q", bridge.Name)
+	}
+	trust := strings.TrimSpace(cfg.TrustBundle)
+	if trust == "" {
+		return nil, fmt.Errorf("bundle de confiance interne requis pour le bridge TLS %q", bridge.Name)
+	}
+	if err := validateAbsolutePath("binaire sidecar", binary); err != nil {
+		return nil, err
+	}
+	if err := validateAbsolutePath("bundle de confiance", trust); err != nil {
+		return nil, err
+	}
+	listen := fmt.Sprintf("0.0.0.0:%d", bridge.ListenPort)
+	target := net.JoinHostPort(strings.TrimSpace(bridge.TargetHost), strconv.Itoa(bridge.TargetPort))
+	return []string{
+		"run", "-d", "--pod", pod, "--name", tlsBridgeName(cfg.Spec.ResourceUID, bridge.Name),
+		"--label", "minicloud.resource=" + cfg.Spec.ResourceUID,
+		"--label", "minicloud.role=tls-bridge",
+		"--pull=missing", "--restart=always", "--cap-drop=ALL",
+		"--user", fmt.Sprintf("%d:%d", cfg.OwnerUID, cfg.OwnerGID),
+		"--memory", "64m", "--cpus", "0.050",
+		"--env", tlsbridge.EnvListen + "=" + listen,
+		"--env", tlsbridge.EnvTarget + "=" + target,
+		"--env", tlsbridge.EnvServerName + "=" + strings.TrimSpace(bridge.ServerName),
+		"--env", tlsbridge.EnvCAFile + "=/etc/minicloud/ca/" + filepath.Base(trust),
+		"--volume", binary + ":" + tlssidecar.BinaryPath + ":" + binaryOpt,
+		"--volume", filepath.Dir(trust) + ":/etc/minicloud/ca:" + roOpt,
+		"--entrypoint", tlssidecar.BinaryPath,
+		cfg.Spec.Image, "tcp-tls",
+	}, nil
 }
 
 func workloadSidecarArgs(cfg unitConfig, pod string, sidecar cloudruntime.Sidecar) ([]string, error) {

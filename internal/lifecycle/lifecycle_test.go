@@ -258,7 +258,7 @@ func TestReconfigureOptionsRollbackOnHealthFailure(t *testing.T) {
 	}, HealthTries: 1, HealthDelay: 1}
 	base := InstallOptions{
 		Prefix: prefix, StateDir: state, SystemdDir: unitDir, Archive: a1,
-		Listen: "127.0.0.1:19443", PublicURL: "http://127.0.0.1:19443", IngressHTTPListen: "127.0.0.1:18080",
+		Listen: "127.0.0.1:19443", PublicURL: "http://127.0.0.1:19443", IngressHTTPSListen: "127.0.0.1:18080",
 	}
 	if _, err := mgr.Install(context.Background(), base); err != nil {
 		t.Fatal(err)
@@ -268,7 +268,7 @@ func TestReconfigureOptionsRollbackOnHealthFailure(t *testing.T) {
 	reconf := base
 	reconf.Listen = "127.0.0.1:19444"
 	reconf.PublicURL = "http://127.0.0.1:19444"
-	reconf.IngressHTTPListen = "127.0.0.1:18081"
+	reconf.IngressHTTPSListen = "127.0.0.1:18081"
 	if _, err := mgr.Install(context.Background(), reconf); err == nil {
 		t.Fatal("expected reconfigure failure")
 	}
@@ -276,7 +276,7 @@ func TestReconfigureOptionsRollbackOnHealthFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Listen != "127.0.0.1:19443" || cfg.PublicURL != "http://127.0.0.1:19443" || cfg.IngressHTTPListen != "127.0.0.1:18080" {
+	if cfg.Listen != "127.0.0.1:19443" || cfg.PublicURL != "http://127.0.0.1:19443" || cfg.IngressHTTPSListen != "127.0.0.1:18080" || cfg.IngressHTTPListen != "" {
 		t.Fatalf("install.json not rolled back: %+v", cfg)
 	}
 	bootRaw, _ := os.ReadFile(filepath.Join(state, "bootstrap.json"))
@@ -599,8 +599,8 @@ func TestInstallDefaultsToAutomaticCorvusEdgeWithInternalIngress(t *testing.T) {
 	if !st.Config.EdgeEnabled {
 		t.Fatalf("install must enable edge automatically: %+v", st.Config)
 	}
-	if st.Config.IngressHTTPListen != "127.0.0.1:18080" || st.Config.IngressHTTPSListen != "" {
-		t.Fatalf("ingress listen=%q https=%q", st.Config.IngressHTTPListen, st.Config.IngressHTTPSListen)
+	if st.Config.IngressHTTPListen != "" || st.Config.IngressHTTPSListen != edge.DefaultInternalIngressHTTPSListen || st.Config.EdgeMQTTTLSPort != edge.DefaultCorvusMQTTTLSHostPort || st.Config.TLSTermination != edge.TLSTerminationCorvus {
+		t.Fatalf("ingress listen=%q https=%q mqtt=%d termination=%q", st.Config.IngressHTTPListen, st.Config.IngressHTTPSListen, st.Config.EdgeMQTTTLSPort, st.Config.TLSTermination)
 	}
 	if st.Config.EdgeImage != edge.DefaultCorvusImage || !strings.Contains(st.Config.EdgeImage, "@sha256:") {
 		t.Fatalf("edge image=%q want pinned digest %q", st.Config.EdgeImage, edge.DefaultCorvusImage)
@@ -612,7 +612,7 @@ func TestInstallDefaultsToAutomaticCorvusEdgeWithInternalIngress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.EdgeEnabled || cfg.IngressHTTPListen != "127.0.0.1:18080" || cfg.IngressHTTPSListen != "" {
+	if !cfg.EdgeEnabled || cfg.IngressHTTPListen != "" || cfg.IngressHTTPSListen != edge.DefaultInternalIngressHTTPSListen || cfg.EdgeMQTTTLSPort != edge.DefaultCorvusMQTTTLSHostPort || cfg.TLSTermination != edge.TLSTerminationCorvus {
 		t.Fatalf("bootstrap edge config=%+v", cfg)
 	}
 }
@@ -660,7 +660,7 @@ func TestInstallUpgradeEnablesEdgeUnlessExplicitlyDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !st.Config.EdgeEnabled || st.Config.IngressHTTPListen != "127.0.0.1:18080" || st.Config.IngressHTTPSListen != "" {
+	if !st.Config.EdgeEnabled || st.Config.IngressHTTPListen != "" || st.Config.IngressHTTPSListen != edge.DefaultInternalIngressHTTPSListen {
 		t.Fatalf("upgrade did not migrate to edge: %+v", st.Config)
 	}
 	// Explicit --no-edge must restore a public ingress listener instead of

@@ -105,7 +105,7 @@ func TestDesiredFromStoreProtectsAllTenantPublicHostsViaInternalIngress(t *testi
 		if r.TenantUID != "t-acme" || r.Kind != "tenant-resource" {
 			t.Fatalf("route %s isolation metadata=%+v", host, r)
 		}
-		if r.UpstreamHost != "127.0.0.1" || r.UpstreamPort != 18080 || r.UpstreamScheme != "http" {
+		if r.UpstreamHost != "127.0.0.1" || r.UpstreamPort != 18080 || r.UpstreamScheme != "https" {
 			t.Fatalf("route %s must target internal ingress, got %s://%s:%d", host, r.UpstreamScheme, r.UpstreamHost, r.UpstreamPort)
 		}
 		if !r.Policy.TLSForced || !r.Policy.WAFEnabled || r.Policy.RequestsPerMinute <= 0 {
@@ -302,7 +302,8 @@ func TestDesiredFromStoreAddsMessagingMQTTTLSStreamAndStreamingProfile(t *testin
 		`{"exposure":"public","host":"mqtt.acme.example","tls":true}`,
 		map[string]any{
 			"host": "127.0.0.1", "port": float64(20010),
-			"mqttPort": float64(20010), "mqttWsPort": float64(20010), "mqttStreamPort": float64(20011),
+			"internalHost": "broker.prod.acme.home.lab", "internalPort": float64(20010),
+			"mqttPort": float64(20010), "mqttWsPort": float64(20010), "mqttStreamPort": float64(20010),
 		})
 	opts := testDesiredOptions()
 	opts.InternalUpstreamHost = "169.254.1.2"
@@ -317,8 +318,11 @@ func TestDesiredFromStoreAddsMessagingMQTTTLSStreamAndStreamingProfile(t *testin
 	if stream.Host != "mqtt.acme.example" || stream.TenantUID != "t-acme" || stream.ResourceUID != "broker-acme" {
 		t.Fatalf("stream metadata=%+v", stream)
 	}
-	if stream.IncomingPort != DefaultCorvusMQTTTLSContainerPort || stream.ForwardHost != "169.254.1.2" || stream.ForwardPort != 20011 || !stream.TLS {
+	if stream.IncomingPort != DefaultCorvusMQTTTLSContainerPort || stream.ForwardHost != "169.254.1.2" || stream.ForwardPort != 20010 || !stream.TLS {
 		t.Fatalf("stream target=%+v", stream)
+	}
+	if stream.BackendHost != "169.254.1.2" || stream.BackendPort != 20010 || stream.BackendServerName != "broker.prod.acme.home.lab" {
+		t.Fatalf("stream internal TLS backend=%+v", stream)
 	}
 	route := EdgeRoute{}
 	for _, r := range desired.Routes {
@@ -328,6 +332,73 @@ func TestDesiredFromStoreAddsMessagingMQTTTLSStreamAndStreamingProfile(t *testin
 	}
 	if route.Profile != "streaming" || !route.Policy.WebSocket {
 		t.Fatalf("route=%+v", route)
+	}
+}
+
+func TestDesiredFromStoreCorvusMQTTStreamUsesSamePodBridge(t *testing.T) {
+	ts := newEdgeTestStore(t)
+	ts.addTenant(t, "acme")
+	ts.addResource(t, "acme", "zone-acme", "network", "dns-zone", "zone", `{"domain":"acme.example"}`, map[string]any{"zone": "acme.example"})
+	ts.addResource(t, "acme", "broker-acme", "messaging", "broker", "broker",
+		`{"exposure":"public","host":"mqtt.acme.example","tls":true}`,
+		map[string]any{
+			"host": "127.0.0.1", "port": float64(20010),
+			"internalHost": "broker.prod.acme.home.lab", "internalPort": float64(20010),
+			"mqttPort": float64(20010), "mqttStreamPort": float64(20010),
+		})
+	opts := testDesiredOptions()
+	opts.InternalUpstreamHost = "169.254.1.2"
+	opts.StreamBridgeHost = "minicloud-platform-edge-corvus-pod"
+	opts.StreamBridgePort = DefaultCorvusMQTTBridgePort
+	desired, err := DesiredFromStore(context.Background(), ts.st, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if desired.TLSProvider != TLSTerminationCorvus || desired.InternalUpstream.Scheme != "https" {
+		t.Fatalf("desired=%+v", desired)
+	}
+	if len(desired.Streams) != 1 {
+		t.Fatalf("streams=%+v", desired.Streams)
+	}
+	stream := desired.Streams[0]
+	if stream.ForwardHost != "minicloud-platform-edge-corvus-pod" || stream.ForwardPort != DefaultCorvusMQTTBridgePort || !stream.TLS {
+		t.Fatalf("stream must forward to same-pod bridge: %+v", stream)
+	}
+	if stream.BackendHost != "169.254.1.2" || stream.BackendPort != 20010 || stream.BackendServerName != "broker.prod.acme.home.lab" {
+		t.Fatalf("bridge backend must be internal TLS sidecar: %+v", stream)
+	}
+}
+
+func TestDesiredFromStoreMinicloudTerminationUsesFixedPassthroughStreams(t *testing.T) {
+	ts := newEdgeTestStore(t)
+	ts.addTenant(t, "acme")
+	opts := testDesiredOptions()
+	opts.InternalUpstreamHost = "169.254.1.2"
+	opts.TLSProvider = TLSTerminationMinicloud
+	opts.PublicIngressHTTPPort = 18080
+	opts.PublicIngressHTTPSPort = 18081
+	opts.PublicMQTTTLSListenPort = 18082
+	desired, err := DesiredFromStore(context.Background(), ts.st, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if desired.TLSProvider != TLSTerminationMinicloud || len(desired.Streams) != 3 {
+		t.Fatalf("desired=%+v streams=%+v", desired, desired.Streams)
+	}
+	byPort := map[int]EdgeStream{}
+	for _, stream := range desired.Streams {
+		byPort[stream.IncomingPort] = stream
+		if stream.TLS {
+			t.Fatalf("minicloud passthrough stream must not terminate TLS in Corvus: %+v", stream)
+		}
+		if stream.ForwardHost != "169.254.1.2" {
+			t.Fatalf("stream forward host=%q", stream.ForwardHost)
+		}
+	}
+	if byPort[DefaultCorvusPassthroughHTTPPort].ForwardPort != 18080 ||
+		byPort[DefaultCorvusPassthroughHTTPSPort].ForwardPort != 18081 ||
+		byPort[DefaultCorvusMQTTTLSContainerPort].ForwardPort != 18082 {
+		t.Fatalf("passthrough streams=%+v", byPort)
 	}
 }
 

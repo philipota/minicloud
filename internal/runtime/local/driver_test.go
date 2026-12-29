@@ -707,7 +707,7 @@ func TestRenderUnitCorvusRootlessMapsApplicationAccountWithKeepID(t *testing.T) 
 		"--publish 0.0.0.0:8080:80/tcp",
 		"--publish 0.0.0.0:8443:443/tcp",
 		"--publish 0.0.0.0:8443:443/udp",
-		"--publish 0.0.0.0:18883:8883/tcp",
+		"--publish 0.0.0.0:8883:8883/tcp",
 		"--publish 127.0.0.1:9443:9443/tcp",
 		"--publish 127.0.0.1:9200:9200/tcp",
 		"--user 1001:1001",

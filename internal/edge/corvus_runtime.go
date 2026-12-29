@@ -21,9 +21,19 @@ const (
 	DefaultCorvusHTTPPort        = 8080
 	DefaultCorvusHTTPSPort       = 8443
 	// DefaultCorvusMQTTTLSContainerPort is the Corvus stream listener port in
-	// its pod; it is published on the unprivileged host port below.
+	// its pod; in Corvus termination mode it is published on
+	// DefaultCorvusMQTTTLSHostPort.
 	DefaultCorvusMQTTTLSContainerPort = 8883
-	DefaultCorvusMQTTTLSHostPort      = 18883
+	DefaultCorvusMQTTTLSHostPort      = 8883
+	// DefaultCorvusMQTTBridgePort is the pod-local plaintext listener used by
+	// the L4 bridge that re-originates internal-CA TLS towards the messaging
+	// broker sidecar in Corvus termination mode.
+	DefaultCorvusMQTTBridgePort = 18884
+	// In MiniCloud termination mode Corvus runs fixed raw TCP passthrough
+	// streams on these container ports (its default nginx HTTP listeners stay
+	// on 80/443 and are not published).
+	DefaultCorvusPassthroughHTTPPort  = 8080
+	DefaultCorvusPassthroughHTTPSPort = 8443
 )
 
 func DefaultCorvusImagePinned(image string) bool {
@@ -47,6 +57,12 @@ func DefaultCorvusImagePinned(image string) bool {
 	return true
 }
 
+type CorvusMQTTBridgeConfig struct {
+	TargetHost string
+	TargetPort int
+	ServerName string
+}
+
 type CorvusRuntimeConfig struct {
 	SetupToken    string
 	Image         string
@@ -54,6 +70,9 @@ type CorvusRuntimeConfig struct {
 	MemoryMB      int
 	HTTPPort      int
 	HTTPSPort     int
+	MQTTTLSPort   int
+	TLSProvider   string
+	MQTTBridge    *CorvusMQTTBridgeConfig
 }
 
 // CorvusContainerSpec returns the hardened rootless platform workload
@@ -89,7 +108,32 @@ func CorvusContainerSpec(cfg CorvusRuntimeConfig) cloudruntime.ServiceSpec {
 	if httpsPort <= 0 {
 		httpsPort = DefaultCorvusHTTPSPort
 	}
-	return cloudruntime.ServiceSpec{
+	mqttHostPort := cfg.MQTTTLSPort
+	if mqttHostPort <= 0 {
+		mqttHostPort = DefaultCorvusMQTTTLSHostPort
+	}
+	tlsProvider, err := NormalizeTLSTermination(cfg.TLSProvider)
+	if err != nil || tlsProvider == "" {
+		tlsProvider = TLSTerminationCorvus
+	}
+	ports := []cloudruntime.Port{
+		{Name: "mqtt-tls", ContainerPort: DefaultCorvusMQTTTLSContainerPort, HostPort: mqttHostPort, Protocol: "tcp", BindAddress: "0.0.0.0"},
+		{Name: "admin", ContainerPort: 9443, HostPort: 9443, Protocol: "tcp", BindAddress: "127.0.0.1"},
+		{Name: "health", ContainerPort: 9200, HostPort: 9200, Protocol: "tcp", BindAddress: "127.0.0.1"},
+	}
+	if tlsProvider == TLSTerminationMinicloud {
+		ports = append(ports,
+			cloudruntime.Port{Name: "http", ContainerPort: DefaultCorvusPassthroughHTTPPort, HostPort: httpPort, Protocol: "tcp", BindAddress: "0.0.0.0"},
+			cloudruntime.Port{Name: "https", ContainerPort: DefaultCorvusPassthroughHTTPSPort, HostPort: httpsPort, Protocol: "tcp", BindAddress: "0.0.0.0"},
+		)
+	} else {
+		ports = append(ports,
+			cloudruntime.Port{Name: "http", ContainerPort: 80, HostPort: httpPort, Protocol: "tcp", BindAddress: "0.0.0.0"},
+			cloudruntime.Port{Name: "https", ContainerPort: 443, HostPort: httpsPort, Protocol: "tcp", BindAddress: "0.0.0.0"},
+			cloudruntime.Port{Name: "https-udp", ContainerPort: 443, HostPort: httpsPort, Protocol: "udp", BindAddress: "0.0.0.0"},
+		)
+	}
+	spec := cloudruntime.ServiceSpec{
 		ResourceUID:            CorvusResourceUID,
 		Name:                   "MiniCloud Edge Corvus",
 		Image:                  image,
@@ -102,15 +146,8 @@ func CorvusContainerSpec(cfg CorvusRuntimeConfig) cloudruntime.ServiceSpec {
 		Tmpfs:                  []string{"/tmp:size=256m,mode=1777,noexec,nosuid,nodev"},
 		CPUMillicores:          cpu,
 		MemoryMB:               mem,
-		Ports: []cloudruntime.Port{
-			{Name: "http", ContainerPort: 80, HostPort: httpPort, Protocol: "tcp", BindAddress: "0.0.0.0"},
-			{Name: "https", ContainerPort: 443, HostPort: httpsPort, Protocol: "tcp", BindAddress: "0.0.0.0"},
-			{Name: "https-udp", ContainerPort: 443, HostPort: httpsPort, Protocol: "udp", BindAddress: "0.0.0.0"},
-			{Name: "mqtt-tls", ContainerPort: DefaultCorvusMQTTTLSContainerPort, HostPort: DefaultCorvusMQTTTLSHostPort, Protocol: "tcp", BindAddress: "0.0.0.0"},
-			{Name: "admin", ContainerPort: 9443, HostPort: 9443, Protocol: "tcp", BindAddress: "127.0.0.1"},
-			{Name: "health", ContainerPort: 9200, HostPort: 9200, Protocol: "tcp", BindAddress: "127.0.0.1"},
-		},
-		Volumes: []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},
+		Ports:                  ports,
+		Volumes:                []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},
 		Files: []cloudruntime.FileMount{{
 			Path: "/tmp/corvus_setup_token", Content: cfg.SetupToken, Mode: 0o600, Secret: true,
 		}},
@@ -122,4 +159,15 @@ func CorvusContainerSpec(cfg CorvusRuntimeConfig) cloudruntime.ServiceSpec {
 			"CORVUS_UPDATE_CHECK":     "false",
 		},
 	}
+	if tlsProvider == TLSTerminationCorvus && cfg.MQTTBridge != nil {
+		bridge := cfg.MQTTBridge
+		spec.TCPTLSBridges = []cloudruntime.TCPTLSBridge{{
+			Name:       "mqtt",
+			ListenPort: DefaultCorvusMQTTBridgePort,
+			TargetHost: bridge.TargetHost,
+			TargetPort: bridge.TargetPort,
+			ServerName: bridge.ServerName,
+		}}
+	}
+	return spec
 }

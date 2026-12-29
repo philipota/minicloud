@@ -273,6 +273,13 @@ func (d *Driver) HostLoopbackHost() string {
 	return ""
 }
 
+func (d *Driver) PodHost(uid string) string {
+	if !uidRE.MatchString(strings.TrimSpace(uid)) {
+		return ""
+	}
+	return podName(strings.TrimSpace(uid))
+}
+
 func (d *Driver) volumeOwnerFor(spec cloudruntime.ServiceSpec) account.Owner {
 	if d.rootless {
 		// Rootless keep-id maps the container UID back to the host app user;
@@ -516,7 +523,7 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	}
 	uid, gid := parseUserSpec(spec.User, d.owner.UID, d.owner.GID)
 	sidecarBin := ""
-	if !spec.DisableIdentitySidecar {
+	if !spec.DisableIdentitySidecar || len(spec.TCPTLSBridges) > 0 || tlsEnabled {
 		var sidecarErr error
 		sidecarBin, sidecarErr = d.sidecarBinary()
 		if sidecarErr != nil {

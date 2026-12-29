@@ -14,6 +14,7 @@ var volumeOwnerRE = regexp.MustCompile(`^[0-9]+:[0-9]+$`)
 var tmpfsRE = regexp.MustCompile(`^/[A-Za-z0-9._/-]+(:[A-Za-z0-9=.,-]+)?$`)
 var sidecarNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
 var capabilityRE = regexp.MustCompile(`^(CAP_)?[A-Z0-9_]+$`)
+var hostRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$`)
 
 // ValidateImageRef rejects image references that could be interpreted as Podman
 // options or contain whitespace/control characters. It requires an immutable
@@ -86,6 +87,29 @@ func ValidateServiceSpec(spec ServiceSpec) error {
 	}
 	if err := validateEnvMaps("Env", "SecretEnv", spec.Env, spec.SecretEnv); err != nil {
 		return err
+	}
+	seenBridges := map[string]bool{}
+	for _, bridge := range spec.TCPTLSBridges {
+		name := strings.TrimSpace(bridge.Name)
+		if !sidecarNameRE.MatchString(name) || name == "msi" || name == "tls" || name == "pod" {
+			return fmt.Errorf("nom de bridge TLS invalide: %q", bridge.Name)
+		}
+		if seenBridges[name] {
+			return fmt.Errorf("bridge TLS dupliqué: %q", name)
+		}
+		seenBridges[name] = true
+		if bridge.ListenPort <= 0 || bridge.ListenPort > 65535 {
+			return fmt.Errorf("port d'écoute bridge TLS invalide: %d", bridge.ListenPort)
+		}
+		if bridge.TargetPort <= 0 || bridge.TargetPort > 65535 {
+			return fmt.Errorf("port cible bridge TLS invalide: %d", bridge.TargetPort)
+		}
+		if host := strings.TrimSpace(bridge.TargetHost); host == "" || strings.ContainsAny(host, " \t\r\n\x00/") {
+			return fmt.Errorf("hôte cible bridge TLS invalide: %q", bridge.TargetHost)
+		}
+		if name := strings.TrimSpace(bridge.ServerName); name == "" || strings.ContainsAny(name, " \t\r\n\x00/") || !hostRE.MatchString(name) {
+			return fmt.Errorf("nom serveur bridge TLS invalide: %q", bridge.ServerName)
+		}
 	}
 	seenSidecars := map[string]bool{}
 	for _, sidecar := range spec.Sidecars {

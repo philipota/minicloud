@@ -52,7 +52,9 @@ func OpenEdgeManager(ctx context.Context, stateDir string) (*edge.Manager, func(
 		Store: st, Secrets: secSvc, Runtime: rtDriver, Audit: audit.NewLogger(st),
 		PublicURL: cfg.PublicURL, AdminEmail: cfg.EdgeAdminEmail, ACMEEmail: cfg.ACMEEmail,
 		Image: cfg.EdgeImage, InternalDomain: cfg.InternalDomain,
-		InternalIngressListen: cfg.IngressHTTPListen, HTTPPort: cfg.EdgeHTTPPort, HTTPSPort: cfg.EdgeHTTPSPort,
+		InternalIngressListen: cfg.IngressHTTPSListen, PublicIngressHTTPListen: cfg.IngressHTTPListen,
+		PublicMQTTTLSListen: edge.DefaultPublicMQTTTLSListen,
+		TLSProvider:         cfg.TLSTermination, HTTPPort: cfg.EdgeHTTPPort, HTTPSPort: cfg.EdgeHTTPSPort, MQTTTLSPort: cfg.EdgeMQTTTLSPort,
 		TrustedProxies: cfg.EdgeTrustedProxies, StateDir: stateDir,
 	})
 	if err != nil {

@@ -38,6 +38,7 @@ func containerName(uid string) string             { return "minicloud-" + uid }
 func sidecarName(uid string) string               { return "minicloud-" + uid + "-msi" }
 func tlsSidecarName(uid string) string            { return "minicloud-" + uid + "-tls" }
 func workloadSidecarName(uid, name string) string { return "minicloud-" + uid + "-" + name }
+func tlsBridgeName(uid, name string) string       { return "minicloud-" + uid + "-bridge-" + name }
 func podName(uid string) string                   { return "minicloud-" + uid + "-pod" }
 func unitServiceName(uid string) string           { return "minicloud-" + uid + ".service" }
 

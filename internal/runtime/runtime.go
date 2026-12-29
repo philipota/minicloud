@@ -44,6 +44,14 @@ type HostLoopbackProvider interface {
 	HostLoopbackHost() string
 }
 
+// PodHostProvider exposes the deterministic pod name used by a workload to
+// reach a sidecar listening in the same pod network namespace. The local
+// runtime resolves that name through the pod's /etc/hosts to a local
+// non-loopback address, which Corvus accepts as a stream upstream.
+type PodHostProvider interface {
+	PodHost(uid string) string
+}
+
 // Sidecar describes an auxiliary container sharing the workload pod network.
 // Sidecars use the same application UID/GID and rootless keep-id mapping as the
 // main workload, and can have their own persistent volumes and secret envs.
@@ -60,6 +68,19 @@ type Sidecar struct {
 	MemoryMB      int               `json:"memoryMb,omitempty"`
 }
 
+// TCPTLSBridge publishes one pod-local plaintext listener and relays every
+// connection over a TLS session authenticated by the MiniCloud internal CA to
+// TargetHost:TargetPort, using ServerName for certificate verification.
+// The runtime mounts the platform sidecar binary and internal trust bundle and
+// starts the bridge inside the same pod namespace as the application container.
+type TCPTLSBridge struct {
+	Name       string `json:"name"`
+	ListenPort int    `json:"listenPort"`
+	TargetHost string `json:"targetHost"`
+	TargetPort int    `json:"targetPort"`
+	ServerName string `json:"serverName"`
+}
+
 type ServiceSpec struct {
 	ResourceUID            string            `json:"resourceUid"`
 	Name                   string            `json:"name"`
@@ -74,6 +95,7 @@ type ServiceSpec struct {
 	Ports                  []Port            `json:"ports,omitempty"`
 	Volumes                []Volume          `json:"volumes,omitempty"`
 	Sidecars               []Sidecar         `json:"sidecars,omitempty"`
+	TCPTLSBridges          []TCPTLSBridge    `json:"tcpTlsBridges,omitempty"`
 	CPUMillicores          int               `json:"cpuMillicores,omitempty"`
 	MemoryMB               int               `json:"memoryMb,omitempty"`
 	HostNetwork            bool              `json:"hostNetwork,omitempty"`

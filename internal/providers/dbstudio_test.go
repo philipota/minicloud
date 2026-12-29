@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -69,7 +70,7 @@ func TestDBStudioProviderDeploysStudioWithGovernancePostgres(t *testing.T) {
 	}
 	admin := &fakeDBStudioAdmin{}
 	dp.connect = func(_ context.Context, dsn string) (dbStudioSQLAdmin, error) {
-		if !strings.Contains(dsn, "dbstudio_db") || !strings.Contains(dsn, "127.0.0.1:15432") {
+		if !strings.Contains(dsn, "dbstudio_db") || !strings.Contains(dsn, "169.254.1.2:15432") {
 			t.Fatalf("unexpected governance DSN %q", dsn)
 		}
 		return admin, nil
@@ -93,7 +94,7 @@ func TestDBStudioProviderDeploysStudioWithGovernancePostgres(t *testing.T) {
 	if !strings.Contains(joined, `CREATE TABLE IF NOT EXISTS "bridge".connection`) {
 		t.Fatalf("governance migration SQL not applied")
 	}
-	if outputs["studioUrl"] != "https://db.acme.home.lab" || outputs["governanceDatabase"] != "dbstudio_db" || outputs["governanceDatabaseUid"] != gov.UID || outputs["port"] != 3000 || outputs["internalPort"] != 3000 {
+	if outputs["studioUrl"] != "https://db.acme.home.lab" || outputs["governanceDatabase"] != "dbstudio_db" || outputs["governanceDatabaseUid"] != gov.UID || !strings.HasPrefix(fmt.Sprint(outputs["internalUrl"]), "https://") {
 		t.Fatalf("outputs=%v", outputs)
 	}
 	kid, _ := outputs["sealerKid"].(string)
@@ -117,11 +118,11 @@ func TestDBStudioProviderDeploysStudioWithGovernancePostgres(t *testing.T) {
 		t.Fatal("studio container not applied through runtime")
 	}
 	spec := rt.specs[len(rt.specs)-1]
-	if spec.Image != "ghcr.io/libredb/libredb-studio:2.5.0@sha256:50ced4daf2d0f424b4a528a7f9033778fe28129ac4ff79dfe92a1f587fbd2984" || spec.Ports[0].ContainerPort != 3000 || !spec.HostNetwork {
+	if spec.Image != "ghcr.io/libredb/libredb-studio:2.5.0@sha256:50ced4daf2d0f424b4a528a7f9033778fe28129ac4ff79dfe92a1f587fbd2984" || spec.Ports[0].ContainerPort != 3000 || spec.HostNetwork || !spec.HostLoopback {
 		t.Fatalf("studio runtime spec=%+v", spec)
 	}
-	if !strings.Contains(spec.SecretEnv["GOVERNANCE_POSTGRES_URL"], "127.0.0.1:15432") {
-		t.Fatalf("host-network governance URL=%q", spec.SecretEnv["GOVERNANCE_POSTGRES_URL"])
+	if !strings.Contains(spec.SecretEnv["GOVERNANCE_POSTGRES_URL"], "169.254.1.2:15432") {
+		t.Fatalf("rootless governance URL=%q", spec.SecretEnv["GOVERNANCE_POSTGRES_URL"])
 	}
 	if spec.Env["NEXT_PUBLIC_AUTH_PROVIDER"] != "oidc" || spec.Env["OIDC_CLIENT_ID"] != "minicloud-dbstudio" ||
 		spec.Env["GOVERNANCE_POSTGRES_SCHEMA"] != "bridge" || spec.Env["STORAGE_POSTGRES_SCHEMA"] != "libredb_storage_t_"+strings.ReplaceAll(ten.UID, "-", "_") ||

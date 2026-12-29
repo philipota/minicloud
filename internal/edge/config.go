@@ -9,9 +9,23 @@ import (
 )
 
 const (
+	// DefaultInternalIngressListen is the legacy plaintext HTTP ingress listener.
 	DefaultInternalIngressListen = "127.0.0.1:18080"
-	DefaultEdgeAdminEmail        = "edge@minicloud.local"
-	corvusManagedPrefix          = "mc-edge-"
+	// DefaultInternalIngressHTTPSListen is the loopback HTTPS listener used
+	// both as Corvus' verified upstream (corvus termination mode) and as the
+	// public TLS termination listener reached through Corvus passthrough
+	// (minicloud termination mode).
+	DefaultInternalIngressHTTPSListen = "127.0.0.1:18081"
+	// DefaultPublicMQTTTLSListen is the loopback TLS listener managed by
+	// MiniCloud that terminates public MQTT TLS in minicloud termination mode.
+	DefaultPublicMQTTTLSListen = "127.0.0.1:18082"
+	DefaultEdgeAdminEmail      = "edge@minicloud.local"
+	corvusManagedPrefix        = "mc-edge-"
+)
+
+const (
+	TLSTerminationCorvus    = "corvus"
+	TLSTerminationMinicloud = "minicloud"
 )
 
 func validEdgeEmail(raw string) bool {
@@ -70,6 +84,80 @@ func OverlapsDomain(a, b string) bool {
 		return false
 	}
 	return a == b || strings.HasSuffix(a, "."+b) || strings.HasSuffix(b, "."+a)
+}
+
+// NormalizeTLSTermination validates the administrator-selected public TLS
+// termination point. Empty defaults to Corvus.
+func NormalizeTLSTermination(raw string) (string, error) {
+	value := strings.ToLower(strings.TrimSpace(raw))
+	switch value {
+	case "", TLSTerminationCorvus:
+		return TLSTerminationCorvus, nil
+	case TLSTerminationMinicloud:
+		return TLSTerminationMinicloud, nil
+	default:
+		return "", fmt.Errorf("terminaison TLS invalide: %q (attendu: corvus ou minicloud)", raw)
+	}
+}
+
+// InternalIngressHost is the internal-CA DNS name used by Corvus to verify
+// the MiniCloud ingress certificate.
+func InternalIngressHost(internalDomain string) string {
+	domain := strings.Trim(strings.ToLower(strings.TrimSpace(internalDomain)), ".")
+	if domain == "" {
+		domain = "home.lab"
+	}
+	return "ingress." + domain
+}
+
+// ValidateInternalIngressListen validates a loopback listener on an
+// unprivileged port used behind the public edge.
+func ValidateInternalIngressListen(raw string) error {
+	if !IsInternalIngressListen(raw) {
+		return fmt.Errorf("écoute ingress interne invalide: %q (loopback non privilégié requis)", raw)
+	}
+	return nil
+}
+
+// NormalizeLoopbackListen returns raw when it is already a safe loopback
+// listener, otherwise fallback (which must itself be a safe loopback listener).
+func NormalizeLoopbackListen(raw, fallback string) string {
+	if IsInternalIngressListen(raw) {
+		return strings.TrimSpace(raw)
+	}
+	if IsInternalIngressListen(fallback) {
+		return strings.TrimSpace(fallback)
+	}
+	return DefaultInternalIngressHTTPSListen
+}
+
+// NormalizeEdgeIngress resolves the ingress listeners for the selected public
+// TLS termination mode. In corvus mode ingress only serves loopback HTTPS for
+// Corvus' verified internal-CA upstream. In minicloud mode ingress serves the
+// public HTTP (ACME/redirect) and HTTPS termination listeners behind Corvus
+// raw TCP passthrough.
+func NormalizeEdgeIngress(tlsTermination, rawHTTP, rawHTTPS string) (string, string, error) {
+	mode, err := NormalizeTLSTermination(tlsTermination)
+	if err != nil {
+		return "", "", err
+	}
+	if mode == TLSTerminationMinicloud {
+		httpListen := NormalizeLoopbackListen(rawHTTP, DefaultInternalIngressListen)
+		httpsListen := NormalizeLoopbackListen(rawHTTPS, DefaultInternalIngressHTTPSListen)
+		if httpListen == httpsListen {
+			return "", "", fmt.Errorf("écoutes ingress HTTP et HTTPS identiques (%s)", httpListen)
+		}
+		return httpListen, httpsListen, nil
+	}
+	httpsListen := rawHTTPS
+	if !IsInternalIngressListen(httpsListen) {
+		// Migration: an old configuration only set ingress_http=127.0.0.1:18080;
+		// prefer the dedicated HTTPS default rather than reusing the plaintext
+		// listener.
+		httpsListen = DefaultInternalIngressHTTPSListen
+	}
+	_ = rawHTTP
+	return "", NormalizeLoopbackListen(httpsListen, DefaultInternalIngressHTTPSListen), nil
 }
 
 // ValidateEdgeOverride validates a resource spec.edge object without resolving

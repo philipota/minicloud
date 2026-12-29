@@ -256,8 +256,8 @@ clients, adresses, queues, topics, TLS et sauvegardes. Utilisé par le homelab
 rootless, comptes/clients dans `artemis-users.properties`, adresses/queues/
 topics dans `broker.xml`) ; l'accepteur MQTT interne accepte MQTT brut et MQTT
 over WebSocket. Les sorties exposent `mqttPort`/`mqttWsPort` (sidecar TLS
-interne), `mqttStreamPort` (upstream clair loopback pour terminaison TLS
-Corvus) et, si `host` est défini, les URLs publiques `mqttTlsUrl`
+interne), `mqttStreamPort` (alias de compatibilité du port TLS du sidecar
+cible, jamais un port clair) et, si `host` est défini, les URLs publiques `mqttTlsUrl`
 (`mqtts://<host>:8883`) et `mqttWebSocketTlsUrl` (`wss://<host>/mqtt`).
 
 ![Catalogue — MiniCloud Messaging](screenshots/minicloud-catalog-messaging-broker.png)

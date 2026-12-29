@@ -92,6 +92,8 @@ func lifecycleFlags(env *Env, name string, args []string, opts *lifecycle.Instal
 	fs.StringVar(&opts.EdgeImage, "edge-image", "", "pinned Corvus gateway image")
 	fs.IntVar(&opts.EdgeHTTPPort, "edge-http-port", 0, "published edge HTTP port (unprivileged, default 8080)")
 	fs.IntVar(&opts.EdgeHTTPSPort, "edge-https-port", 0, "published edge HTTPS port (unprivileged, default 8443)")
+	fs.IntVar(&opts.EdgeMQTTTLSPort, "edge-mqtt-tls-port", 0, "published edge MQTT TLS port (unprivileged, default 8883)")
+	fs.StringVar(&opts.TLSTermination, "tls-termination", "", "public TLS termination point: corvus (default) or minicloud")
 	fs.Func("edge-trusted-proxy", "trusted upstream proxy IP/CIDR forwarding client IPs to Corvus (repeatable)", func(v string) error {
 		if s := strings.TrimSpace(v); s != "" {
 			opts.EdgeTrustedProxies = append(opts.EdgeTrustedProxies, s)

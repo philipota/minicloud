@@ -387,7 +387,7 @@ func TestHostInstallationEdgeSchemaAndArgs(t *testing.T) {
 
 func TestHostInstallationRootlessAndEdgePortsSchemaAndArgs(t *testing.T) {
 	res := resourceHostInstallation()
-	for _, field := range []string{"rootless", "edge_http_port", "edge_https_port"} {
+	for _, field := range []string{"rootless", "edge_http_port", "edge_https_port", "edge_mqtt_tls_port", "tls_termination"} {
 		if res.Schema[field] == nil {
 			t.Fatalf("minicloud_host_installation schema missing %s", field)
 		}
@@ -396,15 +396,17 @@ func TestHostInstallationRootlessAndEdgePortsSchemaAndArgs(t *testing.T) {
 		t.Fatalf("rootless default=%v want false", res.Schema["rootless"].Default)
 	}
 	d := schema.TestResourceDataRaw(t, res.Schema, map[string]any{
-		"rootless":        true,
-		"edge_http_port":  8080,
-		"edge_https_port": 8443,
+		"rootless":           true,
+		"edge_http_port":     8080,
+		"edge_https_port":    8443,
+		"edge_mqtt_tls_port": 8883,
+		"tls_termination":    "minicloud",
 	})
 	args := hostInstallationArgs(d, "/tmp/minicloud.tar.gz", "0.5.0", "deadbeef")
 	if !hasFlag(args, "--rootless") {
 		t.Fatalf("rootless=true missing --rootless: %v", args)
 	}
-	for _, want := range [][2]string{{"--edge-http-port", "8080"}, {"--edge-https-port", "8443"}} {
+	for _, want := range [][2]string{{"--edge-http-port", "8080"}, {"--edge-https-port", "8443"}, {"--edge-mqtt-tls-port", "8883"}, {"--tls-termination", "minicloud"}} {
 		if v, ok := argValue(args, want[0]); !ok || v != want[1] {
 			t.Fatalf("%s=%q ok=%v want %q; args=%v", want[0], v, ok, want[1], args)
 		}
@@ -416,7 +418,9 @@ func TestHostInstallationRootlessAndEdgePortsSchemaAndArgs(t *testing.T) {
 	for _, bad := range []map[string]any{
 		{"edge_http_port": 80},
 		{"edge_https_port": 70000},
+		{"edge_mqtt_tls_port": 80},
 		{"edge_http_port": 8443, "edge_https_port": 8443},
+		{"edge_mqtt_tls_port": 8443, "edge_https_port": 8443},
 	} {
 		dBad := schema.TestResourceDataRaw(t, res.Schema, bad)
 		if diags := hostInstallationValidate(dBad); !diags.HasError() {

@@ -221,11 +221,14 @@ func TestBootstrapEdgeConfigForcesInternalIngressAndPinnedDefaults(t *testing.T)
 	if !cfg.EdgeEnabled {
 		t.Fatal("edgeEnabled not persisted")
 	}
-	if cfg.IngressHTTPListen != "127.0.0.1:18080" {
-		t.Fatalf("public ingress must be moved to internal loopback, got %q", cfg.IngressHTTPListen)
+	if cfg.IngressHTTPListen != "" {
+		t.Fatalf("plaintext ingress HTTP must be disabled behind Corvus, got %q", cfg.IngressHTTPListen)
 	}
-	if cfg.IngressHTTPSListen != "" {
-		t.Fatalf("public HTTPS ingress must be disabled behind Corvus, got %q", cfg.IngressHTTPSListen)
+	if cfg.IngressHTTPSListen != edge.DefaultInternalIngressHTTPSListen {
+		t.Fatalf("internal HTTPS ingress must move to loopback, got %q", cfg.IngressHTTPSListen)
+	}
+	if cfg.TLSTermination != edge.TLSTerminationCorvus || cfg.EdgeMQTTTLSPort != edge.DefaultCorvusMQTTTLSHostPort {
+		t.Fatalf("edge termination/mqtt port = %q/%d", cfg.TLSTermination, cfg.EdgeMQTTTLSPort)
 	}
 	if cfg.EdgeImage != edge.DefaultCorvusImage || !strings.Contains(cfg.EdgeImage, "@sha256:") {
 		t.Fatalf("edge image=%q want pinned digest %q", cfg.EdgeImage, edge.DefaultCorvusImage)
@@ -243,7 +246,7 @@ func TestBootstrapEdgeConfigPreservesExplicitInternalLoopbackIngress(t *testing.
 	dir := filepath.Join(t.TempDir(), "state")
 	_, err := Bootstrap(ctx, Options{
 		StateDir: dir, ListenAddr: "127.0.0.1:9443", PublicURL: "https://cloud.example.test",
-		EdgeEnabled: true, IngressHTTPListen: "127.0.0.1:18081",
+		EdgeEnabled: true, IngressHTTPSListen: "127.0.0.1:18081",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -252,8 +255,27 @@ func TestBootstrapEdgeConfigPreservesExplicitInternalLoopbackIngress(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.IngressHTTPListen != "127.0.0.1:18081" {
-		t.Fatalf("internal ingress listen changed to %q", cfg.IngressHTTPListen)
+	if cfg.IngressHTTPSListen != "127.0.0.1:18081" || cfg.IngressHTTPListen != "" {
+		t.Fatalf("internal ingress listen changed to http=%q https=%q", cfg.IngressHTTPListen, cfg.IngressHTTPSListen)
+	}
+}
+
+func TestBootstrapMinicloudTerminationUsesLoopbackHTTPAndHTTPS(t *testing.T) {
+	ctx := context.Background()
+	dir := filepath.Join(t.TempDir(), "state")
+	_, err := Bootstrap(ctx, Options{
+		StateDir: dir, ListenAddr: "127.0.0.1:9443", PublicURL: "https://cloud.example.test",
+		EdgeEnabled: true, TLSTermination: edge.TLSTerminationMinicloud, EdgeMQTTTLSPort: 8883,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.TLSTermination != edge.TLSTerminationMinicloud || cfg.IngressHTTPListen != edge.DefaultInternalIngressListen || cfg.IngressHTTPSListen != edge.DefaultInternalIngressHTTPSListen {
+		t.Fatalf("minicloud termination config=%+v", cfg)
 	}
 }
 

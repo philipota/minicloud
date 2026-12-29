@@ -60,6 +60,7 @@ type simpleProvider struct {
 	portsFn        func(r domain.Resource) []cloudruntime.Port
 	portOutputFn   func(r domain.Resource, ports map[string]int) map[string]any
 	hostNetwork    bool
+	hostLoopback   bool
 	capabilities   []string
 	// prepare lets a specialized provider add env/files/secrets/outputs while
 	// reusing simpleProvider's runtime/TLS/file lifecycle.
@@ -393,7 +394,7 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 			return domain.ResourceStatus{}, nil, nil, scErr
 		}
 	}
-	spec := cloudruntime.ServiceSpec{ResourceUID: r.UID, Name: r.Name, Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files, Ports: portSpecs, Volumes: []cloudruntime.Volume{p.volume}, Sidecars: sidecars, Capabilities: append([]string(nil), p.capabilities...), CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB, NativeTLS: nativeTLS, HostNetwork: p.hostNetwork}
+	spec := cloudruntime.ServiceSpec{ResourceUID: r.UID, Name: r.Name, Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files, Ports: portSpecs, Volumes: []cloudruntime.Volume{p.volume}, Sidecars: sidecars, Capabilities: append([]string(nil), p.capabilities...), CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB, NativeTLS: nativeTLS, HostNetwork: p.hostNetwork, HostLoopback: p.hostLoopback}
 	obs, err := p.rt.Ensure(ctx, spec)
 	if err != nil {
 		return domain.ResourceStatus{}, nil, nil, err

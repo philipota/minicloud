@@ -68,6 +68,8 @@ type Options struct {
 	EdgeImage                                        string
 	EdgeHTTPPort                                     int
 	EdgeHTTPSPort                                    int
+	EdgeMQTTTLSPort                                  int
+	TLSTermination                                   string
 	EdgeTrustedProxies                               []string
 	EdgeAdminEmail                                   string
 }
@@ -110,6 +112,8 @@ type Config struct {
 	EdgeImage                   string                `json:"edgeImage,omitempty"`
 	EdgeHTTPPort                int                   `json:"edgeHttpPort,omitempty"`
 	EdgeHTTPSPort               int                   `json:"edgeHttpsPort,omitempty"`
+	EdgeMQTTTLSPort             int                   `json:"edgeMqttTlsPort,omitempty"`
+	TLSTermination              string                `json:"tlsTermination,omitempty"`
 	EdgeTrustedProxies          []string              `json:"edgeTrustedProxies,omitempty"`
 	EdgeAdminEmail              string                `json:"edgeAdminEmail,omitempty"`
 }
@@ -174,8 +178,21 @@ func normalizeEdgeConfig(cfg *Config, adminEmail string) {
 	if cfg == nil || !cfg.EdgeEnabled {
 		return
 	}
-	cfg.IngressHTTPListen = edge.NormalizeInternalIngressListen(cfg.IngressHTTPListen)
-	cfg.IngressHTTPSListen = ""
+	mode, err := edge.NormalizeTLSTermination(cfg.TLSTermination)
+	if err != nil {
+		// Invalid values are rejected later by Bootstrap/NewManager; keep the
+		// old value so callers can report a precise error.
+		mode = strings.TrimSpace(cfg.TLSTermination)
+	} else {
+		cfg.TLSTermination = mode
+	}
+	if mode == edge.TLSTerminationCorvus || mode == edge.TLSTerminationMinicloud {
+		rawHTTP, rawHTTPS := cfg.IngressHTTPListen, cfg.IngressHTTPSListen
+		if httpListen, httpsListen, ierr := edge.NormalizeEdgeIngress(mode, rawHTTP, rawHTTPS); ierr == nil {
+			cfg.IngressHTTPListen = httpListen
+			cfg.IngressHTTPSListen = httpsListen
+		}
+	}
 	if strings.TrimSpace(cfg.EdgeImage) == "" {
 		cfg.EdgeImage = edge.DefaultCorvusImage
 	}
@@ -187,6 +204,9 @@ func normalizeEdgeConfig(cfg *Config, adminEmail string) {
 	}
 	if cfg.EdgeHTTPSPort == 0 {
 		cfg.EdgeHTTPSPort = edge.DefaultCorvusHTTPSPort
+	}
+	if cfg.EdgeMQTTTLSPort == 0 {
+		cfg.EdgeMQTTTLSPort = edge.DefaultCorvusMQTTTLSHostPort
 	}
 	cfg.ACMEEmail = edge.NormalizeACMEEmail(cfg.ACMEEmail, adminEmail, cfg.EdgeAdminEmail)
 	var proxies []string
@@ -400,14 +420,24 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 		AppUser: owner.User, AppGroup: owner.Group,
 		EdgeEnabled: opts.EdgeEnabled, EdgeImage: opts.EdgeImage,
 		EdgeHTTPPort: opts.EdgeHTTPPort, EdgeHTTPSPort: opts.EdgeHTTPSPort,
+		EdgeMQTTTLSPort: opts.EdgeMQTTTLSPort, TLSTermination: opts.TLSTermination,
 		EdgeTrustedProxies: append([]string(nil), opts.EdgeTrustedProxies...), EdgeAdminEmail: opts.EdgeAdminEmail,
 	}
 	normalizeEdgeConfig(&cfg, opts.AdminEmail)
 	if cfg.EdgeEnabled && !edge.DefaultCorvusImagePinned(cfg.EdgeImage) {
 		return Result{}, fmt.Errorf("image edge non épinglée: %q", cfg.EdgeImage)
 	}
-	if cfg.EdgeEnabled && (cfg.EdgeHTTPPort < 1024 || cfg.EdgeHTTPPort > 65535 || cfg.EdgeHTTPSPort < 1024 || cfg.EdgeHTTPSPort > 65535 || cfg.EdgeHTTPPort == cfg.EdgeHTTPSPort) {
-		return Result{}, fmt.Errorf("ports edge invalides: http=%d https=%d (ports >= 1024 distincts requis)", cfg.EdgeHTTPPort, cfg.EdgeHTTPSPort)
+	if cfg.EdgeEnabled {
+		if _, err := edge.NormalizeTLSTermination(cfg.TLSTermination); err != nil {
+			return Result{}, err
+		}
+		if _, _, err := edge.NormalizeEdgeIngress(cfg.TLSTermination, opts.IngressHTTPListen, opts.IngressHTTPSListen); err != nil {
+			return Result{}, err
+		}
+		if cfg.EdgeHTTPPort < 1024 || cfg.EdgeHTTPPort > 65535 || cfg.EdgeHTTPSPort < 1024 || cfg.EdgeHTTPSPort > 65535 || cfg.EdgeMQTTTLSPort < 1024 || cfg.EdgeMQTTTLSPort > 65535 ||
+			cfg.EdgeHTTPPort == cfg.EdgeHTTPSPort || cfg.EdgeMQTTTLSPort == cfg.EdgeHTTPPort || cfg.EdgeMQTTTLSPort == cfg.EdgeHTTPSPort {
+			return Result{}, fmt.Errorf("ports edge invalides: http=%d https=%d mqtt-tls=%d (ports >= 1024 distincts requis)", cfg.EdgeHTTPPort, cfg.EdgeHTTPSPort, cfg.EdgeMQTTTLSPort)
+		}
 	}
 	raw, _ := json.MarshalIndent(cfg, "", "  ")
 	if err := os.WriteFile(filepath.Join(opts.StateDir, "bootstrap.json"), raw, 0o600); err != nil {
@@ -575,7 +605,9 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 			Store: st, Secrets: secSvc, Runtime: rtDriver, Audit: al,
 			PublicURL: cfg.PublicURL, AdminEmail: cfg.EdgeAdminEmail, ACMEEmail: cfg.ACMEEmail,
 			Image: cfg.EdgeImage, InternalDomain: cfg.InternalDomain,
-			InternalIngressListen: cfg.IngressHTTPListen, HTTPPort: cfg.EdgeHTTPPort, HTTPSPort: cfg.EdgeHTTPSPort,
+			InternalIngressListen: cfg.IngressHTTPSListen, PublicIngressHTTPListen: cfg.IngressHTTPListen,
+			PublicMQTTTLSListen: edge.DefaultPublicMQTTTLSListen,
+			TLSProvider:         cfg.TLSTermination, HTTPPort: cfg.EdgeHTTPPort, HTTPSPort: cfg.EdgeHTTPSPort, MQTTTLSPort: cfg.EdgeMQTTTLSPort,
 			TrustedProxies: cfg.EdgeTrustedProxies, StateDir: stateDir,
 		})
 		if err != nil {
@@ -658,7 +690,9 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 			Store: st, Secrets: secSvc, Runtime: rtDriver, Audit: al,
 			PublicURL: cfg.PublicURL, AdminEmail: cfg.EdgeAdminEmail, ACMEEmail: cfg.ACMEEmail,
 			Image: cfg.EdgeImage, InternalDomain: cfg.InternalDomain,
-			InternalIngressListen: cfg.IngressHTTPListen, HTTPPort: cfg.EdgeHTTPPort, HTTPSPort: cfg.EdgeHTTPSPort,
+			InternalIngressListen: cfg.IngressHTTPSListen, PublicIngressHTTPListen: cfg.IngressHTTPListen,
+			PublicMQTTTLSListen: edge.DefaultPublicMQTTTLSListen,
+			TLSProvider:         cfg.TLSTermination, HTTPPort: cfg.EdgeHTTPPort, HTTPSPort: cfg.EdgeHTTPSPort, MQTTTLSPort: cfg.EdgeMQTTTLSPort,
 			TrustedProxies: cfg.EdgeTrustedProxies, StateDir: stateDir,
 		})
 		if err != nil {

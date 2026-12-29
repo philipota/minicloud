@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/philipota/minicloud/internal/images"
+	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/secrets"
 	"github.com/philipota/minicloud/internal/store"
 )
@@ -73,7 +74,7 @@ func TestCorvusContainerSpecIsHardened(t *testing.T) {
 	for _, p := range spec.Ports {
 		ports[p.Name] = p.HostPort
 	}
-	if ports["http"] != DefaultCorvusHTTPPort || ports["https"] != DefaultCorvusHTTPSPort || ports["https-udp"] != DefaultCorvusHTTPSPort || ports["admin"] != 9443 || ports["health"] != 9200 {
+	if ports["http"] != DefaultCorvusHTTPPort || ports["https"] != DefaultCorvusHTTPSPort || ports["https-udp"] != DefaultCorvusHTTPSPort || ports["admin"] != 9443 || ports["health"] != 9200 || ports["mqtt-tls"] != DefaultCorvusMQTTTLSHostPort {
 		t.Fatalf("ports=%+v", spec.Ports)
 	}
 	binds := map[string]string{}
@@ -82,6 +83,52 @@ func TestCorvusContainerSpecIsHardened(t *testing.T) {
 	}
 	if binds["admin"] != "127.0.0.1" || binds["health"] != "127.0.0.1" {
 		t.Fatalf("admin/health must only be published on host loopback: %+v", binds)
+	}
+}
+
+func TestCorvusContainerSpecCorvusBridgeAndPorts(t *testing.T) {
+	spec := CorvusContainerSpec(CorvusRuntimeConfig{
+		SetupToken: "setup-token", MQTTTLSPort: 9883,
+		MQTTBridge: &CorvusMQTTBridgeConfig{TargetHost: "169.254.1.2", TargetPort: 20011, ServerName: "broker.prod.acme.home.lab"},
+	})
+	byName := map[string]cloudruntime.Port{}
+	for _, p := range spec.Ports {
+		byName[p.Name] = p
+	}
+	if byName["http"].ContainerPort != 80 || byName["https"].ContainerPort != 443 || byName["mqtt-tls"].HostPort != 9883 || byName["mqtt-tls"].ContainerPort != 8883 {
+		t.Fatalf("ports=%+v", spec.Ports)
+	}
+	if _, ok := byName["https-udp"]; !ok {
+		t.Fatalf("Corvus termination mode must publish HTTPS UDP: %+v", spec.Ports)
+	}
+	if len(spec.TCPTLSBridges) != 1 {
+		t.Fatalf("bridges=%+v", spec.TCPTLSBridges)
+	}
+	bridge := spec.TCPTLSBridges[0]
+	if bridge.Name != "mqtt" || bridge.ListenPort != DefaultCorvusMQTTBridgePort || bridge.TargetHost != "169.254.1.2" || bridge.TargetPort != 20011 || bridge.ServerName != "broker.prod.acme.home.lab" {
+		t.Fatalf("bridge=%+v", bridge)
+	}
+}
+
+func TestCorvusContainerSpecMinicloudPassthroughMode(t *testing.T) {
+	spec := CorvusContainerSpec(CorvusRuntimeConfig{
+		SetupToken: "setup-token", TLSProvider: TLSTerminationMinicloud,
+		MQTTBridge: &CorvusMQTTBridgeConfig{TargetHost: "169.254.1.2", TargetPort: 20011, ServerName: "broker.prod.acme.home.lab"},
+	})
+	byName := map[string]cloudruntime.Port{}
+	for _, p := range spec.Ports {
+		byName[p.Name] = p
+	}
+	if byName["http"].ContainerPort != DefaultCorvusPassthroughHTTPPort || byName["http"].HostPort != DefaultCorvusHTTPPort ||
+		byName["https"].ContainerPort != DefaultCorvusPassthroughHTTPSPort || byName["https"].HostPort != DefaultCorvusHTTPSPort ||
+		byName["mqtt-tls"].ContainerPort != DefaultCorvusMQTTTLSContainerPort || byName["mqtt-tls"].HostPort != DefaultCorvusMQTTTLSHostPort {
+		t.Fatalf("configured ports=%+v", spec.Ports)
+	}
+	if _, ok := byName["https-udp"]; ok {
+		t.Fatalf("minicloud passthrough mode must not publish unused UDP: %+v", spec.Ports)
+	}
+	if len(spec.TCPTLSBridges) != 0 {
+		t.Fatalf("minicloud mode must not start the Corvus re-origination bridge: %+v", spec.TCPTLSBridges)
 	}
 }
 
@@ -916,6 +963,108 @@ func TestCorvusAdapterSyncReconcilesMQTTTLSStreamWithCertificate(t *testing.T) {
 	}
 	if len(fake.streams) != 1 || fake.streams[0]["notes"] != "manual stream" {
 		t.Fatalf("managed stream not removed cleanly: %+v", fake.streams)
+	}
+}
+
+func TestCorvusAdapterSyncUsesVerifiedInternalHTTPSBackend(t *testing.T) {
+	ctx := context.Background()
+	fake, ts := newFakeCorvus(t)
+	fake.setupToken = "__accept_posted__"
+	fake.nextID = 300
+	fake.deployments = []map[string]any{{"id": float64(1), "status": "active"}}
+	sec := newTestSecretService(t)
+	adapter, err := NewCorvusAdapter(CorvusConfig{BaseURL: ts.URL, AdminEmail: "edge@example.test", SecretStore: sec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.Bootstrap(ctx); err != nil {
+		t.Fatal(err)
+	}
+	caPEM := "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
+	desired := EdgeDesired{
+		Revision: "rev-https-1", RealIPHeader: "X-Forwarded-For",
+		TLSProvider: TLSTerminationCorvus, InternalCAPEM: caPEM, InternalIngressHost: "ingress.home.lab",
+		InternalUpstream: EdgeUpstream{Scheme: "https", Host: "169.254.1.2", Port: 18081},
+		Routes: []EdgeRoute{{
+			Host: "app.acme.example", TenantUID: "t-acme", ResourceUID: "r-app", Kind: "tenant-resource", Profile: "browser",
+			Policy: EdgePolicy{Profile: "browser", TLSForced: true, WAFEnabled: true, RequestsPerMinute: 600, Burst: 120,
+				MaxConnections: 100, MaxUploadMB: 64, BodyInspection: "block", UnderAttack: "auto", SecurityHeaders: "basic", UpstreamTimeoutSeconds: 60, WebSocket: true},
+			RateLimit:      EdgeRateLimit{Name: "mc-app", RequestsPerMinute: 600, Burst: 120, Host: "app.acme.example"},
+			UpstreamScheme: "https", UpstreamHost: "169.254.1.2", UpstreamPort: 18081, ACMEEmail: "admin@example.test",
+		}},
+	}
+	if _, err := adapter.Sync(ctx, desired); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if len(fake.proxyHosts) != 1 {
+		t.Fatalf("hosts=%+v", fake.proxyHosts)
+	}
+	host := fake.proxyHosts[0]
+	if host["forward_scheme"] != "https" || host["forward_host"] != "169.254.1.2" || host["forward_port"] != float64(18081) {
+		t.Fatalf("host upstream=%+v", host)
+	}
+	bt, _ := host["backend_tls"].(map[string]any)
+	if bt["verify"] != true || bt["name"] != "ingress.home.lab" || bt["ca"] != strings.TrimSpace(caPEM) {
+		t.Fatalf("backend_tls=%+v", host["backend_tls"])
+	}
+	// Second sync must stay idempotent with the stored backend_tls response.
+	deployments := len(fake.deployments)
+	if _, err := adapter.Sync(ctx, desired); err != nil {
+		t.Fatalf("second sync: %v", err)
+	}
+	if len(fake.deployments) != deployments {
+		t.Fatalf("idempotent https sync deployed again: %d -> %d", deployments, len(fake.deployments))
+	}
+}
+
+func TestCorvusAdapterMinicloudModeUsesRawPassthroughStreamsOnly(t *testing.T) {
+	ctx := context.Background()
+	fake, ts := newFakeCorvus(t)
+	fake.setupToken = "__accept_posted__"
+	fake.nextID = 400
+	fake.deployments = []map[string]any{{"id": float64(1), "status": "active"}}
+	fake.proxyHosts = []map[string]any{{
+		"id": float64(9), "domains": []any{"old.acme.example"}, "forward_scheme": "http",
+		"notes": "managed-by:minicloud tenant=old resource=old profile=browser revision=old",
+	}}
+	sec := newTestSecretService(t)
+	adapter, err := NewCorvusAdapter(CorvusConfig{BaseURL: ts.URL, AdminEmail: "edge@example.test", SecretStore: sec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.Bootstrap(ctx); err != nil {
+		t.Fatal(err)
+	}
+	desired := EdgeDesired{
+		Revision: "rev-minicloud-1", RealIPHeader: "X-Forwarded-For", TLSProvider: TLSTerminationMinicloud,
+		InternalUpstream: EdgeUpstream{Scheme: "https", Host: "169.254.1.2", Port: 18081},
+		Routes: []EdgeRoute{{
+			Host: "old.acme.example", TenantUID: "t-acme", ResourceUID: "r-old", Kind: "tenant-resource", Profile: "browser",
+			Policy: EdgePolicy{Profile: "browser", TLSForced: true, WAFEnabled: true, RequestsPerMinute: 600, Burst: 120},
+		}},
+		Streams: []EdgeStream{
+			{Host: "public-http", IncomingPort: DefaultCorvusPassthroughHTTPPort, ForwardHost: "169.254.1.2", ForwardPort: 18080},
+			{Host: "public-https", IncomingPort: DefaultCorvusPassthroughHTTPSPort, ForwardHost: "169.254.1.2", ForwardPort: 18081},
+			{Host: "public-mqtt-tls", IncomingPort: DefaultCorvusMQTTTLSContainerPort, ForwardHost: "169.254.1.2", ForwardPort: 18082},
+		},
+	}
+	res, err := adapter.Sync(ctx, desired)
+	if err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if res.Routes != 0 || len(fake.proxyHosts) != 0 {
+		t.Fatalf("minicloud mode must not manage Corvus proxy hosts: res=%+v hosts=%+v", res, fake.proxyHosts)
+	}
+	if len(fake.streams) != 3 {
+		t.Fatalf("streams=%+v", fake.streams)
+	}
+	for _, stream := range fake.streams {
+		if stream["certificate_id"] != nil {
+			t.Fatalf("passthrough stream must not terminate TLS with a Corvus certificate: %+v", stream)
+		}
+		if stream["forward_host"] != "169.254.1.2" || stream["tcp_forwarding"] != true {
+			t.Fatalf("passthrough stream payload=%+v", stream)
+		}
 	}
 }
 

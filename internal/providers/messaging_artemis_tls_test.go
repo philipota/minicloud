@@ -67,14 +67,13 @@ func TestMessagingBrokerDeclarativeArtemisMQTTTLSAndWebSocketOutputs(t *testing.
 	}
 	svc := rt.specs[0]
 	ports := map[string]bool{}
-	plainPort := false
 	for _, p := range svc.Ports {
-		ports[p.Name] = true
-		if p.Name == "mqtt-stream" {
-			plainPort = p.ContainerPort == 1883 && p.NoTLS && p.BindAddress == "127.0.0.1"
+		if p.NoTLS {
+			t.Fatalf("plaintext MQTT port must not be published: %+v", svc.Ports)
 		}
+		ports[p.Name] = true
 	}
-	if !ports["mqtt"] || !plainPort {
+	if !ports["mqtt"] || len(svc.Ports) != 1 {
 		t.Fatalf("ports=%+v", svc.Ports)
 	}
 	files := map[string]string{}
@@ -116,8 +115,8 @@ func TestMessagingBrokerDeclarativeArtemisMQTTTLSAndWebSocketOutputs(t *testing.
 	if outputs["mqttPort"] == nil || outputs["mqttWsPort"] == nil || outputs["mqttStreamPort"] == nil {
 		t.Fatalf("mqtt ports missing: %v", outputs)
 	}
-	if outputs["mqttPort"] != outputs["mqttWsPort"] {
-		t.Fatalf("MQTT TLS and MQTT WebSocket TLS should share the TLS sidecar port: %v", outputs)
+	if outputs["mqttPort"] != outputs["mqttWsPort"] || outputs["mqttPort"] != outputs["mqttStreamPort"] {
+		t.Fatalf("MQTT stream/TLS/WebSocket must share the internal TLS sidecar port: %v", outputs)
 	}
 	if refs["client-device"] == "" || refs["password"] == "" {
 		t.Fatalf("missing managed secret refs: %v", refs)

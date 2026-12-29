@@ -22,6 +22,7 @@ import (
 	"github.com/philipota/minicloud/internal/database"
 	"github.com/philipota/minicloud/internal/ddns"
 	"github.com/philipota/minicloud/internal/dnsserver"
+	"github.com/philipota/minicloud/internal/edge"
 	"github.com/philipota/minicloud/internal/ingress"
 	"github.com/philipota/minicloud/internal/pki"
 	"github.com/philipota/minicloud/internal/store"
@@ -243,7 +244,7 @@ func main() {
 		if pkiMgr != nil {
 			ing.ConfigureInternalCA(pkiMgr, internalDomains)
 		}
-		acmeEnabled := cfg.IngressHTTPSListen != "" && cfg.ACMEEmail != "" && !(cfg.TLSCertFile != "" && cfg.TLSKeyFile != "")
+		acmeEnabled := cfg.TLSTermination == edge.TLSTerminationMinicloud && cfg.IngressHTTPSListen != "" && cfg.ACMEEmail != "" && !(cfg.TLSCertFile != "" && cfg.TLSKeyFile != "")
 		go func() {
 			var dns01Solver acmez.Solver
 			if dns01Provider != nil {
@@ -254,14 +255,15 @@ func main() {
 				ACMEEmail: cfg.ACMEEmail, ACMEEnabled: acmeEnabled,
 				CertFile: cfg.TLSCertFile, KeyFile: cfg.TLSKeyFile,
 				PKI: pkiMgr, InternalDomains: internalDomains,
-				DNS01Solver: dns01Solver,
+				InternalIngressHost: edge.InternalIngressHost(cfg.InternalDomain),
+				DNS01Solver:         dns01Solver,
 			}); err != nil {
 				log.Printf("ingress: %v", err)
 			}
 		}()
 		go ingress.SyncLoop(ctx, sharedStore, ing, 10*time.Second)
 		if cfg.EdgeEnabled {
-			log.Printf("MiniCloud ingress internal listening (http=%s) behind Corvus edge", cfg.IngressHTTPListen)
+			log.Printf("MiniCloud ingress listening behind Corvus edge (termination=%s http=%s https=%s)", cfg.TLSTermination, cfg.IngressHTTPListen, cfg.IngressHTTPSListen)
 		} else {
 			log.Printf("MiniCloud ingress listening (http=%s https=%s)", cfg.IngressHTTPListen, cfg.IngressHTTPSListen)
 		}
