@@ -114,7 +114,19 @@ func (s *Server) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var principal auth.Principal
 	if p, err := s.consumeBuiltinPortalFlow(r, state, code); err == nil {
-		principal = p
+		// The authorization code is persisted (and shared across instances)
+		// without the SecurityStamp field, which is deliberately excluded from
+		// JSON. Reload the principal before creating the web session so local
+		// portal sessions pass the stamp check in the auth middleware.
+		stored, perr := s.deps.Store.GetPrincipal(ctx, p.UID)
+		if perr != nil || stored.Disabled {
+			http.Error(w, "authentification échouée", http.StatusUnauthorized)
+			return
+		}
+		principal = auth.Principal{
+			UID: stored.UID, TenantUID: stored.TenantUID, Kind: stored.Kind, Subject: stored.Subject,
+			Email: stored.Email, Name: stored.Name, Groups: stored.Groups, SecurityStamp: stored.SecurityStamp,
+		}
 		s.record(r, principal, principal.TenantUID, "", "auth.login", principal.UID, "user", "Succeeded", map[string]any{"provider": "minicloud-identity"})
 	} else {
 		mgr, err := s.oidcFromSettings(r)
