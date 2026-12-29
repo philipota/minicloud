@@ -6,6 +6,7 @@ import (
 
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/jobs"
+	"github.com/philipota/minicloud/internal/sharedservices"
 )
 
 const (
@@ -127,7 +128,24 @@ func (e *Engine) syncSharedServiceAccounts(ctx context.Context, accounts []domai
 			e.auditSharedServiceFailure(ctx, account, safe)
 			continue
 		}
-		if strings.EqualFold(strings.TrimSpace(account.Status), "deleted") && e.deps.Store != nil && strings.TrimSpace(account.UID) != "" {
+		status := strings.ToLower(strings.TrimSpace(account.Status))
+		if (status == "disabled" || status == "deleted") && sharedservices.IsNotifyStateService(account.ServiceID) {
+			if err := sharedservices.DeleteNotifyAccountState(ctx, e.deps.Secrets, account.TenantUID, account.PrincipalUID); err != nil {
+				safe := sanitizeSharedServiceError(err)
+				report.Failed++
+				report.Errors = append(report.Errors, SharedServiceAccountError{
+					AccountUID:   account.UID,
+					TenantUID:    account.TenantUID,
+					PrincipalUID: account.PrincipalUID,
+					ServiceID:    account.ServiceID,
+					Status:       account.Status,
+					Error:        safe,
+				})
+				e.auditSharedServiceFailure(ctx, account, safe)
+				continue
+			}
+		}
+		if status == "deleted" && e.deps.Store != nil && strings.TrimSpace(account.UID) != "" {
 			if err := e.deps.Store.PurgeSharedServiceAccount(ctx, account.UID); err != nil {
 				safe := sanitizeSharedServiceError(err)
 				report.Failed++

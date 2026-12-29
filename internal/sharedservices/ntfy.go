@@ -44,6 +44,7 @@ type NtfyConfig struct {
 //
 //	POST   /v1/account/token  create personal token
 //	DELETE /v1/account/token  revoke personal token (X-Token header)
+//	GET    /v1/account        list account metadata/tokens (revocation probe)
 type NtfyAdapter struct {
 	http          *notifyHTTP
 	adminUser     string
@@ -344,8 +345,47 @@ func (a *NtfyAdapter) revokeTokenWithPassword(ctx context.Context, username, pas
 	headers := make(http.Header)
 	headers.Set("X-Token", token)
 	err := a.http.do(ctx, http.MethodDelete, "/v1/account/token", username, password, headers, nil, nil)
-	if isHTTPStatus(err, http.StatusBadRequest) || isHTTPStatus(err, http.StatusNotFound) {
+	if err == nil || isHTTPStatus(err, http.StatusBadRequest) || isHTTPStatus(err, http.StatusNotFound) {
 		return nil
 	}
+	// ntfy 2.14 returns HTTP 500 when deleting an unknown token
+	// (ErrTokenNotFound is not mapped to an errHTTP status). Treat a 5xx as
+	// ambiguous only when the account token list confirms the token is gone.
+	if upstreamStatus(err) >= http.StatusInternalServerError && upstreamStatus(err) < 600 {
+		present, probeErr := a.accountHasToken(ctx, username, password, token)
+		if probeErr != nil {
+			return err
+		}
+		if !present {
+			return nil
+		}
+	}
 	return err
+}
+
+func upstreamStatus(err error) int {
+	var upstream *UpstreamError
+	if errors.As(err, &upstream) {
+		return upstream.StatusCode
+	}
+	return 0
+}
+
+// accountHasToken probes the authenticated ntfy account token list so a
+// missing token can be distinguished from a genuine upstream failure.
+func (a *NtfyAdapter) accountHasToken(ctx context.Context, username, password, token string) (bool, error) {
+	var resp struct {
+		Tokens []struct {
+			Token string `json:"token"`
+		} `json:"tokens"`
+	}
+	if err := a.http.do(ctx, http.MethodGet, "/v1/account", username, password, nil, nil, &resp); err != nil {
+		return false, err
+	}
+	for _, item := range resp.Tokens {
+		if item.Token == token {
+			return true, nil
+		}
+	}
+	return false, nil
 }

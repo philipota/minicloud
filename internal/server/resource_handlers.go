@@ -75,7 +75,7 @@ func (s *Server) handleResourcePut(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Location", "/api/v1/operations/"+op.UID)
-		writeJSON(w, 202, map[string]any{"resource": upd, "operation": op})
+		writeJSON(w, 202, map[string]any{"resource": redactResourceForAPI(upd), "operation": op})
 		return
 	}
 	if cur.Plan == "" {
@@ -98,7 +98,7 @@ func (s *Server) handleResourcePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Location", "/api/v1/operations/"+op.UID)
-	writeJSON(w, 202, map[string]any{"resource": created, "operation": op})
+	writeJSON(w, 202, map[string]any{"resource": redactResourceForAPI(created), "operation": op})
 }
 
 func (s *Server) getResourceForRequest(w http.ResponseWriter, r *http.Request, p interface{}, ten domain.Tenant, proj domain.Project, rg domain.ResourceGroup) (domain.Resource, bool) {
@@ -124,7 +124,7 @@ func (s *Server) handleResourceGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("ETag", `"`+res.ETag+`"`)
-	writeJSON(w, 200, res)
+	writeJSON(w, 200, redactResourceForAPI(res))
 }
 
 func (s *Server) handleResourceDelete(w http.ResponseWriter, r *http.Request) {
@@ -480,7 +480,7 @@ func (s *Server) handleResourceList(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"items": list})
+	writeJSON(w, 200, map[string]any{"items": redactResourcesForAPI(list)})
 }
 
 func (s *Server) handleResourceBackupCreate(w http.ResponseWriter, r *http.Request) {

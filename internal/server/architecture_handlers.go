@@ -470,7 +470,7 @@ func (s *Server) handleTenantArchitecture(w http.ResponseWriter, r *http.Request
 					Subtitle: serviceSubtitle, Provider: res.Provider, Type: res.Type,
 					Plan: res.Plan, Location: res.Location, Exposure: exposure, Provisioning: res.Status.ProvisioningState, Health: res.Status.Health,
 					Subscription: sub.Name, SubscriptionUID: sub.UID, Project: res.Project, ResourceGroup: res.ResourceGroup,
-					ProjectUID: res.ProjectUID, GroupUID: res.GroupUID, Tags: res.Tags, Outputs: res.Outputs, Endpoints: endpoints,
+					ProjectUID: res.ProjectUID, GroupUID: res.GroupUID, Tags: res.Tags, Outputs: redactResourceOutputsForAPI(res.Outputs), Endpoints: endpoints,
 				})
 				edges = append(edges, architectureEdge{ID: "contains:" + groupID + "->" + resID, From: groupID, To: resID, Kind: "contains", Label: typeLabel})
 				if strings.EqualFold(res.Status.Health, "healthy") && strings.EqualFold(res.Status.ProvisioningState, "succeeded") {

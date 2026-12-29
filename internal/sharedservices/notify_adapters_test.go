@@ -323,6 +323,9 @@ type fakeNtfyState struct {
 	tokens  map[string]map[string]string
 	health  int
 	nextTok int
+
+	accountListStatus  int
+	failExistingDelete bool
 }
 
 type fakeNtfyUser struct {
@@ -451,6 +454,22 @@ func (f *fakeNtfyState) handle(w http.ResponseWriter, r *http.Request) {
 			delete(u.Grants, body.Topic)
 		}
 		_, _ = w.Write([]byte(`{"success":true}`))
+	case r.Method == http.MethodGet && r.URL.Path == "/v1/account":
+		if f.accountListStatus != 0 {
+			w.WriteHeader(f.accountListStatus)
+			return
+		}
+		user, pass, ok := r.BasicAuth()
+		u := f.users[user]
+		if !ok || u == nil || u.Password != pass {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		tokens := make([]map[string]any, 0, len(f.tokens[user]))
+		for token, label := range f.tokens[user] {
+			tokens = append(tokens, map[string]any{"token": token, "label": label})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"username": user, "tokens": tokens})
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/account/token":
 		user, pass, ok := r.BasicAuth()
 		u := f.users[user]
@@ -474,7 +493,13 @@ func (f *fakeNtfyState) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		token := r.Header.Get("X-Token")
 		if f.tokens[user] == nil || f.tokens[user][token] == "" {
-			w.WriteHeader(http.StatusNotFound)
+			// Real ntfy 2.14 returns HTTP 500 because ErrTokenNotFound is not
+			// an errHTTP status.
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		if f.failExistingDelete {
+			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
 		delete(f.tokens[user], token)
@@ -590,4 +615,89 @@ func TestNtfyAdapterPersonalTokens(t *testing.T) {
 	}
 	_ = up
 	_ = io.Discard
+}
+
+func TestNtfyAdapterRevocationIsIdempotentAgainstNtfy214Errors(t *testing.T) {
+	backend, srv := newFakeNtfy(t)
+	adapter, err := NewNtfyAdapter(NtfyConfig{HTTP: HTTPOptions{BaseURL: srv.URL}, AdminUser: "minicloud-admin", AdminPassword: "admin-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	account := Account{UID: "acct", TenantUID: "t1", PrincipalUID: "user-3", ServiceID: ServiceNtfy, ExternalID: "t1:stale@ntfy.minicloud", Status: "Active"}
+	if err := adapter.Ensure(ctx, account); err != nil {
+		t.Fatal(err)
+	}
+	const localPass = "ntfy-local-password-0123456789"
+	if err := adapter.ResetLocalPassword(ctx, account, localPass); err != nil {
+		t.Fatal(err)
+	}
+
+	// Unknown token deletion returns 500 from real ntfy; the account probe
+	// confirms absence and revocation succeeds idempotently.
+	if err := adapter.RevokePersonalToken(ctx, account, "tk_00000000000000000000000000000", localPass); err != nil {
+		t.Fatalf("revoke missing token: %v", err)
+	}
+
+	// Rotation of a stale/missing old token must succeed and leave only the
+	// newly created token, without rolling the new token back.
+	staleID, _, err := adapter.CreatePersonalToken(ctx, account, localPass, "Stale")
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend.mu.Lock()
+	delete(backend.tokens["user-3"], staleID)
+	backend.mu.Unlock()
+	newID, newToken, err := adapter.RotatePersonalToken(ctx, account, staleID, localPass, "Stale")
+	if err != nil || newID == "" || newToken == "" || newID == staleID {
+		t.Fatalf("stale rotate newID=%q newToken=%q err=%v", newID, newToken, err)
+	}
+	backend.mu.Lock()
+	if len(backend.tokens["user-3"]) != 1 || backend.tokens["user-3"][newID] == "" {
+		tokens := backend.tokens["user-3"]
+		backend.mu.Unlock()
+		t.Fatalf("backend tokens after stale rotate=%v", tokens)
+	}
+	backend.mu.Unlock()
+
+	// A genuine 500 where the token is still present remains an error.
+	liveID, _, err := adapter.CreatePersonalToken(ctx, account, localPass, "Live")
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend.mu.Lock()
+	backend.failExistingDelete = true
+	backend.mu.Unlock()
+	err = adapter.RevokePersonalToken(ctx, account, liveID, localPass)
+	backend.mu.Lock()
+	backend.failExistingDelete = false
+	backend.mu.Unlock()
+	if err == nil || !strings.Contains(err.Error(), "statut HTTP 500") {
+		t.Fatalf("genuine 500 with token present err=%v", err)
+	}
+	if strings.Contains(err.Error(), localPass) || strings.Contains(err.Error(), liveID) {
+		t.Fatalf("revoke error leaked secret material: %v", err)
+	}
+
+	// If the token list probe fails, an ambiguous 500 cannot be treated as
+	// success.
+	backend.mu.Lock()
+	backend.accountListStatus = http.StatusInternalServerError
+	backend.mu.Unlock()
+	err = adapter.RevokePersonalToken(ctx, account, "tk_00000000000000000000000000000", localPass)
+	backend.mu.Lock()
+	backend.accountListStatus = 0
+	backend.mu.Unlock()
+	if err == nil || !strings.Contains(err.Error(), "statut HTTP 500") {
+		t.Fatalf("probe failure err=%v", err)
+	}
+
+	// Even a probe returning 401 must not be treated as confirmed absence.
+	backend.mu.Lock()
+	backend.users["user-3"].Password = "changed-elsewhere"
+	backend.mu.Unlock()
+	err = adapter.RevokePersonalToken(ctx, account, "tk_00000000000000000000000000000", localPass)
+	if err == nil {
+		t.Fatal("stale password probe should not confirm absence")
+	}
 }

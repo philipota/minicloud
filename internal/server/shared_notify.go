@@ -9,8 +9,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/philipota/minicloud/internal/auth"
@@ -20,10 +20,43 @@ import (
 	"github.com/philipota/minicloud/internal/store"
 )
 
-const (
-	sharedNotifyMaxTokens = 20
-	sharedNotifyStatePath = "secret://shared-services/"
-)
+const sharedNotifyMaxTokens = 20
+
+type sharedNotifyStateLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+// lockSharedNotifyState serializes all read-modify-write token mutations for
+// one service/tenant/principal state ref. Callers must always unlock via the
+// returned closure; no nested acquisition on the same ref is performed.
+func (s *Server) lockSharedNotifyState(ref string) func() {
+	s.sharedNotifyLocksMu.Lock()
+	if s.sharedNotifyLocks == nil {
+		s.sharedNotifyLocks = make(map[string]*sharedNotifyStateLock)
+	}
+	entry := s.sharedNotifyLocks[ref]
+	if entry == nil {
+		entry = &sharedNotifyStateLock{}
+		s.sharedNotifyLocks[ref] = entry
+	}
+	entry.refs++
+	s.sharedNotifyLocksMu.Unlock()
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		s.sharedNotifyLocksMu.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(s.sharedNotifyLocks, ref)
+		}
+		s.sharedNotifyLocksMu.Unlock()
+	}
+}
+
+func (s *Server) deleteSharedNotifyState(ctx context.Context, tenantUID, principalUID string) error {
+	return sharedservices.DeleteNotifyAccountState(ctx, s.deps.Secrets, tenantUID, principalUID)
+}
 
 type sharedNotifyTokenRecord struct {
 	ID         string    `json:"id"`
@@ -44,7 +77,7 @@ type sharedNotifyAccountState struct {
 }
 
 func sharedNotifyStateRef(service, tenantUID, principalUID string) string {
-	return sharedNotifyStatePath + url.PathEscape(service) + "/accounts/" + url.PathEscape(tenantUID) + "/" + url.PathEscape(principalUID)
+	return sharedservices.NotifyAccountStateRef(service, tenantUID, principalUID)
 }
 
 func sharedNotifyTokenSummary(record sharedNotifyTokenRecord) map[string]any {
@@ -295,6 +328,8 @@ func (s *Server) handleSharedNotifyMe(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	unlock := s.lockSharedNotifyState(sharedNotifyStateRef(req.Service, req.Tenant.UID, req.Principal.UID))
+	defer unlock()
 	state, err := s.loadSharedNotifyState(r.Context(), req.Service, req.Tenant.UID, req.Principal.UID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal_error", "lecture du compte de notification impossible", nil)
@@ -338,6 +373,8 @@ func (s *Server) handleSharedNotifyTokensList(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
+	unlock := s.lockSharedNotifyState(sharedNotifyStateRef(req.Service, req.Tenant.UID, req.Principal.UID))
+	defer unlock()
 	state, err := s.loadSharedNotifyState(r.Context(), req.Service, req.Tenant.UID, req.Principal.UID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal_error", "lecture des jetons impossible", nil)
@@ -360,6 +397,8 @@ func (s *Server) handleSharedNotifyTokenCreate(w http.ResponseWriter, r *http.Re
 		writeErr(w, http.StatusUnprocessableEntity, "validation_error", err.Error(), nil)
 		return
 	}
+	unlock := s.lockSharedNotifyState(sharedNotifyStateRef(req.Service, req.Tenant.UID, req.Principal.UID))
+	defer unlock()
 	state, err := s.loadSharedNotifyState(r.Context(), req.Service, req.Tenant.UID, req.Principal.UID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal_error", "lecture du compte de notification impossible", nil)
@@ -425,6 +464,8 @@ func (s *Server) handleSharedNotifyTokenDelete(w http.ResponseWriter, r *http.Re
 		return
 	}
 	tokenID := strings.TrimSpace(r.PathValue("id"))
+	unlock := s.lockSharedNotifyState(sharedNotifyStateRef(req.Service, req.Tenant.UID, req.Principal.UID))
+	defer unlock()
 	state, err := s.loadSharedNotifyState(r.Context(), req.Service, req.Tenant.UID, req.Principal.UID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal_error", "lecture du compte de notification impossible", nil)
@@ -473,6 +514,8 @@ func (s *Server) handleSharedNotifyTokenRotate(w http.ResponseWriter, r *http.Re
 		return
 	}
 	tokenID := strings.TrimSpace(r.PathValue("id"))
+	unlock := s.lockSharedNotifyState(sharedNotifyStateRef(req.Service, req.Tenant.UID, req.Principal.UID))
+	defer unlock()
 	state, err := s.loadSharedNotifyState(r.Context(), req.Service, req.Tenant.UID, req.Principal.UID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal_error", "lecture du compte de notification impossible", nil)

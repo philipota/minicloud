@@ -23,27 +23,6 @@ func (s *Server) notifyResourceForRequest(w http.ResponseWriter, r *http.Request
 	return res, true
 }
 
-func sanitizeNotifyChannels(channels map[string]any) map[string]any {
-	out := make(map[string]any, len(channels))
-	for name, raw := range channels {
-		channel, ok := raw.(map[string]any)
-		if !ok {
-			out[name] = raw
-			continue
-		}
-		clean := make(map[string]any, len(channel))
-		for key, value := range channel {
-			switch strings.ToLower(strings.TrimSpace(key)) {
-			case "tokensecret", "adminsecret", "adminuser":
-				continue
-			}
-			clean[key] = value
-		}
-		out[name] = clean
-	}
-	return out
-}
-
 func (s *Server) notifyUserGroups(ctx context.Context, p auth.Principal) []string {
 	if s.deps.Store != nil {
 		if groups, err := s.deps.Store.EffectiveGroups(ctx, p.TenantUID, p.UID); err == nil {

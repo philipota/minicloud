@@ -17,6 +17,7 @@ import (
 	"github.com/philipota/minicloud/internal/operations"
 	"github.com/philipota/minicloud/internal/quota"
 	"github.com/philipota/minicloud/internal/resources"
+	"github.com/philipota/minicloud/internal/secrets"
 	"github.com/philipota/minicloud/internal/sharedservices"
 	"github.com/philipota/minicloud/internal/store"
 )
@@ -82,7 +83,15 @@ func newSharedServicesTestEngine(t *testing.T, rt SharedServiceRuntime) (*Engine
 	ops := operations.NewManager(st, al)
 	cat := catalog.NewRegistry()
 	rsvc := resources.NewService(st, cat, ops, al, quota.NewService(st))
-	eng := New(Deps{Store: st, Audit: al, Ops: ops, Resources: rsvc, Catalog: cat, SharedServices: rt})
+	key, err := secrets.LoadOrCreateKey(filepath.Join(dir, "master.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	secSvc, err := secrets.NewService(st, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng := New(Deps{Store: st, Audit: al, Ops: ops, Resources: rsvc, Catalog: cat, SharedServices: rt, Secrets: secSvc})
 	return eng, st, al
 }
 
@@ -585,6 +594,63 @@ func TestReconcileSharedServicesKeepsUnconfiguredTombstones(t *testing.T) {
 	for _, account := range remaining {
 		if account.Status != "Deleted" {
 			t.Fatalf("unconfigured tombstone purged or changed: %+v", account)
+		}
+	}
+}
+
+func TestReconcileSharedServicesDeletesNotifyStateOnDisableAndDelete(t *testing.T) {
+	ctx := context.Background()
+	rt := &fakeSharedRuntime{}
+	eng, st, _ := newSharedServicesTestEngine(t, rt)
+	secSvc, ok := eng.deps.Secrets.(*secrets.Service)
+	if !ok {
+		t.Fatal("controller test secrets service not wired")
+	}
+	ten, alice := seedSharedServiceTenantUser(t, st, "acme", "alice-notify")
+	bob := seedSharedServiceUser(t, st, ten.UID, "bob-notify")
+	putState := func(principalUID string) {
+		for _, serviceID := range sharedservices.NotifyStateServices {
+			ref := sharedservices.NotifyAccountStateRef(serviceID, ten.UID, principalUID)
+			if _, err := secSvc.Put(ctx, ten.UID, "scope", ref, []byte(`{"tokens":[{"id":"stale"}]}`)); err != nil {
+				t.Fatalf("seed %s state: %v", serviceID, err)
+			}
+		}
+	}
+	putState(alice.UID)
+	putState(bob.UID)
+	if err := st.UpdateUserProfile(ctx, alice.UID, alice.Name, alice.Email, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeletePrincipal(ctx, bob.UID); err != nil {
+		t.Fatal(err)
+	}
+	report, err := eng.RunOnce(ctx, time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.SharedServices.Failed != 0 || len(report.SharedServices.Errors) != 0 {
+		t.Fatalf("shared services report=%+v", report.SharedServices)
+	}
+	for _, principalUID := range []string{alice.UID, bob.UID} {
+		for _, serviceID := range sharedservices.NotifyStateServices {
+			ref := sharedservices.NotifyAccountStateRef(serviceID, ten.UID, principalUID)
+			if _, err := st.GetSecretForTenant(ctx, ten.UID, ref); !errors.Is(err, store.ErrNotFound) {
+				t.Fatalf("notify state %s/%s still present after lifecycle cleanup: err=%v", serviceID, principalUID, err)
+			}
+		}
+	}
+	// The deleted principal's tombstones are purged; the disabled principal's
+	// accounts remain registered in Disabled state.
+	remaining, err := st.ListSharedServiceAccountsAll(ctx, ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != len(domain.DefaultSharedServiceIDs) {
+		t.Fatalf("unexpected remaining accounts: %+v", remaining)
+	}
+	for _, account := range remaining {
+		if account.PrincipalUID != alice.UID || account.Status != "Disabled" {
+			t.Fatalf("unexpected surviving account=%+v", account)
 		}
 	}
 }

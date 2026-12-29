@@ -263,6 +263,12 @@ func (s *Server) handleDirectoryUserUpdate(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
+	if disabled {
+		if err := s.deleteSharedNotifyState(r.Context(), ten.UID, user.UID); err != nil {
+			writeErr(w, 500, "internal_error", "nettoyage des accès de notification impossible", nil)
+			return
+		}
+	}
 	updated, _ := s.deps.Store.GetPrincipal(r.Context(), user.UID)
 	s.record(r, p, ten.UID, "", "directory.users.update", user.UID, "user", "Succeeded", map[string]any{"name": updated.Name, "email": updated.Email, "disabled": updated.Disabled})
 	writeJSON(w, 200, s.localUserView(r.Context(), updated))
@@ -295,6 +301,10 @@ func (s *Server) handleDirectoryUserDelete(w http.ResponseWriter, r *http.Reques
 	}
 	if rec, mfaErr := s.deps.Store.GetPrincipalMFA(r.Context(), user.UID); mfaErr == nil && rec.TotpRef != "" && s.deps.Secrets != nil {
 		_ = s.deps.Secrets.Delete(r.Context(), ten.UID, rec.TotpRef)
+	}
+	if err := s.deleteSharedNotifyState(r.Context(), ten.UID, user.UID); err != nil {
+		writeErr(w, 500, "internal_error", "nettoyage des accès de notification impossible", nil)
+		return
 	}
 	if err := s.deps.Store.DeletePrincipal(r.Context(), user.UID); err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)

@@ -129,27 +129,29 @@ func (m *routeMux) openAPIRouteMethods() map[string]map[string]bool {
 }
 
 type Server struct {
-	cfg           Config
-	deps          Deps
-	mux           *routeMux
-	initialized   bool
-	webSessions   *auth.SessionStore
-	oidcMu        sync.Mutex
-	oidcMgr       *auth.OIDCManager
-	oidcKey       string
-	idp           *auth.IdentityProvider
-	pki           *pki.Manager
-	builtinMu     sync.Mutex
-	builtinFlows  map[string]builtinFlow
-	mfaMu         sync.Mutex
-	mfaFlows      map[string]mfaFlow
-	passkeyMu     sync.Mutex
-	passkeyFlows  map[string]passkeyFlow
-	loginMu       sync.Mutex
-	loginAttempts map[string]loginAttempt
-	assertionMu   sync.Mutex
-	assertionJTIs map[string]time.Time
-	portalCSP     string
+	cfg                 Config
+	deps                Deps
+	mux                 *routeMux
+	initialized         bool
+	webSessions         *auth.SessionStore
+	oidcMu              sync.Mutex
+	oidcMgr             *auth.OIDCManager
+	oidcKey             string
+	idp                 *auth.IdentityProvider
+	pki                 *pki.Manager
+	builtinMu           sync.Mutex
+	builtinFlows        map[string]builtinFlow
+	mfaMu               sync.Mutex
+	mfaFlows            map[string]mfaFlow
+	passkeyMu           sync.Mutex
+	passkeyFlows        map[string]passkeyFlow
+	loginMu             sync.Mutex
+	loginAttempts       map[string]loginAttempt
+	assertionMu         sync.Mutex
+	assertionJTIs       map[string]time.Time
+	portalCSP           string
+	sharedNotifyLocksMu sync.Mutex
+	sharedNotifyLocks   map[string]*sharedNotifyStateLock
 }
 type ctxKey string
 

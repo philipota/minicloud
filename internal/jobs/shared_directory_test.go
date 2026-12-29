@@ -604,3 +604,111 @@ func TestSharedDirectoryFailureIsolatedPerServiceAndTenant(t *testing.T) {
 		t.Fatalf("meet scope did not continue while chat backoff active: before=%d after=%d", meetBeforeThird, meetAfterThird)
 	}
 }
+
+type recordingNotifySecretDeleter struct {
+	mu      sync.Mutex
+	deleted []string
+	err     error
+}
+
+func (d *recordingNotifySecretDeleter) Delete(_ context.Context, _ string, ref string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.err != nil {
+		return d.err
+	}
+	d.deleted = append(d.deleted, ref)
+	return nil
+}
+
+func (d *recordingNotifySecretDeleter) snapshot() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string(nil), d.deleted...)
+}
+
+func TestSharedDirectoryHandlerDeletesNotifyStateBeforePurgingTombstone(t *testing.T) {
+	ctx := context.Background()
+	st := newSharedDirectoryStore(t)
+	ten, user := seedSharedDirectoryUser(t, st, "notify-delete")
+	if err := st.DeletePrincipal(ctx, user.UID); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &sharedDirectoryFakeAdapter{serviceID: sharedservices.ServiceGotify}
+	rt, err := sharedservices.NewRuntime(sharedservices.RuntimeConfig{
+		Adapters: map[string]sharedservices.Adapter{sharedservices.ServiceGotify: adapter},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deleter := &recordingNotifySecretDeleter{}
+	handler := NewSharedDirectoryHandler(st, rt, deleter)
+	result, err := handler.Run(ctx, directoryScope(ten.UID, sharedservices.ServiceGotify), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Processed != 1 || result.Succeeded != 1 || result.Failed != 0 {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	deleted := deleter.snapshot()
+	if len(deleted) != len(sharedservices.NotifyStateServices) {
+		t.Fatalf("deleted refs=%v", deleted)
+	}
+	for _, serviceID := range sharedservices.NotifyStateServices {
+		want := sharedservices.NotifyAccountStateRef(serviceID, ten.UID, user.UID)
+		found := false
+		for _, ref := range deleted {
+			if ref == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("missing notify state ref %q in %v", want, deleted)
+		}
+	}
+	remaining, err := st.ListSharedServiceAccountsAll(ctx, ten.UID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, account := range remaining {
+		if account.ServiceID == sharedservices.ServiceGotify && account.PrincipalUID == user.UID {
+			t.Fatalf("confirmed gotify tombstone was not purged: %+v", account)
+		}
+	}
+}
+
+func TestSharedDirectoryHandlerKeepsNotifyTombstoneWhenSecretCleanupFails(t *testing.T) {
+	ctx := context.Background()
+	st := newSharedDirectoryStore(t)
+	ten, user := seedSharedDirectoryUser(t, st, "notify-cleanup-fail")
+	if err := st.DeletePrincipal(ctx, user.UID); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &sharedDirectoryFakeAdapter{serviceID: sharedservices.ServiceGotify}
+	rt, err := sharedservices.NewRuntime(sharedservices.RuntimeConfig{
+		Adapters: map[string]sharedservices.Adapter{sharedservices.ServiceGotify: adapter},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaked := "leaked-value"
+	deleter := &recordingNotifySecretDeleter{err: errors.New("secret store unavailable token=" + leaked)}
+	handler := NewSharedDirectoryHandler(st, rt, deleter)
+	result, err := handler.Run(ctx, directoryScope(ten.UID, sharedservices.ServiceGotify), "")
+	if err == nil {
+		t.Fatal("expected cleanup failure")
+	}
+	if result.Failed != 1 || result.Succeeded != 0 {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	if strings.Contains(err.Error(), leaked) || !strings.Contains(err.Error(), "[redacted]") {
+		t.Fatalf("cleanup error was not redacted: %v", err)
+	}
+	remaining, err := st.ListSharedServiceAccountsAll(ctx, ten.UID, sharedservices.ServiceGotify)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 1 || remaining[0].PrincipalUID != user.UID || remaining[0].Status != "Deleted" {
+		t.Fatalf("tombstone should remain for retry: %+v", remaining)
+	}
+}

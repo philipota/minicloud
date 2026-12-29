@@ -216,7 +216,7 @@ func resourceProjection(id string, resource domain.Resource) resourceAPIResponse
 		"generation":        resource.Generation,
 		"spec":              resource.Spec,
 		"status":            resource.Status,
-		"outputs":           resource.Outputs,
+		"outputs":           redactResourceOutputsForAPI(resource.Outputs),
 	}
 	if resource.Subscription != "" {
 		properties["subscription"] = resource.Subscription

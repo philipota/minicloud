@@ -68,7 +68,7 @@ func (s *Server) handleTenantResourcesList(w http.ResponseWriter, r *http.Reques
 		if !matchesResourceQuery(res, q) {
 			continue
 		}
-		out = append(out, res)
+		out = append(out, redactResourceForAPI(res))
 	}
 	resp := map[string]any{"items": out, "total": len(out)}
 	if sub != nil {
@@ -104,7 +104,7 @@ func (s *Server) handleTenantResourceGet(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	writeJSON(w, 200, res)
+	writeJSON(w, 200, redactResourceForAPI(res))
 }
 
 func (s *Server) handleTenantResourceActivity(w http.ResponseWriter, r *http.Request) {

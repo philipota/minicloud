@@ -26,6 +26,7 @@ const (
 type SharedDirectoryHandler struct {
 	Store   *store.Store
 	Runtime *sharedservices.Runtime
+	Secrets sharedservices.SecretDeleter
 
 	batchSize int // optional test override; zero uses sharedDirectoryBatch
 }
@@ -34,8 +35,12 @@ var _ Handler = (*SharedDirectoryHandler)(nil)
 
 // NewSharedDirectoryHandler builds the shared-service directory projection
 // handler. A nil runtime is allowed: unconfigured services are skipped.
-func NewSharedDirectoryHandler(st *store.Store, rt *sharedservices.Runtime) *SharedDirectoryHandler {
-	return &SharedDirectoryHandler{Store: st, Runtime: rt}
+func NewSharedDirectoryHandler(st *store.Store, rt *sharedservices.Runtime, secrets ...sharedservices.SecretDeleter) *SharedDirectoryHandler {
+	h := &SharedDirectoryHandler{Store: st, Runtime: rt}
+	if len(secrets) > 0 {
+		h.Secrets = secrets[0]
+	}
+	return h
 }
 
 func (h *SharedDirectoryHandler) Name() string { return sharedDirectoryJobName }
@@ -164,7 +169,14 @@ func (h *SharedDirectoryHandler) Run(ctx context.Context, scope Scope, cursor st
 				addFailure("shared directory: %s/%s/%s: %v", account.TenantUID, account.ServiceID, account.PrincipalUID, err)
 				continue
 			}
-			if strings.EqualFold(strings.TrimSpace(account.Status), "deleted") {
+			status := strings.ToLower(strings.TrimSpace(account.Status))
+			if (status == "disabled" || status == "deleted") && sharedservices.IsNotifyStateService(account.ServiceID) {
+				if err := sharedservices.DeleteNotifyAccountState(ctx, h.Secrets, account.TenantUID, account.PrincipalUID); err != nil {
+					addFailure("shared directory: notify state %s/%s/%s: %v", account.TenantUID, account.ServiceID, account.PrincipalUID, err)
+					continue
+				}
+			}
+			if status == "deleted" {
 				if err := h.Store.PurgeSharedServiceAccount(ctx, account.UID); err != nil {
 					addFailure("shared directory: purge %s/%s/%s: %v", account.TenantUID, account.ServiceID, account.PrincipalUID, err)
 					continue

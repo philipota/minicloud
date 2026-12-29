@@ -241,7 +241,20 @@ func TestNotifyChannelResource(t *testing.T) {
 		}
 		copied := map[string]any{}
 		for k, v := range channels {
-			copied[k] = v
+			ch, ok := v.(map[string]any)
+			if !ok {
+				copied[k] = v
+				continue
+			}
+			clean := map[string]any{}
+			for ck, cv := range ch {
+				switch ck {
+				case "tokenSecret", "adminUser", "adminSecret":
+					continue
+				}
+				clean[ck] = cv
+			}
+			copied[k] = clean
 		}
 		writeJSON(t, w, 200, map[string]any{
 			"uid": "notify-1", "name": "alerts", "provider": "notify", "type": "notify",
@@ -309,11 +322,12 @@ func TestNotifyChannelResource(t *testing.T) {
 		t.Fatalf("notify read id=%q type=%q target=%q token_secret=%q admin_user=%q admin_secret=%q app_name=%q diags=%v", d.Id(), d.Get("type"), d.Get("target"), d.Get("token_secret"), d.Get("admin_user"), d.Get("admin_secret"), d.Get("app_name"), diags)
 	}
 
-	// Server-side drift of channel target is reflected by Read.
+	// Server-side drift of channel target is reflected by Read, while
+	// redacted secret fields are preserved from state to avoid perpetual drift.
 	mu.Lock()
 	channels["ops"] = map[string]any{"name": "ops", "type": "email", "target": "ops@example.test"}
 	mu.Unlock()
-	if diags := res.ReadContext(ctx, d, meta); diags.HasError() || d.Get("type") != "email" || d.Get("target") != "ops@example.test" || d.Get("token_secret") != "" || d.Get("admin_user") != "" || d.Get("admin_secret") != "" || d.Get("app_name") != "" {
+	if diags := res.ReadContext(ctx, d, meta); diags.HasError() || d.Get("type") != "email" || d.Get("target") != "ops@example.test" || d.Get("token_secret") != "ntfy-token" || d.Get("admin_user") != "minicloud" || d.Get("admin_secret") != "gotify-admin-password" || d.Get("app_name") != "" {
 		t.Fatalf("notify drift read type=%q target=%q token_secret=%q admin_user=%q admin_secret=%q app_name=%q diags=%v", d.Get("type"), d.Get("target"), d.Get("token_secret"), d.Get("admin_user"), d.Get("admin_secret"), d.Get("app_name"), diags)
 	}
 
@@ -334,6 +348,9 @@ func TestNotifyChannelResource(t *testing.T) {
 		t.Fatalf("notify update params=%v", last)
 	}
 	mu.Unlock()
+	if diags := res.ReadContext(ctx, upd, meta); diags.HasError() || upd.Get("type") != "webhook" || upd.Get("target") != "https://example.test/v2" || upd.Get("token_secret") != "ntfy-token-v2" {
+		t.Fatalf("notify update read state type=%q target=%q token_secret=%q diags=%v", upd.Get("type"), upd.Get("target"), upd.Get("token_secret"), diags)
+	}
 
 	// Delete is idempotent even when the channel is already absent.
 	if diags := res.DeleteContext(ctx, d, meta); diags.HasError() {

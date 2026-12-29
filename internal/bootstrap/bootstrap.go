@@ -591,7 +591,7 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 		return nil, fmt.Errorf("sharedservices: %w", err)
 	}
 	sched := jobs.NewScheduler(st, al)
-	if err := sched.Register(jobs.NewSharedDirectoryHandler(st, sharedRuntime)); err != nil {
+	if err := sched.Register(jobs.NewSharedDirectoryHandler(st, sharedRuntime, secSvc)); err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("jobs: %w", err)
 	}
@@ -677,7 +677,7 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 		return nil, fmt.Errorf("sharedservices: %w", err)
 	}
 	sched := jobs.NewScheduler(st, al)
-	if err := sched.Register(jobs.NewSharedDirectoryHandler(st, sharedRuntime)); err != nil {
+	if err := sched.Register(jobs.NewSharedDirectoryHandler(st, sharedRuntime, secSvc)); err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("jobs: %w", err)
 	}
@@ -710,5 +710,5 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 			}
 		}
 	}
-	return controller.New(controller.Deps{Store: st, Settings: setSvc, Audit: al, Ops: ops, Resources: rsvc, Catalog: cat, DBStudio: dbstudio.NewReconciler(st, rsvc, secSvc), Jobs: sched}), nil
+	return controller.New(controller.Deps{Store: st, Settings: setSvc, Audit: al, Ops: ops, Resources: rsvc, Catalog: cat, Secrets: secSvc, DBStudio: dbstudio.NewReconciler(st, rsvc, secSvc), Jobs: sched}), nil
 }

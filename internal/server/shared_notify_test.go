@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/philipota/minicloud/internal/sharedservices"
+	"github.com/philipota/minicloud/internal/store"
 )
 
 type fakeNotifyAdapter struct {
@@ -293,5 +295,217 @@ func TestSharedNotifySelfServiceGotifyAndNtfy(t *testing.T) {
 	}
 	if !strings.Contains(rawAudit, "shared.notify.token.create") || !strings.Contains(rawAudit, "shared.notify.token.rotate") || !strings.Contains(rawAudit, "shared.notify.token.revoke") {
 		t.Fatalf("notify token audit events missing: %s", rawAudit)
+	}
+}
+
+func assertSharedNotifyStateMissing(t *testing.T, e *testEnv, tenantUID, principalUID string) {
+	t.Helper()
+	for _, serviceID := range sharedservices.NotifyStateServices {
+		ref := sharedNotifyStateRef(serviceID, tenantUID, principalUID)
+		if _, err := e.st.GetSecretForTenant(context.Background(), tenantUID, ref); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("notify state %s still present: %v", ref, err)
+		}
+	}
+}
+
+func assertSharedNotifyStatePresent(t *testing.T, e *testEnv, tenantUID, principalUID string) {
+	t.Helper()
+	for _, serviceID := range sharedservices.NotifyStateServices {
+		ref := sharedNotifyStateRef(serviceID, tenantUID, principalUID)
+		if _, err := e.st.GetSecretForTenant(context.Background(), tenantUID, ref); err != nil {
+			t.Fatalf("notify state %s missing: %v", ref, err)
+		}
+	}
+}
+
+func TestSharedNotifyStateCleanedOnDisableReenableAndPrincipalDelete(t *testing.T) {
+	e := newEnv(t)
+	attachFakeNotifyRuntime(t, e)
+	aliceUID, aliceToken := createNotifyTestUser(t, e, "Alice Cleanup", "alice.cleanup@example.test")
+
+	for _, serviceID := range sharedservices.NotifyStateServices {
+		st, created, _ := e.do("POST", "/api/v1/tenants/acme/shared-services/"+serviceID+"/tokens", aliceToken, map[string]any{"label": "Laptop"}, nil)
+		if st != 201 || created["token"] == nil {
+			t.Fatalf("create %s token=%d %v", serviceID, st, created)
+		}
+	}
+	assertSharedNotifyStatePresent(t, e, e.ten.UID, aliceUID)
+
+	// Disabling the account must delete both notify state secrets.
+	if st, body, _ := e.do("PATCH", "/api/v1/tenants/acme/directory/users/"+aliceUID, e.ownerToken, map[string]any{"disabled": true}, nil); st != 200 {
+		t.Fatalf("disable user=%d %v", st, body)
+	}
+	assertSharedNotifyStateMissing(t, e, e.ten.UID, aliceUID)
+
+	// Re-enabling starts from a clean state: no stale token metadata or
+	// revocation failures.
+	if st, body, _ := e.do("PATCH", "/api/v1/tenants/acme/directory/users/"+aliceUID, e.ownerToken, map[string]any{"disabled": false}, nil); st != 200 {
+		t.Fatalf("re-enable user=%d %v", st, body)
+	}
+	for _, serviceID := range sharedservices.NotifyStateServices {
+		st, list, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/"+serviceID+"/tokens", aliceToken, nil, nil)
+		if st != 200 || len(list["items"].([]any)) != 0 {
+			t.Fatalf("stale %s tokens after re-enable=%d %v", serviceID, st, list)
+		}
+	}
+	assertSharedNotifyStateMissing(t, e, e.ten.UID, aliceUID)
+
+	st, created, _ := e.do("POST", "/api/v1/tenants/acme/shared-services/gotify/tokens", aliceToken, map[string]any{"label": "Fresh"}, nil)
+	if st != 201 {
+		t.Fatalf("fresh token after re-enable=%d %v", st, created)
+	}
+	st, created, _ = e.do("POST", "/api/v1/tenants/acme/shared-services/ntfy/tokens", aliceToken, map[string]any{"label": "Fresh"}, nil)
+	if st != 201 {
+		t.Fatalf("fresh ntfy token after re-enable=%d %v", st, created)
+	}
+	assertSharedNotifyStatePresent(t, e, e.ten.UID, aliceUID)
+
+	// Deleting the principal removes the per-user notify secrets immediately.
+	if st, _, _ := e.do("DELETE", "/api/v1/tenants/acme/directory/users/"+aliceUID, e.ownerToken, nil, nil); st != 204 {
+		t.Fatalf("delete user=%d", st)
+	}
+	assertSharedNotifyStateMissing(t, e, e.ten.UID, aliceUID)
+}
+
+func TestSharedNotifyStaleTokenRecordCanBeRevoked(t *testing.T) {
+	e := newEnv(t)
+	ntfy, _ := attachFakeNotifyRuntime(t, e)
+	aliceUID, aliceToken := createNotifyTestUser(t, e, "Alice Stale", "alice.stale@example.test")
+	st, created, _ := e.do("POST", "/api/v1/tenants/acme/shared-services/ntfy/tokens", aliceToken, map[string]any{"label": "Phone"}, nil)
+	if st != 201 {
+		t.Fatalf("create ntfy token=%d %v", st, created)
+	}
+	tokenID := created["id"].(string)
+	ntfy.mu.Lock()
+	delete(ntfy.tokens[aliceUID], tokenID)
+	ntfy.mu.Unlock()
+	if st, body, _ := e.do("DELETE", "/api/v1/tenants/acme/shared-services/ntfy/tokens/"+tokenID, aliceToken, nil, nil); st != 204 {
+		t.Fatalf("revoke stale token=%d %v", st, body)
+	}
+	st, list, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/ntfy/tokens", aliceToken, nil, nil)
+	if st != 200 || len(list["items"].([]any)) != 0 {
+		t.Fatalf("stale token record remained=%d %v", st, list)
+	}
+}
+
+func TestSharedNotifyConcurrentTokenCreateEnforcesLimitWithoutLostRecords(t *testing.T) {
+	e := newEnv(t)
+	gotify, _ := attachFakeNotifyRuntime(t, e)
+	aliceUID, aliceToken := createNotifyTestUser(t, e, "Alice Limit", "alice.limit@example.test")
+	const attempts = 25
+	var wg sync.WaitGroup
+	statuses := make(chan int, attempts)
+	for i := 0; i < attempts; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			st, _, _ := e.do("POST", "/api/v1/tenants/acme/shared-services/gotify/tokens", aliceToken, map[string]any{"label": fmt.Sprintf("tok-%02d", i)}, nil)
+			statuses <- st
+		}(i)
+	}
+	wg.Wait()
+	close(statuses)
+	created, conflicts, other := 0, 0, 0
+	for status := range statuses {
+		switch status {
+		case http.StatusCreated:
+			created++
+		case http.StatusConflict:
+			conflicts++
+		default:
+			other++
+		}
+	}
+	if created != sharedNotifyMaxTokens || conflicts != attempts-sharedNotifyMaxTokens || other != 0 {
+		t.Fatalf("concurrent create statuses created=%d conflicts=%d other=%d", created, conflicts, other)
+	}
+	st, list, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/gotify/tokens", aliceToken, nil, nil)
+	if st != 200 {
+		t.Fatalf("list tokens=%d %v", st, list)
+	}
+	items := list["items"].([]any)
+	if len(items) != sharedNotifyMaxTokens {
+		t.Fatalf("token list len=%d want=%d", len(items), sharedNotifyMaxTokens)
+	}
+	seen := map[string]bool{}
+	for _, raw := range items {
+		id := raw.(map[string]any)["id"].(string)
+		if seen[id] {
+			t.Fatalf("duplicate token id in state: %s", id)
+		}
+		seen[id] = true
+	}
+	if gotify.tokenCount(aliceUID) != sharedNotifyMaxTokens {
+		t.Fatalf("backend tokens=%d want=%d", gotify.tokenCount(aliceUID), sharedNotifyMaxTokens)
+	}
+}
+
+func TestSharedNotifyConcurrentMutationsPreserveAllRecords(t *testing.T) {
+	e := newEnv(t)
+	gotify, _ := attachFakeNotifyRuntime(t, e)
+	aliceUID, aliceToken := createNotifyTestUser(t, e, "Alice Mutations", "alice.mutations@example.test")
+	ids := make([]string, 0, 6)
+	for i := 0; i < 6; i++ {
+		st, created, _ := e.do("POST", "/api/v1/tenants/acme/shared-services/gotify/tokens", aliceToken, map[string]any{"label": fmt.Sprintf("seed-%d", i)}, nil)
+		if st != 201 {
+			t.Fatalf("seed token %d=%d %v", i, st, created)
+		}
+		ids = append(ids, created["id"].(string))
+	}
+	var wg sync.WaitGroup
+	errs := make(chan string, 12)
+	run := func(method, path string, want int) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			st, body, _ := e.do(method, path, aliceToken, nil, nil)
+			if st != want {
+				errs <- fmt.Sprintf("%s %s=%d want=%d body=%v", method, path, st, want, body)
+			}
+		}()
+	}
+	base := "/api/v1/tenants/acme/shared-services/gotify/tokens/"
+	run("DELETE", base+ids[0], 204)
+	run("DELETE", base+ids[1], 204)
+	for i := 2; i < 6; i++ {
+		run("POST", base+ids[i]+"/rotate", 200)
+	}
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			st, body, _ := e.do("POST", base[:len(base)-1], aliceToken, map[string]any{"label": fmt.Sprintf("new-%d", i)}, nil)
+			if st != 201 {
+				errs <- fmt.Sprintf("create new-%d=%d body=%v", i, st, body)
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for msg := range errs {
+		t.Fatal(msg)
+	}
+	st, list, _ := e.do("GET", base[:len(base)-1], aliceToken, nil, nil)
+	if st != 200 {
+		t.Fatalf("list after concurrent mutations=%d %v", st, list)
+	}
+	items := list["items"].([]any)
+	if len(items) != 8 {
+		t.Fatalf("final token count=%d want=8: %v", len(items), list)
+	}
+	present := map[string]bool{}
+	for _, raw := range items {
+		present[raw.(map[string]any)["id"].(string)] = true
+	}
+	if present[ids[0]] || present[ids[1]] {
+		t.Fatalf("deleted tokens still present: %v", items)
+	}
+	for i := 2; i < 6; i++ {
+		if !present[ids[i]] {
+			t.Fatalf("rotated token %s lost from state: %v", ids[i], items)
+		}
+	}
+	if gotify.tokenCount(aliceUID) != 8 {
+		t.Fatalf("backend tokens=%d want=8", gotify.tokenCount(aliceUID))
 	}
 }
