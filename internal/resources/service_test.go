@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/philipota/minicloud/internal/audit"
 	"github.com/philipota/minicloud/internal/catalog"
@@ -21,6 +24,9 @@ type fakeProvider struct {
 	deleted        []string
 	deprovisionErr error
 	deprovisions   []string
+	actionDelay    time.Duration
+	actionActive   atomic.Int32
+	actionMax      atomic.Int32
 }
 
 func (f *fakeProvider) PlanUpdate(cur, des domain.Resource) (UpdateDecision, error) {
@@ -38,6 +44,17 @@ func (f *fakeProvider) Deprovision(ctx context.Context, r domain.Resource) error
 }
 
 func (f *fakeProvider) ActionWithParams(ctx context.Context, op domain.Operation, r domain.Resource, action string, params map[string]any) (domain.ResourceStatus, map[string]any, map[string]string, error) {
+	active := f.actionActive.Add(1)
+	for {
+		seen := f.actionMax.Load()
+		if active <= seen || f.actionMax.CompareAndSwap(seen, active) {
+			break
+		}
+	}
+	if f.actionDelay > 0 {
+		time.Sleep(f.actionDelay)
+	}
+	f.actionActive.Add(-1)
 	switch action {
 	case "backup":
 		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded}, map[string]any{"port": 5432, "lastBackup": f.backupPath}, map[string]string{"password": "secret://orders/password"}, nil
@@ -255,5 +272,35 @@ func TestInterruptedActionDoesNotApply(t *testing.T) {
 	current, err := st.GetOperation(ctx, actionOp.UID)
 	if err != nil || current.Status != domain.OpFailed {
 		t.Fatalf("operation status=%v err=%v", current.Status, err)
+	}
+}
+
+func TestResourceActionsOnSameResourceAreSerialized(t *testing.T) {
+	ctx := context.Background()
+	svc, st := setup(t)
+	ten, _ := st.GetTenant(ctx, "acme")
+	proj, _ := st.GetProject(ctx, ten.UID, "prod")
+	rg, _ := st.GetResourceGroup(ctx, proj.UID, "data")
+	fp := &fakeProvider{actionDelay: 150 * time.Millisecond}
+	svc.RegisterProvider("db", "postgresql", fp)
+	des := domain.Resource{Name: "orders", Provider: "db", Type: "postgresql", TenantUID: ten.UID, ProjectUID: proj.UID, GroupUID: rg.UID, Plan: "small", Spec: []byte(`{"storageGb":10}`)}
+	r, op, err := svc.Create(ctx, "u1", ten.Name, proj.Name, rg.Name, des, "idem-keyvault")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RunOperation(ctx, op.UID); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, _ = svc.ActionWithParams(ctx, "u1", r, "put-secret", map[string]any{"name": "s", "value": "v"}, "act-"+string(rune('a'+i)))
+		}(i)
+	}
+	wg.Wait()
+	if got := fp.actionMax.Load(); got != 1 {
+		t.Fatalf("actions ran concurrently: max active=%d", got)
 	}
 }

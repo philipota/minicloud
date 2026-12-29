@@ -240,6 +240,7 @@ type Service struct {
 	leaseTTL      time.Duration
 	cleanupMu     sync.Mutex
 	deletionHooks []DeletionHook
+	actionLocks   sync.Map
 
 	edgePolicyMu                   sync.RWMutex
 	edgePolicyEnabled              bool
@@ -585,7 +586,21 @@ func (s *Service) Action(ctx context.Context, actor string, r domain.Resource, a
 	return s.ActionWithParams(ctx, actor, r, action, nil, idempotencyKey)
 }
 
+func (s *Service) lockResourceAction(uid string) func() {
+	if strings.TrimSpace(uid) == "" {
+		return func() {}
+	}
+	value, _ := s.actionLocks.LoadOrStore(uid, &sync.Mutex{})
+	mu := value.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
+
 func (s *Service) ActionWithParams(ctx context.Context, actor string, r domain.Resource, action string, params map[string]any, idempotencyKey string) (domain.Operation, error) {
+	// Serialize actions on the same resource. In particular, concurrent
+	// KeyVault put-secret actions must not overwrite each other's SecretRefs.
+	unlock := s.lockResourceAction(r.UID)
+	defer unlock()
 	if current, err := s.store.GetResource(ctx, r.UID); err == nil {
 		r = current
 	}
