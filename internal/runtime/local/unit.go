@@ -135,7 +135,7 @@ func renderUnit(cfg unitConfig) (string, error) {
 		sidecar = sidecarName(cfg.Spec.ResourceUID)
 	}
 	sidecarBinary := strings.TrimSpace(cfg.SidecarBinary)
-	if !cfg.Spec.DisableIdentitySidecar {
+	if !cfg.Spec.DisableIdentitySidecar || strings.TrimSpace(cfg.Spec.MountSidecarBinary) != "" {
 		if sidecarBinary == "" {
 			sidecarBinary = msipkg.SidecarBinaryPath
 		}
@@ -334,6 +334,12 @@ func renderUnit(cfg unitConfig) (string, error) {
 			opt += ",Z"
 		}
 		args = append(args, "--volume", filepath.Dir(trust)+":/etc/minicloud/ca:"+opt)
+	}
+	if mount := strings.TrimSpace(cfg.Spec.MountSidecarBinary); mount != "" {
+		if sidecarBinary == "" {
+			return "", fmt.Errorf("binaire sidecar requis pour le montage %q", mount)
+		}
+		args = append(args, "--volume", sidecarBinary+":"+mount+":"+binaryOpt)
 	}
 	for i, f := range cfg.Spec.Files {
 		if f.Secret || isLiveTLSFile(cfg.LiveTLSDirIn, f.Path) {

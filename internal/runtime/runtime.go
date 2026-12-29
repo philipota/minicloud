@@ -87,6 +87,7 @@ type ServiceSpec struct {
 	Image                  string            `json:"image"`
 	Command                []string          `json:"command,omitempty"`
 	Args                   []string          `json:"args,omitempty"`
+	MountSidecarBinary     string            `json:"mountSidecarBinary,omitempty"`
 	Env                    map[string]string `json:"env,omitempty"`
 	SecretEnv              map[string]string `json:"-"`
 	Files                  []FileMount       `json:"-"`

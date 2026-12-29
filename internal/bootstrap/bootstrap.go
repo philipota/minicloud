@@ -33,7 +33,6 @@ import (
 	"github.com/philipota/minicloud/internal/secrets"
 	"github.com/philipota/minicloud/internal/server"
 	"github.com/philipota/minicloud/internal/settings"
-	"github.com/philipota/minicloud/internal/sharedservices"
 	"github.com/philipota/minicloud/internal/store"
 	"github.com/philipota/minicloud/internal/transit"
 	"github.com/philipota/minicloud/internal/vault"
@@ -586,7 +585,7 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 		_ = st.Close()
 		return nil, fmt.Errorf("providers: %w", err)
 	}
-	sharedRuntime, err := sharedservices.RuntimeFromEnv()
+	sharedRuntime, err := openSharedServicesRuntime(ctx, stateDir, rtDriver, secSvc)
 	if err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("sharedservices: %w", err)
@@ -672,7 +671,7 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 		_ = st.Close()
 		return nil, err
 	}
-	sharedRuntime, err := sharedservices.RuntimeFromEnv()
+	sharedRuntime, err := openSharedServicesRuntime(ctx, stateDir, rtDriver, secSvc)
 	if err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("sharedservices: %w", err)
