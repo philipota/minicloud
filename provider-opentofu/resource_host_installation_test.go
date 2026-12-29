@@ -464,6 +464,54 @@ func TestHostInstallationReconcileStartsService(t *testing.T) {
 	}
 }
 
+func TestHostInstallationRootlessReconcileUsesUserSystemctl(t *testing.T) {
+	archivePath := writeTestArchive(t, t.TempDir(), "1.0.0")
+	healthy := true
+	ft := newFakeTransport()
+	ft.install = statusJSON("/home/app/.local/opt/minicloud", "1.0.0", "", "https://example.test", &healthy)
+
+	d := installationData(t, map[string]any{
+		"prefix":        "/home/app/.local/opt/minicloud",
+		"version":       "1.0.0",
+		"archive":       archivePath,
+		"systemd":       true,
+		"rootless":      true,
+		"service_state": "running",
+	})
+	if diags := resourceHostInstallation().CreateContext(context.Background(), d, &providerMeta{host: ft}); diags.HasError() {
+		t.Fatalf("create diags = %v", diags)
+	}
+	if !ft.hasRun("systemctl", "--user", "enable", "minicloudd.service") {
+		t.Fatalf("rootless install must enable the user unit with systemctl --user; runs=%+v", ft.runs)
+	}
+	if !ft.hasRun("systemctl", "--user", "start", "minicloudd.service") {
+		t.Fatalf("rootless install must start the user unit with systemctl --user; runs=%+v", ft.runs)
+	}
+	if ft.hasRun("systemctl", "enable", "minicloudd.service") || ft.hasRun("systemctl", "start", "minicloudd.service") {
+		t.Fatalf("rootless install must never call system systemctl; runs=%+v", ft.runs)
+	}
+}
+
+func TestHostInstallationRootlessDestroyUsesUserSystemctl(t *testing.T) {
+	ft := newFakeTransport()
+	d := installationData(t, map[string]any{
+		"prefix":    "/home/app/.local/opt/minicloud",
+		"state_dir": "/home/app/.local/share/minicloud",
+		"rootless":  true,
+		"systemd":   true,
+	})
+	d.SetId("/home/app/.local/opt/minicloud")
+	if diags := resourceHostInstallation().DeleteContext(context.Background(), d, &providerMeta{host: ft}); diags.HasError() {
+		t.Fatalf("delete diags = %v", diags)
+	}
+	if !ft.hasRun("systemctl", "--user", "stop", "minicloudd.service") || !ft.hasRun("systemctl", "--user", "disable", "minicloudd.service") {
+		t.Fatalf("rootless delete must stop/disable the user unit; runs=%+v", ft.runs)
+	}
+	if ft.hasRun("systemctl", "stop", "minicloudd.service") || ft.hasRun("systemctl", "disable", "minicloudd.service") {
+		t.Fatalf("rootless delete must never call system systemctl; runs=%+v", ft.runs)
+	}
+}
+
 func TestHostInstallationUpdateReconcilesServiceState(t *testing.T) {
 	// A running -> stopped transition must actually stop the unit (the
 	// --no-start install flag does not stop an already-running service).
