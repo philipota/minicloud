@@ -21,6 +21,47 @@ import (
 
 var notifyNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
+func notifyIdentityParams(params map[string]any) (recipientUID, audience string, err error) {
+	recipientUID, _ = params["recipientUid"].(string)
+	recipientUID = strings.TrimSpace(recipientUID)
+	switch raw := params["audience"].(type) {
+	case nil:
+	case string:
+		audience = strings.TrimSpace(raw)
+	case []string:
+		parts := make([]string, 0, len(raw))
+		for _, value := range raw {
+			if trimmed := strings.TrimSpace(value); trimmed != "" {
+				parts = append(parts, trimmed)
+			}
+		}
+		audience = strings.Join(parts, ",")
+	case []any:
+		parts := make([]string, 0, len(raw))
+		for _, value := range raw {
+			text, ok := value.(string)
+			if !ok {
+				return "", "", fmt.Errorf("audience invalide")
+			}
+			if trimmed := strings.TrimSpace(text); trimmed != "" {
+				parts = append(parts, trimmed)
+			}
+		}
+		audience = strings.Join(parts, ",")
+	default:
+		return "", "", fmt.Errorf("audience invalide")
+	}
+	for name, value := range map[string]string{"recipientUid": recipientUID, "audience": audience} {
+		if value == "" {
+			continue
+		}
+		if len(value) > 512 || strings.ContainsAny(value, "\r\n\x00") {
+			return "", "", fmt.Errorf("%s invalide", name)
+		}
+	}
+	return recipientUID, audience, nil
+}
+
 // notifyProvider is the native MiniCloud Notify backend. It is a control-plane
 // service: channels and messages are stored in the resource outputs (SQLite),
 // without any external container/binary.
@@ -99,6 +140,10 @@ func (p *notifyProvider) ActionWithParams(ctx context.Context, op domain.Operati
 		adminSecret = strings.TrimSpace(adminSecret)
 		appName, _ := params["appName"].(string)
 		appName = strings.TrimSpace(appName)
+		recipientUID, audience, rerr := notifyIdentityParams(params)
+		if rerr != nil {
+			return domain.ResourceStatus{}, nil, nil, rerr
+		}
 		if kind == "ntfy" || kind == "webhook" {
 			parsed, perr := url.Parse(target)
 			if perr != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil {
@@ -143,6 +188,12 @@ func (p *notifyProvider) ActionWithParams(ctx context.Context, op domain.Operati
 		if appName != "" {
 			channel["appName"] = appName
 		}
+		if recipientUID != "" {
+			channel["recipientUid"] = recipientUID
+		}
+		if audience != "" {
+			channel["audience"] = audience
+		}
 		channels[name] = channel
 		outputs := notifyOutputs(r, channels, messages)
 		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy"}, outputs, r.SecretRefs, nil
@@ -171,6 +222,16 @@ func (p *notifyProvider) ActionWithParams(ctx context.Context, op domain.Operati
 			}
 			channelCfg, _ = raw.(map[string]any)
 		}
+		recipientUID, audience, rerr := notifyIdentityParams(params)
+		if rerr != nil {
+			return domain.ResourceStatus{}, nil, nil, rerr
+		}
+		if recipientUID == "" {
+			recipientUID, _ = channelCfg["recipientUid"].(string)
+		}
+		if audience == "" {
+			audience, _ = channelCfg["audience"].(string)
+		}
 		if channelCfg != nil {
 			if err := p.deliver(ctx, &r, channelCfg, title, message); err != nil {
 				return domain.ResourceStatus{}, nil, nil, err
@@ -186,6 +247,15 @@ func (p *notifyProvider) ActionWithParams(ctx context.Context, op domain.Operati
 			"message":   message,
 			"channel":   channel,
 			"createdAt": time.Now().UTC().Format(time.RFC3339Nano),
+		}
+		if recipientUID != "" {
+			entry["recipientUid"] = recipientUID
+		}
+		if audience != "" {
+			entry["audience"] = audience
+		}
+		if authorUID, _ := params["authorUid"].(string); strings.TrimSpace(authorUID) != "" {
+			entry["authorUid"] = strings.TrimSpace(authorUID)
 		}
 		messages = append(messages, entry)
 		outputs := notifyOutputs(r, channels, messages)

@@ -132,3 +132,50 @@ func TestNotifyNtfyTokenSecretFromKeyVault(t *testing.T) {
 		t.Fatalf("ntfy auth header=%q", gotAuth)
 	}
 }
+
+func TestNotifyChannelIdentityFieldsPropagateToMessages(t *testing.T) {
+	p := &notifyProvider{}
+	ctx := context.Background()
+	r := domain.Resource{UID: "notify-identity", TenantUID: "t1"}
+	_, out, _, err := p.ActionWithParams(ctx, domain.Operation{}, r, "put-channel", map[string]any{
+		"name": "alice-inbox", "type": "inbox", "target": "alice",
+		"recipientUid": "user-alice", "audience": []any{"group:users", "user:user-alice"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Outputs = out
+	channel := out["channels"].(map[string]any)["alice-inbox"].(map[string]any)
+	if channel["recipientUid"] != "user-alice" || channel["audience"] != "group:users,user:user-alice" {
+		t.Fatalf("channel identity=%v", channel)
+	}
+	_, out, _, err = p.ActionWithParams(ctx, domain.Operation{}, r, "publish", map[string]any{
+		"channel": "alice-inbox", "title": "hi", "message": "hello alice",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages := out["messages"].([]any)
+	entry := messages[len(messages)-1].(map[string]any)
+	if entry["recipientUid"] != "user-alice" || entry["audience"] != "group:users,user:user-alice" {
+		t.Fatalf("message identity=%v", entry)
+	}
+	// Publication parameters can override channel targeting.
+	r.Outputs = out
+	_, out, _, err = p.ActionWithParams(ctx, domain.Operation{}, r, "publish", map[string]any{
+		"channel": "alice-inbox", "message": "override", "recipientUid": "user-bob", "audience": "all",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages = out["messages"].([]any)
+	entry = messages[len(messages)-1].(map[string]any)
+	if entry["recipientUid"] != "user-bob" || entry["audience"] != "all" {
+		t.Fatalf("message override identity=%v", entry)
+	}
+	if _, _, _, err := p.ActionWithParams(ctx, domain.Operation{}, r, "publish", map[string]any{
+		"message": "bad", "recipientUid": "bad\nvalue",
+	}); err == nil {
+		t.Fatal("control characters accepted in recipientUid")
+	}
+}

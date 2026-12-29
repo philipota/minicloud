@@ -22,6 +22,8 @@ func (s *Server) handleSharedServicesAccess(w http.ResponseWriter, r *http.Reque
 		{"serviceId": "drive", "canUse": s.allowed(p, rbac.ActionSharedDriveUse, scope)},
 		{"serviceId": "vpn", "canConnect": s.allowed(p, rbac.ActionSharedVPNConnect, scope), "canManageOwn": s.allowed(p, rbac.ActionSharedVPNConnect, scope)},
 		{"serviceId": "git", "canUse": s.allowed(p, rbac.ActionSharedGitUse, scope)},
+		{"serviceId": "gotify", "canUse": s.allowed(p, rbac.ActionSharedNotifyUse, scope)},
+		{"serviceId": "ntfy", "canUse": s.allowed(p, rbac.ActionSharedNotifyUse, scope)},
 		{"serviceId": "dbstudio", "canUse": s.allowed(p, rbac.ActionSharedDBStudioUse, scope)},
 	}
 	writeJSON(w, 200, map[string]any{"items": items, "principalUid": p.UID})

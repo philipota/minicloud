@@ -24,6 +24,8 @@ type RuntimeConfig struct {
 	Meet     MeetConfig
 	VPN      VPNConfig
 	Git      GitConfig
+	Gotify   GotifyConfig
+	Ntfy     NtfyConfig
 	Adapters map[string]Adapter
 }
 
@@ -93,7 +95,33 @@ func NewRuntime(cfg RuntimeConfig) (*Runtime, error) {
 		}
 		r.adapters[ServiceGit] = adapter
 	}
+	if _, ok := r.adapters[ServiceGotify]; !ok && gotifyConfigured(cfg.Gotify) {
+		adapter, err := NewGotifyAdapter(cfg.Gotify)
+		if err != nil {
+			return nil, err
+		}
+		r.adapters[ServiceGotify] = adapter
+	}
+	if _, ok := r.adapters[ServiceNtfy]; !ok && ntfyConfigured(cfg.Ntfy) {
+		adapter, err := NewNtfyAdapter(cfg.Ntfy)
+		if err != nil {
+			return nil, err
+		}
+		r.adapters[ServiceNtfy] = adapter
+	}
 	return r, nil
+}
+
+func gotifyConfigured(cfg GotifyConfig) bool {
+	return strings.TrimSpace(cfg.HTTP.BaseURL) != "" || strings.TrimSpace(cfg.AdminUser) != "" ||
+		strings.TrimSpace(cfg.AdminPassword) != "" || strings.TrimSpace(cfg.AdminPasswordSecret) != "" ||
+		strings.TrimSpace(cfg.PublicURL) != ""
+}
+
+func ntfyConfigured(cfg NtfyConfig) bool {
+	return strings.TrimSpace(cfg.HTTP.BaseURL) != "" || strings.TrimSpace(cfg.AdminUser) != "" ||
+		strings.TrimSpace(cfg.AdminPassword) != "" || strings.TrimSpace(cfg.AdminPasswordSecret) != "" ||
+		strings.TrimSpace(cfg.PublicURL) != ""
 }
 
 func meetConfigured(cfg MeetConfig) bool {

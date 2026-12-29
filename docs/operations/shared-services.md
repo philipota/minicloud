@@ -19,7 +19,7 @@ modifier/resynchroniser, audit `shared.services.config.update` / `shared.service
 
 - `GET|PUT|DELETE /api/v1/tenants/{tenantUid}/shared-services/config`
 - `GET|PUT|DELETE /api/v1/tenants/{tenantUid}/shared-services/{service}/config`
-  (`service` ∈ `chat`, `meet`, `drive`, `vpn`, `git`)
+  (`service` ∈ `chat`, `meet`, `drive`, `vpn`, `git`, `gotify`, `ntfy`)
 - `POST /api/v1/tenants/{tenantUid}/shared-services/{service}/accounts/resync`
   (alias enregistrés : `.../accounts/reconcile`, `.../resync`, `.../reconcile`)
 - `POST /api/v1/tenants/{tenantUid}/shared-services/resync` (tous les services)
@@ -95,16 +95,55 @@ Limites honnêtes :
   `directory-sync-shared`) et la resynchronisation réconcilie les comptes
   existants.
 
-## Comptes automatiques (Chat, Meet, Drive, VPN)
+## Comptes automatiques (Chat, Meet, Drive, VPN, Notify fédéré)
 
 - Endpoint : `GET /api/v1/tenants/{tenantUid}/shared-services/{service}/accounts`
-  (`service` ∈ `chat`, `meet`, `drive`, `vpn`, `git`).
+  (`service` ∈ `chat`, `meet`, `drive`, `vpn`, `git`, `gotify`, `ntfy`).
 - La liste est en lecture seule et ne contient jamais de secret ni de clé privée.
 - Permission : `settings/read` pour lister le registre ; les droits d'usage par service
   restent contrôlés par les actions `shared/*`.
 - CLI : `minicloudctl platform shared-accounts [--service chat|meet|drive|vpn]`.
 - Terraform : data sources `minicloud_shared_service_accounts` et
   `minicloud_shared_service_access`.
+
+
+## Notify fédéré (Gotify et ntfy) et jetons personnels
+
+Les services partagés `gotify` et `ntfy` projettent les comptes utilisateurs du
+registre vers les backends de notification. Gotify utilise OIDC natif
+(`GOTIFY_OIDC_*`, claim `uid` = UID principal MiniCloud, groupe admin `admins`,
+lien par nom d'utilisateur) ; ntfy n'a pas d'OIDC 2.14 et repose sur des comptes
+réguliers avec ACL `deny-all` et un topic personnel déterministe par utilisateur.
+Les comptes administrateurs de service (`minicloud` pour Gotify,
+`minicloud-admin` et `homelab` pour ntfy) ne sont jamais modifiés ni supprimés.
+
+Configuration runtime (variables d'environnement, secrets jamais journalisés) :
+
+- `MINICLOUD_GOTIFY_BACKEND_URL`, `MINICLOUD_GOTIFY_ADMIN_USER`,
+  `MINICLOUD_GOTIFY_ADMIN_PASSWORD`/`_FILE` ou
+  `MINICLOUD_GOTIFY_ADMIN_PASSWORD_SECRET` (nom KeyVault ou `secret://...`),
+  `MINICLOUD_GOTIFY_PUBLIC_URL` ;
+- `MINICLOUD_NTFY_BACKEND_URL`, `MINICLOUD_NTFY_ADMIN_USER`,
+  `MINICLOUD_NTFY_ADMIN_PASSWORD`/`_FILE` ou
+  `MINICLOUD_NTFY_ADMIN_PASSWORD_SECRET`, `MINICLOUD_NTFY_PUBLIC_URL`.
+
+API self-service (authentification utilisateur + permission `shared/notify/use`,
+isolation stricte par utilisateur, audit sans secret) :
+
+- `GET /api/v1/tenants/{tenantUid}/shared-services/{gotify|ntfy}/me` : compte
+  fédéré ; Gotify expose `ssoSupported=true` et `ssoUrl`
+  (`/auth/oidc/login`), ntfy expose `ssoSupported=false`, `personalTopic` et
+  `acl` ;
+- `GET /api/v1/tenants/{tenantUid}/shared-services/{gotify|ntfy}/tokens` :
+  métadonnées uniquement, jamais le secret ;
+- `POST .../tokens` (`{"label":"..."}` optionnel) et
+  `POST .../tokens/{id}/rotate` : le jeton en clair est renvoyé une seule fois ;
+- `DELETE .../tokens/{id}` : révocation idempotente côté backend.
+
+Les états de compte (mot de passe local aléatoire utilisé pour appeler les API
+utilisateur et métadonnées/jetons) sont chiffrés AES-GCM via `secrets.Service`
+sous des références déterministes
+`secret://shared-services/{service}/accounts/{tenantUid}/{principalUid}`.
 
 ## Cycle de vie asynchrone, tombstones et job `directory-sync-shared`
 

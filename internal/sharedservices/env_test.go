@@ -1,6 +1,8 @@
 package sharedservices
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -21,6 +23,22 @@ var sharedServiceEnvKeys = []string{
 	"MINICLOUD_MEET_DOMAIN",
 	"MINICLOUD_MEET_JWT_SECRET",
 	"MINICLOUD_MEET_PUBLIC_URL",
+	"MINICLOUD_GOTIFY_BACKEND_URL",
+	"MINICLOUD_GOTIFY_CA_PEM",
+	"MINICLOUD_GOTIFY_CA_FILE",
+	"MINICLOUD_GOTIFY_ADMIN_USER",
+	"MINICLOUD_GOTIFY_ADMIN_PASSWORD",
+	"MINICLOUD_GOTIFY_ADMIN_PASSWORD_FILE",
+	"MINICLOUD_GOTIFY_ADMIN_PASSWORD_SECRET",
+	"MINICLOUD_GOTIFY_PUBLIC_URL",
+	"MINICLOUD_NTFY_BACKEND_URL",
+	"MINICLOUD_NTFY_CA_PEM",
+	"MINICLOUD_NTFY_CA_FILE",
+	"MINICLOUD_NTFY_ADMIN_USER",
+	"MINICLOUD_NTFY_ADMIN_PASSWORD",
+	"MINICLOUD_NTFY_ADMIN_PASSWORD_FILE",
+	"MINICLOUD_NTFY_ADMIN_PASSWORD_SECRET",
+	"MINICLOUD_NTFY_PUBLIC_URL",
 	"MINICLOUD_VPN_BACKEND_URL",
 	"MINICLOUD_VPN_BEARER_TOKEN",
 	"MINICLOUD_VPN_CA_PEM",
@@ -102,5 +120,42 @@ func TestRuntimeFromEnvReturnsConfigurationErrors(t *testing.T) {
 	}
 	if rt != nil {
 		t.Fatalf("runtime should be nil on error: %+v", rt.ServiceIDs())
+	}
+}
+
+func TestRuntimeFromEnvConfiguresNotifyAdaptersAndPasswordFile(t *testing.T) {
+	clearSharedServiceEnv(t)
+	dir := t.TempDir()
+	passFile := filepath.Join(dir, "gotify.pass")
+	if err := os.WriteFile(passFile, []byte("gotify-file-password\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MINICLOUD_GOTIFY_BACKEND_URL", "https://gotify.example.test")
+	t.Setenv("MINICLOUD_GOTIFY_ADMIN_USER", "minicloud")
+	t.Setenv("MINICLOUD_GOTIFY_ADMIN_PASSWORD_FILE", passFile)
+	t.Setenv("MINICLOUD_GOTIFY_PUBLIC_URL", "https://gotify.example.test")
+	t.Setenv("MINICLOUD_NTFY_BACKEND_URL", "https://ntfy.example.test")
+	t.Setenv("MINICLOUD_NTFY_ADMIN_USER", "minicloud-admin")
+	t.Setenv("MINICLOUD_NTFY_ADMIN_PASSWORD", "ntfy-env-password")
+	t.Setenv("MINICLOUD_NTFY_PUBLIC_URL", "https://ntfy.example.test")
+	rt, err := RuntimeFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt == nil || strings.Join(rt.ServiceIDs(), ",") != "gotify,ntfy" {
+		t.Fatalf("runtime=%v", rt)
+	}
+	gotifyAdapter, ok := rt.Adapter(ServiceGotify)
+	if !ok || gotifyAdapter.(*GotifyAdapter).PublicURL() != "https://gotify.example.test" {
+		t.Fatalf("gotify adapter=%+v ok=%v", gotifyAdapter, ok)
+	}
+}
+
+func TestRuntimeRejectsPartialNotifyConfig(t *testing.T) {
+	if _, err := NewRuntime(RuntimeConfig{Gotify: GotifyConfig{PublicURL: "https://gotify.example.test"}}); err == nil {
+		t.Fatal("partial gotify config accepted")
+	}
+	if _, err := NewRuntime(RuntimeConfig{Ntfy: NtfyConfig{AdminPassword: "secret"}}); err == nil {
+		t.Fatal("partial ntfy config accepted")
 	}
 }

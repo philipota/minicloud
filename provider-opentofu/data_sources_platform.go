@@ -48,7 +48,7 @@ func caInfoValue(info CAInfo) []any {
 }
 
 // dataSourceSharedServiceAccounts exposes the tenant's automatic shared
-// service accounts (chat, meet, drive, vpn or git) without secret material.
+// service accounts (chat, meet, drive, vpn, git, gotify or ntfy) without secret material.
 func dataSourceSharedServiceAccounts() *schema.Resource {
 	return &schema.Resource{
 		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -58,7 +58,7 @@ func dataSourceSharedServiceAccounts() *schema.Resource {
 			}
 			service := strings.TrimSpace(d.Get("service").(string))
 			if service == "" {
-				return diag.Errorf("service requis (chat, meet, drive ou vpn)")
+				return diag.Errorf("service requis (chat, meet, drive, vpn, git, gotify ou ntfy)")
 			}
 			tenant := tenantOf(d, m)
 			accounts, err := m.client.ListSharedServiceAccounts(ctx, tenant, service)
@@ -419,8 +419,8 @@ func dataSourceSharedServiceConfigs() *schema.Resource {
 				return diags
 			}
 			tenant := tenantOf(d, m)
-			items := make([]any, 0, 4)
-			for _, service := range []string{"chat", "meet", "drive", "vpn"} {
+			items := make([]any, 0, 6)
+			for _, service := range []string{"chat", "meet", "drive", "vpn", "gotify", "ntfy"} {
 				view, err := m.client.GetSharedServiceConfig(ctx, tenant, service)
 				if err != nil {
 					return diag.FromErr(err)

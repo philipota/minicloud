@@ -18,11 +18,13 @@ import (
 )
 
 const (
-	ServiceChat  = "chat"
-	ServiceMeet  = "meet"
-	ServiceDrive = "drive"
-	ServiceVPN   = "vpn"
-	ServiceGit   = "git"
+	ServiceChat   = "chat"
+	ServiceMeet   = "meet"
+	ServiceDrive  = "drive"
+	ServiceVPN    = "vpn"
+	ServiceGit    = "git"
+	ServiceGotify = "gotify"
+	ServiceNtfy   = "ntfy"
 )
 
 var (
@@ -86,12 +88,26 @@ type Adapter interface {
 	Reconcile(ctx context.Context) error
 }
 
+// PersonalTokenManager is implemented by notification adapters that can issue,
+// rotate and revoke per-user notification credentials. The user password is
+// managed and encrypted by the control plane; adapters never persist it.
+type PersonalTokenManager interface {
+	ResetLocalPassword(ctx context.Context, account Account, password string) error
+	CreatePersonalToken(ctx context.Context, account Account, password, label string) (id, token string, err error)
+	RotatePersonalToken(ctx context.Context, account Account, id, password, label string) (newID, newToken string, err error)
+	RevokePersonalToken(ctx context.Context, account Account, id, password string) error
+}
+
 var (
-	_ Adapter = (*ChatAdapter)(nil)
-	_ Adapter = (*DriveAdapter)(nil)
-	_ Adapter = (*MeetAdapter)(nil)
-	_ Adapter = (*VPNAdapter)(nil)
-	_ Adapter = (*GitAdapter)(nil)
+	_ Adapter              = (*ChatAdapter)(nil)
+	_ Adapter              = (*DriveAdapter)(nil)
+	_ Adapter              = (*MeetAdapter)(nil)
+	_ Adapter              = (*VPNAdapter)(nil)
+	_ Adapter              = (*GitAdapter)(nil)
+	_ Adapter              = (*GotifyAdapter)(nil)
+	_ Adapter              = (*NtfyAdapter)(nil)
+	_ PersonalTokenManager = (*GotifyAdapter)(nil)
+	_ PersonalTokenManager = (*NtfyAdapter)(nil)
 )
 
 // accountPayload is the non-sensitive identity payload shared by all account

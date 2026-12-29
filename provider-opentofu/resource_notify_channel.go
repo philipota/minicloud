@@ -31,7 +31,7 @@ func resourceNotifyChannel() *schema.Resource {
 				"type":   d.Get("type").(string),
 				"target": d.Get("target").(string),
 			}
-			for _, field := range [][2]string{{"token_secret", "tokenSecret"}, {"admin_user", "adminUser"}, {"admin_secret", "adminSecret"}, {"app_name", "appName"}} {
+			for _, field := range [][2]string{{"token_secret", "tokenSecret"}, {"admin_user", "adminUser"}, {"admin_secret", "adminSecret"}, {"app_name", "appName"}, {"recipient_uid", "recipientUid"}, {"audience", "audience"}} {
 				if value, _ := d.Get(field[0]).(string); strings.TrimSpace(value) != "" {
 					params[field[1]] = strings.TrimSpace(value)
 				}
@@ -72,7 +72,7 @@ func resourceNotifyChannel() *schema.Resource {
 			if target, ok := channel["target"].(string); ok {
 				_ = d.Set("target", target)
 			}
-			for _, field := range [][2]string{{"tokenSecret", "token_secret"}, {"adminUser", "admin_user"}, {"adminSecret", "admin_secret"}, {"appName", "app_name"}} {
+			for _, field := range [][2]string{{"tokenSecret", "token_secret"}, {"adminUser", "admin_user"}, {"adminSecret", "admin_secret"}, {"appName", "app_name"}, {"recipientUid", "recipient_uid"}, {"audience", "audience"}} {
 				value, _ := channel[field[0]].(string)
 				_ = d.Set(field[1], value)
 			}
@@ -88,7 +88,7 @@ func resourceNotifyChannel() *schema.Resource {
 				"type":   d.Get("type").(string),
 				"target": d.Get("target").(string),
 			}
-			for _, field := range [][2]string{{"token_secret", "tokenSecret"}, {"admin_user", "adminUser"}, {"admin_secret", "adminSecret"}, {"app_name", "appName"}} {
+			for _, field := range [][2]string{{"token_secret", "tokenSecret"}, {"admin_user", "adminUser"}, {"admin_secret", "adminSecret"}, {"app_name", "appName"}, {"recipient_uid", "recipientUid"}, {"audience", "audience"}} {
 				if value, _ := d.Get(field[0]).(string); strings.TrimSpace(value) != "" {
 					params[field[1]] = strings.TrimSpace(value)
 				}
@@ -122,6 +122,8 @@ func resourceNotifyChannel() *schema.Resource {
 			"admin_user":     {Type: schema.TypeString, Optional: true, Description: "Gotify admin username used to auto-provision the application token"},
 			"admin_secret":   {Type: schema.TypeString, Optional: true, Description: "KeyVault secret name containing the Gotify admin password"},
 			"app_name":       {Type: schema.TypeString, Optional: true, Description: "Gotify application name created/reused for this channel (default minicloud)"},
+			"recipient_uid":  {Type: schema.TypeString, Optional: true, Description: "Optional target MiniCloud principal UID for messages published on this channel"},
+			"audience":       {Type: schema.TypeString, Optional: true, Description: "Optional audience selector (all, user:<uid>, group:<name>) for messages published on this channel"},
 		},
 	}
 }

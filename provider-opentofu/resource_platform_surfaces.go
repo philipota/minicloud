@@ -74,7 +74,7 @@ func setSharedServiceConfigState(d *schema.ResourceData, view SharedServiceConfi
 }
 
 // resourceSharedService manages the persisted non-secret configuration of one
-// shared service (chat, meet, drive, vpn or git). There is no DELETE route for
+// shared service (chat, meet, drive, vpn, git, gotify or ntfy). There is no DELETE route for
 // shared-service config; destroying the resource only removes it from state
 // and leaves the persisted configuration in place.
 func resourceSharedService() *schema.Resource {
@@ -152,7 +152,7 @@ func resourceSharedService() *schema.Resource {
 		Importer: &schema.ResourceImporter{StateContext: importSharedServiceState},
 		Schema: map[string]*schema.Schema{
 			"tenant":             {Type: schema.TypeString, Optional: true, Computed: true, ForceNew: true},
-			"service":            {Type: schema.TypeString, Required: true, ForceNew: true, ValidateFunc: validationStringInSlice([]string{"chat", "meet", "drive", "vpn", "git"})},
+			"service":            {Type: schema.TypeString, Required: true, ForceNew: true, ValidateFunc: validationStringInSlice([]string{"chat", "meet", "drive", "vpn", "git", "gotify", "ntfy"})},
 			"enabled":            {Type: schema.TypeBool, Optional: true, Default: true},
 			"auto_provision":     {Type: schema.TypeBool, Optional: true, Default: true},
 			"max_participants":   {Type: schema.TypeInt, Optional: true, Default: 0},

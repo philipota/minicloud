@@ -165,7 +165,7 @@ func TestControllerRunsSharedDirectoryJobHandler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Jobs.Definitions != 5 || report.Jobs.Runs != 5 || report.Jobs.Succeeded != 5 ||
+	if report.Jobs.Definitions != 7 || report.Jobs.Runs != 7 || report.Jobs.Succeeded != 7 ||
 		report.Jobs.Failed != 0 || len(report.Jobs.Errors) != 0 {
 		t.Fatalf("unexpected jobs report=%+v", report.Jobs)
 	}
@@ -192,7 +192,7 @@ func TestControllerRunsSharedDirectoryJobHandler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(defs) != 5 {
+	if len(defs) != 7 {
 		t.Fatalf("expected one definition per service scope, got %+v", defs)
 	}
 	runs, err := st.ListJobRuns(ctx, handler.Name(), chatScope, 10)
