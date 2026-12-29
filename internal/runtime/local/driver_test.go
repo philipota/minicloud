@@ -457,13 +457,17 @@ func TestDriverStagesWorkloadSidecarFiles(t *testing.T) {
 	resDir := filepath.Join(dir, "resources", uid)
 	normalPath := filepath.Join(resDir, "files", "sidecar-prosody", "0")
 	secretPath := filepath.Join(resDir, "files", "sidecar-prosody", "1")
+	secretKey := "minicloud-" + uid + "-sidecar-prosody-file-1"
 	for _, want := range []string{
 		"--volume " + normalPath + ":/prosody-plugins-custom/mod_minicloud_rooms.lua:ro",
-		"--volume " + secretPath + ":/run/secrets/internal:ro",
+		"--secret " + secretKey + ",type=mount,target=/run/secrets/internal,uid=" + strconv.Itoa(cur.UID) + ",gid=" + strconv.Itoa(cur.GID) + ",mode=0600",
 	} {
 		if !strings.Contains(unit, want) {
 			t.Fatalf("unit missing %q:\n%s", want, unit)
 		}
+	}
+	if strings.Contains(unit, secretPath+":/run/secrets/internal") {
+		t.Fatalf("sidecar secret file must not be bind-mounted:\n%s", unit)
 	}
 	if strings.Contains(unit, "local ok = true") || strings.Contains(unit, "internal-secret") {
 		t.Fatalf("sidecar file content leaked in unit:\n%s", unit)
@@ -476,9 +480,64 @@ func TestDriverStagesWorkloadSidecarFiles(t *testing.T) {
 	if err != nil || string(raw) != "local ok = true" {
 		t.Fatalf("sidecar file content=%q err=%v", raw, err)
 	}
-	secretInfo, err := os.Stat(secretPath)
-	if err != nil || secretInfo.Mode().Perm() != 0o600 {
-		t.Fatalf("sidecar secret file mode=%v err=%v", secretInfo, err)
+	if _, err := os.Stat(secretPath); !os.IsNotExist(err) {
+		t.Fatalf("sidecar secret file must not be persisted: %v", err)
+	}
+	if runner.secrets[secretKey] != "internal-secret" {
+		t.Fatalf("sidecar secret captured=%q", runner.secrets[secretKey])
+	}
+}
+
+func TestDriverRejectsRootlessSidecarUserMismatch(t *testing.T) {
+	cur, err := account.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &fakeRunner{}
+	d, _ := newTestDriver(t, cur.User, cur.Group, runner)
+	if !d.rootless {
+		t.Skip("rootless-only constraint")
+	}
+	uid := "11111111-1111-7111-8111-111111111111"
+	spec := cloudruntime.ServiceSpec{
+		ResourceUID: uid, Name: "meet", Image: "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea",
+		Sidecars: []cloudruntime.Sidecar{{
+			Name:  "prosody",
+			Image: "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea",
+			User:  strconv.Itoa(cur.UID+1) + ":" + strconv.Itoa(cur.GID+1),
+		}},
+	}
+	if _, err := d.Ensure(context.Background(), spec); err == nil || !strings.Contains(err.Error(), "rootless keep-id") {
+		t.Fatalf("rootless sidecar user mismatch err=%v", err)
+	}
+}
+
+func TestSidecarOwnerResolution(t *testing.T) {
+	cur, err := account.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &fakeRunner{}
+	d, _ := newTestDriver(t, cur.User, cur.Group, runner)
+	spec := cloudruntime.ServiceSpec{
+		ResourceUID: "11111111-1111-7111-8111-111111111111",
+		Name:        "meet",
+		Image:       "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea",
+		VolumeOwner: "2000:2001",
+		User:        "1001:1001",
+	}
+	explicit := cloudruntime.Sidecar{Name: "prosody", User: "1000:2000"}
+	d.rootless = false
+	if got := d.sidecarOwnerFor(spec, explicit); got.UID != 1000 || got.GID != 2000 {
+		t.Fatalf("rootful explicit sidecar owner=%+v", got)
+	}
+	defaulted := cloudruntime.Sidecar{Name: "prosody"}
+	if got := d.sidecarOwnerFor(spec, defaulted); got.UID != 2000 || got.GID != 2001 {
+		t.Fatalf("rootful default sidecar owner=%+v", got)
+	}
+	d.rootless = true
+	if got := d.sidecarOwnerFor(spec, explicit); got.UID != cur.UID || got.GID != cur.GID {
+		t.Fatalf("rootless sidecar owner=%+v want current %d:%d", got, cur.UID, cur.GID)
 	}
 }
 

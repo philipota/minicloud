@@ -388,6 +388,22 @@ func (d *Driver) volumeOwnerFor(spec cloudruntime.ServiceSpec) account.Owner {
 	return account.Owner{User: parts[0], Group: parts[1], UID: uid, GID: gid}
 }
 
+// sidecarOwnerFor returns the host owner for a workload sidecar's non-secret
+// files and persistent volumes. Rootless pods have a single keep-id mapping
+// (validated by validateSidecarUsers), while rootful pods can honour a
+// sidecar-specific numeric UID/GID.
+func (d *Driver) sidecarOwnerFor(spec cloudruntime.ServiceSpec, sidecar cloudruntime.Sidecar) account.Owner {
+	if d.rootless {
+		return d.owner
+	}
+	appUID, appGID := parseUserSpec(spec.User, d.owner.UID, d.owner.GID)
+	if strings.TrimSpace(sidecar.User) != "" {
+		uid, gid := parseUserSpec(sidecar.User, appUID, appGID)
+		return account.Owner{User: strconv.Itoa(uid), Group: strconv.Itoa(gid), UID: uid, GID: gid}
+	}
+	return d.volumeOwnerFor(spec)
+}
+
 func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (cloudruntime.ObservedState, error) {
 	if err := validateLocalSpec(spec); err != nil {
 		return cloudruntime.ObservedState{}, err
@@ -396,6 +412,10 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		return cloudruntime.ObservedState{}, fmt.Errorf("pod host loopback nécessite Podman rootless")
 	}
 	if err := d.validateRootlessHostPorts(spec); err != nil {
+		return cloudruntime.ObservedState{}, err
+	}
+	appUID, appGID := parseUserSpec(spec.User, d.owner.UID, d.owner.GID)
+	if err := validateSidecarUsers(spec, d.rootless, appUID, appGID); err != nil {
 		return cloudruntime.ObservedState{}, err
 	}
 	names := deploymentNamesFor(spec)
@@ -653,6 +673,17 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		if len(sidecar.Files) == 0 {
 			continue
 		}
+		hasPlainFiles := false
+		for _, f := range sidecar.Files {
+			if !f.Secret {
+				hasPlainFiles = true
+				break
+			}
+		}
+		if !hasPlainFiles {
+			continue
+		}
+		owner := d.sidecarOwnerFor(spec, sidecar)
 		scDir := filepath.Join(filesDir, "sidecar-"+sidecar.Name)
 		if err := os.MkdirAll(scDir, 0o700); err != nil {
 			return cloudruntime.ObservedState{}, err
@@ -660,39 +691,47 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		if err := os.Chmod(scDir, 0o700); err != nil {
 			return cloudruntime.ObservedState{}, err
 		}
-		if err := os.Chown(scDir, d.owner.UID, d.owner.GID); err != nil {
+		if err := os.Chown(scDir, owner.UID, owner.GID); err != nil {
 			return cloudruntime.ObservedState{}, err
 		}
 		for i, f := range sidecar.Files {
+			if f.Secret {
+				// Secret sidecar files are delivered through the secret plan
+				// and Podman secrets, never persisted under state files/.
+				continue
+			}
 			mode := os.FileMode(f.Mode)
 			if mode == 0 {
-				if f.Secret {
-					mode = 0o600
-				} else {
-					mode = 0o644
-				}
+				mode = 0o644
 			}
 			src := filepath.Join(scDir, strconv.Itoa(i))
 			if err := writeFileMode(src, []byte(f.Content), mode); err != nil {
 				return cloudruntime.ObservedState{}, err
 			}
-			if err := os.Chown(src, d.owner.UID, d.owner.GID); err != nil {
+			if err := os.Chown(src, owner.UID, owner.GID); err != nil {
 				return cloudruntime.ObservedState{}, err
 			}
 		}
 	}
-	volumeOwner := d.volumeOwnerFor(spec)
-	allVolumes := append([]cloudruntime.Volume(nil), spec.Volumes...)
-	for _, sidecar := range spec.Sidecars {
-		allVolumes = append(allVolumes, sidecar.Volumes...)
-	}
-	for _, v := range allVolumes {
-		src := filepath.Join(dataDir, v.Name)
+	ensureVolume := func(name string, owner account.Owner) error {
+		src := filepath.Join(dataDir, name)
 		if err := os.MkdirAll(src, 0o700); err != nil {
+			return err
+		}
+		return account.EnsureOwned(src, owner)
+	}
+	volumeOwner := d.volumeOwnerFor(spec)
+	for _, v := range spec.Volumes {
+		if err := ensureVolume(v.Name, volumeOwner); err != nil {
 			return cloudruntime.ObservedState{}, err
 		}
-		if err := account.EnsureOwned(src, volumeOwner); err != nil {
-			return cloudruntime.ObservedState{}, err
+	}
+	for _, sidecar := range spec.Sidecars {
+		owner := d.sidecarOwnerFor(spec, sidecar)
+		for _, v := range sidecar.Volumes {
+			if err := ensureVolume(v.Name, owner); err != nil {
+				return cloudruntime.ObservedState{}, err
+			}
 		}
 	}
 	hostPorts := map[string]int{}
@@ -706,7 +745,6 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		}
 		hostPorts[p.Name] = port
 	}
-	uid, gid := parseUserSpec(spec.User, d.owner.UID, d.owner.GID)
 	sidecarBin := ""
 	if !spec.DisableIdentitySidecar || len(spec.TCPTLSBridges) > 0 || tlsEnabled || strings.TrimSpace(spec.MountSidecarBinary) != "" {
 		var sidecarErr error
@@ -717,7 +755,7 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	}
 	unitContent, err := renderUnit(unitConfig{
 		PodmanBin: d.cfg.RuntimeBin, Spec: spec, Rootless: d.rootless, SELinux: selinuxEnabled(),
-		UID: uid, GID: gid, OwnerUID: d.owner.UID, OwnerGID: d.owner.GID, HostPorts: hostPorts,
+		UID: appUID, GID: appGID, OwnerUID: d.owner.UID, OwnerGID: d.owner.GID, HostPorts: hostPorts,
 		EnvFile:  envFile,
 		FilesDir: filesDir, DataDir: dataDir, MSIDir: msiDir, SidecarBinary: sidecarBin, TrustBundle: d.trustBundle,
 		PodName: names.Pod, SidecarName: names.MSI, Secrets: plan,

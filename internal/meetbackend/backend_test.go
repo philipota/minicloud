@@ -164,7 +164,7 @@ func TestBackendRoomPolicyInternalConferenceRevocationAndExpiryPersist(t *testin
 		t.Fatal(err)
 	}
 	if conf.ID != "mc-room-1" || conf.Name != "mc-room-1" || conf.MailOwner != "owner@meet.jitsi" ||
-		conf.Duration != 5400 || conf.MaxOccupants != 15 || !conf.Lobby || conf.Password != "room-password-secret" {
+		conf.Duration != reservationDurationSeconds || conf.MaxOccupants != 15 || !conf.Lobby || conf.Password != "room-password-secret" {
 		t.Fatalf("conference=%+v", conf)
 	}
 	// Internal endpoints reject the contract bearer token and vice versa.
@@ -233,6 +233,107 @@ func TestBackendRoomPolicyInternalConferenceRevocationAndExpiryPersist(t *testin
 	raw, _ := os.ReadFile(statePath)
 	if bytes.Contains(raw, []byte("meet-backend-secret")) || bytes.Contains(raw, []byte("meet-internal-secret")) {
 		t.Fatal("state file contains bearer token")
+	}
+}
+
+func TestBackendRoomPolicyExpirationUpdatesAndLongReservation(t *testing.T) {
+	clock := &testClock{now: time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)}
+	backend, _ := newTestBackend(t, clock)
+	handler := backend.Handler()
+	putPolicy := func(expiresAt time.Time, password string, maxParticipants int) {
+		t.Helper()
+		rec := doRequest(t, handler, http.MethodPut, "/api/v1/rooms/mc-reschedule/policy", "meet-backend-secret", map[string]any{
+			"uid": "meeting-reschedule", "room": "mc-reschedule", "tenantUid": "tenant-1",
+			"ownerPrincipalUid": "user-1", "title": "Rescheduled call", "lobby": true,
+			"password": password, "requiresPassword": password != "", "moderator": true,
+			"maxParticipants": maxParticipants, "expiresAt": expiresAt,
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("put policy=%d %s", rec.Code, rec.Body.String())
+		}
+	}
+	originalExpiry := clock.Now().Add(30 * time.Minute)
+	putPolicy(originalExpiry, "room-password-secret", 15)
+	// The Jitsi reservation lifetime must outlive policy updates so
+	// mod_reservations cannot destroy an extended active room early.
+	rec := doFormRequest(t, handler, http.MethodPost, "/internal/jitsi/conference", "meet-internal-secret", url.Values{
+		"name": {"mc-reschedule"}, "start_time": {formatJavaTime(clock.Now())},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("conference=%d %s", rec.Code, rec.Body.String())
+	}
+	var conf conferenceResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &conf); err != nil {
+		t.Fatal(err)
+	}
+	if conf.Duration < int((8 * time.Hour).Seconds()) {
+		t.Fatalf("reservation duration=%d too short to survive extensions", conf.Duration)
+	}
+	check := backend.checkRooms([]string{"mc-reschedule"})
+	if check.Policies["mc-reschedule"].ExpiresAtEpoch != originalExpiry.Unix() {
+		t.Fatalf("original policy=%+v", check.Policies["mc-reschedule"])
+	}
+	// PATCH-style extension before the original expiry moves the authoritative
+	// expiration; the room must stay active past the original timestamp.
+	extendedExpiry := clock.Now().Add(120 * time.Minute)
+	putPolicy(extendedExpiry, "room-password-2", 25)
+	clock.Advance(31 * time.Minute)
+	confRec := doFormRequest(t, handler, http.MethodPost, "/internal/jitsi/conference", "meet-internal-secret", url.Values{
+		"name": {"mc-reschedule"},
+	})
+	if confRec.Code != http.StatusOK {
+		t.Fatalf("extended conference past original expiry=%d %s", confRec.Code, confRec.Body.String())
+	}
+	check = backend.checkRooms([]string{"mc-reschedule"})
+	policy, ok := check.Policies["mc-reschedule"]
+	if !ok || policy.ExpiresAtEpoch != extendedExpiry.Unix() || policy.Password != "room-password-2" || policy.MaxParticipants != 25 {
+		t.Fatalf("extended policy=%+v check=%+v", policy, check)
+	}
+	if len(check.Expired) != 0 {
+		t.Fatalf("extended room reported expired: %+v", check)
+	}
+	// Shortening expiration is also returned live and expiry blocks access.
+	shortExpiry := clock.Now().Add(10 * time.Minute)
+	putPolicy(shortExpiry, "room-password-2", 25)
+	clock.Advance(11 * time.Minute)
+	check = backend.checkRooms([]string{"mc-reschedule"})
+	if len(check.Expired) != 1 || check.Expired[0] != "mc-reschedule" {
+		t.Fatalf("shortened expiry check=%+v", check)
+	}
+	if rec := doFormRequest(t, handler, http.MethodPost, "/internal/jitsi/conference", "meet-internal-secret", url.Values{
+		"name": {"mc-reschedule"},
+	}); rec.Code != http.StatusForbidden {
+		t.Fatalf("expired conference=%d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestBackendRequiresDistinctInternalToken(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := New(Config{Token: "backend-token", DataDir: dir}); err == nil || !strings.Contains(err.Error(), "interne") {
+		t.Fatalf("missing internal token err=%v", err)
+	}
+	if _, err := New(Config{Token: "same-token", InternalToken: "same-token", DataDir: dir}); err == nil || !strings.Contains(err.Error(), "distinct") {
+		t.Fatalf("shared internal token err=%v", err)
+	}
+	t.Setenv("MEET_DATA_DIR", dir)
+	t.Setenv("MEET_BACKEND_TOKEN", "backend-token")
+	t.Setenv("MEET_INTERNAL_TOKEN", "")
+	t.Setenv("MEET_BACKEND_TOKEN_FILE", "")
+	t.Setenv("MEET_INTERNAL_TOKEN_FILE", "")
+	if _, err := ConfigFromEnv(); err == nil || !strings.Contains(err.Error(), "MEET_INTERNAL_TOKEN") {
+		t.Fatalf("missing env internal token err=%v", err)
+	}
+	t.Setenv("MEET_INTERNAL_TOKEN", "backend-token")
+	if _, err := ConfigFromEnv(); err == nil || !strings.Contains(err.Error(), "distinct") {
+		t.Fatalf("equal env tokens err=%v", err)
+	}
+	t.Setenv("MEET_INTERNAL_TOKEN", "internal-token")
+	cfg, err := ConfigFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Token != "backend-token" || cfg.InternalToken != "internal-token" {
+		t.Fatalf("config tokens mismatch")
 	}
 }
 
@@ -451,9 +552,11 @@ func TestPlatformContainerSpecJitsiSidecarsSecretsAndPorts(t *testing.T) {
 	}
 	prosody := byName["prosody"]
 	if prosody.Env["ENABLE_AUTH"] != "1" || prosody.Env["AUTH_TYPE"] != "jwt" ||
+		prosody.Env["ENABLE_GUESTS"] != "1" || prosody.Env["XMPP_GUEST_DOMAIN"] != "guest.meet.jitsi" ||
 		prosody.Env["JWT_APP_ID"] != "jitsi" || prosody.Env["JWT_ACCEPTED_ISSUERS"] != "minicloud" ||
 		prosody.Env["JWT_ACCEPTED_AUDIENCES"] != "jitsi" || prosody.Env["JWT_ALLOW_EMPTY"] != "true" ||
 		prosody.Env["ENABLE_LOBBY"] != "1" || prosody.Env["PROSODY_RESERVATION_ENABLED"] != "true" ||
+		prosody.Env["XMPP_MUC_CONFIGURATION"] != "token_verification_require_token_for_moderation = true" ||
 		prosody.Env["XMPP_MODULES"] != "minicloud_rooms,persistent_lobby" {
 		t.Fatalf("prosody env=%v", prosody.Env)
 	}
@@ -470,6 +573,7 @@ func TestPlatformContainerSpecJitsiSidecarsSecretsAndPorts(t *testing.T) {
 	}
 	webSidecar := byName["web"]
 	if webSidecar.Env["PUBLIC_URL"] != "https://meet.minicloud.ar-philipot.fr" || webSidecar.Env["DISABLE_HTTPS"] != "1" ||
+		webSidecar.Env["ENABLE_GUESTS"] != "1" || webSidecar.Env["XMPP_GUEST_DOMAIN"] != "guest.meet.jitsi" ||
 		webSidecar.Env["XMPP_BOSH_URL_BASE"] != "http://127.0.0.1:5280" {
 		t.Fatalf("web env=%v", webSidecar.Env)
 	}

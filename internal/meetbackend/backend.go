@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -34,6 +33,11 @@ const (
 	defaultMaxParticipants = 100
 	maxParticipantsLimit   = 1000
 	maxPasswordLength      = 256
+	// reservationDurationSeconds keeps Jitsi's mod_reservations from destroying
+	// an active room before the authoritative policy expiresAt. Expiry,
+	// extension, shortening and revocation are enforced live by
+	// mod_minicloud_rooms.lua from the backend policy.
+	reservationDurationSeconds = 10 * 365 * 24 * 60 * 60
 )
 
 var meetingRoomRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{2,127}$`)
@@ -99,9 +103,19 @@ type Backend struct {
 // New validates cfg, creates the data directory and loads (or initialises) the
 // 0600 state file.
 func New(cfg Config) (*Backend, error) {
-	if strings.TrimSpace(cfg.Token) == "" {
+	token := strings.TrimSpace(cfg.Token)
+	if token == "" {
 		return nil, errors.New("meetbackend: jeton bearer requis")
 	}
+	internalToken := strings.TrimSpace(cfg.InternalToken)
+	if internalToken == "" {
+		return nil, errors.New("meetbackend: jeton interne Prosody requis (MEET_INTERNAL_TOKEN)")
+	}
+	if internalToken == token {
+		return nil, errors.New("meetbackend: le jeton interne Prosody doit être distinct du jeton API backend")
+	}
+	cfg.Token = token
+	cfg.InternalToken = internalToken
 	if cfg.ListenAddr == "" {
 		cfg.ListenAddr = defaultListenAddr
 	}
@@ -110,9 +124,6 @@ func New(cfg Config) (*Backend, error) {
 	}
 	if cfg.StateFile == "" {
 		cfg.StateFile = filepath.Join(cfg.DataDir, defaultStateFile)
-	}
-	if strings.TrimSpace(cfg.InternalToken) == "" {
-		cfg.InternalToken = cfg.Token
 	}
 	now := cfg.Clock
 	if now == nil {
@@ -503,16 +514,12 @@ func (b *Backend) conferenceResponseLocked(policy RoomPolicy, startTime time.Tim
 	if startTime.IsZero() || startTime.After(now) {
 		startTime = now
 	}
-	remaining := policy.ExpiresAt.Sub(now)
-	if remaining < time.Second {
-		remaining = time.Second
-	}
 	return conferenceResponse{
 		ID:           policy.Room,
 		Name:         policy.Room,
 		MailOwner:    "owner@" + policy.Room,
 		StartTime:    formatJavaTime(startTime),
-		Duration:     int(math.Ceil(remaining.Seconds())),
+		Duration:     reservationDurationSeconds,
 		MaxOccupants: policy.MaxParticipants,
 		Lobby:        policy.Lobby,
 		Password:     policy.Password,
@@ -525,6 +532,7 @@ type checkPolicy struct {
 	Lobby            bool      `json:"lobby"`
 	MaxParticipants  int       `json:"maxParticipants"`
 	ExpiresAt        time.Time `json:"expiresAt"`
+	ExpiresAtEpoch   int64     `json:"expiresAtEpoch"`
 }
 
 type roomsCheckResponse struct {
@@ -560,6 +568,7 @@ func (b *Backend) checkRooms(rooms []string) roomsCheckResponse {
 				Lobby:            policy.Lobby,
 				MaxParticipants:  policy.MaxParticipants,
 				ExpiresAt:        policy.ExpiresAt,
+				ExpiresAtEpoch:   policy.ExpiresAt.Unix(),
 			}
 		}
 	}

@@ -269,7 +269,13 @@ enregistre le handler `directory-sync-shared` :
   accepte un bundle CA interne via `MINICLOUD_MEET_CA_FILE` ou `MINICLOUD_MEET_CA_PEM`.
   Les réglages persistés `maxParticipants` et `lobby` de la configuration
   `shared-services` du tenant sont appliqués par défaut à la création (la requête
-  explicite reste prioritaire dans la limite du quota configuré).
+  explicite reste prioritaire dans la limite du quota configuré). La limite par
+  défaut de l'adaptateur est **100 participants** (`MINICLOUD_MEET_MAX_PARTICIPANTS`
+  peut la relever jusqu'à 1000 dans `minicloudd.env`, avant de modifier la
+  configuration persistée). `maxParticipants` est validé à l'enregistrement de la
+  configuration et à la création/mise à jour des réunions contre la limite réelle
+  de l'adaptateur ; une valeur supérieure est refusée en `422` avec une erreur
+  explicite. Le module Terraform homelab plafonne donc `meet_max_participants` à 100.
 - Mode backend embarqué (recommandé pour le homelab) :
   `MINICLOUD_MEET_EMBEDDED=true` déploie l'ensemble Jitsi comme un pod MiniCloud
   standard multi-sidecars nommé
@@ -298,16 +304,33 @@ enregistre le handler `directory-sync-shared` :
     `/prosody-plugins-custom` : il accorde l'affiliation modérateur aux JWT
     `context.user.moderator`, interdit toute auto-promotion invité et interroge le
     backend toutes les 2 s pour détruire les salles révoquées/expirées et appliquer
-    les mises à jour de mot de passe/quota/lobby. Le module Jitsi `reservations`
-    applique lobby, mot de passe, quota participants et durée à la création de salle
-    via `/internal/jitsi/conference`, et `JWT_ALLOW_EMPTY=true` permet aux invités sans
-    JWT de rejoindre le lien avec lobby. Les JWT HS256 sont signés/vérifiés par
-    MiniCloud (`aud=jitsi`, `iss=minicloud`, `room`, `context.user.moderator`).
+    les mises à jour de mot de passe/quota/lobby/expiration. La durée de réservation
+    renvoyée par `/internal/jitsi/conference` est volontairement longue (10 ans)
+    pour que `mod_reservations` ne détruise jamais une salle active avant
+    l'expiration autoritative ; `mod_minicloud_rooms` applique `expiresAt` en direct,
+    y compris après extension/raccourcissement via `PATCH`, et conserve un repli
+    local sur la dernière expiration connue si le backend est momentanément
+    injoignable. Les salles expirées/révoquées sont détruites et leur nom reste
+    bloqué (rejoin refusé). Le module Jitsi `reservations` applique lobby, mot de
+    passe, quota participants à la création de salle via
+    `/internal/jitsi/conference`. Les JWT HS256 sont signés/vérifiés par MiniCloud
+    (`aud=jitsi`, `iss=minicloud`, `room`, `context.user.moderator`).
+  - Invités/lobby : `ENABLE_GUESTS=1` active le VirtualHost standard
+    `guest.meet.jitsi` (`jitsi-anonymous`) et `anonymousdomain` côté web Jitsi ;
+    `JWT_ALLOW_EMPTY=true` reste nécessaire pour que `token_verification` accepte
+    les sessions invités sans jeton sur le MUC, et
+    `token_verification_require_token_for_moderation = true` empêche un invité de
+    modifier la salle ou de s'auto-promouvoir. Les invités sans JWT restent dans
+    le lobby tant qu'un modérateur ne les admet pas. La validation navigateur/JVB
+    réelle (admission lobby, promotion modérateur, flux média) reste à faire en
+    E2E live après déploiement.
   - Le backend conforme expose le contrat Meet (`/api/v1/health`,
     `/api/v1/accounts/{externalID}`, `/api/v1/accounts/{externalID}/disable`,
     `/api/v1/rooms/{room}/policy`, `/api/v1/rooms/{room}/revoke`) et les endpoints
     internes Prosody (`/internal/jitsi/conference`, `/internal/jitsi/rooms/check`)
-    protégés par un jeton distinct. Les comptes, politiques et révocations sont
+    protégés par un jeton distinct obligatoire (`MEET_BACKEND_TOKEN` et
+    `MEET_INTERNAL_TOKEN` non vides et différents ; le backend refuse de démarrer
+    sinon). Les comptes, politiques et révocations sont
     persistés en `0600` ; une révocation survit au redémarrage et refuse toute
     nouvelle salle/JWT pour la salle concernée.
 - Surfaces : CLI `minicloudctl platform meet list|create|show|delete [--yes]`, portail
@@ -321,11 +344,11 @@ enregistre le handler `directory-sync-shared` :
   n'est renvoyé qu'à la création et n'est pas affiché par le portail ; homelab : une
   instance JVB, pas de HA multi-nœuds, pas d'enregistrement/transcription par défaut,
   UDP/10000 ou TURN/TCP 443. Une salle déjà active voit une modification de lobby
-  appliquée après recréation de la salle (mot de passe/quota/expiration sont mis à
-  jour à chaud, la révocation et l'expiration détruisent la salle sous ~2 s). La
-  révocation par JTI individuel n'est pas exposée par l'API Meet (la révocation de
-  salle couvre tous ses jetons) ; l'expiration des JWT reste imposée par Jitsi et le
-  contrôle salle.
+  appliquée après recréation de la salle (mot de passe/quota/expiration — extension
+  comme raccourcissement — sont mis à jour à chaud, la révocation et l'expiration
+  détruisent la salle sous ~2 s). La révocation par JTI individuel n'est pas exposée
+  par l'API Meet (la révocation de salle couvre tous ses jetons) ; l'expiration des
+  JWT reste imposée par Jitsi et le contrôle salle.
 
 ## MiniCloud Git
 

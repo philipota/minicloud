@@ -118,6 +118,9 @@ func renderUnit(cfg unitConfig) (string, error) {
 	if err := validateLocalSpec(cfg.Spec); err != nil {
 		return "", err
 	}
+	if err := validateSidecarUsers(cfg.Spec, cfg.Rootless, cfg.UID, cfg.GID); err != nil {
+		return "", err
+	}
 	if strings.TrimSpace(cfg.PodmanBin) == "" {
 		return "", fmt.Errorf("binaire podman requis")
 	}
@@ -500,6 +503,9 @@ func workloadSidecarArgs(cfg unitConfig, pod string, sidecar cloudruntime.Sideca
 	for _, capability := range sidecar.Capabilities {
 		args = append(args, "--cap-add", strings.TrimPrefix(strings.TrimSpace(capability), "CAP_"))
 	}
+	if err := validateSidecarUsers(cloudruntime.ServiceSpec{Sidecars: []cloudruntime.Sidecar{sidecar}}, cfg.Rootless, cfg.UID, cfg.GID); err != nil {
+		return nil, err
+	}
 	uid, gid := cfg.UID, cfg.GID
 	if strings.TrimSpace(sidecar.User) != "" {
 		uid, gid = parseUserSpec(sidecar.User, cfg.UID, cfg.GID)
@@ -526,7 +532,16 @@ func workloadSidecarArgs(cfg unitConfig, pod string, sidecar cloudruntime.Sideca
 		if secret.Scope != "sidecar:"+sidecar.Name {
 			continue
 		}
-		args = append(args, "--secret", fmt.Sprintf("%s,type=env,target=%s", secret.Name, secret.Target))
+		var value string
+		switch secret.Kind {
+		case "env":
+			value = fmt.Sprintf("%s,type=env,target=%s", secret.Name, secret.Target)
+		case "file":
+			value = fmt.Sprintf("%s,type=mount,target=%s,uid=%d,gid=%d,mode=%04o", secret.Name, secret.Target, uid, gid, secret.Mode)
+		default:
+			return nil, fmt.Errorf("type de secret sidecar inconnu: %q", secret.Kind)
+		}
+		args = append(args, "--secret", value)
 	}
 	for _, v := range sidecar.Volumes {
 		opt := "rw"
@@ -537,6 +552,9 @@ func workloadSidecarArgs(cfg unitConfig, pod string, sidecar cloudruntime.Sideca
 		args = append(args, "--volume", src+":"+v.ContainerPath+":"+opt)
 	}
 	for i, f := range sidecar.Files {
+		if f.Secret {
+			continue
+		}
 		opt := "ro"
 		if cfg.SELinux {
 			opt += ",Z"

@@ -478,6 +478,71 @@ func TestSharedMeetAppliesPersistedMaxParticipantsAndLobby(t *testing.T) {
 	}
 }
 
+func TestSharedMeetParticipantConfigValidatedAgainstAdapterLimit(t *testing.T) {
+	e := newEnv(t)
+	e.srv.RegisterSharedServicesAdminRoutes()
+	backend, backendSrv := newTestMeetService(t)
+	adapter, _ := newTestMeetAdapter(t, backendSrv.URL)
+	e.srv.SetSharedMeetAdapter(adapter)
+	e.srv.RegisterSharedMeetRoutes()
+
+	configPath := "/api/v1/tenants/acme/shared-services/meet/config"
+	if st, body, _ := e.do("PUT", configPath, e.ownerToken, map[string]any{"maxParticipants": 101}, nil); st != 422 {
+		t.Fatalf("config above adapter limit=%d %v", st, body)
+	} else if !strings.Contains(mustJSON(body), "limite maximale") || !strings.Contains(mustJSON(body), "100") {
+		t.Fatalf("config limit error not explicit: %v", body)
+	}
+	if st, body, _ := e.do("PUT", configPath, e.ownerToken, map[string]any{"maxParticipants": 25.5}, nil); st != 422 {
+		t.Fatalf("fractional config accepted=%d %v", st, body)
+	}
+	if st, body, _ := e.do("PUT", configPath, e.ownerToken, map[string]any{"maxParticipants": 80}, nil); st != 200 {
+		t.Fatalf("valid config=%d %v", st, body)
+	}
+
+	path := "/api/v1/tenants/acme/shared-services/meet/meetings"
+	st, created, _ := e.do("POST", path, e.ownerToken, map[string]any{"title": "Configured before lowering"}, nil)
+	if st != 201 || created["maxParticipants"].(float64) != 80 {
+		t.Fatalf("create before lowering=%d %v", st, created)
+	}
+	uid := created["uid"].(string)
+
+	// Lower the deployment/adapter cap: persisted config above the new limit
+	// must be rejected clearly at serve time (create and PATCH) and at store time.
+	lowered, err := sharedservices.NewMeetAdapter(sharedservices.MeetConfig{
+		HTTP:                   sharedservices.HTTPOptions{BaseURL: backendSrv.URL, BearerToken: "meet-admin-secret"},
+		Audience:               "jitsi",
+		Issuer:                 "minicloud",
+		Domain:                 "meet.example.test",
+		JWTSecret:              "meet-jwt-secret-value",
+		PublicURL:              "https://meet.example.test",
+		DefaultMaxParticipants: 50,
+		MaxParticipantsLimit:   50,
+		Clock:                  func() time.Time { return time.Now().UTC() },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.srv.SetSharedMeetAdapter(lowered)
+	if st, body, _ := e.do("POST", path, e.ownerToken, map[string]any{"title": "Persisted over new cap"}, nil); st != 422 {
+		t.Fatalf("create with persisted config over adapter cap=%d %v", st, body)
+	} else if !strings.Contains(mustJSON(body), "configuration Meet invalide") || !strings.Contains(mustJSON(body), "80") || !strings.Contains(mustJSON(body), "50") {
+		t.Fatalf("serve-time config cap error not explicit: %v", body)
+	}
+	if st, body, _ := e.do("PATCH", path+"/"+uid, e.ownerToken, map[string]any{"title": "Patched over cap"}, nil); st != 422 {
+		t.Fatalf("patch with persisted config over adapter cap=%d %v", st, body)
+	} else if !strings.Contains(mustJSON(body), "configuration Meet invalide") || !strings.Contains(mustJSON(body), "50") {
+		t.Fatalf("patch-time config cap error not explicit: %v", body)
+	}
+	if st, body, _ := e.do("PUT", configPath, e.ownerToken, map[string]any{"maxParticipants": 60}, nil); st != 422 {
+		t.Fatalf("config store above lowered adapter limit=%d %v", st, body)
+	} else if !strings.Contains(mustJSON(body), "limite maximale") || !strings.Contains(mustJSON(body), "50") {
+		t.Fatalf("store-time config cap error not explicit: %v", body)
+	}
+	if policy := backend.policy(created["room"].(string)); policy["maxParticipants"].(float64) != 80 {
+		t.Fatalf("backend policy changed unexpectedly: %v", policy)
+	}
+}
+
 func TestSharedMeetDefaultMaxParticipantsIsHundred(t *testing.T) {
 	e := newEnv(t)
 	backend, backendSrv := newTestMeetService(t)

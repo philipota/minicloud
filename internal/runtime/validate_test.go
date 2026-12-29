@@ -154,11 +154,27 @@ func TestValidateServiceSpecSidecars(t *testing.T) {
 	}
 	withExtensions := base
 	withExtensions.Sidecars = []Sidecar{base.Sidecars[0]}
-	withExtensions.Sidecars[0].Files = []FileMount{{Path: "/etc/plugin.lua", Content: "ok"}}
+	withExtensions.Sidecars[0].Files = []FileMount{
+		{Path: "/etc/plugin.lua", Content: "ok"},
+		{Path: "/run/secrets/token", Content: "secret", Secret: true},
+	}
 	withExtensions.Sidecars[0].User = "1000:2000"
 	withExtensions.Sidecars[0].Tmpfs = []string{"/run:size=32M,mode=1777,exec"}
 	if err := ValidateServiceSpec(withExtensions); err != nil {
 		t.Fatalf("valid sidecar extensions rejected: %v", err)
+	}
+	for _, path := range []string{"relative.lua", "/etc/x:y", "/etc/../escape", "/etc/bad,path", "/etc/bad\npath"} {
+		badFile := withExtensions
+		badFile.Sidecars = []Sidecar{base.Sidecars[0]}
+		badFile.Sidecars[0].Files = []FileMount{{Path: path, Content: "x"}}
+		if err := ValidateServiceSpec(badFile); err == nil {
+			t.Fatalf("sidecar file path %q accepted by common validation", path)
+		}
+	}
+	badAppFile := base
+	badAppFile.Files = []FileMount{{Path: "relative.conf", Content: "x"}}
+	if err := ValidateServiceSpec(badAppFile); err == nil {
+		t.Fatal("relative application file path accepted by common validation")
 	}
 	badUser := withExtensions
 	badUser.Sidecars = []Sidecar{base.Sidecars[0]}

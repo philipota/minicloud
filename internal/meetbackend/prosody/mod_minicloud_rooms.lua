@@ -30,6 +30,15 @@ if not main_muc then
     return;
 end
 
+-- With ENABLE_GUESTS=1, Jitsi loads XMPP_MODULES on both the main and guest
+-- VirtualHosts. Register the timer and MUC hooks only once.
+if prosody and prosody._minicloud_rooms_loaded then
+    return;
+end
+if prosody then
+    prosody._minicloud_rooms_loaded = true;
+end
+
 local backend_url = module:get_option_string("minicloud_meet_internal_url",
     os.getenv("MINICLOUD_MEET_INTERNAL_URL") or "http://127.0.0.1:18090/internal/jitsi");
 local internal_token = module:get_option_string("minicloud_meet_internal_token",
@@ -42,6 +51,7 @@ if internal_token == "" then
 end
 
 local active_rooms = {};
+local room_expiry = {};
 local blocked_rooms = {};
 local checking = false;
 
@@ -54,8 +64,95 @@ local function request_headers()
     };
 end
 
+-- Converts a proleptic Gregorian date to days since 1970-01-01 in UTC,
+-- independently of the container timezone / Lua os.date implementation.
+local function days_from_civil(year, month, day)
+    if month <= 2 then
+        year = year - 1;
+    end
+    local era = math.floor(year / 400);
+    local yoe = year - era * 400;
+    local mp = (month + 9) % 12;
+    local doy = math.floor((153 * mp + 2) / 5) + day - 1;
+    local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy;
+    return era * 146097 + doe - 719468;
+end
+
+local function parse_rfc3339(value)
+    if type(value) ~= "string" then return nil end
+    local year, month, day, hour, minute, second, rest =
+        value:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)[Tt ](%d%d):(%d%d):(%d%d)(.*)$");
+    if not year then return nil end
+    local fraction = rest:match("^(%.%d+)");
+    if fraction then
+        rest = rest:sub(#fraction + 1);
+    end
+    local offset = 0;
+    if rest == "" or rest == "Z" or rest == "z" then
+        offset = 0;
+    else
+        local sign, off_hour, off_minute = rest:match("^([+-])(%d%d):?(%d%d)$");
+        if not sign then return nil end
+        offset = (tonumber(off_hour) * 60 + tonumber(off_minute)) * 60;
+        if sign == "-" then
+            offset = -offset;
+        end
+    end
+    local seconds = days_from_civil(tonumber(year), tonumber(month), tonumber(day)) * 86400
+        + tonumber(hour) * 3600 + tonumber(minute) * 60 + tonumber(second) - offset;
+    return seconds;
+end
+
+local function policy_expiry_epoch(policy)
+    local epoch = tonumber(policy.expiresAtEpoch);
+    if epoch then return epoch end
+    return parse_rfc3339(policy.expiresAt);
+end
+
+local function destroy_room_by_name(name, reason)
+    blocked_rooms[name] = true;
+    room_expiry[name] = nil;
+    local room_jid = active_rooms[name];
+    active_rooms[name] = nil;
+    if not room_jid then return end
+    local room = get_room_from_jid(room_jid);
+    if room then
+        module:log("info", "minicloud_rooms: destroying %s (%s)", room_jid, reason);
+        room:destroy(nil, reason);
+    end
+end
+
+local function enforce_local_expiry()
+    local now = os.time();
+    local expired = {};
+    for name, expiry in pairs(room_expiry) do
+        if active_rooms[name] and now >= expiry then
+            table.insert(expired, name);
+        end
+    end
+    table.sort(expired);
+    for _, name in ipairs(expired) do
+        destroy_room_by_name(name, "Meeting expired");
+    end
+end
+
 local function apply_policy(room, policy)
-    if not room or type(policy) ~= "table" then return end
+    if not room or type(policy) ~= "table" then return false end
+    local name = jid.node(room.jid);
+    local expiry = policy_expiry_epoch(policy);
+    if expiry then
+        if os.time() >= expiry then
+            if name then
+                destroy_room_by_name(name, "Meeting expired");
+            else
+                pcall(function() room:destroy(nil, "Meeting expired"); end);
+            end
+            return false;
+        end
+        if name then
+            room_expiry[name] = expiry;
+        end
+    end
     local maxp = tonumber(policy.maxParticipants);
     if maxp and maxp >= 1 and room._data.max_occupants ~= maxp then
         room._data.max_occupants = maxp;
@@ -96,18 +193,7 @@ local function apply_policy(room, policy)
             pcall(function() room:set_members_only(false); end);
         end
     end
-end
-
-local function destroy_room_by_name(name, reason)
-    blocked_rooms[name] = true;
-    local room_jid = active_rooms[name];
-    active_rooms[name] = nil;
-    if not room_jid then return end
-    local room = get_room_from_jid(room_jid);
-    if room then
-        module:log("info", "minicloud_rooms: destroying %s (%s)", room_jid, reason);
-        room:destroy(nil, reason);
-    end
+    return true;
 end
 
 local function check_rooms_once()
@@ -126,11 +212,13 @@ local function check_rooms_once()
         checking = false;
         if response_code ~= 200 then
             module:log("warn", "minicloud_rooms: backend check failed with HTTP %s", tostring(response_code));
+            enforce_local_expiry();
             return;
         end
         local data = json.decode(response_body);
         if type(data) ~= "table" then
             module:log("warn", "minicloud_rooms: invalid backend check payload");
+            enforce_local_expiry();
             return;
         end
         for _, field in ipairs({ "revoked", "expired", "missing" }) do
@@ -152,6 +240,7 @@ local function check_rooms_once()
                 end
             end
         end
+        enforce_local_expiry();
     end
 
     local ok, err = pcall(http.request, backend_url .. "/rooms/check", {
@@ -162,9 +251,11 @@ local function check_rooms_once()
     if not ok then
         checking = false;
         module:log("warn", "minicloud_rooms: could not contact backend: %s", tostring(err));
+        enforce_local_expiry();
     else
         timer.add_task(check_interval + 8, function()
             checking = false;
+            enforce_local_expiry();
         end);
     end
     return check_interval;
@@ -178,7 +269,13 @@ process_host_module(main_muc, function(host_module, host)
         if not room or is_healthcheck_room(room.jid) then return end
         local name = jid.node(room.jid);
         if name then
+            if blocked_rooms[name] then
+                module:log("info", "minicloud_rooms: refusing creation of blocked room %s", room.jid);
+                pcall(function() room:destroy(nil, "Meeting expired or revoked"); end);
+                return;
+            end
             active_rooms[name] = room.jid;
+            room_expiry[name] = nil;
         end
     end);
 
@@ -188,6 +285,7 @@ process_host_module(main_muc, function(host_module, host)
         local name = jid.node(room.jid);
         if name then
             active_rooms[name] = nil;
+            room_expiry[name] = nil;
         end
     end, -1);
 

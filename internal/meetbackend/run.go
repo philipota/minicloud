@@ -31,7 +31,10 @@ func ConfigFromEnv() (Config, error) {
 		return Config{}, err
 	}
 	if internal == "" {
-		internal = bearer
+		return Config{}, errors.New("meetbackend: MEET_INTERNAL_TOKEN ou MEET_INTERNAL_TOKEN_FILE requis")
+	}
+	if bearer != "" && internal == bearer {
+		return Config{}, errors.New("meetbackend: MEET_INTERNAL_TOKEN doit être distinct de MEET_BACKEND_TOKEN")
 	}
 	listenAddr := strings.TrimSpace(os.Getenv("MEET_BACKEND_LISTEN"))
 	if listenAddr == "" {
@@ -74,6 +77,12 @@ func RunFromEnv(ctx context.Context) error {
 	}
 	if cfg.Token == "" {
 		return errors.New("meetbackend: MEET_BACKEND_TOKEN ou MEET_BACKEND_TOKEN_FILE requis")
+	}
+	if cfg.InternalToken == "" {
+		return errors.New("meetbackend: MEET_INTERNAL_TOKEN ou MEET_INTERNAL_TOKEN_FILE requis")
+	}
+	if cfg.InternalToken == cfg.Token {
+		return errors.New("meetbackend: MEET_INTERNAL_TOKEN doit être distinct de MEET_BACKEND_TOKEN")
 	}
 	backend, err := New(cfg)
 	if err != nil {

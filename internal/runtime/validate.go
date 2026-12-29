@@ -89,6 +89,19 @@ func ValidateServiceSpec(spec ServiceSpec) error {
 	if err := validateEnvMaps("Env", "SecretEnv", spec.Env, spec.SecretEnv); err != nil {
 		return err
 	}
+	validateFileMounts := func(label string, files []FileMount) error {
+		for _, file := range files {
+			path := file.Path
+			if !strings.HasPrefix(path, "/") || strings.Contains(path, "..") ||
+				strings.ContainsAny(path, "\r\n\x00") || strings.ContainsAny(path, ":,") {
+				return fmt.Errorf("%s invalide: %q", label, path)
+			}
+		}
+		return nil
+	}
+	if err := validateFileMounts("chemin de fichier", spec.Files); err != nil {
+		return err
+	}
 	seenBridges := map[string]bool{}
 	for _, bridge := range spec.TCPTLSBridges {
 		name := strings.TrimSpace(bridge.Name)
@@ -146,6 +159,9 @@ func ValidateServiceSpec(spec ServiceSpec) error {
 			if len(mount) > 256 || !tmpfsRE.MatchString(mount) || strings.Contains(mount, "..") {
 				return fmt.Errorf("tmpfs sidecar invalide: %q", mount)
 			}
+		}
+		if err := validateFileMounts("chemin de fichier sidecar "+name, sidecar.Files); err != nil {
+			return err
 		}
 	}
 	return nil
