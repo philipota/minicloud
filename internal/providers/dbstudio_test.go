@@ -70,7 +70,7 @@ func TestDBStudioProviderDeploysStudioWithGovernancePostgres(t *testing.T) {
 	}
 	admin := &fakeDBStudioAdmin{}
 	dp.connect = func(_ context.Context, dsn string) (dbStudioSQLAdmin, error) {
-		if !strings.Contains(dsn, "dbstudio_db") || !strings.Contains(dsn, "169.254.1.2:15432") {
+		if !strings.Contains(dsn, "dbstudio_db") || !strings.Contains(dsn, "127.0.0.1:15432") {
 			t.Fatalf("unexpected governance DSN %q", dsn)
 		}
 		return admin, nil

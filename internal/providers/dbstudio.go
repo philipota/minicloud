@@ -456,7 +456,10 @@ func (p *dbstudioProvider) prepare(ctx context.Context, r domain.Resource, env, 
 	if ip := net.ParseIP(secHost); secHost == "localhost" || (ip != nil && ip.IsLoopback()) {
 		governanceHost = cloudruntime.RootlessHostLoopbackAddr
 	}
-	adminAddr := net.JoinHostPort(governanceHost, strconv.Itoa(secPort))
+	// The admin migration runs from the control plane on the host, so it must
+	// dial the real loopback address. Only in-pod clients use the rootless
+	// pasta host-loopback address (169.254.1.2).
+	adminAddr := net.JoinHostPort(secHost, strconv.Itoa(secPort))
 	adminDSN := postgresAdminDSN(adminAddr, adminUser, adminPass, dbName, hostRootCert)
 	connect := p.connect
 	if connect == nil {
