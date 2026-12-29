@@ -68,6 +68,7 @@ type InstallOptions struct {
 	EdgeHTTPSPort               int
 	EdgeMQTTTLSPort             int
 	TLSTermination              string
+	AllowPlatformDomainOverlap  bool
 	EdgeTrustedProxies          []string
 	EdgeAdminEmail              string
 }
@@ -261,6 +262,9 @@ func (opts InstallOptions) configFrom(existing *InstallConfig) InstallConfig {
 	if strings.TrimSpace(cfg.TLSTermination) == "" {
 		cfg.TLSTermination = edge.TLSTerminationCorvus
 	}
+	if opts.AllowPlatformDomainOverlap {
+		cfg.AllowPlatformDomainOverlap = true
+	}
 	if len(opts.EdgeTrustedProxies) > 0 {
 		cfg.EdgeTrustedProxies = append([]string(nil), opts.EdgeTrustedProxies...)
 	}
@@ -427,7 +431,8 @@ func (m *Manager) bootstrapState(ctx context.Context, cfg InstallConfig, dsnOver
 		EdgeEnabled: cfg.EdgeEnabled, EdgeImage: cfg.EdgeImage,
 		EdgeHTTPPort: cfg.EdgeHTTPPort, EdgeHTTPSPort: cfg.EdgeHTTPSPort,
 		EdgeMQTTTLSPort: cfg.EdgeMQTTTLSPort, TLSTermination: cfg.TLSTermination,
-		EdgeTrustedProxies: append([]string(nil), cfg.EdgeTrustedProxies...), EdgeAdminEmail: cfg.EdgeAdminEmail,
+		AllowPlatformDomainOverlap: cfg.AllowPlatformDomainOverlap,
+		EdgeTrustedProxies:         append([]string(nil), cfg.EdgeTrustedProxies...), EdgeAdminEmail: cfg.EdgeAdminEmail,
 	})
 }
 

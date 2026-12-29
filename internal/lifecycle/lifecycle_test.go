@@ -374,7 +374,7 @@ func TestUpdateAppliesConfigurationChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := mgr.Update(context.Background(), InstallOptions{
-		Prefix: prefix, Archive: a2, InternalDomain: "internal.example", TLSTermination: "minicloud", EdgeMQTTTLSPort: 9883,
+		Prefix: prefix, Archive: a2, InternalDomain: "internal.example", TLSTermination: "minicloud", EdgeMQTTTLSPort: 9883, AllowPlatformDomainOverlap: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -382,14 +382,14 @@ func TestUpdateAppliesConfigurationChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if installed.InternalDomain != "internal.example" || installed.TLSTermination != "minicloud" || installed.EdgeMQTTTLSPort != 9883 {
+	if installed.InternalDomain != "internal.example" || installed.TLSTermination != "minicloud" || installed.EdgeMQTTTLSPort != 9883 || !installed.AllowPlatformDomainOverlap {
 		t.Fatalf("install.json did not apply update config: %+v", installed)
 	}
 	boot, err := bootstrap.LoadConfig(state)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if boot.InternalDomain != "internal.example" || boot.TLSTermination != "minicloud" || boot.EdgeMQTTTLSPort != 9883 {
+	if boot.InternalDomain != "internal.example" || boot.TLSTermination != "minicloud" || boot.EdgeMQTTTLSPort != 9883 || !boot.AllowPlatformDomainOverlap {
 		t.Fatalf("bootstrap.json did not apply update config: %+v", boot)
 	}
 }

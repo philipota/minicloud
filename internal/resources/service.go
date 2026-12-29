@@ -60,6 +60,7 @@ func (s *Service) validateResourceHost(ctx context.Context, desired domain.Resou
 	edgeEnabled := s.edgePolicyEnabled
 	platformHost := s.edgePlatformHost
 	internalDomain := s.edgeInternalDomain
+	allowPlatformOverlap := s.edgeAllowPlatformDomainOverlap
 	s.edgePolicyMu.RUnlock()
 	public := strings.EqualFold(strings.TrimSpace(spec.Exposure), "public")
 	if edgeEnabled && public && host == "" {
@@ -131,7 +132,7 @@ func (s *Service) validateResourceHost(ctx context.Context, desired domain.Resou
 		if domain == "" {
 			return errors.New("domaine DNS requis")
 		}
-		if edge.OverlapsDomain(domain, platformHost) || edge.OverlapsDomain(domain, internalDomain) {
+		if (!allowPlatformOverlap && edge.OverlapsDomain(domain, platformHost)) || edge.OverlapsDomain(domain, internalDomain) {
 			return fmt.Errorf("domaine réservé à la plateforme: %s", domain)
 		}
 		for _, item := range items {
@@ -160,6 +161,19 @@ func (s *Service) EnableEdgePolicy(platformHost, internalDomain string) {
 	s.edgePolicyEnabled = true
 	s.edgePlatformHost = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(platformHost)), ".")
 	s.edgeInternalDomain = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(internalDomain)), ".")
+	s.edgePolicyMu.Unlock()
+}
+
+// AllowPlatformDomainOverlap lets an administrator explicitly declare a DNS
+// zone that is a parent/child of the platform hostname (for example the
+// homelab domain ar-philipot.fr containing minicloud.ar-philipot.fr). The
+// platform hostname and its subdomains remain reserved for public resources.
+func (s *Service) AllowPlatformDomainOverlap(allow bool) {
+	if s == nil {
+		return
+	}
+	s.edgePolicyMu.Lock()
+	s.edgeAllowPlatformDomainOverlap = allow
 	s.edgePolicyMu.Unlock()
 }
 
@@ -227,10 +241,11 @@ type Service struct {
 	cleanupMu     sync.Mutex
 	deletionHooks []DeletionHook
 
-	edgePolicyMu       sync.RWMutex
-	edgePolicyEnabled  bool
-	edgePlatformHost   string
-	edgeInternalDomain string
+	edgePolicyMu                   sync.RWMutex
+	edgePolicyEnabled              bool
+	edgePlatformHost               string
+	edgeInternalDomain             string
+	edgeAllowPlatformDomainOverlap bool
 }
 
 // AddDeletionHook registers a best-effort cleanup callback invoked after a

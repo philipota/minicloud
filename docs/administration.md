@@ -350,6 +350,7 @@ Options importantes :
 | `--state-dir DIR` | État persistant (défaut `/var/lib/minicloud`, ou `~/.local/share/minicloud` en rootless) |
 | `--edge-http-port PORT`, `--edge-https-port PORT`, `--edge-mqtt-tls-port PORT` | Ports hauts publiés par Corvus (défaut `8080`/`8443`/`8883`, jamais 80/443 en rootless) ; le stream MQTT TLS utilise `8883/tcp` par défaut |
 | `--tls-termination corvus\|minicloud` | Point de terminaison TLS public : `corvus` (défaut, WAF/ACME/rate limits Corvus) ou `minicloud` (Corvus passthrough brut, MiniCloud gère les certificats publics ACME et le L7) |
+| `--allow-platform-domain-overlap` | Opt-in administrateur : autorise une zone DNS tenant qui chevauche le hostname plateforme (ex. `ar-philipot.fr` contenant `minicloud.ar-philipot.fr`) ; les hôtes publics de la plateforme et leurs sous-domaines restent réservés |
 | `--listen ADDR`, `--public-url URL` | Adresse API et URL publique portail/API |
 | `--dns-listen ADDR`, `--public-ip IP` | Serveur DNS autoritaire (UDP+TCP) et IP publique statique des réponses dynamiques |
 | `--internal-domain DOMAIN` | Domaine interne servi avec la CA interne (défaut `home.lab`) |
