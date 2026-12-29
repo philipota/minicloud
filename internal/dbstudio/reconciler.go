@@ -12,6 +12,7 @@ import (
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/providers"
 	"github.com/philipota/minicloud/internal/resources"
+	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/secrets"
 	"github.com/philipota/minicloud/internal/store"
 )
@@ -273,7 +274,11 @@ func (r *Reconciler) SyncTenant(ctx context.Context, tenant domain.Tenant) (map[
 		return nil, err
 	}
 	defer pubObj.Close()
-	projection, err := BuildProjection(ctx, r.store, tenant, ProjectionOptions{Now: r.now, DefaultEnvironment: "other"})
+	projection, err := BuildProjection(ctx, r.store, tenant, ProjectionOptions{
+		Now:                r.now,
+		DefaultEnvironment: "other",
+		HostLoopback:       cloudruntime.RootlessHostLoopbackAddr,
+	})
 	if err != nil {
 		return nil, err
 	}

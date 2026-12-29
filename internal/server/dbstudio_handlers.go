@@ -12,6 +12,7 @@ import (
 	"github.com/philipota/minicloud/internal/dbstudio"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/rbac"
+	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/store"
 )
 
@@ -212,7 +213,11 @@ func (s *Server) handleDBStudioConnections(w http.ResponseWriter, r *http.Reques
 		writeErr(w, 403, "dbstudio_disabled", "MiniCloud Database Studio n'est pas activé", nil)
 		return
 	}
-	projection, err := dbstudio.BuildProjection(r.Context(), s.deps.Store, ten, dbstudio.ProjectionOptions{Now: time.Now, InternalDomain: s.dbstudioInternalDomain()})
+	projection, err := dbstudio.BuildProjection(r.Context(), s.deps.Store, ten, dbstudio.ProjectionOptions{
+		Now:            time.Now,
+		InternalDomain: s.dbstudioInternalDomain(),
+		HostLoopback:   cloudruntime.RootlessHostLoopbackAddr,
+	})
 	if err != nil {
 		writeErr(w, 500, "internal_error", "calcul des connexions DB Studio impossible", nil)
 		return

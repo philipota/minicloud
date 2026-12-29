@@ -160,6 +160,7 @@ func BuildProjection(ctx context.Context, st *store.Store, tenant domain.Tenant,
 				"host":     host,
 				"port":     port,
 				"database": database,
+				"ssl":      map[string]any{"mode": "verify-full"},
 			}
 			conn := ConnectionSpec{
 				ID:            ConnectionID(r.UID, database),
@@ -446,6 +447,22 @@ func projStringFromAny(value any) string {
 }
 
 func projResolveEndpoint(r domain.Resource, opts ProjectionOptions) (string, int, string) {
+	if loopback := projNormalizeHost(opts.HostLoopback); loopback != "" {
+		publishedHost := projNormalizeHost(projStringFromAny(r.Outputs["host"]))
+		if projIsLoopback(publishedHost) {
+			if !projValidHost(loopback) {
+				return "", 0, "adresse interne invalide"
+			}
+			port, ok := projParsePort(r.Outputs["port"])
+			if !ok || port <= 0 {
+				port, ok = projParsePort(r.Outputs["internalPort"])
+			}
+			if !ok || port <= 0 || port > 65535 {
+				return "", 0, "port interne manquant"
+			}
+			return loopback, port, ""
+		}
+	}
 	host := projStringFromAny(r.Outputs["internalHost"])
 	if host == "" {
 		host = projStringFromAny(r.Outputs["host"])

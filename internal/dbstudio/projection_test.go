@@ -407,13 +407,17 @@ func TestBuildProjectionEnginesMultiDatabaseAndMetadata(t *testing.T) {
 		}
 		for key := range conn.Definition {
 			switch key {
-			case "host", "port", "database":
+			case "host", "port", "database", "ssl":
 			default:
 				t.Fatalf("definition contains disallowed key %q: %+v", key, conn.Definition)
 			}
 		}
-		if len(conn.Definition) != 3 {
+		if len(conn.Definition) != 4 {
 			t.Fatalf("definition keys=%v", conn.Definition)
+		}
+		ssl, _ := conn.Definition["ssl"].(map[string]any)
+		if ssl["mode"] != "verify-full" {
+			t.Fatalf("definition ssl=%v", conn.Definition["ssl"])
 		}
 		if _, ok := conn.Definition["port"].(int); !ok {
 			t.Fatalf("definition port type=%T", conn.Definition["port"])
@@ -586,6 +590,24 @@ func TestBuildProjectionSkipsAndDiagnostics(t *testing.T) {
 	}
 	if _, found := reasons[unrelated.UID]; found {
 		t.Fatalf("unrelated resource should not produce a SQL skip: %+v", projection.Skipped)
+	}
+
+	hostLoopbackProjection, err := BuildProjection(ctx, st, tenant, ProjectionOptions{
+		Now:          func() time.Time { return fixedNow },
+		HostLoopback: "169.254.1.2",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var localLoopConn *ConnectionSpec
+	for i := range hostLoopbackProjection.Connections {
+		if hostLoopbackProjection.Connections[i].ResourceUID == localLoop.UID {
+			localLoopConn = &hostLoopbackProjection.Connections[i]
+			break
+		}
+	}
+	if localLoopConn == nil || localLoopConn.Definition["host"] != "169.254.1.2" || localLoopConn.Definition["port"] != 5432 {
+		t.Fatalf("host-loopback projection=%+v", localLoopConn)
 	}
 
 	localProjection, err := BuildProjection(ctx, st, tenant, ProjectionOptions{
