@@ -60,20 +60,10 @@ func TestDBStudioOIDCTokenIncludesDefaultUserRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	consentBody, _ := io.ReadAll(res.Body)
-	_ = res.Body.Close()
-	if res.StatusCode != 200 {
-		t.Fatalf("consent page status=%d body=%s", res.StatusCode, consentBody)
-	}
-	consentForm := cloneValues(baseForm)
-	consentForm.Set("consent_action", "allow")
-	res, err = browser.PostForm(authorizeURL, consentForm)
-	if err != nil {
-		t.Fatal(err)
-	}
+	body, _ := io.ReadAll(res.Body)
 	_ = res.Body.Close()
 	if res.StatusCode != http.StatusFound {
-		t.Fatalf("consent allow status=%d", res.StatusCode)
+		t.Fatalf("trusted DB Studio authorize status=%d body=%s", res.StatusCode, body)
 	}
 	loc, err := url.Parse(res.Header.Get("Location"))
 	if err != nil {

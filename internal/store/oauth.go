@@ -156,8 +156,16 @@ func (s *Store) ensureExistingDBStudioClient(ctx context.Context, c domain.OAuth
 		}
 		c.ServicePrincipalID = principalUID
 	}
+	needsUpdate := false
+	if !c.Trusted {
+		c.Trusted = true
+		needsUpdate = true
+	}
 	if target := strings.TrimSpace(redirectURI); target != "" && (len(c.RedirectURIs) != 1 || strings.TrimSpace(c.RedirectURIs[0]) != target) {
 		c.RedirectURIs = []string{target}
+		needsUpdate = true
+	}
+	if needsUpdate {
 		if err := s.UpdateOAuthClient(ctx, c.TenantUID, c.ClientID, c); err != nil {
 			return domain.OAuthClient{}, err
 		}
@@ -207,7 +215,7 @@ func (s *Store) createDBStudioClient(ctx context.Context, tenantUID, secretHash,
 	if _, err := tx.OAuthClient.Create().
 		SetTenantUID(tenantUID).SetClientID(clientID).SetName("MiniCloud Database Studio").
 		SetPublic(false).SetPrincipalUID(principalUID).SetSecretHash(secretHash).SetClientCertificate("").
-		SetRedirectUris(redirectURIs).SetScopes([]string{"openid", "profile", "email"}).SetTrusted(false).
+		SetRedirectUris(redirectURIs).SetScopes([]string{"openid", "profile", "email"}).SetTrusted(true).
 		SetCreatedAt(now).SetUpdatedAt(now).Save(ctx); err != nil {
 		return mapConstraint(err)
 	}

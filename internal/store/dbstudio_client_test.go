@@ -40,7 +40,7 @@ func TestEnsureDBStudioClientLinkedPrincipalSecretAndDelete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if client.ClientID != "minicloud-dbstudio" || client.Public || len(client.RedirectURIs) != 1 || client.RedirectURIs[0] != redirect {
+	if client.ClientID != "minicloud-dbstudio" || client.Public || !client.Trusted || len(client.RedirectURIs) != 1 || client.RedirectURIs[0] != redirect {
 		t.Fatalf("client=%+v", client)
 	}
 	if client.SecretHash != "" {

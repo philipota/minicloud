@@ -202,7 +202,8 @@ func (p *IdentityProvider) SignIDToken(issuer, clientID string, principal Princi
 	claims := map[string]any{
 		"iss": issuer, "sub": sub, "aud": clientID, "iat": now.Unix(), "exp": now.Add(ttl).Unix(),
 		"tid": principal.TenantUID, "uid": principal.UID, "name": principal.Name,
-		"preferred_username": principal.Name, "email": principal.Email, "groups": principal.Groups,
+		"preferred_username": principal.Name, "email": principal.Email, "email_verified": true,
+		"groups": principal.Groups,
 	}
 	if nonce != "" {
 		claims["nonce"] = nonce

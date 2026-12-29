@@ -128,7 +128,7 @@ func TestMiniCloudIdentityOIDCFlowDirectoryUsersAndSSO(t *testing.T) {
 		t.Fatalf("token=%d %v", res.StatusCode, tokens)
 	}
 	claims := verifyJWTWithJWKS(t, tokens["id_token"].(string), keys[0].(map[string]any))
-	if claims["sub"] != "alice@local.test" || claims["aud"] != "minicloud-portal" || claims["nonce"] != "nonce-1" || claims["email"] != "alice@local.test" {
+	if claims["sub"] != "alice@local.test" || claims["aud"] != "minicloud-portal" || claims["nonce"] != "nonce-1" || claims["email"] != "alice@local.test" || claims["email_verified"] != true {
 		t.Fatalf("id_token claims=%v", claims)
 	}
 	// Replay of the code is rejected.

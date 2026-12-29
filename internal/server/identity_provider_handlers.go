@@ -904,7 +904,7 @@ func (s *Server) handleIdentityUserinfo(w http.ResponseWriter, r *http.Request) 
 	resp := map[string]any{
 		"sub": sub, "uid": p.UID, "tid": p.TenantUID, "name": p.Name,
 		"preferred_username": firstNonEmpty(p.Name, p.Email, p.Subject),
-		"email":              p.Email, "groups": p.Groups,
+		"email":              p.Email, "email_verified": true, "groups": p.Groups,
 	}
 	if roles, err := s.appRolesFor(r.Context(), ten.UID, p.ClientID, p.UID); err == nil && len(roles) > 0 {
 		resp["roles"] = roles
