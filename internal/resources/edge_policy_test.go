@@ -81,3 +81,35 @@ func TestEdgePolicyAdmissionRejectsInvalidPublicResourcesAndOverlappingZones(t *
 	// Invalid edge override is rejected at admission even outside provider schema tests.
 	check("t-acme", "compute", "container-app", `{"exposure":"public","host":"app.acme.example","edge":{"profile":"api","exceptions":[{"category":"sqli"}]}}`, "edge")
 }
+
+func TestEdgePolicyAllowsAdminOptInPlatformDomainOverlap(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open("file:" + t.TempDir() + "/s.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{store: st}
+	svc.EnableEdgePolicy("cloud.example.test", "home.lab")
+	zone := domain.Resource{UID: "r-zone", Provider: "network", Type: "dns-zone", TenantUID: "t-acme", Spec: json.RawMessage(`{"domain":"example.test"}`)}
+	if err := svc.validateResourceHost(ctx, zone); err == nil || !strings.Contains(err.Error(), "plateforme") {
+		t.Fatalf("overlap must be rejected by default: %v", err)
+	}
+	svc.AllowPlatformDomainOverlap(true)
+	if err := svc.validateResourceHost(ctx, zone); err != nil {
+		t.Fatalf("admin opt-in overlap rejected: %v", err)
+	}
+	// The platform hostname and its subdomains stay reserved for public resources.
+	for _, spec := range []string{
+		`{"exposure":"public","host":"cloud.example.test"}`,
+		`{"exposure":"public","host":"evil.cloud.example.test"}`,
+	} {
+		hostRes := domain.Resource{UID: "r-host-" + spec, Provider: "compute", Type: "container-app", TenantUID: "t-acme", Spec: json.RawMessage(spec)}
+		if err := svc.validateResourceHost(ctx, hostRes); err == nil || !strings.Contains(err.Error(), "plateforme") {
+			t.Fatalf("platform host must remain reserved with overlap opt-in (%s): %v", spec, err)
+		}
+	}
+}

@@ -89,6 +89,10 @@ func resourceHostInstallation() *schema.Resource {
 				ValidateFunc: validation.StringInSlice([]string{"corvus", "minicloud"}, false),
 				Description:  "Public TLS termination point: corvus (default) or minicloud",
 			},
+			"allow_platform_domain_overlap": {
+				Type: schema.TypeBool, Optional: true, Default: false,
+				Description: "Allow a tenant DNS zone that overlaps the platform hostname (admin opt-in; platform host/subdomains stay reserved for public resources)",
+			},
 			"edge_trusted_proxies": {
 				Type: schema.TypeList, Optional: true, Elem: &schema.Schema{Type: schema.TypeString},
 				Description: "Trusted upstream proxy IP/CIDR forwarding real client IPs to Corvus",
@@ -431,6 +435,9 @@ func hostInstallationArgs(d *schema.ResourceData, archivePath, version, sha stri
 		add("--edge-mqtt-tls-port", fmt.Sprintf("%d", port))
 	}
 	add("--tls-termination", d.Get("tls_termination"))
+	if allow, ok := d.Get("allow_platform_domain_overlap").(bool); ok && allow {
+		args = append(args, "--allow-platform-domain-overlap")
+	}
 	if list, ok := d.Get("edge_trusted_proxies").([]any); ok {
 		for _, item := range list {
 			if v, ok := item.(string); ok && strings.TrimSpace(v) != "" {

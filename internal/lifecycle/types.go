@@ -60,6 +60,7 @@ type InstallConfig struct {
 	EdgeHTTPSPort                  int      `json:"edgeHttpsPort,omitempty"`
 	EdgeMQTTTLSPort                int      `json:"edgeMqttTlsPort,omitempty"`
 	TLSTermination                 string   `json:"tlsTermination,omitempty"`
+	AllowPlatformDomainOverlap     bool     `json:"allowPlatformDomainOverlap,omitempty"`
 	EdgeTrustedProxies             []string `json:"edgeTrustedProxies,omitempty"`
 	EdgeAdminEmail                 string   `json:"edgeAdminEmail,omitempty"`
 	EdgePreviousIngressHTTPListen  string   `json:"edgePreviousIngressHttpListen,omitempty"`

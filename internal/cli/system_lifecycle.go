@@ -94,6 +94,7 @@ func lifecycleFlags(env *Env, name string, args []string, opts *lifecycle.Instal
 	fs.IntVar(&opts.EdgeHTTPSPort, "edge-https-port", 0, "published edge HTTPS port (unprivileged, default 8443)")
 	fs.IntVar(&opts.EdgeMQTTTLSPort, "edge-mqtt-tls-port", 0, "published edge MQTT TLS port (unprivileged, default 8883)")
 	fs.StringVar(&opts.TLSTermination, "tls-termination", "", "public TLS termination point: corvus (default) or minicloud")
+	fs.BoolVar(&opts.AllowPlatformDomainOverlap, "allow-platform-domain-overlap", false, "allow an administrator-managed DNS zone overlapping the platform hostname")
 	fs.Func("edge-trusted-proxy", "trusted upstream proxy IP/CIDR forwarding client IPs to Corvus (repeatable)", func(v string) error {
 		if s := strings.TrimSpace(v); s != "" {
 			opts.EdgeTrustedProxies = append(opts.EdgeTrustedProxies, s)

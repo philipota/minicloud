@@ -70,6 +70,7 @@ type Options struct {
 	EdgeHTTPSPort                                    int
 	EdgeMQTTTLSPort                                  int
 	TLSTermination                                   string
+	AllowPlatformDomainOverlap                       bool
 	EdgeTrustedProxies                               []string
 	EdgeAdminEmail                                   string
 }
@@ -114,6 +115,7 @@ type Config struct {
 	EdgeHTTPSPort               int                   `json:"edgeHttpsPort,omitempty"`
 	EdgeMQTTTLSPort             int                   `json:"edgeMqttTlsPort,omitempty"`
 	TLSTermination              string                `json:"tlsTermination,omitempty"`
+	AllowPlatformDomainOverlap  bool                  `json:"allowPlatformDomainOverlap,omitempty"`
 	EdgeTrustedProxies          []string              `json:"edgeTrustedProxies,omitempty"`
 	EdgeAdminEmail              string                `json:"edgeAdminEmail,omitempty"`
 }
@@ -421,7 +423,8 @@ func Bootstrap(ctx context.Context, opts Options) (Result, error) {
 		EdgeEnabled: opts.EdgeEnabled, EdgeImage: opts.EdgeImage,
 		EdgeHTTPPort: opts.EdgeHTTPPort, EdgeHTTPSPort: opts.EdgeHTTPSPort,
 		EdgeMQTTTLSPort: opts.EdgeMQTTTLSPort, TLSTermination: opts.TLSTermination,
-		EdgeTrustedProxies: append([]string(nil), opts.EdgeTrustedProxies...), EdgeAdminEmail: opts.EdgeAdminEmail,
+		AllowPlatformDomainOverlap: opts.AllowPlatformDomainOverlap,
+		EdgeTrustedProxies:         append([]string(nil), opts.EdgeTrustedProxies...), EdgeAdminEmail: opts.EdgeAdminEmail,
 	}
 	normalizeEdgeConfig(&cfg, opts.AdminEmail)
 	if cfg.EdgeEnabled && !edge.DefaultCorvusImagePinned(cfg.EdgeImage) {
@@ -577,6 +580,7 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 	rsvc := resources.NewService(st, cat, ops, al, q)
 	if cfg.EdgeEnabled {
 		rsvc.EnableEdgePolicy(edge.PublicHost(cfg.PublicURL), cfg.InternalDomain)
+		rsvc.AllowPlatformDomainOverlap(cfg.AllowPlatformDomainOverlap)
 	}
 	if err := providers.RegisterAll(cat, rsvc, rtDriver, secSvc, st, stateDir); err != nil {
 		_ = st.Close()
@@ -662,6 +666,7 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 	rsvc := resources.NewService(st, cat, ops, al, q)
 	if cfg.EdgeEnabled {
 		rsvc.EnableEdgePolicy(edge.PublicHost(cfg.PublicURL), cfg.InternalDomain)
+		rsvc.AllowPlatformDomainOverlap(cfg.AllowPlatformDomainOverlap)
 	}
 	if err := providers.RegisterAll(cat, rsvc, rtDriver, secSvc, st, stateDir); err != nil {
 		_ = st.Close()

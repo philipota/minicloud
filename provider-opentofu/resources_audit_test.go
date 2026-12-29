@@ -387,7 +387,7 @@ func TestHostInstallationEdgeSchemaAndArgs(t *testing.T) {
 
 func TestHostInstallationRootlessAndEdgePortsSchemaAndArgs(t *testing.T) {
 	res := resourceHostInstallation()
-	for _, field := range []string{"rootless", "edge_http_port", "edge_https_port", "edge_mqtt_tls_port", "tls_termination"} {
+	for _, field := range []string{"rootless", "edge_http_port", "edge_https_port", "edge_mqtt_tls_port", "tls_termination", "allow_platform_domain_overlap"} {
 		if res.Schema[field] == nil {
 			t.Fatalf("minicloud_host_installation schema missing %s", field)
 		}
@@ -396,15 +396,16 @@ func TestHostInstallationRootlessAndEdgePortsSchemaAndArgs(t *testing.T) {
 		t.Fatalf("rootless default=%v want false", res.Schema["rootless"].Default)
 	}
 	d := schema.TestResourceDataRaw(t, res.Schema, map[string]any{
-		"rootless":           true,
-		"edge_http_port":     8080,
-		"edge_https_port":    8443,
-		"edge_mqtt_tls_port": 8883,
-		"tls_termination":    "minicloud",
+		"rootless":                      true,
+		"edge_http_port":                8080,
+		"edge_https_port":               8443,
+		"edge_mqtt_tls_port":            8883,
+		"tls_termination":               "minicloud",
+		"allow_platform_domain_overlap": true,
 	})
 	args := hostInstallationArgs(d, "/tmp/minicloud.tar.gz", "0.5.0", "deadbeef")
-	if !hasFlag(args, "--rootless") {
-		t.Fatalf("rootless=true missing --rootless: %v", args)
+	if !hasFlag(args, "--rootless") || !hasFlag(args, "--allow-platform-domain-overlap") {
+		t.Fatalf("rootless/overlap flags missing: %v", args)
 	}
 	for _, want := range [][2]string{{"--edge-http-port", "8080"}, {"--edge-https-port", "8443"}, {"--edge-mqtt-tls-port", "8883"}, {"--tls-termination", "minicloud"}} {
 		if v, ok := argValue(args, want[0]); !ok || v != want[1] {
