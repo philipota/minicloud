@@ -147,16 +147,22 @@ func (s *Server) handleJobsList(w http.ResponseWriter, r *http.Request) {
 	resp := map[string]any{"items": items, "runs": recentRuns}
 	if runsPage.Enabled {
 		hasMore := runsPage.Offset+len(runs) < runsTotal
+		nextCursor := ""
+		if hasMore {
+			nextCursor = encodePageCursor(runsPage.Offset + len(runs))
+			resp["runsNextCursor"] = nextCursor
+		}
 		resp["runsTotal"] = runsTotal
 		resp["runsHasMore"] = hasMore
 		resp["runsLimit"] = runsPage.Limit
 		resp["runsOffset"] = runsPage.Offset
-		if hasMore {
-			resp["runsNextCursor"] = encodePageCursor(runsPage.Offset + len(runs))
+		pageMeta := map[string]any{
+			"limit": runsPage.Limit, "offset": runsPage.Offset, "total": runsTotal, "count": len(runs), "hasMore": hasMore,
 		}
-		resp["runsPage"] = map[string]any{
-			"limit": runsPage.Limit, "offset": runsPage.Offset, "count": len(runs), "hasMore": hasMore,
+		if nextCursor != "" {
+			pageMeta["nextCursor"] = nextCursor
 		}
+		resp["runsPage"] = pageMeta
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

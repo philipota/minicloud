@@ -14,12 +14,6 @@
   let assignRole = $state("reader");
   let scopeType = $state("tenant");
   let scopeUid = $state("");
-  let identitiesPage = $state(1);
-  const identitiesPageSize = 10;
-  const pagedIdentities = $derived((app.managedIdentities || []).slice((identitiesPage - 1) * identitiesPageSize, identitiesPage * identitiesPageSize));
-  $effect(() => {
-    if (identitiesPage > 1 && (identitiesPage - 1) * identitiesPageSize >= (app.managedIdentities || []).length) identitiesPage = 1;
-  });
   const scopeOptions = $derived.by(() => {
     if (scopeType === "tenant") return [{ value: app.tenant?.uid || "", label: app.tenant?.name || "Tenant" }];
     if (scopeType === "project") return (app.projects || []).map((p: any) => ({ value: p.uid, label: p.name }));
@@ -68,7 +62,7 @@
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Ressource</th><th>Identité</th><th>Groupes</th><th>Attributions directes</th></tr></thead>
       <tbody>
-        {#each pagedIdentities as mi}
+        {#each app.managedIdentities as mi}
           <tr>
             <td><strong>{mi.resourceName || "—"}</strong><div class="mono small muted">{mi.resourceUid}</div></td>
             <td>{mi.name}<div class="mono small muted">{mi.principalId}</div></td>
@@ -78,7 +72,7 @@
         {/each}
       </tbody>
     </table></div>
-    <Pagination page={identitiesPage} pageSize={identitiesPageSize} total={(app.managedIdentities || []).length} label="identités" onprev={() => (identitiesPage = Math.max(1, identitiesPage - 1))} onnext={() => (identitiesPage += 1)} />
+    <Pagination page={1} pageSize={app.managedIdentitiesPage?.limit ?? 10} loaded={(app.managedIdentities || []).length} total={app.managedIdentitiesPage?.total ?? (app.managedIdentities || []).length} hasMore={!!app.managedIdentitiesPage?.hasMore} loading={!!app.sectionLoading?.identityManagedIdentities} label="identités" onloadmore={() => actions.loadMoreManagedIdentities()} />
   {/if}
 </section>
 

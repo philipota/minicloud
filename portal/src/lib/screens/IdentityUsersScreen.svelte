@@ -12,12 +12,6 @@
   let selectedUser = $state<any>(null);
   let editUser = $state({ name: "", email: "", disabled: false });
   let resetPassword = $state("");
-  let usersPage = $state(1);
-  const usersPageSize = 10;
-  const pagedUsers = $derived((app.localUsers || []).slice((usersPage - 1) * usersPageSize, usersPage * usersPageSize));
-  $effect(() => {
-    if (usersPage > 1 && (usersPage - 1) * usersPageSize >= (app.localUsers || []).length) usersPage = 1;
-  });
   function openUser(user: any) {
     selectedUser = user;
     editUser = { name: user.name || "", email: user.email || "", disabled: !!user.disabled };
@@ -60,7 +54,7 @@
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Utilisateur</th><th>Groupes</th><th>Type</th><th></th></tr></thead>
       <tbody>
-        {#each pagedUsers as user}
+        {#each app.localUsers as user}
           <tr>
             <td><strong>{user.name}</strong><div class="small muted">{user.email}</div></td>
             <td class="small">{(user.groups || []).join(", ") || "—"}</td>
@@ -70,7 +64,7 @@
         {/each}
       </tbody>
     </table></div>
-    <Pagination page={usersPage} pageSize={usersPageSize} total={(app.localUsers || []).length} label="utilisateurs" onprev={() => (usersPage = Math.max(1, usersPage - 1))} onnext={() => (usersPage += 1)} />
+    <Pagination page={1} pageSize={app.usersPage?.limit ?? 10} loaded={(app.localUsers || []).length} total={app.usersPage?.total ?? (app.localUsers || []).length} hasMore={!!app.usersPage?.hasMore} loading={!!app.sectionLoading?.identityUsers} label="utilisateurs" onloadmore={() => actions.loadMoreUsers()} />
   {/if}
 </section>
 

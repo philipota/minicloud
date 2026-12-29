@@ -6,6 +6,7 @@
     hasMore = false,
     loading = false,
     label = "éléments",
+    loaded,
     onprev,
     onnext,
     onloadmore,
@@ -16,13 +17,14 @@
     hasMore?: boolean;
     loading?: boolean;
     label?: string;
+    loaded?: number;
     onprev?: () => void;
     onnext?: () => void;
     onloadmore?: () => void;
   } = $props();
 
   const start = $derived(total ? Math.min((page - 1) * pageSize + 1, total) : 0);
-  const end = $derived(Math.min(page * pageSize, total));
+  const end = $derived(onloadmore ? Math.min(loaded ?? page * pageSize, total) : Math.min(page * pageSize, total));
   const hasPrev = $derived(page > 1);
   const hasNext = $derived(onloadmore ? hasMore : page * pageSize < total);
 </script>

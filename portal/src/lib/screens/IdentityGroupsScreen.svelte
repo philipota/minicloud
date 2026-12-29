@@ -11,12 +11,6 @@
   let newGroup = $state("");
   let selectedGroup = $state<any>(null);
   let principalToAdd = $state("");
-  let groupsPage = $state(1);
-  const groupsPageSize = 10;
-  const pagedGroups = $derived((app.principalGroups || []).slice((groupsPage - 1) * groupsPageSize, groupsPage * groupsPageSize));
-  $effect(() => {
-    if (groupsPage > 1 && (groupsPage - 1) * groupsPageSize >= (app.principalGroups || []).length) groupsPage = 1;
-  });
   const selectedMembers = $derived(selectedGroup ? (app.principalGroups.find((g: any) => g.uid === selectedGroup.uid)?.members || selectedGroup.members || []) : []);
   async function create() {
     if (!newGroup.trim()) return;
@@ -51,7 +45,7 @@
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Nom</th><th>Membres</th><th>Source</th><th></th></tr></thead>
       <tbody>
-        {#each pagedGroups as group}
+        {#each app.principalGroups as group}
           <tr>
             <td><strong>{group.name}</strong><div class="mono small muted">{group.uid}</div></td>
             <td>{(group.members || []).length}</td>
@@ -61,7 +55,7 @@
         {/each}
       </tbody>
     </table></div>
-    <Pagination page={groupsPage} pageSize={groupsPageSize} total={(app.principalGroups || []).length} label="groupes" onprev={() => (groupsPage = Math.max(1, groupsPage - 1))} onnext={() => (groupsPage += 1)} />
+    <Pagination page={1} pageSize={app.groupsPage?.limit ?? 10} loaded={(app.principalGroups || []).length} total={app.groupsPage?.total ?? (app.principalGroups || []).length} hasMore={!!app.groupsPage?.hasMore} loading={!!app.sectionLoading?.identityGroups} label="groupes" onloadmore={() => actions.loadMoreGroups()} />
   {/if}
 </section>
 

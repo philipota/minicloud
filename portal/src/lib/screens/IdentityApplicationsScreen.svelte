@@ -8,12 +8,6 @@
   const actions = $derived(ctrl.actions);
   const canManage = $derived(actions.can("rbacManage"));
   let createOpen = $state(false);
-  let appsPage = $state(1);
-  const appsPageSize = 10;
-  const pagedApps = $derived((app.applications || []).slice((appsPage - 1) * appsPageSize, appsPage * appsPageSize));
-  $effect(() => {
-    if (appsPage > 1 && (appsPage - 1) * appsPageSize >= (app.applications || []).length) appsPage = 1;
-  });
   let newApp = $state({ name: "", public: true, redirects: "", scopes: "openid profile email groups offline_access api://minicloud/resources.read" });
   async function create() {
     if (!newApp.name.trim() || !newApp.redirects.trim()) return;
@@ -45,7 +39,7 @@
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Application</th><th>Type</th><th>Redirect URIs</th><th>Scopes</th></tr></thead>
       <tbody>
-        {#each pagedApps as client}
+        {#each app.applications as client}
           <tr class="clickable" onclick={() => actions.openApplication(client.clientId)}>
             <td><button class="clickable-link" onclick={(e) => { e.stopPropagation(); actions.openApplication(client.clientId); }}>{client.name}</button><div class="mono small muted">{client.clientId}</div></td>
             <td><span class="tag">{client.public ? "Public · PKCE" : "Confidentiel"}</span>{#if client.trusted}<span class="tag ok">Interne</span>{/if}</td>
@@ -55,7 +49,7 @@
         {/each}
       </tbody>
     </table></div>
-    <Pagination page={appsPage} pageSize={appsPageSize} total={(app.applications || []).length} label="applications" onprev={() => (appsPage = Math.max(1, appsPage - 1))} onnext={() => (appsPage += 1)} />
+    <Pagination page={1} pageSize={app.applicationsPage?.limit ?? 10} loaded={(app.applications || []).length} total={app.applicationsPage?.total ?? (app.applications || []).length} hasMore={!!app.applicationsPage?.hasMore} loading={!!app.sectionLoading?.identityApplications} label="applications" onloadmore={() => actions.loadMoreApplications()} />
   {/if}
 </section>
 

@@ -90,19 +90,26 @@ func applyPageMeta(resp map[string]any, page pageRequest, count, total int) {
 		return
 	}
 	hasMore := page.Offset+count < total
+	nextCursor := ""
+	if hasMore {
+		nextCursor = encodePageCursor(page.Offset + count)
+		resp["nextCursor"] = nextCursor
+	}
 	resp["total"] = total
 	resp["hasMore"] = hasMore
 	resp["limit"] = page.Limit
 	resp["offset"] = page.Offset
-	if hasMore {
-		resp["nextCursor"] = encodePageCursor(page.Offset + count)
-	}
-	resp["page"] = map[string]any{
+	pageMeta := map[string]any{
 		"limit":   page.Limit,
 		"offset":  page.Offset,
+		"total":   total,
 		"count":   count,
 		"hasMore": hasMore,
 	}
+	if nextCursor != "" {
+		pageMeta["nextCursor"] = nextCursor
+	}
+	resp["page"] = pageMeta
 }
 
 // pageSlice returns the requested window of an in-memory list plus total.

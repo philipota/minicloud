@@ -13,18 +13,11 @@
   let selectedId = $state("");
   let selectedEndpoint = $state("");
   let meetingTitle = $state("");
-  let accountsPage = $state(1);
-  let meetingsPage = $state(1);
   let jobsPage = $state(1);
-  let runsPage = $state(1);
-  const accountsPageSize = 10;
-  const meetingsPageSize = 10;
   const jobsPageSize = 10;
-  const runsPageSize = 10;
   const jobs = $derived(app.jobs || []);
   const pagedJobs = $derived(jobs.slice((jobsPage - 1) * jobsPageSize, jobsPage * jobsPageSize));
   const runs = $derived(app.jobRuns || []);
-  const pagedRuns = $derived(runs.slice((runsPage - 1) * runsPageSize, runsPage * runsPageSize));
   const selectedConfig = $derived((app.sharedConfigs && selectedId ? app.sharedConfigs[selectedId] : null) || null);
   let configEnabled = $state(true);
   let configAutoProvision = $state(true);
@@ -63,15 +56,10 @@
   const selected = $derived((app.platformServices || []).find((s: any) => s.id === selectedId));
   const selectedAccess = $derived((app.sharedAccess || []).find((a: any) => a.serviceId === selectedId));
   const selectedAccounts = $derived((app.sharedAccounts && selectedId ? app.sharedAccounts[selectedId] : []) || []);
+  const selectedAccountsPage = $derived(app.sharedAccountsPages?.[selectedId] || null);
   const sharedAccessItems = $derived(app.sharedAccess || []);
   const meetings = $derived(app.sharedMeetings || []);
-  const pagedMeetings = $derived(meetings.slice((meetingsPage - 1) * meetingsPageSize, meetingsPage * meetingsPageSize));
-  const pagedAccounts = $derived(selectedAccounts.slice((accountsPage - 1) * accountsPageSize, accountsPage * accountsPageSize));
   const isSharedService = $derived(sharedServiceIds.includes(selectedId));
-  $effect(() => {
-    selectedId;
-    accountsPage = 1;
-  });
   $effect(() => {
     if (selectedId === "vpn") void actions.loadVpn();
   });
@@ -310,7 +298,7 @@
             <div class="table-wrap"><table class="table">
               <thead><tr><th>Principal</th><th>Identifiant externe</th><th>État</th><th>Dernière synchro</th></tr></thead>
               <tbody>
-                {#each pagedAccounts as account}
+                {#each selectedAccounts as account}
                   <tr>
                     <td class="mono small">{account.principalUid || "—"}</td>
                     <td class="mono small break">{account.externalId || "—"}</td>
@@ -320,7 +308,7 @@
                 {/each}
               </tbody>
             </table></div>
-            <Pagination page={accountsPage} pageSize={accountsPageSize} total={selectedAccounts.length} label="comptes" onprev={() => (accountsPage = Math.max(1, accountsPage - 1))} onnext={() => (accountsPage += 1)} />
+            <Pagination page={1} pageSize={selectedAccountsPage?.limit ?? 10} loaded={selectedAccounts.length} total={selectedAccountsPage?.total ?? selectedAccounts.length} hasMore={!!selectedAccountsPage?.hasMore} loading={!!app.sectionLoading?.platform} label="comptes" onloadmore={() => actions.loadMoreSharedAccounts(selectedId)} />
           {/if}
         </div>
       {/if}
@@ -363,7 +351,7 @@
             <div class="empty">Aucune réunion pour ce tenant.</div>
           {:else}
             <div class="stack" style="gap:8px">
-              {#each pagedMeetings as meeting}
+              {#each meetings as meeting}
                 <div class="panel panel-pad">
                   <div class="row" style="justify-content:space-between;align-items:center">
                     <strong>{meeting.title || meeting.room}</strong>
@@ -386,7 +374,7 @@
                 </div>
               {/each}
             </div>
-            <Pagination page={meetingsPage} pageSize={meetingsPageSize} total={meetings.length} label="réunions" onprev={() => (meetingsPage = Math.max(1, meetingsPage - 1))} onnext={() => (meetingsPage += 1)} />
+            <Pagination page={1} pageSize={app.sharedMeetingsPage?.limit ?? 10} loaded={meetings.length} total={app.sharedMeetingsPage?.total ?? meetings.length} hasMore={!!app.sharedMeetingsPage?.hasMore} loading={!!app.sectionLoading?.platform} label="réunions" onloadmore={() => actions.loadMoreSharedMeetings()} />
           {/if}
           {#if app.selectedMeeting}
             <div class="panel panel-pad" style="margin-top:.75rem">
@@ -565,7 +553,7 @@
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Run</th><th>Job</th><th>Portée</th><th>Déclencheur</th><th>Statut</th><th>Créé</th><th>Erreur</th></tr></thead>
       <tbody>
-        {#each pagedRuns as run}
+        {#each runs as run}
           <tr>
             <td class="mono small">{run.uid}</td>
             <td class="mono small">{run.jobName}</td>
@@ -578,7 +566,7 @@
         {/each}
       </tbody>
     </table></div>
-    <Pagination page={runsPage} pageSize={runsPageSize} total={runs.length} label="runs" onprev={() => (runsPage = Math.max(1, runsPage - 1))} onnext={() => (runsPage += 1)} />
+    <Pagination page={1} pageSize={app.jobsRunsPage?.limit ?? 10} loaded={runs.length} total={app.jobsRunsPage?.total ?? runs.length} hasMore={!!app.jobsRunsPage?.hasMore} label="runs" onloadmore={() => actions.loadMoreJobRuns()} />
   {/if}
 </section>
 

@@ -126,7 +126,7 @@ func (s *Store) listSharedServiceAccounts(ctx context.Context, tenantUID, servic
 	if !includeDeleted {
 		q = q.Where(sharedserviceaccount.StatusNEQ("Deleted"))
 	}
-	rows, err := q.Order(sharedserviceaccount.ByPrincipalUID(), sharedserviceaccount.ByServiceID()).All(ctx)
+	rows, err := q.Order(sharedserviceaccount.ByPrincipalUID(), sharedserviceaccount.ByServiceID(), sharedserviceaccount.ByUID()).All(ctx)
 	if err != nil {
 		return nil, err
 	}

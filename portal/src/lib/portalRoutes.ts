@@ -99,6 +99,31 @@ export function routeToPath(route: Route): string {
   }
 }
 
+export type ResolvedLocation = {
+  route: Route;
+  redirect: string | null;
+  path: string;
+  search: string;
+};
+
+// resolveLocation is the single entry point used both for the initial page
+// bootstrap and for in-app/popstate navigation. It applies legacy redirects
+// before parsing so direct navigation and reloads land on the real route.
+export function resolveLocation(pathname: string, search = ""): ResolvedLocation {
+  const rawSearch = search ? (search.startsWith("?") ? search : `?${search}`) : "";
+  const redirect = legacyRedirect(pathname, rawSearch);
+  const target = redirect || `${pathname}${rawSearch}`;
+  const qIndex = target.indexOf("?");
+  const path = qIndex >= 0 ? target.slice(0, qIndex) : target;
+  const resolvedSearch = qIndex >= 0 ? target.slice(qIndex) : "";
+  return {
+    route: parseLocation(path, resolvedSearch),
+    redirect,
+    path: path.replace(/\/+$/, "") || "/",
+    search: resolvedSearch,
+  };
+}
+
 export function legacyRedirect(pathname: string, search = ""): string | null {
   const path = pathname.replace(/\/+$/, "") || "/";
   const query = search ? (search.startsWith("?") ? search : `?${search}`) : "";

@@ -3,7 +3,9 @@
   import { pushState, replaceState } from "$app/navigation";
   import { PortalApi } from "./portalApi";
   import { normalizeWireGuardConfig, validateWireGuardConfig, wireGuardConfigFilename } from "./wireguard";
-  import { legacyRedirect, parseLocation, routeTitle, routeToPath, sectionForRoute, type Route } from "./portalRoutes";
+  import { resolveLocation, routeTitle, routeToPath, sectionForRoute, type Route } from "./portalRoutes";
+  import { createPageMeta, pageRequestParams, updatePageMeta } from "./portalPagination";
+  import { createResourcePage, resourceFilterChanged, resourcePageFromResponse, resourceRequestParams } from "./portalResourceSearch";
   import Sidebar from "./components/Sidebar.svelte";
   import Topbar from "./components/Topbar.svelte";
   import ConfirmDialog from "./components/ConfirmDialog.svelte";
@@ -45,7 +47,16 @@
       principals: [], managedIdentities: [], assignments: [], vaultSets: [],
       tenantResources: [], allGroups: [], operations: [],
       sectionLoading: {} as Record<string, boolean>,
-      resourcePage: { limit: 25, offset: 0, total: 0, hasMore: false, nextCursor: "" },
+      resourcePage: createResourcePage(25),
+      usersPage: createPageMeta(10),
+      groupsPage: createPageMeta(10),
+      applicationsPage: createPageMeta(10),
+      assignmentsPage: createPageMeta(10),
+      managedIdentitiesPage: createPageMeta(10),
+      vaultPage: createPageMeta(10),
+      sharedMeetingsPage: createPageMeta(10),
+      jobsRunsPage: createPageMeta(10),
+      sharedAccountsPages: {} as Record<string, any>,
       activityOpsPage: { limit: 25, offset: 0, total: 0, hasMore: false, nextCursor: "" },
       activityAuditPage: { limit: 25, offset: 0, total: 0, hasMore: false, nextCursor: "" },
       resourceActivityPages: { operations: { limit: 25, offset: 0, total: 0, hasMore: false, nextCursor: "" }, audit: { limit: 25, offset: 0, total: 0, hasMore: false, nextCursor: "" } },
@@ -156,9 +167,22 @@
   function setSectionLoading(key: string, value: boolean) {
     app.sectionLoading = { ...(app.sectionLoading || {}), [key]: value };
   }
+  function jobsRunsPageFromResponse(out: any, previous: any, append: boolean) {
+    const page = previous || createPageMeta(10);
+    return updatePageMeta({
+      page: {
+        limit: out?.runsLimit ?? page.limit,
+        offset: out?.runsOffset ?? (append ? (page.offset || 0) + (page.limit || 10) : 0),
+        total: out?.runsTotal ?? 0,
+        hasMore: !!out?.runsHasMore,
+        nextCursor: out?.runsNextCursor || "",
+      },
+    }, page, append, 10);
+  }
   let resourceSearchTimer: any = null;
   let resourceSearchAbort: AbortController | null = null;
   let resourceSearchSeq = 0;
+  let activitySeq = 0;
 
   async function reloadUsers() {
     const t = encodeURIComponent(app.tenant.name);
@@ -167,11 +191,15 @@
     invalidateCache(`/api/v1/tenants/${t}/groups`);
     invalidateCache(`/api/v1/tenants/${t}/managedIdentities`);
     invalidateCache(`/api/v1/tenants/${t}/roleAssignments`);
+    const page = createPageMeta(app.usersPage?.limit || 10);
     const [users, principals] = await Promise.allSettled([
-      cachedGet(`/api/v1/tenants/${t}/directory/users`),
-      cachedGet(`/api/v1/tenants/${t}/directory/principals`),
+      cachedGet(`/api/v1/tenants/${t}/directory/users?${pageRequestParams(page).toString()}`),
+      cachedGet(`/api/v1/tenants/${t}/directory/principals?limit=200`),
     ]);
-    if (users.status === "fulfilled") app.localUsers = users.value?.items || [];
+    if (users.status === "fulfilled") {
+      app.localUsers = users.value?.items || [];
+      app.usersPage = updatePageMeta(users.value, page, false, 10);
+    }
     if (principals.status === "fulfilled") app.principals = principals.value?.items || [];
   }
   async function reloadGroups() {
@@ -181,42 +209,80 @@
     invalidateCache(`/api/v1/tenants/${t}/directory/users`);
     invalidateCache(`/api/v1/tenants/${t}/managedIdentities`);
     invalidateCache(`/api/v1/tenants/${t}/roleAssignments`);
+    const groupsPage = createPageMeta(app.groupsPage?.limit || 10);
+    const identitiesPage = createPageMeta(app.managedIdentitiesPage?.limit || 10);
+    const assignmentsPage = createPageMeta(app.assignmentsPage?.limit || 10);
     const [groups, principals, identities, assignments] = await Promise.allSettled([
-      cachedGet(`/api/v1/tenants/${t}/groups`),
-      cachedGet(`/api/v1/tenants/${t}/directory/principals`),
-      cachedGet(`/api/v1/tenants/${t}/managedIdentities`),
-      cachedGet(`/api/v1/tenants/${t}/roleAssignments`),
+      cachedGet(`/api/v1/tenants/${t}/groups?${pageRequestParams(groupsPage).toString()}`),
+      cachedGet(`/api/v1/tenants/${t}/directory/principals?limit=200`),
+      cachedGet(`/api/v1/tenants/${t}/managedIdentities?${pageRequestParams(identitiesPage).toString()}`),
+      cachedGet(`/api/v1/tenants/${t}/roleAssignments?${pageRequestParams(assignmentsPage).toString()}`),
     ]);
-    if (groups.status === "fulfilled") app.principalGroups = groups.value?.items || [];
+    if (groups.status === "fulfilled") {
+      app.principalGroups = groups.value?.items || [];
+      app.groupsPage = updatePageMeta(groups.value, groupsPage, false, 10);
+    }
     if (principals.status === "fulfilled") app.principals = principals.value?.items || [];
-    if (identities.status === "fulfilled") app.managedIdentities = identities.value?.items || [];
-    if (assignments.status === "fulfilled") app.assignments = assignments.value?.items || [];
+    if (identities.status === "fulfilled") {
+      app.managedIdentities = identities.value?.items || [];
+      app.managedIdentitiesPage = updatePageMeta(identities.value, identitiesPage, false, 10);
+    }
+    if (assignments.status === "fulfilled") {
+      app.assignments = assignments.value?.items || [];
+      app.assignmentsPage = updatePageMeta(assignments.value, assignmentsPage, false, 10);
+    }
   }
   async function loadSharedAccounts(encodedTenant: string) {
     const entries = await Promise.all(sharedServiceIds.map(async (serviceId) => {
       try {
-        const out = await cachedGet(`/api/v1/tenants/${encodedTenant}/shared-services/${encodeURIComponent(serviceId)}/accounts`);
+        const page = createPageMeta(app.sharedAccountsPages?.[serviceId]?.limit || 10);
+        const out = await cachedGet(`/api/v1/tenants/${encodedTenant}/shared-services/${encodeURIComponent(serviceId)}/accounts?${pageRequestParams(page).toString()}`);
+        app.sharedAccountsPages = { ...(app.sharedAccountsPages || {}), [serviceId]: updatePageMeta(out, page, false, 10) };
         return [serviceId, out?.items || []] as const;
       } catch { return [serviceId, []] as const; }
     }));
     return Object.fromEntries(entries);
   }
+  async function loadMoreSharedAccountsPage(serviceId: string) {
+    if (!app.tenant || !serviceId) return;
+    const t = encodeURIComponent(app.tenant.name);
+    const page = app.sharedAccountsPages?.[serviceId];
+    if (!page?.hasMore || app.sectionLoading?.platform) return;
+    setSectionLoading("platform", true);
+    try {
+      const out = await cachedGet(`/api/v1/tenants/${t}/shared-services/${encodeURIComponent(serviceId)}/accounts?${pageRequestParams(page, true).toString()}`);
+      const items = out?.items || [];
+      app.sharedAccounts = { ...(app.sharedAccounts || {}), [serviceId]: [...((app.sharedAccounts || {})[serviceId] || []), ...items] };
+      app.sharedAccountsPages = { ...(app.sharedAccountsPages || {}), [serviceId]: updatePageMeta(out, page, true, 10) };
+    } catch (e: any) { setError(e); }
+    finally { setSectionLoading("platform", false); }
+  }
   async function reloadApplications() {
     const t = encodeURIComponent(app.tenant.name);
     invalidateCache(`/api/v1/tenants/${t}/applications`);
-    const out = await cachedGet(`/api/v1/tenants/${t}/applications`).catch(() => ({ items: [] }));
+    const page = createPageMeta(app.applicationsPage?.limit || 10);
+    const out = await cachedGet(`/api/v1/tenants/${t}/applications?${pageRequestParams(page).toString()}`).catch(() => ({ items: [] }));
     app.applications = out?.items || [];
+    app.applicationsPage = updatePageMeta(out, page, false, 10);
   }
   async function reloadAssignments() {
     const t = encodeURIComponent(app.tenant.name);
     invalidateCache(`/api/v1/tenants/${t}/roleAssignments`);
     invalidateCache(`/api/v1/tenants/${t}/managedIdentities`);
+    const assignmentsPage = createPageMeta(app.assignmentsPage?.limit || 10);
+    const identitiesPage = createPageMeta(app.managedIdentitiesPage?.limit || 10);
     const [assignments, identities] = await Promise.allSettled([
-      cachedGet(`/api/v1/tenants/${t}/roleAssignments`),
-      cachedGet(`/api/v1/tenants/${t}/managedIdentities`),
+      cachedGet(`/api/v1/tenants/${t}/roleAssignments?${pageRequestParams(assignmentsPage).toString()}`),
+      cachedGet(`/api/v1/tenants/${t}/managedIdentities?${pageRequestParams(identitiesPage).toString()}`),
     ]);
-    if (assignments.status === "fulfilled") app.assignments = assignments.value?.items || [];
-    if (identities.status === "fulfilled") app.managedIdentities = identities.value?.items || [];
+    if (assignments.status === "fulfilled") {
+      app.assignments = assignments.value?.items || [];
+      app.assignmentsPage = updatePageMeta(assignments.value, assignmentsPage, false, 10);
+    }
+    if (identities.status === "fulfilled") {
+      app.managedIdentities = identities.value?.items || [];
+      app.managedIdentitiesPage = updatePageMeta(identities.value, identitiesPage, false, 10);
+    }
   }
 
   function parseSharedConfigs(out: any) {
@@ -257,86 +323,137 @@
       if (resources.status === "fulfilled") app.tenantResources = resources.value;
     } finally { setSectionLoading("organization", false); }
   }
-  async function ensureUsersData() {
+  async function ensureUsersData(append = false) {
     if (!app.tenant) return;
+    if (append && (!app.usersPage?.hasMore || app.sectionLoading?.identityUsers)) return;
     const t = encodeURIComponent(app.tenant.name);
+    const limit = app.usersPage?.limit || 10;
+    const page = append ? app.usersPage : createPageMeta(limit);
+    if (!append) app.usersPage = page;
     setSectionLoading("identityUsers", true);
     try {
-      const out = await cachedGet(`/api/v1/tenants/${t}/directory/users`);
-      app.localUsers = out?.items || [];
-    } catch { /* liste vide si permission absente */ }
-    finally { setSectionLoading("identityUsers", false); }
+      const out = await cachedGet(`/api/v1/tenants/${t}/directory/users?${pageRequestParams(page, append).toString()}`);
+      const items = out?.items || [];
+      app.localUsers = append ? [...(app.localUsers || []), ...items] : items;
+      app.usersPage = updatePageMeta(out, page, append, 10);
+    } catch {
+      if (!append) { app.localUsers = []; app.usersPage = createPageMeta(limit); }
+    } finally { setSectionLoading("identityUsers", false); }
   }
-  async function ensureGroupsData() {
+  async function ensureGroupsData(append = false) {
     if (!app.tenant) return;
+    if (append && (!app.groupsPage?.hasMore || app.sectionLoading?.identityGroups)) return;
     const t = encodeURIComponent(app.tenant.name);
+    const limit = app.groupsPage?.limit || 10;
+    const page = append ? app.groupsPage : createPageMeta(limit);
+    if (!append) app.groupsPage = page;
     setSectionLoading("identityGroups", true);
     try {
       const [groups, principals] = await Promise.allSettled([
-        cachedGet(`/api/v1/tenants/${t}/groups`),
-        cachedGet(`/api/v1/tenants/${t}/directory/principals`),
+        cachedGet(`/api/v1/tenants/${t}/groups?${pageRequestParams(page, append).toString()}`),
+        append ? Promise.resolve({ items: app.principals || [] }) : cachedGet(`/api/v1/tenants/${t}/directory/principals?limit=200`),
       ]);
-      if (groups.status === "fulfilled") app.principalGroups = groups.value?.items || [];
+      if (groups.status === "fulfilled") {
+        const items = groups.value?.items || [];
+        app.principalGroups = append ? [...(app.principalGroups || []), ...items] : items;
+        app.groupsPage = updatePageMeta(groups.value, page, append, 10);
+      } else if (!append) {
+        app.principalGroups = []; app.groupsPage = createPageMeta(limit);
+      }
       if (principals.status === "fulfilled") app.principals = principals.value?.items || [];
     } finally { setSectionLoading("identityGroups", false); }
   }
-  async function ensureApplicationsData() {
+  async function ensureApplicationsData(append = false) {
     if (!app.tenant) return;
+    if (append && (!app.applicationsPage?.hasMore || app.sectionLoading?.identityApplications)) return;
     const t = encodeURIComponent(app.tenant.name);
+    const limit = app.applicationsPage?.limit || 10;
+    const page = append ? app.applicationsPage : createPageMeta(limit);
+    if (!append) app.applicationsPage = page;
     setSectionLoading("identityApplications", true);
     try {
-      const out = await cachedGet(`/api/v1/tenants/${t}/applications`);
-      app.applications = out?.items || [];
-    } catch { /* liste vide si permission absente */ }
-    finally { setSectionLoading("identityApplications", false); }
+      const out = await cachedGet(`/api/v1/tenants/${t}/applications?${pageRequestParams(page, append).toString()}`);
+      const items = out?.items || [];
+      app.applications = append ? [...(app.applications || []), ...items] : items;
+      app.applicationsPage = updatePageMeta(out, page, append, 10);
+    } catch {
+      if (!append) { app.applications = []; app.applicationsPage = createPageMeta(limit); }
+    } finally { setSectionLoading("identityApplications", false); }
   }
-  async function ensureRolesData() {
+  async function ensureRolesData(append = false) {
     if (!app.tenant) return;
+    if (append && (!app.assignmentsPage?.hasMore || app.sectionLoading?.identityRoles)) return;
     const t = encodeURIComponent(app.tenant.name);
+    const limit = app.assignmentsPage?.limit || 10;
+    const page = append ? app.assignmentsPage : createPageMeta(limit);
+    if (!append) app.assignmentsPage = page;
     setSectionLoading("identityRoles", true);
     try {
-      const [roles, assignments, principals, groups, resources] = await Promise.allSettled([
-        cachedGet("/api/v1/roles"),
-        cachedGet(`/api/v1/tenants/${t}/roleAssignments`),
-        cachedGet(`/api/v1/tenants/${t}/directory/principals`),
-        fetchAllGroups(t),
-        fetchTenantResources(t),
+      const [assignments, roles, principals, groups, resources] = await Promise.allSettled([
+        cachedGet(`/api/v1/tenants/${t}/roleAssignments?${pageRequestParams(page, append).toString()}`),
+        append ? Promise.resolve(null) : cachedGet("/api/v1/roles"),
+        append ? Promise.resolve(null) : cachedGet(`/api/v1/tenants/${t}/directory/principals?limit=200`),
+        append ? Promise.resolve(null) : fetchAllGroups(t),
+        append ? Promise.resolve(null) : fetchTenantResources(t),
       ]);
-      if (roles.status === "fulfilled") app.roles = roles.value?.items || [];
-      if (assignments.status === "fulfilled") app.assignments = assignments.value?.items || [];
-      if (principals.status === "fulfilled") app.principals = principals.value?.items || [];
-      if (groups.status === "fulfilled") app.allGroups = groups.value;
-      if (resources.status === "fulfilled") app.tenantResources = resources.value;
+      if (assignments.status === "fulfilled") {
+        const items = assignments.value?.items || [];
+        app.assignments = append ? [...(app.assignments || []), ...items] : items;
+        app.assignmentsPage = updatePageMeta(assignments.value, page, append, 10);
+      } else if (!append) {
+        app.assignments = []; app.assignmentsPage = createPageMeta(limit);
+      }
+      if (roles.status === "fulfilled" && roles.value) app.roles = roles.value?.items || [];
+      if (principals.status === "fulfilled" && principals.value) app.principals = principals.value?.items || [];
+      if (groups.status === "fulfilled" && groups.value) app.allGroups = groups.value;
+      if (resources.status === "fulfilled" && resources.value) app.tenantResources = resources.value;
     } finally { setSectionLoading("identityRoles", false); }
   }
-  async function ensureManagedIdentitiesData() {
+  async function ensureManagedIdentitiesData(append = false) {
     if (!app.tenant) return;
+    if (append && (!app.managedIdentitiesPage?.hasMore || app.sectionLoading?.identityManagedIdentities)) return;
     const t = encodeURIComponent(app.tenant.name);
+    const limit = app.managedIdentitiesPage?.limit || 10;
+    const page = append ? app.managedIdentitiesPage : createPageMeta(limit);
+    if (!append) app.managedIdentitiesPage = page;
     setSectionLoading("identityManagedIdentities", true);
     try {
       const [ids, groups, roles, orgGroups, resources] = await Promise.allSettled([
-        cachedGet(`/api/v1/tenants/${t}/managedIdentities`),
-        cachedGet(`/api/v1/tenants/${t}/groups`),
-        cachedGet("/api/v1/roles"),
-        fetchAllGroups(t),
-        fetchTenantResources(t),
+        cachedGet(`/api/v1/tenants/${t}/managedIdentities?${pageRequestParams(page, append).toString()}`),
+        append ? Promise.resolve(null) : cachedGet(`/api/v1/tenants/${t}/groups?limit=200`),
+        append ? Promise.resolve(null) : cachedGet("/api/v1/roles"),
+        append ? Promise.resolve(null) : fetchAllGroups(t),
+        append ? Promise.resolve(null) : fetchTenantResources(t),
       ]);
-      if (ids.status === "fulfilled") app.managedIdentities = ids.value?.items || [];
-      if (groups.status === "fulfilled") app.principalGroups = groups.value?.items || [];
-      if (roles.status === "fulfilled") app.roles = roles.value?.items || [];
-      if (orgGroups.status === "fulfilled") app.allGroups = orgGroups.value;
-      if (resources.status === "fulfilled") app.tenantResources = resources.value;
+      if (ids.status === "fulfilled") {
+        const items = ids.value?.items || [];
+        app.managedIdentities = append ? [...(app.managedIdentities || []), ...items] : items;
+        app.managedIdentitiesPage = updatePageMeta(ids.value, page, append, 10);
+      } else if (!append) {
+        app.managedIdentities = []; app.managedIdentitiesPage = createPageMeta(limit);
+      }
+      if (groups.status === "fulfilled" && groups.value) app.principalGroups = groups.value?.items || [];
+      if (roles.status === "fulfilled" && roles.value) app.roles = roles.value?.items || [];
+      if (orgGroups.status === "fulfilled" && orgGroups.value) app.allGroups = orgGroups.value;
+      if (resources.status === "fulfilled" && resources.value) app.tenantResources = resources.value;
     } finally { setSectionLoading("identityManagedIdentities", false); }
   }
-  async function ensureVaultData() {
+  async function ensureVaultData(append = false) {
     if (!app.tenant) return;
+    if (append && (!app.vaultPage?.hasMore || app.sectionLoading?.vault)) return;
     const t = encodeURIComponent(app.tenant.name);
+    const limit = app.vaultPage?.limit || 10;
+    const page = append ? app.vaultPage : createPageMeta(limit);
+    if (!append) app.vaultPage = page;
     setSectionLoading("vault", true);
     try {
-      const out = await cachedGet(`/api/v1/tenants/${t}/vault/sets`);
-      app.vaultSets = out?.items || [];
-    } catch { /* liste vide si permission absente */ }
-    finally { setSectionLoading("vault", false); }
+      const out = await cachedGet(`/api/v1/tenants/${t}/vault/sets?${pageRequestParams(page, append).toString()}`);
+      const items = out?.items || [];
+      app.vaultSets = append ? [...(app.vaultSets || []), ...items] : items;
+      app.vaultPage = updatePageMeta(out, page, append, 10);
+    } catch {
+      if (!append) { app.vaultSets = []; app.vaultPage = createPageMeta(limit); }
+    } finally { setSectionLoading("vault", false); }
   }
   async function ensureSettingsData() {
     setSectionLoading("platformSettings", true);
@@ -349,12 +466,14 @@
   async function ensurePlatformData() {
     if (!app.tenant) return;
     const t = encodeURIComponent(app.tenant.name);
+    const meetingsPage = createPageMeta(app.sharedMeetingsPage?.limit || 10);
+    app.sharedMeetingsPage = meetingsPage;
     setSectionLoading("platform", true);
     try {
       const [services, access, meetings, configs, accounts, health, pki, dbStatus] = await Promise.allSettled([
         cachedGet("/api/v1/platform/services"),
         cachedGet(`/api/v1/tenants/${t}/shared-services/access`),
-        cachedGet(`/api/v1/tenants/${t}/shared-services/meet/meetings`),
+        cachedGet(`/api/v1/tenants/${t}/shared-services/meet/meetings?${pageRequestParams(meetingsPage).toString()}`),
         cachedGet(`/api/v1/tenants/${t}/shared-services/config`),
         loadSharedAccounts(t),
         cachedGet("/api/v1/health"),
@@ -366,7 +485,12 @@
         app.sharedAccess = access.value?.items || [];
         app.sharedPrincipalUid = access.value?.principalUid || "";
       } else { app.sharedAccess = []; app.sharedPrincipalUid = ""; }
-      if (meetings.status === "fulfilled") app.sharedMeetings = meetings.value?.items || [];
+      if (meetings.status === "fulfilled") {
+        app.sharedMeetings = meetings.value?.items || [];
+        app.sharedMeetingsPage = updatePageMeta(meetings.value, meetingsPage, false, 10);
+      } else {
+        app.sharedMeetings = []; app.sharedMeetingsPage = createPageMeta(10);
+      }
       if (configs.status === "fulfilled") app.sharedConfigs = parseSharedConfigs(configs.value);
       if (accounts.status === "fulfilled") app.sharedAccounts = accounts.value || {};
       if (health.status === "fulfilled") app.platformHealth = health.value || null;
@@ -384,12 +508,14 @@
     if (!app.tenant) return;
     if (app.sectionLoading?.vpn) return;
     const t = encodeURIComponent(app.tenant.name);
+    const accountsPage = createPageMeta(app.sharedAccountsPages?.vpn?.limit || 10);
+    app.sharedAccountsPages = { ...(app.sharedAccountsPages || {}), vpn: accountsPage };
     setSectionLoading("vpn", true);
     try {
       const [services, access, accounts] = await Promise.allSettled([
         cachedGet("/api/v1/platform/services"),
         cachedGet(`/api/v1/tenants/${t}/shared-services/access`),
-        cachedGet(`/api/v1/tenants/${t}/shared-services/vpn/accounts`),
+        cachedGet(`/api/v1/tenants/${t}/shared-services/vpn/accounts?${pageRequestParams(accountsPage).toString()}`),
       ]);
       if (services.status === "fulfilled") app.platformServices = services.value?.items || [];
       if (access.status === "fulfilled") {
@@ -398,6 +524,7 @@
       } else { app.sharedAccess = []; app.sharedPrincipalUid = ""; }
       if (accounts.status === "fulfilled") {
         app.sharedAccounts = { ...(app.sharedAccounts || {}), vpn: accounts.value?.items || [] };
+        app.sharedAccountsPages = { ...(app.sharedAccountsPages || {}), vpn: updatePageMeta(accounts.value, accountsPage, false, 10) };
       }
       const vpnAccess = (app.sharedAccess || []).find((a: any) => a.serviceId === "vpn");
       if (app.me?.kind === "user" && vpnAccess?.canConnect) {
@@ -411,38 +538,40 @@
   }
   async function runResourceSearch(query = app.resourceQuery, type = app.resourceTypeFilter, append = false) {
     if (!app.tenant) return;
-    if (append && (!app.resourcePage?.hasMore || app.resourcesLoading)) return;
-    if (resourceSearchTimer) { clearTimeout(resourceSearchTimer); resourceSearchTimer = null; }
+    const nextQuery = String(query ?? "");
+    const nextType = String(type ?? "");
+    if (append) {
+      if (resourceSearchTimer || app.resourcesLoading) return;
+      if ((app.resourcePage?.query ?? "") !== nextQuery || (app.resourcePage?.type ?? "") !== nextType) return;
+    } else if (resourceSearchTimer) {
+      clearTimeout(resourceSearchTimer);
+      resourceSearchTimer = null;
+    }
+    const limit = app.resourcePage?.limit || 25;
+    if (!append) app.resourcePage = createResourcePage(limit, nextQuery, nextType);
+    const params = resourceRequestParams({
+      page: app.resourcePage,
+      append,
+      query: nextQuery,
+      type: nextType,
+      subscriptionUid: app.subscription?.uid,
+      limit,
+    });
+    if (!params) return;
     resourceSearchAbort?.abort();
     const controller = new AbortController();
     resourceSearchAbort = controller;
     const seq = ++resourceSearchSeq;
-    app.resourceQuery = query;
-    app.resourceTypeFilter = type;
+    app.resourceQuery = nextQuery;
+    app.resourceTypeFilter = nextType;
     app.resourcesLoading = true;
+    const previousPage = app.resourcePage;
     try {
-      const params = new URLSearchParams();
-      if (app.subscription) params.set("subscription", app.subscription.uid);
-      if (String(query || "").trim()) params.set("q", String(query).trim());
-      if (String(type || "").trim()) params.set("type", String(type).trim());
-      params.set("limit", String(app.resourcePage?.limit || 25));
-      params.set("summary", "true");
-      if (append) {
-        if (app.resourcePage?.nextCursor) params.set("cursor", app.resourcePage.nextCursor);
-        else params.set("offset", String((app.resourcePage?.offset || 0) + (app.resourcePage?.limit || 25)));
-      }
       const out = await api.get(`${base()}/resources?${params.toString()}`, { signal: controller.signal });
       if (seq !== resourceSearchSeq) return;
       const items = out?.items || [];
       app.resourceResults = append ? [...(app.resourceResults || []), ...items] : items;
-      const previousOffset = append ? (app.resourcePage?.offset || 0) + (app.resourcePage?.limit || 25) : 0;
-      app.resourcePage = {
-        limit: out?.limit ?? (app.resourcePage?.limit || 25),
-        offset: out?.offset ?? previousOffset,
-        total: out?.total ?? (app.resourceResults || []).length,
-        hasMore: !!out?.hasMore,
-        nextCursor: out?.nextCursor || "",
-      };
+      app.resourcePage = resourcePageFromResponse(out, { previous: previousPage, append, query: nextQuery, type: nextType, limit });
     } catch (e: any) {
       if (e?.name === "AbortError") return;
       if (seq === resourceSearchSeq) setError(e);
@@ -599,7 +728,7 @@
           app.projects = [];
         }
         app.loading = false;
-        await loadRouteData();
+        await actions.applyLocation();
       } catch (e: any) { setError(e); }
       finally { app.loading = false; }
     },
@@ -608,9 +737,11 @@
       const t = encodeURIComponent(app.tenant.name);
       invalidateCache(`/api/v1/tenants/${t}/shared-services`);
       invalidateCache("/api/v1/platform/services");
+      const meetingsPage = createPageMeta(app.sharedMeetingsPage?.limit || 10);
+      app.sharedMeetingsPage = meetingsPage;
       const [accessRes, meetingsRes, accountsRes, configsRes, peersRes] = await Promise.allSettled([
         cachedGet(`/api/v1/tenants/${t}/shared-services/access`),
-        cachedGet(`/api/v1/tenants/${t}/shared-services/meet/meetings`),
+        cachedGet(`/api/v1/tenants/${t}/shared-services/meet/meetings?${pageRequestParams(meetingsPage).toString()}`),
         loadSharedAccounts(t),
         cachedGet(`/api/v1/tenants/${t}/shared-services/config`),
         app.me?.kind === "user" ? cachedGet(`/api/v1/tenants/${t}/shared-services/vpn/peers`) : Promise.resolve({ items: [] }),
@@ -619,7 +750,10 @@
         app.sharedAccess = accessRes.value?.items || [];
         app.sharedPrincipalUid = accessRes.value?.principalUid || "";
       } else { app.sharedAccess = []; app.sharedPrincipalUid = ""; }
-      app.sharedMeetings = meetingsRes.status === "fulfilled" ? (meetingsRes.value?.items || []) : [];
+      if (meetingsRes.status === "fulfilled") {
+        app.sharedMeetings = meetingsRes.value?.items || [];
+        app.sharedMeetingsPage = updatePageMeta(meetingsRes.value, meetingsPage, false, 10);
+      } else { app.sharedMeetings = []; app.sharedMeetingsPage = createPageMeta(10); }
       if (accountsRes.status === "fulfilled") app.sharedAccounts = accountsRes.value || {};
       app.sharedConfigs = configsRes.status === "fulfilled" ? parseSharedConfigs(configsRes.value) : {};
       if (app.me?.kind === "user" && (app.sharedAccess || []).some((a: any) => a.serviceId === "vpn" && a.canConnect)) {
@@ -633,6 +767,19 @@
       if (!app.tenant) return;
       if (app.vpnLoaded && !app.sectionLoading?.vpn) return;
       await ensureVpnData();
+    },
+    async loadMoreSharedMeetings() {
+      if (!app.tenant) return;
+      const page = app.sharedMeetingsPage;
+      if (!page?.hasMore || app.sectionLoading?.platform) return;
+      const t = encodeURIComponent(app.tenant.name);
+      setSectionLoading("platform", true);
+      try {
+        const out = await cachedGet(`/api/v1/tenants/${t}/shared-services/meet/meetings?${pageRequestParams(page, true).toString()}`);
+        app.sharedMeetings = [...(app.sharedMeetings || []), ...(out?.items || [])];
+        app.sharedMeetingsPage = updatePageMeta(out, page, true, 10);
+      } catch (e: any) { setError(e); }
+      finally { setSectionLoading("platform", false); }
     },
     async refreshVPNPeers() {
       if (!app.tenant) return;
@@ -794,14 +941,33 @@
       finally { app.busy = false; }
     },
     async loadJobs() {
+      const page = createPageMeta(app.jobsRunsPage?.limit || 10);
+      app.jobsRunsPage = page;
+      const params = new URLSearchParams();
+      params.set("runsLimit", String(page.limit));
       try {
-        const out = await cachedGet("/api/v1/jobs", 5000);
+        const out = await cachedGet(`/api/v1/jobs?${params.toString()}`, 5000);
         app.jobs = out?.items || [];
         app.jobRuns = out?.runs || [];
+        app.jobsRunsPage = jobsRunsPageFromResponse(out, page, false);
       } catch {
         app.jobs = [];
         app.jobRuns = [];
+        app.jobsRunsPage = createPageMeta(10);
       }
+    },
+    async loadMoreJobRuns() {
+      const page = app.jobsRunsPage;
+      if (!page?.hasMore || app.sectionLoading?.platform) return;
+      const params = new URLSearchParams();
+      params.set("runsLimit", String(page.limit || 10));
+      if (page.nextCursor) params.set("runsCursor", page.nextCursor);
+      else params.set("runsOffset", String((page.offset || 0) + (page.limit || 10)));
+      try {
+        const out = await cachedGet(`/api/v1/jobs?${params.toString()}`, 5000);
+        app.jobRuns = [...(app.jobRuns || []), ...(out?.runs || [])];
+        app.jobsRunsPage = jobsRunsPageFromResponse(out, page, true);
+      } catch (e: any) { setError(e); }
     },
     async triggerJob(jobName: string, scopeKey = "platform") {
       if (!jobName) return null;
@@ -972,16 +1138,11 @@
       if (typeof window === "undefined" && !overridePath) return;
       const rawTarget = overridePath || (window.location.pathname + window.location.search);
       const qIndex = rawTarget.indexOf("?");
-      let pathname = qIndex >= 0 ? rawTarget.slice(0, qIndex) : rawTarget;
-      let search = qIndex >= 0 ? rawTarget.slice(qIndex) : "";
-      const redirect = legacyRedirect(pathname, search);
-      if (redirect) {
-        replaceState(redirect, {});
-        const [newPath, query] = redirect.split("?");
-        pathname = newPath;
-        search = query ? `?${query}` : "";
-      }
-      const nextRoute = parseLocation(pathname, search);
+      const pathname = qIndex >= 0 ? rawTarget.slice(0, qIndex) : rawTarget;
+      const search = qIndex >= 0 ? rawTarget.slice(qIndex) : "";
+      const resolved = resolveLocation(pathname, search);
+      if (resolved.redirect) replaceState(resolved.redirect, {});
+      const nextRoute = resolved.route;
       const previousRoute = app.route;
       const routeChanged = previousRoute.name !== nextRoute.name
         || previousRoute.uid !== nextRoute.uid
@@ -1009,16 +1170,26 @@
       try { await navigator.clipboard.writeText(value); app.notice = `${label} copié`; } catch { setError("Copie impossible dans ce navigateur"); }
     },
     async searchResources(query = app.resourceQuery, type = app.resourceTypeFilter, options: { debounce?: boolean } = {}) {
-      app.resourceQuery = query;
-      app.resourceTypeFilter = type;
+      const nextQuery = String(query ?? "");
+      const nextType = String(type ?? "");
+      const changed = resourceFilterChanged(app.resourcePage, app.resourceQuery, app.resourceTypeFilter, nextQuery, nextType);
       if (resourceSearchTimer) { clearTimeout(resourceSearchTimer); resourceSearchTimer = null; }
+      if (changed) {
+        resourceSearchAbort?.abort();
+        resourceSearchSeq++;
+        app.resourceResults = [];
+        app.resourcePage = createResourcePage(app.resourcePage?.limit || 25, nextQuery, nextType);
+        app.resourcesLoading = true;
+      }
+      app.resourceQuery = nextQuery;
+      app.resourceTypeFilter = nextType;
       if (options.debounce === false) {
-        await runResourceSearch(query, type, false);
+        await runResourceSearch(nextQuery, nextType, false);
         return;
       }
       resourceSearchTimer = setTimeout(() => {
         resourceSearchTimer = null;
-        void runResourceSearch(query, type, false);
+        void runResourceSearch(nextQuery, nextType, false);
       }, 250);
     },
     async searchResourcesNow(query = app.resourceQuery, type = app.resourceTypeFilter) {
@@ -1026,7 +1197,13 @@
       await runResourceSearch(query, type, false);
     },
     async loadMoreResources() {
-      await runResourceSearch(app.resourceQuery, app.resourceTypeFilter, true);
+      if (resourceSearchTimer || app.resourcesLoading) return;
+      const page = app.resourcePage;
+      if (!page?.hasMore) return;
+      const query = String(page.query ?? "");
+      const type = String(page.type ?? "");
+      if (query !== String(app.resourceQuery ?? "") || type !== String(app.resourceTypeFilter ?? "")) return;
+      await runResourceSearch(query, type, true);
     },
     async clearResourceFilters() {
       app.resourceStateFilter = ""; app.resourceProjectFilter = ""; app.resourceGroupFilter = "";
@@ -1211,7 +1388,13 @@
         app.identityNotice = out;
         app.resourceIdentity = out;
         app.notice = `Identité managée active pour ${r.name}`;
-        if (app.tenant) invalidateCache(`/api/v1/tenants/${encodeURIComponent(app.tenant.name)}/managedIdentities`);
+        if (app.tenant) {
+          const t = encodeURIComponent(app.tenant.name);
+          invalidateCache(`/api/v1/tenants/${t}/managedIdentities`);
+          invalidateCache(`/api/v1/tenants/${t}/directory/principals`);
+          invalidateCache(`/api/v1/tenants/${t}/directory/users`);
+          invalidateCache(`/api/v1/tenants/${t}/groups`);
+        }
         await actions.loadResourceDetail(r.uid);
       } catch (e: any) { setError(e); }
       finally { app.busy = false; }
@@ -1222,7 +1405,13 @@
         await api.del(resourcePath(r) + "/identity");
         app.resourceIdentity = null; app.identityNotice = null;
         app.notice = `Identité managée supprimée pour ${r.name}`;
-        if (app.tenant) invalidateCache(`/api/v1/tenants/${encodeURIComponent(app.tenant.name)}/managedIdentities`);
+        if (app.tenant) {
+          const t = encodeURIComponent(app.tenant.name);
+          invalidateCache(`/api/v1/tenants/${t}/managedIdentities`);
+          invalidateCache(`/api/v1/tenants/${t}/directory/principals`);
+          invalidateCache(`/api/v1/tenants/${t}/directory/users`);
+          invalidateCache(`/api/v1/tenants/${t}/groups`);
+        }
         await actions.loadResourceDetail(r.uid);
       } catch (e: any) { setError(e); }
       finally { app.busy = false; }
@@ -1489,10 +1678,18 @@
     },
     openApplication(clientId: string) { navigatePath(`/identity/applications/${encodeURIComponent(clientId)}`); },
     async reloadVault() {
+      if (!app.tenant) return;
       const t = encodeURIComponent(app.tenant.name);
       invalidateCache(`/api/v1/tenants/${t}/vault`);
-      app.vaultSets = (await cachedGet(`/api/v1/tenants/${t}/vault/sets`)).items || [];
+      await ensureVaultData(false);
     },
+    loadMoreUsers() { return ensureUsersData(true); },
+    loadMoreGroups() { return ensureGroupsData(true); },
+    loadMoreApplications() { return ensureApplicationsData(true); },
+    loadMoreAssignments() { return ensureRolesData(true); },
+    loadMoreManagedIdentities() { return ensureManagedIdentitiesData(true); },
+    loadMoreVault() { return ensureVaultData(true); },
+    loadMoreSharedAccounts(serviceId: string) { return loadMoreSharedAccountsPage(serviceId); },
     async createVaultSet(data: any) {
       app.busy = true; clearError(); app.notice = "";
       try {
@@ -1556,14 +1753,21 @@
       try {
         const t = encodeURIComponent(app.tenant.name);
         const cid = encodeURIComponent(clientId);
-        const [client, roles, mappings] = await Promise.all([
+        const [client, roles, mappings, groups, users] = await Promise.allSettled([
           api.get(`${base()}/applications/${cid}`),
           api.get(`${base()}/applications/${cid}/roles`),
           api.get(`${base()}/applications/${cid}/roleMappings`),
+          cachedGet(`/api/v1/tenants/${t}/groups?limit=200`),
+          cachedGet(`/api/v1/tenants/${t}/directory/users?limit=200`),
         ]);
-        app.selectedApplication = client;
-        app.applicationRoles = roles.items || [];
-        app.applicationMappings = mappings.items || [];
+        if (client.status === "rejected") throw client.reason;
+        if (roles.status === "rejected") throw roles.reason;
+        if (mappings.status === "rejected") throw mappings.reason;
+        app.selectedApplication = client.value;
+        app.applicationRoles = roles.value?.items || [];
+        app.applicationMappings = mappings.value?.items || [];
+        if (groups.status === "fulfilled") app.principalGroups = groups.value?.items || [];
+        if (users.status === "fulfilled") app.localUsers = users.value?.items || [];
         return true;
       } catch (e: any) { app.selectedApplication = null; setError(e); return false; }
       finally { app.applicationLoading = false; }
@@ -1701,6 +1905,7 @@
     },
     async loadActivity(project = app.activityProject) {
       if (!project) return;
+      const seq = ++activitySeq;
       app.activityLoading = true;
       try {
         const projectPath = `${base()}/projects/${encodeURIComponent(project)}`;
@@ -1708,6 +1913,7 @@
           api.get(`${projectPath}/operations?limit=25`),
           api.get(`${projectPath}/audit?limit=25`),
         ]);
+        if (seq !== activitySeq) return;
         if (opsRes.status === "fulfilled") {
           const ops = opsRes.value || {};
           app.activityOperations = ops.items || [];
@@ -1724,14 +1930,18 @@
           app.activityAudit = [];
           app.activityAuditPage = { limit: 25, offset: 0, total: 0, hasMore: false, nextCursor: "" };
         }
-      } catch (e: any) { setError(e); }
-      finally { app.activityLoading = false; }
+      } catch (e: any) {
+        if (seq === activitySeq) setError(e);
+      } finally {
+        if (seq === activitySeq) app.activityLoading = false;
+      }
     },
     async loadMoreActivity(kind: "operations" | "audit") {
       const project = app.activityProject;
       if (!project || app.activityLoading) return;
       const page = kind === "operations" ? app.activityOpsPage : app.activityAuditPage;
       if (!page?.hasMore) return;
+      const seq = ++activitySeq;
       app.activityLoading = true;
       try {
         const basePath = kind === "operations" ? "operations" : "audit";
@@ -1740,6 +1950,7 @@
         if (page.nextCursor) params.set("cursor", page.nextCursor);
         else params.set("offset", String((page.offset || 0) + (page.limit || 25)));
         const out = await api.get(`${base()}/projects/${encodeURIComponent(project)}/${basePath}?${params.toString()}`);
+        if (seq !== activitySeq || project !== app.activityProject) return;
         const items = out?.items || [];
         if (kind === "operations") app.activityOperations = [...(app.activityOperations || []), ...items];
         else app.activityAudit = [...(app.activityAudit || []), ...items];
@@ -1752,12 +1963,19 @@
         };
         if (kind === "operations") app.activityOpsPage = nextPage;
         else app.activityAuditPage = nextPage;
-      } catch (e: any) { setError(e); }
-      finally { app.activityLoading = false; }
+      } catch (e: any) {
+        if (seq === activitySeq) setError(e);
+      } finally {
+        if (seq === activitySeq) app.activityLoading = false;
+      }
     },
     async setActivityProject(project: string) {
       app.activityProject = project;
       app.selectedOperation = null;
+      app.activityOperations = [];
+      app.activityAudit = [];
+      app.activityOpsPage = createPageMeta(25);
+      app.activityAuditPage = createPageMeta(25);
       await actions.loadActivity(project);
     },
     setActivityTab(tab: string) { app.activityTab = tab; },

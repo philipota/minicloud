@@ -25,12 +25,6 @@
   let historyOpen = $state(false);
   let historySet = $state<any>(null);
   let historyItems = $state<any[]>([]);
-  let vaultPage = $state(1);
-  const vaultPageSize = 10;
-  const pagedVaultSets = $derived((app.vaultSets || []).slice((vaultPage - 1) * vaultPageSize, vaultPage * vaultPageSize));
-  $effect(() => {
-    if (vaultPage > 1 && (vaultPage - 1) * vaultPageSize >= (app.vaultSets || []).length) vaultPage = 1;
-  });
 
   function entriesToRows(entries: Record<string, string> | undefined) {
     const rows = Object.entries(entries || {}).map(([key, value]) => ({ key, value: String(value) }));
@@ -103,7 +97,7 @@
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Coffre</th><th>Entrées</th><th>Clé</th><th>Version</th><th>Mis à jour</th><th></th></tr></thead>
       <tbody>
-        {#each pagedVaultSets as v}
+        {#each app.vaultSets as v}
           <tr>
             <td><strong>{v.name}</strong><div class="small muted mono">{v.uid}</div></td>
             <td>{v.entryCount}</td>
@@ -120,7 +114,7 @@
         {/each}
       </tbody>
     </table></div>
-    <Pagination page={vaultPage} pageSize={vaultPageSize} total={(app.vaultSets || []).length} label="coffres" onprev={() => (vaultPage = Math.max(1, vaultPage - 1))} onnext={() => (vaultPage += 1)} />
+    <Pagination page={1} pageSize={app.vaultPage?.limit ?? 10} loaded={(app.vaultSets || []).length} total={app.vaultPage?.total ?? (app.vaultSets || []).length} hasMore={!!app.vaultPage?.hasMore} loading={!!app.sectionLoading?.vault} label="coffres" onloadmore={() => actions.loadMoreVault()} />
   {/if}
 </section>
 

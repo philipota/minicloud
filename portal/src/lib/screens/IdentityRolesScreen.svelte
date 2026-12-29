@@ -12,13 +12,12 @@
   let roleOpen = $state(false);
   let assign = $state({ principalUid: "", role: "reader", scopeType: "tenant", scopeUid: "" });
   let roleDraft = $state({ name: "", permissions: "resources/read" });
-  let assignmentsPage = $state(1);
   let rolesPage = $state(1);
   const rolesPageSize = 10;
-  const pagedAssignments = $derived((app.assignments || []).slice((assignmentsPage - 1) * rolesPageSize, assignmentsPage * rolesPageSize));
+  // The role catalog /api/v1/roles is bounded (built-ins + tenant custom roles)
+  // and not server-paginated; assignments are paginated by the API.
   const pagedRoles = $derived((app.roles || []).slice((rolesPage - 1) * rolesPageSize, rolesPage * rolesPageSize));
   $effect(() => {
-    if (assignmentsPage > 1 && (assignmentsPage - 1) * rolesPageSize >= (app.assignments || []).length) assignmentsPage = 1;
     if (rolesPage > 1 && (rolesPage - 1) * rolesPageSize >= (app.roles || []).length) rolesPage = 1;
   });
   const tabs = [{ id: "assignments", label: "Attributions" }, { id: "roles", label: "Rôles" }];
@@ -67,7 +66,7 @@
       <div class="table-wrap"><table class="table">
         <thead><tr><th>Bénéficiaire</th><th>Rôle</th><th>Portée</th><th></th></tr></thead>
         <tbody>
-          {#each pagedAssignments as a}
+          {#each app.assignments as a}
             <tr>
               <td>{principalLabel(a.principalUid)}</td>
               <td><span class="tag">{a.role}</span></td>
@@ -77,7 +76,7 @@
           {/each}
         </tbody>
       </table></div>
-      <Pagination page={assignmentsPage} pageSize={rolesPageSize} total={(app.assignments || []).length} label="attributions" onprev={() => (assignmentsPage = Math.max(1, assignmentsPage - 1))} onnext={() => (assignmentsPage += 1)} />
+      <Pagination page={1} pageSize={app.assignmentsPage?.limit ?? 10} loaded={(app.assignments || []).length} total={app.assignmentsPage?.total ?? (app.assignments || []).length} hasMore={!!app.assignmentsPage?.hasMore} loading={!!app.sectionLoading?.identityRoles} label="attributions" onloadmore={() => actions.loadMoreAssignments()} />
     {/if}
   </section>
 {:else}

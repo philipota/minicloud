@@ -178,16 +178,22 @@ func activityPageMeta(resp map[string]any, prefix string, page pageRequest, coun
 		return
 	}
 	hasMore := page.Offset+count < total
+	nextCursor := ""
+	if hasMore {
+		nextCursor = encodePageCursor(page.Offset + count)
+		resp[prefix+"NextCursor"] = nextCursor
+	}
 	resp[prefix+"Total"] = total
 	resp[prefix+"HasMore"] = hasMore
 	resp[prefix+"Limit"] = page.Limit
 	resp[prefix+"Offset"] = page.Offset
-	if hasMore {
-		resp[prefix+"NextCursor"] = encodePageCursor(page.Offset + count)
+	pageMeta := map[string]any{
+		"limit": page.Limit, "offset": page.Offset, "total": total, "count": count, "hasMore": hasMore,
 	}
-	resp[prefix+"Page"] = map[string]any{
-		"limit": page.Limit, "offset": page.Offset, "count": count, "hasMore": hasMore,
+	if nextCursor != "" {
+		pageMeta["nextCursor"] = nextCursor
 	}
+	resp[prefix+"Page"] = pageMeta
 }
 
 func (s *Server) handleTenantResourceActivity(w http.ResponseWriter, r *http.Request) {

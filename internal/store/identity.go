@@ -250,7 +250,7 @@ func (s *Store) GetServicePrincipalByName(ctx context.Context, tenantUID, name s
 }
 
 func (s *Store) ListPrincipals(ctx context.Context, tenantUID string) ([]domain.Principal, error) {
-	rows, err := s.client.Principal.Query().Where(principal.TenantUIDEQ(tenantUID)).Order(principal.ByKind(), principal.ByName()).All(ctx)
+	rows, err := s.client.Principal.Query().Where(principal.TenantUIDEQ(tenantUID)).Order(principal.ByKind(), principal.ByName(), principal.ByUID()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -305,7 +305,7 @@ func (s *Store) CreateRoleAssignment(ctx context.Context, a domain.RoleAssignmen
 }
 
 func (s *Store) ListRoleAssignmentsFor(ctx context.Context, principalUID string) ([]domain.RoleAssignment, error) {
-	rows, err := s.client.RoleAssignment.Query().Where(roleassignment.PrincipalUIDEQ(principalUID)).All(ctx)
+	rows, err := s.client.RoleAssignment.Query().Where(roleassignment.PrincipalUIDEQ(principalUID)).Order(roleassignment.ByUID()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -319,7 +319,7 @@ func (s *Store) ListRoleAssignmentsFor(ctx context.Context, principalUID string)
 func (s *Store) ListRoleAssignments(ctx context.Context, tenantUID string) ([]domain.RoleAssignment, error) {
 	rows, err := s.client.RoleAssignment.Query().Where(
 		roleassignment.Or(roleassignment.TenantUIDEQ(tenantUID), roleassignment.TenantUIDEQ("")),
-	).All(ctx)
+	).Order(roleassignment.ByUID()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -996,7 +996,7 @@ func (s *Store) CreateGroup(ctx context.Context, tenantUID, name string) (domain
 func (s *Store) ListGroups(ctx context.Context, tenantUID string) ([]domain.Principal, error) {
 	rows, err := s.client.Principal.Query().Where(
 		principal.TenantUIDEQ(tenantUID), principal.KindEQ("group"),
-	).Order(principal.ByName()).All(ctx)
+	).Order(principal.ByName(), principal.ByUID()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -1325,7 +1325,7 @@ func (s *Store) FindLocalUserByIdentifier(ctx context.Context, tenantUID, identi
 
 func (s *Store) ListManagedIdentities(ctx context.Context, tenantUID string) ([]domain.ManagedIdentity, error) {
 	rows, err := s.client.ManagedIdentity.Query().Where(managedidentity.TenantUIDEQ(tenantUID)).
-		Order(managedidentity.ByCreatedAt()).All(ctx)
+		Order(managedidentity.ByCreatedAt(), managedidentity.ByPrincipalUID()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
