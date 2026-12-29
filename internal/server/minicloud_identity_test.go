@@ -27,6 +27,11 @@ func TestMiniCloudIdentityOIDCFlowDirectoryUsersAndSSO(t *testing.T) {
 	if st != 201 || created["hasPassword"] != true || created["secretHash"] != nil {
 		t.Fatalf("create local user=%d %v", st, created)
 	}
+	// Rotate the security stamp so the store-backed authorization code path
+	// must reload it before creating the portal web session.
+	if _, err := e.st.RotateSecurityStamp(t.Context(), created["uid"].(string)); err != nil {
+		t.Fatalf("rotate security stamp: %v", err)
+	}
 	if st, _, _ = e.do("POST", "/api/v1/tenants/acme/directory/users", e.readerToken, map[string]any{"name": "Nope", "email": "nope@local.test", "password": "password123"}, nil); st != 403 {
 		t.Fatalf("reader create local user=%d", st)
 	}
