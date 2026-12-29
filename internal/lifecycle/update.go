@@ -51,8 +51,16 @@ func (m *Manager) Update(ctx context.Context, opts InstallOptions) (Status, erro
 	if err != nil {
 		return Status{}, fmt.Errorf("MiniCloud n'est pas installé dans %s: %w", prefix, err)
 	}
+	oldParsed, _ := database.Parse(existing.DatabaseMode)
+	newCfg := opts.configFrom(&existing)
+	newParsed, parseErr := database.Parse(newCfg.DatabaseMode)
+	if parseErr == nil && oldParsed.Requested != newParsed.Requested {
+		// A database engine migration (sqlite -> managed PostgreSQL/MariaDB)
+		// needs the logical export/import transaction implemented by Install.
+		return m.Install(ctx, opts)
+	}
 	oldCfg := existing
-	cfg := opts.configFrom(&existing)
+	cfg := newCfg
 	oldBootstrapRaw, oldBootstrapErr := os.ReadFile(filepath.Join(cfg.StateDir, "bootstrap.json"))
 	oldCurrent, _ := currentVersionLink(prefix, "current")
 	if oldCurrent == "" {

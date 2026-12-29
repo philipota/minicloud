@@ -464,6 +464,18 @@ func TestUpdateAppliesConfigurationChanges(t *testing.T) {
 	}
 }
 
+func TestUpdateDatabaseModeDelegatesToInstallMigration(t *testing.T) {
+	dir := t.TempDir()
+	prefix := filepath.Join(dir, "opt")
+	if err := SaveInstallConfig(InstallConfig{Prefix: prefix, StateDir: filepath.Join(dir, "state"), Version: "1.0.0", DatabaseMode: "postgresql"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := (&Manager{Runner: &fakeRunner{}}).Update(context.Background(), InstallOptions{Prefix: prefix, DatabaseMode: "sqlite", NoSystemd: true})
+	if err == nil || !strings.Contains(err.Error(), "non supporté") {
+		t.Fatalf("Update must delegate mode switch to Install migration validation, got %v", err)
+	}
+}
+
 func TestUpdateSameLocalArchiveRefused(t *testing.T) {
 	dir := t.TempDir()
 	a1 := makeRelease(t, filepath.Join(dir, "r1"), "1.0.0")
