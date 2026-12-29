@@ -403,26 +403,39 @@ func (s *Server) applySharedServiceConfigUpdate(w http.ResponseWriter, r *http.R
 		writeErr(w, 422, "validation_error", err.Error(), nil)
 		return nil, false
 	}
-	configs, currentVersion, err := s.loadSharedServiceConfigs(r.Context(), tenantUID)
-	if err != nil {
-		writeErr(w, 500, "internal_error", "lecture de la configuration impossible", nil)
-		return nil, false
+	ifMatch := strings.Trim(r.Header.Get("If-Match"), `"`)
+	var target map[string]any
+	var version int64
+	var saveErr error
+	for attempt := 0; attempt < 5; attempt++ {
+		configs, currentVersion, loadErr := s.loadSharedServiceConfigs(r.Context(), tenantUID)
+		if loadErr != nil {
+			writeErr(w, 500, "internal_error", "lecture de la configuration impossible", nil)
+			return nil, false
+		}
+		target = cloneSharedServiceConfig(configs[serviceID])
+		for key, value := range payload {
+			target[key] = cloneSharedConfigValue(value)
+		}
+		configs[serviceID] = target
+		expectVersion := currentVersion
+		if ifMatch != "" {
+			expectVersion = parseInt(ifMatch)
+		}
+		version, saveErr = s.saveSharedServiceConfigs(r.Context(), tenantUID, configs, expectVersion, p.UID)
+		if saveErr == nil {
+			break
+		}
+		if ifMatch == "" && (errors.Is(saveErr, store.ErrStaleGeneration) || errors.Is(saveErr, store.ErrConflict)) {
+			continue
+		}
+		break
 	}
-	target := cloneSharedServiceConfig(configs[serviceID])
-	for key, value := range payload {
-		target[key] = cloneSharedConfigValue(value)
-	}
-	configs[serviceID] = target
-	expectVersion := currentVersion
-	if tag := strings.Trim(r.Header.Get("If-Match"), `"`); tag != "" {
-		expectVersion = parseInt(tag)
-	}
-	version, err := s.saveSharedServiceConfigs(r.Context(), tenantUID, configs, expectVersion, p.UID)
-	if errors.Is(err, store.ErrStaleGeneration) || errors.Is(err, store.ErrConflict) {
+	if errors.Is(saveErr, store.ErrStaleGeneration) || errors.Is(saveErr, store.ErrConflict) {
 		writeErr(w, 409, "conflict", "version obsolète", nil)
 		return nil, false
 	}
-	if err != nil {
+	if saveErr != nil {
 		writeErr(w, 500, "internal_error", "enregistrement de la configuration impossible", nil)
 		return nil, false
 	}

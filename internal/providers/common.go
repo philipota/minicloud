@@ -92,7 +92,7 @@ func (p *simpleProvider) plan(name string) (catalog.Plan, bool) {
 func retryTransient(ctx context.Context, fn func() error) error {
 	var err error
 	delay := 200 * time.Millisecond
-	for attempt := 0; attempt < 15; attempt++ {
+	for attempt := 0; attempt < 45; attempt++ {
 		if err = fn(); err == nil {
 			return nil
 		}
