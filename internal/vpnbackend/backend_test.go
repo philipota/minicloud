@@ -211,7 +211,7 @@ func TestPeerLifecycleIsolationAndCommands(t *testing.T) {
 	if rec := request(t, handler, http.MethodPost, ownerB, "vpn-test-token", map[string]any{"publicKey": "not-a-key"}); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("invalid key=%d want 422", rec.Code)
 	}
-	if rec := request(t, handler, http.MethodPost, ownerB, "vpn-test-token", map[string]any{"publicKey": generateTestPublicKey(t), "expiresAt": time.Now().Add(-time.Hour).UTC()}); rec.Code != http.StatusUnprocessableEntity {
+	if rec := request(t, handler, http.MethodPost, ownerB, "vpn-test-token", map[string]any{"publicKey": generateTestPublicKey(t), "expiresAt": time.Date(2026, 12, 29, 11, 0, 0, 0, time.UTC)}); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("past expiry=%d want 422", rec.Code)
 	}
 	if rec := request(t, handler, http.MethodPost, ownerB, "vpn-test-token", map[string]any{"publicKey": generateTestPublicKey(t), "name": "bad\nname"}); rec.Code != http.StatusUnprocessableEntity {

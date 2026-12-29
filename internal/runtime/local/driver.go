@@ -523,7 +523,7 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	}
 	uid, gid := parseUserSpec(spec.User, d.owner.UID, d.owner.GID)
 	sidecarBin := ""
-	if !spec.DisableIdentitySidecar || len(spec.TCPTLSBridges) > 0 || tlsEnabled {
+	if !spec.DisableIdentitySidecar || len(spec.TCPTLSBridges) > 0 || tlsEnabled || strings.TrimSpace(spec.MountSidecarBinary) != "" {
 		var sidecarErr error
 		sidecarBin, sidecarErr = d.sidecarBinary()
 		if sidecarErr != nil {

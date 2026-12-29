@@ -105,6 +105,11 @@ func validateLocalSpec(spec cloudruntime.ServiceSpec) error {
 			return err
 		}
 	}
+	if spec.MountSidecarBinary != "" {
+		if err := validateMountTarget("chemin binaire sidecar", spec.MountSidecarBinary); err != nil {
+			return err
+		}
+	}
 	for _, f := range spec.Files {
 		if err := validateMountTarget("chemin de fichier", f.Path); err != nil {
 			return err

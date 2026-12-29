@@ -321,6 +321,22 @@ enregistre le handler `directory-sync-shared` :
   `MINICLOUD_VPN_ALLOWED_IPS`, `MINICLOUD_VPN_MAX_PEERS`,
   `MINICLOUD_VPN_KEEPALIVE` et `MINICLOUD_VPN_BEARER_TOKEN`. Sans configuration, les
   routes peers répondent `503 shared_service_unavailable`.
+- Mode backend embarqué (recommandé pour une installation complète) :
+  `MINICLOUD_VPN_EMBEDDED=true` déploie le backend comme un pod MiniCloud
+  standard géré par le runtime local (unité `minicloud-<uuid>.service`, pod
+  `minicloud-<uuid>-pod`, conteneur applicatif `minicloud-<uuid>` lancé par
+  `minicloud-sidecar vpn-backend`, sidecars MSI et TLS standard). L'UUID est
+  généré et persisté dans `<state-dir>/platform-vpn.json` (ou fourni par
+  `MINICLOUD_VPN_RESOURCE_UID`). Le port UDP 51820 est publié directement
+  (`NoTLS`) et l'API interne n'écoute que sur `127.0.0.1:18090` en TLS CA
+  MiniCloud via le sidecar TLS ; le jeton Bearer est généré et stocké chiffré
+  dans le coffre de secrets de la plateforme. `MINICLOUD_VPN_ENDPOINT`,
+  `MINICLOUD_VPN_SERVER_PUBLIC_KEY`, `MINICLOUD_VPN_DNS`,
+  `MINICLOUD_VPN_ALLOWED_IPS`, `MINICLOUD_VPN_MAX_PEERS` et
+  `MINICLOUD_VPN_KEEPALIVE` restent requis. En cas de changement d'UUID,
+  l'ancien pod est supprimé via le runtime ; un pod inchangé déjà actif n'est
+  pas redéployé. Le mode externe `MINICLOUD_VPN_BACKEND_URL` reste compatible
+  lorsque `MINICLOUD_VPN_EMBEDDED` n'est pas activé.
 - Backend conforme inclus dans `minicloud-sidecar vpn-backend` (contrat REST
   `/api/v1/health`, `/api/v1/accounts/{externalID}`, `/api/v1/tenants/{tenant}/principals/{principal}/peers`) :
   il authentifie les appels par jeton Bearer (`VPN_BACKEND_TOKEN` ou

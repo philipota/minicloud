@@ -31,10 +31,10 @@ func envCSV(key string) []string {
 	return out
 }
 
-// RuntimeFromEnv wires the shared-service adapters from the deployment
-// environment. It returns (nil, nil) when no adapter is configured and
-// propagates adapter configuration errors without exposing secrets.
-func RuntimeFromEnv() (*Runtime, error) {
+// RuntimeConfigFromEnv builds the shared-service adapter configuration from
+// the deployment environment. Callers that inject an embedded backend can
+// override a service block before passing it to NewRuntime.
+func RuntimeConfigFromEnv() RuntimeConfig {
 	cfg := RuntimeConfig{
 		Chat: ChatConfig{
 			HTTP:   HTTPOptions{BaseURL: envTrim("MINICLOUD_CHAT_BACKEND_URL"), BearerToken: envTrim("MINICLOUD_CHAT_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_CHAT_CA_PEM"))},
@@ -56,7 +56,7 @@ func RuntimeFromEnv() (*Runtime, error) {
 			HTTP: HTTPOptions{BaseURL: envTrim("MINICLOUD_GIT_BACKEND_URL"), BearerToken: envTrim("MINICLOUD_GIT_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_GIT_CA_PEM"))},
 		},
 		VPN: VPNConfig{
-			HTTP:            HTTPOptions{BaseURL: envTrim("MINICLOUD_VPN_BACKEND_URL"), BearerToken: envTrim("MINICLOUD_VPN_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_VPN_CA_PEM"))},
+			HTTP:            HTTPOptions{BaseURL: envTrim("MINICLOUD_VPN_BACKEND_URL"), BearerToken: envTrim("MINICLOUD_VPN_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_VPN_CA_PEM")), CAFile: envTrim("MINICLOUD_VPN_CA_FILE")},
 			Endpoint:        envTrim("MINICLOUD_VPN_ENDPOINT"),
 			ServerPublicKey: envTrim("MINICLOUD_VPN_SERVER_PUBLIC_KEY"),
 			DNS:             envCSV("MINICLOUD_VPN_DNS"),
@@ -69,7 +69,14 @@ func RuntimeFromEnv() (*Runtime, error) {
 	if n, ok := envBoolInt("MINICLOUD_VPN_KEEPALIVE"); ok {
 		cfg.VPN.PersistentKeepalive = n
 	}
-	rt, err := NewRuntime(cfg)
+	return cfg
+}
+
+// RuntimeFromEnv wires the shared-service adapters from the deployment
+// environment. It returns (nil, nil) when no adapter is configured and
+// propagates adapter configuration errors without exposing secrets.
+func RuntimeFromEnv() (*Runtime, error) {
+	rt, err := NewRuntime(RuntimeConfigFromEnv())
 	if err != nil {
 		return nil, err
 	}

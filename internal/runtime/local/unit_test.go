@@ -367,3 +367,24 @@ func TestRenderUnitTCPTLSBridgeUsesSidecarBinaryAndTrustBundle(t *testing.T) {
 		"ExecStart=",
 	})
 }
+
+func TestRenderUnitMountsSidecarBinaryForAppEntrypoint(t *testing.T) {
+	spec := fullUnitSpec()
+	spec.MountSidecarBinary = "/usr/local/bin/minicloud-sidecar"
+	spec.Command = []string{"/usr/local/bin/minicloud-sidecar"}
+	spec.Args = []string{"vpn-backend"}
+	unit := renderTestUnit(t, spec, true, true)
+	for _, want := range []string{
+		"--volume /usr/local/bin/minicloud-sidecar:/usr/local/bin/minicloud-sidecar:ro,z",
+		"--entrypoint /usr/local/bin/minicloud-sidecar docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57 vpn-backend",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("unit missing %q:\n%s", want, unit)
+		}
+	}
+	bad := fullUnitSpec()
+	bad.MountSidecarBinary = "relative/path"
+	if _, err := renderUnit(unitConfig{PodmanBin: "/usr/bin/podman", Spec: bad, UID: 1, GID: 1, HostPorts: unitHostPorts(), EnvFile: "/state/env", FilesDir: "/state/files", DataDir: "/state/data", Secrets: buildSecretPlan(bad.ResourceUID, bad)}); err == nil {
+		t.Fatal("relative sidecar binary mount accepted")
+	}
+}
