@@ -173,6 +173,7 @@ func TestBootstrapExposesIngressDNSConfig(t *testing.T) {
 		StateDir: dir, ListenAddr: "127.0.0.1:9443", PublicURL: "https://cloud.example",
 		DNSListen: "127.0.0.1:15353", IngressHTTPListen: "127.0.0.1:18080", IngressHTTPSListen: "127.0.0.1:18443",
 		ACMEEmail: "admin@example.test", TLSCertFile: "/etc/minicloud/cert.pem", TLSKeyFile: "/etc/minicloud/key.pem", PublicIP: "203.0.113.10",
+		DNSProvidersFile: "/etc/minicloud/dns-providers.json",
 	})
 	if err != nil || res.ListenAddr != "127.0.0.1:9443" {
 		t.Fatalf("bootstrap=%+v err=%v", res, err)
@@ -181,7 +182,7 @@ func TestBootstrapExposesIngressDNSConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.ListenAddr != "127.0.0.1:9443" || cfg.DNSListen != "127.0.0.1:15353" || cfg.IngressHTTPListen != "127.0.0.1:18080" || cfg.IngressHTTPSListen != "127.0.0.1:18443" || cfg.ACMEEmail != "admin@example.test" || cfg.PublicIP != "203.0.113.10" {
+	if cfg.ListenAddr != "127.0.0.1:9443" || cfg.DNSListen != "127.0.0.1:15353" || cfg.IngressHTTPListen != "127.0.0.1:18080" || cfg.IngressHTTPSListen != "127.0.0.1:18443" || cfg.ACMEEmail != "admin@example.test" || cfg.PublicIP != "203.0.113.10" || cfg.DNSProvidersFile != "/etc/minicloud/dns-providers.json" {
 		t.Fatalf("config=%+v", cfg)
 	}
 }

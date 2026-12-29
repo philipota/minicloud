@@ -319,12 +319,24 @@ enregistre le handler `directory-sync-shared` :
 - Configuration serveur : adaptateur injecté ou `MINICLOUD_VPN_BACKEND_URL`,
   `MINICLOUD_VPN_ENDPOINT`, `MINICLOUD_VPN_SERVER_PUBLIC_KEY`, `MINICLOUD_VPN_DNS`,
   `MINICLOUD_VPN_ALLOWED_IPS`, `MINICLOUD_VPN_MAX_PEERS`,
-  `MINICLOUD_VPN_KEEPALIVE`. Sans configuration, les routes peers répondent `503
-  shared_service_unavailable`.
+  `MINICLOUD_VPN_KEEPALIVE` et `MINICLOUD_VPN_BEARER_TOKEN`. Sans configuration, les
+  routes peers répondent `503 shared_service_unavailable`.
+- Backend conforme inclus dans `minicloud-sidecar vpn-backend` (contrat REST
+  `/api/v1/health`, `/api/v1/accounts/{externalID}`, `/api/v1/tenants/{tenant}/principals/{principal}/peers`) :
+  il authentifie les appels par jeton Bearer (`VPN_BACKEND_TOKEN` ou
+  `VPN_BACKEND_TOKEN_FILE`), persiste les pairs uniquement par clé publique dans un
+  état 0600, applique les pairs et les règles NAT/forwarding via `ip`, `wg` et
+  `iptables` (ou `iptables-nft` avec `VPN_WG_IPTABLES`). Variables : `VPN_BACKEND_LISTEN`,
+  `VPN_DATA_DIR`, `VPN_WG_INTERFACE`, `VPN_WG_LISTEN_PORT`, `VPN_WG_ADDRESS`,
+  `VPN_WG_PRIVATE_KEY_FILE`, `VPN_WG_EGRESS_INTERFACE`, `VPN_WG_NAT`. Il ne reçoit ni
+  ne stocke jamais les clés privées des clients ; les pairs expirés sont révoqués
+  automatiquement. Le service doit écouter sur la boucle locale (`127.0.0.1` ou un pont
+  interne) et le port UDP WireGuard seul doit être publié.
 - Surfaces : CLI `minicloudctl platform vpn status`, `platform vpn peers
   list|create|config|revoke`, `platform shared-accounts --service vpn`, portail
   **Plateforme → Services MiniCloud → MiniCloud VPN** (état, pairs, configuration,
-  révocation), Terraform `minicloud_vpn_peer` et data source `minicloud_vpn_peers`.
+  QR code et téléchargement `.conf`, révocation), Terraform `minicloud_vpn_peer` et
+  data source `minicloud_vpn_peers`.
 
 ## Permissions et administration
 
