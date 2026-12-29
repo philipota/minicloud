@@ -323,11 +323,15 @@ enregistre le handler `directory-sync-shared` :
   routes peers répondent `503 shared_service_unavailable`.
 - Mode backend embarqué (recommandé pour une installation complète) :
   `MINICLOUD_VPN_EMBEDDED=true` déploie le backend comme un pod MiniCloud
-  standard géré par le runtime local (unité `minicloud-<uuid>.service`, pod
-  `minicloud-<uuid>-pod`, conteneur applicatif `minicloud-<uuid>` lancé par
-  `minicloud-sidecar vpn-backend`, sidecars MSI et TLS standard). L'UUID est
-  généré et persisté dans `<state-dir>/platform-vpn.json` (ou fourni par
-  `MINICLOUD_VPN_RESOURCE_UID`). Le port UDP 51820 est publié directement
+  standard géré par le runtime local, aux noms lisibles par l'ops :
+  unité `minicloud-saas-global-vpn-backend-<uid-court>.service`, pod
+  `minicloud-saas-global-vpn-backend-<uid-court>-pod`, conteneur applicatif
+  `minicloud-saas-global-vpn-backend-<uid-court>` lancé par
+  `minicloud-sidecar vpn-backend`, sidecars MSI `...-msi` et TLS `...-tls`, et
+  volumes sous
+  `<state-dir>/pods/saas/global/vpn-backend-<uid-court>/volumes/data`.
+  L'UUID est généré et persisté dans `<state-dir>/platform-vpn.json` (ou fourni
+  par `MINICLOUD_VPN_RESOURCE_UID`). Le port UDP 51820 est publié directement
   (`NoTLS`) et l'API interne n'écoute que sur `127.0.0.1:18090` en TLS CA
   MiniCloud via le sidecar TLS ; le jeton Bearer est généré et stocké chiffré
   dans le coffre de secrets de la plateforme. `MINICLOUD_VPN_ENDPOINT`,
