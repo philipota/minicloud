@@ -117,7 +117,7 @@ func resourceHostInstallationCreate(ctx context.Context, d *schema.ResourceData,
 	if diags := hostInstallationApply(ctx, d, t, "install"); diags.HasError() {
 		return diags
 	}
-	if err := hostInstallationReconcileService(ctx, t, d.Get("systemd").(bool), d.Get("service_state").(string)); err != nil {
+	if err := hostInstallationReconcileService(ctx, t, d.Get("systemd").(bool), d.Get("rootless").(bool), d.Get("service_state").(string)); err != nil {
 		return diag.FromErr(err)
 	}
 	return nil
@@ -135,7 +135,7 @@ func resourceHostInstallationUpdate(ctx context.Context, d *schema.ResourceData,
 	if diags := hostInstallationApply(ctx, d, t, "update"); diags.HasError() {
 		return diags
 	}
-	if err := hostInstallationReconcileService(ctx, t, d.Get("systemd").(bool), d.Get("service_state").(string)); err != nil {
+	if err := hostInstallationReconcileService(ctx, t, d.Get("systemd").(bool), d.Get("rootless").(bool), d.Get("service_state").(string)); err != nil {
 		return diag.FromErr(err)
 	}
 	return nil
@@ -229,11 +229,12 @@ func resourceHostInstallationDelete(ctx context.Context, d *schema.ResourceData,
 	}
 	removeState := d.Get("remove_state_on_destroy").(bool)
 	systemd := d.Get("systemd").(bool)
+	rootless := d.Get("rootless").(bool)
 	if err := hostInstallationDelete(ctx, t,
 		hostInstallationAttr(d, "prefix", defaultHostPrefix),
 		hostInstallationAttr(d, "state_dir", defaultHostStateDir),
 		hostInstallationAttr(d, "systemd_dir", defaultHostSystemdDir),
-		systemd, removeState); err != nil {
+		systemd, rootless, removeState); err != nil {
 		return diag.FromErr(err)
 	}
 	d.SetId("")
@@ -487,23 +488,30 @@ func mapServiceState(raw string) string {
 // service_state using controlled systemctl operations (argv only, no shell
 // interpolation). With systemd=false there is no unit to control, so it is a
 // no-op; service_state = "running" is already rejected without systemd.
-func hostInstallationReconcileService(ctx context.Context, t host.Transport, systemd bool, serviceState string) error {
+func hostInstallationSystemctlArgs(rootless bool, args ...string) []string {
+	if rootless {
+		return append([]string{"--user"}, args...)
+	}
+	return args
+}
+
+func hostInstallationReconcileService(ctx context.Context, t host.Transport, systemd, rootless bool, serviceState string) error {
 	if !systemd {
 		return nil
 	}
 	switch serviceState {
 	case "running":
-		if _, err := t.Run(ctx, "systemctl", "enable", "minicloudd.service"); err != nil {
+		if _, err := t.Run(ctx, "systemctl", hostInstallationSystemctlArgs(rootless, "enable", "minicloudd.service")...); err != nil {
 			return fmt.Errorf("systemctl enable minicloudd.service: %w", err)
 		}
-		if _, err := t.Run(ctx, "systemctl", "start", "minicloudd.service"); err != nil {
+		if _, err := t.Run(ctx, "systemctl", hostInstallationSystemctlArgs(rootless, "start", "minicloudd.service")...); err != nil {
 			return fmt.Errorf("systemctl start minicloudd.service: %w", err)
 		}
 	case "stopped":
-		if _, err := t.Run(ctx, "systemctl", "stop", "minicloudd.service"); err != nil {
+		if _, err := t.Run(ctx, "systemctl", hostInstallationSystemctlArgs(rootless, "stop", "minicloudd.service")...); err != nil {
 			return fmt.Errorf("systemctl stop minicloudd.service: %w", err)
 		}
-		if _, err := t.Run(ctx, "systemctl", "disable", "minicloudd.service"); err != nil {
+		if _, err := t.Run(ctx, "systemctl", hostInstallationSystemctlArgs(rootless, "disable", "minicloudd.service")...); err != nil {
 			return fmt.Errorf("systemctl disable minicloudd.service: %w", err)
 		}
 	default:
@@ -514,10 +522,10 @@ func hostInstallationReconcileService(ctx context.Context, t host.Transport, sys
 
 // hostInstallationDelete stops/disables the service and removes the release
 // links, unit, and prefix; the state directory is removed only when requested.
-func hostInstallationDelete(ctx context.Context, t host.Transport, prefix, stateDir, systemdDir string, systemd bool, removeState bool) error {
+func hostInstallationDelete(ctx context.Context, t host.Transport, prefix, stateDir, systemdDir string, systemd, rootless, removeState bool) error {
 	if systemd {
-		_, _ = t.Run(ctx, "systemctl", "stop", "minicloudd.service")
-		_, _ = t.Run(ctx, "systemctl", "disable", "minicloudd.service")
+		_, _ = t.Run(ctx, "systemctl", hostInstallationSystemctlArgs(rootless, "stop", "minicloudd.service")...)
+		_, _ = t.Run(ctx, "systemctl", hostInstallationSystemctlArgs(rootless, "disable", "minicloudd.service")...)
 		if err := t.RemoveAll(ctx, filepath.Join(systemdDir, "minicloudd.service")); err != nil {
 			return err
 		}
