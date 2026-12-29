@@ -180,12 +180,20 @@ func (p *dbstudioProvider) sqlBridges(ctx context.Context, r domain.Resource, _ 
 		}
 		serverName := dbStudioOutputString(item.Outputs, "internalHost", "localhost")
 		sum := sha256.Sum256([]byte(item.UID))
+		var alpn []string
+		kind := strings.ToLower(strings.TrimSpace(item.Type))
+		if kind == "postgresql" || kind == "postgres" {
+			// PostgreSQL 17 direct-TLS accepts the connection only with the
+			// postgresql ALPN protocol when no SSLRequest precedes the handshake.
+			alpn = []string{"postgresql"}
+		}
 		bridges = append(bridges, cloudruntime.TCPTLSBridge{
 			Name:       "sql-" + hex.EncodeToString(sum[:4]),
 			ListenPort: port,
 			TargetHost: cloudruntime.RootlessHostLoopbackAddr,
 			TargetPort: port,
 			ServerName: serverName,
+			ALPN:       alpn,
 		})
 		seenPorts[port] = true
 	}

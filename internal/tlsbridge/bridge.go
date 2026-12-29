@@ -24,6 +24,7 @@ const (
 	EnvTarget     = "MINICLOUD_TLS_BRIDGE_TARGET"
 	EnvServerName = "MINICLOUD_TLS_BRIDGE_SERVER_NAME"
 	EnvCAFile     = "MINICLOUD_TLS_BRIDGE_CA_FILE"
+	EnvALPN       = "MINICLOUD_TLS_BRIDGE_ALPN"
 )
 
 // Config describes one plaintext-in / TLS-out L4 bridge.
@@ -32,6 +33,7 @@ type Config struct {
 	Target     string
 	ServerName string
 	CAFile     string
+	ALPN       []string
 }
 
 func (c Config) validate() error {
@@ -126,6 +128,7 @@ func (b *Bridge) handle(ctx context.Context, raw net.Conn) {
 		MinVersion: tls.VersionTLS12,
 		RootCAs:    pool,
 		ServerName: strings.TrimSpace(b.cfg.ServerName),
+		NextProtos: append([]string(nil), b.cfg.ALPN...),
 	}}
 	upstream, err := tlsDialer.DialContext(dialCtx, "tcp", b.cfg.Target)
 	if err != nil {
@@ -152,11 +155,18 @@ func (b *Bridge) handle(ctx context.Context, raw net.Conn) {
 
 // RunFromEnv starts the bridge from the sidecar environment.
 func RunFromEnv(ctx context.Context) error {
+	var alpn []string
+	for _, raw := range strings.Split(os.Getenv(EnvALPN), ",") {
+		if value := strings.TrimSpace(raw); value != "" {
+			alpn = append(alpn, value)
+		}
+	}
 	b, err := New(Config{
 		Listen:     strings.TrimSpace(os.Getenv(EnvListen)),
 		Target:     strings.TrimSpace(os.Getenv(EnvTarget)),
 		ServerName: strings.TrimSpace(os.Getenv(EnvServerName)),
 		CAFile:     strings.TrimSpace(os.Getenv(EnvCAFile)),
+		ALPN:       alpn,
 	})
 	if err != nil {
 		return err

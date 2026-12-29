@@ -472,7 +472,7 @@ func tlsBridgeArgs(cfg unitConfig, pod string, bridge cloudruntime.TCPTLSBridge,
 	names := deploymentNamesFor(cfg.Spec)
 	args := []string{"run", "-d", "--pod", pod, "--name", names.bridgeName(bridge.Name)}
 	args = append(args, deploymentLabels(names, cfg.Spec.ResourceUID, "tls-bridge")...)
-	return append(args,
+	args = append(args,
 		"--pull=missing", "--restart=always", "--cap-drop=ALL",
 		"--user", fmt.Sprintf("%d:%d", cfg.OwnerUID, cfg.OwnerGID),
 		"--memory", "64m", "--cpus", "0.050",
@@ -480,6 +480,11 @@ func tlsBridgeArgs(cfg unitConfig, pod string, bridge cloudruntime.TCPTLSBridge,
 		"--env", tlsbridge.EnvTarget+"="+target,
 		"--env", tlsbridge.EnvServerName+"="+strings.TrimSpace(bridge.ServerName),
 		"--env", tlsbridge.EnvCAFile+"=/etc/minicloud/ca/"+filepath.Base(trust),
+	)
+	if len(bridge.ALPN) > 0 {
+		args = append(args, "--env", tlsbridge.EnvALPN+"="+strings.Join(bridge.ALPN, ","))
+	}
+	return append(args,
 		"--volume", binary+":"+tlssidecar.BinaryPath+":"+binaryOpt,
 		"--volume", trust+":/etc/minicloud/ca/"+filepath.Base(trust)+":"+binaryOpt,
 		"--entrypoint", tlssidecar.BinaryPath,

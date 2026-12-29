@@ -74,11 +74,12 @@ type Sidecar struct {
 // The runtime mounts the platform sidecar binary and internal trust bundle and
 // starts the bridge inside the same pod namespace as the application container.
 type TCPTLSBridge struct {
-	Name       string `json:"name"`
-	ListenPort int    `json:"listenPort"`
-	TargetHost string `json:"targetHost"`
-	TargetPort int    `json:"targetPort"`
-	ServerName string `json:"serverName"`
+	Name       string   `json:"name"`
+	ListenPort int      `json:"listenPort"`
+	TargetHost string   `json:"targetHost"`
+	TargetPort int      `json:"targetPort"`
+	ServerName string   `json:"serverName"`
+	ALPN       []string `json:"alpn,omitempty"`
 }
 
 type ServiceSpec struct {

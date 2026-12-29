@@ -128,7 +128,7 @@ func TestDBStudioProviderDeploysStudioWithGovernancePostgres(t *testing.T) {
 		t.Fatalf("expected SQL bridges in studio spec: %+v", spec)
 	}
 	bridge := spec.TCPTLSBridges[0]
-	if bridge.ListenPort != 15432 || bridge.TargetHost != "169.254.1.2" || bridge.TargetPort != 15432 || bridge.ServerName != "dbstudio_db.prod.acme.home.lab" {
+	if bridge.ListenPort != 15432 || bridge.TargetHost != "169.254.1.2" || bridge.TargetPort != 15432 || bridge.ServerName != "dbstudio_db.prod.acme.home.lab" || len(bridge.ALPN) != 1 || bridge.ALPN[0] != "postgresql" {
 		t.Fatalf("unexpected SQL bridge: %+v", bridge)
 	}
 	if spec.Env["NEXT_PUBLIC_AUTH_PROVIDER"] != "oidc" || spec.Env["OIDC_CLIENT_ID"] != "minicloud-dbstudio" ||
