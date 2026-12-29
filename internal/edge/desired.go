@@ -17,13 +17,20 @@ import (
 )
 
 type DesiredOptions struct {
-	PublicURL            string
-	InternalDomain       string
-	InternalUpstreamHost string
-	InternalUpstreamPort int
-	ACMEEmail            string
-	TrustedProxies       []string
-	PlatformAdminEmail   string
+	PublicURL               string
+	InternalDomain          string
+	InternalUpstreamHost    string
+	InternalUpstreamPort    int
+	TLSProvider             string
+	InternalCAPEM           []byte
+	StreamBridgeHost        string
+	StreamBridgePort        int
+	PublicIngressHTTPPort   int
+	PublicIngressHTTPSPort  int
+	PublicMQTTTLSListenPort int
+	ACMEEmail               string
+	TrustedProxies          []string
+	PlatformAdminEmail      string
 }
 
 type resourceEdgeSpec struct {
@@ -203,12 +210,19 @@ func DesiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions)
 }
 
 func desiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions, lenient bool) (EdgeDesired, error) {
+	tlsProvider, err := NormalizeTLSTermination(opts.TLSProvider)
+	if err != nil {
+		return EdgeDesired{}, err
+	}
 	desired := EdgeDesired{
-		InternalUpstream: EdgeUpstream{Scheme: "http", Host: strings.TrimSpace(opts.InternalUpstreamHost), Port: opts.InternalUpstreamPort},
-		TrustedProxies:   uniqueSorted(opts.TrustedProxies),
-		RealIPHeader:     "X-Forwarded-For",
-		AutobanExempt:    []string{"127.0.0.1/32", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"},
-		AdminEmail:       strings.TrimSpace(opts.PlatformAdminEmail),
+		TLSProvider:         tlsProvider,
+		InternalUpstream:    EdgeUpstream{Scheme: "https", Host: strings.TrimSpace(opts.InternalUpstreamHost), Port: opts.InternalUpstreamPort},
+		InternalIngressHost: InternalIngressHost(opts.InternalDomain),
+		InternalCAPEM:       strings.TrimSpace(string(opts.InternalCAPEM)),
+		TrustedProxies:      uniqueSorted(opts.TrustedProxies),
+		RealIPHeader:        "X-Forwarded-For",
+		AutobanExempt:       []string{"127.0.0.1/32", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"},
+		AdminEmail:          strings.TrimSpace(opts.PlatformAdminEmail),
 	}
 	upstreamHost := strings.TrimSpace(desired.InternalUpstream.Host)
 	if ip := net.ParseIP(upstreamHost); upstreamHost != cloudruntime.RootlessHostLoopbackAddr && (ip == nil || !ip.IsLoopback()) {
@@ -361,8 +375,12 @@ func desiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions,
 			continue
 		}
 		var stream *EdgeStream
-		if strings.EqualFold(strings.TrimSpace(r.Provider), "messaging") && strings.EqualFold(strings.TrimSpace(r.Type), "broker") {
-			if streamPort := outputPort(r.Outputs["mqttStreamPort"]); streamPort > 0 {
+		if tlsProvider == TLSTerminationCorvus && strings.EqualFold(strings.TrimSpace(r.Provider), "messaging") && strings.EqualFold(strings.TrimSpace(r.Type), "broker") {
+			streamPort := outputPort(r.Outputs["mqttPort"])
+			if streamPort <= 0 {
+				streamPort = outputPort(r.Outputs["mqttStreamPort"])
+			}
+			if streamPort > 0 {
 				if streamPort > 65535 {
 					if rerr := reject(r, host, fmt.Errorf("port stream MQTT TLS invalide pour %s: %d", host, streamPort)); rerr != nil {
 						return desired, rerr
@@ -382,6 +400,14 @@ func desiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions,
 					}
 					continue
 				}
+				backendName, _ := r.Outputs["internalHost"].(string)
+				backendName = strings.Trim(strings.ToLower(strings.TrimSpace(backendName)), ".")
+				if backendName == "" {
+					if rerr := reject(r, host, fmt.Errorf("nom interne MQTT TLS manquant pour %s", host)); rerr != nil {
+						return desired, rerr
+					}
+					continue
+				}
 				if owner, exists := seenStreamPorts[DefaultCorvusMQTTTLSContainerPort]; exists {
 					if rerr := reject(r, host, fmt.Errorf("port stream MQTT TLS %d déjà utilisé par %s", DefaultCorvusMQTTTLSContainerPort, owner)); rerr != nil {
 						return desired, rerr
@@ -389,10 +415,19 @@ func desiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions,
 					continue
 				}
 				seenStreamPorts[DefaultCorvusMQTTTLSContainerPort] = host
+				forwardHost := strings.TrimSpace(opts.StreamBridgeHost)
+				forwardPort := opts.StreamBridgePort
+				if forwardHost == "" {
+					forwardHost = targetHost
+				}
+				if forwardPort <= 0 {
+					forwardPort = streamPort
+				}
 				stream = &EdgeStream{
 					Host: host, TenantUID: r.TenantUID, ResourceUID: r.UID,
 					IncomingPort: DefaultCorvusMQTTTLSContainerPort,
-					ForwardHost:  targetHost, ForwardPort: streamPort, TLS: true,
+					ForwardHost:  forwardHost, ForwardPort: forwardPort, TLS: true,
+					BackendHost: targetHost, BackendPort: streamPort, BackendServerName: backendName,
 				}
 			}
 		}
@@ -412,6 +447,26 @@ func desiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions,
 		}
 	}
 
+	if tlsProvider == TLSTerminationMinicloud {
+		upstreamHost := desired.InternalUpstream.Host
+		httpPort := opts.PublicIngressHTTPPort
+		if httpPort <= 0 {
+			httpPort = 18080
+		}
+		httpsPort := opts.PublicIngressHTTPSPort
+		if httpsPort <= 0 {
+			httpsPort = 18081
+		}
+		mqttPort := opts.PublicMQTTTLSListenPort
+		if mqttPort <= 0 {
+			mqttPort = 18082
+		}
+		desired.Streams = []EdgeStream{
+			{Host: "public-http", IncomingPort: DefaultCorvusPassthroughHTTPPort, ForwardHost: upstreamHost, ForwardPort: httpPort},
+			{Host: "public-https", IncomingPort: DefaultCorvusPassthroughHTTPSPort, ForwardHost: upstreamHost, ForwardPort: httpsPort},
+			{Host: "public-mqtt-tls", IncomingPort: DefaultCorvusMQTTTLSContainerPort, ForwardHost: upstreamHost, ForwardPort: mqttPort},
+		}
+	}
 	sort.Slice(desired.Routes, func(i, j int) bool { return desired.Routes[i].Host < desired.Routes[j].Host })
 	sort.Slice(desired.Streams, func(i, j int) bool { return desired.Streams[i].Host < desired.Streams[j].Host })
 	// Generate per-host explicit bypass exceptions for non-capacity checks.

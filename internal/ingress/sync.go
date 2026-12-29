@@ -167,6 +167,59 @@ func internalRoute(outputs map[string]any, fallbackHost string) (string, string,
 	return host, outputTarget(outputs, targetHost, port), true
 }
 
+// StreamRoutesFromStore derives public TCP TLS termination targets (MQTT TLS)
+// from messaging/broker resources. Targets are always loopback internal-CA TLS
+// sidecars; the public certificate is managed by ingress/certmagic for the
+// same public host on the HTTP/WSS route.
+func StreamRoutesFromStore(ctx context.Context, st *store.Store) (map[string]StreamRoute, error) {
+	items, err := st.ListResources(ctx, "", "", "")
+	if err != nil {
+		return nil, err
+	}
+	routes := map[string]StreamRoute{}
+	for _, r := range items {
+		if !strings.EqualFold(strings.TrimSpace(r.Provider), "messaging") || !strings.EqualFold(strings.TrimSpace(r.Type), "broker") {
+			continue
+		}
+		var spec struct {
+			Exposure string `json:"exposure"`
+			Host     string `json:"host"`
+		}
+		if json.Unmarshal(r.Spec, &spec) != nil || !strings.EqualFold(strings.TrimSpace(spec.Exposure), "public") {
+			continue
+		}
+		host, herr := normalizeHost(spec.Host)
+		if herr != nil {
+			continue
+		}
+		port := outputPort(r.Outputs["mqttPort"])
+		if port <= 0 {
+			port = outputPort(r.Outputs["mqttStreamPort"])
+		}
+		if port <= 0 {
+			continue
+		}
+		targetHost := "127.0.0.1"
+		if value, ok := r.Outputs["host"].(string); ok && strings.TrimSpace(value) != "" {
+			targetHost = strings.TrimSpace(value)
+		}
+		ip := net.ParseIP(targetHost)
+		if targetHost != "localhost" && (ip == nil || !ip.IsLoopback()) {
+			continue
+		}
+		serverName, _ := r.Outputs["internalHost"].(string)
+		serverName = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(serverName)), ".")
+		if serverName == "" {
+			continue
+		}
+		if _, exists := routes[host]; exists {
+			continue
+		}
+		routes[host] = StreamRoute{Host: host, TargetHost: targetHost, TargetPort: port, ServerName: serverName}
+	}
+	return routes, nil
+}
+
 func SyncOnce(ctx context.Context, st *store.Store, srv *Server) error {
 	routes, err := RoutesFromStoreWithProfiles(ctx, st)
 	if err != nil {
@@ -176,7 +229,14 @@ func SyncOnce(ctx context.Context, st *store.Store, srv *Server) error {
 		// Platform static routes always win over legacy conflicting resources.
 		routes[host] = RouteConfig{Target: target, Profile: "browser"}
 	}
-	return srv.UpdateRouteConfigs(ctx, routes)
+	if err := srv.UpdateRouteConfigs(ctx, routes); err != nil {
+		return err
+	}
+	streams, err := StreamRoutesFromStore(ctx, st)
+	if err != nil {
+		return err
+	}
+	return srv.UpdateStreamRoutes(streams)
 }
 
 func SyncLoop(ctx context.Context, st *store.Store, srv *Server, interval time.Duration) {

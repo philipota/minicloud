@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -31,6 +32,16 @@ type route struct {
 	profile  string
 	proxy    *httputil.ReverseProxy
 	internal bool
+}
+
+// StreamRoute is a public TCP TLS endpoint terminated by MiniCloud in
+// minicloud termination mode. The public certificate comes from certmagic and
+// the upstream must be an internal-CA TLS listener.
+type StreamRoute struct {
+	Host       string `json:"host"`
+	TargetHost string `json:"targetHost"`
+	TargetPort int    `json:"targetPort"`
+	ServerName string `json:"serverName"`
 }
 
 // RouteConfig describes one ingress route. Profile selects the per-route
@@ -92,8 +103,11 @@ type Server struct {
 	certs           certManager
 	managed         map[string]bool
 	internalCerts   map[string]*tls.Certificate
+	pinnedInternal  map[string]bool
 	internalDomains []string
 	pki             *pki.Manager
+	streamMu        sync.RWMutex
+	streamRoutes    map[string]StreamRoute
 	ctx             context.Context
 	trustedProxies  []*net.IPNet
 	staticRoutes    map[string]string
@@ -104,18 +118,20 @@ type Server struct {
 }
 
 type Config struct {
-	HTTPAddr          string
-	HTTPSAddr         string
-	CertFile          string
-	KeyFile           string
-	StateDir          string
-	ACMEEmail         string
-	ACMEHosts         []string
-	ACMEEnabled       bool
-	PKI               *pki.Manager
-	InternalDomains   []string
-	CertRenewInterval time.Duration
-	DNS01Solver       acmez.Solver
+	HTTPAddr            string
+	HTTPSAddr           string
+	StreamTLSListen     string
+	CertFile            string
+	KeyFile             string
+	StateDir            string
+	ACMEEmail           string
+	ACMEHosts           []string
+	ACMEEnabled         bool
+	PKI                 *pki.Manager
+	InternalDomains     []string
+	InternalIngressHost string
+	CertRenewInterval   time.Duration
+	DNS01Solver         acmez.Solver
 
 	// Hardening limits. Zero values use safe defaults.
 	ReadHeaderTimeout             time.Duration
@@ -131,7 +147,7 @@ var hostRE = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
 
 func New() *Server {
 	return &Server{
-		routes: map[string]*route{}, managed: map[string]bool{}, internalCerts: map[string]*tls.Certificate{},
+		routes: map[string]*route{}, managed: map[string]bool{}, internalCerts: map[string]*tls.Certificate{}, pinnedInternal: map[string]bool{}, streamRoutes: map[string]StreamRoute{},
 		maxBodyBytes:    DefaultMaxBodyBytes,
 		transport:       newProxyTransport(DefaultUpstreamResponseHeaderTimeout),
 		profileTimeouts: defaultProfileTimeouts,
@@ -492,6 +508,144 @@ func (s *Server) ConfigureInternalCA(m *pki.Manager, domains []string) {
 	s.configureProxyTransport(DefaultUpstreamResponseHeaderTimeout)
 }
 
+// EnsureInternalHost pins an internal-CA server certificate for host. It is
+// used for the fixed internal ingress hostname that Corvus verifies over its
+// HTTPS upstream; unlike route certificates it is not removed by route sync.
+func (s *Server) EnsureInternalHost(host string) error {
+	normalized, err := normalizeHost(host)
+	if err != nil {
+		return err
+	}
+	if !s.isInternalHost(normalized) {
+		return fmt.Errorf("hôte d'ingress interne hors domaine interne: %q", host)
+	}
+	s.mu.Lock()
+	s.pinnedInternal[normalized] = true
+	s.mu.Unlock()
+	return s.issueInternalHost(normalized, false)
+}
+
+// UpdateStreamRoutes atomically replaces the public TCP TLS stream targets
+// (MQTT TLS in minicloud termination mode).
+func (s *Server) UpdateStreamRoutes(routes map[string]StreamRoute) error {
+	next := make(map[string]StreamRoute, len(routes))
+	for rawHost, route := range routes {
+		host, err := normalizeHost(rawHost)
+		if err != nil {
+			return err
+		}
+		targetHost := strings.TrimSpace(route.TargetHost)
+		ip := net.ParseIP(targetHost)
+		if targetHost == "" || (ip == nil || !ip.IsLoopback()) {
+			return fmt.Errorf("cible stream TLS non loopback pour %s: %q", host, route.TargetHost)
+		}
+		if route.TargetPort <= 0 || route.TargetPort > 65535 {
+			return fmt.Errorf("port cible stream TLS invalide pour %s: %d", host, route.TargetPort)
+		}
+		serverName := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(route.ServerName)), ".")
+		if serverName == "" || !hostRE.MatchString(serverName) {
+			return fmt.Errorf("nom serveur stream TLS invalide pour %s: %q", host, route.ServerName)
+		}
+		next[host] = StreamRoute{Host: host, TargetHost: targetHost, TargetPort: route.TargetPort, ServerName: serverName}
+	}
+	s.streamMu.Lock()
+	s.streamRoutes = next
+	s.streamMu.Unlock()
+	return nil
+}
+
+func (s *Server) streamRoute(host string) (StreamRoute, bool) {
+	host = strings.ToLower(strings.TrimSpace(host))
+	s.streamMu.RLock()
+	route, ok := s.streamRoutes[host]
+	s.streamMu.RUnlock()
+	return route, ok
+}
+
+func (s *Server) runStreamTLS(ctx context.Context, listen string, publicTLS *tls.Config) error {
+	ln, err := net.Listen("tcp", listen)
+	if err != nil {
+		return fmt.Errorf("écoute stream TLS %s: %w", listen, err)
+	}
+	go func() {
+		<-ctx.Done()
+		_ = ln.Close()
+	}()
+	for {
+		raw, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			var ne net.Error
+			if errors.As(err, &ne) && ne.Timeout() {
+				continue
+			}
+			return err
+		}
+		go s.handleStreamTLS(ctx, raw, publicTLS)
+	}
+}
+
+func (s *Server) handleStreamTLS(ctx context.Context, raw net.Conn, publicTLS *tls.Config) {
+	defer raw.Close()
+	conn := tls.Server(raw, publicTLS)
+	_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
+	if err := conn.HandshakeContext(ctx); err != nil {
+		return
+	}
+	_ = conn.SetDeadline(time.Time{})
+	state := conn.ConnectionState()
+	host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(state.ServerName), "."))
+	if host == "" {
+		return
+	}
+	route, ok := s.streamRoute(host)
+	if !ok {
+		return
+	}
+	s.mu.RLock()
+	pkiMgr := s.pki
+	s.mu.RUnlock()
+	if pkiMgr == nil {
+		return
+	}
+	pem, err := pkiMgr.TrustBundlePEM()
+	if err != nil {
+		return
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pem) {
+		return
+	}
+	dialCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	dialer := &tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		RootCAs:    pool,
+		ServerName: route.ServerName,
+	}}
+	upstream, err := dialer.DialContext(dialCtx, "tcp", net.JoinHostPort(route.TargetHost, fmt.Sprintf("%d", route.TargetPort)))
+	if err != nil {
+		return
+	}
+	defer upstream.Close()
+	done := make(chan struct{}, 1)
+	go func() {
+		_, _ = io.Copy(upstream, conn)
+		if cw, ok := upstream.(interface{ CloseWrite() error }); ok {
+			_ = cw.CloseWrite()
+		}
+		done <- struct{}{}
+	}()
+	_, _ = io.Copy(conn, upstream)
+	_ = conn.CloseWrite()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}
+
 func (s *Server) isInternalHost(host string) bool {
 	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
 	s.mu.RLock()
@@ -767,7 +921,7 @@ func (s *Server) UpdateRouteConfigs(ctx context.Context, routes map[string]Route
 		}
 	}
 	for host := range s.internalCerts {
-		if _, ok := next[host]; !ok {
+		if _, ok := next[host]; !ok && !s.pinnedInternal[host] {
 			removedInternal = append(removedInternal, host)
 		}
 	}
@@ -894,6 +1048,11 @@ func (s *Server) Run(ctx context.Context, cfg Config) error {
 	if cfg.PKI != nil || len(cfg.InternalDomains) > 0 {
 		s.ConfigureInternalCA(cfg.PKI, cfg.InternalDomains)
 	}
+	if strings.TrimSpace(cfg.InternalIngressHost) != "" && cfg.PKI != nil {
+		if err := s.EnsureInternalHost(cfg.InternalIngressHost); err != nil {
+			return err
+		}
+	}
 	s.configureProxyTransport(cfg.UpstreamResponseHeaderTimeout)
 	handler := s.Handler()
 	useACME := cfg.ACMEEnabled || len(cfg.ACMEHosts) > 0
@@ -1002,6 +1161,15 @@ func (s *Server) Run(ctx context.Context, cfg Config) error {
 		}
 		tlsCfg.MinVersion = tls.VersionTLS12
 		tlsCfg.NextProtos = []string{"h2", "http/1.1"}
+	}
+	if strings.TrimSpace(cfg.StreamTLSListen) != "" {
+		streamTLS := tlsCfg.Clone()
+		streamTLS.NextProtos = nil
+		go func() {
+			if serr := s.runStreamTLS(ctx, cfg.StreamTLSListen, streamTLS); serr != nil {
+				log.Printf("ingress: stream TLS: %v", serr)
+			}
+		}()
 	}
 	if hasInternal {
 		interval := cfg.CertRenewInterval

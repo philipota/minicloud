@@ -66,6 +66,8 @@ type InstallOptions struct {
 	EdgeImage                   string
 	EdgeHTTPPort                int
 	EdgeHTTPSPort               int
+	EdgeMQTTTLSPort             int
+	TLSTermination              string
 	EdgeTrustedProxies          []string
 	EdgeAdminEmail              string
 }
@@ -247,6 +249,18 @@ func (opts InstallOptions) configFrom(existing *InstallConfig) InstallConfig {
 	if cfg.EdgeHTTPSPort == 0 {
 		cfg.EdgeHTTPSPort = edge.DefaultCorvusHTTPSPort
 	}
+	if opts.EdgeMQTTTLSPort > 0 {
+		cfg.EdgeMQTTTLSPort = opts.EdgeMQTTTLSPort
+	}
+	if cfg.EdgeMQTTTLSPort == 0 {
+		cfg.EdgeMQTTTLSPort = edge.DefaultCorvusMQTTTLSHostPort
+	}
+	if strings.TrimSpace(opts.TLSTermination) != "" {
+		cfg.TLSTermination = strings.TrimSpace(opts.TLSTermination)
+	}
+	if strings.TrimSpace(cfg.TLSTermination) == "" {
+		cfg.TLSTermination = edge.TLSTerminationCorvus
+	}
 	if len(opts.EdgeTrustedProxies) > 0 {
 		cfg.EdgeTrustedProxies = append([]string(nil), opts.EdgeTrustedProxies...)
 	}
@@ -264,8 +278,10 @@ func (opts InstallOptions) configFrom(existing *InstallConfig) InstallConfig {
 			cfg.EdgePreviousIngressHTTPListen = prevHTTP
 			cfg.EdgePreviousIngressHTTPSListen = prevHTTPS
 		}
-		cfg.IngressHTTPListen = edge.NormalizeInternalIngressListen(rawHTTP)
-		cfg.IngressHTTPSListen = ""
+		if httpListen, httpsListen, ierr := edge.NormalizeEdgeIngress(cfg.TLSTermination, rawHTTP, rawHTTPS); ierr == nil {
+			cfg.IngressHTTPListen = httpListen
+			cfg.IngressHTTPSListen = httpsListen
+		}
 		cfg.ACMEEmail = edge.NormalizeACMEEmail(cfg.ACMEEmail, cfg.AdminEmail, cfg.EdgeAdminEmail)
 	} else if previousEdge {
 		cfg.IngressHTTPListen = firstNonEmpty(opts.IngressHTTPListen, existing.EdgePreviousIngressHTTPListen, "0.0.0.0:80")
@@ -410,6 +426,7 @@ func (m *Manager) bootstrapState(ctx context.Context, cfg InstallConfig, dsnOver
 		AppUser: cfg.AppUser, AppGroup: cfg.AppGroup,
 		EdgeEnabled: cfg.EdgeEnabled, EdgeImage: cfg.EdgeImage,
 		EdgeHTTPPort: cfg.EdgeHTTPPort, EdgeHTTPSPort: cfg.EdgeHTTPSPort,
+		EdgeMQTTTLSPort: cfg.EdgeMQTTTLSPort, TLSTermination: cfg.TLSTermination,
 		EdgeTrustedProxies: append([]string(nil), cfg.EdgeTrustedProxies...), EdgeAdminEmail: cfg.EdgeAdminEmail,
 	})
 }

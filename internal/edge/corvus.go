@@ -656,6 +656,13 @@ func mapStrings(v any) []string {
 }
 
 func (a *CorvusAdapter) Sync(ctx context.Context, desired EdgeDesired) (EdgeSyncResult, error) {
+	if desired.TLSProvider == TLSTerminationMinicloud {
+		// Corvus is an L4 TLS passthrough in this mode: MiniCloud owns public
+		// certificates and L7 policy. Remove obsolete managed L7 objects while
+		// keeping the fixed passthrough streams below.
+		desired.Routes = nil
+		desired.Exceptions = nil
+	}
 	result := EdgeSyncResult{Provider: AdapterCorvus, Revision: desired.Revision, Routes: len(desired.Routes), Streams: len(desired.Streams), Exceptions: len(desired.Exceptions)}
 	token, err := a.bearer(ctx)
 	if err != nil {
@@ -781,9 +788,16 @@ func (a *CorvusAdapter) Sync(ctx context.Context, desired EdgeDesired) (EdgeSync
 	desiredHosts := map[string]bool{}
 	for _, route := range desired.Routes {
 		desiredHosts[strings.ToLower(route.Host)] = true
+		scheme := strings.ToLower(strings.TrimSpace(route.UpstreamScheme))
+		if scheme == "" {
+			scheme = strings.ToLower(strings.TrimSpace(desired.InternalUpstream.Scheme))
+		}
+		if scheme == "" {
+			scheme = "https"
+		}
 		payload := map[string]any{
 			"domains":            []string{route.Host},
-			"forward_scheme":     "http",
+			"forward_scheme":     scheme,
 			"forward_host":       route.UpstreamHost,
 			"forward_port":       route.UpstreamPort,
 			"websocket":          route.Policy.WebSocket,
@@ -803,6 +817,16 @@ func (a *CorvusAdapter) Sync(ctx context.Context, desired EdgeDesired) (EdgeSync
 			"exploit_exempt":     exploitExemptPayload(route.Policy.ExploitExempt),
 			"enabled":            true,
 			"notes":              fmt.Sprintf("%s tenant=%s resource=%s profile=%s revision=%s", corvusManagedMarker, route.TenantUID, route.ResourceUID, route.Profile, desired.Revision),
+		}
+		if scheme == "https" {
+			backendTLS := map[string]any{"verify": true}
+			if name := strings.TrimSpace(desired.InternalIngressHost); name != "" {
+				backendTLS["name"] = name
+			}
+			if ca := strings.TrimSpace(desired.InternalCAPEM); ca != "" {
+				backendTLS["ca"] = ca
+			}
+			payload["backend_tls"] = backendTLS
 		}
 		if route.RateLimit.Name != "" {
 			id := rateIDs[route.RateLimit.Name]

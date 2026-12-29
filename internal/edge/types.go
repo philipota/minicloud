@@ -95,16 +95,19 @@ type EdgeException struct {
 // EdgeDesired is the complete desired public edge configuration derived from
 // MiniCloud state.
 type EdgeDesired struct {
-	Routes           []EdgeRoute     `json:"routes"`
-	Streams          []EdgeStream    `json:"streams,omitempty"`
-	Exceptions       []EdgeException `json:"exceptions"`
-	Rejected         []EdgeRejected  `json:"rejected,omitempty"`
-	TrustedProxies   []string        `json:"trustedProxies,omitempty"`
-	RealIPHeader     string          `json:"realIpHeader"`
-	AutobanExempt    []string        `json:"autobanExempt"`
-	AdminEmail       string          `json:"adminEmail,omitempty"`
-	InternalUpstream EdgeUpstream    `json:"internalUpstream"`
-	Revision         string          `json:"revision"`
+	Routes              []EdgeRoute     `json:"routes"`
+	Streams             []EdgeStream    `json:"streams,omitempty"`
+	Exceptions          []EdgeException `json:"exceptions"`
+	Rejected            []EdgeRejected  `json:"rejected,omitempty"`
+	TrustedProxies      []string        `json:"trustedProxies,omitempty"`
+	RealIPHeader        string          `json:"realIpHeader"`
+	AutobanExempt       []string        `json:"autobanExempt"`
+	AdminEmail          string          `json:"adminEmail,omitempty"`
+	TLSProvider         string          `json:"tlsProvider,omitempty"`
+	InternalUpstream    EdgeUpstream    `json:"internalUpstream"`
+	InternalIngressHost string          `json:"internalIngressHost,omitempty"`
+	InternalCAPEM       string          `json:"internalCaPem,omitempty"`
+	Revision            string          `json:"revision"`
 }
 
 // EdgeRejected records a public resource quarantined during lenient
@@ -116,17 +119,24 @@ type EdgeRejected struct {
 	Reason      string `json:"reason"`
 }
 
-// EdgeStream is one public TCP stream forwarded by the edge. Host is the
-// public DNS name whose TLS certificate terminates the client connection;
-// ForwardHost/ForwardPort point at the internal plaintext upstream.
+// EdgeStream is one public TCP stream forwarded by the edge.
+// In Corvus termination mode TLS is true: Corvus terminates the public TLS
+// session with the ACME certificate and forwards plaintext only to the
+// same-pod bridge at ForwardHost:ForwardPort; BackendHost/BackendPort/
+// BackendServerName describe the internal-CA TLS target used by that bridge.
+// In MiniCloud termination mode TLS is false and the stream is a raw TCP
+// passthrough to the MiniCloud public TLS listener.
 type EdgeStream struct {
-	Host         string `json:"host"`
-	TenantUID    string `json:"tenantUid,omitempty"`
-	ResourceUID  string `json:"resourceUid,omitempty"`
-	IncomingPort int    `json:"incomingPort"`
-	ForwardHost  string `json:"forwardHost"`
-	ForwardPort  int    `json:"forwardPort"`
-	TLS          bool   `json:"tls"`
+	Host              string `json:"host"`
+	TenantUID         string `json:"tenantUid,omitempty"`
+	ResourceUID       string `json:"resourceUid,omitempty"`
+	IncomingPort      int    `json:"incomingPort"`
+	ForwardHost       string `json:"forwardHost"`
+	ForwardPort       int    `json:"forwardPort"`
+	TLS               bool   `json:"tls"`
+	BackendHost       string `json:"backendHost,omitempty"`
+	BackendPort       int    `json:"backendPort,omitempty"`
+	BackendServerName string `json:"backendServerName,omitempty"`
 }
 
 type EdgeUpstream struct {

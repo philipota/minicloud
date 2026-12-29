@@ -74,15 +74,21 @@ func resourceHostInstallation() *schema.Resource {
 			"ovh_api_consumer_key_file":       {Type: schema.TypeString, Optional: true, Description: "File containing the OVH API consumer key"},
 			"dns_providers_file":              {Type: schema.TypeString, Optional: true, Description: "File containing the JSON list of DNS/DDNS provider configurations"},
 
-			"database_mode":     {Type: schema.TypeString, Optional: true, ForceNew: true, Description: "Control-plane database mode"},
-			"database_dsn_file": {Type: schema.TypeString, Optional: true, ForceNew: true, Description: "File containing the external database DSN"},
-			"app_user":          {Type: schema.TypeString, Optional: true, Description: "Unix account owning container-generated files"},
-			"app_group":         {Type: schema.TypeString, Optional: true, Description: "Unix group owning container-generated files"},
-			"rootless":          {Type: schema.TypeBool, Optional: true, Default: false, Description: "Install as a rootless user systemd service (requires a non-root account; enables linger)"},
-			"edge_enabled":      {Type: schema.TypeBool, Optional: true, Default: true, Description: "Enable automatic Corvus public edge protecting all public services"},
-			"edge_image":        {Type: schema.TypeString, Optional: true, Description: "Pinned Corvus gateway container image"},
-			"edge_http_port":    {Type: schema.TypeInt, Optional: true, Description: "Published Corvus edge HTTP port (unprivileged, default 8080)"},
-			"edge_https_port":   {Type: schema.TypeInt, Optional: true, Description: "Published Corvus edge HTTPS port (unprivileged, default 8443)"},
+			"database_mode":      {Type: schema.TypeString, Optional: true, ForceNew: true, Description: "Control-plane database mode"},
+			"database_dsn_file":  {Type: schema.TypeString, Optional: true, ForceNew: true, Description: "File containing the external database DSN"},
+			"app_user":           {Type: schema.TypeString, Optional: true, Description: "Unix account owning container-generated files"},
+			"app_group":          {Type: schema.TypeString, Optional: true, Description: "Unix group owning container-generated files"},
+			"rootless":           {Type: schema.TypeBool, Optional: true, Default: false, Description: "Install as a rootless user systemd service (requires a non-root account; enables linger)"},
+			"edge_enabled":       {Type: schema.TypeBool, Optional: true, Default: true, Description: "Enable automatic Corvus public edge protecting all public services"},
+			"edge_image":         {Type: schema.TypeString, Optional: true, Description: "Pinned Corvus gateway container image"},
+			"edge_http_port":     {Type: schema.TypeInt, Optional: true, Description: "Published Corvus edge HTTP port (unprivileged, default 8080)"},
+			"edge_https_port":    {Type: schema.TypeInt, Optional: true, Description: "Published Corvus edge HTTPS port (unprivileged, default 8443)"},
+			"edge_mqtt_tls_port": {Type: schema.TypeInt, Optional: true, Description: "Published Corvus edge MQTT TLS port (unprivileged, default 8883)"},
+			"tls_termination": {
+				Type: schema.TypeString, Optional: true, Default: "corvus",
+				ValidateFunc: validation.StringInSlice([]string{"corvus", "minicloud"}, false),
+				Description:  "Public TLS termination point: corvus (default) or minicloud",
+			},
 			"edge_trusted_proxies": {
 				Type: schema.TypeList, Optional: true, Elem: &schema.Schema{Type: schema.TypeString},
 				Description: "Trusted upstream proxy IP/CIDR forwarding real client IPs to Corvus",
@@ -248,13 +254,24 @@ func hostInstallationValidate(d *schema.ResourceData) diag.Diagnostics {
 	}
 	httpPort, _ := d.Get("edge_http_port").(int)
 	httpsPort, _ := d.Get("edge_https_port").(int)
-	for name, port := range map[string]int{"edge_http_port": httpPort, "edge_https_port": httpsPort} {
+	mqttPort, _ := d.Get("edge_mqtt_tls_port").(int)
+	for name, port := range map[string]int{"edge_http_port": httpPort, "edge_https_port": httpsPort, "edge_mqtt_tls_port": mqttPort} {
 		if port != 0 && (port < 1024 || port > 65535) {
 			return diag.Errorf("%s must be an unprivileged port between 1024 and 65535", name)
 		}
 	}
-	if httpPort > 0 && httpsPort > 0 && httpPort == httpsPort {
-		return diag.Errorf("edge_http_port and edge_https_port must be distinct")
+	seen := map[int]string{}
+	for _, item := range []struct {
+		name string
+		port int
+	}{{"edge_http_port", httpPort}, {"edge_https_port", httpsPort}, {"edge_mqtt_tls_port", mqttPort}} {
+		if item.port <= 0 {
+			continue
+		}
+		if other, dup := seen[item.port]; dup {
+			return diag.Errorf("%s and %s must be distinct", other, item.name)
+		}
+		seen[item.port] = item.name
 	}
 	return nil
 }
@@ -410,6 +427,10 @@ func hostInstallationArgs(d *schema.ResourceData, archivePath, version, sha stri
 	if port, ok := d.Get("edge_https_port").(int); ok && port > 0 {
 		add("--edge-https-port", fmt.Sprintf("%d", port))
 	}
+	if port, ok := d.Get("edge_mqtt_tls_port").(int); ok && port > 0 {
+		add("--edge-mqtt-tls-port", fmt.Sprintf("%d", port))
+	}
+	add("--tls-termination", d.Get("tls_termination"))
 	if list, ok := d.Get("edge_trusted_proxies").([]any); ok {
 		for _, item := range list {
 			if v, ok := item.(string); ok && strings.TrimSpace(v) != "" {

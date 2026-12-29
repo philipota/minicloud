@@ -9,12 +9,13 @@ import (
 	"syscall"
 
 	"github.com/philipota/minicloud/internal/msi"
+	"github.com/philipota/minicloud/internal/tlsbridge"
 	"github.com/philipota/minicloud/internal/tlssidecar"
 )
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: minicloud-sidecar msi|tls")
+		fmt.Fprintln(os.Stderr, "usage: minicloud-sidecar msi|tls|tcp-tls")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -30,8 +31,13 @@ func main() {
 			log.Printf("minicloud-sidecar tls: %v", err)
 			os.Exit(1)
 		}
+	case "tcp-tls":
+		if err := tlsbridge.RunFromEnv(ctx); err != nil {
+			log.Printf("minicloud-sidecar tcp-tls: %v", err)
+			os.Exit(1)
+		}
 	default:
-		fmt.Fprintln(os.Stderr, "usage: minicloud-sidecar msi|tls")
+		fmt.Fprintln(os.Stderr, "usage: minicloud-sidecar msi|tls|tcp-tls")
 		os.Exit(2)
 	}
 }

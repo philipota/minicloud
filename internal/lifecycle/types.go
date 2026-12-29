@@ -58,6 +58,8 @@ type InstallConfig struct {
 	EdgeImage                      string   `json:"edgeImage,omitempty"`
 	EdgeHTTPPort                   int      `json:"edgeHttpPort,omitempty"`
 	EdgeHTTPSPort                  int      `json:"edgeHttpsPort,omitempty"`
+	EdgeMQTTTLSPort                int      `json:"edgeMqttTlsPort,omitempty"`
+	TLSTermination                 string   `json:"tlsTermination,omitempty"`
 	EdgeTrustedProxies             []string `json:"edgeTrustedProxies,omitempty"`
 	EdgeAdminEmail                 string   `json:"edgeAdminEmail,omitempty"`
 	EdgePreviousIngressHTTPListen  string   `json:"edgePreviousIngressHttpListen,omitempty"`

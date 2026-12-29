@@ -314,16 +314,14 @@ func TestRootlessServicesRealPodman(t *testing.T) {
 		waitContainerLog(t, ctx, container, "Server is now active", 120*time.Second)
 		tlsPort := outputPortForTest(outputs["port"])
 		streamPort := outputPortForTest(outputs["mqttStreamPort"])
-		if tlsPort <= 0 || streamPort <= 0 || tlsPort == streamPort {
-			t.Fatalf("mqtt ports missing: %v", outputs)
+		if tlsPort <= 0 || streamPort != tlsPort {
+			t.Fatalf("mqtt stream must target the TLS sidecar port: %v", outputs)
 		}
 		if outputs["mqttTlsUrl"] != "mqtts://mqtt.acme.home.lab:8883" || outputs["mqttWebSocketTlsUrl"] != "wss://mqtt.acme.home.lab/mqtt" {
 			t.Fatalf("mqtt public urls=%v", outputs)
 		}
 		// MQTT TLS through the pod-local TLS sidecar.
 		assertMQTTConnect(t, "tcp", "127.0.0.1:"+strconv.Itoa(tlsPort), true, "app", "mqtt-app-secret-123")
-		// Plain upstream port used by Corvus after public TLS termination.
-		assertMQTTConnect(t, "tcp", "127.0.0.1:"+strconv.Itoa(streamPort), false, "app", "mqtt-app-secret-123")
 		// MQTT over WebSocket TLS through the same TLS sidecar.
 		assertMQTTWebSocketConnect(t, "127.0.0.1:"+strconv.Itoa(tlsPort), "/mqtt", "app", "mqtt-app-secret-123")
 	})
@@ -384,10 +382,10 @@ func TestRootlessServicesRealPodman(t *testing.T) {
 		}
 		waitContainerUp(t, ctx, "minicloud-"+uid, 60*time.Second)
 		studioPort := outputPortForTest(studioOutputs["port"])
-		if studioPort <= 0 {
-			t.Fatalf("port de sortie studio absent: %v", studioOutputs)
+		if studioPort <= 0 || !strings.HasPrefix(fmt.Sprint(studioOutputs["internalUrl"]), "https://") {
+			t.Fatalf("endpoint studio interne TLS absent: %v", studioOutputs)
 		}
-		waitHTTP(t, ctx, "http://127.0.0.1:"+strconv.Itoa(studioPort)+"/", 90*time.Second, "minicloud-"+uid)
+		waitHTTP(t, ctx, "https://127.0.0.1:"+strconv.Itoa(studioPort)+"/", 90*time.Second, "minicloud-"+uid)
 	})
 	t.Run("network/dns-zone", func(t *testing.T) {
 		rtType, err := cat.Get("network", "dns-zone")

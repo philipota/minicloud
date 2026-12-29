@@ -76,6 +76,34 @@ func TestInternalDomainRoutesUseInternalCAAndNeverACME(t *testing.T) {
 	}
 }
 
+func TestPinnedInternalIngressHostSurvivesRouteSync(t *testing.T) {
+	m, err := pki.NewManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	s.ConfigureInternalCA(m, []string{"home.lab"})
+	if err := s.EnsureInternalHost("ingress.home.lab"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateRoutes(context.Background(), map[string]string{}); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.RLock()
+	cert := s.internalCerts["ingress.home.lab"]
+	s.mu.RUnlock()
+	if cert == nil {
+		t.Fatal("pinned ingress certificate was removed by route sync")
+	}
+	bundle, _ := m.TrustBundlePEM()
+	if _, err := pki.VerifyLeaf(pki.PEMFromCert(cert.Leaf), bundle, "ingress.home.lab"); err != nil {
+		t.Fatalf("pinned ingress certificate invalid: %v", err)
+	}
+	if err := s.EnsureInternalHost("attacker.example"); err == nil {
+		t.Fatal("host outside internal domains was pinned")
+	}
+}
+
 func TestIngressHTTPSUpstreamTrustsInternalCA(t *testing.T) {
 	ctx := context.Background()
 	m, err := pki.NewManager(t.TempDir())

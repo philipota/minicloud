@@ -18,6 +18,7 @@ import (
 
 	"github.com/philipota/minicloud/internal/audit"
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/pki"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/store"
 )
@@ -31,27 +32,32 @@ const (
 )
 
 type ManagerConfig struct {
-	Store                 *store.Store
-	Secrets               SecretStore
-	Runtime               cloudruntime.Runtime
-	Adapter               EdgeGateway
-	Audit                 *audit.Logger
-	PublicURL             string
-	AdminURL              string
-	AdminEmail            string
-	ACMEEmail             string
-	Image                 string
-	InternalDomain        string
-	InternalIngressListen string
-	HTTPPort              int
-	HTTPSPort             int
-	TrustedProxies        []string
-	StateDir              string
-	BackupRetention       int
-	HTTPClient            *http.Client
-	AlertClient           *http.Client
-	AlertMinInterval      time.Duration
-	Now                   func() time.Time
+	Store                   *store.Store
+	Secrets                 SecretStore
+	Runtime                 cloudruntime.Runtime
+	Adapter                 EdgeGateway
+	Audit                   *audit.Logger
+	PublicURL               string
+	AdminURL                string
+	AdminEmail              string
+	ACMEEmail               string
+	Image                   string
+	InternalDomain          string
+	InternalIngressListen   string
+	PublicIngressHTTPListen string
+	PublicMQTTTLSListen     string
+	TLSProvider             string
+	InternalCAPEM           []byte
+	HTTPPort                int
+	HTTPSPort               int
+	MQTTTLSPort             int
+	TrustedProxies          []string
+	StateDir                string
+	BackupRetention         int
+	HTTPClient              *http.Client
+	AlertClient             *http.Client
+	AlertMinInterval        time.Duration
+	Now                     func() time.Time
 }
 
 type RuntimeState struct {
@@ -144,6 +150,7 @@ type Manager struct {
 	chain       EdgeChain
 	ingressHost string
 	ingressPort int
+	pki         *pki.Manager
 }
 
 func NewManager(cfg ManagerConfig) (*Manager, error) {
@@ -170,7 +177,7 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 	}
 	listen := strings.TrimSpace(cfg.InternalIngressListen)
 	if listen == "" {
-		listen = "127.0.0.1:18080"
+		listen = DefaultInternalIngressHTTPSListen
 	}
 	host, portText, err := net.SplitHostPort(listen)
 	if err != nil {
@@ -183,21 +190,52 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 	if ip := net.ParseIP(strings.TrimSpace(host)); ip == nil || !ip.IsLoopback() {
 		return nil, fmt.Errorf("edge: ingress interne doit être loopback, reçu %q", host)
 	}
+	tlsProvider, err := NormalizeTLSTermination(cfg.TLSProvider)
+	if err != nil {
+		return nil, fmt.Errorf("edge: %w", err)
+	}
+	cfg.TLSProvider = tlsProvider
+	if strings.TrimSpace(cfg.PublicIngressHTTPListen) == "" {
+		cfg.PublicIngressHTTPListen = DefaultInternalIngressListen
+	}
+	if err := ValidateInternalIngressListen(cfg.PublicIngressHTTPListen); err != nil {
+		return nil, fmt.Errorf("edge: %w", err)
+	}
+	if strings.TrimSpace(cfg.PublicMQTTTLSListen) == "" {
+		cfg.PublicMQTTTLSListen = DefaultPublicMQTTTLSListen
+	}
+	if err := ValidateInternalIngressListen(cfg.PublicMQTTTLSListen); err != nil {
+		return nil, fmt.Errorf("edge: %w", err)
+	}
 	if cfg.HTTPPort == 0 {
 		cfg.HTTPPort = DefaultCorvusHTTPPort
 	}
 	if cfg.HTTPSPort == 0 {
 		cfg.HTTPSPort = DefaultCorvusHTTPSPort
 	}
-	if cfg.HTTPPort < 1024 || cfg.HTTPPort > 65535 || cfg.HTTPSPort < 1024 || cfg.HTTPSPort > 65535 {
-		return nil, fmt.Errorf("edge: ports publics invalides (http=%d https=%d); ports >= 1024 requis", cfg.HTTPPort, cfg.HTTPSPort)
+	if cfg.MQTTTLSPort == 0 {
+		cfg.MQTTTLSPort = DefaultCorvusMQTTTLSHostPort
 	}
-	if cfg.HTTPPort == cfg.HTTPSPort {
-		return nil, fmt.Errorf("edge: ports publics HTTP et HTTPS identiques (%d)", cfg.HTTPPort)
+	if cfg.HTTPPort < 1024 || cfg.HTTPPort > 65535 || cfg.HTTPSPort < 1024 || cfg.HTTPSPort > 65535 || cfg.MQTTTLSPort < 1024 || cfg.MQTTTLSPort > 65535 {
+		return nil, fmt.Errorf("edge: ports publics invalides (http=%d https=%d mqtt-tls=%d); ports >= 1024 requis", cfg.HTTPPort, cfg.HTTPSPort, cfg.MQTTTLSPort)
 	}
-	for name, candidate := range map[string]int{"http": cfg.HTTPPort, "https": cfg.HTTPSPort} {
+	if cfg.HTTPPort == cfg.HTTPSPort || cfg.MQTTTLSPort == cfg.HTTPPort || cfg.MQTTTLSPort == cfg.HTTPSPort {
+		return nil, fmt.Errorf("edge: ports publics HTTP/HTTPS/MQTT TLS identiques ou en collision (http=%d https=%d mqtt-tls=%d)", cfg.HTTPPort, cfg.HTTPSPort, cfg.MQTTTLSPort)
+	}
+	for name, candidate := range map[string]int{"http": cfg.HTTPPort, "https": cfg.HTTPSPort, "mqtt-tls": cfg.MQTTTLSPort} {
 		if candidate == 9443 || candidate == 9200 || candidate == port {
 			return nil, fmt.Errorf("edge: port public %s %d en conflit avec admin/health/ingress interne", name, candidate)
+		}
+	}
+	var pkiMgr *pki.Manager
+	if strings.TrimSpace(cfg.StateDir) != "" {
+		if loaded, perr := pki.NewManager(cfg.StateDir); perr == nil {
+			pkiMgr = loaded
+			if len(bytes.TrimSpace(cfg.InternalCAPEM)) == 0 {
+				if bundle, berr := pkiMgr.TrustBundlePEM(); berr == nil {
+					cfg.InternalCAPEM = bundle
+				}
+			}
 		}
 	}
 	if cfg.Now == nil {
@@ -223,7 +261,7 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 		}
 	}
 	chain := EdgeChain{Gateways: []EdgeGateway{adapter}}
-	return &Manager{cfg: cfg, adapter: adapter, chain: chain, ingressHost: host, ingressPort: port}, nil
+	return &Manager{cfg: cfg, adapter: adapter, chain: chain, ingressHost: host, ingressPort: port, pki: pkiMgr}, nil
 }
 
 func (m *Manager) audit(ctx context.Context, action, result string, details map[string]any) {
@@ -329,9 +367,28 @@ func (m *Manager) EnsureRuntime(ctx context.Context) (RuntimeState, error) {
 	if _, err := ensureEdgeSecret(ctx, m.cfg.Secrets, SecretRefCorvusAdminPassword, 32); err != nil {
 		return state, err
 	}
+	var bridge *CorvusMQTTBridgeConfig
+	if m.cfg.TLSProvider == TLSTerminationCorvus {
+		desired, derr := m.Desired(ctx)
+		if derr != nil {
+			return state, fmt.Errorf("edge: état désiré: %w", derr)
+		}
+		for _, stream := range desired.Streams {
+			if stream.TLS && strings.TrimSpace(stream.BackendHost) != "" && stream.BackendPort > 0 {
+				bridge = &CorvusMQTTBridgeConfig{
+					TargetHost: strings.TrimSpace(stream.BackendHost),
+					TargetPort: stream.BackendPort,
+					ServerName: strings.TrimSpace(stream.BackendServerName),
+				}
+				break
+			}
+		}
+	}
 	spec := CorvusContainerSpec(CorvusRuntimeConfig{
 		SetupToken: setupToken, Image: m.cfg.Image,
 		HTTPPort: m.cfg.HTTPPort, HTTPSPort: m.cfg.HTTPSPort,
+		MQTTTLSPort: m.cfg.MQTTTLSPort, TLSProvider: m.cfg.TLSProvider,
+		MQTTBridge: bridge,
 	})
 	fingerprint := runtimeFingerprint(spec, setupToken)
 	existing, hasExisting, err := m.loadRuntimeSetting(ctx)
@@ -405,12 +462,35 @@ func (m *Manager) Desired(ctx context.Context) (EdgeDesired, error) {
 			upstreamHost = mapped
 		}
 	}
+	streamBridgeHost := ""
+	if provider, ok := m.cfg.Runtime.(cloudruntime.PodHostProvider); ok {
+		streamBridgeHost = strings.TrimSpace(provider.PodHost(CorvusResourceUID))
+	}
+	internalCAPEM := m.cfg.InternalCAPEM
+	if m.pki != nil {
+		if bundle, berr := m.pki.TrustBundlePEM(); berr == nil {
+			internalCAPEM = bundle
+		}
+	}
 	return desiredFromStore(ctx, m.cfg.Store, DesiredOptions{
 		PublicURL: m.cfg.PublicURL, InternalDomain: m.cfg.InternalDomain,
 		InternalUpstreamHost: upstreamHost, InternalUpstreamPort: m.ingressPort,
-		ACMEEmail: m.cfg.ACMEEmail, TrustedProxies: m.cfg.TrustedProxies,
+		TLSProvider: m.cfg.TLSProvider, InternalCAPEM: internalCAPEM,
+		StreamBridgeHost: streamBridgeHost, StreamBridgePort: DefaultCorvusMQTTBridgePort,
+		PublicIngressHTTPPort:   outputPort(configPort(m.cfg.PublicIngressHTTPListen)),
+		PublicIngressHTTPSPort:  m.ingressPort,
+		PublicMQTTTLSListenPort: outputPort(configPort(m.cfg.PublicMQTTTLSListen)),
+		ACMEEmail:               m.cfg.ACMEEmail, TrustedProxies: m.cfg.TrustedProxies,
 		PlatformAdminEmail: m.cfg.AdminEmail,
 	}, true)
+}
+
+func configPort(listen string) string {
+	_, port, err := net.SplitHostPort(strings.TrimSpace(listen))
+	if err != nil {
+		return ""
+	}
+	return port
 }
 
 func (m *Manager) persistSyncSetting(ctx context.Context, next syncSetting) (bool, error) {
