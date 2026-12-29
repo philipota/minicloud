@@ -2,11 +2,22 @@ package server
 
 import (
 	"context"
+	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
 	"github.com/philipota/minicloud/internal/auth"
 )
+
+func TestFormClientCredentialsDecodesURLEncodedBasicAuth(t *testing.T) {
+	req := httptest.NewRequest("POST", "/identity/acme/v1/token", nil)
+	req.SetBasicAuth(url.QueryEscape("client-id"), url.QueryEscape("secret+value/@"))
+	clientID, clientSecret := formClientCredentials(req)
+	if clientID != "client-id" || clientSecret != "secret+value/@" {
+		t.Fatalf("decoded clientID=%q secret=%q", clientID, clientSecret)
+	}
+}
 
 func TestAccountPasswordChangeAndPasskeyEndpoints(t *testing.T) {
 	e := newEnv(t)

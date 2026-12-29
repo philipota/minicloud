@@ -217,7 +217,7 @@
       } catch (e: any) { app.loginError = e?.message || String(e); }
       finally { app.busy = false; }
     },
-    async logout() {
+    async logout(note = "Déconnecté.") {
       clearError();
       app.notice = "";
       if (!app.bearer && app.csrf) {
@@ -230,7 +230,8 @@
           return;
         }
       }
-      resetSessionState({ loginNote: "Déconnecté." });
+      if (note === "Déconnecté.") resetSessionState({ loginNote: "Déconnecté." });
+      else resetSessionState({ loginNote: note });
       if (typeof window !== "undefined") replaceState("/", {});
     },
     async refreshAll() {

@@ -88,8 +88,7 @@
     try {
       await ctrl.api.post("/api/v1/me/mfa/totp/disable", { ["password"]: mfaDisableSecret });
       mfaDisableSecret = "";
-      app.notice = "MFA désactivée.";
-      await load();
+      await actions.logout("MFA désactivée. Reconnectez-vous.");
     } catch (e: any) { localError = e?.message || String(e); }
     finally { mfaBusy = false; }
   }

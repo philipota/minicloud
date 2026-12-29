@@ -578,15 +578,25 @@ func (s *Server) handleIdentityAuthorize(w http.ResponseWriter, r *http.Request)
 	issueOrConsent(principal)
 }
 
+func decodeBasicCredential(value string) string {
+	// RFC 6749 section 2.3.1: client credentials in HTTP Basic auth use
+	// application/x-www-form-urlencoded encoding. Clients such as
+	// openid-client encode hyphens as %2D; decode before lookup/verification.
+	if decoded, err := url.QueryUnescape(value); err == nil {
+		return decoded
+	}
+	return value
+}
+
 func formClientCredentials(r *http.Request) (string, string) {
 	clientID := strings.TrimSpace(r.FormValue("client_id"))
 	clientSecret := r.FormValue("client_secret")
 	if user, pass, ok := r.BasicAuth(); ok {
 		if clientID == "" {
-			clientID = strings.TrimSpace(user)
+			clientID = strings.TrimSpace(decodeBasicCredential(user))
 		}
 		if clientSecret == "" {
-			clientSecret = pass
+			clientSecret = decodeBasicCredential(pass)
 		}
 	}
 	return clientID, clientSecret
