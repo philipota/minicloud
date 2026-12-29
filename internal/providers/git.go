@@ -31,7 +31,32 @@ type gitOIDCSpec struct {
 	ClientID           string   `json:"clientId"`
 	ClientSecretSecret string   `json:"clientSecretSecret"`
 	Scopes             []string `json:"scopes"`
+	GroupClaim         string   `json:"groupClaim,omitempty"`
+	AdminGroup         string   `json:"adminGroup,omitempty"`
 	Enabled            *bool    `json:"enabled,omitempty"`
+}
+
+const (
+	defaultGitOIDCGroupClaim = "groups"
+	defaultGitOIDCAdminGroup = "admins"
+)
+
+func gitOIDCGroupClaim(oidc *gitOIDCSpec) string {
+	if oidc != nil {
+		if claim := strings.TrimSpace(oidc.GroupClaim); claim != "" {
+			return claim
+		}
+	}
+	return defaultGitOIDCGroupClaim
+}
+
+func gitOIDCAdminGroup(oidc *gitOIDCSpec) string {
+	if oidc != nil {
+		if group := strings.TrimSpace(oidc.AdminGroup); group != "" {
+			return group
+		}
+	}
+	return defaultGitOIDCAdminGroup
 }
 
 func gitOIDCEnabled(oidc *gitOIDCSpec) bool {
@@ -120,6 +145,7 @@ func preserveGitMetadata(r domain.Resource, out map[string]any) map[string]any {
 	for _, key := range []string{
 		"gitAdminUser", "gitAdminEmail", "gitAdminPasswordHash",
 		"gitOIDCName", "gitOIDCIssuer", "gitOIDCClientID", "gitOIDCScopes", "gitOIDCSecretHash",
+		"gitOIDCGroupClaim", "gitOIDCAdminGroup",
 	} {
 		if _, ok := merged[key]; !ok {
 			if v, ok := r.Outputs[key]; ok {
@@ -301,7 +327,7 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 			if err := p.deleteGitOIDC(ctx, r, prevOIDCName); err != nil {
 				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin auth delete: %w", err)
 			}
-			for _, key := range []string{"gitOIDCName", "gitOIDCIssuer", "gitOIDCClientID", "gitOIDCScopes", "gitOIDCSecretHash"} {
+			for _, key := range []string{"gitOIDCName", "gitOIDCIssuer", "gitOIDCClientID", "gitOIDCScopes", "gitOIDCSecretHash", "gitOIDCGroupClaim", "gitOIDCAdminGroup"} {
 				delete(outputs, key)
 			}
 		}
@@ -319,6 +345,8 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 		sourceID := authSourceID(listOut, spec.OIDC.Name)
 		discovery := strings.TrimRight(spec.OIDC.Issuer, "/") + "/.well-known/openid-configuration"
 		scopes := strings.Join(spec.OIDC.Scopes, ",")
+		groupClaim := gitOIDCGroupClaim(spec.OIDC)
+		adminGroup := gitOIDCAdminGroup(spec.OIDC)
 		secretHash := sha256Hex(oidcSecret)
 		needsUpdate := !exists
 		if exists {
@@ -326,7 +354,10 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 			storedClient, _ := r.Outputs["gitOIDCClientID"].(string)
 			storedScopes, _ := r.Outputs["gitOIDCScopes"].(string)
 			storedHash, _ := r.Outputs["gitOIDCSecretHash"].(string)
-			needsUpdate = storedIssuer != spec.OIDC.Issuer || storedClient != spec.OIDC.ClientID || storedScopes != scopes || storedHash != secretHash
+			storedGroupClaim, _ := r.Outputs["gitOIDCGroupClaim"].(string)
+			storedAdminGroup, _ := r.Outputs["gitOIDCAdminGroup"].(string)
+			needsUpdate = storedIssuer != spec.OIDC.Issuer || storedClient != spec.OIDC.ClientID || storedScopes != scopes || storedHash != secretHash ||
+				storedGroupClaim != groupClaim || storedAdminGroup != adminGroup
 		}
 		if needsUpdate {
 			subcmd := "update-oauth"
@@ -341,6 +372,7 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 			if scopes != "" {
 				cmd = append(cmd, "--scopes", scopes)
 			}
+			cmd = append(cmd, "--group-claim-name", groupClaim, "--admin-group", adminGroup)
 			if _, err := p.execInResource(ctx, r, cmd, nil, nil); err != nil {
 				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin auth %s: %w", subcmd, err)
 			}
@@ -350,6 +382,8 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 		outputs["gitOIDCClientID"] = spec.OIDC.ClientID
 		outputs["gitOIDCScopes"] = scopes
 		outputs["gitOIDCSecretHash"] = secretHash
+		outputs["gitOIDCGroupClaim"] = groupClaim
+		outputs["gitOIDCAdminGroup"] = adminGroup
 	}
 	return status, outputs, refs, nil
 }

@@ -41,6 +41,8 @@ type gitAuthState struct {
 	Secret       string
 	DiscoveryURL string
 	Scopes       string
+	GroupClaim   string
+	AdminGroup   string
 }
 
 type gitFakeRuntime struct {
@@ -190,6 +192,12 @@ func (f *gitFakeRuntime) Exec(ctx context.Context, resourceUID string, command [
 			}
 			if v := flag("--scopes"); v != "" {
 				state.Scopes = v
+			}
+			if v := flag("--group-claim-name"); v != "" {
+				state.GroupClaim = v
+			}
+			if v := flag("--admin-group"); v != "" {
+				state.AdminGroup = v
 			}
 			f.auths[name] = state
 			return nil, nil
@@ -343,7 +351,8 @@ func TestGitProviderAdminOIDCIdempotentAndUpdates(t *testing.T) {
 	if rt.users["root"].Email != "root@example.test" || rt.users["root"].Password != "admin-secret-1" {
 		t.Fatalf("admin state=%+v", rt.users["root"])
 	}
-	if rt.auths["minicloud"].Key != "portal" || rt.auths["minicloud"].Secret != "oidc-secret-1" {
+	if rt.auths["minicloud"].Key != "portal" || rt.auths["minicloud"].Secret != "oidc-secret-1" ||
+		rt.auths["minicloud"].GroupClaim != "groups" || rt.auths["minicloud"].AdminGroup != "admins" {
 		t.Fatalf("oidc state=%+v", rt.auths["minicloud"])
 	}
 	if !strings.Contains(strings.Join(rt.callsMatching("forgejo admin user create")[0].Command, " "), "--password admin-secret-1") {

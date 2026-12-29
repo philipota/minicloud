@@ -505,7 +505,10 @@ END $$;`,
 		}
 	}
 
-	hostGovernanceDSN := dbStudioPostgresURL(governanceHost, secPort, "libredb_platform", platformPass, dbName, hostRootCert)
+	// The control plane (publisher/reconciler) runs on the host and dials the
+	// real loopback address, while the Studio container reaches the same
+	// listener through the rootless pasta host-loopback alias.
+	hostGovernanceDSN := dbStudioPostgresURL(secHost, secPort, "libredb_platform", platformPass, dbName, hostRootCert)
 	if _, err := ensureDBStudioSecretValue(ctx, p.sec, r, refs, "governanceDsn", hostGovernanceDSN); err != nil {
 		return nil, err
 	}

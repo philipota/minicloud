@@ -111,8 +111,8 @@ func TestDBStudioProviderDeploysStudioWithGovernancePostgres(t *testing.T) {
 		}
 	}
 	dsnRaw, err := sec.Reveal(ctx, ten.UID, refs["governanceDsn"])
-	if err != nil || !strings.Contains(string(dsnRaw), "libredb_platform") {
-		t.Fatalf("governance DSN=%q err=%v", dsnRaw, err)
+	if err != nil || !strings.Contains(string(dsnRaw), "libredb_platform") || !strings.Contains(string(dsnRaw), "127.0.0.1:15432") {
+		t.Fatalf("governance host DSN=%q err=%v", dsnRaw, err)
 	}
 	if len(rt.specs) == 0 {
 		t.Fatal("studio container not applied through runtime")

@@ -44,6 +44,22 @@ type driveProvider struct {
 	adminFactory driveAdminFactory
 }
 
+// syncInEnvironmentOverlay is merged by Sync-in over the SYNCIN_* environment
+// configuration at startup. Arrays (unlike scalar settings) can only be
+// supplied through environment.yaml.
+const syncInEnvironmentOverlay = `auth:
+  oidc:
+    options:
+      autoCreatePermissions:
+        - personal_space
+        - spaces_access
+        - shares_access
+        - personal_groups_admin
+        - desktop_app_access
+        - desktop_app_sync
+        - webdav_access
+`
+
 func parseDriveSpec(raw json.RawMessage) (driveSpec, error) {
 	var spec driveSpec
 	if len(raw) > 0 {
@@ -201,6 +217,18 @@ func configureSyncInRuntime(sp *simpleProvider) {
 		env["SYNCIN_SERVER_HOST"] = "0.0.0.0"
 		env["SYNCIN_SERVER_PORT"] = "3000"
 		env["SYNCIN_APPLICATIONS_FILES_DATAPATH"] = "/app/data"
+		// The SYNCIN_* environment loader cannot express array values. Mount an
+		// environment.yaml overlay so OIDC auto-created users receive the
+		// regular-user permissions (personal space, shares, WebDAV, desktop).
+		// Existing OIDC accounts are backfilled separately.
+		spec, specErr := parseDriveSpec(r.Spec)
+		if specErr == nil && spec.OIDC != nil {
+			*files = append(*files, cloudruntime.FileMount{
+				Path:    "/app/environment/environment.yaml",
+				Content: syncInEnvironmentOverlay,
+				Mode:    0o644,
+			})
+		}
 		return nil, nil
 	}
 	sp.sidecars = func(ctx context.Context, r domain.Resource, env, secretEnv map[string]string, refs map[string]string) ([]cloudruntime.Sidecar, error) {

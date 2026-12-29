@@ -897,8 +897,10 @@ func (m *Manager) IssueCertificate(req CertificateRequest) (IssuedCertificate, e
 }
 
 // ServerLeafRequest returns the standard internal server certificate request
-// for a workload pod: loopback, localhost, the resource-specific internal name
-// and the wildcard for the configured internal domain.
+// for a workload pod: loopback, localhost, the rootless host-loopback alias,
+// the resource-specific internal name and the wildcard for the configured
+// internal domain. The 169.254.1.2 alias lets isolated rootless pods verify
+// TLS when reaching loopback-only host services through pasta forwarding.
 func ServerLeafRequest(resourceUID, internalDomain string) CertificateRequest {
 	domain := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(internalDomain)), ".")
 	if domain == "" {
@@ -907,7 +909,7 @@ func ServerLeafRequest(resourceUID, internalDomain string) CertificateRequest {
 	return CertificateRequest{
 		CommonName:  "minicloud-" + resourceUID,
 		DNSNames:    []string{"localhost", resourceUID + "." + domain, "*." + domain},
-		IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
+		IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1"), net.ParseIP("169.254.1.2")},
 		ServerAuth:  true,
 	}
 }
