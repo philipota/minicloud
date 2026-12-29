@@ -591,3 +591,25 @@ func TestSimpleProviderDeploymentMetadataIsReadable(t *testing.T) {
 		t.Fatalf("deployment metadata=%q/%q/%q/%q", last.Tenant, last.ServiceType, last.Service, last.Instance)
 	}
 }
+
+func TestKeyVaultPutSecretRecoversOrphanSecretRow(t *testing.T) {
+	_, _, sec, _, _ := setup(t)
+	ctx := context.Background()
+	ref := "secret://vault-1/orphan"
+	if _, err := sec.Put(ctx, "t1", "vault-1", ref, []byte("old-value")); err != nil {
+		t.Fatal(err)
+	}
+	prov := &keyVaultProvider{sec: sec}
+	r := domain.Resource{UID: "vault-1", Name: "secrets", TenantUID: "t1"}
+	_, _, refs, err := prov.ActionWithParams(ctx, domain.Operation{UID: "op"}, r, "put-secret", map[string]any{"name": "orphan", "value": "new-value"})
+	if err != nil {
+		t.Fatalf("put-secret orphan: %v", err)
+	}
+	if refs["orphan"] != ref {
+		t.Fatalf("refs=%v", refs)
+	}
+	plain, err := sec.Reveal(ctx, "t1", ref)
+	if err != nil || string(plain) != "new-value" {
+		t.Fatalf("revealed=%q err=%v", plain, err)
+	}
+}

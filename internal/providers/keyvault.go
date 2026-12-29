@@ -11,6 +11,7 @@ import (
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/resources"
 	"github.com/philipota/minicloud/internal/secrets"
+	"github.com/philipota/minicloud/internal/store"
 )
 
 type keyVaultProvider struct {
@@ -63,8 +64,18 @@ func (p *keyVaultProvider) ActionWithParams(ctx context.Context, op domain.Opera
 		ref := refs[name]
 		if ref == "" {
 			ref = "secret://" + r.UID + "/" + name
-			if _, err := p.sec.Put(ctx, r.TenantUID, r.UID, ref, []byte(value)); err != nil {
-				return domain.ResourceStatus{}, nil, nil, err
+			// Recover orphaned secret rows left by an interrupted apply instead
+			// of failing with a unique-constraint conflict.
+			if _, revealErr := p.sec.Reveal(ctx, r.TenantUID, ref); revealErr == nil {
+				if _, err := p.sec.Rotate(ctx, r.TenantUID, ref, []byte(value)); err != nil {
+					return domain.ResourceStatus{}, nil, nil, err
+				}
+			} else if errors.Is(revealErr, store.ErrNotFound) {
+				if _, err := p.sec.Put(ctx, r.TenantUID, r.UID, ref, []byte(value)); err != nil {
+					return domain.ResourceStatus{}, nil, nil, err
+				}
+			} else {
+				return domain.ResourceStatus{}, nil, nil, revealErr
 			}
 		} else if _, err := p.sec.Rotate(ctx, r.TenantUID, ref, []byte(value)); err != nil {
 			return domain.ResourceStatus{}, nil, nil, err
