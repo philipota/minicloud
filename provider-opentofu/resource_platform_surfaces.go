@@ -151,7 +151,7 @@ func resourceSharedService() *schema.Resource {
 		},
 		Importer: &schema.ResourceImporter{StateContext: importSharedServiceState},
 		Schema: map[string]*schema.Schema{
-			"tenant":             {Type: schema.TypeString, Optional: true, ForceNew: true},
+			"tenant":             {Type: schema.TypeString, Optional: true, Computed: true, ForceNew: true},
 			"service":            {Type: schema.TypeString, Required: true, ForceNew: true, ValidateFunc: validationStringInSlice([]string{"chat", "meet", "drive", "vpn", "git"})},
 			"enabled":            {Type: schema.TypeBool, Optional: true, Default: true},
 			"auto_provision":     {Type: schema.TypeBool, Optional: true, Default: true},

@@ -1,17 +1,17 @@
 # Graph Report - arp-homelab  (2026-12-29)
 
 ## Corpus Check
-- 1002 files · ~1,499,575 words
+- 1002 files · ~1,499,617 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 14 file(s) not represented in the graph (top: (none) 6, .example 4, .ico 2)
 
 ## Summary
-- 25605 nodes · 89792 edges · 687 communities (451 shown, 236 thin omitted)
-- Extraction: 79% EXTRACTED · 21% INFERRED · 0% AMBIGUOUS · INFERRED: 18555 edges (avg confidence: 0.85)
+- 25605 nodes · 89765 edges · 687 communities (451 shown, 236 thin omitted)
+- Extraction: 79% EXTRACTED · 21% INFERRED · 0% AMBIGUOUS · INFERRED: 18545 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `71ab6916`
+- Built from commit: `5eeab29e`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -689,7 +689,7 @@
 
 ### Community 0 - ".routes"
 Cohesion: 0.06
-Nodes (20): Task 9: Expose jobs API, CLI and portal status/trigger, ValidName(), validAppRole(), validMappingGroup(), userAssignedIdentityResponse(), writeMFAError(), sameStringSlice(), validateRedirectURI() (+12 more)
+Nodes (22): Task 9: Expose jobs API, CLI and portal status/trigger, ValidName(), validAppRole(), validMappingGroup(), architectureDependencies(), architectureNodeID(), userAssignedIdentityResponse(), writeMFAError() (+14 more)
 
 ### Community 1 - "project/where.go"
 Cohesion: 0.04
@@ -1036,8 +1036,8 @@ Cohesion: 0.02
 Nodes (10): persistedState, Condition, edgeAlertState, deadlineRecorder, CAInfo, LeafInfo, Status, builtinFlow (+2 more)
 
 ### Community 103 - "Principal"
-Cohesion: 0.05
-Nodes (48): Authenticator, Chain, Principal, Roadmap (separate plans), Task 10: Auth: service principals, tokens and bearer authentication, Task 12: HTTP API foundation with Huma/OpenAPI and organization/settings endpoints, Task 13: HTTP API for generic resources, operations, locks and secrets, Task 14: `cloudctl bootstrap` and local state bootstrap service (+40 more)
+Cohesion: 0.06
+Nodes (46): Authenticator, Chain, Principal, Roadmap (separate plans), Task 10: Auth: service principals, tokens and bearer authentication, Task 12: HTTP API foundation with Huma/OpenAPI and organization/settings endpoints, Task 13: HTTP API for generic resources, operations, locks and secrets, Task 14: `cloudctl bootstrap` and local state bootstrap service (+38 more)
 
 ### Community 104 - "oauthclient/where.go"
 Cohesion: 0.03
@@ -2500,16 +2500,16 @@ Nodes (5): Clients API (service principal), Déploiement OpenTofu, Exemples Mini
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `config` connect `entgo.io/ent/dialect/sql.SelectValues` to `.Tx`, `GroupMemberMutation`, `SharedServiceAccountUpdate`, `WebSessionMutation`, `SecretQuery`, `OAuthConsentUpdate`, `ResourceBackupMutation`, `logical_backup.go`, `ResourceUpdateOne`, `AggregateFunc`, `AuthFlowMutation`, `AuthFlowQuery`, `ManagedIdentityMutation`, `JobRunUpdate`, `SharedServiceAccountQuery`, `OperationIdempotencyQuery`, `ResourceBackupClient`, `TransitKeyQuery`, `TenantMutation`, `WebSessionQuery`, `FederatedIdentityCredentialMutation`, `ProjectQuery`, `PrincipalMutation`, `RateLimitBucketMutation`, `TokenUpdate`, `OAuthClientMutation`, `VaultSetVersionMutation`, `AuditEventMutation`, `RoleDefinitionQuery`, `GroupMemberQuery`, `DirectoryBlockMutation`, `Interceptor`, `PrincipalMFAQuery`, `AuditEventQuery`, `VaultSetVersionUpdateOne`, `ControlKeyQuery`, `OAuthRefreshTokenQuery`, `SharedServiceAccountMutation`, `DirectoryBlockQuery`, `OAuthConsentQuery`, `ResourceUpdate`, `ResourceMutation`, `ManagedIdentityQuery`, `JobDefinitionCreate`, `OperationCreate`, `ResourceLockQuery`, `JobRunQuery`, `OAuthAppRoleQuery`, `VaultSetQuery`, `volume.go`, `OperationMutation`, `OAuthRefreshTokenQuery`, `TenantQuery`, `ResourceGroupQuery`, `JobDefinitionUpdate`, `RoleAssignmentMutation`, `SharedMeetingClient`, `SubscriptionUpdate`, `PrincipalCreate`, `AggregateFunc`, `ResourceLockQuery`, `SecretUpdate`, `VaultSetMutation`, `RoleAssignmentCreate`, `TransitKeyMutation`, `SecretQuery`, `SharedMeetingQuery`, `PrincipalQuery`, `OAuthAppRoleMutation`, `Interceptor`, `PrincipalUpdate`, `JobDefinitionMutation`, `TransitKeyVersionQuery`, `TokenMutation`, `JobDefinitionUpdateOne`, `TransitKeyVersionMutation`, `SettingQuery`, `VaultSetVersionCreate`, `DirectoryBlockCreate`, `JobDefinitionQuery`, `JobRunClient`, `ResourceIdentityAssignmentQuery`, `VaultSetVersionUpdate`, `CredentialLeaseQuery`, `FederatedIdentityCredentialClient`, `CredentialLeaseUpdate`, `ResourceUpdate`, `ProjectMutation`, `OAuthAppRoleMappingQuery`, `ResourceQuery`, `TransitKeyUpdateOne`, `SetupTokenQuery`, `AuditEventUpdateOne`, `SharedMeetingMutation`, `TransitKeyCreate`, `RoleAssignmentClient`, `RoleDefinitionUpdate`, `OAuthRefreshTokenDelete`, `SharedServiceAccountClient`, `PrincipalClient`, `VaultSetVersionClient`, `ResourceBackupQuery`, `FederatedIdentityCredentialUpdateOne`, `PrincipalUpdateOne`, `ResourceBackupUpdate`, `ResourceLockClient`, `PrincipalMFAMutation`, `OAuthRefreshTokenMutation`, `.Mutate`, `ProjectClient`, `withHooks`, `OperationQuery`, `SubscriptionUpdateOne`, `SubscriptionQuery`, `AuditEventClient`, `SettingClient`, `VaultSetVersionQuery`, `VaultSetClient`, `Service`, `OAuthAppRoleClient`, `PrincipalMFAUpdateOne`, `SharedServiceAccountCreate`, `DirectoryBlockClient`, `withHooks`, `OAuthAppRoleMappingMutation`, `FederatedIdentityCredentialQuery`, `TransitKeyCreate`, `AuthFlowClient`, `SharedMeetingCreate`, `ResourceIdentityAssignmentMutation`, `OAuthConsentClient`, `TokenCreate`, `TokenUpdateOne`, `AuthFlowUpdateOne`, `RoleDefinitionMutation`, `AuthFlowUpdateOne`, `RoleDefinitionUpdateOne`, `IsNotFound`, `WebSessionUpdate`, `TransitKeyClient`, `RateLimitBucketCreate`, `SubscriptionMutation`, `JobDefinitionClient`, `Hook`, `OAuthAppRoleCreate`, `AuditEventUpdate`, `LeaderLeaseMutation`, `SecretClient`, `CredentialLeaseClient`, `RoleDefinitionCreate`, `VaultSetUpdate`, `OperationClient`, `.sqlSave`, `SetupTokenMutation`, `VaultSetUpdateOne`, `.RevokeCredentialLease`, `ResourceGroupMutation`, `LeaderLeaseClient`, `ManagedIdentityCreate`, `RateLimitBucketClient`, `ResourceBackupUpdateOne`, `SetupTokenClient`, `RoleAssignmentUpdateOne`, `ResourceIdentityAssignmentUpdateOne`, `ResolveGitHubRelease`, `RoleDefinitionClient`, `CredentialLeaseMutation`, `ProjectDelete`, `ProjectUpdate`, `Hook`, `DirectoryBlockUpdate`, `ResourceLockCreate`, `OAuthAppRoleMappingClient`, `ManagedIdentityUpdateOne`, `SettingMutation`, `SharedMeetingUpdateOne`, `SubscriptionUpdateOne`, `CredentialLeaseUpdateOne`, `PrincipalMFAClient`, `OAuthRefreshTokenUpdate`, `GroupMemberClient`, `SharedMeetingUpdate`, `GroupMemberUpdateOne`, `TransitKeyVersionUpdate`, `.sqlSave`, `OAuthAppRoleMappingUpdate`, `SubscriptionClient`, `ResourceLockMutation`, `GroupMemberUpdate`, `RoleAssignmentUpdate`, `.sqlSave`, `RoleDefinitionDelete`, `OAuthAppRoleUpdateOne`, `ResourceIdentityAssignmentUpdate`, `ResourceLockUpdateOne`, `SubscriptionCreate`, `ManagedIdentityUpdate`, `OAuthRefreshTokenUpdateOne`, `TransitKeyVersionCreate`, `ResourceLockUpdate`, `OAuthAppRoleMappingUpdateOne`, `ETag`, `ResourceBackupCreate`, `GroupMemberCreate`, `.GetSetting`, `ResourceIdentityAssignmentClient`, `OAuthConsentMutation`, `OAuthAppRoleMappingCreate`, `ResourceGroupUpdate`, `ResourceGroupClient`, `ResourceIdentityAssignmentCreate`, `DirectoryBlockUpdateOne`, `OAuthAppRoleUpdate`, `ResourceIdentityAssignmentDelete`, `SubscriptionDelete`, `TransitKeyVersionClient`, `ProjectCreate`, `ResourceClient`, `CredentialLeaseDelete`, `GroupMemberDelete`, `OAuthAppRoleMappingDelete`, `ProjectUpdateOne`, `OAuthRefreshTokenCreate`, `FederatedIdentityCredential`, `.mutate`, `OAuthAppRoleDelete`, `OperationIdempotencyMutation`, `.Save`, `ManagedIdentityDelete`, `ResourceGroupDelete`, `TokenClient`, `MiniCloud — enveloppe post-quantique et corpus de références crypto/messagerie`, `Token`, `TransitKeyVersionUpdateOne`, `SharedServiceAccountCreate`, `AuthFlowCreate`, `ResourceGroupUpdateOne`, `CredentialLeaseCreate`, `Tx`, `ResourceGroupCreate`, `PrincipalMFADelete`, `DirectoryBlockDelete`, `ResourceBackupDelete`?**
-  _High betweenness centrality (0.094) - this node is a cross-community bridge._
+  _High betweenness centrality (0.080) - this node is a cross-community bridge._
 - **Are the 4 inferred relationships involving `config` (e.g. with `MiniCloud VPN self-service` and `3.2 Les 4 services partagés avec droits dédiés`) actually correct?**
   _`config` has 4 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `github.com/philipota/minicloud`, `github.com/philipota/minicloud/provider-opentofu`, `net8.0` to the rest of the system?**
   _6 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `.routes` be split into smaller, more focused modules?**
-  _Cohesion score 0.06473308112652375 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.06317930834059866 - nodes in this community are weakly interconnected._
 - **Why does `Self-Review notes` connect `Review Focus` to `Portal.svelte`, `Env`?**
-  _High betweenness centrality (0.035) - this node is a cross-community bridge._
+  _High betweenness centrality (0.043) - this node is a cross-community bridge._
 - **Should `project/where.go` be split into smaller, more focused modules?**
   _Cohesion score 0.04059278350515464 - nodes in this community are weakly interconnected._
 - **Why does `parseLocation()` connect `Portal.svelte` to `Review Focus`?**
-  _High betweenness centrality (0.035) - this node is a cross-community bridge._
+  _High betweenness centrality (0.043) - this node is a cross-community bridge._
