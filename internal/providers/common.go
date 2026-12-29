@@ -68,6 +68,10 @@ type simpleProvider struct {
 	// sidecars lets a provider attach auxiliary containers to the same pod
 	// (for example an embedded MariaDB for Sync-in).
 	sidecars func(ctx context.Context, r domain.Resource, env, secretEnv map[string]string, refs map[string]string) ([]cloudruntime.Sidecar, error)
+	// bridges lets a provider attach pod-local L4 bridges that terminate TLS
+	// toward internal services reachable only through the rootless host
+	// loopback alias.
+	bridges func(ctx context.Context, r domain.Resource, env, secretEnv map[string]string, refs map[string]string) ([]cloudruntime.TCPTLSBridge, error)
 }
 
 func password() (string, error) {
@@ -409,11 +413,19 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 			return domain.ResourceStatus{}, nil, nil, scErr
 		}
 	}
+	var bridges []cloudruntime.TCPTLSBridge
+	if p.bridges != nil {
+		var brErr error
+		bridges, brErr = p.bridges(ctx, r, env, secretEnv, refs)
+		if brErr != nil {
+			return domain.ResourceStatus{}, nil, nil, brErr
+		}
+	}
 	spec := cloudruntime.ServiceSpec{
 		ResourceUID: r.UID, Name: r.Name,
 		Tenant: r.Tenant, ServiceType: "paas", Service: r.Type, Instance: r.Name,
 		Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files,
-		Ports: portSpecs, Volumes: []cloudruntime.Volume{p.volume}, Sidecars: sidecars,
+		Ports: portSpecs, Volumes: []cloudruntime.Volume{p.volume}, Sidecars: sidecars, TCPTLSBridges: bridges,
 		Capabilities: append([]string(nil), p.capabilities...), CPUMillicores: plan.CPUMillicores,
 		MemoryMB: plan.MemoryMB, NativeTLS: nativeTLS, HostNetwork: p.hostNetwork, HostLoopback: p.hostLoopback,
 	}

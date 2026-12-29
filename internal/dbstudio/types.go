@@ -49,8 +49,8 @@ type ProjectionOptions struct {
 	Now                func() time.Time
 	InternalDomain     string
 	DefaultEnvironment string
-	// HostLoopback is the address Studio must use to reach SQL resources
-	// published on the host loopback (for example the rootless pasta alias
-	// 169.254.1.2). Empty keeps the previous internalHost behaviour.
+	// HostLoopback is the loopback address Studio must use to reach SQL
+	// resources through the pod-local TLS bridges exposed by the DB Studio
+	// provider. Empty keeps the previous internalHost behaviour.
 	HostLoopback string
 }

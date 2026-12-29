@@ -124,6 +124,13 @@ func TestDBStudioProviderDeploysStudioWithGovernancePostgres(t *testing.T) {
 	if !strings.Contains(spec.SecretEnv["GOVERNANCE_POSTGRES_URL"], "169.254.1.2:15432") {
 		t.Fatalf("rootless governance URL=%q", spec.SecretEnv["GOVERNANCE_POSTGRES_URL"])
 	}
+	if len(spec.TCPTLSBridges) == 0 {
+		t.Fatalf("expected SQL bridges in studio spec: %+v", spec)
+	}
+	bridge := spec.TCPTLSBridges[0]
+	if bridge.ListenPort != 15432 || bridge.TargetHost != "169.254.1.2" || bridge.TargetPort != 15432 || bridge.ServerName != "dbstudio_db.prod.acme.home.lab" {
+		t.Fatalf("unexpected SQL bridge: %+v", bridge)
+	}
 	if spec.Env["NEXT_PUBLIC_AUTH_PROVIDER"] != "oidc" || spec.Env["OIDC_CLIENT_ID"] != "minicloud-dbstudio" ||
 		spec.Env["GOVERNANCE_POSTGRES_SCHEMA"] != "bridge" || spec.Env["STORAGE_POSTGRES_SCHEMA"] != "libredb_storage_t_"+strings.ReplaceAll(ten.UID, "-", "_") ||
 		spec.Env["ALLOW_CUSTOM_CONNECTIONS"] != "false" || spec.Env["LIBREDB_AGENT_ENABLED"] != "false" {

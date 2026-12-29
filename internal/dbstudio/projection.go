@@ -156,11 +156,16 @@ func BuildProjection(ctx context.Context, st *store.Store, tenant domain.Tenant,
 		environment := projEnvironment(r.Tags, opts.DefaultEnvironment)
 		groupLabel := projectName + " / " + groupName
 		for _, database := range databases {
+			sslMode := "verify-full"
+			if opts.HostLoopback != "" && projIsLoopback(projNormalizeHost(projStringFromAny(r.Outputs["host"]))) {
+				// The pod-local bridge terminates TLS to the SQL server.
+				sslMode = "disable"
+			}
 			definition := map[string]any{
 				"host":     host,
 				"port":     port,
 				"database": database,
-				"ssl":      map[string]any{"mode": "verify-full"},
+				"ssl":      map[string]any{"mode": sslMode},
 			}
 			conn := ConnectionSpec{
 				ID:            ConnectionID(r.UID, database),

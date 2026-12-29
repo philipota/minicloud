@@ -90,6 +90,7 @@ func newDBStudioProvider(rt cloudruntime.Runtime, sec *secrets.Service, st *stor
 	}
 	dp := &dbstudioProvider{simpleProvider: sp, connect: defaultDBStudioConnect}
 	sp.prepare = dp.prepare
+	sp.bridges = dp.sqlBridges
 	// The studio runs in the isolated rootless pod. It reaches the governance
 	// PostgreSQL through the rootless host-loopback mapping and is published
 	// through the pod TLS sidecar with an internal-CA certificate.
@@ -134,6 +135,70 @@ func validateDBStudioSpec(raw json.RawMessage) (dbStudioSpec, error) {
 		return spec, fmt.Errorf("spec.instanceId invalide: %q", spec.InstanceID)
 	}
 	return spec, nil
+}
+
+// sqlBridges exposes local SQL resources to Studio through pod-local plaintext
+// listeners backed by TLS bridges to the rootless host-loopback alias. Studio
+// rejects link-local destinations such as 169.254.1.2, so it dials 127.0.0.1
+// inside its own pod while the bridge verifies the SQL server's internal CA
+// certificate over the host-loopback path.
+func (p *dbstudioProvider) sqlBridges(ctx context.Context, r domain.Resource, _ map[string]string, _ map[string]string, _ map[string]string) ([]cloudruntime.TCPTLSBridge, error) {
+	if p.st == nil {
+		return nil, nil
+	}
+	items, err := p.st.ListResources(ctx, r.TenantUID, "", "")
+	if err != nil {
+		return nil, err
+	}
+	governanceDBs := map[string]bool{}
+	for _, item := range items {
+		if item.Provider != "dbstudio" || item.Type != "studio" {
+			continue
+		}
+		if uid := dbStudioOutputString(item.Outputs, "governanceDatabaseUid", ""); uid != "" {
+			governanceDBs[uid] = true
+		}
+	}
+	seenPorts := map[int]bool{}
+	bridges := make([]cloudruntime.TCPTLSBridge, 0)
+	for _, item := range items {
+		if item.Provider != "sql" || governanceDBs[item.UID] {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(item.Type)) {
+		case "postgresql", "postgres", "mysql", "mariadb":
+		default:
+			continue
+		}
+		publishedHost := strings.TrimSpace(fmt.Sprint(item.Outputs["host"]))
+		if !isLoopbackHost(publishedHost) {
+			continue
+		}
+		port := dbStudioOutputInt(item.Outputs, "port")
+		if port <= 0 || port > 65535 || seenPorts[port] {
+			continue
+		}
+		serverName := dbStudioOutputString(item.Outputs, "internalHost", "localhost")
+		sum := sha256.Sum256([]byte(item.UID))
+		bridges = append(bridges, cloudruntime.TCPTLSBridge{
+			Name:       "sql-" + hex.EncodeToString(sum[:4]),
+			ListenPort: port,
+			TargetHost: cloudruntime.RootlessHostLoopbackAddr,
+			TargetPort: port,
+			ServerName: serverName,
+		})
+		seenPorts[port] = true
+	}
+	return bridges, nil
+}
+
+func isLoopbackHost(host string) bool {
+	host = strings.TrimSpace(strings.Trim(host, "[]"))
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
 }
 
 func (p *dbstudioProvider) governanceDatabase(ctx context.Context, r domain.Resource, ref string) (domain.Resource, error) {

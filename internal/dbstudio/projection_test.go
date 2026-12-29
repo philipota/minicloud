@@ -594,7 +594,7 @@ func TestBuildProjectionSkipsAndDiagnostics(t *testing.T) {
 
 	hostLoopbackProjection, err := BuildProjection(ctx, st, tenant, ProjectionOptions{
 		Now:          func() time.Time { return fixedNow },
-		HostLoopback: "169.254.1.2",
+		HostLoopback: "127.0.0.1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -606,8 +606,11 @@ func TestBuildProjectionSkipsAndDiagnostics(t *testing.T) {
 			break
 		}
 	}
-	if localLoopConn == nil || localLoopConn.Definition["host"] != "169.254.1.2" || localLoopConn.Definition["port"] != 5432 {
+	if localLoopConn == nil || localLoopConn.Definition["host"] != "127.0.0.1" || localLoopConn.Definition["port"] != 5432 {
 		t.Fatalf("host-loopback projection=%+v", localLoopConn)
+	}
+	if ssl, _ := localLoopConn.Definition["ssl"].(map[string]any); ssl["mode"] != "disable" {
+		t.Fatalf("host-loopback ssl=%v", localLoopConn.Definition["ssl"])
 	}
 
 	localProjection, err := BuildProjection(ctx, st, tenant, ProjectionOptions{
