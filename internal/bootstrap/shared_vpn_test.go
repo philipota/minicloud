@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/meetbackend"
 	"github.com/philipota/minicloud/internal/pki"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/sharedservices"
@@ -108,4 +109,64 @@ func TestOpenSharedServicesRuntimeWithoutEmbeddedVPNUsesEnvOnly(t *testing.T) {
 	if runtime != nil {
 		t.Fatalf("unexpected runtime=%+v", runtime)
 	}
+}
+
+func TestOpenSharedServicesRuntimeDeploysEmbeddedMeetPod(t *testing.T) {
+	clearBootstrapSharedServiceEnv(t)
+	stateDir := t.TempDir()
+	pkiMgr, err := pki.NewManager(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pkiMgr.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MINICLOUD_MEET_EMBEDDED", "true")
+	t.Setenv("MINICLOUD_MEET_RESOURCE_UID", "0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d")
+	t.Setenv("MINICLOUD_MEET_DOMAIN", "meet.minicloud.ar-philipot.fr")
+	rt := &bootstrapFakeRuntime{}
+	secrets := &bootstrapFakeSecrets{values: map[string][]byte{}}
+	runtime, err := openSharedServicesRuntimeWithConfig(context.Background(), stateDir, rt, secrets, "https://minicloud.ar-philipot.fr", "203.0.113.10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime == nil || !runtime.Configured("meet") {
+		t.Fatalf("shared runtime=%+v", runtime)
+	}
+	if len(rt.specs) != 1 {
+		t.Fatalf("deployed specs=%d", len(rt.specs))
+	}
+	spec := rt.specs[0]
+	if spec.ResourceUID != "0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d" ||
+		spec.MountSidecarBinary != meetbackend.PlatformSidecarBinaryPath ||
+		spec.SecretEnv["MEET_BACKEND_TOKEN"] == "" || spec.SecretEnv["MEET_INTERNAL_TOKEN"] == "" ||
+		spec.DisableIdentitySidecar || spec.NativeTLS || len(spec.Sidecars) != 4 {
+		t.Fatalf("unexpected embedded Meet spec: %+v", spec)
+	}
+	web := platformSidecar(spec, "web")
+	if web.Env["PUBLIC_URL"] != "https://meet.minicloud.ar-philipot.fr" {
+		t.Fatalf("web public url=%q", web.Env["PUBLIC_URL"])
+	}
+	jvb := platformSidecar(spec, "jvb")
+	if jvb.Env["JVB_ADVERTISE_IPS"] != "203.0.113.10" {
+		t.Fatalf("jvb advertise=%q", jvb.Env["JVB_ADVERTISE_IPS"])
+	}
+	if _, err := os.Stat(filepath.Join(stateDir, "platform-meet.json")); err != nil {
+		t.Fatalf("missing platform meet state: %v", err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(stateDir, "platform-meet.json")); strings.Contains(string(raw), spec.SecretEnv["MEET_BACKEND_TOKEN"]) || strings.Contains(string(raw), "jwt-secret") {
+		t.Fatal("secret leaked in platform meet state")
+	}
+	if len(secrets.values) != 5 {
+		t.Fatalf("platform secrets count=%d", len(secrets.values))
+	}
+}
+
+func platformSidecar(spec cloudruntime.ServiceSpec, name string) cloudruntime.Sidecar {
+	for _, sidecar := range spec.Sidecars {
+		if sidecar.Name == name {
+			return sidecar
+		}
+	}
+	return cloudruntime.Sidecar{}
 }

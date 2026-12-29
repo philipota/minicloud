@@ -24,6 +24,7 @@ import (
 	"github.com/philipota/minicloud/internal/dnsserver"
 	"github.com/philipota/minicloud/internal/edge"
 	"github.com/philipota/minicloud/internal/ingress"
+	"github.com/philipota/minicloud/internal/meetbackend"
 	"github.com/philipota/minicloud/internal/pki"
 	"github.com/philipota/minicloud/internal/store"
 	"github.com/philipota/minicloud/internal/version"
@@ -235,10 +236,7 @@ func main() {
 				log.Printf("ingress: trusted proxies edge: %v", err)
 			}
 			if host := publicHostname(cfg.PublicURL); host != "" {
-				staticRoutes := map[string]string{host: internalControlPlaneTarget(cfg.ListenAddr)}
-				for _, sharedHost := range edge.PlatformSharedHosts(host) {
-					staticRoutes[sharedHost] = internalControlPlaneTarget(cfg.ListenAddr)
-				}
+				staticRoutes := platformStaticRoutes(host, cfg.ListenAddr, meetbackend.PlatformEmbeddedEnabled())
 				if err := ing.SetStaticRoutes(staticRoutes); err != nil {
 					log.Printf("ingress: route plateforme: %v", err)
 				}
@@ -297,6 +295,22 @@ func publicHostname(raw string) string {
 		return ""
 	}
 	return host
+}
+
+// platformStaticRoutes returns the static host routes served by the internal
+// ingress. When the embedded Meet backend is configured, the public Meet host
+// is routed to the Jitsi web port instead of the control-plane portal.
+func platformStaticRoutes(host, listen string, meetEmbedded bool) map[string]string {
+	target := internalControlPlaneTarget(listen)
+	routes := map[string]string{host: target}
+	for _, sharedHost := range edge.PlatformSharedHosts(host) {
+		routeTarget := target
+		if meetEmbedded && sharedHost == "meet."+host {
+			routeTarget = meetbackend.PlatformWebTarget()
+		}
+		routes[sharedHost] = routeTarget
+	}
+	return routes
 }
 
 func internalControlPlaneTarget(listen string) string {

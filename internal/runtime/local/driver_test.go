@@ -431,6 +431,57 @@ func TestDriverMountsFilesAndSecretFiles(t *testing.T) {
 	}
 }
 
+func TestDriverStagesWorkloadSidecarFiles(t *testing.T) {
+	cur, err := account.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &fakeRunner{}
+	d, dir := newTestDriver(t, cur.User, cur.Group, runner)
+	uid := "11111111-1111-7111-8111-111111111111"
+	spec := cloudruntime.ServiceSpec{
+		ResourceUID: uid, Name: "meet", Image: "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea",
+		Sidecars: []cloudruntime.Sidecar{{
+			Name: "prosody", Image: "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea",
+			Files: []cloudruntime.FileMount{
+				{Path: "/prosody-plugins-custom/mod_minicloud_rooms.lua", Content: "local ok = true", Mode: 0o644},
+				{Path: "/run/secrets/internal", Content: "internal-secret", Secret: true},
+			},
+		}},
+	}
+	obs, err := d.Ensure(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := readFile(t, obs.Unit)
+	resDir := filepath.Join(dir, "resources", uid)
+	normalPath := filepath.Join(resDir, "files", "sidecar-prosody", "0")
+	secretPath := filepath.Join(resDir, "files", "sidecar-prosody", "1")
+	for _, want := range []string{
+		"--volume " + normalPath + ":/prosody-plugins-custom/mod_minicloud_rooms.lua:ro",
+		"--volume " + secretPath + ":/run/secrets/internal:ro",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("unit missing %q:\n%s", want, unit)
+		}
+	}
+	if strings.Contains(unit, "local ok = true") || strings.Contains(unit, "internal-secret") {
+		t.Fatalf("sidecar file content leaked in unit:\n%s", unit)
+	}
+	st, err := os.Stat(normalPath)
+	if err != nil || st.Mode().Perm() != 0o644 || !account.Owns(normalPath, cur) {
+		t.Fatalf("sidecar file st=%v err=%v", st, err)
+	}
+	raw, err := os.ReadFile(normalPath)
+	if err != nil || string(raw) != "local ok = true" {
+		t.Fatalf("sidecar file content=%q err=%v", raw, err)
+	}
+	secretInfo, err := os.Stat(secretPath)
+	if err != nil || secretInfo.Mode().Perm() != 0o600 {
+		t.Fatalf("sidecar secret file mode=%v err=%v", secretInfo, err)
+	}
+}
+
 func TestDriverSecretFilePreservesContentVerbatim(t *testing.T) {
 	runner := &fakeRunner{}
 	d, dir := newTestDriver(t, "", "", runner)

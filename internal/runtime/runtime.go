@@ -62,6 +62,9 @@ type Sidecar struct {
 	Args          []string          `json:"args,omitempty"`
 	Env           map[string]string `json:"env,omitempty"`
 	SecretEnv     map[string]string `json:"-"`
+	Files         []FileMount       `json:"-"`
+	User          string            `json:"user,omitempty"`
+	Tmpfs         []string          `json:"tmpfs,omitempty"`
 	Volumes       []Volume          `json:"volumes,omitempty"`
 	Capabilities  []string          `json:"capabilities,omitempty"`
 	CPUMillicores int               `json:"cpuMillicores,omitempty"`

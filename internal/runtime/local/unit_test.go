@@ -408,3 +408,40 @@ func TestRenderUnitMountsSidecarBinaryForAppEntrypoint(t *testing.T) {
 		t.Fatal("relative sidecar binary mount accepted")
 	}
 }
+
+func TestRenderUnitWorkloadSidecarSupportsFilesUserAndTmpfs(t *testing.T) {
+	spec := fullUnitSpec()
+	spec.Sidecars = []cloudruntime.Sidecar{{
+		Name:    "prosody",
+		Image:   "docker.io/library/mariadb:11.4@sha256:" + strings.Repeat("a", 64),
+		Env:     map[string]string{"XMPP_DOMAIN": "meet.jitsi"},
+		Files:   []cloudruntime.FileMount{{Path: "/prosody-plugins-custom/mod_minicloud_rooms.lua", Content: "local plugin = true", Mode: 0o644}},
+		User:    "1000:2000",
+		Tmpfs:   []string{"/run:size=32M,mode=1777,exec"},
+		Volumes: []cloudruntime.Volume{{Name: "prosody-config", ContainerPath: "/config"}},
+	}}
+	uid, gid := parseUserSpec(spec.User, 1001, 1001)
+	unit, err := renderUnit(unitConfig{
+		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: true, SELinux: true,
+		UID: uid, GID: gid, HostPorts: unitHostPorts(), EnvFile: "/state/env",
+		FilesDir: "/state/files", DataDir: "/state/data", Secrets: buildSecretPlan(spec.ResourceUID, spec),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"--name minicloud-" + spec.ResourceUID + "-prosody",
+		"--user 1000:2000",
+		"--tmpfs /run:size=32M,mode=1777,exec",
+		"--volume /state/data/prosody-config:/config:rw,Z",
+		"--volume /state/files/sidecar-prosody/0:/prosody-plugins-custom/mod_minicloud_rooms.lua:ro,Z",
+		"--env XMPP_DOMAIN=meet.jitsi",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("unit missing %q:\n%s", want, unit)
+		}
+	}
+	if strings.Contains(unit, "local plugin = true") {
+		t.Fatalf("sidecar file content leaked in unit:\n%s", unit)
+	}
+}

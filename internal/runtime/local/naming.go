@@ -259,6 +259,11 @@ func validateLocalSpec(spec cloudruntime.ServiceSpec) error {
 		if err := validateVolumes(sidecar.Volumes); err != nil {
 			return fmt.Errorf("sidecar %s: %w", sidecar.Name, err)
 		}
+		for _, f := range sidecar.Files {
+			if err := validateMountTarget("chemin de fichier sidecar", f.Path); err != nil {
+				return fmt.Errorf("sidecar %s: %w", sidecar.Name, err)
+			}
+		}
 	}
 	for _, p := range spec.Ports {
 		if p.ContainerPort <= 0 {

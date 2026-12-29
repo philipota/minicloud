@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -435,5 +436,89 @@ func TestSharedMeetPatchOwnerPermissionsAuditAndPersistence(t *testing.T) {
 	}
 	if restarted["title"] != "Title only" || restarted["hasPassword"] != false {
 		t.Fatalf("patch not persisted after restart: %v", restarted)
+	}
+}
+
+func TestSharedMeetAppliesPersistedMaxParticipantsAndLobby(t *testing.T) {
+	e := newEnv(t)
+	e.srv.RegisterSharedServicesAdminRoutes()
+	backend, backendSrv := newTestMeetService(t)
+	adapter, _ := newTestMeetAdapter(t, backendSrv.URL)
+	e.srv.SetSharedMeetAdapter(adapter)
+
+	configPath := "/api/v1/tenants/acme/shared-services/meet/config"
+	if st, body, _ := e.do("PUT", configPath, e.ownerToken, map[string]any{
+		"maxParticipants": 25, "lobby": false,
+	}, nil); st != 200 {
+		t.Fatalf("config put=%d %v", st, body)
+	}
+	path := "/api/v1/tenants/acme/shared-services/meet/meetings"
+	st, body, _ := e.do("POST", path, e.ownerToken, map[string]any{"title": "Configured call"}, nil)
+	if st != 201 {
+		t.Fatalf("create=%d %v", st, body)
+	}
+	if body["maxParticipants"].(float64) != 25 || body["lobby"] != false {
+		t.Fatalf("persisted config not applied: %v", body)
+	}
+	policy := backend.policy(body["room"].(string))
+	if policy["maxParticipants"].(float64) != 25 || policy["lobby"] != false {
+		t.Fatalf("backend policy=%v", policy)
+	}
+	if st, body, _ := e.do("POST", path, e.ownerToken, map[string]any{
+		"title": "Over quota", "maxParticipants": 26,
+	}, nil); st != 422 {
+		t.Fatalf("over configured quota=%d %v", st, body)
+	}
+	// Explicit lobby=true still overrides the default, quota remains bounded.
+	st, body, _ = e.do("POST", path, e.ownerToken, map[string]any{
+		"title": "Explicit lobby", "lobby": true,
+	}, nil)
+	if st != 201 || body["lobby"] != true || body["maxParticipants"].(float64) != 25 {
+		t.Fatalf("explicit lobby=%d %v", st, body)
+	}
+}
+
+func TestSharedMeetDefaultMaxParticipantsIsHundred(t *testing.T) {
+	e := newEnv(t)
+	backend, backendSrv := newTestMeetService(t)
+	adapter, _ := newTestMeetAdapter(t, backendSrv.URL)
+	e.srv.SetSharedMeetAdapter(adapter)
+	path := "/api/v1/tenants/acme/shared-services/meet/meetings"
+	st, body, _ := e.do("POST", path, e.ownerToken, map[string]any{"title": "Default call"}, nil)
+	if st != 201 {
+		t.Fatalf("create=%d %v", st, body)
+	}
+	maxParticipants := body["maxParticipants"].(float64)
+	if maxParticipants != sharedservices.DefaultMaxParticipants {
+		t.Fatalf("default maxParticipants=%v want %d", maxParticipants, sharedservices.DefaultMaxParticipants)
+	}
+	if maxParticipants != 100 {
+		t.Fatalf("default maxParticipants=%v want 100", maxParticipants)
+	}
+	if body["lobby"] != true {
+		t.Fatalf("default lobby=%v want true", body["lobby"])
+	}
+	if policy := backend.policy(body["room"].(string)); policy["maxParticipants"].(float64) != 100 {
+		t.Fatalf("backend default policy=%v", policy)
+	}
+}
+
+func TestSharedMeetResolveAdapterReadsCAFileAndPEM(t *testing.T) {
+	e := newEnv(t)
+	path := "/api/v1/tenants/acme/shared-services/meet/meetings"
+	t.Setenv("MINICLOUD_MEET_BACKEND_URL", "https://127.0.0.1:1")
+	t.Setenv("MINICLOUD_MEET_JWT_SECRET", "env-jitsi-secret")
+	t.Setenv("MINICLOUD_MEET_DOMAIN", "meet.env.test")
+	t.Setenv("MINICLOUD_MEET_PUBLIC_URL", "https://meet.env.test")
+	t.Setenv("MINICLOUD_MEET_CA_FILE", filepath.Join(t.TempDir(), "missing-ca.pem"))
+	st, body, _ := e.do("POST", path, e.ownerToken, map[string]any{"title": "CA file"}, nil)
+	if st != 503 {
+		t.Fatalf("missing CA file create=%d %v", st, body)
+	}
+	t.Setenv("MINICLOUD_MEET_CA_FILE", "")
+	t.Setenv("MINICLOUD_MEET_CA_PEM", "not-a-pem-bundle")
+	st, body, _ = e.do("POST", path, e.ownerToken, map[string]any{"title": "CA PEM"}, nil)
+	if st != 503 {
+		t.Fatalf("invalid CA PEM create=%d %v", st, body)
 	}
 }

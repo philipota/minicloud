@@ -152,6 +152,26 @@ func TestValidateServiceSpecSidecars(t *testing.T) {
 	if err := ValidateServiceSpec(badCap); err == nil {
 		t.Fatal("sidecar capability with comma accepted")
 	}
+	withExtensions := base
+	withExtensions.Sidecars = []Sidecar{base.Sidecars[0]}
+	withExtensions.Sidecars[0].Files = []FileMount{{Path: "/etc/plugin.lua", Content: "ok"}}
+	withExtensions.Sidecars[0].User = "1000:2000"
+	withExtensions.Sidecars[0].Tmpfs = []string{"/run:size=32M,mode=1777,exec"}
+	if err := ValidateServiceSpec(withExtensions); err != nil {
+		t.Fatalf("valid sidecar extensions rejected: %v", err)
+	}
+	badUser := withExtensions
+	badUser.Sidecars = []Sidecar{base.Sidecars[0]}
+	badUser.Sidecars[0].User = "--privileged"
+	if err := ValidateServiceSpec(badUser); err == nil {
+		t.Fatal("invalid sidecar user accepted")
+	}
+	badTmpfs := withExtensions
+	badTmpfs.Sidecars = []Sidecar{base.Sidecars[0]}
+	badTmpfs.Sidecars[0].Tmpfs = []string{"/run:size=1m,evil\nline"}
+	if err := ValidateServiceSpec(badTmpfs); err == nil {
+		t.Fatal("invalid sidecar tmpfs accepted")
+	}
 }
 
 func TestValidateImageRefRequiresSHA256Digest(t *testing.T) {

@@ -3,15 +3,25 @@ package bootstrap
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 
+	"github.com/philipota/minicloud/internal/meetbackend"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/sharedservices"
 	"github.com/philipota/minicloud/internal/vpnbackend"
 )
 
 func openSharedServicesRuntime(ctx context.Context, stateDir string, runtime cloudruntime.Runtime, secrets vpnbackend.PlatformSecretStore) (*sharedservices.Runtime, error) {
+	return openSharedServicesRuntimeWithConfig(ctx, stateDir, runtime, secrets, "", "")
+}
+
+// openSharedServicesRuntimeWithConfig wires the shared-service adapters and
+// optionally deploys the embedded Meet (Jitsi) and VPN backends. platformURL
+// and publicIP come from the bootstrap configuration and are used to derive
+// the public Meet URL and JVB advertised address when env overrides are absent.
+func openSharedServicesRuntimeWithConfig(ctx context.Context, stateDir string, runtime cloudruntime.Runtime, secrets vpnbackend.PlatformSecretStore, platformURL, publicIP string) (*sharedservices.Runtime, error) {
 	cfg := sharedservices.RuntimeConfigFromEnv()
 	if vpnbackend.PlatformEmbeddedEnabled() {
 		manager, err := vpnbackend.NewPlatformManager(vpnbackend.PlatformConfig{
@@ -33,6 +43,52 @@ func openSharedServicesRuntime(ctx context.Context, stateDir string, runtime clo
 			CAFile:      result.CAFile,
 		}
 	}
+	if meetbackend.PlatformEmbeddedEnabled() {
+		meetPublicURL := strings.TrimSpace(os.Getenv("MINICLOUD_MEET_PUBLIC_URL"))
+		if meetPublicURL == "" {
+			meetPublicURL = embeddedMeetPublicURL(platformURL)
+		}
+		if meetPublicURL == "" {
+			meetPublicURL = "https://meet.minicloud"
+		}
+		meetDomain := strings.TrimSpace(os.Getenv("MINICLOUD_MEET_DOMAIN"))
+		if meetDomain == "" {
+			if parsed, err := url.Parse(meetPublicURL); err == nil {
+				meetDomain = strings.ToLower(parsed.Hostname())
+			}
+		}
+		advertise := strings.TrimSpace(os.Getenv("MINICLOUD_MEET_JVB_ADVERTISE_IPS"))
+		if advertise == "" {
+			advertise = strings.TrimSpace(os.Getenv("MINICLOUD_PUBLIC_IP"))
+		}
+		if advertise == "" {
+			advertise = strings.TrimSpace(publicIP)
+		}
+		manager, err := meetbackend.NewPlatformManager(meetbackend.PlatformConfig{
+			Runtime:         runtime,
+			Secrets:         secrets,
+			StateDir:        stateDir,
+			ResourceUID:     strings.TrimSpace(os.Getenv("MINICLOUD_MEET_RESOURCE_UID")),
+			PublicURL:       meetPublicURL,
+			Domain:          meetDomain,
+			JVBAdvertiseIPs: advertise,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("meetbackend: %w", err)
+		}
+		result, err := manager.Ensure(ctx)
+		if err != nil {
+			return nil, err
+		}
+		cfg.Meet.HTTP = sharedservices.HTTPOptions{
+			BaseURL:     result.BackendURL,
+			BearerToken: result.BearerToken,
+			CAFile:      result.CAFile,
+		}
+		cfg.Meet.JWTSecret = result.JWTSecret
+		cfg.Meet.Domain = meetDomain
+		cfg.Meet.PublicURL = meetPublicURL
+	}
 	rt, err := sharedservices.NewRuntime(cfg)
 	if err != nil {
 		return nil, err
@@ -41,4 +97,16 @@ func openSharedServicesRuntime(ctx context.Context, stateDir string, runtime clo
 		return nil, nil
 	}
 	return rt, nil
+}
+
+func embeddedMeetPublicURL(platformURL string) string {
+	parsed, err := url.Parse(strings.TrimSpace(platformURL))
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return ""
+	}
+	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return ""
+	}
+	return parsed.Scheme + "://meet." + host
 }

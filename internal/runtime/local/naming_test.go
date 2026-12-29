@@ -78,6 +78,13 @@ func TestValidateLocalSpecRejectsUnsafeSidecarVolumes(t *testing.T) {
 	if err := validateLocalSpec(badPath); err == nil {
 		t.Fatal("sidecar volume separator accepted")
 	}
+	for _, path := range []string{"relative.lua", "/etc/x:y", "/etc/../escape"} {
+		badFile := base
+		badFile.Sidecars = []cloudruntime.Sidecar{{Name: "db", Image: testImage, Files: []cloudruntime.FileMount{{Path: path, Content: "x"}}}}
+		if err := validateLocalSpec(badFile); err == nil {
+			t.Fatalf("sidecar file path %q accepted", path)
+		}
+	}
 }
 
 func TestValidateLocalSpecRejectsUnsafePathsAndVolumeNames(t *testing.T) {

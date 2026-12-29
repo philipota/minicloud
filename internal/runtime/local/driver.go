@@ -649,6 +649,38 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 			return cloudruntime.ObservedState{}, err
 		}
 	}
+	for _, sidecar := range spec.Sidecars {
+		if len(sidecar.Files) == 0 {
+			continue
+		}
+		scDir := filepath.Join(filesDir, "sidecar-"+sidecar.Name)
+		if err := os.MkdirAll(scDir, 0o700); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		if err := os.Chmod(scDir, 0o700); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		if err := os.Chown(scDir, d.owner.UID, d.owner.GID); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		for i, f := range sidecar.Files {
+			mode := os.FileMode(f.Mode)
+			if mode == 0 {
+				if f.Secret {
+					mode = 0o600
+				} else {
+					mode = 0o644
+				}
+			}
+			src := filepath.Join(scDir, strconv.Itoa(i))
+			if err := writeFileMode(src, []byte(f.Content), mode); err != nil {
+				return cloudruntime.ObservedState{}, err
+			}
+			if err := os.Chown(src, d.owner.UID, d.owner.GID); err != nil {
+				return cloudruntime.ObservedState{}, err
+			}
+		}
+	}
 	volumeOwner := d.volumeOwnerFor(spec)
 	allVolumes := append([]cloudruntime.Volume(nil), spec.Volumes...)
 	for _, sidecar := range spec.Sidecars {

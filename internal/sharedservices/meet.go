@@ -26,7 +26,7 @@ const (
 	DefaultMeetDuration    = 60 * time.Minute
 	MinMeetDuration        = 5 * time.Minute
 	MaxMeetDuration        = 480 * time.Minute
-	DefaultMaxParticipants = 20
+	DefaultMaxParticipants = 100
 	MaxHomelabParticipants = 100
 )
 

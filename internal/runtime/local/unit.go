@@ -500,7 +500,14 @@ func workloadSidecarArgs(cfg unitConfig, pod string, sidecar cloudruntime.Sideca
 	for _, capability := range sidecar.Capabilities {
 		args = append(args, "--cap-add", strings.TrimPrefix(strings.TrimSpace(capability), "CAP_"))
 	}
-	args = append(args, "--user", fmt.Sprintf("%d:%d", cfg.UID, cfg.GID))
+	uid, gid := cfg.UID, cfg.GID
+	if strings.TrimSpace(sidecar.User) != "" {
+		uid, gid = parseUserSpec(sidecar.User, cfg.UID, cfg.GID)
+	}
+	args = append(args, "--user", fmt.Sprintf("%d:%d", uid, gid))
+	for _, mount := range sidecar.Tmpfs {
+		args = append(args, "--tmpfs", mount)
+	}
 	if sidecar.MemoryMB > 0 {
 		args = append(args, "--memory", strconv.Itoa(sidecar.MemoryMB)+"m")
 	}
@@ -528,6 +535,14 @@ func workloadSidecarArgs(cfg unitConfig, pod string, sidecar cloudruntime.Sideca
 		}
 		src := filepath.Join(cfg.DataDir, v.Name)
 		args = append(args, "--volume", src+":"+v.ContainerPath+":"+opt)
+	}
+	for i, f := range sidecar.Files {
+		opt := "ro"
+		if cfg.SELinux {
+			opt += ",Z"
+		}
+		src := filepath.Join(cfg.FilesDir, "sidecar-"+sidecar.Name, strconv.Itoa(i))
+		args = append(args, "--volume", src+":"+f.Path+":"+opt)
 	}
 	if len(sidecar.Command) > 0 {
 		args = append(args, "--entrypoint", sidecar.Command[0])
