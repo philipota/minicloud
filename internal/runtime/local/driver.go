@@ -875,7 +875,7 @@ func (d *Driver) Exec(ctx context.Context, resourceUID string, command []string,
 	for _, k := range keys {
 		args = append(args, "--env", k)
 	}
-	args = append(args, container, "--")
+	args = append(args, container)
 	args = append(args, command...)
 	if runner, ok := d.cfg.Runner.(RunWithEnvRunner); ok {
 		return runner.RunWithEnv(ctx, env, stdin, d.cfg.RuntimeBin, args...)
