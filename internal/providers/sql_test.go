@@ -158,6 +158,7 @@ func TestSQLProviderApplyReconcileAndRemoval(t *testing.T) {
 
 	// Repeat apply is idempotent and keeps the generated password stable.
 	r.Outputs, r.SecretRefs = out, refs
+	r.Outputs["adminUsername"] = "minicloud_admin"
 	genBefore := fakeAdmin.users["reporting"]
 	_, out2, refs2, err := sqlProv.Apply(ctx, domain.Operation{UID: "op-sql-2"}, r)
 	if err != nil {
@@ -165,6 +166,12 @@ func TestSQLProviderApplyReconcileAndRemoval(t *testing.T) {
 	}
 	if fakeAdmin.users["reporting"] != genBefore {
 		t.Fatal("repeat apply rotated generated user password")
+	}
+	if out2["adminUsername"] != "minicloud_admin" {
+		t.Fatalf("repeat apply lost adminUsername: %v", out2)
+	}
+	if len(adminConns) < 2 || adminConns[len(adminConns)-1].User != "minicloud_admin" {
+		t.Fatalf("repeat apply must reconnect as dedicated admin: %+v", adminConns)
 	}
 	if len(fakeAdmin.deleteDB) != 0 || len(fakeAdmin.deleteUser) != 0 {
 		t.Fatalf("repeat apply deleted objects: db=%v user=%v", fakeAdmin.deleteDB, fakeAdmin.deleteUser)

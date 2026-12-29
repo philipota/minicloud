@@ -237,7 +237,7 @@ func mergeRefs(existing, updated map[string]string) map[string]string {
 
 func preserveSQLOutputMetadata(r domain.Resource, out map[string]any) map[string]any {
 	merged := copyOutputs(out)
-	for _, key := range []string{"sqlManagedDatabases", "sqlManagedUsers"} {
+	for _, key := range []string{"sqlManagedDatabases", "sqlManagedUsers", "adminUsername"} {
 		if _, ok := merged[key]; !ok {
 			if v, ok := r.Outputs[key]; ok {
 				merged[key] = v
