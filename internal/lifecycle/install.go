@@ -470,19 +470,28 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 	if cfg, err := LoadInstallConfig(prefix); err == nil {
 		existing = &cfg
 	}
-	if existing != nil && strings.TrimSpace(opts.DatabaseMode) != "" {
-		oldParsed, _ := database.Parse(existing.DatabaseMode)
-		newParsed, err := database.Parse(opts.DatabaseMode)
-		if err == nil && oldParsed.Requested != newParsed.Requested {
-			return Status{}, fmt.Errorf("changement de mode de base non supporté: %s -> %s", oldParsed.Requested, newParsed.Requested)
-		}
-	}
 	cfg := opts.configFrom(existing)
 	if opts.Rootless && os.Geteuid() == 0 {
 		return Status{}, fmt.Errorf("mode rootless: exécuter minicloudctl sans root en tant que compte applicatif (linger activé automatiquement)")
 	}
-	if _, err := database.Parse(cfg.DatabaseMode); err != nil {
+	parsedCfg, err := database.Parse(cfg.DatabaseMode)
+	if err != nil {
 		return Status{}, err
+	}
+	modeChanged := false
+	oldMode := ""
+	if existing != nil {
+		oldParsed, perr := database.Parse(existing.DatabaseMode)
+		if perr != nil {
+			return Status{}, perr
+		}
+		oldMode = oldParsed.Requested
+		if oldParsed.Requested != parsedCfg.Requested {
+			if oldParsed.Info.Driver != "sqlite" || parsedCfg.Info.Driver == "sqlite" {
+				return Status{}, fmt.Errorf("changement de mode de base non supporté: %s -> %s (seule la migration depuis sqlite est prise en charge)", oldParsed.Requested, parsedCfg.Requested)
+			}
+			modeChanged = true
+		}
 	}
 	prefix = cfg.Prefix
 	fetched, err := ResolveArchive(ctx, m.httpClient(), opts.Archive, opts.SHA256, opts.GitHubRepo, opts.Version)
@@ -519,8 +528,14 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 	unitPath := filepath.Join(cfg.SystemdDir, "minicloudd.service")
 	unitRaw, unitErr := os.ReadFile(unitPath)
 	cleanupEdgeOnRollback := cfg.EdgeEnabled && !cfg.NoSystemd && (existing == nil || !existing.EdgeEnabled)
+	var migrationSnapshot, migrationSQLiteBackup string
 	rollback := func() {
 		m.stopService(ctx, cfg)
+		if (existing == nil || (modeChanged && !database.IsManagedLocalMode(oldMode))) && database.ManagedUnitForMode(cfg.DatabaseMode) != "" {
+			if ropts, rerr := m.managedRuntimeOptions(cfg); rerr == nil {
+				_ = database.RemoveManaged(ctx, ropts, cfg.DatabaseMode)
+			}
+		}
 		if cleanupEdgeOnRollback {
 			if rt, rerr := m.runtimeFor(cfg); rerr == nil {
 				_ = rt.Delete(ctx, edge.CorvusResourceUID)
@@ -543,11 +558,6 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 			_ = os.WriteFile(filepath.Join(prefix, "install.json"), installRaw, 0o600)
 		} else {
 			_ = os.Remove(filepath.Join(prefix, "install.json"))
-		}
-		if existing == nil && database.ManagedUnitForMode(cfg.DatabaseMode) != "" {
-			if ropts, rerr := m.managedRuntimeOptions(cfg); rerr == nil {
-				_ = database.RemoveManaged(ctx, ropts, cfg.DatabaseMode)
-			}
 		}
 		if !stateDirExisted {
 			_ = os.RemoveAll(cfg.StateDir)
@@ -583,8 +593,21 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 			_ = m.startService(ctx, *existing, false)
 		}
 	}
+	if modeChanged {
+		if existing != nil && !existing.NoSystemd && !opts.NoStart {
+			m.stopService(ctx, *existing)
+		}
+		migrationSnapshot, migrationSQLiteBackup, err = exportStateMigration(ctx, cfg.StateDir, oldMode, parsedCfg.Requested)
+		if err != nil {
+			rollback()
+			return Status{}, err
+		}
+	}
 	version, err := installReleaseTree(prefix, fetched.Path, fetched.Version)
 	if err != nil {
+		if modeChanged {
+			rollback()
+		}
 		return Status{}, err
 	}
 	cfg.Version = version
@@ -607,13 +630,14 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 	}
 	bootRes, err := m.bootstrapState(ctx, cfg, dsnOverride)
 	if err != nil {
-		if database.ManagedUnitForMode(cfg.DatabaseMode) != "" && existing == nil {
-			if ropts, rerr := m.managedRuntimeOptions(cfg); rerr == nil {
-				_ = database.RemoveManaged(ctx, ropts, cfg.DatabaseMode)
-			}
-		}
 		rollback()
 		return Status{}, err
+	}
+	if migrationSnapshot != "" {
+		if err := importStateMigration(ctx, cfg.StateDir, migrationSnapshot); err != nil {
+			rollback()
+			return Status{}, err
+		}
 	}
 	if err := SaveInstallConfig(cfg); err != nil {
 		rollback()
@@ -655,6 +679,9 @@ func (m *Manager) Install(ctx context.Context, opts InstallOptions) (Status, err
 				}
 			}
 		}
+	}
+	if modeChanged && migrationSQLiteBackup != "" {
+		archiveOldSQLiteState(cfg.StateDir)
 	}
 	st, err := m.Status(ctx, prefix)
 	if err != nil {

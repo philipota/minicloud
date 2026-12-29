@@ -21,6 +21,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/oauthrefreshtoken"
 	"github.com/philipota/minicloud/internal/store/ent/operation"
 	"github.com/philipota/minicloud/internal/store/ent/operationidempotency"
+	"github.com/philipota/minicloud/internal/store/ent/passkeycredential"
 	"github.com/philipota/minicloud/internal/store/ent/principal"
 	"github.com/philipota/minicloud/internal/store/ent/principalmfa"
 	"github.com/philipota/minicloud/internal/store/ent/project"
@@ -538,6 +539,22 @@ func init() {
 	operationidempotencyDescOperationUID := operationidempotencyFields[1].Descriptor()
 	// operationidempotency.OperationUIDValidator is a validator for the "operation_uid" field. It is called by the builders before save.
 	operationidempotency.OperationUIDValidator = operationidempotencyDescOperationUID.Validators[0].(func(string) error)
+	passkeycredentialFields := schema.PasskeyCredential{}.Fields()
+	_ = passkeycredentialFields
+	// passkeycredentialDescCredentialID is the schema descriptor for credential_id field.
+	passkeycredentialDescCredentialID := passkeycredentialFields[0].Descriptor()
+	// passkeycredential.CredentialIDValidator is a validator for the "credential_id" field. It is called by the builders before save.
+	passkeycredential.CredentialIDValidator = passkeycredentialDescCredentialID.Validators[0].(func(string) error)
+	// passkeycredentialDescPrincipalUID is the schema descriptor for principal_uid field.
+	passkeycredentialDescPrincipalUID := passkeycredentialFields[1].Descriptor()
+	// passkeycredential.PrincipalUIDValidator is a validator for the "principal_uid" field. It is called by the builders before save.
+	passkeycredential.PrincipalUIDValidator = passkeycredentialDescPrincipalUID.Validators[0].(func(string) error)
+	// passkeycredentialDescName is the schema descriptor for name field.
+	passkeycredentialDescName := passkeycredentialFields[2].Descriptor()
+	// passkeycredential.DefaultName holds the default value on creation for the name field.
+	passkeycredential.DefaultName = passkeycredentialDescName.Default.(string)
+	// passkeycredential.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	passkeycredential.NameValidator = passkeycredentialDescName.Validators[0].(func(string) error)
 	principalFields := schema.Principal{}.Fields()
 	_ = principalFields
 	// principalDescUID is the schema descriptor for uid field.

@@ -58,8 +58,11 @@
   const rights = $derived.by(() => rightLabels(selectedAccess));
   $effect(() => {
     if (!selectedId && app.platformServices?.length) {
-      selectedId = app.platformServices[0].id;
-      selectedEndpoint = app.platformServices[0].endpoints?.[0] || "";
+      const requested = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("service") || "" : "";
+      const matched = requested ? app.platformServices.find((s: any) => s.id === requested) : null;
+      const first = matched || app.platformServices[0];
+      selectedId = first.id;
+      selectedEndpoint = first.endpoints?.[0] || "";
     }
   });
   function selectService(svc: any) {

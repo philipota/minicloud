@@ -318,6 +318,7 @@ func TestGitProviderAdminOIDCIdempotentAndUpdates(t *testing.T) {
 	uid, _ := domain.NewUID()
 	baseSpec := map[string]any{
 		"storageGb": 10, "image": "codeberg.org/forgejo/forgejo:13@sha256:d05b9e587f02a746784d42c815c486b1d4f138646128f990a841833f513fe088", "vault": "secrets",
+		"host": "git.acme.example", "exposure": "public",
 		"admin": map[string]any{"username": "root", "email": "root@example.test", "passwordSecret": "forgejo-admin-password"},
 		"oidc":  map[string]any{"name": "minicloud", "issuer": "https://cloud.example.test/identity/acme/v1", "clientId": "portal", "clientSecretSecret": "forgejo-client-secret", "scopes": []string{"openid", "profile", "email", "groups"}},
 	}
@@ -331,6 +332,10 @@ func TestGitProviderAdminOIDCIdempotentAndUpdates(t *testing.T) {
 	status, out, refs, err := prov.Apply(ctx, domain.Operation{UID: "op-git-1"}, r)
 	if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded {
 		t.Fatalf("git apply status=%+v err=%v", status, err)
+	}
+	gitSpec := rt.specs[len(rt.specs)-1]
+	if gitSpec.Env["FORGEJO__server__ROOT_URL"] != "https://git.acme.example/" || gitSpec.Env["FORGEJO__server__DOMAIN"] != "git.acme.example" || gitSpec.Env["FORGEJO__service__DISABLE_REGISTRATION"] != "true" {
+		t.Fatalf("forgejo public env/registration mismatch: %v", gitSpec.Env)
 	}
 	if len(rt.callsMatching("forgejo admin user create")) != 1 || len(rt.callsMatching("forgejo admin auth add-oauth")) != 1 {
 		t.Fatalf("expected create+add once, calls=%s", rt.allCallsText())

@@ -63,6 +63,9 @@ type Operation func(*sql.Selector)
 // OperationIdempotency is the predicate function for operationidempotency builders.
 type OperationIdempotency func(*sql.Selector)
 
+// PasskeyCredential is the predicate function for passkeycredential builders.
+type PasskeyCredential func(*sql.Selector)
+
 // Principal is the predicate function for principal builders.
 type Principal func(*sql.Selector)
 

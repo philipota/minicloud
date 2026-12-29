@@ -1,5 +1,5 @@
 <script lang="ts">
-  let { title, query = "", tenantName = "", subscriptions = [], subscriptionUid = "", me, onsearch, onsubscription, onlogout, onmenu }: {
+  let { title, query = "", tenantName = "", subscriptions = [], subscriptionUid = "", me, onsearch, onsubscription, onaccount, onlogout, onmenu }: {
     title: string;
     query?: string;
     tenantName?: string;
@@ -8,6 +8,7 @@
     me?: any;
     onsearch: (query: string) => void;
     onsubscription?: (uid: string) => void;
+    onaccount?: () => void;
     onlogout: () => void;
     onmenu?: () => void;
   } = $props();
@@ -44,6 +45,7 @@
       <div class="menu-panel" role="menu">
         <div class="small muted">Tenant · {tenantName || "—"}</div>
         <div class="small muted">Souscription · {subscriptions?.find((s: any) => s.uid === subscriptionUid)?.name || "—"}</div>
+        {#if onaccount}<button class="btn btn-sm" role="menuitem" onclick={() => { menuOpen = false; onaccount(); }}>Mon compte & sécurité</button>{/if}
         <button class="btn btn-sm" role="menuitem" onclick={() => { menuOpen = false; onlogout(); }}>Déconnexion</button>
       </div>
     {/if}

@@ -50,6 +50,8 @@ type Tx struct {
 	Operation *OperationClient
 	// OperationIdempotency is the client for interacting with the OperationIdempotency builders.
 	OperationIdempotency *OperationIdempotencyClient
+	// PasskeyCredential is the client for interacting with the PasskeyCredential builders.
+	PasskeyCredential *PasskeyCredentialClient
 	// Principal is the client for interacting with the Principal builders.
 	Principal *PrincipalClient
 	// PrincipalMFA is the client for interacting with the PrincipalMFA builders.
@@ -248,6 +250,7 @@ func (tx *Tx) init() {
 	tx.OAuthRefreshToken = NewOAuthRefreshTokenClient(tx.config)
 	tx.Operation = NewOperationClient(tx.config)
 	tx.OperationIdempotency = NewOperationIdempotencyClient(tx.config)
+	tx.PasskeyCredential = NewPasskeyCredentialClient(tx.config)
 	tx.Principal = NewPrincipalClient(tx.config)
 	tx.PrincipalMFA = NewPrincipalMFAClient(tx.config)
 	tx.Project = NewProjectClient(tx.config)

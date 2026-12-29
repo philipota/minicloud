@@ -31,6 +31,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/oauthrefreshtoken"
 	"github.com/philipota/minicloud/internal/store/ent/operation"
 	"github.com/philipota/minicloud/internal/store/ent/operationidempotency"
+	"github.com/philipota/minicloud/internal/store/ent/passkeycredential"
 	"github.com/philipota/minicloud/internal/store/ent/principal"
 	"github.com/philipota/minicloud/internal/store/ent/principalmfa"
 	"github.com/philipota/minicloud/internal/store/ent/project"
@@ -134,6 +135,7 @@ func checkColumn(t, c string) error {
 			oauthrefreshtoken.Table:           oauthrefreshtoken.ValidColumn,
 			operation.Table:                   operation.ValidColumn,
 			operationidempotency.Table:        operationidempotency.ValidColumn,
+			passkeycredential.Table:           passkeycredential.ValidColumn,
 			principal.Table:                   principal.ValidColumn,
 			principalmfa.Table:                principalmfa.ValidColumn,
 			project.Table:                     project.ValidColumn,

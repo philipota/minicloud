@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -142,6 +143,8 @@ type Server struct {
 	builtinFlows  map[string]builtinFlow
 	mfaMu         sync.Mutex
 	mfaFlows      map[string]mfaFlow
+	passkeyMu     sync.Mutex
+	passkeyFlows  map[string]passkeyFlow
 	loginMu       sync.Mutex
 	loginAttempts map[string]loginAttempt
 	assertionMu   sync.Mutex
@@ -213,7 +216,38 @@ func New(cfg Config, deps Deps) (*Server, error) {
 	}
 	return s, nil
 }
-func (s *Server) Handler() http.Handler { return s.cloudSDKRouting(s.security(s.mux)) }
+func (s *Server) Handler() http.Handler {
+	return s.cloudSDKRouting(s.security(s.sharedServiceHostRedirect(s.mux)))
+}
+
+// sharedServiceHostRedirect sends the shared-service vanity hosts
+// (chat/meet/vpn.<platformHost>) to their MiniCloud portal page.
+func (s *Server) sharedServiceHostRedirect(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := strings.ToLower(strings.TrimSuffix(r.Host, "."))
+		if idx := strings.LastIndex(host, ":"); idx > 0 {
+			host = host[:idx]
+		}
+		if platformHost := publicHost(s.cfg.PublicURL); platformHost != "" {
+			for _, service := range []string{"chat", "meet", "vpn"} {
+				if host == service+"."+platformHost {
+					target := strings.TrimRight(s.cfg.PublicURL, "/") + "/platform/services?service=" + service
+					http.Redirect(w, r, target, http.StatusFound)
+					return
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func publicHost(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+}
 func (s *Server) security(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestID := sanitizeRequestID(r.Header.Get("X-Request-ID"))
@@ -478,6 +512,14 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/auth/token", s.handleAuthToken)
 	s.mux.HandleFunc("POST /api/v1/setup", s.handleSetup)
 	s.mux.HandleFunc("GET /api/v1/me", s.auth(s.handleMe))
+	s.mux.HandleFunc("GET /api/v1/me/security", s.auth(s.handleMeSecurity))
+	s.mux.HandleFunc("POST /api/v1/me/password", s.auth(s.handlePasswordChange))
+	s.mux.HandleFunc("GET /api/v1/me/passkeys", s.auth(s.handlePasskeyList))
+	s.mux.HandleFunc("POST /api/v1/me/passkeys/register/begin", s.auth(s.handlePasskeyRegisterBegin))
+	s.mux.HandleFunc("POST /api/v1/me/passkeys/register/finish", s.auth(s.handlePasskeyRegisterFinish))
+	s.mux.HandleFunc("DELETE /api/v1/me/passkeys/{id}", s.auth(s.handlePasskeyDelete))
+	s.mux.HandleFunc("POST /api/v1/auth/passkey/begin", s.handlePasskeyLoginBegin)
+	s.mux.HandleFunc("POST /api/v1/auth/passkey/finish", s.handlePasskeyLoginFinish)
 	s.mux.HandleFunc("GET /api/v1/me/mfa", s.auth(s.handleMFAStatus))
 	s.mux.HandleFunc("POST /api/v1/me/mfa/totp/setup", s.auth(s.handleMFASetup))
 	s.mux.HandleFunc("POST /api/v1/me/mfa/totp/confirm", s.auth(s.handleMFAConfirm))

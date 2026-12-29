@@ -27,6 +27,8 @@
   import MessagingDNSScreen from "./screens/MessagingDNSScreen.svelte";
   import PlatformSettingsScreen from "./screens/PlatformSettingsScreen.svelte";
   import PlatformActivityScreen from "./screens/PlatformActivityScreen.svelte";
+  import AccountScreen from "./screens/AccountScreen.svelte";
+  import { passkeysSupported, prepareRequestOptions, credentialToJSON } from "./webauthn";
 
   function initialAppState() {
     return {
@@ -184,6 +186,35 @@
         app.clientSecret = "";
         await actions.refreshAll();
       } catch (e: any) { app.loginError = e.message || String(e); }
+      finally { app.busy = false; }
+    },
+    async changePassword(currentPassword: string, newPassword: string) {
+      clearError(); app.notice = "";
+      try {
+        await api.post("/api/v1/me/password", { currentPassword, newPassword });
+        resetSessionState({ loginNote: "Mot de passe modifié. Reconnectez-vous avec votre nouveau mot de passe." });
+        if (typeof window !== "undefined") replaceState("/", {});
+        return true;
+      } catch (e: any) { setError(e); throw e; }
+    },
+    async loginWithPasskey() {
+      app.loginError = ""; app.busy = true;
+      try {
+        if (!passkeysSupported()) throw new Error("WebAuthn/passkeys n'est pas pris en charge par ce navigateur.");
+        const begin = await fetch("/api/v1/auth/passkey/begin", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        const beginData = await begin.json();
+        if (!begin.ok) throw new Error(beginData?.error?.message || "Défi passkey impossible");
+        const publicKey = prepareRequestOptions(beginData.publicKey);
+        const credential = await navigator.credentials.get({ publicKey });
+        if (!credential) throw new Error("Aucune passkey sélectionnée");
+        const finish = await fetch("/api/v1/auth/passkey/finish", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ flowToken: beginData.flowToken, credential: credentialToJSON(credential as PublicKeyCredential) }),
+        });
+        const finishData = await finish.json();
+        if (!finish.ok) throw new Error(finishData?.error?.message || "Authentification passkey refusée");
+        await actions.refreshAll();
+      } catch (e: any) { app.loginError = e?.message || String(e); }
       finally { app.busy = false; }
     },
     async logout() {
@@ -1382,6 +1413,7 @@
       {#if app.loginNote}<div class="alert">{app.loginNote}</div>{/if}
       {#if app.loginError}<div class="alert alert-error" role="alert">{app.loginError}</div>{/if}
       <a class="btn btn-primary" href="/auth/login" data-sveltekit-reload>Se connecter avec MiniCloud Identity</a>
+      <button class="btn" onclick={actions.loginWithPasskey} disabled={app.busy}>Se connecter avec une passkey</button>
       <details>
         <summary>Connexion service principal</summary>
         <div style="display:grid;gap:.75rem;margin-top:.75rem">
@@ -1397,7 +1429,7 @@
     <Sidebar active={sectionForRoute(app.route.name)} route={app.route.name} open={app.mobileNavOpen} onnavigate={(path) => actions.navigate(path)} onclose={() => (app.mobileNavOpen = false)} />
     <main class="main">
       <Topbar title={routeTitle(app.route.name)} query={app.globalQuery} tenantName={app.tenant?.name} subscriptions={app.subscriptions} subscriptionUid={app.subscription?.uid || ""} me={app.me}
-        onsearch={(q) => actions.submitGlobalSearch(q)} onsubscription={(uid) => actions.switchSubscription(uid)} onlogout={actions.logout} onmenu={() => (app.mobileNavOpen = !app.mobileNavOpen)} />
+        onsearch={(q) => actions.submitGlobalSearch(q)} onsubscription={(uid) => actions.switchSubscription(uid)} onaccount={() => actions.navigate("/account")} onlogout={actions.logout} onmenu={() => (app.mobileNavOpen = !app.mobileNavOpen)} />
       {#if app.error}
         <div class="alert alert-error" role="alert" style="margin-bottom:1rem">
           {#if app.errorStatus === 403}<strong>Accès refusé (403)</strong> · {app.error}{:else if app.errorStatus === 401}<strong>Session expirée (401)</strong> · {app.error}{:else}{app.error}{/if}
@@ -1444,6 +1476,8 @@
         <PlatformSettingsScreen {ctrl} />
       {:else if app.route.name === "platformActivity"}
         <PlatformActivityScreen {ctrl} />
+      {:else if app.route.name === "account"}
+        <AccountScreen {ctrl} />
       {:else}
         <PlaceholderScreen title={routeTitle(app.route.name)} description={`Écran ${routeToPath(app.route)} en cours de migration.`} />
       {/if}

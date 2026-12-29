@@ -493,6 +493,22 @@ var (
 		Columns:    OperationIdempotenciesColumns,
 		PrimaryKey: []*schema.Column{OperationIdempotenciesColumns[0]},
 	}
+	// PasskeyCredentialsColumns holds the columns for the "passkey_credentials" table.
+	PasskeyCredentialsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "credential_id", Type: field.TypeString, Unique: true, Size: 255},
+		{Name: "principal_uid", Type: field.TypeString, Size: 64},
+		{Name: "name", Type: field.TypeString, Size: 120, Default: ""},
+		{Name: "credential_json", Type: field.TypeString, Size: 2147483647},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// PasskeyCredentialsTable holds the schema information for the "passkey_credentials" table.
+	PasskeyCredentialsTable = &schema.Table{
+		Name:       "passkey_credentials",
+		Columns:    PasskeyCredentialsColumns,
+		PrimaryKey: []*schema.Column{PasskeyCredentialsColumns[0]},
+	}
 	// PrincipalsColumns holds the columns for the "principals" table.
 	PrincipalsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -1116,6 +1132,7 @@ var (
 		OauthRefreshTokensTable,
 		OperationsTable,
 		OperationIdempotenciesTable,
+		PasskeyCredentialsTable,
 		PrincipalsTable,
 		PrincipalMfaTable,
 		ProjectsTable,
@@ -1200,6 +1217,9 @@ func init() {
 	}
 	OperationIdempotenciesTable.Annotation = &entsql.Annotation{
 		Table: "operation_idempotencies",
+	}
+	PasskeyCredentialsTable.Annotation = &entsql.Annotation{
+		Table: "passkey_credentials",
 	}
 	PrincipalsTable.Annotation = &entsql.Annotation{
 		Table: "principals",

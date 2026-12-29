@@ -16,6 +16,7 @@ import (
 	"github.com/philipota/minicloud/internal/resources"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/secrets"
+	"github.com/philipota/minicloud/internal/serviceendpoint"
 	"github.com/philipota/minicloud/internal/store"
 )
 
@@ -243,7 +244,20 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 	if err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
 	}
-	outputs := map[string]any{"host": "127.0.0.1", "port": obs.HostPorts["http"], "engine": "container-app", "image": spec.Image, "appUrl": "/"}
+	hostPort := obs.HostPorts["http"]
+	tenantRef := r.Tenant
+	if tenantRef == "" {
+		tenantRef = r.TenantUID
+	}
+	projectRef := r.Project
+	if projectRef == "" {
+		projectRef = r.ProjectUID
+	}
+	ep := serviceendpoint.Build(tenantRef, projectRef, r.Name, providerInternalDomain(p.stateDir), hostPort, hostPort, "127.0.0.1")
+	outputs := map[string]any{
+		"host": "127.0.0.1", "port": hostPort, "engine": "container-app", "image": spec.Image, "appUrl": "/",
+		"internalHost": ep.InternalHost, "internalPort": ep.InternalPort, "internalUrl": ep.InternalURL,
+	}
 	status := domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy", Usage: map[string]float64{"cpuMillicores": float64(plan.CPUMillicores), "memoryMb": float64(plan.MemoryMB), "storageGb": float64(plan.StorageGB)}}
 	return status, outputs, map[string]string{}, nil
 }

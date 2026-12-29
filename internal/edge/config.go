@@ -58,6 +58,20 @@ func PublicHost(raw string) string {
 	return host
 }
 
+// PlatformSharedHosts returns the public vanity hosts used by the shared
+// services (chat, meet, vpn) under the platform hostname.
+func PlatformSharedHosts(platformHost string) []string {
+	platformHost = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(platformHost)), ".")
+	if platformHost == "" {
+		return nil
+	}
+	return []string{
+		"chat." + platformHost,
+		"meet." + platformHost,
+		"vpn." + platformHost,
+	}
+}
+
 // IsReservedPlatformHost reserves the platform hostname and all its
 // subdomains for platform routes (e.g. control plane and platform services).
 func IsReservedPlatformHost(host, platformHost string) bool {

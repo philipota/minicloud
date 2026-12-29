@@ -15,6 +15,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/groupmember"
 	"github.com/philipota/minicloud/internal/store/ent/managedidentity"
 	"github.com/philipota/minicloud/internal/store/ent/oauthrefreshtoken"
+	"github.com/philipota/minicloud/internal/store/ent/passkeycredential"
 	"github.com/philipota/minicloud/internal/store/ent/principal"
 	"github.com/philipota/minicloud/internal/store/ent/principalmfa"
 	"github.com/philipota/minicloud/internal/store/ent/resourceidentityassignment"
@@ -421,6 +422,9 @@ func (s *Store) DeletePrincipal(ctx context.Context, uid string) error {
 		return err
 	}
 	if _, err := tx.PrincipalMFA.Delete().Where(principalmfa.PrincipalUIDEQ(uid)).Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.PasskeyCredential.Delete().Where(passkeycredential.PrincipalUIDEQ(uid)).Exec(ctx); err != nil {
 		return err
 	}
 	if _, err := tx.FederatedIdentityCredential.Delete().Where(federatedidentitycredential.IdentityPrincipalUIDEQ(uid)).Exec(ctx); err != nil {

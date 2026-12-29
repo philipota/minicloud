@@ -49,6 +49,58 @@ func makeRelease(t *testing.T, dir, version string) string {
 	return archive
 }
 
+func TestStateMigrationLogicalExportImportAndUnsupportedModeSwitch(t *testing.T) {
+	ctx := context.Background()
+	srcDir := t.TempDir()
+	src, err := store.Open("file:" + filepath.Join(srcDir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := src.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	value, _ := json.Marshal("migrated-marker")
+	if err := src.SaveSetting(ctx, domain.Setting{Section: "migration-check", Value: value}); err != nil {
+		t.Fatal(err)
+	}
+	_ = src.Close()
+	logicalPath, sqlitePath, err := exportStateMigration(ctx, srcDir, "sqlite", "postgresql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(logicalPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(sqlitePath); err != nil {
+		t.Fatal(err)
+	}
+	dstDir := t.TempDir()
+	if err := importStateMigration(ctx, dstDir, logicalPath); err != nil {
+		t.Fatal(err)
+	}
+	dst, err := store.Open("file:" + filepath.Join(dstDir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Close()
+	setting, err := dst.GetSetting(ctx, "migration-check")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := json.Unmarshal(setting.Value, &got); err != nil || got != "migrated-marker" {
+		t.Fatalf("imported marker=%q err=%v", got, err)
+	}
+	// A non-SQLite source mode cannot be switched to another mode implicitly.
+	prefix := t.TempDir()
+	if err := SaveInstallConfig(InstallConfig{Prefix: prefix, StateDir: srcDir, DatabaseMode: "postgresql"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&Manager{Runner: &fakeRunner{}}).Install(ctx, InstallOptions{Prefix: prefix, DatabaseMode: "sqlite", NoSystemd: true}); err == nil || !strings.Contains(err.Error(), "non supporté") {
+		t.Fatalf("unsupported mode switch err=%v", err)
+	}
+}
+
 func TestRootlessSystemdUnitEnablesLingerAndUserSystemctl(t *testing.T) {
 	unit := RenderSystemdUnitFor("/opt/minicloud", "/var/lib/minicloud", "", true)
 	if !strings.Contains(unit, "WantedBy=default.target") || strings.Contains(unit, "multi-user.target") {

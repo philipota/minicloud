@@ -1,0 +1,233 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import ScreenHeader from "../components/ScreenHeader.svelte";
+  import { passkeysSupported, prepareCreationOptions, credentialToJSON } from "../webauthn";
+  let { ctrl }: { ctrl: any } = $props();
+  const app = $derived(ctrl.app);
+  const actions = $derived(ctrl.actions);
+  const supported = passkeysSupported();
+
+  let security = $state<any>(null);
+  let mfa = $state<any>(null);
+  let passkeys = $state<any[]>([]);
+  let loading = $state(true);
+  let localError = $state("");
+
+  let currentPassword = $state("");
+  let newPassword = $state("");
+  let confirmPassword = $state("");
+  let passwordBusy = $state(false);
+
+  let setup = $state<any>(null);
+  let totpCode = $state("");
+  let recoveryCodes = $state<string[]>([]);
+  let mfaDisableSecret = $state("");
+  let regenerateCode = $state("");
+  let mfaBusy = $state(false);
+
+  let passkeyName = $state("");
+  let passkeyBusy = $state(false);
+
+  async function load() {
+    loading = true;
+    localError = "";
+    try {
+      security = await ctrl.api.get("/api/v1/me/security");
+      if (security?.hasPassword) {
+        mfa = await ctrl.api.get("/api/v1/me/mfa");
+      } else {
+        mfa = null;
+      }
+      passkeys = (await ctrl.api.get("/api/v1/me/passkeys")).items || [];
+    } catch (e: any) {
+      localError = e?.message || String(e);
+    } finally {
+      loading = false;
+    }
+  }
+
+  onMount(load);
+
+  async function changePassword() {
+    localError = "";
+    if (newPassword.length < 8) { localError = "Le nouveau mot de passe doit contenir au moins 8 caractères."; return; }
+    if (newPassword !== confirmPassword) { localError = "La confirmation ne correspond pas au nouveau mot de passe."; return; }
+    passwordBusy = true;
+    try {
+      await actions.changePassword(currentPassword, newPassword);
+    } catch (e: any) {
+      localError = e?.message || String(e);
+    } finally {
+      passwordBusy = false;
+    }
+  }
+
+  async function startMFA() {
+    localError = ""; mfaBusy = true; recoveryCodes = [];
+    try {
+      setup = await ctrl.api.post("/api/v1/me/mfa/totp/setup", {});
+      totpCode = "";
+    } catch (e: any) { localError = e?.message || String(e); }
+    finally { mfaBusy = false; }
+  }
+
+  async function confirmMFA() {
+    localError = ""; mfaBusy = true;
+    try {
+      const out = await ctrl.api.post("/api/v1/me/mfa/totp/confirm", { code: totpCode.trim() });
+      recoveryCodes = out?.recoveryCodes || [];
+      setup = null; totpCode = "";
+      app.notice = "MFA activée. Conservez vos codes de récupération.";
+      await load();
+    } catch (e: any) { localError = e?.message || String(e); }
+    finally { mfaBusy = false; }
+  }
+
+  async function disableMFA() {
+    localError = ""; mfaBusy = true;
+    try {
+      await ctrl.api.post("/api/v1/me/mfa/totp/disable", { ["password"]: mfaDisableSecret });
+      mfaDisableSecret = "";
+      app.notice = "MFA désactivée.";
+      await load();
+    } catch (e: any) { localError = e?.message || String(e); }
+    finally { mfaBusy = false; }
+  }
+
+  async function regenerateRecovery() {
+    localError = ""; mfaBusy = true;
+    try {
+      const out = await ctrl.api.post("/api/v1/me/mfa/recovery-codes/regenerate", { code: regenerateCode.trim() });
+      recoveryCodes = out?.recoveryCodes || [];
+      regenerateCode = "";
+      app.notice = "Nouveaux codes de récupération générés.";
+      await load();
+    } catch (e: any) { localError = e?.message || String(e); }
+    finally { mfaBusy = false; }
+  }
+
+  async function registerPasskey() {
+    localError = "";
+    if (!supported) { localError = "WebAuthn/passkeys n'est pas pris en charge par ce navigateur."; return; }
+    passkeyBusy = true;
+    try {
+      const name = passkeyName.trim() || "Passkey";
+      const begin = await ctrl.api.post("/api/v1/me/passkeys/register/begin", { name });
+      const publicKey = prepareCreationOptions(begin.publicKey);
+      const credential = await navigator.credentials.create({ publicKey });
+      if (!credential) throw new Error("Aucune passkey créée");
+      await ctrl.api.post("/api/v1/me/passkeys/register/finish", {
+        flowToken: begin.flowToken,
+        name,
+        credential: credentialToJSON(credential as PublicKeyCredential),
+      });
+      passkeyName = "";
+      app.notice = `Passkey « ${name} » enregistrée.`;
+      await load();
+    } catch (e: any) {
+      localError = e?.message || String(e);
+    } finally {
+      passkeyBusy = false;
+    }
+  }
+
+  async function deletePasskey(rec: any) {
+    localError = "";
+    try {
+      await ctrl.api.del(`/api/v1/me/passkeys/${encodeURIComponent(rec.id)}`);
+      app.notice = `Passkey « ${rec.name} » supprimée.`;
+      await load();
+    } catch (e: any) { localError = e?.message || String(e); }
+  }
+
+  async function copyText(text: string, label: string) {
+    try { await navigator.clipboard.writeText(text); app.notice = `${label} copié`; }
+    catch { localError = "Copie impossible"; }
+  }
+</script>
+
+<ScreenHeader eyebrow="Compte" title="Sécurité du compte" description="Mot de passe, authentification à deux facteurs et passkeys WebAuthn." />
+
+{#if localError}<div class="alert alert-error" role="alert" style="margin-bottom:1rem">{localError}</div>{/if}
+{#if loading}
+  <section class="panel panel-pad">Chargement…</section>
+{:else}
+  <div class="stack" style="gap:1rem">
+    {#if security?.hasPassword}
+      <section class="panel panel-pad">
+        <p class="eyebrow">Mot de passe</p>
+        <h2>Changer mon mot de passe</h2>
+        <p class="muted small">Après modification, toutes les sessions sont invalidées et vous devrez vous reconnecter.</p>
+        <div class="field"><label for="account-current-password">Mot de passe actuel</label><input id="account-current-password" class="input" type="password" bind:value={currentPassword} autocomplete="current-password" /></div>
+        <div class="field"><label for="account-new-password">Nouveau mot de passe (8 caractères minimum)</label><input id="account-new-password" class="input" type="password" bind:value={newPassword} autocomplete="new-password" /></div>
+        <div class="field"><label for="account-confirm-password">Confirmer le nouveau mot de passe</label><input id="account-confirm-password" class="input" type="password" bind:value={confirmPassword} autocomplete="new-password" /></div>
+        <div class="row"><button class="btn btn-primary" onclick={changePassword} disabled={passwordBusy || !currentPassword || newPassword.length < 8 || newPassword !== confirmPassword}>{passwordBusy ? "Modification…" : "Modifier le mot de passe"}</button></div>
+      </section>
+
+      <section class="panel panel-pad">
+        <p class="eyebrow">Authentification multifacteur</p>
+        <h2>Application TOTP & codes de récupération</h2>
+        {#if recoveryCodes.length}
+          <div class="alert alert-ok" role="status">
+            <strong>Codes de récupération à conserver maintenant (affichés une seule fois) :</strong>
+            <pre class="mono" style="white-space:pre-wrap;margin-top:.5rem">{recoveryCodes.join("\n")}</pre>
+            <div class="row"><button class="btn btn-sm" onclick={() => copyText(recoveryCodes.join("\n"), "Codes de récupération")}>Copier les codes</button></div>
+          </div>
+        {/if}
+        {#if setup}
+          <p class="small">Ajoutez ce secret dans votre application TOTP (ou utilisez l'URI), puis saisissez le code à 6 chiffres.</p>
+          <div class="field"><label for="mfa-secret">Secret TOTP</label><div class="row"><input id="mfa-secret" class="input mono" readonly value={setup.secret} /><button class="btn btn-sm" onclick={() => copyText(setup.secret, "Secret TOTP")}>Copier</button></div></div>
+          <div class="field"><label for="mfa-uri">URI otpauth</label><div class="row"><input id="mfa-uri" class="input mono" readonly value={setup.otpauthUri} /><button class="btn btn-sm" onclick={() => copyText(setup.otpauthUri, "URI otpauth")}>Copier</button></div></div>
+          <div class="field"><label for="mfa-confirm-code">Code de vérification</label><input id="mfa-confirm-code" class="input mono" inputmode="numeric" autocomplete="one-time-code" bind:value={totpCode} /></div>
+          <div class="row"><button class="btn btn-primary" onclick={confirmMFA} disabled={mfaBusy || totpCode.trim().length < 6}>Activer la MFA</button><button class="btn" onclick={() => { setup = null; totpCode = ""; }}>Annuler</button></div>
+        {:else if mfa?.enabled}
+          <p class="small">MFA activée · <strong>{mfa.recoveryCodesRemaining ?? 0}</strong> code(s) de récupération restant(s).</p>
+          <h3>Régénérer les codes de récupération</h3>
+          <div class="field"><label for="mfa-regenerate-code">Code TOTP ou code de récupération actuel</label><input id="mfa-regenerate-code" class="input mono" autocomplete="one-time-code" bind:value={regenerateCode} /></div>
+          <div class="row"><button class="btn" onclick={regenerateRecovery} disabled={mfaBusy || !regenerateCode.trim()}>Régénérer les codes</button></div>
+          <h3>Désactiver la MFA</h3>
+          <div class="field"><label for="mfa-disable-password">Mot de passe actuel (ou code TOTP)</label><input id="mfa-disable-password" class="input" type="password" autocomplete="current-password" bind:value={mfaDisableSecret} /></div>
+          <div class="row"><button class="btn btn-danger" onclick={disableMFA} disabled={mfaBusy || !mfaDisableSecret}>Désactiver la MFA</button></div>
+        {:else}
+          <p class="small muted">Aucune MFA configurée. Ajoutez une application TOTP pour renforcer la connexion.</p>
+          <div class="row"><button class="btn btn-primary" onclick={startMFA} disabled={mfaBusy}>Configurer la MFA TOTP</button></div>
+        {/if}
+      </section>
+    {:else}
+      <section class="panel panel-pad">
+        <p class="eyebrow">Compte fédéré</p>
+        <h2>Mot de passe et MFA</h2>
+        <p class="muted small">Ce compte est fédéré : le mot de passe et la MFA sont gérés par votre fournisseur d'identité. Vous pouvez néanmoins enregistrer des passkeys pour ce compte.</p>
+      </section>
+    {/if}
+
+    <section class="panel panel-pad">
+      <p class="eyebrow">Passkeys WebAuthn</p>
+      <h2>Passkeys du compte</h2>
+      <p class="small muted">Compatible Bitwarden, clés de sécurité et biométrie du système. Les passkeys permettent une connexion sans mot de passe.</p>
+      {#if !supported}<p class="alert">Ce navigateur ne prend pas en charge WebAuthn/passkeys.</p>{/if}
+      {#if passkeys.length}
+        <div class="table-wrap"><table class="table">
+          <thead><tr><th>Nom</th><th>Créée</th><th>Dernière utilisation</th><th></th></tr></thead>
+          <tbody>
+            {#each passkeys as rec}
+              <tr>
+                <td><strong>{rec.name || "Passkey"}</strong><div class="mono small muted">{rec.id}</div></td>
+                <td class="small">{new Date(rec.createdAt).toLocaleString()}</td>
+                <td class="small">{new Date(rec.updatedAt).toLocaleString()}</td>
+                <td style="text-align:right"><button class="btn btn-danger btn-sm" onclick={() => deletePasskey(rec)}>Supprimer</button></td>
+              </tr>
+            {/each}
+          </tbody>
+        </table></div>
+      {:else}
+        <p class="muted small">Aucune passkey enregistrée.</p>
+      {/if}
+      {#if supported}
+        <h3>Ajouter une passkey</h3>
+        <div class="field"><label for="passkey-name">Nom (optionnel)</label><input id="passkey-name" class="input" bind:value={passkeyName} placeholder="Bitwarden" /></div>
+        <div class="row"><button class="btn btn-primary" onclick={registerPasskey} disabled={passkeyBusy}>{passkeyBusy ? "Enregistrement…" : "Enregistrer une passkey"}</button></div>
+      {/if}
+    </section>
+  </div>
+{/if}

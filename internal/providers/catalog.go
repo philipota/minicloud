@@ -2,6 +2,7 @@ package providers
 
 import (
 	"encoding/json"
+	"strings"
 
 	"path/filepath"
 
@@ -381,16 +382,32 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			// image's root s6 supervisor, which cannot write its lock files as
 			// a non-root user. The wrapper creates the persistent layout and
 			// applies the FORGEJO__ environment through environment-to-ini.
-			command: []string{"/bin/sh", "-c", `mkdir -p /data/gitea/conf /data/gitea/log /data/git/.ssh && if [ ! -f /data/gitea/conf/app.ini ]; then APP_NAME='MiniCloud Git' RUN_MODE=prod DOMAIN=127.0.0.1 SSH_DOMAIN=127.0.0.1 HTTP_PORT=3000 ROOT_URL=http://127.0.0.1:3000/ DISABLE_SSH=true SSH_PORT=22 SSH_LISTEN_PORT=22 LFS_START_SERVER=false DB_TYPE=sqlite3 DB_HOST=localhost:3306 DB_NAME=gitea DB_USER=root DB_PASSWD='' INSTALL_LOCK=true DISABLE_REGISTRATION=false REQUIRE_SIGNIN_VIEW=false SECRET_KEY='' envsubst < /etc/templates/app.ini > /data/gitea/conf/app.ini; fi && environment-to-ini --config /data/gitea/conf/app.ini && exec /app/gitea/gitea web`},
+			command: []string{"/bin/sh", "-c", `mkdir -p /data/gitea/conf /data/gitea/log /data/git/.ssh && if [ ! -f /data/gitea/conf/app.ini ]; then APP_NAME='MiniCloud Git' RUN_MODE=prod DOMAIN=127.0.0.1 SSH_DOMAIN=127.0.0.1 HTTP_PORT=3000 ROOT_URL=http://127.0.0.1:3000/ DISABLE_SSH=true SSH_PORT=22 SSH_LISTEN_PORT=22 LFS_START_SERVER=false DB_TYPE=sqlite3 DB_HOST=localhost:3306 DB_NAME=gitea DB_USER=root DB_PASSWD='' INSTALL_LOCK=true DISABLE_REGISTRATION=true REQUIRE_SIGNIN_VIEW=false SECRET_KEY='' envsubst < /etc/templates/app.ini > /data/gitea/conf/app.ini; fi && environment-to-ini --config /data/gitea/conf/app.ini && exec /app/gitea/gitea web`},
 			port:    cloudruntime.Port{Name: "http", ContainerPort: 3000, Protocol: "tcp"}, volume: cloudruntime.Volume{Name: "data", ContainerPath: "/data"},
 			plans:   []catalog.Plan{{Name: "small", CPUMillicores: 500, MemoryMB: 512, StorageGB: 20}, {Name: "medium", CPUMillicores: 1000, MemoryMB: 1024, StorageGB: 100}, {Name: "large", CPUMillicores: 2000, MemoryMB: 2048, StorageGB: 500}},
 			secrets: map[string]string{"secretKey": "FORGEJO__security__SECRET_KEY"},
 			env: func(r domain.Resource) map[string]string {
+				host := ""
+				if len(r.Spec) > 0 {
+					var sp struct {
+						Host string `json:"host"`
+					}
+					if json.Unmarshal(r.Spec, &sp) == nil {
+						host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(sp.Host)), ".")
+					}
+				}
+				domainName := "127.0.0.1"
+				rootURL := "http://127.0.0.1:3000/"
+				if host != "" {
+					domainName = host
+					rootURL = "https://" + host + "/"
+				}
 				return map[string]string{
 					"HOME": "/data/git", "GITEA_WORK_DIR": "/data/gitea", "GITEA_CUSTOM": "/data/gitea",
 					"FORGEJO__server__HTTP_PORT": "3000", "FORGEJO__database__DB_TYPE": "sqlite3",
-					"FORGEJO__security__INSTALL_LOCK": "true", "FORGEJO__server__ROOT_URL": "http://127.0.0.1:3000/",
-					"FORGEJO__server__DISABLE_SSH": "true",
+					"FORGEJO__security__INSTALL_LOCK": "true", "FORGEJO__server__ROOT_URL": rootURL,
+					"FORGEJO__server__DOMAIN": domainName, "FORGEJO__server__SSH_DOMAIN": domainName,
+					"FORGEJO__server__DISABLE_SSH": "true", "FORGEJO__service__DISABLE_REGISTRATION": "true",
 				}
 			},
 			extra: func(r domain.Resource) map[string]any {

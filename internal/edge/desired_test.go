@@ -90,12 +90,18 @@ func TestDesiredFromStoreProtectsAllTenantPublicHostsViaInternalIngress(t *testi
 	for _, r := range desired.Routes {
 		byHost[r.Host] = r
 	}
-	if len(byHost) != 3 {
-		t.Fatalf("routes=%+v want platform + 2 tenants", desired.Routes)
+	if len(byHost) != 6 {
+		t.Fatalf("routes=%+v want platform + shared hosts + 2 tenants", desired.Routes)
 	}
 	platform, ok := byHost["minicloud.example.test"]
 	if !ok || !platform.Platform || platform.Profile != "browser" {
 		t.Fatalf("platform route=%+v", platform)
+	}
+	for _, sharedHost := range []string{"chat.minicloud.example.test", "meet.minicloud.example.test", "vpn.minicloud.example.test"} {
+		route, ok := byHost[sharedHost]
+		if !ok || !route.Platform || route.Kind != "platform-shared" || route.UpstreamHost != "127.0.0.1" || route.UpstreamPort != 18080 {
+			t.Fatalf("shared platform route %s=%+v", sharedHost, route)
+		}
 	}
 	for _, host := range []string{"app.acme.example", "www.acme.example"} {
 		r, ok := byHost[host]

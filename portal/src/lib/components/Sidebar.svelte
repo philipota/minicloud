@@ -23,6 +23,7 @@
     { key: "platformMessagingDNS", label: "Messagerie & DNS", path: "/platform/messaging-dns", routes: ["platformMessagingDNS"], sub: true },
     { key: "platformSettings", label: "Réglages", path: "/platform/settings", routes: ["platformSettings"], sub: true },
     { key: "platformActivity", label: "Activité", path: "/platform/activity", routes: ["platformActivity"], sub: true },
+    { key: "account", label: "Mon compte & sécurité", path: "/account", routes: ["account"], sub: false },
   ];
   const activeKey = $derived.by(() => {
     if (route) {

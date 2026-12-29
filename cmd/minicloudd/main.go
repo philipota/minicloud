@@ -235,7 +235,11 @@ func main() {
 				log.Printf("ingress: trusted proxies edge: %v", err)
 			}
 			if host := publicHostname(cfg.PublicURL); host != "" {
-				if err := ing.SetStaticRoutes(map[string]string{host: internalControlPlaneTarget(cfg.ListenAddr)}); err != nil {
+				staticRoutes := map[string]string{host: internalControlPlaneTarget(cfg.ListenAddr)}
+				for _, sharedHost := range edge.PlatformSharedHosts(host) {
+					staticRoutes[sharedHost] = internalControlPlaneTarget(cfg.ListenAddr)
+				}
+				if err := ing.SetStaticRoutes(staticRoutes); err != nil {
 					log.Printf("ingress: route plateforme: %v", err)
 				}
 			}

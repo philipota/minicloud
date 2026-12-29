@@ -365,3 +365,13 @@ type PrincipalMFA struct {
 	CreatedAt              time.Time `json:"createdAt"`
 	UpdatedAt              time.Time `json:"updatedAt"`
 }
+
+// PasskeyCredential is a WebAuthn credential enrolled by a principal.
+type PasskeyCredential struct {
+	CredentialID   string    `json:"id"`
+	PrincipalUID   string    `json:"principalUid"`
+	Name           string    `json:"name"`
+	CredentialJSON string    `json:"-"`
+	CreatedAt      time.Time `json:"createdAt"`
+	UpdatedAt      time.Time `json:"updatedAt"`
+}

@@ -17,7 +17,8 @@ export type RouteName =
   | "platformServices"
   | "platformMessagingDNS"
   | "platformSettings"
-  | "platformActivity";
+  | "platformActivity"
+  | "account";
 
 export type Route = {
   name: RouteName;
@@ -56,6 +57,7 @@ export function parseLocation(pathname: string, search = ""): Route {
   if (path === "/platform/messaging-dns") return { name: "platformMessagingDNS" };
   if (path === "/platform/settings") return { name: "platformSettings" };
   if (path === "/platform/activity") return { name: "platformActivity" };
+  if (path === "/account") return { name: "account" };
   return { name: "overview" };
 }
 
@@ -87,6 +89,7 @@ export function routeToPath(route: Route): string {
     case "platformMessagingDNS": return "/platform/messaging-dns";
     case "platformSettings": return "/platform/settings";
     case "platformActivity": return "/platform/activity";
+    case "account": return "/account";
   }
 }
 
@@ -125,6 +128,7 @@ export function sectionForRoute(name: RouteName): string {
     case "identityManagedIdentities": return "identity";
     case "vault": return "vault";
     case "platformMessagingDNS": return "platformMessagingDNS";
+    case "account": return "account";
     default: return "platform";
   }
 }
@@ -150,6 +154,7 @@ export function routeTitle(name: RouteName): string {
     platformMessagingDNS: "Messagerie & DNS",
     platformSettings: "Réglages",
     platformActivity: "Activité",
+    account: "Mon compte",
   };
   return titles[name] || "MiniCloud";
 }

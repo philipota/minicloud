@@ -74,8 +74,8 @@ func resourceHostInstallation() *schema.Resource {
 			"ovh_api_consumer_key_file":       {Type: schema.TypeString, Optional: true, Description: "File containing the OVH API consumer key"},
 			"dns_providers_file":              {Type: schema.TypeString, Optional: true, Description: "File containing the JSON list of DNS/DDNS provider configurations"},
 
-			"database_mode":      {Type: schema.TypeString, Optional: true, ForceNew: true, Description: "Control-plane database mode"},
-			"database_dsn_file":  {Type: schema.TypeString, Optional: true, ForceNew: true, Description: "File containing the external database DSN"},
+			"database_mode":      {Type: schema.TypeString, Optional: true, Description: "Control-plane database mode (sqlite -> PostgreSQL/MariaDB migration is supported in place)"},
+			"database_dsn_file":  {Type: schema.TypeString, Optional: true, Description: "File containing the external database DSN"},
 			"app_user":           {Type: schema.TypeString, Optional: true, Description: "Unix account owning container-generated files"},
 			"app_group":          {Type: schema.TypeString, Optional: true, Description: "Unix group owning container-generated files"},
 			"rootless":           {Type: schema.TypeBool, Optional: true, Default: false, Description: "Install as a rootless user systemd service (requires a non-root account; enables linger)"},
@@ -174,10 +174,15 @@ func hostInstallationApply(ctx context.Context, d *schema.ResourceData, t host.T
 	sub := verb
 	if verb == "update" {
 		// A version change uses the transactional update path; a config-only
-		// change reconfigures via install (same archive, same version).
+		// change reconfigures via install (same archive, same version). A
+		// database engine migration is also handled by install, which performs
+		// the logical export/import transaction around the engine switch.
 		current := strings.TrimSpace(d.Get("current_version").(string))
 		if current != "" && current != staged.version {
 			sub = "update"
+			if d.HasChange("database_mode") || d.HasChange("database_dsn_file") {
+				sub = "install"
+			}
 		} else {
 			sub = "install"
 		}

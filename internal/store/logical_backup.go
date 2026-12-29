@@ -23,6 +23,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/oauthrefreshtoken"
 	"github.com/philipota/minicloud/internal/store/ent/operation"
 	"github.com/philipota/minicloud/internal/store/ent/operationidempotency"
+	"github.com/philipota/minicloud/internal/store/ent/passkeycredential"
 	"github.com/philipota/minicloud/internal/store/ent/principal"
 	"github.com/philipota/minicloud/internal/store/ent/principalmfa"
 	"github.com/philipota/minicloud/internal/store/ent/project"
@@ -64,6 +65,7 @@ type LogicalBackup struct {
 	RoleDefinitions        []*ent.RoleDefinition       `json:"roleDefinitions"`
 	Tokens                 []*ent.Token                `json:"tokens"`
 	PrincipalMFAs          []*ent.PrincipalMFA         `json:"principalMfas"`
+	PasskeyCredentials     []*ent.PasskeyCredential    `json:"passkeyCredentials"`
 	ManagedIdentities      []*ent.ManagedIdentity      `json:"managedIdentities"`
 	GroupMembers           []*ent.GroupMember          `json:"groupMembers"`
 	DirectoryBlocks        []*ent.DirectoryBlock       `json:"directoryBlocks"`
@@ -130,6 +132,9 @@ func (s *Store) ExportLogical(ctx context.Context) (*LogicalBackup, error) {
 		return nil, err
 	}
 	if b.PrincipalMFAs, err = tx.PrincipalMFA.Query().All(ctx); err != nil {
+		return nil, err
+	}
+	if b.PasskeyCredentials, err = tx.PasskeyCredential.Query().All(ctx); err != nil {
 		return nil, err
 	}
 	if b.ManagedIdentities, err = tx.ManagedIdentity.Query().All(ctx); err != nil {
@@ -344,6 +349,12 @@ func (s *Store) ImportLogical(ctx context.Context, b *LogicalBackup) error {
 			return err
 		}
 	}
+	for _, e := range b.PasskeyCredentials {
+		if _, err := tx.PasskeyCredential.Create().SetCredentialID(e.CredentialID).SetPrincipalUID(e.PrincipalUID).
+			SetName(e.Name).SetCredentialJSON(e.CredentialJSON).SetCreatedAt(e.CreatedAt).SetUpdatedAt(e.UpdatedAt).Save(ctx); err != nil {
+			return err
+		}
+	}
 	for _, e := range b.ManagedIdentities {
 		if _, err := tx.ManagedIdentity.Create().SetPrincipalUID(e.PrincipalUID).SetTenantUID(e.TenantUID).SetResourceUID(e.ResourceUID).SetClientID(e.ClientID).SetKeyHash(e.KeyHash).SetCreatedAt(e.CreatedAt).Save(ctx); err != nil {
 			return err
@@ -545,6 +556,9 @@ func clearLogical(ctx context.Context, tx *ent.Tx) error {
 		return err
 	}
 	if _, err := tx.PrincipalMFA.Delete().Where(principalmfa.IDGT(0)).Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.PasskeyCredential.Delete().Where(passkeycredential.IDGT(0)).Exec(ctx); err != nil {
 		return err
 	}
 	if _, err := tx.ManagedIdentity.Delete().Where(managedidentity.IDGT(0)).Exec(ctx); err != nil {

@@ -268,19 +268,28 @@ func desiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions,
 		zones[tenantUID] = uniqueSorted(zones[tenantUID])
 	}
 
-	// Platform route for the control plane/portal host.
+	// Platform routes for the control plane/portal host and shared-service
+	// vanity hostnames (chat/meet/vpn.<platformHost>).
 	if platformHost != "" {
 		profile, _ := LookupProfile("browser")
 		policy, err := resolvePolicy(profile, resourceEdgeSpec{})
 		if err != nil {
 			return desired, err
 		}
-		desired.Routes = append(desired.Routes, EdgeRoute{
-			Host: platformHost, Kind: "platform", Platform: true, Profile: "browser", Policy: policy,
-			RateLimit:      EdgeRateLimit{Name: rateLimitName("", platformHost), RequestsPerMinute: policy.RequestsPerMinute, Burst: policy.Burst, MaxConnections: policy.MaxConnections, Host: platformHost},
-			UpstreamScheme: desired.InternalUpstream.Scheme, UpstreamHost: desired.InternalUpstream.Host, UpstreamPort: desired.InternalUpstream.Port,
-			ACMEEmail: strings.TrimSpace(opts.ACMEEmail),
-		})
+		platformHosts := append([]string{platformHost}, PlatformSharedHosts(platformHost)...)
+		for _, host := range platformHosts {
+			seenHosts[host] = "plateforme"
+			kind := "platform"
+			if host != platformHost {
+				kind = "platform-shared"
+			}
+			desired.Routes = append(desired.Routes, EdgeRoute{
+				Host: host, Kind: kind, Platform: true, Profile: "browser", Policy: policy,
+				RateLimit:      EdgeRateLimit{Name: rateLimitName("", host), RequestsPerMinute: policy.RequestsPerMinute, Burst: policy.Burst, MaxConnections: policy.MaxConnections, Host: host},
+				UpstreamScheme: desired.InternalUpstream.Scheme, UpstreamHost: desired.InternalUpstream.Host, UpstreamPort: desired.InternalUpstream.Port,
+				ACMEEmail: strings.TrimSpace(opts.ACMEEmail),
+			})
+		}
 	}
 
 	reject := func(r domain.Resource, host string, reason error) error {

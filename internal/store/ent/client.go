@@ -33,6 +33,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/oauthrefreshtoken"
 	"github.com/philipota/minicloud/internal/store/ent/operation"
 	"github.com/philipota/minicloud/internal/store/ent/operationidempotency"
+	"github.com/philipota/minicloud/internal/store/ent/passkeycredential"
 	"github.com/philipota/minicloud/internal/store/ent/principal"
 	"github.com/philipota/minicloud/internal/store/ent/principalmfa"
 	"github.com/philipota/minicloud/internal/store/ent/project"
@@ -102,6 +103,8 @@ type Client struct {
 	Operation *OperationClient
 	// OperationIdempotency is the client for interacting with the OperationIdempotency builders.
 	OperationIdempotency *OperationIdempotencyClient
+	// PasskeyCredential is the client for interacting with the PasskeyCredential builders.
+	PasskeyCredential *PasskeyCredentialClient
 	// Principal is the client for interacting with the Principal builders.
 	Principal *PrincipalClient
 	// PrincipalMFA is the client for interacting with the PrincipalMFA builders.
@@ -180,6 +183,7 @@ func (c *Client) init() {
 	c.OAuthRefreshToken = NewOAuthRefreshTokenClient(c.config)
 	c.Operation = NewOperationClient(c.config)
 	c.OperationIdempotency = NewOperationIdempotencyClient(c.config)
+	c.PasskeyCredential = NewPasskeyCredentialClient(c.config)
 	c.Principal = NewPrincipalClient(c.config)
 	c.PrincipalMFA = NewPrincipalMFAClient(c.config)
 	c.Project = NewProjectClient(c.config)
@@ -315,6 +319,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		OAuthRefreshToken:           NewOAuthRefreshTokenClient(cfg),
 		Operation:                   NewOperationClient(cfg),
 		OperationIdempotency:        NewOperationIdempotencyClient(cfg),
+		PasskeyCredential:           NewPasskeyCredentialClient(cfg),
 		Principal:                   NewPrincipalClient(cfg),
 		PrincipalMFA:                NewPrincipalMFAClient(cfg),
 		Project:                     NewProjectClient(cfg),
@@ -377,6 +382,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		OAuthRefreshToken:           NewOAuthRefreshTokenClient(cfg),
 		Operation:                   NewOperationClient(cfg),
 		OperationIdempotency:        NewOperationIdempotencyClient(cfg),
+		PasskeyCredential:           NewPasskeyCredentialClient(cfg),
 		Principal:                   NewPrincipalClient(cfg),
 		PrincipalMFA:                NewPrincipalMFAClient(cfg),
 		Project:                     NewProjectClient(cfg),
@@ -434,12 +440,12 @@ func (c *Client) Use(hooks ...Hook) {
 		c.DirectoryBlock, c.FederatedIdentityCredential, c.GroupMember,
 		c.JobDefinition, c.JobRun, c.LeaderLease, c.ManagedIdentity, c.OAuthAppRole,
 		c.OAuthAppRoleMapping, c.OAuthClient, c.OAuthConsent, c.OAuthRefreshToken,
-		c.Operation, c.OperationIdempotency, c.Principal, c.PrincipalMFA, c.Project,
-		c.RateLimitBucket, c.Resource, c.ResourceBackup, c.ResourceGroup,
-		c.ResourceIdentityAssignment, c.ResourceLock, c.RoleAssignment,
-		c.RoleDefinition, c.Secret, c.Setting, c.SetupToken, c.SharedMeeting,
-		c.SharedServiceAccount, c.Subscription, c.Tenant, c.Token, c.TransitKey,
-		c.TransitKeyVersion, c.VaultSet, c.VaultSetVersion, c.WebSession,
+		c.Operation, c.OperationIdempotency, c.PasskeyCredential, c.Principal,
+		c.PrincipalMFA, c.Project, c.RateLimitBucket, c.Resource, c.ResourceBackup,
+		c.ResourceGroup, c.ResourceIdentityAssignment, c.ResourceLock,
+		c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting, c.SetupToken,
+		c.SharedMeeting, c.SharedServiceAccount, c.Subscription, c.Tenant, c.Token,
+		c.TransitKey, c.TransitKeyVersion, c.VaultSet, c.VaultSetVersion, c.WebSession,
 	} {
 		n.Use(hooks...)
 	}
@@ -453,12 +459,12 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.DirectoryBlock, c.FederatedIdentityCredential, c.GroupMember,
 		c.JobDefinition, c.JobRun, c.LeaderLease, c.ManagedIdentity, c.OAuthAppRole,
 		c.OAuthAppRoleMapping, c.OAuthClient, c.OAuthConsent, c.OAuthRefreshToken,
-		c.Operation, c.OperationIdempotency, c.Principal, c.PrincipalMFA, c.Project,
-		c.RateLimitBucket, c.Resource, c.ResourceBackup, c.ResourceGroup,
-		c.ResourceIdentityAssignment, c.ResourceLock, c.RoleAssignment,
-		c.RoleDefinition, c.Secret, c.Setting, c.SetupToken, c.SharedMeeting,
-		c.SharedServiceAccount, c.Subscription, c.Tenant, c.Token, c.TransitKey,
-		c.TransitKeyVersion, c.VaultSet, c.VaultSetVersion, c.WebSession,
+		c.Operation, c.OperationIdempotency, c.PasskeyCredential, c.Principal,
+		c.PrincipalMFA, c.Project, c.RateLimitBucket, c.Resource, c.ResourceBackup,
+		c.ResourceGroup, c.ResourceIdentityAssignment, c.ResourceLock,
+		c.RoleAssignment, c.RoleDefinition, c.Secret, c.Setting, c.SetupToken,
+		c.SharedMeeting, c.SharedServiceAccount, c.Subscription, c.Tenant, c.Token,
+		c.TransitKey, c.TransitKeyVersion, c.VaultSet, c.VaultSetVersion, c.WebSession,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -505,6 +511,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Operation.mutate(ctx, m)
 	case *OperationIdempotencyMutation:
 		return c.OperationIdempotency.mutate(ctx, m)
+	case *PasskeyCredentialMutation:
+		return c.PasskeyCredential.mutate(ctx, m)
 	case *PrincipalMutation:
 		return c.Principal.mutate(ctx, m)
 	case *PrincipalMFAMutation:
@@ -3082,6 +3090,139 @@ func (c *OperationIdempotencyClient) mutate(ctx context.Context, m *OperationIde
 		return (&OperationIdempotencyDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown OperationIdempotency mutation op: %q", m.Op())
+	}
+}
+
+// PasskeyCredentialClient is a client for the PasskeyCredential schema.
+type PasskeyCredentialClient struct {
+	config
+}
+
+// NewPasskeyCredentialClient returns a client for the PasskeyCredential from the given config.
+func NewPasskeyCredentialClient(c config) *PasskeyCredentialClient {
+	return &PasskeyCredentialClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `passkeycredential.Hooks(f(g(h())))`.
+func (c *PasskeyCredentialClient) Use(hooks ...Hook) {
+	c.hooks.PasskeyCredential = append(c.hooks.PasskeyCredential, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `passkeycredential.Intercept(f(g(h())))`.
+func (c *PasskeyCredentialClient) Intercept(interceptors ...Interceptor) {
+	c.inters.PasskeyCredential = append(c.inters.PasskeyCredential, interceptors...)
+}
+
+// Create returns a builder for creating a PasskeyCredential entity.
+func (c *PasskeyCredentialClient) Create() *PasskeyCredentialCreate {
+	mutation := newPasskeyCredentialMutation(c.config, OpCreate)
+	return &PasskeyCredentialCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of PasskeyCredential entities.
+func (c *PasskeyCredentialClient) CreateBulk(builders ...*PasskeyCredentialCreate) *PasskeyCredentialCreateBulk {
+	return &PasskeyCredentialCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *PasskeyCredentialClient) MapCreateBulk(slice any, setFunc func(*PasskeyCredentialCreate, int)) *PasskeyCredentialCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &PasskeyCredentialCreateBulk{err: fmt.Errorf("calling to PasskeyCredentialClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*PasskeyCredentialCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &PasskeyCredentialCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for PasskeyCredential.
+func (c *PasskeyCredentialClient) Update() *PasskeyCredentialUpdate {
+	mutation := newPasskeyCredentialMutation(c.config, OpUpdate)
+	return &PasskeyCredentialUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *PasskeyCredentialClient) UpdateOne(_m *PasskeyCredential) *PasskeyCredentialUpdateOne {
+	mutation := newPasskeyCredentialMutation(c.config, OpUpdateOne, withPasskeyCredential(_m))
+	return &PasskeyCredentialUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *PasskeyCredentialClient) UpdateOneID(id int) *PasskeyCredentialUpdateOne {
+	mutation := newPasskeyCredentialMutation(c.config, OpUpdateOne, withPasskeyCredentialID(id))
+	return &PasskeyCredentialUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for PasskeyCredential.
+func (c *PasskeyCredentialClient) Delete() *PasskeyCredentialDelete {
+	mutation := newPasskeyCredentialMutation(c.config, OpDelete)
+	return &PasskeyCredentialDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *PasskeyCredentialClient) DeleteOne(_m *PasskeyCredential) *PasskeyCredentialDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *PasskeyCredentialClient) DeleteOneID(id int) *PasskeyCredentialDeleteOne {
+	builder := c.Delete().Where(passkeycredential.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &PasskeyCredentialDeleteOne{builder}
+}
+
+// Query returns a query builder for PasskeyCredential.
+func (c *PasskeyCredentialClient) Query() *PasskeyCredentialQuery {
+	return &PasskeyCredentialQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypePasskeyCredential},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a PasskeyCredential entity by its id.
+func (c *PasskeyCredentialClient) Get(ctx context.Context, id int) (*PasskeyCredential, error) {
+	return c.Query().Where(passkeycredential.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *PasskeyCredentialClient) GetX(ctx context.Context, id int) *PasskeyCredential {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *PasskeyCredentialClient) Hooks() []Hook {
+	return c.hooks.PasskeyCredential
+}
+
+// Interceptors returns the client interceptors.
+func (c *PasskeyCredentialClient) Interceptors() []Interceptor {
+	return c.inters.PasskeyCredential
+}
+
+func (c *PasskeyCredentialClient) mutate(ctx context.Context, m *PasskeyCredentialMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&PasskeyCredentialCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&PasskeyCredentialUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&PasskeyCredentialUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&PasskeyCredentialDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown PasskeyCredential mutation op: %q", m.Op())
 	}
 }
 
@@ -6283,22 +6424,22 @@ type (
 		AuditEvent, AuthFlow, ClockTick, ControlKey, CredentialLease, DirectoryBlock,
 		FederatedIdentityCredential, GroupMember, JobDefinition, JobRun, LeaderLease,
 		ManagedIdentity, OAuthAppRole, OAuthAppRoleMapping, OAuthClient, OAuthConsent,
-		OAuthRefreshToken, Operation, OperationIdempotency, Principal, PrincipalMFA,
-		Project, RateLimitBucket, Resource, ResourceBackup, ResourceGroup,
-		ResourceIdentityAssignment, ResourceLock, RoleAssignment, RoleDefinition,
-		Secret, Setting, SetupToken, SharedMeeting, SharedServiceAccount, Subscription,
-		Tenant, Token, TransitKey, TransitKeyVersion, VaultSet, VaultSetVersion,
-		WebSession []ent.Hook
+		OAuthRefreshToken, Operation, OperationIdempotency, PasskeyCredential,
+		Principal, PrincipalMFA, Project, RateLimitBucket, Resource, ResourceBackup,
+		ResourceGroup, ResourceIdentityAssignment, ResourceLock, RoleAssignment,
+		RoleDefinition, Secret, Setting, SetupToken, SharedMeeting,
+		SharedServiceAccount, Subscription, Tenant, Token, TransitKey,
+		TransitKeyVersion, VaultSet, VaultSetVersion, WebSession []ent.Hook
 	}
 	inters struct {
 		AuditEvent, AuthFlow, ClockTick, ControlKey, CredentialLease, DirectoryBlock,
 		FederatedIdentityCredential, GroupMember, JobDefinition, JobRun, LeaderLease,
 		ManagedIdentity, OAuthAppRole, OAuthAppRoleMapping, OAuthClient, OAuthConsent,
-		OAuthRefreshToken, Operation, OperationIdempotency, Principal, PrincipalMFA,
-		Project, RateLimitBucket, Resource, ResourceBackup, ResourceGroup,
-		ResourceIdentityAssignment, ResourceLock, RoleAssignment, RoleDefinition,
-		Secret, Setting, SetupToken, SharedMeeting, SharedServiceAccount, Subscription,
-		Tenant, Token, TransitKey, TransitKeyVersion, VaultSet, VaultSetVersion,
-		WebSession []ent.Interceptor
+		OAuthRefreshToken, Operation, OperationIdempotency, PasskeyCredential,
+		Principal, PrincipalMFA, Project, RateLimitBucket, Resource, ResourceBackup,
+		ResourceGroup, ResourceIdentityAssignment, ResourceLock, RoleAssignment,
+		RoleDefinition, Secret, Setting, SetupToken, SharedMeeting,
+		SharedServiceAccount, Subscription, Tenant, Token, TransitKey,
+		TransitKeyVersion, VaultSet, VaultSetVersion, WebSession []ent.Interceptor
 	}
 )

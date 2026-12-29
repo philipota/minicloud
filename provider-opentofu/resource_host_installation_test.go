@@ -324,6 +324,36 @@ func TestHostInstallationUpdateUsesTransactionalUpdate(t *testing.T) {
 	}
 }
 
+func TestHostInstallationUpdateDatabaseModeUsesInstall(t *testing.T) {
+	archivePath := writeTestArchive(t, t.TempDir(), "2.0.0")
+	healthy := true
+	ft := newFakeTransport()
+	ft.install = statusJSON("/opt/minicloud", "2.0.0", "1.0.0", "https://example.test", &healthy)
+	ft.update = statusJSON("/opt/minicloud", "2.0.0", "1.0.0", "https://example.test", &healthy)
+
+	d := installationData(t, map[string]any{
+		"prefix":        "/opt/minicloud",
+		"version":       "2.0.0",
+		"archive":       archivePath,
+		"database_mode": "postgresql",
+	})
+	d.SetId("/opt/minicloud")
+	_ = d.Set("current_version", "1.0.0")
+	_ = d.Set("database_mode", "sqlite")
+	_ = d.Set("database_mode", "postgresql")
+
+	if diags := resourceHostInstallation().UpdateContext(context.Background(), d, &providerMeta{host: ft}); diags.HasError() {
+		t.Fatalf("update diags = %v", diags)
+	}
+	if len(ft.runsWithSub("install")) != 1 || len(ft.runsWithSub("update")) != 0 {
+		t.Fatalf("database migration must use install: install=%d update=%d", len(ft.runsWithSub("install")), len(ft.runsWithSub("update")))
+	}
+	run := ft.runsWithSub("install")[0]
+	if v, ok := argValue(run.args, "--database"); !ok || v != "postgresql" {
+		t.Fatalf("--database = %q ok=%v", v, ok)
+	}
+}
+
 func TestHostInstallationRejectsRunningWithoutSystemd(t *testing.T) {
 	archivePath := writeTestArchive(t, t.TempDir(), "1.0.0")
 	d := installationData(t, map[string]any{

@@ -278,6 +278,9 @@ func TestContainerAppSecretsEnvAndFileMounts(t *testing.T) {
 	if outputs["port"] == nil || outputs["engine"] != "container-app" {
 		t.Fatalf("outputs=%v", outputs)
 	}
+	if outputs["internalHost"] == nil || outputs["internalHost"] == "" || outputs["internalUrl"] == nil || !strings.HasPrefix(outputs["internalUrl"].(string), "https://") {
+		t.Fatalf("container-app internal endpoint missing: outputs=%v", outputs)
+	}
 	last := rt.specs[len(rt.specs)-1]
 	if last.Image != "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea" || last.WorkingDir != "/app" || last.User != "1000:1000" {
 		t.Fatalf("spec=%+v", last)
