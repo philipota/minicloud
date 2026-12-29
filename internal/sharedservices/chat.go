@@ -3,17 +3,24 @@ package sharedservices
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/url"
 	"strings"
+
+	"github.com/philipota/minicloud/internal/chatjid"
 )
 
-const defaultChatDomain = "chat.minicloud"
-
 // ChatConfig configures the MiniCloud Chat adapter (internal Snikket/Prosody
-// backend). Domain is the XMPP domain appended to external IDs that are not
-// already a full JID.
+// backend). Domain is the canonical XMPP domain; the opaque control-plane
+// external ID is never reused as a JID. PublicURL and WebTarget describe the
+// public chat front and the pod-local web target routed by the ingress.
 type ChatConfig struct {
-	HTTP   HTTPOptions
-	Domain string
+	HTTP          HTTPOptions
+	Domain        string
+	PublicURL     string
+	PortalURL     string
+	WebTarget     string
+	C2STargetPort int
 }
 
 // ChatAdapter provisioning contract:
@@ -21,10 +28,15 @@ type ChatConfig struct {
 //	PUT    /accounts/{externalID}          ensure/update account and groups
 //	POST   /accounts/{externalID}/disable  block account immediately
 //	DELETE /accounts/{externalID}          remove account (404 is idempotent)
+//	POST   /accounts/{externalID}/credential issue/rotate application credential
 //	GET    /health                         reconcile/health probe
 type ChatAdapter struct {
-	svc    *httpService
-	domain string
+	svc           *httpService
+	domain        string
+	publicURL     string
+	portalURL     string
+	webTarget     string
+	c2sTargetPort int
 }
 
 func NewChatAdapter(cfg ChatConfig) (*ChatAdapter, error) {
@@ -32,24 +44,60 @@ func NewChatAdapter(cfg ChatConfig) (*ChatAdapter, error) {
 	if err != nil {
 		return nil, err
 	}
-	domain := strings.ToLower(strings.TrimSpace(cfg.Domain))
-	if domain == "" {
-		domain = defaultChatDomain
+	domain := cfg.Domain
+	if strings.TrimSpace(domain) == "" {
+		domain = chatjid.DefaultDomain
 	}
-	if !safeLine(domain, 253) {
+	normalizedDomain, err := chatjid.NormalizeDomain(domain)
+	if err != nil {
 		return nil, errors.New("chat: domaine XMPP invalide")
 	}
-	return &ChatAdapter{svc: svc, domain: domain}, nil
+	publicURL := strings.TrimRight(strings.TrimSpace(cfg.PublicURL), "/")
+	if publicURL == "" {
+		publicURL = "https://" + normalizedDomain
+	}
+	u, err := url.Parse(publicURL)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return nil, errors.New("chat: URL publique invalide")
+	}
+	portalURL := strings.TrimRight(strings.TrimSpace(cfg.PortalURL), "/")
+	if portalURL == "" {
+		portalURL = publicURL
+	}
+	portalParsed, err := url.Parse(portalURL)
+	if err != nil || portalParsed.Host == "" || (portalParsed.Scheme != "http" && portalParsed.Scheme != "https") || portalParsed.User != nil || portalParsed.RawQuery != "" || portalParsed.Fragment != "" {
+		return nil, errors.New("chat: URL portail invalide")
+	}
+	webTarget := strings.TrimSpace(cfg.WebTarget)
+	if webTarget != "" {
+		tu, terr := url.Parse(webTarget)
+		if terr != nil || tu.Host == "" || (tu.Scheme != "http" && tu.Scheme != "https") || tu.User != nil || tu.RawQuery != "" || tu.Fragment != "" {
+			return nil, errors.New("chat: cible web invalide")
+		}
+	}
+	if cfg.C2STargetPort < 0 || cfg.C2STargetPort > 65535 {
+		return nil, errors.New("chat: port c2s cible invalide")
+	}
+	return &ChatAdapter{svc: svc, domain: normalizedDomain, publicURL: publicURL, portalURL: portalURL, webTarget: webTarget, c2sTargetPort: cfg.C2STargetPort}, nil
 }
 
 func (a *ChatAdapter) ServiceID() string { return ServiceChat }
 
-func (a *ChatAdapter) jid(account Account) string {
-	ext := strings.TrimSpace(account.ExternalID)
-	if strings.Contains(ext, "@") {
-		return ext
-	}
-	return ext + "@" + a.domain
+func (a *ChatAdapter) Domain() string { return a.domain }
+
+func (a *ChatAdapter) PublicURL() string { return a.publicURL }
+
+func (a *ChatAdapter) PortalURL() string { return a.portalURL }
+
+func (a *ChatAdapter) WebTarget() string { return a.webTarget }
+
+// C2STargetPort returns the pod-local loopback host port of the native Snikket
+// direct-TLS c2s listener used by the Corvus TLS re-origination bridge, or zero
+// when not tracked.
+func (a *ChatAdapter) C2STargetPort() int { return a.c2sTargetPort }
+
+func (a *ChatAdapter) jid(account Account) (string, error) {
+	return chatjid.CanonicalJID(account.ExternalID, a.domain)
 }
 
 type chatAccountPayload struct {
@@ -57,11 +105,15 @@ type chatAccountPayload struct {
 	JID string `json:"jid"`
 }
 
-func (a *ChatAdapter) payload(account Account, disabled bool) chatAccountPayload {
+func (a *ChatAdapter) payload(account Account, disabled bool) (chatAccountPayload, error) {
+	jid, err := a.jid(account)
+	if err != nil {
+		return chatAccountPayload{}, errors.New("chat: JID canonique invalide")
+	}
 	return chatAccountPayload{
 		accountPayload: baseAccountPayload(ServiceChat, account, disabled),
-		JID:            a.jid(account),
-	}
+		JID:            jid,
+	}, nil
 }
 
 // Ensure idempotently creates or restores the XMPP account and its groups/MUC
@@ -70,7 +122,11 @@ func (a *ChatAdapter) Ensure(ctx context.Context, account Account) error {
 	if err := validateAccount(ServiceChat, account); err != nil {
 		return err
 	}
-	return a.svc.ensureAccount(ctx, strings.TrimSpace(account.ExternalID), a.payload(account, accountIsDisabled(account)))
+	payload, err := a.payload(account, accountIsDisabled(account))
+	if err != nil {
+		return err
+	}
+	return a.svc.ensureAccount(ctx, strings.TrimSpace(account.ExternalID), payload)
 }
 
 // Update idempotently synchronises profile fields and group memberships.
@@ -78,7 +134,11 @@ func (a *ChatAdapter) Update(ctx context.Context, account Account) error {
 	if err := validateAccount(ServiceChat, account); err != nil {
 		return err
 	}
-	return a.svc.updateAccount(ctx, strings.TrimSpace(account.ExternalID), a.payload(account, accountIsDisabled(account)))
+	payload, err := a.payload(account, accountIsDisabled(account))
+	if err != nil {
+		return err
+	}
+	return a.svc.updateAccount(ctx, strings.TrimSpace(account.ExternalID), payload)
 }
 
 // Disable blocks the XMPP account immediately.
@@ -95,6 +155,91 @@ func (a *ChatAdapter) Delete(ctx context.Context, account Account) error {
 		return err
 	}
 	return a.svc.deleteAccount(ctx, strings.TrimSpace(account.ExternalID))
+}
+
+// ChatCredential is the one-time application credential returned by the Chat
+// backend. It must only be delivered in an authorized TLS response.
+type ChatCredential struct {
+	JID          string `json:"jid"`
+	Username     string `json:"username,omitempty"`
+	Localpart    string `json:"localpart,omitempty"`
+	Domain       string `json:"domain,omitempty"`
+	Server       string `json:"server,omitempty"`
+	ClientPort   int    `json:"clientPort,omitempty"`
+	DirectTLS    bool   `json:"directTls"`
+	Password     string `json:"password"`
+	PortalURL    string `json:"portalUrl,omitempty"`
+	WebSocketURL string `json:"websocketUrl"`
+	BOSHURL      string `json:"boshUrl,omitempty"`
+	WebURL       string `json:"webUrl,omitempty"`
+}
+
+// IssueCredential asks the backend to generate (or rotate) the application
+// password for an existing account and returns the one-time secret. Error
+// values never include the credential or response body.
+func (a *ChatAdapter) IssueCredential(ctx context.Context, account Account) (ChatCredential, error) {
+	if err := validateAccount(ServiceChat, account); err != nil {
+		return ChatCredential{}, err
+	}
+	expectedJID, err := a.jid(account)
+	if err != nil {
+		return ChatCredential{}, errors.New("chat: JID canonique invalide")
+	}
+	var out ChatCredential
+	if err := a.svc.doJSON(ctx, http.MethodPost, a.svc.accountPath(strings.TrimSpace(account.ExternalID))+"/credential", nil, &out); err != nil {
+		return ChatCredential{}, err
+	}
+	if strings.TrimSpace(out.Password) == "" {
+		return ChatCredential{}, errors.New("chat: réponse de credential invalide")
+	}
+	out.JID = strings.TrimSpace(out.JID)
+	if out.JID == "" {
+		out.JID = expectedJID
+	}
+	if !strings.EqualFold(out.JID, expectedJID) {
+		return ChatCredential{}, errors.New("chat: JID de credential incohérent")
+	}
+	if strings.TrimSpace(out.Domain) == "" {
+		out.Domain = a.domain
+	}
+	localpart, _, _ := strings.Cut(expectedJID, "@")
+	if strings.TrimSpace(out.Username) == "" {
+		out.Username = localpart
+	}
+	if strings.TrimSpace(out.Localpart) == "" {
+		out.Localpart = localpart
+	}
+	if strings.TrimSpace(out.Server) == "" {
+		out.Server = out.Domain
+	}
+	if out.ClientPort == 0 {
+		out.ClientPort = 5223
+	}
+	out.DirectTLS = true
+	domain := a.domain
+	wsBase := a.publicURL
+	switch {
+	case strings.HasPrefix(wsBase, "https://"):
+		wsBase = "wss://" + strings.TrimPrefix(wsBase, "https://")
+	case strings.HasPrefix(wsBase, "http://"):
+		wsBase = "ws://" + strings.TrimPrefix(wsBase, "http://")
+	}
+	if strings.TrimSpace(out.WebSocketURL) == "" {
+		out.WebSocketURL = wsBase + "/xmpp-websocket"
+	}
+	if strings.TrimSpace(out.BOSHURL) == "" {
+		out.BOSHURL = a.publicURL + "/http-bind"
+	}
+	if strings.TrimSpace(out.PortalURL) == "" {
+		out.PortalURL = a.portalURL + "/"
+	}
+	if strings.TrimSpace(out.WebURL) == "" {
+		out.WebURL = a.portalURL + "/"
+	}
+	if strings.TrimSpace(out.Domain) == "" {
+		out.Domain = domain
+	}
+	return out, nil
 }
 
 // Reconcile probes the backend health and triggers its own registry

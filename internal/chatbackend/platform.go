@@ -1,0 +1,734 @@
+package chatbackend
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"math/big"
+	"net"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/philipota/minicloud/internal/chatjid"
+	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/images"
+	"github.com/philipota/minicloud/internal/pki"
+	cloudruntime "github.com/philipota/minicloud/internal/runtime"
+	"github.com/philipota/minicloud/internal/store"
+)
+
+const (
+	// PlatformBackendContainerPort is the pod-local plaintext Chat API port.
+	PlatformBackendContainerPort = 18091
+	// PlatformBackendHostPort is the loopback TLS port consumed by MiniCloud.
+	PlatformBackendHostPort = 18091
+	// PlatformWebContainerPort is the Snikket web proxy HTTP listener port.
+	PlatformWebContainerPort = 8080
+	// PlatformWebHostPort is the loopback TLS port routed by MiniCloud ingress.
+	PlatformWebHostPort = 18092
+	// PlatformC2SContainerPort is the native Snikket/Prosody direct-TLS c2s
+	// port using the internal CA certificate. It is published on host loopback
+	// (NoTLS, the container already speaks TLS) and reached by the Corvus
+	// same-pod TLS re-origination bridge; never exposed publicly in clear.
+	PlatformC2SContainerPort = 5223
+	// PlatformC2SHostPort is the host loopback port consumed by Corvus.
+	PlatformC2SHostPort = 18093
+	// PlatformClientTLSPort is the public direct-TLS XMPP port (XEP-0368).
+	PlatformClientTLSPort = 5223
+	// PlatformSidecarBinaryPath is the shared minicloud-sidecar mount point.
+	PlatformSidecarBinaryPath = "/usr/local/bin/minicloud-sidecar"
+	// PlatformSecretRef stores the control-plane backend bearer token.
+	PlatformSecretRef = "secret://platform/chat/backend-token"
+	// PlatformPortalSecretRef stores the Snikket web portal session secret.
+	PlatformPortalSecretRef = "secret://platform/chat/portal-secret-key"
+	// PlatformAdminSecretRef stores the internal Snikket service admin password.
+	PlatformAdminSecretRef = "secret://platform/chat/snikket-admin-password"
+
+	platformPortalInternalPort = 5765
+)
+
+// PlatformEmbeddedEnabled reports whether minicloudd should deploy and own the
+// shared Chat backend pod itself instead of using an external backend URL.
+func PlatformEmbeddedEnabled() bool {
+	raw := strings.ToLower(strings.TrimSpace(os.Getenv("MINICLOUD_CHAT_EMBEDDED")))
+	return raw == "1" || raw == "true" || raw == "yes" || raw == "on"
+}
+
+var platformUIDRE = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// PlatformSecretStore is the subset of the control-plane secret service used
+// for the embedded Chat backend secrets.
+type PlatformSecretStore interface {
+	Put(ctx context.Context, tenantUID, scopeUID, ref string, plaintext []byte) (domain.Secret, error)
+	Reveal(ctx context.Context, tenantUID, ref string) ([]byte, error)
+	Rotate(ctx context.Context, tenantUID, ref string, plaintext []byte) (domain.Secret, error)
+	Delete(ctx context.Context, tenantUID, ref string) error
+}
+
+// PlatformConfig configures the standardized platform Chat pod.
+type PlatformConfig struct {
+	Runtime        cloudruntime.Runtime
+	Secrets        PlatformSecretStore
+	StateDir       string
+	ResourceUID    string
+	Domain         string
+	PublicURL      string
+	AdminEmail     string
+	Image          string
+	PortalImage    string
+	ProxyImage     string
+	CertificatePEM []byte
+	PrivateKeyPEM  []byte
+}
+
+// PlatformResult describes the deployed platform Chat pod to the control plane.
+type PlatformResult struct {
+	ResourceUID   string
+	PodName       string
+	BackendURL    string
+	CAFile        string
+	BearerToken   string `json:"-"`
+	Domain        string
+	PublicURL     string
+	PortalURL     string
+	WebTarget     string
+	C2STargetPort int
+	WebSocketURL  string
+	BOSHURL       string
+	WebURL        string
+	Deployed      bool
+	Skipped       bool
+	Running       bool
+}
+
+type platformState struct {
+	ResourceUID string `json:"resourceUid"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+}
+
+// PlatformManager ensures the shared Chat backend runs as a standard MiniCloud
+// pod with the official Snikket server, web portal and web proxy sidecars.
+type PlatformManager struct {
+	cfg PlatformConfig
+	mu  sync.Mutex
+}
+
+func normalizePlatformConfig(cfg PlatformConfig) (PlatformConfig, error) {
+	domain := strings.TrimSpace(cfg.Domain)
+	if domain == "" {
+		domain = chatjid.DefaultDomain
+	}
+	normalizedDomain, err := chatjid.NormalizeDomain(domain)
+	if err != nil {
+		return PlatformConfig{}, err
+	}
+	publicURL := strings.TrimRight(strings.TrimSpace(cfg.PublicURL), "/")
+	if publicURL == "" {
+		publicURL = "https://" + normalizedDomain
+	}
+	if !strings.HasPrefix(publicURL, "https://") && !strings.HasPrefix(publicURL, "http://") {
+		return PlatformConfig{}, errors.New("chatbackend: URL publique invalide")
+	}
+	if !safeLine(publicURL, 512) {
+		return PlatformConfig{}, errors.New("chatbackend: URL publique invalide")
+	}
+	cfg.Domain = normalizedDomain
+	cfg.PublicURL = publicURL
+	adminEmail := strings.TrimSpace(cfg.AdminEmail)
+	if adminEmail == "" {
+		adminEmail = "admin@" + normalizedDomain
+	}
+	if !safeLine(adminEmail, 254) || !strings.Contains(adminEmail, "@") {
+		return PlatformConfig{}, errors.New("chatbackend: email admin Snikket invalide")
+	}
+	cfg.AdminEmail = adminEmail
+	if strings.TrimSpace(cfg.Image) == "" {
+		cfg.Image = images.SnikketServerStable
+	}
+	if strings.TrimSpace(cfg.PortalImage) == "" {
+		cfg.PortalImage = images.SnikketWebPortalStable
+	}
+	if strings.TrimSpace(cfg.ProxyImage) == "" {
+		cfg.ProxyImage = images.SnikketWebProxyStable
+	}
+	for _, image := range []string{cfg.Image, cfg.PortalImage, cfg.ProxyImage} {
+		if err := cloudruntime.ValidateImageRef(image); err != nil {
+			return PlatformConfig{}, fmt.Errorf("chatbackend: %w", err)
+		}
+	}
+	return cfg, nil
+}
+
+func NewPlatformManager(cfg PlatformConfig) (*PlatformManager, error) {
+	if cfg.Runtime == nil {
+		return nil, errors.New("chatbackend: runtime requis")
+	}
+	if cfg.Secrets == nil {
+		return nil, errors.New("chatbackend: secret store requis")
+	}
+	if strings.TrimSpace(cfg.StateDir) == "" {
+		return nil, errors.New("chatbackend: state dir requis")
+	}
+	if cfg.ResourceUID != "" && !platformUIDRE.MatchString(strings.ToLower(strings.TrimSpace(cfg.ResourceUID))) {
+		return nil, errors.New("chatbackend: identifiant de ressource Chat invalide")
+	}
+	normalized, err := normalizePlatformConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return &PlatformManager{cfg: normalized}, nil
+}
+
+func (m *PlatformManager) statePath() string {
+	return filepath.Join(m.cfg.StateDir, "platform-chat.json")
+}
+
+func (m *PlatformManager) loadState() (platformState, bool, error) {
+	raw, err := os.ReadFile(m.statePath())
+	if errors.Is(err, os.ErrNotExist) {
+		return platformState{}, false, nil
+	}
+	if err != nil {
+		return platformState{}, false, err
+	}
+	var state platformState
+	if err := json.Unmarshal(raw, &state); err != nil {
+		return platformState{}, false, errors.New("chatbackend: état plateforme invalide")
+	}
+	if state.ResourceUID != "" && !platformUIDRE.MatchString(strings.ToLower(state.ResourceUID)) {
+		return platformState{}, false, errors.New("chatbackend: identifiant de ressource Chat persisté invalide")
+	}
+	return state, true, nil
+}
+
+func (m *PlatformManager) saveState(state platformState) error {
+	raw, err := json.MarshalIndent(state, "", "  ")
+	if err != nil {
+		return errors.New("chatbackend: sérialisation état plateforme impossible")
+	}
+	raw = append(raw, '\n')
+	if err := os.MkdirAll(m.cfg.StateDir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(m.cfg.StateDir, ".platform-chat-*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	cleanup := func() {
+		_ = tmp.Close()
+		_ = os.Remove(name)
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		cleanup()
+		return err
+	}
+	if _, err := tmp.Write(raw); err != nil {
+		cleanup()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(name)
+		return err
+	}
+	if err := os.Rename(name, m.statePath()); err != nil {
+		_ = os.Remove(name)
+		return err
+	}
+	return nil
+}
+
+func ensurePlatformSecret(ctx context.Context, secrets PlatformSecretStore, ref string, nBytes int) (string, error) {
+	raw, err := secrets.Reveal(ctx, "", ref)
+	if err == nil && len(raw) > 0 {
+		return string(raw), nil
+	}
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return "", err
+	}
+	buf := make([]byte, nBytes)
+	if _, err := rand.Read(buf); err != nil {
+		return "", errors.New("chatbackend: génération du secret backend impossible")
+	}
+	value := hex.EncodeToString(buf)
+	if _, err := secrets.Put(ctx, "", "platform/chat", ref, []byte(value)); err != nil {
+		if errors.Is(err, store.ErrConflict) {
+			raw, rerr := secrets.Reveal(ctx, "", ref)
+			if rerr != nil {
+				return "", rerr
+			}
+			return string(raw), nil
+		}
+		return "", err
+	}
+	return value, nil
+}
+
+func publicURLs(domain, publicURL string) (portalURL, webSocketURL, boshURL string) {
+	publicURL = strings.TrimRight(strings.TrimSpace(publicURL), "/")
+	if publicURL == "" {
+		publicURL = "https://" + domain
+	}
+	wsBase := publicURL
+	switch {
+	case strings.HasPrefix(wsBase, "https://"):
+		wsBase = "wss://" + strings.TrimPrefix(wsBase, "https://")
+	case strings.HasPrefix(wsBase, "http://"):
+		wsBase = "ws://" + strings.TrimPrefix(wsBase, "http://")
+	}
+	return publicURL, wsBase + "/xmpp-websocket", publicURL + "/http-bind"
+}
+
+func ensurePlatformCertificate(cfg PlatformConfig, uid string) ([]byte, []byte, error) {
+	if len(cfg.CertificatePEM) > 0 && len(cfg.PrivateKeyPEM) > 0 {
+		return cfg.CertificatePEM, cfg.PrivateKeyPEM, nil
+	}
+	mgr, err := pki.NewManager(cfg.StateDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := mgr.Ensure(); err != nil {
+		return nil, nil, err
+	}
+	short := uid
+	if len(short) > 8 {
+		short = short[:8]
+	}
+	req := pki.CertificateRequest{
+		CommonName: cfg.Domain,
+		DNSNames:   []string{cfg.Domain, "groups." + cfg.Domain, "share." + cfg.Domain},
+		ServerAuth: true,
+	}
+	issued, _, _, err := mgr.EnsureLeaf("chat-prosody-"+short, req, time.Time{})
+	if err != nil {
+		return nil, nil, err
+	}
+	certPEM := append([]byte(nil), issued.CertificatePEM...)
+	certPEM = append(certPEM, issued.ChainPEM...)
+	if len(certPEM) == 0 {
+		certPEM = issued.FullChainPEM
+	}
+	return certPEM, issued.PrivateKeyPEM, nil
+}
+
+func fallbackCertificate(domain string) ([]byte, []byte) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil
+	}
+	serial, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	tmpl := &x509.Certificate{
+		SerialNumber: serial,
+		Subject:      pkix.Name{CommonName: domain},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		DNSNames:     []string{domain, "groups." + domain, "share." + domain},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		return nil, nil
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return nil, nil
+	}
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+	return certPEM, keyPEM
+}
+
+// SnikketProxyStartupConfig replicates the official snikket-web-proxy routing
+// (portal, Prosody BOSH/WebSocket/admin/invites/upload) while listening in
+// plaintext on the pod loopback behind MiniCloud's internal-CA TLS sidecar.
+const SnikketProxyStartupConfig = `server {
+    listen ${SNIKKET_TWEAK_HTTP_PORT};
+    server_name ${SNIKKET_DOMAIN_ASCII};
+
+    root /var/www/html;
+
+    location / {
+        try_files $uri /static/$uri @portal;
+    }
+    location /admin_api {
+        try_files none @prosody;
+    }
+    location /invites_api {
+        try_files none @prosody;
+    }
+    location /invites_bootstrap {
+        try_files none @prosody;
+    }
+    location /share {
+        alias /usr/share/javascript;
+    }
+    location /upload {
+        client_max_body_size 104857616;
+        proxy_request_buffering off;
+        proxy_http_version 1.1;
+        try_files none @prosody;
+    }
+    location /http-bind {
+        try_files none @prosodyws;
+    }
+    location /xmpp-websocket {
+        try_files none @prosodyws;
+    }
+    location = /.well-known/host-meta {
+        try_files none @prosody;
+    }
+    location = /.well-known/host-meta.json {
+        try_files none @prosody;
+    }
+    location @portal {
+        proxy_pass http://${SNIKKET_TWEAK_PORTAL_INTERNAL_HTTP_HOST}:${SNIKKET_TWEAK_PORTAL_INTERNAL_HTTP_PORT};
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+    location @prosody {
+        proxy_request_buffering off;
+        proxy_http_version 1.1;
+        proxy_pass http://${SNIKKET_TWEAK_INTERNAL_HTTP_HOST}:${SNIKKET_TWEAK_INTERNAL_HTTP_PORT};
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+    location @prosodyws {
+        proxy_pass http://${SNIKKET_TWEAK_INTERNAL_HTTP_HOST}:${SNIKKET_TWEAK_INTERNAL_HTTP_PORT};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Connection $http_connection;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_read_timeout 900s;
+    }
+    location /_health/portal {
+        proxy_pass http://${SNIKKET_TWEAK_PORTAL_INTERNAL_HTTP_HOST}:${SNIKKET_TWEAK_PORTAL_INTERNAL_HTTP_PORT}/_health;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+    location /_health/xmpp {
+        proxy_pass http://${SNIKKET_TWEAK_INTERNAL_HTTP_HOST}:${SNIKKET_TWEAK_INTERNAL_HTTP_PORT}/host_status_check;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+}
+
+server {
+    listen ${SNIKKET_TWEAK_HTTP_PORT};
+    server_name groups.${SNIKKET_DOMAIN_ASCII};
+    return 301 https://${SNIKKET_DOMAIN}/;
+}
+
+server {
+    listen ${SNIKKET_TWEAK_HTTP_PORT};
+    server_name share.${SNIKKET_DOMAIN_ASCII};
+    location / {
+        return 301 https://${SNIKKET_DOMAIN}/;
+    }
+    location /upload/ {
+        client_max_body_size 104857616;
+        proxy_request_buffering off;
+        proxy_http_version 1.1;
+        proxy_pass http://${SNIKKET_TWEAK_INTERNAL_HTTP_HOST}:${SNIKKET_TWEAK_INTERNAL_HTTP_PORT};
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+}
+`
+
+// PlatformContainerSpec returns the hardened standard pod spec for the shared
+// Chat backend: minicloud-sidecar chat-backend (app), the official Snikket
+// server, the official Snikket web portal and the official Snikket web proxy.
+func PlatformContainerSpec(uid, backendToken, adminPassword, portalSecretKey string, cfg PlatformConfig) cloudruntime.ServiceSpec {
+	normalized, err := normalizePlatformConfig(cfg)
+	if err == nil {
+		cfg = normalized
+	} else {
+		cfg.Domain = chatjid.DefaultDomain
+		cfg.PublicURL = "https://" + chatjid.DefaultDomain
+		cfg.AdminEmail = "admin@" + chatjid.DefaultDomain
+		cfg.Image = images.SnikketServerStable
+		cfg.PortalImage = images.SnikketWebPortalStable
+		cfg.ProxyImage = images.SnikketWebProxyStable
+	}
+	portalURL, wsURL, boshURL := publicURLs(cfg.Domain, cfg.PublicURL)
+	certPEM, keyPEM := cfg.CertificatePEM, cfg.PrivateKeyPEM
+	if len(certPEM) == 0 || len(keyPEM) == 0 {
+		certPEM, keyPEM = fallbackCertificate(cfg.Domain)
+	}
+	certDir := "/snikket/letsencrypt/live/" + cfg.Domain
+	return cloudruntime.ServiceSpec{
+		ResourceUID:        uid,
+		Name:               "MiniCloud Chat backend",
+		Tenant:             "global",
+		ServiceType:        "saas",
+		Service:            "chat",
+		Instance:           "backend",
+		Image:              cfg.Image,
+		Command:            []string{PlatformSidecarBinaryPath, "chat-backend"},
+		MountSidecarBinary: PlatformSidecarBinaryPath,
+		Env: map[string]string{
+			"CHAT_BACKEND_LISTEN":      fmt.Sprintf("127.0.0.1:%d", PlatformBackendContainerPort),
+			"CHAT_DATA_DIR":            "/snikket/minicloud",
+			"CHAT_DOMAIN":              cfg.Domain,
+			"CHAT_PUBLIC_URL":          cfg.PublicURL,
+			"CHAT_PORTAL_URL":          portalURL,
+			"CHAT_WEBSOCKET_URL":       wsURL,
+			"CHAT_BOSH_URL":            boshURL,
+			"CHAT_CLIENT_PORT":         fmt.Sprintf("%d", PlatformClientTLSPort),
+			"CHAT_PROSODY_URL":         "http://127.0.0.1:5280",
+			"CHAT_ADMIN_USERNAME":      defaultAdminUser,
+			"CHAT_PROSODYCTL":          "prosodyctl",
+			"SNIKKET_DOMAIN":           cfg.Domain,
+			"SNIKKET_ADMIN_EMAIL":      cfg.AdminEmail,
+			"SNIKKET_SITE_NAME":        "MiniCloud Chat",
+			"SNIKKET_UPDATE_CHECK":     "0",
+			"SNIKKET_TWEAK_TURNSERVER": "0",
+			"SNIKKET_TWEAK_IPV6":       "0",
+		},
+		SecretEnv: map[string]string{
+			"CHAT_BACKEND_TOKEN":  backendToken,
+			"CHAT_ADMIN_PASSWORD": adminPassword,
+		},
+		Ports: []cloudruntime.Port{
+			{
+				Name: "api", ContainerPort: PlatformBackendContainerPort,
+				HostPort: PlatformBackendHostPort, Protocol: "tcp", BindAddress: "127.0.0.1",
+			},
+			{
+				Name: "web", ContainerPort: PlatformWebContainerPort,
+				HostPort: PlatformWebHostPort, Protocol: "tcp", BindAddress: "127.0.0.1",
+			},
+			{
+				Name: "c2s", ContainerPort: PlatformC2SContainerPort,
+				HostPort: PlatformC2SHostPort, Protocol: "tcp", BindAddress: "127.0.0.1", NoTLS: true,
+			},
+		},
+		Volumes: []cloudruntime.Volume{
+			{Name: "data", ContainerPath: "/snikket"},
+			{Name: "certs", ContainerPath: "/etc/prosody/certs"},
+		},
+		Sidecars: []cloudruntime.Sidecar{
+			{
+				Name:  "snikket",
+				Image: cfg.Image,
+				User:  "0:0",
+				Capabilities: []string{
+					"CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_FOWNER", "CAP_KILL",
+					"CAP_SETGID", "CAP_SETUID", "CAP_NET_BIND_SERVICE",
+				},
+				Env: map[string]string{
+					"SNIKKET_DOMAIN":                        cfg.Domain,
+					"SNIKKET_ADMIN_EMAIL":                   cfg.AdminEmail,
+					"SNIKKET_SITE_NAME":                     "MiniCloud Chat",
+					"SNIKKET_UPDATE_CHECK":                  "0",
+					"SNIKKET_TWEAK_TURNSERVER":              "0",
+					"SNIKKET_TWEAK_IPV6":                    "0",
+					"SNIKKET_TWEAK_INTERNAL_HTTP_INTERFACE": "127.0.0.1",
+					"SNIKKET_TWEAK_INTERNAL_HTTP_PORT":      "5280",
+				},
+				Files: []cloudruntime.FileMount{
+					{Path: certDir + "/fullchain.pem", Content: string(certPEM), Mode: 0o644},
+					{Path: certDir + "/privkey.pem", Content: string(keyPEM), Mode: 0o644},
+				},
+				Volumes: []cloudruntime.Volume{
+					{Name: "data", ContainerPath: "/snikket"},
+					{Name: "certs", ContainerPath: "/etc/prosody/certs"},
+				},
+				CPUMillicores: 500,
+				MemoryMB:      512,
+			},
+			{
+				Name:  "portal",
+				Image: cfg.PortalImage,
+				Env: map[string]string{
+					"SNIKKET_DOMAIN":                               cfg.Domain,
+					"SNIKKET_SITE_NAME":                            "MiniCloud Chat",
+					"SNIKKET_WEB_PROSODY_ENDPOINT":                 "http://127.0.0.1:5280/",
+					"SNIKKET_TWEAK_PORTAL_INTERNAL_HTTP_INTERFACE": "127.0.0.1",
+					"SNIKKET_TWEAK_PORTAL_INTERNAL_HTTP_PORT":      fmt.Sprintf("%d", platformPortalInternalPort),
+					"HOME":                    "/tmp",
+					"PYTHONDONTWRITEBYTECODE": "1",
+				},
+				SecretEnv:     map[string]string{"SNIKKET_WEB_SECRET_KEY": portalSecretKey},
+				CPUMillicores: 150,
+				MemoryMB:      256,
+			},
+			{
+				Name:  "proxy",
+				Image: cfg.ProxyImage,
+				User:  "0:0",
+				Capabilities: []string{
+					"CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_SETGID", "CAP_SETUID",
+				},
+				Env: map[string]string{
+					"SNIKKET_DOMAIN":                          cfg.Domain,
+					"SNIKKET_TWEAK_HTTP_PORT":                 fmt.Sprintf("%d", PlatformWebContainerPort),
+					"SNIKKET_TWEAK_HTTPS_PORT":                "8443",
+					"SNIKKET_TWEAK_INTERNAL_HTTP_HOST":        "127.0.0.1",
+					"SNIKKET_TWEAK_INTERNAL_HTTP_PORT":        "5280",
+					"SNIKKET_TWEAK_PORTAL_INTERNAL_HTTP_HOST": "127.0.0.1",
+					"SNIKKET_TWEAK_PORTAL_INTERNAL_HTTP_PORT": fmt.Sprintf("%d", platformPortalInternalPort),
+					"SNIKKET_TWEAK_WEB_PROXY_PROTOS":          "http",
+					"SNIKKET_TWEAK_IPV6":                      "0",
+					"SNIKKET_TLS_PROFILE":                     "modern",
+					"SNIKKET_TLS_PROFILE_VERSION":             "5.8",
+				},
+				Files: []cloudruntime.FileMount{
+					{Path: "/etc/nginx/templates/startup", Content: SnikketProxyStartupConfig, Mode: 0o644},
+				},
+				CPUMillicores: 100,
+				MemoryMB:      128,
+			},
+		},
+		CPUMillicores: 250,
+		MemoryMB:      256,
+	}
+}
+
+func platformFingerprint(spec cloudruntime.ServiceSpec, backendToken, adminPassword, portalSecret string, certPEM, keyPEM []byte) string {
+	raw, _ := json.Marshal(spec)
+	h := sha256.New()
+	_, _ = h.Write(raw)
+	_, _ = h.Write([]byte("\x00" + backendToken + "\x00" + adminPassword + "\x00" + portalSecret + "\x00"))
+	_, _ = h.Write(certPEM)
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write(keyPEM)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// Ensure deploys the standard Chat pod when missing or when its desired spec
+// changed. An unchanged running pod is left untouched.
+func (m *PlatformManager) Ensure(ctx context.Context) (PlatformResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	state, _, err := m.loadState()
+	if err != nil {
+		return PlatformResult{}, err
+	}
+	uid := strings.ToLower(strings.TrimSpace(m.cfg.ResourceUID))
+	if uid == "" {
+		uid = strings.ToLower(strings.TrimSpace(state.ResourceUID))
+	}
+	if uid == "" {
+		generated, err := domain.NewUID()
+		if err != nil {
+			return PlatformResult{}, errors.New("chatbackend: génération identifiant ressource impossible")
+		}
+		uid = strings.ToLower(generated)
+	}
+	if !platformUIDRE.MatchString(uid) {
+		return PlatformResult{}, errors.New("chatbackend: identifiant de ressource Chat invalide")
+	}
+	if previous := strings.ToLower(strings.TrimSpace(state.ResourceUID)); previous != "" && previous != uid {
+		if err := m.cfg.Runtime.Delete(ctx, previous); err != nil {
+			return PlatformResult{}, fmt.Errorf("chatbackend: suppression ancien pod Chat: %w", err)
+		}
+		state.Fingerprint = ""
+	}
+	state.ResourceUID = uid
+	if err := m.saveState(state); err != nil {
+		return PlatformResult{}, err
+	}
+
+	backendToken, err := ensurePlatformSecret(ctx, m.cfg.Secrets, PlatformSecretRef, 32)
+	if err != nil {
+		return PlatformResult{}, err
+	}
+	portalSecret, err := ensurePlatformSecret(ctx, m.cfg.Secrets, PlatformPortalSecretRef, 32)
+	if err != nil {
+		return PlatformResult{}, err
+	}
+	adminPassword, err := ensurePlatformSecret(ctx, m.cfg.Secrets, PlatformAdminSecretRef, 32)
+	if err != nil {
+		return PlatformResult{}, err
+	}
+	certPEM, keyPEM, err := ensurePlatformCertificate(m.cfg, uid)
+	if err != nil {
+		return PlatformResult{}, fmt.Errorf("chatbackend: certificat interne Prosody: %w", err)
+	}
+	spec := PlatformContainerSpec(uid, backendToken, adminPassword, portalSecret, PlatformConfig{
+		Runtime: m.cfg.Runtime, Secrets: m.cfg.Secrets, StateDir: m.cfg.StateDir,
+		ResourceUID: uid, Domain: m.cfg.Domain, PublicURL: m.cfg.PublicURL, AdminEmail: m.cfg.AdminEmail,
+		Image: m.cfg.Image, PortalImage: m.cfg.PortalImage, ProxyImage: m.cfg.ProxyImage,
+		CertificatePEM: certPEM, PrivateKeyPEM: keyPEM,
+	})
+	fingerprint := platformFingerprint(spec, backendToken, adminPassword, portalSecret, certPEM, keyPEM)
+	shortID := strings.ToLower(uid)
+	if len(shortID) >= 8 {
+		shortID = shortID[:8]
+	}
+	portalURL, wsURL, boshURL := publicURLs(m.cfg.Domain, m.cfg.PublicURL)
+	result := PlatformResult{
+		ResourceUID:   uid,
+		PodName:       "minicloud-saas-global-chat-backend-" + shortID + "-pod",
+		BackendURL:    fmt.Sprintf("https://127.0.0.1:%d", PlatformBackendHostPort),
+		CAFile:        filepath.Join(m.cfg.StateDir, "pki", "trust-bundle.pem"),
+		BearerToken:   backendToken,
+		Domain:        m.cfg.Domain,
+		PublicURL:     m.cfg.PublicURL,
+		PortalURL:     portalURL,
+		WebTarget:     fmt.Sprintf("https://127.0.0.1:%d", PlatformWebHostPort),
+		C2STargetPort: PlatformC2SHostPort,
+		WebSocketURL:  wsURL,
+		BOSHURL:       boshURL,
+		WebURL:        portalURL + "/",
+	}
+	if state.Fingerprint == fingerprint {
+		obs, observeErr := m.cfg.Runtime.Observe(ctx, uid)
+		if observeErr == nil && obs.Running {
+			result.Running = true
+			result.Skipped = true
+			return result, nil
+		}
+	}
+	obs, err := m.cfg.Runtime.Ensure(ctx, spec)
+	if err != nil {
+		return PlatformResult{}, fmt.Errorf("chatbackend: déploiement pod Chat: %w", err)
+	}
+	state.Fingerprint = fingerprint
+	if err := m.saveState(state); err != nil {
+		return PlatformResult{}, err
+	}
+	result.Deployed = true
+	result.Running = obs.Running
+	return result, nil
+}
+
+// PlatformResourceUID returns the persisted UUID, or an empty string when the
+// platform manager has not deployed yet.
+func (m *PlatformManager) PlatformResourceUID() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state, ok, err := m.loadState()
+	if err != nil || !ok {
+		return ""
+	}
+	return state.ResourceUID
+}

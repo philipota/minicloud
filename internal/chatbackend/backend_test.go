@@ -1,0 +1,590 @@
+package chatbackend
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/philipota/minicloud/internal/chatjid"
+)
+
+type fakeSnikketUser struct {
+	Username    string
+	Password    string
+	Role        string
+	DisplayName string
+	Enabled     bool
+}
+
+type fakeSnikket struct {
+	t          *testing.T
+	mu         sync.Mutex
+	users      map[string]*fakeSnikketUser
+	invites    map[string]map[string]any
+	groups     map[string]string
+	members    map[string]map[string]bool
+	invoices   []map[string]any
+	resets     []string
+	nextID     int
+	bearer     string
+	clientID   string
+	clientPass string
+	port       string
+}
+
+func newFakeSnikket(t *testing.T) (*fakeSnikket, *httptest.Server) {
+	t.Helper()
+	f := &fakeSnikket{
+		t: t, users: map[string]*fakeSnikketUser{}, invites: map[string]map[string]any{},
+		groups: map[string]string{}, members: map[string]map[string]bool{},
+		bearer: "snikket-admin-token", clientID: "portal-client", clientPass: "portal-secret",
+	}
+	srv := httptest.NewServer(http.HandlerFunc(f.handle))
+	t.Cleanup(srv.Close)
+	return f, srv
+}
+
+func (f *fakeSnikket) seedAdmin(username, password string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.users[username] = &fakeSnikketUser{Username: username, Password: password, Role: "prosody:admin", Enabled: true}
+}
+
+func (f *fakeSnikket) authenticate(username, password string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	user := f.users[username]
+	return user != nil && user.Enabled && user.Password == password
+}
+
+func (f *fakeSnikket) handle(w http.ResponseWriter, r *http.Request) {
+	if r.Host != "chat.minicloud.ar-philipot.fr" {
+		f.t.Errorf("unexpected Host header %q", r.Host)
+	}
+	path := r.URL.Path
+	if path == "/auth/time" {
+		_, _ = w.Write([]byte("1"))
+		return
+	}
+	if path == "/portal_login/client" && r.Method == http.MethodPost {
+		_ = json.NewEncoder(w).Encode(map[string]string{"client_id": f.clientID, "client_secret": f.clientPass})
+		return
+	}
+	if path == "/oauth2/token" && r.Method == http.MethodPost {
+		id, pass, ok := r.BasicAuth()
+		if !ok || id != f.clientID || pass != f.clientPass {
+			http.Error(w, "bad client", http.StatusUnauthorized)
+			return
+		}
+		_ = r.ParseForm()
+		username := r.Form.Get("username")
+		password := r.Form.Get("password")
+		f.mu.Lock()
+		user := f.users[username]
+		valid := user != nil && user.Enabled && user.Password == password && strings.Contains(user.Role, "admin")
+		f.mu.Unlock()
+		if !valid {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": f.bearer, "token_type": "bearer", "expires_in": 3600})
+		return
+	}
+	if path == "/register_api/register" && r.Method == http.MethodPost {
+		var body struct {
+			Username string `json:"username"`
+			Password string `json:"password"`
+			Token    string `json:"token"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		invite, ok := f.invites[body.Token]
+		if !ok && !strings.HasPrefix(body.Token, "cli-") {
+			http.Error(w, "bad invite", http.StatusNotFound)
+			return
+		}
+		roles := []string{"prosody:registered"}
+		if strings.HasPrefix(body.Token, "cli-") {
+			roles = []string{"prosody:admin"}
+		} else if raw, ok := invite["roles"].([]any); ok && len(raw) > 0 {
+			roles = roles[:0]
+			for _, r := range raw {
+				if s, ok := r.(string); ok {
+					roles = append(roles, s)
+				}
+			}
+		}
+		user := f.users[body.Username]
+		if user == nil {
+			user = &fakeSnikketUser{Username: body.Username, Role: roles[0], Enabled: true}
+			f.users[body.Username] = user
+		}
+		user.Password = body.Password
+		if !strings.HasPrefix(body.Token, "cli-") && len(roles) > 0 {
+			user.Role = roles[0]
+		}
+		delete(f.invites, body.Token)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"jid": body.Username + "@chat.minicloud.ar-philipot.fr"})
+		return
+	}
+	if path == "/host_status_check" && r.Method == http.MethodGet {
+		_, _ = w.Write([]byte("ok"))
+		return
+	}
+	if strings.HasPrefix(path, "/admin_api/") {
+		if r.Header.Get("Authorization") != "Bearer "+f.bearer {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		f.handleAdmin(w, r, strings.TrimPrefix(path, "/admin_api/"))
+		return
+	}
+	http.NotFound(w, r)
+}
+
+func (f *fakeSnikket) handleAdmin(w http.ResponseWriter, r *http.Request, rest string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	switch {
+	case rest == "users" || strings.HasPrefix(rest, "users/"):
+		parts := strings.Split(strings.Trim(rest, "/"), "/")
+		if len(parts) == 2 {
+			localpart, _ := url.PathUnescape(parts[1])
+			switch r.Method {
+			case http.MethodGet:
+				user := f.users[localpart]
+				if user == nil {
+					w.WriteHeader(http.StatusNotFound)
+					_, _ = w.Write([]byte(`{"error":{"condition":"user-not-found"}}`))
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"username": user.Username, "enabled": user.Enabled, "role": user.Role, "display_name": user.DisplayName,
+				})
+				return
+			case http.MethodPut:
+				var body struct {
+					Username    string `json:"username"`
+					Role        string `json:"role"`
+					DisplayName string `json:"display_name"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				user := f.users[localpart]
+				if user == nil {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				if body.Role != "" {
+					user.Role = body.Role
+				}
+				if body.DisplayName != "" {
+					user.DisplayName = body.DisplayName
+				}
+				return
+			case http.MethodPatch:
+				var body struct {
+					Enabled *bool `json:"enabled"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				user := f.users[localpart]
+				if user == nil {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				if body.Enabled != nil {
+					user.Enabled = *body.Enabled
+				}
+				return
+			case http.MethodDelete:
+				if f.users[localpart] == nil {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				delete(f.users, localpart)
+				return
+			}
+		}
+	case rest == "invites/account" && r.Method == http.MethodPost:
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.nextID++
+		token := fmt.Sprintf("invite-%d", f.nextID)
+		f.invites[token] = body
+		f.invoices = append(f.invoices, body)
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": token, "token": token})
+		return
+	case rest == "invites/reset" && r.Method == http.MethodPost:
+		var body struct {
+			Username string `json:"username"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if f.users[body.Username] == nil {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"condition":"user-not-found"}}`))
+			return
+		}
+		f.nextID++
+		token := fmt.Sprintf("reset-%d", f.nextID)
+		f.invites[token] = map[string]any{}
+		f.resets = append(f.resets, body.Username)
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": token, "token": token})
+		return
+	case rest == "groups":
+		if r.Method == http.MethodGet {
+			out := make([]map[string]string, 0, len(f.groups))
+			for id, name := range f.groups {
+				out = append(out, map[string]string{"id": id, "name": name})
+			}
+			_ = json.NewEncoder(w).Encode(out)
+			return
+		}
+		if r.Method == http.MethodPost {
+			var body struct {
+				Name string `json:"name"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			f.nextID++
+			id := fmt.Sprintf("group-%d", f.nextID)
+			f.groups[id] = body.Name
+			if f.members[id] == nil {
+				f.members[id] = map[string]bool{}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": id, "name": body.Name})
+			return
+		}
+	case strings.HasPrefix(rest, "groups/"):
+		parts := strings.Split(strings.Trim(rest, "/"), "/")
+		if len(parts) == 4 && parts[2] == "members" {
+			groupID := parts[1]
+			member, _ := url.PathUnescape(parts[3])
+			if f.members[groupID] == nil {
+				f.members[groupID] = map[string]bool{}
+			}
+			if r.Method == http.MethodPut {
+				f.members[groupID][member] = true
+				return
+			}
+			if r.Method == http.MethodDelete {
+				delete(f.members[groupID], member)
+				return
+			}
+		}
+	}
+	w.WriteHeader(http.StatusNotFound)
+	_, _ = w.Write([]byte(`{"error":{"condition":"not-found"}}`))
+}
+
+type fakeRunner struct {
+	mu    sync.Mutex
+	calls [][]string
+	url   string
+}
+
+func (f *fakeRunner) Run(_ context.Context, name string, args ...string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	entry := append([]string{name}, args...)
+	f.calls = append(f.calls, entry)
+	if len(args) >= 2 && args[0] == "shell" && strings.Contains(strings.Join(args, " "), "create_account") {
+		return []byte("| " + f.url + "\n"), nil
+	}
+	return []byte("| ok\n"), nil
+}
+
+func testBackendConfig(t *testing.T, serverURL string, runner CommandRunner) Config {
+	t.Helper()
+	dir := t.TempDir()
+	return Config{
+		ListenAddr:     "127.0.0.1:0",
+		Token:          "chat-control-token",
+		ProsodyURL:     serverURL,
+		AdminUsername:  "minicloud-admin",
+		AdminPassword:  "service-admin-secret",
+		ProsodyctlPath: "/usr/bin/prosodyctl",
+		DataDir:        dir,
+		StateFile:      filepath.Join(dir, "state.json"),
+		Domain:         "chat.minicloud.ar-philipot.fr",
+		PublicURL:      "https://chat.minicloud.ar-philipot.fr",
+		Clock:          func() time.Time { return time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC) },
+		Runner:         runner,
+	}
+}
+
+func newTestBackend(t *testing.T, fake *fakeSnikket, serverURL string, runner CommandRunner) *Backend {
+	t.Helper()
+	backend, err := New(testBackendConfig(t, serverURL, runner))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = fake
+	return backend
+}
+
+func chatRequest(t *testing.T, handler http.Handler, method, path, token string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	var raw []byte
+	if body != nil {
+		var err error
+		raw, err = json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := httptest.NewRequest(method, path, bytes.NewReader(raw))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec
+}
+
+func accountPayload(externalID string) map[string]any {
+	return map[string]any{
+		"serviceId":    "chat",
+		"externalId":   externalID,
+		"tenantUid":    "t1",
+		"principalUid": "u1",
+		"name":         "Alice",
+		"email":        "alice@example.test",
+		"groups":       []string{"admins", "family"},
+		"roles":        []string{},
+		"disabled":     false,
+	}
+}
+
+func TestSnikketProvisioningLifecycleCredentialAndDeletion(t *testing.T) {
+	fake, srv := newFakeSnikket(t)
+	fake.port = srv.URL
+	fake.seedAdmin("minicloud-admin", "service-admin-secret")
+	runner := &fakeRunner{url: "https://chat.minicloud.ar-philipot.fr/invite/cli-invite-1/"}
+	backend := newTestBackend(t, fake, srv.URL, runner)
+	handler := backend.Handler()
+
+	if rec := chatRequest(t, handler, http.MethodGet, "/api/v1/health", "", nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauth health=%d", rec.Code)
+	}
+	rec := chatRequest(t, handler, http.MethodGet, "/api/v1/health", "chat-control-token", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"snikket":"ok"`) {
+		t.Fatalf("health=%d %s", rec.Code, rec.Body.String())
+	}
+
+	const externalID = "t1:alice@chat.minicloud"
+	rec = chatRequest(t, handler, http.MethodPut, "/api/v1/accounts/"+url.PathEscape(externalID), "chat-control-token", accountPayload(externalID))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("put=%d %s", rec.Code, rec.Body.String())
+	}
+	expectedJID, _ := chatjid.CanonicalJID(externalID, "chat.minicloud.ar-philipot.fr")
+	localpart, _, _ := strings.Cut(expectedJID, "@")
+	fake.mu.Lock()
+	user := fake.users[localpart]
+	if user == nil || !user.Enabled || user.Role != "prosody:admin" {
+		fake.mu.Unlock()
+		t.Fatalf("Snikket user=%+v", user)
+	}
+	if len(fake.invoices) != 1 {
+		fake.mu.Unlock()
+		t.Fatalf("invites=%v", fake.invoices)
+	}
+	invite := fake.invoices[0]
+	roles, _ := invite["roles"].([]any)
+	if len(roles) != 1 || roles[0] != "prosody:admin" {
+		fake.mu.Unlock()
+		t.Fatalf("invite roles=%v", roles)
+	}
+	groupIDs, _ := invite["groups"].([]any)
+	if len(groupIDs) != 2 {
+		fake.mu.Unlock()
+		t.Fatalf("invite groups=%v", groupIDs)
+	}
+	if len(fake.groups) != 2 {
+		fake.mu.Unlock()
+		t.Fatalf("Snikket groups=%v", fake.groups)
+	}
+	memberOfGroup := false
+	for _, members := range fake.members {
+		if members[localpart] {
+			memberOfGroup = true
+		}
+	}
+	fake.mu.Unlock()
+	if !memberOfGroup {
+		t.Fatal("Snikket group membership not synchronized")
+	}
+
+	// State contains metadata only, never a password.
+	stateRaw, err := os.ReadFile(backend.cfg.StateFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(stateRaw), "service-admin-secret") || strings.Contains(string(stateRaw), "password") {
+		t.Fatalf("state leaked credential material: %s", stateRaw)
+	}
+	info, _ := os.Stat(backend.cfg.StateFile)
+	if info == nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("state mode=%v", info)
+	}
+
+	// Credential rotates the Snikket password through invite/reset and returns
+	// the one-time application password plus client fields.
+	rec = chatRequest(t, handler, http.MethodPost, "/api/v1/accounts/"+url.PathEscape(externalID)+"/credential", "chat-control-token", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("credential=%d %s", rec.Code, rec.Body.String())
+	}
+	var first Credential
+	if err := json.Unmarshal(rec.Body.Bytes(), &first); err != nil {
+		t.Fatal(err)
+	}
+	if first.JID != expectedJID || first.Password == "" || len(first.Password) < 32 ||
+		first.Server != "chat.minicloud.ar-philipot.fr" || first.ClientPort != 5223 || !first.DirectTLS ||
+		first.PortalURL != "https://chat.minicloud.ar-philipot.fr/" ||
+		first.WebSocketURL != "wss://chat.minicloud.ar-philipot.fr/xmpp-websocket" ||
+		first.BOSHURL != "https://chat.minicloud.ar-philipot.fr/http-bind" {
+		t.Fatalf("credential=%+v", first)
+	}
+	if !fake.authenticate(localpart, first.Password) {
+		t.Fatal("issued password does not authenticate against Snikket")
+	}
+	rec = chatRequest(t, handler, http.MethodPost, "/api/v1/accounts/"+url.PathEscape(externalID)+"/credential", "chat-control-token", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("rotate=%d %s", rec.Code, rec.Body.String())
+	}
+	var second Credential
+	_ = json.Unmarshal(rec.Body.Bytes(), &second)
+	if second.Password == first.Password || !fake.authenticate(localpart, second.Password) || fake.authenticate(localpart, first.Password) {
+		t.Fatal("credential rotation did not invalidate the old password")
+	}
+
+	// Disable is immediate and blocks credential issuance.
+	if rec := chatRequest(t, handler, http.MethodPost, "/api/v1/accounts/"+url.PathEscape(externalID)+"/disable", "chat-control-token", map[string]bool{"disabled": true}); rec.Code != http.StatusNoContent {
+		t.Fatalf("disable=%d %s", rec.Code, rec.Body.String())
+	}
+	fake.mu.Lock()
+	disabled := !fake.users[localpart].Enabled
+	fake.mu.Unlock()
+	if !disabled {
+		t.Fatal("Snikket user not disabled")
+	}
+	if rec := chatRequest(t, handler, http.MethodPost, "/api/v1/accounts/"+url.PathEscape(externalID)+"/credential", "chat-control-token", nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("disabled credential=%d want 403", rec.Code)
+	}
+	// Re-enable and downgrade role by updating the MiniCloud account.
+	payload := accountPayload(externalID)
+	payload["groups"] = []string{}
+	if rec := chatRequest(t, handler, http.MethodPut, "/api/v1/accounts/"+url.PathEscape(externalID), "chat-control-token", payload); rec.Code != http.StatusNoContent {
+		t.Fatalf("reactivate=%d %s", rec.Code, rec.Body.String())
+	}
+	fake.mu.Lock()
+	user = fake.users[localpart]
+	fake.mu.Unlock()
+	if user == nil || !user.Enabled || user.Role != "prosody:registered" {
+		t.Fatalf("updated Snikket user=%+v", user)
+	}
+	// Delete removes the Snikket account and is idempotent.
+	if rec := chatRequest(t, handler, http.MethodDelete, "/api/v1/accounts/"+url.PathEscape(externalID), "chat-control-token", nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete=%d", rec.Code)
+	}
+	if rec := chatRequest(t, handler, http.MethodDelete, "/api/v1/accounts/"+url.PathEscape(externalID), "chat-control-token", nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("idempotent delete=%d", rec.Code)
+	}
+	fake.mu.Lock()
+	_, stillExists := fake.users[localpart]
+	fake.mu.Unlock()
+	if stillExists {
+		t.Fatal("Snikket user still present after delete")
+	}
+	if rec := chatRequest(t, handler, http.MethodPost, "/api/v1/accounts/"+url.PathEscape(externalID)+"/credential", "chat-control-token", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("deleted credential=%d want 404", rec.Code)
+	}
+}
+
+func TestSnikketAdminBootstrapViaOfficialInviteFlow(t *testing.T) {
+	fake, srv := newFakeSnikket(t)
+	runner := &fakeRunner{url: "https://chat.minicloud.ar-philipot.fr/invite/cli-bootstrap/"}
+	backend := newTestBackend(t, fake, srv.URL, runner)
+	const externalID = "t2:bob@chat.minicloud"
+	payload := accountPayload(externalID)
+	payload["groups"] = []string{}
+	payload["tenantUid"] = "t2"
+	payload["principalUid"] = "u2"
+	if rec := chatRequest(t, backend.Handler(), http.MethodPut, "/api/v1/accounts/"+url.PathEscape(externalID), "chat-control-token", payload); rec.Code != http.StatusNoContent {
+		t.Fatalf("put=%d %s", rec.Code, rec.Body.String())
+	}
+	fake.mu.Lock()
+	admin := fake.users["minicloud-admin"]
+	fake.mu.Unlock()
+	if admin == nil || admin.Role != "prosody:admin" || admin.Password != "service-admin-secret" {
+		t.Fatalf("bootstrapped admin=%+v", admin)
+	}
+	runner.mu.Lock()
+	called := len(runner.calls) > 0
+	runner.mu.Unlock()
+	if !called {
+		t.Fatal("prosodyctl bootstrap was not invoked")
+	}
+}
+
+func TestBackendValidationAndStateReload(t *testing.T) {
+	fake, srv := newFakeSnikket(t)
+	fake.seedAdmin("minicloud-admin", "service-admin-secret")
+	runner := &fakeRunner{url: "https://chat.minicloud.ar-philipot.fr/invite/cli-invite/"}
+	cfg := testBackendConfig(t, srv.URL, runner)
+	backend, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const externalID = "tenant-2:bob smith@chat.minicloud"
+	payload := accountPayload(externalID)
+	payload["groups"] = []string{}
+	payload["tenantUid"] = "tenant-2"
+	payload["principalUid"] = "u2"
+	escapedID := url.PathEscape(externalID)
+	if rec := chatRequest(t, backend.Handler(), http.MethodPut, "/api/v1/accounts/"+escapedID, cfg.Token, payload); rec.Code != http.StatusNoContent {
+		t.Fatalf("put=%d %s", rec.Code, rec.Body.String())
+	}
+	rec := chatRequest(t, backend.Handler(), http.MethodPost, "/api/v1/accounts/"+escapedID+"/credential", cfg.Token, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("credential=%d %s", rec.Code, rec.Body.String())
+	}
+	var cred Credential
+	_ = json.Unmarshal(rec.Body.Bytes(), &cred)
+	if !fake.authenticate(cred.Localpart, cred.Password) {
+		t.Fatal("credentials do not authenticate after reload setup")
+	}
+	reloaded, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reloaded.state.Accounts[externalID]; got.JID != cred.JID || got.Localpart != cred.Localpart {
+		t.Fatalf("reloaded state=%+v", got)
+	}
+	if _, err := New(Config{Token: "t", AdminPassword: "p", DataDir: t.TempDir(), Domain: "bad domain"}); err == nil {
+		t.Fatal("invalid domain accepted")
+	}
+	if _, err := New(Config{Token: "t", DataDir: t.TempDir()}); err == nil {
+		t.Fatal("missing admin password accepted")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := backend.Cleanup(ctx); err == nil {
+		t.Fatal("expected cancelled ctx error")
+	}
+}

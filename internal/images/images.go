@@ -14,10 +14,14 @@ const (
 	// unmodified copy of the last community release, pinned by multi-arch digest.
 	MinIO = "docker.io/dappros/minio:RELEASE.2025-09-07T16-13-09Z@sha256:624bad2fe79a8613aa3c5c9b765ebcab365080b8445cf1b05c357cc7753725f0"
 	// Sync-in publishes its official server image as syncin/server.
-	SyncInServer271   = "docker.io/syncin/server:2.7.1@sha256:86c2d435a64b5e3f45cd953417fce3b8c3a56e8a121eb805f47cf334afe7eb95"
-	Forgejo13         = "codeberg.org/forgejo/forgejo:13@sha256:d05b9e587f02a746784d42c815c486b1d4f138646128f990a841833f513fe088"
-	WGEasy15          = "ghcr.io/wg-easy/wg-easy:15@sha256:071f79a639e9361123a5e57733107320207b844ddbbd92dfa6962f541fe8aac8"
-	LibreDBStudio250  = "ghcr.io/libredb/libredb-studio:2.5.0@sha256:50ced4daf2d0f424b4a528a7f9033778fe28129ac4ff79dfe92a1f587fbd2984"
-	Caddy210Alpine    = "docker.io/library/caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d"
-	CorvusGateway1122 = "ghcr.io/corvus-gateway/gateway:1.12.2@sha256:84d97daad8759dbeca34e343d501f727b20b6ed4c04cbe830720389c8a347550"
+	SyncInServer271 = "docker.io/syncin/server:2.7.1@sha256:86c2d435a64b5e3f45cd953417fce3b8c3a56e8a121eb805f47cf334afe7eb95"
+	Forgejo13       = "codeberg.org/forgejo/forgejo:13@sha256:d05b9e587f02a746784d42c815c486b1d4f138646128f990a841833f513fe088"
+	WGEasy15        = "ghcr.io/wg-easy/wg-easy:15@sha256:071f79a639e9361123a5e57733107320207b844ddbbd92dfa6962f541fe8aac8"
+	// Official Snikket stack for the embedded MiniCloud Chat backend.
+	SnikketServerStable    = "docker.io/snikket/snikket-server:stable@sha256:2f09731406c18f9bedf4f147d997d0aaa6b01da6326f11e8cbd16442e916ef2d"
+	SnikketWebPortalStable = "docker.io/snikket/snikket-web-portal:stable@sha256:5c83951f435a21f8e74321c9f9be6c7791c91cb2b9dc7b589ff0b1d8ed1839b0"
+	SnikketWebProxyStable  = "docker.io/snikket/snikket-web-proxy:stable@sha256:71d29d0a9ba0e7aa391a39845f5fe285d10d5e8467485bb49239e6f1eacc908a"
+	LibreDBStudio250       = "ghcr.io/libredb/libredb-studio:2.5.0@sha256:50ced4daf2d0f424b4a528a7f9033778fe28129ac4ff79dfe92a1f587fbd2984"
+	Caddy210Alpine         = "docker.io/library/caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d"
+	CorvusGateway1122      = "ghcr.io/corvus-gateway/gateway:1.12.2@sha256:84d97daad8759dbeca34e343d501f727b20b6ed4c04cbe830720389c8a347550"
 )

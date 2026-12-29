@@ -110,7 +110,7 @@ type Server struct {
 	streamRoutes    map[string]StreamRoute
 	ctx             context.Context
 	trustedProxies  []*net.IPNet
-	staticRoutes    map[string]string
+	staticRoutes    map[string]RouteConfig
 	maxBodyBytes    int64
 	transport       http.RoundTripper
 	profileTimeouts map[string]routeTimeouts
@@ -359,16 +359,30 @@ func (s *Server) ConfigureTrustedProxies(entries []string) error {
 // SetStaticRoutes registers platform hosts (for example the control-plane
 // public URL) that are merged with store-derived routes on every sync.
 func (s *Server) SetStaticRoutes(routes map[string]string) error {
-	validated := map[string]string{}
+	configs := make(map[string]RouteConfig, len(routes))
 	for host, target := range routes {
-		rt, err := newRoute(host, target)
+		configs[host] = RouteConfig{Target: target, Profile: "browser"}
+	}
+	return s.SetStaticRouteConfigs(configs)
+}
+
+// SetStaticRouteConfigs registers platform routes with an explicit ingress
+// profile (for example streaming for Chat WebSocket/BOSH).
+func (s *Server) SetStaticRouteConfigs(routes map[string]RouteConfig) error {
+	validated := map[string]RouteConfig{}
+	for host, cfg := range routes {
+		profile := strings.ToLower(strings.TrimSpace(cfg.Profile))
+		if profile == "" {
+			profile = "browser"
+		}
+		rt, err := newRouteWithProfile(host, cfg.Target, profile, nil)
 		if err != nil {
 			return err
 		}
 		if _, exists := validated[rt.host]; exists {
 			return fmt.Errorf("hôte statique dupliqué: %q", rt.host)
 		}
-		validated[rt.host] = target
+		validated[rt.host] = RouteConfig{Target: cfg.Target, Profile: profile}
 	}
 	s.mu.Lock()
 	s.staticRoutes = validated
@@ -376,12 +390,12 @@ func (s *Server) SetStaticRoutes(routes map[string]string) error {
 	return nil
 }
 
-func (s *Server) staticRoutesSnapshot() map[string]string {
+func (s *Server) staticRoutesSnapshot() map[string]RouteConfig {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make(map[string]string, len(s.staticRoutes))
-	for host, target := range s.staticRoutes {
-		out[host] = target
+	out := make(map[string]RouteConfig, len(s.staticRoutes))
+	for host, cfg := range s.staticRoutes {
+		out[host] = cfg
 	}
 	return out
 }

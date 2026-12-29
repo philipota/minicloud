@@ -500,7 +500,11 @@ func workloadSidecarArgs(cfg unitConfig, pod string, sidecar cloudruntime.Sideca
 	for _, capability := range sidecar.Capabilities {
 		args = append(args, "--cap-add", strings.TrimPrefix(strings.TrimSpace(capability), "CAP_"))
 	}
-	args = append(args, "--user", fmt.Sprintf("%d:%d", cfg.UID, cfg.GID))
+	sidecarUser := strings.TrimSpace(sidecar.User)
+	if sidecarUser == "" {
+		sidecarUser = fmt.Sprintf("%d:%d", cfg.UID, cfg.GID)
+	}
+	args = append(args, "--user", sidecarUser)
 	if sidecar.MemoryMB > 0 {
 		args = append(args, "--memory", strconv.Itoa(sidecar.MemoryMB)+"m")
 	}
@@ -519,7 +523,25 @@ func workloadSidecarArgs(cfg unitConfig, pod string, sidecar cloudruntime.Sideca
 		if secret.Scope != "sidecar:"+sidecar.Name {
 			continue
 		}
-		args = append(args, "--secret", fmt.Sprintf("%s,type=env,target=%s", secret.Name, secret.Target))
+		switch secret.Kind {
+		case "env":
+			args = append(args, "--secret", fmt.Sprintf("%s,type=env,target=%s", secret.Name, secret.Target))
+		case "file":
+			args = append(args, "--secret", fmt.Sprintf("%s,type=mount,target=%s,uid=%d,gid=%d,mode=%04o", secret.Name, secret.Target, cfg.UID, cfg.GID, secret.Mode))
+		default:
+			return nil, fmt.Errorf("type de secret sidecar inconnu: %q", secret.Kind)
+		}
+	}
+	for i, f := range sidecar.Files {
+		if f.Secret {
+			continue
+		}
+		opt := "ro"
+		if cfg.SELinux {
+			opt += ",Z"
+		}
+		src := filepath.Join(cfg.FilesDir, "sidecar-"+sidecar.Name+"-"+strconv.Itoa(i))
+		args = append(args, "--volume", src+":"+f.Path+":"+opt)
 	}
 	for _, v := range sidecar.Volumes {
 		opt := "rw"

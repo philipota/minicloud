@@ -225,9 +225,13 @@ func SyncOnce(ctx context.Context, st *store.Store, srv *Server) error {
 	if err != nil {
 		return err
 	}
-	for host, target := range srv.staticRoutesSnapshot() {
+	for host, cfg := range srv.staticRoutesSnapshot() {
 		// Platform static routes always win over legacy conflicting resources.
-		routes[host] = RouteConfig{Target: target, Profile: "browser"}
+		profile := strings.ToLower(strings.TrimSpace(cfg.Profile))
+		if profile == "" {
+			profile = "browser"
+		}
+		routes[host] = RouteConfig{Target: cfg.Target, Profile: profile}
 	}
 	if err := srv.UpdateRouteConfigs(ctx, routes); err != nil {
 		return err

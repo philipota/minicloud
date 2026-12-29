@@ -25,10 +25,18 @@ const (
 	// DefaultCorvusMQTTTLSHostPort.
 	DefaultCorvusMQTTTLSContainerPort = 8883
 	DefaultCorvusMQTTTLSHostPort      = 8883
+	// DefaultCorvusXMPPTLSContainerPort is the Corvus stream listener port
+	// used to terminate public direct-TLS XMPP (XEP-0368) for MiniCloud Chat.
+	DefaultCorvusXMPPTLSContainerPort = 5223
+	DefaultCorvusXMPPTLSHostPort      = 5223
 	// DefaultCorvusMQTTBridgePort is the pod-local plaintext listener used by
 	// the L4 bridge that re-originates internal-CA TLS towards the messaging
 	// broker sidecar in Corvus termination mode.
 	DefaultCorvusMQTTBridgePort = 18884
+	// DefaultCorvusXMPPBridgePort is the pod-local plaintext listener used by
+	// the L4 bridge that re-originates internal-CA TLS towards the native
+	// Snikket/Prosody direct-TLS 5223 listener in Corvus termination mode.
+	DefaultCorvusXMPPBridgePort = 18885
 	// In MiniCloud termination mode Corvus runs fixed raw TCP passthrough
 	// streams on these container ports (its default nginx HTTP listeners stay
 	// on 80/443 and are not published).
@@ -64,15 +72,17 @@ type CorvusMQTTBridgeConfig struct {
 }
 
 type CorvusRuntimeConfig struct {
-	SetupToken    string
-	Image         string
-	CPUMillicores int
-	MemoryMB      int
-	HTTPPort      int
-	HTTPSPort     int
-	MQTTTLSPort   int
-	TLSProvider   string
-	MQTTBridge    *CorvusMQTTBridgeConfig
+	SetupToken     string
+	Image          string
+	CPUMillicores  int
+	MemoryMB       int
+	HTTPPort       int
+	HTTPSPort      int
+	MQTTTLSPort    int
+	XMPPClientPort int
+	TLSProvider    string
+	MQTTBridge     *CorvusMQTTBridgeConfig
+	XMPPBridge     *CorvusMQTTBridgeConfig
 }
 
 // CorvusContainerSpec returns the hardened rootless platform workload
@@ -133,6 +143,12 @@ func CorvusContainerSpec(cfg CorvusRuntimeConfig) cloudruntime.ServiceSpec {
 			cloudruntime.Port{Name: "https-udp", ContainerPort: 443, HostPort: httpsPort, Protocol: "udp", BindAddress: "0.0.0.0"},
 		)
 	}
+	if cfg.XMPPClientPort > 0 {
+		ports = append(ports, cloudruntime.Port{
+			Name: "xmpp-client", ContainerPort: DefaultCorvusXMPPTLSContainerPort,
+			HostPort: cfg.XMPPClientPort, Protocol: "tcp", BindAddress: "0.0.0.0",
+		})
+	}
 	spec := cloudruntime.ServiceSpec{
 		ResourceUID:            CorvusResourceUID,
 		Name:                   "MiniCloud Edge Corvus",
@@ -165,13 +181,23 @@ func CorvusContainerSpec(cfg CorvusRuntimeConfig) cloudruntime.ServiceSpec {
 	}
 	if tlsProvider == TLSTerminationCorvus && cfg.MQTTBridge != nil {
 		bridge := cfg.MQTTBridge
-		spec.TCPTLSBridges = []cloudruntime.TCPTLSBridge{{
+		spec.TCPTLSBridges = append(spec.TCPTLSBridges, cloudruntime.TCPTLSBridge{
 			Name:       "mqtt",
 			ListenPort: DefaultCorvusMQTTBridgePort,
 			TargetHost: bridge.TargetHost,
 			TargetPort: bridge.TargetPort,
 			ServerName: bridge.ServerName,
-		}}
+		})
+	}
+	if tlsProvider == TLSTerminationCorvus && cfg.XMPPBridge != nil {
+		bridge := cfg.XMPPBridge
+		spec.TCPTLSBridges = append(spec.TCPTLSBridges, cloudruntime.TCPTLSBridge{
+			Name:       "xmpp",
+			ListenPort: DefaultCorvusXMPPBridgePort,
+			TargetHost: bridge.TargetHost,
+			TargetPort: bridge.TargetPort,
+			ServerName: bridge.ServerName,
+		})
 	}
 	return spec
 }

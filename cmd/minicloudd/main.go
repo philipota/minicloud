@@ -235,11 +235,23 @@ func main() {
 				log.Printf("ingress: trusted proxies edge: %v", err)
 			}
 			if host := publicHostname(cfg.PublicURL); host != "" {
-				staticRoutes := map[string]string{host: internalControlPlaneTarget(cfg.ListenAddr)}
-				for _, sharedHost := range edge.PlatformSharedHosts(host) {
-					staticRoutes[sharedHost] = internalControlPlaneTarget(cfg.ListenAddr)
+				staticRoutes := map[string]ingress.RouteConfig{
+					host: {Target: internalControlPlaneTarget(cfg.ListenAddr), Profile: "browser"},
 				}
-				if err := ing.SetStaticRoutes(staticRoutes); err != nil {
+				chatWebTarget := srv.SharedChatWebTarget()
+				for _, sharedHost := range edge.PlatformSharedHosts(host) {
+					if sharedHost == "chat."+host && chatWebTarget != "" {
+						staticRoutes[sharedHost] = ingress.RouteConfig{Target: chatWebTarget, Profile: "streaming"}
+						continue
+					}
+					staticRoutes[sharedHost] = ingress.RouteConfig{Target: internalControlPlaneTarget(cfg.ListenAddr), Profile: "browser"}
+				}
+				if chatWebTarget != "" {
+					for _, chatHost := range []string{"groups.chat." + host, "share.chat." + host} {
+						staticRoutes[chatHost] = ingress.RouteConfig{Target: chatWebTarget, Profile: "streaming"}
+					}
+				}
+				if err := ing.SetStaticRouteConfigs(staticRoutes); err != nil {
 					log.Printf("ingress: route plateforme: %v", err)
 				}
 			}

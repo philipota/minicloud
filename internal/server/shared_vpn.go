@@ -94,6 +94,11 @@ func (s *Server) AttachSharedServicesRuntime(rt *sharedservices.Runtime) {
 			s.SetSharedVPNAdapter(vpn)
 		}
 	}
+	if adapter, ok := rt.Adapter(sharedservices.ServiceChat); ok {
+		if chat, ok := adapter.(*sharedservices.ChatAdapter); ok {
+			s.SetSharedChatAdapter(chat)
+		}
+	}
 }
 
 // SharedServicesRuntime returns the runtime attached to this server, if any.

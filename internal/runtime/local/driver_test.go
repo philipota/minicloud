@@ -431,6 +431,48 @@ func TestDriverMountsFilesAndSecretFiles(t *testing.T) {
 	}
 }
 
+func TestDriverMountsSidecarFilesAndScopedSidecarSecretFiles(t *testing.T) {
+	runner := &fakeRunner{}
+	d, dir := newTestDriver(t, "", "", runner)
+	uid := "11111111-1111-7111-8111-111111111111"
+	spec := cloudruntime.ServiceSpec{
+		ResourceUID: uid, Name: "chat", Image: "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea",
+		Sidecars: []cloudruntime.Sidecar{{
+			Name:  "prosody",
+			Image: "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea",
+			Files: []cloudruntime.FileMount{
+				{Path: "/etc/prosody/prosody.cfg.lua", Content: "cfg", Mode: 0o644},
+				{Path: "/etc/prosody/secret.lua", Content: "sidecar-secret-file", Mode: 0o600, Secret: true},
+			},
+		}},
+	}
+	obs, err := d.Ensure(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := readFile(t, obs.Unit)
+	resDir := filepath.Join(dir, "resources", uid)
+	wantPlain := filepath.Join(resDir, "files", "sidecar-prosody-0") + ":/etc/prosody/prosody.cfg.lua:ro"
+	if !strings.Contains(unit, wantPlain) {
+		t.Fatalf("unit missing sidecar file mount %q:\n%s", wantPlain, unit)
+	}
+	if !strings.Contains(unit, "--secret minicloud-"+uid+"-sidecar-prosody-file-1,type=mount,target=/etc/prosody/secret.lua") {
+		t.Fatalf("unit missing sidecar secret file:\n%s", unit)
+	}
+	if strings.Contains(unit, "sidecar-secret-file") {
+		t.Fatalf("sidecar secret leaked in unit:\n%s", unit)
+	}
+	if got := readFile(t, filepath.Join(resDir, "files", "sidecar-prosody-0")); got != "cfg" {
+		t.Fatalf("sidecar plain file content=%q", got)
+	}
+	if _, err := os.Stat(filepath.Join(resDir, "files", "sidecar-prosody-1")); !os.IsNotExist(err) {
+		t.Fatalf("sidecar secret file must not be persisted: %v", err)
+	}
+	if got := runner.secrets["minicloud-"+uid+"-sidecar-prosody-file-1"]; got != "sidecar-secret-file" {
+		t.Fatalf("sidecar secret captured=%q", got)
+	}
+}
+
 func TestDriverSecretFilePreservesContentVerbatim(t *testing.T) {
 	runner := &fakeRunner{}
 	d, dir := newTestDriver(t, "", "", runner)

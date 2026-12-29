@@ -251,6 +251,25 @@ func TestRenderUnitWorkloadSidecarUsesScopedSecretsAndVolumes(t *testing.T) {
 	}
 }
 
+func TestRenderUnitWorkloadSidecarUserOverrideAndFiles(t *testing.T) {
+	spec := fullUnitSpec()
+	spec.Sidecars = []cloudruntime.Sidecar{{
+		Name: "snikket", Image: "docker.io/snikket/snikket-server:stable@sha256:" + strings.Repeat("a", 64),
+		User: "0:0", Capabilities: []string{"CAP_CHOWN"},
+		Files: []cloudruntime.FileMount{{Path: "/etc/snikket.conf", Content: "cfg", Mode: 0o644}},
+	}}
+	unit := renderTestUnit(t, spec, true, false)
+	for _, want := range []string{
+		"--name minicloud-" + spec.ResourceUID + "-snikket",
+		"--cap-add CHOWN", "--user 0:0",
+		"/state/files/sidecar-snikket-0:/etc/snikket.conf:ro",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("sidecar user/files unit missing %q:\n%s", want, unit)
+		}
+	}
+}
+
 func TestRenderUnitSELinuxLabelsSidecarBinaryAndTLSConfig(t *testing.T) {
 	spec := fullUnitSpec()
 	uid, gid := parseUserSpec(spec.User, 1001, 1001)

@@ -56,12 +56,17 @@ type PodHostProvider interface {
 // Sidecars use the same application UID/GID and rootless keep-id mapping as the
 // main workload, and can have their own persistent volumes and secret envs.
 type Sidecar struct {
-	Name          string            `json:"name"`
-	Image         string            `json:"image"`
+	Name  string `json:"name"`
+	Image string `json:"image"`
+	// User optionally overrides the container uid:gid (for example "0:0" for
+	// official images whose entrypoint drops privileges itself inside the
+	// rootless pod user namespace). Empty keeps the shared application UID/GID.
+	User          string            `json:"user,omitempty"`
 	Command       []string          `json:"command,omitempty"`
 	Args          []string          `json:"args,omitempty"`
 	Env           map[string]string `json:"env,omitempty"`
 	SecretEnv     map[string]string `json:"-"`
+	Files         []FileMount       `json:"-"`
 	Volumes       []Volume          `json:"volumes,omitempty"`
 	Capabilities  []string          `json:"capabilities,omitempty"`
 	CPUMillicores int               `json:"cpuMillicores,omitempty"`

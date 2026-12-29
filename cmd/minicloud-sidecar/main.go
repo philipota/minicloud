@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/philipota/minicloud/internal/chatbackend"
 	"github.com/philipota/minicloud/internal/msi"
 	"github.com/philipota/minicloud/internal/tlsbridge"
 	"github.com/philipota/minicloud/internal/tlssidecar"
@@ -16,7 +17,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: minicloud-sidecar msi|tls|tcp-tls|vpn-backend")
+		fmt.Fprintln(os.Stderr, "usage: minicloud-sidecar msi|tls|tcp-tls|vpn-backend|chat-backend")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -42,8 +43,13 @@ func main() {
 			log.Printf("minicloud-sidecar vpn-backend: %v", err)
 			os.Exit(1)
 		}
+	case "chat-backend":
+		if err := chatbackend.RunFromEnv(ctx); err != nil {
+			log.Printf("minicloud-sidecar chat-backend: %v", err)
+			os.Exit(1)
+		}
 	default:
-		fmt.Fprintln(os.Stderr, "usage: minicloud-sidecar msi|tls|tcp-tls|vpn-backend")
+		fmt.Fprintln(os.Stderr, "usage: minicloud-sidecar msi|tls|tcp-tls|vpn-backend|chat-backend")
 		os.Exit(2)
 	}
 }

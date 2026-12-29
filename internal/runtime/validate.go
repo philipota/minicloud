@@ -133,10 +133,24 @@ func ValidateServiceSpec(spec ServiceSpec) error {
 		if err := validateEnvMaps("sidecar "+name+" Env", "sidecar "+name+" SecretEnv", sidecar.Env, sidecar.SecretEnv); err != nil {
 			return err
 		}
+		if user := strings.TrimSpace(sidecar.User); user != "" && !volumeOwnerRE.MatchString(user) {
+			return fmt.Errorf("utilisateur sidecar invalide: %q", sidecar.User)
+		}
 		for _, capability := range sidecar.Capabilities {
 			if !capabilityRE.MatchString(strings.TrimSpace(capability)) {
 				return fmt.Errorf("capacité sidecar invalide: %q", capability)
 			}
+		}
+		seenFiles := map[string]bool{}
+		for _, f := range sidecar.Files {
+			path := strings.TrimSpace(f.Path)
+			if path == "" || !strings.HasPrefix(path, "/") || strings.Contains(path, "..") || strings.ContainsAny(path, "\r\n\x00") {
+				return fmt.Errorf("chemin de fichier sidecar %s invalide: %q", name, f.Path)
+			}
+			if seenFiles[path] {
+				return fmt.Errorf("fichier sidecar %s dupliqué: %q", name, path)
+			}
+			seenFiles[path] = true
 		}
 	}
 	return nil

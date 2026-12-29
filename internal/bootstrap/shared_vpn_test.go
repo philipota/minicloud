@@ -7,7 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/philipota/minicloud/internal/chatbackend"
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/images"
 	"github.com/philipota/minicloud/internal/pki"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/sharedservices"
@@ -96,6 +98,79 @@ func TestOpenSharedServicesRuntimeDeploysEmbeddedVPNPod(t *testing.T) {
 	}
 	if raw, _ := os.ReadFile(filepath.Join(stateDir, "platform-vpn.json")); strings.Contains(string(raw), spec.SecretEnv["VPN_BACKEND_TOKEN"]) {
 		t.Fatal("backend token leaked in platform state")
+	}
+}
+
+func TestOpenSharedServicesRuntimeDeploysEmbeddedChatPod(t *testing.T) {
+	clearBootstrapSharedServiceEnv(t)
+	stateDir := t.TempDir()
+	pkiMgr, err := pki.NewManager(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pkiMgr.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MINICLOUD_CHAT_EMBEDDED", "true")
+	t.Setenv("MINICLOUD_CHAT_RESOURCE_UID", "0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d")
+	t.Setenv("MINICLOUD_CHAT_DOMAIN", "chat.example.test")
+	t.Setenv("MINICLOUD_CHAT_PUBLIC_URL", "https://chat.example.test")
+	rt := &bootstrapFakeRuntime{}
+	secrets := &bootstrapFakeSecrets{values: map[string][]byte{}}
+	runtime, err := openSharedServicesRuntime(context.Background(), stateDir, rt, secrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime == nil || !runtime.Configured("chat") {
+		t.Fatalf("shared runtime=%+v", runtime)
+	}
+	adapter, ok := runtime.Adapter("chat")
+	if !ok {
+		t.Fatal("chat adapter missing")
+	}
+	chatAdapter, ok := adapter.(*sharedservices.ChatAdapter)
+	if !ok {
+		t.Fatalf("chat adapter type=%T", adapter)
+	}
+	if chatAdapter.Domain() != "chat.example.test" || chatAdapter.PublicURL() != "https://chat.example.test" ||
+		chatAdapter.PortalURL() != "https://chat.example.test" ||
+		chatAdapter.WebTarget() != "https://127.0.0.1:18092" || chatAdapter.C2STargetPort() != 18093 {
+		t.Fatalf("chat adapter metadata domain=%q public=%q portal=%q webTarget=%q c2s=%d", chatAdapter.Domain(), chatAdapter.PublicURL(), chatAdapter.PortalURL(), chatAdapter.WebTarget(), chatAdapter.C2STargetPort())
+	}
+	if len(rt.specs) != 1 {
+		t.Fatalf("deployed specs=%d", len(rt.specs))
+	}
+	spec := rt.specs[0]
+	if spec.ResourceUID != "0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d" ||
+		spec.MountSidecarBinary != chatbackend.PlatformSidecarBinaryPath ||
+		spec.SecretEnv["CHAT_BACKEND_TOKEN"] == "" ||
+		spec.SecretEnv["CHAT_ADMIN_PASSWORD"] == "" ||
+		spec.DisableIdentitySidecar || spec.NativeTLS || spec.Image != images.SnikketServerStable {
+		t.Fatalf("unexpected embedded Chat spec: %+v", spec)
+	}
+	if len(spec.Sidecars) != 3 || spec.Sidecars[0].Name != "snikket" || spec.Sidecars[1].Name != "portal" || spec.Sidecars[2].Name != "proxy" {
+		t.Fatalf("chat sidecars=%+v", spec.Sidecars)
+	}
+	c2sFound := false
+	for _, port := range spec.Ports {
+		if port.Name == "c2s" && port.ContainerPort == 5223 && port.HostPort == chatbackend.PlatformC2SHostPort && port.NoTLS && port.BindAddress == "127.0.0.1" {
+			c2sFound = true
+		}
+	}
+	if !c2sFound {
+		t.Fatalf("chat c2s internal port missing: %+v", spec.Ports)
+	}
+	rawState, err := os.ReadFile(filepath.Join(stateDir, "platform-chat.json"))
+	if err != nil {
+		t.Fatalf("missing platform state: %v", err)
+	}
+	for _, secret := range []string{spec.SecretEnv["CHAT_BACKEND_TOKEN"], spec.SecretEnv["CHAT_ADMIN_PASSWORD"], spec.Sidecars[1].SecretEnv["SNIKKET_WEB_SECRET_KEY"]} {
+		if secret != "" && strings.Contains(string(rawState), secret) {
+			t.Fatal("backend token or service secret leaked in platform state")
+		}
+	}
+	if strings.Contains(string(rawState), "chat.example.test") {
+		t.Fatal("platform state must only hold uid/fingerprint")
 	}
 }
 

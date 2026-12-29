@@ -1,0 +1,287 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/sharedservices"
+)
+
+func clearChatServerEnv(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{
+		"MINICLOUD_CHAT_BACKEND_URL", "MINICLOUD_CHAT_BEARER_TOKEN", "MINICLOUD_CHAT_CA_PEM",
+		"MINICLOUD_CHAT_CA_FILE", "MINICLOUD_CHAT_DOMAIN", "MINICLOUD_CHAT_PUBLIC_URL",
+		"MINICLOUD_CHAT_WEB_TARGET", "MINICLOUD_CHAT_EMBEDDED", "MINICLOUD_CHAT_RESOURCE_UID",
+	} {
+		t.Setenv(key, "")
+	}
+}
+
+type testChatBackend struct {
+	mu         sync.Mutex
+	puts       []map[string]any
+	credential int
+}
+
+func newTestChatBackend(t *testing.T) (*testChatBackend, *httptest.Server) {
+	t.Helper()
+	f := &testChatBackend{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer chat-admin-secret" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path == "/api/v1/health" && r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(`{"status":"ok"}`))
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/v1/accounts/") && r.Method == http.MethodPut {
+			var payload map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				http.Error(w, "bad", http.StatusBadRequest)
+				return
+			}
+			f.mu.Lock()
+			f.puts = append(f.puts, payload)
+			f.mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/credential") && r.Method == http.MethodPost {
+			f.mu.Lock()
+			f.credential++
+			password := fmt.Sprintf("chat-one-time-secret-%d", f.credential)
+			f.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"password":     password,
+				"websocketUrl": "wss://chat.minicloud.ar-philipot.fr/xmpp-websocket",
+				"boshUrl":      "https://chat.minicloud.ar-philipot.fr/http-bind",
+				"webUrl":       "https://chat.minicloud.ar-philipot.fr/",
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return f, srv
+}
+
+func newTestChatAdapter(t *testing.T, baseURL string) *sharedservices.ChatAdapter {
+	t.Helper()
+	adapter, err := sharedservices.NewChatAdapter(sharedservices.ChatConfig{
+		HTTP:      sharedservices.HTTPOptions{BaseURL: baseURL, BearerToken: "chat-admin-secret"},
+		Domain:    "chat.minicloud.ar-philipot.fr",
+		PublicURL: "https://chat.minicloud.ar-philipot.fr",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return adapter
+}
+
+func TestSharedChatCredentialRBACRotationAndNoSecretLeak(t *testing.T) {
+	clearChatServerEnv(t)
+	e := newEnv(t)
+	backend, backendSrv := newTestChatBackend(t)
+	adapter := newTestChatAdapter(t, backendSrv.URL)
+	e.srv.SetSharedChatAdapter(adapter)
+	path := "/api/v1/tenants/acme/shared-services/chat/credential"
+
+	// Reader lacks shared/chat/use: denied before any backend call.
+	if st, body, _ := e.do("POST", path, e.readerToken, nil, nil); st != http.StatusForbidden {
+		t.Fatalf("reader credential=%d %v", st, body)
+	}
+	backend.mu.Lock()
+	if backend.credential != 0 || len(backend.puts) != 0 {
+		t.Fatalf("backend called before RBAC denial: creds=%d puts=%d", backend.credential, len(backend.puts))
+	}
+	backend.mu.Unlock()
+
+	// Unknown tenant is not found.
+	if st, _, _ := e.do("POST", "/api/v1/tenants/other/shared-services/chat/credential", e.ownerToken, nil, nil); st != http.StatusNotFound {
+		t.Fatalf("unknown tenant credential=%d", st)
+	}
+
+	// Service principals are not users.
+	spUID, _ := domain.NewUID()
+	if err := e.st.CreateServicePrincipal(t.Context(), domain.Principal{UID: spUID, Kind: "service_principal", TenantUID: e.ten.UID, Name: "bot-chat"}); err != nil {
+		t.Fatal(err)
+	}
+	spToken, _, err := e.srv.deps.Tokens.Generate(context.Background(), spUID, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, _, _ := e.do("POST", path, spToken, nil, nil); st != http.StatusForbidden {
+		t.Fatalf("service principal credential=%d want 403", st)
+	}
+
+	// Active owner receives a one-time canonical JID/password/WebSocket URL.
+	st, body, headers := e.do("POST", path, e.ownerToken, nil, nil)
+	if st != http.StatusOK {
+		t.Fatalf("owner credential=%d %v", st, body)
+	}
+	jid, _ := body["jid"].(string)
+	password, _ := body["password"].(string)
+	wsURL, _ := body["websocketUrl"].(string)
+	boshURL, _ := body["boshUrl"].(string)
+	webURL, _ := body["webUrl"].(string)
+	username, _ := body["username"].(string)
+	if password != "chat-one-time-secret-1" || jid == "" || !strings.HasSuffix(jid, "@chat.minicloud.ar-philipot.fr") ||
+		strings.Contains(jid, "acme:") || username == "" {
+		t.Fatalf("credential response=%v", body)
+	}
+	if body["localpart"] != username || body["domain"] != "chat.minicloud.ar-philipot.fr" ||
+		body["server"] != "chat.minicloud.ar-philipot.fr" || body["clientPort"].(float64) != 5223 ||
+		body["directTls"] != true || body["portalUrl"] != "https://chat.minicloud.ar-philipot.fr/" {
+		t.Fatalf("credential client fields=%v", body)
+	}
+	if wsURL != "wss://chat.minicloud.ar-philipot.fr/xmpp-websocket" ||
+		boshURL != "https://chat.minicloud.ar-philipot.fr/http-bind" ||
+		webURL != "https://chat.minicloud.ar-philipot.fr/" {
+		t.Fatalf("credential URLs=%v", body)
+	}
+	if headers.Get("Cache-Control") != "no-store" {
+		t.Fatalf("cache control=%q", headers.Get("Cache-Control"))
+	}
+	backend.mu.Lock()
+	if len(backend.puts) == 0 || backend.puts[len(backend.puts)-1]["jid"] != jid || backend.credential != 1 {
+		t.Fatalf("backend sync/credential mismatch puts=%v creds=%d", backend.puts, backend.credential)
+	}
+	backend.mu.Unlock()
+
+	// A second call rotates the password and never exposes it elsewhere.
+	st, rotated, _ := e.do("POST", path, e.ownerToken, nil, nil)
+	if st != http.StatusOK || rotated["password"] == password {
+		t.Fatalf("rotation=%d %v", st, rotated)
+	}
+	st, accounts, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/chat/accounts", e.ownerToken, nil, nil)
+	if st != http.StatusOK || strings.Contains(mustJSON(accounts), password) || strings.Contains(mustJSON(accounts), "chat-one-time-secret") {
+		t.Fatalf("accounts leaked credential=%d %v", st, accounts)
+	}
+	events, err := e.st.ListAudit(context.Background(), e.ten.UID, "", 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auditRaw := mustJSON(events)
+	if strings.Contains(auditRaw, password) || strings.Contains(auditRaw, "chat-one-time-secret") {
+		t.Fatalf("audit leaked chat credential: %s", auditRaw)
+	}
+	if !strings.Contains(auditRaw, "shared.chat.credential.issue") {
+		t.Fatalf("missing credential audit event: %s", auditRaw)
+	}
+}
+
+func TestSharedChatCredentialRequiresConfigurationAndActiveUser(t *testing.T) {
+	clearChatServerEnv(t)
+	e := newEnv(t)
+	path := "/api/v1/tenants/acme/shared-services/chat/credential"
+	if st, body, _ := e.do("POST", path, e.ownerToken, nil, nil); st != http.StatusServiceUnavailable {
+		t.Fatalf("unconfigured credential=%d %v", st, body)
+	}
+	// Disabled user token is rejected by authentication.
+	st, user, _ := e.do("POST", "/api/v1/tenants/acme/directory/users", e.ownerToken, map[string]any{
+		"name": "Disabled Chat", "email": "disabled.chat@example.test", "password": "password123",
+	}, nil)
+	if st != 201 {
+		t.Fatalf("create user=%d %v", st, user)
+	}
+	uid := user["uid"].(string)
+	userToken, _, err := e.srv.deps.Tokens.Generate(context.Background(), uid, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, _, _ := e.do("PATCH", "/api/v1/tenants/acme/directory/users/"+uid, e.ownerToken, map[string]any{"disabled": true}, nil); st != 200 {
+		t.Fatal("disable user")
+	}
+	if st, _, _ := e.do("POST", path, userToken, nil, nil); st != http.StatusUnauthorized {
+		t.Fatalf("disabled user credential=%d want 401", st)
+	}
+}
+
+func TestSharedChatHostRoutesToWebPodOrPortal(t *testing.T) {
+	clearChatServerEnv(t)
+	e := newEnv(t)
+	e.srv.cfg.PublicURL = "https://minicloud.example.test"
+
+	// Without a Chat adapter the vanity host keeps the portal redirect.
+	req := httptest.NewRequest(http.MethodGet, "http://chat.minicloud.example.test/", nil)
+	req.Host = "chat.minicloud.example.test"
+	rec := httptest.NewRecorder()
+	e.srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusFound || !strings.Contains(rec.Header().Get("Location"), "/platform/services?service=chat") {
+		t.Fatalf("unconfigured chat host=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, "chat-web:%s:%s", r.URL.Path, r.Host)
+	}))
+	defer target.Close()
+	adapter, err := sharedservices.NewChatAdapter(sharedservices.ChatConfig{
+		HTTP:      sharedservices.HTTPOptions{BaseURL: "http://127.0.0.1:1"},
+		Domain:    "chat.minicloud.example.test",
+		PublicURL: "https://chat.minicloud.example.test",
+		WebTarget: target.URL,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.srv.SetSharedChatAdapter(adapter)
+	if got := e.srv.SharedChatWebTarget(); got != target.URL {
+		t.Fatalf("web target=%q", got)
+	}
+	req = httptest.NewRequest(http.MethodPost, "http://chat.minicloud.example.test/http-bind", strings.NewReader("<body/>"))
+	req.Host = "chat.minicloud.example.test"
+	rec = httptest.NewRecorder()
+	e.srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.String() != "chat-web:/http-bind:chat.minicloud.example.test" {
+		t.Fatalf("configured chat host=%d body=%q", rec.Code, rec.Body.String())
+	}
+
+	// Snikket groups/share hosts also route to the web pod with Host preserved.
+	for _, host := range []string{"groups.chat.minicloud.example.test", "share.chat.minicloud.example.test"} {
+		req = httptest.NewRequest(http.MethodGet, "http://"+host+"/", nil)
+		req.Host = host
+		rec = httptest.NewRecorder()
+		e.srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || rec.Body.String() != "chat-web:/:"+host {
+			t.Fatalf("configured %s=%d body=%q", host, rec.Code, rec.Body.String())
+		}
+	}
+
+	// Meet keeps redirecting to the portal even when Chat is configured.
+	req = httptest.NewRequest(http.MethodGet, "http://meet.minicloud.example.test/", nil)
+	req.Host = "meet.minicloud.example.test"
+	rec = httptest.NewRecorder()
+	e.srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusFound || !strings.Contains(rec.Header().Get("Location"), "service=meet") {
+		t.Fatalf("meet host=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+
+	// Configured Chat without a web target no longer redirects to the portal.
+	adapterNoTarget, err := sharedservices.NewChatAdapter(sharedservices.ChatConfig{
+		HTTP:      sharedservices.HTTPOptions{BaseURL: "http://127.0.0.1:1"},
+		Domain:    "chat.minicloud.example.test",
+		PublicURL: "https://chat.minicloud.example.test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.srv.SetSharedChatAdapter(adapterNoTarget)
+	req = httptest.NewRequest(http.MethodGet, "http://chat.minicloud.example.test/", nil)
+	req.Host = "chat.minicloud.example.test"
+	rec = httptest.NewRecorder()
+	e.srv.Handler().ServeHTTP(rec, req)
+	if rec.Code == http.StatusFound || strings.Contains(rec.Header().Get("Location"), "/platform/services") {
+		t.Fatalf("configured chat without target still redirected: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+}

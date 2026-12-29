@@ -337,7 +337,7 @@ func TestEdgeManagerSyncBuildsDesiredStateAndBootstrapsOnDemand(t *testing.T) {
 		t.Fatalf("calls bootstrap=%d sync=%d", gw.bootstrapCalls, gw.syncCalls)
 	}
 	desired := gw.lastDesired
-	if len(desired.Routes) != 5 {
+	if len(desired.Routes) != 7 {
 		t.Fatalf("routes=%+v", desired.Routes)
 	}
 	for _, r := range desired.Routes {
@@ -345,7 +345,7 @@ func TestEdgeManagerSyncBuildsDesiredStateAndBootstrapsOnDemand(t *testing.T) {
 			t.Fatalf("route %s upstream=%s:%d", r.Host, r.UpstreamHost, r.UpstreamPort)
 		}
 	}
-	if res.Result.Routes != 5 || res.Result.DeploymentID != 42 {
+	if res.Result.Routes != 7 || res.Result.DeploymentID != 42 {
 		t.Fatalf("sync result=%+v", res)
 	}
 	// Persist last sync metadata for observability.
@@ -382,7 +382,7 @@ func TestEdgeManagerSyncQuarantinesInvalidPublicResourceAndContinues(t *testing.
 	if len(outcome.Desired.Rejected) != 1 || outcome.Desired.Rejected[0].ResourceUID != "bad-acme" {
 		t.Fatalf("rejected resources=%+v", outcome.Desired.Rejected)
 	}
-	if len(gw.lastDesired.Routes) != 5 {
+	if len(gw.lastDesired.Routes) != 7 {
 		t.Fatalf("valid routes not synchronized: %+v", gw.lastDesired.Routes)
 	}
 }
@@ -781,6 +781,77 @@ func TestEdgeManagerTracksActivityWithoutRewritingStableSettings(t *testing.T) {
 	}
 	if status.Provider == "" {
 		t.Fatalf("health returned empty status: %+v", status)
+	}
+}
+
+func TestEdgeManagerPublishesChatDirectTLS5223OnlyWhenConfigured(t *testing.T) {
+	ctx := context.Background()
+	cfg, rt, _, st := testManagerConfig(t)
+	cfg.Runtime = hostLoopbackRuntime{fakeRuntime: rt, host: cloudruntime.RootlessHostLoopbackAddr}
+	cfg.ChatC2SPublicPort = DefaultCorvusXMPPTLSHostPort
+	cfg.ChatC2SForwardPort = 18093
+	cfg.ChatBridgePort = DefaultCorvusXMPPBridgePort
+	cfg.PublicURL = "https://minicloud.example.test"
+	mgr, err := NewManager(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	desired, err := mgr.Desired(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var chatStream *EdgeStream
+	for i := range desired.Streams {
+		if desired.Streams[i].Host == "chat.minicloud.example.test" {
+			chatStream = &desired.Streams[i]
+		}
+	}
+	if chatStream == nil || chatStream.IncomingPort != 5223 || chatStream.ForwardHost == "" ||
+		chatStream.ForwardPort != DefaultCorvusXMPPBridgePort || !chatStream.TLS ||
+		chatStream.BackendHost != cloudruntime.RootlessHostLoopbackAddr || chatStream.BackendPort != 18093 ||
+		chatStream.BackendServerName != "chat.minicloud.example.test" {
+		t.Fatalf("chat stream=%+v desired=%+v", chatStream, desired.Streams)
+	}
+	if _, err := mgr.EnsureRuntime(ctx); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, p := range rt.lastSpec.Ports {
+		if p.Name == "xmpp-client" && p.ContainerPort == 5223 && p.HostPort == 5223 && p.BindAddress == "0.0.0.0" && p.Protocol == "tcp" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("Corvus spec missing 5223 xmpp-client port: %+v", rt.lastSpec.Ports)
+	}
+	foundBridge := false
+	for _, bridge := range rt.lastSpec.TCPTLSBridges {
+		if bridge.Name == "xmpp" && bridge.ListenPort == DefaultCorvusXMPPBridgePort &&
+			bridge.TargetHost == cloudruntime.RootlessHostLoopbackAddr && bridge.TargetPort == 18093 &&
+			bridge.ServerName == "chat.minicloud.example.test" {
+			foundBridge = true
+		}
+	}
+	if !foundBridge {
+		t.Fatalf("Corvus spec missing XMPP internal-CA TLS bridge: %+v", rt.lastSpec.TCPTLSBridges)
+	}
+	// Without Chat configuration the 5223 port is not published.
+	cfg2, rt2, _, _ := testManagerConfig(t)
+	cfg2.Runtime = hostLoopbackRuntime{fakeRuntime: rt2, host: cloudruntime.RootlessHostLoopbackAddr}
+	mgr2, err := NewManager(cfg2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr2.EnsureRuntime(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range rt2.lastSpec.Ports {
+		if p.Name == "xmpp-client" {
+			t.Fatalf("unconfigured Corvus published xmpp-client port: %+v", rt2.lastSpec.Ports)
+		}
+	}
+	if st == nil {
+		t.Fatal("missing test store")
 	}
 }
 

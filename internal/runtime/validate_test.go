@@ -152,6 +152,25 @@ func TestValidateServiceSpecSidecars(t *testing.T) {
 	if err := ValidateServiceSpec(badCap); err == nil {
 		t.Fatal("sidecar capability with comma accepted")
 	}
+	withUserFiles := base
+	withUserFiles.Sidecars = []Sidecar{base.Sidecars[0]}
+	withUserFiles.Sidecars[0].User = "0:0"
+	withUserFiles.Sidecars[0].Files = []FileMount{{Path: "/etc/app.conf", Content: "ok", Mode: 0o644}}
+	if err := ValidateServiceSpec(withUserFiles); err != nil {
+		t.Fatalf("valid sidecar user/files rejected: %v", err)
+	}
+	badUser := base
+	badUser.Sidecars = []Sidecar{base.Sidecars[0]}
+	badUser.Sidecars[0].User = "root"
+	if err := ValidateServiceSpec(badUser); err == nil {
+		t.Fatal("invalid sidecar user accepted")
+	}
+	badFile := base
+	badFile.Sidecars = []Sidecar{base.Sidecars[0]}
+	badFile.Sidecars[0].Files = []FileMount{{Path: "relative", Content: "x"}}
+	if err := ValidateServiceSpec(badFile); err == nil {
+		t.Fatal("relative sidecar file path accepted")
+	}
 }
 
 func TestValidateImageRefRequiresSHA256Digest(t *testing.T) {

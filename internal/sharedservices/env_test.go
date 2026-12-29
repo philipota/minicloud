@@ -9,7 +9,14 @@ var sharedServiceEnvKeys = []string{
 	"MINICLOUD_CHAT_BACKEND_URL",
 	"MINICLOUD_CHAT_BEARER_TOKEN",
 	"MINICLOUD_CHAT_CA_PEM",
+	"MINICLOUD_CHAT_CA_FILE",
 	"MINICLOUD_CHAT_DOMAIN",
+	"MINICLOUD_CHAT_PUBLIC_URL",
+	"MINICLOUD_CHAT_PORTAL_URL",
+	"MINICLOUD_CHAT_ADMIN_EMAIL",
+	"MINICLOUD_CHAT_WEB_TARGET",
+	"MINICLOUD_CHAT_EMBEDDED",
+	"MINICLOUD_CHAT_RESOURCE_UID",
 	"MINICLOUD_DRIVE_BACKEND_URL",
 	"MINICLOUD_DRIVE_BEARER_TOKEN",
 	"MINICLOUD_DRIVE_CA_PEM",
@@ -59,6 +66,8 @@ func TestRuntimeFromEnvHonorsConfiguredAdapters(t *testing.T) {
 	t.Setenv("MINICLOUD_CHAT_BACKEND_URL", "https://chat.example.test")
 	t.Setenv("MINICLOUD_CHAT_BEARER_TOKEN", "chat-env-token")
 	t.Setenv("MINICLOUD_CHAT_DOMAIN", "chat.example.test")
+	t.Setenv("MINICLOUD_CHAT_PUBLIC_URL", "https://chat.public.example.test")
+	t.Setenv("MINICLOUD_CHAT_WEB_TARGET", "https://127.0.0.1:18092")
 	t.Setenv("MINICLOUD_DRIVE_BACKEND_URL", "https://drive.example.test")
 	t.Setenv("MINICLOUD_DRIVE_BEARER_TOKEN", "drive-env-token")
 	t.Setenv("MINICLOUD_MEET_BACKEND_URL", "https://meet.example.test")

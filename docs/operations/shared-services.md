@@ -225,11 +225,72 @@ enregistre le handler `directory-sync-shared` :
 
 ## MiniCloud Chat
 
-- Backend interne : Snikket/Prosody (adaptateur JSON/HTTP injectable ou
-  `MINICLOUD_CHAT_*`).
+- Backend interne : **stack officielle Snikket** (`snikket-server`,
+  `snikket-web-portal`, `snikket-web-proxy`, images `stable` épinglées par digest
+  dans `internal/images/images.go`) derrière l'adaptateur JSON/HTTP injectable
+  (`MINICLOUD_CHAT_*` ou mode embarqué).
 - Permission RBAC : `shared/chat/use`.
 - Administrable via l'API des comptes partagés, la CLI, le portail (écran Services
   MiniCloud) et Terraform (data sources comptes/accès).
+- JID canonique : l'identifiant externe opaque (`tenant:subject@chat.minicloud`)
+  est distinct du JID XMPP `<localpart>@chat.minicloud.ar-philipot.fr`
+  (`internal/chatjid`), stable et isolé par tenant.
+- Endpoint credential (utilisateur actif + `shared/chat/use`, audit sans secret) :
+  `POST /api/v1/tenants/{tenantUid}/shared-services/chat/credential` renvoie une
+  seule fois `jid`, `username`, `localpart`, `domain`, `server`, `clientPort`
+  (`5223`), `directTls: true`, `password`, `portalUrl`,
+  `websocketUrl` (`wss://chat.<domaine>/xmpp-websocket`), `boshUrl`
+  (`https://chat.<domaine>/http-bind`) et `webUrl`. Chaque appel effectue une
+  rotation officielle du mot de passe (invitation reset Snikket) et invalide
+  immédiatement l'ancien ; aucun mot de passe n'est journalisé, audité ou
+  persisté par MiniCloud.
+- Mode backend embarqué : `MINICLOUD_CHAT_EMBEDDED=true` déploie le pod
+  `minicloud-saas-global-chat-backend-<uid-court>-pod` :
+  - conteneur applicatif `minicloud-sidecar chat-backend` (image Snikket server
+    pour disposer de `prosodyctl` lors du bootstrap de l'admin interne) ; état
+    métadonnées 0600 dans `/snikket/minicloud/state.json` (aucun secret) ;
+  - sidecar officiel `snikket` (Prosody Snikket, TLS direct natif 5223 avec
+    certificat CA interne MiniCloud monté dans
+    `/snikket/letsencrypt/live/<domaine>/`, MUC `groups.<domaine>`, upload
+    `share.<domaine>`, TURN désactivé) ;
+  - sidecar officiel `portal` (portail web Snikket sur `127.0.0.1:5765`) ;
+  - sidecar officiel `proxy` (nginx Snikket routant portail, `/http-bind`,
+    `/xmpp-websocket`, `/admin_api`, `/upload`, `/invites_api`, `.well-known`
+    sur le port pod 8080, exposé en TLS CA interne sur `127.0.0.1:18092`) ;
+  - ports loopback : API TLS `127.0.0.1:18091`, web TLS `127.0.0.1:18092`,
+    listener c2s TLS natif Snikket `127.0.0.1:18093` (`NoTLS`, consommé par le
+    bridge TLS CA MiniCloud de Corvus pour le stream public 5223) ; 5222/5269 ne
+    sont jamais publiés ;
+  - secrets KeyVault : `secret://platform/chat/backend-token`,
+    `secret://platform/chat/portal-secret-key`,
+    `secret://platform/chat/snikket-admin-password`. L'admin interne Snikket
+    (`minicloud-admin`) est bootstrapé via le flux officiel `prosodyctl shell
+    invite create_account --admin` + `register_api/register` puis OAuth2 ;
+  - provisioning des comptes : le shim appelle l'API admin locale 5280
+    (`POST /admin_api/invites/account` avec rôles/groupes, puis
+    `POST /register_api/register` ; `PATCH /admin_api/users/{localpart}` pour
+    activation/désactivation ; `DELETE` pour suppression ; `POST
+    /admin_api/invites/reset` + register pour rotation). Rôle
+    `prosody:registered` par défaut, `prosody:admin` si l'utilisateur MiniCloud
+    est admin ; groupes Snikket synchronisés via `/admin_api/groups`.
+- Variables : `MINICLOUD_CHAT_EMBEDDED`, `MINICLOUD_CHAT_RESOURCE_UID`,
+  `MINICLOUD_CHAT_DOMAIN` (défaut `chat.minicloud.ar-philipot.fr`),
+  `MINICLOUD_CHAT_PUBLIC_URL`, `MINICLOUD_CHAT_PORTAL_URL`,
+  `MINICLOUD_CHAT_ADMIN_EMAIL`, et en mode externe `MINICLOUD_CHAT_BACKEND_URL`,
+  `MINICLOUD_CHAT_BEARER_TOKEN`, `MINICLOUD_CHAT_CA_PEM`/`MINICLOUD_CHAT_CA_FILE`.
+- Web : portail officiel Snikket à `https://chat.minicloud.ar-philipot.fr/` ;
+  BOSH `/http-bind` et WebSocket `/xmpp-websocket` servis par Prosody Snikket
+  (vérifiés) ; hôtes `groups.chat.<domaine>` et `share.chat.<domaine>` déclarés
+  avec routes ingress/Corvus et certificats ACME dédiés.
+- Snikket Android : JID complet + mot de passe applicatif ; découverte via SRV
+  XEP-0368 `_xmpps-client._tcp.chat.<domaine>` → `0 1 5223 chat.<domaine>.`
+  (sinon configuration manuelle : serveur `chat.minicloud.ar-philipot.fr`, port
+  `5223`, TLS direct activé ; 5222/STARTTLS non exposé). Corvus termine le TLS
+  public ACME sur 5223 puis ré-émet un TLS CA MiniCloud vérifié vers le listener
+  natif Snikket via son bridge intra-pod. Le mode `tls_termination=corvus` est
+  requis pour ce stream.
+- Limites : un seul nœud Prosody Snikket, pas de fédération S2S publique
+  exposée, TURN Snikket désactivé, pas de HA.
 
 ## MiniCloud Meet
 

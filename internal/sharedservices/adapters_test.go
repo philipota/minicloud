@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/philipota/minicloud/internal/chatjid"
 	"github.com/philipota/minicloud/internal/domain"
 )
 
@@ -67,6 +68,11 @@ func (f *fakeAccountBackend) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(r.URL.Path, prefix) {
 		rest := strings.TrimPrefix(r.URL.Path, prefix)
+		if r.Method == http.MethodPost && strings.HasSuffix(rest, "/credential") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"password":"one-time-chat-secret","websocketUrl":"wss://chat.example.test/xmpp-websocket"}`))
+			return
+		}
 		if r.Method == http.MethodPost && strings.HasSuffix(rest, "/disable") {
 			id := strings.TrimSuffix(rest, "/disable")
 			f.mu.Lock()
@@ -150,8 +156,15 @@ func TestChatAdapterProvisionUpdateDisableDelete(t *testing.T) {
 	if !ok {
 		t.Fatal("account not provisioned")
 	}
-	if stored["jid"] != "tenant-1:alice@chat.example.test" || stored["disabled"] != false || stored["email"] != "alice@example.test" {
-		t.Fatalf("provisioned payload=%v", stored)
+	expectedJID, err := chatjid.CanonicalJID("tenant-1:alice", "chat.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored["jid"] != expectedJID || stored["disabled"] != false || stored["email"] != "alice@example.test" {
+		t.Fatalf("provisioned payload=%v want jid %q", stored, expectedJID)
+	}
+	if jid, _ := stored["jid"].(string); strings.Contains(jid, ":") || strings.Contains(jid, "@chat.example.test@") {
+		t.Fatalf("canonical JID leaked external ID: %q", jid)
 	}
 	if got := backend.lastRequest(http.MethodPut); got.Auth != "Bearer chat-admin-secret" {
 		t.Fatalf("auth header=%q", got.Auth)
@@ -191,6 +204,23 @@ func TestChatAdapterProvisionUpdateDisableDelete(t *testing.T) {
 	}
 	if err := adapter.Reconcile(ctx); err != nil {
 		t.Fatalf("reconcile: %v", err)
+	}
+	if err := adapter.Ensure(ctx, account); err != nil {
+		t.Fatalf("ensure before credential: %v", err)
+	}
+	credential, err := adapter.IssueCredential(ctx, account)
+	if err != nil {
+		t.Fatalf("issue credential: %v", err)
+	}
+	if credential.JID != expectedJID || credential.Password != "one-time-chat-secret" ||
+		credential.Server != "chat.example.test" || credential.ClientPort != 5223 || !credential.DirectTLS ||
+		credential.Localpart == "" || credential.PortalURL != "https://chat.example.test/" ||
+		credential.WebSocketURL != "wss://chat.example.test/xmpp-websocket" ||
+		credential.BOSHURL != "https://chat.example.test/http-bind" {
+		t.Fatalf("credential=%+v", credential)
+	}
+	if got := backend.lastRequest(http.MethodPost); got.Method != http.MethodPost || !strings.HasSuffix(got.Path, "/credential") {
+		t.Fatalf("credential request=%+v", got)
 	}
 }
 

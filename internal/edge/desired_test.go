@@ -90,8 +90,8 @@ func TestDesiredFromStoreProtectsAllTenantPublicHostsViaInternalIngress(t *testi
 	for _, r := range desired.Routes {
 		byHost[r.Host] = r
 	}
-	if len(byHost) != 6 {
-		t.Fatalf("routes=%+v want platform + shared hosts + 2 tenants", desired.Routes)
+	if len(byHost) != 8 {
+		t.Fatalf("routes=%+v want platform + shared hosts + Snikket groups/share + 2 tenants", desired.Routes)
 	}
 	platform, ok := byHost["minicloud.example.test"]
 	if !ok || !platform.Platform || platform.Profile != "browser" {
@@ -101,6 +101,13 @@ func TestDesiredFromStoreProtectsAllTenantPublicHostsViaInternalIngress(t *testi
 		route, ok := byHost[sharedHost]
 		if !ok || !route.Platform || route.Kind != "platform-shared" || route.UpstreamHost != "127.0.0.1" || route.UpstreamPort != 18080 {
 			t.Fatalf("shared platform route %s=%+v", sharedHost, route)
+		}
+		if sharedHost == "chat.minicloud.example.test" {
+			if route.Profile != "streaming" || !route.Policy.WebSocket || route.Policy.UpstreamTimeoutSeconds != 3600 {
+				t.Fatalf("chat route must use realtime/websocket streaming profile: %+v", route)
+			}
+		} else if route.Profile != "browser" {
+			t.Fatalf("shared platform route %s profile=%q want browser", sharedHost, route.Profile)
 		}
 	}
 	for _, host := range []string{"app.acme.example", "www.acme.example"} {
@@ -338,6 +345,74 @@ func TestDesiredFromStoreAddsMessagingMQTTTLSStreamAndStreamingProfile(t *testin
 	}
 	if route.Profile != "streaming" || !route.Policy.WebSocket {
 		t.Fatalf("route=%+v", route)
+	}
+}
+
+func TestDesiredFromStorePublishesChatDirectTLSStreamOn5223(t *testing.T) {
+	ts := newEdgeTestStore(t)
+	ts.addTenant(t, "acme")
+	opts := testDesiredOptions()
+	opts.InternalUpstreamHost = "169.254.1.2"
+	opts.ChatC2SForwardPort = 18093
+	opts.StreamBridgeHost = "minicloud-platform-edge-corvus-pod"
+	opts.ChatBridgePort = DefaultCorvusXMPPBridgePort
+	desired, err := DesiredFromStore(context.Background(), ts.st, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var chatStream *EdgeStream
+	for i := range desired.Streams {
+		if desired.Streams[i].Host == "chat.minicloud.example.test" {
+			chatStream = &desired.Streams[i]
+		}
+	}
+	if chatStream == nil {
+		t.Fatalf("chat direct TLS stream missing: %+v", desired.Streams)
+	}
+	if chatStream.IncomingPort != 5223 {
+		t.Fatalf("chat stream incoming port must be 5223: %+v", *chatStream)
+	}
+	if chatStream.ForwardHost != "minicloud-platform-edge-corvus-pod" || chatStream.ForwardPort != DefaultCorvusXMPPBridgePort ||
+		!chatStream.TLS || chatStream.BackendHost != "169.254.1.2" || chatStream.BackendPort != 18093 ||
+		chatStream.BackendServerName != "chat.minicloud.example.test" {
+		t.Fatalf("chat stream=%+v", *chatStream)
+	}
+	for _, host := range []string{"groups.chat.minicloud.example.test", "share.chat.minicloud.example.test"} {
+		found := false
+		for _, r := range desired.Routes {
+			if r.Host != host {
+				continue
+			}
+			found = true
+			if !r.Platform || r.Kind != "platform-shared" || r.ACMEEmail == "" {
+				t.Fatalf("Snikket host route %s=%+v", host, r)
+			}
+		}
+		if !found {
+			t.Fatalf("missing Snikket route for %s: %+v", host, desired.Routes)
+		}
+	}
+	var route *EdgeRoute
+	for i := range desired.Routes {
+		if desired.Routes[i].Host == "chat.minicloud.example.test" {
+			route = &desired.Routes[i]
+		}
+	}
+	if route == nil || route.Profile != "streaming" || !route.Policy.WebSocket {
+		t.Fatalf("chat route=%+v", route)
+	}
+	// Minicloud raw passthrough mode keeps its fixed stream set and does not
+	// advertise a Corvus-terminated 5223 stream.
+	opts.TLSProvider = TLSTerminationMinicloud
+	opts.ChatC2SForwardPort = 18093
+	minicloud, err := DesiredFromStore(context.Background(), ts.st, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stream := range minicloud.Streams {
+		if stream.IncomingPort == DefaultCorvusXMPPTLSContainerPort {
+			t.Fatalf("minicloud passthrough mode unexpectedly added chat 5223 stream: %+v", stream)
+		}
 	}
 }
 

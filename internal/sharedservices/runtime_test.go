@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/philipota/minicloud/internal/chatjid"
 	"github.com/philipota/minicloud/internal/domain"
 )
 
@@ -169,8 +170,12 @@ func TestRuntimeInjectedAdaptersAndErrors(t *testing.T) {
 		t.Fatalf("injected adapter ensure: %v", err)
 	}
 	stored, ok := accountBackend.account("t1:bob")
-	if !ok || stored["jid"] != "t1:bob@custom.test" {
-		t.Fatalf("injected adapter payload=%v ok=%v", stored, ok)
+	expectedJID, err := chatjid.CanonicalJID("t1:bob", "custom.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok || stored["jid"] != expectedJID {
+		t.Fatalf("injected adapter payload=%v ok=%v want jid %q", stored, ok, expectedJID)
 	}
 	// Invalid partial configs fail fast instead of silently falling back.
 	if _, err := NewRuntime(RuntimeConfig{Meet: MeetConfig{Domain: "meet.partial.test"}}); err == nil {

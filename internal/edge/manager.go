@@ -51,6 +51,9 @@ type ManagerConfig struct {
 	HTTPPort                int
 	HTTPSPort               int
 	MQTTTLSPort             int
+	ChatC2SPublicPort       int
+	ChatC2SForwardPort      int
+	ChatBridgePort          int
 	TrustedProxies          []string
 	StateDir                string
 	BackupRetention         int
@@ -216,8 +219,26 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 	if cfg.MQTTTLSPort == 0 {
 		cfg.MQTTTLSPort = DefaultCorvusMQTTTLSHostPort
 	}
+	if cfg.ChatC2SForwardPort < 0 || cfg.ChatC2SForwardPort > 65535 {
+		return nil, fmt.Errorf("edge: port c2s interne Chat invalide: %d", cfg.ChatC2SForwardPort)
+	}
+	if cfg.ChatC2SForwardPort > 0 && cfg.ChatC2SPublicPort == 0 {
+		cfg.ChatC2SPublicPort = DefaultCorvusXMPPTLSHostPort
+	}
+	if cfg.ChatBridgePort < 0 || cfg.ChatBridgePort > 65535 {
+		return nil, fmt.Errorf("edge: port bridge XMPP invalide: %d", cfg.ChatBridgePort)
+	}
+	if cfg.ChatC2SForwardPort > 0 && cfg.ChatBridgePort == 0 {
+		cfg.ChatBridgePort = DefaultCorvusXMPPBridgePort
+	}
+	if cfg.ChatC2SPublicPort < 0 || cfg.ChatC2SPublicPort > 65535 {
+		return nil, fmt.Errorf("edge: port public c2s Chat invalide: %d", cfg.ChatC2SPublicPort)
+	}
 	if cfg.HTTPPort < 1024 || cfg.HTTPPort > 65535 || cfg.HTTPSPort < 1024 || cfg.HTTPSPort > 65535 || cfg.MQTTTLSPort < 1024 || cfg.MQTTTLSPort > 65535 {
 		return nil, fmt.Errorf("edge: ports publics invalides (http=%d https=%d mqtt-tls=%d); ports >= 1024 requis", cfg.HTTPPort, cfg.HTTPSPort, cfg.MQTTTLSPort)
+	}
+	if cfg.ChatC2SPublicPort > 0 && (cfg.ChatC2SPublicPort < 1024 || cfg.ChatC2SPublicPort > 65535 || cfg.ChatC2SPublicPort == cfg.HTTPPort || cfg.ChatC2SPublicPort == cfg.HTTPSPort || cfg.ChatC2SPublicPort == cfg.MQTTTLSPort) {
+		return nil, fmt.Errorf("edge: port public c2s Chat invalide ou en conflit: %d", cfg.ChatC2SPublicPort)
 	}
 	if cfg.HTTPPort == cfg.HTTPSPort || cfg.MQTTTLSPort == cfg.HTTPPort || cfg.MQTTTLSPort == cfg.HTTPSPort {
 		return nil, fmt.Errorf("edge: ports publics HTTP/HTTPS/MQTT TLS identiques ou en collision (http=%d https=%d mqtt-tls=%d)", cfg.HTTPPort, cfg.HTTPSPort, cfg.MQTTTLSPort)
@@ -367,28 +388,40 @@ func (m *Manager) EnsureRuntime(ctx context.Context) (RuntimeState, error) {
 	if _, err := ensureEdgeSecret(ctx, m.cfg.Secrets, SecretRefCorvusAdminPassword, 32); err != nil {
 		return state, err
 	}
-	var bridge *CorvusMQTTBridgeConfig
+	var bridge, xmppBridge *CorvusMQTTBridgeConfig
 	if m.cfg.TLSProvider == TLSTerminationCorvus {
 		desired, derr := m.Desired(ctx)
 		if derr != nil {
 			return state, fmt.Errorf("edge: état désiré: %w", derr)
 		}
 		for _, stream := range desired.Streams {
-			if stream.TLS && strings.TrimSpace(stream.BackendHost) != "" && stream.BackendPort > 0 {
-				bridge = &CorvusMQTTBridgeConfig{
-					TargetHost: strings.TrimSpace(stream.BackendHost),
-					TargetPort: stream.BackendPort,
-					ServerName: strings.TrimSpace(stream.BackendServerName),
-				}
-				break
+			if !stream.TLS || strings.TrimSpace(stream.BackendHost) == "" || stream.BackendPort <= 0 {
+				continue
 			}
+			config := &CorvusMQTTBridgeConfig{
+				TargetHost: strings.TrimSpace(stream.BackendHost),
+				TargetPort: stream.BackendPort,
+				ServerName: strings.TrimSpace(stream.BackendServerName),
+			}
+			if stream.IncomingPort == DefaultCorvusXMPPTLSContainerPort {
+				xmppBridge = config
+			} else if bridge == nil {
+				bridge = config
+			}
+		}
+	}
+	xmppClientPort := 0
+	if m.cfg.TLSProvider == TLSTerminationCorvus && m.cfg.ChatC2SForwardPort > 0 {
+		xmppClientPort = m.cfg.ChatC2SPublicPort
+		if xmppClientPort == 0 {
+			xmppClientPort = DefaultCorvusXMPPTLSHostPort
 		}
 	}
 	spec := CorvusContainerSpec(CorvusRuntimeConfig{
 		SetupToken: setupToken, Image: m.cfg.Image,
 		HTTPPort: m.cfg.HTTPPort, HTTPSPort: m.cfg.HTTPSPort,
-		MQTTTLSPort: m.cfg.MQTTTLSPort, TLSProvider: m.cfg.TLSProvider,
-		MQTTBridge: bridge,
+		MQTTTLSPort: m.cfg.MQTTTLSPort, XMPPClientPort: xmppClientPort, TLSProvider: m.cfg.TLSProvider,
+		MQTTBridge: bridge, XMPPBridge: xmppBridge,
 	})
 	fingerprint := runtimeFingerprint(spec, setupToken)
 	existing, hasExisting, err := m.loadRuntimeSetting(ctx)
@@ -477,6 +510,8 @@ func (m *Manager) Desired(ctx context.Context) (EdgeDesired, error) {
 		InternalUpstreamHost: upstreamHost, InternalUpstreamPort: m.ingressPort,
 		TLSProvider: m.cfg.TLSProvider, InternalCAPEM: internalCAPEM,
 		StreamBridgeHost: streamBridgeHost, StreamBridgePort: DefaultCorvusMQTTBridgePort,
+		ChatC2SForwardPort:      m.cfg.ChatC2SForwardPort,
+		ChatBridgePort:          m.cfg.ChatBridgePort,
 		PublicIngressHTTPPort:   outputPort(configPort(m.cfg.PublicIngressHTTPListen)),
 		PublicIngressHTTPSPort:  m.ingressPort,
 		PublicMQTTTLSListenPort: outputPort(configPort(m.cfg.PublicMQTTTLSListen)),

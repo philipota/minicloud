@@ -157,7 +157,7 @@ Permissions RBAC (`internal/rbac/rbac.go:30-33`) et droits effectifs renvoyés p
 
 | Service | Permission requise | Booléen `access` | Backend interne | Configuration serveur (adaptateur) | Portail (même écran) |
 | --- | --- | --- | --- | --- | --- |
-| `chat` | `shared/chat/use` | `canUse` | Snikket/Prosody, HTTP JSON, JID/XMPP | `MINICLOUD_CHAT_BACKEND_URL`, `_BEARER_TOKEN`, `_CA_PEM`, `_DOMAIN` | `/platform/services` → MiniCloud Chat |
+| `chat` | `shared/chat/use` | `canUse` | Stack officielle Snikket (`snikket-server`, `snikket-web-portal`, `snikket-web-proxy`), HTTP JSON, JID/XMPP, TLS direct 5223 | `MINICLOUD_CHAT_EMBEDDED`, `_RESOURCE_UID`, `_DOMAIN`, `_PUBLIC_URL`, `_PORTAL_URL`, `_ADMIN_EMAIL` ou `MINICLOUD_CHAT_BACKEND_URL`, `_BEARER_TOKEN`, `_CA_PEM`, `_DOMAIN` | `/platform/services` → MiniCloud Chat |
 | `meet` | `shared/meet/create` | `canCreate` | Jitsi Meet (Prosody/Jicofo/JVB/web), JWT HS256 | `MINICLOUD_MEET_BACKEND_URL`, `_JWT_SECRET`, `_DOMAIN`, `_PUBLIC_URL`, `_JOIN_BASE_URL`, `_MAX_PARTICIPANTS`, `_DEFAULT_MAX_PARTICIPANTS`, `_BEARER_TOKEN`, `_AUDIENCE`, `_ISSUER`, `_CA_PEM` | `/platform/services` → MiniCloud Meet |
 | `drive` | `shared/drive/use` | `canUse` | Sync-in, HTTP JSON, quota personnel/OIDC | `MINICLOUD_DRIVE_BACKEND_URL`, `_BEARER_TOKEN`, `_CA_PEM` | `/platform/services` → MiniCloud Drive |
 | `vpn` | `shared/vpn/connect` | `canConnect` + `canManageOwn` (même permission) | wg-easy / WireGuard | `MINICLOUD_VPN_BACKEND_URL`, `_ENDPOINT`, `_SERVER_PUBLIC_KEY`, `_DNS`, `_ALLOWED_IPS`, `_MAX_PEERS`, `_KEEPALIVE`, `_BEARER_TOKEN`, `_CA_PEM` | `/platform/services` → MiniCloud VPN |
@@ -177,10 +177,14 @@ travail externe du control plane (`--database tidb-external`).
 
 Précisions utiles :
 
-- **Chat** : compte XMPP/JID, groupes/MUC ; contrat HTTP `PUT /accounts/{id}`,
-  `POST /accounts/{id}/disable`, `DELETE /accounts/{id}`, `GET /health`
-  (`internal/sharedservices/chat.go:9-24`, `internal/sharedservices/adapters.go:71-81`,
-  `internal/sharedservices/http.go:266-292`).
+- **Chat** : compte XMPP/JID canonique, groupes/MUC, provisioning via API admin
+  Snikket officielle ; contrat HTTP `PUT /accounts/{id}`,
+  `POST /accounts/{id}/disable`, `DELETE /accounts/{id}`,
+  `POST /accounts/{id}/credential`, `GET /health` ; route MiniCloud
+  `POST /api/v1/tenants/{tenant}/shared-services/chat/credential` (JID, mot de
+  passe unique, `clientPort: 5223`, `directTls: true`, `portalUrl`, URLs
+  BOSH/WebSocket). Stream public Corvus 5223/TLS direct + SRV XEP-0368 et
+  hôtes `groups.chat`/`share.chat`.
 - **Meet** : durée 5 à 480 min, défaut 60 min ; 20 participants par défaut, limite
   homelab 100 (`internal/sharedservices/meet.go:26-37`). Routes API :
   `POST/GET /shared-services/meet/meetings`, `GET/PATCH/DELETE .../meetings/{uid}`,
