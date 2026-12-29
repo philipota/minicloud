@@ -49,6 +49,24 @@ func makeRelease(t *testing.T, dir, version string) string {
 	return archive
 }
 
+func TestInstalledSidecarPathUsesCurrentRelease(t *testing.T) {
+	prefix := t.TempDir()
+	if got := installedSidecarPath(InstallConfig{Prefix: prefix}); got != "" {
+		t.Fatalf("missing sidecar should return empty, got %q", got)
+	}
+	binDir := filepath.Join(prefix, "current", "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sidecar := filepath.Join(binDir, "minicloud-sidecar")
+	if err := os.WriteFile(sidecar, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := installedSidecarPath(InstallConfig{Prefix: prefix}); got != sidecar {
+		t.Fatalf("sidecar=%q want %q", got, sidecar)
+	}
+}
+
 func TestStateMigrationLogicalExportImportAndUnsupportedModeSwitch(t *testing.T) {
 	ctx := context.Background()
 	srcDir := t.TempDir()

@@ -16,6 +16,7 @@ type Options struct {
 	AppGroup       string
 	SystemdDir     string
 	RuntimeBin     string
+	SidecarBin     string
 	InternalDomain string
 	Runner         local.Runner
 }
@@ -23,6 +24,7 @@ type Options struct {
 func Open(opts Options) (cloudruntime.Runtime, error) {
 	return local.New(local.Config{
 		StateDir: opts.StateDir, SystemdDir: opts.SystemdDir, RuntimeBin: opts.RuntimeBin,
-		OwnerUser: opts.AppUser, OwnerGroup: opts.AppGroup, Runner: opts.Runner, InternalDomain: opts.InternalDomain,
+		SidecarBin: opts.SidecarBin,
+		OwnerUser:  opts.AppUser, OwnerGroup: opts.AppGroup, Runner: opts.Runner, InternalDomain: opts.InternalDomain,
 	})
 }

@@ -351,10 +351,24 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
+// installedSidecarPath returns the stable sidecar path of the current release.
+// When system install runs from a staged minicloudctl (for example through the
+// OpenTofu provider), os.Executable() points at the temporary staging
+// directory which is removed after apply; generated systemd units must
+// reference a stable installed binary instead.
+func installedSidecarPath(cfg InstallConfig) string {
+	sidecar := filepath.Join(cfg.Prefix, "current", "bin", "minicloud-sidecar")
+	if st, err := os.Stat(sidecar); err != nil || st.IsDir() {
+		return ""
+	}
+	return sidecar
+}
+
 func (m *Manager) runtimeFor(cfg InstallConfig) (cloudruntime.Runtime, error) {
 	return backends.Open(backends.Options{
 		StateDir: cfg.StateDir, AppUser: cfg.AppUser, AppGroup: cfg.AppGroup,
 		SystemdDir: cfg.SystemdDir, Runner: m.runner(), InternalDomain: cfg.InternalDomain,
+		SidecarBin: installedSidecarPath(cfg),
 	})
 }
 
