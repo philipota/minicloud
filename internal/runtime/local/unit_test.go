@@ -337,6 +337,26 @@ func TestRenderUnitUsesExplicitPortBindAddress(t *testing.T) {
 	}
 }
 
+func TestRenderUnitMountsOnlyTrustBundleFileWithSharedSELinuxLabel(t *testing.T) {
+	spec := fullUnitSpec()
+	unit, err := renderUnit(unitConfig{
+		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: true, SELinux: true,
+		UID: 1001, GID: 1001, HostPorts: unitHostPorts(),
+		EnvFile: "/state/env", FilesDir: "/state/files", DataDir: "/state/data",
+		Secrets:     buildSecretPlan(spec.ResourceUID, spec),
+		TrustBundle: "/state/pki/trust-bundle.pem",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(unit, "--volume /state/pki/trust-bundle.pem:/etc/minicloud/ca/trust-bundle.pem:ro,z") {
+		t.Fatalf("trust bundle must be mounted as a single shared-label file:\n%s", unit)
+	}
+	if strings.Contains(unit, "--volume /state/pki:/etc/minicloud/ca") {
+		t.Fatalf("PKI parent directory must never be bind-mounted into workloads:\n%s", unit)
+	}
+}
+
 func TestRenderUnitTCPTLSBridgeUsesSidecarBinaryAndTrustBundle(t *testing.T) {
 	spec := fullUnitSpec()
 	spec.DisableIdentitySidecar = true
@@ -362,7 +382,7 @@ func TestRenderUnitTCPTLSBridgeUsesSidecarBinaryAndTrustBundle(t *testing.T) {
 		"--env", "MINICLOUD_TLS_BRIDGE_SERVER_NAME=broker.prod.acme.home.lab",
 		"--env", "MINICLOUD_TLS_BRIDGE_CA_FILE=/etc/minicloud/ca/trust-bundle.pem",
 		"--volume", "/usr/local/bin/minicloud-sidecar:/usr/local/bin/minicloud-sidecar",
-		"--volume", "/state/ca:/etc/minicloud/ca",
+		"--volume", "/state/ca/trust-bundle.pem:/etc/minicloud/ca/trust-bundle.pem:ro",
 		"--entrypoint", "/usr/local/bin/minicloud-sidecar", spec.Image, "tcp-tls",
 		"ExecStart=",
 	})
