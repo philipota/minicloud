@@ -98,13 +98,14 @@
 
 **Interfaces:**
 - Contrat backend `/api/v1/accounts/{id}` + disable/delete/health + auth interne Prosody + endpoint credential.
-- API MiniCloud `POST /api/v1/tenants/{tenant}/shared-services/chat/credential` (retour unique JID/mot de passe/URL), JID canonique.
+- API MiniCloud `POST /api/v1/tenants/{tenant}/shared-services/chat/credential` (retour unique JID/mot de passe/serveur/port 5223/URL), JID canonique.
 - Web Chat public via `https://chat.minicloud.ar-philipot.fr` (Converse/WSS/BOSH), route ingress/edge réelle.
+- **App Android Snikket** : TLS direct c2s public port 5223 via Corvus stream + certificat ACME chat, DNS SRV `_xmpps-client._tcp` -> `0 1 5223 chat.minicloud.ar-philipot.fr`, NAT TCP 5223, auth XMPP réelle (SASL) et test de connexion client.
 
-- [ ] Corriger JID/externalId + support credential dans l'adaptateur.
+- [ ] Corriger JID/externalId + support credential dans l'adaptateur (inclure champs Android Snikket).
 - [ ] Implémenter shim état + pod Prosody/web embarqué, gestion secrets/ports/fichiers.
-- [ ] Bootstrap/env/injection runtime + sidecar subcommand + route ingress/Corvus + portail API/audit.
-- [ ] Tests Go ; prévoir tests XMPP réels + UI portail et déploiement.
+- [ ] Bootstrap/env/injection runtime + sidecar subcommand + route ingress/Corvus + stream TLS 5223 + DNS SRV/OVH + portail API/audit.
+- [ ] Tests Go ; prévoir tests XMPP réels (Converse/WSS + Snikket Android TLS direct 5223) + UI portail et déploiement.
 
 ## Lot 5 — Meet Jitsi
 

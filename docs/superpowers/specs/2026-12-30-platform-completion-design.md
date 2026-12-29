@@ -51,7 +51,13 @@ dans le Drive.
 ### 4. Chat XMPP
 - Backend embarqué calqué sur `vpnbackend` : pod plateforme avec shim Go,
   Prosody (auth HTTP via shim) et client Converse ; connexion publique via
-  `https://chat.minicloud.ar-philipot.fr` (WebSocket/BOSH, pas de 5222/5269 en v1).
+  `https://chat.minicloud.ar-philipot.fr` (WebSocket/BOSH).
+- **App Android Snikket** : accès XMPP c2s public en TLS direct sur le port
+  5223 (XEP-0368), certificat public ACME de `chat.minicloud.ar-philipot.fr`
+  terminé par Corvus puis forwardé vers Prosody interne, DNS SRV
+  `_xmpps-client._tcp.chat.minicloud.ar-philipot.fr -> 0 1 5223 chat.minicloud.ar-philipot.fr`,
+  NAT/pare-feu TCP 5223. Les credentials applicatifs renvoient JID, serveur,
+  port 5223, TLS direct, WebSocket et mot de passe unique/rotation.
 - JID canonique séparé de l'identifiant externe ; mot de passe applicatif
   généré/rotationné et remis une seule fois via API authentifiée.
 
@@ -64,7 +70,7 @@ dans le Drive.
 
 ## Non-goals
 
-- Pas de TURN Jitsi dédié en v1 (fallback UDP 10000), pas d'accès XMPP natif
-  5222/5269 en v1.
+- Pas de TURN Jitsi dédié en v1 (fallback UDP 10000), pas de fédération S2S XMPP
+  5269 en v1 (accès client c2s 5223 TLS direct pour Snikket Android + WSS web).
 - Pas de refonte complète du portail au-delà de la performance, pagination et
   des surfaces demandées.
