@@ -20,6 +20,7 @@ const (
 
 var (
 	uidRE        = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
+	uuidRE       = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 	volumeNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	secretNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 )
@@ -42,8 +43,133 @@ func tlsBridgeName(uid, name string) string       { return "minicloud-" + uid + 
 func podName(uid string) string                   { return "minicloud-" + uid + "-pod" }
 func unitServiceName(uid string) string           { return "minicloud-" + uid + ".service" }
 
+// deploymentNames is the readable, tenant- and service-aware naming scheme for
+// pods, containers, systemd units and volume directories. Specs without
+// deployment metadata keep the legacy UUID-only naming for compatibility.
+type deploymentNames struct {
+	Legacy       bool
+	UID          string
+	Base         string
+	Pod          string
+	App          string
+	MSI          string
+	TLS          string
+	Unit         string
+	DirSlug      string
+	ServiceType  string
+	Tenant       string
+	Service      string
+	Instance     string
+	SecretPrefix string
+}
+
+func sanitizeSegment(value string, max int) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	var b strings.Builder
+	lastDash := false
+	for _, r := range value {
+		ok := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_'
+		if ok {
+			b.WriteRune(r)
+			lastDash = false
+		} else if !lastDash && b.Len() > 0 {
+			b.WriteByte('-')
+			lastDash = true
+		}
+	}
+	out := strings.Trim(b.String(), "-_")
+	if max > 0 && len(out) > max {
+		out = strings.TrimRight(out[:max], "-_")
+	}
+	return out
+}
+
+func shortResourceID(uid string) string {
+	uid = strings.TrimSpace(uid)
+	if uuidRE.MatchString(uid) {
+		return strings.ToLower(uid[:8])
+	}
+	sum := sha256.Sum256([]byte(uid))
+	return hex.EncodeToString(sum[:4])
+}
+
+func deploymentNamesFor(spec cloudruntime.ServiceSpec) deploymentNames {
+	uid := strings.TrimSpace(spec.ResourceUID)
+	if strings.TrimSpace(spec.ServiceType) == "" && strings.TrimSpace(spec.Tenant) == "" && strings.TrimSpace(spec.Service) == "" {
+		base := "minicloud-" + uid
+		return deploymentNames{
+			Legacy: true, UID: uid, Base: base, App: base, Pod: base + "-pod",
+			MSI: base + "-msi", TLS: base + "-tls", Unit: base + ".service", SecretPrefix: uid,
+		}
+	}
+	serviceType := sanitizeSegment(spec.ServiceType, 12)
+	if serviceType == "" {
+		serviceType = "paas"
+	}
+	tenant := sanitizeSegment(spec.Tenant, 24)
+	if tenant == "" {
+		tenant = "default"
+	}
+	service := sanitizeSegment(spec.Service, 24)
+	if service == "" {
+		service = "workload"
+	}
+	instance := sanitizeSegment(spec.Instance, 24)
+	if instance == "" {
+		instance = sanitizeSegment(spec.Name, 24)
+	}
+	if instance == service {
+		instance = ""
+	}
+	short := shortResourceID(uid)
+	slugParts := []string{service}
+	if instance != "" {
+		slugParts = append(slugParts, instance)
+	}
+	slugParts = append(slugParts, short)
+	slug := strings.Join(slugParts, "-")
+	base := "minicloud-" + serviceType + "-" + tenant + "-" + slug
+	return deploymentNames{
+		UID: uid, Base: base, App: base, Pod: base + "-pod", MSI: base + "-msi",
+		TLS: base + "-tls", Unit: base + ".service", DirSlug: slug,
+		ServiceType: serviceType, Tenant: tenant, Service: service, Instance: instance,
+		SecretPrefix: base,
+	}
+}
+
+func (n deploymentNames) workloadSidecar(name string) string {
+	return n.Base + "-" + sanitizeSegment(name, 24)
+}
+
+func (n deploymentNames) bridgeName(name string) string {
+	return n.Base + "-bridge-" + sanitizeSegment(name, 24)
+}
+
+func deploymentLabels(names deploymentNames, uid, role string) []string {
+	labels := []string{
+		"--label", "minicloud.resource=" + uid,
+		"--label", "minicloud.role=" + role,
+	}
+	if !names.Legacy {
+		labels = append(labels,
+			"--label", "minicloud.deployment="+names.Base,
+			"--label", "minicloud.tenant="+names.Tenant,
+			"--label", "minicloud.service.type="+names.ServiceType,
+			"--label", "minicloud.service="+names.Service,
+		)
+		if names.Instance != "" {
+			labels = append(labels, "--label", "minicloud.instance="+names.Instance)
+		}
+	}
+	return labels
+}
+
 func secretName(uid, kind, id string) string {
-	candidate := "minicloud-" + uid + "-" + kind + "-" + id
+	prefix := uid
+	if !strings.HasPrefix(prefix, "minicloud-") {
+		prefix = "minicloud-" + prefix
+	}
+	candidate := prefix + "-" + kind + "-" + id
 	if len(candidate) <= maxSecretNameLen && secretNameRE.MatchString(candidate) {
 		return candidate
 	}

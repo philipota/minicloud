@@ -98,3 +98,50 @@ func TestValidateLocalSpecRejectsUnsafePathsAndVolumeNames(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDeploymentNamesAreReadableTenantAndServiceAware(t *testing.T) {
+	spec := cloudruntime.ServiceSpec{
+		ResourceUID: "0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d",
+		Name:        "Homelab DB",
+		Tenant:      "Homelab",
+		ServiceType: "PaaS",
+		Service:     "PostgreSQL",
+		Instance:    "Homelab DB",
+	}
+	names := deploymentNamesFor(spec)
+	if names.Legacy || names.Base != "minicloud-paas-homelab-postgresql-homelab-db-0193f4c2" {
+		t.Fatalf("names=%+v", names)
+	}
+	if names.Pod != names.Base+"-pod" || names.App != names.Base || names.MSI != names.Base+"-msi" || names.TLS != names.Base+"-tls" || names.Unit != names.Base+".service" {
+		t.Fatalf("derived names=%+v", names)
+	}
+	dir := "pods/paas/homelab/postgresql-homelab-db-0193f4c2"
+	if names.DirSlug != "postgresql-homelab-db-0193f4c2" || dir == "" {
+		t.Fatalf("slug=%q", names.DirSlug)
+	}
+	labels := strings.Join(deploymentLabels(names, spec.ResourceUID, "app"), " ")
+	for _, want := range []string{
+		"minicloud.resource=0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d",
+		"minicloud.role=app",
+		"minicloud.deployment=" + names.Base,
+		"minicloud.tenant=homelab",
+		"minicloud.service.type=paas",
+		"minicloud.service=postgresql",
+		"minicloud.instance=homelab-db",
+	} {
+		if !strings.Contains(labels, want) {
+			t.Fatalf("labels missing %q: %s", want, labels)
+		}
+	}
+	// Duplicate service/instance segment is collapsed for readability.
+	dup := spec
+	dup.Service, dup.Instance = "broker", "broker"
+	if got := deploymentNamesFor(dup).DirSlug; got != "broker-0193f4c2" {
+		t.Fatalf("duplicate slug=%q", got)
+	}
+	// Non-UUID platform identifiers keep a deterministic short hash.
+	edge := cloudruntime.ServiceSpec{ResourceUID: "platform-edge-corvus", Name: "MiniCloud Edge Corvus", Tenant: "global", ServiceType: "platform", Service: "edge", Instance: "corvus"}
+	if got := deploymentNamesFor(edge).Base; got != "minicloud-platform-global-edge-corvus-4e5ab096" {
+		t.Fatalf("edge base=%q", got)
+	}
+}

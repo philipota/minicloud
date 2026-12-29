@@ -139,3 +139,85 @@ func TestDeleteRemovesLegacyArtifacts(t *testing.T) {
 		t.Fatalf("podman pod not removed:\n%s", runner.joined())
 	}
 }
+
+func TestEnsureMigratesLegacyUUIDLayoutToReadablePodsLayout(t *testing.T) {
+	runner := &fakeRunner{}
+	d, dir := newTestDriver(t, "", "", runner)
+	uid := "11111111-1111-7111-8111-111111111111"
+	oldUnitPath, oldResDir := writeLegacyResource(t, dir, uid)
+	spec := cloudruntime.ServiceSpec{
+		ResourceUID: uid, Name: "orders",
+		Tenant: "acme", ServiceType: "paas", Service: "postgresql", Instance: "orders",
+		Image:     "docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57",
+		SecretEnv: map[string]string{"TOKEN": "new"},
+		Ports:     []cloudruntime.Port{{Name: "postgres", ContainerPort: 5432}},
+		Volumes:   []cloudruntime.Volume{{Name: "data", ContainerPath: "/var/lib/postgresql/data"}},
+	}
+	obs, err := d.Ensure(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := deploymentNamesFor(spec)
+	if filepath.Base(obs.Unit) != names.Unit {
+		t.Fatalf("unit=%q want=%q", obs.Unit, names.Unit)
+	}
+	if !runner.hasCall(systemctlLine("disable", "--now", "minicloud-"+uid+".service")) {
+		t.Fatalf("legacy unit not disabled:\n%s", runner.joined())
+	}
+	if _, err := os.Stat(oldUnitPath); !os.IsNotExist(err) {
+		t.Fatalf("legacy unit still exists: %v", err)
+	}
+	if !runner.hasCall("/usr/bin/podman pod rm -f minicloud-" + uid + "-pod") {
+		t.Fatalf("legacy pod not removed:\n%s", runner.joined())
+	}
+	if _, err := os.Stat(oldResDir); !os.IsNotExist(err) {
+		t.Fatalf("legacy UUID directory not removed after migration: %v", err)
+	}
+	newDir := d.resourceDirFor(names)
+	if raw := readFile(t, filepath.Join(newDir, "volumes", "data", "orders.txt")); raw != "keep" {
+		t.Fatalf("data altered across legacy->readable migration: %q", raw)
+	}
+	if !runner.hasCall(systemctlLine("enable", "--now", names.Unit)) {
+		t.Fatalf("new readable unit not started:\n%s", runner.joined())
+	}
+	if _, ok := runner.secrets[names.Base+"-env-TOKEN"]; !ok {
+		t.Fatalf("readable secret prefix not used: %v", runner.secrets)
+	}
+}
+
+func TestEnsureMigratesOrphanLegacyDirectory(t *testing.T) {
+	runner := &fakeRunner{}
+	d, dir := newTestDriver(t, "", "", runner)
+	uid := "22222222-2222-7222-8222-222222222222"
+	legacyDir := filepath.Join(dir, "resources", uid)
+	if err := os.MkdirAll(filepath.Join(legacyDir, "data", "data"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacyDir, "data", "data", "orders.txt"), []byte("orphan-keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	spec := cloudruntime.ServiceSpec{
+		ResourceUID: uid, Name: "orders",
+		Tenant: "acme", ServiceType: "paas", Service: "postgresql", Instance: "orders",
+		Image:   "docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57",
+		Ports:   []cloudruntime.Port{{Name: "postgres", ContainerPort: 5432}},
+		Volumes: []cloudruntime.Volume{{Name: "data", ContainerPath: "/var/lib/postgresql/data"}},
+	}
+	if _, err := d.Ensure(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	names := deploymentNamesFor(spec)
+	if !runner.hasCall(systemctlLine("disable", "--now", "minicloud-"+uid+".service")) {
+		t.Fatalf("orphan legacy unit not disabled:\n%s", runner.joined())
+	}
+	if !runner.hasCall("/usr/bin/podman pod rm -f minicloud-" + uid + "-pod") {
+		t.Fatalf("orphan legacy pod not removed:\n%s", runner.joined())
+	}
+	if _, err := os.Stat(legacyDir); !os.IsNotExist(err) {
+		t.Fatalf("orphan legacy directory still exists: %v", err)
+	}
+	newDir := d.resourceDirFor(names)
+	if raw := readFile(t, filepath.Join(newDir, "volumes", "data", "orders.txt")); raw != "orphan-keep" {
+		t.Fatalf("orphan data not migrated: %q", raw)
+	}
+}

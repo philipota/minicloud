@@ -282,6 +282,9 @@ func TestContainerAppSecretsEnvAndFileMounts(t *testing.T) {
 	if last.Image != "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea" || last.WorkingDir != "/app" || last.User != "1000:1000" {
 		t.Fatalf("spec=%+v", last)
 	}
+	if last.Tenant != ten.Name || last.ServiceType != "paas" || last.Service != "container-app" || last.Instance != "web" {
+		t.Fatalf("deployment metadata=%q/%q/%q/%q", last.Tenant, last.ServiceType, last.Service, last.Instance)
+	}
 	if last.Env["APP_ENV"] != "prod" || last.SecretEnv["DB_PASSWORD"] != "db-secret-value" {
 		t.Fatalf("env=%v secrets=%v", last.Env, last.SecretEnv)
 	}
@@ -561,5 +564,30 @@ func TestProvidersPublishStableInternalHostAndURL(t *testing.T) {
 	}
 	if out["host"] != "127.0.0.1" || out["port"] == nil {
 		t.Fatalf("legacy host/port outputs must remain compatible: %v", out)
+	}
+}
+
+func TestSimpleProviderDeploymentMetadataIsReadable(t *testing.T) {
+	cat, rsvc, _, rt, _ := setup(t)
+	rtType, err := cat.Get("sql", "postgresql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid, _ := domain.NewUID()
+	r := domain.Resource{
+		UID: uid, Name: "orders", Provider: "sql", Type: "postgresql",
+		Tenant: "acme", TenantUID: "t1", Plan: rtType.Plans[0].Name,
+		Spec: json.RawMessage(`{"storageGb":10}`),
+	}
+	prov, _ := rsvc.Provider("sql", "postgresql")
+	if _, _, _, err := prov.Apply(context.Background(), domain.Operation{UID: "op"}, r); err != nil {
+		t.Fatal(err)
+	}
+	if len(rt.specs) == 0 {
+		t.Fatal("runtime not used")
+	}
+	last := rt.specs[len(rt.specs)-1]
+	if last.Tenant != "acme" || last.ServiceType != "paas" || last.Service != "postgresql" || last.Instance != "orders" {
+		t.Fatalf("deployment metadata=%q/%q/%q/%q", last.Tenant, last.ServiceType, last.Service, last.Instance)
 	}
 }

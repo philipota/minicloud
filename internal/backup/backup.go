@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"filippo.io/age"
@@ -279,6 +280,85 @@ func safeJoin(root, name string) (string, error) {
 	return target, nil
 }
 
+// readableDeploymentDir returns the state-relative deployment directory for a
+// file stored in the tenant/service-aware pods/<type>/<tenant>/<slug>/ layout.
+func readableDeploymentDir(rel string) (string, bool) {
+	rel = strings.TrimPrefix(filepath.ToSlash(rel), "./")
+	parts := strings.Split(rel, "/")
+	if len(parts) < 5 || parts[0] != "pods" {
+		return "", false
+	}
+	for _, segment := range parts[1:4] {
+		if segment == "" || segment == "." || segment == ".." {
+			return "", false
+		}
+	}
+	return strings.Join(parts[:4], "/") + "/", true
+}
+
+func readableResourceMetaPrefix(rel string) (string, bool) {
+	prefix, ok := readableDeploymentDir(rel)
+	if !ok {
+		return "", false
+	}
+	if strings.TrimPrefix(filepath.ToSlash(rel), "./") != prefix+"resource.json" {
+		return "", false
+	}
+	return prefix, true
+}
+
+func readableResourceUID(raw []byte) string {
+	var meta struct {
+		UID string `json:"uid"`
+	}
+	if json.Unmarshal(raw, &meta) != nil {
+		return ""
+	}
+	return strings.TrimSpace(meta.UID)
+}
+
+// readableDeploymentForUIDInState resolves the current readable deployment
+// directory for uid, so selective restore follows renames/migrations instead
+// of resurrecting an obsolete name.
+func readableDeploymentForUIDInState(stateDir, uid string) string {
+	matches, _ := filepath.Glob(filepath.Join(stateDir, "pods", "*", "*", "*", "resource.json"))
+	sort.Strings(matches)
+	for _, metaPath := range matches {
+		raw, err := os.ReadFile(metaPath)
+		if err != nil || readableResourceUID(raw) != uid {
+			continue
+		}
+		rel, err := filepath.Rel(stateDir, filepath.Dir(metaPath))
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+			continue
+		}
+		return filepath.ToSlash(rel) + "/"
+	}
+	return ""
+}
+
+// selectiveResourceTarget maps a snapshot file to its restore destination for
+// a single-resource restore. Legacy resources/<uid>/ files keep their historic
+// layout; readable deployments restore in place (or into the current renamed
+// deployment), keeping current metadata when the deployment name changed.
+func selectiveResourceTarget(rel, uid, legacyPrefix, snapshotDeployment, currentDeployment string) (targetRel string, skip bool, ok bool) {
+	rel = strings.TrimPrefix(filepath.ToSlash(rel), "./")
+	if strings.HasPrefix(rel, legacyPrefix) {
+		return "resources/" + uid + "/" + strings.TrimPrefix(rel, legacyPrefix), false, true
+	}
+	if snapshotDeployment != "" && strings.HasPrefix(rel, snapshotDeployment) {
+		targetDir := currentDeployment
+		if targetDir == "" {
+			targetDir = snapshotDeployment
+		}
+		if targetDir != snapshotDeployment && rel == snapshotDeployment+"resource.json" {
+			return "", true, true
+		}
+		return targetDir + strings.TrimPrefix(rel, snapshotDeployment), false, true
+	}
+	return "", false, false
+}
+
 func Restore(ctx context.Context, archivePath, stateDir, passphraseFile, resourceUID string) error {
 	if !validResourceUID(resourceUID) {
 		return fmt.Errorf("identifiant de ressource invalide: %q", resourceUID)
@@ -422,6 +502,35 @@ func Restore(ctx context.Context, archivePath, stateDir, passphraseFile, resourc
 		}
 		return os.Rename(tmpName, dst)
 	}
+	deploymentPrefix := ""
+	currentDeployment := ""
+	legacyPrefix := "resources/" + resourceUID + "/"
+	if resourceUID != "" {
+		metaRels := make([]string, 0)
+		for rel := range manifest.Files {
+			if _, ok := readableResourceMetaPrefix(rel); ok {
+				metaRels = append(metaRels, rel)
+			}
+		}
+		sort.Strings(metaRels)
+		for _, rel := range metaRels {
+			src, err := safeJoin(tmp, rel)
+			if err != nil {
+				return err
+			}
+			raw, err := os.ReadFile(src)
+			if err != nil {
+				return err
+			}
+			if readableResourceUID(raw) == resourceUID {
+				deploymentPrefix, _ = readableDeploymentDir(rel)
+				break
+			}
+		}
+		if deploymentPrefix != "" {
+			currentDeployment = readableDeploymentForUIDInState(stateDir, resourceUID)
+		}
+	}
 	for rel := range manifest.Files {
 		if rel == "state.logical.json" {
 			continue
@@ -431,13 +540,11 @@ func Restore(ctx context.Context, archivePath, stateDir, passphraseFile, resourc
 			return err
 		}
 		if resourceUID != "" {
-			prefix := "resources/" + resourceUID + "/"
-			if !strings.HasPrefix(rel, prefix) {
+			targetRel, skip, ok := selectiveResourceTarget(rel, resourceUID, legacyPrefix, deploymentPrefix, currentDeployment)
+			if !ok || skip {
 				continue
 			}
-			// retirer le préfixe resources/<uid>/ pour restaurer le sous-dossier
-			targetRel := strings.TrimPrefix(rel, "resources/"+resourceUID+"/")
-			dst, err := safeJoin(filepath.Join(stateDir, "resources", resourceUID), targetRel)
+			dst, err := safeJoin(stateDir, targetRel)
 			if err != nil {
 				return err
 			}

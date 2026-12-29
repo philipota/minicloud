@@ -626,13 +626,47 @@ func RestoreSnapshot(ctx context.Context, repoDir, passphraseFile, snapshotID, s
 		return err
 	}
 	defer os.RemoveAll(stage)
+	deploymentPrefix := ""
+	currentDeployment := ""
+	legacyPrefix := "resources/" + resourceUID + "/"
+	if resourceUID != "" {
+		metaFiles := make([]SnapshotFile, 0)
+		for _, file := range snap.Files {
+			if _, ok := readableResourceMetaPrefix(file.Path); ok {
+				metaFiles = append(metaFiles, file)
+			}
+		}
+		sort.Slice(metaFiles, func(i, j int) bool { return metaFiles[i].Path < metaFiles[j].Path })
+		for _, file := range metaFiles {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := r.reconstructFile(ctx, file, stage); err != nil {
+				return err
+			}
+			raw, err := os.ReadFile(filepath.Join(stage, filepath.FromSlash(file.Path)))
+			if err != nil {
+				return err
+			}
+			if readableResourceUID(raw) == resourceUID {
+				deploymentPrefix, _ = readableDeploymentDir(file.Path)
+				break
+			}
+		}
+		if deploymentPrefix != "" {
+			currentDeployment = readableDeploymentForUIDInState(stateDir, resourceUID)
+		}
+	}
 	selected := make([]SnapshotFile, 0, len(snap.Files))
 	for _, file := range snap.Files {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if resourceUID != "" && !strings.HasPrefix(file.Path, "resources/"+resourceUID+"/") {
-			continue
+		if resourceUID != "" {
+			_, _, ok := selectiveResourceTarget(file.Path, resourceUID, legacyPrefix, deploymentPrefix, currentDeployment)
+			if !ok {
+				continue
+			}
 		}
 		selected = append(selected, file)
 		if err := r.reconstructFile(ctx, file, stage); err != nil {
@@ -674,8 +708,14 @@ func RestoreSnapshot(ctx context.Context, repoDir, passphraseFile, snapshotID, s
 		src := filepath.Join(stage, filepath.FromSlash(file.Path))
 		var dst string
 		if resourceUID != "" {
-			targetRel := strings.TrimPrefix(file.Path, "resources/"+resourceUID+"/")
-			dst = filepath.Join(stateDir, "resources", resourceUID, filepath.FromSlash(targetRel))
+			targetRel, skip, ok := selectiveResourceTarget(file.Path, resourceUID, legacyPrefix, deploymentPrefix, currentDeployment)
+			if !ok || skip {
+				continue
+			}
+			dst, err = safeJoin(stateDir, targetRel)
+			if err != nil {
+				return err
+			}
 		} else {
 			dst = filepath.Join(stateDir, filepath.FromSlash(file.Path))
 			if isProtectedTargetConfig(file.Path) && fileExistsPath(dst) {

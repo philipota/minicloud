@@ -85,6 +85,15 @@ type resourceMeta struct {
 	Unit          string         `json:"unit"`
 	Ports         map[string]int `json:"ports"`
 	ContainerName string         `json:"containerName,omitempty"`
+	PodName       string         `json:"podName,omitempty"`
+	Legacy        bool           `json:"legacy,omitempty"`
+	BaseName      string         `json:"baseName,omitempty"`
+	Slug          string         `json:"slug,omitempty"`
+	ServiceType   string         `json:"serviceType,omitempty"`
+	Tenant        string         `json:"tenant,omitempty"`
+	Service       string         `json:"service,omitempty"`
+	Instance      string         `json:"instance,omitempty"`
+	DataDirName   string         `json:"dataDirName,omitempty"`
 	SecretNames   []string       `json:"secretNames,omitempty"`
 	Runtime       string         `json:"runtime,omitempty"`
 }
@@ -127,6 +136,9 @@ func New(cfg Config) (*Driver, error) {
 	if rootless && owner.UID != os.Geteuid() {
 		return nil, fmt.Errorf("podman rootless exige que --app-user corresponde au compte courant (%d), reçu %d", os.Geteuid(), owner.UID)
 	}
+	if err := os.MkdirAll(filepath.Join(cfg.StateDir, "pods"), 0o700); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(filepath.Join(cfg.StateDir, "resources"), 0o700); err != nil {
 		return nil, err
 	}
@@ -148,11 +160,48 @@ func New(cfg Config) (*Driver, error) {
 	}, nil
 }
 
-func (d *Driver) resourceDir(uid string) (string, error) {
+func (d *Driver) legacyResourceDir(uid string) (string, error) {
 	if !uidRE.MatchString(uid) {
 		return "", fmt.Errorf("resource uid invalide: %q", uid)
 	}
 	return filepath.Join(d.cfg.StateDir, "resources", uid), nil
+}
+
+func (d *Driver) resourceDirFor(names deploymentNames) string {
+	if names.Legacy {
+		return filepath.Join(d.cfg.StateDir, "resources", names.UID)
+	}
+	return filepath.Join(d.cfg.StateDir, "pods", names.ServiceType, names.Tenant, names.DirSlug)
+}
+
+func namesFromMeta(meta resourceMeta) deploymentNames {
+	if meta.Legacy || meta.BaseName == "" {
+		return deploymentNamesFor(cloudruntime.ServiceSpec{ResourceUID: meta.UID})
+	}
+	base := meta.BaseName
+	names := deploymentNames{
+		UID: meta.UID, Base: base, App: base, Pod: base + "-pod", MSI: base + "-msi",
+		TLS: base + "-tls", Unit: base + ".service", DirSlug: meta.Slug,
+		ServiceType: meta.ServiceType, Tenant: meta.Tenant, Service: meta.Service,
+		Instance: meta.Instance, SecretPrefix: base,
+	}
+	if meta.PodName != "" {
+		names.Pod = meta.PodName
+	}
+	if meta.ContainerName != "" {
+		names.App = meta.ContainerName
+	}
+	if meta.Unit != "" {
+		names.Unit = filepath.Base(meta.Unit)
+	}
+	return names
+}
+
+func dataRootNameFor(names deploymentNames) string {
+	if names.Legacy {
+		return "data"
+	}
+	return "volumes"
 }
 
 func (d *Driver) systemctl(ctx context.Context, args ...string) ([]byte, error) {
@@ -162,21 +211,60 @@ func (d *Driver) systemctl(ctx context.Context, args ...string) ([]byte, error) 
 	return d.cfg.Runner.Run(ctx, "systemctl", args...)
 }
 
+func (d *Driver) findMetaByUID(uid string) (resourceMeta, string, bool, error) {
+	if !uidRE.MatchString(uid) {
+		return resourceMeta{}, "", false, fmt.Errorf("resource uid invalide: %q", uid)
+	}
+	matches, _ := filepath.Glob(filepath.Join(d.cfg.StateDir, "pods", "*", "*", "*", "resource.json"))
+	sort.Strings(matches)
+	for _, metaPath := range matches {
+		raw, err := os.ReadFile(metaPath)
+		if err != nil {
+			continue
+		}
+		var meta resourceMeta
+		if json.Unmarshal(raw, &meta) != nil {
+			continue
+		}
+		if meta.UID == uid {
+			if meta.ContainerName == "" {
+				meta.ContainerName = namesFromMeta(meta).App
+			}
+			return meta, filepath.Dir(metaPath), true, nil
+		}
+	}
+	legacyPath := filepath.Join(d.cfg.StateDir, "resources", uid, "resource.json")
+	raw, err := os.ReadFile(legacyPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return resourceMeta{}, "", false, nil
+		}
+		return resourceMeta{}, "", false, err
+	}
+	var meta resourceMeta
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		return resourceMeta{}, "", false, err
+	}
+	if meta.UID == "" {
+		meta.UID = uid
+	}
+	if meta.ContainerName == "" {
+		meta.ContainerName = namesFromMeta(meta).App
+	}
+	return meta, filepath.Dir(legacyPath), true, nil
+}
+
 func (d *Driver) loadMeta(uid string) (resourceMeta, string, error) {
-	resDir, err := d.resourceDir(uid)
+	meta, resDir, ok, err := d.findMetaByUID(uid)
 	if err != nil {
 		return resourceMeta{}, "", err
 	}
-	var meta resourceMeta
-	raw, err := os.ReadFile(filepath.Join(resDir, "resource.json"))
-	if err != nil {
-		return resourceMeta{}, resDir, err
-	}
-	if err := json.Unmarshal(raw, &meta); err != nil {
-		return resourceMeta{}, resDir, err
-	}
-	if meta.ContainerName == "" {
-		meta.ContainerName = containerName(uid)
+	if !ok {
+		legacy, legacyErr := d.legacyResourceDir(uid)
+		if legacyErr != nil {
+			return resourceMeta{}, "", legacyErr
+		}
+		return resourceMeta{}, legacy, os.ErrNotExist
 	}
 	return meta, resDir, nil
 }
@@ -274,10 +362,14 @@ func (d *Driver) HostLoopbackHost() string {
 }
 
 func (d *Driver) PodHost(uid string) string {
-	if !uidRE.MatchString(strings.TrimSpace(uid)) {
+	uid = strings.TrimSpace(uid)
+	if !uidRE.MatchString(uid) {
 		return ""
 	}
-	return podName(strings.TrimSpace(uid))
+	if meta, _, err := d.loadMeta(uid); err == nil && meta.PodName != "" {
+		return meta.PodName
+	}
+	return podName(uid)
 }
 
 func (d *Driver) volumeOwnerFor(spec cloudruntime.ServiceSpec) account.Owner {
@@ -306,30 +398,91 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	if err := d.validateRootlessHostPorts(spec); err != nil {
 		return cloudruntime.ObservedState{}, err
 	}
-	resDir, err := d.resourceDir(spec.ResourceUID)
+	names := deploymentNamesFor(spec)
+	resDir := d.resourceDirFor(names)
+	unitPath := filepath.Join(d.cfg.SystemdDir, names.Unit)
+	oldMeta, oldResDir, found, err := d.findMetaByUID(spec.ResourceUID)
 	if err != nil {
 		return cloudruntime.ObservedState{}, err
 	}
-	oldMeta, _, loadErr := d.loadMeta(spec.ResourceUID)
+	if !found {
+		legacyDir := filepath.Join(d.cfg.StateDir, "resources", spec.ResourceUID)
+		if st, statErr := os.Stat(legacyDir); statErr == nil && st.IsDir() {
+			// Legacy directory left without resource.json: still clean the
+			// historical unit/pod and migrate preserved data to the readable
+			// layout (or reuse it for legacy specs).
+			found = true
+			oldResDir = legacyDir
+			oldMeta = resourceMeta{
+				UID: spec.ResourceUID, Name: spec.Name, Image: spec.Image,
+				Unit:          filepath.Join(d.cfg.SystemdDir, unitServiceName(spec.ResourceUID)),
+				ContainerName: containerName(spec.ResourceUID), PodName: podName(spec.ResourceUID),
+			}
+		}
+	}
 	var oldSecretNames []string
-	if loadErr == nil {
+	if found {
 		oldSecretNames = oldMeta.SecretNames
-	} else if !errors.Is(loadErr, os.ErrNotExist) {
-		return cloudruntime.ObservedState{}, loadErr
-	}
-	unitPath := filepath.Join(d.cfg.SystemdDir, unitServiceName(spec.ResourceUID))
-	if loadErr == nil && oldMeta.Runtime != localRuntimeName {
-		_, _ = d.systemctl(ctx, "disable", "--now", unitServiceName(spec.ResourceUID))
-		if oldMeta.Unit != "" && oldMeta.Unit != unitPath && filepath.Base(oldMeta.Unit) == unitServiceName(spec.ResourceUID) {
-			_ = os.Remove(oldMeta.Unit)
+		oldNames := namesFromMeta(oldMeta)
+		oldUnitBase := oldNames.Unit
+		if oldMeta.Unit != "" {
+			oldUnitBase = filepath.Base(oldMeta.Unit)
 		}
-		for _, rel := range []string{"bundle", "rootfs", "run.sh"} {
-			_ = os.RemoveAll(filepath.Join(resDir, filepath.FromSlash(rel)))
+		needRename := oldResDir != resDir || oldNames.Base != names.Base || oldUnitBase != names.Unit || oldNames.Pod != names.Pod
+		if needRename || oldMeta.Runtime != localRuntimeName {
+			_, _ = d.systemctl(ctx, "disable", "--now", oldUnitBase)
+			if oldMeta.Unit != "" && oldMeta.Unit != unitPath {
+				_ = os.Remove(oldMeta.Unit)
+			}
+			if oldUnitBase != names.Unit {
+				_ = os.Remove(filepath.Join(d.cfg.SystemdDir, oldUnitBase))
+			}
+			if oldNames.Pod != "" {
+				_, _ = d.cfg.Runner.Run(ctx, d.cfg.RuntimeBin, "pod", "rm", "-f", oldNames.Pod)
+			}
+			if oldNames.App != "" && oldNames.App != names.App {
+				_, _ = d.cfg.Runner.Run(ctx, d.cfg.RuntimeBin, "rm", "-f", oldNames.App)
+			}
+			if oldMeta.Runtime != localRuntimeName {
+				for _, rel := range []string{"bundle", "rootfs", "run.sh"} {
+					_ = os.RemoveAll(filepath.Join(oldResDir, filepath.FromSlash(rel)))
+				}
+			}
+			if oldResDir != "" && oldResDir != resDir {
+				oldDataRoot := filepath.Join(oldResDir, dataRootNameFor(oldNames))
+				newDataRoot := filepath.Join(resDir, dataRootNameFor(names))
+				if st, statErr := os.Stat(oldDataRoot); statErr == nil && st.IsDir() {
+					if err := os.MkdirAll(filepath.Dir(newDataRoot), 0o700); err != nil {
+						return cloudruntime.ObservedState{}, err
+					}
+					if _, newErr := os.Stat(newDataRoot); errors.Is(newErr, os.ErrNotExist) {
+						if err := os.Rename(oldDataRoot, newDataRoot); err != nil {
+							return cloudruntime.ObservedState{}, err
+						}
+					} else {
+						entries, readErr := os.ReadDir(oldDataRoot)
+						if readErr != nil {
+							return cloudruntime.ObservedState{}, readErr
+						}
+						for _, entry := range entries {
+							src := filepath.Join(oldDataRoot, entry.Name())
+							dst := filepath.Join(newDataRoot, entry.Name())
+							if _, statErr := os.Stat(dst); errors.Is(statErr, os.ErrNotExist) {
+								if err := os.Rename(src, dst); err != nil {
+									return cloudruntime.ObservedState{}, err
+								}
+							}
+						}
+					}
+				}
+				_ = os.RemoveAll(oldResDir)
+			}
 		}
 	}
+	dataDirName := dataRootNameFor(names)
 	secretDir := filepath.Join(resDir, "secrets")
 	filesDir := filepath.Join(resDir, "files")
-	dataDir := filepath.Join(resDir, "data")
+	dataDir := filepath.Join(resDir, dataDirName)
 	for _, dir := range []string{resDir, dataDir} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return cloudruntime.ObservedState{}, err
@@ -454,7 +607,7 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 			return cloudruntime.ObservedState{}, err
 		}
 	}
-	plan := buildSecretPlan(spec.ResourceUID, spec)
+	plan := buildSecretPlan(names.SecretPrefix, spec)
 	secretNames, err := d.applySecrets(ctx, resDir, spec.ResourceUID, plan, oldSecretNames)
 	if err != nil {
 		return cloudruntime.ObservedState{}, err
@@ -535,9 +688,9 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		UID: uid, GID: gid, OwnerUID: d.owner.UID, OwnerGID: d.owner.GID, HostPorts: hostPorts,
 		EnvFile:  envFile,
 		FilesDir: filesDir, DataDir: dataDir, MSIDir: msiDir, SidecarBinary: sidecarBin, TrustBundle: d.trustBundle,
-		PodName: podName(spec.ResourceUID), SidecarName: sidecarName(spec.ResourceUID), Secrets: plan,
+		PodName: names.Pod, SidecarName: names.MSI, Secrets: plan,
 		TLSEnabled: tlsEnabled, TLSConfigPath: tlsConfigPath, TLSCertDir: tlsCertDir,
-		TLSName:    tlsSidecarName(spec.ResourceUID),
+		TLSName:    names.TLS,
 		LiveTLSDir: liveTLSDir, LiveTLSDirIn: liveTLSContainerDir,
 	})
 	if err != nil {
@@ -551,8 +704,10 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	}
 	meta := resourceMeta{
 		UID: spec.ResourceUID, Name: spec.Name, Image: spec.Image, Unit: unitPath,
-		Ports: hostPorts, ContainerName: containerName(spec.ResourceUID), SecretNames: secretNames,
-		Runtime: localRuntimeName,
+		Ports: hostPorts, ContainerName: names.App, PodName: names.Pod,
+		Legacy: names.Legacy, BaseName: names.Base, Slug: names.DirSlug, ServiceType: names.ServiceType,
+		Tenant: names.Tenant, Service: names.Service, Instance: names.Instance,
+		DataDirName: dataDirName, SecretNames: secretNames, Runtime: localRuntimeName,
 	}
 	metaRaw, _ := json.MarshalIndent(meta, "", "  ")
 	metaPath := filepath.Join(resDir, "resource.json")
@@ -596,16 +751,14 @@ func (d *Driver) Observe(ctx context.Context, resourceUID string) (cloudruntime.
 // Restart restarts the systemd unit of an existing resource without applying a
 // new specification (used by edge backup restore).
 func (d *Driver) Restart(ctx context.Context, resourceUID string) error {
-	if _, err := d.resourceDir(resourceUID); err != nil {
-		return err
-	}
 	meta, _, err := d.loadMeta(resourceUID)
 	if err != nil {
 		return err
 	}
+	names := namesFromMeta(meta)
 	unit := strings.TrimSpace(meta.Unit)
 	if unit == "" {
-		unit = filepath.Join(d.cfg.SystemdDir, unitServiceName(resourceUID))
+		unit = filepath.Join(d.cfg.SystemdDir, names.Unit)
 	}
 	if out, err := d.systemctl(ctx, "restart", filepath.Base(unit)); err != nil {
 		return fmt.Errorf("systemctl restart: %w: %s", err, strings.TrimSpace(string(out)))
@@ -623,7 +776,8 @@ func (d *Driver) Delete(ctx context.Context, resourceUID string) error {
 	} else if err != nil {
 		return err
 	}
-	serviceName := unitServiceName(resourceUID)
+	names := namesFromMeta(meta)
+	serviceName := names.Unit
 	unitPath := meta.Unit
 	if unitPath == "" || filepath.Base(unitPath) != serviceName {
 		unitPath = filepath.Join(d.cfg.SystemdDir, serviceName)
@@ -633,7 +787,7 @@ func (d *Driver) Delete(ctx context.Context, resourceUID string) error {
 		return err
 	}
 	_, _ = d.systemctl(ctx, "daemon-reload")
-	_, _ = d.cfg.Runner.Run(ctx, d.cfg.RuntimeBin, "pod", "rm", "-f", podName(resourceUID))
+	_, _ = d.cfg.Runner.Run(ctx, d.cfg.RuntimeBin, "pod", "rm", "-f", names.Pod)
 	if certDir, cerr := msipkg.CertDir(d.cfg.StateDir, resourceUID); cerr == nil {
 		_ = os.RemoveAll(certDir)
 	}
@@ -642,13 +796,13 @@ func (d *Driver) Delete(ctx context.Context, resourceUID string) error {
 	}
 	d.removeSecrets(ctx, resourceUID, meta.SecretNames)
 	_ = d.ports.Release(resourceUID)
-	return removeResourceStatePreservingData(resDir)
+	return removeResourceStatePreservingData(resDir, dataRootNameFor(names))
 }
 
 // removeResourceStatePreservingData removes runtime metadata, units, secrets,
 // and temporary files while preserving the persistent data directory. Volumes
 // remain available for explicit operator cleanup or a later re-creation.
-func removeResourceStatePreservingData(resDir string) error {
+func removeResourceStatePreservingData(resDir, keepDir string) error {
 	entries, err := os.ReadDir(resDir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -656,8 +810,11 @@ func removeResourceStatePreservingData(resDir string) error {
 	if err != nil {
 		return err
 	}
+	if keepDir == "" {
+		keepDir = "data"
+	}
 	for _, entry := range entries {
-		if entry.Name() == "data" {
+		if entry.Name() == keepDir {
 			continue
 		}
 		if err := os.RemoveAll(filepath.Join(resDir, entry.Name())); err != nil {
@@ -691,15 +848,20 @@ func (d *Driver) Logs(ctx context.Context, resourceUID string, lines int) ([]str
 // runner out-of-band and referenced by key in argv, so secrets never appear
 // in command arguments.
 func (d *Driver) Exec(ctx context.Context, resourceUID string, command []string, env map[string]string, stdin []byte) ([]byte, error) {
-	if _, err := d.resourceDir(resourceUID); err != nil {
+	if _, err := d.legacyResourceDir(resourceUID); err != nil {
 		return nil, err
 	}
 	if len(command) == 0 || strings.TrimSpace(command[0]) == "" {
 		return nil, errors.New("commande requise")
 	}
 	container := containerName(resourceUID)
-	if meta, _, err := d.loadMeta(resourceUID); err == nil && meta.ContainerName != "" {
-		container = meta.ContainerName
+	if meta, _, loadErr := d.loadMeta(resourceUID); loadErr == nil {
+		container = namesFromMeta(meta).App
+		if meta.ContainerName != "" {
+			container = meta.ContainerName
+		}
+	} else if !errors.Is(loadErr, os.ErrNotExist) {
+		return nil, loadErr
 	}
 	args := []string{"exec", "-i"}
 	keys := make([]string, 0, len(env))

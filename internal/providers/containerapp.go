@@ -231,7 +231,9 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 		env[k] = v
 	}
 	svcSpec := cloudruntime.ServiceSpec{
-		ResourceUID: r.UID, Name: r.Name, Image: spec.Image, Command: spec.Command, Args: spec.Args,
+		ResourceUID: r.UID, Name: r.Name,
+		Tenant: r.Tenant, ServiceType: "paas", Service: r.Type, Instance: r.Name,
+		Image: spec.Image, Command: spec.Command, Args: spec.Args,
 		Env: env, SecretEnv: secretEnv, Files: files, WorkingDir: spec.WorkingDir, User: spec.User,
 		Ports:         []cloudruntime.Port{{Name: "http", ContainerPort: spec.Port, Protocol: "tcp"}},
 		Volumes:       []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},

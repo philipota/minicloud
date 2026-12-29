@@ -357,3 +357,44 @@ func TestRepoObjectIDsAreKeyedAndNotPlaintextHashes(t *testing.T) {
 		}
 	}
 }
+
+func TestRepoSelectiveRestoreReadablePodsLayout(t *testing.T) {
+	ctx := context.Background()
+	repo := filepath.Join(t.TempDir(), "repo")
+	pass := repoPassFile(t)
+	if err := initRepoWithChunkSize(repo, pass, 64); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(t.TempDir(), "state")
+	ordersUID, _ := seedReadableDeployments(t, state)
+	snap, err := CreateSnapshot(ctx, repo, state, pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sel := filepath.Join(t.TempDir(), "sel")
+	if err := RestoreSnapshot(ctx, repo, pass, snap.ID, sel, ordersUID); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(sel, "pods", "paas", "acme", "postgresql-orders-0193f4c2", "volumes", "data", "orders.txt")); err != nil || string(raw) != "readable-orders" {
+		t.Fatalf("selective repo readable restore=%q err=%v", raw, err)
+	}
+	if _, err := os.Stat(filepath.Join(sel, "pods", "paas", "acme", "postgresql-other-0193f4c2")); !os.IsNotExist(err) {
+		t.Fatalf("other readable deployment restored selectively: %v", err)
+	}
+	existing := filepath.Join(t.TempDir(), "existing")
+	currentDir := filepath.Join(existing, "pods", "paas", "acme", "postgresql-renamed-0193f4c2")
+	mustWrite(t, filepath.Join(currentDir, "resource.json"), []byte(`{"uid":"`+ordersUID+`","baseName":"minicloud-paas-acme-postgresql-renamed-0193f4c2","slug":"postgresql-renamed-0193f4c2","dataDirName":"volumes"}`), 0o600)
+	if err := RestoreSnapshot(ctx, repo, pass, snap.ID, existing, ordersUID); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(currentDir, "volumes", "data", "orders.txt")); err != nil || string(raw) != "readable-orders" {
+		t.Fatalf("renamed target restore=%q err=%v", raw, err)
+	}
+	if _, err := os.Stat(filepath.Join(existing, "pods", "paas", "acme", "postgresql-orders-0193f4c2")); !os.IsNotExist(err) {
+		t.Fatalf("obsolete readable directory resurrected: %v", err)
+	}
+	metaRaw, err := os.ReadFile(filepath.Join(currentDir, "resource.json"))
+	if err != nil || !strings.Contains(string(metaRaw), "postgresql-renamed-0193f4c2") {
+		t.Fatalf("current metadata overwritten: %q err=%v", metaRaw, err)
+	}
+}
