@@ -6,7 +6,7 @@
 
 **Architecture:** Cinq lots indépendants développés dans des worktrees isolés, fusionnés puis déployés ensemble via une release MiniCloud et un `deploy.sh` homelab. Les backends Chat/Meet suivent le modèle `vpnbackend` (pods embarqués gérés par `minicloudd` avec shims Go, secrets KeyVault, TLS CA interne), Gotify utilise OIDC natif et ntfy un adaptateur de comptes/ACL/jetons, OnlyOffice et Draw.io sont exposés par des hôtes publics dédiés consommés par Sync-in.
 
-**Tech Stack:** Go 1.27, SvelteKit/Svelte 5, OpenTofu, Podman rootless/systemd user, PostgreSQL managé, Sync-in 2.7.1, Gotify 3.2.0, ntfy 2.14.0, Prosody/Converse, Jitsi (web/prosody/jicofo/jvb), OnlyOffice DocumentServer, draw.io, OIDC MiniCloud Identity.
+**Tech Stack:** Go 1.27, SvelteKit/Svelte 5, OpenTofu, Podman rootless/systemd user, PostgreSQL managé, Sync-in 2.7.1, Gotify 3.2.0, ntfy 2.14.0, Snikket server + portail Snikket, Jitsi (web/prosody/jicofo/jvb), OnlyOffice DocumentServer, draw.io, OIDC MiniCloud Identity.
 
 **Spec:** `docs/superpowers/specs/2026-12-30-platform-completion-design.md` (synthèse des analyses et décisions ci-dessous).
 
@@ -97,15 +97,16 @@
 - Modify homelab: config env/flags/docs
 
 **Interfaces:**
-- Contrat backend `/api/v1/accounts/{id}` + disable/delete/health + auth interne Prosody + endpoint credential.
-- API MiniCloud `POST /api/v1/tenants/{tenant}/shared-services/chat/credential` (retour unique JID/mot de passe/serveur/port 5223/URL), JID canonique.
-- Web Chat public via `https://chat.minicloud.ar-philipot.fr` (Converse/WSS/BOSH), route ingress/edge réelle.
+- Contrat backend `/api/v1/accounts/{id}` + disable/delete/health + provisioning via API Snikket (invitation compte + `/register_api/register`, `/admin_api/users`, reset invite) + endpoint credential.
+- API MiniCloud `POST /api/v1/tenants/{tenant}/shared-services/chat/credential` (retour unique JID/mot de passe/serveur/port 5223/TLS direct/URL portail/WebSocket), JID canonique.
+- Web public via `https://chat.minicloud.ar-philipot.fr` (portail Snikket + `groups.chat...`/`share.chat...`), routes ingress/edge et ACME réelles.
+- **Serveur Snikket** : pod embarqué `snikket/snikket-server` + `snikket/snikket-web-portal`, certificat interne monté pour Prosody, volumes `/snikket`, secrets KeyVault, API interne 5280.
 - **App Android Snikket** : TLS direct c2s public port 5223 via Corvus stream + certificat ACME chat, DNS SRV `_xmpps-client._tcp` -> `0 1 5223 chat.minicloud.ar-philipot.fr`, NAT TCP 5223, auth XMPP réelle (SASL) et test de connexion client.
 
-- [ ] Corriger JID/externalId + support credential dans l'adaptateur (inclure champs Android Snikket).
-- [ ] Implémenter shim état + pod Prosody/web embarqué, gestion secrets/ports/fichiers.
-- [ ] Bootstrap/env/injection runtime + sidecar subcommand + route ingress/Corvus + stream TLS 5223 + DNS SRV/OVH + portail API/audit.
-- [ ] Tests Go ; prévoir tests XMPP réels (Converse/WSS + Snikket Android TLS direct 5223) + UI portail et déploiement.
+- [ ] Corriger JID/externalId + support credential dans l'adaptateur (inclure champs Android Snikket / portail).
+- [ ] Implémenter shim état + pod Snikket server/portail embarqué, gestion secrets/ports/fichiers/certificats.
+- [ ] Bootstrap/env/injection runtime + sidecar subcommand + route ingress/Corvus (chat/groups/share) + stream TLS 5223 + DNS SRV/OVH + portail API/audit.
+- [ ] Tests Go ; prévoir tests XMPP réels (provision compte, portail web + Snikket Android TLS direct 5223) + UI portail et déploiement.
 
 ## Lot 5 — Meet Jitsi
 

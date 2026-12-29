@@ -49,16 +49,20 @@ dans le Drive.
   inbox/filtrage et API self-service protégée RBAC/audit.
 
 ### 4. Chat XMPP
-- Backend embarqué calqué sur `vpnbackend` : pod plateforme avec shim Go,
-  Prosody (auth HTTP via shim) et client Converse ; connexion publique via
-  `https://chat.minicloud.ar-philipot.fr` (WebSocket/BOSH).
+- Backend embarqué calqué sur `vpnbackend` : pod plateforme avec shim Go et
+  **serveur officiel Snikket** (`snikket/snikket-server` + `snikket/snikket-web-portal`,
+  modules Prosody Snikket, API admin/invitations interne 5280) ; le portail web
+  Snikket et les clients natifs sont exposés via `https://chat.minicloud.ar-philipot.fr`
+  (plus `groups.chat...` et `share.chat...` pour les MUC/partage Snikket).
 - **App Android Snikket** : accès XMPP c2s public en TLS direct sur le port
   5223 (XEP-0368), certificat public ACME de `chat.minicloud.ar-philipot.fr`
-  terminé par Corvus puis forwardé vers Prosody interne, DNS SRV
+  terminé par Corvus puis forwardé vers le c2s interne Snikket, DNS SRV
   `_xmpps-client._tcp.chat.minicloud.ar-philipot.fr -> 0 1 5223 chat.minicloud.ar-philipot.fr`,
   NAT/pare-feu TCP 5223. Les credentials applicatifs renvoient JID, serveur,
-  port 5223, TLS direct, WebSocket et mot de passe unique/rotation.
-- JID canonique séparé de l'identifiant externe ; mot de passe applicatif
+  port 5223, TLS direct, URL portail/WebSocket réelles et mot de passe unique/rotation.
+- Comptes auto-provisionnés via le flux officiel Snikket (invitation compte +
+  `/register_api/register`, puis gestion `/admin_api/users` et reset invite) ;
+  JID canonique séparé de l'identifiant externe ; mot de passe applicatif
   généré/rotationné et remis une seule fois via API authentifiée.
 
 ### 5. Meet Jitsi
