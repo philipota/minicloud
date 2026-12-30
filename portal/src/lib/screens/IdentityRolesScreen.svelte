@@ -1,6 +1,7 @@
 <script lang="ts">
   import Drawer from "../components/Drawer.svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import SectionTabs from "../components/SectionTabs.svelte";
   import Pagination from "../components/Pagination.svelte";
   import Tabs from "../components/Tabs.svelte";
   let { ctrl }: { ctrl: any } = $props();
@@ -55,6 +56,8 @@
 </script>
 
 <ScreenHeader eyebrow="Identité & accès" title="Rôles & attributions" description="Droits RBAC MiniCloud et rôles personnalisés." actionLabel={canManage ? (tab === "assignments" ? "Attribuer un rôle" : "Créer un rôle personnalisé") : ""} onaction={canManage ? () => (tab === "assignments" ? openAssign() : (roleOpen = true)) : undefined} />
+
+<SectionTabs items={[{"id": "identityUsers", "label": "Utilisateurs", "path": "/identity/users"}, {"id": "identityGroups", "label": "Groupes", "path": "/identity/groups"}, {"id": "identityApplications", "label": "Applications", "path": "/identity/applications"}, {"id": "identityRoles", "label": "Rôles & attributions", "path": "/identity/roles"}, {"id": "identityManagedIdentities", "label": "Identités managées", "path": "/identity/managed-identities"}]} active="identityRoles" onselect={(path) => actions.navigate(path)} />
 
 <Tabs {tabs} active={tab} onselect={(id) => (tab = id)} />
 

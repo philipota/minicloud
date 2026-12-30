@@ -1,6 +1,7 @@
 <script lang="ts">
   import Drawer from "../components/Drawer.svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import SectionTabs from "../components/SectionTabs.svelte";
   import Pagination from "../components/Pagination.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   let { ctrl }: { ctrl: any } = $props();
@@ -22,6 +23,8 @@
 </script>
 
 <ScreenHeader eyebrow="Identité & accès" title="Applications" description="Applications OIDC autorisées par MiniCloud Identity." actionLabel={canManage ? "Enregistrer une application" : ""} onaction={canManage ? () => (createOpen = true) : undefined} />
+
+<SectionTabs items={[{"id": "identityUsers", "label": "Utilisateurs", "path": "/identity/users"}, {"id": "identityGroups", "label": "Groupes", "path": "/identity/groups"}, {"id": "identityApplications", "label": "Applications", "path": "/identity/applications"}, {"id": "identityRoles", "label": "Rôles & attributions", "path": "/identity/roles"}, {"id": "identityManagedIdentities", "label": "Identités managées", "path": "/identity/managed-identities"}]} active="identityApplications" onselect={(path) => actions.navigate(path)} />
 
 {#if app.createdApplication}
   <div class="alert alert-ok small" role="status" style="margin-bottom:1rem">

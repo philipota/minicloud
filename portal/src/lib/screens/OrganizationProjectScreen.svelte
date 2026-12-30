@@ -1,6 +1,7 @@
 <script lang="ts">
   import Drawer from "../components/Drawer.svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import SectionTabs from "../components/SectionTabs.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -23,6 +24,8 @@
 
 <div class="crumbs"><button class="crumb" onclick={() => actions.navigate("/organization/projects")}>Organisation</button><span aria-hidden="true">/</span><span>{project?.name || app.route.project}</span></div>
 <ScreenHeader eyebrow="Projet" title={project?.name || "Projet introuvable"} description={`${groups.length} groupe${groups.length === 1 ? "" : "s"} de ressources`} actionLabel={canWrite ? "Créer un groupe de ressources" : ""} onaction={canWrite ? () => (createOpen = true) : undefined} actionDisabled={!project} />
+
+<SectionTabs items={[{"id": "subscriptions", "label": "Souscriptions", "path": "/organization/subscriptions"}, {"id": "projects", "label": "Projets", "path": "/organization/projects"}]} active="projects" onselect={(path) => actions.navigate(path)} />
 
 <section class="panel panel-pad">
   {#if !project}

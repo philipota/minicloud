@@ -417,3 +417,5 @@ pre.log { background: #07101d; border: 1px solid var(--border); border-radius: 1
 
 .info-disclosure { border: 1px solid var(--border); border-radius: 10px; padding: .65rem .8rem; background: var(--surface); }
 .info-disclosure summary { cursor: pointer; color: var(--muted); font-size: .84rem; }
+
+.section-tabs { margin-bottom: var(--space-2); }

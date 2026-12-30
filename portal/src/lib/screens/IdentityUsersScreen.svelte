@@ -1,6 +1,7 @@
 <script lang="ts">
   import Drawer from "../components/Drawer.svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import SectionTabs from "../components/SectionTabs.svelte";
   import Pagination from "../components/Pagination.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   let { ctrl }: { ctrl: any } = $props();
@@ -45,6 +46,8 @@
 </script>
 
 <ScreenHeader eyebrow="Identité & accès" title="Utilisateurs" description="Comptes locaux et fédérés de MiniCloud Identity." actionLabel={canManage ? "Créer un utilisateur" : ""} onaction={canManage ? () => (createOpen = true) : undefined} />
+
+<SectionTabs items={[{"id": "identityUsers", "label": "Utilisateurs", "path": "/identity/users"}, {"id": "identityGroups", "label": "Groupes", "path": "/identity/groups"}, {"id": "identityApplications", "label": "Applications", "path": "/identity/applications"}, {"id": "identityRoles", "label": "Rôles & attributions", "path": "/identity/roles"}, {"id": "identityManagedIdentities", "label": "Identités managées", "path": "/identity/managed-identities"}]} active="identityUsers" onselect={(path) => actions.navigate(path)} />
 
 <section class="panel panel-pad">
   {#if app.sectionLoading?.identityUsers}<p class="muted">Chargement des utilisateurs…</p>{/if}

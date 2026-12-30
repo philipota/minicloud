@@ -1,6 +1,7 @@
 <script lang="ts">
   import Drawer from "../components/Drawer.svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import SectionTabs from "../components/SectionTabs.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -16,6 +17,8 @@
 </script>
 
 <ScreenHeader eyebrow="Organisation" title="Souscriptions" description="Souscriptions du tenant et périmètre actif." actionLabel={canManage ? "Créer une souscription" : ""} onaction={canManage ? () => (createOpen = true) : undefined} />
+
+<SectionTabs items={[{"id": "subscriptions", "label": "Souscriptions", "path": "/organization/subscriptions"}, {"id": "projects", "label": "Projets", "path": "/organization/projects"}]} active="subscriptions" onselect={(path) => actions.navigate(path)} />
 
 <section class="panel panel-pad">
   {#if !app.subscriptions.length}

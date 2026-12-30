@@ -1,6 +1,7 @@
 <script lang="ts">
   import Drawer from "../components/Drawer.svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import SectionTabs from "../components/SectionTabs.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   import ErrorState from "../components/ErrorState.svelte";
   let { ctrl }: { ctrl: any } = $props();
@@ -51,6 +52,8 @@
   <EmptyState title="Application introuvable" description="Revenez à la liste des applications."><button class="btn" onclick={() => actions.navigate("/identity/applications")}>Retour</button></EmptyState>
 {:else}
   <ScreenHeader eyebrow="Application OIDC" title={client.name} description={`clientId ${client.clientId} · ${client.public ? "public (PKCE)" : "confidentiel"}`} actionLabel={canManage ? "Ajouter un rôle ou un mapping" : ""} onaction={canManage ? () => openAccess("role") : undefined} />
+
+<SectionTabs items={[{"id": "identityUsers", "label": "Utilisateurs", "path": "/identity/users"}, {"id": "identityGroups", "label": "Groupes", "path": "/identity/groups"}, {"id": "identityApplications", "label": "Applications", "path": "/identity/applications"}, {"id": "identityRoles", "label": "Rôles & attributions", "path": "/identity/roles"}, {"id": "identityManagedIdentities", "label": "Identités managées", "path": "/identity/managed-identities"}]} active="identityApplications" onselect={(path) => actions.navigate(path)} />
   {#if app.createdApplication?.clientId === client.clientId && app.createdApplication?.clientSecret}
     <div class="alert alert-ok small" role="status" style="margin-bottom:1rem">Secret client affiché une seule fois : <code class="mono">{app.createdApplication.clientSecret}</code></div>
   {/if}
