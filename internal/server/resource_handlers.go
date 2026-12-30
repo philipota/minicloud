@@ -146,7 +146,7 @@ func (s *Server) handleResourceDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeErr(w, 500, "internal_error", err.Error(), nil)
+		writeErr(w, 500, "internal_error", sanitizePublicError(err), nil)
 		return
 	}
 	w.Header().Set("Location", "/api/v1/operations/"+op.UID)
@@ -211,7 +211,7 @@ func (s *Server) handleLockPut(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, "conflict", "verrou existant", nil)
 		return
 	} else if err != nil {
-		writeErr(w, 500, "internal_error", err.Error(), nil)
+		writeErr(w, 500, "internal_error", sanitizePublicError(err), nil)
 		return
 	}
 	s.record(r, p, ten.UID, proj.UID, "locks.create", rg.UID, "lock", "Succeeded", nil)
@@ -227,7 +227,7 @@ func (s *Server) handleLockDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.deps.Store.DeleteLock(r.Context(), string(domain.ScopeResourceGroup), rg.UID, r.PathValue("name")); err != nil && !errors.Is(err, store.ErrNotFound) {
-		writeErr(w, 500, "internal_error", err.Error(), nil)
+		writeErr(w, 500, "internal_error", sanitizePublicError(err), nil)
 		return
 	}
 	s.record(r, p, ten.UID, proj.UID, "locks.delete", rg.UID, "lock", "Succeeded", map[string]any{"scope": "resource_group"})
@@ -245,7 +245,7 @@ func (s *Server) handleLocksList(w http.ResponseWriter, r *http.Request) {
 	}
 	locks, err := s.deps.Store.ListLocksFor(r.Context(), string(domain.ScopeResourceGroup), rg.UID)
 	if err != nil {
-		writeErr(w, 500, "internal_error", err.Error(), nil)
+		writeErr(w, 500, "internal_error", sanitizePublicError(err), nil)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"items": locks})
@@ -304,7 +304,7 @@ func (s *Server) handleResourceLockPut(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, "conflict", "verrou existant", nil)
 		return
 	} else if err != nil {
-		writeErr(w, 500, "internal_error", err.Error(), nil)
+		writeErr(w, 500, "internal_error", sanitizePublicError(err), nil)
 		return
 	}
 	s.record(r, p, ten.UID, proj.UID, "locks.create", res.UID, "lock", "Succeeded", map[string]any{"scope": "resource"})
@@ -326,7 +326,7 @@ func (s *Server) handleResourceLockDelete(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err := s.deps.Store.DeleteLock(r.Context(), string(domain.ScopeResource), res.UID, r.PathValue("name")); err != nil && !errors.Is(err, store.ErrNotFound) {
-		writeErr(w, 500, "internal_error", err.Error(), nil)
+		writeErr(w, 500, "internal_error", sanitizePublicError(err), nil)
 		return
 	}
 	s.record(r, p, ten.UID, proj.UID, "locks.delete", res.UID, "lock", "Succeeded", map[string]any{"scope": "resource"})
@@ -349,7 +349,7 @@ func (s *Server) handleResourceLocksList(w http.ResponseWriter, r *http.Request)
 	}
 	locks, err := s.deps.Store.ListLocksFor(r.Context(), string(domain.ScopeResource), res.UID)
 	if err != nil {
-		writeErr(w, 500, "internal_error", err.Error(), nil)
+		writeErr(w, 500, "internal_error", sanitizePublicError(err), nil)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"items": locks})
@@ -419,7 +419,11 @@ func (s *Server) handleResourceAction(w http.ResponseWriter, r *http.Request) {
 	var params map[string]any
 	if r.Body != nil && r.ContentLength != 0 {
 		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if err := decodeJSONRequest(r, &body); err != nil {
+			if errors.Is(err, errBodyTooLarge) {
+				writeErr(w, http.StatusRequestEntityTooLarge, "payload_too_large", "corps de requête trop volumineux", nil)
+				return
+			}
 			writeErr(w, 400, "invalid_json", "JSON invalide", nil)
 			return
 		}
@@ -477,7 +481,7 @@ func (s *Server) handleResourceList(w http.ResponseWriter, r *http.Request) {
 	}
 	list, err := s.deps.Store.ListResources(r.Context(), ten.UID, proj.UID, rg.UID)
 	if err != nil {
-		writeErr(w, 500, "internal_error", err.Error(), nil)
+		writeErr(w, 500, "internal_error", sanitizePublicError(err), nil)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"items": redactResourcesForAPI(list)})
@@ -523,7 +527,7 @@ func (s *Server) handleResourceBackupsList(w http.ResponseWriter, r *http.Reques
 	}
 	list, err := s.deps.Store.ListResourceBackups(r.Context(), res.UID)
 	if err != nil {
-		writeErr(w, 500, "internal_error", err.Error(), nil)
+		writeErr(w, 500, "internal_error", sanitizePublicError(err), nil)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"items": list})

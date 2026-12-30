@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"os"
@@ -21,17 +20,11 @@ type SharedVPNConfig struct {
 	Adapter *sharedservices.VPNAdapter
 }
 
-type sharedVPNCachedConfig struct {
-	config     string
-	privateKey string
-	summary    sharedservices.PeerSummary
-}
-
 type vpnServerState struct {
 	mu               sync.Mutex
 	adapter          *sharedservices.VPNAdapter
 	routesRegistered bool
-	configs          map[string]sharedVPNCachedConfig
+	policy           func(*http.Request, sharedservices.VPNOwner, string) error
 }
 
 var vpnServerStates sync.Map // map[*Server]*vpnServerState
@@ -40,7 +33,7 @@ func (s *Server) sharedVPNState() *vpnServerState {
 	if existing, ok := vpnServerStates.Load(s); ok {
 		return existing.(*vpnServerState)
 	}
-	state := &vpnServerState{configs: map[string]sharedVPNCachedConfig{}}
+	state := &vpnServerState{}
 	actual, _ := vpnServerStates.LoadOrStore(s, state)
 	return actual.(*vpnServerState)
 }
@@ -56,6 +49,27 @@ func (s *Server) ConfigureSharedVPN(cfg SharedVPNConfig) {
 // SetSharedVPNAdapter is a convenience wrapper around ConfigureSharedVPN.
 func (s *Server) SetSharedVPNAdapter(adapter *sharedservices.VPNAdapter) {
 	s.ConfigureSharedVPN(SharedVPNConfig{Adapter: adapter})
+}
+
+// SetSharedVPNConfigPolicy installs a step-up/rate-limit policy hook consulted
+// before an owner's VPN peer configuration is re-revealed. A non-nil returned
+// error denies the re-fetch.
+func (s *Server) SetSharedVPNConfigPolicy(policy func(*http.Request, sharedservices.VPNOwner, string) error) {
+	state := s.sharedVPNState()
+	state.mu.Lock()
+	state.policy = policy
+	state.mu.Unlock()
+}
+
+func (s *Server) authorizeSharedVPNConfigReveal(r *http.Request, owner sharedservices.VPNOwner, peerID string) error {
+	state := s.sharedVPNState()
+	state.mu.Lock()
+	policy := state.policy
+	state.mu.Unlock()
+	if policy == nil {
+		return nil
+	}
+	return policy(r, owner, peerID)
 }
 
 type sharedRuntimeServerState struct {
@@ -206,24 +220,7 @@ func (s *Server) registerSharedVPNRoutes() {
 
 type sharedVPNPeerConfigResponse struct {
 	sharedservices.PeerSummary
-	Config     string `json:"config"`
-	PrivateKey string `json:"privateKey"`
-}
-
-func sharedVPNConfigCacheKey(owner sharedservices.VPNOwner, peerID string) string {
-	return owner.TenantUID + "\x00" + owner.PrincipalUID + "\x00" + peerID
-}
-
-func (s *Server) cacheSharedVPNConfig(owner sharedservices.VPNOwner, access sharedservices.PeerAccess) {
-	s.cacheSharedVPNConfigContext(context.Background(), owner, access)
-}
-
-func (s *Server) cachedSharedVPNConfig(owner sharedservices.VPNOwner, peerID string) (sharedVPNCachedConfig, bool) {
-	return s.cachedSharedVPNConfigContext(context.Background(), owner, peerID)
-}
-
-func (s *Server) deleteCachedSharedVPNConfig(owner sharedservices.VPNOwner, peerID string) {
-	s.deleteCachedSharedVPNConfigContext(context.Background(), owner, peerID)
+	Config string `json:"config"`
 }
 
 func writeSharedVPNError(w http.ResponseWriter, err error) {
@@ -236,7 +233,7 @@ func writeSharedVPNError(w http.ResponseWriter, err error) {
 	case errors.As(err, &upstream):
 		writeErr(w, http.StatusBadGateway, "upstream_error", "service VPN momentanément indisponible", nil)
 	default:
-		writeErr(w, http.StatusUnprocessableEntity, "validation_error", err.Error(), nil)
+		writeErr(w, http.StatusUnprocessableEntity, "validation_error", sanitizePublicError(err), nil)
 	}
 }
 
@@ -306,7 +303,7 @@ func (s *Server) handleSharedVPNPeerCreate(w http.ResponseWriter, r *http.Reques
 		writeSharedVPNError(w, err)
 		return
 	}
-	s.cacheSharedVPNConfigContext(r.Context(), owner, access)
+	s.persistSharedVPNConfig(r.Context(), owner, access)
 	p, _ := s.principal(r)
 	s.record(r, p, owner.TenantUID, "", "shared.vpn.peer.create", access.ID, "vpn_peer", "Succeeded", map[string]any{
 		"peerId": access.ID, "name": access.Name, "address": access.Address, "publicKey": access.PublicKey,
@@ -314,7 +311,6 @@ func (s *Server) handleSharedVPNPeerCreate(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, 201, sharedVPNPeerConfigResponse{
 		PeerSummary: access.PeerSummary,
 		Config:      access.WireGuardConfig(),
-		PrivateKey:  access.ExposePrivateKey(),
 	})
 }
 
@@ -348,7 +344,7 @@ func (s *Server) handleSharedVPNPeerRevoke(w http.ResponseWriter, r *http.Reques
 		writeSharedVPNError(w, err)
 		return
 	}
-	s.deleteCachedSharedVPNConfigContext(r.Context(), owner, peerID)
+	s.deletePersistedSharedVPNConfig(r.Context(), owner, peerID)
 	p, _ := s.principal(r)
 	s.record(r, p, owner.TenantUID, "", "shared.vpn.peer.revoke", peerID, "vpn_peer", "Succeeded", map[string]any{
 		"peerId": peerID,
@@ -386,7 +382,14 @@ func (s *Server) handleSharedVPNPeerConfig(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusNotFound, "not_found", "peer VPN introuvable", nil)
 		return
 	}
-	cached, ok := s.cachedSharedVPNConfigContext(r.Context(), owner, peerID)
+	// Re-reveal of the configuration requires a recent step-up / rate-limit
+	// policy gate; the canonical config is then decrypted on demand from the
+	// secret store (no long-lived plaintext cache).
+	if err := s.authorizeSharedVPNConfigReveal(r, owner, peerID); err != nil {
+		writeErr(w, http.StatusForbidden, "step_up_required", "ré-authentification requise pour relire la configuration VPN", nil)
+		return
+	}
+	config, ok := s.revealSharedVPNConfig(r.Context(), owner, peerID)
 	if !ok {
 		writeErr(w, http.StatusNotFound, "config_unavailable", "configuration du peer non disponible sur ce serveur", nil)
 		return
@@ -397,7 +400,6 @@ func (s *Server) handleSharedVPNPeerConfig(w http.ResponseWriter, r *http.Reques
 	})
 	writeJSON(w, 200, sharedVPNPeerConfigResponse{
 		PeerSummary: *summary,
-		Config:      cached.config,
-		PrivateKey:  cached.privateKey,
+		Config:      config,
 	})
 }

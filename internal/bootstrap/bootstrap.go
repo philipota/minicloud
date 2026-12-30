@@ -306,9 +306,13 @@ func openControlStore(ctx context.Context, stateDir, modeRaw, dsnOverride, dsnFi
 }
 
 func loadOrCreateSigningKey(ctx context.Context, st *store.Store, masterKey []byte, stateDir string) (*rsa.PrivateKey, error) {
+	path := filepath.Join(stateDir, "identity_signing_key.pem")
 	if st != nil {
 		cipher, nonce, err := st.GetControlKey(ctx, "identity-signing-key")
 		if err == nil {
+			// The signing key is already sealed in the database; remove any
+			// stale plaintext copy left over from a previous bootstrap.
+			_ = os.Remove(path)
 			raw, err := secrets.Open(masterKey, cipher, nonce)
 			if err != nil {
 				return nil, fmt.Errorf("clé de signature: %w", err)
@@ -319,7 +323,6 @@ func loadOrCreateSigningKey(ctx context.Context, st *store.Store, masterKey []by
 			return nil, err
 		}
 	}
-	path := filepath.Join(stateDir, "identity_signing_key.pem")
 	key, err := auth.LoadOrCreateSigningKey(path)
 	if err != nil {
 		return nil, err
@@ -340,7 +343,13 @@ func loadOrCreateSigningKey(ctx context.Context, st *store.Store, masterKey []by
 		if err != nil {
 			return nil, err
 		}
-		return auth.ParseSigningKeyPEM(raw)
+		key, err = auth.ParseSigningKeyPEM(raw)
+		if err != nil {
+			return nil, err
+		}
+		// The DB seal is confirmed; the plaintext bootstrap key is no longer
+		// needed and is removed from disk.
+		_ = os.Remove(path)
 	}
 	return key, nil
 }

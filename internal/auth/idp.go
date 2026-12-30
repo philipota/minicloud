@@ -62,6 +62,13 @@ func LoadOrCreateSigningKey(path string) (*rsa.PrivateKey, error) {
 	return key, nil
 }
 
+// GenerateSigningKey génère une clé de signature RSA éphémère en mémoire, sans
+// jamais l'écrire sur disque. Réservé au fallback serveur sans store ; en
+// production la clé est scellée en base via le bootstrap.
+func GenerateSigningKey() (*rsa.PrivateKey, error) {
+	return rsa.GenerateKey(rand.Reader, 3072)
+}
+
 func keyIDFor(key *rsa.PublicKey) string {
 	sum := sha256.Sum256(key.N.Bytes())
 	return base64.RawURLEncoding.EncodeToString(sum[:8])

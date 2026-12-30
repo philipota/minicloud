@@ -722,7 +722,7 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			item.Principal.Groups = groups
 		}
 		roles, _ := s.appRolesFor(r.Context(), ten.UID, clientID, item.Principal.UID)
-		accessToken, _, err := s.deps.Tokens.GenerateScoped(r.Context(), item.Principal.UID, clientID, scopes, time.Hour)
+		accessToken, accessTok, err := s.deps.Tokens.GenerateScoped(r.Context(), item.Principal.UID, clientID, scopes, time.Hour)
 		if err != nil {
 			writeErr(w, 500, "server_error", "jeton indisponible", nil)
 			return
@@ -752,6 +752,7 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			}
 			resp["refresh_token"] = rawRefresh
 		}
+		s.recordTokenIssuance(r, ten, item.Principal.UID, clientID, "authorization_code", accessTok.UID, "Succeeded")
 		writeJSON(w, 200, resp)
 	case "refresh_token":
 		client, err := s.lookupOAuthClient(r, ten, clientID)
@@ -796,7 +797,7 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, "server_error", "refresh token indisponible", nil)
 			return
 		}
-		accessToken, _, err := s.deps.Tokens.GenerateScoped(r.Context(), rt.PrincipalUID, clientID, rt.Scopes, time.Hour)
+		accessToken, accessTok, err := s.deps.Tokens.GenerateScoped(r.Context(), rt.PrincipalUID, clientID, rt.Scopes, time.Hour)
 		if err != nil {
 			writeErr(w, 500, "server_error", "jeton indisponible", nil)
 			return
@@ -815,6 +816,7 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 				resp["id_token"] = idToken
 			}
 		}
+		s.recordTokenIssuance(r, ten, rt.PrincipalUID, clientID, "refresh_token", accessTok.UID, "Succeeded")
 		writeJSON(w, 200, resp)
 	case "client_credentials":
 		if client, cerr := s.lookupOAuthClient(r, ten, clientID); cerr == nil && !client.Public {
@@ -838,11 +840,12 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, 401, "invalid_client", "service principal lié désactivé", nil)
 				return
 			}
-			accessToken, _, err := s.deps.Tokens.GenerateScoped(r.Context(), principalUID, client.ClientID, scopes, time.Hour)
+			accessToken, accessTok, err := s.deps.Tokens.GenerateScoped(r.Context(), principalUID, client.ClientID, scopes, time.Hour)
 			if err != nil {
 				writeErr(w, 500, "server_error", "jeton indisponible", nil)
 				return
 			}
+			s.recordTokenIssuance(r, ten, principalUID, client.ClientID, "client_credentials", accessTok.UID, "Succeeded")
 			writeJSON(w, 200, map[string]any{
 				"access_token": accessToken, "token_type": "Bearer", "expires_in": 3600, "scope": strings.Join(scopes, " "),
 			})
@@ -897,11 +900,12 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "invalid_scope", "scope non supporté", nil)
 			return
 		}
-		accessToken, _, err := s.deps.Tokens.GenerateScoped(r.Context(), p.UID, clientID, scopes, time.Hour)
+		accessToken, accessTok, err := s.deps.Tokens.GenerateScoped(r.Context(), p.UID, clientID, scopes, time.Hour)
 		if err != nil {
 			writeErr(w, 500, "server_error", "jeton indisponible", nil)
 			return
 		}
+		s.recordTokenIssuance(r, ten, p.UID, clientID, "client_credentials", accessTok.UID, "Succeeded")
 		writeJSON(w, 200, map[string]any{
 			"access_token": accessToken, "token_type": "Bearer", "expires_in": 3600, "scope": strings.Join(scopes, " "),
 		})
@@ -917,6 +921,17 @@ func containsScope(scopes []string, wanted string) bool {
 		}
 	}
 	return false
+}
+
+// recordTokenIssuance writes an audit event for a token issuance/refresh with
+// only non-secret metadata: client ID, grant type, token UID and result. It
+// never records access, refresh or ID token values.
+func (s *Server) recordTokenIssuance(r *http.Request, ten domain.Tenant, actorUID, clientID, grantType, tokenUID, result string) {
+	s.record(r, auth.Principal{UID: actorUID, TenantUID: ten.UID}, ten.UID, "", "identity.token", clientID, "oauth_token", result, map[string]any{
+		"clientId":  clientID,
+		"grantType": grantType,
+		"tokenUid":  tokenUID,
+	})
 }
 
 func serverBearerToken(r *http.Request) string {

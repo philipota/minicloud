@@ -261,7 +261,7 @@ func writeSharedNotifyError(w http.ResponseWriter, err error) {
 	case errors.As(err, &upstream):
 		writeErr(w, http.StatusBadGateway, "upstream_error", "service de notifications momentanément indisponible", nil)
 	default:
-		writeErr(w, http.StatusUnprocessableEntity, "validation_error", err.Error(), nil)
+		writeErr(w, http.StatusUnprocessableEntity, "validation_error", sanitizePublicError(err), nil)
 	}
 }
 

@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -164,12 +163,10 @@ const webSessionKey ctxKey = "webSession"
 func New(cfg Config, deps Deps) (*Server, error) {
 	signingKey := deps.SigningKey
 	if signingKey == nil {
-		keyPath := "identity_signing_key.pem"
-		if strings.TrimSpace(cfg.StateDir) != "" {
-			keyPath = filepath.Join(cfg.StateDir, keyPath)
-		}
+		// Fallback without a store: generate an ephemeral in-memory key. Never
+		// write a persistent plaintext signing key to disk.
 		var err error
-		signingKey, err = auth.LoadOrCreateSigningKey(keyPath)
+		signingKey, err = auth.GenerateSigningKey()
 		if err != nil {
 			return nil, err
 		}
@@ -337,9 +334,23 @@ func decodeJSON(r *http.Request, dst any) error {
 	if ct := r.Header.Get("Content-Type"); ct != "" && !strings.HasPrefix(strings.ToLower(ct), "application/json") {
 		return errors.New("application/json requis")
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+	return decodeJSONRequest(r, dst)
+}
+
+const maxJSONBodyBytes = 64 << 10
+
+// errBodyTooLarge marks a request body that exceeds the decode size cap.
+var errBodyTooLarge = errors.New("corps de requête trop volumineux")
+
+// decodeJSONRequest decodes a JSON request body with a size cap, returning
+// errBodyTooLarge when the body exceeds the cap so callers can map it to 413.
+func decodeJSONRequest(r *http.Request, dst any) error {
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxJSONBodyBytes+1))
 	if err != nil {
 		return err
+	}
+	if len(body) > maxJSONBodyBytes {
+		return errBodyTooLarge
 	}
 	dec := json.NewDecoder(strings.NewReader(string(body)))
 	dec.DisallowUnknownFields()

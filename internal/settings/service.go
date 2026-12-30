@@ -234,24 +234,19 @@ func (s *Service) Apply(ctx context.Context, section Section, raw json.RawMessag
 		}
 		stored[k] = v
 	}
+	// Write secrets before committing the Setting JSON path so a failed secret
+	// write never leaves a dangling secret:// reference in the stored setting.
+	if err := s.writeSecretValues(ctx, section, secretWrites); err != nil {
+		return domain.Setting{}, err
+	}
 	rawStored, _ := json.Marshal(stored)
 	set := domain.Setting{Section: string(section), Value: rawStored, UpdatedBy: actor}
 	if err := s.store.UpdateSettingIfVersion(ctx, set, expectVersion); err != nil {
+		s.rollbackSecretValues(ctx, secretWrites)
 		if errors.Is(err, store.ErrStaleGeneration) || errors.Is(err, store.ErrConflict) {
 			return domain.Setting{}, ErrVersionConflict
 		}
 		return domain.Setting{}, err
-	}
-	for ref, text := range secretWrites {
-		if _, err := s.secrets.Put(ctx, "", "settings/"+string(section), ref, []byte(text)); err != nil {
-			if errors.Is(err, store.ErrConflict) {
-				if _, rerr := s.secrets.Rotate(ctx, "", ref, []byte(text)); rerr != nil {
-					return domain.Setting{}, rerr
-				}
-			} else {
-				return domain.Setting{}, err
-			}
-		}
 	}
 	out, err := s.Get(ctx, section)
 	if err != nil {
@@ -259,6 +254,35 @@ func (s *Service) Apply(ctx context.Context, section Section, raw json.RawMessag
 	}
 	_ = strings.TrimSpace
 	return out, nil
+}
+
+// writeSecretValues persists every new secret value before the setting JSON is
+// committed. A failure here leaves the previous setting untouched (no dangling
+// reference).
+func (s *Service) writeSecretValues(ctx context.Context, section Section, secretWrites map[string]string) error {
+	for ref, text := range secretWrites {
+		if _, err := s.secrets.Put(ctx, "", "settings/"+string(section), ref, []byte(text)); err != nil {
+			if errors.Is(err, store.ErrConflict) {
+				if _, rerr := s.secrets.Rotate(ctx, "", ref, []byte(text)); rerr != nil {
+					return rerr
+				}
+			} else {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// rollbackSecretValues removes secret values that were written but never
+// referenced because the Setting JSON commit failed.
+func (s *Service) rollbackSecretValues(ctx context.Context, secretWrites map[string]string) {
+	if s.secrets == nil {
+		return
+	}
+	for ref := range secretWrites {
+		_ = s.secrets.Delete(ctx, "", ref)
+	}
 }
 
 // Reset returns the section to its defaults, incrementing the version and

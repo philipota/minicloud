@@ -284,7 +284,7 @@ func meetAccessErrorStatus(err error) (int, string, string) {
 	case errors.As(err, &upstream):
 		return http.StatusBadGateway, "upstream_error", "service Meet momentanément indisponible"
 	default:
-		return http.StatusUnprocessableEntity, "validation_error", err.Error()
+		return http.StatusUnprocessableEntity, "validation_error", sanitizePublicError(err)
 	}
 }
 
