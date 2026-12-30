@@ -1,0 +1,211 @@
+<script lang="ts">
+  import { untrack } from "svelte";
+  let { ctrl, service }: { ctrl: any; service: any } = $props();
+  const app = $derived(ctrl.app);
+  const actions = $derived(ctrl.actions);
+  const selectedId = $derived(service?.id || "");
+  const isNotifyService = $derived(selectedId === "gotify" || selectedId === "ntfy");
+  const selectedAccess = $derived((app.sharedAccess || []).find((a: any) => a.serviceId === selectedId));
+  const notifyEntry = $derived((app.notifySelf && selectedId ? app.notifySelf[selectedId] : null) || null);
+  const notifyMe = $derived(notifyEntry?.me || null);
+  const notifyTokens = $derived(notifyEntry?.tokens || []);
+  const notifySecret = $derived(app.notifyTokenSecret && app.notifyTokenSecret.serviceId === selectedId ? app.notifyTokenSecret : null);
+  const notifyError = $derived(notifyEntry?.error || "");
+  const notifyLoading = $derived(!!notifyEntry?.loading);
+  const notifyInbox = $derived(app.notifyInbox || null);
+  let notifyTokenLabel = $state("");
+  let lastServiceId = "";
+
+  $effect(() => {
+    const sid = selectedId;
+    if (lastServiceId && lastServiceId !== sid) notifyTokenLabel = "";
+    lastServiceId = sid;
+  });
+  $effect(() => {
+    const sid = selectedId;
+    const isUser = app.me?.kind === "user";
+    const allowed = !!selectedAccess?.canUse;
+    if (isNotifyService && isUser && allowed) untrack(() => { void actions.loadNotifySelf(sid); });
+  });
+  $effect(() => {
+    const isUser = app.me?.kind === "user";
+    if (selectedId === "notify-pool" && isUser) untrack(() => { void actions.loadNotifyInbox(); });
+  });
+
+  async function createNotifyToken() {
+    const label = notifyTokenLabel.trim();
+    const out = await actions.createNotifyToken(selectedId, label);
+    if (out) notifyTokenLabel = "";
+  }
+  function accountStatusClass(status: string) {
+    const s = String(status || "").toLowerCase();
+    if (s === "active") return "ok";
+    if (s === "failed") return "danger";
+    if (s === "pending" || s === "disabled") return "warn";
+    return "";
+  }
+  function formatDate(value: string) {
+    if (!value) return "—";
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : date.toLocaleString("fr-FR");
+  }
+</script>
+
+{#if isNotifyService}
+  <div class="panel panel-pad" style="margin-top:1rem">
+    <div class="section-head">
+      <div><p class="eyebrow">Accès personnel {service.name}</p><h3>Notifications push &amp; jetons personnels</h3></div>
+      <div class="row" style="align-items:center">
+        {#if notifyMe?.status}<span class={`tag ${accountStatusClass(notifyMe.status)}`}>{notifyMe.status}</span>{/if}
+        {#if app.me?.kind === "user" && selectedAccess?.canUse}
+          <button class="btn btn-sm" disabled={notifyLoading || app.busy} onclick={() => actions.refreshNotifySelf(selectedId)}>Rafraîchir</button>
+        {/if}
+      </div>
+    </div>
+    {#if app.me?.kind !== "user"}
+      <div class="alert" role="status">
+        <strong>Compte de service</strong> — la gestion des jetons personnels Gotify/ntfy est réservée aux comptes utilisateur. Aucun jeton n'est accessible depuis ce compte.
+      </div>
+    {:else if !selectedAccess?.canUse}
+      <p class="small muted">La gestion de vos accès de notification requiert la permission <code>shared/notify/use</code> et un compte de notification actif.</p>
+    {:else}
+      {#if notifyError}
+        <div class="alert alert-error" role="alert" style="margin-bottom:.75rem">{notifyError}</div>
+      {/if}
+      {#if notifyLoading && !notifyMe}
+        <div class="empty">Chargement de votre accès {service.name}…</div>
+      {:else if notifyMe}
+        <dl class="kv">
+          <dt>Endpoint</dt><dd class="mono small break">{notifyMe.endpoint || service.endpoints?.[0] || "—"}</dd>
+          <dt>Nom d'utilisateur</dt><dd class="mono small">{notifyMe.username || "—"}</dd>
+          <dt>État du compte</dt><dd><span class={`tag ${accountStatusClass(notifyMe.status)}`}>{notifyMe.status || "Inconnu"}</span></dd>
+          <dt>SSO MiniCloud Identity</dt>
+          <dd>
+            {#if notifyMe.ssoSupported && notifyMe.ssoUrl}
+              <a class="btn btn-sm btn-primary" href={notifyMe.ssoUrl} target="_blank" rel="noopener noreferrer">Se connecter à {service.name} via SSO</a>
+              <div class="small muted mono break" style="margin-top:.35rem">{notifyMe.ssoUrl}</div>
+              {#if selectedId === "ntfy"}
+                <div class="small muted" style="margin-top:.35rem">L'accès direct à <code>{notifyMe.endpoint || service.endpoints?.[0] || "ntfy"}</code> ouvre le formulaire local ntfy, qui n'accepte pas les comptes MiniCloud. Utilisez ce bouton SSO : il dépose le jeton dans ce navigateur puis ouvre votre topic personnel.</div>
+              {/if}
+            {:else}
+              <span class="small muted">SSO indisponible.</span>
+            {/if}
+          </dd>
+          {#if selectedId === "ntfy"}
+            <dt>Topic personnel</dt><dd class="mono small break">{notifyMe.personalTopic || "—"}</dd>
+            <dt>ACL ntfy</dt>
+            <dd>
+              {#if notifyMe.acl?.length}
+                <div class="row">
+                  {#each notifyMe.acl as rule}
+                    <span class="tag">{rule.topic || "—"} · {rule.permission || "—"}</span>
+                  {/each}
+                </div>
+              {:else}
+                <span class="small muted">Aucune ACL retournée.</span>
+              {/if}
+            </dd>
+          {/if}
+        </dl>
+      {:else if !notifyError}
+        <div class="empty">Accès de notification non chargé.</div>
+      {/if}
+
+      {#if notifySecret}
+        <div class="panel panel-pad" style="margin-top:.75rem;border-color:var(--warn)" role="status">
+          <div class="section-head">
+            <div><strong>{notifySecret.operation === "rotated" ? "Jeton rotationné" : "Jeton créé"} — secret affiché une seule fois</strong><div class="small muted">Libellé : {notifySecret.label} · ID <span class="mono">{notifySecret.tokenId}</span></div></div>
+            <button class="btn btn-sm" onclick={() => actions.clearNotifyTokenSecret()}>Masquer</button>
+          </div>
+          <div class="alert" role="alert" style="margin-bottom:.5rem">Copiez ce jeton maintenant : il ne sera plus jamais affiché par MiniCloud. Ne le partagez pas et ne le stockez pas dans un fichier non protégé.</div>
+          <pre class="log" style="margin:0;user-select:all">{notifySecret.token}</pre>
+          <div class="row" style="margin-top:.5rem">
+            <button class="btn btn-sm btn-primary" onclick={() => actions.copy(notifySecret.token, "Jeton personnel")}>Copier le jeton</button>
+          </div>
+        </div>
+      {/if}
+
+      {#if notifyMe}
+        <div class="section-head" style="margin-top:1rem">
+          <div><p class="eyebrow">Jetons personnels</p><h4>Mes jetons {service.name}</h4></div>
+          <span class="tag">{notifyTokens.length}</span>
+        </div>
+        <div class="row" style="margin-bottom:.75rem;align-items:flex-end">
+          <div class="field" style="flex:1">
+            <label for="notify-token-label">Libellé du nouveau jeton (optionnel)</label>
+            <input id="notify-token-label" class="input" bind:value={notifyTokenLabel} placeholder="Ex. Téléphone, CI…" aria-label="Libellé du nouveau jeton" maxlength="128" />
+          </div>
+          <button class="btn btn-primary" disabled={app.busy || notifyLoading} onclick={createNotifyToken}>Créer un jeton</button>
+        </div>
+        {#if notifyLoading}
+          <div class="empty">Chargement des jetons…</div>
+        {:else if !notifyTokens.length}
+          <div class="empty">Aucun jeton personnel. Créez-en un pour configurer une application de notification.</div>
+        {:else}
+          <div class="table-wrap"><table class="table">
+            <thead><tr><th>Libellé</th><th>Créé</th><th>Mis à jour</th><th>ID</th><th></th></tr></thead>
+            <tbody>
+              {#each notifyTokens as token}
+                <tr>
+                  <td><strong>{token.label || "—"}</strong></td>
+                  <td class="small muted">{formatDate(token.createdAt)}</td>
+                  <td class="small muted">{formatDate(token.updatedAt)}</td>
+                  <td class="mono small">{token.id}</td>
+                  <td>
+                    <div class="actions-row">
+                      <button class="btn btn-sm" disabled={app.busy} onclick={() => actions.confirmRotateNotifyToken(selectedId, token)}>Rotationner</button>
+                      <button class="btn btn-danger btn-sm" disabled={app.busy} onclick={() => actions.confirmRevokeNotifyToken(selectedId, token)}>Révoquer</button>
+                    </div>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table></div>
+        {/if}
+        <p class="small muted" style="margin-top:.75rem">Les secrets des jetons ne sont jamais listés ni mis en cache ; ils ne sont retournés qu'à la création ou à la rotation.</p>
+      {/if}
+    {/if}
+  </div>
+{:else if selectedId === "notify-pool"}
+  <div class="panel panel-pad" style="margin-top:1rem">
+    <div class="section-head">
+      <div><p class="eyebrow">MiniCloud Notify</p><h3>Ma boîte de notifications</h3></div>
+      <div class="row" style="align-items:center">
+        <span class="tag">{notifyInbox?.messageCount ?? 0}</span>
+        {#if app.me?.kind === "user"}
+          <button class="btn btn-sm" disabled={app.notifyInboxLoading} onclick={() => actions.refreshNotifyInbox()}>Rafraîchir</button>
+        {/if}
+      </div>
+    </div>
+    {#if app.me?.kind !== "user"}
+      <div class="alert" role="status"><strong>Compte de service</strong> — la boîte de notifications est réservée aux comptes utilisateur. Utilisez les canaux et l'API Notify pour les intégrations de service.</div>
+    {:else}
+      {#if app.notifyInboxError}
+        <div class="alert alert-error" role="alert" style="margin-bottom:.75rem">{app.notifyInboxError}</div>
+      {/if}
+      {#if app.notifyInboxLoading && !app.notifyInbox}
+        <div class="empty">Chargement de vos notifications…</div>
+      {:else if !app.notifyInbox?.items?.length}
+        <div class="empty">Aucune notification pour votre compte.</div>
+      {:else}
+        <p class="small muted">Messages ciblés et diffusés visibles par votre compte ({app.notifyInbox.messageCount} message(s)).</p>
+        <div class="stack" style="gap:8px">
+          {#each app.notifyInbox.items as item}
+            <div class="panel panel-pad">
+              <div class="row" style="justify-content:space-between;align-items:center">
+                <strong>{item.title || "Sans titre"}</strong>
+                <span class="tag">{item.channel || "inbox"}</span>
+              </div>
+              <p class="small" style="white-space:pre-wrap;margin:.4rem 0">{item.message || ""}</p>
+              <div class="small muted">
+                Ressource <span class="mono">{item.resourceName || item.resourceUid || "—"}</span>
+                {#if item.createdAt || item.timestamp} · {formatDate(item.createdAt || item.timestamp)}{/if}
+                {#if item.audience} · audience <span class="mono">{item.audience}</span>{/if}
+              </div>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    {/if}
+  </div>
+{/if}

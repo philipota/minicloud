@@ -235,7 +235,20 @@ test("Notify one-time secret state and token list extraction never expose list s
 
 test("Portal shared services and new surfaces are wired", () => {
   const portal = readFileSync(new URL("./Portal.svelte", import.meta.url), "utf8");
-  const services = readFileSync(new URL("./screens/PlatformServicesScreen.svelte", import.meta.url), "utf8");
+  const services = [
+    "./screens/PlatformServicesScreen.svelte",
+    "./screens/PlatformServiceDetailScreen.svelte",
+    "./components/service-detail/SharedAccountsPanel.svelte",
+    "./components/service-detail/SharedServiceConfigPanel.svelte",
+    "./components/service-detail/NotifyServicePanel.svelte",
+    "./components/service-detail/ChatServicePanel.svelte",
+    "./components/service-detail/MeetServicePanel.svelte",
+    "./components/service-detail/DriveServicePanel.svelte",
+    "./components/service-detail/VpnServicePanel.svelte",
+    "./components/service-detail/WireGuardConfigPanel.svelte",
+    "./components/service-detail/DbStudioPanel.svelte",
+    "./components/service-detail/GitServicePanel.svelte",
+  ].map((path) => readFileSync(new URL(path, import.meta.url), "utf8")).join("\n");
   assert.ok(portal.includes('const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy"];'));
   assert.ok(services.includes('const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy"];'));
   for (const marker of [

@@ -57,6 +57,7 @@ export function parseLocation(pathname: string, search = ""): Route {
   if (path === "/vault" || path === "/vault/sets") return { name: "vault" };
   if (path === "/vpn" || path === "/platform/vpn") return { name: "vpn" };
   if (path === "/platform/services") return { name: "platformServices", service: params.get("service") || "" };
+  if (path.startsWith("/platform/services/")) return { name: "platformServices", service: safeDecode(path.slice("/platform/services/".length).split("/")[0] || "") };
   if (path === "/platform/messaging-dns") return { name: "platformMessagingDNS" };
   if (path === "/platform/settings") return { name: "platformSettings" };
   if (path === "/platform/activity") return { name: "platformActivity" };

@@ -3,6 +3,23 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PortalApi, ApiError } from "./portalApi.ts";
 
+function serviceDetailSources() {
+  return [
+    "./screens/PlatformServicesScreen.svelte",
+    "./screens/PlatformServiceDetailScreen.svelte",
+    "./components/service-detail/SharedAccountsPanel.svelte",
+    "./components/service-detail/SharedServiceConfigPanel.svelte",
+    "./components/service-detail/NotifyServicePanel.svelte",
+    "./components/service-detail/ChatServicePanel.svelte",
+    "./components/service-detail/MeetServicePanel.svelte",
+    "./components/service-detail/DriveServicePanel.svelte",
+    "./components/service-detail/VpnServicePanel.svelte",
+    "./components/service-detail/WireGuardConfigPanel.svelte",
+    "./components/service-detail/DbStudioPanel.svelte",
+    "./components/service-detail/GitServicePanel.svelte",
+  ].map((path) => readFileSync(new URL(path, import.meta.url), "utf8")).join("\n");
+}
+
 test("PortalApi attaches bearer, CSRF and JSON content-type", async () => {
   /** @type {Array<{ path: string, init: RequestInit }>} */
   const calls = [];
@@ -53,7 +70,8 @@ test("PortalApi reports API error envelopes and unauthorized sessions", async ()
 test("Portal surfaces expose VPN self-service, DB credentials, health and PKI", () => {
   const portal = readFileSync(new URL("./Portal.svelte", import.meta.url), "utf8");
   const accessTargets = readFileSync(new URL("./serviceAccess.ts", import.meta.url), "utf8");
-  const services = readFileSync(new URL("./screens/PlatformServicesScreen.svelte", import.meta.url), "utf8");
+  const hub = readFileSync(new URL("./screens/PlatformServicesScreen.svelte", import.meta.url), "utf8");
+  const services = serviceDetailSources();
   const detail = readFileSync(new URL("./screens/ResourceDetailScreen.svelte", import.meta.url), "utf8");
   for (const marker of [
     "/shared-services/vpn/peers",
@@ -78,7 +96,10 @@ test("Portal surfaces expose VPN self-service, DB credentials, health and PKI", 
     "PKI interne",
     "trustBundle",
   ]) {
-    assert.ok(services.includes(marker), `PlatformServicesScreen missing ${marker}`);
+    assert.ok(services.includes(marker), `service screens missing ${marker}`);
+  }
+  for (const marker of ["Chat XMPP", "Réunions", "Notifications push", "MiniCloud Database Studio", "Mes pairs personnels", "Télécharger .conf"]) {
+    assert.ok(!hub.includes(marker), `PlatformServicesScreen must stay a hub and not contain ${marker}`);
   }
   for (const marker of [
     "Credentials DB",
@@ -89,6 +110,28 @@ test("Portal surfaces expose VPN self-service, DB credentials, health and PKI", 
   ]) {
     assert.ok(detail.includes(marker), `ResourceDetailScreen missing ${marker}`);
   }
+});
+
+test("PlatformServiceDetailScreen dispatches each service-specific panel", () => {
+  const detail = readFileSync(new URL("./screens/PlatformServiceDetailScreen.svelte", import.meta.url), "utf8");
+  for (const marker of [
+    "SharedAccountsPanel",
+    "SharedServiceConfigPanel",
+    "NotifyServicePanel",
+    "ChatServicePanel",
+    "MeetServicePanel",
+    "DriveServicePanel",
+    "VpnServicePanel",
+    "DbStudioPanel",
+    "GitServicePanel",
+    "ServiceAccessPanel",
+    "Retour aux services",
+    "app.route?.service",
+  ]) {
+    assert.ok(detail.includes(marker), `PlatformServiceDetailScreen missing ${marker}`);
+  }
+  const routes = readFileSync(new URL("./portalRoutes.ts", import.meta.url), "utf8");
+  assert.ok(routes.includes('path.startsWith("/platform/services/")'), "portalRoutes must parse /platform/services/:id");
 });
 
 test("Portal exposes jobs status and manual trigger APIs", async () => {
@@ -157,7 +200,7 @@ test("Portal exposes jobs status and manual trigger APIs", async () => {
 
 test("Portal exposes Meet detail/revoke, shared-service config/resync and messaging/DNS management", () => {
   const portal = readFileSync(new URL("./Portal.svelte", import.meta.url), "utf8");
-  const services = readFileSync(new URL("./screens/PlatformServicesScreen.svelte", import.meta.url), "utf8");
+  const services = serviceDetailSources();
   const messagingDns = readFileSync(new URL("./screens/MessagingDNSScreen.svelte", import.meta.url), "utf8");
   const routes = readFileSync(new URL("./portalRoutes.ts", import.meta.url), "utf8");
   for (const marker of [
@@ -179,7 +222,7 @@ test("Portal exposes Meet detail/revoke, shared-service config/resync and messag
     "Resynchroniser tous",
     "Les champs de configuration sensibles",
   ]) {
-    assert.ok(services.includes(marker), `PlatformServicesScreen missing ${marker}`);
+    assert.ok(services.includes(marker), `service detail panels missing ${marker}`);
   }
   for (const marker of [
     "Messagerie",
@@ -198,7 +241,7 @@ test("Portal exposes TOTP QR code, recovery codes and VPN runtime usage telemetr
   const account = readFileSync(new URL("./screens/AccountScreen.svelte", import.meta.url), "utf8");
   const vpn = readFileSync(new URL("./screens/VpnScreen.svelte", import.meta.url), "utf8");
   const peerList = readFileSync(new URL("./components/VpnPeerList.svelte", import.meta.url), "utf8");
-  const services = readFileSync(new URL("./screens/PlatformServicesScreen.svelte", import.meta.url), "utf8");
+  const services = serviceDetailSources();
   for (const marker of [
     "totpQrSvg",
     "QR code TOTP",
@@ -228,7 +271,7 @@ test("Portal exposes TOTP QR code, recovery codes and VPN runtime usage telemetr
   ]) {
     assert.ok(peerList.includes(marker), `VpnPeerList missing ${marker}`);
   }
-  assert.ok(services.includes("VpnPeerList"), "PlatformServicesScreen must reuse VpnPeerList");
+  assert.ok(services.includes("VpnPeerList"), "service detail must reuse VpnPeerList");
 });
 
 test("Shared services quick access is available from resources and resource detail", () => {

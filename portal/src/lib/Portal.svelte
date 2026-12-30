@@ -27,6 +27,7 @@
   import VaultScreen from "./screens/VaultScreen.svelte";
   import VpnScreen from "./screens/VpnScreen.svelte";
   import PlatformServicesScreen from "./screens/PlatformServicesScreen.svelte";
+  import PlatformServiceDetailScreen from "./screens/PlatformServiceDetailScreen.svelte";
   import MessagingDNSScreen from "./screens/MessagingDNSScreen.svelte";
   import PlatformSettingsScreen from "./screens/PlatformSettingsScreen.svelte";
   import PlatformActivityScreen from "./screens/PlatformActivityScreen.svelte";
@@ -1489,8 +1490,8 @@
       await actions.searchResourcesNow("", "");
     },
     selectPlatformService(serviceId: string) {
-      app.route = { ...app.route, service: serviceId };
-      setURL(routeToPath({ name: "platformServices", service: serviceId }), true);
+      if (!serviceId) return;
+      navigatePath(`/platform/services/${encodeURIComponent(serviceId)}`);
     },
     openResource(uid: string) {
       app.resourceDetailSeq = (app.resourceDetailSeq || 0) + 1;
@@ -2356,7 +2357,11 @@
       {:else if app.route.name === "vpn"}
         <VpnScreen {ctrl} />
       {:else if app.route.name === "platformServices"}
-        <PlatformServicesScreen {ctrl} />
+        {#if app.route.service}
+          <PlatformServiceDetailScreen {ctrl} />
+        {:else}
+          <PlatformServicesScreen {ctrl} />
+        {/if}
       {:else if app.route.name === "platformMessagingDNS"}
         <MessagingDNSScreen {ctrl} />
       {:else if app.route.name === "platformSettings"}

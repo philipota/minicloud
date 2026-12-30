@@ -58,6 +58,15 @@ test("Sensitive rotations/removals ask for confirmation and DNS records delete f
   assert.ok(!messaging.includes("deleteDNSRecord(recordZone,"), "DNS record deletion must not use the input field zone");
 });
 
+test("Services hub and dedicated service screen keep access controls and secrets panels separated", () => {
+  const hub = read("./screens/PlatformServicesScreen.svelte");
+  const detail = read("./screens/PlatformServiceDetailScreen.svelte");
+  assert.ok(hub.includes("serviceAccessTarget") && hub.includes("Configurer"), "services hub must expose access-aware card actions");
+  assert.ok(detail.includes("ServiceAccessPanel"), "service detail must keep ServiceAccessPanel");
+  assert.ok(detail.includes("actions.clearPlatformSecrets"), "service detail must clear one-time secrets on unmount");
+  assert.ok(detail.includes("SharedServiceConfigPanel"), "service detail must keep persisted configuration panel");
+});
+
 test("Portal test script and local CI run the node tests", () => {
   const pkg = JSON.parse(read("../../package.json"));
   assert.equal(pkg.scripts.test, "node --test src/lib/*.test.mjs");
