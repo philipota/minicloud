@@ -21,6 +21,7 @@ EXCLUDES=(
   --exclude-dir=.superpowers
   --exclude-dir=.agents
   --exclude-dir=.opencode
+  --exclude-dir=swaggerui
   --exclude-dir=__pycache__
   --exclude-dir=.venv
   --exclude-dir=node_modules

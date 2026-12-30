@@ -1,0 +1,74 @@
+package server
+
+import (
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/philipota/minicloud/internal/version"
+)
+
+func TestHumaOpenAPIExposesV1VersionAndSecurityScheme(t *testing.T) {
+	e := newEnv(t)
+	status, doc, _ := e.do("GET", "/api/v1/openapi.json", "", nil, nil)
+	if status != http.StatusOK {
+		t.Fatalf("openapi status=%d", status)
+	}
+	if doc["openapi"] != "3.1.0" {
+		t.Fatalf("openapi version=%v", doc["openapi"])
+	}
+	info, _ := doc["info"].(map[string]any)
+	if info["version"] != version.Version {
+		t.Fatalf("info.version=%v want %s", info["version"], version.Version)
+	}
+	components, _ := doc["components"].(map[string]any)
+	schemes, _ := components["securitySchemes"].(map[string]any)
+	if schemes["bearerAuth"] == nil || schemes["cookieAuth"] == nil {
+		t.Fatalf("security schemes missing: %v", schemes)
+	}
+	paths, _ := doc["paths"].(map[string]any)
+	if paths["/api/v1/health"] == nil {
+		t.Fatalf("health path missing from OpenAPI")
+	}
+}
+
+func TestAPIDocsServesSelfHostedSwaggerUIAndVersionSelector(t *testing.T) {
+	e := newEnv(t)
+	resp, err := http.Get(e.ts.URL + "/api/docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("api docs status=%d", resp.StatusCode)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	body := string(raw)
+	if !strings.Contains(body, "/api/docs/assets/swagger-ui-bundle.js") {
+		t.Fatalf("api docs missing local Swagger UI asset")
+	}
+	if strings.Contains(body, "unpkg.com") || strings.Contains(body, "https://") {
+		t.Fatalf("api docs must not reference external assets")
+	}
+	status, versions, _ := e.do("GET", "/api/docs/versions", "", nil, nil)
+	if status != http.StatusOK {
+		t.Fatalf("versions status=%d", status)
+	}
+	items, _ := versions["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("versions=%v", versions)
+	}
+	first, _ := items[0].(map[string]any)
+	if first["version"] != "v1" || first["url"] != "/api/v1/openapi.json" {
+		t.Fatalf("version item=%v", first)
+	}
+	respAsset, err := http.Get(e.ts.URL + "/api/docs/assets/swagger-ui.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer respAsset.Body.Close()
+	if respAsset.StatusCode != http.StatusOK {
+		t.Fatalf("swagger asset status=%d", respAsset.StatusCode)
+	}
+}

@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"crypto/rsa"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/philipota/minicloud/internal/audit"
 	"github.com/philipota/minicloud/internal/auth"
 	"github.com/philipota/minicloud/internal/catalog"
@@ -150,6 +150,9 @@ type Server struct {
 	assertionMu         sync.Mutex
 	assertionJTIs       map[string]time.Time
 	portalCSP           string
+	humaV1              huma.API
+	humaMu              sync.Mutex
+	humaSeen            map[string]bool
 	sharedNotifyLocksMu sync.Mutex
 	sharedNotifyLocks   map[string]*sharedNotifyStateLock
 }
@@ -192,8 +195,9 @@ func New(cfg Config, deps Deps) (*Server, error) {
 	}
 	s := &Server{
 		cfg: cfg, deps: deps, mux: newRouteMux(), webSessions: webSessions,
-		idp: idp, pki: pkiMgr, assertionJTIs: map[string]time.Time{}, builtinFlows: map[string]builtinFlow{}, mfaFlows: map[string]mfaFlow{}, loginAttempts: map[string]loginAttempt{}, portalCSP: buildPortalCSP(),
+		idp: idp, pki: pkiMgr, assertionJTIs: map[string]time.Time{}, builtinFlows: map[string]builtinFlow{}, mfaFlows: map[string]mfaFlow{}, loginAttempts: map[string]loginAttempt{}, portalCSP: buildPortalCSP(), humaSeen: map[string]bool{},
 	}
+	s.initHumaAPI()
 	s.routes()
 	if s.deps.Store != nil {
 		s.SetDNSBackend(NewStoreDNSBackend(s.deps.Store))
@@ -337,42 +341,18 @@ func (s *Server) principal(r *http.Request) (auth.Principal, bool) {
 }
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(strings.ToLower(r.Header.Get("Authorization")), "bearer ") {
-			if s.deps.Auth != nil {
-				if p, err := s.deps.Auth.Authenticate(r.Context(), r); err == nil {
-					next(w, r.WithContext(context.WithValue(r.Context(), principalKey, p)))
-					return
-				}
-			}
-			if raw := auth.BearerToken(r); raw != "" {
-				if p, ok := s.principalFromMSIToken(r.Context(), raw); ok {
-					next(w, r.WithContext(context.WithValue(r.Context(), principalKey, p)))
-					return
-				}
-			}
+		p, fail := s.authenticateRequest(r)
+		if fail != nil {
+			writeErr(w, fail.status, fail.code, fail.message, nil)
+			return
 		}
+		ctx := context.WithValue(r.Context(), principalKey, p)
 		if cookie, err := r.Cookie("minicloud_session"); err == nil {
 			if sess, ok := s.webSessions.Get(cookie.Value); ok {
-				principal, perr := s.deps.Store.GetPrincipal(r.Context(), sess.Principal.UID)
-				if perr != nil || principal.Disabled || sess.SecurityStamp != principal.SecurityStamp {
-					s.webSessions.Delete(cookie.Value)
-					writeErr(w, 401, "unauthenticated", "authentification requise", nil)
-					return
-				}
-				sess.Principal = auth.Principal{UID: principal.UID, TenantUID: principal.TenantUID, Kind: principal.Kind, Subject: principal.Subject, Email: principal.Email, Name: principal.Name, Groups: principal.Groups, SecurityStamp: principal.SecurityStamp}
-				if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
-					if sess.CSRFToken == "" || subtle.ConstantTimeCompare([]byte(sess.CSRFToken), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
-						writeErr(w, 403, "csrf_failed", "jeton CSRF invalide", nil)
-						return
-					}
-				}
-				ctx := context.WithValue(r.Context(), principalKey, sess.Principal)
 				ctx = context.WithValue(ctx, webSessionKey, sess)
-				next(w, r.WithContext(ctx))
-				return
 			}
 		}
-		writeErr(w, 401, "unauthenticated", "authentification requise", nil)
+		next(w, r.WithContext(ctx))
 	}
 }
 func (s *Server) allowed(p auth.Principal, action rbac.Action, scope rbac.Scope) bool {
@@ -628,6 +608,9 @@ func (s *Server) routes() {
 	s.RegisterGatewayRoutes()
 	s.RegisterMessagingRoutes()
 	s.RegisterObservabilityRoutes()
+	s.mux.HandleFunc("GET /api/docs", s.handleAPIDocs)
+	s.mux.HandleFunc("GET /api/docs/versions", s.handleAPIDocsVersions)
+	s.mux.HandleFunc("GET /api/docs/assets/{file}", s.handleAPIDocsAsset)
 	s.mux.HandleFunc("GET /", s.handlePortal)
 }
 func addOpenAPIMethod(paths map[string]any, path, method string) {
@@ -647,18 +630,7 @@ func addOpenAPIMethod(paths map[string]any, path, method string) {
 	item[method] = map[string]any{"responses": map[string]any{"200": map[string]any{"description": "ok"}}}
 }
 
-func (s *Server) openAPIPaths() map[string]any {
-	paths := map[string]any{}
-	for path, methods := range s.mux.openAPIRouteMethods() {
-		if path == "/" {
-			continue
-		}
-		for method := range methods {
-			addOpenAPIMethod(paths, path, method)
-		}
-	}
-	// Concrete paths for wildcard data-plane aliases and synthetic OpenAPI
-	// parameters kept for SDK compatibility.
+func openAPIExtraPaths() map[string][]string {
 	extra := map[string][]string{
 		"/api/v1/keyvault/{vault}/secrets":                           {http.MethodGet},
 		"/api/v1/keyvault/{vault}/secrets/{name}":                    {http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete},
@@ -692,20 +664,7 @@ func (s *Server) openAPIPaths() map[string]any {
 		"/api/v1/mqtt/endpoints":                                     {http.MethodGet},
 		"/api/v1/mqtt/authorize":                                     {http.MethodPost},
 	}
-	for path, methods := range extra {
-		for _, method := range methods {
-			addOpenAPIMethod(paths, path, method)
-		}
-	}
-	return paths
-}
-
-func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, map[string]any{
-		"openapi": "3.1.0",
-		"info":    map[string]any{"title": "MiniCloud API", "version": "0.1.0"},
-		"paths":   s.openAPIPaths(),
-	})
+	return extra
 }
 
 func (s *Server) consumeAssertionJTI(jti string, exp time.Time) bool {
