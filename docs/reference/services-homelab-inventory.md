@@ -185,7 +185,7 @@ Précisions utiles :
   passe unique, `clientPort: 5223`, `directTls: true`, `portalUrl`, URLs
   BOSH/WebSocket). Le mode embarqué déploie la stack Snikket dans un pod
   `minicloud-sidecar chat-backend` avec web sur `127.0.0.1:18092`, API TLS sur
-  `127.0.0.1:18091`, c2s direct TLS sur `127.0.0.1:18093` et stream public
+  `127.0.0.1:18094`, c2s direct TLS sur `127.0.0.1:18093` et stream public
   Corvus 5223/TLS direct + SRV XEP-0368 et hôtes `groups.chat`/`share.chat`.
 - **Meet** : durée 5 à 480 min, défaut 60 min ; 100 participants par défaut, limite
   homelab 100 (`internal/sharedservices/meet.go:26-37`). Le mode embarqué déploie Jitsi

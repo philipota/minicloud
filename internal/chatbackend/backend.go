@@ -28,7 +28,7 @@ import (
 )
 
 const (
-	defaultListenAddr = "127.0.0.1:18091"
+	defaultListenAddr = "127.0.0.1:18094"
 	defaultStateFile  = "state.json"
 	defaultAdminUser  = "minicloud-admin"
 	defaultProsodyURL = "http://127.0.0.1:5280"

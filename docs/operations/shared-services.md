@@ -298,7 +298,7 @@ enregistre le handler `directory-sync-shared` :
   - sidecar officiel `proxy` (nginx Snikket routant portail, `/http-bind`,
     `/xmpp-websocket`, `/admin_api`, `/upload`, `/invites_api`, `.well-known`
     sur le port pod 8080, exposé en TLS CA interne sur `127.0.0.1:18092`) ;
-  - ports loopback : API TLS `127.0.0.1:18091`, web TLS `127.0.0.1:18092`,
+  - ports loopback : API TLS `127.0.0.1:18094`, web TLS `127.0.0.1:18092`,
     listener c2s TLS natif Snikket `127.0.0.1:18093` (`NoTLS`, consommé par le
     bridge TLS CA MiniCloud de Corvus pour le stream public 5223) ; 5222/5269 ne
     sont jamais publiés ;

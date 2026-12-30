@@ -34,7 +34,7 @@ const (
 	// PlatformBackendContainerPort is the pod-local plaintext Chat API port.
 	PlatformBackendContainerPort = 18091
 	// PlatformBackendHostPort is the loopback TLS port consumed by MiniCloud.
-	PlatformBackendHostPort = 18091
+	PlatformBackendHostPort = 18094
 	// PlatformWebContainerPort is the Snikket web proxy HTTP listener port.
 	PlatformWebContainerPort = 8080
 	// PlatformWebHostPort is the loopback TLS port routed by MiniCloud ingress.

@@ -285,7 +285,7 @@ func TestPlatformManagerDeploysOnceAndPersistsUUIDWithoutSecrets(t *testing.T) {
 	if result.PodName != "minicloud-saas-global-chat-backend-"+result.ResourceUID[:8]+"-pod" {
 		t.Fatalf("pod name=%q", result.PodName)
 	}
-	if result.BackendURL != "https://127.0.0.1:18091" || result.WebTarget != "https://127.0.0.1:18092" ||
+	if result.BackendURL != "https://127.0.0.1:18094" || result.WebTarget != "https://127.0.0.1:18092" ||
 		result.C2STargetPort != 18093 ||
 		result.Domain != "chat.minicloud.ar-philipot.fr" || result.PublicURL != "https://chat.minicloud.ar-philipot.fr" ||
 		result.PortalURL != "https://chat.minicloud.ar-philipot.fr" ||
