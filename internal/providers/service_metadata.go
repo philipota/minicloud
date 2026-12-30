@@ -82,6 +82,12 @@ var serviceMetadataByType = map[string]serviceMetadata{
 		Capabilities: []string{"documents", "office", "editors", "secrets", "backup"},
 		Backend:      "onlyoffice", BackendVersion: "10.0.0.1",
 	},
+	"office/eurooffice": {
+		Service: "office", ServiceVersion: serviceVersion2026, Name: "MiniCloud Euro-Office Document Server",
+		Description:  "Serveur d'édition de documents bureautiques Euro-Office (fork FOSS d'OnlyOffice) pour le Drive, avec secrets et stockage persistant.",
+		Capabilities: []string{"documents", "office", "editors", "secrets", "backup"},
+		Backend:      "eurooffice", BackendVersion: "9.3.1",
+	},
 	"messaging/broker": {
 		Service: "messaging", ServiceVersion: serviceVersion2026, Name: "MiniCloud Messaging",
 		Description:  "Courtier de messages managé pour files, événements et MQTT.",

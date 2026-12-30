@@ -158,3 +158,81 @@ func TestDriveProviderRejectsInvalidEditors(t *testing.T) {
 		})
 	}
 }
+
+func TestDriveProviderEuroOfficeEditorConfiguration(t *testing.T) {
+	_, rsvc, sec, rt, st := setup(t)
+	ctx := context.Background()
+	tenants, _ := st.ListTenants(ctx)
+	ten := tenants[0]
+	projects, _ := st.ListProjects(ctx, ten.UID)
+	proj := projects[0]
+	groups, _ := st.ListResourceGroups(ctx, proj.UID)
+	grp := groups[0]
+	vault := createProviderTestVault(t, st, sec, ten, proj, grp, map[string]string{
+		"eurooffice-jwt-secret": "eurooffice-editor-secret-value",
+	})
+	provRaw, _ := rsvc.Provider("storage", "drive")
+	driveProv, ok := provRaw.(*driveProvider)
+	if !ok {
+		t.Fatalf("storage/drive provider=%T", provRaw)
+	}
+	driveProv.adminFactory = func(ctx context.Context, p *simpleProvider, r domain.Resource, outputs map[string]any) (driveAdmin, error) {
+		return &fakeDriveAdmin{state: &fakeDriveState{drives: map[string]int{}, admins: map[string]string{}, oidcs: map[string]string{}}}, nil
+	}
+	uid, _ := domain.NewUID()
+	spec := map[string]any{
+		"storageGb": 20, "vault": vault.Name, "host": "files.example.test",
+		"editors": map[string]any{
+			"eurooffice": map[string]any{
+				"externalServer": "https://eurooffice.example.test/",
+				"secretSecret":   "eurooffice-jwt-secret",
+				"verifySSL":      false,
+			},
+		},
+	}
+	rawSpec, _ := json.Marshal(spec)
+	r := domain.Resource{
+		UID: uid, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "storage", "drive", "drive"),
+		Name: "drive", Provider: "storage", Type: "drive", APIVersion: "v1",
+		Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID,
+		Location: "local", Plan: "small", Spec: rawSpec,
+	}
+	status, out, _, err := driveProv.Apply(ctx, domain.Operation{UID: "op-drive-eurooffice-1"}, r)
+	if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded {
+		t.Fatalf("drive apply status=%+v err=%v", status, err)
+	}
+	last := rt.specs[len(rt.specs)-1]
+	wantEnv := map[string]string{
+		"SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_ENABLED":        "true",
+		"SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_EXTERNALSERVER": "https://eurooffice.example.test",
+		"SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_VERIFYSSL":      "false",
+	}
+	for key, want := range wantEnv {
+		if got := last.Env[key]; got != want {
+			t.Fatalf("drive env %s=%q want %q (all=%v)", key, got, want, last.Env)
+		}
+	}
+	if _, ok := last.Env["SYNCIN_APPLICATIONS_FILES_EDITORS_ONLYOFFICE_ENABLED"]; ok {
+		t.Fatalf("onlyoffice unexpectedly enabled with eurooffice: %v", last.Env)
+	}
+	if got := last.SecretEnv["SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_SECRET"]; got != "eurooffice-editor-secret-value" {
+		t.Fatalf("drive eurooffice secret env=%q", got)
+	}
+	if _, ok := last.SecretEnv["SYNCIN_APPLICATIONS_FILES_EDITORS_ONLYOFFICE_SECRET"]; ok {
+		t.Fatalf("onlyoffice secret unexpectedly present: %v", last.SecretEnv)
+	}
+	rawOut, _ := json.Marshal(out)
+	if strings.Contains(string(rawOut), "eurooffice-editor-secret-value") {
+		t.Fatalf("drive secret leaked in outputs: %s", rawOut)
+	}
+
+	// Enabling both OnlyOffice and EuroOffice is ambiguous; Sync-in gives
+	// priority to onlyoffice, so reject the configuration explicitly.
+	both, err := parseDriveSpec(json.RawMessage(`{"host":"files.example.test","editors":{"onlyoffice":{"externalServer":"https://office.example.test","secretSecret":"onlyoffice-jwt-secret"},"eurooffice":{"externalServer":"https://eurooffice.example.test","secretSecret":"eurooffice-jwt-secret"}}}`))
+	if err == nil {
+		t.Fatalf("both editors accepted: %+v", both.Editors)
+	}
+	if !strings.Contains(err.Error(), "onlyoffice") || !strings.Contains(err.Error(), "eurooffice") {
+		t.Fatalf("ambiguous editors error=%v", err)
+	}
+}

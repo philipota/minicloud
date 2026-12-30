@@ -72,10 +72,23 @@ func configureOnlyOfficeRuntime(sp *simpleProvider) {
 		"CAP_KILL",
 		"CAP_NET_BIND_SERVICE",
 	}
-	sp.volumes = []cloudruntime.Volume{
-		{Name: "data", ContainerPath: "/var/www/onlyoffice/Data"},
-		{Name: "lib", ContainerPath: "/var/lib/onlyoffice"},
-		{Name: "log", ContainerPath: "/var/log/onlyoffice"},
+	isEuroOffice := sp.typ.Kind == "eurooffice"
+	if isEuroOffice {
+		// Euro-Office keeps its runtime state under euro-office paths. Do not
+		// mount /var/lib/postgresql as a host directory: the image discovers its
+		// bundled database from the image filesystem on first start and an empty
+		// bind mount would make the container exit. Edits are saved back to Drive.
+		sp.volumes = []cloudruntime.Volume{
+			{Name: "data", ContainerPath: "/var/www/euro-office/Data"},
+			{Name: "lib", ContainerPath: "/var/lib/euro-office/documentserver"},
+			{Name: "log", ContainerPath: "/var/log/euro-office/documentserver"},
+		}
+	} else {
+		sp.volumes = []cloudruntime.Volume{
+			{Name: "data", ContainerPath: "/var/www/onlyoffice/Data"},
+			{Name: "lib", ContainerPath: "/var/lib/onlyoffice"},
+			{Name: "log", ContainerPath: "/var/log/onlyoffice"},
+		}
 	}
 	sp.validate = func(r domain.Resource) error {
 		_, err := parseOfficeSpec(r.Spec)
@@ -112,9 +125,13 @@ func configureOnlyOfficeRuntime(sp *simpleProvider) {
 			"USE_UNAUTHORIZED_STORAGE": "true",
 		}
 	}
+	engine := "onlyoffice"
+	if isEuroOffice {
+		engine = "eurooffice"
+	}
 	sp.extra = func(r domain.Resource) map[string]any {
 		return map[string]any{
-			"engine":     "onlyoffice",
+			"engine":     engine,
 			"docsUrl":    "/",
 			"healthPath": "/healthcheck",
 		}

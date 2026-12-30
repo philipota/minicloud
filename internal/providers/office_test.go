@@ -211,3 +211,65 @@ func TestOfficeDocumentServerProviderUsesJWTSecretEnv(t *testing.T) {
 		t.Fatalf("office should not mount JWT file when env secret is configured: %+v", last.Files)
 	}
 }
+
+func TestEuroOfficeDocumentServerProviderApply(t *testing.T) {
+	_, rsvc, sec, rt, st := setup(t)
+	ctx := context.Background()
+	tenants, _ := st.ListTenants(ctx)
+	ten := tenants[0]
+	projects, _ := st.ListProjects(ctx, ten.UID)
+	proj := projects[0]
+	groups, _ := st.ListResourceGroups(ctx, proj.UID)
+	grp := groups[0]
+	vault := createProviderTestVault(t, st, sec, ten, proj, grp, map[string]string{
+		"eurooffice-jwt-secret": "eurooffice-jwt-secret-value",
+	})
+	prov, ok := rsvc.Provider("office", "eurooffice")
+	if !ok {
+		t.Fatal("office/eurooffice provider missing")
+	}
+	const image = "ghcr.io/euro-office/documentserver:v9.3.1@sha256:bb7ba0a9609f395c7848f48f86c3219f187d804a28239ec949bc5e97e1e778a5"
+	uid, _ := domain.NewUID()
+	spec := map[string]any{
+		"image": image, "version": "9.3.1", "storageGb": 10, "exposure": "public",
+		"host": "eurooffice.example.test", "vault": vault.Name,
+		"secrets": []map[string]any{{"name": "eurooffice-jwt-secret", "env": "JWT_SECRET"}},
+	}
+	raw, _ := json.Marshal(spec)
+	r := domain.Resource{
+		UID: uid, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "office", "eurooffice", "eurooffice"),
+		Name: "eurooffice", Provider: "office", Type: "eurooffice", APIVersion: "v1",
+		Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID,
+		Location: "local", Plan: "small", Spec: raw,
+	}
+	status, outputs, _, err := prov.Apply(ctx, domain.Operation{UID: "op-eurooffice-1"}, r)
+	if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded {
+		t.Fatalf("eurooffice apply status=%+v err=%v", status, err)
+	}
+	if outputs["engine"] != "eurooffice" || outputs["healthPath"] != "/healthcheck" {
+		t.Fatalf("eurooffice outputs=%v", outputs)
+	}
+	last := rt.specs[len(rt.specs)-1]
+	if last.Image != image || last.User != "0:0" || last.CPUMillicores != 2000 || last.MemoryMB != 4096 {
+		t.Fatalf("eurooffice runtime identity=%s user=%q cpu=%d mem=%d", last.Image, last.User, last.CPUMillicores, last.MemoryMB)
+	}
+	wantVolumes := map[string]string{
+		"data": "/var/www/euro-office/Data",
+		"lib":  "/var/lib/euro-office/documentserver",
+		"log":  "/var/log/euro-office/documentserver",
+	}
+	if len(last.Volumes) != len(wantVolumes) {
+		t.Fatalf("eurooffice volumes=%+v", last.Volumes)
+	}
+	for _, volume := range last.Volumes {
+		if wantVolumes[volume.Name] != volume.ContainerPath {
+			t.Fatalf("eurooffice volume %q path=%q want %q", volume.Name, volume.ContainerPath, wantVolumes[volume.Name])
+		}
+	}
+	if last.SecretEnv["JWT_SECRET"] != "eurooffice-jwt-secret-value" {
+		t.Fatalf("eurooffice JWT_SECRET env=%v", last.SecretEnv)
+	}
+	if _, ok := last.Env["JWT_SECRET_FILE"]; ok {
+		t.Fatalf("eurooffice uses unsupported JWT_SECRET_FILE: %v", last.Env)
+	}
+}

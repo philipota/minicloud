@@ -21,6 +21,7 @@ func TestPinnedImageConstantsAreValid(t *testing.T) {
 		"minio":      images.MinIO,
 		"sync-in":    images.SyncInServer271,
 		"onlyoffice": images.OnlyOfficeDocumentserver100001,
+		"eurooffice": images.EuroOfficeDocumentserver931,
 		"drawio":     images.Drawio3309,
 		"forgejo":    images.Forgejo13,
 		"wg-easy":    images.WGEasy15,
