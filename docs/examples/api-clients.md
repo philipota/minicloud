@@ -202,4 +202,5 @@ npm run dev
   rotationnez le secret (`POST .../applications/{clientId}/secret` pour une
   application OIDC ou recréation/rotation selon le type de principal).
 - Le contrat complet et les routes disponibles sont exposés par
-  `GET /api/v1/openapi.json`.
+  `GET /api/v1/openapi.json` ou `GET /api/v1/openapi.yaml` ; la documentation
+  interactive est servie par `GET /api/docs`.

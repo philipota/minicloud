@@ -502,8 +502,9 @@ enregistre le handler `directory-sync-shared` :
     `lastHandshakeAgeSeconds`, `remoteEndpoint`, totaux et débits montant/descendant
     `uploadBytes`/`downloadBytes`/`uploadRateBps`/`downloadRateBps`, et `pingMs`
     optionnel) ;
-  - `POST /api/v1/tenants/{tenantUid}/shared-services/vpn/peers` : crée un pair et renvoie
-    `config` + `privateKey` une seule fois ;
+  - `POST /api/v1/tenants/{tenantUid}/shared-services/vpn/peers` : crée un pair, génère
+    une clé pré-partagée WireGuard (`PresharedKey` dans le `.conf` et `preshared-key`
+    côté serveur) et renvoie `config` + `privateKey` une seule fois ;
   - `GET /api/v1/tenants/{tenantUid}/shared-services/vpn/peers/{peer}/config` (alias
     `GET .../shared-services/vpn/config/{peer}`) : renvoie la configuration du pair
     depuis le cache mémoire ou le secret chiffré persisté ;
@@ -554,9 +555,10 @@ enregistre le handler `directory-sync-shared` :
   list|create|config|revoke`, `platform shared-accounts --service vpn`, portail
   **Plateforme → Services MiniCloud → MiniCloud VPN** et écran **VPN** (état,
   pairs, activité/handshake, endpoint, latence ICMP optionnelle, totaux et débits
-  montant/descendant actualisés toutes les 5 s, configuration, QR code et
-  téléchargement `.conf`, révocation), Terraform `minicloud_vpn_peer` et data
-  source `minicloud_vpn_peers`.
+  montant/descendant actualisés toutes les 5 s, configuration avec clé pré-partagée,
+  QR code et téléchargement `.conf` au nom court importable `mc-xxxxxxxx.conf`,
+  aide d'import Fedora/GNOME/`nmcli`, révocation), Terraform `minicloud_vpn_peer`
+  et data source `minicloud_vpn_peers`.
 
 ## Permissions et administration
 

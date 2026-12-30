@@ -1144,6 +1144,8 @@ systemctl status minicloudd.service
 journalctl -u minicloudd.service -n 200 --no-pager
 curl -fsS http://127.0.0.1:8443/healthz
 curl -fsS http://127.0.0.1:8443/api/v1/openapi.json | head
+# Documentation interactive Swagger UI :
+# http://127.0.0.1:8443/api/docs
 ```
 
 - **Service faux/inactif** : vérifier `install.json` (`listen`), l'unité

@@ -302,7 +302,8 @@ TiDB reste réservé à la base de travail externe du control plane
 Toutes les opérations passent par `/api/v1` (identité OIDC sous
 `/identity/{tenantUid}/v1`).
 
-- Découverte API : `GET /api/v1/openapi.json`
+- Découverte API : `GET /api/v1/openapi.json` (ou `GET /api/v1/openapi.yaml`)
+- Documentation interactive Swagger UI auto-hébergée : `GET /api/docs` (sélecteur de version `v1`, sans CDN externe)
 - Santé : `GET /healthz`
 - Authentification service principal :
   `POST /api/v1/auth/token` avec `clientId`/`clientSecret`
