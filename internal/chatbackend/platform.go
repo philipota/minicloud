@@ -622,9 +622,8 @@ module:provides("http", {
 });
 `
 
-const platformPortalSSOConfig = `modules_enabled = modules_enabled or {};
+const platformPortalSSOConfig = `VirtualHost (ENV_SNIKKET_DOMAIN)
 modules_enabled:append { "minicloud_portal_sso" };
-minicloud_sso_guard = os.getenv("MINICLOUD_SSO_TOKEN");
 `
 
 // PlatformContainerSpec returns the hardened standard pod spec for the shared

@@ -173,6 +173,17 @@ func TestPlatformContainerSpecUsesOfficialSnikketStackAndInternalTLS(t *testing.
 	if !foundSSO || snikket.SecretEnv["MINICLOUD_SSO_TOKEN"] != "sso-token" {
 		t.Fatalf("Snikket portal SSO module/token missing: files=%+v secretEnv=%v", snikket.Files, snikket.SecretEnv)
 	}
+	foundSSOConfig := false
+	for _, f := range snikket.Files {
+		if f.Path == PlatformPortalSSOConfigPath && strings.Contains(f.Content, `VirtualHost (ENV_SNIKKET_DOMAIN)`) &&
+			strings.Contains(f.Content, `modules_enabled:append { "minicloud_portal_sso" }`) &&
+			!strings.Contains(f.Content, "modules_enabled = modules_enabled or") {
+			foundSSOConfig = true
+		}
+	}
+	if !foundSSOConfig {
+		t.Fatalf("Snikket portal SSO config must append inside the main VirtualHost without clobbering global modules: %+v", snikket.Files)
+	}
 	// The mounted Lua module must remain valid Lua.
 	if luac, err := exec.LookPath("luac"); err == nil {
 		tmp := filepath.Join(t.TempDir(), "mod_minicloud_portal_sso.lua")

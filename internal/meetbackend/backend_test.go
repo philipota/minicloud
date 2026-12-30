@@ -550,8 +550,12 @@ func TestPlatformContainerSpecJitsiSidecarsSecretsAndPorts(t *testing.T) {
 		if !ok || sidecar.Image != image {
 			t.Fatalf("sidecar %s image=%q", name, sidecar.Image)
 		}
-		if sidecar.User != "0:0" {
-			t.Fatalf("sidecar %s user=%q, s6-overlay requires 0:0", name, sidecar.User)
+		wantUser := "0:0"
+		if name == "prosody" {
+			wantUser = ""
+		}
+		if sidecar.User != wantUser {
+			t.Fatalf("sidecar %s user=%q, want %q", name, sidecar.User, wantUser)
 		}
 		for _, want := range []string{"CAP_CHOWN", "CAP_SETUID", "CAP_SETGID", "CAP_DAC_OVERRIDE"} {
 			found := false
@@ -567,6 +571,9 @@ func TestPlatformContainerSpecJitsiSidecarsSecretsAndPorts(t *testing.T) {
 		}
 	}
 	prosody := byName["prosody"]
+	if prosody.User == "0:0" {
+		t.Fatalf("prosody sidecar must use the shared non-root runtime user, got %q", prosody.User)
+	}
 	if prosody.Env["ENABLE_AUTH"] != "1" || prosody.Env["AUTH_TYPE"] != "jwt" ||
 		prosody.Env["ENABLE_GUESTS"] != "1" || prosody.Env["XMPP_GUEST_DOMAIN"] != "guest.meet.jitsi" ||
 		prosody.Env["JWT_APP_ID"] != "jitsi" || prosody.Env["JWT_ACCEPTED_ISSUERS"] != "minicloud" ||

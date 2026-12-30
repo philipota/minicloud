@@ -444,7 +444,6 @@ func PlatformContainerSpec(uid string, creds PlatformSecrets, cfg PlatformConfig
 			{
 				Name:         "prosody",
 				Image:        prosodyImage,
-				User:         "0:0",
 				Capabilities: append([]string(nil), jitsiCaps...),
 				Env:          prosodyEnv,
 				SecretEnv:    prosodySecretEnv,
