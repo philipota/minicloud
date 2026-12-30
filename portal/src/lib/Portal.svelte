@@ -40,6 +40,7 @@
     describeNotifyError,
     notifyOneTimeSecret,
     extractNotifyTokenList,
+    SecretRequestGuard,
   } from "./platformSurfaces";
 
   function initialAppState() {
@@ -100,7 +101,37 @@
     confirmCallback = null;
     confirmState = { open: false, title: "", message: "", confirmLabel: "Supprimer" };
   }
+  const secretRequestGuard = new SecretRequestGuard();
+  function secretRequestScope(serviceId = "") {
+    return {
+      tenantUid: app.tenant?.uid || "",
+      tenantName: app.tenant?.name || "",
+      principalUid: app.me?.uid || app.me?.principalUid || app.me?.sub || "",
+      routeName: app.route?.name || "",
+      routeService: app.route?.service || "",
+      routeUid: app.route?.uid || "",
+      serviceId,
+    };
+  }
+  function captureSecretRequest(serviceId = "") {
+    return secretRequestGuard.capture(secretRequestScope(serviceId));
+  }
+  function secretRequestIsCurrent(captured: any, serviceId = "") {
+    return secretRequestGuard.isCurrent(captured, secretRequestScope(serviceId));
+  }
+  function clearOneTimePlatformSecrets() {
+    app.createdMeeting = null;
+    app.notifyTokenSecret = null;
+    app.chatCredential = null;
+    app.chatCredentialError = "";
+    app.chatCredentialLoading = false;
+  }
+  function invalidateOneTimePlatformSecrets() {
+    secretRequestGuard.invalidate();
+    clearOneTimePlatformSecrets();
+  }
   function purgeSecrets() {
+    invalidateOneTimePlatformSecrets();
     app.reveal = {};
     app.issuedCredential = null;
     app.resourceCredentials = [];
@@ -109,11 +140,6 @@
     app.selectedResource = null;
     app.createdApplication = null;
     app.selectedMeeting = null;
-    app.createdMeeting = null;
-    app.notifyTokenSecret = null;
-    app.chatCredential = null;
-    app.chatCredentialError = "";
-    app.chatCredentialLoading = false;
     app.vpnPeerConfig = null;
     app.selectedApplication = null;
     app.applicationRoles = [];
@@ -121,6 +147,7 @@
     app.settingsDoc = null;
   }
   function resetSessionState(overrides: Record<string, any> = {}) {
+    secretRequestGuard.invalidate();
     const fresh = { ...initialAppState(), loading: false, ...overrides };
     for (const key of Object.keys(app)) {
       if (!(key in fresh)) delete app[key];
@@ -709,6 +736,7 @@
       if (typeof window !== "undefined") replaceState("/", {});
     },
     async refreshAll() {
+      invalidateOneTimePlatformSecrets();
       app.loading = true; clearError();
       invalidateCache();
       try {
@@ -877,15 +905,22 @@
       const { payload, error } = buildMeetCreatePayload(draft);
       if (error) { setError(new Error(error)); return null; }
       app.busy = true; clearError(); app.notice = "";
+      const scope = captureSecretRequest("meet");
       try {
         const t = encodeURIComponent(app.tenant.name);
         const meeting = await api.post(`/api/v1/tenants/${t}/shared-services/meet/meetings`, payload);
-        app.createdMeeting = meeting;
-        app.notice = "Réunion MiniCloud Meet créée";
+        const applied = secretRequestGuard.applyIfCurrent(scope, secretRequestScope("meet"), () => {
+          app.createdMeeting = meeting;
+          app.notice = "Réunion MiniCloud Meet créée";
+        });
+        if (!applied) return null;
         invalidateCache(`/api/v1/tenants/${t}/shared-services`);
         await actions.refreshSharedServices();
         return meeting;
-      } catch (e: any) { setError(e); return null; }
+      } catch (e: any) {
+        if (secretRequestIsCurrent(scope, "meet")) setError(e);
+        return null;
+      }
       finally { app.busy = false; }
     },
     async loadSharedMeeting(uid: string) {
@@ -934,20 +969,27 @@
       finally { app.busy = false; }
     },
     clearSelectedMeeting() { app.selectedMeeting = null; },
-    clearCreatedMeeting() { app.createdMeeting = null; },
+    clearCreatedMeeting() {
+      secretRequestGuard.invalidate();
+      app.createdMeeting = null;
+    },
     confirmRevokeSharedMeeting(meeting: any) {
       const label = meeting?.title ? `${meeting.title} (${meeting.uid})` : meeting?.uid;
       actions.askConfirm("Révoquer la réunion", `Révoquer la réunion Meet ${label} ? Le lien invité et le JWT modérateur ne seront plus valides.`, async () => { await actions.revokeSharedMeeting(meeting?.uid); }, "Révoquer");
     },
     clearPlatformSecrets() {
+      invalidateOneTimePlatformSecrets();
+    },
+    clearNotifyTokenSecret() {
+      secretRequestGuard.invalidate();
       app.notifyTokenSecret = null;
+    },
+    clearChatCredential() {
+      secretRequestGuard.invalidate();
       app.chatCredential = null;
       app.chatCredentialError = "";
       app.chatCredentialLoading = false;
-      app.createdMeeting = null;
     },
-    clearNotifyTokenSecret() { app.notifyTokenSecret = null; },
-    clearChatCredential() { app.chatCredential = null; app.chatCredentialError = ""; },
     async loadNotifySelf(serviceId: string, force = false) {
       if (!app.tenant || app.me?.kind !== "user") return;
       if (serviceId !== "gotify" && serviceId !== "ntfy") return;
@@ -978,12 +1020,14 @@
       if (serviceId !== "gotify" && serviceId !== "ntfy") return null;
       app.busy = true; clearError(); app.notice = "";
       app.notifyTokenSecret = null;
+      const scope = captureSecretRequest(serviceId);
       const t = encodeURIComponent(app.tenant.name);
       try {
         const body: Record<string, any> = {};
         const trimmed = String(label || "").trim();
         if (trimmed) body.label = trimmed;
         const out = await api.post(`/api/v1/tenants/${t}/shared-services/${serviceId}/tokens`, body);
+        if (!secretRequestIsCurrent(scope, serviceId)) return null;
         const oneTime = notifyOneTimeSecret(serviceId, out, "created");
         if (oneTime) app.notifyTokenSecret = oneTime;
         app.notice = oneTime ? "Jeton personnel créé : le secret est affiché une seule fois" : "Jeton personnel créé";
@@ -991,6 +1035,7 @@
         await actions.loadNotifySelf(serviceId, true);
         return out;
       } catch (e: any) {
+        if (!secretRequestIsCurrent(scope, serviceId)) return null;
         const message = describeNotifyError(e);
         app.notifySelf = { ...(app.notifySelf || {}), [serviceId]: { ...(app.notifySelf?.[serviceId] || {}), loading: false, loaded: true, error: message } };
         setError({ status: typeof e?.status === "number" ? e.status : 0, message });
@@ -1002,9 +1047,11 @@
       if (serviceId !== "gotify" && serviceId !== "ntfy") return null;
       app.busy = true; clearError(); app.notice = "";
       app.notifyTokenSecret = null;
+      const scope = captureSecretRequest(serviceId);
       const t = encodeURIComponent(app.tenant.name);
       try {
         const out = await api.post(`/api/v1/tenants/${t}/shared-services/${serviceId}/tokens/${encodeURIComponent(tokenId)}/rotate`, {});
+        if (!secretRequestIsCurrent(scope, serviceId)) return null;
         const oneTime = notifyOneTimeSecret(serviceId, out, "rotated");
         if (oneTime) app.notifyTokenSecret = oneTime;
         app.notice = oneTime ? "Jeton personnel rotationné : le nouveau secret est affiché une seule fois" : "Jeton personnel rotationné";
@@ -1012,6 +1059,7 @@
         await actions.loadNotifySelf(serviceId, true);
         return out;
       } catch (e: any) {
+        if (!secretRequestIsCurrent(scope, serviceId)) return null;
         const message = describeNotifyError(e);
         app.notifySelf = { ...(app.notifySelf || {}), [serviceId]: { ...(app.notifySelf?.[serviceId] || {}), loading: false, loaded: true, error: message } };
         setError({ status: typeof e?.status === "number" ? e.status : 0, message });
@@ -1083,17 +1131,23 @@
       app.chatCredentialLoading = true;
       app.chatCredentialError = "";
       clearError(); app.notice = "";
+      const scope = captureSecretRequest("chat");
       try {
         const t = encodeURIComponent(app.tenant.name);
         const out = await api.post(`/api/v1/tenants/${t}/shared-services/chat/credential`, {});
-        app.chatCredential = out || null;
-        app.notice = "Credential Chat émis : le mot de passe est affiché une seule fois";
-        return out;
+        const applied = secretRequestGuard.applyIfCurrent(scope, secretRequestScope("chat"), () => {
+          app.chatCredential = out || null;
+          app.notice = "Credential Chat émis : le mot de passe est affiché une seule fois";
+        });
+        return applied ? out : null;
       } catch (e: any) {
+        if (!secretRequestIsCurrent(scope, "chat")) return null;
         app.chatCredential = null;
         app.chatCredentialError = describeChatCredentialError(e);
         return null;
-      } finally { app.chatCredentialLoading = false; }
+      } finally {
+        if (secretRequestGuard.epoch === scope.epoch) app.chatCredentialLoading = false;
+      }
     },
     async loadSharedConfigs() {
       if (!app.tenant) return;

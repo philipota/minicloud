@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import {
   buildMeetCreatePayload,
   buildMeetPatchPayload,
+  buildMeetEditDraft,
+  SecretRequestGuard,
   normalizeChatCredential,
   formatSnikketAndroidInstructions,
   formatChatCredentialCopy,
@@ -63,6 +65,104 @@ test("Meet patch payload supports keep/set/clear password and rejects ambiguity"
   assert.match(buildMeetPatchPayload({ title: " " }).error, /titre/i);
   assert.match(buildMeetPatchPayload({ expiresInMinutes: 2 }).error, /5 et 480/);
   assert.match(buildMeetPatchPayload({}).error, /Aucune modification/);
+});
+
+test("Meet edit draft sends expiresInMinutes only when explicitly edited", () => {
+  const untouched = buildMeetEditDraft({
+    title: "Salle",
+    lobby: true,
+    [PASSWORD_KEY]: "",
+    clearPassword: false,
+    expiresInMinutes: 60,
+    expiryEdited: false,
+  });
+  const untouchedPayload = buildMeetPatchPayload(untouched);
+  assert.equal(untouchedPayload.error, "");
+  assert.deepEqual(untouchedPayload.payload, { title: "Salle", lobby: true });
+  assert.equal("expiresInMinutes" in untouchedPayload.payload, false);
+
+  const clearPassword = buildMeetEditDraft({
+    title: "Salle",
+    lobby: false,
+    [PASSWORD_KEY]: "",
+    clearPassword: true,
+    expiresInMinutes: "",
+    expiryEdited: false,
+  });
+  assert.deepEqual(buildMeetPatchPayload(clearPassword).payload, { title: "Salle", lobby: false, [PASSWORD_KEY]: "" });
+
+  const edited = buildMeetEditDraft({
+    title: "Salle",
+    lobby: true,
+    [PASSWORD_KEY]: "",
+    clearPassword: false,
+    expiresInMinutes: 90,
+    expiryEdited: true,
+  });
+  assert.deepEqual(buildMeetPatchPayload(edited).payload, { title: "Salle", lobby: true, expiresInMinutes: 90 });
+
+  const invalidEdit = buildMeetEditDraft({
+    title: "Salle",
+    lobby: true,
+    [PASSWORD_KEY]: "",
+    clearPassword: false,
+    expiresInMinutes: 2,
+    expiryEdited: true,
+  });
+  assert.match(buildMeetPatchPayload(invalidEdit).error, /5 et 480/);
+});
+
+test("One-time secret guard discards in-flight responses after purge or scope change", async () => {
+  const guard = new SecretRequestGuard();
+  /** @type {{ chatCredential: any, createdMeeting: any, notifyTokenSecret: any }} */
+  const state = { chatCredential: null, createdMeeting: null, notifyTokenSecret: null };
+  const scope = {
+    tenantUid: "tenant-1",
+    tenantName: "acme",
+    principalUid: "user-1",
+    routeName: "platformServices",
+    routeService: "chat",
+    routeUid: "",
+    serviceId: "chat",
+  };
+
+  const captured = guard.capture(scope);
+  assert.equal(guard.isCurrent(captured, scope), true);
+
+  // Simulate an in-flight response that resolves after route change/unmount/logout purge.
+  const request = Promise.resolve({ [PASSWORD_KEY]: "stale-secret" }).then((secret) => guard.applyIfCurrent(captured, scope, () => {
+    state.chatCredential = secret;
+  }));
+  guard.invalidate();
+  state.chatCredential = null;
+  await request;
+  assert.equal(state.chatCredential, null);
+
+  // A response captured before invalidation stays stale even when the same scope returns later.
+  const fresh = guard.capture(scope);
+  assert.equal(guard.isCurrent(fresh, scope), true);
+  assert.equal(guard.isCurrent(captured, scope), false);
+  let appliedAfterPurge = false;
+  assert.equal(guard.applyIfCurrent(captured, scope, () => { appliedAfterPurge = true; }), false);
+  assert.equal(appliedAfterPurge, false);
+
+  // Any change in tenant, principal, route, or service discards the pending response.
+  for (const [key, value] of [
+    ["tenantUid", "tenant-2"],
+    ["tenantName", "other"],
+    ["principalUid", "user-2"],
+    ["routeName", "overview"],
+    ["routeService", "meet"],
+    ["routeUid", "route-2"],
+    ["serviceId", "ntfy"],
+  ]) {
+    const pendingCapture = guard.capture(scope);
+    const changedScope = { ...scope, [key]: value };
+    assert.equal(guard.isCurrent(pendingCapture, changedScope), false, `${key} change must invalidate pending secret request`);
+    let applied = false;
+    assert.equal(guard.applyIfCurrent(pendingCapture, changedScope, () => { applied = true; }), false);
+    assert.equal(applied, false, `${key} change must not apply secret response`);
+  }
 });
 
 test("Chat credential normalization and Snikket Android instructions", () => {
@@ -144,6 +244,9 @@ test("Portal shared services and new surfaces are wired", () => {
     "/tokens/${encodeURIComponent(tokenId)}/rotate",
     "buildMeetCreatePayload",
     "buildMeetPatchPayload",
+    "SecretRequestGuard",
+    "secretRequestGuard.applyIfCurrent",
+    "invalidateOneTimePlatformSecrets",
     "describeNotifyError",
     "describeChatCredentialError",
     "notifyOneTimeSecret",
@@ -167,6 +270,8 @@ test("Portal shared services and new surfaces are wired", () => {
     "meetingExpiresInMinutes",
     "meetingMaxParticipants",
     "meetingEditClearPassword",
+    "meetingEditExpiryEdited",
+    "buildMeetEditDraft",
     "updateSharedMeeting",
   ]) {
     assert.ok(services.includes(marker), `PlatformServicesScreen.svelte missing ${marker}`);

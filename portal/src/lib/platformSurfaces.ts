@@ -86,6 +86,85 @@ export function buildMeetPatchPayload(input: any = {}): MeetPayloadResult {
   return { payload, error: "" };
 }
 
+export type SecretRequestScope = {
+  tenantUid?: unknown;
+  tenantName?: unknown;
+  principalUid?: unknown;
+  routeName?: unknown;
+  routeService?: unknown;
+  routeUid?: unknown;
+  serviceId?: unknown;
+};
+
+export type SecretRequestCapture = {
+  epoch: number;
+  scope: Required<{ [K in keyof SecretRequestScope]: string }>;
+};
+
+function normalizeSecretScope(scope: SecretRequestScope = {}): SecretRequestCapture["scope"] {
+  return {
+    tenantUid: String(scope.tenantUid ?? ""),
+    tenantName: String(scope.tenantName ?? ""),
+    principalUid: String(scope.principalUid ?? ""),
+    routeName: String(scope.routeName ?? ""),
+    routeService: String(scope.routeService ?? ""),
+    routeUid: String(scope.routeUid ?? ""),
+    serviceId: String(scope.serviceId ?? ""),
+  };
+}
+
+export class SecretRequestGuard {
+  epoch = 0;
+
+  invalidate(): number {
+    this.epoch += 1;
+    return this.epoch;
+  }
+
+  capture(scope: SecretRequestScope = {}): SecretRequestCapture {
+    return { epoch: this.epoch, scope: normalizeSecretScope(scope) };
+  }
+
+  isCurrent(captured: SecretRequestCapture | null | undefined, scope: SecretRequestScope = {}): boolean {
+    if (!captured || captured.epoch !== this.epoch) return false;
+    const current = normalizeSecretScope(scope);
+    const expected = captured.scope;
+    return expected.tenantUid === current.tenantUid
+      && expected.tenantName === current.tenantName
+      && expected.principalUid === current.principalUid
+      && expected.routeName === current.routeName
+      && expected.routeService === current.routeService
+      && expected.routeUid === current.routeUid
+      && expected.serviceId === current.serviceId;
+  }
+
+  applyIfCurrent(captured: SecretRequestCapture | null | undefined, scope: SecretRequestScope, apply: () => void): boolean {
+    if (!this.isCurrent(captured, scope)) return false;
+    apply();
+    return true;
+  }
+}
+
+export type MeetEditDraftInput = {
+  title?: unknown;
+  lobby?: unknown;
+  password?: unknown;
+  clearPassword?: unknown;
+  expiresInMinutes?: unknown;
+  expiryEdited?: unknown;
+};
+
+export function buildMeetEditDraft(input: MeetEditDraftInput = {}): Record<string, any> {
+  const draft: Record<string, any> = {
+    title: input.title,
+    lobby: input.lobby,
+    [PASSWORD_FIELD]: input.password,
+    clearPassword: !!input.clearPassword,
+  };
+  if (input.expiryEdited) draft.expiresInMinutes = input.expiresInMinutes;
+  return draft;
+}
+
 export type NormalizedChatCredential = {
   jid: string;
   username: string;

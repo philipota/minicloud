@@ -5,6 +5,7 @@
   import { normalizeWireGuardConfig, validateWireGuardConfig, wireGuardQrSvg } from "../wireguard";
   import {
     buildMeetCreatePayload,
+    buildMeetEditDraft,
     buildMeetPatchPayload,
     formatSnikketAndroidInstructions,
     formatChatCredentialCopy,
@@ -30,7 +31,8 @@
   let meetingEditLobby = $state(true);
   let meetingEditPassword = $state("");
   let meetingEditClearPassword = $state(false);
-  let meetingEditExpiresInMinutes = $state(60);
+  let meetingEditExpiresInMinutes = $state<any>("");
+  let meetingEditExpiryEdited = $state(false);
   let meetingEditError = $state("");
   let notifyTokenLabel = $state("");
   let lastSelectedServiceId = "";
@@ -122,7 +124,8 @@
     meetingEditLobby = !!m.lobby;
     meetingEditPassword = "";
     meetingEditClearPassword = false;
-    meetingEditExpiresInMinutes = 60;
+    meetingEditExpiresInMinutes = "";
+    meetingEditExpiryEdited = false;
     meetingEditError = "";
   });
   async function createMeeting() {
@@ -147,13 +150,14 @@
   async function saveMeetingEdit() {
     const uid = app.selectedMeeting?.uid;
     if (!uid) return;
-    const draft = {
+    const draft = buildMeetEditDraft({
       title: meetingEditTitle,
       lobby: meetingEditLobby,
       [PASSWORD_FIELD]: meetingEditPassword,
       clearPassword: meetingEditClearPassword,
       expiresInMinutes: meetingEditExpiresInMinutes,
-    };
+      expiryEdited: meetingEditExpiryEdited,
+    });
     const validation = buildMeetPatchPayload(draft);
     if (validation.error) { meetingEditError = validation.error; return; }
     meetingEditError = "";
@@ -757,7 +761,7 @@
               </div>
               <div class="grid cols-2">
                 <div class="field"><label for="meet-edit-title">Titre</label><input id="meet-edit-title" class="input" bind:value={meetingEditTitle} aria-label="Titre de la réunion" maxlength="255" /></div>
-                <div class="field"><label for="meet-edit-expires">Durée (minutes, 5 à 480)</label><input id="meet-edit-expires" class="input" type="number" min="5" max="480" bind:value={meetingEditExpiresInMinutes} aria-label="Durée de la réunion en minutes" /></div>
+                <div class="field"><label for="meet-edit-expires">Nouvelle durée (minutes, 5 à 480 — laisser inchangé pour conserver l'expiration)</label><input id="meet-edit-expires" class="input" type="number" min="5" max="480" bind:value={meetingEditExpiresInMinutes} oninput={() => (meetingEditExpiryEdited = true)} placeholder="Conserver l'expiration actuelle" aria-label="Nouvelle durée de la réunion en minutes" /></div>
                 <div class="field">
                   <label for="meet-edit-password">Nouveau mot de passe (laisser vide pour conserver)</label>
                   <input id="meet-edit-password" class="input" type="password" autocomplete="new-password" bind:value={meetingEditPassword} disabled={meetingEditClearPassword} placeholder={app.selectedMeeting.hasPassword ? "Mot de passe défini (non réaffiché)" : "Aucun mot de passe"} aria-label="Nouveau mot de passe de la réunion" maxlength="256" />
@@ -771,7 +775,7 @@
               <div class="actions-row" style="margin-top:.5rem">
                 <button class="btn btn-primary" disabled={app.busy} onclick={saveMeetingEdit}>Enregistrer les modifications</button>
               </div>
-              <p class="small muted">La durée enregistrée relance l'expiration à partir de maintenant (5 à 480 minutes). Le mot de passe n'est jamais réaffiché. La révocation appelle DELETE par uid ; le JWT modérateur n'est renvoyé qu'à la création et n'est jamais listé ici.</p>
+              <p class="small muted">Modifier la durée relance l'expiration à partir de maintenant (5 à 480 minutes) ; sans modification de ce champ, l'expiration existante est conservée. Le mot de passe n'est jamais réaffiché. La révocation appelle DELETE par uid ; le JWT modérateur n'est renvoyé qu'à la création et n'est jamais listé ici.</p>
             </div>
           {/if}
         </div>
