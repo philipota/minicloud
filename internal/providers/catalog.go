@@ -9,6 +9,7 @@ import (
 	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/images"
+	"github.com/philipota/minicloud/internal/keyvault"
 	"github.com/philipota/minicloud/internal/resources"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/secrets"
@@ -629,7 +630,7 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 	}
 	res.RegisterProvider("compute", "container-app", ca)
 
-	kv := &keyVaultProvider{sec: sec, stateDir: stateDir}
+	kv := &keyVaultProvider{sec: sec, repo: keyvault.NewDBRepository(st, sec), stateDir: stateDir}
 	kvType := catalog.ResourceType{Provider: "security", Kind: "keyvault", Name: "KeyVault", Versions: []string{"v1"}, SpecSchema: serviceSpecSchema("security", "keyvault", map[string]any{"tier": map[string]any{"type": "string"}}), Plans: []catalog.Plan{{Name: "standard", CPUMillicores: 50, MemoryMB: 64, StorageGB: 1}}, Actions: []string{"put-secret", "rotate-secret"}}
 	if err := registerType(kvType); err != nil {
 		return err

@@ -32,6 +32,8 @@ type Tx struct {
 	JobDefinition *JobDefinitionClient
 	// JobRun is the client for interacting with the JobRun builders.
 	JobRun *JobRunClient
+	// KeyVaultSecretVersion is the client for interacting with the KeyVaultSecretVersion builders.
+	KeyVaultSecretVersion *KeyVaultSecretVersionClient
 	// LeaderLease is the client for interacting with the LeaderLease builders.
 	LeaderLease *LeaderLeaseClient
 	// ManagedIdentity is the client for interacting with the ManagedIdentity builders.
@@ -241,6 +243,7 @@ func (tx *Tx) init() {
 	tx.GroupMember = NewGroupMemberClient(tx.config)
 	tx.JobDefinition = NewJobDefinitionClient(tx.config)
 	tx.JobRun = NewJobRunClient(tx.config)
+	tx.KeyVaultSecretVersion = NewKeyVaultSecretVersionClient(tx.config)
 	tx.LeaderLease = NewLeaderLeaseClient(tx.config)
 	tx.ManagedIdentity = NewManagedIdentityClient(tx.config)
 	tx.OAuthAppRole = NewOAuthAppRoleClient(tx.config)

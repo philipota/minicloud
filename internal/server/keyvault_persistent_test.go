@@ -71,13 +71,8 @@ func TestKeyVaultCloudSecretsPersistAcrossServerRecreation(t *testing.T) {
 	v2 = v2[strings.LastIndex(v2, "/")+1:]
 
 	snapshotPath := keyVaultSnapshotPath(e.srv.cfg.StateDir, e.ten.UID, "orders")
-	if info, err := os.Stat(snapshotPath); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("snapshot stat=%v err=%v want 0600", info, err)
-	}
-	if rawSnapshot, err := os.ReadFile(snapshotPath); err != nil {
-		t.Fatal(err)
-	} else if bytes.Contains(rawSnapshot, []byte(secretV1)) || bytes.Contains(rawSnapshot, []byte(secretV2)) {
-		t.Fatalf("encrypted snapshot leaked a secret value")
+	if _, err := os.Stat(snapshotPath); !os.IsNotExist(err) {
+		t.Fatalf("snapshot file still written after canonical-repository migration: %v", err)
 	}
 
 	restarted := restartedKeyVaultEnv(t, e)
@@ -241,12 +236,11 @@ func TestKeyVaultCloudPersistenceDoesNotLeakSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snapshotPath := keyVaultSnapshotPath(stateDir, e.ten.UID, "orders")
-	if info, err := os.Stat(snapshotPath); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("snapshot stat=%v err=%v want 0600", info, err)
+	if _, err := os.Stat(keyVaultSnapshotPath(stateDir, e.ten.UID, "orders")); !os.IsNotExist(err) {
+		t.Fatalf("snapshot file still written after migration: %v", err)
 	}
-	if info, err := os.Stat(filepath.Join(stateDir, "keyvault.key")); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("keyvault key stat=%v err=%v want 0600", info, err)
+	if _, err := os.Stat(filepath.Join(stateDir, "keyvault.key")); !os.IsNotExist(err) {
+		t.Fatalf("keyvault.key still written after migration: %v", err)
 	}
 
 	// Audit records and list responses never expose the secret value.

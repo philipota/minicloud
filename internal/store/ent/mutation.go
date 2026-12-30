@@ -23,6 +23,7 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/groupmember"
 	"github.com/philipota/minicloud/internal/store/ent/jobdefinition"
 	"github.com/philipota/minicloud/internal/store/ent/jobrun"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultsecretversion"
 	"github.com/philipota/minicloud/internal/store/ent/leaderlease"
 	"github.com/philipota/minicloud/internal/store/ent/managedidentity"
 	"github.com/philipota/minicloud/internal/store/ent/oauthapprole"
@@ -79,6 +80,7 @@ const (
 	TypeGroupMember                 = "GroupMember"
 	TypeJobDefinition               = "JobDefinition"
 	TypeJobRun                      = "JobRun"
+	TypeKeyVaultSecretVersion       = "KeyVaultSecretVersion"
 	TypeLeaderLease                 = "LeaderLease"
 	TypeManagedIdentity             = "ManagedIdentity"
 	TypeOAuthAppRole                = "OAuthAppRole"
@@ -7579,6 +7581,1123 @@ func (m *JobRunMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *JobRunMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown JobRun edge %s", name)
+}
+
+// KeyVaultSecretVersionMutation represents an operation that mutates the KeyVaultSecretVersion nodes in the graph.
+type KeyVaultSecretVersionMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *int
+	uid           *string
+	tenant_uid    *string
+	vault_uid     *string
+	name          *string
+	version       *string
+	content_type  *string
+	tags          *map[string]string
+	enabled       *bool
+	created       *int64
+	addcreated    *int64
+	updated       *int64
+	addupdated    *int64
+	nbf           *int64
+	addnbf        *int64
+	exp           *int64
+	addexp        *int64
+	clearedFields map[string]struct{}
+	done          bool
+	oldValue      func(context.Context) (*KeyVaultSecretVersion, error)
+	predicates    []predicate.KeyVaultSecretVersion
+}
+
+var _ ent.Mutation = (*KeyVaultSecretVersionMutation)(nil)
+
+// keyvaultsecretversionOption allows management of the mutation configuration using functional options.
+type keyvaultsecretversionOption func(*KeyVaultSecretVersionMutation)
+
+// newKeyVaultSecretVersionMutation creates new mutation for the KeyVaultSecretVersion entity.
+func newKeyVaultSecretVersionMutation(c config, op Op, opts ...keyvaultsecretversionOption) *KeyVaultSecretVersionMutation {
+	m := &KeyVaultSecretVersionMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeKeyVaultSecretVersion,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withKeyVaultSecretVersionID sets the ID field of the mutation.
+func withKeyVaultSecretVersionID(id int) keyvaultsecretversionOption {
+	return func(m *KeyVaultSecretVersionMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *KeyVaultSecretVersion
+		)
+		m.oldValue = func(ctx context.Context) (*KeyVaultSecretVersion, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().KeyVaultSecretVersion.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withKeyVaultSecretVersion sets the old KeyVaultSecretVersion of the mutation.
+func withKeyVaultSecretVersion(node *KeyVaultSecretVersion) keyvaultsecretversionOption {
+	return func(m *KeyVaultSecretVersionMutation) {
+		m.oldValue = func(context.Context) (*KeyVaultSecretVersion, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m KeyVaultSecretVersionMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m KeyVaultSecretVersionMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *KeyVaultSecretVersionMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *KeyVaultSecretVersionMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().KeyVaultSecretVersion.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetUID sets the "uid" field.
+func (m *KeyVaultSecretVersionMutation) SetUID(s string) {
+	m.uid = &s
+}
+
+// UID returns the value of the "uid" field in the mutation.
+func (m *KeyVaultSecretVersionMutation) UID() (r string, exists bool) {
+	v := m.uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUID returns the old "uid" field's value of the KeyVaultSecretVersion entity.
+// If the KeyVaultSecretVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KeyVaultSecretVersionMutation) OldUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUID: %w", err)
+	}
+	return oldValue.UID, nil
+}
+
+// ResetUID resets all changes to the "uid" field.
+func (m *KeyVaultSecretVersionMutation) ResetUID() {
+	m.uid = nil
+}
+
+// SetTenantUID sets the "tenant_uid" field.
+func (m *KeyVaultSecretVersionMutation) SetTenantUID(s string) {
+	m.tenant_uid = &s
+}
+
+// TenantUID returns the value of the "tenant_uid" field in the mutation.
+func (m *KeyVaultSecretVersionMutation) TenantUID() (r string, exists bool) {
+	v := m.tenant_uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantUID returns the old "tenant_uid" field's value of the KeyVaultSecretVersion entity.
+// If the KeyVaultSecretVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KeyVaultSecretVersionMutation) OldTenantUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantUID: %w", err)
+	}
+	return oldValue.TenantUID, nil
+}
+
+// ResetTenantUID resets all changes to the "tenant_uid" field.
+func (m *KeyVaultSecretVersionMutation) ResetTenantUID() {
+	m.tenant_uid = nil
+}
+
+// SetVaultUID sets the "vault_uid" field.
+func (m *KeyVaultSecretVersionMutation) SetVaultUID(s string) {
+	m.vault_uid = &s
+}
+
+// VaultUID returns the value of the "vault_uid" field in the mutation.
+func (m *KeyVaultSecretVersionMutation) VaultUID() (r string, exists bool) {
+	v := m.vault_uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVaultUID returns the old "vault_uid" field's value of the KeyVaultSecretVersion entity.
+// If the KeyVaultSecretVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KeyVaultSecretVersionMutation) OldVaultUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVaultUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVaultUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVaultUID: %w", err)
+	}
+	return oldValue.VaultUID, nil
+}
+
+// ResetVaultUID resets all changes to the "vault_uid" field.
+func (m *KeyVaultSecretVersionMutation) ResetVaultUID() {
+	m.vault_uid = nil
+}
+
+// SetName sets the "name" field.
+func (m *KeyVaultSecretVersionMutation) SetName(s string) {
+	m.name = &s
+}
+
+// Name returns the value of the "name" field in the mutation.
+func (m *KeyVaultSecretVersionMutation) Name() (r string, exists bool) {
+	v := m.name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldName returns the old "name" field's value of the KeyVaultSecretVersion entity.
+// If the KeyVaultSecretVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KeyVaultSecretVersionMutation) OldName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldName: %w", err)
+	}
+	return oldValue.Name, nil
+}
+
+// ResetName resets all changes to the "name" field.
+func (m *KeyVaultSecretVersionMutation) ResetName() {
+	m.name = nil
+}
+
+// SetVersion sets the "version" field.
+func (m *KeyVaultSecretVersionMutation) SetVersion(s string) {
+	m.version = &s
+}
+
+// Version returns the value of the "version" field in the mutation.
+func (m *KeyVaultSecretVersionMutation) Version() (r string, exists bool) {
+	v := m.version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVersion returns the old "version" field's value of the KeyVaultSecretVersion entity.
+// If the KeyVaultSecretVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KeyVaultSecretVersionMutation) OldVersion(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVersion: %w", err)
+	}
+	return oldValue.Version, nil
+}
+
+// ResetVersion resets all changes to the "version" field.
+func (m *KeyVaultSecretVersionMutation) ResetVersion() {
+	m.version = nil
+}
+
+// SetContentType sets the "content_type" field.
+func (m *KeyVaultSecretVersionMutation) SetContentType(s string) {
+	m.content_type = &s
+}
+
+// ContentType returns the value of the "content_type" field in the mutation.
+func (m *KeyVaultSecretVersionMutation) ContentType() (r string, exists bool) {
+	v := m.content_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldContentType returns the old "content_type" field's value of the KeyVaultSecretVersion entity.
+// If the KeyVaultSecretVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KeyVaultSecretVersionMutation) OldContentType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldContentType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldContentType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldContentType: %w", err)
+	}
+	return oldValue.ContentType, nil
+}
+
+// ResetContentType resets all changes to the "content_type" field.
+func (m *KeyVaultSecretVersionMutation) ResetContentType() {
+	m.content_type = nil
+}
+
+// SetTags sets the "tags" field.
+func (m *KeyVaultSecretVersionMutation) SetTags(value map[string]string) {
+	m.tags = &value
+}
+
+// Tags returns the value of the "tags" field in the mutation.
+func (m *KeyVaultSecretVersionMutation) Tags() (r map[string]string, exists bool) {
+	v := m.tags
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTags returns the old "tags" field's value of the KeyVaultSecretVersion entity.
+// If the KeyVaultSecretVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KeyVaultSecretVersionMutation) OldTags(ctx context.Context) (v map[string]string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTags is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTags requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTags: %w", err)
+	}
+	return oldValue.Tags, nil
+}
+
+// ClearTags clears the value of the "tags" field.
+func (m *KeyVaultSecretVersionMutation) ClearTags() {
+	m.tags = nil
+	m.clearedFields[keyvaultsecretversion.FieldTags] = struct{}{}
+}
+
+// TagsCleared returns if the "tags" field was cleared in this mutation.
+func (m *KeyVaultSecretVersionMutation) TagsCleared() bool {
+	_, ok := m.clearedFields[keyvaultsecretversion.FieldTags]
+	return ok
+}
+
+// ResetTags resets all changes to the "tags" field.
+func (m *KeyVaultSecretVersionMutation) ResetTags() {
+	m.tags = nil
+	delete(m.clearedFields, keyvaultsecretversion.FieldTags)
+}
+
+// SetEnabled sets the "enabled" field.
+func (m *KeyVaultSecretVersionMutation) SetEnabled(b bool) {
+	m.enabled = &b
+}
+
+// Enabled returns the value of the "enabled" field in the mutation.
+func (m *KeyVaultSecretVersionMutation) Enabled() (r bool, exists bool) {
+	v := m.enabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnabled returns the old "enabled" field's value of the KeyVaultSecretVersion entity.
+// If the KeyVaultSecretVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KeyVaultSecretVersionMutation) OldEnabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnabled: %w", err)
+	}
+	return oldValue.Enabled, nil
+}
+
+// ResetEnabled resets all changes to the "enabled" field.
+func (m *KeyVaultSecretVersionMutation) ResetEnabled() {
+	m.enabled = nil
+}
+
+// SetCreated sets the "created" field.
+func (m *KeyVaultSecretVersionMutation) SetCreated(i int64) {
+	m.created = &i
+	m.addcreated = nil
+}
+
+// Created returns the value of the "created" field in the mutation.
+func (m *KeyVaultSecretVersionMutation) Created() (r int64, exists bool) {
+	v := m.created
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreated returns the old "created" field's value of the KeyVaultSecretVersion entity.
+// If the KeyVaultSecretVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KeyVaultSecretVersionMutation) OldCreated(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreated is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreated requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreated: %w", err)
+	}
+	return oldValue.Created, nil
+}
+
+// AddCreated adds i to the "created" field.
+func (m *KeyVaultSecretVersionMutation) AddCreated(i int64) {
+	if m.addcreated != nil {
+		*m.addcreated += i
+	} else {
+		m.addcreated = &i
+	}
+}
+
+// AddedCreated returns the value that was added to the "created" field in this mutation.
+func (m *KeyVaultSecretVersionMutation) AddedCreated() (r int64, exists bool) {
+	v := m.addcreated
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetCreated resets all changes to the "created" field.
+func (m *KeyVaultSecretVersionMutation) ResetCreated() {
+	m.created = nil
+	m.addcreated = nil
+}
+
+// SetUpdated sets the "updated" field.
+func (m *KeyVaultSecretVersionMutation) SetUpdated(i int64) {
+	m.updated = &i
+	m.addupdated = nil
+}
+
+// Updated returns the value of the "updated" field in the mutation.
+func (m *KeyVaultSecretVersionMutation) Updated() (r int64, exists bool) {
+	v := m.updated
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdated returns the old "updated" field's value of the KeyVaultSecretVersion entity.
+// If the KeyVaultSecretVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KeyVaultSecretVersionMutation) OldUpdated(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdated is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdated requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdated: %w", err)
+	}
+	return oldValue.Updated, nil
+}
+
+// AddUpdated adds i to the "updated" field.
+func (m *KeyVaultSecretVersionMutation) AddUpdated(i int64) {
+	if m.addupdated != nil {
+		*m.addupdated += i
+	} else {
+		m.addupdated = &i
+	}
+}
+
+// AddedUpdated returns the value that was added to the "updated" field in this mutation.
+func (m *KeyVaultSecretVersionMutation) AddedUpdated() (r int64, exists bool) {
+	v := m.addupdated
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetUpdated resets all changes to the "updated" field.
+func (m *KeyVaultSecretVersionMutation) ResetUpdated() {
+	m.updated = nil
+	m.addupdated = nil
+}
+
+// SetNbf sets the "nbf" field.
+func (m *KeyVaultSecretVersionMutation) SetNbf(i int64) {
+	m.nbf = &i
+	m.addnbf = nil
+}
+
+// Nbf returns the value of the "nbf" field in the mutation.
+func (m *KeyVaultSecretVersionMutation) Nbf() (r int64, exists bool) {
+	v := m.nbf
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldNbf returns the old "nbf" field's value of the KeyVaultSecretVersion entity.
+// If the KeyVaultSecretVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KeyVaultSecretVersionMutation) OldNbf(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldNbf is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldNbf requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldNbf: %w", err)
+	}
+	return oldValue.Nbf, nil
+}
+
+// AddNbf adds i to the "nbf" field.
+func (m *KeyVaultSecretVersionMutation) AddNbf(i int64) {
+	if m.addnbf != nil {
+		*m.addnbf += i
+	} else {
+		m.addnbf = &i
+	}
+}
+
+// AddedNbf returns the value that was added to the "nbf" field in this mutation.
+func (m *KeyVaultSecretVersionMutation) AddedNbf() (r int64, exists bool) {
+	v := m.addnbf
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearNbf clears the value of the "nbf" field.
+func (m *KeyVaultSecretVersionMutation) ClearNbf() {
+	m.nbf = nil
+	m.addnbf = nil
+	m.clearedFields[keyvaultsecretversion.FieldNbf] = struct{}{}
+}
+
+// NbfCleared returns if the "nbf" field was cleared in this mutation.
+func (m *KeyVaultSecretVersionMutation) NbfCleared() bool {
+	_, ok := m.clearedFields[keyvaultsecretversion.FieldNbf]
+	return ok
+}
+
+// ResetNbf resets all changes to the "nbf" field.
+func (m *KeyVaultSecretVersionMutation) ResetNbf() {
+	m.nbf = nil
+	m.addnbf = nil
+	delete(m.clearedFields, keyvaultsecretversion.FieldNbf)
+}
+
+// SetExp sets the "exp" field.
+func (m *KeyVaultSecretVersionMutation) SetExp(i int64) {
+	m.exp = &i
+	m.addexp = nil
+}
+
+// Exp returns the value of the "exp" field in the mutation.
+func (m *KeyVaultSecretVersionMutation) Exp() (r int64, exists bool) {
+	v := m.exp
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExp returns the old "exp" field's value of the KeyVaultSecretVersion entity.
+// If the KeyVaultSecretVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KeyVaultSecretVersionMutation) OldExp(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExp is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExp requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExp: %w", err)
+	}
+	return oldValue.Exp, nil
+}
+
+// AddExp adds i to the "exp" field.
+func (m *KeyVaultSecretVersionMutation) AddExp(i int64) {
+	if m.addexp != nil {
+		*m.addexp += i
+	} else {
+		m.addexp = &i
+	}
+}
+
+// AddedExp returns the value that was added to the "exp" field in this mutation.
+func (m *KeyVaultSecretVersionMutation) AddedExp() (r int64, exists bool) {
+	v := m.addexp
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearExp clears the value of the "exp" field.
+func (m *KeyVaultSecretVersionMutation) ClearExp() {
+	m.exp = nil
+	m.addexp = nil
+	m.clearedFields[keyvaultsecretversion.FieldExp] = struct{}{}
+}
+
+// ExpCleared returns if the "exp" field was cleared in this mutation.
+func (m *KeyVaultSecretVersionMutation) ExpCleared() bool {
+	_, ok := m.clearedFields[keyvaultsecretversion.FieldExp]
+	return ok
+}
+
+// ResetExp resets all changes to the "exp" field.
+func (m *KeyVaultSecretVersionMutation) ResetExp() {
+	m.exp = nil
+	m.addexp = nil
+	delete(m.clearedFields, keyvaultsecretversion.FieldExp)
+}
+
+// Where appends a list predicates to the KeyVaultSecretVersionMutation builder.
+func (m *KeyVaultSecretVersionMutation) Where(ps ...predicate.KeyVaultSecretVersion) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the KeyVaultSecretVersionMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *KeyVaultSecretVersionMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.KeyVaultSecretVersion, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *KeyVaultSecretVersionMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *KeyVaultSecretVersionMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (KeyVaultSecretVersion).
+func (m *KeyVaultSecretVersionMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *KeyVaultSecretVersionMutation) Fields() []string {
+	fields := make([]string, 0, 12)
+	if m.uid != nil {
+		fields = append(fields, keyvaultsecretversion.FieldUID)
+	}
+	if m.tenant_uid != nil {
+		fields = append(fields, keyvaultsecretversion.FieldTenantUID)
+	}
+	if m.vault_uid != nil {
+		fields = append(fields, keyvaultsecretversion.FieldVaultUID)
+	}
+	if m.name != nil {
+		fields = append(fields, keyvaultsecretversion.FieldName)
+	}
+	if m.version != nil {
+		fields = append(fields, keyvaultsecretversion.FieldVersion)
+	}
+	if m.content_type != nil {
+		fields = append(fields, keyvaultsecretversion.FieldContentType)
+	}
+	if m.tags != nil {
+		fields = append(fields, keyvaultsecretversion.FieldTags)
+	}
+	if m.enabled != nil {
+		fields = append(fields, keyvaultsecretversion.FieldEnabled)
+	}
+	if m.created != nil {
+		fields = append(fields, keyvaultsecretversion.FieldCreated)
+	}
+	if m.updated != nil {
+		fields = append(fields, keyvaultsecretversion.FieldUpdated)
+	}
+	if m.nbf != nil {
+		fields = append(fields, keyvaultsecretversion.FieldNbf)
+	}
+	if m.exp != nil {
+		fields = append(fields, keyvaultsecretversion.FieldExp)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *KeyVaultSecretVersionMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case keyvaultsecretversion.FieldUID:
+		return m.UID()
+	case keyvaultsecretversion.FieldTenantUID:
+		return m.TenantUID()
+	case keyvaultsecretversion.FieldVaultUID:
+		return m.VaultUID()
+	case keyvaultsecretversion.FieldName:
+		return m.Name()
+	case keyvaultsecretversion.FieldVersion:
+		return m.Version()
+	case keyvaultsecretversion.FieldContentType:
+		return m.ContentType()
+	case keyvaultsecretversion.FieldTags:
+		return m.Tags()
+	case keyvaultsecretversion.FieldEnabled:
+		return m.Enabled()
+	case keyvaultsecretversion.FieldCreated:
+		return m.Created()
+	case keyvaultsecretversion.FieldUpdated:
+		return m.Updated()
+	case keyvaultsecretversion.FieldNbf:
+		return m.Nbf()
+	case keyvaultsecretversion.FieldExp:
+		return m.Exp()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *KeyVaultSecretVersionMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case keyvaultsecretversion.FieldUID:
+		return m.OldUID(ctx)
+	case keyvaultsecretversion.FieldTenantUID:
+		return m.OldTenantUID(ctx)
+	case keyvaultsecretversion.FieldVaultUID:
+		return m.OldVaultUID(ctx)
+	case keyvaultsecretversion.FieldName:
+		return m.OldName(ctx)
+	case keyvaultsecretversion.FieldVersion:
+		return m.OldVersion(ctx)
+	case keyvaultsecretversion.FieldContentType:
+		return m.OldContentType(ctx)
+	case keyvaultsecretversion.FieldTags:
+		return m.OldTags(ctx)
+	case keyvaultsecretversion.FieldEnabled:
+		return m.OldEnabled(ctx)
+	case keyvaultsecretversion.FieldCreated:
+		return m.OldCreated(ctx)
+	case keyvaultsecretversion.FieldUpdated:
+		return m.OldUpdated(ctx)
+	case keyvaultsecretversion.FieldNbf:
+		return m.OldNbf(ctx)
+	case keyvaultsecretversion.FieldExp:
+		return m.OldExp(ctx)
+	}
+	return nil, fmt.Errorf("unknown KeyVaultSecretVersion field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *KeyVaultSecretVersionMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case keyvaultsecretversion.FieldUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUID(v)
+		return nil
+	case keyvaultsecretversion.FieldTenantUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantUID(v)
+		return nil
+	case keyvaultsecretversion.FieldVaultUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVaultUID(v)
+		return nil
+	case keyvaultsecretversion.FieldName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetName(v)
+		return nil
+	case keyvaultsecretversion.FieldVersion:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVersion(v)
+		return nil
+	case keyvaultsecretversion.FieldContentType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetContentType(v)
+		return nil
+	case keyvaultsecretversion.FieldTags:
+		v, ok := value.(map[string]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTags(v)
+		return nil
+	case keyvaultsecretversion.FieldEnabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnabled(v)
+		return nil
+	case keyvaultsecretversion.FieldCreated:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreated(v)
+		return nil
+	case keyvaultsecretversion.FieldUpdated:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdated(v)
+		return nil
+	case keyvaultsecretversion.FieldNbf:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetNbf(v)
+		return nil
+	case keyvaultsecretversion.FieldExp:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExp(v)
+		return nil
+	}
+	return fmt.Errorf("unknown KeyVaultSecretVersion field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *KeyVaultSecretVersionMutation) AddedFields() []string {
+	var fields []string
+	if m.addcreated != nil {
+		fields = append(fields, keyvaultsecretversion.FieldCreated)
+	}
+	if m.addupdated != nil {
+		fields = append(fields, keyvaultsecretversion.FieldUpdated)
+	}
+	if m.addnbf != nil {
+		fields = append(fields, keyvaultsecretversion.FieldNbf)
+	}
+	if m.addexp != nil {
+		fields = append(fields, keyvaultsecretversion.FieldExp)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *KeyVaultSecretVersionMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case keyvaultsecretversion.FieldCreated:
+		return m.AddedCreated()
+	case keyvaultsecretversion.FieldUpdated:
+		return m.AddedUpdated()
+	case keyvaultsecretversion.FieldNbf:
+		return m.AddedNbf()
+	case keyvaultsecretversion.FieldExp:
+		return m.AddedExp()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *KeyVaultSecretVersionMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case keyvaultsecretversion.FieldCreated:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddCreated(v)
+		return nil
+	case keyvaultsecretversion.FieldUpdated:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddUpdated(v)
+		return nil
+	case keyvaultsecretversion.FieldNbf:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddNbf(v)
+		return nil
+	case keyvaultsecretversion.FieldExp:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddExp(v)
+		return nil
+	}
+	return fmt.Errorf("unknown KeyVaultSecretVersion numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *KeyVaultSecretVersionMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(keyvaultsecretversion.FieldTags) {
+		fields = append(fields, keyvaultsecretversion.FieldTags)
+	}
+	if m.FieldCleared(keyvaultsecretversion.FieldNbf) {
+		fields = append(fields, keyvaultsecretversion.FieldNbf)
+	}
+	if m.FieldCleared(keyvaultsecretversion.FieldExp) {
+		fields = append(fields, keyvaultsecretversion.FieldExp)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *KeyVaultSecretVersionMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *KeyVaultSecretVersionMutation) ClearField(name string) error {
+	switch name {
+	case keyvaultsecretversion.FieldTags:
+		m.ClearTags()
+		return nil
+	case keyvaultsecretversion.FieldNbf:
+		m.ClearNbf()
+		return nil
+	case keyvaultsecretversion.FieldExp:
+		m.ClearExp()
+		return nil
+	}
+	return fmt.Errorf("unknown KeyVaultSecretVersion nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *KeyVaultSecretVersionMutation) ResetField(name string) error {
+	switch name {
+	case keyvaultsecretversion.FieldUID:
+		m.ResetUID()
+		return nil
+	case keyvaultsecretversion.FieldTenantUID:
+		m.ResetTenantUID()
+		return nil
+	case keyvaultsecretversion.FieldVaultUID:
+		m.ResetVaultUID()
+		return nil
+	case keyvaultsecretversion.FieldName:
+		m.ResetName()
+		return nil
+	case keyvaultsecretversion.FieldVersion:
+		m.ResetVersion()
+		return nil
+	case keyvaultsecretversion.FieldContentType:
+		m.ResetContentType()
+		return nil
+	case keyvaultsecretversion.FieldTags:
+		m.ResetTags()
+		return nil
+	case keyvaultsecretversion.FieldEnabled:
+		m.ResetEnabled()
+		return nil
+	case keyvaultsecretversion.FieldCreated:
+		m.ResetCreated()
+		return nil
+	case keyvaultsecretversion.FieldUpdated:
+		m.ResetUpdated()
+		return nil
+	case keyvaultsecretversion.FieldNbf:
+		m.ResetNbf()
+		return nil
+	case keyvaultsecretversion.FieldExp:
+		m.ResetExp()
+		return nil
+	}
+	return fmt.Errorf("unknown KeyVaultSecretVersion field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *KeyVaultSecretVersionMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *KeyVaultSecretVersionMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *KeyVaultSecretVersionMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *KeyVaultSecretVersionMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *KeyVaultSecretVersionMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *KeyVaultSecretVersionMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *KeyVaultSecretVersionMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown KeyVaultSecretVersion unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *KeyVaultSecretVersionMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown KeyVaultSecretVersion edge %s", name)
 }
 
 // LeaderLeaseMutation represents an operation that mutates the LeaderLease nodes in the graph.

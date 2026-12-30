@@ -287,6 +287,40 @@ var (
 			},
 		},
 	}
+	// KeyvaultSecretVersionsColumns holds the columns for the "keyvault_secret_versions" table.
+	KeyvaultSecretVersionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "uid", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
+		{Name: "vault_uid", Type: field.TypeString, Size: 64},
+		{Name: "name", Type: field.TypeString, Size: 128},
+		{Name: "version", Type: field.TypeString, Size: 128},
+		{Name: "content_type", Type: field.TypeString, Default: ""},
+		{Name: "tags", Type: field.TypeJSON, Nullable: true},
+		{Name: "enabled", Type: field.TypeBool, Default: true},
+		{Name: "created", Type: field.TypeInt64, Default: 0},
+		{Name: "updated", Type: field.TypeInt64, Default: 0},
+		{Name: "nbf", Type: field.TypeInt64, Nullable: true},
+		{Name: "exp", Type: field.TypeInt64, Nullable: true},
+	}
+	// KeyvaultSecretVersionsTable holds the schema information for the "keyvault_secret_versions" table.
+	KeyvaultSecretVersionsTable = &schema.Table{
+		Name:       "keyvault_secret_versions",
+		Columns:    KeyvaultSecretVersionsColumns,
+		PrimaryKey: []*schema.Column{KeyvaultSecretVersionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "keyvaultsecretversion_tenant_uid_vault_uid_name_version",
+				Unique:  true,
+				Columns: []*schema.Column{KeyvaultSecretVersionsColumns[2], KeyvaultSecretVersionsColumns[3], KeyvaultSecretVersionsColumns[4], KeyvaultSecretVersionsColumns[5]},
+			},
+			{
+				Name:    "keyvaultsecretversion_tenant_uid_vault_uid_name",
+				Unique:  false,
+				Columns: []*schema.Column{KeyvaultSecretVersionsColumns[2], KeyvaultSecretVersionsColumns[3], KeyvaultSecretVersionsColumns[4]},
+			},
+		},
+	}
 	// LeaderLeasesColumns holds the columns for the "leader_leases" table.
 	LeaderLeasesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -1125,6 +1159,7 @@ var (
 		GroupMembersTable,
 		JobDefinitionsTable,
 		JobRunsTable,
+		KeyvaultSecretVersionsTable,
 		LeaderLeasesTable,
 		ManagedIdentitiesTable,
 		OauthAppRolesTable,
@@ -1192,6 +1227,9 @@ func init() {
 	}
 	JobRunsTable.Annotation = &entsql.Annotation{
 		Table: "job_runs",
+	}
+	KeyvaultSecretVersionsTable.Annotation = &entsql.Annotation{
+		Table: "keyvault_secret_versions",
 	}
 	LeaderLeasesTable.Annotation = &entsql.Annotation{
 		Table: "leader_leases",

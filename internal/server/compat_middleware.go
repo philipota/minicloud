@@ -3,14 +3,11 @@ package server
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 
@@ -19,17 +16,16 @@ import (
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/keyvault"
 	"github.com/philipota/minicloud/internal/rbac"
-	"github.com/philipota/minicloud/internal/secrets"
 )
 
 // keyVaultServerState owns the Key Vault data-plane services exposed by one
-// Server, isolated by tenant and vault name.
+// Server, isolated by tenant and vault name, plus the shared canonical DB
+// repository.
 type keyVaultServerState struct {
-	mu        sync.Mutex
-	services  map[string]*persistentKeyVaultService
-	masterKey []byte
-	keyLoaded bool
-	keyErr    error
+	mu       sync.Mutex
+	services map[string]*persistentKeyVaultService
+	repo     *keyvault.DBRepository
+	initErr  error
 }
 
 var keyVaultStates sync.Map // map[*Server]*keyVaultServerState
@@ -54,6 +50,10 @@ func (s *Server) removeKeyVaultService(tenantUID, vault string) {
 func (s *Server) cleanupDeletedResource(ctx context.Context, r domain.Resource) {
 	if r.Provider == "security" && r.Type == "keyvault" {
 		s.removeKeyVaultService(r.TenantUID, r.Name)
+		if repo, _ := s.ensureKeyVaultRepo(); repo != nil {
+			_ = repo.DeleteVaultSecrets(ctx, r.TenantUID, r.UID)
+		}
+		// Legacy snapshot file cleanup (pre-canonical-repository artifacts).
 		if snapshot := keyVaultSnapshotPath(s.cfg.StateDir, r.TenantUID, r.Name); snapshot != "" {
 			_ = os.Remove(snapshot)
 		}
@@ -65,106 +65,95 @@ func (s *Server) cleanupDeletedResource(ctx context.Context, r domain.Resource) 
 	}
 }
 
+// ensureKeyVaultRepo lazily builds the canonical repository and runs the
+// one-time snapshot/central-ref migration before the first keyvault request is
+// served. It is safe for concurrent callers.
+func (s *Server) ensureKeyVaultRepo() (*keyvault.DBRepository, error) {
+	state := s.keyVaultState()
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.repo == nil {
+		state.repo = keyvault.NewDBRepository(s.deps.Store, s.deps.Secrets)
+		if _, err := keyvault.MigrateKeyVaultSnapshots(context.Background(), state.repo, s.cfg.StateDir); err != nil {
+			state.initErr = err
+		}
+	}
+	return state.repo, state.initErr
+}
+
 func (s *Server) keyVaultService(tenantUID, vault, baseURL string) *persistentKeyVaultService {
 	state := s.keyVaultState()
 	key := tenantUID + "|" + vault
 	state.mu.Lock()
-	defer state.mu.Unlock()
 	if svc := state.services[key]; svc != nil {
+		state.mu.Unlock()
 		return svc
 	}
-	if !state.keyLoaded {
-		state.keyLoaded = true
-		state.masterKey, state.keyErr = loadKeyVaultPersistenceKey(s.cfg.StateDir)
+	state.mu.Unlock()
+
+	repo, initErr := s.ensureKeyVaultRepo()
+	svc := newPersistentKeyVaultService(repo, initErr, tenantUID, vault, baseURL, s.cfg.PublicURL)
+
+	state.mu.Lock()
+	if existing := state.services[key]; existing != nil {
+		state.mu.Unlock()
+		return existing
 	}
-	svc := newPersistentKeyVaultService(tenantUID, vault, baseURL, s.cfg.PublicURL, s.cfg.StateDir, state.masterKey, state.keyErr)
 	state.services[key] = svc
+	state.mu.Unlock()
 	return svc
 }
 
-// keyVaultSnapshotPath returns the per-(tenant, vault) encrypted snapshot path.
-// Hashing the key keeps arbitrary vault names out of filesystem paths.
+// keyVaultSnapshotPath returns the per-(tenant, vault) encrypted snapshot path
+// for legacy snapshot cleanup during the canonical-repository transition.
 func keyVaultSnapshotPath(stateDir, tenantUID, vault string) string {
-	if strings.TrimSpace(stateDir) == "" {
-		return ""
-	}
-	sum := sha256.Sum256([]byte(tenantUID + "|" + vault))
-	return filepath.Join(stateDir, "keyvault", fmt.Sprintf("%x.snapshot.json", sum[:]))
+	return keyvault.SnapshotPath(stateDir, tenantUID, vault)
 }
 
-// loadKeyVaultPersistenceKey returns a stable 32-byte key for the state dir.
-// Without a state dir an ephemeral key keeps the service memory-only.
-func loadKeyVaultPersistenceKey(stateDir string) ([]byte, error) {
-	stateDir = strings.TrimSpace(stateDir)
-	if stateDir == "" {
-		key := make([]byte, 32)
-		if _, err := rand.Read(key); err != nil {
-			return nil, err
-		}
-		return key, nil
-	}
-	return secrets.LoadOrCreateKey(filepath.Join(stateDir, "keyvault.key"))
-}
-
-// persistentKeyVaultService wraps a Key Vault Service with an encrypted
-// snapshot file under the server state dir. Secret mutations are committed to
-// the snapshot before the response is sent; startup restores metadata, version
-// order, attributes, tags and encrypted secret values.
+// persistentKeyVaultService wraps a Key Vault Service backed by the canonical
+// DB repository. Secret metadata and encrypted values persist through the
+// repository (shared with the management plane) instead of a local snapshot
+// file, so provider actions and the data plane observe the same state across
+// instances.
 type persistentKeyVaultService struct {
 	*keyvault.Service
-	mu           sync.Mutex
-	vault        string
-	publicURL    string
-	vaultURL     string
-	snapshotPath string
-	masterKey    []byte
-	initErr      error
+	mu        sync.Mutex
+	vault     string
+	publicURL string
+	vaultURL  string
+	vaultUID  string
+	initErr   error
 }
 
-func newPersistentKeyVaultService(tenantUID, vault, baseURL, publicURL, stateDir string, masterKey []byte, keyErr error) *persistentKeyVaultService {
+func newPersistentKeyVaultService(repo *keyvault.DBRepository, initErr error, tenantUID, vault, baseURL, publicURL string) *persistentKeyVaultService {
 	vaultURL := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	svc := &persistentKeyVaultService{vault: vault, publicURL: publicURL, vaultURL: vaultURL, masterKey: masterKey}
-	if keyErr != nil {
-		svc.initErr = keyErr
+	svc := &persistentKeyVaultService{vault: vault, publicURL: publicURL, vaultURL: vaultURL}
+	if initErr != nil {
+		svc.initErr = initErr
 		return svc
 	}
-	backend, err := keyvault.NewInMemoryEncryptedSecretBackend(masterKey)
+	if repo == nil {
+		svc.initErr = errors.New("keyvault: canonical repository unavailable")
+		return svc
+	}
+	vaultRec, err := repo.EnsureVault(context.Background(), tenantUID, vault, baseURL)
 	if err != nil {
 		svc.initErr = err
 		return svc
 	}
-	svc.snapshotPath = keyVaultSnapshotPath(stateDir, tenantUID, vault)
-	service := keyvault.NewService(keyvault.Config{BaseURL: baseURL, SecretBackend: backend})
-	if svc.snapshotPath != "" {
-		if _, err := os.Stat(svc.snapshotPath); err == nil {
-			if err := service.LoadSecretSnapshot(context.Background(), vaultURL, svc.snapshotPath, masterKey); err != nil {
-				svc.initErr = err
-				return svc
-			}
-		} else if !os.IsNotExist(err) {
-			svc.initErr = err
-			return svc
-		}
-	}
-	svc.Service = service
+	svc.vaultUID = vaultRec.UID
+	svc.Service = keyvault.NewService(keyvault.Config{
+		BaseURL:     baseURL,
+		SecretStore: repo,
+		TenantUID:   tenantUID,
+		VaultUID:    vaultRec.UID,
+		VaultName:   vault,
+	})
 	return svc
 }
 
-func keyVaultSecretMutation(r *http.Request) bool {
-	switch r.Method {
-	case http.MethodPut, http.MethodPatch, http.MethodDelete:
-	default:
-		return false
-	}
-	if r.URL == nil {
-		return false
-	}
-	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-	return len(parts) > 0 && parts[0] == "secrets"
-}
-
-// keyVaultBufferedResponse lets a mutation persist its snapshot before any
-// success response is released to the client.
+// keyVaultBufferedResponse buffers a data-plane response so its base URLs can
+// be rewritten before the response is released to the client.
 type keyVaultBufferedResponse struct {
 	header http.Header
 	status int
@@ -219,12 +208,6 @@ func (p *persistentKeyVaultService) ServeHTTP(w http.ResponseWriter, r *http.Req
 	status := buffered.status
 	if status == 0 {
 		status = http.StatusOK
-	}
-	if keyVaultSecretMutation(r) && status >= http.StatusOK && status < http.StatusMultipleChoices && p.snapshotPath != "" {
-		if err := p.Service.SaveSecretSnapshot(r.Context(), p.vaultURL, p.snapshotPath, p.masterKey); err != nil {
-			keyvault.WriteError(w, http.StatusInternalServerError, keyvault.ErrorCodeInternalError, "secret operation failed", "")
-			return
-		}
 	}
 	if status >= http.StatusOK && status < http.StatusMultipleChoices {
 		desiredBase := keyVaultResponseBaseURL(p.publicURL, r, p.vault)

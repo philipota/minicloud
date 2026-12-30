@@ -1243,6 +1243,15 @@ type Config struct {
 	CertificateBackend CertificateBackend
 	NewVersion         func() string
 	NewRequestID       func() string
+
+	// SecretStore, when set, is the canonical repository backing secret
+	// operations. TenantUID/VaultUID/VaultName bind the service to a specific
+	// vault so secret metadata and values persist through the repository instead
+	// of the in-memory maps and SecretBackend.
+	SecretStore VaultStore
+	TenantUID   string
+	VaultUID    string
+	VaultName   string
 }
 
 // Service is an in-memory Cloud Key Vault compatible data plane. It is safe
@@ -1357,6 +1366,9 @@ func (s *Service) PutSecret(ctx context.Context, vaultURL, name string, params S
 	if err := validateName(name); err != nil {
 		return nil, err
 	}
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.PutSecretVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, params)
+	}
 	if params.Value == nil {
 		return nil, NewError(http.StatusBadRequest, ErrorCodeBadParameter, "value is required")
 	}
@@ -1431,6 +1443,9 @@ func (s *Service) GetSecret(ctx context.Context, vaultURL, name, version string)
 	if err := validateName(name); err != nil {
 		return nil, err
 	}
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.GetSecretVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version)
+	}
 	s.mu.RLock()
 	rec, verr := s.secretLocked(name, version)
 	if verr != nil {
@@ -1462,6 +1477,9 @@ func (s *Service) UpdateSecret(ctx context.Context, vaultURL, name, version stri
 	vaultURL = normalizeVaultURL(vaultURL)
 	if err := validateName(name); err != nil {
 		return nil, err
+	}
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.UpdateSecretVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version, params)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1506,6 +1524,9 @@ func (s *Service) deleteSecret(ctx context.Context, vaultURL, name, version, ifM
 	vaultURL = normalizeVaultURL(vaultURL)
 	if err := validateName(name); err != nil {
 		return nil, err
+	}
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.DeleteSecretVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version)
 	}
 	now := s.nowUnix()
 	s.mu.Lock()
@@ -1575,6 +1596,9 @@ func (s *Service) latestSecretRecordsLocked() []*secretRecord {
 func (s *Service) ListSecrets(ctx context.Context, vaultURL string) ([]SecretItem, error) {
 	_ = ctx
 	vaultURL = normalizeVaultURL(vaultURL)
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.ListSecrets(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL)
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	records := s.latestSecretRecordsLocked()
@@ -1591,6 +1615,9 @@ func (s *Service) ListSecretVersions(ctx context.Context, vaultURL, name string)
 	vaultURL = normalizeVaultURL(vaultURL)
 	if err := validateName(name); err != nil {
 		return nil, err
+	}
+	if s.cfg.SecretStore != nil {
+		return s.cfg.SecretStore.ListSecretVersions(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name)
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()

@@ -36,6 +36,9 @@ type JobDefinition func(*sql.Selector)
 // JobRun is the predicate function for jobrun builders.
 type JobRun func(*sql.Selector)
 
+// KeyVaultSecretVersion is the predicate function for keyvaultsecretversion builders.
+type KeyVaultSecretVersion func(*sql.Selector)
+
 // LeaderLease is the predicate function for leaderlease builders.
 type LeaderLease func(*sql.Selector)
 

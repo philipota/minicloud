@@ -10,6 +10,7 @@ import (
 	"github.com/philipota/minicloud/internal/audit"
 	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/keyvault"
 	"github.com/philipota/minicloud/internal/operations"
 	"github.com/philipota/minicloud/internal/quota"
 	"github.com/philipota/minicloud/internal/resources"
@@ -596,13 +597,13 @@ func TestSimpleProviderDeploymentMetadataIsReadable(t *testing.T) {
 }
 
 func TestKeyVaultPutSecretRecoversOrphanSecretRow(t *testing.T) {
-	_, _, sec, _, _ := setup(t)
+	_, _, sec, _, st := setup(t)
 	ctx := context.Background()
 	ref := "secret://vault-1/orphan"
 	if _, err := sec.Put(ctx, "t1", "vault-1", ref, []byte("old-value")); err != nil {
 		t.Fatal(err)
 	}
-	prov := &keyVaultProvider{sec: sec}
+	prov := &keyVaultProvider{sec: sec, repo: keyvault.NewDBRepository(st, sec)}
 	r := domain.Resource{UID: "vault-1", Name: "secrets", TenantUID: "t1"}
 	_, _, refs, err := prov.ActionWithParams(ctx, domain.Operation{UID: "op"}, r, "put-secret", map[string]any{"name": "orphan", "value": "new-value"})
 	if err != nil {

@@ -129,6 +129,18 @@ func (f JobRunFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, erro
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.JobRunMutation", m)
 }
 
+// The KeyVaultSecretVersionFunc type is an adapter to allow the use of ordinary
+// function as KeyVaultSecretVersion mutator.
+type KeyVaultSecretVersionFunc func(context.Context, *ent.KeyVaultSecretVersionMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f KeyVaultSecretVersionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.KeyVaultSecretVersionMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.KeyVaultSecretVersionMutation", m)
+}
+
 // The LeaderLeaseFunc type is an adapter to allow the use of ordinary
 // function as LeaderLease mutator.
 type LeaderLeaseFunc func(context.Context, *ent.LeaderLeaseMutation) (ent.Value, error)
