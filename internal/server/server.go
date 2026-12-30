@@ -298,11 +298,27 @@ func (s *Server) security(next http.Handler) http.Handler {
 		if strings.HasPrefix(s.cfg.PublicURL, "https://") {
 			w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" {
+		if isNoStorePath(r.URL.Path) {
 			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Pragma", "no-cache")
+			w.Header().Set("Expires", "0")
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// isNoStorePath reports whether path is a dynamic API, auth or identity route
+// whose response must not be cached. Static assets, discovery documents and
+// JWKS are cacheable and excluded.
+func isNoStorePath(path string) bool {
+	if strings.HasPrefix(path, "/api/docs/assets/") || strings.HasPrefix(path, "/identity/assets/") {
+		return false
+	}
+	if strings.HasSuffix(path, "/.well-known/openid-configuration") || strings.HasSuffix(path, "/jwks") {
+		return false
+	}
+	return path == "/api" || strings.HasPrefix(path, "/api/") ||
+		strings.HasPrefix(path, "/auth/") || strings.HasPrefix(path, "/identity/")
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

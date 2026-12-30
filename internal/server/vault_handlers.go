@@ -163,7 +163,6 @@ func (s *Server) handleVaultReveal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.record(r, p, ten.UID, "", "vault.reveal", set.UID, "vault_set", "Succeeded", map[string]any{"name": set.Name, "entryCount": set.EntryCount, "keyVersion": set.KeyVersion, "version": set.Version})
-	setVaultETag(w, set.Version)
 	writeJSON(w, 200, set)
 }
 
