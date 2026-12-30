@@ -74,7 +74,7 @@
 </script>
 
 <div class="crumbs">
-  <button class="crumb" onclick={() => actions.navigate("/resources")}>Accueil</button><span aria-hidden="true">/</span><span>Ressources</span><span aria-hidden="true">/</span><span>{r?.name || app.route.uid}</span>
+  <button class="crumb" onclick={() => actions.navigate("/resources")}>Ressources</button><span aria-hidden="true">/</span><span>{r?.name || app.route.uid}</span>
 </div>
 {#if app.resourceLoading && !r}
   <div class="panel panel-pad">Chargement de la ressource…</div>

@@ -259,3 +259,10 @@ test("Overview exposes triage summary counts and attention block", () => {
     assert.ok(overview.includes(marker), `OverviewScreen missing ${marker}`);
   }
 });
+
+test("Resources screens expose result counts and corrected breadcrumb", () => {
+  const resources = readFileSync(new URL("./screens/ResourcesScreen.svelte", import.meta.url), "utf8");
+  const detail = readFileSync(new URL("./screens/ResourceDetailScreen.svelte", import.meta.url), "utf8");
+  assert.ok(resources.includes("resource-count") && resources.includes("Aucune ressource dans cette souscription"), "ResourcesScreen missing count/empty distinction");
+  assert.ok(detail.includes("actions.navigate(\"/resources\")}>Ressources</button>"), "ResourceDetail breadcrumb must start at Ressources");
+});

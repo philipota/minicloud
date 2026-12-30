@@ -33,6 +33,7 @@
   function runSearch() { void actions.searchResources(query, app.resourceTypeFilter); }
   const pageTotal = $derived(app.resourcePage?.total ?? rows.length);
   const pageLimit = $derived(app.resourcePage?.limit ?? 25);
+  const hasActiveFilters = $derived(!!(app.resourceTypeFilter || app.resourceStateFilter || app.resourceProjectFilter || app.resourceGroupFilter || query));
 </script>
 
 <ScreenHeader eyebrow="Ressources" title="Explorateur" description="Rechercher, filtrer et ouvrir une ressource." actionLabel={canWrite ? "Créer une ressource" : ""} onaction={canWrite ? () => actions.navigate("/resources/new") : undefined} />
@@ -64,13 +65,23 @@
       <input class="input" style="max-width:240px" placeholder="Groupe de ressources" bind:value={app.resourceGroupFilter} aria-label="Filtrer par groupe" />
     </div>
   </details>
+  <div class="row" style="justify-content:space-between;margin-bottom:.5rem">
+    <p class="small muted resource-count" aria-live="polite">{rows.length} ressource{rows.length === 1 ? "" : "s"} affichée{rows.length === 1 ? "" : "s"} sur {pageTotal}</p>
+    {#if rows.length}<button class="btn btn-sm" onclick={() => actions.navigate("/resources/new")} disabled={!canWrite}>Nouvelle ressource</button>{/if}
+  </div>
   {#if app.resourcesLoading}
     <div class="panel panel-pad">Chargement des ressources…</div>
   {:else if !rows.length}
     <div class="empty">
-      <p><strong>Aucune ressource trouvée.</strong></p>
-      <p class="muted small">Modifiez la recherche ou créez une nouvelle ressource.</p>
-      {#if canWrite}<button class="btn btn-primary" onclick={() => actions.navigate("/resources/new")}>Créer une ressource</button>{/if}
+      {#if hasActiveFilters}
+        <p><strong>Aucune ressource ne correspond aux filtres.</strong></p>
+        <p class="muted small">Modifiez la recherche ou réinitialisez les filtres.</p>
+        <button class="btn" onclick={() => actions.clearResourceFilters()}>Réinitialiser les filtres</button>
+      {:else}
+        <p><strong>Aucune ressource dans cette souscription.</strong></p>
+        <p class="muted small">Créez une première ressource pour commencer.</p>
+        {#if canWrite}<button class="btn btn-primary" onclick={() => actions.navigate("/resources/new")}>Créer une ressource</button>{/if}
+      {/if}
     </div>
   {:else}
     <div class="table-wrap"><table class="table">
