@@ -41,22 +41,6 @@ const (
 	defaultGitOIDCAdminGroup = "admins"
 )
 
-// Forgejo admin credentials are delivered through the exec environment and
-// stdin rather than argv, matching the messaging provider pattern, so a secret
-// never appears in a process argument list.
-const (
-	gitAdminPasswordEnvName = "FORGEJO_ADMIN_PASSWORD"
-	gitOIDCSecretEnvName    = "FORGEJO_OIDC_CLIENT_SECRET"
-)
-
-func gitAdminPasswordEnv(password string) map[string]string {
-	return map[string]string{gitAdminPasswordEnvName: password}
-}
-
-func gitOIDCSecretEnv(secret string) map[string]string {
-	return map[string]string{gitOIDCSecretEnvName: secret}
-}
-
 func gitOIDCGroupClaim(oidc *gitOIDCSpec) string {
 	if oidc != nil {
 		if claim := strings.TrimSpace(oidc.GroupClaim); claim != "" {
@@ -308,8 +292,10 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 		exists := outputHasLineToken(listOut, spec.Admin.Username)
 		newHash := sha256Hex(adminPassword)
 		if !exists {
+			// The admin password is read from stdin, never argv, so it never
+			// appears in a process argument list.
 			cmd := []string{"forgejo", "admin", "user", "create", "--username", spec.Admin.Username, "--email", spec.Admin.Email, "--admin", "--must-change-password=false"}
-			if _, err := p.execInResource(ctx, r, cmd, gitAdminPasswordEnv(adminPassword), []byte(adminPassword)); err != nil {
+			if _, err := p.execInResource(ctx, r, cmd, nil, []byte(adminPassword)); err != nil {
 				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin user create: %w", err)
 			}
 		} else {
@@ -317,7 +303,7 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 			storedHash, _ := r.Outputs["gitAdminPasswordHash"].(string)
 			if storedHash != newHash {
 				cmd := []string{"forgejo", "admin", "user", "change-password", "--username", spec.Admin.Username}
-				if _, err := p.execInResource(ctx, r, cmd, gitAdminPasswordEnv(adminPassword), []byte(adminPassword)); err != nil {
+				if _, err := p.execInResource(ctx, r, cmd, nil, []byte(adminPassword)); err != nil {
 					return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin user change-password: %w", err)
 				}
 			}
@@ -384,12 +370,17 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 			if exists && sourceID != "" {
 				cmd = append(cmd, "--id", sourceID)
 			}
-			cmd = append(cmd, "--name", spec.OIDC.Name, "--provider", "openidConnect", "--key", spec.OIDC.ClientID, "--auto-discover-url", discovery)
+			cmd = append(cmd, "--name", spec.OIDC.Name, "--provider", "openidConnect", "--key", spec.OIDC.ClientID, "--secret", oidcSecret, "--auto-discover-url", discovery)
 			if scopes != "" {
 				cmd = append(cmd, "--scopes", scopes)
 			}
 			cmd = append(cmd, "--group-claim-name", groupClaim, "--admin-group", adminGroup)
-			if _, err := p.execInResource(ctx, r, cmd, gitOIDCSecretEnv(oidcSecret), []byte(oidcSecret)); err != nil {
+			// NOTE: unlike `forgejo admin user create`, the auth add-oauth/update-oauth
+			// subcommands read the OAuth client secret only from the --secret CLI flag;
+			// Forgejo has no stdin or environment fallback for it (Forgejo #15687/#15688).
+			// The secret therefore has to be passed on the command line here. Migrate to
+			// a secret file or API once Forgejo supports one.
+			if _, err := p.execInResource(ctx, r, cmd, nil, nil); err != nil {
 				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("forgejo admin auth %s: %w", subcmd, err)
 			}
 		}

@@ -102,9 +102,6 @@ func (f *gitFakeRuntime) Exec(ctx context.Context, resourceUID string, command [
 			}
 			password := flag("--password")
 			if password == "" {
-				password = env["FORGEJO_ADMIN_PASSWORD"]
-			}
-			if password == "" {
 				password = string(stdin)
 			}
 			f.users[username] = gitUserState{Email: flag("--email"), Password: password}
@@ -120,9 +117,6 @@ func (f *gitFakeRuntime) Exec(ctx context.Context, resourceUID string, command [
 				return nil, fmt.Errorf("utilisateur introuvable")
 			}
 			password := flag("--password")
-			if password == "" {
-				password = env["FORGEJO_ADMIN_PASSWORD"]
-			}
 			if password == "" {
 				password = string(stdin)
 			}
@@ -173,12 +167,6 @@ func (f *gitFakeRuntime) Exec(ctx context.Context, resourceUID string, command [
 				return nil, fmt.Errorf("source introuvable")
 			}
 			secret := flag("--secret")
-			if secret == "" {
-				secret = env["FORGEJO_OIDC_CLIENT_SECRET"]
-			}
-			if secret == "" {
-				secret = string(stdin)
-			}
 			state := f.auths[name]
 			state.Provider = flag("--provider")
 			if v := flag("--key"); v != "" {
@@ -362,15 +350,15 @@ func TestGitProviderAdminOIDCIdempotentAndUpdates(t *testing.T) {
 	if strings.Contains(strings.Join(createCall.Command, " "), "admin-secret-1") {
 		t.Fatalf("admin password leaked in argv: %v", createCall.Command)
 	}
-	if createCall.Env[gitAdminPasswordEnvName] != "admin-secret-1" || createCall.Stdin != "admin-secret-1" {
-		t.Fatalf("admin password not delivered via env/stdin: %+v", createCall)
+	if createCall.Stdin != "admin-secret-1" {
+		t.Fatalf("admin password not delivered via stdin: %+v", createCall)
 	}
 	oauthCall := rt.callsMatching("forgejo admin auth add-oauth")[0]
-	if strings.Contains(strings.Join(oauthCall.Command, " "), "oidc-secret-1") {
-		t.Fatalf("oidc secret leaked in argv: %v", oauthCall.Command)
+	if !strings.Contains(strings.Join(oauthCall.Command, " "), "--secret oidc-secret-1") {
+		t.Fatalf("add-oauth CLI secret flag missing: %v", oauthCall.Command)
 	}
-	if oauthCall.Env[gitOIDCSecretEnvName] != "oidc-secret-1" || oauthCall.Stdin != "oidc-secret-1" {
-		t.Fatalf("oidc secret not delivered via env/stdin: %+v", oauthCall)
+	if oauthCall.Stdin != "" {
+		t.Fatalf("oauth secret must not be delivered via stdin: %+v", oauthCall)
 	}
 	rawOut, _ := json.Marshal(out)
 	if strings.Contains(string(rawOut), "admin-secret-1") || strings.Contains(string(rawOut), "oidc-secret-1") {
@@ -418,8 +406,8 @@ func TestGitProviderAdminOIDCIdempotentAndUpdates(t *testing.T) {
 	if strings.Contains(strings.Join(changePwdCall.Command, " "), "admin-secret-2") {
 		t.Fatalf("updated admin password leaked in argv: %v", changePwdCall.Command)
 	}
-	if changePwdCall.Env[gitAdminPasswordEnvName] != "admin-secret-2" || changePwdCall.Stdin != "admin-secret-2" {
-		t.Fatalf("updated admin password not delivered via env/stdin: %+v", changePwdCall)
+	if changePwdCall.Stdin != "admin-secret-2" {
+		t.Fatalf("updated admin password not delivered via stdin: %+v", changePwdCall)
 	}
 	if emailAPICalls != 1 {
 		t.Fatalf("update missed admin email API call: calls=%d", emailAPICalls)
@@ -428,11 +416,11 @@ func TestGitProviderAdminOIDCIdempotentAndUpdates(t *testing.T) {
 		t.Fatalf("update missed oidc update: %s", rt.allCallsText())
 	}
 	updateOauthCall := rt.callsMatching("forgejo admin auth update-oauth")[0]
-	if strings.Contains(strings.Join(updateOauthCall.Command, " "), "oidc-secret-2") {
-		t.Fatalf("updated oidc secret leaked in argv: %v", updateOauthCall.Command)
+	if !strings.Contains(strings.Join(updateOauthCall.Command, " "), "--secret oidc-secret-2") {
+		t.Fatalf("update-oauth CLI secret flag missing: %v", updateOauthCall.Command)
 	}
-	if updateOauthCall.Env[gitOIDCSecretEnvName] != "oidc-secret-2" || updateOauthCall.Stdin != "oidc-secret-2" {
-		t.Fatalf("updated oidc secret not delivered via env/stdin: %+v", updateOauthCall)
+	if updateOauthCall.Stdin != "" {
+		t.Fatalf("updated oidc secret must not be delivered via stdin: %+v", updateOauthCall)
 	}
 	if rt.users["root"].Email != "root2@example.test" || rt.users["root"].Password != "admin-secret-2" {
 		t.Fatalf("updated admin state=%+v", rt.users["root"])

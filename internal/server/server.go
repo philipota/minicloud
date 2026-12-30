@@ -154,6 +154,12 @@ type Server struct {
 	humaSeen            map[string]bool
 	sharedNotifyLocksMu sync.Mutex
 	sharedNotifyLocks   map[string]*sharedNotifyStateLock
+	// dbstudioReconcileHook overrides the post-rotation reconcile/apply trigger
+	// for tests; nil uses the real resource-apply path.
+	dbstudioReconcileHook func(ctx context.Context, ten domain.Tenant, resources []domain.Resource)
+	// dbstudioOAuthSecretUpdateHook overrides persistence of the rotated OAuth
+	// hash for tests; nil uses the store directly.
+	dbstudioOAuthSecretUpdateHook func(ctx context.Context, tenantUID, clientID, hash string) error
 }
 type ctxKey string
 
