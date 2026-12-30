@@ -27,9 +27,12 @@
 
 <ScreenHeader eyebrow="Plateforme" title="Messagerie & DNS" description="Surfaces de management HTTP de messagerie et DNS adossées aux adaptateurs injectables du serveur." actionLabel="Retour aux services MiniCloud" onaction={() => actions.navigate("/platform/services")} />
 
-<div class="alert" role="note" style="margin-bottom:1rem">
-  <strong>Limites honnêtes :</strong> La messagerie expose ici le management HTTP (files, topics, subscriptions) et la messagerie HTTP via un broker/administrateur injecté côté serveur ; la passerelle AMQP 1.0/CBS wire n'est pas exposée par cette page et aucun backend par défaut n'est configuré par variable d'environnement. DNS expose un sous-ensemble zones/records via un backend injecté ; il n'est pas relié automatiquement aux ressources DNS MiniCloud. Sans adaptateur, les appels répondent 503.
-</div>
+<details class="info-disclosure" style="margin-bottom:1rem">
+  <summary>Limites et prérequis techniques (messagerie / DNS)</summary>
+  <div class="alert" role="note" style="margin-top:.5rem">
+    La messagerie expose ici le management HTTP (files, topics, subscriptions) et la messagerie HTTP via un broker/administrateur injecté côté serveur ; la passerelle AMQP 1.0/CBS wire n'est pas exposée par cette page et aucun backend par défaut n'est configuré par variable d'environnement. DNS expose un sous-ensemble zones/records via un backend injecté ; il n'est pas relié automatiquement aux ressources DNS MiniCloud. Sans adaptateur, les appels répondent 503.
+  </div>
+</details>
 
 <div class="grid cols-2">
   <section class="panel panel-pad">
