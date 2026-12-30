@@ -28,6 +28,14 @@ func stringArrayProp() map[string]any {
 	return map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 }
 
+// credentialModeProp declares the credentialMode policy enum shared by the SQL,
+// messaging and storage spec schemas. "static" (default) keeps a long-lived
+// generated password; "lease" prefers a short-lived broker lease or MSI token
+// gateway. The provider parser still rejects "lease" where it cannot reconcile.
+func credentialModeProp() map[string]any {
+	return map[string]any{"type": "string", "enum": []any{"static", "lease"}}
+}
+
 func permissionProp() map[string]any {
 	return anyOfProp(
 		map[string]any{"type": "string"},
@@ -74,6 +82,7 @@ func userSpecProp() map[string]any {
 				"privileges":     permissionProp(),
 				"permissions":    permissionProp(),
 				"passwordSecret": map[string]any{"type": "string"},
+				"credentialMode": credentialModeProp(),
 				"addresses":      stringArrayProp(),
 				"queues":         stringArrayProp(),
 				"topics":         stringArrayProp(),
@@ -92,6 +101,7 @@ func clientSpecProp() map[string]any {
 				"username":       map[string]any{"type": "string"},
 				"clientId":       map[string]any{"type": "string"},
 				"passwordSecret": map[string]any{"type": "string"},
+				"credentialMode": credentialModeProp(),
 				"permissions":    permissionProp(),
 				"addresses":      stringArrayProp(),
 				"queues":         stringArrayProp(),
@@ -227,6 +237,7 @@ func serviceSpecSchema(provider, kind string, extra map[string]any) json.RawMess
 			"name":       map[string]any{"type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"},
 			"versioning": anyOfProp(map[string]any{"type": "boolean"}, map[string]any{"type": "string"}),
 		})
+		props["credentialMode"] = credentialModeProp()
 	case "storage/drive":
 		props["admin"] = adminSpecProp()
 		props["oidc"] = oidcSpecProp()

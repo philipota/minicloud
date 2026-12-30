@@ -131,10 +131,13 @@ Les ressources `sql/postgresql` et `sql/mariadb` acceptent un champ optionnel
   `passwordSecret`.
 
 À la rotation (`rotate-secret`) ou au retrait d'un utilisateur en mode `"lease"`,
-l'ancien lease est révoqué et son matériel secret chiffré est supprimé ; les
-bindings projetés sont rafraîchis comme pour les autres secrets. Le champ
-`passwordSecret` reste accepté pour la rétrocompatibilité mais est déprécié pour
-les nouveaux déploiements : préférez `credentialMode: "lease"` pour les
+l'ancien lease est révoqué et son matériel secret chiffré est supprimé ; un
+nouveau lease court est émis et appliqué, et les bindings projetés sont rafraîchis
+comme pour les autres secrets. Un changement de mode nettoie l'ancien matériel :
+`static` → `lease` supprime l'ancienne référence de secret générée, et `lease` →
+`static` révoque le lease actif avant de générer un mot de passe statique. Le
+champ `passwordSecret` reste accepté pour la rétrocompatibilité mais est déprécié
+pour les nouveaux déploiements : préférez `credentialMode: "lease"` pour les
 applications, ou la passerelle de jetons MSI (`sql`, `cache`, `messaging`) pour les
 clients qui la supportent.
 

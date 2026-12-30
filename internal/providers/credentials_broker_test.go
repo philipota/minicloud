@@ -220,6 +220,203 @@ func TestMessagingAndStorageRejectLeaseCredentialMode(t *testing.T) {
 	}
 }
 
+func TestSQLProviderCredentialModeRotateSecretForceRotatesLease(t *testing.T) {
+	ctx := context.Background()
+	_, rsvc, sec, _, st := setup(t)
+	tenants, _ := st.ListTenants(ctx)
+	ten := tenants[0]
+
+	sqlProv, fake, r := sqlLeaseResource(t, rsvc, ten, "lease")
+	_, out, refs, err := sqlProv.Apply(ctx, domain.Operation{UID: "op-rot-1"}, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldLeaseUID := stringMapFromAny(out["sqlManagedLeases"])["lease_user"]
+	oldLease, err := st.GetCredentialLease(ctx, oldLeaseUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldPassword := fake.users["lease_user"]
+
+	r.Outputs, r.SecretRefs = out, refs
+	_, out2, _, err := sqlProv.ActionWithParams(ctx, domain.Operation{UID: "op-rot-2"}, r, "rotate-secret", nil)
+	if err != nil {
+		t.Fatalf("rotate-secret: %v", err)
+	}
+	newLeaseUID := stringMapFromAny(out2["sqlManagedLeases"])["lease_user"]
+	if newLeaseUID == "" || newLeaseUID == oldLeaseUID {
+		t.Fatalf("rotate-secret did not issue a fresh lease: old=%q new=%q", oldLeaseUID, newLeaseUID)
+	}
+	// Old lease is revoked and its secret material deleted.
+	oldGot, err := st.GetCredentialLease(ctx, oldLeaseUID)
+	if err != nil || oldGot.Status != domain.CredentialLeaseStatusRevoked {
+		t.Fatalf("old lease=%+v err=%v", oldGot, err)
+	}
+	if _, err := sec.Reveal(ctx, ten.UID, oldLease.SecretRef); err == nil {
+		t.Fatal("old lease secret still present after rotation")
+	}
+	// A fresh short-lived credential was applied.
+	newPassword := fake.users["lease_user"]
+	if newPassword == "" || newPassword == oldPassword {
+		t.Fatalf("rotate-secret did not change password: old=%q new=%q", oldPassword, newPassword)
+	}
+	newLease, err := st.GetCredentialLease(ctx, newLeaseUID)
+	if err != nil || newLease.Status != domain.CredentialLeaseStatusActive {
+		t.Fatalf("new lease=%+v err=%v", newLease, err)
+	}
+	if revealed, err := sec.Reveal(ctx, ten.UID, newLease.SecretRef); err != nil || string(revealed) != newPassword {
+		t.Fatalf("new lease secret mismatch err=%v", err)
+	}
+	rawOut, _ := json.Marshal(out2)
+	if strings.Contains(string(rawOut), newPassword) {
+		t.Fatalf("password leaked in rotate-secret outputs: %s", rawOut)
+	}
+}
+
+func TestSQLProviderCredentialModeSwitchStaticToLease(t *testing.T) {
+	ctx := context.Background()
+	_, rsvc, sec, _, st := setup(t)
+	tenants, _ := st.ListTenants(ctx)
+	ten := tenants[0]
+
+	sqlProv, fake, r := sqlLeaseResource(t, rsvc, ten, "static")
+	_, out, refs, err := sqlProv.Apply(ctx, domain.Operation{UID: "op-switch-1"}, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldStaticRef := refs["user-lease_user"]
+	if oldStaticRef == "" {
+		t.Fatal("static mode did not generate a secret ref")
+	}
+
+	// Switch to lease mode: the old static secret is deleted and a lease is issued.
+	r.Outputs, r.SecretRefs = out, refs
+	spec := map[string]any{
+		"storageGb": 10,
+		"databases": []map[string]any{{"name": "orders"}},
+		"users":     []map[string]any{{"name": "lease_user", "databases": []string{"orders"}, "privileges": "SELECT", "credentialMode": "lease"}},
+	}
+	r.Spec, _ = json.Marshal(spec)
+	_, out2, refs2, err := sqlProv.Apply(ctx, domain.Operation{UID: "op-switch-2"}, r)
+	if err != nil {
+		t.Fatalf("static->lease switch: %v", err)
+	}
+	if refs2["user-lease_user"] != "" {
+		t.Fatalf("static ref not removed after switch: %v", refs2)
+	}
+	if _, err := sec.Reveal(ctx, ten.UID, oldStaticRef); err == nil {
+		t.Fatal("old static secret still present after switch")
+	}
+	leaseUID := stringMapFromAny(out2["sqlManagedLeases"])["lease_user"]
+	if leaseUID == "" {
+		t.Fatal("lease not issued after static->lease switch")
+	}
+	leases, _ := st.ListCredentialLeases(ctx, r.UID)
+	if len(leases) != 1 || leases[0].Status != domain.CredentialLeaseStatusActive {
+		t.Fatalf("leases=%+v", leases)
+	}
+	if fake.users["lease_user"] == "" {
+		t.Fatal("lease password not applied")
+	}
+}
+
+func TestSQLProviderCredentialModeSwitchLeaseToStatic(t *testing.T) {
+	ctx := context.Background()
+	_, rsvc, sec, _, st := setup(t)
+	tenants, _ := st.ListTenants(ctx)
+	ten := tenants[0]
+
+	sqlProv, fake, r := sqlLeaseResource(t, rsvc, ten, "lease")
+	_, out, refs, err := sqlProv.Apply(ctx, domain.Operation{UID: "op-switch-1"}, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldLeaseUID := stringMapFromAny(out["sqlManagedLeases"])["lease_user"]
+	oldLease, err := st.GetCredentialLease(ctx, oldLeaseUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Switch to static mode: the old lease is revoked/deleted and a static secret
+	// ref is generated.
+	r.Outputs, r.SecretRefs = out, refs
+	spec := map[string]any{
+		"storageGb": 10,
+		"databases": []map[string]any{{"name": "orders"}},
+		"users":     []map[string]any{{"name": "lease_user", "databases": []string{"orders"}, "privileges": "SELECT", "credentialMode": "static"}},
+	}
+	r.Spec, _ = json.Marshal(spec)
+	_, out2, refs2, err := sqlProv.Apply(ctx, domain.Operation{UID: "op-switch-2"}, r)
+	if err != nil {
+		t.Fatalf("lease->static switch: %v", err)
+	}
+	got, err := st.GetCredentialLease(ctx, oldLeaseUID)
+	if err != nil || got.Status != domain.CredentialLeaseStatusRevoked {
+		t.Fatalf("old lease=%+v err=%v", got, err)
+	}
+	if _, err := sec.Reveal(ctx, ten.UID, oldLease.SecretRef); err == nil {
+		t.Fatal("old lease secret still present after switch")
+	}
+	if refs2["user-lease_user"] == "" {
+		t.Fatal("static ref not generated after lease->static switch")
+	}
+	if len(stringMapFromAny(out2["sqlManagedLeases"])) != 0 {
+		t.Fatalf("managed leases not cleared: %v", out2["sqlManagedLeases"])
+	}
+	if _, ok := fake.users["lease_user"]; !ok {
+		t.Fatal("static password not applied")
+	}
+}
+
+func TestSQLProviderCredentialModeSpecSchema(t *testing.T) {
+	cat, _, _, _, _ := setup(t)
+
+	sqlRT, err := cat.Get("sql", "postgresql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"lease", "static"} {
+		spec := json.RawMessage(`{"storageGb":10,"users":[{"name":"app","credentialMode":"` + mode + `"}]}`)
+		if err := resources.ValidateSpec(sqlRT, spec); err != nil {
+			t.Fatalf("sql credentialMode %q rejected at validation: %v", mode, err)
+		}
+	}
+	// Unknown enum values are rejected at validation.
+	if err := resources.ValidateSpec(sqlRT, json.RawMessage(`{"storageGb":10,"users":[{"name":"app","credentialMode":"bogus"}]}`)); err == nil {
+		t.Fatal("sql credentialMode bogus accepted")
+	}
+	// credentialMode is not a top-level SQL field.
+	if err := resources.ValidateSpec(sqlRT, json.RawMessage(`{"storageGb":10,"credentialMode":"lease"}`)); err == nil {
+		t.Fatal("sql top-level credentialMode accepted")
+	}
+
+	// Storage top-level credentialMode passes the schema (valid enum) but the
+	// provider rejects "lease" at apply time; invalid values are rejected at
+	// validation.
+	s3RT, err := cat.Get("storage", "object")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := resources.ValidateSpec(s3RT, json.RawMessage(`{"credentialMode":"lease"}`)); err != nil {
+		t.Fatalf("storage credentialMode lease rejected at validation: %v", err)
+	}
+	if err := resources.ValidateSpec(s3RT, json.RawMessage(`{"credentialMode":"bogus"}`)); err == nil {
+		t.Fatal("storage credentialMode bogus accepted")
+	}
+
+	// Messaging user/client schemas accept the enum too.
+	msgRT, err := cat.Get("messaging", "broker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := resources.ValidateSpec(msgRT, json.RawMessage(`{"users":[{"name":"app","credentialMode":"lease"}]}`)); err != nil {
+		t.Fatalf("messaging user credentialMode lease rejected at validation: %v", err)
+	}
+	if err := resources.ValidateSpec(msgRT, json.RawMessage(`{"clients":[{"name":"c","credentialMode":"static"}]}`)); err != nil {
+		t.Fatalf("messaging client credentialMode static rejected at validation: %v", err)
+	}
+}
+
 func TestCacheMessagingTokenGatewayAcceptsMSIJWT(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)

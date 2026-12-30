@@ -318,12 +318,18 @@ func (p *sqlProvider) reconcileSQL(ctx context.Context, r domain.Resource, out m
 		if err != nil {
 			return nil, nil, err
 		}
+		refKey := "user-" + user.Name
 		if mode == credentialModeLease {
 			if leaseBroker == nil {
 				leaseBroker = p.leaseBroker()
 				if leaseBroker == nil {
 					return nil, nil, errors.New("credentialMode \"lease\" requiert le broker de credentials")
 				}
+			}
+			// static -> lease switch: drop the old generated static secret ref.
+			if ref := mergedRefs[refKey]; ref != "" {
+				_ = p.sec.Delete(ctx, r.TenantUID, ref)
+				delete(mergedRefs, refKey)
 			}
 			lease, active, err := leaseBroker.ActiveLease(ctx, r.UID, user.Name)
 			if err != nil {
@@ -346,7 +352,18 @@ func (p *sqlProvider) reconcileSQL(ctx context.Context, r domain.Resource, out m
 			managedLeases[user.Name] = lease.UID
 			continue
 		}
-		refKey := "user-" + user.Name
+		// lease -> static switch: revoke the tracked lease and delete its secret.
+		if leaseUID := managedLeases[user.Name]; leaseUID != "" {
+			if leaseBroker == nil {
+				leaseBroker = p.leaseBroker()
+			}
+			if leaseBroker != nil {
+				if err := leaseBroker.Revoke(ctx, leaseUID); err != nil && !errors.Is(err, store.ErrNotFound) {
+					return nil, nil, fmt.Errorf("révocation du lease %q: %w", user.Name, err)
+				}
+			}
+			delete(managedLeases, user.Name)
+		}
 		if existing := mergedRefs[refKey]; existing != "" {
 			plain, err := p.sec.Reveal(ctx, r.TenantUID, existing)
 			if err != nil {
@@ -600,12 +617,59 @@ func (p *sqlProvider) Observe(ctx context.Context, r domain.Resource) (domain.Re
 
 func (p *sqlProvider) ActionWithParams(ctx context.Context, op domain.Operation, r domain.Resource, action string, params map[string]any) (domain.ResourceStatus, map[string]any, map[string]string, error) {
 	if strings.EqualFold(action, "rotate-secret") {
-		// Reconcile declared users with the latest KeyVault secrets without
-		// rotating the container database admin password (which existing data
-		// volumes would not accept).
-		return p.Apply(ctx, op, r)
+		// Force-rotate lease-mode users: revoke their active leases and delete
+		// the old secret material so the reconcile below issues fresh short-lived
+		// credentials. Static users are reconciled with the latest KeyVault
+		// secrets, and the container database admin password is left untouched
+		// (existing data volumes would not accept a change).
+		rCopy, err := p.revokeLeaseModeForRotation(ctx, r)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		return p.Apply(ctx, op, rCopy)
 	}
 	return p.simpleProvider.ActionWithParams(ctx, op, r, action, params)
+}
+
+// revokeLeaseModeForRotation revokes every active lease-mode credential tracked
+// for the resource and returns a resource copy whose sqlManagedLeases output no
+// longer references them, so a subsequent reconcile issues fresh leases.
+func (p *sqlProvider) revokeLeaseModeForRotation(ctx context.Context, r domain.Resource) (domain.Resource, error) {
+	spec, err := parseSQLSpec(r.Spec)
+	if err != nil {
+		return r, err
+	}
+	managed := stringMapFromAny(r.Outputs["sqlManagedLeases"])
+	leaseMode := map[string]bool{}
+	for _, user := range spec.Users {
+		if user.PasswordSecret != "" {
+			continue
+		}
+		mode, err := normalizeCredentialMode(user.CredentialMode)
+		if err != nil {
+			return r, err
+		}
+		if mode == credentialModeLease {
+			leaseMode[user.Name] = true
+		}
+	}
+	broker := p.leaseBroker()
+	for name, leaseUID := range managed {
+		if !leaseMode[name] || leaseUID == "" {
+			continue
+		}
+		if broker == nil {
+			return r, errors.New("credentialMode \"lease\" requiert le broker de credentials")
+		}
+		if err := broker.Revoke(ctx, leaseUID); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return r, fmt.Errorf("révocation du lease %q: %w", name, err)
+		}
+		delete(managed, name)
+	}
+	rCopy := r
+	rCopy.Outputs = copyOutputs(r.Outputs)
+	rCopy.Outputs["sqlManagedLeases"] = managed
+	return rCopy, nil
 }
 
 const (
