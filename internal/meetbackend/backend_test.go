@@ -568,8 +568,8 @@ func TestPlatformContainerSpecJitsiSidecarsSecretsAndPorts(t *testing.T) {
 	if spec.MountSidecarBinary != PlatformSidecarBinaryPath || len(spec.Command) != 2 || spec.Command[1] != "meet-backend" {
 		t.Fatalf("command/mount=%+v", spec)
 	}
-	if spec.DisableIdentitySidecar || spec.NativeTLS {
-		t.Fatal("MSI and TLS sidecars must stay enabled")
+	if !spec.DisableIdentitySidecar || spec.NativeTLS {
+		t.Fatal("dormant MSI sidecar must be disabled while the TLS sidecar stays enabled")
 	}
 	if spec.SecretEnv["MEET_BACKEND_TOKEN"] != "backend-token" || spec.SecretEnv["MEET_INTERNAL_TOKEN"] != "internal-token" {
 		t.Fatalf("app secret env=%v", spec.SecretEnv)

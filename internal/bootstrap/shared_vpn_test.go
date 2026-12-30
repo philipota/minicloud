@@ -91,7 +91,7 @@ func TestOpenSharedServicesRuntimeDeploysEmbeddedVPNPod(t *testing.T) {
 	if spec.ResourceUID != "0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d" ||
 		spec.MountSidecarBinary != vpnbackend.PlatformSidecarBinaryPath ||
 		spec.SecretEnv["VPN_BACKEND_TOKEN"] == "" ||
-		spec.DisableIdentitySidecar || spec.NativeTLS {
+		!spec.DisableIdentitySidecar || spec.NativeTLS {
 		t.Fatalf("unexpected embedded VPN spec: %+v", spec)
 	}
 	if _, err := os.Stat(filepath.Join(stateDir, "platform-vpn.json")); err != nil {
@@ -147,7 +147,7 @@ func TestOpenSharedServicesRuntimeDeploysEmbeddedChatPod(t *testing.T) {
 		spec.SecretEnv["CHAT_BACKEND_TOKEN"] == "" ||
 		spec.SecretEnv["CHAT_ADMIN_PASSWORD"] == "" ||
 		spec.SecretEnv["CHAT_SSO_TOKEN"] == "" ||
-		spec.DisableIdentitySidecar || spec.NativeTLS || spec.Image != images.SnikketServerStable {
+		!spec.DisableIdentitySidecar || spec.NativeTLS || spec.Image != images.SnikketServerStable {
 		t.Fatalf("unexpected embedded Chat spec: %+v", spec)
 	}
 	if len(spec.Sidecars) != 3 || spec.Sidecars[0].Name != "snikket" || spec.Sidecars[1].Name != "portal" || spec.Sidecars[2].Name != "proxy" {
@@ -216,7 +216,7 @@ func TestOpenSharedServicesRuntimeDeploysEmbeddedMeetPod(t *testing.T) {
 	if spec.ResourceUID != "0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d" ||
 		spec.MountSidecarBinary != meetbackend.PlatformSidecarBinaryPath ||
 		spec.SecretEnv["MEET_BACKEND_TOKEN"] == "" || spec.SecretEnv["MEET_INTERNAL_TOKEN"] == "" ||
-		spec.DisableIdentitySidecar || spec.NativeTLS || len(spec.Sidecars) != 4 {
+		!spec.DisableIdentitySidecar || spec.NativeTLS || len(spec.Sidecars) != 4 {
 		t.Fatalf("unexpected embedded Meet spec: %+v", spec)
 	}
 	web := platformSidecar(spec, "web")

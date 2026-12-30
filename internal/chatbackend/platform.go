@@ -657,6 +657,10 @@ func PlatformContainerSpec(uid, backendToken, adminPassword, portalSecretKey, ss
 		Image:              cfg.Image,
 		Command:            []string{PlatformSidecarBinaryPath, "chat-backend"},
 		MountSidecarBinary: PlatformSidecarBinaryPath,
+		// The embedded Chat pod is env-only (bearer token / Snikket secrets)
+		// and carries neither a managed identity nor file projection, so the
+		// pod-local MSI sidecar would be dormant; disable it.
+		DisableIdentitySidecar: true,
 		Env: map[string]string{
 			"CHAT_BACKEND_LISTEN":                  fmt.Sprintf("127.0.0.1:%d", PlatformBackendContainerPort),
 			"CHAT_DATA_DIR":                        "/snikket/minicloud",

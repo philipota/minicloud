@@ -197,8 +197,9 @@ func ensurePlatformSecret(ctx context.Context, secrets PlatformSecretStore, ref 
 
 // PlatformContainerSpec returns the hardened standard pod spec for the shared
 // VPN backend. The app container runs the sidecar binary as its entrypoint,
-// the standard MSI sidecar is enabled, the TLS sidecar terminates internal-CA
-// TLS on the loopback API port, and UDP WireGuard is published directly.
+// the dormant MSI sidecar is disabled (no managed identity or file projection),
+// the TLS sidecar terminates internal-CA TLS on the loopback API port, and UDP
+// WireGuard is published directly.
 func PlatformContainerSpec(uid, token string, cfg PlatformConfig) cloudruntime.ServiceSpec {
 	image := strings.TrimSpace(cfg.Image)
 	if image == "" {
@@ -214,6 +215,10 @@ func PlatformContainerSpec(uid, token string, cfg PlatformConfig) cloudruntime.S
 		Image:              image,
 		Command:            []string{PlatformSidecarBinaryPath, "vpn-backend"},
 		MountSidecarBinary: PlatformSidecarBinaryPath,
+		// The embedded VPN pod is env-only (bearer token) and carries neither a
+		// managed identity nor file projection, so the pod-local MSI sidecar
+		// would be dormant; disable it.
+		DisableIdentitySidecar: true,
 		Env: map[string]string{
 			"VPN_BACKEND_LISTEN":      fmt.Sprintf("127.0.0.1:%d", PlatformBackendContainerPort),
 			"VPN_DATA_DIR":            "/data",

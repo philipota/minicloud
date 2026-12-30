@@ -434,7 +434,11 @@ func PlatformContainerSpec(uid string, creds PlatformSecrets, cfg PlatformConfig
 		Image:              webImage,
 		Command:            []string{PlatformSidecarBinaryPath, "meet-backend"},
 		MountSidecarBinary: PlatformSidecarBinaryPath,
-		Env:                appEnv,
+		// The embedded Meet pod is env-only (bearer token / Jitsi secrets) and
+		// carries neither a managed identity nor file projection, so the
+		// pod-local MSI sidecar would be dormant; disable it.
+		DisableIdentitySidecar: true,
+		Env:                    appEnv,
 		SecretEnv: map[string]string{
 			"MEET_BACKEND_TOKEN":  creds.BackendToken,
 			"MEET_INTERNAL_TOKEN": creds.InternalToken,
