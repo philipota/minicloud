@@ -45,6 +45,14 @@ type unitConfig struct {
 	// name (defaults to names.SecretSync).
 	ProjectionDir  string
 	SecretSyncName string
+	// SecretSyncConfigPath is the host path of the read-only secret-sync
+	// configuration JSON (refs/paths/modes/identity URLs only, mode 0600),
+	// mounted into the sidecar at secretSyncConfigMount.
+	SecretSyncConfigPath string
+	// SecretSyncIdentityDir is the host directory holding the secret-sync
+	// identity certificate and key, mounted read-only only into the
+	// secret-sync sidecar (never into the application container).
+	SecretSyncIdentityDir string
 }
 
 func systemdArg(value string) (string, error) {
@@ -291,8 +299,12 @@ func renderUnit(cfg unitConfig) (string, error) {
 	}
 
 	// File-secret bindings are projected by a per-pod secret-sync sidecar into
-	// a shared volume. The sidecar writes the volume read-write; the workload
-	// reads it read-only at secretProjectionMount.
+	// a shared volume. A blocking `secret-sync --once` ExecStartPre writes the
+	// initial projection (and the .ready marker) before the application starts;
+	// a long-running `--watch` sidecar then keeps it fresh. The sidecar writes
+	// the volume read-write and mounts the identity certificate directory
+	// read-only; the workload reads the volume read-only and never sees the
+	// identity material.
 	hasProjection := len(cfg.Spec.SecretBindings) > 0
 	for _, sc := range cfg.Spec.Sidecars {
 		if len(sc.SecretBindings) > 0 {
@@ -300,7 +312,7 @@ func renderUnit(cfg unitConfig) (string, error) {
 			break
 		}
 	}
-	var secretSyncArgs []string
+	var secretSyncOnceArgs, secretSyncArgs []string
 	if hasProjection {
 		secretSyncName := strings.TrimSpace(cfg.SecretSyncName)
 		if secretSyncName == "" {
@@ -313,6 +325,19 @@ func renderUnit(cfg unitConfig) (string, error) {
 		if err := validateAbsolutePath("répertoire de projection", projDir); err != nil {
 			return "", err
 		}
+		configPath := strings.TrimSpace(cfg.SecretSyncConfigPath)
+		if configPath == "" {
+			return "", fmt.Errorf("configuration secret-sync requise pour les bindings de secrets")
+		}
+		if err := validateAbsolutePath("configuration secret-sync", configPath); err != nil {
+			return "", err
+		}
+		identityDir := strings.TrimSpace(cfg.SecretSyncIdentityDir)
+		if identityDir != "" {
+			if err := validateAbsolutePath("répertoire d'identité secret-sync", identityDir); err != nil {
+				return "", err
+			}
+		}
 		if sidecarBinary == "" {
 			return "", fmt.Errorf("binaire sidecar requis pour la projection de secrets")
 		}
@@ -323,17 +348,47 @@ func renderUnit(cfg unitConfig) (string, error) {
 		if cfg.SELinux {
 			projOpt += ",z"
 		}
+		// Read-only mounts for the config JSON and the identity certificate
+		// directory. The identity directory is mounted only into the sidecar,
+		// never into the application container.
+		configOpt := "ro"
+		identityOpt := "ro"
+		if cfg.SELinux {
+			configOpt += ",Z"
+			identityOpt += ",Z"
+		}
+		commonSyncArgs := func() []string {
+			args := []string{
+				"--pull=missing", "--cap-drop=ALL",
+				"--user", fmt.Sprintf("%d:%d", sidecarUID, sidecarGID),
+				"--memory", "64m", "--cpus", "0.050",
+				"--volume", sidecarBinary + ":" + msipkg.SidecarBinaryPath + ":" + binaryOpt,
+				"--volume", configPath + ":" + secretSyncConfigMount + ":" + configOpt,
+				"--volume", projDir + ":" + secretProjectionMount + ":" + projOpt,
+			}
+			if identityDir != "" {
+				args = append(args, "--volume", identityDir+":"+msipkg.CertMountDir+":"+identityOpt)
+			}
+			args = append(args, "--entrypoint", msipkg.SidecarBinaryPath)
+			return args
+		}
+
+		// Blocking initial sync: foreground ExecStartPre (no -d, no --restart,
+		// --rm) so a failure aborts the unit before the application starts and
+		// the `.ready` marker gates the app.
+		secretSyncOnceArgs = []string{"run", "--rm", "--pod", pod}
+		secretSyncOnceArgs = append(secretSyncOnceArgs, deploymentLabels(names, cfg.Spec.ResourceUID, "secret-sync")...)
+		secretSyncOnceArgs = append(secretSyncOnceArgs, commonSyncArgs()...)
+		secretSyncOnceArgs = append(secretSyncOnceArgs, cfg.Spec.Image, "secret-sync", "--once",
+			"--config", secretSyncConfigMount, "--root", secretProjectionMount)
+
+		// Long-running watcher: detached in the pod and restarted on exit.
 		secretSyncArgs = []string{"run", "-d", "--pod", pod, "--name", secretSyncName}
 		secretSyncArgs = append(secretSyncArgs, deploymentLabels(names, cfg.Spec.ResourceUID, "secret-sync")...)
-		secretSyncArgs = append(secretSyncArgs,
-			"--pull=missing", "--restart=always", "--cap-drop=ALL",
-			"--user", fmt.Sprintf("%d:%d", sidecarUID, sidecarGID),
-			"--memory", "64m", "--cpus", "0.050",
-			"--volume", sidecarBinary+":"+msipkg.SidecarBinaryPath+":"+binaryOpt,
-			"--volume", projDir+":"+secretProjectionMount+":"+projOpt,
-			"--entrypoint", msipkg.SidecarBinaryPath,
-			cfg.Spec.Image, "secret-sync",
-		)
+		secretSyncArgs = append(secretSyncArgs, "--restart=always")
+		secretSyncArgs = append(secretSyncArgs, commonSyncArgs()...)
+		secretSyncArgs = append(secretSyncArgs, cfg.Spec.Image, "secret-sync", "--watch",
+			"--config", secretSyncConfigMount, "--root", secretProjectionMount)
 	}
 
 	// Application container arguments.
@@ -466,6 +521,13 @@ func renderUnit(cfg unitConfig) (string, error) {
 			return "", err
 		}
 	}
+	var secretSyncOnceQuoted []string
+	if len(secretSyncOnceArgs) > 0 {
+		secretSyncOnceQuoted, err = quoteArgs(secretSyncOnceArgs)
+		if err != nil {
+			return "", err
+		}
+	}
 	var secretSyncQuoted []string
 	if len(secretSyncArgs) > 0 {
 		secretSyncQuoted, err = quoteArgs(secretSyncArgs)
@@ -488,6 +550,12 @@ func renderUnit(cfg unitConfig) (string, error) {
 	sidecarExec := ""
 	if len(sidecarQuoted) > 0 {
 		sidecarExec = fmt.Sprintf("ExecStartPre=%s %s\n", bin, strings.Join(sidecarQuoted, " "))
+	}
+	// Blocking initial projection sync runs before the watcher and before the
+	// application; a non-zero exit aborts the unit before the app starts.
+	secretSyncOnceExec := ""
+	if len(secretSyncOnceQuoted) > 0 {
+		secretSyncOnceExec = fmt.Sprintf("ExecStartPre=%s %s\n", bin, strings.Join(secretSyncOnceQuoted, " "))
 	}
 	secretSyncExec := ""
 	if len(secretSyncQuoted) > 0 {
@@ -525,7 +593,7 @@ Wants=network-online.target
 [Service]
 Type=forking
 ExecStartPre=%s %s
-%s%s%s%s%sExecStart=%s %s
+%s%s%s%s%s%sExecStart=%s %s
 ExecStop=-%s pod stop --time 10 %s
 ExecStopPost=-%s pod rm -f %s
 Restart=always
@@ -535,7 +603,7 @@ TimeoutStopSec=30
 
 [Install]
 WantedBy=%s
-`, sanitizeDescription(cfg.Spec.Name), cfg.Spec.ResourceUID, bin, strings.Join(podQuoted, " "), tlsExec, sidecarExec, secretSyncExec, bridgeExec.String(), genericSidecarExec.String(), bin, strings.Join(quoted, " "), bin, pod, bin, pod, installTarget)
+`, sanitizeDescription(cfg.Spec.Name), cfg.Spec.ResourceUID, bin, strings.Join(podQuoted, " "), tlsExec, sidecarExec, secretSyncOnceExec, secretSyncExec, bridgeExec.String(), genericSidecarExec.String(), bin, strings.Join(quoted, " "), bin, pod, bin, pod, installTarget)
 	return unit, nil
 }
 

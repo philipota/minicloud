@@ -46,6 +46,22 @@ type SecretBinding struct {
 	ReloadMode string `json:"reloadMode,omitempty"` // "file-reload" | "container-restart"
 }
 
+// SecretProjection configures the per-pod secret-sync projection sidecar
+// identity and data-plane endpoints. It carries only endpoints, an identity
+// reference and certificate file paths — never a secret value. Providers that
+// declare file bindings populate it; the runtime writes it into the read-only
+// sidecar configuration JSON.
+type SecretProjection struct {
+	TokenURL      string `json:"tokenUrl,omitempty"`
+	VaultURL      string `json:"vaultUrl,omitempty"`
+	ClientID      string `json:"clientId,omitempty"`
+	Scope         string `json:"scope,omitempty"`
+	CertFile      string `json:"certFile,omitempty"`
+	KeyFile       string `json:"keyFile,omitempty"`
+	FullChainFile string `json:"fullChainFile,omitempty"`
+	CAFile        string `json:"caFile,omitempty"`
+}
+
 const (
 	// RootlessHostLoopbackAddr is a link-local address mapped by rootless
 	// Podman pasta (--map-host-loopback) to the host loopback. Workloads in
@@ -121,6 +137,7 @@ type ServiceSpec struct {
 	SecretEnv              map[string]string `json:"-"`
 	Files                  []FileMount       `json:"-"`
 	SecretBindings         []SecretBinding   `json:"secretBindings,omitempty"`
+	SecretProjection       *SecretProjection `json:"secretProjection,omitempty"`
 	WorkingDir             string            `json:"workingDir,omitempty"`
 	User                   string            `json:"user,omitempty"`
 	Ports                  []Port            `json:"ports,omitempty"`

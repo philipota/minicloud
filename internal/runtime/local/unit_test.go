@@ -558,9 +558,11 @@ func TestRenderUnitSecretProjectionMountAndSidecar(t *testing.T) {
 		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: false, SELinux: false,
 		UID: 1001, GID: 1001, OwnerUID: 1001, OwnerGID: 1001,
 		HostPorts: unitHostPorts(), EnvFile: "/state/env", FilesDir: "/state/files", DataDir: "/state/data",
-		Secrets:       buildSecretPlan(spec.ResourceUID, spec),
-		ProjectionDir: "/state/projection",
-		SidecarBinary: "/usr/bin/minicloud-sidecar",
+		Secrets:               buildSecretPlan(spec.ResourceUID, spec),
+		ProjectionDir:         "/state/projection",
+		SidecarBinary:         "/usr/bin/minicloud-sidecar",
+		SecretSyncConfigPath:  "/state/secret-sync.json",
+		SecretSyncIdentityDir: "/state/msi",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -617,8 +619,9 @@ func TestRenderUnitSecretProjectionRequiresHostSidecarBinary(t *testing.T) {
 		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: false,
 		UID: 1001, GID: 1001, HostPorts: unitHostPorts(),
 		EnvFile: "/state/env", FilesDir: "/state/files", DataDir: "/state/data",
-		Secrets:       buildSecretPlan(spec.ResourceUID, spec),
-		ProjectionDir: "/state/projection",
+		Secrets:              buildSecretPlan(spec.ResourceUID, spec),
+		ProjectionDir:        "/state/projection",
+		SecretSyncConfigPath: "/state/secret-sync.json",
 	}); err == nil || !strings.Contains(err.Error(), "binaire sidecar requis") {
 		t.Fatalf("missing host sidecar binary must fail closed, err=%v", err)
 	}

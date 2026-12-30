@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -19,7 +20,24 @@ const (
 	// secretProjectionMount is the in-container read-only mount point where the
 	// secret-sync sidecar projects file-secret bindings for the workload.
 	secretProjectionMount = "/run/minicloud/secrets"
+	// secretSyncConfigMount is the in-container read-only path of the
+	// secret-sync sidecar configuration JSON (refs/paths/modes/identity URLs,
+	// never a secret value).
+	secretSyncConfigMount = "/run/minicloud/secret-sync/config.json"
 )
+
+// projectionDirFor returns the host directory that the secret-sync sidecar
+// writes read-write and the workload mounts read-only. It is dedicated per
+// resource and mode 0700.
+func projectionDirFor(stateDir, uid string) string {
+	return filepath.Join(stateDir, "runtime", uid, "secret-projection")
+}
+
+// secretSyncConfigPathFor returns the host path of the read-only secret-sync
+// sidecar configuration JSON (mode 0600, no secret values).
+func secretSyncConfigPathFor(stateDir, uid string) string {
+	return filepath.Join(stateDir, "runtime", uid, "secret-sync.json")
+}
 
 var (
 	uidRE        = regexp.MustCompile(`^[A-Za-z0-9-]+$`)

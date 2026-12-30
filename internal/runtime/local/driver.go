@@ -762,8 +762,58 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		}
 		hostPorts[p.Name] = port
 	}
+	// Projection wiring: a pod with file bindings gets a dedicated projection
+	// directory (0700) written read-write by the secret-sync sidecar and a
+	// read-only config JSON (0600, refs/paths/modes/identity URLs only). The
+	// identity certificate directory is mounted only into the sidecar.
+	hasProjection := len(spec.SecretBindings) > 0
+	for _, sc := range spec.Sidecars {
+		if len(sc.SecretBindings) > 0 {
+			hasProjection = true
+			break
+		}
+	}
+	projectionDir := ""
+	projectionConfigPath := ""
+	projectionIdentityDir := ""
+	if hasProjection {
+		projectionDir = projectionDirFor(d.cfg.StateDir, spec.ResourceUID)
+		if err := os.MkdirAll(projectionDir, 0o700); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		if err := os.Chmod(projectionDir, 0o700); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		if err := os.Chown(projectionDir, d.owner.UID, d.owner.GID); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		projectionIdentityDir = msiDir
+		if projectionIdentityDir == "" {
+			projectionIdentityDir, err = msipkg.EnsureCertDir(d.cfg.StateDir, spec.ResourceUID)
+			if err != nil {
+				return cloudruntime.ObservedState{}, err
+			}
+			if err := os.Chown(projectionIdentityDir, d.owner.UID, d.owner.GID); err != nil {
+				return cloudruntime.ObservedState{}, err
+			}
+			if err := chownTree(projectionIdentityDir, d.owner.UID, d.owner.GID); err != nil {
+				return cloudruntime.ObservedState{}, err
+			}
+		}
+		raw, err := json.MarshalIndent(buildSecretSyncConfig(spec), "", "  ")
+		if err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		projectionConfigPath = secretSyncConfigPathFor(d.cfg.StateDir, spec.ResourceUID)
+		if err := writeFileMode(projectionConfigPath, append(raw, '\n'), 0o600); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+		if err := os.Chown(projectionConfigPath, d.owner.UID, d.owner.GID); err != nil {
+			return cloudruntime.ObservedState{}, err
+		}
+	}
 	sidecarBin := ""
-	if !spec.DisableIdentitySidecar || len(spec.TCPTLSBridges) > 0 || tlsEnabled || strings.TrimSpace(spec.MountSidecarBinary) != "" {
+	if !spec.DisableIdentitySidecar || len(spec.TCPTLSBridges) > 0 || tlsEnabled || strings.TrimSpace(spec.MountSidecarBinary) != "" || hasProjection {
 		var sidecarErr error
 		sidecarBin, sidecarErr = d.sidecarBinary()
 		if sidecarErr != nil {
@@ -779,6 +829,8 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		TLSEnabled: tlsEnabled, TLSConfigPath: tlsConfigPath, TLSCertDir: tlsCertDir,
 		TLSName:    names.TLS,
 		LiveTLSDir: liveTLSDir, LiveTLSDirIn: liveTLSContainerDir,
+		ProjectionDir: projectionDir, SecretSyncName: names.SecretSync,
+		SecretSyncConfigPath: projectionConfigPath, SecretSyncIdentityDir: projectionIdentityDir,
 	})
 	if err != nil {
 		return cloudruntime.ObservedState{}, err
@@ -883,6 +935,10 @@ func (d *Driver) Delete(ctx context.Context, resourceUID string) error {
 	}
 	d.removeSecrets(ctx, resourceUID, meta.SecretNames)
 	_ = d.ports.Release(resourceUID)
+	// Remove the per-resource projection state: the secret-sync config JSON and
+	// the dedicated projection directory. The pod removal above also stops the
+	// secret-sync sidecar container.
+	_ = os.RemoveAll(filepath.Join(d.cfg.StateDir, "runtime", resourceUID))
 	return removeResourceStatePreservingData(resDir, dataRootNameFor(names))
 }
 

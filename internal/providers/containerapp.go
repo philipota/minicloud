@@ -216,6 +216,7 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 	}
 	secretEnv := map[string]string{}
 	var files []cloudruntime.FileMount
+	var secretBindings []cloudruntime.SecretBinding
 	if len(spec.Secrets) > 0 {
 		vault, err := p.findVault(ctx, r, spec.Vault)
 		if err != nil {
@@ -229,18 +230,28 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 			if ref == "" {
 				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("secret %q introuvable dans le KeyVault %q", s.Name, vault.Name)
 			}
-			plain, err := p.sec.Reveal(ctx, r.TenantUID, ref)
-			if err != nil {
-				return domain.ResourceStatus{}, nil, nil, err
-			}
 			if s.Env != "" {
+				plain, err := p.sec.Reveal(ctx, r.TenantUID, ref)
+				if err != nil {
+					return domain.ResourceStatus{}, nil, nil, err
+				}
 				secretEnv[s.Env] = string(plain)
 			}
 			if s.Path != "" {
 				if !strings.HasPrefix(s.Path, "/") || strings.Contains(s.Path, "..") {
 					return domain.ResourceStatus{}, nil, nil, fmt.Errorf("chemin de secret invalide: %s", s.Path)
 				}
-				files = append(files, cloudruntime.FileMount{Path: s.Path, Content: string(plain), Mode: s.Mode, Secret: true})
+				mode := s.Mode
+				if mode == 0 {
+					mode = 0o600
+				}
+				// File secrets are projected by the per-pod secret-sync
+				// sidecar; the provider only emits the binding reference, never
+				// the secret value.
+				secretBindings = append(secretBindings, cloudruntime.SecretBinding{
+					Name: s.Name, Ref: ref, Mode: mode,
+					Path: strings.TrimPrefix(s.Path, "/"),
+				})
 			}
 			if s.Env == "" && s.Path == "" {
 				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("secret %s: env ou path requis", s.Name)
@@ -275,7 +286,7 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 		ResourceUID: r.UID, Name: r.Name,
 		Tenant: r.Tenant, ServiceType: "paas", Service: r.Type, Instance: r.Name,
 		Image: spec.Image, Command: spec.Command, Args: spec.Args,
-		Env: env, SecretEnv: secretEnv, Files: files, WorkingDir: spec.WorkingDir, User: spec.User,
+		Env: env, SecretEnv: secretEnv, Files: files, SecretBindings: secretBindings, WorkingDir: spec.WorkingDir, User: spec.User,
 		Sidecars:      sidecars,
 		Ports:         []cloudruntime.Port{{Name: "http", ContainerPort: spec.Port, Protocol: "tcp"}},
 		Volumes:       []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},

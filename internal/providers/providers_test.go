@@ -292,8 +292,20 @@ func TestContainerAppSecretsEnvAndFileMounts(t *testing.T) {
 	if last.Env["APP_ENV"] != "prod" || last.SecretEnv["DB_PASSWORD"] != "db-secret-value" {
 		t.Fatalf("env=%v secrets=%v", last.Env, last.SecretEnv)
 	}
-	if len(last.Files) != 1 || last.Files[0].Path != "/etc/app/cert.pem" || !last.Files[0].Secret || last.Files[0].Content != "CERT-PEM-VALUE" || last.Files[0].Mode != 384 {
-		t.Fatalf("files=%+v", last.Files)
+	// The path secret is projected as a SecretBinding, never copied as a file
+	// mount or resolved into the spec.
+	if len(last.Files) != 0 {
+		t.Fatalf("path secret must not become a file mount: files=%+v", last.Files)
+	}
+	if len(last.SecretBindings) != 1 {
+		t.Fatalf("bindings=%+v want exactly 1", last.SecretBindings)
+	}
+	b := last.SecretBindings[0]
+	if b.Name != "cert" || b.Ref != "secret://vault/cert" || b.Path != "etc/app/cert.pem" || b.Mode != 384 {
+		t.Fatalf("binding=%+v", b)
+	}
+	if rawOut, _ := json.Marshal(last); strings.Contains(string(rawOut), "CERT-PEM-VALUE") {
+		t.Fatalf("path secret value leaked into runtime spec: %s", rawOut)
 	}
 	if rawOut, _ := json.Marshal(outputs); strings.Contains(string(rawOut), "db-secret-value") || strings.Contains(string(rawOut), "CERT-PEM-VALUE") {
 		t.Fatalf("secret leaked in outputs: %s", rawOut)
