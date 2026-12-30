@@ -74,14 +74,14 @@ func configureOnlyOfficeRuntime(sp *simpleProvider) {
 	}
 	isEuroOffice := sp.typ.Kind == "eurooffice"
 	if isEuroOffice {
-		// Euro-Office keeps its runtime state under euro-office paths. Do not
-		// mount /var/lib/postgresql as a host directory: the image discovers its
-		// bundled database from the image filesystem on first start and an empty
-		// bind mount would make the container exit. Edits are saved back to Drive.
+		// Euro-Office only gets an empty Data volume. The image ships populated
+		// cache and log subdirectories (App_Data, adminpanel, converter, ...);
+		// mounting empty host dirs over lib/log breaks supervisord. PostgreSQL
+		// must also remain on the image filesystem: an empty host bind mount at
+		// /var/lib/postgresql would hide the bundled database and prevent start.
+		// Edits are saved back to Drive.
 		sp.volumes = []cloudruntime.Volume{
 			{Name: "data", ContainerPath: "/var/www/euro-office/Data"},
-			{Name: "lib", ContainerPath: "/var/lib/euro-office/documentserver"},
-			{Name: "log", ContainerPath: "/var/log/euro-office/documentserver"},
 		}
 	} else {
 		sp.volumes = []cloudruntime.Volume{

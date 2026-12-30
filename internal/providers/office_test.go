@@ -253,10 +253,11 @@ func TestEuroOfficeDocumentServerProviderApply(t *testing.T) {
 	if last.Image != image || last.User != "0:0" || last.CPUMillicores != 2000 || last.MemoryMB != 4096 {
 		t.Fatalf("eurooffice runtime identity=%s user=%q cpu=%d mem=%d", last.Image, last.User, last.CPUMillicores, last.MemoryMB)
 	}
+	// Euro-Office images ship pre-populated log/App_Data subdirectories;
+	// mounting empty host dirs over lib/log breaks supervisord. Only the empty
+	// Data directory is persisted.
 	wantVolumes := map[string]string{
 		"data": "/var/www/euro-office/Data",
-		"lib":  "/var/lib/euro-office/documentserver",
-		"log":  "/var/log/euro-office/documentserver",
 	}
 	if len(last.Volumes) != len(wantVolumes) {
 		t.Fatalf("eurooffice volumes=%+v", last.Volumes)
