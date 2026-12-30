@@ -167,6 +167,10 @@ type ServiceSpec struct {
 	// directories using a numeric uid:gid pair. Empty keeps the configured
 	// application account (app by default), including Corvus.
 	VolumeOwner string `json:"volumeOwner,omitempty"`
+	// NoRestart skips the container restart after Ensure for a rotation: the
+	// unit is written and reloaded but not restarted, and the rotation
+	// scheduler issues the single restart after the projection is confirmed.
+	NoRestart bool `json:"noRestart,omitempty"`
 }
 
 type ObservedState struct {

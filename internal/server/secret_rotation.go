@@ -42,6 +42,18 @@ func NewRotationScheduler(restart RestartFunc) *RotationScheduler {
 	}
 }
 
+// ConfirmEnvRotation records an env-only secret rotation and issues the single
+// container restart immediately: an env-only secret has no projected file to
+// wait for, so its "projection confirmation" is the Podman secret rotation
+// itself. The version (the rotated central-secret version) dedupes the restart
+// so a retried confirmation never restarts twice for the same rotation.
+func (s *RotationScheduler) ConfirmEnvRotation(ctx context.Context, resourceUID, name, version string) error {
+	binding := cloudruntime.PinBinding(cloudruntime.SecretBinding{
+		Name: name, ReloadMode: cloudruntime.ReloadContainerRestart,
+	}, version)
+	return s.ConfirmProjection(ctx, resourceUID, binding, version)
+}
+
 // ConfirmProjection records that the secret-sync sidecar projected version for
 // a binding. For a container-restart binding whose pinned target version is now
 // confirmed, it issues exactly one restart; later confirmations of the same
@@ -53,10 +65,12 @@ func (s *RotationScheduler) ConfirmProjection(ctx context.Context, resourceUID s
 	key := resourceUID + "\x00" + binding.Name
 	s.projected[key] = version
 	restart := false
-	if binding.ReloadMode == cloudruntime.ReloadContainerRestart &&
-		binding.Version != "" && version == binding.Version && s.restarted[key] != version {
-		s.restarted[key] = version
-		restart = true
+	if binding.ReloadMode == cloudruntime.ReloadContainerRestart {
+		target := cloudruntime.TargetVersion(binding, version)
+		if target != "" && version == target && s.restarted[key] != target {
+			s.restarted[key] = target
+			restart = true
+		}
 	}
 	fn := s.restart
 	s.mu.Unlock()

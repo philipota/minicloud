@@ -25,6 +25,7 @@ import (
 	"github.com/philipota/minicloud/internal/quota"
 	"github.com/philipota/minicloud/internal/rbac"
 	"github.com/philipota/minicloud/internal/resources"
+	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/secrets"
 	"github.com/philipota/minicloud/internal/settings"
 	"github.com/philipota/minicloud/internal/sharedservices"
@@ -61,6 +62,10 @@ type Deps struct {
 	PKI            *pki.Manager
 	Jobs           *jobs.Scheduler
 	SharedServices *sharedservices.Runtime
+	// Runtime optionally exposes the container-restart capability so the
+	// rotation scheduler can restart a resource unit after a secret rotation is
+	// confirmed projected. Nil disables restart coordination (tests).
+	Runtime cloudruntime.Restarter
 }
 type routeMux struct {
 	*http.ServeMux
@@ -160,6 +165,10 @@ type Server struct {
 	// dbstudioOAuthSecretUpdateHook overrides persistence of the rotated OAuth
 	// hash for tests; nil uses the store directly.
 	dbstudioOAuthSecretUpdateHook func(ctx context.Context, tenantUID, clientID, hash string) error
+
+	// rotSched coordinates the single container restart after a secret rotation
+	// is confirmed projected. It is wired to the runtime's Restarter capability.
+	rotSched *RotationScheduler
 }
 type ctxKey string
 
@@ -200,6 +209,14 @@ func New(cfg Config, deps Deps) (*Server, error) {
 		cfg: cfg, deps: deps, mux: newRouteMux(), webSessions: webSessions,
 		idp: idp, pki: pkiMgr, assertionJTIs: map[string]time.Time{}, builtinFlows: map[string]builtinFlow{}, mfaFlows: map[string]mfaFlow{}, loginAttempts: map[string]loginAttempt{}, portalCSP: buildPortalCSP(), humaSeen: map[string]bool{},
 	}
+	// The rotation scheduler issues the single container restart after a secret
+	// rotation is confirmed; it is wired to the runtime's Restarter capability
+	// so production restarts go through local.Driver.Restart.
+	var restartFn RestartFunc
+	if deps.Runtime != nil {
+		restartFn = deps.Runtime.Restart
+	}
+	s.rotSched = NewRotationScheduler(restartFn)
 	s.initHumaAPI()
 	s.routes()
 	if s.deps.Store != nil {
@@ -208,6 +225,7 @@ func New(cfg Config, deps Deps) (*Server, error) {
 	if s.deps.Resources != nil {
 		_ = s.AttachMessagingArtemis()
 		s.deps.Resources.AddDeletionHook(s.cleanupDeletedResource)
+		s.deps.Resources.SetRotationConfirm(s.rotSched.ConfirmEnvRotation)
 	}
 	rt := deps.SharedServices
 	if rt == nil {
@@ -227,6 +245,13 @@ func New(cfg Config, deps Deps) (*Server, error) {
 }
 func (s *Server) Handler() http.Handler {
 	return s.cloudSDKRouting(s.security(s.sharedServiceHostRedirect(s.mux)))
+}
+
+// RotationScheduler returns the rotation scheduler that issues the single
+// container restart after a secret rotation is confirmed. It is wired to the
+// runtime's Restarter capability during construction.
+func (s *Server) RotationScheduler() *RotationScheduler {
+	return s.rotSched
 }
 
 // sharedServiceHostRedirect routes the shared-service vanity hosts. When a

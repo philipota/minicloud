@@ -865,6 +865,12 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 		return cloudruntime.ObservedState{}, fmt.Errorf("systemctl daemon-reload: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	unitBase := filepath.Base(unitPath)
+	if spec.NoRestart {
+		// Rotation apply: the unit and its secrets are already written; skip
+		// the restart and let the rotation scheduler issue the single restart
+		// after the projection/rotation is confirmed.
+		return cloudruntime.ObservedState{Running: true, HostPorts: hostPorts, Unit: unitPath}, nil
+	}
 	activeOut, _ := d.systemctl(ctx, "is-active", unitBase)
 	if strings.TrimSpace(string(activeOut)) == "active" {
 		if out, err := d.systemctl(ctx, "restart", unitBase); err != nil {

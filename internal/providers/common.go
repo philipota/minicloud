@@ -265,6 +265,17 @@ func (p *simpleProvider) Deprovision(ctx context.Context, r domain.Resource) err
 }
 
 func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domain.Resource) (domain.ResourceStatus, map[string]any, map[string]string, error) {
+	return p.apply(ctx, op, r, false)
+}
+
+// applyNoRestart re-applies a resource during a secret rotation without
+// restarting its unit, so the rotation scheduler can issue the single restart
+// after the rotation is confirmed.
+func (p *simpleProvider) applyNoRestart(ctx context.Context, op domain.Operation, r domain.Resource) (domain.ResourceStatus, map[string]any, map[string]string, error) {
+	return p.apply(ctx, op, r, true)
+}
+
+func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domain.Resource, noRestart bool) (domain.ResourceStatus, map[string]any, map[string]string, error) {
 	plan, ok := p.plan(r.Plan)
 	if !ok {
 		return domain.ResourceStatus{}, nil, nil, fmt.Errorf("plan inconnu: %s", r.Plan)
@@ -459,6 +470,7 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 		User: p.user, Ports: portSpecs, Volumes: volumes, Sidecars: sidecars, TCPTLSBridges: bridges,
 		Capabilities: append([]string(nil), p.capabilities...), CPUMillicores: plan.CPUMillicores,
 		MemoryMB: plan.MemoryMB, NativeTLS: nativeTLS, HostNetwork: p.hostNetwork, HostLoopback: p.hostLoopback,
+		NoRestart: noRestart,
 	}
 	obs, err := p.rt.Ensure(ctx, spec)
 	if err != nil {
@@ -507,29 +519,76 @@ func (p *simpleProvider) ActionWithParams(ctx context.Context, op domain.Operati
 	case "restart":
 		return p.Apply(ctx, op, r)
 	case "rotate-secret":
-		// Coordinate the server-side rotation first: rotate every env-only
-		// secret in KeyVault before reconciling the workload, so the new value
-		// is committed before the binding/restart decision is made.
-		for secretName := range p.secretEnvNames {
+		// Classify the resource's secret bindings: generated env secrets and
+		// vault-referenced env bindings require a container restart; projected
+		// file bindings (file-reload) are picked up by the secret-sync sidecar
+		// without a restart.
+		envOnly := len(p.secretEnvNames) > 0
+		var projected []cloudruntime.SecretBinding
+		var common simpleCommonSpec
+		if len(r.Spec) > 0 {
+			if err := json.Unmarshal(r.Spec, &common); err != nil {
+				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("spec invalide: %w", err)
+			}
+		}
+		for _, s := range common.Secrets {
+			if s.Env != "" {
+				envOnly = true
+			}
+			if s.Path != "" {
+				projected = append(projected, cloudruntime.SecretBinding{Name: s.Name, ReloadMode: cloudruntime.ReloadFileReload})
+			}
+		}
+		restartRequired := cloudruntime.RestartRequired(projected, envOnly)
+		// Rotate the requested generated secret (or every generated secret when
+		// no name is supplied, the reconcile path). Vault-referenced secrets are
+		// rotated by the KeyVault action itself; here we only regenerate the
+		// resource's own generated secrets and re-read vault values on apply.
+		name, _ := params["name"].(string)
+		var rotatedName string
+		rotate := func(secretName string) error {
 			val, err := password()
 			if err != nil {
-				return domain.ResourceStatus{}, nil, nil, err
+				return err
 			}
 			ref := r.SecretRefs[secretName]
 			if ref == "" {
 				ref = "secret://" + r.UID + "/" + secretName
 				if _, err := p.sec.Put(ctx, r.TenantUID, r.UID, ref, []byte(val)); err != nil {
-					return domain.ResourceStatus{}, nil, nil, err
+					return err
 				}
 			} else if _, err := p.sec.Rotate(ctx, r.TenantUID, ref, []byte(val)); err != nil {
+				return err
+			}
+			rotatedName = secretName
+			return nil
+		}
+		if name != "" {
+			if _, ok := p.secretEnvNames[name]; !ok {
+				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("secret de rotation inconnu: %s", name)
+			}
+			if err := rotate(name); err != nil {
 				return domain.ResourceStatus{}, nil, nil, err
 			}
+		} else {
+			for secretName := range p.secretEnvNames {
+				if err := rotate(secretName); err != nil {
+					return domain.ResourceStatus{}, nil, nil, err
+				}
+			}
 		}
-		// Env-only secrets (Podman type=env) require a container restart after
-		// rotation; file-reload-only resources do not and are picked up by the
-		// secret-sync sidecar without a restart.
-		if cloudruntime.RestartRequired(nil, len(p.secretEnvNames) > 0) {
-			return p.Apply(ctx, op, r)
+		// Re-apply with the restart decision. Env-only rotations write the new
+		// Podman secret without restarting; the control plane issues the single
+		// restart after the rotation is confirmed. file-reload-only resources
+		// are picked up by the sidecar and never re-applied/restarted.
+		if restartRequired {
+			status, outputs, refs, err := p.applyNoRestart(ctx, op, r)
+			if err != nil {
+				return status, outputs, refs, err
+			}
+			outputs[resources.RotationRestartKey] = true
+			outputs[resources.RotationSecretKey] = rotatedName
+			return status, outputs, refs, nil
 		}
 		outputs := map[string]any{}
 		for k, v := range r.Outputs {

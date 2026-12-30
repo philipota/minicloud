@@ -458,7 +458,7 @@ func (s *Server) handleSecretRotate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "not_found", "secret introuvable", nil)
 		return
 	}
-	op, err := s.deps.Resources.Action(r.Context(), p.UID, res, "rotate-secret", r.Header.Get("Idempotency-Key"))
+	op, err := s.deps.Resources.ActionWithParams(r.Context(), p.UID, res, "rotate-secret", map[string]any{"name": r.PathValue("secret")}, r.Header.Get("Idempotency-Key"))
 	if errors.Is(err, resources.ErrLocked) {
 		writeErr(w, 409, "locked", "ressource verrouillée", nil)
 		return
