@@ -51,6 +51,12 @@ func TestAPIDocsServesSelfHostedSwaggerUIAndVersionSelector(t *testing.T) {
 	if strings.Contains(body, "unpkg.com") || strings.Contains(body, "https://") {
 		t.Fatalf("api docs must not reference external assets")
 	}
+	if !strings.Contains(body, `data-spec-url="/api/v1/openapi.json"`) || !strings.Contains(body, `data-version="v1"`) {
+		t.Fatalf("api docs config attributes missing")
+	}
+	if strings.Contains(body, "<script>") {
+		t.Fatalf("api docs must not use inline script under strict CSP")
+	}
 	status, versions, _ := e.do("GET", "/api/docs/versions", "", nil, nil)
 	if status != http.StatusOK {
 		t.Fatalf("versions status=%d", status)

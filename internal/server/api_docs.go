@@ -39,7 +39,7 @@ func (s *Server) handleAPIDocs(w http.ResponseWriter, r *http.Request) {
     #swagger-ui { background: #fff; }
   </style>
 </head>
-<body>
+<body data-version="%s" data-spec-url="%s" data-versions="%s">
   <div class="docs-bar">
     <strong>MiniCloud API</strong>
     <label for="api-version">Version</label>
@@ -48,35 +48,10 @@ func (s *Server) handleAPIDocs(w http.ResponseWriter, r *http.Request) {
   </div>
   <div class="docs-hint">Authentification : bouton Authorize Bearer (jeton MiniCloud Identity) ou session portail. Pour les mutations avec cookie de session, ajoutez l'en-tête <code>X-CSRF-Token</code>.</div>
   <div id="swagger-ui"></div>
-  <script src="/api/docs/assets/swagger-ui-bundle.js"></script>
-  <script>
-    (function () {
-      var versions = %s;
-      var selected = %q;
-      var select = document.getElementById('api-version');
-      versions.forEach(function (item) {
-        var option = document.createElement('option');
-        option.value = item.version;
-        option.textContent = item.version;
-        option.selected = item.version === selected;
-        select.appendChild(option);
-      });
-      select.addEventListener('change', function () {
-        var target = versions.find(function (item) { return item.version === select.value; });
-        if (target) window.location.search = '?version=' + encodeURIComponent(target.version);
-      });
-      window.ui = SwaggerUIBundle({
-        url: %q,
-        dom_id: '#swagger-ui',
-        deepLinking: true,
-        persistAuthorization: true,
-        tryItOutEnabled: true,
-        displayRequestDuration: true
-      });
-    })();
-  </script>
+  <script src="/api/docs/assets/docs.js" defer></script>
+  <script src="/api/docs/assets/swagger-ui-bundle.js" defer></script>
 </body>
-</html>`, version.Version, func() string {
+</html>`, version.Version, version.Version, specURL, docsJSON(supportedAPIVersions), func() string {
 		var opts strings.Builder
 		for _, v := range supportedAPIVersions {
 			selected := ""
@@ -86,7 +61,7 @@ func (s *Server) handleAPIDocs(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintf(&opts, `<option value="%s"%s>%s</option>`, v.Version, selected, v.Version)
 		}
 		return opts.String()
-	}(), docsJSON(supportedAPIVersions), version.Version, specURL)
+	}())
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
@@ -118,6 +93,11 @@ func (s *Server) handleAPIDocsAsset(w http.ResponseWriter, r *http.Request) {
 	} else if name == "swagger-ui-bundle.js" {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "public, max-age=86400")
+	} else if name == "docs.js" {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write([]byte(apiDocsScript))
+		return
 	} else {
 		http.NotFound(w, r)
 		return
@@ -129,3 +109,36 @@ func (s *Server) handleAPIDocsAsset(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _ = w.Write(raw)
 }
+
+const apiDocsScript = `(function () {
+  var body = document.body;
+  var versions = JSON.parse(body.dataset.versions || "[]");
+  var selected = body.dataset.version || "";
+  var specUrl = body.dataset.specUrl || "/api/v1/openapi.json";
+  var select = document.getElementById("api-version");
+  if (select) {
+    versions.forEach(function (item) {
+      var option = document.createElement("option");
+      option.value = item.version;
+      option.textContent = item.version;
+      option.selected = item.version === selected;
+      select.appendChild(option);
+    });
+    select.addEventListener("change", function () {
+      var target = versions.find(function (item) { return item.version === select.value; });
+      if (target) window.location.search = "?version=" + encodeURIComponent(target.version);
+    });
+  }
+  function boot() {
+    if (!window.SwaggerUIBundle) { window.setTimeout(boot, 50); return; }
+    window.ui = SwaggerUIBundle({
+      url: specUrl,
+      dom_id: "#swagger-ui",
+      deepLinking: true,
+      persistAuthorization: true,
+      tryItOutEnabled: true,
+      displayRequestDuration: true
+    });
+  }
+  boot();
+})();`
