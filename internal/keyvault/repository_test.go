@@ -409,3 +409,54 @@ func TestRepositoryUpdateSecretVersionIfMatchConflict(t *testing.T) {
 		t.Fatalf("correct If-Match: %v", err)
 	}
 }
+
+func TestMigrateConflictPersistsAcrossRestarts(t *testing.T) {
+	repo, st, sec, dir := newTestRepo(t)
+	ctx := context.Background()
+	const tenant, vaultUID, vaultName = "t1", "vault-1", "orders"
+	createKeyVaultResource(t, st, tenant, vaultUID, vaultName)
+	masterKey := setupSnapshotMigrationKey(t, dir)
+
+	snapshot := SecretSnapshot{Version: 1, Secrets: []PersistedSecretVersion{
+		{Name: "db-pass", Version: "v1", Value: "snapshot-value", Enabled: true},
+	}}
+	if err := SaveSecretSnapshot(SnapshotPath(dir, tenant, vaultName), masterKey, snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sec.Put(ctx, tenant, vaultUID, currentRef(vaultUID, "db-pass"), []byte("central-value")); err != nil {
+		t.Fatal(err)
+	}
+	snapPath := SnapshotPath(dir, tenant, vaultName)
+
+	report1, err := MigrateKeyVaultSnapshots(ctx, repo, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report1.Conflicts) != 1 || report1.Conflicts[0] != "db-pass" {
+		t.Fatalf("first conflicts=%v want [db-pass]", report1.Conflicts)
+	}
+	// A conflicting snapshot must stay in place (not archived) and the key must
+	// survive so the conflict can be re-reported and manually resolved.
+	if _, err := os.Stat(snapPath); err != nil {
+		t.Fatalf("conflicting snapshot archived: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "keyvault.key")); err != nil {
+		t.Fatalf("keyvault.key retired despite conflict: %v", err)
+	}
+
+	report2, err := MigrateKeyVaultSnapshots(ctx, repo, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report2.Conflicts) != 1 || report2.Conflicts[0] != "db-pass" {
+		t.Fatalf("second conflicts=%v want [db-pass] (must re-report)", report2.Conflicts)
+	}
+	// The central value must never be silently imported or overwritten.
+	if _, err := repo.GetSecretVersion(ctx, tenant, vaultUID, vaultName, "https://vault.test", "db-pass", ""); err == nil {
+		t.Fatalf("central ref silently imported despite conflict")
+	}
+	plain, err := sec.Reveal(ctx, tenant, currentRef(vaultUID, "db-pass"))
+	if err != nil || string(plain) != "central-value" {
+		t.Fatalf("central ref changed: %q err=%v", plain, err)
+	}
+}

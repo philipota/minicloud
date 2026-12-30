@@ -626,8 +626,11 @@ func MigrateKeyVaultSnapshots(ctx context.Context, repo *DBRepository, stateDir 
 			report.Conflicts = append(report.Conflicts, name)
 		}
 
-		// Archive the migrated snapshot (never silently delete the backup).
-		if haveSnapshot {
+		// Archive the migrated snapshot only when this vault produced no
+		// conflict. A conflicting snapshot stays in place so the conflict is
+		// re-reported on every restart and its value is never silently imported
+		// or overwritten by the central ref.
+		if haveSnapshot && len(conflicts) == 0 {
 			if aerr := archiveSnapshot(stateDir, snapPath); aerr != nil && !os.IsNotExist(aerr) {
 				return report, aerr
 			}
