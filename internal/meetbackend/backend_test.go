@@ -549,6 +549,21 @@ func TestPlatformContainerSpecJitsiSidecarsSecretsAndPorts(t *testing.T) {
 		if !ok || sidecar.Image != image {
 			t.Fatalf("sidecar %s image=%q", name, sidecar.Image)
 		}
+		if sidecar.User != "0:0" {
+			t.Fatalf("sidecar %s user=%q, s6-overlay requires 0:0", name, sidecar.User)
+		}
+		for _, want := range []string{"CAP_CHOWN", "CAP_SETUID", "CAP_SETGID", "CAP_DAC_OVERRIDE"} {
+			found := false
+			for _, cap := range sidecar.Capabilities {
+				if cap == want {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("sidecar %s missing capability %s: %v", name, want, sidecar.Capabilities)
+			}
+		}
 	}
 	prosody := byName["prosody"]
 	if prosody.Env["ENABLE_AUTH"] != "1" || prosody.Env["AUTH_TYPE"] != "jwt" ||

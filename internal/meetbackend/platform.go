@@ -404,6 +404,13 @@ func PlatformContainerSpec(uid string, creds PlatformSecrets, cfg PlatformConfig
 		"MEET_DOMAIN":         domainName,
 	}
 	jitsiTmpfs := []string{"/run:size=64M,mode=1777,exec", "/tmp:size=16M,mode=1777,noexec"}
+	// Official Jitsi images run s6-overlay as root and drop privileges inside
+	// the container. Keep that behavior confined to the Meet sidecars inside
+	// the rootless pod user namespace.
+	jitsiCaps := []string{
+		"CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_FOWNER", "CAP_KILL",
+		"CAP_SETGID", "CAP_SETUID", "CAP_NET_BIND_SERVICE",
+	}
 
 	return cloudruntime.ServiceSpec{
 		ResourceUID:        uid,
@@ -430,10 +437,12 @@ func PlatformContainerSpec(uid string, creds PlatformSecrets, cfg PlatformConfig
 		MemoryMB:      128,
 		Sidecars: []cloudruntime.Sidecar{
 			{
-				Name:      "prosody",
-				Image:     prosodyImage,
-				Env:       prosodyEnv,
-				SecretEnv: prosodySecretEnv,
+				Name:         "prosody",
+				Image:        prosodyImage,
+				User:         "0:0",
+				Capabilities: append([]string(nil), jitsiCaps...),
+				Env:          prosodyEnv,
+				SecretEnv:    prosodySecretEnv,
 				Files: []cloudruntime.FileMount{{
 					Path: platformProsodyPluginPath, Content: prosodyRoomPolicyPlugin, Mode: 0o644,
 				}},
@@ -445,6 +454,8 @@ func PlatformContainerSpec(uid string, creds PlatformSecrets, cfg PlatformConfig
 			{
 				Name:          "jicofo",
 				Image:         jicofoImage,
+				User:          "0:0",
+				Capabilities:  append([]string(nil), jitsiCaps...),
 				Env:           jicofoEnv,
 				SecretEnv:     map[string]string{"JICOFO_AUTH_PASSWORD": creds.JicofoPassword},
 				Tmpfs:         jitsiTmpfs,
@@ -455,6 +466,8 @@ func PlatformContainerSpec(uid string, creds PlatformSecrets, cfg PlatformConfig
 			{
 				Name:          "jvb",
 				Image:         jvbImage,
+				User:          "0:0",
+				Capabilities:  append([]string(nil), jitsiCaps...),
 				Env:           jvbEnv,
 				SecretEnv:     map[string]string{"JVB_AUTH_PASSWORD": creds.JVBPassword},
 				Tmpfs:         jitsiTmpfs,
@@ -465,6 +478,8 @@ func PlatformContainerSpec(uid string, creds PlatformSecrets, cfg PlatformConfig
 			{
 				Name:          "web",
 				Image:         webImage,
+				User:          "0:0",
+				Capabilities:  append([]string(nil), jitsiCaps...),
 				Env:           webEnv,
 				Tmpfs:         jitsiTmpfs,
 				Volumes:       []cloudruntime.Volume{{Name: "web-config", ContainerPath: "/config"}},
