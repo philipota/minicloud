@@ -97,7 +97,7 @@ func (m *Manager) Update(ctx context.Context, opts InstallOptions) (Status, erro
 			if startErr := m.startService(ctx, oldCfg, false); startErr != nil {
 				return Status{}, fmt.Errorf("snapshot: %w; redémarrage: %v", err, startErr)
 			}
-			if healthErr := m.checkHealth(ctx, oldCfg.Listen); healthErr != nil {
+			if healthErr := m.checkHealthStartup(ctx, oldCfg.Listen); healthErr != nil {
 				return Status{}, fmt.Errorf("snapshot: %w; healthcheck: %v", err, healthErr)
 			}
 		}
@@ -140,7 +140,7 @@ func (m *Manager) Update(ctx context.Context, opts InstallOptions) (Status, erro
 		if serviceActive {
 			if err := m.startService(ctx, oldCfg, false); err != nil {
 				problems = append(problems, "redémarrage: "+err.Error())
-			} else if err := m.checkHealth(ctx, oldCfg.Listen); err != nil {
+			} else if err := m.checkHealthStartup(ctx, oldCfg.Listen); err != nil {
 				problems = append(problems, "healthcheck: "+err.Error())
 			}
 		}
@@ -180,7 +180,7 @@ func (m *Manager) Update(ctx context.Context, opts InstallOptions) (Status, erro
 		if err := m.startService(ctx, cfg, false); err != nil {
 			return Status{}, rollback(err)
 		}
-		if err := m.checkHealth(ctx, cfg.Listen); err != nil {
+		if err := m.checkHealthStartup(ctx, cfg.Listen); err != nil {
 			return Status{}, rollback(err)
 		}
 	}
@@ -263,7 +263,7 @@ func (m *Manager) Rollback(ctx context.Context, opts InstallOptions) (Status, er
 		if serviceActive {
 			if err := m.startService(ctx, oldCfg, false); err != nil {
 				problems = append(problems, "redémarrage: "+err.Error())
-			} else if err := m.checkHealth(ctx, oldCfg.Listen); err != nil {
+			} else if err := m.checkHealthStartup(ctx, oldCfg.Listen); err != nil {
 				problems = append(problems, "healthcheck: "+err.Error())
 			}
 		}
@@ -306,7 +306,7 @@ func (m *Manager) Rollback(ctx context.Context, opts InstallOptions) (Status, er
 		if err := m.startService(ctx, cfg, false); err != nil {
 			return Status{}, rollbackErr(err)
 		}
-		if err := m.checkHealth(ctx, cfg.Listen); err != nil {
+		if err := m.checkHealthStartup(ctx, cfg.Listen); err != nil {
 			return Status{}, rollbackErr(err)
 		}
 	}

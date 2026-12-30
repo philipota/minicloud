@@ -103,10 +103,21 @@ func (m *Manager) httpClient() *http.Client {
 }
 
 func (m *Manager) checkHealth(ctx context.Context, listen string) error {
+	return m.checkHealthWithDefault(ctx, listen, 20)
+}
+
+// checkHealthStartup allows enough time for minicloudd startup to reconfigure
+// or redeploy embedded shared-service pods (Chat/Meet/VPN) before its health
+// endpoint listens. Used by transactional updates, not for quick Status probes.
+func (m *Manager) checkHealthStartup(ctx context.Context, listen string) error {
+	return m.checkHealthWithDefault(ctx, listen, 240)
+}
+
+func (m *Manager) checkHealthWithDefault(ctx context.Context, listen string, defaultTries int) error {
 	if m != nil && m.HealthCheck != nil {
 		return m.HealthCheck(ctx, listen)
 	}
-	tries := 20
+	tries := defaultTries
 	delay := 250 * time.Millisecond
 	if m != nil && m.HealthTries > 0 {
 		tries = m.HealthTries
