@@ -232,14 +232,6 @@ func serviceSpecSchema(provider, kind string, extra map[string]any) json.RawMess
 		props["editors"] = map[string]any{
 			"type": "object", "additionalProperties": false,
 			"properties": map[string]any{
-				"onlyoffice": map[string]any{
-					"type": "object", "additionalProperties": false,
-					"properties": map[string]any{
-						"externalServer": map[string]any{"type": "string"},
-						"secretSecret":   map[string]any{"type": "string"},
-						"verifySSL":      map[string]any{"type": "boolean"},
-					},
-				},
 				"eurooffice": map[string]any{
 					"type": "object", "additionalProperties": false,
 					"properties": map[string]any{
@@ -267,7 +259,7 @@ func serviceSpecSchema(provider, kind string, extra map[string]any) json.RawMess
 		props["quotaGb"] = map[string]any{"type": "integer"}
 		props["quotaMb"] = map[string]any{"type": "integer"}
 		props["driveName"] = map[string]any{"type": "string"}
-	case "office/documentserver", "office/eurooffice":
+	case "office/eurooffice":
 		// Office document servers use standard secrets/file mounts and fixed
 		// runtime settings; no additional spec fields are accepted.
 	case "messaging/broker", "messaging/eventbroker", "messaging/mqtt":
@@ -410,7 +402,6 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 		}, extra: func(r domain.Resource) map[string]any {
 			return map[string]any{"engine": "sync-in", "docsUrl": "/", "webdavUrl": "/dav", "driveName": r.Name}
 		}, actions: []string{"backup", "restore", "rotate-secret", "restart"}, specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}}},
-		{provider: "office", kind: "documentserver", name: "MiniCloud Office Document Server", image: images.OnlyOfficeDocumentserver100001, port: cloudruntime.Port{Name: "http", ContainerPort: 80, Protocol: "tcp"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 2000, MemoryMB: 4096, StorageGB: 10}}, secrets: map[string]string{}, env: nil, extra: nil, actions: []string{"backup", "restore", "restart"}, specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}}},
 		{provider: "office", kind: "eurooffice", name: "MiniCloud Euro-Office Document Server", image: images.EuroOfficeDocumentserver931, port: cloudruntime.Port{Name: "http", ContainerPort: 80, Protocol: "tcp"}, plans: []catalog.Plan{{Name: "small", CPUMillicores: 2000, MemoryMB: 4096, StorageGB: 10}}, secrets: map[string]string{}, env: nil, extra: nil, actions: []string{"backup", "restore", "restart"}, specProps: map[string]any{"storageGb": map[string]any{"type": "integer"}, "exposure": map[string]any{"type": "string"}}},
 	}
 	newDefs = append(newDefs,
@@ -584,8 +575,8 @@ func RegisterAll(cat *catalog.Registry, res *resources.Service, rt cloudruntime.
 			configureSyncInRuntime(sp)
 			registered = &driveProvider{simpleProvider: sp, adminFactory: openDriveAdmin}
 		}
-		if d.provider == "office" && (d.kind == "documentserver" || d.kind == "eurooffice") {
-			configureOnlyOfficeRuntime(sp)
+		if d.provider == "office" && d.kind == "eurooffice" {
+			configureEuroOfficeRuntime(sp)
 			registered = &officeProvider{simpleProvider: sp}
 		}
 		if d.provider == "messaging" {

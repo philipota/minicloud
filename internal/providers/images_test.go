@@ -20,7 +20,6 @@ func TestPinnedImageConstantsAreValid(t *testing.T) {
 		"artemis":    images.ActiveMQArtemis2570,
 		"minio":      images.MinIO,
 		"sync-in":    images.SyncInServer271,
-		"onlyoffice": images.OnlyOfficeDocumentserver100001,
 		"eurooffice": images.EuroOfficeDocumentserver931,
 		"drawio":     images.Drawio3309,
 		"forgejo":    images.Forgejo13,

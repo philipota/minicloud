@@ -7,7 +7,7 @@
 
 Compléter la plateforme MiniCloud/homelab pour qu'elle soit réellement utilisable :
 portail réactif et complet (VPN visible), Chat XMPP et Meet Jitsi fonctionnels,
-fédération Notify/Gotify/ntfy avec MiniCloud Identity, et édition OnlyOffice/Draw.io
+fédération Notify/Gotify/ntfy avec MiniCloud Identity, et édition Euro-Office/Draw.io
 dans le Drive.
 
 ## Constraints
@@ -29,10 +29,10 @@ dans le Drive.
 - VPN dispose d'une route `/vpn`, d'une entrée sidebar et d'un écran dédié ;
   l'UI distingue clairement les comptes utilisateur des service principals.
 
-### 2. Drive : OnlyOffice + Draw.io
+### 2. Drive : Euro-Office + Draw.io
 - Sync-in est configuré via `SYNCIN_SERVER_PUBLICURL` et
-  `SYNCIN_APPLICATIONS_FILES_EDITORS_{ONLYOFFICE,DRAWIO}_*`.
-- OnlyOffice est exposé sur `onlyoffice.homelab.ar-philipot.fr` (profil edge
+  `SYNCIN_APPLICATIONS_FILES_EDITORS_{EUROOFFICE,DRAWIO}_*`.
+- Euro-Office est exposé sur `eurooffice.homelab.ar-philipot.fr` (profil edge
   streaming, JWT secret KeyVault, stockage dédié, exception root/capabilities
   encapsulée dans un provider dédié si retenu).
 - Draw.io est un `container-app` non-root sur `drawio.homelab.ar-philipot.fr`

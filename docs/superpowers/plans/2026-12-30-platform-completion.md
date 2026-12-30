@@ -2,11 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Rendre le portail rapide et complet (VPN visible), fournir Chat XMPP et Meet Jitsi réellement utilisables, fédérer Notify/Gotify/ntfy avec MiniCloud Identity, et intégrer OnlyOffice + Draw.io dans Drive.
+**Goal:** Rendre le portail rapide et complet (VPN visible), fournir Chat XMPP et Meet Jitsi réellement utilisables, fédérer Notify/Gotify/ntfy avec MiniCloud Identity, et intégrer Euro-Office + Draw.io dans Drive.
 
-**Architecture:** Cinq lots indépendants développés dans des worktrees isolés, fusionnés puis déployés ensemble via une release MiniCloud et un `deploy.sh` homelab. Les backends Chat/Meet suivent le modèle `vpnbackend` (pods embarqués gérés par `minicloudd` avec shims Go, secrets KeyVault, TLS CA interne), Gotify utilise OIDC natif et ntfy un adaptateur de comptes/ACL/jetons, OnlyOffice et Draw.io sont exposés par des hôtes publics dédiés consommés par Sync-in.
+**Architecture:** Cinq lots indépendants développés dans des worktrees isolés, fusionnés puis déployés ensemble via une release MiniCloud et un `deploy.sh` homelab. Les backends Chat/Meet suivent le modèle `vpnbackend` (pods embarqués gérés par `minicloudd` avec shims Go, secrets KeyVault, TLS CA interne), Gotify utilise OIDC natif et ntfy un adaptateur de comptes/ACL/jetons, Euro-Office et Draw.io sont exposés par des hôtes publics dédiés consommés par Sync-in.
 
-**Tech Stack:** Go 1.27, SvelteKit/Svelte 5, OpenTofu, Podman rootless/systemd user, PostgreSQL managé, Sync-in 2.7.1, Gotify 3.2.0, ntfy 2.14.0, Snikket server + portail Snikket, Jitsi (web/prosody/jicofo/jvb), OnlyOffice DocumentServer, draw.io, OIDC MiniCloud Identity.
+**Tech Stack:** Go 1.27, SvelteKit/Svelte 5, OpenTofu, Podman rootless/systemd user, PostgreSQL managé, Sync-in 2.7.1, Gotify 3.2.0, ntfy 2.14.0, Snikket server + portail Snikket, Jitsi (web/prosody/jicofo/jvb), Euro-Office Document Server, draw.io, OIDC MiniCloud Identity.
 
 **Spec:** `docs/superpowers/specs/2026-12-30-platform-completion-design.md` (synthèse des analyses et décisions ci-dessous).
 
@@ -25,7 +25,7 @@
 - **Isolation tenant/utilisateur** : un utilisateur ne voit ni ne révoque les jetons/pairs/notifications d'un autre ; service principal exclu des routes self-service non prévues.
 - **Compatibilité API** : les clients sans pagination reçoivent le comportement legacy ; les séries paginées n'ont ni doublon ni saut.
 - **Intégrité Drive** : l'ajout des éditeurs ne recrée pas la ressource Drive et conserve volumes/données.
-- **Connectivité réelle** : Chat/Meet répondent sur leurs URLs publiques (WebSocket/BOSH/JVB UDP 10000), OnlyOffice/Draw.io chargent dans Sync-in sans erreur CSP/certificat, les callbacks OnlyOffice sauvegardent réellement.
+- **Connectivité réelle** : Chat/Meet répondent sur leurs URLs publiques (WebSocket/BOSH/JVB UDP 10000), Euro-Office/Draw.io chargent dans Sync-in sans erreur CSP/certificat, les callbacks Euro-Office sauvegardent réellement.
 
 ---
 
@@ -49,7 +49,7 @@
 - [ ] Route/écran VPN dédié, sidebar visible, message clair pour service principal, lien depuis PlatformServicesScreen.
 - [ ] Tests Go + portail (node dans `/tmp/opencode/node22/bin`), build.
 
-## Lot 2 — Drive : OnlyOffice + Draw.io
+## Lot 2 — Drive : Euro-Office + Draw.io
 
 **Branches:** `feat/drive-editors` (`/tmp/opencode/wt-drive-editors`, `/tmp/opencode/hl-drive-editors`)
 
@@ -58,13 +58,13 @@
 - Modify homelab: `platform/main.tf`, `platform/variables.tf`, `platform/terraform.tfvars.example`, docs
 
 **Interfaces:**
-- `driveSpec.Editors` JSON: `{onlyoffice:{externalServer,secretSecret,verifySSL},drawio:{externalServer}}`.
-- Env Sync-in: `SYNCIN_SERVER_PUBLICURL`, `SYNCIN_APPLICATIONS_FILES_EDITORS_{ONLYOFFICE,DRAWIO}_*`.
-- Providers: OnlyOffice DocumentServer (root/caps/volumes/plan 2CPU/4GB) et Draw.io conteneur non-root port 8080.
+- `driveSpec.Editors` JSON: `{eurooffice:{externalServer,secretSecret,verifySSL},drawio:{externalServer}}`.
+- Env Sync-in: `SYNCIN_SERVER_PUBLICURL`, `SYNCIN_APPLICATIONS_FILES_EDITORS_{EUROOFFICE,DRAWIO}_*`.
+- Providers: Euro-Office Document Server (root/caps/volumes/plan 2CPU/4GB) et Draw.io conteneur non-root port 8080.
 
 - [ ] Ajouter images épinglées + provider/extension runtime nécessaire.
-- [ ] Injecter config éditeurs, secret JWT OnlyOffice via KeyVault, publicURL, hash config, validation.
-- [ ] Déclarations Terraform resources OnlyOffice/Draw.io, secret JWT, DNS, quotas, bloc `editors` du Drive en update in-place.
+- [ ] Injecter config éditeurs, secret JWT Euro-Office via KeyVault, publicURL, hash config, validation.
+- [ ] Déclarations Terraform resources Euro-Office/Draw.io, secret JWT, DNS, quotas, bloc `editors` du Drive en update in-place.
 - [ ] Tests Go + validation Terraform ; prévoir E2E CSP/settings/édition réelle après déploiement.
 
 ## Lot 3 — Fédération Notify natif / Gotify / ntfy

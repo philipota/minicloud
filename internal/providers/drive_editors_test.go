@@ -21,7 +21,7 @@ func TestDriveProviderEditorsConfiguration(t *testing.T) {
 	vault := createProviderTestVault(t, st, sec, ten, proj, grp, map[string]string{
 		"drive-admin-password":  "drive-admin-secret",
 		"drive-oidc-secret":     "drive-oidc-secret-value",
-		"onlyoffice-jwt-secret": "onlyoffice-editor-secret-value",
+		"eurooffice-jwt-secret": "eurooffice-editor-secret-value",
 	})
 	provRaw, _ := rsvc.Provider("storage", "drive")
 	driveProv, ok := provRaw.(*driveProvider)
@@ -39,9 +39,9 @@ func TestDriveProviderEditorsConfiguration(t *testing.T) {
 		"admin": map[string]any{"username": "root", "email": "root@example.test", "passwordSecret": "drive-admin-password"},
 		"oidc":  map[string]any{"name": "minicloud", "issuer": "https://cloud.example.test/identity/acme/v1", "clientId": "portal", "clientSecretSecret": "drive-oidc-secret", "scopes": []string{"openid", "email"}},
 		"editors": map[string]any{
-			"onlyoffice": map[string]any{
-				"externalServer": "https://office.example.test/",
-				"secretSecret":   "onlyoffice-jwt-secret",
+			"eurooffice": map[string]any{
+				"externalServer": "https://eurooffice.example.test/",
+				"secretSecret":   "eurooffice-jwt-secret",
 				"verifySSL":      false,
 			},
 			"drawio": map[string]any{"externalServer": "https://drawio.example.test/"},
@@ -61,9 +61,9 @@ func TestDriveProviderEditorsConfiguration(t *testing.T) {
 	last := rt.specs[len(rt.specs)-1]
 	wantEnv := map[string]string{
 		"SYNCIN_SERVER_PUBLICURL":                                     "https://files.example.test",
-		"SYNCIN_APPLICATIONS_FILES_EDITORS_ONLYOFFICE_ENABLED":        "true",
-		"SYNCIN_APPLICATIONS_FILES_EDITORS_ONLYOFFICE_EXTERNALSERVER": "https://office.example.test",
-		"SYNCIN_APPLICATIONS_FILES_EDITORS_ONLYOFFICE_VERIFYSSL":      "false",
+		"SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_ENABLED":        "true",
+		"SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_EXTERNALSERVER": "https://eurooffice.example.test",
+		"SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_VERIFYSSL":      "false",
 		"SYNCIN_APPLICATIONS_FILES_EDITORS_DRAWIO_ENABLED":            "true",
 		"SYNCIN_APPLICATIONS_FILES_EDITORS_DRAWIO_EXTERNALSERVER":     "https://drawio.example.test",
 	}
@@ -72,7 +72,7 @@ func TestDriveProviderEditorsConfiguration(t *testing.T) {
 			t.Fatalf("drive env %s=%q want %q (all=%v)", key, got, want, last.Env)
 		}
 	}
-	if got := last.SecretEnv["SYNCIN_APPLICATIONS_FILES_EDITORS_ONLYOFFICE_SECRET"]; got != "onlyoffice-editor-secret-value" {
+	if got := last.SecretEnv["SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_SECRET"]; got != "eurooffice-editor-secret-value" {
 		t.Fatalf("drive editor secret env=%q", got)
 	}
 	if got := last.SecretEnv["SYNCIN_AUTH_OIDC_CLIENTSECRET"]; got != "drive-oidc-secret-value" {
@@ -88,7 +88,7 @@ func TestDriveProviderEditorsConfiguration(t *testing.T) {
 		t.Fatalf("drive overlay missing with editors: %+v", last.Files)
 	}
 	rawOut, _ := json.Marshal(out)
-	if strings.Contains(string(rawOut), "onlyoffice-editor-secret-value") || strings.Contains(string(rawOut), "drive-oidc-secret-value") {
+	if strings.Contains(string(rawOut), "eurooffice-editor-secret-value") || strings.Contains(string(rawOut), "drive-oidc-secret-value") {
 		t.Fatalf("drive secret leaked in outputs: %s", rawOut)
 	}
 	firstHash, _ := out["driveConfigHash"].(string)
@@ -110,9 +110,9 @@ func TestDriveProviderEditorsConfiguration(t *testing.T) {
 	}
 	last = rt.specs[len(rt.specs)-1]
 	for _, key := range []string{
-		"SYNCIN_APPLICATIONS_FILES_EDITORS_ONLYOFFICE_ENABLED",
-		"SYNCIN_APPLICATIONS_FILES_EDITORS_ONLYOFFICE_EXTERNALSERVER",
-		"SYNCIN_APPLICATIONS_FILES_EDITORS_ONLYOFFICE_VERIFYSSL",
+		"SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_ENABLED",
+		"SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_EXTERNALSERVER",
+		"SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_VERIFYSSL",
 		"SYNCIN_APPLICATIONS_FILES_EDITORS_DRAWIO_ENABLED",
 		"SYNCIN_APPLICATIONS_FILES_EDITORS_DRAWIO_EXTERNALSERVER",
 	} {
@@ -120,7 +120,7 @@ func TestDriveProviderEditorsConfiguration(t *testing.T) {
 			t.Fatalf("drive env %s still set after editor removal: %v", key, last.Env)
 		}
 	}
-	if _, ok := last.SecretEnv["SYNCIN_APPLICATIONS_FILES_EDITORS_ONLYOFFICE_SECRET"]; ok {
+	if _, ok := last.SecretEnv["SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_SECRET"]; ok {
 		t.Fatalf("drive editor secret still injected after removal: %v", last.SecretEnv)
 	}
 	if got := last.Env["SYNCIN_SERVER_PUBLICURL"]; got != "https://files.example.test" {
@@ -128,11 +128,11 @@ func TestDriveProviderEditorsConfiguration(t *testing.T) {
 	}
 
 	// Editors work without OIDC/admin and default verifySSL to true.
-	editorsOnly, err := parseDriveSpec(json.RawMessage(`{"host":"files.example.test","editors":{"onlyoffice":{"externalServer":"https://office.example.test","secretSecret":"onlyoffice-jwt-secret"},"drawio":{"externalServer":"https://drawio.example.test"}}}`))
+	editorsOnly, err := parseDriveSpec(json.RawMessage(`{"host":"files.example.test","editors":{"eurooffice":{"externalServer":"https://eurooffice.example.test","secretSecret":"eurooffice-jwt-secret"},"drawio":{"externalServer":"https://drawio.example.test"}}}`))
 	if err != nil {
 		t.Fatalf("parse editors-only spec: %v", err)
 	}
-	if editorsOnly.Editors == nil || editorsOnly.Editors.OnlyOffice == nil || editorsOnly.Editors.OnlyOffice.VerifySSL == nil || !*editorsOnly.Editors.OnlyOffice.VerifySSL {
+	if editorsOnly.Editors == nil || editorsOnly.Editors.EuroOffice == nil || editorsOnly.Editors.EuroOffice.VerifySSL == nil || !*editorsOnly.Editors.EuroOffice.VerifySSL {
 		t.Fatalf("verifySSL default=%+v", editorsOnly.Editors)
 	}
 }
@@ -143,10 +143,10 @@ func TestDriveProviderRejectsInvalidEditors(t *testing.T) {
 		spec string
 		want string
 	}{
-		{"missing onlyoffice server", `{"editors":{"onlyoffice":{"secretSecret":"onlyoffice-jwt-secret"}}}`, "onlyoffice.externalServer"},
-		{"invalid onlyoffice scheme", `{"editors":{"onlyoffice":{"externalServer":"ftp://office.example.test","secretSecret":"onlyoffice-jwt-secret"}}}`, "onlyoffice.externalServer"},
-		{"missing secret", `{"editors":{"onlyoffice":{"externalServer":"https://office.example.test"}}}`, "secretSecret"},
-		{"invalid secret name", `{"editors":{"onlyoffice":{"externalServer":"https://office.example.test","secretSecret":"../secret"}}}`, "secretSecret"},
+		{"missing eurooffice server", `{"editors":{"eurooffice":{"secretSecret":"eurooffice-jwt-secret"}}}`, "eurooffice.externalServer"},
+		{"invalid eurooffice scheme", `{"editors":{"eurooffice":{"externalServer":"ftp://eurooffice.example.test","secretSecret":"eurooffice-jwt-secret"}}}`, "eurooffice.externalServer"},
+		{"missing secret", `{"editors":{"eurooffice":{"externalServer":"https://eurooffice.example.test"}}}`, "secretSecret"},
+		{"invalid secret name", `{"editors":{"eurooffice":{"externalServer":"https://eurooffice.example.test","secretSecret":"../secret"}}}`, "secretSecret"},
 		{"missing drawio server", `{"editors":{"drawio":{}}}`, "drawio.externalServer"},
 		{"invalid drawio url", `{"editors":{"drawio":{"externalServer":"https://"}}}`, "drawio.externalServer"},
 	}
@@ -212,27 +212,11 @@ func TestDriveProviderEuroOfficeEditorConfiguration(t *testing.T) {
 			t.Fatalf("drive env %s=%q want %q (all=%v)", key, got, want, last.Env)
 		}
 	}
-	if _, ok := last.Env["SYNCIN_APPLICATIONS_FILES_EDITORS_ONLYOFFICE_ENABLED"]; ok {
-		t.Fatalf("onlyoffice unexpectedly enabled with eurooffice: %v", last.Env)
-	}
 	if got := last.SecretEnv["SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_SECRET"]; got != "eurooffice-editor-secret-value" {
 		t.Fatalf("drive eurooffice secret env=%q", got)
-	}
-	if _, ok := last.SecretEnv["SYNCIN_APPLICATIONS_FILES_EDITORS_ONLYOFFICE_SECRET"]; ok {
-		t.Fatalf("onlyoffice secret unexpectedly present: %v", last.SecretEnv)
 	}
 	rawOut, _ := json.Marshal(out)
 	if strings.Contains(string(rawOut), "eurooffice-editor-secret-value") {
 		t.Fatalf("drive secret leaked in outputs: %s", rawOut)
-	}
-
-	// Enabling both OnlyOffice and EuroOffice is ambiguous; Sync-in gives
-	// priority to onlyoffice, so reject the configuration explicitly.
-	both, err := parseDriveSpec(json.RawMessage(`{"host":"files.example.test","editors":{"onlyoffice":{"externalServer":"https://office.example.test","secretSecret":"onlyoffice-jwt-secret"},"eurooffice":{"externalServer":"https://eurooffice.example.test","secretSecret":"eurooffice-jwt-secret"}}}`))
-	if err == nil {
-		t.Fatalf("both editors accepted: %+v", both.Editors)
-	}
-	if !strings.Contains(err.Error(), "onlyoffice") || !strings.Contains(err.Error(), "eurooffice") {
-		t.Fatalf("ambiguous editors error=%v", err)
 	}
 }

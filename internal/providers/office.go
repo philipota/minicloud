@@ -14,11 +14,7 @@ import (
 )
 
 const (
-	// onlyOfficeJWTSecretPath is the legacy file mount accepted for backward
-	// compatibility. OnlyOffice Document Server itself only consumes JWT_SECRET
-	// from the environment; the provider converts a path secret into env.
-	onlyOfficeJWTSecretPath = "/run/secrets/onlyoffice_jwt"
-	onlyOfficeJWTSecretEnv  = "JWT_SECRET"
+	euroOfficeJWTSecretEnv = "JWT_SECRET"
 	// euroOfficeStartupGrace covers Euro-Office's one-time font/theme/cache
 	// generation (GENERATE_FONTS=true) which can delay /healthcheck beyond the
 	// control-plane reconcile interval. Without grace the auto-healer restarts
@@ -69,32 +65,30 @@ func parseOfficeSpec(raw json.RawMessage) (officeSpec, error) {
 	var spec officeSpec
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &spec); err != nil {
-			return spec, fmt.Errorf("spec office/documentserver invalide: %w", err)
+			return spec, fmt.Errorf("spec office/eurooffice invalide: %w", err)
 		}
 	}
 	jwtConfigured := false
 	for _, secret := range spec.Secrets {
-		isPath := strings.TrimSpace(secret.Path) == onlyOfficeJWTSecretPath
-		isEnv := strings.TrimSpace(secret.Env) == onlyOfficeJWTSecretEnv
-		if !isPath && !isEnv {
+		if strings.TrimSpace(secret.Env) != euroOfficeJWTSecretEnv {
 			continue
 		}
 		if strings.TrimSpace(secret.Name) == "" {
-			return spec, errors.New("spec.secrets: nom du secret JWT OnlyOffice requis")
+			return spec, errors.New("spec.secrets: nom du secret JWT Euro-Office requis")
 		}
 		jwtConfigured = true
 	}
 	if !jwtConfigured {
-		return spec, fmt.Errorf("spec.secrets doit fournir le secret JWT OnlyOffice (env %s ou montage %s)", onlyOfficeJWTSecretEnv, onlyOfficeJWTSecretPath)
+		return spec, fmt.Errorf("spec.secrets doit fournir le secret JWT Euro-Office (env %s)", euroOfficeJWTSecretEnv)
 	}
 	return spec, nil
 }
 
-func configureOnlyOfficeRuntime(sp *simpleProvider) {
+func configureEuroOfficeRuntime(sp *simpleProvider) {
 	if sp == nil {
 		return
 	}
-	// OnlyOffice Document Server runs privileged services (nginx, postgres,
+	// Euro-Office Document Server runs privileged services (nginx, postgres,
 	// rabbitmq, supervisord) and chowns its persistent directories at startup.
 	// Keep the root user and explicit capabilities confined to this provider;
 	// container-app workloads remain non-root without extra capabilities.
@@ -108,44 +102,22 @@ func configureOnlyOfficeRuntime(sp *simpleProvider) {
 		"CAP_KILL",
 		"CAP_NET_BIND_SERVICE",
 	}
-	isEuroOffice := sp.typ.Kind == "eurooffice"
-	if isEuroOffice {
-		// Euro-Office only gets an empty Data volume. The image ships populated
-		// cache and log subdirectories (App_Data, adminpanel, converter, ...);
-		// mounting empty host dirs over lib/log breaks supervisord. PostgreSQL
-		// must also remain on the image filesystem: an empty host bind mount at
-		// /var/lib/postgresql would hide the bundled database and prevent start.
-		// Edits are saved back to Drive.
-		sp.volumes = []cloudruntime.Volume{
-			{Name: "data", ContainerPath: "/var/www/euro-office/Data"},
-		}
-	} else {
-		sp.volumes = []cloudruntime.Volume{
-			{Name: "data", ContainerPath: "/var/www/onlyoffice/Data"},
-			{Name: "lib", ContainerPath: "/var/lib/onlyoffice"},
-			{Name: "log", ContainerPath: "/var/log/onlyoffice"},
-		}
+	// Euro-Office only gets an empty Data volume. The image ships populated
+	// cache and log subdirectories (App_Data, adminpanel, converter, ...);
+	// mounting empty host dirs over lib/log breaks supervisord. PostgreSQL
+	// must also remain on the image filesystem: an empty host bind mount at
+	// /var/lib/postgresql would hide the bundled database and prevent start.
+	// Edits are saved back to Drive.
+	sp.volumes = []cloudruntime.Volume{
+		{Name: "data", ContainerPath: "/var/www/euro-office/Data"},
 	}
 	sp.validate = func(r domain.Resource) error {
 		_, err := parseOfficeSpec(r.Spec)
 		return err
 	}
-	sp.prepare = func(_ context.Context, _ domain.Resource, _ map[string]string, secretEnv map[string]string, files *[]cloudruntime.FileMount, _ map[string]string) (map[string]any, error) {
-		// OnlyOffice Document Server 10.x reads JWT_SECRET from the process
-		// environment (its startup script ignores JWT_SECRET_FILE and otherwise
-		// generates a random secret). Convert the legacy file mount to the
-		// native env secret so Drive and Document Server share the same key.
-		for i := len(*files) - 1; i >= 0; i-- {
-			if (*files)[i].Path != onlyOfficeJWTSecretPath {
-				continue
-			}
-			if strings.TrimSpace(secretEnv[onlyOfficeJWTSecretEnv]) == "" {
-				secretEnv[onlyOfficeJWTSecretEnv] = (*files)[i].Content
-			}
-			*files = append((*files)[:i], (*files)[i+1:]...)
-		}
-		if strings.TrimSpace(secretEnv[onlyOfficeJWTSecretEnv]) == "" {
-			return nil, fmt.Errorf("secret JWT OnlyOffice manquant (env %s ou %s)", onlyOfficeJWTSecretEnv, onlyOfficeJWTSecretPath)
+	sp.prepare = func(_ context.Context, _ domain.Resource, _ map[string]string, secretEnv map[string]string, _ *[]cloudruntime.FileMount, _ map[string]string) (map[string]any, error) {
+		if strings.TrimSpace(secretEnv[euroOfficeJWTSecretEnv]) == "" {
+			return nil, fmt.Errorf("secret JWT Euro-Office manquant (env %s)", euroOfficeJWTSecretEnv)
 		}
 		return nil, nil
 	}
@@ -157,17 +129,13 @@ func configureOnlyOfficeRuntime(sp *simpleProvider) {
 			"EXAMPLE_ENABLED":          "false",
 			"ALLOW_PRIVATE_IP_ADDRESS": "false",
 			// The MiniCloud runtime trust bundle does not include public CAs;
-			// OnlyOffice downloads its conversion assets from the public internet.
+			// Euro-Office downloads its conversion assets from the public internet.
 			"USE_UNAUTHORIZED_STORAGE": "true",
 		}
 	}
-	engine := "onlyoffice"
-	if isEuroOffice {
-		engine = "eurooffice"
-	}
 	sp.extra = func(r domain.Resource) map[string]any {
 		return map[string]any{
-			"engine":     engine,
+			"engine":     "eurooffice",
 			"docsUrl":    "/",
 			"healthPath": "/healthcheck",
 		}

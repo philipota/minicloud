@@ -19,7 +19,7 @@ type driveDecl struct {
 	QuotaMb int    `json:"quotaMb,omitempty"`
 }
 
-type driveEditorOnlyOfficeSpec struct {
+type driveEditorEuroOfficeSpec struct {
 	ExternalServer string `json:"externalServer"`
 	SecretSecret   string `json:"secretSecret"`
 	VerifySSL      *bool  `json:"verifySSL,omitempty"`
@@ -30,8 +30,7 @@ type driveEditorDrawioSpec struct {
 }
 
 type driveEditorsSpec struct {
-	OnlyOffice *driveEditorOnlyOfficeSpec `json:"onlyoffice,omitempty"`
-	EuroOffice *driveEditorOnlyOfficeSpec `json:"eurooffice,omitempty"`
+	EuroOffice *driveEditorEuroOfficeSpec `json:"eurooffice,omitempty"`
 	Drawio     *driveEditorDrawioSpec     `json:"drawio,omitempty"`
 }
 
@@ -99,25 +98,15 @@ func parseDriveSpec(raw json.RawMessage) (driveSpec, error) {
 		}
 	}
 	if spec.Editors != nil {
-		if spec.Editors.OnlyOffice != nil && spec.Editors.EuroOffice != nil {
-			return spec, errors.New("spec.editors: onlyoffice et eurooffice ne peuvent pas être activés simultanément")
-		}
-		for _, pair := range []struct {
-			name   string
-			editor *driveEditorOnlyOfficeSpec
-		}{{"onlyoffice", spec.Editors.OnlyOffice}, {"eurooffice", spec.Editors.EuroOffice}} {
-			if pair.editor == nil {
-				continue
-			}
-			editor := pair.editor
-			server, err := normalizeDriveEditorURL(pair.name, editor.ExternalServer)
+		if editor := spec.Editors.EuroOffice; editor != nil {
+			server, err := normalizeDriveEditorURL("eurooffice", editor.ExternalServer)
 			if err != nil {
 				return spec, err
 			}
 			editor.ExternalServer = server
 			editor.SecretSecret = strings.TrimSpace(editor.SecretSecret)
 			if editor.SecretSecret == "" || !vaultSecretNameRE.MatchString(editor.SecretSecret) {
-				return spec, fmt.Errorf("spec.editors.%s requiert secretSecret valide", pair.name)
+				return spec, errors.New("spec.editors.eurooffice requiert secretSecret valide")
 			}
 			if editor.VerifySSL == nil {
 				verify := true
@@ -168,12 +157,8 @@ func withSyncInSecrets(r domain.Resource, spec driveSpec) (domain.Resource, erro
 	if spec.OIDC != nil {
 		oidcSecret = spec.OIDC.ClientSecretSecret
 	}
-	if spec.Editors != nil {
-		if spec.Editors.OnlyOffice != nil {
-			editorSecret = spec.Editors.OnlyOffice.SecretSecret
-		} else if spec.Editors.EuroOffice != nil {
-			editorSecret = spec.Editors.EuroOffice.SecretSecret
-		}
+	if spec.Editors != nil && spec.Editors.EuroOffice != nil {
+		editorSecret = spec.Editors.EuroOffice.SecretSecret
 	}
 	if oidcSecret == "" && editorSecret == "" {
 		return r, nil
@@ -193,7 +178,6 @@ func withSyncInSecrets(r domain.Resource, spec driveSpec) (domain.Resource, erro
 		for _, entry := range list {
 			if m, ok := entry.(map[string]any); ok {
 				if envName, _ := m["env"].(string); envName == "SYNCIN_AUTH_OIDC_CLIENTSECRET" ||
-					envName == "SYNCIN_APPLICATIONS_FILES_EDITORS_ONLYOFFICE_SECRET" ||
 					envName == "SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_SECRET" {
 					continue
 				}
@@ -208,13 +192,9 @@ func withSyncInSecrets(r domain.Resource, spec driveSpec) (domain.Resource, erro
 		})
 	}
 	if editorSecret != "" {
-		envName := "SYNCIN_APPLICATIONS_FILES_EDITORS_ONLYOFFICE_SECRET"
-		if spec.Editors != nil && spec.Editors.EuroOffice != nil {
-			envName = "SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_SECRET"
-		}
 		secrets = append(secrets, map[string]any{
 			"name": editorSecret,
-			"env":  envName,
+			"env":  "SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_SECRET",
 		})
 	}
 	doc["secrets"] = secrets
@@ -309,21 +289,12 @@ func configureSyncInRuntime(sp *simpleProvider) {
 			}
 		}
 		if spec.Editors != nil {
-			for _, pair := range []struct {
-				prefix string
-				editor *driveEditorOnlyOfficeSpec
-			}{
-				{"ONLYOFFICE", spec.Editors.OnlyOffice},
-				{"EUROOFFICE", spec.Editors.EuroOffice},
-			} {
-				if pair.editor == nil {
-					continue
-				}
-				prefix := "SYNCIN_APPLICATIONS_FILES_EDITORS_" + pair.prefix + "_"
+			if editor := spec.Editors.EuroOffice; editor != nil {
+				prefix := "SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_"
 				env[prefix+"ENABLED"] = "true"
-				env[prefix+"EXTERNALSERVER"] = pair.editor.ExternalServer
+				env[prefix+"EXTERNALSERVER"] = editor.ExternalServer
 				verifySSL := "true"
-				if pair.editor.VerifySSL != nil && !*pair.editor.VerifySSL {
+				if editor.VerifySSL != nil && !*editor.VerifySSL {
 					verifySSL = "false"
 				}
 				env[prefix+"VERIFYSSL"] = verifySSL
@@ -401,7 +372,7 @@ func (p *driveProvider) Apply(ctx context.Context, op domain.Operation, r domain
 		return domain.ResourceStatus{}, nil, nil, err
 	}
 	var adminPass, oidcSecret, editorSecret string
-	needsEditorSecret := spec.Editors != nil && (spec.Editors.OnlyOffice != nil || spec.Editors.EuroOffice != nil)
+	needsEditorSecret := spec.Editors != nil && spec.Editors.EuroOffice != nil
 	if spec.Admin != nil || spec.OIDC != nil || needsEditorSecret {
 		vault, err := p.findVaultResource(ctx, r, spec.Vault)
 		if err != nil {
@@ -420,13 +391,7 @@ func (p *driveProvider) Apply(ctx context.Context, op domain.Operation, r domain
 			}
 		}
 		if needsEditorSecret {
-			secretName := ""
-			if spec.Editors.OnlyOffice != nil {
-				secretName = spec.Editors.OnlyOffice.SecretSecret
-			} else if spec.Editors.EuroOffice != nil {
-				secretName = spec.Editors.EuroOffice.SecretSecret
-			}
-			editorSecret, err = revealVaultNamedSecret(ctx, p.sec, r, vault, secretName)
+			editorSecret, err = revealVaultNamedSecret(ctx, p.sec, r, vault, spec.Editors.EuroOffice.SecretSecret)
 			if err != nil {
 				return domain.ResourceStatus{}, nil, nil, err
 			}

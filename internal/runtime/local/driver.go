@@ -301,7 +301,7 @@ func (d *Driver) sidecarBinary() (string, error) {
 }
 
 // tolerateRootlessVolumeError allows rootless workloads whose internal
-// process runs as a subordinate UID (for example OnlyOffice's `ds` user) to
+// process runs as a subordinate UID (for example Euro-Office's `ds` user) to
 // chown their persistent volumes without breaking subsequent reconciliation:
 // the host app user cannot traverse such directories, but the container owns
 // and uses them normally.
