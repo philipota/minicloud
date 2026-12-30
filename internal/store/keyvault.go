@@ -3,8 +3,10 @@ package store
 import (
 	"context"
 
+	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/store/ent"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultsecretversion"
+	"github.com/philipota/minicloud/internal/store/ent/secret"
 )
 
 // KeyVaultSecretVersion is the non-secret metadata of a canonical Key Vault
@@ -142,4 +144,68 @@ func (s *Store) DeleteKeyVaultSecretsForVault(ctx context.Context, tenantUID, va
 	_, err := s.client.KeyVaultSecretVersion.Delete().
 		Where(keyvaultsecretversion.TenantUIDEQ(tenantUID), keyvaultsecretversion.VaultUIDEQ(vaultUID)).Exec(ctx)
 	return err
+}
+
+// PutKeyVaultSecretAtomic writes an encrypted versioned secret row, an optional
+// current-version ref row (create or rotate) and the secret version metadata in
+// a single transaction. If any write fails the whole operation rolls back, so a
+// crash between the value and metadata writes can never leave an orphaned value
+// or an invisible version.
+func (s *Store) PutKeyVaultSecretAtomic(ctx context.Context, versioned domain.Secret, current *domain.Secret, currentExists bool, meta KeyVaultSecretVersion) error {
+	tx, err := s.client.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if err := createSecretTx(ctx, tx, versioned); err != nil {
+		return err
+	}
+	if current != nil {
+		if currentExists {
+			if err := rotateSecretTx(ctx, tx, *current); err != nil {
+				return err
+			}
+		} else {
+			if err := createSecretTx(ctx, tx, *current); err != nil {
+				return err
+			}
+		}
+	}
+	if meta.Tags == nil {
+		meta.Tags = map[string]string{}
+	}
+	if _, err := tx.KeyVaultSecretVersion.Create().
+		SetUID(meta.UID).SetTenantUID(meta.TenantUID).SetVaultUID(meta.VaultUID).
+		SetName(meta.Name).SetVersion(meta.Version).SetContentType(meta.ContentType).
+		SetTags(meta.Tags).SetEnabled(meta.Enabled).SetCreated(meta.Created).SetUpdated(meta.Updated).
+		SetNillableNbf(meta.Nbf).SetNillableExp(meta.Exp).Save(ctx); err != nil {
+		return mapConstraint(err)
+	}
+	return tx.Commit()
+}
+
+func createSecretTx(ctx context.Context, tx *ent.Tx, sec domain.Secret) error {
+	if sec.CreatedAt.IsZero() {
+		sec.CreatedAt = nowUTC()
+	}
+	if sec.Version == 0 {
+		sec.Version = 1
+	}
+	_, err := tx.Secret.Create().
+		SetUID(sec.UID).SetTenantUID(sec.TenantUID).SetScopeUID(sec.ScopeUID).SetRef(sec.Ref).
+		SetVersion(sec.Version).SetKeyID(sec.KeyID).SetCiphertext(sec.Ciphertext).SetNonce(sec.Nonce).SetCreatedAt(sec.CreatedAt).Save(ctx)
+	return mapConstraint(err)
+}
+
+func rotateSecretTx(ctx context.Context, tx *ent.Tx, sec domain.Secret) error {
+	n, err := tx.Secret.Update().Where(secret.TenantUIDEQ(sec.TenantUID), secret.RefEQ(sec.Ref)).
+		SetCiphertext(sec.Ciphertext).SetNonce(sec.Nonce).SetKeyID(sec.KeyID).SetVersion(sec.Version).SetCreatedAt(nowUTC()).Save(ctx)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }

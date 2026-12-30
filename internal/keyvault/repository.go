@@ -11,9 +11,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/secrets"
 	"github.com/philipota/minicloud/internal/store"
 )
@@ -68,7 +68,6 @@ type DBRepository struct {
 	st  *store.Store
 	sec *secrets.Service
 
-	mu      sync.Mutex
 	nowFunc func() time.Time
 }
 
@@ -136,14 +135,46 @@ func (r *DBRepository) putOrRotate(ctx context.Context, tenantUID, scopeUID, ref
 	}
 }
 
-// putValue writes a version's value to its versioned ref and refreshes the
-// current-version ref so secret://<vaultUID>/<name> always resolves to the
-// latest value.
-func (r *DBRepository) putValue(ctx context.Context, tenantUID, vaultUID, name, version, value string) error {
-	if err := r.putOrRotate(ctx, tenantUID, vaultUID, versionedRef(vaultUID, name, version), value); err != nil {
+// putSecretVersionAtomic seals a version's value and persists the versioned
+// ref, the current-version ref and the metadata row in one store transaction so
+// a crash can never leave an orphaned value or an invisible version. When
+// updateCurrent is false the current ref is left untouched (it already holds the
+// value, e.g. during central-ref import).
+func (r *DBRepository) putSecretVersionAtomic(ctx context.Context, tenantUID, vaultUID, name, version, value string, meta store.KeyVaultSecretVersion, updateCurrent bool) error {
+	versioned, err := r.sec.SealSecret(ctx, tenantUID, vaultUID, versionedRef(vaultUID, name, version), []byte(value))
+	if err != nil {
 		return err
 	}
-	return r.putOrRotate(ctx, tenantUID, vaultUID, currentRef(vaultUID, name), value)
+	var current domain.Secret
+	var haveCurrent bool
+	var currentExists bool
+	if updateCurrent {
+		cref := currentRef(vaultUID, name)
+		if _, rerr := r.sec.Reveal(ctx, tenantUID, cref); rerr == nil {
+			cur, serr := r.sec.RotateSecretSeal(ctx, tenantUID, cref, []byte(value))
+			if serr != nil {
+				return serr
+			}
+			current = cur
+			haveCurrent = true
+			currentExists = true
+		} else if errors.Is(rerr, store.ErrNotFound) {
+			cur, serr := r.sec.SealSecret(ctx, tenantUID, vaultUID, cref, []byte(value))
+			if serr != nil {
+				return serr
+			}
+			current = cur
+			haveCurrent = true
+			currentExists = false
+		} else {
+			return rerr
+		}
+	}
+	var currentPtr *domain.Secret
+	if haveCurrent {
+		currentPtr = &current
+	}
+	return r.st.PutKeyVaultSecretAtomic(ctx, versioned, currentPtr, currentExists, meta)
 }
 
 // revealVersion reads a secret version's value, falling back to the current ref
@@ -275,9 +306,6 @@ func (r *DBRepository) PutSecretVersion(ctx context.Context, tenantUID, vaultUID
 	}
 	now := r.nowUnix()
 	version := randomVersion()
-	if err := r.putValue(ctx, tenantUID, vaultUID, name, version, value); err != nil {
-		return nil, mapSecretBackendError(err)
-	}
 	meta := store.KeyVaultSecretVersion{
 		UID:         randomHex(16),
 		TenantUID:   tenantUID,
@@ -292,7 +320,7 @@ func (r *DBRepository) PutSecretVersion(ctx context.Context, tenantUID, vaultUID
 		Nbf:         nbf,
 		Exp:         exp,
 	}
-	if err := r.st.CreateKeyVaultSecretVersion(ctx, meta); err != nil {
+	if err := r.putSecretVersionAtomic(ctx, tenantUID, vaultUID, name, version, value, meta, true); err != nil {
 		return nil, mapSecretBackendError(err)
 	}
 	return secretBundleFromMeta(baseURL, meta, value), nil
@@ -514,21 +542,22 @@ func MigrateKeyVaultSnapshots(ctx context.Context, repo *DBRepository, stateDir 
 		snapPath := SnapshotPath(stateDir, tenantUID, vaultName)
 
 		var snapVersions []PersistedSecretVersion
+		haveSnapshot := false
 		if raw, rerr := os.ReadFile(snapPath); rerr == nil && len(raw) > 0 {
 			snapshot, lerr := LoadSecretSnapshot(snapPath, masterKey)
 			if lerr != nil {
 				return report, lerr
 			}
 			snapVersions = snapshot.Secrets
+			haveSnapshot = true
 			report.VaultsMigrated++
 		}
 
-		// Latest snapshot value per name, for conflict detection.
+		// Latest snapshot value per name, for conflict detection. Snapshots are
+		// written oldest-first, so keep the last occurrence (newest).
 		snapLatest := map[string]string{}
 		for _, v := range snapVersions {
-			if _, ok := snapLatest[v.Name]; !ok {
-				snapLatest[v.Name] = v.Value
-			}
+			snapLatest[v.Name] = v.Value
 		}
 
 		// Central refs for this vault (current-version refs, no @version).
@@ -560,7 +589,7 @@ func MigrateKeyVaultSnapshots(ctx context.Context, repo *DBRepository, stateDir 
 			if conflicts[v.Name] {
 				continue
 			}
-			imported, ierr := repo.importSecretVersion(ctx, tenantUID, vaultUID, v.Name, v.Version, v.Value, v.ContentType, v.Tags, v.Enabled, v.Created, v.Updated, v.Nbf, v.Exp)
+			imported, ierr := repo.importSnapshotVersion(ctx, tenantUID, vaultUID, v)
 			if ierr != nil {
 				if errors.Is(ierr, errMigrationConflict) {
 					conflicts[v.Name] = true
@@ -580,7 +609,7 @@ func MigrateKeyVaultSnapshots(ctx context.Context, repo *DBRepository, stateDir 
 			if _, ok := snapLatest[name]; ok {
 				continue // already imported from snapshot
 			}
-			imported, ierr := repo.importSecretVersion(ctx, tenantUID, vaultUID, name, "", cv, "", nil, true, 0, 0, nil, nil)
+			imported, ierr := repo.importCentralRef(ctx, tenantUID, vaultUID, name, cv)
 			if ierr != nil {
 				if errors.Is(ierr, errMigrationConflict) {
 					conflicts[name] = true
@@ -596,8 +625,23 @@ func MigrateKeyVaultSnapshots(ctx context.Context, repo *DBRepository, stateDir 
 		for name := range conflicts {
 			report.Conflicts = append(report.Conflicts, name)
 		}
+
+		// Archive the migrated snapshot (never silently delete the backup).
+		if haveSnapshot {
+			if aerr := archiveSnapshot(stateDir, snapPath); aerr != nil && !os.IsNotExist(aerr) {
+				return report, aerr
+			}
+		}
 	}
 	sort.Strings(report.Conflicts)
+	// Retire keyvault.key only once the migration is fully verified (no
+	// conflicts). Conflicting snapshots stay archived and still decryptable with
+	// the key for manual resolution.
+	if len(report.Conflicts) == 0 {
+		if err := retireKeyVaultKey(stateDir); err != nil && !os.IsNotExist(err) {
+			return report, err
+		}
+	}
 	return report, nil
 }
 
@@ -612,16 +656,85 @@ func loadKeyVaultMasterKey(stateDir string) ([]byte, error) {
 	return raw, nil
 }
 
-// importSecretVersion writes a version's value and metadata unless the exact
-// version already exists with the same value (idempotent) or a different value
-// (conflict). An empty version is replaced with a fresh one.
-func (r *DBRepository) importSecretVersion(ctx context.Context, tenantUID, vaultUID, name, version, value, contentType string, tags map[string]string, enabled bool, created, updated int64, nbf, exp *int64) (bool, error) {
-	if version == "" {
-		version = randomVersion()
+// archiveSnapshot moves a migrated snapshot into keyvault/archive so the backup
+// is preserved rather than silently deleted.
+func archiveSnapshot(stateDir, snapPath string) error {
+	archiveDir := filepath.Join(stateDir, "keyvault", "archive")
+	if err := os.MkdirAll(archiveDir, 0o700); err != nil {
+		return err
 	}
-	_, err := r.st.GetKeyVaultSecretVersion(ctx, tenantUID, vaultUID, name, version)
+	return os.Rename(snapPath, filepath.Join(archiveDir, filepath.Base(snapPath)))
+}
+
+// retireKeyVaultKey renames keyvault.key once the snapshot migration has been
+// verified, so the legacy snapshot key is no longer used.
+func retireKeyVaultKey(stateDir string) error {
+	keyPath := filepath.Join(stateDir, "keyvault.key")
+	if _, err := os.Stat(keyPath); err != nil {
+		return err
+	}
+	return os.Rename(keyPath, filepath.Join(stateDir, "keyvault.key.migrated"))
+}
+
+// importSnapshotVersion writes a snapshot secret version's value and metadata
+// unless the exact version already exists with the same value (idempotent) or a
+// different value (conflict). The current ref is refreshed to the imported
+// version.
+func (r *DBRepository) importSnapshotVersion(ctx context.Context, tenantUID, vaultUID string, v PersistedSecretVersion) (bool, error) {
+	_, err := r.st.GetKeyVaultSecretVersion(ctx, tenantUID, vaultUID, v.Name, v.Version)
 	if err == nil {
-		cur, cerr := r.revealVersion(ctx, tenantUID, vaultUID, name, version)
+		cur, cerr := r.revealVersion(ctx, tenantUID, vaultUID, v.Name, v.Version)
+		if cerr != nil {
+			return false, cerr
+		}
+		if cur == v.Value {
+			return false, nil
+		}
+		return false, errMigrationConflict
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return false, err
+	}
+	created := v.Created
+	if created == 0 {
+		created = r.nowUnix()
+	}
+	updated := v.Updated
+	if updated == 0 {
+		updated = created
+	}
+	tags := v.Tags
+	if tags == nil {
+		tags = map[string]string{}
+	}
+	meta := store.KeyVaultSecretVersion{
+		UID:         randomHex(16),
+		TenantUID:   tenantUID,
+		VaultUID:    vaultUID,
+		Name:        v.Name,
+		Version:     v.Version,
+		ContentType: v.ContentType,
+		Tags:        tags,
+		Enabled:     v.Enabled,
+		Created:     created,
+		Updated:     updated,
+		Nbf:         v.Nbf,
+		Exp:         v.Exp,
+	}
+	if err := r.putSecretVersionAtomic(ctx, tenantUID, vaultUID, v.Name, v.Version, v.Value, meta, true); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// importCentralRef imports a provider-created central current-version ref as a
+// single version, idempotently: if metadata already exists with the same value
+// it is skipped (no new version), and if it exists with a different value it is
+// reported as a conflict. The current ref is left untouched because it already
+// holds the value being imported.
+func (r *DBRepository) importCentralRef(ctx context.Context, tenantUID, vaultUID, name, value string) (bool, error) {
+	latest, err := r.st.GetKeyVaultSecretVersion(ctx, tenantUID, vaultUID, name, "")
+	if err == nil {
+		cur, cerr := r.revealVersion(ctx, tenantUID, vaultUID, name, latest.Version)
 		if cerr != nil {
 			return false, cerr
 		}
@@ -632,33 +745,19 @@ func (r *DBRepository) importSecretVersion(ctx context.Context, tenantUID, vault
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return false, err
 	}
-	if err := r.putValue(ctx, tenantUID, vaultUID, name, version, value); err != nil {
-		return false, err
-	}
-	if created == 0 {
-		created = r.nowUnix()
-	}
-	if updated == 0 {
-		updated = created
-	}
-	if tags == nil {
-		tags = map[string]string{}
-	}
+	version := randomVersion()
+	now := r.nowUnix()
 	meta := store.KeyVaultSecretVersion{
-		UID:         randomHex(16),
-		TenantUID:   tenantUID,
-		VaultUID:    vaultUID,
-		Name:        name,
-		Version:     version,
-		ContentType: contentType,
-		Tags:        tags,
-		Enabled:     enabled,
-		Created:     created,
-		Updated:     updated,
-		Nbf:         nbf,
-		Exp:         exp,
+		UID:       randomHex(16),
+		TenantUID: tenantUID,
+		VaultUID:  vaultUID,
+		Name:      name,
+		Version:   version,
+		Enabled:   true,
+		Created:   now,
+		Updated:   now,
 	}
-	if err := r.st.CreateKeyVaultSecretVersion(ctx, meta); err != nil {
+	if err := r.putSecretVersionAtomic(ctx, tenantUID, vaultUID, name, version, value, meta, false); err != nil {
 		return false, err
 	}
 	return true, nil

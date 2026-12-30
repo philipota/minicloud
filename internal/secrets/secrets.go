@@ -208,6 +208,45 @@ func (s *Service) Delete(ctx context.Context, tenantUID, ref string) error {
 	return nil
 }
 
+// SealSecret encrypts plaintext for ref (with AAD bound to tenant/ref/version 1)
+// and returns the row without storing it. The caller is responsible for
+// persisting it, typically as part of an atomic multi-row transaction.
+func (s *Service) SealSecret(ctx context.Context, tenantUID, scopeUID, ref string, plaintext []byte) (domain.Secret, error) {
+	uid, err := domain.NewUID()
+	if err != nil {
+		return domain.Secret{}, err
+	}
+	keyID, key := s.activeKey()
+	ciphertext, nonce, err := sealWithKey(key, plaintext, secretAAD(tenantUID, ref, 1))
+	if err != nil {
+		return domain.Secret{}, err
+	}
+	return domain.Secret{UID: uid, TenantUID: tenantUID, ScopeUID: scopeUID, Ref: ref, Version: 1, KeyID: keyID, Ciphertext: ciphertext, Nonce: nonce, CreatedAt: time.Now().UTC()}, nil
+}
+
+// RotateSecretSeal reads the existing row for ref and encrypts plaintext as its
+// next version, returning the updated row without storing it. The caller is
+// responsible for persisting it, typically as part of an atomic multi-row
+// transaction.
+func (s *Service) RotateSecretSeal(ctx context.Context, tenantUID, ref string, plaintext []byte) (domain.Secret, error) {
+	existing, err := s.store.GetSecretForTenant(ctx, tenantUID, ref)
+	if err != nil {
+		return domain.Secret{}, err
+	}
+	newVersion := existing.Version + 1
+	keyID, key := s.activeKey()
+	ciphertext, nonce, err := sealWithKey(key, plaintext, secretAAD(tenantUID, ref, newVersion))
+	if err != nil {
+		return domain.Secret{}, err
+	}
+	existing.Ciphertext = ciphertext
+	existing.Nonce = nonce
+	existing.KeyID = keyID
+	existing.Version = newVersion
+	existing.CreatedAt = time.Now().UTC()
+	return existing, nil
+}
+
 // Seal chiffre des données arbitraires avec la clé maîtresse (AES-256-GCM),
 // sans AAD. Rétrocompatible avec le format pré-keyring.
 func Seal(masterKey, plaintext []byte) (ciphertext, nonce []byte, err error) {

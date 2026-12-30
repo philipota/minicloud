@@ -3,6 +3,7 @@ package keyvault
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -254,5 +255,157 @@ func TestMigrateKeyVaultSnapshotsIdempotent(t *testing.T) {
 	}
 	if second.SecretsImported != 0 || len(second.Conflicts) != 0 {
 		t.Fatalf("second migrate not idempotent: %+v", second)
+	}
+}
+
+func TestImportCentralRefIdempotent(t *testing.T) {
+	repo, _, sec, _ := newTestRepo(t)
+	ctx := context.Background()
+	const tenant, vaultUID, vaultName = "t1", "vault-1", "orders"
+	if _, err := sec.Put(ctx, tenant, vaultUID, currentRef(vaultUID, "db-pass"), []byte("central-value")); err != nil {
+		t.Fatal(err)
+	}
+	imported, err := repo.importCentralRef(ctx, tenant, vaultUID, "db-pass", "central-value")
+	if err != nil || !imported {
+		t.Fatalf("first import=%v err=%v", imported, err)
+	}
+	imported, err = repo.importCentralRef(ctx, tenant, vaultUID, "db-pass", "central-value")
+	if err != nil || imported {
+		t.Fatalf("second import=%v err=%v want skipped", imported, err)
+	}
+	versions, err := repo.ListSecretVersions(ctx, tenant, vaultUID, vaultName, "https://vault.test", "db-pass")
+	if err != nil || len(versions) != 1 {
+		t.Fatalf("versions=%d err=%v want 1 (no duplicate on re-import)", len(versions), err)
+	}
+}
+
+func TestImportCentralRefConflictsOnDifferentExistingValue(t *testing.T) {
+	repo, _, sec, _ := newTestRepo(t)
+	ctx := context.Background()
+	const tenant, vaultUID = "t1", "vault-1"
+	if _, err := sec.Put(ctx, tenant, vaultUID, currentRef(vaultUID, "db-pass"), []byte("central-value")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.importCentralRef(ctx, tenant, vaultUID, "db-pass", "central-value"); err != nil {
+		t.Fatal(err)
+	}
+	// Re-import with a different value for the same name → conflict, no overwrite.
+	if _, err := repo.importCentralRef(ctx, tenant, vaultUID, "db-pass", "different-value"); !errors.Is(err, errMigrationConflict) {
+		t.Fatalf("expected conflict, got %v", err)
+	}
+	got, err := repo.GetSecretVersion(ctx, tenant, vaultUID, "orders", "https://vault.test", "db-pass", "")
+	if err != nil || got.Value != "central-value" {
+		t.Fatalf("value overwritten on conflict: %+v err=%v", got, err)
+	}
+}
+
+func setupSnapshotMigrationKey(t *testing.T, dir string) []byte {
+	t.Helper()
+	masterKey := make([]byte, 32)
+	for i := range masterKey {
+		masterKey[i] = byte(i + 1)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "keyvault"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "keyvault.key"), masterKey, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return masterKey
+}
+
+func TestMigrateSnapshotsNewestSnapshotDivergesFromCentral(t *testing.T) {
+	repo, st, sec, dir := newTestRepo(t)
+	ctx := context.Background()
+	const tenant, vaultUID, vaultName = "t1", "vault-1", "orders"
+	createKeyVaultResource(t, st, tenant, vaultUID, vaultName)
+	masterKey := setupSnapshotMigrationKey(t, dir)
+
+	// Oldest == central, but newest differs → must be reported as a conflict and
+	// must not silently overwrite the central value.
+	snapshot := SecretSnapshot{Version: 1, Secrets: []PersistedSecretVersion{
+		{Name: "db-pass", Version: "v1", Value: "old-value", Enabled: true},
+		{Name: "db-pass", Version: "v2", Value: "new-value", Enabled: true},
+	}}
+	if err := SaveSecretSnapshot(SnapshotPath(dir, tenant, vaultName), masterKey, snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sec.Put(ctx, tenant, vaultUID, currentRef(vaultUID, "db-pass"), []byte("old-value")); err != nil {
+		t.Fatal(err)
+	}
+
+	report, err := MigrateKeyVaultSnapshots(ctx, repo, dir)
+	if err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	if len(report.Conflicts) != 1 || report.Conflicts[0] != "db-pass" {
+		t.Fatalf("conflicts=%v want [db-pass]", report.Conflicts)
+	}
+	if _, err := repo.GetSecretVersion(ctx, tenant, vaultUID, vaultName, "https://vault.test", "db-pass", ""); err == nil {
+		t.Fatalf("divergent secret imported despite conflict")
+	}
+}
+
+func TestMigrateSnapshotsNewestMatchesCentral(t *testing.T) {
+	repo, st, sec, dir := newTestRepo(t)
+	ctx := context.Background()
+	const tenant, vaultUID, vaultName = "t1", "vault-1", "orders"
+	createKeyVaultResource(t, st, tenant, vaultUID, vaultName)
+	masterKey := setupSnapshotMigrationKey(t, dir)
+
+	// Newest == central, oldest differs → no conflict; all versions imported.
+	snapshot := SecretSnapshot{Version: 1, Secrets: []PersistedSecretVersion{
+		{Name: "db-pass", Version: "v1", Value: "old-value", Enabled: true},
+		{Name: "db-pass", Version: "v2", Value: "new-value", Enabled: true},
+	}}
+	if err := SaveSecretSnapshot(SnapshotPath(dir, tenant, vaultName), masterKey, snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sec.Put(ctx, tenant, vaultUID, currentRef(vaultUID, "db-pass"), []byte("new-value")); err != nil {
+		t.Fatal(err)
+	}
+
+	report, err := MigrateKeyVaultSnapshots(ctx, repo, dir)
+	if err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	if len(report.Conflicts) != 0 {
+		t.Fatalf("spurious conflicts: %v", report.Conflicts)
+	}
+	if report.SecretsImported != 2 {
+		t.Fatalf("imported=%d want 2", report.SecretsImported)
+	}
+	got, err := repo.GetSecretVersion(ctx, tenant, vaultUID, vaultName, "https://vault.test", "db-pass", "")
+	if err != nil || got.Value != "new-value" {
+		t.Fatalf("latest=%+v err=%v want new-value", got, err)
+	}
+}
+
+func TestRepositoryUpdateSecretVersionIfMatchConflict(t *testing.T) {
+	repo, _, _, _ := newTestRepo(t)
+	ctx := context.Background()
+	const tenant, vaultUID, vaultName = "t1", "vault-1", "orders"
+	const base = "https://vault.test"
+	b1, err := repo.PutSecretVersion(ctx, tenant, vaultUID, vaultName, base, "db-pass", SecretSetParameters{Value: strptr("v1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b2, err := repo.PutSecretVersion(ctx, tenant, vaultUID, vaultName, base, "db-pass", SecretSetParameters{Value: strptr("v2")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1 := versionOf(b1.ID)
+	v2 := versionOf(b2.ID)
+
+	if _, err := repo.UpdateSecretVersion(ctx, tenant, vaultUID, vaultName, base, "db-pass", v1, SecretUpdateParameters{IfMatch: v2}); err == nil {
+		t.Fatal("stale If-Match accepted")
+	} else {
+		var ke *Error
+		if !errors.As(err, &ke) || ke.Code != ErrorCodeConflict {
+			t.Fatalf("stale If-Match err=%v want Conflict", err)
+		}
+	}
+	if _, err := repo.UpdateSecretVersion(ctx, tenant, vaultUID, vaultName, base, "db-pass", v1, SecretUpdateParameters{IfMatch: v1, ContentType: strptr("text/plain")}); err != nil {
+		t.Fatalf("correct If-Match: %v", err)
 	}
 }
