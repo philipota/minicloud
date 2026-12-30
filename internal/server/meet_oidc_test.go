@@ -147,23 +147,38 @@ func TestMeetOIDCAdapterMintsOnlyExistingMeetingAndPreservesGuestLinks(t *testin
 		t.Fatalf("meet JWT claims=%+v err=%v", claims, err)
 	}
 
-	// An authenticated user cannot mint a JWT for an arbitrary unknown room.
-	unknown := followAuthorizeAndCallback(startMeet("room-never-created"))
-	if strings.Contains(unknown.Fragment, "jwt=") {
-		t.Fatalf("unknown room received a JWT: %s", unknown.String())
+	anonymous := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}
+
+	// An unknown room cannot start an OIDC flow, authenticated or not, and
+	// must never receive a guest redirect or JWT.
+	res, err = anonymous.Get(e.ts.URL + "/auth/meet?state=" + url.QueryEscape(meetState("room-never-created")))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.HasPrefix(unknown.String(), "https://meet.example.test/room-never-created#adapter=true") {
-		t.Fatalf("unknown room guest fallback=%s", unknown.String())
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusNotFound || res.Header.Get("Location") != "" {
+		t.Fatalf("unknown room auth/meet=%d location=%q", res.StatusCode, res.Header.Get("Location"))
+	}
+	res, err = browser.Get(e.ts.URL + "/auth/meet?state=" + url.QueryEscape(meetState("room-never-created")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusNotFound || res.Header.Get("Location") != "" {
+		t.Fatalf("authenticated unknown room auth/meet=%d location=%q", res.StatusCode, res.Header.Get("Location"))
 	}
 
-	// Without a MiniCloud session, prompt=none returns login_required and the
-	// adapter keeps the guest link working without minting a token.
-	anonymous := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}
+	// Without a MiniCloud session, prompt=none returns login_required; the
+	// room exists so the adapter issues a non-moderator guest JWT instead of
+	// falling back to an anonymous Jitsi guest domain.
 	res, err = anonymous.Get(e.ts.URL + "/auth/meet?state=" + url.QueryEscape(meetState(room)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = res.Body.Close()
+	if res.StatusCode != http.StatusFound {
+		t.Fatalf("anonymous auth/meet=%d", res.StatusCode)
+	}
 	loc, _ := url.Parse(res.Header.Get("Location"))
 	res, err = anonymous.Get(loc.String())
 	if err != nil {
@@ -180,7 +195,13 @@ func TestMeetOIDCAdapterMintsOnlyExistingMeetingAndPreservesGuestLinks(t *testin
 	}
 	_ = res.Body.Close()
 	guestLoc := res.Header.Get("Location")
-	if res.StatusCode != http.StatusFound || !strings.HasPrefix(guestLoc, "https://meet.example.test/"+room+"#") || strings.Contains(guestLoc, "jwt=") {
+	if res.StatusCode != http.StatusFound || !strings.HasPrefix(guestLoc, "https://meet.example.test/"+room+"#") || !strings.Contains(guestLoc, "jwt=") {
 		t.Fatalf("anonymous guest redirect=%d %q", res.StatusCode, guestLoc)
+	}
+	guestFragment, _ := url.Parse(guestLoc)
+	guestValues, _ := url.ParseQuery(guestFragment.Fragment)
+	guestClaims, err := adapter.VerifyMeetingJWT(strings.Trim(guestValues.Get("jwt"), `"`))
+	if err != nil || guestClaims.Room != room || guestClaims.Context.User == nil || guestClaims.Context.User.Moderator || !strings.HasPrefix(guestClaims.Context.User.ID, "guest-") {
+		t.Fatalf("guest JWT claims=%+v err=%v", guestClaims, err)
 	}
 }

@@ -188,6 +188,18 @@ func (s *Server) handleAuthMeet(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "tenant introuvable", http.StatusNotFound)
 		return
 	}
+	room := meetAuthRoomFromState(state)
+	if room == "" {
+		http.Error(w, "salle Jitsi invalide", http.StatusBadRequest)
+		return
+	}
+	// A room only exists after an authenticated portal API call created it.
+	// Never start an OIDC flow (or guest fallback) for an arbitrary room name:
+	// unauthenticated visitors must not be able to create Meet conferences.
+	if _, found, lookupErr := s.findSharedMeetingByRoom(r.Context(), ten.UID, room); lookupErr != nil || !found {
+		http.Error(w, "réunion introuvable ou expirée", http.StatusNotFound)
+		return
+	}
 	redirectURI := s.meetAuthRedirectURI(r)
 	if _, err := s.deps.Store.EnsureMeetClient(r.Context(), ten.UID, redirectURI); err != nil {
 		http.Error(w, "application OIDC Meet indisponible", http.StatusInternalServerError)
@@ -265,7 +277,41 @@ func (s *Server) handleAuthMeetCallback(w http.ResponseWriter, r *http.Request) 
 	}
 	baseURL := s.meetAuthBaseURL(r.Context(), ten)
 	redirectGuest := func(reason string) {
-		uri := meetAuthMeetingURI(baseURL, state, fields, "")
+		meeting, found, lookupErr := s.findSharedMeetingByRoom(r.Context(), ten.UID, room)
+		if lookupErr != nil || !found {
+			http.Error(w, "réunion introuvable ou expirée", http.StatusNotFound)
+			return
+		}
+		adapter, _, configured, cfgErr := s.resolveMeetAdapter()
+		if cfgErr != nil || !configured || adapter == nil {
+			http.Error(w, "service Meet indisponible", http.StatusServiceUnavailable)
+			return
+		}
+		expiresAt := meeting.ExpiresAt
+		if expiresAt.IsZero() || !expiresAt.After(time.Now().UTC()) {
+			http.Error(w, "réunion expirée", http.StatusNotFound)
+			return
+		}
+		// Existing-room guests receive a short-lived non-moderator JWT. The
+		// Jitsi deployment has no anonymous guest domain, so a token is
+		// required even for invited guests; unknown rooms never reach here.
+		guestUID, uidErr := domain.NewUID()
+		if uidErr != nil {
+			http.Error(w, "jeton invité indisponible", http.StatusServiceUnavailable)
+			return
+		}
+		jwt, _, jwtErr := adapter.IssueMeetingJWT(sharedservices.JitsiTokenRequest{
+			Room:         meeting.Room,
+			ExpiresAt:    expiresAt,
+			PrincipalUID: "guest-" + guestUID,
+			Name:         "Invité",
+			Moderator:    false,
+		})
+		if jwtErr != nil {
+			http.Error(w, "jeton invité indisponible", http.StatusServiceUnavailable)
+			return
+		}
+		uri := meetAuthMeetingURI(baseURL, state, fields, jwt)
 		if uri == "" {
 			http.Error(w, reason, http.StatusUnauthorized)
 			return

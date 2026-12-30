@@ -314,7 +314,7 @@ func PlatformContainerSpec(uid string, creds PlatformSecrets, cfg PlatformConfig
 		"XMPP_SERVER":                    "127.0.0.1",
 		"ENABLE_AUTH":                    "1",
 		"AUTH_TYPE":                      "jwt",
-		"ENABLE_GUESTS":                  "1",
+		"ENABLE_GUESTS":                  "0",
 		"ENABLE_SUBDOMAINS":              "0",
 		"ENABLE_XMPP_WEBSOCKET":          "1",
 		"JWT_APP_ID":                     "jitsi",
@@ -338,9 +338,10 @@ func PlatformContainerSpec(uid string, creds PlatformSecrets, cfg PlatformConfig
 	prosodyEnv["ENABLE_TRANSCRIPTIONS"] = "0"
 	prosodyEnv["ENABLE_IPV6"] = "0"
 	prosodyEnv["XMPP_MODULES"] = "minicloud_rooms,persistent_lobby,reservations"
-	// Guests join the standard guest.meet.jitsi VirtualHost without a JWT and
-	// are held in lobby by the room policy. Guests must never be able to
-	// modify room configuration (e.g. self-promote to moderator).
+	// There is no anonymous guest domain: every participant, including an
+	// invited guest, must present a room-scoped JWT minted by /auth/meet.
+	// Guests receive a non-moderator JWT only for an existing active room and
+	// are held in lobby by room policy; they can never self-promote.
 	prosodyEnv["XMPP_MUC_CONFIGURATION"] = "token_verification_require_token_for_moderation = true"
 	prosodySecretEnv := map[string]string{
 		"JWT_APP_SECRET":                creds.JWTSecret,

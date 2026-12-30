@@ -575,7 +575,7 @@ func TestPlatformContainerSpecJitsiSidecarsSecretsAndPorts(t *testing.T) {
 		t.Fatalf("prosody sidecar must use the shared non-root runtime user, got %q", prosody.User)
 	}
 	if prosody.Env["ENABLE_AUTH"] != "1" || prosody.Env["AUTH_TYPE"] != "jwt" ||
-		prosody.Env["ENABLE_GUESTS"] != "1" || prosody.Env["XMPP_GUEST_DOMAIN"] != "guest.meet.jitsi" ||
+		prosody.Env["ENABLE_GUESTS"] != "0" || prosody.Env["XMPP_GUEST_DOMAIN"] != "guest.meet.jitsi" ||
 		prosody.Env["JWT_APP_ID"] != "jitsi" || prosody.Env["JWT_ACCEPTED_ISSUERS"] != "minicloud" ||
 		prosody.Env["JWT_ACCEPTED_AUDIENCES"] != "jitsi" || prosody.Env["JWT_ALLOW_EMPTY"] != "false" ||
 		prosody.Env["ENABLE_LOBBY"] != "1" || prosody.Env["PROSODY_RESERVATION_ENABLED"] != "true" ||
@@ -597,7 +597,7 @@ func TestPlatformContainerSpecJitsiSidecarsSecretsAndPorts(t *testing.T) {
 	}
 	webSidecar := byName["web"]
 	if webSidecar.Env["PUBLIC_URL"] != "https://meet.minicloud.ar-philipot.fr" || webSidecar.Env["DISABLE_HTTPS"] != "1" ||
-		webSidecar.Env["ENABLE_GUESTS"] != "1" || webSidecar.Env["XMPP_GUEST_DOMAIN"] != "guest.meet.jitsi" ||
+		webSidecar.Env["ENABLE_GUESTS"] != "0" || webSidecar.Env["XMPP_GUEST_DOMAIN"] != "guest.meet.jitsi" ||
 		webSidecar.Env["XMPP_BOSH_URL_BASE"] != "http://127.0.0.1:5280" {
 		t.Fatalf("web env=%v", webSidecar.Env)
 	}
