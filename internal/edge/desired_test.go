@@ -348,6 +348,30 @@ func TestDesiredFromStoreAddsMessagingMQTTTLSStreamAndStreamingProfile(t *testin
 	}
 }
 
+func TestDesiredFromStorePublishesChatTURNSTLSStreamOn5349(t *testing.T) {
+	ts := newEdgeTestStore(t)
+	ts.addTenant(t, "acme")
+	opts := testDesiredOptions()
+	opts.InternalUpstreamHost = "169.254.1.2"
+	opts.ChatC2SForwardPort = 18093
+	opts.ChatBridgePort = DefaultCorvusXMPPBridgePort
+	opts.ChatTURNForwardPort = 18095
+	desired, err := DesiredFromStore(context.Background(), ts.st, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var turnStream *EdgeStream
+	for i := range desired.Streams {
+		if desired.Streams[i].IncomingPort == DefaultCorvusTURNSTLSContainerPort {
+			turnStream = &desired.Streams[i]
+		}
+	}
+	if turnStream == nil || turnStream.Host != "chat.minicloud.example.test" || !turnStream.TLS ||
+		turnStream.ForwardHost != "169.254.1.2" || turnStream.ForwardPort != 18095 || turnStream.BackendHost != "" {
+		t.Fatalf("chat TURN stream=%+v streams=%+v", turnStream, desired.Streams)
+	}
+}
+
 func TestDesiredFromStorePublishesChatDirectTLSStreamOn5223(t *testing.T) {
 	ts := newEdgeTestStore(t)
 	ts.addTenant(t, "acme")

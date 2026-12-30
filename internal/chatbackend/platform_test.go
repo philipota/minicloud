@@ -3,6 +3,7 @@ package chatbackend
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -100,10 +101,10 @@ func TestPlatformContainerSpecUsesOfficialSnikketStackAndInternalTLS(t *testing.
 		spec.Env["CHAT_DATA_DIR"] != "/snikket/minicloud" || spec.Env["CHAT_CLIENT_PORT"] != "5223" {
 		t.Fatalf("env=%v", spec.Env)
 	}
-	if len(spec.Ports) != 3 {
+	if len(spec.Ports) != 5 {
 		t.Fatalf("ports=%+v", spec.Ports)
 	}
-	api, web, c2s := spec.Ports[0], spec.Ports[1], spec.Ports[2]
+	api, web, c2s, turn, relay := spec.Ports[0], spec.Ports[1], spec.Ports[2], spec.Ports[3], spec.Ports[4]
 	if api.Name != "api" || api.ContainerPort != PlatformBackendContainerPort || api.HostPort != PlatformBackendHostPort || api.BindAddress != "127.0.0.1" || api.NoTLS {
 		t.Fatalf("api port=%+v", api)
 	}
@@ -112,6 +113,15 @@ func TestPlatformContainerSpecUsesOfficialSnikketStackAndInternalTLS(t *testing.
 	}
 	if c2s.Name != "c2s" || c2s.ContainerPort != 5223 || c2s.HostPort != PlatformC2SHostPort || c2s.BindAddress != "127.0.0.1" || !c2s.NoTLS || c2s.Protocol != "tcp" {
 		t.Fatalf("c2s port=%+v", c2s)
+	}
+	if turn.Name != "turn" || turn.ContainerPort != PlatformTURNContainerPort || turn.HostPort != PlatformTURNPlainHostPort ||
+		turn.BindAddress != "127.0.0.1" || !turn.NoTLS || turn.Protocol != "tcp" {
+		t.Fatalf("turn port=%+v", turn)
+	}
+	if relay.Name != "turn-relay" || relay.ContainerPort != PlatformTURNRelayMinPort || relay.ContainerPortEnd != PlatformTURNRelayMaxPort ||
+		relay.HostPort != PlatformTURNRelayMinPort || relay.HostPortEnd != PlatformTURNRelayMaxPort ||
+		relay.BindAddress != "0.0.0.0" || !relay.NoTLS || relay.Protocol != "udp" {
+		t.Fatalf("turn relay port=%+v", relay)
 	}
 	if len(spec.Volumes) != 2 || spec.Volumes[0].Name != "data" || spec.Volumes[0].ContainerPath != "/snikket" ||
 		spec.Volumes[1].Name != "certs" || spec.Volumes[1].ContainerPath != "/etc/prosody/certs" {
@@ -135,7 +145,11 @@ func TestPlatformContainerSpecUsesOfficialSnikketStackAndInternalTLS(t *testing.
 			t.Fatalf("snikket sidecar missing capability %s: %v", cap, snikket.Capabilities)
 		}
 	}
-	if snikket.Env["SNIKKET_DOMAIN"] != "chat.minicloud.ar-philipot.fr" || snikket.Env["SNIKKET_TWEAK_TURNSERVER"] != "0" {
+	if snikket.Env["SNIKKET_DOMAIN"] != "chat.minicloud.ar-philipot.fr" ||
+		snikket.Env["SNIKKET_TWEAK_TURNSERVER"] != "1" ||
+		snikket.Env["SNIKKET_TWEAK_TURNSERVER_PORT"] != "3478" ||
+		snikket.Env["SNIKKET_TWEAK_TURNSERVER_MIN_PORT"] != fmt.Sprintf("%d", PlatformTURNRelayMinPort) ||
+		snikket.Env["SNIKKET_TWEAK_TURNSERVER_MAX_PORT"] != fmt.Sprintf("%d", PlatformTURNRelayMaxPort) {
 		t.Fatalf("snikket env=%v", snikket.Env)
 	}
 	certDir := "/snikket/letsencrypt/live/chat.minicloud.ar-philipot.fr"
@@ -286,7 +300,7 @@ func TestPlatformManagerDeploysOnceAndPersistsUUIDWithoutSecrets(t *testing.T) {
 		t.Fatalf("pod name=%q", result.PodName)
 	}
 	if result.BackendURL != "https://127.0.0.1:18094" || result.WebTarget != "https://127.0.0.1:18092" ||
-		result.C2STargetPort != 18093 ||
+		result.C2STargetPort != 18093 || result.TURNTargetPort != PlatformTURNPlainHostPort ||
 		result.Domain != "chat.minicloud.ar-philipot.fr" || result.PublicURL != "https://chat.minicloud.ar-philipot.fr" ||
 		result.PortalURL != "https://chat.minicloud.ar-philipot.fr" ||
 		result.BearerToken == "" || !strings.HasSuffix(result.CAFile, "pki/trust-bundle.pem") {

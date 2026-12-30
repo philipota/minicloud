@@ -48,6 +48,20 @@ const (
 	PlatformC2SHostPort = 18093
 	// PlatformClientTLSPort is the public direct-TLS XMPP port (XEP-0368).
 	PlatformClientTLSPort = 5223
+	// PlatformTURNPlainHostPort is the loopback TCP port of the Snikket TURN
+	// plaintext listener. Corvus terminates public TURN TLS on port 5349 with
+	// the public ACME certificate and forwards plaintext TURN/TCP here.
+	PlatformTURNPlainHostPort = 18095
+	// PlatformTURNContainerPort is the coturn listening port inside the pod.
+	PlatformTURNContainerPort = 3478
+	// PlatformTURNTLSContainerPort is the public TURN-over-TLS port advertised
+	// to Snikket clients by Prosody XEP-0215 (terminated by Corvus).
+	PlatformTURNTLSContainerPort = 5349
+	// PlatformTURNRelayMinPort/PlatformTURNRelayMaxPort bound the UDP relay
+	// range used for Snikket audio/video calls. The range is published to the
+	// host and must be forwarded by the router NAT with identical ports.
+	PlatformTURNRelayMinPort = 49200
+	PlatformTURNRelayMaxPort = 49400
 	// PlatformSidecarBinaryPath is the shared minicloud-sidecar mount point.
 	PlatformSidecarBinaryPath = "/usr/local/bin/minicloud-sidecar"
 	// PlatformSecretRef stores the control-plane backend bearer token.
@@ -92,26 +106,30 @@ type PlatformConfig struct {
 	ProxyImage     string
 	CertificatePEM []byte
 	PrivateKeyPEM  []byte
+	// TURNInternalIP optionally pins the pod-local IP coturn maps to the
+	// public address for TURN relay candidates behind NAT.
+	TURNInternalIP string
 }
 
 // PlatformResult describes the deployed platform Chat pod to the control plane.
 type PlatformResult struct {
-	ResourceUID   string
-	PodName       string
-	BackendURL    string
-	CAFile        string
-	BearerToken   string `json:"-"`
-	Domain        string
-	PublicURL     string
-	PortalURL     string
-	WebTarget     string
-	C2STargetPort int
-	WebSocketURL  string
-	BOSHURL       string
-	WebURL        string
-	Deployed      bool
-	Skipped       bool
-	Running       bool
+	ResourceUID    string
+	PodName        string
+	BackendURL     string
+	CAFile         string
+	BearerToken    string `json:"-"`
+	Domain         string
+	PublicURL      string
+	PortalURL      string
+	WebTarget      string
+	C2STargetPort  int
+	TURNTargetPort int
+	WebSocketURL   string
+	BOSHURL        string
+	WebURL         string
+	Deployed       bool
+	Skipped        bool
+	Running        bool
 }
 
 type platformState struct {
@@ -155,6 +173,12 @@ func normalizePlatformConfig(cfg PlatformConfig) (PlatformConfig, error) {
 		return PlatformConfig{}, errors.New("chatbackend: email admin Snikket invalide")
 	}
 	cfg.AdminEmail = adminEmail
+	if ip := strings.TrimSpace(cfg.TURNInternalIP); ip != "" {
+		if net.ParseIP(ip) == nil {
+			return PlatformConfig{}, errors.New("chatbackend: IP interne TURN invalide")
+		}
+		cfg.TURNInternalIP = ip
+	}
 	if strings.TrimSpace(cfg.Image) == "" {
 		cfg.Image = images.SnikketServerStable
 	}
@@ -493,23 +517,27 @@ func PlatformContainerSpec(uid, backendToken, adminPassword, portalSecretKey str
 		Command:            []string{PlatformSidecarBinaryPath, "chat-backend"},
 		MountSidecarBinary: PlatformSidecarBinaryPath,
 		Env: map[string]string{
-			"CHAT_BACKEND_LISTEN":      fmt.Sprintf("127.0.0.1:%d", PlatformBackendContainerPort),
-			"CHAT_DATA_DIR":            "/snikket/minicloud",
-			"CHAT_DOMAIN":              cfg.Domain,
-			"CHAT_PUBLIC_URL":          cfg.PublicURL,
-			"CHAT_PORTAL_URL":          portalURL,
-			"CHAT_WEBSOCKET_URL":       wsURL,
-			"CHAT_BOSH_URL":            boshURL,
-			"CHAT_CLIENT_PORT":         fmt.Sprintf("%d", PlatformClientTLSPort),
-			"CHAT_PROSODY_URL":         "http://127.0.0.1:5280",
-			"CHAT_ADMIN_USERNAME":      defaultAdminUser,
-			"CHAT_PROSODYCTL":          "prosodyctl",
-			"SNIKKET_DOMAIN":           cfg.Domain,
-			"SNIKKET_ADMIN_EMAIL":      cfg.AdminEmail,
-			"SNIKKET_SITE_NAME":        "MiniCloud Chat",
-			"SNIKKET_UPDATE_CHECK":     "0",
-			"SNIKKET_TWEAK_TURNSERVER": "0",
-			"SNIKKET_TWEAK_IPV6":       "0",
+			"CHAT_BACKEND_LISTEN":                  fmt.Sprintf("127.0.0.1:%d", PlatformBackendContainerPort),
+			"CHAT_DATA_DIR":                        "/snikket/minicloud",
+			"CHAT_DOMAIN":                          cfg.Domain,
+			"CHAT_PUBLIC_URL":                      cfg.PublicURL,
+			"CHAT_PORTAL_URL":                      portalURL,
+			"CHAT_WEBSOCKET_URL":                   wsURL,
+			"CHAT_BOSH_URL":                        boshURL,
+			"CHAT_CLIENT_PORT":                     fmt.Sprintf("%d", PlatformClientTLSPort),
+			"CHAT_PROSODY_URL":                     "http://127.0.0.1:5280",
+			"CHAT_ADMIN_USERNAME":                  defaultAdminUser,
+			"CHAT_PROSODYCTL":                      "prosodyctl",
+			"SNIKKET_DOMAIN":                       cfg.Domain,
+			"SNIKKET_ADMIN_EMAIL":                  cfg.AdminEmail,
+			"SNIKKET_SITE_NAME":                    "MiniCloud Chat",
+			"SNIKKET_UPDATE_CHECK":                 "0",
+			"SNIKKET_TWEAK_TURNSERVER":             "1",
+			"SNIKKET_TWEAK_TURNSERVER_PORT":        fmt.Sprintf("%d", PlatformTURNContainerPort),
+			"SNIKKET_TWEAK_TURNSERVER_MIN_PORT":    fmt.Sprintf("%d", PlatformTURNRelayMinPort),
+			"SNIKKET_TWEAK_TURNSERVER_MAX_PORT":    fmt.Sprintf("%d", PlatformTURNRelayMaxPort),
+			"SNIKKET_TWEAK_TURNSERVER_INTERNAL_IP": strings.TrimSpace(cfg.TURNInternalIP),
+			"SNIKKET_TWEAK_IPV6":                   "0",
 		},
 		SecretEnv: map[string]string{
 			"CHAT_BACKEND_TOKEN":  backendToken,
@@ -527,6 +555,15 @@ func PlatformContainerSpec(uid, backendToken, adminPassword, portalSecretKey str
 			{
 				Name: "c2s", ContainerPort: PlatformC2SContainerPort,
 				HostPort: PlatformC2SHostPort, Protocol: "tcp", BindAddress: "127.0.0.1", NoTLS: true,
+			},
+			{
+				Name: "turn", ContainerPort: PlatformTURNContainerPort,
+				HostPort: PlatformTURNPlainHostPort, Protocol: "tcp", BindAddress: "127.0.0.1", NoTLS: true,
+			},
+			{
+				Name: "turn-relay", ContainerPort: PlatformTURNRelayMinPort, HostPort: PlatformTURNRelayMinPort,
+				ContainerPortEnd: PlatformTURNRelayMaxPort, HostPortEnd: PlatformTURNRelayMaxPort,
+				Protocol: "udp", BindAddress: "0.0.0.0", NoTLS: true,
 			},
 		},
 		Volumes: []cloudruntime.Volume{
@@ -547,7 +584,11 @@ func PlatformContainerSpec(uid, backendToken, adminPassword, portalSecretKey str
 					"SNIKKET_ADMIN_EMAIL":                   cfg.AdminEmail,
 					"SNIKKET_SITE_NAME":                     "MiniCloud Chat",
 					"SNIKKET_UPDATE_CHECK":                  "0",
-					"SNIKKET_TWEAK_TURNSERVER":              "0",
+					"SNIKKET_TWEAK_TURNSERVER":              "1",
+					"SNIKKET_TWEAK_TURNSERVER_PORT":         fmt.Sprintf("%d", PlatformTURNContainerPort),
+					"SNIKKET_TWEAK_TURNSERVER_MIN_PORT":     fmt.Sprintf("%d", PlatformTURNRelayMinPort),
+					"SNIKKET_TWEAK_TURNSERVER_MAX_PORT":     fmt.Sprintf("%d", PlatformTURNRelayMaxPort),
+					"SNIKKET_TWEAK_TURNSERVER_INTERNAL_IP":  strings.TrimSpace(cfg.TURNInternalIP),
 					"SNIKKET_TWEAK_IPV6":                    "0",
 					"SNIKKET_TWEAK_INTERNAL_HTTP_INTERFACE": "127.0.0.1",
 					"SNIKKET_TWEAK_INTERNAL_HTTP_PORT":      "5280",
@@ -701,19 +742,20 @@ func (m *PlatformManager) Ensure(ctx context.Context) (PlatformResult, error) {
 	}
 	portalURL, wsURL, boshURL := publicURLs(m.cfg.Domain, m.cfg.PublicURL)
 	result := PlatformResult{
-		ResourceUID:   uid,
-		PodName:       "minicloud-saas-global-chat-backend-" + shortID + "-pod",
-		BackendURL:    fmt.Sprintf("https://127.0.0.1:%d", PlatformBackendHostPort),
-		CAFile:        filepath.Join(m.cfg.StateDir, "pki", "trust-bundle.pem"),
-		BearerToken:   backendToken,
-		Domain:        m.cfg.Domain,
-		PublicURL:     m.cfg.PublicURL,
-		PortalURL:     portalURL,
-		WebTarget:     fmt.Sprintf("https://127.0.0.1:%d", PlatformWebHostPort),
-		C2STargetPort: PlatformC2SHostPort,
-		WebSocketURL:  wsURL,
-		BOSHURL:       boshURL,
-		WebURL:        portalURL + "/",
+		ResourceUID:    uid,
+		PodName:        "minicloud-saas-global-chat-backend-" + shortID + "-pod",
+		BackendURL:     fmt.Sprintf("https://127.0.0.1:%d", PlatformBackendHostPort),
+		CAFile:         filepath.Join(m.cfg.StateDir, "pki", "trust-bundle.pem"),
+		BearerToken:    backendToken,
+		Domain:         m.cfg.Domain,
+		PublicURL:      m.cfg.PublicURL,
+		PortalURL:      portalURL,
+		WebTarget:      fmt.Sprintf("https://127.0.0.1:%d", PlatformWebHostPort),
+		C2STargetPort:  PlatformC2SHostPort,
+		TURNTargetPort: PlatformTURNPlainHostPort,
+		WebSocketURL:   wsURL,
+		BOSHURL:        boshURL,
+		WebURL:         portalURL + "/",
 	}
 	if state.Fingerprint == fingerprint {
 		obs, observeErr := m.cfg.Runtime.Observe(ctx, uid)

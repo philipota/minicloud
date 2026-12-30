@@ -27,6 +27,7 @@ type DesiredOptions struct {
 	StreamBridgePort        int
 	ChatC2SForwardPort      int
 	ChatBridgePort          int
+	ChatTURNForwardPort     int
 	PublicIngressHTTPPort   int
 	PublicIngressHTTPSPort  int
 	PublicMQTTTLSListenPort int
@@ -318,6 +319,24 @@ func desiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions,
 					BackendHost: desired.InternalUpstream.Host, BackendPort: opts.ChatC2SForwardPort,
 					BackendServerName: host,
 				})
+				if opts.ChatTURNForwardPort < 0 || opts.ChatTURNForwardPort > 65535 {
+					return desired, fmt.Errorf("port TURN interne Chat invalide: %d", opts.ChatTURNForwardPort)
+				}
+				if opts.ChatTURNForwardPort > 0 {
+					if seenStreamPorts[DefaultCorvusTURNSTLSContainerPort] != "" {
+						return desired, fmt.Errorf("port stream TURN déjà utilisé")
+					}
+					seenStreamPorts[DefaultCorvusTURNSTLSContainerPort] = host
+					// Public TURN-over-TLS (XEP-0215 turns) is terminated by
+					// Corvus with the public ACME certificate for the Chat host
+					// and forwarded as plaintext TURN/TCP to the loopback-only
+					// coturn listener published by the Chat pod.
+					desired.Streams = append(desired.Streams, EdgeStream{
+						Host: host, IncomingPort: DefaultCorvusTURNSTLSContainerPort,
+						ForwardHost: desired.InternalUpstream.Host, ForwardPort: opts.ChatTURNForwardPort,
+						TLS: true,
+					})
+				}
 			}
 			seenHosts[host] = "plateforme"
 			kind := "platform"

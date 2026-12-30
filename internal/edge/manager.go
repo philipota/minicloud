@@ -54,6 +54,7 @@ type ManagerConfig struct {
 	ChatC2SPublicPort       int
 	ChatC2SForwardPort      int
 	ChatBridgePort          int
+	ChatTURNForwardPort     int
 	TrustedProxies          []string
 	StateDir                string
 	BackupRetention         int
@@ -233,6 +234,13 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 	}
 	if cfg.ChatC2SPublicPort < 0 || cfg.ChatC2SPublicPort > 65535 {
 		return nil, fmt.Errorf("edge: port public c2s Chat invalide: %d", cfg.ChatC2SPublicPort)
+	}
+	if cfg.ChatTURNForwardPort < 0 || cfg.ChatTURNForwardPort > 65535 {
+		return nil, fmt.Errorf("edge: port TURN interne Chat invalide: %d", cfg.ChatTURNForwardPort)
+	}
+	if cfg.ChatTURNForwardPort > 0 && (cfg.HTTPPort == DefaultCorvusTURNSTLSHostPort ||
+		cfg.HTTPSPort == DefaultCorvusTURNSTLSHostPort || cfg.MQTTTLSPort == DefaultCorvusTURNSTLSHostPort) {
+		return nil, fmt.Errorf("edge: port TURN public en conflit avec un autre port public")
 	}
 	if cfg.HTTPPort < 1024 || cfg.HTTPPort > 65535 || cfg.HTTPSPort < 1024 || cfg.HTTPSPort > 65535 || cfg.MQTTTLSPort < 1024 || cfg.MQTTTLSPort > 65535 {
 		return nil, fmt.Errorf("edge: ports publics invalides (http=%d https=%d mqtt-tls=%d); ports >= 1024 requis", cfg.HTTPPort, cfg.HTTPSPort, cfg.MQTTTLSPort)
@@ -417,10 +425,14 @@ func (m *Manager) EnsureRuntime(ctx context.Context) (RuntimeState, error) {
 			xmppClientPort = DefaultCorvusXMPPTLSHostPort
 		}
 	}
+	turnClientPort := 0
+	if m.cfg.TLSProvider == TLSTerminationCorvus && m.cfg.ChatTURNForwardPort > 0 {
+		turnClientPort = DefaultCorvusTURNSTLSHostPort
+	}
 	spec := CorvusContainerSpec(CorvusRuntimeConfig{
 		SetupToken: setupToken, Image: m.cfg.Image,
 		HTTPPort: m.cfg.HTTPPort, HTTPSPort: m.cfg.HTTPSPort,
-		MQTTTLSPort: m.cfg.MQTTTLSPort, XMPPClientPort: xmppClientPort, TLSProvider: m.cfg.TLSProvider,
+		MQTTTLSPort: m.cfg.MQTTTLSPort, XMPPClientPort: xmppClientPort, TURNClientPort: turnClientPort, TLSProvider: m.cfg.TLSProvider,
 		MQTTBridge: bridge, XMPPBridge: xmppBridge,
 	})
 	fingerprint := runtimeFingerprint(spec, setupToken)
@@ -512,6 +524,7 @@ func (m *Manager) Desired(ctx context.Context) (EdgeDesired, error) {
 		StreamBridgeHost: streamBridgeHost, StreamBridgePort: DefaultCorvusMQTTBridgePort,
 		ChatC2SForwardPort:      m.cfg.ChatC2SForwardPort,
 		ChatBridgePort:          m.cfg.ChatBridgePort,
+		ChatTURNForwardPort:     m.cfg.ChatTURNForwardPort,
 		PublicIngressHTTPPort:   outputPort(configPort(m.cfg.PublicIngressHTTPListen)),
 		PublicIngressHTTPSPort:  m.ingressPort,
 		PublicMQTTTLSListenPort: outputPort(configPort(m.cfg.PublicMQTTTLSListen)),

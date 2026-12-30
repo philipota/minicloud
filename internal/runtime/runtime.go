@@ -6,7 +6,11 @@ type Port struct {
 	Name          string `json:"name"`
 	ContainerPort int    `json:"containerPort"`
 	HostPort      int    `json:"hostPort,omitempty"`
-	Protocol      string `json:"protocol,omitempty"`
+	// ContainerPortEnd/HostPortEnd describe an inclusive fixed port range for
+	// workloads such as a TURN relay. Ranges are only supported on NoTLS ports.
+	ContainerPortEnd int    `json:"containerPortEnd,omitempty"`
+	HostPortEnd      int    `json:"hostPortEnd,omitempty"`
+	Protocol         string `json:"protocol,omitempty"`
 	// BindAddress is the host interface used when publishing the port. Empty
 	// keeps the safe default 127.0.0.1; public edge workloads may explicitly
 	// bind 0.0.0.0.

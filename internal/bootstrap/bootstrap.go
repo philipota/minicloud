@@ -612,7 +612,7 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 			PublicMQTTTLSListen: edge.DefaultPublicMQTTTLSListen,
 			TLSProvider:         cfg.TLSTermination, HTTPPort: cfg.EdgeHTTPPort, HTTPSPort: cfg.EdgeHTTPSPort, MQTTTLSPort: cfg.EdgeMQTTTLSPort,
 			ChatC2SPublicPort: edge.DefaultCorvusXMPPTLSHostPort, ChatC2SForwardPort: sharedChatC2SForwardPort(sharedRuntime),
-			ChatBridgePort: edge.DefaultCorvusXMPPBridgePort,
+			ChatBridgePort: edge.DefaultCorvusXMPPBridgePort, ChatTURNForwardPort: sharedChatTURNForwardPort(sharedRuntime),
 			TrustedProxies: cfg.EdgeTrustedProxies, StateDir: stateDir,
 		})
 		if err != nil {
@@ -700,7 +700,7 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 			PublicMQTTTLSListen: edge.DefaultPublicMQTTTLSListen,
 			TLSProvider:         cfg.TLSTermination, HTTPPort: cfg.EdgeHTTPPort, HTTPSPort: cfg.EdgeHTTPSPort, MQTTTLSPort: cfg.EdgeMQTTTLSPort,
 			ChatC2SPublicPort: edge.DefaultCorvusXMPPTLSHostPort, ChatC2SForwardPort: sharedChatC2SForwardPort(sharedRuntime),
-			ChatBridgePort: edge.DefaultCorvusXMPPBridgePort,
+			ChatBridgePort: edge.DefaultCorvusXMPPBridgePort, ChatTURNForwardPort: sharedChatTURNForwardPort(sharedRuntime),
 			TrustedProxies: cfg.EdgeTrustedProxies, StateDir: stateDir,
 		})
 		if err != nil {

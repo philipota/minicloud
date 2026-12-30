@@ -80,6 +80,25 @@ func ValidateServiceSpec(spec ServiceSpec) error {
 				return fmt.Errorf("adresse d'écoute de port invalide: %q", port.BindAddress)
 			}
 		}
+		if port.ContainerPortEnd == 0 && port.HostPortEnd == 0 {
+			continue
+		}
+		if !port.NoTLS {
+			return fmt.Errorf("port %q: plage de ports réservée aux ports NoTLS", port.Name)
+		}
+		if port.ContainerPort <= 0 || port.ContainerPortEnd <= port.ContainerPort || port.ContainerPortEnd > 65535 {
+			return fmt.Errorf("port %q: plage de ports conteneur invalide", port.Name)
+		}
+		if port.HostPort <= 0 || port.HostPortEnd <= port.HostPort || port.HostPortEnd > 65535 {
+			return fmt.Errorf("port %q: plage de ports hôte invalide", port.Name)
+		}
+		if port.ContainerPortEnd-port.ContainerPort > 1023 || port.ContainerPortEnd-port.ContainerPort != port.HostPortEnd-port.HostPort {
+			return fmt.Errorf("port %q: plage de ports invalide (max 1024 ports, tailles hôte/conteneur identiques)", port.Name)
+		}
+		proto := strings.ToLower(strings.TrimSpace(port.Protocol))
+		if proto != "udp" && proto != "tcp" {
+			return fmt.Errorf("port %q: protocole de plage invalide %q", port.Name, port.Protocol)
+		}
 	}
 	for _, capability := range spec.Capabilities {
 		if !capabilityRE.MatchString(strings.TrimSpace(capability)) {

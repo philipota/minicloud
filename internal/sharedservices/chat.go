@@ -15,12 +15,13 @@ import (
 // external ID is never reused as a JID. PublicURL and WebTarget describe the
 // public chat front and the pod-local web target routed by the ingress.
 type ChatConfig struct {
-	HTTP          HTTPOptions
-	Domain        string
-	PublicURL     string
-	PortalURL     string
-	WebTarget     string
-	C2STargetPort int
+	HTTP           HTTPOptions
+	Domain         string
+	PublicURL      string
+	PortalURL      string
+	WebTarget      string
+	C2STargetPort  int
+	TURNTargetPort int
 }
 
 // ChatAdapter provisioning contract:
@@ -31,12 +32,13 @@ type ChatConfig struct {
 //	POST   /accounts/{externalID}/credential issue/rotate application credential
 //	GET    /health                         reconcile/health probe
 type ChatAdapter struct {
-	svc           *httpService
-	domain        string
-	publicURL     string
-	portalURL     string
-	webTarget     string
-	c2sTargetPort int
+	svc            *httpService
+	domain         string
+	publicURL      string
+	portalURL      string
+	webTarget      string
+	c2sTargetPort  int
+	turnTargetPort int
 }
 
 func NewChatAdapter(cfg ChatConfig) (*ChatAdapter, error) {
@@ -78,7 +80,10 @@ func NewChatAdapter(cfg ChatConfig) (*ChatAdapter, error) {
 	if cfg.C2STargetPort < 0 || cfg.C2STargetPort > 65535 {
 		return nil, errors.New("chat: port c2s cible invalide")
 	}
-	return &ChatAdapter{svc: svc, domain: normalizedDomain, publicURL: publicURL, portalURL: portalURL, webTarget: webTarget, c2sTargetPort: cfg.C2STargetPort}, nil
+	if cfg.TURNTargetPort < 0 || cfg.TURNTargetPort > 65535 {
+		return nil, errors.New("chat: port TURN cible invalide")
+	}
+	return &ChatAdapter{svc: svc, domain: normalizedDomain, publicURL: publicURL, portalURL: portalURL, webTarget: webTarget, c2sTargetPort: cfg.C2STargetPort, turnTargetPort: cfg.TURNTargetPort}, nil
 }
 
 func (a *ChatAdapter) ServiceID() string { return ServiceChat }
@@ -95,6 +100,10 @@ func (a *ChatAdapter) WebTarget() string { return a.webTarget }
 // direct-TLS c2s listener used by the Corvus TLS re-origination bridge, or zero
 // when not tracked.
 func (a *ChatAdapter) C2STargetPort() int { return a.c2sTargetPort }
+
+// TURNTargetPort returns the pod-local loopback plaintext TURN/TCP port used
+// by the Corvus public TURN-over-TLS termination stream, or zero when absent.
+func (a *ChatAdapter) TURNTargetPort() int { return a.turnTargetPort }
 
 func (a *ChatAdapter) jid(account Account) (string, error) {
 	return chatjid.CanonicalJID(account.ExternalID, a.domain)

@@ -184,13 +184,21 @@ func renderUnit(cfg unitConfig) (string, error) {
 			if proto == "" {
 				proto = "tcp"
 			}
-			targetPort := p.ContainerPort
-			if cfg.TLSEnabled && !p.NoTLS {
-				targetPort = tlssidecar.DefaultFirstPort + i
-			}
 			bindAddress := strings.TrimSpace(p.BindAddress)
 			if bindAddress == "" {
 				bindAddress = "127.0.0.1"
+			}
+			if p.ContainerPortEnd > 0 || p.HostPortEnd > 0 {
+				if p.ContainerPortEnd <= p.ContainerPort || p.HostPortEnd <= hostPort {
+					return "", fmt.Errorf("plage de ports invalide pour %q", p.Name)
+				}
+				podArgs = append(podArgs, "--publish", fmt.Sprintf("%s:%d-%d:%d-%d/%s",
+					bindAddress, hostPort, p.HostPortEnd, p.ContainerPort, p.ContainerPortEnd, proto))
+				continue
+			}
+			targetPort := p.ContainerPort
+			if cfg.TLSEnabled && !p.NoTLS {
+				targetPort = tlssidecar.DefaultFirstPort + i
 			}
 			podArgs = append(podArgs, "--publish", fmt.Sprintf("%s:%d:%d/%s", bindAddress, hostPort, targetPort, proto))
 		}

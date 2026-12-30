@@ -29,6 +29,10 @@ const (
 	// used to terminate public direct-TLS XMPP (XEP-0368) for MiniCloud Chat.
 	DefaultCorvusXMPPTLSContainerPort = 5223
 	DefaultCorvusXMPPTLSHostPort      = 5223
+	// DefaultCorvusTURNSTLSContainerPort is the Corvus stream listener port
+	// used to terminate public TURN-over-TLS for Snikket audio/video calls.
+	DefaultCorvusTURNSTLSContainerPort = 5349
+	DefaultCorvusTURNSTLSHostPort      = 5349
 	// DefaultCorvusMQTTBridgePort is the pod-local plaintext listener used by
 	// the L4 bridge that re-originates internal-CA TLS towards the messaging
 	// broker sidecar in Corvus termination mode.
@@ -80,6 +84,7 @@ type CorvusRuntimeConfig struct {
 	HTTPSPort      int
 	MQTTTLSPort    int
 	XMPPClientPort int
+	TURNClientPort int
 	TLSProvider    string
 	MQTTBridge     *CorvusMQTTBridgeConfig
 	XMPPBridge     *CorvusMQTTBridgeConfig
@@ -147,6 +152,12 @@ func CorvusContainerSpec(cfg CorvusRuntimeConfig) cloudruntime.ServiceSpec {
 		ports = append(ports, cloudruntime.Port{
 			Name: "xmpp-client", ContainerPort: DefaultCorvusXMPPTLSContainerPort,
 			HostPort: cfg.XMPPClientPort, Protocol: "tcp", BindAddress: "0.0.0.0",
+		})
+	}
+	if cfg.TURNClientPort > 0 {
+		ports = append(ports, cloudruntime.Port{
+			Name: "turns-client", ContainerPort: DefaultCorvusTURNSTLSContainerPort,
+			HostPort: cfg.TURNClientPort, Protocol: "tcp", BindAddress: "0.0.0.0",
 		})
 	}
 	spec := cloudruntime.ServiceSpec{

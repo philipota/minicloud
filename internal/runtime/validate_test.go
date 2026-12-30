@@ -225,3 +225,30 @@ func TestValidateImageRefRequiresSHA256Digest(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateServiceSpecPortRange(t *testing.T) {
+	base := ServiceSpec{
+		ResourceUID: "0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d",
+		Image:       "docker.io/library/postgres:17@sha256:" + strings.Repeat("a", 64),
+		Ports: []Port{{
+			Name: "relay", ContainerPort: 49200, ContainerPortEnd: 49400,
+			HostPort: 49200, HostPortEnd: 49400, Protocol: "udp", BindAddress: "0.0.0.0", NoTLS: true,
+		}},
+	}
+	if err := ValidateServiceSpec(base); err != nil {
+		t.Fatalf("valid UDP range rejected: %v", err)
+	}
+	for name, mutate := range map[string]func(*ServiceSpec){
+		"notls":        func(s *ServiceSpec) { s.Ports[0].NoTLS = false },
+		"size":         func(s *ServiceSpec) { s.Ports[0].HostPortEnd = 49300 },
+		"too-large":    func(s *ServiceSpec) { s.Ports[0].ContainerPortEnd = 50250; s.Ports[0].HostPortEnd = 50250 },
+		"bad-protocol": func(s *ServiceSpec) { s.Ports[0].Protocol = "sctp" },
+	} {
+		spec := base
+		spec.Ports = append([]Port(nil), base.Ports...)
+		mutate(&spec)
+		if err := ValidateServiceSpec(spec); err == nil {
+			t.Fatalf("invalid range %s accepted", name)
+		}
+	}
+}

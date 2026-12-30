@@ -538,3 +538,23 @@ func TestRenderUnitRootlessRootAppSidecarsUseMappedContainerUID(t *testing.T) {
 		t.Fatalf("expected sidecars and app containers to use 0:0:\n%s", unit)
 	}
 }
+
+func TestRenderUnitPublishesUDPPortRange(t *testing.T) {
+	spec := fullUnitSpec()
+	spec.Ports = append(spec.Ports, cloudruntime.Port{
+		Name: "turn-relay", ContainerPort: 49200, ContainerPortEnd: 49400,
+		HostPort: 49200, HostPortEnd: 49400, Protocol: "udp", BindAddress: "0.0.0.0", NoTLS: true,
+	})
+	uid, gid := parseUserSpec(spec.User, 1001, 1001)
+	unit, err := renderUnit(unitConfig{
+		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: true, UID: uid, GID: gid,
+		HostPorts: map[string]int{"postgres": 15000, "turn-relay": 49200}, EnvFile: "/state/env",
+		FilesDir: "/state/files", DataDir: "/state/data", Secrets: buildSecretPlan(spec.ResourceUID, spec),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(unit, "--publish 0.0.0.0:49200-49400:49200-49400/udp") {
+		t.Fatalf("unit missing UDP relay range publish:\n%s", unit)
+	}
+}

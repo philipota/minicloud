@@ -906,3 +906,51 @@ func TestEdgeManagerEnsureRuntimeWiresMQTTBridgeOnlyInCorvusMode(t *testing.T) {
 		t.Fatalf("minicloud passthrough ports=%+v", rt2.lastSpec.Ports)
 	}
 }
+
+func TestEdgeManagerPublishesChatTURNSTLS5349WithoutBridge(t *testing.T) {
+	ctx := context.Background()
+	cfg, rt, _, _ := testManagerConfig(t)
+	cfg.Runtime = hostLoopbackRuntime{fakeRuntime: rt, host: cloudruntime.RootlessHostLoopbackAddr}
+	cfg.ChatC2SPublicPort = DefaultCorvusXMPPTLSHostPort
+	cfg.ChatC2SForwardPort = 18093
+	cfg.ChatBridgePort = DefaultCorvusXMPPBridgePort
+	cfg.ChatTURNForwardPort = 18095
+	cfg.PublicURL = "https://minicloud.example.test"
+	mgr, err := NewManager(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	desired, err := mgr.Desired(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, stream := range desired.Streams {
+		if stream.IncomingPort == DefaultCorvusTURNSTLSContainerPort {
+			found = stream.Host == "chat.minicloud.example.test" && stream.TLS &&
+				stream.ForwardHost == cloudruntime.RootlessHostLoopbackAddr && stream.ForwardPort == 18095 &&
+				stream.BackendHost == ""
+		}
+	}
+	if !found {
+		t.Fatalf("TURN-over-TLS stream missing/invalid: %+v", desired.Streams)
+	}
+	if _, err := mgr.EnsureRuntime(ctx); err != nil {
+		t.Fatal(err)
+	}
+	portFound := false
+	for _, p := range rt.lastSpec.Ports {
+		if p.Name == "turns-client" && p.ContainerPort == DefaultCorvusTURNSTLSContainerPort &&
+			p.HostPort == DefaultCorvusTURNSTLSHostPort && p.Protocol == "tcp" && p.BindAddress == "0.0.0.0" {
+			portFound = true
+		}
+	}
+	if !portFound {
+		t.Fatalf("Corvus spec missing 5349 turns-client port: %+v", rt.lastSpec.Ports)
+	}
+	for _, bridge := range rt.lastSpec.TCPTLSBridges {
+		if bridge.Name != "xmpp" {
+			t.Fatalf("unexpected TURN bridge (must forward plaintext TURN to loopback): %+v", rt.lastSpec.TCPTLSBridges)
+		}
+	}
+}
