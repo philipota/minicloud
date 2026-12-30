@@ -162,6 +162,19 @@ func humaPathParams(path string) []*huma.Param {
 	return params
 }
 
+func (s *Server) handleOpenAPIYAML(w http.ResponseWriter, r *http.Request) {
+	s.syncLegacyOpenAPI()
+	s.humaMu.Lock()
+	raw, err := s.humaV1.OpenAPI().YAML()
+	s.humaMu.Unlock()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal_error", "OpenAPI indisponible", nil)
+		return
+	}
+	w.Header().Set("Content-Type", "application/openapi+yaml")
+	_, _ = w.Write(raw)
+}
+
 func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
 	s.syncLegacyOpenAPI()
 	s.humaMu.Lock()

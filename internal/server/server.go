@@ -458,6 +458,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/transit/decrypt", s.auth(s.handleTransitDecrypt))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/transit/rewrap", s.auth(s.handleTransitRewrap))
 	s.mux.HandleFunc("GET /api/v1/openapi.json", s.handleOpenAPI)
+	s.mux.HandleFunc("GET /api/v1/openapi.yaml", s.handleOpenAPIYAML)
 	s.mux.HandleFunc("POST /api/v1/auth/token", s.handleAuthToken)
 	s.mux.HandleFunc("POST /api/v1/setup", s.handleSetup)
 	s.mux.HandleFunc("GET /api/v1/me", s.auth(s.handleMe))

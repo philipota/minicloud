@@ -72,3 +72,19 @@ func TestAPIDocsServesSelfHostedSwaggerUIAndVersionSelector(t *testing.T) {
 		t.Fatalf("swagger asset status=%d", respAsset.StatusCode)
 	}
 }
+
+func TestHumaOpenAPIServesYAML(t *testing.T) {
+	e := newEnv(t)
+	resp, err := http.Get(e.ts.URL + "/api/v1/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("openapi yaml status=%d", resp.StatusCode)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(string(raw), "openapi: 3.1.0") {
+		t.Fatalf("unexpected yaml: %s", string(raw[:min(len(raw), 120)]))
+	}
+}
