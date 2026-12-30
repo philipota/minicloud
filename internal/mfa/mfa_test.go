@@ -126,6 +126,69 @@ func totpCodeForTest(secret string, at time.Time) (string, int64, error) {
 	return auth.TOTPCodeAt(secret, at, 6, 30, 1)
 }
 
+func TestPendingTOTPSetupExpiryRejectsConfirmation(t *testing.T) {
+	ctx := context.Background()
+	svc, st, _, _ := newMFATest(t)
+	u, err := st.UpsertUserBySubject(ctx, "t1", "carol", "carol@example.test", "Carol", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, _, err := svc.SetupTOTP(ctx, "t1", u.UID, "carol@example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A valid code is rejected once the pending setup window has elapsed.
+	expired := time.Now().UTC().Add(pendingSetupTTL + time.Minute)
+	code, _, _ := totpCodeForTest(secret, expired)
+	if _, err := svc.ConfirmTOTP(ctx, "t1", u.UID, code, expired); !errors.Is(err, ErrSetupExpired) {
+		t.Fatalf("expired setup confirm err=%v, want ErrSetupExpired", err)
+	}
+	// A fresh setup re-arms the window and confirms successfully.
+	secret2, _, err := svc.SetupTOTP(ctx, "t1", u.UID, "carol@example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code2, _, _ := totpCodeForTest(secret2, time.Unix(120, 0).UTC())
+	if _, err := svc.ConfirmTOTP(ctx, "t1", u.UID, code2, time.Unix(120, 0).UTC()); err != nil {
+		t.Fatalf("fresh confirm err=%v", err)
+	}
+	status, _ := svc.Status(ctx, "t1", u.UID)
+	if !status.Confirmed {
+		t.Fatalf("fresh confirm did not enable MFA: %+v", status)
+	}
+}
+
+func TestSetupTOTPDoesNotResetVerifyRateLimit(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, uid := newMFATest(t)
+	secret, _, err := svc.SetupTOTP(ctx, "t1", uid, "alice@example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Unix(600, 0).UTC()
+	code, _, _ := totpCodeForTest(secret, base)
+	if _, err := svc.ConfirmTOTP(ctx, "t1", uid, code, base); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < maxMFAAttempts; i++ {
+		if ok, err := svc.Verify(ctx, "t1", uid, "000000", base); ok || !errors.Is(err, ErrInvalidCode) {
+			t.Fatalf("attempt %d ok=%v err=%v", i, ok, err)
+		}
+	}
+	nextCode, _, _ := totpCodeForTest(secret, base.Add(30*time.Second))
+	if ok, err := svc.Verify(ctx, "t1", uid, nextCode, base.Add(30*time.Second)); ok || !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("locked valid code ok=%v err=%v", ok, err)
+	}
+	// Re-invoking setup must not clear the verify counter.
+	if _, _, err := svc.SetupTOTP(ctx, "t1", uid, "alice@example.test"); !errors.Is(err, ErrAlreadyEnabled) {
+		t.Fatalf("setup on confirmed user err=%v", err)
+	}
+	laterCode, _, _ := totpCodeForTest(secret, base.Add(60*time.Second))
+	if ok, err := svc.Verify(ctx, "t1", uid, laterCode, base.Add(60*time.Second)); ok || !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("verify rate limit reset by setup ok=%v err=%v", ok, err)
+	}
+}
+
 func TestMFARateLimiterBlocksBruteForceAndResets(t *testing.T) {
 	ctx := context.Background()
 	svc, _, _, uid := newMFATest(t)
@@ -170,5 +233,38 @@ func TestMFARateLimiterBlocksBruteForceAndResets(t *testing.T) {
 	code2, _, _ := totpCodeForTest(secret2, base)
 	if _, err := svc.ConfirmTOTP(ctx, "t1", uid2.UID, code2, base); !errors.Is(err, ErrRateLimited) {
 		t.Fatalf("confirm locked err=%v", err)
+	}
+}
+
+func TestRegenerateRecoveryCodesInvalidatesOldCodes(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, uid := newMFATest(t)
+	secret, _, err := svc.SetupTOTP(ctx, "t1", uid, "alice@example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Unix(600, 0).UTC()
+	code, _, _ := totpCodeForTest(secret, base)
+	oldCodes, err := svc.ConfirmTOTP(ctx, "t1", uid, code, base)
+	if err != nil || len(oldCodes) != 10 {
+		t.Fatalf("confirm codes=%d err=%v", len(oldCodes), err)
+	}
+	// Regenerate with the next TOTP step; the active TOTP secret is untouched.
+	code2, _, _ := totpCodeForTest(secret, base.Add(30*time.Second))
+	newCodes, err := svc.RegenerateRecoveryCodes(ctx, "t1", uid, code2, base.Add(30*time.Second))
+	if err != nil || len(newCodes) != 10 {
+		t.Fatalf("regen codes=%d err=%v", len(newCodes), err)
+	}
+	// The old recovery codes are invalidated.
+	if ok, err := svc.Verify(ctx, "t1", uid, oldCodes[0], base.Add(60*time.Second)); ok || !errors.Is(err, ErrInvalidCode) {
+		t.Fatalf("old recovery code accepted after regen ok=%v err=%v", ok, err)
+	}
+	// The new recovery codes still work and the TOTP secret is not expired.
+	if ok, err := svc.Verify(ctx, "t1", uid, newCodes[0], base.Add(60*time.Second)); err != nil || !ok {
+		t.Fatalf("new recovery code rejected ok=%v err=%v", ok, err)
+	}
+	code3, _, _ := totpCodeForTest(secret, base.Add(90*time.Second))
+	if ok, err := svc.Verify(ctx, "t1", uid, code3, base.Add(90*time.Second)); err != nil || !ok {
+		t.Fatalf("totp rejected after recovery regen ok=%v err=%v", ok, err)
 	}
 }

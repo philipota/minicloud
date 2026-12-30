@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/philipota/minicloud/internal/auth"
 	"github.com/philipota/minicloud/internal/domain"
 )
 
@@ -51,6 +52,53 @@ func setupDBStudioFixture(t *testing.T, e *testEnv) domain.Resource {
 		t.Fatal(err)
 	}
 	return res
+}
+
+func TestDBStudioClientSecretRotationUpdatesHashAndSecretRef(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	pu, _ := domain.NewUID()
+	proj := domain.Project{UID: pu, TenantUID: e.ten.UID, Name: "homelab"}
+	if err := e.st.CreateProject(ctx, proj); err != nil {
+		t.Fatal(err)
+	}
+	gu, _ := domain.NewUID()
+	grp := domain.ResourceGroup{UID: gu, ProjectUID: pu, Name: "data"}
+	if err := e.st.CreateResourceGroup(ctx, grp); err != nil {
+		t.Fatal(err)
+	}
+	ru, _ := domain.NewUID()
+	secretRef := "secret://" + ru + "/oidcClientSecret"
+	res := domain.Resource{
+		UID: ru, ID: domain.CanonicalResourceID(e.ten.Name, proj.Name, grp.Name, "dbstudio", "studio", "dbstudio"),
+		Name: "dbstudio", Provider: "dbstudio", Type: "studio", APIVersion: "v1",
+		Tenant: e.ten.Name, TenantUID: e.ten.UID, Project: proj.Name, ProjectUID: pu,
+		ResourceGroup: grp.Name, GroupUID: gu, Location: "local", Plan: "small",
+		Spec:       json.RawMessage(`{"governanceDatabase":"homelab"}`),
+		SecretRefs: map[string]string{"oidcClientSecret": secretRef},
+	}
+	if err := e.st.CreateResource(ctx, res); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.sec.Put(ctx, e.ten.UID, ru, secretRef, []byte("old-oidc-secret")); err != nil {
+		t.Fatal(err)
+	}
+	st, rotated, _ := e.do("POST", "/api/v1/tenants/acme/dbstudio/client-secret", e.ownerToken, nil, nil)
+	if st != 200 || dbstudioString(rotated, "clientSecret") == "" || rotated["clientId"] != "minicloud-dbstudio" {
+		t.Fatalf("client secret rotation status=%d body=%v", st, rotated)
+	}
+	clientSecret := dbstudioString(rotated, "clientSecret")
+	got, err := e.sec.Reveal(ctx, e.ten.UID, secretRef)
+	if err != nil || string(got) != clientSecret {
+		t.Fatalf("secretRef not rotated: got=%q err=%v want=%q", got, err, clientSecret)
+	}
+	client, err := e.st.GetOAuthClient(ctx, e.ten.UID, "minicloud-dbstudio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !auth.VerifySecret(client.SecretHash, clientSecret) {
+		t.Fatalf("oauth client hash does not match rotated secret")
+	}
 }
 
 func TestDBStudioConfigSecretAndPermissions(t *testing.T) {

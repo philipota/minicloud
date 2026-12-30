@@ -79,6 +79,11 @@ func Revision(v int64) predicate.PrincipalMFA {
 	return predicate.PrincipalMFA(sql.FieldEQ(FieldRevision, v))
 }
 
+// ExpiresAt applies equality check predicate on the "expires_at" field. It's identical to ExpiresAtEQ.
+func ExpiresAt(v time.Time) predicate.PrincipalMFA {
+	return predicate.PrincipalMFA(sql.FieldEQ(FieldExpiresAt, v))
+}
+
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
 func CreatedAt(v time.Time) predicate.PrincipalMFA {
 	return predicate.PrincipalMFA(sql.FieldEQ(FieldCreatedAt, v))
@@ -317,6 +322,56 @@ func RevisionLT(v int64) predicate.PrincipalMFA {
 // RevisionLTE applies the LTE predicate on the "revision" field.
 func RevisionLTE(v int64) predicate.PrincipalMFA {
 	return predicate.PrincipalMFA(sql.FieldLTE(FieldRevision, v))
+}
+
+// ExpiresAtEQ applies the EQ predicate on the "expires_at" field.
+func ExpiresAtEQ(v time.Time) predicate.PrincipalMFA {
+	return predicate.PrincipalMFA(sql.FieldEQ(FieldExpiresAt, v))
+}
+
+// ExpiresAtNEQ applies the NEQ predicate on the "expires_at" field.
+func ExpiresAtNEQ(v time.Time) predicate.PrincipalMFA {
+	return predicate.PrincipalMFA(sql.FieldNEQ(FieldExpiresAt, v))
+}
+
+// ExpiresAtIn applies the In predicate on the "expires_at" field.
+func ExpiresAtIn(vs ...time.Time) predicate.PrincipalMFA {
+	return predicate.PrincipalMFA(sql.FieldIn(FieldExpiresAt, vs...))
+}
+
+// ExpiresAtNotIn applies the NotIn predicate on the "expires_at" field.
+func ExpiresAtNotIn(vs ...time.Time) predicate.PrincipalMFA {
+	return predicate.PrincipalMFA(sql.FieldNotIn(FieldExpiresAt, vs...))
+}
+
+// ExpiresAtGT applies the GT predicate on the "expires_at" field.
+func ExpiresAtGT(v time.Time) predicate.PrincipalMFA {
+	return predicate.PrincipalMFA(sql.FieldGT(FieldExpiresAt, v))
+}
+
+// ExpiresAtGTE applies the GTE predicate on the "expires_at" field.
+func ExpiresAtGTE(v time.Time) predicate.PrincipalMFA {
+	return predicate.PrincipalMFA(sql.FieldGTE(FieldExpiresAt, v))
+}
+
+// ExpiresAtLT applies the LT predicate on the "expires_at" field.
+func ExpiresAtLT(v time.Time) predicate.PrincipalMFA {
+	return predicate.PrincipalMFA(sql.FieldLT(FieldExpiresAt, v))
+}
+
+// ExpiresAtLTE applies the LTE predicate on the "expires_at" field.
+func ExpiresAtLTE(v time.Time) predicate.PrincipalMFA {
+	return predicate.PrincipalMFA(sql.FieldLTE(FieldExpiresAt, v))
+}
+
+// ExpiresAtIsNil applies the IsNil predicate on the "expires_at" field.
+func ExpiresAtIsNil() predicate.PrincipalMFA {
+	return predicate.PrincipalMFA(sql.FieldIsNull(FieldExpiresAt))
+}
+
+// ExpiresAtNotNil applies the NotNil predicate on the "expires_at" field.
+func ExpiresAtNotNil() predicate.PrincipalMFA {
+	return predicate.PrincipalMFA(sql.FieldNotNull(FieldExpiresAt))
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.

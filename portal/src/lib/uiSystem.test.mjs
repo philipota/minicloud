@@ -397,3 +397,11 @@ test("Meet moderator link uses the fragment form and is copied as a secret", () 
   const access = read("./serviceAccess.ts");
   assert.ok(!access.includes("?jwt="), "serviceAccess must never synthesize a ?jwt= query link");
 });
+
+test("Account MFA disable sends code for TOTP/recovery and password otherwise", () => {
+  const account = read("./screens/AccountScreen.svelte");
+  assert.ok(account.includes("isMfaCode"), "AccountScreen must detect TOTP/recovery codes");
+  assert.ok(account.includes("/^\\d{6}$/"), "AccountScreen must match 6-digit TOTP codes");
+  assert.ok(account.includes("isMfaCode(secret) ? { code: secret } : { password: secret }"), "AccountScreen must send code for TOTP/recovery and password otherwise");
+  assert.ok(!account.includes('{ ["password"]: mfaDisableSecret }'), "AccountScreen must not always send the disable secret as password");
+});

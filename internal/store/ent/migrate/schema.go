@@ -560,6 +560,7 @@ var (
 		{Name: "recovery_hashes", Type: field.TypeJSON, Nullable: true},
 		{Name: "last_used_step", Type: field.TypeInt64, Default: 0},
 		{Name: "revision", Type: field.TypeInt64, Default: 0},
+		{Name: "expires_at", Type: field.TypeTime, Nullable: true},
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "updated_at", Type: field.TypeTime},
 	}

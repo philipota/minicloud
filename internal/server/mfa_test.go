@@ -151,6 +151,81 @@ func TestMFATOTPEnrollmentLoginReplayPasswordInvalidationAndReset(t *testing.T) 
 	}
 }
 
+func TestMFADisableWithCode(t *testing.T) {
+	e := newEnv(t)
+	st, created, _ := e.do("POST", "/api/v1/tenants/acme/directory/users", e.ownerToken, map[string]any{
+		"name": "Bob MFA", "email": "bob.mfa@local.test", "password": "password123",
+	}, nil)
+	if st != 201 {
+		t.Fatalf("create user=%d %v", st, created)
+	}
+	uid := created["uid"].(string)
+	userToken, _, _ := e.srv.deps.Tokens.Generate(context.Background(), uid, time.Hour)
+
+	st, setup, _ := e.do("POST", "/api/v1/me/mfa/totp/setup", userToken, nil, nil)
+	if st != 200 {
+		t.Fatalf("setup=%d %v", st, setup)
+	}
+	secret := setup["secret"].(string)
+	now := time.Now().UTC()
+	code, _, _ := auth.TOTPCodeAt(secret, now, 6, 30, 1)
+	st, confirm, _ := e.do("POST", "/api/v1/me/mfa/totp/confirm", userToken, map[string]any{"code": code}, nil)
+	if st != 200 {
+		t.Fatalf("confirm=%d %v", st, confirm)
+	}
+	// Disable with a TOTP code (not the password): the next time-step works.
+	code3, _, _ := auth.TOTPCodeAt(secret, now.Add(30*time.Second), 6, 30, 1)
+	st, disable, _ := e.do("POST", "/api/v1/me/mfa/totp/disable", userToken, map[string]any{"code": code3}, nil)
+	if st != 200 || disable["enabled"] != false {
+		t.Fatalf("disable with code=%d %v", st, disable)
+	}
+}
+
+func TestMFARecoveryRegenRecordsAuditWithoutLeakingCodes(t *testing.T) {
+	e := newEnv(t)
+	st, created, _ := e.do("POST", "/api/v1/tenants/acme/directory/users", e.ownerToken, map[string]any{
+		"name": "Carol MFA", "email": "carol.mfa@local.test", "password": "password123",
+	}, nil)
+	if st != 201 {
+		t.Fatalf("create user=%d %v", st, created)
+	}
+	uid := created["uid"].(string)
+	userToken, _, _ := e.srv.deps.Tokens.Generate(context.Background(), uid, time.Hour)
+
+	st, setup, _ := e.do("POST", "/api/v1/me/mfa/totp/setup", userToken, nil, nil)
+	if st != 200 {
+		t.Fatalf("setup=%d %v", st, setup)
+	}
+	secret := setup["secret"].(string)
+	now := time.Now().UTC()
+	code, _, _ := auth.TOTPCodeAt(secret, now, 6, 30, 1)
+	st, confirm, _ := e.do("POST", "/api/v1/me/mfa/totp/confirm", userToken, map[string]any{"code": code}, nil)
+	if st != 200 {
+		t.Fatalf("confirm=%d %v", st, confirm)
+	}
+	code2, _, _ := auth.TOTPCodeAt(secret, now.Add(30*time.Second), 6, 30, 1)
+	st, regen, _ := e.do("POST", "/api/v1/me/mfa/recovery-codes/regenerate", userToken, map[string]any{"code": code2}, nil)
+	if st != 200 || len(regen["recoveryCodes"].([]any)) != 10 {
+		t.Fatalf("regen=%d %v", st, regen)
+	}
+	events, err := e.st.ListAudit(context.Background(), e.ten.UID, "", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, ev := range events {
+		if ev.Action == "mfa.recovery_codes.regenerate" && ev.TargetUID == uid {
+			found = true
+			if strings.Contains(mustJSON(ev.Details), code2) {
+				t.Fatalf("audit leaked recovery codes: %+v", ev)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing mfa.recovery_codes.regenerate audit: %+v", events)
+	}
+}
+
 func TestLoginRateLimitAndSuccessReset(t *testing.T) {
 	e := newEnv(t)
 	for _, email := range []string{"alice.rate@local.test", "bob.rate@local.test"} {

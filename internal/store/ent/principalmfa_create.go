@@ -80,6 +80,20 @@ func (_c *PrincipalMFACreate) SetNillableRevision(v *int64) *PrincipalMFACreate 
 	return _c
 }
 
+// SetExpiresAt sets the "expires_at" field.
+func (_c *PrincipalMFACreate) SetExpiresAt(v time.Time) *PrincipalMFACreate {
+	_c.mutation.SetExpiresAt(v)
+	return _c
+}
+
+// SetNillableExpiresAt sets the "expires_at" field if the given value is not nil.
+func (_c *PrincipalMFACreate) SetNillableExpiresAt(v *time.Time) *PrincipalMFACreate {
+	if v != nil {
+		_c.SetExpiresAt(*v)
+	}
+	return _c
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_c *PrincipalMFACreate) SetCreatedAt(v time.Time) *PrincipalMFACreate {
 	_c.mutation.SetCreatedAt(v)
@@ -223,6 +237,10 @@ func (_c *PrincipalMFACreate) createSpec() (*PrincipalMFA, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.Revision(); ok {
 		_spec.SetField(principalmfa.FieldRevision, field.TypeInt64, value)
 		_node.Revision = value
+	}
+	if value, ok := _c.mutation.ExpiresAt(); ok {
+		_spec.SetField(principalmfa.FieldExpiresAt, field.TypeTime, value)
+		_node.ExpiresAt = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(principalmfa.FieldCreatedAt, field.TypeTime, value)

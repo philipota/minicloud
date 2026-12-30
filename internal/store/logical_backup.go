@@ -341,7 +341,7 @@ func (s *Store) ImportLogical(ctx context.Context, b *LogicalBackup) error {
 		}
 	}
 	for _, e := range b.PrincipalMFAs {
-		c := tx.PrincipalMFA.Create().SetPrincipalUID(e.PrincipalUID).SetTotpRef(e.TotpRef).SetConfirmed(e.Confirmed).SetLastUsedStep(e.LastUsedStep).SetRevision(e.Revision).SetCreatedAt(e.CreatedAt).SetUpdatedAt(e.UpdatedAt)
+		c := tx.PrincipalMFA.Create().SetPrincipalUID(e.PrincipalUID).SetTotpRef(e.TotpRef).SetConfirmed(e.Confirmed).SetLastUsedStep(e.LastUsedStep).SetRevision(e.Revision).SetExpiresAt(e.ExpiresAt).SetCreatedAt(e.CreatedAt).SetUpdatedAt(e.UpdatedAt)
 		if e.RecoveryHashes != nil {
 			c.SetRecoveryHashes(e.RecoveryHashes)
 		}

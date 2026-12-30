@@ -131,6 +131,26 @@ func (_u *PrincipalMFAUpdate) AddRevision(v int64) *PrincipalMFAUpdate {
 	return _u
 }
 
+// SetExpiresAt sets the "expires_at" field.
+func (_u *PrincipalMFAUpdate) SetExpiresAt(v time.Time) *PrincipalMFAUpdate {
+	_u.mutation.SetExpiresAt(v)
+	return _u
+}
+
+// SetNillableExpiresAt sets the "expires_at" field if the given value is not nil.
+func (_u *PrincipalMFAUpdate) SetNillableExpiresAt(v *time.Time) *PrincipalMFAUpdate {
+	if v != nil {
+		_u.SetExpiresAt(*v)
+	}
+	return _u
+}
+
+// ClearExpiresAt clears the value of the "expires_at" field.
+func (_u *PrincipalMFAUpdate) ClearExpiresAt() *PrincipalMFAUpdate {
+	_u.mutation.ClearExpiresAt()
+	return _u
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_u *PrincipalMFAUpdate) SetCreatedAt(v time.Time) *PrincipalMFAUpdate {
 	_u.mutation.SetCreatedAt(v)
@@ -249,6 +269,12 @@ func (_u *PrincipalMFAUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if value, ok := _u.mutation.AddedRevision(); ok {
 		_spec.AddField(principalmfa.FieldRevision, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.ExpiresAt(); ok {
+		_spec.SetField(principalmfa.FieldExpiresAt, field.TypeTime, value)
+	}
+	if _u.mutation.ExpiresAtCleared() {
+		_spec.ClearField(principalmfa.FieldExpiresAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(principalmfa.FieldCreatedAt, field.TypeTime, value)
@@ -375,6 +401,26 @@ func (_u *PrincipalMFAUpdateOne) SetNillableRevision(v *int64) *PrincipalMFAUpda
 // AddRevision adds value to the "revision" field.
 func (_u *PrincipalMFAUpdateOne) AddRevision(v int64) *PrincipalMFAUpdateOne {
 	_u.mutation.AddRevision(v)
+	return _u
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (_u *PrincipalMFAUpdateOne) SetExpiresAt(v time.Time) *PrincipalMFAUpdateOne {
+	_u.mutation.SetExpiresAt(v)
+	return _u
+}
+
+// SetNillableExpiresAt sets the "expires_at" field if the given value is not nil.
+func (_u *PrincipalMFAUpdateOne) SetNillableExpiresAt(v *time.Time) *PrincipalMFAUpdateOne {
+	if v != nil {
+		_u.SetExpiresAt(*v)
+	}
+	return _u
+}
+
+// ClearExpiresAt clears the value of the "expires_at" field.
+func (_u *PrincipalMFAUpdateOne) ClearExpiresAt() *PrincipalMFAUpdateOne {
+	_u.mutation.ClearExpiresAt()
 	return _u
 }
 
@@ -526,6 +572,12 @@ func (_u *PrincipalMFAUpdateOne) sqlSave(ctx context.Context) (_node *PrincipalM
 	}
 	if value, ok := _u.mutation.AddedRevision(); ok {
 		_spec.AddField(principalmfa.FieldRevision, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.ExpiresAt(); ok {
+		_spec.SetField(principalmfa.FieldExpiresAt, field.TypeTime, value)
+	}
+	if _u.mutation.ExpiresAtCleared() {
+		_spec.ClearField(principalmfa.FieldExpiresAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(principalmfa.FieldCreatedAt, field.TypeTime, value)

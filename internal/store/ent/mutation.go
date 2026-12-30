@@ -15807,6 +15807,7 @@ type PrincipalMFAMutation struct {
 	addlast_used_step     *int64
 	revision              *int64
 	addrevision           *int64
+	expires_at            *time.Time
 	created_at            *time.Time
 	updated_at            *time.Time
 	clearedFields         map[string]struct{}
@@ -16198,6 +16199,55 @@ func (m *PrincipalMFAMutation) ResetRevision() {
 	m.addrevision = nil
 }
 
+// SetExpiresAt sets the "expires_at" field.
+func (m *PrincipalMFAMutation) SetExpiresAt(t time.Time) {
+	m.expires_at = &t
+}
+
+// ExpiresAt returns the value of the "expires_at" field in the mutation.
+func (m *PrincipalMFAMutation) ExpiresAt() (r time.Time, exists bool) {
+	v := m.expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExpiresAt returns the old "expires_at" field's value of the PrincipalMFA entity.
+// If the PrincipalMFA object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PrincipalMFAMutation) OldExpiresAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExpiresAt: %w", err)
+	}
+	return oldValue.ExpiresAt, nil
+}
+
+// ClearExpiresAt clears the value of the "expires_at" field.
+func (m *PrincipalMFAMutation) ClearExpiresAt() {
+	m.expires_at = nil
+	m.clearedFields[principalmfa.FieldExpiresAt] = struct{}{}
+}
+
+// ExpiresAtCleared returns if the "expires_at" field was cleared in this mutation.
+func (m *PrincipalMFAMutation) ExpiresAtCleared() bool {
+	_, ok := m.clearedFields[principalmfa.FieldExpiresAt]
+	return ok
+}
+
+// ResetExpiresAt resets all changes to the "expires_at" field.
+func (m *PrincipalMFAMutation) ResetExpiresAt() {
+	m.expires_at = nil
+	delete(m.clearedFields, principalmfa.FieldExpiresAt)
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (m *PrincipalMFAMutation) SetCreatedAt(t time.Time) {
 	m.created_at = &t
@@ -16304,7 +16354,7 @@ func (m *PrincipalMFAMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *PrincipalMFAMutation) Fields() []string {
-	fields := make([]string, 0, 8)
+	fields := make([]string, 0, 9)
 	if m.principal_uid != nil {
 		fields = append(fields, principalmfa.FieldPrincipalUID)
 	}
@@ -16322,6 +16372,9 @@ func (m *PrincipalMFAMutation) Fields() []string {
 	}
 	if m.revision != nil {
 		fields = append(fields, principalmfa.FieldRevision)
+	}
+	if m.expires_at != nil {
+		fields = append(fields, principalmfa.FieldExpiresAt)
 	}
 	if m.created_at != nil {
 		fields = append(fields, principalmfa.FieldCreatedAt)
@@ -16349,6 +16402,8 @@ func (m *PrincipalMFAMutation) Field(name string) (ent.Value, bool) {
 		return m.LastUsedStep()
 	case principalmfa.FieldRevision:
 		return m.Revision()
+	case principalmfa.FieldExpiresAt:
+		return m.ExpiresAt()
 	case principalmfa.FieldCreatedAt:
 		return m.CreatedAt()
 	case principalmfa.FieldUpdatedAt:
@@ -16374,6 +16429,8 @@ func (m *PrincipalMFAMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldLastUsedStep(ctx)
 	case principalmfa.FieldRevision:
 		return m.OldRevision(ctx)
+	case principalmfa.FieldExpiresAt:
+		return m.OldExpiresAt(ctx)
 	case principalmfa.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
 	case principalmfa.FieldUpdatedAt:
@@ -16428,6 +16485,13 @@ func (m *PrincipalMFAMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetRevision(v)
+		return nil
+	case principalmfa.FieldExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExpiresAt(v)
 		return nil
 	case principalmfa.FieldCreatedAt:
 		v, ok := value.(time.Time)
@@ -16503,6 +16567,9 @@ func (m *PrincipalMFAMutation) ClearedFields() []string {
 	if m.FieldCleared(principalmfa.FieldRecoveryHashes) {
 		fields = append(fields, principalmfa.FieldRecoveryHashes)
 	}
+	if m.FieldCleared(principalmfa.FieldExpiresAt) {
+		fields = append(fields, principalmfa.FieldExpiresAt)
+	}
 	return fields
 }
 
@@ -16519,6 +16586,9 @@ func (m *PrincipalMFAMutation) ClearField(name string) error {
 	switch name {
 	case principalmfa.FieldRecoveryHashes:
 		m.ClearRecoveryHashes()
+		return nil
+	case principalmfa.FieldExpiresAt:
+		m.ClearExpiresAt()
 		return nil
 	}
 	return fmt.Errorf("unknown PrincipalMFA nullable field %s", name)
@@ -16545,6 +16615,9 @@ func (m *PrincipalMFAMutation) ResetField(name string) error {
 		return nil
 	case principalmfa.FieldRevision:
 		m.ResetRevision()
+		return nil
+	case principalmfa.FieldExpiresAt:
+		m.ResetExpiresAt()
 		return nil
 	case principalmfa.FieldCreatedAt:
 		m.ResetCreatedAt()

@@ -91,11 +91,20 @@
   async function disableMFA() {
     localError = ""; mfaBusy = true;
     try {
-      await ctrl.api.post("/api/v1/me/mfa/totp/disable", { ["password"]: mfaDisableSecret });
+      const secret = (mfaDisableSecret || "").trim();
+      const body = isMfaCode(secret) ? { code: secret } : { password: secret };
+      await ctrl.api.post("/api/v1/me/mfa/totp/disable", body);
       mfaDisableSecret = "";
       await actions.logout("MFA désactivée. Reconnectez-vous.");
     } catch (e: any) { localError = e?.message || String(e); }
     finally { mfaBusy = false; }
+  }
+
+  function isMfaCode(value: string): boolean {
+    const v = (value || "").trim();
+    // A 6-digit TOTP code or a hyphenated recovery code is sent as `code`,
+    // anything else (a password) is sent as `password`.
+    return /^\d{6}$/.test(v) || /^[A-Za-z2-7]{4}-[A-Za-z2-7]{4}-[A-Za-z2-7]{4}-[A-Za-z2-7]{4}$/.test(v);
   }
 
   async function regenerateRecovery() {
@@ -193,7 +202,7 @@
           <div class="field"><label for="mfa-regenerate-code">Code TOTP ou code de récupération actuel</label><input id="mfa-regenerate-code" class="input mono" autocomplete="one-time-code" bind:value={regenerateCode} /></div>
           <div class="row"><button class="btn" onclick={regenerateRecovery} disabled={mfaBusy || !regenerateCode.trim()}>Régénérer les codes</button></div>
           <h3>Désactiver la MFA</h3>
-          <div class="field"><label for="mfa-disable-password">Mot de passe actuel (ou code TOTP)</label><input id="mfa-disable-password" class="input" type="password" autocomplete="current-password" bind:value={mfaDisableSecret} /></div>
+          <div class="field"><label for="mfa-disable-password">Mot de passe actuel, code TOTP ou code de récupération</label><input id="mfa-disable-password" class="input" type="password" autocomplete="current-password" bind:value={mfaDisableSecret} /></div>
           <div class="row"><button class="btn btn-danger" onclick={disableMFA} disabled={mfaBusy || !mfaDisableSecret}>Désactiver la MFA</button></div>
         {:else}
           <p class="small muted">Aucune MFA configurée. Ajoutez une application TOTP pour renforcer la connexion.</p>

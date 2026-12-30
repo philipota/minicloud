@@ -86,6 +86,35 @@ func (s *Server) dbstudioGovernanceDSN(ctx context.Context, ten domain.Tenant) s
 	return dbstudio.ResolveGovernanceDSN(ctx, s.deps.Store, s.deps.Secrets, ten.UID)
 }
 
+// rotateDBStudioOIDCSecretRef rotates the value stored under each deployed
+// dbstudio/studio resource's oidcClientSecret secretRef so the Studio container
+// picks up the new secret on its next reconcile. The OAuth client hash is
+// updated by the caller to match.
+func (s *Server) rotateDBStudioOIDCSecretRef(ctx context.Context, ten domain.Tenant, secret string) error {
+	if s.deps.Store == nil || s.deps.Secrets == nil {
+		return nil
+	}
+	items, err := s.deps.Store.ListResources(ctx, ten.UID, "", "")
+	if err != nil {
+		return err
+	}
+	for _, res := range items {
+		if res.Provider != "dbstudio" || res.Type != "studio" || res.TenantUID != ten.UID {
+			continue
+		}
+		ref := strings.TrimSpace(res.SecretRefs["oidcClientSecret"])
+		if ref == "" {
+			continue
+		}
+		if _, err := s.deps.Secrets.Rotate(ctx, ten.UID, ref, []byte(secret)); err != nil {
+			if _, putErr := s.deps.Secrets.Put(ctx, ten.UID, res.UID, ref, []byte(secret)); putErr != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (s *Server) openDBStudioPublisher(ctx context.Context, ten domain.Tenant, cfg dbstudio.TenantConfig) (*dbstudio.Publisher, error) {
 	dsn := s.dbstudioGovernanceDSN(ctx, ten)
 	if strings.TrimSpace(dsn) == "" || !cfg.Enabled {
@@ -184,6 +213,13 @@ func (s *Server) handleDBStudioClientSecretRotate(w http.ResponseWriter, r *http
 	hash, err := auth.HashSecret(secret)
 	if err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
+		return
+	}
+	// Rotate the projected oidcClientSecret on every deployed dbstudio/studio
+	// resource before persisting the new OAuth hash, so the Studio container and
+	// the identity OAuth client keep using the same secret value.
+	if err := s.rotateDBStudioOIDCSecretRef(r.Context(), ten, secret); err != nil {
+		writeErr(w, 500, "internal_error", "rotation du secret du studio impossible", nil)
 		return
 	}
 	if err := s.deps.Store.UpdateOAuthClientSecret(r.Context(), ten.UID, client.ClientID, hash); err != nil {

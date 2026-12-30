@@ -355,11 +355,22 @@ func TestGitProviderAdminOIDCIdempotentAndUpdates(t *testing.T) {
 		rt.auths["minicloud"].GroupClaim != "groups" || rt.auths["minicloud"].AdminGroup != "admins" {
 		t.Fatalf("oidc state=%+v", rt.auths["minicloud"])
 	}
-	if !strings.Contains(strings.Join(rt.callsMatching("forgejo admin user create")[0].Command, " "), "--password admin-secret-1") {
-		t.Fatalf("official create CLI password flag missing: %v", rt.callsMatching("forgejo admin user create"))
+	if !strings.Contains(strings.Join(rt.callsMatching("forgejo admin user create")[0].Command, " "), "--username root") {
+		t.Fatalf("official create CLI username flag missing: %v", rt.callsMatching("forgejo admin user create"))
 	}
-	if !strings.Contains(strings.Join(rt.callsMatching("forgejo admin auth add-oauth")[0].Command, " "), "--secret oidc-secret-1") {
-		t.Fatalf("official add-oauth CLI secret flag missing: %v", rt.callsMatching("forgejo admin auth add-oauth"))
+	createCall := rt.callsMatching("forgejo admin user create")[0]
+	if strings.Contains(strings.Join(createCall.Command, " "), "admin-secret-1") {
+		t.Fatalf("admin password leaked in argv: %v", createCall.Command)
+	}
+	if createCall.Env[gitAdminPasswordEnvName] != "admin-secret-1" || createCall.Stdin != "admin-secret-1" {
+		t.Fatalf("admin password not delivered via env/stdin: %+v", createCall)
+	}
+	oauthCall := rt.callsMatching("forgejo admin auth add-oauth")[0]
+	if strings.Contains(strings.Join(oauthCall.Command, " "), "oidc-secret-1") {
+		t.Fatalf("oidc secret leaked in argv: %v", oauthCall.Command)
+	}
+	if oauthCall.Env[gitOIDCSecretEnvName] != "oidc-secret-1" || oauthCall.Stdin != "oidc-secret-1" {
+		t.Fatalf("oidc secret not delivered via env/stdin: %+v", oauthCall)
 	}
 	rawOut, _ := json.Marshal(out)
 	if strings.Contains(string(rawOut), "admin-secret-1") || strings.Contains(string(rawOut), "oidc-secret-1") {
@@ -403,11 +414,25 @@ func TestGitProviderAdminOIDCIdempotentAndUpdates(t *testing.T) {
 	if len(rt.callsMatching("forgejo admin user change-password")) != 1 {
 		t.Fatalf("update missed admin password: %s", rt.allCallsText())
 	}
+	changePwdCall := rt.callsMatching("forgejo admin user change-password")[0]
+	if strings.Contains(strings.Join(changePwdCall.Command, " "), "admin-secret-2") {
+		t.Fatalf("updated admin password leaked in argv: %v", changePwdCall.Command)
+	}
+	if changePwdCall.Env[gitAdminPasswordEnvName] != "admin-secret-2" || changePwdCall.Stdin != "admin-secret-2" {
+		t.Fatalf("updated admin password not delivered via env/stdin: %+v", changePwdCall)
+	}
 	if emailAPICalls != 1 {
 		t.Fatalf("update missed admin email API call: calls=%d", emailAPICalls)
 	}
 	if len(rt.callsMatching("forgejo admin auth update-oauth")) != 1 {
 		t.Fatalf("update missed oidc update: %s", rt.allCallsText())
+	}
+	updateOauthCall := rt.callsMatching("forgejo admin auth update-oauth")[0]
+	if strings.Contains(strings.Join(updateOauthCall.Command, " "), "oidc-secret-2") {
+		t.Fatalf("updated oidc secret leaked in argv: %v", updateOauthCall.Command)
+	}
+	if updateOauthCall.Env[gitOIDCSecretEnvName] != "oidc-secret-2" || updateOauthCall.Stdin != "oidc-secret-2" {
+		t.Fatalf("updated oidc secret not delivered via env/stdin: %+v", updateOauthCall)
 	}
 	if rt.users["root"].Email != "root2@example.test" || rt.users["root"].Password != "admin-secret-2" {
 		t.Fatalf("updated admin state=%+v", rt.users["root"])

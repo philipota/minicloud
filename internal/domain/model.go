@@ -362,6 +362,7 @@ type PrincipalMFA struct {
 	RecoveryCodesRemaining int       `json:"recoveryCodesRemaining"`
 	LastUsedStep           int64     `json:"-"`
 	Revision               int64     `json:"-"`
+	ExpiresAt              time.Time `json:"-"`
 	CreatedAt              time.Time `json:"createdAt"`
 	UpdatedAt              time.Time `json:"updatedAt"`
 }

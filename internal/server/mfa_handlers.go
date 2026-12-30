@@ -143,6 +143,8 @@ func writeMFAError(w http.ResponseWriter, err error) {
 		writeErr(w, 404, "mfa_not_enabled", "MFA non activée", nil)
 	case errors.Is(err, mfa.ErrRateLimited):
 		writeErr(w, 429, "too_many_attempts", "trop de tentatives MFA, réessayez plus tard", nil)
+	case errors.Is(err, mfa.ErrSetupExpired):
+		writeErr(w, 410, "mfa_setup_expired", "configuration MFA expirée, recommencez", nil)
 	default:
 		writeErr(w, 500, "internal_error", "erreur interne MFA", nil)
 	}
