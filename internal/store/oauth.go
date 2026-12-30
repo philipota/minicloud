@@ -386,7 +386,7 @@ func (s *Store) UpdateOAuthClient(ctx context.Context, tenantUID, clientID strin
 	principalUID := existing.ServicePrincipalID
 	removePrincipal := ""
 	if !c.Public && principalUID == "" {
-		principalUID, err = s.EnsureOAuthClientServicePrincipal(ctx, tenantUID, clientID)
+		principalUID, err = s.findOrCreateLinkedServicePrincipal(ctx, tenantUID, clientID)
 		if err != nil {
 			return mapConstraint(err)
 		}
@@ -410,6 +410,39 @@ func (s *Store) UpdateOAuthClient(ctx context.Context, tenantUID, clientID strin
 		}
 	}
 	return nil
+}
+
+// findOrCreateLinkedServicePrincipal resolves the service principal linked to
+// a confidential OAuth application, reusing a legacy unlinked principal when
+// present or creating one for a public -> confidential transition.
+func (s *Store) findOrCreateLinkedServicePrincipal(ctx context.Context, tenantUID, clientID string) (string, error) {
+	lookup := func() (string, error) {
+		existing, err := s.client.Principal.Query().Where(
+			principal.TenantUIDEQ(tenantUID), principal.KindEQ("service_principal"),
+			principal.Or(principal.NameEQ("app:"+clientID), principal.SubjectEQ("app:"+clientID)),
+		).First(ctx)
+		if err != nil {
+			return "", err
+		}
+		return existing.UID, nil
+	}
+	uid, err := lookup()
+	if err == nil {
+		return uid, nil
+	}
+	if !entIsNotFound(err) {
+		return "", err
+	}
+	uid, err = s.createLinkedServicePrincipal(ctx, tenantUID, clientID)
+	if err == nil {
+		return uid, nil
+	}
+	if errors.Is(err, ErrConflict) {
+		if existingUID, lookupErr := lookup(); lookupErr == nil {
+			return existingUID, nil
+		}
+	}
+	return "", err
 }
 
 // EnsureOAuthClientServicePrincipal returns the stable service principal UID
