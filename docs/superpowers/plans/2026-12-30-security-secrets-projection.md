@@ -40,6 +40,94 @@ This plan covers the complete audit, not only secret projection:
 
 ---
 
+## Lot 0 — Pre-audit unfinished delivery actions (must be completed before this plan)
+
+These actions were still open when the security audit started. They are
+prerequisites and are not part of the new security architecture work.
+
+### Task 0.1: Deploy published MiniCloud 0.7.54 to the homelab
+
+**Files:**
+- Verify/modify: `/home/app/github/homelab/bootstrap/terraform.tfvars` (`minicloud_version = "0.7.54"` already set)
+- Use: `/home/app/github/homelab/scripts/deploy.sh`
+
+**Interfaces:**
+- Release `minicloud-v0.7.54` assets and provider installed at `~/.local/opt/minicloud/current` and `~/.local/share/opentofu/plugins/.../minicloud/0.7.54`.
+- Deployment leaves `minicloudd.service` and platform pods healthy at version 0.7.54.
+
+- [ ] **Step 1: Confirm current deployed version is 0.7.53 and release 0.7.54 is published**
+
+Run: `readlink -f ~/.local/opt/minicloud/current && ~/.local/opt/minicloud/current/bin/minicloudctl --version && gh release view minicloud-v0.7.54`  
+Expected: current is 0.7.53 and release exists before deploy.
+
+- [ ] **Step 2: Deploy 0.7.54 with existing script**
+
+Run: `cd /home/app/github/homelab && ./scripts/deploy.sh --yes`  
+Expected: bootstrap and platform apply succeed, deployment finishes without errors.
+
+- [ ] **Step 3: Verify deployed version and health**
+
+Run: `readlink -f ~/.local/opt/minicloud/current && ~/.local/opt/minicloud/current/bin/minicloudctl --version && ~/.local/opt/minicloud/current/bin/minicloudctl system status --prefix ~/.local/opt/minicloud --json | head -80`  
+Expected: version 0.7.54; minicloudd and platform services active/healthy.
+
+- [ ] **Step 4: Commit any homelab deployment config change if needed**
+
+Do not commit `.env`, `terraform.tfvars`, or `.terraform.lock.hcl`. Push homelab commits only if requested; keep working tree clean of tracked changes.
+
+### Task 0.2: Run the complete live E2E suite on 0.7.54
+
+**Files:**
+- Use: `/home/app/github/homelab/scripts/e2e-platform.py`
+- Use build helper: `/home/app/github/arp-homelab/scripts/e2e-helper` (built to `/tmp/opencode/e2e-helper` as in previous runs)
+
+**Interfaces:**
+- Full E2E exercises public/private surfaces, OIDC flows (Forgejo/Drive/DB Studio/Gotify/Chat/Meet), ntfy app password, VPN, Drive editors, TURN/XMPP, passkey lifecycle and cleanup.
+- No secret printed; test accounts/artifacts cleaned at start and end.
+
+- [ ] **Step 1: Ensure E2E helper matches current product source**
+
+Run: `cd /home/app/github/arp-homelab && go build -o /tmp/opencode/e2e-helper ./scripts/e2e-helper` (or use existing documented helper build command from homelab README)  
+Expected: helper binary built without error.
+
+- [ ] **Step 2: Run full live E2E suite against 0.7.54**
+
+Run: `cd /home/app/github/homelab && python3 scripts/e2e-platform.py`  
+Expected: all checks PASS, 0 FAIL; cleanup completes without leaving `e2e-*`/`test-*` accounts or artifacts.
+
+- [ ] **Step 3: Record results and fix any live regression before starting Lot 1**
+
+If any check fails, reproduce, fix in product/homelab, rebuild/re-release if needed, redeploy and rerun until all pass. Do not start security architecture implementation with failing pre-audit validation.
+
+- [ ] **Step 4: Verify passkey on a real OIDC external flow where browser automation permits**
+
+Run the E2E passkey checks and, if a real WebAuthn browser session is available, test login from an OIDC service through `/identity` passkey button; record evidence. If no real authenticator is available, document the limitation and rely on E2E passkey lifecycle checks; do not claim hardware WebAuthn validation.
+
+### Task 0.3: Final pre-audit cleanup and baseline capture
+
+**Files:**
+- Use: `/home/app/github/homelab/scripts/e2e-platform.py` cleanup paths
+- Check: `/home/app/github/homelab` git status/log
+
+**Interfaces:**
+- No leftover test users/meetings/tokens/resources/notification topics from E2E.
+- Working tree contains no secrets/untracked agent files staged; baseline 0.7.54 deployed.
+
+- [ ] **Step 1: Verify test cleanup**
+
+Run: `cd /home/app/github/homelab && python3 scripts/e2e-platform.py --self-test` and inspect E2E cleanup output (no `e2e-`/`test-` residual principals/resources).  
+Expected: self-test OK and no test artifacts left.
+
+- [ ] **Step 2: Capture baseline state for security work**
+
+Run: `git -C /home/app/github/arp-homelab log --oneline -3 && git -C /home/app/github/homelab status -sb`  
+Expected: product on committed docs/plan baseline; homelab tracked files clean (only expected ignored/untracked lock files if any).
+
+- [ ] **Step 3: Report baseline before Lot 1**
+
+Report deployed version, E2E pass/fail counts, any limitation (e.g. real WebAuthn), and confirm Lot 0 complete before executing Lot 1.
+
+---
+
 ## Lot 1 — Portal/API security
 
 ### Task 1: Global no-store headers and reveal ETag removal
