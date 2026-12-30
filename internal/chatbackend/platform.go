@@ -771,7 +771,7 @@ func (m *PlatformManager) Ensure(ctx context.Context) (PlatformResult, error) {
 		Runtime: m.cfg.Runtime, Secrets: m.cfg.Secrets, StateDir: m.cfg.StateDir,
 		ResourceUID: uid, Domain: m.cfg.Domain, PublicURL: m.cfg.PublicURL, AdminEmail: m.cfg.AdminEmail,
 		Image: m.cfg.Image, PortalImage: m.cfg.PortalImage, ProxyImage: m.cfg.ProxyImage,
-		CertificatePEM: certPEM, PrivateKeyPEM: keyPEM,
+		CertificatePEM: certPEM, PrivateKeyPEM: keyPEM, TURNInternalIP: m.cfg.TURNInternalIP,
 	})
 	fingerprint := platformFingerprint(spec, backendToken, adminPassword, portalSecret, certPEM, keyPEM)
 	shortID := strings.ToLower(uid)

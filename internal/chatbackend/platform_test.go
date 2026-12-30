@@ -295,7 +295,7 @@ func TestPlatformManagerDeploysOnceAndPersistsUUIDWithoutSecrets(t *testing.T) {
 	stateDir := t.TempDir()
 	rt := &fakePlatformRuntime{observe: cloudruntime.ObservedState{Running: true}}
 	secrets := newFakePlatformSecrets()
-	mgr, err := NewPlatformManager(PlatformConfig{Runtime: rt, Secrets: secrets, StateDir: stateDir})
+	mgr, err := NewPlatformManager(PlatformConfig{Runtime: rt, Secrets: secrets, StateDir: stateDir, TURNInternalIP: "192.168.1.163"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,6 +328,9 @@ func TestPlatformManagerDeploysOnceAndPersistsUUIDWithoutSecrets(t *testing.T) {
 		spec.SecretEnv["CHAT_ADMIN_PASSWORD"] == "" {
 		t.Fatalf("deployed spec mismatch")
 	}
+	if spec.Sidecars[0].Env["SNIKKET_TWEAK_TURNSERVER_INTERNAL_IP"] != "192.168.1.163" {
+		t.Fatalf("TURN internal IP not propagated: %v", spec.Sidecars[0].Env)
+	}
 	if len(secrets.values) != 3 {
 		t.Fatalf("secrets stored=%d want 3", len(secrets.values))
 	}
@@ -354,7 +357,7 @@ func TestPlatformManagerDeploysOnceAndPersistsUUIDWithoutSecrets(t *testing.T) {
 	if !again.Skipped || again.Deployed || len(rt.ensure) != 1 || again.ResourceUID != result.ResourceUID {
 		t.Fatalf("second ensure=%+v ensure_calls=%d", again, len(rt.ensure))
 	}
-	fresh, err := NewPlatformManager(PlatformConfig{Runtime: rt, Secrets: secrets, StateDir: stateDir})
+	fresh, err := NewPlatformManager(PlatformConfig{Runtime: rt, Secrets: secrets, StateDir: stateDir, TURNInternalIP: "192.168.1.163"})
 	if err != nil {
 		t.Fatal(err)
 	}

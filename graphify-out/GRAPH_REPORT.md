@@ -1,7 +1,7 @@
 # Graph Report - arp-homelab  (2026-12-30)
 
 ## Corpus Check
-- 1068 files · ~1,596,231 words
+- 1068 files · ~1,596,250 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 14 file(s) not represented in the graph (top: (none) 6, .example 4, .ico 2)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `7579aa7e`
+- Built from commit: `ad0cad4b`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
