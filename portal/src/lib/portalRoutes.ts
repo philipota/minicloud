@@ -31,6 +31,7 @@ export type Route = {
   q?: string;
   type?: string;
   service?: string;
+  tab?: string;
 };
 
 function safeDecode(value: string): string {
@@ -44,7 +45,7 @@ export function parseLocation(pathname: string, search = ""): Route {
   if (path === "/resources") return { name: "resources", q: params.get("q") || "", type: params.get("type") || "" };
   if (path === "/resources/new") return { name: "resourceCreate" };
   if (path === "/resources/architecture") return { name: "architecture", select: params.get("select") || "", mode: params.get("view") === "cloud" ? "cloud" : "logical" };
-  if (path.startsWith("/resources/")) return { name: "resource", uid: safeDecode(path.slice("/resources/".length).split("/")[0] || "") };
+  if (path.startsWith("/resources/")) return { name: "resource", uid: safeDecode(path.slice("/resources/".length).split("/")[0] || ""), tab: params.get("tab") || "" };
   if (path === "/organization/subscriptions") return { name: "subscriptions" };
   if (path === "/organization/projects") return { name: "projects" };
   if (path.startsWith("/organization/projects/")) return { name: "project", project: safeDecode(path.slice("/organization/projects/".length).split("/")[0] || "") };
@@ -58,9 +59,9 @@ export function parseLocation(pathname: string, search = ""): Route {
   if (path === "/vpn" || path === "/platform/vpn") return { name: "vpn" };
   if (path === "/platform/services") return { name: "platformServices", service: params.get("service") || "" };
   if (path.startsWith("/platform/services/")) return { name: "platformServices", service: safeDecode(path.slice("/platform/services/".length).split("/")[0] || "") };
-  if (path === "/platform/messaging-dns") return { name: "platformMessagingDNS" };
+  if (path === "/platform/messaging-dns") return { name: "platformMessagingDNS", tab: params.get("tab") || "" };
   if (path === "/platform/settings") return { name: "platformSettings" };
-  if (path === "/platform/activity") return { name: "platformActivity" };
+  if (path === "/platform/activity") return { name: "platformActivity", tab: params.get("tab") || "" };
   if (path === "/account") return { name: "account" };
   return { name: "overview" };
 }
@@ -74,7 +75,9 @@ export function routeToPath(route: Route): string {
       if (route.type) params.set("type", route.type);
       return params.toString() ? `/resources?${params.toString()}` : "/resources";
     case "resourceCreate": return "/resources/new";
-    case "resource": return `/resources/${encodeURIComponent(route.uid || "")}`;
+    case "resource":
+      if (route.tab) params.set("tab", route.tab);
+      return `/resources/${encodeURIComponent(route.uid || "")}${params.toString() ? `?${params.toString()}` : ""}`;
     case "architecture":
       if (route.mode === "cloud") params.set("view", "cloud");
       if (route.select) params.set("select", route.select);
@@ -93,9 +96,13 @@ export function routeToPath(route: Route): string {
     case "platformServices":
       if (route.service) params.set("service", route.service);
       return params.toString() ? `/platform/services?${params.toString()}` : "/platform/services";
-    case "platformMessagingDNS": return "/platform/messaging-dns";
+    case "platformMessagingDNS":
+      if (route.tab) params.set("tab", route.tab);
+      return params.toString() ? `/platform/messaging-dns?${params.toString()}` : "/platform/messaging-dns";
     case "platformSettings": return "/platform/settings";
-    case "platformActivity": return "/platform/activity";
+    case "platformActivity":
+      if (route.tab) params.set("tab", route.tab);
+      return params.toString() ? `/platform/activity?${params.toString()}` : "/platform/activity";
     case "account": return "/account";
   }
 }

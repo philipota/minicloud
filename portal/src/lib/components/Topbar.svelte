@@ -1,11 +1,12 @@
 <script lang="ts">
-  let { title, query = "", tenantName = "", subscriptions = [], subscriptionUid = "", me, onsearch, onsubscription, onaccount, onlogout, onmenu }: {
+  let { title, query = "", tenantName = "", subscriptions = [], subscriptionUid = "", me, navOpen = false, onsearch, onsubscription, onaccount, onlogout, onmenu }: {
     title: string;
     query?: string;
     tenantName?: string;
     subscriptions?: any[];
     subscriptionUid?: string;
     me?: any;
+    navOpen?: boolean;
     onsearch: (query: string) => void;
     onsubscription?: (uid: string) => void;
     onaccount?: () => void;
@@ -19,11 +20,15 @@
     e.preventDefault();
     onsearch(value);
   }
+  function keydown(e: KeyboardEvent) {
+    if (e.key === "Escape" && menuOpen) { menuOpen = false; e.preventDefault(); }
+  }
 </script>
 
+<svelte:window onkeydown={keydown} />
 <header class="topbar">
   <div class="topbar-title">
-    {#if onmenu}<button class="btn btn-sm mobile-menu" aria-label="Ouvrir la navigation" onclick={onmenu}>Menu</button>{/if}
+    {#if onmenu}<button class="btn btn-sm mobile-menu" aria-label="Ouvrir la navigation" aria-controls="primary-navigation" aria-expanded={navOpen} onclick={onmenu}>Menu</button>{/if}
     <nav class="crumbs" aria-label="Fil d'Ariane"><span class="crumb-current">{title}</span></nav>
   </div>
   <div class="row">
@@ -40,7 +45,7 @@
     <button class="btn" type="submit">Rechercher</button>
   </form>
   <div class="account-menu">
-    <button class="btn btn-sm" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>{me?.name || me?.email || me?.uid || "Compte"}</button>
+    <button class="btn btn-sm" aria-haspopup="menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>{me?.name || me?.email || me?.uid || "Compte"}</button>
     {#if menuOpen}
       <div class="menu-panel" role="menu">
         <div class="small muted">Tenant · {tenantName || "—"}</div>

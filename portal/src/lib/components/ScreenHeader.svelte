@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import PageHeader from "./PageHeader.svelte";
   let { eyebrow = "", title, description = "", actionLabel = "", onaction, actionDisabled = false, children }: {
     eyebrow?: string;
     title: string;
@@ -11,14 +12,6 @@
   } = $props();
 </script>
 
-<div class="screen-header">
-  <div>
-    {#if eyebrow}<p class="eyebrow">{eyebrow}</p>{/if}
-    <h1>{title}</h1>
-    {#if description}<p class="muted small">{description}</p>{/if}
-  </div>
-  <div class="row">
-    {#if children}{@render children()}{/if}
-    {#if actionLabel && onaction}<button class="btn btn-primary" onclick={onaction} disabled={actionDisabled}>{actionLabel}</button>{/if}
-  </div>
-</div>
+<PageHeader {eyebrow} {title} {description} {actionLabel} {onaction} {actionDisabled}>
+  {#if children}{@render children()}{/if}
+</PageHeader>

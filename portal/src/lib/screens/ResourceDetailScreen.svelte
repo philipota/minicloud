@@ -1,9 +1,11 @@
 <script lang="ts">
-  import ScreenHeader from "../components/ScreenHeader.svelte";
-  import Tabs from "../components/Tabs.svelte";
+  import PageHeader from "../components/PageHeader.svelte";
+  import SectionTabs from "../components/SectionTabs.svelte";
   import Drawer from "../components/Drawer.svelte";
   import Pagination from "../components/Pagination.svelte";
   import ErrorState from "../components/ErrorState.svelte";
+  import LoadingState from "../components/LoadingState.svelte";
+  import StatusTag from "../components/StatusTag.svelte";
   import ServiceAccessPanel from "../components/ServiceAccessPanel.svelte";
   import { sharedServiceForResource } from "../serviceAccess";
   let { ctrl }: { ctrl: any } = $props();
@@ -24,20 +26,16 @@
   const r = $derived(app.selectedResource);
   const resourceServiceId = $derived(sharedServiceForResource(r));
   const tabs = [
-    { id: "overview", label: "Vue d'ensemble" },
-    { id: "actions", label: "Actions" },
-    { id: "secrets", label: "Secrets" },
-    { id: "credentials", label: "Credentials DB" },
-    { id: "identity", label: "Accès & identité" },
-    { id: "activity", label: "Activité" },
+    { id: "overview", label: "Vue d'ensemble", path: "overview" },
+    { id: "actions", label: "Actions", path: "actions" },
+    { id: "secrets", label: "Secrets", path: "secrets" },
+    { id: "credentials", label: "Credentials DB", path: "credentials" },
+    { id: "identity", label: "Accès & identité", path: "identity" },
+    { id: "activity", label: "Activité", path: "activity" },
   ];
   const service = $derived((app.catalog || []).find((rt: any) => rt.provider === r?.provider && rt.kind === r?.type));
   const resourceActions = $derived(service?.actions || []);
   const secretNames = $derived(Object.keys(r?.secretRefs || {}));
-  function stateClass() {
-    const s = String(r?.status?.provisioningState || "").toLowerCase();
-    return s === "succeeded" ? "ok" : s === "failed" ? "danger" : "warn";
-  }
   function openAction(name = "") {
     actionName = name || (typeof resourceActions[0] === "string" ? resourceActions[0] : resourceActions[0]?.name || "");
     actionParams = "{}";
@@ -50,12 +48,6 @@
   async function issueCredential() {
     if (!r || !credentialUser.trim()) return;
     await actions.issueDatabaseCredential(r, credentialUser, Number(credentialTtl) || 3600);
-  }
-  function leaseStatusClass(status: string) {
-    const s = String(status || "").toLowerCase();
-    if (s === "active") return "ok";
-    if (s === "revoked") return "danger";
-    return "warn";
   }
   function formatLeaseDate(value: string) {
     if (!value) return "—";
@@ -77,7 +69,7 @@
   <button class="crumb" onclick={() => actions.navigate("/resources")}>Ressources</button><span aria-hidden="true">/</span><span>{r?.name || app.route.uid}</span>
 </div>
 {#if app.resourceLoading && !r}
-  <div class="panel panel-pad">Chargement de la ressource…</div>
+  <div class="panel panel-pad"><LoadingState label="Chargement de la ressource…" /></div>
 {:else if !r && app.errorStatus === 403}
   <ErrorState message={`Accès refusé (403) : ${app.error}`} onretry={() => actions.loadResourceDetail(app.route.uid)} />
 {:else if !r && app.error}
@@ -85,8 +77,8 @@
 {:else if !r}
   <div class="empty"><p><strong>Ressource introuvable.</strong></p><button class="btn" onclick={() => actions.navigate("/resources")}>Retour aux ressources</button></div>
 {:else}
-  <ScreenHeader eyebrow={`${r.provider}/${r.type}`} title={r.name} description={`${service?.name || r.provider} · ${r.project} / ${r.resourceGroup}`} actionLabel={canAction ? "Exécuter une action" : ""} onaction={canAction ? () => openAction() : undefined}>
-    <span class={`tag ${stateClass()}`}>{r.status?.provisioningState || "Pending"}</span>
+  <PageHeader eyebrow={`${r.provider}/${r.type}`} title={r.name} description={`${service?.name || r.provider} · ${r.project} / ${r.resourceGroup}`} actionLabel={canAction ? "Exécuter une action" : ""} onaction={canAction ? () => openAction() : undefined}>
+    <StatusTag status={r.status?.provisioningState || "pending"} label={r.status?.provisioningState || "Pending"} />
     <details class="detail-menu">
       <summary class="btn btn-sm" aria-label="Actions secondaires">Plus</summary>
       <div class="menu-panel" role="menu">
@@ -94,10 +86,10 @@
         {#if canDelete}<button class="btn btn-danger btn-sm" role="menuitem" onclick={() => actions.confirmDeleteResource(r)}>Supprimer la ressource</button>{/if}
       </div>
     </details>
-  </ScreenHeader>
+  </PageHeader>
 
   {#if app.identityNotice && app.identityNotice.principalId}
-    <div class="alert alert-ok small" role="status" style="margin-bottom:1rem">
+    <div class="alert alert-ok small mb-2" role="status">
       <strong>Identité managée système</strong> · principalId <code class="mono">{app.identityNotice.principalId}</code> · clientId <code class="mono">{app.identityNotice.clientId}</code>
       <div>Aucun secret utilisateur : un sidecar du pod fournit le jeton au conteneur applicatif via <code class="mono">{app.identityNotice.tokenEndpoint || "http://127.0.0.1:42690"}</code>.</div>
     </div>
@@ -107,7 +99,7 @@
     <ServiceAccessPanel {ctrl} service={resourceServiceId} />
   {/if}
 
-  <Tabs {tabs} active={app.resourceTab} onselect={(id) => actions.setResourceTab(id)} />
+  <SectionTabs items={tabs} active={app.resourceTab} onselect={(path) => actions.setResourceTab(path)} />
 
   {#if app.resourceTab === "overview"}
     <div class="grid cols-2">
@@ -129,7 +121,7 @@
         {#if r.status?.conditions?.length}
           {#each r.status.conditions as c}<div class="condition"><strong>{c.type}</strong> · {c.status} · <span class="muted">{c.message || c.reason}</span></div>{/each}
         {:else}<p class="muted small">Aucune condition signalée.</p>{/if}
-        {#if r.outputs}<pre class="log" style="margin-top:.75rem">{JSON.stringify(r.outputs, null, 2)}</pre>{/if}
+        {#if r.outputs}<pre class="log mt-1">{JSON.stringify(r.outputs, null, 2)}</pre>{/if}
       </section>
     </div>
   {:else if app.resourceTab === "actions"}
@@ -139,8 +131,8 @@
       {:else}
         <div class="stack">
           {#each actionList() as action}
-            <div class="row" style="justify-content:space-between;border-bottom:1px solid var(--border);padding-bottom:8px">
-              <span class="mono small">{action}</span>
+            <div class="row justify-between list-row">
+              <span class="mono small break">{action}</span>
               {#if canAction}<button class="btn btn-sm" onclick={() => openAction(action)}>Configurer</button>{/if}
             </div>
           {/each}
@@ -154,8 +146,8 @@
       {:else}
         <div class="stack">
           {#each secretNames as secret}
-            <div class="row" style="justify-content:space-between;border-bottom:1px solid var(--border);padding-bottom:8px">
-              <div><strong class="mono">{secret}</strong>{#if app.reveal[r.uid + ":" + secret] !== undefined}<div class="row" style="margin-top:6px"><code class="mono inline-code">{app.reveal[r.uid + ":" + secret]}</code><button class="btn btn-sm" onclick={() => actions.hideSecret(r.uid + ":" + secret)}>Masquer</button></div>{/if}</div>
+            <div class="row justify-between list-row">
+              <div class="min-w-0"><strong class="mono break">{secret}</strong>{#if app.reveal[r.uid + ":" + secret] !== undefined}<div class="row mt-1"><code class="mono inline-code break">{app.reveal[r.uid + ":" + secret]}</code><button class="btn btn-sm" onclick={() => actions.hideSecret(r.uid + ":" + secret)}>Masquer</button></div>{/if}</div>
               <div class="actions-row">
                 {#if canReveal}<button class="btn btn-sm" onclick={() => actions.revealSecret(r, secret)}>Révéler</button>{/if}
                 {#if canAction}<button class="btn btn-sm" onclick={() => actions.askConfirm("Rotationner le secret", `Rotationner le secret ${secret} pour ${r.name} ? L'ancienne valeur ne sera plus valide.`, () => actions.rotateSecret(r, secret), "Rotationner")}>Rotation</button>{/if}
@@ -172,7 +164,7 @@
         <button class="btn btn-sm" onclick={() => actions.loadResourceCredentials(r)}>Actualiser</button>
       </div>
       {#if canCredentials}
-        <div class="panel panel-pad" style="margin-bottom:1rem">
+        <div class="panel panel-pad mb-2">
           <p class="eyebrow">Émission</p>
           <div class="grid cols-2">
             <div class="field">
@@ -186,36 +178,36 @@
           </div>
           <button class="btn btn-primary" disabled={app.busy || !credentialUser.trim()} onclick={issueCredential}>Émettre un credential court</button>
           {#if app.issuedCredential}
-            <div class="alert alert-ok" role="status" style="margin-top:.75rem">
+            <div class="alert alert-ok mt-1" role="status">
               <strong>Credential émis</strong> · lease <code class="mono">{app.issuedCredential.lease?.uid}</code> · utilisateur <code class="mono">{app.issuedCredential.lease?.username}</code>
-              <div class="row" style="margin-top:.5rem;justify-content:space-between;align-items:center">
+              <div class="row justify-between items-center mt-1">
                 <code class="mono inline-code break">{app.issuedCredential.password}</code>
                 <button class="btn btn-sm" onclick={() => actions.copy(app.issuedCredential.password, "Mot de passe")}>Copier</button>
               </div>
               <div class="small muted">Ce mot de passe n'est affiché qu'une seule fois et n'est pas conservé par le portail.</div>
             </div>
           {/if}
-          <p class="small muted" style="margin-top:.5rem">Permission requise : <code>credentials/issue</code> sur la ressource. Le serveur applique le mot de passe au moteur SQL et le contrôleur nettoie les leases expirés.</p>
+          <p class="small muted mt-1">Permission requise : <code>credentials/issue</code> sur la ressource. Le serveur applique le mot de passe au moteur SQL et le contrôleur nettoie les leases expirés.</p>
         </div>
       {:else}
-        <div class="alert" style="margin-bottom:1rem">La permission <code>credentials/issue</code> est requise pour émettre ou révoquer un credential.</div>
+        <div class="alert mb-2" role="note">La permission <code>credentials/issue</code> est requise pour émettre ou révoquer un credential.</div>
       {/if}
       {#if !app.resourceCredentials?.length}
         <div class="empty">Aucun lease de credential pour cette ressource.</div>
       {:else}
-        <div class="table-wrap"><table class="table">
+        <div class="table-wrap"><table class="table table-cards">
           <thead><tr><th>Lease</th><th>Utilisateur</th><th>Statut</th><th>Expire</th><th>Créé</th><th></th></tr></thead>
           <tbody>
             {#each app.resourceCredentials as lease}
               <tr>
-                <td class="mono small">{lease.uid}</td>
-                <td class="mono small">{lease.username}</td>
-                <td><span class={`tag ${leaseStatusClass(lease.status)}`}>{lease.status || "inconnu"}</span></td>
-                <td class="small muted">{formatLeaseDate(lease.expiresAt)}</td>
-                <td class="small muted">{formatLeaseDate(lease.createdAt)}</td>
-                <td>
+                <td data-label="Lease" class="mono small break">{lease.uid}</td>
+                <td data-label="Utilisateur" class="mono small break">{lease.username}</td>
+                <td data-label="Statut"><StatusTag status={lease.status || ""} label={lease.status || "inconnu"} /></td>
+                <td data-label="Expire" class="small muted">{formatLeaseDate(lease.expiresAt)}</td>
+                <td data-label="Créé" class="small muted">{formatLeaseDate(lease.createdAt)}</td>
+                <td data-label="">
                   {#if canCredentials && lease.status === "active"}
-                    <button class="btn btn-danger btn-sm" onclick={() => actions.confirmRevokeDatabaseCredential(r, lease)}>Révoquer</button>
+                    <div class="row justify-end"><button class="btn btn-danger btn-sm" onclick={() => actions.confirmRevokeDatabaseCredential(r, lease)}>Révoquer</button></div>
                   {/if}
                 </td>
               </tr>
@@ -234,7 +226,7 @@
           <dt>Type</dt><dd>{app.resourceIdentity.type || "SystemAssigned"}</dd>
           <dt>Ressource</dt><dd>{r.resourceGroup} / {r.name}</dd>
         </dl>
-        {#if canDelete}<div class="row" style="margin-top:1rem"><button class="btn btn-danger btn-sm" onclick={() => actions.confirmDisableResourceIdentity(r)}>Désactiver l'identité</button></div>{/if}
+        {#if canDelete}<div class="row mt-2"><button class="btn btn-danger btn-sm" onclick={() => actions.confirmDisableResourceIdentity(r)}>Désactiver l'identité</button></div>{/if}
       {:else}
         <p class="muted small">Aucune identité managée n'est associée à cette ressource.</p>
         {#if canWrite}<button class="btn btn-primary" onclick={() => actions.enableResourceIdentity(r)} disabled={app.busy}>Activer l'identité managée système</button>{/if}
@@ -243,14 +235,14 @@
   {:else if app.resourceTab === "activity"}
     <section class="panel panel-pad">
       <div class="section-head"><h2>Activité</h2><button class="btn btn-sm" onclick={() => actions.loadResourceActivity(r.uid)}>Actualiser</button></div>
-      {#if app.activityLoading}<p class="muted">Chargement…</p>{/if}
+      {#if app.activityLoading}<LoadingState label="Chargement…" compact />{/if}
       <h3>Opérations</h3>
       {#if !app.resourceActivity.operations?.length}<div class="empty">Aucune opération.</div>
-      {:else}<div class="table-wrap"><table class="table"><thead><tr><th>Type</th><th>Statut</th><th>Erreur</th></tr></thead><tbody>{#each app.resourceActivity.operations as op}<tr><td class="mono small">{op.kind}</td><td><span class="tag">{op.status}</span></td><td class="small">{op.error || "—"}</td></tr>{/each}</tbody></table></div>{/if}
+      {:else}<div class="table-wrap"><table class="table table-cards"><thead><tr><th>Type</th><th>Statut</th><th>Erreur</th></tr></thead><tbody>{#each app.resourceActivity.operations as op}<tr><td data-label="Type" class="mono small break">{op.kind}</td><td data-label="Statut"><StatusTag status={op.status || ""} label={op.status || "—"} /></td><td data-label="Erreur" class="small break">{op.error || "—"}</td></tr>{/each}</tbody></table></div>{/if}
       <Pagination page={1} pageSize={app.resourceActivityPages?.operations?.limit ?? 25} total={app.resourceActivityPages?.operations?.total ?? app.resourceActivity.operations?.length ?? 0} hasMore={!!app.resourceActivityPages?.operations?.hasMore} loading={app.activityLoading} label="opérations" onloadmore={() => actions.loadMoreResourceActivity("operations")} />
-      <h3 style="margin-top:1rem">Audit</h3>
+      <h3 class="mt-2">Audit</h3>
       {#if !app.resourceActivity.audit?.length}<div class="empty">Aucun événement d'audit.</div>
-      {:else}<div class="table-wrap"><table class="table"><thead><tr><th>Action</th><th>Résultat</th><th>Date</th></tr></thead><tbody>{#each app.resourceActivity.audit as ev}<tr><td class="mono small">{ev.action}</td><td><span class="tag">{ev.result}</span></td><td class="small">{ev.createdAt ? new Date(ev.createdAt).toLocaleString("fr-FR") : "—"}</td></tr>{/each}</tbody></table></div>{/if}
+      {:else}<div class="table-wrap"><table class="table table-cards"><thead><tr><th>Action</th><th>Résultat</th><th>Date</th></tr></thead><tbody>{#each app.resourceActivity.audit as ev}<tr><td data-label="Action" class="mono small break">{ev.action}</td><td data-label="Résultat"><StatusTag status={ev.result || ""} label={ev.result || "—"} /></td><td data-label="Date" class="small">{ev.createdAt ? new Date(ev.createdAt).toLocaleString("fr-FR") : "—"}</td></tr>{/each}</tbody></table></div>{/if}
       <Pagination page={1} pageSize={app.resourceActivityPages?.audit?.limit ?? 25} total={app.resourceActivityPages?.audit?.total ?? app.resourceActivity.audit?.length ?? 0} hasMore={!!app.resourceActivityPages?.audit?.hasMore} loading={app.activityLoading} label="événements" onloadmore={() => actions.loadMoreResourceActivity("audit")} />
     </section>
   {/if}
@@ -265,7 +257,7 @@
   </div>
   <div class="field">
     <label for="action-params">Paramètres JSON</label>
-    <textarea id="action-params" class="input mono" style="min-height:140px" bind:value={actionParams} spellcheck="false"></textarea>
+    <textarea id="action-params" class="input mono action-json" bind:value={actionParams} spellcheck="false"></textarea>
   </div>
   {#if actionError}<div class="alert alert-error" role="alert">{actionError}</div>{/if}
   <div class="row">{#if canAction}<button class="btn btn-primary" onclick={runAction} disabled={app.busy || !actionName}>Exécuter</button>{/if}<button class="btn" onclick={() => (actionOpen = false)}>Annuler</button></div>

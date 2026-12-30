@@ -9,7 +9,7 @@
 </script>
 
 {#if app.vpnPeerConfig}
-  <div class="panel panel-pad" style="margin-top:.75rem">
+  <div class="panel panel-pad mt-1">
     <div class="section-head">
       <div><strong>Configuration {app.vpnPeerConfig.name || app.vpnPeerConfig.id}</strong><div class="small muted">Contient la clé privée : affichée uniquement ici, jamais dans les listes. Le profil inclut une clé pré-partagée. Ne partagez ni le QR code ni le fichier .conf.</div></div>
       <div class="actions-row">
@@ -19,19 +19,19 @@
       </div>
     </div>
     {#if vpnConfigError}
-      <p class="small" style="color:var(--danger);margin-top:.75rem">Configuration WireGuard invalide : {vpnConfigError}. Le QR code et le téléchargement sont désactivés pour éviter une connexion incorrecte.</p>
+      <p class="small danger-text mt-1">Configuration WireGuard invalide : {vpnConfigError}. Le QR code et le téléchargement sont désactivés pour éviter une connexion incorrecte.</p>
     {:else}
-      <div class="alert small" role="note" style="margin-top:.75rem">
+      <div class="alert small mt-1" role="note">
         <strong>Fedora / GNOME :</strong> Paramètres → Réseau → VPN → Importer depuis un fichier, ou
         <code class="mono">sudo nmcli connection import type wireguard file ~/Downloads/${wireGuardFilename(app.vpnPeerConfig, app.tenant?.name || "")}</code>.
         Le nom doit rester court avant <code>.conf</code> ; si le navigateur ajoute <code>(1)</code>, renommez le fichier.
       </div>
-      <div class="vpn-config-grid" style="margin-top:.75rem">
+      <div class="vpn-config-grid mt-1">
         <div>
           <div class="vpn-qr-image" role="img" aria-label="QR code de configuration WireGuard">{@html vpnQrSvg}</div>
-          <p class="small muted" style="text-align:center;margin-top:.5rem">Scannez ce QR code avec l'application WireGuard sur mobile.</p>
+          <p class="small muted text-center mt-1">Scannez ce QR code avec l'application WireGuard sur mobile.</p>
         </div>
-        <pre class="log" style="margin:0">{vpnConfigText}</pre>
+        <pre class="log">{vpnConfigText}</pre>
       </div>
     {/if}
   </div>

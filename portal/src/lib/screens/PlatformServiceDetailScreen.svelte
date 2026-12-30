@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import ScreenHeader from "../components/ScreenHeader.svelte";
+  import PageHeader from "../components/PageHeader.svelte";
   import SectionTabs from "../components/SectionTabs.svelte";
+  import StatusTag from "../components/StatusTag.svelte";
   import ServiceAccessPanel from "../components/ServiceAccessPanel.svelte";
   import SharedAccountsPanel from "../components/service-detail/SharedAccountsPanel.svelte";
   import SharedServiceConfigPanel from "../components/service-detail/SharedServiceConfigPanel.svelte";
@@ -55,7 +56,7 @@
   const rights = $derived.by(() => rightLabels(selectedAccess));
 </script>
 
-<ScreenHeader
+<PageHeader
   eyebrow="Plateforme · Services"
   title={selected?.name || "Service"}
   description={selected?.description || "Détail du service partagé MiniCloud."}
@@ -64,7 +65,7 @@
   actionDisabled={!selectedEndpoint}
 >
   <button class="btn btn-sm" onclick={() => actions.navigate("/platform/services")}>Retour aux services</button>
-</ScreenHeader>
+</PageHeader>
 
 <SectionTabs items={[{"id": "platformServices", "label": "Services MiniCloud", "path": "/platform/services"}, {"id": "vpn", "label": "VPN", "path": "/vpn"}, {"id": "vault", "label": "Coffre", "path": "/vault"}, {"id": "platformMessagingDNS", "label": "Messagerie & DNS", "path": "/platform/messaging-dns"}, {"id": "platformActivity", "label": "Activité", "path": "/platform/activity"}, {"id": "platformSettings", "label": "Réglages", "path": "/platform/settings"}]} active="platformServices" onselect={(path) => actions.navigate(path)} />
 
@@ -74,35 +75,33 @@
     <button class="btn" onclick={() => actions.navigate("/platform/services")}>Retour aux services</button>
   </div>
 {:else}
-  <p class="eyebrow">Inspecteur</p>
-  <h2>{selected.name}</h2>
-  <p class="muted small">{selected.description}</p>
   <div class="panel panel-pad">
+    <p class="eyebrow">Inspecteur</p>
     <dl class="kv">
-      <dt>Identifiant</dt><dd class="mono">{selected.id}</dd>
+      <dt>Identifiant</dt><dd class="mono break">{selected.id}</dd>
       <dt>Catégorie</dt><dd>{selected.category}</dd>
       <dt>Portée</dt><dd>{selected.scope || "platform"}</dd>
-      {#if selected.capabilities?.length}<dt>Capacités</dt><dd>{#each selected.capabilities as c}<span class="tag">{c}</span>{/each}</dd>{/if}
+      {#if selected.capabilities?.length}<dt>Capacités</dt><dd>{#each selected.capabilities as c}<StatusTag status="ok" label={c} />{/each}</dd>{/if}
     </dl>
-    <div class="section-head" style="margin-top:1rem">
+    <div class="section-head mt-2">
       <h3>Endpoints</h3>
-      {#if selected.endpointSource}<span class="tag">{selected.endpointSource}</span>{/if}
+      {#if selected.endpointSource}<StatusTag status="ok" label={selected.endpointSource} />{/if}
     </div>
-    <div class="stack" style="gap:6px">
+    <div class="stack gap-0">
       {#each selected.endpoints || [] as endpoint}
-        <button class="btn wrap" style={`justify-content:space-between;text-align:left;width:100%;${selectedEndpoint === endpoint ? "border-color:var(--accent)" : ""}`} onclick={() => (selectedEndpoint = endpoint)}>
-          <span class="mono small">{endpoint}</span>
-          {#if selectedEndpoint === endpoint}<span class="tag ok">Sélectionné</span>{/if}
+        <button class={`btn wrap endpoint-option ${selectedEndpoint === endpoint ? "is-selected" : ""}`} onclick={() => (selectedEndpoint = endpoint)}>
+          <span class="mono small break">{endpoint}</span>
+          {#if selectedEndpoint === endpoint}<StatusTag status="ok" label="Sélectionné" />{/if}
         </button>
       {/each}
     </div>
     {#if selected.alternativeEndpoints?.length}
-      <h3 style="margin-top:1rem">URLs alternatives</h3>
-      <div class="stack" style="gap:6px">
+      <h3 class="mt-2">URLs alternatives</h3>
+      <div class="stack gap-0">
         {#each selected.alternativeEndpoints as endpoint}
-          <button class="btn wrap" style={`justify-content:space-between;text-align:left;width:100%;${selectedEndpoint === endpoint ? "border-color:var(--accent)" : ""}`} onclick={() => (selectedEndpoint = endpoint)}>
-            <span class="mono small">{endpoint}</span>
-            {#if selectedEndpoint === endpoint}<span class="tag ok">Sélectionné</span>{:else}<span class="tag">Alternative</span>{/if}
+          <button class={`btn wrap endpoint-option ${selectedEndpoint === endpoint ? "is-selected" : ""}`} onclick={() => (selectedEndpoint = endpoint)}>
+            <span class="mono small break">{endpoint}</span>
+            {#if selectedEndpoint === endpoint}<StatusTag status="ok" label="Sélectionné" />{:else}<StatusTag status="" label="Alternative" />{/if}
           </button>
         {/each}
       </div>
@@ -110,20 +109,20 @@
   </div>
 
   {#if ["chat", "meet", "drive", "vpn"].includes(selected.id)}
-    <div style="margin-top:1rem">
+    <div class="mt-2">
       <ServiceAccessPanel {ctrl} service={selected.id} />
     </div>
   {/if}
 
-  <div class="panel panel-pad" style="margin-top:1rem">
+  <div class="panel panel-pad mt-2">
     <p class="eyebrow">Mon accès</p>
-    <div class="row" style="justify-content:space-between;align-items:center">
+    <div class="row justify-between items-center">
       <span class="small">Droits effectifs pour {selected.name}</span>
-      <span class={`tag ${accessAllowed(selectedAccess) ? "ok" : "warn"}`}>{allowedLabel}</span>
+      <StatusTag status={accessAllowed(selectedAccess) ? "active" : "required"} label={allowedLabel} />
     </div>
     {#if rights.length}
-      <div class="row" style="margin-top:.5rem">
-        {#each rights as right}<span class="tag ok">{right.label}</span>{/each}
+      <div class="row mt-1">
+        {#each rights as right}<StatusTag status="ok" label={right.label} />{/each}
       </div>
     {/if}
   </div>

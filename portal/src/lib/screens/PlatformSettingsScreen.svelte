@@ -1,8 +1,10 @@
 <script lang="ts">
-  import ScreenHeader from "../components/ScreenHeader.svelte";
+  import PageHeader from "../components/PageHeader.svelte";
   import SectionTabs from "../components/SectionTabs.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   import ErrorState from "../components/ErrorState.svelte";
+  import LoadingState from "../components/LoadingState.svelte";
+  import StatusTag from "../components/StatusTag.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -46,7 +48,7 @@
   function setDraft(name: string, value: any) { draft = { ...draft, [name]: value }; }
 </script>
 
-<ScreenHeader eyebrow="Plateforme" title="Réglages" description="Configuration par section ; les champs secrets sont en écriture seule." actionLabel={canManage ? "Enregistrer les modifications" : ""} onaction={canManage ? save : undefined} actionDisabled={app.busy || !app.settingsDoc} />
+<PageHeader eyebrow="Plateforme" title="Réglages" description="Configuration par section ; les champs secrets sont en écriture seule. Les rôles non autorisés disposent d'une vue en lecture seule." actionLabel={canManage ? "Enregistrer les modifications" : ""} onaction={canManage ? save : undefined} actionDisabled={app.busy || !app.settingsDoc} />
 
 <SectionTabs items={[{"id": "platformServices", "label": "Services MiniCloud", "path": "/platform/services"}, {"id": "vpn", "label": "VPN", "path": "/vpn"}, {"id": "vault", "label": "Coffre", "path": "/vault"}, {"id": "platformMessagingDNS", "label": "Messagerie & DNS", "path": "/platform/messaging-dns"}, {"id": "platformActivity", "label": "Activité", "path": "/platform/activity"}, {"id": "platformSettings", "label": "Réglages", "path": "/platform/settings"}]} active="platformSettings" onselect={(path) => actions.navigate(path)} />
 
@@ -56,7 +58,7 @@
     {#if !sectionNames.length}
       <EmptyState title="Aucune section de réglage" description="Aucune configuration n'est disponible pour ce tenant." />
     {:else}
-      <div class="nav">
+      <div class="nav" role="list">
         {#each sectionNames as name}
           <button class={app.settingsSection === name ? "active" : ""} aria-current={app.settingsSection === name ? "page" : undefined} onclick={() => actions.loadSettingsSection(name)}>
             <strong>{name}</strong><div class="small muted">{app.settings[name]?.title || ""}</div>
@@ -66,9 +68,9 @@
     {/if}
   </section>
   <section class="panel panel-pad">
-    <div class="row" style="justify-content:space-between"><h2>{app.settingsSection}</h2><span class="tag">v{app.settingsDoc?.version ?? 0}</span></div>
+    <div class="row justify-between"><h2>{app.settingsSection}</h2><StatusTag status={canManage ? "active" : "required"} label={`v${app.settingsDoc?.version ?? 0}`} /></div>
     {#if app.settingsLoading || (sectionNames.length && !app.settingsDoc && !app.error)}
-      <p class="muted">Chargement de la section…</p>
+      <LoadingState label="Chargement de la section…" compact />
     {:else if !app.settingsDoc && app.errorStatus === 403}
       <ErrorState message={`Accès refusé (403) : ${app.error}`} onretry={() => actions.loadSettingsSection(app.settingsSection)} />
     {:else if !app.settingsDoc && app.error}
@@ -76,7 +78,7 @@
     {:else if !app.settingsDoc}
       <EmptyState title="Aucune section chargée" description="Sélectionnez une section de réglage à afficher." />
     {:else}
-      {#if !canManage}<div class="alert small" style="margin-bottom:.75rem">Lecture seule : permission de gestion des réglages requise.</div>{/if}
+      {#if !canManage}<div class="alert small mb-1" role="status">Lecture seule : permission de gestion des réglages requise.</div>{/if}
       <div class="form-grid">
         {#each Object.entries(properties) as [name]}
           {#if typeOf(name) === "boolean"}
@@ -96,10 +98,10 @@
           {/if}
         {/each}
       </div>
-      <details style="margin-top:1rem">
+      <details class="mt-2">
         <summary class="small muted">JSON avancé</summary>
-        <div class="form-grid" style="margin-top:.75rem">
-          <textarea class="input mono" style="min-height:180px" bind:value={advancedJson} spellcheck="false" aria-label="JSON avancé"></textarea>
+        <div class="form-grid mt-1">
+          <textarea class="input mono advanced-json" bind:value={advancedJson} spellcheck="false" aria-label="JSON avancé"></textarea>
           {#if advancedError}<div class="alert alert-error" role="alert">{advancedError}</div>{/if}
           <div><button class="btn btn-sm" type="button" onclick={applyAdvanced}>Utiliser ce JSON</button></div>
         </div>

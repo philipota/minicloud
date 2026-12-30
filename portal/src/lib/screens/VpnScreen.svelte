@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import ScreenHeader from "../components/ScreenHeader.svelte";
+  import PageHeader from "../components/PageHeader.svelte";
   import SectionTabs from "../components/SectionTabs.svelte";
+  import StatusTag from "../components/StatusTag.svelte";
+  import LoadingState from "../components/LoadingState.svelte";
   import { normalizeWireGuardConfig, validateWireGuardConfig, wireGuardConfigFilename as wireGuardFilename, wireGuardQrSvg } from "../wireguard";
   import VpnPeerList from "../components/VpnPeerList.svelte";
 
@@ -34,13 +36,6 @@
   function accessLabel(access: any) {
     return access && (access.canUse || access.canCreate || access.canConnect || access.canManageOwn) ? "Accès autorisé" : "Permission requise";
   }
-  function accountStatusClass(status: string) {
-    const s = String(status || "").toLowerCase();
-    if (s === "active") return "ok";
-    if (s === "failed") return "danger";
-    if (s === "pending" || s === "disabled") return "warn";
-    return "";
-  }
   function formatDate(value: string) {
     if (!value) return "—";
     const date = new Date(value);
@@ -52,7 +47,7 @@
   }
 </script>
 
-<ScreenHeader eyebrow="Services MiniCloud" title="VPN" description="Accès WireGuard self-service et gestion de vos pairs personnels." />
+<PageHeader eyebrow="Services MiniCloud" title="VPN" description="Accès WireGuard self-service et gestion de vos pairs personnels." />
 
 <SectionTabs items={[{"id": "platformServices", "label": "Services MiniCloud", "path": "/platform/services"}, {"id": "vpn", "label": "VPN", "path": "/vpn"}, {"id": "vault", "label": "Coffre", "path": "/vault"}, {"id": "platformMessagingDNS", "label": "Messagerie & DNS", "path": "/platform/messaging-dns"}, {"id": "platformActivity", "label": "Activité", "path": "/platform/activity"}, {"id": "platformSettings", "label": "Réglages", "path": "/platform/settings"}]} active="vpn" onselect={(path) => actions.navigate(path)} />
 
@@ -60,20 +55,20 @@
   <section class="panel panel-pad">
     <div class="section-head">
       <div><p class="eyebrow">Accès VPN self-service</p><h2>État VPN</h2></div>
-      <span class={`tag ${vpnAccess?.canConnect ? "ok" : "warn"}`}>{accessLabel(vpnAccess)}</span>
+      <StatusTag status={vpnAccess?.canConnect ? "active" : "required"} label={accessLabel(vpnAccess)} />
     </div>
     {#if loading}
-      <p class="muted">Chargement de l'état VPN…</p>
+      <LoadingState label="Chargement de l'état VPN…" compact />
     {/if}
     <dl class="kv">
-      <dt>Permission</dt><dd><span class={`tag ${accessLabel(vpnAccess) === "Accès autorisé" ? "ok" : "warn"}`}>{accessLabel(vpnAccess)}</span></dd>
-      <dt>Connexion</dt><dd><span class={`tag ${vpnAccess?.canConnect ? "ok" : "warn"}`}>{vpnAccess?.canConnect ? "Autorisée" : "Refusée"}</span></dd>
-      <dt>Gestion de mes accès</dt><dd><span class={`tag ${vpnAccess?.canManageOwn ? "ok" : "warn"}`}>{vpnAccess?.canManageOwn ? "Autorisée" : "Refusée"}</span></dd>
-      <dt>Compte VPN</dt><dd>{#if vpnAccounts.length}{#each vpnAccounts as account}<span class={`tag ${accountStatusClass(account.status)}`}>{account.status || "Inconnu"}</span> {/each}{:else}<span class="tag warn">Aucun compte</span>{/if}</dd>
+      <dt>Permission</dt><dd><StatusTag status={accessLabel(vpnAccess) === "Accès autorisé" ? "active" : "required"} label={accessLabel(vpnAccess)} /></dd>
+      <dt>Connexion</dt><dd><StatusTag status={vpnAccess?.canConnect ? "active" : "denied"} label={vpnAccess?.canConnect ? "Autorisée" : "Refusée"} /></dd>
+      <dt>Gestion de mes accès</dt><dd><StatusTag status={vpnAccess?.canManageOwn ? "active" : "denied"} label={vpnAccess?.canManageOwn ? "Autorisée" : "Refusée"} /></dd>
+      <dt>Compte VPN</dt><dd>{#if vpnAccounts.length}{#each vpnAccounts as account}<StatusTag status={account.status || ""} label={account.status || "Inconnu"} /> {/each}{:else}<StatusTag status="required" label="Aucun compte" />{/if}</dd>
       {#if vpnService?.endpoints?.length}<dt>Endpoint</dt><dd class="mono small break">{vpnService.endpoints[0]}</dd>{/if}
     </dl>
     {#if vpnAccounts.length}
-      <p class="small muted mono" style="margin-top:.5rem">{vpnAccounts[0].externalId || "—"}</p>
+      <p class="small muted mono mt-1">{vpnAccounts[0].externalId || "—"}</p>
     {/if}
   </section>
 
@@ -82,27 +77,27 @@
     <h2>WireGuard</h2>
     <p class="small muted">Les clés privées et configurations de pairs ne sont jamais listées ; elles ne sont renvoyées qu'à la création ou via la récupération de configuration autorisée.</p>
     {#if !isUser}
-      <div class="alert" role="status" style="margin-top:.75rem">
+      <div class="alert mt-2" role="status">
         <strong>Compte de service</strong> — la gestion des pairs VPN personnels est réservée aux comptes utilisateur. Utilisez un compte utilisateur pour créer, récupérer ou révoquer un pair.
       </div>
     {:else if !vpnAccess?.canConnect}
-      <p class="small muted" style="margin-top:.75rem">La gestion de vos pairs VPN requiert la permission <code>shared/vpn/connect</code>.</p>
+      <p class="small muted mt-2">La gestion de vos pairs VPN requiert la permission <code>shared/vpn/connect</code>.</p>
     {:else}
-      <p class="small muted" style="margin-top:.75rem">Vous pouvez créer jusqu'au quota de pairs autorisé pour votre compte et révoquer un pair à tout moment.</p>
+      <p class="small muted mt-2">Vous pouvez créer jusqu'au quota de pairs autorisé pour votre compte et révoquer un pair à tout moment.</p>
     {/if}
-    <div class="row" style="margin-top:.75rem">
+    <div class="row mt-2">
       <button class="btn btn-sm" onclick={() => actions.navigate("/platform/services?service=vpn")}>Voir le service dans la plateforme</button>
     </div>
   </section>
 </div>
 
 {#if isUser && vpnAccess?.canConnect}
-  <section class="panel panel-pad" style="margin-top:1rem">
+  <section class="panel panel-pad mt-2">
     <div class="section-head">
       <div><p class="eyebrow">WireGuard</p><h2>Mes pairs personnels</h2></div>
-      <span class={`tag ${activePeerCount ? "ok" : ""}`}>{activePeerCount}/{vpnPeers.length} actif(s)</span>
+      <StatusTag status={activePeerCount ? "active" : "pending"} label={`${activePeerCount}/${vpnPeers.length} actif(s)`} />
     </div>
-    <div class="row vpn-create-row" style="margin-bottom:.75rem">
+    <div class="row vpn-create-row mb-1">
       <input class="input" bind:value={vpnPeerName} placeholder="Nom du pair (ex. laptop)" aria-label="Nom du pair VPN" />
       <button class="btn btn-primary" disabled={app.busy || !vpnPeerName.trim()} onclick={createVPNPeer}>Créer un pair</button>
       <button class="btn" disabled={loading} onclick={() => actions.refreshVPNPeers()}>Rafraîchir</button>
@@ -111,10 +106,10 @@
       <div class="empty">Aucun pair VPN personnel.</div>
     {:else}
       <VpnPeerList peers={vpnPeers} onconfig={(peerId) => actions.loadVPNPeerConfig(peerId)} onrevoke={(peer) => actions.confirmRevokeVPNPeer(peer)} />
-      <p class="small muted" style="margin-top:.5rem">Montant = trafic client → serveur, descendant = serveur → client. Les compteurs, débits et la latence ne sont affichés qu'après un handshake WireGuard réussi ; les débits sont calculés entre deux rafraîchissements automatiques (5 s).</p>
+      <p class="small muted mt-1">Montant = trafic client → serveur, descendant = serveur → client. Les compteurs, débits et la latence ne sont affichés qu'après un handshake WireGuard réussi ; les débits sont calculés entre deux rafraîchissements automatiques (5 s).</p>
     {/if}
     {#if app.vpnPeerConfig}
-      <div class="panel panel-pad" style="margin-top:.75rem">
+      <div class="panel panel-pad mt-1">
         <div class="section-head">
           <div><strong>Configuration {app.vpnPeerConfig.name || app.vpnPeerConfig.id}</strong><div class="small muted">Contient la clé privée : affichée uniquement ici, jamais dans les listes. Ne partagez ni le QR code ni le fichier .conf. Le profil inclut une clé pré-partagée WireGuard (chiffrement symétrique supplémentaire du tunnel).</div></div>
           <div class="actions-row">
@@ -124,19 +119,19 @@
           </div>
         </div>
         {#if vpnConfigError}
-          <p class="small" style="color:var(--danger);margin-top:.75rem">Configuration WireGuard invalide : {vpnConfigError}. Le QR code et le téléchargement sont désactivés pour éviter une connexion incorrecte.</p>
+          <p class="small danger-text mt-1">Configuration WireGuard invalide : {vpnConfigError}. Le QR code et le téléchargement sont désactivés pour éviter une connexion incorrecte.</p>
         {:else}
-          <div class="alert small" role="note" style="margin-top:.75rem">
+          <div class="alert small mt-1" role="note">
             <strong>Fedora / GNOME :</strong> Paramètres → Réseau → VPN → Importer depuis un fichier, ou
             <code class="mono">sudo nmcli connection import type wireguard file ~/Downloads/${wireGuardFilename(app.vpnPeerConfig, app.tenant?.name || "")}</code>.
-            Le nom doit rester court avant <code>.conf</code> ; si le navigateur ajoute <code>(1)</code>, renommez le fichier.
+            Le fichier téléchargé suit le format court <code>mc-xxxxxxxx.conf</code> ; le nom doit rester court avant <code>.conf</code> ; si le navigateur ajoute <code>(1)</code>, renommez le fichier.
           </div>
-          <div class="vpn-config-grid" style="margin-top:.75rem">
+          <div class="vpn-config-grid mt-1">
             <div>
               <div class="vpn-qr-image" role="img" aria-label="QR code de configuration WireGuard">{@html vpnQrSvg}</div>
-              <p class="small muted" style="text-align:center;margin-top:.5rem">Scannez ce QR code avec l'application WireGuard sur mobile.</p>
+              <p class="small muted text-center mt-1">Scannez ce QR code avec l'application WireGuard sur mobile.</p>
             </div>
-            <pre class="log" style="margin:0">{vpnConfigText}</pre>
+            <pre class="log">{vpnConfigText}</pre>
           </div>
         {/if}
       </div>

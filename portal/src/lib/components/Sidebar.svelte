@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   let { active = "overview", route = "", open = false, onnavigate, onclose }: {
     active: string;
     route?: string;
@@ -6,6 +7,32 @@
     onnavigate: (path: string) => void;
     onclose?: () => void;
   } = $props();
+  let panel: HTMLElement | undefined = $state();
+  let previousFocus: HTMLElement | null = null;
+
+  $effect(() => {
+    if (!open) return;
+    previousFocus = typeof document !== "undefined" ? document.activeElement as HTMLElement | null : null;
+    void tick().then(() => {
+      const focusable = panel?.querySelector<HTMLElement>("button, a[href]");
+      (focusable || panel)?.focus();
+    });
+    return () => { previousFocus?.focus?.(); };
+  });
+
+  function keydown(e: KeyboardEvent) {
+    if (!open || !panel || e.defaultPrevented) return;
+    if (typeof document !== "undefined" && document.querySelector("[role='alertdialog']")) return;
+    if (e.key === "Escape") { e.preventDefault(); onclose?.(); return; }
+    if (e.key !== "Tab") return;
+    const nodes = Array.from(panel.querySelectorAll<HTMLElement>("button, a[href], [tabindex]:not([tabindex='-1'])"))
+      .filter((el) => !el.hasAttribute("disabled"));
+    if (!nodes.length) { e.preventDefault(); panel.focus(); return; }
+    const first = nodes[0];
+    const last = nodes[nodes.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
 
   const sections = [
     { key: "overview", label: "Accueil", path: "/", routes: ["overview"] },
@@ -53,7 +80,16 @@
   }
 </script>
 
-<aside class={open ? "sidebar open" : "sidebar"} aria-label="Navigation">
+<svelte:window onkeydown={keydown} />
+<aside
+  class={open ? "sidebar open" : "sidebar"}
+  id="primary-navigation"
+  aria-label="Navigation"
+  role={open ? "dialog" : undefined}
+  aria-modal={open ? "true" : undefined}
+  bind:this={panel}
+  tabindex="-1"
+>
   <div class="brand"><span class="brand-dot"><img src="/favicon.svg" alt="" width="32" height="32" /></span><span>MiniCloud</span></div>
   <nav class="nav" aria-label="Navigation principale">
     {#each sections as section}
@@ -78,4 +114,5 @@
       </div>
     {/each}
   </nav>
+  <a class="btn btn-sm sidebar-docs" href="/api/docs" target="_blank" rel="noopener noreferrer">Documentation API</a>
 </aside>

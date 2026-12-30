@@ -1,8 +1,11 @@
 <script lang="ts">
-  import ScreenHeader from "../components/ScreenHeader.svelte";
+  import PageHeader from "../components/PageHeader.svelte";
   import SectionTabs from "../components/SectionTabs.svelte";
   import Pagination from "../components/Pagination.svelte";
   import ServiceAccessPanel from "../components/ServiceAccessPanel.svelte";
+  import LoadingState from "../components/LoadingState.svelte";
+  import StatusTag from "../components/StatusTag.svelte";
+  import EmptyState from "../components/EmptyState.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -27,30 +30,26 @@
     const found = (app.catalog || []).find((rt: any) => rt.provider === item.provider && rt.kind === item.type);
     return found?.name || `${item.provider}/${item.type}`;
   }
-  function stateClass(item: any) {
-    const s = String(item?.status?.provisioningState || "").toLowerCase();
-    return s === "succeeded" ? "ok" : s === "failed" ? "danger" : "warn";
-  }
   function runSearch() { void actions.searchResources(query, app.resourceTypeFilter); }
   const pageTotal = $derived(app.resourcePage?.total ?? rows.length);
   const pageLimit = $derived(app.resourcePage?.limit ?? 25);
   const hasActiveFilters = $derived(!!(app.resourceTypeFilter || app.resourceStateFilter || app.resourceProjectFilter || app.resourceGroupFilter || query));
 </script>
 
-<ScreenHeader eyebrow="Ressources" title="Explorateur" description="Rechercher, filtrer et ouvrir une ressource." actionLabel={canWrite ? "Créer une ressource" : ""} onaction={canWrite ? () => actions.navigate("/resources/new") : undefined} />
+<PageHeader eyebrow="Ressources" title="Explorateur" description="Rechercher, filtrer et ouvrir une ressource." actionLabel={canWrite ? "Créer une ressource" : ""} onaction={canWrite ? () => actions.navigate("/resources/new") : undefined} />
 
 <SectionTabs items={[{"id": "resources", "label": "Explorateur", "path": "/resources"}, {"id": "architecture", "label": "Architecture", "path": "/resources/architecture"}]} active="resources" onselect={(path) => actions.navigate(path)} />
 
 <ServiceAccessPanel {ctrl} />
 
 <section class="panel panel-pad">
-  <div class="row" style="margin-bottom:1rem">
-    <input class="input" style="max-width:320px" placeholder="Rechercher par nom ou UUID…" bind:value={query} oninput={runSearch} aria-label="Rechercher une ressource" />
-    <select class="input" style="max-width:220px" aria-label="Filtrer par type" value={app.resourceTypeFilter} onchange={(e) => actions.searchResources(query, (e.currentTarget as HTMLSelectElement).value, { debounce: false })}>
+  <div class="row mb-2">
+    <input class="input resource-search" placeholder="Rechercher par nom ou UUID…" bind:value={query} oninput={runSearch} aria-label="Rechercher une ressource" />
+    <select class="input resource-filter-type" aria-label="Filtrer par type" value={app.resourceTypeFilter} onchange={(e) => actions.searchResources(query, (e.currentTarget as HTMLSelectElement).value, { debounce: false })}>
       <option value="">Tous les types</option>
       {#each types as t}<option value={t.value}>{t.label}</option>{/each}
     </select>
-    <select class="input" style="max-width:190px" aria-label="Filtrer par état" bind:value={app.resourceStateFilter}>
+    <select class="input resource-filter-state" aria-label="Filtrer par état" bind:value={app.resourceStateFilter}>
       <option value="">Tous les états</option>
       <option value="succeeded">Succeeded</option>
       <option value="failed">Failed</option>
@@ -61,41 +60,39 @@
       <button class="btn btn-sm" onclick={() => actions.clearResourceFilters()}>Réinitialiser</button>
     {/if}
   </div>
-  <details style="margin-bottom:1rem">
+  <details class="mb-2">
     <summary class="small muted">Filtres avancés</summary>
-    <div class="row" style="margin-top:.75rem">
-      <input class="input" style="max-width:240px" placeholder="Projet" bind:value={app.resourceProjectFilter} aria-label="Filtrer par projet" />
-      <input class="input" style="max-width:240px" placeholder="Groupe de ressources" bind:value={app.resourceGroupFilter} aria-label="Filtrer par groupe" />
+    <div class="row mt-1">
+      <input class="input resource-filter-advanced" placeholder="Projet" bind:value={app.resourceProjectFilter} aria-label="Filtrer par projet" />
+      <input class="input resource-filter-advanced" placeholder="Groupe de ressources" bind:value={app.resourceGroupFilter} aria-label="Filtrer par groupe" />
     </div>
   </details>
-  <div class="row" style="justify-content:space-between;margin-bottom:.5rem">
+  <div class="row justify-between mb-1">
     <p class="small muted resource-count" aria-live="polite">{rows.length} ressource{rows.length === 1 ? "" : "s"} affichée{rows.length === 1 ? "" : "s"} sur {pageTotal}</p>
     {#if rows.length}<button class="btn btn-sm" onclick={() => actions.navigate("/resources/new")} disabled={!canWrite}>Nouvelle ressource</button>{/if}
   </div>
   {#if app.resourcesLoading}
-    <div class="panel panel-pad">Chargement des ressources…</div>
+    <LoadingState label="Chargement des ressources…" />
   {:else if !rows.length}
-    <div class="empty">
-      {#if hasActiveFilters}
+    {#if hasActiveFilters}
+      <div class="empty">
         <p><strong>Aucune ressource ne correspond aux filtres.</strong></p>
         <p class="muted small">Modifiez la recherche ou réinitialisez les filtres.</p>
         <button class="btn" onclick={() => actions.clearResourceFilters()}>Réinitialiser les filtres</button>
-      {:else}
-        <p><strong>Aucune ressource dans cette souscription.</strong></p>
-        <p class="muted small">Créez une première ressource pour commencer.</p>
-        {#if canWrite}<button class="btn btn-primary" onclick={() => actions.navigate("/resources/new")}>Créer une ressource</button>{/if}
-      {/if}
-    </div>
+      </div>
+    {:else}
+      <EmptyState title="Aucune ressource dans cette souscription." description="Créez une première ressource pour commencer.">{#if canWrite}<button class="btn btn-primary" onclick={() => actions.navigate("/resources/new")}>Créer une ressource</button>{/if}</EmptyState>
+    {/if}
   {:else}
-    <div class="table-wrap"><table class="table">
+    <div class="table-wrap"><table class="table table-cards">
       <thead><tr><th>Nom</th><th>Type</th><th>État</th><th>Groupe</th></tr></thead>
       <tbody>
         {#each rows as r}
           <tr>
-            <td><button class="clickable-link" onclick={() => actions.openResource(r.uid)}>{r.name}</button><div class="mono small muted">{r.uid}</div></td>
-            <td>{typeLabel(r)}</td>
-            <td><span class={`tag ${stateClass(r)}`}>{r.status?.provisioningState || "Pending"}</span></td>
-            <td class="small">{r.project} / {r.resourceGroup}</td>
+            <td data-label="Nom"><button class="clickable-link" onclick={() => actions.openResource(r.uid)}>{r.name}</button><div class="mono small muted break">{r.uid}</div></td>
+            <td data-label="Type">{typeLabel(r)}</td>
+            <td data-label="État"><StatusTag status={r.status?.provisioningState || "pending"} label={r.status?.provisioningState || "Pending"} /></td>
+            <td data-label="Groupe" class="small">{r.project} / {r.resourceGroup}</td>
           </tr>
         {/each}
       </tbody>

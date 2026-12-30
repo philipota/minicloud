@@ -1,5 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import StatusTag from "./StatusTag.svelte";
+  import LoadingState from "./LoadingState.svelte";
   import { SHARED_SERVICE_ORDER, SHARED_SERVICE_SHORT_LABELS, serviceAccessAllowed, serviceAccessTarget } from "../serviceAccess";
   let { ctrl, service = "" }: { ctrl: any; service?: string } = $props();
   const app = $derived(ctrl.app);
@@ -34,7 +36,7 @@
 </script>
 
 {#if app.me?.kind === "user"}
-  <section class="panel panel-pad service-access-panel" style="margin-bottom:1rem">
+  <section class="panel panel-pad service-access-panel mb-2">
     <div class="section-head">
       <div>
         <p class="eyebrow">Accès direct</p>
@@ -43,14 +45,14 @@
       <button class="btn btn-sm" onclick={() => actions.navigate("/platform/services")}>Tous les services</button>
     </div>
     {#if !services.length}
-      <p class="small muted">Chargement des services…</p>
+      <LoadingState label="Chargement des services…" compact />
     {:else}
       <div class="service-access-grid">
         {#each services as item}
           <article class="service-access-card">
             <div class="service-access-head">
               <strong>{item.svc.name || item.svc.id}</strong>
-              <span class={`tag ${item.allowed ? "ok" : "warn"}`}>{item.allowed ? "Accès autorisé" : "Permission requise"}</span>
+              <StatusTag status={item.allowed ? "active" : "required"} label={item.allowed ? "Accès autorisé" : "Permission requise"} />
             </div>
             <p class="small muted">{item.svc.description || ""}</p>
             {#if item.allowed && item.target.kind === "link"}

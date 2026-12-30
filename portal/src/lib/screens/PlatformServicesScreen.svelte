@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import ScreenHeader from "../components/ScreenHeader.svelte";
+  import PageHeader from "../components/PageHeader.svelte";
   import SectionTabs from "../components/SectionTabs.svelte";
   import Pagination from "../components/Pagination.svelte";
+  import StatusTag from "../components/StatusTag.svelte";
   import { serviceAccessAllowed, serviceAccessTarget } from "../serviceAccess";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -91,11 +92,11 @@
   }
 </script>
 
-<ScreenHeader eyebrow="Plateforme" title="Services MiniCloud" description="Services communs partagés hors souscription, comptes, réunions et accès effectifs." />
+<PageHeader eyebrow="Plateforme" title="Services MiniCloud" description="Services communs partagés hors souscription, comptes, réunions et accès effectifs." />
 
 <SectionTabs items={[{"id": "platformServices", "label": "Services MiniCloud", "path": "/platform/services"}, {"id": "vpn", "label": "VPN", "path": "/vpn"}, {"id": "vault", "label": "Coffre", "path": "/vault"}, {"id": "platformMessagingDNS", "label": "Messagerie & DNS", "path": "/platform/messaging-dns"}, {"id": "platformActivity", "label": "Activité", "path": "/platform/activity"}, {"id": "platformSettings", "label": "Réglages", "path": "/platform/settings"}]} active="platformServices" onselect={(path) => actions.navigate(path)} />
 
-<div class="row" style="margin-bottom:1rem">
+<div class="row mb-2">
   <button class="btn" onclick={() => actions.navigate("/platform/messaging-dns")}>Messagerie &amp; DNS</button>
   <button class="btn" onclick={() => actions.navigate("/vpn")}>VPN</button>
   <a class="btn" href="/api/docs" target="_blank" rel="noopener noreferrer">Documentation API</a>
@@ -129,12 +130,12 @@
                     <strong>{item.svc.name}</strong>
                     <div class="small muted">{item.svc.description}</div>
                   </div>
-                  <span class={`tag ${item.allowed ? "ok" : "warn"}`}>{item.accessLabel}</span>
+                  <StatusTag status={item.allowed ? "active" : "required"} label={item.accessLabel} />
                 </div>
                 {#if item.svc.endpoints?.[0]}
                   <div class="mono small muted break">{item.svc.endpoints[0]}</div>
                 {/if}
-                <div class="actions-row" style="margin-top:.75rem">
+                <div class="actions-row mt-1">
                   {#if item.allowed && item.target.kind === "link"}
                     <a class="btn btn-primary btn-sm" href={item.target.href} target="_blank" rel="noopener noreferrer">{item.target.label}</a>
                   {:else if item.allowed && item.target.kind === "route"}
@@ -154,7 +155,7 @@
     </div>
   {/if}
 
-  <div style="margin-top:1rem">
+  <div class="mt-2">
     <div class="section-head">
       <div><p class="eyebrow">Droits effectifs</p><h3>Mes accès aux services</h3></div>
       {#if app.sharedPrincipalUid}<span class="small muted mono">{app.sharedPrincipalUid}</span>{/if}
@@ -162,11 +163,11 @@
     {#if !sharedAccessItems.length}
       <div class="empty">Aucun accès effectif retourné par l'API.</div>
     {:else}
-      <div class="stack" style="gap:6px">
+      <div class="stack gap-0">
         {#each sharedAccessItems as access}
-          <button class="result-row btn wrap" style="text-align:left;justify-content:space-between;width:100%" onclick={() => actions.selectPlatformService(access.serviceId)}>
+          <button class="result-row btn wrap" onclick={() => actions.selectPlatformService(access.serviceId)}>
             <span><strong>{serviceName(access.serviceId)}</strong><div class="small muted">{rightLabels(access).map((r) => r.label).join(" · ") || "Aucun droit"}</div></span>
-            <span class={`tag ${accessAllowed(access) ? "ok" : "warn"}`}>{accessLabel(access)}</span>
+            <StatusTag status={accessAllowed(access) ? "active" : "required"} label={accessLabel(access)} />
           </button>
         {/each}
       </div>
@@ -174,10 +175,10 @@
   </div>
 </section>
 
-<section class="panel panel-pad" style="margin-top:1rem">
+<section class="panel panel-pad mt-2">
   <div class="section-head">
     <div><p class="eyebrow">Planificateur</p><h2>Jobs récurrents</h2></div>
-    <div class="row" style="align-items:center">
+    <div class="row items-center">
       <span class="tag">{jobs.length}</span>
       <button class="btn btn-sm" disabled={app.busy} onclick={() => actions.loadJobs()}>Rafraîchir</button>
     </div>
@@ -193,7 +194,7 @@
             <td class="mono small">{job.jobName}</td>
             <td class="mono small">{job.scopeKey || "platform"}</td>
             <td>
-              <span class={`tag ${jobStatusClass(job.status)}`}>{job.status || "inconnu"}</span>
+              <StatusTag status={job.status || ""} label={job.status || "inconnu"} />
               {#if job.failureCount}<div class="small muted">{job.failureCount} échec(s)</div>{/if}
             </td>
             <td class="small">{job.intervalSeconds ?? "—"} s</td>
@@ -209,7 +210,7 @@
     <Pagination page={jobsPage} pageSize={jobsPageSize} total={jobs.length} label="jobs" onprev={() => (jobsPage = Math.max(1, jobsPage - 1))} onnext={() => (jobsPage += 1)} />
   {/if}
   {#if app.jobRuns?.length}
-    <h3 style="margin-top:1rem">Runs récents</h3>
+    <h3 class="mt-2">Runs récents</h3>
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Run</th><th>Job</th><th>Portée</th><th>Déclencheur</th><th>Statut</th><th>Créé</th><th>Erreur</th></tr></thead>
       <tbody>
@@ -219,7 +220,7 @@
             <td class="mono small">{run.jobName}</td>
             <td class="mono small">{run.scopeKey || "platform"}</td>
             <td class="small">{run.trigger || "—"}</td>
-            <td><span class={`tag ${jobStatusClass(run.status)}`}>{run.status || "inconnu"}</span></td>
+            <td><StatusTag status={run.status || ""} label={run.status || "inconnu"} /></td>
             <td class="small muted">{formatDate(run.createdAt)}</td>
             <td class="small muted break">{run.error || "—"}</td>
           </tr>
@@ -230,9 +231,9 @@
   {/if}
 </section>
 
-<div class="grid cols-2" style="margin-top:1rem">
+<div class="grid cols-2 mt-2">
   <section class="panel panel-pad">
-    <div class="section-head"><div><p class="eyebrow">Observabilité</p><h2>Santé de la plateforme</h2></div>{#if app.platformHealth}<span class={`tag ${healthStatusClass(app.platformHealth.status)}`}>{app.platformHealth.status || "inconnu"}</span>{/if}</div>
+    <div class="section-head"><div><p class="eyebrow">Observabilité</p><h2>Santé de la plateforme</h2></div>{#if app.platformHealth}<StatusTag status={app.platformHealth.status || ""} label={app.platformHealth.status || "inconnu"} />{/if}</div>
     {#if !app.platformHealth}
       <div class="empty">Rapport de santé indisponible ou permission <code>settings/read</code> requise.</div>
     {:else}
@@ -243,7 +244,7 @@
           {#each app.platformHealth.components || [] as component}
             <tr>
               <td class="mono small">{component.name}</td>
-              <td><span class={`tag ${healthStatusClass(component.status)}`}>{component.status || "inconnu"}</span></td>
+              <td><StatusTag status={component.status || ""} label={component.status || "inconnu"} /></td>
               <td class="small">{component.latencyMs ?? 0} ms</td>
               <td class="small muted">{component.message || "—"}</td>
             </tr>
@@ -263,7 +264,7 @@
         {#if app.pkiStatus.trustBundle}<dt>Trust bundle</dt><dd class="mono small break">{app.pkiStatus.trustBundle}</dd>{/if}
       </dl>
       {#if app.pkiStatus.leaves?.length}
-        <div class="table-wrap" style="margin-top:.5rem"><table class="table">
+        <div class="table-wrap mt-1"><table class="table">
           <thead><tr><th>Certificat</th><th>Sujet</th><th>Expire</th></tr></thead>
           <tbody>
             {#each app.pkiStatus.leaves as leaf}
@@ -276,7 +277,7 @@
           </tbody>
         </table></div>
       {/if}
-      <p class="small muted" style="margin-top:.5rem">Seules les métadonnées publiques sont affichées ; aucune clé privée n'est exposée.</p>
+      <p class="small muted mt-1">Seules les métadonnées publiques sont affichées ; aucune clé privée n'est exposée.</p>
     {/if}
   </section>
 </div>

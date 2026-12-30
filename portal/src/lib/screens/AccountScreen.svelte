@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import ScreenHeader from "../components/ScreenHeader.svelte";
+  import PageHeader from "../components/PageHeader.svelte";
+  import LoadingState from "../components/LoadingState.svelte";
+  import StatusTag from "../components/StatusTag.svelte";
   import { passkeysSupported, prepareCreationOptions, credentialToJSON } from "../webauthn";
   import { totpQrSvg } from "../totp";
   let { ctrl }: { ctrl: any } = $props();
@@ -147,13 +149,13 @@
   }
 </script>
 
-<ScreenHeader eyebrow="Compte" title="Sécurité du compte" description="Mot de passe, authentification à deux facteurs et passkeys WebAuthn." />
+<PageHeader eyebrow="Compte" title="Sécurité du compte" description="Mot de passe, authentification à deux facteurs et passkeys WebAuthn." />
 
-{#if localError}<div class="alert alert-error" role="alert" style="margin-bottom:1rem">{localError}</div>{/if}
+{#if localError}<div class="alert alert-error mb-2" role="alert">{localError}</div>{/if}
 {#if loading}
-  <section class="panel panel-pad">Chargement…</section>
+  <section class="panel panel-pad"><LoadingState label="Chargement de la sécurité du compte…" /></section>
 {:else}
-  <div class="stack" style="gap:1rem">
+  <div class="stack gap-2">
     {#if security?.hasPassword}
       <section class="panel panel-pad">
         <p class="eyebrow">Mot de passe</p>
@@ -163,6 +165,7 @@
         <div class="field"><label for="account-new-password">Nouveau mot de passe (8 caractères minimum)</label><input id="account-new-password" class="input" type="password" bind:value={newPassword} autocomplete="new-password" /></div>
         <div class="field"><label for="account-confirm-password">Confirmer le nouveau mot de passe</label><input id="account-confirm-password" class="input" type="password" bind:value={confirmPassword} autocomplete="new-password" /></div>
         <div class="row"><button class="btn btn-primary" onclick={changePassword} disabled={passwordBusy || !currentPassword || newPassword.length < 8 || newPassword !== confirmPassword}>{passwordBusy ? "Modification…" : "Modifier le mot de passe"}</button></div>
+
       </section>
 
       <section class="panel panel-pad">
@@ -171,7 +174,7 @@
         {#if recoveryCodes.length}
           <div class="alert alert-ok" role="status">
             <strong>Codes de secours à usage unique à conserver maintenant (affichés une seule fois) :</strong>
-            <pre class="mono" style="white-space:pre-wrap;margin-top:.5rem">{recoveryCodes.join("\n")}</pre>
+            <pre class="mono pre-wrap mt-1">{recoveryCodes.join("\n")}</pre>
             <div class="row"><button class="btn btn-sm" onclick={() => copyText(recoveryCodes.join("\n"), "Codes de secours")}>Copier les codes de secours</button></div>
           </div>
         {/if}
@@ -180,7 +183,7 @@
           <div class="field">
             <div class="small muted" id="mfa-qr-label">QR code TOTP</div>
             {#if setupQrSvg}
-              <div class="vpn-qr-image" role="img" aria-labelledby="mfa-qr-label" style="max-width:260px;background:#fff;padding:.5rem;border-radius:8px">{@html setupQrSvg}</div>
+              <div class="qr-image" role="img" aria-labelledby="mfa-qr-label">{@html setupQrSvg}</div>
             {:else}
               <p class="small muted">QR code indisponible : utilisez le secret ou l'URI otpauth ci-dessous.</p>
             {/if}
@@ -190,7 +193,7 @@
           <div class="field"><label for="mfa-confirm-code">Code de vérification</label><input id="mfa-confirm-code" class="input mono" inputmode="numeric" autocomplete="one-time-code" bind:value={totpCode} /></div>
           <div class="row"><button class="btn btn-primary" onclick={confirmMFA} disabled={mfaBusy || totpCode.trim().length < 6}>Activer la MFA</button><button class="btn" onclick={() => { setup = null; totpCode = ""; }}>Annuler</button></div>
         {:else if mfa?.enabled}
-          <p class="small">MFA activée · <strong>{mfa.recoveryCodesRemaining ?? 0}</strong> code(s) de récupération restant(s).</p>
+          <p class="small"><StatusTag status="active" label="MFA activée" /> · <strong>{mfa.recoveryCodesRemaining ?? 0}</strong> code(s) de récupération restant(s).</p>
           <h3>Régénérer les codes de récupération</h3>
           <div class="field"><label for="mfa-regenerate-code">Code TOTP ou code de récupération actuel</label><input id="mfa-regenerate-code" class="input mono" autocomplete="one-time-code" bind:value={regenerateCode} /></div>
           <div class="row"><button class="btn" onclick={regenerateRecovery} disabled={mfaBusy || !regenerateCode.trim()}>Régénérer les codes</button></div>
@@ -216,15 +219,15 @@
       <p class="small muted">Compatible Bitwarden, clés de sécurité et biométrie du système. Les passkeys permettent une connexion sans mot de passe.</p>
       {#if !supported}<p class="alert">Ce navigateur ne prend pas en charge WebAuthn/passkeys.</p>{/if}
       {#if passkeys.length}
-        <div class="table-wrap"><table class="table">
+        <div class="table-wrap"><table class="table table-cards">
           <thead><tr><th>Nom</th><th>Créée</th><th>Dernière utilisation</th><th></th></tr></thead>
           <tbody>
             {#each passkeys as rec}
               <tr>
-                <td><strong>{rec.name || "Passkey"}</strong><div class="mono small muted">{rec.id}</div></td>
-                <td class="small">{new Date(rec.createdAt).toLocaleString()}</td>
-                <td class="small">{new Date(rec.updatedAt).toLocaleString()}</td>
-                <td style="text-align:right"><button class="btn btn-danger btn-sm" onclick={() => deletePasskey(rec)}>Supprimer</button></td>
+                <td data-label="Nom"><strong>{rec.name || "Passkey"}</strong><div class="mono small muted break">{rec.id}</div></td>
+                <td data-label="Créée" class="small">{new Date(rec.createdAt).toLocaleString()}</td>
+                <td data-label="Dernière utilisation" class="small">{new Date(rec.updatedAt).toLocaleString()}</td>
+                <td data-label=""><div class="row justify-end"><button class="btn btn-danger btn-sm" onclick={() => deletePasskey(rec)}>Supprimer</button></div></td>
               </tr>
             {/each}
           </tbody>

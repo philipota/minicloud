@@ -84,6 +84,7 @@
       selectedApplication: null, applicationRoles: [], applicationMappings: [], createdApplication: null, applicationLoading: false,
       settingsSection: "identity", settingsDoc: null, settingsLoading: false,
       activityProject: "", activityTab: "operations", activityOperations: [], activityAudit: [], selectedOperation: null,
+      messagingTab: "messaging",
     };
   }
   let app = $state<any>(initialAppState());
@@ -1432,6 +1433,16 @@
         || previousRoute.service !== nextRoute.service;
       if (routeChanged) { purgeSecrets(); clearError(); }
       app.route = nextRoute;
+      if (nextRoute.name === "resource") {
+        const allowedTabs = ["overview", "actions", "secrets", "credentials", "identity", "activity"];
+        app.resourceTab = nextRoute.tab && allowedTabs.includes(nextRoute.tab) ? nextRoute.tab : (routeChanged ? "overview" : app.resourceTab);
+      }
+      if (nextRoute.name === "platformActivity") {
+        app.activityTab = nextRoute.tab === "audit" ? "audit" : (nextRoute.tab === "operations" ? "operations" : (routeChanged ? "operations" : app.activityTab));
+      }
+      if (nextRoute.name === "platformMessagingDNS") {
+        app.messagingTab = nextRoute.tab === "dns" ? "dns" : (nextRoute.tab === "messaging" ? "messaging" : (routeChanged ? "messaging" : app.messagingTab));
+      }
       await loadRouteData();
     },
     async switchSubscription(uid: string) {
@@ -1462,6 +1473,9 @@
       }
       app.resourceQuery = nextQuery;
       app.resourceTypeFilter = nextType;
+      if (app.route.name === "resources") {
+        setURL(routeToPath({ name: "resources", q: nextQuery, type: nextType }), true);
+      }
       if (options.debounce === false) {
         await runResourceSearch(nextQuery, nextType, false);
         return;
@@ -1566,6 +1580,9 @@
     },
     async setResourceTab(tab: string) {
       app.resourceTab = tab;
+      if (app.route.name === "resource") {
+        setURL(routeToPath({ ...app.route, tab: tab === "overview" ? "" : tab }), true);
+      }
       if (tab === "activity" && app.selectedResourceUid) await actions.loadResourceActivity(app.selectedResourceUid);
       if (tab === "credentials" && app.selectedResource) await actions.loadResourceCredentials(app.selectedResource);
     },
@@ -2257,7 +2274,18 @@
       app.activityAuditPage = createPageMeta(25);
       await actions.loadActivity(project);
     },
-    setActivityTab(tab: string) { app.activityTab = tab; },
+    setActivityTab(tab: string) {
+      app.activityTab = tab;
+      if (app.route.name === "platformActivity") {
+        setURL(routeToPath({ ...app.route, tab }), true);
+      }
+    },
+    setMessagingTab(tab: string) {
+      app.messagingTab = tab === "dns" ? "dns" : "messaging";
+      if (app.route.name === "platformMessagingDNS") {
+        setURL(routeToPath({ ...app.route, tab: app.messagingTab }), true);
+      }
+    },
     selectOperation(op: any) { app.selectedOperation = op; },
     async runFailedOperation(op: any) {
       if (!op?.uid) return;
@@ -2302,7 +2330,7 @@
       <button class="btn" onclick={actions.loginWithPasskey} disabled={app.busy}>Se connecter avec une passkey</button>
       <details>
         <summary>Connexion service principal</summary>
-        <div style="display:grid;gap:.75rem;margin-top:.75rem">
+        <div class="form-grid mt-1">
           <div class="field"><label for="cid">Client ID</label><input id="cid" class="input mono" bind:value={app.clientId} autocomplete="username" /></div>
           <div class="field"><label for="csec">Client secret</label><input id="csec" class="input mono" type="password" bind:value={app.clientSecret} autocomplete="current-password" /></div>
           <button class="btn btn-primary" onclick={actions.login} disabled={app.busy || !app.clientId || !app.clientSecret}>{app.busy ? "Connexion…" : "Se connecter"}</button>
@@ -2314,14 +2342,14 @@
   <div class="app">
     <Sidebar active={sectionForRoute(app.route.name)} route={app.route.name} open={app.mobileNavOpen} onnavigate={(path) => actions.navigate(path)} onclose={() => (app.mobileNavOpen = false)} />
     <main class="main">
-      <Topbar title={routeTitle(app.route.name)} query={app.globalQuery} tenantName={app.tenant?.name} subscriptions={app.subscriptions} subscriptionUid={app.subscription?.uid || ""} me={app.me}
+      <Topbar title={routeTitle(app.route.name)} query={app.globalQuery} tenantName={app.tenant?.name} subscriptions={app.subscriptions} subscriptionUid={app.subscription?.uid || ""} me={app.me} navOpen={app.mobileNavOpen}
         onsearch={(q) => actions.submitGlobalSearch(q)} onsubscription={(uid) => actions.switchSubscription(uid)} onaccount={() => actions.navigate("/account")} onlogout={actions.logout} onmenu={() => (app.mobileNavOpen = !app.mobileNavOpen)} />
       {#if app.error}
-        <div class="alert alert-error" role="alert" style="margin-bottom:1rem">
+        <div class="alert alert-error mb-2" role="alert">
           {#if app.errorStatus === 403}<strong>Accès refusé (403)</strong> · {app.error}{:else if app.errorStatus === 401}<strong>Session expirée (401)</strong> · {app.error}{:else}{app.error}{/if}
         </div>
       {/if}
-      {#if app.notice}<div class="alert alert-ok" role="status" style="margin-bottom:1rem">{app.notice}</div>{/if}
+      {#if app.notice}<div class="alert alert-ok mb-2" role="status" aria-live="polite">{app.notice}</div>{/if}
       {#if app.loading}
         <div class="panel panel-pad">Chargement…</div>
       {:else if app.route.name === "overview"}

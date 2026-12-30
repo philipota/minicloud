@@ -1,6 +1,7 @@
 <script lang="ts">
-  import ScreenHeader from "../components/ScreenHeader.svelte";
+  import PageHeader from "../components/PageHeader.svelte";
   import ServiceAccessPanel from "../components/ServiceAccessPanel.svelte";
+  import StatusTag from "../components/StatusTag.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -23,9 +24,9 @@
   }
 </script>
 
-<ScreenHeader eyebrow="Accueil" title={`Bonjour ${app.me?.name || app.me?.email || ""}`} description="Vue d'ensemble de la souscription active." actionLabel={canWrite ? "Créer une ressource" : ""} onaction={canWrite ? () => actions.navigate("/resources/new") : undefined} />
+<PageHeader eyebrow="Accueil" title={`Bonjour ${app.me?.name || app.me?.email || ""}`} description="Vue d'ensemble de la souscription active." actionLabel={canWrite ? "Créer une ressource" : ""} onaction={canWrite ? () => actions.navigate("/resources/new") : undefined} />
 
-<section class="panel panel-pad" style="margin-bottom:1rem" aria-labelledby="overview-summary-title">
+<section class="panel panel-pad mb-2" aria-labelledby="overview-summary-title">
   <div class="section-head">
     <div><p class="eyebrow">Périmètre actif</p><h2 id="overview-summary-title">Résumé de la souscription</h2></div>
     <div class="row">
@@ -37,7 +38,7 @@
     <div class="stat-card">
       <span class="eyebrow">Ressources suivies</span>
       <strong class="stat">{resourcesTotal}</strong>
-      <div class="row small muted"><span class="tag ok">{resourceOkCount} OK</span><span class="tag warn">{resourcePendingCount} en cours</span>{#if resourceFailedCount}<span class="tag danger">{resourceFailedCount} échec</span>{/if}</div>
+      <div class="row small muted"><StatusTag status="ok" label={`${resourceOkCount} OK`} /><StatusTag status="pending" label={`${resourcePendingCount} en cours`} />{#if resourceFailedCount}<StatusTag status="failed" label={`${resourceFailedCount} échec`} />{/if}</div>
       <button class="link-btn small" onclick={() => actions.navigate("/resources")}>Explorer les ressources</button>
     </div>
     <div class="stat-card">
@@ -58,11 +59,11 @@
 <ServiceAccessPanel {ctrl} />
 
 {#if failedOps.length}
-  <div class="alert alert-error" role="alert" style="margin-bottom:1rem">
+  <div class="alert alert-error mb-2" role="alert">
     <strong>À traiter · Opérations en échec</strong>
-    <div class="stack" style="margin-top:.5rem">
+    <div class="stack mt-1 gap-0">
       {#each failedOps as op}
-        <div class="row"><span class="mono small">{op.kind}</span><span class="tag danger">{op.status}</span><button class="link-btn small" onclick={() => actions.navigate("/platform/activity")}>Voir l'activité</button></div>
+        <div class="row"><span class="mono small">{op.kind}</span><StatusTag status={op.status || "failed"} label={op.status || "Failed"} /><button class="link-btn small" onclick={() => actions.navigate("/platform/activity")}>Voir l'activité</button></div>
       {/each}
     </div>
   </div>
@@ -74,11 +75,11 @@
     {#if !recentResources.length}
       <div class="empty">Aucune ressource dans cette souscription.</div>
     {:else}
-      <div class="table-wrap"><table class="table">
+      <div class="table-wrap"><table class="table table-cards">
         <thead><tr><th>Nom</th><th>Type</th><th>État</th></tr></thead>
         <tbody>
           {#each recentResources as r}
-            <tr><td><button class="clickable-link" onclick={() => actions.openResource(r.uid)}>{r.name}</button></td><td>{typeLabel(r)}</td><td><span class={`tag ${stateClass(r)}`}>{r.status?.provisioningState || "Pending"}</span></td></tr>
+            <tr><td data-label="Nom"><button class="clickable-link" onclick={() => actions.openResource(r.uid)}>{r.name}</button></td><td data-label="Type">{typeLabel(r)}</td><td data-label="État"><StatusTag status={r.status?.provisioningState || "pending"} label={r.status?.provisioningState || "Pending"} /></td></tr>
           {/each}
         </tbody>
       </table></div>
@@ -89,11 +90,11 @@
     {#if !recentOps.length}
       <div class="empty">Aucune opération.</div>
     {:else}
-      <div class="table-wrap"><table class="table">
+      <div class="table-wrap"><table class="table table-cards">
         <thead><tr><th>Type</th><th>Statut</th><th>Cible</th></tr></thead>
         <tbody>
           {#each recentOps as op}
-            <tr><td class="mono small">{op.kind}</td><td><span class="tag">{op.status}</span></td><td class="mono small">{op.targetId || op.targetUid || "—"}</td></tr>
+            <tr><td data-label="Type" class="mono small break">{op.kind}</td><td data-label="Statut"><StatusTag status={op.status || ""} label={op.status || "—"} /></td><td data-label="Cible" class="mono small break">{op.targetId || op.targetUid || "—"}</td></tr>
           {/each}
         </tbody>
       </table></div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import StatusTag from "./StatusTag.svelte";
   import { formatBitrate, formatBytes, formatHandshakeAge, formatPing, vpnPeerStatus } from "../vpnStatus";
   let { peers = [], onconfig = null, onrevoke = null }: {
     peers?: any[];
@@ -39,7 +40,7 @@
           <div class="mono small muted">{peer.id}</div>
           <div class="mono small muted">{peer.address || "—"}</div>
         </div>
-        <span class={`tag ${vpnPeerStatus(peer).cls}`}>{vpnPeerStatus(peer).label}</span>
+        <StatusTag status={vpnPeerStatus(peer).cls || "pending"} label={vpnPeerStatus(peer).label} />
       </div>
       <div class="vpn-metrics">
         <div>
@@ -71,8 +72,8 @@
       </div>
       <div class="mono small muted break">{peer.publicKey || "—"}</div>
       <div class="vpn-peer-actions">
-        <button class="btn btn-sm" onclick={() => onconfig?.(peer.id)}>Config</button>
-        <button class="btn btn-danger btn-sm" onclick={() => onrevoke?.(peer)}>Révoquer</button>
+        <button class="btn btn-sm" onclick={() => onconfig?.(peer.id)} aria-label={`Configurer le pair ${peer.name || peer.id}`}>Config</button>
+        <button class="btn btn-danger btn-sm" onclick={() => onrevoke?.(peer)} aria-label={`Révoquer le pair ${peer.name || peer.id}`}>Révoquer</button>
       </div>
     </article>
   {/each}
