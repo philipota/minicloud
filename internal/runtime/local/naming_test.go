@@ -71,6 +71,23 @@ func TestBuildSecretPlanScopesSidecarSecrets(t *testing.T) {
 	}
 }
 
+func TestDeploymentNamesIncludeSecretSyncSidecar(t *testing.T) {
+	names := deploymentNamesFor(cloudruntime.ServiceSpec{
+		ResourceUID: "0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d",
+		Tenant:      "Homelab", ServiceType: "PaaS", Service: "PostgreSQL",
+	})
+	if names.SecretSync != names.Base+"-secret-sync" {
+		t.Fatalf("secret-sync name=%q base=%q", names.SecretSync, names.Base)
+	}
+	legacy := deploymentNamesFor(cloudruntime.ServiceSpec{ResourceUID: "uid-1"})
+	if legacy.SecretSync != "minicloud-uid-1-secret-sync" {
+		t.Fatalf("legacy secret-sync name=%q", legacy.SecretSync)
+	}
+	if secretProjectionMount != "/run/minicloud/secrets" {
+		t.Fatalf("projection mount=%q", secretProjectionMount)
+	}
+}
+
 func TestValidateLocalSpecRejectsUnsafeSidecarVolumes(t *testing.T) {
 	base := cloudruntime.ServiceSpec{
 		ResourceUID: "r", Image: testImage,

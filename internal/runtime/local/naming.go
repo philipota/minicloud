@@ -16,6 +16,9 @@ import (
 const (
 	localRuntimeName = "local-systemd-podman"
 	maxSecretNameLen = 200
+	// secretProjectionMount is the in-container read-only mount point where the
+	// secret-sync sidecar projects file-secret bindings for the workload.
+	secretProjectionMount = "/run/minicloud/secrets"
 )
 
 var (
@@ -55,6 +58,7 @@ type deploymentNames struct {
 	App          string
 	MSI          string
 	TLS          string
+	SecretSync   string
 	Unit         string
 	DirSlug      string
 	ServiceType  string
@@ -100,7 +104,7 @@ func deploymentNamesFor(spec cloudruntime.ServiceSpec) deploymentNames {
 		base := "minicloud-" + uid
 		return deploymentNames{
 			Legacy: true, UID: uid, Base: base, App: base, Pod: base + "-pod", Infra: base + "-infra",
-			MSI: base + "-msi", TLS: base + "-tls", Unit: base + ".service", SecretPrefix: uid,
+			MSI: base + "-msi", TLS: base + "-tls", SecretSync: base + "-secret-sync", Unit: base + ".service", SecretPrefix: uid,
 		}
 	}
 	serviceType := sanitizeSegment(spec.ServiceType, 12)
@@ -132,7 +136,7 @@ func deploymentNamesFor(spec cloudruntime.ServiceSpec) deploymentNames {
 	base := "minicloud-" + serviceType + "-" + tenant + "-" + slug
 	return deploymentNames{
 		UID: uid, Base: base, App: base, Pod: base + "-pod", Infra: base + "-infra", MSI: base + "-msi",
-		TLS: base + "-tls", Unit: base + ".service", DirSlug: slug,
+		TLS: base + "-tls", SecretSync: base + "-secret-sync", Unit: base + ".service", DirSlug: slug,
 		ServiceType: serviceType, Tenant: tenant, Service: service, Instance: instance,
 		SecretPrefix: base,
 	}

@@ -39,6 +39,12 @@ type unitConfig struct {
 	LiveTLSDir    string
 	LiveTLSDirIn  string
 	Secrets       []plannedSecret
+	// ProjectionDir is the host directory projected read-only into the
+	// workload and read-write into the secret-sync sidecar at
+	// secretProjectionMount. SecretSyncName overrides the sidecar container
+	// name (defaults to names.SecretSync).
+	ProjectionDir  string
+	SecretSyncName string
 }
 
 func systemdArg(value string) (string, error) {
@@ -284,6 +290,52 @@ func renderUnit(cfg unitConfig) (string, error) {
 		sidecarArgs = append(sidecarArgs, cfg.Spec.Image, "msi")
 	}
 
+	// File-secret bindings are projected by a per-pod secret-sync sidecar into
+	// a shared volume. The sidecar writes the volume read-write; the workload
+	// reads it read-only at secretProjectionMount.
+	hasProjection := len(cfg.Spec.SecretBindings) > 0
+	for _, sc := range cfg.Spec.Sidecars {
+		if len(sc.SecretBindings) > 0 {
+			hasProjection = true
+			break
+		}
+	}
+	var secretSyncArgs []string
+	if hasProjection {
+		secretSyncName := strings.TrimSpace(cfg.SecretSyncName)
+		if secretSyncName == "" {
+			secretSyncName = names.SecretSync
+		}
+		projDir := strings.TrimSpace(cfg.ProjectionDir)
+		if projDir == "" {
+			return "", fmt.Errorf("répertoire de projection requis pour les bindings de secrets")
+		}
+		if err := validateAbsolutePath("répertoire de projection", projDir); err != nil {
+			return "", err
+		}
+		if sidecarBinary == "" {
+			sidecarBinary = msipkg.SidecarBinaryPath
+		}
+		if err := validateAbsolutePath("binaire sidecar", sidecarBinary); err != nil {
+			return "", err
+		}
+		projOpt := "rw"
+		if cfg.SELinux {
+			projOpt += ",z"
+		}
+		secretSyncArgs = []string{"run", "-d", "--pod", pod, "--name", secretSyncName}
+		secretSyncArgs = append(secretSyncArgs, deploymentLabels(names, cfg.Spec.ResourceUID, "secret-sync")...)
+		secretSyncArgs = append(secretSyncArgs,
+			"--pull=missing", "--restart=always", "--cap-drop=ALL",
+			"--user", fmt.Sprintf("%d:%d", sidecarUID, sidecarGID),
+			"--memory", "64m", "--cpus", "0.050",
+			"--volume", sidecarBinary+":"+msipkg.SidecarBinaryPath+":"+binaryOpt,
+			"--volume", projDir+":"+secretProjectionMount+":"+projOpt,
+			"--entrypoint", msipkg.SidecarBinaryPath,
+			cfg.Spec.Image, "secret-sync",
+		)
+	}
+
 	// Application container arguments.
 	args := []string{"run", "-d", "--pod", pod, "--name", uidName}
 	args = append(args, deploymentLabels(names, cfg.Spec.ResourceUID, "app")...)
@@ -355,6 +407,13 @@ func renderUnit(cfg unitConfig) (string, error) {
 		}
 		args = append(args, "--volume", sidecarBinary+":"+mount+":"+binaryOpt)
 	}
+	if len(cfg.Spec.SecretBindings) > 0 {
+		projOpt := "ro"
+		if cfg.SELinux {
+			projOpt += ",z"
+		}
+		args = append(args, "--volume", strings.TrimSpace(cfg.ProjectionDir)+":"+secretProjectionMount+":"+projOpt)
+	}
 	for i, f := range cfg.Spec.Files {
 		if f.Secret || isLiveTLSFile(cfg.LiveTLSDirIn, f.Path) {
 			continue
@@ -407,6 +466,13 @@ func renderUnit(cfg unitConfig) (string, error) {
 			return "", err
 		}
 	}
+	var secretSyncQuoted []string
+	if len(secretSyncArgs) > 0 {
+		secretSyncQuoted, err = quoteArgs(secretSyncArgs)
+		if err != nil {
+			return "", err
+		}
+	}
 	quoted, err := quoteArgs(args)
 	if err != nil {
 		return "", err
@@ -422,6 +488,10 @@ func renderUnit(cfg unitConfig) (string, error) {
 	sidecarExec := ""
 	if len(sidecarQuoted) > 0 {
 		sidecarExec = fmt.Sprintf("ExecStartPre=%s %s\n", bin, strings.Join(sidecarQuoted, " "))
+	}
+	secretSyncExec := ""
+	if len(secretSyncQuoted) > 0 {
+		secretSyncExec = fmt.Sprintf("ExecStartPre=%s %s\n", bin, strings.Join(secretSyncQuoted, " "))
 	}
 	var bridgeExec strings.Builder
 	for _, bridge := range cfg.Spec.TCPTLSBridges {
@@ -455,7 +525,7 @@ Wants=network-online.target
 [Service]
 Type=forking
 ExecStartPre=%s %s
-%s%s%s%sExecStart=%s %s
+%s%s%s%s%sExecStart=%s %s
 ExecStop=-%s pod stop --time 10 %s
 ExecStopPost=-%s pod rm -f %s
 Restart=always
@@ -465,7 +535,7 @@ TimeoutStopSec=30
 
 [Install]
 WantedBy=%s
-`, sanitizeDescription(cfg.Spec.Name), cfg.Spec.ResourceUID, bin, strings.Join(podQuoted, " "), tlsExec, sidecarExec, bridgeExec.String(), genericSidecarExec.String(), bin, strings.Join(quoted, " "), bin, pod, bin, pod, installTarget)
+`, sanitizeDescription(cfg.Spec.Name), cfg.Spec.ResourceUID, bin, strings.Join(podQuoted, " "), tlsExec, sidecarExec, secretSyncExec, bridgeExec.String(), genericSidecarExec.String(), bin, strings.Join(quoted, " "), bin, pod, bin, pod, installTarget)
 	return unit, nil
 }
 
@@ -556,6 +626,13 @@ func workloadSidecarArgs(cfg unitConfig, pod string, sidecar cloudruntime.Sideca
 			return nil, fmt.Errorf("type de secret sidecar inconnu: %q", secret.Kind)
 		}
 		args = append(args, "--secret", value)
+	}
+	if len(sidecar.SecretBindings) > 0 {
+		projOpt := "ro"
+		if cfg.SELinux {
+			projOpt += ",z"
+		}
+		args = append(args, "--volume", strings.TrimSpace(cfg.ProjectionDir)+":"+secretProjectionMount+":"+projOpt)
 	}
 	for _, v := range sidecar.Volumes {
 		opt := "rw"

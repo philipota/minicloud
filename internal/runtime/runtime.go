@@ -33,6 +33,19 @@ type FileMount struct {
 	Secret  bool   `json:"secret,omitempty"`
 }
 
+// SecretBinding describes a file secret delivered through the per-pod
+// secret-sync projection sidecar instead of a Podman secret. Path is relative
+// to the projected volume root (/run/minicloud/secrets); the sidecar writes the
+// file atomically and the workload reads it read-only.
+type SecretBinding struct {
+	Name       string `json:"name"`
+	Ref        string `json:"ref"`
+	Version    string `json:"version,omitempty"`
+	Mode       uint32 `json:"mode,omitempty"`
+	Path       string `json:"path"`
+	ReloadMode string `json:"reloadMode,omitempty"` // "file-reload" | "container-restart"
+}
+
 const (
 	// RootlessHostLoopbackAddr is a link-local address mapped by rootless
 	// Podman pasta (--map-host-loopback) to the host loopback. Workloads in
@@ -65,17 +78,18 @@ type Sidecar struct {
 	// User optionally overrides the container uid:gid (for example "0:0" for
 	// official images whose entrypoint drops privileges itself inside the
 	// rootless pod user namespace). Empty keeps the shared application UID/GID.
-	User          string            `json:"user,omitempty"`
-	Command       []string          `json:"command,omitempty"`
-	Args          []string          `json:"args,omitempty"`
-	Env           map[string]string `json:"env,omitempty"`
-	SecretEnv     map[string]string `json:"-"`
-	Files         []FileMount       `json:"-"`
-	Tmpfs         []string          `json:"tmpfs,omitempty"`
-	Volumes       []Volume          `json:"volumes,omitempty"`
-	Capabilities  []string          `json:"capabilities,omitempty"`
-	CPUMillicores int               `json:"cpuMillicores,omitempty"`
-	MemoryMB      int               `json:"memoryMb,omitempty"`
+	User           string            `json:"user,omitempty"`
+	Command        []string          `json:"command,omitempty"`
+	Args           []string          `json:"args,omitempty"`
+	Env            map[string]string `json:"env,omitempty"`
+	SecretEnv      map[string]string `json:"-"`
+	Files          []FileMount       `json:"-"`
+	SecretBindings []SecretBinding   `json:"secretBindings,omitempty"`
+	Tmpfs          []string          `json:"tmpfs,omitempty"`
+	Volumes        []Volume          `json:"volumes,omitempty"`
+	Capabilities   []string          `json:"capabilities,omitempty"`
+	CPUMillicores  int               `json:"cpuMillicores,omitempty"`
+	MemoryMB       int               `json:"memoryMb,omitempty"`
 }
 
 // TCPTLSBridge publishes one pod-local plaintext listener and relays every
@@ -106,6 +120,7 @@ type ServiceSpec struct {
 	Env                    map[string]string `json:"env,omitempty"`
 	SecretEnv              map[string]string `json:"-"`
 	Files                  []FileMount       `json:"-"`
+	SecretBindings         []SecretBinding   `json:"secretBindings,omitempty"`
 	WorkingDir             string            `json:"workingDir,omitempty"`
 	User                   string            `json:"user,omitempty"`
 	Ports                  []Port            `json:"ports,omitempty"`

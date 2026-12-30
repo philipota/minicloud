@@ -540,6 +540,70 @@ func TestRenderUnitRootlessRootAppSidecarsUseMappedContainerUID(t *testing.T) {
 	}
 }
 
+func TestRenderUnitSecretProjectionMountAndSidecar(t *testing.T) {
+	spec := fullUnitSpec()
+	spec.Files = nil
+	spec.SecretBindings = []cloudruntime.SecretBinding{
+		{Name: "token", Ref: "secret://orders/token", Mode: 0o600, Path: "token", ReloadMode: "file-reload"},
+	}
+	spec.Sidecars = []cloudruntime.Sidecar{{
+		Name:  "db",
+		Image: "docker.io/library/mariadb:11.4@sha256:" + strings.Repeat("a", 64),
+		SecretBindings: []cloudruntime.SecretBinding{
+			{Name: "dbpw", Ref: "secret://orders/dbpw", Mode: 0o600, Path: "dbpw", ReloadMode: "container-restart"},
+		},
+	}}
+	uid := spec.ResourceUID
+	unit, err := renderUnit(unitConfig{
+		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: false, SELinux: false,
+		UID: 1001, GID: 1001, OwnerUID: 1001, OwnerGID: 1001,
+		HostPorts: unitHostPorts(), EnvFile: "/state/env", FilesDir: "/state/files", DataDir: "/state/data",
+		Secrets:       buildSecretPlan(spec.ResourceUID, spec),
+		ProjectionDir: "/state/projection",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"--name minicloud-" + uid + "-secret-sync",
+		"--label minicloud.role=secret-sync",
+		"--volume /state/projection:/run/minicloud/secrets:rw",
+		"--entrypoint /usr/local/bin/minicloud-sidecar",
+		"secret-sync",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("unit missing %q:\n%s", want, unit)
+		}
+	}
+	// The application container and the workload sidecar each mount the
+	// projected volume read-only (one each), plus the secret-sync sidecar rw.
+	if got := strings.Count(unit, "--volume /state/projection:/run/minicloud/secrets:ro"); got != 2 {
+		t.Fatalf("expected 2 read-only projection mounts (app + db sidecar), got %d:\n%s", got, unit)
+	}
+	if !strings.Contains(unit, "--name minicloud-"+uid+"-db") {
+		t.Fatalf("workload sidecar db not rendered:\n%s", unit)
+	}
+	// Bindings must never be rendered as Podman file secrets (type=mount).
+	if strings.Contains(unit, "type=mount") {
+		t.Fatalf("binding leaked as podman mount secret:\n%s", unit)
+	}
+	if strings.Contains(unit, "secret://orders/token") || strings.Contains(unit, "s3cret") {
+		t.Fatalf("binding ref or secret value leaked in unit:\n%s", unit)
+	}
+}
+
+func TestRenderUnitNoSecretProjectionWithoutBindings(t *testing.T) {
+	spec := fullUnitSpec()
+	spec.Files = nil
+	unit := renderTestUnit(t, spec, false, false)
+	if strings.Contains(unit, "secret-sync") {
+		t.Fatalf("secret-sync sidecar rendered without bindings:\n%s", unit)
+	}
+	if strings.Contains(unit, "/run/minicloud/secrets") {
+		t.Fatalf("projection mount rendered without bindings:\n%s", unit)
+	}
+}
+
 func TestRenderUnitPublishesUDPPortRange(t *testing.T) {
 	spec := fullUnitSpec()
 	spec.Ports = append(spec.Ports, cloudruntime.Port{
