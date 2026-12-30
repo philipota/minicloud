@@ -24,7 +24,7 @@
 <header class="topbar">
   <div class="topbar-title">
     {#if onmenu}<button class="btn btn-sm mobile-menu" aria-label="Ouvrir la navigation" onclick={onmenu}>Menu</button>{/if}
-    <h1>{title}</h1>
+    <nav class="crumbs" aria-label="Fil d'Ariane"><span class="crumb-current">{title}</span></nav>
   </div>
   <div class="row">
     <span class="small muted">{tenantName || "—"}</span>
@@ -45,6 +45,7 @@
       <div class="menu-panel" role="menu">
         <div class="small muted">Tenant · {tenantName || "—"}</div>
         <div class="small muted">Souscription · {subscriptions?.find((s: any) => s.uid === subscriptionUid)?.name || "—"}</div>
+        <a class="btn btn-sm" role="menuitem" href="/api/docs" target="_blank" rel="noopener noreferrer" onclick={() => (menuOpen = false)}>Documentation API</a>
         {#if onaccount}<button class="btn btn-sm" role="menuitem" onclick={() => { menuOpen = false; onaccount(); }}>Mon compte & sécurité</button>{/if}
         <button class="btn btn-sm" role="menuitem" onclick={() => { menuOpen = false; onlogout(); }}>Déconnexion</button>
       </div>

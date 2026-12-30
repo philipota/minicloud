@@ -14,7 +14,7 @@
 <div class="screen-header">
   <div>
     {#if eyebrow}<p class="eyebrow">{eyebrow}</p>{/if}
-    <h2>{title}</h2>
+    <h1>{title}</h1>
     {#if description}<p class="muted small">{description}</p>{/if}
   </div>
   <div class="row">

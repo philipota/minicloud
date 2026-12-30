@@ -399,3 +399,13 @@ pre.log { background: #07101d; border: 1px solid var(--border); border-radius: 1
 .service-access-head { display: flex; justify-content: space-between; gap: .5rem; align-items: flex-start; flex-wrap: wrap; }
 .service-access-card .btn { justify-content: center; }
 @media (max-width: 520px) { .service-access-card .btn { width: 100%; } }
+
+.nav-group { display: grid; gap: 2px; }
+.nav button.nav-section { width: 100%; font-weight: 600; color: var(--text); }
+.nav button.nav-section.active { background: var(--surface-2); }
+.nav-sub { display: grid; gap: 2px; margin: 2px 0 6px; padding-left: 8px; border-left: 1px solid var(--border); }
+.nav-sub button.sub { min-height: 38px; padding: 7px 10px; }
+.screen-header h1 { margin: 0; font-size: 1.5rem; letter-spacing: -.02em; }
+.topbar .crumbs { margin: 0; }
+.crumb-current { font-size: .9rem; font-weight: 600; color: var(--muted); }
+@media (max-width: 860px) { .nav-sub button.sub { min-height: 44px; } }
