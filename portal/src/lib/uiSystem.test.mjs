@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseLocation, routeToPath, sectionForRoute } from "./portalRoutes.ts";
+import { AsyncCache } from "./portalCache.ts";
 
 /** @param {string} path */
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -242,6 +243,59 @@ test("Portal bearer token stays memory-only and is revoked on logout", () => {
   assert.ok(!portal.includes('sessionStorage.setItem("minicloud_token"'), "Portal must not persist the bearer token in sessionStorage");
   assert.ok(!portal.includes('sessionStorage.getItem("minicloud_token"'), "Portal must not restore the bearer token from sessionStorage");
   assert.ok(portal.includes("/api/v1/auth/token/revoke"), "Portal logout must revoke the bearer token server-side");
+});
+
+test("Secret scope includes subscription UID and scope changes purge secrets and cache", () => {
+  const portal = read("./Portal.svelte");
+
+  const scopeFn = portal.slice(portal.indexOf("function secretRequestScope"), portal.indexOf("function captureSecretRequest"));
+  assert.ok(scopeFn.includes("subscriptionUid"), "secretRequestScope must include subscriptionUid");
+
+  const refreshAll = portal.slice(portal.indexOf("async refreshAll()"), portal.indexOf("async refreshSharedServices()"));
+  assert.ok(refreshAll.includes("purgeSecrets("), "refreshAll must purge secrets before re-fetching");
+  assert.ok(refreshAll.includes("invalidateCache("), "refreshAll must invalidate the cache before re-fetching");
+
+  const switchSub = portal.slice(portal.indexOf("async switchSubscription"), portal.indexOf("submitGlobalSearch"));
+  assert.ok(switchSub.includes("purgeSecrets("), "switchSubscription must purge secrets before re-fetching");
+  assert.ok(switchSub.includes("invalidateCache("), "switchSubscription must invalidate the cache before re-fetching");
+
+  const reset = portal.slice(portal.indexOf("function resetSessionState"), portal.indexOf("const api = new PortalApi"));
+  assert.ok(reset.includes("invalidateCache("), "resetSessionState must clear the cache");
+});
+
+test("Every secret handler captures and verifies the request scope before assigning", () => {
+  const portal = read("./Portal.svelte");
+  const handlers = [
+    ["async loadVPNPeerConfig", "async revokeVPNPeer"],
+    ["async revealSecret", "hideSecret"],
+    ["async issueDatabaseCredential", "async revokeDatabaseCredential"],
+    ["async createApplication", "confirmDeleteApplication"],
+    ["async rotateApplicationSecret", "openApplication"],
+    ["async loadSharedMeeting", "async updateSharedMeeting"],
+  ];
+  for (const [start, end] of handlers) {
+    const block = portal.slice(portal.indexOf(start), portal.indexOf(end));
+    assert.ok(block.includes("captureSecretRequest"), `${start} must capture the secret request scope`);
+    assert.ok(block.includes("secretRequestIsCurrent"), `${start} must verify the request is current before assigning the secret`);
+  }
+});
+
+test("Portal API responses are never cached and sensitive paths bypass AsyncCache", async () => {
+  const api = read("./portalApi.ts");
+  assert.ok(api.includes('cache: "no-store"'), "portalApi must set cache: no-store on API calls");
+
+  const cacheSrc = read("./portalCache.ts");
+  for (const seg of ["secret", "credential", "mfa", "vault", "config", "tokens", "me", "sso", "peers"]) {
+    assert.ok(cacheSrc.includes(`"${seg}"`), `portalCache sensitive path denylist must include ${seg}`);
+  }
+
+  const cache = new AsyncCache();
+  let calls = 0;
+  const loader = async () => { calls += 1; return { value: "SECRET" }; };
+  await cache.get("/api/v1/tenants/t/vault/sets", loader, 60000);
+  await cache.get("/api/v1/tenants/t/vault/sets", loader, 60000);
+  assert.equal(calls, 2, "sensitive path must never be cached or de-duplicated");
+  assert.equal(cache.peek("/api/v1/tenants/t/vault/sets"), undefined, "sensitive path must not be peekable");
 });
 
 test("Navigation links stay real anchors and platformMessagingDNS belongs to platform section", () => {

@@ -89,6 +89,7 @@ export function buildMeetPatchPayload(input: any = {}): MeetPayloadResult {
 export type SecretRequestScope = {
   tenantUid?: unknown;
   tenantName?: unknown;
+  subscriptionUid?: unknown;
   principalUid?: unknown;
   routeName?: unknown;
   routeService?: unknown;
@@ -105,6 +106,7 @@ function normalizeSecretScope(scope: SecretRequestScope = {}): SecretRequestCapt
   return {
     tenantUid: String(scope.tenantUid ?? ""),
     tenantName: String(scope.tenantName ?? ""),
+    subscriptionUid: String(scope.subscriptionUid ?? ""),
     principalUid: String(scope.principalUid ?? ""),
     routeName: String(scope.routeName ?? ""),
     routeService: String(scope.routeService ?? ""),
@@ -131,6 +133,7 @@ export class SecretRequestGuard {
     const expected = captured.scope;
     return expected.tenantUid === current.tenantUid
       && expected.tenantName === current.tenantName
+      && expected.subscriptionUid === current.subscriptionUid
       && expected.principalUid === current.principalUid
       && expected.routeName === current.routeName
       && expected.routeService === current.routeService

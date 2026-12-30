@@ -39,7 +39,7 @@ export class PortalApi {
       if (csrf) headers.set("X-CSRF-Token", csrf);
     }
     if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-    const response = await this.fetchImpl(path, { ...init, headers });
+    const response = await this.fetchImpl(path, { ...init, cache: "no-store", headers });
     if (response.status === 401) {
       this.onUnauthorized?.();
       throw new ApiError(401, "Session expirée", "unauthenticated");
