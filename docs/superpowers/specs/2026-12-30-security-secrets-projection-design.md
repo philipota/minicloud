@@ -245,13 +245,44 @@ existantes.
   - démarrer ensuite le watcher long-running avant l'application, ou après le
     sync initial, avec un marqueur `.ready` dans le volume.
 - Consommation par l'application :
+  - chaque pod avec des secrets a toujours un sidecar de projection qui injecte
+    les secrets en mode fichier dans un volume partagé monté dans le conteneur
+    applicatif ; l'application voit des secrets montés en fichiers classiques ;
+  - l'écriture est **strictement atomique** : jamais d'écriture progressive dans
+    le fichier final (temp même répertoire + `fsync` + `rename` + `fsync`
+    répertoire ; plusieurs fichiers cohérents = répertoire versionné + bascule
+    atomique de `current`) ;
+  - si l'application sait lire des secrets fichiers, elle est configurée pour
+    consommer les fichiers projetés (adaptateur/configuration provider, pas de
+    variable d'environnement) ;
   - les fichiers projetés sont montés par répertoire (pas par bind-mount de
     fichier individuel, pour que le `rename` atomique soit visible) ;
-  - les providers configurent l'application pour lire les fichiers projetés ;
-  - les applications qui regardent les fichiers ou rechargent sur signal/API
-    profitent de la rotation sans restart ;
-  - les applications qui ne lisent qu'au démarrage ou uniquement des variables
-    d'environnement nécessitent un restart à la rotation.
+  - les applications qui relisent le fichier à chaque utilisation, ou avec un
+    cache borné (TTL renouvelé toutes les N minutes), profitent de la rotation
+    **sans restart conteneur/pod** ; le déploiement est marqué
+    `restartRequired: false` après vérification du code et test de rotation ;
+  - si l'application ne lit que des variables d'environnement, une image
+    dérivée ajoute un composant qui lit les fichiers projetés et alimente les
+    variables d'environnement. **Contrainte OS incontournable** : les variables
+    d'environnement d'un processus vivant ne peuvent pas être modifiées de
+    l'extérieur. Le composant doit donc soit :
+    1. servir de superviseur et relancer le processus applicatif enfant avec
+       les nouvelles variables quand un fichier change (le conteneur/pod reste
+       en place, mais le processus applicatif redémarre) ;
+    2. utiliser un mécanisme de reload natif de l'application qui relit
+       effectivement ses variables (rare ; à vérifier dans le code) ;
+    une simple boucle qui réécrit l'environnement ne met pas à jour un processus
+    déjà lancé ;
+  - un déploiement dont l'application ne relit les secrets qu'au démarrage ou
+    avec un cache perpétuel sans reload est marqué `restartRequired: true` ; le
+    composant de mise à jour continue de l'image dérivée n'apporte alors aucun
+    hot reload et n'est pas construit ; le runtime planifie le restart
+    conteneur/pod à la rotation (un wrapper d'entrée statique ou l'injection au
+    démarrage reste requis si l'application n'accepte que l'environnement) ;
+  - note : une application qui appelle `getenv` à chaque requête ne voit pas
+    pour autant une variable modifiée par un autre processus ; seuls les
+    fichiers relus/rechargés permettent un vrai zéro-restart sans redémarrage
+    du processus applicatif.
 - Suppression à terme de Podman secrets :
   - retirer `buildSecretPlan`, `applySecrets`, `--secret`, `SecretEnv` et
     `FileMount.Secret` du runtime après migration des providers ;
@@ -337,13 +368,21 @@ l'appréciation du planificateur :
   automatiquement la version courante du secret (poll/ETag) ; un binding avec
   `Version` est un pin immuable, mis à jour uniquement par le provider lors
   d'un apply/rotate explicite. Chaque binding déclare `reloadMode` :
-  - `reload` (défaut) : le sidecar projette le fichier, l'application recharge
-    elle-même (fichier surveillé, SIGHUP/API ou relecture par requête) ;
-  - `restart` (env-only/wrapper) : après confirmation de la nouvelle version
-    projetée, le runtime recrée/redémarre automatiquement l'unité concernée,
-    avec période de grâce et conservation de la version précédente pour
-    rollback ; le provider coordonne la rotation côté serveur avant de publier
-    la nouvelle version (par ex. mot de passe DB).
+  - `file-reload` (défaut) : le sidecar projette le fichier, l'application
+    relit le fichier à chaque usage ou avec un cache borné, ou recharge sur
+    SIGHUP/API ; `restartRequired: false`, aucun restart conteneur/pod ;
+  - `process-restart` (image dérivée env-only avec superviseur) : le composant
+    de l'image dérivée relance le processus enfant avec le nouvel environnement
+    quand le fichier change ; le conteneur/pod ne redémarre pas, mais le
+    processus applicatif redémarre — à n'utiliser que si le code/les tests
+    confirment que c'est acceptable ;
+  - `container-restart` (cache perpétuel/lecture au démarrage sans reload) :
+    après confirmation de la nouvelle version projetée, le runtime recrée/
+    redémarre automatiquement l'unité concernée, avec période de grâce et
+    conservation de la version précédente pour rollback ; pas de composant de
+    mise à jour continue dans l'image dérivée ; le provider coordonne la
+    rotation côté serveur avant de publier la nouvelle version (par ex. mot de
+    passe DB).
 - **Compatibilité des URLs et tickets** : les chemins publics restent
   identiques. Pour Meet, les JWT déjà émis restent valides jusqu'à leur
   expiration ; les nouvelles URLs modérateur utilisent un fragment/échange
@@ -357,9 +396,12 @@ l'appréciation du planificateur :
 - **Images dérivées / wrappers env-only** : elles sont construites et publiées
   par la CI/release du dépôt produit, épinglées par digest dans
   `internal/images`, avec SBOM et scan de vulnérabilités, sans aucun secret
-  dans les couches. Ce sont uniquement des shims d'entrypoint qui lisent les
-  fichiers projetés et exportent les variables avant `exec` ; elles ne
-  modifient pas le composant tiers et sont limitées à une allowlist
+  dans les couches. Ce sont des shims d'entrypoint qui lisent les fichiers
+  projetés et alimentent les variables d'environnement ; lorsque le hot update
+  est recherché, le shim agit comme superviseur et relance le processus enfant
+  avec les nouvelles variables (ou déclenche le reload natif réellement
+  supporté) — jamais en modifiant l'environnement d'un processus vivant. Elles
+  ne modifient pas le composant tiers et sont limitées à une allowlist
   documentée de conteneurs ne pouvant fonctionner qu'en env. Les artefacts
   locaux non tracés ne sont pas autorisés.
 - **Relecture de la config VPN** : la fonctionnalité de re-téléchargement reste
@@ -405,24 +447,43 @@ l'appréciation du planificateur :
    variables d'environnement secrètes** :
    - inventorier tous les composants qui reçoivent encore des secrets via des
      variables d'environnement (`SecretEnv`, `Env` contenant des secrets,
-     `_FILE`/config générée, plateformes et providers) ;
+     `_FILE`/config générée, plateformes et providers), et classer chacun par
+     comportement réel vérifié dans le code + tests :
+     - lit le fichier à chaque usage ou cache borné/reload natif →
+       `restartRequired: false`, configurer la lecture des fichiers projetés,
+       aucun restart conteneur/pod ;
+     - env-only avec lecture dynamique impossible → évaluer une image dérivée
+       avec superviseur (`process-restart`) si un redémarrage du processus
+       enfant est acceptable, ou `container-restart` sinon ;
+     - lecture uniquement au démarrage/cache perpétuel sans reload →
+       `restartRequired: true` ; ne pas construire de composant de mise à jour
+       continue dans l'image dérivée, il n'apporterait aucun hot reloading ;
    - pour chaque composant, préférer la lecture directe de fichiers projetés ou
      de KeyVault/MSI, avec rechargement natif si disponible ;
    - quand le composant ne peut fonctionner qu'avec des variables
-     d'environnement, fournir un wrapper d'entrée ou une **image Docker dérivée**
-     dont l'entrypoint convertit les fichiers de `/run/minicloud/secrets` en
-     variables d'environnement avant `exec` ;
+     d'environnement et que le hot update est possible/accepté, fournir un
+     wrapper d'entrée ou une **image Docker dérivée** dont le composant lit
+     `/run/minicloud/secrets`, met à jour les variables d'environnement du
+     processus enfant (superviseur avec `process-restart` ou reload natif
+     réellement vérifié ; intervalle configurable, par exemple 2 s, avec
+     comparaison de digest/version pour éviter les réécritures inutiles) ;
+   - ne jamais prétendre modifier l'environnement d'un processus vivant :
+     l'image dérivée ne peut fournir que le reload natif effectif de
+     l'application ou le redémarrage du processus enfant ; sinon le cas est
+     classé `container-restart` ;
    - ces images dérivées ne doivent être utilisées **que** pour les conteneurs
      qui ne peuvent pas fonctionner autrement ; elles ne contiennent aucun
-     secret dans les couches, sont épinglées par digest et documentées comme
-     imposant un restart lors de la rotation ;
+     secret dans les couches, sont épinglées par digest et documentées avec
+     leur mode de rechargement (`file-reload`, `process-restart`,
+     `container-restart`) ;
    - mettre à jour les providers pour rendre les variables d'environnement
      secrètes interdites ou explicitement allowlistées pour les seuls cas
      env-only, supprimer les champs `SecretEnv` résiduels du runtime et ajouter
      des tests/CI qui détectent toute nouvelle injection de secret par env ;
    - couvrir chaque image/entrypoint par des tests de démarrage, de lecture de
-     secret et de rotation, et consigner les exceptions dans la documentation
-     d'exploitation.
+     secret et de rotation, vérifier le comportement réel de lecture (pas
+     seulement la documentation de l'image), et consigner les exceptions dans
+     la documentation d'exploitation.
 
 ## Validation
 
