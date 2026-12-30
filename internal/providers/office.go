@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/philipota/minicloud/internal/domain"
@@ -18,6 +19,11 @@ const (
 	// from the environment; the provider converts a path secret into env.
 	onlyOfficeJWTSecretPath = "/run/secrets/onlyoffice_jwt"
 	onlyOfficeJWTSecretEnv  = "JWT_SECRET"
+	// euroOfficeStartupGrace covers Euro-Office's one-time font/theme/cache
+	// generation (GENERATE_FONTS=true) which can delay /healthcheck beyond the
+	// control-plane reconcile interval. Without grace the auto-healer restarts
+	// the pod before startup completes, causing a restart loop.
+	euroOfficeStartupGrace = 5 * time.Minute
 )
 
 type officeSpec struct {
@@ -27,6 +33,36 @@ type officeSpec struct {
 
 type officeProvider struct {
 	*simpleProvider
+	mu       sync.Mutex
+	starting map[string]time.Time
+	nowFn    func() time.Time
+}
+
+func (p *officeProvider) allowStartupFailure(r domain.Resource, now time.Time) bool {
+	if p.typ.Kind != "eurooffice" {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.starting == nil {
+		p.starting = map[string]time.Time{}
+	}
+	started, ok := p.starting[r.UID]
+	if !ok {
+		p.starting[r.UID] = now
+		return true
+	}
+	if now.Sub(started) < euroOfficeStartupGrace {
+		return true
+	}
+	delete(p.starting, r.UID)
+	return false
+}
+
+func (p *officeProvider) clearStartup(uid string) {
+	p.mu.Lock()
+	delete(p.starting, uid)
+	p.mu.Unlock()
 }
 
 func parseOfficeSpec(raw json.RawMessage) (officeSpec, error) {
@@ -159,15 +195,27 @@ func (p *officeProvider) Observe(ctx context.Context, r domain.Resource) (domain
 		status.Health = "Degraded"
 		return status, nil
 	}
+	now := time.Now()
+	if p.nowFn != nil {
+		now = p.nowFn()
+	}
 	client := providerHTTPClient(p.stateDir, 2*time.Second)
 	resp, err := client.Get(probeURL.String())
 	if err != nil {
+		if p.allowStartupFailure(r, now) {
+			return status, nil
+		}
 		status.Health = "Degraded"
 		return status, nil
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode >= 400 {
+		if p.allowStartupFailure(r, now) {
+			return status, nil
+		}
 		status.Health = "Degraded"
+		return status, nil
 	}
+	p.clearStartup(r.UID)
 	return status, nil
 }

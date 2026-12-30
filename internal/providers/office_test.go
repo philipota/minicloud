@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/images"
@@ -272,5 +273,40 @@ func TestEuroOfficeDocumentServerProviderApply(t *testing.T) {
 	}
 	if _, ok := last.Env["JWT_SECRET_FILE"]; ok {
 		t.Fatalf("eurooffice uses unsupported JWT_SECRET_FILE: %v", last.Env)
+	}
+}
+
+func TestEuroOfficeObserveAllowsStartupGrace(t *testing.T) {
+	_, rsvc, _, _, _ := setup(t)
+	euroRaw, _ := rsvc.Provider("office", "eurooffice")
+	euroProv, ok := euroRaw.(*officeProvider)
+	if !ok {
+		t.Fatalf("office/eurooffice provider=%T", euroRaw)
+	}
+	now := time.Date(2026, 12, 30, 7, 0, 0, 0, time.UTC)
+	euroProv.nowFn = func() time.Time { return now }
+	r := domain.Resource{UID: "u-euro-grace", Provider: "office", Type: "eurooffice", Generation: 1, Outputs: map[string]any{"port": 1, "internalPort": 1}}
+	st, err := euroProv.Observe(context.Background(), r)
+	if err != nil || st.ProvisioningState != domain.ProvisioningSucceeded || st.Health != "Healthy" {
+		t.Fatalf("eurooffice initial startup should remain healthy during grace: status=%+v err=%v", st, err)
+	}
+	now = now.Add(4 * time.Minute)
+	st, err = euroProv.Observe(context.Background(), r)
+	if err != nil || st.Health != "Healthy" {
+		t.Fatalf("eurooffice still in grace should be healthy: status=%+v err=%v", st, err)
+	}
+	now = now.Add(2 * time.Minute)
+	st, err = euroProv.Observe(context.Background(), r)
+	if err != nil || st.Health != "Degraded" {
+		t.Fatalf("eurooffice after grace should be degraded: status=%+v err=%v", st, err)
+	}
+
+	oldRaw, _ := rsvc.Provider("office", "documentserver")
+	oldProv := oldRaw.(*officeProvider)
+	oldProv.nowFn = func() time.Time { return now }
+	oldRes := domain.Resource{UID: "u-old-office", Provider: "office", Type: "documentserver", Generation: 1, Outputs: map[string]any{"port": 1, "internalPort": 1}}
+	st, err = oldProv.Observe(context.Background(), oldRes)
+	if err != nil || st.Health != "Degraded" {
+		t.Fatalf("documentserver should not get eurooffice startup grace: status=%+v err=%v", st, err)
 	}
 }
