@@ -125,9 +125,33 @@ func (s *Server) addLegacyHumaOperationLocked(path, method string) {
 		Tags:        humaTagsForPath(path),
 		Security:    humaSecurityForPath(path),
 		Parameters:  humaPathParams(path),
-		Responses:   map[string]*huma.Response{"200": {Description: "OK"}},
+		Responses:   humaGenericResponses(method),
+	}
+	if method == http.MethodPost || method == http.MethodPut || method == http.MethodPatch {
+		op.RequestBody = &huma.RequestBody{
+			Description: "Corps JSON (schéma générique dérivé de la route ; les types Go seront affinés progressivement).",
+			Required:    false,
+			Content: map[string]*huma.MediaType{
+				"application/json": {Schema: &huma.Schema{Type: "object", AdditionalProperties: true}},
+			},
+		}
 	}
 	s.humaV1.OpenAPI().AddOperation(op)
+}
+
+func humaGenericResponses(method string) map[string]*huma.Response {
+	if method == http.MethodDelete {
+		return map[string]*huma.Response{
+			"204": {Description: "Supprimé"},
+			"200": {Description: "OK", Content: map[string]*huma.MediaType{"application/json": {Schema: &huma.Schema{Type: "object", AdditionalProperties: true}}}},
+		}
+	}
+	if method == http.MethodHead {
+		return map[string]*huma.Response{"200": {Description: "OK"}}
+	}
+	return map[string]*huma.Response{
+		"200": {Description: "OK", Content: map[string]*huma.MediaType{"application/json": {Schema: &huma.Schema{Type: "object", AdditionalProperties: true}}}},
+	}
 }
 
 func humaTagsForPath(path string) []string {
@@ -136,8 +160,31 @@ func humaTagsForPath(path string) []string {
 		return []string{"public"}
 	}
 	parts := strings.Split(trimmed, "/")
-	if len(parts) > 0 && parts[0] != "" {
-		return []string{parts[0]}
+	// Regrouper les routes tenant par domaine lisible plutôt que par le seul
+	// préfixe "tenants". Ce tag est dérivé du chemin, pas d'une annotation.
+	if len(parts) > 2 && parts[0] == "tenants" {
+		for _, segment := range parts[2:] {
+			if segment == "shared-services" {
+				return []string{"shared-services"}
+			}
+			if segment == "directory" || segment == "applications" || segment == "groups" || segment == "roleAssignments" || segment == "servicePrincipals" || segment == "managedIdentities" || segment == "userAssignedIdentities" {
+				return []string{"identity"}
+			}
+			if segment == "projects" || segment == "resources" || segment == "architecture" || segment == "terraform" {
+				return []string{"resources"}
+			}
+			if segment == "vault" || segment == "transit" {
+				return []string{"vault"}
+			}
+			if segment == "dbstudio" {
+				return []string{"dbstudio"}
+			}
+		}
+	}
+	for _, part := range parts {
+		if part != "" && !strings.HasPrefix(part, "{") {
+			return []string{part}
+		}
 	}
 	return []string{"api"}
 }

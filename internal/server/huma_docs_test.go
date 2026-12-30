@@ -88,3 +88,25 @@ func TestHumaOpenAPIServesYAML(t *testing.T) {
 		t.Fatalf("unexpected yaml: %s", string(raw[:min(len(raw), 120)]))
 	}
 }
+
+func TestHumaOpenAPIGenericRequestAndResponseSchemas(t *testing.T) {
+	e := newEnv(t)
+	status, doc, _ := e.do("GET", "/api/v1/openapi.json", "", nil, nil)
+	if status != http.StatusOK {
+		t.Fatalf("openapi status=%d", status)
+	}
+	paths, _ := doc["paths"].(map[string]any)
+	projects, _ := paths["/api/v1/tenants/{tenant}/projects"].(map[string]any)
+	post, _ := projects["post"].(map[string]any)
+	if post["requestBody"] == nil {
+		t.Fatalf("POST projects missing requestBody schema: %v", post)
+	}
+	responses, _ := post["responses"].(map[string]any)
+	if responses["200"] == nil {
+		t.Fatalf("POST projects missing 200 response: %v", responses)
+	}
+	tags, _ := post["tags"].([]any)
+	if len(tags) == 0 || tags[0] != "resources" {
+		t.Fatalf("POST projects tags=%v want resources", tags)
+	}
+}
