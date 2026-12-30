@@ -113,6 +113,31 @@ En exploitation, `CredentialDatabaseAdmin` est résolu depuis le provider de la
 ressource (`postgresql`/`mariadb`) ; une erreur d'adaptateur ou de connexion renvoie
 une erreur sanitisée sans mot de passe.
 
+## Mode de credentials (`credentialMode`) dans les specs SQL
+
+Les ressources `sql/postgresql` et `sql/mariadb` acceptent un champ optionnel
+`credentialMode` par utilisateur déclaré (`spec.users[]`), de valeur `"static"`
+(défaut) ou `"lease"` :
+
+- `"static"` (défaut) : comportement historique inchangé — un mot de passe
+  longue durée est généré et conservé dans une référence de secret (`user-<nom>`),
+  ou repris depuis `passwordSecret` (référence KeyVault). Rien ne change pour les
+  ressources existantes.
+- `"lease"` : le provider émet un credential court via le broker `credentials`
+  (TTL ≤ 24 h), l'applique au moteur SQL et suit l'UID du lease dans la sortie
+  `sqlManagedLeases`. Aucun mot de passe longue durée n'est généré ni conservé en
+  `secretRef`. Le lease est réutilisé d'un reconcile à l'autre sans rotation tant
+  qu'il est actif. `credentialMode: "lease"` est incompatible avec
+  `passwordSecret`.
+
+À la rotation (`rotate-secret`) ou au retrait d'un utilisateur en mode `"lease"`,
+l'ancien lease est révoqué et son matériel secret chiffré est supprimé ; les
+bindings projetés sont rafraîchis comme pour les autres secrets. Le champ
+`passwordSecret` reste accepté pour la rétrocompatibilité mais est déprécié pour
+les nouveaux déploiements : préférez `credentialMode: "lease"` pour les
+applications, ou la passerelle de jetons MSI (`sql`, `cache`, `messaging`) pour les
+clients qui la supportent.
+
 ## Limites connues
 
 - Seuls les moteurs `postgresql` et `mariadb` disposent d'un adaptateur d'application

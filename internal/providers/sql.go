@@ -23,7 +23,9 @@ import (
 	mysqlDriver "github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/philipota/minicloud/internal/credentials"
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/store"
 )
 
 var (
@@ -44,6 +46,10 @@ type sqlUserDecl struct {
 	Databases      []string        `json:"databases,omitempty"`
 	Privileges     json.RawMessage `json:"privileges,omitempty"`
 	PasswordSecret string          `json:"passwordSecret,omitempty"`
+	// CredentialMode is the optional credential policy: "static" (default) keeps
+	// a long-lived generated password in a secret ref; "lease" issues a
+	// short-lived credential through the credentials broker (max 24h).
+	CredentialMode string `json:"credentialMode,omitempty"`
 }
 
 type sqlSpec struct {
@@ -75,6 +81,19 @@ type sqlProvider struct {
 	*simpleProvider
 	adminFactory     sqlAdminFactory
 	postgresRootCert string
+	broker           *credentials.Broker
+}
+
+// leaseBroker lazily builds the short-lived credential broker from the provider's
+// store and secret service. It returns nil when either dependency is missing.
+func (p *sqlProvider) leaseBroker() *credentials.Broker {
+	if p == nil || p.simpleProvider == nil || p.st == nil || p.sec == nil {
+		return nil
+	}
+	if p.broker == nil {
+		p.broker = credentials.NewBroker(p.st, p.sec)
+	}
+	return p.broker
 }
 
 func parseSQLPrivileges(raw json.RawMessage) ([]string, error) {
@@ -140,6 +159,13 @@ func parseSQLSpec(raw json.RawMessage) (sqlSpec, error) {
 		}
 		if _, err := parseSQLPrivileges(user.Privileges); err != nil {
 			return spec, err
+		}
+		mode, err := normalizeCredentialMode(user.CredentialMode)
+		if err != nil {
+			return spec, err
+		}
+		if mode == credentialModeLease && user.PasswordSecret != "" {
+			return spec, fmt.Errorf("utilisateur %q : credentialMode \"lease\" ne peut pas référencer un passwordSecret", user.Name)
 		}
 	}
 	return spec, nil
@@ -237,7 +263,7 @@ func mergeRefs(existing, updated map[string]string) map[string]string {
 
 func preserveSQLOutputMetadata(r domain.Resource, out map[string]any) map[string]any {
 	merged := copyOutputs(out)
-	for _, key := range []string{"sqlManagedDatabases", "sqlManagedUsers", "adminUsername"} {
+	for _, key := range []string{"sqlManagedDatabases", "sqlManagedUsers", "sqlManagedLeases", "adminUsername"} {
 		if _, ok := merged[key]; !ok {
 			if v, ok := r.Outputs[key]; ok {
 				merged[key] = v
@@ -273,6 +299,11 @@ func (p *sqlProvider) reconcileSQL(ctx context.Context, r domain.Resource, out m
 		}
 	}
 	mergedRefs := mergeRefs(r.SecretRefs, refs)
+	managedLeases := stringMapFromAny(r.Outputs["sqlManagedLeases"])
+	if managedLeases == nil {
+		managedLeases = map[string]string{}
+	}
+	var leaseBroker *credentials.Broker
 	passwords := map[string]string{}
 	for _, user := range spec.Users {
 		if user.PasswordSecret != "" {
@@ -281,6 +312,38 @@ func (p *sqlProvider) reconcileSQL(ctx context.Context, r domain.Resource, out m
 				return nil, nil, err
 			}
 			passwords[user.Name] = password
+			continue
+		}
+		mode, err := normalizeCredentialMode(user.CredentialMode)
+		if err != nil {
+			return nil, nil, err
+		}
+		if mode == credentialModeLease {
+			if leaseBroker == nil {
+				leaseBroker = p.leaseBroker()
+				if leaseBroker == nil {
+					return nil, nil, errors.New("credentialMode \"lease\" requiert le broker de credentials")
+				}
+			}
+			lease, active, err := leaseBroker.ActiveLease(ctx, r.UID, user.Name)
+			if err != nil {
+				return nil, nil, err
+			}
+			if !active {
+				issued, err := leaseBroker.Issue(ctx, r.TenantUID, r.UID, user.Name, credentials.DefaultLeaseTTL)
+				if err != nil {
+					return nil, nil, err
+				}
+				lease = issued.Lease
+				passwords[user.Name] = issued.Password
+			} else {
+				plain, err := p.sec.Reveal(ctx, r.TenantUID, lease.SecretRef)
+				if err != nil {
+					return nil, nil, fmt.Errorf("lease pour l'utilisateur %q introuvable: %w", user.Name, err)
+				}
+				passwords[user.Name] = string(plain)
+			}
+			managedLeases[user.Name] = lease.UID
 			continue
 		}
 		refKey := "user-" + user.Name
@@ -402,6 +465,19 @@ func (p *sqlProvider) reconcileSQL(ctx context.Context, r domain.Resource, out m
 			if err := admin.DeleteUser(ctx, oldUser); err != nil {
 				return nil, nil, fmt.Errorf("suppression utilisateur SQL %q: %w", oldUser, err)
 			}
+			// Revoke and delete the short-lived credential material for a removed
+			// lease-mode user.
+			if leaseUID := managedLeases[oldUser]; leaseUID != "" {
+				if leaseBroker == nil {
+					leaseBroker = p.leaseBroker()
+				}
+				if leaseBroker != nil {
+					if err := leaseBroker.Revoke(ctx, leaseUID); err != nil && !errors.Is(err, store.ErrNotFound) {
+						return nil, nil, fmt.Errorf("révocation du lease %q: %w", oldUser, err)
+					}
+				}
+				delete(managedLeases, oldUser)
+			}
 		}
 	}
 	dbNames := make([]string, 0, len(spec.Databases))
@@ -414,6 +490,7 @@ func (p *sqlProvider) reconcileSQL(ctx context.Context, r domain.Resource, out m
 	}
 	outputs["sqlManagedDatabases"] = dbNames
 	outputs["sqlManagedUsers"] = userNames
+	outputs["sqlManagedLeases"] = managedLeases
 	return outputs, mergedRefs, nil
 }
 

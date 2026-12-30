@@ -87,6 +87,43 @@ func password() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
+const (
+	// credentialModeStatic keeps a long-lived generated password in a secret
+	// ref. It is the default and preserves existing behavior.
+	credentialModeStatic = "static"
+	// credentialModeLease issues a short-lived credential through the
+	// credentials broker (or an MSI token gateway) instead of a long-lived app
+	// password. It is supported only where a provider can reconcile it.
+	credentialModeLease = "lease"
+)
+
+// normalizeCredentialMode validates a spec credentialMode policy and returns
+// its canonical form. The empty value and "static" default to static behavior.
+func normalizeCredentialMode(mode string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "", credentialModeStatic:
+		return credentialModeStatic, nil
+	case credentialModeLease:
+		return credentialModeLease, nil
+	default:
+		return "", fmt.Errorf("credentialMode invalide: %q", mode)
+	}
+}
+
+// validateStaticCredentialMode accepts the default (empty/"static") credential
+// mode and rejects "lease" for providers that cannot reconcile a short-lived
+// credential directly (they use the MSI token gateway instead).
+func validateStaticCredentialMode(mode string) error {
+	normalized, err := normalizeCredentialMode(mode)
+	if err != nil {
+		return err
+	}
+	if normalized == credentialModeLease {
+		return errors.New("credentialMode \"lease\" n'est pas réconciliable par ce provider : utilisez la passerelle de jetons MSI")
+	}
+	return nil
+}
+
 func (p *simpleProvider) plan(name string) (catalog.Plan, bool) {
 	for _, pl := range p.plans {
 		if pl.Name == name {
