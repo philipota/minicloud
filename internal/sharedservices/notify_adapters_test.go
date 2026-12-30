@@ -570,6 +570,56 @@ func TestNtfyAdapterLifecycleACLAndProtection(t *testing.T) {
 	}
 }
 
+func TestNtfyAdapterEnsureHandlesNtfy214Duplicate500(t *testing.T) {
+	var mu sync.Mutex
+	created := false
+	var grants []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/users":
+			list := []map[string]any{}
+			if created {
+				list = append(list, map[string]any{"username": "user-race", "role": "user", "grants": grants})
+			}
+			_ = json.NewEncoder(w).Encode(list)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/users":
+			// ntfy 2.14 races on user creation and reports the UNIQUE
+			// constraint as HTTP 500 instead of 409.
+			created = true
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"code":50001,"error":"UNIQUE constraint failed: user.user"}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/v1/users/access":
+			var body struct {
+				Username   string `json:"username"`
+				Topic      string `json:"topic"`
+				Permission string `json:"permission"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			grants = append(grants, map[string]any{"topic": body.Topic, "permission": body.Permission})
+			_, _ = w.Write([]byte(`{"success":true}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	adapter, err := NewNtfyAdapter(NtfyConfig{HTTP: HTTPOptions{BaseURL: srv.URL}, AdminUser: "minicloud-admin", AdminPassword: "admin-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := Account{UID: "acct", TenantUID: "t1", PrincipalUID: "user-race", ServiceID: ServiceNtfy, ExternalID: "t1:user-race@ntfy.minicloud", Status: "Active"}
+	if err := adapter.Ensure(context.Background(), account); err != nil {
+		t.Fatalf("ensure after ntfy 214 duplicate 500: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	topic := NtfyPersonalTopic("t1", "user-race")
+	if !created || len(grants) != 1 || grants[0]["topic"] != topic || grants[0]["permission"] != "rw" {
+		t.Fatalf("provisioning incomplete: created=%v grants=%v", created, grants)
+	}
+}
+
 func TestNtfyAdapterPersonalTokens(t *testing.T) {
 	backend, srv := newFakeNtfy(t)
 	adapter, err := NewNtfyAdapter(NtfyConfig{HTTP: HTTPOptions{BaseURL: srv.URL}, AdminUser: "minicloud-admin", AdminPassword: "admin-secret"})

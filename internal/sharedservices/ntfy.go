@@ -174,17 +174,23 @@ func (a *NtfyAdapter) Ensure(ctx context.Context, account Account) error {
 		if err != nil {
 			return err
 		}
-		err = a.adminDo(ctx, http.MethodPost, "/v1/users", map[string]any{
+		createErr := a.adminDo(ctx, http.MethodPost, "/v1/users", map[string]any{
 			"username": username, "password": password,
 		}, nil)
-		if err != nil && !isHTTPStatus(err, http.StatusConflict) {
-			return err
+		if createErr != nil && !isHTTPStatus(createErr, http.StatusConflict) && upstreamStatus(createErr) < http.StatusInternalServerError {
+			return createErr
 		}
+		// ntfy 2.14 reports a concurrent UNIQUE constraint failure as HTTP
+		// 500 instead of 409. Re-read the account so a racing provisioner
+		// converges instead of failing the portal request.
 		user, err = a.findUser(ctx, username)
 		if err != nil {
 			return err
 		}
 		if user == nil {
+			if createErr != nil {
+				return createErr
+			}
 			return errors.New("ntfy: provisionnement du compte impossible")
 		}
 		if strings.EqualFold(strings.TrimSpace(user.Role), "admin") {
