@@ -62,7 +62,7 @@ const (
 	// range used for Snikket audio/video calls. The range is published to the
 	// host and must be forwarded by the router NAT with identical ports.
 	PlatformTURNRelayMinPort = 49200
-	PlatformTURNRelayMaxPort = 49400
+	PlatformTURNRelayMaxPort = 49209
 	// PlatformTURNExternalModulePath overrides the built-in Snikket Prosody
 	// module so XEP-0215 advertises only TURN over TLS (turns:chat.<domain>:5349)
 	// and never exposes plaintext TURN/STUN on port 3478 publicly.
