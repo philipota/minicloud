@@ -386,7 +386,7 @@ func (s *Store) UpdateOAuthClient(ctx context.Context, tenantUID, clientID strin
 	principalUID := existing.ServicePrincipalID
 	removePrincipal := ""
 	if !c.Public && principalUID == "" {
-		principalUID, err = s.createLinkedServicePrincipal(ctx, tenantUID, clientID)
+		principalUID, err = s.EnsureOAuthClientServicePrincipal(ctx, tenantUID, clientID)
 		if err != nil {
 			return mapConstraint(err)
 		}
