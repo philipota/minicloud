@@ -507,6 +507,9 @@ func (p *simpleProvider) ActionWithParams(ctx context.Context, op domain.Operati
 	case "restart":
 		return p.Apply(ctx, op, r)
 	case "rotate-secret":
+		// Coordinate the server-side rotation first: rotate every env-only
+		// secret in KeyVault before reconciling the workload, so the new value
+		// is committed before the binding/restart decision is made.
 		for secretName := range p.secretEnvNames {
 			val, err := password()
 			if err != nil {
@@ -522,7 +525,17 @@ func (p *simpleProvider) ActionWithParams(ctx context.Context, op domain.Operati
 				return domain.ResourceStatus{}, nil, nil, err
 			}
 		}
-		return p.Apply(ctx, op, r)
+		// Env-only secrets (Podman type=env) require a container restart after
+		// rotation; file-reload-only resources do not and are picked up by the
+		// secret-sync sidecar without a restart.
+		if cloudruntime.RestartRequired(nil, len(p.secretEnvNames) > 0) {
+			return p.Apply(ctx, op, r)
+		}
+		outputs := map[string]any{}
+		for k, v := range r.Outputs {
+			outputs[k] = v
+		}
+		return domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy"}, outputs, r.SecretRefs, nil
 	case "backup":
 		bm, ok := p.rt.(cloudruntime.BackupManager)
 		if !ok {

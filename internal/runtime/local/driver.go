@@ -78,6 +78,11 @@ type Driver struct {
 	internalDomain string
 }
 
+// Compile-time guard: the local driver implements the runtime.Restarter
+// capability used by the rotation scheduler to restart a unit after a
+// container-restart secret rotation is confirmed projected.
+var _ cloudruntime.Restarter = (*Driver)(nil)
+
 type resourceMeta struct {
 	UID           string         `json:"uid"`
 	Name          string         `json:"name"`
