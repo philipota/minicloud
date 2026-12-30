@@ -8,6 +8,7 @@ import (
 
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/secrets"
+	"github.com/philipota/minicloud/internal/sharedservices"
 	"github.com/philipota/minicloud/internal/store"
 )
 
@@ -77,5 +78,62 @@ func TestOpenSharedServicesRuntimeResolvesNotifyAdminSecretsFromKeyVault(t *test
 	}
 	if rt == nil || !rt.Configured("gotify") || !rt.Configured("ntfy") {
 		t.Fatalf("runtime=%+v", rt)
+	}
+}
+
+func TestResolveSharedServiceSecretRefsResolvesExplicitRefs(t *testing.T) {
+	ctx := context.Background()
+	fake := &bootstrapFakeSecrets{values: map[string][]byte{
+		"secret://platform/chat/backend-token": []byte("resolved-chat-token"),
+		"secret://platform/meet/jwt-secret":    []byte("resolved-jwt"),
+		"secret://platform/vpn/backend-token":  []byte("resolved-vpn-token"),
+	}}
+	cfg := sharedservices.RuntimeConfig{
+		Chat: sharedservices.ChatConfig{HTTP: sharedservices.HTTPOptions{BaseURL: "https://chat.example.test", BearerToken: "secret://platform/chat/backend-token"}},
+		Meet: sharedservices.MeetConfig{HTTP: sharedservices.HTTPOptions{BaseURL: "https://meet.example.test"}, JWTSecret: "secret://platform/meet/jwt-secret"},
+		VPN:  sharedservices.VPNConfig{HTTP: sharedservices.HTTPOptions{BaseURL: "https://vpn.example.test", BearerToken: "secret://platform/vpn/backend-token"}},
+	}
+	if err := resolveSharedServiceSecretRefs(ctx, &cfg, nil, fake); err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if cfg.Chat.HTTP.BearerToken != "resolved-chat-token" {
+		t.Fatalf("chat bearer=%q", cfg.Chat.HTTP.BearerToken)
+	}
+	if cfg.Meet.JWTSecret != "resolved-jwt" {
+		t.Fatalf("meet jwt=%q", cfg.Meet.JWTSecret)
+	}
+	if cfg.VPN.HTTP.BearerToken != "resolved-vpn-token" {
+		t.Fatalf("vpn bearer=%q", cfg.VPN.HTTP.BearerToken)
+	}
+}
+
+func TestResolveSharedServiceSecretRefsLeavesLiteralsAndBareNamesUntouched(t *testing.T) {
+	ctx := context.Background()
+	fake := &bootstrapFakeSecrets{values: map[string][]byte{}}
+	cfg := sharedservices.RuntimeConfig{
+		Chat: sharedservices.ChatConfig{HTTP: sharedservices.HTTPOptions{BaseURL: "https://chat.example.test", BearerToken: "literal-token-value"}},
+		Meet: sharedservices.MeetConfig{HTTP: sharedservices.HTTPOptions{BaseURL: "https://meet.example.test"}, JWTSecret: "bare-secret-name"},
+	}
+	if err := resolveSharedServiceSecretRefs(ctx, &cfg, nil, fake); err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	// Neither a literal token nor a bare secret name is scanned or rewritten:
+	// no cross-tenant name ambiguity is ever introduced.
+	if cfg.Chat.HTTP.BearerToken != "literal-token-value" {
+		t.Fatalf("literal token changed=%q", cfg.Chat.HTTP.BearerToken)
+	}
+	if cfg.Meet.JWTSecret != "bare-secret-name" {
+		t.Fatalf("bare name changed=%q", cfg.Meet.JWTSecret)
+	}
+}
+
+func TestResolveExplicitSecretRefErrorsWithoutSecretValue(t *testing.T) {
+	ctx := context.Background()
+	fake := &bootstrapFakeSecrets{values: map[string][]byte{}}
+	if _, err := resolveExplicitSecretRef(ctx, "secret://platform/chat/missing", nil, fake); err == nil {
+		t.Fatal("expected missing explicit ref to fail")
+	}
+	if got, err := resolveExplicitSecretRef(ctx, "not-a-ref", nil, fake); err != nil || got != "not-a-ref" {
+		t.Fatalf("non-ref passthrough got=%q err=%v", got, err)
 	}
 }

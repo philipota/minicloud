@@ -56,6 +56,9 @@ func openSharedServicesRuntimeWithStoreAndConfig(ctx context.Context, stateDir s
 	if err := resolveNotifyAdminSecrets(ctx, &cfg, st, secrets); err != nil {
 		return nil, err
 	}
+	if err := resolveSharedServiceSecretRefs(ctx, &cfg, st, secrets); err != nil {
+		return nil, err
+	}
 	if meetbackend.PlatformEmbeddedEnabled() {
 		meetPublicURL := strings.TrimSpace(os.Getenv("MINICLOUD_MEET_PUBLIC_URL"))
 		if meetPublicURL == "" {

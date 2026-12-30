@@ -11,6 +11,7 @@ import (
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/images"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
+	"github.com/philipota/minicloud/internal/store"
 )
 
 type driveDecl struct {
@@ -93,7 +94,11 @@ func parseDriveSpec(raw json.RawMessage) (driveSpec, error) {
 		}
 	}
 	if spec.OIDC != nil {
-		if strings.TrimSpace(spec.OIDC.Name) == "" || strings.TrimSpace(spec.OIDC.Issuer) == "" || strings.TrimSpace(spec.OIDC.ClientID) == "" || strings.TrimSpace(spec.OIDC.ClientSecretSecret) == "" {
+		if gitOIDCManaged(spec.OIDC) {
+			if strings.TrimSpace(spec.OIDC.Name) == "" || strings.TrimSpace(spec.OIDC.Issuer) == "" {
+				return spec, errors.New("spec.oidc requiert name et issuer")
+			}
+		} else if strings.TrimSpace(spec.OIDC.Name) == "" || strings.TrimSpace(spec.OIDC.Issuer) == "" || strings.TrimSpace(spec.OIDC.ClientID) == "" || strings.TrimSpace(spec.OIDC.ClientSecretSecret) == "" {
 			return spec, errors.New("spec.oidc requiert name, issuer, clientId et clientSecretSecret")
 		}
 	}
@@ -373,6 +378,7 @@ func (p *driveProvider) Apply(ctx context.Context, op domain.Operation, r domain
 	}
 	var adminPass, oidcSecret, editorSecret string
 	needsEditorSecret := spec.Editors != nil && spec.Editors.EuroOffice != nil
+	managedRefs := map[string]string{}
 	if spec.Admin != nil || spec.OIDC != nil || needsEditorSecret {
 		vault, err := p.findVaultResource(ctx, r, spec.Vault)
 		if err != nil {
@@ -385,9 +391,35 @@ func (p *driveProvider) Apply(ctx context.Context, op domain.Operation, r domain
 			}
 		}
 		if spec.OIDC != nil {
-			oidcSecret, err = revealVaultNamedSecret(ctx, p.sec, r, vault, spec.OIDC.ClientSecretSecret)
-			if err != nil {
-				return domain.ResourceStatus{}, nil, nil, err
+			if gitOIDCManaged(spec.OIDC) {
+				if p.st == nil {
+					return domain.ResourceStatus{}, nil, nil, errors.New("drive: store indisponible pour l'OIDC géré")
+				}
+				if _, err := p.st.EnsureDriveClient(ctx, r.TenantUID); err != nil {
+					return domain.ResourceStatus{}, nil, nil, err
+				}
+				if strings.TrimSpace(spec.OIDC.ClientID) == "" {
+					spec.OIDC.ClientID = store.DriveManagedClientID
+				}
+				oidcSecret, err = ensureManagedOIDCClientSecret(ctx, p.simpleProvider, r, managedRefs, "driveOIDCClientSecret", spec.OIDC.ClientID)
+				if err != nil {
+					return domain.ResourceStatus{}, nil, nil, err
+				}
+				// Register the managed secret under a stable KeyVault name so the
+				// Sync-in runtime secret list can consume it, then rewrite the
+				// legacy clientSecretSecret field for the shared Sync-in wiring.
+				if ref := managedRefs["driveOIDCClientSecret"]; ref != "" {
+					newRefs := mergeRefs(vault.SecretRefs, map[string]string{"drive-oidc-client-secret": ref})
+					if _, uerr := p.st.UpdateResourceObserved(ctx, vault.UID, vault.Generation, vault.Status, vault.Outputs, newRefs); uerr != nil {
+						return domain.ResourceStatus{}, nil, nil, fmt.Errorf("drive: enregistrement du secret OIDC géré: %w", uerr)
+					}
+					spec.OIDC.ClientSecretSecret = "drive-oidc-client-secret"
+				}
+			} else {
+				oidcSecret, err = revealVaultNamedSecret(ctx, p.sec, r, vault, spec.OIDC.ClientSecretSecret)
+				if err != nil {
+					return domain.ResourceStatus{}, nil, nil, err
+				}
 			}
 		}
 		if needsEditorSecret {
@@ -407,6 +439,9 @@ func (p *driveProvider) Apply(ctx context.Context, op domain.Operation, r domain
 	}
 	outputs := copyOutputs(out)
 	mergedRefs := mergeRefs(r.SecretRefs, refs)
+	for k, v := range managedRefs {
+		mergedRefs[k] = v
+	}
 	hash := driveConfigHash(spec, adminPass, oidcSecret, editorSecret)
 	if spec.Admin == nil && spec.OIDC == nil && !func() bool { _, _, ok := driveDesired(spec, r); return ok }() && r.Outputs["driveConfigHash"] == nil {
 		outputs["driveConfigHash"] = hash

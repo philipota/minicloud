@@ -35,6 +35,7 @@ func oauthRefreshFromEnt(e *ent.OAuthRefreshToken) domain.OAuthRefreshToken {
 
 const GitManagedClientID = "minicloud-git"
 const MeetManagedClientID = "minicloud-meet"
+const DriveManagedClientID = "minicloud-drive"
 
 // EnsureGitClient returns the managed confidential OIDC application used by
 // the shared MiniCloud Git SaaS bridge. Default application roles are seeded
@@ -87,6 +88,63 @@ func (s *Store) seedGitAppRoles(ctx context.Context, tenantUID string) error {
 		{Role: "admin", Description: "Administration Git du tenant"},
 	} {
 		if err := s.CreateAppRole(ctx, tenantUID, GitManagedClientID, role.Role, role.Description); err != nil && !errors.Is(err, ErrConflict) {
+			return err
+		}
+	}
+	return nil
+}
+
+// EnsureDriveClient returns the managed confidential OIDC application used by
+// the shared MiniCloud Drive (Sync-in) SaaS bridge. Default application roles
+// are seeded without overwriting existing roles or mappings.
+func (s *Store) EnsureDriveClient(ctx context.Context, tenantUID string) (domain.OAuthClient, error) {
+	if c, err := s.GetOAuthClient(ctx, tenantUID, DriveManagedClientID); err == nil {
+		if err := s.seedDriveAppRoles(ctx, tenantUID); err != nil {
+			return domain.OAuthClient{}, err
+		}
+		c.SecretHash = ""
+		return c, nil
+	} else if !errors.Is(err, ErrNotFound) {
+		return domain.OAuthClient{}, err
+	}
+	now := nowUTC()
+	principalUID, err := s.createLinkedServicePrincipal(ctx, tenantUID, DriveManagedClientID)
+	if err != nil {
+		if !errors.Is(err, ErrConflict) {
+			return domain.OAuthClient{}, err
+		}
+		principalUID, err = s.EnsureOAuthClientServicePrincipal(ctx, tenantUID, DriveManagedClientID)
+		if err != nil {
+			return domain.OAuthClient{}, err
+		}
+	}
+	if _, err := s.client.OAuthClient.Create().
+		SetTenantUID(tenantUID).SetClientID(DriveManagedClientID).SetName("MiniCloud Drive").
+		SetPublic(false).SetPrincipalUID(principalUID).SetSecretHash("").SetClientCertificate("").
+		SetRedirectUris([]string{}).SetScopes([]string{"openid", "profile", "email", "groups"}).
+		SetTrusted(true).SetCreatedAt(now).SetUpdatedAt(now).Save(ctx); err != nil {
+		if !entIsConstraint(err) {
+			return domain.OAuthClient{}, err
+		}
+	}
+	if err := s.seedDriveAppRoles(ctx, tenantUID); err != nil {
+		return domain.OAuthClient{}, err
+	}
+	created, err := s.GetOAuthClient(ctx, tenantUID, DriveManagedClientID)
+	if err != nil {
+		return domain.OAuthClient{}, err
+	}
+	created.SecretHash = ""
+	return created, nil
+}
+
+func (s *Store) seedDriveAppRoles(ctx context.Context, tenantUID string) error {
+	for _, role := range []domain.AppRole{
+		{Role: "read", Description: "Lecture des fichiers MiniCloud Drive"},
+		{Role: "write", Description: "Écriture des fichiers MiniCloud Drive"},
+		{Role: "admin", Description: "Administration Drive du tenant"},
+	} {
+		if err := s.CreateAppRole(ctx, tenantUID, DriveManagedClientID, role.Role, role.Description); err != nil && !errors.Is(err, ErrConflict) {
 			return err
 		}
 	}
@@ -367,7 +425,7 @@ func (s *Store) ListOAuthClients(ctx context.Context, tenantUID string) ([]domai
 }
 
 func (s *Store) DeleteOAuthClient(ctx context.Context, tenantUID, clientID string) error {
-	if clientID == "minicloud-portal" || clientID == "minicloud-cli" || clientID == "minicloud-dbstudio" || clientID == "minicloud-git" || clientID == MeetManagedClientID {
+	if clientID == "minicloud-portal" || clientID == "minicloud-cli" || clientID == "minicloud-dbstudio" || clientID == "minicloud-git" || clientID == "minicloud-drive" || clientID == MeetManagedClientID {
 		return ErrConflict
 	}
 	tx, err := s.client.Tx(ctx)
@@ -424,6 +482,20 @@ func (s *Store) UpdateOAuthClientSecret(ctx context.Context, tenantUID, clientID
 		return ErrNotFound
 	}
 	return nil
+}
+
+// SetManagedClientSecret stores the secret hash for a managed OIDC application,
+// updating it only when it differs. It keeps the identity OAuth client's secret
+// in sync with the KeyVault-projected value consumed by the external service.
+func (s *Store) SetManagedClientSecret(ctx context.Context, tenantUID, clientID, hash string) error {
+	c, err := s.GetOAuthClient(ctx, tenantUID, clientID)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(c.SecretHash) != "" && strings.TrimSpace(c.SecretHash) == strings.TrimSpace(hash) {
+		return nil
+	}
+	return s.UpdateOAuthClientSecret(ctx, tenantUID, clientID, hash)
 }
 
 func (s *Store) UpdateOAuthClient(ctx context.Context, tenantUID, clientID string, c domain.OAuthClient) error {

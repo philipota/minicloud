@@ -245,23 +245,56 @@ func loadOrCreateMasterKey(stateDir string) ([]byte, error) {
 }
 
 func resolveDSN(stateDir, override, dsnFile string) (string, error) {
-	if strings.TrimSpace(override) != "" {
-		return strings.TrimSpace(override), nil
+	return resolveDSNWithResolver(stateDir, override, dsnFile, nil)
+}
+
+// resolveDSNWithResolver resolves the control-plane database DSN. The DSN may
+// be supplied directly, through `MINICLOUD_DATABASE_URL`, through a
+// `_FILE` path (`MINICLOUD_DATABASE_URL_FILE` or the dsnFile argument), or as
+// an explicit secret:// KeyVault reference resolved through resolve. A
+// secret:// value without a resolver fails closed. The resolved DSN is never
+// written to bootstrap.json and never included in errors beyond the reference
+// itself being omitted.
+func resolveDSNWithResolver(stateDir, override, dsnFile string, resolve func(string) (string, error)) (string, error) {
+	dsn := strings.TrimSpace(override)
+	if dsn == "" {
+		if env := strings.TrimSpace(os.Getenv("MINICLOUD_DATABASE_URL")); env != "" {
+			dsn = env
+		}
 	}
-	if env := strings.TrimSpace(os.Getenv("MINICLOUD_DATABASE_URL")); env != "" {
-		return env, nil
+	if dsn == "" {
+		if envFile := strings.TrimSpace(os.Getenv("MINICLOUD_DATABASE_URL_FILE")); envFile != "" {
+			raw, err := os.ReadFile(envFile)
+			if err != nil {
+				return "", err
+			}
+			dsn = strings.TrimSpace(string(raw))
+		}
 	}
-	path := strings.TrimSpace(dsnFile)
-	if path == "" {
-		path = database.DSNPath(stateDir)
-	} else if !filepath.IsAbs(path) {
-		path = filepath.Join(stateDir, path)
+	if dsn == "" {
+		path := strings.TrimSpace(dsnFile)
+		if path == "" {
+			path = database.DSNPath(stateDir)
+		} else if !filepath.IsAbs(path) {
+			path = filepath.Join(stateDir, path)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return "", err
+		}
+		dsn = strings.TrimSpace(string(raw))
 	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
+	if strings.HasPrefix(dsn, "secret://") {
+		if resolve == nil {
+			return "", errors.New("résolution KeyVault du DSN indisponible")
+		}
+		resolved, err := resolve(dsn)
+		if err != nil {
+			return "", err
+		}
+		dsn = strings.TrimSpace(resolved)
 	}
-	return strings.TrimSpace(string(raw)), nil
+	return dsn, nil
 }
 
 func openControlStore(ctx context.Context, stateDir, modeRaw, dsnOverride, dsnFile string) (*store.Store, database.ParsedMode, error) {

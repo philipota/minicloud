@@ -21,6 +21,7 @@ import (
 	"github.com/philipota/minicloud/internal/cloudcompat"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/rbac"
+	"github.com/philipota/minicloud/internal/store"
 )
 
 // blobServerState owns the Blob REST handler for one Server. The backend
@@ -221,6 +222,39 @@ func (s *Server) BlobHandler() http.Handler {
 	return s.auth(s.handleBlob)
 }
 
+// blobSecretResolver returns a resolver for explicit secret:// KeyVault
+// references used by the S3/Blob backend. It prefers the canonical tenant
+// secret row when the reference is resolvable through the store, and otherwise
+// reveals through the platform secret scope. A nil secrets service yields a
+// nil resolver, which fails closed on secret:// values.
+func (s *Server) blobSecretResolver() func(context.Context, string) (string, error) {
+	if s == nil || s.deps.Secrets == nil {
+		return nil
+	}
+	return func(ctx context.Context, ref string) (string, error) {
+		ref = strings.TrimSpace(ref)
+		if !strings.HasPrefix(ref, "secret://") {
+			return ref, nil
+		}
+		if s.deps.Store != nil {
+			if sec, err := s.deps.Store.GetSecret(ctx, ref); err == nil {
+				raw, rerr := s.deps.Secrets.Reveal(ctx, sec.TenantUID, ref)
+				if rerr != nil {
+					return "", errors.New("cloud blob: object storage credentials unavailable")
+				}
+				return strings.TrimSpace(string(raw)), nil
+			} else if !errors.Is(err, store.ErrNotFound) {
+				return "", errors.New("cloud blob: object storage credentials unavailable")
+			}
+		}
+		raw, err := s.deps.Secrets.Reveal(ctx, "", ref)
+		if err != nil {
+			return "", errors.New("cloud blob: object storage credentials unavailable")
+		}
+		return strings.TrimSpace(string(raw)), nil
+	}
+}
+
 func configuredBlobAccount() string {
 	return firstNonEmpty(
 		strings.TrimSpace(os.Getenv("MINICLOUD_BLOB_ACCOUNT")),
@@ -237,7 +271,7 @@ func (s *Server) blobHandler() (*cloudcompat.BlobHandler, error) {
 	}
 	backend := state.backend
 	if backend == nil {
-		built, err := NewBlobBackendFromEnv()
+		built, err := NewBlobBackendFromEnvWithResolver(context.Background(), s.blobSecretResolver())
 		if err != nil {
 			return nil, err
 		}
@@ -558,9 +592,26 @@ func (s *Server) handleBlob(w http.ResponseWriter, r *http.Request) {
 // from environment configuration. It never includes credentials or endpoint
 // values in returned errors.
 func NewBlobBackendFromEnv() (cloudcompat.ObjectBackend, error) {
+	return NewBlobBackendFromEnvWithResolver(context.Background(), nil)
+}
+
+// NewBlobBackendFromEnvWithResolver builds the S3-compatible Cloud Blob
+// ObjectBackend from environment configuration, resolving explicit secret://
+// KeyVault references through resolve when provided. Credentials may be set
+// directly (`MINICLOUD_S3_ACCESS_KEY`/`MINICLOUD_S3_SECRET_KEY`), through a
+// `_FILE` path (`MINICLOUD_S3_ACCESS_KEY_FILE`/`MINICLOUD_S3_SECRET_KEY_FILE`)
+// or as an explicit KeyVault reference in either. Secret values are never
+// included in returned errors or logs.
+func NewBlobBackendFromEnvWithResolver(ctx context.Context, resolve func(context.Context, string) (string, error)) (cloudcompat.ObjectBackend, error) {
 	endpoint := strings.TrimSpace(os.Getenv("MINICLOUD_S3_ENDPOINT"))
-	accessKey := strings.TrimSpace(os.Getenv("MINICLOUD_S3_ACCESS_KEY"))
-	secretKey := strings.TrimSpace(os.Getenv("MINICLOUD_S3_SECRET_KEY"))
+	accessKey, err := s3CredentialFromEnv(ctx, "MINICLOUD_S3_ACCESS_KEY", resolve)
+	if err != nil {
+		return nil, errors.New("cloud blob: object storage backend is not configured")
+	}
+	secretKey, err := s3CredentialFromEnv(ctx, "MINICLOUD_S3_SECRET_KEY", resolve)
+	if err != nil {
+		return nil, errors.New("cloud blob: object storage backend is not configured")
+	}
 	if endpoint == "" || accessKey == "" || secretKey == "" {
 		return nil, errors.New("cloud blob: object storage backend is not configured")
 	}
@@ -594,4 +645,31 @@ func NewBlobBackendFromEnv() (cloudcompat.ObjectBackend, error) {
 		return nil, errors.New("cloud blob: object storage backend is unavailable")
 	}
 	return backend, nil
+}
+
+// s3CredentialFromEnv reads an S3 credential from the environment, its _FILE
+// path, or an explicit secret:// KeyVault reference resolved through resolve.
+// A missing resolve with a secret:// value returns an error; empty values are
+// reported as empty without error.
+func s3CredentialFromEnv(ctx context.Context, name string, resolve func(context.Context, string) (string, error)) (string, error) {
+	value := strings.TrimSpace(os.Getenv(name))
+	if value == "" {
+		if path := strings.TrimSpace(os.Getenv(name + "_FILE")); path != "" {
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return "", err
+			}
+			value = strings.TrimSpace(string(raw))
+		}
+	}
+	if value == "" {
+		return "", nil
+	}
+	if !strings.HasPrefix(value, "secret://") {
+		return value, nil
+	}
+	if resolve == nil {
+		return "", errors.New("résolution KeyVault indisponible")
+	}
+	return resolve(ctx, value)
 }

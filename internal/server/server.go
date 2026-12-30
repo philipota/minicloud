@@ -169,6 +169,11 @@ type Server struct {
 	// rotSched coordinates the single container restart after a secret rotation
 	// is confirmed projected. It is wired to the runtime's Restarter capability.
 	rotSched *RotationScheduler
+
+	// platformRedeployHook overrides the redeploy of an embedded platform pod
+	// after its secret://platform/* secret is rotated; nil is a no-op for tests
+	// and unembedded deployments.
+	platformRedeployHook func(ctx context.Context, serviceID string) error
 }
 type ctxKey string
 

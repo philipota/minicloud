@@ -248,6 +248,83 @@ func setupGitEnvironment(t *testing.T) (*catalog.Registry, *resources.Service, *
 
 var _ cloudruntime.Execer = (*gitFakeRuntime)(nil)
 
+func TestGitProviderManagedOIDCClient(t *testing.T) {
+	_, rsvc, sec, rt, st := setupGitEnvironment(t)
+	ctx := context.Background()
+	tenants, _ := st.ListTenants(ctx)
+	ten := tenants[0]
+	projects, _ := st.ListProjects(ctx, ten.UID)
+	proj := projects[0]
+	groups, _ := st.ListResourceGroups(ctx, proj.UID)
+	grp := groups[0]
+
+	vaultUID, _ := domain.NewUID()
+	vault := domain.Resource{
+		UID: vaultUID, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "security", "keyvault", "secrets"),
+		Name: "secrets", Provider: "security", Type: "keyvault", APIVersion: "v1",
+		Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID,
+		Location: "local", Plan: "standard", Spec: json.RawMessage(`{"tier":"standard"}`),
+		SecretRefs: map[string]string{},
+	}
+	if err := st.CreateResource(ctx, vault); err != nil {
+		t.Fatal(err)
+	}
+
+	prov, ok := rsvc.Provider("dev", "git")
+	if !ok {
+		t.Fatal("dev/git provider missing")
+	}
+	uid, _ := domain.NewUID()
+	specRaw, _ := json.Marshal(map[string]any{
+		"storageGb": 10, "image": "codeberg.org/forgejo/forgejo:13@sha256:d05b9e587f02a746784d42c815c486b1d4f138646128f990a841833f513fe088", "vault": "secrets",
+		"host": "git.acme.example", "exposure": "public",
+		"oidc": map[string]any{"name": "minicloud", "issuer": "https://cloud.example.test/identity/acme/v1", "managed": true, "scopes": []string{"openid", "profile", "email", "groups"}},
+	})
+	r := domain.Resource{
+		UID: uid, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "dev", "git", "git"),
+		Name: "git", Provider: "dev", Type: "git", APIVersion: "v1",
+		Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID,
+		Location: "local", Plan: "small", Spec: specRaw,
+	}
+	status, out, refs, err := prov.Apply(ctx, domain.Operation{UID: "op-git-managed-1"}, r)
+	if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded {
+		t.Fatalf("git managed apply status=%+v err=%v", status, err)
+	}
+	if len(rt.callsMatching("forgejo admin auth add-oauth")) != 1 {
+		t.Fatalf("expected add-oauth once: %s", rt.allCallsText())
+	}
+	oauthCall := rt.callsMatching("forgejo admin auth add-oauth")[0]
+	cmdText := strings.Join(oauthCall.Command, " ")
+	if !strings.Contains(cmdText, "--key minicloud-git") || !strings.Contains(cmdText, "--secret ") {
+		t.Fatalf("managed add-oauth command=%v", oauthCall.Command)
+	}
+	if rt.auths["minicloud"].Key != store.GitManagedClientID || rt.auths["minicloud"].Secret == "" {
+		t.Fatalf("managed oidc state=%+v", rt.auths["minicloud"])
+	}
+	// The identity store holds a non-empty secret hash for the managed client.
+	client, err := st.GetOAuthClient(ctx, ten.UID, store.GitManagedClientID)
+	if err != nil || strings.TrimSpace(client.SecretHash) == "" {
+		t.Fatalf("managed git client hash missing: %+v err=%v", client, err)
+	}
+	if refs["gitOIDCClientSecret"] == "" || !strings.HasPrefix(refs["gitOIDCClientSecret"], "secret://") {
+		t.Fatalf("managed oidc secret ref missing: %v", refs)
+	}
+	// The projected secret matches the one delivered to Forgejo.
+	raw, err := sec.Reveal(ctx, ten.UID, refs["gitOIDCClientSecret"])
+	if err != nil || string(raw) != rt.auths["minicloud"].Secret {
+		t.Fatalf("managed secret mismatch: %q err=%v", raw, err)
+	}
+
+	// Idempotent second apply does not recreate the auth source.
+	r.Outputs, r.SecretRefs = out, refs
+	if _, _, _, err := prov.Apply(ctx, domain.Operation{UID: "op-git-managed-2"}, r); err != nil {
+		t.Fatalf("repeat managed apply: %v", err)
+	}
+	if len(rt.callsMatching("forgejo admin auth add-oauth")) != 1 || len(rt.callsMatching("forgejo admin auth update-oauth")) != 0 {
+		t.Fatalf("managed repeat recreated auth: %s", rt.allCallsText())
+	}
+}
+
 func TestGitProviderAdminOIDCIdempotentAndUpdates(t *testing.T) {
 	_, rsvc, sec, rt, st := setupGitEnvironment(t)
 	ctx := context.Background()

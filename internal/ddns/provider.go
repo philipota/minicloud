@@ -61,27 +61,55 @@ func (c ProviderConfig) Option(key string) string {
 }
 
 func readCredential(stateDir, filePath, envName string) (string, error) {
+	return readCredentialWithResolver(stateDir, filePath, envName, nil)
+}
+
+// readCredentialWithResolver reads a credential from its environment variable
+// or secret file, then resolves an explicit secret:// KeyVault reference
+// through resolve when present. A missing resolve with a secret:// value fails
+// closed. Secret values are never embedded in errors.
+func readCredentialWithResolver(stateDir, filePath, envName string, resolve func(string) (string, error)) (string, error) {
+	value := ""
 	if strings.TrimSpace(envName) != "" {
 		if v := strings.TrimSpace(os.Getenv(envName)); v != "" {
-			return v, nil
+			value = v
 		}
 	}
-	if strings.TrimSpace(filePath) == "" {
+	if value == "" && strings.TrimSpace(filePath) != "" {
+		path := strings.TrimSpace(filePath)
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(stateDir, path)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return "", err
+		}
+		value = strings.TrimSpace(string(raw))
+	}
+	if value == "" {
 		return "", nil
 	}
-	path := strings.TrimSpace(filePath)
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(stateDir, path)
+	if !strings.HasPrefix(value, "secret://") {
+		return value, nil
 	}
-	raw, err := os.ReadFile(path)
+	if resolve == nil {
+		return "", errors.New("résolution KeyVault indisponible")
+	}
+	resolved, err := resolve(value)
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(string(raw)), nil
+	return strings.TrimSpace(resolved), nil
 }
 
 // ResolveSecrets loads credential files/environment variables into Secrets.
 func (c ProviderConfig) ResolveSecrets(stateDir string) (ProviderConfig, error) {
+	return c.ResolveSecretsWithResolver(stateDir, nil)
+}
+
+// ResolveSecretsWithResolver loads credential files/environment variables into
+// Secrets, resolving explicit secret:// KeyVault references through resolve.
+func (c ProviderConfig) ResolveSecretsWithResolver(stateDir string, resolve func(string) (string, error)) (ProviderConfig, error) {
 	out := c
 	out.Secrets = map[string]string{}
 	keys := map[string]bool{}
@@ -92,7 +120,7 @@ func (c ProviderConfig) ResolveSecrets(stateDir string) (ProviderConfig, error) 
 		keys[k] = true
 	}
 	for k := range keys {
-		val, err := readCredential(stateDir, c.SecretFiles[k], c.SecretEnv[k])
+		val, err := readCredentialWithResolver(stateDir, c.SecretFiles[k], c.SecretEnv[k], resolve)
 		if err != nil {
 			return out, fmt.Errorf("provider %s secret %s: %w", c.Name, k, err)
 		}

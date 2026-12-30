@@ -17,6 +17,7 @@ import (
 
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/resources"
+	"github.com/philipota/minicloud/internal/store"
 )
 
 type gitAdminSpec struct {
@@ -34,6 +35,9 @@ type gitOIDCSpec struct {
 	GroupClaim         string   `json:"groupClaim,omitempty"`
 	AdminGroup         string   `json:"adminGroup,omitempty"`
 	Enabled            *bool    `json:"enabled,omitempty"`
+	// Managed requests the identity-managed OIDC client (EnsureGitClient /
+	// EnsureDriveClient) instead of a static clientId/clientSecretSecret pair.
+	Managed *bool `json:"managed,omitempty"`
 }
 
 const (
@@ -61,6 +65,12 @@ func gitOIDCAdminGroup(oidc *gitOIDCSpec) string {
 
 func gitOIDCEnabled(oidc *gitOIDCSpec) bool {
 	return oidc != nil && (oidc.Enabled == nil || *oidc.Enabled)
+}
+
+// gitOIDCManaged reports whether the OIDC block requests the identity-managed
+// client helper rather than a static clientId/clientSecretSecret pair.
+func gitOIDCManaged(oidc *gitOIDCSpec) bool {
+	return oidc != nil && oidc.Managed != nil && *oidc.Managed
 }
 
 type gitSpec struct {
@@ -174,7 +184,11 @@ func parseGitSpec(raw json.RawMessage) (gitSpec, error) {
 		}
 	}
 	if spec.OIDC != nil {
-		if strings.TrimSpace(spec.OIDC.Name) == "" || strings.TrimSpace(spec.OIDC.Issuer) == "" || strings.TrimSpace(spec.OIDC.ClientID) == "" || strings.TrimSpace(spec.OIDC.ClientSecretSecret) == "" {
+		if gitOIDCManaged(spec.OIDC) {
+			if strings.TrimSpace(spec.OIDC.Name) == "" || strings.TrimSpace(spec.OIDC.Issuer) == "" {
+				return spec, errors.New("spec.oidc requiert name et issuer")
+			}
+		} else if strings.TrimSpace(spec.OIDC.Name) == "" || strings.TrimSpace(spec.OIDC.Issuer) == "" || strings.TrimSpace(spec.OIDC.ClientID) == "" || strings.TrimSpace(spec.OIDC.ClientSecretSecret) == "" {
 			return spec, errors.New("spec.oidc requiert name, issuer, clientId et clientSecretSecret")
 		}
 	}
@@ -245,6 +259,7 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 		return p.simpleProvider.Apply(ctx, op, r)
 	}
 	var adminPassword, oidcSecret string
+	managedRefs := map[string]string{}
 	if spec.Admin != nil || oidcDesired {
 		vault, err := p.findVaultResource(ctx, r, spec.Vault)
 		if err != nil {
@@ -257,9 +272,22 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 			}
 		}
 		if oidcDesired {
-			oidcSecret, err = p.revealVaultSecret(ctx, r, vault, spec.OIDC.ClientSecretSecret)
-			if err != nil {
-				return domain.ResourceStatus{}, nil, nil, err
+			if gitOIDCManaged(spec.OIDC) {
+				if _, err := p.st.EnsureGitClient(ctx, r.TenantUID); err != nil {
+					return domain.ResourceStatus{}, nil, nil, err
+				}
+				if strings.TrimSpace(spec.OIDC.ClientID) == "" {
+					spec.OIDC.ClientID = store.GitManagedClientID
+				}
+				oidcSecret, err = ensureManagedOIDCClientSecret(ctx, p.simpleProvider, r, managedRefs, "gitOIDCClientSecret", spec.OIDC.ClientID)
+				if err != nil {
+					return domain.ResourceStatus{}, nil, nil, err
+				}
+			} else {
+				oidcSecret, err = p.revealVaultSecret(ctx, r, vault, spec.OIDC.ClientSecretSecret)
+				if err != nil {
+					return domain.ResourceStatus{}, nil, nil, err
+				}
 			}
 		}
 	}
@@ -269,6 +297,9 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 	}
 	outputs := preserveGitMetadata(r, out)
 	refs = mergeRefs(r.SecretRefs, refs)
+	for k, v := range managedRefs {
+		refs[k] = v
+	}
 
 	if spec.Admin == nil {
 		if prevAdminUser != "" {
