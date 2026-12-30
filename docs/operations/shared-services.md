@@ -497,7 +497,11 @@ enregistre le handler `directory-sync-shared` :
 - Routes (montées dans `server.go` et présentes dans `/api/v1/openapi.json` pour les
   chemins principaux) :
   - `GET /api/v1/tenants/{tenantUid}/shared-services/vpn/peers` : liste des pairs de
-    l'utilisateur courant, sans clé privée ni configuration ;
+    l'utilisateur courant, sans clé privée ni configuration, avec télémétrie
+    WireGuard en lecture seule (`active`, `status`, `latestHandshakeAt`,
+    `lastHandshakeAgeSeconds`, `remoteEndpoint`, totaux et débits montant/descendant
+    `uploadBytes`/`downloadBytes`/`uploadRateBps`/`downloadRateBps`, et `pingMs`
+    optionnel) ;
   - `POST /api/v1/tenants/{tenantUid}/shared-services/vpn/peers` : crée un pair et renvoie
     `config` + `privateKey` une seule fois ;
   - `GET /api/v1/tenants/{tenantUid}/shared-services/vpn/peers/{peer}/config` (alias
@@ -548,9 +552,11 @@ enregistre le handler `directory-sync-shared` :
   interne) et le port UDP WireGuard seul doit être publié.
 - Surfaces : CLI `minicloudctl platform vpn status`, `platform vpn peers
   list|create|config|revoke`, `platform shared-accounts --service vpn`, portail
-  **Plateforme → Services MiniCloud → MiniCloud VPN** (état, pairs, configuration,
-  QR code et téléchargement `.conf`, révocation), Terraform `minicloud_vpn_peer` et
-  data source `minicloud_vpn_peers`.
+  **Plateforme → Services MiniCloud → MiniCloud VPN** et écran **VPN** (état,
+  pairs, activité/handshake, endpoint, latence ICMP optionnelle, totaux et débits
+  montant/descendant actualisés toutes les 5 s, configuration, QR code et
+  téléchargement `.conf`, révocation), Terraform `minicloud_vpn_peer` et data
+  source `minicloud_vpn_peers`.
 
 ## Permissions et administration
 

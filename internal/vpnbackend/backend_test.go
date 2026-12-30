@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +24,8 @@ type fakeRunner struct {
 	mu         sync.Mutex
 	commands   []recordedCommand
 	showPeers  string
+	showDump   string
+	pingOut    string
 	defaultOut string
 	failPrefix string
 }
@@ -37,6 +40,15 @@ func (f *fakeRunner) Run(_ context.Context, name string, args ...string) ([]byte
 	}
 	if name == "wg" && len(args) == 3 && args[0] == "show" && args[2] == "peers" {
 		return []byte(f.showPeers), nil
+	}
+	if name == "wg" && len(args) == 3 && args[0] == "show" && args[2] == "dump" {
+		return []byte(f.showDump), nil
+	}
+	if name == "ping" {
+		if f.pingOut != "" {
+			return []byte(f.pingOut), nil
+		}
+		return []byte("ping unavailable"), os.ErrInvalid
 	}
 	if name == "iptables" {
 		for _, arg := range args {
@@ -443,5 +455,84 @@ func TestConfigFromEnvRequiresTokenAndParsesOptions(t *testing.T) {
 	}
 	if cfg.Token != "secret-token" || cfg.Interface != "wg7" || cfg.IPTables != "iptables-nft" || !cfg.NAT || cfg.DataDir != "/data" {
 		t.Fatalf("unexpected config: %+v", cfg)
+	}
+}
+
+func TestPeerListReportsWireGuardStatusRatesAndPing(t *testing.T) {
+	runner := &fakeRunner{}
+	cfg := testConfig(t, runner)
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	cfg.Clock = func() time.Time { return now }
+	backend := newRunningBackend(t, runner, cfg)
+	handler := backend.Handler()
+	path := "/api/v1/tenants/t1/principals/u1/peers"
+	public := generateTestPublicKey(t)
+	rec := request(t, handler, http.MethodPost, path, cfg.Token, map[string]any{"name": "laptop", "publicKey": public})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create=%d %s", rec.Code, rec.Body.String())
+	}
+	runner.mu.Lock()
+	runner.showDump = "server-pub\tserver-priv\t51820\toff\n" +
+		public + "\t(none)\t198.51.100.10:51820\t10.8.0.2/32\t" + strconv.FormatInt(now.Unix(), 10) + "\t1000\t2000\toff\n"
+	runner.pingOut = "64 bytes from 10.8.0.2: seq=0 ttl=64 time=12.5 ms\n"
+	runner.mu.Unlock()
+
+	rec = request(t, handler, http.MethodGet, path, cfg.Token, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list=%d %s", rec.Code, rec.Body.String())
+	}
+	var list struct {
+		Items []peerWire `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 1 {
+		t.Fatalf("items=%+v", list.Items)
+	}
+	peer := list.Items[0]
+	if !peer.Active || peer.Status != "active" || peer.RemoteEndpoint != "198.51.100.10:51820" {
+		t.Fatalf("active status=%+v", peer)
+	}
+	if peer.LatestHandshakeAt == nil || !peer.LatestHandshakeAt.Equal(now) || peer.LastHandshakeAgeSeconds == nil || *peer.LastHandshakeAgeSeconds != 0 {
+		t.Fatalf("handshake fields=%+v", peer)
+	}
+	if peer.UploadBytes != 1000 || peer.DownloadBytes != 2000 {
+		t.Fatalf("totals=%+v", peer)
+	}
+	if peer.PingMs == nil || *peer.PingMs != 12.5 {
+		t.Fatalf("ping=%v", peer.PingMs)
+	}
+	// A second sample two seconds later computes upload/download bitrates.
+	now = now.Add(2 * time.Second)
+	runner.mu.Lock()
+	runner.showDump = "server-pub\tserver-priv\t51820\toff\n" +
+		public + "\t(none)\t198.51.100.10:51820\t10.8.0.2/32\t" + strconv.FormatInt(now.Unix(), 10) + "\t3500\t7000\toff\n"
+	runner.mu.Unlock()
+	rec = request(t, handler, http.MethodGet, path, cfg.Token, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("second list=%d %s", rec.Code, rec.Body.String())
+	}
+	list.Items = nil
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	peer = list.Items[0]
+	if peer.UploadRateBps != 10000 || peer.DownloadRateBps != 20000 {
+		t.Fatalf("rate fields upload=%d download=%d", peer.UploadRateBps, peer.DownloadRateBps)
+	}
+	// An old handshake marks the peer idle even if its totals are unchanged.
+	now = now.Add(10 * time.Minute)
+	runner.mu.Lock()
+	runner.showDump = "server-pub\tserver-priv\t51820\toff\n" +
+		public + "\t(none)\t(none)\t10.8.0.2/32\t" + strconv.FormatInt(now.Add(-5*time.Minute).Unix(), 10) + "\t3500\t7000\toff\n"
+	runner.mu.Unlock()
+	rec = request(t, handler, http.MethodGet, path, cfg.Token, nil)
+	list.Items = nil
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if peer = list.Items[0]; peer.Active || peer.Status != "idle" || peer.RemoteEndpoint != "" || peer.PingMs != nil {
+		t.Fatalf("idle status=%+v", peer)
 	}
 }

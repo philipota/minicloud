@@ -144,15 +144,25 @@ type PeerRequest struct {
 // PeerSummary is the non-sensitive view of a WireGuard peer. It never
 // contains private key material.
 type PeerSummary struct {
-	ID           string     `json:"id"`
-	TenantUID    string     `json:"tenantUid,omitempty"`
-	PrincipalUID string     `json:"principalUid,omitempty"`
-	PublicKey    string     `json:"publicKey,omitempty"`
-	Name         string     `json:"name,omitempty"`
-	Address      string     `json:"address,omitempty"`
-	AllowedIPs   []string   `json:"allowedIPs,omitempty"`
-	CreatedAt    time.Time  `json:"createdAt,omitempty"`
-	ExpiresAt    *time.Time `json:"expiresAt,omitempty"`
+	ID                      string     `json:"id"`
+	TenantUID               string     `json:"tenantUid,omitempty"`
+	PrincipalUID            string     `json:"principalUid,omitempty"`
+	PublicKey               string     `json:"publicKey,omitempty"`
+	Name                    string     `json:"name,omitempty"`
+	Address                 string     `json:"address,omitempty"`
+	AllowedIPs              []string   `json:"allowedIPs,omitempty"`
+	CreatedAt               time.Time  `json:"createdAt,omitempty"`
+	ExpiresAt               *time.Time `json:"expiresAt,omitempty"`
+	Active                  bool       `json:"active"`
+	Status                  string     `json:"status,omitempty"`
+	LatestHandshakeAt       *time.Time `json:"latestHandshakeAt,omitempty"`
+	LastHandshakeAgeSeconds *int64     `json:"lastHandshakeAgeSeconds,omitempty"`
+	RemoteEndpoint          string     `json:"remoteEndpoint,omitempty"`
+	UploadBytes             uint64     `json:"uploadBytes"`
+	DownloadBytes           uint64     `json:"downloadBytes"`
+	UploadRateBps           uint64     `json:"uploadRateBps"`
+	DownloadRateBps         uint64     `json:"downloadRateBps"`
+	PingMs                  *float64   `json:"pingMs,omitempty"`
 }
 
 // PeerAccess embeds the non-sensitive peer summary and holds the personal
@@ -297,18 +307,28 @@ type vpnPeerRequestPayload struct {
 }
 
 type vpnPeerWire struct {
-	ID              string     `json:"id"`
-	TenantUID       string     `json:"tenantUid"`
-	PrincipalUID    string     `json:"principalUid"`
-	PublicKey       string     `json:"publicKey"`
-	Name            string     `json:"name"`
-	Address         string     `json:"address"`
-	AllowedIPs      []string   `json:"allowedIPs"`
-	DNS             []string   `json:"dns"`
-	Endpoint        string     `json:"endpoint"`
-	ServerPublicKey string     `json:"serverPublicKey"`
-	CreatedAt       time.Time  `json:"createdAt"`
-	ExpiresAt       *time.Time `json:"expiresAt"`
+	ID                      string     `json:"id"`
+	TenantUID               string     `json:"tenantUid"`
+	PrincipalUID            string     `json:"principalUid"`
+	PublicKey               string     `json:"publicKey"`
+	Name                    string     `json:"name"`
+	Address                 string     `json:"address"`
+	AllowedIPs              []string   `json:"allowedIPs"`
+	DNS                     []string   `json:"dns"`
+	Endpoint                string     `json:"endpoint"`
+	ServerPublicKey         string     `json:"serverPublicKey"`
+	CreatedAt               time.Time  `json:"createdAt"`
+	ExpiresAt               *time.Time `json:"expiresAt"`
+	Active                  bool       `json:"active"`
+	Status                  string     `json:"status"`
+	LatestHandshakeAt       *time.Time `json:"latestHandshakeAt"`
+	LastHandshakeAgeSeconds *int64     `json:"lastHandshakeAgeSeconds"`
+	RemoteEndpoint          string     `json:"remoteEndpoint"`
+	UploadBytes             uint64     `json:"uploadBytes"`
+	DownloadBytes           uint64     `json:"downloadBytes"`
+	UploadRateBps           uint64     `json:"uploadRateBps"`
+	DownloadRateBps         uint64     `json:"downloadRateBps"`
+	PingMs                  *float64   `json:"pingMs"`
 }
 
 type vpnPeerListWire struct {
@@ -459,15 +479,25 @@ func (a *VPNAdapter) ListPeers(ctx context.Context, owner VPNOwner) ([]PeerSumma
 			continue
 		}
 		out = append(out, PeerSummary{
-			ID:           item.ID,
-			TenantUID:    owner.TenantUID,
-			PrincipalUID: owner.PrincipalUID,
-			PublicKey:    item.PublicKey,
-			Name:         item.Name,
-			Address:      item.Address,
-			AllowedIPs:   append([]string(nil), item.AllowedIPs...),
-			CreatedAt:    item.CreatedAt,
-			ExpiresAt:    item.ExpiresAt,
+			ID:                      item.ID,
+			TenantUID:               owner.TenantUID,
+			PrincipalUID:            owner.PrincipalUID,
+			PublicKey:               item.PublicKey,
+			Name:                    item.Name,
+			Address:                 item.Address,
+			AllowedIPs:              append([]string(nil), item.AllowedIPs...),
+			CreatedAt:               item.CreatedAt,
+			ExpiresAt:               item.ExpiresAt,
+			Active:                  item.Active,
+			Status:                  item.Status,
+			LatestHandshakeAt:       item.LatestHandshakeAt,
+			LastHandshakeAgeSeconds: item.LastHandshakeAgeSeconds,
+			RemoteEndpoint:          item.RemoteEndpoint,
+			UploadBytes:             item.UploadBytes,
+			DownloadBytes:           item.DownloadBytes,
+			UploadRateBps:           item.UploadRateBps,
+			DownloadRateBps:         item.DownloadRateBps,
+			PingMs:                  item.PingMs,
 		})
 	}
 	return out, nil

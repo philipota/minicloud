@@ -15,14 +15,24 @@ import (
 )
 
 type testVPNPeer struct {
-	ID           string
-	TenantUID    string
-	PrincipalUID string
-	PublicKey    string
-	Name         string
-	Address      string
-	CreatedAt    time.Time
-	ExpiresAt    *time.Time
+	ID                      string
+	TenantUID               string
+	PrincipalUID            string
+	PublicKey               string
+	Name                    string
+	Address                 string
+	CreatedAt               time.Time
+	ExpiresAt               *time.Time
+	Active                  bool
+	Status                  string
+	LatestHandshakeAt       *time.Time
+	LastHandshakeAgeSeconds *int64
+	Endpoint                string
+	UploadBytes             uint64
+	DownloadBytes           uint64
+	UploadRateBps           uint64
+	DownloadRateBps         uint64
+	PingMs                  *float64
 }
 
 type testVPNService struct {
@@ -107,9 +117,24 @@ func testVPNPeerJSON(peer testVPNPeer) map[string]any {
 		"id": peer.ID, "tenantUid": peer.TenantUID, "principalUid": peer.PrincipalUID,
 		"publicKey": peer.PublicKey, "name": peer.Name, "address": peer.Address,
 		"createdAt": peer.CreatedAt,
+		"active":    peer.Active, "status": peer.Status,
+		"uploadBytes": peer.UploadBytes, "downloadBytes": peer.DownloadBytes,
+		"uploadRateBps": peer.UploadRateBps, "downloadRateBps": peer.DownloadRateBps,
 	}
 	if peer.ExpiresAt != nil {
 		item["expiresAt"] = peer.ExpiresAt
+	}
+	if peer.LatestHandshakeAt != nil {
+		item["latestHandshakeAt"] = peer.LatestHandshakeAt
+	}
+	if peer.LastHandshakeAgeSeconds != nil {
+		item["lastHandshakeAgeSeconds"] = *peer.LastHandshakeAgeSeconds
+	}
+	if peer.Endpoint != "" {
+		item["remoteEndpoint"] = peer.Endpoint
+	}
+	if peer.PingMs != nil {
+		item["pingMs"] = *peer.PingMs
 	}
 	return item
 }
@@ -392,5 +417,59 @@ func TestSharedVPNPeerConfigPersistsAcrossRestartAndFallback(t *testing.T) {
 	st, fallbackConfig, _ := fallbackEnv.do("GET", fallbackEnv.readerPath+"/"+fallbackPeerID+"/config", fallbackEnv.ownerToken, nil, nil)
 	if st != 200 || fallbackConfig["privateKey"] == "" {
 		t.Fatalf("fallback config=%d %v", st, fallbackConfig)
+	}
+}
+
+func TestSharedVPNListPropagatesPeerRuntimeStatus(t *testing.T) {
+	env := newVPNTestEnv(t)
+	path := env.readerPath
+	st, created, _ := env.do("POST", path, env.ownerToken, map[string]any{"name": "status-laptop"}, nil)
+	if st != 201 {
+		t.Fatalf("create=%d %v", st, created)
+	}
+	peerID := created["id"].(string)
+	handshake := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	age := int64(4)
+	ping := 18.75
+	env.fake.mu.Lock()
+	peerKey := ""
+	var peer testVPNPeer
+	for key, candidate := range env.fake.peers {
+		if candidate.ID == peerID {
+			peerKey = key
+			peer = candidate
+			break
+		}
+	}
+	if peerKey == "" {
+		env.fake.mu.Unlock()
+		t.Fatalf("fake peer %s not found", peerID)
+	}
+	peer.Active = true
+	peer.Status = "active"
+	peer.LatestHandshakeAt = &handshake
+	peer.LastHandshakeAgeSeconds = &age
+	peer.Endpoint = "198.51.100.10:51820"
+	peer.UploadBytes = 1000
+	peer.DownloadBytes = 2000
+	peer.UploadRateBps = 10000
+	peer.DownloadRateBps = 20000
+	peer.PingMs = &ping
+	env.fake.peers[peerKey] = peer
+	env.fake.mu.Unlock()
+	st, list, _ := env.do("GET", path, env.ownerToken, nil, nil)
+	if st != 200 {
+		t.Fatalf("list=%d %v", st, list)
+	}
+	item := list["items"].([]any)[0].(map[string]any)
+	for key, want := range map[string]any{
+		"active": true, "status": "active", "remoteEndpoint": "198.51.100.10:51820",
+		"uploadBytes": float64(1000), "downloadBytes": float64(2000),
+		"uploadRateBps": float64(10000), "downloadRateBps": float64(20000),
+		"lastHandshakeAgeSeconds": float64(4), "pingMs": 18.75,
+	} {
+		if item[key] != want {
+			t.Fatalf("field %s=%v want %v (item=%v)", key, item[key], want, item)
+		}
 	}
 }

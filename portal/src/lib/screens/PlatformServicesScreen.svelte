@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import { formatBitrate, formatBytes, formatHandshakeAge, formatPing, vpnPeerStatus } from "../vpnStatus";
   import Pagination from "../components/Pagination.svelte";
   import { normalizeWireGuardConfig, validateWireGuardConfig, wireGuardQrSvg } from "../wireguard";
   import {
@@ -472,6 +473,9 @@
                   {#if notifyMe.ssoSupported && notifyMe.ssoUrl}
                     <a class="btn btn-sm btn-primary" href={notifyMe.ssoUrl} target="_blank" rel="noopener noreferrer">Se connecter à {selected.name} via SSO</a>
                     <div class="small muted mono break" style="margin-top:.35rem">{notifyMe.ssoUrl}</div>
+                    {#if selectedId === "ntfy"}
+                      <div class="small muted" style="margin-top:.35rem">L'accès direct à <code>{notifyMe.endpoint || selectedEndpoint || "ntfy"}</code> ouvre le formulaire local ntfy, qui n'accepte pas les comptes MiniCloud. Utilisez ce bouton SSO : il dépose le jeton dans ce navigateur puis ouvre votre topic personnel.</div>
+                    {/if}
                   {:else}
                     <span class="small muted">SSO indisponible.</span>
                   {/if}
@@ -845,14 +849,16 @@
                 <div class="empty">Aucun pair VPN personnel.</div>
               {:else}
                 <div class="table-wrap"><table class="table">
-                  <thead><tr><th>Pair</th><th>Nom</th><th>Adresse</th><th>Clé publique</th><th>Expire</th><th></th></tr></thead>
+                  <thead><tr><th>Pair</th><th>État</th><th>Connexion</th><th>Montant ↑</th><th>Descendant ↓</th><th>Latence</th><th>Expire</th><th></th></tr></thead>
                   <tbody>
                     {#each vpnPeers as peer}
                       <tr>
-                        <td class="mono small">{peer.id}</td>
-                        <td>{peer.name || "—"}</td>
-                        <td class="mono small">{peer.address || "—"}</td>
-                        <td class="mono small break">{peer.publicKey || "—"}</td>
+                        <td><strong>{peer.name || peer.id}</strong><div class="mono small muted">{peer.id} · {peer.address || "—"}</div></td>
+                        <td><span class={`tag ${vpnPeerStatus(peer).cls}`}>{vpnPeerStatus(peer).label}</span><div class="small muted">{formatHandshakeAge(peer)}</div></td>
+                        <td class="mono small break">{peer.remoteEndpoint || "—"}<div class="mono small muted break">{peer.publicKey || "—"}</div></td>
+                        <td class="small">{formatBytes(peer.uploadBytes)}<div class="muted">{formatBitrate(peer.uploadRateBps)}</div></td>
+                        <td class="small">{formatBytes(peer.downloadBytes)}<div class="muted">{formatBitrate(peer.downloadRateBps)}</div></td>
+                        <td class="small">{formatPing(peer.pingMs)}</td>
                         <td class="small muted">{peer.expiresAt ? formatDate(peer.expiresAt) : "—"}</td>
                         <td>
                           <div class="actions-row">
@@ -864,6 +870,7 @@
                     {/each}
                   </tbody>
                 </table></div>
+                <p class="small muted" style="margin-top:.5rem">Montant = trafic client → serveur, descendant = serveur → client ; cliquez sur « Voir l'écran VPN dédié » pour les débits actualisés automatiquement.</p>
               {/if}
               {#if app.vpnPeerConfig}
                 <div class="panel panel-pad" style="margin-top:.75rem">

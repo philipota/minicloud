@@ -236,7 +236,7 @@ func PlatformContainerSpec(uid, token string, cfg PlatformConfig) cloudruntime.S
 			},
 		},
 		Volumes:       []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},
-		Capabilities:  []string{"CAP_NET_ADMIN"},
+		Capabilities:  []string{"CAP_NET_ADMIN", "CAP_NET_RAW"},
 		CPUMillicores: 250,
 		MemoryMB:      256,
 	}

@@ -102,14 +102,24 @@ type Peer struct {
 // peerWire is the public API representation. It never contains private keys
 // or legacy preshared keys.
 type peerWire struct {
-	ID           string     `json:"id"`
-	TenantUID    string     `json:"tenantUid"`
-	PrincipalUID string     `json:"principalUid"`
-	PublicKey    string     `json:"publicKey"`
-	Name         string     `json:"name,omitempty"`
-	Address      string     `json:"address"`
-	CreatedAt    time.Time  `json:"createdAt"`
-	ExpiresAt    *time.Time `json:"expiresAt,omitempty"`
+	ID                      string     `json:"id"`
+	TenantUID               string     `json:"tenantUid"`
+	PrincipalUID            string     `json:"principalUid"`
+	PublicKey               string     `json:"publicKey"`
+	Name                    string     `json:"name,omitempty"`
+	Address                 string     `json:"address"`
+	CreatedAt               time.Time  `json:"createdAt"`
+	ExpiresAt               *time.Time `json:"expiresAt,omitempty"`
+	Active                  bool       `json:"active"`
+	Status                  string     `json:"status,omitempty"`
+	LatestHandshakeAt       *time.Time `json:"latestHandshakeAt,omitempty"`
+	LastHandshakeAgeSeconds *int64     `json:"lastHandshakeAgeSeconds,omitempty"`
+	RemoteEndpoint          string     `json:"remoteEndpoint,omitempty"`
+	UploadBytes             uint64     `json:"uploadBytes"`
+	DownloadBytes           uint64     `json:"downloadBytes"`
+	UploadRateBps           uint64     `json:"uploadRateBps"`
+	DownloadRateBps         uint64     `json:"downloadRateBps"`
+	PingMs                  *float64   `json:"pingMs,omitempty"`
 }
 
 type stateData struct {
@@ -127,6 +137,7 @@ type Backend struct {
 	serverPrivate   string
 	now             func() time.Time
 	runner          CommandRunner
+	rateSamples     map[string]peerRateSample
 }
 
 // New validates cfg, loads (or initialises) the server key and state file.
@@ -1012,9 +1023,23 @@ func (b *Backend) serveHTTP(w http.ResponseWriter, r *http.Request) {
 				writeBackendError(w, err)
 				return
 			}
+			statuses := b.peerRuntimeStatuses(r.Context(), peers)
 			items := make([]peerWire, 0, len(peers))
 			for _, peer := range peers {
-				items = append(items, peerToWire(peer))
+				item := peerToWire(peer)
+				if status, ok := statuses[peer.PublicKey]; ok {
+					item.Active = status.Active
+					item.Status = status.Status
+					item.LatestHandshakeAt = status.LatestHandshakeAt
+					item.LastHandshakeAgeSeconds = status.LastHandshakeAgeSeconds
+					item.RemoteEndpoint = status.Endpoint
+					item.UploadBytes = status.UploadBytes
+					item.DownloadBytes = status.DownloadBytes
+					item.UploadRateBps = status.UploadRateBps
+					item.DownloadRateBps = status.DownloadRateBps
+					item.PingMs = status.PingMs
+				}
+				items = append(items, item)
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"items": items})
 		case http.MethodPost:

@@ -472,9 +472,12 @@ minicloudctl identity mfa disable --password-stdin
 ```
 
 Le secret TOTP et les codes de récupération n'expirent pas ; les codes de
-récupération sont à usage unique. Un administrateur peut réinitialiser la MFA
-d'un utilisateur avec `minicloudctl identity mfa reset <uid> --yes`, ce qui
-invalide ses sessions web.
+récupération sont à usage unique. Le portail affiche un QR code `otpauth://`
+lors de la configuration TOTP et affiche les codes de secours à usage unique
+juste après l'activation ou leur régénération. Un administrateur peut
+réinitialiser la MFA d'un utilisateur avec
+`minicloudctl identity mfa reset <uid> --yes`, ce qui invalide ses sessions
+web.
 
 Sauvegardes locales : en plus des archives age ponctuelles
 (`minicloudctl system backup|restore`), le dépôt content-addressed

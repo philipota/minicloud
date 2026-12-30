@@ -98,7 +98,7 @@ func TestPlatformContainerSpecUsesStandardPodSidecarsAndUUID(t *testing.T) {
 	if spec.SecretEnv["VPN_BACKEND_TOKEN"] != "backend-token" {
 		t.Fatalf("missing backend token secret env")
 	}
-	if len(spec.Capabilities) != 1 || spec.Capabilities[0] != "CAP_NET_ADMIN" {
+	if len(spec.Capabilities) != 2 || spec.Capabilities[0] != "CAP_NET_ADMIN" || spec.Capabilities[1] != "CAP_NET_RAW" {
 		t.Fatalf("capabilities=%v", spec.Capabilities)
 	}
 	if len(spec.Ports) != 2 {

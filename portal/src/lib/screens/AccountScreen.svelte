@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
   import { passkeysSupported, prepareCreationOptions, credentialToJSON } from "../webauthn";
+  import { totpQrSvg } from "../totp";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -19,6 +20,7 @@
   let passwordBusy = $state(false);
 
   let setup = $state<any>(null);
+  const setupQrSvg = $derived(setup?.otpauthUri ? totpQrSvg(setup.otpauthUri) : "");
   let totpCode = $state("");
   let recoveryCodes = $state<string[]>([]);
   let mfaDisableSecret = $state("");
@@ -168,13 +170,21 @@
         <h2>Application TOTP & codes de récupération</h2>
         {#if recoveryCodes.length}
           <div class="alert alert-ok" role="status">
-            <strong>Codes de récupération à conserver maintenant (affichés une seule fois) :</strong>
+            <strong>Codes de secours à usage unique à conserver maintenant (affichés une seule fois) :</strong>
             <pre class="mono" style="white-space:pre-wrap;margin-top:.5rem">{recoveryCodes.join("\n")}</pre>
-            <div class="row"><button class="btn btn-sm" onclick={() => copyText(recoveryCodes.join("\n"), "Codes de récupération")}>Copier les codes</button></div>
+            <div class="row"><button class="btn btn-sm" onclick={() => copyText(recoveryCodes.join("\n"), "Codes de secours")}>Copier les codes de secours</button></div>
           </div>
         {/if}
         {#if setup}
-          <p class="small">Ajoutez ce secret dans votre application TOTP (ou utilisez l'URI), puis saisissez le code à 6 chiffres.</p>
+          <p class="small">Scannez ce QR code avec votre application TOTP, ou copiez le secret / l'URI otpauth, puis saisissez le code à 6 chiffres. Les codes de secours à usage unique seront affichés juste après l'activation.</p>
+          <div class="field">
+            <div class="small muted" id="mfa-qr-label">QR code TOTP</div>
+            {#if setupQrSvg}
+              <div class="vpn-qr-image" role="img" aria-labelledby="mfa-qr-label" style="max-width:260px;background:#fff;padding:.5rem;border-radius:8px">{@html setupQrSvg}</div>
+            {:else}
+              <p class="small muted">QR code indisponible : utilisez le secret ou l'URI otpauth ci-dessous.</p>
+            {/if}
+          </div>
           <div class="field"><label for="mfa-secret">Secret TOTP</label><div class="row"><input id="mfa-secret" class="input mono" readonly value={setup.secret} /><button class="btn btn-sm" onclick={() => copyText(setup.secret, "Secret TOTP")}>Copier</button></div></div>
           <div class="field"><label for="mfa-uri">URI otpauth</label><div class="row"><input id="mfa-uri" class="input mono" readonly value={setup.otpauthUri} /><button class="btn btn-sm" onclick={() => copyText(setup.otpauthUri, "URI otpauth")}>Copier</button></div></div>
           <div class="field"><label for="mfa-confirm-code">Code de vérification</label><input id="mfa-confirm-code" class="input mono" inputmode="numeric" autocomplete="one-time-code" bind:value={totpCode} /></div>

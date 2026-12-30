@@ -192,3 +192,35 @@ test("Portal exposes Meet detail/revoke, shared-service config/resync and messag
   }
   assert.ok(routes.includes('"platformMessagingDNS"') && routes.includes('"/platform/messaging-dns"'), "portalRoutes missing messaging/DNS route");
 });
+
+test("Portal exposes TOTP QR code, recovery codes and VPN runtime usage telemetry", () => {
+  const account = readFileSync(new URL("./screens/AccountScreen.svelte", import.meta.url), "utf8");
+  const vpn = readFileSync(new URL("./screens/VpnScreen.svelte", import.meta.url), "utf8");
+  const services = readFileSync(new URL("./screens/PlatformServicesScreen.svelte", import.meta.url), "utf8");
+  for (const marker of [
+    "totpQrSvg",
+    "QR code TOTP",
+    "Codes de secours à usage unique",
+    "recoveryCodes.join",
+    "setup.otpauthUri",
+  ]) {
+    assert.ok(account.includes(marker), `AccountScreen missing ${marker}`);
+  }
+  for (const marker of [
+    "formatHandshakeAge",
+    "formatBytes",
+    "formatBitrate",
+    "formatPing",
+    "vpnPeerStatus",
+    "Montant ↑",
+    "Descendant ↓",
+    "Latence",
+    "remoteEndpoint",
+    "refreshVPNPeers",
+  ]) {
+    assert.ok(vpn.includes(marker), `VpnScreen missing ${marker}`);
+  }
+  for (const marker of ["Montant ↑", "Descendant ↓", "remoteEndpoint", "formatBitrate"]) {
+    assert.ok(services.includes(marker), `PlatformServicesScreen missing ${marker}`);
+  }
+});
