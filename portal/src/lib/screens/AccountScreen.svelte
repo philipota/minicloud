@@ -3,6 +3,7 @@
   import PageHeader from "../components/PageHeader.svelte";
   import LoadingState from "../components/LoadingState.svelte";
   import StatusTag from "../components/StatusTag.svelte";
+  import SecretReveal from "../components/SecretReveal.svelte";
   import { passkeysSupported, prepareCreationOptions, credentialToJSON } from "../webauthn";
   import { totpQrSvg } from "../totp";
   let { ctrl }: { ctrl: any } = $props();
@@ -142,11 +143,6 @@
       await load();
     } catch (e: any) { localError = e?.message || String(e); }
   }
-
-  async function copyText(text: string, label: string) {
-    try { await navigator.clipboard.writeText(text); app.notice = `${label} copié`; }
-    catch { localError = "Copie impossible"; }
-  }
 </script>
 
 <PageHeader eyebrow="Compte" title="Sécurité du compte" description="Mot de passe, authentification à deux facteurs et passkeys WebAuthn." />
@@ -174,8 +170,7 @@
         {#if recoveryCodes.length}
           <div class="alert alert-ok" role="status">
             <strong>Codes de secours à usage unique à conserver maintenant (affichés une seule fois) :</strong>
-            <pre class="mono pre-wrap mt-1">{recoveryCodes.join("\n")}</pre>
-            <div class="row"><button class="btn btn-sm" onclick={() => copyText(recoveryCodes.join("\n"), "Codes de secours")}>Copier les codes de secours</button></div>
+            <SecretReveal value={recoveryCodes.join("\n")} label="Codes de secours à usage unique" onhide={() => { recoveryCodes = []; }} />
           </div>
         {/if}
         {#if setup}
@@ -188,8 +183,8 @@
               <p class="small muted">QR code indisponible : utilisez le secret ou l'URI otpauth ci-dessous.</p>
             {/if}
           </div>
-          <div class="field"><label for="mfa-secret">Secret TOTP</label><div class="row"><input id="mfa-secret" class="input mono" readonly value={setup.secret} /><button class="btn btn-sm" onclick={() => copyText(setup.secret, "Secret TOTP")}>Copier</button></div></div>
-          <div class="field"><label for="mfa-uri">URI otpauth</label><div class="row"><input id="mfa-uri" class="input mono" readonly value={setup.otpauthUri} /><button class="btn btn-sm" onclick={() => copyText(setup.otpauthUri, "URI otpauth")}>Copier</button></div></div>
+          <div class="field"><label for="mfa-secret">Secret TOTP</label><div class="row"><input id="mfa-secret" class="input mono" readonly value={setup.secret} /><button class="btn btn-sm" onclick={() => actions.copy(setup.secret, "Secret TOTP", true)}>Copier</button></div></div>
+          <div class="field"><label for="mfa-uri">URI otpauth</label><div class="row"><input id="mfa-uri" class="input mono" readonly value={setup.otpauthUri} /><button class="btn btn-sm" onclick={() => actions.copy(setup.otpauthUri, "URI otpauth", true)}>Copier</button></div></div>
           <div class="field"><label for="mfa-confirm-code">Code de vérification</label><input id="mfa-confirm-code" class="input mono" inputmode="numeric" autocomplete="one-time-code" bind:value={totpCode} /></div>
           <div class="row"><button class="btn btn-primary" onclick={confirmMFA} disabled={mfaBusy || totpCode.trim().length < 6}>Activer la MFA</button><button class="btn" onclick={() => { setup = null; totpCode = ""; }}>Annuler</button></div>
         {:else if mfa?.enabled}

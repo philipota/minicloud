@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SecretReveal from "../SecretReveal.svelte";
   import { formatChatCredentialCopy, formatSnikketAndroidInstructions, normalizeChatCredential } from "../../platformSurfaces";
   let { ctrl, service }: { ctrl: any; service: any } = $props();
   const app = $derived(ctrl.app);
@@ -61,7 +62,7 @@
             <dt>Serveur</dt><dd class="mono small">{chatDisplay.server || "—"}</dd>
             <dt>Port client</dt><dd class="mono small">{chatDisplay.clientPort}</dd>
             <dt>TLS direct</dt><dd><span class={`tag ${chatDisplay.directTls ? "ok" : "warn"}`}>{chatDisplay.directTls ? "Activé" : "Désactivé"}</span></dd>
-            <dt>Mot de passe</dt><dd><pre class="log" style="margin:0;user-select:all">{chatDisplay.password}</pre></dd>
+            <dt>Mot de passe</dt><dd><SecretReveal value={chatDisplay.password || ""} label="Mot de passe applicatif" onhide={() => actions.clearChatCredential()} /></dd>
             <dt>Portail MiniCloud Chat</dt><dd class="mono small break">{chatDisplay.portalUrl || "—"}</dd>
             {#if chatDisplay.webUrl}<dt>URL web</dt><dd class="mono small break">{chatDisplay.webUrl}</dd>{/if}
             {#if chatDisplay.websocketUrl}<dt>WebSocket</dt><dd class="mono small break">{chatDisplay.websocketUrl}</dd>{/if}
@@ -70,7 +71,7 @@
           <div class="actions-row" style="margin-top:.75rem">
             <button class="btn btn-sm" onclick={() => actions.copy(chatDisplay.jid, "JID")}>Copier le JID</button>
             <button class="btn btn-sm" onclick={() => actions.copy(chatDisplay.server, "Serveur")}>Copier le serveur</button>
-            <button class="btn btn-sm btn-primary" onclick={() => actions.copy(formatChatCredentialCopy(chatCredential), "Identifiants XMPP")}>Copier les identifiants XMPP</button>
+            <button class="btn btn-sm btn-primary" onclick={() => actions.copy(formatChatCredentialCopy(chatCredential), "Identifiants XMPP", true)}>Copier les identifiants XMPP</button>
             {#if chatDisplay.portalUrl}
               <a class="btn btn-sm" href={chatDisplay.portalUrl} target="_blank" rel="noopener noreferrer">Ouvrir le portail MiniCloud Chat</a>
             {/if}

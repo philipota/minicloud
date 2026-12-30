@@ -7,6 +7,7 @@
   import LoadingState from "../components/LoadingState.svelte";
   import StatusTag from "../components/StatusTag.svelte";
   import ServiceAccessPanel from "../components/ServiceAccessPanel.svelte";
+  import SecretReveal from "../components/SecretReveal.svelte";
   import { sharedServiceForResource } from "../serviceAccess";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -147,7 +148,7 @@
         <div class="stack">
           {#each secretNames as secret}
             <div class="row justify-between list-row">
-              <div class="min-w-0"><strong class="mono break">{secret}</strong>{#if app.reveal[r.uid + ":" + secret] !== undefined}<div class="row mt-1"><code class="mono inline-code break">{app.reveal[r.uid + ":" + secret]}</code><button class="btn btn-sm" onclick={() => actions.hideSecret(r.uid + ":" + secret)}>Masquer</button></div>{/if}</div>
+              <div class="min-w-0"><strong class="mono break">{secret}</strong>{#if app.reveal[r.uid + ":" + secret] !== undefined}<SecretReveal value={app.reveal[r.uid + ":" + secret]} onhide={() => actions.hideSecret(r.uid + ":" + secret)} />{/if}</div>
               <div class="actions-row">
                 {#if canReveal}<button class="btn btn-sm" onclick={() => actions.revealSecret(r, secret)}>Révéler</button>{/if}
                 {#if canAction}<button class="btn btn-sm" onclick={() => actions.askConfirm("Rotationner le secret", `Rotationner le secret ${secret} pour ${r.name} ? L'ancienne valeur ne sera plus valide.`, () => actions.rotateSecret(r, secret), "Rotationner")}>Rotation</button>{/if}
@@ -180,10 +181,7 @@
           {#if app.issuedCredential}
             <div class="alert alert-ok mt-1" role="status">
               <strong>Credential émis</strong> · lease <code class="mono">{app.issuedCredential.lease?.uid}</code> · utilisateur <code class="mono">{app.issuedCredential.lease?.username}</code>
-              <div class="row justify-between items-center mt-1">
-                <code class="mono inline-code break">{app.issuedCredential.password}</code>
-                <button class="btn btn-sm" onclick={() => actions.copy(app.issuedCredential.password, "Mot de passe")}>Copier</button>
-              </div>
+              <SecretReveal value={app.issuedCredential.password || ""} label="Mot de passe de la base de données" onhide={() => actions.clearIssuedCredential()} />
               <div class="small muted">Ce mot de passe n'est affiché qu'une seule fois et n'est pas conservé par le portail.</div>
             </div>
           {/if}

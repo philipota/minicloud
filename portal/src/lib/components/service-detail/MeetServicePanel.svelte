@@ -1,5 +1,6 @@
 <script lang="ts">
   import Pagination from "../Pagination.svelte";
+  import SecretReveal from "../SecretReveal.svelte";
   import { buildMeetCreatePayload, buildMeetEditDraft, buildMeetPatchPayload } from "../../platformSurfaces";
   let { ctrl, service }: { ctrl: any; service: any } = $props();
   const app = $derived(ctrl.app);
@@ -124,9 +125,7 @@
         {/if}
         {#if app.createdMeeting.moderatorJwt}
           <div style="margin-bottom:.5rem">
-            <span class="small muted">JWT modérateur (affiché une seule fois)</span>
-            <pre class="log" style="margin:.25rem 0;white-space:pre-wrap;user-select:all">{app.createdMeeting.moderatorJwt}</pre>
-            <button class="btn btn-sm" onclick={() => actions.copy(app.createdMeeting.moderatorJwt, "JWT modérateur")}>Copier le JWT modérateur</button>
+            <SecretReveal value={app.createdMeeting.moderatorJwt} label="JWT modérateur (affiché une seule fois)" onhide={() => actions.clearCreatedMeeting()} />
           </div>
         {/if}
       </div>

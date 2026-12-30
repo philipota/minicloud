@@ -308,3 +308,34 @@ test("Navigation links stay real anchors and platformMessagingDNS belongs to pla
   assert.equal(sectionForRoute("platformMessagingDNS"), "platform");
   assert.equal(sectionForRoute("platformActivity"), "platform");
 });
+
+test("SecretReveal auto-hides secrets and secret copies clear the clipboard", () => {
+  const reveal = read("./components/SecretReveal.svelte");
+  assert.ok(reveal.includes("setTimeout"), "SecretReveal must schedule auto-hide with setTimeout");
+  assert.ok(reveal.includes("onDestroy"), "SecretReveal must clear pending timers on destroy");
+  assert.ok(reveal.includes("Masquer"), "SecretReveal must expose a Masquer button");
+  assert.ok(reveal.includes("autoHideMs"), "SecretReveal must accept autoHideMs");
+  assert.ok(reveal.includes("writeText"), "SecretReveal must copy the secret and overwrite the clipboard");
+
+  const portal = read("./Portal.svelte");
+  assert.ok(portal.includes("async copy(value: string, label: string, secret = false)"), "actions.copy must accept a secret flag");
+  assert.ok(portal.includes("scheduleClipboardOverwrite"), "Portal must schedule clipboard overwrite for secret copies");
+  assert.ok(portal.includes("clearClipboardOverwrite"), "Portal must clear clipboard overwrite on logout/route change");
+  assert.ok(portal.includes("navigator.clipboard") && portal.includes('writeText("")'), "Portal must overwrite the clipboard with an empty string");
+
+  const panels = [
+    "./components/service-detail/ChatServicePanel.svelte",
+    "./components/service-detail/NotifyServicePanel.svelte",
+    "./components/service-detail/MeetServicePanel.svelte",
+    "./components/service-detail/WireGuardConfigPanel.svelte",
+    "./screens/AccountScreen.svelte",
+    "./screens/VpnScreen.svelte",
+    "./screens/ResourceDetailScreen.svelte",
+    "./screens/VaultScreen.svelte",
+    "./screens/IdentityApplicationScreen.svelte",
+  ];
+  for (const path of panels) {
+    const source = read(path);
+    assert.ok(source.includes("SecretReveal"), `${path} must render secret values via SecretReveal`);
+  }
+});

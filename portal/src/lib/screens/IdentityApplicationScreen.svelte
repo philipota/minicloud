@@ -5,6 +5,7 @@
   import EmptyState from "../components/EmptyState.svelte";
   import ErrorState from "../components/ErrorState.svelte";
   import FilterSelect from "../components/FilterSelect.svelte";
+  import SecretReveal from "../components/SecretReveal.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -57,7 +58,9 @@
 
 <SectionTabs items={[{"id": "identityUsers", "label": "Utilisateurs", "path": "/identity/users"}, {"id": "identityGroups", "label": "Groupes", "path": "/identity/groups"}, {"id": "identityApplications", "label": "Applications", "path": "/identity/applications"}, {"id": "identityRoles", "label": "Rôles & attributions", "path": "/identity/roles"}, {"id": "identityManagedIdentities", "label": "Identités managées", "path": "/identity/managed-identities"}]} active="identityApplications" onselect={(path) => actions.navigate(path)} />
   {#if app.createdApplication?.clientId === client.clientId && app.createdApplication?.clientSecret}
-    <div class="alert alert-ok small" role="status" style="margin-bottom:1rem">Secret client affiché une seule fois : <code class="mono">{app.createdApplication.clientSecret}</code></div>
+    <div class="alert alert-ok small" role="status" style="margin-bottom:1rem">
+      <SecretReveal value={app.createdApplication.clientSecret} label="Secret client affiché une seule fois" onhide={() => actions.dismissCreatedApplication()} />
+    </div>
   {/if}
 
   <div class="grid cols-2">

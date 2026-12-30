@@ -6,6 +6,7 @@
   import EmptyState from "../components/EmptyState.svelte";
   import LoadingState from "../components/LoadingState.svelte";
   import StatusTag from "../components/StatusTag.svelte";
+  import SecretReveal from "../components/SecretReveal.svelte";
 
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -80,6 +81,12 @@
   async function reveal(v: any) {
     const data = await actions.revealVaultSet(v.uid);
     if (data) { revealed = data; revealOpen = true; }
+  }
+  function hideVaultEntry(key: string) {
+    if (!revealed?.entries) return;
+    const next = { ...revealed.entries };
+    delete next[key];
+    revealed = { ...revealed, entries: next };
   }
   async function openHistory(v: any) {
     historySet = v;
@@ -165,10 +172,10 @@
   {#if revealed}
     <div class="small muted mb-1">Version {revealed.version} · clé v{revealed.keyVersion} · {revealed.entryCount} entrée(s)</div>
     <div class="table-wrap"><table class="table table-cards">
-      <thead><tr><th>Clé</th><th>Valeur</th><th></th></tr></thead>
+      <thead><tr><th>Clé</th><th>Valeur</th></tr></thead>
       <tbody>
         {#each Object.entries(revealed.entries || {}) as [key, value]}
-          <tr><td data-label="Clé" class="mono break">{key}</td><td data-label="Valeur" class="mono break">{value}</td><td data-label=""><div class="row justify-end"><button class="btn btn-sm" onclick={() => actions.copy(String(value), key)}>Copier</button></div></td></tr>
+          <tr><td data-label="Clé" class="mono break">{key}</td><td data-label="Valeur"><SecretReveal value={String(value)} label={key} onhide={() => hideVaultEntry(key)} /></td></tr>
         {/each}
       </tbody>
     </table></div>

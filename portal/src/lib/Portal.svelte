@@ -103,6 +103,17 @@
     confirmCallback = null;
     confirmState = { open: false, title: "", message: "", confirmLabel: "Supprimer" };
   }
+  let clipboardClearTimer: ReturnType<typeof setTimeout> | null = null;
+  function clearClipboardOverwrite() {
+    if (clipboardClearTimer) { clearTimeout(clipboardClearTimer); clipboardClearTimer = null; }
+  }
+  function scheduleClipboardOverwrite() {
+    clearClipboardOverwrite();
+    clipboardClearTimer = setTimeout(() => {
+      clipboardClearTimer = null;
+      if (typeof navigator !== "undefined") void navigator.clipboard?.writeText("").catch(() => {});
+    }, 45000);
+  }
   const secretRequestGuard = new SecretRequestGuard();
   function secretRequestScope(serviceId = "") {
     return {
@@ -135,6 +146,7 @@
     clearOneTimePlatformSecrets();
   }
   function purgeSecrets() {
+    clearClipboardOverwrite();
     invalidateOneTimePlatformSecrets();
     app.reveal = {};
     app.issuedCredential = null;
@@ -151,6 +163,7 @@
     app.settingsDoc = null;
   }
   function resetSessionState(overrides: Record<string, any> = {}) {
+    clearClipboardOverwrite();
     secretRequestGuard.invalidate();
     invalidateCache();
     const fresh = { ...initialAppState(), loading: false, ...overrides };
@@ -895,6 +908,7 @@
       actions.askConfirm("Révoquer le pair VPN", `Révoquer l'accès WireGuard ${label} ? La clé privée ne sera plus valide.`, async () => { await actions.revokeVPNPeer(peer.id); }, "Révoquer");
     },
     clearVPNPeerConfig() { app.vpnPeerConfig = null; },
+    clearIssuedCredential() { app.issuedCredential = null; },
     async downloadVPNPeerConfig() {
       const peerConfig = app.vpnPeerConfig;
       if (!peerConfig?.config) {
@@ -1508,8 +1522,12 @@
       app.globalQuery = query;
       navigatePath(query.trim() ? `/resources?q=${encodeURIComponent(query.trim())}` : "/resources");
     },
-    async copy(value: string, label: string) {
-      try { await navigator.clipboard.writeText(value); app.notice = `${label} copié`; } catch { setError("Copie impossible dans ce navigateur"); }
+    async copy(value: string, label: string, secret = false) {
+      try {
+        await navigator.clipboard.writeText(value);
+        app.notice = `${label} copié`;
+        if (secret) scheduleClipboardOverwrite();
+      } catch { setError("Copie impossible dans ce navigateur"); }
     },
     async searchResources(query = app.resourceQuery, type = app.resourceTypeFilter, options: { debounce?: boolean } = {}) {
       const nextQuery = String(query ?? "");

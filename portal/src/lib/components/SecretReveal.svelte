@@ -1,0 +1,77 @@
+<script lang="ts">
+  import { onDestroy, onMount } from "svelte";
+
+  let {
+    value,
+    label = "",
+    copyValue,
+    autoHideMs = 120000,
+    onhide,
+  }: {
+    value: string;
+    label?: string;
+    copyValue?: string;
+    autoHideMs?: number;
+    onhide?: () => void;
+  } = $props();
+
+  const revealedValue = $derived(value ?? "");
+  const copyTarget = $derived(copyValue ?? revealedValue);
+  let copied = $state(false);
+  let autoHideTimer: ReturnType<typeof setTimeout> | null = null;
+  let clipboardTimer: ReturnType<typeof setTimeout> | null = null;
+  let copiedTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function clearAutoHide() {
+    if (autoHideTimer) { clearTimeout(autoHideTimer); autoHideTimer = null; }
+  }
+  function clearClipboardTimer() {
+    if (clipboardTimer) { clearTimeout(clipboardTimer); clipboardTimer = null; }
+  }
+
+  onMount(() => {
+    if (autoHideMs && autoHideMs > 0) {
+      autoHideTimer = setTimeout(() => {
+        autoHideTimer = null;
+        onhide?.();
+      }, autoHideMs);
+    }
+  });
+
+  onDestroy(() => {
+    clearAutoHide();
+    clearClipboardTimer();
+    if (copiedTimer) clearTimeout(copiedTimer);
+  });
+
+  async function copySecret() {
+    if (!copyTarget) return;
+    try {
+      await navigator.clipboard.writeText(copyTarget);
+      copied = true;
+      clearClipboardTimer();
+      // Overwrite the clipboard after 45s so the secret does not linger.
+      clipboardTimer = setTimeout(() => {
+        clipboardTimer = null;
+        void navigator.clipboard?.writeText("").catch(() => {});
+      }, 45000);
+      if (copiedTimer) clearTimeout(copiedTimer);
+      copiedTimer = setTimeout(() => { copied = false; }, 2000);
+    } catch { /* clipboard unavailable in this browser */ }
+  }
+
+  function mask() {
+    clearAutoHide();
+    clearClipboardTimer();
+    onhide?.();
+  }
+</script>
+
+<div class="secret-reveal">
+  {#if label}<div class="small muted secret-reveal-label">{label}</div>{/if}
+  <pre class="log secret-reveal-value" style="user-select:all">{revealedValue}</pre>
+  <div class="row" style="gap:6px">
+    <button class="btn btn-sm" onclick={copySecret}>{copied ? "Copié" : "Copier"}</button>
+    <button class="btn btn-sm" onclick={mask}>Masquer</button>
+  </div>
+</div>
