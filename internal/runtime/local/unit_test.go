@@ -70,6 +70,7 @@ func TestRenderUnitMapsAllFieldsInOrder(t *testing.T) {
 	unit := renderTestUnit(t, fullUnitSpec(), false, false)
 	assertOrdered(t, unit, []string{
 		"ExecStartPre=", "/usr/bin/podman", "pod", "create", "--replace", "--name", "minicloud-" + uid + "-pod",
+		"--infra-name", "minicloud-" + uid + "-infra",
 		"--label", "minicloud.resource=" + uid, "--publish", "127.0.0.1:15000:5432/tcp",
 		"ExecStartPre=", "/usr/bin/podman", "run", "-d", "--pod", "minicloud-" + uid + "-pod",
 		"--name", "minicloud-" + uid + "-msi", "--memory", "64m",

@@ -158,7 +158,7 @@ func renderUnit(cfg unitConfig) (string, error) {
 	}
 	// Pod creation owns publishing and network namespace; every deployment is
 	// a pod containing the application container and its MSI sidecar.
-	podArgs := []string{"pod", "create", "--replace", "--name", pod}
+	podArgs := []string{"pod", "create", "--replace", "--name", pod, "--infra-name", names.Infra}
 	podArgs = append(podArgs, deploymentLabels(names, cfg.Spec.ResourceUID, "pod")...)
 	for _, host := range internalHostAliases(cfg.Spec) {
 		podArgs = append(podArgs, "--add-host", host+":host-gateway")

@@ -180,13 +180,18 @@ func namesFromMeta(meta resourceMeta) deploymentNames {
 	}
 	base := meta.BaseName
 	names := deploymentNames{
-		UID: meta.UID, Base: base, App: base, Pod: base + "-pod", MSI: base + "-msi",
+		UID: meta.UID, Base: base, App: base, Pod: base + "-pod", Infra: base + "-infra", MSI: base + "-msi",
 		TLS: base + "-tls", Unit: base + ".service", DirSlug: meta.Slug,
 		ServiceType: meta.ServiceType, Tenant: meta.Tenant, Service: meta.Service,
 		Instance: meta.Instance, SecretPrefix: base,
 	}
 	if meta.PodName != "" {
 		names.Pod = meta.PodName
+		if strings.HasSuffix(names.Pod, "-pod") {
+			names.Infra = strings.TrimSuffix(names.Pod, "-pod") + "-infra"
+		} else {
+			names.Infra = names.Pod + "-infra"
+		}
 	}
 	if meta.ContainerName != "" {
 		names.App = meta.ContainerName

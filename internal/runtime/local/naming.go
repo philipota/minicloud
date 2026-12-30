@@ -51,6 +51,7 @@ type deploymentNames struct {
 	UID          string
 	Base         string
 	Pod          string
+	Infra        string
 	App          string
 	MSI          string
 	TLS          string
@@ -98,7 +99,7 @@ func deploymentNamesFor(spec cloudruntime.ServiceSpec) deploymentNames {
 	if strings.TrimSpace(spec.ServiceType) == "" && strings.TrimSpace(spec.Tenant) == "" && strings.TrimSpace(spec.Service) == "" {
 		base := "minicloud-" + uid
 		return deploymentNames{
-			Legacy: true, UID: uid, Base: base, App: base, Pod: base + "-pod",
+			Legacy: true, UID: uid, Base: base, App: base, Pod: base + "-pod", Infra: base + "-infra",
 			MSI: base + "-msi", TLS: base + "-tls", Unit: base + ".service", SecretPrefix: uid,
 		}
 	}
@@ -130,7 +131,7 @@ func deploymentNamesFor(spec cloudruntime.ServiceSpec) deploymentNames {
 	slug := strings.Join(slugParts, "-")
 	base := "minicloud-" + serviceType + "-" + tenant + "-" + slug
 	return deploymentNames{
-		UID: uid, Base: base, App: base, Pod: base + "-pod", MSI: base + "-msi",
+		UID: uid, Base: base, App: base, Pod: base + "-pod", Infra: base + "-infra", MSI: base + "-msi",
 		TLS: base + "-tls", Unit: base + ".service", DirSlug: slug,
 		ServiceType: serviceType, Tenant: tenant, Service: service, Instance: instance,
 		SecretPrefix: base,
