@@ -519,3 +519,22 @@ func TestRenderUnitWorkloadSidecarRootfulCustomUserSecretOwnership(t *testing.T)
 		}
 	}
 }
+
+func TestRenderUnitRootlessRootAppSidecarsUseMappedContainerUID(t *testing.T) {
+	spec := fullUnitSpec()
+	spec.User = "0:0"
+	spec.Sidecars = []cloudruntime.Sidecar{{
+		Name: "proxy", Image: "docker.io/library/nginx:1.27@sha256:" + strings.Repeat("a", 64),
+	}}
+	unit := renderTestUnit(t, spec, true, false)
+	pre := unit[:strings.Index(unit, "ExecStart=")]
+	if !strings.Contains(pre, "--userns=keep-id:uid=0,gid=0") {
+		t.Fatalf("expected rootless pod userns mapped to 0:0:\n%s", pre)
+	}
+	if strings.Contains(pre, "--user 1001:1001") {
+		t.Fatalf("rootless sidecar must use mapped container UID 0:0, not host UID:\n%s", pre)
+	}
+	if strings.Count(pre, "--user 0:0") < 2 || strings.Count(unit, "--user 0:0") < 3 {
+		t.Fatalf("expected sidecars and app containers to use 0:0:\n%s", unit)
+	}
+}

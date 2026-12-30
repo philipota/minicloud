@@ -197,6 +197,12 @@ func renderUnit(cfg unitConfig) (string, error) {
 	}
 
 	sidecarUID, sidecarGID := cfg.OwnerUID, cfg.OwnerGID
+	if cfg.Rootless {
+		// In a rootless keep-id pod the host app user is mapped to the pod
+		// application UID; sidecars must use that container UID, not the raw
+		// host UID (for example an image running as 0:0 in the user namespace).
+		sidecarUID, sidecarGID = cfg.UID, cfg.GID
+	}
 	if sidecarUID == 0 && sidecarGID == 0 {
 		sidecarUID, sidecarGID = cfg.UID, cfg.GID
 	}
