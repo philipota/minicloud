@@ -14,6 +14,7 @@ import (
 	"github.com/philipota/minicloud/internal/images"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/store"
+	"github.com/philipota/minicloud/internal/version"
 )
 
 type fakePlatformRuntime struct {
@@ -418,5 +419,18 @@ func TestPlatformManagerValidatesConfigAndDeletesPreviousPod(t *testing.T) {
 	}
 	if len(rt.ensure) != 2 || rt.ensure[1].ResourceUID != secondUID {
 		t.Fatalf("ensure=%+v", rt.ensure)
+	}
+}
+
+func TestPlatformFingerprintTracksRuntimeVersion(t *testing.T) {
+	prev := version.Version
+	t.Cleanup(func() { version.Version = prev })
+	spec := PlatformContainerSpec("0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d", "backend-token", "admin-secret", "portal-secret", PlatformConfig{})
+	version.Version = "1.0.0-test-a"
+	first := platformFingerprint(spec, "backend-token", "admin-secret", "portal-secret", []byte("cert"), []byte("key"))
+	version.Version = "1.0.0-test-b"
+	second := platformFingerprint(spec, "backend-token", "admin-secret", "portal-secret", []byte("cert"), []byte("key"))
+	if first == second {
+		t.Fatal("platform fingerprint did not change with runtime version; embedded pods would keep stale systemd units")
 	}
 }

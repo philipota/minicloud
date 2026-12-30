@@ -21,6 +21,7 @@ import (
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/sharedservices"
 	"github.com/philipota/minicloud/internal/store"
+	"github.com/philipota/minicloud/internal/version"
 )
 
 type testClock struct {
@@ -710,5 +711,18 @@ func TestPlatformManagerValidatesConfig(t *testing.T) {
 	spec := PlatformContainerSpec("0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d", creds, PlatformConfig{PublicURL: "https://meet.minicloud.ar-philipot.fr"})
 	if err := cloudruntime.ValidateServiceSpec(spec); err != nil {
 		t.Fatalf("generated spec rejected by runtime validation: %v", err)
+	}
+}
+
+func TestPlatformFingerprintTracksRuntimeVersion(t *testing.T) {
+	prev := version.Version
+	t.Cleanup(func() { version.Version = prev })
+	spec := PlatformContainerSpec("0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d", PlatformSecrets{}, PlatformConfig{JVBAdvertiseIPs: "90.9.28.201"})
+	version.Version = "1.0.0-test-a"
+	first := platformFingerprint(spec, PlatformSecrets{})
+	version.Version = "1.0.0-test-b"
+	second := platformFingerprint(spec, PlatformSecrets{})
+	if first == second {
+		t.Fatal("meet platform fingerprint did not change with runtime version")
 	}
 }

@@ -28,6 +28,7 @@ import (
 	"github.com/philipota/minicloud/internal/pki"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/store"
+	"github.com/philipota/minicloud/internal/version"
 )
 
 const (
@@ -693,6 +694,7 @@ func PlatformContainerSpec(uid, backendToken, adminPassword, portalSecretKey str
 func platformFingerprint(spec cloudruntime.ServiceSpec, backendToken, adminPassword, portalSecret string, certPEM, keyPEM []byte) string {
 	raw, _ := json.Marshal(spec)
 	h := sha256.New()
+	_, _ = h.Write([]byte("\x00runtime-version\x00" + version.Version))
 	_, _ = h.Write(raw)
 	writeFiles := func(label string, files []cloudruntime.FileMount) {
 		for _, file := range files {

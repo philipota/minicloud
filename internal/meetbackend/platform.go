@@ -19,6 +19,7 @@ import (
 	"github.com/philipota/minicloud/internal/images"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/store"
+	"github.com/philipota/minicloud/internal/version"
 )
 
 const (
@@ -507,6 +508,7 @@ func copyStringMap(src map[string]string) map[string]string {
 
 func platformFingerprint(spec cloudruntime.ServiceSpec, creds PlatformSecrets) string {
 	h := sha256.New()
+	_, _ = h.Write([]byte("\x00runtime-version\x00" + version.Version))
 	raw, _ := json.Marshal(spec)
 	_, _ = h.Write(raw)
 	writeFiles := func(files []cloudruntime.FileMount) {

@@ -18,6 +18,7 @@ import (
 	"github.com/philipota/minicloud/internal/images"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/store"
+	"github.com/philipota/minicloud/internal/version"
 )
 
 const (
@@ -243,7 +244,8 @@ func PlatformContainerSpec(uid, token string, cfg PlatformConfig) cloudruntime.S
 
 func platformFingerprint(spec cloudruntime.ServiceSpec, token string) string {
 	raw, _ := json.Marshal(spec)
-	sum := sha256.Sum256(append(raw, []byte("\x00"+token)...))
+	raw = append(raw, []byte("\x00"+token+"\x00runtime-version\x00"+version.Version)...)
+	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }
 
