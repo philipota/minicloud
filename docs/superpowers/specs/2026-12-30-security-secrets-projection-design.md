@@ -158,6 +158,16 @@ existantes.
   explicite (step-up/rate limit si la relecture reste nécessaire).
 - Nettoyer les secrets de réunion et politiques de salle à la
   révocation/expiration (contrôleur et backend Meet).
+- Auditer l'émission/le rafraîchissement des jetons OIDC (client, UID de jeton,
+  résultat) sans jamais journaliser le jeton ; conserver `no-store` sur les
+  endpoints token/revoke/introspect/logout.
+- Portail : `portalApi` force `cache: "no-store"` pour les appels API sensibles
+  et `AsyncCache` refuse par pattern les chemins `secret`, `credential`,
+  `mfa`, `vault`, `config`, `tokens`, `me`, `sso`, `peers`.
+- MFA : le secret TOTP en attente de confirmation expire (par exemple 10 min),
+  les codes de récupération peuvent être régénérés avec audit, et la rotation
+  TOTP est documentée sans imposer une expiration brutale qui verrouillerait
+  les comptes actifs.
 - Centraliser la sanitisation des erreurs API/opérations et la redaction
   d'audit (`jwt`, `pass`, `authorization`, `cookie`, `apiKey`,
   `encryptionKey`, `privateKey`, `secretRef`, etc.), limiter la taille des
@@ -321,6 +331,18 @@ existantes.
   KeyVault pour tous les tokens, en plus de l'existant pour Gotify/ntfy ;
   privilégier les références explicites pour éviter les scans ambigus de noms
   entre tenants.
+- Secrets hôtes/services statiques hors base : S3/Blob (`MINICLOUD_S3_*`),
+  DDNS/OVH et DSN base de données doivent accepter `_FILE` et/ou une référence
+  KeyVault explicite, ne jamais être écrits dans `bootstrap.json` ni les logs,
+  avec documentation de sauvegarde/rotation.
+- Dérive documentation/compatibilité : aligner `identityResponse.identityHeader`
+  sur l'en-tête réellement attendu par le sidecar et mettre à jour la matrice
+  de compatibilité pour refléter le support effectif des credentials fédérés
+  et des identités managées.
+- Analyse statique : qualifier et corriger les findings semgrep du workflow
+  sécurité (MD5/SHA1 à annoter si protocole imposé, redirections ouvertes à
+  valider avec allowlist de destinations, cookie `Secure` conditionnel HTTPS)
+  pour rendre la CI sécurité verte sans supprimer les contrôles.
 - Plateformes : créer/attacher de vraies identités aux pods plateforme lorsque
   nécessaire, ou désactiver le sidecar MSI inutile. Le sidecar `secret-sync`
   doit être la seule voie d'accès aux secrets projetés.

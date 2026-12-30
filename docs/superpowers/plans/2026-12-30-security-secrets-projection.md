@@ -30,6 +30,14 @@
 - A file secret must not leave a Podman file secret behind, and an env-only secret must not silently move to file projection; pinned by Task 15 and Task 21 tests.
 - Legacy Meet/ntfy links must remain compatible while new URLs never expose long-lived secrets; pinned by Task 6 tests.
 
+## Security Audit Coverage
+
+This plan covers the complete audit, not only secret projection:
+
+- **Portail/API F1–F13**: Task 1 (no-store/ETag), Task 2 (bearer/logout), Task 3 (scope purge/epoch/portal cache), Task 4 (SecretReveal/clipboard), Task 5 (form cleanup), Task 6 (ntfy/Meet URLs + meeting passwords), Task 7 (root secrets/errors/VPN/settings), Task 8 (Forgejo/DB Studio/MFA).
+- **Backend/KeyVault/MSI audit 1–19**: Task 9 (AAD/master key), Task 10 (unified KeyVault + migration + multi-instance), Task 11 (keys/certs persistence + scoped RBAC), Task 12–15 (file projection, atomic sync, platform/provider migration), Task 16 (rotation/restart policy), Task 17 (platform identities/MSI), Task 18 (shared adapters refs, managed OIDC, host/static secrets), Task 19 (leases/gateways).
+- **Additional audit notes**: Task 1 (OIDC token no-store), Task 3 (portal cache deny-list), Task 7 (OIDC issuance audit metadata), Task 8 (MFA pending setup expiry/recovery policy), Task 20 (compatibility docs + semgrep qualification), Task 21–23 (final env-secret reduction and verification).
+
 ---
 
 ## Lot 1 — Portal/API security
@@ -127,28 +135,32 @@ git commit -m "fix(auth): revoke bearer on logout and keep portal token in memor
 **Files:**
 - Modify: `portal/src/lib/Portal.svelte`
 - Modify: `portal/src/lib/platformSurfaces.ts`
+- Modify: `portal/src/lib/portalApi.ts`
+- Modify: `portal/src/lib/portalCache.ts`
 - Modify: `portal/src/lib/uiSystem.test.mjs`
 
 **Interfaces:**
 - `secretRequestScope(serviceId)` includes tenant, subscription UID, principal UID, route name/service/uid and serviceId.
 - `actions.refreshAll` and `actions.switchSubscription` call `purgeSecrets()` and `invalidateCache()` before re-fetching; `resetSessionState` clears cache.
 - All secret fetchers (`loadVPNPeerConfig`, `revealSecret`, `issueDatabaseCredential`, `createApplication`, `rotateApplicationSecret`, `loadSharedMeeting`) use `captureSecretRequest`/`secretRequestIsCurrent` before assigning secret result.
+- `PortalApi` request initialization sets `cache: "no-store"` on API calls; `AsyncCache` has a path denylist excluding `secret`, `credential`, `mfa`, `vault`, `config`, `tokens`, `me`, `sso`, `peers` (case-insensitive).
 
 - [ ] **Step 1: Write failing portal tests**
 
 Add tests asserting:
 - `refreshAll` and `switchSubscription` include `purgeSecrets(` and `invalidateCache(`;
 - each named secret handler contains `captureSecretRequest` and `secretRequestIsCurrent`;
-- `secretRequestScope` includes `subscriptionUid`.
+- `secretRequestScope` includes `subscriptionUid`;
+- `portalApi.ts` sets `cache: "no-store"` and `AsyncCache` refuses a sensitive path from the denylist.
 
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `cd portal && npm test`  
 Expected: FAIL on source assertions.
 
-- [ ] **Step 3: Implement scope purge and guarded responses**
+- [ ] **Step 3: Implement scope purge, guarded responses and portal cache hardening**
 
-In `switchSubscription`, set subscription then `purgeSecrets()` before `refreshAll`; in `refreshAll` invalidate cache and purge secrets before `me` fetch; ensure a response failing `secretRequestIsCurrent` returns without assigning secret fields.
+In `switchSubscription`, set subscription then `purgeSecrets()` before `refreshAll`; in `refreshAll` invalidate cache and purge secrets before `me` fetch; ensure a response failing `secretRequestIsCurrent` returns without assigning secret fields; set fetch `cache: "no-store"` and deny sensitive paths in `AsyncCache`.
 
 - [ ] **Step 4: Run test to verify it passes**
 
@@ -158,7 +170,7 @@ Expected: PASS, 0 errors.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add portal/src/lib/Portal.svelte portal/src/lib/platformSurfaces.ts portal/src/lib/uiSystem.test.mjs
+git add portal/src/lib/Portal.svelte portal/src/lib/platformSurfaces.ts portal/src/lib/portalApi.ts portal/src/lib/portalCache.ts portal/src/lib/uiSystem.test.mjs
 git commit -m "fix(portal): purge secrets on scope changes and guard stale secret responses"
 ```
 
@@ -253,7 +265,7 @@ git commit -m "fix(portal): clear secret form state and mask KeyVault secret inp
 - Modify: `internal/sharedservices/ntfy.go`
 - Modify: `internal/server/shared_meet.go`
 - Modify: `internal/sharedservices/meet.go`
-- Modify: `internal/meetbackend/backend.go`
+- Modify: `internal/meetbackend/backend.go`, `internal/chatbackend/backend.go`
 - Modify: `portal/src/lib/serviceAccess.ts`
 - Modify: `portal/src/lib/components/service-detail/MeetServicePanel.svelte`
 - Create/modify tests: `internal/server/security_secret_urls_test.go`, `internal/meetbackend/backend_test.go`, `portal/src/lib/uiSystem.test.mjs`
@@ -261,11 +273,11 @@ git commit -m "fix(portal): clear secret form state and mask KeyVault secret inp
 **Interfaces:**
 - ntfy SSO route creates a short-lived (60s) single-use ticket stored encrypted/DB with `{tenantUID, principalUID, ntfyTokenRef, expiresAt, usedAt}`; redirect fragment carries `ticket=<opaque>` only. Existing legacy `#token=` handling stays read-compatible for already-issued tokens until next SSO/revocation; next SSO revokes/replaces the old web token.
 - `sharedservices.Meet` builds moderator URL with `#jwt=`; server still accepts old `?jwt=` links until JWT expiry at Jitsi side.
-- `handleSharedMeetRevoke` deletes `sharedMeetingPasswordRef` and metadata; `meetbackend.revokeRoom` scrubs `RoomPolicy.Password` while keeping revocation tombstone.
+- `handleSharedMeetRevoke` deletes `sharedMeetingPasswordRef` and metadata; `meetbackend.revokeRoom` scrubs `RoomPolicy.Password` while keeping revocation tombstone; internal meet/chat backend JSON responses set `Cache-Control: no-store` and `Pragma: no-cache`.
 
 - [ ] **Step 1: Write failing tests**
 
-Go tests assert ntfy SSO redirect contains `#ticket=` and not the long-lived token; second ticket use fails; Meet moderator URL contains `#jwt=` and not `?jwt=`; revoked/expired meet backend state has empty password; portal source test asserts Meet link uses fragment.
+Go tests assert ntfy SSO redirect contains `#ticket=` and not the long-lived token; second ticket use fails; Meet moderator URL contains `#jwt=` and not `?jwt=`; revoked/expired meet backend state has empty password; internal meet/chat backend JSON has no-store/Pragma; portal source test asserts Meet link uses fragment.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -293,7 +305,7 @@ git commit -m "fix(security): replace long-lived URL secrets with short-lived fr
 **Files:**
 - Modify: `internal/bootstrap/bootstrap.go`
 - Modify: `internal/server/server.go`
-- Modify: `internal/server/shared_vpn.go`, `shared_notify.go`, `shared_meet.go`, `vault_handlers.go`, `credentials_handlers.go`, `resource_handlers.go`, `handlers.go`
+- Modify: `internal/server/shared_vpn.go`, `shared_notify.go`, `shared_meet.go`, `vault_handlers.go`, `credentials_handlers.go`, `resource_handlers.go`, `handlers.go`, `identity_provider_handlers.go` (token issuance audit)
 - Modify: `internal/audit/audit.go`
 - Modify: `internal/settings/service.go`
 - Modify: `internal/server/shared_vpn_admin.go`
@@ -302,6 +314,7 @@ git commit -m "fix(security): replace long-lived URL secrets with short-lived fr
 
 **Interfaces:**
 - `bootstrap` removes `identity_signing_key.pem` and `setup.token` after successful seal/consumption; server fallback does not create persistent plaintext key.
+- `handleIdentityToken` records audit metadata for token issuance/refresh (`clientId`, token UID/type, result) without access/refresh/ID token values, and keeps `Cache-Control: no-store`, `Pragma: no-cache` on token/revoke/introspect/logout responses.
 - Add `func sanitizePublicError(err error) string` in `internal/server/errors.go` used by public shared/vault/credential/resource/settings error writers; never interpolate request bodies/params/secret values.
 - Audit `redactMap` covers `jwt`, `pass`, `authorization`, `cookie`, `apiKey`, `encryptionKey`, `privateKey`, `secretRef`.
 - Settings `Apply` writes secrets before committing the Setting JSON path; on failure no dangling ref remains.
@@ -310,7 +323,7 @@ git commit -m "fix(security): replace long-lived URL secrets with short-lived fr
 
 - [ ] **Step 1: Write failing tests**
 
-Test bootstrap file removal, audit redaction of new keys, sanitizer hides sentinel secret string from error, settings failure leaves old setting unchanged, action body over limit returns 413, VPN config response has no duplicate privateKey field and re-fetch requires allowed policy.
+Test bootstrap file removal, audit redaction of new keys, sanitizer hides sentinel secret string from error, settings failure leaves old setting unchanged, action body over limit returns 413, VPN config response has no duplicate privateKey field and re-fetch requires allowed policy, and OIDC token exchange writes an audit event without any issued token value.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -348,10 +361,11 @@ git commit -m "fix(security): remove root secret files, sanitize errors and make
 - Forgejo admin commands never receive secrets in argv; pass via env/stdin/file matching messaging provider pattern.
 - `POST /dbstudio/client-secret` rotates `secretRefs["oidcClientSecret"]`, persists new OAuth hash and updates resource reconcile/apply atomically.
 - MFA disable accepts `{password}` or `{code}`; Account screen sends `code` when input is TOTP/recovery code; `SetupTOTP` does not reset `verify` rate limit.
+- Pending TOTP setup stores `expiresAt` (10 minutes) and confirmation rejects expired setup; recovery-code regeneration/rotation is audited and supported without forced expiry of active TOTP secrets.
 
 - [ ] **Step 1: Write failing tests**
 
-Assert generated Forgejo exec argv contains no password/secret values; DB Studio rotation updates both hash and secretRef; MFA disable with code works and setup keeps verify counters.
+Assert generated Forgejo exec argv contains no password/secret values; DB Studio rotation updates both hash and secretRef; MFA disable with code works and setup keeps verify counters; expired pending TOTP setup cannot be confirmed; recovery-code regeneration invalidates old hashes and records audit metadata.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -746,7 +760,7 @@ git commit -m "feat(secrets): implement binding version rotation and restart pol
 **Files:**
 - Modify: `internal/chatbackend/platform.go`, `internal/meetbackend/platform.go`, `internal/vpnbackend/platform.go`
 - Modify: `internal/bootstrap/shared_vpn.go`
-- Modify: `internal/server/msi.go`, `internal/server/managed_identity_handlers.go`, `internal/runtime/local/driver.go`
+- Modify: `internal/server/msi.go`, `internal/server/managed_identity_handlers.go`, `internal/server/identity_handlers.go`, `internal/runtime/local/driver.go`
 - Create: `internal/bootstrap/platform_projection_test.go`, `internal/server/platform_identity_test.go`
 - Modify `cmd/minicloud-sidecar/main.go` secret-sync identity mode
 
@@ -755,10 +769,11 @@ git commit -m "feat(secrets): implement binding version rotation and restart pol
 - Identity leaf renewal is performed by existing PKI maintenance; secret-sync reads the updated cert files on the next assertion (cache invalidated by cert stamp/date) without restarting the pod; revocation via maintenance/identity disable updates next assertion failure.
 - Platform static tokens used by MiniCloud-owned Go components migrate to mTLS/short-lived token where feasible; bootstrap fallback remains stored in KeyVault and file-projected/env-only as appropriate.
 - Platform pods with no identity and no projection have `DisableIdentitySidecar: true`; no dormant MSI sidecar; if identity exists, sidecar token endpoint trust scoped to pod and documented.
+- `identityResponse.identityHeader` matches `msipkg.SidecarIdentityHeader` (or the documented actual header), eliminating the `"none"` mismatch.
 
 - [ ] **Step 1: Write failing tests**
 
-Tests: platform specs have secret-sync identity config and cert mount only on sidecar; app spec lacks cert mount; no-identity pods have DisableIdentitySidecar; cleanup removes identity bundle; KeyVault refs for platform secrets used; no secret values in spec/logs; rotating cert files on disk makes the next secret-sync assertion use the new cert without restarting the pod.
+Tests: platform specs have secret-sync identity config and cert mount only on sidecar; app spec lacks cert mount; no-identity pods have DisableIdentitySidecar; cleanup removes identity bundle; KeyVault refs for platform secrets used; no secret values in spec/logs; rotating cert files on disk makes the next secret-sync assertion use the new cert without restarting the pod; identity response advertises the actual MSI header value.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -785,20 +800,23 @@ git commit -m "feat(platform): wire scoped projection identities and clean dorma
 
 **Files:**
 - Modify: `internal/sharedservices/env.go`, `internal/sharedservices/http.go`, `internal/sharedservices/runtime.go`
-- Modify: `internal/bootstrap/shared_notify.go`
+- Modify: `internal/bootstrap/shared_notify.go`, `internal/bootstrap/bootstrap.go` (DB DSN resolution)
 - Modify: `internal/providers/git.go`, `internal/providers/drive.go`, `internal/providers/dbstudio.go`
+- Modify: `internal/server/blob_handlers.go` (S3/Blob credentials)
+- Modify: `internal/ddns/provider.go`
 - Modify: `internal/store/oauth.go`
-- Create/modify tests in `internal/sharedservices`, `internal/bootstrap`, `internal/providers`, `internal/server`
+- Create/modify tests in `internal/sharedservices`, `internal/bootstrap`, `internal/providers`, `internal/server`, `internal/ddns`
 
 **Interfaces:**
 - `RuntimeConfigFromEnv` supports `_FILE` and KeyVault refs for all bearer/JWT tokens (`MINICLOUD_*_TOKEN`, `MINICLOUD_MEET_JWT_SECRET`, admin passwords) with explicit refs; no cross-tenant name scan ambiguity.
+- S3/Blob (`MINICLOUD_S3_*`), DDNS/OVH and DB DSN secrets accept `_FILE` and/or explicit KeyVault refs; never written to `bootstrap.json` or logs; rotated/reloaded according to operation docs.
 - Git/Drive providers use managed OIDC client helpers (`EnsureGitClient`/new `EnsureDriveClient` pattern) when requested; legacy `passwordSecret`/`clientSecretSecret` spec remains accepted.
 - DB Studio rotation updates resource `secretRefs["oidcClientSecret"]` and reconciles Studio consistently (coordinate with Task 8).
 - Platform secret rotation action exists for `secret://platform/*` refs and updates runtime bindings atomically; no unauthenticated mutation.
 
 - [ ] **Step 1: Write failing tests**
 
-Tests: `_FILE` and KeyVault ref resolution for each token; explicit ref preferred over scan; Git/Drive managed OIDC client created/rotated; DB Studio rotation persists new ref and hash; platform secret rotation redeploys/projects new version once.
+Tests: `_FILE` and KeyVault ref resolution for each token; explicit ref preferred over scan; Git/Drive managed OIDC client created/rotated; DB Studio rotation persists new ref and hash; platform secret rotation redeploys/projects new version once; S3/DDNS/DB DSN `_FILE` and KeyVault ref resolve without secret in bootstrap JSON or error/log output.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -863,35 +881,43 @@ git commit -m "feat(credentials): prefer short-lived leases and gateways for new
 
 ## Lot 5 — Documentation and validation
 
-### Task 20: Update operations docs and run full validation for Lots 1–5
+### Task 20: Compatibility docs, semgrep qualification and full validation for Lots 1–5
 
 **Files:**
-- Modify: `docs/operations/shared-services.md`, `docs/operations/database-credentials.md`, `docs/administration.md`, `docs/architecture-msi.md`, `docs/architecture.md`
+- Modify: `docs/operations/shared-services.md`, `docs/operations/database-credentials.md`, `docs/administration.md`, `docs/architecture-msi.md`, `docs/architecture.md`, `docs/compatibility/cloud-sdk-matrix.md`, `docs/compatibility/msal-cloud-identity.md`
 - Create: `docs/operations/secret-projection.md`
+- Modify/annotate semgrep findings: `internal/cloudcompat/blob.go`, `internal/ddns/ddns.go`, `internal/ingress/ingress.go`, `internal/server/identity_provider_handlers.go`, `internal/server/meet_oidc.go`, `internal/server/oidc_handlers.go`
+- Create/modify tests: `internal/server/redirect_validation_test.go`, `internal/server/cookie_secure_test.go`
 - Generate graph: `graphify update .`
 
 **Interfaces:**
-- Docs cover canonical KeyVault, migration, secret projection, identity bootstrap, restart policies, env-only exceptions (to be finalized in Lot 6), backup/rotation.
+- Docs cover canonical KeyVault, migration, secret projection, identity bootstrap, restart policies, env-only exceptions (to be finalized in Lot 6), backup/rotation, and compatibility matrix reflects federated workload identity + identity header.
+- Semgrep findings are resolved or explicitly annotated with narrow inline suppressions + tests: MD5 used only for non-cryptographic S3 ETag compatibility, SHA1 only if DDNS protocol requires it, redirects restricted to validated relative/allowlisted URLs, session cookies set `Secure` when public URL is HTTPS.
+- Redirect validation helper `func safeRedirectTarget(r *http.Request, target string) (string, bool)` used by authorize/callback/meet handlers; tests reject absolute external targets and accept internal relative/configured URLs.
 
-- [ ] **Step 1: Write docs with no secret values and exact operational commands**
+- [ ] **Step 1: Write failing tests for redirects/cookies and doc checks**
 
-Include rotation, migration conflict procedure, projection volume permissions, startup failure behavior, rollback, env-only allowlist placeholder for Lot 6.
+Add tests that external redirect targets are rejected, internal callbacks still work, HTTPS requests receive `Secure` cookies, and docs compatibility matrix no longer says federated credentials are unimplemented.
 
-- [ ] **Step 2: Run full CI**
+- [ ] **Step 2: Run tests to verify they fail**
 
-Run: `./scripts/ci_local.sh`  
-Expected: exit 0, Go tests/vet, portal tests/check/build, secret scan pass.
+Run: `go test ./internal/server -run 'Redirect|Cookie|Compatibility' -v`  
+Expected: FAIL (tests missing/behavior not fixed).
 
-- [ ] **Step 3: Run graphify update and inspect diff**
+- [ ] **Step 3: Implement redirect/cookie fixes and document annotations for non-crypto MD5/SHA1**
 
-Run: `graphify update . && git status --short`  
-Expected: graph updated; no untracked secrets.
+Do not remove legitimate checks; add inline comments with rationale and test coverage. Complete operations docs with rotation/migration/rollback/projection commands and compatibility updates.
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 4: Run full CI and graphify**
+
+Run: `./scripts/ci_local.sh && graphify update .`  
+Expected: exit 0, Go tests/vet, portal tests/check/build, secret scan pass; graph updated with no untracked secrets.
+
+- [ ] **Step 5: Commit**
 
 ```bash
-git add docs graphify-out
-git commit -m "docs(security): document KeyVault, secret projection and rotation operations"
+git add docs internal/server internal/cloudcompat internal/ddns internal/ingress graphify-out
+git commit -m "docs(security): document KeyVault/projection and qualify security findings"
 ```
 
 ---
