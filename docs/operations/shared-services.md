@@ -590,6 +590,19 @@ enregistre le handler `directory-sync-shared` :
   aide d'import Fedora/GNOME/`nmcli`, révocation), Terraform `minicloud_vpn_peer`
   et data source `minicloud_vpn_peers`.
 
+## Secrets hôtes et projection
+
+Les secrets des backends partagés (Gotify/ntfy/Chat/Meet/VPN) ne sont jamais
+écrits dans `bootstrap.json`, les logs ni l'audit. Les valeurs d'hôte statiques
+(S3/Blob `MINICLOUD_S3_*`, DDNS/OVH, DSN base) acceptent un fichier `_FILE`
+(`0600`) et/ou une référence KeyVault explicite (`*_SECRET` ou
+`secret://...`). Les secrets **fichiers** des pods embarqués sont projetés par
+le sidecar `secret-sync` sous `/run/minicloud/secrets/<chemin relatif>` et ne
+sont pas des Podman secrets `type=mount` ; les composants **env-only**
+conservent les Podman secrets `type=env` avec restart conteneur/pod à la
+rotation. Voir [secret-projection.md](secret-projection.md) pour la migration,
+la rotation et les politiques de redémarrage.
+
 ## Permissions et administration
 
 Actions RBAC spécifiques au scope tenant :

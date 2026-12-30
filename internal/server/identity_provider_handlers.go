@@ -83,6 +83,31 @@ func (s *Server) identityRedirectAllowed(r *http.Request, raw string) bool {
 	return loopback
 }
 
+// safeRedirectTarget validates a post-authentication redirect target for a
+// browser navigation and returns a canonical target plus whether it is safe.
+// It accepts internal relative paths ("/...") and absolute http(s) URLs whose
+// origin is allowlisted by identityRedirectAllowed (the request host, the
+// configured public base URL, or loopback). Absolute external targets,
+// protocol-relative URLs and control characters are rejected to prevent open
+// redirects. Callers that also support native app deep links (custom schemes)
+// must validate those against a registered allowlist separately.
+func (s *Server) safeRedirectTarget(r *http.Request, target string) (string, bool) {
+	target = strings.TrimSpace(target)
+	if target == "" || strings.ContainsAny(target, "\\\r\n") {
+		return "", false
+	}
+	if strings.HasPrefix(target, "//") {
+		return "", false
+	}
+	if strings.HasPrefix(target, "/") {
+		return target, true
+	}
+	if s.identityRedirectAllowed(r, target) {
+		return target, true
+	}
+	return "", false
+}
+
 func validRegisteredRedirect(raw string) bool {
 	u, err := url.Parse(raw)
 	if err != nil || u.Fragment != "" || u.User != nil {
@@ -1081,10 +1106,13 @@ func (s *Server) handleIdentityLogout(w http.ResponseWriter, r *http.Request) {
 	s.setWebCookie(w, r, "minicloud_identity_session", "", "/", -1, http.SameSiteLaxMode)
 	s.setWebCookie(w, r, "minicloud_session", "", "/", -1, http.SameSiteStrictMode)
 	target := firstNonEmpty(r.URL.Query().Get("post_logout_redirect_uri"), "/")
-	if target != "/" && !s.identityRedirectAllowed(r, target) {
+	if safe, ok := s.safeRedirectTarget(r, target); ok {
+		target = safe
+	} else {
 		target = "/"
 	}
-	// target a été validé par identityRedirectAllowed (ou replié sur "/").
+	// target a été validé par safeRedirectTarget (chemin relatif interne ou
+	// origine allowlistée), replié sur "/" sinon.
 	// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }
@@ -1155,7 +1183,14 @@ func (s *Server) startBuiltinPortalFlow(w http.ResponseWriter, r *http.Request) 
 	q.Set("nonce", nonce)
 	q.Set("code_challenge", auth.PKCEChallenge(verifier))
 	q.Set("code_challenge_method", "S256")
-	http.Redirect(w, r, s.identityIssuer(r, ten.UID)+"/authorize?"+q.Encode(), http.StatusFound)
+	authorizeURL := s.identityIssuer(r, ten.UID) + "/authorize?" + q.Encode()
+	// The authorize redirect stays on the MiniCloud Identity origin derived from
+	// the request/configured public URL; safeRedirectTarget enforces same-origin.
+	if _, ok := s.safeRedirectTarget(r, authorizeURL); !ok {
+		http.Error(w, "connexion impossible", http.StatusServiceUnavailable)
+		return
+	}
+	http.Redirect(w, r, authorizeURL, http.StatusFound)
 }
 
 func (s *Server) consumeBuiltinPortalFlow(r *http.Request, state, code string) (auth.Principal, error) {

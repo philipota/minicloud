@@ -240,8 +240,16 @@ func (s *Server) handleAuthMeet(w http.ResponseWriter, r *http.Request) {
 	q.Set("code_challenge", auth.PKCEChallenge(verifier))
 	q.Set("code_challenge_method", "S256")
 	q.Set("prompt", "none")
+	authorizeURL := s.identityIssuer(r, ten.UID) + "/authorize?" + q.Encode()
+	// The redirect target is the MiniCloud Identity authorize endpoint derived
+	// from the request/configured public URL; safeRedirectTarget keeps it
+	// same-origin and rejects any unexpected external location.
+	if _, ok := s.safeRedirectTarget(r, authorizeURL); !ok {
+		http.Error(w, "URL d'autorisation invalide", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, r, s.identityIssuer(r, ten.UID)+"/authorize?"+q.Encode(), http.StatusFound)
+	http.Redirect(w, r, authorizeURL, http.StatusFound)
 }
 
 func (s *Server) handleAuthMeetCallback(w http.ResponseWriter, r *http.Request) {

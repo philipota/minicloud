@@ -41,6 +41,7 @@ sections suivantes.
 | `minicloud-UID-pod` | Pod Podman : les conteneurs partagent le namespace réseau. Le port MSI n'est **jamais publié** sur l'hôte. |
 | Conteneur applicatif | Exécute l'image de la ressource. Il ne reçoit ni certificat ni clé privée MSI ; uniquement les variables `IDENTITY_ENDPOINT`, `IDENTITY_HEADER`, `MSI_ENDPOINT`, `MSI_SECRET`, `AZURE_POD_IDENTITY_AUTHORITY_HOST` et le trust bundle de la CA interne. |
 | `minicloud-UID-msi` | Conteneur technique (`minicloud-sidecar msi`) : lit `/run/minicloud/msi/config.json` et les certificats montés en lecture seule, expose `GET`/`POST` sur `127.0.0.1:42690`, sélectionne l'identité et échange l'assertion contre un jeton. |
+| `minicloud-UID-secret-sync` | Conteneur technique jumeau (optionnel) qui projette les **secrets fichiers** depuis KeyVault dans le volume partagé `/run/minicloud/secrets` avec une identité dédiée (même mécanisme d'assertion courte durée que la MSI). Voir [secret-projection.md](operations/secret-projection.md). |
 | `minicloud-UID-tls` | Sidecar TLS optionnel qui termine TLS sur les ports publiés et relaie vers le conteneur applicatif. Indépendant de la MSI. |
 | `<state-dir>/msi/UID/` | Bundle généré par `minicloudd` : `config.json`, `*-fullchain.pem`, `*-key.pem`, `*-ca.crt`. Monté **uniquement** dans le sidecar MSI. |
 | `<state-dir>/pki/leaves/msi-*` | Stockage PKI des feuilles : identité système (`msi-UID`) ou user-assigned (`msi-uai-principalUID`). Seule l'empreinte est stockée en base. |

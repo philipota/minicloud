@@ -219,14 +219,18 @@ configuration et certificats propres à un pod gardent le label privé `,Z`.
 
 Les variables non secrètes sont écrites dans
 `<state-dir>/resources/<uid>/env` (`0600`) et transmises par `--env-file`.
-Les valeurs secrètes (`SecretEnv` et fichiers `FileMount.Secret`) ne sont
-jamais écrites dans l'unité, les arguments, les logs ou le fichier `env` :
-elles sont stockées via `podman secret create --replace` (fichier temporaire
-`0600` supprimé après création) puis montées par
-`--secret <nom>,type=env,target=<VAR>` ou
-`--secret <nom>,type=mount,target=<chemin>,uid=...,gid=...,mode=...`. Les
-secrets Podman sont recréés au prochain `Ensure` et ne sont pas inclus dans
-les sauvegardes de volumes MiniCloud. En rootless, le driver ajoute
+Les valeurs secrètes ne sont jamais écrites dans l'unité, les arguments, les
+logs ou le fichier `env`. Les **secrets env-only** (`SecretEnv`) restent des
+Podman secrets montés en variable d'environnement, recréés au prochain
+`Ensure` et non inclus dans les sauvegardes de volumes :
+`--secret <nom>,type=env,target=<VAR>`. Les **secrets fichiers**
+(`secrets[].path`) ne sont plus des Podman secrets `type=mount` : ils sont
+projetés par le sidecar `secret-sync` du pod dans le volume partagé monté en
+lecture seule sous `/run/minicloud/secrets/<chemin relatif>` (voir
+[secret-projection.md](operations/secret-projection.md)). La rotation d'un
+secret fichier `file-reload` ne redémarre pas le pod ; un secret
+`container-restart` ou env-only planifie un unique restart après confirmation
+de la projection. En rootless, le driver ajoute
 automatiquement `CAP_NET_BIND_SERVICE` au user namespace du pod lorsqu'un
 conteneur écoute un port interne < 1024 (par exemple Caddy sur 80) : cette
 capacité reste confinée au namespace réseau du pod et n'accorde aucun accès
