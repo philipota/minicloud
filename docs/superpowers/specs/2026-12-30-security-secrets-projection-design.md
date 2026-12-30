@@ -13,17 +13,17 @@ secrets de bout en bout :
 2. faire de KeyVault l'unique source de vérité des secrets (le provider
    `security/keyvault` et le plan de données `/api/v1/keyvault` ne doivent plus
    être deux coffres séparés) ;
-3. remplacer Podman secrets par une **projection de secrets par sidecar** vers
-   un volume partagé, avec écriture atomique et sans redémarrage lorsque
-   l'application sait relire ses fichiers ;
+3. remplacer Podman secrets **pour les secrets fichiers** par une **projection
+   de secrets par sidecar** vers un volume partagé, avec écriture atomique et
+   sans redémarrage lorsque l'application sait relire ses fichiers ;
 4. aligner MSI, les backends MiniCloud et les intégrations tierces sur des
    patterns cohérents (identités courtes, KeyVault, rotation contrôlée) ;
 5. **en toute dernière phase, après tous les autres points**, réduire au maximum
-   l'usage des variables d'environnement pour les secrets et revoir tous les
-   composants concernés, y compris les images dérivées qui convertissent des
-   fichiers secrets en variables d'environnement — ces images ne doivent être
-   utilisées que pour les conteneurs qui ne peuvent fonctionner qu'avec des
-   variables d'environnement.
+   l'usage des variables d'environnement pour les secrets en migrant les
+   composants capables vers les fichiers projetés ou KeyVault/MSI ; pour les
+   conteneurs strictement env-only, conserver les **Podman secrets montés en
+   variable d'environnement** et le restart conteneur/pod à la rotation. Aucune
+   image dérivée/wrapper env n'est retenue (voir décision ci-dessous).
 
 ## Goals
 
@@ -31,14 +31,16 @@ secrets de bout en bout :
   métadonnées, clés et certificats persistés.
 - Aucun secret en clair dans `ServiceSpec`, les specs providers, les logs, les
   événements d'audit ou les réponses d'erreur.
-- Podman secrets retirés du chemin nominal de livraison des secrets ; le runtime
-  local utilise un sidecar `secret-sync` et un volume projeté.
-- Sidecar capable d'actualiser un secret sans redémarrer l'application lorsque
-  celle-ci lit des fichiers avec support du rechargement.
-- Applications env-only clairement identifiées ; tant qu'elles ne peuvent pas
-  lire un fichier, un wrapper ou une image dérivée convertit les fichiers
-  projetés en variables d'environnement, avec conscience que la rotation
-  impose un restart.
+- Podman secrets retirés de la livraison des **secrets fichiers** ; le runtime
+  local utilise un sidecar `secret-sync` et un volume projeté. Podman secrets
+  conservés uniquement pour les **secrets env-only** montés en variables
+  d'environnement, avec restart conteneur/pod à la rotation comme aujourd'hui.
+- Sidecar capable d'actualiser un secret fichier sans redémarrer l'application
+  lorsque celle-ci relit le fichier ou dispose d'un cache borné/reload natif.
+- Applications env-only clairement identifiées et inventoriées : elles gardent
+  le pattern Podman secret `type=env` + restart ; pas de wrapper/image dérivée
+  pour tenter de mettre à jour des variables d'environnement d'un processus
+  vivant.
 - MSI utilisé pour les workloads/backends MiniCloud qui peuvent le consommer ;
   les composants tiers incapables de MSI restent sur KeyVault + projection ou
   secrets bootstrap clairement bornés.
@@ -98,16 +100,19 @@ sans bénéfice immédiat.
 ### Livraison des secrets aux conteneurs
 
 **A. Résolution provider + Podman secret (existant).**
-Rejeté comme cible : valeurs en clair dans `ServiceSpec`, pas de mise à jour à
-chaud d'un conteneur, et duplication d'un mécanisme local de copie.
+Conservé uniquement pour les secrets destinés aux variables d'environnement :
+le provider résout la valeur et le runtime monte un Podman secret `type=env` ;
+la rotation impose un restart conteneur/pod. Rejeté pour les secrets fichiers.
 
-**B. Sidecar `secret-sync` + volume projeté (retenu).**
-Le provider/contrôleur déclare des bindings de références KeyVault ; le sidecar
-récupère les valeurs avec une identité dédiée, écrit atomiquement dans un volume
-partagé, l'application monte ce volume en lecture seule. Avantages : rotation
-sans restart pour les applications qui relisent leurs fichiers, source de vérité
-unique, pas de Podman secret. Limites : les applications env-only nécessitent un
-wrapper/restart ; le volume reste une copie en clair à protéger sur l'hôte.
+**B. Sidecar `secret-sync` + volume projeté pour les secrets fichiers (retenu).**
+Le provider/contrôleur déclare des bindings de références KeyVault pour les
+secrets fichiers ; le sidecar récupère les valeurs avec une identité dédiée,
+écrit atomiquement dans un volume partagé, l'application monte ce volume en
+lecture seule. Avantages : rotation sans restart pour les applications qui
+relisent leurs fichiers, source de vérité unique, pas de Podman secret pour les
+fichiers. Limites : les applications strictement env-only restent sur Podman
+secret env + restart ; le volume reste une copie en clair à protéger sur
+l'hôte.
 
 **C. Sidecar/agent de fichiers externe type CSI.**
 Rejeté pour v1 : plus de composants et de surface d'attaque pour un bénéfice
@@ -197,9 +202,11 @@ existantes.
 
 ### 3. Runtime `secret-projection`
 
-- Remplacer à terme `ServiceSpec.SecretEnv`, `ServiceSpec.Files[].Secret`, les
-  secrets de sidecars et `buildSecretPlan`/`applySecrets` par des **bindings de
-  projection** :
+- Pour les **secrets fichiers** (y compris les fichiers secrets de sidecars),
+  remplacer `ServiceSpec.Files[].Secret` et les entrées fichiers de
+  `buildSecretPlan`/`applySecrets` par des **bindings de projection** ;
+  `ServiceSpec.SecretEnv`, `buildSecretPlan` et `applySecrets` restent en place
+  pour les Podman secrets `type=env` des composants env-only :
 
   ```go
   type SecretBinding struct {
@@ -245,51 +252,52 @@ existantes.
   - démarrer ensuite le watcher long-running avant l'application, ou après le
     sync initial, avec un marqueur `.ready` dans le volume.
 - Consommation par l'application :
-  - chaque pod avec des secrets a toujours un sidecar de projection qui injecte
-    les secrets en mode fichier dans un volume partagé monté dans le conteneur
+  - chaque pod avec des **secrets fichiers** a un sidecar de projection qui
+    injecte ces secrets dans un volume partagé monté dans le conteneur
     applicatif ; l'application voit des secrets montés en fichiers classiques ;
-  - l'écriture est **strictement atomique** : jamais d'écriture progressive dans
-    le fichier final (temp même répertoire + `fsync` + `rename` + `fsync`
-    répertoire ; plusieurs fichiers cohérents = répertoire versionné + bascule
-    atomique de `current`) ;
+  - les **secrets env-only** restent livrés par Podman secret `type=env` comme
+    aujourd'hui, avec restart conteneur/pod à la rotation ; un pod peut donc
+    avoir des secrets fichiers projetés par sidecar et des secrets env via
+    Podman secret ;
+  - l'écriture des fichiers projetés est **strictement atomique** : jamais
+    d'écriture progressive dans le fichier final (temp même répertoire +
+    `fsync` + `rename` + `fsync` répertoire ; plusieurs fichiers cohérents =
+    répertoire versionné + bascule atomique de `current`) ;
   - si l'application sait lire des secrets fichiers, elle est configurée pour
     consommer les fichiers projetés (adaptateur/configuration provider, pas de
     variable d'environnement) ;
   - les fichiers projetés sont montés par répertoire (pas par bind-mount de
     fichier individuel, pour que le `rename` atomique soit visible) ;
   - les applications qui relisent le fichier à chaque utilisation, ou avec un
-    cache borné (TTL renouvelé toutes les N minutes), profitent de la rotation
-    **sans restart conteneur/pod** ; le déploiement est marqué
-    `restartRequired: false` après vérification du code et test de rotation ;
-  - si l'application ne lit que des variables d'environnement, une image
-    dérivée ajoute un composant qui lit les fichiers projetés et alimente les
-    variables d'environnement. **Contrainte OS incontournable** : les variables
+    cache borné (TTL renouvelé toutes les N minutes), ou via un reload natif
+    vérifié, profitent de la rotation **sans restart conteneur/pod** ; le
+    déploiement est marqué `restartRequired: false` après vérification du code
+    et test de rotation ;
+  - les applications qui ne lisent les secrets qu'au démarrage, avec un cache
+    perpétuel sans reload, ou uniquement via des variables d'environnement, sont
+    marquées `restartRequired: true` ; le runtime planifie le restart
+    conteneur/pod à la rotation. Les secrets env-only correspondants restent
+    des Podman secrets `type=env` ;
+  - **aucune image dérivée/wrapper env n'est utilisée** : les variables
     d'environnement d'un processus vivant ne peuvent pas être modifiées de
-    l'extérieur. Le composant doit donc soit :
-    1. servir de superviseur et relancer le processus applicatif enfant avec
-       les nouvelles variables quand un fichier change (le conteneur/pod reste
-       en place, mais le processus applicatif redémarre) ;
-    2. utiliser un mécanisme de reload natif de l'application qui relit
-       effectivement ses variables (rare ; à vérifier dans le code) ;
-    une simple boucle qui réécrit l'environnement ne met pas à jour un processus
-    déjà lancé ;
-  - un déploiement dont l'application ne relit les secrets qu'au démarrage ou
-    avec un cache perpétuel sans reload est marqué `restartRequired: true` ; le
-    composant de mise à jour continue de l'image dérivée n'apporte alors aucun
-    hot reload et n'est pas construit ; le runtime planifie le restart
-    conteneur/pod à la rotation (un wrapper d'entrée statique ou l'injection au
-    démarrage reste requis si l'application n'accepte que l'environnement) ;
+    l'extérieur et un superviseur qui relance le processus enfant ne fournit
+    pas le hot reload simple recherché. Pour les cas env-only, on reste simple :
+    Podman secret env + restart comme aujourd'hui ;
   - note : une application qui appelle `getenv` à chaque requête ne voit pas
     pour autant une variable modifiée par un autre processus ; seuls les
     fichiers relus/rechargés permettent un vrai zéro-restart sans redémarrage
     du processus applicatif.
-- Suppression à terme de Podman secrets :
-  - retirer `buildSecretPlan`, `applySecrets`, `--secret`, `SecretEnv` et
-    `FileMount.Secret` du runtime après migration des providers ;
+- Périmètre de suppression des Podman secrets :
+  - retirer Podman secrets pour les **secrets fichiers** : après migration des
+    providers, supprimer `FileMount.Secret`/le plan de secrets fichiers du
+    runtime et ne plus créer de Podman secret pour ces cas ;
+  - conserver `SecretEnv` et le plan Podman secret `type=env` pour les seuls
+    composants env-only allowlistés (avec restart) ;
   - pendant la transition, un mode de compatibilité peut maintenir l'ancien
-    chemin, mais aucun nouveau provider ne doit l'utiliser ;
-  - nettoyer les secrets Podman historiques (`minicloud.resource=<uid>`) après
-    bascule réussie.
+    chemin fichiers, mais aucun nouveau provider ne doit l'utiliser ;
+  - nettoyer les Podman secrets fichiers historiques
+    (`minicloud.resource=<uid>`) après bascule réussie ; ne pas supprimer les
+    Podman secrets env encore utilisés.
 - Le seul secret monté directement hors projection est le bootstrap du sidecar
   (identité/certificat), fichier `0600` monté en lecture seule uniquement dans
   son conteneur ; ce n'est pas un secret Podman.
@@ -368,21 +376,19 @@ l'appréciation du planificateur :
   automatiquement la version courante du secret (poll/ETag) ; un binding avec
   `Version` est un pin immuable, mis à jour uniquement par le provider lors
   d'un apply/rotate explicite. Chaque binding déclare `reloadMode` :
-  - `file-reload` (défaut) : le sidecar projette le fichier, l'application
-    relit le fichier à chaque usage ou avec un cache borné, ou recharge sur
-    SIGHUP/API ; `restartRequired: false`, aucun restart conteneur/pod ;
-  - `process-restart` (image dérivée env-only avec superviseur) : le composant
-    de l'image dérivée relance le processus enfant avec le nouvel environnement
-    quand le fichier change ; le conteneur/pod ne redémarre pas, mais le
-    processus applicatif redémarre — à n'utiliser que si le code/les tests
-    confirment que c'est acceptable ;
-  - `container-restart` (cache perpétuel/lecture au démarrage sans reload) :
-    après confirmation de la nouvelle version projetée, le runtime recrée/
-    redémarre automatiquement l'unité concernée, avec période de grâce et
-    conservation de la version précédente pour rollback ; pas de composant de
-    mise à jour continue dans l'image dérivée ; le provider coordonne la
-    rotation côté serveur avant de publier la nouvelle version (par ex. mot de
-    passe DB).
+  - `file-reload` (défaut pour les secrets fichiers) : le sidecar projette le
+    fichier, l'application relit le fichier à chaque usage ou avec un cache
+    borné, ou recharge sur SIGHUP/API ; `restartRequired: false`, aucun restart
+    conteneur/pod ;
+  - `container-restart` (secrets env-only, cache perpétuel ou lecture au
+    démarrage sans reload) : pour un secret env-only, le secret reste un Podman
+    secret `type=env` ; pour un secret fichier non rechargeable, le sidecar
+    projette la nouvelle version puis le runtime recrée/redémarre l'unité. Le
+    restart est automatique après confirmation de la nouvelle version, avec
+    période de grâce et conservation de la version précédente pour rollback ;
+    le provider coordonne la rotation côté serveur avant de publier la nouvelle
+    version (par ex. mot de passe DB). Aucune image dérivée ni supervision de
+    processus n'est utilisée pour contourner cette limite.
 - **Compatibilité des URLs et tickets** : les chemins publics restent
   identiques. Pour Meet, les JWT déjà émis restent valides jusqu'à leur
   expiration ; les nouvelles URLs modérateur utilisent un fragment/échange
@@ -393,17 +399,13 @@ l'appréciation du planificateur :
   jetons ntfy déjà émis restent acceptés jusqu'à révocation ou prochaine
   connexion SSO (qui les révoque/remplace), avec fenêtre de compatibilité
   documentée et endpoint de révocation explicite.
-- **Images dérivées / wrappers env-only** : elles sont construites et publiées
-  par la CI/release du dépôt produit, épinglées par digest dans
-  `internal/images`, avec SBOM et scan de vulnérabilités, sans aucun secret
-  dans les couches. Ce sont des shims d'entrypoint qui lisent les fichiers
-  projetés et alimentent les variables d'environnement ; lorsque le hot update
-  est recherché, le shim agit comme superviseur et relance le processus enfant
-  avec les nouvelles variables (ou déclenche le reload natif réellement
-  supporté) — jamais en modifiant l'environnement d'un processus vivant. Elles
-  ne modifient pas le composant tiers et sont limitées à une allowlist
-  documentée de conteneurs ne pouvant fonctionner qu'en env. Les artefacts
-  locaux non tracés ne sont pas autorisés.
+- **Pas d'images dérivées/wrappers env-only** : décision explicite. Les
+  conteneurs qui ne lisent les secrets que via des variables d'environnement
+  conservent les Podman secrets `type=env` et un restart conteneur/pod à la
+  rotation, comme aujourd'hui. On ne construit pas d'image dérivée pour
+  convertir des fichiers en env ni de superviseur de processus, car cela
+  n'apporte pas de mise à jour à chaud fiable et ajoute de la complexité
+  supply-chain inutile.
 - **Relecture de la config VPN** : la fonctionnalité de re-téléchargement reste
   supportée pour le propriétaire (pas de rupture API/UI), mais avec step-up
   récent (mot de passe/MFA selon politique), rate limit, audit et suppression
@@ -414,13 +416,13 @@ l'appréciation du planificateur :
   révocation du pair.
 - **Entrées de secrets littérales existantes** : les specs providers
   actuelles référencent des noms de secrets KeyVault (`secrets: [{name, env,
-  path, mode}]`) et restent acceptées ; `env` est traduit en binding de
-  projection (avec wrapper/image dérivée uniquement si le conteneur est
-  env-only). Aucune valeur littérale de secret n'est acceptée dans une spec
-  provider (`value`, `secretValue`, etc.) : rejet au plan/apply. L'action
-  `put-secret` reste l'API d'entrée explicite, écrit directement dans KeyVault
-  canonique et n'est jamais persistée dans `Resource.Spec`, l'audit ou les
-  logs. Une migration unique scanne les specs persistées héritées : si des
+  path, mode}]`) et restent acceptées ; `path` est traduit en binding de
+  projection fichier, `env` conserve le chemin Podman secret `type=env` avec
+  restart (allowlist env-only). Aucune valeur littérale de secret n'est acceptée
+  dans une spec provider (`value`, `secretValue`, etc.) : rejet au plan/apply.
+  L'action `put-secret` reste l'API d'entrée explicite, écrit directement dans
+  KeyVault canonique et n'est jamais persistée dans `Resource.Spec`, l'audit ou
+  les logs. Une migration unique scanne les specs persistées héritées : si des
   valeurs littérales legacy sont trouvées, elles sont importées dans KeyVault
   puis retirées de la spec ; en cas d'échec, le plan/apply échoue sans afficher
   la valeur.
@@ -433,64 +435,48 @@ l'appréciation du planificateur :
 2. **Lot 2 — KeyVault unifié** : modèle/stockage canonique, versioning, clés et
    certificats, RBAC par vault, AAD/rotation clé maître, migration des
    snapshots/refs, tests multi-instances.
-3. **Lot 3 — Runtime de projection** : contrat `SecretBinding`, sidecar
-   `secret-sync` (init bloquant + watcher), volume projeté atomique, identité
-   dédiée, health/metrics, suppression progressive de Podman secrets ; pilote
-   sur un provider fichier.
-4. **Lot 4 — Migration des providers/services et MSI** : providers, plateformes
-   Chat/Meet/VPN, services partagés, rotation, leases courts, suppression de
-   `SecretEnv`/`FileMount.Secret` du runtime et nettoyage Podman secrets.
+3. **Lot 3 — Runtime de projection fichiers** : contrat `SecretBinding`,
+   sidecar `secret-sync` (init bloquant + watcher), volume projeté atomique,
+   identité dédiée, health/metrics ; suppression progressive des Podman secrets
+   **fichiers** ; conservation explicite du chemin Podman secret `type=env`
+   pour les secrets env-only ; pilote sur un provider fichier.
+4. **Lot 4 — Migration des providers/services et MSI** : migrer les secrets
+   fichiers des providers/plateformes vers les bindings de projection ; garder
+   `SecretEnv`/Podman secret env pour les composants strictement env-only ;
+   supprimer `FileMount.Secret` du runtime et nettoyer les Podman secrets
+   fichiers ; rotation, leases courts, MSI.
 5. **Lot 5 — Finitions sécurité et documentation** : MFA, Forgejo argv,
    DB Studio, settings atomiques, tests E2E et docs ; vérification complète CI
    locale + déploiement.
-6. **Lot 6 — Phase finale, après tous les autres points — Réduction/retrait des
-   variables d'environnement secrètes** :
+6. **Lot 6 — Phase finale, après tous les autres points — Réduction de l'usage
+   des variables d'environnement secrètes** :
    - inventorier tous les composants qui reçoivent encore des secrets via des
      variables d'environnement (`SecretEnv`, `Env` contenant des secrets,
      `_FILE`/config générée, plateformes et providers), et classer chacun par
-     comportement réel vérifié dans le code + tests :
-     - lit le fichier à chaque usage ou cache borné/reload natif →
-       `restartRequired: false`, configurer la lecture des fichiers projetés,
-       aucun restart conteneur/pod ;
-     - env-only avec lecture dynamique impossible → évaluer une image dérivée
-       avec superviseur (`process-restart`) si un redémarrage du processus
-       enfant est acceptable, ou `container-restart` sinon ;
-     - lecture uniquement au démarrage/cache perpétuel sans reload →
-       `restartRequired: true` ; ne pas construire de composant de mise à jour
-       continue dans l'image dérivée, il n'apporterait aucun hot reloading ;
+     comportement réel vérifié dans le code + tests ;
    - pour chaque composant, préférer la lecture directe de fichiers projetés ou
-     de KeyVault/MSI, avec rechargement natif si disponible ;
-   - quand le composant ne peut fonctionner qu'avec des variables
-     d'environnement et que le hot update est possible/accepté, fournir un
-     wrapper d'entrée ou une **image Docker dérivée** dont le composant lit
-     `/run/minicloud/secrets`, met à jour les variables d'environnement du
-     processus enfant (superviseur avec `process-restart` ou reload natif
-     réellement vérifié ; intervalle configurable, par exemple 2 s, avec
-     comparaison de digest/version pour éviter les réécritures inutiles) ;
-   - ne jamais prétendre modifier l'environnement d'un processus vivant :
-     l'image dérivée ne peut fournir que le reload natif effectif de
-     l'application ou le redémarrage du processus enfant ; sinon le cas est
-     classé `container-restart` ;
-   - ces images dérivées ne doivent être utilisées **que** pour les conteneurs
-     qui ne peuvent pas fonctionner autrement ; elles ne contiennent aucun
-     secret dans les couches, sont épinglées par digest et documentées avec
-     leur mode de rechargement (`file-reload`, `process-restart`,
-     `container-restart`) ;
-   - mettre à jour les providers pour rendre les variables d'environnement
-     secrètes interdites ou explicitement allowlistées pour les seuls cas
-     env-only, supprimer les champs `SecretEnv` résiduels du runtime et ajouter
-     des tests/CI qui détectent toute nouvelle injection de secret par env ;
-   - couvrir chaque image/entrypoint par des tests de démarrage, de lecture de
-     secret et de rotation, vérifier le comportement réel de lecture (pas
-     seulement la documentation de l'image), et consigner les exceptions dans
-     la documentation d'exploitation.
+     de KeyVault/MSI, avec rechargement natif si disponible ; migrer les
+     composants capables vers `file-reload` (`restartRequired: false`) ;
+   - pour les composants qui ne peuvent fonctionner qu'avec des variables
+     d'environnement, ou qui ne relisent les secrets qu'au démarrage/cache
+     perpétuel sans reload : conserver le Podman secret `type=env` et le restart
+     conteneur/pod à la rotation (`restartRequired: true`), comme aujourd'hui ;
+     ne pas créer d'image dérivée/wrapper env ;
+   - mettre à jour les providers pour allowlister explicitement les rares
+     secrets env-only, retirer les usages env qui peuvent passer en fichier,
+     et ajouter des tests/CI qui signalent toute nouvelle injection de secret
+     par env non justifiée ; couvrir chaque composant par un test de lecture et
+     de rotation, vérifier le comportement réel dans le code (pas seulement la
+     documentation de l'image), et consigner les exceptions env-only dans la
+     documentation d'exploitation.
 
 ## Validation
 
 - Tests unitaires Go pour KeyVault unifié (CRUD/version/rotation/RBAC/AAD/
   migration/concurrence), secret-sync (écriture atomique, versions, reprise
   après erreur, permissions, digests), runtime (ordre init/app, volume ro/rw,
-  nettoyage, absence de Podman secret), providers et plateformes.
+  absence de Podman secret pour les fichiers, conservation du Podman secret
+  `type=env` pour les secrets env-only, nettoyage), providers et plateformes.
 - Tests portail (état mémoire, purge sur scope/logout, epoch/stale responses,
   headers, `SecretReveal`, URLs sans secret longue durée).
 - Tests de sécurité : scan anti-secrets, absence de valeurs dans logs/audit/
