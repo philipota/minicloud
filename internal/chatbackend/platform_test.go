@@ -188,6 +188,84 @@ func TestPlatformContainerSpecUsesOfficialSnikketStackAndInternalTLS(t *testing.
 	}
 }
 
+func TestPlatformFingerprintIncludesSidecarFileContentAndMetadata(t *testing.T) {
+	uid := "0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d"
+	certPEM := []byte("test-cert")
+	keyPEM := []byte("test-key")
+	spec := PlatformContainerSpec(uid, "backend-token", "admin-secret", "portal-secret", PlatformConfig{
+		CertificatePEM: certPEM, PrivateKeyPEM: keyPEM,
+	})
+	fingerprint := func(s cloudruntime.ServiceSpec) string {
+		return platformFingerprint(s, "backend-token", "admin-secret", "portal-secret", certPEM, keyPEM)
+	}
+	base := fingerprint(spec)
+
+	// Changing only the proxy template content must change the fingerprint so
+	// an existing running pod is redeployed with the new nginx configuration.
+	changedTemplate := spec
+	changedTemplate.Sidecars = append([]cloudruntime.Sidecar(nil), spec.Sidecars...)
+	proxy := changedTemplate.Sidecars[2]
+	proxy.Files = append([]cloudruntime.FileMount(nil), proxy.Files...)
+	proxy.Files[0].Content = strings.Replace(proxy.Files[0].Content, "proxy_read_timeout 900s;", "proxy_read_timeout 600s;", 1)
+	changedTemplate.Sidecars[2] = proxy
+	if fingerprint(changedTemplate) == base {
+		t.Fatal("proxy template content change did not change platform fingerprint")
+	}
+
+	// Secret/cert file metadata (mode) and content changes must also change it.
+	changedMode := spec
+	changedMode.Sidecars = append([]cloudruntime.Sidecar(nil), spec.Sidecars...)
+	snikket := changedMode.Sidecars[0]
+	snikket.Files = append([]cloudruntime.FileMount(nil), snikket.Files...)
+	snikket.Files[1].Mode = 0o600
+	changedMode.Sidecars[0] = snikket
+	if fingerprint(changedMode) == base {
+		t.Fatal("sidecar file mode change did not change platform fingerprint")
+	}
+	changedContent := changedMode
+	changedContent.Sidecars = append([]cloudruntime.Sidecar(nil), changedMode.Sidecars...)
+	snikket = changedContent.Sidecars[0]
+	snikket.Files = append([]cloudruntime.FileMount(nil), snikket.Files...)
+	snikket.Files[1].Content = "rotated-key"
+	changedContent.Sidecars[0] = snikket
+	if fingerprint(changedContent) == fingerprint(changedMode) {
+		t.Fatal("sidecar file content change did not change platform fingerprint")
+	}
+}
+
+func TestPlatformManagerRedeploysWhenFingerprintChanges(t *testing.T) {
+	ctx := context.Background()
+	stateDir := t.TempDir()
+	rt := &fakePlatformRuntime{observe: cloudruntime.ObservedState{Running: true}}
+	secrets := newFakePlatformSecrets()
+	mgr, err := NewPlatformManager(PlatformConfig{Runtime: rt, Secrets: secrets, StateDir: stateDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := mgr.Ensure(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !first.Deployed || len(rt.ensure) != 1 {
+		t.Fatalf("first ensure=%+v calls=%d", first, len(rt.ensure))
+	}
+	state, _, err := mgr.loadState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.Fingerprint = "stale-proxy-template-fingerprint"
+	if err := mgr.saveState(state); err != nil {
+		t.Fatal(err)
+	}
+	redeployed, err := mgr.Ensure(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !redeployed.Deployed || redeployed.Skipped || len(rt.ensure) != 2 {
+		t.Fatalf("fingerprint change ensure=%+v calls=%d", redeployed, len(rt.ensure))
+	}
+}
+
 func TestPlatformManagerDeploysOnceAndPersistsUUIDWithoutSecrets(t *testing.T) {
 	ctx := context.Background()
 	stateDir := t.TempDir()

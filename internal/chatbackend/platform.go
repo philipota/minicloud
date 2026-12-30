@@ -615,6 +615,21 @@ func platformFingerprint(spec cloudruntime.ServiceSpec, backendToken, adminPassw
 	raw, _ := json.Marshal(spec)
 	h := sha256.New()
 	_, _ = h.Write(raw)
+	writeFiles := func(label string, files []cloudruntime.FileMount) {
+		for _, file := range files {
+			_, _ = h.Write([]byte("\x00" + label + "\x00" + file.Path + "\x00"))
+			_, _ = h.Write([]byte(fmt.Sprintf("%d\x00%t\x00", file.Mode, file.Secret)))
+			sum := sha256.Sum256([]byte(file.Content))
+			_, _ = h.Write(sum[:])
+		}
+	}
+	// FileMount.Content is excluded from JSON to keep secrets out of serialized
+	// specs, so hash every file (main and sidecars) explicitly to ensure config
+	// and proxy template changes trigger a redeploy.
+	writeFiles("main", spec.Files)
+	for _, sidecar := range spec.Sidecars {
+		writeFiles("sidecar:"+sidecar.Name, sidecar.Files)
+	}
 	_, _ = h.Write([]byte("\x00" + backendToken + "\x00" + adminPassword + "\x00" + portalSecret + "\x00"))
 	_, _ = h.Write(certPEM)
 	_, _ = h.Write([]byte{0})

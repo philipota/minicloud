@@ -320,27 +320,25 @@ func validateStringList(values []string, max int) ([]string, error) {
 	return out, nil
 }
 
-func desiredRolesAndAdmin(roles, groups []string) (bool, []string) {
-	isAdmin := false
-	for _, value := range append(append([]string(nil), roles...), groups...) {
-		switch strings.ToLower(strings.TrimSpace(value)) {
-		case "admin", "owner", "prosody:admin", "admins", "owners", "administrators":
-			isAdmin = true
+// desiredRolesAndAdmin derives the Prosody role exclusively from the explicit
+// RBAC-projected roles sent by the control plane. Free-form directory group
+// names (including "admins") never grant XMPP administrator status.
+func desiredRolesAndAdmin(roles []string) (bool, []string) {
+	for _, value := range roles {
+		if strings.EqualFold(strings.TrimSpace(value), "prosody:admin") {
+			return true, []string{"prosody:admin"}
 		}
-	}
-	if isAdmin {
-		return true, []string{"prosody:admin"}
 	}
 	return false, []string{"prosody:registered"}
 }
 
-func (b *Backend) resolveGroupIDs(ctx context.Context, names []string) []string {
+func (b *Backend) resolveGroupIDs(ctx context.Context, names []string) ([]string, error) {
 	if len(names) == 0 {
-		return []string{}
+		return []string{}, nil
 	}
 	groups, err := b.snikket.listGroups(ctx)
 	if err != nil {
-		return []string{}
+		return nil, err
 	}
 	byName := map[string]string{}
 	for _, group := range groups {
@@ -356,7 +354,7 @@ func (b *Backend) resolveGroupIDs(ctx context.Context, names []string) []string 
 		if id == "" {
 			created, err := b.snikket.createGroup(ctx, name)
 			if err != nil {
-				continue
+				return nil, err
 			}
 			id = created.ID
 			byName[key] = id
@@ -366,10 +364,10 @@ func (b *Backend) resolveGroupIDs(ctx context.Context, names []string) []string 
 		}
 	}
 	sort.Strings(ids)
-	return ids
+	return ids, nil
 }
 
-func (b *Backend) syncAccountGroups(ctx context.Context, localpart string, oldIDs, newIDs []string) {
+func (b *Backend) syncAccountGroups(ctx context.Context, localpart string, oldIDs, newIDs []string) error {
 	oldSet := map[string]bool{}
 	for _, id := range oldIDs {
 		oldSet[id] = true
@@ -378,14 +376,19 @@ func (b *Backend) syncAccountGroups(ctx context.Context, localpart string, oldID
 	for _, id := range newIDs {
 		newSet[id] = true
 		if !oldSet[id] {
-			_ = b.snikket.addGroupMember(ctx, id, localpart)
+			if err := b.snikket.addGroupMember(ctx, id, localpart); err != nil {
+				return err
+			}
 		}
 	}
 	for _, id := range oldIDs {
 		if !newSet[id] {
-			_ = b.snikket.removeGroupMember(ctx, id, localpart)
+			if err := b.snikket.removeGroupMember(ctx, id, localpart); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 func (b *Backend) putAccount(ctx context.Context, externalID string, req accountRequest) error {
@@ -424,8 +427,11 @@ func (b *Backend) putAccount(ctx context.Context, externalID string, req account
 	localpart, _, _ := strings.Cut(expectedJID, "@")
 	now := b.now()
 	existingState, known := b.state.Accounts[externalID]
-	isAdmin, snikketRoles := desiredRolesAndAdmin(roles, groups)
-	groupIDs := b.resolveGroupIDs(ctx, groups)
+	isAdmin, snikketRoles := desiredRolesAndAdmin(roles)
+	groupIDs, err := b.resolveGroupIDs(ctx, groups)
+	if err != nil {
+		return err
+	}
 
 	user, exists, err := b.snikket.getUser(ctx, localpart)
 	if err != nil {
@@ -454,7 +460,9 @@ func (b *Backend) putAccount(ctx context.Context, externalID string, req account
 			return err
 		}
 	}
-	b.syncAccountGroups(ctx, localpart, existingState.SnikketGroupIDs, groupIDs)
+	if err := b.syncAccountGroups(ctx, localpart, existingState.SnikketGroupIDs, groupIDs); err != nil {
+		return err
+	}
 	existingState.JID = expectedJID
 	existingState.Localpart = localpart
 	existingState.Domain = b.cfg.Domain

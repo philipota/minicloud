@@ -233,8 +233,10 @@ enregistre le handler `directory-sync-shared` :
 - Administrable via l'API des comptes partagés, la CLI, le portail (écran Services
   MiniCloud) et Terraform (data sources comptes/accès).
 - JID canonique : l'identifiant externe opaque (`tenant:subject@chat.minicloud`)
-  est distinct du JID XMPP `<localpart>@chat.minicloud.ar-philipot.fr`
-  (`internal/chatjid`), stable et isolé par tenant.
+  est distinct du JID XMPP `<localpart>-<hash>@chat.minicloud.ar-philipot.fr`
+  (`internal/chatjid`), stable et isolé par tenant ; le suffixe hache le tenant
+  et le sujet complet pour éviter toute collision après normalisation du
+  localpart et ne peut jamais égaler l'admin interne `minicloud-admin`.
 - Endpoint credential (utilisateur actif + `shared/chat/use`, audit sans secret) :
   `POST /api/v1/tenants/{tenantUid}/shared-services/chat/credential` renvoie une
   seule fois `jid`, `username`, `localpart`, `domain`, `server`, `clientPort`
@@ -271,8 +273,14 @@ enregistre le handler `directory-sync-shared` :
     `POST /register_api/register` ; `PATCH /admin_api/users/{localpart}` pour
     activation/désactivation ; `DELETE` pour suppression ; `POST
     /admin_api/invites/reset` + register pour rotation). Rôle
-    `prosody:registered` par défaut, `prosody:admin` si l'utilisateur MiniCloud
-    est admin ; groupes Snikket synchronisés via `/admin_api/groups`.
+    `prosody:registered` par défaut, `prosody:admin` si les attributions RBAC
+    effectives de l'utilisateur dans le tenant accordent une capacité
+    d'administration (`rbac/manage` ou `settings/manage`, par exemple le rôle
+    `owner` ou un groupe porteur de ce rôle) ; un simple groupe nommé `admins`
+    sans attribution RBAC ne suffit pas. Les groupes Snikket sont synchronisés
+    via `/admin_api/groups` ; en cas d'échec de liste/création/ajout/retrait,
+    l'erreur remonte et les IDs synchronisés ne sont enregistrés qu'après succès
+    complet pour être rejoués.
 - Variables : `MINICLOUD_CHAT_EMBEDDED`, `MINICLOUD_CHAT_RESOURCE_UID`,
   `MINICLOUD_CHAT_DOMAIN` (défaut `chat.minicloud.ar-philipot.fr`),
   `MINICLOUD_CHAT_PUBLIC_URL`, `MINICLOUD_CHAT_PORTAL_URL`,

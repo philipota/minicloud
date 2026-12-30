@@ -40,6 +40,11 @@ type fakeSnikket struct {
 	clientID   string
 	clientPass string
 	port       string
+
+	failListGroups   bool
+	failCreateGroup  bool
+	failAddMember    bool
+	failRemoveMember bool
 }
 
 func newFakeSnikket(t *testing.T) (*fakeSnikket, *httptest.Server) {
@@ -246,6 +251,11 @@ func (f *fakeSnikket) handleAdmin(w http.ResponseWriter, r *http.Request, rest s
 		return
 	case rest == "groups":
 		if r.Method == http.MethodGet {
+			if f.failListGroups {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"error":{"condition":"injected-list-groups"}}`))
+				return
+			}
 			out := make([]map[string]string, 0, len(f.groups))
 			for id, name := range f.groups {
 				out = append(out, map[string]string{"id": id, "name": name})
@@ -258,6 +268,11 @@ func (f *fakeSnikket) handleAdmin(w http.ResponseWriter, r *http.Request, rest s
 				Name string `json:"name"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&body)
+			if f.failCreateGroup {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"error":{"condition":"injected-create-group"}}`))
+				return
+			}
 			f.nextID++
 			id := fmt.Sprintf("group-%d", f.nextID)
 			f.groups[id] = body.Name
@@ -276,10 +291,20 @@ func (f *fakeSnikket) handleAdmin(w http.ResponseWriter, r *http.Request, rest s
 				f.members[groupID] = map[string]bool{}
 			}
 			if r.Method == http.MethodPut {
+				if f.failAddMember {
+					w.WriteHeader(http.StatusInternalServerError)
+					_, _ = w.Write([]byte(`{"error":{"condition":"injected-add-member"}}`))
+					return
+				}
 				f.members[groupID][member] = true
 				return
 			}
 			if r.Method == http.MethodDelete {
+				if f.failRemoveMember {
+					w.WriteHeader(http.StatusInternalServerError)
+					_, _ = w.Write([]byte(`{"error":{"condition":"injected-remove-member"}}`))
+					return
+				}
 				delete(f.members[groupID], member)
 				return
 			}
@@ -366,7 +391,7 @@ func accountPayload(externalID string) map[string]any {
 		"name":         "Alice",
 		"email":        "alice@example.test",
 		"groups":       []string{"admins", "family"},
-		"roles":        []string{},
+		"roles":        []string{"prosody:registered"},
 		"disabled":     false,
 	}
 }
@@ -388,7 +413,9 @@ func TestSnikketProvisioningLifecycleCredentialAndDeletion(t *testing.T) {
 	}
 
 	const externalID = "t1:alice@chat.minicloud"
-	rec = chatRequest(t, handler, http.MethodPut, "/api/v1/accounts/"+url.PathEscape(externalID), "chat-control-token", accountPayload(externalID))
+	initial := accountPayload(externalID)
+	initial["roles"] = []string{"prosody:admin"}
+	rec = chatRequest(t, handler, http.MethodPut, "/api/v1/accounts/"+url.PathEscape(externalID), "chat-control-token", initial)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("put=%d %s", rec.Code, rec.Body.String())
 	}
@@ -489,6 +516,7 @@ func TestSnikketProvisioningLifecycleCredentialAndDeletion(t *testing.T) {
 	// Re-enable and downgrade role by updating the MiniCloud account.
 	payload := accountPayload(externalID)
 	payload["groups"] = []string{}
+	payload["roles"] = []string{"prosody:registered"}
 	if rec := chatRequest(t, handler, http.MethodPut, "/api/v1/accounts/"+url.PathEscape(externalID), "chat-control-token", payload); rec.Code != http.StatusNoContent {
 		t.Fatalf("reactivate=%d %s", rec.Code, rec.Body.String())
 	}
@@ -513,6 +541,186 @@ func TestSnikketProvisioningLifecycleCredentialAndDeletion(t *testing.T) {
 	}
 	if rec := chatRequest(t, handler, http.MethodPost, "/api/v1/accounts/"+url.PathEscape(externalID)+"/credential", "chat-control-token", nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("deleted credential=%d want 404", rec.Code)
+	}
+}
+
+func TestSnikketRoleMappingUsesExplicitRBACRoleNotGroupNames(t *testing.T) {
+	fake, srv := newFakeSnikket(t)
+	fake.seedAdmin("minicloud-admin", "service-admin-secret")
+	runner := &fakeRunner{url: "https://chat.minicloud.ar-philipot.fr/invite/cli-invite/"}
+	backend := newTestBackend(t, fake, srv.URL, runner)
+	handler := backend.Handler()
+
+	const adminExt = "t1:owner-no-admins-group@chat.minicloud"
+	adminPayload := accountPayload(adminExt)
+	adminPayload["groups"] = []string{"family"}
+	adminPayload["roles"] = []string{"prosody:admin"}
+	if rec := chatRequest(t, handler, http.MethodPut, "/api/v1/accounts/"+url.PathEscape(adminExt), "chat-control-token", adminPayload); rec.Code != http.StatusNoContent {
+		t.Fatalf("admin put=%d %s", rec.Code, rec.Body.String())
+	}
+	adminJID, _ := chatjid.CanonicalJID(adminExt, "chat.minicloud.ar-philipot.fr")
+	adminLocal, _, _ := strings.Cut(adminJID, "@")
+
+	const nonAdminExt = "t1:member-of-admins-group@chat.minicloud"
+	nonAdminPayload := accountPayload(nonAdminExt)
+	nonAdminPayload["groups"] = []string{"admins"}
+	nonAdminPayload["roles"] = []string{"prosody:registered"}
+	if rec := chatRequest(t, handler, http.MethodPut, "/api/v1/accounts/"+url.PathEscape(nonAdminExt), "chat-control-token", nonAdminPayload); rec.Code != http.StatusNoContent {
+		t.Fatalf("non-admin put=%d %s", rec.Code, rec.Body.String())
+	}
+	nonAdminJID, _ := chatjid.CanonicalJID(nonAdminExt, "chat.minicloud.ar-philipot.fr")
+	nonAdminLocal, _, _ := strings.Cut(nonAdminJID, "@")
+
+	fake.mu.Lock()
+	adminRole := fake.users[adminLocal].Role
+	nonAdminRole := fake.users[nonAdminLocal].Role
+	fake.mu.Unlock()
+	if adminRole != "prosody:admin" {
+		t.Fatalf("explicit prosody:admin role mapped to %q", adminRole)
+	}
+	if nonAdminRole != "prosody:registered" {
+		t.Fatalf("admins group without admin role mapped to %q", nonAdminRole)
+	}
+}
+
+func TestGroupSyncFailuresPropagateAndKeepPersistedState(t *testing.T) {
+	fake, srv := newFakeSnikket(t)
+	fake.seedAdmin("minicloud-admin", "service-admin-secret")
+	runner := &fakeRunner{url: "https://chat.minicloud.ar-philipot.fr/invite/cli-invite/"}
+	backend := newTestBackend(t, fake, srv.URL, runner)
+	handler := backend.Handler()
+	const externalID = "t1:alice@chat.minicloud"
+	escaped := url.PathEscape(externalID)
+	jid, _ := chatjid.CanonicalJID(externalID, "chat.minicloud.ar-philipot.fr")
+	localpart, _, _ := strings.Cut(jid, "@")
+
+	groupID := func(name string) string {
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		for id, groupName := range fake.groups {
+			if groupName == name {
+				return id
+			}
+		}
+		return ""
+	}
+	groupMember := func(name string) bool {
+		id := groupID(name)
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		return fake.members[id][localpart]
+	}
+	put := func(groups []string) int {
+		payload := accountPayload(externalID)
+		payload["groups"] = groups
+		return chatRequest(t, handler, http.MethodPut, "/api/v1/accounts/"+escaped, "chat-control-token", payload).Code
+	}
+	stateGroups := func() []string {
+		backend.mu.Lock()
+		defer backend.mu.Unlock()
+		return append([]string(nil), backend.state.Accounts[externalID].SnikketGroupIDs...)
+	}
+
+	if code := put([]string{"family"}); code != http.StatusNoContent {
+		t.Fatalf("initial put=%d", code)
+	}
+	familyID := groupID("family")
+	if familyID == "" || !groupMember("family") {
+		t.Fatal("initial family group not synchronized")
+	}
+	if got := stateGroups(); len(got) != 1 || got[0] != familyID {
+		t.Fatalf("initial persisted group IDs=%v want [%s]", got, familyID)
+	}
+
+	// listGroups failure must fail the update without removing or recording
+	// memberships.
+	fake.mu.Lock()
+	fake.failListGroups = true
+	fake.mu.Unlock()
+	if code := put([]string{"family", "work"}); code == http.StatusNoContent {
+		t.Fatal("listGroups failure was swallowed")
+	}
+	if got := stateGroups(); len(got) != 1 || got[0] != familyID {
+		t.Fatalf("listGroups failure changed persisted group IDs=%v", got)
+	}
+	if !groupMember("family") || groupID("work") != "" {
+		t.Fatal("listGroups failure altered memberships/groups")
+	}
+	fake.mu.Lock()
+	fake.failListGroups = false
+	fake.mu.Unlock()
+	if code := put([]string{"family", "work"}); code != http.StatusNoContent {
+		t.Fatalf("retry after listGroups failure=%d", code)
+	}
+	if !groupMember("work") || len(stateGroups()) != 2 {
+		t.Fatalf("retry did not synchronize work: membership=%v ids=%v", groupMember("work"), stateGroups())
+	}
+
+	// createGroup failure must fail the update and leave state untouched.
+	fake.mu.Lock()
+	fake.failCreateGroup = true
+	fake.mu.Unlock()
+	if code := put([]string{"family", "work", "new-group"}); code == http.StatusNoContent {
+		t.Fatal("createGroup failure was swallowed")
+	}
+	if got := stateGroups(); len(got) != 2 {
+		t.Fatalf("createGroup failure changed persisted IDs=%v", got)
+	}
+	fake.mu.Lock()
+	fake.failCreateGroup = false
+	fake.mu.Unlock()
+	if code := put([]string{"family", "work", "new-group"}); code != http.StatusNoContent {
+		t.Fatalf("retry after createGroup failure=%d", code)
+	}
+	if !groupMember("new-group") || len(stateGroups()) != 3 {
+		t.Fatalf("retry did not create/sync new-group: membership=%v ids=%v", groupMember("new-group"), stateGroups())
+	}
+
+	// addGroupMember failure must stop before removals and retain the old state
+	// so a later reconciliation retries without losing existing memberships.
+	fake.mu.Lock()
+	fake.failAddMember = true
+	fake.mu.Unlock()
+	if code := put([]string{"family", "new-add"}); code == http.StatusNoContent {
+		t.Fatal("addGroupMember failure was swallowed")
+	}
+	if got := stateGroups(); len(got) != 3 {
+		t.Fatalf("add failure persisted partial IDs=%v", got)
+	}
+	if !groupMember("family") || !groupMember("work") || !groupMember("new-group") {
+		t.Fatal("add failure removed existing memberships")
+	}
+	fake.mu.Lock()
+	fake.failAddMember = false
+	fake.mu.Unlock()
+	if code := put([]string{"family", "new-add"}); code != http.StatusNoContent {
+		t.Fatalf("retry after add failure=%d", code)
+	}
+	if !groupMember("new-add") || !groupMember("family") || groupMember("work") || groupMember("new-group") {
+		t.Fatal("retry did not reconcile adds/removals")
+	}
+
+	// removeGroupMember failure must fail the update and retain old IDs.
+	fake.mu.Lock()
+	fake.failRemoveMember = true
+	fake.mu.Unlock()
+	if code := put([]string{"family"}); code == http.StatusNoContent {
+		t.Fatal("removeGroupMember failure was swallowed")
+	}
+	if got := stateGroups(); len(got) != 2 {
+		t.Fatalf("remove failure persisted partial IDs=%v", got)
+	}
+	if !groupMember("new-add") {
+		t.Fatal("remove failure partially removed membership")
+	}
+	fake.mu.Lock()
+	fake.failRemoveMember = false
+	fake.mu.Unlock()
+	if code := put([]string{"family"}); code != http.StatusNoContent {
+		t.Fatalf("retry after remove failure=%d", code)
+	}
+	if groupMember("new-add") || len(stateGroups()) != 1 {
+		t.Fatalf("retry did not remove membership: member=%v ids=%v", groupMember("new-add"), stateGroups())
 	}
 }
 

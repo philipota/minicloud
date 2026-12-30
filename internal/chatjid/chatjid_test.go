@@ -51,3 +51,60 @@ func TestCanonicalJIDHandlesDefaultDomainAndUnsafeSubjects(t *testing.T) {
 		}
 	}
 }
+
+func TestCanonicalJIDDoesNotCollideAfterLocalpartSanitisation(t *testing.T) {
+	pairs := [][2]string{
+		{"t1:a+b@example.test", "t1:a-b@example.test"},
+		{"t1:alice smith@example.test", "t1:alice-smith@example.test"},
+		{"t1:a/b@example.test", "t1:a-b@example.test"},
+		{"t1:alice smith", "t1:alice-smith"},
+		{"t1:a+b", "t2:a+b"},
+	}
+	for _, pair := range pairs {
+		first, err := CanonicalJID(pair[0], "chat.minicloud.ar-philipot.fr")
+		if err != nil {
+			t.Fatal(err)
+		}
+		second, err := CanonicalJID(pair[1], "chat.minicloud.ar-philipot.fr")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first == second {
+			t.Fatalf("distinct principals %q and %q collided on %q", pair[0], pair[1], first)
+		}
+		again, err := CanonicalJID(pair[0], "chat.minicloud.ar-philipot.fr")
+		if err != nil || again != first {
+			t.Fatalf("canonical JID not stable for %q: %q != %q (%v)", pair[0], again, first, err)
+		}
+	}
+}
+
+func TestCanonicalLocalpartIsProsodySafeAndNeverServiceAdmin(t *testing.T) {
+	inputs := []string{
+		"t1:minicloud-admin",
+		"t1:" + strings.Repeat("A very long subject / with unsafe chars! ", 8),
+		"t1:Élise ☃ Smith",
+		"t1:...---___",
+	}
+	for _, input := range inputs {
+		local, err := CanonicalLocalpart(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if local == "" || len(local) > 63 {
+			t.Fatalf("invalid localpart length for %q: %q (%d)", input, local, len(local))
+		}
+		if local == "minicloud-admin" {
+			t.Fatalf("external ID %q collided with service admin", input)
+		}
+		if strings.HasPrefix(local, "-") || strings.HasPrefix(local, ".") || strings.HasPrefix(local, "_") ||
+			strings.HasSuffix(local, "-") || strings.HasSuffix(local, ".") || strings.HasSuffix(local, "_") {
+			t.Fatalf("localpart has unsafe leading/trailing punctuation: %q", local)
+		}
+		for _, r := range local {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '.' && r != '_' && r != '-' {
+				t.Fatalf("localpart contains invalid character %q: %q", r, local)
+			}
+		}
+	}
+}

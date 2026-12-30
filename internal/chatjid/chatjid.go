@@ -128,20 +128,19 @@ func sanitizeLocalpart(value string) string {
 
 func shortHash(value string) string {
 	sum := sha256.Sum256([]byte(value))
-	return hex.EncodeToString(sum[:4])
+	return hex.EncodeToString(sum[:6])
 }
 
 // CanonicalLocalpart maps an opaque external identifier to a stable, safe and
-// tenant-isolated XMPP localpart.
+// tenant-isolated XMPP localpart. The suffix hashes both the tenant and the
+// complete subject so distinct principals whose sanitized localparts collide
+// (for example "a+b" and "a-b") still map to distinct JIDs.
 func CanonicalLocalpart(externalID string) (string, error) {
 	tenant, subject, err := SplitExternalID(externalID)
 	if err != nil {
 		return "", err
 	}
-	tokenSource := tenant
-	if tokenSource == "" {
-		tokenSource = strings.TrimSpace(externalID)
-	}
+	tokenSource := tenant + "\x00" + subject
 	local := sanitizeLocalpart(subject) + "-" + shortHash(tokenSource)
 	if len(local) > 63 {
 		local = local[:63]
