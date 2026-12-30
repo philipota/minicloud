@@ -22,6 +22,8 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/groupmember"
 	"github.com/philipota/minicloud/internal/store/ent/jobdefinition"
 	"github.com/philipota/minicloud/internal/store/ent/jobrun"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultcertificateversion"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultkeyversion"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultsecretversion"
 	"github.com/philipota/minicloud/internal/store/ent/leaderlease"
 	"github.com/philipota/minicloud/internal/store/ent/managedidentity"
@@ -127,6 +129,8 @@ func checkColumn(t, c string) error {
 			groupmember.Table:                 groupmember.ValidColumn,
 			jobdefinition.Table:               jobdefinition.ValidColumn,
 			jobrun.Table:                      jobrun.ValidColumn,
+			keyvaultcertificateversion.Table:  keyvaultcertificateversion.ValidColumn,
+			keyvaultkeyversion.Table:          keyvaultkeyversion.ValidColumn,
 			keyvaultsecretversion.Table:       keyvaultsecretversion.ValidColumn,
 			leaderlease.Table:                 leaderlease.ValidColumn,
 			managedidentity.Table:             managedidentity.ValidColumn,

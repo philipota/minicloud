@@ -52,6 +52,8 @@ func (s *Server) cleanupDeletedResource(ctx context.Context, r domain.Resource) 
 		s.removeKeyVaultService(r.TenantUID, r.Name)
 		if repo, _ := s.ensureKeyVaultRepo(); repo != nil {
 			_ = repo.DeleteVaultSecrets(ctx, r.TenantUID, r.UID)
+			_ = repo.DeleteVaultKeys(ctx, r.TenantUID, r.UID)
+			_ = repo.DeleteVaultCertificates(ctx, r.TenantUID, r.UID)
 		}
 		// Legacy snapshot file cleanup (pre-canonical-repository artifacts).
 		if snapshot := keyVaultSnapshotPath(s.cfg.StateDir, r.TenantUID, r.Name); snapshot != "" {
@@ -145,6 +147,7 @@ func newPersistentKeyVaultService(repo *keyvault.DBRepository, initErr error, te
 	svc.Service = keyvault.NewService(keyvault.Config{
 		BaseURL:     baseURL,
 		SecretStore: repo,
+		KeyBackend:  repo.NewKeyBackend(tenantUID, vaultRec.UID),
 		TenantUID:   tenantUID,
 		VaultUID:    vaultRec.UID,
 		VaultName:   vault,
@@ -472,18 +475,44 @@ func keyVaultScopesAllow(scopes []string, action rbac.Action) bool {
 	return false
 }
 
-// keyVaultAllowed accepts both MiniCloud API scopes and Cloud Key Vault
-// resource scopes, then always enforces MiniCloud RBAC on the principal.
-func (s *Server) keyVaultAllowed(p auth.Principal, action rbac.Action, scope rbac.Scope) bool {
+// keyVaultScope resolves the RBAC scope for a vault: the vault resource scope
+// when the keyvault resource is registered (enabling vault-scoped grants),
+// otherwise the tenant scope (so tenant-level roles keep working for
+// data-plane-only vaults).
+func (s *Server) keyVaultScope(p auth.Principal, vault string) rbac.Scope {
+	scope := rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}
+	repo, _ := s.ensureKeyVaultRepo()
+	if repo == nil {
+		return scope
+	}
+	uid, projectUID, groupUID, ok := repo.ResolveVaultResource(context.Background(), p.TenantUID, vault)
+	if !ok {
+		return scope
+	}
+	return rbac.Scope{Type: domain.ScopeResource, TenantUID: p.TenantUID, ProjectUID: projectUID, ResourceGroupUID: groupUID, ResourceUID: uid}
+}
+
+// KeyVaultScopeAllows accepts both MiniCloud API scopes and Cloud Key Vault
+// resource scopes, then always enforces MiniCloud RBAC scoped by vault and,
+// when secretName is non-empty, by an explicit vault/secret binding.
+func (s *Server) KeyVaultScopeAllows(p auth.Principal, action rbac.Action, vault, secretName string) bool {
 	if p.ClientID != "" && p.Kind != "managed_identity" {
 		if !keyVaultScopesAllow(p.Scopes, action) {
 			return false
 		}
-		// Scope was validated above; s.allowed re-checks scopes when ClientID is
+		// Scope was validated above; loadAuthz re-checks scopes when ClientID is
 		// set, so evaluate RBAC with the client ID cleared.
 		p.ClientID = ""
 	}
-	return s.allowed(p, action, scope)
+	az := s.loadAuthz(context.Background(), p)
+	scope := s.keyVaultScope(p, vault)
+	if az.can(action, scope) {
+		return true
+	}
+	if secretName != "" && scope.ResourceUID != "" {
+		return az.canKeyVaultSecret(action, p.TenantUID, scope.ResourceUID, secretName)
+	}
+	return false
 }
 
 func keyVaultTargetUID(vault string, info keyVaultRequestInfo) string {

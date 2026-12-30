@@ -4,9 +4,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/keyvault"
-	"github.com/philipota/minicloud/internal/rbac"
 )
 
 type keyVaultStatusWriter struct {
@@ -53,8 +51,8 @@ func (s *Server) handleKeyVault(w http.ResponseWriter, r *http.Request) {
 	apiVersion := r.URL.Query().Get("api-version")
 	targetUID := keyVaultTargetUID(vault, info)
 
-	scope := rbac.Scope{Type: domain.ScopeTenant, TenantUID: p.TenantUID}
-	if !s.keyVaultAllowed(p, info.action, scope) {
+	secretName := info.name
+	if !s.KeyVaultScopeAllows(p, info.action, vault, secretName) {
 		s.record(r, p, p.TenantUID, "", info.auditAction, targetUID, info.targetKind, "Denied", keyVaultAuditDetails(vault, r.Method, info, http.StatusForbidden, apiVersion))
 		keyvault.WriteError(w, http.StatusForbidden, keyvault.ErrorCodeForbidden, "the request is forbidden", "")
 		return

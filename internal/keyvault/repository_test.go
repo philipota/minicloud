@@ -124,14 +124,6 @@ func TestRepositorySecretVersionsAndReadback(t *testing.T) {
 	}
 }
 
-func versionOf(id string) string {
-	idx := strings.LastIndex(id, "/")
-	if idx < 0 {
-		return ""
-	}
-	return id[idx+1:]
-}
-
 func TestRepositoryDeleteSecretVersion(t *testing.T) {
 	repo, _, _, _ := newTestRepo(t)
 	ctx := context.Background()

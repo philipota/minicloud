@@ -287,6 +287,87 @@ var (
 			},
 		},
 	}
+	// KeyvaultCertificateVersionsColumns holds the columns for the "keyvault_certificate_versions" table.
+	KeyvaultCertificateVersionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "uid", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
+		{Name: "vault_uid", Type: field.TypeString, Size: 64},
+		{Name: "name", Type: field.TypeString, Size: 128},
+		{Name: "version", Type: field.TypeString, Size: 128},
+		{Name: "cer", Type: field.TypeBytes, Nullable: true},
+		{Name: "content_type", Type: field.TypeString, Default: ""},
+		{Name: "kid", Type: field.TypeString, Default: ""},
+		{Name: "sid", Type: field.TypeString, Default: ""},
+		{Name: "enabled", Type: field.TypeBool, Default: true},
+		{Name: "created", Type: field.TypeInt64, Default: 0},
+		{Name: "updated", Type: field.TypeInt64, Default: 0},
+		{Name: "nbf", Type: field.TypeInt64, Nullable: true},
+		{Name: "exp", Type: field.TypeInt64, Nullable: true},
+		{Name: "tags", Type: field.TypeJSON, Nullable: true},
+		{Name: "policy", Type: field.TypeBytes, Nullable: true},
+	}
+	// KeyvaultCertificateVersionsTable holds the schema information for the "keyvault_certificate_versions" table.
+	KeyvaultCertificateVersionsTable = &schema.Table{
+		Name:       "keyvault_certificate_versions",
+		Columns:    KeyvaultCertificateVersionsColumns,
+		PrimaryKey: []*schema.Column{KeyvaultCertificateVersionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "keyvaultcertificateversion_tenant_uid_vault_uid_name_version",
+				Unique:  true,
+				Columns: []*schema.Column{KeyvaultCertificateVersionsColumns[2], KeyvaultCertificateVersionsColumns[3], KeyvaultCertificateVersionsColumns[4], KeyvaultCertificateVersionsColumns[5]},
+			},
+			{
+				Name:    "keyvaultcertificateversion_tenant_uid_vault_uid_name",
+				Unique:  false,
+				Columns: []*schema.Column{KeyvaultCertificateVersionsColumns[2], KeyvaultCertificateVersionsColumns[3], KeyvaultCertificateVersionsColumns[4]},
+			},
+		},
+	}
+	// KeyvaultKeyVersionsColumns holds the columns for the "keyvault_key_versions" table.
+	KeyvaultKeyVersionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "uid", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "tenant_uid", Type: field.TypeString, Size: 64},
+		{Name: "vault_uid", Type: field.TypeString, Size: 64},
+		{Name: "name", Type: field.TypeString, Size: 128},
+		{Name: "version", Type: field.TypeString, Size: 128},
+		{Name: "kty", Type: field.TypeString, Size: 16},
+		{Name: "key_size", Type: field.TypeInt, Default: 0},
+		{Name: "curve", Type: field.TypeString, Size: 32, Default: ""},
+		{Name: "key_ops", Type: field.TypeJSON, Nullable: true},
+		{Name: "public_n", Type: field.TypeString, Default: ""},
+		{Name: "public_e", Type: field.TypeString, Default: ""},
+		{Name: "public_crv", Type: field.TypeString, Default: ""},
+		{Name: "public_x", Type: field.TypeString, Default: ""},
+		{Name: "public_y", Type: field.TypeString, Default: ""},
+		{Name: "enabled", Type: field.TypeBool, Default: true},
+		{Name: "exportable", Type: field.TypeBool, Default: false},
+		{Name: "created", Type: field.TypeInt64, Default: 0},
+		{Name: "updated", Type: field.TypeInt64, Default: 0},
+		{Name: "nbf", Type: field.TypeInt64, Nullable: true},
+		{Name: "exp", Type: field.TypeInt64, Nullable: true},
+		{Name: "tags", Type: field.TypeJSON, Nullable: true},
+	}
+	// KeyvaultKeyVersionsTable holds the schema information for the "keyvault_key_versions" table.
+	KeyvaultKeyVersionsTable = &schema.Table{
+		Name:       "keyvault_key_versions",
+		Columns:    KeyvaultKeyVersionsColumns,
+		PrimaryKey: []*schema.Column{KeyvaultKeyVersionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "keyvaultkeyversion_tenant_uid_vault_uid_name_version",
+				Unique:  true,
+				Columns: []*schema.Column{KeyvaultKeyVersionsColumns[2], KeyvaultKeyVersionsColumns[3], KeyvaultKeyVersionsColumns[4], KeyvaultKeyVersionsColumns[5]},
+			},
+			{
+				Name:    "keyvaultkeyversion_tenant_uid_vault_uid_name",
+				Unique:  false,
+				Columns: []*schema.Column{KeyvaultKeyVersionsColumns[2], KeyvaultKeyVersionsColumns[3], KeyvaultKeyVersionsColumns[4]},
+			},
+		},
+	}
 	// KeyvaultSecretVersionsColumns holds the columns for the "keyvault_secret_versions" table.
 	KeyvaultSecretVersionsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -1159,6 +1240,8 @@ var (
 		GroupMembersTable,
 		JobDefinitionsTable,
 		JobRunsTable,
+		KeyvaultCertificateVersionsTable,
+		KeyvaultKeyVersionsTable,
 		KeyvaultSecretVersionsTable,
 		LeaderLeasesTable,
 		ManagedIdentitiesTable,
@@ -1227,6 +1310,12 @@ func init() {
 	}
 	JobRunsTable.Annotation = &entsql.Annotation{
 		Table: "job_runs",
+	}
+	KeyvaultCertificateVersionsTable.Annotation = &entsql.Annotation{
+		Table: "keyvault_certificate_versions",
+	}
+	KeyvaultKeyVersionsTable.Annotation = &entsql.Annotation{
+		Table: "keyvault_key_versions",
 	}
 	KeyvaultSecretVersionsTable.Annotation = &entsql.Annotation{
 		Table: "keyvault_secret_versions",

@@ -162,3 +162,42 @@ func AuthorizeWithRoles(assignments []domain.RoleAssignment, groups []string, ac
 	}
 	return false
 }
+
+// ScopeVaultSecret marks a role assignment that grants access to a single Key
+// Vault secret (or key/certificate name). The assignment's ScopeUID encodes the
+// binding as "<vaultUID>/<name>"; TenantUID is the tenant that owns the vault.
+const ScopeVaultSecret = "vault_secret"
+
+// AuthorizeKeyVaultSecret checks whether a principal holds an explicit
+// vault/secret binding (scope type "vault_secret") for the named secret. Vault
+// wide grants are not considered here; callers combine this with Authorize over
+// the vault resource scope.
+func AuthorizeKeyVaultSecret(assignments []domain.RoleAssignment, action Action, tenantUID, vaultUID, secret string, custom map[string][]Action) bool {
+	want := vaultUID + "/" + secret
+	for _, a := range assignments {
+		if a.PrincipalUID == "" || a.ScopeType != ScopeVaultSecret {
+			continue
+		}
+		perms, ok := BuiltInRoles[a.Role]
+		if !ok && custom != nil {
+			perms, ok = custom[a.Role]
+		}
+		if !ok {
+			continue
+		}
+		allowed := false
+		for _, p := range perms {
+			if p == action {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			continue
+		}
+		if a.ScopeUID == want && (a.TenantUID == "" || a.TenantUID == tenantUID) {
+			return true
+		}
+	}
+	return false
+}

@@ -44,20 +44,19 @@ type VaultStore interface {
 	DeleteSecretVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name, version string) (*SecretBundle, error)
 
 	ListKeys(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL string) ([]KeyItem, error)
+	ListKeyVersions(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name string) ([]KeyItem, error)
 	GetKeyVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name, version string) (*KeyBundle, error)
 	PutKeyVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name string, params KeyCreateParameters) (*KeyBundle, error)
+	UpdateKeyVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name, version string, params KeyUpdateParameters) (*KeyBundle, error)
 	DeleteKeyVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name, version string) (*KeyBundle, error)
 
 	ListCertificates(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL string) ([]CertificateItem, error)
+	ListCertificateVersions(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name string) ([]CertificateItem, error)
 	GetCertificateVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name, version string) (*CertificateBundle, error)
 	PutCertificateVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name string, params CertificateCreateParameters) (*CertificateBundle, error)
+	UpdateCertificateVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name, version string, params CertificateUpdateParameters) (*CertificateBundle, error)
 	DeleteCertificateVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name, version string) (*CertificateBundle, error)
 }
-
-// ErrKeyCertUnsupported marks the keys/certificates persistence boundary: Task
-// 10 persists canonical secrets only; keys and certificates are persisted by a
-// later task and keep their in-memory data-plane handling for now.
-var ErrKeyCertUnsupported = errors.New("keyvault: key and certificate persistence is not yet available")
 
 // DBRepository implements VaultStore over the control-plane database. Metadata
 // lives in keyvault_secret_versions rows; encrypted values live in the central
@@ -68,12 +67,21 @@ type DBRepository struct {
 	st  *store.Store
 	sec *secrets.Service
 
-	nowFunc func() time.Time
+	nowFunc     func() time.Time
+	certBackend CertificateBackend
 }
 
 // NewDBRepository builds a canonical repository over st and sec.
 func NewDBRepository(st *store.Store, sec *secrets.Service) *DBRepository {
-	return &DBRepository{st: st, sec: sec, nowFunc: time.Now}
+	return &DBRepository{st: st, sec: sec, nowFunc: time.Now, certBackend: NewDefaultCertificateBackend()}
+}
+
+// SetCertificateBackend overrides the certificate issuance backend (for example
+// to delegate to the MiniCloud PKI). It must never return private key material.
+func (r *DBRepository) SetCertificateBackend(backend CertificateBackend) {
+	if r != nil && backend != nil {
+		r.certBackend = backend
+	}
 }
 
 func (r *DBRepository) nowUnix() int64 { return r.nowFunc().Unix() }
@@ -96,17 +104,31 @@ func (r *DBRepository) findVaultResource(ctx context.Context, tenantUID, vault s
 	}
 	for _, row := range rows {
 		if row.TenantUID == tenantUID && row.Name == vault {
-			return vaultResource{UID: row.UID, TenantUID: row.TenantUID, Name: row.Name}, nil
+			return vaultResource{UID: row.UID, TenantUID: row.TenantUID, Name: row.Name, ProjectUID: row.ProjectUID, GroupUID: row.GroupUID}, nil
 		}
 	}
 	return vaultResource{}, store.ErrNotFound
 }
 
-// vaultResource is a minimal view of a keyvault resource used by EnsureVault.
+// vaultResource is a minimal view of a keyvault resource used by EnsureVault and
+// vault-scoped RBAC.
 type vaultResource struct {
-	UID       string
-	TenantUID string
-	Name      string
+	UID        string
+	TenantUID  string
+	Name       string
+	ProjectUID string
+	GroupUID   string
+}
+
+// ResolveVaultResource returns the keyvault resource identity for a tenant and
+// vault name when one is registered, so callers can scope RBAC to the vault
+// resource. ok is false when no resource is registered.
+func (r *DBRepository) ResolveVaultResource(ctx context.Context, tenantUID, vault string) (uid, projectUID, groupUID string, ok bool) {
+	res, err := r.findVaultResource(ctx, tenantUID, vault)
+	if err != nil {
+		return "", "", "", false
+	}
+	return res.UID, res.ProjectUID, res.GroupUID, true
 }
 
 func deterministicVaultUID(tenantUID, vault string) string {
@@ -459,33 +481,7 @@ func (r *DBRepository) DeleteVaultSecrets(ctx context.Context, tenantUID, vaultU
 	return nil
 }
 
-// Key and certificate persistence is a later task; these methods satisfy the
-// VaultStore contract while the data plane keeps in-memory handling.
-
-func (r *DBRepository) ListKeys(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL string) ([]KeyItem, error) {
-	return nil, ErrKeyCertUnsupported
-}
-func (r *DBRepository) GetKeyVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name, version string) (*KeyBundle, error) {
-	return nil, ErrKeyCertUnsupported
-}
-func (r *DBRepository) PutKeyVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name string, params KeyCreateParameters) (*KeyBundle, error) {
-	return nil, ErrKeyCertUnsupported
-}
-func (r *DBRepository) DeleteKeyVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name, version string) (*KeyBundle, error) {
-	return nil, ErrKeyCertUnsupported
-}
-func (r *DBRepository) ListCertificates(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL string) ([]CertificateItem, error) {
-	return nil, ErrKeyCertUnsupported
-}
-func (r *DBRepository) GetCertificateVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name, version string) (*CertificateBundle, error) {
-	return nil, ErrKeyCertUnsupported
-}
-func (r *DBRepository) PutCertificateVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name string, params CertificateCreateParameters) (*CertificateBundle, error) {
-	return nil, ErrKeyCertUnsupported
-}
-func (r *DBRepository) DeleteCertificateVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name, version string) (*CertificateBundle, error) {
-	return nil, ErrKeyCertUnsupported
-}
+// Key and certificate persistence lives in repository_keys_certs.go.
 
 // SnapshotPath returns the per-(tenant, vault) encrypted snapshot path. Hashing
 // the key keeps arbitrary vault names out of filesystem paths.
