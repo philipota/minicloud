@@ -69,7 +69,7 @@ type simpleProvider struct {
 	validate func(r domain.Resource) error
 	// prepare lets a specialized provider add env/files/secrets/outputs while
 	// reusing simpleProvider's runtime/TLS/file lifecycle.
-	prepare func(ctx context.Context, r domain.Resource, env, secretEnv map[string]string, files *[]cloudruntime.FileMount, refs map[string]string) (map[string]any, error)
+	prepare func(ctx context.Context, r domain.Resource, env, secretEnv map[string]string, files *[]cloudruntime.FileMount, bindings *[]cloudruntime.SecretBinding, refs map[string]string) (map[string]any, error)
 	// sidecars lets a provider attach auxiliary containers to the same pod
 	// (for example an embedded MariaDB for Sync-in).
 	sidecars func(ctx context.Context, r domain.Resource, env, secretEnv map[string]string, refs map[string]string) ([]cloudruntime.Sidecar, error)
@@ -274,6 +274,9 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 			return domain.ResourceStatus{}, nil, nil, err
 		}
 	}
+	if err := rejectLiteralSecretValues(r.Spec); err != nil {
+		return domain.ResourceStatus{}, nil, nil, err
+	}
 	var common simpleCommonSpec
 	if len(r.Spec) > 0 {
 		if err := json.Unmarshal(r.Spec, &common); err != nil {
@@ -294,6 +297,7 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 		secretEnv[envName] = val
 	}
 	var files []cloudruntime.FileMount
+	var secretBindings []cloudruntime.SecretBinding
 	if len(common.Secrets) > 0 {
 		vault, err := p.findVaultResource(ctx, r, common.Vault)
 		if err != nil {
@@ -307,18 +311,28 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 			if ref == "" {
 				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("secret %q introuvable dans le KeyVault %q", s.Name, vault.Name)
 			}
-			plain, err := p.sec.Reveal(ctx, r.TenantUID, ref)
-			if err != nil {
-				return domain.ResourceStatus{}, nil, nil, err
-			}
 			if s.Env != "" {
+				plain, err := p.sec.Reveal(ctx, r.TenantUID, ref)
+				if err != nil {
+					return domain.ResourceStatus{}, nil, nil, err
+				}
 				secretEnv[s.Env] = string(plain)
 			}
 			if s.Path != "" {
 				if !strings.HasPrefix(s.Path, "/") || strings.Contains(s.Path, "..") {
 					return domain.ResourceStatus{}, nil, nil, fmt.Errorf("chemin de secret invalide: %s", s.Path)
 				}
-				files = append(files, cloudruntime.FileMount{Path: s.Path, Content: string(plain), Mode: s.Mode, Secret: true})
+				mode := s.Mode
+				if mode == 0 {
+					mode = 0o600
+				}
+				// File secrets are projected by the per-pod secret-sync
+				// sidecar; the provider only emits the binding reference, never
+				// the secret value.
+				secretBindings = append(secretBindings, cloudruntime.SecretBinding{
+					Name: s.Name, Ref: ref, Mode: mode,
+					Path: strings.TrimPrefix(s.Path, "/"),
+				})
 			}
 			if s.Env == "" && s.Path == "" {
 				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("secret %s: env ou path requis", s.Name)
@@ -354,7 +368,7 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 	var preparedOutputs map[string]any
 	if p.prepare != nil {
 		var prepErr error
-		preparedOutputs, prepErr = p.prepare(ctx, r, env, secretEnv, &files, refs)
+		preparedOutputs, prepErr = p.prepare(ctx, r, env, secretEnv, &files, &secretBindings, refs)
 		if prepErr != nil {
 			return domain.ResourceStatus{}, nil, nil, prepErr
 		}
@@ -438,7 +452,7 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 	spec := cloudruntime.ServiceSpec{
 		ResourceUID: r.UID, Name: r.Name,
 		Tenant: r.Tenant, ServiceType: "paas", Service: r.Type, Instance: r.Name,
-		Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files,
+		Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files, SecretBindings: secretBindings,
 		User: p.user, Ports: portSpecs, Volumes: volumes, Sidecars: sidecars, TCPTLSBridges: bridges,
 		Capabilities: append([]string(nil), p.capabilities...), CPUMillicores: plan.CPUMillicores,
 		MemoryMB: plan.MemoryMB, NativeTLS: nativeTLS, HostNetwork: p.hostNetwork, HostLoopback: p.hostLoopback,
@@ -658,7 +672,7 @@ func postgresProviderTLS(stateDir, resourceUID string, extraHosts ...string) ([]
 		"hostnossl all all all reject\n"
 	mounts := []cloudruntime.FileMount{
 		{Path: "/etc/minicloud/pg/tls/fullchain.pem", Content: string(issued.FullChainPEM), Mode: 0o644},
-		{Path: "/etc/minicloud/pg/tls/key.pem", Content: string(issued.PrivateKeyPEM), Mode: 0o600, Secret: true},
+		{Path: "/etc/minicloud/pg/tls/key.pem", Content: string(issued.PrivateKeyPEM), Mode: 0o600},
 		{Path: "/etc/minicloud/pg/tls/ca.crt", Content: string(caRaw), Mode: 0o644},
 		{Path: "/etc/minicloud/pg/pg_hba.conf", Content: hba, Mode: 0o644},
 	}
@@ -679,7 +693,7 @@ func mysqlProviderTLS(stateDir, resourceUID string, extraHosts ...string) ([]clo
 	}
 	mounts := []cloudruntime.FileMount{
 		{Path: "/etc/minicloud/mysql/tls/fullchain.pem", Content: string(issued.FullChainPEM), Mode: 0o644},
-		{Path: "/etc/minicloud/mysql/tls/key.pem", Content: string(issued.PrivateKeyPEM), Mode: 0o600, Secret: true},
+		{Path: "/etc/minicloud/mysql/tls/key.pem", Content: string(issued.PrivateKeyPEM), Mode: 0o600},
 		{Path: "/etc/minicloud/mysql/tls/ca.crt", Content: string(caRaw), Mode: 0o644},
 	}
 	args := []string{

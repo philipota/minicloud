@@ -68,6 +68,12 @@ const (
 	// isolated rootless pods use it to reach loopback-only services on the
 	// host, such as the MiniCloud internal ingress.
 	RootlessHostLoopbackAddr = "169.254.1.2"
+
+	// SecretProjectionMount is the in-container read-only mount point where
+	// the per-pod secret-sync sidecar projects file-secret bindings. Providers
+	// point applications at this directory so file secrets are consumed from
+	// the projected volume rather than Podman file secrets.
+	SecretProjectionMount = "/run/minicloud/secrets"
 )
 
 // HostLoopbackProvider is implemented by runtimes that can expose host

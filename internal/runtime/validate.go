@@ -115,6 +115,9 @@ func ValidateServiceSpec(spec ServiceSpec) error {
 				strings.ContainsAny(path, "\r\n\x00") || strings.ContainsAny(path, ":,") {
 				return fmt.Errorf("%s invalide: %q", label, path)
 			}
+			if file.Secret {
+				return fmt.Errorf("%s secret %q: les secrets fichiers doivent être déclarés en SecretBinding (projection secret-sync)", label, path)
+			}
 		}
 		return nil
 	}

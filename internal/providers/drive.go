@@ -310,7 +310,7 @@ func configureSyncInRuntime(sp *simpleProvider) {
 	// database and stores files under /app/data. Run the server directly as the
 	// mapped application UID with an embedded MariaDB sidecar so no host root
 	// privilege or external database is required.
-	sp.prepare = func(ctx context.Context, r domain.Resource, env, secretEnv map[string]string, files *[]cloudruntime.FileMount, refs map[string]string) (map[string]any, error) {
+	sp.prepare = func(ctx context.Context, r domain.Resource, env, secretEnv map[string]string, files *[]cloudruntime.FileMount, bindings *[]cloudruntime.SecretBinding, refs map[string]string) (map[string]any, error) {
 		_, password, err := ensureDBStudioSecret(ctx, sp.sec, r, refs, "databasePassword", randomStrongSecret)
 		if err != nil {
 			return nil, err

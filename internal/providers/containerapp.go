@@ -210,6 +210,9 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 	if err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
 	}
+	if err := rejectLiteralSecretValues(r.Spec); err != nil {
+		return domain.ResourceStatus{}, nil, nil, err
+	}
 	plan, ok := caPlan(r.Plan)
 	if !ok {
 		return domain.ResourceStatus{}, nil, nil, fmt.Errorf("plan inconnu: %s", r.Plan)

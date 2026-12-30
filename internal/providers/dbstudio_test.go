@@ -105,7 +105,7 @@ func TestDBStudioProviderDeploysStudioWithGovernancePostgres(t *testing.T) {
 	if _, err := base64.RawURLEncoding.DecodeString(pubB64); err != nil {
 		t.Fatalf("sealer public key invalid: %v", err)
 	}
-	for _, key := range []string{"governanceDsn", "governancePassword", "studioPassword", "storagePassword", "oidcClientSecret", "sealerPrivateKey", "jwtSecret", "storageEncryptionKey"} {
+	for _, key := range []string{"governanceDsn", "governancePassword", "studioPassword", "storagePassword", "oidcClientSecret", "sealerPrivateKey", "jwtSecret", "storageEncryptionKey", "keyring"} {
 		if refs[key] == "" {
 			t.Fatalf("missing secret ref %q: %v", key, refs)
 		}
@@ -142,13 +142,20 @@ func TestDBStudioProviderDeploysStudioWithGovernancePostgres(t *testing.T) {
 		}
 	}
 	foundKeyring := false
-	for _, f := range spec.Files {
-		if f.Path == "/run/secrets/libredb_keyring.json" && f.Secret && f.Mode == 0o400 && strings.Contains(f.Content, `"version":1`) {
+	for _, b := range spec.SecretBindings {
+		if b.Path == "libredb_keyring.json" && b.Name == "keyring" && b.Mode == 0o440 && b.ReloadMode == "file-reload" && strings.HasPrefix(b.Ref, "secret://") {
 			foundKeyring = true
 		}
 	}
 	if !foundKeyring {
-		t.Fatalf("keyring file missing: %+v", spec.Files)
+		t.Fatalf("keyring binding missing: %+v", spec.SecretBindings)
+	}
+	if spec.Env["GOVERNANCE_PRIVATE_KEYS_FILE"] != "/run/minicloud/secrets/libredb_keyring.json" {
+		t.Fatalf("keyring file path=%q", spec.Env["GOVERNANCE_PRIVATE_KEYS_FILE"])
+	}
+	keyringRaw, err := sec.Reveal(ctx, ten.UID, refs["keyring"])
+	if err != nil || !strings.Contains(string(keyringRaw), `"version":1`) {
+		t.Fatalf("keyring secret=%q err=%v", keyringRaw, err)
 	}
 	cfgRaw, err := st.GetSetting(ctx, "dbstudio:"+ten.UID)
 	if err != nil {

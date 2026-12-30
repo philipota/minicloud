@@ -12,7 +12,7 @@ func TestValidateServiceSpecAcceptsValidSpec(t *testing.T) {
 		ResourceUID: "orders-1", Name: "orders", Image: "docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57",
 		Env:       map[string]string{"POSTGRES_DB": "orders"},
 		SecretEnv: map[string]string{"POSTGRES_PASSWORD": "s3cret"},
-		Files:     []FileMount{{Path: "/etc/app.conf", Content: "ok", Mode: 0o600, Secret: true}},
+		Files:     []FileMount{{Path: "/etc/app.conf", Content: "ok", Mode: 0o600}},
 		Volumes:   []Volume{{Name: "data", ContainerPath: "/var/lib/postgresql/data"}},
 	}
 	if err := ValidateServiceSpec(spec); err != nil {
@@ -172,7 +172,9 @@ func TestValidateServiceSpecSidecars(t *testing.T) {
 	withExtensions.Sidecars = []Sidecar{base.Sidecars[0]}
 	withExtensions.Sidecars[0].Files = []FileMount{
 		{Path: "/etc/plugin.lua", Content: "ok"},
-		{Path: "/run/secrets/token", Content: "secret", Secret: true},
+	}
+	withExtensions.Sidecars[0].SecretBindings = []SecretBinding{
+		{Name: "token", Ref: "secret://orders/token", Path: "token", Mode: 0o600},
 	}
 	withExtensions.Sidecars[0].User = "1000:2000"
 	withExtensions.Sidecars[0].Tmpfs = []string{"/run:size=32M,mode=1777,exec"}

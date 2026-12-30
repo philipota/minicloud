@@ -18,8 +18,8 @@ if [ ! -f ./etc/broker.xml ]; then
   /opt/artemis/bin/artemis create --user "$ARTEMIS_USER" --password "$ARTEMIS_PASSWORD" --silent --require-login --nio --http-host 0.0.0.0 .
 fi
 sed -i 's#<journal-type>[^<]*</journal-type>#<journal-type>NIO</journal-type>#' etc/broker.xml
-if [ -f /tmp/artemis-users.properties ]; then
-  cp /tmp/artemis-users.properties etc/artemis-users.properties
+if [ -f /run/minicloud/secrets/artemis-users.properties ]; then
+  cp /run/minicloud/secrets/artemis-users.properties etc/artemis-users.properties
   chmod 600 etc/artemis-users.properties
 fi
 if [ -f /tmp/artemis-roles.properties ]; then
@@ -71,7 +71,7 @@ func configureArtemisRuntime(sp *simpleProvider) {
 		}
 		return out
 	}
-	sp.prepare = func(ctx context.Context, r domain.Resource, env, secretEnv map[string]string, files *[]cloudruntime.FileMount, refs map[string]string) (map[string]any, error) {
+	sp.prepare = func(ctx context.Context, r domain.Resource, env, secretEnv map[string]string, files *[]cloudruntime.FileMount, bindings *[]cloudruntime.SecretBinding, refs map[string]string) (map[string]any, error) {
 		spec, addresses, queues, topics, err := parseMessagingSpec(r.Spec)
 		if err != nil {
 			return nil, err
@@ -119,8 +119,17 @@ func configureArtemisRuntime(sp *simpleProvider) {
 		}
 		rolesFile := "# Managed by MiniCloud. Do not edit inside the container.\namq = " + strings.Join(roleNames, ", ") + "\n"
 		addressesXML := buildArtemisAddressesXML(addresses, queues, topics)
+		// The Artemis users file contains plaintext admin/user passwords and is
+		// projected by the secret-sync sidecar, never delivered as a Podman
+		// file secret.
+		usersRef, err := storeGeneratedSecret(ctx, sp.sec, r, refs, "artemis-users", []byte(usersFile.String()))
+		if err != nil {
+			return nil, err
+		}
+		*bindings = append(*bindings, cloudruntime.SecretBinding{
+			Name: "artemis-users", Ref: usersRef, Mode: 0o600, Path: "artemis-users.properties", ReloadMode: "file-reload",
+		})
 		*files = append(*files,
-			cloudruntime.FileMount{Path: "/tmp/artemis-users.properties", Content: usersFile.String(), Mode: 0o600, Secret: true},
 			cloudruntime.FileMount{Path: "/tmp/artemis-roles.properties", Content: rolesFile, Mode: 0o600},
 			cloudruntime.FileMount{Path: "/tmp/artemis-addresses.xml", Content: addressesXML, Mode: 0o644},
 			cloudruntime.FileMount{Path: "/tmp/artemis-start.sh", Content: artemisStartupScript, Mode: 0o755},

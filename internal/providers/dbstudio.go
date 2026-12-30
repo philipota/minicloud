@@ -411,7 +411,7 @@ func dbStudioOutputInt(outputs map[string]any, key string) int {
 	}
 }
 
-func (p *dbstudioProvider) prepare(ctx context.Context, r domain.Resource, env, secretEnv map[string]string, files *[]cloudruntime.FileMount, refs map[string]string) (map[string]any, error) {
+func (p *dbstudioProvider) prepare(ctx context.Context, r domain.Resource, env, secretEnv map[string]string, files *[]cloudruntime.FileMount, bindings *[]cloudruntime.SecretBinding, refs map[string]string) (map[string]any, error) {
 	if p == nil || p.sec == nil || p.st == nil {
 		return nil, errors.New("dbstudio: secrets/store indisponibles")
 	}
@@ -644,7 +644,7 @@ END $$;`,
 	env["GOVERNANCE_SOURCE"] = "postgres"
 	env["GOVERNANCE_POSTGRES_SCHEMA"] = spec.Schema
 	env["GOVERNANCE_INSTANCE_ID"] = instanceID
-	env["GOVERNANCE_PRIVATE_KEYS_FILE"] = "/run/secrets/libredb_keyring.json"
+	env["GOVERNANCE_PRIVATE_KEYS_FILE"] = "/run/minicloud/secrets/libredb_keyring.json"
 	env["GOVERNANCE_ALLOWED_ENGINES"] = "postgres,mysql"
 	env["GOVERNANCE_REFRESH_MS"] = "30000"
 	env["GOVERNANCE_MAX_STALENESS_MS"] = "120000"
@@ -664,8 +664,12 @@ END $$;`,
 	secretEnv["STORAGE_ENCRYPTION_KEY"] = storageKey
 	secretEnv["JWT_SECRET"] = jwtSecret
 
-	*files = append(*files, cloudruntime.FileMount{
-		Path: "/run/secrets/libredb_keyring.json", Content: string(keyringRaw), Mode: 0o400, Secret: true,
+	keyringRef, err := ensureDBStudioSecretValue(ctx, p.sec, r, refs, "keyring", string(keyringRaw))
+	if err != nil {
+		return nil, err
+	}
+	*bindings = append(*bindings, cloudruntime.SecretBinding{
+		Name: "keyring", Ref: keyringRef, Mode: 0o440, Path: "libredb_keyring.json", ReloadMode: "file-reload",
 	})
 	outputs := map[string]any{
 		"studioUrl": studioURL, "oidcIssuer": issuer, "oidcClientId": "minicloud-dbstudio",

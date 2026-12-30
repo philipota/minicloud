@@ -437,13 +437,16 @@ func TestSimpleServiceSecretInjection(t *testing.T) {
 		t.Fatalf("secret env=%v", last.SecretEnv)
 	}
 	foundFile := false
-	for _, f := range last.Files {
-		if f.Path == "/etc/db/cert.pem" {
-			foundFile = f.Secret && f.Content == "CERT-DATA" && f.Mode == 384
+	for _, b := range last.SecretBindings {
+		if b.Name == "cert" && b.Path == "etc/db/cert.pem" && b.Mode == 384 && strings.HasPrefix(b.Ref, "secret://") {
+			foundFile = true
 		}
 	}
 	if !foundFile {
-		t.Fatalf("secret file missing: %+v", last.Files)
+		t.Fatalf("secret file binding missing: %+v", last.SecretBindings)
+	}
+	if len(last.Files) != 0 {
+		t.Fatalf("path secret must not become a file mount: %+v", last.Files)
 	}
 	rawOut, _ := json.Marshal(out)
 	if strings.Contains(string(rawOut), "top-secret") || strings.Contains(string(rawOut), "CERT-DATA") {

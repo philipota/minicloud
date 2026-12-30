@@ -395,7 +395,9 @@ func TestDriverMountsFilesAndSecretFiles(t *testing.T) {
 		ResourceUID: uid, Name: "app", Image: "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea", User: "1000:2000", WorkingDir: "/app",
 		Files: []cloudruntime.FileMount{
 			{Path: "/etc/app/config.txt", Content: "mode=prod", Mode: 0o644},
-			{Path: "/run/secrets/token", Content: "top-secret", Secret: true},
+		},
+		SecretBindings: []cloudruntime.SecretBinding{
+			{Name: "token", Ref: "secret://app/token", Mode: 0o600, Path: "token", ReloadMode: "file-reload"},
 		},
 	}
 	obs, err := d.Ensure(context.Background(), spec)
@@ -404,11 +406,12 @@ func TestDriverMountsFilesAndSecretFiles(t *testing.T) {
 	}
 	unit := readFile(t, obs.Unit)
 	resDir := filepath.Join(dir, "resources", uid)
+	projDir := projectionDirFor(dir, uid)
 	for _, want := range []string{
 		"--user 1000:2000",
 		"--workdir /app",
 		"--volume " + filepath.Join(resDir, "files", "0") + ":/etc/app/config.txt:ro",
-		"--secret minicloud-" + uid + "-file-1,type=mount,target=/run/secrets/token,uid=1000,gid=2000,mode=0600",
+		"--volume " + projDir + ":/run/minicloud/secrets:ro",
 	} {
 		if !strings.Contains(unit, want) {
 			t.Fatalf("unit missing %q:\n%s", want, unit)
@@ -416,6 +419,9 @@ func TestDriverMountsFilesAndSecretFiles(t *testing.T) {
 	}
 	if strings.Contains(unit, "top-secret") {
 		t.Fatalf("secret leaked in unit:\n%s", unit)
+	}
+	if strings.Contains(unit, "type=mount") {
+		t.Fatalf("projected file secret must not become a Podman file secret:\n%s", unit)
 	}
 	normalPath := filepath.Join(resDir, "files", "0")
 	st, err := os.Stat(normalPath)
@@ -425,10 +431,7 @@ func TestDriverMountsFilesAndSecretFiles(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(resDir, "files", "1")); !os.IsNotExist(err) {
 		t.Fatalf("secret file must not be persisted: %v", err)
 	}
-	secretKey := "minicloud-" + uid + "-file-1"
-	if runner.secrets[secretKey] != "top-secret" {
-		t.Fatalf("secret captured=%q", runner.secrets[secretKey])
-	}
+	_ = runner
 }
 
 func TestDriverStagesWorkloadSidecarFiles(t *testing.T) {
@@ -445,7 +448,9 @@ func TestDriverStagesWorkloadSidecarFiles(t *testing.T) {
 			Name: "prosody", Image: "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea",
 			Files: []cloudruntime.FileMount{
 				{Path: "/prosody-plugins-custom/mod_minicloud_rooms.lua", Content: "local ok = true", Mode: 0o644},
-				{Path: "/run/secrets/internal", Content: "internal-secret", Secret: true},
+			},
+			SecretBindings: []cloudruntime.SecretBinding{
+				{Name: "internal", Ref: "secret://meet/internal", Mode: 0o600, Path: "internal", ReloadMode: "container-restart"},
 			},
 		}},
 	}
@@ -456,18 +461,17 @@ func TestDriverStagesWorkloadSidecarFiles(t *testing.T) {
 	unit := readFile(t, obs.Unit)
 	resDir := filepath.Join(dir, "resources", uid)
 	normalPath := filepath.Join(resDir, "files", "sidecar-prosody", "0")
-	secretPath := filepath.Join(resDir, "files", "sidecar-prosody", "1")
-	secretKey := "minicloud-" + uid + "-sidecar-prosody-file-1"
+	projDir := projectionDirFor(dir, uid)
 	for _, want := range []string{
 		"--volume " + normalPath + ":/prosody-plugins-custom/mod_minicloud_rooms.lua:ro",
-		"--secret " + secretKey + ",type=mount,target=/run/secrets/internal,uid=" + strconv.Itoa(cur.UID) + ",gid=" + strconv.Itoa(cur.GID) + ",mode=0600",
+		"--volume " + projDir + ":/run/minicloud/secrets:ro",
 	} {
 		if !strings.Contains(unit, want) {
 			t.Fatalf("unit missing %q:\n%s", want, unit)
 		}
 	}
-	if strings.Contains(unit, secretPath+":/run/secrets/internal") {
-		t.Fatalf("sidecar secret file must not be bind-mounted:\n%s", unit)
+	if strings.Contains(unit, "type=mount") {
+		t.Fatalf("sidecar secret must be projected, not a Podman file secret:\n%s", unit)
 	}
 	if strings.Contains(unit, "local ok = true") || strings.Contains(unit, "internal-secret") {
 		t.Fatalf("sidecar file content leaked in unit:\n%s", unit)
@@ -480,12 +484,7 @@ func TestDriverStagesWorkloadSidecarFiles(t *testing.T) {
 	if err != nil || string(raw) != "local ok = true" {
 		t.Fatalf("sidecar file content=%q err=%v", raw, err)
 	}
-	if _, err := os.Stat(secretPath); !os.IsNotExist(err) {
-		t.Fatalf("sidecar secret file must not be persisted: %v", err)
-	}
-	if runner.secrets[secretKey] != "internal-secret" {
-		t.Fatalf("sidecar secret captured=%q", runner.secrets[secretKey])
-	}
+	_ = runner
 }
 
 func TestDriverMountsSidecarFilesAndScopedSidecarSecretFiles(t *testing.T) {
@@ -499,7 +498,9 @@ func TestDriverMountsSidecarFilesAndScopedSidecarSecretFiles(t *testing.T) {
 			Image: "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea",
 			Files: []cloudruntime.FileMount{
 				{Path: "/etc/prosody/prosody.cfg.lua", Content: "cfg", Mode: 0o644},
-				{Path: "/etc/prosody/secret.lua", Content: "sidecar-secret-file", Mode: 0o600, Secret: true},
+			},
+			SecretBindings: []cloudruntime.SecretBinding{
+				{Name: "secret-lua", Ref: "secret://chat/secret-lua", Mode: 0o600, Path: "secret.lua", ReloadMode: "container-restart"},
 			},
 		}},
 	}
@@ -513,21 +514,17 @@ func TestDriverMountsSidecarFilesAndScopedSidecarSecretFiles(t *testing.T) {
 	if !strings.Contains(unit, wantPlain) {
 		t.Fatalf("unit missing sidecar file mount %q:\n%s", wantPlain, unit)
 	}
-	if !strings.Contains(unit, "--secret minicloud-"+uid+"-sidecar-prosody-file-1,type=mount,target=/etc/prosody/secret.lua") {
-		t.Fatalf("unit missing sidecar secret file:\n%s", unit)
+	projDir := projectionDirFor(dir, uid)
+	if !strings.Contains(unit, "--volume "+projDir+":/run/minicloud/secrets:ro") {
+		t.Fatalf("unit missing sidecar projection mount:\n%s", unit)
 	}
-	if strings.Contains(unit, "sidecar-secret-file") {
-		t.Fatalf("sidecar secret leaked in unit:\n%s", unit)
+	if strings.Contains(unit, "sidecar-secret-file") || strings.Contains(unit, "type=mount") {
+		t.Fatalf("sidecar secret leaked or became a file secret:\n%s", unit)
 	}
 	if got := readFile(t, filepath.Join(resDir, "files", "sidecar-prosody", "0")); got != "cfg" {
 		t.Fatalf("sidecar plain file content=%q", got)
 	}
-	if _, err := os.Stat(filepath.Join(resDir, "files", "sidecar-prosody", "1")); !os.IsNotExist(err) {
-		t.Fatalf("sidecar secret file must not be persisted: %v", err)
-	}
-	if got := runner.secrets["minicloud-"+uid+"-sidecar-prosody-file-1"]; got != "sidecar-secret-file" {
-		t.Fatalf("sidecar secret captured=%q", got)
-	}
+	_ = runner
 }
 
 func TestDriverRejectsRootlessSidecarUserMismatch(t *testing.T) {
@@ -607,27 +604,26 @@ func TestSidecarOwnerResolution(t *testing.T) {
 	}
 }
 
-func TestDriverSecretFilePreservesContentVerbatim(t *testing.T) {
+func TestDriverSecretEnvPreservesContentVerbatim(t *testing.T) {
 	runner := &fakeRunner{}
-	d, dir := newTestDriver(t, "", "", runner)
+	d, _ := newTestDriver(t, "", "", runner)
 	uid := "11111111-1111-7111-8111-111111111111"
-	content := "line1\nline2\n%n $HOME \"quoted\""
+	content := "%n $HOME \"quoted\""
 	spec := cloudruntime.ServiceSpec{
 		ResourceUID: uid, Name: "app", Image: "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea",
-		Files: []cloudruntime.FileMount{{Path: "/run/secrets/token", Content: content, Secret: true}},
+		SecretEnv: map[string]string{"TOKEN": content},
 	}
 	obs, err := d.Ensure(context.Background(), spec)
 	if err != nil {
 		t.Fatal(err)
 	}
 	unit := readFile(t, obs.Unit)
-	if strings.Contains(unit, "line1") || strings.Contains(unit, "%n") {
+	if strings.Contains(unit, "%n") || strings.Contains(unit, "quoted") {
 		t.Fatalf("secret content leaked in unit:\n%s", unit)
 	}
-	if got := runner.secrets["minicloud-"+uid+"-file-0"]; got != content {
+	if got := runner.secrets["minicloud-"+uid+"-env-TOKEN"]; got != content {
 		t.Fatalf("secret content altered: %q", got)
 	}
-	_ = dir
 }
 
 func TestEnsureReplacesAndPrunesSecrets(t *testing.T) {
@@ -804,7 +800,7 @@ func TestDriverCorvusRequiresRootlessAndUsesApplicationAccount(t *testing.T) {
 	}
 
 	runner := &fakeRunner{}
-	d, _ := newTestDriver(t, cur.User, cur.Group, runner)
+	d, dir := newTestDriver(t, cur.User, cur.Group, runner)
 	d.rootless = true
 	obs, err := d.Ensure(context.Background(), spec)
 	if err != nil {
@@ -813,7 +809,7 @@ func TestDriverCorvusRequiresRootlessAndUsesApplicationAccount(t *testing.T) {
 	unit := readFile(t, obs.Unit)
 	names := deploymentNamesFor(spec)
 	wantUser := strconv.Itoa(cur.UID) + ":" + strconv.Itoa(cur.GID)
-	wantSecret := "--secret " + names.Base + "-file-0,type=mount,target=/tmp/corvus_setup_token,uid=" + strconv.Itoa(cur.UID) + ",gid=" + strconv.Itoa(cur.GID) + ",mode=0600"
+	projDir := projectionDirFor(dir, spec.ResourceUID)
 	for _, want := range []string{
 		"--userns=keep-id:uid=" + strconv.Itoa(cur.UID) + ",gid=" + strconv.Itoa(cur.GID),
 		"--network pasta:--map-host-loopback=" + cloudruntime.RootlessHostLoopbackAddr,
@@ -824,11 +820,14 @@ func TestDriverCorvusRequiresRootlessAndUsesApplicationAccount(t *testing.T) {
 		"--publish 127.0.0.1:9443:9443/tcp",
 		"--publish 127.0.0.1:9200:9200/tcp",
 		"--user " + wantUser,
-		wantSecret,
+		"--volume " + projDir + ":/run/minicloud/secrets:ro",
 	} {
 		if !strings.Contains(unit, want) {
 			t.Fatalf("Corvus rootless unit missing %q:\n%s", want, unit)
 		}
+	}
+	if strings.Contains(unit, "type=mount") {
+		t.Fatalf("Corvus setup token must be projected, not a Podman file secret:\n%s", unit)
 	}
 	if !strings.Contains(unit, "--cap-add NET_BIND_SERVICE") {
 		t.Fatalf("Corvus rootless unit must keep pod-local CAP_NET_BIND_SERVICE for internal 80/443:\n%s", unit)
@@ -874,7 +873,11 @@ func TestRenderUnitCorvusRootlessMapsApplicationAccountWithKeepID(t *testing.T) 
 		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: true,
 		UID: uid, GID: gid, HostPorts: map[string]int{"http": 8080, "https": 8443, "https-udp": 8443, "mqtt-tls": edge.DefaultCorvusMQTTTLSHostPort, "admin": 9443, "health": 9200},
 		EnvFile: "/state/env", FilesDir: "/state/files", DataDir: "/state/data",
-		Secrets: buildSecretPlan(names.SecretPrefix, spec),
+		Secrets:               buildSecretPlan(names.SecretPrefix, spec),
+		ProjectionDir:         "/state/projection",
+		SidecarBinary:         "/usr/bin/minicloud-sidecar",
+		SecretSyncConfigPath:  "/state/secret-sync.json",
+		SecretSyncIdentityDir: "/state/msi",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -889,11 +892,14 @@ func TestRenderUnitCorvusRootlessMapsApplicationAccountWithKeepID(t *testing.T) 
 		"--publish 127.0.0.1:9443:9443/tcp",
 		"--publish 127.0.0.1:9200:9200/tcp",
 		"--user 1001:1001",
-		"--secret " + names.Base + "-file-0,type=mount,target=/tmp/corvus_setup_token,uid=1001,gid=1001,mode=0600",
+		"--volume /state/projection:/run/minicloud/secrets:ro",
 	} {
 		if !strings.Contains(unit, want) {
 			t.Fatalf("Corvus rootless unit missing %q:\n%s", want, unit)
 		}
+	}
+	if strings.Contains(unit, "type=mount") {
+		t.Fatalf("Corvus setup token must be projected, not a Podman file secret:\n%s", unit)
 	}
 	if strings.Contains(unit, "10001") {
 		t.Fatalf("Corvus rootless unit still references image-default UID 10001:\n%s", unit)
@@ -1005,7 +1011,7 @@ func TestDriverInternalAliasAndNativeTLSLiveMount(t *testing.T) {
 		Env: map[string]string{"MINICLOUD_INTERNAL_HOST": "orders.prod.acme.home.lab"},
 		Files: []cloudruntime.FileMount{
 			{Path: "/etc/minicloud/pg/tls/fullchain.pem", Content: "old-cert", Mode: 0o644},
-			{Path: "/etc/minicloud/pg/tls/key.pem", Content: "old-key", Mode: 0o600, Secret: true},
+			{Path: "/etc/minicloud/pg/tls/key.pem", Content: "old-key", Mode: 0o600},
 			{Path: "/etc/minicloud/pg/tls/ca.crt", Content: "old-ca", Mode: 0o644},
 			{Path: "/etc/minicloud/pg/pg_hba.conf", Content: "hostssl all all all all", Mode: 0o644},
 		},
