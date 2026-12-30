@@ -112,8 +112,13 @@ Limites honnêtes :
 Les services partagés `gotify` et `ntfy` projettent les comptes utilisateurs du
 registre vers les backends de notification. Gotify utilise OIDC natif
 (`GOTIFY_OIDC_*`, claim `uid` = UID principal MiniCloud, groupe admin `admins`,
-lien par nom d'utilisateur) ; ntfy n'a pas d'OIDC 2.14 et repose sur des comptes
-réguliers avec ACL `deny-all` et un topic personnel déterministe par utilisateur.
+lien par nom d'utilisateur). ntfy 2.14 n'a pas d'OIDC natif : MiniCloud fournit
+un SSO centralisé via la session du portail (`GET .../shared-services/ntfy/sso`)
+qui réutilise/crée un jeton web caché pour le compte ntfy fédéré, puis redirige
+vers `https://ntfy.<domaine>/sso#user=…&token=…&topic=…`. Une passerelle Caddy
+dans le pod ntfy sert cette page de bootstrap (stockage localStorage/IndexedDB
+du webapp) et relaie le reste vers ntfy ; le webapp ntfy a `enable_login=true`
+et les comptes gardent l'ACL `deny-all` + topic personnel déterministe.
 Les comptes administrateurs de service (`minicloud` pour Gotify,
 `minicloud-admin` et `homelab` pour ntfy) ne sont jamais modifiés ni supprimés.
 
@@ -131,9 +136,12 @@ API self-service (authentification utilisateur + permission `shared/notify/use`,
 isolation stricte par utilisateur, audit sans secret) :
 
 - `GET /api/v1/tenants/{tenantUid}/shared-services/{gotify|ntfy}/me` : compte
-  fédéré ; Gotify expose `ssoSupported=true` et `ssoUrl`
-  (`/auth/oidc/login`), ntfy expose `ssoSupported=false`, `personalTopic` et
-  `acl` ;
+  fédéré ; Gotify expose `ssoSupported=true` et `ssoUrl` (`/auth/oidc/login`),
+  ntfy expose `ssoSupported=true`, `ssoUrl` (bootstrap SSO MiniCloud),
+  `personalTopic` et `acl` ;
+- `GET /api/v1/tenants/{tenantUid}/shared-services/ntfy/sso` : redirection SSO
+  centralisée vers le webapp ntfy (`/sso#…`, `Cache-Control: no-store`), sans
+  exposer le jeton dans l'audit ni dans les listes de métadonnées ;
 - `GET /api/v1/tenants/{tenantUid}/shared-services/{gotify|ntfy}/tokens` :
   métadonnées uniquement, jamais le secret ;
 - `POST .../tokens` (`{"label":"..."}` optionnel) et

@@ -616,3 +616,63 @@ func TestKeyVaultPutSecretRecoversOrphanSecretRow(t *testing.T) {
 		t.Fatalf("revealed=%q err=%v", plain, err)
 	}
 }
+
+func TestContainerAppSidecarsEnvFilesAndCapabilities(t *testing.T) {
+	_, rsvc, _, rt, _ := setup(t)
+	prov, ok := rsvc.Provider("compute", "container-app")
+	if !ok {
+		t.Fatal("container-app provider missing")
+	}
+	const appImage = "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea"
+	const gatewayImage = "docker.io/library/caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d"
+	spec := map[string]any{
+		"image": appImage, "port": 80, "args": []string{"serve"},
+		"sidecars": []map[string]any{{
+			"name": "gateway", "image": gatewayImage,
+			"args":          []string{"run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"},
+			"env":           map[string]string{"XDG_DATA_HOME": "/tmp/caddy/data", "XDG_CONFIG_HOME": "/tmp/caddy/config"},
+			"capabilities":  []string{"CAP_NET_BIND_SERVICE"},
+			"cpuMillicores": 50, "memoryMb": 64,
+			"files": map[string]any{
+				"etc/caddy/Caddyfile": "{ auto_https off }\n:80 { reverse_proxy 127.0.0.1:8080 }",
+				"srv/sso.html":        map[string]any{"content": "<html></html>", "mode": 420},
+			},
+		}},
+	}
+	raw, _ := json.Marshal(spec)
+	r := domain.Resource{
+		UID: "uid-sidecar-app", ID: "compute/container-app/ntfy", Name: "ntfy", Provider: "compute", Type: "container-app",
+		Tenant: "acme", TenantUID: "t1", Project: "prod", ProjectUID: "p1", Plan: "small", Spec: raw,
+	}
+	if _, _, _, err := prov.Apply(context.Background(), domain.Operation{UID: "op-sidecar"}, r); err != nil {
+		t.Fatalf("apply container-app sidecar: %v", err)
+	}
+	last := rt.specs[len(rt.specs)-1]
+	if len(last.Sidecars) != 1 {
+		t.Fatalf("sidecars=%+v", last.Sidecars)
+	}
+	sc := last.Sidecars[0]
+	if sc.Name != "gateway" || sc.Image != gatewayImage || len(sc.Args) != 5 ||
+		sc.Env["XDG_DATA_HOME"] != "/tmp/caddy/data" || sc.CPUMillicores != 50 || sc.MemoryMB != 64 {
+		t.Fatalf("sidecar=%+v", sc)
+	}
+	if len(sc.Capabilities) != 1 || sc.Capabilities[0] != "CAP_NET_BIND_SERVICE" {
+		t.Fatalf("sidecar capabilities=%v", sc.Capabilities)
+	}
+	if len(sc.Files) != 2 || sc.Files[0].Path != "/etc/caddy/Caddyfile" || sc.Files[1].Path != "/srv/sso.html" ||
+		sc.Files[1].Mode != 420 || sc.Files[1].Content != "<html></html>" {
+		t.Fatalf("sidecar files=%+v", sc.Files)
+	}
+
+	bad := map[string]any{
+		"image": appImage,
+		"sidecars": []map[string]any{{
+			"name": "gateway", "image": "docker.io/library/caddy:2.10-alpine",
+		}},
+	}
+	badRaw, _ := json.Marshal(bad)
+	r.Spec = badRaw
+	if _, _, _, err := prov.Apply(context.Background(), domain.Operation{UID: "op-sidecar-bad"}, r); err == nil {
+		t.Fatal("unpinned sidecar image accepted")
+	}
+}

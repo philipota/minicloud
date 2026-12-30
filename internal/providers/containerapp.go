@@ -37,18 +37,32 @@ type containerProbesSpec struct {
 	Path string `json:"path"`
 	Port int    `json:"port"`
 }
+type containerAppSidecarSpec struct {
+	Name          string            `json:"name"`
+	Image         string            `json:"image"`
+	Command       []string          `json:"command"`
+	Args          []string          `json:"args"`
+	Env           map[string]string `json:"env"`
+	User          string            `json:"user"`
+	Files         json.RawMessage   `json:"files"`
+	Capabilities  []string          `json:"capabilities"`
+	CPUMillicores int               `json:"cpuMillicores"`
+	MemoryMB      int               `json:"memoryMb"`
+}
+
 type containerAppSpec struct {
-	Image      string                `json:"image"`
-	Port       int                   `json:"port"`
-	Command    []string              `json:"command"`
-	Args       []string              `json:"args"`
-	Env        map[string]string     `json:"env"`
-	WorkingDir string                `json:"workingDir"`
-	User       string                `json:"user"`
-	Vault      string                `json:"vault"`
-	Secrets    []containerSecretSpec `json:"secrets"`
-	Probes     containerProbesSpec   `json:"probes"`
-	Files      json.RawMessage       `json:"files"`
+	Image      string                    `json:"image"`
+	Port       int                       `json:"port"`
+	Command    []string                  `json:"command"`
+	Args       []string                  `json:"args"`
+	Env        map[string]string         `json:"env"`
+	WorkingDir string                    `json:"workingDir"`
+	User       string                    `json:"user"`
+	Vault      string                    `json:"vault"`
+	Secrets    []containerSecretSpec     `json:"secrets"`
+	Probes     containerProbesSpec       `json:"probes"`
+	Files      json.RawMessage           `json:"files"`
+	Sidecars   []containerAppSidecarSpec `json:"sidecars"`
 }
 
 var containerAppPlans = []catalog.Plan{
@@ -127,6 +141,19 @@ func (p *containerAppProvider) parse(r domain.Resource) (containerAppSpec, error
 	for _, value := range append(append([]string{}, spec.Command...), spec.Args...) {
 		if strings.ContainsAny(value, "\r\n\x00") {
 			return spec, fmt.Errorf("caractère de contrôle interdit dans command/args")
+		}
+	}
+	for _, sidecar := range spec.Sidecars {
+		if strings.TrimSpace(sidecar.Name) == "" {
+			return spec, errors.New("nom de sidecar requis")
+		}
+		if err := cloudruntime.ValidateImageRef(sidecar.Image); err != nil {
+			return spec, fmt.Errorf("sidecar %s: %w", sidecar.Name, err)
+		}
+		for _, value := range append(append([]string{}, sidecar.Command...), sidecar.Args...) {
+			if strings.ContainsAny(value, "\r\n\x00") {
+				return spec, fmt.Errorf("caractère de contrôle interdit dans command/args sidecar %s", sidecar.Name)
+			}
 		}
 	}
 	if validated, err := validateContainerProbePath(spec.Probes.Path); err != nil {
@@ -227,6 +254,19 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 		}
 		files = append(files, extra...)
 	}
+	var sidecars []cloudruntime.Sidecar
+	for _, sc := range spec.Sidecars {
+		scFiles, err := parseContainerAppFiles(sc.Files)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, fmt.Errorf("sidecar %s: %w", sc.Name, err)
+		}
+		sidecars = append(sidecars, cloudruntime.Sidecar{
+			Name: sc.Name, Image: sc.Image, Command: sc.Command, Args: sc.Args,
+			Env: sc.Env, User: sc.User,
+			Capabilities: append([]string(nil), sc.Capabilities...),
+			Files:        scFiles, CPUMillicores: sc.CPUMillicores, MemoryMB: sc.MemoryMB,
+		})
+	}
 	env := map[string]string{}
 	for k, v := range spec.Env {
 		env[k] = v
@@ -236,6 +276,7 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 		Tenant: r.Tenant, ServiceType: "paas", Service: r.Type, Instance: r.Name,
 		Image: spec.Image, Command: spec.Command, Args: spec.Args,
 		Env: env, SecretEnv: secretEnv, Files: files, WorkingDir: spec.WorkingDir, User: spec.User,
+		Sidecars:      sidecars,
 		Ports:         []cloudruntime.Port{{Name: "http", ContainerPort: spec.Port, Protocol: "tcp"}},
 		Volumes:       []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},
 		CPUMillicores: plan.CPUMillicores, MemoryMB: plan.MemoryMB,

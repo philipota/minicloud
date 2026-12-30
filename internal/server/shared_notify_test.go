@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -201,14 +202,17 @@ func TestSharedNotifySelfServiceGotifyAndNtfy(t *testing.T) {
 	}
 	gotify.mu.Unlock()
 
-	// ntfy /me advertises no SSO and returns the deterministic personal topic.
+	// ntfy /me advertises the MiniCloud SSO bootstrap and personal topic.
 	st, ntfyMe, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/ntfy/me", aliceToken, nil, nil)
 	wantTopic := sharedservices.NtfyPersonalTopic(e.ten.UID, aliceUID)
-	if st != 200 || ntfyMe["service"] != "ntfy" || ntfyMe["ssoSupported"] != false || ntfyMe["personalTopic"] != wantTopic {
+	if st != 200 || ntfyMe["service"] != "ntfy" || ntfyMe["ssoSupported"] != true || ntfyMe["personalTopic"] != wantTopic {
 		t.Fatalf("ntfy me=%d %v", st, ntfyMe)
 	}
-	if raw := mustJSON(ntfyMe); strings.Contains(raw, "ssoUrl") || strings.Contains(strings.ToLower(raw), "password") {
-		t.Fatalf("ntfy me leaked unexpected fields: %s", raw)
+	if sso, _ := ntfyMe["ssoUrl"].(string); sso != "https://minicloud.example.test/api/v1/tenants/acme/shared-services/ntfy/sso" {
+		t.Fatalf("ntfy ssoUrl=%v", ntfyMe["ssoUrl"])
+	}
+	if raw := mustJSON(ntfyMe); strings.Contains(strings.ToLower(raw), "password") || strings.Contains(raw, "secret-") {
+		t.Fatalf("ntfy me leaked secret material: %s", raw)
 	}
 	ntfy.mu.Lock()
 	if !ntfy.ensured[aliceUID] {
@@ -507,5 +511,65 @@ func TestSharedNotifyConcurrentMutationsPreserveAllRecords(t *testing.T) {
 	}
 	if gotify.tokenCount(aliceUID) != 8 {
 		t.Fatalf("backend tokens=%d want=8", gotify.tokenCount(aliceUID))
+	}
+}
+
+func TestSharedNotifyNtfySSOTransaction(t *testing.T) {
+	e := newEnv(t)
+	_, ntfy := attachFakeNotifyRuntime(t, e)
+	aliceUID, aliceToken := createNotifyTestUser(t, e, "Alice SSO", "alice-sso@example.test")
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	fetch := func() (*http.Response, string) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, e.ts.URL+"/api/v1/tenants/acme/shared-services/ntfy/sso", nil)
+		req.Header.Set("Authorization", "Bearer "+aliceToken)
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		return res, res.Header.Get("Location")
+	}
+	res, location := fetch()
+	if res.StatusCode != http.StatusFound {
+		t.Fatalf("ntfy sso status=%d location=%q", res.StatusCode, location)
+	}
+	if !strings.Contains(strings.ToLower(res.Header.Get("Cache-Control")), "no-store") {
+		t.Fatalf("ntfy sso Cache-Control=%q", res.Header.Get("Cache-Control"))
+	}
+	parsed, err := url.Parse(location)
+	if err != nil {
+		t.Fatalf("ntfy sso location=%q err=%v", location, err)
+	}
+	if parsed.Scheme != "https" || parsed.Host != "ntfy.minicloud.example.test" || parsed.Path != "/sso" {
+		t.Fatalf("ntfy sso target host/path=%s%s (%q)", parsed.Scheme, parsed.Host, location)
+	}
+	fragment, err := url.ParseQuery(parsed.Fragment)
+	if err != nil {
+		t.Fatalf("ntfy sso fragment=%q err=%v", parsed.Fragment, err)
+	}
+	wantTopic := sharedservices.NtfyPersonalTopic(e.ten.UID, aliceUID)
+	if fragment.Get("user") != aliceUID || fragment.Get("topic") != wantTopic || !strings.HasPrefix(fragment.Get("token"), "secret-ntfy-") {
+		t.Fatalf("ntfy sso fragment=%v", fragment)
+	}
+	firstToken := fragment.Get("token")
+	if ntfy.tokenCount(aliceUID) != 1 {
+		t.Fatalf("ntfy hidden web token count=%d want 1", ntfy.tokenCount(aliceUID))
+	}
+	// Repeated SSO clicks reuse the same hidden web token.
+	res, location2 := fetch()
+	if res.StatusCode != http.StatusFound || location2 != location {
+		t.Fatalf("second ntfy sso status=%d location=%q first=%q", res.StatusCode, location2, location)
+	}
+	if ntfy.tokenCount(aliceUID) != 1 {
+		t.Fatalf("ntfy hidden web token duplicated: %d", ntfy.tokenCount(aliceUID))
+	}
+	// Unauthorized callers cannot mint a token.
+	if st, _, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/ntfy/sso", "", nil, nil); st != 401 {
+		t.Fatalf("unauthenticated ntfy sso status=%d", st)
+	}
+	rawAudit := auditRaw(t, e)
+	if strings.Contains(rawAudit, firstToken) {
+		t.Fatal("audit leaked ntfy web sso token")
 	}
 }

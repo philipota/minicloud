@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -68,12 +69,14 @@ type sharedNotifyTokenRecord struct {
 }
 
 type sharedNotifyAccountState struct {
-	Version   int                       `json:"version"`
-	Service   string                    `json:"service"`
-	Username  string                    `json:"username"`
-	Password  string                    `json:"password,omitempty"`
-	Tokens    []sharedNotifyTokenRecord `json:"tokens,omitempty"`
-	UpdatedAt time.Time                 `json:"updatedAt"`
+	Version            int                       `json:"version"`
+	Service            string                    `json:"service"`
+	Username           string                    `json:"username"`
+	Password           string                    `json:"password,omitempty"`
+	WebToken           string                    `json:"webToken,omitempty"`
+	WebTokenExternalID string                    `json:"webTokenExternalId,omitempty"`
+	Tokens             []sharedNotifyTokenRecord `json:"tokens,omitempty"`
+	UpdatedAt          time.Time                 `json:"updatedAt"`
 }
 
 func sharedNotifyStateRef(service, tenantUID, principalUID string) string {
@@ -360,12 +363,74 @@ func (s *Server) handleSharedNotifyMe(w http.ResponseWriter, r *http.Request) {
 		resp["ssoUrl"] = ssoURL
 	} else {
 		topic := sharedservices.NtfyPersonalTopic(req.Tenant.UID, req.Principal.UID)
-		resp["ssoSupported"] = false
+		resp["ssoSupported"] = true
+		ssoURL := "/api/v1/tenants/" + url.PathEscape(req.Tenant.Name) + "/shared-services/ntfy/sso"
+		if origin := strings.TrimRight(strings.TrimSpace(s.cfg.PublicURL), "/"); origin != "" {
+			ssoURL = origin + ssoURL
+		}
+		resp["ssoUrl"] = ssoURL
 		resp["personalTopic"] = topic
 		resp["acl"] = []map[string]any{{"topic": topic, "permission": "rw"}}
 		resp["endpoint"] = strings.TrimRight(base, "/")
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleSharedNotifyNtfySSO(w http.ResponseWriter, r *http.Request) {
+	req, ok := s.sharedNotifyRequestContext(w, r)
+	if !ok {
+		return
+	}
+	if req.Service != sharedservices.ServiceNtfy {
+		writeErr(w, http.StatusNotFound, "not_found", "service de notification introuvable", nil)
+		return
+	}
+	unlock := s.lockSharedNotifyState(sharedNotifyStateRef(req.Service, req.Tenant.UID, req.Principal.UID))
+	defer unlock()
+	state, err := s.loadSharedNotifyState(r.Context(), req.Service, req.Tenant.UID, req.Principal.UID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal_error", "lecture du compte de notification impossible", nil)
+		return
+	}
+	account := sharedservices.AccountFromDomain(req.Account)
+	if strings.TrimSpace(state.WebToken) == "" {
+		if err := s.ensureSharedNotifyPassword(r.Context(), req, &state, false); err != nil {
+			writeSharedNotifyError(w, err)
+			return
+		}
+		externalID, secret, err := req.Personal.CreatePersonalToken(r.Context(), account, state.Password, "MiniCloud Web SSO")
+		if err != nil && sharedNotifyUpstreamStatus(err) == http.StatusUnauthorized {
+			if resetErr := s.ensureSharedNotifyPassword(r.Context(), req, &state, true); resetErr != nil {
+				writeSharedNotifyError(w, resetErr)
+				return
+			}
+			externalID, secret, err = req.Personal.CreatePersonalToken(r.Context(), account, state.Password, "MiniCloud Web SSO")
+		}
+		if err != nil {
+			writeSharedNotifyError(w, err)
+			return
+		}
+		state.WebToken = secret
+		state.WebTokenExternalID = externalID
+		if err := s.saveSharedNotifyState(r.Context(), req.Service, req.Tenant.UID, req.Principal.UID, state); err != nil {
+			_ = req.Personal.RevokePersonalToken(r.Context(), account, externalID, state.Password)
+			writeErr(w, http.StatusInternalServerError, "internal_error", "enregistrement du jeton web impossible", nil)
+			return
+		}
+	}
+	base := strings.TrimRight(s.sharedNotifyEndpoint(r.Context(), req), "/")
+	if base == "" {
+		writeErr(w, http.StatusServiceUnavailable, "shared_service_unavailable", "endpoint ntfy indisponible", nil)
+		return
+	}
+	topic := sharedservices.NtfyPersonalTopic(req.Tenant.UID, req.Principal.UID)
+	fragment := url.Values{
+		"user":  {req.Principal.UID},
+		"token": {state.WebToken},
+		"topic": {topic},
+	}.Encode()
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, base+"/sso#"+fragment, http.StatusFound)
 }
 
 func (s *Server) handleSharedNotifyTokensList(w http.ResponseWriter, r *http.Request) {

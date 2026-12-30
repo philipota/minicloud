@@ -310,6 +310,25 @@ func serviceSpecSchema(provider, kind string, extra map[string]any) json.RawMess
 			"properties": map[string]any{"path": map[string]any{"type": "string"}, "port": map[string]any{"type": "integer"}},
 		}
 		props["files"] = filesSpecProp()
+		props["sidecars"] = map[string]any{
+			"type": "array", "maxItems": 8,
+			"items": map[string]any{
+				"type": "object", "additionalProperties": false,
+				"properties": map[string]any{
+					"name":          map[string]any{"type": "string", "pattern": "^[a-z][a-z0-9-]{0,30}$"},
+					"image":         map[string]any{"type": "string", "minLength": 1},
+					"command":       stringArrayProp(),
+					"args":          stringArrayProp(),
+					"env":           map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
+					"user":          map[string]any{"type": "string"},
+					"files":         filesSpecProp(),
+					"capabilities":  stringArrayProp(),
+					"cpuMillicores": map[string]any{"type": "integer"},
+					"memoryMb":      map[string]any{"type": "integer"},
+				},
+				"required": []string{"name", "image"},
+			},
+		}
 	}
 	return schema(props)
 }

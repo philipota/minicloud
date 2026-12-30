@@ -467,17 +467,16 @@
                 <dt>Endpoint</dt><dd class="mono small break">{notifyMe.endpoint || selectedEndpoint || "—"}</dd>
                 <dt>Nom d'utilisateur</dt><dd class="mono small">{notifyMe.username || "—"}</dd>
                 <dt>État du compte</dt><dd><span class={`tag ${accountStatusClass(notifyMe.status)}`}>{notifyMe.status || "Inconnu"}</span></dd>
-                {#if selectedId === "gotify"}
-                  <dt>SSO MiniCloud Identity</dt>
-                  <dd>
-                    {#if notifyMe.ssoSupported && notifyMe.ssoUrl}
-                      <a class="btn btn-sm btn-primary" href={notifyMe.ssoUrl} target="_blank" rel="noopener noreferrer">Se connecter à Gotify via SSO</a>
-                      <div class="small muted mono break" style="margin-top:.35rem">{notifyMe.ssoUrl}</div>
-                    {:else}
-                      <span class="small muted">SSO indisponible.</span>
-                    {/if}
-                  </dd>
-                {:else}
+                <dt>SSO MiniCloud Identity</dt>
+                <dd>
+                  {#if notifyMe.ssoSupported && notifyMe.ssoUrl}
+                    <a class="btn btn-sm btn-primary" href={notifyMe.ssoUrl} target="_blank" rel="noopener noreferrer">Se connecter à {selected.name} via SSO</a>
+                    <div class="small muted mono break" style="margin-top:.35rem">{notifyMe.ssoUrl}</div>
+                  {:else}
+                    <span class="small muted">SSO indisponible.</span>
+                  {/if}
+                </dd>
+                {#if selectedId === "ntfy"}
                   <dt>Topic personnel</dt><dd class="mono small break">{notifyMe.personalTopic || "—"}</dd>
                   <dt>ACL ntfy</dt>
                   <dd>

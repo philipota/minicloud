@@ -138,7 +138,7 @@ func TestManagedServiceSpecSchemasAreStrict(t *testing.T) {
 		{provider: "messaging", kind: "broker", spec: `{"storageGb":10,"users":[{"name":"app","passwordSecret":"mq-user"}],"clients":[{"name":"mqtt","passwordSecret":"mqtt-secret"}],"addresses":[{"name":"events","permissions":"pubsub"}],"queues":[{"name":"jobs"}],"topics":["events"]}`},
 		{provider: "network", kind: "vpn", spec: `{"storageGb":1,"server":{"port":51820,"network":"10.8.0.0/24","dns":["1.1.1.1"]},"peers":[{"name":"laptop","addresses":["10.8.0.2"],"enabled":true}]}`},
 		{provider: "web", kind: "static", spec: `{"image":"docker.io/library/caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d","storageGb":1,"files":{"index.html":"hello"}}`},
-		{provider: "compute", kind: "container-app", spec: `{"image":"docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea","exposure":"public","host":"portal.example.test","files":{"config/app.conf":{"content":"x=1","mode":420}}}`},
+		{provider: "compute", kind: "container-app", spec: `{"image":"docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc4b888c00a11f4ce241ad7ec957e0cb4a9e19e93a3ff87ea","exposure":"public","host":"portal.example.test","files":{"config/app.conf":{"content":"x=1","mode":420}},"sidecars":[{"name":"gateway","image":"docker.io/library/caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d","args":["run"],"capabilities":["CAP_NET_BIND_SERVICE"],"env":{"XDG_DATA_HOME":"/tmp/caddy"},"files":{"etc/caddy/Caddyfile":"x"}}]}`},
 	}
 	for _, sample := range samples {
 		rt, err := cat.Get(sample.provider, sample.kind)
