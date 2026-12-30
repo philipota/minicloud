@@ -252,3 +252,10 @@ test("Shared services quick access is available from resources and resource deta
   }
   assert.ok(detail.includes("sharedServiceForResource"), "ResourceDetail must map shared service resources");
 });
+
+test("Overview exposes triage summary counts and attention block", () => {
+  const overview = readFileSync(new URL("./screens/OverviewScreen.svelte", import.meta.url), "utf8");
+  for (const marker of ["Résumé de la souscription", "Ressources suivies", "À traiter", "Opérations en échec", "resourceFailedCount"]) {
+    assert.ok(overview.includes(marker), `OverviewScreen missing ${marker}`);
+  }
+});

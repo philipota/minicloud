@@ -8,6 +8,11 @@
   const recentResources = $derived((app.tenantResources || []).slice(0, 6));
   const recentOps = $derived((app.operations || []).slice(0, 6));
   const failedOps = $derived((app.operations || []).filter((o: any) => ["Failed", "Canceled"].includes(String(o.status))).slice(0, 3));
+  const resourcesTotal = $derived((app.tenantResources || []).length);
+  const resourceOkCount = $derived((app.tenantResources || []).filter((r: any) => String(r?.status?.provisioningState || "").toLowerCase() === "succeeded").length);
+  const resourceFailedCount = $derived((app.tenantResources || []).filter((r: any) => String(r?.status?.provisioningState || "").toLowerCase() === "failed").length);
+  const resourcePendingCount = $derived(Math.max(0, resourcesTotal - resourceOkCount - resourceFailedCount));
+  const servicesAccessible = $derived((app.sharedAccess || []).filter((a: any) => a && (a.canUse || a.canCreate || a.canConnect || a.canManageOwn)).length);
   function stateClass(item: any) {
     const s = String(item?.status?.provisioningState || "").toLowerCase();
     return s === "succeeded" ? "ok" : s === "failed" ? "danger" : "warn";
@@ -20,23 +25,38 @@
 
 <ScreenHeader eyebrow="Accueil" title={`Bonjour ${app.me?.name || app.me?.email || ""}`} description="Vue d'ensemble de la souscription active." actionLabel={canWrite ? "Créer une ressource" : ""} onaction={canWrite ? () => actions.navigate("/resources/new") : undefined} />
 
-<div class="panel panel-pad" style="margin-bottom:1rem">
+<section class="panel panel-pad" style="margin-bottom:1rem" aria-labelledby="overview-summary-title">
   <div class="section-head">
-    <div><p class="eyebrow">Périmètre actif</p><h2>{app.tenant?.name || "—"} › {app.subscription?.name || "—"}</h2></div>
-    <span class="tag">{app.projects.length} projet{app.projects.length === 1 ? "" : "s"} · {app.tenantResources.length} ressource{app.tenantResources.length === 1 ? "" : "s"}</span>
+    <div><p class="eyebrow">Périmètre actif</p><h2 id="overview-summary-title">Résumé de la souscription</h2></div>
+    <span class="tag">{app.tenant?.name || "—"} › {app.subscription?.name || "—"}</span>
   </div>
-  <div class="row">
-    <button class="btn" onclick={() => actions.navigate("/organization/projects")}>Voir les projets</button>
-    <button class="btn" onclick={() => actions.navigate("/resources")}>Explorer les ressources</button>
-    <button class="btn" onclick={() => actions.navigate("/platform/services")}>Services MiniCloud</button>
+  <div class="grid cols-3 summary-grid">
+    <div class="stat-card">
+      <span class="eyebrow">Ressources suivies</span>
+      <strong class="stat">{resourcesTotal}</strong>
+      <div class="row small muted"><span class="tag ok">{resourceOkCount} OK</span><span class="tag warn">{resourcePendingCount} en cours</span>{#if resourceFailedCount}<span class="tag danger">{resourceFailedCount} échec</span>{/if}</div>
+      <button class="link-btn small" onclick={() => actions.navigate("/resources")}>Explorer les ressources</button>
+    </div>
+    <div class="stat-card">
+      <span class="eyebrow">Opérations en échec</span>
+      <strong class={failedOps.length > 0 ? "stat danger" : "stat"}>{failedOps.length}</strong>
+      <div class="small muted">{failedOps.length ? "Une action est attendue." : "Aucune opération à traiter."}</div>
+      <button class="link-btn small" onclick={() => actions.navigate("/platform/activity")}>Voir l'activité</button>
+    </div>
+    <div class="stat-card">
+      <span class="eyebrow">Services accessibles</span>
+      <strong class="stat">{servicesAccessible}</strong>
+      <div class="small muted">{app.projects?.length || 0} projet{(app.projects?.length || 0) === 1 ? "" : "s"} dans la souscription</div>
+      <button class="link-btn small" onclick={() => actions.navigate("/platform/services")}>Services MiniCloud</button>
+    </div>
   </div>
-</div>
+</section>
 
 <ServiceAccessPanel {ctrl} />
 
 {#if failedOps.length}
   <div class="alert alert-error" role="alert" style="margin-bottom:1rem">
-    <strong>Opérations à traiter</strong>
+    <strong>À traiter · Opérations en échec</strong>
     <div class="stack" style="margin-top:.5rem">
       {#each failedOps as op}
         <div class="row"><span class="mono small">{op.kind}</span><span class="tag danger">{op.status}</span><button class="link-btn small" onclick={() => actions.navigate("/platform/activity")}>Voir l'activité</button></div>
