@@ -174,6 +174,10 @@ type Server struct {
 	// after its secret://platform/* secret is rotated; nil is a no-op for tests
 	// and unembedded deployments.
 	platformRedeployHook func(ctx context.Context, serviceID string) error
+
+	// platformSecretRotateHook overrides the per-ref rotate during platform
+	// secret rotation for tests; nil uses s.deps.Secrets.Rotate directly.
+	platformSecretRotateHook func(ctx context.Context, ref string, value []byte) error
 }
 type ctxKey string
 

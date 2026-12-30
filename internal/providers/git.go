@@ -273,6 +273,9 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 		}
 		if oidcDesired {
 			if gitOIDCManaged(spec.OIDC) {
+				if p.st == nil {
+					return domain.ResourceStatus{}, nil, nil, errors.New("git: store indisponible pour l'OIDC géré")
+				}
 				if _, err := p.st.EnsureGitClient(ctx, r.TenantUID); err != nil {
 					return domain.ResourceStatus{}, nil, nil, err
 				}

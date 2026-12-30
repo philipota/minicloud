@@ -38,13 +38,40 @@ func platformSecretRefsForService(serviceID string) []string {
 	}
 }
 
+// platformRotation captures the previous values of every rotated ref so the
+// handler can roll back atomically on a downstream failure.
+type platformRotation struct {
+	refs     []string
+	previous map[string][]byte
+	values   map[string]string
+	applied  []string
+}
+
+// rollbackPlatformRotation restores, best-effort, every already-rotated ref to
+// its previous value by rotating back. It returns the joined errors (nil when
+// every restore succeeded).
+func (s *Server) rollbackPlatformRotation(ctx context.Context, rot *platformRotation) error {
+	if rot == nil || s.deps.Secrets == nil {
+		return nil
+	}
+	var errs []error
+	for _, ref := range rot.applied {
+		if prev, ok := rot.previous[ref]; ok {
+			if _, err := s.deps.Secrets.Rotate(ctx, "", ref, prev); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // rotatePlatformSecretRefs rotates every secret://platform/* reference for a
-// service to a fresh strong value, one versioned write per ref. The refs are
-// rotated in full before any redeploy is triggered; on a partial failure the
-// refs already rotated stay rotated (they are independent platform secrets)
-// and the error is returned without redeploying. Secret values are never
-// returned or logged.
-func (s *Server) rotatePlatformSecretRefs(ctx context.Context, serviceID string) ([]string, error) {
+// service atomically: it captures the previous value of each ref, generates a
+// fresh value for each, then applies the rotations in one pass. On the first
+// failure it rolls back the refs already rotated and returns the error, so no
+// mixed KeyVault state is left behind. Secret values are never returned or
+// logged.
+func (s *Server) rotatePlatformSecretRefs(ctx context.Context, serviceID string) (*platformRotation, error) {
 	refs := platformSecretRefsForService(serviceID)
 	if len(refs) == 0 {
 		return nil, errors.New("service plateforme non embarqué")
@@ -52,18 +79,34 @@ func (s *Server) rotatePlatformSecretRefs(ctx context.Context, serviceID string)
 	if s.deps.Secrets == nil {
 		return nil, errors.New("secret store indisponible")
 	}
-	rotated := make([]string, 0, len(refs))
+	rot := &platformRotation{refs: refs, previous: map[string][]byte{}, values: map[string]string{}}
 	for _, ref := range refs {
+		raw, err := s.deps.Secrets.Reveal(ctx, "", ref)
+		if err != nil {
+			return nil, err
+		}
+		rot.previous[ref] = raw
 		value, err := randomPlatformSecret()
 		if err != nil {
-			return rotated, err
+			return nil, err
 		}
-		if _, err := s.deps.Secrets.Rotate(ctx, "", ref, []byte(value)); err != nil {
-			return rotated, err
-		}
-		rotated = append(rotated, ref)
+		rot.values[ref] = value
 	}
-	return rotated, nil
+	rotate := s.platformSecretRotateHook
+	if rotate == nil {
+		rotate = func(rctx context.Context, ref string, value []byte) error {
+			_, err := s.deps.Secrets.Rotate(rctx, "", ref, value)
+			return err
+		}
+	}
+	for _, ref := range refs {
+		if err := rotate(ctx, ref, []byte(rot.values[ref])); err != nil {
+			_ = s.rollbackPlatformRotation(ctx, rot)
+			return nil, err
+		}
+		rot.applied = append(rot.applied, ref)
+	}
+	return rot, nil
 }
 
 func randomPlatformSecret() (string, error) {
@@ -74,9 +117,25 @@ func randomPlatformSecret() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
+// redeployPlatform redeploys an embedded platform pod after its secrets are
+// rotated. Production wiring goes through the shared-services runtime; a
+// test seam (platformRedeployHook) takes precedence when set. It fails closed
+// when no redeploy capability is wired.
+func (s *Server) redeployPlatform(ctx context.Context, serviceID string) error {
+	if s.platformRedeployHook != nil {
+		return s.platformRedeployHook(ctx, serviceID)
+	}
+	if s.deps.SharedServices != nil {
+		return s.deps.SharedServices.RedeployPlatform(ctx, serviceID)
+	}
+	return errors.New("plateforme non embarquée")
+}
+
 // handlePlatformServiceRotateSecret rotates the embedded platform pod's
-// KeyVault secrets and redeploys the pod. It is authenticated and requires
-// settings-management permission; no unauthenticated mutation is possible.
+// KeyVault secrets and redeploys the pod atomically. It is authenticated and
+// requires settings-management permission; no unauthenticated mutation is
+// possible. A rotation or redeploy failure rolls the secrets back and returns
+// an error with no success audit.
 func (s *Server) handlePlatformServiceRotateSecret(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.sharedAdminPrincipal(w, r, rbac.ActionSettingsManage)
 	if !ok {
@@ -88,21 +147,20 @@ func (s *Server) handlePlatformServiceRotateSecret(w http.ResponseWriter, r *htt
 		writeErr(w, 404, "not_found", "service plateforme non embarqué", nil)
 		return
 	}
-	rotated, err := s.rotatePlatformSecretRefs(r.Context(), serviceID)
+	rot, err := s.rotatePlatformSecretRefs(r.Context(), serviceID)
 	if err != nil {
 		writeErr(w, 500, "internal_error", "rotation des secrets plateforme impossible", nil)
 		return
 	}
-	if s.platformRedeployHook != nil {
-		if err := s.platformRedeployHook(r.Context(), serviceID); err != nil {
-			writeErr(w, 502, "upstream_error", "redéploiement du service plateforme impossible", nil)
-			return
-		}
+	if err := s.redeployPlatform(r.Context(), serviceID); err != nil {
+		_ = s.rollbackPlatformRotation(r.Context(), rot)
+		writeErr(w, 502, "upstream_error", "redéploiement du service plateforme impossible", nil)
+		return
 	}
 	s.record(r, p, p.TenantUID, "", "platform.secrets.rotate", serviceID, "platform_service", "Succeeded", map[string]any{
-		"service": serviceID, "rotated": len(rotated),
+		"service": serviceID, "rotated": len(rot.applied),
 	})
 	writeJSON(w, 200, map[string]any{
-		"service": serviceID, "rotated": len(rotated), "restarted": s.platformRedeployHook != nil,
+		"service": serviceID, "rotated": len(rot.applied), "restarted": true,
 	})
 }

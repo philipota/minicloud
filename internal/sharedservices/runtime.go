@@ -34,6 +34,11 @@ type RuntimeConfig struct {
 // renders accounts, tokens or keys in errors.
 type Runtime struct {
 	adapters map[string]Adapter
+
+	// PlatformRedeploy re-deploys an embedded platform pod and refreshes its
+	// adapter after the pod's secret://platform/* secrets are rotated. It is
+	// wired by the bootstrap layer and nil when no platform is embedded here.
+	PlatformRedeploy func(ctx context.Context, serviceID string) error
 }
 
 // NewRuntime builds the configured adapters. A service is instantiated when
@@ -160,6 +165,33 @@ func (r *Runtime) Adapter(serviceID string) (Adapter, bool) {
 func (r *Runtime) Configured(serviceID string) bool {
 	_, ok := r.Adapter(serviceID)
 	return ok
+}
+
+// SetAdapter replaces the adapter for serviceID. It is used to refresh an
+// embedded platform adapter after its secrets are rotated and the pod
+// redeployed. A nil adapter or a service ID that does not match the adapter's
+// own ServiceID is ignored.
+func (r *Runtime) SetAdapter(serviceID string, adapter Adapter) {
+	if r == nil || adapter == nil {
+		return
+	}
+	serviceID = strings.TrimSpace(serviceID)
+	if serviceID == "" || strings.TrimSpace(adapter.ServiceID()) != serviceID {
+		return
+	}
+	r.adapters[serviceID] = adapter
+}
+
+// RedeployPlatform redeploys the embedded platform pod for serviceID and
+// refreshes its adapter so freshly rotated secrets are picked up. It fails
+// closed with a clear error when no redeploy capability is wired for the
+// service (no embedded platform).
+func (r *Runtime) RedeployPlatform(ctx context.Context, serviceID string) error {
+	serviceID = strings.TrimSpace(serviceID)
+	if r == nil || r.PlatformRedeploy == nil {
+		return fmt.Errorf("plateforme %q non embarquée", serviceID)
+	}
+	return r.PlatformRedeploy(ctx, serviceID)
 }
 
 func (r *Runtime) adapterFor(account domain.SharedServiceAccount) (Adapter, error) {
