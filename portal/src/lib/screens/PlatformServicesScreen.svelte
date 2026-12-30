@@ -4,7 +4,7 @@
   import VpnPeerList from "../components/VpnPeerList.svelte";
   import ServiceAccessPanel from "../components/ServiceAccessPanel.svelte";
   import Pagination from "../components/Pagination.svelte";
-  import { normalizeWireGuardConfig, validateWireGuardConfig, wireGuardQrSvg } from "../wireguard";
+  import { normalizeWireGuardConfig, validateWireGuardConfig, wireGuardConfigFilename as wireGuardFilename, wireGuardQrSvg } from "../wireguard";
   import {
     buildMeetCreatePayload,
     buildMeetEditDraft,
@@ -869,6 +869,11 @@
                   {#if vpnConfigError}
                     <p class="small" style="color:var(--danger);margin-top:.75rem">Configuration WireGuard invalide : {vpnConfigError}. Le QR code et le téléchargement sont désactivés pour éviter une connexion incorrecte.</p>
                   {:else}
+                    <div class="alert small" role="note" style="margin-top:.75rem">
+                      <strong>Fedora / GNOME :</strong> Paramètres → Réseau → VPN → Importer depuis un fichier, ou
+                      <code class="mono">sudo nmcli connection import type wireguard file ~/Downloads/${wireGuardFilename(app.vpnPeerConfig, app.tenant?.name || "")}</code>.
+                      Le nom doit rester court avant <code>.conf</code> ; si le navigateur ajoute <code>(1)</code>, renommez le fichier.
+                    </div>
                     <div class="vpn-config-grid" style="margin-top:.75rem">
                       <div>
                         <div class="vpn-qr-image" role="img" aria-label="QR code de configuration WireGuard">{@html vpnQrSvg}</div>

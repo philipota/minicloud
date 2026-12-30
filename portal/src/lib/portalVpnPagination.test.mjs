@@ -30,6 +30,8 @@ test("Sidebar, dedicated VPN screen and PlatformServices expose VPN safely", () 
   assert.ok(vpn.includes("isUser && vpnAccess?.canConnect"), "create/manage UI must be hidden for non-user principals");
   assert.ok(vpn.includes("liés aux comptes utilisateur") || vpn.includes("comptes utilisateur"), "VpnScreen missing clear service principal message");
   assert.ok(vpn.includes("Mes pairs personnels") && vpn.includes("Télécharger .conf") && vpn.includes("QR code"), "VpnScreen missing peer/config/QR UI");
+  assert.ok(vpn.includes("nmcli connection import type wireguard file") && vpn.includes("wireGuardFilename"), "VpnScreen missing Fedora WireGuard import help");
+  assert.ok(services.includes("nmcli connection import type wireguard file"), "PlatformServices must show Fedora WireGuard import help");
   assert.ok(vpn.includes("actions.loadVpn"), "VpnScreen must lazy-load VPN data");
   assert.ok(services.includes("actions.selectPlatformService"), "PlatformServices must sync ?service= in URL");
   assert.ok(services.includes('actions.navigate("/vpn")'), "PlatformServices must link to /vpn");
