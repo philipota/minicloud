@@ -112,7 +112,10 @@ Limites honnêtes :
 Les services partagés `gotify` et `ntfy` projettent les comptes utilisateurs du
 registre vers les backends de notification. Gotify utilise OIDC natif
 (`GOTIFY_OIDC_*`, claim `uid` = UID principal MiniCloud, groupe admin `admins`,
-lien par nom d'utilisateur). ntfy 2.14 n'a pas d'OIDC natif : MiniCloud fournit
+lien par nom d'utilisateur). L'application OIDC Gotify autorise à la fois le
+callback web `https://gotify.<domaine>/auth/oidc/callback` et le callback natif
+Android `gotify://oidc/callback` (schéma custom strictement whitelisté côté
+MiniCloud Identity). ntfy 2.14 n'a pas d'OIDC natif : MiniCloud fournit
 un SSO centralisé via la session du portail (`GET .../shared-services/ntfy/sso`)
 qui réutilise/crée un jeton web caché pour le compte ntfy fédéré, puis redirige
 vers `https://ntfy.<domaine>/sso#user=…&token=…&topic=…`. Une passerelle Caddy

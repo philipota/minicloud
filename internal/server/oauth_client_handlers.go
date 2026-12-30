@@ -97,10 +97,45 @@ func validateRedirectURI(raw string) bool {
 		return err == nil && u.Fragment == "" && u.Host == ""
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || u.Fragment != "" || u.User != nil {
+	if err != nil || u.Fragment != "" || u.User != nil {
 		return false
 	}
-	return u.Scheme == "https" || u.Scheme == "http"
+	switch strings.ToLower(u.Scheme) {
+	case "https", "http":
+		return u.Host != ""
+	default:
+		return validNativeRedirectURI(raw)
+	}
+}
+
+// validNativeRedirectURI accepts exact custom-scheme callbacks used by mobile
+// applications (for example gotify://oidc/callback), while rejecting dangerous
+// or malformed schemes. The OAuth client must still register the exact URI.
+func validNativeRedirectURI(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme == "" || u.Fragment != "" || u.User != nil {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme == "http" || scheme == "https" {
+		return false
+	}
+	switch scheme {
+	case "javascript", "data", "file", "vbscript", "blob", "about", "mailto", "tel", "sms":
+		return false
+	}
+	for i, r := range scheme {
+		if i == 0 {
+			if r < 'a' || r > 'z' {
+				return false
+			}
+			continue
+		}
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '+' && r != '-' && r != '.' {
+			return false
+		}
+	}
+	return u.Host != "" || u.Path != ""
 }
 
 func validateAppScopes(scopes []string) ([]string, error) {

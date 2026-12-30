@@ -85,14 +85,18 @@ func (s *Server) identityRedirectAllowed(r *http.Request, raw string) bool {
 
 func validRegisteredRedirect(raw string) bool {
 	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || u.Fragment != "" || u.User != nil {
+	if err != nil || u.Fragment != "" || u.User != nil {
 		return false
 	}
-	if u.Scheme == "https" {
-		return true
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return u.Host != ""
+	case "http":
+		host := strings.ToLower(u.Hostname())
+		return u.Host != "" && (host == "localhost" || host == "127.0.0.1" || host == "::1")
+	default:
+		return validNativeRedirectURI(raw)
 	}
-	host := strings.ToLower(u.Hostname())
-	return u.Scheme == "http" && (host == "localhost" || host == "127.0.0.1" || host == "::1")
 }
 
 func (s *Server) clientAllowsRedirect(client domain.OAuthClient, r *http.Request, raw string) bool {
