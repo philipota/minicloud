@@ -3,8 +3,10 @@ package keyvault
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -18,6 +20,24 @@ import (
 // metadata rows or logs.
 func keyMaterialRef(vaultUID, name, version string) string {
 	return "key://" + vaultUID + "/" + name + "@" + version
+}
+
+// TransitBackend is the subset of the MiniCloud transit service used by the Key
+// Vault data plane for symmetric key operations. Implementations must not log
+// or include plaintext, ciphertext or key material in returned errors.
+type TransitBackend interface {
+	CreateKey(ctx context.Context, tenantUID, name string, keySize int) error
+	DeleteKey(ctx context.Context, tenantUID, name string) error
+	Encrypt(ctx context.Context, tenantUID, name string, plaintext []byte) ([]byte, error)
+	Decrypt(ctx context.Context, tenantUID, name string, ciphertext []byte) ([]byte, error)
+}
+
+// transitKeyName derives a deterministic, transit-safe key name for a persisted
+// Key Vault key version, so the transit backend can resolve the same material
+// across instances and restarts.
+func transitKeyName(vaultUID, name, version string) string {
+	sum := sha256.Sum256([]byte(vaultUID + "\x00" + name + "\x00" + version))
+	return "kvk-" + hex.EncodeToString(sum[:16])
 }
 
 func keyBaseURL(baseURL string) string {
@@ -144,10 +164,11 @@ func (r *DBRepository) GetKeyVersion(ctx context.Context, tenantUID, vaultUID, v
 	return keyBundleFromMeta(baseURL, meta), nil
 }
 
-// PutKeyVersion generates a new key version, seals its material in the central
-// secrets table and persists its metadata atomically. Symmetric oct keys are
-// generated in-process; RSA/EC keys are refused explicitly in v1 (no silent
-// success for unsupported key types).
+// PutKeyVersion generates a new key version and persists its metadata. Symmetric
+// oct keys are generated in-process; RSA/EC keys are refused explicitly in v1
+// (no silent success for unsupported key types). When a transit backend is
+// configured, the symmetric material is owned by transit and no key material is
+// sealed in the central secrets table.
 func (r *DBRepository) PutKeyVersion(ctx context.Context, tenantUID, vaultUID, vaultName, baseURL, name string, params KeyCreateParameters) (*KeyBundle, error) {
 	if err := validateName(name); err != nil {
 		return nil, err
@@ -188,16 +209,11 @@ func (r *DBRepository) PutKeyVersion(ctx context.Context, tenantUID, vaultUID, v
 		return nil, err
 	}
 
-	var material []byte
 	switch kty {
 	case "oct":
 		nbytes := keySize / 8
 		if nbytes != 16 && nbytes != 24 && nbytes != 32 {
 			return nil, NewError(http.StatusBadRequest, ErrorCodeBadParameter, "key_size is invalid")
-		}
-		material = make([]byte, nbytes)
-		if _, err := rand.Read(material); err != nil {
-			return nil, NewError(http.StatusInternalServerError, ErrorCodeInternalError, "key generation failed")
 		}
 	default:
 		// RSA/EC key material is not implemented in v1; refuse explicitly rather
@@ -224,6 +240,24 @@ func (r *DBRepository) PutKeyVersion(ctx context.Context, tenantUID, vaultUID, v
 		Nbf:        nbf,
 		Exp:        exp,
 		Tags:       cloneTags(params.Tags),
+	}
+
+	if r.transit != nil {
+		if keySize != 128 && keySize != 256 {
+			return nil, NewError(http.StatusBadRequest, ErrorCodeBadParameter, "key_size is not supported by the transit backend")
+		}
+		if err := r.transit.CreateKey(ctx, tenantUID, transitKeyName(vaultUID, name, version), keySize); err != nil {
+			return nil, mapKeyBackendError(err)
+		}
+		if err := r.st.CreateKeyVaultKeyVersion(ctx, meta); err != nil {
+			return nil, mapKeyBackendError(err)
+		}
+		return keyBundleFromMeta(baseURL, meta), nil
+	}
+
+	material := make([]byte, keySize/8)
+	if _, err := rand.Read(material); err != nil {
+		return nil, NewError(http.StatusInternalServerError, ErrorCodeInternalError, "key generation failed")
 	}
 	materialSecret, err := r.sec.SealSecret(ctx, tenantUID, vaultUID, keyMaterialRef(vaultUID, name, version), material)
 	if err != nil {
@@ -293,7 +327,7 @@ func (r *DBRepository) DeleteKeyVersion(ctx context.Context, tenantUID, vaultUID
 			return nil, mapKeyBackendError(err)
 		}
 	} else {
-		if err := r.sec.Delete(ctx, tenantUID, keyMaterialRef(vaultUID, name, meta.Version)); err != nil {
+		if err := r.deleteKeyValue(ctx, tenantUID, vaultUID, name, meta.Version); err != nil {
 			return nil, mapKeyBackendError(err)
 		}
 		if err := r.st.DeleteKeyVaultKeyVersion(ctx, tenantUID, vaultUID, name, version); err != nil {
@@ -308,13 +342,20 @@ func (r *DBRepository) DeleteKeyVersion(ctx context.Context, tenantUID, vaultUID
 	return out, nil
 }
 
+func (r *DBRepository) deleteKeyValue(ctx context.Context, tenantUID, vaultUID, name, version string) error {
+	if r.transit != nil {
+		return r.transit.DeleteKey(ctx, tenantUID, transitKeyName(vaultUID, name, version))
+	}
+	return r.sec.Delete(ctx, tenantUID, keyMaterialRef(vaultUID, name, version))
+}
+
 func (r *DBRepository) deleteKeyValues(ctx context.Context, tenantUID, vaultUID, name string) error {
 	rows, err := r.st.ListKeyVaultKeyVersions(ctx, tenantUID, vaultUID, name)
 	if err != nil {
 		return err
 	}
 	for _, row := range rows {
-		if err := r.sec.Delete(ctx, tenantUID, keyMaterialRef(vaultUID, name, row.Version)); err != nil {
+		if err := r.deleteKeyValue(ctx, tenantUID, vaultUID, name, row.Version); err != nil {
 			return err
 		}
 	}
@@ -323,20 +364,33 @@ func (r *DBRepository) deleteKeyValues(ctx context.Context, tenantUID, vaultUID,
 
 // DeleteVaultKeys removes all key metadata and key material for a vault.
 func (r *DBRepository) DeleteVaultKeys(ctx context.Context, tenantUID, vaultUID string) error {
-	if err := r.st.DeleteKeyVaultKeysForVault(ctx, tenantUID, vaultUID); err != nil {
-		return err
-	}
-	prefix := "key://" + vaultUID + "/"
-	rows, err := r.st.ListSecrets(ctx)
-	if err != nil {
-		return err
-	}
-	for _, row := range rows {
-		if row.TenantUID == tenantUID && strings.HasPrefix(row.Ref, prefix) {
-			_ = r.sec.Delete(ctx, tenantUID, row.Ref)
+	if r.transit != nil {
+		keys, err := r.st.ListKeyVaultKeys(ctx, tenantUID, vaultUID)
+		if err != nil {
+			return err
+		}
+		for _, key := range keys {
+			versions, err := r.st.ListKeyVaultKeyVersions(ctx, tenantUID, vaultUID, key.Name)
+			if err != nil {
+				continue
+			}
+			for _, v := range versions {
+				_ = r.transit.DeleteKey(ctx, tenantUID, transitKeyName(vaultUID, key.Name, v.Version))
+			}
+		}
+	} else {
+		prefix := "key://" + vaultUID + "/"
+		rows, err := r.st.ListSecrets(ctx)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			if row.TenantUID == tenantUID && strings.HasPrefix(row.Ref, prefix) {
+				_ = r.sec.Delete(ctx, tenantUID, row.Ref)
+			}
 		}
 	}
-	return nil
+	return r.st.DeleteKeyVaultKeysForVault(ctx, tenantUID, vaultUID)
 }
 
 // ---------------------------------------------------------------------------
@@ -613,9 +667,14 @@ type RepositoryKeyBackend struct {
 	vaultUID  string
 }
 
-// NewKeyBackend returns a KeyBackend bound to a tenant+vault that reads key
-// material persisted by the repository.
-func (r *DBRepository) NewKeyBackend(tenantUID, vaultUID string) *RepositoryKeyBackend {
+// NewKeyBackend returns a KeyBackend bound to a tenant+vault that performs key
+// operations on persisted keys. When a transit backend is configured it
+// delegates symmetric/wrap operations to transit; otherwise it reads sealed key
+// material from the canonical repository and uses AES-GCM in-process.
+func (r *DBRepository) NewKeyBackend(tenantUID, vaultUID string) KeyBackend {
+	if r.transit != nil {
+		return &TransitKeyBackend{transit: r.transit, tenantUID: tenantUID, vaultUID: vaultUID}
+	}
 	return &RepositoryKeyBackend{repo: r, tenantUID: tenantUID, vaultUID: vaultUID}
 }
 
@@ -672,4 +731,58 @@ func (b *RepositoryKeyBackend) UnwrapKey(ctx context.Context, ref KeyRef, alg st
 		return nil, err
 	}
 	return openAESGCM(material, alg, wrapped)
+}
+
+// TransitKeyBackend implements KeyBackend by delegating symmetric key
+// operations (encrypt/decrypt/wrapKey/unwrapKey) to the configured transit
+// backend. Key material is owned by transit; RSA/EC sign/verify are refused
+// explicitly.
+type TransitKeyBackend struct {
+	transit   TransitBackend
+	tenantUID string
+	vaultUID  string
+}
+
+func (b *TransitKeyBackend) name(ref KeyRef) string {
+	return transitKeyName(b.vaultUID, ref.Name, ref.Version)
+}
+
+func (b *TransitKeyBackend) CreateKey(context.Context, KeyCreateRequest) (KeyPublicMaterial, error) {
+	return KeyPublicMaterial{}, ErrUnsupportedAlgorithm
+}
+
+func (b *TransitKeyBackend) Encrypt(ctx context.Context, ref KeyRef, _ string, plaintext []byte) ([]byte, error) {
+	if b == nil || b.transit == nil {
+		return nil, errors.New("key backend unavailable")
+	}
+	return b.transit.Encrypt(ctx, b.tenantUID, b.name(ref), plaintext)
+}
+
+func (b *TransitKeyBackend) Decrypt(ctx context.Context, ref KeyRef, _ string, ciphertext []byte) ([]byte, error) {
+	if b == nil || b.transit == nil {
+		return nil, errors.New("key backend unavailable")
+	}
+	return b.transit.Decrypt(ctx, b.tenantUID, b.name(ref), ciphertext)
+}
+
+func (b *TransitKeyBackend) Sign(context.Context, KeyRef, string, []byte) ([]byte, error) {
+	return nil, ErrUnsupportedAlgorithm
+}
+
+func (b *TransitKeyBackend) Verify(context.Context, KeyRef, string, []byte, []byte) (bool, error) {
+	return false, ErrUnsupportedAlgorithm
+}
+
+func (b *TransitKeyBackend) WrapKey(ctx context.Context, ref KeyRef, _ string, keyMaterial []byte) ([]byte, error) {
+	if b == nil || b.transit == nil {
+		return nil, errors.New("key backend unavailable")
+	}
+	return b.transit.Encrypt(ctx, b.tenantUID, b.name(ref), keyMaterial)
+}
+
+func (b *TransitKeyBackend) UnwrapKey(ctx context.Context, ref KeyRef, _ string, wrapped []byte) ([]byte, error) {
+	if b == nil || b.transit == nil {
+		return nil, errors.New("key backend unavailable")
+	}
+	return b.transit.Decrypt(ctx, b.tenantUID, b.name(ref), wrapped)
 }

@@ -69,6 +69,7 @@ type DBRepository struct {
 
 	nowFunc     func() time.Time
 	certBackend CertificateBackend
+	transit     TransitBackend
 }
 
 // NewDBRepository builds a canonical repository over st and sec.
@@ -81,6 +82,16 @@ func NewDBRepository(st *store.Store, sec *secrets.Service) *DBRepository {
 func (r *DBRepository) SetCertificateBackend(backend CertificateBackend) {
 	if r != nil && backend != nil {
 		r.certBackend = backend
+	}
+}
+
+// SetTransit overrides the symmetric/wrap key operation backend so that
+// Encrypt/Decrypt/WrapKey/UnwrapKey delegate to the MiniCloud transit service
+// instead of the in-process AES-GCM backend. When nil, the in-process backend
+// that seals key material under key:// refs is used.
+func (r *DBRepository) SetTransit(backend TransitBackend) {
+	if r != nil && backend != nil {
+		r.transit = backend
 	}
 }
 

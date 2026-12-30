@@ -76,6 +76,12 @@ func (s *Server) ensureKeyVaultRepo() (*keyvault.DBRepository, error) {
 	defer state.mu.Unlock()
 	if state.repo == nil {
 		state.repo = keyvault.NewDBRepository(s.deps.Store, s.deps.Secrets)
+		if s.pki != nil {
+			state.repo.SetCertificateBackend(newPKICertificateBackend(s.pki))
+		}
+		if s.deps.Transit != nil {
+			state.repo.SetTransit(newTransitKeyBackend(s.deps.Transit))
+		}
 		if _, err := keyvault.MigrateKeyVaultSnapshots(context.Background(), state.repo, s.cfg.StateDir); err != nil {
 			state.initErr = err
 		}
