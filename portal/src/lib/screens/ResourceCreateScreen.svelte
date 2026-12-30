@@ -1,5 +1,6 @@
 <script lang="ts">
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import FilterSelect from "../components/FilterSelect.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -17,6 +18,13 @@
   const selected = $derived((app.catalog || []).find((rt: any) => rt.provider === provider && rt.kind === type));
   const plans = $derived(selected?.plans || []);
   const groups = $derived((app.allGroups || []).filter((g: any) => g.project === project || g.projectUid === project));
+  const typeOptions = $derived((app.catalog || []).map((rt: any) => ({
+    value: `${rt.provider}/${rt.kind}`,
+    label: `${rt.name} · ${rt.service || rt.provider} v${rt.serviceVersion || "2026.1"}`,
+    keywords: `${rt.provider} ${rt.kind} ${rt.service || ""} ${rt.description || ""}`,
+  })));
+  const projectOptions = $derived((app.projects || []).map((p: any) => ({ value: p.name, label: p.name, keywords: p.uid || "" })));
+  const groupOptions = $derived(groups.map((g: any) => ({ value: g.name, label: g.name, keywords: `${g.uid || ""} ${g.project || ""}` })));
   $effect(() => {
     if (!provider && app.catalog?.length) {
       const rt = app.catalog[0];
@@ -27,11 +35,12 @@
     if (!project && app.projects?.length) project = app.projects[0].name;
     if ((!group || !groups.some((g: any) => g.name === group)) && groups.length) group = groups[0].name;
   });
-  function selectType(e: Event) {
-    const value = (e.currentTarget as HTMLSelectElement).value;
-    const idx = value.indexOf("/");
-    provider = value.slice(0, idx);
-    type = value.slice(idx + 1);
+  function selectType(value: any) {
+    const next = String(value || "");
+    const idx = next.indexOf("/");
+    if (idx < 0) return;
+    provider = next.slice(0, idx);
+    type = next.slice(idx + 1);
     const rt = (app.catalog || []).find((x: any) => x.provider === provider && x.kind === type);
     plan = rt?.plans?.[0]?.name || "small";
   }
@@ -62,14 +71,12 @@
 <form class="panel panel-pad form-grid" onsubmit={submit} style="max-width:760px">
   <div class="field">
     <label for="res-type">Type de ressource</label>
-    <select id="res-type" class="input" value={`${provider}/${type}`} onchange={selectType}>
-      {#each app.catalog || [] as rt}<option value={`${rt.provider}/${rt.kind}`}>{rt.name} · {rt.service || rt.provider} v{rt.serviceVersion || "2026.1"}</option>{/each}
-    </select>
+    <FilterSelect id="res-type" ariaLabel="Type de ressource" placeholder="Choisir un type…" value={`${provider}/${type}`} options={typeOptions} onchange={selectType} />
     {#if selected?.description}<p class="muted small">{selected.description}</p>{/if}
   </div>
   <div class="grid cols-2">
-    <div class="field"><label for="res-project">Projet</label><select id="res-project" class="input" bind:value={project}>{#each app.projects || [] as p}<option value={p.name}>{p.name}</option>{/each}</select></div>
-    <div class="field"><label for="res-group">Groupe de ressources</label><select id="res-group" class="input" bind:value={group}>{#each groups as g}<option value={g.name}>{g.name}</option>{/each}</select></div>
+    <div class="field"><label for="res-project">Projet</label><FilterSelect id="res-project" ariaLabel="Projet" placeholder="Sélectionner un projet" bind:value={project} options={projectOptions} /></div>
+    <div class="field"><label for="res-group">Groupe de ressources</label><FilterSelect id="res-group" ariaLabel="Groupe de ressources" placeholder="Sélectionner un groupe" bind:value={group} options={groupOptions} /></div>
     <div class="field"><label for="res-name">Nom</label><input id="res-name" class="input mono" bind:value={name} required placeholder="orders" /></div>
     <div class="field"><label for="res-plan">Plan</label><select id="res-plan" class="input" bind:value={plan}>{#each plans as p}<option value={p.name}>{p.name}</option>{/each}</select></div>
     <div class="field"><label for="res-exposure">Exposition</label><select id="res-exposure" class="input" bind:value={exposure}>

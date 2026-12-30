@@ -178,7 +178,7 @@ func (s *Server) identitySessionFromRequest(r *http.Request) (*auth.WebSession, 
 				principal, perr := s.deps.Store.GetPrincipal(r.Context(), sess.Principal.UID)
 				if perr != nil || principal.Disabled || sess.SecurityStamp != principal.SecurityStamp {
 					s.webSessions.Delete(c.Value)
-					return nil, false
+					continue
 				}
 				sess.Principal = auth.Principal{UID: principal.UID, TenantUID: principal.TenantUID, Kind: principal.Kind, Subject: principal.Subject, Email: principal.Email, Name: principal.Name, Groups: principal.Groups, SecurityStamp: principal.SecurityStamp}
 				return sess, true
@@ -255,8 +255,13 @@ footer { color: #6f84a4; font-size: .72rem; text-align: center; }
     <button type="submit">Se connecter</button>
     {{end}}
   </form>
+  {{if not .MFARequired}}
+  <button type="button" id="passkey-login" class="secondary">Se connecter avec une passkey</button>
+  <div id="passkey-error" class="alert" role="alert" hidden></div>
+  {{end}}
   <footer>MiniCloud Identity · service d'identité partagé de la plateforme MiniCloud</footer>
 </main>
+<script src="/identity/assets/identity-auth.js" defer></script>
 </body>
 </html>`))
 
@@ -438,8 +443,19 @@ func (s *Server) handleIdentityAuthorize(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	confidential := !client.Public
+	promptHas := func(want string) bool {
+		for _, item := range strings.Fields(strings.ToLower(prompt)) {
+			if item == want {
+				return true
+			}
+		}
+		return false
+	}
 	issueOrConsent := func(principal auth.Principal) {
-		consentAction := strings.TrimSpace(r.FormValue("consent_action"))
+		consentAction := ""
+		if r.Method == http.MethodPost {
+			consentAction = strings.TrimSpace(r.PostFormValue("consent_action"))
+		}
 		if consentAction == "deny" {
 			loc, err := redirectWithOAuthError(redirectURI, "access_denied", state)
 			if err != nil {
@@ -454,6 +470,17 @@ func (s *Server) handleIdentityAuthorize(w http.ResponseWriter, r *http.Request)
 		if !client.Trusted && consentAction != "allow" {
 			granted, _ := s.deps.Store.GetOAuthConsent(r.Context(), ten.UID, principal.UID, client.ClientID)
 			if !auth.HasAllScopes(granted, scopes) {
+				if promptHas("none") {
+					loc, err := redirectWithOAuthError(redirectURI, "consent_required", state)
+					if err != nil {
+						http.Error(w, "redirect_uri invalide", http.StatusBadRequest)
+						return
+					}
+					// loc est construit par redirectWithOAuthError sur le redirect_uri validé du client.
+					// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
+					http.Redirect(w, r, loc, http.StatusFound)
+					return
+				}
 				s.renderConsent(w, 200, ten, client, r, scopes)
 				return
 			}
@@ -475,9 +502,23 @@ func (s *Server) handleIdentityAuthorize(w http.ResponseWriter, r *http.Request)
 		// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 		http.Redirect(w, r, loc, http.StatusFound)
 	}
-	if r.Method == http.MethodGet && prompt != "login" {
+	if r.Method == http.MethodGet {
+		// Reuse the central MiniCloud session for external OIDC applications even
+		// when a client sends prompt=login (Gotify v3 defaults to it). The user
+		// should never re-authenticate just because an application opened SSO.
 		if sess, ok := s.identitySessionFromRequest(r); ok && sess.Principal.TenantUID == ten.UID && sess.Principal.Kind == "user" {
 			issueOrConsent(sess.Principal)
+			return
+		}
+		if promptHas("none") {
+			loc, err := redirectWithOAuthError(redirectURI, "login_required", state)
+			if err != nil {
+				errorPage(400, "redirect_uri invalide.")
+				return
+			}
+			// loc est construit par redirectWithOAuthError sur le redirect_uri validé du client.
+			// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
+			http.Redirect(w, r, loc, http.StatusFound)
 			return
 		}
 	}
@@ -527,7 +568,7 @@ func (s *Server) handleIdentityAuthorize(w http.ResponseWriter, r *http.Request)
 		issueOrConsent(principal)
 		return
 	}
-	if strings.TrimSpace(r.FormValue("consent_action")) != "" {
+	if r.Method == http.MethodPost && strings.TrimSpace(r.PostFormValue("consent_action")) != "" {
 		sess, ok := s.identitySessionFromRequest(r)
 		if !ok || sess.Principal.TenantUID != ten.UID || sess.Principal.Kind != "user" {
 			errorPage(401, "Session expirée, reconnectez-vous.")
@@ -662,6 +703,12 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 401, "invalid_client", "application cliente inconnue", nil)
 			return
 		}
+		if !client.Public {
+			if aerr := s.authenticateOAuthClient(r, client, clientSecret, issuer); aerr != nil {
+				writeErr(w, 401, "invalid_client", "authentification client requise", nil)
+				return
+			}
+		}
 		code := strings.TrimSpace(r.FormValue("code"))
 		redirectURI := strings.TrimSpace(r.FormValue("redirect_uri"))
 		verifier := strings.TrimSpace(r.FormValue("code_verifier"))
@@ -669,12 +716,6 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeErr(w, 400, "invalid_grant", err.Error(), nil)
 			return
-		}
-		if !client.Public {
-			if aerr := s.authenticateOAuthClient(r, client, clientSecret, issuer); aerr != nil {
-				writeErr(w, 401, "invalid_client", "authentification client requise", nil)
-				return
-			}
 		}
 		scopes := auth.NormalizeScopes(item.Scope)
 		if groups, gerr := s.deps.Store.EffectiveGroups(r.Context(), ten.UID, item.Principal.UID); gerr == nil {

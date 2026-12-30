@@ -357,7 +357,8 @@ func (s *Server) handleSharedNotifyMe(w http.ResponseWriter, r *http.Request) {
 	if req.Service == sharedservices.ServiceGotify {
 		ssoURL := ""
 		if base != "" {
-			ssoURL = base + "/auth/oidc/login"
+			// Gotify v3 rejects /auth/oidc/login without a client name.
+			ssoURL = base + "/auth/oidc/login?" + url.Values{"name": {"MiniCloud"}}.Encode()
 		}
 		resp["ssoSupported"] = true
 		resp["ssoUrl"] = ssoURL
@@ -431,6 +432,63 @@ func (s *Server) handleSharedNotifyNtfySSO(w http.ResponseWriter, r *http.Reques
 	}.Encode()
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, base+"/sso#"+fragment, http.StatusFound)
+}
+
+func (s *Server) handleSharedApplicationPassword(w http.ResponseWriter, r *http.Request) {
+	switch strings.TrimSpace(r.PathValue("service")) {
+	case "chat":
+		s.handleSharedChatCredential(w, r)
+	case "gotify", "ntfy":
+		s.handleSharedNotifyApplicationPassword(w, r)
+	default:
+		writeErr(w, http.StatusNotFound, "not_found", "service sans mot de passe applicatif", nil)
+	}
+}
+
+func (s *Server) handleSharedNotifyApplicationPassword(w http.ResponseWriter, r *http.Request) {
+	req, ok := s.sharedNotifyRequestContext(w, r)
+	if !ok {
+		return
+	}
+	unlock := s.lockSharedNotifyState(sharedNotifyStateRef(req.Service, req.Tenant.UID, req.Principal.UID))
+	defer unlock()
+	state, err := s.loadSharedNotifyState(r.Context(), req.Service, req.Tenant.UID, req.Principal.UID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal_error", "lecture du compte de notification impossible", nil)
+		return
+	}
+	password, err := randomSharedNotifyPassword()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal_error", "génération du mot de passe impossible", nil)
+		return
+	}
+	account := sharedservices.AccountFromDomain(req.Account)
+	if err := req.Personal.ResetLocalPassword(r.Context(), account, password); err != nil {
+		writeSharedNotifyError(w, err)
+		return
+	}
+	state.Password = password
+	if err := s.saveSharedNotifyState(r.Context(), req.Service, req.Tenant.UID, req.Principal.UID, state); err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal_error", "enregistrement du mot de passe applicatif impossible", nil)
+		return
+	}
+	s.record(r, req.Principal, req.Tenant.UID, "", "shared.notify.application_password.create", req.Account.UID, "notify_application_password", "Succeeded", map[string]any{
+		"service": req.Service, "accountUid": req.Account.UID, "principalUid": req.Principal.UID,
+	})
+	now := time.Now().UTC()
+	out := map[string]any{
+		"serviceId": req.Service,
+		"instance":  s.sharedNotifyEndpoint(r.Context(), req),
+		"username":  req.Principal.UID,
+		"password":  password,
+		"issuedAt":  now.Format(time.RFC3339),
+	}
+	if req.Service == sharedservices.ServiceNtfy {
+		out["personalTopic"] = sharedservices.NtfyPersonalTopic(req.Tenant.UID, req.Principal.UID)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleSharedNotifyTokensList(w http.ResponseWriter, r *http.Request) {

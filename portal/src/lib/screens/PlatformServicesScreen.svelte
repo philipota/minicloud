@@ -4,7 +4,7 @@
   import SectionTabs from "../components/SectionTabs.svelte";
   import Pagination from "../components/Pagination.svelte";
   import StatusTag from "../components/StatusTag.svelte";
-  import { serviceAccessAllowed, serviceAccessTarget } from "../serviceAccess";
+  import { isResolvedEndpoint, serviceAccessAllowed, serviceAccessTarget } from "../serviceAccess";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -132,8 +132,10 @@
                   </div>
                   <StatusTag status={item.allowed ? "active" : "required"} label={item.accessLabel} />
                 </div>
-                {#if item.svc.endpoints?.[0]}
+                {#if isResolvedEndpoint(item.svc.endpoints?.[0])}
                   <div class="mono small muted break">{item.svc.endpoints[0]}</div>
+                {:else}
+                  <div class="small muted">Endpoint non configuré</div>
                 {/if}
                 <div class="actions-row mt-1">
                   {#if item.allowed && item.target.kind === "link"}

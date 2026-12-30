@@ -97,6 +97,7 @@ type snikketClient struct {
 	domain       string
 	adminUser    string
 	adminPass    string
+	ssoToken     string
 	runner       CommandRunner
 	prosodyctl   string
 	http         *http.Client
@@ -141,8 +142,41 @@ func newSnikketClient(cfg Config) (*snikketClient, error) {
 	client := &http.Client{Transport: transport, Timeout: 30 * time.Second}
 	return &snikketClient{
 		baseURL: base, domain: cfg.Domain, adminUser: adminUser, adminPass: cfg.AdminPassword,
-		runner: runner, prosodyctl: prosodyctl, http: client,
+		ssoToken: strings.TrimSpace(cfg.SSOToken), runner: runner, prosodyctl: prosodyctl, http: client,
 	}, nil
+}
+
+func (c *snikketClient) portalLoginURL(ctx context.Context, jid, role string) (string, error) {
+	if strings.TrimSpace(c.ssoToken) == "" {
+		return "", errors.New("chatbackend: jeton SSO portail non configuré")
+	}
+	if !safeLine(jid, 512) || !strings.Contains(jid, "@") {
+		return "", errors.New("chatbackend: JID SSO invalide")
+	}
+	if role != "prosody:admin" {
+		role = "prosody:registered"
+	}
+	status, raw, err := c.do(ctx, http.MethodPost, "/minicloud_sso/login", map[string]string{"jid": jid, "role": role}, nil, c.ssoToken, "", "")
+	if err != nil {
+		return "", err
+	}
+	if status != http.StatusOK {
+		return "", newSnikketAPIError(status, raw)
+	}
+	var out struct {
+		URL string `json:"url"`
+	}
+	if json.Unmarshal(raw, &out) != nil || strings.TrimSpace(out.URL) == "" {
+		return "", errors.New("chatbackend: lien SSO portail invalide")
+	}
+	link := strings.TrimSpace(out.URL)
+	parsed, perr := url.Parse(link)
+	if perr != nil || parsed.Scheme != "https" || !strings.EqualFold(parsed.Host, c.domain) ||
+		parsed.Path != "/login_result" || parsed.User != nil || parsed.Fragment != "" ||
+		strings.TrimSpace(parsed.Query().Get("code")) == "" {
+		return "", errors.New("chatbackend: lien SSO portail incohérent")
+	}
+	return link, nil
 }
 
 func (c *snikketClient) do(ctx context.Context, method, path string, body any, headers map[string]string, bearer string, basicUser, basicPass string) (int, []byte, error) {

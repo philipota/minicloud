@@ -39,6 +39,8 @@ type fakeSnikket struct {
 	bearer     string
 	clientID   string
 	clientPass string
+	ssoToken   string
+	ssoLinks   []map[string]any
 	port       string
 
 	failListGroups   bool
@@ -52,7 +54,7 @@ func newFakeSnikket(t *testing.T) (*fakeSnikket, *httptest.Server) {
 	f := &fakeSnikket{
 		t: t, users: map[string]*fakeSnikketUser{}, invites: map[string]map[string]any{},
 		groups: map[string]string{}, members: map[string]map[string]bool{},
-		bearer: "snikket-admin-token", clientID: "portal-client", clientPass: "portal-secret",
+		bearer: "snikket-admin-token", clientID: "portal-client", clientPass: "portal-secret", ssoToken: "portal-sso-secret",
 	}
 	srv := httptest.NewServer(http.HandlerFunc(f.handle))
 	t.Cleanup(srv.Close)
@@ -83,6 +85,30 @@ func (f *fakeSnikket) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	if path == "/portal_login/client" && r.Method == http.MethodPost {
 		_ = json.NewEncoder(w).Encode(map[string]string{"client_id": f.clientID, "client_secret": f.clientPass})
+		return
+	}
+	if path == "/minicloud_sso/login" && r.Method == http.MethodPost {
+		if r.Header.Get("Authorization") != "Bearer "+f.ssoToken {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		f.ssoLinks = append(f.ssoLinks, body)
+		username, _ := body["jid"].(string)
+		if idx := strings.IndexByte(username, '@'); idx > 0 {
+			username = username[:idx]
+		}
+		user := f.users[username]
+		valid := user != nil && user.Enabled
+		f.mu.Unlock()
+		if !valid {
+			http.Error(w, "unknown", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"url": "https://chat.minicloud.ar-philipot.fr/login_result?code=sso-code-1"})
 		return
 	}
 	if path == "/oauth2/token" && r.Method == http.MethodPost {
@@ -337,6 +363,7 @@ func testBackendConfig(t *testing.T, serverURL string, runner CommandRunner) Con
 	return Config{
 		ListenAddr:     "127.0.0.1:0",
 		Token:          "chat-control-token",
+		SSOToken:       "portal-sso-secret",
 		ProsodyURL:     serverURL,
 		AdminUsername:  "minicloud-admin",
 		AdminPassword:  "service-admin-secret",
@@ -721,6 +748,36 @@ func TestGroupSyncFailuresPropagateAndKeepPersistedState(t *testing.T) {
 	}
 	if groupMember("new-add") || len(stateGroups()) != 1 {
 		t.Fatalf("retry did not remove membership: member=%v ids=%v", groupMember("new-add"), stateGroups())
+	}
+}
+
+func TestPortalLoginSSOIssuesOneTimeLinkAndRejectsDisabledAccount(t *testing.T) {
+	fake, srv := newFakeSnikket(t)
+	fake.seedAdmin("minicloud-admin", "service-admin-secret")
+	runner := &fakeRunner{url: "https://chat.minicloud.ar-philipot.fr/invite/cli-invite/"}
+	backend := newTestBackend(t, fake, srv.URL, runner)
+	handler := backend.Handler()
+	const externalID = "t1:sso-user@chat.minicloud"
+	payload := accountPayload(externalID)
+	payload["groups"] = []string{}
+	if rec := chatRequest(t, handler, http.MethodPut, "/api/v1/accounts/"+url.PathEscape(externalID), "chat-control-token", payload); rec.Code != http.StatusNoContent {
+		t.Fatalf("put=%d %s", rec.Code, rec.Body.String())
+	}
+	rec := chatRequest(t, handler, http.MethodPost, "/api/v1/accounts/"+url.PathEscape(externalID)+"/portal-login", "chat-control-token", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "login_result?code=sso-code-1") {
+		t.Fatalf("portal login=%d %s", rec.Code, rec.Body.String())
+	}
+	fake.mu.Lock()
+	if len(fake.ssoLinks) != 1 || !strings.HasSuffix(fmt.Sprint(fake.ssoLinks[0]["jid"]), "@chat.minicloud.ar-philipot.fr") || fake.ssoLinks[0]["role"] != "prosody:registered" {
+		fake.mu.Unlock()
+		t.Fatalf("sso links=%v", fake.ssoLinks)
+	}
+	fake.mu.Unlock()
+	if rec := chatRequest(t, handler, http.MethodPost, "/api/v1/accounts/"+url.PathEscape(externalID)+"/disable", "chat-control-token", nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("disable=%d %s", rec.Code, rec.Body.String())
+	}
+	if rec := chatRequest(t, handler, http.MethodPost, "/api/v1/accounts/"+url.PathEscape(externalID)+"/portal-login", "chat-control-token", nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("disabled portal login=%d %s", rec.Code, rec.Body.String())
 	}
 }
 

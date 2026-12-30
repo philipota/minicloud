@@ -10,6 +10,7 @@
   const notifyMe = $derived(notifyEntry?.me || null);
   const notifyTokens = $derived(notifyEntry?.tokens || []);
   const notifySecret = $derived(app.notifyTokenSecret && app.notifyTokenSecret.serviceId === selectedId ? app.notifyTokenSecret : null);
+  const notifyAppPassword = $derived(app.notifyAppPassword && app.notifyAppPassword.serviceId === selectedId ? app.notifyAppPassword : null);
   const notifyError = $derived(notifyEntry?.error || "");
   const notifyLoading = $derived(!!notifyEntry?.loading);
   const notifyInbox = $derived(app.notifyInbox || null);
@@ -43,6 +44,18 @@
     if (s === "failed") return "danger";
     if (s === "pending" || s === "disabled") return "warn";
     return "";
+  }
+  function formatNotifyAppPasswordCopy(pw: any) {
+    const instance = pw?.instance || notifyMe?.endpoint || service?.endpoints?.[0] || "";
+    const username = pw?.username || notifyMe?.username || "";
+    const lines = [
+      `Service: ${selectedId}`,
+      `Instance: ${instance}`,
+      `Nom d'utilisateur: ${username}`,
+      `Mot de passe: ${pw?.password || ""}`,
+    ];
+    if (pw?.personalTopic) lines.push(`Topic personnel: ${pw.personalTopic}`);
+    return lines.join("\n");
   }
   function formatDate(value: string) {
     if (!value) return "—";
@@ -97,7 +110,7 @@
             <dd>
               {#if notifyMe.acl?.length}
                 <div class="row">
-                  {#each notifyMe.acl as rule}
+                  {#each notifyMe.acl as rule, i (rule.topic || rule.permission || i)}
                     <span class="tag">{rule.topic || "—"} · {rule.permission || "—"}</span>
                   {/each}
                 </div>
@@ -109,6 +122,40 @@
         </dl>
       {:else if !notifyError}
         <div class="empty">Accès de notification non chargé.</div>
+      {/if}
+
+      {#if selectedId === "ntfy"}
+        <div class="panel panel-pad" style="margin-top:1rem">
+          <div class="section-head">
+            <div><p class="eyebrow">Applications mobiles</p><h4>Mot de passe applicatif (applications mobiles)</h4></div>
+          </div>
+          <p class="small muted">Pour les applications mobiles sans OIDC (ntfy Android, clients HTTP Basic). Le mot de passe est généré aléatoirement, configuré sur votre compte ntfy et affiché une seule fois ; une nouvelle génération invalide le précédent.</p>
+          <div class="row" style="margin-top:.75rem">
+            <button class="btn btn-primary" disabled={app.busy || notifyLoading} onclick={() => actions.createNotifyApplicationPassword(selectedId)}>
+              {app.busy ? "Génération…" : "Générer un mot de passe applicatif"}
+            </button>
+          </div>
+          {#if notifyAppPassword}
+            <div class="panel panel-pad" style="margin-top:.75rem;border-color:var(--warn)" role="status">
+              <div class="section-head">
+                <div><strong>Mot de passe applicatif ntfy affiché une seule fois</strong></div>
+                <button class="btn btn-sm" onclick={() => actions.clearNotifyAppPassword()}>Masquer</button>
+              </div>
+              <div class="alert" role="alert" style="margin-bottom:.5rem">Affiché une seule fois — copiez-le maintenant ; il ne sera plus jamais relu. Une nouvelle génération invalide et remplace ce mot de passe.</div>
+              <dl class="kv">
+                <dt>Instance</dt><dd class="mono small break">{notifyAppPassword.instance || notifyMe?.endpoint || service.endpoints?.[0] || "—"}</dd>
+                <dt>Nom d'utilisateur</dt><dd class="mono small">{notifyAppPassword.username || notifyMe?.username || "—"}</dd>
+                <dt>Mot de passe</dt><dd><pre class="log" style="margin:0;user-select:all">{notifyAppPassword.password}</pre></dd>
+                {#if notifyAppPassword.personalTopic}
+                  <dt>Topic personnel</dt><dd class="mono small break">{notifyAppPassword.personalTopic}</dd>
+                {/if}
+              </dl>
+              <div class="row" style="margin-top:.5rem">
+                <button class="btn btn-sm btn-primary" onclick={() => actions.copy(formatNotifyAppPasswordCopy(notifyAppPassword), "Identifiants ntfy")}>Copier les identifiants</button>
+              </div>
+            </div>
+          {/if}
+        </div>
       {/if}
 
       {#if notifySecret}
@@ -145,7 +192,7 @@
           <div class="table-wrap"><table class="table">
             <thead><tr><th>Libellé</th><th>Créé</th><th>Mis à jour</th><th>ID</th><th></th></tr></thead>
             <tbody>
-              {#each notifyTokens as token}
+              {#each notifyTokens as token (token.id || token.tokenId)}
                 <tr>
                   <td><strong>{token.label || "—"}</strong></td>
                   <td class="small muted">{formatDate(token.createdAt)}</td>
@@ -190,7 +237,7 @@
       {:else}
         <p class="small muted">Messages ciblés et diffusés visibles par votre compte ({app.notifyInbox.messageCount} message(s)).</p>
         <div class="stack" style="gap:8px">
-          {#each app.notifyInbox.items as item}
+          {#each app.notifyInbox.items as item, i (item.uid || item.id || item.timestamp || i)}
             <div class="panel panel-pad">
               <div class="row" style="justify-content:space-between;align-items:center">
                 <strong>{item.title || "Sans titre"}</strong>

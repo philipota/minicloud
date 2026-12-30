@@ -73,6 +73,16 @@ func TestOAuthApplicationsConsentRefreshRevokeIntrospectAndScopes(t *testing.T) 
 	if res.StatusCode != 200 || !strings.Contains(string(consentPage), "Consentement") || !strings.Contains(string(consentPage), "CLI Test") {
 		t.Fatalf("consent page=%d %s", res.StatusCode, consentPage)
 	}
+	// A query-string consent_action on GET must never bypass the consent page.
+	bypassRes, err := browser.Get(authorizeURL + "?" + baseForm.Encode() + "&consent_action=allow")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bypassBody, _ := io.ReadAll(bypassRes.Body)
+	_ = bypassRes.Body.Close()
+	if bypassRes.StatusCode != 200 || !strings.Contains(string(bypassBody), "Consentement") || bypassRes.Header.Get("Location") != "" {
+		t.Fatalf("GET consent_action bypassed consent: status=%d location=%q body=%s", bypassRes.StatusCode, bypassRes.Header.Get("Location"), bypassBody)
+	}
 	consentForm := cloneValues(baseForm)
 	consentForm.Set("consent_action", "allow")
 	res, err = browser.PostForm(authorizeURL, consentForm)
@@ -88,6 +98,18 @@ func TestOAuthApplicationsConsentRefreshRevokeIntrospectAndScopes(t *testing.T) 
 		t.Fatalf("authorize redirect=%s", res.Header.Get("Location"))
 	}
 	code := loc.Query().Get("code")
+	badSecretForm := url.Values{
+		"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {redirectURI},
+		"client_id": {clientID}, "client_secret": {"wrong-secret"}, "code_verifier": {verifier},
+	}
+	badSecretRes, err := http.PostForm(e.ts.URL+"/identity/acme/v1/token", badSecretForm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = badSecretRes.Body.Close()
+	if badSecretRes.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("wrong client secret=%d", badSecretRes.StatusCode)
+	}
 	tokenForm := url.Values{
 		"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {redirectURI},
 		"client_id": {clientID}, "client_secret": {clientSecret}, "code_verifier": {verifier},

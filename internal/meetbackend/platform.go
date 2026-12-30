@@ -84,6 +84,7 @@ type PlatformConfig struct {
 	ResourceUID     string
 	PublicURL       string
 	Domain          string
+	TokenAuthURL    string
 	JVBAdvertiseIPs string
 
 	WebImage     string
@@ -319,7 +320,7 @@ func PlatformContainerSpec(uid string, creds PlatformSecrets, cfg PlatformConfig
 		"JWT_APP_ID":                     "jitsi",
 		"JWT_ACCEPTED_ISSUERS":           "minicloud",
 		"JWT_ACCEPTED_AUDIENCES":         "jitsi",
-		"JWT_ALLOW_EMPTY":                "true",
+		"JWT_ALLOW_EMPTY":                "false",
 		"JWT_ENABLE_DOMAIN_VERIFICATION": "false",
 		"JWT_SIGN_TYPE":                  "HS256",
 		"HOME":                           "/config",
@@ -336,7 +337,7 @@ func PlatformContainerSpec(uid string, creds PlatformSecrets, cfg PlatformConfig
 	prosodyEnv["ENABLE_RECORDING"] = "0"
 	prosodyEnv["ENABLE_TRANSCRIPTIONS"] = "0"
 	prosodyEnv["ENABLE_IPV6"] = "0"
-	prosodyEnv["XMPP_MODULES"] = "minicloud_rooms,persistent_lobby"
+	prosodyEnv["XMPP_MODULES"] = "minicloud_rooms,persistent_lobby,reservations"
 	// Guests join the standard guest.meet.jitsi VirtualHost without a JWT and
 	// are held in lobby by the room policy. Guests must never be able to
 	// modify room configuration (e.g. self-promote to moderator).
@@ -347,8 +348,8 @@ func PlatformContainerSpec(uid string, creds PlatformSecrets, cfg PlatformConfig
 		"JVB_AUTH_PASSWORD":             creds.JVBPassword,
 		"MINICLOUD_MEET_INTERNAL_TOKEN": creds.InternalToken,
 		"XMPP_CONFIGURATION": fmt.Sprintf(
-			"reservations_enable_max_occupants = true,reservations_enable_lobby_support = true,reservations_enable_password_support = true,reservations_api_headers = { [\"Authorization\"] = \"Bearer %s\" },reservations_api_timeout = 5,reservations_api_retry_count = 1,reservations_api_retry_delay = 1",
-			creds.InternalToken),
+			"reservations_api_prefix = \"http://127.0.0.1:%d/internal/jitsi\",reservations_enable_max_occupants = true,reservations_enable_lobby_support = true,reservations_enable_password_support = true,reservations_api_headers = { [\"Authorization\"] = \"Bearer %s\" },reservations_api_timeout = 5,reservations_api_retry_count = 1,reservations_api_retry_delay = 1",
+			PlatformBackendContainerPort, creds.InternalToken),
 	}
 	webEnv := copyStringMap(xmppEnv)
 	webEnv["DISABLE_HTTPS"] = "1"
@@ -357,6 +358,9 @@ func PlatformContainerSpec(uid string, creds PlatformSecrets, cfg PlatformConfig
 	webEnv["ENABLE_THIRD_PARTY_REQUESTS"] = "0"
 	webEnv["ENABLE_P2P"] = "0"
 	webEnv["ENABLE_LOBBY"] = "1"
+	if tokenAuthURL := strings.TrimSpace(cfg.TokenAuthURL); tokenAuthURL != "" {
+		webEnv["TOKEN_AUTH_URL"] = tokenAuthURL
+	}
 	delete(webEnv, "JWT_SIGN_TYPE")
 	jicofoEnv := copyStringMap(xmppEnv)
 	jicofoEnv["PROSODY_AUTH_TYPE"] = "jwt"

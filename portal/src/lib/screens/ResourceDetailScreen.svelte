@@ -96,7 +96,7 @@
   {/if}
 
   {#if resourceServiceId}
-    <ServiceAccessPanel {ctrl} service={resourceServiceId} />
+    <ServiceAccessPanel {ctrl} service={resourceServiceId} resource={r} />
   {/if}
 
   <SectionTabs items={tabs} active={app.resourceTab} onselect={(path) => actions.setResourceTab(path)} />

@@ -30,6 +30,7 @@ type testChatBackend struct {
 	mu         sync.Mutex
 	puts       []map[string]any
 	credential int
+	portalSSO  int
 }
 
 func newTestChatBackend(t *testing.T) (*testChatBackend, *httptest.Server) {
@@ -68,6 +69,14 @@ func newTestChatBackend(t *testing.T) (*testChatBackend, *httptest.Server) {
 				"boshUrl":      "https://chat.minicloud.ar-philipot.fr/http-bind",
 				"webUrl":       "https://chat.minicloud.ar-philipot.fr/",
 			})
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/portal-login") && r.Method == http.MethodPost {
+			f.mu.Lock()
+			f.portalSSO++
+			f.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"url": "https://chat.minicloud.ar-philipot.fr/login_result?code=single-use-code"})
 			return
 		}
 		http.NotFound(w, r)
@@ -179,6 +188,40 @@ func TestSharedChatCredentialRBACRotationAndNoSecretLeak(t *testing.T) {
 	if !strings.Contains(auditRaw, "shared.chat.credential.issue") {
 		t.Fatalf("missing credential audit event: %s", auditRaw)
 	}
+}
+
+func TestSharedChatSSORedirectsWithNoStoreAndEnforcesRBAC(t *testing.T) {
+	clearChatServerEnv(t)
+	e := newEnv(t)
+	backend, backendSrv := newTestChatBackend(t)
+	adapter := newTestChatAdapter(t, backendSrv.URL)
+	e.srv.SetSharedChatAdapter(adapter)
+	path := "/api/v1/tenants/acme/shared-services/chat/sso"
+
+	if st, body, _ := e.do("GET", path, e.readerToken, nil, nil); st != http.StatusForbidden {
+		t.Fatalf("reader chat sso=%d %v", st, body)
+	}
+	// A user token with shared/chat/use is needed: owner has all permissions as a user.
+	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}
+	req, _ := http.NewRequest(http.MethodGet, e.ts.URL+path, nil)
+	req.Header.Set("Authorization", "Bearer "+e.ownerToken)
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusFound || !strings.Contains(res.Header.Get("Location"), "/login_result?code=single-use-code") {
+		t.Fatalf("owner chat sso=%d location=%q", res.StatusCode, res.Header.Get("Location"))
+	}
+	if res.Header.Get("Cache-Control") != "no-store" || res.Header.Get("Referrer-Policy") != "no-referrer" {
+		t.Fatalf("chat sso headers cache=%q referrer=%q", res.Header.Get("Cache-Control"), res.Header.Get("Referrer-Policy"))
+	}
+	backend.mu.Lock()
+	if backend.portalSSO != 1 {
+		backend.mu.Unlock()
+		t.Fatalf("portal SSO backend calls=%d", backend.portalSSO)
+	}
+	backend.mu.Unlock()
 }
 
 func TestSharedChatCredentialRequiresConfigurationAndActiveUser(t *testing.T) {

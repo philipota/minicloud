@@ -38,6 +38,19 @@ test("WireGuard QR code is generated only for valid config", () => {
   const svg = wireGuardQrSvg(VALID_CONFIG);
   assert.ok(svg.startsWith("<svg"));
   assert.ok(svg.includes("<rect"));
+  assert.ok(svg.includes('shape-rendering="crispEdges"'));
+  assert.ok(svg.includes('width="'), "QR SVG must expose an intrinsic size");
+  const viewBox = svg.match(/viewBox="0 0 (\d+) (\d+)"/);
+  assert.ok(viewBox, "QR SVG viewBox missing");
+  const firstModule = svg.match(/<path d="M(\d+),(\d+)/);
+  assert.ok(firstModule, "QR SVG path missing");
+  // cellSize=8 and margin=cellSize*4 -> at least 4 quiet-zone modules.
+  assert.ok(Number(firstModule[1]) >= 32 && Number(firstModule[2]) >= 32, "QR quiet zone must be at least 4 modules");
+  // Long profile with PSK, IPv6 and DNS stays within a bounded QR version.
+  const longConfig = `${VALID_CONFIG.trimEnd()}\nPresharedKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n`;
+  const longSvg = wireGuardQrSvg(longConfig);
+  const longSize = Number(longSvg.match(/width="(\d+)"/)?.[1] || 0);
+  assert.ok(longSize > 0 && longSize <= 800, `WireGuard QR is too dense (${longSize}px intrinsic)`);
   assert.equal(wireGuardQrSvg("not a wireguard config"), "");
 });
 

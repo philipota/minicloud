@@ -189,7 +189,7 @@ func TestSharedNotifySelfServiceGotifyAndNtfy(t *testing.T) {
 	if st != 200 || gotifyMe["service"] != "gotify" || gotifyMe["username"] != aliceUID || gotifyMe["ssoSupported"] != true {
 		t.Fatalf("gotify me=%d %v", st, gotifyMe)
 	}
-	if sso, _ := gotifyMe["ssoUrl"].(string); !strings.HasPrefix(sso, "https://gotify.minicloud.example.test/") || !strings.HasSuffix(sso, "/auth/oidc/login") {
+	if sso, _ := gotifyMe["ssoUrl"].(string); !strings.HasPrefix(sso, "https://gotify.minicloud.example.test/auth/oidc/login?") || !strings.Contains(sso, "name=MiniCloud") {
 		t.Fatalf("gotify ssoUrl=%v", gotifyMe["ssoUrl"])
 	}
 	if raw := mustJSON(gotifyMe); strings.Contains(strings.ToLower(raw), "password") || strings.Contains(raw, "secret-") {
@@ -290,8 +290,52 @@ func TestSharedNotifySelfServiceGotifyAndNtfy(t *testing.T) {
 		t.Fatal("ntfy token still present after revoke")
 	}
 
-	// Audit records contain no token secret or password.
+	// Application password generation for native clients (ntfy Android etc.).
+	ntfy.mu.Lock()
+	oldPassword := ntfy.passwords[aliceUID]
+	ntfy.mu.Unlock()
+	st, appPassword, appHeaders := e.do("POST", "/api/v1/tenants/acme/shared-services/ntfy/application-password", aliceToken, nil, nil)
+	if st != 200 || appPassword["serviceId"] != "ntfy" || appPassword["username"] != aliceUID ||
+		appPassword["password"] == "" || appPassword["password"] == oldPassword ||
+		appPassword["instance"] != "https://ntfy.minicloud.example.test" {
+		t.Fatalf("ntfy application password=%d %v", st, appPassword)
+	}
+	if appHeaders.Get("Cache-Control") != "no-store" {
+		t.Fatalf("ntfy application password cache=%q", appHeaders.Get("Cache-Control"))
+	}
+	ntfy.mu.Lock()
+	appliedPassword := ntfy.passwords[aliceUID]
+	ntfy.mu.Unlock()
+	if appliedPassword != appPassword["password"] {
+		t.Fatal("generated ntfy application password not applied to adapter")
+	}
+	// The generic route also supports Chat (owner has shared/chat/use); without
+	// a configured adapter it must still fail cleanly without returning a secret.
+	st, chatAppPassword, _ := e.do("POST", "/api/v1/tenants/acme/shared-services/chat/application-password", e.ownerToken, nil, nil)
+	if st != http.StatusServiceUnavailable {
+		t.Fatalf("chat application password without adapter=%d %v", st, chatAppPassword)
+	}
+	// GET (or any read path) must never reveal the generated password again.
+	if st, readBack, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/ntfy/application-password", aliceToken, nil, nil); st == http.StatusOK || strings.Contains(mustJSON(readBack), appPassword["password"].(string)) {
+		t.Fatalf("application password readable again: %d %v", st, readBack)
+	}
+	if st, unknown, _ := e.do("POST", "/api/v1/tenants/acme/shared-services/meet/application-password", aliceToken, nil, nil); st != http.StatusNotFound {
+		t.Fatalf("unsupported application password service=%d %v", st, unknown)
+	}
+	sec, err = e.st.GetSecretForTenant(t.Context(), e.ten.UID, sharedNotifyStateRef("ntfy", e.ten.UID, aliceUID))
+	if err != nil {
+		t.Fatalf("ntfy state secret missing: %v", err)
+	}
+	if strings.Contains(string(sec.Ciphertext), appPassword["password"].(string)) {
+		t.Fatal("application password stored in clear text")
+	}
 	rawAudit := auditRaw(t, e)
+	if strings.Contains(rawAudit, appPassword["password"].(string)) {
+		t.Fatalf("audit leaked notification application password: %s", rawAudit)
+	}
+
+	// Audit records contain no token secret or password.
+	rawAudit = auditRaw(t, e)
 	for _, value := range []string{gotifySecret, rotatedSecret, ntfySecret} {
 		if strings.Contains(rawAudit, value) {
 			t.Fatalf("audit leaked token secret: %s", rawAudit)

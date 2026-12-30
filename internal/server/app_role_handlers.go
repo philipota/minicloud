@@ -50,6 +50,13 @@ func (s *Server) applicationForRequest(w http.ResponseWriter, r *http.Request, a
 	if clientID == store.GitManagedClientID {
 		_, _ = s.deps.Store.EnsureGitClient(r.Context(), ten.UID)
 	}
+	if clientID == store.MeetManagedClientID {
+		redirect := ""
+		if s.sharedMeetState() != nil && strings.TrimSpace(s.cfg.PublicURL) != "" {
+			redirect = strings.TrimRight(s.cfg.PublicURL, "/") + "/auth/meet/callback"
+		}
+		_, _ = s.deps.Store.EnsureMeetClient(r.Context(), ten.UID, redirect)
+	}
 	client, err := s.deps.Store.GetOAuthClient(r.Context(), ten.UID, clientID)
 	if err != nil {
 		writeErr(w, 404, "not_found", "application introuvable", nil)

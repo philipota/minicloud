@@ -6,19 +6,20 @@
   import LoadingState from "../components/LoadingState.svelte";
   import StatusTag from "../components/StatusTag.svelte";
   import EmptyState from "../components/EmptyState.svelte";
+  import FilterSelect from "../components/FilterSelect.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
   const canWrite = $derived(actions.can("resourcesWrite"));
   let query = $state("");
   $effect(() => { query = app.resourceQuery || ""; });
-  const types = $derived.by(() => {
-    const map = new Map<string, { value: string; label: string }>();
+  const typeOptions = $derived.by(() => {
+    const map = new Map<string, { value: string; label: string; keywords?: string }>();
     for (const rt of app.catalog || []) {
       const value = `${rt.provider}/${rt.kind}`;
-      map.set(value, { value, label: rt.name || value });
+      map.set(value, { value, label: rt.name || value, keywords: `${rt.provider} ${rt.kind} ${rt.service || ""}` });
     }
-    return Array.from(map.values());
+    return [{ value: "", label: "Tous les types", keywords: "tous" }, ...Array.from(map.values())];
   });
   const rows = $derived((app.resourceResults || []).filter((r: any) => {
     if (app.resourceStateFilter && String(r.status?.provisioningState || "").toLowerCase() !== app.resourceStateFilter) return false;
@@ -45,10 +46,7 @@
 <section class="panel panel-pad">
   <div class="row mb-2">
     <input class="input resource-search" placeholder="Rechercher par nom ou UUID…" bind:value={query} oninput={runSearch} aria-label="Rechercher une ressource" />
-    <select class="input resource-filter-type" aria-label="Filtrer par type" value={app.resourceTypeFilter} onchange={(e) => actions.searchResources(query, (e.currentTarget as HTMLSelectElement).value, { debounce: false })}>
-      <option value="">Tous les types</option>
-      {#each types as t}<option value={t.value}>{t.label}</option>{/each}
-    </select>
+    <FilterSelect class="resource-filter-type" ariaLabel="Filtrer par type" placeholder="Tous les types" value={app.resourceTypeFilter} options={typeOptions} onchange={(next) => actions.searchResources(query, String(next), { debounce: false })} />
     <select class="input resource-filter-state" aria-label="Filtrer par état" bind:value={app.resourceStateFilter}>
       <option value="">Tous les états</option>
       <option value="succeeded">Succeeded</option>

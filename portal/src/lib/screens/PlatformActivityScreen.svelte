@@ -6,10 +6,12 @@
   import Pagination from "../components/Pagination.svelte";
   import StatusTag from "../components/StatusTag.svelte";
   import LoadingState from "../components/LoadingState.svelte";
+  import FilterSelect from "../components/FilterSelect.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
   const canAction = $derived(actions.can("resourcesAction"));
+  const projectOptions = $derived((app.projects || []).map((p: any) => ({ value: p.name, label: p.name, keywords: p.uid || "" })));
   let filter = $state("");
   const tabs = [{ id: "operations", label: "Opérations" }, { id: "audit", label: "Audit" }];
   const operations = $derived((app.activityOperations || []).filter((op: any) => !filter.trim() || `${op.kind} ${op.status} ${op.targetId || op.targetUid || ""}`.toLowerCase().includes(filter.trim().toLowerCase())));
@@ -23,7 +25,7 @@
 
 <section class="panel panel-pad">
   <div class="row mb-2">
-    <div class="field activity-project-field"><label for="activity-project">Projet</label><select id="activity-project" class="input" value={app.activityProject} onchange={(e) => actions.setActivityProject((e.currentTarget as HTMLSelectElement).value)}>{#each app.projects || [] as p}<option value={p.name}>{p.name}</option>{/each}</select></div>
+    <div class="field activity-project-field"><label for="activity-project">Projet</label><FilterSelect id="activity-project" ariaLabel="Projet" placeholder="Sélectionner un projet" value={app.activityProject} options={projectOptions} onchange={(next) => actions.setActivityProject(String(next))} /></div>
     <div class="field activity-filter-field"><label for="activity-filter">Filtrer</label><input id="activity-filter" class="input" placeholder="Type, statut, cible…" bind:value={filter} /></div>
   </div>
   {#if !app.projects?.length}<div class="empty">Aucun projet dans la souscription active.</div>

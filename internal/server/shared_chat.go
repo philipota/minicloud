@@ -202,6 +202,8 @@ func (s *Server) handleSharedChatCredential(w http.ResponseWriter, r *http.Reque
 		portalURL = "https://" + credential.Domain + "/"
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
+		"serviceId":    "chat",
+		"instance":     portalURL,
 		"jid":          credential.JID,
 		"username":     credential.Username,
 		"localpart":    localpart,
@@ -216,6 +218,86 @@ func (s *Server) handleSharedChatCredential(w http.ResponseWriter, r *http.Reque
 		"webUrl":       credential.WebURL,
 		"issuedAt":     time.Now().UTC().Format(time.RFC3339),
 	})
+}
+
+func (s *Server) handleSharedChatSSO(w http.ResponseWriter, r *http.Request) {
+	p, _ := s.principal(r)
+	if p.Kind != "user" {
+		writeErr(w, http.StatusForbidden, "forbidden", "seuls les utilisateurs actifs peuvent utiliser le SSO Chat", nil)
+		return
+	}
+	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
+	if err != nil || ten.UID != p.TenantUID {
+		writeErr(w, http.StatusNotFound, "not_found", "tenant introuvable", nil)
+		return
+	}
+	if s.forbid(w, p, rbac.ActionSharedChatUse, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
+		return
+	}
+	adapter, configured, cfgErr := s.resolveChatAdapter()
+	if cfgErr != nil {
+		writeErr(w, http.StatusServiceUnavailable, "shared_service_unavailable", "configuration Chat invalide", nil)
+		return
+	}
+	if !configured || adapter == nil {
+		writeErr(w, http.StatusServiceUnavailable, "shared_service_unavailable", "service Chat non configuré", nil)
+		return
+	}
+	findAccount := func() (domain.SharedServiceAccount, bool, error) {
+		accounts, listErr := s.deps.Store.ListSharedServiceAccounts(r.Context(), ten.UID, sharedservices.ServiceChat)
+		if listErr != nil {
+			return domain.SharedServiceAccount{}, false, listErr
+		}
+		for _, account := range accounts {
+			if account.PrincipalUID == p.UID {
+				return account, true, nil
+			}
+		}
+		return domain.SharedServiceAccount{}, false, nil
+	}
+	account, found, listErr := findAccount()
+	if listErr != nil {
+		writeErr(w, http.StatusInternalServerError, "internal_error", "lecture du compte Chat impossible", nil)
+		return
+	}
+	if !found {
+		if _, backfillErr := s.deps.Store.BackfillSharedServiceAccountsFor(r.Context(), ten.UID, sharedservices.ServiceChat); backfillErr != nil {
+			writeErr(w, http.StatusInternalServerError, "internal_error", "initialisation du compte Chat impossible", nil)
+			return
+		}
+		account, found, listErr = findAccount()
+		if listErr != nil {
+			writeErr(w, http.StatusInternalServerError, "internal_error", "lecture du compte Chat impossible", nil)
+			return
+		}
+	}
+	if !found {
+		writeErr(w, http.StatusNotFound, "not_found", "compte Chat introuvable", nil)
+		return
+	}
+	if strings.EqualFold(strings.TrimSpace(account.Status), "Disabled") {
+		writeErr(w, http.StatusForbidden, "forbidden", "compte Chat désactivé", nil)
+		return
+	}
+	acc := sharedservices.AccountFromDomain(account)
+	acc.Status = "Active"
+	acc.Disabled = false
+	if err := adapter.Ensure(r.Context(), acc); err != nil {
+		sharedChatUpstreamError(w, err)
+		return
+	}
+	link, err := adapter.PortalLoginURL(r.Context(), acc)
+	if err != nil {
+		sharedChatUpstreamError(w, err)
+		return
+	}
+	s.record(r, p, ten.UID, "", "shared.chat.sso", account.UID, "shared_service_account", "Succeeded", map[string]any{
+		"accountUid": account.UID, "principalUid": p.UID, "serviceId": "chat",
+	})
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	http.Redirect(w, r, link, http.StatusFound)
 }
 
 func (s *Server) chatProxy(target string) (*httputil.ReverseProxy, error) {

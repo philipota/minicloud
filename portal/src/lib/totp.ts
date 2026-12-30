@@ -7,5 +7,9 @@ export function totpQrSvg(uri: string): string {
   const qr = qrcode(0, "M");
   qr.addData(value, "Byte");
   qr.make();
-  return qr.createSvgTag({ cellSize: 4, margin: 4, scalable: true });
+  const cellSize = 8;
+  const margin = cellSize * 4;
+  const size = qr.getModuleCount() * cellSize + margin * 2;
+  return qr.createSvgTag({ cellSize, margin, scalable: true })
+    .replace("<svg ", `<svg width="${size}" height="${size}" shape-rendering="crispEdges" `);
 }

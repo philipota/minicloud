@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sharedServiceForResource, serviceAccessAllowed, serviceAccessTarget, SHARED_SERVICE_ORDER } from "./serviceAccess.ts";
+import { sharedServiceForResource, serviceAccessAllowed, serviceAccessTarget, resourceEndpoint, isResolvedEndpoint, SHARED_SERVICE_ORDER } from "./serviceAccess.ts";
 
 test("shared service resources map to consistent service access entries", () => {
   assert.equal(sharedServiceForResource({ name: "ntfy", type: "container-app", provider: "compute", tags: { engine: "ntfy" } }), "ntfy");
@@ -19,7 +19,7 @@ test("service access targets cover all shared services including ntfy SSO", () =
   assert.equal(ntfy.kind, "link");
   assert.equal(ntfy.href, "/api/v1/tenants/homelab/shared-services/ntfy/sso");
   const gotify = serviceAccessTarget({ id: "gotify", endpoints: ["https://gotify.homelab.ar-philipot.fr"] }, { notifySelf: {} });
-  assert.equal(gotify.href, "https://gotify.homelab.ar-philipot.fr/auth/oidc/login");
+  assert.equal(gotify.href, "https://gotify.homelab.ar-philipot.fr/auth/oidc/login?name=MiniCloud");
   const ssoLoaded = serviceAccessTarget({ id: "gotify" }, { notifySelf: { gotify: { me: { ssoUrl: "/custom/sso" } } } });
   assert.equal(ssoLoaded.href, "/custom/sso");
   const vpn = serviceAccessTarget({ id: "vpn" }, {});
@@ -32,4 +32,17 @@ test("service access targets cover all shared services including ntfy SSO", () =
   }
   const db = serviceAccessTarget({ id: "dbstudio", endpoints: ["https://db.example"] }, { dbstudio: { effectiveUrl: "https://db.effective.example" } });
   assert.equal(db.href, "https://db.effective.example");
+});
+
+test("service links reject unresolved placeholders and use concrete Drive resources", () => {
+  assert.equal(isResolvedEndpoint("https://db.{tenantUid}.{internalDomain}"), false);
+  assert.equal(isResolvedEndpoint("https://files.homelab.example.test"), true);
+  const placeholderDb = serviceAccessTarget({ id: "dbstudio", endpoints: ["https://db.{tenantUid}.{internalDomain}"] }, { dbstudio: null });
+  assert.equal(placeholderDb.kind, "none");
+  const files = { name: "files", type: "drive", provider: "storage", spec: { host: "files.homelab.example.test" } };
+  assert.equal(resourceEndpoint(files), "https://files.homelab.example.test");
+  const drive = serviceAccessTarget({ id: "drive", endpoints: ["https://drive.minicloud.example.test"] }, {}, files);
+  assert.equal(drive.href, "https://files.homelab.example.test");
+  const chat = serviceAccessTarget({ id: "chat", endpoints: ["https://chat.minicloud.example.test"] }, { tenant: { name: "homelab" } });
+  assert.equal(chat.href, "/api/v1/tenants/homelab/shared-services/chat/sso");
 });

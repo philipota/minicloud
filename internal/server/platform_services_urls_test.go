@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/philipota/minicloud/internal/domain"
 )
 
 func platformServiceItem(t *testing.T, body map[string]any, id string) map[string]any {
@@ -118,6 +120,47 @@ func TestPlatformSharedServiceCustomEndpointShowsAlternatives(t *testing.T) {
 		t.Fatalf("platform services list=%d %v", st, list)
 	}
 	assertCustomMeetEndpoints("list", platformServiceItem(t, list, "meet"))
+}
+
+func TestPlatformDedicatedDriveAndGitResourcesProvideEndpoints(t *testing.T) {
+	e := newEnv(t)
+	e.srv.cfg.PublicURL = "https://minicloud.ar-philipot.fr"
+	t.Setenv("MINICLOUD_INTERNAL_DOMAIN", "ar-philipot.fr")
+	ctx := t.Context()
+	projectUID, _ := domain.NewUID()
+	if err := e.st.CreateProject(ctx, domain.Project{UID: projectUID, TenantUID: e.ten.UID, Name: "prod"}); err != nil {
+		t.Fatal(err)
+	}
+	groupUID, _ := domain.NewUID()
+	if err := e.st.CreateResourceGroup(ctx, domain.ResourceGroup{UID: groupUID, ProjectUID: projectUID, Name: "apps"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, res := range []domain.Resource{
+		{UID: "res-drive", ID: "acme/prod/apps/storage/drive/files", Name: "files", Provider: "storage", Type: "drive",
+			APIVersion: "v1", Tenant: "acme", TenantUID: e.ten.UID, Project: "prod", ProjectUID: projectUID, ResourceGroup: "apps", GroupUID: groupUID,
+			Plan: "small", Spec: []byte(`{"exposure":"public","host":"files.acme.example.test"}`),
+			Status: domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded}},
+		{UID: "res-git", ID: "acme/prod/apps/dev/git/forgejo", Name: "forgejo", Provider: "dev", Type: "git",
+			APIVersion: "v1", Tenant: "acme", TenantUID: e.ten.UID, Project: "prod", ProjectUID: projectUID, ResourceGroup: "apps", GroupUID: groupUID,
+			Plan: "small", Spec: []byte(`{"exposure":"public","host":"git.acme.example.test"}`),
+			Status: domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded}},
+	} {
+		if err := e.st.CreateResource(ctx, res); err != nil {
+			t.Fatalf("create resource %s: %v", res.Name, err)
+		}
+	}
+	st, body, _ := e.do("GET", "/api/v1/platform/services", e.readerToken, nil, nil)
+	if st != 200 {
+		t.Fatalf("platform services=%d %v", st, body)
+	}
+	drive := platformServiceItem(t, body, "drive")
+	if drive["endpointSource"] != "resource" || stringList(drive["endpoints"])[0] != "https://files.acme.example.test" {
+		t.Fatalf("drive endpoint=%v source=%v", drive["endpoints"], drive["endpointSource"])
+	}
+	git := platformServiceItem(t, body, "git")
+	if git["endpointSource"] != "resource" || stringList(git["endpoints"])[0] != "https://git.acme.example.test" {
+		t.Fatalf("git endpoint=%v source=%v", git["endpoints"], git["endpointSource"])
+	}
 }
 
 func TestPlatformSharedServiceRejectsInvalidCustomEndpoint(t *testing.T) {

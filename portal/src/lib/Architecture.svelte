@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FilterSelect from "./components/FilterSelect.svelte";
   type ArchNode = {
     id: string;
     kind: string;
@@ -83,6 +84,10 @@
   const MARGIN = 24;
 
   const projects = $derived((graph?.nodes ?? []).filter((n) => n.kind === "project").sort((a, b) => a.name.localeCompare(b.name, "fr")));
+  const projectFilterOptions = $derived([
+    { value: "all", label: "Tous les projets", keywords: "all tous" },
+    ...projects.map((p) => ({ value: p.uid, label: p.name, keywords: `${p.uid || ""} ${p.subtitle || ""}` })),
+  ]);
   const subscriptionName = $derived((graph?.nodes ?? []).find((n) => n.kind === "subscription")?.name || "default");
   const visibleEdges = $derived((graph?.edges ?? []).filter((e) => e.kind !== "contains"));
   const selectedNode = $derived.by(() => {
@@ -424,8 +429,8 @@
       selectNode(node);
     }
   }
-  function handleProjectFilter(event: Event) {
-    projectFilter = (event.currentTarget as HTMLSelectElement).value;
+  function handleProjectFilter(next: string) {
+    projectFilter = next;
     scale = 1; tx = 0; ty = 0;
     if (selectedNode && projectFilter !== "all" && selectedNode.project && selectedNode.project !== projectFilter) {
       onSelect("");
@@ -524,10 +529,7 @@
           </div>
           <div class="field arch-filter-field">
             <label class="sr-only" for="arch-project">Filtrer par projet</label>
-            <select id="arch-project" class="input" bind:value={projectFilter} onchange={handleProjectFilter}>
-              <option value="all">Tous les projets</option>
-              {#each projects as p}<option value={p.uid}>{p.name}</option>{/each}
-            </select>
+            <FilterSelect id="arch-project" ariaLabel="Filtrer par projet" placeholder="Tous les projets" bind:value={projectFilter} options={projectFilterOptions} onchange={(next) => handleProjectFilter(String(next))} />
           </div>
           <span class="arch-count muted small" aria-live="polite">{graph.summary.resources} composant{graph.summary.resources === 1 ? "" : "s"} · {graph.summary.projects} projet{graph.summary.projects === 1 ? "" : "s"} · {graph.summary.relations} dépendance{graph.summary.relations === 1 ? "" : "s"}</span>
         </div>

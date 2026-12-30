@@ -570,16 +570,17 @@ func TestPlatformContainerSpecJitsiSidecarsSecretsAndPorts(t *testing.T) {
 	if prosody.Env["ENABLE_AUTH"] != "1" || prosody.Env["AUTH_TYPE"] != "jwt" ||
 		prosody.Env["ENABLE_GUESTS"] != "1" || prosody.Env["XMPP_GUEST_DOMAIN"] != "guest.meet.jitsi" ||
 		prosody.Env["JWT_APP_ID"] != "jitsi" || prosody.Env["JWT_ACCEPTED_ISSUERS"] != "minicloud" ||
-		prosody.Env["JWT_ACCEPTED_AUDIENCES"] != "jitsi" || prosody.Env["JWT_ALLOW_EMPTY"] != "true" ||
+		prosody.Env["JWT_ACCEPTED_AUDIENCES"] != "jitsi" || prosody.Env["JWT_ALLOW_EMPTY"] != "false" ||
 		prosody.Env["ENABLE_LOBBY"] != "1" || prosody.Env["PROSODY_RESERVATION_ENABLED"] != "true" ||
 		prosody.Env["XMPP_MUC_CONFIGURATION"] != "token_verification_require_token_for_moderation = true" ||
-		prosody.Env["XMPP_MODULES"] != "minicloud_rooms,persistent_lobby" {
+		prosody.Env["XMPP_MODULES"] != "minicloud_rooms,persistent_lobby,reservations" {
 		t.Fatalf("prosody env=%v", prosody.Env)
 	}
 	if prosody.SecretEnv["JWT_APP_SECRET"] != "jwt-secret" ||
 		prosody.SecretEnv["JICOFO_AUTH_PASSWORD"] != "jicofo-password" ||
 		prosody.SecretEnv["JVB_AUTH_PASSWORD"] != "jvb-password" ||
 		prosody.SecretEnv["MINICLOUD_MEET_INTERNAL_TOKEN"] != "internal-token" ||
+		!strings.Contains(prosody.SecretEnv["XMPP_CONFIGURATION"], "reservations_api_prefix = \"http://127.0.0.1:18090/internal/jitsi\"") ||
 		!strings.Contains(prosody.SecretEnv["XMPP_CONFIGURATION"], "reservations_enable_lobby_support = true") ||
 		!strings.Contains(prosody.SecretEnv["XMPP_CONFIGURATION"], "Bearer internal-token") {
 		t.Fatalf("prosody secret env=%v", prosody.SecretEnv)

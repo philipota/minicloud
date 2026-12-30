@@ -4,6 +4,7 @@
   import SectionTabs from "../components/SectionTabs.svelte";
   import Pagination from "../components/Pagination.svelte";
   import Tabs from "../components/Tabs.svelte";
+  import FilterSelect from "../components/FilterSelect.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -22,11 +23,17 @@
     if (rolesPage > 1 && (rolesPage - 1) * rolesPageSize >= (app.roles || []).length) rolesPage = 1;
   });
   const tabs = [{ id: "assignments", label: "Attributions" }, { id: "roles", label: "Rôles" }];
+  const principalOptions = $derived((app.principals || []).map((p: any) => ({
+    value: p.uid,
+    label: `${p.name || p.uid} · ${p.kind}`,
+    keywords: `${p.uid || ""} ${p.kind || ""}`,
+  })));
+  const roleOptions = $derived((app.roles || []).map((role: any) => ({ value: role.name, label: role.name })));
   const scopeOptions = $derived.by(() => {
-    if (assign.scopeType === "tenant") return [{ value: app.tenant?.uid || "", label: app.tenant?.name || "Tenant" }];
-    if (assign.scopeType === "project") return (app.projects || []).map((p: any) => ({ value: p.uid, label: p.name }));
-    if (assign.scopeType === "resource_group") return (app.allGroups || []).map((g: any) => ({ value: g.uid, label: `${g.project} / ${g.name}` }));
-    if (assign.scopeType === "resource") return (app.tenantResources || []).map((r: any) => ({ value: r.uid, label: `${r.project} / ${r.name}` }));
+    if (assign.scopeType === "tenant") return [{ value: app.tenant?.uid || "", label: app.tenant?.name || "Tenant", keywords: app.tenant?.uid || "" }];
+    if (assign.scopeType === "project") return (app.projects || []).map((p: any) => ({ value: p.uid, label: p.name, keywords: p.uid || "" }));
+    if (assign.scopeType === "resource_group") return (app.allGroups || []).map((g: any) => ({ value: g.uid, label: `${g.project} / ${g.name}`, keywords: g.uid || "" }));
+    if (assign.scopeType === "resource") return (app.tenantResources || []).map((r: any) => ({ value: r.uid, label: `${r.project} / ${r.name}`, keywords: r.uid || "" }));
     return [];
   });
   $effect(() => {
@@ -103,10 +110,10 @@
 {/if}
 
 <Drawer open={assignOpen} title="Attribuer un rôle" onclose={() => (assignOpen = false)}>
-  <div class="field"><label for="assign-principal">Bénéficiaire</label><select id="assign-principal" class="input" bind:value={assign.principalUid}>{#each app.principals || [] as p}<option value={p.uid}>{p.name || p.uid} · {p.kind}</option>{/each}</select></div>
-  <div class="field"><label for="assign-role">Rôle</label><select id="assign-role" class="input" bind:value={assign.role}>{#each app.roles || [] as role}<option value={role.name}>{role.name}</option>{/each}</select></div>
+  <div class="field"><label for="assign-principal">Bénéficiaire</label><FilterSelect id="assign-principal" ariaLabel="Bénéficiaire" placeholder="Sélectionner un bénéficiaire" bind:value={assign.principalUid} options={principalOptions} /></div>
+  <div class="field"><label for="assign-role">Rôle</label><FilterSelect id="assign-role" ariaLabel="Rôle" placeholder="Sélectionner un rôle" bind:value={assign.role} options={roleOptions} /></div>
   <div class="field"><label for="assign-scope-type">Type de portée</label><select id="assign-scope-type" class="input" bind:value={assign.scopeType}><option value="tenant">Tenant</option><option value="project">Projet</option><option value="resource_group">Groupe de ressources</option><option value="resource">Ressource</option></select></div>
-  <div class="field"><label for="assign-scope-uid">Portée</label><select id="assign-scope-uid" class="input" bind:value={assign.scopeUid}>{#each scopeOptions as opt}<option value={opt.value}>{opt.label}</option>{/each}</select></div>
+  <div class="field"><label for="assign-scope-uid">Portée</label><FilterSelect id="assign-scope-uid" ariaLabel="Portée" placeholder="Sélectionner une portée" bind:value={assign.scopeUid} options={scopeOptions} /></div>
   <div class="row"><button class="btn btn-primary" onclick={submitAssign} disabled={app.busy || !assign.principalUid || !assign.scopeUid}>Attribuer</button><button class="btn" onclick={() => (assignOpen = false)}>Annuler</button></div>
 </Drawer>
 

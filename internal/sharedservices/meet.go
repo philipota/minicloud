@@ -162,6 +162,14 @@ func NewMeetAdapter(cfg MeetConfig) (*MeetAdapter, error) {
 
 func (a *MeetAdapter) ServiceID() string { return ServiceMeet }
 
+// PublicURL returns the configured public Meet base URL without trailing slash.
+func (a *MeetAdapter) PublicURL() string {
+	if a == nil {
+		return ""
+	}
+	return a.publicURL
+}
+
 // MaxParticipantsLimit returns the enforceable per-room participant cap of
 // this adapter (MINICLOUD_MEET_MAX_PARTICIPANTS, default 100).
 func (a *MeetAdapter) MaxParticipantsLimit() int {

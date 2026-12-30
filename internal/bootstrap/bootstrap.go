@@ -544,6 +544,7 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 			_, _ = st.EnsurePortalClient(ctx, t.UID)
 			_, _ = st.EnsureCLIClient(ctx, t.UID)
 			_, _ = st.EnsureGitClient(ctx, t.UID)
+			_, _ = st.EnsureMeetClient(ctx, t.UID, strings.TrimRight(cfg.PublicURL, "/")+"/auth/meet/callback")
 		}
 	}
 	signingKey, err := loadOrCreateSigningKey(ctx, st, key, stateDir)

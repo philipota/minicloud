@@ -168,7 +168,7 @@ export function sectionForRoute(name: RouteName): string {
     case "identityManagedIdentities": return "identity";
     case "vault": return "vault";
     case "vpn": return "vpn";
-    case "platformMessagingDNS": return "platformMessagingDNS";
+    case "platformMessagingDNS": return "platform";
     case "account": return "account";
     default: return "platform";
   }

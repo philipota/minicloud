@@ -1,9 +1,11 @@
 package server
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -21,8 +23,27 @@ import (
 type passkeyFlow struct {
 	PrincipalUID string               `json:"principalUid,omitempty"`
 	Name         string               `json:"name,omitempty"`
+	ReturnTo     string               `json:"returnTo,omitempty"`
 	Session      webauthn.SessionData `json:"session"`
 	Expires      time.Time            `json:"expires"`
+}
+
+func safePasskeyReturnTo(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "/"
+	}
+	if raw != "/" && !strings.HasPrefix(raw, "/identity/") {
+		return "/"
+	}
+	if strings.HasPrefix(raw, "//") || strings.Contains(raw, "\\") || strings.ContainsAny(raw, "\r\n") {
+		return "/"
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil {
+		return "/"
+	}
+	return raw
 }
 
 func (s *Server) putPasskeyFlow(r *http.Request, kind, token string, flow passkeyFlow) error {
@@ -397,6 +418,22 @@ func (s *Server) handlePasskeyDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePasskeyLoginBegin(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ReturnTo string `json:"returnTo"`
+	}
+	if r.Body != nil {
+		raw, err := io.ReadAll(io.LimitReader(r.Body, 8<<10))
+		if err != nil {
+			writeErr(w, 400, "invalid_request", "corps de requête invalide", nil)
+			return
+		}
+		if len(bytes.TrimSpace(raw)) > 0 {
+			if err := json.Unmarshal(raw, &body); err != nil {
+				writeErr(w, 400, "invalid_json", "JSON invalide", nil)
+				return
+			}
+		}
+	}
 	wa, err := s.webAuthn(r)
 	if err != nil {
 		writeErr(w, 500, "internal_error", "WebAuthn indisponible: "+err.Error(), nil)
@@ -412,7 +449,7 @@ func (s *Server) handlePasskeyLoginBegin(w http.ResponseWriter, r *http.Request)
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
 	}
-	flow := passkeyFlow{Session: *session, Expires: time.Now().UTC().Add(5 * time.Minute)}
+	flow := passkeyFlow{ReturnTo: safePasskeyReturnTo(body.ReturnTo), Session: *session, Expires: time.Now().UTC().Add(5 * time.Minute)}
 	if err := s.putPasskeyFlow(r, "passkey-login", token, flow); err != nil {
 		writeErr(w, 500, "internal_error", err.Error(), nil)
 		return
@@ -501,7 +538,7 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 	s.setWebCookie(w, r, "minicloud_identity_session", rawSession, "/", int((12 * time.Hour).Seconds()), http.SameSiteLaxMode)
 	s.setWebCookie(w, r, "minicloud_session", rawSession, "/", int((12 * time.Hour).Seconds()), http.SameSiteStrictMode)
 	s.record(r, authPrincipal, principal.TenantUID, "", "auth.login", principal.UID, "user", "Succeeded", map[string]any{"provider": "passkey", "credentialId": credID})
-	writeJSON(w, 200, map[string]any{"ok": true, "redirect": "/"})
+	writeJSON(w, 200, map[string]any{"ok": true, "redirect": safePasskeyReturnTo(flow.ReturnTo)})
 }
 
 func (s *Server) handleMeSecurity(w http.ResponseWriter, r *http.Request) {

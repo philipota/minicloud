@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FilterSelect from "./FilterSelect.svelte";
   let { title, query = "", tenantName = "", subscriptions = [], subscriptionUid = "", me, navOpen = false, onsearch, onsubscription, onaccount, onlogout, onmenu }: {
     title: string;
     query?: string;
@@ -15,6 +16,11 @@
   } = $props();
   let value = $state("");
   let menuOpen = $state(false);
+  const subscriptionOptions = $derived((subscriptions || []).map((sub: any) => ({
+    value: sub.uid,
+    label: sub.name || sub.uid,
+    keywords: sub.uid,
+  })));
   $effect(() => { value = query; });
   function submit(e: Event) {
     e.preventDefault();
@@ -34,9 +40,14 @@
   <div class="row">
     <span class="small muted">{tenantName || "—"}</span>
     {#if subscriptions?.length}
-      <select class="input scope-select" aria-label="Souscription active" value={subscriptionUid} onchange={(e) => onsubscription?.((e.currentTarget as HTMLSelectElement).value)}>
-        {#each subscriptions as sub}<option value={sub.uid}>{sub.name}</option>{/each}
-      </select>
+      <FilterSelect
+        class="scope-select"
+        ariaLabel="Souscription active"
+        placeholder="Souscription"
+        value={subscriptionUid}
+        options={subscriptionOptions}
+        onchange={(next) => onsubscription?.(String(next))}
+      />
     {/if}
   </div>
   <form class="global-search" onsubmit={submit} role="search">

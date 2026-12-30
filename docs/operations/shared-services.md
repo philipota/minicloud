@@ -139,7 +139,8 @@ API self-service (authentification utilisateur + permission `shared/notify/use`,
 isolation stricte par utilisateur, audit sans secret) :
 
 - `GET /api/v1/tenants/{tenantUid}/shared-services/{gotify|ntfy}/me` : compte
-  fédéré ; Gotify expose `ssoSupported=true` et `ssoUrl` (`/auth/oidc/login`),
+  fédéré ; Gotify expose `ssoSupported=true` et `ssoUrl`
+  (`/auth/oidc/login?name=MiniCloud`, paramètre `name` requis par Gotify v3),
   ntfy expose `ssoSupported=true`, `ssoUrl` (bootstrap SSO MiniCloud),
   `personalTopic` et `acl` ;
 - `GET /api/v1/tenants/{tenantUid}/shared-services/ntfy/sso` : redirection SSO
@@ -149,7 +150,19 @@ isolation stricte par utilisateur, audit sans secret) :
   métadonnées uniquement, jamais le secret ;
 - `POST .../tokens` (`{"label":"..."}` optionnel) et
   `POST .../tokens/{id}/rotate` : le jeton en clair est renvoyé une seule fois ;
+- `POST /api/v1/tenants/{tenantUid}/shared-services/{ntfy|gotify}/application-password`
+  (alias générique de `POST .../shared-services/{service}/application-password`,
+  également accepté pour `chat`) : génère un mot de passe aléatoire, l'applique
+  au compte local de l'utilisateur sur l'instance du service et le renvoie une
+  seule fois (`Cache-Control: no-store`, jamais relu par `GET`, jamais journalisé
+  ni audité en clair) pour les applications natives sans OIDC (par exemple ntfy
+  Android). Une nouvelle génération remplace immédiatement l'ancien mot de passe ;
 - `DELETE .../tokens/{id}` : révocation idempotente côté backend.
+
+Les secrets (jetons personnels et mots de passe applicatifs) ne sont affichés
+qu'une seule fois dans le portail : ils vivent uniquement dans l'état mémoire de
+la session, sont effacés au changement de route, au changement de périmètre et à
+la déconnexion, et ne sont jamais mis en cache ni relus depuis l'API.
 
 Les états de compte (mot de passe local aléatoire utilisé pour appeler les API
 utilisateur et métadonnées/jetons) sont chiffrés AES-GCM via `secrets.Service`
@@ -315,7 +328,16 @@ enregistre le handler `directory-sync-shared` :
     sont jamais publiés ;
   - secrets KeyVault : `secret://platform/chat/backend-token`,
     `secret://platform/chat/portal-secret-key`,
-    `secret://platform/chat/snikket-admin-password`. L'admin interne Snikket
+    `secret://platform/chat/snikket-admin-password`,
+    `secret://platform/chat/sso-token`. Le module Prosody interne
+    `mod_minicloud_portal_sso.lua` expose uniquement sur la boucle locale
+    interne (`127.0.0.1:5280/minicloud_sso/login`, protégé par ce jeton) la
+    création d'un code OAuth2 à usage unique pour le portail web Snikket. Le
+    contrôle plane expose `GET
+    /api/v1/tenants/{tenantUid}/shared-services/chat/sso` (utilisateur actif +
+    `shared/chat/use`, `Cache-Control: no-store`) qui redirige vers ce lien de
+    connexion ; le compte XMPP/SCRAM et le credential Android restent inchangés.
+    L'admin interne Snikket
     (`minicloud-admin`) est bootstrapé via le flux officiel `prosodyctl shell
     invite create_account --admin` + `register_api/register` puis OAuth2 ;
   - provisioning des comptes : le shim appelle l'API admin locale 5280
@@ -436,13 +458,21 @@ enregistre le handler `directory-sync-shared` :
     (`aud=jitsi`, `iss=minicloud`, `room`, `context.user.moderator`).
   - Invités/lobby : `ENABLE_GUESTS=1` active le VirtualHost standard
     `guest.meet.jitsi` (`jitsi-anonymous`) et `anonymousdomain` côté web Jitsi ;
-    `JWT_ALLOW_EMPTY=true` reste nécessaire pour que `token_verification` accepte
-    les sessions invités sans jeton sur le MUC, et
-    `token_verification_require_token_for_moderation = true` empêche un invité de
-    modifier la salle ou de s'auto-promouvoir. Les invités sans JWT restent dans
-    le lobby tant qu'un modérateur ne les admet pas. La validation navigateur/JVB
-    réelle (admission lobby, promotion modérateur, flux média) reste à faire en
-    E2E live après déploiement.
+    `JWT_ALLOW_EMPTY=false` interdit les sessions sans jeton sur le domaine
+    principal, tandis que le module Prosody `reservations` est chargé sur le
+    VirtualHost invité avec `reservations_api_prefix` pour que toute création de
+    salle passe par le backend (une salle inconnue est refusée). Le module
+    `token_verification` avec `token_verification_require_token_for_moderation =
+    true` empêche un invité de modifier la salle ou de s'auto-promouvoir. Les
+    invités sans JWT restent dans le lobby tant qu'un modérateur ne les admet
+    pas.
+  - OIDC/Jitsi : l'application OIDC gérée `minicloud-meet` (publique, PKCE S256,
+    `trusted=true`) alimente l'adaptateur MiniCloud `GET /auth/meet` →
+    `POST/GET /auth/meet/callback` ; `webEnv["TOKEN_AUTH_URL"]` pointe vers
+    `https://<plateforme>/auth/meet?state={state}`. L'adaptateur réutilise la
+    session MiniCloud (`prompt=none`), n'émet de JWT modérateur que pour une
+    réunion existante détenue par l'utilisateur (jamais pour une salle inconnue)
+    et renvoie les visiteurs non connectés sur le lien invité sans jeton.
   - Le backend conforme expose le contrat Meet (`/api/v1/health`,
     `/api/v1/accounts/{externalID}`, `/api/v1/accounts/{externalID}/disable`,
     `/api/v1/rooms/{room}/policy`, `/api/v1/rooms/{room}/revoke`) et les endpoints

@@ -42,6 +42,7 @@ const (
 type Config struct {
 	ListenAddr     string
 	Token          string
+	SSOToken       string
 	ProsodyURL     string
 	AdminUsername  string
 	AdminPassword  string
@@ -484,6 +485,37 @@ func (b *Backend) putAccount(ctx context.Context, externalID string, req account
 	return b.saveStateLocked()
 }
 
+func (b *Backend) issuePortalLoginLink(ctx context.Context, externalID string) (string, error) {
+	b.mu.Lock()
+	if !safeLine(externalID, 512) {
+		b.mu.Unlock()
+		return "", errInvalid("identifiant de compte invalide")
+	}
+	jid, err := chatjid.CanonicalJID(externalID, b.cfg.Domain)
+	if err != nil {
+		b.mu.Unlock()
+		return "", errInvalid("identifiant de compte invalide")
+	}
+	localpart, _, _ := strings.Cut(jid, "@")
+	account, known := b.state.Accounts[externalID]
+	b.mu.Unlock()
+	user, exists, err := b.snikket.getUser(ctx, localpart)
+	if err != nil {
+		return "", err
+	}
+	if !exists {
+		return "", errNotFound("compte Chat introuvable")
+	}
+	if !user.Enabled || (known && account.Disabled) {
+		return "", errForbidden("compte Chat désactivé")
+	}
+	role := "prosody:registered"
+	if user.Role == "prosody:admin" || account.IsAdmin {
+		role = "prosody:admin"
+	}
+	return b.snikket.portalLoginURL(ctx, jid, role)
+}
+
 func (b *Backend) disableAccount(ctx context.Context, externalID string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -722,6 +754,27 @@ func (b *Backend) serveAccounts(w http.ResponseWriter, r *http.Request, path []s
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, credential)
+		return
+	}
+	if len(path) == 2 && path[1] == "portal-login" {
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w)
+			return
+		}
+		if r.ContentLength != 0 {
+			var payload map[string]any
+			if err := decodeBody(r, &payload); err != nil {
+				writeError(w, http.StatusUnprocessableEntity, "requête JSON invalide")
+				return
+			}
+		}
+		link, err := b.issuePortalLoginLink(r.Context(), path[0])
+		if err != nil {
+			writeBackendError(w, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, map[string]string{"url": link})
 		return
 	}
 	writeError(w, http.StatusNotFound, "route introuvable")

@@ -75,6 +75,12 @@ const (
 	PlatformPortalSecretRef = "secret://platform/chat/portal-secret-key"
 	// PlatformAdminSecretRef stores the internal Snikket service admin password.
 	PlatformAdminSecretRef = "secret://platform/chat/snikket-admin-password"
+	// PlatformSSOSecretRef protects the loopback Prosody portal-SSO endpoint.
+	PlatformSSOSecretRef = "secret://platform/chat/sso-token"
+	// PlatformPortalSSOModulePath and PlatformPortalSSOConfigPath mount the
+	// MiniCloud Identity -> Snikket web portal login bridge.
+	PlatformPortalSSOModulePath = "/etc/prosody/modules/mod_minicloud_portal_sso.lua"
+	PlatformPortalSSOConfigPath = "/snikket/prosody/zz-minicloud-sso.cfg.lua"
 
 	platformPortalInternalPort = 5765
 )
@@ -523,10 +529,108 @@ module:add_item("external_service", {
 });
 `
 
+const platformPortalSSOModule = `local json = require "prosody.util.json";
+local oauth2 = module:depends("http_oauth2");
+
+local sso_token = module:get_option_string("minicloud_sso_guard", os.getenv("MINICLOUD_SSO_TOKEN") or "");
+local link_ttl = module:get_option_period("minicloud_sso_ttl", 120);
+local client_store = module:open_store("portal_login_client");
+local client_version = 1;
+
+local function new_client_metadata()
+	return {
+		client_name = "Snikket web portal";
+		client_uri = "https://"..module.host;
+		redirect_uris = { "https://"..module.host.."/login_result" };
+		application_type = "web";
+		grant_types = { "password"; "authorization_code" };
+		response_types = { "code" };
+		token_endpoint_auth_method = "client_secret_basic";
+		scope = "prosody:restricted prosody:registered prosody:admin";
+		software_id = "22aa246e-4373-51cb-bcaa-9f73bb235b84";
+	};
+end
+
+local portal_client;
+local function get_portal_client()
+	if portal_client then return portal_client; end
+	local stored = client_store:get(nil);
+	if stored and stored.version == client_version and oauth2.check_client(stored.client_id) then
+		portal_client = stored;
+		return portal_client;
+	end
+	local client, err = oauth2.create_client(new_client_metadata());
+	if not client then return nil, err; end
+	local new_client = { version = client_version; client_id = client.client_id; };
+	new_client["client_secret"] = client.client_secret;
+	local ok, store_err = client_store:set(nil, new_client);
+	if not ok then return nil, store_err; end
+	portal_client = new_client;
+	return portal_client;
+end
+
+local function authorized(request)
+	if not sso_token or sso_token == "" then return false; end
+	local value = (request.headers.authorization or ""):match("^Bearer%s+(.+)$");
+	return value ~= nil and value == sso_token;
+end
+
+local function reply(status, body)
+	return {
+		status_code = status;
+		headers = { content_type = "application/json"; cache_control = "no-store" };
+		body = json.encode(body);
+	};
+end
+
+module:provides("http", {
+	default_path = "/minicloud_sso";
+	route = {
+		["POST /login"] = function(event)
+			local request = event.request;
+			if not authorized(request) then
+				return reply(401, { error = "unauthorized" });
+			end
+			if not request.body or request.body == "" then
+				return reply(422, { error = "invalid_request" });
+			end
+			local ok, body = pcall(json.decode, request.body);
+			if not ok or type(body) ~= "table" or type(body.jid) ~= "string" then
+				return reply(422, { error = "invalid_request" });
+			end
+			local username, host = body.jid:match("^([%w%._%-]+)@([%w%._%-]+)$");
+			if not username or host ~= module.host then
+				return reply(422, { error = "invalid_jid" });
+			end
+			local role = body.role == "prosody:admin" and "prosody:admin" or "prosody:registered";
+			local client, err = get_portal_client();
+			if not client then
+				module:log("warn", "Unable to prepare portal OAuth2 client: %s", tostring(err));
+				return reply(500, { error = "client_unavailable" });
+			end
+			local link = oauth2.create_authorization_code(client.client_id, body.jid, role, {
+				code_ttl = link_ttl;
+				require_role = true;
+			});
+			if not link then
+				module:log("warn", "Unable to create SSO portal login link");
+				return reply(500, { error = "link_unavailable" });
+			end
+			return reply(200, { url = link });
+		end;
+	};
+});
+`
+
+const platformPortalSSOConfig = `modules_enabled = modules_enabled or {};
+modules_enabled:append { "minicloud_portal_sso" };
+minicloud_sso_guard = os.getenv("MINICLOUD_SSO_TOKEN");
+`
+
 // PlatformContainerSpec returns the hardened standard pod spec for the shared
 // Chat backend: minicloud-sidecar chat-backend (app), the official Snikket
 // server, the official Snikket web portal and the official Snikket web proxy.
-func PlatformContainerSpec(uid, backendToken, adminPassword, portalSecretKey string, cfg PlatformConfig) cloudruntime.ServiceSpec {
+func PlatformContainerSpec(uid, backendToken, adminPassword, portalSecretKey, ssoToken string, cfg PlatformConfig) cloudruntime.ServiceSpec {
 	normalized, err := normalizePlatformConfig(cfg)
 	if err == nil {
 		cfg = normalized
@@ -580,6 +684,7 @@ func PlatformContainerSpec(uid, backendToken, adminPassword, portalSecretKey str
 		SecretEnv: map[string]string{
 			"CHAT_BACKEND_TOKEN":  backendToken,
 			"CHAT_ADMIN_PASSWORD": adminPassword,
+			"CHAT_SSO_TOKEN":      ssoToken,
 		},
 		Ports: []cloudruntime.Port{
 			{
@@ -631,10 +736,13 @@ func PlatformContainerSpec(uid, backendToken, adminPassword, portalSecretKey str
 					"SNIKKET_TWEAK_INTERNAL_HTTP_INTERFACE": "127.0.0.1",
 					"SNIKKET_TWEAK_INTERNAL_HTTP_PORT":      "5280",
 				},
+				SecretEnv: map[string]string{"MINICLOUD_SSO_TOKEN": ssoToken},
 				Files: []cloudruntime.FileMount{
 					{Path: certDir + "/fullchain.pem", Content: string(certPEM), Mode: 0o644},
 					{Path: certDir + "/privkey.pem", Content: string(keyPEM), Mode: 0o644},
 					{Path: PlatformTURNExternalModulePath, Content: platformTURNExternalModule, Mode: 0o644},
+					{Path: PlatformPortalSSOModulePath, Content: platformPortalSSOModule, Mode: 0o644},
+					{Path: PlatformPortalSSOConfigPath, Content: platformPortalSSOConfig, Mode: 0o644},
 				},
 				Volumes: []cloudruntime.Volume{
 					{Name: "data", ContainerPath: "/snikket"},
@@ -691,7 +799,7 @@ func PlatformContainerSpec(uid, backendToken, adminPassword, portalSecretKey str
 	}
 }
 
-func platformFingerprint(spec cloudruntime.ServiceSpec, backendToken, adminPassword, portalSecret string, certPEM, keyPEM []byte) string {
+func platformFingerprint(spec cloudruntime.ServiceSpec, backendToken, adminPassword, portalSecret, ssoToken string, certPEM, keyPEM []byte) string {
 	raw, _ := json.Marshal(spec)
 	h := sha256.New()
 	_, _ = h.Write([]byte("\x00runtime-version\x00" + version.Version))
@@ -711,7 +819,7 @@ func platformFingerprint(spec cloudruntime.ServiceSpec, backendToken, adminPassw
 	for _, sidecar := range spec.Sidecars {
 		writeFiles("sidecar:"+sidecar.Name, sidecar.Files)
 	}
-	_, _ = h.Write([]byte("\x00" + backendToken + "\x00" + adminPassword + "\x00" + portalSecret + "\x00"))
+	_, _ = h.Write([]byte("\x00" + backendToken + "\x00" + adminPassword + "\x00" + portalSecret + "\x00" + ssoToken + "\x00"))
 	_, _ = h.Write(certPEM)
 	_, _ = h.Write([]byte{0})
 	_, _ = h.Write(keyPEM)
@@ -765,17 +873,21 @@ func (m *PlatformManager) Ensure(ctx context.Context) (PlatformResult, error) {
 	if err != nil {
 		return PlatformResult{}, err
 	}
+	ssoToken, err := ensurePlatformSecret(ctx, m.cfg.Secrets, PlatformSSOSecretRef, 32)
+	if err != nil {
+		return PlatformResult{}, err
+	}
 	certPEM, keyPEM, err := ensurePlatformCertificate(m.cfg, uid)
 	if err != nil {
 		return PlatformResult{}, fmt.Errorf("chatbackend: certificat interne Prosody: %w", err)
 	}
-	spec := PlatformContainerSpec(uid, backendToken, adminPassword, portalSecret, PlatformConfig{
+	spec := PlatformContainerSpec(uid, backendToken, adminPassword, portalSecret, ssoToken, PlatformConfig{
 		Runtime: m.cfg.Runtime, Secrets: m.cfg.Secrets, StateDir: m.cfg.StateDir,
 		ResourceUID: uid, Domain: m.cfg.Domain, PublicURL: m.cfg.PublicURL, AdminEmail: m.cfg.AdminEmail,
 		Image: m.cfg.Image, PortalImage: m.cfg.PortalImage, ProxyImage: m.cfg.ProxyImage,
 		CertificatePEM: certPEM, PrivateKeyPEM: keyPEM, TURNInternalIP: m.cfg.TURNInternalIP,
 	})
-	fingerprint := platformFingerprint(spec, backendToken, adminPassword, portalSecret, certPEM, keyPEM)
+	fingerprint := platformFingerprint(spec, backendToken, adminPassword, portalSecret, ssoToken, certPEM, keyPEM)
 	shortID := strings.ToLower(uid)
 	if len(shortID) >= 8 {
 		shortID = shortID[:8]

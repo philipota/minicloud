@@ -3,7 +3,7 @@
   import StatusTag from "./StatusTag.svelte";
   import LoadingState from "./LoadingState.svelte";
   import { SHARED_SERVICE_ORDER, SHARED_SERVICE_SHORT_LABELS, serviceAccessAllowed, serviceAccessTarget } from "../serviceAccess";
-  let { ctrl, service = "" }: { ctrl: any; service?: string } = $props();
+  let { ctrl, service = "", resource = undefined }: { ctrl: any; service?: string; resource?: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
 
@@ -26,7 +26,7 @@
           svc,
           access,
           allowed: serviceAccessAllowed(access),
-          target: serviceAccessTarget(svc, app),
+          target: serviceAccessTarget(svc, app, resource),
         };
       });
   });
@@ -48,7 +48,7 @@
       <LoadingState label="Chargement des services…" compact />
     {:else}
       <div class="service-access-grid">
-        {#each services as item}
+        {#each services as item (item.svc.id)}
           <article class="service-access-card">
             <div class="service-access-head">
               <strong>{item.svc.name || item.svc.id}</strong>

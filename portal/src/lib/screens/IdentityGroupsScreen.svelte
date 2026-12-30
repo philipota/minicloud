@@ -4,6 +4,7 @@
   import SectionTabs from "../components/SectionTabs.svelte";
   import Pagination from "../components/Pagination.svelte";
   import EmptyState from "../components/EmptyState.svelte";
+  import FilterSelect from "../components/FilterSelect.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -12,6 +13,11 @@
   let newGroup = $state("");
   let selectedGroup = $state<any>(null);
   let principalToAdd = $state("");
+  const principalOptions = $derived((app.principals || []).map((principal: any) => ({
+    value: principal.uid,
+    label: `${principal.name || principal.uid} · ${principal.kind}`,
+    keywords: `${principal.uid || ""} ${principal.kind || ""}`,
+  })));
   const selectedMembers = $derived(selectedGroup ? (app.principalGroups.find((g: any) => g.uid === selectedGroup.uid)?.members || selectedGroup.members || []) : []);
   async function create() {
     if (!newGroup.trim()) return;
@@ -87,12 +93,7 @@
       <h3>Ajouter un membre</h3>
       <div class="field">
         <label for="group-member">Principal (utilisateur, groupe, service principal, identité managée)</label>
-        <select id="group-member" class="input" bind:value={principalToAdd}>
-          <option value="">Sélectionner…</option>
-          {#each app.principals || [] as principal}
-            <option value={principal.uid}>{principal.name || principal.uid} · {principal.kind}</option>
-          {/each}
-        </select>
+        <FilterSelect id="group-member" ariaLabel="Principal" placeholder="Sélectionner…" bind:value={principalToAdd} options={principalOptions} />
       </div>
       <div class="row"><button class="btn btn-primary" onclick={addMember} disabled={app.busy || !principalToAdd}>Ajouter</button></div>
       <hr style="border:0;border-top:1px solid var(--border);width:100%" />

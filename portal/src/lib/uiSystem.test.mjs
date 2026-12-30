@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseLocation, routeToPath } from "./portalRoutes.ts";
+import { parseLocation, routeToPath, sectionForRoute } from "./portalRoutes.ts";
 
 /** @param {string} path */
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -129,4 +129,121 @@ test("Documentation API link is available from account menu, sidebar and platfor
     assert.ok(source.includes("/api/docs"), "missing /api/docs link");
     assert.ok(source.includes('target="_blank"') && source.includes("noopener") && source.includes("noreferrer"), "/api/docs link must open safely in a new tab");
   }
+});
+
+test("FilterSelect is a searchable fixed-position dropdown and modals are centered", () => {
+  const filter = read("./components/FilterSelect.svelte");
+  for (const marker of [
+    "$bindable",
+    'role="combobox"',
+    'role="listbox"',
+    'role="option"',
+    "aria-expanded",
+    "aria-controls",
+    "aria-activedescendant",
+    "ArrowDown",
+    "ArrowUp",
+    "Escape",
+    "Home",
+    "End",
+    "Tab",
+    "Aucun résultat",
+    "getBoundingClientRect",
+  ]) {
+    assert.ok(filter.includes(marker), `FilterSelect missing ${marker}`);
+  }
+  const css = read("../app.css");
+  assert.ok(css.includes(".filter-select-menu { position: fixed;"), "FilterSelect menu must use fixed positioning to escape overflow");
+  assert.ok(css.includes(".filter-select-list { flex: 1 1 auto; max-height: 260px; min-height: 0; overflow-y: auto;"), "FilterSelect list must have fixed max height with internal scroll");
+  assert.ok(css.includes("width: min(680px, 100%)") && css.includes("max-height: 88vh"), "Drawer must be a centered desktop modal");
+  const overlayIndex = css.indexOf(".overlay {");
+  const drawerHeadIndex = css.indexOf(".drawer-head {");
+  assert.ok(overlayIndex >= 0 && drawerHeadIndex > overlayIndex, "overlay/drawer CSS not found");
+  const overlayBlock = css.slice(overlayIndex, drawerHeadIndex);
+  assert.ok(overlayBlock.includes("align-items: center") && overlayBlock.includes("justify-content: center"), "Overlay must center dialogs");
+  assert.ok(!overlayBlock.includes("justify-content: flex-end"), "Desktop drawer must not be pinned to the right edge");
+  assert.ok(css.includes("max-height: 92vh"), "Drawer must become a bottom sheet on narrow screens");
+});
+
+test("QR codes stay large and scannable with white quiet zone", () => {
+  const css = read("../app.css");
+  const qrBlock = css.slice(css.indexOf(".qr-image {"), css.indexOf(".endpoint-option {"));
+  assert.ok(qrBlock.includes("width: min(320px, 100%)"), "TOTP QR image width missing");
+  assert.ok(qrBlock.includes("width: min(380px, 100%)"), "VPN QR image width missing");
+  assert.ok((qrBlock.match(/padding: 16px/g) || []).length >= 2, "QR containers need generous white padding");
+  assert.ok((qrBlock.match(/shape-rendering: crispEdges/g) || []).length >= 2, "QR SVGs must render with crisp edges");
+  assert.ok(css.includes("grid-template-columns: minmax(280px, 380px) minmax(0, 1fr)"), "VPN config grid must not squeeze the QR code");
+});
+
+test("Chat panel exposes MiniCloud Chat SSO and omits backend Snikket portal wording", () => {
+  const chat = read("./components/service-detail/ChatServicePanel.svelte");
+  for (const marker of [
+    "Ouvrir MiniCloud Chat (SSO)",
+    "/shared-services/chat/sso",
+    "Connexion MiniCloud Identity (SSO) ou mot de passe applicatif pour les clients XMPP",
+    "Portail MiniCloud Chat",
+    "Connexion et applications",
+    'target="_blank"',
+    'rel="noopener noreferrer"',
+  ]) {
+    assert.ok(chat.includes(marker), `ChatServicePanel missing ${marker}`);
+  }
+  assert.ok(!chat.includes("Portail Snikket"), "Chat panel must not expose backend Snikket portal wording");
+  assert.ok(!chat.includes("Accès Snikket et Android"), "Chat panel must not expose backend Snikket heading");
+  assert.ok(chat.includes("Snikket Android"), "Mobile instructions may still name the Snikket Android client");
+  for (const marker of [
+    "Générer un mot de passe applicatif",
+    "Mot de passe applicatif affiché une seule fois",
+    "Mot de passe applicatif Chat émis",
+    "Copier les identifiants XMPP",
+  ]) {
+    assert.ok(chat.includes(marker), `ChatServicePanel missing application-password label ${marker}`);
+  }
+});
+
+test("Notify application password is one-time in memory and cleared with session secrets", () => {
+  const portal = read("./Portal.svelte");
+  for (const marker of [
+    "notifyAppPassword: null",
+    "clearNotifyAppPassword()",
+    "createNotifyApplicationPassword(serviceId: string)",
+    "/shared-services/${serviceId}/application-password",
+    "Mot de passe applicatif généré : affiché une seule fois",
+    "Mot de passe applicatif Chat émis : affiché une seule fois",
+  ]) {
+    assert.ok(portal.includes(marker), `Portal.svelte missing ${marker}`);
+  }
+  const secretBlock = portal.slice(portal.indexOf("function clearOneTimePlatformSecrets()"), portal.indexOf("function invalidateOneTimePlatformSecrets()"));
+  assert.ok(secretBlock.includes("app.notifyAppPassword = null"), "one-time notify application password must be cleared on route change and session purge");
+  assert.ok(portal.includes("async createNotifyApplicationPassword") && portal.includes("captureSecretRequest(serviceId)") && portal.includes("secretRequestIsCurrent(scope, serviceId)"), "application password must use the stale-response scope guard");
+  assert.ok(!portal.includes("localStorage"), "Portal must not persist secrets in localStorage");
+  assert.ok(!/sessionStorage\.(setItem|getItem)\([^)]*notifyAppPassword/.test(portal), "notify application password must never be stored in sessionStorage");
+  assert.ok(!/storage\.[a-z]+\([^)]*application-password/i.test(portal), "application password must never be cached in web storage");
+
+  const panel = read("./components/service-detail/NotifyServicePanel.svelte");
+  for (const marker of [
+    'selectedId === "ntfy"',
+    "Mot de passe applicatif (applications mobiles)",
+    "Pour les applications mobiles sans OIDC (ntfy Android, clients HTTP Basic)",
+    "Générer un mot de passe applicatif",
+    'role="status"',
+    "Affiché une seule fois — copiez-le maintenant ; il ne sera plus jamais relu.",
+    "Copier les identifiants",
+    "actions.clearNotifyAppPassword()",
+    "formatNotifyAppPasswordCopy",
+    "personalTopic",
+  ]) {
+    assert.ok(panel.includes(marker), `NotifyServicePanel missing ${marker}`);
+  }
+});
+
+test("Navigation links stay real anchors and platformMessagingDNS belongs to platform section", () => {
+  const sidebar = read("./components/Sidebar.svelte");
+  assert.ok(sidebar.includes("href={section.path}") && sidebar.includes("href={item.path}"), "Sidebar must render real links");
+  assert.ok(sidebar.includes("event.metaKey") && sidebar.includes("event.ctrlKey") && sidebar.includes("event.shiftKey") && sidebar.includes("event.altKey"), "Sidebar must preserve modified-click new-tab behavior");
+  const tabs = read("./components/SectionTabs.svelte");
+  assert.ok(tabs.includes('href={item.path}') && tabs.includes('role="tab"') && tabs.includes("aria-selected"), "SectionTabs must use links with tab semantics");
+  assert.ok(tabs.includes("event.metaKey") && tabs.includes("event.ctrlKey") && tabs.includes("event.shiftKey") && tabs.includes("event.altKey"), "SectionTabs must preserve modified-click new-tab behavior");
+  assert.equal(sectionForRoute("platformMessagingDNS"), "platform");
+  assert.equal(sectionForRoute("platformActivity"), "platform");
 });

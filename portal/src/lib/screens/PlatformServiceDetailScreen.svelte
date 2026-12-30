@@ -13,10 +13,11 @@
   import VpnServicePanel from "../components/service-detail/VpnServicePanel.svelte";
   import DbStudioPanel from "../components/service-detail/DbStudioPanel.svelte";
   import GitServicePanel from "../components/service-detail/GitServicePanel.svelte";
+  import { isResolvedEndpoint } from "../serviceAccess";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
-  const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy"];
+  const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy", "dbstudio"];
   const selectedId = $derived(app.route?.service || "");
   const selected = $derived((app.platformServices || []).find((s: any) => s.id === selectedId));
   const selectedAccess = $derived((app.sharedAccess || []).find((a: any) => a.serviceId === selectedId));
@@ -30,9 +31,12 @@
   $effect(() => {
     const svc = selected;
     if (!svc) return;
+    const resolved = (svc.endpoints || []).find((endpoint: any) => isResolvedEndpoint(endpoint)) || "";
     if (lastSelectedId !== svc.id) {
       lastSelectedId = svc.id;
-      selectedEndpoint = svc.endpoints?.[0] || "";
+      selectedEndpoint = resolved;
+    } else if (!selectedEndpoint || !isResolvedEndpoint(selectedEndpoint)) {
+      selectedEndpoint = resolved;
     }
   });
 
@@ -61,8 +65,8 @@
   title={selected?.name || "Service"}
   description={selected?.description || "Détail du service partagé MiniCloud."}
   actionLabel="Copier l'endpoint sélectionné"
-  onaction={() => selectedEndpoint && actions.copy(selectedEndpoint, "Endpoint")}
-  actionDisabled={!selectedEndpoint}
+  onaction={() => selectedEndpoint && isResolvedEndpoint(selectedEndpoint) && actions.copy(selectedEndpoint, "Endpoint")}
+  actionDisabled={!selectedEndpoint || !isResolvedEndpoint(selectedEndpoint)}
 >
   <button class="btn btn-sm" onclick={() => actions.navigate("/platform/services")}>Retour aux services</button>
 </PageHeader>
@@ -81,34 +85,48 @@
       <dt>Identifiant</dt><dd class="mono break">{selected.id}</dd>
       <dt>Catégorie</dt><dd>{selected.category}</dd>
       <dt>Portée</dt><dd>{selected.scope || "platform"}</dd>
-      {#if selected.capabilities?.length}<dt>Capacités</dt><dd>{#each selected.capabilities as c}<StatusTag status="ok" label={c} />{/each}</dd>{/if}
+      {#if selected.capabilities?.length}<dt>Capacités</dt><dd>{#each selected.capabilities as c (c)}<StatusTag status="ok" label={c} />{/each}</dd>{/if}
     </dl>
     <div class="section-head mt-2">
       <h3>Endpoints</h3>
       {#if selected.endpointSource}<StatusTag status="ok" label={selected.endpointSource} />{/if}
     </div>
     <div class="stack gap-0">
-      {#each selected.endpoints || [] as endpoint}
-        <button class={`btn wrap endpoint-option ${selectedEndpoint === endpoint ? "is-selected" : ""}`} onclick={() => (selectedEndpoint = endpoint)}>
-          <span class="mono small break">{endpoint}</span>
-          {#if selectedEndpoint === endpoint}<StatusTag status="ok" label="Sélectionné" />{/if}
-        </button>
+      {#each selected.endpoints || [] as endpoint (endpoint)}
+        {#if isResolvedEndpoint(endpoint)}
+          <button class={`btn wrap endpoint-option ${selectedEndpoint === endpoint ? "is-selected" : ""}`} onclick={() => (selectedEndpoint = endpoint)}>
+            <span class="mono small break">{endpoint}</span>
+            {#if selectedEndpoint === endpoint}<StatusTag status="ok" label="Sélectionné" />{/if}
+          </button>
+        {:else}
+          <div class="endpoint-option endpoint-template small muted">
+            <span>Endpoint non configuré (template)</span>
+            <span class="mono break">{endpoint}</span>
+          </div>
+        {/if}
       {/each}
     </div>
     {#if selected.alternativeEndpoints?.length}
       <h3 class="mt-2">URLs alternatives</h3>
       <div class="stack gap-0">
-        {#each selected.alternativeEndpoints as endpoint}
-          <button class={`btn wrap endpoint-option ${selectedEndpoint === endpoint ? "is-selected" : ""}`} onclick={() => (selectedEndpoint = endpoint)}>
-            <span class="mono small break">{endpoint}</span>
-            {#if selectedEndpoint === endpoint}<StatusTag status="ok" label="Sélectionné" />{:else}<StatusTag status="" label="Alternative" />{/if}
-          </button>
+        {#each selected.alternativeEndpoints as endpoint (endpoint)}
+          {#if isResolvedEndpoint(endpoint)}
+            <button class={`btn wrap endpoint-option ${selectedEndpoint === endpoint ? "is-selected" : ""}`} onclick={() => (selectedEndpoint = endpoint)}>
+              <span class="mono small break">{endpoint}</span>
+              {#if selectedEndpoint === endpoint}<StatusTag status="ok" label="Sélectionné" />{:else}<StatusTag status="" label="Alternative" />{/if}
+            </button>
+          {:else}
+            <div class="endpoint-option endpoint-template small muted">
+              <span>Endpoint non configuré (template)</span>
+              <span class="mono break">{endpoint}</span>
+            </div>
+          {/if}
         {/each}
       </div>
     {/if}
   </div>
 
-  {#if ["chat", "meet", "drive", "vpn"].includes(selected.id)}
+  {#if isSharedService}
     <div class="mt-2">
       <ServiceAccessPanel {ctrl} service={selected.id} />
     </div>
@@ -122,7 +140,7 @@
     </div>
     {#if rights.length}
       <div class="row mt-1">
-        {#each rights as right}<StatusTag status="ok" label={right.label} />{/each}
+        {#each rights as right (right.key)}<StatusTag status="ok" label={right.label} />{/each}
       </div>
     {/if}
   </div>

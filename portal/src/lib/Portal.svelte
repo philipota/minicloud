@@ -49,7 +49,7 @@
       bearer: "", csrf: "", me: null, tenant: null,
       subscriptions: [], subscription: null, projects: [],
       catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], sharedAccounts: {}, sharedConfigs: {}, sharedPrincipalUid: "", createdMeeting: null, selectedMeeting: null, resyncResult: null, jobs: [], jobRuns: [], settings: {}, roles: [],
-      notifySelf: {} as Record<string, any>, notifyTokenSecret: null, notifyInbox: null, notifyInboxLoading: false, notifyInboxError: "",
+      notifySelf: {} as Record<string, any>, notifyTokenSecret: null, notifyAppPassword: null, notifyInbox: null, notifyInboxLoading: false, notifyInboxError: "",
       chatCredential: null, chatCredentialError: "", chatCredentialLoading: false,
       messagingBrokerNamespace: "default", messagingBrokerQueues: [], messagingBrokerTopics: [], messagingBrokerSubscriptions: [], messagingBrokerMessages: [],
       dnsSubscription: "default", dnsGroup: "default", dnsZone: "", dnsZones: [], dnsRecords: [],
@@ -124,6 +124,7 @@
   function clearOneTimePlatformSecrets() {
     app.createdMeeting = null;
     app.notifyTokenSecret = null;
+    app.notifyAppPassword = null;
     app.chatCredential = null;
     app.chatCredentialError = "";
     app.chatCredentialLoading = false;
@@ -166,7 +167,7 @@
     },
   });
   const base = () => `/api/v1/tenants/${encodeURIComponent(app.tenant.name)}`;
-  const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy"];
+  const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy", "dbstudio"];
 
   async function waitForOperation(op: any) {
     const terminal = new Set(["Succeeded", "Failed", "Canceled", "Cancelled"]);
@@ -666,6 +667,8 @@
     } else if (name === "platformServices") {
       await ensurePlatformData();
       if (app.route.service === "vpn") await ensureVpnData();
+    } else if (name === "platformMessagingDNS") {
+      // La messagerie et les zones DNS sont chargées à la demande depuis l'écran dédié.
     } else if (name === "platformSettings") {
       await ensureSettingsData();
     } else if (name === "platformActivity") {
@@ -704,7 +707,8 @@
       app.loginError = ""; app.busy = true;
       try {
         if (!passkeysSupported()) throw new Error("WebAuthn/passkeys n'est pas pris en charge par ce navigateur.");
-        const begin = await fetch("/api/v1/auth/passkey/begin", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        const currentLocation = window.location.pathname + window.location.search;
+        const begin = await fetch("/api/v1/auth/passkey/begin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ returnTo: currentLocation }) });
         const beginData = await begin.json();
         if (!begin.ok) throw new Error(beginData?.error?.message || "Défi passkey impossible");
         const publicKey = prepareRequestOptions(beginData.publicKey);
@@ -716,6 +720,10 @@
         });
         const finishData = await finish.json();
         if (!finish.ok) throw new Error(finishData?.error?.message || "Authentification passkey refusée");
+        if (typeof finishData?.redirect === "string" && finishData.redirect && finishData.redirect !== currentLocation) {
+          window.location.assign(finishData.redirect);
+          return;
+        }
         await actions.refreshAll();
       } catch (e: any) { app.loginError = e?.message || String(e); }
       finally { app.busy = false; }
@@ -986,6 +994,10 @@
       secretRequestGuard.invalidate();
       app.notifyTokenSecret = null;
     },
+    clearNotifyAppPassword() {
+      secretRequestGuard.invalidate();
+      app.notifyAppPassword = null;
+    },
     clearChatCredential() {
       secretRequestGuard.invalidate();
       app.chatCredential = null;
@@ -1060,6 +1072,29 @@
         const oneTime = notifyOneTimeSecret(serviceId, out, "created");
         if (oneTime) app.notifyTokenSecret = oneTime;
         app.notice = oneTime ? "Jeton personnel créé : le secret est affiché une seule fois" : "Jeton personnel créé";
+        invalidateCache(`/api/v1/tenants/${t}/shared-services`);
+        await actions.loadNotifySelf(serviceId, true);
+        return out;
+      } catch (e: any) {
+        if (!secretRequestIsCurrent(scope, serviceId)) return null;
+        const message = describeNotifyError(e);
+        app.notifySelf = { ...(app.notifySelf || {}), [serviceId]: { ...(app.notifySelf?.[serviceId] || {}), loading: false, loaded: true, error: message } };
+        setError({ status: typeof e?.status === "number" ? e.status : 0, message });
+        return null;
+      } finally { app.busy = false; }
+    },
+    async createNotifyApplicationPassword(serviceId: string) {
+      if (!app.tenant || app.me?.kind !== "user") return null;
+      if (serviceId !== "ntfy" && serviceId !== "gotify") return null;
+      app.busy = true; clearError(); app.notice = "";
+      app.notifyAppPassword = null;
+      const scope = captureSecretRequest(serviceId);
+      const t = encodeURIComponent(app.tenant.name);
+      try {
+        const out = await api.post(`/api/v1/tenants/${t}/shared-services/${serviceId}/application-password`, {});
+        if (!secretRequestIsCurrent(scope, serviceId)) return null;
+        app.notifyAppPassword = { ...(out || {}), serviceId };
+        app.notice = "Mot de passe applicatif généré : affiché une seule fois";
         invalidateCache(`/api/v1/tenants/${t}/shared-services`);
         await actions.loadNotifySelf(serviceId, true);
         return out;
@@ -1166,7 +1201,7 @@
         const out = await api.post(`/api/v1/tenants/${t}/shared-services/chat/credential`, {});
         const applied = secretRequestGuard.applyIfCurrent(scope, secretRequestScope("chat"), () => {
           app.chatCredential = out || null;
-          app.notice = "Credential Chat émis : le mot de passe est affiché une seule fois";
+          app.notice = "Mot de passe applicatif Chat émis : affiché une seule fois";
         });
         return applied ? out : null;
       } catch (e: any) {
@@ -1430,7 +1465,8 @@
         || previousRoute.project !== nextRoute.project
         || previousRoute.select !== nextRoute.select
         || previousRoute.mode !== nextRoute.mode
-        || previousRoute.service !== nextRoute.service;
+        || previousRoute.service !== nextRoute.service
+        || previousRoute.tab !== nextRoute.tab;
       if (routeChanged) { purgeSecrets(); clearError(); }
       app.route = nextRoute;
       if (nextRoute.name === "resource") {
@@ -1505,7 +1541,7 @@
     },
     selectPlatformService(serviceId: string) {
       if (!serviceId) return;
-      navigatePath(`/platform/services/${encodeURIComponent(serviceId)}`);
+      navigatePath(routeToPath({ name: "platformServices", service: serviceId }));
     },
     openResource(uid: string) {
       app.resourceDetailSeq = (app.resourceDetailSeq || 0) + 1;

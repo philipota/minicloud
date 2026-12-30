@@ -77,6 +77,10 @@ func openSharedServicesRuntimeWithStoreAndConfig(ctx context.Context, stateDir s
 		if advertise == "" {
 			advertise = strings.TrimSpace(publicIP)
 		}
+		tokenAuthURL := strings.TrimSpace(os.Getenv("MINICLOUD_MEET_TOKEN_AUTH_URL"))
+		if tokenAuthURL == "" && strings.TrimSpace(platformURL) != "" {
+			tokenAuthURL = strings.TrimRight(strings.TrimSpace(platformURL), "/") + "/auth/meet?state={state}"
+		}
 		manager, err := meetbackend.NewPlatformManager(meetbackend.PlatformConfig{
 			Runtime:         runtime,
 			Secrets:         secrets,
@@ -84,6 +88,7 @@ func openSharedServicesRuntimeWithStoreAndConfig(ctx context.Context, stateDir s
 			ResourceUID:     strings.TrimSpace(os.Getenv("MINICLOUD_MEET_RESOURCE_UID")),
 			PublicURL:       meetPublicURL,
 			Domain:          meetDomain,
+			TokenAuthURL:    tokenAuthURL,
 			JVBAdvertiseIPs: advertise,
 		})
 		if err != nil {

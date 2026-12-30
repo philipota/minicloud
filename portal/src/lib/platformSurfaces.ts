@@ -212,7 +212,7 @@ export function normalizeChatCredential(raw: any = {}): NormalizedChatCredential
 export function formatSnikketAndroidInstructions(raw: any = {}): string {
   const credential = normalizeChatCredential(raw);
   return [
-    "Application Snikket Android — configuration manuelle :",
+    "Application mobile XMPP (Snikket Android) — configuration manuelle :",
     "1. Installez Snikket puis choisissez une connexion manuelle.",
     `2. JID : ${credential.jid}`,
     `3. Serveur : ${credential.server}`,

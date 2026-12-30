@@ -146,6 +146,7 @@ func TestOpenSharedServicesRuntimeDeploysEmbeddedChatPod(t *testing.T) {
 		spec.MountSidecarBinary != chatbackend.PlatformSidecarBinaryPath ||
 		spec.SecretEnv["CHAT_BACKEND_TOKEN"] == "" ||
 		spec.SecretEnv["CHAT_ADMIN_PASSWORD"] == "" ||
+		spec.SecretEnv["CHAT_SSO_TOKEN"] == "" ||
 		spec.DisableIdentitySidecar || spec.NativeTLS || spec.Image != images.SnikketServerStable {
 		t.Fatalf("unexpected embedded Chat spec: %+v", spec)
 	}

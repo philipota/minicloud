@@ -13,11 +13,12 @@
       <div><p class="eyebrow">MiniCloud Drive</p><h3>Fichiers partagés</h3></div>
       <span class={`tag ${allowed ? "ok" : "warn"}`}>{allowed ? "Accès autorisé" : "Permission requise"}</span>
     </div>
-    <p class="small muted">Service de fichiers partagé : l'accès et les comptes sont gérés depuis MiniCloud Identity et synchronisés par le registre automatique.</p>
+    <p class="small muted">MiniCloud Drive (service de fichiers partagé, endpoint files.*) : l'accès et les comptes sont gérés depuis MiniCloud Identity et synchronisés par le registre automatique.</p>
     {#if allowed && target.kind === "link"}
       <div class="row">
         <a class="btn btn-primary" href={target.href} target="_blank" rel="noopener noreferrer">{target.label}</a>
       </div>
+      <div class="mono small muted break mt-1">{target.href}</div>
     {:else if allowed}
       <span class="small muted">{target.label}</span>
     {:else}

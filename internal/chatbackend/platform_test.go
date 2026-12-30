@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -78,7 +79,7 @@ func (f *fakePlatformSecrets) Delete(_ context.Context, _, ref string) error {
 
 func TestPlatformContainerSpecUsesOfficialSnikketStackAndInternalTLS(t *testing.T) {
 	uid := "0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d"
-	spec := PlatformContainerSpec(uid, "backend-token", "admin-secret", "portal-secret", PlatformConfig{})
+	spec := PlatformContainerSpec(uid, "backend-token", "admin-secret", "portal-secret", "sso-token", PlatformConfig{})
 	if spec.ResourceUID != uid || spec.Image != images.SnikketServerStable {
 		t.Fatalf("spec id/image=%s %s", spec.ResourceUID, spec.Image)
 	}
@@ -91,7 +92,7 @@ func TestPlatformContainerSpecUsesOfficialSnikketStackAndInternalTLS(t *testing.
 	if spec.DisableIdentitySidecar || spec.NativeTLS {
 		t.Fatalf("MSI sidecar and TLS sidecar must stay enabled: %+v", spec)
 	}
-	if spec.SecretEnv["CHAT_BACKEND_TOKEN"] != "backend-token" || spec.SecretEnv["CHAT_ADMIN_PASSWORD"] != "admin-secret" {
+	if spec.SecretEnv["CHAT_BACKEND_TOKEN"] != "backend-token" || spec.SecretEnv["CHAT_ADMIN_PASSWORD"] != "admin-secret" || spec.SecretEnv["CHAT_SSO_TOKEN"] != "sso-token" {
 		t.Fatalf("secret env=%v", spec.SecretEnv)
 	}
 	if spec.Env["CHAT_DOMAIN"] != "chat.minicloud.ar-philipot.fr" || spec.Env["CHAT_PUBLIC_URL"] != "https://chat.minicloud.ar-philipot.fr" ||
@@ -163,6 +164,25 @@ func TestPlatformContainerSpecUsesOfficialSnikketStackAndInternalTLS(t *testing.
 	if !turnModule {
 		t.Fatalf("Snikket TURN-over-TLS Prosody module override missing: %+v", snikket.Files)
 	}
+	foundSSO := false
+	for _, f := range snikket.Files {
+		if f.Path == PlatformPortalSSOModulePath && strings.Contains(f.Content, `default_path = "/minicloud_sso"`) && strings.Contains(f.Content, `["POST /login"]`) && strings.Contains(f.Content, "create_authorization_code") {
+			foundSSO = true
+		}
+	}
+	if !foundSSO || snikket.SecretEnv["MINICLOUD_SSO_TOKEN"] != "sso-token" {
+		t.Fatalf("Snikket portal SSO module/token missing: files=%+v secretEnv=%v", snikket.Files, snikket.SecretEnv)
+	}
+	// The mounted Lua module must remain valid Lua.
+	if luac, err := exec.LookPath("luac"); err == nil {
+		tmp := filepath.Join(t.TempDir(), "mod_minicloud_portal_sso.lua")
+		if err := os.WriteFile(tmp, []byte(platformPortalSSOModule), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command(luac, "-p", tmp).CombinedOutput(); err != nil {
+			t.Fatalf("Lua module syntax invalid: %v\n%s", err, out)
+		}
+	}
 	certDir := "/snikket/letsencrypt/live/chat.minicloud.ar-philipot.fr"
 	foundFull, foundKey := false, false
 	for _, f := range snikket.Files {
@@ -217,11 +237,11 @@ func TestPlatformFingerprintIncludesSidecarFileContentAndMetadata(t *testing.T) 
 	uid := "0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d"
 	certPEM := []byte("test-cert")
 	keyPEM := []byte("test-key")
-	spec := PlatformContainerSpec(uid, "backend-token", "admin-secret", "portal-secret", PlatformConfig{
+	spec := PlatformContainerSpec(uid, "backend-token", "admin-secret", "portal-secret", "sso-token", PlatformConfig{
 		CertificatePEM: certPEM, PrivateKeyPEM: keyPEM,
 	})
 	fingerprint := func(s cloudruntime.ServiceSpec) string {
-		return platformFingerprint(s, "backend-token", "admin-secret", "portal-secret", certPEM, keyPEM)
+		return platformFingerprint(s, "backend-token", "admin-secret", "portal-secret", "sso-token", certPEM, keyPEM)
 	}
 	base := fingerprint(spec)
 
@@ -332,8 +352,8 @@ func TestPlatformManagerDeploysOnceAndPersistsUUIDWithoutSecrets(t *testing.T) {
 	if spec.Sidecars[0].Env["SNIKKET_TWEAK_TURNSERVER_INTERNAL_IP"] != "192.168.1.163" {
 		t.Fatalf("TURN internal IP not propagated: %v", spec.Sidecars[0].Env)
 	}
-	if len(secrets.values) != 3 {
-		t.Fatalf("secrets stored=%d want 3", len(secrets.values))
+	if len(secrets.values) != 4 {
+		t.Fatalf("secrets stored=%d want 4", len(secrets.values))
 	}
 	stateFile := filepath.Join(stateDir, "platform-chat.json")
 	info, err := os.Stat(stateFile)
@@ -425,11 +445,11 @@ func TestPlatformManagerValidatesConfigAndDeletesPreviousPod(t *testing.T) {
 func TestPlatformFingerprintTracksRuntimeVersion(t *testing.T) {
 	prev := version.Version
 	t.Cleanup(func() { version.Version = prev })
-	spec := PlatformContainerSpec("0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d", "backend-token", "admin-secret", "portal-secret", PlatformConfig{})
+	spec := PlatformContainerSpec("0193f4c2-7b3d-7c4e-9a10-2f6d8a1b3c4d", "backend-token", "admin-secret", "portal-secret", "sso-token", PlatformConfig{})
 	version.Version = "1.0.0-test-a"
-	first := platformFingerprint(spec, "backend-token", "admin-secret", "portal-secret", []byte("cert"), []byte("key"))
+	first := platformFingerprint(spec, "backend-token", "admin-secret", "portal-secret", "sso-token", []byte("cert"), []byte("key"))
 	version.Version = "1.0.0-test-b"
-	second := platformFingerprint(spec, "backend-token", "admin-secret", "portal-secret", []byte("cert"), []byte("key"))
+	second := platformFingerprint(spec, "backend-token", "admin-secret", "portal-secret", "sso-token", []byte("cert"), []byte("key"))
 	if first == second {
 		t.Fatal("platform fingerprint did not change with runtime version; embedded pods would keep stale systemd units")
 	}

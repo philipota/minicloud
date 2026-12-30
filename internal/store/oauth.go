@@ -34,6 +34,7 @@ func oauthRefreshFromEnt(e *ent.OAuthRefreshToken) domain.OAuthRefreshToken {
 }
 
 const GitManagedClientID = "minicloud-git"
+const MeetManagedClientID = "minicloud-meet"
 
 // EnsureGitClient returns the managed confidential OIDC application used by
 // the shared MiniCloud Git SaaS bridge. Default application roles are seeded
@@ -90,6 +91,53 @@ func (s *Store) seedGitAppRoles(ctx context.Context, tenantUID string) error {
 		}
 	}
 	return nil
+}
+
+// EnsureMeetClient returns the managed public OIDC application used by the
+// MiniCloud Meet SSO adapter (authorization code + PKCE).
+func (s *Store) EnsureMeetClient(ctx context.Context, tenantUID, redirectURI string) (domain.OAuthClient, error) {
+	redirectURI = strings.TrimSpace(redirectURI)
+	if c, err := s.GetOAuthClient(ctx, tenantUID, MeetManagedClientID); err == nil {
+		needsUpdate := !c.Public || !c.Trusted
+		if redirectURI != "" && (len(c.RedirectURIs) != 1 || strings.TrimSpace(c.RedirectURIs[0]) != redirectURI) {
+			c.RedirectURIs = []string{redirectURI}
+			needsUpdate = true
+		}
+		if needsUpdate {
+			c.Public = true
+			c.Trusted = true
+			c.SecretHash = ""
+			c.Scopes = []string{"openid", "profile", "email", "groups"}
+			if err := s.UpdateOAuthClient(ctx, tenantUID, MeetManagedClientID, c); err != nil {
+				return domain.OAuthClient{}, err
+			}
+		}
+		c.SecretHash = ""
+		return c, nil
+	} else if !errors.Is(err, ErrNotFound) {
+		return domain.OAuthClient{}, err
+	}
+	redirects := []string{}
+	if redirectURI != "" {
+		redirects = []string{redirectURI}
+	}
+	now := nowUTC()
+	if _, err := s.client.OAuthClient.Create().
+		SetTenantUID(tenantUID).SetClientID(MeetManagedClientID).SetName("MiniCloud Meet").
+		SetPublic(true).SetPrincipalUID("").SetSecretHash("").SetClientCertificate("").
+		SetRedirectUris(redirects).SetScopes([]string{"openid", "profile", "email", "groups"}).
+		SetTrusted(true).SetCreatedAt(now).SetUpdatedAt(now).Save(ctx); err != nil {
+		if entIsConstraint(err) {
+			return s.EnsureMeetClient(ctx, tenantUID, redirectURI)
+		}
+		return domain.OAuthClient{}, err
+	}
+	created, err := s.GetOAuthClient(ctx, tenantUID, MeetManagedClientID)
+	if err != nil {
+		return domain.OAuthClient{}, err
+	}
+	created.SecretHash = ""
+	return created, nil
 }
 
 func (s *Store) EnsurePortalClient(ctx context.Context, tenantUID string) (domain.OAuthClient, error) {
@@ -319,7 +367,7 @@ func (s *Store) ListOAuthClients(ctx context.Context, tenantUID string) ([]domai
 }
 
 func (s *Store) DeleteOAuthClient(ctx context.Context, tenantUID, clientID string) error {
-	if clientID == "minicloud-portal" || clientID == "minicloud-cli" || clientID == "minicloud-dbstudio" || clientID == "minicloud-git" {
+	if clientID == "minicloud-portal" || clientID == "minicloud-cli" || clientID == "minicloud-dbstudio" || clientID == "minicloud-git" || clientID == MeetManagedClientID {
 		return ErrConflict
 	}
 	tx, err := s.client.Tx(ctx)

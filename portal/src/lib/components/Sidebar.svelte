@@ -78,6 +78,12 @@
     onnavigate(path);
     onclose?.();
   }
+  function onNavClick(event: MouseEvent, path: string) {
+    if (event.defaultPrevented) return;
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    goto(path);
+  }
 </script>
 
 <svelte:window onkeydown={keydown} />
@@ -92,22 +98,24 @@
 >
   <div class="brand"><span class="brand-dot"><img src="/favicon.svg" alt="" width="32" height="32" /></span><span>MiniCloud</span></div>
   <nav class="nav" aria-label="Navigation principale">
-    {#each sections as section}
+    {#each sections as section (section.key)}
       <div class="nav-group">
-        <button
+        <a
           class={["nav-section", activeSection === section.key ? "active" : ""].filter(Boolean).join(" ")}
+          href={section.path}
           aria-current={activeSection === section.key && !children[section.key]?.some((child) => child.routes.includes(activeRoute)) ? "page" : undefined}
           aria-expanded={activeSection === section.key && !!children[section.key]}
-          onclick={() => goto(section.path)}
-        >{section.label}</button>
+          onclick={(event) => onNavClick(event, section.path)}
+        >{section.label}</a>
         {#if activeSection === section.key && children[section.key]?.length}
           <div class="nav-sub" role="group" aria-label={section.label}>
-            {#each children[section.key] as item}
-              <button
+            {#each children[section.key] as item (item.path)}
+              <a
                 class={["sub", item.routes.includes(activeRoute) ? "active" : ""].filter(Boolean).join(" ")}
+                href={item.path}
                 aria-current={item.routes.includes(activeRoute) ? "page" : undefined}
-                onclick={() => goto(item.path)}
-              >{item.label}</button>
+                onclick={(event) => onNavClick(event, item.path)}
+              >{item.label}</a>
             {/each}
           </div>
         {/if}

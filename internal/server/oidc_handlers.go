@@ -233,6 +233,7 @@ func (s *Server) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setWebCookie(w, r, "minicloud_session", raw, "/", int((12 * time.Hour).Seconds()), http.SameSiteStrictMode)
+	s.setWebCookie(w, r, "minicloud_identity_session", raw, "/", int((12 * time.Hour).Seconds()), http.SameSiteLaxMode)
 	s.record(r, principal, principal.TenantUID, "", "auth.login", principal.UID, "user", "Succeeded", map[string]any{"kind": principal.Kind})
 	_ = sess
 	http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -253,6 +254,9 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 			}
 			s.webSessions.Delete(cookie.Value)
 		}
+	}
+	if identityCookie, ierr := r.Cookie("minicloud_identity_session"); ierr == nil && identityCookie.Value != "" {
+		s.webSessions.Delete(identityCookie.Value)
 	}
 	s.setWebCookie(w, r, "minicloud_session", "", "/", -1, http.SameSiteStrictMode)
 	s.setWebCookie(w, r, "minicloud_identity_session", "", "/", -1, http.SameSiteLaxMode)

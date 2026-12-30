@@ -75,8 +75,14 @@ export function wireGuardConfigFilename(peer: any, tenantName = ""): string {
 export function wireGuardQrSvg(raw: string): string {
   const config = normalizeWireGuardConfig(raw);
   if (validateWireGuardConfig(config)) return "";
-  const qr = qrcode(0, "M");
+  // A WireGuard profile is long: use low error correction to reduce module
+  // density and keep a full 4-module quiet zone for reliable phone scans.
+  const qr = qrcode(0, "L");
   qr.addData(config, "Byte");
   qr.make();
-  return qr.createSvgTag({ cellSize: 4, margin: 4, scalable: true });
+  const cellSize = 8;
+  const margin = cellSize * 4;
+  const size = qr.getModuleCount() * cellSize + margin * 2;
+  return qr.createSvgTag({ cellSize, margin, scalable: true })
+    .replace("<svg ", `<svg width="${size}" height="${size}" shape-rendering="crispEdges" `);
 }

@@ -53,6 +53,7 @@ func ConfigFromEnv() (Config, error) {
 	return Config{
 		ListenAddr:     listenAddr,
 		Token:          bearer,
+		SSOToken:       strings.TrimSpace(os.Getenv("CHAT_SSO_TOKEN")),
 		ProsodyURL:     strings.TrimSpace(os.Getenv("CHAT_PROSODY_URL")),
 		AdminUsername:  strings.TrimSpace(os.Getenv("CHAT_ADMIN_USERNAME")),
 		AdminPassword:  adminPassword,

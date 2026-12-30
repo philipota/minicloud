@@ -251,6 +251,46 @@ func (a *ChatAdapter) IssueCredential(ctx context.Context, account Account) (Cha
 	return out, nil
 }
 
+// PortalLoginURL asks the Chat backend for a short-lived one-time login link
+// to the Snikket web portal for an existing account. The URL contains a
+// single-use authorization code and must only be used in a no-store redirect.
+func (a *ChatAdapter) PortalLoginURL(ctx context.Context, account Account) (string, error) {
+	if err := validateAccount(ServiceChat, account); err != nil {
+		return "", err
+	}
+	expectedJID, err := a.jid(account)
+	if err != nil {
+		return "", errors.New("chat: JID canonique invalide")
+	}
+	_ = expectedJID
+	var out struct {
+		URL string `json:"url"`
+	}
+	if err := a.svc.doJSON(ctx, http.MethodPost, a.svc.accountPath(strings.TrimSpace(account.ExternalID))+"/portal-login", nil, &out); err != nil {
+		return "", err
+	}
+	link := strings.TrimSpace(out.URL)
+	parsed, perr := url.Parse(link)
+	if perr != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") ||
+		parsed.User != nil || parsed.Fragment != "" || parsed.Path != "/login_result" ||
+		strings.TrimSpace(parsed.Query().Get("code")) == "" {
+		return "", errors.New("chat: lien SSO portail invalide")
+	}
+	allowedHost := ""
+	if base, err := url.Parse(a.portalURL); err == nil {
+		allowedHost = strings.ToLower(base.Host)
+	}
+	if allowedHost == "" {
+		if base, err := url.Parse(a.publicURL); err == nil {
+			allowedHost = strings.ToLower(base.Host)
+		}
+	}
+	if allowedHost != "" && !strings.EqualFold(parsed.Host, allowedHost) {
+		return "", errors.New("chat: hôte SSO portail incohérent")
+	}
+	return link, nil
+}
+
 // Reconcile probes the backend health and triggers its own registry
 // reconciliation through the shared health endpoint.
 func (a *ChatAdapter) Reconcile(ctx context.Context) error {

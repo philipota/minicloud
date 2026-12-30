@@ -4,6 +4,7 @@
   import SectionTabs from "../components/SectionTabs.svelte";
   import Pagination from "../components/Pagination.svelte";
   import EmptyState from "../components/EmptyState.svelte";
+  import FilterSelect from "../components/FilterSelect.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -15,11 +16,18 @@
   let assignRole = $state("reader");
   let scopeType = $state("tenant");
   let scopeUid = $state("");
+  const managedIdentityOptions = $derived((app.managedIdentities || []).map((mi: any) => ({
+    value: mi.principalId,
+    label: `${mi.resourceName} · ${mi.name || mi.principalId}`,
+    keywords: `${mi.resourceName || ""} ${mi.name || ""} ${mi.principalId || ""} ${mi.resourceUid || ""}`,
+  })));
+  const groupOptions = $derived((app.principalGroups || []).map((g: any) => ({ value: g.uid, label: g.name, keywords: g.uid || "" })));
+  const roleOptions = $derived((app.roles || []).map((role: any) => ({ value: role.name, label: role.name })));
   const scopeOptions = $derived.by(() => {
-    if (scopeType === "tenant") return [{ value: app.tenant?.uid || "", label: app.tenant?.name || "Tenant" }];
-    if (scopeType === "project") return (app.projects || []).map((p: any) => ({ value: p.uid, label: p.name }));
-    if (scopeType === "resource_group") return (app.allGroups || []).map((g: any) => ({ value: g.uid, label: `${g.project} / ${g.name}` }));
-    if (scopeType === "resource") return (app.tenantResources || []).map((r: any) => ({ value: r.uid, label: `${r.project} / ${r.name}` }));
+    if (scopeType === "tenant") return [{ value: app.tenant?.uid || "", label: app.tenant?.name || "Tenant", keywords: app.tenant?.uid || "" }];
+    if (scopeType === "project") return (app.projects || []).map((p: any) => ({ value: p.uid, label: p.name, keywords: p.uid || "" }));
+    if (scopeType === "resource_group") return (app.allGroups || []).map((g: any) => ({ value: g.uid, label: `${g.project} / ${g.name}`, keywords: g.uid || "" }));
+    if (scopeType === "resource") return (app.tenantResources || []).map((r: any) => ({ value: r.uid, label: `${r.project} / ${r.name}`, keywords: r.uid || "" }));
     return [];
   });
   $effect(() => {
@@ -80,14 +88,14 @@
 </section>
 
 <Drawer open={accessOpen} title="Ajouter un accès à une identité managée" onclose={() => (accessOpen = false)}>
-  <div class="field"><label for="mi-select">Identité managée</label><select id="mi-select" class="input" bind:value={managedId}>{#each app.managedIdentities || [] as mi}<option value={mi.principalId}>{mi.resourceName} · {mi.name || mi.principalId}</option>{/each}</select></div>
+  <div class="field"><label for="mi-select">Identité managée</label><FilterSelect id="mi-select" ariaLabel="Identité managée" placeholder="Sélectionner…" bind:value={managedId} options={managedIdentityOptions} /></div>
   <div class="field"><label for="mi-access-kind">Type d'accès</label><select id="mi-access-kind" class="input" bind:value={accessKind}><option value="group">Membre d'un groupe</option><option value="role">Rôle RBAC direct</option></select></div>
   {#if accessKind === "group"}
-    <div class="field"><label for="mi-group">Groupe</label><select id="mi-group" class="input" bind:value={groupUid}>{#each app.principalGroups || [] as g}<option value={g.uid}>{g.name}</option>{/each}</select></div>
+    <div class="field"><label for="mi-group">Groupe</label><FilterSelect id="mi-group" ariaLabel="Groupe" placeholder="Sélectionner un groupe" bind:value={groupUid} options={groupOptions} /></div>
   {:else}
-    <div class="field"><label for="mi-role">Rôle</label><select id="mi-role" class="input" bind:value={assignRole}>{#each app.roles || [] as role}<option value={role.name}>{role.name}</option>{/each}</select></div>
+    <div class="field"><label for="mi-role">Rôle</label><FilterSelect id="mi-role" ariaLabel="Rôle" placeholder="Sélectionner un rôle" bind:value={assignRole} options={roleOptions} /></div>
     <div class="field"><label for="mi-scope-type">Type de portée</label><select id="mi-scope-type" class="input" bind:value={scopeType}><option value="tenant">Tenant</option><option value="project">Projet</option><option value="resource_group">Groupe de ressources</option><option value="resource">Ressource</option></select></div>
-    <div class="field"><label for="mi-scope-uid">Portée</label><select id="mi-scope-uid" class="input" bind:value={scopeUid}>{#each scopeOptions as opt}<option value={opt.value}>{opt.label}</option>{/each}</select></div>
+    <div class="field"><label for="mi-scope-uid">Portée</label><FilterSelect id="mi-scope-uid" ariaLabel="Portée" placeholder="Sélectionner une portée" bind:value={scopeUid} options={scopeOptions} /></div>
   {/if}
   <div class="row">{#if canManage}<button class="btn btn-primary" onclick={addAccess} disabled={app.busy || !managedId}>Ajouter l'accès</button>{/if}<button class="btn" onclick={() => (accessOpen = false)}>Annuler</button></div>
 </Drawer>

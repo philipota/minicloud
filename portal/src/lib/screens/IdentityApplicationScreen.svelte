@@ -4,6 +4,7 @@
   import SectionTabs from "../components/SectionTabs.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   import ErrorState from "../components/ErrorState.svelte";
+  import FilterSelect from "../components/FilterSelect.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -21,6 +22,7 @@
     for (const u of app.localUsers || []) for (const g of u.groups || []) names.add(g);
     return Array.from(names).sort();
   });
+  const applicationRoleOptions = $derived((app.applicationRoles || []).map((role: any) => ({ value: role.role, label: role.role, keywords: role.description || "" })));
   function openAccess(kind = "role") { accessKind = kind; roleName = ""; roleDescription = ""; mappingGroup = ""; mappingRole = app.applicationRoles?.[0]?.role || ""; accessOpen = true; }
   async function addAccess() {
     if (!client) return;
@@ -125,7 +127,7 @@
     <div class="field"><label for="role-description">Description</label><input id="role-description" class="input" bind:value={roleDescription} /></div>
   {:else}
     <div class="field"><label for="mapping-group">Groupe (local ou claim OIDC)</label><input id="mapping-group" class="input mono" list="mapping-groups" bind:value={mappingGroup} /><datalist id="mapping-groups">{#each groupOptions as group}<option value={group}></option>{/each}</datalist></div>
-    <div class="field"><label for="mapping-role">Rôle</label><select id="mapping-role" class="input" bind:value={mappingRole}>{#each app.applicationRoles || [] as role}<option value={role.role}>{role.role}</option>{/each}</select></div>
+    <div class="field"><label for="mapping-role">Rôle</label><FilterSelect id="mapping-role" ariaLabel="Rôle" placeholder="Sélectionner un rôle" bind:value={mappingRole} options={applicationRoleOptions} /></div>
   {/if}
   <div class="row"><button class="btn btn-primary" onclick={addAccess} disabled={app.busy || !client}>Ajouter</button><button class="btn" onclick={() => (accessOpen = false)}>Annuler</button></div>
 </Drawer>

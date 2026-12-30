@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -204,7 +205,39 @@ func (s *Server) platformServiceTenantEndpoint(serviceID, tenantUID string) stri
 	return "https://" + serviceID + "." + tenant + "." + domainName
 }
 
-func (s *Server) resolvePlatformSharedServiceEndpoints(serviceID, tenantUID string, cfg map[string]any) platformServiceEndpointResolution {
+func platformResourceEndpoint(serviceID string, resources []domain.Resource) string {
+	wanted := map[string][2]string{
+		"drive": {"storage", "drive"},
+		"git":   {"dev", "git"},
+	}
+	pair, ok := wanted[serviceID]
+	if !ok {
+		return ""
+	}
+	for _, res := range resources {
+		if !strings.EqualFold(res.Provider, pair[0]) || !strings.EqualFold(res.Type, pair[1]) {
+			continue
+		}
+		spec := architectureSpecMap(res)
+		host := strings.TrimSpace(fmt.Sprint(spec["host"]))
+		if host != "" && host != "<nil>" && !strings.ContainsAny(host, " /") {
+			if !strings.Contains(host, "://") {
+				host = "https://" + host
+			}
+			if validSharedServiceEndpoint(host) {
+				return strings.TrimRight(host, "/")
+			}
+		}
+		for _, ep := range architectureEndpoints(res) {
+			if ep.Visibility == "public" && validSharedServiceEndpoint(ep.Address) {
+				return strings.TrimRight(ep.Address, "/")
+			}
+		}
+	}
+	return ""
+}
+
+func (s *Server) resolvePlatformSharedServiceEndpoints(ctx context.Context, serviceID, tenantUID string, cfg map[string]any, resources []domain.Resource) platformServiceEndpointResolution {
 	custom := ""
 	if cfg != nil {
 		if raw, ok := cfg["endpoint"].(string); ok {
@@ -216,11 +249,16 @@ func (s *Server) resolvePlatformSharedServiceEndpoints(serviceID, tenantUID stri
 	}
 	auto := s.platformServiceAutoEndpoint(serviceID)
 	tenantEndpoint := s.platformServiceTenantEndpoint(serviceID, tenantUID)
+	resourceEndpoint := platformResourceEndpoint(serviceID, resources)
+	_ = ctx
 	resolved := platformServiceEndpointResolution{Auto: auto, Tenant: tenantEndpoint}
 	switch {
 	case custom != "":
 		resolved.Primary = custom
 		resolved.Source = "custom"
+	case resourceEndpoint != "":
+		resolved.Primary = resourceEndpoint
+		resolved.Source = "resource"
 	case auto != "":
 		resolved.Primary = auto
 		resolved.Source = "platform"
@@ -232,7 +270,7 @@ func (s *Server) resolvePlatformSharedServiceEndpoints(serviceID, tenantUID stri
 	if resolved.Primary != "" {
 		seen[resolved.Primary] = true
 	}
-	for _, candidate := range []string{auto, tenantEndpoint} {
+	for _, candidate := range []string{resourceEndpoint, auto, tenantEndpoint} {
 		if candidate != "" && !seen[candidate] {
 			seen[candidate] = true
 			resolved.Alternatives = append(resolved.Alternatives, candidate)
@@ -241,8 +279,20 @@ func (s *Server) resolvePlatformSharedServiceEndpoints(serviceID, tenantUID stri
 	return resolved
 }
 
-func (s *Server) resolvedPlatformServices(tenantUID string, configs map[string]map[string]any) []platformServiceInfo {
+func (s *Server) platformTenantResources(ctx context.Context, tenantUID string) []domain.Resource {
+	if s == nil || s.deps.Store == nil || strings.TrimSpace(tenantUID) == "" {
+		return nil
+	}
+	items, err := s.deps.Store.ListResources(ctx, tenantUID, "", "")
+	if err != nil {
+		return nil
+	}
+	return items
+}
+
+func (s *Server) resolvedPlatformServices(ctx context.Context, tenantUID string, configs map[string]map[string]any) []platformServiceInfo {
 	items := platformServices()
+	resources := s.platformTenantResources(ctx, tenantUID)
 	for i := range items {
 		if !platformSharedURLServiceIDs[items[i].ID] {
 			continue
@@ -251,7 +301,7 @@ func (s *Server) resolvedPlatformServices(tenantUID string, configs map[string]m
 		if configs != nil {
 			cfg = configs[items[i].ID]
 		}
-		resolved := s.resolvePlatformSharedServiceEndpoints(items[i].ID, tenantUID, cfg)
+		resolved := s.resolvePlatformSharedServiceEndpoints(ctx, items[i].ID, tenantUID, cfg, resources)
 		if resolved.Primary == "" {
 			continue
 		}
@@ -264,12 +314,12 @@ func (s *Server) resolvedPlatformServices(tenantUID string, configs map[string]m
 	return items
 }
 
-func (s *Server) resolvedPlatformServiceByID(tenantUID, serviceID string, cfg map[string]any) (platformServiceInfo, bool) {
+func (s *Server) resolvedPlatformServiceByID(ctx context.Context, tenantUID, serviceID string, cfg map[string]any) (platformServiceInfo, bool) {
 	var configs map[string]map[string]any
 	if cfg != nil {
 		configs = map[string]map[string]any{serviceID: cfg}
 	}
-	for _, info := range s.resolvedPlatformServices(tenantUID, configs) {
+	for _, info := range s.resolvedPlatformServices(ctx, tenantUID, configs) {
 		if info.ID == serviceID {
 			return info, true
 		}
@@ -296,8 +346,8 @@ func (s *Server) sharedServiceBaseURL(ctx context.Context, tenantUID, serviceID 
 		return ""
 	}
 	cfg := s.sharedServiceConfigFor(ctx, tenantUID, serviceID)
-	resolved := s.resolvePlatformSharedServiceEndpoints(serviceID, tenantUID, cfg)
-	if resolved.Source == "custom" || resolved.Source == "platform" {
+	resolved := s.resolvePlatformSharedServiceEndpoints(ctx, serviceID, tenantUID, cfg, s.platformTenantResources(ctx, tenantUID))
+	if resolved.Source == "custom" || resolved.Source == "platform" || resolved.Source == "resource" {
 		return strings.TrimRight(resolved.Primary, "/")
 	}
 	return ""
@@ -314,5 +364,5 @@ func (s *Server) handlePlatformServices(w http.ResponseWriter, r *http.Request) 
 			configs = loaded
 		}
 	}
-	writeJSON(w, 200, map[string]any{"items": s.resolvedPlatformServices(p.TenantUID, configs), "scope": "platform"})
+	writeJSON(w, 200, map[string]any{"items": s.resolvedPlatformServices(r.Context(), p.TenantUID, configs), "scope": "platform"})
 }

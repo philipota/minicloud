@@ -249,8 +249,8 @@ test("Portal shared services and new surfaces are wired", () => {
     "./components/service-detail/DbStudioPanel.svelte",
     "./components/service-detail/GitServicePanel.svelte",
   ].map((path) => readFileSync(new URL(path, import.meta.url), "utf8")).join("\n");
-  assert.ok(portal.includes('const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy"];'));
-  assert.ok(services.includes('const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy"];'));
+  assert.ok(portal.includes('const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy", "dbstudio"];'));
+  assert.ok(services.includes('const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy", "dbstudio"];'));
   for (const marker of [
     "/shared-services/chat/credential",
     "/notify/inbox",
