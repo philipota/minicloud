@@ -274,7 +274,7 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 			return domain.ResourceStatus{}, nil, nil, err
 		}
 	}
-	if err := rejectLiteralSecretValues(r.Spec); err != nil {
+	if err := resources.RejectLiteralSecretValues(r.Spec); err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
 	}
 	var common simpleCommonSpec
@@ -328,10 +328,13 @@ func (p *simpleProvider) Apply(ctx context.Context, op domain.Operation, r domai
 				}
 				// File secrets are projected by the per-pod secret-sync
 				// sidecar; the provider only emits the binding reference, never
-				// the secret value.
+				// the secret value. Projected files live under the read-only
+				// /run/minicloud/secrets/<relative path> mount (the spec `path`
+				// absolute prefix is normalized beneath that root).
 				secretBindings = append(secretBindings, cloudruntime.SecretBinding{
 					Name: s.Name, Ref: ref, Mode: mode,
-					Path: strings.TrimPrefix(s.Path, "/"),
+					Path:       strings.TrimPrefix(s.Path, "/"),
+					ReloadMode: "file-reload",
 				})
 			}
 			if s.Env == "" && s.Path == "" {

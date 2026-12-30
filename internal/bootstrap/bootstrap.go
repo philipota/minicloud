@@ -587,6 +587,7 @@ func OpenServerWithPKI(ctx context.Context, stateDir string, pkiMgr *pki.Manager
 	}
 	q := quota.NewService(st)
 	rsvc := resources.NewService(st, cat, ops, al, q)
+	rsvc.SetSecretsService(secSvc)
 	if cfg.EdgeEnabled {
 		rsvc.EnableEdgePolicy(edge.PublicHost(cfg.PublicURL), cfg.InternalDomain)
 		rsvc.AllowPlatformDomainOverlap(cfg.AllowPlatformDomainOverlap)
@@ -675,6 +676,7 @@ func OpenController(ctx context.Context, stateDir string) (*controller.Engine, e
 	}
 	q := quota.NewService(st)
 	rsvc := resources.NewService(st, cat, ops, al, q)
+	rsvc.SetSecretsService(secSvc)
 	if cfg.EdgeEnabled {
 		rsvc.EnableEdgePolicy(edge.PublicHost(cfg.PublicURL), cfg.InternalDomain)
 		rsvc.AllowPlatformDomainOverlap(cfg.AllowPlatformDomainOverlap)

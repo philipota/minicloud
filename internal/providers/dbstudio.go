@@ -669,7 +669,7 @@ END $$;`,
 		return nil, err
 	}
 	*bindings = append(*bindings, cloudruntime.SecretBinding{
-		Name: "keyring", Ref: keyringRef, Mode: 0o440, Path: "libredb_keyring.json", ReloadMode: "file-reload",
+		Name: "keyring", Ref: keyringRef, Mode: 0o400, Path: "libredb_keyring.json", ReloadMode: "container-restart",
 	})
 	outputs := map[string]any{
 		"studioUrl": studioURL, "oidcIssuer": issuer, "oidcClientId": "minicloud-dbstudio",

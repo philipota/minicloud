@@ -234,7 +234,7 @@ func validateSecretBindings(bindings []SecretBinding) error {
 		if strings.HasPrefix(path, "/") || strings.Contains(path, "..") || strings.ContainsAny(path, "\r\n\x00:,") {
 			return fmt.Errorf("chemin de binding secret invalide pour %q: %q", name, b.Path)
 		}
-		if b.Mode != 0 && b.Mode != 0o600 && b.Mode != 0o640 && b.Mode != 0o440 {
+		if b.Mode != 0 && b.Mode != 0o600 && b.Mode != 0o640 && b.Mode != 0o440 && b.Mode != 0o400 {
 			return fmt.Errorf("mode de binding secret invalide pour %q: %#o", name, b.Mode)
 		}
 		switch b.ReloadMode {

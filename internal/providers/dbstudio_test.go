@@ -143,7 +143,7 @@ func TestDBStudioProviderDeploysStudioWithGovernancePostgres(t *testing.T) {
 	}
 	foundKeyring := false
 	for _, b := range spec.SecretBindings {
-		if b.Path == "libredb_keyring.json" && b.Name == "keyring" && b.Mode == 0o440 && b.ReloadMode == "file-reload" && strings.HasPrefix(b.Ref, "secret://") {
+		if b.Path == "libredb_keyring.json" && b.Name == "keyring" && b.Mode == 0o400 && b.ReloadMode == "container-restart" && strings.HasPrefix(b.Ref, "secret://") {
 			foundKeyring = true
 		}
 	}

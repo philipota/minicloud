@@ -161,6 +161,23 @@ func (s *Store) UpdateResourceDesired(ctx context.Context, uid string, spec json
 	return s.GetResource(ctx, uid)
 }
 
+// UpdateResourceSpec atomically replaces a resource's spec without bumping its
+// generation. It is used by the one-time legacy literal-secret migration scrub
+// so an in-flight operation keeps its target generation. It fails with
+// ErrStaleGeneration when the generation no longer matches.
+func (s *Store) UpdateResourceSpec(ctx context.Context, uid string, spec json.RawMessage, expectGeneration int64) error {
+	n, err := s.client.Resource.Update().
+		Where(resource.UIDEQ(uid), resource.GenerationEQ(expectGeneration)).
+		SetSpec(jsontext.Value(spec)).SetUpdatedAt(nowUTC()).Save(ctx)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrStaleGeneration
+	}
+	return nil
+}
+
 func (s *Store) UpdateResourceObserved(ctx context.Context, uid string, generation int64, status domain.ResourceStatus, outputs map[string]any, secretRefs map[string]string) (domain.Resource, error) {
 	current, err := s.GetResource(ctx, uid)
 	if err != nil {

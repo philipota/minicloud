@@ -18,6 +18,7 @@ import (
 	"github.com/philipota/minicloud/internal/edge"
 	"github.com/philipota/minicloud/internal/operations"
 	"github.com/philipota/minicloud/internal/quota"
+	"github.com/philipota/minicloud/internal/secrets"
 	"github.com/philipota/minicloud/internal/store"
 )
 
@@ -242,11 +243,25 @@ type Service struct {
 	deletionHooks []DeletionHook
 	actionLocks   sync.Map
 
+	// sec enables the one-time legacy literal-secret migration before provider
+	// Apply. It is nil in tests and control planes that never enable it; the
+	// migration is skipped when nil.
+	sec *secrets.Service
+
 	edgePolicyMu                   sync.RWMutex
 	edgePolicyEnabled              bool
 	edgePlatformHost               string
 	edgeInternalDomain             string
 	edgeAllowPlatformDomainOverlap bool
+}
+
+// SetSecretsService enables the legacy literal-secret migration by wiring the
+// canonical secret service. It is nil-safe and idempotent.
+func (s *Service) SetSecretsService(sec *secrets.Service) {
+	if s == nil {
+		return
+	}
+	s.sec = sec
 }
 
 // AddDeletionHook registers a best-effort cleanup callback invoked after a
@@ -558,6 +573,18 @@ func (s *Service) RunOperation(ctx context.Context, opUID string) error {
 	}
 	if op.TargetGeneration != r.Generation {
 		return s.ops.TransitionOwned(leaseCtx, opUID, s.owner, domain.OpCanceled, 0, "stale generation")
+	}
+	// One-time legacy literal-secret migration: persisted provider specs that
+	// still embed a literal secret value are imported into the canonical
+	// KeyVault and scrubbed before the provider Apply runs.
+	if s.sec != nil {
+		updated, migrated, migErr := s.migrateLiteralSecrets(leaseCtx, r)
+		if migErr != nil {
+			return fail(15, migErr)
+		}
+		if migrated {
+			r = updated
+		}
 	}
 	p, ok := s.providers[r.Provider+"/"+r.Type]
 	if !ok {
