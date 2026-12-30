@@ -4,6 +4,8 @@
   import Drawer from "../components/Drawer.svelte";
   import Pagination from "../components/Pagination.svelte";
   import ErrorState from "../components/ErrorState.svelte";
+  import ServiceAccessPanel from "../components/ServiceAccessPanel.svelte";
+  import { sharedServiceForResource } from "../serviceAccess";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -20,6 +22,7 @@
   let actionError = $state("");
 
   const r = $derived(app.selectedResource);
+  const resourceServiceId = $derived(sharedServiceForResource(r));
   const tabs = [
     { id: "overview", label: "Vue d'ensemble" },
     { id: "actions", label: "Actions" },
@@ -98,6 +101,10 @@
       <strong>Identité managée système</strong> · principalId <code class="mono">{app.identityNotice.principalId}</code> · clientId <code class="mono">{app.identityNotice.clientId}</code>
       <div>Aucun secret utilisateur : un sidecar du pod fournit le jeton au conteneur applicatif via <code class="mono">{app.identityNotice.tokenEndpoint || "http://127.0.0.1:42690"}</code>.</div>
     </div>
+  {/if}
+
+  {#if resourceServiceId}
+    <ServiceAccessPanel {ctrl} service={resourceServiceId} />
   {/if}
 
   <Tabs {tabs} active={app.resourceTab} onselect={(id) => actions.setResourceTab(id)} />

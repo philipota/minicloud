@@ -24,10 +24,14 @@ test("WireGuard config normalization and validation", () => {
   assert.match(validateWireGuardConfig(VALID_CONFIG.replace(/AllowedIPs = .*/, "AllowedIPs = nope")), /AllowedIPs/);
 });
 
-test("WireGuard filename is safe and deterministic", () => {
-  assert.equal(wireGuardConfigFilename({ name: "Mon tél. / perso" }, "homelab"), "minicloud-homelab-Mon-tel-perso.conf");
-  assert.equal(wireGuardConfigFilename({ id: "peer-1" }, ""), "minicloud-minicloud-peer-1.conf");
-  assert.equal(wireGuardConfigFilename({ name: "../../etc/passwd" }, "homelab"), "minicloud-homelab-etc-passwd.conf");
+test("WireGuard filename is a NetworkManager-compatible interface name", () => {
+  const first = wireGuardConfigFilename({ id: "peer-1", name: "Mon tél. / perso" }, "homelab");
+  const second = wireGuardConfigFilename({ id: "peer-1", name: "Mon tél. / perso" }, "homelab");
+  assert.equal(first, second);
+  assert.match(first, /^mc-[0-9a-f]{8}\.conf$/);
+  assert.ok(first.length - ".conf".length <= 15);
+  assert.notEqual(first, wireGuardConfigFilename({ id: "peer-2" }, "homelab"));
+  assert.match(wireGuardConfigFilename({ id: "../../etc/passwd" }, "homelab"), /^mc-[0-9a-f]{8}\.conf$/);
 });
 
 test("WireGuard QR code is generated only for valid config", () => {

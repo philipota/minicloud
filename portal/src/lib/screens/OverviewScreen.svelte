@@ -1,5 +1,6 @@
 <script lang="ts">
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import ServiceAccessPanel from "../components/ServiceAccessPanel.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -30,6 +31,8 @@
     <button class="btn" onclick={() => actions.navigate("/platform/services")}>Services MiniCloud</button>
   </div>
 </div>
+
+<ServiceAccessPanel {ctrl} />
 
 {#if failedOps.length}
   <div class="alert alert-error" role="alert" style="margin-bottom:1rem">

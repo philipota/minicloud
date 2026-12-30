@@ -53,17 +53,22 @@ export function validateWireGuardConfig(raw: string): string {
   return "";
 }
 
+function shortStableHash(value: string): string {
+  let hash = 0x811c9dc5;
+  for (const ch of value) {
+    hash ^= ch.codePointAt(0) ?? 0;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
 export function wireGuardConfigFilename(peer: any, tenantName = ""): string {
-  const rawName = String(peer?.name || peer?.id || "peer");
   const rawTenant = String(tenantName || "minicloud");
-  const clean = (value: string) => value
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^A-Za-z0-9_-]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^[-_]+|[-_]+$/g, "")
-    .slice(0, 48) || "peer";
-  return `minicloud-${clean(rawTenant)}-${clean(rawName)}.conf`;
+  // NetworkManager imports WireGuard profiles only when the basename is a
+  // valid Linux interface name (<= 15 chars) followed by ".conf". Hash the
+  // tenant/peer identity to keep the name deterministic and importable.
+  const rawPeer = String(peer?.id || peer?.name || "peer");
+  return `mc-${shortStableHash(`${rawTenant}\0${rawPeer}`)}.conf`;
 }
 
 export function wireGuardQrSvg(raw: string): string {

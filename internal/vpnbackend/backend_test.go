@@ -535,4 +535,19 @@ func TestPeerListReportsWireGuardStatusRatesAndPing(t *testing.T) {
 	if peer = list.Items[0]; peer.Active || peer.Status != "idle" || peer.RemoteEndpoint != "" || peer.PingMs != nil {
 		t.Fatalf("idle status=%+v", peer)
 	}
+	// Failed handshake attempts can populate WireGuard counters/endpoint while
+	// latest-handshake stays at zero. They must not be reported as usage.
+	now = now.Add(2 * time.Second)
+	runner.mu.Lock()
+	runner.showDump = "server-pub\tserver-priv\t51820\toff\n" +
+		public + "\t(none)\t198.51.100.20:4242\t10.8.0.2/32\t0\t4096\t2048\toff\n"
+	runner.mu.Unlock()
+	rec = request(t, handler, http.MethodGet, path, cfg.Token, nil)
+	list.Items = nil
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if peer = list.Items[0]; peer.Active || peer.Status != "never" || peer.RemoteEndpoint != "" || peer.UploadBytes != 0 || peer.DownloadBytes != 0 || peer.UploadRateBps != 0 || peer.DownloadRateBps != 0 || peer.LatestHandshakeAt != nil || peer.PingMs != nil {
+		t.Fatalf("never-connected status leaked failed-handshake stats: %+v", peer)
+	}
 }

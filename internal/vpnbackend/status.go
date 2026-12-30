@@ -90,26 +90,31 @@ func (b *Backend) peerRuntimeStatuses(ctx context.Context, peers []Peer) map[str
 		if !ok {
 			continue
 		}
-		status := peerRuntimeStatus{
-			Status:        "never",
-			Endpoint:      runtime.endpoint,
-			UploadBytes:   runtime.rxBytes,
-			DownloadBytes: runtime.txBytes,
+		status := peerRuntimeStatus{Status: "never"}
+		// WireGuard may record endpoint/counters from failed handshake attempts
+		// while latest-handshake stays at zero. Only report traffic, endpoint and
+		// rates once a real handshake succeeded, otherwise the UI would show
+		// usage for a peer that never connected.
+		if runtime.latestHandshake <= 0 {
+			delete(b.rateSamples, peer.PublicKey)
+			out[peer.PublicKey] = status
+			continue
 		}
-		if runtime.latestHandshake > 0 {
-			handshake := time.Unix(runtime.latestHandshake, 0).UTC()
-			status.LatestHandshakeAt = &handshake
-			age := int64(now.Sub(handshake) / time.Second)
-			if age < 0 {
-				age = 0
-			}
-			status.LastHandshakeAgeSeconds = &age
-			if now.Sub(handshake) <= vpnActiveHandshakeWindow {
-				status.Active = true
-				status.Status = "active"
-			} else {
-				status.Status = "idle"
-			}
+		status.Endpoint = runtime.endpoint
+		status.UploadBytes = runtime.rxBytes
+		status.DownloadBytes = runtime.txBytes
+		handshake := time.Unix(runtime.latestHandshake, 0).UTC()
+		status.LatestHandshakeAt = &handshake
+		age := int64(now.Sub(handshake) / time.Second)
+		if age < 0 {
+			age = 0
+		}
+		status.LastHandshakeAgeSeconds = &age
+		if now.Sub(handshake) <= vpnActiveHandshakeWindow {
+			status.Active = true
+			status.Status = "active"
+		} else {
+			status.Status = "idle"
 		}
 		if previous, ok := b.rateSamples[peer.PublicKey]; ok && now.After(previous.at) {
 			seconds := now.Sub(previous.at).Seconds()

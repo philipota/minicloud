@@ -1,6 +1,7 @@
 <script lang="ts">
   import ScreenHeader from "../components/ScreenHeader.svelte";
   import Pagination from "../components/Pagination.svelte";
+  import ServiceAccessPanel from "../components/ServiceAccessPanel.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -35,6 +36,8 @@
 </script>
 
 <ScreenHeader eyebrow="Ressources" title="Explorateur" description="Rechercher, filtrer et ouvrir une ressource." actionLabel={canWrite ? "Créer une ressource" : ""} onaction={canWrite ? () => actions.navigate("/resources/new") : undefined} />
+
+<ServiceAccessPanel {ctrl} />
 
 <section class="panel panel-pad">
   <div class="row" style="margin-bottom:1rem">

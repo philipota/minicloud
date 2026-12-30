@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
   import { normalizeWireGuardConfig, validateWireGuardConfig, wireGuardQrSvg } from "../wireguard";
-  import { formatBitrate, formatBytes, formatHandshakeAge, formatPing, vpnPeerStatus } from "../vpnStatus";
+  import VpnPeerList from "../components/VpnPeerList.svelte";
 
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -99,7 +99,7 @@
       <div><p class="eyebrow">WireGuard</p><h2>Mes pairs personnels</h2></div>
       <span class={`tag ${activePeerCount ? "ok" : ""}`}>{activePeerCount}/{vpnPeers.length} actif(s)</span>
     </div>
-    <div class="row" style="margin-bottom:.75rem">
+    <div class="row vpn-create-row" style="margin-bottom:.75rem">
       <input class="input" bind:value={vpnPeerName} placeholder="Nom du pair (ex. laptop)" aria-label="Nom du pair VPN" />
       <button class="btn btn-primary" disabled={app.busy || !vpnPeerName.trim()} onclick={createVPNPeer}>Créer un pair</button>
       <button class="btn" disabled={loading} onclick={() => actions.refreshVPNPeers()}>Rafraîchir</button>
@@ -107,34 +107,13 @@
     {#if !vpnPeers.length}
       <div class="empty">Aucun pair VPN personnel.</div>
     {:else}
-      <div class="table-wrap"><table class="table">
-        <thead><tr><th>Pair</th><th>État</th><th>Connexion</th><th>Montant ↑</th><th>Descendant ↓</th><th>Latence</th><th>Expire</th><th></th></tr></thead>
-        <tbody>
-          {#each vpnPeers as peer}
-            <tr>
-              <td><strong>{peer.name || peer.id}</strong><div class="mono small muted">{peer.id} · {peer.address || "—"}</div></td>
-              <td><span class={`tag ${vpnPeerStatus(peer).cls}`}>{vpnPeerStatus(peer).label}</span><div class="small muted">{formatHandshakeAge(peer)}</div></td>
-              <td class="mono small break">{peer.remoteEndpoint || "—"}<div class="mono small muted break">{peer.publicKey || "—"}</div></td>
-              <td class="small">{formatBytes(peer.uploadBytes)}<div class="muted">{formatBitrate(peer.uploadRateBps)}</div></td>
-              <td class="small">{formatBytes(peer.downloadBytes)}<div class="muted">{formatBitrate(peer.downloadRateBps)}</div></td>
-              <td class="small">{formatPing(peer.pingMs)}</td>
-              <td class="small muted">{peer.expiresAt ? formatDate(peer.expiresAt) : "—"}</td>
-              <td>
-                <div class="actions-row">
-                  <button class="btn btn-sm" onclick={() => actions.loadVPNPeerConfig(peer.id)}>Config</button>
-                  <button class="btn btn-danger btn-sm" onclick={() => actions.confirmRevokeVPNPeer(peer)}>Révoquer</button>
-                </div>
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table></div>
-      <p class="small muted" style="margin-top:.5rem">Montant = trafic client → serveur, descendant = serveur → client. Débits calculés entre deux rafraîchissements automatiques (5 s) ; la latence ICMP n'est affichée que si le pair répond au ping.</p>
+      <VpnPeerList peers={vpnPeers} onconfig={(peerId) => actions.loadVPNPeerConfig(peerId)} onrevoke={(peer) => actions.confirmRevokeVPNPeer(peer)} />
+      <p class="small muted" style="margin-top:.5rem">Montant = trafic client → serveur, descendant = serveur → client. Les compteurs, débits et la latence ne sont affichés qu'après un handshake WireGuard réussi ; les débits sont calculés entre deux rafraîchissements automatiques (5 s).</p>
     {/if}
     {#if app.vpnPeerConfig}
       <div class="panel panel-pad" style="margin-top:.75rem">
         <div class="section-head">
-          <div><strong>Configuration {app.vpnPeerConfig.name || app.vpnPeerConfig.id}</strong><div class="small muted">Contient la clé privée : affichée uniquement ici, jamais dans les listes. Ne partagez ni le QR code ni le fichier .conf.</div></div>
+          <div><strong>Configuration {app.vpnPeerConfig.name || app.vpnPeerConfig.id}</strong><div class="small muted">Contient la clé privée : affichée uniquement ici, jamais dans les listes. Ne partagez ni le QR code ni le fichier .conf. La clé pré-partagée WireGuard est optionnelle et n'est pas requise par ce profil.</div></div>
           <div class="actions-row">
             <button class="btn btn-sm" disabled={!!vpnConfigError} onclick={() => actions.downloadVPNPeerConfig()}>Télécharger .conf</button>
             <button class="btn btn-sm" disabled={!!vpnConfigError} onclick={() => actions.copy(vpnConfigText, "Configuration WireGuard")}>Copier</button>

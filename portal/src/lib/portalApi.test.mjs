@@ -52,6 +52,7 @@ test("PortalApi reports API error envelopes and unauthorized sessions", async ()
 
 test("Portal surfaces expose VPN self-service, DB credentials, health and PKI", () => {
   const portal = readFileSync(new URL("./Portal.svelte", import.meta.url), "utf8");
+  const accessTargets = readFileSync(new URL("./serviceAccess.ts", import.meta.url), "utf8");
   const services = readFileSync(new URL("./screens/PlatformServicesScreen.svelte", import.meta.url), "utf8");
   const detail = readFileSync(new URL("./screens/ResourceDetailScreen.svelte", import.meta.url), "utf8");
   for (const marker of [
@@ -196,6 +197,7 @@ test("Portal exposes Meet detail/revoke, shared-service config/resync and messag
 test("Portal exposes TOTP QR code, recovery codes and VPN runtime usage telemetry", () => {
   const account = readFileSync(new URL("./screens/AccountScreen.svelte", import.meta.url), "utf8");
   const vpn = readFileSync(new URL("./screens/VpnScreen.svelte", import.meta.url), "utf8");
+  const peerList = readFileSync(new URL("./components/VpnPeerList.svelte", import.meta.url), "utf8");
   const services = readFileSync(new URL("./screens/PlatformServicesScreen.svelte", import.meta.url), "utf8");
   for (const marker of [
     "totpQrSvg",
@@ -207,20 +209,46 @@ test("Portal exposes TOTP QR code, recovery codes and VPN runtime usage telemetr
     assert.ok(account.includes(marker), `AccountScreen missing ${marker}`);
   }
   for (const marker of [
+    "VpnPeerList",
+    "refreshVPNPeers",
+  ]) {
+    assert.ok(vpn.includes(marker), `VpnScreen missing ${marker}`);
+  }
+  for (const marker of [
     "formatHandshakeAge",
     "formatBytes",
     "formatBitrate",
     "formatPing",
     "vpnPeerStatus",
-    "Montant ↑",
-    "Descendant ↓",
-    "Latence",
+    "Montant ↑ client → serveur",
+    "Descendant ↓ serveur → client",
+    "Latence ICMP",
     "remoteEndpoint",
-    "refreshVPNPeers",
+    "hasUsage",
   ]) {
-    assert.ok(vpn.includes(marker), `VpnScreen missing ${marker}`);
+    assert.ok(peerList.includes(marker), `VpnPeerList missing ${marker}`);
   }
-  for (const marker of ["Montant ↑", "Descendant ↓", "remoteEndpoint", "formatBitrate"]) {
-    assert.ok(services.includes(marker), `PlatformServicesScreen missing ${marker}`);
+  assert.ok(services.includes("VpnPeerList"), "PlatformServicesScreen must reuse VpnPeerList");
+});
+
+test("Shared services quick access is available from resources and resource detail", () => {
+  const resources = readFileSync(new URL("./screens/ResourcesScreen.svelte", import.meta.url), "utf8");
+  const detail = readFileSync(new URL("./screens/ResourceDetailScreen.svelte", import.meta.url), "utf8");
+  const overview = readFileSync(new URL("./screens/OverviewScreen.svelte", import.meta.url), "utf8");
+  const access = readFileSync(new URL("./components/ServiceAccessPanel.svelte", import.meta.url), "utf8");
+  const portal = readFileSync(new URL("./Portal.svelte", import.meta.url), "utf8");
+  const accessTargets = readFileSync(new URL("./serviceAccess.ts", import.meta.url), "utf8");
+  for (const source of [resources, detail, overview]) {
+    assert.ok(source.includes("ServiceAccessPanel"), "screen missing ServiceAccessPanel");
   }
+  for (const marker of ["ensureServiceAccess", "/shared-services/access", "/api/v1/platform/services", "loadNotifySelf"]) {
+    assert.ok(portal.includes(marker), `Portal.svelte missing ${marker}`);
+  }
+  for (const marker of ["serviceAccessTarget", "Accès autorisé", "target.label"]) {
+    assert.ok(access.includes(marker), `ServiceAccessPanel missing ${marker}`);
+  }
+  for (const marker of ["notifySelf", "SSO", "Ouvrir", "shared-services/ntfy/sso", "auth/oidc/login"]) {
+    assert.ok(accessTargets.includes(marker), `serviceAccess missing ${marker}`);
+  }
+  assert.ok(detail.includes("sharedServiceForResource"), "ResourceDetail must map shared service resources");
 });

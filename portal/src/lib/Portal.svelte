@@ -990,6 +990,33 @@
       app.chatCredentialError = "";
       app.chatCredentialLoading = false;
     },
+    async ensureServiceAccess(serviceId = "") {
+      if (!app.tenant) return;
+      const t = encodeURIComponent(app.tenant.name);
+      const pending: Promise<void>[] = [];
+      if (!(app.platformServices || []).length) {
+        pending.push(cachedGet("/api/v1/platform/services").then((out) => { app.platformServices = out?.items || []; }).catch(() => {}));
+      }
+      if (!(app.sharedAccess || []).length) {
+        pending.push(cachedGet(`/api/v1/tenants/${t}/shared-services/access`).then((out) => {
+          app.sharedAccess = out?.items || [];
+          app.sharedPrincipalUid = out?.principalUid || "";
+        }).catch(() => {}));
+      }
+      await Promise.all(pending);
+      if (app.me?.kind !== "user") return;
+      const notifyIds = serviceId ? [serviceId] : ["gotify", "ntfy"];
+      for (const sid of notifyIds) {
+        if (sid !== "gotify" && sid !== "ntfy") continue;
+        const access = (app.sharedAccess || []).find((a: any) => a.serviceId === sid);
+        if (access && (access.canUse || access.canCreate || access.canConnect || access.canManageOwn)) {
+          await actions.loadNotifySelf(sid);
+        }
+      }
+      if ((!serviceId || serviceId === "dbstudio") && !app.dbstudio) {
+        try { app.dbstudio = await cachedGet(`/api/v1/tenants/${t}/dbstudio/status`); } catch { /* optionnel */ }
+      }
+    },
     async loadNotifySelf(serviceId: string, force = false) {
       if (!app.tenant || app.me?.kind !== "user") return;
       if (serviceId !== "gotify" && serviceId !== "ntfy") return;

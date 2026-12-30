@@ -378,3 +378,24 @@ pre.log { background: #07101d; border: 1px solid var(--border); border-radius: 1
 .vpn-qr-image { background: #fff; padding: 8px; border-radius: 8px; width: min(280px, 100%); margin-inline: auto; }
 .vpn-qr-image svg { display: block; width: 100%; height: auto; }
 @media (max-width: 720px) { .vpn-config-grid { grid-template-columns: 1fr; } }
+
+.vpn-peer-list { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.vpn-peer-card { border: 1px solid var(--border); border-radius: 12px; padding: .85rem; background: var(--surface-2); display: grid; gap: .65rem; min-width: 0; }
+.vpn-peer-head { display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; align-items: flex-start; }
+.vpn-peer-title { min-width: 0; display: grid; gap: .15rem; }
+.vpn-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem .75rem; font-size: .84rem; }
+.vpn-metric-label { color: var(--muted); font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; margin-bottom: .15rem; }
+.vpn-peer-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.vpn-peer-actions .btn { flex: 1 1 120px; justify-content: center; }
+.vpn-create-row .input { flex: 1 1 220px; min-width: 0; }
+@media (max-width: 520px) {
+  .vpn-metrics { grid-template-columns: minmax(0, 1fr); }
+  .vpn-create-row .input { flex-basis: 100%; }
+  .vpn-create-row .btn { flex: 1 1 auto; }
+}
+
+.service-access-grid { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
+.service-access-card { border: 1px solid var(--border); border-radius: 12px; padding: .8rem; background: var(--surface-2); display: grid; gap: .55rem; align-content: start; min-width: 0; }
+.service-access-head { display: flex; justify-content: space-between; gap: .5rem; align-items: flex-start; flex-wrap: wrap; }
+.service-access-card .btn { justify-content: center; }
+@media (max-width: 520px) { .service-access-card .btn { width: 100%; } }
