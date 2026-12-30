@@ -91,6 +91,18 @@ func (s *Store) syncSharedServiceAccountsForPrincipalServiceCount(ctx context.Co
 		SetUID(uid).SetTenantUID(p.TenantUID).SetPrincipalUID(p.UID).
 		SetServiceID(serviceID).SetExternalID(externalID).SetStatus(status).
 		SetLastSyncedAt(now).SetCreatedAt(now).SetUpdatedAt(now).Save(ctx); err != nil {
+		if entIsConstraint(err) {
+			// Concurrent backfills (for example /me and /tokens loaded in
+			// parallel on the first portal visit) may race on insert. Reuse the
+			// winning row instead of surfacing a conflict to the caller.
+			if existing, getErr := s.client.SharedServiceAccount.Query().Where(
+				sharedserviceaccount.TenantUIDEQ(p.TenantUID),
+				sharedserviceaccount.PrincipalUIDEQ(p.UID),
+				sharedserviceaccount.ServiceIDEQ(serviceID),
+			).Only(ctx); getErr == nil && !strings.EqualFold(existing.Status, "Deleted") {
+				return 0, nil
+			}
+		}
 		return 0, err
 	}
 	return 1, nil

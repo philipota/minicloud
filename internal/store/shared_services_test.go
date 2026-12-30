@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -449,6 +451,54 @@ func TestBackfillSkipsServicePrincipalsAndRecreatedUserPurgesStaleTombstone(t *t
 		}
 		if account.Groups == nil {
 			t.Fatalf("groups nil on account=%+v", account)
+		}
+	}
+}
+
+func TestConcurrentSharedServiceBackfillCreatesSingleAccount(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "shared.db")
+	dsn := "file:" + path
+	stA, err := Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stA.Close()
+	if err := stA.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	stB, err := Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stB.Close()
+	ten, _, _ := seedOrg(t, stA)
+	for i := 0; i < 50; i++ {
+		user, err := stA.UpsertUserBySubject(ctx, ten.UID, fmt.Sprintf("sub-race-%d", i), fmt.Sprintf("race%d@example.test", i), "Race User", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := stA.client.SharedServiceAccount.Delete().Where(
+			sharedserviceaccount.TenantUIDEQ(ten.UID),
+			sharedserviceaccount.PrincipalUIDEQ(user.UID),
+			sharedserviceaccount.ServiceIDEQ("ntfy"),
+		).Exec(ctx); err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		errs := make(chan error, 2)
+		for _, st := range []*Store{stA, stB} {
+			go func(st *Store) {
+				<-start
+				_, err := st.BackfillSharedServiceAccountsFor(ctx, ten.UID, "ntfy")
+				errs <- err
+			}(st)
+		}
+		close(start)
+		for j := 0; j < 2; j++ {
+			if err := <-errs; err != nil {
+				t.Fatalf("iteration %d concurrent backfill error: %v", i, err)
+			}
 		}
 	}
 }
