@@ -236,6 +236,8 @@ func (s *Server) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
 	s.setWebCookie(w, r, "minicloud_identity_session", raw, "/", int((12 * time.Hour).Seconds()), http.SameSiteLaxMode)
 	s.record(r, principal, principal.TenantUID, "", "auth.login", principal.UID, "user", "Succeeded", map[string]any{"kind": principal.Kind})
 	_ = sess
+	// Fixed same-origin target after a successful login; no user input, so a
+	// safeRedirectTarget check is unnecessary here.
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 

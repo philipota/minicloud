@@ -445,6 +445,11 @@ func (s *Server) handleIdentityAuthorize(w http.ResponseWriter, r *http.Request)
 		errorPage(400, "Application cliente inconnue ou non enregistrée.")
 		return
 	}
+	// redirect_uri is validated against the client's registered allowlist via
+	// clientAllowsRedirect, not safeRedirectTarget: OAuth redirect URIs may
+	// legitimately target a registered internal-domain callback (for example
+	// *.home.lab) that a strict same-origin check would reject. safeRedirectTarget
+	// remains the guard for same-origin redirects (logout/portal/meet entry).
 	if !s.clientAllowsRedirect(client, r, redirectURI) {
 		errorPage(400, "redirect_uri non autorisée pour cette application.")
 		return

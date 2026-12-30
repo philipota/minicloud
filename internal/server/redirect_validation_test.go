@@ -39,4 +39,3 @@ func TestSafeRedirectTargetAcceptsInternalAndConfiguredURLs(t *testing.T) {
 		}
 	}
 }
-

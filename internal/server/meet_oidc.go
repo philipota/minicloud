@@ -326,6 +326,9 @@ func (s *Server) handleAuthMeetCallback(w http.ResponseWriter, r *http.Request) 
 			http.Error(w, reason, http.StatusUnauthorized)
 			return
 		}
+		// uri is derived from the trusted, configured meet adapter/base URL and a
+		// validated room name (never raw request input), so it is allowlisted by
+		// construction rather than checked by safeRedirectTarget.
 		http.Redirect(w, r, uri, http.StatusFound)
 	}
 	if errParam := strings.TrimSpace(r.URL.Query().Get("error")); errParam != "" {
@@ -382,5 +385,7 @@ func (s *Server) handleAuthMeetCallback(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "URL de réunion invalide", http.StatusBadRequest)
 		return
 	}
+	// Same as the guest path: uri is derived from the trusted, configured meet
+	// base URL and a validated room name, allowlisted by construction.
 	http.Redirect(w, r, uri, http.StatusFound)
 }
