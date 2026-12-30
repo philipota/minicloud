@@ -113,7 +113,6 @@ func TestOfficeDocumentServerProviderApply(t *testing.T) {
 	}
 	wantEnv := map[string]string{
 		"JWT_ENABLED":              "true",
-		"JWT_SECRET_FILE":          "/run/secrets/onlyoffice_jwt",
 		"JWT_HEADER":               "Authorization",
 		"JWT_IN_BODY":              "false",
 		"EXAMPLE_ENABLED":          "false",
@@ -125,9 +124,16 @@ func TestOfficeDocumentServerProviderApply(t *testing.T) {
 			t.Fatalf("office env %s=%q want %q (all=%v)", key, got, want, last.Env)
 		}
 	}
-	if len(last.Files) != 1 || last.Files[0].Path != onlyOfficeJWTSecretPath || !last.Files[0].Secret ||
-		last.Files[0].Content != "onlyoffice-jwt-secret-value" || last.Files[0].Mode != 384 {
-		t.Fatalf("office secret files=%+v", last.Files)
+	if last.SecretEnv["JWT_SECRET"] != "onlyoffice-jwt-secret-value" {
+		t.Fatalf("office JWT secret env=%v", last.SecretEnv)
+	}
+	if _, ok := last.Env["JWT_SECRET_FILE"]; ok {
+		t.Fatalf("office still uses unsupported JWT_SECRET_FILE: %v", last.Env)
+	}
+	for _, f := range last.Files {
+		if f.Path == onlyOfficeJWTSecretPath {
+			t.Fatalf("office legacy secret file should be converted to JWT_SECRET env: %+v", last.Files)
+		}
 	}
 	rawOut, _ := json.Marshal(outputs)
 	if strings.Contains(string(rawOut), "onlyoffice-jwt-secret-value") {
@@ -152,5 +158,56 @@ func TestOfficeDocumentServerProviderApply(t *testing.T) {
 	r.Spec = unpinnedRaw
 	if _, _, _, err := prov.Apply(ctx, domain.Operation{UID: "op-office-unpinned"}, r); err == nil || !strings.Contains(strings.ToLower(err.Error()), "digest") {
 		t.Fatalf("office accepted unpinned image: %v", err)
+	}
+}
+
+func TestOfficeDocumentServerProviderUsesJWTSecretEnv(t *testing.T) {
+	_, rsvc, sec, rt, st := setup(t)
+	ctx := context.Background()
+	tenants, _ := st.ListTenants(ctx)
+	ten := tenants[0]
+	projects, _ := st.ListProjects(ctx, ten.UID)
+	proj := projects[0]
+	groups, _ := st.ListResourceGroups(ctx, proj.UID)
+	grp := groups[0]
+	vault := createProviderTestVault(t, st, sec, ten, proj, grp, map[string]string{
+		"onlyoffice-jwt-secret": "onlyoffice-jwt-secret-value",
+	})
+	prov, ok := rsvc.Provider("office", "documentserver")
+	if !ok {
+		t.Fatal("office/documentserver provider missing")
+	}
+	uid, _ := domain.NewUID()
+	spec := map[string]any{
+		"image":     images.OnlyOfficeDocumentserver100001,
+		"version":   "10.0.0.1",
+		"storageGb": 10,
+		"exposure":  "public",
+		"host":      "onlyoffice.example.test",
+		"vault":     vault.Name,
+		"secrets": []map[string]any{
+			{"name": "onlyoffice-jwt-secret", "env": "JWT_SECRET"},
+		},
+	}
+	raw, _ := json.Marshal(spec)
+	r := domain.Resource{
+		UID: uid, ID: domain.CanonicalResourceID(ten.Name, proj.Name, grp.Name, "office", "documentserver", "onlyoffice"),
+		Name: "onlyoffice", Provider: "office", Type: "documentserver", APIVersion: "v1",
+		Tenant: ten.Name, TenantUID: ten.UID, Project: proj.Name, ProjectUID: proj.UID, ResourceGroup: grp.Name, GroupUID: grp.UID,
+		Location: "local", Plan: "small", Spec: raw,
+	}
+	status, _, _, err := prov.Apply(ctx, domain.Operation{UID: "op-office-env"}, r)
+	if err != nil || status.ProvisioningState != domain.ProvisioningSucceeded {
+		t.Fatalf("office apply status=%+v err=%v", status, err)
+	}
+	last := rt.specs[len(rt.specs)-1]
+	if last.SecretEnv["JWT_SECRET"] != "onlyoffice-jwt-secret-value" {
+		t.Fatalf("office JWT_SECRET env missing/wrong: %v", last.SecretEnv)
+	}
+	if _, ok := last.Env["JWT_SECRET_FILE"]; ok {
+		t.Fatalf("unsupported JWT_SECRET_FILE env still set: %v", last.Env)
+	}
+	if len(last.Files) != 0 {
+		t.Fatalf("office should not mount JWT file when env secret is configured: %+v", last.Files)
 	}
 }

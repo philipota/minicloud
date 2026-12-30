@@ -12,7 +12,13 @@ import (
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 )
 
-const onlyOfficeJWTSecretPath = "/run/secrets/onlyoffice_jwt"
+const (
+	// onlyOfficeJWTSecretPath is the legacy file mount accepted for backward
+	// compatibility. OnlyOffice Document Server itself only consumes JWT_SECRET
+	// from the environment; the provider converts a path secret into env.
+	onlyOfficeJWTSecretPath = "/run/secrets/onlyoffice_jwt"
+	onlyOfficeJWTSecretEnv  = "JWT_SECRET"
+)
 
 type officeSpec struct {
 	Vault   string                `json:"vault"`
@@ -30,18 +36,20 @@ func parseOfficeSpec(raw json.RawMessage) (officeSpec, error) {
 			return spec, fmt.Errorf("spec office/documentserver invalide: %w", err)
 		}
 	}
-	jwtMounted := false
+	jwtConfigured := false
 	for _, secret := range spec.Secrets {
-		if strings.TrimSpace(secret.Path) != onlyOfficeJWTSecretPath {
+		isPath := strings.TrimSpace(secret.Path) == onlyOfficeJWTSecretPath
+		isEnv := strings.TrimSpace(secret.Env) == onlyOfficeJWTSecretEnv
+		if !isPath && !isEnv {
 			continue
 		}
 		if strings.TrimSpace(secret.Name) == "" {
 			return spec, errors.New("spec.secrets: nom du secret JWT OnlyOffice requis")
 		}
-		jwtMounted = true
+		jwtConfigured = true
 	}
-	if !jwtMounted {
-		return spec, fmt.Errorf("spec.secrets doit monter le secret JWT OnlyOffice sur %s", onlyOfficeJWTSecretPath)
+	if !jwtConfigured {
+		return spec, fmt.Errorf("spec.secrets doit fournir le secret JWT OnlyOffice (env %s ou montage %s)", onlyOfficeJWTSecretEnv, onlyOfficeJWTSecretPath)
 	}
 	return spec, nil
 }
@@ -73,10 +81,28 @@ func configureOnlyOfficeRuntime(sp *simpleProvider) {
 		_, err := parseOfficeSpec(r.Spec)
 		return err
 	}
+	sp.prepare = func(_ context.Context, _ domain.Resource, _ map[string]string, secretEnv map[string]string, files *[]cloudruntime.FileMount, _ map[string]string) (map[string]any, error) {
+		// OnlyOffice Document Server 10.x reads JWT_SECRET from the process
+		// environment (its startup script ignores JWT_SECRET_FILE and otherwise
+		// generates a random secret). Convert the legacy file mount to the
+		// native env secret so Drive and Document Server share the same key.
+		for i := len(*files) - 1; i >= 0; i-- {
+			if (*files)[i].Path != onlyOfficeJWTSecretPath {
+				continue
+			}
+			if strings.TrimSpace(secretEnv[onlyOfficeJWTSecretEnv]) == "" {
+				secretEnv[onlyOfficeJWTSecretEnv] = (*files)[i].Content
+			}
+			*files = append((*files)[:i], (*files)[i+1:]...)
+		}
+		if strings.TrimSpace(secretEnv[onlyOfficeJWTSecretEnv]) == "" {
+			return nil, fmt.Errorf("secret JWT OnlyOffice manquant (env %s ou %s)", onlyOfficeJWTSecretEnv, onlyOfficeJWTSecretPath)
+		}
+		return nil, nil
+	}
 	sp.env = func(r domain.Resource) map[string]string {
 		return map[string]string{
 			"JWT_ENABLED":              "true",
-			"JWT_SECRET_FILE":          onlyOfficeJWTSecretPath,
 			"JWT_HEADER":               "Authorization",
 			"JWT_IN_BODY":              "false",
 			"EXAMPLE_ENABLED":          "false",

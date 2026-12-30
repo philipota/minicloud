@@ -447,7 +447,7 @@ provider "minicloud" {
 | `storage/s3` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `vault`, `secrets`, `buckets` (`name`, `versioning`) |
 | `dev/git` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `vault`, `admin` (compte Forgejo), `oidc` (source OIDC MiniCloud) |
 | `storage/drive` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `vault`, `drive`, `admin`, `oidc`, `editors` (`onlyoffice` : `externalServer`, `secretSecret`, `verifySSL` ; `drawio` : `externalServer`) |
-| `office/documentserver` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `vault`, `secrets` (secret JWT monté sur `/run/secrets/onlyoffice_jwt`) |
+| `office/documentserver` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `vault`, `secrets` (secret JWT injecté via `env = "JWT_SECRET"` ; l'ancien montage `/run/secrets/onlyoffice_jwt` est converti automatiquement en `JWT_SECRET`) |
 | `messaging/broker`, `messaging/eventbroker` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `vault`, `users`, `clients`, `addresses`, `queues`, `topics` |
 | `network/vpn` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `server`, `peers` (clés générées exposées via secrets) |
 | `web/static`, `compute/container-app` | `image`, `version`, `exposure`, `host`, `storageGb`, `tls`, `files` (chemins relatifs → contenu), `vault`, `secrets` |
