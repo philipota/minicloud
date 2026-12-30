@@ -23,6 +23,8 @@
   let actionName = $state("");
   let actionParams = $state("{}");
   let actionError = $state("");
+  let secretName = $state("");
+  let secretValue = $state("");
 
   const r = $derived(app.selectedResource);
   const resourceServiceId = $derived(sharedServiceForResource(r));
@@ -37,11 +39,22 @@
   const service = $derived((app.catalog || []).find((rt: any) => rt.provider === r?.provider && rt.kind === r?.type));
   const resourceActions = $derived(service?.actions || []);
   const secretNames = $derived(Object.keys(r?.secretRefs || {}));
+  const isKeyVaultSecretAction = $derived(r?.provider === "security" && r?.type === "keyvault" && (actionName === "put-secret" || actionName === "rotate-secret"));
   function openAction(name = "") {
     actionName = name || (typeof resourceActions[0] === "string" ? resourceActions[0] : resourceActions[0]?.name || "");
     actionParams = "{}";
     actionError = "";
+    secretName = "";
+    secretValue = "";
     actionOpen = true;
+  }
+  function closeAction() {
+    actionOpen = false;
+    actionName = "";
+    actionParams = "{}";
+    actionError = "";
+    secretName = "";
+    secretValue = "";
   }
   function actionList() {
     return (resourceActions || []).map((a: any) => typeof a === "string" ? a : a.name).filter(Boolean);
@@ -58,11 +71,16 @@
   async function runAction() {
     actionError = "";
     let parsed: any = null;
-    try {
-      parsed = actionParams.trim() ? JSON.parse(actionParams) : null;
-    } catch { actionError = "JSON invalide"; return; }
+    if (isKeyVaultSecretAction) {
+      parsed = { name: secretName.trim(), value: secretValue };
+      if (!parsed.name || !parsed.value) { actionError = "Nom et valeur requis"; return; }
+    } else {
+      try {
+        parsed = actionParams.trim() ? JSON.parse(actionParams) : null;
+      } catch { actionError = "JSON invalide"; return; }
+    }
     const ok = await actions.resourceAction(r, actionName, parsed);
-    if (ok) actionOpen = false;
+    if (ok) closeAction();
   }
 </script>
 
@@ -246,17 +264,28 @@
   {/if}
 {/if}
 
-<Drawer open={actionOpen} title={`Exécuter une action · ${r?.name || ""}`} onclose={() => (actionOpen = false)}>
+<Drawer open={actionOpen} title={`Exécuter une action · ${r?.name || ""}`} onclose={closeAction}>
   <div class="field">
     <label for="action-name">Action</label>
     <select id="action-name" class="input" bind:value={actionName}>
       {#each actionList() as action}<option value={action}>{action}</option>{/each}
     </select>
   </div>
-  <div class="field">
-    <label for="action-params">Paramètres JSON</label>
-    <textarea id="action-params" class="input mono action-json" bind:value={actionParams} spellcheck="false"></textarea>
-  </div>
+  {#if isKeyVaultSecretAction}
+    <div class="field">
+      <label for="action-secret-name">Nom du secret</label>
+      <input id="action-secret-name" class="input mono" bind:value={secretName} autocomplete="off" placeholder="nom-du-secret" />
+    </div>
+    <div class="field">
+      <label for="action-secret-value">Valeur du secret</label>
+      <input id="action-secret-value" class="input mono" type="password" bind:value={secretValue} autocomplete="new-password" />
+    </div>
+  {:else}
+    <div class="field">
+      <label for="action-params">Paramètres JSON</label>
+      <textarea id="action-params" class="input mono action-json" bind:value={actionParams} spellcheck="false"></textarea>
+    </div>
+  {/if}
   {#if actionError}<div class="alert alert-error" role="alert">{actionError}</div>{/if}
-  <div class="row">{#if canAction}<button class="btn btn-primary" onclick={runAction} disabled={app.busy || !actionName}>Exécuter</button>{/if}<button class="btn" onclick={() => (actionOpen = false)}>Annuler</button></div>
+  <div class="row">{#if canAction}<button class="btn btn-primary" onclick={runAction} disabled={app.busy || !actionName}>Exécuter</button>{/if}<button class="btn" onclick={closeAction}>Annuler</button></div>
 </Drawer>

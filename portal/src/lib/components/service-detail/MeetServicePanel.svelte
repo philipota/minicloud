@@ -24,9 +24,8 @@
 
   $effect(() => {
     const m = app.selectedMeeting;
-    if (!m) return;
-    meetingEditTitle = m.title || "";
-    meetingEditLobby = !!m.lobby;
+    meetingEditTitle = m?.title || "";
+    meetingEditLobby = !!m?.lobby;
     meetingEditPassword = "";
     meetingEditClearPassword = false;
     meetingEditExpiresInMinutes = "";
@@ -68,7 +67,11 @@
     if (validation.error) { meetingEditError = validation.error; return; }
     meetingEditError = "";
     const out = await actions.updateSharedMeeting(uid, draft);
-    if (!out) meetingEditError = app.error || "Mise à jour de la réunion impossible.";
+    if (!out) { meetingEditError = app.error || "Mise à jour de la réunion impossible."; return; }
+    meetingEditPassword = "";
+    meetingEditClearPassword = false;
+    meetingEditExpiresInMinutes = "";
+    meetingEditExpiryEdited = false;
   }
   function formatDate(value: string) {
     if (!value) return "—";

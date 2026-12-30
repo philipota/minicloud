@@ -16,12 +16,15 @@
   const meta = $derived(app.settings?.[app.settingsSection] || {});
   const properties = $derived(meta?.schema?.properties || {});
   const secretFields = $derived(meta?.secretFields || {});
+  function resetDraft() {
+    const value = { ...(app.settingsDoc?.value || {}) };
+    for (const name of Object.keys(secretFields)) delete value[name];
+    draft = value;
+    advancedJson = JSON.stringify(value, null, 2);
+    advancedError = "";
+  }
   $effect(() => {
-    if (app.settingsDoc) {
-      draft = { ...(app.settingsDoc.value || {}) };
-      advancedJson = JSON.stringify(app.settingsDoc.value || {}, null, 2);
-      advancedError = "";
-    }
+    if (app.settingsDoc) resetDraft();
   });
   $effect(() => {
     if (!app.settingsSection || !app.settings?.[app.settingsSection]) {
@@ -48,7 +51,9 @@
   function setDraft(name: string, value: any) { draft = { ...draft, [name]: value }; }
 </script>
 
-<PageHeader eyebrow="Plateforme" title="Réglages" description="Configuration par section ; les champs secrets sont en écriture seule. Les rôles non autorisés disposent d'une vue en lecture seule." actionLabel={canManage ? "Enregistrer les modifications" : ""} onaction={canManage ? save : undefined} actionDisabled={app.busy || !app.settingsDoc} />
+<PageHeader eyebrow="Plateforme" title="Réglages" description="Configuration par section ; les champs secrets sont en écriture seule. Les rôles non autorisés disposent d'une vue en lecture seule." actionLabel={canManage ? "Enregistrer les modifications" : ""} onaction={canManage ? save : undefined} actionDisabled={app.busy || !app.settingsDoc}>
+  {#if canManage && app.settingsDoc}<button class="btn" onclick={resetDraft} disabled={app.busy}>Annuler les modifications</button>{/if}
+</PageHeader>
 
 <SectionTabs items={[{"id": "platformServices", "label": "Services MiniCloud", "path": "/platform/services"}, {"id": "vpn", "label": "VPN", "path": "/vpn"}, {"id": "vault", "label": "Coffre", "path": "/vault"}, {"id": "platformMessagingDNS", "label": "Messagerie & DNS", "path": "/platform/messaging-dns"}, {"id": "platformActivity", "label": "Activité", "path": "/platform/activity"}, {"id": "platformSettings", "label": "Réglages", "path": "/platform/settings"}]} active="platformSettings" onselect={(path) => actions.navigate(path)} />
 

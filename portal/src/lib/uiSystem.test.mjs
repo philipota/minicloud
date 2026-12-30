@@ -352,3 +352,37 @@ test("SecretReveal auto-hides secrets and secret copies clear the clipboard", ()
     assert.ok(source.includes("SecretReveal"), `${path} must render secret values via SecretReveal`);
   }
 });
+
+test("Secret form state is cleared on close/cancel and KeyVault secret value is masked", () => {
+  const identity = read("./screens/IdentityUsersScreen.svelte");
+  const identityClose = identity.slice(identity.indexOf("function closeCreate()"), identity.indexOf("</script>"));
+  assert.ok(identityClose.includes('newUser = { name: "", email: "", password: "", groups: "" }'), "closing the create drawer must clear newUser.password");
+  assert.ok(identityClose.includes('resetPassword = ""'), "closing the edit drawer must clear resetPassword");
+  assert.ok(identity.includes("onclose={closeCreate}") && identity.includes("onclick={closeCreate}"), "create drawer close/cancel must call closeCreate");
+  assert.ok(identity.includes("onclose={closeEdit}"), "edit drawer close must call closeEdit");
+
+  const detail = read("./screens/ResourceDetailScreen.svelte");
+  const detailClose = detail.slice(detail.indexOf("function closeAction()"), detail.indexOf("</script>"));
+  assert.ok(detailClose.includes('actionParams = "{}"'), "closeAction must clear actionParams");
+  assert.ok(detailClose.includes('secretValue = ""'), "closeAction must clear the KeyVault secret value");
+  assert.ok(detail.includes('type="password"'), "KeyVault put-secret value must be a masked password input");
+  assert.ok(detail.includes("put-secret"), "ResourceDetail must special-case the KeyVault put-secret action");
+
+  const vault = read("./screens/VaultScreen.svelte");
+  const vaultClose = vault.slice(vault.indexOf("function closeEdit()"), vault.indexOf("</script>"));
+  assert.ok(vaultClose.includes('editEntries = [{ key: "", value: "" }]'), "closing the edit drawer must clear editEntries");
+  assert.ok(vaultClose.includes('editEntriesOriginal = ""'), "closing the edit drawer must clear editEntriesOriginal");
+  assert.ok(vault.includes("onclose={closeEdit}") && vault.includes("onclick={closeEdit}"), "edit drawer close/cancel must call closeEdit");
+
+  const meet = read("./components/service-detail/MeetServicePanel.svelte");
+  assert.ok(meet.includes('meetingPassword = ""'), "Meet create success must clear meetingPassword");
+  const meetSave = meet.slice(meet.indexOf("async function saveMeetingEdit()"), meet.indexOf("function formatDate"));
+  assert.ok(meetSave.includes('meetingEditPassword = ""'), "Meet edit success must clear meetingEditPassword");
+  const meetEffect = meet.slice(meet.indexOf("$effect(() => {"), meet.indexOf("async function createMeeting()"));
+  assert.ok(!meetEffect.includes("if (!m) return;"), "Meet edit reset must also run when the selected meeting is cleared");
+
+  const settings = read("./screens/PlatformSettingsScreen.svelte");
+  const resetBlock = settings.slice(settings.indexOf("function resetDraft()"), settings.indexOf("function typeOf"));
+  assert.ok(resetBlock.includes("delete value[name]"), "settings reset must drop secret fields from the draft");
+  assert.ok(resetBlock.includes("advancedJson = JSON.stringify"), "settings reset must rebuild advancedJson without secret strings");
+});
