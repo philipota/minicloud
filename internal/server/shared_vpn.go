@@ -221,6 +221,23 @@ func (s *Server) registerSharedVPNRoutes() {
 type sharedVPNPeerConfigResponse struct {
 	sharedservices.PeerSummary
 	Config string `json:"config"`
+	// PrivateKey is a deprecated compatibility alias derived from the canonical
+	// config for existing OpenTofu/CLI consumers. It is never rendered by the
+	// portal UI, which reads only Config.
+	PrivateKey string `json:"privateKey,omitempty"`
+}
+
+// vpnPrivateKeyFromConfig extracts the base64 private key from a rendered
+// WireGuard config so the deprecated privateKey alias can be served without
+// storing a separate plaintext copy.
+func vpnPrivateKeyFromConfig(config string) string {
+	for _, line := range strings.Split(config, "\n") {
+		line = strings.TrimSpace(line)
+		if v, ok := strings.CutPrefix(line, "PrivateKey = "); ok {
+			return v
+		}
+	}
+	return ""
 }
 
 func writeSharedVPNError(w http.ResponseWriter, err error) {
@@ -311,6 +328,7 @@ func (s *Server) handleSharedVPNPeerCreate(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, 201, sharedVPNPeerConfigResponse{
 		PeerSummary: access.PeerSummary,
 		Config:      access.WireGuardConfig(),
+		PrivateKey:  vpnPrivateKeyFromConfig(access.WireGuardConfig()),
 	})
 }
 
@@ -401,5 +419,6 @@ func (s *Server) handleSharedVPNPeerConfig(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, 200, sharedVPNPeerConfigResponse{
 		PeerSummary: *summary,
 		Config:      config,
+		PrivateKey:  vpnPrivateKeyFromConfig(config),
 	})
 }

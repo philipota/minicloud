@@ -21,7 +21,20 @@ var sensitiveKeyFragments = []string{
 	"jwt", "authorization", "cookie", "apikey", "encryptionkey",
 }
 
+// safeTokenMetadataKeys are token-related keys that carry identifiers rather
+// than secret values (e.g. the token UID/type recorded at issuance). They must
+// survive redaction while the token values themselves stay redacted.
+var safeTokenMetadataKeys = map[string]bool{
+	"tokenuid":   true,
+	"token_uid":  true,
+	"tokentype":  true,
+	"token_type": true,
+}
+
 func sensitiveKey(kl string) bool {
+	if safeTokenMetadataKeys[kl] {
+		return false
+	}
 	for _, frag := range sensitiveKeyFragments {
 		if strings.Contains(kl, frag) {
 			return true

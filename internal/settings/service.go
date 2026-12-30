@@ -241,8 +241,11 @@ func (s *Service) Apply(ctx context.Context, section Section, raw json.RawMessag
 	}
 	rawStored, _ := json.Marshal(stored)
 	set := domain.Setting{Section: string(section), Value: rawStored, UpdatedBy: actor}
+	// Never destructively roll back the secret values on a failed JSON commit:
+	// a losing concurrent writer must not delete a ref/value a winner committed
+	// against. A stale write leaves an orphaned (encrypted, unreferenced) secret
+	// value that is harmless and overwritten by the next successful Apply.
 	if err := s.store.UpdateSettingIfVersion(ctx, set, expectVersion); err != nil {
-		s.rollbackSecretValues(ctx, secretWrites)
 		if errors.Is(err, store.ErrStaleGeneration) || errors.Is(err, store.ErrConflict) {
 			return domain.Setting{}, ErrVersionConflict
 		}
@@ -272,17 +275,6 @@ func (s *Service) writeSecretValues(ctx context.Context, section Section, secret
 		}
 	}
 	return nil
-}
-
-// rollbackSecretValues removes secret values that were written but never
-// referenced because the Setting JSON commit failed.
-func (s *Service) rollbackSecretValues(ctx context.Context, secretWrites map[string]string) {
-	if s.secrets == nil {
-		return
-	}
-	for ref := range secretWrites {
-		_ = s.secrets.Delete(ctx, "", ref)
-	}
 }
 
 // Reset returns the section to its defaults, incrementing the version and

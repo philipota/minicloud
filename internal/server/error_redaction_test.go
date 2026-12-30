@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -40,27 +41,31 @@ func TestActionBodyOverLimitReturns413(t *testing.T) {
 	}
 }
 
-func TestVPNConfigResponseHasNoDuplicatePrivateKey(t *testing.T) {
+func TestVPNConfigResponsePrivateKeyAliasMatchesConfig(t *testing.T) {
 	env := newVPNTestEnv(t)
 	peersPath := env.readerPath
 	st, created, _ := env.do("POST", peersPath, env.ownerToken, map[string]any{"name": "canonical"}, nil)
 	if st != 201 {
 		t.Fatalf("create=%d %v", st, created)
 	}
-	if _, dup := created["privateKey"]; dup {
-		t.Fatalf("create response has duplicate privateKey field: %v", created)
-	}
 	config, _ := created["config"].(string)
 	if !strings.Contains(config, "PrivateKey = ") {
 		t.Fatalf("canonical config missing private key: %q", config)
+	}
+	// The deprecated privateKey alias is served for OpenTofu/CLI compatibility
+	// and must match the private key embedded in the canonical config (single
+	// source of truth, never a divergent duplicate).
+	alias, _ := created["privateKey"].(string)
+	if alias != wireGuardPrivateKeyFromConfig(t, config) {
+		t.Fatalf("create privateKey alias %q diverges from config", alias)
 	}
 	peerID := created["id"].(string)
 	st, refetched, _ := env.do("GET", peersPath+"/"+peerID+"/config", env.ownerToken, nil, nil)
 	if st != 200 || refetched["config"] != config {
 		t.Fatalf("refetch=%d %v", st, refetched)
 	}
-	if _, dup := refetched["privateKey"]; dup {
-		t.Fatalf("refetch response has duplicate privateKey field: %v", refetched)
+	if refetched["privateKey"] != alias {
+		t.Fatalf("refetch privateKey alias %v diverges from create alias %q", refetched["privateKey"], alias)
 	}
 }
 
@@ -104,5 +109,24 @@ func TestOIDCTokenExchangeWritesAuditWithoutTokenValue(t *testing.T) {
 	}
 	if strings.Contains(rawAudit, accessToken) {
 		t.Fatalf("audit leaked the issued access token: %s", rawAudit)
+	}
+	// The token UID metadata must survive redaction (it is an identifier, not a
+	// secret), while the access token value must never appear.
+	events, err := e.srv.deps.Audit.List(context.Background(), e.ten.UID, "", 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, ev := range events {
+		if ev.Action != "identity.token" {
+			continue
+		}
+		found = true
+		if uid, ok := ev.Details["tokenUid"].(string); !ok || uid == "" || uid == "[redacted]" {
+			t.Fatalf("identity.token event tokenUid not preserved: %v", ev.Details)
+		}
+	}
+	if !found {
+		t.Fatalf("identity.token audit event not found in %d events", len(events))
 	}
 }

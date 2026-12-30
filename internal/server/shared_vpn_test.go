@@ -245,10 +245,10 @@ func TestSharedVPNPeerSelfServiceIsolationAndNoSecretLeak(t *testing.T) {
 	if peerID == "" || !strings.HasPrefix(config, "[Interface]") {
 		t.Fatalf("create response missing config: %v", created)
 	}
-	if _, dup := created["privateKey"]; dup {
-		t.Fatalf("create response duplicates privateKey field: %v", created)
-	}
 	privateKey := wireGuardPrivateKeyFromConfig(t, config)
+	if alias, _ := created["privateKey"].(string); alias != privateKey {
+		t.Fatalf("create privateKey alias %q diverges from config key %q", alias, privateKey)
+	}
 	if err := sharedservices.ValidateWireGuardKey(privateKey); err != nil {
 		t.Fatalf("invalid private key: %v", err)
 	}
@@ -259,14 +259,14 @@ func TestSharedVPNPeerSelfServiceIsolationAndNoSecretLeak(t *testing.T) {
 	if st, body, _ := env.do("POST", peersPath, env.ownerToken, map[string]any{"name": "second"}, nil); st != 429 {
 		t.Fatalf("quota create=%d %v", st, body)
 	}
-	// The dedicated config endpoint serves the same config to the owner.
+	// The dedicated config endpoint serves the same config and alias to the owner.
 	configPath := peersPath + "/" + peerID + "/config"
 	st, configBody, _ := env.do("GET", configPath, env.ownerToken, nil, nil)
 	if st != 200 || configBody["config"] != config {
 		t.Fatalf("owner config=%d %v", st, configBody)
 	}
-	if _, dup := configBody["privateKey"]; dup {
-		t.Fatalf("config response duplicates privateKey field: %v", configBody)
+	if configBody["privateKey"] != privateKey {
+		t.Fatalf("config privateKey alias=%v want %q", configBody["privateKey"], privateKey)
 	}
 	// Listing returns only non-sensitive summaries, never private key/config.
 	st, list, _ := env.do("GET", peersPath, env.ownerToken, nil, nil)
@@ -371,6 +371,7 @@ func TestSharedVPNPeerConfigPersistsAcrossRestartAndFallback(t *testing.T) {
 	}
 	peerID := created["id"].(string)
 	config := created["config"].(string)
+	privateKey := wireGuardPrivateKeyFromConfig(t, config)
 	configPath := peersPath + "/" + peerID + "/config"
 
 	// Simulate a full server restart with fresh in-memory state but the same
@@ -401,12 +402,12 @@ func TestSharedVPNPeerConfigPersistsAcrossRestartAndFallback(t *testing.T) {
 	if restarted["config"] != config {
 		t.Fatalf("restart config mismatch: %v", restarted)
 	}
-	if _, dup := restarted["privateKey"]; dup {
-		t.Fatalf("restart config duplicates privateKey field: %v", restarted)
+	if restarted["privateKey"] != privateKey {
+		t.Fatalf("restart privateKey alias=%v want %q", restarted["privateKey"], privateKey)
 	}
 	// The persisted payload is encrypted and never contains plaintext material.
 	secretsList := auditRaw(t, env.testEnv)
-	for _, forbidden := range []string{config} {
+	for _, forbidden := range []string{config, privateKey} {
 		if strings.Contains(secretsList, forbidden) {
 			t.Fatalf("audit leaked persisted VPN material")
 		}

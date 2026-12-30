@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/philipota/minicloud/internal/secrets"
@@ -96,5 +97,54 @@ func TestApplyAtomicSecretWritesNoDanglingRef(t *testing.T) {
 	resolved, err := svc.ResolveSecret(ctx, SectionIdentity, "clientSecret")
 	if err != nil || resolved != "top-secret" {
 		t.Fatalf("resolve=%q err=%v", resolved, err)
+	}
+}
+
+// TestApplyConcurrentVersionConflictNeverDeletesSecret exercises the TOCTOU
+// window between the optimistic version check and the Setting JSON commit. When
+// two writers race, exactly one wins and the other returns ErrVersionConflict;
+// the loser must never delete the secret ref/value the winner committed, so the
+// committed setting keeps resolving its secret.
+func TestApplyConcurrentVersionConflictNeverDeletesSecret(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := setup(t)
+
+	if _, err := svc.Apply(ctx, SectionIdentity, json.RawMessage(`{"issuer":"https://auth.example","clientId":"portal","clientSecret":"seed-value"}`), 0, "seed"); err != nil {
+		t.Fatal(err)
+	}
+
+	values := []string{"writer-a-value", "writer-b-value"}
+	errs := make([]error, len(values))
+	var wg sync.WaitGroup
+	for i, val := range values {
+		wg.Add(1)
+		go func(i int, val string) {
+			defer wg.Done()
+			_, errs[i] = svc.Apply(ctx, SectionIdentity, json.RawMessage(`{"issuer":"https://auth.example","clientId":"portal","clientSecret":"`+val+`"}`), 1, "writer")
+		}(i, val)
+	}
+	wg.Wait()
+
+	wins, conflicts := 0, 0
+	for _, err := range errs {
+		switch {
+		case err == nil:
+			wins++
+		case errors.Is(err, ErrVersionConflict):
+			conflicts++
+		default:
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	if wins != 1 || conflicts != 1 {
+		t.Fatalf("wins=%d conflicts=%d want 1/1", wins, conflicts)
+	}
+
+	resolved, err := svc.ResolveSecret(ctx, SectionIdentity, "clientSecret")
+	if err != nil {
+		t.Fatalf("committed secret deleted after concurrent version conflict: %v", err)
+	}
+	if resolved == "" {
+		t.Fatal("committed secret empty")
 	}
 }
