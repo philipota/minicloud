@@ -86,8 +86,8 @@ func (s *Service) RotateMasterKey(ctx context.Context, newKeyID string, newKey [
 	s.mu.Unlock()
 
 	var rotated int
-	err := s.store.WithAdvisoryLock(ctx, masterKeyRotationLockID, func(ctx context.Context) error {
-		rows, err := s.store.ListSecrets(ctx)
+	err := s.store.WithAdvisoryLock(ctx, masterKeyRotationLockID, func(ctx context.Context, rot store.SecretRotator) error {
+		rows, err := rot.ListSecrets(ctx)
 		if err != nil {
 			return err
 		}
@@ -100,7 +100,7 @@ func (s *Service) RotateMasterKey(ctx context.Context, newKeyID string, newKey [
 			if err != nil {
 				return err
 			}
-			if err := s.store.UpdateSecretCiphertext(ctx, row.UID, ct, nonce, newKeyID); err != nil {
+			if err := rot.UpdateSecretCiphertext(ctx, row.UID, ct, nonce, newKeyID); err != nil {
 				return err
 			}
 			rotated++

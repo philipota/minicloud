@@ -76,10 +76,24 @@ func (s *Store) DeleteSecretForTenant(ctx context.Context, tenantUID, ref string
 	return nil
 }
 
+// SecretRotator is the secret-row access surface needed by master-key rotation.
+// It is implemented by *Store (autocommit) and by a transaction-bound handle
+// used to serialise SQLite rotation.
+type SecretRotator interface {
+	ListSecrets(ctx context.Context) ([]domain.Secret, error)
+	UpdateSecretCiphertext(ctx context.Context, uid string, ciphertext, nonce []byte, keyID string) error
+}
+
+// secretRotator operates on a single ent Secret client, either the store's
+// client or a transaction-bound client.
+type secretRotator struct {
+	client *ent.SecretClient
+}
+
 // ListSecrets returns every secret row for master-key rotation. Ciphertext and
 // nonce are the encrypted bytes only; no plaintext is ever exposed here.
-func (s *Store) ListSecrets(ctx context.Context) ([]domain.Secret, error) {
-	rows, err := s.client.Secret.Query().All(ctx)
+func (r *secretRotator) ListSecrets(ctx context.Context) ([]domain.Secret, error) {
+	rows, err := r.client.Query().All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -93,8 +107,8 @@ func (s *Store) ListSecrets(ctx context.Context) ([]domain.Secret, error) {
 // UpdateSecretCiphertext overwrites the ciphertext, nonce and key id of a
 // single secret row (identified by UID) without bumping its version. It is used
 // by master-key rotation to re-encrypt rows in place.
-func (s *Store) UpdateSecretCiphertext(ctx context.Context, uid string, ciphertext, nonce []byte, keyID string) error {
-	n, err := s.client.Secret.Update().Where(secret.UIDEQ(uid)).
+func (r *secretRotator) UpdateSecretCiphertext(ctx context.Context, uid string, ciphertext, nonce []byte, keyID string) error {
+	n, err := r.client.Update().Where(secret.UIDEQ(uid)).
 		SetCiphertext(ciphertext).SetNonce(nonce).SetKeyID(keyID).Save(ctx)
 	if err != nil {
 		return err
@@ -103,4 +117,12 @@ func (s *Store) UpdateSecretCiphertext(ctx context.Context, uid string, cipherte
 		return ErrNotFound
 	}
 	return nil
+}
+
+func (s *Store) ListSecrets(ctx context.Context) ([]domain.Secret, error) {
+	return (&secretRotator{client: s.client.Secret}).ListSecrets(ctx)
+}
+
+func (s *Store) UpdateSecretCiphertext(ctx context.Context, uid string, ciphertext, nonce []byte, keyID string) error {
+	return (&secretRotator{client: s.client.Secret}).UpdateSecretCiphertext(ctx, uid, ciphertext, nonce, keyID)
 }
