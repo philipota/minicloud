@@ -152,6 +152,16 @@ func TestPlatformContainerSpecUsesOfficialSnikketStackAndInternalTLS(t *testing.
 		snikket.Env["SNIKKET_TWEAK_TURNSERVER_MAX_PORT"] != fmt.Sprintf("%d", PlatformTURNRelayMaxPort) {
 		t.Fatalf("snikket env=%v", snikket.Env)
 	}
+	turnModule := false
+	for _, f := range snikket.Files {
+		if f.Path == PlatformTURNExternalModulePath && strings.Contains(f.Content, `type = "turns"`) &&
+			strings.Contains(f.Content, `transport = "tcp"`) {
+			turnModule = true
+		}
+	}
+	if !turnModule {
+		t.Fatalf("Snikket TURN-over-TLS Prosody module override missing: %+v", snikket.Files)
+	}
 	certDir := "/snikket/letsencrypt/live/chat.minicloud.ar-philipot.fr"
 	foundFull, foundKey := false, false
 	for _, f := range snikket.Files {

@@ -62,6 +62,10 @@ const (
 	// host and must be forwarded by the router NAT with identical ports.
 	PlatformTURNRelayMinPort = 49200
 	PlatformTURNRelayMaxPort = 49400
+	// PlatformTURNExternalModulePath overrides the built-in Snikket Prosody
+	// module so XEP-0215 advertises only TURN over TLS (turns:chat.<domain>:5349)
+	// and never exposes plaintext TURN/STUN on port 3478 publicly.
+	PlatformTURNExternalModulePath = "/usr/lib/prosody/modules/mod_turn_external.lua"
 	// PlatformSidecarBinaryPath is the shared minicloud-sidecar mount point.
 	PlatformSidecarBinaryPath = "/usr/local/bin/minicloud-sidecar"
 	// PlatformSecretRef stores the control-plane backend bearer token.
@@ -485,6 +489,39 @@ server {
 }
 `
 
+// platformTURNExternalModule replaces Snikket's mod_turn_external so clients
+// only receive the TURN-over-TLS service (XEP-0215 turns/tcp on 5349). MiniCloud
+// deliberately does not publish plaintext TURN/STUN on 3478; Corvus terminates
+// TLS on 5349 and forwards plaintext TURN/TCP to the pod's loopback listener.
+const platformTURNExternalModule = `local secret = module:get_option_string("turn_external_secret");
+local host = module:get_option_string("turn_external_host", module.host);
+local tls_port = module:get_option_integer("turn_external_tls_port", nil, 1, 65535);
+local user = module:get_option_string("turn_external_user");
+local ttl = module:get_option_period("turn_external_ttl", "1 day");
+
+if not secret then
+	module:log_status("error", "Failed to initialize: turn_external_secret is not set");
+	return;
+end
+if not tls_port then
+	module:log_status("error", "MiniCloud Snikket requires TURN over TLS; turn_external_tls_port is not set");
+	return;
+end
+
+module:depends "external_services";
+-- Only advertise TURN over TLS. Plain STUN/TURN endpoints are intentionally
+-- omitted because MiniCloud never exposes port 3478 publicly.
+module:add_item("external_service", {
+	type = "turns";
+	transport = "tcp";
+	host = host;
+	port = tls_port;
+	username = user;
+	secret = secret;
+	ttl = ttl;
+});
+`
+
 // PlatformContainerSpec returns the hardened standard pod spec for the shared
 // Chat backend: minicloud-sidecar chat-backend (app), the official Snikket
 // server, the official Snikket web portal and the official Snikket web proxy.
@@ -596,6 +633,7 @@ func PlatformContainerSpec(uid, backendToken, adminPassword, portalSecretKey str
 				Files: []cloudruntime.FileMount{
 					{Path: certDir + "/fullchain.pem", Content: string(certPEM), Mode: 0o644},
 					{Path: certDir + "/privkey.pem", Content: string(keyPEM), Mode: 0o644},
+					{Path: PlatformTURNExternalModulePath, Content: platformTURNExternalModule, Mode: 0o644},
 				},
 				Volumes: []cloudruntime.Volume{
 					{Name: "data", ContainerPath: "/snikket"},

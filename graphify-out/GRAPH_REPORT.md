@@ -1,17 +1,17 @@
 # Graph Report - arp-homelab  (2026-12-30)
 
 ## Corpus Check
-- 1068 files · ~1,596,004 words
+- 1068 files · ~1,596,231 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 14 file(s) not represented in the graph (top: (none) 6, .example 4, .ico 2)
 
 ## Summary
-- 26707 nodes · 98878 edges · 663 communities (457 shown, 206 thin omitted)
+- 26707 nodes · 98876 edges · 663 communities (457 shown, 206 thin omitted)
 - Extraction: 80% EXTRACTED · 20% INFERRED · 0% AMBIGUOUS · INFERRED: 19898 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `84298fe8`
+- Built from commit: `7579aa7e`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -642,16 +642,16 @@
 10. `writeJSON()` - 198 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Task 15: Phase 1 end-to-end integration and documentation` --references--> `Bootstrap()`  [INFERRED]
-  docs/superpowers/plans/2026-12-21-mini-cloud-foundation.md → internal/bootstrap/bootstrap.go
-- `Task 3: Wire runtime/providers into bootstrap and document` --references--> `OpenServer()`  [INFERRED]
-  docs/superpowers/plans/2026-12-21-mini-cloud-runtime-providers.md → internal/bootstrap/bootstrap.go
-- `Métadonnées et flux` --references--> `containerName()`  [INFERRED]
-  docs/superpowers/specs/2026-12-22-local-systemd-podman-runtime-design.md → internal/runtime/local/naming.go
 - `2.1 Classification` --references--> `ResourceType`  [INFERRED]
   docs/reference/services-homelab-inventory.md → internal/catalog/catalog.go
 - `Task 2: Nettoyer scripts, CI, sécurité et configuration racine` --references--> `hooks`  [INFERRED]
   docs/superpowers/plans/2026-12-22-minicloud-repository-restructure.md → internal/store/ent/client.go
+- `6.4 Réglages et activité` --references--> `autonomy`  [INFERRED]
+  docs/guide-produit-homelab.md → internal/controller/controller.go
+- `5. Configuration déclarative des services managés` --references--> `autonomy`  [INFERRED]
+  docs/superpowers/specs/2026-12-22-minicloud-full-opentofu-infrastructure-design.md → internal/controller/controller.go
+- `Réglages plateforme` --references--> `autonomy`  [INFERRED]
+  docs/superpowers/specs/2026-12-22-minicloud-full-opentofu-infrastructure-design.md → internal/controller/controller.go
 
 ## Import Cycles
 - None detected.
@@ -2506,7 +2506,7 @@ Nodes (5): Clients API (service principal), Déploiement OpenTofu, Exemples Mini
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `config` connect `config` to `ResourceGroupMutation`, `ResourceUpdateOne`, `GroupMemberMutation`, `selector`, `SetupTokenMutation`, `entgo.io/ent/dialect/sql/sqlgraph.QuerySpec`, `WebSessionMutation`, `AggregateFunc`, `VaultSetVersionMutation`, `ResourceBackupMutation`, `AuditEventMutation`, `SharedServiceAccountQuery`, `AuthFlowMutation`, `OAuthClientQuery`, `ManagedIdentityMutation`, `SharedServiceAccountQuery`, `ServiceSpec`, `SharedServiceAccountClient`, `JobRunUpdate`, `selector`, `TenantMutation`, `WebSessionQuery`, `FederatedIdentityCredentialMutation`, `PrincipalCreate`, `RateLimitBucketMutation`, `OAuthClientUpdate`, `ResourceIdentityAssignmentMutation`, `OAuthClientMutation`, `RateLimitBucketQuery`, `AuditEventUpdate`, `TenantQuery`, `RoleDefinitionQuery`, `GroupMemberQuery`, `DirectoryBlockMutation`, `Interceptor`, `PrincipalMFAQuery`, `AuditEventQuery`, `IsNotFound`, `SetupTokenQuery`, `SharedServiceAccountMutation`, `DirectoryBlockQuery`, `TransitKeyVersionUpdateOne`, `ResourceUpdate`, `ResourceMutation`, `ManagedIdentityQuery`, `JobDefinitionCreate`, `OperationUpdate`, `OAuthAppRoleQuery`, `go_pkg_strings`, `PrincipalMutation`, `ServiceSpec`, `OperationMutation`, `txDriver`, `MessagingArtemisBackend`, `JobDefinitionUpdate`, `RoleAssignmentMutation`, `ProjectQuery`, `SubscriptionUpdate`, `LeaderLeaseQuery`, `SecretUpdate`, `VaultSetMutation`, `RoleAssignmentCreate`, `TransitKeyMutation`, `SecretQuery`, `SharedMeetingQuery`, `PrincipalQuery`, `OAuthAppRoleMutation`, `OAuthAppRoleClient`, `JobDefinitionMutation`, `JobDefinitionQuery`, `VaultSetUpdate`, `TokenMutation`, `JobDefinitionUpdateOne`, `TransitKeyVersionCreate`, `scanWithInterceptors`, `VaultSetVersionCreate`, `TransitKeyQuery`, `TokenQuery`, `JobRunClient`, `ResourceIdentityAssignmentQuery`, `CredentialLeaseQuery`, `sync.Mutex`, `CredentialLeaseUpdate`, `ProjectMutation`, `setContextOp`, `ResourceQuery`, `PrincipalClient`, `SharedMeetingMutation`, `ManagedIdentityQuery`, `MessagingAdministrator`, `SharedServiceAccountClient`, `mutation.go`, `resourcebackup/resourcebackup.go`, `FederatedIdentityCredentialCreate`, `TokenClient`, `ResourceBackupUpdate`, `OperationClient`, `entgo.io/ent.Value`, `OAuthRefreshTokenMutation`, `WebSessionClient`, `RoleDefinitionClient`, `OAuthRefreshTokenClient`, `ResourceClient`, `PasskeyCredentialMutation`, `SubscriptionQuery`, `SettingQuery`, `RateLimitBucketCreate`, `PrincipalUpdate`, `AuditEventUpdate`, `ServiceSpec`, `TransitKeyVersionClient`, `Service`, `VaultSetQuery`, `PrincipalUpdateOne`, `SharedServiceAccountCreate`, `OAuthAppRoleMappingMutation`, `OAuthConsentUpdate`, `PasskeyCredentialClient`, `FederatedIdentityCredentialQuery`, `GatewayProtocol`, `CredentialLeaseCreate`, `SharedMeetingCreate`, `AuditEventClient`, `PasskeyCredentialCreate`, `TransitKeyUpdate`, `WebSessionUpdateOne`, `client_extended.go`, `OAuthRefreshTokenUpdate`, `RateLimitBucketUpdate`, `IsNotFound`, `BlobInfo`, `RateLimitBucketCreate`, `SubscriptionMutation`, `SubscriptionClient`, `ClockTickMutation`, `SharedMeetingUpdateOne`, `GroupMemberCreate`, `LeaderLeaseMutation`, `OperationUpdate`, `PrincipalMFAClient`, `ControlKeyMutation`, `OAuthClientUpdate`, `OperationClient`, `SecretCreate`, `GroupMemberDelete`, `OAuthClientUpdateOne`, `SharedServiceAccountUpdate`, `ProjectClient`, `ManagedIdentityCreate`, `VaultSetClient`, `ResourceBackupUpdateOne`, `PasskeyCredentialUpdateOne`, `RoleAssignmentUpdateOne`, `TransitKeyClient`, `OAuthConsentClient`, `OAuthAppRoleClient`, `OAuthAppRoleMappingClient`, `FederatedIdentityCredentialUpdate`, `4. Architecture future explorée`, `SharedServiceAccountUpdateOne`, `OAuthConsentUpdateOne`, `CredentialLeaseMutation`, `PrincipalMFAUpdateOne`, `CredentialLeaseUpdateOne`, `ResourceLockCreate`, `ManagedIdentityUpdateOne`, `SettingMutation`, `RateLimitBucketUpdateOne`, `SubscriptionUpdateOne`, `RoleDefinitionCreate`, `PrincipalMFACreate`, `GroupMemberDelete`, `OAuthAppRoleUpdateOne`, `OAuthConsentCreate`, `SharedMeetingUpdate`, `FederatedIdentityCredentialClient`, `.sqlSave`, `TransitKeyVersionUpdateOne`, `ResourceLockMutation`, `RoleAssignmentUpdate`, `RateLimitBucketDelete`, `FederatedIdentityCredentialUpdateOne`, `5.2 Applications, messagerie, réseau et sécurité`, `ResourceLockUpdateOne`, `PasskeyCredentialUpdate`, `VaultSetVersionClient`, `ResourceLockUpdate`, `volume`, `ResourceBackupCreate`, `GroupMemberUpdate`, `AuditEventDelete`, `OAuthConsentDelete`, `OAuthRefreshTokenCreate`, `ControlKeyCreate`, `OAuthConsentMutation`, `TransitKeyCreate`, `Services partagés MiniCloud`, `GroupMemberUpdateOne`, `SharedServiceAccountDelete`, `selector`, `ControlKeyClient`, `JobDefinitionClient`, `SharedMeetingClient`, `SubscriptionCreate`, `SharedServiceAccountDelete`, `MiniCloud — stockage virtuel chiffré et chiffrement de configuration`, `PrincipalMFADelete`, `OAuthAppRoleCreate`, `Op`, `CredentialLeaseClient`, `testWriter`, `OrderOption`, `oauthconsent/oauthconsent.go`, `SharedServiceAccountCreate`, `SubscriptionDelete`, `OAuthAppRoleMappingDelete`, `RoleDefinitionMutation`, `TransitKeyVersionUpdate`, `.mutate`, `ControlKeyUpdateOne`, `Inventaire des services MiniCloud et du homelab`, `MiniCloud — enveloppe post-quantique et corpus de références crypto/messagerie`, `ControlKeyUpdate`?**
-  _High betweenness centrality (0.064) - this node is a cross-community bridge._
+  _High betweenness centrality (0.065) - this node is a cross-community bridge._
 - **Are the 4 inferred relationships involving `config` (e.g. with `MiniCloud VPN self-service` and `3.2 Les 4 services partagés avec droits dédiés`) actually correct?**
   _`config` has 4 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `github.com/philipota/minicloud`, `github.com/philipota/minicloud/provider-opentofu`, `net8.0` to the rest of the system?**
@@ -2514,8 +2514,8 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `.routes` be split into smaller, more focused modules?**
   _Cohesion score 0.06002369356324865 - nodes in this community are weakly interconnected._
 - **Why does `Self-Review notes` connect `Run` to `Env`, `OAuthClientQuery`?**
-  _High betweenness centrality (0.027) - this node is a cross-community bridge._
+  _High betweenness centrality (0.021) - this node is a cross-community bridge._
 - **Should `project/where.go` be split into smaller, more focused modules?**
   _Cohesion score 0.04018514622343783 - nodes in this community are weakly interconnected._
 - **Why does `parseLocation()` connect `OAuthClientQuery` to `Run`?**
-  _High betweenness centrality (0.027) - this node is a cross-community bridge._
+  _High betweenness centrality (0.021) - this node is a cross-community bridge._
