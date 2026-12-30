@@ -359,6 +359,12 @@ func PlatformContainerSpec(uid string, creds PlatformSecrets, cfg PlatformConfig
 	webEnv["ENABLE_THIRD_PARTY_REQUESTS"] = "0"
 	webEnv["ENABLE_P2P"] = "0"
 	webEnv["ENABLE_LOBBY"] = "1"
+	// No public meeting-creation UI: rooms are created only through the
+	// authenticated portal API. Skipping prejoin makes the tokenAuthUrl gate
+	// run immediately on room load, so an unknown room is rejected before any
+	// prejoin/meeting screen is shown.
+	webEnv["ENABLE_WELCOME_PAGE"] = "0"
+	webEnv["ENABLE_PREJOIN_PAGE"] = "0"
 	if tokenAuthURL := strings.TrimSpace(cfg.TokenAuthURL); tokenAuthURL != "" {
 		webEnv["TOKEN_AUTH_URL"] = tokenAuthURL
 	}

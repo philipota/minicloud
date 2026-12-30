@@ -598,6 +598,7 @@ func TestPlatformContainerSpecJitsiSidecarsSecretsAndPorts(t *testing.T) {
 	webSidecar := byName["web"]
 	if webSidecar.Env["PUBLIC_URL"] != "https://meet.minicloud.ar-philipot.fr" || webSidecar.Env["DISABLE_HTTPS"] != "1" ||
 		webSidecar.Env["ENABLE_GUESTS"] != "0" || webSidecar.Env["XMPP_GUEST_DOMAIN"] != "guest.meet.jitsi" ||
+		webSidecar.Env["ENABLE_WELCOME_PAGE"] != "0" || webSidecar.Env["ENABLE_PREJOIN_PAGE"] != "0" ||
 		webSidecar.Env["XMPP_BOSH_URL_BASE"] != "http://127.0.0.1:5280" {
 		t.Fatalf("web env=%v", webSidecar.Env)
 	}
