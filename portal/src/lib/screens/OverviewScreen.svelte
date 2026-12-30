@@ -28,7 +28,10 @@
 <section class="panel panel-pad" style="margin-bottom:1rem" aria-labelledby="overview-summary-title">
   <div class="section-head">
     <div><p class="eyebrow">Périmètre actif</p><h2 id="overview-summary-title">Résumé de la souscription</h2></div>
-    <span class="tag">{app.tenant?.name || "—"} › {app.subscription?.name || "—"}</span>
+    <div class="row">
+      <span class="tag">{app.tenant?.name || "—"} › {app.subscription?.name || "—"}</span>
+      <a class="btn btn-sm" href="/api/docs" target="_blank" rel="noopener noreferrer">Documentation API</a>
+    </div>
   </div>
   <div class="grid cols-3 summary-grid">
     <div class="stat-card">

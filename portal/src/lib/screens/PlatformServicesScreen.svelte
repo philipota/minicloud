@@ -98,6 +98,7 @@
 <div class="row" style="margin-bottom:1rem">
   <button class="btn" onclick={() => actions.navigate("/platform/messaging-dns")}>Messagerie &amp; DNS</button>
   <button class="btn" onclick={() => actions.navigate("/vpn")}>VPN</button>
+  <a class="btn" href="/api/docs" target="_blank" rel="noopener noreferrer">Documentation API</a>
 </div>
 
 <section class="panel panel-pad">
