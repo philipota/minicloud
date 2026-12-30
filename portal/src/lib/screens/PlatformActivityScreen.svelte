@@ -1,6 +1,7 @@
 <script lang="ts">
   import Drawer from "../components/Drawer.svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import SectionTabs from "../components/SectionTabs.svelte";
   import Tabs from "../components/Tabs.svelte";
   import Pagination from "../components/Pagination.svelte";
   let { ctrl }: { ctrl: any } = $props();
@@ -15,6 +16,8 @@
 </script>
 
 <ScreenHeader eyebrow="Plateforme" title="Activité" description="Opérations et journal d'audit du projet sélectionné." actionLabel={canAction ? "Relancer l'opération en échec" : ""} onaction={canAction ? () => selectedFailed && actions.runFailedOperation(app.selectedOperation) : undefined} actionDisabled={!selectedFailed || app.busy} />
+
+<SectionTabs items={[{"id": "platformServices", "label": "Services MiniCloud", "path": "/platform/services"}, {"id": "vpn", "label": "VPN", "path": "/vpn"}, {"id": "vault", "label": "Coffre", "path": "/vault"}, {"id": "platformMessagingDNS", "label": "Messagerie & DNS", "path": "/platform/messaging-dns"}, {"id": "platformActivity", "label": "Activité", "path": "/platform/activity"}, {"id": "platformSettings", "label": "Réglages", "path": "/platform/settings"}]} active="platformActivity" onselect={(path) => actions.navigate(path)} />
 
 <section class="panel panel-pad">
   <div class="row" style="margin-bottom:1rem">

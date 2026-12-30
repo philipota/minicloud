@@ -1,5 +1,6 @@
 <script lang="ts">
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import SectionTabs from "../components/SectionTabs.svelte";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -26,6 +27,8 @@
 </script>
 
 <ScreenHeader eyebrow="Plateforme" title="Messagerie & DNS" description="Surfaces de management HTTP de messagerie et DNS adossées aux adaptateurs injectables du serveur." actionLabel="Retour aux services MiniCloud" onaction={() => actions.navigate("/platform/services")} />
+
+<SectionTabs items={[{"id": "platformServices", "label": "Services MiniCloud", "path": "/platform/services"}, {"id": "vpn", "label": "VPN", "path": "/vpn"}, {"id": "vault", "label": "Coffre", "path": "/vault"}, {"id": "platformMessagingDNS", "label": "Messagerie & DNS", "path": "/platform/messaging-dns"}, {"id": "platformActivity", "label": "Activité", "path": "/platform/activity"}, {"id": "platformSettings", "label": "Réglages", "path": "/platform/settings"}]} active="platformMessagingDNS" onselect={(path) => actions.navigate(path)} />
 
 <details class="info-disclosure" style="margin-bottom:1rem">
   <summary>Limites et prérequis techniques (messagerie / DNS)</summary>

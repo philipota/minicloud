@@ -1,6 +1,7 @@
 <script lang="ts">
   import Drawer from "../components/Drawer.svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
+  import SectionTabs from "../components/SectionTabs.svelte";
   import Pagination from "../components/Pagination.svelte";
   import EmptyState from "../components/EmptyState.svelte";
 
@@ -88,6 +89,8 @@
 </script>
 
 <ScreenHeader eyebrow="Coffre" title="Coffre de secrets" description="Secret sets chiffrés par MiniCloud : AES-256-GCM, AAD liée au coffre, rotation de clé et historique versionné." actionLabel={canWrite ? "Créer un coffre" : ""} onaction={canWrite ? () => (createOpen = true) : undefined} />
+
+<SectionTabs items={[{"id": "platformServices", "label": "Services MiniCloud", "path": "/platform/services"}, {"id": "vpn", "label": "VPN", "path": "/vpn"}, {"id": "vault", "label": "Coffre", "path": "/vault"}, {"id": "platformMessagingDNS", "label": "Messagerie & DNS", "path": "/platform/messaging-dns"}, {"id": "platformActivity", "label": "Activité", "path": "/platform/activity"}, {"id": "platformSettings", "label": "Réglages", "path": "/platform/settings"}]} active="vault" onselect={(path) => actions.navigate(path)} />
 
 <section class="panel panel-pad">
   {#if app.sectionLoading?.vault}<p class="muted">Chargement du coffre…</p>{/if}
