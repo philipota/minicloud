@@ -1030,6 +1030,10 @@ func (s *Server) handleSharedMeetRevoke(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	s.markSharedMeetingRevoked(r.Context(), ten.UID, meeting.UID)
+	s.storeSharedMeetingPassword(r.Context(), ten.UID, meeting.UID, "")
+	if s.deps.Secrets != nil {
+		_ = s.deps.Secrets.Delete(r.Context(), ten.UID, sharedMeetingMetadataRef(meeting.UID))
+	}
 	s.record(r, p, ten.UID, "", "shared.meet.meeting.revoke", meeting.UID, "meeting", "Succeeded", map[string]any{
 		"room": meeting.Room, "lobby": meeting.Lobby, "hasPassword": meeting.HasPassword,
 		"configured": configured,

@@ -386,3 +386,14 @@ test("Secret form state is cleared on close/cancel and KeyVault secret value is 
   assert.ok(resetBlock.includes("delete value[name]"), "settings reset must drop secret fields from the draft");
   assert.ok(resetBlock.includes("advancedJson = JSON.stringify"), "settings reset must rebuild advancedJson without secret strings");
 });
+
+test("Meet moderator link uses the fragment form and is copied as a secret", () => {
+  const meet = read("./components/service-detail/MeetServicePanel.svelte");
+  assert.ok(meet.includes("moderatorUrl"), "Meet panel must render the server moderator fragment link");
+  assert.ok(!meet.includes("?jwt="), "Meet panel must never build a ?jwt= query link");
+  assert.ok(meet.includes('actions.copy(app.createdMeeting.moderatorUrl, "Lien modérateur", true)'), "moderator link, which embeds the JWT fragment, must be copied as a secret (clipboard overwrite)");
+  assert.ok(!meet.includes('actions.copy(app.createdMeeting.joinUrl, "Lien de réunion", true)'), "the guest join link carries no secret and must not be treated as one");
+
+  const access = read("./serviceAccess.ts");
+  assert.ok(!access.includes("?jwt="), "serviceAccess must never synthesize a ?jwt= query link");
+});

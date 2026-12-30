@@ -521,6 +521,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/{service}/accounts", s.auth(s.handleSharedServiceAccountsList))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/{service}/me", s.auth(s.handleSharedNotifyMe))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/{service}/sso", s.auth(s.handleSharedNotifyNtfySSO))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/ntfy/sso/ticket", s.handleSharedNotifyNtfyTicket)
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/{service}/tokens", s.auth(s.handleSharedNotifyTokensList))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/{service}/tokens", s.auth(s.handleSharedNotifyTokenCreate))
 	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/shared-services/{service}/tokens/{id}", s.auth(s.handleSharedNotifyTokenDelete))

@@ -269,6 +269,29 @@ func TestMeetAdapterCreateMeetingPolicyAndRevocation(t *testing.T) {
 	}
 }
 
+func TestModeratorURLUsesFragment(t *testing.T) {
+	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	_, srv := newFakeMeetBackend(t)
+	adapter := testMeetAdapter(t, srv.URL, "jitsi-signing-secret-value", now)
+	access, err := adapter.CreateMeeting(context.Background(), MeetingRequest{
+		UID: "meeting-1", TenantUID: "tenant-1", OwnerPrincipalUID: "user-1",
+		OwnerName: "Alice", Title: "Fragment room", Room: "mc-frag",
+		ExpiresInMinutes: 60, MaxParticipants: 10,
+	})
+	if err != nil {
+		t.Fatalf("create meeting: %v", err)
+	}
+	if !strings.Contains(access.ModeratorURL, "#jwt=") {
+		t.Fatalf("moderator URL must use fragment #jwt=: %q", access.ModeratorURL)
+	}
+	if strings.Contains(access.ModeratorURL, "?jwt=") {
+		t.Fatalf("moderator URL must not use query ?jwt=: %q", access.ModeratorURL)
+	}
+	if strings.Contains(access.JoinURL, "jwt=") {
+		t.Fatalf("guest join URL must never carry the JWT: %q", access.JoinURL)
+	}
+}
+
 func TestMeetAdapterValidationAndSecretRedactionOnErrors(t *testing.T) {
 	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
 	backend, srv := newFakeMeetBackend(t)

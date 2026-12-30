@@ -119,9 +119,9 @@
         {/if}
         {#if app.createdMeeting.moderatorUrl}
           <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:.5rem">
-            <div><span class="small muted">Lien modérateur (usage unique d'affichage)</span><div class="mono small break">{app.createdMeeting.moderatorUrl}</div></div>
+            <div><span class="small muted">Lien modérateur (fragment, usage unique d'affichage)</span><div class="mono small break">{app.createdMeeting.moderatorUrl}</div></div>
             <div class="actions-row">
-              <button class="btn btn-sm" onclick={() => actions.copy(app.createdMeeting.moderatorUrl, "Lien modérateur")}>Copier</button>
+              <button class="btn btn-sm" onclick={() => actions.copy(app.createdMeeting.moderatorUrl, "Lien modérateur", true)}>Copier</button>
               <a class="btn btn-sm" href={app.createdMeeting.moderatorUrl} target="_blank" rel="noopener noreferrer">Ouvrir</a>
             </div>
           </div>
