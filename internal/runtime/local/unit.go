@@ -314,7 +314,7 @@ func renderUnit(cfg unitConfig) (string, error) {
 			return "", err
 		}
 		if sidecarBinary == "" {
-			sidecarBinary = msipkg.SidecarBinaryPath
+			return "", fmt.Errorf("binaire sidecar requis pour la projection de secrets")
 		}
 		if err := validateAbsolutePath("binaire sidecar", sidecarBinary); err != nil {
 			return "", err

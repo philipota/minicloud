@@ -46,6 +46,22 @@ func TestValidateServiceSpecRejectsInvalidEnvKeyAndValue(t *testing.T) {
 	}
 }
 
+func TestValidateServiceSpecRejectsReservedSidecarNames(t *testing.T) {
+	base := ServiceSpec{ResourceUID: "r", Image: testImage}
+	for _, name := range []string{"msi", "tls", "pod", "secret-sync"} {
+		bad := base
+		bad.Sidecars = []Sidecar{{Name: name, Image: testImage}}
+		if err := ValidateServiceSpec(bad); err == nil {
+			t.Fatalf("reserved sidecar name %q accepted", name)
+		}
+		badBridge := base
+		badBridge.TCPTLSBridges = []TCPTLSBridge{{Name: name, ListenPort: 18884, TargetHost: "127.0.0.1", TargetPort: 20011, ServerName: "x.home.lab"}}
+		if err := ValidateServiceSpec(badBridge); err == nil {
+			t.Fatalf("reserved bridge name %q accepted", name)
+		}
+	}
+}
+
 func TestValidateServiceSpecRejectsPodmanOptionInjection(t *testing.T) {
 	for _, image := range []string{"--privileged", "-v", "http://evil/image", "img --privileged", "img\n--privileged"} {
 		if err := ValidateServiceSpec(ServiceSpec{ResourceUID: "r", Image: image}); err == nil {

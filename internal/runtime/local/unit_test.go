@@ -560,6 +560,7 @@ func TestRenderUnitSecretProjectionMountAndSidecar(t *testing.T) {
 		HostPorts: unitHostPorts(), EnvFile: "/state/env", FilesDir: "/state/files", DataDir: "/state/data",
 		Secrets:       buildSecretPlan(spec.ResourceUID, spec),
 		ProjectionDir: "/state/projection",
+		SidecarBinary: "/usr/bin/minicloud-sidecar",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -568,6 +569,7 @@ func TestRenderUnitSecretProjectionMountAndSidecar(t *testing.T) {
 		"--name minicloud-" + uid + "-secret-sync",
 		"--label minicloud.role=secret-sync",
 		"--volume /state/projection:/run/minicloud/secrets:rw",
+		"--volume /usr/bin/minicloud-sidecar:/usr/local/bin/minicloud-sidecar:ro",
 		"--entrypoint /usr/local/bin/minicloud-sidecar",
 		"secret-sync",
 	} {
@@ -601,6 +603,24 @@ func TestRenderUnitNoSecretProjectionWithoutBindings(t *testing.T) {
 	}
 	if strings.Contains(unit, "/run/minicloud/secrets") {
 		t.Fatalf("projection mount rendered without bindings:\n%s", unit)
+	}
+}
+
+func TestRenderUnitSecretProjectionRequiresHostSidecarBinary(t *testing.T) {
+	spec := fullUnitSpec()
+	spec.Files = nil
+	spec.DisableIdentitySidecar = true
+	spec.SecretBindings = []cloudruntime.SecretBinding{
+		{Name: "token", Ref: "secret://orders/token", Path: "token"},
+	}
+	if _, err := renderUnit(unitConfig{
+		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: false,
+		UID: 1001, GID: 1001, HostPorts: unitHostPorts(),
+		EnvFile: "/state/env", FilesDir: "/state/files", DataDir: "/state/data",
+		Secrets:       buildSecretPlan(spec.ResourceUID, spec),
+		ProjectionDir: "/state/projection",
+	}); err == nil || !strings.Contains(err.Error(), "binaire sidecar requis") {
+		t.Fatalf("missing host sidecar binary must fail closed, err=%v", err)
 	}
 }
 

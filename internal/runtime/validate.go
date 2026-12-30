@@ -127,7 +127,7 @@ func ValidateServiceSpec(spec ServiceSpec) error {
 	seenBridges := map[string]bool{}
 	for _, bridge := range spec.TCPTLSBridges {
 		name := strings.TrimSpace(bridge.Name)
-		if !sidecarNameRE.MatchString(name) || name == "msi" || name == "tls" || name == "pod" {
+		if !sidecarNameRE.MatchString(name) || name == "msi" || name == "tls" || name == "pod" || name == "secret-sync" {
 			return fmt.Errorf("nom de bridge TLS invalide: %q", bridge.Name)
 		}
 		if seenBridges[name] {
@@ -150,7 +150,7 @@ func ValidateServiceSpec(spec ServiceSpec) error {
 	seenSidecars := map[string]bool{}
 	for _, sidecar := range spec.Sidecars {
 		name := strings.TrimSpace(sidecar.Name)
-		if !sidecarNameRE.MatchString(name) || name == "msi" || name == "tls" || name == "pod" {
+		if !sidecarNameRE.MatchString(name) || name == "msi" || name == "tls" || name == "pod" || name == "secret-sync" {
 			return fmt.Errorf("nom de sidecar invalide: %q", sidecar.Name)
 		}
 		if seenSidecars[name] {
