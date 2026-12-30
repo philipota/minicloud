@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/philipota/minicloud/internal/chatbackend"
 	"github.com/philipota/minicloud/internal/meetbackend"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/sharedservices"
@@ -101,6 +102,34 @@ func openSharedServicesRuntimeWithStoreAndConfig(ctx context.Context, stateDir s
 		cfg.Meet.Domain = meetDomain
 		cfg.Meet.PublicURL = meetPublicURL
 	}
+	if chatbackend.PlatformEmbeddedEnabled() {
+		manager, err := chatbackend.NewPlatformManager(chatbackend.PlatformConfig{
+			Runtime:     runtime,
+			Secrets:     secrets,
+			StateDir:    stateDir,
+			ResourceUID: strings.TrimSpace(os.Getenv("MINICLOUD_CHAT_RESOURCE_UID")),
+			Domain:      strings.TrimSpace(os.Getenv("MINICLOUD_CHAT_DOMAIN")),
+			PublicURL:   strings.TrimSpace(os.Getenv("MINICLOUD_CHAT_PUBLIC_URL")),
+			AdminEmail:  strings.TrimSpace(os.Getenv("MINICLOUD_CHAT_ADMIN_EMAIL")),
+		})
+		if err != nil {
+			return nil, fmt.Errorf("chatbackend: %w", err)
+		}
+		result, err := manager.Ensure(ctx)
+		if err != nil {
+			return nil, err
+		}
+		cfg.Chat.HTTP = sharedservices.HTTPOptions{
+			BaseURL:     result.BackendURL,
+			BearerToken: result.BearerToken,
+			CAFile:      result.CAFile,
+		}
+		cfg.Chat.Domain = result.Domain
+		cfg.Chat.PublicURL = result.PublicURL
+		cfg.Chat.PortalURL = result.PortalURL
+		cfg.Chat.WebTarget = result.WebTarget
+		cfg.Chat.C2STargetPort = result.C2STargetPort
+	}
 	rt, err := sharedservices.NewRuntime(cfg)
 	if err != nil {
 		return nil, err
@@ -121,4 +150,19 @@ func embeddedMeetPublicURL(platformURL string) string {
 		return ""
 	}
 	return parsed.Scheme + "://meet." + host
+}
+
+func sharedChatC2SForwardPort(rt *sharedservices.Runtime) int {
+	if rt == nil {
+		return 0
+	}
+	adapter, ok := rt.Adapter(sharedservices.ServiceChat)
+	if !ok {
+		return 0
+	}
+	chat, ok := adapter.(*sharedservices.ChatAdapter)
+	if !ok {
+		return 0
+	}
+	return chat.C2STargetPort()
 }

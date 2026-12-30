@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/rbac"
 	"github.com/philipota/minicloud/internal/store/ent"
 	"github.com/philipota/minicloud/internal/store/ent/sharedserviceaccount"
 )
@@ -105,6 +106,91 @@ func sharedServiceExternalID(p domain.Principal, serviceID string) string {
 	return p.TenantUID + ":" + local + "@" + serviceID + ".minicloud"
 }
 
+// effectiveRoleAssignmentsForPrincipal resolves direct RBAC assignments plus
+// assignments inherited through the principal's effective directory groups,
+// mirroring the server authorization path (including legacy assignments keyed
+// by group name).
+func (s *Store) effectiveRoleAssignmentsForPrincipal(ctx context.Context, tenantUID, principalUID string, effectiveGroups []string) ([]domain.RoleAssignment, error) {
+	assignments, err := s.ListRoleAssignmentsFor(ctx, principalUID)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	for _, a := range assignments {
+		seen[a.UID] = true
+	}
+	if len(effectiveGroups) == 0 {
+		return assignments, nil
+	}
+	all, err := s.ListRoleAssignments(ctx, tenantUID)
+	if err != nil {
+		return nil, err
+	}
+	groupKeys := map[string]bool{}
+	for _, raw := range effectiveGroups {
+		name := strings.TrimSpace(raw)
+		if name == "" {
+			continue
+		}
+		groupKeys[name] = true
+		group, gerr := s.GetGroupByName(ctx, tenantUID, name)
+		if gerr == nil {
+			groupKeys[group.UID] = true
+			continue
+		}
+		if !errors.Is(gerr, ErrNotFound) {
+			return nil, gerr
+		}
+	}
+	for _, a := range all {
+		if seen[a.UID] {
+			continue
+		}
+		if groupKeys[a.PrincipalUID] {
+			assignments = append(assignments, a)
+			seen[a.UID] = true
+		}
+	}
+	return assignments, nil
+}
+
+// isTenantRBACAdmin reports whether the principal effectively holds an
+// administrative tenant permission (owner or a custom admin role).
+func (s *Store) isTenantRBACAdmin(ctx context.Context, tenantUID, principalUID string, effectiveGroups []string) (bool, error) {
+	assignments, err := s.effectiveRoleAssignmentsForPrincipal(ctx, tenantUID, principalUID, effectiveGroups)
+	if err != nil {
+		return false, err
+	}
+	defs, err := s.ListRoleDefinitionsForTenant(ctx, tenantUID)
+	if err != nil {
+		return false, err
+	}
+	customRoles := make(map[string][]rbac.Action, len(defs))
+	for _, def := range defs {
+		perms := make([]rbac.Action, 0, len(def.Permissions))
+		for _, perm := range def.Permissions {
+			perms = append(perms, rbac.Action(perm))
+		}
+		customRoles[def.Name] = perms
+	}
+	scope := rbac.Scope{Type: domain.ScopeTenant, TenantUID: tenantUID}
+	if rbac.AuthorizeWithRoles(assignments, effectiveGroups, rbac.ActionRBACManage, scope, customRoles) {
+		return true, nil
+	}
+	return rbac.AuthorizeWithRoles(assignments, effectiveGroups, rbac.ActionSettingsManage, scope, customRoles), nil
+}
+
+func (s *Store) chatRolesForPrincipal(ctx context.Context, tenantUID, principalUID string, effectiveGroups []string) ([]string, error) {
+	admin, err := s.isTenantRBACAdmin(ctx, tenantUID, principalUID, effectiveGroups)
+	if err != nil {
+		return nil, err
+	}
+	if admin {
+		return []string{"prosody:admin"}, nil
+	}
+	return []string{"prosody:registered"}, nil
+}
+
 // ListSharedServiceAccounts returns active and disabled accounts for the API
 // and status surfaces; deletion tombstones stay hidden until purged.
 func (s *Store) ListSharedServiceAccounts(ctx context.Context, tenantUID, serviceID string) ([]domain.SharedServiceAccount, error) {
@@ -175,8 +261,19 @@ func (s *Store) listSharedServiceAccounts(ctx context.Context, tenantUID, servic
 				account.Name, account.Email, account.Groups = p.Name, p.Email, append([]string{}, groups...)
 			}
 		}
-		if row.ServiceID == "git" && len(account.Groups) > 0 {
-			roles, roleErr := s.AppRolesForGroups(ctx, row.TenantUID, GitManagedClientID, account.Groups)
+		switch row.ServiceID {
+		case "git":
+			if len(account.Groups) > 0 {
+				roles, roleErr := s.AppRolesForGroups(ctx, row.TenantUID, GitManagedClientID, account.Groups)
+				if roleErr != nil {
+					return nil, roleErr
+				}
+				if roles != nil {
+					account.Roles = roles
+				}
+			}
+		case "chat":
+			roles, roleErr := s.chatRolesForPrincipal(ctx, row.TenantUID, row.PrincipalUID, account.Groups)
 			if roleErr != nil {
 				return nil, roleErr
 			}
@@ -246,8 +343,19 @@ func (s *Store) enrichSharedServiceAccount(ctx context.Context, row *ent.SharedS
 	account.Name = p.Name
 	account.Email = p.Email
 	account.Groups = groups
-	if row.ServiceID == "git" && len(groups) > 0 {
-		roles, roleErr := s.AppRolesForGroups(ctx, row.TenantUID, GitManagedClientID, groups)
+	switch row.ServiceID {
+	case "git":
+		if len(groups) > 0 {
+			roles, roleErr := s.AppRolesForGroups(ctx, row.TenantUID, GitManagedClientID, groups)
+			if roleErr != nil {
+				return domain.SharedServiceAccount{}, roleErr
+			}
+			if roles != nil {
+				account.Roles = roles
+			}
+		}
+	case "chat":
+		roles, roleErr := s.chatRolesForPrincipal(ctx, row.TenantUID, p.UID, groups)
 		if roleErr != nil {
 			return domain.SharedServiceAccount{}, roleErr
 		}

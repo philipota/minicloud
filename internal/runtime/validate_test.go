@@ -163,7 +163,14 @@ func TestValidateServiceSpecSidecars(t *testing.T) {
 	if err := ValidateServiceSpec(withExtensions); err != nil {
 		t.Fatalf("valid sidecar extensions rejected: %v", err)
 	}
-	for _, path := range []string{"relative.lua", "/etc/x:y", "/etc/../escape", "/etc/bad,path", "/etc/bad\npath"} {
+	withUserFiles := base
+	withUserFiles.Sidecars = []Sidecar{base.Sidecars[0]}
+	withUserFiles.Sidecars[0].User = "0:0"
+	withUserFiles.Sidecars[0].Files = []FileMount{{Path: "/etc/app.conf", Content: "ok", Mode: 0o644}}
+	if err := ValidateServiceSpec(withUserFiles); err != nil {
+		t.Fatalf("valid sidecar user/files rejected: %v", err)
+	}
+	for _, path := range []string{"relative.lua", "relative", "/etc/x:y", "/etc/../escape", "/etc/bad,path", "/etc/bad\npath"} {
 		badFile := withExtensions
 		badFile.Sidecars = []Sidecar{base.Sidecars[0]}
 		badFile.Sidecars[0].Files = []FileMount{{Path: path, Content: "x"}}
@@ -171,16 +178,27 @@ func TestValidateServiceSpecSidecars(t *testing.T) {
 			t.Fatalf("sidecar file path %q accepted by common validation", path)
 		}
 	}
+	duplicateFiles := withExtensions
+	duplicateFiles.Sidecars = []Sidecar{base.Sidecars[0]}
+	duplicateFiles.Sidecars[0].Files = []FileMount{
+		{Path: "/etc/app.conf", Content: "one"},
+		{Path: "/etc/app.conf", Content: "two"},
+	}
+	if err := ValidateServiceSpec(duplicateFiles); err == nil {
+		t.Fatal("duplicate sidecar file path accepted")
+	}
 	badAppFile := base
 	badAppFile.Files = []FileMount{{Path: "relative.conf", Content: "x"}}
 	if err := ValidateServiceSpec(badAppFile); err == nil {
 		t.Fatal("relative application file path accepted by common validation")
 	}
-	badUser := withExtensions
-	badUser.Sidecars = []Sidecar{base.Sidecars[0]}
-	badUser.Sidecars[0].User = "--privileged"
-	if err := ValidateServiceSpec(badUser); err == nil {
-		t.Fatal("invalid sidecar user accepted")
+	for _, user := range []string{"--privileged", "root"} {
+		badUser := withExtensions
+		badUser.Sidecars = []Sidecar{base.Sidecars[0]}
+		badUser.Sidecars[0].User = user
+		if err := ValidateServiceSpec(badUser); err == nil {
+			t.Fatalf("invalid sidecar user %q accepted", user)
+		}
 	}
 	badTmpfs := withExtensions
 	badTmpfs.Sidecars = []Sidecar{base.Sidecars[0]}

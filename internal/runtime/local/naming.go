@@ -222,7 +222,9 @@ func validateMountTarget(field, path string) error {
 // validateSidecarUsers keeps sidecar UID/GID choices compatible with the pod
 // user namespace. Rootless pods use a single keep-id mapping for the
 // application account, so a sidecar with another UID/GID could not access its
-// volumes or bind-mounted files owned by that mapping.
+// volumes or bind-mounted files owned by that mapping. Container root (0:0)
+// remains supported because official images such as Snikket start as root and
+// drop privileges inside the rootless user namespace.
 func validateSidecarUsers(spec cloudruntime.ServiceSpec, rootless bool, appUID, appGID int) error {
 	if !rootless {
 		return nil
@@ -233,6 +235,9 @@ func validateSidecarUsers(spec cloudruntime.ServiceSpec, rootless bool, appUID, 
 			continue
 		}
 		uid, gid := parseUserSpec(raw, appUID, appGID)
+		if uid == 0 && gid == 0 {
+			continue
+		}
 		if uid != appUID || gid != appGID {
 			return fmt.Errorf("sidecar %s: utilisateur %q incompatible avec le pod rootless keep-id (uid:gid attendu %d:%d)", sidecar.Name, raw, appUID, appGID)
 		}

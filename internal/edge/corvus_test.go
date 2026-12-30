@@ -88,7 +88,7 @@ func TestCorvusContainerSpecIsHardened(t *testing.T) {
 
 func TestCorvusContainerSpecCorvusBridgeAndPorts(t *testing.T) {
 	spec := CorvusContainerSpec(CorvusRuntimeConfig{
-		SetupToken: "setup-token", MQTTTLSPort: 9883,
+		SetupToken: "setup-token", MQTTTLSPort: 9883, XMPPClientPort: 5223,
 		MQTTBridge: &CorvusMQTTBridgeConfig{TargetHost: "169.254.1.2", TargetPort: 20011, ServerName: "broker.prod.acme.home.lab"},
 	})
 	byName := map[string]cloudruntime.Port{}
@@ -97,6 +97,10 @@ func TestCorvusContainerSpecCorvusBridgeAndPorts(t *testing.T) {
 	}
 	if byName["http"].ContainerPort != 80 || byName["https"].ContainerPort != 443 || byName["mqtt-tls"].HostPort != 9883 || byName["mqtt-tls"].ContainerPort != 8883 {
 		t.Fatalf("ports=%+v", spec.Ports)
+	}
+	xmpp, ok := byName["xmpp-client"]
+	if !ok || xmpp.ContainerPort != DefaultCorvusXMPPTLSContainerPort || xmpp.HostPort != 5223 || xmpp.Protocol != "tcp" || xmpp.BindAddress != "0.0.0.0" {
+		t.Fatalf("xmpp direct TLS port missing/invalid: %+v", spec.Ports)
 	}
 	if _, ok := byName["https-udp"]; !ok {
 		t.Fatalf("Corvus termination mode must publish HTTPS UDP: %+v", spec.Ports)
@@ -108,6 +112,19 @@ func TestCorvusContainerSpecCorvusBridgeAndPorts(t *testing.T) {
 	if bridge.Name != "mqtt" || bridge.ListenPort != DefaultCorvusMQTTBridgePort || bridge.TargetHost != "169.254.1.2" || bridge.TargetPort != 20011 || bridge.ServerName != "broker.prod.acme.home.lab" {
 		t.Fatalf("bridge=%+v", bridge)
 	}
+	withXMPP := CorvusContainerSpec(CorvusRuntimeConfig{
+		SetupToken: "setup-token", XMPPClientPort: 5223,
+		XMPPBridge: &CorvusMQTTBridgeConfig{TargetHost: "169.254.1.2", TargetPort: 18093, ServerName: "chat.minicloud.example.test"},
+	})
+	if len(withXMPP.TCPTLSBridges) != 1 {
+		t.Fatalf("xmpp bridges=%+v", withXMPP.TCPTLSBridges)
+	}
+	xmppBridge := withXMPP.TCPTLSBridges[0]
+	if xmppBridge.Name != "xmpp" || xmppBridge.ListenPort != DefaultCorvusXMPPBridgePort ||
+		xmppBridge.TargetHost != "169.254.1.2" || xmppBridge.TargetPort != 18093 ||
+		xmppBridge.ServerName != "chat.minicloud.example.test" {
+		t.Fatalf("xmpp bridge=%+v", xmppBridge)
+	}
 }
 
 func TestCorvusContainerSpecMinicloudPassthroughMode(t *testing.T) {
@@ -118,6 +135,9 @@ func TestCorvusContainerSpecMinicloudPassthroughMode(t *testing.T) {
 	byName := map[string]cloudruntime.Port{}
 	for _, p := range spec.Ports {
 		byName[p.Name] = p
+	}
+	if _, ok := byName["xmpp-client"]; ok {
+		t.Fatalf("xmpp client port must not be published unless configured: %+v", spec.Ports)
 	}
 	if byName["http"].ContainerPort != DefaultCorvusPassthroughHTTPPort || byName["http"].HostPort != DefaultCorvusHTTPPort ||
 		byName["https"].ContainerPort != DefaultCorvusPassthroughHTTPSPort || byName["https"].HostPort != DefaultCorvusHTTPSPort ||
@@ -963,6 +983,76 @@ func TestCorvusAdapterSyncReconcilesMQTTTLSStreamWithCertificate(t *testing.T) {
 	}
 	if len(fake.streams) != 1 || fake.streams[0]["notes"] != "manual stream" {
 		t.Fatalf("managed stream not removed cleanly: %+v", fake.streams)
+	}
+}
+
+func TestCorvusAdapterSyncReconcilesChatDirectTLSStreamOn5223WithChatCertificate(t *testing.T) {
+	ctx := context.Background()
+	fake, ts := newFakeCorvus(t)
+	fake.setupToken = "__accept_posted__"
+	fake.nextID = 200
+	fake.deployments = []map[string]any{{"id": float64(1), "status": "active"}}
+	fake.certificates = []map[string]any{
+		{"id": float64(9), "status": "valid", "domains": []any{"chat.minicloud.example.test"}},
+	}
+	sec := newTestSecretService(t)
+	adapter, err := NewCorvusAdapter(CorvusConfig{BaseURL: ts.URL, AdminEmail: "edge@example.test", SecretStore: sec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.Bootstrap(ctx); err != nil {
+		t.Fatal(err)
+	}
+	desired := EdgeDesired{
+		Revision: "rev-chat-1", RealIPHeader: "X-Forwarded-For",
+		InternalUpstream: EdgeUpstream{Scheme: "http", Host: "169.254.1.2", Port: 18080},
+		Routes: []EdgeRoute{{
+			Host: "chat.minicloud.example.test", Kind: "platform-shared", Platform: true, Profile: "streaming",
+			Policy: EdgePolicy{Profile: "streaming", TLSForced: true, WAFEnabled: true, RequestsPerMinute: 600, Burst: 120,
+				MaxConnections: 100, MaxUploadMB: 64, BodyInspection: "off", UnderAttack: "off", SecurityHeaders: "", UpstreamTimeoutSeconds: 3600, WebSocket: true},
+			RateLimit:      EdgeRateLimit{Name: "mc-chat", RequestsPerMinute: 600, Burst: 120, MaxConnections: 100, Host: "chat.minicloud.example.test"},
+			UpstreamScheme: "http", UpstreamHost: "169.254.1.2", UpstreamPort: 18080, ACMEEmail: "admin@example.test",
+		}},
+		Streams: []EdgeStream{{
+			Host: "chat.minicloud.example.test", IncomingPort: DefaultCorvusXMPPTLSContainerPort,
+			ForwardHost: "minicloud-platform-edge-corvus-pod", ForwardPort: DefaultCorvusXMPPBridgePort,
+			TLS: true, BackendHost: "169.254.1.2", BackendPort: 18093, BackendServerName: "chat.minicloud.example.test",
+		}},
+	}
+	if _, err := adapter.Sync(ctx, desired); err != nil {
+		t.Fatalf("sync chat stream: %v", err)
+	}
+	if len(fake.streams) != 1 {
+		t.Fatalf("streams=%+v", fake.streams)
+	}
+	stream := fake.streams[0]
+	if stream["incoming_port"] != float64(DefaultCorvusXMPPTLSContainerPort) ||
+		stream["forward_host"] != "minicloud-platform-edge-corvus-pod" || stream["forward_port"] != float64(DefaultCorvusXMPPBridgePort) ||
+		stream["certificate_id"] != float64(9) || stream["tcp_forwarding"] != true ||
+		stream["udp_forwarding"] != false || stream["enabled"] != true {
+		t.Fatalf("chat stream payload=%+v", stream)
+	}
+	if !strings.Contains(fmt.Sprint(stream["notes"]), "host=chat.minicloud.example.test") {
+		t.Fatalf("chat stream notes=%v", stream["notes"])
+	}
+	// Idempotent second sync does not recreate/deploy.
+	deploymentsBefore := len(fake.deployments)
+	if _, err := adapter.Sync(ctx, desired); err != nil {
+		t.Fatalf("second sync: %v", err)
+	}
+	if len(fake.streams) != 1 || len(fake.deployments) != deploymentsBefore {
+		t.Fatalf("idempotent chat sync changed state: streams=%d deployments=%d->%d", len(fake.streams), deploymentsBefore, len(fake.deployments))
+	}
+	// Without a valid certificate the stream is deferred, never created with a
+	// zero/invalid certificate_id.
+	fake.certificates = nil
+	desired.Revision = "rev-chat-2"
+	fake.streams = nil
+	if _, err := adapter.Sync(ctx, desired); err != nil {
+		t.Fatalf("sync without cert: %v", err)
+	}
+	if len(fake.streams) != 0 {
+		t.Fatalf("stream created without certificate: %+v", fake.streams)
 	}
 }
 

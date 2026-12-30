@@ -236,8 +236,8 @@ func main() {
 				log.Printf("ingress: trusted proxies edge: %v", err)
 			}
 			if host := publicHostname(cfg.PublicURL); host != "" {
-				staticRoutes := platformStaticRoutes(host, cfg.ListenAddr, meetbackend.PlatformEmbeddedEnabled())
-				if err := ing.SetStaticRoutes(staticRoutes); err != nil {
+				staticRoutes := platformStaticRouteConfigs(host, cfg.ListenAddr, meetbackend.PlatformEmbeddedEnabled(), srv.SharedChatWebTarget())
+				if err := ing.SetStaticRouteConfigs(staticRoutes); err != nil {
 					log.Printf("ingress: route plateforme: %v", err)
 				}
 			}
@@ -301,14 +301,36 @@ func publicHostname(raw string) string {
 // ingress. When the embedded Meet backend is configured, the public Meet host
 // is routed to the Jitsi web port instead of the control-plane portal.
 func platformStaticRoutes(host, listen string, meetEmbedded bool) map[string]string {
+	configs := platformStaticRouteConfigs(host, listen, meetEmbedded, "")
+	routes := make(map[string]string, len(configs))
+	for routeHost, config := range configs {
+		routes[routeHost] = config.Target
+	}
+	return routes
+}
+
+// platformStaticRouteConfigs returns the static host routes with their ingress
+// profiles. Embedded Meet routes meet.<host> to Jitsi web; when Chat exposes a
+// pod web target, chat/groups.chat/share.chat.<host> use the streaming profile.
+func platformStaticRouteConfigs(host, listen string, meetEmbedded bool, chatWebTarget string) map[string]ingress.RouteConfig {
 	target := internalControlPlaneTarget(listen)
-	routes := map[string]string{host: target}
+	routes := map[string]ingress.RouteConfig{
+		host: {Target: target, Profile: "browser"},
+	}
 	for _, sharedHost := range edge.PlatformSharedHosts(host) {
-		routeTarget := target
+		route := ingress.RouteConfig{Target: target, Profile: "browser"}
 		if meetEmbedded && sharedHost == "meet."+host {
-			routeTarget = meetbackend.PlatformWebTarget()
+			route.Target = meetbackend.PlatformWebTarget()
 		}
-		routes[sharedHost] = routeTarget
+		if chatWebTarget != "" && sharedHost == "chat."+host {
+			route = ingress.RouteConfig{Target: chatWebTarget, Profile: "streaming"}
+		}
+		routes[sharedHost] = route
+	}
+	if chatWebTarget != "" {
+		for _, chatHost := range []string{"groups.chat." + host, "share.chat." + host} {
+			routes[chatHost] = ingress.RouteConfig{Target: chatWebTarget, Profile: "streaming"}
+		}
 	}
 	return routes
 }

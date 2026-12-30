@@ -27,4 +27,8 @@ const (
 	JitsiProsody = "docker.io/jitsi/prosody:prosody-13.0.6@sha256:8a136ac93d037239241dfc9862403be326d34362557d6ccd3656bd59f9a58b28"
 	JitsiJicofo  = "docker.io/jitsi/jicofo:jicofo-1.0-1184-1@sha256:fc6e6c35a69e3d2b0d0c50fcccad3d9ad706ffd60a692670d758e0b94390bcb5"
 	JitsiJVB     = "docker.io/jitsi/jvb:jvb-2.3-297-gcdc92a16b-1@sha256:aff69b924c4ba8eb24c842fce927dceaf058422e7a82149c39c8e7c78f3015ce"
+	// Official Snikket stack for the embedded MiniCloud Chat backend.
+	SnikketServerStable    = "docker.io/snikket/snikket-server:stable@sha256:2f09731406c18f9bedf4f147d997d0aaa6b01da6326f11e8cbd16442e916ef2d"
+	SnikketWebPortalStable = "docker.io/snikket/snikket-web-portal:stable@sha256:5c83951f435a21f8e74321c9f9be6c7791c91cb2b9dc7b589ff0b1d8ed1839b0"
+	SnikketWebProxyStable  = "docker.io/snikket/snikket-web-proxy:stable@sha256:71d29d0a9ba0e7aa391a39845f5fe285d10d5e8467485bb49239e6f1eacc908a"
 )

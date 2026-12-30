@@ -34,6 +34,9 @@ défaut).
 | Forgejo 13 | `codeberg.org/forgejo/forgejo:13@sha256:d05b9e587f02a746784d42c815c486b1d4f138646128f990a841833f513fe088` |
 | wg-easy 15 | `ghcr.io/wg-easy/wg-easy:15@sha256:071f79a639e9361123a5e57733107320207b844ddbbd92dfa6962f541fe8aac8` |
 | LibreDB Studio 2.5.0 | `ghcr.io/libredb/libredb-studio:2.5.0@sha256:50ced4daf2d0f424b4a528a7f9033778fe28129ac4ff79dfe92a1f587fbd2984` |
+| MiniCloud Chat — Snikket server | `docker.io/snikket/snikket-server:stable@sha256:2f09731406c18f9bedf4f147d997d0aaa6b01da6326f11e8cbd16442e916ef2d` |
+| MiniCloud Chat — Snikket web portal | `docker.io/snikket/snikket-web-portal:stable@sha256:5c83951f435a21f8e74321c9f9be6c7791c91cb2b9dc7b589ff0b1d8ed1839b0` |
+| MiniCloud Chat — Snikket web proxy | `docker.io/snikket/snikket-web-proxy:stable@sha256:71d29d0a9ba0e7aa391a39845f5fe285d10d5e8467485bb49239e6f1eacc908a` |
 
 > **MinIO** : les dépôts Docker Hub officiels `minio/minio` ont été retirés et
 > `quay.io/minio/minio` n'est plus accessible anonymement. MiniCloud utilise la

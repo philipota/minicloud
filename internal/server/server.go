@@ -222,8 +222,11 @@ func (s *Server) Handler() http.Handler {
 	return s.cloudSDKRouting(s.security(s.sharedServiceHostRedirect(s.mux)))
 }
 
-// sharedServiceHostRedirect sends the shared-service vanity hosts
-// (chat/meet/vpn.<platformHost>) to their MiniCloud portal page.
+// sharedServiceHostRedirect routes the shared-service vanity hosts. When a
+// Chat backend with a pod web target is configured, chat/groups.chat/
+// share.chat.<platformHost> are reverse-proxied to the official Snikket web
+// pod (portal/BOSH/WebSocket) instead of being redirected to the MiniCloud
+// portal. The other shared-service hosts keep their portal redirect.
 func (s *Server) sharedServiceHostRedirect(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := strings.ToLower(strings.TrimSuffix(r.Host, "."))
@@ -231,6 +234,27 @@ func (s *Server) sharedServiceHostRedirect(next http.Handler) http.Handler {
 			host = host[:idx]
 		}
 		if platformHost := publicHost(s.cfg.PublicURL); platformHost != "" {
+			chatHosts := map[string]bool{
+				"chat." + platformHost:        true,
+				"groups.chat." + platformHost: true,
+				"share.chat." + platformHost:  true,
+			}
+			if chatHosts[host] {
+				adapter, configured, err := s.resolveChatAdapter()
+				if err == nil && configured && adapter != nil {
+					if target := adapter.WebTarget(); target != "" {
+						proxy, perr := s.chatProxy(target)
+						if perr != nil {
+							writeErr(w, http.StatusBadGateway, "upstream_error", "service Chat momentanément indisponible", nil)
+							return
+						}
+						proxy.ServeHTTP(w, r)
+						return
+					}
+					http.NotFound(w, r)
+					return
+				}
+			}
 			for _, service := range []string{"chat", "meet", "vpn"} {
 				if host == service+"."+platformHost {
 					target := strings.TrimRight(s.cfg.PublicURL, "/") + "/platform/services?service=" + service
@@ -501,6 +525,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/{service}/tokens/{id}/rotate", s.auth(s.handleSharedNotifyTokenRotate))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/access", s.auth(s.handleSharedServicesAccess))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/notify/inbox", s.auth(s.handleTenantNotifyInbox))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/chat/credential", s.auth(s.handleSharedChatCredential))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/dbstudio/config", s.auth(s.handleDBStudioConfigGet))
 	s.mux.HandleFunc("PUT /api/v1/tenants/{tenant}/dbstudio/config", s.auth(s.handleDBStudioConfigPut))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/dbstudio/client-secret", s.auth(s.handleDBStudioClientSecretRotate))

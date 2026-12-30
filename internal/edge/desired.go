@@ -25,6 +25,8 @@ type DesiredOptions struct {
 	InternalCAPEM           []byte
 	StreamBridgeHost        string
 	StreamBridgePort        int
+	ChatC2SForwardPort      int
+	ChatBridgePort          int
 	PublicIngressHTTPPort   int
 	PublicIngressHTTPSPort  int
 	PublicMQTTTLSListenPort int
@@ -271,20 +273,65 @@ func desiredFromStore(ctx context.Context, st *store.Store, opts DesiredOptions,
 	// Platform routes for the control plane/portal host and shared-service
 	// vanity hostnames (chat/meet/vpn.<platformHost>).
 	if platformHost != "" {
-		profile, _ := LookupProfile("browser")
-		policy, err := resolvePolicy(profile, resourceEdgeSpec{})
-		if err != nil {
-			return desired, err
+		type platformRouteHost struct {
+			host    string
+			profile string
 		}
-		platformHosts := append([]string{platformHost}, PlatformSharedHosts(platformHost)...)
-		for _, host := range platformHosts {
+		platformHosts := []platformRouteHost{{host: platformHost, profile: "browser"}}
+		for _, sharedHost := range PlatformSharedHosts(platformHost) {
+			profile := "browser"
+			if sharedHost == "chat."+platformHost {
+				// Chat is a realtime WebSocket/BOSH client surface: use the
+				// long-lived streaming profile with WebSocket enabled.
+				profile = "streaming"
+			}
+			platformHosts = append(platformHosts, platformRouteHost{host: sharedHost, profile: profile})
+		}
+		// Snikket serves the web portal on chat.<host> and dedicated MUC/upload
+		// hosts on groups.<chat> and share.<chat> (not covered by a single-level
+		// wildcard). Give each its own ACME-ready Corvus route and certificate.
+		platformHosts = append(platformHosts,
+			platformRouteHost{host: "groups.chat." + platformHost, profile: "browser"},
+			platformRouteHost{host: "share.chat." + platformHost, profile: "upload"},
+		)
+		for _, entry := range platformHosts {
+			host := entry.host
+			if tlsProvider == TLSTerminationCorvus && host == "chat."+platformHost && opts.ChatC2SForwardPort > 0 {
+				if opts.ChatC2SForwardPort > 65535 {
+					return desired, fmt.Errorf("port c2s interne Chat invalide: %d", opts.ChatC2SForwardPort)
+				}
+				if opts.ChatBridgePort < 0 || opts.ChatBridgePort > 65535 {
+					return desired, fmt.Errorf("port bridge XMPP invalide: %d", opts.ChatBridgePort)
+				}
+				forwardHost := strings.TrimSpace(opts.StreamBridgeHost)
+				forwardPort := opts.ChatBridgePort
+				if forwardHost == "" {
+					forwardHost = desired.InternalUpstream.Host
+				}
+				if forwardPort <= 0 {
+					forwardPort = opts.ChatC2SForwardPort
+				}
+				seenStreamPorts[DefaultCorvusXMPPTLSContainerPort] = host
+				desired.Streams = append(desired.Streams, EdgeStream{
+					Host: host, IncomingPort: DefaultCorvusXMPPTLSContainerPort,
+					ForwardHost: forwardHost, ForwardPort: forwardPort, TLS: true,
+					BackendHost: desired.InternalUpstream.Host, BackendPort: opts.ChatC2SForwardPort,
+					BackendServerName: host,
+				})
+			}
 			seenHosts[host] = "plateforme"
 			kind := "platform"
+			profileName := entry.profile
 			if host != platformHost {
 				kind = "platform-shared"
 			}
+			profile, _ := LookupProfile(profileName)
+			policy, err := resolvePolicy(profile, resourceEdgeSpec{})
+			if err != nil {
+				return desired, err
+			}
 			desired.Routes = append(desired.Routes, EdgeRoute{
-				Host: host, Kind: kind, Platform: true, Profile: "browser", Policy: policy,
+				Host: host, Kind: kind, Platform: true, Profile: profileName, Policy: policy,
 				RateLimit:      EdgeRateLimit{Name: rateLimitName("", host), RequestsPerMinute: policy.RequestsPerMinute, Burst: policy.Burst, MaxConnections: policy.MaxConnections, Host: host},
 				UpstreamScheme: desired.InternalUpstream.Scheme, UpstreamHost: desired.InternalUpstream.Host, UpstreamPort: desired.InternalUpstream.Port,
 				ACMEEmail: strings.TrimSpace(opts.ACMEEmail),

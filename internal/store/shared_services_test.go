@@ -54,8 +54,8 @@ func TestSharedServiceAccountProfileUsesEffectiveGroups(t *testing.T) {
 	if strings.Join(account.Groups, ",") != "admins,devs,plateforme" {
 		t.Fatalf("account groups=%v", account.Groups)
 	}
-	if len(account.Roles) != 0 {
-		t.Fatalf("roles should be empty for now: %v", account.Roles)
+	if len(account.Roles) != 1 || account.Roles[0] != "prosody:registered" {
+		t.Fatalf("group named admins without RBAC admin assignment must stay registered: %v", account.Roles)
 	}
 	raw, err := json.Marshal(account)
 	if err != nil {
@@ -73,6 +73,96 @@ func TestSharedServiceAccountProfileUsesEffectiveGroups(t *testing.T) {
 	for _, key := range []string{"uid", "tenantUid", "principalUid", "serviceId", "externalId", "status"} {
 		if _, ok := decoded[key]; !ok {
 			t.Fatalf("account JSON missing %q: %s", key, raw)
+		}
+	}
+}
+
+func TestSharedServiceChatRolesDeriveFromEffectiveRBACAdmin(t *testing.T) {
+	ctx := context.Background()
+	st := openTest(t)
+	ten, _, _ := seedOrg(t, st)
+
+	// A generic tenant owner without any "admins" group must get prosody:admin.
+	directOwner, err := st.UpsertUserBySubject(ctx, ten.UID, "sub-owner", "owner@example.test", "Direct Owner", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateRoleAssignment(ctx, domain.RoleAssignment{
+		UID: mustUID(t, "owner-ra"), PrincipalUID: directOwner.UID, Role: "owner",
+		ScopeType: "tenant", ScopeUID: ten.UID, TenantUID: ten.UID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Membership in a group literally named "admins" without an admin RBAC
+	// assignment must not grant XMPP admin.
+	adminsGroup, err := st.CreateGroup(ctx, ten.UID, "admins")
+	if err != nil {
+		t.Fatal(err)
+	}
+	groupOnly, err := st.UpsertUserBySubject(ctx, ten.UID, "sub-group-only", "group-only@example.test", "Group Only", []string{"admins"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddGroupMember(ctx, adminsGroup.UID, groupOnly.UID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Group RBAC assignment named something other than admins (homelab flow:
+	// group -> owner) must grant chat admin to its members.
+	operators, err := st.CreateGroup(ctx, ten.UID, "homelab-owners")
+	if err != nil {
+		t.Fatal(err)
+	}
+	groupAdmin, err := st.UpsertUserBySubject(ctx, ten.UID, "sub-group-admin", "group-admin@example.test", "Group Admin", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddGroupMember(ctx, operators.UID, groupAdmin.UID); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateRoleAssignment(ctx, domain.RoleAssignment{
+		UID: mustUID(t, "group-owner-ra"), PrincipalUID: operators.UID, Role: "owner",
+		ScopeType: "tenant", ScopeUID: ten.UID, TenantUID: ten.UID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Custom role carrying an administrative permission is also admin.
+	if err := st.CreateRoleDefinitionForTenant(ctx, ten.UID, domain.RoleDefinition{
+		Name: "chat-admin", Permissions: []string{"settings/manage"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	customAdmin, err := st.UpsertUserBySubject(ctx, ten.UID, "sub-custom-admin", "custom-admin@example.test", "Custom Admin", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateRoleAssignment(ctx, domain.RoleAssignment{
+		UID: mustUID(t, "custom-admin-ra"), PrincipalUID: customAdmin.UID, Role: "chat-admin",
+		ScopeType: "tenant", ScopeUID: ten.UID, TenantUID: ten.UID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	accounts, err := st.ListSharedServiceAccounts(ctx, ten.UID, "chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rolesByPrincipal := map[string][]string{}
+	for _, account := range accounts {
+		rolesByPrincipal[account.PrincipalUID] = account.Roles
+	}
+	want := map[string]string{
+		directOwner.UID: "prosody:admin",
+		groupOnly.UID:   "prosody:registered",
+		groupAdmin.UID:  "prosody:admin",
+		customAdmin.UID: "prosody:admin",
+	}
+	for uid, role := range want {
+		got := rolesByPrincipal[uid]
+		if len(got) != 1 || got[0] != role {
+			t.Fatalf("principal %s chat roles=%v want [%s]", uid, got, role)
 		}
 	}
 }

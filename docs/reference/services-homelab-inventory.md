@@ -157,7 +157,7 @@ Permissions RBAC (`internal/rbac/rbac.go:30-33`) et droits effectifs renvoyés p
 
 | Service | Permission requise | Booléen `access` | Backend interne | Configuration serveur (adaptateur) | Portail (même écran) |
 | --- | --- | --- | --- | --- | --- |
-| `chat` | `shared/chat/use` | `canUse` | Snikket/Prosody, HTTP JSON, JID/XMPP | `MINICLOUD_CHAT_BACKEND_URL`, `_BEARER_TOKEN`, `_CA_PEM`, `_DOMAIN` | `/platform/services` → MiniCloud Chat |
+| `chat` | `shared/chat/use` | `canUse` | Stack officielle Snikket (`snikket-server`, `snikket-web-portal`, `snikket-web-proxy`), HTTP JSON, JID/XMPP, TLS direct 5223, backend `chatbackend` embarqué | `MINICLOUD_CHAT_EMBEDDED`, `_RESOURCE_UID`, `_DOMAIN`, `_PUBLIC_URL`, `_PORTAL_URL`, `_ADMIN_EMAIL` ou `MINICLOUD_CHAT_BACKEND_URL`, `_BEARER_TOKEN`, `_CA_PEM`, `_CA_FILE`, `_DOMAIN` | `/platform/services` → MiniCloud Chat |
 | `meet` | `shared/meet/create` | `canCreate` | Jitsi Meet (Prosody/Jicofo/JVB/web), JWT HS256, backend `meetbackend` embarqué | `MINICLOUD_MEET_EMBEDDED`, `_RESOURCE_UID`, `_JVB_ADVERTISE_IPS`, `MINICLOUD_MEET_BACKEND_URL`, `_JWT_SECRET`, `_DOMAIN`, `_PUBLIC_URL`, `_JOIN_BASE_URL`, `_MAX_PARTICIPANTS`, `_DEFAULT_MAX_PARTICIPANTS`, `_BEARER_TOKEN`, `_AUDIENCE`, `_ISSUER`, `_CA_PEM`, `_CA_FILE` | `/platform/services` → MiniCloud Meet |
 | `drive` | `shared/drive/use` | `canUse` | Sync-in, HTTP JSON, quota personnel/OIDC | `MINICLOUD_DRIVE_BACKEND_URL`, `_BEARER_TOKEN`, `_CA_PEM` | `/platform/services` → MiniCloud Drive |
 | `vpn` | `shared/vpn/connect` | `canConnect` + `canManageOwn` (même permission) | wg-easy / WireGuard | `MINICLOUD_VPN_BACKEND_URL`, `_ENDPOINT`, `_SERVER_PUBLIC_KEY`, `_DNS`, `_ALLOWED_IPS`, `_MAX_PEERS`, `_KEEPALIVE`, `_BEARER_TOKEN`, `_CA_PEM` | `/platform/services` → MiniCloud VPN |
@@ -177,12 +177,18 @@ travail externe du control plane (`--database tidb-external`).
 
 Précisions utiles :
 
-- **Chat** : compte XMPP/JID, groupes/MUC ; contrat HTTP `PUT /accounts/{id}`,
-  `POST /accounts/{id}/disable`, `DELETE /accounts/{id}`, `GET /health`
-  (`internal/sharedservices/chat.go:9-24`, `internal/sharedservices/adapters.go:71-81`,
-  `internal/sharedservices/http.go:266-292`).
+- **Chat** : compte XMPP/JID canonique, groupes/MUC, provisioning via API admin
+  Snikket officielle ; contrat HTTP `PUT /accounts/{id}`,
+  `POST /accounts/{id}/disable`, `DELETE /accounts/{id}`,
+  `POST /accounts/{id}/credential`, `GET /health` ; route MiniCloud
+  `POST /api/v1/tenants/{tenant}/shared-services/chat/credential` (JID, mot de
+  passe unique, `clientPort: 5223`, `directTls: true`, `portalUrl`, URLs
+  BOSH/WebSocket). Le mode embarqué déploie la stack Snikket dans un pod
+  `minicloud-sidecar chat-backend` avec web sur `127.0.0.1:18092`, API TLS sur
+  `127.0.0.1:18091`, c2s direct TLS sur `127.0.0.1:18093` et stream public
+  Corvus 5223/TLS direct + SRV XEP-0368 et hôtes `groups.chat`/`share.chat`.
 - **Meet** : durée 5 à 480 min, défaut 60 min ; 100 participants par défaut, limite
-  homelab 100 (`internal/sharedservices/meet.go`). Le mode embarqué déploie Jitsi
+  homelab 100 (`internal/sharedservices/meet.go:26-37`). Le mode embarqué déploie Jitsi
   (web/Prosody/Jicofo/JVB) dans un pod `minicloud-sidecar meet-backend` avec web sur
   `127.0.0.1:18084`, API TLS sur `127.0.0.1:18091`, JVB `10000/udp` publié et route
   ingress `meet.<host-public-url>` vers Jitsi ; voir `docs/operations/shared-services.md`.

@@ -54,8 +54,11 @@ func envSecret(key string) string {
 func RuntimeConfigFromEnv() RuntimeConfig {
 	cfg := RuntimeConfig{
 		Chat: ChatConfig{
-			HTTP:   HTTPOptions{BaseURL: envTrim("MINICLOUD_CHAT_BACKEND_URL"), BearerToken: envTrim("MINICLOUD_CHAT_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_CHAT_CA_PEM"))},
-			Domain: envTrim("MINICLOUD_CHAT_DOMAIN"),
+			HTTP:      HTTPOptions{BaseURL: envTrim("MINICLOUD_CHAT_BACKEND_URL"), BearerToken: envTrim("MINICLOUD_CHAT_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_CHAT_CA_PEM")), CAFile: envTrim("MINICLOUD_CHAT_CA_FILE")},
+			Domain:    envTrim("MINICLOUD_CHAT_DOMAIN"),
+			PublicURL: envTrim("MINICLOUD_CHAT_PUBLIC_URL"),
+			PortalURL: envTrim("MINICLOUD_CHAT_PORTAL_URL"),
+			WebTarget: envTrim("MINICLOUD_CHAT_WEB_TARGET"),
 		},
 		Drive: DriveConfig{
 			HTTP: HTTPOptions{BaseURL: envTrim("MINICLOUD_DRIVE_BACKEND_URL"), BearerToken: envTrim("MINICLOUD_DRIVE_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_DRIVE_CA_PEM"))},

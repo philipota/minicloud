@@ -44,13 +44,14 @@ func TestBuildSecretPlanScopesSidecarSecrets(t *testing.T) {
 			Env:       map[string]string{"MARIADB_DATABASE": "syncin"},
 			SecretEnv: map[string]string{"MARIADB_ROOT_PASSWORD": "db-secret"},
 			Files: []cloudruntime.FileMount{
-				{Path: "/etc/plugin.conf", Content: "plain"},
+				{Path: "/etc/db/plain.conf", Content: "public"},
+				{Path: "/etc/db/secret.conf", Content: "file-secret", Mode: 0o400, Secret: true},
 				{Path: "/run/secrets/db", Content: "sidecar-file-secret", Secret: true},
 			},
 		}},
 	}
 	plan := buildSecretPlan("uid-1", spec)
-	if len(plan) != 3 {
+	if len(plan) != 4 {
 		t.Fatalf("plan=%+v", plan)
 	}
 	if plan[0].Name != "minicloud-uid-1-env-APP_TOKEN" || plan[0].Scope != "app" || plan[0].Target != "APP_TOKEN" {
@@ -60,9 +61,13 @@ func TestBuildSecretPlanScopesSidecarSecrets(t *testing.T) {
 		t.Fatalf("sidecar env secret=%+v", plan[1])
 	}
 	if plan[2].Name != "minicloud-uid-1-sidecar-db-file-1" || plan[2].Scope != "sidecar:db" ||
-		plan[2].Kind != "file" || plan[2].Target != "/run/secrets/db" || plan[2].Mode != 0o600 ||
-		plan[2].Value != "sidecar-file-secret" {
-		t.Fatalf("sidecar file secret=%+v", plan[2])
+		plan[2].Kind != "file" || plan[2].Target != "/etc/db/secret.conf" || plan[2].Value != "file-secret" || plan[2].Mode != 0o400 {
+		t.Fatalf("sidecar secret file=%+v", plan[2])
+	}
+	if plan[3].Name != "minicloud-uid-1-sidecar-db-file-2" || plan[3].Scope != "sidecar:db" ||
+		plan[3].Kind != "file" || plan[3].Target != "/run/secrets/db" || plan[3].Mode != 0o600 ||
+		plan[3].Value != "sidecar-file-secret" {
+		t.Fatalf("sidecar default file secret=%+v", plan[3])
 	}
 }
 
