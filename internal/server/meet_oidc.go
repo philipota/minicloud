@@ -151,8 +151,10 @@ func meetAuthMeetingURI(baseURL string, state meetTokenAuthState, fields map[str
 	if strings.TrimSpace(jwt) != "" {
 		hash += "&jwt=" + url.QueryEscape(`"`+jwt+`"`)
 	}
-	parsed.Fragment = hash
-	return parsed.String()
+	// Append the already-encoded fragment manually. Assigning it to
+	// parsed.Fragment would make URL.String percent-escape the '%' again
+	// (%22 -> %2522), leaving Jitsi with an invalid quoted JWT.
+	return parsed.String() + "#" + hash
 }
 
 func (s *Server) findSharedMeetingByRoom(ctx context.Context, tenantUID, room string) (domain.SharedMeeting, bool, error) {

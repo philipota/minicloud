@@ -137,7 +137,8 @@ func TestMeetOIDCAdapterMintsOnlyExistingMeetingAndPreservesGuestLinks(t *testin
 
 	final := followAuthorizeAndCallback(startMeet(room))
 	if !strings.HasPrefix(final.String(), "https://meet.example.test/"+room+"#") ||
-		!strings.Contains(final.Fragment, "adapter=true") || !strings.Contains(final.Fragment, "jwt=") {
+		!strings.Contains(final.Fragment, "adapter=true") || !strings.Contains(final.Fragment, "jwt=") ||
+		strings.Contains(final.String(), "%2522") || !strings.Contains(final.String(), "jwt=%22") {
 		t.Fatalf("meeting redirect=%s", final.String())
 	}
 	fragmentValues, _ := url.ParseQuery(final.Fragment)
