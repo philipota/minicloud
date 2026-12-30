@@ -299,6 +299,7 @@ type Secret struct {
 	ScopeUID   string    `json:"scopeUid"`
 	Ref        string    `json:"ref"`
 	Version    int       `json:"version"`
+	KeyID      string    `json:"-"`
 	Ciphertext []byte    `json:"-"`
 	Nonce      []byte    `json:"-"`
 	CreatedAt  time.Time `json:"createdAt"`

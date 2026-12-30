@@ -21,6 +21,8 @@ const (
 	FieldRef = "ref"
 	// FieldVersion holds the string denoting the version field in the database.
 	FieldVersion = "version"
+	// FieldKeyID holds the string denoting the key_id field in the database.
+	FieldKeyID = "key_id"
 	// FieldCiphertext holds the string denoting the ciphertext field in the database.
 	FieldCiphertext = "ciphertext"
 	// FieldNonce holds the string denoting the nonce field in the database.
@@ -39,6 +41,7 @@ var Columns = []string{
 	FieldScopeUID,
 	FieldRef,
 	FieldVersion,
+	FieldKeyID,
 	FieldCiphertext,
 	FieldNonce,
 	FieldCreatedAt,
@@ -67,6 +70,10 @@ var (
 	RefValidator func(string) error
 	// DefaultVersion holds the default value on creation for the "version" field.
 	DefaultVersion int
+	// DefaultKeyID holds the default value on creation for the "key_id" field.
+	DefaultKeyID string
+	// KeyIDValidator is a validator for the "key_id" field. It is called by the builders before save.
+	KeyIDValidator func(string) error
 )
 
 // OrderOption defines the ordering options for the Secret queries.
@@ -100,6 +107,11 @@ func ByRef(opts ...sql.OrderTermOption) OrderOption {
 // ByVersion orders the results by the version field.
 func ByVersion(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldVersion, opts...).ToFunc()
+}
+
+// ByKeyID orders the results by the key_id field.
+func ByKeyID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldKeyID, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.

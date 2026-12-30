@@ -907,6 +907,12 @@ func init() {
 	secretDescVersion := secretFields[4].Descriptor()
 	// secret.DefaultVersion holds the default value on creation for the version field.
 	secret.DefaultVersion = secretDescVersion.Default.(int)
+	// secretDescKeyID is the schema descriptor for key_id field.
+	secretDescKeyID := secretFields[5].Descriptor()
+	// secret.DefaultKeyID holds the default value on creation for the key_id field.
+	secret.DefaultKeyID = secretDescKeyID.Default.(string)
+	// secret.KeyIDValidator is a validator for the "key_id" field. It is called by the builders before save.
+	secret.KeyIDValidator = secretDescKeyID.Validators[0].(func(string) error)
 	settingFields := schema.Setting{}.Fields()
 	_ = settingFields
 	// settingDescSection is the schema descriptor for section field.

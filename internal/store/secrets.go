@@ -9,7 +9,7 @@ import (
 )
 
 func secretFromEnt(e *ent.Secret) domain.Secret {
-	return domain.Secret{UID: e.UID, TenantUID: e.TenantUID, ScopeUID: e.ScopeUID, Ref: e.Ref, Version: e.Version, Ciphertext: e.Ciphertext, Nonce: e.Nonce, CreatedAt: e.CreatedAt}
+	return domain.Secret{UID: e.UID, TenantUID: e.TenantUID, ScopeUID: e.ScopeUID, Ref: e.Ref, Version: e.Version, KeyID: e.KeyID, Ciphertext: e.Ciphertext, Nonce: e.Nonce, CreatedAt: e.CreatedAt}
 }
 
 func (s *Store) CreateSecret(ctx context.Context, sec domain.Secret) error {
@@ -21,7 +21,7 @@ func (s *Store) CreateSecret(ctx context.Context, sec domain.Secret) error {
 	}
 	_, err := s.client.Secret.Create().
 		SetUID(sec.UID).SetTenantUID(sec.TenantUID).SetScopeUID(sec.ScopeUID).SetRef(sec.Ref).
-		SetVersion(sec.Version).SetCiphertext(sec.Ciphertext).SetNonce(sec.Nonce).SetCreatedAt(sec.CreatedAt).Save(ctx)
+		SetVersion(sec.Version).SetKeyID(sec.KeyID).SetCiphertext(sec.Ciphertext).SetNonce(sec.Nonce).SetCreatedAt(sec.CreatedAt).Save(ctx)
 	return mapConstraint(err)
 }
 
@@ -53,9 +53,9 @@ func (s *Store) RotateSecret(ctx context.Context, ref string, ciphertext, nonce 
 	return s.GetSecret(ctx, ref)
 }
 
-func (s *Store) RotateSecretForTenant(ctx context.Context, tenantUID, ref string, ciphertext, nonce []byte) (domain.Secret, error) {
+func (s *Store) RotateSecretForTenant(ctx context.Context, tenantUID, ref string, ciphertext, nonce []byte, keyID string, version int) (domain.Secret, error) {
 	n, err := s.client.Secret.Update().Where(secret.TenantUIDEQ(tenantUID), secret.RefEQ(ref)).
-		SetCiphertext(ciphertext).SetNonce(nonce).AddVersion(1).SetCreatedAt(nowUTC()).Save(ctx)
+		SetCiphertext(ciphertext).SetNonce(nonce).SetKeyID(keyID).SetVersion(version).SetCreatedAt(nowUTC()).Save(ctx)
 	if err != nil {
 		return domain.Secret{}, err
 	}
@@ -67,6 +67,35 @@ func (s *Store) RotateSecretForTenant(ctx context.Context, tenantUID, ref string
 
 func (s *Store) DeleteSecretForTenant(ctx context.Context, tenantUID, ref string) error {
 	n, err := s.client.Secret.Delete().Where(secret.TenantUIDEQ(tenantUID), secret.RefEQ(ref)).Exec(ctx)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ListSecrets returns every secret row for master-key rotation. Ciphertext and
+// nonce are the encrypted bytes only; no plaintext is ever exposed here.
+func (s *Store) ListSecrets(ctx context.Context) ([]domain.Secret, error) {
+	rows, err := s.client.Secret.Query().All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.Secret, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, secretFromEnt(row))
+	}
+	return out, nil
+}
+
+// UpdateSecretCiphertext overwrites the ciphertext, nonce and key id of a
+// single secret row (identified by UID) without bumping its version. It is used
+// by master-key rotation to re-encrypt rows in place.
+func (s *Store) UpdateSecretCiphertext(ctx context.Context, uid string, ciphertext, nonce []byte, keyID string) error {
+	n, err := s.client.Secret.Update().Where(secret.UIDEQ(uid)).
+		SetCiphertext(ciphertext).SetNonce(nonce).SetKeyID(keyID).Save(ctx)
 	if err != nil {
 		return err
 	}

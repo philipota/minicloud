@@ -804,6 +804,7 @@ var (
 		{Name: "scope_uid", Type: field.TypeString, Size: 64, Default: ""},
 		{Name: "ref", Type: field.TypeString, Size: 255},
 		{Name: "version", Type: field.TypeInt, Default: 1},
+		{Name: "key_id", Type: field.TypeString, Size: 64, Default: ""},
 		{Name: "ciphertext", Type: field.TypeBytes},
 		{Name: "nonce", Type: field.TypeBytes},
 		{Name: "created_at", Type: field.TypeTime},

@@ -23363,6 +23363,7 @@ type SecretMutation struct {
 	ref           *string
 	version       *int
 	addversion    *int
+	key_id        *string
 	ciphertext    *[]byte
 	nonce         *[]byte
 	created_at    *time.Time
@@ -23670,6 +23671,42 @@ func (m *SecretMutation) ResetVersion() {
 	m.addversion = nil
 }
 
+// SetKeyID sets the "key_id" field.
+func (m *SecretMutation) SetKeyID(s string) {
+	m.key_id = &s
+}
+
+// KeyID returns the value of the "key_id" field in the mutation.
+func (m *SecretMutation) KeyID() (r string, exists bool) {
+	v := m.key_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldKeyID returns the old "key_id" field's value of the Secret entity.
+// If the Secret object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SecretMutation) OldKeyID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldKeyID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldKeyID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldKeyID: %w", err)
+	}
+	return oldValue.KeyID, nil
+}
+
+// ResetKeyID resets all changes to the "key_id" field.
+func (m *SecretMutation) ResetKeyID() {
+	m.key_id = nil
+}
+
 // SetCiphertext sets the "ciphertext" field.
 func (m *SecretMutation) SetCiphertext(b []byte) {
 	m.ciphertext = &b
@@ -23812,7 +23849,7 @@ func (m *SecretMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SecretMutation) Fields() []string {
-	fields := make([]string, 0, 8)
+	fields := make([]string, 0, 9)
 	if m.uid != nil {
 		fields = append(fields, secret.FieldUID)
 	}
@@ -23827,6 +23864,9 @@ func (m *SecretMutation) Fields() []string {
 	}
 	if m.version != nil {
 		fields = append(fields, secret.FieldVersion)
+	}
+	if m.key_id != nil {
+		fields = append(fields, secret.FieldKeyID)
 	}
 	if m.ciphertext != nil {
 		fields = append(fields, secret.FieldCiphertext)
@@ -23855,6 +23895,8 @@ func (m *SecretMutation) Field(name string) (ent.Value, bool) {
 		return m.Ref()
 	case secret.FieldVersion:
 		return m.Version()
+	case secret.FieldKeyID:
+		return m.KeyID()
 	case secret.FieldCiphertext:
 		return m.Ciphertext()
 	case secret.FieldNonce:
@@ -23880,6 +23922,8 @@ func (m *SecretMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldRef(ctx)
 	case secret.FieldVersion:
 		return m.OldVersion(ctx)
+	case secret.FieldKeyID:
+		return m.OldKeyID(ctx)
 	case secret.FieldCiphertext:
 		return m.OldCiphertext(ctx)
 	case secret.FieldNonce:
@@ -23929,6 +23973,13 @@ func (m *SecretMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetVersion(v)
+		return nil
+	case secret.FieldKeyID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetKeyID(v)
 		return nil
 	case secret.FieldCiphertext:
 		v, ok := value.([]byte)
@@ -24029,6 +24080,9 @@ func (m *SecretMutation) ResetField(name string) error {
 		return nil
 	case secret.FieldVersion:
 		m.ResetVersion()
+		return nil
+	case secret.FieldKeyID:
+		m.ResetKeyID()
 		return nil
 	case secret.FieldCiphertext:
 		m.ResetCiphertext()

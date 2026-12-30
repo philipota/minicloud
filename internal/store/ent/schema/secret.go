@@ -22,6 +22,7 @@ func (Secret) Fields() []ent.Field {
 		field.String("scope_uid").MaxLen(64).Default(""),
 		field.String("ref").MaxLen(255),
 		field.Int("version").Default(1),
+		field.String("key_id").MaxLen(64).Default(""),
 		field.Bytes("ciphertext"),
 		field.Bytes("nonce"),
 		field.Time("created_at"),

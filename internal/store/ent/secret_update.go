@@ -105,6 +105,20 @@ func (_u *SecretUpdate) AddVersion(v int) *SecretUpdate {
 	return _u
 }
 
+// SetKeyID sets the "key_id" field.
+func (_u *SecretUpdate) SetKeyID(v string) *SecretUpdate {
+	_u.mutation.SetKeyID(v)
+	return _u
+}
+
+// SetNillableKeyID sets the "key_id" field if the given value is not nil.
+func (_u *SecretUpdate) SetNillableKeyID(v *string) *SecretUpdate {
+	if v != nil {
+		_u.SetKeyID(*v)
+	}
+	return _u
+}
+
 // SetCiphertext sets the "ciphertext" field.
 func (_u *SecretUpdate) SetCiphertext(v []byte) *SecretUpdate {
 	_u.mutation.SetCiphertext(v)
@@ -185,6 +199,11 @@ func (_u *SecretUpdate) check() error {
 			return &ValidationError{Name: "ref", err: fmt.Errorf(`ent: validator failed for field "Secret.ref": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.KeyID(); ok {
+		if err := secret.KeyIDValidator(v); err != nil {
+			return &ValidationError{Name: "key_id", err: fmt.Errorf(`ent: validator failed for field "Secret.key_id": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -217,6 +236,9 @@ func (_u *SecretUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.AddedVersion(); ok {
 		_spec.AddField(secret.FieldVersion, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.KeyID(); ok {
+		_spec.SetField(secret.FieldKeyID, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Ciphertext(); ok {
 		_spec.SetField(secret.FieldCiphertext, field.TypeBytes, value)
@@ -324,6 +346,20 @@ func (_u *SecretUpdateOne) AddVersion(v int) *SecretUpdateOne {
 	return _u
 }
 
+// SetKeyID sets the "key_id" field.
+func (_u *SecretUpdateOne) SetKeyID(v string) *SecretUpdateOne {
+	_u.mutation.SetKeyID(v)
+	return _u
+}
+
+// SetNillableKeyID sets the "key_id" field if the given value is not nil.
+func (_u *SecretUpdateOne) SetNillableKeyID(v *string) *SecretUpdateOne {
+	if v != nil {
+		_u.SetKeyID(*v)
+	}
+	return _u
+}
+
 // SetCiphertext sets the "ciphertext" field.
 func (_u *SecretUpdateOne) SetCiphertext(v []byte) *SecretUpdateOne {
 	_u.mutation.SetCiphertext(v)
@@ -417,6 +453,11 @@ func (_u *SecretUpdateOne) check() error {
 			return &ValidationError{Name: "ref", err: fmt.Errorf(`ent: validator failed for field "Secret.ref": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.KeyID(); ok {
+		if err := secret.KeyIDValidator(v); err != nil {
+			return &ValidationError{Name: "key_id", err: fmt.Errorf(`ent: validator failed for field "Secret.key_id": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -466,6 +507,9 @@ func (_u *SecretUpdateOne) sqlSave(ctx context.Context) (_node *Secret, err erro
 	}
 	if value, ok := _u.mutation.AddedVersion(); ok {
 		_spec.AddField(secret.FieldVersion, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.KeyID(); ok {
+		_spec.SetField(secret.FieldKeyID, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Ciphertext(); ok {
 		_spec.SetField(secret.FieldCiphertext, field.TypeBytes, value)
