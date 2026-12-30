@@ -295,6 +295,18 @@ func (d *Driver) sidecarBinary() (string, error) {
 	return "", fmt.Errorf("binaire minicloud-sidecar introuvable à côté de %s", exe)
 }
 
+// tolerateRootlessVolumeError allows rootless workloads whose internal
+// process runs as a subordinate UID (for example OnlyOffice's `ds` user) to
+// chown their persistent volumes without breaking subsequent reconciliation:
+// the host app user cannot traverse such directories, but the container owns
+// and uses them normally.
+func tolerateRootlessVolumeError(rootless bool, err error) error {
+	if err != nil && rootless && errors.Is(err, fs.ErrPermission) {
+		return nil
+	}
+	return err
+}
+
 func chownTree(root string, uid, gid int) error {
 	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -715,10 +727,10 @@ func (d *Driver) Ensure(ctx context.Context, spec cloudruntime.ServiceSpec) (clo
 	}
 	ensureVolume := func(name string, owner account.Owner) error {
 		src := filepath.Join(dataDir, name)
-		if err := os.MkdirAll(src, 0o700); err != nil {
+		if err := tolerateRootlessVolumeError(d.rootless, os.MkdirAll(src, 0o700)); err != nil {
 			return err
 		}
-		return account.EnsureOwned(src, owner)
+		return tolerateRootlessVolumeError(d.rootless, account.EnsureOwned(src, owner))
 	}
 	volumeOwner := d.volumeOwnerFor(spec)
 	for _, v := range spec.Volumes {

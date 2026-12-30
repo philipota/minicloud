@@ -1162,3 +1162,16 @@ func TestDriverReadableLayoutRenameAndZombieCleanup(t *testing.T) {
 		t.Fatalf("delete did not remove readable pod:\n%s", runner.joined())
 	}
 }
+
+func TestTolerateRootlessVolumeError(t *testing.T) {
+	perm := &os.PathError{Op: "open", Path: "/volumes/data", Err: os.ErrPermission}
+	if err := tolerateRootlessVolumeError(true, perm); err != nil {
+		t.Fatalf("rootless permission error should be tolerated: %v", err)
+	}
+	if err := tolerateRootlessVolumeError(false, perm); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("rootful permission error must be returned: %v", err)
+	}
+	if err := tolerateRootlessVolumeError(true, errors.New("boom")); err == nil {
+		t.Fatal("non-permission error must be returned")
+	}
+}
