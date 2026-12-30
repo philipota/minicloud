@@ -104,11 +104,17 @@
     confirmState = { open: false, title: "", message: "", confirmLabel: "Supprimer" };
   }
   let clipboardClearTimer: ReturnType<typeof setTimeout> | null = null;
-  function clearClipboardOverwrite() {
+  function cancelClipboardOverwrite() {
     if (clipboardClearTimer) { clearTimeout(clipboardClearTimer); clipboardClearTimer = null; }
   }
+  function clearClipboardOverwrite() {
+    if (clipboardClearTimer) {
+      cancelClipboardOverwrite();
+      if (typeof navigator !== "undefined") void navigator.clipboard?.writeText("").catch(() => {});
+    }
+  }
   function scheduleClipboardOverwrite() {
-    clearClipboardOverwrite();
+    cancelClipboardOverwrite();
     clipboardClearTimer = setTimeout(() => {
       clipboardClearTimer = null;
       if (typeof navigator !== "undefined") void navigator.clipboard?.writeText("").catch(() => {});

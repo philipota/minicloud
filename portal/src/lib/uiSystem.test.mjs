@@ -317,11 +317,24 @@ test("SecretReveal auto-hides secrets and secret copies clear the clipboard", ()
   assert.ok(reveal.includes("autoHideMs"), "SecretReveal must accept autoHideMs");
   assert.ok(reveal.includes("writeText"), "SecretReveal must copy the secret and overwrite the clipboard");
 
+  // Active clipboard overwrite on hide/destroy, not just a timer cancel.
+  const overwriteFn = reveal.slice(reveal.indexOf("function clearCopiedClipboard"), reveal.indexOf("onMount("));
+  assert.ok(overwriteFn.includes('writeText("")'), "clearCopiedClipboard must actively overwrite the clipboard");
+  assert.ok(overwriteFn.includes("clipboardTimer"), "clipboard overwrite must only run when a secret copy is pending");
+  const maskFn = reveal.slice(reveal.indexOf("function mask"), reveal.indexOf("</script>"));
+  assert.ok(maskFn.includes("clearCopiedClipboard"), "mask() must actively overwrite a pending secret copy");
+  const onDestroyFn = reveal.slice(reveal.indexOf("onDestroy(() =>"), reveal.indexOf("async function copySecret"));
+  assert.ok(onDestroyFn.includes("clearCopiedClipboard"), "onDestroy must actively overwrite a pending secret copy");
+
   const portal = read("./Portal.svelte");
   assert.ok(portal.includes("async copy(value: string, label: string, secret = false)"), "actions.copy must accept a secret flag");
   assert.ok(portal.includes("scheduleClipboardOverwrite"), "Portal must schedule clipboard overwrite for secret copies");
   assert.ok(portal.includes("clearClipboardOverwrite"), "Portal must clear clipboard overwrite on logout/route change");
   assert.ok(portal.includes("navigator.clipboard") && portal.includes('writeText("")'), "Portal must overwrite the clipboard with an empty string");
+
+  const clearClipboardFn = portal.slice(portal.indexOf("function clearClipboardOverwrite"), portal.indexOf("function scheduleClipboardOverwrite"));
+  assert.ok(clearClipboardFn.includes('writeText("")'), "clearClipboardOverwrite must actively overwrite a pending secret copy");
+  assert.ok(clearClipboardFn.includes("clipboardClearTimer"), "clearClipboardOverwrite must only run when a secret copy is pending");
 
   const panels = [
     "./components/service-detail/ChatServicePanel.svelte",

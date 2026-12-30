@@ -25,8 +25,15 @@
   function clearAutoHide() {
     if (autoHideTimer) { clearTimeout(autoHideTimer); autoHideTimer = null; }
   }
-  function clearClipboardTimer() {
+  function cancelClipboardTimer() {
     if (clipboardTimer) { clearTimeout(clipboardTimer); clipboardTimer = null; }
+  }
+  function clearCopiedClipboard() {
+    if (clipboardTimer) {
+      cancelClipboardTimer();
+      // Best-effort: actively overwrite the clipboard now that the secret is being hidden.
+      if (typeof navigator !== "undefined") void navigator.clipboard?.writeText("").catch(() => {});
+    }
   }
 
   onMount(() => {
@@ -40,7 +47,7 @@
 
   onDestroy(() => {
     clearAutoHide();
-    clearClipboardTimer();
+    clearCopiedClipboard();
     if (copiedTimer) clearTimeout(copiedTimer);
   });
 
@@ -49,7 +56,7 @@
     try {
       await navigator.clipboard.writeText(copyTarget);
       copied = true;
-      clearClipboardTimer();
+      cancelClipboardTimer();
       // Overwrite the clipboard after 45s so the secret does not linger.
       clipboardTimer = setTimeout(() => {
         clipboardTimer = null;
@@ -62,7 +69,7 @@
 
   function mask() {
     clearAutoHide();
-    clearClipboardTimer();
+    clearCopiedClipboard();
     onhide?.();
   }
 </script>
