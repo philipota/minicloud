@@ -12,6 +12,15 @@ import (
 	"syscall"
 )
 
+// stagedFile is a temporary file fully written, chmod'd, fsync'd and closed,
+// ready to be atomically renamed over its final path. Its tmp path lives in the
+// same directory as target so the rename stays on one filesystem.
+type stagedFile struct {
+	tmp    string
+	target string
+	dir    string
+}
+
 // WriteAtomic writes value to root/relPath atomically: the content is first
 // written to a temporary file created with O_EXCL in the same directory,
 // chmod'd, fsync'd, then renamed over the final path and the directory is
@@ -20,68 +29,86 @@ import (
 // target path or its parent components, so a projected file can never escape
 // the projection root.
 func WriteAtomic(root, relPath string, value []byte, mode os.FileMode) error {
-	rel, err := cleanRelPath(relPath)
+	s, err := prepareAtomic(root, relPath, value, mode)
 	if err != nil {
 		return err
+	}
+	if err := commitStaged(s); err != nil {
+		_ = os.Remove(s.tmp)
+		return err
+	}
+	return nil
+}
+
+// prepareAtomic validates the target path and writes value to a temporary file
+// in the target directory (chmod/chown/write/fsync/close) without touching the
+// final path, so a set of files can be staged together before any becomes
+// visible.
+func prepareAtomic(root, relPath string, value []byte, mode os.FileMode) (*stagedFile, error) {
+	rel, err := cleanRelPath(relPath)
+	if err != nil {
+		return nil, err
 	}
 	if mode == 0 {
 		mode = 0o600
 	}
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	target := filepath.Join(absRoot, rel)
 	if !withinRoot(absRoot, target) {
-		return fmt.Errorf("chemin projeté hors racine: %q", relPath)
+		return nil, fmt.Errorf("chemin projeté hors racine: %q", relPath)
 	}
-	if err := ensureDirNoSymlink(absRoot, filepath.Dir(target)); err != nil {
-		return err
+	dir := filepath.Dir(target)
+	if err := ensureDirNoSymlink(absRoot, dir); err != nil {
+		return nil, err
 	}
 	if fi, err := os.Lstat(target); err == nil {
 		if fi.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("cible projetée est un lien symbolique: %q", relPath)
+			return nil, fmt.Errorf("cible projetée est un lien symbolique: %q", relPath)
 		}
 		if fi.IsDir() {
-			return fmt.Errorf("cible projetée est un répertoire: %q", relPath)
+			return nil, fmt.Errorf("cible projetée est un répertoire: %q", relPath)
 		}
 	}
 
-	dir := filepath.Dir(target)
 	tmp, err := os.CreateTemp(dir, ".secret-sync-*")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	tmpName := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = tmp.Close()
-			_ = os.Remove(tmpName)
-		}
-	}()
+	abort := func(err error) (*stagedFile, error) {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return nil, err
+	}
 	if err := tmp.Chmod(mode); err != nil {
-		return err
+		return abort(err)
 	}
 	// Keep ownership aligned with the sidecar account (no-op when already owned).
 	_ = tmp.Chown(os.Geteuid(), os.Getegid())
 	if _, err := tmp.Write(value); err != nil {
-		return err
+		return abort(err)
 	}
 	if err := tmp.Sync(); err != nil {
-		return err
+		return abort(err)
 	}
 	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return nil, err
+	}
+	return &stagedFile{tmp: tmpName, target: target, dir: dir}, nil
+}
+
+// commitStaged renames a staged temporary file over its final path and fsyncs
+// the containing directory. On success the staged tmp is marked consumed.
+func commitStaged(s *stagedFile) error {
+	if err := os.Rename(s.tmp, s.target); err != nil {
 		return err
 	}
-	if err := os.Rename(tmpName, target); err != nil {
-		return err
-	}
-	cleanup = false
-	if err := syncDir(dir); err != nil {
-		return err
-	}
-	return nil
+	s.tmp = ""
+	return syncDir(s.dir)
 }
 
 // BundleFile is one file inside a multi-file bundle.
@@ -169,14 +196,21 @@ func WriteBundle(root, relDir string, files []BundleFile) error {
 	return nil
 }
 
-// bundleDigest hashes the sorted file set so the release directory name is
-// deterministic and content-addressed.
+// bundleDigest hashes the sorted file set (relative path, effective mode and
+// content) so the release directory name is deterministic, content-addressed
+// and changes when a file's mode changes.
 func bundleDigest(files []BundleFile) string {
 	h := sha256.New()
 	sorted := append([]BundleFile(nil), files...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].RelPath < sorted[j].RelPath })
 	for _, f := range sorted {
 		h.Write([]byte(f.RelPath))
+		h.Write([]byte{0})
+		mode := f.Mode
+		if mode == 0 {
+			mode = 0o600
+		}
+		h.Write([]byte{byte(mode), byte(mode >> 8), byte(mode >> 16), byte(mode >> 24)})
 		h.Write([]byte{0})
 		h.Write(f.Value)
 		h.Write([]byte{0})

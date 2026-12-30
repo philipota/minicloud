@@ -181,6 +181,161 @@ func TestRunLogsNoSecretSentinel(t *testing.T) {
 	}
 }
 
+func TestSyncOnceMidWriteFailureLeavesPreviousProjectionIntact(t *testing.T) {
+	root := t.TempDir()
+	f := &fakeFetcher{
+		values:   map[string]string{"secret://v/a": "a1", "secret://v/b": "b1"},
+		versions: map[string]string{"secret://v/a": "v1", "secret://v/b": "v1"},
+	}
+	bindings := []Binding{
+		{Name: "a", Ref: "secret://v/a", Path: "a", Mode: 0o600},
+		{Name: "b", Ref: "secret://v/b", Path: "b", Mode: 0o600},
+	}
+	if _, err := SyncOnce(context.Background(), root, bindings, f); err != nil {
+		t.Fatal(err)
+	}
+	assertFile(t, root, "a", "a1", 0o600)
+	assertFile(t, root, "b", "b1", 0o600)
+
+	f.values["secret://v/a"] = "a2"
+	f.values["secret://v/b"] = "b2"
+	stagingHook = func(b Binding) error {
+		if b.Name == "b" {
+			return fmt.Errorf("injected write failure")
+		}
+		return nil
+	}
+	t.Cleanup(func() { stagingHook = nil })
+
+	if _, err := SyncOnce(context.Background(), root, bindings, f); err == nil {
+		t.Fatal("expected injected write failure")
+	}
+	// No final file changed: a was staged but must have been rolled back.
+	assertFile(t, root, "a", "a1", 0o600)
+	assertFile(t, root, "b", "b1", 0o600)
+
+	// No stray temp files left in the projection root.
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".secret-sync-") {
+			t.Fatalf("stray temp file %q left behind", e.Name())
+		}
+	}
+}
+
+func TestSyncOnceWriteFailureOnFreshStartupWritesNothing(t *testing.T) {
+	root := t.TempDir()
+	f := &fakeFetcher{
+		values:   map[string]string{"secret://v/a": "a", "secret://v/b": "b"},
+		versions: map[string]string{"secret://v/a": "v1", "secret://v/b": "v1"},
+	}
+	bindings := []Binding{
+		{Name: "a", Ref: "secret://v/a", Path: "a", Mode: 0o600},
+		{Name: "b", Ref: "secret://v/b", Path: "b", Mode: 0o600},
+	}
+	stagingHook = func(b Binding) error {
+		if b.Name == "b" {
+			return fmt.Errorf("injected write failure")
+		}
+		return nil
+	}
+	t.Cleanup(func() { stagingHook = nil })
+
+	if _, err := SyncOnce(context.Background(), root, bindings, f); err == nil {
+		t.Fatal("expected write failure")
+	}
+	for _, p := range []string{"a", "b", ReadyMarker} {
+		if _, err := os.Lstat(filepath.Join(root, p)); err == nil {
+			t.Fatalf("%q exists despite write failure", p)
+		}
+	}
+	entries, _ := os.ReadDir(root)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".secret-sync-") {
+			t.Fatalf("stray temp file %q left behind", e.Name())
+		}
+	}
+}
+
+func TestSyncOnceModeOnlyChangeRewritesFile(t *testing.T) {
+	root := t.TempDir()
+	f := &fakeFetcher{
+		values:   map[string]string{"secret://v/token": "same-value"},
+		versions: map[string]string{"secret://v/token": "v1"},
+	}
+	bindings := []Binding{{Name: "token", Ref: "secret://v/token", Path: "token", Mode: 0o600}}
+	if _, err := SyncOnce(context.Background(), root, bindings, f); err != nil {
+		t.Fatal(err)
+	}
+	assertFile(t, root, "token", "same-value", 0o600)
+
+	bindings[0].Mode = 0o640
+	report, err := SyncOnce(context.Background(), root, bindings, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Written != 1 || report.Unchanged != 0 {
+		t.Fatalf("mode-only change should rewrite, report=%+v", report)
+	}
+	assertFile(t, root, "token", "same-value", 0o640)
+}
+
+func TestSyncOnceMultiBindingNoPartialVisibility(t *testing.T) {
+	root := t.TempDir()
+	a1, a2 := strings.Repeat("A", 2048), strings.Repeat("X", 2048)
+	b1, b2 := strings.Repeat("B", 2048), strings.Repeat("Y", 2048)
+	f := &fakeFetcher{
+		values:   map[string]string{"secret://v/a": a1, "secret://v/b": b1},
+		versions: map[string]string{"secret://v/a": "v1", "secret://v/b": "v1"},
+	}
+	bindings := []Binding{
+		{Name: "a", Ref: "secret://v/a", Path: "a", Mode: 0o600},
+		{Name: "b", Ref: "secret://v/b", Path: "b", Mode: 0o600},
+	}
+	if _, err := SyncOnce(context.Background(), root, bindings, f); err != nil {
+		t.Fatal(err)
+	}
+	f.values["secret://v/a"] = a2
+	f.values["secret://v/b"] = b2
+
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			ra, errA := os.ReadFile(filepath.Join(root, "a"))
+			rb, errB := os.ReadFile(filepath.Join(root, "b"))
+			if errA != nil || errB != nil {
+				continue
+			}
+			if sa := string(ra); sa != a1 && sa != a2 {
+				t.Errorf("a observed partial content (%d bytes)", len(ra))
+				return
+			}
+			if sb := string(rb); sb != b1 && sb != b2 {
+				t.Errorf("b observed partial content (%d bytes)", len(rb))
+				return
+			}
+		}
+	}()
+	if _, err := SyncOnce(context.Background(), root, bindings, f); err != nil {
+		t.Fatal(err)
+	}
+	close(stop)
+	wg.Wait()
+	assertFile(t, root, "a", a2, 0o600)
+	assertFile(t, root, "b", b2, 0o600)
+}
+
 func assertFile(t *testing.T, root, rel, want string, mode os.FileMode) {
 	t.Helper()
 	got, err := os.ReadFile(filepath.Join(root, rel))

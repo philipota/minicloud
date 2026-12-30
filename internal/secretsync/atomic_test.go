@@ -164,3 +164,39 @@ func TestWriteBundleConsistentSwapKeepsPrevious(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWriteBundleModeChangeCreatesNewRelease(t *testing.T) {
+	root := t.TempDir()
+	cur := filepath.Join(root, "bundle", "current")
+
+	if err := WriteBundle(root, "bundle", []BundleFile{
+		{RelPath: "a", Value: []byte("same"), Mode: 0o600},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	firstTarget, err := os.Readlink(cur)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Same content, different mode -> a new release must be created and swapped.
+	if err := WriteBundle(root, "bundle", []BundleFile{
+		{RelPath: "a", Value: []byte("same"), Mode: 0o640},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	secondTarget, err := os.Readlink(cur)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if firstTarget == secondTarget {
+		t.Fatalf("mode change did not create a new release: %q", secondTarget)
+	}
+	fi, err := os.Stat(filepath.Join(cur, "a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o640 {
+		t.Fatalf("bundle file mode=%o want 640", fi.Mode().Perm())
+	}
+}

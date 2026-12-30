@@ -77,10 +77,19 @@ const (
 	maxSyncBackoff      = 5 * time.Minute
 )
 
-// SyncOnce fetches every binding and writes it atomically, then writes the
-// .ready marker. Fetching happens before any write so a fetch failure leaves the
-// previous projection untouched and returns an error (startup must fail on the
-// first sync).
+// stagingHook, when set by tests, is invoked before each changed binding is
+// staged. Returning an error simulates a write-preparation failure after the
+// preceding bindings were already staged, so tests can assert the previous
+// projection is left untouched. It is never set in production.
+var stagingHook func(binding Binding) error
+
+// SyncOnce fetches every binding and writes the changed ones atomically, then
+// writes the .ready marker. It runs in two phases: fetch every value first,
+// then stage every changed file as a temp file (chmod/chown/write/fsync/close)
+// without touching any final path. Only once every changed file is staged are
+// all temp files renamed into place. A fetch or preparation failure therefore
+// leaves the previous projection untouched and returns an error, so startup
+// fails on the first sync instead of exposing a mixed set.
 func SyncOnce(ctx context.Context, root string, bindings []Binding, fetcher Fetcher) (SyncReport, error) {
 	report := SyncReport{Bindings: len(bindings)}
 	if fetcher == nil {
@@ -116,25 +125,60 @@ func SyncOnce(ctx context.Context, root string, bindings []Binding, fetcher Fetc
 		})
 	}
 
-	for _, f := range fetchedAll {
-		b := f.binding
-		mode := os.FileMode(b.Mode)
-		if mode == 0 {
-			mode = 0o600
+	// Phase 2: determine changes and stage every changed file as a temp file
+	// without touching any final path.
+	type prepared struct {
+		file    *stagedFile
+		binding Binding
+		version string
+		digest  string
+	}
+	var staged []prepared
+	cleanup := func() {
+		for _, p := range staged {
+			if p.file != nil && p.file.tmp != "" {
+				_ = os.Remove(p.file.tmp)
+			}
 		}
+	}
+	for _, f := range fetchedAll {
+		if err := ctx.Err(); err != nil {
+			cleanup()
+			return report, err
+		}
+		b := f.binding
+		mode := bindingMode(b)
 		target := filepath.Join(root, b.Path)
-		if same, err := fileContentEquals(target, f.value); err == nil && same {
+		if same, err := fileMatches(target, f.value, mode); err == nil && same {
 			report.Unchanged++
 			report.Results = append(report.Results, BindingResult{Name: b.Name, Ref: b.Ref, Version: f.version, Digest: f.digest, Changed: false})
 			continue
 		}
-		if err := WriteAtomic(root, b.Path, f.value, mode); err != nil {
+		if stagingHook != nil {
+			if err := stagingHook(b); err != nil {
+				cleanup()
+				return report, fmt.Errorf("écriture du secret projeté %q: %w", b.Path, err)
+			}
+		}
+		sf, err := prepareAtomic(root, b.Path, f.value, mode)
+		if err != nil {
+			cleanup()
 			return report, fmt.Errorf("écriture du secret projeté %q: %w", b.Path, err)
 		}
-		report.Written++
-		report.Results = append(report.Results, BindingResult{Name: b.Name, Ref: b.Ref, Version: f.version, Digest: f.digest, Changed: true})
+		staged = append(staged, prepared{file: sf, binding: b, version: f.version, digest: f.digest})
 	}
 
+	// Phase 3: rename every staged file into place.
+	for _, p := range staged {
+		if err := commitStaged(p.file); err != nil {
+			cleanup()
+			return report, fmt.Errorf("écriture du secret projeté %q: %w", p.binding.Path, err)
+		}
+		report.Written++
+		report.Results = append(report.Results, BindingResult{Name: p.binding.Name, Ref: p.binding.Ref, Version: p.version, Digest: p.digest, Changed: true})
+	}
+
+	// The .ready marker is written only after every rename succeeded.
 	if err := WriteAtomic(root, ReadyMarker, []byte("ready\n"), 0o644); err != nil {
 		return report, fmt.Errorf("écriture du marqueur de disponibilité: %w", err)
 	}
@@ -191,15 +235,28 @@ func digestPrefix(data []byte) string {
 	return hex.EncodeToString(sum[:6])
 }
 
-// fileContentEquals reports whether path exists as a regular file (not a
-// symlink or directory) and its bytes equal value. A symlink target is reported
-// as "not equal" so WriteAtomic validates and rejects it.
-func fileContentEquals(path string, value []byte) (bool, error) {
+// bindingMode returns the effective file mode for a binding, defaulting to 0600.
+func bindingMode(b Binding) os.FileMode {
+	mode := os.FileMode(b.Mode)
+	if mode == 0 {
+		mode = 0o600
+	}
+	return mode
+}
+
+// fileMatches reports whether path exists as a regular file (not a symlink or
+// directory) whose bytes and permission bits equal value and mode. A symlink or
+// mode mismatch is reported as "not matching" so the binding is rewritten and
+// any symlink is validated/rejected by the writer.
+func fileMatches(path string, value []byte, mode os.FileMode) (bool, error) {
 	fi, err := os.Lstat(path)
 	if err != nil {
 		return false, err
 	}
 	if fi.Mode()&os.ModeSymlink != 0 || fi.IsDir() {
+		return false, nil
+	}
+	if fi.Mode().Perm() != mode.Perm() {
 		return false, nil
 	}
 	existing, err := os.ReadFile(path)
