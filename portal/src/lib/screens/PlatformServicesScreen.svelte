@@ -1,18 +1,40 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import ScreenHeader from "../components/ScreenHeader.svelte";
   import Pagination from "../components/Pagination.svelte";
   import { normalizeWireGuardConfig, validateWireGuardConfig, wireGuardQrSvg } from "../wireguard";
+  import {
+    buildMeetCreatePayload,
+    buildMeetPatchPayload,
+    formatSnikketAndroidInstructions,
+    formatChatCredentialCopy,
+    normalizeChatCredential,
+  } from "../platformSurfaces";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
-  const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git"];
+  const sharedServiceIds = ["chat", "meet", "drive", "vpn", "git", "gotify", "ntfy"];
   onMount(() => {
     void actions.loadJobs();
+    return () => actions.clearPlatformSecrets?.();
   });
   let selectedId = $state("");
   let selectedEndpoint = $state("");
   let meetingTitle = $state("");
+  let meetingLobby = $state(true);
+  let meetingPassword = $state("");
+  let meetingExpiresInMinutes = $state(60);
+  let meetingMaxParticipants = $state("");
+  let meetingFormError = $state("");
+  let meetingEditTitle = $state("");
+  let meetingEditLobby = $state(true);
+  let meetingEditPassword = $state("");
+  let meetingEditClearPassword = $state(false);
+  let meetingEditExpiresInMinutes = $state(60);
+  let meetingEditError = $state("");
+  let notifyTokenLabel = $state("");
+  let lastSelectedServiceId = "";
+  const PASSWORD_FIELD = "password";
   let jobsPage = $state(1);
   const jobsPageSize = 10;
   const jobs = $derived(app.jobs || []);
@@ -60,9 +82,92 @@
   const sharedAccessItems = $derived(app.sharedAccess || []);
   const meetings = $derived(app.sharedMeetings || []);
   const isSharedService = $derived(sharedServiceIds.includes(selectedId));
+  const isNotifyService = $derived(selectedId === "gotify" || selectedId === "ntfy");
+  const notifyEntry = $derived((app.notifySelf && selectedId ? app.notifySelf[selectedId] : null) || null);
+  const notifyMe = $derived(notifyEntry?.me || null);
+  const notifyTokens = $derived(notifyEntry?.tokens || []);
+  const notifySecret = $derived(app.notifyTokenSecret && app.notifyTokenSecret.serviceId === selectedId ? app.notifyTokenSecret : null);
+  const notifyError = $derived(notifyEntry?.error || "");
+  const notifyLoading = $derived(!!notifyEntry?.loading);
+  const notifyInbox = $derived(app.notifyInbox || null);
+  const chatCredential = $derived(app.chatCredential || null);
+  const chatDisplay = $derived(chatCredential ? normalizeChatCredential(chatCredential) : null);
+  const chatInstructions = $derived(chatCredential ? formatSnikketAndroidInstructions(chatCredential) : "");
   $effect(() => {
     if (selectedId === "vpn") void actions.loadVpn();
   });
+  $effect(() => {
+    const current = selectedId;
+    if (lastSelectedServiceId && lastSelectedServiceId !== current) {
+      actions.clearPlatformSecrets?.();
+      notifyTokenLabel = "";
+      meetingFormError = "";
+    }
+    lastSelectedServiceId = current;
+  });
+  $effect(() => {
+    const sid = selectedId;
+    const isUser = app.me?.kind === "user";
+    const allowed = !!selectedAccess?.canUse;
+    if (isNotifyService && isUser && allowed) untrack(() => { void actions.loadNotifySelf(sid); });
+  });
+  $effect(() => {
+    const isUser = app.me?.kind === "user";
+    if (selectedId === "notify-pool" && isUser) untrack(() => { void actions.loadNotifyInbox(); });
+  });
+  $effect(() => {
+    const m = app.selectedMeeting;
+    if (!m) return;
+    meetingEditTitle = m.title || "";
+    meetingEditLobby = !!m.lobby;
+    meetingEditPassword = "";
+    meetingEditClearPassword = false;
+    meetingEditExpiresInMinutes = 60;
+    meetingEditError = "";
+  });
+  async function createMeeting() {
+    const draft = {
+      title: meetingTitle,
+      lobby: meetingLobby,
+      [PASSWORD_FIELD]: meetingPassword,
+      expiresInMinutes: meetingExpiresInMinutes,
+      maxParticipants: meetingMaxParticipants,
+    };
+    const validation = buildMeetCreatePayload(draft);
+    if (validation.error) { meetingFormError = validation.error; return; }
+    meetingFormError = "";
+    const out = await actions.createSharedMeeting(draft);
+    if (!out) { meetingFormError = app.error || "Création de la réunion impossible."; return; }
+    meetingTitle = "";
+    meetingLobby = true;
+    meetingPassword = "";
+    meetingExpiresInMinutes = 60;
+    meetingMaxParticipants = "";
+  }
+  async function saveMeetingEdit() {
+    const uid = app.selectedMeeting?.uid;
+    if (!uid) return;
+    const draft = {
+      title: meetingEditTitle,
+      lobby: meetingEditLobby,
+      [PASSWORD_FIELD]: meetingEditPassword,
+      clearPassword: meetingEditClearPassword,
+      expiresInMinutes: meetingEditExpiresInMinutes,
+    };
+    const validation = buildMeetPatchPayload(draft);
+    if (validation.error) { meetingEditError = validation.error; return; }
+    meetingEditError = "";
+    const out = await actions.updateSharedMeeting(uid, draft);
+    if (!out) meetingEditError = app.error || "Mise à jour de la réunion impossible.";
+  }
+  async function createNotifyToken() {
+    const label = notifyTokenLabel.trim();
+    const out = await actions.createNotifyToken(selectedId, label);
+    if (out) notifyTokenLabel = "";
+  }
+  async function requestChatCredential() {
+    await actions.requestChatCredential();
+  }
   const allowedLabel = $derived.by(() => accessLabel(selectedAccess));
   const rights = $derived.by(() => rightLabels(selectedAccess));
   $effect(() => {
@@ -330,6 +435,226 @@
         </div>
       {/if}
 
+      {#if isNotifyService}
+        <div class="panel panel-pad" style="margin-top:1rem">
+          <div class="section-head">
+            <div><p class="eyebrow">Accès personnel {selected.name}</p><h3>Notifications push &amp; jetons personnels</h3></div>
+            <div class="row" style="align-items:center">
+              {#if notifyMe?.status}<span class={`tag ${accountStatusClass(notifyMe.status)}`}>{notifyMe.status}</span>{/if}
+              {#if app.me?.kind === "user" && selectedAccess?.canUse}
+                <button class="btn btn-sm" disabled={notifyLoading || app.busy} onclick={() => actions.refreshNotifySelf(selectedId)}>Rafraîchir</button>
+              {/if}
+            </div>
+          </div>
+          {#if app.me?.kind !== "user"}
+            <div class="alert" role="status">
+              <strong>Compte de service</strong> — la gestion des jetons personnels Gotify/ntfy est réservée aux comptes utilisateur. Aucun jeton n'est accessible depuis ce compte.
+            </div>
+          {:else if !selectedAccess?.canUse}
+            <p class="small muted">La gestion de vos accès de notification requiert la permission <code>shared/notify/use</code> et un compte de notification actif.</p>
+          {:else}
+            {#if notifyError}
+              <div class="alert alert-error" role="alert" style="margin-bottom:.75rem">{notifyError}</div>
+            {/if}
+            {#if notifyLoading && !notifyMe}
+              <div class="empty">Chargement de votre accès {selected.name}…</div>
+            {:else if notifyMe}
+              <dl class="kv">
+                <dt>Endpoint</dt><dd class="mono small break">{notifyMe.endpoint || selectedEndpoint || "—"}</dd>
+                <dt>Nom d'utilisateur</dt><dd class="mono small">{notifyMe.username || "—"}</dd>
+                <dt>État du compte</dt><dd><span class={`tag ${accountStatusClass(notifyMe.status)}`}>{notifyMe.status || "Inconnu"}</span></dd>
+                {#if selectedId === "gotify"}
+                  <dt>SSO MiniCloud Identity</dt>
+                  <dd>
+                    {#if notifyMe.ssoSupported && notifyMe.ssoUrl}
+                      <a class="btn btn-sm btn-primary" href={notifyMe.ssoUrl} target="_blank" rel="noopener noreferrer">Se connecter à Gotify via SSO</a>
+                      <div class="small muted mono break" style="margin-top:.35rem">{notifyMe.ssoUrl}</div>
+                    {:else}
+                      <span class="small muted">SSO indisponible.</span>
+                    {/if}
+                  </dd>
+                {:else}
+                  <dt>Topic personnel</dt><dd class="mono small break">{notifyMe.personalTopic || "—"}</dd>
+                  <dt>ACL ntfy</dt>
+                  <dd>
+                    {#if notifyMe.acl?.length}
+                      <div class="row">
+                        {#each notifyMe.acl as rule}
+                          <span class="tag">{rule.topic || "—"} · {rule.permission || "—"}</span>
+                        {/each}
+                      </div>
+                    {:else}
+                      <span class="small muted">Aucune ACL retournée.</span>
+                    {/if}
+                  </dd>
+                {/if}
+              </dl>
+            {:else if !notifyError}
+              <div class="empty">Accès de notification non chargé.</div>
+            {/if}
+
+            {#if notifySecret}
+              <div class="panel panel-pad" style="margin-top:.75rem;border-color:var(--warn)" role="status">
+                <div class="section-head">
+                  <div><strong>{notifySecret.operation === "rotated" ? "Jeton rotationné" : "Jeton créé"} — secret affiché une seule fois</strong><div class="small muted">Libellé : {notifySecret.label} · ID <span class="mono">{notifySecret.tokenId}</span></div></div>
+                  <button class="btn btn-sm" onclick={() => actions.clearNotifyTokenSecret()}>Masquer</button>
+                </div>
+                <div class="alert" role="alert" style="margin-bottom:.5rem">Copiez ce jeton maintenant : il ne sera plus jamais affiché par MiniCloud. Ne le partagez pas et ne le stockez pas dans un fichier non protégé.</div>
+                <pre class="log" style="margin:0;user-select:all">{notifySecret.token}</pre>
+                <div class="row" style="margin-top:.5rem">
+                  <button class="btn btn-sm btn-primary" onclick={() => actions.copy(notifySecret.token, "Jeton personnel")}>Copier le jeton</button>
+                </div>
+              </div>
+            {/if}
+
+            {#if notifyMe}
+              <div class="section-head" style="margin-top:1rem">
+                <div><p class="eyebrow">Jetons personnels</p><h4>Mes jetons {selected.name}</h4></div>
+                <span class="tag">{notifyTokens.length}</span>
+              </div>
+              <div class="row" style="margin-bottom:.75rem;align-items:flex-end">
+                <div class="field" style="flex:1">
+                  <label for="notify-token-label">Libellé du nouveau jeton (optionnel)</label>
+                  <input id="notify-token-label" class="input" bind:value={notifyTokenLabel} placeholder="Ex. Téléphone, CI…" aria-label="Libellé du nouveau jeton" maxlength="128" />
+                </div>
+                <button class="btn btn-primary" disabled={app.busy || notifyLoading} onclick={createNotifyToken}>Créer un jeton</button>
+              </div>
+              {#if notifyLoading}
+                <div class="empty">Chargement des jetons…</div>
+              {:else if !notifyTokens.length}
+                <div class="empty">Aucun jeton personnel. Créez-en un pour configurer une application de notification.</div>
+              {:else}
+                <div class="table-wrap"><table class="table">
+                  <thead><tr><th>Libellé</th><th>Créé</th><th>Mis à jour</th><th>ID</th><th></th></tr></thead>
+                  <tbody>
+                    {#each notifyTokens as token}
+                      <tr>
+                        <td><strong>{token.label || "—"}</strong></td>
+                        <td class="small muted">{formatDate(token.createdAt)}</td>
+                        <td class="small muted">{formatDate(token.updatedAt)}</td>
+                        <td class="mono small">{token.id}</td>
+                        <td>
+                          <div class="actions-row">
+                            <button class="btn btn-sm" disabled={app.busy} onclick={() => actions.confirmRotateNotifyToken(selectedId, token)}>Rotationner</button>
+                            <button class="btn btn-danger btn-sm" disabled={app.busy} onclick={() => actions.confirmRevokeNotifyToken(selectedId, token)}>Révoquer</button>
+                          </div>
+                        </td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table></div>
+              {/if}
+              <p class="small muted" style="margin-top:.75rem">Les secrets des jetons ne sont jamais listés ni mis en cache ; ils ne sont retournés qu'à la création ou à la rotation.</p>
+            {/if}
+          {/if}
+        </div>
+      {/if}
+
+      {#if selected.id === "notify-pool"}
+        <div class="panel panel-pad" style="margin-top:1rem">
+          <div class="section-head">
+            <div><p class="eyebrow">MiniCloud Notify</p><h3>Ma boîte de notifications</h3></div>
+            <div class="row" style="align-items:center">
+              <span class="tag">{notifyInbox?.messageCount ?? 0}</span>
+              {#if app.me?.kind === "user"}
+                <button class="btn btn-sm" disabled={app.notifyInboxLoading} onclick={() => actions.refreshNotifyInbox()}>Rafraîchir</button>
+              {/if}
+            </div>
+          </div>
+          {#if app.me?.kind !== "user"}
+            <div class="alert" role="status"><strong>Compte de service</strong> — la boîte de notifications est réservée aux comptes utilisateur. Utilisez les canaux et l'API Notify pour les intégrations de service.</div>
+          {:else}
+            {#if app.notifyInboxError}
+              <div class="alert alert-error" role="alert" style="margin-bottom:.75rem">{app.notifyInboxError}</div>
+            {/if}
+            {#if app.notifyInboxLoading && !app.notifyInbox}
+              <div class="empty">Chargement de vos notifications…</div>
+            {:else if !app.notifyInbox?.items?.length}
+              <div class="empty">Aucune notification pour votre compte.</div>
+            {:else}
+              <p class="small muted">Messages ciblés et diffusés visibles par votre compte ({app.notifyInbox.messageCount} message(s)).</p>
+              <div class="stack" style="gap:8px">
+                {#each app.notifyInbox.items as item}
+                  <div class="panel panel-pad">
+                    <div class="row" style="justify-content:space-between;align-items:center">
+                      <strong>{item.title || "Sans titre"}</strong>
+                      <span class="tag">{item.channel || "inbox"}</span>
+                    </div>
+                    <p class="small" style="white-space:pre-wrap;margin:.4rem 0">{item.message || ""}</p>
+                    <div class="small muted">
+                      Ressource <span class="mono">{item.resourceName || item.resourceUid || "—"}</span>
+                      {#if item.createdAt || item.timestamp} · {formatDate(item.createdAt || item.timestamp)}{/if}
+                      {#if item.audience} · audience <span class="mono">{item.audience}</span>{/if}
+                    </div>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          {/if}
+        </div>
+      {/if}
+
+      {#if selected.id === "chat"}
+        <div class="panel panel-pad" style="margin-top:1rem">
+          <div class="section-head">
+            <div><p class="eyebrow">Chat XMPP</p><h3>Accès Snikket et Android</h3></div>
+            <span class={`tag ${selectedAccess?.canUse ? "ok" : "warn"}`}>{selectedAccess?.canUse ? "Accès autorisé" : "Permission requise"}</span>
+          </div>
+          {#if app.me?.kind !== "user"}
+            <div class="alert" role="status"><strong>Compte de service</strong> — l'émission de credentials Chat est réservée aux comptes utilisateur actifs.</div>
+          {:else if !selectedAccess?.canUse}
+            <p class="small muted">L'obtention d'un accès Chat requiert la permission <code>shared/chat/use</code>.</p>
+          {:else}
+            <p class="small muted">Générez un mot de passe applicatif à usage unique pour vous connecter au portail Snikket ou à l'application Snikket Android (TLS direct port 5223).</p>
+            <div class="alert" role="status" style="margin:.75rem 0">
+              <strong>Mot de passe affiché une seule fois</strong> — demander un nouveau credential révoque et remplace le mot de passe précédent.
+            </div>
+            <div class="row">
+              <button class="btn btn-primary" disabled={app.busy || app.chatCredentialLoading} onclick={requestChatCredential}>
+                {app.chatCredentialLoading ? "Génération…" : "Obtenir un credential Chat"}
+              </button>
+            </div>
+            {#if app.chatCredentialError}
+              <div class="alert alert-error" role="alert" style="margin-top:.75rem">{app.chatCredentialError}</div>
+            {/if}
+            {#if chatCredential && chatDisplay}
+              <div class="panel panel-pad" style="margin-top:.75rem;border-color:var(--warn)">
+                <div class="section-head">
+                  <div><strong>Credential Chat émis</strong><div class="small muted">Émis le {formatDate(chatDisplay.issuedAt)}</div></div>
+                  <button class="btn btn-sm" onclick={() => actions.clearChatCredential()}>Masquer</button>
+                </div>
+                <div class="alert" role="alert" style="margin-bottom:.75rem">Le mot de passe ci-dessous n'est affiché qu'une seule fois. Notez-le avant de masquer ce panneau ; demander un nouvel accès le remplacera.</div>
+                <dl class="kv">
+                  <dt>JID</dt><dd class="mono small break">{chatDisplay.jid || "—"}</dd>
+                  <dt>Nom d'utilisateur</dt><dd class="mono small">{chatDisplay.username || "—"}</dd>
+                  <dt>Domaine</dt><dd class="mono small">{chatDisplay.domain || "—"}</dd>
+                  <dt>Serveur</dt><dd class="mono small">{chatDisplay.server || "—"}</dd>
+                  <dt>Port client</dt><dd class="mono small">{chatDisplay.clientPort}</dd>
+                  <dt>TLS direct</dt><dd><span class={`tag ${chatDisplay.directTls ? "ok" : "warn"}`}>{chatDisplay.directTls ? "Activé" : "Désactivé"}</span></dd>
+                  <dt>Mot de passe</dt><dd><pre class="log" style="margin:0;user-select:all">{chatDisplay.password}</pre></dd>
+                  <dt>Portail Snikket</dt><dd class="mono small break">{chatDisplay.portalUrl || "—"}</dd>
+                  {#if chatDisplay.webUrl}<dt>URL web</dt><dd class="mono small break">{chatDisplay.webUrl}</dd>{/if}
+                  {#if chatDisplay.websocketUrl}<dt>WebSocket</dt><dd class="mono small break">{chatDisplay.websocketUrl}</dd>{/if}
+                  {#if chatDisplay.boshUrl}<dt>BOSH</dt><dd class="mono small break">{chatDisplay.boshUrl}</dd>{/if}
+                </dl>
+                <div class="actions-row" style="margin-top:.75rem">
+                  <button class="btn btn-sm" onclick={() => actions.copy(chatDisplay.jid, "JID")}>Copier le JID</button>
+                  <button class="btn btn-sm" onclick={() => actions.copy(chatDisplay.server, "Serveur")}>Copier le serveur</button>
+                  <button class="btn btn-sm btn-primary" onclick={() => actions.copy(formatChatCredentialCopy(chatCredential), "Credential Chat")}>Copier les identifiants</button>
+                  {#if chatDisplay.portalUrl}
+                    <a class="btn btn-sm" href={chatDisplay.portalUrl} target="_blank" rel="noopener noreferrer">Ouvrir le portail Snikket</a>
+                  {/if}
+                </div>
+                <div class="section-head" style="margin-top:1rem">
+                  <div><p class="eyebrow">Snikket Android</p><h4>Configuration manuelle</h4></div>
+                </div>
+                <pre class="log" style="margin:0;white-space:pre-wrap">{chatInstructions}</pre>
+              </div>
+            {/if}
+          {/if}
+        </div>
+      {/if}
+
       {#if selected.id === "meet"}
         <div class="panel panel-pad" style="margin-top:1rem">
           <div class="section-head">
@@ -337,15 +662,53 @@
             <span class="tag">{meetings.length}</span>
           </div>
           {#if selectedAccess?.canCreate}
-            <div class="stack" style="gap:8px;margin-bottom:.75rem">
-              <input class="input" bind:value={meetingTitle} placeholder="Titre de la réunion" aria-label="Titre de la réunion" />
-              <button class="btn btn-primary" disabled={app.busy || !meetingTitle.trim()} onclick={() => actions.createSharedMeeting(meetingTitle.trim())}>Créer une réunion</button>
-              {#if app.createdMeeting}
-                <div class="small"><strong>{app.createdMeeting.title}</strong><div class="mono break">{app.createdMeeting.joinUrl}</div><button class="btn btn-sm" onclick={() => actions.copy(app.createdMeeting.joinUrl, "Lien de réunion")}>Copier le lien invité</button></div>
-              {/if}
+            <div class="panel panel-pad" style="margin-bottom:.75rem">
+              <p class="eyebrow">Nouvelle réunion</p>
+              <div class="grid cols-2">
+                <div class="field"><label for="meet-create-title">Titre de la réunion</label><input id="meet-create-title" class="input" bind:value={meetingTitle} placeholder="Titre de la réunion" aria-label="Titre de la réunion" maxlength="255" /></div>
+                <div class="field"><label for="meet-create-expires">Durée (minutes, 5 à 480)</label><input id="meet-create-expires" class="input" type="number" min="5" max="480" bind:value={meetingExpiresInMinutes} aria-label="Durée de la réunion en minutes" /></div>
+                <div class="field"><label for="meet-create-password">Mot de passe (optionnel)</label><input id="meet-create-password" class="input" type="password" autocomplete="new-password" bind:value={meetingPassword} placeholder="Aucun si vide" aria-label="Mot de passe de la réunion" maxlength="256" /></div>
+                <div class="field"><label for="meet-create-max">Participants max (optionnel)</label><input id="meet-create-max" class="input" type="number" min="1" bind:value={meetingMaxParticipants} placeholder="Quota par défaut" aria-label="Nombre maximal de participants" /></div>
+                <label class="row" style="gap:6px"><input type="checkbox" bind:checked={meetingLobby} /> Lobby activé (les invités attendent l'acceptation du modérateur)</label>
+              </div>
+              {#if meetingFormError}<div class="alert alert-error" role="alert" style="margin:.5rem 0">{meetingFormError}</div>{/if}
+              <div class="row" style="margin-top:.5rem">
+                <button class="btn btn-primary" disabled={app.busy || !meetingTitle.trim()} onclick={createMeeting}>Créer une réunion</button>
+              </div>
             </div>
           {:else}
             <p class="small muted">La création de réunion requiert la permission <code>shared/meet/create</code>.</p>
+          {/if}
+          {#if app.createdMeeting}
+            <div class="panel panel-pad" style="margin-bottom:.75rem;border-color:var(--warn)">
+              <div class="section-head">
+                <div><strong>{app.createdMeeting.title || app.createdMeeting.room}</strong><div class="small muted">Salle <span class="mono">{app.createdMeeting.room}</span></div></div>
+                <button class="btn btn-sm" onclick={() => actions.clearCreatedMeeting()}>Masquer</button>
+              </div>
+              <div class="alert" role="alert" style="margin-bottom:.75rem"><strong>Lien modérateur et JWT affichés une seule fois</strong> — ils ne sont jamais relistés par l'API. Copiez-les maintenant ; seul le lien invité doit être partagé aux participants.</div>
+              {#if app.createdMeeting.joinUrl}
+                <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:.5rem">
+                  <div><span class="small muted">Lien invité</span><div class="mono small break">{app.createdMeeting.joinUrl}</div></div>
+                  <button class="btn btn-sm" onclick={() => actions.copy(app.createdMeeting.joinUrl, "Lien de réunion")}>Copier le lien invité</button>
+                </div>
+              {/if}
+              {#if app.createdMeeting.moderatorUrl}
+                <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:.5rem">
+                  <div><span class="small muted">Lien modérateur (usage unique d'affichage)</span><div class="mono small break">{app.createdMeeting.moderatorUrl}</div></div>
+                  <div class="actions-row">
+                    <button class="btn btn-sm" onclick={() => actions.copy(app.createdMeeting.moderatorUrl, "Lien modérateur")}>Copier</button>
+                    <a class="btn btn-sm" href={app.createdMeeting.moderatorUrl} target="_blank" rel="noopener noreferrer">Ouvrir</a>
+                  </div>
+                </div>
+              {/if}
+              {#if app.createdMeeting.moderatorJwt}
+                <div style="margin-bottom:.5rem">
+                  <span class="small muted">JWT modérateur (affiché une seule fois)</span>
+                  <pre class="log" style="margin:.25rem 0;white-space:pre-wrap;user-select:all">{app.createdMeeting.moderatorJwt}</pre>
+                  <button class="btn btn-sm" onclick={() => actions.copy(app.createdMeeting.moderatorJwt, "JWT modérateur")}>Copier le JWT modérateur</button>
+                </div>
+              {/if}
+            </div>
           {/if}
           {#if !meetings.length}
             <div class="empty">Aucune réunion pour ce tenant.</div>
@@ -389,7 +752,26 @@
                 <dt>Mot de passe</dt><dd>{app.selectedMeeting.hasPassword ? "Défini (jamais réaffiché)" : "Aucun"}</dd>
                 <dt>Expire</dt><dd>{formatDate(app.selectedMeeting.expiresAt)}</dd>
               </dl>
-              <p class="small muted">La révocation appelle DELETE par uid. Le JWT modérateur n'est renvoyé qu'à la création et n'est jamais listé ici.</p>
+              <div class="section-head" style="margin-top:1rem">
+                <div><p class="eyebrow">Politique de salle</p><h4>Modifier la réunion</h4></div>
+              </div>
+              <div class="grid cols-2">
+                <div class="field"><label for="meet-edit-title">Titre</label><input id="meet-edit-title" class="input" bind:value={meetingEditTitle} aria-label="Titre de la réunion" maxlength="255" /></div>
+                <div class="field"><label for="meet-edit-expires">Durée (minutes, 5 à 480)</label><input id="meet-edit-expires" class="input" type="number" min="5" max="480" bind:value={meetingEditExpiresInMinutes} aria-label="Durée de la réunion en minutes" /></div>
+                <div class="field">
+                  <label for="meet-edit-password">Nouveau mot de passe (laisser vide pour conserver)</label>
+                  <input id="meet-edit-password" class="input" type="password" autocomplete="new-password" bind:value={meetingEditPassword} disabled={meetingEditClearPassword} placeholder={app.selectedMeeting.hasPassword ? "Mot de passe défini (non réaffiché)" : "Aucun mot de passe"} aria-label="Nouveau mot de passe de la réunion" maxlength="256" />
+                </div>
+                <label class="row" style="gap:6px"><input type="checkbox" bind:checked={meetingEditLobby} /> Lobby activé</label>
+                {#if app.selectedMeeting.hasPassword}
+                  <label class="row" style="gap:6px"><input type="checkbox" bind:checked={meetingEditClearPassword} /> Effacer le mot de passe</label>
+                {/if}
+              </div>
+              {#if meetingEditError}<div class="alert alert-error" role="alert" style="margin:.5rem 0">{meetingEditError}</div>{/if}
+              <div class="actions-row" style="margin-top:.5rem">
+                <button class="btn btn-primary" disabled={app.busy} onclick={saveMeetingEdit}>Enregistrer les modifications</button>
+              </div>
+              <p class="small muted">La durée enregistrée relance l'expiration à partir de maintenant (5 à 480 minutes). Le mot de passe n'est jamais réaffiché. La révocation appelle DELETE par uid ; le JWT modérateur n'est renvoyé qu'à la création et n'est jamais listé ici.</p>
             </div>
           {/if}
         </div>
