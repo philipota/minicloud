@@ -15,6 +15,7 @@ import (
 	"github.com/philipota/minicloud/internal/auth"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/rbac"
+	"github.com/philipota/minicloud/internal/sharedservices"
 	"github.com/philipota/minicloud/internal/store"
 )
 
@@ -417,6 +418,12 @@ func (s *Server) applySharedServiceConfigUpdate(w http.ResponseWriter, r *http.R
 		for key, value := range payload {
 			target[key] = cloneSharedConfigValue(value)
 		}
+		if serviceID == sharedservices.ServiceMeet {
+			if err := s.validateMeetConfigParticipants(target); err != nil {
+				writeErr(w, 422, "validation_error", err.Error(), nil)
+				return nil, false
+			}
+		}
 		configs[serviceID] = target
 		expectVersion := currentVersion
 		if ifMatch != "" {
@@ -512,6 +519,12 @@ func (s *Server) handleSharedServicesConfigPutAll(w http.ResponseWriter, r *http
 		target := cloneSharedServiceConfig(configs[serviceID])
 		for key, value := range update {
 			target[key] = cloneSharedConfigValue(value)
+		}
+		if serviceID == sharedservices.ServiceMeet {
+			if err := s.validateMeetConfigParticipants(target); err != nil {
+				writeErr(w, 422, "validation_error", err.Error(), nil)
+				return
+			}
 		}
 		configs[serviceID] = target
 		updated = append(updated, serviceID)

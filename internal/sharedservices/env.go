@@ -61,7 +61,7 @@ func RuntimeConfigFromEnv() RuntimeConfig {
 			HTTP: HTTPOptions{BaseURL: envTrim("MINICLOUD_DRIVE_BACKEND_URL"), BearerToken: envTrim("MINICLOUD_DRIVE_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_DRIVE_CA_PEM"))},
 		},
 		Meet: MeetConfig{
-			HTTP:      HTTPOptions{BaseURL: envTrim("MINICLOUD_MEET_BACKEND_URL"), BearerToken: envTrim("MINICLOUD_MEET_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_MEET_CA_PEM"))},
+			HTTP:      HTTPOptions{BaseURL: envTrim("MINICLOUD_MEET_BACKEND_URL"), BearerToken: envTrim("MINICLOUD_MEET_BEARER_TOKEN"), CAPEM: []byte(envTrim("MINICLOUD_MEET_CA_PEM")), CAFile: envTrim("MINICLOUD_MEET_CA_FILE")},
 			Audience:  envTrim("MINICLOUD_MEET_AUDIENCE"),
 			Issuer:    envTrim("MINICLOUD_MEET_ISSUER"),
 			Domain:    envTrim("MINICLOUD_MEET_DOMAIN"),
@@ -93,6 +93,18 @@ func RuntimeConfigFromEnv() RuntimeConfig {
 			DNS:             envCSV("MINICLOUD_VPN_DNS"),
 			AllowedIPs:      envCSV("MINICLOUD_VPN_ALLOWED_IPS"),
 		},
+	}
+	if n, ok := envBoolInt("MINICLOUD_MEET_MAX_PARTICIPANTS"); ok {
+		cfg.Meet.MaxParticipantsLimit = n
+	}
+	if n, ok := envBoolInt("MINICLOUD_MEET_DEFAULT_MAX_PARTICIPANTS"); ok {
+		cfg.Meet.DefaultMaxParticipants = n
+	}
+	if n, ok := envBoolInt("MINICLOUD_MEET_DEFAULT_DURATION_MINUTES"); ok && n > 0 {
+		cfg.Meet.DefaultDuration = time.Duration(n) * time.Minute
+	}
+	if n, ok := envBoolInt("MINICLOUD_MEET_MAX_DURATION_MINUTES"); ok && n > 0 {
+		cfg.Meet.MaxDuration = time.Duration(n) * time.Minute
 	}
 	if n, ok := envBoolInt("MINICLOUD_VPN_MAX_PEERS"); ok {
 		cfg.VPN.MaxPeersPerUser = n

@@ -408,3 +408,95 @@ func TestRenderUnitMountsSidecarBinaryForAppEntrypoint(t *testing.T) {
 		t.Fatal("relative sidecar binary mount accepted")
 	}
 }
+
+func TestRenderUnitWorkloadSidecarSupportsFilesUserAndTmpfs(t *testing.T) {
+	spec := fullUnitSpec()
+	spec.Sidecars = []cloudruntime.Sidecar{{
+		Name:  "prosody",
+		Image: "docker.io/library/mariadb:11.4@sha256:" + strings.Repeat("a", 64),
+		Env:   map[string]string{"XMPP_DOMAIN": "meet.jitsi"},
+		Files: []cloudruntime.FileMount{
+			{Path: "/prosody-plugins-custom/mod_minicloud_rooms.lua", Content: "local plugin = true", Mode: 0o644},
+			{Path: "/run/secrets/internal", Content: "sidecar-secret", Secret: true},
+		},
+		User:    "1001:1001",
+		Tmpfs:   []string{"/run:size=32M,mode=1777,exec"},
+		Volumes: []cloudruntime.Volume{{Name: "prosody-config", ContainerPath: "/config"}},
+	}}
+	uid, gid := parseUserSpec(spec.User, 1001, 1001)
+	unit, err := renderUnit(unitConfig{
+		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: true, SELinux: true,
+		UID: uid, GID: gid, HostPorts: unitHostPorts(), EnvFile: "/state/env",
+		FilesDir: "/state/files", DataDir: "/state/data", Secrets: buildSecretPlan(spec.ResourceUID, spec),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secretKey := "minicloud-" + spec.ResourceUID + "-sidecar-prosody-file-1"
+	for _, want := range []string{
+		"--name minicloud-" + spec.ResourceUID + "-prosody",
+		"--user 1001:1001",
+		"--tmpfs /run:size=32M,mode=1777,exec",
+		"--volume /state/data/prosody-config:/config:rw,Z",
+		"--volume /state/files/sidecar-prosody/0:/prosody-plugins-custom/mod_minicloud_rooms.lua:ro,Z",
+		"--secret " + secretKey + ",type=mount,target=/run/secrets/internal,uid=1001,gid=1001,mode=0600",
+		"--env XMPP_DOMAIN=meet.jitsi",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("unit missing %q:\n%s", want, unit)
+		}
+	}
+	if strings.Contains(unit, "/state/files/sidecar-prosody/1") {
+		t.Fatalf("sidecar secret file must not be bind-mounted:\n%s", unit)
+	}
+	if strings.Contains(unit, "local plugin = true") || strings.Contains(unit, "sidecar-secret") {
+		t.Fatalf("sidecar file content leaked in unit:\n%s", unit)
+	}
+}
+
+func TestRenderUnitWorkloadSidecarRejectsRootlessUserMismatch(t *testing.T) {
+	spec := fullUnitSpec()
+	spec.Sidecars = []cloudruntime.Sidecar{{
+		Name:  "prosody",
+		Image: "docker.io/library/mariadb:11.4@sha256:" + strings.Repeat("a", 64),
+		User:  "1000:2000",
+	}}
+	uid, gid := parseUserSpec(spec.User, 1001, 1001)
+	if _, err := renderUnit(unitConfig{
+		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: true,
+		UID: uid, GID: gid, HostPorts: unitHostPorts(), EnvFile: "/state/env",
+		FilesDir: "/state/files", DataDir: "/state/data", Secrets: buildSecretPlan(spec.ResourceUID, spec),
+	}); err == nil || !strings.Contains(err.Error(), "rootless keep-id") {
+		t.Fatalf("mismatched rootless sidecar user err=%v", err)
+	}
+}
+
+func TestRenderUnitWorkloadSidecarRootfulCustomUserSecretOwnership(t *testing.T) {
+	spec := fullUnitSpec()
+	spec.Sidecars = []cloudruntime.Sidecar{{
+		Name:  "prosody",
+		Image: "docker.io/library/mariadb:11.4@sha256:" + strings.Repeat("a", 64),
+		Files: []cloudruntime.FileMount{
+			{Path: "/run/secrets/internal", Content: "sidecar-secret", Secret: true},
+		},
+		User: "1000:2000",
+	}}
+	uid, gid := parseUserSpec(spec.User, 1001, 1001)
+	unit, err := renderUnit(unitConfig{
+		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: false,
+		UID: uid, GID: gid, HostPorts: unitHostPorts(), EnvFile: "/state/env",
+		FilesDir: "/state/files", DataDir: "/state/data", Secrets: buildSecretPlan(spec.ResourceUID, spec),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secretKey := "minicloud-" + spec.ResourceUID + "-sidecar-prosody-file-0"
+	for _, want := range []string{
+		"--user 1000:2000",
+		"--secret " + secretKey + ",type=mount,target=/run/secrets/internal,uid=1000,gid=2000,mode=0600",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("rootful sidecar unit missing %q:\n%s", want, unit)
+		}
+	}
+}

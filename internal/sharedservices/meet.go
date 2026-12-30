@@ -26,7 +26,7 @@ const (
 	DefaultMeetDuration    = 60 * time.Minute
 	MinMeetDuration        = 5 * time.Minute
 	MaxMeetDuration        = 480 * time.Minute
-	DefaultMaxParticipants = 20
+	DefaultMaxParticipants = 100
 	MaxHomelabParticipants = 100
 )
 
@@ -161,6 +161,15 @@ func NewMeetAdapter(cfg MeetConfig) (*MeetAdapter, error) {
 }
 
 func (a *MeetAdapter) ServiceID() string { return ServiceMeet }
+
+// MaxParticipantsLimit returns the enforceable per-room participant cap of
+// this adapter (MINICLOUD_MEET_MAX_PARTICIPANTS, default 100).
+func (a *MeetAdapter) MaxParticipantsLimit() int {
+	if a == nil {
+		return 0
+	}
+	return a.maxMP
+}
 
 // JitsiUser is the "context.user" JWT claim consumed by Jitsi Prosody.
 type JitsiUser struct {

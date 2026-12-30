@@ -27,6 +27,10 @@ func TestPinnedImageConstantsAreValid(t *testing.T) {
 		"libredb":    images.LibreDBStudio250,
 		"caddy":      images.Caddy210Alpine,
 		"corvus":     images.CorvusGateway1122,
+		"jitsi-web":  images.JitsiWeb,
+		"prosody":    images.JitsiProsody,
+		"jicofo":     images.JitsiJicofo,
+		"jvb":        images.JitsiJVB,
 	}
 	for name, ref := range cases {
 		if !strings.Contains(ref, "@sha256:") || !strings.Contains(ref, ":") {

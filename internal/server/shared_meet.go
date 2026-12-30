@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"strconv"
@@ -130,6 +132,83 @@ func envInt(name string) (int, bool, error) {
 	return value, true, nil
 }
 
+// meetMaxParticipantsLimit returns the enforceable participant cap of the
+// active Meet adapter. Without a configured adapter it falls back to the
+// documented default deployment cap (100).
+func (s *Server) meetMaxParticipantsLimit() int {
+	adapter, _, configured, err := s.resolveMeetAdapter()
+	if err == nil && configured && adapter != nil {
+		if limit := adapter.MaxParticipantsLimit(); limit >= 2 {
+			return limit
+		}
+	}
+	return sharedservices.MaxHomelabParticipants
+}
+
+func sharedConfigInt(cfg map[string]any, key string) (int, bool) {
+	raw, ok := cfg[key]
+	if !ok || raw == nil {
+		return 0, false
+	}
+	switch value := raw.(type) {
+	case float64:
+		if math.IsNaN(value) || math.IsInf(value, 0) || value != math.Trunc(value) {
+			return 0, false
+		}
+		return int(value), true
+	case int:
+		return value, true
+	case int64:
+		return int(value), true
+	default:
+		return 0, false
+	}
+}
+
+// validateMeetConfigParticipants enforces the persisted Meet participant
+// quota against the currently configured adapter limit.
+func (s *Server) validateMeetConfigParticipants(cfg map[string]any) error {
+	if cfg == nil {
+		return nil
+	}
+	raw, present := cfg["maxParticipants"]
+	if !present || raw == nil {
+		return nil
+	}
+	value, ok := sharedConfigInt(cfg, "maxParticipants")
+	if !ok {
+		return errors.New("maxParticipants doit être un entier positif")
+	}
+	if value <= 0 {
+		return nil
+	}
+	limit := s.meetMaxParticipantsLimit()
+	if value > limit {
+		return fmt.Errorf("maxParticipants (%d) dépasse la limite maximale de l'adaptateur Meet (%d)", value, limit)
+	}
+	return nil
+}
+
+// meetTenantConfig returns the persisted shared-services settings applicable
+// to Meet: the maximum participants quota and the default lobby policy. The
+// second return value is nil when no explicit lobby setting is persisted.
+func (s *Server) meetTenantConfig(ctx context.Context, tenantUID string) (int, *bool) {
+	cfg := s.sharedServiceConfigFor(ctx, tenantUID, sharedservices.ServiceMeet)
+	if cfg == nil {
+		return 0, nil
+	}
+	maxParticipants := 0
+	if value, ok := sharedConfigInt(cfg, "maxParticipants"); ok && value > 0 {
+		maxParticipants = value
+	}
+	var lobby *bool
+	if value, ok := cfg["lobby"].(bool); ok {
+		copied := value
+		lobby = &copied
+	}
+	return maxParticipants, lobby
+}
+
 // resolveMeetAdapter returns the injected adapter, or an adapter built from
 // MINICLOUD_MEET_* environment variables when configured. When neither is
 // present it reports configured=false so the handler keeps its controlled
@@ -161,6 +240,8 @@ func (s *Server) resolveMeetAdapter() (*sharedservices.MeetAdapter, string, bool
 		HTTP: sharedservices.HTTPOptions{
 			BaseURL:     backendURL,
 			BearerToken: strings.TrimSpace(os.Getenv("MINICLOUD_MEET_BEARER_TOKEN")),
+			CAPEM:       []byte(strings.TrimSpace(os.Getenv("MINICLOUD_MEET_CA_PEM"))),
+			CAFile:      strings.TrimSpace(os.Getenv("MINICLOUD_MEET_CA_FILE")),
 		},
 		Audience:  strings.TrimSpace(os.Getenv("MINICLOUD_MEET_AUDIENCE")),
 		Issuer:    strings.TrimSpace(os.Getenv("MINICLOUD_MEET_ISSUER")),
@@ -353,12 +434,27 @@ func (s *Server) handleSharedMeetCreate(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, 422, "validation_error", "durée de réunion entre 5 et 480 minutes", nil)
 		return
 	}
+	configuredMax, configuredLobby := s.meetTenantConfig(r.Context(), ten.UID)
 	lobby := true
+	if configuredLobby != nil {
+		lobby = *configuredLobby
+	}
 	if req.Lobby != nil {
 		lobby = *req.Lobby
 	}
 	if req.MaxParticipants < 0 {
 		writeErr(w, 422, "validation_error", "nombre de participants invalide", nil)
+		return
+	}
+	if req.MaxParticipants == 0 {
+		if configuredMax > 0 {
+			req.MaxParticipants = configuredMax
+		} else {
+			req.MaxParticipants = sharedservices.DefaultMaxParticipants
+		}
+	}
+	if configuredMax > 0 && req.MaxParticipants > configuredMax {
+		writeErr(w, 422, "validation_error", "quota de participants dépassé", nil)
 		return
 	}
 	passwordHash := ""
@@ -373,6 +469,18 @@ func (s *Server) handleSharedMeetCreate(w http.ResponseWriter, r *http.Request) 
 	adapter, joinTemplate, configured, cfgErr := s.resolveMeetAdapter()
 	if cfgErr != nil {
 		writeErr(w, 503, "shared_service_unavailable", cfgErr.Error(), nil)
+		return
+	}
+	maxLimit := sharedservices.MaxHomelabParticipants
+	if adapter != nil {
+		maxLimit = adapter.MaxParticipantsLimit()
+	}
+	if configuredMax > maxLimit {
+		writeErr(w, 422, "validation_error", fmt.Sprintf("configuration Meet invalide: maxParticipants (%d) dépasse la limite de l'adaptateur (%d)", configuredMax, maxLimit), nil)
+		return
+	}
+	if req.MaxParticipants > maxLimit {
+		writeErr(w, 422, "validation_error", fmt.Sprintf("quota de participants dépassé (maximum %d)", maxLimit), nil)
 		return
 	}
 	uid, err := domain.NewUID()
@@ -436,7 +544,7 @@ func (s *Server) handleSharedMeetCreate(w http.ResponseWriter, r *http.Request) 
 		OwnerDisabled:     ownerDisabled,
 		Title:             meeting.Title,
 		Room:              meeting.Room,
-		Lobby:             req.Lobby,
+		Lobby:             &lobby,
 		Password:          req.Password,
 		ExpiresInMinutes:  req.ExpiresInMinutes,
 		ExpiresAt:         meeting.ExpiresAt,
@@ -781,6 +889,31 @@ func (s *Server) handleSharedMeetPatch(w http.ResponseWriter, r *http.Request) {
 			ownerEmail = stored.Email
 		}
 		lobby := meeting.Lobby
+		configuredMax, _ := s.meetTenantConfig(r.Context(), ten.UID)
+		maxLimit := sharedservices.MaxHomelabParticipants
+		if adapter != nil {
+			maxLimit = adapter.MaxParticipantsLimit()
+		}
+		if configuredMax > maxLimit {
+			writeErr(w, 422, "validation_error", fmt.Sprintf("configuration Meet invalide: maxParticipants (%d) dépasse la limite de l'adaptateur (%d)", configuredMax, maxLimit), nil)
+			return
+		}
+		maxParticipants := currentMeta.MaxParticipants
+		if maxParticipants == 0 {
+			if configuredMax > 0 {
+				maxParticipants = configuredMax
+			} else {
+				maxParticipants = sharedservices.DefaultMaxParticipants
+			}
+		}
+		if configuredMax > 0 && maxParticipants > configuredMax {
+			writeErr(w, 422, "validation_error", "quota de participants dépassé", nil)
+			return
+		}
+		if maxParticipants > maxLimit {
+			writeErr(w, 422, "validation_error", fmt.Sprintf("configuration Meet invalide: maxParticipants (%d) dépasse la limite de l'adaptateur (%d)", maxParticipants, maxLimit), nil)
+			return
+		}
 		access, err := adapter.CreateMeeting(r.Context(), sharedservices.MeetingRequest{
 			UID:               meeting.UID,
 			TenantUID:         meeting.TenantUID,
@@ -793,7 +926,7 @@ func (s *Server) handleSharedMeetPatch(w http.ResponseWriter, r *http.Request) {
 			Lobby:             &lobby,
 			Password:          passwordForBackend,
 			ExpiresAt:         meeting.ExpiresAt,
-			MaxParticipants:   currentMeta.MaxParticipants,
+			MaxParticipants:   maxParticipants,
 			JoinBaseURL:       expandMeetBaseURL(joinTemplate, ten.UID),
 		})
 		if err != nil {
@@ -819,13 +952,21 @@ func (s *Server) handleSharedMeetPatch(w http.ResponseWriter, r *http.Request) {
 	} else if passwordChanged {
 		s.storeSharedMeetingPassword(r.Context(), ten.UID, meeting.UID, newPassword)
 	}
+	metaMax := currentMeta.MaxParticipants
+	if metaMax == 0 {
+		if configuredMax, _ := s.meetTenantConfig(r.Context(), ten.UID); configuredMax > 0 {
+			metaMax = configuredMax
+		} else {
+			metaMax = sharedservices.DefaultMaxParticipants
+		}
+	}
 	meta := sharedMeetMetadata{
 		Title:           meeting.Title,
 		Lobby:           meeting.Lobby,
 		ExpiresAt:       meeting.ExpiresAt,
 		HasPassword:     meeting.HasPassword,
 		PasswordHash:    meeting.PasswordHash,
-		MaxParticipants: currentMeta.MaxParticipants,
+		MaxParticipants: metaMax,
 	}
 	if err := s.saveSharedMeetingMetadata(r.Context(), ten.UID, meeting.UID, meta); err != nil {
 		s.record(r, p, ten.UID, "", "shared.meet.meeting.update", meeting.UID, "meeting", "Failed", map[string]any{

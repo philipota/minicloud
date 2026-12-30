@@ -15,6 +15,7 @@ var tmpfsRE = regexp.MustCompile(`^/[A-Za-z0-9._/-]+(:[A-Za-z0-9=.,-]+)?$`)
 var sidecarNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
 var capabilityRE = regexp.MustCompile(`^(CAP_)?[A-Z0-9_]+$`)
 var hostRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$`)
+var userSpecRE = regexp.MustCompile(`^[0-9]+(:[0-9]+)?$`)
 
 // ValidateImageRef rejects image references that could be interpreted as Podman
 // options or contain whitespace/control characters. It requires an immutable
@@ -88,6 +89,19 @@ func ValidateServiceSpec(spec ServiceSpec) error {
 	if err := validateEnvMaps("Env", "SecretEnv", spec.Env, spec.SecretEnv); err != nil {
 		return err
 	}
+	validateFileMounts := func(label string, files []FileMount) error {
+		for _, file := range files {
+			path := file.Path
+			if !strings.HasPrefix(path, "/") || strings.Contains(path, "..") ||
+				strings.ContainsAny(path, "\r\n\x00") || strings.ContainsAny(path, ":,") {
+				return fmt.Errorf("%s invalide: %q", label, path)
+			}
+		}
+		return nil
+	}
+	if err := validateFileMounts("chemin de fichier", spec.Files); err != nil {
+		return err
+	}
 	seenBridges := map[string]bool{}
 	for _, bridge := range spec.TCPTLSBridges {
 		name := strings.TrimSpace(bridge.Name)
@@ -137,6 +151,17 @@ func ValidateServiceSpec(spec ServiceSpec) error {
 			if !capabilityRE.MatchString(strings.TrimSpace(capability)) {
 				return fmt.Errorf("capacité sidecar invalide: %q", capability)
 			}
+		}
+		if user := strings.TrimSpace(sidecar.User); user != "" && !userSpecRE.MatchString(user) {
+			return fmt.Errorf("utilisateur sidecar invalide: %q", sidecar.User)
+		}
+		for _, mount := range sidecar.Tmpfs {
+			if len(mount) > 256 || !tmpfsRE.MatchString(mount) || strings.Contains(mount, "..") {
+				return fmt.Errorf("tmpfs sidecar invalide: %q", mount)
+			}
+		}
+		if err := validateFileMounts("chemin de fichier sidecar "+name, sidecar.Files); err != nil {
+			return err
 		}
 	}
 	return nil

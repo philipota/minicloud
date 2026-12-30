@@ -219,6 +219,27 @@ func validateMountTarget(field, path string) error {
 	return nil
 }
 
+// validateSidecarUsers keeps sidecar UID/GID choices compatible with the pod
+// user namespace. Rootless pods use a single keep-id mapping for the
+// application account, so a sidecar with another UID/GID could not access its
+// volumes or bind-mounted files owned by that mapping.
+func validateSidecarUsers(spec cloudruntime.ServiceSpec, rootless bool, appUID, appGID int) error {
+	if !rootless {
+		return nil
+	}
+	for _, sidecar := range spec.Sidecars {
+		raw := strings.TrimSpace(sidecar.User)
+		if raw == "" {
+			continue
+		}
+		uid, gid := parseUserSpec(raw, appUID, appGID)
+		if uid != appUID || gid != appGID {
+			return fmt.Errorf("sidecar %s: utilisateur %q incompatible avec le pod rootless keep-id (uid:gid attendu %d:%d)", sidecar.Name, raw, appUID, appGID)
+		}
+	}
+	return nil
+}
+
 func validateLocalSpec(spec cloudruntime.ServiceSpec) error {
 	if err := cloudruntime.ValidateServiceSpec(spec); err != nil {
 		return err
@@ -258,6 +279,11 @@ func validateLocalSpec(spec cloudruntime.ServiceSpec) error {
 	for _, sidecar := range spec.Sidecars {
 		if err := validateVolumes(sidecar.Volumes); err != nil {
 			return fmt.Errorf("sidecar %s: %w", sidecar.Name, err)
+		}
+		for _, f := range sidecar.Files {
+			if err := validateMountTarget("chemin de fichier sidecar", f.Path); err != nil {
+				return fmt.Errorf("sidecar %s: %w", sidecar.Name, err)
+			}
 		}
 	}
 	for _, p := range spec.Ports {
@@ -314,6 +340,20 @@ func buildSecretPlan(uid string, spec cloudruntime.ServiceSpec) []plannedSecret 
 			plan = append(plan, plannedSecret{
 				Name: secretName(uid, "sidecar-"+sidecar.Name+"-env", key), Kind: "env", ID: key,
 				Value: sidecar.SecretEnv[key], Target: key, Scope: "sidecar:" + sidecar.Name,
+			})
+		}
+		for i, f := range sidecar.Files {
+			if !f.Secret {
+				continue
+			}
+			mode := os.FileMode(f.Mode)
+			if mode == 0 {
+				mode = 0o600
+			}
+			id := strconv.Itoa(i)
+			plan = append(plan, plannedSecret{
+				Name: secretName(uid, "sidecar-"+sidecar.Name+"-file", id), Kind: "file", ID: id,
+				Value: f.Content, Target: f.Path, Mode: mode, Scope: "sidecar:" + sidecar.Name,
 			})
 		}
 	}

@@ -22,4 +22,9 @@ const (
 	LibreDBStudio250               = "ghcr.io/libredb/libredb-studio:2.5.0@sha256:50ced4daf2d0f424b4a528a7f9033778fe28129ac4ff79dfe92a1f587fbd2984"
 	Caddy210Alpine                 = "docker.io/library/caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d"
 	CorvusGateway1122              = "ghcr.io/corvus-gateway/gateway:1.12.2@sha256:84d97daad8759dbeca34e343d501f727b20b6ed4c04cbe830720389c8a347550"
+	// Jitsi Meet components used by the embedded MiniCloud Meet backend.
+	JitsiWeb     = "docker.io/jitsi/web:web-1.0.9300-1@sha256:55da49bca20725a6d28e370d3b0fca7cb13845760ae439d5d1644ef6cfa31323"
+	JitsiProsody = "docker.io/jitsi/prosody:prosody-13.0.6@sha256:8a136ac93d037239241dfc9862403be326d34362557d6ccd3656bd59f9a58b28"
+	JitsiJicofo  = "docker.io/jitsi/jicofo:jicofo-1.0-1184-1@sha256:fc6e6c35a69e3d2b0d0c50fcccad3d9ad706ffd60a692670d758e0b94390bcb5"
+	JitsiJVB     = "docker.io/jitsi/jvb:jvb-2.3-297-gcdc92a16b-1@sha256:aff69b924c4ba8eb24c842fce927dceaf058422e7a82149c39c8e7c78f3015ce"
 )

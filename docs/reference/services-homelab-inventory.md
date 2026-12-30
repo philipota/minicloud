@@ -158,7 +158,7 @@ Permissions RBAC (`internal/rbac/rbac.go:30-33`) et droits effectifs renvoyés p
 | Service | Permission requise | Booléen `access` | Backend interne | Configuration serveur (adaptateur) | Portail (même écran) |
 | --- | --- | --- | --- | --- | --- |
 | `chat` | `shared/chat/use` | `canUse` | Snikket/Prosody, HTTP JSON, JID/XMPP | `MINICLOUD_CHAT_BACKEND_URL`, `_BEARER_TOKEN`, `_CA_PEM`, `_DOMAIN` | `/platform/services` → MiniCloud Chat |
-| `meet` | `shared/meet/create` | `canCreate` | Jitsi Meet (Prosody/Jicofo/JVB/web), JWT HS256 | `MINICLOUD_MEET_BACKEND_URL`, `_JWT_SECRET`, `_DOMAIN`, `_PUBLIC_URL`, `_JOIN_BASE_URL`, `_MAX_PARTICIPANTS`, `_DEFAULT_MAX_PARTICIPANTS`, `_BEARER_TOKEN`, `_AUDIENCE`, `_ISSUER`, `_CA_PEM` | `/platform/services` → MiniCloud Meet |
+| `meet` | `shared/meet/create` | `canCreate` | Jitsi Meet (Prosody/Jicofo/JVB/web), JWT HS256, backend `meetbackend` embarqué | `MINICLOUD_MEET_EMBEDDED`, `_RESOURCE_UID`, `_JVB_ADVERTISE_IPS`, `MINICLOUD_MEET_BACKEND_URL`, `_JWT_SECRET`, `_DOMAIN`, `_PUBLIC_URL`, `_JOIN_BASE_URL`, `_MAX_PARTICIPANTS`, `_DEFAULT_MAX_PARTICIPANTS`, `_BEARER_TOKEN`, `_AUDIENCE`, `_ISSUER`, `_CA_PEM`, `_CA_FILE` | `/platform/services` → MiniCloud Meet |
 | `drive` | `shared/drive/use` | `canUse` | Sync-in, HTTP JSON, quota personnel/OIDC | `MINICLOUD_DRIVE_BACKEND_URL`, `_BEARER_TOKEN`, `_CA_PEM` | `/platform/services` → MiniCloud Drive |
 | `vpn` | `shared/vpn/connect` | `canConnect` + `canManageOwn` (même permission) | wg-easy / WireGuard | `MINICLOUD_VPN_BACKEND_URL`, `_ENDPOINT`, `_SERVER_PUBLIC_KEY`, `_DNS`, `_ALLOWED_IPS`, `_MAX_PEERS`, `_KEEPALIVE`, `_BEARER_TOKEN`, `_CA_PEM` | `/platform/services` → MiniCloud VPN |
 
@@ -181,8 +181,12 @@ Précisions utiles :
   `POST /accounts/{id}/disable`, `DELETE /accounts/{id}`, `GET /health`
   (`internal/sharedservices/chat.go:9-24`, `internal/sharedservices/adapters.go:71-81`,
   `internal/sharedservices/http.go:266-292`).
-- **Meet** : durée 5 à 480 min, défaut 60 min ; 20 participants par défaut, limite
-  homelab 100 (`internal/sharedservices/meet.go:26-37`). Routes API :
+- **Meet** : durée 5 à 480 min, défaut 60 min ; 100 participants par défaut, limite
+  homelab 100 (`internal/sharedservices/meet.go`). Le mode embarqué déploie Jitsi
+  (web/Prosody/Jicofo/JVB) dans un pod `minicloud-sidecar meet-backend` avec web sur
+  `127.0.0.1:18084`, API TLS sur `127.0.0.1:18091`, JVB `10000/udp` publié et route
+  ingress `meet.<host-public-url>` vers Jitsi ; voir `docs/operations/shared-services.md`.
+  Routes API :
   `POST/GET /shared-services/meet/meetings`, `GET/PATCH/DELETE .../meetings/{uid}`,
   alias `POST .../{uid}/revoke` (`internal/server/shared_meet.go:89-92`).
   Création, détail, PATCH et révocation exigent un principal **utilisateur**
