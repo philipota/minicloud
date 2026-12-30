@@ -237,6 +237,13 @@ test("Notify application password is one-time in memory and cleared with session
   }
 });
 
+test("Portal bearer token stays memory-only and is revoked on logout", () => {
+  const portal = read("./Portal.svelte");
+  assert.ok(!portal.includes('sessionStorage.setItem("minicloud_token"'), "Portal must not persist the bearer token in sessionStorage");
+  assert.ok(!portal.includes('sessionStorage.getItem("minicloud_token"'), "Portal must not restore the bearer token from sessionStorage");
+  assert.ok(portal.includes("/api/v1/auth/token/revoke"), "Portal logout must revoke the bearer token server-side");
+});
+
 test("Navigation links stay real anchors and platformMessagingDNS belongs to platform section", () => {
   const sidebar = read("./components/Sidebar.svelte");
   assert.ok(sidebar.includes("href={section.path}") && sidebar.includes("href={item.path}"), "Sidebar must render real links");

@@ -48,6 +48,17 @@ func (s *Server) handleAuthToken(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"access_token": token, "token_type": "Bearer", "expires_in": 3600, "token_uid": tok.UID})
 }
 
+func (s *Server) handleAuthTokenRevoke(w http.ResponseWriter, r *http.Request) {
+	if s.deps.Tokens == nil {
+		writeErr(w, http.StatusServiceUnavailable, "unavailable", "jetons indisponibles", nil)
+		return
+	}
+	if token := auth.BearerToken(r); token != "" {
+		_ = s.deps.Tokens.RevokeRaw(r.Context(), token)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	dbTokenActive := false
 	dbHasTokens := false

@@ -157,7 +157,6 @@
     }
     Object.assign(app, fresh);
     resetConfirmState();
-    try { sessionStorage.removeItem("minicloud_token"); } catch { /* stockage indisponible */ }
   }
   const api = new PortalApi({
     getToken: () => app.bearer,
@@ -688,11 +687,9 @@
         const data = await response.json();
         if (!response.ok) throw new Error(data?.error?.message || "Identifiants invalides");
         app.bearer = data.access_token || data.token;
-        sessionStorage.setItem("minicloud_token", app.bearer);
-        app.clientSecret = "";
         await actions.refreshAll();
       } catch (e: any) { app.loginError = e.message || String(e); }
-      finally { app.busy = false; }
+      finally { app.clientSecret = ""; app.busy = false; }
     },
     async changePassword(currentPassword: string, newPassword: string) {
       clearError(); app.notice = "";
@@ -731,7 +728,12 @@
     async logout(note = "Déconnecté.") {
       clearError();
       app.notice = "";
-      if (!app.bearer && app.csrf) {
+      if (app.bearer) {
+        try {
+          await fetch("/api/v1/auth/token/revoke", { method: "POST", headers: { Authorization: `Bearer ${app.bearer}` } });
+        } catch { /* le jeton reste effacé côté client */ }
+      }
+      if (app.csrf) {
         try {
           const response = await fetch("/auth/logout", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ csrf: app.csrf }).toString() });
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -2338,15 +2340,10 @@
   const ctrl = { app, actions, api };
 
   onMount(() => {
-    app.bearer = sessionStorage.getItem("minicloud_token") || "";
     if (new URLSearchParams(window.location.search).get("auth") === "unconfigured") app.loginNote = "Aucun tenant n'est encore initialisé.";
     const onPop = () => { if (app.me) void actions.applyLocation().catch((e: any) => { setError(e); }); };
     window.addEventListener("popstate", onPop);
-    if (app.bearer) {
-      void actions.refreshAll();
-    } else {
-      fetch("/api/v1/me").then(async (res) => { if (res.ok) await actions.refreshAll(); else app.loading = false; }).catch(() => { app.loading = false; });
-    }
+    fetch("/api/v1/me").then(async (res) => { if (res.ok) await actions.refreshAll(); else app.loading = false; }).catch(() => { app.loading = false; });
     return () => window.removeEventListener("popstate", onPop);
   });
 </script>
