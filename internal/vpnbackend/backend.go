@@ -759,9 +759,10 @@ func safeLine(value string, max int) bool {
 }
 
 type createPeerRequest struct {
-	PublicKey string     `json:"publicKey"`
-	Name      string     `json:"name,omitempty"`
-	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	PublicKey    string     `json:"publicKey"`
+	PresharedKey string     `json:"presharedKey,omitempty"`
+	Name         string     `json:"name,omitempty"`
+	ExpiresAt    *time.Time `json:"expiresAt,omitempty"`
 }
 
 type accountRequest struct {
@@ -785,6 +786,12 @@ func (b *Backend) createPeer(ctx context.Context, tenant, principal string, req 
 	}
 	if err := ValidateKey(req.PublicKey); err != nil {
 		return Peer{}, errInvalid("clé publique WireGuard invalide")
+	}
+	presharedKey := strings.TrimSpace(req.PresharedKey)
+	if presharedKey != "" {
+		if err := ValidateKey(presharedKey); err != nil {
+			return Peer{}, errInvalid("clé prépartagée WireGuard invalide")
+		}
 	}
 	name := strings.TrimSpace(req.Name)
 	if name != "" && !safeLine(name, 128) {
@@ -821,6 +828,7 @@ func (b *Backend) createPeer(ctx context.Context, tenant, principal string, req 
 		TenantUID:    tenant,
 		PrincipalUID: principal,
 		PublicKey:    strings.TrimSpace(req.PublicKey),
+		PresharedKey: presharedKey,
 		Name:         name,
 		Address:      address,
 		CreatedAt:    b.now(),

@@ -551,3 +551,40 @@ func TestPeerListReportsWireGuardStatusRatesAndPing(t *testing.T) {
 		t.Fatalf("never-connected status leaked failed-handshake stats: %+v", peer)
 	}
 }
+
+func TestCreatePeerAppliesPresharedKey(t *testing.T) {
+	runner := &fakeRunner{}
+	cfg := testConfig(t, runner)
+	backend := newRunningBackend(t, runner, cfg)
+	server := httptest.NewServer(backend.Handler())
+	defer server.Close()
+	pub := generateTestPublicKey(t)
+	pskPriv, _ := GeneratePrivateKey()
+	pskPub, _ := PublicKeyFromPrivate(pskPriv)
+	ownerPath := "/api/v1/tenants/t1/principals/u1/peers"
+	rec := request(t, backend.Handler(), http.MethodPost, ownerPath, cfg.Token, map[string]any{
+		"publicKey": pub, "name": "quantum", "presharedKey": pskPub,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create with psk status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var out peerWire
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(rec.Body.String(), pskPub) || strings.Contains(rec.Body.String(), "presharedKey") {
+		t.Fatalf("create response leaked preshared key")
+	}
+	found := false
+	runner.mu.Lock()
+	for _, cmd := range runner.commands {
+		joined := strings.Join(cmd.args, " ")
+		if cmd.name == "wg" && strings.HasPrefix(joined, "set wg0 peer "+pub+" allowed-ips ") && strings.Contains(joined, " preshared-key ") {
+			found = true
+		}
+	}
+	runner.mu.Unlock()
+	if !found {
+		t.Fatalf("wg set did not apply preshared-key: %+v", runner.commands)
+	}
+}

@@ -83,6 +83,14 @@ func GenerateWireGuardKeyPair() (WireGuardKeyPair, error) {
 }
 
 // PrivateKey returns the redacted-wrapper private key.
+func generateWireGuardPresharedKey() (string, error) {
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", errors.New("génération de clé pré-partagée WireGuard impossible")
+	}
+	return base64.StdEncoding.EncodeToString(raw[:]), nil
+}
+
 func (k WireGuardKeyPair) PrivateKey() WireGuardPrivateKey { return k.private }
 
 // ExposePrivateKey explicitly reveals the base64 private key.
@@ -301,9 +309,10 @@ func peersPath(owner VPNOwner) string {
 }
 
 type vpnPeerRequestPayload struct {
-	PublicKey string     `json:"publicKey"`
-	Name      string     `json:"name,omitempty"`
-	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	PublicKey    string     `json:"publicKey"`
+	PresharedKey string     `json:"presharedKey,omitempty"`
+	Name         string     `json:"name,omitempty"`
+	ExpiresAt    *time.Time `json:"expiresAt,omitempty"`
 }
 
 type vpnPeerWire struct {
@@ -368,10 +377,15 @@ func (a *VPNAdapter) CreatePeer(ctx context.Context, owner VPNOwner, req PeerReq
 	if err != nil {
 		return PeerAccess{}, err
 	}
+	presharedKey, err := generateWireGuardPresharedKey()
+	if err != nil {
+		return PeerAccess{}, err
+	}
 	payload := vpnPeerRequestPayload{
-		PublicKey: keys.PublicKey,
-		Name:      name,
-		ExpiresAt: req.ExpiresAt,
+		PublicKey:    keys.PublicKey,
+		PresharedKey: presharedKey,
+		Name:         name,
+		ExpiresAt:    req.ExpiresAt,
 	}
 	var wire vpnPeerWire
 	if err := a.svc.doJSON(ctx, http.MethodPost, peersPath(owner), payload, &wire); err != nil {
@@ -442,7 +456,7 @@ func (a *VPNAdapter) CreatePeer(ctx context.Context, owner VPNOwner, req PeerReq
 	} else if !safeLine(peerName, 128) {
 		peerName = name
 	}
-	config := buildWireGuardConfig(keys.PrivateKey(), address, dns, serverPublicKey, endpoint, allowedIPs, a.keepalive)
+	config := buildWireGuardConfig(keys.PrivateKey(), address, dns, serverPublicKey, presharedKey, endpoint, allowedIPs, a.keepalive)
 	summary := PeerSummary{
 		ID:           wire.ID,
 		TenantUID:    owner.TenantUID,
@@ -658,7 +672,7 @@ func normalizeAllowedIPs(in []string) ([]string, error) {
 	return out, nil
 }
 
-func buildWireGuardConfig(private WireGuardPrivateKey, address string, dns []string, serverPublicKey, endpoint string, allowedIPs []string, keepalive int) string {
+func buildWireGuardConfig(private WireGuardPrivateKey, address string, dns []string, serverPublicKey, presharedKey, endpoint string, allowedIPs []string, keepalive int) string {
 	var b strings.Builder
 	b.WriteString("[Interface]\n")
 	b.WriteString("PrivateKey = ")
@@ -672,6 +686,10 @@ func buildWireGuardConfig(private WireGuardPrivateKey, address string, dns []str
 	b.WriteString("\n\n[Peer]\n")
 	b.WriteString("PublicKey = ")
 	b.WriteString(serverPublicKey)
+	if strings.TrimSpace(presharedKey) != "" {
+		b.WriteString("\nPresharedKey = ")
+		b.WriteString(strings.TrimSpace(presharedKey))
+	}
 	b.WriteString("\nEndpoint = ")
 	b.WriteString(endpoint)
 	b.WriteString("\nAllowedIPs = ")

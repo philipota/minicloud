@@ -40,3 +40,10 @@ test("WireGuard QR code is generated only for valid config", () => {
   assert.ok(svg.includes("<rect"));
   assert.equal(wireGuardQrSvg("not a wireguard config"), "");
 });
+
+test("WireGuard config accepts an optional valid PresharedKey and rejects an invalid one", () => {
+  const withPsk = `${VALID_CONFIG.trimEnd()}\nPresharedKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n`;
+  assert.equal(validateWireGuardConfig(withPsk), "");
+  const invalid = `${VALID_CONFIG.trimEnd()}\nPresharedKey = not-a-key\n`;
+  assert.match(validateWireGuardConfig(invalid), /PresharedKey/);
+});

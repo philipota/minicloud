@@ -45,6 +45,7 @@ export function validateWireGuardConfig(raw: string): string {
   if (!BASE64_KEY_RE.test(iface.PrivateKey || "")) return "PrivateKey invalide";
   if (!iface.Address || !iface.Address.split(",").every((item) => CIDR_RE.test(item.trim()))) return "Address invalide";
   if (!BASE64_KEY_RE.test(peer.PublicKey || "")) return "PublicKey invalide";
+  if (peer.PresharedKey && !BASE64_KEY_RE.test(peer.PresharedKey)) return "PresharedKey invalide";
   if (!peer.Endpoint || !HOST_PORT_RE.test(peer.Endpoint)) return "Endpoint invalide";
   const endpointPort = peer.Endpoint.slice(peer.Endpoint.lastIndexOf(":") + 1);
   if (!validPort(endpointPort)) return "port Endpoint invalide";

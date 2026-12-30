@@ -313,9 +313,19 @@ func TestVPNCreatePeerPersonalConfigAndNoSecretLeak(t *testing.T) {
 		t.Fatalf("exposed private key invalid: %v", err)
 	}
 	config := peer.WireGuardConfig()
+	presharedLine := ""
+	for _, line := range strings.Split(config, "\n") {
+		if strings.HasPrefix(line, "PresharedKey = ") {
+			presharedLine = strings.TrimSpace(strings.TrimPrefix(line, "PresharedKey = "))
+		}
+	}
+	if err := ValidateWireGuardKey(presharedLine); err != nil {
+		t.Fatalf("missing or invalid PresharedKey in config: %q", presharedLine)
+	}
 	for _, want := range []string{
 		"[Interface]", "PrivateKey = " + privateKey, "Address = " + peer.Address,
 		"DNS = 10.66.0.1", "[Peer]", "Endpoint = vpn.example.test:51820",
+		"PresharedKey = " + presharedLine,
 		"AllowedIPs = 0.0.0.0/0, ::/0", "PersistentKeepalive = 25",
 	} {
 		if !strings.Contains(config, want) {
@@ -340,7 +350,7 @@ func TestVPNCreatePeerPersonalConfigAndNoSecretLeak(t *testing.T) {
 	if err := json.Unmarshal([]byte(postBodies[0]), &posted); err != nil {
 		t.Fatal(err)
 	}
-	if posted["publicKey"] != peer.PublicKey || len(posted) != 2 && len(posted) != 3 {
+	if posted["publicKey"] != peer.PublicKey || posted["presharedKey"] != presharedLine || len(posted) != 4 {
 		t.Fatalf("posted payload=%v", posted)
 	}
 	if len(requests) < 2 || requests[len(requests)-1].Method != http.MethodPost || requests[len(requests)-1].Auth != "Bearer vpn-admin-secret" {
@@ -351,20 +361,20 @@ func TestVPNCreatePeerPersonalConfigAndNoSecretLeak(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{privateKey, "PrivateKey", "MALICIOUS", "[Interface]"} {
+	for _, secret := range []string{privateKey, presharedLine, "PrivateKey", "PresharedKey", "MALICIOUS", "[Interface]"} {
 		if strings.Contains(string(rawJSON), secret) {
 			t.Fatalf("peer JSON leaked %q: %s", secret, rawJSON)
 		}
 	}
 	for _, rendered := range []string{fmt.Sprintf("%v", peer), fmt.Sprintf("%+v", peer), peer.String()} {
-		if strings.Contains(rendered, privateKey) || strings.Contains(rendered, "[Interface]") {
+		if strings.Contains(rendered, privateKey) || strings.Contains(rendered, presharedLine) || strings.Contains(rendered, "[Interface]") {
 			t.Fatalf("peer formatting leaked secret: %s", rendered)
 		}
 	}
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&buf, nil))
 	logger.Info("peer", "peer", peer)
-	if strings.Contains(buf.String(), privateKey) || strings.Contains(buf.String(), "[Interface]") {
+	if strings.Contains(buf.String(), privateKey) || strings.Contains(buf.String(), presharedLine) || strings.Contains(buf.String(), "[Interface]") {
 		t.Fatalf("slog leaked private key: %s", buf.String())
 	}
 	// Listing is filtered to the owner and excludes foreign/malicious fields.

@@ -116,7 +116,7 @@
     {#if app.vpnPeerConfig}
       <div class="panel panel-pad" style="margin-top:.75rem">
         <div class="section-head">
-          <div><strong>Configuration {app.vpnPeerConfig.name || app.vpnPeerConfig.id}</strong><div class="small muted">Contient la clé privée : affichée uniquement ici, jamais dans les listes. Ne partagez ni le QR code ni le fichier .conf. La clé pré-partagée WireGuard est optionnelle et n'est pas requise par ce profil.</div></div>
+          <div><strong>Configuration {app.vpnPeerConfig.name || app.vpnPeerConfig.id}</strong><div class="small muted">Contient la clé privée : affichée uniquement ici, jamais dans les listes. Ne partagez ni le QR code ni le fichier .conf. Le profil inclut une clé pré-partagée WireGuard (chiffrement symétrique supplémentaire du tunnel).</div></div>
           <div class="actions-row">
             <button class="btn btn-sm" disabled={!!vpnConfigError} onclick={() => actions.downloadVPNPeerConfig()}>Télécharger .conf</button>
             <button class="btn btn-sm" disabled={!!vpnConfigError} onclick={() => actions.copy(vpnConfigText, "Configuration WireGuard")}>Copier</button>
