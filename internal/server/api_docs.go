@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"io/fs"
 	"net/http"
 	"strings"
@@ -51,7 +52,7 @@ func (s *Server) handleAPIDocs(w http.ResponseWriter, r *http.Request) {
   <script src="/api/docs/assets/docs.js" defer></script>
   <script src="/api/docs/assets/swagger-ui-bundle.js" defer></script>
 </body>
-</html>`, version.Version, version.Version, specURL, docsJSON(supportedAPIVersions), func() string {
+</html>`, version.Version, version.Version, specURL, html.EscapeString(docsJSON(supportedAPIVersions)), func() string {
 		var opts strings.Builder
 		for _, v := range supportedAPIVersions {
 			selected := ""

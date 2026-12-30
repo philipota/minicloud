@@ -1,8 +1,8 @@
 package server
 
 type apiVersionSpec struct {
-	Version     string
-	OpenAPIPath string
+	Version     string `json:"version"`
+	OpenAPIPath string `json:"openapiPath"`
 }
 
 var supportedAPIVersions = []apiVersionSpec{

@@ -57,6 +57,9 @@ func TestAPIDocsServesSelfHostedSwaggerUIAndVersionSelector(t *testing.T) {
 	if strings.Contains(body, "<script>") {
 		t.Fatalf("api docs must not use inline script under strict CSP")
 	}
+	if !strings.Contains(body, `data-versions="[{&#34;version&#34;:&#34;v1&#34;`) {
+		t.Fatalf("api docs versions attribute must be HTML-escaped: %s", body)
+	}
 	status, versions, _ := e.do("GET", "/api/docs/versions", "", nil, nil)
 	if status != http.StatusOK {
 		t.Fatalf("versions status=%d", status)
