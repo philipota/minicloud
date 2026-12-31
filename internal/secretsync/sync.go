@@ -9,11 +9,12 @@ package secretsync
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"math/rand/v2"
+	"math/big"
 	"os"
 	"path/filepath"
 	"time"
@@ -226,7 +227,11 @@ func jittered(d time.Duration) time.Duration {
 	if d <= 0 {
 		return 0
 	}
-	return d + time.Duration(rand.Int64N(int64(d)/4+1))
+	n, err := rand.Int(rand.Reader, big.NewInt(int64(d)/4+1))
+	if err != nil {
+		return d
+	}
+	return d + time.Duration(n.Int64())
 }
 
 // digestPrefix returns a truncated sha256 hex prefix used only for logging.

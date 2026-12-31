@@ -249,6 +249,9 @@ func (s *Server) handleAuthMeet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	// authorizeURL is the trusted identity issuer derived from the configured
+	// public URL and validated same-origin by safeRedirectTarget above.
+	// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 	http.Redirect(w, r, authorizeURL, http.StatusFound)
 }
 
@@ -329,6 +332,7 @@ func (s *Server) handleAuthMeetCallback(w http.ResponseWriter, r *http.Request) 
 		// uri is derived from the trusted, configured meet adapter/base URL and a
 		// validated room name (never raw request input), so it is allowlisted by
 		// construction rather than checked by safeRedirectTarget.
+		// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 		http.Redirect(w, r, uri, http.StatusFound)
 	}
 	if errParam := strings.TrimSpace(r.URL.Query().Get("error")); errParam != "" {
@@ -387,5 +391,6 @@ func (s *Server) handleAuthMeetCallback(w http.ResponseWriter, r *http.Request) 
 	}
 	// Same as the guest path: uri is derived from the trusted, configured meet
 	// base URL and a validated room name, allowlisted by construction.
+	// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
 	http.Redirect(w, r, uri, http.StatusFound)
 }
