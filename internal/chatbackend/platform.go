@@ -26,6 +26,7 @@ import (
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/images"
 	"github.com/philipota/minicloud/internal/pki"
+	"github.com/philipota/minicloud/internal/providers"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/store"
 	"github.com/philipota/minicloud/internal/version"
@@ -890,6 +891,9 @@ func (m *PlatformManager) Ensure(ctx context.Context) (PlatformResult, error) {
 		Image: m.cfg.Image, PortalImage: m.cfg.PortalImage, ProxyImage: m.cfg.ProxyImage,
 		CertificatePEM: certPEM, PrivateKeyPEM: keyPEM, TURNInternalIP: m.cfg.TURNInternalIP,
 	})
+	if err := providers.ValidatePlatformSecretEnv("chat", platformSecretEnv(spec)); err != nil {
+		return PlatformResult{}, err
+	}
 	fingerprint := platformFingerprint(spec, backendToken, adminPassword, portalSecret, ssoToken, certPEM, keyPEM)
 	shortID := strings.ToLower(uid)
 	if len(shortID) >= 8 {
@@ -943,4 +947,20 @@ func (m *PlatformManager) PlatformResourceUID() string {
 		return ""
 	}
 	return state.ResourceUID
+}
+
+// platformSecretEnv gathers the union of env-only secret names across the main
+// container and every sidecar, so the platform allowlist can be enforced
+// without holding secret values.
+func platformSecretEnv(spec cloudruntime.ServiceSpec) map[string]string {
+	env := make(map[string]string)
+	for k := range spec.SecretEnv {
+		env[k] = ""
+	}
+	for _, sc := range spec.Sidecars {
+		for k := range sc.SecretEnv {
+			env[k] = ""
+		}
+	}
+	return env
 }

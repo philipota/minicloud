@@ -18,7 +18,7 @@ const rotationTestImage = "docker.io/library/nginx:1.29@sha256:1881968aff6f7cdcc
 func newRotationTestProvider(rt *fakeRuntime, sec *secrets.Service, st *store.Store, secretEnvNames map[string]string) *simpleProvider {
 	return &simpleProvider{
 		rt: rt, sec: sec, st: st,
-		typ:            catalog.ResourceType{Provider: "dev", Kind: "demo"},
+		typ:            catalog.ResourceType{Provider: "db", Kind: "postgresql"},
 		image:          rotationTestImage,
 		port:           cloudruntime.Port{Name: "svc", ContainerPort: 80, Protocol: "tcp"},
 		volume:         cloudruntime.Volume{Name: "data", ContainerPath: "/data"},
@@ -85,7 +85,7 @@ func TestRotationFileReloadProviderDoesNotRestart(t *testing.T) {
 // (one restart), with the new value available in KeyVault.
 func TestRotationEnvProviderRestartsOnce(t *testing.T) {
 	_, _, sec, rt, _ := setup(t)
-	p := newRotationTestProvider(rt, sec, nil, map[string]string{"password": "DB_PASSWORD"})
+	p := newRotationTestProvider(rt, sec, nil, map[string]string{"password": "POSTGRES_PASSWORD"})
 	r := domain.Resource{UID: "uid-rotation", Name: "demo", Provider: "dev", Type: "demo", TenantUID: "t1", Plan: "small"}
 	before := len(rt.specs)
 	status, outputs, refs, err := p.ActionWithParams(context.Background(), domain.Operation{UID: "op-rot"}, r, "rotate-secret", nil)
@@ -159,7 +159,7 @@ func TestRotationVaultEnvBindingRestarts(t *testing.T) {
 // the workload.
 func TestRotationFailureKeepsOldVersionAndNoRestart(t *testing.T) {
 	_, _, sec, rt, _ := setup(t)
-	p := newRotationTestProvider(rt, sec, nil, map[string]string{"password": "DB_PASSWORD"})
+	p := newRotationTestProvider(rt, sec, nil, map[string]string{"password": "POSTGRES_PASSWORD"})
 	ctx := context.Background()
 	oldRef := "secret://uid-rotation/password"
 	if _, err := sec.Put(ctx, "t1", "uid-rotation", oldRef, []byte("old-value")); err != nil {

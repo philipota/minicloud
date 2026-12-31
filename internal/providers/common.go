@@ -335,6 +335,12 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 		return domain.ResourceStatus{}, nil, nil, errors.New("version ne peut pas être vide")
 	}
 	secretEnv := map[string]string{}
+	// generatedEnv tracks the env-only secrets the provider itself injects
+	// (generated credentials plus prepare() additions). It is validated against
+	// the allowlist exactly once, before the runtime spec is built. User-declared
+	// vault-referenced env secrets (spec.secrets[].env) are not part of this
+	// policy: their names are the caller's choice, not a provider injection.
+	generatedEnv := map[string]string{}
 	refs := map[string]string{}
 	for secretName, envName := range p.secretEnvNames {
 		ref, val, err := p.resolveSecret(ctx, r, secretName)
@@ -343,6 +349,7 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 		}
 		refs[secretName] = ref
 		secretEnv[envName] = val
+		generatedEnv[envName] = val
 	}
 	var files []cloudruntime.FileMount
 	var secretBindings []cloudruntime.SecretBinding
@@ -418,10 +425,21 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 	}
 	var preparedOutputs map[string]any
 	if p.prepare != nil {
+		priorEnv := make(map[string]struct{}, len(secretEnv))
+		for k := range secretEnv {
+			priorEnv[k] = struct{}{}
+		}
 		var prepErr error
 		preparedOutputs, prepErr = p.prepare(ctx, r, env, secretEnv, &files, &secretBindings, refs)
 		if prepErr != nil {
 			return domain.ResourceStatus{}, nil, nil, prepErr
+		}
+		// Any env secret added by prepare() is a provider-injected secret and
+		// therefore part of the allowlist surface.
+		for k, v := range secretEnv {
+			if _, ok := priorEnv[k]; !ok {
+				generatedEnv[k] = v
+			}
 		}
 	}
 	image := common.Image
@@ -499,6 +517,12 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 	volumes := append([]cloudruntime.Volume(nil), p.volumes...)
 	if len(volumes) == 0 {
 		volumes = []cloudruntime.Volume{p.volume}
+	}
+	// Enforce the env-only allowlist on the secrets the provider injects before
+	// the runtime spec is built. This runs once per apply and never inspects
+	// secret values.
+	if err := ValidateSecretEnvPolicy(p.typ.Provider, p.typ.Kind, generatedEnv); err != nil {
+		return domain.ResourceStatus{}, nil, nil, err
 	}
 	spec := cloudruntime.ServiceSpec{
 		ResourceUID: r.UID, Name: r.Name,
