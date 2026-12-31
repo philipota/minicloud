@@ -683,8 +683,10 @@ tag lisible + digest OCI épinglés) comme unique point d'entrée public :
   pour la console Artemis (`/console` vers le port console 8161) tout en
   conservant `host` sur le port MQTT WSS ; le service plateforme **MiniCloud
   Message Broker** résout son endpoint `https://broker.<domain>` depuis la
-  ressource `messaging/broker` du tenant. Sans ressource exploitable, le
-  service est indisponible et aucun compte console n'est provisionné.
+  ressource `messaging/broker` du tenant. Sans `consoleHost`, `host` reste sur
+  le port MQTT (WSS préservé) et la console n'est pas publiée. Sans ressource
+  exploitable, le service est indisponible et aucun compte console n'est
+  provisionné.
 - **Sauvegarde/rollback** : le volume `/data` de Corvus est persistant ; les
   versions de configuration Corvus restent disponibles pour rollback.
 - **Durcissement S2 — ingress interne** : `ReadHeaderTimeout` 10 s,

@@ -300,6 +300,26 @@ resource "minicloud_dns_record" "drive" {
   ttl            = 300
 }
 
+resource "minicloud_dns_record" "mqtt" {
+  project        = minicloud_project.homelab.name
+  resource_group = minicloud_resource_group.data.name
+  zone           = minicloud_resource.dns.name
+  name           = "mqtt"
+  type           = "A"
+  value          = var.public_ip
+  ttl            = 300
+}
+
+resource "minicloud_dns_record" "broker" {
+  project        = minicloud_project.homelab.name
+  resource_group = minicloud_resource_group.data.name
+  zone           = minicloud_resource.dns.name
+  name           = "broker"
+  type           = "A"
+  value          = var.public_ip
+  ttl            = 300
+}
+
 resource "minicloud_dns_record" "vpn" {
   project        = minicloud_project.homelab.name
   resource_group = minicloud_resource_group.data.name
@@ -453,12 +473,15 @@ resource "minicloud_resource" "broker" {
   name           = "broker"
   plan           = "small"
   spec = jsonencode({
-    image     = var.messaging_image
-    version   = var.messaging_version
-    storageGb = 10
-    exposure  = "private"
-    tls       = true
-    vault     = minicloud_resource.keyvault.name
+    image       = var.messaging_image
+    version     = var.messaging_version
+    storageGb   = 10
+    exposure    = "public"
+    host        = "mqtt.${var.domain}"
+    consoleHost = "broker.${var.domain}"
+    edge        = { profile = "streaming" }
+    tls         = true
+    vault       = minicloud_resource.keyvault.name
     users = [{
       name           = "app"
       passwordSecret = "messaging-app-password"

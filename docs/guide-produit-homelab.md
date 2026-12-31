@@ -268,11 +268,14 @@ over WebSocket. Les sorties exposent `mqttPort`/`mqttWsPort` (sidecar TLS
 interne), `mqttStreamPort` (alias de compatibilité du port TLS du sidecar
 cible, jamais un port clair) et, si `host` est défini, les URLs publiques `mqttTlsUrl`
 (`mqtts://<host>:8883`) et `mqttWebSocketTlsUrl` (`wss://<host>/mqtt`).
-Le champ optionnel `consoleHost` sépare l'hôte de la console web Artemis
-(`consoleUrl = https://<consoleHost>/console`) de l'hôte MQTT `host` ; le
-service plateforme **MiniCloud Message Broker** résout alors son endpoint
-`https://broker.<domain>` depuis la ressource. Sans ressource conforme, le
-service est indisponible et aucun compte console n'est créé.
+Le champ `consoleHost` expose la console web Artemis sur un hôte dédié
+(`consoleUrl = https://<consoleHost>/console`) tout en gardant `host` sur le
+MQTT TLS/WSS (`mqtts://<host>:8883`, `wss://<host>/mqtt`) ; le service
+plateforme **MiniCloud Message Broker** résout son endpoint
+`https://broker.<domain>` depuis cette ressource. Sans `consoleHost`, le MQTT
+et le WSS restent disponibles sur `host` mais la console n'est pas publiée.
+Sans ressource exploitable, le service est indisponible et aucun compte console
+n'est créé.
 
 ![Catalogue — MiniCloud Messaging](screenshots/minicloud-catalog-messaging-broker.png)
 
@@ -547,7 +550,7 @@ L'exemple homelab est séparé en deux couches OpenTofu :
 2. **`platform/`** : souscription, projet `homelab`, groupes `data`/`apps`,
    identité, KeyVault et 7 secrets, 13 blocs `minicloud_resource` (11 types
    publics + l'alias masqué `storage/s3`, dont la base de gouvernance et le
-   Studio LibreDB), 7 records DNS (`db.<tenant>` inclus), sauvegarde SQL
+   Studio LibreDB), 9 records DNS (`db.<tenant>` inclus), sauvegarde SQL
    ressource et réglages `autonomy`/`backup`/`quotas`.
 
 ### 8.1 Inventaire des 13 blocs `minicloud_resource` du projet `homelab`
@@ -559,11 +562,11 @@ L'exemple homelab est séparé en deux couches OpenTofu :
 | `dbstudio-db` (`dbstudio_governance`) | `sql/postgresql` | `data` | PostgreSQL de gouvernance et stockage LibreDB Studio, exclu de la projection |
 | `dbstudio` | `dbstudio/studio` | `apps` | LibreDB Studio 2.5.0, OIDC, clé `lsb1`, schéma `bridge` |
 | `objects` | `storage/s3` *(alias legacy)* | `data` | MinIO, buckets `assets` (versioning) et `backups` |
-| `internal` | `network/dns-zone` | `data` | Zone `home.lab` + 7 records `A` (`db.homelab` inclus) |
+| `internal` | `network/dns-zone` | `data` | Zone `home.lab` + 9 records `A` (`db.homelab`, `mqtt.homelab`, `broker.homelab` inclus) |
 | `forgejo` | `dev/git` | `apps` | Forgejo admin + OIDC |
 | `drive` | `storage/drive` | `apps` | Drive dédié, admin + OIDC (`drive.<domain>`) |
 | `notify` | `notify/notify` | `apps` | Canal `ops` webhook |
-| `broker` | `messaging/broker` | `apps` | Artemis, utilisateur/client/adresse/queue/topic |
+| `broker` | `messaging/broker` | `apps` | Artemis public : MQTT/WSS sur `mqtt.<domain>`, console sur `broker.<domain>` (`consoleHost`) |
 | `vpn` | `network/vpn` | `apps` | wg-easy, réseau `10.8.0.0/24`, pair `laptop` |
 | `site` | `web/static` | `apps` | Caddy, fichiers statiques |
 | `portal` | `compute/container-app` | `apps` | Caddy, fichier `usr/share/caddy/index.html` |
@@ -573,10 +576,10 @@ rôle personnalisé `homelab-reader`, attributions `admins → owner` et
 `users → homelab-reader`, applications OIDC `forgejo` et `drive`, rôle
 applicatif `admin` de `forgejo` mappé depuis le groupe `admins`.
 
-DNS déclaré : `git`, `drive`, `vpn`, `db.homelab`, `cloud`, `portal`, `@`
-(TTL 300, valeur `var.public_ip`) ; le déploiement homelab de référence ajoute
-`broker.homelab` pour la console Message Broker (`consoleHost` distinct de
-`mqtt.homelab`) — **pas** d'enregistrement `www` ni d'ancien hôte `files`.
+DNS déclaré : `git`, `drive`, `mqtt`, `broker`, `vpn`, `db.homelab`, `cloud`,
+`portal`, `@` (TTL 300, valeur `var.public_ip`) — `mqtt.homelab` porte le
+MQTT/WSS et `broker.homelab` la console Message Broker (`consoleHost` distinct)
+; **pas** d'enregistrement `www` ni d'ancien hôte `files`.
 
 Voir les captures du projet :
 

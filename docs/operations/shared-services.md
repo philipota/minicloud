@@ -533,12 +533,17 @@ provisionnement automatique de ressource ni de courtier :
 
 - **Endpoint console** : `https://broker.<host-public-url>` par défaut, résolu
   depuis la ressource `messaging/broker` du tenant (`endpointSource = "resource"`).
-  Le champ optionnel `spec.consoleHost` permet de séparer l'hôte public de la
-  console (`consoleHost = "broker.<domain>"`) de `spec.host`, qui continue de
-  servir le MQTT TLS (`mqtts://<host>:8883`) et le MQTT over WebSocket TLS
-  (`wss://<host>/mqtt`). Sans `consoleHost`, le comportement historique est
-  conservé : `spec.host` porte la console (`/console`) et le MQTT WSS.
-  Les règles edge/ingress sont générées pour les deux hôtes lorsqu'ils diffèrent.
+  Le champ `spec.consoleHost` expose la console sur un hôte dédié
+  (`consoleHost = "broker.<domain>"`) tandis que `spec.host` reste dédié au
+  MQTT TLS (`mqtts://<host>:8883`) et au MQTT over WebSocket TLS
+  (`wss://<host>/mqtt`). Les règles edge/ingress sont générées pour les deux
+  hôtes. `consoleHost` doit être un hôte distinct de `host`, possédé par le
+  tenant et non réservé à la plateforme (contrôles d'admission identiques à
+  `host`, y compris unicité globale contre les `host` et `consoleHost` des
+  autres ressources). Sans `consoleHost`, `spec.host` reste sur le port MQTT
+  (le MQTT/WSS existant continue de fonctionner) et la console n'est pas
+  publiée publiquement : `consoleUrl` n'est pas émis et le service reste sans
+  endpoint résolu.
 - **Disponibilité** : le service n'est disponible que si le tenant possède une
   ressource `messaging/broker` exploitable (`provisioningState = Succeeded`).
   Les ressources absentes, en attente, en suppression ou en échec ne sont pas
@@ -579,11 +584,17 @@ provisionnement automatique de ressource ni de courtier :
   `/platform/services?service=broker`, bouton **Ouvrir MiniCloud Message
   Broker**, état du compte, révélation/rotation via `SecretReveal`, effacement
   au changement de route/tenant/déconnexion.
-- **Runtime (`messaging-admin`)** : utilisation des commandes
-  `ensure-console-user`, `disable-console-user` et `delete-console-user`, avec
-  le mot de passe transmis uniquement par variable d'environnement/stdin (jamais
-  en argument de commande). Exemple homelab : ressource `broker` publique avec
-  `consoleHost = "broker.<domain>"` et enregistrement DNS `broker.<domain>`.
+- **Runtime (`artemis user`)** : les comptes console sont créés/réinitialisés et
+  supprimés dans le magasin de sécurité Artemis via son CLI de gestion
+  (`./bin/artemis user add|reset|rm`). Le mot de passe est transmis par
+  variable d'environnement/stdin puis écrit dans un fichier d'arguments privé
+  éphémère à l'intérieur du conteneur, jamais dans l'argv du processus hôte ni
+  dans les erreurs. Après un redémarrage du courtier, le job
+  `directory-sync-shared` recrée les comptes des utilisateurs actifs avec leur
+  mot de passe chiffré. Exemple homelab : ressource `broker` publique avec
+  `exposure = "public"`, `host = "mqtt.<domain>"`,
+  `consoleHost = "broker.<domain>"`, et enregistrements DNS `mqtt` et
+  `broker`.
 
 ## MiniCloud VPN self-service
 ## MiniCloud VPN self-service

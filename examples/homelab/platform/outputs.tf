@@ -56,9 +56,24 @@ output "public_hostnames" {
     cloud  = "cloud.${var.domain}"
     git    = "git.${var.domain}"
     drive  = "drive.${var.domain}"
+    mqtt   = "mqtt.${var.domain}"
+    broker = "broker.${var.domain}"
     vpn    = "vpn.${var.domain}"
     portal = "portal.${var.domain}"
     db     = "db.${data.minicloud_tenant.current.uid}.${var.domain}"
     web    = var.domain
+  }
+}
+
+output "broker_url" {
+  value       = "https://broker.${var.domain}"
+  description = "URL publique de la console web Artemis (MiniCloud Message Broker)"
+}
+
+output "messaging_urls" {
+  value = {
+    mqtt_tls           = "mqtts://mqtt.${var.domain}:8883"
+    mqtt_websocket_tls = "wss://mqtt.${var.domain}/mqtt"
+    console            = "https://broker.${var.domain}"
   }
 }

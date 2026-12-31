@@ -266,8 +266,9 @@ Documentation complète : [docs/](README.md)
 - **MiniCloud Message Broker** (`shared/broker/use`) : service plateforme
   `broker` exposant la console web ActiveMQ Artemis sur `broker.<domain>`
   (`https://broker.<host-public-url>`, résolu depuis la ressource
-  `messaging/broker` du tenant ; `spec.consoleHost` distingue l'hôte console
-  du host MQTT `spec.host`). Aucun provisioning automatique : sans ressource
+  `messaging/broker` du tenant ; `spec.consoleHost` (distinct, validé à
+  l'admission et globalement unique) expose l'hôte console séparé du host MQTT
+  `spec.host`). Aucun provisioning automatique : sans ressource
   `messaging/broker` exploitable, le service est `available: false` et les
   opérations de révélation/rotation répondent `503`. Des comptes console
   Artemis sont auto-provisionnés par utilisateur actif (cycle de vie

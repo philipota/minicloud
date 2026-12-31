@@ -123,9 +123,14 @@ func TestHomelabExampleDeclarativeHCL(t *testing.T) {
 		`redirect_uris = ["https://drive.${var.domain}/api/auth/oidc/callback"]`,
 		`"drive.${var.domain}"`,
 		`name = "drive", quotaGb = 20`,
+		`resource "minicloud_dns_record" "mqtt"`,
+		`resource "minicloud_dns_record" "broker"`,
+		`"mqtt.${var.domain}"`,
+		`"broker.${var.domain}"`,
+		`consoleHost = "broker.${var.domain}"`,
 	} {
 		if !strings.Contains(platform, want) {
-			t.Fatalf("platform HCL missing drive rename marker %q", want)
+			t.Fatalf("platform HCL missing expected marker %q", want)
 		}
 	}
 

@@ -156,7 +156,7 @@ d'auto-provisioning).
 | `drive` | MiniCloud Drive | Stockage & fichiers | `https://drive.<host-public-url>` (auto), `https://drive.{tenantUid}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | Espace de fichiers personnel synchronisé, compte/quota automatiques |
 | `gotify` | MiniCloud Notify Gotify | Notifications | `https://gotify.<host-public-url>` (auto), alternative scopée tenant | Notifications push, comptes automatiques, SSO OIDC, jetons personnels |
 | `ntfy` | MiniCloud Notify ntfy | Notifications | `https://ntfy.<host-public-url>` (auto), alternative scopée tenant | Notifications push, comptes/ACL de topics personnels, SSO centralisé, jetons personnels |
-| `broker` | MiniCloud Message Broker | Communication | `https://broker.<host-public-url>` résolu depuis la ressource `messaging/broker` du tenant (`spec.consoleHost` prioritaire, sinon `spec.host`) | Console web ActiveMQ Artemis, comptes console par utilisateur, révélation/rotation du mot de passe ; indisponible sans ressource exploitable |
+| `broker` | MiniCloud Message Broker | Communication | `https://broker.<host-public-url>` résolu depuis une unique ressource `messaging/broker` exploitable du tenant (`spec.consoleHost` requis) | Console web ActiveMQ Artemis, comptes console par utilisateur, révélation/rotation du mot de passe ; indisponible sans ressource exploitable |
 
 ### 3.2 Les 8 services partagés avec droits dédiés
 
@@ -173,7 +173,7 @@ Permissions RBAC (`internal/rbac/rbac.go`) et droits effectifs renvoyés par
 | `git` | `shared/git/use` | `canUse` | Forgejo SaaS (bridge HTTP) | `MINICLOUD_GIT_BACKEND_URL`, `_BEARER_TOKEN`, `_CA_PEM` | `/platform/services` → MiniCloud Git |
 | `gotify` | `shared/notify/use` | `canUse` | Gotify fédéré + OIDC natif | `MINICLOUD_GOTIFY_BACKEND_URL`, `_ADMIN_USER`, `_ADMIN_PASSWORD`/`_SECRET`, `_PUBLIC_URL` | `/platform/services` → MiniCloud Notify Gotify |
 | `ntfy` | `shared/notify/use` | `canUse` | ntfy fédéré + SSO MiniCloud | `MINICLOUD_NTFY_BACKEND_URL`, `_ADMIN_USER`, `_ADMIN_PASSWORD`/`_SECRET`, `_PUBLIC_URL` | `/platform/services` → MiniCloud Notify ntfy |
-| `broker` | `shared/broker/use` | `canUse` | Console ActiveMQ Artemis via `messaging-admin` + ressource `messaging/broker` du tenant | Mot de passe chiffré `secret://shared-services/broker/accounts/{tenantUid}/{principalUid}/password` ; aucune ressource par défaut | `/platform/services` → MiniCloud Message Broker |
+| `broker` | `shared/broker/use` | `canUse` | Console ActiveMQ Artemis via `artemis user` + ressource `messaging/broker` du tenant | Mot de passe chiffré `secret://shared-services/broker/accounts/{tenantUid}/{principalUid}/password` ; aucune ressource par défaut | `/platform/services` → MiniCloud Message Broker |
 
 `dbstudio` est un service à permission dédiée
 (`shared/dbstudio/use` + `databases/read` par ressource) mais **hors cycle de
@@ -230,8 +230,10 @@ Précisions utiles :
   `POST .../broker/application-password` (`Cache-Control: no-store`, jamais dans
   `me`, `accounts`, audit ou logs). Sans ressource exploitable : `/me` renvoie
   `available: false`/`Unavailable`, révélation/rotation `503` et aucun compte
-  n'est créé. Le champ `spec.consoleHost` sépare la console
-  (`broker.<domain>`) du host MQTT (`mqtt.<domain>`).
+  n'est créé. Le champ `spec.consoleHost` (distinct de `host`, contrôlé à
+  l'admission et globalement unique) expose la console (`broker.<domain>)` ;
+  sans lui, `host` reste dédié au MQTT/WSS (`mqtt.<domain>`) et la console
+  n'est pas publiée.
 
 Références adaptateurs : `internal/sharedservices/adapters.go:1-9` (backends),
 `internal/sharedservices/runtime.go:21-99` (injection/config),
@@ -412,28 +414,30 @@ gouvernance) et `dbstudio` (`dbstudio/studio`). Références :
 | `minicloud_resource.forgejo` | `dev` / `git` | MiniCloud Git (Forgejo) | `apps` | `small` | `image/version` vars, `storageGb=20`, `exposure=public`, `host=git.<domain>`, `vault=secrets`, `admin` (`root`, email, `forgejo-admin-password`), `oidc` (`minicloud`, issuer `/identity/<tenant>/v1`, client app Forgejo, `forgejo-oidc-secret`, scopes) | 309-341 |
 | `minicloud_resource.drive` | `storage` / `drive` | MiniCloud Drive (Sync-in) | `apps` | `small` | `image/version` vars, `storageGb=20`, `exposure=public`, `host=drive.<domain>`, `vault=secrets`, `drive={name=drive, quotaGb=20}`, `admin` (`root`, `drive-admin-password`), `oidc` (app Drive, `drive-oidc-secret`) | 343-376 |
 | `minicloud_resource.notify` | `notify` / `notify` | MiniCloud Notify | `apps` | `small` | `storageGb=2`, `exposure=private` ; canal `minicloud_notify_channel.ops` type `webhook` cible `https://hooks.<domain>/minicloud` | 378-399 |
-| `minicloud_resource.broker` | `messaging` / `broker` | MiniCloud Messaging (Artemis) | `apps` | `small` | `image/version` vars, `storageGb=10`, `tls=true`, `vault=secrets`, utilisateur `app` readwrite, client `device` readwrite, adresse `events` pubsub, file `jobs` read, topic `events` ; le déploiement homelab de référence expose `exposure=public`, `host=mqtt.<domain>`, `consoleHost=broker.<domain>`, `edge={profile="streaming"}` | Lignes variables selon l'exemple |
+| `minicloud_resource.broker` | `messaging` / `broker` | MiniCloud Messaging (Artemis) | `apps` | `small` | `image/version` vars, `storageGb=10`, `exposure=public`, `host=mqtt.<domain>`, `consoleHost=broker.<domain>`, `edge={profile="streaming"}`, `tls=true`, `vault=secrets`, utilisateur `app` readwrite, client `device` readwrite, adresse `events` pubsub, file `jobs` read, topic `events` | Exemple produit et homelab alignés |
 | `minicloud_resource.vpn` | `network` / `vpn` | MiniCloud VPN (wg-easy) | `apps` | `small` | `image/version` vars, `storageGb=1`, `exposure=public`, `host=vpn.<domain>`, serveur `port=51820`, `network=10.8.0.0/24`, `dns=["1.1.1.1"]`, pair `laptop` `10.8.0.2` | 436-461 |
 | `minicloud_resource.web` | `web` / `static` | MiniCloud Web (Caddy) | `apps` | `small` | `image/version` vars, `storageGb=1`, `exposure=public`, `host=var.domain`, fichiers `index.html`, `assets/app.js` | 463-482 |
 | `minicloud_resource.portal` | `compute` / `container-app` | MiniCloud Container App | `apps` | `small` | `image=var.portal_image` (`caddy`), `port=80`, `exposure=public`, `host=portal.<domain>`, fichier `usr/share/caddy/index.html` | 484-504 |
 
 #### DNS : zone et enregistrements réellement déclarés
 
-Zone `network/dns-zone` `internal` (`domain = var.domain`), puis **7** blocs
+Zone `network/dns-zone` `internal` (`domain = var.domain`), puis **9** blocs
 `minicloud_dns_record` de type `A`, TTL `300`, valeur `var.public_ip` :
 
 | Enregistrement | Nom |
 | --- | --- |
 | `minicloud_dns_record.git` | `git` |
 | `minicloud_dns_record.drive` | `drive` |
+| `minicloud_dns_record.mqtt` | `mqtt` |
+| `minicloud_dns_record.broker` | `broker` |
 | `minicloud_dns_record.vpn` | `vpn` |
 | `minicloud_dns_record.dbstudio` | `db.<tenantUid>` |
 | `minicloud_dns_record.cloud` | `cloud` |
 | `minicloud_dns_record.portal` | `portal` |
 | `minicloud_dns_record.root` | `@` |
 
-Le HCL fait foi : **il n'y a pas d'enregistrement `www`** (le README de
-`examples/homelab/platform/` a été aligné sur ces 6 enregistrements).
+Le HCL fait foi : **il n'y a pas d'enregistrement `www`**, ni d'ancien hôte
+`files`.
 
 #### Exploitation : sauvegarde et réglages
 
@@ -594,10 +598,10 @@ directes des écrans non liés.
    de même le service et les actions depuis ce catalogue public
    (`portal/src/lib/screens/ResourcesScreen.svelte:23-26`,
    `portal/src/lib/screens/ResourceDetailScreen.svelte:29-30`).
-2. **DNS du homelab** : l'exemple produit déclare `git`, `drive`, `vpn`,
-   `db.<tenantUid>`, `cloud`, `portal`, `@` ; le déploiement homelab de référence
-   ajoute `broker.<domain>` (console Message Broker sur `consoleHost`, distinct du
-   host MQTT). Aucun enregistrement `www` ni ancien hôte `files`.
+2. **DNS du homelab** : l'exemple déclare `git`, `drive`, `mqtt`, `broker`,
+   `vpn`, `db.<tenantUid>`, `cloud`, `portal`, `@` ; `broker.<domain>` est la
+   console Message Broker (`consoleHost`, distinct de `mqtt.<domain>`). Aucun
+   enregistrement `www` ni ancien hôte `files`.
 3. **Route Réglages** : `docs/examples/homelab.md` utilise le chemin canonique
    `/platform/settings` ; `/settings` reste une redirection legacy vers ce chemin.
 4. **`/vault` ≠ secrets KeyVault du homelab** : `VaultScreen` gère les vault sets
@@ -681,7 +685,7 @@ directes des écrans non liés.
     "bootstrapOptionalByDefault": ["minicloud_host_backup_repo", "minicloud_host_backup_snapshot", "minicloud_host_restore"],
     "platformCatalogTypes": ["security/keyvault", "sql/postgresql", "dbstudio/studio", "storage/s3", "network/dns-zone", "dev/git", "storage/drive", "notify/notify", "messaging/broker", "network/vpn", "web/static", "compute/container-app"],
     "platformResourcesDeclared": ["keyvault", "sql", "dbstudio_governance", "dbstudio", "s3", "dns", "forgejo", "drive", "notify", "broker", "vpn", "web", "portal"],
-    "platformDnsRecords": ["git", "drive", "vpn", "db.homelab", "cloud", "portal", "@", "broker.homelab"],
+    "platformDnsRecords": ["git", "drive", "mqtt", "broker", "vpn", "db.homelab", "cloud", "portal", "@"],
     "platformSettingsSections": ["autonomy", "backup", "quotas"],
     "sharedServicesDeclared": [],
     "transitKeysDeclared": false,

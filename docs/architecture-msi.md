@@ -149,8 +149,9 @@ service **MiniCloud Message Broker** sont des comptes par utilisateur MiniCloud
 actif : leur mot de passe est généré par le control plane, chiffré dans le
 coffre (`secret://shared-services/broker/accounts/{tenantUid}/{principalUid}/password`),
 révélé/roté via le portail et jamais injecté comme identité MSI. La console est
-exposée sur `broker.<domain>` et les appels `messaging-admin` reçoivent le mot
-de passe uniquement par variable d'environnement/stdin.
+exposée sur `broker.<domain>` et les commandes `artemis user` reçoivent le mot
+de passe via stdin/environnement (fichier d'arguments privé éphémère dans le
+conteneur, jamais dans l'argv du processus hôte).
 
 ## 6. Références de code
 
