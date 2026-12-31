@@ -623,7 +623,7 @@ enregistre le handler `directory-sync-shared` :
   alias d'hôte `files` n'est conservé. Le panneau expose copie/QR et un guide
   de connexion (web/WebDAV/clients).
 
-## MiniCloud Message Broker (console Artemis)
+## MiniCloud Message Broker (Console Artemis)
 
 Le service plateforme `broker` est nommé **MiniCloud Message Broker** dans le
 portail et l'API (`GET /api/v1/platform/services`). Il expose la console web
