@@ -58,9 +58,14 @@ sessions HttpOnly, CSRF sur les mutations). Le sélecteur **Thème** de la barre
 supérieure propose `Sombre`, `Clair` et `Auto` (défaut `Sombre`, préférence
 persistée dans `localStorage["minicloud.theme"]`, appliquée avant le rendu sans
 flash). Les boutons d'accès aux services sont uniformisés en
-`Ouvrir MiniCloud <service>` ; `Ouvrir MiniCloud Meet` ouvre l'écran des
-réunions `/platform/services?service=meet` et `Ouvrir MiniCloud Message Broker`
-ouvre la console Artemis.
+`Ouvrir MiniCloud <service>` ; `Ouvrir MiniCloud Meet` ouvre (ou ramène et
+focalise) l'écran des réunions `/platform/services?service=meet` et les relais
+Drive/Git ouvrent l'application via SSO OIDC automatique. Les panneaux simples
+Chat/Broker proposent copie, QR pertinents et guides « Comment l'utiliser / me
+connecter » ; les liens **Administration Snikket** et **Administration Artemis**
+sont réservés aux admins et autorisés côté serveur. L'écran **Coffres & clés**
+unifie tous les KeyVaults ; le plan logique d'architecture suit le thème
+clair/sombre.
 
 Sept espaces principaux (la barre latérale en expose sept ; plusieurs écrans
 sont accessibles par URL directe ou bouton contextuel) :
@@ -75,8 +80,14 @@ sont accessibles par URL directe ou bouton contextuel) :
    et resource groups (`/organization/projects`).
 4. **Identité** : utilisateurs, groupes, applications OIDC, rôles
    applicatifs/mappings, rôles & attributions, identités managées.
-5. **Coffre** : secret sets utilisateur (`/vault`) avec création/édition,
-   révélation, rotation de clé et historique.
+5. **Coffres & clés** : écran unifié (`/vault`) listant tous les KeyVaults
+   (plateforme, ressources et internes) avec type/source, compteurs
+   secrets/clés/certificats, version et lien ressource. La fiche coffre expose
+   les onglets **Secrets**, **Clés**, **Certificats**, **Historique** et
+   **Accès** ; création, révélation, rotation et suppression suivent les
+   permissions `vault/read`, `vault/write` et `vault/reveal`. Les valeurs ne
+   sont jamais listées : seule la révélation explicite les affiche via
+   `SecretReveal`. L'ancien alias `/vault/sets` reste compatible.
 6. **Plateforme** : services communs et partagés, panneau **Jobs récurrents**
    (statut, dernière erreur, prochaine exécution, déclenchement manuel),
    réglages versionnés, activité/audit (`/platform/services`,
@@ -104,7 +115,7 @@ Galerie :
 | Documentation API `/api/docs` | `screenshots/minicloud-api-docs.png` |
 | Messagerie & DNS | `screenshots/minicloud-platform-messaging-dns.png` |
 | Réglages (`autonomy`, `quotas`) | `screenshots/minicloud-settings.png`, `screenshots/minicloud-settings-autonomy.png`, `screenshots/minicloud-settings-quotas.png` |
-| Coffre natif | `screenshots/minicloud-vault.png` |
+| Coffres & clés (capture antérieure) | `screenshots/minicloud-vault.png` |
 | Activité | `screenshots/minicloud-activity.png` |
 | Mobile | `screenshots/minicloud-mobile.png` |
 | Bases de données du control plane (6 modes) | `screenshots/minicloud-database-modes.png` |
@@ -155,7 +166,7 @@ minicloudctl resource secret reveal <vaultUid> demo-api
 auditées. Les valeurs de secrets ne sont jamais incluses dans les sorties de
 ressources.
 
-### Coffre natif (`minicloudctl vault`)
+### Coffres & clés unifiés (`minicloudctl vault`)
 
 ```bash
 minicloudctl vault list --output table
@@ -170,11 +181,18 @@ minicloudctl vault history <uid> --output table
 minicloudctl vault delete <uid> --version 3 --yes
 ```
 
-Le coffre utilise AES-256-GCM avec clé dérivée par HKDF-SHA3-256 depuis la clé
-maître MiniCloud, AAD liée au coffre et empreinte de clé stockée, contrôle de
-version optimiste (`--version` / `If-Match`) et historique chiffré des versions.
-Les valeurs ne sont jamais renvoyées par `list`, `show`, `create`, `update` ni
-dans l'audit ; seul `reveal` les déchiffre.
+Les coffres plateforme créés via `minicloudctl vault` sont des KeyVaults du
+dépôt unifié (secrets versionnés chiffrés via `secrets.Service`, clé maître
+MiniCloud, AAD liée au coffre/version, contrôle optimiste `--version`/`If-Match`,
+historique de métadonnées). Les valeurs ne sont jamais renvoyées par `list`,
+`show`, `create`, `update` ni dans l'audit ; seul `reveal` (permission
+`vault/reveal`) les affiche, et le portail passe par `SecretReveal`. `/vault`
+(**Coffres & clés**) liste tous les coffres (plateforme, ressources
+`security/keyvault`, internes `secret://`) via l'inventaire
+`GET /api/v1/tenants/{tenant}/keyvault/vaults` et l'API compatible
+`/api/v1/keyvault/{vault}/secrets|keys|certificates` ; `/vault/sets` reste un
+alias de compatibilité. Les conflits de migration sont consultables via
+`GET .../vault/migration/conflicts` sans valeur.
 
 ### Transit chiffré (`minicloudctl transit`)
 
@@ -415,7 +433,7 @@ provider "minicloud" {
 | `minicloud_application_role` | Rôle applicatif | `client_id/role` |
 | `minicloud_application_role_mapping` | Mapping groupe → rôle applicatif | `client_id/group/role` |
 | `minicloud_vault_secret` | Secret KeyVault (`value` sensible, rotation) | coordonnées de la ressource |
-| `minicloud_vault_set` | Coffre natif versionné (`entries` sensible, `rotation_token`) | UID |
+| `minicloud_vault_set` | Coffre plateforme unifié versionné (`entries` sensible, `rotation_token` ; alias compatible) | UID |
 | `minicloud_transit_key` | Clé transit versionnée (`rotation_token`, `min_encryption_version`) | nom |
 | `minicloud_setting` | Réglage plateforme JSON versionné (`If-Match`, reset au destroy) | section |
 | `minicloud_dns_record` | Enregistrement d'une zone DNS | `project/group/zone/name/type` |

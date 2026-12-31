@@ -155,7 +155,7 @@ rotationnez-le régulièrement et limitez ses rôles.
 - **KeyVault natif** : action `rotate-secret` sur la ressource
   (`minicloudctl resource secret rotate <vaultUid> <nom>`) ; les Container Apps
   qui référencent ce secret sont réconciliés et redémarrés.
-- **Vault sets** : `minicloudctl vault update <uid> ...` puis `minicloudctl vault rotate`.
+- **Coffres plateforme (ex-vault sets, KeyVault unifié)** : `minicloudctl vault update <uid> ...` puis `minicloudctl vault rotate` ; l'écran **Coffres & clés** (`/vault`) affiche aussi les KeyVaults de ressources et les coffres internes.
 - **Transit** : `minicloudctl transit keys rotate <nom>` puis `rewrap` des
   ciphertexts si nécessaire.
 - **Config chiffrée** : `minicloudctl config rotate`.
@@ -248,8 +248,10 @@ les clients utilisent le bundle de confiance (`SSL_CERT_FILE`,
 
 1. Désactiver les principals et révoquer les jetons via
    `POST /identity/{tenantUid}/v1/revoke` ou l'API d'administration.
-2. Faire tourner les secrets (KeyVault, Vault, Transit, mots de passe,
-   certificats) et les secrets de service principal.
+2. Faire tourner les secrets dans le **KeyVault unifié / Coffres & clés**
+   (coffres plateforme, ressources et internes ; alias `/vault/sets`) ou
+   Transit, ainsi que mots de passe, certificats et secrets de service
+   principal.
 3. Auditer `audit list`, les journaux systemd et les accès réseau.
 4. Restaurer si nécessaire depuis une sauvegarde vérifiée.
 5. Appliquer les correctifs et mettre à jour la release.

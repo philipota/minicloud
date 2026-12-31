@@ -1,7 +1,11 @@
 <script lang="ts">
   import { serviceAccessLabel } from "../../serviceAccess";
   import { untrack } from "svelte";
+  import CopyValue from "../CopyValue.svelte";
+  import QrButton from "../QrButton.svelte";
   import SecretReveal from "../SecretReveal.svelte";
+  import ServiceGuide from "../ServiceGuide.svelte";
+  import { resolvePublicUrl } from "../../urlSafety";
   let { ctrl, service }: { ctrl: any; service: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -16,6 +20,17 @@
   const notifyError = $derived(notifyEntry?.error || "");
   const notifyLoading = $derived(!!notifyEntry?.loading);
   const notifyInbox = $derived(app.notifyInbox || null);
+  const notifyEndpoint = $derived(resolvePublicUrl(notifyMe?.endpoint || service?.endpoints?.[0] || "", app.publicOrigin));
+  const notifySsoUrl = $derived(resolvePublicUrl(notifyMe?.ssoUrl || "", app.publicOrigin));
+  const notifyAppPasswordInstance = $derived(resolvePublicUrl(notifyAppPassword?.instance || notifyMe?.endpoint || service?.endpoints?.[0] || "", app.publicOrigin));
+  const notifyGuideContext = $derived({
+    endpoint: notifyEndpoint,
+    ssoUrl: notifySsoUrl,
+    username: notifyMe?.username || "",
+    topic: selectedId === "ntfy" ? (notifyMe?.personalTopic || notifyAppPassword?.personalTopic || "") : "",
+    serviceEndpoint: notifyEndpoint,
+    publicOrigin: app.publicOrigin || "",
+  });
   let notifyTokenLabel = $state("");
   let lastServiceId = "";
 
@@ -91,23 +106,35 @@
         <div class="empty">Chargement de votre accès {service.name}…</div>
       {:else if notifyMe}
         <dl class="kv">
-          <dt>Endpoint</dt><dd class="mono small break">{notifyMe.endpoint || service.endpoints?.[0] || "—"}</dd>
-          <dt>Nom d'utilisateur</dt><dd class="mono small">{notifyMe.username || "—"}</dd>
+          <dt>Endpoint</dt>
+          <dd>
+            {#if notifyEndpoint}
+              <div class="guide-connection">
+                <CopyValue value={notifyEndpoint} label="Endpoint notifications" />
+                <QrButton value={notifyEndpoint} label="Endpoint notifications" />
+              </div>
+            {:else}
+              <span class="small muted">—</span>
+            {/if}
+          </dd>
+          <dt>Nom d'utilisateur</dt><dd><CopyValue value={notifyMe.username || ""} label="Nom d'utilisateur" /></dd>
           <dt>État du compte</dt><dd><span class={`tag ${accountStatusClass(notifyMe.status)}`}>{notifyMe.status || "Inconnu"}</span></dd>
           <dt>SSO MiniCloud Identity</dt>
           <dd>
             {#if notifyMe.ssoSupported && notifyMe.ssoUrl}
               <a class="btn btn-sm btn-primary" href={notifyMe.ssoUrl} target="_blank" rel="noopener noreferrer">{serviceAccessLabel(selectedId)}</a>
-              <div class="small muted mono break" style="margin-top:.35rem">{notifyMe.ssoUrl}</div>
+              {#if notifySsoUrl}
+                <div style="margin-top:.35rem"><CopyValue value={notifySsoUrl} label="Lien SSO" /></div>
+              {/if}
               {#if selectedId === "ntfy"}
-                <div class="small muted" style="margin-top:.35rem">L'accès direct à <code>{notifyMe.endpoint || service.endpoints?.[0] || "ntfy"}</code> ouvre le formulaire local ntfy, qui n'accepte pas les comptes MiniCloud. Utilisez ce bouton SSO : il dépose le jeton dans ce navigateur puis ouvre votre topic personnel.</div>
+                <div class="small muted" style="margin-top:.35rem">L'accès direct à <code>{notifyEndpoint || "ntfy"}</code> ouvre le formulaire local ntfy, qui n'accepte pas les comptes MiniCloud. Utilisez ce bouton SSO : il dépose le jeton dans ce navigateur puis ouvre votre topic personnel.</div>
               {/if}
             {:else}
               <span class="small muted">SSO indisponible.</span>
             {/if}
           </dd>
           {#if selectedId === "ntfy"}
-            <dt>Topic personnel</dt><dd class="mono small break">{notifyMe.personalTopic || "—"}</dd>
+            <dt>Topic personnel</dt><dd><CopyValue value={notifyMe.personalTopic || ""} label="Topic personnel" /></dd>
             <dt>ACL ntfy</dt>
             <dd>
               {#if notifyMe.acl?.length}
@@ -145,11 +172,11 @@
               </div>
               <div class="alert" role="alert" style="margin-bottom:.5rem">Affiché une seule fois — copiez-le maintenant ; il ne sera plus jamais relu. Une nouvelle génération invalide et remplace ce mot de passe.</div>
               <dl class="kv">
-                <dt>Instance</dt><dd class="mono small break">{notifyAppPassword.instance || notifyMe?.endpoint || service.endpoints?.[0] || "—"}</dd>
-                <dt>Nom d'utilisateur</dt><dd class="mono small">{notifyAppPassword.username || notifyMe?.username || "—"}</dd>
+                <dt>Instance</dt><dd><CopyValue value={notifyAppPasswordInstance} label="Instance" /></dd>
+                <dt>Nom d'utilisateur</dt><dd><CopyValue value={notifyAppPassword.username || notifyMe?.username || ""} label="Nom d'utilisateur" /></dd>
                 <dt>Mot de passe</dt><dd><SecretReveal value={notifyAppPassword.password || ""} label="Mot de passe applicatif" onhide={() => actions.clearNotifyAppPassword()} /></dd>
                 {#if notifyAppPassword.personalTopic}
-                  <dt>Topic personnel</dt><dd class="mono small break">{notifyAppPassword.personalTopic}</dd>
+                  <dt>Topic personnel</dt><dd><CopyValue value={notifyAppPassword.personalTopic} label="Topic personnel" /></dd>
                 {/if}
               </dl>
               <div class="row" style="margin-top:.5rem">
@@ -211,6 +238,7 @@
         <p class="small muted" style="margin-top:.75rem">Les secrets des jetons ne sont jamais listés ni mis en cache ; ils ne sont retournés qu'à la création ou à la rotation.</p>
       {/if}
     {/if}
+    <ServiceGuide serviceId={selectedId} context={notifyGuideContext} />
   </div>
 {:else if selectedId === "notify-pool"}
   <div class="panel panel-pad" style="margin-top:1rem">

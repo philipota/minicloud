@@ -21,7 +21,7 @@
 
 <PageHeader eyebrow="Plateforme" title="Activité" description="Opérations et journal d'audit du projet sélectionné." actionLabel={canAction ? "Relancer l'opération en échec" : ""} onaction={canAction ? () => selectedFailed && actions.runFailedOperation(app.selectedOperation) : undefined} actionDisabled={!selectedFailed || app.busy} />
 
-<SectionTabs items={[{"id": "platformServices", "label": "Services MiniCloud", "path": "/platform/services"}, {"id": "vpn", "label": "VPN", "path": "/vpn"}, {"id": "vault", "label": "Coffre", "path": "/vault"}, {"id": "platformMessagingDNS", "label": "Messagerie & DNS", "path": "/platform/messaging-dns"}, {"id": "platformActivity", "label": "Activité", "path": "/platform/activity"}, {"id": "platformSettings", "label": "Réglages", "path": "/platform/settings"}]} active="platformActivity" onselect={(path) => actions.navigate(path)} />
+<SectionTabs items={[{"id": "platformServices", "label": "Services MiniCloud", "path": "/platform/services"}, {"id": "vpn", "label": "VPN", "path": "/vpn"}, {"id": "vault", "label": "Coffres & clés", "path": "/vault"}, {"id": "platformMessagingDNS", "label": "Messagerie & DNS", "path": "/platform/messaging-dns"}, {"id": "platformActivity", "label": "Activité", "path": "/platform/activity"}, {"id": "platformSettings", "label": "Réglages", "path": "/platform/settings"}]} active="platformActivity" onselect={(path) => actions.navigate(path)} />
 
 <section class="panel panel-pad">
   <div class="row mb-2">

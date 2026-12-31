@@ -438,6 +438,7 @@ type Application struct {
 	RedirectURIs       []string `json:"redirectUris"`
 	Scopes             []string `json:"scopes"`
 	ClientCertificate  string   `json:"clientCertificate,omitempty"`
+	RequiredPermission string   `json:"requiredPermission,omitempty"`
 }
 
 type ApplicationCreated struct {
@@ -460,6 +461,9 @@ func (c *Client) CreateApplication(ctx context.Context, tenant string, app Appli
 	body := map[string]any{"name": app.Name, "public": app.Public, "trusted": app.Trusted, "redirectUris": app.RedirectURIs, "scopes": app.Scopes}
 	if strings.TrimSpace(app.ClientCertificate) != "" {
 		body["clientCertificate"] = app.ClientCertificate
+	}
+	if strings.TrimSpace(app.RequiredPermission) != "" {
+		body["requiredPermission"] = app.RequiredPermission
 	}
 	_, _, err := c.do(ctx, http.MethodPost, "/api/v1/tenants/"+url.PathEscape(tenant)+"/applications", body, nil, &out)
 	return out, err

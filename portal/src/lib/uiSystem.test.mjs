@@ -408,10 +408,10 @@ test("Secret form state is cleared on close/cancel and KeyVault secret value is 
   assert.ok(detail.includes("put-secret"), "ResourceDetail must special-case the KeyVault put-secret action");
 
   const vault = read("./screens/VaultScreen.svelte");
-  const vaultClose = vault.slice(vault.indexOf("function closeEdit()"), vault.indexOf("</script>"));
-  assert.ok(vaultClose.includes('editEntries = [{ key: "", value: "" }]'), "closing the edit drawer must clear editEntries");
-  assert.ok(vaultClose.includes('editEntriesOriginal = ""'), "closing the edit drawer must clear editEntriesOriginal");
-  assert.ok(vault.includes("onclose={closeEdit}") && vault.includes("onclick={closeEdit}"), "edit drawer close/cancel must call closeEdit");
+  const vaultClose = vault.slice(vault.indexOf("function closeSecret()"), vault.indexOf("async function submitSecret()"));
+  assert.ok(vaultClose.includes('secretValue = ""'), "closing the secret drawer must clear secretValue");
+  assert.ok(vaultClose.includes('secretName = ""'), "closing the secret drawer must clear secretName");
+  assert.ok(vault.includes("onclose={closeSecret}") && vault.includes("onclick={closeSecret}"), "secret drawer close/cancel must call closeSecret");
 
   const meet = read("./components/service-detail/MeetServicePanel.svelte");
   assert.ok(meet.includes('meetingPassword = ""'), "Meet create success must clear meetingPassword");
@@ -431,7 +431,7 @@ test("Meet moderator link uses the fragment form and is copied as a secret", () 
   assert.ok(meet.includes("moderatorUrl"), "Meet panel must render the server moderator fragment link");
   assert.ok(!meet.includes("?jwt="), "Meet panel must never build a ?jwt= query link");
   assert.ok(meet.includes('actions.copy(app.createdMeeting.moderatorUrl, "Lien modérateur", true)'), "moderator link, which embeds the JWT fragment, must be copied as a secret (clipboard overwrite)");
-  assert.ok(!meet.includes('actions.copy(app.createdMeeting.joinUrl, "Lien de réunion", true)'), "the guest join link carries no secret and must not be treated as one");
+  assert.ok(!meet.includes('CopyValue value={createdJoinUrl} label="Lien invité" secret'), "the guest join link carries no secret and must not be treated as one");
 
   const access = read("./serviceAccess.ts");
   assert.ok(!access.includes("?jwt="), "serviceAccess must never synthesize a ?jwt= query link");
@@ -442,11 +442,12 @@ test("Meet access buttons navigate to the service detail screen while preserving
   const services = read("./screens/PlatformServicesScreen.svelte");
   for (const source of [panel, services]) {
     assert.ok(source.includes('item.target.kind === "route"'), "service card must handle route targets");
-    assert.ok(source.includes("actions.navigate(item.target.route)"), "route targets must navigate in-app");
+    assert.ok(source.includes("navigateServiceTarget(actions, item.target)"), "route targets must navigate or focus the current target in-app");
+    assert.ok(!source.includes("actions.navigate(item.target.route)"), "route targets must not use a silent same-route no-op");
   }
   assert.ok(panel.includes('item.target.kind === "link"'), "link targets must remain anchors");
   const meet = read("./components/service-detail/MeetServicePanel.svelte");
-  assert.ok(meet.includes("actions.copy(app.createdMeeting.joinUrl"), "Meet panel must keep the guest invitation link");
+  assert.ok(meet.includes("CopyValue value={createdJoinUrl}") && meet.includes("app.createdMeeting.joinUrl"), "Meet panel must keep the guest invitation link via CopyValue");
   assert.ok(meet.includes("href={app.createdMeeting.moderatorUrl}"), "Meet panel must keep the moderator link");
   const detail = read("./screens/PlatformServiceDetailScreen.svelte");
   assert.ok(detail.includes("<MeetServicePanel"), "PlatformServiceDetailScreen must render MeetServicePanel for the route target");

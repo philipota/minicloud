@@ -18,6 +18,18 @@ import (
 	"github.com/philipota/minicloud/internal/store"
 )
 
+// UnifiedStore is the optional KeyVault-backed storage layer used by
+// secrets.Service. When configured, high-level Put/Reveal/Rotate/Delete calls
+// route through the unified KeyVault repository so every ref is versioned and
+// tracked by the canonical vault model. The encryption primitives and *Direct
+// methods always operate on the central encrypted rows.
+type UnifiedStore interface {
+	PutSecretRef(ctx context.Context, tenantUID, scopeUID, ref string, plaintext []byte) (domain.Secret, error)
+	RevealSecretRef(ctx context.Context, tenantUID, ref string) ([]byte, error)
+	RotateSecretRef(ctx context.Context, tenantUID, ref string, plaintext []byte) (domain.Secret, error)
+	DeleteSecretRef(ctx context.Context, tenantUID, ref string) error
+}
+
 // Service encrypts secret values with a versioned master-key keyring and binds
 // each ciphertext to its tenant, ref and version via AAD so a record cannot be
 // replayed under another identity.
@@ -25,6 +37,31 @@ type Service struct {
 	store *store.Store
 	kr    *Keyring
 	mu    sync.RWMutex
+
+	unifiedMu sync.RWMutex
+	unified   UnifiedStore
+}
+
+// SetUnifiedStore wires the canonical KeyVault repository as the storage layer
+// for high-level secret operations. Passing nil restores direct central-row
+// behavior.
+func (s *Service) SetUnifiedStore(u UnifiedStore) {
+	if s == nil {
+		return
+	}
+	s.unifiedMu.Lock()
+	s.unified = u
+	s.unifiedMu.Unlock()
+}
+
+func (s *Service) unifiedStore() UnifiedStore {
+	if s == nil {
+		return nil
+	}
+	s.unifiedMu.RLock()
+	u := s.unified
+	s.unifiedMu.RUnlock()
+	return u
 }
 
 func LoadOrCreateKey(path string) ([]byte, error) {
@@ -161,6 +198,15 @@ func (s *Service) openRow(sec domain.Secret) ([]byte, error) {
 }
 
 func (s *Service) Put(ctx context.Context, tenantUID, scopeUID, ref string, plaintext []byte) (domain.Secret, error) {
+	if u := s.unifiedStore(); u != nil {
+		return u.PutSecretRef(ctx, tenantUID, scopeUID, ref, plaintext)
+	}
+	return s.PutDirect(ctx, tenantUID, scopeUID, ref, plaintext)
+}
+
+// PutDirect writes a central encrypted row without routing through the
+// unified KeyVault repository. It is used by the repository itself.
+func (s *Service) PutDirect(ctx context.Context, tenantUID, scopeUID, ref string, plaintext []byte) (domain.Secret, error) {
 	uid, err := domain.NewUID()
 	if err != nil {
 		return domain.Secret{}, err
@@ -179,6 +225,14 @@ func (s *Service) Put(ctx context.Context, tenantUID, scopeUID, ref string, plai
 }
 
 func (s *Service) Reveal(ctx context.Context, tenantUID, ref string) ([]byte, error) {
+	if u := s.unifiedStore(); u != nil {
+		return u.RevealSecretRef(ctx, tenantUID, ref)
+	}
+	return s.RevealDirect(ctx, tenantUID, ref)
+}
+
+// RevealDirect reads a central encrypted row directly.
+func (s *Service) RevealDirect(ctx context.Context, tenantUID, ref string) ([]byte, error) {
 	sec, err := s.store.GetSecretForTenant(ctx, tenantUID, ref)
 	if err != nil {
 		return nil, err
@@ -208,6 +262,14 @@ func (s *Service) RevealVersion(ctx context.Context, tenantUID, ref, version str
 }
 
 func (s *Service) Rotate(ctx context.Context, tenantUID, ref string, plaintext []byte) (domain.Secret, error) {
+	if u := s.unifiedStore(); u != nil {
+		return u.RotateSecretRef(ctx, tenantUID, ref, plaintext)
+	}
+	return s.RotateDirect(ctx, tenantUID, ref, plaintext)
+}
+
+// RotateDirect rotates a central encrypted row directly.
+func (s *Service) RotateDirect(ctx context.Context, tenantUID, ref string, plaintext []byte) (domain.Secret, error) {
 	existing, err := s.store.GetSecretForTenant(ctx, tenantUID, ref)
 	if err != nil {
 		return domain.Secret{}, err
@@ -226,6 +288,14 @@ func (s *Service) Rotate(ctx context.Context, tenantUID, ref string, plaintext [
 }
 
 func (s *Service) Delete(ctx context.Context, tenantUID, ref string) error {
+	if u := s.unifiedStore(); u != nil {
+		return u.DeleteSecretRef(ctx, tenantUID, ref)
+	}
+	return s.DeleteDirect(ctx, tenantUID, ref)
+}
+
+// DeleteDirect deletes a central encrypted row directly.
+func (s *Service) DeleteDirect(ctx context.Context, tenantUID, ref string) error {
 	if err := s.store.DeleteSecretForTenant(ctx, tenantUID, ref); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}

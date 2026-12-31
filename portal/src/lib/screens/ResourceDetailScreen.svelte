@@ -8,6 +8,7 @@
   import StatusTag from "../components/StatusTag.svelte";
   import ServiceAccessPanel from "../components/ServiceAccessPanel.svelte";
   import SecretReveal from "../components/SecretReveal.svelte";
+  import VaultScreen from "./VaultScreen.svelte";
   import { sharedServiceForResource } from "../serviceAccess";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -28,14 +29,15 @@
 
   const r = $derived(app.selectedResource);
   const resourceServiceId = $derived(sharedServiceForResource(r));
-  const tabs = [
+  const isKeyVault = $derived(r?.provider === "security" && r?.type === "keyvault");
+  const tabs = $derived([
     { id: "overview", label: "Vue d'ensemble", path: "overview" },
     { id: "actions", label: "Actions", path: "actions" },
-    { id: "secrets", label: "Secrets", path: "secrets" },
+    { id: "secrets", label: isKeyVault ? "Coffres & clés" : "Secrets", path: "secrets" },
     { id: "credentials", label: "Credentials DB", path: "credentials" },
     { id: "identity", label: "Accès & identité", path: "identity" },
     { id: "activity", label: "Activité", path: "activity" },
-  ];
+  ]);
   const service = $derived((app.catalog || []).find((rt: any) => rt.provider === r?.provider && rt.kind === r?.type));
   const resourceActions = $derived(service?.actions || []);
   const secretNames = $derived(Object.keys(r?.secretRefs || {}));
@@ -101,6 +103,7 @@
     <details class="detail-menu">
       <summary class="btn btn-sm" aria-label="Actions secondaires">Plus</summary>
       <div class="menu-panel" role="menu">
+        {#if isKeyVault}<button class="btn btn-sm" role="menuitem" onclick={() => actions.navigate(`/vault/${encodeURIComponent(r.uid)}`)}>Ouvrir dans Coffres & clés</button>{/if}
         <button class="btn btn-sm" role="menuitem" onclick={() => actions.downloadTerraform(actions.resourcePath(r) + "/terraform", `minicloud-${r.name}.tf`)}>Télécharger Terraform</button>
         {#if canDelete}<button class="btn btn-danger btn-sm" role="menuitem" onclick={() => actions.confirmDeleteResource(r)}>Supprimer la ressource</button>{/if}
       </div>
@@ -159,23 +162,27 @@
       {/if}
     </section>
   {:else if app.resourceTab === "secrets"}
-    <section class="panel panel-pad">
-      <h2>Secrets</h2>
-      {#if !secretNames.length}<div class="empty">Aucun secret référencé pour cette ressource.</div>
-      {:else}
-        <div class="stack">
-          {#each secretNames as secret}
-            <div class="row justify-between list-row">
-              <div class="min-w-0"><strong class="mono break">{secret}</strong>{#if app.reveal[r.uid + ":" + secret] !== undefined}<SecretReveal value={app.reveal[r.uid + ":" + secret]} onhide={() => actions.hideSecret(r.uid + ":" + secret)} />{/if}</div>
-              <div class="actions-row">
-                {#if canReveal}<button class="btn btn-sm" onclick={() => actions.revealSecret(r, secret)}>Révéler</button>{/if}
-                {#if canAction}<button class="btn btn-sm" onclick={() => actions.askConfirm("Rotationner le secret", `Rotationner le secret ${secret} pour ${r.name} ? L'ancienne valeur ne sera plus valide.`, () => actions.rotateSecret(r, secret), "Rotationner")}>Rotation</button>{/if}
+    {#if isKeyVault}
+      <VaultScreen {ctrl} vaultUid={r.uid} embedded />
+    {:else}
+      <section class="panel panel-pad">
+        <h2>Secrets</h2>
+        {#if !secretNames.length}<div class="empty">Aucun secret référencé pour cette ressource.</div>
+        {:else}
+          <div class="stack">
+            {#each secretNames as secret}
+              <div class="row justify-between list-row">
+                <div class="min-w-0"><strong class="mono break">{secret}</strong>{#if app.reveal[r.uid + ":" + secret] !== undefined}<SecretReveal value={app.reveal[r.uid + ":" + secret]} onhide={() => actions.hideSecret(r.uid + ":" + secret)} />{/if}</div>
+                <div class="actions-row">
+                  {#if canReveal}<button class="btn btn-sm" onclick={() => actions.revealSecret(r, secret)}>Révéler</button>{/if}
+                  {#if canAction}<button class="btn btn-sm" onclick={() => actions.askConfirm("Rotationner le secret", `Rotationner le secret ${secret} pour ${r.name} ? L'ancienne valeur ne sera plus valide.`, () => actions.rotateSecret(r, secret), "Rotationner")}>Rotation</button>{/if}
+                </div>
               </div>
-            </div>
-          {/each}
-        </div>
-      {/if}
-    </section>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {/if}
   {:else if app.resourceTab === "credentials"}
     <section class="panel panel-pad">
       <div class="section-head">

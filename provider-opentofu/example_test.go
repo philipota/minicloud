@@ -120,7 +120,9 @@ func TestHomelabExampleDeclarativeHCL(t *testing.T) {
 	}
 	for _, want := range []string{
 		`resource "minicloud_dns_record" "drive"`,
-		`redirect_uris = ["https://drive.${var.domain}/api/auth/oidc/callback"]`,
+		`https://drive.${var.domain}/api/auth/oidc/callback`,
+		`required_permission = "shared/git/use"`,
+		`required_permission = "shared/drive/use"`,
 		`"drive.${var.domain}"`,
 		`name = "drive", quotaGb = 20`,
 		`resource "minicloud_dns_record" "mqtt"`,

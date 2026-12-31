@@ -31,6 +31,8 @@ const (
 	FieldScopes = "scopes"
 	// FieldTrusted holds the string denoting the trusted field in the database.
 	FieldTrusted = "trusted"
+	// FieldRequiredPermission holds the string denoting the required_permission field in the database.
+	FieldRequiredPermission = "required_permission"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// FieldUpdatedAt holds the string denoting the updated_at field in the database.
@@ -52,6 +54,7 @@ var Columns = []string{
 	FieldRedirectUris,
 	FieldScopes,
 	FieldTrusted,
+	FieldRequiredPermission,
 	FieldCreatedAt,
 	FieldUpdatedAt,
 }
@@ -87,6 +90,10 @@ var (
 	DefaultClientCertificate string
 	// DefaultTrusted holds the default value on creation for the "trusted" field.
 	DefaultTrusted bool
+	// DefaultRequiredPermission holds the default value on creation for the "required_permission" field.
+	DefaultRequiredPermission string
+	// RequiredPermissionValidator is a validator for the "required_permission" field. It is called by the builders before save.
+	RequiredPermissionValidator func(string) error
 )
 
 // OrderOption defines the ordering options for the OAuthClient queries.
@@ -135,6 +142,11 @@ func ByClientCertificate(opts ...sql.OrderTermOption) OrderOption {
 // ByTrusted orders the results by the trusted field.
 func ByTrusted(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldTrusted, opts...).ToFunc()
+}
+
+// ByRequiredPermission orders the results by the required_permission field.
+func ByRequiredPermission(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRequiredPermission, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.

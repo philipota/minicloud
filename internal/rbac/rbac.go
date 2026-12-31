@@ -28,6 +28,7 @@ const (
 	ActionTransitEncrypt          Action = "transit/encrypt"
 	ActionTransitDecrypt          Action = "transit/decrypt"
 	ActionSharedChatUse           Action = "shared/chat/use"
+	ActionSharedChatAdmin         Action = "shared/chat/admin"
 	ActionSharedMeetCreate        Action = "shared/meet/create"
 	ActionSharedDriveUse          Action = "shared/drive/use"
 	ActionSharedVPNConnect        Action = "shared/vpn/connect"
@@ -35,6 +36,7 @@ const (
 	ActionSharedNotifyUse         Action = "shared/notify/use"
 	ActionSharedDBStudioUse       Action = "shared/dbstudio/use"
 	ActionSharedBrokerUse         Action = "shared/broker/use"
+	ActionSharedBrokerAdmin       Action = "shared/broker/admin"
 	ActionDatabasesRead           Action = "databases/read"
 	ActionCredentialsIssue        Action = "credentials/issue"
 )
@@ -45,8 +47,8 @@ var AllActions = []Action{
 	ActionServicePrincipalsManage, ActionQuotasRead, ActionSettingsRead, ActionSettingsManage,
 	ActionProvidersManage, ActionBackupsManage, ActionVaultRead, ActionVaultWrite, ActionVaultReveal,
 	ActionTransitRead, ActionTransitWrite, ActionTransitEncrypt, ActionTransitDecrypt,
-	ActionSharedChatUse, ActionSharedMeetCreate, ActionSharedDriveUse, ActionSharedVPNConnect,
-	ActionSharedGitUse, ActionSharedNotifyUse, ActionSharedDBStudioUse, ActionSharedBrokerUse, ActionDatabasesRead, ActionCredentialsIssue,
+	ActionSharedChatUse, ActionSharedChatAdmin, ActionSharedMeetCreate, ActionSharedDriveUse, ActionSharedVPNConnect,
+	ActionSharedGitUse, ActionSharedNotifyUse, ActionSharedDBStudioUse, ActionSharedBrokerUse, ActionSharedBrokerAdmin, ActionDatabasesRead, ActionCredentialsIssue,
 }
 
 var BuiltInRoles = map[string][]Action{
@@ -80,7 +82,8 @@ func ValidRole(role string) bool { _, ok := BuiltInRoles[role]; return ok }
 func IsForbiddenForManagedIdentity(action Action) bool {
 	switch action {
 	case ActionRBACManage, ActionProvidersManage, ActionServicePrincipalsManage, ActionSettingsManage,
-		ActionBackupsManage, ActionSecretsReveal, ActionResourcesDelete, ActionLocksManage:
+		ActionBackupsManage, ActionSecretsReveal, ActionResourcesDelete, ActionLocksManage,
+		ActionSharedChatAdmin, ActionSharedBrokerAdmin:
 		return true
 	default:
 		return false

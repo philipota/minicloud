@@ -266,6 +266,22 @@ func New(cfg Config, deps Deps) (*Server, error) {
 	if err := s.SyncManagedIdentityCertificates(context.Background()); err != nil {
 		return nil, err
 	}
+	if deps.Store != nil && deps.Secrets != nil {
+		// Initialize the canonical unified KeyVault repository eagerly and wire
+		// secrets.Service to it so providers, projection and secret-sync all use
+		// the same versioned vault storage from the first request. Legacy vault
+		// sets are migrated first so their entries are already unified when the
+		// secret ref migration runs.
+		if deps.Vault != nil {
+			if err := deps.Vault.Migrate(context.Background()); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := s.ensureKeyVaultRepo(); err != nil {
+			return nil, err
+		}
+		s.auditKeyVaultMigrationConflicts(context.Background())
+	}
 	return s, nil
 }
 func (s *Server) Handler() http.Handler {
@@ -530,6 +546,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/vault/sets/{uid}/reveal", s.auth(s.handleVaultReveal))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/vault/sets/{uid}/rotate", s.auth(s.handleVaultRotate))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/vault/sets/{uid}/versions", s.auth(s.handleVaultVersions))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/vault/migration/conflicts", s.auth(s.handleVaultMigrationConflicts))
+	for _, prefix := range []string{"/api/v1/tenants/{tenant}/keyvault/vaults", "/api/v1/tenants/{tenant}/vault/vaults"} {
+		s.mux.HandleFunc("GET "+prefix, s.auth(s.handleKeyVaultInventoryList))
+		s.mux.HandleFunc("GET "+prefix+"/{uid}", s.auth(s.handleKeyVaultInventoryGet))
+		s.mux.HandleFunc("GET "+prefix+"/{uid}/versions", s.auth(s.handleKeyVaultInventoryVersions))
+	}
 	for _, prefix := range []string{"/api/v1/keyvault", "/api/v1/vault"} {
 		for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodPatch, http.MethodDelete} {
 			s.mux.HandleFunc(method+" "+prefix+"/{vault}/{rest...}", s.auth(s.handleKeyVault))
@@ -597,8 +619,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/{service}/tokens/{id}/rotate", s.auth(s.handleSharedNotifyTokenRotate))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/access", s.auth(s.handleSharedServicesAccess))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/notify/inbox", s.auth(s.handleTenantNotifyInbox))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/chat/me", s.auth(s.handleSharedChatMe))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/chat/credential", s.auth(s.handleSharedChatCredential))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/chat/sso", s.auth(s.handleSharedChatSSO))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/chat/admin", s.auth(s.handleSharedChatAdmin))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/drive/sso", s.auth(s.handleSharedDriveSSO))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/git/sso", s.auth(s.handleSharedGitSSO))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/{service}/application-password", s.auth(s.handleSharedApplicationPassword))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/broker/me", s.auth(s.handleSharedBrokerMe))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/broker/credential", s.auth(s.handleSharedBrokerReveal))
@@ -750,6 +776,12 @@ func openAPIExtraPaths() map[string][]string {
 		"/api/v1/keyvault/{vault}/certificates/{name}":               {http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete},
 		"/api/v1/keyvault/{vault}/certificates/{name}/versions":      {http.MethodGet},
 		"/api/v1/keyvault/{vault}/certificates/{name}/policy":        {http.MethodGet, http.MethodPut, http.MethodPatch},
+		"/api/v1/tenants/{tenant}/keyvault/vaults":                   {http.MethodGet},
+		"/api/v1/tenants/{tenant}/keyvault/vaults/{uid}":             {http.MethodGet},
+		"/api/v1/tenants/{tenant}/keyvault/vaults/{uid}/versions":    {http.MethodGet},
+		"/api/v1/tenants/{tenant}/vault/vaults":                      {http.MethodGet},
+		"/api/v1/tenants/{tenant}/vault/vaults/{uid}":                {http.MethodGet},
+		"/api/v1/tenants/{tenant}/vault/vaults/{uid}/versions":       {http.MethodGet},
 		"/api/v1/storage/objects/{path...}":                          {http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodDelete},
 		"/api/v1/storage/blob/{path...}":                             {http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodDelete},
 		"/api/v1/storage/{path...}":                                  {http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodDelete},

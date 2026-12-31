@@ -84,6 +84,10 @@ plans, capacités et schémas de `spec`.
 
 ![Séquence d'une requête de bout en bout : authentification, autorisation, traitement et réconciliation asynchrone](assets/diagrams/request-flow.svg)
 
+Les schémas Mermaid interactifs (architecture globale, flux requête, identité
+et groupes, comptes partagés, KeyVault/projection et patrons par service) sont
+regroupés dans [Patrons d'intégration et schémas ops/dev](architecture-patterns.md).
+
 Points clés :
 
 - **Authentification** : jeton opaque émis par `/api/v1/auth/token` (service
@@ -119,7 +123,21 @@ Chaque tenant dispose d'une autorité OIDC intégrée :
 - utilisateurs locaux, groupes, rôles applicatifs, mappings de groupes vers
   rôles, consentement, sessions HttpOnly, CSRF, MFA TOTP et codes de
   récupération ;
-- identités managées système/user-assigned et credentials fédérés OIDC.
+- identités managées système/user-assigned et credentials fédérés OIDC ;
+- **groupes = seule unité d'affectation** : le groupe `admins` reçoit le rôle
+  plateforme `owner` et un rôle applicatif `admin` sur chaque application
+  intégrée (admin global), tandis que le groupe `users` n'a aucun accès partagé
+  par défaut ; les groupes de service (`chat-users`, `meet-users`,
+  `drive-users`, `git-users`, `notify-users`, `vpn-users`, `dbstudio-users`,
+  `broker-users`) portent les permissions et rôles de leur service ;
+- **double porte d'entrée** : les permissions RBAC plateforme contrôlent le
+  portail et l'API ; les rôles applicatifs sont émis dans le claim OIDC
+  `roles`, et une application peut déclarer `requiredPermission` pour que
+  `/identity/{tenantUid}/v1/authorize` refuse `access_denied` même sur une URL
+  directe si le droit a été retiré ;
+- les liens d'administration de service (Snikket, Artemis) sont autorisés côté
+  serveur et rendus uniquement aux rôles admin d'application ; les services
+  standards utilisent l'interface simple MiniCloud.
 
 ### Managed Identity dans un pod
 
@@ -151,8 +169,8 @@ et la séquence complète d'émission/utilisation des jetons.
 | Mécanisme | Usage | Clé / protection |
 | --- | --- | --- |
 | `secrets.key` | clé maître du control plane | fichier `0600` dans le state-dir |
-| KeyVault natif | secrets versionnés par vault de ressource | AES-GCM, valeurs jamais réexposées dans les sorties |
-| Vault sets | coffre structuré utilisateur | AES-256-GCM, clé HKDF-SHA3-256, AAD contextuelle, versions |
+| KeyVault unifié | **tous** les coffres : plateforme (ex-`/vault/sets`), ressources `security/keyvault`, coffres internes `secret://` ; secrets/clés/certificats versionnés, API Azure-compatible et alias `/vault/sets` | chiffrement central via `secrets.Service`/clé maître, AAD liée au coffre/version, historique, RBAC par coffre, audit sans valeur, valeurs jamais listées |
+| Projection `secret-sync` | secrets fichiers des workloads et secrets env-only | fichiers `/run/minicloud/secrets/...` atomiques ou Podman secrets `type=env`, côté env-only redémarrage |
 | Transit | chiffrement/déchiffrement applicatif | clés versionnées AES/ChaCha, AAD, rotation, rewrap |
 | Enveloppe PQ | fichiers chiffrés multi-destinataires et signatures | hybride X25519 + ML-KEM-768, ML-DSA-65 |
 | Config encryption | champs JSON/dotenv/YAML | marqueurs `ENC[MC1,...]`, clé chiffrée age scrypt |
@@ -220,8 +238,18 @@ et la séquence complète d'émission/utilisation des jetons.
 - SPA SvelteKit statique servie par `minicloudd`, avec session HttpOnly/CSRF et
   authentification MiniCloud Identity ou service principal.
 - Surfaces principales : accueil, ressources, architecture logique et vue
-  cloud, organisation, identité & accès, coffre, services, messagerie & DNS,
-  réglages, activité.
+  cloud, organisation, identité & accès, **Coffres & clés** unifié (`/vault`),
+  services, messagerie & DNS, réglages, activité.
+- **Coffres & clés** affiche tous les KeyVaults (plateforme, ressources,
+  internes) dans une seule liste avec onglets Secrets, Clés, Certificats,
+  Historique et Accès ; les valeurs passent par une révélation autorisée
+  `SecretReveal` et les listes/l'audit n'en contiennent jamais.
+- **Interfaces simples** Chat et Broker : état, identité, points de connexion,
+  copie (`CopyValue`), QR pertinents (`QrButton`, jamais pour les secrets par
+  défaut) et guides « Comment l'utiliser / me connecter » ; liens
+  d'administration réservés aux admins.
+- Le **Plan logique** d'architecture utilise des tokens sémantiques clair/sombre
+  (contraste vérifié par tests) ; le thème par défaut reste sombre.
 - Les mêmes actions et RBAC que l'API/CLI ; le portail n'accède jamais
   directement aux backends ni aux secrets en clair.
 

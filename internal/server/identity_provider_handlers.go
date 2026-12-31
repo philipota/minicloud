@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"html/template"
@@ -413,6 +414,22 @@ func redirectWithOAuthError(redirectURI, code, state string) (string, error) {
 	return u.String(), nil
 }
 
+// oidcRequiredPermissionAllowed evaluates an application's requiredPermission
+// against the user's current effective RBAC grants (direct, group and custom
+// role assignments). Applications without a requirement and non-user
+// principals keep their existing behavior.
+func (s *Server) oidcRequiredPermissionAllowed(ctx context.Context, ten domain.Tenant, client domain.OAuthClient, principal auth.Principal) bool {
+	required := strings.TrimSpace(client.RequiredPermission)
+	if required == "" || principal.Kind != "user" {
+		return true
+	}
+	if principal.TenantUID != "" && principal.TenantUID != ten.UID {
+		return false
+	}
+	principal.TenantUID = ten.UID
+	return s.loadAuthz(ctx, principal).can(rbac.Action(required), rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID})
+}
+
 func (s *Server) handleIdentityAuthorize(w http.ResponseWriter, r *http.Request) {
 	ten, ok := s.identityTenant(w, r)
 	if !ok {
@@ -482,6 +499,17 @@ func (s *Server) handleIdentityAuthorize(w http.ResponseWriter, r *http.Request)
 		return false
 	}
 	issueOrConsent := func(principal auth.Principal) {
+		if !s.oidcRequiredPermissionAllowed(r.Context(), ten, client, principal) {
+			loc, err := redirectWithOAuthError(redirectURI, "access_denied", state)
+			if err != nil {
+				http.Error(w, "redirect_uri invalide", http.StatusBadRequest)
+				return
+			}
+			// loc est construit par redirectWithOAuthError sur le redirect_uri validé du client.
+			// nosemgrep: go.lang.security.injection.open-redirect.open-redirect
+			http.Redirect(w, r, loc, http.StatusFound)
+			return
+		}
 		consentAction := ""
 		if r.Method == http.MethodPost {
 			consentAction = strings.TrimSpace(r.PostFormValue("consent_action"))
@@ -747,11 +775,15 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "invalid_grant", err.Error(), nil)
 			return
 		}
+		if !s.oidcRequiredPermissionAllowed(r.Context(), ten, client, item.Principal) {
+			writeErr(w, 400, "invalid_grant", "permission requise absente pour cette application", nil)
+			return
+		}
 		scopes := auth.NormalizeScopes(item.Scope)
 		if groups, gerr := s.deps.Store.EffectiveGroups(r.Context(), ten.UID, item.Principal.UID); gerr == nil {
 			item.Principal.Groups = groups
 		}
-		roles, _ := s.appRolesFor(r.Context(), ten.UID, clientID, item.Principal.UID)
+		roles, _ := s.effectiveApplicationRoles(r.Context(), ten.UID, clientID, item.Principal)
 		accessToken, accessTok, err := s.deps.Tokens.GenerateScoped(r.Context(), item.Principal.UID, clientID, scopes, time.Hour)
 		if err != nil {
 			writeErr(w, 500, "server_error", "jeton indisponible", nil)
@@ -813,6 +845,15 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "invalid_grant", "principal désactivé", nil)
 			return
 		}
+		authPrincipal := auth.Principal{
+			UID: principal.UID, TenantUID: principal.TenantUID, Kind: principal.Kind, Subject: principal.Subject,
+			Email: principal.Email, Name: principal.Name, Groups: principal.Groups, SecurityStamp: principal.SecurityStamp,
+		}
+		if !s.oidcRequiredPermissionAllowed(r.Context(), ten, client, authPrincipal) {
+			_ = s.deps.Store.RevokeOAuthRefreshToken(r.Context(), hash)
+			writeErr(w, 400, "invalid_grant", "permission requise absente pour cette application", nil)
+			return
+		}
 		_ = s.deps.Store.RevokeOAuthRefreshToken(r.Context(), hash)
 		rawNew, err := auth.NewRandomToken(32)
 		if err != nil {
@@ -841,7 +882,7 @@ func (s *Server) handleIdentityToken(w http.ResponseWriter, r *http.Request) {
 			if groups, gerr := s.deps.Store.EffectiveGroups(r.Context(), ten.UID, principal.UID); gerr == nil {
 				p.Groups = groups
 			}
-			roles, _ := s.appRolesFor(r.Context(), ten.UID, clientID, principal.UID)
+			roles, _ := s.effectiveApplicationRoles(r.Context(), ten.UID, clientID, auth.Principal{UID: principal.UID, TenantUID: principal.TenantUID, Kind: principal.Kind, Groups: principal.Groups})
 			if idToken, err := s.idp.SignIDToken(issuer, clientID, p, "", roles, time.Hour); err == nil {
 				resp["id_token"] = idToken
 			}
@@ -996,7 +1037,7 @@ func (s *Server) handleIdentityUserinfo(w http.ResponseWriter, r *http.Request) 
 		"preferred_username": firstNonEmpty(p.Name, p.Email, p.Subject),
 		"email":              p.Email, "email_verified": true, "groups": p.Groups,
 	}
-	if roles, err := s.appRolesFor(r.Context(), ten.UID, p.ClientID, p.UID); err == nil && len(roles) > 0 {
+	if roles, err := s.effectiveApplicationRoles(r.Context(), ten.UID, p.ClientID, p); err == nil && len(roles) > 0 {
 		resp["roles"] = roles
 	}
 	writeJSON(w, 200, resp)
@@ -1076,7 +1117,7 @@ func (s *Server) handleIdentityIntrospect(w http.ResponseWriter, r *http.Request
 		if groups, err := s.deps.Store.EffectiveGroups(r.Context(), ten.UID, p.UID); err == nil && len(groups) > 0 {
 			resp["groups"] = groups
 		}
-		if roles, err := s.appRolesFor(r.Context(), ten.UID, tok.ClientID, p.UID); err == nil && len(roles) > 0 {
+		if roles, err := s.effectiveApplicationRoles(r.Context(), ten.UID, tok.ClientID, auth.Principal{UID: p.UID, TenantUID: p.TenantUID, Kind: p.Kind, Subject: p.Subject, Email: p.Email, Name: p.Name, Groups: p.Groups}); err == nil && len(roles) > 0 {
 			resp["roles"] = roles
 		}
 		writeJSON(w, 200, resp)
@@ -1090,7 +1131,7 @@ func (s *Server) handleIdentityIntrospect(w http.ResponseWriter, r *http.Request
 		if groups, err := s.deps.Store.EffectiveGroups(r.Context(), ten.UID, rt.PrincipalUID); err == nil && len(groups) > 0 {
 			resp["groups"] = groups
 		}
-		if roles, err := s.appRolesFor(r.Context(), ten.UID, rt.ClientID, rt.PrincipalUID); err == nil && len(roles) > 0 {
+		if roles, err := s.effectiveApplicationRoles(r.Context(), ten.UID, rt.ClientID, auth.Principal{UID: rt.PrincipalUID, TenantUID: ten.UID, Kind: "user"}); err == nil && len(roles) > 0 {
 			resp["roles"] = roles
 		}
 		writeJSON(w, 200, resp)

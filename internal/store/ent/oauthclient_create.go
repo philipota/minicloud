@@ -120,6 +120,20 @@ func (_c *OAuthClientCreate) SetNillableTrusted(v *bool) *OAuthClientCreate {
 	return _c
 }
 
+// SetRequiredPermission sets the "required_permission" field.
+func (_c *OAuthClientCreate) SetRequiredPermission(v string) *OAuthClientCreate {
+	_c.mutation.SetRequiredPermission(v)
+	return _c
+}
+
+// SetNillableRequiredPermission sets the "required_permission" field if the given value is not nil.
+func (_c *OAuthClientCreate) SetNillableRequiredPermission(v *string) *OAuthClientCreate {
+	if v != nil {
+		_c.SetRequiredPermission(*v)
+	}
+	return _c
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_c *OAuthClientCreate) SetCreatedAt(v time.Time) *OAuthClientCreate {
 	_c.mutation.SetCreatedAt(v)
@@ -187,6 +201,10 @@ func (_c *OAuthClientCreate) defaults() {
 		v := oauthclient.DefaultTrusted
 		_c.mutation.SetTrusted(v)
 	}
+	if _, ok := _c.mutation.RequiredPermission(); !ok {
+		v := oauthclient.DefaultRequiredPermission
+		_c.mutation.SetRequiredPermission(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -239,6 +257,14 @@ func (_c *OAuthClientCreate) check() error {
 	}
 	if _, ok := _c.mutation.Trusted(); !ok {
 		return &ValidationError{Name: "trusted", err: errors.New(`ent: missing required field "OAuthClient.trusted"`)}
+	}
+	if _, ok := _c.mutation.RequiredPermission(); !ok {
+		return &ValidationError{Name: "required_permission", err: errors.New(`ent: missing required field "OAuthClient.required_permission"`)}
+	}
+	if v, ok := _c.mutation.RequiredPermission(); ok {
+		if err := oauthclient.RequiredPermissionValidator(v); err != nil {
+			return &ValidationError{Name: "required_permission", err: fmt.Errorf(`ent: validator failed for field "OAuthClient.required_permission": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "OAuthClient.created_at"`)}
@@ -311,6 +337,10 @@ func (_c *OAuthClientCreate) createSpec() (*OAuthClient, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Trusted(); ok {
 		_spec.SetField(oauthclient.FieldTrusted, field.TypeBool, value)
 		_node.Trusted = value
+	}
+	if value, ok := _c.mutation.RequiredPermission(); ok {
+		_spec.SetField(oauthclient.FieldRequiredPermission, field.TypeString, value)
+		_node.RequiredPermission = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(oauthclient.FieldCreatedAt, field.TypeTime, value)

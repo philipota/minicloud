@@ -10,6 +10,9 @@ logique backend dans le contrôleur.
 
 Références : [design](superpowers/specs/2026-12-27-platform-integration-jobs-design.md)
 et [plan d'implémentation](superpowers/plans/2026-12-27-platform-integration-jobs-foundation.md).
+Les schémas Mermaid des comptes partagés, des rôles/audiences et des patrons
+d'intégration par service sont dans
+[Patrons d'intégration et schémas ops/dev](architecture-patterns.md).
 
 ## 1. Vue d'ensemble — ServiceController et IntegrationAdapters
 
@@ -95,8 +98,10 @@ Surfaces :
   MiniCloud : ressources `dbstudio/studio` + `sql/postgresql` déployées par
   tenant, avec une projection/OIDC/RBAC native dans le control plane ; ce n'est
   pas un SaaS partagé via le contrat `sharedservices`. Les autres services
-  SaaS/PaaS gardent leurs adaptateurs existants ; le calcul des rôles par
-  instance pour les vagues suivantes reste à généraliser.
+  SaaS/PaaS gardent leurs adaptateurs existants ; les rôles applicatifs sont
+  calculés depuis les mappings groupe → rôle pour Git/Forgejo et Chat, et les
+  autres services utilisent les permissions RBAC et le contrôleur MiniCloud
+  (Broker, ntfy, VPN).
 - Les routes de resynchronisation explicites existantes restent synchrones ;
   les mutations utilisateur et les jobs récurrents sont asynchrones.
 - Les opérations à revendication de sécurité distincte (par exemple SLA

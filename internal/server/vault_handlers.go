@@ -217,3 +217,32 @@ func (s *Server) handleVaultVersions(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"items": items})
 }
+
+// handleVaultMigrationConflicts exposes persisted sanitized KeyVault migration
+// conflict identifiers (names/UIDs/refs only, never values) for operators.
+func (s *Server) handleVaultMigrationConflicts(w http.ResponseWriter, r *http.Request) {
+	ten, _, ok := s.vaultRequest(w, r, rbac.ActionVaultRead)
+	if !ok {
+		return
+	}
+	repo, err := s.ensureKeyVaultRepo()
+	if err != nil || repo == nil {
+		writeErr(w, 500, "internal_error", "erreur interne du coffre", nil)
+		return
+	}
+	conflicts, err := repo.ListMigrationConflicts(r.Context(), "", "")
+	if err != nil {
+		writeErr(w, 500, "internal_error", "erreur interne du coffre", nil)
+		return
+	}
+	items := make([]map[string]any, 0, len(conflicts))
+	for _, conflict := range conflicts {
+		if conflict.TenantUID != "" && conflict.TenantUID != ten.UID {
+			continue
+		}
+		items = append(items, map[string]any{
+			"scope": conflict.Scope, "identifier": conflict.Identifier, "tenantUid": conflict.TenantUID,
+		})
+	}
+	writeJSON(w, 200, map[string]any{"items": items})
+}

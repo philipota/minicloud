@@ -166,9 +166,7 @@ func (s *Store) effectiveRoleAssignmentsForPrincipal(ctx context.Context, tenant
 	return assignments, nil
 }
 
-// isTenantRBACAdmin reports whether the principal effectively holds an
-// administrative tenant permission (owner or a custom admin role).
-func (s *Store) isTenantRBACAdmin(ctx context.Context, tenantUID, principalUID string, effectiveGroups []string) (bool, error) {
+func (s *Store) tenantHasRBACAction(ctx context.Context, tenantUID, principalUID string, effectiveGroups []string, actions ...rbac.Action) (bool, error) {
 	assignments, err := s.effectiveRoleAssignmentsForPrincipal(ctx, tenantUID, principalUID, effectiveGroups)
 	if err != nil {
 		return false, err
@@ -186,16 +184,36 @@ func (s *Store) isTenantRBACAdmin(ctx context.Context, tenantUID, principalUID s
 		customRoles[def.Name] = perms
 	}
 	scope := rbac.Scope{Type: domain.ScopeTenant, TenantUID: tenantUID}
-	if rbac.AuthorizeWithRoles(assignments, effectiveGroups, rbac.ActionRBACManage, scope, customRoles) {
-		return true, nil
+	for _, action := range actions {
+		if rbac.AuthorizeWithRoles(assignments, effectiveGroups, action, scope, customRoles) {
+			return true, nil
+		}
 	}
-	return rbac.AuthorizeWithRoles(assignments, effectiveGroups, rbac.ActionSettingsManage, scope, customRoles), nil
+	return false, nil
+}
+
+// isTenantRBACAdmin reports whether the principal effectively holds an
+// administrative tenant permission (owner or a custom admin role).
+func (s *Store) isTenantRBACAdmin(ctx context.Context, tenantUID, principalUID string, effectiveGroups []string) (bool, error) {
+	return s.tenantHasRBACAction(ctx, tenantUID, principalUID, effectiveGroups, rbac.ActionRBACManage, rbac.ActionSettingsManage)
 }
 
 func (s *Store) chatRolesForPrincipal(ctx context.Context, tenantUID, principalUID string, effectiveGroups []string) ([]string, error) {
-	admin, err := s.isTenantRBACAdmin(ctx, tenantUID, principalUID, effectiveGroups)
+	admin, err := s.tenantHasRBACAction(ctx, tenantUID, principalUID, effectiveGroups, rbac.ActionRBACManage, rbac.ActionSettingsManage, rbac.ActionSharedChatAdmin)
 	if err != nil {
 		return nil, err
+	}
+	if !admin {
+		roles, roleErr := s.AppRolesForGroups(ctx, tenantUID, ChatManagedClientID, effectiveGroups)
+		if roleErr != nil {
+			return nil, roleErr
+		}
+		for _, role := range roles {
+			if strings.EqualFold(strings.TrimSpace(role), "admin") {
+				admin = true
+				break
+			}
+		}
 	}
 	if admin {
 		return []string{"prosody:admin"}, nil

@@ -96,3 +96,35 @@ func TestManagedIdentityForbiddenActions(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceAdminActionsAreOwnerOnlyByDefault(t *testing.T) {
+	for _, action := range []Action{ActionSharedBrokerUse, ActionSharedBrokerAdmin, ActionSharedChatUse, ActionSharedChatAdmin} {
+		if !PermissionForAction(action) {
+			t.Fatalf("action %s missing from AllActions", action)
+		}
+	}
+	for _, role := range []string{"contributor", "operator"} {
+		for _, action := range BuiltInRoles[role] {
+			if action == ActionSharedBrokerAdmin || action == ActionSharedChatAdmin {
+				t.Fatalf("%s must not receive admin action %s by default", role, action)
+			}
+		}
+	}
+	for _, action := range []Action{ActionSharedBrokerAdmin, ActionSharedChatAdmin} {
+		if !IsForbiddenForManagedIdentity(action) {
+			t.Fatalf("managed identity must not receive admin action %s", action)
+		}
+	}
+	owner := BuiltInRoles["owner"]
+	for _, action := range []Action{ActionSharedBrokerAdmin, ActionSharedChatAdmin} {
+		found := false
+		for _, candidate := range owner {
+			if candidate == action {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("owner missing admin action %s", action)
+		}
+	}
+}

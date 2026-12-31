@@ -36,8 +36,14 @@ type Tx struct {
 	KeyVaultCertificateVersion *KeyVaultCertificateVersionClient
 	// KeyVaultKeyVersion is the client for interacting with the KeyVaultKeyVersion builders.
 	KeyVaultKeyVersion *KeyVaultKeyVersionClient
+	// KeyVaultMigrationConflict is the client for interacting with the KeyVaultMigrationConflict builders.
+	KeyVaultMigrationConflict *KeyVaultMigrationConflictClient
 	// KeyVaultSecretVersion is the client for interacting with the KeyVaultSecretVersion builders.
 	KeyVaultSecretVersion *KeyVaultSecretVersionClient
+	// KeyVaultVault is the client for interacting with the KeyVaultVault builders.
+	KeyVaultVault *KeyVaultVaultClient
+	// KeyVaultVaultVersion is the client for interacting with the KeyVaultVaultVersion builders.
+	KeyVaultVaultVersion *KeyVaultVaultVersionClient
 	// LeaderLease is the client for interacting with the LeaderLease builders.
 	LeaderLease *LeaderLeaseClient
 	// ManagedIdentity is the client for interacting with the ManagedIdentity builders.
@@ -249,7 +255,10 @@ func (tx *Tx) init() {
 	tx.JobRun = NewJobRunClient(tx.config)
 	tx.KeyVaultCertificateVersion = NewKeyVaultCertificateVersionClient(tx.config)
 	tx.KeyVaultKeyVersion = NewKeyVaultKeyVersionClient(tx.config)
+	tx.KeyVaultMigrationConflict = NewKeyVaultMigrationConflictClient(tx.config)
 	tx.KeyVaultSecretVersion = NewKeyVaultSecretVersionClient(tx.config)
+	tx.KeyVaultVault = NewKeyVaultVaultClient(tx.config)
+	tx.KeyVaultVaultVersion = NewKeyVaultVaultVersionClient(tx.config)
 	tx.LeaderLease = NewLeaderLeaseClient(tx.config)
 	tx.ManagedIdentity = NewManagedIdentityClient(tx.config)
 	tx.OAuthAppRole = NewOAuthAppRoleClient(tx.config)

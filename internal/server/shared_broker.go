@@ -291,6 +291,238 @@ func resolveTenantBrokerResource(ctx context.Context, st *store.Store, tenantUID
 	return resource, nil
 }
 
+type brokerEndpointInfo struct {
+	ConsoleURL       string
+	MQTTURL          string
+	MQTTWebSocketURL string
+	AMQPURL          string
+}
+
+type brokerDestinationSummary struct {
+	Queues    []string `json:"queues"`
+	Topics    []string `json:"topics"`
+	Addresses []string `json:"addresses"`
+}
+
+func sanitizedBrokerEndpointURL(raw string) string {
+	value := strings.TrimSpace(raw)
+	if value == "" || strings.ContainsAny(value, " \t\r\n") {
+		return ""
+	}
+	parsed, err := url.Parse(value)
+	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" {
+		return ""
+	}
+	switch strings.ToLower(parsed.Scheme) {
+	case "http", "https", "ws", "wss", "mqtt", "mqtts", "amqp", "amqps":
+		return value
+	default:
+		return ""
+	}
+}
+
+func brokerOutputString(value any) string {
+	if text, ok := value.(string); ok {
+		return sanitizedBrokerEndpointURL(text)
+	}
+	return ""
+}
+
+func brokerOutputLookup(raw any, key string) any {
+	switch typed := raw.(type) {
+	case map[string]any:
+		return typed[key]
+	case map[string]string:
+		return typed[key]
+	default:
+		return nil
+	}
+}
+
+func brokerOutputNestedURL(value any) string {
+	switch typed := value.(type) {
+	case string:
+		return sanitizedBrokerEndpointURL(typed)
+	case map[string]any:
+		return brokerOutputString(typed["url"])
+	case map[string]string:
+		return brokerOutputString(typed["url"])
+	default:
+		return ""
+	}
+}
+
+func firstBrokerEndpoint(candidates ...string) string {
+	for _, candidate := range candidates {
+		if value := sanitizedBrokerEndpointURL(candidate); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func brokerEndpointInfoFromResource(resource domain.Resource, consoleBase string) brokerEndpointInfo {
+	outputs := resource.Outputs
+	if outputs == nil {
+		outputs = map[string]any{}
+	}
+	endpointURLs := outputs["endpointUrls"]
+	protocolEndpoints := outputs["protocolEndpoints"]
+	info := brokerEndpointInfo{
+		ConsoleURL: firstBrokerEndpoint(
+			consoleBase,
+			brokerOutputString(outputs["consoleUrl"]),
+		),
+		MQTTURL: firstBrokerEndpoint(
+			brokerOutputString(outputs["mqttTlsUrl"]),
+			brokerOutputString(outputs["mqttUrl"]),
+			brokerOutputString(outputs["mqttsUrl"]),
+			brokerOutputString(brokerOutputLookup(endpointURLs, "mqtt5")),
+			brokerOutputString(brokerOutputLookup(endpointURLs, "mqtt")),
+			brokerOutputNestedURL(brokerOutputLookup(protocolEndpoints, "mqtt5")),
+			brokerOutputNestedURL(brokerOutputLookup(protocolEndpoints, "mqtt")),
+		),
+		MQTTWebSocketURL: firstBrokerEndpoint(
+			brokerOutputString(outputs["mqttWebSocketTlsUrl"]),
+			brokerOutputString(outputs["mqttWebSocketUrl"]),
+			brokerOutputString(outputs["mqttWssUrl"]),
+			brokerOutputString(brokerOutputLookup(endpointURLs, "mqttws")),
+			brokerOutputString(brokerOutputLookup(endpointURLs, "mqttWebSocket")),
+			brokerOutputString(brokerOutputLookup(endpointURLs, "wss")),
+		),
+		AMQPURL: firstBrokerEndpoint(
+			brokerOutputString(outputs["amqpUrl"]),
+			brokerOutputString(outputs["amqpTlsUrl"]),
+			brokerOutputString(outputs["amqpsUrl"]),
+			brokerOutputString(brokerOutputLookup(endpointURLs, "amqp")),
+			brokerOutputString(brokerOutputLookup(endpointURLs, "amqp10")),
+			brokerOutputNestedURL(brokerOutputLookup(protocolEndpoints, "amqp")),
+		),
+	}
+	return info
+}
+
+func sanitizedBrokerDestinationNames(raw any) []string {
+	names := []string{}
+	seen := map[string]bool{}
+	add := func(value string) {
+		name := strings.TrimSpace(value)
+		if name == "" || len(name) > 256 || strings.ContainsAny(name, "\r\n\x00") || seen[name] {
+			return
+		}
+		seen[name] = true
+		names = append(names, name)
+	}
+	addItem := func(item any) {
+		switch typed := item.(type) {
+		case string:
+			add(typed)
+		case map[string]any:
+			for _, key := range []string{"name", "address", "queue", "topic"} {
+				if text, ok := typed[key].(string); ok && strings.TrimSpace(text) != "" {
+					add(text)
+					return
+				}
+			}
+		case map[string]string:
+			for _, key := range []string{"name", "address", "queue", "topic"} {
+				if text := typed[key]; strings.TrimSpace(text) != "" {
+					add(text)
+					return
+				}
+			}
+		}
+	}
+	switch typed := raw.(type) {
+	case []string:
+		for _, item := range typed {
+			add(item)
+		}
+	case []any:
+		for _, item := range typed {
+			addItem(item)
+		}
+	case map[string]any:
+		keys := make([]string, 0, len(typed))
+		for key := range typed {
+			keys = append(keys, key)
+		}
+		// Map form (name -> permissions) is ordered for stable responses.
+		for i := 0; i < len(keys); i++ {
+			for j := i + 1; j < len(keys); j++ {
+				if keys[j] < keys[i] {
+					keys[i], keys[j] = keys[j], keys[i]
+				}
+			}
+		}
+		for _, key := range keys {
+			add(key)
+		}
+	case map[string]string:
+		keys := make([]string, 0, len(typed))
+		for key := range typed {
+			keys = append(keys, key)
+		}
+		for i := 0; i < len(keys); i++ {
+			for j := i + 1; j < len(keys); j++ {
+				if keys[j] < keys[i] {
+					keys[i], keys[j] = keys[j], keys[i]
+				}
+			}
+		}
+		for _, key := range keys {
+			add(key)
+		}
+	}
+	return names
+}
+
+func brokerDestinationSummaryFromResource(resource domain.Resource) brokerDestinationSummary {
+	outputs := resource.Outputs
+	if outputs == nil {
+		outputs = map[string]any{}
+	}
+	spec := map[string]any{}
+	if len(resource.Spec) > 0 {
+		_ = json.Unmarshal(resource.Spec, &spec)
+	}
+	pick := func(outputKey, specKey string) []string {
+		if list := sanitizedBrokerDestinationNames(outputs[outputKey]); len(list) > 0 {
+			return list
+		}
+		return sanitizedBrokerDestinationNames(spec[specKey])
+	}
+	return brokerDestinationSummary{
+		Queues:    pick("messagingManagedQueues", "queues"),
+		Topics:    pick("messagingManagedTopics", "topics"),
+		Addresses: pick("messagingManagedAddresses", "addresses"),
+	}
+}
+
+func applyBrokerMeInfo(resp map[string]any, endpoints brokerEndpointInfo, summary brokerDestinationSummary) {
+	resp["summary"] = summary
+	urls := map[string]string{}
+	if endpoints.ConsoleURL != "" {
+		resp["consoleUrl"] = endpoints.ConsoleURL
+		urls["console"] = endpoints.ConsoleURL
+	}
+	if endpoints.MQTTURL != "" {
+		resp["mqttUrl"] = endpoints.MQTTURL
+		urls["mqtt5"] = endpoints.MQTTURL
+	}
+	if endpoints.MQTTWebSocketURL != "" {
+		resp["mqttWebSocketUrl"] = endpoints.MQTTWebSocketURL
+		urls["mqtt-ws"] = endpoints.MQTTWebSocketURL
+	}
+	if endpoints.AMQPURL != "" {
+		resp["amqpUrl"] = endpoints.AMQPURL
+		urls["amqp"] = endpoints.AMQPURL
+	}
+	if len(urls) > 0 {
+		resp["endpointUrls"] = urls
+	}
+}
+
 func writeSharedBrokerError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, sharedservices.ErrServiceNotConfigured), errors.Is(err, sharedservices.ErrBrokerResourceUnavailable), errors.Is(err, providers.ErrMessagingArtemisUnavailable):
@@ -353,6 +585,17 @@ func (s *Server) sharedBrokerAuthorized(w http.ResponseWriter, r *http.Request, 
 	return !s.forbid(w, p, rbac.ActionSharedBrokerUse, scope)
 }
 
+// sharedBrokerAdminAuthorized gates the Artemis administration console and
+// broker registry administration. shared/broker/use remains sufficient for
+// personal self-service (me, reveal, rotate).
+func (s *Server) sharedBrokerAdminAuthorized(w http.ResponseWriter, r *http.Request, p auth.Principal, ten domain.Tenant) bool {
+	if s.isBrokerAdmin(r.Context(), ten.UID, p) {
+		return true
+	}
+	writeErr(w, http.StatusForbidden, "forbidden", "administration Message Broker requise", nil)
+	return false
+}
+
 // handleSharedBrokerMe returns the caller's broker console account state
 // without ever exposing the password. It reports a clear unavailable state when
 // the tenant has no usable messaging/broker resource and does not backfill any
@@ -367,8 +610,11 @@ func (s *Server) handleSharedBrokerMe(w http.ResponseWriter, r *http.Request) {
 	}
 	backend := &brokerConsoleBackend{s: s}
 	passwordStore := &brokerPasswordStore{s: s}
+	endpoint := s.sharedServiceBaseURL(r.Context(), ten.UID, sharedservices.ServiceBroker)
+	emptySummary := brokerDestinationSummary{Queues: []string{}, Topics: []string{}, Addresses: []string{}}
 	if !backend.BrokerResourceAvailable(r.Context(), ten.UID) {
-		writeJSON(w, http.StatusOK, map[string]any{
+		brokerAdmin := s.isBrokerAdmin(r.Context(), ten.UID, p)
+		resp := map[string]any{
 			"serviceId":    sharedservices.ServiceBroker,
 			"tenantUid":    ten.UID,
 			"principalUid": p.UID,
@@ -376,8 +622,15 @@ func (s *Server) handleSharedBrokerMe(w http.ResponseWriter, r *http.Request) {
 			"status":       "Unavailable",
 			"available":    false,
 			"hasPassword":  false,
-			"endpoint":     s.sharedServiceBaseURL(r.Context(), ten.UID, sharedservices.ServiceBroker),
-		})
+			"endpoint":     endpoint,
+			"canAdmin":     brokerAdmin,
+			"brokerAdmin":  brokerAdmin,
+		}
+		applyBrokerMeInfo(resp, brokerEndpointInfo{ConsoleURL: endpoint}, emptySummary)
+		if brokerAdmin {
+			resp["adminUrl"] = "/api/v1/tenants/" + sharedTenantPathRef(ten) + "/shared-services/broker/sso"
+		}
+		writeJSON(w, http.StatusOK, resp)
 		return
 	}
 	account, ok := s.sharedBrokerAccount(w, r, p, ten)
@@ -389,6 +642,7 @@ func (s *Server) handleSharedBrokerMe(w http.ResponseWriter, r *http.Request) {
 	if _, err := backend.consoleAdmin(r.Context(), ten.UID); err != nil {
 		available = false
 	}
+	brokerAdmin := s.isBrokerAdmin(r.Context(), ten.UID, p)
 	resp := map[string]any{
 		"serviceId":    sharedservices.ServiceBroker,
 		"tenantUid":    ten.UID,
@@ -397,7 +651,19 @@ func (s *Server) handleSharedBrokerMe(w http.ResponseWriter, r *http.Request) {
 		"status":       account.Status,
 		"available":    available,
 		"hasPassword":  passwordStore.has(r.Context(), ten.UID, account.PrincipalUID),
-		"endpoint":     s.sharedServiceBaseURL(r.Context(), ten.UID, sharedservices.ServiceBroker),
+		"endpoint":     endpoint,
+		"canAdmin":     brokerAdmin,
+		"brokerAdmin":  brokerAdmin,
+	}
+	endpoints := brokerEndpointInfo{ConsoleURL: endpoint}
+	summary := emptySummary
+	if resource, resourceErr := resolveTenantBrokerResource(r.Context(), s.deps.Store, ten.UID); resourceErr == nil {
+		endpoints = brokerEndpointInfoFromResource(resource, endpoint)
+		summary = brokerDestinationSummaryFromResource(resource)
+	}
+	applyBrokerMeInfo(resp, endpoints, summary)
+	if brokerAdmin {
+		resp["adminUrl"] = "/api/v1/tenants/" + sharedTenantPathRef(ten) + "/shared-services/broker/sso"
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -587,7 +853,7 @@ func (s *Server) handleSharedBrokerSSO(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.sharedBrokerAuthorized(w, r, p, ten) {
+	if !s.sharedBrokerAdminAuthorized(w, r, p, ten) {
 		return
 	}
 	endpoint := strings.TrimRight(strings.TrimSpace(s.sharedServiceBaseURL(r.Context(), ten.UID, sharedservices.ServiceBroker)), "/")
@@ -677,6 +943,16 @@ func (s *Server) handleSharedBrokerSSOTicket(w http.ResponseWriter, r *http.Requ
 	var payload brokerSSOTicketPayload
 	if err := json.Unmarshal(rec.Payload, &payload); err != nil || strings.TrimSpace(payload.TenantUID) == "" || strings.TrimSpace(payload.PrincipalUID) == "" {
 		writeErr(w, http.StatusNotFound, "not_found", "ticket SSO invalide", nil)
+		return
+	}
+	principalRow, err := s.deps.Store.GetPrincipal(r.Context(), payload.PrincipalUID)
+	if err != nil || principalRow.Disabled || principalRow.Kind != "user" || principalRow.TenantUID != payload.TenantUID {
+		writeErr(w, http.StatusForbidden, "forbidden", "administration Message Broker requise", nil)
+		return
+	}
+	principal := auth.Principal{UID: principalRow.UID, TenantUID: principalRow.TenantUID, Kind: principalRow.Kind, Subject: principalRow.Subject, Email: principalRow.Email, Name: principalRow.Name, Groups: principalRow.Groups, SecurityStamp: principalRow.SecurityStamp}
+	if !s.isBrokerAdmin(r.Context(), payload.TenantUID, principal) {
+		writeErr(w, http.StatusForbidden, "forbidden", "administration Message Broker requise", nil)
 		return
 	}
 	unlock := sharedservices.LockBrokerAccount(payload.TenantUID, payload.PrincipalUID)

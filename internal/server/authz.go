@@ -95,6 +95,24 @@ func (a *authzContext) can(action rbac.Action, scope rbac.Scope) bool {
 	return rbac.AuthorizeWithRoles(a.assignments, p.Groups, action, scope, a.customRoles)
 }
 
+// allowsUserActionScope applies the same principal-kind and OAuth token scope
+// checks as can without requiring an RBAC assignment. It is used for
+// application-role admin paths (for example Chat/Broker app role admin), which
+// must never bypass the user-only rule or a narrowly scoped access token.
+func (a *authzContext) allowsUserActionScope(action rbac.Action) bool {
+	if a == nil || a.disabled {
+		return false
+	}
+	p := a.principal
+	if p.Kind != "user" {
+		return false
+	}
+	if p.ClientID != "" && !auth.ScopeAllowsAction(p.Scopes, string(action)) {
+		return false
+	}
+	return true
+}
+
 // canKeyVaultSecret checks an explicit vault/secret binding for the named secret
 // only. Vault-wide grants are not considered here.
 func (a *authzContext) canKeyVaultSecret(action rbac.Action, tenantUID, vaultUID, secret string) bool {

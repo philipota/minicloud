@@ -25,6 +25,19 @@ func (s *Store) CreateSharedMeeting(ctx context.Context, m domain.SharedMeeting)
 	return m, nil
 }
 
+// DeleteSharedMeeting removes a meeting record for a tenant. It reports whether
+// a row was actually deleted so cleanup callers stay idempotent.
+func (s *Store) DeleteSharedMeeting(ctx context.Context, tenantUID, uid string) (bool, error) {
+	n, err := s.client.SharedMeeting.Delete().Where(
+		sharedmeeting.TenantUIDEQ(tenantUID),
+		sharedmeeting.UIDEQ(uid),
+	).Exec(ctx)
+	if err != nil {
+		return false, mapConstraint(err)
+	}
+	return n > 0, nil
+}
+
 func (s *Store) ListSharedMeetings(ctx context.Context, tenantUID string) ([]domain.SharedMeeting, error) {
 	rows, err := s.client.SharedMeeting.Query().Where(sharedmeeting.TenantUIDEQ(tenantUID)).Order(sharedmeeting.ByCreatedAt(), sharedmeeting.ByUID()).All(ctx)
 	if err != nil {

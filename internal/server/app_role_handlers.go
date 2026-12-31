@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/philipota/minicloud/internal/auth"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/rbac"
 	"github.com/philipota/minicloud/internal/store"
@@ -21,6 +22,81 @@ func (s *Server) appRolesFor(ctx context.Context, tenantUID, clientID, principal
 		return nil, err
 	}
 	return s.deps.Store.AppRolesForGroups(ctx, tenantUID, clientID, groups)
+}
+
+// effectiveApplicationRoles resolves the application roles granted to a
+// principal through its effective directory groups. It is the single helper
+// shared by OIDC claims and server-side service administration gating.
+func (s *Server) effectiveApplicationRoles(ctx context.Context, tenantUID, clientID string, principal auth.Principal) ([]string, error) {
+	if strings.TrimSpace(clientID) == "" || strings.TrimSpace(principal.UID) == "" {
+		return []string{}, nil
+	}
+	return s.appRolesFor(ctx, tenantUID, clientID, principal.UID)
+}
+
+func hasApplicationRole(roles []string, role string) bool {
+	wanted := strings.ToLower(strings.TrimSpace(role))
+	if wanted == "" {
+		return false
+	}
+	for _, current := range roles {
+		if strings.ToLower(strings.TrimSpace(current)) == wanted {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) hasEffectiveApplicationRole(ctx context.Context, tenantUID, clientID string, principal auth.Principal, role string) bool {
+	roles, err := s.effectiveApplicationRoles(ctx, tenantUID, clientID, principal)
+	return err == nil && hasApplicationRole(roles, role)
+}
+
+func (s *Server) principalHasTenantAction(ctx context.Context, tenantUID string, principal auth.Principal, action rbac.Action) bool {
+	if principal.Kind != "user" || strings.TrimSpace(tenantUID) == "" {
+		return false
+	}
+	az := s.loadAuthz(ctx, principal)
+	return az.can(action, rbac.Scope{Type: domain.ScopeTenant, TenantUID: tenantUID})
+}
+
+func (s *Server) serviceAdminAllowed(ctx context.Context, tenantUID string, principal auth.Principal, appClientID string, appAction rbac.Action, rbacActions ...rbac.Action) bool {
+	if principal.Kind != "user" || strings.TrimSpace(tenantUID) == "" {
+		return false
+	}
+	az := s.loadAuthz(ctx, principal)
+	if az == nil || az.disabled {
+		return false
+	}
+	scope := rbac.Scope{Type: domain.ScopeTenant, TenantUID: tenantUID}
+	for _, action := range rbacActions {
+		if az.can(action, scope) {
+			return true
+		}
+	}
+	if !az.allowsUserActionScope(appAction) {
+		return false
+	}
+	return s.hasEffectiveApplicationRole(ctx, tenantUID, appClientID, principal, "admin")
+}
+
+// isBrokerAdmin reports whether the caller may use the Artemis administration
+// console. Global owner/custom “shared/broker/admin“ grants or a broker
+// application “admin“ role mapping are accepted only for active users; an
+// OAuth access token must carry a scope allowing shared/broker/admin and
+// service principals/managed identities are always refused.
+func (s *Server) isBrokerAdmin(ctx context.Context, tenantUID string, principal auth.Principal) bool {
+	return s.serviceAdminAllowed(ctx, tenantUID, principal, store.BrokerManagedClientID, rbac.ActionSharedBrokerAdmin, rbac.ActionSharedBrokerAdmin)
+}
+
+// isChatAdmin reports whether the caller may use the Snikket administration
+// entry point. Tenant administrators (rbac/manage or settings/manage),
+// explicit shared/chat/admin grants and Chat application admin mappings are
+// accepted only for active users; an OAuth access token must carry a scope
+// allowing the corresponding admin action and service principals/managed
+// identities are always refused.
+func (s *Server) isChatAdmin(ctx context.Context, tenantUID string, principal auth.Principal) bool {
+	return s.serviceAdminAllowed(ctx, tenantUID, principal, store.ChatManagedClientID, rbac.ActionSharedChatAdmin, rbac.ActionRBACManage, rbac.ActionSettingsManage, rbac.ActionSharedChatAdmin)
 }
 
 var appRoleRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]{0,63}$`)
@@ -56,6 +132,12 @@ func (s *Server) applicationForRequest(w http.ResponseWriter, r *http.Request, a
 			redirect = strings.TrimRight(s.cfg.PublicURL, "/") + "/auth/meet/callback"
 		}
 		_, _ = s.deps.Store.EnsureMeetClient(r.Context(), ten.UID, redirect)
+	}
+	if clientID == store.ChatManagedClientID {
+		_, _ = s.deps.Store.EnsureChatClient(r.Context(), ten.UID)
+	}
+	if clientID == store.BrokerManagedClientID {
+		_, _ = s.deps.Store.EnsureBrokerClient(r.Context(), ten.UID)
 	}
 	client, err := s.deps.Store.GetOAuthClient(r.Context(), ten.UID, clientID)
 	if err != nil {

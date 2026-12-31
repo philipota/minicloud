@@ -20,17 +20,42 @@ import (
 )
 
 const (
-	DefaultMeetAudience    = "jitsi"
-	DefaultMeetIssuer      = "minicloud"
-	DefaultMeetDomain      = "meet.minicloud"
-	DefaultMeetDuration    = 60 * time.Minute
-	MinMeetDuration        = 5 * time.Minute
-	MaxMeetDuration        = 480 * time.Minute
-	DefaultMaxParticipants = 100
-	MaxHomelabParticipants = 100
+	DefaultMeetAudience              = "jitsi"
+	DefaultMeetIssuer                = "minicloud"
+	DefaultMeetDomain                = "meet.minicloud"
+	DefaultMeetDuration              = 60 * time.Minute
+	MinMeetDuration                  = 5 * time.Minute
+	MaxMeetDuration                  = 480 * time.Minute
+	DefaultMaxParticipants           = 100
+	MaxHomelabParticipants           = 100
+	MeetingCapabilityLobbyModeration = "lobbyModeration"
 )
 
-var meetingRoomRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{2,127}$`)
+var (
+	meetingRoomRE    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{2,127}$`)
+	lobbyRequestIDRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	// ErrLobbyModerationUnavailable is returned when an external Meet backend
+	// does not expose the native lobby moderation API.
+	ErrLobbyModerationUnavailable = errors.New("meet: modération lobby indisponible")
+)
+
+// MeetingLobbyRequest is one participant waiting in the native Jitsi lobby.
+// It intentionally excludes JIDs and any secret material.
+type MeetingLobbyRequest struct {
+	ID          string    `json:"id"`
+	RequestID   string    `json:"requestId,omitempty"`
+	Name        string    `json:"name,omitempty"`
+	Nick        string    `json:"nick,omitempty"`
+	RequestedAt time.Time `json:"requestedAt"`
+}
+
+// MeetingLobbyAdapter is the optional capability implemented by Meet backends
+// that support native lobby moderation.
+type MeetingLobbyAdapter interface {
+	ListLobby(ctx context.Context, room string) ([]MeetingLobbyRequest, error)
+	ApproveLobby(ctx context.Context, room, requestID string) error
+	DenyLobby(ctx context.Context, room, requestID string) error
+}
 
 // MeetConfig configures the MiniCloud Meet adapter (internal Jitsi Meet
 // backend). JWTSecret is the Prosody/Jitsi HS256 application secret and must
@@ -586,6 +611,64 @@ func (a *MeetAdapter) resolveExpiry(now time.Time, req MeetingRequest) time.Time
 		return now.Add(a.defaultTTL)
 	}
 	return now.Add(time.Duration(minutes) * time.Minute)
+}
+
+// ListLobby returns the pending native lobby requests for a room. External
+// backends without the lobby moderation endpoints report
+// ErrLobbyModerationUnavailable so callers can present an honest fallback.
+func (a *MeetAdapter) ListLobby(ctx context.Context, room string) ([]MeetingLobbyRequest, error) {
+	room = strings.TrimSpace(room)
+	if !meetingRoomRE.MatchString(room) {
+		return nil, errors.New("nom de salle invalide")
+	}
+	var out struct {
+		Requests []MeetingLobbyRequest `json:"requests"`
+	}
+	err := a.svc.doJSON(ctx, http.MethodGet, "/rooms/"+url.PathEscape(room)+"/lobby", nil, &out)
+	if err != nil {
+		if isHTTPStatus(err, http.StatusNotFound) || isHTTPStatus(err, http.StatusMethodNotAllowed) || isHTTPStatus(err, http.StatusNotImplemented) {
+			return nil, ErrLobbyModerationUnavailable
+		}
+		return nil, err
+	}
+	if out.Requests == nil {
+		out.Requests = []MeetingLobbyRequest{}
+	}
+	return out.Requests, nil
+}
+
+func (a *MeetAdapter) lobbyAction(ctx context.Context, room, requestID, action string) error {
+	room = strings.TrimSpace(room)
+	requestID = strings.TrimSpace(requestID)
+	if !meetingRoomRE.MatchString(room) {
+		return errors.New("nom de salle invalide")
+	}
+	if !lobbyRequestIDRE.MatchString(requestID) {
+		return errors.New("demande de lobby invalide")
+	}
+	err := a.svc.doJSON(ctx, http.MethodPost, "/rooms/"+url.PathEscape(room)+"/lobby/"+url.PathEscape(requestID)+"/"+action, nil, nil)
+	if isHTTPStatus(err, http.StatusMethodNotAllowed) || isHTTPStatus(err, http.StatusNotImplemented) {
+		return ErrLobbyModerationUnavailable
+	}
+	if isHTTPStatus(err, http.StatusNotFound) {
+		// A 404 on the action route can mean either a disappeared request or an
+		// external backend without the lobby API. Probe the collection route to
+		// keep the honest unavailable fallback without hiding real 404s.
+		if _, listErr := a.ListLobby(ctx, room); errors.Is(listErr, ErrLobbyModerationUnavailable) {
+			return ErrLobbyModerationUnavailable
+		}
+	}
+	return err
+}
+
+// ApproveLobby admits one waiting participant into the main room.
+func (a *MeetAdapter) ApproveLobby(ctx context.Context, room, requestID string) error {
+	return a.lobbyAction(ctx, room, requestID, "approve")
+}
+
+// DenyLobby rejects one waiting participant from the native lobby.
+func (a *MeetAdapter) DenyLobby(ctx context.Context, room, requestID string) error {
+	return a.lobbyAction(ctx, room, requestID, "deny")
 }
 
 // RevokeMeeting revokes the room locally and on the Jitsi backend. Local

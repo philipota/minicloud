@@ -26,7 +26,10 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/jobrun"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultcertificateversion"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultkeyversion"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultmigrationconflict"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultsecretversion"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultvault"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultvaultversion"
 	"github.com/philipota/minicloud/internal/store/ent/leaderlease"
 	"github.com/philipota/minicloud/internal/store/ent/managedidentity"
 	"github.com/philipota/minicloud/internal/store/ent/oauthapprole"
@@ -92,8 +95,14 @@ type Client struct {
 	KeyVaultCertificateVersion *KeyVaultCertificateVersionClient
 	// KeyVaultKeyVersion is the client for interacting with the KeyVaultKeyVersion builders.
 	KeyVaultKeyVersion *KeyVaultKeyVersionClient
+	// KeyVaultMigrationConflict is the client for interacting with the KeyVaultMigrationConflict builders.
+	KeyVaultMigrationConflict *KeyVaultMigrationConflictClient
 	// KeyVaultSecretVersion is the client for interacting with the KeyVaultSecretVersion builders.
 	KeyVaultSecretVersion *KeyVaultSecretVersionClient
+	// KeyVaultVault is the client for interacting with the KeyVaultVault builders.
+	KeyVaultVault *KeyVaultVaultClient
+	// KeyVaultVaultVersion is the client for interacting with the KeyVaultVaultVersion builders.
+	KeyVaultVaultVersion *KeyVaultVaultVersionClient
 	// LeaderLease is the client for interacting with the LeaderLease builders.
 	LeaderLease *LeaderLeaseClient
 	// ManagedIdentity is the client for interacting with the ManagedIdentity builders.
@@ -185,7 +194,10 @@ func (c *Client) init() {
 	c.JobRun = NewJobRunClient(c.config)
 	c.KeyVaultCertificateVersion = NewKeyVaultCertificateVersionClient(c.config)
 	c.KeyVaultKeyVersion = NewKeyVaultKeyVersionClient(c.config)
+	c.KeyVaultMigrationConflict = NewKeyVaultMigrationConflictClient(c.config)
 	c.KeyVaultSecretVersion = NewKeyVaultSecretVersionClient(c.config)
+	c.KeyVaultVault = NewKeyVaultVaultClient(c.config)
+	c.KeyVaultVaultVersion = NewKeyVaultVaultVersionClient(c.config)
 	c.LeaderLease = NewLeaderLeaseClient(c.config)
 	c.ManagedIdentity = NewManagedIdentityClient(c.config)
 	c.OAuthAppRole = NewOAuthAppRoleClient(c.config)
@@ -324,7 +336,10 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		JobRun:                      NewJobRunClient(cfg),
 		KeyVaultCertificateVersion:  NewKeyVaultCertificateVersionClient(cfg),
 		KeyVaultKeyVersion:          NewKeyVaultKeyVersionClient(cfg),
+		KeyVaultMigrationConflict:   NewKeyVaultMigrationConflictClient(cfg),
 		KeyVaultSecretVersion:       NewKeyVaultSecretVersionClient(cfg),
+		KeyVaultVault:               NewKeyVaultVaultClient(cfg),
+		KeyVaultVaultVersion:        NewKeyVaultVaultVersionClient(cfg),
 		LeaderLease:                 NewLeaderLeaseClient(cfg),
 		ManagedIdentity:             NewManagedIdentityClient(cfg),
 		OAuthAppRole:                NewOAuthAppRoleClient(cfg),
@@ -390,7 +405,10 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		JobRun:                      NewJobRunClient(cfg),
 		KeyVaultCertificateVersion:  NewKeyVaultCertificateVersionClient(cfg),
 		KeyVaultKeyVersion:          NewKeyVaultKeyVersionClient(cfg),
+		KeyVaultMigrationConflict:   NewKeyVaultMigrationConflictClient(cfg),
 		KeyVaultSecretVersion:       NewKeyVaultSecretVersionClient(cfg),
+		KeyVaultVault:               NewKeyVaultVaultClient(cfg),
+		KeyVaultVaultVersion:        NewKeyVaultVaultVersionClient(cfg),
 		LeaderLease:                 NewLeaderLeaseClient(cfg),
 		ManagedIdentity:             NewManagedIdentityClient(cfg),
 		OAuthAppRole:                NewOAuthAppRoleClient(cfg),
@@ -457,7 +475,8 @@ func (c *Client) Use(hooks ...Hook) {
 		c.AuditEvent, c.AuthFlow, c.ClockTick, c.ControlKey, c.CredentialLease,
 		c.DirectoryBlock, c.FederatedIdentityCredential, c.GroupMember,
 		c.JobDefinition, c.JobRun, c.KeyVaultCertificateVersion, c.KeyVaultKeyVersion,
-		c.KeyVaultSecretVersion, c.LeaderLease, c.ManagedIdentity, c.OAuthAppRole,
+		c.KeyVaultMigrationConflict, c.KeyVaultSecretVersion, c.KeyVaultVault,
+		c.KeyVaultVaultVersion, c.LeaderLease, c.ManagedIdentity, c.OAuthAppRole,
 		c.OAuthAppRoleMapping, c.OAuthClient, c.OAuthConsent, c.OAuthRefreshToken,
 		c.Operation, c.OperationIdempotency, c.PasskeyCredential, c.Principal,
 		c.PrincipalMFA, c.Project, c.RateLimitBucket, c.Resource, c.ResourceBackup,
@@ -477,7 +496,8 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.AuditEvent, c.AuthFlow, c.ClockTick, c.ControlKey, c.CredentialLease,
 		c.DirectoryBlock, c.FederatedIdentityCredential, c.GroupMember,
 		c.JobDefinition, c.JobRun, c.KeyVaultCertificateVersion, c.KeyVaultKeyVersion,
-		c.KeyVaultSecretVersion, c.LeaderLease, c.ManagedIdentity, c.OAuthAppRole,
+		c.KeyVaultMigrationConflict, c.KeyVaultSecretVersion, c.KeyVaultVault,
+		c.KeyVaultVaultVersion, c.LeaderLease, c.ManagedIdentity, c.OAuthAppRole,
 		c.OAuthAppRoleMapping, c.OAuthClient, c.OAuthConsent, c.OAuthRefreshToken,
 		c.Operation, c.OperationIdempotency, c.PasskeyCredential, c.Principal,
 		c.PrincipalMFA, c.Project, c.RateLimitBucket, c.Resource, c.ResourceBackup,
@@ -517,8 +537,14 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.KeyVaultCertificateVersion.mutate(ctx, m)
 	case *KeyVaultKeyVersionMutation:
 		return c.KeyVaultKeyVersion.mutate(ctx, m)
+	case *KeyVaultMigrationConflictMutation:
+		return c.KeyVaultMigrationConflict.mutate(ctx, m)
 	case *KeyVaultSecretVersionMutation:
 		return c.KeyVaultSecretVersion.mutate(ctx, m)
+	case *KeyVaultVaultMutation:
+		return c.KeyVaultVault.mutate(ctx, m)
+	case *KeyVaultVaultVersionMutation:
+		return c.KeyVaultVaultVersion.mutate(ctx, m)
 	case *LeaderLeaseMutation:
 		return c.LeaderLease.mutate(ctx, m)
 	case *ManagedIdentityMutation:
@@ -2188,6 +2214,139 @@ func (c *KeyVaultKeyVersionClient) mutate(ctx context.Context, m *KeyVaultKeyVer
 	}
 }
 
+// KeyVaultMigrationConflictClient is a client for the KeyVaultMigrationConflict schema.
+type KeyVaultMigrationConflictClient struct {
+	config
+}
+
+// NewKeyVaultMigrationConflictClient returns a client for the KeyVaultMigrationConflict from the given config.
+func NewKeyVaultMigrationConflictClient(c config) *KeyVaultMigrationConflictClient {
+	return &KeyVaultMigrationConflictClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `keyvaultmigrationconflict.Hooks(f(g(h())))`.
+func (c *KeyVaultMigrationConflictClient) Use(hooks ...Hook) {
+	c.hooks.KeyVaultMigrationConflict = append(c.hooks.KeyVaultMigrationConflict, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `keyvaultmigrationconflict.Intercept(f(g(h())))`.
+func (c *KeyVaultMigrationConflictClient) Intercept(interceptors ...Interceptor) {
+	c.inters.KeyVaultMigrationConflict = append(c.inters.KeyVaultMigrationConflict, interceptors...)
+}
+
+// Create returns a builder for creating a KeyVaultMigrationConflict entity.
+func (c *KeyVaultMigrationConflictClient) Create() *KeyVaultMigrationConflictCreate {
+	mutation := newKeyVaultMigrationConflictMutation(c.config, OpCreate)
+	return &KeyVaultMigrationConflictCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of KeyVaultMigrationConflict entities.
+func (c *KeyVaultMigrationConflictClient) CreateBulk(builders ...*KeyVaultMigrationConflictCreate) *KeyVaultMigrationConflictCreateBulk {
+	return &KeyVaultMigrationConflictCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *KeyVaultMigrationConflictClient) MapCreateBulk(slice any, setFunc func(*KeyVaultMigrationConflictCreate, int)) *KeyVaultMigrationConflictCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &KeyVaultMigrationConflictCreateBulk{err: fmt.Errorf("calling to KeyVaultMigrationConflictClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*KeyVaultMigrationConflictCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &KeyVaultMigrationConflictCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for KeyVaultMigrationConflict.
+func (c *KeyVaultMigrationConflictClient) Update() *KeyVaultMigrationConflictUpdate {
+	mutation := newKeyVaultMigrationConflictMutation(c.config, OpUpdate)
+	return &KeyVaultMigrationConflictUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *KeyVaultMigrationConflictClient) UpdateOne(_m *KeyVaultMigrationConflict) *KeyVaultMigrationConflictUpdateOne {
+	mutation := newKeyVaultMigrationConflictMutation(c.config, OpUpdateOne, withKeyVaultMigrationConflict(_m))
+	return &KeyVaultMigrationConflictUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *KeyVaultMigrationConflictClient) UpdateOneID(id int) *KeyVaultMigrationConflictUpdateOne {
+	mutation := newKeyVaultMigrationConflictMutation(c.config, OpUpdateOne, withKeyVaultMigrationConflictID(id))
+	return &KeyVaultMigrationConflictUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for KeyVaultMigrationConflict.
+func (c *KeyVaultMigrationConflictClient) Delete() *KeyVaultMigrationConflictDelete {
+	mutation := newKeyVaultMigrationConflictMutation(c.config, OpDelete)
+	return &KeyVaultMigrationConflictDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *KeyVaultMigrationConflictClient) DeleteOne(_m *KeyVaultMigrationConflict) *KeyVaultMigrationConflictDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *KeyVaultMigrationConflictClient) DeleteOneID(id int) *KeyVaultMigrationConflictDeleteOne {
+	builder := c.Delete().Where(keyvaultmigrationconflict.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &KeyVaultMigrationConflictDeleteOne{builder}
+}
+
+// Query returns a query builder for KeyVaultMigrationConflict.
+func (c *KeyVaultMigrationConflictClient) Query() *KeyVaultMigrationConflictQuery {
+	return &KeyVaultMigrationConflictQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeKeyVaultMigrationConflict},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a KeyVaultMigrationConflict entity by its id.
+func (c *KeyVaultMigrationConflictClient) Get(ctx context.Context, id int) (*KeyVaultMigrationConflict, error) {
+	return c.Query().Where(keyvaultmigrationconflict.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *KeyVaultMigrationConflictClient) GetX(ctx context.Context, id int) *KeyVaultMigrationConflict {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *KeyVaultMigrationConflictClient) Hooks() []Hook {
+	return c.hooks.KeyVaultMigrationConflict
+}
+
+// Interceptors returns the client interceptors.
+func (c *KeyVaultMigrationConflictClient) Interceptors() []Interceptor {
+	return c.inters.KeyVaultMigrationConflict
+}
+
+func (c *KeyVaultMigrationConflictClient) mutate(ctx context.Context, m *KeyVaultMigrationConflictMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&KeyVaultMigrationConflictCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&KeyVaultMigrationConflictUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&KeyVaultMigrationConflictUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&KeyVaultMigrationConflictDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown KeyVaultMigrationConflict mutation op: %q", m.Op())
+	}
+}
+
 // KeyVaultSecretVersionClient is a client for the KeyVaultSecretVersion schema.
 type KeyVaultSecretVersionClient struct {
 	config
@@ -2318,6 +2477,272 @@ func (c *KeyVaultSecretVersionClient) mutate(ctx context.Context, m *KeyVaultSec
 		return (&KeyVaultSecretVersionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown KeyVaultSecretVersion mutation op: %q", m.Op())
+	}
+}
+
+// KeyVaultVaultClient is a client for the KeyVaultVault schema.
+type KeyVaultVaultClient struct {
+	config
+}
+
+// NewKeyVaultVaultClient returns a client for the KeyVaultVault from the given config.
+func NewKeyVaultVaultClient(c config) *KeyVaultVaultClient {
+	return &KeyVaultVaultClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `keyvaultvault.Hooks(f(g(h())))`.
+func (c *KeyVaultVaultClient) Use(hooks ...Hook) {
+	c.hooks.KeyVaultVault = append(c.hooks.KeyVaultVault, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `keyvaultvault.Intercept(f(g(h())))`.
+func (c *KeyVaultVaultClient) Intercept(interceptors ...Interceptor) {
+	c.inters.KeyVaultVault = append(c.inters.KeyVaultVault, interceptors...)
+}
+
+// Create returns a builder for creating a KeyVaultVault entity.
+func (c *KeyVaultVaultClient) Create() *KeyVaultVaultCreate {
+	mutation := newKeyVaultVaultMutation(c.config, OpCreate)
+	return &KeyVaultVaultCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of KeyVaultVault entities.
+func (c *KeyVaultVaultClient) CreateBulk(builders ...*KeyVaultVaultCreate) *KeyVaultVaultCreateBulk {
+	return &KeyVaultVaultCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *KeyVaultVaultClient) MapCreateBulk(slice any, setFunc func(*KeyVaultVaultCreate, int)) *KeyVaultVaultCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &KeyVaultVaultCreateBulk{err: fmt.Errorf("calling to KeyVaultVaultClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*KeyVaultVaultCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &KeyVaultVaultCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for KeyVaultVault.
+func (c *KeyVaultVaultClient) Update() *KeyVaultVaultUpdate {
+	mutation := newKeyVaultVaultMutation(c.config, OpUpdate)
+	return &KeyVaultVaultUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *KeyVaultVaultClient) UpdateOne(_m *KeyVaultVault) *KeyVaultVaultUpdateOne {
+	mutation := newKeyVaultVaultMutation(c.config, OpUpdateOne, withKeyVaultVault(_m))
+	return &KeyVaultVaultUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *KeyVaultVaultClient) UpdateOneID(id int) *KeyVaultVaultUpdateOne {
+	mutation := newKeyVaultVaultMutation(c.config, OpUpdateOne, withKeyVaultVaultID(id))
+	return &KeyVaultVaultUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for KeyVaultVault.
+func (c *KeyVaultVaultClient) Delete() *KeyVaultVaultDelete {
+	mutation := newKeyVaultVaultMutation(c.config, OpDelete)
+	return &KeyVaultVaultDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *KeyVaultVaultClient) DeleteOne(_m *KeyVaultVault) *KeyVaultVaultDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *KeyVaultVaultClient) DeleteOneID(id int) *KeyVaultVaultDeleteOne {
+	builder := c.Delete().Where(keyvaultvault.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &KeyVaultVaultDeleteOne{builder}
+}
+
+// Query returns a query builder for KeyVaultVault.
+func (c *KeyVaultVaultClient) Query() *KeyVaultVaultQuery {
+	return &KeyVaultVaultQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeKeyVaultVault},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a KeyVaultVault entity by its id.
+func (c *KeyVaultVaultClient) Get(ctx context.Context, id int) (*KeyVaultVault, error) {
+	return c.Query().Where(keyvaultvault.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *KeyVaultVaultClient) GetX(ctx context.Context, id int) *KeyVaultVault {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *KeyVaultVaultClient) Hooks() []Hook {
+	return c.hooks.KeyVaultVault
+}
+
+// Interceptors returns the client interceptors.
+func (c *KeyVaultVaultClient) Interceptors() []Interceptor {
+	return c.inters.KeyVaultVault
+}
+
+func (c *KeyVaultVaultClient) mutate(ctx context.Context, m *KeyVaultVaultMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&KeyVaultVaultCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&KeyVaultVaultUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&KeyVaultVaultUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&KeyVaultVaultDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown KeyVaultVault mutation op: %q", m.Op())
+	}
+}
+
+// KeyVaultVaultVersionClient is a client for the KeyVaultVaultVersion schema.
+type KeyVaultVaultVersionClient struct {
+	config
+}
+
+// NewKeyVaultVaultVersionClient returns a client for the KeyVaultVaultVersion from the given config.
+func NewKeyVaultVaultVersionClient(c config) *KeyVaultVaultVersionClient {
+	return &KeyVaultVaultVersionClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `keyvaultvaultversion.Hooks(f(g(h())))`.
+func (c *KeyVaultVaultVersionClient) Use(hooks ...Hook) {
+	c.hooks.KeyVaultVaultVersion = append(c.hooks.KeyVaultVaultVersion, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `keyvaultvaultversion.Intercept(f(g(h())))`.
+func (c *KeyVaultVaultVersionClient) Intercept(interceptors ...Interceptor) {
+	c.inters.KeyVaultVaultVersion = append(c.inters.KeyVaultVaultVersion, interceptors...)
+}
+
+// Create returns a builder for creating a KeyVaultVaultVersion entity.
+func (c *KeyVaultVaultVersionClient) Create() *KeyVaultVaultVersionCreate {
+	mutation := newKeyVaultVaultVersionMutation(c.config, OpCreate)
+	return &KeyVaultVaultVersionCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of KeyVaultVaultVersion entities.
+func (c *KeyVaultVaultVersionClient) CreateBulk(builders ...*KeyVaultVaultVersionCreate) *KeyVaultVaultVersionCreateBulk {
+	return &KeyVaultVaultVersionCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *KeyVaultVaultVersionClient) MapCreateBulk(slice any, setFunc func(*KeyVaultVaultVersionCreate, int)) *KeyVaultVaultVersionCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &KeyVaultVaultVersionCreateBulk{err: fmt.Errorf("calling to KeyVaultVaultVersionClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*KeyVaultVaultVersionCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &KeyVaultVaultVersionCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for KeyVaultVaultVersion.
+func (c *KeyVaultVaultVersionClient) Update() *KeyVaultVaultVersionUpdate {
+	mutation := newKeyVaultVaultVersionMutation(c.config, OpUpdate)
+	return &KeyVaultVaultVersionUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *KeyVaultVaultVersionClient) UpdateOne(_m *KeyVaultVaultVersion) *KeyVaultVaultVersionUpdateOne {
+	mutation := newKeyVaultVaultVersionMutation(c.config, OpUpdateOne, withKeyVaultVaultVersion(_m))
+	return &KeyVaultVaultVersionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *KeyVaultVaultVersionClient) UpdateOneID(id int) *KeyVaultVaultVersionUpdateOne {
+	mutation := newKeyVaultVaultVersionMutation(c.config, OpUpdateOne, withKeyVaultVaultVersionID(id))
+	return &KeyVaultVaultVersionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for KeyVaultVaultVersion.
+func (c *KeyVaultVaultVersionClient) Delete() *KeyVaultVaultVersionDelete {
+	mutation := newKeyVaultVaultVersionMutation(c.config, OpDelete)
+	return &KeyVaultVaultVersionDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *KeyVaultVaultVersionClient) DeleteOne(_m *KeyVaultVaultVersion) *KeyVaultVaultVersionDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *KeyVaultVaultVersionClient) DeleteOneID(id int) *KeyVaultVaultVersionDeleteOne {
+	builder := c.Delete().Where(keyvaultvaultversion.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &KeyVaultVaultVersionDeleteOne{builder}
+}
+
+// Query returns a query builder for KeyVaultVaultVersion.
+func (c *KeyVaultVaultVersionClient) Query() *KeyVaultVaultVersionQuery {
+	return &KeyVaultVaultVersionQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeKeyVaultVaultVersion},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a KeyVaultVaultVersion entity by its id.
+func (c *KeyVaultVaultVersionClient) Get(ctx context.Context, id int) (*KeyVaultVaultVersion, error) {
+	return c.Query().Where(keyvaultvaultversion.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *KeyVaultVaultVersionClient) GetX(ctx context.Context, id int) *KeyVaultVaultVersion {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *KeyVaultVaultVersionClient) Hooks() []Hook {
+	return c.hooks.KeyVaultVaultVersion
+}
+
+// Interceptors returns the client interceptors.
+func (c *KeyVaultVaultVersionClient) Interceptors() []Interceptor {
+	return c.inters.KeyVaultVaultVersion
+}
+
+func (c *KeyVaultVaultVersionClient) mutate(ctx context.Context, m *KeyVaultVaultVersionMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&KeyVaultVaultVersionCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&KeyVaultVaultVersionUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&KeyVaultVaultVersionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&KeyVaultVaultVersionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown KeyVaultVaultVersion mutation op: %q", m.Op())
 	}
 }
 
@@ -6848,24 +7273,26 @@ type (
 	hooks struct {
 		AuditEvent, AuthFlow, ClockTick, ControlKey, CredentialLease, DirectoryBlock,
 		FederatedIdentityCredential, GroupMember, JobDefinition, JobRun,
-		KeyVaultCertificateVersion, KeyVaultKeyVersion, KeyVaultSecretVersion,
-		LeaderLease, ManagedIdentity, OAuthAppRole, OAuthAppRoleMapping, OAuthClient,
-		OAuthConsent, OAuthRefreshToken, Operation, OperationIdempotency,
-		PasskeyCredential, Principal, PrincipalMFA, Project, RateLimitBucket, Resource,
-		ResourceBackup, ResourceGroup, ResourceIdentityAssignment, ResourceLock,
-		RoleAssignment, RoleDefinition, Secret, Setting, SetupToken, SharedMeeting,
+		KeyVaultCertificateVersion, KeyVaultKeyVersion, KeyVaultMigrationConflict,
+		KeyVaultSecretVersion, KeyVaultVault, KeyVaultVaultVersion, LeaderLease,
+		ManagedIdentity, OAuthAppRole, OAuthAppRoleMapping, OAuthClient, OAuthConsent,
+		OAuthRefreshToken, Operation, OperationIdempotency, PasskeyCredential,
+		Principal, PrincipalMFA, Project, RateLimitBucket, Resource, ResourceBackup,
+		ResourceGroup, ResourceIdentityAssignment, ResourceLock, RoleAssignment,
+		RoleDefinition, Secret, Setting, SetupToken, SharedMeeting,
 		SharedServiceAccount, Subscription, Tenant, Token, TransitKey,
 		TransitKeyVersion, VaultSet, VaultSetVersion, WebSession []ent.Hook
 	}
 	inters struct {
 		AuditEvent, AuthFlow, ClockTick, ControlKey, CredentialLease, DirectoryBlock,
 		FederatedIdentityCredential, GroupMember, JobDefinition, JobRun,
-		KeyVaultCertificateVersion, KeyVaultKeyVersion, KeyVaultSecretVersion,
-		LeaderLease, ManagedIdentity, OAuthAppRole, OAuthAppRoleMapping, OAuthClient,
-		OAuthConsent, OAuthRefreshToken, Operation, OperationIdempotency,
-		PasskeyCredential, Principal, PrincipalMFA, Project, RateLimitBucket, Resource,
-		ResourceBackup, ResourceGroup, ResourceIdentityAssignment, ResourceLock,
-		RoleAssignment, RoleDefinition, Secret, Setting, SetupToken, SharedMeeting,
+		KeyVaultCertificateVersion, KeyVaultKeyVersion, KeyVaultMigrationConflict,
+		KeyVaultSecretVersion, KeyVaultVault, KeyVaultVaultVersion, LeaderLease,
+		ManagedIdentity, OAuthAppRole, OAuthAppRoleMapping, OAuthClient, OAuthConsent,
+		OAuthRefreshToken, Operation, OperationIdempotency, PasskeyCredential,
+		Principal, PrincipalMFA, Project, RateLimitBucket, Resource, ResourceBackup,
+		ResourceGroup, ResourceIdentityAssignment, ResourceLock, RoleAssignment,
+		RoleDefinition, Secret, Setting, SetupToken, SharedMeeting,
 		SharedServiceAccount, Subscription, Tenant, Token, TransitKey,
 		TransitKeyVersion, VaultSet, VaultSetVersion, WebSession []ent.Interceptor
 	}

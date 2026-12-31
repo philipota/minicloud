@@ -25,15 +25,20 @@ runtime conteneur Podman (`local-systemd-podman`), DNS/ingress TLS/ACME et sauve
   Resource group → Ressource`, avec opérations asynchrones, quotas, verrous,
   audit et RBAC hiérarchique.
 - **MiniCloud Identity** : fournisseur OIDC intégré par tenant (PKCE, refresh
-  rotatif, `client_credentials`, `private_key_jwt`, MFA TOTP), applications et
-  rôles OIDC, identités managées système/user-assigned et credentials fédérés.
+  rotatif, `client_credentials`, `private_key_jwt`, MFA TOTP), groupes portant
+  les rôles plateforme et applicatifs (admin global `admins`/`owner`, `users`
+  sans accès partagé par défaut, `requiredPermission` appliquée à
+  `/authorize`), identités managées système/user-assigned et credentials fédérés.
 - **Ressources et services** : SQL PostgreSQL/MariaDB, cache, stockage objet,
-  messagerie, DNS, KeyVault natif, coffre natif, Transit, enveloppe
-  post-quantique, Git, Drive (`drive.<domain>`), Notify, VPN, Web statique,
-  Container App et Database Studio. Le service **MiniCloud Message Broker**
-  expose la console ActiveMQ Artemis (`broker.<domain>`) avec des comptes par
-  utilisateur dont le mot de passe est révélé/roté dans le portail. Le portail
-  propose les thèmes sombre, clair et auto.
+  messagerie, DNS, **KeyVault unifié** (coffres plateforme, ressources et
+  internes ; écran **Coffres & clés** `/vault`), Transit, enveloppe
+  post-quantique, Git privé par défaut, Drive (`drive.<domain>`), Notify, VPN,
+  Web statique, Container App et Database Studio. **MiniCloud Chat** et
+  **MiniCloud Message Broker** exposent des interfaces simples (copie/QR,
+  guides, SSO/credentials) avec liens d'administration réservés aux admins ;
+  **MiniCloud Meet** propose la modération native du lobby et l'expiration
+  automatique. Le portail propose les thèmes sombre, clair et auto, y compris
+  pour le plan logique d'architecture.
 - **Runtime** : pods Podman gérés par systemd (`local-systemd-podman`), avec
   sidecars MSI et TLS, secrets Podman et volumes persistants. Le mode k3s
   n'est pas supporté actuellement ; les pistes sont conservées dans les
@@ -153,7 +158,8 @@ MiniCloud est un control plane homelab générique écrit en **Go**, livré avec
 | [Vue d'ensemble architecturale](architecture-overview.md) | Composants, flux, modèle multi-tenant, runtime, identité, réseau, sécurité et limites |
 | [Référence technique](architecture.md) | Inventaire détaillé des capacités, contrats et choix d'implémentation |
 | [Intégration des services et jobs](architecture-integration.md) | Socle générique SaaS/PaaS/natif, `ServiceController`, `IntegrationAdapter`, scheduler persistant, tombstones et jobs récurrents avec schémas |
-| [Guide complet en images](guide-produit-homelab.md) | Visite visuelle du produit et du homelab : catalogue complet des 15 types publics, services communs/partagés, MiniCloud Message Broker, MiniCloud Database Studio déployé, ressources du homelab, services non utilisés et captures réelles référencées |
+| [Patrons d'intégration et schémas ops/dev](architecture-patterns.md) | Diagrammes Mermaid : architecture/flux requête, identité/groupes/rôles/OIDC, comptes partagés/`directory-sync`, KeyVault/projection/rotation/audit et patrons par service (Chat, Meet, Drive, Git, Notify, Broker, VPN, DBStudio) |
+| [Guide complet en images](guide-produit-homelab.md) | Visite visuelle du produit et du homelab : catalogue complet des 16 types publics, services communs/partagés, MiniCloud Message Broker, MiniCloud Database Studio déployé, ressources du homelab, services non utilisés et captures réelles référencées |
 | [Administration](administration.md) | Installation, releases, update/rollback, systemd, DNS/ingress/ACME, identité/RBAC, secrets, sauvegardes, diagnostic |
 | [Utilisation](usage.md) | Connexion CLI, portail, API, provider OpenTofu, secrets et exemples de commandes |
 | [Exemple homelab](examples/homelab.md) | Déploiement pas-à-pas en deux couches (`bootstrap/` hôte puis `platform/` tenant), credentials discovery, exploitation, sauvegardes, limites et suppression |

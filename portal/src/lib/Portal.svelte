@@ -34,6 +34,8 @@
   import AccountScreen from "./screens/AccountScreen.svelte";
   import { passkeysSupported, prepareRequestOptions, credentialToJSON } from "./webauthn";
   import { AsyncCache } from "./portalCache";
+  import { copyText } from "./clipboard";
+  import { currentPublicOrigin, isCopyableValue } from "./urlSafety";
   import { applyThemePreference, initThemePreference, type ThemePreference } from "./theme";
   import {
     buildMeetCreatePayload,
@@ -45,21 +47,26 @@
     extractNotifyTokenList,
     SecretRequestGuard,
   } from "./platformSurfaces";
+  import { serviceAdminAllowed, serviceAdminTarget } from "./serviceAccess";
+  import { keyVaultCollectionPath, keyVaultInventoryPath, keyVaultItemPath } from "./portalKeyVault";
+  import { describeMeetLobbyError, filterActiveMeetings, isMeetingExpired, normalizeMeetLobbyResponse } from "./meetLobby";
 
   function initialAppState() {
     return {
       bearer: "", csrf: "", me: null, tenant: null,
       subscriptions: [], subscription: null, projects: [],
-      catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], sharedAccounts: {}, sharedConfigs: {}, sharedPrincipalUid: "", createdMeeting: null, selectedMeeting: null, resyncResult: null, jobs: [], jobRuns: [], settings: {}, roles: [],
+      catalog: [], platformServices: [], sharedAccess: [], sharedMeetings: [], sharedAccounts: {}, sharedConfigs: {}, sharedPrincipalUid: "", createdMeeting: null, selectedMeeting: null, meetLobby: { uid: "", available: false, lobbyModeration: false, capability: "lobbyModeration", requests: [], reason: "", error: "", loaded: false, loading: false }, resyncResult: null, jobs: [], jobRuns: [], settings: {}, roles: [],
       notifySelf: {} as Record<string, any>, notifyTokenSecret: null, notifyAppPassword: null, notifyInbox: null, notifyInboxLoading: false, notifyInboxError: "",
-      chatCredential: null, chatCredentialError: "", chatCredentialLoading: false,
+      chatCredential: null, chatCredentialError: "", chatCredentialLoading: false, chatMe: null, chatMeLoading: false, chatMeError: "",
       brokerMe: null, brokerMeLoading: false, brokerCredential: null, brokerCredentialError: "", brokerCredentialLoading: false,
+      publicOrigin: "",
       messagingBrokerNamespace: "default", messagingBrokerQueues: [], messagingBrokerTopics: [], messagingBrokerSubscriptions: [], messagingBrokerMessages: [],
       dnsSubscription: "default", dnsGroup: "default", dnsZone: "", dnsZones: [], dnsRecords: [],
       platformHealth: null, pkiStatus: null, vpnPeers: [], vpnPeerConfig: null, vpnLoaded: false, dbstudio: null, dbstudioConnections: [],
       resourceCredentials: [], issuedCredential: null,
       servicePrincipals: [], localUsers: [], applications: [], principalGroups: [],
-      principals: [], managedIdentities: [], assignments: [], vaultSets: [],
+      principals: [], managedIdentities: [], assignments: [], vaultSets: [], keyVaults: [],
+      vaultError: "", vaultErrorStatus: 0, selectedKeyVault: null, vaultReveal: null,
       tenantResources: [], allGroups: [], operations: [],
       sectionLoading: {} as Record<string, boolean>,
       resourcePage: createResourcePage(25),
@@ -102,6 +109,13 @@
   function clearError() {
     app.error = "";
     app.errorStatus = 0;
+  }
+  function vaultErrorResult(e: any) {
+    return {
+      ok: false,
+      status: typeof e?.status === "number" ? e.status : 0,
+      message: e?.message || String(e),
+    };
   }
   function changeTheme(pref: ThemePreference) {
     themePreference = pref;
@@ -154,6 +168,9 @@
     app.chatCredential = null;
     app.chatCredentialError = "";
     app.chatCredentialLoading = false;
+    app.chatMe = null;
+    app.chatMeError = "";
+    app.chatMeLoading = false;
     app.brokerCredential = null;
     app.brokerCredentialError = "";
     app.brokerCredentialLoading = false;
@@ -167,6 +184,8 @@
     clearClipboardOverwrite();
     invalidateOneTimePlatformSecrets();
     app.reveal = {};
+    app.vaultReveal = null;
+    app.selectedKeyVault = null;
     app.issuedCredential = null;
     app.resourceCredentials = [];
     app.identityNotice = null;
@@ -179,6 +198,9 @@
     app.applicationRoles = [];
     app.applicationMappings = [];
     app.settingsDoc = null;
+    app.chatMe = null;
+    app.chatMeError = "";
+    app.chatMeLoading = false;
     app.brokerMe = null;
     app.brokerMeLoading = false;
   }
@@ -191,6 +213,7 @@
       if (!(key in fresh)) delete app[key];
     }
     Object.assign(app, fresh);
+    app.publicOrigin = currentPublicOrigin();
     resetConfirmState();
   }
   const api = new PortalApi({
@@ -230,6 +253,13 @@
   function navigatePath(path: string) {
     setURL(path);
     void actions.applyLocation(path);
+  }
+
+  function resetRouteScroll() {
+    if (typeof window === "undefined") return;
+    if (typeof window.scrollTo === "function") {
+      try { window.scrollTo({ top: 0, left: 0 }); } catch { /* ignore */ }
+    }
   }
 
   function resourcePath(r: any) {
@@ -519,18 +549,30 @@
   async function ensureVaultData(append = false) {
     if (!app.tenant) return;
     if (append && (!app.vaultPage?.hasMore || app.sectionLoading?.vault)) return;
-    const t = encodeURIComponent(app.tenant.name);
     const limit = app.vaultPage?.limit || 10;
     const page = append ? app.vaultPage : createPageMeta(limit);
-    if (!append) app.vaultPage = page;
+    if (!append) {
+      app.vaultPage = page;
+      app.vaultError = "";
+      app.vaultErrorStatus = 0;
+    }
     setSectionLoading("vault", true);
     try {
-      const out = await cachedGet(`/api/v1/tenants/${t}/vault/sets?${pageRequestParams(page, append).toString()}`);
+      const out = await api.get(keyVaultInventoryPath(app.tenant.name, `?${pageRequestParams(page, append).toString()}`));
       const items = out?.items || [];
-      app.vaultSets = append ? [...(app.vaultSets || []), ...items] : items;
+      app.keyVaults = append ? [...(app.keyVaults || []), ...items] : items;
+      app.vaultSets = app.keyVaults;
       app.vaultPage = updatePageMeta(out, page, append, 10);
-    } catch {
-      if (!append) { app.vaultSets = []; app.vaultPage = createPageMeta(limit); }
+      app.vaultError = "";
+      app.vaultErrorStatus = 0;
+    } catch (e: any) {
+      if (!append) {
+        app.keyVaults = [];
+        app.vaultSets = [];
+        app.vaultPage = createPageMeta(limit);
+        app.vaultError = e?.message || String(e);
+        app.vaultErrorStatus = typeof e?.status === "number" ? e.status : 0;
+      }
     } finally { setSectionLoading("vault", false); }
   }
   async function ensureSettingsData() {
@@ -1020,6 +1062,7 @@
         await api.del(`/api/v1/tenants/${t}/shared-services/meet/meetings/${encodeURIComponent(uid)}`);
         if (app.selectedMeeting?.uid === uid) app.selectedMeeting = null;
         if (app.createdMeeting?.uid === uid) app.createdMeeting = null;
+        if (app.meetLobby?.uid === uid) actions.clearMeetLobby();
         invalidateCache(`/api/v1/tenants/${t}/shared-services`);
         app.notice = `Réunion ${uid} révoquée`;
         await actions.refreshSharedServices();
@@ -1030,6 +1073,109 @@
     clearCreatedMeeting() {
       secretRequestGuard.invalidate();
       app.createdMeeting = null;
+    },
+    clearMeetLobby() {
+      app.meetLobby = { uid: "", available: false, lobbyModeration: false, capability: "lobbyModeration", requests: [], reason: "", error: "", loaded: false, loading: false };
+    },
+    async loadMeetLobby(uid: string, options: any = {}) {
+      if (!app.tenant || !uid) return null;
+      const previous = app.meetLobby;
+      const same = previous?.uid === uid;
+      app.meetLobby = {
+        ...(same ? previous : { uid, available: false, lobbyModeration: false, capability: "lobbyModeration", requests: [], reason: "", error: "", loaded: false }),
+        uid,
+        loading: true,
+        error: "",
+      };
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const out = await api.get(`/api/v1/tenants/${t}/shared-services/meet/meetings/${encodeURIComponent(uid)}/lobby`);
+        if (app.meetLobby?.uid !== uid) return null;
+        app.meetLobby = { ...normalizeMeetLobbyResponse(out, uid), loading: false, error: "" };
+        return app.meetLobby;
+      } catch (e: any) {
+        if (app.meetLobby?.uid !== uid) return null;
+        app.meetLobby = {
+          ...(same ? previous : { uid, available: false, lobbyModeration: false, capability: "lobbyModeration", requests: [], reason: "lobby_moderation_unavailable" }),
+          uid,
+          loading: false,
+          loaded: true,
+          error: describeMeetLobbyError(e),
+        };
+        if (!options.silent) setError(e);
+        return null;
+      }
+    },
+    async approveMeetLobby(uid: string, requestId: string) {
+      if (!app.tenant || !uid || !requestId) return false;
+      clearError();
+      app.busy = true; app.notice = "";
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        await api.post(`/api/v1/tenants/${t}/shared-services/meet/meetings/${encodeURIComponent(uid)}/lobby/${encodeURIComponent(requestId)}/approve`);
+        if (app.meetLobby?.uid === uid) {
+          app.meetLobby = {
+            ...app.meetLobby,
+            requests: (app.meetLobby.requests || []).filter((item: any) => item.id !== requestId),
+            error: "",
+          };
+        }
+        app.notice = "Invité admis dans la réunion";
+        await actions.loadMeetLobby(uid, { silent: true });
+        return true;
+      } catch (e: any) {
+        if (app.meetLobby?.uid === uid) {
+          app.meetLobby = { ...app.meetLobby, error: describeMeetLobbyError(e) };
+        } else { setError(e); }
+        return false;
+      } finally { app.busy = false; }
+    },
+    async denyMeetLobby(uid: string, requestId: string) {
+      if (!app.tenant || !uid || !requestId) return false;
+      clearError();
+      app.busy = true; app.notice = "";
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        await api.post(`/api/v1/tenants/${t}/shared-services/meet/meetings/${encodeURIComponent(uid)}/lobby/${encodeURIComponent(requestId)}/deny`);
+        if (app.meetLobby?.uid === uid) {
+          app.meetLobby = {
+            ...app.meetLobby,
+            requests: (app.meetLobby.requests || []).filter((item: any) => item.id !== requestId),
+            error: "",
+          };
+        }
+        app.notice = "Invité refusé";
+        await actions.loadMeetLobby(uid, { silent: true });
+        return true;
+      } catch (e: any) {
+        if (app.meetLobby?.uid === uid) {
+          app.meetLobby = { ...app.meetLobby, error: describeMeetLobbyError(e) };
+        } else { setError(e); }
+        return false;
+      } finally { app.busy = false; }
+    },
+    expireMeetArtifacts(nowMs = Date.now()) {
+      let changed = false;
+      if (app.createdMeeting && isMeetingExpired(app.createdMeeting, nowMs)) {
+        secretRequestGuard.invalidate();
+        app.createdMeeting = null;
+        changed = true;
+      }
+      if (app.selectedMeeting && isMeetingExpired(app.selectedMeeting, nowMs)) {
+        app.selectedMeeting = null;
+        changed = true;
+      }
+      if (Array.isArray(app.sharedMeetings)) {
+        const active = filterActiveMeetings(app.sharedMeetings, nowMs);
+        if (active.length !== app.sharedMeetings.length) {
+          app.sharedMeetings = active;
+          changed = true;
+        }
+      }
+      if (app.meetLobby?.uid && (app.createdMeeting?.uid !== app.meetLobby.uid) && (app.selectedMeeting?.uid !== app.meetLobby.uid)) {
+        app.meetLobby = { uid: "", available: false, lobbyModeration: false, capability: "lobbyModeration", requests: [], reason: "", error: "", loaded: false, loading: false };
+      }
+      return changed;
     },
     confirmRevokeSharedMeeting(meeting: any) {
       const label = meeting?.title ? `${meeting.title} (${meeting.uid})` : meeting?.uid;
@@ -1051,6 +1197,28 @@
       app.chatCredential = null;
       app.chatCredentialError = "";
       app.chatCredentialLoading = false;
+    },
+    async loadChatMe(force = false) {
+      if (!app.tenant || app.me?.kind !== "user") return null;
+      if (app.chatMeLoading || (app.chatMe && !force)) return app.chatMe;
+      app.chatMeLoading = true;
+      app.chatMeError = "";
+      const scope = captureSecretRequest("chat");
+      try {
+        const t = encodeURIComponent(app.tenant.name);
+        const out = await api.get(`/api/v1/tenants/${t}/shared-services/chat/me`);
+        const applied = secretRequestGuard.applyIfCurrent(scope, secretRequestScope("chat"), () => {
+          app.chatMe = out || null;
+        });
+        return applied ? app.chatMe : null;
+      } catch (e: any) {
+        if (!secretRequestIsCurrent(scope, "chat")) return null;
+        app.chatMe = null;
+        app.chatMeError = describeChatCredentialError(e);
+        return null;
+      } finally {
+        if (secretRequestGuard.epoch === scope.epoch) app.chatMeLoading = false;
+      }
     },
     clearBrokerCredential() {
       secretRequestGuard.invalidate();
@@ -1601,6 +1769,7 @@
         || previousRoute.service !== nextRoute.service
         || previousRoute.tab !== nextRoute.tab;
       if (routeChanged) { purgeSecrets(); clearError(); }
+      if (routeChanged) resetRouteScroll();
       app.route = nextRoute;
       if (nextRoute.name === "resource") {
         const allowedTabs = ["overview", "actions", "secrets", "credentials", "identity", "activity"];
@@ -1628,8 +1797,13 @@
       navigatePath(query.trim() ? `/resources?q=${encodeURIComponent(query.trim())}` : "/resources");
     },
     async copy(value: string, label: string, secret = false) {
+      if (!isCopyableValue(value)) { setError("Valeur relative ou modèle non résolu : copie désactivée"); return; }
       try {
-        await navigator.clipboard.writeText(value);
+        const ok = await copyText(value, { secret });
+        if (!ok) {
+          setError(secret ? "Copie sécurisée impossible : presse-papiers indisponible. Sélectionnez la valeur manuellement." : "Copie impossible dans ce navigateur");
+          return;
+        }
         app.notice = `${label} copié`;
         if (secret) scheduleClipboardOverwrite();
       } catch { setError("Copie impossible dans ce navigateur"); }
@@ -2028,6 +2202,12 @@
     can(permission: string) {
       return !!(app.me?.permissions && app.me.permissions[permission]);
     },
+    serviceAdminAllowed(serviceId: string) {
+      return serviceAdminAllowed(app, serviceId);
+    },
+    serviceAdminTarget(serviceId: string) {
+      return serviceAdminTarget(app, serviceId);
+    },
     canManage() { return actions.can("rbacManage"); },
     dismissCreatedApplication() { app.createdApplication = null; },
     async createUser(user: any) {
@@ -2171,6 +2351,7 @@
       if (!app.tenant) return;
       const t = encodeURIComponent(app.tenant.name);
       invalidateCache(`/api/v1/tenants/${t}/vault`);
+      invalidateCache(`/api/v1/tenants/${t}/keyvault`);
       await ensureVaultData(false);
     },
     loadMoreUsers() { return ensureUsersData(true); },
@@ -2211,24 +2392,198 @@
       try {
         const out = await api.postHeaders(`${base()}/vault/sets/${encodeURIComponent(uid)}/rotate`, null, { "If-Match": `"${version}"` });
         await actions.reloadVault();
+        if (app.selectedKeyVault?.uid === uid) await actions.loadKeyVaultDetail(uid);
         app.notice = `Clé du coffre ${out.name} rotationnée (v${out.keyVersion})`;
         return true;
       } catch (e: any) { setError(e); return false; }
       finally { app.busy = false; }
     },
-    confirmRotateVaultSet(v: any) {
-      actions.askConfirm("Rotationner la clé du coffre", `Rechiffrer ${v.name} avec une nouvelle version de clé ? L'historique est conservé.`, async () => { await actions.rotateVaultSet(v.uid, v.version); }, "Rotationner");
+    confirmRotateVaultSet(v: any, onDone?: () => void) {
+      actions.askConfirm("Rotationner la clé du coffre", `Rechiffrer ${v.name} avec une nouvelle version de clé ? L'historique est conservé.`, async () => {
+        const ok = await actions.rotateVaultSet(v.uid, v.version);
+        if (ok) onDone?.();
+      }, "Rotationner");
+    },
+    async loadKeyVaultDetail(uid: string) {
+      try {
+        const data = await api.get(`${base()}/keyvault/vaults/${encodeURIComponent(uid)}`);
+        app.selectedKeyVault = data;
+        return { ok: true, data };
+      } catch (e: any) {
+        app.selectedKeyVault = null;
+        return vaultErrorResult(e);
+      }
+    },
+    async listVaultSecrets(v: any) {
+      try {
+        const out = await api.get(keyVaultCollectionPath(v, "secrets"));
+        return { ok: true, items: out?.value || [] };
+      } catch (e: any) { return vaultErrorResult(e); }
+    },
+    async listVaultSecretVersions(v: any, name: string) {
+      try {
+        const out = await api.get(keyVaultItemPath(v, "secrets", name, { versions: true }));
+        return { ok: true, items: out?.value || [] };
+      } catch (e: any) { return vaultErrorResult(e); }
+    },
+    async listVaultKeys(v: any) {
+      try {
+        const out = await api.get(keyVaultCollectionPath(v, "keys"));
+        return { ok: true, items: out?.value || [] };
+      } catch (e: any) { return vaultErrorResult(e); }
+    },
+    async listVaultCertificates(v: any) {
+      try {
+        const out = await api.get(keyVaultCollectionPath(v, "certificates"));
+        return { ok: true, items: out?.value || [] };
+      } catch (e: any) { return vaultErrorResult(e); }
+    },
+    async loadVaultHistory(uid: string) {
+      try {
+        const out = await api.get(`${base()}/keyvault/vaults/${encodeURIComponent(uid)}/versions`);
+        return { ok: true, items: out?.items || [] };
+      } catch (e: any) { return vaultErrorResult(e); }
+    },
+    async loadVaultAssignments() {
+      try {
+        const out = await api.get(`${base()}/roleAssignments?limit=200`);
+        return { ok: true, items: out?.items || [] };
+      } catch (e: any) { return vaultErrorResult(e); }
+    },
+    async revealVaultSecret(v: any, name: string, version = "") {
+      clearError();
+      const scope = captureSecretRequest();
+      try {
+        const out = await api.get(keyVaultItemPath(v, "secrets", name, { version }));
+        if (!secretRequestIsCurrent(scope)) return false;
+        app.vaultReveal = {
+          uid: v.uid, name, version: out?.id ? String(out.id).split("/").pop() : version,
+          value: out?.value ?? "", contentType: out?.contentType || "",
+        };
+        return true;
+      } catch (e: any) {
+        if (!secretRequestIsCurrent(scope)) return false;
+        setError(e);
+        return false;
+      }
+    },
+    clearVaultReveal() { app.vaultReveal = null; },
+    async saveVaultSecret(v: any, name: string, value: string, contentType = "") {
+      const secretName = String(name || "").trim();
+      if (!secretName || !value) { setError({ message: "Nom et valeur requis" }); return false; }
+      app.busy = true; clearError(); app.notice = "";
+      try {
+        const payload: any = { value };
+        if (contentType.trim()) payload.contentType = contentType.trim();
+        const out = await api.put(keyVaultItemPath(v, "secrets", secretName), payload);
+        const version = out?.id ? String(out.id).split("/").pop() : "";
+        await actions.reloadVault();
+        if (app.selectedKeyVault?.uid === v.uid) await actions.loadKeyVaultDetail(v.uid);
+        app.notice = `Secret ${secretName} enregistré${version ? ` (version ${version})` : ""}`;
+        return true;
+      } catch (e: any) { setError(e); return false; }
+      finally { app.busy = false; }
+    },
+    confirmDeleteVaultSecret(v: any, name: string, onDone?: () => void) {
+      actions.askConfirm("Supprimer le secret", `Supprimer définitivement le secret ${name} et toutes ses versions dans ${v.name} ?`, async () => {
+        app.busy = true; clearError(); app.notice = "";
+        try {
+          await api.del(keyVaultItemPath(v, "secrets", name));
+          if (app.vaultReveal?.uid === v.uid && app.vaultReveal?.name === name) app.vaultReveal = null;
+          await actions.reloadVault();
+          if (app.selectedKeyVault?.uid === v.uid) await actions.loadKeyVaultDetail(v.uid);
+          app.notice = `Secret ${name} supprimé`;
+          onDone?.();
+        } catch (e: any) { setError(e); }
+        finally { app.busy = false; }
+      });
+    },
+    async createVaultKey(v: any, name: string) {
+      const keyName = String(name || "").trim();
+      if (!keyName) { setError({ message: "Nom de clé requis" }); return false; }
+      app.busy = true; clearError(); app.notice = "";
+      try {
+        await api.put(keyVaultItemPath(v, "keys", keyName), {
+          kty: "oct", key_size: 256, key_ops: ["encrypt", "decrypt", "wrapKey", "unwrapKey"],
+        });
+        await actions.reloadVault();
+        if (app.selectedKeyVault?.uid === v.uid) await actions.loadKeyVaultDetail(v.uid);
+        app.notice = `Clé ${keyName} enregistrée (nouvelle version)`;
+        return true;
+      } catch (e: any) { setError(e); return false; }
+      finally { app.busy = false; }
+    },
+    confirmRotateVaultKey(v: any, name: string, onDone?: () => void) {
+      actions.askConfirm("Rotationner la clé", `Générer une nouvelle version de la clé ${name} dans ${v.name} ? L'ancienne version reste dans l'historique.`, async () => {
+        const ok = await actions.createVaultKey(v, name);
+        if (ok) onDone?.();
+      }, "Rotationner");
+    },
+    confirmDeleteVaultKey(v: any, name: string, onDone?: () => void) {
+      actions.askConfirm("Supprimer la clé", `Supprimer définitivement la clé ${name} et toutes ses versions dans ${v.name} ?`, async () => {
+        app.busy = true; clearError(); app.notice = "";
+        try {
+          await api.del(keyVaultItemPath(v, "keys", name));
+          await actions.reloadVault();
+          if (app.selectedKeyVault?.uid === v.uid) await actions.loadKeyVaultDetail(v.uid);
+          app.notice = `Clé ${name} supprimée`;
+          onDone?.();
+        } catch (e: any) { setError(e); }
+        finally { app.busy = false; }
+      });
+    },
+    async createVaultCertificate(v: any, name: string, subject = "", dnsNames: string[] = []) {
+      const certName = String(name || "").trim();
+      if (!certName) { setError({ message: "Nom de certificat requis" }); return false; }
+      const cn = subject.trim() || `CN=${certName}`;
+      const names = Array.isArray(dnsNames) && dnsNames.length ? dnsNames : [certName];
+      app.busy = true; clearError(); app.notice = "";
+      try {
+        await api.put(keyVaultItemPath(v, "certificates", certName), {
+          policy: {
+            key_props: { kty: "EC", key_size: 256, exportable: false },
+            secret_props: { content_type: "application/x-x509-ca-cert" },
+            x509_props: { subject: cn, dns_names: names, validity_in_months: 12 },
+            issuer: { name: "self" },
+          },
+        });
+        await actions.reloadVault();
+        if (app.selectedKeyVault?.uid === v.uid) await actions.loadKeyVaultDetail(v.uid);
+        app.notice = `Certificat ${certName} enregistré (nouvelle version)`;
+        return true;
+      } catch (e: any) { setError(e); return false; }
+      finally { app.busy = false; }
+    },
+    confirmRotateVaultCertificate(v: any, name: string, onDone?: () => void) {
+      actions.askConfirm("Rotationner le certificat", `Émettre une nouvelle version du certificat ${name} dans ${v.name} ?`, async () => {
+        const ok = await actions.createVaultCertificate(v, name);
+        if (ok) onDone?.();
+      }, "Rotationner");
+    },
+    confirmDeleteVaultCertificate(v: any, name: string, onDone?: () => void) {
+      actions.askConfirm("Supprimer le certificat", `Supprimer définitivement le certificat ${name} et toutes ses versions dans ${v.name} ?`, async () => {
+        app.busy = true; clearError(); app.notice = "";
+        try {
+          await api.del(keyVaultItemPath(v, "certificates", name));
+          await actions.reloadVault();
+          if (app.selectedKeyVault?.uid === v.uid) await actions.loadKeyVaultDetail(v.uid);
+          app.notice = `Certificat ${name} supprimé`;
+          onDone?.();
+        } catch (e: any) { setError(e); }
+        finally { app.busy = false; }
+      });
     },
     async vaultHistory(uid: string) {
-      clearError();
-      try { return (await api.get(`${base()}/vault/sets/${encodeURIComponent(uid)}/versions`)).items || []; }
-      catch (e: any) { setError(e); return []; }
+      const result: any = await actions.loadVaultHistory(uid);
+      if (!result.ok) { setError({ status: result.status, message: result.message }); return []; }
+      return result.items || [];
     },
     confirmDeleteVaultSet(v: any, onDone?: () => void) {
       actions.askConfirm("Supprimer le coffre", `Supprimer définitivement le coffre ${v.name} et son historique ?`, async () => {
         app.busy = true; clearError(); app.notice = "";
         try {
           await api.delHeaders(`${base()}/vault/sets/${encodeURIComponent(v.uid)}`, { "If-Match": `"${v.version}"` });
+          if (app.selectedKeyVault?.uid === v.uid) app.selectedKeyVault = null;
           await actions.reloadVault();
           app.notice = `Coffre ${v.name} supprimé`;
           onDone?.();
@@ -2496,6 +2851,7 @@
   const ctrl = { app, actions, api };
 
   onMount(() => {
+    app.publicOrigin = currentPublicOrigin();
     if (new URLSearchParams(window.location.search).get("auth") === "unconfigured") app.loginNote = "Aucun tenant n'est encore initialisé.";
     const onPop = () => { if (app.me) void actions.applyLocation().catch((e: any) => { setError(e); }); };
     window.addEventListener("popstate", onPop);

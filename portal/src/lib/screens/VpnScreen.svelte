@@ -7,6 +7,10 @@
   import { normalizeWireGuardConfig, validateWireGuardConfig, wireGuardConfigFilename as wireGuardFilename, wireGuardQrSvg } from "../wireguard";
   import VpnPeerList from "../components/VpnPeerList.svelte";
   import SecretReveal from "../components/SecretReveal.svelte";
+  import CopyValue from "../components/CopyValue.svelte";
+  import QrButton from "../components/QrButton.svelte";
+  import ServiceGuide from "../components/ServiceGuide.svelte";
+  import { resolvePublicUrl } from "../urlSafety";
 
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
@@ -15,6 +19,7 @@
   const isUser = $derived(app.me?.kind === "user");
   const vpnAccess = $derived((app.sharedAccess || []).find((a: any) => a.serviceId === "vpn"));
   const vpnService = $derived((app.platformServices || []).find((s: any) => s.id === "vpn"));
+  const vpnEndpoint = $derived(resolvePublicUrl(vpnService?.endpoints?.[0] || "", app.publicOrigin));
   const vpnAccounts = $derived((app.sharedAccounts && app.sharedAccounts.vpn) || []);
   const vpnPeers = $derived(app.vpnPeers || []);
   const activePeerCount = $derived(vpnPeers.filter((peer: any) => peer?.active === true || peer?.status === "active").length);
@@ -50,7 +55,7 @@
 
 <PageHeader eyebrow="Services MiniCloud" title="VPN" description="Accès WireGuard self-service et gestion de vos pairs personnels." />
 
-<SectionTabs items={[{"id": "platformServices", "label": "Services MiniCloud", "path": "/platform/services"}, {"id": "vpn", "label": "VPN", "path": "/vpn"}, {"id": "vault", "label": "Coffre", "path": "/vault"}, {"id": "platformMessagingDNS", "label": "Messagerie & DNS", "path": "/platform/messaging-dns"}, {"id": "platformActivity", "label": "Activité", "path": "/platform/activity"}, {"id": "platformSettings", "label": "Réglages", "path": "/platform/settings"}]} active="vpn" onselect={(path) => actions.navigate(path)} />
+<SectionTabs items={[{"id": "platformServices", "label": "Services MiniCloud", "path": "/platform/services"}, {"id": "vpn", "label": "VPN", "path": "/vpn"}, {"id": "vault", "label": "Coffres & clés", "path": "/vault"}, {"id": "platformMessagingDNS", "label": "Messagerie & DNS", "path": "/platform/messaging-dns"}, {"id": "platformActivity", "label": "Activité", "path": "/platform/activity"}, {"id": "platformSettings", "label": "Réglages", "path": "/platform/settings"}]} active="vpn" onselect={(path) => actions.navigate(path)} />
 
 <div class="grid cols-2">
   <section class="panel panel-pad">
@@ -66,10 +71,18 @@
       <dt>Connexion</dt><dd><StatusTag status={vpnAccess?.canConnect ? "active" : "denied"} label={vpnAccess?.canConnect ? "Autorisée" : "Refusée"} /></dd>
       <dt>Gestion de mes accès</dt><dd><StatusTag status={vpnAccess?.canManageOwn ? "active" : "denied"} label={vpnAccess?.canManageOwn ? "Autorisée" : "Refusée"} /></dd>
       <dt>Compte VPN</dt><dd>{#if vpnAccounts.length}{#each vpnAccounts as account}<StatusTag status={account.status || ""} label={account.status || "Inconnu"} /> {/each}{:else}<StatusTag status="required" label="Aucun compte" />{/if}</dd>
-      {#if vpnService?.endpoints?.length}<dt>Endpoint</dt><dd class="mono small break">{vpnService.endpoints[0]}</dd>{/if}
+      {#if vpnEndpoint}
+        <dt>Endpoint</dt>
+        <dd>
+          <div class="guide-connection">
+            <CopyValue value={vpnEndpoint} label="Endpoint VPN" />
+            <QrButton value={vpnEndpoint} label="Endpoint VPN" />
+          </div>
+        </dd>
+      {/if}
     </dl>
     {#if vpnAccounts.length}
-      <p class="small muted mono mt-1">{vpnAccounts[0].externalId || "—"}</p>
+      <div class="mt-1"><CopyValue value={vpnAccounts[0].externalId || ""} label="Identifiant externe VPN" /></div>
     {/if}
   </section>
 
@@ -91,6 +104,8 @@
     </div>
   </section>
 </div>
+
+<ServiceGuide serviceId="vpn" context={{ endpoint: vpnEndpoint, publicOrigin: app.publicOrigin || "" }} />
 
 {#if isUser && vpnAccess?.canConnect}
   <section class="panel panel-pad mt-2">

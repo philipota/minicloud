@@ -264,7 +264,7 @@ func TestSharedAccountsMeetingsAndResourceActivityPagination(t *testing.T) {
 		t.Fatalf("me=%d %v", st, me)
 	}
 	ownerUID := me["uid"].(string)
-	fixed := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	fixed := time.Date(2099, 12, 30, 12, 0, 0, 0, time.UTC)
 	expectedMeetings := []string{}
 	for i := 0; i < 4; i++ {
 		uid, err := domain.NewUID()

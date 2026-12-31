@@ -237,6 +237,7 @@ type SecretAttributes struct {
 type SecretBundle struct {
 	Value              string            `json:"value,omitempty"`
 	ID                 string            `json:"id"`
+	Name               string            `json:"name,omitempty"`
 	ContentType        string            `json:"contentType,omitempty"`
 	Attributes         SecretAttributes  `json:"attributes"`
 	Tags               map[string]string `json:"tags,omitempty"`
@@ -249,6 +250,7 @@ type SecretBundle struct {
 // intentionally has no value field.
 type SecretItem struct {
 	ID          string            `json:"id"`
+	Name        string            `json:"name,omitempty"`
 	ContentType string            `json:"contentType,omitempty"`
 	Attributes  SecretAttributes  `json:"attributes"`
 	Tags        map[string]string `json:"tags,omitempty"`
@@ -392,7 +394,7 @@ func normalizeVaultURL(vaultURL string) string {
 }
 
 func (r *secretRecord) id(vaultURL string) string {
-	return vaultURL + "/secrets/" + r.name + "/" + r.version
+	return vaultURL + "/secrets/" + url.PathEscape(r.name) + "/" + r.version
 }
 
 func (r *secretRecord) attributes() SecretAttributes {
@@ -422,6 +424,7 @@ func (r *secretRecord) bundle(vaultURL string, includeValue bool, value string) 
 func (r *secretRecord) item(vaultURL string) SecretItem {
 	return SecretItem{
 		ID:          r.id(vaultURL),
+		Name:        r.name,
 		ContentType: r.contentType,
 		Attributes:  r.attributes(),
 		Tags:        cloneTags(r.tags),
@@ -468,6 +471,7 @@ type KeyAttributes struct {
 // KeyBundle is returned by key CRUD operations.
 type KeyBundle struct {
 	Key                KeyData           `json:"key"`
+	Name               string            `json:"name,omitempty"`
 	Attributes         KeyAttributes     `json:"attributes"`
 	Tags               map[string]string `json:"tags,omitempty"`
 	Managed            bool              `json:"managed,omitempty"`
@@ -479,6 +483,7 @@ type KeyBundle struct {
 // KeyItem is a key version metadata entry used by list operations.
 type KeyItem struct {
 	Kid        string            `json:"kid"`
+	Name       string            `json:"name,omitempty"`
 	Attributes KeyAttributes     `json:"attributes"`
 	Tags       map[string]string `json:"tags,omitempty"`
 	Managed    bool              `json:"managed,omitempty"`
@@ -795,6 +800,7 @@ func (r *keyRecord) data() KeyData {
 func (r *keyRecord) bundle() *KeyBundle {
 	return &KeyBundle{
 		Key:        r.data(),
+		Name:       r.name,
 		Attributes: r.attributes(),
 		Tags:       cloneTags(r.tags),
 	}
@@ -803,6 +809,7 @@ func (r *keyRecord) bundle() *KeyBundle {
 func (r *keyRecord) item() KeyItem {
 	return KeyItem{
 		Kid:        r.kid,
+		Name:       r.name,
 		Attributes: r.attributes(),
 		Tags:       cloneTags(r.tags),
 	}
@@ -879,6 +886,7 @@ type CertificatePolicy struct {
 // secret.
 type CertificateBundle struct {
 	ID                 string                `json:"id"`
+	Name               string                `json:"name,omitempty"`
 	Kid                string                `json:"kid,omitempty"`
 	Sid                string                `json:"sid,omitempty"`
 	Cer                string                `json:"cer,omitempty"`
@@ -895,6 +903,7 @@ type CertificateBundle struct {
 // operations. It has no certificate or private key material fields.
 type CertificateItem struct {
 	ID         string                `json:"id"`
+	Name       string                `json:"name,omitempty"`
 	Attributes CertificateAttributes `json:"attributes"`
 	Tags       map[string]string     `json:"tags,omitempty"`
 	Managed    bool                  `json:"managed,omitempty"`
@@ -1103,7 +1112,7 @@ type certificateRecord struct {
 }
 
 func (r *certificateRecord) id(vaultURL string) string {
-	return vaultURL + "/certificates/" + r.name + "/" + r.version
+	return vaultURL + "/certificates/" + url.PathEscape(r.name) + "/" + r.version
 }
 
 func (r *certificateRecord) attributes() CertificateAttributes {
@@ -1120,6 +1129,7 @@ func (r *certificateRecord) attributes() CertificateAttributes {
 func (r *certificateRecord) bundle(vaultURL string, includeCer bool) *CertificateBundle {
 	b := &CertificateBundle{
 		ID:          r.id(vaultURL),
+		Name:        r.name,
 		Kid:         r.kid,
 		Sid:         r.sid,
 		ContentType: r.contentType,
@@ -1136,6 +1146,7 @@ func (r *certificateRecord) bundle(vaultURL string, includeCer bool) *Certificat
 func (r *certificateRecord) item(vaultURL string) CertificateItem {
 	return CertificateItem{
 		ID:         r.id(vaultURL),
+		Name:       r.name,
 		Attributes: r.attributes(),
 		Tags:       cloneTags(r.tags),
 	}
@@ -1375,11 +1386,11 @@ func cloneCertificateRecord(r *certificateRecord) *certificateRecord {
 // PutSecret creates a new version of a secret.
 func (s *Service) PutSecret(ctx context.Context, vaultURL, name string, params SecretSetParameters) (*SecretBundle, error) {
 	vaultURL = normalizeVaultURL(vaultURL)
-	if err := validateName(name); err != nil {
-		return nil, err
-	}
 	if s.cfg.SecretStore != nil {
 		return s.cfg.SecretStore.PutSecretVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, params)
+	}
+	if err := validateName(name); err != nil {
+		return nil, err
 	}
 	if params.Value == nil {
 		return nil, NewError(http.StatusBadRequest, ErrorCodeBadParameter, "value is required")
@@ -1452,11 +1463,11 @@ func (s *Service) secretLocked(name, version string) (*secretRecord, *Error) {
 // GetSecret returns a secret version (latest when version is empty).
 func (s *Service) GetSecret(ctx context.Context, vaultURL, name, version string) (*SecretBundle, error) {
 	vaultURL = normalizeVaultURL(vaultURL)
-	if err := validateName(name); err != nil {
-		return nil, err
-	}
 	if s.cfg.SecretStore != nil {
 		return s.cfg.SecretStore.GetSecretVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version)
+	}
+	if err := validateName(name); err != nil {
+		return nil, err
 	}
 	s.mu.RLock()
 	rec, verr := s.secretLocked(name, version)
@@ -1487,11 +1498,11 @@ func checkIfMatch(ifMatch, current string) *Error {
 func (s *Service) UpdateSecret(ctx context.Context, vaultURL, name, version string, params SecretUpdateParameters) (*SecretBundle, error) {
 	_ = ctx
 	vaultURL = normalizeVaultURL(vaultURL)
-	if err := validateName(name); err != nil {
-		return nil, err
-	}
 	if s.cfg.SecretStore != nil {
 		return s.cfg.SecretStore.UpdateSecretVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version, params)
+	}
+	if err := validateName(name); err != nil {
+		return nil, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1534,11 +1545,11 @@ func (s *Service) DeleteSecretConditional(ctx context.Context, vaultURL, name, v
 
 func (s *Service) deleteSecret(ctx context.Context, vaultURL, name, version, ifMatch string) (*SecretBundle, error) {
 	vaultURL = normalizeVaultURL(vaultURL)
-	if err := validateName(name); err != nil {
-		return nil, err
-	}
 	if s.cfg.SecretStore != nil {
 		return s.cfg.SecretStore.DeleteSecretVersion(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name, version)
+	}
+	if err := validateName(name); err != nil {
+		return nil, err
 	}
 	now := s.nowUnix()
 	s.mu.Lock()
@@ -1578,7 +1589,7 @@ func (s *Service) deleteSecret(ctx context.Context, vaultURL, name, version, ifM
 		}
 	}
 	out := rec.bundle(vaultURL, false, "")
-	out.RecoveryID = vaultURL + "/deletedsecrets/" + name + "/" + rec.version
+	out.RecoveryID = vaultURL + "/deletedsecrets/" + url.PathEscape(name) + "/" + rec.version
 	out.DeletedDate = now
 	out.ScheduledPurgeDate = now
 	return out, nil
@@ -1625,11 +1636,11 @@ func (s *Service) ListSecrets(ctx context.Context, vaultURL string) ([]SecretIte
 func (s *Service) ListSecretVersions(ctx context.Context, vaultURL, name string) ([]SecretItem, error) {
 	_ = ctx
 	vaultURL = normalizeVaultURL(vaultURL)
-	if err := validateName(name); err != nil {
-		return nil, err
-	}
 	if s.cfg.SecretStore != nil {
 		return s.cfg.SecretStore.ListSecretVersions(ctx, s.cfg.TenantUID, s.cfg.VaultUID, s.cfg.VaultName, vaultURL, name)
+	}
+	if err := validateName(name); err != nil {
+		return nil, err
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -2823,7 +2834,17 @@ func (s *Service) nextLink(r *http.Request, token string) string {
 	rawQuery := q.Encode()
 	if base := strings.TrimRight(strings.TrimSpace(s.cfg.BaseURL), "/"); base != "" {
 		if bu, err := url.Parse(base); err == nil {
-			bu.Path = strings.TrimRight(bu.Path, "/") + r.URL.Path
+			escapedPath := r.URL.EscapedPath()
+			decodedPath, derr := url.PathUnescape(escapedPath)
+			if derr != nil {
+				decodedPath = r.URL.Path
+				escapedPath = ""
+			}
+			baseEscaped := strings.TrimRight(bu.EscapedPath(), "/")
+			bu.Path = strings.TrimRight(bu.Path, "/") + decodedPath
+			if escapedPath != "" {
+				bu.RawPath = baseEscaped + escapedPath
+			}
 			bu.RawQuery = rawQuery
 			return bu.String()
 		}
@@ -2859,12 +2880,15 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("x-ms-version", apiVersion)
 	vaultURL := s.vaultBaseURL(r)
-	path := strings.Trim(r.URL.Path, "/")
-	if path == "" {
+	parts, perr := requestPathSegments(r)
+	if perr != nil {
+		s.writeError(w, perr, requestID)
+		return
+	}
+	if len(parts) == 0 {
 		s.writeError(w, NewError(http.StatusNotFound, ErrorCodeNotFound, "the requested resource was not found"), requestID)
 		return
 	}
-	parts := strings.Split(path, "/")
 	switch parts[0] {
 	case "secrets":
 		s.handleSecrets(w, r, vaultURL, parts[1:], requestID)
@@ -2875,6 +2899,29 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.writeError(w, NewError(http.StatusNotFound, ErrorCodeNotFound, "the requested resource was not found"), requestID)
 	}
+}
+
+// requestPathSegments splits the escaped request path before unescaping each
+// segment. This keeps an encoded slash (%2F) inside a secret name as part of a
+// single path segment instead of misparsing it as a version separator.
+func requestPathSegments(r *http.Request) ([]string, *Error) {
+	raw := strings.Trim(r.URL.EscapedPath(), "/")
+	if raw == "" {
+		return nil, nil
+	}
+	rawParts := strings.Split(raw, "/")
+	parts := make([]string, 0, len(rawParts))
+	for _, rawPart := range rawParts {
+		segment, err := url.PathUnescape(rawPart)
+		if err != nil {
+			return nil, NewError(http.StatusBadRequest, ErrorCodeBadParameter, "path is invalid")
+		}
+		if segment == "" || segment == "." || segment == ".." || strings.ContainsAny(segment, "\x00\r\n") {
+			return nil, NewError(http.StatusBadRequest, ErrorCodeBadParameter, "path is invalid")
+		}
+		parts = append(parts, segment)
+	}
+	return parts, nil
 }
 
 func (s *Service) writeSecretPage(w http.ResponseWriter, r *http.Request, items []SecretItem, requestID string) {

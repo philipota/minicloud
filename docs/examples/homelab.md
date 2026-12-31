@@ -33,7 +33,7 @@ Sorties : `api_endpoint`, `tenant`, `tenant_uid`, `owner_principal_uid`,
 | Domaine | Ressources OpenTofu |
 | --- | --- |
 | Organisation | `minicloud_subscription`, `minicloud_project`, `minicloud_resource_group.{data,apps}` |
-| Identité | `minicloud_user.admin`, `minicloud_group.{admins,users}`, `minicloud_group_member`, `minicloud_role`, `minicloud_role_assignment`, `minicloud_application.{forgejo,drive}`, `minicloud_application_role`, `minicloud_application_role_mapping` |
+| Identité | `minicloud_user.admin`, `minicloud_group.{admins,users,chat_users,meet_users,drive_users,git_users,notify_users,vpn_users,dbstudio_users,broker_users}`, `minicloud_group_member`, `minicloud_role`, `minicloud_role_assignment`, `minicloud_application.{forgejo,drive}` (`required_permission`), `minicloud_application_role`, `minicloud_application_role_mapping` |
 | Secrets | `minicloud_resource.keyvault`, `minicloud_vault_secret` (admin Forgejo/Drive, OIDC, SQL, Messaging) |
 | Données | `minicloud_resource.sql` (`databases`/`users`), `minicloud_resource.s3` (`buckets`), zone DNS + `minicloud_dns_record.{cloud,git,drive,mqtt,broker,portal,vpn,root}` |
 | Applications | `minicloud_resource.forgejo` (admin + OIDC), `minicloud_resource.drive` (drive/admin/OIDC), `minicloud_resource.notify` + `minicloud_notify_channel`, `minicloud_resource.broker` (users/clients/addresses/queues/topics, MQTT sur `mqtt.<domain>`, console Artemis sur `broker.<domain>`), `minicloud_resource.vpn` (serveur + peers), `minicloud_resource.web` (fichiers statiques), `minicloud_resource.portal` (Container App + fichiers embarqués) |
@@ -150,9 +150,10 @@ Dans le portail MiniCloud :
 - `/resources/architecture` : dépendances et endpoints publics ;
 - `/identity/users`, `/identity/groups`, `/identity/applications` :
   utilisateur `admin`, groupes, rôles, application `forgejo` et mapping ;
-- `/vault` : secret sets natifs (les 7 secrets déclarés dans KeyVault sont
-  visibles dans la fiche de la ressource `security/keyvault` `secrets`, onglet
-  **Secrets**, jamais réaffichés en clair) ;
+- `/vault` : écran unifié **Coffres & clés** listant tous les KeyVaults
+  (plateforme, ressources et internes) ; les 7 secrets déclarés dans la
+  ressource `security/keyvault` `secrets` y figurent et sont aussi visibles dans
+  la fiche ressource → onglet **Coffres & clés**, jamais réaffichés en clair ;
 - `/platform/messaging-dns` : surfaces de management HTTP messagerie/DNS et
   leurs limites ;
 - `/platform/settings` : sections `autonomy`, `backup`, `quotas` versionnées.
@@ -165,7 +166,7 @@ applicative n'est nécessaire.
 
 ### 5.1 Services utilisés et non utilisés par le homelab
 
-Le catalogue MiniCloud public expose **15 types de ressources** (13 contrats de
+Le catalogue MiniCloud public expose **16 types de ressources** (14 contrats de
 service) ; le homelab en déclare **13 blocs `minicloud_resource`** dans
 `examples/homelab/platform/main.tf`, dont un via l'alias legacy masqué
 `storage/s3`, et deux pour MiniCloud Database Studio (`dbstudio-db` en
@@ -176,10 +177,10 @@ justifications :
 | Catégorie | Identifiants |
 | --- | --- |
 | Utilisés par le homelab (12) | `security/keyvault`, `sql/postgresql`, `dbstudio/studio`, `storage/s3` *(alias legacy masqué, contrat `s3@2025.1`)*, `network/dns-zone`, `dev/git`, `storage/drive`, `notify/notify`, `messaging/broker`, `network/vpn`, `web/static`, `compute/container-app` |
-| Types publics disponibles **non utilisés** (4) | `sql/mariadb`, `cache/valkey`, `cache/memcached`, `storage/object` |
+| Types publics disponibles **non utilisés** (5) | `sql/mariadb`, `cache/valkey`, `cache/memcached`, `storage/object`, `office/eurooffice` |
 | Alias masqués disponibles non utilisés (7) | `sql/mysql`, `db/postgresql`, `db/redis`, `messaging/artemis`, `messaging/eventbroker`, `messaging/mqtt`, `notify/gotify` |
 | Services partagés plateforme (hors souscription) | `chat` (`shared/chat/use`), `meet` (`shared/meet/create`), `drive` (`shared/drive/use`), `vpn` (`shared/vpn/connect`) — **aucun n'est déclaré par le HCL** |
-| Surfaces hors catalogue | vault sets (`minicloud_vault_set`), transit keys (`minicloud_transit_key`), gateways, management HTTP messagerie/DNS — non déclarés par le HCL |
+| Surfaces hors catalogue | coffres/clés unifiés (alias compatibilité `minicloud_vault_set`), transit keys (`minicloud_transit_key`), gateways, management HTTP messagerie/DNS — non déclarés par le HCL |
 
 Précisions importantes :
 
@@ -188,11 +189,18 @@ Précisions importantes :
 - `storage/drive` et `network/vpn` du projet `homelab` sont des ressources
   dédiées de souscription, à distinguer des services partagés `drive` et `vpn`
   de `/platform/services` ;
-- `/vault` gère les **vault sets** natifs ; les 7 secrets `minicloud_vault_secret`
-  du KeyVault `secrets` sont portés par la ressource `security/keyvault` ;
+- `/vault` (**Coffres & clés**) affiche désormais tous les KeyVaults dans un
+  dépôt unifié : les coffres plateforme (ex-vault sets), les ressources
+  `security/keyvault` et les coffres internes ; les 7 secrets
+  `minicloud_vault_secret` du KeyVault `secrets` sont portés par la ressource
+  `security/keyvault` et visibles via `/vault` ou l'onglet **Coffres & clés**
+  de la fiche ressource ; `/vault/sets` reste un alias compatible ;
 - MiniCloud Database Studio est déployé comme service managé (`dbstudio/studio`
   + `dbstudio-db` de gouvernance) ; le provider crée rôles/schéma `bridge`,
   clé `lsb1` et client OIDC sans configuration manuelle ;
+- la ressource `dev/git` (Forgejo) applique le mode privé par défaut et migre
+  les dépôts/organisations/utilisateurs existants en privé à chaque `Apply`
+  (`gitPrivacyReport` en compteurs) ;
 - la zone DNS déclare exactement `git`, `drive`, `mqtt`, `broker`, `vpn`,
   `db.<tenantUid>`, `cloud`, `portal`, `@` (9 enregistrements, pas
   d'enregistrement `www` ni ancien hôte `files`) ; `mqtt.<domain>` porte le
@@ -204,7 +212,7 @@ Précisions importantes :
 Captures réalisées depuis le portail réellement servi par `minicloudd` sur un tenant
 de démonstration `homelab` (souscription `default`, projet `homelab`, groupes
 `data`/`apps`) reproduisant les ressources du HCL, complété par des données de
-démonstration pour les services partagés, le coffre natif et une identité
+démonstration pour les services partagés, les coffres & clés et une identité
 managée. Les valeurs sensibles sont des valeurs factices. Guide visuel complet :
 [`docs/guide-produit-homelab.md`](../guide-produit-homelab.md).
 

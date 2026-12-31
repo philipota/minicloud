@@ -4,7 +4,7 @@
   import SectionTabs from "../components/SectionTabs.svelte";
   import Pagination from "../components/Pagination.svelte";
   import StatusTag from "../components/StatusTag.svelte";
-  import { isResolvedEndpoint, serviceAccessAllowed, serviceAccessTarget } from "../serviceAccess";
+  import { isResolvedEndpoint, navigateServiceTarget, serviceAccessAllowed, serviceAccessTarget, serviceAdminAllowed, serviceAdminTarget } from "../serviceAccess";
   let { ctrl }: { ctrl: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -39,6 +39,7 @@
         svc,
         allowed,
         target: serviceCardTarget(svc),
+        adminTarget: serviceAdminTarget(app, svc.id),
         accessLabel: accessLabel(access),
       });
     }
@@ -63,9 +64,13 @@
     if (a?.canCreate) labels.push({ key: "create", label: "Créer" });
     if (a?.canConnect) labels.push({ key: "connect", label: "Se connecter" });
     if (a?.canManageOwn) labels.push({ key: "own", label: "Gérer mes accès" });
+    if (a?.canAdmin) labels.push({ key: "admin", label: "Administration" });
     return labels;
   }
   function serviceCardTarget(svc: any) {
+    if (svc.id === "broker" && !serviceAdminAllowed(app, "broker")) {
+      return { kind: "route" as const, route: "/platform/services?service=broker", label: "Gérer mon accès" };
+    }
     return serviceAccessTarget(svc, app);
   }
   function serviceName(id: string) {
@@ -94,7 +99,7 @@
 
 <PageHeader eyebrow="Plateforme" title="Services MiniCloud" description="Services communs partagés hors souscription, comptes, réunions et accès effectifs." />
 
-<SectionTabs items={[{"id": "platformServices", "label": "Services MiniCloud", "path": "/platform/services"}, {"id": "vpn", "label": "VPN", "path": "/vpn"}, {"id": "vault", "label": "Coffre", "path": "/vault"}, {"id": "platformMessagingDNS", "label": "Messagerie & DNS", "path": "/platform/messaging-dns"}, {"id": "platformActivity", "label": "Activité", "path": "/platform/activity"}, {"id": "platformSettings", "label": "Réglages", "path": "/platform/settings"}]} active="platformServices" onselect={(path) => actions.navigate(path)} />
+<SectionTabs items={[{"id": "platformServices", "label": "Services MiniCloud", "path": "/platform/services"}, {"id": "vpn", "label": "VPN", "path": "/vpn"}, {"id": "vault", "label": "Coffres & clés", "path": "/vault"}, {"id": "platformMessagingDNS", "label": "Messagerie & DNS", "path": "/platform/messaging-dns"}, {"id": "platformActivity", "label": "Activité", "path": "/platform/activity"}, {"id": "platformSettings", "label": "Réglages", "path": "/platform/settings"}]} active="platformServices" onselect={(path) => actions.navigate(path)} />
 
 <div class="row mb-2">
   <button class="btn" onclick={() => actions.navigate("/platform/messaging-dns")}>Messagerie &amp; DNS</button>
@@ -141,11 +146,14 @@
                   {#if item.allowed && item.target.kind === "link"}
                     <a class="btn btn-primary btn-sm" href={item.target.href} target="_blank" rel="noopener noreferrer">{item.target.label}</a>
                   {:else if item.allowed && item.target.kind === "route"}
-                    <button class="btn btn-primary btn-sm" onclick={() => actions.navigate(item.target.route)}>{item.target.label}</button>
+                    <button class="btn btn-primary btn-sm" onclick={() => navigateServiceTarget(actions, item.target)}>{item.target.label}</button>
                   {:else if item.allowed}
                     <span class="small muted">{item.target.label}</span>
                   {:else}
                     <span class="small muted">Permission requise</span>
+                  {/if}
+                  {#if item.adminTarget?.kind === "link"}
+                    <a class="btn btn-sm" href={item.adminTarget.href} target="_blank" rel="noopener noreferrer">{item.adminTarget.label}</a>
                   {/if}
                   <button class="btn btn-sm" onclick={() => actions.selectPlatformService(item.svc.id)}>Configurer</button>
                 </div>

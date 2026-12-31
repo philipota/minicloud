@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/philipota/minicloud/internal/keyvault"
@@ -45,8 +46,11 @@ func (s *Server) handleKeyVault(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	vault := strings.TrimSpace(r.PathValue("vault"))
-	rest := strings.TrimPrefix(r.PathValue("rest"), "/")
-	parts := keyVaultPathParts(rest)
+	escapedRest, parts, perr := keyVaultRequestRest(r)
+	if perr != nil {
+		keyvault.WriteError(w, perr.Status, perr.Code, perr.Message, "")
+		return
+	}
 	info := keyVaultRequestMeta(r.Method, parts)
 	apiVersion := r.URL.Query().Get("api-version")
 	targetUID := keyVaultTargetUID(vault, info)
@@ -67,8 +71,17 @@ func (s *Server) handleKeyVault(w http.ResponseWriter, r *http.Request) {
 	svc := s.keyVaultService(p.TenantUID, vault, keyVaultBaseURL(s, r, vault))
 	forwarded := r.Clone(r.Context())
 	urlCopy := *r.URL
-	urlCopy.Path = "/" + rest
-	urlCopy.RawPath = ""
+	decodedRest, uerr := url.PathUnescape(escapedRest)
+	if uerr != nil {
+		keyvault.WriteError(w, http.StatusBadRequest, keyvault.ErrorCodeBadParameter, "path is invalid", "")
+		return
+	}
+	urlCopy.Path = "/" + decodedRest
+	if escapedRest != "" {
+		urlCopy.RawPath = "/" + escapedRest
+	} else {
+		urlCopy.RawPath = ""
+	}
 	forwarded.URL = &urlCopy
 
 	recorder := &keyVaultStatusWriter{ResponseWriter: w}
@@ -82,4 +95,39 @@ func (s *Server) handleKeyVault(w http.ResponseWriter, r *http.Request) {
 		result = "Failed"
 	}
 	s.record(r, p, p.TenantUID, "", info.auditAction, targetUID, info.targetKind, result, keyVaultAuditDetails(vault, r.Method, info, status, apiVersion))
+}
+
+// keyVaultRequestRest extracts the data-plane rest path from the escaped URL
+// path so encoded slashes (%2F) in secret names stay within one segment.
+func keyVaultRequestRest(r *http.Request) (string, []string, *keyvault.Error) {
+	rawPath := strings.Trim(r.URL.EscapedPath(), "/")
+	rawSegs := strings.Split(rawPath, "/")
+	escapedRest := ""
+	found := false
+	for i := 0; i+3 < len(rawSegs); i++ {
+		if rawSegs[i] == "api" && rawSegs[i+1] == "v1" && (rawSegs[i+2] == "keyvault" || rawSegs[i+2] == "vault") {
+			found = true
+			if i+4 < len(rawSegs) {
+				escapedRest = strings.Join(rawSegs[i+4:], "/")
+			}
+			break
+		}
+	}
+	if !found {
+		escapedRest = strings.TrimPrefix(r.PathValue("rest"), "/")
+	}
+	escapedRest = strings.TrimPrefix(escapedRest, "/")
+	if escapedRest == "" {
+		return "", nil, nil
+	}
+	rawParts := strings.Split(escapedRest, "/")
+	parts := make([]string, 0, len(rawParts))
+	for _, rawPart := range rawParts {
+		segment, err := url.PathUnescape(rawPart)
+		if err != nil || segment == "" || segment == "." || segment == ".." || strings.ContainsAny(segment, "\x00\r\n") {
+			return "", nil, keyvault.NewError(http.StatusBadRequest, keyvault.ErrorCodeBadParameter, "path is invalid")
+		}
+		parts = append(parts, segment)
+	}
+	return escapedRest, parts, nil
 }

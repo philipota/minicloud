@@ -3,6 +3,8 @@
   import PageHeader from "../components/PageHeader.svelte";
   import SectionTabs from "../components/SectionTabs.svelte";
   import StatusTag from "../components/StatusTag.svelte";
+  import CopyValue from "../components/CopyValue.svelte";
+  import QrButton from "../components/QrButton.svelte";
   import ServiceAccessPanel from "../components/ServiceAccessPanel.svelte";
   import SharedAccountsPanel from "../components/service-detail/SharedAccountsPanel.svelte";
   import SharedServiceConfigPanel from "../components/service-detail/SharedServiceConfigPanel.svelte";
@@ -72,7 +74,7 @@
   <button class="btn btn-sm" onclick={() => actions.navigate("/platform/services")}>Retour aux services</button>
 </PageHeader>
 
-<SectionTabs items={[{"id": "platformServices", "label": "Services MiniCloud", "path": "/platform/services"}, {"id": "vpn", "label": "VPN", "path": "/vpn"}, {"id": "vault", "label": "Coffre", "path": "/vault"}, {"id": "platformMessagingDNS", "label": "Messagerie & DNS", "path": "/platform/messaging-dns"}, {"id": "platformActivity", "label": "Activité", "path": "/platform/activity"}, {"id": "platformSettings", "label": "Réglages", "path": "/platform/settings"}]} active="platformServices" onselect={(path) => actions.navigate(path)} />
+<SectionTabs items={[{"id": "platformServices", "label": "Services MiniCloud", "path": "/platform/services"}, {"id": "vpn", "label": "VPN", "path": "/vpn"}, {"id": "vault", "label": "Coffres & clés", "path": "/vault"}, {"id": "platformMessagingDNS", "label": "Messagerie & DNS", "path": "/platform/messaging-dns"}, {"id": "platformActivity", "label": "Activité", "path": "/platform/activity"}, {"id": "platformSettings", "label": "Réglages", "path": "/platform/settings"}]} active="platformServices" onselect={(path) => actions.navigate(path)} />
 
 {#if !selected}
   <div class="empty">
@@ -107,6 +109,14 @@
         {/if}
       {/each}
     </div>
+    {#if selectedEndpoint && isResolvedEndpoint(selectedEndpoint)}
+      <div class="row mt-1" style="justify-content:space-between;align-items:center">
+        <div class="guide-connection">
+          <CopyValue value={selectedEndpoint} label="Endpoint sélectionné" />
+          <QrButton value={selectedEndpoint} label="Endpoint sélectionné" />
+        </div>
+      </div>
+    {/if}
     {#if selected.alternativeEndpoints?.length}
       <h3 class="mt-2">URLs alternatives</h3>
       <div class="stack gap-0">

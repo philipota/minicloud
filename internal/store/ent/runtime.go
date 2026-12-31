@@ -14,7 +14,10 @@ import (
 	"github.com/philipota/minicloud/internal/store/ent/jobrun"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultcertificateversion"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultkeyversion"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultmigrationconflict"
 	"github.com/philipota/minicloud/internal/store/ent/keyvaultsecretversion"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultvault"
+	"github.com/philipota/minicloud/internal/store/ent/keyvaultvaultversion"
 	"github.com/philipota/minicloud/internal/store/ent/leaderlease"
 	"github.com/philipota/minicloud/internal/store/ent/managedidentity"
 	"github.com/philipota/minicloud/internal/store/ent/oauthapprole"
@@ -436,6 +439,26 @@ func init() {
 	keyvaultkeyversionDescUpdated := keyvaultkeyversionFields[17].Descriptor()
 	// keyvaultkeyversion.DefaultUpdated holds the default value on creation for the updated field.
 	keyvaultkeyversion.DefaultUpdated = keyvaultkeyversionDescUpdated.Default.(int64)
+	keyvaultmigrationconflictFields := schema.KeyVaultMigrationConflict{}.Fields()
+	_ = keyvaultmigrationconflictFields
+	// keyvaultmigrationconflictDescUID is the schema descriptor for uid field.
+	keyvaultmigrationconflictDescUID := keyvaultmigrationconflictFields[0].Descriptor()
+	// keyvaultmigrationconflict.UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	keyvaultmigrationconflict.UIDValidator = keyvaultmigrationconflictDescUID.Validators[0].(func(string) error)
+	// keyvaultmigrationconflictDescTenantUID is the schema descriptor for tenant_uid field.
+	keyvaultmigrationconflictDescTenantUID := keyvaultmigrationconflictFields[1].Descriptor()
+	// keyvaultmigrationconflict.DefaultTenantUID holds the default value on creation for the tenant_uid field.
+	keyvaultmigrationconflict.DefaultTenantUID = keyvaultmigrationconflictDescTenantUID.Default.(string)
+	// keyvaultmigrationconflict.TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	keyvaultmigrationconflict.TenantUIDValidator = keyvaultmigrationconflictDescTenantUID.Validators[0].(func(string) error)
+	// keyvaultmigrationconflictDescScope is the schema descriptor for scope field.
+	keyvaultmigrationconflictDescScope := keyvaultmigrationconflictFields[2].Descriptor()
+	// keyvaultmigrationconflict.ScopeValidator is a validator for the "scope" field. It is called by the builders before save.
+	keyvaultmigrationconflict.ScopeValidator = keyvaultmigrationconflictDescScope.Validators[0].(func(string) error)
+	// keyvaultmigrationconflictDescIdentifier is the schema descriptor for identifier field.
+	keyvaultmigrationconflictDescIdentifier := keyvaultmigrationconflictFields[3].Descriptor()
+	// keyvaultmigrationconflict.IdentifierValidator is a validator for the "identifier" field. It is called by the builders before save.
+	keyvaultmigrationconflict.IdentifierValidator = keyvaultmigrationconflictDescIdentifier.Validators[0].(func(string) error)
 	keyvaultsecretversionFields := schema.KeyVaultSecretVersion{}.Fields()
 	_ = keyvaultsecretversionFields
 	// keyvaultsecretversionDescUID is the schema descriptor for uid field.
@@ -474,6 +497,114 @@ func init() {
 	keyvaultsecretversionDescUpdated := keyvaultsecretversionFields[9].Descriptor()
 	// keyvaultsecretversion.DefaultUpdated holds the default value on creation for the updated field.
 	keyvaultsecretversion.DefaultUpdated = keyvaultsecretversionDescUpdated.Default.(int64)
+	keyvaultvaultFields := schema.KeyVaultVault{}.Fields()
+	_ = keyvaultvaultFields
+	// keyvaultvaultDescUID is the schema descriptor for uid field.
+	keyvaultvaultDescUID := keyvaultvaultFields[0].Descriptor()
+	// keyvaultvault.UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	keyvaultvault.UIDValidator = keyvaultvaultDescUID.Validators[0].(func(string) error)
+	// keyvaultvaultDescTenantUID is the schema descriptor for tenant_uid field.
+	keyvaultvaultDescTenantUID := keyvaultvaultFields[1].Descriptor()
+	// keyvaultvault.TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	keyvaultvault.TenantUIDValidator = keyvaultvaultDescTenantUID.Validators[0].(func(string) error)
+	// keyvaultvaultDescName is the schema descriptor for name field.
+	keyvaultvaultDescName := keyvaultvaultFields[2].Descriptor()
+	// keyvaultvault.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	keyvaultvault.NameValidator = keyvaultvaultDescName.Validators[0].(func(string) error)
+	// keyvaultvaultDescKind is the schema descriptor for kind field.
+	keyvaultvaultDescKind := keyvaultvaultFields[3].Descriptor()
+	// keyvaultvault.DefaultKind holds the default value on creation for the kind field.
+	keyvaultvault.DefaultKind = keyvaultvaultDescKind.Default.(string)
+	// keyvaultvault.KindValidator is a validator for the "kind" field. It is called by the builders before save.
+	keyvaultvault.KindValidator = keyvaultvaultDescKind.Validators[0].(func(string) error)
+	// keyvaultvaultDescSource is the schema descriptor for source field.
+	keyvaultvaultDescSource := keyvaultvaultFields[4].Descriptor()
+	// keyvaultvault.DefaultSource holds the default value on creation for the source field.
+	keyvaultvault.DefaultSource = keyvaultvaultDescSource.Default.(string)
+	// keyvaultvault.SourceValidator is a validator for the "source" field. It is called by the builders before save.
+	keyvaultvault.SourceValidator = keyvaultvaultDescSource.Validators[0].(func(string) error)
+	// keyvaultvaultDescNamespace is the schema descriptor for namespace field.
+	keyvaultvaultDescNamespace := keyvaultvaultFields[5].Descriptor()
+	// keyvaultvault.DefaultNamespace holds the default value on creation for the namespace field.
+	keyvaultvault.DefaultNamespace = keyvaultvaultDescNamespace.Default.(string)
+	// keyvaultvault.NamespaceValidator is a validator for the "namespace" field. It is called by the builders before save.
+	keyvaultvault.NamespaceValidator = keyvaultvaultDescNamespace.Validators[0].(func(string) error)
+	// keyvaultvaultDescBaseURL is the schema descriptor for base_url field.
+	keyvaultvaultDescBaseURL := keyvaultvaultFields[6].Descriptor()
+	// keyvaultvault.DefaultBaseURL holds the default value on creation for the base_url field.
+	keyvaultvault.DefaultBaseURL = keyvaultvaultDescBaseURL.Default.(string)
+	// keyvaultvault.BaseURLValidator is a validator for the "base_url" field. It is called by the builders before save.
+	keyvaultvault.BaseURLValidator = keyvaultvaultDescBaseURL.Validators[0].(func(string) error)
+	// keyvaultvaultDescVersion is the schema descriptor for version field.
+	keyvaultvaultDescVersion := keyvaultvaultFields[7].Descriptor()
+	// keyvaultvault.DefaultVersion holds the default value on creation for the version field.
+	keyvaultvault.DefaultVersion = keyvaultvaultDescVersion.Default.(int)
+	// keyvaultvaultDescKeyVersion is the schema descriptor for key_version field.
+	keyvaultvaultDescKeyVersion := keyvaultvaultFields[8].Descriptor()
+	// keyvaultvault.DefaultKeyVersion holds the default value on creation for the key_version field.
+	keyvaultvault.DefaultKeyVersion = keyvaultvaultDescKeyVersion.Default.(int)
+	// keyvaultvaultDescKeyFingerprint is the schema descriptor for key_fingerprint field.
+	keyvaultvaultDescKeyFingerprint := keyvaultvaultFields[9].Descriptor()
+	// keyvaultvault.DefaultKeyFingerprint holds the default value on creation for the key_fingerprint field.
+	keyvaultvault.DefaultKeyFingerprint = keyvaultvaultDescKeyFingerprint.Default.(string)
+	// keyvaultvault.KeyFingerprintValidator is a validator for the "key_fingerprint" field. It is called by the builders before save.
+	keyvaultvault.KeyFingerprintValidator = keyvaultvaultDescKeyFingerprint.Validators[0].(func(string) error)
+	// keyvaultvaultDescCreatedBy is the schema descriptor for created_by field.
+	keyvaultvaultDescCreatedBy := keyvaultvaultFields[10].Descriptor()
+	// keyvaultvault.DefaultCreatedBy holds the default value on creation for the created_by field.
+	keyvaultvault.DefaultCreatedBy = keyvaultvaultDescCreatedBy.Default.(string)
+	// keyvaultvault.CreatedByValidator is a validator for the "created_by" field. It is called by the builders before save.
+	keyvaultvault.CreatedByValidator = keyvaultvaultDescCreatedBy.Validators[0].(func(string) error)
+	// keyvaultvaultDescUpdatedBy is the schema descriptor for updated_by field.
+	keyvaultvaultDescUpdatedBy := keyvaultvaultFields[11].Descriptor()
+	// keyvaultvault.DefaultUpdatedBy holds the default value on creation for the updated_by field.
+	keyvaultvault.DefaultUpdatedBy = keyvaultvaultDescUpdatedBy.Default.(string)
+	// keyvaultvault.UpdatedByValidator is a validator for the "updated_by" field. It is called by the builders before save.
+	keyvaultvault.UpdatedByValidator = keyvaultvaultDescUpdatedBy.Validators[0].(func(string) error)
+	keyvaultvaultversionFields := schema.KeyVaultVaultVersion{}.Fields()
+	_ = keyvaultvaultversionFields
+	// keyvaultvaultversionDescUID is the schema descriptor for uid field.
+	keyvaultvaultversionDescUID := keyvaultvaultversionFields[0].Descriptor()
+	// keyvaultvaultversion.UIDValidator is a validator for the "uid" field. It is called by the builders before save.
+	keyvaultvaultversion.UIDValidator = keyvaultvaultversionDescUID.Validators[0].(func(string) error)
+	// keyvaultvaultversionDescTenantUID is the schema descriptor for tenant_uid field.
+	keyvaultvaultversionDescTenantUID := keyvaultvaultversionFields[1].Descriptor()
+	// keyvaultvaultversion.TenantUIDValidator is a validator for the "tenant_uid" field. It is called by the builders before save.
+	keyvaultvaultversion.TenantUIDValidator = keyvaultvaultversionDescTenantUID.Validators[0].(func(string) error)
+	// keyvaultvaultversionDescVaultUID is the schema descriptor for vault_uid field.
+	keyvaultvaultversionDescVaultUID := keyvaultvaultversionFields[2].Descriptor()
+	// keyvaultvaultversion.VaultUIDValidator is a validator for the "vault_uid" field. It is called by the builders before save.
+	keyvaultvaultversion.VaultUIDValidator = keyvaultvaultversionDescVaultUID.Validators[0].(func(string) error)
+	// keyvaultvaultversionDescReason is the schema descriptor for reason field.
+	keyvaultvaultversionDescReason := keyvaultvaultversionFields[4].Descriptor()
+	// keyvaultvaultversion.DefaultReason holds the default value on creation for the reason field.
+	keyvaultvaultversion.DefaultReason = keyvaultvaultversionDescReason.Default.(string)
+	// keyvaultvaultversion.ReasonValidator is a validator for the "reason" field. It is called by the builders before save.
+	keyvaultvaultversion.ReasonValidator = keyvaultvaultversionDescReason.Validators[0].(func(string) error)
+	// keyvaultvaultversionDescName is the schema descriptor for name field.
+	keyvaultvaultversionDescName := keyvaultvaultversionFields[5].Descriptor()
+	// keyvaultvaultversion.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	keyvaultvaultversion.NameValidator = keyvaultvaultversionDescName.Validators[0].(func(string) error)
+	// keyvaultvaultversionDescKeyVersion is the schema descriptor for key_version field.
+	keyvaultvaultversionDescKeyVersion := keyvaultvaultversionFields[6].Descriptor()
+	// keyvaultvaultversion.DefaultKeyVersion holds the default value on creation for the key_version field.
+	keyvaultvaultversion.DefaultKeyVersion = keyvaultvaultversionDescKeyVersion.Default.(int)
+	// keyvaultvaultversionDescKeyFingerprint is the schema descriptor for key_fingerprint field.
+	keyvaultvaultversionDescKeyFingerprint := keyvaultvaultversionFields[7].Descriptor()
+	// keyvaultvaultversion.DefaultKeyFingerprint holds the default value on creation for the key_fingerprint field.
+	keyvaultvaultversion.DefaultKeyFingerprint = keyvaultvaultversionDescKeyFingerprint.Default.(string)
+	// keyvaultvaultversion.KeyFingerprintValidator is a validator for the "key_fingerprint" field. It is called by the builders before save.
+	keyvaultvaultversion.KeyFingerprintValidator = keyvaultvaultversionDescKeyFingerprint.Validators[0].(func(string) error)
+	// keyvaultvaultversionDescEntryCount is the schema descriptor for entry_count field.
+	keyvaultvaultversionDescEntryCount := keyvaultvaultversionFields[8].Descriptor()
+	// keyvaultvaultversion.DefaultEntryCount holds the default value on creation for the entry_count field.
+	keyvaultvaultversion.DefaultEntryCount = keyvaultvaultversionDescEntryCount.Default.(int)
+	// keyvaultvaultversionDescCreatedBy is the schema descriptor for created_by field.
+	keyvaultvaultversionDescCreatedBy := keyvaultvaultversionFields[9].Descriptor()
+	// keyvaultvaultversion.DefaultCreatedBy holds the default value on creation for the created_by field.
+	keyvaultvaultversion.DefaultCreatedBy = keyvaultvaultversionDescCreatedBy.Default.(string)
+	// keyvaultvaultversion.CreatedByValidator is a validator for the "created_by" field. It is called by the builders before save.
+	keyvaultvaultversion.CreatedByValidator = keyvaultvaultversionDescCreatedBy.Validators[0].(func(string) error)
 	leaderleaseFields := schema.LeaderLease{}.Fields()
 	_ = leaderleaseFields
 	// leaderleaseDescName is the schema descriptor for name field.
@@ -590,6 +721,12 @@ func init() {
 	oauthclientDescTrusted := oauthclientFields[9].Descriptor()
 	// oauthclient.DefaultTrusted holds the default value on creation for the trusted field.
 	oauthclient.DefaultTrusted = oauthclientDescTrusted.Default.(bool)
+	// oauthclientDescRequiredPermission is the schema descriptor for required_permission field.
+	oauthclientDescRequiredPermission := oauthclientFields[10].Descriptor()
+	// oauthclient.DefaultRequiredPermission holds the default value on creation for the required_permission field.
+	oauthclient.DefaultRequiredPermission = oauthclientDescRequiredPermission.Default.(string)
+	// oauthclient.RequiredPermissionValidator is a validator for the "required_permission" field. It is called by the builders before save.
+	oauthclient.RequiredPermissionValidator = oauthclientDescRequiredPermission.Validators[0].(func(string) error)
 	oauthconsentFields := schema.OAuthConsent{}.Fields()
 	_ = oauthconsentFields
 	// oauthconsentDescTenantUID is the schema descriptor for tenant_uid field.

@@ -224,6 +224,94 @@ func TestSharedChatSSORedirectsWithNoStoreAndEnforcesRBAC(t *testing.T) {
 	backend.mu.Unlock()
 }
 
+func TestSharedChatMeReturnsOnlyOwnMetadataWithoutIssuingCredential(t *testing.T) {
+	clearChatServerEnv(t)
+	e := newEnv(t)
+	backend, backendSrv := newTestChatBackend(t)
+	adapter := newTestChatAdapter(t, backendSrv.URL)
+	e.srv.SetSharedChatAdapter(adapter)
+	path := "/api/v1/tenants/acme/shared-services/chat/me"
+
+	// RBAC / principal / tenant checks happen before any backend credential call.
+	if st, _, _ := e.do("GET", path, "", nil, nil); st != http.StatusUnauthorized {
+		t.Fatalf("anonymous chat me=%d", st)
+	}
+	if st, _, _ := e.do("GET", path, e.readerToken, nil, nil); st != http.StatusForbidden {
+		t.Fatalf("reader chat me=%d", st)
+	}
+	if st, _, _ := e.do("GET", "/api/v1/tenants/other/shared-services/chat/me", e.ownerToken, nil, nil); st != http.StatusNotFound {
+		t.Fatalf("other tenant chat me=%d", st)
+	}
+	spToken := createServiceToken(t, e, "chat-meta-bot", "owner")
+	if st, _, _ := e.do("GET", path, spToken, nil, nil); st != http.StatusForbidden {
+		t.Fatalf("service principal chat me=%d", st)
+	}
+
+	st, own, headers := e.do("GET", path, e.ownerToken, nil, nil)
+	if st != http.StatusOK {
+		t.Fatalf("owner chat me=%d %v", st, own)
+	}
+	rawOwn := mustJSON(own)
+	if strings.Contains(rawOwn, `"password"`) || strings.Contains(rawOwn, "chat-one-time-secret") {
+		t.Fatalf("chat me leaked secret: %s", rawOwn)
+	}
+	if headers.Get("Cache-Control") != "no-store" || headers.Get("Pragma") != "no-cache" {
+		t.Fatalf("chat me headers cache=%q pragma=%q", headers.Get("Cache-Control"), headers.Get("Pragma"))
+	}
+	ownerJID, _ := own["jid"].(string)
+	if ownerJID == "" || !strings.HasSuffix(ownerJID, "@chat.minicloud.ar-philipot.fr") ||
+		own["domain"] != "chat.minicloud.ar-philipot.fr" || own["server"] != "chat.minicloud.ar-philipot.fr" ||
+		own["clientPort"].(float64) != 5223 || own["directTls"] != true ||
+		own["websocketUrl"] != "wss://chat.minicloud.ar-philipot.fr/xmpp-websocket" ||
+		own["boshUrl"] != "https://chat.minicloud.ar-philipot.fr/http-bind" ||
+		own["portalUrl"] != "https://chat.minicloud.ar-philipot.fr/" ||
+		own["webUrl"] != "https://chat.minicloud.ar-philipot.fr/" ||
+		own["status"] == "" {
+		t.Fatalf("chat me metadata=%v", own)
+	}
+
+	// A second user with shared/chat/use only sees their own JID; a query
+	// selector cannot target another user's metadata.
+	st, created, _ := e.do("POST", "/api/v1/tenants/acme/directory/users", e.ownerToken, map[string]any{
+		"name": "Alice Chat Meta", "email": "alice.chat.meta@example.test", "password": "password123",
+	}, nil)
+	if st != 201 {
+		t.Fatalf("create chat user=%d %v", st, created)
+	}
+	aliceUID, _ := created["uid"].(string)
+	if st, body, _ := e.do("POST", "/api/v1/roles", e.ownerToken, map[string]any{
+		"name": "chat-meta-user", "permissions": []string{"shared/chat/use"},
+	}, nil); st != 201 && st != 409 {
+		t.Fatalf("create chat role=%d %v", st, body)
+	}
+	if st, body, _ := e.do("POST", "/api/v1/tenants/acme/roleAssignments", e.ownerToken, map[string]string{
+		"principalUid": aliceUID, "role": "chat-meta-user", "scopeType": "tenant", "scopeUid": e.ten.UID,
+	}, nil); st != 201 {
+		t.Fatalf("assign chat role=%d %v", st, body)
+	}
+	aliceToken, _, err := e.srv.deps.Tokens.Generate(t.Context(), aliceUID, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, alice, _ := e.do("GET", path+"?principalUid="+e.ownerToken, aliceToken, nil, nil)
+	if st != http.StatusOK || alice["principalUid"] != aliceUID {
+		t.Fatalf("alice chat me=%d %v", st, alice)
+	}
+	aliceJID, _ := alice["jid"].(string)
+	if aliceJID == "" || aliceJID == ownerJID || strings.Contains(aliceJID, "acme:") {
+		t.Fatalf("alice jid=%q owner jid=%q", aliceJID, ownerJID)
+	}
+
+	// Metadata derivation never issues/rotates a credential or calls the
+	// backend credential endpoint.
+	backend.mu.Lock()
+	credentials, puts := backend.credential, len(backend.puts)
+	backend.mu.Unlock()
+	if credentials != 0 || puts != 0 {
+		t.Fatalf("chat me issued credential/backend calls: credentials=%d puts=%d", credentials, puts)
+	}
+}
+
 func TestSharedChatCredentialRequiresConfigurationAndActiveUser(t *testing.T) {
 	clearChatServerEnv(t)
 	e := newEnv(t)

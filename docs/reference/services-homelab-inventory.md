@@ -9,10 +9,13 @@ Il distingue trois niveaux souvent confondus :
    socle, identité, ingress, coffre, DNS, Notify, services communs partagés et
    MiniCloud Database Studio (`dbstudio/studio` déployé par MiniCloud,
    `alwaysOn: false` car composant optionnel par tenant).
-3. **Les surfaces hors catalogue** (transit keys, vault sets, gateways, API cloud-compat) :
+3. **Les surfaces hors catalogue** (transit keys, coffres/clés unifiés, gateways, API cloud-compat) :
    disponibles par API/CLI/OpenTofu mais **sans type `minicloud_resource`**.
 
-État vérifié sur la branche `feat/followup-ux-messagebroker` (Livraison 1). Références principales :
+État vérifié après la **Livraison 3** (`feat/delivery-3`, 2026-12-31) : KeyVault
+unifié et écran **Coffres & clés**, groupes/rôles applicatifs, Git privé,
+modération lobby Meet, interfaces simples Chat/Broker, copie/QR/guides.
+Références principales :
 `internal/providers/catalog.go`, `internal/providers/service_metadata.go`,
 `internal/catalog/catalog.go`, `internal/server/platform_services.go`,
 `internal/server/shared_*.go`, `internal/sharedservices/`, `internal/rbac/rbac.go`,
@@ -23,15 +26,15 @@ Il distingue trois niveaux souvent confondus :
 
 | Ensemble | Nombre | Remarques |
 | --- | ---: | --- |
-| Types de ressources enregistrés au catalogue | 23 | `RegisterAll`, `internal/providers/catalog.go` (`dbstudio/studio` inclus) |
-| Types **visibles** dans le catalogue public | 15 | `Catalog.List()` masque `Hidden` (`internal/catalog/catalog.go:70-79`) |
+| Types de ressources enregistrés au catalogue | 24 | `RegisterAll`, `internal/providers/catalog.go` (`dbstudio/studio` et `office/eurooffice` inclus) |
+| Types **visibles** dans le catalogue public | 16 | `Catalog.List()` masque `Hidden` (`internal/catalog/catalog.go:70-79`) |
 | Alias **legacy masqués** | 8 | Enregistrés, utilisables par `Catalog.Get`, exclus de `List()` et `Services()` |
-| Contrats de service publics (`GET /api/v1/services`) | 13 | Groupés par `service@serviceVersion` (`internal/catalog/catalog.go:92-150`) |
+| Contrats de service publics (`GET /api/v1/services`) | 14 | Groupés par `service@serviceVersion` (`internal/catalog/catalog.go:92-150`) |
 | Services plateforme (`GET /api/v1/platform/services`) | 16 | Tous `Shared: true` ; `dbstudio` et `broker` sont `AlwaysOn: false`, les 14 autres `AlwaysOn: true` (`internal/server/platform_services.go`) |
 | Services partagés avec permissions/cycle de vie dédiés | 8 | `chat`, `meet`, `drive`, `vpn`, `git`, `gotify`, `ntfy`, `broker` (`internal/domain/model.go` `DefaultSharedServiceIDs`) |
 | Service plateforme avec permissions dédiées | 1 | `dbstudio` (`shared/dbstudio/use`, `databases/read`) — ressource `dbstudio/studio` + base `sql/postgresql`, hors cycle de vie `shared-services` |
 | Types catalogue utilisés par `examples/homelab/platform` | 11 | 11 types publics (dont `dbstudio/studio`) + l'alias masqué `storage/s3` |
-| Types catalogue publics **non utilisés** par le homelab | 4 | `sql/mariadb`, `cache/valkey`, `cache/memcached`, `storage/object` |
+| Types catalogue publics **non utilisés** par le homelab | 5 | `sql/mariadb`, `cache/valkey`, `cache/memcached`, `storage/object`, `office/eurooffice` |
 
 ## 2. Catalogue des types de ressources
 
@@ -43,7 +46,8 @@ Il distingue trois niveaux souvent confondus :
   pas un moteur OSS applicatif.
 - **Moteur OSS conteneurisé** : image conteneur gérée par le provider :
   PostgreSQL 17, MariaDB 11.4, Valkey 8, Memcached 1.6, MinIO, Sync-in,
-  ActiveMQ Artemis 2.57.0, Forgejo 13, Caddy 2.10, wg-easy 15, LibreDB Studio 2.5.0.
+  ActiveMQ Artemis 2.57.0, Forgejo 13, Caddy 2.10, wg-easy 15, LibreDB Studio 2.5.0,
+  Euro-Office Document Server 9.3.1.
 - **Alias legacy** : type conservé pour compatibilité, `Hidden: true` dans les métadonnées :
   redirige vers le moteur courant ou un ancien prototype.
 - **Service partagé/common** : hors catalogue de souscription, voir section 3.
@@ -55,7 +59,7 @@ publique est `2026.1` et celle des alias masqués `2025.1`
 (`internal/providers/service_metadata.go:16-151`). Les champs `image`/`version` des specs
 restent des surcharges par ressource (par exemple `sql_version = "17"` dans le homelab).
 
-### 2.2 Types publics visibles (15)
+### 2.2 Types publics visibles (16)
 
 #### Données, cache et stockage
 
@@ -67,6 +71,7 @@ restent des surcharges par ressource (par exemple `sql_version = "17"` dans le h
 | `cache/memcached` | MiniCloud Memcached | `cache@2026.1` | Memcached 1.6, conteneur | `small` 50m/64MB/1GB ; `medium` 100m/256MB/1GB | `restart` | Cache mémoire éphémère, TLS interne ; `cache`, `memcached`, `ephemeral`, `tls` |
 | `storage/object` | MiniCloud Object Storage | `s3@2026.1` | MinIO, conteneur | `small` 100m/256MB/50GB ; `medium` 250m/512MB/250GB | `backup`, `restore`, `rotate-secret`, `restart` | Stockage objet unifié S3 + Blob REST sur les mêmes buckets ; `object-storage`, `s3`, `blob-rest`, `tls`, `secrets`, `backup` |
 | `storage/drive` | MiniCloud Drive | `drive@2026.1` | Sync-in 2.7.1, conteneur | `small` 500m/512MB/20GB ; `medium` 1000m/1024MB/100GB ; `large` 2000m/2048MB/500GB | `backup`, `restore`, `rotate-secret`, `restart` | Drive dédié avec API documentaire et WebDAV ; `files`, `webdav`, `sync`, `backup` |
+| `office/eurooffice` | MiniCloud Euro-Office Document Server | `office@2026.1` | Euro-Office Document Server 9.3.1, conteneur (secret JWT via `JWT_SECRET`) | `small` 2000m/4096MB/10GB | `backup`, `restore`, `restart` | Serveur d'édition de documents bureautiques collaboratif Euro-Office pour le Drive, stockage persistant ; `documents`, `office`, `editors`, `secrets`, `backup` |
 
 #### Applications, messagerie, réseau et sécurité
 
@@ -106,7 +111,7 @@ Ces types restent enregistrés et résolvables par `Catalog.Get` / `minicloud_re
 
 ### 2.4 Contrats de service publics (`GET /api/v1/services`)
 
-12 services regroupent les 14 variantes visibles ; les alias masqués n'apparaissent pas
+14 services regroupent les 16 variantes visibles ; les alias masqués n'apparaissent pas
 (`internal/catalog/catalog.go:92-150`) :
 
 | Contrat | Version | Variantes visibles |
@@ -115,6 +120,7 @@ Ces types restent enregistrés et résolvables par `Catalog.Get` / `minicloud_re
 | `cache` | `2026.1` | `cache/valkey`, `cache/memcached` |
 | `s3` | `2026.1` | `storage/object` |
 | `drive` | `2026.1` | `storage/drive` |
+| `office` | `2026.1` | `office/eurooffice` |
 | `messaging` | `2026.1` | `messaging/broker` |
 | `container-app` | `2026.1` | `compute/container-app` |
 | `dns` | `2026.1` | `network/dns-zone` |
@@ -123,6 +129,7 @@ Ces types restent enregistrés et résolvables par `Catalog.Get` / `minicloud_re
 | `git` | `2026.1` | `dev/git` |
 | `notify` | `2026.1` | `notify/notify` |
 | `web` | `2026.1` | `web/static` |
+| `dbstudio` | `2026.1` | `dbstudio/studio` |
 
 ## 3. Services plateforme, services partagés et surfaces communes
 
@@ -145,18 +152,18 @@ d'auto-provisioning).
 | `identity` | MiniCloud Identity | Identité & accès | `/identity/{tenantUid}/v1/*`, `/auth/login`, `/api/v1/tenants/{tenantUid}/applications*` | OIDC/SSO, sessions, utilisateurs, groupes, rôles, applications, service principals, identités managées, MFA |
 | `edge` | Corvus Edge public | Réseau & edge | `minicloud://edge` | Edge public automatique Corvus : TLS/ACME, WAF, rate limits, autoban, bot challenge et rollback versionné |
 | `ingress` | Ingress TLS partagé | Réseau & edge | `minicloud://ingress` | Reverse proxy Go, ACME HTTP-01/TLS-ALPN-01 |
-| `vault-pool` | MiniCloud KeyVault & Coffre | Sécurité | `minicloud://vault`, `/vault/sets`, `/transit/*` | Secrets AES-GCM/ChaCha20, vault sets, transit encryption |
+| `vault-pool` | MiniCloud KeyVault & Coffre | Sécurité | `minicloud://vault`, `/api/v1/tenants/{tenantUid}/vault/sets`, `/api/v1/tenants/{tenantUid}/transit/keys`, `/api/v1/tenants/{tenantUid}/transit/encrypt`, `/api/v1/tenants/{tenantUid}/transit/decrypt` | Secrets chiffrés AES-GCM/ChaCha20, coffre de secret sets (plateforme, ressources `security/keyvault` et coffres internes unifiés via le dépôt KeyVault ; alias `/vault/sets`), transit encryption, audit sans valeur |
 | `dns-pool` | MiniCloud DNS partagé | Réseau & edge | `minicloud://dns` | Serveur DNS autoritaire Go partagé |
 | `notify-pool` | MiniCloud Notify partagé | Notifications | `/api/v1/notify/{uid}/messages` | Canaux et messages natifs communs, exposés aussi par la ressource `notify/notify` |
 | `dbstudio` | MiniCloud Database Studio | Données | `https://db.{tenantUid}.{domain}` | LibreDB Studio déployé par MiniCloud (`dbstudio/studio` + `sql/postgresql` de gouvernance) ; bases PostgreSQL et MariaDB autorisées en lecture seule via RBAC |
-| `chat` | MiniCloud Chat | Communication | `https://chat.<host-public-url>` (auto), `https://chat.{tenantUid}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | Messagerie instantanée et groupes, comptes automatiques |
-| `meet` | MiniCloud Meet | Communication | `https://meet.<host-public-url>` (auto), `https://meet.{tenantUid}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | Visioconférence, réunions par créateur authentifié, lien invité |
+| `chat` | MiniCloud Chat | Communication | `https://chat.<host-public-url>` (auto), `https://chat.{tenantUid}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | Messagerie instantanée et groupes, comptes automatiques, interface simple + guide, lien admin Snikket réservé aux admins |
+| `meet` | MiniCloud Meet | Communication | `https://meet.<host-public-url>` (auto), `https://meet.{tenantUid}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | Visioconférence, réunions par créateur authentifié, lien invité, modération lobby native propriétaire et expiration automatique |
 | `vpn` | MiniCloud VPN | Réseau & edge | `https://vpn.<host-public-url>` (auto), `https://vpn.{tenantUid}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | VPN personnel WireGuard self-service |
-| `git` | MiniCloud Git | Développement | `https://git.<host-public-url>` (auto), `https://git.{tenantUid}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | Forge Git partagée, comptes/groupes/rôles synchronisés |
-| `drive` | MiniCloud Drive | Stockage & fichiers | `https://drive.<host-public-url>` (auto), `https://drive.{tenantUid}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | Espace de fichiers personnel synchronisé, compte/quota automatiques |
+| `git` | MiniCloud Git | Développement | `https://git.<host-public-url>` (auto), `https://git.{tenantUid}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | Forgejo entièrement privé (migration idempotente), comptes/groupes/rôles synchronisés, SSO natif automatique via relais MiniCloud |
+| `drive` | MiniCloud Drive | Stockage & fichiers | `https://drive.<host-public-url>` (auto), `https://drive.{tenantUid}.{internalDomain}` (alternative), `endpoint` personnalisé prioritaire | Espace de fichiers personnel synchronisé, compte/quota automatiques, SSO natif automatique via relais MiniCloud |
 | `gotify` | MiniCloud Notify Gotify | Notifications | `https://gotify.<host-public-url>` (auto), alternative scopée tenant | Notifications push, comptes automatiques, SSO OIDC, jetons personnels |
 | `ntfy` | MiniCloud Notify ntfy | Notifications | `https://ntfy.<host-public-url>` (auto), alternative scopée tenant | Notifications push, comptes/ACL de topics personnels, SSO centralisé, jetons personnels |
-| `broker` | MiniCloud Message Broker | Communication | `https://broker.<host-public-url>` résolu depuis une unique ressource `messaging/broker` exploitable du tenant (`spec.consoleHost` requis) | Console web ActiveMQ Artemis, comptes console par utilisateur, révélation/rotation du mot de passe ; indisponible sans ressource exploitable |
+| `broker` | MiniCloud Message Broker | Communication | `https://broker.<host-public-url>` résolu depuis une unique ressource `messaging/broker` exploitable du tenant (`spec.consoleHost` requis) | Interface simple (compte, endpoints MQTT/WSS/AMQP, résumé, copie/QR, guide) ; console Artemis et SSO admin réservés aux admins ; comptes console par utilisateur ; indisponible sans ressource exploitable |
 
 ### 3.2 Les 8 services partagés avec droits dédiés
 
@@ -166,14 +173,14 @@ Permissions RBAC (`internal/rbac/rbac.go`) et droits effectifs renvoyés par
 
 | Service | Permission requise | Booléen `access` | Backend interne | Configuration serveur (adaptateur) | Portail (même écran) |
 | --- | --- | --- | --- | --- | --- |
-| `chat` | `shared/chat/use` | `canUse` | Stack officielle Snikket (`snikket-server`, `snikket-web-portal`, `snikket-web-proxy`), HTTP JSON, JID/XMPP, TLS direct 5223, backend `chatbackend` embarqué | `MINICLOUD_CHAT_EMBEDDED`, `_RESOURCE_UID`, `_DOMAIN`, `_PUBLIC_URL`, `_PORTAL_URL`, `_ADMIN_EMAIL` ou `MINICLOUD_CHAT_BACKEND_URL`, `_BEARER_TOKEN`, `_CA_PEM`, `_CA_FILE`, `_DOMAIN` | `/platform/services` → MiniCloud Chat |
+| `chat` | `shared/chat/use` (`shared/chat/admin` pour l'admin) | `canUse`, `canAdmin`/`chatAdmin`, `adminUrl` admin | Stack officielle Snikket (`snikket-server`, `snikket-web-portal`, `snikket-web-proxy`), HTTP JSON, JID/XMPP, TLS direct 5223, backend `chatbackend` embarqué | `MINICLOUD_CHAT_EMBEDDED`, `_RESOURCE_UID`, `_DOMAIN`, `_PUBLIC_URL`, `_PORTAL_URL`, `_ADMIN_EMAIL` ou `MINICLOUD_CHAT_BACKEND_URL`, `_BEARER_TOKEN`, `_CA_PEM`, `_CA_FILE`, `_DOMAIN` | `/platform/services` → MiniCloud Chat |
 | `meet` | `shared/meet/create` | `canCreate` | Jitsi Meet (Prosody/Jicofo/JVB/web), JWT HS256, backend `meetbackend` embarqué | `MINICLOUD_MEET_EMBEDDED`, `_RESOURCE_UID`, `_JVB_ADVERTISE_IPS`, `MINICLOUD_MEET_BACKEND_URL`, `_JWT_SECRET`, `_DOMAIN`, `_PUBLIC_URL`, `_JOIN_BASE_URL`, `_MAX_PARTICIPANTS`, `_DEFAULT_MAX_PARTICIPANTS`, `_BEARER_TOKEN`, `_AUDIENCE`, `_ISSUER`, `_CA_PEM`, `_CA_FILE` | `/platform/services` → MiniCloud Meet |
 | `drive` | `shared/drive/use` | `canUse` | Sync-in, HTTP JSON, quota personnel/OIDC | `MINICLOUD_DRIVE_BACKEND_URL`, `_BEARER_TOKEN`, `_CA_PEM` | `/platform/services` → MiniCloud Drive |
 | `vpn` | `shared/vpn/connect` | `canConnect` + `canManageOwn` (même permission) | wg-easy / WireGuard | `MINICLOUD_VPN_BACKEND_URL`, `_ENDPOINT`, `_SERVER_PUBLIC_KEY`, `_DNS`, `_ALLOWED_IPS`, `_MAX_PEERS`, `_KEEPALIVE`, `_BEARER_TOKEN`, `_CA_PEM` | `/platform/services` → MiniCloud VPN |
 | `git` | `shared/git/use` | `canUse` | Forgejo SaaS (bridge HTTP) | `MINICLOUD_GIT_BACKEND_URL`, `_BEARER_TOKEN`, `_CA_PEM` | `/platform/services` → MiniCloud Git |
 | `gotify` | `shared/notify/use` | `canUse` | Gotify fédéré + OIDC natif | `MINICLOUD_GOTIFY_BACKEND_URL`, `_ADMIN_USER`, `_ADMIN_PASSWORD`/`_SECRET`, `_PUBLIC_URL` | `/platform/services` → MiniCloud Notify Gotify |
 | `ntfy` | `shared/notify/use` | `canUse` | ntfy fédéré + SSO MiniCloud | `MINICLOUD_NTFY_BACKEND_URL`, `_ADMIN_USER`, `_ADMIN_PASSWORD`/`_SECRET`, `_PUBLIC_URL` | `/platform/services` → MiniCloud Notify ntfy |
-| `broker` | `shared/broker/use` | `canUse` | Console ActiveMQ Artemis via API de gestion Jolokia loopback + ressource `messaging/broker` du tenant | Mot de passe chiffré `secret://shared-services/broker/accounts/{tenantUid}/{principalUid}/password` ; aucune ressource par défaut | `/platform/services` → MiniCloud Message Broker |
+| `broker` | `shared/broker/use` (`shared/broker/admin` pour l'admin) | `canUse`, `canAdmin`/`brokerAdmin`, `adminUrl` admin | Console ActiveMQ Artemis via API de gestion Jolokia loopback + ressource `messaging/broker` du tenant | Mot de passe chiffré `secret://shared-services/broker/accounts/{tenantUid}/{principalUid}/password` ; aucune ressource par défaut | `/platform/services` → MiniCloud Message Broker |
 
 `dbstudio` est un service à permission dédiée
 (`shared/dbstudio/use` + `databases/read` par ressource) mais **hors cycle de
@@ -196,7 +203,10 @@ Précisions utiles :
   `POST /accounts/{id}/credential`, `GET /health` ; route MiniCloud
   `POST /api/v1/tenants/{tenant}/shared-services/chat/credential` (JID, mot de
   passe unique, `clientPort: 5223`, `directTls: true`, `portalUrl`, URLs
-  BOSH/WebSocket). Le mode embarqué déploie la stack Snikket dans un pod
+  BOSH/WebSocket) ; métadonnées persistantes via `GET .../chat/me`, mot de passe
+  applicatif via `POST .../chat/application-password` (affiché une seule fois),
+  SSO via `GET .../chat/sso` et lien admin serveur via `GET .../chat/admin`
+  (`shared/chat/admin`, rôle app admin Chat ou admin tenant). Le mode embarqué déploie la stack Snikket dans un pod
   `minicloud-sidecar chat-backend` avec web sur `127.0.0.1:18092`, API TLS sur
   `127.0.0.1:18094`, c2s direct TLS sur `127.0.0.1:18093` et stream public
   Corvus 5223/TLS direct + SRV XEP-0368 et hôtes `groups.chat`/`share.chat`.
@@ -206,11 +216,18 @@ Précisions utiles :
   `127.0.0.1:18084`, API TLS sur `127.0.0.1:18091`, JVB `10000/udp` publié et route
   ingress `meet.<host-public-url>` vers Jitsi ; voir `docs/operations/shared-services.md`.
   Routes API :
-  `POST/GET /shared-services/meet/meetings`, `GET/PATCH/DELETE .../meetings/{uid}`,
-  alias `POST .../{uid}/revoke` (`internal/server/shared_meet.go:89-92`).
-  Création, détail, PATCH et révocation exigent un principal **utilisateur**
-  (`p.Kind=user`), un service principal reçoit `403`. Le JWT/URL modérateur n'est
-  renvoyé qu'à la création et n'est pas listé (`docs/operations/shared-services.md:85-127`).
+  `POST/GET /shared-services/meet/meetings` (GET limité aux réunions propres et
+  actives avec `shared/meet/create` seul, tenant-wide avec `settings/read` ou
+  `settings/manage` ; exclut les expirées par défaut, `?includeExpired=true`
+  réservé `settings/manage`), `GET/PATCH/DELETE .../meetings/{uid}`,
+  alias `POST .../{uid}/revoke`, lobby `GET .../{uid}/lobby`,
+  `POST .../lobby/{requestId}/approve|deny` et `POST .../meet/meetings/cleanup`.
+  Création, détail, PATCH, révocation et modération exigent un principal
+  **utilisateur** (`p.Kind=user`), un service principal reçoit `403`. Le
+  propriétaire (ou `settings/manage`) modère le lobby ; les autres utilisateurs et
+  invités reçoivent `403` et un invité ne peut jamais s'auto-admettre. Le
+  JWT/URL modérateur n'est renvoyé qu'à la création (copiable comme secret, jamais
+  listé ni en QR) et le portail masque cartes/liens à `expiresAt`.
 - **Drive** : quota personnel par défaut 10 Gio (`internal/sharedservices/drive.go:11-24`),
   champs `personalSpace: true`, `oidc: true`. La ressource catalogue `storage/drive`
   reste un drive dédié distinct du service partagé `drive`.
@@ -228,7 +245,11 @@ Précisions utiles :
   Comptes console Artemis par utilisateur actif (`mc-<hash>`), mot de passe
   chiffré dans KeyVault, révélé via `GET .../broker/credential` et rotatable via
   `POST .../broker/application-password` (`Cache-Control: no-store`, jamais dans
-  `me`, `accounts`, audit ou logs). Sans ressource exploitable : `/me` renvoie
+  `me`, `accounts`, audit ou logs). `/broker/me` expose aussi les endpoints
+  publiés (MQTT/WSS/AMQP) et un résumé files/topics/adresses ; le SSO console
+  (`GET .../broker/sso`), la liste `accounts` et le lien **Administration
+  Artemis** sont réservés aux admins (`shared/broker/admin`, rôle app admin
+  Broker ou `owner`). Sans ressource exploitable : `/me` renvoie
   `available: false`/`Unavailable`, révélation/rotation `503` et aucun compte
   n'est créé. Le champ `spec.consoleHost` (distinct de `host`, contrôlé à
   l'admission et globalement unique) expose la console (`broker.<domain>)` ;
@@ -249,11 +270,20 @@ Références adaptateurs : `internal/sharedservices/adapters.go:1-9` (backends),
   `syncSharedServiceAccountsForPrincipal` (`internal/store/shared_services.go`) ;
   seuls les principaux `kind=user` sont concernés. `externalId` déterministe :
   `<tenantUid>:<subject|uid>@<service>.minicloud` (`internal/store/shared_services.go:52-60`).
-- Cycle de vie : création/mise à jour/désactivation/suppression de l'utilisateur
-  synchronisent le registre ; l'adaptateur runtime est appelé au mieux à la création/
-  mise à jour (`internal/server/local_users.go:197,268,301-302`,
-  `internal/server/shared_services_lifecycle.go:14-57`) et le contrôleur réconcilie
-  périodiquement par lots de 500 comptes max (`internal/controller/shared_services.go:12-16,86-140`).
+- Cycle de vie **asynchrone** : création/mise à jour/désactivation/suppression de
+  l'utilisateur écrivent l'état désiré dans le registre (accès MiniCloud révoqué
+  immédiatement et tombstone `Deleted` à la suppression) ; le job persistant
+  `directory-sync-shared` (scope `tenant:<uid>/service:<service>`, 30 s, lot 500,
+  curseur/backoff/reprise) backfill les comptes manquants et projette profil,
+  groupes effectifs et rôles vers les adaptateurs configurés. Un service sans
+  adaptateur est `skipped` sans échec. Les mutations utilisateur (création/mise
+  à jour/désactivation/suppression) n'appellent pas synchroniquement un
+  adaptateur. Restent synchrones les routes d'administration explicites de
+  resynchronisation (`POST .../shared-services/{service}/accounts/resync` et
+  alias, `POST .../shared-services/resync`), les endpoints de mot de passe
+  applicatif/credential (Chat, Gotify, ntfy, Broker) et les opérations
+  self-service de pair VPN ou de révélation/rotation de mot de passe Broker,
+  qui appellent l'adaptateur/backend pendant la requête.
 - API : `GET /api/v1/tenants/{tenantUid}/shared-services/{service}/accounts` en
   **lecture seule**, permission `settings/read`, sans secret ni clé privée
   (`internal/server/shared_service_accounts.go`). Aucune route de création/mise à jour/
@@ -271,8 +301,8 @@ Références adaptateurs : `internal/sharedservices/adapters.go:1-9` (backends),
   Champs sensibles (`secret`, `password`, `token`, `private*`, `credential`, `apikey`,
   `jwt`, etc.) refusés en `422` (`docs/operations/shared-services.md:15-45`).
 - Les routes `GET|PUT /api/v1/platform/services/{service}` et
-  `POST /api/v1/platform/services/{service}/resync` n'acceptent aussi que ces 4 services
-  (`internal/server/shared_services_admin.go:709-741`).
+  `POST /api/v1/platform/services/{service}/resync` acceptent les 8 services
+  partagés (`chat`, `meet`, `drive`, `vpn`, `git`, `gotify`, `ntfy`, `broker`).
 
 #### Resynchronisation
 
@@ -281,8 +311,9 @@ Références adaptateurs : `internal/sharedservices/adapters.go:1-9` (backends),
   `POST .../shared-services/resync` (tous) et
   `POST /api/v1/platform/services/{service}/resync` (`internal/server/shared_services_admin.go:51-64`).
 - Sans runtime/adaptateur configuré, la resync renvoie `status: not_configured` sans
-  échec ; elle réconcilie les comptes existants et appelle le probe `/health`, elle ne
-  crée pas les comptes manquants (`internal/server/shared_services_admin.go:557-607`).
+  échec ; sinon elle synchronise les comptes existants du registre (`rt.Sync`) et
+  appelle `ReconcileService` ; le backfill des comptes manquants est assuré par le
+  job `directory-sync-shared`.
 - Audit `shared.services.resync` sans secret ; erreurs d'adaptateur expurgées avant
   rapport/audit (`internal/controller/shared_services.go:47-65,144-165`).
 - Limite : `DELETE .../config` réinitialise aux défauts mais n'efface pas physiquement la
@@ -294,10 +325,10 @@ Références adaptateurs : `internal/sharedservices/adapters.go:1-9` (backends),
 | Surface | API / CLI | Portail | OpenTofu |
 | --- | --- | --- | --- |
 | Accès effectifs | `GET .../shared-services/access` ; CLI `minicloudctl platform access` | `/platform/services` → bloc « Mes accès aux services » | data source `minicloud_shared_service_access` |
-| Comptes (lecture) | `GET .../shared-services/{service}/accounts` ; CLI `platform shared-accounts --service ...` | `/platform/services` → « Registre automatique » (4 services) | data source `minicloud_shared_service_accounts` |
+| Comptes (lecture) | `GET .../shared-services/{service}/accounts` ; CLI `platform shared-accounts --service ...` | `/platform/services` → registre/panneaux des 8 services partagés (Chat, Meet, Drive, VPN, Git, Gotify, ntfy, Broker) | data source `minicloud_shared_service_accounts` |
 | Config | `GET/PUT/DELETE .../shared-services[/{service}]/config` ; CLI `platform config list\|get\|set` | `/platform/services` → panneau « Configuration persistée » (enabled, autoProvision, maxParticipants, defaultQuota, endpoint, resync) | ressource `minicloud_shared_service`, data source `minicloud_shared_service_configs` |
 | Resync | `POST .../resync` ; CLI `platform resync [--service ...\|all]` | boutons « Resynchroniser les comptes » / « Resynchroniser tous » | ressource `minicloud_shared_service_resync` |
-| Réunions Meet | `.../meet/meetings` ; CLI `platform meet list\|create\|show\|delete` | `/platform/services` → section « Réunions » (liste, création, détail, révocation) | ressource `minicloud_meet_meeting`, data source `minicloud_meet_meetings` (jeton utilisateur requis) |
+| Réunions Meet | `.../meet/meetings`, `.../lobby`, `.../cleanup` ; CLI `platform meet list\|create\|show\|delete` | `/platform/services` → section « Réunions » (liste, création, détail/édition, révocation, lobby Admettre/Refuser, expiration) | ressource `minicloud_meet_meeting`, data source `minicloud_meet_meetings` (jeton utilisateur requis) |
 | Pairs VPN | `.../vpn/peers` ; CLI `platform vpn status`, `platform vpn peers list\|create\|config\|revoke` | `/platform/services` → « Accès VPN self-service » (état, compte, pairs, config WireGuard, révocation) | ressource `minicloud_vpn_peer`, data source `minicloud_vpn_peers` |
 
 Références portail : `portal/src/lib/Portal.svelte:62,159-175,190-343`,
@@ -309,10 +340,14 @@ data sources associées).
 
 ### 3.4 Surfaces hors catalogue (à ne pas confondre avec des types)
 
-- **Vault sets / coffre utilisateur** : `/api/v1/tenants/{tenantUid}/vault/sets`,
-  ressource OpenTofu `minicloud_vault_set`, écran `/vault`. Distinct du type catalogue
-  `security/keyvault` et des secrets `minicloud_vault_secret` qui alimentent un KeyVault
-  de ressource.
+- **Coffres & clés / KeyVault unifiés** : `/api/v1/tenants/{tenantUid}/keyvault/vaults`
+  (inventaire/détail/historique), data plane `/api/v1/keyvault/{vault}/...` et
+  **alias de compatibilité** `/api/v1/tenants/{tenantUid}/vault/sets` (ressource
+  OpenTofu `minicloud_vault_set`). Les coffres plateforme (ex-vault sets), les
+  ressources `security/keyvault` (`minicloud_vault_secret`) et les coffres internes
+  `secret://` partagent le même dépôt chiffré et le même écran unifié `/vault`
+  (**Coffres & clés**, onglets Secrets/Clés/Certificats/Historique/Accès). Il n'y a
+  plus deux concepts distincts de coffre.
 - **Transit keys** : pas de type catalogue `security/transit-key`. API
   `/api/v1/tenants/{tenantUid}/transit/keys` (et encrypt/decrypt/rewrap), CLI
   `minicloudctl transit keys ...`, ressource OpenTofu `minicloud_transit_key`
@@ -373,33 +408,36 @@ gouvernance) et `dbstudio` (`dbstudio/studio`). Références :
 | Ressource | Détail | Ligne |
 | --- | --- | ---: |
 | `minicloud_user.admin` | `homelab-user`, email `var.local_user_email`, mot de passe sensible `var.admin_password`, `disabled = false` | 51-56 |
-| `minicloud_group.admins` / `users` | Groupes `admins`, `users` | 58-64 |
-| `minicloud_group_member.admin_in_admins` | `homelab-user` membre de `admins` | 66-69 |
-| `minicloud_role.homelab_reader` | Rôle personnalisé `homelab-reader` : `resources/read`, `quotas/read`, `audit/read`, `vault/read` | 71-74 |
-| `minicloud_role_assignment.admins_owner` | Groupe `admins` → rôle `owner`, portée tenant | 76-81 |
-| `minicloud_role_assignment.users_reader` | Groupe `users` → `homelab-reader`, portée tenant | 83-88 |
-| `minicloud_application.forgejo` | OIDC confidentiel, `trusted = true`, redirect `https://git.<domain>/user/oauth2/minicloud/callback`, scopes `openid profile email groups` | 90-96 |
-| `minicloud_application.drive` | OIDC confidentiel, `trusted = true`, redirect `https://drive.<domain>/api/auth/oidc/callback`, mêmes scopes | 98-104 |
-| `minicloud_application_role.forgejo_admin` | Rôle applicatif `admin` sur l'application `forgejo` | 106-110 |
-| `minicloud_application_role_mapping.admins_forgejo_admin` | Groupe `admins` → rôle applicatif `admin` de `forgejo` | 112-116 |
+| `minicloud_group.admins` / `users` | Groupes `admins` et `users` (lecture seule non partagée) | 58-64 |
+| `minicloud_group.{chat_users,meet_users,drive_users,git_users,notify_users,vpn_users,dbstudio_users,broker_users}` | Groupes de service dédiés (`chat-users`, `meet-users`, `drive-users`, `git-users`, `notify-users`, `vpn-users`, `dbstudio-users`, `broker-users`) | 66-96 |
+| `minicloud_group_member.admin_in_admins` | `homelab-user` membre de `admins` | 98-101 |
+| `minicloud_role.homelab_reader` | Rôle personnalisé `homelab-reader` non partagé : `resources/read`, `quotas/read`, `audit/read`, `vault/read` | 103-106 |
+| `minicloud_role.{chat_user,meet_user,drive_user,git_user,notify_user,vpn_user,dbstudio_user,broker_user}` | Rôles personnalisés par service avec une seule permission `shared/*` chacun (`shared/chat/use`, `shared/meet/create`, `shared/drive/use`, `shared/git/use`, `shared/notify/use`, `shared/vpn/connect`, `shared/dbstudio/use`, `shared/broker/use`) | 108-146 |
+| `minicloud_role_assignment.admins_owner` | Groupe `admins` → rôle `owner`, portée tenant (admin global) | 148-153 |
+| `minicloud_role_assignment.users_reader` | Groupe `users` → `homelab-reader`, portée tenant | 155-160 |
+| `minicloud_role_assignment.{chat_users,meet_users,drive_users,git_users,notify_users,vpn_users,dbstudio_users,broker_users}` | Chaque groupe de service → son rôle personnalisé, portée tenant | 162-216 |
+| `minicloud_application.forgejo` | OIDC confidentiel, `trusted = true`, redirect `https://git.<domain>/user/oauth2/minicloud/callback`, scopes `openid profile email groups`, `required_permission = "shared/git/use"` | 218-225 |
+| `minicloud_application.drive` | OIDC confidentiel, `trusted = true`, redirect `https://drive.<domain>/api/auth/oidc/callback`, mêmes scopes, `required_permission = "shared/drive/use"` | 227-234 |
+| `minicloud_application_role.{forgejo_read,forgejo_write,forgejo_admin,drive_user,drive_admin}` | Rôles applicatifs `read`/`write`/`admin` Forgejo et `user`/`admin` Drive | 236-276 |
+| `minicloud_application_role_mapping.{admins_forgejo_admin,git_users_forgejo_write,admins_drive_admin,drive_users_drive_user}` | Mappings `admins -> admin` et `git-users -> write` (Forgejo) / `drive-users -> user` (Drive) | 254-288 |
 
 #### KeyVault et secrets
 
 - Ressource catalogue `security/keyvault`, nom **`secrets`**, groupe `data`, plan
   `standard`, spec `{"tier":"standard"}`, tags `role=secrets`
-  (`examples/homelab/platform/main.tf:121-130`).
+  (`examples/homelab/platform/main.tf:293-302`).
 - 7 ressources `minicloud_vault_secret` rattachées à ce KeyVault (actions
   `put-secret`/`rotate-secret` côté KeyVault) :
 
 | Secret KeyVault | Source de la valeur | Ligne |
 | --- | --- | ---: |
-| `forgejo-admin-password` | `var.forgejo_admin_password` | 132-138 |
-| `forgejo-oidc-secret` | `minicloud_application.forgejo.client_secret` | 140-146 |
-| `drive-admin-password` | `var.drive_admin_password` | 148-154 |
-| `drive-oidc-secret` | `minicloud_application.drive.client_secret` | 156-162 |
-| `sql-app-password` | `var.sql_app_password` | 164-170 |
-| `messaging-app-password` | `var.messaging_app_password` | 172-178 |
-| `messaging-client-secret` | `var.messaging_client_secret` | 180-186 |
+| `forgejo-admin-password` | `var.forgejo_admin_password` | 304-310 |
+| `forgejo-oidc-secret` | `minicloud_application.forgejo.client_secret` | 312-318 |
+| `drive-admin-password` | `var.drive_admin_password` | 320-326 |
+| `drive-oidc-secret` | `minicloud_application.drive.client_secret` | 328-334 |
+| `sql-app-password` | `var.sql_app_password` | 336-342 |
+| `messaging-app-password` | `var.messaging_app_password` | 344-350 |
+| `messaging-client-secret` | `var.messaging_client_secret` | 352-358 |
 
 #### Ressources catalogue déclarées (13 `minicloud_resource`)
 
@@ -411,13 +449,13 @@ gouvernance) et `dbstudio` (`dbstudio/studio`). Références :
 | `minicloud_resource.dbstudio` | `dbstudio` / `studio` | MiniCloud Database Studio | `apps` | `small` | image LibreDB 2.5.0, `storageGb=5`, `exposure=public`, `host=db.<tenant>.<domain>`, `governanceDatabase=dbstudio-db`, `schema=bridge`, `instanceId=studio-<tenant>` |
 | `minicloud_resource.s3` | `storage` / `s3` | **MiniCloud S3 (legacy)** — alias masqué | `data` | `small` | `image=var.s3_image` (MinIO), `storageGb=50`, `exposure=private`, buckets `assets` (`versioning=true`) et `backups` (`versioning=false`) |
 | `minicloud_resource.dns` | `network` / `dns-zone` | MiniCloud DNS | `data` | `standard` | `domain=var.domain` (`home.lab` par défaut) |
-| `minicloud_resource.forgejo` | `dev` / `git` | MiniCloud Git (Forgejo) | `apps` | `small` | `image/version` vars, `storageGb=20`, `exposure=public`, `host=git.<domain>`, `vault=secrets`, `admin` (`root`, email, `forgejo-admin-password`), `oidc` (`minicloud`, issuer `/identity/<tenant>/v1`, client app Forgejo, `forgejo-oidc-secret`, scopes) | 309-341 |
-| `minicloud_resource.drive` | `storage` / `drive` | MiniCloud Drive (Sync-in) | `apps` | `small` | `image/version` vars, `storageGb=20`, `exposure=public`, `host=drive.<domain>`, `vault=secrets`, `drive={name=drive, quotaGb=20}`, `admin` (`root`, `drive-admin-password`), `oidc` (app Drive, `drive-oidc-secret`) | 343-376 |
-| `minicloud_resource.notify` | `notify` / `notify` | MiniCloud Notify | `apps` | `small` | `storageGb=2`, `exposure=private` ; canal `minicloud_notify_channel.ops` type `webhook` cible `https://hooks.<domain>/minicloud` | 378-399 |
-| `minicloud_resource.broker` | `messaging` / `broker` | MiniCloud Messaging (Artemis) | `apps` | `small` | `image/version` vars, `storageGb=10`, `exposure=public`, `host=mqtt.<domain>`, `consoleHost=broker.<domain>`, `edge={profile="streaming"}`, `tls=true`, `vault=secrets`, utilisateur `app` readwrite, client `device` readwrite, adresse `events` pubsub, file `jobs` read, topic `events` | Exemple produit et homelab alignés |
-| `minicloud_resource.vpn` | `network` / `vpn` | MiniCloud VPN (wg-easy) | `apps` | `small` | `image/version` vars, `storageGb=1`, `exposure=public`, `host=vpn.<domain>`, serveur `port=51820`, `network=10.8.0.0/24`, `dns=["1.1.1.1"]`, pair `laptop` `10.8.0.2` | 436-461 |
-| `minicloud_resource.web` | `web` / `static` | MiniCloud Web (Caddy) | `apps` | `small` | `image/version` vars, `storageGb=1`, `exposure=public`, `host=var.domain`, fichiers `index.html`, `assets/app.js` | 463-482 |
-| `minicloud_resource.portal` | `compute` / `container-app` | MiniCloud Container App | `apps` | `small` | `image=var.portal_image` (`caddy`), `port=80`, `exposure=public`, `host=portal.<domain>`, fichier `usr/share/caddy/index.html` | 484-504 |
+| `minicloud_resource.forgejo` | `dev` / `git` | MiniCloud Git (Forgejo) | `apps` | `small` | `image/version` vars, `storageGb=20`, `exposure=public`, `host=git.<domain>`, `vault=secrets`, `admin` (`root`, email, `forgejo-admin-password`), `oidc` (`minicloud`, issuer `/identity/<tenant>/v1`, client app Forgejo, `forgejo-oidc-secret`, scopes) | 548-580 |
+| `minicloud_resource.drive` | `storage` / `drive` | MiniCloud Drive (Sync-in) | `apps` | `small` | `image/version` vars, `storageGb=20`, `exposure=public`, `host=drive.<domain>`, `vault=secrets`, `drive={name=drive, quotaGb=20}`, `admin` (`root`, `drive-admin-password`), `oidc` (app Drive, `drive-oidc-secret`) | 582-615 |
+| `minicloud_resource.notify` | `notify` / `notify` | MiniCloud Notify | `apps` | `small` | `storageGb=2`, `exposure=private` ; canal `minicloud_notify_channel.ops` type `webhook` cible `https://hooks.<domain>/minicloud` | 617-638 |
+| `minicloud_resource.broker` | `messaging` / `broker` | MiniCloud Messaging (Artemis) | `apps` | `small` | `image/version` vars, `storageGb=10`, `exposure=public`, `host=mqtt.<domain>`, `consoleHost=broker.<domain>`, `edge={profile="streaming"}`, `tls=true`, `vault=secrets`, utilisateur `app` readwrite, client `device` readwrite, adresse `events` pubsub, file `jobs` read, topic `events` | 640-676 |
+| `minicloud_resource.vpn` | `network` / `vpn` | MiniCloud VPN (wg-easy) | `apps` | `small` | `image/version` vars, `storageGb=1`, `exposure=public`, `host=vpn.<domain>`, serveur `port=51820`, `network=10.8.0.0/24`, `dns=["1.1.1.1"]`, pair `laptop` `10.8.0.2` | 678-703 |
+| `minicloud_resource.web` | `web` / `static` | MiniCloud Web (Caddy) | `apps` | `small` | `image/version` vars, `storageGb=1`, `exposure=public`, `host=var.domain`, fichiers `index.html`, `assets/app.js` | 705-724 |
+| `minicloud_resource.portal` | `compute` / `container-app` | MiniCloud Container App | `apps` | `small` | `image=var.portal_image` (`caddy`), `port=80`, `exposure=public`, `host=portal.<domain>`, fichier `usr/share/caddy/index.html` | 726-743 |
 
 #### DNS : zone et enregistrements réellement déclarés
 
@@ -443,10 +481,10 @@ Le HCL fait foi : **il n'y a pas d'enregistrement `www`**, ni d'ancien hôte
 
 | Ressource | Détail | Ligne |
 | --- | --- | ---: |
-| `minicloud_resource_backup.sql` | Sauvegarde durable de la ressource SQL (`provider_type=sql`, `type/name` repris de `minicloud_resource.sql`), `triggers={reason=var.backup_trigger}` (`initial`), `retain_on_destroy=var.retain_backups` (`false`) | 506-515 |
-| `minicloud_setting.autonomy` | Section `autonomy` : `reconcileIntervalSeconds=30`, `autoHeal=true`, `autoBackup=true`, `backupIntervalHours=24`, `operationRetentionDays=30` | 517-526 |
-| `minicloud_setting.backup` | Section `backup` : `destination=local`, `schedule=daily` | 528-534 |
-| `minicloud_setting.quotas` | Section `quotas` : `maxResources=100`, `maxCPUMillicores=4000`, `maxMemoryMB=8192`, `maxStorageGB=500` | 536-545 |
+| `minicloud_resource_backup.sql` | Sauvegarde durable de la ressource SQL (`provider_type=sql`, `type/name` repris de `minicloud_resource.sql`), `triggers={reason=var.backup_trigger}` (`initial`), `retain_on_destroy=var.retain_backups` (`false`) | 748-757 |
+| `minicloud_setting.autonomy` | Section `autonomy` : `reconcileIntervalSeconds=30`, `autoHeal=true`, `autoBackup=true`, `backupIntervalHours=24`, `operationRetentionDays=30` | 759-768 |
+| `minicloud_setting.backup` | Section `backup` : `destination=local`, `schedule=daily` | 770-776 |
+| `minicloud_setting.quotas` | Section `quotas` : `maxResources=100`, `maxCPUMillicores=4000`, `maxMemoryMB=8192`, `maxStorageGB=500` | 778-786 |
 
 Les images/versions par défaut sont dans `examples/homelab/platform/variables.tf` :
 PostgreSQL 17, MinIO `RELEASE.2025-09-07T16-13-09Z`, Forgejo 13, Sync-in `2.7.1`,
@@ -463,8 +501,9 @@ Container App). Test de garde du HCL : `provider-opentofu/example_test.go`
   sont des ressources **dédiées de souscription**, distinctes des services partagés
   plateforme `drive` et `vpn`.
 - **Aucun type catalogue public non utilisé** : `sql/mariadb`, `cache/valkey`,
-  `cache/memcached`, `storage/object`. En particulier, le homelab utilise l'alias
-  masqué `storage/s3` et non le type public unifié `storage/object`.
+  `cache/memcached`, `storage/object`, `office/eurooffice`. En particulier, le
+  homelab utilise l'alias masqué `storage/s3` et non le type public unifié
+  `storage/object`.
 - **Aucun autre alias masqué** : `sql/mysql`, `db/postgresql`, `db/redis`,
   `messaging/artemis`, `messaging/eventbroker`, `messaging/mqtt`, `notify/gotify`.
 - **Aucune surface hors catalogue** : pas de `minicloud_vault_set`,
@@ -482,10 +521,10 @@ Container App). Test de garde du HCL : `provider-opentofu/example_test.go`
 
 | Statut | Identifiants exacts |
 | --- | --- |
-| **Disponibles publics (15)** | `sql/postgresql`, `sql/mariadb`, `dbstudio/studio`, `cache/valkey`, `cache/memcached`, `storage/object`, `storage/drive`, `dev/git`, `web/static`, `messaging/broker`, `network/dns-zone`, `network/vpn`, `security/keyvault`, `compute/container-app`, `notify/notify` |
+| **Disponibles publics (16)** | `sql/postgresql`, `sql/mariadb`, `dbstudio/studio`, `cache/valkey`, `cache/memcached`, `storage/object`, `storage/drive`, `office/eurooffice`, `dev/git`, `web/static`, `messaging/broker`, `network/dns-zone`, `network/vpn`, `security/keyvault`, `compute/container-app`, `notify/notify` |
 | **Disponibles masqués/legacy (8)** | `sql/mysql`, `db/postgresql`, `db/redis`, `storage/s3`, `messaging/artemis`, `messaging/eventbroker`, `messaging/mqtt`, `notify/gotify` |
 | **Utilisés par le homelab (12)** | `security/keyvault`, `sql/postgresql`, `dbstudio/studio`, `storage/s3` *(masqué)*, `network/dns-zone`, `dev/git`, `storage/drive`, `notify/notify`, `messaging/broker`, `network/vpn`, `web/static`, `compute/container-app` |
-| **Publics NON utilisés par le homelab (4)** | `sql/mariadb`, `cache/valkey`, `cache/memcached`, `storage/object` |
+| **Publics NON utilisés par le homelab (5)** | `sql/mariadb`, `cache/valkey`, `cache/memcached`, `storage/object`, `office/eurooffice` |
 | **Masqués NON utilisés par le homelab (7)** | `sql/mysql`, `db/postgresql`, `db/redis`, `messaging/artemis`, `messaging/eventbroker`, `messaging/mqtt`, `notify/gotify` |
 
 ### 5.2 Services plateforme / partagés
@@ -514,7 +553,7 @@ En l'absence d'authentification, toutes les URL affichent l'écran de **Connexio
 | Ressources | `/resources` | `resources` |
 | Organisation | `/organization/projects` | `organization` |
 | Identité & accès | `/identity/users` | `identity` |
-| Coffre | `/vault` | `vault` |
+| Coffres & clés | `/vault` | `vault` |
 | Plateforme | `/platform/services` | `platform` |
 | Messagerie & DNS | `/platform/messaging-dns` | `platformMessagingDNS` |
 
@@ -536,8 +575,8 @@ En l'absence d'authentification, toutes les URL affichent l'écran de **Connexio
 | `identityApplication` | `/identity/applications/<clientId>` | Application | `IdentityApplicationScreen` | Détail application : rôles applicatifs, mappings groupe → rôle, config, rotation secret, suppression |
 | `identityRoles` | `/identity/roles` | Rôles & attributions | `IdentityRolesScreen` | Onglets Attributions et Rôles (intégrés/personnalisés), création rôle/attribution |
 | `identityManagedIdentities` | `/identity/managed-identities` | Identités managées | `IdentityManagedIdentitiesScreen` | Identités système des ressources, groupes, attributions directes |
-| `vault` | `/vault` ou `/vault/sets` | Coffre | `VaultScreen` | **Secret sets** chiffrés MiniCloud (créer/modifier/révéler/rotation/historique) — pas les secrets d'une ressource KeyVault |
-| `platformServices` | `/platform/services` | Services MiniCloud | `PlatformServicesScreen` | 16 services par catégorie, accès effectifs, inspecteur/endpoints, comptes, réunions Meet, panneau MiniCloud Message Broker (console Artemis, mot de passe révélé/roté), config persistée + resync, VPN self-service, panneau MiniCloud Database Studio (état, lien, connexions SQL autorisées), santé, PKI |
+| `vault` | `/vault`, `/vault/sets` (alias), `/vault/{uid}?tab=...` | Coffres & clés | `VaultScreen` | **KeyVault unifié** : liste tous les coffres plateforme/ressources/internes, onglets Secrets, Clés, Certificats, Historique, Accès ; création/révélation/rotation/suppression selon `vault/read|write|reveal`, valeurs jamais listées (`SecretReveal`), alias `/vault/sets` compatible |
+| `platformServices` | `/platform/services` | Services MiniCloud | `PlatformServicesScreen` | 16 services par catégorie, accès effectifs, inspecteur/endpoints, panneaux simples Chat/Meet/Drive/Git/Notify (copie/QR/guides), Broker simple (endpoints MQTT/WSS/AMQP, résumé, admin Artemis gated), comptes, config persistée + resync, VPN self-service, DBStudio, santé, PKI |
 | `platformMessagingDNS` | `/platform/messaging-dns` | Messagerie & DNS | `MessagingDNSScreen` | Files/topics/subscriptions HTTP messagerie et zones/records DNS ; bandeau de limites (adaptateurs injectables, pas de wire AMQP/MQTT/JMS, sans adaptateur 503) |
 | `platformSettings` | `/platform/settings` | Réglages | `PlatformSettingsScreen` | Sections versionnées (`identity`, `autonomy`, `backup`, `quotas`, …), éditeur formulaire/JSON, champs secrets en écriture seule |
 | `platformActivity` | `/platform/activity` | Activité | `PlatformActivityScreen` | Sélection projet, onglets Opérations/Audit, détail opération, relance des opérations en échec |
@@ -577,10 +616,10 @@ directes des écrans non liés.
 | Utilisateur `homelab-user`, groupes `admins`/`users`, rôle `homelab-reader`, attributions | `/identity/users`, `/identity/groups`, `/identity/roles` | Routes groupes/rôles en URL directe actuellement |
 | Applications OIDC `forgejo` et `drive`, rôle `admin` et mapping `admins` | `/identity/applications`, `/identity/applications/<clientId>` | Mapping dans le détail de l'application |
 | 13 ressources catalogue (`sql`, `dbstudio_governance`, `dbstudio`, `s3`, `keyvault`, `dns`, `forgejo`, `drive`, `notify`, `broker`, `vpn`, `web`, `portal`) | `/resources`, `/resources/<uid>`, `/resources/architecture` | Explorateur et architecture ; `storage/s3` étant masqué du catalogue public, le portail affiche le type brut `storage/s3` (et la fiche ressource ne résout pas ses actions depuis le catalogue) |
-| Secrets KeyVault (`secrets`, 7 clés) | `/resources/<uid>` de la ressource `secrets` → onglet **Secrets** | `minicloud_vault_secret` passe par actions `put-secret`/`rotate-secret` du KeyVault ; `/vault` (VaultScreen) concerne les **vault sets**, pas ces secrets |
+| Secrets KeyVault (`secrets`, 7 clés) | `/vault` (**Coffres & clés**) ou `/resources/<uid>` de la ressource `secrets` → onglet **Coffres & clés** | Même dépôt KeyVault unifié : la ressource et ses secrets apparaissent dans l'inventaire unique, avec onglets Secrets/Clés/Certificats/Historique/Accès ; `/vault` ne se limite plus aux vault sets |
 | Enregistrements DNS | Fiche ressource `dns` + `/platform/messaging-dns` | La page Messagerie & DNS expose une surface cloud-compat distincte et affiche ses propres limites ; les records HCL sont dans la ressource `network/dns-zone` |
 | Canal Notify `ops` | Fiche ressource `notify` | Les messages/channels sont des actions/outputs de ressource Notify |
-| Broker, file `jobs`, topic `events` | Fiche ressource `broker` ; `/platform/messaging-dns` pour management HTTP ; `/platform/services?service=broker` pour la console Artemis et le compte utilisateur | Écran Messagerie & DNS non relié automatiquement au broker Artemis de la ressource selon son bandeau |
+| Broker, file `jobs`, topic `events` | Fiche ressource `broker` ; `/platform/messaging-dns` pour management HTTP ; `/platform/services?service=broker` pour l'interface simple et, pour les admins, l'administration Artemis | Interface simple : compte, endpoints MQTT/WSS/AMQP publiés, résumé files/topics/adresses, copie/QR, guide ; console Artemis et SSO admin réservés aux rôles admin ; Écran Messagerie & DNS non relié automatiquement au broker Artemis de la ressource selon son bandeau |
 | VPN dédié `vpn` + pair `laptop` | Fiche ressource `network/vpn` | Ne pas confondre avec `MiniCloud VPN` self-service dans `/platform/services` |
 | Drive dédié `drive` | Fiche ressource `storage/drive` | Ne pas confondre avec `MiniCloud Drive` partagé dans `/platform/services` |
 | Réglages `autonomy`, `backup`, `quotas` | `/platform/settings` | `/settings` redirige vers ce chemin |
@@ -604,10 +643,13 @@ directes des écrans non liés.
    enregistrement `www` ni ancien hôte `files`.
 3. **Route Réglages** : `docs/examples/homelab.md` utilise le chemin canonique
    `/platform/settings` ; `/settings` reste une redirection legacy vers ce chemin.
-4. **`/vault` ≠ secrets KeyVault du homelab** : `VaultScreen` gère les vault sets
-   (`minicloud_vault_set`), alors que les 7 `minicloud_vault_secret` du homelab sont des
-   secrets de la ressource `security/keyvault` (`minicloud_resource.keyvault`, nom
-   `secrets`), visibles dans la fiche ressource → onglet **Secrets**.
+4. **`/vault` = tous les KeyVaults** : `VaultScreen` (écran unifié **Coffres & clés**)
+   affiche désormais les coffres plateforme (ex-vault sets), les ressources
+   `security/keyvault` et les coffres internes dans une seule liste. Les 7
+   `minicloud_vault_secret` du homelab sont des secrets de la ressource
+   `security/keyvault` (`minicloud_resource.keyvault`, nom `secrets`), visibles
+   via `/vault` ou la fiche ressource → onglet **Coffres & clés** ; `/vault/sets`
+   reste un alias de compatibilité.
 5. **Services partagés non déployés par le HCL** : la plateforme les expose toujours
    (`platformServices`), mais le homelab ne déclare ni configuration, ni réunions, ni pairs
    VPN partagés. Leur runtime nécessite un adaptateur injecté ou des variables
@@ -618,13 +660,25 @@ directes des écrans non liés.
 7. **Transit keys et gateways** : ils existent comme surfaces API/CLI/OpenTofu (transit)
    ou API runtime (gateways), mais **il n'existe pas** de type catalogue
    `security/transit-key` ou `gateway` ; ne pas les lister comme services du catalogue.
-8. **Meet** : le PATCH API existe et le portail cible l'écran des réunions
-   `/platform/services?service=meet` via le bouton `Ouvrir MiniCloud Meet` ;
-   création/PATCH/révocation exigent un jeton utilisateur, pas un service principal.
-9. **Message Broker** : console Artemis `broker.<domain>` adossée à la ressource
-   `messaging/broker` du tenant ; comptes par utilisateur auto-provisionnés,
-   mot de passe chiffré révélé/roté dans le portail, jamais dans les listes,
-   l'audit ou les journaux. Sans ressource exploitable, aucun compte n'est créé.
+8. **Meet** : le bouton `Ouvrir MiniCloud Meet` ouvre/focalise l'écran des
+   réunions `/platform/services?service=meet` ; le portail expose édition,
+   révocation, lobby propriétaire (Admettre/Refuser) et expiration automatique.
+   Création/PATCH/révocation/modération exigent un jeton utilisateur (`403` pour un
+   service principal) ; un adaptateur externe sans capacité lobby affiche un état
+   honnête et le lien modérateur Jitsi de repli.
+9. **Message Broker** : interface simple MiniCloud (compte, endpoints
+   MQTT/WSS/AMQP publiés, résumé files/topics/adresses, copie/QR, guide) et
+   console Artemis `broker.<domain>` adossée à la ressource `messaging/broker` du
+   tenant. Comptes par utilisateur auto-provisionnés, mot de passe chiffré
+   révélé/roté dans le portail, jamais dans les listes, l'audit ou les journaux ;
+   le lien **Administration Artemis**, le SSO console et la liste des comptes sont
+   réservés aux admins. Sans ressource exploitable, aucun compte n'est créé.
+10. **Git privé et SSO** : Forgejo impose désormais `REQUIRE_SIGNIN_VIEW=true`,
+    `DEFAULT_PRIVATE=private`, `FORCE_PRIVATE=true` et la visibilité privée
+    utilisateurs/organisations ; chaque `Apply` avec `spec.admin` migre
+    idempotemment l'existant en privé (`gitPrivacyReport` en compteurs). Les
+    boutons Drive/Git passent par les relais SSO MiniCloud et les applications
+    OIDC peuvent déclarer `requiredPermission` pour refuser l'URL directe.
 
 ## 8. Inventaire machine-readable compact
 
@@ -639,6 +693,7 @@ directes des écrans non liés.
       {"type": "cache/memcached", "service": "cache@2026.1", "name": "MiniCloud Memcached", "homelab": false},
       {"type": "storage/object", "service": "s3@2026.1", "name": "MiniCloud Object Storage", "homelab": false},
       {"type": "storage/drive", "service": "drive@2026.1", "name": "MiniCloud Drive", "homelab": true},
+      {"type": "office/eurooffice", "service": "office@2026.1", "name": "MiniCloud Euro-Office Document Server", "homelab": false},
       {"type": "dev/git", "service": "git@2026.1", "name": "MiniCloud Git", "homelab": true},
       {"type": "web/static", "service": "web@2026.1", "name": "MiniCloud Web", "homelab": true},
       {"type": "messaging/broker", "service": "messaging@2026.1", "name": "MiniCloud Messaging", "homelab": true},
@@ -660,7 +715,7 @@ directes des écrans non liés.
     ]
   },
   "services": {
-    "contracts": ["sql", "dbstudio", "cache", "s3", "drive", "messaging", "container-app", "dns", "vpn", "vault", "git", "notify", "web"],
+    "contracts": ["sql", "dbstudio", "cache", "s3", "drive", "office", "messaging", "container-app", "dns", "vpn", "vault", "git", "notify", "web"],
     "platform": [
       {"id": "control-plane", "category": "Socle", "dedicatedSharedLifecycle": false},
       {"id": "identity", "category": "Identité & accès", "dedicatedSharedLifecycle": false},
@@ -670,14 +725,14 @@ directes des écrans non liés.
       {"id": "dns-pool", "category": "Réseau & edge", "dedicatedSharedLifecycle": false},
       {"id": "notify-pool", "category": "Notifications", "dedicatedSharedLifecycle": false},
       {"id": "dbstudio", "category": "Données", "dedicatedSharedLifecycle": false, "permissions": ["shared/dbstudio/use", "databases/read"], "managedResource": "dbstudio/studio"},
-      {"id": "chat", "category": "Communication", "dedicatedSharedLifecycle": true, "permission": "shared/chat/use"},
+      {"id": "chat", "category": "Communication", "dedicatedSharedLifecycle": true, "permission": "shared/chat/use", "adminPermission": "shared/chat/admin", "roleClaim": "roles"},
       {"id": "meet", "category": "Communication", "dedicatedSharedLifecycle": true, "permission": "shared/meet/create"},
       {"id": "vpn", "category": "Réseau & edge", "dedicatedSharedLifecycle": true, "permission": "shared/vpn/connect"},
       {"id": "git", "category": "Développement", "dedicatedSharedLifecycle": true, "permission": "shared/git/use"},
       {"id": "drive", "category": "Stockage & fichiers", "dedicatedSharedLifecycle": true, "permission": "shared/drive/use"},
       {"id": "gotify", "category": "Notifications", "dedicatedSharedLifecycle": true, "permission": "shared/notify/use"},
       {"id": "ntfy", "category": "Notifications", "dedicatedSharedLifecycle": true, "permission": "shared/notify/use"},
-      {"id": "broker", "category": "Communication", "dedicatedSharedLifecycle": true, "permission": "shared/broker/use", "managedResource": "messaging/broker"}
+      {"id": "broker", "category": "Communication", "dedicatedSharedLifecycle": true, "permission": "shared/broker/use", "adminPermission": "shared/broker/admin", "managedResource": "messaging/broker"}
     ]
   },
   "homelab": {
@@ -698,7 +753,7 @@ directes des écrans non liés.
       {"label": "Ressources", "path": "/resources"},
       {"label": "Organisation", "path": "/organization/projects"},
       {"label": "Identité & accès", "path": "/identity/users"},
-      {"label": "Coffre", "path": "/vault"},
+      {"label": "Coffres & clés", "path": "/vault"},
       {"label": "Plateforme", "path": "/platform/services"},
       {"label": "Messagerie & DNS", "path": "/platform/messaging-dns"}
     ],

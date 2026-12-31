@@ -32,6 +32,7 @@ export type Route = {
   type?: string;
   service?: string;
   tab?: string;
+  vault?: string;
 };
 
 function safeDecode(value: string): string {
@@ -55,7 +56,8 @@ export function parseLocation(pathname: string, search = ""): Route {
   if (path.startsWith("/identity/applications/")) return { name: "identityApplication", clientId: safeDecode(path.slice("/identity/applications/".length).split("/")[0] || "") };
   if (path === "/identity/roles") return { name: "identityRoles" };
   if (path === "/identity/managed-identities") return { name: "identityManagedIdentities" };
-  if (path === "/vault" || path === "/vault/sets") return { name: "vault" };
+  if (path === "/vault" || path === "/vault/sets") return { name: "vault", vault: params.get("vault") || params.get("uid") || "", tab: params.get("tab") || "" };
+  if (path.startsWith("/vault/")) return { name: "vault", vault: safeDecode(path.slice("/vault/".length).split("/")[0] || ""), tab: params.get("tab") || "" };
   if (path === "/vpn" || path === "/platform/vpn") return { name: "vpn" };
   if (path === "/platform/services") return { name: "platformServices", service: params.get("service") || "" };
   if (path.startsWith("/platform/services/")) return { name: "platformServices", service: safeDecode(path.slice("/platform/services/".length).split("/")[0] || "") };
@@ -91,7 +93,13 @@ export function routeToPath(route: Route): string {
     case "identityApplication": return `/identity/applications/${encodeURIComponent(route.clientId || "")}`;
     case "identityRoles": return "/identity/roles";
     case "identityManagedIdentities": return "/identity/managed-identities";
-    case "vault": return "/vault";
+    case "vault":
+      if (route.vault) {
+        if (route.tab) params.set("tab", route.tab);
+        const query = params.toString();
+        return `/vault/${encodeURIComponent(route.vault)}${query ? `?${query}` : ""}`;
+      }
+      return "/vault";
     case "vpn": return "/vpn";
     case "platformServices":
       if (route.service) params.set("service", route.service);
@@ -190,7 +198,7 @@ export function routeTitle(name: RouteName): string {
     identityApplication: "Application",
     identityRoles: "Rôles & attributions",
     identityManagedIdentities: "Identités managées",
-    vault: "Coffre",
+    vault: "Coffres & clés",
     vpn: "VPN",
     platformServices: "Services MiniCloud",
     platformMessagingDNS: "Messagerie & DNS",

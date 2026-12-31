@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import StatusTag from "./StatusTag.svelte";
   import LoadingState from "./LoadingState.svelte";
-  import { SHARED_SERVICE_ORDER, SHARED_SERVICE_SHORT_LABELS, serviceAccessAllowed, serviceAccessTarget } from "../serviceAccess";
+  import { SHARED_SERVICE_ORDER, SHARED_SERVICE_SHORT_LABELS, navigateServiceTarget, serviceAccessAllowed, serviceAccessTarget, serviceAdminAllowed, serviceAdminTarget } from "../serviceAccess";
   let { ctrl, service = "", resource = undefined }: { ctrl: any; service?: string; resource?: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -26,7 +26,10 @@
           svc,
           access,
           allowed: serviceAccessAllowed(access),
-          target: serviceAccessTarget(svc, app, resource),
+          target: svc.id === "broker" && !serviceAdminAllowed(app, "broker")
+            ? { kind: "route" as const, route: "/platform/services?service=broker", label: "Gérer mon accès" }
+            : serviceAccessTarget(svc, app, resource),
+          adminTarget: serviceAdminTarget(app, svc.id),
         };
       });
   });
@@ -58,11 +61,14 @@
             {#if item.allowed && item.target.kind === "link"}
               <a class="btn btn-primary btn-sm" href={item.target.href} target="_blank" rel="noopener noreferrer">{item.target.label}</a>
             {:else if item.allowed && item.target.kind === "route"}
-              <button class="btn btn-primary btn-sm" onclick={() => actions.navigate(item.target.route)}>{item.target.label}</button>
+              <button class="btn btn-primary btn-sm" onclick={() => navigateServiceTarget(actions, item.target)}>{item.target.label}</button>
             {:else if item.allowed}
               <span class="small muted">{item.target.label}</span>
             {:else}
               <span class="small muted">Droits requis pour ce service.</span>
+            {/if}
+            {#if item.adminTarget?.kind === "link"}
+              <a class="btn btn-sm" href={item.adminTarget.href} target="_blank" rel="noopener noreferrer">{item.adminTarget.label}</a>
             {/if}
           </article>
         {/each}

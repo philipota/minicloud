@@ -1,5 +1,8 @@
 # Services partagés MiniCloud
 
+> Schémas Mermaid des patrons d'intégration par service, de l'identité et des
+> comptes partagés : [Patrons d'intégration et schémas ops/dev](../architecture-patterns.md).
+
 Les services partagés sont activés au niveau plateforme et accessibles aux utilisateurs
 des tenants sans déployer une ressource par souscription. Les droits effectifs sont
 exposés par :
@@ -112,7 +115,10 @@ Limites honnêtes :
 Les services partagés `gotify` et `ntfy` projettent les comptes utilisateurs du
 registre vers les backends de notification. Gotify utilise OIDC natif
 (`GOTIFY_OIDC_*`, claim `uid` = UID principal MiniCloud, groupe admin `admins`,
-lien par nom d'utilisateur). L'application OIDC Gotify autorise à la fois le
+lien par nom d'utilisateur). L'application OIDC Gotify peut déclarer
+`requiredPermission = "shared/notify/use"` pour que l'URL directe soit refusée
+après retrait du droit ; ntfy reste autorisé par permission RBAC + ticket SSO
+courtaud et ses admins restent réservés au groupe `admins`. L'application OIDC Gotify autorise à la fois le
 callback web `https://gotify.<domaine>/auth/oidc/callback` et le callback natif
 Android `gotify://oidc/callback` (schéma custom strictement whitelisté côté
 MiniCloud Identity). ntfy 2.14 n'a pas d'OIDC natif : MiniCloud fournit
@@ -203,10 +209,13 @@ enregistre le handler `directory-sync-shared` :
   le backfill global `BackfillSharedServiceAccounts`) ;
 - chaque compte est résolu avec son profil (`Name`, `Email`) et ses groupes
   effectifs (`EffectiveGroups` : groupes explicites, claims et groupes
-  imbriqués) ; le champ `roles` est transmis comme tableau, toujours vide pour
-  l'instant (le calcul des rôles applicatifs par service relève des vagues
-  suivantes) ; ces champs transitoires ne sont jamais sérialisés dans l'API
-  des comptes et aucun `passwordHash`, secret ou clé privée n'est exposé ;
+  imbriqués) ; le champ `roles` est transmis comme tableau et alimenté depuis
+  les mappings groupe → rôle applicatif pour Git/Forgejo (`read`/`write`/`admin`)
+  et Chat (`prosody:admin` pour `shared/chat/admin`, le rôle applicatif admin
+  Chat ou un admin tenant) ; les autres services s'appuient sur les permissions
+  RBAC et le contrôleur MiniCloud. Ces champs transitoires ne sont jamais
+  sérialisés dans l'API des comptes et aucun `passwordHash`, secret ou clé
+  privée n'est exposé ;
 - un service sans adaptateur configuré est ignoré (`skipped`) : son compte
   reste enregistré, aucune erreur n'est émise et les ticks successifs répétés
   n'ajoutent pas d'audit ; les routes de resynchronisation existantes
@@ -301,9 +310,33 @@ enregistre le handler `directory-sync-shared` :
   `snikket-web-portal`, `snikket-web-proxy`, images `stable` épinglées par digest
   dans `internal/images/images.go`) derrière l'adaptateur JSON/HTTP injectable
   (`MINICLOUD_CHAT_*` ou mode embarqué).
-- Permission RBAC : `shared/chat/use`.
+- Permissions RBAC : `shared/chat/use` pour l'interface simple et le SSO ;
+  `shared/chat/admin` (ou rôle applicatif `admin` sur `minicloud-chat`, ou admin
+  tenant) pour l'administration Snikket. Les jetons service principal et
+  identités managées sont refusés pour les actions admin.
 - Administrable via l'API des comptes partagés, la CLI, le portail (écran Services
   MiniCloud) et Terraform (data sources comptes/accès).
+- Interface simple et endpoints utilisateur :
+  - `GET /api/v1/tenants/{tenantUid}/shared-services/chat/me` (utilisateur actif
+    + `shared/chat/use`) renvoie l'état du compte, le JID, le domaine/serveur, le
+    port client TLS direct et les URLs portail/web/WebSocket/BOSH, sans mot de
+    passe et sans rotation de credential ;
+  - `POST .../shared-services/chat/application-password` (alias générique
+    `application-password`) génère un mot de passe applicatif aléatoire, l'applique
+    au compte Snikket et le renvoie une seule fois (`Cache-Control: no-store`)
+    pour les clients XMPP sans OIDC ;
+  - `GET .../shared-services/chat/sso` ouvre le portail web via SSO court ;
+  - `GET .../shared-services/chat/admin` (admin Chat uniquement, `403` sinon sans
+    appel backend, audit `shared.chat.admin`, `no-store`/`no-referrer`) redirige
+    vers la connexion admin Snikket sans exposer le secret admin. Le portail
+    n'affiche le lien **Administration Snikket** que si le serveur le confirme
+    (`canAdmin`/`adminUrl` dans `/shared-services/access` et `chatAdmin` dans
+    `/api/v1/me`).
+- Le panneau portail MiniCloud Chat expose l'état, le JID, les points de
+  connexion, le mot de passe via `SecretReveal`, la copie/QR (jamais de QR pour
+  le mot de passe), un guide « Comment l'utiliser / me connecter » (Snikket
+  Android, desktop XMPP, web) et le lien **Administration Snikket** réservé aux
+  admins.
 - JID canonique : l'identifiant externe opaque (`tenant:subject@chat.minicloud`)
   est distinct du JID XMPP `<localpart>-<hash>@chat.minicloud.ar-philipot.fr`
   (`internal/chatjid`), stable et isolé par tenant ; le suffixe hache le tenant
@@ -355,10 +388,10 @@ enregistre le handler `directory-sync-shared` :
     activation/désactivation ; `DELETE` pour suppression ; `POST
     /admin_api/invites/reset` + register pour rotation). Rôle
     `prosody:registered` par défaut, `prosody:admin` si les attributions RBAC
-    effectives de l'utilisateur dans le tenant accordent une capacité
-    d'administration (`rbac/manage` ou `settings/manage`, par exemple le rôle
-    `owner` ou un groupe porteur de ce rôle) ; un simple groupe nommé `admins`
-    sans attribution RBAC ne suffit pas. Les groupes Snikket sont synchronisés
+    effectives accordent `rbac/manage`, `settings/manage` ou `shared/chat/admin`,
+    ou si le rôle applicatif `admin` de `minicloud-chat` est mappé au groupe de
+    l'utilisateur ; un simple groupe nommé `admins` sans attribution RBAC ni
+    mapping applicatif ne suffit pas. Les groupes Snikket sont synchronisés
     via `/admin_api/groups` ; en cas d'échec de liste/création/ajout/retrait,
     l'erreur remonte et les IDs synchronisés ne sont enregistrés qu'après succès
     complet pour être rejoués.
@@ -385,13 +418,21 @@ enregistre le handler `directory-sync-shared` :
 
 - Backend interne : Jitsi Meet (Prosy, Jicofo, JVB, web) derrière un adaptateur
   injectable ou `MINICLOUD_MEET_*`.
-- Permission RBAC : `shared/meet/create` pour créer ; lecture `settings/read` pour
-  lister ; le propriétaire ou `settings/read` peut consulter le détail, le propriétaire
-  ou `settings/manage` peut révoquer.
+- Permission RBAC : `shared/meet/create` pour créer et, sans `settings/read` ni
+  `settings/manage`, pour lister uniquement ses propres réunions actives ;
+  `settings/read` ou `settings/manage` donne la liste tenant-wide ; le propriétaire
+  ou `settings/read` peut consulter le détail, le propriétaire ou
+  `settings/manage` peut révoquer.
 - Endpoints :
   - `POST /api/v1/tenants/{tenantUid}/shared-services/meet/meetings` (titre, lobby,
     mot de passe optionnel, durée 5 à 480 min, participants max selon configuration)
-  - `GET /api/v1/tenants/{tenantUid}/shared-services/meet/meetings`
+  - `GET /api/v1/tenants/{tenantUid}/shared-services/meet/meetings` : sans
+    `settings/read`/`settings/manage`, un utilisateur `shared/meet/create` ne voit
+    que ses propres réunions actives ; avec `settings/read` ou `settings/manage`,
+    liste tenant-wide. Exclut par défaut les réunions expirées ;
+    `?includeExpired=true|1|yes` les retourne uniquement aux appelants
+    `settings/manage` (`settings/manage` suffit ; `403` sinon, y compris pour un
+    simple `shared/meet/create` ou `settings/read`).
   - `GET /api/v1/tenants/{tenantUid}/shared-services/meet/meetings/{uid}` (détail sans
     mot de passe ni JWT modérateur)
   - `PATCH /api/v1/tenants/{tenantUid}/shared-services/meet/meetings/{uid}` : modifie
@@ -401,6 +442,19 @@ enregistre le handler `directory-sync-shared` :
   - `DELETE /api/v1/tenants/{tenantUid}/shared-services/meet/meetings/{uid}` (alias
     `POST .../{uid}/revoke`) : révoque la salle via l'adaptateur si configuré et
     persiste un tombstone chiffré pour masquer la réunion après redémarrage.
+  - `GET /api/v1/tenants/{tenantUid}/shared-services/meet/meetings/{uid}/lobby` :
+    liste des invités en attente dans le lobby natif (propriétaire ou
+    `settings/manage` uniquement ; `403` pour les autres utilisateurs et les
+    invités ; `200` avec `available: false`, `lobbyModeration: false` et
+    `reason: "lobby_moderation_unavailable"` si l'adaptateur n'a pas la
+    capacité lobby) ;
+  - `POST .../meet/meetings/{uid}/lobby/{requestId}/approve` et
+    `POST .../lobby/{requestId}/deny` : admission/refus d'un invité par le
+    modérateur propriétaire ou `settings/manage` (`404` demande/salle inconnue,
+    `503 lobby_moderation_unavailable` sans capacité, audit
+    `shared.meet.lobby.approve|deny` sans nom d'invité ni secret) ;
+  - `POST .../meet/meetings/cleanup` (`settings/manage`) : purge idempotente des
+    réunions expirées, également exécutée par la maintenance serveur.
 - La création renvoie le lien invité ; lorsque l'adaptateur Meet est configuré, la
   réponse contient aussi le JWT/lien modérateur et la limite de participants. Ces
   secrets ne sont jamais listés par `GET .../meetings` ni par le détail.
@@ -454,7 +508,13 @@ enregistre le handler `directory-sync-shared` :
     `/prosody-plugins-custom` : il accorde l'affiliation modérateur aux JWT
     `context.user.moderator`, interdit toute auto-promotion invité et interroge le
     backend toutes les 2 s pour détruire les salles révoquées/expirées et appliquer
-    les mises à jour de mot de passe/quota/lobby/expiration. La durée de réservation
+    les mises à jour de mot de passe/quota/lobby/expiration. Il synchronise aussi
+    le lobby natif (`persistent_lobby`) avec le backend interne
+    (`/internal/jitsi/lobby/sync`) : rapport des invités en attente en excluant
+    toujours les modérateurs/propriétaires, puis application des actions
+    `approve` (affiliation `member` + invitation MUC) ou `deny` (retrait du lobby,
+    jamais d'affiliation) ; un invité ne peut ni s'auto-admettre ni admettre un
+    autre invité. La durée de réservation
     renvoyée par `/internal/jitsi/conference` est volontairement longue (10 ans)
     pour que `mod_reservations` ne détruise jamais une salle active avant
     l'expiration autoritative ; `mod_minicloud_rooms` applique `expiresAt` en direct,
@@ -492,16 +552,22 @@ enregistre le handler `directory-sync-shared` :
     persistés en `0600` ; une révocation survit au redémarrage et refuse toute
     nouvelle salle/JWT pour la salle concernée.
 - Surfaces : CLI `minicloudctl platform meet list|create|show|delete [--yes]`, portail
-  **Plateforme → Services MiniCloud → MiniCloud Meet** (liste, détail, révocation
-  confirmée), Terraform ressource `minicloud_meet_meeting` et data source
+  **Plateforme → Services MiniCloud → MiniCloud Meet** (liste, détail, édition
+  titre/lobby/expiration/mot de passe, révocation confirmée, file de lobby
+  propriétaire avec **Admettre**/**Refuser**, rafraîchissement manuel et polling,
+  masquage automatique des cartes/liens à `expiresAt`, lien modérateur et lien
+  invité copiables, QR invité uniquement, guide « Comment l'utiliser / me
+  connecter »), Terraform ressource `minicloud_meet_meeting` et data source
   `minicloud_meet_meetings` (sans mot de passe).
-- Limites : `PATCH /meet/meetings/{uid}` existe côté API et est présent dans
-  l'OpenAPI avec l'alias `POST .../{uid}/revoke`, mais la CLI, le portail et Terraform
-  n'exposent pas encore la mise à jour d'une réunion ; création, PATCH et révocation
-  exigent un jeton utilisateur (`403` pour un service principal) ; le JWT modérateur
-  n'est renvoyé qu'à la création et n'est pas affiché par le portail ; homelab : une
-  instance JVB, pas de HA multi-nœuds, pas d'enregistrement/transcription par défaut,
-  UDP/10000 ou TURN/TCP 443. Une salle déjà active voit une modification de lobby
+- Limites : `PATCH /meet/meetings/{uid}` existe côté API et dans l'OpenAPI avec
+  l'alias `POST .../{uid}/revoke` ; le portail expose l'édition, mais la CLI et
+  Terraform n'exposent pas encore la mise à jour d'une réunion ; création, PATCH
+  et révocation exigent un jeton utilisateur (`403` pour un service principal) ;
+  le JWT/lien modérateur n'est renvoyé qu'à la création (jamais dans les listes ni
+  le détail) et reste copiable comme secret ; en l'absence de capacité lobby
+  native, le panneau affiche un état honnête et propose le lien modérateur Jitsi
+  de repli ; homelab : une instance JVB, pas de HA multi-nœuds, pas
+  d'enregistrement/transcription par défaut, UDP/10000 ou TURN/TCP 443. Une salle déjà active voit une modification de lobby
   appliquée après recréation de la salle (mot de passe/quota/expiration — extension
   comme raccourcissement — sont mis à jour à chaud, la révocation et l'expiration
   détruisent la salle sous ~2 s). La révocation par JTI individuel n'est pas exposée
@@ -514,12 +580,29 @@ enregistre le handler `directory-sync-shared` :
   adaptateur `GitAdapter` sur le contrat HTTP standard (`PUT`/disable/`DELETE`/
   health), variables `MINICLOUD_GIT_BACKEND_URL`, `MINICLOUD_GIT_BEARER_TOKEN`,
   `MINICLOUD_GIT_CA_PEM`.
-- Permission RBAC : `shared/git/use` (`canUse`).
+- Permission RBAC : `shared/git/use` (`canUse`) ; l'application OIDC peut
+  déclarer `requiredPermission = "shared/git/use"` pour refuser aussi l'URL
+  directe. Le bouton **Ouvrir MiniCloud Git** passe par le relais serveur
+  `GET /api/v1/tenants/{tenantUid}/shared-services/git/sso` (session +
+  permission, redirection `no-store`/`no-referrer` vers l'entrée OIDC native
+  `/user/oauth2/minicloud`, `503 shared_service_unavailable` sans endpoint).
 - Application OIDC gérée `minicloud-git` par tenant avec rôles par défaut
   `read`, `write`, `admin` ; les mappings groupe → rôle existants alimentent le
-  champ `roles` des comptes synchronisés.
+  champ `roles` des comptes synchronisés et les claims OIDC.
 - URL : `https://git.<host-public-url>` (auto), alternative
   `https://git.<tenantUid>.<internalDomain>`, endpoint personnalisé prioritaire.
+- **Forgejo entièrement privé** : le provider applique par défaut
+  `REQUIRE_SIGNIN_VIEW=true` (service et explore), `DEFAULT_PRIVATE=private`,
+  `FORCE_PRIVATE=true`, `DEFAULT_USER_VISIBILITY=private`,
+  `DEFAULT_ORG_VISIBILITY=private`, `DEFAULT_ALLOW_CREATE_ORGANIZATION=false`
+  et `DISABLE_REGULAR_ORG_CREATION=true`. Aucune page anonyme (`/`, `/explore`,
+  `/users`, `/orgs`, dépôts) n'est visible sans connexion. À chaque `Apply`
+  avec `spec.admin`, une réconciliation idempotente passe les dépôts,
+  organisations et utilisateurs existants en privé via l'API admin Forgejo
+  (avec retry/backoff sur erreurs transitoires, échec immédiat sur 4xx, erreurs
+  expurgées) et publie un rapport `gitPrivacyReport` en compteurs uniquement
+  (aucun nom, email ou secret). Sans `spec.admin`, la migration ne peut pas
+  s'exécuter : configurez le compte admin.
 - Le mode PaaS `dev/git` reste disponible (Forgejo dédié) ; le job
   `directory-sync-paas` synchronise comptes/groupes/rôles via l'API admin
   Forgejo du provider (scope par tenant). Les deux modes coexistent.
@@ -527,13 +610,20 @@ enregistre le handler `directory-sync-shared` :
 ## MiniCloud Drive
 
 - Backend interne : Sync-in (adaptateur injectable ou `MINICLOUD_DRIVE_*`).
-- Permission RBAC : `shared/drive/use`.
+- Permission RBAC : `shared/drive/use` ; l'application OIDC peut déclarer
+  `requiredPermission = "shared/drive/use"` pour refuser aussi l'URL directe.
+- Le bouton **Ouvrir MiniCloud Drive** passe par le relais serveur
+  `GET /api/v1/tenants/{tenantUid}/shared-services/drive/sso` (session +
+  permission, redirection `no-store`/`no-referrer` vers l'entrée OIDC native
+  `/api/auth/oidc/login`, `503 shared_service_unavailable` sans endpoint) ; la
+  session portail existante émet le code et revient connectée.
 - Les ressources `storage/drive` restent disponibles pour les drives dédiés.
 - Le service et les ressources publiques utilisent l'identifiant et l'hôte
   `drive` (`https://drive.<host-public-url>`, `drive.<domain>`) : aucun ancien
-  alias d'hôte `files` n'est conservé.
+  alias d'hôte `files` n'est conservé. Le panneau expose copie/QR et un guide
+  de connexion (web/WebDAV/clients).
 
-## MiniCloud Message Broker (console Artemis)
+## MiniCloud Message Broker (Console Artemis)
 
 Le service plateforme `broker` est nommé **MiniCloud Message Broker** dans le
 portail et l'API (`GET /api/v1/platform/services`). Il expose la console web
@@ -568,7 +658,11 @@ provisionnement automatique de ressource ni de courtier :
   `owner`/`contributor`/`operator` ou rôle personnalisé).
 - **API self-service** (jamais de mot de passe dans `me` ni dans `accounts`) :
   - `GET /api/v1/tenants/{tenantUid}/shared-services/broker/me` : `username`,
-    `status`, `available`, `hasPassword`, `endpoint`, sans secret ;
+    `status`, `available`, `hasPassword`, endpoints console/MQTT TLS/MQTT over
+    WebSocket TLS/AMQP (`consoleUrl`, `mqttUrl`, `mqttWebSocketUrl`, `amqpUrl`
+    lorsqu'ils sont publiés par la ressource), `summary` des files/topics/adresses
+    (noms dédupliqués, sans utilisateurs/clients/secrets), `canAdmin`,
+    `brokerAdmin` et `adminUrl` uniquement pour les admins ;
   - `GET /api/v1/tenants/{tenantUid}/shared-services/broker/credential` :
     révèle le mot de passe courant du compte utilisateur (`Cache-Control:
     no-store`, audit `shared.broker.credential.reveal`). Le mot de passe stocké
@@ -579,11 +673,14 @@ provisionnement automatique de ressource ni de courtier :
     compte Artemis et l'invalide pour l'ancien mot de passe (`Cache-Control:
     no-store`, audit `shared.broker.credential.rotate`) ;
   - `GET .../shared-services/broker/accounts` : registre en lecture seule sans
-    champ ni valeur de mot de passe ;
-  - `GET /api/v1/tenants/{tenantUid}/shared-services/broker/sso` : redirige la
-    session MiniCloud authentifiée vers la page de bootstrap du courtier
-    (`https://broker.<domain>/sso#user=…&ticket=…`, `Cache-Control: no-store`)
-    avec un ticket opaque à usage unique (60 s), sans mot de passe dans l'URL ;
+    champ ni valeur de mot de passe, réservé aux admins Broker ;
+  - `GET /api/v1/tenants/{tenantUid}/shared-services/broker/sso` : réservé aux
+    admins Broker (`shared/broker/admin`, rôle applicatif `admin` sur
+    `minicloud-broker`, `owner` ; `403` pour un simple `shared/broker/use`),
+    redirige la session MiniCloud authentifiée vers la page de bootstrap du
+    courtier (`https://broker.<domain>/sso#user=…&ticket=…`,
+    `Cache-Control: no-store`) avec un ticket opaque à usage unique (60 s),
+    sans mot de passe dans l'URL ;
   - `POST /api/v1/tenants/{tenantUid}/shared-services/broker/sso/ticket`
     (`{"ticket":"..."}`) : échange le ticket une seule fois contre les
     identifiants du compte console Artemis (`Cache-Control: no-store`, CORS
@@ -599,12 +696,16 @@ provisionnement automatique de ressource ni de courtier :
   stockée si le backend échoue ; les erreurs provider/backend sont expurgées.
   Les jetons de service principal ne peuvent pas gérer de compte console
   personnel (`403`).
-- **Portail** : panneau **MiniCloud Message Broker / Console Artemis** dans
-  `/platform/services?service=broker`, bouton **Ouvrir MiniCloud Message
-  Broker** ouvrant le SSO court vers la console Artemis (page `sso.html` servie
-  par le courtier, connexion Artemis automatique), état du compte,
-  révélation/rotation via `SecretReveal`, effacement au changement de
-  route/tenant/déconnexion.
+- **Portail** : panneau simple **MiniCloud Message Broker** dans
+  `/platform/services?service=broker` : état du compte, nom d'utilisateur,
+  endpoints MQTT/WSS/AMQP publiés, résumé files/topics/adresses, copie/QR,
+  guide « Comment l'utiliser / me connecter » (clients MQTT Android/desktop,
+  `mosquitto_pub/sub`), révélation/rotation via `SecretReveal` et effacement au
+  changement de route/tenant/déconnexion. Le bouton **Administration Artemis**
+  (SSO court vers la console, page `sso.html` servie par le courtier) et le
+  lien **Ouvrir MiniCloud Message Broker** vers la console ne sont rendus et
+  autorisés que pour les admins ; un utilisateur `user` ne voit que l'interface
+  simple et ses instructions de connexion.
 - **Runtime (gestion Artemis)** : les comptes console sont créés/réinitialisés et
   supprimés via l'API de gestion du courtier exposée en loopback dans le
   conteneur (Jolokia HTTP `127.0.0.1:8161`, opérations `addUser`/`removeUser`),
@@ -622,7 +723,6 @@ provisionnement automatique de ressource ni de courtier :
   `consoleHost = "broker.<domain>"`, et enregistrements DNS `mqtt` et
   `broker`.
 
-## MiniCloud VPN self-service
 ## MiniCloud VPN self-service
 
 - Service partagé WireGuard ; permission RBAC : `shared/vpn/connect`.
@@ -720,17 +820,35 @@ la rotation et les politiques de redémarrage.
 
 Actions RBAC spécifiques au scope tenant :
 
-- `shared/chat/use`
+- `shared/chat/use` et `shared/chat/admin`
 - `shared/meet/create`
 - `shared/drive/use`
 - `shared/vpn/connect`
 - `shared/git/use`
 - `shared/notify/use`
-- `shared/dbstudio/use`
-- `shared/broker/use`
+- `shared/dbstudio/use` (+ `databases/read` par ressource)
+- `shared/broker/use` et `shared/broker/admin`
 
-Elles sont accordées aux rôles intégrés `owner`/`contributor`/`operator` et peuvent être
-attribuées sélectivement via un rôle personnalisé ou un groupe.
+Modèle recommandé : **les groupes sont la seule unité d'affectation**. Le
+groupe `admins` reçoit le rôle intégré `owner` (toutes les permissions, y
+compris les actions `*/admin`, et les liens d'administration) et un mapping
+rôle applicatif `admin` sur chaque application intégrée ; le compte
+d'administration global reste admin de la plateforme et des applications. Le
+groupe `users` ne reçoit **aucune** permission `shared/*` ni rôle applicatif par
+défaut. Créez des groupes de service (`chat-users`, `meet-users`, `drive-users`,
+`git-users`, `notify-users`, `vpn-users`, `dbstudio-users`, `broker-users`) avec
+un rôle personnalisé portant uniquement la permission du service et, pour les
+applications OIDC, le mapping vers le rôle applicatif non-admin. Les rôles
+intégrés `contributor`/`operator` conservent les permissions `shared/*` d'usage
+pour compatibilité, mais les actions `*/admin` ne sont accordées qu'à `owner` ou
+via un rôle personnalisé/mapping explicite.
+
+Les applications OIDC peuvent déclarer `requiredPermission` pour appliquer le
+droit aussi sur l'URL directe (`/identity/{tenant}/v1/authorize` →
+`access_denied`), et les liens **Administration Snikket**/**Administration
+Artemis** sont contrôlés côté serveur (`canAdmin`, `adminUrl`, `chatAdmin`,
+`brokerAdmin`). Voir les schémas
+[identité/groupes/rôles](../architecture-patterns.md).
 
 Vérifications utiles :
 

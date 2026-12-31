@@ -205,7 +205,9 @@ func TestSharedBrokerUnavailableWithoutProviderOrResource(t *testing.T) {
 	if st, body, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/credential", aliceToken, nil, nil); st != http.StatusServiceUnavailable {
 		t.Fatalf("credential without resource=%d %v", st, body)
 	}
-	if st, body, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/sso", aliceToken, nil, nil); st != http.StatusServiceUnavailable {
+	// The Artemis console SSO is admin-only; owner is a global admin and
+	// still receives the clear unavailable state without a broker resource.
+	if st, body, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/sso", e.ownerToken, nil, nil); st != http.StatusServiceUnavailable {
 		t.Fatalf("sso without resource=%d %v", st, body)
 	}
 	provider.mu.Lock()
@@ -233,6 +235,75 @@ func TestSharedBrokerUnavailableWithoutProviderOrResource(t *testing.T) {
 	spToken := createServiceToken(t, e, "broker-bot", "owner")
 	if st, _, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/me", spToken, nil, nil); st != http.StatusForbidden {
 		t.Fatalf("service principal me=%d", st)
+	}
+}
+
+func TestSharedBrokerMeExposesSanitizedEndpointsAndSummary(t *testing.T) {
+	e := newEnv(t)
+	provider := attachBrokerTestProvider(t, e, true)
+	outputs := map[string]any{
+		"mqttTlsUrl":                "mqtts://mqtt.acme.example.test:8883",
+		"mqttWebSocketTlsUrl":       "wss://mqtt.acme.example.test/mqtt",
+		"endpointUrls":              map[string]any{"mqtt5": "mqtts://mqtt.acme.example.test:8883", "amqp": "amqps://mqtt.acme.example.test:5671"},
+		"messagingManagedQueues":    []any{"jobs", "events", "jobs"},
+		"messagingManagedTopics":    []any{"events", "audit"},
+		"messagingManagedAddresses": []any{"events", "jobs"},
+		"artemisPassword":           "must-not-leak-broker-secret",
+		"secretRefs":                map[string]any{"user-app": "secret://broker/app"},
+	}
+	resource, err := e.st.GetResource(context.Background(), "res-broker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.UpdateResourceObserved(context.Background(), resource.UID, resource.Generation,
+		domain.ResourceStatus{ProvisioningState: domain.ProvisioningSucceeded, Health: "Healthy"}, outputs, nil); err != nil {
+		t.Fatal(err)
+	}
+	_, token := createBrokerTestUser(t, e, "Alice Broker Meta", "alice.broker.meta@example.test")
+	provider.mu.Lock()
+	openedBefore := len(provider.opened)
+	provider.mu.Unlock()
+
+	st, me, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/me", token, nil, nil)
+	if st != http.StatusOK || me["available"] != true {
+		t.Fatalf("broker me=%d %v", st, me)
+	}
+	if me["mqttUrl"] != "mqtts://mqtt.acme.example.test:8883" ||
+		me["mqttWebSocketUrl"] != "wss://mqtt.acme.example.test/mqtt" ||
+		me["amqpUrl"] != "amqps://mqtt.acme.example.test:5671" ||
+		me["endpoint"] != "https://broker.acme.example.test" {
+		t.Fatalf("broker me endpoints=%v", me)
+	}
+	summary, ok := me["summary"].(map[string]any)
+	if !ok {
+		t.Fatalf("broker me summary missing: %v", me)
+	}
+	for key, want := range map[string][]string{
+		"queues":    {"jobs", "events"},
+		"topics":    {"events", "audit"},
+		"addresses": {"events", "jobs"},
+	} {
+		rawItems, ok := summary[key].([]any)
+		if !ok || len(rawItems) != len(want) {
+			t.Fatalf("summary %s=%v want %v", key, summary[key], want)
+		}
+		for i, wantValue := range want {
+			if rawItems[i] != wantValue {
+				t.Fatalf("summary %s[%d]=%v want %s", key, i, rawItems[i], wantValue)
+			}
+		}
+	}
+	raw := mustJSON(me)
+	for _, secret := range []string{"password", "secret://", "must-not-leak-broker-secret", "messagingManagedUsers"} {
+		if strings.Contains(raw, secret) {
+			t.Fatalf("broker me leaked %q: %s", secret, raw)
+		}
+	}
+	provider.mu.Lock()
+	openedAfter := len(provider.opened)
+	provider.mu.Unlock()
+	if openedAfter != openedBefore+1 {
+		t.Fatalf("broker me should not mutate/open console account beyond availability check: before=%d after=%d", openedBefore, openedAfter)
 	}
 }
 
@@ -357,6 +428,16 @@ func TestSharedBrokerSSORedirectsAndRedeemsSingleUseTicket(t *testing.T) {
 	e := newEnv(t)
 	provider := attachBrokerTestProvider(t, e, true)
 	aliceUID, aliceToken := createBrokerTestUser(t, e, "Alice Broker SSO", "alice.broker.sso@example.test")
+	if st, body, _ := e.do("POST", "/api/v1/roles", e.ownerToken, map[string]any{
+		"name": "broker-admin-sso", "permissions": []string{"shared/broker/use", "shared/broker/admin"},
+	}, nil); st != 201 && st != 409 {
+		t.Fatalf("create broker admin role=%d %v", st, body)
+	}
+	if st, body, _ := e.do("POST", "/api/v1/tenants/acme/roleAssignments", e.ownerToken, map[string]string{
+		"principalUid": aliceUID, "role": "broker-admin-sso", "scopeType": "tenant", "scopeUid": e.ten.UID,
+	}, nil); st != 201 {
+		t.Fatalf("assign broker admin role=%d %v", st, body)
+	}
 	username := sharedservices.BrokerConsoleUsername(e.ten.UID, aliceUID)
 	path := "/api/v1/tenants/acme/shared-services/broker/sso"
 

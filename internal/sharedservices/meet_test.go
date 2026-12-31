@@ -350,3 +350,64 @@ func TestMeetAdapterValidationAndSecretRedactionOnErrors(t *testing.T) {
 		t.Fatal("empty JWT signingValue accepted")
 	}
 }
+
+func TestMeetAdapterLobbyModerationCapabilityAndUnavailableFallback(t *testing.T) {
+	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	backend, srv := newFakeMeetBackend(t)
+	adapter := testMeetAdapter(t, srv.URL, "jitsi-signing-secret-value", now)
+	var paths []string
+	var mu sync.Mutex
+	// Reuse the helper server for policy, and add a dedicated lobby handler for
+	// the capability endpoints.
+	lobbySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.Method+" "+r.URL.EscapedPath())
+		mu.Unlock()
+		if r.URL.Path == "/api/v1/rooms/mc-room-1/lobby" && r.Method == http.MethodGet {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"requests":[{"id":"guest-1","name":"Guest","nick":"guest-1","requestedAt":"2026-12-23T10:00:00Z"}]}`))
+			return
+		}
+		if r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/approve") || strings.HasSuffix(r.URL.Path, "/deny")) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"status":"ok"}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer lobbySrv.Close()
+	lobbyAdapter := testMeetAdapter(t, lobbySrv.URL, "jitsi-signing-secret-value", now)
+	requests, err := lobbyAdapter.ListLobby(context.Background(), "mc-room-1")
+	if err != nil || len(requests) != 1 || requests[0].ID != "guest-1" || requests[0].Name != "Guest" {
+		t.Fatalf("ListLobby=%+v err=%v", requests, err)
+	}
+	if err := lobbyAdapter.ApproveLobby(context.Background(), "mc-room-1", "guest-1"); err != nil {
+		t.Fatalf("ApproveLobby=%v", err)
+	}
+	if err := lobbyAdapter.DenyLobby(context.Background(), "mc-room-1", "guest-2"); err != nil {
+		t.Fatalf("DenyLobby=%v", err)
+	}
+	mu.Lock()
+	gotPaths := append([]string(nil), paths...)
+	mu.Unlock()
+	wantPaths := []string{
+		"GET /api/v1/rooms/mc-room-1/lobby",
+		"POST /api/v1/rooms/mc-room-1/lobby/guest-1/approve",
+		"POST /api/v1/rooms/mc-room-1/lobby/guest-2/deny",
+	}
+	if strings.Join(gotPaths, "|") != strings.Join(wantPaths, "|") {
+		t.Fatalf("lobby paths=%v want=%v", gotPaths, wantPaths)
+	}
+	if _, err := lobbyAdapter.ListLobby(context.Background(), "../bad"); err == nil {
+		t.Fatal("invalid room accepted")
+	}
+	if err := lobbyAdapter.ApproveLobby(context.Background(), "mc-room-1", "../bad"); err == nil {
+		t.Fatal("invalid lobby request id accepted")
+	}
+	// External backends without the native lobby endpoints yield the explicit
+	// unavailable sentinel instead of a raw upstream error.
+	_ = backend
+	if _, err := adapter.ListLobby(context.Background(), "mc-room-1"); !errors.Is(err, ErrLobbyModerationUnavailable) {
+		t.Fatalf("unsupported backend err=%v", err)
+	}
+}

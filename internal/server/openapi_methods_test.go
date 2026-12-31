@@ -62,6 +62,10 @@ func TestOpenAPIMethodsReflectRegisteredRoutes(t *testing.T) {
 	assertOpenAPIMethods(t, paths, meetPath, "get", "post")
 	assertOpenAPIMethods(t, paths, meetPath+"/{uid}", "get", "patch", "delete")
 	assertOpenAPIMethods(t, paths, meetPath+"/{uid}/revoke", "post")
+	assertOpenAPIMethods(t, paths, meetPath+"/{uid}/lobby", "get")
+	assertOpenAPIMethods(t, paths, meetPath+"/{uid}/lobby/{requestId}/approve", "post")
+	assertOpenAPIMethods(t, paths, meetPath+"/{uid}/lobby/{requestId}/deny", "post")
+	assertOpenAPIMethods(t, paths, meetPath+"/cleanup", "post")
 
 	sharedBase := "/api/v1/tenants/{tenant}/shared-services"
 	assertOpenAPIMethods(t, paths, sharedBase+"/config", "get", "put", "delete")

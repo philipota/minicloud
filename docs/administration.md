@@ -808,12 +808,24 @@ sont stockés dans `$MINICLOUD_CONFIG` ou `~/.config/minicloud/config.json`
 - **Attributions RBAC** : `minicloudctl identity role-assignment
   list|create|delete` sur les portées `tenant`, `project`, `resource_group`,
   `resource` ; les groupes héritent les attributions de leurs membres et les
-  claims OIDC `groups` alimentent les groupes locaux.
+  claims OIDC `groups` alimentent les groupes locaux. **Le groupe est la seule
+  unité d'affectation** : `admins` reçoit le rôle `owner` (toutes permissions,
+  admin global) et un rôle applicatif `admin` sur chaque application intégrée ;
+  `users` ne porte aucun accès partagé par défaut ; utilisez des groupes dédiés
+  (`chat-users`, `meet-users`, `drive-users`, `git-users`, `notify-users`,
+  `vpn-users`, `dbstudio-users`, `broker-users`). Les actions `shared/chat/admin`
+  et `shared/broker/admin` ne sont pas accordées aux rôles intégrés
+  `contributor`/`operator`/`reader`.
 - **Applications OIDC/OAuth** : `identity application create/list/show/delete/
   rotate-secret`, rôles applicatifs via `identity application role
   list|add|delete`, mappings groupe → rôle via `identity application mapping
   list|add|delete`. Les scopes sont validés et les rôles résolus sont émis dans
-  le claim `roles`.
+  le claim `roles`. Une application peut déclarer `requiredPermission` (ex.
+  `shared/drive/use`, `shared/git/use`, `shared/notify/use`) : `/identity/{tenant}/v1/authorize`
+  refuse alors `access_denied` pour un utilisateur qui ne possède plus la
+  permission, y compris sur URL directe ; changer `requiredPermission` révoque
+  les refresh tokens existants. Les applications sans permission requise
+  restent inchangées et `owner`/admins passent.
 - **Service principals et identités managées** : `identity service-principal`
   et `identity managed-identity list` ; une identité managée s'attache à une
   ressource et reçoit des jetons courts sans secret utilisateur.
@@ -823,10 +835,16 @@ sont stockés dans `$MINICLOUD_CONFIG` ou `~/.config/minicloud/config.json`
   la préférence est persistée dans `localStorage["minicloud.theme"]` et
   appliquée avant le rendu par `/theme-init.js` (CSP-safe), sans flash au
   chargement. Les boutons d'accès aux services utilisent partout le libellé
-  `Ouvrir MiniCloud <service>` ; `Ouvrir MiniCloud Meet` ouvre l'écran des
-  réunions `/platform/services?service=meet`. Le panneau **MiniCloud Message
-  Broker** expose la console Artemis (`https://broker.<domain>`), le compte
-  utilisateur et la révélation/rotation du mot de passe via `SecretReveal`.
+  `Ouvrir MiniCloud <service>` ; `Ouvrir MiniCloud Meet` ouvre ou focalise
+  l'écran des réunions `/platform/services?service=meet`. Les panneaux simples
+  Chat et Broker exposent compte, endpoints, copies/QR pertinents (jamais de QR
+  pour les mots de passe/jetons par défaut) et un guide « Comment l'utiliser /
+  me connecter » ; les liens **Administration Snikket** et **Administration
+  Artemis** ne sont rendus et autorisés côté serveur que pour les admins
+  (`shared/chat/admin`, `shared/broker/admin` ou rôle applicatif admin).
+  L'écran **Coffres & clés** (`/vault`) est l'unique liste des KeyVaults
+  plateforme/ressources/internes ; l'éditeur de thème clair/sombre s'applique
+  aussi au Plan logique (tokens sémantiques `--arch-*`).
 ### MFA TOTP, codes de récupération et révocation des sessions
 
 MiniCloud Identity prend en charge la MFA TOTP pour les utilisateurs locaux :
@@ -888,20 +906,25 @@ minicloudctl resource action <vaultUid> delete-secret \
 secrets montés dans les Container Apps (`spec.vault` + `spec.secrets`) au lieu
 de manipuler les valeurs en clair sur la ligne de commande.
 
-### Coffre natif MiniCloud (`/vault`)
+### KeyVault unifié et écran Coffres & clés (`/vault`)
 
-MiniCloud fournit un coffre de secret sets natif, distinct du pool KeyVault des
-ressources : il stocke des identifiants ou notes structurés (`clé → valeur`)
-dans un blob JSON chiffré AES-256-GCM. L'AAD lie le chiffrement au tenant, à
-l'identifiant du coffre, à son nom, à la version de clé et à l'empreinte de clé ;
-déplacer ou renommer une ligne en base sans la rechiffrer invalide
-l'authentification. Chaque écriture crée une entrée d'historique, et la rotation
-de clé (`vault rotate`) incrémente `keyVersion` tout en conservant l'historique.
+Tous les coffres sont des **KeyVaults** d'un dépôt canonique unique : les
+coffres plateforme (héritage des secret sets `/vault/sets`), les ressources
+`security/keyvault` et les coffres internes `secret://`. Les secrets sont
+versionnés et chiffrés via `secrets.Service` (AAD liée au coffre/version,
+rotation de clé maître, historique de métadonnées), les clés et certificats
+suivent le même modèle. Les anciens vault sets sont migrés de façon idempotente
+comme coffres plateforme ; la façade `/vault/sets` reste un alias compatible et
+les noms d'entrées legacy (`api_key`, `db.password`, …) restent acceptés sur
+ces coffres plateforme (grammaire Azure stricte pour les coffres ressource et
+internes). Les conflits de migration sont rapportés par identifiant sans valeur
+(`GET /api/v1/tenants/{tenant}/vault/migration/conflicts`) et ne sont jamais
+écrasés silencieusement.
 
 Permissions RBAC : `vault/read` (métadonnées/liste), `vault/reveal` (déchiffrer
-les entrées) et `vault/write` (créer/modifier/supprimer/rotationner). Les rôles
-intégrés `owner` et `contributor` ont les trois, `operator` et `reader` ont
-`vault/read`.
+les entrées) et `vault/write` (créer/modifier/supprimer/rotationner), évaluées
+par coffre selon la portée tenant/ressource. Les rôles intégrés `owner` et
+`contributor` ont les trois, `operator` et `reader` ont `vault/read`.
 
 ```bash
 minicloudctl vault create --name "GitHub" \
@@ -914,7 +937,20 @@ minicloudctl vault history <uid> --output table
 minicloudctl vault delete <uid> --version 3 --yes
 ```
 
-Le portail expose le même coffre dans l'espace **Coffre** (`/vault`).
+Le portail expose tous les coffres dans l'espace **Coffres & clés** (`/vault`) :
+l'inventaire unifié (`GET /api/v1/tenants/{tenant}/keyvault/vaults`, filtré par
+RBAC `vault/read` selon la portée tenant/ressource) liste les coffres
+plateforme, les ressources `security/keyvault` et les coffres internes avec
+type, source, compteurs secrets/clés/certificats, version et lien ressource. La
+fiche d'un coffre propose les onglets **Secrets**, **Clés**, **Certificats**,
+**Historique** et **Accès** ; les opérations passent par l'API compatible
+`/api/v1/keyvault/{vault}/...` (et `/vault/sets` pour la compatibilité des
+coffres plateforme). Les listes, l'historique, les conflits de migration et
+l'audit ne contiennent jamais de valeur ; une valeur n'est affichée qu'après
+révélation autorisée (`vault/reveal`) via `SecretReveal`. Les secrets fichiers
+des workloads sont projetés par `secret-sync` (voir
+[secret-projection.md](operations/secret-projection.md) et
+[Patrons d'intégration et schémas ops/dev](architecture-patterns.md)).
 
 ### Transit chiffré natif (inspiré d'OpenBao)
 
@@ -1078,7 +1114,7 @@ sudo /opt/minicloud/current/bin/minicloudctl system backup-repo prune ... --yes
   fichier ; `restore` vérifie l'intégrité avant d'écrire et accepte
   `--resource <uid>` pour une ressource isolée.
 - La politique de rétention ne concerne que les snapshots de sauvegarde ; les
-  secrets persistants (coffre, KeyVault, MFA, etc.) n'ont pas d'expiration.
+  secrets persistants (Coffres & clés / KeyVault unifié, MFA, etc.) n'ont pas d'expiration.
 - Le dépôt peut être stocké sur un volume local ou un montage réseau/S3
   compatible POSIX ; l'archive `.age` mono-fichier reste disponible pour les
   sauvegardes ponctuelles.

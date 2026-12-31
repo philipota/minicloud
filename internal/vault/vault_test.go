@@ -9,10 +9,11 @@ import (
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/store"
 	"github.com/philipota/minicloud/internal/store/ent"
-	"github.com/philipota/minicloud/internal/store/ent/vaultset"
+	entsecret "github.com/philipota/minicloud/internal/store/ent/secret"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func newTestService(t *testing.T) (*Service, *store.Store) {
@@ -133,9 +134,15 @@ func TestVaultAADBindingTenantIsolationAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := svc.Create(ctx, "tenant-1", "u1", "Same", map[string]string{"k": "v2"})
+	if _, err := svc.Create(ctx, "tenant-1", "u1", "Same", map[string]string{"k": "v2"}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("duplicate vault name should be rejected: err=%v", err)
+	}
+	b, err := svc.Create(ctx, "tenant-1", "u1", "Other", map[string]string{"k": "v2"})
 	if err != nil || b.UID == a.UID {
-		t.Fatalf("duplicate label should be allowed: b=%+v err=%v", b, err)
+		t.Fatalf("second distinct vault should succeed: b=%+v err=%v", b, err)
+	}
+	if _, err := svc.Create(ctx, "tenant-1", "u1", "internal:reserved", map[string]string{"k": "v"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("reserved internal vault name accepted: err=%v", err)
 	}
 	if _, err := svc.Reveal(ctx, "tenant-2", a.UID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("cross tenant reveal err=%v", err)
@@ -153,15 +160,28 @@ func TestVaultAADBindingTenantIsolationAndValidation(t *testing.T) {
 		}
 	}
 
-	// Direct tampering with metadata must make AEAD authentication fail.
+	// Direct tampering with the encrypted value must make AEAD authentication fail.
 	raw, err := sql.Open("sqlite", testDSN)
 	if err != nil {
 		t.Fatal(err)
 	}
 	client := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.SQLite, raw)))
-	if _, err := client.VaultSet.Update().Where(vaultset.UIDEQ(a.UID)).SetName("Tampered").Save(ctx); err != nil {
+	rows, err := client.Secret.Query().Where(entsecret.RefHasPrefix("secret://" + a.UID + "/")).All(ctx)
+	if err != nil || len(rows) == 0 {
 		_ = client.Close()
-		t.Fatal(err)
+		t.Fatalf("missing encrypted secret values: rows=%d err=%v", len(rows), err)
+	}
+	for _, row := range rows {
+		tampered := append([]byte(nil), row.Ciphertext...)
+		if len(tampered) == 0 {
+			_ = client.Close()
+			t.Fatal("missing encrypted secret value")
+		}
+		tampered[0] ^= 0xff
+		if _, err := client.Secret.UpdateOneID(row.ID).SetCiphertext(tampered).Save(ctx); err != nil {
+			_ = client.Close()
+			t.Fatal(err)
+		}
 	}
 	_ = client.Close()
 	if _, err := svc.Reveal(ctx, "tenant-1", a.UID); err == nil {
@@ -180,3 +200,134 @@ func TestVaultAADBindingTenantIsolationAndValidation(t *testing.T) {
 }
 
 var testDSN string
+
+func TestVaultSetDualWritesMigratedLegacyRow(t *testing.T) {
+	ctx := context.Background()
+	svc, st := newTestService(t)
+	const (
+		tenant = "tenant-1"
+		uid    = "legacy-dual"
+	)
+	now := time.Now().UTC()
+	entries := map[string]string{"username": "alice", "password": "legacy-v1"}
+	ct, nonce, fp, err := svc.sealEntries(tenant, uid, "Legacy", 1, entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := domain.VaultSet{
+		UID: uid, TenantUID: tenant, Name: "Legacy", EntryCount: 2,
+		KeyVersion: 1, KeyFingerprint: fp, Version: 1, Ciphertext: ct, Nonce: nonce,
+		CreatedBy: "u0", UpdatedBy: "u0", CreatedAt: now, UpdatedAt: now,
+	}
+	version := domain.VaultSetVersion{
+		UID: "legacy-dual-v1", SetUID: uid, TenantUID: tenant, Version: 1, Reason: "create",
+		Name: "Legacy", KeyVersion: 1, KeyFingerprint: fp, EntryCount: 2,
+		Ciphertext: ct, Nonce: nonce, CreatedBy: "u0", CreatedAt: now,
+	}
+	if err := st.CreateVaultSet(ctx, set, version); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	updated, err := svc.Update(ctx, tenant, "u2", uid, "Legacy Renamed", map[string]string{"password": "new-v2"}, 1)
+	if err != nil || updated.Version != 2 || updated.KeyVersion != 1 {
+		t.Fatalf("update=%+v err=%v", updated, err)
+	}
+	legacy, err := st.GetVaultSet(ctx, tenant, uid)
+	if err != nil {
+		t.Fatalf("legacy row missing after update: %v", err)
+	}
+	if legacy.Version != 2 || legacy.Name != "Legacy Renamed" || legacy.EntryCount != 1 || legacy.KeyVersion != 1 {
+		t.Fatalf("legacy row stale after update: %+v", legacy)
+	}
+	legacyEntries, err := svc.openEntries(legacy)
+	if err != nil || legacyEntries["password"] != "new-v2" || len(legacyEntries) != 1 {
+		t.Fatalf("legacy decrypt after update=%v err=%v", legacyEntries, err)
+	}
+
+	rotated, err := svc.Rotate(ctx, tenant, "u3", uid, 2)
+	if err != nil || rotated.Version != 3 || rotated.KeyVersion != 2 {
+		t.Fatalf("rotate=%+v err=%v", rotated, err)
+	}
+	legacy, err = st.GetVaultSet(ctx, tenant, uid)
+	if err != nil {
+		t.Fatalf("legacy row missing after rotate: %v", err)
+	}
+	if legacy.Version != 3 || legacy.KeyVersion != 2 || legacy.KeyFingerprint != rotated.KeyFingerprint {
+		t.Fatalf("legacy row stale after rotate: legacy=%+v unified=%+v", legacy, rotated)
+	}
+	legacyEntries, err = svc.openEntries(legacy)
+	if err != nil || legacyEntries["password"] != "new-v2" {
+		t.Fatalf("legacy decrypt after rotate=%v err=%v", legacyEntries, err)
+	}
+	revealed, err := svc.Reveal(ctx, tenant, uid)
+	if err != nil || revealed.Entries["password"] != "new-v2" || revealed.KeyFingerprint != legacy.KeyFingerprint {
+		t.Fatalf("unified reveal after rotate=%+v err=%v", revealed, err)
+	}
+
+	// Re-running migration after unified updates must not re-report conflicts or
+	// roll back the dual-written state.
+	if err := svc.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if rep := svc.MigrationReport(); len(rep.Conflicts) != 0 {
+		t.Fatalf("unexpected conflicts after update migration: %+v", rep)
+	}
+	if err := svc.Delete(ctx, tenant, uid, rotated.Version); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if _, err := st.GetVaultSet(ctx, tenant, uid); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("legacy row still present after delete: %v", err)
+	}
+}
+
+func TestVaultSetUndecryptableConflictIsListedAndRevealFailsClosed(t *testing.T) {
+	ctx := context.Background()
+	svc, st := newTestService(t)
+	const (
+		tenant = "tenant-1"
+		uid    = "legacy-bad"
+	)
+	now := time.Now().UTC()
+	ct, nonce, fp, err := svc.sealEntries(tenant, uid, "Legacy Bad", 1, map[string]string{"password": "hidden-value"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ct[0] ^= 0xff
+	set := domain.VaultSet{
+		UID: uid, TenantUID: tenant, Name: "Legacy Bad", EntryCount: 1,
+		KeyVersion: 1, KeyFingerprint: fp, Version: 1, Ciphertext: ct, Nonce: nonce,
+		CreatedBy: "u0", UpdatedBy: "u0", CreatedAt: now, UpdatedAt: now,
+	}
+	version := domain.VaultSetVersion{
+		UID: "legacy-bad-v1", SetUID: uid, TenantUID: tenant, Version: 1, Reason: "create",
+		Name: "Legacy Bad", KeyVersion: 1, KeyFingerprint: fp, EntryCount: 1,
+		Ciphertext: ct, Nonce: nonce, CreatedBy: "u0", CreatedAt: now,
+	}
+	if err := st.CreateVaultSet(ctx, set, version); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	rep := svc.MigrationReport()
+	if len(rep.Conflicts) != 1 || rep.Conflicts[0] != "set:"+uid {
+		t.Fatalf("report=%+v", rep)
+	}
+	list, err := svc.List(ctx, tenant)
+	if err != nil || len(list) != 1 || list[0].UID != uid || list[0].Name != "Legacy Bad" {
+		t.Fatalf("conflicting set hidden from alias list: %+v err=%v", list, err)
+	}
+	if got, err := svc.Get(ctx, tenant, uid); err != nil || got.UID != uid {
+		t.Fatalf("conflicting set hidden from alias get: %+v err=%v", got, err)
+	}
+	if _, err := svc.Reveal(ctx, tenant, uid); !errors.Is(err, ErrAuthentication) {
+		t.Fatalf("undecryptable reveal err=%v want ErrAuthentication", err)
+	}
+	conflicts, err := svc.repo.ListMigrationConflicts(ctx, tenant, "vault-set")
+	if err != nil || len(conflicts) != 1 || conflicts[0].Identifier != "set:"+uid {
+		t.Fatalf("persisted conflicts=%+v err=%v", conflicts, err)
+	}
+}

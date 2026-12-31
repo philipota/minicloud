@@ -92,6 +92,10 @@ func (s *Server) registerSharedMeetRoutes() {
 	s.mux.HandleFunc("PATCH /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}", s.auth(s.handleSharedMeetPatch))
 	s.mux.HandleFunc("DELETE /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}", s.auth(s.handleSharedMeetRevoke))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}/revoke", s.auth(s.handleSharedMeetRevoke))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}/lobby", s.auth(s.handleSharedMeetLobbyList))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}/lobby/{requestId}/approve", s.auth(s.handleSharedMeetLobbyApprove))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/meet/meetings/{uid}/lobby/{requestId}/deny", s.auth(s.handleSharedMeetLobbyDeny))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/shared-services/meet/meetings/cleanup", s.auth(s.handleSharedMeetCleanup))
 	state.routesRegistered = true
 }
 
@@ -599,9 +603,26 @@ func (s *Server) handleSharedMeetList(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "not_found", "tenant introuvable", nil)
 		return
 	}
-	if s.forbid(w, p, rbac.ActionSettingsRead, rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}) {
+	scope := rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}
+	includeExpired := false
+	switch strings.ToLower(strings.TrimSpace(r.URL.Query().Get("includeExpired"))) {
+	case "1", "true", "yes":
+		includeExpired = true
+	}
+	canManage := s.allowed(p, rbac.ActionSettingsManage, scope)
+	canReadAll := s.allowed(p, rbac.ActionSettingsRead, scope) || canManage
+	canCreate := s.allowed(p, rbac.ActionSharedMeetCreate, scope)
+	if includeExpired && !canManage {
+		writeErr(w, 403, "forbidden", "permission refusée", nil)
 		return
 	}
+	if !canReadAll && !canCreate {
+		writeErr(w, 403, "forbidden", "permission refusée", nil)
+		return
+	}
+	// Users allowed only shared/meet/create keep access to their own meetings
+	// after reload, but never see other owners' meetings.
+	ownerScoped := !canReadAll
 	page, err := parsePageRequest(r)
 	if err != nil {
 		writeErr(w, 400, "invalid_request", err.Error(), nil)
@@ -613,12 +634,19 @@ func (s *Server) handleSharedMeetList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, joinTemplate, configured, _ := s.resolveMeetAdapter()
+	now := time.Now().UTC()
 	all := make([]domain.SharedMeeting, 0, len(items))
 	for _, item := range items {
+		if ownerScoped && item.OwnerPrincipalUID != p.UID {
+			continue
+		}
 		if s.sharedMeetingRevoked(r.Context(), ten.UID, item.UID) {
 			continue
 		}
 		item = s.applySharedMeetingMetadata(r.Context(), ten.UID, item)
+		if !includeExpired && !item.ExpiresAt.IsZero() && !item.ExpiresAt.After(now) {
+			continue
+		}
 		item.JoinURL = s.sharedMeetingJoinURL(r.Context(), ten, item.Room, joinTemplate, configured)
 		all = append(all, item)
 	}
@@ -1039,4 +1067,260 @@ func (s *Server) handleSharedMeetRevoke(w http.ResponseWriter, r *http.Request) 
 		"configured": configured,
 	})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+type sharedMeetLobbyResponse struct {
+	Available       bool                                 `json:"available"`
+	LobbyModeration bool                                 `json:"lobbyModeration"`
+	Capability      string                               `json:"capability"`
+	Room            string                               `json:"room,omitempty"`
+	Requests        []sharedservices.MeetingLobbyRequest `json:"requests"`
+	Reason          string                               `json:"reason,omitempty"`
+}
+
+// authorizeSharedMeetLobby resolves the active meeting and restricts lobby
+// moderation to its owner (or an explicitly authorized tenant admin).
+func (s *Server) authorizeSharedMeetLobby(w http.ResponseWriter, r *http.Request) (auth.Principal, domain.Tenant, domain.SharedMeeting, bool) {
+	p, _ := s.principal(r)
+	if p.Kind != "user" {
+		writeErr(w, 403, "forbidden", "seuls les utilisateurs actifs peuvent modérer le lobby", nil)
+		return auth.Principal{}, domain.Tenant{}, domain.SharedMeeting{}, false
+	}
+	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
+	if err != nil || ten.UID != p.TenantUID {
+		writeErr(w, 404, "not_found", "tenant introuvable", nil)
+		return auth.Principal{}, domain.Tenant{}, domain.SharedMeeting{}, false
+	}
+	uid := strings.TrimSpace(r.PathValue("uid"))
+	if uid == "" {
+		writeErr(w, 404, "not_found", "réunion introuvable", nil)
+		return auth.Principal{}, domain.Tenant{}, domain.SharedMeeting{}, false
+	}
+	meeting, found, err := s.findSharedMeeting(r.Context(), ten.UID, uid)
+	if err != nil {
+		writeErr(w, 500, "internal_error", "lecture de la réunion impossible", nil)
+		return auth.Principal{}, domain.Tenant{}, domain.SharedMeeting{}, false
+	}
+	if !found || (!meeting.ExpiresAt.IsZero() && !meeting.ExpiresAt.After(time.Now().UTC())) {
+		writeErr(w, 404, "not_found", "réunion introuvable ou expirée", nil)
+		return auth.Principal{}, domain.Tenant{}, domain.SharedMeeting{}, false
+	}
+	scope := rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}
+	if p.UID != meeting.OwnerPrincipalUID && s.forbid(w, p, rbac.ActionSettingsManage, scope) {
+		return auth.Principal{}, domain.Tenant{}, domain.SharedMeeting{}, false
+	}
+	return p, ten, meeting, true
+}
+
+func (s *Server) resolveMeetingLobbyAdapter() (sharedservices.MeetingLobbyAdapter, *sharedservices.MeetAdapter, bool, error) {
+	adapter, _, configured, err := s.resolveMeetAdapter()
+	if err != nil {
+		return nil, nil, configured, err
+	}
+	if !configured || adapter == nil {
+		return nil, adapter, configured, nil
+	}
+	lobby, ok := any(adapter).(sharedservices.MeetingLobbyAdapter)
+	if !ok {
+		return nil, adapter, configured, nil
+	}
+	return lobby, adapter, configured, nil
+}
+
+func (s *Server) handleSharedMeetLobbyList(w http.ResponseWriter, r *http.Request) {
+	s.registerSharedMeetRoutes()
+	_, _, meeting, ok := s.authorizeSharedMeetLobby(w, r)
+	if !ok {
+		return
+	}
+	lobby, _, _, cfgErr := s.resolveMeetingLobbyAdapter()
+	if cfgErr != nil {
+		writeErr(w, 503, "shared_service_unavailable", "configuration Meet indisponible", nil)
+		return
+	}
+	resp := sharedMeetLobbyResponse{
+		Available:       false,
+		LobbyModeration: false,
+		Capability:      sharedservices.MeetingCapabilityLobbyModeration,
+		Room:            meeting.Room,
+		Requests:        []sharedservices.MeetingLobbyRequest{},
+	}
+	if lobby == nil {
+		resp.Reason = "lobby_moderation_unavailable"
+		writeJSON(w, 200, resp)
+		return
+	}
+	requests, err := lobby.ListLobby(r.Context(), meeting.Room)
+	if err != nil {
+		if errors.Is(err, sharedservices.ErrLobbyModerationUnavailable) {
+			resp.Reason = "lobby_moderation_unavailable"
+			writeJSON(w, 200, resp)
+			return
+		}
+		status, code, msg := meetAccessErrorStatus(err)
+		writeErr(w, status, code, msg, nil)
+		return
+	}
+	resp.Available = true
+	resp.LobbyModeration = true
+	for i := range requests {
+		if requests[i].ID == "" {
+			requests[i].ID = requests[i].RequestID
+		}
+		if requests[i].RequestID == "" {
+			requests[i].RequestID = requests[i].ID
+		}
+	}
+	if requests != nil {
+		resp.Requests = requests
+	}
+	writeJSON(w, 200, resp)
+}
+
+func (s *Server) handleSharedMeetLobbyApprove(w http.ResponseWriter, r *http.Request) {
+	s.handleSharedMeetLobbyAction(w, r, "approve")
+}
+
+func (s *Server) handleSharedMeetLobbyDeny(w http.ResponseWriter, r *http.Request) {
+	s.handleSharedMeetLobbyAction(w, r, "deny")
+}
+
+func (s *Server) handleSharedMeetLobbyAction(w http.ResponseWriter, r *http.Request, action string) {
+	s.registerSharedMeetRoutes()
+	p, ten, meeting, ok := s.authorizeSharedMeetLobby(w, r)
+	if !ok {
+		return
+	}
+	requestID := strings.TrimSpace(r.PathValue("requestId"))
+	if requestID == "" || len(requestID) > 128 {
+		writeErr(w, 404, "not_found", "demande de lobby introuvable", nil)
+		return
+	}
+	lobby, _, _, cfgErr := s.resolveMeetingLobbyAdapter()
+	if cfgErr != nil {
+		writeErr(w, 503, "shared_service_unavailable", "configuration Meet indisponible", nil)
+		return
+	}
+	auditAction := "shared.meet.lobby." + action
+	if lobby == nil {
+		s.record(r, p, ten.UID, "", auditAction, meeting.UID, "meeting", "Failed", map[string]any{
+			"room": meeting.Room, "requestId": requestID, "reason": "lobby_moderation_unavailable",
+		})
+		writeErr(w, 503, "lobby_moderation_unavailable", "modération native du lobby indisponible", nil)
+		return
+	}
+	var err error
+	if action == "approve" {
+		err = lobby.ApproveLobby(r.Context(), meeting.Room, requestID)
+	} else {
+		err = lobby.DenyLobby(r.Context(), meeting.Room, requestID)
+	}
+	if err != nil {
+		s.record(r, p, ten.UID, "", auditAction, meeting.UID, "meeting", "Failed", map[string]any{
+			"room": meeting.Room, "requestId": requestID,
+		})
+		var upstream *sharedservices.UpstreamError
+		switch {
+		case errors.Is(err, sharedservices.ErrLobbyModerationUnavailable):
+			writeErr(w, 503, "lobby_moderation_unavailable", "modération native du lobby indisponible", nil)
+		case errors.As(err, &upstream) && upstream.StatusCode == http.StatusNotFound:
+			writeErr(w, 404, "not_found", "demande de lobby introuvable", nil)
+		case errors.As(err, &upstream) && (upstream.StatusCode == http.StatusMethodNotAllowed || upstream.StatusCode == http.StatusNotImplemented):
+			writeErr(w, 503, "lobby_moderation_unavailable", "modération native du lobby indisponible", nil)
+		case errors.As(err, &upstream):
+			writeErr(w, 502, "upstream_error", "service Meet momentanément indisponible", nil)
+		default:
+			writeErr(w, 422, "validation_error", "demande de lobby invalide", nil)
+		}
+		return
+	}
+	s.record(r, p, ten.UID, "", auditAction, meeting.UID, "meeting", "Succeeded", map[string]any{
+		"room": meeting.Room, "requestId": requestID, "action": action,
+	})
+	writeJSON(w, 200, map[string]any{
+		"status": "Succeeded", "action": action, "requestId": requestID, "room": meeting.Room,
+	})
+}
+
+// CleanupExpiredSharedMeetings purges expired meeting rows and their encrypted
+// metadata for one tenant, or for all tenants when tenantUID is empty. It is
+// idempotent and returns the number of meeting rows actually deleted.
+func (s *Server) CleanupExpiredSharedMeetings(ctx context.Context, tenantUID string, now time.Time) (int, error) {
+	if s.deps.Store == nil {
+		return 0, nil
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	var tenantUIDs []string
+	if tenantUID != "" {
+		tenantUIDs = []string{tenantUID}
+	} else {
+		tenants, err := s.deps.Store.ListTenants(ctx)
+		if err != nil {
+			return 0, err
+		}
+		for _, ten := range tenants {
+			tenantUIDs = append(tenantUIDs, ten.UID)
+		}
+	}
+	cleaned := 0
+	for _, tu := range tenantUIDs {
+		items, err := s.deps.Store.ListSharedMeetings(ctx, tu)
+		if err != nil {
+			return cleaned, err
+		}
+		for _, item := range items {
+			item = s.applySharedMeetingMetadata(ctx, tu, item)
+			if item.ExpiresAt.IsZero() || item.ExpiresAt.After(now.UTC()) {
+				continue
+			}
+			deleted, err := s.deps.Store.DeleteSharedMeeting(ctx, tu, item.UID)
+			if err != nil {
+				return cleaned, err
+			}
+			if !deleted {
+				continue
+			}
+			if s.deps.Secrets != nil {
+				_ = s.deps.Secrets.Delete(ctx, tu, sharedMeetingMetadataRef(item.UID))
+				_ = s.deps.Secrets.Delete(ctx, tu, sharedMeetingPasswordRef(item.UID))
+				_ = s.deps.Secrets.Delete(ctx, tu, sharedMeetingRevokedRef(item.UID))
+			}
+			state := s.sharedMeetState()
+			state.mu.Lock()
+			delete(state.overrides, sharedMeetingRevokedKey(tu, item.UID))
+			delete(state.cachedJoinBy, item.Room)
+			delete(state.revokedBy, sharedMeetingRevokedKey(tu, item.UID))
+			state.mu.Unlock()
+			cleaned++
+		}
+	}
+	return cleaned, nil
+}
+
+func (s *Server) handleSharedMeetCleanup(w http.ResponseWriter, r *http.Request) {
+	s.registerSharedMeetRoutes()
+	p, _ := s.principal(r)
+	if p.Kind != "user" {
+		writeErr(w, 403, "forbidden", "seuls les utilisateurs actifs peuvent nettoyer les réunions", nil)
+		return
+	}
+	ten, err := s.deps.Store.GetTenant(r.Context(), r.PathValue("tenant"))
+	if err != nil || ten.UID != p.TenantUID {
+		writeErr(w, 404, "not_found", "tenant introuvable", nil)
+		return
+	}
+	scope := rbac.Scope{Type: domain.ScopeTenant, TenantUID: ten.UID}
+	if s.forbid(w, p, rbac.ActionSettingsManage, scope) {
+		return
+	}
+	cleaned, err := s.CleanupExpiredSharedMeetings(r.Context(), ten.UID, time.Now().UTC())
+	if err != nil {
+		s.record(r, p, ten.UID, "", "shared.meet.meeting.cleanup", "", "meeting", "Failed", map[string]any{"cleaned": cleaned})
+		writeErr(w, 500, "internal_error", "nettoyage des réunions impossible", nil)
+		return
+	}
+	s.record(r, p, ten.UID, "", "shared.meet.meeting.cleanup", "", "meeting", "Succeeded", map[string]any{"cleaned": cleaned})
+	writeJSON(w, 200, map[string]any{"cleaned": cleaned, "status": "Succeeded"})
 }
