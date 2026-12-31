@@ -18,21 +18,23 @@ est vérifiée dans le code, pas seulement dans la documentation de l'image.
   (lecture au démarrage vs reload natif) avant tout changement.
 
 L'implémentation de l'allowlist vit dans `internal/providers/secretenv_policy.go`
-(`secretEnvAllowlist`, `platformSecretEnvAllowlist`) et le garde-fou CI est le
-test Go `internal/providers/secretenv_policy_test.go` : toute nouvelle injection
-de secret par variable d'environnement hors allowlist fait échouer
-`go test ./internal/providers`.
+(`secretEnvAllowlist`, `platformSecretEnvAllowlist`, `sidecarSecretEnvAllowlist`)
+et le garde-fou CI est le test Go `internal/providers/secretenv_policy_test.go` :
+toute nouvelle injection de secret par variable d'environnement hors allowlist
+(conteneur principal, plateforme ou sidecar) fait échouer
+`go test ./internal/providers`. Le test `TestSecretEnvPolicyDocsMatch` vérifie en
+outre que cet inventaire reflète exactement l'allowlist du code (dans les deux
+sens) : toute entrée ajoutée d'un seul côté fait échouer la suite.
 
-**Périmètre exact du garde-fou** : `ValidateSecretEnvPolicy` ne surveille que les
+**Périmètre exact du garde-fou** : `ValidateSecretEnvPolicy` surveille les
 secrets env-only **générés par le provider** dans le conteneur principal
-(`secretEnvNames` + ajouts de `prepare()`). Les noms déclarés par l'utilisateur
-via `spec.secrets[].env` (y compris les noms fixes `office/eurooffice` `JWT_SECRET`
-et les secrets OIDC/éditeur de `storage/drive`, inventoriés ci-dessous pour
-exhaustivité) n'entrent jamais dans `generatedEnv` et ne sont **pas** surveillés
-par ce garde-fou ; ils restent un choix explicite de l'appelant (comme
-`compute/container-app`). Le secret env-only injecté dans un **sidecar** provider
-(`storage/drive` → sidecar `db`, §3) n'est pas encore couvert non plus ; sa
-vérification est un suivi de l'audit final/CI (tâche suivante).
+(`secretEnvNames` + ajouts de `prepare()`), et `ValidateSidecarSecretEnvPolicy`
+surveille ceux injectés dans un **sidecar** provider (`sidecarSecretEnvAllowlist`,
+§3). Les noms déclarés par l'utilisateur via `spec.secrets[].env` (y compris les
+noms fixes `office/eurooffice` `JWT_SECRET` et les secrets OIDC/éditeur de
+`storage/drive`, inventoriés ci-dessous pour exhaustivité) n'entrent jamais dans
+`generatedEnv` et ne sont **pas** surveillés par ce garde-fou ; ils restent un
+choix explicite de l'appelant (comme `compute/container-app`).
 
 **Statut de migration (réduction finale)** : les composants capables de lire un
 fichier projeté via la variable `<NAME>_FILE` de l'image ont été migrés hors env
@@ -104,10 +106,12 @@ inventoriés une seule fois.
 
 ## 3. Secret env-only de sidecar (provider)
 
-Inventorié séparément car injecté dans le `SecretEnv` d'un **sidecar**, pas du
-conteneur principal. Il n'est **pas couvert** par `ValidateSecretEnvPolicy`
-(qui ne porte que sur le conteneur principal) ; sa vérification/CI est un suivi
-de l'audit final (tâche suivante).
+Injecté dans le `SecretEnv` d'un **sidecar**, pas du conteneur principal. Il est
+couvert par `ValidateSidecarSecretEnvPolicy` (allowlist
+`sidecarSecretEnvAllowlist`, clée par `provider/type/sidecar/ENV`) — une surface
+distincte de `ValidateSecretEnvPolicy` (qui ne porte que sur le conteneur
+principal). Toute nouvelle variable de secret injectée dans un sidecar provider
+hors allowlist fait échouer `go test ./internal/providers`.
 
 | Provider/type | Sidecar | Env | Raison | restartRequired | Candidat projection fichier |
 |---|---|---|---|---|---|
@@ -115,15 +119,18 @@ de l'audit final (tâche suivante).
 
 ## 4. Garde-fou et vérification
 
-- `go test ./internal/providers -run 'SecretEnvPolicy|Allowlist' -v` valide le
-  rejet d'un nom inconnu, l'acceptation des noms allowlistés, l'application de
-  l'allowlist plateforme et l'absence de valeur dans les messages d'erreur.
+- `go test ./internal/providers -run 'SecretEnvPolicy|Allowlist|DocsMatch' -v`
+  valide le rejet d'un nom inconnu (conteneur principal, plateforme et sidecar),
+  l'acceptation des noms allowlistés, l'application de l'allowlist plateforme,
+  l'absence de valeur dans les messages d'erreur, le `restartRequired: true`
+  uniforme et la correspondance exacte (dans les deux sens) entre cet inventaire
+  et l'allowlist du code.
 - Le garde-fou surveille les secrets env-only **générés par le provider** dans le
-  conteneur principal (`secretEnvNames` + `prepare()`). Les noms `spec.secrets[].env`
+  conteneur principal (`secretEnvNames` + `prepare()`) et dans les **sidecars**
+  (`ValidateSidecarSecretEnvPolicy`, §3). Les noms `spec.secrets[].env`
   déclarés par l'utilisateur — y compris les noms fixes `JWT_SECRET`
   (`office/eurooffice`) et `SYNCIN_AUTH_OIDC_CLIENTSECRET` /
   `SYNCIN_APPLICATIONS_FILES_EDITORS_EUROOFFICE_SECRET` (`storage/drive`) — sont
   inventoriés mais **non surveillés** par ce garde-fou (choix explicite de
-  l'appelant, comme `compute/container-app`). Le secret env-only de sidecar (§3)
-  est un suivi de l'audit final/CI.
+  l'appelant, comme `compute/container-app`).
 - Aucune valeur de secret n'est écrite dans ce document ni dans aucun artefact.

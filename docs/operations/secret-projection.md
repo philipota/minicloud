@@ -109,8 +109,11 @@ Chaque binding déclare un `reloadMode` qui pilote le redémarrage à la rotatio
   d'environnement d'un processus vivant ne peuvent pas être modifiées de
   l'extérieur, et un superviseur qui relance le processus enfant n'apporte pas
   le hot reload simple recherché. L'inventaire précis des composants env-only
-  est finalisé dans le lot de réduction finale et consigné dans la documentation
-  d'exploitation.
+  (conteneur principal, plateformes et sidecar provider) est finalisé et
+  consigné dans `docs/operations/secret-env-exceptions.md` ; il est vérifié par
+  `go test ./internal/providers` (`TestSecretEnvPolicyDocsMatch`) contre
+  l'allowlist du code (`secretEnvAllowlist`, `platformSecretEnvAllowlist`,
+  `sidecarSecretEnvAllowlist`).
 - Pendant la transition, le chemin `SecretEnv`/Podman env reste actif ; seuls les
   Podman secrets **fichiers** sont supprimés.
 
@@ -144,5 +147,6 @@ go test ./internal/integration -run 'TestDatabaseCredential|TestBootstrap'
 
 Voir aussi : `docs/architecture.md`, `docs/architecture-msi.md`,
 `docs/operations/database-credentials.md`,
+`docs/operations/secret-env-exceptions.md`,
 `docs/compatibility/cloud-sdk-matrix.md` et
 `docs/compatibility/msal-cloud-identity.md`.

@@ -563,6 +563,14 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 	if err := ValidateSecretEnvPolicy(p.typ.Provider, p.typ.Kind, generatedEnv); err != nil {
 		return domain.ResourceStatus{}, nil, nil, err
 	}
+	// Sidecar SecretEnv is a distinct injection surface (the main-container
+	// policy above does not cover it); enforce its own allowlist so a new
+	// provider sidecar env secret cannot slip through unnoticed.
+	for _, sc := range sidecars {
+		if err := ValidateSidecarSecretEnvPolicy(p.typ.Provider, p.typ.Kind, sc.Name, sc.SecretEnv); err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+	}
 	spec := cloudruntime.ServiceSpec{
 		ResourceUID: r.UID, Name: r.Name,
 		Tenant: r.Tenant, ServiceType: "paas", Service: r.Type, Instance: r.Name,

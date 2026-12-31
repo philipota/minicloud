@@ -11,6 +11,7 @@ import (
 type SecretEnvException struct {
 	Provider        string
 	Type            string
+	Sidecar         string
 	Env             string
 	Reason          string
 	RestartRequired bool
@@ -124,6 +125,40 @@ func ValidatePlatformSecretEnv(component string, env map[string]string) error {
 	allow := platformSecretEnvAllowlist()
 	for name := range env {
 		if _, ok := allow[component+"/"+name]; !ok {
+			return fmt.Errorf("secrets env-only non allowlisté: %s", name)
+		}
+	}
+	return nil
+}
+
+// sidecarSecretEnvAllowlist returns the audited set of env-only secrets injected
+// by a provider into a sidecar SecretEnv, keyed by provider/type/sidecar/ENV.
+// ValidateSecretEnvPolicy only covers the main container (secretEnvNames plus
+// prepare() additions); sidecar SecretEnv maps are a distinct injection surface
+// and must be policed separately so a new sidecar env secret cannot slip in.
+func sidecarSecretEnvAllowlist() map[string]SecretEnvException {
+	entries := []SecretEnvException{
+		// storage/drive embeds a MariaDB sidecar ("db") whose entrypoint reads
+		// MARIADB_ROOT_PASSWORD only from the environment at startup; it cannot
+		// consume a projected file.
+		{Provider: "storage", Type: "drive", Sidecar: "db", Env: "MARIADB_ROOT_PASSWORD", Reason: envOnlyReason, RestartRequired: true},
+	}
+
+	allow := make(map[string]SecretEnvException, len(entries))
+	for _, e := range entries {
+		allow[e.Provider+"/"+e.Type+"/"+e.Sidecar+"/"+e.Env] = e
+	}
+	return allow
+}
+
+// ValidateSidecarSecretEnvPolicy rejects any env-only secret injected by a
+// provider sidecar whose name is not in the sidecar allowlist. Like the main
+// container policy, the error names only the offending environment variable,
+// never its value.
+func ValidateSidecarSecretEnvPolicy(provider, typ, sidecar string, env map[string]string) error {
+	allow := sidecarSecretEnvAllowlist()
+	for name := range env {
+		if _, ok := allow[provider+"/"+typ+"/"+sidecar+"/"+name]; !ok {
 			return fmt.Errorf("secrets env-only non allowlisté: %s", name)
 		}
 	}
