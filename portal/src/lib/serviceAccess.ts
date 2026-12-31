@@ -159,9 +159,11 @@ export function serviceAccessTarget(service: any, app: any, resource?: any): { k
 }
 
 export const MEET_MEETINGS_SECTION_ID = "meet-meetings";
+export const BROKER_SERVICE_SECTION_ID = "broker-service";
 
 const SERVICE_SECTION_BY_ROUTE: Record<string, string> = {
   "/platform/services?service=meet": MEET_MEETINGS_SECTION_ID,
+  "/platform/services?service=broker": BROKER_SERVICE_SECTION_ID,
 };
 
 export function normalizeRoutePath(raw: unknown): string {

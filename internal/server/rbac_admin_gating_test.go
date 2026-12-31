@@ -425,3 +425,154 @@ func TestApplicationRoleClaimForServiceGroupAndNoRoleDenied(t *testing.T) {
 		t.Fatalf("granted authorize status=%d location=%s", status, allowedLoc)
 	}
 }
+
+func TestServiceAdminApplicationRoleRejectsNonUsers(t *testing.T) {
+	e := newEnv(t)
+	rbacTestCreateAppRoleMapping(t, e, "minicloud-broker", "admin", "admin-app-mapped")
+	rbacTestCreateAppRoleMapping(t, e, "minicloud-chat", "admin", "admin-app-mapped")
+	groupUID := rbacTestGroup(t, e, "admin-app-mapped")
+
+	// Service principal in the admin-mapped group.
+	st, sp, _ := e.do("POST", "/api/v1/tenants/acme/servicePrincipals", e.ownerToken, map[string]string{"name": "admin-bot"}, nil)
+	if st != 201 {
+		t.Fatalf("create service principal=%d %v", st, sp)
+	}
+	spUID := sp["clientId"].(string)
+	rbacTestAddMember(t, e, groupUID, spUID)
+	spToken, _, err := e.srv.deps.Tokens.Generate(context.Background(), spUID, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Managed identity in the admin-mapped group.
+	st, ua, _ := e.do("POST", "/api/v1/tenants/acme/userAssignedIdentities", e.ownerToken, map[string]string{"name": "admin-worker"}, nil)
+	if st != 201 {
+		t.Fatalf("create managed identity=%d %v", st, ua)
+	}
+	miUID := ua["principalId"].(string)
+	rbacTestAddMember(t, e, groupUID, miUID)
+	miToken, _, err := e.srv.deps.Tokens.Generate(context.Background(), miUID, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, token := range map[string]string{"service_principal": spToken, "managed_identity": miToken} {
+		st, me, _ := e.do("GET", "/api/v1/me", token, nil, nil)
+		if st != 200 || me["brokerAdmin"] != false || me["chatAdmin"] != false {
+			t.Fatalf("%s /me=%d %v", name, st, me)
+		}
+		access := rbacTestAccessItem(t, e, token, "broker")
+		if access["canAdmin"] != false || access["brokerAdmin"] != false || access["adminUrl"] != nil {
+			t.Fatalf("%s broker access=%v", name, access)
+		}
+		access = rbacTestAccessItem(t, e, token, "chat")
+		if access["canAdmin"] != false || access["chatAdmin"] != false || access["adminUrl"] != nil {
+			t.Fatalf("%s chat access=%v", name, access)
+		}
+		if st, body, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/accounts", token, nil, nil); st != http.StatusForbidden {
+			t.Fatalf("%s broker accounts=%d %v", name, st, body)
+		}
+		if st, body, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/sso", token, nil, nil); st != http.StatusForbidden {
+			t.Fatalf("%s broker sso=%d %v", name, st, body)
+		}
+		if st, body, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/chat/admin", token, nil, nil); st != http.StatusForbidden {
+			t.Fatalf("%s chat admin=%d %v", name, st, body)
+		}
+	}
+}
+
+func TestServiceAdminApplicationRoleEnforcesOAuthTokenScopes(t *testing.T) {
+	clearChatServerEnv(t)
+	e := newEnv(t)
+	attachBrokerTestProvider(t, e, true)
+	_, backendSrv := newTestChatBackend(t)
+	e.srv.SetSharedChatAdapter(newTestChatAdapter(t, backendSrv.URL))
+
+	rbacTestCreateAppRoleMapping(t, e, "minicloud-broker", "admin", "app-admin-users")
+	rbacTestCreateAppRoleMapping(t, e, "minicloud-chat", "admin", "app-admin-users")
+	groupUID := rbacTestGroup(t, e, "app-admin-users")
+	rbacTestRole(t, e, "scoped-broker-use", []string{"shared/broker/use"})
+	rbacTestRole(t, e, "scoped-chat-use", []string{"shared/chat/use"})
+	userUID, _ := rbacTestCreateUser(t, e, "Scoped Admin", "scoped.admin@example.test")
+	rbacTestAddMember(t, e, groupUID, userUID)
+	rbacTestAssign(t, e, userUID, "scoped-broker-use")
+	rbacTestAssign(t, e, userUID, "scoped-chat-use")
+
+	narrow, _, err := e.srv.deps.Tokens.GenerateScoped(context.Background(), userUID, "narrow-client", []string{"openid", "api://minicloud/resources.read"}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, me, _ := e.do("GET", "/api/v1/me", narrow, nil, nil)
+	if st != 200 || me["brokerAdmin"] != false || me["chatAdmin"] != false {
+		t.Fatalf("narrow token /me=%d %v", st, me)
+	}
+	for _, serviceID := range []string{"broker", "chat"} {
+		access := rbacTestAccessItem(t, e, narrow, serviceID)
+		if access["canAdmin"] != false || access["adminUrl"] != nil {
+			t.Fatalf("narrow token %s access=%v", serviceID, access)
+		}
+	}
+	if st, body, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/accounts", narrow, nil, nil); st != http.StatusForbidden {
+		t.Fatalf("narrow token broker accounts=%d %v", st, body)
+	}
+	if st, body, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/sso", narrow, nil, nil); st != http.StatusForbidden {
+		t.Fatalf("narrow token broker sso=%d %v", st, body)
+	}
+	if st, body, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/chat/admin", narrow, nil, nil); st != http.StatusForbidden {
+		t.Fatalf("narrow token chat admin=%d %v", st, body)
+	}
+
+	allowedScopes, _, err := e.srv.deps.Tokens.GenerateScoped(context.Background(), userUID, "scoped-admin-client", []string{
+		"openid", "api://minicloud/shared.broker.admin", "api://minicloud/shared.chat.admin",
+	}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, me, _ = e.do("GET", "/api/v1/me", allowedScopes, nil, nil)
+	if st != 200 || me["brokerAdmin"] != true || me["chatAdmin"] != true {
+		t.Fatalf("allowed-scope token /me=%d %v", st, me)
+	}
+	for _, serviceID := range []string{"broker", "chat"} {
+		access := rbacTestAccessItem(t, e, allowedScopes, serviceID)
+		if access["canAdmin"] != true || access["adminUrl"] == nil {
+			t.Fatalf("allowed-scope token %s access=%v", serviceID, access)
+		}
+	}
+	if st, body, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/accounts", allowedScopes, nil, nil); st != http.StatusOK {
+		t.Fatalf("allowed-scope token broker accounts=%d %v", st, body)
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for _, path := range []string{
+		"/api/v1/tenants/acme/shared-services/broker/sso",
+		"/api/v1/tenants/acme/shared-services/chat/admin",
+	} {
+		req, _ := http.NewRequest(http.MethodGet, e.ts.URL+path, nil)
+		req.Header.Set("Authorization", "Bearer "+allowedScopes)
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusFound {
+			t.Fatalf("allowed-scope token %s=%d", path, res.StatusCode)
+		}
+	}
+
+	// Owners using a narrowly scoped OAuth access token are also limited by scope.
+	_, owner, _ := e.do("GET", "/api/v1/me", e.ownerToken, nil, nil)
+	ownerUID := owner["uid"].(string)
+	ownerNarrow, _, err := e.srv.deps.Tokens.GenerateScoped(context.Background(), ownerUID, "narrow-owner-client", []string{"openid", "api://minicloud/resources.read"}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, me, _ = e.do("GET", "/api/v1/me", ownerNarrow, nil, nil)
+	if st != 200 || me["brokerAdmin"] != false || me["chatAdmin"] != false {
+		t.Fatalf("narrow owner token /me=%d %v", st, me)
+	}
+	if st, _, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/broker/accounts", ownerNarrow, nil, nil); st != http.StatusForbidden {
+		t.Fatalf("narrow owner token broker accounts=%d", st)
+	}
+	if st, _, _ := e.do("GET", "/api/v1/tenants/acme/shared-services/chat/admin", ownerNarrow, nil, nil); st != http.StatusForbidden {
+		t.Fatalf("narrow owner token chat admin=%d", st)
+	}
+}

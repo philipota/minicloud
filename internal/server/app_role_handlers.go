@@ -60,28 +60,43 @@ func (s *Server) principalHasTenantAction(ctx context.Context, tenantUID string,
 	return az.can(action, rbac.Scope{Type: domain.ScopeTenant, TenantUID: tenantUID})
 }
 
-// isBrokerAdmin reports whether the caller may use the Artemis administration
-// console. Global owner/custom ``shared/broker/admin`` grants or a broker
-// application ``admin`` role mapping are accepted; shared/broker/use alone is
-// self-service only.
-func (s *Server) isBrokerAdmin(ctx context.Context, tenantUID string, principal auth.Principal) bool {
-	if s.principalHasTenantAction(ctx, tenantUID, principal, rbac.ActionSharedBrokerAdmin) {
-		return true
+func (s *Server) serviceAdminAllowed(ctx context.Context, tenantUID string, principal auth.Principal, appClientID string, appAction rbac.Action, rbacActions ...rbac.Action) bool {
+	if principal.Kind != "user" || strings.TrimSpace(tenantUID) == "" {
+		return false
 	}
-	return s.hasEffectiveApplicationRole(ctx, tenantUID, store.BrokerManagedClientID, principal, "admin")
+	az := s.loadAuthz(ctx, principal)
+	if az == nil || az.disabled {
+		return false
+	}
+	scope := rbac.Scope{Type: domain.ScopeTenant, TenantUID: tenantUID}
+	for _, action := range rbacActions {
+		if az.can(action, scope) {
+			return true
+		}
+	}
+	if !az.allowsUserActionScope(appAction) {
+		return false
+	}
+	return s.hasEffectiveApplicationRole(ctx, tenantUID, appClientID, principal, "admin")
+}
+
+// isBrokerAdmin reports whether the caller may use the Artemis administration
+// console. Global owner/custom “shared/broker/admin“ grants or a broker
+// application “admin“ role mapping are accepted only for active users; an
+// OAuth access token must carry a scope allowing shared/broker/admin and
+// service principals/managed identities are always refused.
+func (s *Server) isBrokerAdmin(ctx context.Context, tenantUID string, principal auth.Principal) bool {
+	return s.serviceAdminAllowed(ctx, tenantUID, principal, store.BrokerManagedClientID, rbac.ActionSharedBrokerAdmin, rbac.ActionSharedBrokerAdmin)
 }
 
 // isChatAdmin reports whether the caller may use the Snikket administration
 // entry point. Tenant administrators (rbac/manage or settings/manage),
 // explicit shared/chat/admin grants and Chat application admin mappings are
-// accepted.
+// accepted only for active users; an OAuth access token must carry a scope
+// allowing the corresponding admin action and service principals/managed
+// identities are always refused.
 func (s *Server) isChatAdmin(ctx context.Context, tenantUID string, principal auth.Principal) bool {
-	if s.principalHasTenantAction(ctx, tenantUID, principal, rbac.ActionRBACManage) ||
-		s.principalHasTenantAction(ctx, tenantUID, principal, rbac.ActionSettingsManage) ||
-		s.principalHasTenantAction(ctx, tenantUID, principal, rbac.ActionSharedChatAdmin) {
-		return true
-	}
-	return s.hasEffectiveApplicationRole(ctx, tenantUID, store.ChatManagedClientID, principal, "admin")
+	return s.serviceAdminAllowed(ctx, tenantUID, principal, store.ChatManagedClientID, rbac.ActionSharedChatAdmin, rbac.ActionRBACManage, rbac.ActionSettingsManage, rbac.ActionSharedChatAdmin)
 }
 
 var appRoleRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]{0,63}$`)

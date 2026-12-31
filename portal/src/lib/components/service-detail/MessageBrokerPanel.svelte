@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import SecretReveal from "../SecretReveal.svelte";
-  import { serviceAdminAllowed, serviceAdminTarget } from "../../serviceAccess";
+  import { BROKER_SERVICE_SECTION_ID, serviceAdminAllowed, serviceAdminTarget } from "../../serviceAccess";
   let { ctrl, service }: { ctrl: any; service: any } = $props();
   const app = $derived(ctrl.app);
   const actions = $derived(ctrl.actions);
@@ -46,9 +46,9 @@
 </script>
 
 {#if isBroker}
-  <div class="panel panel-pad" style="margin-top:1rem">
+  <div id={BROKER_SERVICE_SECTION_ID} class="panel panel-pad broker-service-section" role="region" aria-labelledby="broker-service-title" tabindex="-1" style="margin-top:1rem">
     <div class="section-head">
-      <div><p class="eyebrow">MiniCloud Message Broker</p><h3>Console Artemis</h3></div>
+      <div><p class="eyebrow">MiniCloud Message Broker</p><h3 id="broker-service-title">Console Artemis</h3></div>
       <div class="row" style="align-items:center">
         {#if brokerMe?.status}<span class={`tag ${accountStatusClass(brokerMe.status)}`}>{brokerMe.status}</span>{/if}
         {#if app.me?.kind === "user" && selectedAccess?.canUse}
@@ -120,3 +120,8 @@
     {/if}
   </div>
 {/if}
+
+<style>
+  .broker-service-section { scroll-margin-top: 1rem; }
+  .broker-service-section:focus { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+</style>

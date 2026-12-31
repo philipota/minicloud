@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  BROKER_SERVICE_SECTION_ID,
   MEET_MEETINGS_SECTION_ID,
   navigateServiceTarget,
   normalizeRoutePath,
@@ -176,4 +177,29 @@ test("Meet access buttons, meetings anchor and route scroll reset are wired in t
   assert.ok(meet.includes(".meet-meetings-section:focus"), "meetings panel must show a visible focus ring");
   assert.ok(portal.includes("function resetRouteScroll()"), "Portal must reset scroll between routes");
   assert.ok(portal.includes("resetRouteScroll()"), "applyLocation must call resetRouteScroll on route changes");
+});
+
+test("Broker access route focuses the broker service panel instead of a same-route no-op", () => {
+  assert.equal(serviceSectionIdForRoute("/platform/services?service=broker"), BROKER_SERVICE_SECTION_ID);
+  const target = { kind: "route", route: "/platform/services?service=broker", label: "Gérer mon accès" };
+  const element = fakeMeetingsElement();
+  const doc = {
+    /** @param {string} id */
+    getElementById(id) { return id === BROKER_SERVICE_SECTION_ID ? element : null; },
+  };
+  let navigations = 0;
+  const outcome = navigateServiceTarget({ navigate() { navigations += 1; } }, target, "/platform/services?service=broker", {
+    document: doc,
+    schedule: () => assert.fail("already mounted broker panel must be revealed immediately"),
+  });
+  assert.equal(outcome, "focused");
+  assert.equal(navigations, 0, "same-route broker action must not reload or duplicate history");
+  assert.deepEqual(element.scrolled, [{ behavior: "smooth", block: "start" }]);
+  assert.equal(element.focused.length, 1, "broker service panel receives focus");
+
+  const brokerPanel = read("./components/service-detail/MessageBrokerPanel.svelte");
+  assert.ok(brokerPanel.includes("id={BROKER_SERVICE_SECTION_ID}"), "broker panel must expose a stable anchor id");
+  assert.ok(brokerPanel.includes('tabindex="-1"'), "broker panel must be programmatically focusable");
+  assert.ok(brokerPanel.includes('role="region"'), "broker panel must be an accessible region");
+  assert.ok(brokerPanel.includes(".broker-service-section:focus"), "broker panel must show a visible focus ring");
 });
