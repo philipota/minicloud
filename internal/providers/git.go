@@ -313,6 +313,7 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 			delete(outputs, "gitAdminEmail")
 			delete(outputs, "gitAdminPasswordHash")
 		}
+		delete(outputs, "gitPrivacyReport")
 	} else {
 		if prevAdminUser != "" && prevAdminUser != spec.Admin.Username {
 			if err := p.deleteGitAdmin(ctx, r, prevAdminUser); err != nil {
@@ -356,6 +357,15 @@ func (p *gitProvider) Apply(ctx context.Context, op domain.Operation, r domain.R
 		outputs["gitAdminUser"] = spec.Admin.Username
 		outputs["gitAdminEmail"] = spec.Admin.Email
 		outputs["gitAdminPasswordHash"] = newHash
+
+		// Reconcile pre-existing Forgejo entities to private visibility on
+		// every Apply. The admin credentials are required for the Forgejo
+		// admin API; without them the provider cannot enforce the migration.
+		report, err := p.reconcileGitPrivacy(ctx, r, outputs, spec.Admin.Username, adminPassword)
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		outputs["gitPrivacyReport"] = report
 	}
 
 	if !oidcDesired {
