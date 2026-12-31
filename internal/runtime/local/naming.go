@@ -334,7 +334,33 @@ func validateLocalSpec(spec cloudruntime.ServiceSpec) error {
 			return fmt.Errorf("capacité invalide: %q", cap)
 		}
 	}
+	// A pod with projected file bindings must carry a complete secret-sync
+	// identity/endpoints; failing here (instead of at the pod's ExecStartPre)
+	// makes a provider omission a clear plan/apply error.
+	if hasProjectionBindings(spec) {
+		if spec.SecretProjection == nil {
+			return fmt.Errorf("ressource %s: des SecretBindings sont déclarés mais SecretProjection est absent (identité/endpoints de projection requis)", spec.ResourceUID)
+		}
+		proj := spec.SecretProjection
+		if strings.TrimSpace(proj.TokenURL) == "" || strings.TrimSpace(proj.VaultURL) == "" || strings.TrimSpace(proj.ClientID) == "" {
+			return fmt.Errorf("ressource %s: SecretProjection incomplet (tokenUrl/vaultUrl/clientId requis)", spec.ResourceUID)
+		}
+	}
 	return nil
+}
+
+// hasProjectionBindings reports whether a spec declares any projected file
+// binding on the application container or a sidecar.
+func hasProjectionBindings(spec cloudruntime.ServiceSpec) bool {
+	if len(spec.SecretBindings) > 0 {
+		return true
+	}
+	for _, sc := range spec.Sidecars {
+		if len(sc.SecretBindings) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func buildSecretPlan(uid string, spec cloudruntime.ServiceSpec) []plannedSecret {

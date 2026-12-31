@@ -208,10 +208,13 @@ func (c *Client) token(ctx context.Context) (string, error) {
 	return c.Source.Token(ctx)
 }
 
-// NewFetcher builds a KeyVault data-plane Fetcher from a sidecar Config.
+// NewFetcher builds a Fetcher from a sidecar Config. It resolves secrets by
+// their full ref against the projection read endpoint (cfg.VaultURL), which
+// serves both provider-generated refs and configured KeyVault refs under a
+// scoped managed identity.
 func NewFetcher(cfg Config) Fetcher {
-	return &Client{
-		VaultURL: cfg.VaultURL,
+	return &ProjectionClient{
+		Endpoint: cfg.VaultURL,
 		Source: &AssertionTokenSource{
 			TokenURL:      cfg.TokenURL,
 			ClientID:      cfg.ClientID,
@@ -222,6 +225,81 @@ func NewFetcher(cfg Config) Fetcher {
 			CAFile:        cfg.CAFile,
 		},
 	}
+}
+
+// ProjectionClient implements Fetcher against the projection read endpoint. It
+// sends the full secret ref (never a bare name) so the control plane can
+// authorize the identity for that exact ref. It never includes a secret value in
+// an error.
+type ProjectionClient struct {
+	Endpoint   string
+	Source     TokenSource
+	HTTPClient *http.Client
+}
+
+func (c *ProjectionClient) GetSecret(ctx context.Context, ref, version string) ([]byte, string, string, error) {
+	if strings.TrimSpace(ref) == "" {
+		return nil, "", "", errors.New("référence de secret vide")
+	}
+	base := strings.TrimRight(strings.TrimSpace(c.Endpoint), "/")
+	if base == "" {
+		return nil, "", "", errors.New("url de projection requise")
+	}
+	u := base + "?ref=" + url.QueryEscape(ref)
+	if strings.TrimSpace(version) != "" {
+		u += "&version=" + url.QueryEscape(version)
+	}
+	token, err := c.token(ctx)
+	if err != nil {
+		return nil, "", "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, "", "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/json")
+	client := c.HTTPClient
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, "", "", err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", "", fmt.Errorf("lecture du secret %q: HTTP %d", ref, resp.StatusCode)
+	}
+	var body struct {
+		Value   string `json:"value"`
+		Version string `json:"version"`
+		ETag    string `json:"etag"`
+		ID      string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		return nil, "", "", fmt.Errorf("réponse de secret invalide pour %q", ref)
+	}
+	resolved := strings.TrimSpace(body.Version)
+	if resolved == "" {
+		resolved = lastPathSegment(body.ID)
+	}
+	if resolved == "" {
+		resolved = version
+	}
+	etag := strings.TrimSpace(body.ETag)
+	if etag == "" {
+		etag = resolved
+	}
+	return []byte(body.Value), resolved, etag, nil
+}
+
+func (c *ProjectionClient) token(ctx context.Context) (string, error) {
+	if c.Source == nil {
+		return "", errors.New("source de jeton requise")
+	}
+	return c.Source.Token(ctx)
 }
 
 // LoadConfig reads the read-only sidecar configuration (refs/paths/token URL,

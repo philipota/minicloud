@@ -399,6 +399,7 @@ func TestDriverMountsFilesAndSecretFiles(t *testing.T) {
 		SecretBindings: []cloudruntime.SecretBinding{
 			{Name: "token", Ref: "secret://app/token", Mode: 0o600, Path: "token", ReloadMode: "file-reload"},
 		},
+		SecretProjection: testProjection(uid),
 	}
 	obs, err := d.Ensure(context.Background(), spec)
 	if err != nil {
@@ -453,6 +454,7 @@ func TestDriverStagesWorkloadSidecarFiles(t *testing.T) {
 				{Name: "internal", Ref: "secret://meet/internal", Mode: 0o600, Path: "internal", ReloadMode: "container-restart"},
 			},
 		}},
+		SecretProjection: testProjection(uid),
 	}
 	obs, err := d.Ensure(context.Background(), spec)
 	if err != nil {
@@ -503,6 +505,7 @@ func TestDriverMountsSidecarFilesAndScopedSidecarSecretFiles(t *testing.T) {
 				{Name: "secret-lua", Ref: "secret://chat/secret-lua", Mode: 0o600, Path: "secret.lua", ReloadMode: "container-restart"},
 			},
 		}},
+		SecretProjection: testProjection(uid),
 	}
 	obs, err := d.Ensure(context.Background(), spec)
 	if err != nil {
@@ -793,6 +796,7 @@ func TestDriverCorvusRequiresRootlessAndUsesApplicationAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := edge.CorvusContainerSpec(edge.CorvusRuntimeConfig{SetupToken: "setup-token-test-0123456789"})
+	spec.SecretProjection = testProjection(spec.ResourceUID)
 	rootful, _ := newTestDriver(t, cur.User, cur.Group, &fakeRunner{})
 	rootful.rootless = false
 	if _, err := rootful.Ensure(context.Background(), spec); err == nil || !strings.Contains(err.Error(), "rootless") {
@@ -867,6 +871,7 @@ func TestRenderUnitRootlessAddsNamespacedLowPortCapability(t *testing.T) {
 
 func TestRenderUnitCorvusRootlessMapsApplicationAccountWithKeepID(t *testing.T) {
 	spec := edge.CorvusContainerSpec(edge.CorvusRuntimeConfig{SetupToken: "setup-token-test-0123456789"})
+	spec.SecretProjection = testProjection(spec.ResourceUID)
 	uid, gid := parseUserSpec(spec.User, 1001, 1001)
 	names := deploymentNamesFor(spec)
 	unit, err := renderUnit(unitConfig{

@@ -519,6 +519,7 @@ func (s *Server) routes() {
 			s.mux.HandleFunc(method+" "+prefix+"/{vault}/{rest...}", s.auth(s.handleKeyVault))
 		}
 	}
+	s.mux.HandleFunc("GET /api/v1/secrets/projection", s.auth(s.handleProjectionRead))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/transit/keys", s.auth(s.handleTransitList))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenant}/transit/keys", s.auth(s.handleTransitCreate))
 	s.mux.HandleFunc("GET /api/v1/tenants/{tenant}/transit/keys/{name}", s.auth(s.handleTransitGet))
@@ -707,6 +708,7 @@ func addOpenAPIMethod(paths map[string]any, path, method string) {
 
 func openAPIExtraPaths() map[string][]string {
 	extra := map[string][]string{
+		"/api/v1/secrets/projection":                                 {http.MethodGet},
 		"/api/v1/keyvault/{vault}/secrets":                           {http.MethodGet},
 		"/api/v1/keyvault/{vault}/secrets/{name}":                    {http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete},
 		"/api/v1/keyvault/{vault}/secrets/{name}/versions":           {http.MethodGet},

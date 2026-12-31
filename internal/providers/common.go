@@ -23,6 +23,7 @@ import (
 	"github.com/philipota/minicloud/internal/certreload"
 	"github.com/philipota/minicloud/internal/domain"
 	"github.com/philipota/minicloud/internal/pki"
+	"github.com/philipota/minicloud/internal/projection"
 	"github.com/philipota/minicloud/internal/resources"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/secrets"
@@ -571,11 +572,24 @@ func (p *simpleProvider) apply(ctx context.Context, op domain.Operation, r domai
 			return domain.ResourceStatus{}, nil, nil, err
 		}
 	}
+	// Populate the secret-sync projection identity and endpoints whenever the
+	// resource declares projected file bindings (top-level or sidecar). The
+	// projection carries only endpoints, an identity reference and cert paths,
+	// never a secret value.
+	var secretProjection *cloudruntime.SecretProjection
+	if len(secretBindings) > 0 || hasSidecarBindings(sidecars) {
+		proj, err := ensureProjectionIdentity(ctx, p.st, p.stateDir, r, bindingRefs(secretBindings, sidecars))
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		secretProjection = &proj
+	}
 	spec := cloudruntime.ServiceSpec{
 		ResourceUID: r.UID, Name: r.Name,
 		Tenant: r.Tenant, ServiceType: "paas", Service: r.Type, Instance: r.Name,
 		Image: image, Command: command, Args: args, Env: env, SecretEnv: secretEnv, Files: files, SecretBindings: secretBindings,
-		User: p.user, Ports: portSpecs, Volumes: volumes, Sidecars: sidecars, TCPTLSBridges: bridges,
+		SecretProjection: secretProjection,
+		User:             p.user, Ports: portSpecs, Volumes: volumes, Sidecars: sidecars, TCPTLSBridges: bridges,
 		Capabilities: append([]string(nil), p.capabilities...), CPUMillicores: plan.CPUMillicores,
 		MemoryMB: plan.MemoryMB, NativeTLS: nativeTLS, HostNetwork: p.hostNetwork, HostLoopback: p.hostLoopback,
 		NoRestart: noRestart,
@@ -627,11 +641,13 @@ func (p *simpleProvider) ActionWithParams(ctx context.Context, op domain.Operati
 	case "restart":
 		return p.Apply(ctx, op, r)
 	case "rotate-secret":
-		// Classify the resource's secret bindings: generated env secrets and
-		// vault-referenced env bindings require a container restart; projected
-		// file bindings (file-reload) are picked up by the secret-sync sidecar
-		// without a restart.
-		envOnly := len(p.secretEnvNames) > 0
+		name, _ := params["name"].(string)
+		// Classify the restart decision from the secret(s) actually rotated,
+		// not the provider's static secret maps: rotating a file-reload secret
+		// must not force a restart just because the provider also carries an
+		// env-only secret elsewhere. The reconcile path (no name) classifies
+		// the full set.
+		envOnly := false
 		var projected []cloudruntime.SecretBinding
 		var common simpleCommonSpec
 		if len(r.Spec) > 0 {
@@ -639,30 +655,43 @@ func (p *simpleProvider) ActionWithParams(ctx context.Context, op domain.Operati
 				return domain.ResourceStatus{}, nil, nil, fmt.Errorf("spec invalide: %w", err)
 			}
 		}
-		for _, s := range common.Secrets {
-			if s.Env != "" {
+		if name != "" {
+			// Named rotation: classify only the requested generated secret.
+			if _, isEnv := p.secretEnvNames[name]; isEnv {
 				envOnly = true
+			} else if decl, isFile := p.secretFileNames[name]; isFile {
+				mode := cloudruntime.ReloadFileReload
+				if decl.Restart {
+					mode = cloudruntime.ReloadContainerRestart
+				}
+				projected = append(projected, cloudruntime.SecretBinding{Name: name, Path: decl.Path, ReloadMode: mode})
 			}
-			if s.Path != "" {
-				projected = append(projected, cloudruntime.SecretBinding{Name: s.Name, ReloadMode: cloudruntime.ReloadFileReload})
+		} else {
+			envOnly = len(p.secretEnvNames) > 0
+			for _, s := range common.Secrets {
+				if s.Env != "" {
+					envOnly = true
+				}
+				if s.Path != "" {
+					projected = append(projected, cloudruntime.SecretBinding{Name: s.Name, ReloadMode: cloudruntime.ReloadFileReload})
+				}
 			}
-		}
-		// Generated file-projected secrets contribute their own reload mode to
-		// the restart decision (file-reload by default, container-restart for
-		// startup-only readers).
-		for secretName, decl := range p.secretFileNames {
-			mode := cloudruntime.ReloadFileReload
-			if decl.Restart {
-				mode = cloudruntime.ReloadContainerRestart
+			// Generated file-projected secrets contribute their own reload mode
+			// to the restart decision (file-reload by default, container-restart
+			// for startup-only readers).
+			for secretName, decl := range p.secretFileNames {
+				mode := cloudruntime.ReloadFileReload
+				if decl.Restart {
+					mode = cloudruntime.ReloadContainerRestart
+				}
+				projected = append(projected, cloudruntime.SecretBinding{Name: secretName, Path: decl.Path, ReloadMode: mode})
 			}
-			projected = append(projected, cloudruntime.SecretBinding{Name: secretName, Path: decl.Path, ReloadMode: mode})
 		}
 		restartRequired := cloudruntime.RestartRequired(projected, envOnly)
 		// Rotate the requested generated secret (or every generated secret when
 		// no name is supplied, the reconcile path). Vault-referenced secrets are
 		// rotated by the KeyVault action itself; here we only regenerate the
 		// resource's own generated secrets and re-read vault values on apply.
-		name, _ := params["name"].(string)
 		var rotatedName string
 		rotate := func(secretName string) error {
 			val, err := password()
@@ -706,6 +735,11 @@ func (p *simpleProvider) ActionWithParams(ctx context.Context, op domain.Operati
 		// Podman secret without restarting; the control plane issues the single
 		// restart after the rotation is confirmed. file-reload-only resources
 		// are picked up by the sidecar and never re-applied/restarted.
+		//
+		// For container-restart *file* bindings the restart is issued here
+		// before the new version is confirmed projected; correctness relies on
+		// the restart re-running the blocking `secret-sync --once` ExecStartPre,
+		// which re-syncs the projected files before the application restarts.
 		if restartRequired {
 			status, outputs, refs, err := p.applyNoRestart(ctx, op, r)
 			if err != nil {
@@ -806,6 +840,71 @@ func providerInternalDomain(stateDir string) string {
 		domain = "home.lab"
 	}
 	return domain
+}
+
+// providerPublicURL returns the control-plane public URL recorded in
+// bootstrap.json, used by providers to build the token and projection read
+// endpoints for the secret-sync sidecar. It falls back to a local placeholder
+// when the state directory is absent (unit tests).
+func providerPublicURL(stateDir string) string {
+	if raw, err := os.ReadFile(filepath.Join(stateDir, "bootstrap.json")); err == nil {
+		var cfg struct {
+			PublicURL string `json:"publicUrl"`
+		}
+		if json.Unmarshal(raw, &cfg) == nil && strings.TrimSpace(cfg.PublicURL) != "" {
+			return strings.TrimSpace(cfg.PublicURL)
+		}
+	}
+	return "https://localhost"
+}
+
+// ensureProjectionIdentity populates the secret-sync projection identity and
+// endpoints for a resource with file bindings.
+func ensureProjectionIdentity(ctx context.Context, st *store.Store, stateDir string, r domain.Resource, refs []string) (cloudruntime.SecretProjection, error) {
+	return projection.EnsureIdentity(ctx, projection.Config{
+		Store:        st,
+		StateDir:     stateDir,
+		PublicURL:    providerPublicURL(stateDir),
+		TenantUID:    r.TenantUID,
+		ResourceUID:  r.UID,
+		ResourceName: r.Name,
+		AllowedRefs:  refs,
+	})
+}
+
+// hasSidecarBindings reports whether any sidecar declares a projected secret
+// binding.
+func hasSidecarBindings(sidecars []cloudruntime.Sidecar) bool {
+	for _, sc := range sidecars {
+		if len(sc.SecretBindings) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// bindingRefs returns the versionless secret refs of a resource's top-level and
+// sidecar projected bindings, in a stable order, for the projection allowlist.
+func bindingRefs(bindings []cloudruntime.SecretBinding, sidecars []cloudruntime.Sidecar) []string {
+	seen := map[string]bool{}
+	var refs []string
+	add := func(ref string) {
+		ref = strings.TrimSpace(ref)
+		if ref == "" || seen[ref] {
+			return
+		}
+		seen[ref] = true
+		refs = append(refs, ref)
+	}
+	for _, b := range bindings {
+		add(b.Ref)
+	}
+	for _, sc := range sidecars {
+		for _, b := range sc.SecretBindings {
+			add(b.Ref)
+		}
+	}
+	return refs
 }
 
 func providerTLSMaterial(stateDir, resourceUID string, extraHosts ...string) (issued pki.IssuedCertificate, caRaw []byte, trustPath string, err error) {

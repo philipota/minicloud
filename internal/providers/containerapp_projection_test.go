@@ -101,6 +101,10 @@ func TestContainerAppPathSecretBecomesBindingEnvSecretStaysEnv(t *testing.T) {
 	if spec.SecretEnv["DB_PW"] != "pw-value" {
 		t.Fatalf("SecretEnv=%v want DB_PW=pw-value", spec.SecretEnv)
 	}
+	// The path binding must carry a populated projection identity/endpoints.
+	if spec.SecretProjection == nil || spec.SecretProjection.TokenURL == "" || spec.SecretProjection.VaultURL == "" || spec.SecretProjection.ClientID == "" {
+		t.Fatalf("projection identity missing for container-app path secret: %+v", spec.SecretProjection)
+	}
 	if _, ok := spec.SecretEnv["token"]; ok {
 		t.Fatalf("path secret must not leak into SecretEnv: %v", spec.SecretEnv)
 	}

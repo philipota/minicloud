@@ -47,6 +47,13 @@ func NewRotationScheduler(restart RestartFunc) *RotationScheduler {
 // wait for, so its "projection confirmation" is the Podman secret rotation
 // itself. The version (the rotated central-secret version) dedupes the restart
 // so a retried confirmation never restarts twice for the same rotation.
+//
+// This restart-before-confirmation ordering is also what makes
+// container-restart *file* bindings correct: the restart re-runs the blocking
+// `secret-sync --once` ExecStartPre, which re-syncs the projected files before
+// the application starts again. Do not remove that `--once` re-sync (or the
+// ExecStartPre ordering) without first changing this coordination, or a
+// container-restart file rotation would silently stop converging.
 func (s *RotationScheduler) ConfirmEnvRotation(ctx context.Context, resourceUID, name, version string) error {
 	binding := cloudruntime.PinBinding(cloudruntime.SecretBinding{
 		Name: name, ReloadMode: cloudruntime.ReloadContainerRestart,

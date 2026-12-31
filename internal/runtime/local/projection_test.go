@@ -35,6 +35,18 @@ func projectionSpec() cloudruntime.ServiceSpec {
 	}
 }
 
+// testProjection returns a structurally complete projection identity for a
+// test resource. It mirrors what providers/edge populate in production without
+// requiring a store or PKI.
+func testProjection(uid string) *cloudruntime.SecretProjection {
+	return &cloudruntime.SecretProjection{
+		TokenURL: "https://cloud.home.lab/identity/t1/v1/token",
+		VaultURL: "https://cloud.home.lab/api/v1/secrets/projection",
+		ClientID: "client-" + uid,
+		Scope:    "api://minicloud/keyvault",
+	}
+}
+
 func renderProjectionUnit(t *testing.T, spec cloudruntime.ServiceSpec, rootless, selinux bool) string {
 	t.Helper()
 	uid, gid := parseUserSpec(spec.User, 1001, 1001)

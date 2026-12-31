@@ -13,6 +13,7 @@ import (
 
 	"github.com/philipota/minicloud/internal/catalog"
 	"github.com/philipota/minicloud/internal/domain"
+	"github.com/philipota/minicloud/internal/projection"
 	"github.com/philipota/minicloud/internal/resources"
 	cloudruntime "github.com/philipota/minicloud/internal/runtime"
 	"github.com/philipota/minicloud/internal/secrets"
@@ -285,11 +286,28 @@ func (p *containerAppProvider) Apply(ctx context.Context, op domain.Operation, r
 	for k, v := range spec.Env {
 		env[k] = v
 	}
+	var secretProjection *cloudruntime.SecretProjection
+	if len(secretBindings) > 0 {
+		proj, err := projection.EnsureIdentity(ctx, projection.Config{
+			Store:        p.st,
+			StateDir:     p.stateDir,
+			PublicURL:    providerPublicURL(p.stateDir),
+			TenantUID:    r.TenantUID,
+			ResourceUID:  r.UID,
+			ResourceName: r.Name,
+			AllowedRefs:  bindingRefs(secretBindings, nil),
+		})
+		if err != nil {
+			return domain.ResourceStatus{}, nil, nil, err
+		}
+		secretProjection = &proj
+	}
 	svcSpec := cloudruntime.ServiceSpec{
 		ResourceUID: r.UID, Name: r.Name,
 		Tenant: r.Tenant, ServiceType: "paas", Service: r.Type, Instance: r.Name,
 		Image: spec.Image, Command: spec.Command, Args: spec.Args,
-		Env: env, SecretEnv: secretEnv, Files: files, SecretBindings: secretBindings, WorkingDir: spec.WorkingDir, User: spec.User,
+		Env: env, SecretEnv: secretEnv, Files: files, SecretBindings: secretBindings, SecretProjection: secretProjection,
+		WorkingDir: spec.WorkingDir, User: spec.User,
 		Sidecars:      sidecars,
 		Ports:         []cloudruntime.Port{{Name: "http", ContainerPort: spec.Port, Protocol: "tcp"}},
 		Volumes:       []cloudruntime.Volume{{Name: "data", ContainerPath: "/data"}},

@@ -494,6 +494,7 @@ func TestRenderUnitWorkloadSidecarRootfulCustomUserSecretOwnership(t *testing.T)
 		},
 		User: "1000:2000",
 	}}
+	spec.SecretProjection = testProjection(spec.ResourceUID)
 	uid, gid := parseUserSpec(spec.User, 1001, 1001)
 	unit, err := renderUnit(unitConfig{
 		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: false,
@@ -553,6 +554,7 @@ func TestRenderUnitSecretProjectionMountAndSidecar(t *testing.T) {
 			{Name: "dbpw", Ref: "secret://orders/dbpw", Mode: 0o600, Path: "dbpw", ReloadMode: "container-restart"},
 		},
 	}}
+	spec.SecretProjection = testProjection(spec.ResourceUID)
 	uid := spec.ResourceUID
 	unit, err := renderUnit(unitConfig{
 		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: false, SELinux: false,
@@ -615,6 +617,7 @@ func TestRenderUnitSecretProjectionRequiresHostSidecarBinary(t *testing.T) {
 	spec.SecretBindings = []cloudruntime.SecretBinding{
 		{Name: "token", Ref: "secret://orders/token", Path: "token"},
 	}
+	spec.SecretProjection = testProjection(spec.ResourceUID)
 	if _, err := renderUnit(unitConfig{
 		PodmanBin: "/usr/bin/podman", Spec: spec, Rootless: false,
 		UID: 1001, GID: 1001, HostPorts: unitHostPorts(),

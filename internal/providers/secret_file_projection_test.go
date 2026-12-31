@@ -41,6 +41,14 @@ func assertPasswordFileProjection(t *testing.T, spec cloudruntime.ServiceSpec, f
 	if got := spec.Env[fileEnvVar]; got != cloudruntime.SecretProjectionMount+"/password" {
 		t.Fatalf("%s=%q want %q", fileEnvVar, got, cloudruntime.SecretProjectionMount+"/password")
 	}
+	// The projection identity and endpoints must be populated so the secret-sync
+	// sidecar can authenticate and fetch the binding.
+	if spec.SecretProjection == nil {
+		t.Fatalf("projection identity missing for file binding")
+	}
+	if spec.SecretProjection.TokenURL == "" || spec.SecretProjection.VaultURL == "" || spec.SecretProjection.ClientID == "" {
+		t.Fatalf("projection incomplete: %+v", spec.SecretProjection)
+	}
 }
 
 func TestSQLPostgreSQLUsesSecretFileProjection(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,6 +73,66 @@ func TestClientGetSecretDoesNotLeakValueInError(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), sentinel) {
 		t.Fatalf("error leaked value: %v", err)
+	}
+}
+
+func TestProjectionClientFetchesByFullRef(t *testing.T) {
+	var gotURL, gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotURL = r.URL.String()
+		gotAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"value":"projected-value","id":"secret://orders/token","version":"3","etag":"3"}`))
+	}))
+	defer srv.Close()
+
+	c := &ProjectionClient{Endpoint: srv.URL + "/api/v1/secrets/projection", Source: staticTokenSource("bearer-token")}
+	value, resolved, etag, err := c.GetSecret(context.Background(), "secret://orders/token", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(value) != "projected-value" || resolved != "3" || etag != "3" {
+		t.Fatalf("value=%q resolved=%q etag=%q", value, resolved, etag)
+	}
+	if gotAuth != "Bearer bearer-token" {
+		t.Fatalf("authorization=%q", gotAuth)
+	}
+	if !strings.Contains(gotURL, "ref="+url.QueryEscape("secret://orders/token")) {
+		t.Fatalf("url must carry the full ref: %q", gotURL)
+	}
+	if strings.Contains(gotURL, "version=") {
+		t.Fatalf("empty version must not be sent: %q", gotURL)
+	}
+}
+
+func TestProjectionClientPinnedVersion(t *testing.T) {
+	var gotURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotURL = r.URL.String()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"value":"x","id":"secret://orders/token","version":"v2","etag":"v2"}`))
+	}))
+	defer srv.Close()
+	c := &ProjectionClient{Endpoint: srv.URL + "/api/v1/secrets/projection", Source: staticTokenSource("t")}
+	if _, _, _, err := c.GetSecret(context.Background(), "secret://orders/token", "v2"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(gotURL, "version="+url.QueryEscape("v2")) {
+		t.Fatalf("pinned version missing from url: %q", gotURL)
+	}
+}
+
+func TestProjectionClientDoesNotLeakValueInError(t *testing.T) {
+	const sentinel = "SUPERSECRET-leaked-body"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":"` + sentinel + `"}`))
+	}))
+	defer srv.Close()
+	c := &ProjectionClient{Endpoint: srv.URL + "/api/v1/secrets/projection", Source: staticTokenSource("t")}
+	_, _, _, err := c.GetSecret(context.Background(), "secret://orders/token", "")
+	if err == nil || strings.Contains(err.Error(), sentinel) {
+		t.Fatalf("error must not leak the response body: %v", err)
 	}
 }
 
