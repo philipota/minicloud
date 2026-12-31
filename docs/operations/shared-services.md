@@ -550,6 +550,13 @@ enregistre le handler `directory-sync-shared` :
   `MINICLOUD_VPN_ALLOWED_IPS`, `MINICLOUD_VPN_MAX_PEERS`,
   `MINICLOUD_VPN_KEEPALIVE` et `MINICLOUD_VPN_BEARER_TOKEN`. Sans configuration, les
   routes peers répondent `503 shared_service_unavailable`.
+- DNS VPN par défaut : `1.1.1.3, 1.0.0.3, 94.140.14.15, 94.140.15.16` (ordre exact,
+  résolveurs filtrants). Quand `MINICLOUD_VPN_DNS` (ou `DNS` de `VPNConfig`) est vide,
+  l'adaptateur utilise cette liste dans la ligne `DNS = ...` des nouvelles
+  configurations WireGuard ; une valeur explicite la remplace intégralement.
+  Les pairs existants doivent retélécharger leur fichier `.conf` (ou régénérer leur
+  configuration via `GET .../shared-services/vpn/peers/{peer}/config`) puis la
+  réimporter dans leur client WireGuard pour appliquer ces DNS.
 - Mode backend embarqué (recommandé pour une installation complète) :
   `MINICLOUD_VPN_EMBEDDED=true` déploie le backend comme un pod MiniCloud
   standard géré par le runtime local, aux noms lisibles par l'ops :
@@ -564,9 +571,10 @@ enregistre le handler `directory-sync-shared` :
   (`NoTLS`) et l'API interne n'écoute que sur `127.0.0.1:18090` en TLS CA
   MiniCloud via le sidecar TLS ; le jeton Bearer est généré et stocké chiffré
   dans le coffre de secrets de la plateforme. `MINICLOUD_VPN_ENDPOINT`,
-  `MINICLOUD_VPN_SERVER_PUBLIC_KEY`, `MINICLOUD_VPN_DNS`,
-  `MINICLOUD_VPN_ALLOWED_IPS`, `MINICLOUD_VPN_MAX_PEERS` et
-  `MINICLOUD_VPN_KEEPALIVE` restent requis. En cas de changement d'UUID,
+  `MINICLOUD_VPN_SERVER_PUBLIC_KEY`, `MINICLOUD_VPN_ALLOWED_IPS`,
+  `MINICLOUD_VPN_MAX_PEERS` et `MINICLOUD_VPN_KEEPALIVE` restent requis ;
+  `MINICLOUD_VPN_DNS` est optionnel et vaut par défaut
+  `1.1.1.3, 1.0.0.3, 94.140.14.15, 94.140.15.16`. En cas de changement d'UUID,
   l'ancien pod est supprimé via le runtime ; un pod inchangé déjà actif n'est
   pas redéployé. Le mode externe `MINICLOUD_VPN_BACKEND_URL` reste compatible
   lorsque `MINICLOUD_VPN_EMBEDDED` n'est pas activé.

@@ -211,6 +211,10 @@ const (
 	DefaultVPNMaxPeers  = 10
 )
 
+// DefaultVPNDNS is the ordered filtering DNS list written to WireGuard peer
+// configurations when VPNConfig.DNS is empty.
+var DefaultVPNDNS = []string{"1.1.1.3", "1.0.0.3", "94.140.14.15", "94.140.15.16"}
+
 // VPNConfig configures the MiniCloud VPN adapter (WireGuard/wg-easy backend
 // contract).
 type VPNConfig struct {
@@ -260,7 +264,11 @@ func NewVPNAdapter(cfg VPNConfig) (*VPNAdapter, error) {
 	if _, err := parseWireGuardKey(cfg.ServerPublicKey); err != nil {
 		return nil, errors.New("vpn: clé publique serveur WireGuard invalide")
 	}
-	dns, err := normalizeDNS(cfg.DNS)
+	configuredDNS := cfg.DNS
+	if len(configuredDNS) == 0 {
+		configuredDNS = append([]string(nil), DefaultVPNDNS...)
+	}
+	dns, err := normalizeDNS(configuredDNS)
 	if err != nil {
 		return nil, err
 	}
