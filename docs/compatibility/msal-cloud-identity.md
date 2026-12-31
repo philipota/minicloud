@@ -234,8 +234,9 @@ pour révocation/introspection immédiates, comme les jetons MSI.
   mappe le scope vers le service MiniCloud et les permissions RBAC, sans remplacer le
   RBAC.
 - Sont montés dans `internal/server/server.go` : le data plane Key Vault
-  (`/api/v1/keyvault/{vault}/secrets|keys|certificates`, persistance chiffrée locale
-  par vault, routage hostname `*.vault.*`), Blob REST (`/api/v1/storage/objects/...`,
+  (`/api/v1/keyvault/{vault}/secrets|keys|certificates`, dépôt KeyVault unifié
+  chiffré via `secrets.Service`, inventaire `/api/v1/tenants/{tenant}/keyvault/vaults`,
+  routage hostname `*.vault.*`), Blob REST (`/api/v1/storage/objects/...`,
   backend MinIO ou injecté), lecture de ressources `GET/HEAD`, les endpoints de
   validation de jeton SQL/cache (`POST /api/v1/sql/token` et
   `/api/v1/cache/token`), Messaging/Event Streams HTTP

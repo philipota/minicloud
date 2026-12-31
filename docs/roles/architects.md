@@ -74,7 +74,7 @@ compatibilité ni de calendrier.
   selon le cycle de vie ; rattachements minimaux et rôles à moindre privilège
   (les rôles d'administration sont refusés aux identités managées).
 - Définir une politique MFA pour les administrateurs et une rotation des secrets
-  applicatifs (KeyVault, Vault sets, Transit).
+  applicatifs (KeyVault unifié, Transit).
 
 ### Réseau, DNS et TLS
 
@@ -90,7 +90,7 @@ compatibilité ni de calendrier.
   (archive age ou dépôt content-addressed).
 - Définir RPO/RTO et tester une **restauration** : `minicloudctl system restore`
   ou `backup-repo restore`.
-- Classer les secrets : KeyVault natif, Vault sets, Transit, chiffrement de
+- Classer les secrets : KeyVault unifié (coffres plateforme/ressources/internes), Transit, chiffrement de
   configuration, enveloppe post-quantique ; ne jamais stocker de secret dans
   Git ou le state OpenTofu non protégé.
 
@@ -150,3 +150,7 @@ Modélisez les flux suivants :
 - [Compatibilité SDK cloud](../compatibility/cloud-sdk-matrix.md)
 - [MSAL et identité](../compatibility/msal-cloud-identity.md)
 - [Spécification PKI/TLS/DNS/MSI](../superpowers/specs/2026-12-23-minicloud-pki-tls-dns-msi.md)
+
+## Schémas de référence
+
+- [Patrons d'intégration et schémas ops/dev](architecture-patterns.md) : architecture/flux requête, identité et groupes/rôles/OIDC, comptes partagés/`directory-sync`, KeyVault/projection/rotation/audit et patrons par service.

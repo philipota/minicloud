@@ -118,5 +118,6 @@ et ne doivent jamais exécuter un shell arbitraire fourni en HCL.
 - [Utilisation CLI/API/OpenTofu](../usage.md)
 - [Architecture — vue d'ensemble](../architecture-overview.md)
 - [Référence technique](../architecture.md)
+- [Patrons d'intégration et schémas ops/dev](../architecture-patterns.md)
 - [Compatibilité SDK](../compatibility/cloud-sdk-matrix.md)
 - [MSAL / identité](../compatibility/msal-cloud-identity.md)

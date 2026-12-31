@@ -1,5 +1,8 @@
 # KeyVault canonique, projection de secrets et rotation
 
+> Schémas Mermaid du dépôt KeyVault unifié, de la projection `secret-sync`, de
+> la rotation et de l'audit : [Patrons d'intégration et schémas ops/dev](../architecture-patterns.md).
+
 Ce document décrit le cycle de vie des secrets MiniCloud après la consolidation
 autour d'un **KeyVault unique** : source de vérité chiffrée, **projection de
 fichiers par sidecar** (`secret-sync`) sans Podman secret pour les fichiers, et
@@ -15,27 +18,59 @@ rotation, le redémarrage, la sauvegarde et les exceptions env-only.
   écrivent et lisent **le même magasin** chiffré, adossé au stockage central
   (`secrets.Service`/base) enrichi du modèle KeyVault (vaults, secrets
   versionnés, clés et certificats persistés avec métadonnées/versions).
+- **Un seul concept, trois origines** : les coffres plateforme (héritage
+  `/vault/sets`), les ressources `security/keyvault` (`kind=resource`) et les
+  coffres internes `secret://` (`kind=internal`, namespace par tenant) sont
+  tous des KeyVaults du dépôt canonique `keyvault_vaults` /
+  `keyvault_vault_versions`. La façade `/api/v1/tenants/{tenant}/vault/sets...`
+  reste un alias de compatibilité : un set est un vault plateforme et ses
+  entrées des secrets versionnés ; les noms legacy d'entrées plateforme
+  (`api_key`, `db.password`, etc.) restent acceptés sur les coffres plateforme,
+  tandis que les coffres ressource/interne gardent la grammaire Azure stricte.
+- **Inventaire et écran uniques** : `GET /api/v1/tenants/{tenant}/keyvault/vaults`
+  (alias `/vault/vaults`), le détail `/vaults/{uid}` et l'historique
+  `/vaults/{uid}/versions` exposent uniquement des métadonnées et des
+  permissions calculées par coffre (`vault/read|write|reveal`, portée
+  tenant/ressource). Le portail **Coffres & clés** (`/vault`) liste tous les
+  coffres visibles et propose les onglets Secrets, Clés, Certificats,
+  Historique et Accès ; `ResourceDetailScreen` embarque la même expérience pour
+  une ressource `security/keyvault`.
 - **Secrets versionnés** : chaque secret porte une version et un ETag ; la
-  référence `secret://<vaultUID>/<name>` désigne la version courante. Un
-  binding de projection peut épingler une version précise.
+  référence `secret://<vaultUID>/<name>` (ou nom de coffre/namespace selon la
+  résolution canonique) désigne la version courante. Un binding de projection
+  peut épingler une version précise.
 - **Chiffrement central** : enveloppe versionnée avec AAD liée à
   `tenant|vault/ref|version` et `key_id` par enregistrement ; la rotation de la
   clé maître ré-encapsule progressivement sans fenêtre de maintenance requise.
 - **RBAC scoped** : l'autorisation se fait par vault/secret/binding, pas
   seulement au niveau tenant. Une identité de projection ne lit que les
-  références autorisées. Les lectures sont auditées sans valeur.
+  références autorisées. Toutes les lectures/écritures/rotations sont auditées
+  sans valeur ; les listes, l'historique, les rapports de migration et les
+  erreurs ne chargent jamais de secret en clair.
 - **Multi-instances** : les mises à jour sont transactionnelles en base ; il n'y
   a plus de réécriture complète d'un snapshot par processus.
 
-## 2. Migration depuis l'ancien snapshot
+## 2. Migration depuis l'ancien snapshot et les vault sets
 
-- La migration est **idempotente** : elle importe les secrets des snapshots
-  `stateDir/keyvault/*.snapshot.json` et les références centrales existantes.
-- En cas de **conflit de valeur** pour un même couple vault/nom, la migration
-  **échoue avec la liste des noms** (sans aucune valeur) et exige une action
-  explicite ; elle n'écrase jamais silencieusement.
-- Après vérification, les snapshots sont conservés en archive de secours et
-  l'usage de `keyvault.key` est retiré.
+- La migration est **idempotente** et exécutée au démarrage du service
+  KeyVault/serveur : `MigrateVaultSetsToKeyVault` importe les vault sets
+  historiques (déchiffrés avec la clé maître) comme coffres plateforme et
+  secrets versionnés, avec leur historique de versions ; `MigrateSecretRefsToKeyVault`
+  importe les lignes centrales `secret://` vers les coffres internes/ressource.
+- En cas de **conflit** (valeur existante différente, collision de nom/UID,
+  vault set indéchiffrable, collision de coffre ressource), la migration
+  **n'écrase jamais silencieusement** : elle enregistre un conflit expurgé
+  (tenant, portée, identifiant `set:<uid>`/`entry`/`resource:<uid>`, jamais de
+  valeur), continue le traitement des autres entrées et n'abandonne pas le
+  démarrage. Les conflits persistés sont consultables via
+  `GET /api/v1/tenants/{tenant}/vault/migration/conflicts` (`vault/read`) et
+  audités au démarrage (`keyvault.migration.conflict`, identifiants seulement).
+- Un vault set déjà migré puis modifié via la façade unifiée n'est pas
+  rétrogradé par une ré-exécution ; les écritures de la façade mettent à jour
+  le coffre unifié et la copie legacy pour rollback, et les suppressions
+  retirent les deux. Les anciennes tables/snapshots restent conservés jusqu'à
+  validation explicite ; l'usage de `keyvault.key` est retiré après migration
+  vérifiée.
 
 ## 3. Contrat de projection des secrets fichiers
 

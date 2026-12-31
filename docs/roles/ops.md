@@ -94,7 +94,7 @@ sudo /opt/minicloud/current/bin/minicloudctl system rollback --restore-state --y
 | Certificat TLS expiré/refusé | `pki/status`, dates des feuilles, horloge, trust bundle, challenge ACME/DNS |
 | Erreur base de données | mode (`sqlite`/managé/externe), espace disque, `database.dsn` `0600`, connectivité, migrations |
 | Accès refusé inattendu | `minicloudctl identity role-assignment list`, scope, groupe, jeton expiré/révoqué, logs d'audit |
-| Secret compromis | révoquer/rotationner le secret dans KeyVault/Vault/Transit, faire tourner l'identité ou le service principal, révoquer les jetons, auditer les accès |
+| Secret compromis | révoquer/rotationner le secret dans **Coffres & clés** (`/vault`, KeyVault unifié) ou Transit, faire tourner l'identité ou le service principal, révoquer les jetons, auditer les accès |
 | Disque plein | volumes `pods/` (et ancien `resources/`), `backups/`, `pki/`, images Podman ; purger avec `backup-repo prune`, `podman system prune` après sauvegarde |
 
 ## 5. Runbook de sécurité
@@ -130,5 +130,7 @@ sudo /opt/minicloud/current/bin/minicloudctl system rollback --restore-state --y
 - [Administration complète](../administration.md)
 - [Santé et observabilité](../operations/health.md)
 - [Services partagés](../operations/shared-services.md)
+- [Patrons d'intégration et schémas ops/dev](../architecture-patterns.md)
+- [KeyVault, projection de secrets et rotation](../operations/secret-projection.md)
 - [Exemple homelab OpenTofu](../examples/homelab.md)
 - [Diagnostic et limites connues](../administration.md#7-diagnostic-et-exploitation)

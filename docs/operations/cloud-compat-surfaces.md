@@ -168,8 +168,12 @@ Limites explicites :
   `TLSConfig` ; pas de CLI, portail ou Terraform dédiés ; l'OpenAPI reflète les
   méthodes réelles `get/head/post/delete`.
 - **Key Vault** : data plane monté sous `/api/v1/keyvault/{vault}/...` (paths SDK et
-  hostnames `*.vault.*` routés), persistant chiffré par `(tenant, vault)` sous
-  `state_dir`, sans Managed HSM ni hostname public Cloud réel.
+  hostnames `*.vault.*` routés), adossé au dépôt canonique unifié
+  (`keyvault_vaults`/`keyvault_vault_versions`) chiffré via `secrets.Service` et
+  partagé avec les coffres plateforme (`/vault/sets` alias), les ressources
+  `security/keyvault` et les coffres internes `secret://` ; inventaire
+  `/api/v1/tenants/{tenant}/keyvault/vaults`, sans Managed HSM ni hostname public
+  Cloud réel ; listes/audit sans valeur.
 
 ## Métriques Prometheus, santé détaillée et limites
 

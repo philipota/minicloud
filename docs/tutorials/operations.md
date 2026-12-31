@@ -155,7 +155,7 @@ rotationnez-le régulièrement et limitez ses rôles.
 - **KeyVault natif** : action `rotate-secret` sur la ressource
   (`minicloudctl resource secret rotate <vaultUid> <nom>`) ; les Container Apps
   qui référencent ce secret sont réconciliés et redémarrés.
-- **Vault sets** : `minicloudctl vault update <uid> ...` puis `minicloudctl vault rotate`.
+- **Coffres plateforme (ex-vault sets, KeyVault unifié)** : `minicloudctl vault update <uid> ...` puis `minicloudctl vault rotate` ; l'écran **Coffres & clés** (`/vault`) affiche aussi les KeyVaults de ressources et les coffres internes.
 - **Transit** : `minicloudctl transit keys rotate <nom>` puis `rewrap` des
   ciphertexts si nécessaire.
 - **Config chiffrée** : `minicloudctl config rotate`.

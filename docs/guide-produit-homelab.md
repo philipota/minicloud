@@ -9,8 +9,11 @@ Les captures ont été prises le 23 décembre 2026 depuis le portail SvelteKit
 compilé et embarqué dans `minicloudd`, sur un tenant de démonstration `homelab`
 (souscription `default`, projet `homelab`, groupes `data` et `apps`) reproduisant
 les ressources du HCL `examples/homelab/platform/main.tf`, complété par des
-données de démonstration (services partagés, coffre natif, identité managée,
-vault sets). Les valeurs sensibles affichées sont factices. Les captures ne
+données de démonstration (services partagés, coffres & clés unifiés, identité
+managée). Certaines captures datent de la Livraison 1 ; les évolutions de la
+Livraison 3 (écran **Coffres & clés** unifié, interfaces simples Chat/Broker,
+modération lobby Meet, copie/QR/guides, plan logique clair) sont décrites dans
+le texte et vérifiées en Task 10. Les valeurs sensibles affichées sont factices. Les captures ne
 constituent pas une source de vérité du HCL : celle-ci reste
 [`examples/homelab/platform/main.tf`](../examples/homelab/platform/main.tf) et
 l'inventaire détaillé
@@ -22,11 +25,11 @@ MiniCloud est un control plane homelab générique écrit en Go, livré avec :
 
 - **`minicloudd`** : serveur unique (API REST `/api/v1`, portail web embarqué,
   contrôleur de réconciliation, DNS autoritaire et ingress TLS/ACME optionnels) ;
-- **`minicloudctl`** : CLI unifié (API, identité, secrets, coffre natif, SaaS
+- **`minicloudctl`** : CLI unifié (API, identité, secrets, coffres & clés, SaaS
   local, releases, cycle de vie local) ;
-- **portail SvelteKit** : accueil, ressources, architecture, organisation,
-  identité & accès, coffre, services MiniCloud, messagerie & DNS, réglages,
-  activité ;
+- **portail SvelteKit** : accueil, ressources, architecture (plan logique clair/
+  sombre), organisation, identité & accès, **Coffres & clés**, services
+  MiniCloud, messagerie & DNS, réglages, activité ;
 - **provider OpenTofu `minicloud/minicloud`** et exemple homelab en deux couches
   (`bootstrap/` hôte + `platform/` tenant).
 
@@ -148,12 +151,17 @@ les identités managées des ressources.
 
 ![Identités managées](screenshots/minicloud-identity-managed-identities.png)
 
-### 4.3 Coffre natif
+### 4.3 Coffres & clés (KeyVault unifié)
 
-`/vault` gère les **secret sets** natifs MiniCloud (AES-256-GCM, AAD liée au
-coffre, rotation de clé, historique versionné). À ne pas confondre avec les
-secrets d'une ressource `security/keyvault`, visibles dans la fiche de la
-ressource KeyVault (onglet **Secrets**).
+`/vault` est l'écran unifié **Coffres & clés** : il liste tous les KeyVaults
+visibles (coffres plateforme ex-vault sets, ressources `security/keyvault` et
+coffres internes `secret://`) avec type/source, compteurs secrets/clés/
+certificats, version et lien ressource. La fiche d'un coffre propose les
+onglets **Secrets**, **Clés**, **Certificats**, **Historique** et **Accès** ;
+les valeurs ne sont jamais listées et passent par `SecretReveal` après
+révélation autorisée (`vault/reveal`). `/vault/sets` reste un alias de
+compatibilité, et les secrets de la ressource `security/keyvault` sont aussi
+accessibles via l'onglet **Coffres & clés** de sa fiche.
 
 ![Coffre de secrets natif](screenshots/minicloud-vault.png)
 
@@ -377,26 +385,34 @@ effectifs, santé plateforme et PKI interne) :
 - **MiniCloud Chat** : messagerie instantanée et groupes/MUC ; compte créé
   automatiquement pour chaque utilisateur actif (JID externe déterministe).
 - **MiniCloud Meet** : visioconférence ; création de réunion par un utilisateur
-  actif, lien invité, lobby, quota, configuration persistée. Les opérations de
-  création/détail/révocation exigent un principal **utilisateur** (pas un
-  service principal).
+  actif, lien invité, lobby, quota, configuration persistée. Le créateur est
+  modérateur propriétaire du lobby (file d'attente **Admettre**/**Refuser**,
+  sans avoir à s'accepter lui-même) ; les autres utilisateurs et invités n'ont
+  aucun droit de modération (`403`). Les réunions expirées sont masquées côté
+  API par défaut et côté portail dès `expiresAt` (nettoyage idempotent). Les
+  opérations de création/détail/édition/révocation/modération exigent un
+  principal **utilisateur** (pas un service principal).
 - **MiniCloud Drive** : espace de fichiers personnel synchronisé, compte et
-  quota automatiques. Le Drive de souscription `storage/drive` reste distinct.
+  quota automatiques ; bouton **Ouvrir MiniCloud Drive** via relais SSO
+  automatique vers l'entrée OIDC native. Le Drive de souscription `storage/drive`
+  reste distinct.
 - **MiniCloud VPN** : accès WireGuard self-service personnel ; paires isolés par
   utilisateur, configuration/clé privée affichée uniquement à la création ou via
   l'endpoint de configuration autorisé, jamais dans les listes ou l'audit. Les
   nouvelles configurations utilisent par défaut les DNS filtrants
   `1.1.1.3, 1.0.0.3, 94.140.14.15, 94.140.15.16` (les pairs existants doivent
   être révoqués/recréés pour les adopter).
-- **MiniCloud Message Broker** : console web ActiveMQ Artemis adossée à la
-  ressource `messaging/broker` du tenant (`https://broker.<domain>`, sans
-  auto-provisioning). Un compte console par utilisateur actif est créé
-  automatiquement ; le mot de passe est chiffré dans le coffre, affiché via
-  `SecretReveal` et rotatable depuis le panneau, jamais dans les listes, l'audit
-  ou les journaux. Le bouton **Ouvrir MiniCloud Message Broker** ouvre la
-  console Artemis via un ticket SSO court à usage unique et connecte
-automatiquement le compte console provisionné (la page de bootstrap échange le
-ticket puis soumet le login Artemis en même origine).
+- **MiniCloud Message Broker** : interface simple MiniCloud adossée à la
+  ressource `messaging/broker` du tenant (sans auto-provisioning) : état du
+  compte, nom d'utilisateur, endpoints MQTT TLS / MQTT over WebSocket TLS / AMQP
+  publiés, résumé files/topics/adresses, copie/QR et guide clients
+  (`mosquitto_pub/sub`, MQTT Android/desktop). Un compte console par utilisateur
+  actif est créé automatiquement ; le mot de passe est chiffré dans le coffre,
+  affiché via `SecretReveal` et rotatable depuis le panneau, jamais dans les
+  listes, l'audit ou les journaux. Le lien **Administration Artemis**, le SSO
+  console à ticket court vers `https://broker.<domain>` et la liste des comptes
+  sont réservés aux admins (`shared/broker/admin`, rôle applicatif admin Broker
+  ou `owner`) ; un utilisateur standard ne voit pas la console brute.
 
 ![Services MiniCloud — Chat](screenshots/minicloud-platform-chat.png)
 
@@ -421,7 +437,7 @@ services managés : le HCL du homelab déclare une ressource `dbstudio/studio`
 avec un enregistrement DNS `db.<tenant>` et une route d'ingress publique. Le
 provider crée les rôles PostgreSQL, applique le
 schéma `bridge`, génère la clé de scellement `lsb1` et le secret client OIDC
-`minicloud-dbstudio`, injecte les secrets par secrets Podman et publie la
+`minicloud-dbstudio`, injecte les secrets via KeyVault/projection MiniCloud et publie la
 configuration tenant ; le contrôleur MiniCloud découvre le DSN de gouvernance
 depuis la ressource déployée et réconcilie les connexions/grants.
 
@@ -524,16 +540,19 @@ public :
 
 ### 7.3 Services partagés et surfaces hors catalogue non déclarés par le HCL
 
-- **Services partagés `chat`, `meet`, `drive`, `vpn`** : la plateforme les
-  expose toujours dans `/platform/services`, mais le HCL du homelab ne déclare
-  ni `minicloud_shared_service`, ni réunion, ni pair VPN partagé.
+- **Services partagés `chat`, `meet`, `drive`, `vpn`, `git`, `gotify`, `ntfy`, `broker`** :
+  la plateforme les expose toujours dans `/platform/services`, mais le HCL du
+  homelab ne déclare ni `minicloud_shared_service`, ni réunion, ni pair VPN
+  partagé. Le groupe `admins` porte `owner` et les liens d'administration ;
+  `users` ne reçoit aucun accès partagé par défaut.
 - **MiniCloud Database Studio (`dbstudio`)** : le HCL homelab déclare désormais
   `dbstudio-db` (`sql/postgresql`) et `dbstudio` (`dbstudio/studio`) ainsi que
   le DNS `db.<tenant>` ; la base de gouvernance est donc une ressource
   supplémentaire par rapport aux 11 blocs initiaux (13 blocs `minicloud_resource`
   au total avec les deux nouvelles ressources).
-- **Vault sets** (`minicloud_vault_set`, `/vault`) : non déclarés par le HCL ;
-  seuls les secrets KeyVault de la ressource `security/keyvault` le sont.
+- **Coffres & clés** (`minicloud_vault_set` alias, `/vault`) : aucun vault set
+  dédié n'est déclaré par le HCL ; les 7 secrets KeyVault de la ressource
+  `security/keyvault` apparaissent dans l'écran unifié **Coffres & clés**.
 - **Transit keys** (`minicloud_transit_key`, `/api/v1/tenants/{tenantUid}/transit/*`) :
   non déclarées.
 - **Gateways réseau SQL/cache** (`/api/v1/gateways...`) : surfaces API montées
@@ -657,7 +676,7 @@ et `npm run build` du portail, `tofu fmt`/`validate` des exemples homelab,
 | `minicloud-architecture.png`, `minicloud-architecture-cloud.png` | Architecture logique et vue cloud |
 | `minicloud-subscriptions.png`, `minicloud-organization.png`, `minicloud-project-homelab.png` | Organisation |
 | `minicloud-identity-users.png`, `groups`, `applications`, `application-roles`, `roles`, `managed-identities` | Identité & accès |
-| `minicloud-vault.png` | Coffre natif (vault sets) |
+| `minicloud-vault.png` | Coffres & clés (capture antérieure : coffre natif/vault sets, remplacé par l'écran unifié) |
 | `minicloud-platform-services.png`, `platform-chat.png`, `platform-meet.png`, `platform-drive.png`, `platform-vpn.png`, `platform-broker.png`, `platform-dbstudio.png` | Services communs, partagés, MiniCloud Message Broker et MiniCloud Database Studio |
 | `minicloud-platform-messaging-dns.png`, `minicloud-api-docs.png` | Messagerie & DNS et documentation API `/api/docs` |
 | `minicloud-settings.png`, `minicloud-settings-autonomy.png`, `minicloud-settings-quotas.png` | Réglages versionnés |

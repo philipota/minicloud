@@ -52,6 +52,7 @@ nav:
       - Vue d'ensemble architecturale: architecture-overview.md
       - Référence technique détaillée: architecture.md
       - Intégration de services et jobs récurrents: architecture-integration.md
+      - Patrons d'intégration et schémas ops/dev: architecture-patterns.md
       - Architecture MSI (pod et sidecar): architecture-msi.md
   - Guides:
       - Administration: administration.md

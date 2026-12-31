@@ -86,7 +86,7 @@ Le homelab déclare deux ressources dans le groupe `data`/`apps` :
   le conteneur) et la clé publique/kid dans la configuration tenant ;
 - crée le client OIDC `minicloud-dbstudio`, ses rôles `user`/`admin` et le
   mapping du groupe `admins` ;
-- démarre LibreDB Studio avec les secrets injectés par secrets Podman et
+- démarre LibreDB Studio avec les secrets injectés via KeyVault/projection MiniCloud et
   publie les sorties `studioUrl`, `sealerKid`, `sealerPublicKey`,
   `governanceDatabase` et `database`.
 

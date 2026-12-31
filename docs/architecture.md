@@ -69,7 +69,9 @@ Documentation complète : [docs/](README.md)
   et resource group, composants colorés par santé, dépendances explicites
   Container App → KeyVault, recherche nom/UUID/type/tag, filtre projet,
   zoom/glisser, inspecteur latéral avec sorties, tags et connexions, deep link
-  `?select=...` et accès direct à la fiche composant) ; et **Vue cloud** (`?view=cloud`), représentation type cloud avec flux Internet →
+  `?select=...` et accès direct à la fiche composant) ; le **Plan logique**
+  utilise des tokens sémantiques `--arch-*` avec contraste clair/sombre vérifié
+  par tests de thème ; et **Vue cloud** (`?view=cloud`), représentation type cloud avec flux Internet →
   Ingress TLS → Applications & Edge → Données & Services, cadres Région /
   VPC-VNet par projet, sous-réseaux public/privé déduits du champ `exposure`
   des ressources (fallback par type), icônes de services, cartes cliquables et
@@ -236,6 +238,7 @@ Documentation complète : [docs/](README.md)
   ([spec](superpowers/specs/2026-12-27-platform-integration-jobs-design.md),
   [plan](superpowers/plans/2026-12-27-platform-integration-jobs-foundation.md),
   [page architecture avec schémas](architecture-integration.md)).
+- **Schémas ops/dev** : la page [Patrons d'intégration et schémas ops/dev](architecture-patterns.md) regroupe les diagrammes Mermaid de l'architecture/flux de requête, identité/groupes/rôles/OIDC, comptes partagés/`directory-sync`, KeyVault/projection et intégration par service.
 - **Contrats de service MiniCloud** : le catalogue public expose des services
   versionnés (`service`, `serviceVersion`, `description`, `capabilities`) et
   masque les backends internes/images (`Backend`, `BackendVersion`, `Hidden`
@@ -263,6 +266,27 @@ Documentation complète : [docs/](README.md)
   SQL/S3/Messaging/Drive/Git restent derrière les contrats de service, couverts
   par les tests de conformité (`providers/contracts.go`,
   `providers/conformance_test.go`).
+- **MiniCloud Meet natif** (`shared/meet/create`) : service plateforme Jitsi
+  embarqué (Prosody/Jicofo/JVB/web). Le créateur d'une réunion est modérateur
+  propriétaire : il rejoint la salle directement sans s'accepter lui-même et
+  dispose dans le portail de la file de lobby native (`GET .../lobby`,
+  `POST .../lobby/{requestId}/approve|deny`) ; un autre utilisateur reçoit
+  `403`, un invité ne peut jamais s'auto-admettre. Un adaptateur externe sans
+  capacité lobby affiche « modération native indisponible » et le lien
+  modérateur de repli. Les réunions expirées sont exclues par défaut de la
+  liste (`?includeExpired=true` réservé à `settings/manage`), purgées par un
+  nettoyage idempotent (`POST .../meet/meetings/cleanup` et maintenance) et
+  masquées côté portail dès `expiresAt`.
+- **MiniCloud Chat & Git privé** : Chat expose une interface simple (état,
+  JID, endpoints web/WebSocket/BOSH, mot de passe applicatif à usage unique,
+  copie/QR et guide clients) et un lien **Administration Snikket** autorisé
+  côté serveur uniquement pour `shared/chat/admin`, le rôle applicatif admin
+  Chat ou un admin tenant. Git/Forgejo est entièrement privé par défaut
+  (`REQUIRE_SIGNIN_VIEW=true`, `DEFAULT_PRIVATE=private`,
+  `FORCE_PRIVATE=true`, visibilité privée des utilisateurs/organisations,
+  création d'organisation restreinte) ; à chaque `Apply` avec `spec.admin`,
+  les dépôts/organisations/utilisateurs existants sont passés en privé de
+  façon idempotente avec un rapport `gitPrivacyReport` en compteurs seulement.
 - **MiniCloud Message Broker** (`shared/broker/use`) : service plateforme
   `broker` exposant la console web ActiveMQ Artemis sur `broker.<domain>`
   (`https://broker.<host-public-url>`, résolu depuis la ressource
@@ -276,9 +300,12 @@ Documentation complète : [docs/](README.md)
   avec mot de passe chiffré AES-GCM (`secret://shared-services/broker/accounts/...`),
   révélé à la demande et rotatable via `SecretReveal`, sans jamais apparaître
   dans les listes, l'audit, les logs ou les erreurs. Les opérations par compte
-  sont sérialisées et les erreurs backend sont expurgées. La console utilise
-  un login propre ; les jetons de service principal n'ont pas accès à ces
-  comptes personnels.
+  sont sérialisées et les erreurs backend sont expurgées. Le panneau simple
+  expose les endpoints MQTT/WSS/AMQP publiés par la ressource, un résumé
+  files/topics/adresses, copie/QR et guide client ; le lien **Administration
+  Artemis** et le SSO console à ticket court sont réservés aux admins
+  (`shared/broker/admin`, rôle applicatif admin Broker ou `owner`). Les jetons
+  de service principal n'ont pas accès à ces comptes personnels.
 - **MiniCloud Database Studio** (`shared/dbstudio/use` + `databases/read`) :
   service déployé par MiniCloud via la ressource managée `dbstudio/studio`
   (LibreDB Studio 2.5.0) et une base PostgreSQL de gouvernance `sql/postgresql`
@@ -374,7 +401,14 @@ Documentation complète : [docs/](README.md)
   (`/api/v1/tenants/{tenantUid}/applications/{clientId}/roles`) et mappe des noms
   de groupes locaux ou issus de claims OIDC vers ces rôles
   (`.../roleMappings`). Les rôles résolus sont émis dans le claim `roles` de
-  l'ID token, userinfo et l'introspection. Exemple CLI :
+  l'ID token, userinfo et l'introspection. Une application peut déclarer
+  `requiredPermission` (permission RBAC, par exemple `shared/drive/use`,
+  `shared/git/use`, `shared/notify/use`) : `/identity/{tenantUid}/v1/authorize`
+  refuse alors `access_denied` pour un utilisateur qui ne la possède plus, ce
+  qui coupe aussi l'URL directe ; les admins/`owner` continuent de passer. Le
+  modèle recommandé est `admins` → rôle plateforme `owner` + rôle applicatif
+  `admin` sur chaque app, et des groupes de service portant les permissions et
+  rôles non-admin ; `users` n'a aucun accès partagé par défaut. Exemple CLI :
 
 ```bash
 minicloudctl identity application role add <clientId> admin --description "Administrateur"
@@ -403,6 +437,12 @@ minicloudctl identity role-assignment create --principal <managedIdentityPrincip
   tolérante des ressources héritées, références KeyVault uniquement et rotation
   réconciliant les dépendants. Les opérations internes d'administration passent
   par une capacité runtime `Exec` à argv typé, jamais par un shell fourni en HCL.
+- **Copie, QR et guides** : composants `CopyValue` et `QrButton` (copie avec
+  fallback et effacement du presse-papiers pour les secrets, QR pour URLs/liens
+  publics sans QR de mot de passe/jeton par défaut, confirmation explicite pour
+  un secret) et guides `ServiceGuide` par service (Chat/XMPP, Broker
+  MQTT/WSS/AMQP, Meet, VPN/WireGuard, Drive, Git, Notify, DBStudio), repris
+  dans les panneaux de service.
 - **Captures portail** : `docs/screenshots/minicloud-*.png`.
 - **Export Terraform/OpenTofu** : `GET /api/v1/tenants/{tenantUid}/terraform`,
   `.../projects/{project}/terraform`, `.../resourceGroups/{group}/terraform` et
