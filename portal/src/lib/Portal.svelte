@@ -34,6 +34,7 @@
   import AccountScreen from "./screens/AccountScreen.svelte";
   import { passkeysSupported, prepareRequestOptions, credentialToJSON } from "./webauthn";
   import { AsyncCache } from "./portalCache";
+  import { applyThemePreference, initThemePreference, type ThemePreference } from "./theme";
   import {
     buildMeetCreatePayload,
     buildMeetPatchPayload,
@@ -88,6 +89,7 @@
     };
   }
   let app = $state<any>(initialAppState());
+  let themePreference: ThemePreference = $state(initThemePreference());
   let confirmState = $state<any>({ open: false, title: "", message: "", confirmLabel: "Supprimer" });
   let confirmCallback: (() => Promise<void> | void) | null = null;
 
@@ -98,6 +100,10 @@
   function clearError() {
     app.error = "";
     app.errorStatus = 0;
+  }
+  function changeTheme(pref: ThemePreference) {
+    themePreference = pref;
+    applyThemePreference(pref);
   }
   function resetConfirmState() {
     confirmCallback = null;
@@ -2432,8 +2438,8 @@
   <div class="app">
     <Sidebar active={sectionForRoute(app.route.name)} route={app.route.name} open={app.mobileNavOpen} onnavigate={(path) => actions.navigate(path)} onclose={() => (app.mobileNavOpen = false)} />
     <main class="main">
-      <Topbar title={routeTitle(app.route.name)} query={app.globalQuery} tenantName={app.tenant?.name} subscriptions={app.subscriptions} subscriptionUid={app.subscription?.uid || ""} me={app.me} navOpen={app.mobileNavOpen}
-        onsearch={(q) => actions.submitGlobalSearch(q)} onsubscription={(uid) => actions.switchSubscription(uid)} onaccount={() => actions.navigate("/account")} onlogout={actions.logout} onmenu={() => (app.mobileNavOpen = !app.mobileNavOpen)} />
+      <Topbar title={routeTitle(app.route.name)} query={app.globalQuery} tenantName={app.tenant?.name} subscriptions={app.subscriptions} subscriptionUid={app.subscription?.uid || ""} me={app.me} navOpen={app.mobileNavOpen} themePreference={themePreference}
+        onsearch={(q) => actions.submitGlobalSearch(q)} onsubscription={(uid) => actions.switchSubscription(uid)} onaccount={() => actions.navigate("/account")} onlogout={actions.logout} onmenu={() => (app.mobileNavOpen = !app.mobileNavOpen)} onThemeChange={changeTheme} />
       {#if app.error}
         <div class="alert alert-error mb-2" role="alert">
           {#if app.errorStatus === 403}<strong>Accès refusé (403)</strong> · {app.error}{:else if app.errorStatus === 401}<strong>Session expirée (401)</strong> · {app.error}{:else}{app.error}{/if}

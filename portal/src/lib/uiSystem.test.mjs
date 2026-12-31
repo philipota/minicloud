@@ -29,6 +29,34 @@ test("Design tokens cover status, spacing, radius and focus with reduced motion"
   assert.ok(css.includes("overflow-x: auto"), "table wrappers must scroll explicitly");
 });
 
+test("Light theme defines a complete AA semantic palette", () => {
+  const css = read("../app.css");
+  assert.ok(css.includes(':root[data-theme="light"]'), "app.css must define a light theme palette");
+  const lightStart = css.indexOf(':root[data-theme="light"]');
+  const lightBlock = css.slice(lightStart, css.indexOf("}", lightStart));
+  for (const token of [
+    "--bg",
+    "--surface",
+    "--surface-2",
+    "--border",
+    "--text",
+    "--muted",
+    "--accent",
+    "--accent-ink",
+    "--danger",
+    "--ok",
+    "--warn",
+    "--status-ok-bg",
+    "--status-warn-bg",
+    "--status-danger-bg",
+    "--overlay-bg",
+    "--log-bg",
+  ]) {
+    assert.ok(lightBlock.includes(`${token}:`), `light theme missing token ${token}`);
+  }
+  assert.ok(lightBlock.includes("color-scheme: light"), "light theme must set color-scheme: light");
+});
+
 test("Shared UI components expose accessible headings, tabs, status and loading states", () => {
   const pageHeader = read("./components/PageHeader.svelte");
   assert.equal((pageHeader.match(/<h1>/g) || []).length, 1, "PageHeader must render exactly one h1");
@@ -76,6 +104,15 @@ test("Mobile navigation drawer traps focus, restores focus and closes with Escap
   }
   const topbar = read("./components/Topbar.svelte");
   assert.ok(topbar.includes("aria-controls=\"primary-navigation\"") && topbar.includes("aria-expanded"), "mobile menu button must expose expanded state");
+});
+
+test("Topbar exposes an accessible dark/light/auto theme selector", () => {
+  const topbar = read("./components/Topbar.svelte");
+  assert.ok(topbar.includes('aria-label="Thème"'), "Topbar must expose a Thème selector");
+  for (const option of ["Sombre", "Clair", "Auto"]) {
+    assert.ok(topbar.includes(option), `Topbar theme selector missing ${option}`);
+  }
+  assert.ok(topbar.includes('value="dark"') && topbar.includes('value="light"') && topbar.includes('value="auto"'), "Topbar theme selector must offer dark/light/auto values");
 });
 
 test("Resources and detail keep URL filters/tabs and responsive cards", () => {
