@@ -1114,7 +1114,7 @@ sudo /opt/minicloud/current/bin/minicloudctl system backup-repo prune ... --yes
   fichier ; `restore` vérifie l'intégrité avant d'écrire et accepte
   `--resource <uid>` pour une ressource isolée.
 - La politique de rétention ne concerne que les snapshots de sauvegarde ; les
-  secrets persistants (coffre, KeyVault, MFA, etc.) n'ont pas d'expiration.
+  secrets persistants (Coffres & clés / KeyVault unifié, MFA, etc.) n'ont pas d'expiration.
 - Le dépôt peut être stocké sur un volume local ou un montage réseau/S3
   compatible POSIX ; l'archive `.age` mono-fichier reste disponible pour les
   sauvegardes ponctuelles.

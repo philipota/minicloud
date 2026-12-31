@@ -248,8 +248,10 @@ les clients utilisent le bundle de confiance (`SSL_CERT_FILE`,
 
 1. Désactiver les principals et révoquer les jetons via
    `POST /identity/{tenantUid}/v1/revoke` ou l'API d'administration.
-2. Faire tourner les secrets (KeyVault, Vault, Transit, mots de passe,
-   certificats) et les secrets de service principal.
+2. Faire tourner les secrets dans le **KeyVault unifié / Coffres & clés**
+   (coffres plateforme, ressources et internes ; alias `/vault/sets`) ou
+   Transit, ainsi que mots de passe, certificats et secrets de service
+   principal.
 3. Auditer `audit list`, les journaux systemd et les accès réseau.
 4. Restaurer si nécessaire depuis une sauvegarde vérifiée.
 5. Appliquer les correctifs et mettre à jour la release.

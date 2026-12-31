@@ -26,15 +26,15 @@ Références principales :
 
 | Ensemble | Nombre | Remarques |
 | --- | ---: | --- |
-| Types de ressources enregistrés au catalogue | 23 | `RegisterAll`, `internal/providers/catalog.go` (`dbstudio/studio` inclus) |
-| Types **visibles** dans le catalogue public | 15 | `Catalog.List()` masque `Hidden` (`internal/catalog/catalog.go:70-79`) |
+| Types de ressources enregistrés au catalogue | 24 | `RegisterAll`, `internal/providers/catalog.go` (`dbstudio/studio` et `office/eurooffice` inclus) |
+| Types **visibles** dans le catalogue public | 16 | `Catalog.List()` masque `Hidden` (`internal/catalog/catalog.go:70-79`) |
 | Alias **legacy masqués** | 8 | Enregistrés, utilisables par `Catalog.Get`, exclus de `List()` et `Services()` |
-| Contrats de service publics (`GET /api/v1/services`) | 13 | Groupés par `service@serviceVersion` (`internal/catalog/catalog.go:92-150`) |
+| Contrats de service publics (`GET /api/v1/services`) | 14 | Groupés par `service@serviceVersion` (`internal/catalog/catalog.go:92-150`) |
 | Services plateforme (`GET /api/v1/platform/services`) | 16 | Tous `Shared: true` ; `dbstudio` et `broker` sont `AlwaysOn: false`, les 14 autres `AlwaysOn: true` (`internal/server/platform_services.go`) |
 | Services partagés avec permissions/cycle de vie dédiés | 8 | `chat`, `meet`, `drive`, `vpn`, `git`, `gotify`, `ntfy`, `broker` (`internal/domain/model.go` `DefaultSharedServiceIDs`) |
 | Service plateforme avec permissions dédiées | 1 | `dbstudio` (`shared/dbstudio/use`, `databases/read`) — ressource `dbstudio/studio` + base `sql/postgresql`, hors cycle de vie `shared-services` |
 | Types catalogue utilisés par `examples/homelab/platform` | 11 | 11 types publics (dont `dbstudio/studio`) + l'alias masqué `storage/s3` |
-| Types catalogue publics **non utilisés** par le homelab | 4 | `sql/mariadb`, `cache/valkey`, `cache/memcached`, `storage/object` |
+| Types catalogue publics **non utilisés** par le homelab | 5 | `sql/mariadb`, `cache/valkey`, `cache/memcached`, `storage/object`, `office/eurooffice` |
 
 ## 2. Catalogue des types de ressources
 
@@ -46,7 +46,8 @@ Références principales :
   pas un moteur OSS applicatif.
 - **Moteur OSS conteneurisé** : image conteneur gérée par le provider :
   PostgreSQL 17, MariaDB 11.4, Valkey 8, Memcached 1.6, MinIO, Sync-in,
-  ActiveMQ Artemis 2.57.0, Forgejo 13, Caddy 2.10, wg-easy 15, LibreDB Studio 2.5.0.
+  ActiveMQ Artemis 2.57.0, Forgejo 13, Caddy 2.10, wg-easy 15, LibreDB Studio 2.5.0,
+  Euro-Office Document Server 9.3.1.
 - **Alias legacy** : type conservé pour compatibilité, `Hidden: true` dans les métadonnées :
   redirige vers le moteur courant ou un ancien prototype.
 - **Service partagé/common** : hors catalogue de souscription, voir section 3.
@@ -58,7 +59,7 @@ publique est `2026.1` et celle des alias masqués `2025.1`
 (`internal/providers/service_metadata.go:16-151`). Les champs `image`/`version` des specs
 restent des surcharges par ressource (par exemple `sql_version = "17"` dans le homelab).
 
-### 2.2 Types publics visibles (15)
+### 2.2 Types publics visibles (16)
 
 #### Données, cache et stockage
 
@@ -70,6 +71,7 @@ restent des surcharges par ressource (par exemple `sql_version = "17"` dans le h
 | `cache/memcached` | MiniCloud Memcached | `cache@2026.1` | Memcached 1.6, conteneur | `small` 50m/64MB/1GB ; `medium` 100m/256MB/1GB | `restart` | Cache mémoire éphémère, TLS interne ; `cache`, `memcached`, `ephemeral`, `tls` |
 | `storage/object` | MiniCloud Object Storage | `s3@2026.1` | MinIO, conteneur | `small` 100m/256MB/50GB ; `medium` 250m/512MB/250GB | `backup`, `restore`, `rotate-secret`, `restart` | Stockage objet unifié S3 + Blob REST sur les mêmes buckets ; `object-storage`, `s3`, `blob-rest`, `tls`, `secrets`, `backup` |
 | `storage/drive` | MiniCloud Drive | `drive@2026.1` | Sync-in 2.7.1, conteneur | `small` 500m/512MB/20GB ; `medium` 1000m/1024MB/100GB ; `large` 2000m/2048MB/500GB | `backup`, `restore`, `rotate-secret`, `restart` | Drive dédié avec API documentaire et WebDAV ; `files`, `webdav`, `sync`, `backup` |
+| `office/eurooffice` | MiniCloud Euro-Office Document Server | `office@2026.1` | Euro-Office Document Server 9.3.1, conteneur (secret JWT via `JWT_SECRET`) | `small` 2000m/4096MB/10GB | `backup`, `restore`, `restart` | Serveur d'édition de documents bureautiques collaboratif Euro-Office pour le Drive, stockage persistant ; `documents`, `office`, `editors`, `secrets`, `backup` |
 
 #### Applications, messagerie, réseau et sécurité
 
@@ -109,7 +111,7 @@ Ces types restent enregistrés et résolvables par `Catalog.Get` / `minicloud_re
 
 ### 2.4 Contrats de service publics (`GET /api/v1/services`)
 
-13 services regroupent les 15 variantes visibles ; les alias masqués n'apparaissent pas
+14 services regroupent les 16 variantes visibles ; les alias masqués n'apparaissent pas
 (`internal/catalog/catalog.go:92-150`) :
 
 | Contrat | Version | Variantes visibles |
@@ -118,6 +120,7 @@ Ces types restent enregistrés et résolvables par `Catalog.Get` / `minicloud_re
 | `cache` | `2026.1` | `cache/valkey`, `cache/memcached` |
 | `s3` | `2026.1` | `storage/object` |
 | `drive` | `2026.1` | `storage/drive` |
+| `office` | `2026.1` | `office/eurooffice` |
 | `messaging` | `2026.1` | `messaging/broker` |
 | `container-app` | `2026.1` | `compute/container-app` |
 | `dns` | `2026.1` | `network/dns-zone` |
@@ -149,7 +152,7 @@ d'auto-provisioning).
 | `identity` | MiniCloud Identity | Identité & accès | `/identity/{tenantUid}/v1/*`, `/auth/login`, `/api/v1/tenants/{tenantUid}/applications*` | OIDC/SSO, sessions, utilisateurs, groupes, rôles, applications, service principals, identités managées, MFA |
 | `edge` | Corvus Edge public | Réseau & edge | `minicloud://edge` | Edge public automatique Corvus : TLS/ACME, WAF, rate limits, autoban, bot challenge et rollback versionné |
 | `ingress` | Ingress TLS partagé | Réseau & edge | `minicloud://ingress` | Reverse proxy Go, ACME HTTP-01/TLS-ALPN-01 |
-| `vault-pool` | MiniCloud KeyVault & Coffres | Sécurité | `minicloud://vault`, `/api/v1/keyvault/...`, `/vault/sets` (alias), `/transit/*` | KeyVault unifié (plateforme, ressources, internes) : secrets/clés/certificats versionnés, projection, chiffrement, migration et audit sans valeur ; alias `/vault/sets` ; transit encryption |
+| `vault-pool` | MiniCloud KeyVault & Coffre | Sécurité | `minicloud://vault`, `/api/v1/tenants/{tenantUid}/vault/sets`, `/api/v1/tenants/{tenantUid}/transit/keys`, `/api/v1/tenants/{tenantUid}/transit/encrypt`, `/api/v1/tenants/{tenantUid}/transit/decrypt` | Secrets chiffrés AES-GCM/ChaCha20, coffre de secret sets (plateforme, ressources `security/keyvault` et coffres internes unifiés via le dépôt KeyVault ; alias `/vault/sets`), transit encryption, audit sans valeur |
 | `dns-pool` | MiniCloud DNS partagé | Réseau & edge | `minicloud://dns` | Serveur DNS autoritaire Go partagé |
 | `notify-pool` | MiniCloud Notify partagé | Notifications | `/api/v1/notify/{uid}/messages` | Canaux et messages natifs communs, exposés aussi par la ressource `notify/notify` |
 | `dbstudio` | MiniCloud Database Studio | Données | `https://db.{tenantUid}.{domain}` | LibreDB Studio déployé par MiniCloud (`dbstudio/studio` + `sql/postgresql` de gouvernance) ; bases PostgreSQL et MariaDB autorisées en lecture seule via RBAC |
@@ -271,8 +274,14 @@ Références adaptateurs : `internal/sharedservices/adapters.go:1-9` (backends),
   `directory-sync-shared` (scope `tenant:<uid>/service:<service>`, 30 s, lot 500,
   curseur/backoff/reprise) backfill les comptes manquants et projette profil,
   groupes effectifs et rôles vers les adaptateurs configurés. Un service sans
-  adaptateur est `skipped` sans échec. Aucune mutation HTTP n'appelle
-  synchroniquement un adaptateur de service partagé.
+  adaptateur est `skipped` sans échec. Les mutations utilisateur (création/mise
+  à jour/désactivation/suppression) n'appellent pas synchroniquement un
+  adaptateur. Restent synchrones les routes d'administration explicites de
+  resynchronisation (`POST .../shared-services/{service}/accounts/resync` et
+  alias, `POST .../shared-services/resync`), les endpoints de mot de passe
+  applicatif/credential (Chat, Gotify, ntfy, Broker) et les opérations
+  self-service de pair VPN ou de révélation/rotation de mot de passe Broker,
+  qui appellent l'adaptateur/backend pendant la requête.
 - API : `GET /api/v1/tenants/{tenantUid}/shared-services/{service}/accounts` en
   **lecture seule**, permission `settings/read`, sans secret ni clé privée
   (`internal/server/shared_service_accounts.go`). Aucune route de création/mise à jour/
@@ -487,8 +496,9 @@ Container App). Test de garde du HCL : `provider-opentofu/example_test.go`
   sont des ressources **dédiées de souscription**, distinctes des services partagés
   plateforme `drive` et `vpn`.
 - **Aucun type catalogue public non utilisé** : `sql/mariadb`, `cache/valkey`,
-  `cache/memcached`, `storage/object`. En particulier, le homelab utilise l'alias
-  masqué `storage/s3` et non le type public unifié `storage/object`.
+  `cache/memcached`, `storage/object`, `office/eurooffice`. En particulier, le
+  homelab utilise l'alias masqué `storage/s3` et non le type public unifié
+  `storage/object`.
 - **Aucun autre alias masqué** : `sql/mysql`, `db/postgresql`, `db/redis`,
   `messaging/artemis`, `messaging/eventbroker`, `messaging/mqtt`, `notify/gotify`.
 - **Aucune surface hors catalogue** : pas de `minicloud_vault_set`,
@@ -506,10 +516,10 @@ Container App). Test de garde du HCL : `provider-opentofu/example_test.go`
 
 | Statut | Identifiants exacts |
 | --- | --- |
-| **Disponibles publics (15)** | `sql/postgresql`, `sql/mariadb`, `dbstudio/studio`, `cache/valkey`, `cache/memcached`, `storage/object`, `storage/drive`, `dev/git`, `web/static`, `messaging/broker`, `network/dns-zone`, `network/vpn`, `security/keyvault`, `compute/container-app`, `notify/notify` |
+| **Disponibles publics (16)** | `sql/postgresql`, `sql/mariadb`, `dbstudio/studio`, `cache/valkey`, `cache/memcached`, `storage/object`, `storage/drive`, `office/eurooffice`, `dev/git`, `web/static`, `messaging/broker`, `network/dns-zone`, `network/vpn`, `security/keyvault`, `compute/container-app`, `notify/notify` |
 | **Disponibles masqués/legacy (8)** | `sql/mysql`, `db/postgresql`, `db/redis`, `storage/s3`, `messaging/artemis`, `messaging/eventbroker`, `messaging/mqtt`, `notify/gotify` |
 | **Utilisés par le homelab (12)** | `security/keyvault`, `sql/postgresql`, `dbstudio/studio`, `storage/s3` *(masqué)*, `network/dns-zone`, `dev/git`, `storage/drive`, `notify/notify`, `messaging/broker`, `network/vpn`, `web/static`, `compute/container-app` |
-| **Publics NON utilisés par le homelab (4)** | `sql/mariadb`, `cache/valkey`, `cache/memcached`, `storage/object` |
+| **Publics NON utilisés par le homelab (5)** | `sql/mariadb`, `cache/valkey`, `cache/memcached`, `storage/object`, `office/eurooffice` |
 | **Masqués NON utilisés par le homelab (7)** | `sql/mysql`, `db/postgresql`, `db/redis`, `messaging/artemis`, `messaging/eventbroker`, `messaging/mqtt`, `notify/gotify` |
 
 ### 5.2 Services plateforme / partagés
@@ -678,6 +688,7 @@ directes des écrans non liés.
       {"type": "cache/memcached", "service": "cache@2026.1", "name": "MiniCloud Memcached", "homelab": false},
       {"type": "storage/object", "service": "s3@2026.1", "name": "MiniCloud Object Storage", "homelab": false},
       {"type": "storage/drive", "service": "drive@2026.1", "name": "MiniCloud Drive", "homelab": true},
+      {"type": "office/eurooffice", "service": "office@2026.1", "name": "MiniCloud Euro-Office Document Server", "homelab": false},
       {"type": "dev/git", "service": "git@2026.1", "name": "MiniCloud Git", "homelab": true},
       {"type": "web/static", "service": "web@2026.1", "name": "MiniCloud Web", "homelab": true},
       {"type": "messaging/broker", "service": "messaging@2026.1", "name": "MiniCloud Messaging", "homelab": true},
@@ -699,7 +710,7 @@ directes des écrans non liés.
     ]
   },
   "services": {
-    "contracts": ["sql", "dbstudio", "cache", "s3", "drive", "messaging", "container-app", "dns", "vpn", "vault", "git", "notify", "web"],
+    "contracts": ["sql", "dbstudio", "cache", "s3", "drive", "office", "messaging", "container-app", "dns", "vpn", "vault", "git", "notify", "web"],
     "platform": [
       {"id": "control-plane", "category": "Socle", "dedicatedSharedLifecycle": false},
       {"id": "identity", "category": "Identité & accès", "dedicatedSharedLifecycle": false},

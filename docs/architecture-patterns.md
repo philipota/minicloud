@@ -174,8 +174,11 @@ Points ops/dev :
   coupe aussi l'URL directe, pas seulement le bouton du portail.
 - **Administration des services** : les liens « Administration Snikket » et
   « Administration Artemis » ne sont rendus et autorisés côté serveur que pour
-  les utilisateurs disposant du rôle admin de l'application (ou
-  `shared/chat/admin` / `shared/broker/admin` / admin tenant). Un utilisateur
+  les utilisateurs disposant du rôle admin applicatif (`minicloud-chat` /
+  `minicloud-broker`) ou de la permission dédiée. Snikket accepte
+  `shared/chat/admin`, le rôle applicatif admin Chat ou un admin tenant
+  (`rbac/manage`/`settings/manage`) ; Artemis accepte `shared/broker/admin`, le
+  rôle applicatif admin Broker (`minicloud-broker`) ou `owner`. Un utilisateur
   `user` ne voit que l'interface simple MiniCloud.
 
 Voir aussi [Services partagés](operations/shared-services.md) et
@@ -506,7 +509,7 @@ flowchart LR
   U --> CRED["Révéler / roter le mot de passe<br/>SecretReveal"]
   SIMPLE --> MQTT["Clients MQTT / MQTT-WSS / AMQP<br/>mosquitto_pub/sub · apps"]
   SIMPLE --> SUMMARY["Résumé files / topics / adresses<br/>sans console brute"]
-  ADMIN["Admin Broker<br/>shared/broker/admin · app admin · owner"] --> SSO["SSO court à ticket<br/>/shared-services/broker/sso"]
+  ADMIN["Admin Broker<br/>shared/broker/admin · rôle app admin Broker · owner"] --> SSO["SSO court à ticket<br/>/shared-services/broker/sso"]
   SSO --> CONSOLE["Administration Artemis<br/>console broker.<domaine>"]
   MQTT --> ARTEMIS["ActiveMQ Artemis<br/>ressource messaging/broker du tenant"]
   CONSOLE --> ARTEMIS
@@ -525,7 +528,8 @@ Points de connexion : `broker.<domaine>` pour la console (admin uniquement),
 `messaging/broker` les expose ; le panneau simple n'invente jamais d'hôte
 absent. Les utilisateurs standards ne voient pas le lien **Administration
 Artemis** ; le serveur refuse le SSO console et la liste des comptes sans rôle
-admin.
+admin (`shared/broker/admin`, rôle applicatif `admin` sur `minicloud-broker`
+ou `owner`).
 
 ### 5.7 MiniCloud VPN self-service (WireGuard)
 

@@ -133,7 +133,7 @@ Modélisez les flux suivants :
       validés.
 - [ ] Nommage DNS, certificats, exposition publique/interne et flux réseau
       arrêtés.
-- [ ] Politique de secrets et de chiffrement (KeyVault, Vault, Transit, PQ)
+- [ ] Politique de secrets et de chiffrement (KeyVault unifié / Coffres & clés, Transit, PQ)
       définie.
 - [ ] Limites de compatibilité et de scalabilité acceptées formellement.
 - [ ] Plan d'exploitation (logs, alertes, mises à jour, rollback) et

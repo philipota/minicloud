@@ -123,6 +123,8 @@ test("Architecture text tokens meet WCAG AA contrast in both themes", () => {
     ["--arch-tenant-title", "--arch-tenant-bg"],
     ["--arch-tenant-sub", "--arch-tenant-bg"],
     ["--arch-edge-label", "--arch-edge-label-bg"],
+    ["--arch-muted", "--arch-canvas-bg"],
+    ["--arch-muted", "--arch-group-bg"],
   ];
   for (const [name, block] of [["dark", dark], ["light", light]]) {
     for (const [fg, bg] of pairs) {

@@ -167,8 +167,8 @@ accessibles via l'onglet **Coffres & clés** de sa fiche.
 
 ## 5. Tous les services disponibles dans le catalogue
 
-Le catalogue public (`GET /api/v1/catalog`) expose **15 types de ressources**
-regroupés en **13 contrats de service** (`GET /api/v1/services`). Huit alias
+Le catalogue public (`GET /api/v1/catalog`) expose **16 types de ressources**
+regroupés en **14 contrats de service** (`GET /api/v1/services`). Huit alias
 legacy supplémentaires restent enregistrés pour compatibilité mais sont masqués
 du catalogue public (voir [§7](#7-services-disponibles-non-utilis%C3%A9s-par-le-homelab)).
 Le catalogue n'a pas de champ catégorie : les regroupements ci-dessous sont
@@ -183,6 +183,7 @@ Le catalogue n'a pas de champ catégorie : les regroupements ci-dessous sont
 | `cache/memcached` | MiniCloud Memcached | Memcached 1.6 conteneurisé | Non |
 | `storage/object` | MiniCloud Object Storage | MinIO conteneurisé (S3 + Blob REST) | Non (le homelab utilise l'alias `storage/s3`) |
 | `storage/drive` | MiniCloud Drive | Sync-in conteneurisé | Oui |
+| `office/eurooffice` | MiniCloud Euro-Office Document Server | Euro-Office Document Server 9.3.1 conteneurisé | Non |
 | `dev/git` | MiniCloud Git | Forgejo 13 conteneurisé | Oui |
 | `web/static` | MiniCloud Web | Caddy 2.10 conteneurisé | Oui |
 | `messaging/broker` | MiniCloud Messaging | ActiveMQ Artemis 2.57.0 | Oui |
@@ -250,6 +251,14 @@ synchronisation et sauvegardes. À distinguer du service partagé `drive` de
 ![Catalogue — MiniCloud Drive](screenshots/minicloud-catalog-storage-drive.png)
 
 ### 5.2 Applications, messagerie, réseau et sécurité
+
+#### MiniCloud Euro-Office Document Server (`office/eurooffice`)
+
+Serveur d'édition de documents bureautiques collaboratif Euro-Office 9.3.1
+pour le Drive, avec stockage persistant, sauvegardes/restauration/redémarrage
+et secret JWT injecté via `JWT_SECRET` (référence KeyVault). Plan `small`
+(2000m/4096MB/10GB). Non utilisé par le homelab. Aucune capture catalogue
+dédiée n'est encore disponible (à ajouter lors de la passe captures Task 10).
 
 #### MiniCloud Git (`dev/git`)
 
@@ -508,11 +517,11 @@ CDN externe, CSP stricte) n'affiche qu'un seul sélecteur de version `v1`.
 
 ## 7. Services disponibles non utilisés par le homelab
 
-Le homelab est volontairement minimal : il ne déclare ni les 4 types publics
+Le homelab est volontairement minimal : il ne déclare ni les 5 types publics
 ci-dessous, ni les alias legacy masqués, ni aucun service partagé, vault set,
 clé transit ou gateway.
 
-### 7.1 Types publics non utilisés (4)
+### 7.1 Types publics non utilisés (5)
 
 | Type | Nom | Pourquoi il n'est pas dans le homelab | Capture |
 | --- | --- | --- | --- |
@@ -520,6 +529,7 @@ clé transit ou gateway.
 | `cache/valkey` | MiniCloud Cache Valkey | Aucun cache applicatif déclaré dans le HCL | [`screenshots/minicloud-catalog-cache-valkey.png`](screenshots/minicloud-catalog-cache-valkey.png) |
 | `cache/memcached` | MiniCloud Memcached | Aucun cache éphémère déclaré dans le HCL | [`screenshots/minicloud-catalog-cache-memcached.png`](screenshots/minicloud-catalog-cache-memcached.png) |
 | `storage/object` | MiniCloud Object Storage | Le homelab utilise l'alias legacy `storage/s3` du même moteur MinIO | [`screenshots/minicloud-catalog-storage-object.png`](screenshots/minicloud-catalog-storage-object.png) |
+| `office/eurooffice` | MiniCloud Euro-Office Document Server | Le homelab ne déploie pas d'éditeur bureautique ni de `editors` dans le Drive | — (pas de capture catalogue dédiée) |
 
 ### 7.2 Alias legacy masqués (8)
 
@@ -667,7 +677,7 @@ et `npm run build` du portail, `tofu fmt`/`validate` des exemples homelab,
 | `minicloud-overview.png`, `minicloud-overview-light.png`, `minicloud-mobile.png` | Accueil desktop (sombre + clair) et mobile |
 | `minicloud-resources.png` | Explorateur des ressources |
 | `minicloud-resource-create.png` | Création de ressource |
-| `minicloud-catalog-*.png` | 14 captures historiques du catalogue sur `/resources/new` (le type `dbstudio/studio` complète les 15 types publics) |
+| `minicloud-catalog-*.png` | 14 captures historiques du catalogue sur `/resources/new` (les types `dbstudio/studio` et `office/eurooffice` complètent les 16 types publics ; capture Euro-Office à ajouter en Task 10) |
 | `minicloud-resource.png` | Fiche ressource (Container App) |
 | `minicloud-resource-sql.png` | Fiche SQL PostgreSQL |
 | `minicloud-resource-keyvault.png` | Fiche KeyVault |

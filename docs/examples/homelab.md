@@ -166,7 +166,7 @@ applicative n'est nécessaire.
 
 ### 5.1 Services utilisés et non utilisés par le homelab
 
-Le catalogue MiniCloud public expose **15 types de ressources** (13 contrats de
+Le catalogue MiniCloud public expose **16 types de ressources** (14 contrats de
 service) ; le homelab en déclare **13 blocs `minicloud_resource`** dans
 `examples/homelab/platform/main.tf`, dont un via l'alias legacy masqué
 `storage/s3`, et deux pour MiniCloud Database Studio (`dbstudio-db` en
@@ -177,7 +177,7 @@ justifications :
 | Catégorie | Identifiants |
 | --- | --- |
 | Utilisés par le homelab (12) | `security/keyvault`, `sql/postgresql`, `dbstudio/studio`, `storage/s3` *(alias legacy masqué, contrat `s3@2025.1`)*, `network/dns-zone`, `dev/git`, `storage/drive`, `notify/notify`, `messaging/broker`, `network/vpn`, `web/static`, `compute/container-app` |
-| Types publics disponibles **non utilisés** (4) | `sql/mariadb`, `cache/valkey`, `cache/memcached`, `storage/object` |
+| Types publics disponibles **non utilisés** (5) | `sql/mariadb`, `cache/valkey`, `cache/memcached`, `storage/object`, `office/eurooffice` |
 | Alias masqués disponibles non utilisés (7) | `sql/mysql`, `db/postgresql`, `db/redis`, `messaging/artemis`, `messaging/eventbroker`, `messaging/mqtt`, `notify/gotify` |
 | Services partagés plateforme (hors souscription) | `chat` (`shared/chat/use`), `meet` (`shared/meet/create`), `drive` (`shared/drive/use`), `vpn` (`shared/vpn/connect`) — **aucun n'est déclaré par le HCL** |
 | Surfaces hors catalogue | coffres/clés unifiés (alias compatibilité `minicloud_vault_set`), transit keys (`minicloud_transit_key`), gateways, management HTTP messagerie/DNS — non déclarés par le HCL |
