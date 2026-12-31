@@ -627,8 +627,11 @@ func TestExecMessagingAdminConsoleUserNeverPassesPasswordInArgv(t *testing.T) {
 		t.Fatalf("password not sent through env/stdin: env=%v stdin=%q", rt.envs[0], rt.stdins[0])
 	}
 	joined := strings.Join(rt.commands[0], " ")
-	if !strings.Contains(joined, "artemis user") || !strings.Contains(joined, "minicloud-console-user") {
+	if !strings.Contains(joined, "addUser") || !strings.Contains(joined, "/dev/tcp/127.0.0.1/8161") || !strings.Contains(joined, "minicloud-console-user") {
 		t.Fatalf("unexpected command: %v", rt.commands[0])
+	}
+	if strings.Contains(joined, "artemis user") {
+		t.Fatalf("console user management must not spawn the slow Artemis JVM CLI: %v", rt.commands[0])
 	}
 	if err := admin.DisableConsoleUser(context.Background(), "mc-alice"); err != nil {
 		t.Fatal(err)

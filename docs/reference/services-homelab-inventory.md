@@ -173,7 +173,7 @@ Permissions RBAC (`internal/rbac/rbac.go`) et droits effectifs renvoyés par
 | `git` | `shared/git/use` | `canUse` | Forgejo SaaS (bridge HTTP) | `MINICLOUD_GIT_BACKEND_URL`, `_BEARER_TOKEN`, `_CA_PEM` | `/platform/services` → MiniCloud Git |
 | `gotify` | `shared/notify/use` | `canUse` | Gotify fédéré + OIDC natif | `MINICLOUD_GOTIFY_BACKEND_URL`, `_ADMIN_USER`, `_ADMIN_PASSWORD`/`_SECRET`, `_PUBLIC_URL` | `/platform/services` → MiniCloud Notify Gotify |
 | `ntfy` | `shared/notify/use` | `canUse` | ntfy fédéré + SSO MiniCloud | `MINICLOUD_NTFY_BACKEND_URL`, `_ADMIN_USER`, `_ADMIN_PASSWORD`/`_SECRET`, `_PUBLIC_URL` | `/platform/services` → MiniCloud Notify ntfy |
-| `broker` | `shared/broker/use` | `canUse` | Console ActiveMQ Artemis via `artemis user` + ressource `messaging/broker` du tenant | Mot de passe chiffré `secret://shared-services/broker/accounts/{tenantUid}/{principalUid}/password` ; aucune ressource par défaut | `/platform/services` → MiniCloud Message Broker |
+| `broker` | `shared/broker/use` | `canUse` | Console ActiveMQ Artemis via API de gestion Jolokia loopback + ressource `messaging/broker` du tenant | Mot de passe chiffré `secret://shared-services/broker/accounts/{tenantUid}/{principalUid}/password` ; aucune ressource par défaut | `/platform/services` → MiniCloud Message Broker |
 
 `dbstudio` est un service à permission dédiée
 (`shared/dbstudio/use` + `databases/read` par ressource) mais **hors cycle de

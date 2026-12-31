@@ -485,7 +485,18 @@ func (s *Server) handleSharedNotifyNtfySSO(w http.ResponseWriter, r *http.Reques
 // credential itself (opaque, short-lived, one-shot), so the endpoint is
 // unauthenticated: the ticket is consumed atomically and reveals the hidden
 // web token exactly once to the MiniCloud-controlled ntfy bootstrap page.
+func (s *Server) handleSharedNotifyNtfyTicketPreflight(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+	w.Header().Set("Access-Control-Max-Age", "600")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) handleSharedNotifyNtfyTicket(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
 	var body struct {
