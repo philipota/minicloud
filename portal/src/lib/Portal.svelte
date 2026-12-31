@@ -157,6 +157,7 @@
     app.brokerCredential = null;
     app.brokerCredentialError = "";
     app.brokerCredentialLoading = false;
+    app.brokerMeLoading = false;
   }
   function invalidateOneTimePlatformSecrets() {
     secretRequestGuard.invalidate();
@@ -1056,6 +1057,7 @@
       app.brokerCredential = null;
       app.brokerCredentialError = "";
       app.brokerCredentialLoading = false;
+      app.brokerMeLoading = false;
     },
     async loadBrokerMe(force = false) {
       if (!app.tenant || app.me?.kind !== "user") return null;
@@ -1094,6 +1096,7 @@
         const applied = secretRequestGuard.applyIfCurrent(scope, secretRequestScope("broker"), () => {
           app.brokerCredential = { ...(out || {}), operation: "revealed" };
           app.notice = "Mot de passe Message Broker affiché : ne le partagez pas";
+          if (app.brokerMe) app.brokerMe = { ...app.brokerMe, hasPassword: true };
         });
         return applied ? out : null;
       } catch (e: any) {

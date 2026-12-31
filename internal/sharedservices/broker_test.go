@@ -263,3 +263,38 @@ func TestNewBrokerAdapterRequiresBackendAndPassword(t *testing.T) {
 		t.Fatal("expected error without password source")
 	}
 }
+
+type recordingBrokerDeleter struct {
+	mu   sync.Mutex
+	refs []string
+}
+
+func (d *recordingBrokerDeleter) Delete(_ context.Context, _, ref string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.refs = append(d.refs, ref)
+	return nil
+}
+
+func TestDeleteBrokerAccountPasswordSerializesWithAccountLock(t *testing.T) {
+	deleter := &recordingBrokerDeleter{}
+	unlock := LockBrokerAccount("tenant-a", "principal-1")
+	done := make(chan error, 1)
+	go func() {
+		done <- DeleteBrokerAccountPassword(context.Background(), deleter, "tenant-a", "principal-1")
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("password cleanup ran while account lock held: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	unlock()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	deleter.mu.Lock()
+	defer deleter.mu.Unlock()
+	if len(deleter.refs) != 1 || deleter.refs[0] != BrokerAccountPasswordRef("tenant-a", "principal-1") {
+		t.Fatalf("deleted refs=%v", deleter.refs)
+	}
+}

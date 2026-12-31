@@ -136,6 +136,8 @@ func DeleteBrokerAccountPassword(ctx context.Context, deleter SecretDeleter, ten
 	if deleter == nil {
 		return errors.New("sharedservices: nettoyage du mot de passe broker indisponible")
 	}
+	unlock := LockBrokerAccount(tenantUID, principalUID)
+	defer unlock()
 	return deleter.Delete(ctx, tenantUID, BrokerAccountPasswordRef(tenantUID, principalUID))
 }
 
