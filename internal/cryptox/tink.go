@@ -29,6 +29,14 @@ type KeySetStore interface {
 	List(ctx context.Context) ([]string, error)
 }
 
+// atomicKeySetCreator is implemented by KeySetStores that can create a keyset
+// only if no keyset with the same name exists. KeySetManager uses it on first
+// use so two processes racing to create the same keyset converge on the single
+// persisted keyset instead of overwriting each other.
+type atomicKeySetCreator interface {
+	Create(ctx context.Context, name string, encrypted []byte) (bool, error)
+}
+
 // MemoryKeySetStore is an in-memory encrypted keyset store for tests and
 // single-process ephemeral services.
 type MemoryKeySetStore struct {
@@ -58,6 +66,19 @@ func (s *MemoryKeySetStore) Put(_ context.Context, name string, encrypted []byte
 	defer s.mu.Unlock()
 	s.items[name] = append([]byte(nil), encrypted...)
 	return nil
+}
+
+func (s *MemoryKeySetStore) Create(_ context.Context, name string, encrypted []byte) (bool, error) {
+	if name == "" || len(encrypted) == 0 {
+		return false, ErrKeySetUnavailable
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, exists := s.items[name]; exists {
+		return false, nil
+	}
+	s.items[name] = append([]byte(nil), encrypted...)
+	return true, nil
 }
 
 func (s *MemoryKeySetStore) Delete(_ context.Context, name string) error {
@@ -196,6 +217,26 @@ func (s *FileKeySetStore) Put(_ context.Context, name string, encrypted []byte) 
 	return s.writeLocked(items)
 }
 
+func (s *FileKeySetStore) Create(_ context.Context, name string, encrypted []byte) (bool, error) {
+	if name == "" || len(encrypted) == 0 {
+		return false, ErrKeySetUnavailable
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	items, err := s.readLocked()
+	if err != nil {
+		return false, err
+	}
+	if _, exists := items[name]; exists {
+		return false, nil
+	}
+	items[name] = append([]byte(nil), encrypted...)
+	if err := s.writeLocked(items); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (s *FileKeySetStore) Delete(_ context.Context, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -261,27 +302,72 @@ func (m *KeySetManager) saveLocked(ctx context.Context, name, kind string, handl
 	return m.saveLockedWithKey(ctx, name, kind, handle, m.ring.ActiveKeyID())
 }
 
-func (m *KeySetManager) saveLockedWithKey(ctx context.Context, name, kind string, handle *keyset.Handle, masterKeyID string) error {
+func (m *KeySetManager) encodeKeySet(ctx context.Context, kind string, handle *keyset.Handle, masterKeyID string) ([]byte, error) {
 	kms, err := m.ring.withKMS(masterKeyID)
 	if err != nil {
-		return ErrKeySetUnavailable
+		return nil, ErrKeySetUnavailable
 	}
 	var buf bytes.Buffer
 	if err := handle.Write(keyset.NewBinaryWriter(&buf), kms); err != nil {
-		return ErrKeySetUnavailable
+		return nil, ErrKeySetUnavailable
 	}
 	wrapper, err := json.Marshal(encryptedKeySet{
 		Version: 1, Kind: kind, Kid: masterKeyID,
 		Data: base64.RawStdEncoding.EncodeToString(buf.Bytes()),
 	})
 	if err != nil {
-		return ErrKeySetUnavailable
+		return nil, ErrKeySetUnavailable
+	}
+	return wrapper, nil
+}
+
+func (m *KeySetManager) saveLockedWithKey(ctx context.Context, name, kind string, handle *keyset.Handle, masterKeyID string) error {
+	wrapper, err := m.encodeKeySet(ctx, kind, handle, masterKeyID)
+	if err != nil {
+		return err
 	}
 	if err := m.store.Put(ctx, name, wrapper); err != nil {
 		return ErrKeySetUnavailable
 	}
 	m.cache[name] = handleEntry{handle: handle, kind: kind}
 	return nil
+}
+
+// createLocked persists a newly generated keyset atomically when the store
+// supports Create. If another process won the creation race, the local handle
+// is discarded and the persisted keyset is loaded into the cache so every
+// process encrypts with the keyset that is actually stored.
+func (m *KeySetManager) createLocked(ctx context.Context, name, kind string, handle *keyset.Handle) (handleEntry, error) {
+	wrapper, err := m.encodeKeySet(ctx, kind, handle, m.ring.ActiveKeyID())
+	if err != nil {
+		return handleEntry{}, err
+	}
+	if creator, ok := m.store.(atomicKeySetCreator); ok {
+		created, err := creator.Create(ctx, name, wrapper)
+		if err != nil {
+			return handleEntry{}, ErrKeySetUnavailable
+		}
+		if created {
+			entry := handleEntry{handle: handle, kind: kind}
+			m.cache[name] = entry
+			return entry, nil
+		}
+		delete(m.cache, name)
+		loaded, err := m.loadLocked(ctx, name)
+		if err != nil {
+			return handleEntry{}, err
+		}
+		if loaded.kind != kind {
+			return handleEntry{}, ErrKeySetKind
+		}
+		return loaded, nil
+	}
+	if err := m.store.Put(ctx, name, wrapper); err != nil {
+		return handleEntry{}, ErrKeySetUnavailable
+	}
+	entry := handleEntry{handle: handle, kind: kind}
+	m.cache[name] = entry
+	return entry, nil
 }
 
 func (m *KeySetManager) loadLocked(ctx context.Context, name string) (handleEntry, error) {
@@ -331,10 +417,7 @@ func (m *KeySetManager) getOrCreateLocked(ctx context.Context, name, kind string
 	if err != nil {
 		return handleEntry{}, ErrKeySetUnavailable
 	}
-	if err := m.saveLocked(ctx, name, kind, handle); err != nil {
-		return handleEntry{}, err
-	}
-	return m.cache[name], nil
+	return m.createLocked(ctx, name, kind, handle)
 }
 
 func (m *KeySetManager) aeadPrimitive(ctx context.Context, name string) (tink.AEAD, error) {
